@@ -63,6 +63,7 @@ interiors::Triangle collision_triangle(const scene::LevelData& mesh, std::size_t
 
     triangle.support = !is_water;
     triangle.ship_pass_through = is_ship_pass_through;
+
     return triangle;
 }
 
@@ -97,6 +98,7 @@ std::vector<interiors::Triangle> read_collision(const std::filesystem::path& pat
 // Converts one validated authored boundary while retaining its source index.
 interiors::Transition convert_transition(const assets::EnvTransition& source, unsigned index) {
     interiors::Transition transition;
+
     transition.id = index;
 
     // The authored inverse matrix contains four row vectors.
@@ -122,6 +124,7 @@ interiors::Transition convert_transition(const assets::EnvTransition& source, un
     // Each endpoint's packed ambient colour stores RGB in its low three bytes.
     for (std::size_t side = 0; side < transition.ambient.size(); ++side) {
         const auto colour = source.hero_colour[side];
+
         transition.ambient[side] = {colour & 255u, (colour >> 8) & 255u, (colour >> 16) & 255u};
     }
 
@@ -194,6 +197,7 @@ void write_transitions(std::ostream& out, const std::vector<interiors::Transitio
             }
 
             const auto& ambient = transition.ambient[side];
+
             out << '[' << ambient[0] << ',' << ambient[1] << ',' << ambient[2] << ']';
         }
 
@@ -204,6 +208,7 @@ void write_transitions(std::ostream& out, const std::vector<interiors::Transitio
 // Serializes collision and lighting-boundary diagnostics in the existing inspection schema.
 std::string describe_input(const InteriorInput& input) {
     std::ostringstream out;
+
     // Nine significant digits round-trip every stored float coordinate.
     out.precision(9);
     out << "{\"format\":1,\"game\":\"" << input.game << "\",\"level\":" << input.level
@@ -231,6 +236,7 @@ std::string describe_input(const InteriorInput& input) {
     out << "],\"transitions\":[";
     write_transitions(out, input.transitions);
     out << "]}\n";
+
     return out.str();
 }
 }  // namespace
@@ -239,6 +245,7 @@ Result<std::string> bake_source_identity(const std::filesystem::path& path) {
     // Read failures must not become reusable cache identities.
     try {
         assets::disc::Sha256 hash;
+
         bake_json::hash_file(hash, path);
         return assets::disc::to_hex(hash.finish());
     } catch (const std::exception& error) {
@@ -251,10 +258,12 @@ std::filesystem::path bake_input(
 ) {
     if (!overrides.empty()) {
         const auto edited = overrides / "bake-inputs" / original.filename();
+
         if (std::filesystem::is_regular_file(edited)) {
             return edited;
         }
     }
+
     return original;
 }
 
@@ -265,6 +274,7 @@ Result<std::string> interior_source_identity(
 ) {
     try {
         assets::disc::Sha256 hash;
+
         bake_json::hash_file(hash, gameplay);
         bake_json::hash_file(hash, bake_input(level / "collision.glb", overrides));
         return assets::disc::to_hex(hash.finish());
@@ -313,11 +323,13 @@ Result<InteriorInput> load_interior_input(
         }
 
         InteriorInput input;
+
         input.game = manifest["game"].string() + "-" + manifest["version"].string();
         input.level = static_cast<int>(manifest["level"].number(-1));
         input.source_sha256 = *source;
         input.triangles = read_collision(bake_input(level / "collision.glb", overrides));
         const auto& game = manifest["game"].string();
+
         input.transitions = read_transitions(
             gameplay,
             game == "rac3"   ? assets::Game::Rac3

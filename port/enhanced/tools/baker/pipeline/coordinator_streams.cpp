@@ -12,6 +12,7 @@ void CoordinatorEvents::emit(
     std::string_view event, unsigned id, std::string_view text, int status
 ) {
     const std::lock_guard lock(m_mutex);
+
     m_output << "{\"event\":" << coordinator_string(event) << ",\"id\":" << id
              << ",\"text\":" << coordinator_string(text) << ",\"status\":" << status << "}\n"
              << std::flush;
@@ -51,7 +52,9 @@ CoordinatorOutput::int_type CoordinatorOutput::overflow(int_type value) {
     }
 
     const char byte = traits_type::to_char_type(value);
+
     xsputn(&byte, 1);
+
     return value;
 }
 
@@ -64,6 +67,7 @@ void CoordinatorOutput::finish() {
 
 CoordinatorInput::int_type CoordinatorInput::underflow() {
     std::unique_lock lock(m_job.mutex);
+
     m_job.changed.wait(lock, [this] { return !m_job.inputs.empty() || m_job.closed; });
 
     if (m_job.closed) {
@@ -79,6 +83,7 @@ CoordinatorInput::int_type CoordinatorInput::underflow() {
 
     m_job.inputs.pop_front();
     setg(m_bytes.data(), m_bytes.data(), m_bytes.data() + m_bytes.size());
+
     return traits_type::to_int_type(*gptr());
 }
 }  // namespace openrac::lighting

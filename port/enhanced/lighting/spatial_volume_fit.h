@@ -51,6 +51,7 @@ public:
 
     auto neighbours(unsigned cell) const {
         const bool direct = !m_neighbours.empty();
+
         const auto range = direct ? std::span<const unsigned>(m_neighbours)
                                         .subspan(
                                             m_field.offsets[cell],

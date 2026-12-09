@@ -35,6 +35,7 @@ constexpr double kImprovement = 1.e-6;     // Ties retain the original phase.
 // Fixed paired directions approximate occupancy independently of triangle winding and shading normals.
 std::array<std::array<Float3, 2>, 4> occupancy_directions() {
     constexpr float kDiagonal = .577350269f;  // Unit cube diagonals, 1 / sqrt(3).
+
     const std::array<Float3, 4> forward{
         Float3{1, 0, 0}, Float3{0, 1, 0}, Float3{0, 0, 1}, Float3{kDiagonal, kDiagonal, kDiagonal}
     };
@@ -51,6 +52,7 @@ std::array<std::array<Float3, 2>, 4> occupancy_directions() {
 Float3 anchored_offset(const ProbeGrid& grid, std::size_t index, Float3 offset) {
     for (unsigned axis = 0; axis < offset.size(); ++axis) {
         const auto coordinate = index % grid.dimensions[axis];
+
         index /= grid.dimensions[axis];
 
         // A boundary probe stays on its original volume face along this axis.
@@ -112,6 +114,7 @@ Float3 sample_position(const PhaseWork& work, std::size_t sample) {
     const auto phase = sample / work.samples.count;
     const auto n = sample % work.samples.count;
     const auto index = (2 * n + 1) * work.volume.probes.size() / (2 * work.samples.count);
+
     return add(
         work.volume.position(index),
         anchored_offset(work.volume.grid, index, work.samples.offsets[phase])
@@ -122,6 +125,7 @@ Float3 sample_position(const PhaseWork& work, std::size_t sample) {
 SampleScore sample_score(const PhaseWork& work, float nearest, bool inside) {
     const double clearance = nearest / work.cap;
     const double deficit = 1 - clearance;
+
     return {
         clearance * clearance - kNearPenalty * deficit * deficit
             - kInsidePenalty * static_cast<double>(inside),
@@ -135,6 +139,7 @@ SampleScore score_sample(const PhaseWork& work, std::size_t sample) {
     const auto position = sample_position(work, sample);
     const float nearest = surface_clearance(work.scene, position, work.settings.ray_bias, work.cap);
     const auto placement = classify(work.scene, position, work.settings, work.directions);
+
     return sample_score(work, nearest, placement.inside);
 }
 
@@ -185,6 +190,7 @@ void trace_samples(
     // Sixteen probes amortise atomic claims without leaving a long final chunk on one worker.
     constexpr std::size_t kSamplesPerClaim = 16;
     const unsigned requested = execution.threads ? execution.threads : execution.pool->size();
+
     const unsigned workers = static_cast<unsigned>(
         std::min<std::size_t>(std::min(requested, execution.pool->size()), scores.size())
     );
@@ -230,6 +236,7 @@ std::vector<AlignmentScore> score_phases(
     const BakeExecution& execution
 ) {
     const float cell = *std::min_element(volume.grid.spacing.begin(), volume.grid.spacing.end());
+
     const PhaseWork work{
         scene,
         settings,
@@ -239,6 +246,7 @@ std::vector<AlignmentScore> score_phases(
         std::max(kClearanceFraction * cell, settings.ray_bias * 4)
     };
     std::vector<SampleScore> evidence(samples.offsets.size() * samples.count);
+
     trace_samples(work, evidence, execution);
     std::vector<AlignmentScore> scores(samples.offsets.size());
 
@@ -247,6 +255,7 @@ std::vector<AlignmentScore> score_phases(
         // Each sample contributes in the same order as the original serial phase loop.
         for (std::size_t n = 0; n < samples.count; ++n) {
             const auto& sample = evidence[phase * samples.count + n];
+
             scores[phase].near += sample.near;
             scores[phase].inside += sample.inside;
             scores[phase].mean += sample.value;
@@ -335,6 +344,7 @@ GridAlignment align_probe_grid(
     }
 
     const std::array<Float3, 2> offsets{Float3{}, candidate};
+
     const auto scores =
         score_phases(scene, settings, volume, {offsets, volume.probes.size()}, execution);
     result.before = scores[0];
@@ -353,6 +363,7 @@ GridAlignment align_probe_grid(
     }
 
     scene.check_error();
+
     return result;
 }
 

@@ -19,6 +19,7 @@ namespace {
 void byte_colour_decoding() {
     BakeScene scene;
     BakeTexture texture{256, 1, {}};
+
     for (unsigned value = 0; value < 256; ++value) {
         texture.rgba.insert(
             texture.rgba.end(),
@@ -28,18 +29,25 @@ void byte_colour_decoding() {
              255}
         );
     }
+
     scene.textures.push_back(std::move(texture));
     BakeTriangle triangle;
+
     triangle.diffuse = {.25f, .5f, 1};
     triangle.texture = 0;
     const int original = std::fegetround();
+
     for (int rounding : {FE_TONEAREST, FE_TOWARDZERO, FE_UPWARD, FE_DOWNWARD, FE_TONEAREST}) {
         CHECK(std::fesetround(rounding) == 0);
+
         for (unsigned value = 0; value < 256; ++value) {
             const Float2 centre{(static_cast<float>(value) + .5f) / 256, .5f};
+
             triangle.uv = {centre, centre, centre};
+
             for (float tint : {0.f, .5f, .9f, 1.f, 1.9f, 3.f, .5f}) {
                 const auto sampled = bake_material(scene, triangle, 0, 0, {{tint, tint, tint}});
+
                 for (unsigned channel = 0; channel < 3; ++channel) {
                     const float encoded = std::clamp(
                         static_cast<float>(scene.textures[0].rgba[value * 4 + channel]) / 255
@@ -58,24 +66,29 @@ void byte_colour_decoding() {
             }
         }
     }
+
     CHECK(std::fesetround(original) == 0);
 }
 
 // Emitter rejection and Embree cutouts must retain the full material sampler's coverage.
 void alpha_only_material() {
     BakeScene scene;
+
     scene.textures.push_back(
         {2, 2, {32, 64, 96, 0, 128, 160, 192, 64, 224, 16, 48, 128, 80, 112, 144, 255}}
     );
     BakeTriangle triangle;
+
     triangle.uv = {Float2{-1.25f, .25f}, Float2{1.5f, -.75f}, Float2{.25f, 1.5f}};
     triangle.multipliers =
         {std::array<float, 4>{1, 1, 1, .25f},
          std::array<float, 4>{1, 1, 1, 1.5f},
          std::array<float, 4>{1, 1, 1, 2}};
     triangle.diffuse_scale = 0;
+
     for (int texture : {-1, 0}) {
         triangle.texture = texture;
+
         for (float u : {0.f, .25f, .5f, 1.f}) {
             for (float v : {0.f, .25f, .5f}) {
                 CHECK(
@@ -90,14 +103,17 @@ void alpha_only_material() {
 // Verify authored terrain albedo.
 void authored_terrain_albedo() {
     BakeScene scene;
+
     scene.textures.push_back({2, 1, {51, 102, 153, 255, 204, 153, 102, 255}});
     BakeTriangle triangle;
+
     triangle.texture = 0;
     triangle.uv = {{{.5f, .5f}, {.5f, .5f}, {.5f, .5f}}};
     triangle.diffuse = {.8f, 1, .5f};
     triangle.terrain_prelighting = true;
     triangle.authored_colours = {{{0, 1, .5f}, {1, 2, 1.5f}, {1, 2, 1.5f}}};
     const auto sampled = bake_material(scene, triangle, .25f, .25f, {{1, 1, 1}, true});
+
     const auto decode = [](float x) {
         return std::pow((x + .055f) / 1.055f, 2.4f);
     };
@@ -109,6 +125,7 @@ void authored_terrain_albedo() {
 
     const auto zero = bake_material(scene, triangle, .25f, .25f, {{1, 1, 1}, true, 0});
     const auto disabled = bake_material(scene, triangle, .25f, .25f, {{1, 1, 1}, false});
+
     CHECK(zero == disabled);
 
     triangle.diffuse_scale = .25f;
@@ -121,6 +138,7 @@ void authored_terrain_albedo() {
     triangle.emission = {1, .5f, .25f};
     triangle.emission_texture = 0;
     const auto emission = bake_emission(scene, triangle, .25f, .25f);
+
     triangle.authored_colours = {};
     CHECK(bake_emission(scene, triangle, .25f, .25f) == emission);
 }
@@ -128,6 +146,7 @@ void authored_terrain_albedo() {
 // Verify sunlight bounce correction.
 void sunlight_bounce_correction() {
     BakeScene scene;
+
     scene.environment = {};
     scene.triangles =
         {{{{{-100, -100, 0}, {100, -100, 0}, {100, 100, 0}}}, {.5f, .5f, .5f}},
@@ -135,18 +154,24 @@ void sunlight_bounce_correction() {
     scene.suns = {{{0, 0, -1}, {1, 2, 3}, true}, {{0, 0, -1}, {.3f, .2f, .1f}, false}};
     scene.point_emitters.push_back({{0, 0, 4}, {.4f, .5f, .6f}});
     ProbeGrid grid;
+
     grid.origin = {0, 0, 2};
     grid.spacing = {1, 1, 1};
     BakeSettings settings;
+
     settings.rays_per_probe = 128;
     settings.bounces = 1;
     const auto base = bake_probes(grid, scene, settings);
+
     settings.sunlight_scale = {0, 0, 0};
     const auto off = bake_probes(grid, scene, settings);
+
     settings.sunlight_scale = {.5f, .25f, .75f};
     const auto corrected = bake_probes(grid, scene, settings);
+
     scene.suns.erase(scene.suns.begin());
     const auto no_primary = bake_probes(grid, scene, settings);
+
     CHECK(off.irradiance == no_primary.irradiance);
     CHECK(base.distance_moments == corrected.distance_moments);
     bool sun_bounced = false;
@@ -154,6 +179,7 @@ void sunlight_bounce_correction() {
     for (std::size_t i = 0; i < base.irradiance.size(); ++i) {
         for (unsigned c = 0; c < 3; ++c) {
             const float difference = base.irradiance[i][c] - off.irradiance[i][c];
+
             sun_bounced |= difference > .001f;
             CHECK(
                 std::abs(
@@ -171,6 +197,7 @@ void sunlight_bounce_correction() {
 // An override must match an authored primary direction without rotating secondary fill or moment rays.
 void test_sunlight_direction_override() {
     BakeScene scene;
+
     scene.environment = {};
     scene.triangles =
         {{{{{-100, -100, 0}, {100, -100, 0}, {100, 100, 0}}}, {.5f, .5f, .5f}},
@@ -178,16 +205,21 @@ void test_sunlight_direction_override() {
     // The primary initially travels parallel to the floor; secondary fill shines upward.
     scene.suns = {{{1, 0, 0}, {1, 2, 3}, true}, {{0, 0, 1}, {.3f, .2f, .1f}, false}};
     ProbeGrid grid;
+
     grid.origin = {0, 0, 2};
     BakeSettings settings;
+
     settings.rays_per_probe = 128;
     settings.bounces = 1;
     const auto horizontal = bake_probes(grid, scene, settings);
+
     settings.sunlight_direction = Float3{0, 0, -1};
     const auto overridden = bake_probes(grid, scene, settings);
+
     settings.sunlight_direction.reset();
     scene.suns[0].direction = {0, 0, -1};
     const auto authored = bake_probes(grid, scene, settings);
+
     CHECK(overridden.irradiance == authored.irradiance);
     CHECK(overridden.irradiance != horizontal.irradiance);
     CHECK(overridden.distance_moments == horizontal.distance_moments);
@@ -197,6 +229,7 @@ void test_sunlight_direction_override() {
 void directional_sky() {
     BakeScene scene;
     BakeSettings settings;
+
     settings.sky_weight = 0.3f;  // Explicit primary-dominant mix for this fixture.
     settings.rays_per_probe = 512;
     scene.sky_width = 4;
@@ -215,6 +248,7 @@ void directional_sky() {
     }
 
     auto pole = sample_bake_environment(scene, {0, 0, -1}, settings);
+
     CHECK(std::abs(pole[2] - 0.6f) < .00001f);
     auto a = sample_bake_environment(scene, {.000001f, 1, .5f}, settings);
     auto b = sample_bake_environment(scene, {-.000001f, 1, .5f}, settings);
@@ -227,6 +261,7 @@ void directional_sky() {
     CHECK(std::abs(sample_bake_environment(scene, centres[0], settings)[0] - 0.6f) < .00001f);
     scene.primary_directional_colour = {0.2f, 0.4f, 0.6f};
     const auto mixed = sample_bake_environment(scene, centres[0], settings);
+
     CHECK(std::abs(mixed[0] - 0.74f) < .00001f);
     CHECK(std::abs(mixed[1] - 0.28f) < .00001f);
     CHECK(std::abs(mixed[2] - 0.42f) < .00001f);
@@ -237,6 +272,7 @@ void directional_sky() {
     settings.sky_intensity = 1;
     settings.sky_weight = 0.7f;
     const auto sky_dominant = sample_bake_environment(scene, centres[0], settings);
+
     CHECK(std::abs(sky_dominant[0] - 0.76f) < .00001f);
     CHECK(std::abs(sky_dominant[1] - 0.12f) < .00001f);
     CHECK(std::abs(sky_dominant[2] - 0.18f) < .00001f);
@@ -255,6 +291,7 @@ void directional_sky() {
     const auto volume = bake_probes(grid, scene, settings);
     auto up = sample_probes(volume, {8, 8, 8}, {0, 0, 1});
     auto down = sample_probes(volume, {8, 8, 8}, {0, 0, -1});
+
     CHECK(up && down);
 
     if (up && down) {
@@ -288,13 +325,17 @@ void directional_sky() {
 // Verify point emission.
 void point_emission() {
     ProbeGrid grid;
+
     grid.map_resolution = 4;
     BakeSettings settings;
+
     settings.rays_per_probe = 64;
     settings.bounces = 0;
     BakeScene scene;
+
     scene.environment = {};
     const auto dark = bake_probes(grid, scene, settings);
+
     scene.point_emitters.push_back({{0, 0, 2}, {2, 1, .2f}});
     const auto lit = bake_probes(grid, scene, settings);
     const unsigned at = 2 * 6 + 2;
@@ -306,27 +347,33 @@ void point_emission() {
 
             for (unsigned c = 0; c < 3; ++c) {
                 const float expected = scene.point_emitters[0].intensity[c] * cosine / 4;
+
                 CHECK(std::abs(lit.irradiance[texel][c] - expected) < .00001f);
             }
         }
     }
 
     const auto centre = oct_decode({1.5f / 4, 1.5f / 4});
+
     CHECK(std::abs(lit.irradiance[at][0] - 2 * centre[2] / 4) > .001f);
     CHECK(lit.distance_moments == dark.distance_moments);
     BakeTriangle blocker{};
+
     blocker.vertices = {Float3{-4, -4, 1}, Float3{4, -4, 1}, Float3{0, 4, 1}};
     blocker.diffuse = {};
     scene.triangles.push_back(blocker);
     const auto blocked = bake_probes(grid, scene, settings);
+
     CHECK(blocked.irradiance[at][0] == 0);
     scene.triangles[0]
         .vertices = {Float3{-100, -100, -1}, Float3{100, -100, -1}, Float3{0, 100, -1}};
     scene.triangles[0].diffuse = {1, 1, 1};
     settings.rays_per_probe = 512;
     const auto no_bounce = bake_probes(grid, scene, settings);
+
     settings.bounces = 1;
     const auto bounced = bake_probes(grid, scene, settings);
+
     CHECK(no_bounce.irradiance[7][0] == 0);  // downward texel cannot see the point directly
     CHECK(bounced.irradiance[7][0] > 0);     // point -> white floor -> probe
     CHECK(bounced.distance_moments == no_bounce.distance_moments);
@@ -335,13 +382,17 @@ void point_emission() {
 // Verify emissive transport.
 void emissive_transport() {
     ProbeGrid grid;
+
     grid.map_resolution = 4;
     BakeSettings settings;
+
     settings.rays_per_probe = 2048;
     settings.bounces = 0;
     BakeScene scene;
+
     scene.environment = {};
     BakeTriangle lamp{};
+
     lamp.vertices = {Float3{-.05f, -.05f, 2}, Float3{.05f, -.05f, 2}, Float3{0, .05f, 2}};
     lamp.diffuse = {};
     lamp.emission = {0, 2, 0};
@@ -351,15 +402,18 @@ void emissive_transport() {
     const auto at = (y + 1) * side + x + 1;
     // Small far triangle: E approaches Le * area * cos(receiver) / distance².
     const float expected = 2 * .005f * texel_up_cosine(x, y, grid.map_resolution) / 4;
+
     CHECK(std::abs(direct.irradiance[at][1] / expected - 1) < .03f);
     CHECK(direct.irradiance[at][0] == 0 && direct.irradiance[at][2] == 0);
     settings.bounces = 3;
     const auto deeper = bake_probes(grid, scene, settings);
+
     CHECK(deeper.irradiance == direct.irradiance);  // no emission double count from random hits
     winding_invariant(grid, scene, settings);
     scene.textures.push_back({1, 1, {128, 128, 128, 255}});
     scene.triangles[0].emission_texture = 0;
     const auto textured = bake_probes(grid, scene, settings);
+
     CHECK(std::abs(textured.irradiance[at][1] / direct.irradiance[at][1] - .21586f) < .0001f);
     scene.triangles[0].emission_texture = -1;
     {
@@ -409,18 +463,22 @@ void emissive_transport() {
         scene.textures[0].rgba = {128, 128, 128, 255};
     }
     BakeTriangle blocker{};
+
     blocker.vertices = {Float3{-4, -4, 1}, Float3{4, -4, 1}, Float3{0, 4, 1}};
     blocker.diffuse = {};
     scene.triangles.push_back(blocker);
     const auto blocked = bake_probes(grid, scene, settings);
+
     CHECK(blocked.irradiance[at][1] == 0);
     scene.textures[0].rgba[3] = 0;
     scene.triangles[1].texture = 0;
     const auto cutout = bake_probes(grid, scene, settings);
+
     CHECK(cutout.irradiance[at] == direct.irradiance[at]);
     scene.triangles.pop_back();
     scene.triangles[0].texture = 0;
     const auto invisible_emitter = bake_probes(grid, scene, settings);
+
     CHECK(invisible_emitter.irradiance[at][1] == 0);
     scene.triangles[0].texture = -1;
     blocker.vertices = {Float3{-4, -4, -1}, Float3{4, -4, -1}, Float3{0, 4, -1}};
@@ -430,6 +488,7 @@ void emissive_transport() {
     const auto bounce = bake_probes(grid, scene, settings);
     // The lower hemisphere cannot see the lamp, but sees its diffuse reflection.
     const auto down = 1 * side + 1;
+
     CHECK(oct_decode({.125f, .125f})[2] < 0);
     CHECK(bounce.irradiance[down][1] > 0);
     CHECK(bounce.irradiance[down][0] == 0);
@@ -457,5 +516,6 @@ int main() {
     directional_sky();
     point_emission();
     emissive_transport();
+
     return openrac::test::result();
 }

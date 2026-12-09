@@ -93,47 +93,65 @@ bake_json::Object definitions(const json::Value& catalog) {
 // Projects resolved material fields into the legacy generated-emission sidecar without a second material resolver.
 json::Value emission_projection(const materials::Properties& properties) {
     materials::Catalog projected;
+
     projected.presets["value"] = properties;
     const auto text = materials::catalog_text(projected);
+
     if (!text) {
         throw std::runtime_error(text.error().message);
     }
+
     json::Value document;
     std::string error;
+
     if (!json::parse(*text, document, error)) {
         throw std::runtime_error(error);
     }
+
     auto result = document["presets"]["value"]["emission"].members();
+
     for (const auto* key : {"bake_mode", "bake_mesh_rgb", "bake_use_cutout"}) {
         result.erase(key);
     }
+
     const auto& diffuse = document["presets"]["value"]["surface"]["diffuse_scale"];
+
     if (!diffuse.is_null()) {
         result["diffuse_scale"] = diffuse;
     }
+
     return bake_json::object_value(result);
 }
 
 // Keeps old exports readable while current tracked sources use the shared material catalog.
 bake_json::Object material_definitions(const std::filesystem::path& path) {
     const auto catalog = materials::read_catalog(path);
+
     if (!catalog) {
         throw std::runtime_error(catalog.error().message);
     }
+
     bake_json::Object result;
+
     for (const auto& [id, rule] : catalog->rules) {
         if (rule.match.texture_file_hash.empty()) {
             continue;
         }
+
         materials::Identity identity;
+
         identity.texture_file_hash = rule.match.texture_file_hash;
         const auto resolved = materials::resolve(*catalog, identity);
+
         if (!resolved) {
             throw std::runtime_error(resolved.error().message);
         }
+
         const auto emission = emission_projection(resolved->properties);
+
         result[identity.texture_file_hash] = emission;
     }
+
     return result;
 }
 
@@ -157,6 +175,7 @@ std::vector<std::filesystem::path> textures(const std::filesystem::path& level) 
     }
 
     std::sort(result.begin(), result.end());
+
     return result;
 }
 
@@ -180,6 +199,7 @@ std::vector<std::string> texture_identities(
     }
 
     auto& pool = execution.pool ? *execution.pool : *local;
+
     // Explicit stage limits may reduce, but never exceed, the shared pool's budget.
     const unsigned budget =
         execution.threads ? std::min(execution.threads, pool.size()) : pool.size();
@@ -220,6 +240,7 @@ bake_json::Object resolve_emission_catalog(
     const auto unified = catalog.filename() == "emission-materials.json"
                              ? catalog.parent_path() / "material-overrides.json"
                              : catalog;
+
     if (!std::filesystem::exists(catalog) && !std::filesystem::exists(unified)) {
         return {};
     }
@@ -250,24 +271,32 @@ bake_json::Object resolve_emission_catalog(
 bake_json::Object resolve_emission_defaults(const std::filesystem::path& path) {
     auto result = bake_json::optional_object(path);
     const auto catalog = materials::read_catalog(path.parent_path() / "material-overrides.json");
+
     if (!catalog) {
         throw std::runtime_error(catalog.error().message);
     }
+
     for (const auto& [id, rule] : catalog->rules) {
         if (rule.match.texture_path.empty()) {
             continue;
         }
+
         materials::Identity identity;
+
         identity.texture_path = rule.match.texture_path;
         const auto resolved = materials::resolve(*catalog, identity);
+
         if (!resolved) {
             throw std::runtime_error(resolved.error().message);
         }
+
         const auto emission = emission_projection(resolved->properties);
+
         if (!emission.members().empty()) {
             result[identity.texture_path] = emission;
         }
     }
+
     return result;
 }
 

@@ -82,6 +82,7 @@ void Events::progress() {
 
 void Events::line(unsigned id, const std::string& text) {
     const std::lock_guard lock(m_mutex);
+
     write(text);
 
     // Only native probe counters update the current level fraction.
@@ -123,6 +124,7 @@ void Events::summary() {
 
 void Events::finish(unsigned id, const json::Value& result) {
     const std::lock_guard lock(m_mutex);
+
     m_results.at(id) = result;
     m_fractions.at(id) = 1;
     summary();
@@ -142,6 +144,7 @@ void Events::finish(unsigned id, const json::Value& result) {
 
 bool Events::passed() const {
     const std::lock_guard lock(m_mutex);
+
     return m_finished == m_results.size()
            && std::all_of(m_results.begin(), m_results.end(), [](const json::Value& value) {
                   return value["verified"].boolean();
@@ -209,7 +212,9 @@ Output::int_type Output::overflow(int_type value) {
     }
 
     const char byte = traits_type::to_char_type(value);
+
     xsputn(&byte, 1);
+
     return value;
 }
 }  // namespace openrac::lighting::pipeline

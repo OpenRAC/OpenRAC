@@ -131,6 +131,7 @@ void EnvironmentProbeMerger::run() {
         ++m_report.merge_pair_attempts;
         const auto joined = join_close_rooms(*pair);
         const auto replacement = search(*pair);
+
         m_report.merge_position_trials += replacement.trials;
         bool repaired = false;
 
@@ -160,6 +161,7 @@ std::optional<RoomJoin> EnvironmentProbeMerger::join_close_rooms(const Pair& pai
     }
 
     RoomJoin change{a, b, m_rooms[a].size(), std::move(m_rooms[b])};
+
     m_rooms[a].insert(m_rooms[a].end(), change.moved.begin(), change.moved.end());
 
     for (auto floor : change.moved) {
@@ -209,6 +211,7 @@ std::optional<Pair> EnvironmentProbeMerger::candidate_pair(unsigned a, unsigned 
 
     Pair pair{a, b, 0, {}};
     const auto delta = add(m_probes[a].position, mul(m_probes[b].position, -1));
+
     pair.distance_squared = dot(delta, delta);
     pair.close = pair.distance_squared
                      < m_options.minimum_capture_spacing * m_options.minimum_capture_spacing
@@ -238,6 +241,7 @@ std::optional<Pair> EnvironmentProbeMerger::candidate_pair(unsigned a, unsigned 
     }
 
     std::vector<unsigned> shared;
+
     std::set_intersection(
         m_supported[a].begin(),
         m_supported[a].end(),
@@ -363,6 +367,7 @@ std::vector<EnvironmentSpaceDiagnostic> EnvironmentProbeMerger::room_diagnostics
         const unsigned room = remap[m_room_parent[old]];
         const auto& source = m_report.spaces[old];
         auto& target = result[room];
+
         combine_diagnostic(target, source);
 
         for (auto neighbour : source.neighbours) {
@@ -390,6 +395,7 @@ void EnvironmentProbeMerger::compact_rooms() {
         })) {
         return;  // Shared island IDs survive empty or receiver-only reflection domains.
     }
+
     // Ordinary same-space merges do not alter the floor map or its diagnostics.
     if (std::none_of(m_rooms.begin(), m_rooms.end(), [](const auto& room) {
             return room.empty();

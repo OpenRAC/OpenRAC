@@ -32,9 +32,11 @@ struct Fixture {
         level.dir = dir / "levels/level_01";
         fs::create_directories(level.dir);
         scene::Model model;
+
         model.name = "moby_601.glb";
         model.joints = 1;
         scene::ModelJoint bone;
+
         bone.name = "joint_000";
         bone.bind = renderer::translation({2, 0, 0});
         model.bones.push_back(bone);
@@ -45,6 +47,7 @@ struct Fixture {
 
         for (const auto point : std::array<renderer::Vec3, 3>{{{0, 0, 0}, {1, 0, 0}, {0, 1, 0}}}) {
             scene::Vertex v{};
+
             std::copy(point.begin(), point.end(), v.position);
             v.normal[2] = 1;
             v.weights[0] = 1;
@@ -54,6 +57,7 @@ struct Fixture {
 
         level.indices = {0, 1, 2};
         auto pose = renderer::identity();
+
         pose[0] = 0;
         pose[1] = 1;
         pose[4] = -1;
@@ -75,6 +79,7 @@ struct Fixture {
         if (dir.parent_path() == root
             && dir.filename().string().starts_with("object-lights-test-")) {
             std::error_code error;
+
             fs::remove_all(dir, error);
         }
     }
@@ -83,6 +88,7 @@ struct Fixture {
 // A rotated translated joint exposes the difference between the pose P and skinning palette P*S.
 void check_bones(Fixture& fixture) {
     enhanced::AttachedLight light;
+
     light.bone = "joint_000";
     light.light.position = {1, 0, 0};
     light.light.direction = {1, 0, 0};
@@ -101,6 +107,7 @@ void check_bones(Fixture& fixture) {
     CHECK((resolved.value().direction == renderer::Vec3{0, 1, 0}));
     CHECK(resolved.value().range == 5);
     auto scaled = fixture.instance;
+
     scaled.matrix[0] = 2;
     scaled.matrix[5] = .5f;
     resolved = enhanced::resolve_attached_light(
@@ -117,8 +124,10 @@ void check_bones(Fixture& fixture) {
         light, fixture.instance, {}, fixture.level.models[0].bones
     ));
     scene::PickHit hit;
+
     hit.layer = scene::Layer::Mobys;
     auto mesh = scene::preview_mesh(fixture.level, hit, fixture.instance, fixture.palette);
+
     CHECK(mesh);
 
     if (!mesh) {
@@ -126,6 +135,7 @@ void check_bones(Fixture& fixture) {
     }
 
     const auto frame = scene::preview_attachment(mesh.value(), 0);
+
     CHECK(frame);
     resolved = enhanced::resolve_attached_light(
         light, fixture.instance, fixture.palette, fixture.level.models[0].bones
@@ -145,15 +155,18 @@ void check_io(Fixture& fixture) {
     const auto path = fixture.level.dir / "object-lights.json";
     enhanced::ObjectLightCatalog catalog;
     enhanced::AttachedLight light;
+
     light.name = "lamp\n\"quoted\"";
     light.bone = "joint_000";
     light.light.spot = true;
     light.light.intensity = 3.25f;
     light.light.colour = {.2f, .5f, 1};
     const auto key = enhanced::object_light_key(fixture.level, scene::Layer::Mobys, 0);
+
     catalog.objects[key] = {light};
     catalog.objects["ties/other.glb"] = {};
     const auto saved = enhanced::write_object_lights(path, catalog);
+
     CHECK(saved);
 
     if (!saved) {
@@ -162,6 +175,7 @@ void check_io(Fixture& fixture) {
     }
 
     auto loaded = enhanced::read_object_lights(path);
+
     CHECK(loaded);
     CHECK(loaded && loaded.value().objects == catalog.objects);
     catalog.objects[key][0].light.intensity = 7;
@@ -170,6 +184,7 @@ void check_io(Fixture& fixture) {
     CHECK(loaded && loaded.value().objects.at(key)[0].light.intensity == 7);
     CHECK(loaded && loaded.value().objects.contains("ties/other.glb"));
     const auto previous = loaded.value().objects;
+
     catalog.objects[key][0].light.range = -1;
     CHECK(!enhanced::write_object_lights(path, catalog));
     loaded = enhanced::read_object_lights(path);
@@ -200,6 +215,7 @@ void check_invalid(Fixture& fixture) {
 
     enhanced::ObjectLightCatalog catalog;
     enhanced::AttachedLight light;
+
     light.light.intensity = std::numeric_limits<float>::infinity();
     catalog.objects["a"] = {light};
     CHECK(!enhanced::write_object_lights(path, catalog));
@@ -210,26 +226,32 @@ void check_invalid(Fixture& fixture) {
 // Shared type lights are instanced even for offscreen emitters and follow the displayed bone palette.
 void check_instances(Fixture& fixture) {
     enhanced::ObjectLightCatalog catalog;
+
     enhanced::AttachedLight root, bone;
     root.light.position = {1, 0, 0};
     bone = root;
     bone.bone = "joint_000";
     const auto key = enhanced::object_light_key(fixture.level, scene::Layer::Mobys, 0);
+
     catalog.objects[key] = {root, bone};
     CHECK(enhanced::write_object_lights(fixture.level.dir / "object-lights.json", catalog));
     enhanced::ObjectLights runtime;
+
     runtime.load(fixture.level);
     std::array<scene::Instance, 3> instances{fixture.instance, fixture.instance, fixture.instance};
+
     instances[0].lighting_only = true;
     instances[1].matrix[12] += 10;
     instances[2].moby_light[3] = 2;
     runtime.instances(scene::Layer::Mobys, instances);
     auto lights = runtime.prepare(1, fixture.palette);
+
     CHECK(lights.size() == 4);
     CHECK(lights.size() == 4 && (lights[0].position == renderer::Vec3{11, 20, 30}));
     CHECK(lights.size() == 4 && (lights[1].position == renderer::Vec3{13, 25, 30}));
     CHECK(lights.size() == 4 && lights[2].position[0] == 21);
     auto palette = fixture.palette;
+
     palette[0][13] += 2;
     lights = runtime.prepare(2, palette);
     CHECK(lights.size() == 4 && lights[1].position[1] == 27);
@@ -242,6 +264,7 @@ void check_instances(Fixture& fixture) {
 // Save and Reload must agree on the highest-priority mod destination.
 void test_authoring_destination(Fixture& fixture) {
     auto level = fixture.level;
+
     CHECK(
         enhanced::object_light_author_path(level) == level.dir.parent_path() / "object-lights.json"
     );
@@ -249,14 +272,18 @@ void test_authoring_destination(Fixture& fixture) {
     CHECK(enhanced::object_light_author_path(level) == level.overrides / "object-lights.json");
     level.mod_roots = {fixture.dir / "first-mod", fixture.dir / "second-mod"};
     const auto destination = level.mod_roots.front() / "object-lights.json";
+
     CHECK(enhanced::object_light_author_path(level) == destination);
     enhanced::ObjectLightCatalog catalog;
     enhanced::AttachedLight light;
+
     light.name = "Saved to active mod";
     const auto key = enhanced::object_light_key(level, scene::Layer::Mobys, 0);
+
     catalog.objects[key] = {light};
     CHECK(enhanced::write_object_lights(destination, catalog));
     auto loaded = enhanced::load_object_lights(level);
+
     CHECK(loaded && loaded.value().objects.at(key).front().name == light.name);
 }
 
@@ -264,9 +291,11 @@ void test_authoring_destination(Fixture& fixture) {
 void test_unicode_profile_path(Fixture& fixture) {
     const auto path = fixture.dir / fs::path(u8"lights-\u6c34") / "object-lights.json";
     enhanced::ObjectLightCatalog catalog;
+
     catalog.objects["mobys/example.glb"] = {enhanced::AttachedLight{}};
     CHECK(enhanced::write_object_lights(path, catalog));
     auto loaded = enhanced::read_object_lights(path);
+
     CHECK(loaded && loaded.value().objects == catalog.objects);
     std::ofstream(path) << "{invalid JSON";
     loaded = enhanced::read_object_lights(path);
@@ -278,6 +307,7 @@ void test_unicode_profile_path(Fixture& fixture) {
 void check_camera() {
     scene::PreviewOrbit camera;
     const auto eye = camera.camera(1).position;
+
     camera.navigate(20, 10, true);
     const auto turned = camera.camera(1).position;
 
@@ -286,12 +316,14 @@ void check_camera() {
     }
 
     const auto focus = camera.focus;
+
     camera.navigate(20, -10, false);
     CHECK(camera.focus == focus);
     camera.travel({1, 0, 0});
     CHECK(camera.focus != focus);
     const auto small = renderer::scale(.00001f);
     const auto inverse = renderer::inverse_affine(small);
+
     CHECK(inverse);
     const auto point =
         renderer::transform_point(*inverse, renderer::transform_point(small, {1, 2, 3}));
@@ -307,6 +339,7 @@ void check_camera() {
 int main() {
     try {
         Fixture fixture;
+
         check_bones(fixture);
         check_io(fixture);
         check_invalid(fixture);

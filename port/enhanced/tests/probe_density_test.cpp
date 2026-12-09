@@ -13,6 +13,7 @@ using namespace openrac::lighting::bake_detail;
 namespace {
 ProbeVolume field(bool coarse = false) {
     ProbeGrid grid;
+
     grid.origin = coarse ? Float3{-16, -16, -16} : Float3{};
     grid.spacing = coarse ? Float3{32, 32, 32} : Float3{1, 1, 1};
     grid.dimensions = coarse ? std::array<unsigned, 3>{2, 2, 2} : std::array<unsigned, 3>{9, 9, 9};
@@ -49,6 +50,7 @@ ProbeVolume reduce_field(
     ProbeDensityReport& report
 ) {
     auto result = simplify_probe_density(std::move(fine), input, settings);
+
     report = result.report;
     CHECK(result.bytes == encode_baked_probes(result.volume, settings.texture_format));
     return std::move(result.volume);
@@ -61,6 +63,7 @@ void uniform_field() {
     const auto coarse = field(true);
     ProbeDensityReport report;
     const auto reduced = reduce_field(fine, {coarse, receivers()}, {true}, report);
+
     CHECK((reduced.grid.dimensions == std::array<unsigned, 3>({5, 5, 5})));
     CHECK(reduced.grid.spacing == Float3({2, 2, 2}));
     CHECK(report.original_probes == 729 && report.final_probes == 125);
@@ -75,6 +78,7 @@ void uniform_field() {
     fine.probes[2].offset = {.1f, 0, 0};
     fine.probes[2].relocated = true;
     const auto copy = reduce_field(fine, {coarse, receivers()}, {true}, report);
+
     CHECK(copy.probes[1].offset == fine.probes[2].offset);
     CHECK(copy.probes[1].relocated);
     CHECK(copy.distance_moments[0] == fine.distance_moments[0]);
@@ -104,6 +108,7 @@ void retain_lighting_and_visibility_changes() {
 
         ProbeDensityReport report;
         const auto reduced = reduce_field(fine, {field(true), receivers()}, {true}, report);
+
         CHECK(reduced.grid.spacing[0] == 1);
         CHECK(report.rejected_axes >= 1);
     }
@@ -113,11 +118,13 @@ void retain_lighting_and_visibility_changes() {
 void retain_missing_evidence_and_odd_endpoints() {
     auto fine = field();
     ProbeDensityReport report;
+
     CHECK(reduce_field(fine, {field(true), {}}, {true}, report).probes.size() == 729);
     CHECK(reduce_field(fine, {field(true), receivers()}, {}, report).probes.size() == 729);
     fine.grid.dimensions = {4, 4, 4};
     fine = ProbeVolume::allocate(fine.grid);
     const std::array<ProbeDensityReceiver, 1> points{{{{1, 1, 1}, {0, 0, 1}}}};
+
     CHECK(reduce_field(fine, {field(true), points}, {true}, report).probes.size() == 64);
 }
 
@@ -127,6 +134,7 @@ void compressed_density_workers() {
     const auto coarse = field(true);
     const auto points = receivers();
     BakeThreadPool workers(3);  // Exercise a borrowed pool across multiple encoded candidates.
+
     // A nonzero shape-dependent hash catches stale accepted-candidate headers without production helpers.
     const auto identity = [](const ProbeGrid& grid) {
         return std::uint64_t{1000} + grid.probe_count();
@@ -135,8 +143,10 @@ void compressed_density_workers() {
 
     for (auto format : {ProbeTextureFormat::Bc6h, ProbeTextureFormat::Astc8x8}) {
         ProbeDensitySettings settings{true};
+
         settings.texture_format = format;
         const auto serial = simplify_probe_density(fine, {coarse, points, {1}, identity}, settings);
+
         const auto parallel =
             simplify_probe_density(fine, {coarse, points, {0, &workers}, identity}, settings);
         CHECK(serial.bytes == parallel.bytes);
@@ -151,6 +161,7 @@ void compressed_density_workers() {
 
 void oriented_field_bins() {
     auto local = field();
+
     local.grid.origin = {-40, 0, 0};
     local.grid.frame.axis = {0, 1};
     local.grid.spacing = {8, 8, 1};
@@ -158,9 +169,11 @@ void oriented_field_bins() {
     const std::array<ProbeVolume, 2> volumes{coarse, local};
     const CaptureGi field(volumes);
     EnvironmentBakeSettings bias;
+
     bias.normal_bias = bias.view_bias = .5f;
     const Float3 p{-72, 32, 4};
     const auto expected = sample_probe_volumes(coarse, &local, p, {0, 0, 1}, .5f, {0, 0, .5f});
+
     CHECK(expected.has_value());
     CHECK(field.sample(p, {0, 0, 1}, {0, 0, 1}, bias) == expected->irradiance);
 }
@@ -170,27 +183,37 @@ void weakly_supported_region_does_not_displace_valid_overlap() {
     auto local = field();
     auto empty = field();
     const Float3 normal{0, 0, 1};
+
     for (auto& probe : empty.probes) {
         probe.valid = false;
     }
+
     // At this exact knot a valid neighbour with zero interpolation weight must not win a slot.
     empty.probes[5 + 9 * (4 + 9 * 4)].valid = true;
+
     for (auto& texel : coarse.irradiance) {
         texel = {1, 0, 0};
     }
+
     for (auto& moments : local.distance_moments) {
         moments = {1024, 1024 * 1024};
     }
+
     const std::array volumes{coarse, empty, empty, empty, local};
     const CaptureGi capture(volumes);
     EnvironmentBakeSettings bias;
+
     bias.normal_bias = bias.view_bias = 0;
+
     for (float x : {4.f, 4.1f}) {
         const Float3 point{x, 4, 4};
         const float support = probe_grid_support(empty, point, normal, 0, {});
+
         CHECK(std::abs(support - (x - 4)) < .0001f);
         const auto expected = sample_local_probes(local, point, normal, 0);
+
         CHECK(expected.has_value());
+
         if (expected) {
             CHECK(capture.sample(point, normal, normal, bias) == expected->irradiance);
         }
@@ -205,5 +228,6 @@ int main() {
     compressed_density_workers();
     oriented_field_bins();
     weakly_supported_region_does_not_displace_valid_overlap();
+
     return openrac::test::result();
 }

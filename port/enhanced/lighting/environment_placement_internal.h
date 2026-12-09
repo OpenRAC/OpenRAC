@@ -11,6 +11,7 @@ inline constexpr float kEnvironmentUsefulCoverage = .2f;
 // Preserve the three receiver levels while fitting submerged levels beneath their waterline.
 inline Float3 environment_receiver_position(const EnvironmentFloor& floor, unsigned height) {
     auto p = floor.position;
+
     p[2] += kEnvironmentReceiverHeights[height] * (floor.receiver_height / 2.5f);
     return p;
 }

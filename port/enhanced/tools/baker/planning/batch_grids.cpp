@@ -43,6 +43,7 @@ BatchJob& append_dense_job(
 ) {
     const auto filename = std::format("region-{:03}.orpg", jobs.size() - 1);
     const auto path = jobs.front().path.parent_path() / filename;
+
     return jobs.emplace_back(BatchJob{path, std::move(grid), std::move(islands), kind});
 }
 
@@ -54,6 +55,7 @@ void write_islands(
     std::span<const BatchJob> jobs
 ) {
     std::ostringstream out;
+
     out << std::setprecision(9) << "{\"version\":1,\"method\":\"layered_watershed\",\"samples\":[";
     bool comma = false;
 
@@ -73,6 +75,7 @@ void write_islands(
     for (unsigned i = 0; i < field.basins.size(); ++i) {
         const auto& basin = field.basins[i];
         const auto lo = basin.minimum, hi = basin.maximum;
+
         out << (i ? "," : "") << "{\"island_id\":" << i << ",\"cells\":" << basin.cells
             << ",\"minimum\":[" << lo[0] << ',' << lo[1] << ',' << lo[2] << "],\"maximum\":["
             << hi[0] << ',' << hi[1] << ',' << hi[2]
@@ -118,6 +121,7 @@ bake_detail::ProbeDensitySettings density_settings(const json::Value& plan) {
     }
 
     settings.validate();
+
     return settings;
 }
 
@@ -155,6 +159,7 @@ ProbeGrid batch_region_grid(
     }
 
     const auto bounds = plan_vector<6>(region["bounds"]);
+
     return bounded_probe_grid(
         exported,
         {bounds[0], bounds[1], bounds[2]},
@@ -176,6 +181,7 @@ ProbeGrid batch_coarse_grid(
     // Allocation can follow gameplay coverage while transport still sees the complete scene.
     if (!plan["coarse_bounds"].is_null()) {
         const auto bounds = plan_vector<6>(plan["coarse_bounds"]);
+
         coarse = bounded_probe_grid(
             exported,
             {bounds[0], bounds[1], bounds[2]},
@@ -201,6 +207,7 @@ DenseSurfaceGrowth fit_dense_jobs(
     std::size_t maximum_probes
 ) {
     std::vector<DenseSurfaceGrid> grids;
+
     grids.reserve(jobs.size());
 
     for (auto& job : jobs) {
@@ -258,9 +265,11 @@ ProbeGrid island_coarse_grid(
     }
 
     auto coarse = bounded_probe_grid(exported, lo, hi, sparse.spacing, sparse.map_resolution);
+
     coarse.game_version = sparse.game_version;
     coarse.level = sparse.level;
     coarse.settings_hash = probe_bake_settings_hash(coarse, settings);
+
     return coarse;
 }
 
@@ -275,6 +284,7 @@ BatchGridPlan plan_batch_grids(
     std::ostream& output
 ) {
     BatchGridPlan result;
+
     auto& [jobs, floors, layout, spatial, hints, density, structures] = result;
     const profiling::Zone timing("Prepare batch grids");
 
@@ -289,6 +299,7 @@ BatchGridPlan plan_batch_grids(
     }
 
     auto coarse = batch_coarse_grid(exported, sparse, plan, options.settings);
+
     density = density_settings(plan);
     density.texture_format = options.settings.texture_format;
 
@@ -298,6 +309,7 @@ BatchGridPlan plan_batch_grids(
     if (plan["island_policy"]["enabled"].boolean()
         && fs::exists(options.output_directory / "seed-plan.json")) {
         const auto evidence = bake_json::document(options.output_directory / "seed-plan.json");
+
         const auto& anchors = evidence["floor_anchors"].is_array() ? evidence["floor_anchors"]
                                                                    : evidence["moby_seeds"];
         anchored_islands = !anchors.items().empty();
@@ -305,6 +317,7 @@ BatchGridPlan plan_batch_grids(
 
     const auto environment =
         load_level_bake_profile(options.level_directory, options.level_overrides).environment;
+
     if ((!plan["regions"].items().empty() || anchored_islands || environment.uses_floor_placement())
         && fs::exists(options.output_directory / "interior-inference.json")
         && fs::exists(options.output_directory / "seed-plan.json")) {
@@ -330,6 +343,7 @@ BatchGridPlan plan_batch_grids(
             for (const auto& triangle : *triangles) {
                 if (triangle.support) {
                     BakeTriangle solid;
+
                     solid.vertices = triangle.vertices;
                     collision->triangles.push_back(solid);
                 }
@@ -337,6 +351,7 @@ BatchGridPlan plan_batch_grids(
         }
 
         const auto& policy = plan["island_policy"];
+
         const auto step =
             policy["enabled"].boolean() ? plan_vector<3>(policy["spacing"]) : sparse.spacing;
         const auto save_spatial_debug = [&](const bake_detail::SpatialPlacement& placement) {
@@ -370,6 +385,7 @@ BatchGridPlan plan_batch_grids(
     if (island_fit) {
         for (const auto& allocation : island_fit->volumes) {
             auto grid = sparse;
+
             grid.origin = allocation.origin;
             grid.frame = allocation.frame;
             grid.spacing = island_fit->settings.spacing;
@@ -411,6 +427,7 @@ BatchGridPlan plan_batch_grids(
     }
 
     const auto maximum_probes = static_cast<std::size_t>(policy["maximum_probes"].number(4096));
+
     const auto max_regions =
         static_cast<std::size_t>(policy["maximum_regions"].number(kMaximumRegions));
 
@@ -464,10 +481,13 @@ BatchGridPlan plan_batch_grids(
         execution,
         options.settings
     );
+
     for (std::size_t index = 0; index < structures.grids.size(); ++index) {
         auto& structure = structures.grids[index];
+
         structure.grid.settings_hash = probe_bake_settings_hash(structure.grid, options.settings);
         auto& job = append_dense_job(jobs, structure.grid, BatchGridKind::Hint);
+
         job.structure = index;
         structure.asset = job.path;
     }

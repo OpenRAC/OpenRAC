@@ -24,6 +24,7 @@ struct Layout {
 // Validates component positions before any source pointer is followed.
 Layout layout(const json::Value& table) {
     const auto stride = integer(table["vertex_stride"], 4096);
+
     (void)point(table["position_offsets"]);
     Layout result{stride, {}, false, 0, 0, {1, 1, 1}, {}, false};
 
@@ -89,9 +90,11 @@ Point vertex(const Image& image, std::size_t at, const Layout& layout) {
         if (!std::isfinite(result[axis]) || std::abs(result[axis]) >= 100'000) {
             throw std::runtime_error("water source transform exceeds coordinate limits");
         }
+
         if (layout.translate) {
             // Match the guest's float32 addition so baked mesh keys match the live strip.
             const auto rounded = static_cast<float>(result[axis]);
+
             result[axis] = std::abs(rounded) > std::abs(result[axis])
                                ? std::nextafter(rounded, 0.0f)
                                : rounded;
@@ -114,6 +117,7 @@ bool has_area(const Triangle& triangle) {
     const Point cross{
         a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]
     };
+
     return cross[0] * cross[0] + cross[1] * cross[1] + cross[2] * cross[2] > 1e-8;
 }
 
@@ -180,6 +184,7 @@ Surface strips(const Image& image, const json::Value& table) {
     const auto count = integer(table["count"], 64);
     const auto stride = integer(table["record_stride"], 4096);
     const bool direct = !table["vertices_address"].is_null();
+
     const auto vertices_address =
         direct ? integer(table["vertices_address"], image.bytes.size()) : 0;
     const auto vertex_layout = layout(table);

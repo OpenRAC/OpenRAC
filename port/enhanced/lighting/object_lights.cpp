@@ -22,6 +22,7 @@ struct CatalogState {
 
 CatalogState& catalog_state() {
     static CatalogState state;
+
     return state;
 }
 
@@ -121,6 +122,7 @@ void publish_object_lights(std::string game, ObjectLightCatalog catalog) {
     auto snapshot = std::make_shared<const ObjectLightCatalog>(std::move(catalog));
     auto& state = catalog_state();
     std::lock_guard lock(state.mutex);
+
     state.catalogs[std::move(game)] = std::move(snapshot);
     ++state.revision;
 }
@@ -129,6 +131,7 @@ std::shared_ptr<const ObjectLightCatalog> current_object_lights(std::string_view
     auto& state = catalog_state();
     std::lock_guard lock(state.mutex);
     const auto found = state.catalogs.find(game);
+
     return found == state.catalogs.end() ? nullptr : found->second;
 }
 
@@ -180,6 +183,7 @@ Result<LocalLight> resolve_attached_light(
     }
 
     auto resolved = light.light;
+
     resolved.position = renderer::transform_point(frame, resolved.position);
     resolved.direction = renderer::normalize(renderer::transform_vector(frame, resolved.direction));
 

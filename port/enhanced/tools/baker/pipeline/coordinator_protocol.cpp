@@ -31,6 +31,7 @@ std::string coordinator_string(std::string_view text) {
 bool read_coordinator_line(std::istream& input, std::string& line) {
     // Region plans may carry thousands of bounds, but never unbounded scene geometry.
     constexpr std::size_t kMaximumRecord = 16ull * 1024u * 1024u;
+
     line.clear();
     char byte = 0;
 

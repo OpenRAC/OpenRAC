@@ -30,6 +30,7 @@ Cell grow_core(
         // Stop extending this axis when coverage or budget blocks the next face.
         for (;;) {
             auto candidate = high;
+
             ++candidate[axis];
             const Box bounds{seed[0], seed[1], seed[2], candidate[0], candidate[1], candidate[2]};
 
@@ -39,6 +40,7 @@ Cell grow_core(
             }
 
             Box face = bounds;
+
             face[axis] = high[axis];
             const auto cells = box_cells(face);
 
@@ -61,6 +63,7 @@ std::vector<Box> partition(const std::vector<Cell>& cells, unsigned budget, Cell
     // Membership is unordered; the sorted seed list below owns every placement tie.
     std::unordered_set<Cell, CellHash> remaining(cells.begin(), cells.end());
     std::vector<Cell> ordered(cells.begin(), cells.end());
+
     std::sort(ordered.begin(), ordered.end(), [seed_order](const Cell& first, const Cell& second) {
         return Cell{first[seed_order[0]], first[seed_order[1]], first[seed_order[2]]}
                < Cell{second[seed_order[0]], second[seed_order[1]], second[seed_order[2]]};
@@ -80,6 +83,7 @@ std::vector<Box> partition(const std::vector<Cell>& cells, unsigned budget, Cell
         for (const auto& order : kOrders) {
             const auto high = grow_core(seed, remaining, budget, order);
             const Box box{seed[0], seed[1], seed[2], high[0], high[1], high[2]};
+
             best =
                 std::max(best, std::tuple{cell_count(box), -grid_count(expanded_box(box)), high});
         }
@@ -111,6 +115,7 @@ std::vector<Box> choose_partition(
         std::int64_t volume = 0;
         std::int64_t probes = 0;
         auto all = candidate;
+
         all.insert(all.end(), thin.begin(), thin.end());
 
         // Thin allocations contribute to the same candidate cost.
@@ -130,8 +135,10 @@ std::vector<Box> choose_partition(
 
     std::sort(best.begin(), best.end());
     auto result = refine_regions(best, budget, thin);
+
     result.insert(result.end(), thin.begin(), thin.end());
     std::sort(result.begin(), result.end());
+
     return result;
 }
 
@@ -181,6 +188,7 @@ void compact(State& state) {
     auto& regions = state.regions;
     const auto& settings = state.settings;
     std::vector<Box> before;
+
     before.reserve(regions.size());
 
     // Compaction starts from the complete original lattice union.
@@ -190,6 +198,7 @@ void compact(State& state) {
 
     const auto [covered, probes_before] = coverage_totals(before);
     const auto original_count = regions.size();
+
     regions = merge_regions(std::move(regions), settings, true, true);
     std::sort(regions.begin(), regions.end(), [](const Region& a, const Region& b) {
         return a.bounds < b.bounds;
@@ -237,6 +246,7 @@ PaddedCores padded_cores(const std::vector<Region>& originals, const Settings& s
     // Every original allocation contributes its supported core.
     for (const auto& region : originals) {
         const auto box = expanded_box(native_box(region.bounds, settings.spacing));
+
         result.boxes.push_back(box);
         Box core = box;
 
@@ -255,12 +265,14 @@ PaddedCores padded_cores(const std::vector<Region>& originals, const Settings& s
     }
 
     result.cells.assign(cells.begin(), cells.end());
+
     return result;
 }
 
 // Measures final overlap independently of world-space conversion and source metadata.
 void report_partition(State& state, const PaddedCores& cores) {
     const auto& settings = state.settings;
+
     const auto [union_cells, padded_probes] = coverage_totals(cores.boxes);
     state.layout_before = layout_metrics(cores.boxes, settings.budget);
     state.layout_after = layout_metrics(state.final_boxes, settings.budget);
@@ -306,6 +318,7 @@ void partition_regions(State& state) {
     compact(state);
     const auto originals = regions;
     const auto cores = padded_cores(originals, settings);
+
     state.final_boxes = choose_partition(cores.cells, cores.thin, settings.budget);
     report_partition(state, cores);
     regions.clear();

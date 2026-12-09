@@ -55,6 +55,7 @@ bool water_current(const std::filesystem::path& level, const json::Value& inputs
     // An incomplete water pair is a cache miss, never a trusted partial result.
     try {
         const auto stamp = bake_json::document(level / "water-bake.json");
+
         return stamp["version"].number() == 3 && bake_json::equivalent(stamp["inputs"], inputs)
                && stamp["outputs"][0].string() == bake_json::file_hash(level / "water.bin")
                && stamp["outputs"][1].string() == bake_json::file_hash(level / "water.mesh");
@@ -67,6 +68,7 @@ bool water_current(const std::filesystem::path& level, const json::Value& inputs
 void prepare_water(const std::filesystem::path& level) {
     const profiling::Zone timing("Prepare native water");
     const auto boundaries = level / "water-boundaries.json";
+
     const auto inputs = parsed(
         "{\"algorithm\":\"native-water-sources-v1\",\"overlay\":"
         + coordinator_string(bake_json::file_hash(level / "bake-inputs/overlay.bin"))
@@ -92,6 +94,7 @@ void prepare_water(const std::filesystem::path& level) {
     }
 
     WaterStage stage(level);
+
     save(stage.directory / "input.json", *decoded);
     const auto result = water::bake(stage.directory / "input.json", stage.directory / "water.bin");
 
@@ -124,10 +127,12 @@ void prepare_water(const std::filesystem::path& level) {
 void prepare_ocean(const std::filesystem::path& level, const json::Value& coast) {
     const profiling::Zone timing("Prepare ocean response");
     const auto& origin = coast["origin"].items();
+
     // The coastal solver validates finite coordinates and depth.
     if (origin.size() != 2 || !origin[0].is_number() || !origin[1].is_number()) {
         throw std::runtime_error("expected two coordinates for the ocean coast origin");
     }
+
     const auto sources = parsed(
         "{\"coast\":" + bake_json::json_text(coast) + ",\"manifest\":"
         + coordinator_string(bake_json::file_hash(level / "manifest.json")) + ",\"placements\":"
@@ -135,9 +140,11 @@ void prepare_ocean(const std::filesystem::path& level, const json::Value& coast)
         + coordinator_string(bake_json::file_hash(level / "collision.glb")) + ",\"gameplay\":"
         + coordinator_string(bake_json::file_hash(level / "bake-inputs/gameplay.bin")) + '}'
     );
+
     // Reuse only a matching response whose bytes still match the published stamp.
     try {
         const auto stamp = bake_json::document(level / "ocean-bake.json");
+
         if (stamp["version"].number() == 1 && bake_json::equivalent(stamp["inputs"], sources)
             && stamp["output"].string() == bake_json::file_hash(level / "ocean.wave")) {
             return;
@@ -145,26 +152,35 @@ void prepare_ocean(const std::filesystem::path& level, const json::Value& coast)
     } catch (const std::exception&) {
         // A missing or damaged stamp or output needs a fresh response.
     }
+
     constexpr unsigned kSide = 64;  // Runtime FFT tile width.
     constexpr double kCell = .5;    // Baked coastal cell spacing in world units.
+
     const auto patch =
         water::pokitaru_coast(level, {origin[0].number(), origin[1].number()}, kSide, kCell);
+
     // Incomplete retained level inputs cannot replace a published response.
     if (!patch) {
         throw std::runtime_error(patch.error().message);
     }
+
     WaterStage stage(level);
+
     save(stage.directory / "input.json", parsed(*patch));
     const auto spectrum =
         water::ocean_spectrum(stage.directory / "input.json", coast["offshore_depth"].number());
+
     // A failed solve or write leaves the previous response intact.
     if (!spectrum) {
         throw std::runtime_error(spectrum.error().message);
     }
+
     const auto written = write_stage_file(level / "ocean.wave", *spectrum);
+
     if (!written) {
         throw std::runtime_error(written.error().message);
     }
+
     save(
         level / "ocean-bake.json",
         parsed(
@@ -185,6 +201,7 @@ void refresh_tracked_level_file(
     const bool has_local = std::filesystem::is_regular_file(local);
     const bool has_shipped = std::filesystem::is_regular_file(shipped);
     const bool has_ownership = std::filesystem::is_regular_file(ownership);
+
     // A missing tracked file may mean a standalone invocation without the shipped profiles.
     // A missing local file with an ownership record was removed by the user.
     if (!has_shipped || (!has_local && has_ownership)) {
@@ -193,6 +210,7 @@ void refresh_tracked_level_file(
 
     const auto local_hash = has_local ? bake_json::file_hash(local) : std::string{};
     const auto shipped_hash = bake_json::file_hash(shipped);
+
     const auto recorded =
         has_ownership ? bake_json::source_bytes(ownership) : std::vector<std::uint8_t>{};
     const std::string last_installed(recorded.begin(), recorded.end());
@@ -201,17 +219,22 @@ void refresh_tracked_level_file(
     if (has_local && local_hash != shipped_hash && local_hash != last_installed) {
         return;
     }
+
     if (local_hash == shipped_hash && last_installed == shipped_hash) {
         return;
     }
+
     if (local_hash != shipped_hash) {
         const auto bytes = bake_json::source_bytes(shipped);
         const auto installed = write_stage_file(local, std::string(bytes.begin(), bytes.end()));
+
         if (!installed) {
             throw std::runtime_error(installed.error().message);
         }
     }
+
     const auto stamped = write_stage_file(ownership, shipped_hash);
+
     if (!stamped) {
         throw std::runtime_error(stamped.error().message);
     }
@@ -224,47 +247,59 @@ void refresh_global_probe_default(
     if (!std::filesystem::is_regular_file(shipped_path)) {
         return;
     }
+
     const auto shipped = bake_json::document(shipped_path);
     const auto& settings = shipped["environment_probes"];
     const bool unified = settings["authored_volumes"].is_array();
     const char* key = unified ? "authored_volumes" : "global_probe";
     const auto& candidate = settings[key];
+
     const bool has_default = (unified ? !candidate.items().empty() : candidate.is_object())
                              && settings["enabled"].boolean(true);
     const auto path = level / "probe-bake.json";
     const auto ownership = level / ".global-reflection-probe";
     const bool tracked = std::filesystem::exists(ownership);
+
     const auto record = [&] {
         save(ownership, candidate);
     };
+
     if (!std::filesystem::exists(path)) {
         if (has_default && !tracked) {
             save(path, shipped);
             record();
         }
+
         return;
     }
+
     auto local = bake_json::optional_object(path);
     const auto found = local.find("environment_probes");
     bake_json::Object environment;
+
     if (found != local.end()) {
         const auto& current = found->second;
+
         if (!current.is_object() || !current["enabled"].boolean(true)) {
             return;
         }
+
         environment = current.members();
     }
+
     const auto current = environment.find(
         environment.contains("authored_volumes") ? "authored_volumes" : "global_probe"
     );
     const bool matches_default = has_default && current != environment.end()
                                  && current->first == key
                                  && bake_json::equivalent(current->second, candidate);
+
     if (tracked) {
         if (current == environment.end()
             || !bake_json::equivalent(current->second, bake_json::document(ownership, true))) {
             return;
         }
+
         if (matches_default) {
             return;
         }
@@ -274,6 +309,7 @@ void refresh_global_probe_default(
             record();
             return;
         }
+
         // An identical untracked legacy global can move to the new list.
         if (!(has_default && unified && current->first == "global_probe"
               && current->second.is_object() && candidate.items().size() == 1
@@ -284,14 +320,18 @@ void refresh_global_probe_default(
     } else if (!has_default) {
         return;
     }
+
     if (current != environment.end()) {
         environment.erase(current);
     }
+
     if (has_default) {
         environment[key] = candidate;
     }
+
     local["environment_probes"] = bake_json::object_value(environment);
     save(path, bake_json::object_value(local));
+
     if (has_default) {
         record();
     } else {
@@ -311,6 +351,7 @@ void prepare_sources(
     const auto tracked_level = directory / name;
     const auto shared = identity == "rac2-pal" || identity == "rac2-ntsc2" ? "rac2-ntsc" : identity;
     const auto shared_directory = options.profiles / shared;
+
     refresh_global_probe_default(level, shared_directory / name / "probe-bake.json");
 
     const auto profile = bake_json::optional_object(level / "probe-bake.json");
@@ -324,6 +365,7 @@ void prepare_sources(
     const auto overrides = level_overrides(options, level);
     const auto settings = region_settings(level, overrides);
     const auto environment = load_level_bake_profile(level, overrides).environment;
+
     const bool gameplay = settings["enabled"].boolean() || settings["interior_lighting"].boolean()
                           || environment.uses_floor_placement();
 
@@ -341,6 +383,7 @@ void prepare_sources(
     }
 
     const auto ocean = bake_json::optional_object(level / "ocean-profile.json");
+
     // Ocean optics alone do not opt a level into the coastal bake.
     if (const auto coast = ocean.find("coast"); coast != ocean.end() && !coast->second.is_null()) {
         prepare_ocean(level, coast->second);

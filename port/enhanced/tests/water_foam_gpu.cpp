@@ -22,6 +22,7 @@ namespace {
 // Independent smoothstep for the CPU optical reference.
 double smooth(double low, double high, double value) {
     const double t = std::clamp((value - low) / (high - low), 0., 1.);
+
     return t * t * (3 - 2 * t);
 }
 
@@ -41,6 +42,7 @@ void check_foam(Context& fixture) {
     const auto end = water.find("vec3 water_smooth_normal(");
     const auto foam_start = water.find("float water_breaking_foam(");
     const auto foam_end = water.find("vec3 effect_material(");
+
     CHECK(
         start != std::string::npos && end > start && foam_start != std::string::npos
         && foam_end > foam_start
@@ -86,13 +88,17 @@ void main() {
 })";
     renderer::Shader shader;
     const bool built = shader.build("water breaking foam", fixture.vertex, source, fixture.error);
+
     CHECK(built);
+
     if (!built) {
         std::fprintf(stderr, "%s\n", fixture.error.c_str());
         return;
     }
+
     shader.use();
     unsigned texture = 0;
+
     glGenTextures(1, &texture);
     glActiveTexture(GL_TEXTURE0 + 6);
     glBindTexture(GL_TEXTURE_2D, texture);
@@ -125,15 +131,19 @@ void main() {
         .18,
         0
     };
+
     for (const float shift : {0.f, .25f}) {
         std::vector<Cell> values(kCount);
+
         for (unsigned y = 0; y < kWidth; ++y) {
             for (unsigned x = 0; x < kWidth; ++x) {
                 const float dx = (float(x) - 8) * .25f, dy = (float(y) - 8) * .25f;
+
                 values[y * kWidth + x] =
                     {.2f + shift - .5f * (dx * dx + dy * dy), -.8f * dx, -.8f * dy, .5f};
             }
         }
+
         glTexImage2D(
             GL_TEXTURE_2D,
             0,
@@ -146,17 +156,21 @@ void main() {
             values.data()
         );
         glUniform1f(shader.uniform("height_shift"), shift);
+
         for (const int legacy : {0, 1}) {
             glUniform1i(shader.uniform("legacy_field"), legacy);
             openrac::test::graph_draw(glDrawArrays, GL_TRIANGLES, 0, 3);
             glReadPixels(0, 0, kWidth, kWidth, GL_RGBA, GL_UNSIGNED_BYTE, fixture.pixels.data());
+
             for (unsigned i = 0; i < kCount; ++i) {
                 const auto at = i * 4;
+
                 const auto bits = std::uint32_t(fixture.pixels[at])
                                   | (std::uint32_t(fixture.pixels[at + 1]) << 8)
                                   | (std::uint32_t(fixture.pixels[at + 2]) << 16)
                                   | (std::uint32_t(fixture.pixels[at + 3]) << 24);
                 const float actual = std::bit_cast<float>(bits);
+
                 if (!std::isfinite(actual) || std::abs(actual - expected[i % 17]) >= 2e-5) {
                     std::fprintf(
                         stderr,
@@ -172,6 +186,7 @@ void main() {
             }
         }
     }
+
     glDeleteTextures(1, &texture);
     glActiveTexture(GL_TEXTURE0);
     shader.release();

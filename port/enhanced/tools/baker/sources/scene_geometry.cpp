@@ -64,6 +64,7 @@ private:
         // Shared images are copied once at their first encounter.
         if (texture < 0) {
             const auto& source = m_level.images.at(image);
+
             texture = static_cast<int>(m_out.scene.textures.size());
             m_out.scene.textures.push_back(
                 {static_cast<std::uint32_t>(source.width),
@@ -86,6 +87,7 @@ private:
             const auto at = static_cast<std::size_t>(instance.lights)
                             + static_cast<std::size_t>(input.light_slot);
             const auto packed = m_level.light_colours.at(at);
+
             for (unsigned c = 0; c < 3; ++c) {
                 colour[c] = static_cast<float>((packed >> (8 * c)) & 255) / 128;
             }
@@ -95,6 +97,7 @@ private:
         for (unsigned c = 0; c < 3; ++c) {
             colour[c] *= instance.tint[c];
         }
+
         return colour;
     }
 
@@ -148,6 +151,7 @@ private:
         const auto& a = triangle.vertices[0];
         const auto& b = triangle.vertices[1];
         const auto& c = triangle.vertices[2];
+
         const auto n = renderer::cross(
             Float3{b[0] - a[0], b[1] - a[1], b[2] - a[2]},
             Float3{c[0] - a[0], c[1] - a[1], c[2] - a[2]}
@@ -195,6 +199,7 @@ private:
         if (material.bake_intensity) {
             emission.fill(*material.bake_intensity);
         }
+
         if (material.bake_mesh_rgb) {
             emission = *material.bake_mesh_rgb;
         }
@@ -210,6 +215,7 @@ private:
 
         for (std::size_t j = 0; j < primitive.index_count; j += 3) {
             BakeTriangle triangle;
+
             triangle.terrain_prelighting = layer == 0;
             triangle.texture = texture;
             triangle.emission = emission;
@@ -231,6 +237,7 @@ private:
             for (unsigned k = 0; k < 3; ++k) {
                 const auto vertex = m_level.indices.at(primitive.first_index + j + k);
                 const auto& input = m_level.vertices.at(vertex);
+
                 vertex_attributes(triangle, instance, input, k, moby);
 
                 // Negative light slots identify additive glow packets.
@@ -240,7 +247,9 @@ private:
             }
 
             const auto before = m_out.scene.triangles.size();
+
             append_triangle(triangle, glow, emits);
+
             if (m_triangle_materials && m_out.scene.triangles.size() != before) {
                 m_triangle_materials->emplace_back(instance.model, primitive.material);
             }
@@ -289,6 +298,7 @@ void append_probe_geometry(
     if (!level.material_error.empty()) {
         throw std::runtime_error(level.material_error);
     }
+
     GeometryExporter(level, out, triangle_materials).run();
 }
 

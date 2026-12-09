@@ -19,10 +19,12 @@ namespace openrac::lighting::bake_detail {
 template <class Task>
 void parallel_each(std::size_t count, const Task& task) {
     std::fenv_t environment;
+
     std::fegetenv(&environment);
     std::atomic<std::size_t> next{0};
     std::exception_ptr failure;
     std::mutex mutex;
+
     auto worker = [&] {
         std::fesetenv(&environment);
 
@@ -32,6 +34,7 @@ void parallel_each(std::size_t count, const Task& task) {
             }
         } catch (...) {
             const std::lock_guard lock(mutex);
+
             failure = failure ? failure : std::current_exception();
             next = count;
         }

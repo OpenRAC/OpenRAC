@@ -86,6 +86,7 @@ json::Value document(const std::filesystem::path& path, bool allow_array) {
     if (!json::parse(text, value, error)) {
         throw std::runtime_error("invalid bake JSON input: " + error);
     }
+
     if (!value.is_object() && !(allow_array && value.is_array())) {
         throw std::runtime_error("invalid bake JSON input type: " + path.string());
     }
@@ -103,6 +104,7 @@ std::vector<std::uint8_t> source_bytes(const std::filesystem::path& path) {
     }
 
     std::vector<std::uint8_t> bytes(static_cast<std::size_t>(input.tellg()));
+
     input.seekg(0);
 
     // Short reads must not acquire a valid cache identity.
@@ -139,6 +141,7 @@ void hash_file(assets::disc::Sha256& hash, const std::filesystem::path& path) {
 
 std::string file_hash(const std::filesystem::path& path) {
     assets::disc::Sha256 hash;
+
     hash_file(hash, path);
     return assets::disc::to_hex(hash.finish());
 }
@@ -153,14 +156,17 @@ Result<void> verify_file_checksum(
     // I/O failures must prevent publication of a completed bake.
     try {
         const profiling::Zone timing("Verify bake file checksum");
+
         // Size mismatches need no full-file hashing and also catch truncation or trailing bytes.
         if (std::filesystem::file_size(path) != expected.size()) {
             return unexpected(Error{"bake read-back size mismatch"});
         }
+
         // Streaming the saved file keeps scratch storage fixed at the existing hash-reader block size.
         if (file_hash(path) != source_hash(expected)) {
             return unexpected(Error{"bake read-back checksum mismatch"});
         }
+
         return {};
     } catch (const std::exception& error) {
         return unexpected(Error{error.what()});
@@ -207,6 +213,7 @@ bool equivalent(const json::Value& first, const json::Value& second) {
         || (second.type() == json::Value::Type::Bool && first.is_number())) {
         const double a = first.is_number() ? first.number() : static_cast<int>(first.boolean());
         const double b = second.is_number() ? second.number() : static_cast<int>(second.boolean());
+
         return a == b;
     }
 

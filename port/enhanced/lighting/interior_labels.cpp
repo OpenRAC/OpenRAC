@@ -45,8 +45,8 @@ bool crosses_boundary(std::span<const Transition> transitions, Point from, Point
 
 // Borrows the collision scene and inference output while attaching authored endpoint evidence.
 struct SeedContext {
-    const Scene& scene;  // Collision acceleration remains alive throughout inference.
-    const Scene* barriers;                    // Optional lighting-only polygons.
+    const Scene& scene;     // Collision acceleration remains alive throughout inference.
+    const Scene* barriers;  // Optional lighting-only polygons.
     std::span<const Transition> transitions;  // All authored boundaries, borrowed from the caller.
     const Settings& settings;  // Clearance and body-height settings used by the floor sampler.
     Result& result;            // Owns sampled components and receives their lighting labels.
@@ -68,6 +68,7 @@ void attach_endpoint(const SeedContext& context, const Transition& transition, S
         }
 
         auto body = cell.position;
+
         body[2] += context.settings.height * .5f;
         const auto position = local(transition, body);
 
@@ -155,6 +156,7 @@ public:
     // Explicit sources override transition evidence in enclosed space they reach.
     void propagate_sources() {
         auto& labels = m_context.result.source_labels;
+
         for (std::size_t index = 0; index < labels.size(); ++index) {
             auto& value = labels[index];
             const auto point = m_context.settings.lighting_sources[index].position;
@@ -172,6 +174,7 @@ public:
         flood();
         const auto& cells = m_context.result.cells;
         auto& overrides = m_context.result.source_cell_labels;
+
         overrides.resize(cells.size(), kUnreachedSourceCell);
 
         for (std::size_t i = 0; i < cells.size(); ++i) {
@@ -184,7 +187,9 @@ public:
                 || !clear(body, position(voxel)) || !enclosed(body)) {
                 continue;
             }
+
             const auto& reached = found->second.labels;
+
             overrides[i] = reached.size() == 1 ? reached.front() : kConflictingSourceCell;
         }
     }
@@ -402,6 +407,7 @@ private:
 // Fills enclosed air so lighting can travel around corners without requiring continuous floor samples.
 void propagate_lighting_labels(const SeedContext& context) {
     LightingAirGrid(context).propagate();
+
     if (!context.result.source_labels.empty()) {
         LightingAirGrid(context).propagate_sources();
     }
@@ -436,6 +442,7 @@ void assign_transition_labels(
             const float sign = side ? 1.0f : -1.0f;
             // The endpoint lies just beyond the authored blend band in local X.
             Seed seed{transition.id, side, -1, label, world(transition, {sign * 1.15f, 0, 0})};
+
             attach_endpoint(context, transition, seed);
             result.seeds.push_back(seed);
         }
@@ -444,6 +451,7 @@ void assign_transition_labels(
     for (const auto& source : settings.lighting_sources) {
         const auto mood = std::tuple{source.light, source.ambient, source.frame};
         const auto found = std::find(labels.begin(), labels.end(), mood);
+
         result.source_labels.push_back(static_cast<unsigned>(found - labels.begin()));
 
         // Agreeing sources and transition endpoints must share a label.

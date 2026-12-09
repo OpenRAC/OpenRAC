@@ -18,13 +18,17 @@
 namespace openrac::lighting {
 Float3 AuthoredEnvironmentVolume::bounded_origin() const {
     Float3 point;
+
     for (unsigned axis = 0; axis < point.size(); ++axis) {
         const auto lo = minimum[axis], hi = maximum[axis];
+
         point[axis] = origin ? (*origin)[axis] : std::midpoint(lo, hi);
+
         if (!std::isfinite(lo) || !std::isfinite(hi) || !(lo < point[axis] && point[axis] < hi)) {
             throw std::runtime_error("reflection capture origin must be inside its volume");
         }
     }
+
     return point;
 }
 
@@ -54,6 +58,7 @@ std::uint32_t word(std::span<const std::uint8_t> bytes, std::size_t& at) {
 // Decode the unsigned floating channels used by R11G11B10F.
 float channel(unsigned bits, unsigned mantissa) {
     const unsigned exponent = (bits >> mantissa) & 31;
+
     return std::ldexp(
         float((bits & ((1u << mantissa) - 1)) + (exponent ? 1u << mantissa : 0)),
         (exponent ? int(exponent) - 15 : -14) - int(mantissa)
@@ -75,30 +80,38 @@ std::uint64_t environment_capture_hash(
     std::span<const EnvironmentInfluence> influences
 ) {
     std::uint64_t hash = 14695981039346656037ull;
+
     for (unsigned shift = 0; shift < 64; shift += 8) {
         hash = (hash ^ ((gi_hash >> shift) & 255)) * 1099511628211ull;
     }
+
     for (const auto& probe : probes) {
         for (auto value : probe.frame.axis) {
             const auto bits = std::bit_cast<unsigned>(value);
+
             for (unsigned shift = 0; shift < 32; shift += 8) {
                 hash = (hash ^ ((bits >> shift) & 255)) * 1099511628211ull;
             }
         }
+
         for (auto value : probe.frame.pitch) {
             const auto bits = std::bit_cast<unsigned>(value);
+
             for (unsigned shift = 0; shift < 32; shift += 8) {
                 hash = (hash ^ ((bits >> shift) & 255)) * 1099511628211ull;
             }
         }
+
         if (probe.frame.roll != Float2{1, 0}) {
             for (auto value : probe.frame.roll) {
                 const auto bits = std::bit_cast<unsigned>(value);
+
                 for (unsigned shift = 0; shift < 32; shift += 8) {
                     hash = (hash ^ ((bits >> shift) & 255)) * 1099511628211ull;
                 }
             }
         }
+
         for (auto p :
              {probe.position,
               probe.minimum,
@@ -107,56 +120,70 @@ std::uint64_t environment_capture_hash(
               probe.projection_maximum}) {
             for (float value : p) {
                 const auto bits = std::bit_cast<std::uint32_t>(value);
+
                 for (unsigned shift = 0; shift < 32; shift += 8) {
                     hash = (hash ^ ((bits >> shift) & 255)) * 1099511628211ull;
                 }
             }
         }
     }
+
     const auto append = [&](unsigned bits) {
         for (unsigned shift = 0; shift < 32; shift += 8) {
             hash = (hash ^ ((bits >> shift) & 255)) * 1099511628211ull;
         }
     };
+
     for (const auto& region : influences) {
         append(region.capture);
+
         for (auto v : region.frame.axis) {
             append(std::bit_cast<unsigned>(v));
         }
+
         for (auto v : region.frame.pitch) {
             append(std::bit_cast<unsigned>(v));
         }
+
         if (region.frame.roll != Float2{1, 0}) {
             for (auto v : region.frame.roll) {
                 append(std::bit_cast<unsigned>(v));
             }
         }
+
         for (auto p : {region.minimum, region.maximum}) {
             for (auto v : p) {
                 append(std::bit_cast<unsigned>(v));
             }
         }
+
         if (region.capture >= probes.size()) {
             throw std::runtime_error("invalid reflection influence capture");
         }
+
         const auto proxy = region_projection(probes[region.capture], region);
+
         for (auto v : proxy.frame.axis) {
             append(std::bit_cast<unsigned>(v));
         }
+
         for (auto v : proxy.frame.pitch) {
             append(std::bit_cast<unsigned>(v));
         }
+
         if (proxy.frame.roll != Float2{1, 0}) {
             for (auto v : proxy.frame.roll) {
                 append(std::bit_cast<unsigned>(v));
             }
         }
+
         for (auto p : {proxy.minimum, proxy.maximum}) {
             for (auto v : p) {
                 append(std::bit_cast<unsigned>(v));
             }
         }
     }
+
     return hash;
 }
 
@@ -165,17 +192,21 @@ std::vector<std::array<float, 4>> environment_metadata(
 ) {
     std::vector<std::array<float, 4>> result;
     const unsigned count = unsigned(influences.empty() ? probes.size() : influences.size());
+
     for (unsigned i = 0; i < count; ++i) {
         const auto region =
             influences.empty()
                 ? EnvironmentInfluence{i, probes[i].frame, probes[i].minimum, probes[i].maximum}
                 : influences[i];
+
         if (region.capture >= probes.size()) {
             throw std::runtime_error("invalid reflection influence capture");
         }
+
         const auto& p = probes[region.capture];
         const auto proxy = region_projection(p, region);
         const auto rotation = region.frame.quaternion();
+
         result.push_back({p.position[0], p.position[1], p.position[2], rotation[0]});
         result.push_back({region.minimum[0], region.minimum[1], region.minimum[2], rotation[1]});
         result.push_back({region.maximum[0], region.maximum[1], region.maximum[2], rotation[2]});
@@ -185,6 +216,7 @@ std::vector<std::array<float, 4>> environment_metadata(
         );
         result.push_back(proxy.frame.quaternion());
     }
+
     return result;
 }
 
@@ -198,9 +230,11 @@ unsigned EnvironmentAsset::face_resolution(unsigned mip) const {
 
 unsigned EnvironmentAsset::columns() const {
     unsigned columns = 1;
+
     while (std::size_t(columns) * columns * 6 * face_pitch() < probes.size() * stack_height()) {
         ++columns;
     }
+
     return columns;
 }
 
@@ -232,6 +266,7 @@ unsigned EnvironmentAsset::level_row(unsigned mip) const {
 
 unsigned EnvironmentAsset::face_pitch(unsigned mip) const {
     const unsigned alignment = probe_texture_block(colour_format);
+
     return (face_resolution(mip) + 2 + alignment - 1) / alignment * alignment;
 }
 
@@ -255,9 +290,11 @@ void EnvironmentAsset::validate() const {
 
     for (const auto& probe : probes) {
         const auto centre = probe.frame.to_local(probe.position);
+
         if (!probe.frame.valid()) {
             throw std::runtime_error("invalid environment orientation");
         }
+
         for (unsigned a = 0; a < 3; ++a) {
             if (!std::isfinite(probe.position[a]) || !std::isfinite(probe.minimum[a])
                 || !std::isfinite(probe.maximum[a]) || probe.minimum[a] >= probe.maximum[a]
@@ -279,10 +316,12 @@ void EnvironmentAsset::validate() const {
     if (influences.size() > kEnvironmentProbeLimit) {
         throw std::runtime_error("too many reflection influence regions");
     }
+
     for (const auto& region : influences) {
         if (region.capture >= probes.size() || !region.frame.valid()) {
             throw std::runtime_error("invalid reflection influence reference/orientation");
         }
+
         for (unsigned a = 0; a < 3; ++a) {
             if (!std::isfinite(region.minimum[a]) || !std::isfinite(region.maximum[a])
                 || region.minimum[a] >= region.maximum[a]) {
@@ -295,10 +334,13 @@ void EnvironmentAsset::validate() const {
         if (!region.projection) {
             continue;
         }
+
         const auto& proxy = *region.projection;
+
         if (!proxy.frame.valid()) {
             throw std::runtime_error("invalid reflection proxy orientation");
         }
+
         for (unsigned a = 0; a < 3; ++a) {
             if (!std::isfinite(proxy.minimum[a]) || !std::isfinite(proxy.maximum[a])
                 || proxy.minimum[a] >= proxy.maximum[a]) {
@@ -306,6 +348,7 @@ void EnvironmentAsset::validate() const {
             }
         }
     }
+
     for (auto pixel : pixels) {
         if (((pixel >> 6) & 31) == 31 || ((pixel >> 17) & 31) == 31 || (pixel >> 27) == 31) {
             throw std::runtime_error("nonfinite environment radiance");
@@ -315,6 +358,7 @@ void EnvironmentAsset::validate() const {
 
 Float3 environment_direction(unsigned face, Float2 uv) {
     const float x = uv[0] * 2 - 1, y = uv[1] * 2 - 1;
+
     const std::array<Float3, 6> directions{
         {{1, -y, -x}, {-1, -y, x}, {x, 1, y}, {x, -1, -y}, {x, -y, 1}, {-x, -y, -1}}
     };
@@ -350,15 +394,19 @@ std::pair<unsigned, Float2> environment_face(Float3 d) {
 float environment_probe_coverage(const EnvironmentProbe& probe, Float3 point) {
     point = probe.frame.to_local(point);
     float distance = .75f;
+
     for (unsigned a = 0; a < 3; ++a) {
         distance = std::min({distance, point[a] - probe.minimum[a], probe.maximum[a] - point[a]});
     }
+
     const float t = std::clamp(distance / .75f, 0.f, 1.f);
+
     return t * t * (3 - 2 * t);
 }
 
 Float3 environment_box_direction(const EnvironmentProbe& probe, Float3 p, Float3 d) {
     const auto original = d;
+
     p = probe.frame.to_local(p);
     d = probe.frame.to_local(d);
     float distance = std::numeric_limits<float>::infinity();
@@ -430,6 +478,7 @@ std::uint64_t environment_gi_hash(
     }
 
     std::uint64_t hash = 14695981039346656037ull;
+
     const auto append = [&](std::span<const std::uint8_t> bytes) {
         for (const auto byte : bytes) {
             hash = (hash ^ byte) * 1099511628211ull;
@@ -438,20 +487,25 @@ std::uint64_t environment_gi_hash(
 
     for (const auto& path : files) {
         const auto found = loaded.find(path);
+
         if (found != loaded.end()) {
             append(found->second);
             continue;
         }
+
         std::ifstream file(path, std::ios::binary);
         std::array<std::uint8_t, 4> prefix{};
+
         if (file.read(reinterpret_cast<char*>(prefix.data()), prefix.size())
             && is_lz4_bake_asset(prefix)) {
             file.close();
             // Reflections identify the GI payload independently of its storage encoding.
             const auto frame = read_bake_asset(path, kMaxProbeAssetBytes);
+
             append(decompress_bake_asset(frame, kMaxProbeAssetBytes));
             continue;
         }
+
         file.clear();
         file.seekg(0);
         std::array<std::uint8_t, 8192> buffer{};
@@ -471,26 +525,33 @@ std::uint64_t environment_gi_hash(
 std::vector<std::uint8_t> encode_environment(const EnvironmentAsset& asset) {
     asset.validate();
     std::vector<std::uint8_t> out{'O', 'R', 'E', 'N', 'V', '0', '1', '0'};
+
     for (unsigned value :
          {10u, asset.resolution, static_cast<unsigned>(asset.probes.size()), asset.level}) {
         word(out, value);
     }
+
     for (auto hash : {asset.scene_hash, asset.settings_hash, asset.gi_hash}) {
         word(out, static_cast<unsigned>(hash));
         word(out, static_cast<unsigned>(hash >> 32));
     }
+
     word(out, static_cast<unsigned>(asset.colour_format));
     word(out, unsigned(asset.influences.size()));
+
     for (const auto& probe : asset.probes) {
         for (float value : probe.frame.axis) {
             word(out, std::bit_cast<unsigned>(value));
         }
+
         for (float value : probe.frame.pitch) {
             word(out, std::bit_cast<unsigned>(value));
         }
+
         for (float v : probe.frame.roll) {
             word(out, std::bit_cast<unsigned>(v));
         }
+
         for (const auto& vector :
              {probe.position,
               probe.minimum,
@@ -502,40 +563,52 @@ std::vector<std::uint8_t> encode_environment(const EnvironmentAsset& asset) {
             }
         }
     }
+
     for (const auto& region : asset.influences) {
         word(out, region.capture);
+
         for (float v : region.frame.axis) {
             word(out, std::bit_cast<unsigned>(v));
         }
+
         for (float v : region.frame.pitch) {
             word(out, std::bit_cast<unsigned>(v));
         }
+
         for (float v : region.frame.roll) {
             word(out, std::bit_cast<unsigned>(v));
         }
+
         for (auto p : {region.minimum, region.maximum}) {
             for (float v : p) {
                 word(out, std::bit_cast<unsigned>(v));
             }
         }
+
         const auto proxy = region_projection(asset.probes[region.capture], region);
+
         for (float v : proxy.frame.axis) {
             word(out, std::bit_cast<unsigned>(v));
         }
+
         for (float v : proxy.frame.pitch) {
             word(out, std::bit_cast<unsigned>(v));
         }
+
         for (float v : proxy.frame.roll) {
             word(out, std::bit_cast<unsigned>(v));
         }
+
         for (auto p : {proxy.minimum, proxy.maximum}) {
             for (float v : p) {
                 word(out, std::bit_cast<unsigned>(v));
             }
         }
     }
+
     if (!asset.gpu_bytes.empty()) {
         out.insert(out.end(), asset.gpu_bytes.begin(), asset.gpu_bytes.end());
+
         for (auto pixel : asset.brdf) {
             word(out, pixel);
         }
@@ -545,16 +618,19 @@ std::vector<std::uint8_t> encode_environment(const EnvironmentAsset& asset) {
                 "compressed environment asset requires an encoded radiance plane"
             );
         }
+
         // Ordinary CPU fixtures use the same two-plane layout, without requiring an encoder.
         for (std::size_t i = 0; i < std::size_t(asset.width()) * asset.brdf_row(); ++i) {
             word(out, asset.pixels[i]);
         }
+
         for (unsigned y = 0; y < kEnvironmentBrdfSize; ++y) {
             for (unsigned x = 0; x < kEnvironmentBrdfSize; ++x) {
                 word(out, asset.pixels[std::size_t(asset.brdf_row() + y) * asset.width() + x]);
             }
         }
     }
+
     return out;
 }
 
@@ -569,33 +645,46 @@ EnvironmentAsset read_environment_header(std::span<const std::uint8_t> bytes, st
             && std::string_view(reinterpret_cast<const char*>(bytes.data()), 8) != "ORENV010")) {
         throw std::runtime_error("unsupported environment asset; rebake reflections");
     }
+
     at = 8;
     const auto version = word(bytes, at);
+
     if ((version != 6 && version != 7 && version != 8 && version != 9 && version != 10)
         || (bytes[6] != '0' + version / 10 || bytes[7] != '0' + version % 10)) {
         throw std::runtime_error("unsupported environment asset version");
     }
+
     EnvironmentAsset asset;
+
     asset.resolution = word(bytes, at);
     const auto count = word(bytes, at);
+
     asset.level = word(bytes, at);
+
     for (auto* hash : {&asset.scene_hash, &asset.settings_hash, &asset.gi_hash}) {
         *hash = word(bytes, at);
         *hash |= std::uint64_t(word(bytes, at)) << 32;
     }
+
     asset.colour_format = static_cast<ProbeTextureFormat>(word(bytes, at));
+
     if (count == 0 || count > kEnvironmentProbeLimit || asset.resolution < 4
         || asset.resolution > 256 || !std::has_single_bit(asset.resolution)) {
         throw std::runtime_error("invalid environment asset bounds");
     }
+
     if (version >= 8) {
         const auto regions = word(bytes, at);
+
         if (regions > kEnvironmentProbeLimit) {
             throw std::runtime_error("invalid influence count");
         }
+
         asset.influences.resize(regions);
     }
+
     asset.probes.resize(count);
+
     return asset;
 }
 
@@ -607,16 +696,19 @@ void read_environment_probes(
         for (auto& value : probe.frame.axis) {
             value = std::bit_cast<float>(word(bytes, at));
         }
+
         if (bytes[8] >= 7) {
             for (auto& value : probe.frame.pitch) {
                 value = std::bit_cast<float>(word(bytes, at));
             }
         }
+
         if (bytes[8] >= 10) {
             for (auto& v : probe.frame.roll) {
                 v = std::bit_cast<float>(word(bytes, at));
             }
         }
+
         for (auto* vector :
              {&probe.position,
               &probe.minimum,
@@ -628,42 +720,53 @@ void read_environment_probes(
             }
         }
     }
+
     for (auto& region : asset.influences) {
         region.capture = word(bytes, at);
+
         for (auto& v : region.frame.axis) {
             v = std::bit_cast<float>(word(bytes, at));
         }
+
         for (auto& v : region.frame.pitch) {
             v = std::bit_cast<float>(word(bytes, at));
         }
+
         if (bytes[8] >= 10) {
             for (auto& v : region.frame.roll) {
                 v = std::bit_cast<float>(word(bytes, at));
             }
         }
+
         for (auto* p : {&region.minimum, &region.maximum}) {
             for (auto& v : *p) {
                 v = std::bit_cast<float>(word(bytes, at));
             }
         }
+
         if (bytes[8] >= 9) {
             EnvironmentProjection proxy;
+
             for (auto& v : proxy.frame.axis) {
                 v = std::bit_cast<float>(word(bytes, at));
             }
+
             for (auto& v : proxy.frame.pitch) {
                 v = std::bit_cast<float>(word(bytes, at));
             }
+
             if (bytes[8] >= 10) {
                 for (auto& v : proxy.frame.roll) {
                     v = std::bit_cast<float>(word(bytes, at));
                 }
             }
+
             for (auto* p : {&proxy.minimum, &proxy.maximum}) {
                 for (auto& v : *p) {
                     v = std::bit_cast<float>(word(bytes, at));
                 }
             }
+
             region.projection = proxy;
         }
     }
@@ -679,8 +782,10 @@ void read_environment_payload(
     asset.gpu_bytes.assign(bytes.begin() + at, bytes.begin() + at + radiance_bytes);
     at += radiance_bytes;
     asset.brdf.resize(std::size_t{kEnvironmentBrdfSize} * kEnvironmentBrdfSize);
+
     for (auto& pixel : asset.brdf) {
         pixel = word(bytes, at);
+
         if (((pixel >> 6) & 31) == 31 || ((pixel >> 17) & 31) == 31 || (pixel >> 27) == 31) {
             throw std::runtime_error("nonfinite environment BRDF lookup");
         }
@@ -692,9 +797,11 @@ void expand_environment(EnvironmentAsset& asset) {
     const auto decoded =
         decode_probe_texture(asset.colour_format, asset.width(), asset.brdf_row(), asset.gpu_bytes);
     asset.pixels.resize(std::size_t(asset.width()) * asset.height());
+
     for (std::size_t i = 0; i < decoded.size(); ++i) {
         asset.pixels[i] = pack_environment_colour(decoded[i]);
     }
+
     for (unsigned y = 0; y < kEnvironmentBrdfSize; ++y) {
         for (unsigned x = 0; x < kEnvironmentBrdfSize; ++x) {
             asset.pixels[std::size_t(asset.brdf_row() + y) * asset.width() + x] =
@@ -706,12 +813,15 @@ void expand_environment(EnvironmentAsset& asset) {
 // Reads the current two-plane layout and rejects old versions or malformed payloads.
 EnvironmentAsset read_environment(std::span<const std::uint8_t> bytes, bool expand) {
     std::vector<std::uint8_t> unpacked;
+
     if (is_lz4_bake_asset(bytes)) {
         unpacked = decompress_bake_asset(bytes, kMaxEnvironmentAssetBytes);
         bytes = unpacked;
     }
+
     std::size_t at = 0;
     auto asset = read_environment_header(bytes, at);
+
     const auto radiance_bytes =
         probe_texture_bytes(asset.colour_format, asset.width(), asset.brdf_row());
     const auto expected = asset.probes.size()
@@ -724,12 +834,15 @@ EnvironmentAsset read_environment(std::span<const std::uint8_t> bytes, bool expa
                                                    : 44)
                           + radiance_bytes
                           + std::size_t{kEnvironmentBrdfSize} * kEnvironmentBrdfSize * 4;
+
     // Reject truncation and extra bytes before reading any boxes or GPU payload.
     if (bytes.size() - at != expected) {
         throw std::runtime_error("environment asset size mismatch");
     }
+
     read_environment_probes(asset, bytes, at);
     read_environment_payload(asset, bytes, at, radiance_bytes);
+
     // Runtime validation uses bounded row scratch rather than a full expanded HDR image.
     if (expand) {
         expand_environment(asset);
@@ -738,7 +851,9 @@ EnvironmentAsset read_environment(std::span<const std::uint8_t> bytes, bool expa
             asset.colour_format, asset.width(), asset.brdf_row(), asset.gpu_bytes
         );
     }
+
     asset.validate();
+
     return asset;
 }
 

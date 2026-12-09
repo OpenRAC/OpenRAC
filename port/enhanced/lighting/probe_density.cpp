@@ -59,6 +59,7 @@ ProbeVolume decimate(const ProbeVolume& reference, std::array<unsigned, 3> strid
                     + reference.grid.dimensions[0]
                           * (y * stride[1] + reference.grid.dimensions[1] * z * stride[2]);
                 const auto to = x + grid.dimensions[0] * (y + grid.dimensions[1] * z);
+
                 result.probes[to] = reference.probes[from];
                 std::copy_n(
                     reference.irradiance.begin() + from * texels,
@@ -105,6 +106,7 @@ bool receiver_matches(
     const auto p = receiver.position, n = receiver.normal;
     const auto a = sample_local_probes(comparison.reference, p, n, .5f, view);
     const auto b = sample_local_probes(comparison.candidate, p, n, .5f, view);
+
     ++comparison.report.comparisons;
 
     if (bool(a) != bool(b)) {
@@ -157,6 +159,7 @@ bool acceptable(
 std::array<Float3, 5> probe_density_views(Float3 n) {
     const auto tangent = unit(cross(n, std::abs(n[2]) < .9f ? Float3{0, 0, 1} : Float3{0, 1, 0}));
     const auto bitangent = cross(n, tangent);
+
     return {
         n,
         unit(add(n, tangent)),
@@ -171,6 +174,7 @@ bool probe_density_matches(
 ) {
     for (unsigned c = 0; c < 3; ++c) {
         const float error = std::abs(reference[c] - candidate[c]);
+
         const float absolute = reference[c] < .025f ? std::min(settings.absolute_error, .003f)
                                                     : settings.absolute_error;
         maximum = std::max(maximum, error);
@@ -215,6 +219,7 @@ std::vector<ProbeDensityReceiver> probe_density_receivers(
 
         for (float height : {.15f, 1.25f, 2.5f, 4.f}) {
             auto p = floor;
+
             p[2] += height;
 
             // Do not validate fictitious receivers through low ceilings.
@@ -228,6 +233,7 @@ std::vector<ProbeDensityReceiver> probe_density_receivers(
         }
 
         auto eye = floor;
+
         eye[2] += 1.25f;
 
         for (auto direction : kNormals) {
@@ -244,11 +250,13 @@ std::vector<ProbeDensityReceiver> probe_density_receivers(
             }
 
             const auto p = add(add(eye, mul(direction, hit.ray.tfar)), mul(n, .05f));
+
             result.push_back({p, n});
         }
     }
 
     scene.check_error();
+
     return result;
 }
 
@@ -292,6 +300,7 @@ void choose_density_axes(const DensityTrials& trial, ProbeDensityReduction& resu
         }
 
         auto next = stride;
+
         next[axis] = 2;
         auto candidate = decimate(trial.reference, next);
 
@@ -330,11 +339,14 @@ ProbeDensityReduction simplify_probe_density(
     ProbeVolume reference, const ProbeDensityInput& input, const ProbeDensitySettings& settings
 ) {
     const profiling::Zone timing("Simplify probe density");
+
     settings.validate();
     ProbeDensityReduction result;
     auto& report = result.report;
+
     report.original_probes = report.final_probes = reference.grid.probe_count();
     auto original_bytes = encode_baked_probes(reference, settings.texture_format, input.execution);
+
     const auto supported = settings.enabled ? supported_receivers(reference.grid, input.receivers)
                                             : std::vector<ProbeDensityReceiver>{};
     report.receivers = settings.enabled ? supported.size() : 0;
@@ -347,6 +359,7 @@ ProbeDensityReduction simplify_probe_density(
     }
 
     const auto packed_reference = decode_probes(original_bytes);
+
     choose_density_axes({reference, packed_reference, input, settings, supported}, result);
 
     // Rejected trials retain the original bytes; accepted trials retain their original fallback once.
@@ -359,6 +372,7 @@ ProbeDensityReduction simplify_probe_density(
 
     result.volume.validate();
     report.final_probes = result.volume.grid.probe_count();
+
     return result;
 }
 }  // namespace openrac::lighting::bake_detail

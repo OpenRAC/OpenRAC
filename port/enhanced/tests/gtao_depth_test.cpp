@@ -27,6 +27,7 @@ using Bounds = std::array<float, 2>;
 std::vector<Bounds> reduce(std::span<const Bounds> source, int width, int height) {
     const int next_width = (width + 1) / 2;
     const int next_height = (height + 1) / 2;
+
     std::vector<Bounds> output(
         static_cast<std::size_t>(next_width) * static_cast<unsigned>(next_height)
     );
@@ -38,6 +39,7 @@ std::vector<Bounds> reduce(std::span<const Bounds> source, int width, int height
             for (int corner = 0; corner < 4; ++corner) {
                 const int sx = std::min(x * 2 + (corner & 1), width - 1);
                 const int sy = std::min(y * 2 + (corner >> 1), height - 1);
+
                 const auto& previous = source
                     [static_cast<std::size_t>(sy) * static_cast<unsigned>(width)
                      + static_cast<unsigned>(sx)];
@@ -72,10 +74,12 @@ colour=vec4(texelFetch(tex_T0,first_cell+i).rg,0,1);}
     renderer::Shader shader;
     renderer::FrameBuffer target;
     std::string error;
+
     CHECK(shader.build("depth bounds readback", kVertex, kFragment, error));
     CHECK(target.create(level.width, level.height, error));
     unsigned texture = 0;
     unsigned vao = 0;
+
     glGenTextures(1, &texture);
     glGenVertexArrays(1, &vao);
     glBindVertexArray(vao);
@@ -91,6 +95,7 @@ colour=vec4(texelFetch(tex_T0,first_cell+i).rg,0,1);}
     glUniform1i(shader.uniform("width"), level.width);
     openrac::test::graph_draw(glDrawArrays, GL_TRIANGLES, 0, 3);
     std::vector<std::uint8_t> pixels(expected.size() * 4);
+
     glReadPixels(0, 0, level.width, level.height, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
 
     for (std::size_t i = 0; i < expected.size(); ++i) {
@@ -127,6 +132,7 @@ void test_depth_bounds(renderer::GtaoDepth& pyramid, int width, int height) {
     }
 
     unsigned texture = 0;
+
     glGenTextures(1, &texture);
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, texture);
@@ -137,34 +143,44 @@ void test_depth_bounds(renderer::GtaoDepth& pyramid, int width, int height) {
     namespace graph = renderer::graph;
     vkgl::GraphExecution execution;
     const auto input = execution.read_image("fixture depth", texture, graph::Stage::ComputeShader);
+
     const auto storage = execution.import_buffer(
         "fixture depth bounds", pyramid.buffer(), vkgl::InitialContents::Discard
     );
     CHECK(input && storage);
+
     if (!input || !storage) {
         glDeleteTextures(1, &texture);
         return;
     }
+
     const auto levels = pyramid.levels();
+
     constexpr graph::State write{
         graph::Stage::ComputeShader, graph::Access::Write, graph::Layout::Buffer
     };
     constexpr graph::State read{
         graph::Stage::ComputeShader, graph::Access::Read, graph::Layout::Buffer
     };
+
     for (unsigned index = 0; index < levels.size(); ++index) {
         auto pass = execution.make_pass("fixture GTAO depth reduction");
+
         pass.buffers.push_back({*storage, {levels[index].offset, levels[index].bytes}, write});
+
         if (index == 0) {
             pass.images.push_back(*input);
         } else {
             pass.compute_indexed_storage = true;
             pass.compute_metadata_only = true;
             const auto& previous = levels[index - 1];
+
             pass.buffers.push_back({*storage, {previous.offset, previous.bytes}, read});
         }
+
         execution.add_pass(std::move(pass));
     }
+
     CHECK(execution.run([&](unsigned index) { pyramid.build_level(texture, index); }));
 
     glBindBuffer(GL_SHADER_STORAGE_BUFFER, pyramid.buffer());
@@ -185,13 +201,16 @@ void test_execution_validation() {
     using namespace gl;
     namespace graph = renderer::graph;
     unsigned buffer = 0;
+
     glGenBuffers(1, &buffer);
     glBindBuffer(GL_SHADER_STORAGE_BUFFER, buffer);
     constexpr unsigned kBytes = 16;
+
     glBufferData(GL_SHADER_STORAGE_BUFFER, kBytes, nullptr, GL_DYNAMIC_DRAW);
     vkgl::GraphExecution invalid;
     const auto first = invalid.import_buffer("first view", buffer, vkgl::InitialContents::Discard);
     const auto alias = invalid.import_buffer("second view", buffer, vkgl::InitialContents::Discard);
+
     CHECK(first && alias && first->index == alias->index);
     invalid.add_pass(
         {"unwritten",
@@ -201,9 +220,11 @@ void test_execution_validation() {
            {graph::Stage::ComputeShader, graph::Access::Read, graph::Layout::Buffer}}}}
     );
     bool called = false;
+
     CHECK(!invalid.run([&](unsigned) { called = true; }));
     CHECK(!called);
     vkgl::GraphExecution empty;
+
     CHECK(empty.run([&](unsigned) { called = true; }).has_value());
     CHECK(!empty.run([&](unsigned) { called = true; }));
     CHECK(!called);
@@ -222,6 +243,7 @@ int main() {
         }
 
         renderer::GtaoDepth pyramid;
+
         test_depth_bounds(pyramid, 1, 1);
         test_depth_bounds(pyramid, 5, 3);
         test_execution_validation();

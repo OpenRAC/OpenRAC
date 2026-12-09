@@ -40,6 +40,7 @@ constexpr std::string_view kReport = R"({"version":1,"lights":[{
 // Frame extents and arrow direction come directly from source half-edges, independently of mesh winding.
 void test_exact_source_geometry() {
     const auto vertices = openrac::lighting::area_light_debug_vertices(kReport);
+
     CHECK(vertices.has_value());
     CHECK(vertices->size() == 18);
     CHECK(vertices->at(0).position == (openrac::renderer::Vec3{-1, 1, 2}));
@@ -63,6 +64,7 @@ void test_invalid_report_rejection() {
 // The diagnostic accepts the baker's entire source budget, rejecting only reports beyond that limit.
 void test_full_bake_light_budget() {
     constexpr std::size_t kVerticesPerLight = 18;  // Four frame edges and five arrow segments.
+
     constexpr std::string_view kLight =
         R"({"position":[0,0,2],"axis_u":[1,0,0],"axis_v":[0,-1,0],"radiance":[1,1,1]})";
     std::string report = R"({"version":1,"lights":[)";
@@ -77,6 +79,7 @@ void test_full_bake_light_budget() {
     }
 
     const auto vertices = openrac::lighting::area_light_debug_vertices(report + "]}");
+
     CHECK(vertices.has_value());
     CHECK(
         vertices->size() == openrac::lighting::kMaximumInteriorLightsPerLevel * kVerticesPerLight
@@ -90,14 +93,18 @@ void test_full_bake_light_budget() {
 void test_player_volume_membership() {
     using namespace openrac::lighting;
     ProbeGrid sparse;
+
     sparse.origin = {-10, -10, -10};
     sparse.spacing = {40, 40, 40};
     ProbeGrid first;
+
     first.origin = {0, 0, 0};
     first.spacing = {4, 6, 8};
     ProbeGrid second = first;
+
     second.origin = {4, 0, 0};
     const std::array dense{first, second};
+
     CHECK(containing_probe_volumes(sparse, dense, {1, 1, 1}) == std::vector<int>{0});
     CHECK(containing_probe_volumes(sparse, dense, {4, 3, 8}) == (std::vector<int>{0, 1}));
     CHECK(containing_probe_volumes(sparse, dense, {5, 1, 1}) == std::vector<int>{1});
@@ -130,11 +137,13 @@ unsigned checked_corner(
 void test_probe_box_geometry() {
     using namespace openrac::lighting;
     ProbeGrid grid;
+
     grid.origin = {1, 2, 3};
     grid.spacing = {4, 5, 6};
     const std::array dense{grid};
     const std::array dense_index{0};
     const auto vertices = probe_volume_debug_vertices(grid, dense, dense_index);
+
     CHECK(vertices.size() == 24);
     std::array<unsigned, 8> degrees{};
 
@@ -160,6 +169,7 @@ void test_probe_box_geometry() {
 
     const std::array sparse_index{-1};
     const auto fallback = probe_volume_debug_vertices(grid, dense, sparse_index);
+
     CHECK(fallback.size() == 24);
     CHECK(fallback.front().colour == (Float3{0, 1, 1}));
 }
@@ -173,6 +183,7 @@ void test_environment_capture_geometry() {
     const auto vertices = environment_probe_debug_vertices(probes);
     constexpr std::size_t kBoxVertices = 24;
     constexpr std::size_t kMarkerVertices = 3 * 24 * 2 + 6;
+
     CHECK(vertices.size() == probes.size() * (kBoxVertices + kMarkerVertices));
 
     for (std::size_t i = 0; i < probes.size(); ++i) {
@@ -182,6 +193,7 @@ void test_environment_capture_geometry() {
         for (std::size_t n = 0; n < kBoxVertices; ++n) {
             for (unsigned axis = 0; axis < 3; ++axis) {
                 const float value = vertices[i * kBoxVertices + n].position[axis];
+
                 CHECK(value == probes[i].minimum[axis] || value == probes[i].maximum[axis]);
             }
         }
@@ -197,6 +209,7 @@ void test_environment_capture_geometry() {
         {{0, {}, {-2, -3, -4}, {8, 9, 10}}, {0, {}, {40, 50, 60}, {70, 80, 90}}}
     };
     const auto shared = environment_probe_debug_vertices(std::span{probes}.first<1>(), influences);
+
     CHECK(shared.size() == influences.size() * kBoxVertices + kMarkerVertices);
     CHECK(shared.front().position == influences[0].minimum);
     CHECK(shared[kBoxVertices].position == influences[1].minimum);
@@ -219,23 +232,28 @@ void test_reflection_material_controls() {
           ReflectionSurface::Stylised}) {
         const auto original = reflection_material_settings(surface);
         const auto defaults = default_reflection_material(surface);
+
         set_reflection_material_settings(surface, {-1, 2, 9});
         const auto bounded = reflection_material_settings(surface);
+
         CHECK(bounded.roughness == .04f && bounded.reflectivity == 1 && bounded.strength == 4);
         set_reflection_material_settings(
             surface,
             {std::numeric_limits<float>::quiet_NaN(), std::numeric_limits<float>::infinity(), -1}
         );
         const auto finite = reflection_material_settings(surface);
+
         CHECK(
             finite.roughness == defaults.roughness && finite.reflectivity == defaults.reflectivity
         );
         CHECK(finite.strength == 0);
         auto tinted = defaults;
+
         tinted.tint = {-1, 2, std::numeric_limits<float>::quiet_NaN()};
         tinted.opacity = 2;
         set_reflection_material_settings(surface, tinted);
         const auto limited = reflection_material_settings(surface);
+
         CHECK((limited.tint == std::array<float, 3>{0, 1, 1}));
         CHECK(limited.opacity == 1);
         set_reflection_material_settings(surface, original);
@@ -249,6 +267,7 @@ void test_reflection_material_controls() {
     CHECK(reflection_material_for("metal_glass", 71).reflectivity == .04f);
     set_reflection_subjects({{87, "Clank", {}}, {71, "Wrench", {}}});
     const auto subjects = reflection_subjects();
+
     CHECK(subjects[0].class_id == 71 && !subjects[0].override);
     CHECK(subjects[1].override == ReflectionSurface::Stylised);
     clear_reflection_overrides();
@@ -279,6 +298,7 @@ void test_gpu_box_updates(
     using namespace openrac::gl;
     std::string error;
     openrac::lighting::DebugLines bounds;
+
     const auto box = openrac::lighting::probe_volume_debug_vertices(
         openrac::lighting::ProbeGrid{}, {}, std::array{-1}
     );
@@ -293,6 +313,7 @@ void test_gpu_box_updates(
     bounds.set_vertices({});
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
     const auto calls = state.stats.draw_calls;
+
     CHECK(bounds.draw(input, state, error));
     CHECK(colour_sum(target.read_rgba()) == 0);
     CHECK(state.stats.draw_calls == calls);
@@ -320,6 +341,7 @@ layout(location=0) out vec4 colour;
 void main() { colour=vec4(environment_count>0 ? texelFetch(environment_map,ivec2(2),0).rgb : vec3(0),1); })";
     CHECK(shader.build("water and reflection binding independence", vertex, fragment, error));
     enhanced::WaterFloat attachment;
+
     attachment.load();
     shader.use();
     glDisable(GL_DEPTH_TEST);
@@ -328,6 +350,7 @@ void main() { colour=vec4(environment_count>0 ? texelFetch(environment_map,ivec2
     captures.bind(shader, true);
     openrac::test::graph_draw(glDrawArrays, GL_TRIANGLES, 0, 3);
     const auto reference = target.read_rgba();
+
     CHECK(reference[0] > 50);
     // Reload clears the attachment's per-shader binding cache before reversing the call order.
     attachment.load();
@@ -349,6 +372,7 @@ void test_environment_previews(
     using namespace openrac;
     using namespace gl;
     const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
+
     const auto folder = std::filesystem::temp_directory_path()
                         / ("openrac-environment-preview-" + std::to_string(stamp));
     CHECK(std::filesystem::create_directory(folder));
@@ -365,8 +389,10 @@ void test_environment_previews(
         CHECK(bool(file));
     };
     const lighting::ProbeGrid grid;
+
     write("sparse.orpg", lighting::encode_probes(lighting::ProbeVolume::allocate(grid)));
     lighting::EnvironmentAsset asset;
+
     asset.resolution = 8;
     asset
         .probes = {{{-1.5f, 0, 2}, {-3, -2, 0}, {3, 2, 5}}, {{1.5f, 0, 2}, {-3, -2, 0}, {3, 2, 5}}};
@@ -377,6 +403,7 @@ void test_environment_previews(
             i == 0 ? lighting::Float3{.25f, 0, 0} : lighting::Float3{0, 0, .25f}
         );
         const auto begin = std::size_t(i) * asset.stack_height() * asset.width();
+
         std::fill_n(
             asset.pixels.begin() + static_cast<std::ptrdiff_t>(begin),
             std::size_t(asset.stack_height()) * asset.width(),
@@ -387,6 +414,7 @@ void test_environment_previews(
     asset.gi_hash = lighting::environment_gi_hash(folder);
     write("environment.orpe", lighting::encode_environment(asset));
     lighting::EnvironmentLighting captures;
+
     captures.load(folder, grid);
     glClearDepth(0);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
@@ -396,6 +424,7 @@ void test_environment_previews(
     glClearDepth(0);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
     const auto calls = state.stats.draw_calls;
+
     captures.draw_debug(input, state);
     CHECK(state.stats.draw_calls == calls + 3);  // Two box passes and one procedural sphere draw.
     const auto pixels = target.read_rgba();
@@ -429,14 +458,18 @@ void test_reflection_model_selection(const openrac::renderer::FrameBuffer& targe
     using namespace openrac;
     using namespace gl;
     scene::LevelData level;
+
     level.moby_classes[87] = {4, false};
     level.moby_classes[71] = {5, false};
     lighting::SceneLighting materials;
+
     materials.load(level);
     std::string error;
+
     CHECK(materials.set_probe_volume(test::gpu_probes(lighting::ProbeVolume::allocate({})), error));
     materials.set_lighting(true, 1);
     renderer::Shader shader;
+
     CHECK(shader.build(
         "reflection material model selection",
         R"(#version 410 core
@@ -453,6 +486,7 @@ void main() { colour=vec4(float(object_reflection_enabled),object_reflection_mat
     glDisable(GL_DEPTH_TEST);
     glDisable(GL_BLEND);
     scene::Material source;
+
     source.metal = true;
     source.name = "metal_chrome";
     CHECK(!scene::material_pass_visible({}, source, materials.enhanced_materials_enabled()));
@@ -465,19 +499,24 @@ void main() { colour=vec4(float(object_reflection_enabled),object_reflection_mat
         return target.read_rgba();
     };
     const auto clank = draw(4);
+
     CHECK(clank[0] == 0);
     const auto wrench = draw(5);
+
     CHECK(wrench == clank);
     const auto other = draw(6);
+
     CHECK(other == clank);
     CHECK(draw(~0u) == clank);  // Retail chrome is independent of the gameplay class.
     source.name = "metal_glass";
     CHECK(scene::material_pass_visible({}, source, materials.enhanced_materials_enabled()));
     const auto glass = draw(4);
+
     CHECK(std::abs(int(glass[1]) - 20) <= 1 && std::abs(int(glass[2]) - 10) <= 1);
     source.name = "metal_stylised";
     CHECK(scene::material_pass_visible({}, source, materials.enhanced_materials_enabled()));
     const auto stylised = draw(4);
+
     CHECK(std::abs(int(stylised[1]) - 89) <= 1 && std::abs(int(stylised[2]) - 31) <= 1);
     enhanced::set_reflection_override(87, enhanced::ReflectionSurface::Wrench);
     source.name = "metal_chrome";
@@ -505,8 +544,10 @@ int test_vulkan_marker_drawing() {
     }
 
     openrac::renderer::FrameBuffer target;
+
     CHECK(target.create(64, 64, error));
     const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
+
     const auto folder = std::filesystem::temp_directory_path()
                         / ("openrac-area-light-overlay-" + std::to_string(stamp));
 
@@ -516,17 +557,21 @@ int test_vulkan_marker_drawing() {
     }
 
     const auto path = folder / "report.json";
+
     std::ofstream(path) << kReport;
     openrac::lighting::AreaLightOverlay overlay;
+
     CHECK(overlay.load(path).value() == 1);
     CHECK(std::filesystem::remove(path));
     CHECK(std::filesystem::remove(folder));
     openrac::renderer::FrameInput input;
+
     input.camera.position = {0, -6, 3};
     input.camera.view = openrac::renderer::look_along(input.camera.position, {0, 6, -1}, {0, 0, 1});
     input.camera.projection = openrac::renderer::perspective_reversed(1, 1, .1f, 100);
     openrac::renderer::TexturePool textures;
     openrac::renderer::RenderState state{textures, {target.id(), 64, 64}, {}};
+
     glBindFramebuffer(GL_FRAMEBUFFER, target.id());
     glViewport(0, 0, 64, 64);
     glClearColor(0, 0, 0, 1);
@@ -540,11 +585,13 @@ int test_vulkan_marker_drawing() {
     }
 
     const auto visible = colour_sum(target.read_rgba());
+
     // Reversed depth one hides all markers; only the faint pass should remain.
     glClearDepth(1);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
     CHECK(overlay.draw(input, state, error));
     const auto hidden = colour_sum(target.read_rgba());
+
     CHECK(visible > hidden);
     CHECK(hidden > 0);
     CHECK(state.stats.draw_calls == 4);
@@ -552,6 +599,7 @@ int test_vulkan_marker_drawing() {
     test_gpu_box_updates(input, state, target);
     test_environment_previews(input, state, target);
     test_reflection_model_selection(target);
+
     return openrac::test::result();
 }
 

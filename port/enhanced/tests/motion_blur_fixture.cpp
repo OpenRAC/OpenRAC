@@ -16,9 +16,11 @@ bool compare_direct = false;
 void compare_pixels(const Pixels& result) {
     if (compare_direct) {
         CHECK(compared_frames < reference_frames.size());
+
         if (compared_frames < reference_frames.size()) {
             CHECK(result == reference_frames[compared_frames]);
         }
+
         ++compared_frames;
     } else {
         reference_frames.push_back(result);
@@ -34,6 +36,7 @@ void Fixture::moving_square(bool reject) {
     for (int y = 24; y < 40; ++y) {
         for (int x = 20; x < 28; ++x) {
             const int i = y * kSize + x;
+
             colour[i] = {255, 0, 0, 255};
             vectors[i][0] += 8;
             vectors[i][2] = reject ? 1.f : 0.f;
@@ -53,6 +56,7 @@ Pixels Fixture::render(float strength, float ms) {
     glBindTexture(GL_TEXTURE_2D, depth.texture());
     glTexImage2D(GL_TEXTURE_2D, 0, 0x8814, kSize, kSize, 0, GL_RGBA, GL_FLOAT, depths.data());
     unsigned source = 0;
+
     if (compare_direct) {
         source = blur.reconstruction_output(kSize, kSize);
         CHECK(source != 0);
@@ -62,11 +66,13 @@ Pixels Fixture::render(float strength, float ms) {
         );
         // The direct resolve must write every stationary pixel, not rely on existing display data.
         const Pixels green(kSize * kSize, {0, 255, 0, 255});
+
         glBindTexture(GL_TEXTURE_2D, output.colour_texture());
         glTexSubImage2D(
             GL_TEXTURE_2D, 0, 0, 0, kSize, kSize, GL_RGBA, GL_UNSIGNED_BYTE, green.data()
         );
     }
+
     const bool applied = blur.apply(
         {{output.id(), kSize, kSize},
          {kSize, kSize},
@@ -83,14 +89,18 @@ Pixels Fixture::render(float strength, float ms) {
          tuning,
          source}
     );
+
     if (!applied && source) {
         blur.present_reconstruction({output.id(), kSize, kSize});
     }
+
     glBindFramebuffer(GL_FRAMEBUFFER, output.id());
     Pixels result(kSize * kSize);
+
     glReadPixels(0, 0, kSize, kSize, GL_RGBA, GL_UNSIGNED_BYTE, result.data());
     CHECK(glGetError() == GL_NO_ERROR);
     compare_pixels(result);
+
     return result;
 }
 

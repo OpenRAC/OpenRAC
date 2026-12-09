@@ -76,6 +76,7 @@ struct CommandReadback {
         glTexBuffer(wgl::GL_TEXTURE_BUFFER, wgl::GL_R32UI, arguments);
         glBindVertexArray(vao);
         openrac::test::graph_draw(glDrawArrays, GL_TRIANGLES, 0, 3);
+
         return frame.read_rgba()[0];
     }
 };
@@ -85,25 +86,33 @@ void test_resident_compaction_and_uploads() {
     constexpr std::size_t kCount =
         237'107;  // Novalis-scale workload, including an incomplete final group.
     std::vector<lighting::ProbeSphere> spheres(kCount, {{1000, 0, 0, .1f}, {1, 0, 1}, -1, 1});
+
     spheres.front().position_radius = {0, 0, 0, .1f};
     spheres.back().position_radius = {0, 0, 0, .1f};
     lighting::ProbeSphereCulling culling;
     std::string error;
+
     CHECK(culling.prepare(spheres, error));
     CommandReadback readback;
+
     CHECK(readback.open(error));
     renderer::Camera camera;
     const std::array<lighting::ProbeRegionSlot, lighting::kDenseProbeSlots> slots{};
     // The live overlay runs inside the moby render bucket, which enforces resource declarations.
     openrac::vkgl::GraphExecution bucket;
+
     bucket.add_pass(bucket.make_pass("mobys"));
     const auto compacted = bucket.run([&](unsigned) { culling.dispatch(camera, 10, slots); });
+
     CHECK(compacted);
+
     if (!compacted) {
         throw std::runtime_error(compacted.error().message);
     }
+
     CHECK(readback.count(culling.arguments()) == 2);
     const auto before = openrac::vkgl::submission_counters();
+
     camera.position = {5000, 0, 0};
     culling.dispatch(camera, 10, slots);
     CHECK(readback.count(culling.arguments()) == 0);
@@ -115,6 +124,7 @@ void test_resident_compaction_and_uploads() {
     culling.dispatch(camera, 10, slots, false, 0);
     CHECK(readback.count(culling.arguments()) == 0);
     const auto after = openrac::vkgl::submission_counters();
+
     // Later dispatches upload uniforms only, rather than another multi-megabyte sphere list.
     CHECK(after.ring_bytes - before.ring_bytes < 64ull * 1024);
     CHECK(after.validation_errors == before.validation_errors);

@@ -130,6 +130,7 @@ std::map<Key, Float3> water_cells(std::span<const GameplayTriangle> triangles, f
             bake_detail::add(t.vertices[1], bake_detail::mul(t.vertices[0], -1)),
             bake_detail::add(t.vertices[2], bake_detail::mul(t.vertices[0], -1))
         );
+
         // Test slope, not total height change: broad, gently sloping water triangles
         // otherwise leave artificial dry gaps while equally sloped small triangles survive.
         if (std::abs(normal[2]) < .98f * std::sqrt(bake_detail::dot(normal, normal))) {
@@ -229,6 +230,7 @@ std::optional<EnvironmentFloorSample> swimming_sample(
     }
 
     EnvironmentFloorSample sample;
+
     sample.position = p;
     sample.anchor = true;
     sample.sky = underwater ? 0.f : shore.sky;
@@ -239,6 +241,7 @@ std::optional<EnvironmentFloorSample> swimming_sample(
     sample.swimming_surface = true;
     sample.underwater = underwater;
     sample.height_bounds = Float2{p[2] - .8f, underwater ? water - .25f : water + 3.8f};
+
     return sample;
 }
 
@@ -262,6 +265,7 @@ void append_pool(
             }
 
             const auto p = sample->position;
+
             if (underwater && std::any_of(floors.begin(), floors.end(), [&](const auto& floor) {
                     const float dx = floor.position[0] - p[0], dy = floor.position[1] - p[1];
                     return !floor.swimming_surface
@@ -270,6 +274,7 @@ void append_pool(
                 })) {
                 continue;  // Existing solid-floor samples already represent this basin bed.
             }
+
             sample->region = region;
             cells[{int(std::round(p[0] / grid.spacing)), int(std::round(p[1] / grid.spacing))}] =
                 unsigned(floors.size());
@@ -309,6 +314,7 @@ void append_wading(
         }
 
         EnvironmentFloorSample sample;
+
         sample.position = {point.surface[0], point.surface[1], *point.bottom};
         sample.region = region++;
         sample.anchor = true;
@@ -379,6 +385,7 @@ Pool take_pool(std::map<Key, Float3>& cells, std::span<const EnvironmentFloorSam
         }
 
         const auto p = found->second;
+
         cells.erase(found);
         pool.push_back(p);
 
@@ -440,6 +447,7 @@ void append_swimming_surfaces(
     }
 
     const Columns columns(triangles);
+
     classify_land(columns, floors, wet_mask, minimum_swim_depth);
 
     while (!cells.empty()) {
@@ -460,6 +468,7 @@ void append_swimming_surfaces(
             append_pool(points, shore, region, {spacing, minimum_swim_depth}, floors);
         }
     }
+
     bake_detail::connect_reachable_water(triangles, floors, original_count, spacing, traversal);
 }
 }  // namespace openrac::lighting

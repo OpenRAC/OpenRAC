@@ -20,22 +20,26 @@ namespace {
 // Creates a grid crossing the centre plane of a thin solid wall.
 ProbeGrid wall_grid() {
     ProbeGrid grid;
+
     grid.origin = {-2, -2, -2};
     grid.spacing = {1, 1, 1};
     grid.dimensions = {5, 5, 5};
     grid.map_resolution = 2;
+
     return grid;
 }
 
 // A shared offset improves capped clearance and removes inside placements without increasing storage.
 void test_alignment_improves_thin_wall() {
     BakeScene source;
+
     source.triangles = bake_test::box({-.05f, -10, -10}, {.05f, 10, 10});
     const bake_detail::Scene scene(source);
     BakeSettings settings;
     auto volume = ProbeVolume::allocate(wall_grid());
     const auto before = volume.grid;
     const auto result = bake_detail::align_probe_grid(scene, settings, volume);
+
     CHECK(result.after.mean > result.before.mean);
     CHECK(result.before.inside > 0 && result.after.inside == 0);
     CHECK(result.after.near <= result.before.near);
@@ -48,11 +52,13 @@ void test_alignment_improves_thin_wall() {
     for (std::size_t index = 0; index < volume.probes.size(); ++index) {
         std::size_t coordinate = index;
         const auto& offset = volume.probes[index].offset;
+
         CHECK(bake_detail::dot(offset, offset) <= .45f * .45f);
         bool boundaries_fixed = true;
 
         for (unsigned axis = 0; axis < offset.size(); ++axis) {
             const auto cell = coordinate % before.dimensions[axis];
+
             coordinate /= before.dimensions[axis];
 
             boundaries_fixed &=
@@ -64,6 +70,7 @@ void test_alignment_improves_thin_wall() {
 
     auto repeated = ProbeVolume::allocate(before);
     const auto again = bake_detail::align_probe_grid(scene, settings, repeated);
+
     CHECK(result.offset == again.offset);
     CHECK(result.after.mean == again.after.mean);
 }
@@ -94,6 +101,7 @@ void check_alignment(
 // Parallel ray queries retain serial phase scores, anchored offsets and directed-rounding results.
 void test_parallel_alignment_preserves_scores_and_offsets() {
     BakeScene source;
+
     source.triangles = bake_test::box({-.05f, -10, -10}, {.05f, 10, 10});
     const bake_detail::Scene scene(source);
     BakeSettings settings;
@@ -109,6 +117,7 @@ void test_parallel_alignment_preserves_scores_and_offsets() {
         // Different task budgets must not change the score reduction or phase tie-breaking order.
         for (const unsigned threads : {1u, 2u, 4u}) {
             auto parallel = ProbeVolume::allocate(wall_grid());
+
             const auto actual =
                 bake_detail::align_probe_grid(scene, settings, parallel, {threads, &pool});
             check_alignment(expected, actual, serial, parallel, mode);
@@ -121,6 +130,7 @@ void test_parallel_alignment_preserves_scores_and_offsets() {
 // An open sheet still discourages surface-coincident probes without inventing a solid interior.
 void test_alignment_open_sheet_and_winding() {
     BakeScene source;
+
     source.triangles = bake_test::box({0, -10, -10}, {0, 10, 10});
     // Two opposite box faces coincide; retain one rectangular sheet only.
     source.triangles = {source.triangles[6], source.triangles[7]};
@@ -128,6 +138,7 @@ void test_alignment_open_sheet_and_winding() {
     auto volume = ProbeVolume::allocate(wall_grid());
     const bake_detail::Scene scene(source);
     const auto result = bake_detail::align_probe_grid(scene, settings, volume);
+
     CHECK(result.after.mean > result.before.mean);
     CHECK(result.before.near > result.after.near);
     CHECK(result.before.inside == 0 && result.after.inside == 0);
@@ -139,6 +150,7 @@ void test_alignment_open_sheet_and_winding() {
 
     const bake_detail::Scene reversed_scene(reversed);
     auto other = ProbeVolume::allocate(wall_grid());
+
     CHECK(bake_detail::align_probe_grid(reversed_scene, settings, other).offset == result.offset);
 }
 
@@ -148,10 +160,13 @@ void test_alignment_no_unnecessary_movement() {
     const bake_detail::Scene acceleration(empty);
     auto volume = ProbeVolume::allocate(wall_grid());
     BakeSettings settings;
+
     CHECK(bake_detail::align_probe_grid(acceleration, settings, volume).offset == Float3{});
     BakeScene source;
+
     source.triangles = bake_test::box({-.05f, -10, -10}, {.05f, 10, 10});
     const bake_detail::Scene wall(source);
+
     settings.relocation_max_fraction = 0;
     CHECK(bake_detail::align_probe_grid(wall, settings, volume).offset == Float3{});
 }
@@ -159,10 +174,13 @@ void test_alignment_no_unnecessary_movement() {
 // Alignment cannot lose a placement recoverable from its nominal location in the same geometry.
 void test_alignment_preserves_recoverable_probes() {
     BakeScene source;
+
     source.triangles = bake_test::box({-.05f, -10, -10}, {.05f, 10, 10});
     const auto obstruction = bake_test::box({-1.1f, -.45f, -.45f}, {.39f, .45f, .45f});
+
     source.triangles.insert(source.triangles.end(), obstruction.begin(), obstruction.end());
     BakeSettings settings;
+
     settings.rays_per_probe = 16;
     settings.bounces = 0;
     const auto aligned = bake_probes(wall_grid(), source, settings, {}, 1);
@@ -173,9 +191,11 @@ void test_alignment_preserves_recoverable_probes() {
     // Two-plane grids have no interior coordinates to align, providing the original relocation path.
     for (std::size_t index = 0; index < aligned.probes.size(); ++index) {
         auto local = wall_grid();
+
         local.origin = nominal.position(index);
         local.dimensions = {2, 2, 2};
         const auto baseline = baker.bake(local, {}, 1);
+
         recoverable += baseline.probes[0].valid;
         CHECK(!baseline.probes[0].valid || aligned.probes[index].valid);
     }
@@ -187,8 +207,10 @@ void test_alignment_preserves_recoverable_probes() {
 void test_alignment_is_not_individual_relocation() {
     BakeScene source;
     const auto box = bake_test::box({0, -10, -10}, {0, 10, 10});
+
     source.triangles = {box[6], box[7]};
     BakeSettings settings;
+
     settings.rays_per_probe = 16;
     settings.bounces = 0;
     const auto volume = bake_probes(wall_grid(), source, settings, {}, 1);

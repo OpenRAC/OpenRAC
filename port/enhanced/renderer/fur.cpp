@@ -20,12 +20,14 @@ constexpr unsigned kDetailUnit = 27;
 // Session-only diagnostics are shared by the UI and render worker.
 std::atomic<FurDebug>& debug_state() {
     static std::atomic<FurDebug> debug{FurDebug::Off};
+
     return debug;
 }
 
 // Uploads a linear UNORM data map; no colour-space conversion or retail texture modification.
 unsigned upload_map(const renderer::Rgba8Image& map, unsigned unit, bool mipmapped) {
     unsigned texture = 0;
+
     gl::glGenTextures(1, &texture);
     gl::glActiveTexture(gl::GL_TEXTURE0 + unit);
     gl::glBindTexture(gl::GL_TEXTURE_2D, texture);
@@ -48,10 +50,13 @@ unsigned upload_map(const renderer::Rgba8Image& map, unsigned unit, bool mipmapp
     gl::glTexParameteri(gl::GL_TEXTURE_2D, gl::GL_TEXTURE_MAG_FILTER, gl::GL_LINEAR);
     gl::glTexParameteri(gl::GL_TEXTURE_2D, gl::GL_TEXTURE_WRAP_S, gl::GL_REPEAT);
     gl::glTexParameteri(gl::GL_TEXTURE_2D, gl::GL_TEXTURE_WRAP_T, gl::GL_REPEAT);
+
     if (mipmapped) {
         gl::glGenerateMipmap(gl::GL_TEXTURE_2D);
     }
+
     gl::glActiveTexture(gl::GL_TEXTURE0);
+
     return texture;
 }
 }  // namespace
@@ -70,10 +75,13 @@ HeroFur::~HeroFur() {
 
 void HeroFur::load(const scene::LevelData& level, const FurProfile& profile) {
     release();
+
     if (!gl::is_vulkan() || !gl::enhanced_rendering_available()) {
         return;
     }
+
     m_surface = identify_fur_surface(level, profile);
+
     // Which body took the detail, for checking a game's profile against its export.
     if (m_surface) {
         log::info(
@@ -83,21 +91,27 @@ void HeroFur::load(const scene::LevelData& level, const FurProfile& profile) {
             profile.game
         );
         const auto& primitive = level.models[m_surface->model].primitives[m_surface->primitive];
+
         m_first_index = primitive.first_index;
         m_index_count = primitive.index_count;
+
         // Authored meshes use different units; a coat fraction must follow the body's scale.
         for (unsigned axis = 0; axis < 3; ++axis) {
             float low = std::numeric_limits<float>::max(), high = -low;
+
             for (unsigned vertex = 0; vertex < m_surface->count; ++vertex) {
                 const float p = level.vertices[m_surface->first + vertex].position[axis];
+
                 low = std::min(low, p);
                 high = std::max(high, p);
             }
+
             if (std::isfinite(high - low)) {
                 m_body_extent = std::max(m_body_extent, high - low);
             }
         }
     }
+
     // A complete fallback descriptor also covers levels without the hero model.
     auto map =
         m_surface
@@ -105,18 +119,23 @@ void HeroFur::load(const scene::LevelData& level, const FurProfile& profile) {
                   level, level.models[m_surface->model].primitives[m_surface->primitive], profile
               )
             : renderer::Rgba8Image(1, 1);
+
     if (!map.width || !map.height) {
         m_surface.reset();
         map = renderer::Rgba8Image(1, 1);
     }
+
     m_map = upload_map(map, kFurUnit, false);
     auto detail = m_surface ? make_fur_detail_map(map) : renderer::Rgba8Image(1, 1);
+
     if (!m_surface) {
         detail.set_texel(0, 0, renderer::rgba(128, 128, 128, 255));
     }
+
     m_detail = upload_map(detail, kDetailUnit, true);
     const std::vector<unsigned> empty{0};
     const auto& vertices = m_surface ? m_surface->vertices : empty;
+
     gl::glGenBuffers(1, &m_vertices);
     gl::glBindBuffer(gl::GL_SHADER_STORAGE_BUFFER, m_vertices);
     gl::glBufferData(
@@ -130,11 +149,14 @@ void HeroFur::load(const scene::LevelData& level, const FurProfile& profile) {
 void HeroFur::prepare(const std::optional<scene::Instance>& hero, const renderer::Vec3& eye) {
     m_palette = hero && m_surface && hero->model == m_surface->model ? hero->palette : -1;
     m_eye_distance = 0;
+
     if (hero) {
         for (unsigned axis = 0; axis < 3; ++axis) {
             const float delta = hero->matrix[12 + axis] - eye[axis];
+
             m_eye_distance += delta * delta;
         }
+
         m_eye_distance = std::sqrt(m_eye_distance);
     }
 }
@@ -145,10 +167,12 @@ void HeroFur::bind(const renderer::Shader& shader) const {
 
 void HeroFur::bind(const renderer::Shader& shader, const FurMaterialSettings& settings) const {
     const auto location = shader.uniform("hero_fur_debug");
+
     // Velocity variants consume eligibility without the colour diagnostic uniform.
     if (shader.uniform("hero_fur_palette") < 0) {
         return;
     }
+
     gl::glUniform1i(location, int(fur_debug_view()));
     bind_material(shader, settings);
     gl::glUniform1i(shader.uniform("hero_fur_palette"), m_palette);
@@ -199,6 +223,7 @@ void HeroFur::bind_model(
     if (shader.uniform("hero_fur_palette") < 0) {
         return;
     }
+
     if (hero_model(model)) {
         gl::glUniform1i(shader.uniform("hero_fur_debug"), int(fur_debug_view()));
         bind_material(shader, settings);
@@ -207,6 +232,7 @@ void HeroFur::bind_model(
         );
         return;
     }
+
     gl::glUniform1i(shader.uniform("hero_fur_debug"), 0);
     gl::glUniform1i(shader.uniform("hero_fur_detail_enabled"), 0);
     gl::glUniform1i(shader.uniform("hero_fur_lighting_enabled"), 0);
@@ -220,16 +246,20 @@ int HeroFur::shell_layers(std::uint32_t model, std::uint32_t first, std::uint32_
         || m_body_extent <= 0) {
         return 0;
     }
+
     const auto settings = fur_material_settings();
+
     if (!settings.shells_enabled || settings.shell_length <= 0
         || m_eye_distance >= settings.shell_distance) {
         return 0;
     }
+
     return settings.shell_layers;
 }
 
 void HeroFur::bind_shell(const renderer::Shader& shader, int layer) const {
     const auto settings = fur_material_settings();
+
     gl::glUniform1i(shader.uniform("hero_fur_shell_enabled"), settings.shells_enabled ? 1 : 0);
     gl::glUniform1f(
         shader.uniform("hero_fur_shell"), float(layer) / float(settings.shell_layers + 1)
@@ -248,14 +278,19 @@ void HeroFur::release() {
     if (m_vertices) {
         gl::glDeleteBuffers(1, &m_vertices);
     }
+
     m_vertices = 0;
+
     if (m_map) {
         gl::glDeleteTextures(1, &m_map);
     }
+
     m_map = 0;
+
     if (m_detail) {
         gl::glDeleteTextures(1, &m_detail);
     }
+
     m_detail = 0;
     m_palette = -1;
     m_first_index = m_index_count = 0;

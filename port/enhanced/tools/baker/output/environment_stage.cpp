@@ -50,29 +50,36 @@ void surface_report(
         << ",\"sample_count\":" << coverage.samples.size() << ",\"samples\":[";
     std::vector<unsigned> shown;
     constexpr unsigned limit = 50000;
+
     for (unsigned i = 0; i < coverage.samples.size() && shown.size() < limit; ++i) {
         if (coverage.samples[i].coverage < .999f) {
             shown.push_back(i);
         }
     }
+
     const auto remaining = limit - shown.size();
+
     const size_t stride = std::max<size_t>(
         1,
         (coverage.samples.size() + std::max<size_t>(1, remaining) - 1)
             / std::max<size_t>(1, remaining)
     );
+
     for (size_t i = 0; i < coverage.samples.size() && shown.size() < limit; i += stride) {
         if (coverage.samples[i].coverage >= .999f) {
             shown.push_back(unsigned(i));
         }
     }
+
     for (unsigned i = 0; i < shown.size(); ++i) {
         const auto& c = coverage.samples[shown[i]];
+
         out << (i ? ",[" : "[") << c.position[0] << ',' << c.position[1] << ',' << c.position[2]
             << ',' << c.normal[0] << ',' << c.normal[1] << ',' << c.normal[2] << ',' << c.area
             << ',' << c.coverage << ',' << c.owner << ',' << c.overlaps << ',' << c.capture_overlaps
             << ']';
     }
+
     out << "]}";
 }
 
@@ -85,6 +92,7 @@ std::vector<std::uint8_t> read(const std::filesystem::path& path) {
     }
 
     std::vector<std::uint8_t> bytes(static_cast<std::size_t>(file.tellg()));
+
     file.seekg(0);
 
     if (!file.read(
@@ -104,8 +112,10 @@ std::vector<ProbeVolume> read_environment_field(const std::filesystem::path& out
 
     // Retain the former filename order and coarse-first field layout.
     const auto islands_path = output / "placement-islands.json";
+
     if (std::filesystem::exists(islands_path)) {
         const auto islands = bake_json::document(islands_path);
+
         for (const auto& [name, owner] : islands["volumes"].members()) {
             if (name != "sparse.orpg") {
                 paths.push_back(output / name);
@@ -238,6 +248,7 @@ std::vector<EnvironmentFloorSample> read_environment_floors(
 
         const auto a = static_cast<unsigned>(edge[0].number());
         const auto b = static_cast<unsigned>(edge[1].number());
+
         result[a].neighbours.push_back(b);
         result[b].neighbours.push_back(a);
     }
@@ -258,6 +269,7 @@ std::vector<EnvironmentFloorSample> read_environment_floors(
     if (!matched) {
         throw std::runtime_error(matched.error().message);
     }
+
     for (auto& floor : result) {
         if (floor.anchor) {
             floor.evidence = 1;
@@ -267,15 +279,18 @@ std::vector<EnvironmentFloorSample> read_environment_floors(
 
     if (!level.empty()) {
         const auto profile = load_level_bake_profile(level);
+
         // These boxes authorize existing supported samples only; they never create coverage
         // in empty space or relax slope, body clearance, or physical floor adjacency.
         for (auto& floor : result) {
             for (const auto& area : profile.playable_areas) {
                 bool inside = true;
+
                 for (unsigned axis = 0; axis < 3; ++axis) {
                     inside = inside && floor.position[axis] >= area.minimum[axis]
                              && floor.position[axis] <= area.maximum[axis];
                 }
+
                 if (inside) {
                     floor.anchor = true;
                     floor.evidence = 2;
@@ -304,6 +319,7 @@ std::vector<EnvironmentFloorSample> read_environment_floors(
         if (!require_anchors) {
             return {};
         }
+
         throw std::runtime_error("medial planning requires gameplay floor anchors");
     }
 
@@ -323,6 +339,7 @@ std::vector<EnvironmentFloorSample> read_environment_floors(
     }
 
     std::vector<EnvironmentFloorSample> reachable;
+
     reachable.reserve(pending.size());
 
     for (auto a : pending) {
@@ -344,10 +361,12 @@ void placement_report(
     const std::filesystem::path& output, const EnvironmentPlacementReport& report
 ) {
     const auto samples = report.validation_samples;
+
     const auto covered_fraction =
         samples ? std::to_string(1.0 - static_cast<double>(report.uncovered.size()) / samples)
                 : "null";
     std::ofstream out(output / "environment-placement-report.json");
+
     out << "{\n  \"version\": 2,\n  \"projection_bounds_are_regions\": true,\n  \"input_floors\": "
         << report.input_floors << ",\n  \"placement_source\": \""
         << (report.authored_volumes  ? "authored_volumes"
@@ -382,19 +401,25 @@ void placement_report(
     }
 
     out << "],\n  \"watershed\": [";
+
     for (unsigned i = 0; i < report.watershed.size(); ++i) {
         const auto& [p, basin, clearance, water_surface] = report.watershed[i];
         out << (i ? "," : "") << '[' << p[0] << ',' << p[1] << ',' << p[2] << ',' << basin << ','
             << clearance << ',' << (water_surface ? "true" : "false") << ']';
     }
+
     out << "],\n  \"floor_locality_radii\": [";
+
     for (unsigned i = 0; i < report.floor_locality_radii.size(); ++i) {
         out << (i ? "," : "") << report.floor_locality_radii[i];
     }
+
     out << "],\n  \"floor_roofs\": [";
+
     for (unsigned i = 0; i < report.floor_roofs.size(); ++i) {
         out << (i ? "," : "") << (report.floor_roofs[i] ? "true" : "false");
     }
+
     out << "],\n  \"occlusion_separated_pairs\": " << report.occlusion_separated_pairs
         << ",\n  \"spacing_conflicts\": [";
 
@@ -407,6 +432,7 @@ void placement_report(
 
     for (unsigned i = 0; i < report.capture_positions.size(); ++i) {
         const auto p = report.capture_positions[i];
+
         out << (i ? "," : "") << '[' << p[0] << ',' << p[1] << ',' << p[2] << ']';
     }
 
@@ -414,6 +440,7 @@ void placement_report(
 
     for (unsigned i = 0; i < report.capture_bounds.size(); ++i) {
         const auto& probe = report.capture_bounds[i];
+
         out << (i ? "," : "") << '[' << probe.minimum[0] << ',' << probe.minimum[1] << ','
             << probe.minimum[2] << ',' << probe.maximum[0] << ',' << probe.maximum[1] << ','
             << probe.maximum[2] << ',' << probe.frame.axis[0] << ',' << probe.frame.axis[1] << ','
@@ -422,22 +449,29 @@ void placement_report(
     }
 
     out << "],\n  \"influence_captures\": [";
+
     for (unsigned i = 0; i < report.influence_captures.size(); ++i) {
         out << (i ? "," : "") << report.influence_captures[i];
     }
+
     out << "],\n  \"influence_owners\": [";
+
     for (unsigned i = 0; i < report.influence_owners.size(); ++i) {
         out << (i ? "," : "") << report.influence_owners[i];
     }
+
     out << "],\n  \"projection_bounds\": [";
+
     for (unsigned i = 0; i < report.capture_projections.size(); ++i) {
         const auto& p = report.capture_projections[i];
+
         out << (i ? "," : "") << '[' << p.projection_minimum[0] << ',' << p.projection_minimum[1]
             << ',' << p.projection_minimum[2] << ',' << p.projection_maximum[0] << ','
             << p.projection_maximum[1] << ',' << p.projection_maximum[2] << ',' << p.frame.axis[0]
             << ',' << p.frame.axis[1] << ',' << p.frame.pitch[0] << ',' << p.frame.pitch[1] << ','
             << p.frame.roll[0] << ',' << p.frame.roll[1] << ']';
     }
+
     out << "],\n  \"submerged_captures\": [";
 
     for (unsigned i = 0; i < report.submerged_captures.size(); ++i) {
@@ -448,6 +482,7 @@ void placement_report(
 
     for (unsigned i = 0; i < report.capture_moves.size(); ++i) {
         const auto& move = report.capture_moves[i];
+
         out << (i ? "," : "") << "{\"from\":[" << move.from[0] << ',' << move.from[1] << ','
             << move.from[2] << "],\"to\":[" << move.to[0] << ',' << move.to[1] << ',' << move.to[2]
             << "]}";
@@ -457,6 +492,7 @@ void placement_report(
 
     for (unsigned i = 0; i < report.spaces.size(); ++i) {
         const auto& space = report.spaces[i];
+
         out << (i ? "," : "") << "{\"cells\":" << space.cells
             << ",\"authored_region\":" << space.authored_region
             << ",\"sky_band\":" << space.sky_band;
@@ -484,22 +520,28 @@ void placement_report(
     }
 
     out << "],\n  \"placement_conflicts\": [";
+
     for (unsigned i = 0; i < report.placement_conflicts.size(); ++i) {
         const auto& c = report.placement_conflicts[i];
+
         out << (i ? ",[" : "[") << c.position[0] << ',' << c.position[1] << ',' << c.position[2]
             << ',' << c.capture << ',' << c.source_floor << ',' << c.receiver_floor << ','
             << c.origin[0] << ',' << c.origin[1] << ',' << c.origin[2] << ',';
+
         if (std::isfinite(c.distance)) {
             out << c.distance;
         } else {
             out << "null";
         }
+
         out << ',' << c.limit << ',' << (c.ownership ? 1 : 0) << ']';
     }
+
     out << "],\n  \"uncovered\": [";
 
     for (unsigned i = 0; i < report.uncovered.size(); ++i) {
         const auto p = report.uncovered[i];
+
         out << (i ? "," : "") << '[' << p[0] << ',' << p[1] << ',' << p[2] << ']';
     }
 
@@ -513,6 +555,7 @@ void placement_report(
 
     for (unsigned i = 0; i < report.unsupported.size(); ++i) {
         const auto p = report.unsupported[i];
+
         out << (i ? "," : "") << '[' << p[0] << ',' << p[1] << ',' << p[2] << ']';
     }
 
@@ -520,6 +563,7 @@ void placement_report(
 
     for (unsigned i = 0; i < report.probe_merges.size(); ++i) {
         const auto& merge = report.probe_merges[i];
+
         out << (i ? "," : "") << "{\"overlap\":" << merge.overlap
             << ",\"loss_fraction\":" << merge.loss_fraction << ",\"trials\":" << merge.trials;
         auto point = [&](const char* name, Float3 p) {
@@ -535,6 +579,7 @@ void placement_report(
 
     for (unsigned i = 0; i < report.tolerated_misses.size(); ++i) {
         const auto p = report.tolerated_misses[i];
+
         out << (i ? "," : "") << '[' << p[0] << ',' << p[1] << ',' << p[2] << ']';
     }
 
@@ -543,6 +588,7 @@ void placement_report(
 
     for (unsigned i = 0; i < report.receivers.size(); ++i) {
         const auto& receiver = report.receivers[i];
+
         out << (i ? "," : "") << '[' << receiver.position[0] << ',' << receiver.position[1] << ','
             << receiver.position[2] << ',' << receiver.height << ",[";
 
@@ -569,56 +615,74 @@ void refresh_level_environment_coverage(
 ) {
     const auto previous = bake_json::document(output / "environment-placement-report.json");
     const auto& placement = previous["placement_source"].string();
+
     if (placement == "global_probe" || placement == "authored_volumes") {
         return;  // Authored influences do not depend on the playable-floor graph.
     }
+
     const auto settings = load_level_bake_profile(level).activation.bake;
     const auto floors = read_environment_floors(output, level, settings.traversal);
     const auto triangles = load_coverage_collision(level);
+
     if (!triangles) {
         throw std::runtime_error(triangles.error().message);
     }
+
     BakeScene collision;
+
     for (const auto& triangle : *triangles) {
         if (triangle.support) {
             BakeTriangle solid;
+
             solid.vertices = triangle.vertices;
             collision.triangles.push_back(solid);
         }
     }
+
     auto asset = decode_gpu_environment(read(output / "environment.orpe"));
+
     if (asset.influences.empty()) {
         throw std::runtime_error("coverage refresh requires explicit reflection influence regions");
     }
+
     scene::LevelData render_level;
     std::string error;
+
     if (!scene::load_level(level, render_level, error)) {
         throw std::runtime_error(error);
     }
+
     const auto activation = load_level_bake_profile(level).activation;
+
     const auto rendered =
         export_probe_scene(render_level, activation.light_set, activation.environment);
     const auto surface = measure_environment_surface_coverage(
         rendered.scene, collision, floors, settings, asset.influences, asset.probes
     );
     std::ostringstream report;
+
     report << std::setprecision(9) << '{';
     bool comma = false;
+
     for (const auto& [name, value] : previous.members()) {
         report << (comma ? "," : "") << '"' << name << "\":";
         comma = true;
+
         if (name == "surface_coverage") {
             surface_report(report, surface);
         } else {
             report << bake_json::json_text(value);
         }
     }
+
     if (!previous["surface_coverage"].is_object()) {
         report << ",\"surface_coverage\":";
         surface_report(report, surface);
     }
+
     report << "}\n";
     const auto saved = write_stage_file(output / "environment-placement-report.json", report.str());
+
     if (!saved) {
         throw std::runtime_error(saved.error().message);
     }
@@ -669,6 +733,7 @@ bool bake_level_environment(
                 log << "No playable floors available for reflection probes\n";
                 return true;
             }
+
             loaded_floors = read_environment_floors(
                 output, level, settings.traversal, config.require_full_coverage
             );
@@ -676,20 +741,26 @@ bool bake_level_environment(
         }
 
         std::optional<BakeScene> collision;
+
         if (config.uses_floor_placement() && std::filesystem::exists(level / "collision.glb")) {
             const auto triangles = load_coverage_collision(level);
+
             if (!triangles) {
                 throw std::runtime_error(triangles.error().message);
             }
+
             collision.emplace();
+
             for (const auto& triangle : *triangles) {
                 if (triangle.support) {
                     BakeTriangle solid;
+
                     solid.vertices = triangle.vertices;
                     collision->triangles.push_back(solid);
                 }
             }
         }
+
         asset = bake_environment(
             scene,
             settings,
@@ -724,24 +795,30 @@ bool bake_level_environment(
         << placement.receiver_only_floors << " receiver-only floors, "
         << placement.unsupported_floors << " samples without playable render-floor support\n";
     const auto& surface = placement.surface_coverage;
+
     log << "Reflection surfaces: " << surface.covered_area << "/" << surface.relevant_area
         << " area strongly covered, " << surface.weak_area << " weak, " << surface.uncovered_area
         << " uncovered; " << surface.added_regions << " added regions (read-only audit)\n";
+
     if (asset.probes.empty()) {
         placement_report(output, placement);
         log << "No safe reflection captures; using local GI\n";
         return true;
     }
+
     asset.gi_hash = environment_gi_hash(output);
     const auto bytes = encode_baked_environment(asset, settings.texture_format, execution);
     const auto path = output / "environment.orpe";
+
     write_bake_file(path, bytes);
 
     const auto checksum = bake_json::verify_file_checksum(path, bytes);
+
     // A failed saved-file check cannot publish a reflection capture or its reports.
     if (!checksum) {
         throw std::runtime_error(checksum.error().message);
     }
+
     // Validate the existing encoded payload without serializing another complete copy.
     decode_gpu_environment(bytes);
 
@@ -749,11 +826,13 @@ bool bake_level_environment(
         environment_capture_hash(asset.probes, asset.gi_hash, asset.influences);
     placement_report(output, placement);
     std::ofstream report(output / "environment-report.json");
+
     report << "{\n  \"version\": 1,\n  \"resolution\": " << asset.resolution
            << ",\n  \"bytes\": " << bytes.size() << ",\n  \"probes\": [\n";
 
     for (std::size_t i = 0; i < asset.probes.size(); ++i) {
         const auto& p = asset.probes[i];
+
         report << (i ? ",\n" : "") << "    {\"position\": [" << p.position[0] << ","
                << p.position[1] << "," << p.position[2] << "], \"minimum\": [" << p.minimum[0]
                << "," << p.minimum[1] << "," << p.minimum[2] << "], \"maximum\": [" << p.maximum[0]
@@ -778,6 +857,7 @@ bool bake_level_environment(
         << std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count()
         << " seconds\n"
         << std::flush;
+
     return false;
 }
 }  // namespace openrac::lighting

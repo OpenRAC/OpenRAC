@@ -26,6 +26,7 @@ ProbeGrid scene_probe_grid(
     }
 
     ProbeGrid grid;
+
     grid.spacing = spacing;
     grid.map_resolution = resolution;
     grid.scene_hash = scene.scene_hash;
@@ -34,6 +35,7 @@ ProbeGrid scene_probe_grid(
     for (unsigned axis = 0; axis < 3; ++axis) {
         // One full cell of padding and cell-aligned extents.
         const float step = spacing[axis];
+
         grid.origin[axis] = std::floor(scene.bounds_min[axis] / step) * step - step;
         const double upper = std::ceil(scene.bounds_max[axis] / step) * step + step;
         const double count = std::ceil((upper - grid.origin[axis]) / step) + 1;
@@ -99,6 +101,7 @@ ProbeGrid bounded_probe_grid(
         }
 
         const float step = spacing[axis];
+
         grid.origin[axis] = std::floor(minimum[axis] / step) * step;
         const double end = std::ceil(maximum[axis] / step) * step;
         const double count = std::ceil((end - grid.origin[axis]) / step) + 1;
@@ -112,6 +115,7 @@ ProbeGrid bounded_probe_grid(
     }
 
     grid.validate();
+
     return grid;
 }
 
@@ -143,6 +147,7 @@ ProbeGrid lattice_probe_grid(
     }
 
     grid.validate();
+
     return grid;
 }
 

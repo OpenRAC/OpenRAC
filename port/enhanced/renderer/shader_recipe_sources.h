@@ -17,10 +17,12 @@ inline std::pair<std::string, std::string> gtao(
     int scale, bool normals, bool performance, bool hi_z
 ) {
     std::string evaluate(renderer::shaders::gtao_evaluate_comp);
+
     evaluate.insert(
         evaluate.find('\n') + 1, std::string("#define OPENRAC_GTAO_HIZ ") + (hi_z ? "1\n" : "0\n")
     );
     std::string composite(renderer::shaders::gtao_composite_frag);
+
     evaluate.insert(evaluate.find('\n') + 1, renderer::shaders::surface_normal_glsl);
     composite.insert(composite.find('\n') + 1, renderer::shaders::surface_normal_glsl);
     evaluate.insert(evaluate.find('\n') + 1, renderer::shaders::gtao_common_glsl);
@@ -46,6 +48,7 @@ inline std::string early_lighting(
     int s, bool fast, bool setup, const lighting::shader_sources::Options& options
 ) {
     std::string source = lighting::shaders::early_lighting_comp;
+
     source = lighting::shader_sources::probe_shader_source(std::move(source), options);
     source.insert(source.find('\n') + 1, lighting::shaders::cloud_shadows_glsl);
 
@@ -62,6 +65,7 @@ inline std::string early_lighting(
         source.find('\n') + 1, "#define OPENRAC_PROBE_PIXEL early_pixel\nivec2 early_pixel;\n"
     );
     source.insert(source.find('\n') + 1, "#define OPENRAC_EARLY_SCALE " + std::to_string(s) + "\n");
+
     return source;
 }
 
@@ -82,32 +86,38 @@ inline std::string atmosphere(bool no_volumes) {
 
 inline std::string water_float() {
     std::string source(lighting::shaders::water_float_comp);
+
     const std::string helpers = std::string(lighting::shaders::water_window_glsl) + "\n"
                                 + std::string(lighting::shaders::water_swell_glsl) + "\n"
                                 + std::string(lighting::shaders::water_displacement_glsl) + "\n"
                                 + std::string(lighting::shaders::water_float_glsl) + "\n";
     source.insert(source.find("void main()"), helpers);
+
     return source;
 }
 
 inline std::string wetness() {
     std::string source(lighting::shaders::wetness_comp);
+
     source.insert(
         source.find('\n') + 1,
         std::string(lighting::shaders::water_window_glsl) + "\n"
             + std::string(lighting::shaders::water_swell_glsl) + "\n"
     );
+
     return source;
 }
 
 inline std::string water_uv() {
     std::string source(lighting::shaders::water_uv_comp);
+
     source.insert(source.find('\n') + 1, lighting::shaders::water_uv_glsl);
     return source;
 }
 
 inline std::string texture_upscale(unsigned wrap) {
     std::string source(enhanced::shaders::texture_upscale_comp);
+
     source = renderer::shader_constants(std::move(source), {{"wrap_mode", int(wrap)}});
     return source;
 }

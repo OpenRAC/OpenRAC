@@ -16,6 +16,7 @@ const std::string& local_light_source() {
         result.insert(result.find("// Default local lights"), shaders::local_lights_glsl);
         return result;
     }();
+
     return source;
 }
 
@@ -56,6 +57,7 @@ std::string probe_mesh_fragment(std::string source, const Options& options) {
     source = probe_shader_source(std::move(source), options);
     // Shared sunlight code reads the cloud attenuation declared by this prelude.
     source.insert(source.find('\n') + 1, shaders::cloud_shadows_glsl);
+
     return source;
 }
 
@@ -80,6 +82,7 @@ std::string atmosphere_fragment(std::string source, const Options& options) {
 
     source.insert(source.find('\n') + 1, "#define OPENRAC_ATMOSPHERE 1\n");
     source.insert(source.find("void main()"), sampling_source());
+
     return source;
 }
 
@@ -104,6 +107,7 @@ std::string water_vertex(std::string source, const Options& options) {
     }
 
     source.insert(source.find("void main()"), helpers);
+
     return source;
 }
 

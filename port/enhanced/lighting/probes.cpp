@@ -131,6 +131,7 @@ struct Reader {
 
     std::uint64_t u64() {
         const auto lo = u32();
+
         return lo | (std::uint64_t{u32()} << 32);
     }
 
@@ -140,6 +141,7 @@ struct Reader {
 // Reads grid geometry and identity once, before packed or expanded payload validation.
 ProbeGrid read_probe_grid(Reader& reader, unsigned format) {
     ProbeGrid grid;
+
     grid.bake_version = reader.u32();
     const auto size = reader.u32();
     // The portable format bounds game identity strings to 64 bytes.
@@ -166,11 +168,13 @@ ProbeGrid read_probe_grid(Reader& reader, unsigned format) {
     for (float& value : grid.frame.axis) {
         value = reader.f32();
     }
+
     if (format >= 9) {
         for (float& value : grid.frame.pitch) {
             value = reader.f32();
         }
     }
+
     if (format >= 10) {
         for (float& value : grid.frame.roll) {
             value = reader.f32();
@@ -213,6 +217,7 @@ ProbeVolume read_probe_header(std::vector<std::uint8_t> bytes) {
 
     const ProbeGrid grid = read_probe_grid(reader, format);
     ProbeVolume volume;
+
     volume.grid = grid;
 
     // Canonical atlas dimensions must agree with the decoded grid.
@@ -224,9 +229,11 @@ ProbeVolume read_probe_header(std::vector<std::uint8_t> bytes) {
     if (format >= 7) {
         volume.depth_format = static_cast<ProbeDepthFormat>(reader.u32());
     }
+
     volume.colour_format = static_cast<ProbeTextureFormat>(reader.u32());
     const auto sizes = volume.plane_sizes();
     std::size_t expected = 0;
+
     for (const auto size : sizes) {
         expected += size;
     }
@@ -247,12 +254,14 @@ Float3 ProbeFrame::to_local(Float3 p) const {
     const float x = axis[0] * p[0] + axis[1] * p[1];
     const float y = -axis[1] * p[0] + axis[0] * p[1];
     const float z = -pitch[1] * x + pitch[0] * p[2];
+
     return {pitch[0] * x + pitch[1] * p[2], roll[0] * y + roll[1] * z, -roll[1] * y + roll[0] * z};
 }
 
 Float3 ProbeFrame::to_world(Float3 p) const {
     const float y = roll[0] * p[1] - roll[1] * p[2], z = roll[1] * p[1] + roll[0] * p[2];
     const float x = pitch[0] * p[0] - pitch[1] * z;
+
     return {axis[0] * x - axis[1] * y, axis[1] * x + axis[0] * y, pitch[1] * p[0] + pitch[0] * z};
 }
 
@@ -261,6 +270,7 @@ bool ProbeFrame::valid() const {
         return std::isfinite(v[0]) && std::isfinite(v[1])
                && std::abs(v[0] * v[0] + v[1] * v[1] - 1) < .0001f;
     };
+
     return unit(axis) && unit(pitch) && unit(roll);
 }
 
@@ -323,16 +333,20 @@ void ProbeGrid::validate() const {
 ProbeVolume ProbeVolume::allocate(const ProbeGrid& grid) {
     grid.validate();
     ProbeVolume out;
+
     out.grid = grid;
     out.probes.resize(grid.probe_count());
     const auto count = product(grid.probe_count(), grid.texels_per_probe());
+
     out.irradiance.resize(count);
     out.distance_moments.resize(count, {grid.max_distance, grid.max_distance * grid.max_distance});
+
     return out;
 }
 
 Float3 ProbeVolume::position(std::size_t probe) const {
     const auto& d = grid.dimensions;
+
     const std::array<std::size_t, 3> index{
         probe % d[0], (probe / d[0]) % d[1], probe / (std::size_t{d[0]} * d[1])
     };
@@ -356,6 +370,7 @@ void ProbeVolume::validate() const {
 
     grid.validate();
     const auto count = product(grid.probe_count(), grid.texels_per_probe());
+
     // A decoded field cannot advertise physical ASTC planes that it does not own.
     if (gpu_bytes.empty() && depth_format != ProbeDepthFormat::Moments) {
         invalid("decoded probe field has a compressed depth tag");
@@ -400,6 +415,7 @@ Float2 oct_encode(Float3 direction) {
 
     if (n[2] < 0) {
         const float old = x;
+
         x = (1 - std::abs(y)) * sign(old);
         y = (1 - std::abs(old)) * sign(y);
     }
@@ -411,8 +427,10 @@ Float3 oct_decode(Float2 uv) {
     const float x = uv[0] * 2 - 1, y = uv[1] * 2 - 1;
     Float3 n{x, y, 1 - std::abs(x) - std::abs(y)};
     const float t = std::max(-n[2], 0.0f);
+
     n[0] -= sign(x) * t;
     n[1] -= sign(y) * t;
+
     return unit(n);
 }
 
@@ -459,12 +477,14 @@ Float3 biased_receiver(Float3 p, Float3 normal, float bias, Float3 view_offset) 
     for (unsigned axis = 0; axis < 3; ++axis) {
         p[axis] += normal[axis] * bias + view_offset[axis];
     }
+
     return p;
 }
 
 ProbeCell probe_cell(const ProbeGrid& grid, Float3 receiver) {
     const auto local = grid.frame.to_local(subtract(receiver, grid.origin));
     ProbeCell cell;
+
     for (unsigned axis = 0; axis < 3; ++axis) {
         const float coordinate =
             std::clamp(local[axis] / grid.spacing[axis], 0.f, float(grid.dimensions[axis] - 1));
@@ -472,6 +492,7 @@ ProbeCell probe_cell(const ProbeGrid& grid, Float3 receiver) {
             std::min(static_cast<std::size_t>(coordinate), std::size_t{grid.dimensions[axis] - 2});
         cell.fraction[axis] = coordinate - float(cell.lower[axis]);
     }
+
     return cell;
 }
 
@@ -483,11 +504,14 @@ struct ProbeTap {
 ProbeTap probe_tap(const ProbeGrid& grid, const ProbeCell& cell, unsigned corner) {
     auto at = cell.lower;
     float weight = 1;
+
     for (unsigned axis = 0; axis < 3; ++axis) {
         const bool high = (corner & (1u << axis)) != 0;
+
         at[axis] += high ? 1 : 0;
         weight *= high ? cell.fraction[axis] : 1 - cell.fraction[axis];
     }
+
     return {at[0] + grid.dimensions[0] * (at[1] + grid.dimensions[1] * at[2]), weight};
 }
 
@@ -495,10 +519,13 @@ float probe_wrap_weight(Float3 delta, float distance, Float3 normal) {
     if (distance <= 1e-6f) {
         return 1;
     }
+
     for (auto& axis : delta) {
         axis /= distance;
     }
+
     const float wrap = std::max(.05f, (1 - dot(delta, normal)) * .5f);
+
     return wrap * wrap;
 }
 }  // namespace
@@ -510,22 +537,29 @@ float probe_grid_support(
         || !(dot(n, n) > 0)) {
         return 0;
     }
+
     n = unit(n);
     const auto receiver = biased_receiver(p, n, bias, view_offset);
     const auto cell = probe_cell(volume.grid, receiver);
     float support = 0, valid_support = 0;
+
     for (unsigned corner = 0; corner < 8; ++corner) {
         const auto tap = probe_tap(volume.grid, cell, corner);
+
         if (tap.weight <= 0) {
             continue;
         }
+
         const auto delta = subtract(receiver, volume.position(tap.index));
         const auto weight = tap.weight * probe_wrap_weight(delta, std::sqrt(dot(delta, delta)), n);
+
         support += weight;
+
         if (volume.probes[tap.index].valid) {
             valid_support += weight;
         }
     }
+
     return support > 0 ? std::clamp(valid_support / support, 0.f, 1.f) : 0;
 }
 
@@ -557,6 +591,7 @@ static std::optional<ProbeSample> sample_probe_grid(
             return {};
         }
     }
+
     const auto cell = probe_cell(v.grid, receiver);
 
     ProbeSample out;
@@ -589,6 +624,7 @@ static std::optional<ProbeSample> sample_probe_grid(
         // smooth tolerance for coplanar probes and floating-point error.
         const float side = dot(subtract(position, p), n);
         float facing = std::clamp((side + 0.1f) / 0.1f, 0.0f, 1.0f);
+
         facing = facing * facing * (3 - 2 * facing);
         weight *= facing;
         facing_support += weight;
@@ -599,10 +635,12 @@ static std::optional<ProbeSample> sample_probe_grid(
             if (distance > moments[0]) {
                 // Sparse variance is reduced only beyond the mean blocker distance, preserving unobstructed fill.
                 constexpr float kSparseVarianceScale = .5f;
+
                 const float variance = std::max(0.0f, moments[1] - moments[0] * moments[0])
                                        * (conservative_visibility ? kSparseVarianceScale : 1.f);
                 const float difference = distance - moments[0];
                 const float visibility = variance / (variance + difference * difference);
+
                 weight *= visibility * visibility * visibility;
             }
         }
@@ -635,10 +673,12 @@ static std::optional<ProbeSample> sample_probe_grid(
     // normalized normally, but smoothly darken the last 10% of visible support
     // so normalization cannot amplify a vanishing contribution into a hard edge.
     float visibility = std::clamp(out.weight / facing_support / 0.1f, 0.0f, 1.0f);
+
     visibility = visibility * visibility * (3 - 2 * visibility);
 
     for (float& c : out.irradiance) {
         const float root = c / out.weight;
+
         c = root * root * visibility;
     }
 
@@ -703,16 +743,19 @@ std::optional<ProbeSample> sample_local_probes(
 
 float probe_boundary_weight(const ProbeGrid& grid, Float3 p) {
     float edge = 1;
+
     p = grid.frame.to_local(subtract(p, grid.origin));
 
     for (unsigned axis = 0; axis < 3; ++axis) {
         const float coordinate = p[axis] / grid.spacing[axis];
         const float upper = static_cast<float>(grid.dimensions[axis] - 1) - coordinate;
+
         // A taller top apron lets surfaces leave a local grid without a visible horizontal seam.
         edge = std::min(edge, std::min(coordinate, upper * (axis == 2 ? .5f : 1.f)));
     }
 
     edge = std::clamp(edge, 0.0f, 1.0f);
+
     return edge * edge * (3 - 2 * edge);
 }
 
@@ -728,6 +771,7 @@ std::optional<ProbeSample> sample_probe_volumes(
         dense ? sample_probe_grid(*dense, p, n, normal_bias, false, view_offset) : std::nullopt;
     // Missing local probes fade to coarse; blocked local visibility does not.
     const float confidence = local ? local->coverage : 0;
+
     const float blend =
         local ? probe_boundary_weight(dense->grid, p) * probe_support_weight(confidence) : 0;
 
@@ -754,6 +798,7 @@ std::optional<ProbeSample> sample_probe_volumes(
     result.weight = base->weight * (1 - blend) + local->weight * blend;
     result.confidence = base->confidence * (1 - blend) + local->confidence * blend;
     result.coverage = base->coverage * (1 - blend) + local->coverage * blend;
+
     return result;
 }
 
@@ -762,6 +807,7 @@ std::vector<std::uint8_t> encode_probe_header(
 ) {
     v.validate();
     std::vector<std::uint8_t> out;
+
     write_u32(out, kMagic);
     write_u32(out, kProbeFormatVersion);
     write_u32(out, v.grid.bake_version);
@@ -783,9 +829,11 @@ std::vector<std::uint8_t> encode_probe_header(
     for (float x : v.grid.frame.axis) {
         write_float(out, x);
     }
+
     for (float x : v.grid.frame.pitch) {
         write_float(out, x);
     }
+
     for (float x : v.grid.frame.roll) {
         write_float(out, x);
     }
@@ -814,10 +862,12 @@ std::vector<std::uint8_t> encode_probes(const ProbeVolume& v) {
 
     if (v.gpu_bytes.empty()) {
         const auto planes = pack_probe_planes(v);
+
         out.insert(out.end(), planes.begin(), planes.end());
     } else {
         for (unsigned i = 0; i < v.plane_sizes().size(); ++i) {
             const auto plane = v.gpu_plane(i);
+
             out.insert(out.end(), plane.begin(), plane.end());
         }
     }
@@ -827,10 +877,13 @@ std::vector<std::uint8_t> encode_probes(const ProbeVolume& v) {
 
 ProbeVolume decode_gpu_probes(std::vector<std::uint8_t> bytes) {
     const profiling::Zone timing("Decode GPU probe asset");
+
     if (is_lz4_bake_asset(bytes)) {
         bytes = decompress_bake_asset(bytes, kMaxProbeAssetBytes);
     }
+
     auto volume = read_probe_header(std::move(bytes));
+
     read_probe_planes(volume, false);
     volume.validate();
 
@@ -839,6 +892,7 @@ ProbeVolume decode_gpu_probes(std::vector<std::uint8_t> bytes) {
 
 ProbeVolume decode_probes(std::span<const std::uint8_t> bytes) {
     const profiling::Zone timing("Expand CPU probe asset");
+
     auto volume = read_probe_header(
         is_lz4_bake_asset(bytes) ? decompress_bake_asset(bytes, kMaxProbeAssetBytes)
                                  : std::vector<std::uint8_t>(bytes.begin(), bytes.end())

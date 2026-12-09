@@ -126,6 +126,7 @@ Result<std::vector<DebugLineVertex>> medial_axis_debug_vertices(std::string_view
                 for (unsigned axis = 0; axis < 3; ++axis) {
                     for (float sign : {-1.f, 1.f}) {
                         auto q = p;
+
                         q[axis] += .4f * sign;
                         vertices.push_back({q, colour});
                     }
@@ -165,6 +166,7 @@ Result<std::size_t> MedialAxisOverlay::load(const std::filesystem::path& path) {
         }
 
         const auto count = vertices->size() / 2;
+
         m_lines.set_vertices(std::move(*vertices));
         return count;
     } catch (const std::exception& error) {

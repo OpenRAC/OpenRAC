@@ -32,6 +32,7 @@ void reference_anchors(
 ) {
     const auto& anchors =
         seeds["floor_anchors"].is_array() ? seeds["floor_anchors"] : seeds["moby_seeds"];
+
     for (const auto& seed : anchors.items()) {
         // Malformed optional seeds never established floor reachability.
         if (!seed["position"].is_array() || seed["position"].items().size() != 3
@@ -41,6 +42,7 @@ void reference_anchors(
 
         float best = 16;  // Original weighted squared-distance threshold.
         unsigned selected = ~0u;
+
         for (unsigned id = 0; id < floors.size(); ++id) {
             const auto p = floors[id].position;
             const float dx = p[0] - float(seed["position"][0].number());
@@ -68,12 +70,14 @@ void reference_bounds(
     for (auto& floor : floors) {
         for (const auto& region : seeds["regions"].items()) {
             const auto& bounds = region["bounds"];
+
             // Malformed optional boxes did not contribute height bounds.
             if (!bounds.is_array() || bounds.items().size() != 6) {
                 continue;
             }
 
             bool inside = true;
+
             for (unsigned axis = 0; axis < 3; ++axis) {
                 inside = inside && floor.position[axis] >= bounds[axis].number() - .001
                          && floor.position[axis] <= bounds[axis + 3].number() + .001;
@@ -84,6 +88,7 @@ void reference_bounds(
             }
 
             const Float2 height{float(bounds[2].number()), float(bounds[5].number())};
+
             if (!floor.height_bounds) {
                 floor.height_bounds = height;
             } else {
@@ -97,6 +102,7 @@ void reference_bounds(
 // Compares decisions and retained graph order, rather than only total anchor or region counts.
 void compare(std::vector<EnvironmentFloorSample> floors, const openrac::json::Value& seeds) {
     auto expected = floors;
+
     reference_anchors(expected, seeds);
     reference_bounds(expected, seeds);
     CHECK(bool(match_floor_evidence(floors, seeds)));
@@ -111,8 +117,10 @@ void compare(std::vector<EnvironmentFloorSample> floors, const openrac::json::Va
 // Floor index order opposes original tie order; stacked floors and strict radius edges remain distinct.
 void test_boundaries() {
     std::vector<EnvironmentFloorSample> floors(7);
+
     const Float3 positions[] =
         {{1, 0, 0}, {-1, 0, 0}, {0, 0, 4}, {4, 0, 0}, {0, 0, 1.25f}, {0, 0, -2}, {-.0009f, 0, 0}};
+
     for (unsigned id = 0; id < floors.size(); ++id) {
         floors[id].position = positions[id];
     }
@@ -138,10 +146,12 @@ void test_boundaries() {
 // A regular multi-storey field and off-grid seeds cover negative coordinates and overlapping bounds.
 void test_many_candidates() {
     std::vector<EnvironmentFloorSample> floors;
+
     for (int x = -12; x <= 12; ++x) {
         for (int y = -8; y <= 8; ++y) {
             for (int z : {-2, 0, 2}) {
                 EnvironmentFloorSample floor;
+
                 floor.position = {float(x), float(y), float(z)};
                 floors.push_back(floor);
             }
@@ -149,22 +159,30 @@ void test_many_candidates() {
     }
 
     std::ostringstream text;
+
     text << "{\"moby_seeds\":[";
+
     for (int id = 0; id < 60; ++id) {
         if (id) {
             text << ',';
         }
+
         text << "{\"position\":[" << id % 29 - 14.5 << ',' << id % 19 - 9.5
              << ",0],\"ground_z\":" << id % 5 - 2 << '}';
     }
+
     text << "],\"regions\":[";
+
     for (int id = 0; id < 40; ++id) {
         if (id) {
             text << ',';
         }
+
         const int x = id % 23 - 12, y = id % 17 - 8;
+
         text << "{\"bounds\":[" << x << ',' << y << ",-3," << x + 5 << ',' << y + 4 << ",5]}";
     }
+
     text << "]}";
     compare(floors, document(text.str()));
 }

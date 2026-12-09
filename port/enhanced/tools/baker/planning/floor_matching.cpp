@@ -44,6 +44,7 @@ public:
             std::upper_bound(first, m_order.end(), high, [&](double value, unsigned id) {
                 return value < m_floors[id].position[0];
             });
+
         return std::span<const unsigned>(first, last);
     }
 
@@ -105,6 +106,7 @@ void mark_anchors(
 // Tests predecoded bounds with the original double-precision containment tolerance.
 bool contains(Float3 point, const std::array<double, 6>& bounds) {
     constexpr double kBoundsTolerance = .001;  // Preserve exterior coverage at authored boundaries.
+
     for (unsigned axis = 0; axis < point.size(); ++axis) {
         // Every axis must contain the floor, including its original height.
         if (!(point[axis] >= bounds[axis] - kBoundsTolerance
@@ -122,6 +124,7 @@ void match_bounds(
 ) {
     constexpr double kBoundsTolerance =
         .001;  // Same inclusive tolerance as the complete bounds test.
+
     for (const auto& region : regions.items()) {
         const auto& values = region["bounds"];
 
@@ -131,6 +134,7 @@ void match_bounds(
         }
 
         std::array<double, 6> bounds{};
+
         for (unsigned axis = 0; axis < bounds.size(); ++axis) {
             bounds[axis] = values[axis].number();
         }
@@ -163,6 +167,7 @@ Result<void> match_floor_evidence(
 ) {
     try {
         const profiling::Zone timing("Match playable floor evidence");
+
         // Explicit reflection anchors remain independent of optional GI seeding controls.
         const auto& anchors =
             seeds["floor_anchors"].is_array() ? seeds["floor_anchors"] : seeds["moby_seeds"];
@@ -173,6 +178,7 @@ Result<void> match_floor_evidence(
         }
 
         const FloorIndex index(floors);
+
         mark_anchors(floors, index, anchors);
         match_bounds(floors, index, seeds["regions"]);
         return {};

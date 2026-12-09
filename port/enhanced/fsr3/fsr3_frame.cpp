@@ -22,6 +22,7 @@ using namespace openrac::gl;
 
 void Fsr3::State::build_velocities() {
     const stats::Scope timing("FSR velocity setup");
+
     velocities.clear();
 
     // Map by stable identity, never by draw order; disappearing objects cannot shift another object's history.
@@ -33,6 +34,7 @@ void Fsr3::State::build_velocities() {
 
         const auto old = previous.find(instance.temporal_id);
         bool matched = !dispatch.reset && instance.temporal_id != 0 && old != nullptr;
+
         matched = matched && old->model == instance.model;
 
         // A replaced skeleton or a large translation must not reproject an unrelated pose.
@@ -42,6 +44,7 @@ void Fsr3::State::build_velocities() {
             // The fourth matrix column contains the world translation.
             for (std::size_t n = 12; n < 15; ++n) {
                 const float delta = instance.matrix[n] - old->matrix[n];
+
                 movement += delta * delta;
             }
 
@@ -50,6 +53,7 @@ void Fsr3::State::build_velocities() {
 
         const auto& from = matched ? *old : instance;
         scene::MotionInstance velocity;
+
         velocity.model = instance.model;
         velocity.current = instance.matrix;
         velocity.previous = from.matrix;
@@ -67,11 +71,13 @@ void Fsr3::State::build_velocities() {
 
 void Fsr3::State::save_palette() {
     const stats::Scope timing("FSR palette history", stats::kGpu);
+
     previous_palette.update(palette);
 }
 
 void Fsr3::State::capture_opaque(const renderer::RenderTarget& target) {
     const stats::Scope timing("FSR opaque copy", stats::kGpu);
+
     glBindFramebuffer(GL_READ_FRAMEBUFFER, target.framebuffer);
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, opaque.framebuffer());
     // The callback retains the original complete pre-particle colour snapshot on the render thread.
@@ -91,6 +97,7 @@ void Fsr3::State::capture_opaque(const renderer::RenderTarget& target) {
 
 void Fsr3::State::draw_camera_motion(const renderer::RenderTarget& world_target) {
     const stats::Scope timing("FSR camera motion", stats::kGpu);
+
     // Fullscreen passes use no mesh input, depth test, blending or stencil mask.
     if (!vao) {
         glGenVertexArrays(1, &vao);
@@ -119,6 +126,7 @@ void Fsr3::State::draw_camera_motion(const renderer::RenderTarget& world_target)
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, world_target.depth_texture);
     const std::array inputs{world_target.depth_texture};
+
     if (!plain || !renderer::render_opt::enabled(renderer::render_opt::Opt::BlurOnlySkipInputs)) {
         glBindFramebuffer(GL_FRAMEBUFFER, depth.framebuffer());
         fsr3_detail::let_go_colour();
@@ -127,6 +135,7 @@ void Fsr3::State::draw_camera_motion(const renderer::RenderTarget& world_target)
             glDrawArrays(GL_TRIANGLES, 0, 3);
         });
     }
+
     glBindFramebuffer(GL_FRAMEBUFFER, motion.framebuffer());
     fsr3_detail::let_go_colour();
     glUniform1i(camera_motion.uniform("depth_only"), 0);
@@ -177,6 +186,7 @@ void Fsr3::State::draw_motion(const renderer::RenderTarget& world_target) {
 
 void Fsr3::State::draw_reactive(const renderer::RenderTarget& world_target, unsigned world_colour) {
     const stats::Scope timing("FSR reactive mask", stats::kGpu);
+
     // A renderer without a particle bucket has no intervening colour changes.
     if (!has_opaque) {
         capture_opaque(world_target);
@@ -193,6 +203,7 @@ void Fsr3::State::draw_reactive(const renderer::RenderTarget& world_target, unsi
     glActiveTexture(GL_TEXTURE0 + 2);
     glBindTexture(GL_TEXTURE_2D, motion.texture());
     const std::array inputs{world_colour, opaque.texture(), motion.texture()};
+
     // The mask covers every pixel, including zero reactivity on an unchanged background.
     fsr3_detail::raster_pass("temporal reactive mask", {reactive.framebuffer()}, inputs, [] {
         glDrawArrays(GL_TRIANGLES, 0, 3);
@@ -205,6 +216,7 @@ void Fsr3::State::restore_world_depth(
     const renderer::RenderTarget& display_target, unsigned world_depth
 ) {
     const stats::Scope timing("FSR late world depth", stats::kGpu);
+
     glBindFramebuffer(GL_FRAMEBUFFER, display_target.framebuffer);
     glViewport(0, 0, display_target.width, display_target.height);
     glDisable(GL_SCISSOR_TEST);
@@ -226,6 +238,7 @@ void Fsr3::State::restore_world_depth(
     );
     glUniform2f(late_world_depth.uniform("jitter"), dispatch.jitter[0], dispatch.jitter[1]);
     const std::array inputs{world_depth};
+
     // Late overlays need reconstructed full-display depth without overwriting the resolved world
     // colour.
     const vkgl::TemporalTarget target{
@@ -247,8 +260,10 @@ bool Fsr3::State::upscale(
     const renderer::RenderTarget& world_target, fsr3_detail::ReconstructionImages images
 ) {
     std::string error;
+
     const bool resolved = [&] {
         const stats::Scope upscaler("FSR upscaler", stats::kGpu);
+
         if (plain) {
             fsr3_detail::blit_pass(
                 "temporal plain presentation",
@@ -259,6 +274,7 @@ bool Fsr3::State::upscale(
             );
             return true;
         }
+
         crash::breadcrumb("temporal upscaling");
         return dispatch_upscaler(images, error);
     }();
@@ -299,6 +315,7 @@ void Fsr3::State::apply_blur(
          blur_settings,
          blur_output}
     );
+
     // Resource failures still present the complete reconstructed world and HUD.
     if (!blurred && blur_output) {
         blur.present_reconstruction(display);
@@ -309,10 +326,13 @@ bool Fsr3::State::resolve_images(
     const renderer::RenderTarget& world_target, unsigned world_colour
 ) {
     const stats::Scope timing("FSR frame resolve");
+
     draw_motion(world_target);
+
     if (!plain) {
         draw_reactive(world_target, world_colour);
     }
+
     // Select the reference before dispatch: only frames that will blur borrow its output.
     const bool blur_frame = !dispatch.reset && !blur_mode_changed && blur_strength > 0
                             && (!camera_blur || blur_settings.cutscene_multiplier > 0);
@@ -332,14 +352,17 @@ bool Fsr3::State::resolve_images(
         blur_output ? blur_output : output_texture
     };
     const bool resolved = upscale(world_target, images);
+
     // Blur can consume reconstruction only after the synchronous SDK decision succeeds.
     if (resolved && delta) {
         apply_blur(world_target, *delta, blur_output);
     }
+
     // This known colour-only callback remains before late world effects and native HUD drawing.
     if (finish_colour) {
         finish_colour();
     }
+
     return resolved;
 }
 
@@ -348,13 +371,16 @@ renderer::RenderTarget Fsr3::State::resolve(
 ) {
     vkgl::set_texture_lod_bias(0.0f);
     bool resolved = false;
+
     // This synchronous scope finishes all queued draws before displayed-frame history is retained.
     const auto prepare = [this, &resolved, target, world_colour] {
         resolved = resolve_images(target, world_colour);
     };
+
     // Window-directed copies retain the native acquired-image presentation boundary.
     if (display.framebuffer != 0) {
         const auto result = vkgl::temporal_chain(prepare);
+
         // Structural failure cannot advance pose, palette or camera history.
         if (!result) {
             throw std::runtime_error(result.error().message);
@@ -362,8 +388,10 @@ renderer::RenderTarget Fsr3::State::resolve(
     } else {
         prepare();
     }
+
     // Preserve displayed poses (including interpolation), without reallocating survivors.
     const auto changes = previous.update(instances, scene->deformation_active());
+
     stats::gauge("FSR history nodes inserted", double(changes.inserted));
     stats::gauge("FSR history nodes erased", double(changes.erased));
 
@@ -371,6 +399,7 @@ renderer::RenderTarget Fsr3::State::resolve(
     old_camera = camera;
     valid = resolved;
     finish_colour = {};
+
     return display;
 }
 }  // namespace openrac::enhanced

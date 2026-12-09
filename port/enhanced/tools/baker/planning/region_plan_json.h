@@ -40,6 +40,7 @@ std::array<double, Size> coordinates(const json::Value& value) {
 template <typename Range>
 std::string sequence_json(const Range& values) {
     std::ostringstream stream;
+
     stream << std::setprecision(std::numeric_limits<double>::max_digits10) << '[';
     bool comma = false;
 

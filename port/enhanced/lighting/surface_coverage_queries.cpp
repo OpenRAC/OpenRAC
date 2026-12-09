@@ -37,6 +37,7 @@ CoveragePoint geometric_normal(const interiors::Triangle& triangle) {
 
     const auto& u = edges[0];
     const auto& v = edges[1];
+
     return {u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]};
 }
 
@@ -49,6 +50,7 @@ std::vector<interiors::Triangle> walkable_triangles(
     // Floor support is selected from geometric slopes, independent of authored normals.
     for (const auto& triangle : triangles) {
         const auto normal = geometric_normal(triangle);
+
         const double squared =
             normal[0] * normal[0] + normal[1] * normal[1] + normal[2] * normal[2];
 
@@ -139,6 +141,7 @@ std::optional<std::array<double, 2>> CoverageSurfaces::room(
     }
 
     const double floor = position[2] - *down;
+
     position[2] = floor + kEyeHeight;
     const double roof_distance = std::max(64.0, settings.max_rise + kWallDistance);
     const auto roof = ray(position, {0, 0, 1}, roof_distance);
@@ -195,6 +198,7 @@ bool CoverageSurfaces::enclosed(CoveragePoint position) const {
     // Eight equally spaced horizontal rays retain the reference enclosure test.
     for (unsigned index = 0; index < 8; ++index) {
         const double angle = index * std::numbers::pi / 4;
+
         walls += ray(position, {std::cos(angle), std::sin(angle), 0}, kWallDistance).has_value();
     }
 

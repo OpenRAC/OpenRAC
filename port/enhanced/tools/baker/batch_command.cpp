@@ -161,6 +161,7 @@ Float3 spacing(const std::string& text) {
 // Applies integer transport overrides before the scene and grid identities are calculated.
 void integer_overrides(LevelBakeProfile& profile, const Request& request) {
     auto& settings = profile.activation.bake;
+
     const std::map<std::string, unsigned*, std::less<>> fields{
         {"--rays", &settings.rays_per_probe},
         {"--bounces", &settings.bounces},
@@ -174,6 +175,7 @@ void integer_overrides(LevelBakeProfile& profile, const Request& request) {
             *target = integer(request.values.at(key));
         }
     }
+
     if (request.values.contains("--rays")) {
         settings.adaptive_rays = false;
     }
@@ -182,6 +184,7 @@ void integer_overrides(LevelBakeProfile& profile, const Request& request) {
 // Resolves the same scalar environment and grid overrides used by single-level command lines.
 LevelBakeProfile resolved_profile(const Request& request, const ProbeBatchOptions& options) {
     auto profile = load_level_bake_profile(options.level_directory, options.level_overrides);
+
     integer_overrides(profile, request);
 
     for (const auto& [key, value] : request.values) {
@@ -208,10 +211,12 @@ LevelBakeProfile resolved_profile(const Request& request, const ProbeBatchOption
         request.values.contains("--compression")
             ? parse_probe_texture_format(request.values.at("--compression"))
             : ProbeTextureFormat::Automatic;
+
     // Resolve once so planning metadata, transport and cache reports describe the same encoding.
     if (profile.activation.bake.texture_format == ProbeTextureFormat::Automatic) {
         profile.activation.bake.texture_format = detect_probe_texture_format();
     }
+
     return profile;
 }
 
@@ -226,6 +231,7 @@ void prepare_sources(
     std::ostream& output
 ) {
     const profiling::Zone zone("Prepare interior sources");
+
     const auto report = apply_interior_sources(
         level,
         exported.scene,
@@ -265,9 +271,11 @@ scene::LevelData load_level(
     const profiling::Zone zone("Load bake assets");
     scene::LevelData level;
     std::string error;
+
     output << "Loading extracted level " << directory.string() << '\n' << std::flush;
 
     const auto edited = overrides.empty() ? std::filesystem::path{} : overrides / "placements.json";
+
     if (!scene::load_level(directory, level, error, {.edited = edited})) {
         throw std::runtime_error(error);
     }
@@ -315,14 +323,17 @@ bool prepare_interiors(
 ) {
     const auto requested = request.values.find("--prepare-interiors");
     const bool explicit_input = requested != request.values.end();
+
     const auto gameplay = explicit_input ? std::filesystem::path(requested->second)
                                          : bake_input(
                                                options.level_directory / "bake-inputs/gameplay.bin",
                                                options.level_overrides
                                            );
+
     if (!explicit_input) {
         const auto environment =
             load_level_bake_profile(options.level_directory, options.level_overrides).environment;
+
         if (!environment.uses_floor_placement() || environment.require_full_coverage) {
             return false;
         }
@@ -343,9 +354,11 @@ bool prepare_interiors(
         generate_lights,
         options.level_overrides
     );
+
     if (!result) {
         throw std::runtime_error(result.error().message);
     }
+
     return *result;
 }
 
@@ -391,6 +404,7 @@ Result<std::string> resolve_plan(
     const auto profiles = request.values.contains("--profiles-dir")
                               ? std::filesystem::path(request.values.at("--profiles-dir"))
                               : std::filesystem::path("port/enhanced/lighting/profiles");
+
     return automatic_plan(options, profile, inspection, profiles);
 }
 
@@ -423,15 +437,20 @@ void execute(
     ProbeSourceHashes* sources
 ) {
     ProbeBatchOptions options;
+
     options.level_directory = request.values.at("--level-dir");
+
     if (request.values.contains("--level-overrides")) {
         options.level_overrides =
             std::filesystem::canonical(request.values.at("--level-overrides"));
+
         if (!std::filesystem::is_directory(options.level_overrides)) {
             throw std::runtime_error("expected a level overrides directory");
         }
     }
+
     const auto profile = resolved_profile(request, options);
+
     options.output_directory = request.values.at("--batch-output");
     options.settings = profile.activation.bake;
     options.light_set = profile.activation.light_set;
@@ -447,8 +466,10 @@ void execute(
     );
     auto exported = export_probe_scene(level, options.light_set, profile.activation.environment);
     bake_detail::EmissionAverageCache emission_cache(exported.scene);
+
     prepare_sources(level, exported, options, emission_cache, output);
     auto grid = sparse_probe_grid(exported, profile.sparse_spacing, profile.map_resolution);
+
     grid.game_version = identity;
     grid.level = static_cast<std::uint32_t>(level.level);
     grid.settings_hash = probe_bake_settings_hash(grid, options.settings);
@@ -480,11 +501,13 @@ void execute(
     const auto batch = run_probe_batch(level, exported, grid, options, emission_cache, output);
 
     complete_batch(options, sources, batch);
+
     if (request.debug_preview) {
         output << "Bake preview: "
                << write_debug_preview(options.level_directory, options.output_directory).string()
                << '\n';
     }
+
     output << "Probe batch complete\n" << std::flush;
 }
 }  // namespace
@@ -499,6 +522,7 @@ int run_batch_command(
     try {
         const profiling::Zone zone("Level bake pipeline");
         Request request;
+
         parse_request(arguments, request);
         wait_for_profiler(request);
         execute(request, input, output, pool, sources);

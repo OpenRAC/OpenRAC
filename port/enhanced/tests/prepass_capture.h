@@ -45,12 +45,15 @@ result=v;})",
     void capture(const renderer::RenderTarget& target) {
         if (m_output.width() != target.width || m_output.height() != target.height) {
             std::string error;
+
             CHECK(m_output.create(target.width, target.height, error));
         }
+
         const auto read = [&](unsigned texture, bool depth) {
             if (!texture) {
                 return std::vector<std::uint8_t>{};
             }
+
             gl::glBindFramebuffer(gl::GL_FRAMEBUFFER, m_output.id());
             gl::glViewport(0, 0, target.width, target.height);
             gl::glDisable(gl::GL_DEPTH_TEST);

@@ -27,6 +27,7 @@ ProbeReferenceOutput reference_output(
             original.probe_count(),
             original.probe_count()
         );
+
     return {std::move(bytes), std::move(report)};
 }
 
@@ -51,6 +52,7 @@ EncodedOutput encode_output(ProbeGridOutput& job, const ProbeGridOutputContext& 
     }
 
     const auto original = job.volume.grid;
+
     // Density trials finalize candidate identities before encoding, making accepted bytes publishable.
     const auto identity = [&settings = context.options.settings](const ProbeGrid& grid) {
         return probe_bake_settings_hash(grid, settings);
@@ -77,6 +79,7 @@ EncodedOutput encode_output(ProbeGridOutput& job, const ProbeGridOutputContext& 
         result.density.final_probes,
         result.density.receivers
     );
+
     return result;
 }
 

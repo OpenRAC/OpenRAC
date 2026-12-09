@@ -22,13 +22,16 @@ using namespace openrac::gl;
 
 bool Gtao::prepare_program(int scale, bool normals, bool performance, bool hi_z) {
     std::string error;
+
     m_program = unsigned(scale - 1) + (normals ? 2u : 0u);
     // Hi-Z is specialised independently, so the no-Hi-Z shader retains its original sampling cost.
     const unsigned evaluation = m_program + (hi_z ? kProgramVariants : 0u);
     Shader& kernel = performance ? m_evaluate_performance[evaluation] : m_evaluate[evaluation];
+
     if (!kernel.id() || !m_composite[m_program].id()) {
         auto [evaluate, composite] =
             enhanced::recipe_sources::gtao(scale, normals, performance, hi_z);
+
         if ((!kernel.id()
              && !kernel.build_compute(
                  performance ? "GTAO performance horizons" : "GTAO horizons", evaluate, error
@@ -40,10 +43,12 @@ bool Gtao::prepare_program(int scale, bool normals, bool performance, bool hi_z)
             m_failed = true;
             return false;
         }
+
         if (!m_vao) {
             glGenVertexArrays(1, &m_vao);
         }
     }
+
     return true;
 }
 
@@ -51,26 +56,34 @@ bool Gtao::prepare(int width, int height, int scale, bool visibility, bool copy_
     if (!enhanced_rendering_available() || m_failed || !glDispatchCompute || !glMemoryBarrier) {
         return false;
     }
+
     std::string error;
+
     if (copy_depth && (m_depth.width() != width || m_depth.height() != height)
         && !m_depth.create(width, height, error, 1, true)) {
         log::error("GTAO: {}", error);
         m_failed = true;
         return false;
     }
+
     const int ao_width = (width + scale - 1) / scale;
     const int ao_height = (height + scale - 1) / scale;
+
     if (m_ao_width != ao_width || m_ao_height != ao_height) {
         GLint limit = 0;
+
         glGetIntegerv(GL_MAX_TEXTURE_BUFFER_SIZE, &limit);
         const std::size_t cells = std::size_t(ao_width) * ao_height;
+
         if (cells > std::size_t(limit)) {
             return false;
         }
+
         if (!m_ao_buffer) {
             glGenBuffers(1, &m_ao_buffer);
             glGenTextures(1, &m_ao_texture);
         }
+
         glBindBuffer(GL_SHADER_STORAGE_BUFFER, m_ao_buffer);
         glBufferData(GL_SHADER_STORAGE_BUFFER, cells * 4, nullptr, GL_DYNAMIC_DRAW);
         glActiveTexture(GL_TEXTURE0);
@@ -79,12 +92,14 @@ bool Gtao::prepare(int width, int height, int scale, bool visibility, bool copy_
         m_ao_width = ao_width;
         m_ao_height = ao_height;
     }
+
     if (visibility && (m_visibility.width() != width || m_visibility.height() != height)
         && !m_visibility.create(width, height, error)) {
         log::error("GTAO: {}", error);
         m_failed = true;
         return false;
     }
+
     return true;
 }
 
@@ -92,18 +107,22 @@ bool Gtao::render(
     const FrameInput& input, const RenderTarget& target, bool apply_to_colour, bool evaluate_only
 ) {
     m_sampled_depth = 0;
+
     if (!enhanced_rendering_available()) {
         return false;
     }
+
     // Both game and viewer use this perspective form, including off-centre
     // projections. Menus and orthographic targets have no world AO.
     const Mat4& p = input.camera.projection;
     const auto& options = input.gtao_settings;
     const int scale = options.half_resolution ? 2 : 1;
+
     if (target.width < 2 || target.height < 2 || p[11] != -1.0f || p[0] == 0 || p[5] == 0
         || options.strength <= 0.0f) {
         return false;
     }
+
     // Sampling an attachment while drawing back into it would be framebuffer
     // feedback. target.depth_texture is the prepass's own depth, never the colour
     // target's attachment, so the colour composite may sample it too (gtao-direct-depth).
@@ -114,6 +133,7 @@ bool Gtao::render(
     const auto scratch =
         direct_depth ? SurfaceDepthScratch{}
                      : lease_surface_depth(target.framebuffer, {target.width, target.height});
+
     if (!prepare(
             target.width,
             target.height,
@@ -128,28 +148,35 @@ bool Gtao::render(
         glViewport(0, 0, target.width, target.height);
         return false;
     }
+
     const stats::Scope pass("gtao");
+
     glDisable(GL_SCISSOR_TEST);
     glDisable(GL_STENCIL_TEST);
     glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
     m_sampled_depth = direct_depth ? target.depth_texture
                       : scratch    ? scratch.texture
                                    : m_depth.depth_texture();
+
     if (!direct_depth) {
         const unsigned destination = scratch ? scratch.framebuffer : m_depth.id();
+
         glBindFramebuffer(GL_READ_FRAMEBUFFER, target.framebuffer);
         glBindFramebuffer(GL_DRAW_FRAMEBUFFER, destination);
         const stats::Scope depth("GTAO depth copy", stats::kGpu);
+
         const auto queued = queue_surface_copy(
             target.framebuffer,
             destination,
             {target.width, target.height},
             SurfaceCopy::DepthStencil
         );
+
         // A failed resolve must reject the chain before horizon or lighting consumers execute.
         if (!queued) {
             throw std::runtime_error(queued.error().message);
         }
+
         // Immediate recording retains the exact original copy or sample-zero resolve.
         if (!*queued) {
             glBlitFramebuffer(
@@ -166,6 +193,7 @@ bool Gtao::render(
             );
         }
     }
+
     glDisable(GL_DEPTH_TEST);
     glDepthMask(GL_FALSE);
     glDisable(GL_BLEND);
@@ -179,6 +207,7 @@ bool Gtao::render(
     glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 11, m_ao_buffer);
     // Restore shared render state even when graph validation or optional pass recording fails.
     const bool rendered = execute(input, target, apply_to_colour, evaluate_only);
+
     glDisable(GL_BLEND);
     glEnable(GL_DEPTH_TEST);
     glDepthFunc(GL_GEQUAL);
@@ -190,6 +219,7 @@ bool Gtao::render(
     glViewport(0, 0, target.width, target.height);
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, 0);
+
     return rendered;
 }
 
@@ -197,27 +227,34 @@ void Gtao::release() {
     m_sampled_depth = 0;
     m_hi_z.release();
     m_depth.release();
+
     if (m_ao_texture) {
         glDeleteTextures(1, &m_ao_texture);
     }
+
     if (m_ao_buffer) {
         glDeleteBuffers(1, &m_ao_buffer);
     }
+
     m_ao_texture = m_ao_buffer = 0;
     m_ao_width = m_ao_height = 0;
     m_visibility.release();
+
     for (auto* programs : {&m_evaluate, &m_evaluate_performance}) {
         for (auto& program : *programs) {
             program.release();
         }
     }
+
     // The filter is shared by both Hi-Z variants and keeps only the scale/normal variants.
     for (auto& program : m_composite) {
         program.release();
     }
+
     if (m_vao != 0) {
         glDeleteVertexArrays(1, &m_vao);
     }
+
     m_vao = 0;
     m_failed = false;
 }

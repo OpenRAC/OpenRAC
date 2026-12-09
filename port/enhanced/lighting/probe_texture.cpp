@@ -209,6 +209,7 @@ public:
 
         astcenc_context* allocated = nullptr;
         const auto status = astcenc_context_alloc(&config, 1, &allocated, nullptr);
+
         m_context.reset(allocated);
 
         // A failed allocation must release any partially returned context.
@@ -268,6 +269,7 @@ void validate_colours(std::span<const Float3> colours) {
 void validate_raw(std::span<const std::uint8_t> bytes) {
     for (std::size_t offset = 0; offset < bytes.size(); offset += 4) {
         std::uint32_t pixel = 0;
+
         std::memcpy(&pixel, bytes.data() + offset, 4);
 
         // Exponent 31 denotes infinity or NaN in each unsigned packed channel.
@@ -291,6 +293,7 @@ std::vector<Float3> decode_probe_texture(
     if (format == ProbeTextureFormat::R11G11B10) {
         for (std::size_t i = 0; i < result.size(); ++i) {
             std::uint32_t pixel = 0;
+
             std::memcpy(&pixel, bytes.data() + i * 4, 4);
 
             // Exponent 31 denotes a nonfinite unsigned-float channel.
@@ -305,6 +308,7 @@ std::vector<Float3> decode_probe_texture(
     } else {
 #if OPENRAC_PROBE_COMPRESSION
         AstcDecoder decoder(format);
+
         decoder.decode(width, height, bytes, result);
 #else
         throw std::runtime_error("probe compression is unavailable in this build");
@@ -312,6 +316,7 @@ std::vector<Float3> decode_probe_texture(
     }
 
     validate_colours(result);
+
     return result;
 }
 

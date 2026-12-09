@@ -88,6 +88,7 @@ public:
         // Each accepted sample can enqueue four neighbours; seen keys and the limit terminate cycles.
         while (!m_queue.empty()) {
             const Sample sample = m_queue.front();
+
             m_queue.pop_front();
             const auto key = std::tuple(
                 sample.x,
@@ -112,6 +113,7 @@ public:
         }
 
         m_result.seen = static_cast<unsigned>(m_seen.size());
+
         return std::move(m_result);
     }
 
@@ -194,6 +196,7 @@ private:
         const double z = settings.spacing[2];
         const double limit = std::min(settings.upper[2], m_seed.bounds[5] + settings.max_rise);
         const double padding = std::max(settings.padding, z);
+
         std::array<double, 2> bounds{
             std::max(settings.lower[2], std::floor((room[0] - z) / z) * z),
             std::max(
@@ -317,6 +320,7 @@ Result<std::vector<CoverageResult>> extend_surface_coverage(
         validate_seeds(seeds, settings);
         CoverageSurfaces surfaces(triangles);
         std::vector<CoverageResult> results;
+
         results.reserve(seeds.size());
 
         // Independent floods share the same immutable collision acceleration.

@@ -31,6 +31,7 @@ inline int wcscpy_s(wchar_t* destination, std::size_t capacity, const wchar_t* s
     }
 
     std::wmemcpy(destination, source, length + 1);
+
     return 0;
 }
 
@@ -50,6 +51,7 @@ inline int strcpy_s(char* destination, std::size_t capacity, const char* source)
     }
 
     std::memcpy(destination, source, length + 1);
+
     return 0;
 }
 

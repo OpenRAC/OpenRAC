@@ -15,6 +15,7 @@ Result<void> bake(const std::filesystem::path& input_path, const std::filesystem
     try {
         const profiling::Zone timing("Bake water");
         auto mesh = output;
+
         mesh.replace_extension(".mesh");
 
         // Published or previous staged files must never be overwritten by a failed retry.

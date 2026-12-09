@@ -113,6 +113,7 @@ void append_light(std::vector<AreaLightVertex>& vertices, const json::Value& lig
 
     const auto tip = offset(position, normal, kArrowLength);
     const auto base = offset(tip, normal, -kArrowHeadLength);
+
     line(vertices, position, tip, kArrowColour);
 
     // Four wings keep the arrow readable when either local source axis is edge-on.
@@ -140,6 +141,7 @@ Result<std::vector<AreaLightVertex>> area_light_debug_vertices(std::string_view 
         }
 
         std::vector<AreaLightVertex> vertices;
+
         vertices.reserve(data["lights"].items().size() * kVerticesPerLight);
 
         // Geometry comes from the completed bake, not a second run of source placement.
@@ -188,6 +190,7 @@ Result<std::size_t> AreaLightOverlay::load(const std::filesystem::path& path) {
         }
 
         const std::size_t count = vertices->size() / kVerticesPerLight;
+
         m_lines.set_vertices(std::move(*vertices));
         return count;
     } catch (const std::exception& error) {

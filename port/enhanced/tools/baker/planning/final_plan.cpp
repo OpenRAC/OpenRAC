@@ -89,6 +89,7 @@ json::Value planned_seeds(
 // Keeps floor evidence available independently of local allocations and generated interior lights.
 json::Value seed_plan(const ProbeBatchOptions& options, const json::Value& request) {
     const bool coverage = request["region_settings"]["enabled"].boolean();
+
     const auto environment =
         load_level_bake_profile(options.level_directory, options.level_overrides).environment;
     const bool reflections =
@@ -111,8 +112,10 @@ json::Value seed_plan(const ProbeBatchOptions& options, const json::Value& reque
     }
 
     auto inputs = request.members();
+
     inputs["options"] = request["region_settings"];
     const auto query = bake_json::object_value(inputs);
+
     // Local allocation policy must not control reflection anchor density or availability.
     const bool watershed =
         coverage && std::filesystem::exists(options.output_directory / "interior-inference.json");
@@ -124,6 +127,7 @@ json::Value seed_plan(const ProbeBatchOptions& options, const json::Value& reque
     if (coverage && !watershed && reflections && plan["moby_seeds"].items().empty()) {
         const auto anchors = planned_seeds(options, query, RegionPlanPurpose::FloorAnchors);
         auto fields = plan.members();
+
         fields["floor_anchors"] = anchors["moby_seeds"];
         plan = bake_json::object_value(fields);
     }
@@ -154,6 +158,7 @@ bool grid_output(std::string_view name) {
 
     // Only these payload/report staging suffixes are produced by the grid writer.
     const auto suffix = name.substr(std::min(dot, name.size()));
+
     return suffix == ".orpg" || suffix == ".orpg.txt" || suffix == ".orpg.tmp"
            || suffix == ".orpg.txt.tmp";
 }
@@ -205,6 +210,7 @@ std::string coarse_bounds(const json::Value& regions, const json::Value& setting
     const double padding = settings["coarse_padding"].number(-1);
 
     std::array<double, 6> bounds;
+
     bounds.fill(std::numeric_limits<double>::infinity());
     std::fill(bounds.begin() + 3, bounds.end(), -std::numeric_limits<double>::infinity());
 
@@ -235,10 +241,12 @@ std::string transport_regions(const json::Value& plan) {
     // Planned order determines runtime volume filenames and atlas ordering.
     for (const auto& region : plan["regions"].items()) {
         const auto axes = spacing(region["spacing"]);
+
         // Distance cap stays at 1.5 cell diagonals, including relocation allowance.
         const double distance =
             1.5 * std::sqrt((axes[0] * axes[0] + axes[1] * axes[1]) + axes[2] * axes[2]);
         bake_json::Object fields{{"bounds", region["bounds"]}};
+
         fields["spacing"] = parsed(std::format("[{},{},{}]", axes[0], axes[1], axes[2]));
         fields["max_distance"] = parsed(std::format("{}", distance));
 
@@ -246,6 +254,7 @@ std::string transport_regions(const json::Value& plan) {
         if (!region["lattice_bounds"].is_null()) {
             fields["lattice_bounds"] = region["lattice_bounds"];
         }
+
         if (region["authored"].boolean()) {
             fields["authored"] = region["authored"];
         }
@@ -292,6 +301,7 @@ void validate_metadata(const json::Value& request) {
     }
 
     bake_detail::ProbeDensitySettings density;
+
     density.enabled = settings["adaptive_density"].boolean();
     density.relative_error = static_cast<float>(settings["adaptive_relative_error"].number());
     density.absolute_error = static_cast<float>(settings["adaptive_absolute_error"].number());
@@ -312,27 +322,35 @@ json::Value complete_report(const ProbeBatchOptions& options, const json::Value&
     validate_metadata(request);
     auto fields = seed_plan(options, request).members();
     auto regions = fields.at("regions").items();
+
     if (settings["enabled"].boolean()) {
         for (const auto& region : settings["authored"].items()) {
             const auto& bounds = region["bounds"];
             const auto axes = spacing(region["spacing"]);
+
             if (bounds.items().size() != 6) {
                 throw std::runtime_error("authored probe bounds require six coordinates");
             }
+
             double probes = 1;
+
             for (std::size_t axis = 0; axis < 3; ++axis) {
                 const auto& lo = bounds[axis];
                 const auto& hi = bounds[axis + 3];
+
                 if (!lo.is_number() || !hi.is_number() || !std::isfinite(lo.number())
                     || !std::isfinite(hi.number()) || hi.number() - lo.number() < 2 * axes[axis]) {
                     throw std::runtime_error("invalid authored probe volume extent");
                 }
+
                 probes *=
                     std::ceil(hi.number() / axes[axis]) - std::floor(lo.number() / axes[axis]) + 1;
             }
+
             if (probes > settings["max_probes"].number()) {
                 throw std::runtime_error("authored probe volume exceeds the per-region budget");
             }
+
             regions.push_back(
                 bake_json::object_value(
                     {{"bounds", bounds},
@@ -342,13 +360,17 @@ json::Value complete_report(const ProbeBatchOptions& options, const json::Value&
             );
         }
     }
+
     std::string region_json = "[";
+
     for (const auto& region : regions) {
         if (region_json.size() > 1) {
             region_json += ',';
         }
+
         region_json += bake_json::json_text(region);
     }
+
     fields["regions"] = parsed(region_json + ']');
 
     // Runtime capacity and the configured level cap both bound final allocations.
@@ -357,13 +379,16 @@ json::Value complete_report(const ProbeBatchOptions& options, const json::Value&
     }
 
     fields["region_settings"] = settings;
+
     if (!settings["coverage_hints"].items().empty()) {
         fields["gi_hint_fit_version"] = parsed(std::to_string(kGiHintFitVersion));
     }
+
     fields["placement_algorithm"] = parsed("5");
     fields["bake_profile"] = request["profile"];
     fields["scene_hash"] = request["scene_hash"];
     fields["emission"] = request["emission"];
+
     return bake_json::object_value(fields);
 }
 }  // namespace
@@ -374,11 +399,13 @@ Result<std::string> prepare_final_plan(
     // Source, protocol and filesystem failures cross the public boundary as one error.
     try {
         const profiling::Zone timing("Assemble final bake plan");
+
         validate_gi_hints(request["region_settings"]["coverage_hints"]);
         const auto report = complete_report(options, request);
         const auto& settings = request["region_settings"];
         const auto& regions = report["regions"];
         const auto bounds = coarse_bounds(regions, settings);
+
         const auto density = parsed(
             "{\"enabled\":" + bake_json::json_text(settings["adaptive_density"])
             + ",\"relative_error\":" + bake_json::json_text(settings["adaptive_relative_error"])
@@ -410,6 +437,7 @@ Result<std::string> prepare_final_plan(
             if (!settings["enabled"].boolean()) {
                 throw std::runtime_error("GI coverage hints require enabled dense regions");
             }
+
             fields["coverage_hints"] = settings["coverage_hints"];
         }
 
@@ -419,6 +447,7 @@ Result<std::string> prepare_final_plan(
         }
 
         const auto transport = bake_json::json_text(bake_json::object_value(fields));
+
         remove_stale_grids(options, report);
         const auto written = write_stage_file(
             options.output_directory / "seed-plan.json", bake_json::json_text(report) + '\n'

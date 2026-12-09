@@ -77,18 +77,21 @@ public:
     // Starts the first memory-admitted set after every record has been validated.
     void start() {
         const std::lock_guard lock(m_mutex);
+
         admit();
     }
 
     // Distinguishes a completed session from an interrupted planner connection.
     bool finished() {
         const std::lock_guard lock(m_mutex);
+
         return m_completed == m_jobs.size();
     }
 
     // Waits for all native controllers; the destructor then joins outside the admission lock.
     void wait() {
         std::unique_lock lock(m_mutex);
+
         m_changed.wait(lock, [this] { return m_completed == m_jobs.size() || m_failed; });
 
         // A failed admission must wake native callers instead of leaving queued levels unfinished.
@@ -136,6 +139,7 @@ private:
 void Coordinator::read_jobs(const json::Value& levels) {
     for (const auto& record : levels.items()) {
         auto job = std::make_unique<CoordinatorJob>();
+
         job->id = static_cast<unsigned>(coordinator_integer(record["id"], kMaximumJobs));
         job->memory = coordinator_integer(record["memory"], kMaximumBytes);
         job->weight = coordinator_integer(record["weight"], kMaximumBytes);
@@ -177,6 +181,7 @@ void Coordinator::admit() {
 
 void Coordinator::execute_command(CoordinatorJob& job) {
     std::vector<std::string> arguments;
+
     {
         std::unique_lock lock(job.mutex);
         job.changed.wait(lock, [&job] { return job.configured || job.closed; });
@@ -190,9 +195,11 @@ void Coordinator::execute_command(CoordinatorJob& job) {
         CoordinatorOutput output_buffer(m_events, job);
         CoordinatorInput input_buffer(job);
         std::ostream output(&output_buffer);
+
         output.exceptions(std::ios::badbit | std::ios::failbit);
         std::istream input(&input_buffer);
         const int status = run_batch_command(arguments, input, output, &m_pool);
+
         output_buffer.finish();
         m_events.emit("exit", job.id, {}, status);
     }
@@ -218,6 +225,7 @@ void Coordinator::controller(CoordinatorJob& job) {
     // Protocol clients retain their reservation through publication; native callbacks already published.
     if (!m_task) {
         std::unique_lock lock(job.mutex);
+
         job.changed.wait(lock, [&job] { return job.closed; });
     }
 
@@ -242,6 +250,7 @@ void Coordinator::controller(CoordinatorJob& job) {
 
 void Coordinator::release(CoordinatorJob& job) {
     const std::lock_guard lock(m_mutex);
+
     m_reserved -= job.memory;
     --m_active;
     ++m_completed;
@@ -268,6 +277,7 @@ void Coordinator::message(const json::Value& message) {
 
     auto& job = *m_jobs[static_cast<std::size_t>(id)];
     const auto& type = message["type"].string();
+
     {
         const std::lock_guard lock(job.mutex);
 
@@ -315,6 +325,7 @@ Result<void> schedule_native_levels(const json::Value& schedule, const NativeLev
     try {
         std::ostringstream events;
         Coordinator coordinator(schedule, events, &task);
+
         coordinator.start();
         coordinator.wait();
         return {};
@@ -332,6 +343,7 @@ int coordinate_levels(std::istream& input, std::ostream& output) {
         }
 
         Coordinator coordinator(schedule, output);
+
         coordinator.start();
         json::Value message;
 

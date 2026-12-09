@@ -12,9 +12,11 @@ inline std::vector<lighting::ProbeVolume> gpu_regions(
     const std::vector<lighting::ProbeVolume>& source
 ) {
     std::vector<lighting::ProbeVolume> out;
+
     for (const auto& volume : source) {
         out.push_back(gpu_probes(volume));
     }
+
     return out;
 }
 }  // namespace openrac::test

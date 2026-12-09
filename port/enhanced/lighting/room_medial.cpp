@@ -22,6 +22,7 @@ Edge edge(unsigned a, unsigned b) {
 
 float distance(Float3 a, Float3 b) {
     const auto d = add(a, mul(b, -1));
+
     return std::sqrt(dot(d, d));
 }
 
@@ -37,12 +38,15 @@ bool clear_segment(
     auto clear = [&](Float3 from, Float3 to) {
         return field.path_clear(scene, from, to, room, settings);
     };
+
     if (!field.connects(a, b, room)) {
         return false;
     }
+
     if (clear(a, b) && clear(b, a)) {
         return true;
     }
+
     return field.water_footprint && !(field.swimming_rooms[room] && !field.submerged_rooms[room])
            && room_supported_path_clear(scene, a, b, settings)
            && room_supported_path_clear(scene, b, a, settings);
@@ -66,6 +70,7 @@ void simplify(
 
     while (!pending.empty()) {
         const auto interval = pending.back();
+
         pending.pop_back();
         const auto a = points[path[interval[0]]], b = points[path[interval[1]]];
         const auto d = add(b, mul(a, -1));
@@ -129,23 +134,29 @@ void RoomLayout::rebuild_medial(
     medial_owners.clear();
     medial_display_offsets.clear();
     auto field = room_distance_field(scene, floors, *this, settings);
+
     medial_cell_size = field.step;
     medial_ridge_samples = static_cast<unsigned>(
         std::count_if(field.nodes.begin(), field.nodes.end(), [](const auto& n) { return n.ridge; })
     );
     auto backbone = room_backbone(field, scene, settings);
     const auto n = field.nodes.size();
+
     for (const auto& node : field.nodes) {
         medial_points.push_back(node.position);
         medial_owners.push_back(node.room);
     }
+
     auto& skeleton = backbone.skeleton;
+
     medial_centres = std::move(backbone.centres);
     medial_entrances = std::move(backbone.entrances);
     std::vector<bool> fixed(n);
+
     for (auto a : medial_centres) {
         fixed[a] = true;
     }
+
     for (auto a : medial_entrances) {
         fixed[a] = true;
     }
@@ -157,10 +168,12 @@ void RoomLayout::rebuild_medial(
     for (unsigned a = 0; a < n; ++a) {
         if (skeleton[a].size() == 2 && !fixed[a]) {
             const auto left = skeleton[a][0], right = skeleton[a][1];
+
             if (medial_owners[left] != medial_owners[a]
                 || medial_owners[right] != medial_owners[a]) {
                 continue;
             }
+
             const auto proposed =
                 add(mul(original[a], .5f), mul(add(original[left], original[right]), .25f));
             const auto floor = field.swimming_rooms[medial_owners[a]]
@@ -179,9 +192,11 @@ void RoomLayout::rebuild_medial(
             }
 
             auto eye = *floor;
+
             eye[2] += 1.25f;
 
             const auto room = medial_owners[a];
+
             if (!(field.water_footprint && field.swimming_rooms[room]
                   && !field.submerged_rooms[room])
                 && room_wall_distance(scene, eye).distance + .2f * field.step
@@ -225,10 +240,12 @@ void RoomLayout::rebuild_medial(
             // Preserve medium transitions as checked field edges; simplify each side
             // inside its own known domain rather than treating a lighting tag as a wall.
             unsigned start = 0;
+
             for (unsigned i = 1; i < path.size(); ++i) {
                 if (medial_owners[path[i]] == medial_owners[path[i - 1]]) {
                     continue;
                 }
+
                 simplify(
                     std::span(path).subspan(start, i - start),
                     medial_points,
@@ -241,6 +258,7 @@ void RoomLayout::rebuild_medial(
                 medial_edges.push_back({path[i - 1], path[i]});
                 start = i;
             }
+
             simplify(
                 std::span(path).subspan(start),
                 medial_points,

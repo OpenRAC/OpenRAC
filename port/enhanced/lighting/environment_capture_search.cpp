@@ -166,6 +166,7 @@ void EnvironmentProbeMerger::consider(
 
     const auto d = add(probe.position, mul(search.middle, -1));
     const float quality = std::sqrt(dot(d, d)) - .25f * m_floors[origin].clearance;
+
     const auto [loss, missing_area] = *coverage;
 
     if (search.best.floor == ~0u
@@ -184,6 +185,7 @@ void EnvironmentProbeMerger::consider_subcell(
     ReplacementSearch& search, unsigned origin, float dx, float dy
 ) const {
     auto start = m_floors[origin].position;
+
     start[0] += dx;
     start[1] += dy;
     start[2] += 1;
@@ -195,9 +197,11 @@ void EnvironmentProbeMerger::consider_subcell(
     }
 
     auto floor = m_floors[origin];
+
     floor.position = start;
     floor.position[2] -= ground.ray.tfar;
     auto eye = floor.position;
+
     eye[2] += .05f;
     const auto roof = m_scene.trace(eye, {0, 0, 1}, m_settings.ray_bias, 3.4f);
 

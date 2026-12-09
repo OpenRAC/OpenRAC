@@ -12,6 +12,7 @@ using namespace openrac::lighting::bake_detail;
 namespace {
 void perceptual_similarity() {
     EnvironmentBakeSettings options;
+
     auto similar = [&](Float3 a, Float3 b) {
         return similar_environment_capture_light(a, b, options);
     };
@@ -38,12 +39,14 @@ void loss_policy() {
     for (unsigned f = 0; f < floors.size(); ++f) {
         for (unsigned h = 0; h < 3; ++h) {
             auto& r = receivers[f * 3 + h];
+
             r.position = {float(f) * 4, 0, kEnvironmentReceiverHeights[h]};
             r.height = h;
         }
     }
 
     const EnvironmentBakeSettings options;
+
     auto allowed = [&](std::vector<unsigned> all,
                        std::vector<unsigned> added,
                        float target = 1000,
@@ -138,12 +141,14 @@ struct Fixture {
 
     EnvironmentPlacementReport coverage() const {
         EnvironmentPlacementReport report;
+
         report.owners = {0, 0};
         report.lighting_spaces = 1;
 
         for (unsigned f = 0; f < floors.size(); ++f) {
             for (unsigned h = 0; h < 3; ++h) {
                 EnvironmentCoverageReceiver r;
+
                 r.position = floors[f].position;
                 r.position[2] += kEnvironmentReceiverHeights[h];
                 r.height = h;
@@ -167,10 +172,12 @@ struct Fixture {
 // Minimum spacing applies across visible fragments even when their local GI signatures differ.
 void test_close_fragments_share_one_capture() {
     Fixture fixture;
+
     fixture.rooms = {{}, {}};
 
     for (unsigned i = 0; i < fixture.floors.size(); ++i) {
         auto& floor = fixture.floors[i];
+
         floor.room = floor.position[0] > 0 ? 1u : 0u;
         floor.light = floor.room == 0 ? Float3{.1f, .1f, .1f} : Float3{2, 2, 2};
         floor.lighting_labels = std::vector<unsigned>{floor.room};
@@ -180,6 +187,7 @@ void test_close_fragments_share_one_capture() {
     CHECK(!similar_environment_capture_light(fixture.floors[0].light, fixture.floors[1].light, {}));
     Scene scene(fixture.source);
     auto report = fixture.coverage();
+
     report.owners = {0, 1};
     report.lighting_spaces = 2;
     report.spaces.resize(2);
@@ -205,21 +213,25 @@ void test_close_fragments_share_one_capture() {
 // A room wall blocks a proximity union even though the capture centres are only four units apart.
 void test_close_fragments_keep_wall_separation() {
     Fixture fixture;
+
     fixture.rooms = {{}, {}};
 
     for (unsigned i = 0; i < fixture.floors.size(); ++i) {
         auto& floor = fixture.floors[i];
+
         floor.room = floor.position[0] > 0 ? 1u : 0u;
         fixture.rooms[floor.room].push_back(i);
     }
 
     BakeTriangle wall;
+
     wall.vertices = {Float3{0, -20, 0}, Float3{0, 20, 0}, Float3{0, 20, 8}};
     fixture.source.triangles.push_back(wall);
     wall.vertices = {Float3{0, -20, 0}, Float3{0, 20, 8}, Float3{0, -20, 8}};
     fixture.source.triangles.push_back(wall);
     Scene scene(fixture.source);
     auto report = fixture.coverage();
+
     report.owners = {0, 1};
     merge_environment_probes(
         {scene, fixture.floors, fixture.rooms, {}, {}}, fixture.probes, fixture.origins, report
@@ -231,8 +243,10 @@ void test_close_fragments_keep_wall_separation() {
 void test_nearest_spacing_pair_is_repaired_first() {
     Fixture fixture;
     auto floor = fixture.floors[1];
+
     floor.position[0] = floor.capture[0] = 6.5f;
     const unsigned origin = static_cast<unsigned>(fixture.floors.size());
+
     fixture.floors.push_back(floor);
     fixture.rooms[0].push_back(origin);
     fixture.origins.push_back(origin);
@@ -240,8 +254,10 @@ void test_nearest_spacing_pair_is_repaired_first() {
     // The farther pair shares its complete footprint; the nearest pair shares only part of it.
     fixture.probes[0].maximum[0] = 3;
     auto report = fixture.coverage();
+
     report.owners = {0, 0, 0};
     Scene scene(fixture.source);
+
     merge_environment_probes(
         {scene, fixture.floors, fixture.rooms, {}, {}}, fixture.probes, fixture.origins, report
     );
@@ -256,14 +272,17 @@ void test_nearest_spacing_pair_is_repaired_first() {
 // Occluders inside an already connected lighting space do not reserve additional captures.
 void test_shared_space_influence(bool low_roofs = false) {
     Fixture fixture;
+
     fixture.source.triangles.resize(2);
     BakeTriangle wall;
+
     wall.vertices = {Float3{0, 1, 0}, Float3{0, 10, 0}, Float3{0, 10, 4}};
     fixture.source.triangles.push_back(wall);
 
     if (low_roofs) {
         for (float x : {-1.f, 1.f}) {
             BakeTriangle roof;
+
             roof.vertices =
                 {Float3{x - .05f, 3.95f, 2.6f},
                  Float3{x + .05f, 3.95f, 2.6f},
@@ -290,6 +309,7 @@ void test_shared_space_influence(bool low_roofs = false) {
           Float3{-1, 4, 0},
           Float3{1, 4, 0}}) {
         EnvironmentFloor f;
+
         f.position = p;
         f.capture = p;
         f.capture[2] += 3;
@@ -305,6 +325,7 @@ void test_shared_space_influence(bool low_roofs = false) {
          EnvironmentProbe{fixture.floors[1].capture, {-20, -20, -.8f}, {20, 20, 5}}};
     Scene scene(fixture.source);
     auto report = fixture.coverage();
+
     merge_environment_probes(
         {scene, fixture.floors, fixture.rooms, {}, {}}, fixture.probes, fixture.origins, report
     );
@@ -319,6 +340,7 @@ void test_shared_space_influence(bool low_roofs = false) {
 void replacement_search() {
     Fixture fixture;
     Scene scene(fixture.source);
+
     CHECK(environment_capture_context_clear(
         scene,
         fixture.floors[0],
@@ -338,6 +360,7 @@ void replacement_search() {
     }
 
     Scene body_blocked(blocked);
+
     CHECK(environment_segment_clear(
         body_blocked, fixture.probes[0].position, fixture.probes[1].position, {}
     ));
@@ -375,6 +398,7 @@ void replacement_search() {
     Fixture split;
     Scene split_scene(split.source);
     auto split_report = split.coverage();
+
     split.floors[1].room = 1;
     std::erase(split.rooms[0], 1u);
     split.rooms.push_back({1});
@@ -386,11 +410,13 @@ void replacement_search() {
         split.probes.size() == 1 && split_report.probe_merges.size() == 1
     );  // Visible fragment IDs do not exempt close captures from minimum spacing.
     Fixture apart;
+
     apart.probes[0].maximum[0] = 2;
     apart.probes[1].minimum[0] = -2;
     Scene apart_scene(apart.source);
     auto apart_report = apart.coverage();
     EnvironmentBakeSettings overlap_only;
+
     overlap_only.minimum_capture_spacing = 0;
     merge_environment_probes(
         {apart_scene, apart.floors, apart.rooms, {}, overlap_only},
@@ -402,6 +428,7 @@ void replacement_search() {
         apart.probes.size() == 2 && apart_report.merge_pair_attempts == 0
     );  // Low overlap is not a merge candidate.
     Fixture partial;
+
     partial.probes[0].maximum[0] = 8;
     Scene partial_scene(partial.source);
     auto partial_report = partial.coverage();
@@ -412,8 +439,10 @@ void replacement_search() {
     }
 
     const float overlap = float(common) / float(partial_report.receivers.size());
+
     CHECK(overlap >= .85f && overlap < .95f);
     EnvironmentBakeSettings strict;
+
     strict.minimum_capture_spacing = 0;
     strict.merge_overlap = .95f;
     merge_environment_probes(
@@ -434,6 +463,7 @@ void replacement_search() {
     Scene disabled_scene(disabled.source);
     auto disabled_report = disabled.coverage();
     EnvironmentBakeSettings options;
+
     options.merge_enabled = false;
     merge_environment_probes(
         {disabled_scene, disabled.floors, disabled.rooms, {}, options},
@@ -454,5 +484,6 @@ int main() {
     test_close_fragments_share_one_capture();
     test_close_fragments_keep_wall_separation();
     test_nearest_spacing_pair_is_repaired_first();
+
     return openrac::test::result();
 }

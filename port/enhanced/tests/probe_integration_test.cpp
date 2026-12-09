@@ -34,6 +34,7 @@ Input fixture() {
         const float z = 1 - 2 * (static_cast<float>(i) + .5f) / kRays;
         const float r = std::sqrt(std::max(0.0f, 1 - z * z));
         const float angle = static_cast<float>(i) * 2.39996323f;
+
         input.rays.push_back(
             {{r * std::cos(angle), r * std::sin(angle), z},
              {static_cast<float>(i % 7), .25f, static_cast<float>(i % 3) * .1f},
@@ -42,6 +43,7 @@ Input fixture() {
     }
 
     input.emission = {{{0, 0, 1}, {1, 2, .5f}}, {{0, -1, 0}, {.1f, .2f, .3f}}};
+
     return input;
 }
 
@@ -55,6 +57,7 @@ DirectionBlock footprint(unsigned active) {
             const unsigned texel_row = lane / 3;
             const float u = (static_cast<float>(sample % 2) + .5f) / 2;
             const float v = (static_cast<float>(sample_row) + .5f) / 2;
+
             const auto direction = oct_decode(
                 {(static_cast<float>(lane % 3) + u) / 3, (static_cast<float>(texel_row) + v) / 3}
             );
@@ -138,6 +141,7 @@ void check_sample(
         const auto b = std::bit_cast<std::uint32_t>(expected.moments[c]);
         const auto ulps = a > b ? a - b : b - a;
         const unsigned tolerance = exponent == 32 ? 1 : 0;
+
         CHECK(ulps <= tolerance);
         CHECK(std::isfinite(actual.moments[c]));
     }
@@ -194,5 +198,6 @@ int main() {
     }
 
     CHECK(std::fesetround(rounding) == 0);
+
     return openrac::test::result();
 }

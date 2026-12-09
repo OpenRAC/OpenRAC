@@ -56,6 +56,7 @@ Float3 capture(const Capture& context, Float3 origin, Float3 direction) {
 
     if (hit.hit.geomID == RTC_INVALID_GEOMETRY_ID) {
         auto sky = settings;
+
         sky.sky_intensity = 1;
         sky.sky_weight = 1;
         return sample_bake_environment(scene.input, direction, sky);
@@ -69,6 +70,7 @@ Float3 capture(const Capture& context, Float3 origin, Float3 direction) {
 
     const auto p = add(origin, mul(direction, hit.ray.tfar));
     const auto& triangle = scene.triangle(hit.hit);
+
     const auto albedo = bake_material(
         scene.input,
         triangle,
@@ -104,6 +106,7 @@ Float3 capture(const Capture& context, Float3 origin, Float3 direction) {
 
     // Reuse emission texture/vertex modulation with the visible, rather than bake-boosted, colour.
     auto visible = triangle;
+
     visible.emission = triangle.visible_emission;
     visible.mesh_emission = false;
     auto result = bake_emission(scene.input, visible, hit.hit.u, hit.hit.v);
@@ -148,6 +151,7 @@ void capture_parallel(
     }
 
     auto& pool = execution.pool ? *execution.pool : *local;
+
     const unsigned count = std::min(
         static_cast<unsigned>(asset.probes.size()),
         execution.pool ? worker_budget(execution) : pool.size()
@@ -188,6 +192,7 @@ void append_authored_probe(
     const EnvironmentProbe& probe, EnvironmentAsset& asset, EnvironmentPlacementReport& report
 ) {
     const auto index = static_cast<unsigned>(asset.probes.size());
+
     asset.probes.push_back(probe);
     asset.influences.push_back({index, probe.frame, probe.minimum, probe.maximum});
     ++report.unpruned_probes;
@@ -206,24 +211,30 @@ void place_global_probe(
     EnvironmentPlacementReport& report
 ) {
     Float3 minimum = gi.front().grid.origin, maximum = minimum;
+
     const auto include = [&](Float3 point) {
         for (unsigned axis = 0; axis < point.size(); ++axis) {
             minimum[axis] = std::min(minimum[axis], point[axis]);
             maximum[axis] = std::max(maximum[axis], point[axis]);
         }
     };
+
     for (const auto& volume : gi) {
         const auto& grid = volume.grid;
+
         for (unsigned corner = 0; corner < 8; ++corner) {
             Float3 offset{};
+
             for (unsigned axis = 0; axis < offset.size(); ++axis) {
                 if (corner & (1u << axis)) {
                     offset[axis] = float(grid.dimensions[axis] - 1) * grid.spacing[axis];
                 }
             }
+
             include(add(grid.origin, grid.frame.to_world(offset)));
         }
     }
+
     for (const auto& triangle : source.triangles) {
         for (const auto& vertex : triangle.vertices) {
             include(vertex);
@@ -233,16 +244,19 @@ void place_global_probe(
     // Keep baked receivers inside the shader's edge fade, even after its receiver offset.
     constexpr float padding = 2.f;
     EnvironmentProbe probe;
+
     for (unsigned axis = 0; axis < minimum.size(); ++axis) {
         const float lo = minimum[axis] - padding;
         const float hi = maximum[axis] + padding;
         const float origin = settings.origin ? (*settings.origin)[axis] : std::midpoint(lo, hi);
+
         probe.minimum[axis] = lo;
         probe.maximum[axis] = hi;
         probe.position[axis] = origin;
         probe.projection_minimum[axis] = std::min(lo, origin - padding);
         probe.projection_maximum[axis] = std::max(hi, origin + padding);
     }
+
     report.global_capture = static_cast<unsigned>(asset.probes.size());
     append_authored_probe(probe, asset, report);
 }
@@ -278,11 +292,14 @@ EnvironmentAsset bake_environment(
         || options.merge_colour_distance > 1) {
         throw std::runtime_error("invalid environment bake settings");
     }
+
     if (options.authored_volumes.size() + options.global_probe.has_value()
         > options.maximum_probes) {
         throw std::runtime_error("authored reflection volumes exceed maximum_probes");
     }
+
     const unsigned threads = worker_budget(execution);
+
     // Reflection capture reads visible emission at the hit, using the baked GI separately.
     Scene scene(
         source,
@@ -291,6 +308,7 @@ EnvironmentAsset bake_environment(
     );
     const CaptureGi field(gi);
     EnvironmentAsset asset;
+
     asset.colour_format = settings.texture_format;
     asset.resolution = options.resolution;
     asset.level = gi[0].grid.level;
@@ -298,6 +316,7 @@ EnvironmentAsset bake_environment(
     asset.settings_hash = gi[0].grid.settings_hash;
     EnvironmentPlacementReport local_report;
     auto& report = placement ? *placement : local_report;
+
     if (options.has_authored_placement()) {
         for (const auto& volume : options.authored_volumes) {
             if (volume.level_bounds) {
@@ -306,26 +325,32 @@ EnvironmentAsset bake_environment(
                     })) {
                     throw std::runtime_error("reflection capture origin must be finite");
                 }
+
                 place_global_probe(source, gi, {volume.origin}, asset, report);
                 continue;
             }
+
             append_authored_probe(
                 {volume.bounded_origin(), volume.minimum, volume.maximum}, asset, report
             );
         }
+
         report.authored_volumes = static_cast<unsigned>(options.authored_volumes.size());
+
         if (options.global_probe) {
             place_global_probe(source, gi, *options.global_probe, asset, report);
         }
     } else {
         const auto& collision = gameplay_collision ? *gameplay_collision : source;
         std::optional<SpatialPlacement> owned;
+
         if (!spatial) {
             owned = build_spatial_placement(
                 collision, floors, settings, gi[0].grid.spacing, 4096, 1024, options, execution
             );
             spatial = &*owned;
         }
+
         asset.probes = place_spatial_environment_probes(
             source, collision, gi, floors, settings, options, *spatial, report, asset.influences
         );
@@ -350,6 +375,7 @@ EnvironmentAsset bake_environment(
     scene.check_error();
     integrate_environment_brdf(asset, options.filter_samples * 2);
     asset.validate();
+
     return asset;
 }
 }  // namespace openrac::lighting

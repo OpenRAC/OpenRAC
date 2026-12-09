@@ -150,6 +150,7 @@ float probe_grid_support(
 inline float probe_support_weight(float support) {
     return support * support * (3 - 2 * support);
 }
+
 std::optional<ProbeSample> sample_probe_volumes(
     const ProbeVolume& coarse,
     const ProbeVolume* dense,

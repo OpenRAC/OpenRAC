@@ -61,6 +61,7 @@ void Water::prepare_window(const SimulationUpdate& update) {
     glUniform1f(m_window_prepare.uniform("water_sim_height"), m_sim_height);
     glUniform1f(m_window_prepare.uniform("ocean_depth"), m_ocean_spectra[0] ? m_ocean_depth : 0.f);
     glUniform1i(m_window_prepare.uniform("ocean_dry_count"), m_ocean_dry_count);
+
     // The open ocean accepts optional exclusion rectangles from the level profile.
     if (m_ocean_dry_count) {
         glUniform4fv(
@@ -69,6 +70,7 @@ void Water::prepare_window(const SimulationUpdate& update) {
             m_ocean_dry_regions[0].data()
         );
     }
+
     glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 2, m_buffers[kCoast]);
     glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 3, m_buffers[kBodies]);
     glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 6, m_buffers[kHydraulics]);
@@ -125,6 +127,7 @@ void Water::configure_wave_interactions(const SimulationUpdate& update) {
     // Preserve the original hand ordering for both previous and current contact parameters.
     for (unsigned hand = 0; hand < update.hand_impulses.size(); ++hand) {
         const auto point = m_hands[hand].value_or(renderer::Vec3{});
+
         glUniform3f(
             m_step.uniform(hand == 0 ? "previous_hands[0]" : "previous_hands[1]"),
             point[0],
@@ -173,6 +176,7 @@ void Water::record_wave_step(const SimulationUpdate& update, unsigned step) {
     // Preserve the original hand ordering for both previous and current contact parameters.
     for (unsigned hand = 0; hand < update.hand_impulses.size(); ++hand) {
         const auto point = update.input.water_hands[hand].value_or(renderer::Vec3{});
+
         glUniform4f(
             m_step.uniform(hand == 0 ? "hands[0]" : "hands[1]"),
             point[0],
@@ -192,6 +196,7 @@ void Water::record_wave_step(const SimulationUpdate& update, unsigned step) {
 bool Water::simulate(const SimulationUpdate& update) {
     const stats::Scope timer("water simulation", stats::kGpu);
     constexpr std::uint64_t kWindowBytes = kWindowCells * sizeof(Texel);
+
     const std::array<std::uint64_t, kBufferCount> bytes{
         kWindowBytes,
         kWindowBytes,
@@ -217,6 +222,7 @@ bool Water::simulate(const SimulationUpdate& update) {
     configure_wave_steps(update);
     const SimulationResources resources{m_buffers, bytes, m_maps[0], kWindowSize};
     const SimulationPlan plan{m_current, update.steps * 4, window_changed, update.reset};
+
     // All callbacks finish before the borrowed frame input and impulse spans leave prepare_frame().
     const auto result =
         water_simulation_passes(resources, plan, [&](SimulationPhase phase, unsigned index) {

@@ -11,18 +11,24 @@ inline bool shadow_probe_fixture(scene::LevelScene& scene, std::string& error) {
     if (scene.probe_data_available()) {
         return true;
     }
+
     lighting::ProbeGrid grid;
+
     grid.origin = {-2048, -2048, -2048};
     grid.spacing = {4096, 4096, 4096};
     auto volume = lighting::ProbeVolume::allocate(grid);
+
     for (auto& p : volume.probes) {
         p.valid = true;
     }
+
     if (!lighting::scene_lighting(scene)
              ->set_probe_volume(openrac::test::gpu_probes(volume), error)) {
         return false;
     }
+
     scene.set_probe_view(0);
+
     return true;
 }
 }  // namespace openrac::test

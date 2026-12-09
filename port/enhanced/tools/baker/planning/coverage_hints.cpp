@@ -30,6 +30,7 @@ constexpr float kSpokeAngle = 2 * std::numbers::pi_v<float> / kSpokes;
 
 Float3 spoke_direction(unsigned index) {
     const float angle = static_cast<float>(index) * kSpokeAngle;
+
     return {std::cos(angle), std::sin(angle), 0};
 }
 
@@ -43,6 +44,7 @@ float inferred_wall_distance(const std::array<float, kSpokes>& wall, unsigned in
     }
 
     const float chord = 2 * std::cos(kSpokeAngle) * left * right / (left + right);
+
     return wall[index] == 0 || wall[index] > 1.5f * chord ? chord : 0;
 }
 
@@ -131,6 +133,7 @@ GiHintFit fit_hint(
 
     for (unsigned slice = 0; slice < static_cast<unsigned>(slice_count); ++slice) {
         const float fraction = float(slice) / (slice_count - 1);
+
         const auto centre =
             add(a, mul(axis, std::lerp(inset / distance, 1 - inset / distance, fraction)));
         result.samples.push_back({centre, {0, 0, 1}});
@@ -158,6 +161,7 @@ GiHintFit fit_hint(
             const auto direction = spoke_direction(spoke);
             const auto wall = add(centre, mul(direction, wall_distance));
             const float inside = std::max(wall_distance - .05f, wall_distance * .5f);
+
             result.samples.push_back({add(centre, mul(direction, inside)), mul(direction, -1)});
 
             for (unsigned dim = 0; dim < 2; ++dim) {
@@ -177,6 +181,7 @@ GiHintFit fit_hint(
         const float step = grid.spacing[dim];
         const double lower = std::max(1.0, std::ceil((double(centre) - lo[dim]) / step + .5));
         const double upper = std::max(1.0, std::ceil((hi[dim] - double(centre)) / step + .5));
+
         count *= lower + upper + 1;
 
         if (count > static_cast<double>(max_probes)) {
@@ -191,6 +196,7 @@ GiHintFit fit_hint(
     grid.max_distance = 1.5f * length(grid.spacing);
     grid.validate();
     result.grid = std::move(grid);
+
     return result;
 }
 
@@ -238,6 +244,7 @@ std::vector<GiHintFit> fit_gi_hints(
 
     for (const auto& hint : hints.items()) {
         auto fit = fit_hint(read_hint(hint), collision.get(), base, max_probes);
+
         fit.request = bake_json::object_value(
             {{"start", hint["start"]},
              {"end", hint["end"]},

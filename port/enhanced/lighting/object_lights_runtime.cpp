@@ -173,6 +173,7 @@ std::span<const LocalLight> ObjectLights::prepare(
     }
 
     report_error(std::move(error));
+
     return m_resolved;
 }
 

@@ -16,6 +16,7 @@ std::vector<EnvironmentFloorSample> connected_room_floors(
 
     for (const auto& sample : source) {
         EnvironmentFloor floor;
+
         floor.position = sample.position;
         floor.capture = sample.position;
         floor.capture[2] += kEnvironmentCaptureHeight;
@@ -25,9 +26,11 @@ std::vector<EnvironmentFloorSample> connected_room_floors(
     }
 
     EnvironmentPlacementReport local;
+
     connect_environment_floor_fragments(
         scene, result, supported, settings, {}, report ? *report : local, false
     );
+
     // Path raycasts validate connectivity only; they must not become floor coverage samples.
     return result;
 }

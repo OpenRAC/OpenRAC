@@ -49,13 +49,16 @@ constexpr auto kAdaptiveSobol = [] {
     std::array<std::array<std::uint32_t, 2>, kMaxAdaptiveRays> points{};
     std::array<std::uint32_t, std::bit_width(kMaxAdaptiveRays - 1)> second{};
     second[0] = 0x80000000u;
+
     for (std::size_t i = 1; i < second.size(); ++i) {
         second[i] = second[i - 1] ^ (second[i - 1] >> 1);
     }
+
     for (unsigned i = 1; i < points.size(); ++i) {
         const auto bit = std::countr_zero(i);
         points[i] = {points[i - 1][0] ^ (0x80000000u >> bit), points[i - 1][1] ^ second[bit]};
     }
+
     return points;
 }();
 
@@ -67,17 +70,21 @@ Float3 adaptive_direction(unsigned index, const std::array<std::uint32_t, 2>& sh
     const float angle = static_cast<float>((point[1] ^ shift[1]) >> 8) * kScale * 2 * kPi;
     const auto z = 1 - 2 * u;
     const auto radius = std::sqrt(std::max(0.0f, 1 - z * z));
+
     return {radius * std::cos(angle), radius * std::sin(angle), z};
 }
 
 // A floor keeps near-black noise from consuming the whole lighting budget.
 bool accumulate_lighting_error(Float3 a, Float3 b, float& sum) {
     bool converged = true;
+
     for (std::size_t c = 0; c < a.size(); ++c) {
         const auto error = std::abs(a[c] - b[c]) / (0.01f + 0.12f * std::max(a[c], b[c]));
+
         converged &= error <= 3;
         sum += error * error;
     }
+
     return converged;
 }
 
@@ -98,6 +105,7 @@ std::vector<bake_detail::DirectionBlock> integration_directions(std::uint32_t re
             for (unsigned sample = 0; sample < bake_detail::kIntegrationDirections; ++sample) {
                 const unsigned column = sample % kProbeTexelSamplesPerAxis;
                 const unsigned row = sample / kProbeTexelSamplesPerAxis;
+
                 const float u = (static_cast<float>(column) + 0.5f)
                                 / static_cast<float>(kProbeTexelSamplesPerAxis);
                 const float v = (static_cast<float>(row) + 0.5f)
@@ -134,6 +142,7 @@ struct BakeDirections {
 
         for (std::uint32_t i = 0; i < rays; ++i) {
             const float z = 1 - 2 * (static_cast<float>(i) + 0.5f) / static_cast<float>(rays);
+
             primary.push_back(
                 {z, std::sqrt(std::max(0.0f, 1 - z * z)), static_cast<float>(i) * 2.39996323f}
             );
@@ -144,6 +153,7 @@ struct BakeDirections {
             const float r = std::sqrt(1 - z * z);
             const float angle = static_cast<float>(i) * 2.39996323f;
             const Float3 direction{r * std::cos(angle), r * std::sin(angle), z};
+
             placement[i] = {mul(direction, 1.0f), mul(direction, -1.0f)};
         }
     }
@@ -161,6 +171,7 @@ struct ProbeWork {
     // Seeks a nearby geometric exit without moving a probe out of its nominal cell.
     void relocate_from_current(std::size_t probe) const {
         const auto& grid = out.grid;
+
         // Seek a nearby exit from geometric occupancy before baking. Keep
         // the nominal cell fixed and cap displacement to avoid moving a
         // probe into another cell. Unreachable placements remain invalid.
@@ -194,11 +205,13 @@ struct ProbeWork {
         const profiling::Zone trace("Relocate probe");
 
         const auto initial = out.probes[probe].offset;
+
         relocate_from_current(probe);
 
         // Alignment must not discard a placement the original relocation could recover.
         if (!out.probes[probe].valid && initial != Float3{}) {
             const auto aligned = out.probes[probe].offset;
+
             out.probes[probe].offset = {};
             relocate_from_current(probe);
 
@@ -222,6 +235,7 @@ struct ProbeWork {
         const auto* distribution = nearby.local() ? &nearby : nullptr;
         Random random{settings.seed ^ (static_cast<std::uint32_t>(probe) * 747796405u)};
         const float rotation = random.next() * 2 * kPi;
+
         // Separate sequence: adding emitters cannot perturb first-hit moment rays.
         Random emission_random{
             settings.seed ^ (static_cast<std::uint32_t>(probe) * 747796405u) ^ 0x9e3779b9u
@@ -233,6 +247,7 @@ struct ProbeWork {
         for (std::uint32_t i = 0; i < settings.rays_per_probe; ++i) {
             const auto& base = directions.primary[i];
             const float angle = base.angle + rotation;
+
             const Float3 direction{
                 base.radius * std::cos(angle), base.radius * std::sin(angle), base.z
             };
@@ -261,6 +276,7 @@ struct ProbeWork {
         );
         // Distant geometry still blocks GI; only the stored visibility distance is capped.
         const float distance = std::min(hit.ray.tfar, out.grid.max_distance);
+
         return {direction, radiance(scene, settings, hit, random, distribution), distance};
     }
 
@@ -283,12 +299,14 @@ struct ProbeWork {
         constexpr auto kLanes = bake_detail::kIntegrationLanes;
         float light_error = 0, depth_error = 0, spread_error = 0;
         Convergence result;
+
         const auto spread = [](Float2 moments) {
             return std::sqrt(std::max(0.0f, moments[1] - moments[0] * moments[0]));
         };
 
         for (std::size_t block = 0; block < directions.texels.size(); ++block) {
             const auto& texels = directions.texels[block];
+
             const auto a = bake_detail::integrate_probe_block(
                 texels,
                 rays.first(half),
@@ -303,6 +321,7 @@ struct ProbeWork {
                 settings.distance_exponent,
                 range
             );
+
             for (std::size_t lane = 0; lane < std::min(kLanes, texel_count - block * kLanes);
                  ++lane) {
                 if (check_lighting && result.lighting) {
@@ -310,22 +329,28 @@ struct ProbeWork {
                         a[lane].irradiance, b[lane].irradiance, light_error
                     );
                 }
+
                 const auto& x = a[lane].moments;
                 const auto& y = b[lane].moments;
                 const auto depth_delta = std::abs(x[0] - y[0]) / (0.06f * range);
                 const auto spread_delta = std::abs(spread(x) - spread(y)) / (0.08f * range);
+
                 result.visibility &= depth_delta <= 3 && spread_delta <= 3;
                 depth_error += depth_delta * depth_delta;
                 spread_error += spread_delta * spread_delta;
+
                 if (!result.visibility && (!result.lighting || !check_lighting)) {
                     return {false, false};
                 }
             }
         }
+
         // Test the whole map while bounding individual directions above.
         const auto texels = static_cast<float>(texel_count);
+
         result.lighting &= light_error <= 3 * texels;
         result.visibility &= depth_error <= texels && spread_error <= texels;
+
         return result;
     }
 
@@ -340,16 +365,21 @@ struct ProbeWork {
         Random emitter{seed ^ 0x9e3779b9u};
         Random orientation{seed ^ 0x85ebca6bu};
         std::array<std::uint32_t, 2> shift{};
+
         for (auto& axis : shift) {
             orientation.next();
             axis = orientation.state;
         }
+
         unsigned lighting_count = 0;
         unsigned count = 0;
+
         for (unsigned target = kMinAdaptiveRays;; target *= 2) {
             const auto first = count;
+
             for (; count < target; ++count) {
                 const auto direction = adaptive_direction(count, shift);
+
                 // Once lighting converges, only the first hit contributes.
                 if (lighting_count) {
                     const auto hit =
@@ -359,6 +389,7 @@ struct ProbeWork {
                     rays[count] = trace_primary(origin, direction, transport, distribution);
                 }
             }
+
             // The emitter sequence is independent of the transport sequence.
             if (!emission.empty() && !lighting_count) {
                 sample_emitters(
@@ -369,6 +400,7 @@ struct ProbeWork {
             const auto primary = rays.first(count);
             const auto radiance_count = lighting_count ? lighting_count : count;
             const auto lights = emission.first(emission.empty() ? 0 : radiance_count);
+
             const auto result = count == kMaxAdaptiveRays
                                     ? Convergence{}
                                     : convergence(
@@ -376,10 +408,12 @@ struct ProbeWork {
                                           lighting_count ? std::span<EmissionSample>{} : lights,
                                           !lighting_count
                                       );
+
             if (result.visibility && (lighting_count || result.lighting)) {
                 integrate(probe, primary, lights, lighting_count);
                 return {count, radiance_count};
             }
+
             if (result.lighting && !lighting_count) {
                 lighting_count = count;
             }
@@ -432,11 +466,14 @@ struct ProbeWork {
         std::size_t probe, std::vector<RaySample>& rays, std::vector<EmissionSample>& emission
     ) const {
         relocate(probe);
+
         if (settings.adaptive_rays) {
             return bake_adaptive(probe, rays, emission);
         }
+
         sample(probe, rays, emission);
         integrate(probe, rays, emission);
+
         return {settings.rays_per_probe, settings.rays_per_probe};
     }
 };
@@ -485,6 +522,7 @@ public:
         if (m_failure) {
             std::rethrow_exception(m_failure);
         }
+
         if (m_work.settings.adaptive_rays) {
             log::info(
                 "adaptive probe rays: 64={} 128={} 256={} 512={}",
@@ -551,7 +589,9 @@ private:
     // Record the stopping checkpoint and the samples spent on visibility alone.
     void record_adaptive_counts(unsigned count, unsigned lighting) {
         const auto bucket = std::bit_width(count / kMinAdaptiveRays) - 1;
+
         m_ray_counts[bucket].fetch_add(1, std::memory_order_relaxed);
+
         if (count != lighting) {
             m_visibility_only.fetch_add(count - lighting, std::memory_order_relaxed);
         }
@@ -572,6 +612,7 @@ private:
                 m_work.settings.adaptive_rays ? kMaxAdaptiveRays : m_work.settings.rays_per_probe;
             std::vector<RaySample> rays(budget);
             std::vector<EmissionSample> emission(m_work.scene.emitters.empty() ? 0 : budget);
+
             // Cancellation stops new claims; already claimed probes may finish their disjoint writes.
             while (!m_stopped.load(std::memory_order_relaxed)) {
                 const auto probe = m_next.fetch_add(1, std::memory_order_relaxed);
@@ -582,9 +623,11 @@ private:
                 }
 
                 const auto [count, lighting] = m_work.bake(probe, rays, emission);
+
                 if (m_work.settings.adaptive_rays) {
                     record_adaptive_counts(count, lighting);
                 }
+
                 complete(probe);
             }
 
@@ -603,6 +646,7 @@ private:
         // Completion counts may coalesce while the caller handles a callback.
         while (reported < m_work.out.probes.size()) {
             std::unique_lock lock(m_mutex);
+
             // Workers publish completion and failure under the same mutex before notifying.
             m_changed.wait(lock, [&] { return m_failure || m_completed > reported; });
 
@@ -631,6 +675,7 @@ private:
         }
 
         auto& pool = m_pool ? *m_pool : *local;
+
         // Pool callbacks borrow this state until run() drains every task.
         const auto result = pool.run(
             m_thread_count,
@@ -658,6 +703,7 @@ void relocate_on_gpu(const ProbeWork& work, bake_detail::GpuTransport& gpu) {
     const auto& settings = work.settings;
     const auto& pairs = work.directions.placement;
     const auto count = out.probes.size();
+
     const float limit = settings.relocation_max_fraction
                         * *std::min_element(out.grid.spacing.begin(), out.grid.spacing.end());
     auto inside = [&](const bake_detail::GpuPlacement& placement) {
@@ -763,6 +809,7 @@ void check_gpu(
     std::mutex mutex;
     double probes = 0, total = 0, same_depth = 0, same_light = 0;
     double error_sum = 0, error_max = 0, emission_error = 0;
+
     auto luminance = [](Float3 c) {
         return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
     };
@@ -960,6 +1007,7 @@ ProbeVolume ProbeBaker::bake(
     execution.gpu = m_impl->gpu.get();
 #endif
     const auto alignment = bake_detail::align_probe_grid(scene, settings, out, execution);
+
     report_alignment(alignment);
 
     const ProbeWork work{scene, settings, m_impl->directions(grid.map_resolution), out};
@@ -968,6 +1016,7 @@ ProbeVolume ProbeBaker::bake(
     // GPU path: relocation and integration on the CPU workers, every probe ray on the device.
     if (m_impl->gpu) {
         const auto count = out.probes.size();
+
         relocate_on_gpu(work, *m_impl->gpu);
         const auto rays_per_probe = settings.rays_per_probe;
         constexpr std::size_t kBatch = 8192;
@@ -977,6 +1026,7 @@ ProbeVolume ProbeBaker::bake(
 
         for (std::size_t start = 0; start < count; start += kBatch) {
             const auto batch = std::min(kBatch, count - start);
+
             origins.clear();
 
             for (std::size_t i = 0; i < batch; ++i) {
@@ -1020,6 +1070,7 @@ ProbeVolume ProbeBaker::bake(
     scene.check_error();
     update_probe_gutters(out);
     out.validate();
+
     return out;
 }
 

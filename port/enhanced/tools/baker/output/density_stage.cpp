@@ -60,6 +60,7 @@ ProbeVolume read_volume(const fs::path& path) {
     }
 
     std::vector<std::uint8_t> bytes(static_cast<std::size_t>(file.tellg()));
+
     file.seekg(0);
 
     // A single bounded read replaces byte-at-a-time iterator growth.
@@ -94,6 +95,7 @@ std::vector<ProbeFieldSamples> reference_samples(
         // Fine references exist only for grids whose density was reduced.
         if (fs::exists(reference)) {
             auto fine = read_volume(reference);
+
             candidates.emplace_back(index, std::move(volumes[index]));
             volumes[index] = std::move(fine);
         }
@@ -103,6 +105,7 @@ std::vector<ProbeFieldSamples> reference_samples(
 
     const CaptureGi field(volumes);
     std::vector<ProbeFieldSamples> values(receivers.size());
+
     sample_checked({field, receivers, values}, execution);
 
     // Reference workers have drained; return the same candidate objects to their original slots.
@@ -169,6 +172,7 @@ std::set<unsigned> failed_regions(
     const CaptureGi field(comparison.volumes);
     // Five views of 512 receivers require about 40 KiB, independent of level size.
     constexpr std::size_t kComparisonReceivers = 512;
+
     std::vector<ProbeFieldSamples> samples(
         std::min(kComparisonReceivers, comparison.receivers.size())
     );
@@ -179,6 +183,7 @@ std::set<unsigned> failed_regions(
          begin += kComparisonReceivers) {
         const auto count = std::min(kComparisonReceivers, comparison.receivers.size() - begin);
         const auto output = std::span(samples).first(count);
+
         sample_checked({field, comparison.receivers.subspan(begin, count), output}, execution);
 
         // Only this serial reduction updates maxima, failure counts and restoration IDs.
@@ -237,6 +242,7 @@ std::vector<ProbeVolume> verify_probe_density_field(
 
         for (auto id : rejected) {
             const auto reference = reference_path(paths[id]);
+
             fs::copy_file(reference, paths[id], fs::copy_options::overwrite_existing);
             fs::copy_file(
                 reference.string() + ".txt",
@@ -284,6 +290,7 @@ std::vector<ProbeVolume> verify_probe_density_field(
     output << "Verified adaptive field " << original_probes << " -> " << final_probes << " probes, "
            << restored << " reductions restored, max RGB error " << errors.maximum << '\n'
            << std::flush;
+
     return volumes;
 }
 }  // namespace openrac::lighting

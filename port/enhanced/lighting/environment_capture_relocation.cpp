@@ -47,6 +47,7 @@ bool EnvironmentProbeMerger::separated_from_active(
 
 Replacement EnvironmentProbeMerger::relocation(const Pair& pair, unsigned moving) {
     Replacement chosen;
+
     chosen.quality = std::numeric_limits<float>::infinity();
     std::vector<unsigned> required;
 
@@ -58,6 +59,7 @@ Replacement EnvironmentProbeMerger::relocation(const Pair& pair, unsigned moving
 
     for (auto origin : candidates(pair)) {
         const auto& floor = m_floors[origin];
+
         const auto probe = environment_capture_box(
             m_scene, floor, m_rooms[floor.room], m_floors, m_settings, m_options
         );
@@ -100,6 +102,7 @@ Replacement EnvironmentProbeMerger::relocation(const Pair& pair, unsigned moving
 bool EnvironmentProbeMerger::repack(const Pair& pair) {
     unsigned moving = ~0u;
     Replacement chosen;
+
     chosen.quality = std::numeric_limits<float>::infinity();
 
     // Preserve the original candidate order when equal-quality positions are available.
@@ -118,6 +121,7 @@ bool EnvironmentProbeMerger::repack(const Pair& pair) {
     }
 
     move_capture(moving, chosen);
+
     return true;
 }
 
@@ -171,6 +175,7 @@ std::vector<Replacement> EnvironmentProbeMerger::pair_locations(const Pair& pair
 
     for (auto id : room) {
         const auto delta = add(m_floors[id].position, mul(centre, -1));
+
         ordered.emplace_back(dot(delta, delta), id);
     }
 
@@ -197,6 +202,7 @@ std::vector<Replacement> EnvironmentProbeMerger::pair_locations(const Pair& pair
 
         if (accepted) {
             Replacement location;
+
             location.floor = id;
             location.probe = probe;
             location.supported = std::move(*accepted);
@@ -224,6 +230,7 @@ std::array<unsigned, 2> EnvironmentProbeMerger::choose_pair(
             }
 
             std::vector<unsigned> covered;
+
             std::set_union(
                 locations[a].supported.begin(),
                 locations[a].supported.end(),
@@ -275,6 +282,7 @@ bool EnvironmentProbeMerger::repack_pair(const Pair& pair) {
 
     move_capture(pair.a, locations[chosen[0]]);
     move_capture(pair.b, locations[chosen[1]]);
+
     return true;
 }
 }  // namespace openrac::lighting::bake_detail

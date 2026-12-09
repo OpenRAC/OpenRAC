@@ -26,6 +26,7 @@ using EndpointColours = std::array<Float3, 65>;
 // Decodes the colour of every interpolation weight for the block's first endpoint pair.
 EndpointColours endpoint_colours(const symbolic_compressed_block& scb) {
     bool hdr = false, alpha = false;
+
     vint4 a, b;
     unpack_color_endpoints(
         ASTCENC_PRF_HDR_RGB_LDR_A, scb.color_formats[0], scb.color_values[0], hdr, alpha, a, b
@@ -35,6 +36,7 @@ EndpointColours endpoint_colours(const symbolic_compressed_block& scb) {
     for (int w = 0; w <= 64; w++) {
         auto value = asr<6>(a * vint4(64 - w) + b * vint4(w) + vint4(32));
         auto decoded = float16_to_float(hdr ? lns_to_sf16(value) : unorm16_to_sf16(value));
+
         colours[w] = {decoded.lane<0>(), decoded.lane<1>(), decoded.lane<2>()};
     }
 
@@ -61,6 +63,7 @@ struct SeamBudget {
     static double linear(float encoded) {
         const double v = std::max(0.0, double(encoded));
         const double square = v * v;
+
         return square * square * v;
     }
 
@@ -68,6 +71,7 @@ struct SeamBudget {
     void set(const Tile& input) {
         for (unsigned p = 0; p < 64; p++) {
             const auto& value = input[gutter_source(p)];
+
             const double luminance =
                 .2126 * linear(value[0]) + .7152 * linear(value[1]) + .0722 * linear(value[2]);
             scale[p] = std::max(kBlackFloor, luminance);
@@ -234,6 +238,7 @@ struct AstcFitter {
         scb.color_formats[0] = pack_color_endpoints(
             a, b, vfloat4::zero(), vfloat4::zero(), FMT_HDR_RGB, scb.color_values[0], scb.quant_mode
         );
+
         return true;
     }
 
@@ -256,6 +261,7 @@ struct AstcFitter {
             const double t = double(w >> 4) / 64;
             auto value = float_to_lns(vfloat4(input[p][0], input[p][1], input[p][2], 1));
             const Float3 target{value.lane<0>(), value.lane<1>(), value.lane<2>()};
+
             aa += (1 - t) * (1 - t);
             ab += (1 - t) * t;
             bb += t * t;
@@ -282,6 +288,7 @@ struct AstcFitter {
         pack_hdr_endpoints(
             scb, mode, vfloat4(a[0], a[1], a[2], 65535), vfloat4(b[0], b[1], b[2], 65535)
         );
+
         return scb;
     }
 
@@ -383,6 +390,7 @@ struct AstcFitter {
     // Union each gutter's interpolation contributors with those of its paired interior texel.
     Groups weight_groups(const decimation_info& di) {
         Groups parent{};
+
         std::iota(parent.begin(), parent.end(), 0);
 
         for (unsigned pixel = 0; pixel < 64; ++pixel) {
@@ -409,10 +417,12 @@ struct AstcFitter {
         const symbolic_compressed_block& original, const block_mode& mode
     ) {
         auto block = original;
+
         block.block_mode = mode.mode_index;
         block.partition_count = 1;
         block.plane2_component = -1;
         bool hdr = false, alpha = false;
+
         vint4 low, high;
         unpack_color_endpoints(
             ASTCENC_PRF_HDR_RGB_LDR_A,
@@ -438,11 +448,13 @@ struct AstcFitter {
 
         const unsigned levels = get_quant_level(mode.get_weight_quant_mode());
         const auto& transfer = quant_and_xfer_tables[mode.quant_mode];
+
         std::fill(
             std::begin(block.weights),
             std::end(block.weights),
             transfer.quant_to_unquant[levels / 2]
         );
+
         return block;
     }
 
@@ -539,6 +551,7 @@ struct AstcFitter {
         for (unsigned i = 0; i < context.decimation.weight_count; ++i) {
             for (unsigned q = 0; q < context.levels; ++q) {
                 auto candidate = best.block;
+
                 candidate.weights[i] = context.transfer.quant_to_unquant[q];
                 consider(best, context.input, context.descriptor, candidate);
             }
@@ -569,6 +582,7 @@ struct AstcFitter {
 
         consider(best, input, descriptor, *initial);
         const auto& decimation = descriptor.get_decimation_info(mode.decimation_mode);
+
         const FitContext context{
             input,
             descriptor,
@@ -611,6 +625,7 @@ struct AstcEncoder::Impl : AstcFitter {
         config.tune_partition_count_limit = 1;
         astcenc_context* allocated = nullptr;
         const auto allocated_status = astcenc_context_alloc(&config, 1, &allocated, nullptr);
+
         ctx.reset(allocated);
 
         if (allocated_status) {
@@ -673,6 +688,7 @@ struct AstcEncoder::Impl : AstcFitter {
         astcenc_image image{8, 8, 1, ASTCENC_TYPE_F32, slices};
         const astcenc_swizzle swizzle{ASTCENC_SWZ_R, ASTCENC_SWZ_G, ASTCENC_SWZ_B, ASTCENC_SWZ_1};
         Block block{};
+
         astcenc_compress_reset(ctx.get());
 
         // Codec failures must not publish incomplete physical blocks.
@@ -690,6 +706,7 @@ struct AstcEncoder::Impl : AstcFitter {
         block.plane2_component = -1;
         const auto& mode = bsd->get_block_mode(full_mode);
         const unsigned count = ((block.color_formats[0] >> 2) + 1) * 2;
+
         block.quant_mode =
             static_cast<quant_method>(quant_mode_table[count / 2][111 - mode.weight_bits]);
 
@@ -705,21 +722,25 @@ struct AstcEncoder::Impl : AstcFitter {
         }
 
         Block physical{};
+
         std::fill(std::begin(block.weights), std::end(block.weights), 0);
         symbolic_to_physical(*bsd, block, physical.data());
         const auto low = decode(physical)[0];
+
         std::fill(std::begin(block.weights), std::end(block.weights), 64);
         symbolic_to_physical(*bsd, block, physical.data());
         const auto high = decode(physical)[0];
 
         for (unsigned pixel = 0; pixel < 64; ++pixel) {
             const auto& colour = input[gutter_source(pixel)];
+
             // Paired texels choose the same endpoint, regardless of their block position.
             block.weights[pixel] =
                 squared_colour_error(colour, low) <= squared_colour_error(colour, high) ? 0 : 64;
         }
 
         symbolic_to_physical(*bsd, block, physical.data());
+
         return physical;
     }
 
@@ -727,6 +748,7 @@ struct AstcEncoder::Impl : AstcFitter {
     bool supported_mode(const block_mode& mode) const {
         const auto& grid = bsd->get_decimation_info(mode.decimation_mode);
         const unsigned levels = get_quant_level(mode.get_weight_quant_mode());
+
         return !mode.is_dual_plane
                && (grid.weight_x == 4 || grid.weight_x == 6 || grid.weight_x == 8)
                && (grid.weight_y == 4 || grid.weight_y == 6 || grid.weight_y == 8)
@@ -736,6 +758,7 @@ struct AstcEncoder::Impl : AstcFitter {
     // Compare actual packed decoding with the search model before accepting an improvement.
     Block checked_block(const AstcFit& fit) {
         Block physical{};
+
         symbolic_to_physical(*bsd, fit.block, physical.data());
         const auto output = decode(physical);
 
@@ -767,6 +790,7 @@ struct AstcEncoder::Impl : AstcFitter {
 
             seam_relative_tolerance = 0;
             auto improved = fit_astc(input, *bsd, original, mode);
+
             seam_relative_tolerance = kSeamRelativeTolerance;
             improved = fit_astc(input, *bsd, original, mode, &improved);
 
@@ -799,6 +823,7 @@ struct AstcEncoder::Impl : AstcFitter {
         }
 
         symbolic_compressed_block original{};
+
         physical_to_symbolic(*bsd, block.data(), original);
 
         // Constant physical blocks necessarily have equal pairs; any other type is malformed.

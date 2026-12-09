@@ -49,10 +49,10 @@ struct MaterialEditor {
     std::shared_ptr<const scene::MaterialBindings> bindings;  // Current resolved preview.
     std::filesystem::path path;                               // Exact atomic-save target.
     std::string error;                                        // Load error, if any.
-    std::size_t foliage_bindings = 0;  // Explicit thin-leaf bindings in this level.
+    std::size_t foliage_bindings = 0;   // Explicit thin-leaf bindings in this level.
     std::set<std::string> local_rules;  // Overrides owned by the current save file.
-    bool dirty = false;                // Session edits await explicit Save.
-    bool transport_dirty = false;      // Effective static lighting changed.
+    bool dirty = false;                 // Session edits await explicit Save.
+    bool transport_dirty = false;       // Effective static lighting changed.
 };
 
 // Scene-owned cache; callers edit only after render completion, matching LevelScene's ownership handoff.

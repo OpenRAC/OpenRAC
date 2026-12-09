@@ -12,11 +12,13 @@ public:
             m_colours.clear();
             m_level = level;
         }
+
         m_colours[address] = colour & 0xffffffu;
     }
 
     bool matches(int level, std::uint32_t address, unsigned current) const {
         const auto found = m_colours.find(address);
+
         return level == m_level && found != m_colours.end()
                && found->second == (current & 0xffffffu);
     }

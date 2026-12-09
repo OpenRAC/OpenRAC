@@ -91,6 +91,7 @@ void patch(
         const auto row = bit / layout.columns;
         const double x = origin[0] + layout.offset[0] + (bit % layout.columns) * layout.step[0];
         const double y = origin[1] + layout.offset[1] + row * layout.step[1];
+
         squares.push_back(
             {Point{x, y, origin[2]},
              Point{x + layout.step[0], y, origin[2]},
@@ -143,6 +144,7 @@ bool touches(const Square& square, const std::vector<Square>& group, std::size_t
 // Removes one stable edge-connected component from the remaining tiles.
 std::vector<Square> component(std::vector<Square>& squares, std::size_t& work) {
     std::vector<Square> group{squares.back()};
+
     squares.pop_back();
     bool changed = true;
 

@@ -65,6 +65,7 @@ bool crosses_transition(const Transition& t, Point a, Point b) {
 
     const float f = a[0] / (a[0] - b[0]);
     const auto p = add(a, mul(sub(b, a), f));
+
     return std::abs(p[1]) <= 1.02f && std::abs(p[2]) <= 1.02f;
 }
 
@@ -86,6 +87,7 @@ void validate_sampling(const std::vector<Triangle>& triangles, const Settings& s
          settings.step,
          settings.slope_cosine,
          settings.sky_distance};
+
     // Nonfinite values must not bypass ordered range comparisons.
     if (triangles.empty() || triangles.size() > std::numeric_limits<unsigned>::max() / 3
         || std::any_of(
@@ -101,6 +103,7 @@ void validate_sampling(const std::vector<Triangle>& triangles, const Settings& s
 // Bounds all floor columns before narrowing their dimensions or allocating worker data.
 SamplingDomain sampling_domain(const std::vector<Triangle>& triangles, const Settings& settings) {
     SamplingDomain domain;
+
     for (const auto& triangle : triangles) {
         for (const auto& point : triangle.vertices) {
             // A nonfinite vertex cannot enter Embree or lattice arithmetic.
@@ -109,22 +112,27 @@ SamplingDomain sampling_domain(const std::vector<Triangle>& triangles, const Set
                 })) {
                 throw std::runtime_error("nonfinite collision vertex");
             }
+
             for (unsigned axis = 0; axis < 3; ++axis) {
                 domain.low[axis] = std::min(domain.low[axis], point[axis]);
                 domain.high[axis] = std::max(domain.high[axis], point[axis]);
             }
         }
     }
+
     const double nx =
         std::ceil((static_cast<double>(domain.high[0]) - domain.low[0]) / settings.spacing) + 1;
     const double ny =
         std::ceil((static_cast<double>(domain.high[1]) - domain.low[1]) / settings.spacing) + 1;
+
     // Check the product in double before converting either axis to an allocation index.
     if (nx > settings.max_cells || ny > settings.max_cells || nx * ny > settings.max_cells) {
         throw std::runtime_error("inference XY budget exceeded");
     }
+
     domain.nx = static_cast<unsigned>(nx);
     domain.ny = static_cast<unsigned>(ny);
+
     return domain;
 }
 
@@ -133,10 +141,12 @@ bool body_clear(const Scene& scene, Point floor, const Settings& settings) {
     constexpr float kFloorMargin = .06f;
     const Point foot{floor[0], floor[1], floor[2] + kFloorMargin};
     const Point head{floor[0], floor[1], floor[2] + settings.height};
+
     // Central clearance is required before the more expensive radius samples.
     if (!scene.clear(foot, head)) {
         return false;
     }
+
     for (const Point offset :
          {Point{settings.radius, 0, 0},
           Point{-settings.radius, 0, 0},
@@ -144,23 +154,28 @@ bool body_clear(const Scene& scene, Point floor, const Settings& settings) {
           Point{0, -settings.radius, 0}}) {
         const Point centre{floor[0], floor[1], floor[2] + settings.height * .5f};
         auto side_foot = add(foot, offset);
+
         // Follow the permitted floor slope at the body radius. Starting every side ray
         // at the centre's floor height puts its foot inside ramps and rounded pipe floors.
         const float rise = settings.radius
                            * std::sqrt(1 - settings.slope_cosine * settings.slope_cosine)
                            / settings.slope_cosine;
         auto start = side_foot;
+
         start[2] += rise + kFloorMargin;
         const auto support = scene.hit(start, {0, 0, -1}, 2 * rise + 2 * kFloorMargin);
+
         if (support.hit.geomID != RTC_INVALID_GEOMETRY_ID) {
             side_foot[2] = std::max(side_foot[2], start[2] - support.ray.tfar + kFloorMargin);
         }
+
         // A nearby wall or low ceiling makes this support unusable.
         if (!scene.clear(centre, add(centre, offset))
             || !scene.clear(side_foot, add(head, offset))) {
             return false;
         }
     }
+
     return true;
 }
 
@@ -170,10 +185,12 @@ float sample_sky(const Scene& scene, Point floor, const Settings& settings) {
     constexpr float kGoldenAngle = 2.39996323f;
     unsigned sky = 0;
     const Point eye{floor[0], floor[1], floor[2] + settings.height * .6f};
+
     for (unsigned ray = 0; ray < kSkySamples; ++ray) {
         const float dz = (static_cast<float>(ray) + .5f) / kSkySamples;
         const float angle = static_cast<float>(ray) * kGoldenAngle;
         const float radius = std::sqrt(1 - dz * dz);
+
         sky += scene
                    .hit(
                        eye,
@@ -183,6 +200,7 @@ float sample_sky(const Scene& scene, Point floor, const Settings& settings) {
                    .hit.geomID
                == RTC_INVALID_GEOMETRY_ID;
     }
+
     return static_cast<float>(sky) / kSkySamples;
 }
 
@@ -211,7 +229,9 @@ public:
                 sample_column(x, y);
             }
         }
+
         m_edges.resize(m_result.cells.size());
+
         for (unsigned y = 0; y < m_domain.ny; ++y) {
             for (unsigned x = 0; x < m_domain.nx; ++x) {
                 for (const auto cell : m_columns[x + m_domain.nx * y]) {
@@ -219,13 +239,16 @@ public:
                 }
             }
         }
+
         refine_boundaries(transitions);
+
         for (unsigned cell = 0; cell < m_result.cells.size(); ++cell) {
             // Each connected component is emitted once, in first-cell order.
             if (m_result.cells[cell].component == ~0u) {
                 component(cell);
             }
         }
+
         return std::move(m_result);
     }
 
@@ -243,30 +266,39 @@ private:
         constexpr unsigned kMaximumLayers = 256;
         constexpr float kLayerMargin = .04f;
         Point top{x, y, m_domain.high[2] + 1};
+
         for (unsigned layer = 0; layer < kMaximumLayers && top[2] > m_domain.low[2]; ++layer) {
             const auto hit = m_scene.hit(top, {0, 0, -1}, top[2] - m_domain.low[2] + 1);
+
             // No further collision ends this column.
             if (hit.hit.geomID == RTC_INVALID_GEOMETRY_ID) {
                 break;
             }
+
             const float z = top[2] - hit.ray.tfar;
+
             top[2] = z - kLayerMargin;
             const auto& triangle = m_triangles[hit.hit.primID];
             const Point normal{hit.hit.Ng_x, hit.hit.Ng_y, hit.hit.Ng_z};
+
             // Water and steep surfaces cannot support a receiver.
             if (!triangle.support
                 || std::abs(normal[2]) < m_settings.slope_cosine * length(normal)) {
                 continue;
             }
+
             const Point floor{top[0], top[1], z};
+
             // Receiver clearance is checked before it can consume the sample budget.
             if (!body_clear(m_scene, floor, m_settings)) {
                 continue;
             }
+
             // Bound retained floor samples independently of the XY allocation.
             if (m_result.cells.size() >= m_settings.max_cells) {
                 throw std::runtime_error("inference sample budget exceeded");
             }
+
             column.push_back(static_cast<unsigned>(m_result.cells.size()));
             m_result.cells.push_back({floor, ~0u, sample_sky(m_scene, floor, m_settings)});
         }
@@ -281,19 +313,23 @@ private:
                       * std::sqrt(1 - m_settings.slope_cosine * m_settings.slope_cosine)
                       / m_settings.slope_cosine
         );
+
         for (const float height : {foot_height, m_settings.height * .5f, m_settings.height}) {
             auto p = m_result.cells[a].position, q = m_result.cells[b].position;
+
             p[2] += height;
             q[2] += height;
             p[2] = q[2] = std::max(p[2], q[2]);
             const Point lateral =
                 dx ? Point{0, m_settings.radius, 0} : Point{m_settings.radius, 0, 0};
+
             // Reject obstructed centre or side sweeps before trying the next height.
             if (!m_scene.clear(p, q) || !m_scene.clear(add(p, lateral), add(q, lateral))
                 || !m_scene.clear(sub(p, lateral), sub(q, lateral))) {
                 return false;
             }
         }
+
         return true;
     }
 
@@ -302,19 +338,25 @@ private:
         unsigned a, unsigned b, unsigned dx, const std::vector<Transition>& transitions
     ) {
         auto p = m_result.cells[a].position, q = m_result.cells[b].position;
+
         // Different storeys do not share a walkable edge.
         if (std::abs(p[2] - q[2]) > m_settings.step) {
             return;
         }
+
         p[2] += m_settings.height * .5f;
         q[2] += m_settings.height * .5f;
+
         if (!traversable(a, b, dx)) {
             if (!m_refining) {
                 m_failed_edges.push_back({a, b});
             }
+
             return;
         }
+
         m_result.walkable_edges.push_back({a, b});
+
         // Authored boxes are evaluated at body height, as their bounds need not reach the floor.
         if (crosses_lighting_barrier(m_barriers, p, q)
             || std::any_of(
@@ -325,6 +367,7 @@ private:
             ++m_result.blocked_portal_edges;
             return;
         }
+
         // Symmetric edges retain the original neighbour insertion order.
         m_edges[a].push_back(b);
         m_edges[b].push_back(a);
@@ -339,6 +382,7 @@ private:
             if (x + dx >= m_domain.nx || y + dy >= m_domain.ny) {
                 continue;
             }
+
             for (const auto other : m_columns[x + dx + m_domain.nx * (y + dy)]) {
                 connect_pair(cell, other, dx, transitions);
             }
@@ -351,29 +395,37 @@ private:
         if (m_settings.spacing <= 1 || m_failed_edges.empty()) {
             return;
         }
+
         const auto coarse_count = static_cast<unsigned>(m_result.cells.size());
         std::vector<unsigned> parent(coarse_count);
+
         std::iota(parent.begin(), parent.end(), 0u);
         const auto root = [&](unsigned a) {
             while (parent[a] != a) {
                 parent[a] = parent[parent[a]];
                 a = parent[a];
             }
+
             return a;
         };
+
         for (auto edge : m_result.walkable_edges) {
             const auto a = root(edge[0]), b = root(edge[1]);
+
             parent[std::max(a, b)] = std::min(a, b);
         }
+
         using Key = std::array<unsigned, 2>;
         std::map<Key, std::vector<unsigned>> columns;
         const float spacing = m_settings.spacing * .5f;
         const int maximum_x = int((m_domain.nx - 1) * 2);
         const int maximum_y = int((m_domain.ny - 1) * 2);
+
         for (auto edge : m_failed_edges) {
             if (root(edge[0]) == root(edge[1])) {
                 continue;
             }
+
             const auto a = m_result.cells[edge[0]].position;
             const auto b = m_result.cells[edge[1]].position;
             const int ax = int(std::lround((a[0] - m_domain.low[0]) / spacing));
@@ -381,6 +433,7 @@ private:
             const int bx = int(std::lround((b[0] - m_domain.low[0]) / spacing));
             const int by = int(std::lround((b[1] - m_domain.low[1]) / spacing));
             const int margin_x = ax == bx ? 2 : 1, margin_y = ay == by ? 2 : 1;
+
             for (int y = std::max(0, std::min(ay, by) - margin_y);
                  y <= std::min(maximum_y, std::max(ay, by) + margin_y);
                  ++y) {
@@ -389,6 +442,7 @@ private:
                      ++x) {
                     if ((x & 1) || (y & 1)) {
                         columns.try_emplace({unsigned(x), unsigned(y)});
+
                         if (m_columns.size() + columns.size() > m_settings.max_cells) {
                             throw std::runtime_error("inference refined XY budget exceeded");
                         }
@@ -396,31 +450,40 @@ private:
                 }
             }
         }
+
         for (auto& [key, column] : columns) {
             sample_position(
                 m_domain.low[0] + key[0] * spacing, m_domain.low[1] + key[1] * spacing, column
             );
         }
+
         m_result.refined_cells = static_cast<unsigned>(m_result.cells.size()) - coarse_count;
         m_edges.resize(m_result.cells.size());
         m_refining = true;
+
         for (const auto& [key, column] : columns) {
             for (const auto shift : {std::array<int, 2>{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) {
                 const int x = int(key[0]) + shift[0], y = int(key[1]) + shift[1];
+
                 if (x < 0 || y < 0 || x > maximum_x || y > maximum_y) {
                     continue;
                 }
+
                 const Key other{unsigned(x), unsigned(y)};
                 const std::vector<unsigned>* neighbours;
+
                 if (!(x & 1) && !(y & 1)) {
                     neighbours = &m_columns[unsigned(x) / 2 + m_domain.nx * (unsigned(y) / 2)];
                 } else {
                     const auto found = columns.find(other);
+
                     if (found == columns.end() || other < key) {
                         continue;
                     }
+
                     neighbours = &found->second;
                 }
+
                 for (auto a : column) {
                     for (auto b : *neighbours) {
                         connect_pair(std::min(a, b), std::max(a, b), shift[0] != 0, transitions);
@@ -433,16 +496,21 @@ private:
     // Floods one component with stable cell ordering and its mean sky visibility.
     void component(unsigned first) {
         const auto id = static_cast<unsigned>(m_result.regions.size());
+
         m_result.regions.push_back({});
         std::queue<unsigned> pending;
+
         pending.push(first);
         m_result.cells[first].component = id;
         auto& region = m_result.regions[id];
+
         while (!pending.empty()) {
             const auto current = pending.front();
+
             pending.pop();
             region.cells.push_back(current);
             region.sky += m_result.cells[current].sky;
+
             for (const auto next : m_edges[current]) {
                 // Visit every supported cell once, including isolated floor patches.
                 if (m_result.cells[next].component == ~0u) {
@@ -451,6 +519,7 @@ private:
                 }
             }
         }
+
         region.sky /= static_cast<float>(region.cells.size());
     }
 
@@ -473,6 +542,7 @@ Result infer(
 ) {
     validate_sampling(triangles, settings);
     const auto domain = sampling_domain(triangles, settings);
+
     for (const auto& transition : transitions) {
         // A malformed transform must fail before any seed or air-grid work.
         if (std::any_of(transition.inverse.begin(), transition.inverse.end(), [](float value) {
@@ -480,17 +550,23 @@ Result infer(
             })) {
             throw std::runtime_error("nonfinite transition transform");
         }
+
         (void)world(transition, {0, 0, 0});
     }
+
     Scene scene(triangles);
     std::unique_ptr<Scene> barriers;
+
     if (!settings.lighting_barriers.empty()) {
         validate_sampling(settings.lighting_barriers, settings);
         (void)sampling_domain(settings.lighting_barriers, settings);
         barriers = std::make_unique<Scene>(settings.lighting_barriers);
     }
+
     auto result = FloorSampler(scene, triangles, settings, domain, barriers.get()).run(transitions);
+
     assign_transition_labels(scene, transitions, settings, barriers.get(), result);
+
     return result;
 }
 }  // namespace openrac::lighting::interiors

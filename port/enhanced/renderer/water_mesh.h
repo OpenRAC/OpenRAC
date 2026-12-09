@@ -102,12 +102,12 @@ private:
     std::array<unsigned, 4> m_cache_counts{};         // Height lookups/hits, topology builds/hits.
     std::map<std::array<int, 4>, Shape> m_templates;  // Immutable shape-to-resident-range lookup.
     std::map<std::array<int, 4>, Shape> m_coarse_templates;  // The same shapes at one unit.
-    std::vector<std::array<float, 2>> m_weights;      // Baked dense coordinates; never regenerated.
-    Shape m_ocean_shape{};                            // Optional shared ocean triangle template.
+    std::vector<std::array<float, 2>> m_weights;  // Baked dense coordinates; never regenerated.
+    Shape m_ocean_shape{};                        // Optional shared ocean triangle template.
     Shape m_ocean_linear{};
-    std::vector<Source> m_sources;                    // Owned coarse instances for this pass.
-    std::vector<Plan> m_plans;                        // Reused strip-plan storage.
-    std::size_t m_used = 0;                           // Plans collected during the current pass.
+    std::vector<Source> m_sources;  // Owned coarse instances for this pass.
+    std::vector<Plan> m_plans;      // Reused strip-plan storage.
+    std::size_t m_used = 0;         // Plans collected during the current pass.
     std::uint64_t m_use_serial = 0;
     bool m_missing_template = false;  // Emit at most one unsupported-shape warning.
     unsigned m_vao = 0;

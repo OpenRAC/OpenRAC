@@ -34,6 +34,7 @@ std::span<const ProbeLighting::Sphere> ProbeLighting::sphere_sources() const {
 
 bool ProbeLighting::prepare_gpu_spheres(const renderer::FrameInput& input, float range) {
     const auto sources = sphere_sources();
+
     // The reference remains usable for comparisons and failed compute preparation.
     if (!gpu_spheres || all_volume_bounds || sources.empty()) {
         return false;
@@ -42,6 +43,7 @@ bool ProbeLighting::prepare_gpu_spheres(const renderer::FrameInput& input, float
     if (!m_sphere_gpu_attempted) {
         m_sphere_gpu_attempted = true;
         std::string error;
+
         if (!m_sphere_culling.prepare(m_spheres, error)) {
             log::warn("probe spheres use CPU filtering: {}", error);
             m_sphere_culling.release();
@@ -61,6 +63,7 @@ bool ProbeLighting::prepare_gpu_spheres(const renderer::FrameInput& input, float
         m_selection.active(),
         static_cast<unsigned>(sources.size())
     );
+
     return true;
 }
 
@@ -70,9 +73,11 @@ bool ProbeLighting::draw_gpu_spheres(renderer::RenderState& state) const {
     vkgl::GraphExecution execution;
     auto pass = execution.make_pass("probe sphere draw");
     const auto inputs = execution.capture_graphics_reads(pass);
+
     if (!inputs) {
         throw std::runtime_error(inputs.error().message);
     }
+
     const std::array buffers{
         execution.read_buffer(
             "probe sphere vertices", m_sphere_culling.output(), graph::Stage::VertexInput
@@ -82,21 +87,26 @@ bool ProbeLighting::draw_gpu_spheres(renderer::RenderState& state) const {
             "probe sphere arguments", m_sphere_culling.arguments(), graph::Stage::DrawIndirect
         ),
     };
+
     for (const auto& buffer : buffers) {
         if (!buffer) {
             throw std::runtime_error(buffer.error().message);
         }
+
         pass.buffers.push_back(*buffer);
     }
+
     const auto colour = execution.import_attachment(
         "probe sphere colour", state.target.framebuffer, graph::Aspect::Colour
     );
     const auto depth = execution.import_attachment(
         "probe sphere depth", state.target.framebuffer, graph::Aspect::Depth
     );
+
     if (!colour || !depth) {
         throw std::runtime_error("cannot import probe sphere draw attachments");
     }
+
     pass.images.push_back(
         {*colour,
          {graph::Aspect::Colour},
@@ -111,12 +121,15 @@ bool ProbeLighting::draw_gpu_spheres(renderer::RenderState& state) const {
     );
     execution.add_pass(std::move(pass));
     bool drawn = false;
+
     const auto result = execution.run([&](unsigned) {
         drawn = vkgl::draw_indexed_indirect(m_sphere_culling.arguments(), kProbeSphereVertices);
     });
+
     if (!result) {
         throw std::runtime_error(result.error().message);
     }
+
     return drawn;
 #else
     (void)state;
@@ -151,6 +164,7 @@ void ProbeLighting::prepare_cpu_spheres(const renderer::FrameInput& input, float
 
         for (unsigned axis = 0; axis < 3; ++axis) {
             const float delta = sphere.position_radius[axis] - input.camera.position[axis];
+
             squared += delta * delta;
         }
 

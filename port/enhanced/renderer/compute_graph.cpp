@@ -88,13 +88,16 @@ bool run_compute_graph(
         }
 
         auto consumers = execution.make_pass(name);
+
         consumers.name.append(" consumers");
         graph::shader_read_export(consumers, *pass, kShaders);
+
         if (sampled_exports == SampledInputExports::Continuation) {
             for (auto& image : consumers.images) {
                 image.continuation = true;
             }
         }
+
         execution.add_pass(std::move(*pass));
         execution.add_pass(std::move(consumers));
         // The executor calls this on the render thread before returning.
@@ -120,6 +123,7 @@ bool run_compute_graph(
     glMemoryBarrier(GL_SHADER_STORAGE_BARRIER_BIT | GL_TEXTURE_FETCH_BARRIER_BIT);
     record();
     glMemoryBarrier(GL_SHADER_STORAGE_BARRIER_BIT | GL_TEXTURE_FETCH_BARRIER_BIT);
+
     return true;
 }
 }  // namespace openrac::enhanced

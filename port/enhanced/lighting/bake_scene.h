@@ -20,6 +20,7 @@ struct SceneOptions {
 // Build identical query intervals for closest-hit and occlusion traversal.
 inline RTCRay make_ray(Float3 origin, Float3 direction, float near, float far) {
     RTCRay ray{};
+
     ray.org_x = origin[0];
     ray.org_y = origin[1];
     ray.org_z = origin[2];
@@ -29,6 +30,7 @@ inline RTCRay make_ray(Float3 origin, Float3 direction, float near, float far) {
     ray.tnear = near;
     ray.tfar = far;
     ray.mask = 0xFFFFFFFFu;
+
     return ray;
 }
 
@@ -118,15 +120,18 @@ struct Scene {
     // Return the nearest accepted two-sided surface hit.
     RTCRayHit trace(Float3 origin, Float3 direction, float near, float far) const {
         RTCRayHit hit{};
+
         hit.ray = make_ray(origin, direction, near, far);
         hit.hit.geomID = RTC_INVALID_GEOMETRY_ID;
         rtcIntersect1(handle, &hit);
+
         return hit;
     }
 
     // Test visibility without resolving the closest blocker or its material.
     bool occluded(Float3 origin, Float3 direction, float near, float far) const {
         auto ray = make_ray(origin, direction, near, far);
+
         rtcOccluded1(handle, &ray);
         return ray.tfar < 0;  // Embree marks an accepted occlusion with negative tfar.
     }

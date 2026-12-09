@@ -60,6 +60,7 @@ float linear_reference(float encoded) {
     constexpr float kOffset = .055f;
     constexpr float kScale = 1.055f;
     constexpr float kExponent = 2.4f;
+
     encoded = std::clamp(encoded, 0.f, 1.f);
     return encoded <= kLinearThreshold ? encoded / kLinearDivisor
                                        : std::pow((encoded + kOffset) / kScale, kExponent);
@@ -68,10 +69,13 @@ float linear_reference(float encoded) {
 // Combines the authored ambient and directional colours into a loose mood reference.
 InteriorLightSeed read_seed(const json::Value& row, const scene::LevelData& level) {
     InteriorLightSeed seed;
+
     seed.position = vector(row["position"]);
+
     if (!row["up"].is_null()) {
         seed.up = vector(row["up"]);
     }
+
     seed.region = index(row["region"], 100'000);
     const unsigned light_set = index(row["light_set"], kInteriorLightSetCount - 1);
     const auto ambient = vector(row["ambient"]);
@@ -137,6 +141,7 @@ InteriorLightSettings read_settings(const json::Value& values) {
 // Serializes generated source positions and colours only into the caller's ignored bake report.
 std::string describe(const InteriorLightReport& report) {
     std::ostringstream output;
+
     output.precision(9);
     output << "{\"version\":1,\"boosted_surfaces\":" << report.boosted_surfaces
            << ",\"boosted_points\":" << report.boosted_points << ",\"capped\":" << report.capped
@@ -153,6 +158,7 @@ std::string describe(const InteriorLightReport& report) {
         const auto& receiver = report.receivers[n];
         const auto& target = report.targets[n];
         const auto& existing = report.existing[n];
+
         output << "{\"position\":[" << light.position[0] << ',' << light.position[1] << ','
                << light.position[2] << "],\"radiance\":[" << light.radiance[0] << ','
                << light.radiance[1] << ',' << light.radiance[2] << "],\"axis_u\":["
@@ -165,6 +171,7 @@ std::string describe(const InteriorLightReport& report) {
     }
 
     output << "]}\n";
+
     return output.str();
 }
 }  // namespace
@@ -197,6 +204,7 @@ Result<std::string> apply_interior_sources(
             && data["generator"].string() == "openrac-interiors-v1") {
             return std::string{};
         }
+
         if (data["version"].number() != 1 || data["level"].number(-1) != level.level
             || !data["samples"].is_array() || data["samples"].items().size() > 100'000
             || level.light_sets.size() != std::size_t{kInteriorLightSetCount} * kLightSetFloats) {

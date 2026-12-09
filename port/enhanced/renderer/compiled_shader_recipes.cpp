@@ -97,6 +97,7 @@ void probe_recipes(ShaderRecipes& recipes) {
     for (auto definition :
          {"#define OPENRAC_PROBE_SHORTLIST 1\n", "#define OPENRAC_PROBE_TILES 1\n"}) {
         std::string source(ls::probe_selection_comp);
+
         source.insert(source.find('\n') + 1, definition);
         recipes.compute("probe selection", source);
     }

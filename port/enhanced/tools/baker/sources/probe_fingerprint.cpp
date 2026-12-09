@@ -78,15 +78,18 @@ std::vector<std::filesystem::path> source_paths(
         if (variant && name == "probe-interiors.json") {
             json::Value report;
             std::string error;
+
             if (json::parse_file(entry.path().string(), report, error)
                 && report["generator"].string() == "openrac-interiors-v1") {
                 continue;
             }
         }
+
         const auto extension = entry.path().extension().string();
 
         // Raw bake sections and exported meshes, images and sidecars affect transport.
         const bool packed = overlay && (extension == ".wad" || extension == ".bin");
+
         if (packed || extension == ".glb" || extension == ".png" || extension == ".json"
             || (extension == ".bin"
                 && entry.path().lexically_relative(root).generic_string().starts_with(
@@ -101,6 +104,7 @@ std::vector<std::filesystem::path> source_paths(
         return a.lexically_relative(root).generic_string()
                < b.lexically_relative(root).generic_string();
     });
+
     return files;
 }
 
@@ -122,6 +126,7 @@ void source_file(Hash& hash, const std::filesystem::path& root, const std::files
     hash.byte(0);
     // Encode byte length as two little-endian words before streaming the payload.
     const auto size = std::filesystem::file_size(file);
+
     hash.u32(static_cast<std::uint32_t>(size));
     hash.u32(static_cast<std::uint32_t>(size >> 32));
     std::ifstream input(file, std::ios::binary);
@@ -148,21 +153,26 @@ void source_file(Hash& hash, const std::filesystem::path& root, const std::files
 // Include the sector bindings for this level without invalidating neighbours in the same stack.
 void packed_mappings(Hash& hash, const std::filesystem::path& level) {
     const auto prefix = level.filename().string() + '/';
+
     for (const auto* name : {"patches.tsv", "virtual.tsv"}) {
         std::ifstream rows(level.parent_path() / name);
         std::string row;
+
         while (std::getline(rows, row)) {
             const auto first = row.find('\t');
             const auto second = first == std::string::npos ? first : row.find('\t', first + 1);
+
             if (second == std::string::npos
                 || !std::string_view(row).substr(second + 1).starts_with(prefix)) {
                 continue;
             }
+
             for (const auto character : row) {
                 if (character != '\r') {
                     hash.byte(static_cast<std::uint8_t>(character));
                 }
             }
+
             hash.byte(0);
         }
     }
@@ -179,11 +189,13 @@ void source_files(
 
     hash.byte(0);
     const auto files = source_paths(root, std::string_view(label) == "override", variant);
+
     hash.u32(static_cast<std::uint32_t>(files.size()));
 
     for (const auto& file : files) {
         source_file(hash, root, file);
     }
+
     if (std::string_view(label) == "override") {
         packed_mappings(hash, root);
     }
@@ -221,15 +233,19 @@ void triangle_hash(Hash& hash, const BakeTriangle& triangle) {
     }
 
     hash.u32(static_cast<std::uint32_t>(triangle.emission_texture));
+
     if (!triangle.average_emission_for_bake) {
         hash.u32(0x454d5054u);  // EMPT retains point-sampled baked emission.
     }
+
     if (triangle.mesh_emission) {
         hash.u32(0x4d455348u);
     }
+
     if (!triangle.emission_uses_cutout) {
         hash.u32(0x454d4e43u);
     }
+
     if (triangle.emission_contrast != 1) {
         hash.u32(0x45434f4e);  // Emission contrast changes transport.
         hash.f32(triangle.emission_contrast);
@@ -307,19 +323,25 @@ std::string probe_variant_key(const std::filesystem::path& overrides) {
     if (overrides.empty()) {
         return {};
     }
+
     Hash hash;
     const auto mount = overrides.parent_path();
+
     if (mount.parent_path().filename() == "destinations") {
         for (const auto character : mount.filename().string()) {
             hash.byte(static_cast<std::uint8_t>(character));
         }
+
         hash.byte(0);
     }
+
     source_files(hash, overrides, "override");
     const auto catalog = overrides / "material-overrides.json";
+
     if (std::filesystem::is_regular_file(catalog)) {
         source_file(hash, overrides, catalog);
     }
+
     return std::to_string(hash.value);
 }
 
@@ -329,39 +351,51 @@ std::uint64_t probe_input_hash(
     const profiling::Zone timing("Fingerprint bake inputs");
 
     Hash hash;
+
     source_files(hash, directory, "base", !overrides.empty());
+
     // Coastlines affect placement, while the transport scene hash deliberately retains otherwise valid GI.
     if (std::filesystem::exists(directory / "water.bin")) {
         source_file(hash, directory, directory / "water.bin");
     }
+
     if (!overrides.empty()) {
         source_files(hash, overrides, "override");
         // Packed mods determine the runtime variant. Structure planning also reads the
         // prepared collision, which can change independently of the packed files.
         const auto prepared_collision = overrides / "bake-inputs/collision.glb";
+
         if (std::filesystem::is_regular_file(directory / "structure-hints.json")
             && std::filesystem::is_regular_file(prepared_collision)) {
             source_file(hash, overrides, prepared_collision);
         }
     }
+
     scene::LevelData source;
+
     source.dir = directory;
     source.overrides = overrides;
     const auto catalog = scene::load_material_catalog(source);
+
     if (!catalog) {
         throw std::runtime_error(catalog.error().message);
     }
+
     const auto transport = materials::transport_catalog_stamp(*catalog);
+
     if (!transport) {
         throw std::runtime_error(transport.error().message);
     }
+
     // Preserve old identities for runtime-only material profiles.
     if (!transport->empty()) {
         hash.u32(0x4D415401u);
+
         for (const char byte : *transport) {
             hash.byte(static_cast<std::uint8_t>(byte));
         }
     }
+
     return hash.value;
 }
 
@@ -373,6 +407,7 @@ std::uint64_t probe_scene_hash(
 ) {
     const Float3 environment = out.scene.environment;
     Hash hash;
+
     hash.u32(0x53434e07);
 
     // Liquid interpretation participates even when runtime activation skips its analysis.
@@ -410,16 +445,19 @@ std::uint64_t probe_scene_hash(
         // Resolved transport changes participate; catalog formatting and runtime fields do not.
         if (level.material_bindings && !level.material_bindings->transport_stamp.empty()) {
             hash.u32(0x4D415401u);
+
             for (const char byte : level.material_bindings->transport_stamp) {
                 hash.byte(static_cast<std::uint8_t>(byte));
             }
         }
+
         return hash.value;
     }
 
     // In-memory fixtures have no source directory. Keep a structural hash
     // for those providers, which must share their arithmetic convention.
     structural_scene_hash(hash, out.scene);
+
     return hash.value;
 }
 
@@ -427,6 +465,7 @@ std::uint64_t probe_bake_settings_hash(
     const ProbeGrid& grid, const BakeSettings& settings, const LegacyProbeSampling* legacy
 ) {
     Hash hash;
+
     hash.u32(
         0x42414B0C
     );  // Clearance-scored alignment changes initial probe positions before relocation.
@@ -445,12 +484,14 @@ std::uint64_t probe_bake_settings_hash(
     if (!settings.surface_emission_regions.empty()) {
         hash.u32(0x454D5247u);  // EMRG identifies ordered room-local surface emission overrides.
         hash.u32(static_cast<std::uint32_t>(settings.surface_emission_regions.size()));
+
         for (const auto& region : settings.surface_emission_regions) {
             hash.floats(region.minimum);
             hash.floats(region.maximum);
             hash.f32(region.scale);
         }
     }
+
     hash.floats(settings.sunlight_scale);
 
     // Preserve existing bake identities when no direction override is requested.
@@ -460,17 +501,21 @@ std::uint64_t probe_bake_settings_hash(
     }
 
     hash.u32(settings.terrain_vertex_albedo ? 1u : 0u);
+
     // Existing bakes keep their identity at full strength.
     if (settings.terrain_vertex_albedo && settings.terrain_vertex_albedo_strength != 1) {
         hash.u32(0x54494E54u);  // TINT marks the optional vertex-colour blend.
         hash.f32(settings.terrain_vertex_albedo_strength);
     }
+
     hash.floats(grid.origin);
     hash.floats(grid.frame.axis);
     hash.floats(grid.frame.pitch);
+
     if (grid.frame.roll != Float2{1, 0}) {
         hash.floats(grid.frame.roll);
     }
+
     hash.floats(grid.spacing);
 
     for (auto n : grid.dimensions) {
@@ -480,18 +525,23 @@ std::uint64_t probe_bake_settings_hash(
     hash.u32(grid.map_resolution);
     hash.f32(grid.max_distance);
     hash.u32(settings.rays_per_probe);
+
     if (settings.adaptive_rays) {
         hash.u32(0x41445031u);  // ADP1 identifies the adaptive schedule and convergence rule.
+
         if (!legacy || legacy->split_visibility) {
             hash.u32(0x56495331u);  // VIS1 separates visibility-only continuation.
         }
+
         if (!legacy || legacy->sobol) {
             hash.u32(0x534f4231u);  // SOB1 identifies the progressive Sobol sequence.
         }
     }
+
     if (legacy ? legacy->nearby_lights : settings.adaptive_rays) {
         hash.u32(0x4e4d4c31u);  // NML1 identifies the probe-local mesh emitter mixture.
     }
+
     hash.u32(settings.bounces);
     hash.u32(settings.seed);
     hash.u32(0x454d4131u);  // EMA1 identifies per-triangle baked emission.
@@ -500,6 +550,7 @@ std::uint64_t probe_bake_settings_hash(
     hash.f32(settings.min_inside_fraction);
     hash.u32(settings.relocation_iterations);
     hash.f32(settings.relocation_max_fraction);
+
     return hash.value;
 }
 }  // namespace openrac::lighting

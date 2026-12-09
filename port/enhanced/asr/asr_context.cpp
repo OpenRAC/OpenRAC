@@ -50,6 +50,7 @@ arm::FfxmSurfaceFormat surface_format(VkFormat format) {
 // Describes a borrowed renderer image; the output is drawn by ASR's fragment passes.
 arm::FfxmResource resource(const vkgl::NativeImage& image, bool write) {
     arm::FfxmResourceDescription description{};
+
     description.type = arm::FFXM_RESOURCE_TYPE_TEXTURE2D;
     description.format = surface_format(image.format);
     description.width = image.width;
@@ -76,8 +77,10 @@ bool preferred() {
     if (const auto chosen = env::value(env::Var::TemporalUpscaler)) {
         return *chosen == "asr";
     }
+
     // Qualcomm's Adreno (phones, Snapdragon X laptops): measured faster there than FSR 3.1.
     constexpr std::uint32_t kQualcomm = 0x5143;
+
     return vkgl::vendor_id() == kQualcomm;
 }
 
@@ -91,6 +94,7 @@ namespace {
 // 830 but leave a fine checker on edges and in the sky. OPENRAC_ASR_QUALITY picks another.
 std::string_view quality_name() {
     const auto chosen = env::value(env::Var::AsrQuality);
+
     return chosen ? *chosen : "quality";
 }
 
@@ -98,9 +102,11 @@ arm::FfxmFsr2ShaderQualityMode shader_quality(std::string_view name) {
     if (name == "balanced") {
         return arm::FFXM_FSR2_SHADER_QUALITY_MODE_BALANCED;
     }
+
     if (name == "performance") {
         return arm::FFXM_FSR2_SHADER_QUALITY_MODE_PERFORMANCE;
     }
+
     return arm::FFXM_FSR2_SHADER_QUALITY_MODE_QUALITY;
 }
 }  // namespace
@@ -116,8 +122,10 @@ struct AsrContext::State {
 
     bool create(const vkgl::NativeDevice& device, std::string& error) {
         arm::VkDeviceContext native{device.device, device.physical, device.device_proc};
+
         scratch.resize(arm::ffxmGetScratchMemorySizeVK(device.physical, 1));
         arm::FfxmFsr2ContextDescription description{};
+
         description.qualityMode = shader_quality(quality);
         description.flags = arm::FFXM_FSR2_ENABLE_DEPTH_INVERTED;
         description.maxRenderSize =
@@ -167,6 +175,7 @@ struct AsrContext::State {
         }
 
         arm::FfxmFsr2DispatchDescription description{};
+
         description.commandList = arm::ffxmGetCommandListVK(command);
         description.color = resource(images[0], false);
         description.depth = resource(images[1], false);
@@ -187,6 +196,7 @@ struct AsrContext::State {
         description.cameraFar = frame.near_plane;
         description.cameraFovAngleVertical = frame.vertical_fov;
         description.viewSpaceToMetersFactor = 1;
+
         return arm::ffxmFsr2ContextDispatch(&context, &description);
     }
 };
@@ -218,6 +228,7 @@ bool AsrContext::configure(
     }
 
     const std::string_view quality = quality_name();
+
     if (m_state->live && m_state->render_size == render_size
         && m_state->display_size == display_size && m_state->quality == quality) {
         return true;
@@ -234,6 +245,7 @@ bool AsrContext::configure(
     }
 
     log::info("Arm ASR temporal upscaling: {} shaders, FP16", quality);
+
     return true;
 }
 
@@ -259,6 +271,7 @@ bool AsrContext::dispatch(
          {textures.output_colour, true, "reconstructed colour"}}
     };
     arm::FfxmErrorCode result = arm::FFXM_OK;
+
     // The renderer lends the command buffer and images only for this synchronous dispatch.
     const bool recorded = vkgl::temporal_compute(
         "ASR temporal reconstruction",

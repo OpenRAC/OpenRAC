@@ -67,6 +67,7 @@ Result<std::string> automatic_plan(
     try {
         const auto data = fields(inspection);
         const auto manifest = bake_json::document(options.level_directory / "manifest.json");
+
         const auto coarse = pipeline::parsed(
             "{\"game_version\":" + coordinator_string(data.at("game_version"))
             + ",\"level\":" + data.at("level") + ",\"origin\":" + vector(data.at("probe_origin"))
@@ -93,6 +94,7 @@ Result<std::string> automatic_plan(
             options.level_directory / "bake-inputs/gameplay.bin", options.level_overrides
         );
         const auto whitelist = profiles / manifest["game"].string() / "moby-seeds.json";
+
         bake_json::Object request{
             {"coarse", coarse},
             {"emission", bake_json::object_value(emission)},

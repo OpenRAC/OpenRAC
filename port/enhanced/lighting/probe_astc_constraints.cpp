@@ -106,6 +106,7 @@ std::optional<Equation> integer_move(
 
         for (unsigned column = 0; column < width; ++column) {
             const double value = basis[column] * scale;
+
             action[column] = static_cast<int>(std::round(value));
             integer = integer && std::abs(value - action[column]) < 1e-6;
         }
@@ -172,6 +173,7 @@ const std::vector<AstcWeightMove>& AstcInterpolation::moves(const decimation_inf
         }
 
         std::array<double, 64> basis{};
+
         basis[free] = 1;
 
         for (unsigned row = 0; row < pivots.size(); ++row) {

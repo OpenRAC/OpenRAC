@@ -38,6 +38,7 @@ std::string optional_text(const std::optional<std::string>& value) {
 // Marker records retain supported floor and piston travel evidence without introducing bake geometry.
 std::string marker_json(const Marker& marker) {
     std::ostringstream out;
+
     out << std::setprecision(17) << "{\"index\":" << marker.index
         << ",\"class\":" << marker.class_id << ",\"name\":" << coordinator_string(marker.name)
         << ",\"kind\":" << coordinator_string(marker.kind)
@@ -73,6 +74,7 @@ std::string marker_json(const Marker& marker) {
 
     // Multiple bands mean the airborne item did not create one tall floor-to-item column.
     out << "],\"split_airborne_column\":" << (marker.bands.size() > 1 ? "true" : "false") << '}';
+
     return out.str();
 }
 
@@ -120,12 +122,14 @@ std::int64_t resident_bytes(const State& state, std::int64_t capacity) {
 
     // Two border texels surround each map; packed maps use 12 bytes per texel plus 8 per probe.
     const auto side = static_cast<std::int64_t>(resolution) + 2;
+
     return capacity * (12 * side * side + 8);
 }
 }  // namespace
 
 std::string describe_plan(const State& state) {
     std::ostringstream out;
+
     out << std::setprecision(17) << "{\"level\":" << state.level
         << ",\"game_version\":" << coordinator_string(state.game_version)
         << ",\"source\":\"authored environment transitions (lighting bit 0) and whitelisted "
@@ -159,6 +163,7 @@ std::string describe_plan(const State& state) {
         const auto& region = state.regions[index];
         const auto& box = state.final_boxes[index];
         const auto count = grid_count(box);
+
         // Each atlas row allocates capacity in groups of 64 probes.
         capacity += ((count + 63) / 64) * 64;
         out << "{\"bounds\":" << sequence_json(region.bounds)
@@ -171,6 +176,7 @@ std::string describe_plan(const State& state) {
     const auto repartition = repartition_json(state);
 
     const auto bytes = resident_bytes(state, capacity);
+
     out << "],\"skipped\":" << records_json(state.skipped)
         << ",\"geometry_coverage\":" << records_json(state.coverage)
         << ",\"region_compaction\":" << metrics_json(state.compaction)
@@ -180,6 +186,7 @@ std::string describe_plan(const State& state) {
         << ",\"geometry_sha256\":" << optional_text(state.geometry_hash)
         << ",\"note\":\"Light-bank IDs are seed evidence; bake transport uses the sparse bake "
            "lighting inputs.\"}";
+
     return out.str();
 }
 }  // namespace openrac::lighting::region_plan

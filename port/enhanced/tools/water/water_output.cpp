@@ -82,6 +82,7 @@ void write_fields(
     // Metadata order retains the original body numbering.
     for (const auto& body : bodies) {
         auto metadata = body.metadata;
+
         metadata[3][3] = static_cast<double>(offset);
 
         // Each body keeps the existing five-texel metadata layout.

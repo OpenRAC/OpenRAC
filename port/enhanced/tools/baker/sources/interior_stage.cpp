@@ -32,6 +32,7 @@ void validate_identity(const json::Value& data) {
     // Level IDs span 0-18 (RAC1), 0-30 (RAC2) or 0-53 (RAC3) and the source identity is a
     // 64-character SHA-256 digest.
     const auto& game = data["game"].string();
+
     if (!bake_identity_supported(game) || data["level"].number(-1) < 0
         || data["level"].number() > highest_level(game.substr(0, game.find('-')))
         || data["source_sha256"].string().size() != 64) {
@@ -77,6 +78,7 @@ std::vector<in::Transition> read_transitions(const json::Value& data) {
         }
 
         in::Transition transition{};
+
         transition.id = static_cast<unsigned>(row["id"].number());
 
         // Copy the authored row-vector matrix without transposing it.
@@ -120,6 +122,7 @@ void write_transitions(std::ostream& out, const std::vector<in::Transition>& tra
         write_separator(out, i);
 
         const auto& transition = transitions[i];
+
         out << "{\"id\":" << transition.id << ",\"corners\":[";
 
         // Unit-box corner bits select the three signed coordinates of its eight corners.
@@ -154,6 +157,7 @@ void write_cells(std::ostream& out, const in::Result& result) {
         write_separator(out, i);
 
         const auto& cell = result.cells[i];
+
         out << '[' << cell.position[0] << ',' << cell.position[1] << ',' << cell.position[2] << ','
             << cell.component << ',' << cell.sky << ']';
     }
@@ -164,6 +168,7 @@ void write_walkable_edges(std::ostream& out, const in::Result& result) {
     // Keep the inference result's stable record order.
     for (unsigned i = 0; i < result.walkable_edges.size(); ++i) {
         const auto edge = result.walkable_edges[i];
+
         write_separator(out, i);
         out << '[' << edge[0] << ',' << edge[1] << ']';
     }
@@ -176,6 +181,7 @@ void write_regions(std::ostream& out, const in::Result& result) {
         write_separator(out, i);
 
         const auto& region = result.regions[i];
+
         out << "{\"id\":" << i << ",\"count\":" << region.cells.size() << ",\"sky\":" << region.sky
             << ",\"labels\":[";
 
@@ -197,6 +203,7 @@ void write_seeds(std::ostream& out, const in::Result& result) {
         write_separator(out, i);
 
         const auto& seed = result.seeds[i];
+
         out << "{\"transition\":" << seed.transition << ",\"side\":" << seed.side
             << ",\"label\":" << seed.label << ",\"cell\":" << seed.cell << ",\"target\":";
         write_point(out, seed.target);
@@ -209,6 +216,7 @@ std::string describe_report(
     const InteriorInput& input, const in::Settings& settings, const in::Result& result
 ) {
     std::ostringstream out;
+
     out << std::setprecision(8);
     out << "{\"format\":1,\"game\":\"" << input.game << "\",\"level\":" << input.level
         << ",\"source_sha256\":\"" << input.source_sha256 << "\",\"spacing\":" << settings.spacing
@@ -233,12 +241,15 @@ std::string describe_report(
     write_regions(out, result);
     out << "],\"seeds\":[";
     write_seeds(out, result);
+
     if (!result.source_cell_labels.empty()) {
         out << "],\"authored_cell_labels\":[";
         const char* separator = "";
+
         for (const unsigned label : result.source_cell_labels) {
             out << separator;
             separator = ",";
+
             if (label == in::kUnreachedSourceCell) {
                 out << "null";
             } else if (label == in::kConflictingSourceCell) {
@@ -248,7 +259,9 @@ std::string describe_report(
             }
         }
     }
+
     out << "]}\n";
+
     return out.str();
 }
 
@@ -258,6 +271,7 @@ std::string interior_stage_profile() {
     const in::Settings settings;
     // Bump this revision when inference changes independently of GI transport or binary rebuilds.
     constexpr unsigned kInferenceRevision = 3;
+
     return std::format(
         "{{\"revision\":{},\"spacing\":{},\"height\":{},\"radius\":{},\"step\":{},"
         "\"slope_cosine\":{},\"sky_distance\":{},\"max_cells\":{}}}",
@@ -304,9 +318,11 @@ Result<void> infer_interior_file(
         const auto triangles = read_triangles(data);
         const auto transitions = read_transitions(data);
         in::Settings settings;
+
         settings.spacing = spacing;
         const auto result = in::infer(triangles, transitions, settings);
         InteriorInput input_record;
+
         input_record.game = data["game"].string();
         input_record.level = static_cast<int>(data["level"].number());
         input_record.source_sha256 = data["source_sha256"].string();

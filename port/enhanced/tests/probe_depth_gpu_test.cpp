@@ -90,20 +90,26 @@ lighting::Float2 source_moments(std::size_t probe, unsigned x, unsigned y, float
 // Includes open, constant-depth and mixed-depth tiles to exercise zero ranges and total variance.
 lighting::ProbeVolume source_volume() {
     lighting::ProbeGrid grid;
+
     grid.max_distance = 32;
     grid.dimensions = {5, 4, 8};  // 160 tiles cross both file and widened runtime row boundaries.
     auto volume = lighting::ProbeVolume::allocate(grid);
+
     for (std::size_t p = 0; p < volume.probes.size(); ++p) {
         volume.probes[p].valid = true;
+
         for (unsigned y = 1; y <= 6; ++y) {
             for (unsigned x = 1; x <= 6; ++x) {
                 const auto at = p * 64 + static_cast<std::size_t>(y) * 8 + x;
+
                 volume.distance_moments[at] = source_moments(p, x, y, grid.max_distance);
                 volume.irradiance[at] = {1, 1, 1};
             }
         }
     }
+
     lighting::update_probe_gutters(volume);
+
     return volume;
 }
 
@@ -122,33 +128,42 @@ lighting::Float2 reference(
     const std::array<float, 4> weights{(1 - u) * (1 - v), u * (1 - v), (1 - u) * v, u * v};
     std::array<lighting::Float2, 4> samples{};
     float mean = 0;
+
     for (unsigned i = 0; i < samples.size(); ++i) {
         const unsigned p = lighting::compression::gutter_source((y + i / 2) * 8 + x + i % 2);
+
         const auto at =
             (probe / lighting::kProbeAtlasTilesX * 8 + p / 8) * lighting::kProbeAtlasTilesX * 8
             + probe % lighting::kProbeAtlasTilesX * 8 + p % 8;
         samples[i] = codes[at];
         mean += weights[i] * samples[i][0];
     }
+
     const auto ranges = lighting::probe_depth_parameters(volume, probe);
     float between = 0, within = 0;
+
     for (unsigned i = 0; i < samples.size(); ++i) {
         const float delta = samples[i][0] - mean;
+
         between += weights[i] * delta * delta;
         const float world_mean = ranges[0] + ranges[1] * samples[i][0];
         const float spread = ranges[2] * samples[i][1];
+
         within += weights[i]
                   * std::min(spread * spread, std::max(0.f, world_mean * (ranges[3] - world_mean)));
     }
+
     return {ranges[0] + ranges[1] * mean, ranges[1] * ranges[1] * between + within};
 }
 
 // Recovers an exact float from four little-endian render-target bytes without alignment assumptions.
 float read_float(std::span<const std::uint8_t> pixels, std::size_t offset) {
     std::uint32_t bits = 0;
+
     for (unsigned byte = 0; byte < sizeof(float); ++byte) {
         bits |= std::uint32_t(pixels[offset + byte]) << (byte * 8);
     }
+
     return std::bit_cast<float>(bits);
 }
 
@@ -174,17 +189,21 @@ void check_pixels(
 ) {
     for (unsigned pixel = 0; pixel < kSide * kSide; ++pixel) {
         const unsigned x = pixel % kSide, y = pixel / kSide;
+
         auto expected = reference(
             volume,
             codes,
             probe,
             {static_cast<float>(x) / (kSide - 1), static_cast<float>(y) / (kSide - 1)}
         );
+
         // A receiver at zero distance is before every fixture mean, so variance is unused.
         if (front_guard) {
             expected[1] = 0;
         }
+
         const auto offset = pixel * 2 * 4;
+
         check_moments(pixels.subspan(offset, 8), expected);
     }
 }
@@ -197,10 +216,12 @@ void draw_and_check(
     bool front_guard = false
 ) {
     glUniform1f(fixture.shader.uniform("fixture_distance"), front_guard ? 0.f : 1e30f);
+
     for (unsigned probe = 0; probe < volume.probes.size(); ++probe) {
         glUniform1i(fixture.shader.uniform("sample_probe"), static_cast<int>(probe));
         openrac::test::graph_draw(glDrawArrays, GL_TRIANGLES, 0, 3);
         std::vector<std::uint8_t> pixels(std::size_t{kSide} * 2 * kSide * 4);
+
         glReadPixels(0, 0, kSide * 2, kSide, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
         check_pixels(volume, codes, probe, pixels, front_guard);
     }
@@ -215,10 +236,13 @@ void prepare_manual_filter(
     constexpr std::array<unsigned, 3> kUnits{4, 30, 31};
     constexpr unsigned kTileSide = 8;
     std::vector<lighting::Float2> spread(codes.size());
+
     for (std::size_t p = 0; p < codes.size(); ++p) {
         spread[p] = {codes[p][1], 0};
     }
+
     glGenTextures(static_cast<GLsizei>(kUnits.size()), fixture.scalar_textures.data());
+
     for (unsigned i = 0; i < kUnits.size(); ++i) {
         glActiveTexture(GL_TEXTURE0 + kUnits[i]);
         glBindTexture(GL_TEXTURE_2D, fixture.scalar_textures[i]);
@@ -226,12 +250,14 @@ void prepare_manual_filter(
         const auto width = lighting::kProbeAtlasTilesX * (ranges ? 1 : kTileSide);
         const auto height = static_cast<unsigned>(volume.atlas_rows()) * (ranges ? 1 : kTileSide);
         const void* data = codes.data();
+
         // The spread texture's first channel must be independent of the mean texture.
         if (i == 1) {
             data = spread.data();
         } else if (ranges) {
             data = volume.gpu_plane(4).data();
         }
+
         glTexImage2D(
             GL_TEXTURE_2D,
             0,
@@ -246,6 +272,7 @@ void prepare_manual_filter(
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
     }
+
     // Independent scalar textures retain file width rather than the runtime's widened atlas.
     glUniform1i(fixture.shader.uniform("probe_tiles_x"), lighting::kProbeAtlasTilesX);
     glUniform1i(fixture.shader.uniform("probe_depth_mode"), 1);
@@ -254,10 +281,12 @@ void prepare_manual_filter(
 // Directly invokes the production shader helper, including its native or expanded format selection.
 void test_depth_sampler(lighting::ProbeDepthFormat format) {
     const auto source = source_volume();
+
     const auto encoded =
         lighting::encode_baked_probes(source, lighting::ProbeTextureFormat::R11G11B10, {}, format);
     // Distinct depth tiles must survive concurrent row writes.
     lighting::BakeThreadPool workers(3);
+
     CHECK(
         encoded
         == lighting::encode_baked_probes(
@@ -268,6 +297,7 @@ void test_depth_sampler(lighting::ProbeDepthFormat format) {
     const auto codes = lighting::decode_probe_depth(volume);
     Fixture fixture;
     std::string error;
+
     CHECK(fixture.probes.upload(volume, error));
     CHECK(error.empty());
     const std::string fragment =
@@ -296,11 +326,13 @@ int main() {
     try {
         test::GlContext context;
         std::string error;
+
         // A missing graphics surface skips the fixture rather than failing CPU-only CI.
         if (!context.open(error)) {
             std::printf("SKIP: %s\n", error.c_str());
             return test::kSkip;
         }
+
         test_depth_sampler(lighting::ProbeDepthFormat::Rg8);
         test_depth_sampler(lighting::ProbeDepthFormat::Rg16);
         return test::result();

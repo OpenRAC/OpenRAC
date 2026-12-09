@@ -73,15 +73,18 @@ struct ColourDecodeCache {
         if (tint == 1) {
             return untinted[byte];
         }
+
         const auto key = (std::uint64_t{std::bit_cast<std::uint32_t>(tint)} << 8) | byte;
         const auto index = ((key ^ (key >> 23)) * 0x9e3779b97f4a7c15ull) >> (64 - kTintedBits);
         auto& entry = tinted[index];
+
         if (!entry.occupied || entry.key != key) {
             entry =
                 {key,
                  linear_colour(std::clamp(static_cast<float>(byte) / 255 * tint, 0.f, 1.f)),
                  true};
         }
+
         return entry.value;
     }
 };
@@ -95,6 +98,7 @@ ColourDecodeCache& colour_cache() {
         for (std::size_t i = 0; i < cache.untinted.size(); ++i) {
             cache.untinted[i] = linear_colour(std::clamp(static_cast<float>(i) / 255, 0.f, 1.f));
         }
+
         cache.tinted.fill({});
         cache.rounding = rounding;
     }
@@ -119,6 +123,7 @@ std::array<float, 4> filtered_material(
         // Alpha remains linear while RGB follows the material colour path.
         for (unsigned c = 0; c < 3; ++c) {
             float f;
+
             if (decoded) {
                 f = decoded->sample(texture.rgba[tap.offset + c], options.texture_tint[c]);
             } else {
@@ -131,6 +136,7 @@ std::array<float, 4> filtered_material(
         }
 
         const float alpha = static_cast<float>(texture.rgba[tap.offset + 3]) / 255;
+
         filtered[3] += alpha * tap.weight;
     }
 
@@ -147,6 +153,7 @@ void tint_untextured(
     // Apply encoded tint before linear decoding on authored terrain.
     for (unsigned c = 0; c < 3; ++c) {
         const float f = std::clamp(options.texture_tint[c], 0.0f, 1.0f);
+
         value[c] = authored ? linear_colour(std::clamp(value[c] * authored_tint[c] * f, 0.f, 1.f))
                             : value[c] * linear_colour(f);
     }
@@ -169,6 +176,7 @@ namespace bake_detail {
 float material_opacity(const BakeScene& scene, const BakeTriangle& triangle, float u, float v) {
     const float modulation = triangle.multipliers[0][3] * (1 - u - v)
                              + triangle.multipliers[1][3] * u + triangle.multipliers[2][3] * v;
+
     if (triangle.texture < 0) {
         return std::clamp(modulation, 0.f, 1.f);
     }
@@ -179,6 +187,7 @@ float material_opacity(const BakeScene& scene, const BakeTriangle& triangle, flo
     // Coverage stays linear and skips colour decoding inside traversal.
     for (const auto& tap : texture_taps(texture, triangle, u, v)) {
         const float alpha = static_cast<float>(texture.rgba[tap.offset + 3]) / 255;
+
         filtered += alpha * tap.weight;
     }
 
@@ -197,8 +206,10 @@ Float3 sample_bake_environment(
 
     direction = bake_detail::unit(direction);
     float longitude = std::atan2(direction[0], direction[1]) / (2 * bake_detail::kPi);
+
     longitude -= std::floor(longitude);
     const float x = longitude * static_cast<float>(scene.sky_width) - 0.5f;
+
     const float y = std::clamp(
         std::acos(std::clamp(direction[2], -1.0f, 1.0f)) / bake_detail::kPi
                 * static_cast<float>(scene.sky_height)
@@ -280,6 +291,7 @@ std::array<float, 4> bake_material(
     // Combine filtered texels with interpolated vertex modulation.
     for (unsigned c = 0; c < 4; ++c) {
         const float product = value[c] * filtered[c];
+
         value[c] = product;
 
         // Authored tint is applied before the final decode.
@@ -290,6 +302,7 @@ std::array<float, 4> bake_material(
     }
 
     scale_material(value, triangle.diffuse_scale);
+
     return value;
 }
 
@@ -297,7 +310,9 @@ Float3 bake_emission(const BakeScene& scene, const BakeTriangle& triangle, float
     if (triangle.mesh_emission) {
         return triangle.emission;
     }
+
     BakeTriangle emission_material{};
+
     emission_material.diffuse = {1, 1, 1};
     emission_material.texture = triangle.emission_texture;
     emission_material.uv = triangle.uv;
@@ -313,14 +328,18 @@ Float3 bake_emission(const BakeScene& scene, const BakeTriangle& triangle, float
     }
 
     auto radiance = bake_material(scene, emission_material, u, v, {tint});
+
     if (triangle.emission_contrast > 1) {
         const float luminance = radiance[0] * .2126f + radiance[1] * .7152f + radiance[2] * .0722f;
+
         const float gain =
             std::pow(std::max(luminance, 0.f) / .18f, triangle.emission_contrast - 1);
+
         for (unsigned c = 0; c < 3; ++c) {
             radiance[c] *= gain;
         }
     }
+
     return {
         triangle.emission[0] * radiance[0],
         triangle.emission[1] * radiance[1],
@@ -343,19 +362,24 @@ EmissionIntegral integrate_bake_emission(
     const bool constant = triangle.mesh_emission
                           || (triangle.emission_texture < 0 && !triangle.emission_vertex_colour);
     const auto constant_rgb = constant ? bake_emission(scene, triangle, 0, 0) : Float3{};
+
     if (constant && !masked) {
         return {constant_rgb, 1};
     }
 
     float footprint = 0;
+
     for (const int index : {triangle.emission_texture, masked ? triangle.texture : -1}) {
         if (index < 0) {
             continue;
         }
+
         const auto& texture = scene.textures.at(static_cast<std::size_t>(index));
+
         for (unsigned edge = 0; edge < 3; ++edge) {
             const auto& a = triangle.uv[edge];
             const auto& b = triangle.uv[(edge + 1) % 3];
+
             footprint = std::max(
                 {footprint,
                  std::abs(a[0] - b[0]) * static_cast<float>(texture.width),
@@ -371,30 +395,39 @@ EmissionIntegral integrate_bake_emission(
     constexpr Float2 offsets[] = {{1.f / 6, 1.f / 6}, {2.f / 3, 1.f / 6}, {1.f / 6, 2.f / 3}};
     std::array<double, 3> sum{};
     unsigned accepted = 0;
+
     const auto sample = [&](float u, float v) {
         if (masked && material_opacity(scene, triangle, u, v) < triangle.alpha_cutoff) {
             return;
         }
+
         const auto value = constant ? constant_rgb : bake_emission(scene, triangle, u, v);
+
         for (std::size_t c = 0; c < sum.size(); ++c) {
             sum[c] += value[c];
         }
+
         ++accepted;
     };
+
     for (unsigned y = 0; y < divisions; ++y) {
         for (unsigned x = 0; x < divisions - y; ++x) {
             const auto u = static_cast<float>(x), v = static_cast<float>(y);
+
             for (const auto offset : offsets) {
                 sample((u + offset[0]) * scale, (v + offset[1]) * scale);
+
                 if (x + y + 1 < divisions) {
                     sample((u + 1 - offset[0]) * scale, (v + 1 - offset[1]) * scale);
                 }
             }
         }
     }
+
     if (accepted == 0) {
         return {};
     }
+
     return {
         {static_cast<float>(sum[0] / accepted),
          static_cast<float>(sum[1] / accepted),
@@ -409,20 +442,25 @@ std::optional<Float3> average_bake_emission(
     if (!triangle.average_emission_for_bake) {
         return std::nullopt;
     }
+
     if (triangle.emission_texture < 0 && !triangle.emission_vertex_colour) {
         return bake_emission(scene, triangle, 0, 0);
     }
+
     if (triangle.emission_uses_cutout && triangle.texture < 0 && triangle.alpha_cutoff > 0) {
         const auto accepted = [&](const auto& tint) {
             return tint[3] >= triangle.alpha_cutoff;
         };
+
         // Untextured ray hits retain their original coverage. Keep point sampling at a partial mask.
         if (std::any_of(triangle.multipliers.begin(), triangle.multipliers.end(), accepted)
             && !std::all_of(triangle.multipliers.begin(), triangle.multipliers.end(), accepted)) {
             return std::nullopt;
         }
     }
+
     const auto integrated = integrate_bake_emission(scene, triangle, known_opaque);
+
     return integrated.coverage > 0 ? std::optional(integrated.average) : std::nullopt;
 }
 }  // namespace bake_detail

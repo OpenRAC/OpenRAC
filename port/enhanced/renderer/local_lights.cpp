@@ -32,6 +32,7 @@ const std::string& local_light_shader_source() {
         result.insert(result.find("// Default local lights"), lighting::shaders::local_lights_glsl);
         return result;
     }();
+
     return source;
 }
 
@@ -81,6 +82,7 @@ Result<void> LocalLights::set_lights(std::span<const LocalLight> lights) {
 
     m_pending.assign(lights.begin(), lights.end());
     ++m_revision;
+
     return {};
 }
 
@@ -149,6 +151,7 @@ Result<void> LocalLights::set_attached_lights(std::span<const LocalLight> lights
 
     m_attached.assign(lights.begin(), lights.end());
     ++m_revision;
+
     return {};
 }
 
@@ -167,6 +170,7 @@ bool LocalLights::capture_edits(bool new_frame, std::vector<LocalLight>& pending
     pending = m_pending;
     pending.insert(pending.end(), m_attached.begin(), m_attached.end());
     m_uploaded_revision = m_revision;
+
     return true;
 }
 
@@ -185,6 +189,7 @@ void LocalLights::prepare(
 
     const bool emitters_changed =
         !std::equal(emitters.begin(), emitters.end(), m_emitters.begin(), m_emitters.end());
+
     if (!new_frame && game == m_game && !emitters_changed) {
         return;
     }
@@ -202,9 +207,11 @@ void LocalLights::prepare(
 
     std::vector<LocalLight> pending;
     const bool edited = capture_edits(new_frame, pending);
+
     if (emitters_changed) {
         m_emitters.assign(emitters.begin(), emitters.end());
     }
+
     upload_records(game, pending, edited, emitters_changed);
     m_count = unsigned(m_records.size());
     stats::gauge("local lights", double(m_count));
@@ -233,9 +240,11 @@ void LocalLights::upload_records(
     const auto emitter_offset = original.size() + m_authored_count;
     const auto count = emitter_offset + emitter_count;
     const bool replace = authored_changed || count != m_records.size();
+
     const bool game_changed =
         replace || !std::equal(original.begin(), original.end(), m_records.begin());
     m_records.resize(count);
+
     if (game_changed) {
         std::copy(original.begin(), original.end(), m_records.begin());
     }
@@ -243,14 +252,17 @@ void LocalLights::upload_records(
     for (std::size_t i = 0; i < authored.size(); ++i) {
         m_records[original.size() + i] = pack_light(authored[i]);
     }
+
     if (replace || emitters_changed) {
         for (std::size_t i = 0; i < emitter_count; ++i) {
             const auto& emitter = m_emitters[i];
+
             m_records[emitter_offset + i] = pack_light(
                 {.position = emitter.position, .colour = emitter.radiance, .range = emitter.range}
             );
         }
     }
+
     if (replace) {
         glBufferData(
             wgl::GL_TEXTURE_BUFFER,
@@ -265,6 +277,7 @@ void LocalLights::upload_records(
     if (game_changed) {
         glBufferSubData(wgl::GL_TEXTURE_BUFFER, 0, sizeof(original), original.data());
     }
+
     if (emitters_changed && emitter_count != 0) {
         glBufferSubData(
             wgl::GL_TEXTURE_BUFFER,
@@ -291,6 +304,7 @@ bool LocalLights::prepare_culling(int width, int height) {
     const auto x = unsigned((width + 15) / 16), y = unsigned((height + 15) / 16);
     const auto words = std::size_t(x) * y * ((m_count + 31) / 32) * 2;
     GLint limit = 0;
+
     glGetIntegerv(GL_MAX_TEXTURE_BUFFER_SIZE, &limit);
 
     if (words > std::size_t(limit)) {
@@ -324,6 +338,7 @@ bool LocalLights::dispatch(
     }
 
     const auto x = unsigned((width + 15) / 16), y = unsigned((height + 15) / 16);
+
     glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 11, m_buffers[1]);
     m_cull.use();
     m_clip = renderer::multiply(camera.projection, camera.view);
@@ -338,6 +353,7 @@ bool LocalLights::dispatch(
     glBindTexture(wgl::GL_TEXTURE_BUFFER, m_textures[0]);
     const std::array<ComputeOutput, 1> outputs{{{m_buffers[1], m_mask_words * sizeof(unsigned)}}};
     std::string error;
+
     // The output is complete for opaque and transparent receivers; light-table and depth reads are captured.
     if (!run_compute_graph(
             "Forward+ light culling",
@@ -351,12 +367,14 @@ bool LocalLights::dispatch(
         log::warn("Forward+ graph unavailable, using all local lights: {}", error);
         return false;
     }
+
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, 0);
     m_width = width;
     m_height = height;
     m_ready = true;
     stats::gauge("local light masks bytes", double(m_mask_words * sizeof(unsigned)));
+
     return true;
 }
 
@@ -369,6 +387,7 @@ void LocalLights::bind(
 
     ensure_buffers();
     std::array<int, 4> viewport{};
+
     glGetIntegerv(GL_VIEWPORT, viewport.data());
     const bool tiled = m_ready && !reference && camera
                        && viewport == std::array<int, 4>{0, 0, m_width, m_height}
@@ -376,6 +395,7 @@ void LocalLights::bind(
     glUniform1i(shader.uniform("forward_count"), m_enabled ? int(m_count) : 0);
     glUniform1i(shader.uniform("forward_tiled"), tiled ? 1 : 0);
     GLint samples = 1;
+
     glGetIntegerv(GL_SAMPLES, &samples);
     // Resolved depth may omit a surface covered only by other MSAA samples.
     glUniform1i(shader.uniform("forward_transparent"), depth_matched && samples <= 1 ? 0 : 1);
@@ -413,6 +433,7 @@ void LocalLights::release() {
     m_frame = ~std::uint64_t{0};
     m_uploaded_revision = ~std::uint64_t{0};
     std::lock_guard lock(m_mutex);
+
     m_pending.clear();
     m_attached.clear();
     ++m_revision;

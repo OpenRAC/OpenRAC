@@ -37,6 +37,7 @@ ProbeSphereCulling::~ProbeSphereCulling() {
 
 bool ProbeSphereCulling::prepare(std::span<const ProbeSphere> spheres, std::string& error) {
     GLint bindings = 0;
+
     glGetIntegerv(GL_MAX_SHADER_STORAGE_BUFFER_BINDINGS, &bindings);
 
     // The native indirect path and its three storage bindings are Vulkan-only.
@@ -65,6 +66,7 @@ bool ProbeSphereCulling::prepare(std::span<const ProbeSphere> spheres, std::stri
     }
 
     m_count = static_cast<unsigned>(spheres.size());
+
     // A failed allocation must leave an actionable fallback message.
     if (glGetError() != GL_NO_ERROR) {
         error = "cannot allocate resident probe sphere buffers";
@@ -90,6 +92,7 @@ void ProbeSphereCulling::dispatch(
 
     m_shader.use();
     const auto clip = renderer::multiply(camera.projection, camera.view);
+
     glUniformMatrix4fv(m_shader.uniform("world_to_clip"), 1, GL_FALSE, clip.data());
     glUniform3f(
         m_shader.uniform("camera_position"),
@@ -103,6 +106,7 @@ void ProbeSphereCulling::dispatch(
 
     for (unsigned slot = 0; slot < slots.size(); ++slot) {
         const auto suffix = "[" + std::to_string(slot) + "]";
+
         glUniform1i(m_shader.uniform(("cpu_regions" + suffix).c_str()), slots[slot].region);
         glUniform1f(m_shader.uniform(("cpu_weights" + suffix).c_str()), slots[slot].weight);
     }
@@ -112,6 +116,7 @@ void ProbeSphereCulling::dispatch(
         glDispatchCompute(1, 1, 1);
         glMemoryBarrier(GL_SHADER_STORAGE_BARRIER_BIT);
         glUniform1i(m_shader.uniform("reset_command"), 0);
+
         if (source_count != 0) {
             glDispatchCompute((source_count + kWorkgroupSize - 1) / kWorkgroupSize, 1, 1);
         }
@@ -120,16 +125,20 @@ void ProbeSphereCulling::dispatch(
     if (is_vulkan()) {
         namespace graph = renderer::graph;
         vkgl::GraphExecution execution;
+
         const auto source =
             execution.read_buffer("probe sphere source", m_buffers[0], graph::Stage::ComputeShader);
         const auto output = execution.import_buffer("probe sphere vertices", m_buffers[1]);
         const auto arguments = execution.import_buffer("probe sphere arguments", m_buffers[2]);
+
         if (!source || !output || !arguments) {
             throw std::runtime_error("cannot import probe sphere compute buffers");
         }
+
         const auto vertex_bytes = std::uint64_t{m_count} * sizeof(ProbeSphere);
         constexpr auto argument_bytes = (kCommandWords + kRegionCapacity) * sizeof(unsigned);
         auto pass = execution.make_pass("probe sphere compaction");
+
         pass.buffers.push_back(*source);
         pass.buffers.push_back(
             {*output,
@@ -145,29 +154,37 @@ void ProbeSphereCulling::dispatch(
         const auto inputs = execution.capture_compute_reads(
             pass, gpu_selection ? vkgl::ComputeInputs::All : vkgl::ComputeInputs::UniformBlocks
         );
+
         if (!inputs) {
             throw std::runtime_error(inputs.error().message);
         }
+
         auto consumers = execution.make_pass("probe sphere draw inputs");
+
         graph::shader_read_export(
             consumers,
             pass,
             graph::Stage::VertexShader | graph::Stage::FragmentShader | graph::Stage::ComputeShader
         );
+
         for (auto& use : consumers.buffers) {
             if (use.buffer == *output) {
                 use.state.stages = use.state.stages | graph::Stage::VertexInput;
             }
+
             if (use.buffer == *arguments) {
                 use.state.stages = use.state.stages | graph::Stage::DrawIndirect;
             }
         }
+
         execution.add_pass(std::move(pass));
         execution.add_pass(std::move(consumers));
         const auto result = execution.run([&](unsigned) { compact(); });
+
         if (!result) {
             throw std::runtime_error(result.error().message);
         }
+
         return;
     }
 #endif

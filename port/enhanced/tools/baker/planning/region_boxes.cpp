@@ -49,6 +49,7 @@ int nearest_integer(double value) {
     const double fraction = value - lower;
     // Python round() selects an even endpoint at exact half-integer ties.
     const bool upper = fraction > .5 || (fraction == .5 && std::fmod(lower, 2) != 0);
+
     return checked_integer(lower + static_cast<int>(upper));
 }
 
@@ -77,6 +78,7 @@ Box lattice_box(const Bounds& bounds, const CoveragePoint& spacing) {
     // Both corners must lie on the same local lattice.
     for (unsigned index = 0; index < box.size(); ++index) {
         const double value = bounds[index] / spacing[index % 3];
+
         box[index] = nearest_integer(value);
 
         // Off-lattice input would change the exact occupied-cell union.
@@ -97,6 +99,7 @@ Box native_box(const Bounds& bounds, const CoveragePoint& spacing) {
         const float origin = std::floor(static_cast<float>(bounds[axis]) / step) * step;
         const float end = std::ceil(static_cast<float>(bounds[axis + 3]) / step) * step;
         const double cells = std::ceil((static_cast<double>(end) - origin) / step);
+
         box[axis] = nearest_integer(static_cast<double>(origin) / step);
         box[axis + 3] = box[axis] + checked_integer(cells);
     }
@@ -134,6 +137,7 @@ std::vector<Cell> box_cells(const Box& box) {
     }
 
     std::vector<Cell> result;
+
     result.reserve(static_cast<std::size_t>(cells));
 
     // X-major traversal preserves the reference tie order.
@@ -175,6 +179,7 @@ std::vector<Bounds> split_bounds(const Bounds& bounds, const Settings& settings)
     const double middle = bounds[axis] + half * settings.spacing[axis];
     Bounds left = bounds;
     Bounds right = bounds;
+
     left[axis + 3] = middle + settings.spacing[axis];
     right[axis] = middle - settings.spacing[axis];
     auto result = split_bounds(left, settings);
@@ -186,6 +191,7 @@ std::vector<Bounds> split_bounds(const Bounds& bounds, const Settings& settings)
     }
 
     result.insert(result.end(), tail.begin(), tail.end());
+
     return result;
 }
 
@@ -210,6 +216,7 @@ std::map<Cell, int> contributor_counts(std::span<const Box> boxes) {
 
 std::int64_t blend_cell_cost(int contributors) {
     const std::int64_t excess = std::max(0, contributors - 2);
+
     return (contributors > 2 ? 32 : 0) + 8 * excess * excess + std::max(0, contributors - 1);
 }
 
@@ -231,6 +238,7 @@ Metrics layout_metrics(std::span<const Box> boxes, unsigned budget) {
     // Penalise three-way overlap more strongly than ordinary two-grid blends.
     for (const auto& [cell, count] : contributor_counts(boxes)) {
         const std::int64_t excess = std::max(0, count - 2);
+
         result["score"] += blend_cell_cost(count);
         result["crowded_cells"] += count > 2;
         result["excess_squared"] += excess * excess;

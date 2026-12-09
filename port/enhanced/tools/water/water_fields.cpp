@@ -204,6 +204,7 @@ Texel cell(
     }
 
     absorb = std::max(absorb, outlet_absorption(p, input.outlets));
+
     return {encoded, shore[0], absorb, 0};
 }
 
@@ -246,6 +247,7 @@ Body bake_body(const Surface& surface, const Input& input) {
     Body body;
     const auto direction = tangent(surface);
     const auto& origin = raster.grid.origin;
+
     body.metadata =
         {Texel{origin[0], origin[1], origin[2], static_cast<double>(surface.source)},
          Texel{1, 0, 0, static_cast<double>(raster.grid.width)},
@@ -260,12 +262,14 @@ Body bake_body(const Surface& surface, const Input& input) {
     }
 
     hydraulics(body, surface, input);
+
     return body;
 }
 
 void hydraulics(Body& body, const Surface& surface, const Input& input) {
     const profiling::Zone timing("Water hydraulics");
     const auto& meta = body.metadata;
+
     const Grid grid{
         {meta[0][0], meta[0][1], meta[0][2]},
         static_cast<unsigned>(meta[1][3]),
@@ -284,6 +288,7 @@ void hydraulics(Body& body, const Surface& surface, const Input& input) {
     const double fallback = surface.flowing ? .45 : .9;
     const double x = surface.pond ? 0 : meta[4][0] * .8;
     const double y = surface.pond ? 0 : meta[4][1] * .8;
+
     body.hydraulics.reserve(body.cells.size());
 
     // Solver depth clamps independently of the stored optical depth.

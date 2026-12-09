@@ -22,6 +22,7 @@ void write_point(std::ostream& out, Float3 point) {
 // Count all misses and retain a bounded set of markers for the offline preview.
 void write_baked_coverage(std::ostream& report, const GiHintFit& fit, std::ostream& log) {
     const auto volume = decode_probes(bake_json::source_bytes(fit.asset));
+
     report << ",\"asset\":\"" << fit.asset.filename().string()
            << "\",\"probes\":" << volume.grid.probe_count() << ",\"samples\":" << fit.samples.size()
            << ",\"inferred_wall_samples\":" << fit.inferred_wall_samples << ",\"uncovered\":[";
@@ -31,15 +32,18 @@ void write_baked_coverage(std::ostream& report, const GiHintFit& fit, std::ostre
         const auto lit = sample_local_probes(volume, sample.position, sample.normal);
 
         const bool missing = !lit || lit->coverage <= 0 || lit->visibility <= 0;
+
         if (!missing) {
             continue;
         }
 
         ++missed;
+
         if (missed <= 256) {
             if (missed > 1) {
                 report << ',';
             }
+
             write_point(report, sample.position);
         }
     }
@@ -61,10 +65,12 @@ void report_gi_hints(
     }
 
     std::ostringstream report;
+
     report << std::setprecision(std::numeric_limits<float>::max_digits10) << "{\"hints\":[";
 
     for (std::size_t i = 0; i < fits.size(); ++i) {
         const auto& fit = fits[i];
+
         report << (i ? "," : "") << "{\"index\":" << i
                << ",\"request\":" << bake_json::json_text(fit.request);
         log << "GI coverage hint " << i + 1 << ": ";

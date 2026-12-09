@@ -43,6 +43,7 @@ Patch read_patch(const json::Value& document, double offshore_depth) {
     const auto side = document["size"].number();
     const auto cell = document["cell"].number();
     const auto& origin = document["origin"].items();
+
     // Eight cells are needed to leave an interior beyond the absorbing edges.
     if (!(side >= 8 && side <= kMaximumSide && std::floor(side) == side)
         || !(cell > 0 && std::isfinite(cell)) || origin.size() != 2 || !origin[0].is_number()
@@ -50,24 +51,32 @@ Patch read_patch(const json::Value& document, double offshore_depth) {
         || !std::isfinite(origin[1].number())) {
         throw std::runtime_error("invalid coastal wave grid");
     }
+
     const auto& banks = document["bank"].items();
     const auto& depths = document["depth"].items();
     const auto count = static_cast<std::size_t>(side * side);
+
     // Every cell must have one bank flag and one depth value.
     if (banks.size() != count || depths.size() != count) {
         throw std::runtime_error("incomplete coastal wave grid");
     }
+
     Patch patch{static_cast<unsigned>(side), cell, offshore_depth, {}};
+
     patch.depth.reserve(count);
+
     for (std::size_t i = 0; i < count; ++i) {
         const double depth = depths[i].is_null() ? offshore_depth : depths[i].number();
+
         // Unknown wet depths use the offshore medium, while bank cells are impermeable.
         if (banks[i].type() != json::Value::Type::Bool
             || (!banks[i].boolean() && !(depth > 0 && std::isfinite(depth)))) {
             throw std::runtime_error("invalid coastal wave depth or bank");
         }
+
         patch.depth.push_back(banks[i].boolean() ? 0. : depth);
     }
+
     return patch;
 }
 
@@ -76,20 +85,24 @@ Medium medium(double depth, double omega) {
     const double deep_k = omega * omega / kGravity;
     double low = 0.;
     double high = deep_k + std::sqrt(deep_k / depth);
+
     // Bisection is monotonic across shallow and deep regimes.
     for (int step = 0; step < 48; ++step) {
         const double k = (low + high) * .5;
+
         if (k * std::tanh(k * depth) < deep_k) {
             low = k;
         } else {
             high = k;
         }
     }
+
     const double k = (low + high) * .5;
     const double twice_kh = 2 * k * depth;
     const double phase_speed = omega / k;
     // Beyond kh=20 the finite-depth correction is negligible and sinh can be skipped.
     const double correction = twice_kh < 40 ? twice_kh / std::sinh(twice_kh) : 0.;
+
     return {k, .5 * phase_speed * phase_speed * (1 + correction)};
 }
 
@@ -108,36 +121,47 @@ struct System {
 // Eliminates the band in place. Positive damping regularizes the complex pivots.
 std::vector<Wave> solve(System system) {
     auto& result = system.forcing;
+
     for (std::size_t row = 0; row < result.size(); ++row) {
         const auto end = std::min(result.size(), row + system.bandwidth + 1);
         const Wave pivot = system.at(row, row);
+
         // Reject a singular or nonfinite system before dividing.
         if (!(std::abs(pivot) > 1e-14) || !std::isfinite(std::abs(pivot))) {
             throw std::runtime_error("unstable coastal wave system");
         }
+
         for (std::size_t target = row + 1; target < end; ++target) {
             const Wave factor = system.at(row, target) / pivot;
+
             // A zero coupling requires no elimination.
             if (factor == Wave{}) {
                 continue;
             }
+
             result[target] -= factor * result[row];
+
             for (std::size_t column = target; column < end; ++column) {
                 system.at(target, column) -= factor * system.at(row, column);
             }
         }
     }
+
     for (std::size_t row = result.size(); row-- > 0;) {
         const auto end = std::min(result.size(), row + system.bandwidth + 1);
+
         for (std::size_t column = row + 1; column < end; ++column) {
             result[row] -= system.at(row, column) * result[column];
         }
+
         result[row] /= system.at(row, row);
+
         // Refuse to publish a response with invalid amplitudes.
         if (!std::isfinite(std::abs(result[row]))) {
             throw std::runtime_error("nonfinite coastal wave response");
         }
     }
+
     return std::move(result);
 }
 
@@ -146,6 +170,7 @@ double fringe_position(unsigned side, std::size_t row) {
     const auto x = static_cast<unsigned>(row % side);
     const auto y = static_cast<unsigned>(row / side);
     const auto edge = std::min({x, y, side - 1 - x, side - 1 - y});
+
     return std::min(1., edge / std::max(2., side / 8.));
 }
 
@@ -160,14 +185,17 @@ void assemble_row(
     bool flat
 ) {
     const auto here = media[row];
+
     // Dry cells retain a zero wave and do not couple to water.
     if (here.flux == 0) {
         system.at(row, row) = 1.;
         return;
     }
+
     const int side = static_cast<int>(patch.side);
     const int x = static_cast<int>(row % patch.side);
     const int y = static_cast<int>(row / patch.side);
+
     const auto incident = [&](int px, int py) {
         return std::polar(
             1., offshore.k * patch.cell * (direction[0] * (px + .5) + direction[1] * (py + .5))
@@ -181,23 +209,29 @@ void assemble_row(
     // Approximate breaking losses in the shallow band without damping the flat reference.
     const double shallow_band = std::min(2.5, patch.offshore_depth);
     const double shallow = flat ? 0. : std::clamp(1. - patch.depth[row] / shallow_band, 0., 1.);
+
     diagonal = mass + loss + Wave(0., mass * .8 * shallow * shallow);
     system.forcing[row] = loss * incident(x, y);
     constexpr std::array<std::array<int, 2>, 4> kNeighbours{{{-1, 0}, {1, 0}, {0, -1}, {0, 1}}};
+
     for (const auto& offset : kNeighbours) {
         const int nx = x + offset[0];
         const int ny = y + offset[1];
+
         // Ghost cells continue the incoming plane wave beyond the absorbing fringe.
         if (nx < 0 || ny < 0 || nx >= side || ny >= side) {
             diagonal -= here.flux;
             system.forcing[row] -= here.flux * incident(nx, ny);
             continue;
         }
+
         const auto neighbour = static_cast<std::size_t>(ny * side + nx);
         const double other = media[neighbour].flux;
         // A zero harmonic mean imposes the solid wall's zero normal flux.
         const double face = 2 * here.flux * other / (here.flux + other);
+
         diagonal -= face;
+
         if (neighbour > row) {
             system.at(row, neighbour) = face;
         }
@@ -210,21 +244,26 @@ std::vector<Wave> response(
 ) {
     const auto count = patch.depth.size();
     std::vector<Medium> media(count, offshore);
+
     for (std::size_t i = 0; i < count; ++i) {
         if (!flat) {
             media[i] = patch.depth[i] > 0 ? medium(patch.depth[i], omega) : Medium{};
         }
+
         // Four cells per local wavelength is the minimum supported by this prototype stencil.
         if (media[i].k * patch.cell > std::numbers::pi / 2) {
             throw std::runtime_error("coastal wave wavelength is too short for the patch grid");
         }
     }
+
     System system{
         patch.side, std::vector<Wave>(count * (patch.side + 1)), std::vector<Wave>(count)
     };
+
     for (std::size_t row = 0; row < count; ++row) {
         assemble_row(system, patch, media, row, direction, offshore, flat);
     }
+
     return solve(std::move(system));
 }
 
@@ -236,10 +275,12 @@ void write_response(std::ostream& out, const std::vector<Wave>& values, bool com
         out.write(buffer, result.ptr - buffer);
     };
     out << '[';
+
     for (std::size_t i = 0; i < values.size(); ++i) {
         if (i) {
             out << ',';
         }
+
         if (compact && values[i] == Wave{}) {
             out << "null";
         } else if (compact) {
@@ -252,6 +293,7 @@ void write_response(std::ostream& out, const std::vector<Wave>& values, bool com
             out << '[' << values[i].real() << ',' << values[i].imag() << ']';
         }
     }
+
     out << ']';
 }
 
@@ -260,14 +302,17 @@ std::vector<Wave> correction(
     const Patch& patch, const std::vector<Wave>& coast, const std::vector<Wave>& reference
 ) {
     std::vector<Wave> result(coast.size());
+
     for (std::size_t i = 0; i < result.size(); ++i) {
         // The water mesh masks solid banks independently of the wave correction.
         if (patch.depth[i] > 0) {
             const double t = fringe_position(patch.side, i);
             const double weight = t * t * (3. - 2. * t);  // Smoothstep across the overlap.
+
             result[i] = weight * (coast[i] - reference[i]);
         }
     }
+
     return result;
 }
 }  // namespace
@@ -278,6 +323,7 @@ Result<std::string> ocean_spectrum(const std::filesystem::path& path, double off
         if (!(offshore_depth >= .1 && offshore_depth <= 10000)) {
             throw std::runtime_error("invalid offshore depth");
         }
+
         // Period in seconds, travel heading in degrees, and amplitude in world units.
         constexpr std::array<std::array<double, 3>, 2> kModes{{
             {3.2, 180., .075},
@@ -286,20 +332,26 @@ Result<std::string> ocean_spectrum(const std::filesystem::path& path, double off
         const auto document = bake_json::document(path);
         const auto patch = read_patch(document, offshore_depth);
         const double mean_height = document["mean_height"].number();
+
         if (patch.side != 64 || patch.cell != .5 || mean_height < 222.99 || mean_height > 223.01) {
             throw std::runtime_error("ocean spectrum requires a 64-cell Pokitaru runtime patch");
         }
+
         std::ostringstream out;
+
         out << std::setprecision(17)
             << "{\"version\":3,\"patch\":" << bake_json::json_text(document)
             << ",\"offshore_depth\":" << offshore_depth << ",\"modes\":[";
+
         for (std::size_t i = 0; i < kModes.size(); ++i) {
             const auto [period, heading, amplitude] = kModes[i];
             const double omega = kTau / period;
             const auto offshore = medium(offshore_depth, omega);
+
             if (offshore.k > 3) {
                 throw std::runtime_error("offshore depth is too shallow for the ocean spectrum");
             }
+
             out << (i ? ",{" : "{") << "\"period\":" << period << ",\"heading\":" << heading
                 << ",\"wavenumber\":" << offshore.k << ",\"amplitude\":" << amplitude;
             // Each response uses the precise period and heading stored with its offshore mode.
@@ -307,10 +359,12 @@ Result<std::string> ocean_spectrum(const std::filesystem::path& path, double off
             const std::array direction{std::cos(angle), std::sin(angle)};
             const auto coast = response(patch, omega, direction, offshore, false);
             const auto reference = response(patch, omega, direction, offshore, true);
+
             out << ",\"correction\":";
             write_response(out, correction(patch, coast, reference), true);
             out << '}';
         }
+
         out << "]}";
         return out.str();
     } catch (const std::exception& error) {
@@ -327,6 +381,7 @@ Result<std::string> coastal_wave(
               && offshore_depth <= 10000)) {
             throw std::runtime_error("invalid coastal wave period, heading or offshore depth");
         }
+
         const auto document = bake_json::document(path);
         const auto patch = read_patch(document, offshore_depth);
         const auto omega = kTau / period;
@@ -336,6 +391,7 @@ Result<std::string> coastal_wave(
         const auto coast = response(patch, omega, direction, offshore, false);
         const auto reference = response(patch, omega, direction, offshore, true);
         std::ostringstream out;
+
         out << std::setprecision(17)
             << "{\"version\":1,\"patch\":" << bake_json::json_text(document)
             << ",\"period\":" << period << ",\"heading\":" << heading

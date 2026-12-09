@@ -23,6 +23,7 @@ namespace {
 // Builds varied directional colour while keeping the source visibility and relocation nontrivial.
 ProbeVolume fixture() {
     ProbeGrid grid;
+
     grid.map_resolution = 6;
     grid.dimensions = {2, 2, 2};
     auto volume = ProbeVolume::allocate(grid);
@@ -34,6 +35,7 @@ ProbeVolume fixture() {
             for (unsigned x = 1; x <= 6; ++x) {
                 const auto at = probe * 64 + std::size_t(y) * 8 + x;
                 const float value = .5f + .05f * static_cast<float>(x + y);
+
                 volume.irradiance[at] = {value, value * .5f, value * .25f};
                 volume.distance_moments[at] = {2, 5};
             }
@@ -41,18 +43,21 @@ ProbeVolume fixture() {
     }
 
     update_probe_gutters(volume);
+
     return volume;
 }
 
 // Measure decoded linear-light gutter differences against source luminance, including the black floor.
 double paired_error(const ProbeVolume& source, const ProbeVolume& decoded) {
     auto regenerated = decoded;
+
     update_probe_gutters(regenerated);
 
     double maximum_pair_error = 0;
 
     for (std::size_t i = 0; i < decoded.irradiance.size(); ++i) {
         const auto& value = source.irradiance[i];
+
         const double scale =
             std::max(.0001, .2126 * value[0] + .7152 * value[1] + .0722 * value[2]);
 
@@ -76,9 +81,11 @@ void test_astc_verification_rounding() {
     for (const int mode : {FE_TOWARDZERO, FE_DOWNWARD, FE_UPWARD}) {
         CHECK(std::fesetround(mode) == 0);
         const auto gpu = decode_gpu_probes(encoded);
+
         CHECK(gpu.colour_format == ProbeTextureFormat::Astc8x8);
         CHECK(std::fegetround() == mode);
         const auto decoded = decode_probes(encoded);
+
         CHECK(decoded.probes.size() == reference.probes.size());
         CHECK(std::fegetround() == mode);
     }
@@ -105,8 +112,10 @@ void test_probe_planes(ProbeTextureFormat format) {
     const auto raw_gpu = decode_gpu_probes(raw);
     const auto encoded = encode_baked_probes(source, format);
     BakeThreadPool workers(3);  // Exercise independent tile batches on a borrowed worker budget.
+
     CHECK(encode_baked_probes(source, format, {0, &workers}) == encoded);
     const auto gpu = decode_gpu_probes(encoded);
+
     CHECK(gpu.colour_format == format);
     CHECK(encoded.size() < raw.size());
     CHECK(gpu.depth_format == ProbeDepthFormat::Rg16);
@@ -115,12 +124,14 @@ void test_probe_planes(ProbeTextureFormat format) {
     CHECK(gpu.gpu_plane(4).size() == gpu.atlas_capacity() * 16);
     CHECK(std::ranges::equal(gpu.gpu_plane(2), raw_gpu.gpu_plane(2)));
     const auto decoded = decode_probes(encoded);
+
     CHECK(decoded.distance_moments == source.distance_moments);
     double squared = 0, reference = 0;
 
     for (std::size_t i = 0; i < source.irradiance.size(); ++i) {
         for (unsigned c = 0; c < 3; ++c) {
             const double delta = decoded.irradiance[i][c] - source.irradiance[i][c];
+
             squared += delta * delta;
             reference += double(source.irradiance[i][c]) * source.irradiance[i][c];
         }
@@ -169,6 +180,7 @@ void test_colour_metadata_packing() {
     // Each eight-by-eight probe has four-byte colour texels plus one eight-byte metadata record.
     const std::size_t colour_bytes = source.atlas_capacity() * source.grid.texels_per_probe() * 4;
     const std::size_t metadata_bytes = source.atlas_capacity() * 8;
+
     CHECK(compact.size() == colour_bytes + metadata_bytes);
     CHECK(std::equal(compact.begin(), compact.begin() + colour_bytes, raw.begin()));
     CHECK(std::equal(compact.end() - metadata_bytes, compact.end(), raw.end() - metadata_bytes));
@@ -177,11 +189,13 @@ void test_colour_metadata_packing() {
 // GGX filtering retains HDR energy and the material-response lookup is never block-compressed.
 void test_reflection_planes(ProbeTextureFormat format) {
     EnvironmentAsset asset;
+
     asset.colour_format = format;
     asset.resolution = 8;
     asset.probes.push_back({{0, 0, 0}, {-2, -2, -2}, {2, 2, 2}});
     asset.pixels.resize(std::size_t(asset.width()) * asset.height());
     const Float3 colour{8, 2, .5f};
+
     filter_environment(asset, 0, std::vector<Float3>(std::size_t{6} * 8 * 8, colour), 8);
     integrate_environment_brdf(asset, 16);
     std::vector<std::uint32_t> brdf;
@@ -195,8 +209,10 @@ void test_reflection_planes(ProbeTextureFormat format) {
     BakeThreadPool workers(3);  // Reflection blocks use the same pool as paired GI tiles.
     auto parallel_asset = asset;
     const auto encoded = encode_baked_environment(asset, format);
+
     CHECK(encode_baked_environment(parallel_asset, format, {0, &workers}) == encoded);
     const auto gpu = decode_gpu_environment(encoded);
+
     CHECK(gpu.pixels.empty());
     CHECK(gpu.colour_format == format);
     CHECK(gpu.brdf == brdf);
@@ -232,6 +248,7 @@ void compare_parallel_edges(std::span<const Float3> pixels, BakeThreadPool& work
         }
 
         const auto serial = encode_probe_texture(format, kEdgeWidth, kEdgeHeight, pixels);
+
         const auto parallel =
             encode_probe_texture(format, kEdgeWidth, kEdgeHeight, pixels, {false, {0, &workers}});
         CHECK(serial == parallel);
@@ -244,11 +261,13 @@ void test_parallel_edges() {
 
     for (std::size_t i = 0; i < pixels.size(); ++i) {
         const float value = static_cast<float>(i % 47) / 16;  // Varied HDR texels and black pixels.
+
         pixels[i] = {value, value * .3f, value * 2};
     }
 
     BakeThreadPool workers(3);
     const int original_rounding = std::fegetround();
+
     compare_parallel_edges(pixels, workers, FE_DOWNWARD);
     compare_parallel_edges(pixels, workers, FE_TONEAREST);
     CHECK(std::fesetround(original_rounding) == 0);
@@ -259,20 +278,26 @@ void test_depth_range_round_trip() {
     constexpr float kCap = 511.831634521484375f;
     constexpr float kLow = 187.6856536865234375f;
     const float uncorrected_range = kCap - kLow;
+
     CHECK(kLow + uncorrected_range > kCap);
     auto source = fixture();
+
     source.grid.max_distance = kCap;
+
     for (std::size_t p = 0; p < source.probes.size(); ++p) {
         for (unsigned y = 1; y <= 6; ++y) {
             for (unsigned x = 1; x <= 6; ++x) {
                 // Both endpoints appear in each independently fitted probe map.
                 const float mean = x <= 3 ? kLow : kCap;
+
                 source.distance_moments[p * 64 + std::size_t{y} * 8 + x] = {mean, mean * mean};
             }
         }
     }
+
     update_probe_gutters(source);
     const auto decoded = decode_probes(encode_baked_probes(source, ProbeTextureFormat::R11G11B10));
+
     for (const auto& value : decoded.distance_moments) {
         CHECK(value[0] <= kCap);
     }
@@ -284,15 +309,19 @@ void test_invalid_depth() {
     const auto gpu = decode_gpu_probes(original);
     const auto offset = static_cast<std::size_t>(gpu.gpu_plane(4).data() - gpu.gpu_bytes.data());
     auto bytes = original;
+
     bytes[offset + 2] = 0xc0;
     bytes[offset + 3] = 0x7f;
+
     for (bool expand : {false, true}) {
         bool rejected = false;
+
         try {
             const auto decoded = expand ? decode_probes(bytes) : decode_gpu_probes(bytes);
         } catch (const std::runtime_error&) {
             rejected = true;
         }
+
         CHECK(rejected);
     }
 }
@@ -305,6 +334,7 @@ void use_legacy_frame(
     constexpr unsigned kFixedPrefixBytes = (4 + 5 + 5) * 4;
     constexpr unsigned kPitchAndRollBytes = 4 * 4;
     const auto pitch = bytes.begin() + kFixedPrefixBytes + game_version.size();
+
     bytes.erase(pitch, pitch + kPitchAndRollBytes);
     bytes[4] = format;
 }
@@ -313,27 +343,33 @@ void use_legacy_frame(
 void test_invalid_unorm_gutter(ProbeDepthFormat format) {
     const auto source = fixture();
     auto bytes = encode_baked_probes(source, ProbeTextureFormat::R11G11B10, {1}, format);
+
     // Legacy RG8 keeps its version-seven compatibility check.
     if (format == ProbeDepthFormat::Rg8) {
         use_legacy_frame(bytes, source.grid.game_version, 7);
     }
+
     const auto gpu = decode_gpu_probes(bytes);
     const auto offset = static_cast<std::size_t>(gpu.gpu_plane(1).data() - gpu.gpu_bytes.data());
     // Corrupt the high byte too, so RG16 validation cannot accidentally inspect only eight bits.
     const unsigned byte = format == ProbeDepthFormat::Rg16 ? 1 : 0;
+
     bytes[offset + byte] ^= 1;
     bool rejected = false;
+
     try {
         const auto decoded = decode_gpu_probes(bytes);
     } catch (const std::runtime_error&) {
         rejected = true;
     }
+
     CHECK(rejected);
 }
 
 // A shallow blocker must retain tiny within-texel spread despite a much wider local depth range.
 void test_rg16_small_spread_visibility() {
     auto source = fixture();
+
     source.grid.max_distance = 32.f;
     constexpr float kMean = .033f, kSpread = .008f, kReceiverOffset = .001f;
 
@@ -351,6 +387,7 @@ void test_rg16_small_spread_visibility() {
     const float variance = std::max(0.f, value[1] - value[0] * value[0]);
     const float gap = kMean + kReceiverOffset - value[0];
     const float visibility = std::pow(variance / (variance + gap * gap), 3.f);
+
     const float expected =
         std::pow(kSpread * kSpread / (kSpread * kSpread + kReceiverOffset * kReceiverOffset), 3.f);
     CHECK(std::abs(value[0] - kMean) < .00001f);
@@ -360,10 +397,12 @@ void test_rg16_small_spread_visibility() {
 // Legacy ASTC depth assets remain readable alongside the RG16 bake default.
 void test_legacy_astc_depth() {
     const auto source = fixture();
+
     auto bytes =
         encode_baked_probes(source, ProbeTextureFormat::R11G11B10, {1}, ProbeDepthFormat::Astc4x4);
     use_legacy_frame(bytes, source.grid.game_version, 7);
     const auto gpu = decode_gpu_probes(bytes);
+
     CHECK(gpu.depth_format == ProbeDepthFormat::Astc4x4);
     CHECK(gpu.gpu_plane(3).size() == gpu.atlas_capacity() * 64);
     CHECK(decode_probes(bytes).distance_moments == source.distance_moments);
@@ -374,9 +413,11 @@ void test_legacy_depth() {
     const auto source = fixture();
     auto bytes = encode_probes(source);
     const auto gpu = decode_gpu_probes(bytes);
+
     bytes.erase(bytes.begin() + gpu.gpu_offset - 8, bytes.begin() + gpu.gpu_offset - 4);
     use_legacy_frame(bytes, source.grid.game_version, 6);
     const auto legacy = decode_gpu_probes(bytes);
+
     CHECK(legacy.depth_format == ProbeDepthFormat::Moments);
     CHECK(decode_probes(bytes).distance_moments == source.distance_moments);
 }
@@ -411,6 +452,7 @@ int main() {
         CHECK(probe_texture_bytes(ProbeTextureFormat::Astc8x8, 8, 8) == 16);
 
         test_probe_planes(ProbeTextureFormat::R11G11B10);
+
         for (auto format : {ProbeTextureFormat::Bc6h, ProbeTextureFormat::Astc8x8}) {
             test_probe_planes(format);
             test_reflection_planes(format);

@@ -62,6 +62,7 @@ unsigned longest(const Triangle& triangle, const Triangle& weights) {
         // Squared XY distance avoids an unnecessary root.
         for (unsigned axis = 0; axis < 2; ++axis) {
             const double delta = positions[edge][axis] - positions[(edge + 1) % 3][axis];
+
             lengths[edge] += delta * delta;
         }
     }
@@ -136,6 +137,7 @@ void add_template(
 
     indices.emplace(key, templates.size());
     Template item;
+
     item.shape = key;
     subdivide(triangle, Triangle{Point{1, 0, 0}, Point{0, 1, 0}, Point{0, 0, 1}}, item.vertices, 0);
     total += item.vertices.size();
@@ -192,9 +194,11 @@ void write_mesh(const std::filesystem::path& path, const Input& input) {
 
     const double dx = input.pool_spacing[0];
     const double dy = input.pool_spacing[1];
+
     add_template({Point{0, 0, 0}, Point{dx, 0, 0}, Point{0, dy, 0}}, indices, templates, total);
     add_template({Point{dx, 0, 0}, Point{0, dy, 0}, Point{dx, dy, 0}}, indices, templates, total);
     std::ofstream output(path, std::ios::binary);
+
     output.write("ORWMESH2", 8);
     write_word(output, static_cast<std::uint32_t>(count));
     write_word(output, static_cast<std::uint32_t>(templates.size()));

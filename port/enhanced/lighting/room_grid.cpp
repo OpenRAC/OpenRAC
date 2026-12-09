@@ -35,6 +35,7 @@ ProbeGrid refine_cross_section(
             }
 
             auto refined = best;
+
             refined.spacing[a] *= .5f;
             refined.dimensions[a] = (refined.dimensions[a] - 1) * 2 + 1;
 
@@ -117,6 +118,7 @@ ProbeGrid fit_room_grid(
         }
 
         ProbeGrid candidate = source;
+
         candidate.frame = frame;
 
         for (unsigned a = 0; a < 2; ++a) {
@@ -140,6 +142,7 @@ ProbeGrid fit_room_grid(
     }
 
     best.validate();
+
     return best;
 }
 }  // namespace openrac::lighting::bake_detail

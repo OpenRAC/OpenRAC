@@ -18,8 +18,10 @@ namespace {
 // Verify relocation validation before any worker starts.
 void relocation_limits() {
     ProbeGrid grid;
+
     grid.map_resolution = 2;
     BakeSettings settings;
+
     settings.rays_per_probe = 16;
     settings.relocation_max_fraction = 0.45f;
     CHECK(!encode_probes(bake_probes(grid, BakeScene{}, settings, {}, 1)).empty());
@@ -39,6 +41,7 @@ void relocation_limits() {
 // Verify dense visibility ranges suppress the closed side of a doorway.
 void doorway_visibility_range() {
     BakeScene scene;
+
     scene.environment = {1, 1, 1};
     // A wall with open sky just above its edge; the probe-to-receiver segment
     // hits the wall, while the angular moment filter also sees some sky rays.
@@ -46,12 +49,16 @@ void doorway_visibility_range() {
         {{{{{1, -100, -100}, {1, 100, -100}, {1, 100, 0.5f}}}, {0, 0, 0}},
          {{{{1, -100, -100}, {1, 100, 0.5f}, {1, -100, 0.5f}}}, {0, 0, 0}}};
     ProbeGrid grid;
+
     grid.spacing = {4, 4, 4};
     BakeSettings settings;
+
     settings.rays_per_probe = 1024;
     auto distant = bake_probes(grid, scene, settings);
+
     grid.max_distance = 1.5f * std::sqrt(48.0f);
     auto local = bake_probes(grid, scene, settings);
+
     CHECK(local.irradiance == distant.irradiance);  // full-scene transport is unchanged
 
     for (std::size_t i = 1; i < local.probes.size(); ++i) {
@@ -60,6 +67,7 @@ void doorway_visibility_range() {
 
     const auto before = sample_probes(distant, {3, 0, 0}, {0, 0, 1});
     const auto after = sample_probes(local, {3, 0, 0}, {0, 0, 1});
+
     CHECK(before && after);
 
     if (before && after) {
@@ -72,6 +80,7 @@ void doorway_visibility_range() {
 // Packed status distinguishes all validity/individual-relocation combinations without altering offsets.
 void test_individual_relocation_status_roundtrip() {
     ProbeGrid grid;
+
     grid.map_resolution = 2;
     auto volume = ProbeVolume::allocate(grid);
 
@@ -98,6 +107,7 @@ void test_individual_relocation_status_roundtrip() {
 // Surface gain scales direct and bounced irradiance without changing geometric visibility.
 void test_surface_emission_gain() {
     BakeScene scene;
+
     scene.environment = {};
     scene.triangles = box({-5, -5, -5}, {5, 5, 5});
 
@@ -109,8 +119,10 @@ void test_surface_emission_gain() {
     scene.triangles[2].emission = {2, 1, .5f};
     scene.triangles[2].fixed_emission = true;
     ProbeGrid grid;
+
     grid.map_resolution = 2;
     BakeSettings settings;
+
     settings.rays_per_probe = 64;
 
     // Zero bounces isolates direct emission; two adds diffuse reflected contributions.
@@ -118,8 +130,10 @@ void test_surface_emission_gain() {
         settings.bounces = bounces;
         settings.surface_emission_scale = 1;
         const auto original = bake_probes(grid, scene, settings);
+
         settings.surface_emission_scale = 4;
         const auto boosted = bake_probes(grid, scene, settings);
+
         CHECK(original.distance_moments == boosted.distance_moments);
         float energy = 0;
 
@@ -137,16 +151,21 @@ void test_surface_emission_gain() {
 // Local gains affect contained emissive sources while reused materials outside retain unit transport.
 void test_local_surface_emission_gain() {
     BakeScene scene;
+
     scene.environment = {};
     scene.triangles = box({-5, -5, -5}, {5, 5, 5});
     scene.triangles[2].emission = {2, 1, .5f};
     ProbeGrid grid;
+
     grid.map_resolution = 2;
     BakeSettings settings;
+
     settings.rays_per_probe = 64;
     const auto original = bake_probes(grid, scene, settings);
+
     settings.surface_emission_scale = 8;
     const auto boosted = bake_probes(grid, scene, settings);
+
     settings.surface_emission_scale = 1;
     settings.surface_emission_regions.push_back({{-5, -5, 5}, {5, 5, 5}, 8});
     equivalent(boosted, bake_probes(grid, scene, settings));
@@ -161,16 +180,20 @@ void test_local_surface_emission_gain() {
 // Surface gain leaves non-geometric lights and environment transport unchanged.
 void test_surface_gain_preserves_other_lights() {
     BakeScene scene;
+
     scene.environment = {.1f, .2f, .3f};
     scene.triangles = box({-5, -5, -5}, {5, 5, 5});
     ProbeGrid grid;
+
     grid.map_resolution = 2;
     BakeSettings settings;
+
     settings.rays_per_probe = 64;
     scene.point_emitters.push_back({{0, 0, 3}, {2, 1, .5f}});
     scene.area_emitters.push_back({{0, 0, 4}, {1, 0, 0}, {0, -1, 0}, {1, 2, 3}});
     settings.surface_emission_scale = 1;
     const auto other_lights = bake_probes(grid, scene, settings);
+
     settings.surface_emission_scale = 4;
     equivalent(other_lights, bake_probes(grid, scene, settings));
 }
@@ -202,11 +225,14 @@ int main() {
         CHECK(c[0] == 1 && c[3] == 1);  // GS multipliers can exceed unity
     }
     ProbeGrid grid;
+
     grid.map_resolution = 4;
     grid.max_distance = 100;
     BakeScene scene;
+
     scene.environment = {1, 0.5f, 0.25f};
     BakeSettings settings;
+
     settings.rays_per_probe = 512;
     const auto empty = bake_probes(grid, scene, settings);
 
@@ -232,6 +258,7 @@ int main() {
          {{{{-1000, -1000, -1}, {1000, 1000, -1}, {-1000, 1000, -1}}}, {0, 0, 0}}};
     const auto blocked = bake_probes(grid, scene, settings);
     const auto sample = sample_probes(blocked, {8, 8, 8}, {0, 0, -1});
+
     CHECK(sample.has_value());
 
     if (sample) {
@@ -248,6 +275,7 @@ int main() {
 
     const auto distant = bake_probes(grid, scene, settings);
     const auto distant_sample = sample_probes(distant, {8, 8, 8}, {0, 0, -1});
+
     CHECK(distant_sample.has_value());
 
     if (distant_sample) {
@@ -271,6 +299,7 @@ int main() {
 
     const auto bounce = bake_probes(grid, scene, settings);
     const auto indirect = sample_local_probes(bounce, {8, 8, 8}, {0, 0, -1});
+
     CHECK(indirect.has_value());
 
     if (indirect) {
@@ -319,10 +348,12 @@ int main() {
     // Texture colours are decoded before filtering; alpha stays linear.
     scene.textures.push_back({1, 1, {128, 64, 255, 0}});
     BakeTriangle textured{};
+
     textured.diffuse = {1, 1, 1};
     textured.texture = 0;
     textured.uv = {Float2{-2.5f, 3.5f}, Float2{-2.5f, 3.5f}, Float2{-2.5f, 3.5f}};
     const auto material = bake_material(scene, textured, 0.2f, 0.3f);
+
     CHECK(std::abs(material[0] - 0.21586f) < 0.0001f);
     CHECK(std::abs(material[1] - 0.05127f) < 0.0001f);
     CHECK(material[2] == 1 && material[3] == 0);
@@ -339,10 +370,12 @@ int main() {
     }
 
     const auto transparent = bake_probes(grid, scene, settings);
+
     CHECK(transparent.irradiance == empty.irradiance);
     CHECK(transparent.distance_moments == empty.distance_moments);
     // Transparent closed geometry must not classify empty space as solid.
     auto transparent_box = scene;
+
     transparent_box.triangles = box({-10, -10, -10}, {10, 10, 10});
 
     for (auto& triangle : transparent_box.triangles) {
@@ -350,6 +383,7 @@ int main() {
     }
 
     const auto transparent_occupancy = bake_probes(grid, transparent_box, settings);
+
     equivalent(empty, transparent_occupancy);
     // Seeing the back of a small open sheet does not put an otherwise open
     // sky probe inside geometry. The fraction includes environment misses.
@@ -378,10 +412,12 @@ int main() {
     scene.triangles = box({-1000, -1000, -100}, {1000, 1000, 1});
     settings.relocation_iterations = 0;
     const auto underground = bake_probes(grid, scene, settings);
+
     CHECK(!underground.probes[0].valid);
     winding_invariant(grid, scene, settings);
     settings.relocation_iterations = 4;
     const auto relocated = bake_probes(grid, scene, settings);
+
     CHECK(relocated.probes[0].valid);
     CHECK(relocated.probes[0].relocated);
     CHECK(relocated.position(0)[2] > 1);
@@ -390,6 +426,7 @@ int main() {
     winding_invariant(grid, scene, settings);
     scene.triangles = box({-1000, -1000, -100}, {1000, 1000, grid.spacing[2]});
     const auto unreachable = bake_probes(grid, scene, settings);
+
     CHECK(!unreachable.probes[0].valid);
     CHECK((unreachable.probes[0].offset == Float3{}));
     winding_invariant(grid, scene, settings);
@@ -397,13 +434,16 @@ int main() {
     // while the layer between the inner and outer shells is solid.
     scene.triangles = box({-10, -10, -10}, {10, 10, 10});
     const auto inner = box({-5, -5, -5}, {5, 5, 5});
+
     scene.triangles.insert(scene.triangles.end(), inner.begin(), inner.end());
     settings.relocation_iterations = 0;
     CHECK(bake_probes(grid, scene, settings).probes[0].valid);
     winding_invariant(grid, scene, settings);
     auto wall_grid = grid;
+
     wall_grid.origin = {6, 0, 0};
     CHECK(!bake_probes(wall_grid, scene, settings).probes[0].valid);
     winding_invariant(wall_grid, scene, settings);
+
     return openrac::test::result();
 }

@@ -17,6 +17,7 @@ void quad(std::vector<Triangle>& t, Point a, Point b, Point c, Point d) {
 
 std::vector<Triangle> room() {
     std::vector<Triangle> t;
+
     quad(t, {-12, -8, 0}, {12, -8, 0}, {12, 8, 0}, {-12, 8, 0});
     quad(t, {0, -8, 5}, {12, -8, 5}, {12, 8, 5}, {0, 8, 5});
     quad(t, {12, -8, 0}, {12, 8, 0}, {12, 8, 5}, {12, -8, 5});
@@ -24,29 +25,35 @@ std::vector<Triangle> room() {
     quad(t, {0, 8, 0}, {12, 8, 0}, {12, 8, 5}, {0, 8, 5});
     quad(t, {0, -8, 0}, {0, -2, 0}, {0, -2, 5}, {0, -8, 5});
     quad(t, {0, 2, 0}, {0, 8, 0}, {0, 8, 5}, {0, 2, 5});
+
     return t;
 }
 
 Transition portal() {
     Transition t{};
+
     t.inverse = {1, 0, 0, 0, 0, .5f, 0, 0, 0, 0, .4f, 0, 0, 0, -1, 1};
     t.light = {0, 1};
     t.ambient = {{{40, 40, 40}, {20, 20, 30}}};
+
     return t;
 }
 
 // Splits the indoor floor with an unsupported gap that does not obstruct endpoint visibility.
 std::vector<Triangle> fragmented_room() {
     auto triangles = room();
+
     triangles.erase(triangles.begin(), triangles.begin() + 2);
     quad(triangles, {-12, -8, 0}, {6, -8, 0}, {6, 8, 0}, {-12, 8, 0});
     quad(triangles, {10, -8, 0}, {12, -8, 0}, {12, 8, 0}, {10, 8, 0});
+
     return triangles;
 }
 
 // Labels both disconnected floor patches when the same transition endpoint can see them.
 void test_visible_floor_components_share_the_endpoint_label() {
     auto transition = portal();
+
     transition.inverse[0] = .25f;  // The endpoint search covers both sides of the floor gap.
     const auto result = infer(fragmented_room(), {transition});
     const auto label = result.seeds[1].label;
@@ -75,8 +82,10 @@ void test_visible_floor_components_share_the_endpoint_label() {
 // Leaves the distant component unlabelled when a real wall blocks the endpoint.
 void test_endpoint_labels_do_not_cross_walls() {
     auto triangles = fragmented_room();
+
     quad(triangles, {7, -8, 0}, {7, 8, 0}, {7, 8, 5}, {7, -8, 5});
     auto transition = portal();
+
     transition.inverse[0] = .25f;
     const auto result = infer(triangles, {transition});
     unsigned checked = 0;
@@ -97,8 +106,10 @@ void test_endpoint_labels_do_not_cross_walls() {
 // Respects another authored transition even when the endpoint has an unobstructed view through it.
 void test_endpoint_labels_stop_at_other_transitions() {
     auto entrance = portal();
+
     entrance.inverse[0] = .25f;
     auto boundary = entrance;
+
     boundary.id = 1;
     boundary.inverse[0] = 1;
     boundary.inverse[12] = -8;  // Boundary centred in the floor gap.
@@ -148,15 +159,18 @@ void check_floor_strip_label(
 void test_labels_propagate_between_floor_components() {
     const auto result = infer(fragmented_room(), {portal()});
     const unsigned expected = result.seeds[1].label;
+
     check_floor_strip_label(result, expected, 8, 12);
 }
 
 // Air routes can turn around a floor obstruction without inventing continuous walkable support.
 void test_air_labels_route_around_floor_obstructions() {
     auto triangles = fragmented_room();
+
     quad(triangles, {7, -8, 0}, {7, 4, 0}, {7, 4, 5}, {7, -8, 5});
     const auto result = infer(triangles, {portal()});
     const unsigned expected = result.seeds[1].label;
+
     check_floor_strip_label(result, expected, 8, 12);
 }
 
@@ -178,35 +192,43 @@ void test_air_labels_prefer_the_shorter_route() {
     quad(triangles, {10, -8, 0}, {12, -8, 0}, {12, 8, 0}, {10, 8, 0});
     quad(triangles, {18, -8, 0}, {24, -8, 0}, {24, 8, 0}, {18, 8, 0});
     auto entrance = portal();
+
     entrance.inverse[0] = .25f;
     auto boundary = portal();
+
     boundary.id = 1;
     boundary.inverse[12] = -8;
     boundary.light = {1, 2};
     const auto result = infer(triangles, {entrance, boundary});
     const unsigned expected = result.seeds[3].label;
+
     check_floor_strip_label(result, expected, 18, 24);
 }
 
 // NaNs and infinities must not bypass range checks and reach Embree's ray inputs.
 void test_nonfinite_inference_settings() {
     const auto triangles = room();
+
     for (const float value :
          {std::numeric_limits<float>::quiet_NaN(), std::numeric_limits<float>::infinity()}) {
         for (const bool slope : {false, true}) {
             Settings settings;
+
             // Both the angular and the distance setting reject a value that is not finite.
             if (slope) {
                 settings.slope_cosine = value;
             } else {
                 settings.sky_distance = value;
             }
+
             bool rejected = false;
+
             try {
                 (void)infer(triangles, {}, settings);
             } catch (const std::runtime_error&) {
                 rejected = true;
             }
+
             CHECK(rejected);
         }
     }
@@ -215,11 +237,14 @@ void test_nonfinite_inference_settings() {
 // Authored barriers cut lighting routes without adding collision or enclosing outdoor seeds.
 void test_authored_lighting_barriers_and_sources() {
     Settings settings;
+
     settings.lighting_sources = {{{4, 0, 2}, 1, {30, 40, 50}}, {{-6, 0, 2}, 2, {10, 10, 10}}};
     auto triangles = room();
+
     // A broad roof gives this open-sided exterior low sky exposure.
     quad(triangles, {-30, -30, 4}, {0, -30, 4}, {0, 30, 4}, {-30, 30, 4});
     const auto open = infer(triangles, {}, settings);
+
     quad(settings.lighting_barriers, {7, -8, 0}, {7, 8, 0}, {7, 8, 5}, {7, -8, 5});
     const auto divided = infer(triangles, {}, settings);
 
@@ -229,17 +254,21 @@ void test_authored_lighting_barriers_and_sources() {
     bool reached_near = false;
     bool checked_far = false;
     bool checked_exterior = false;
+
     for (std::size_t i = 0; i < divided.cells.size(); ++i) {
         const auto& cell = divided.cells[i];
+
         if (cell.position[2] < 1 && cell.position[0] == 4 && cell.position[1] == 0) {
             CHECK(divided.source_cell_labels[i] == 0);
             reached_near = true;
         }
+
         if (cell.position[2] < 1 && cell.position[0] == 10 && cell.position[1] == 0) {
             CHECK(open.source_cell_labels[i] == 0);
             CHECK(divided.source_cell_labels[i] == kUnreachedSourceCell);
             checked_far = true;
         }
+
         if (cell.position[2] < 1 && cell.position[0] == -6 && cell.position[1] == 0) {
             CHECK(cell.sky <= .2f);
             CHECK(divided.source_cell_labels[i] == kUnreachedSourceCell);
@@ -249,6 +278,7 @@ void test_authored_lighting_barriers_and_sources() {
             checked_exterior = true;
         }
     }
+
     CHECK(reached_near);
     CHECK(checked_far);
     CHECK(checked_exterior);
@@ -258,18 +288,22 @@ void test_authored_lighting_barriers_and_sources() {
 
 void sloping_tunnel_floor() {
     std::vector<Triangle> triangles;
+
     quad(triangles, {-8, -2, -2}, {8, -2, 2}, {8, 2, 2}, {-8, 2, -2});
     quad(triangles, {-8, -2, 2}, {8, -2, 6}, {8, 2, 6}, {-8, 2, 2});
     Settings settings;
+
     settings.spacing = 1;
     const auto result = infer(triangles, {}, settings);
     unsigned floor_cells = 0;
+
     for (const auto& cell : result.cells) {
         if (std::abs(cell.position[1]) < 1.5f && std::abs(cell.position[0]) < 7
             && std::abs(cell.position[2] - .25f * cell.position[0]) < .01f) {
             ++floor_cells;
         }
     }
+
     CHECK(floor_cells >= 39);
     CHECK(!result.walkable_edges.empty());
 }
@@ -283,6 +317,7 @@ void adaptive_floor_boundaries() {
                        result.cells.begin(), result.cells.end(), [&](auto a, auto b) {
                            const auto distance = [&](const auto& c) {
                                float sum = 0;
+
                                for (unsigned k = 0; k < 3; ++k) {
                                    const float d = c.position[k] - p[k];
                                    sum += d * d;
@@ -296,40 +331,53 @@ void adaptive_floor_boundaries() {
         return nearest({-2, 0, 0}) == nearest({4, 0, 0});
     };
     std::vector<Triangle> floor;
+
     quad(floor, {-6, -4, 0}, {6, -4, 0}, {6, 4, 0}, {-6, 4, 0});
     CHECK(infer(floor, {}).refined_cells == 0);
+
     for (unsigned variant = 0; variant < 3; ++variant) {
         auto triangles = floor;
+
         if (variant == 1) {
             quad(triangles, {1, -4, 0}, {1, 4, 0}, {1, 4, 4}, {1, -4, 4});
         } else {
             quad(triangles, {1, -4, 0}, {1, .3f, 0}, {1, .3f, 4}, {1, -4, 4});
             quad(triangles, {1, 1.7f, 0}, {1, 4, 0}, {1, 4, 4}, {1, 1.7f, 4});
+
             if (variant == 2) {
                 quad(triangles, {0, .3f, 2}, {2, .3f, 2}, {2, 1.7f, 2}, {0, 1.7f, 2});
                 quad(triangles, {-1, -2, 3.25f}, {3, -2, 3.25f}, {3, 3, 3.25f}, {-1, 3, 3.25f});
             }
         }
+
         const auto adaptive = infer(triangles, {});
+
         CHECK(adaptive.refined_cells > 0);
         CHECK(connected(adaptive) == (variant == 0));
         Settings dense;
+
         dense.spacing = 1;
         const auto uniform = infer(triangles, {}, dense);
+
         CHECK(uniform.refined_cells == 0);
         CHECK(adaptive.cells.size() < uniform.cells.size());
         CHECK(connected(uniform) == connected(adaptive));
         Settings limited;
+
         limited.max_cells = 35;
         bool rejected = false;
+
         try {
             (void)infer(triangles, {}, limited);
         } catch (const std::runtime_error&) {
             rejected = true;
         }
+
         CHECK(rejected);
     }
+
     Settings authored;
+
     quad(authored.lighting_barriers, {1, -4, 0}, {1, 4, 0}, {1, 4, 4}, {1, -4, 4});
     CHECK(infer(floor, {}, authored).refined_cells == 0);
 }
@@ -358,13 +406,16 @@ int main() {
     CHECK(crosses_transition(t, {-2, 0, 2}, {2, 0, 2}));
     CHECK(!crosses_transition(t, {-2, 4, 2}, {2, 4, 2}));
     auto rotated = t;
+
     rotated.inverse = {0, .5f, 0, 0, -1, 0, 0, 0, 0, 0, .4f, 0, 0, 0, -1, 1};
     const auto sample = world(rotated, {.5f, -.7f, .3f});
     const auto roundtrip = local(rotated, sample);
+
     CHECK(std::abs(roundtrip[0] - .5f) < .001f && std::abs(roundtrip[1] + .7f) < .001f);
     CHECK(crosses_transition(rotated, world(rotated, {-2, 0, 0}), world(rotated, {2, 0, 0})));
     auto triangles = room();
     auto result = infer(triangles, {t});
+
     CHECK(result.seeds.size() == 2);
     CHECK(result.blocked_portal_edges > 0);
     CHECK(
@@ -391,13 +442,16 @@ int main() {
     }
 
     const auto reversed = infer(triangles, {t});
+
     CHECK(reversed.cells.size() == result.cells.size());
     CHECK(reversed.regions.size() == result.regions.size());
     // A second entrance without an authored boundary must expose conflicting
     // labels, not silently choose the nearer light set.
     auto open = room();
+
     open.resize(8);
     const auto ambiguous = infer(open, {t});
+
     CHECK(std::any_of(ambiguous.regions.begin(), ambiguous.regions.end(), [](const Region& r) {
         return r.labels.size() > 1;
     }));
@@ -406,13 +460,16 @@ int main() {
         return c.position[2] > 4;
     }));
     auto water = room();
+
     water[0].support = false;
     water[1].support = false;
     const auto no_ground = infer(water, {t});
+
     CHECK(std::none_of(no_ground.cells.begin(), no_ground.cells.end(), [](const Cell& c) {
         return c.position[2] < 1;
     }));
     auto singular = t;
+
     singular.inverse.fill(0);
     bool rejected = false;
 
@@ -423,5 +480,6 @@ int main() {
     }
 
     CHECK(rejected);
+
     return openrac::test::result();
 }

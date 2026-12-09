@@ -99,6 +99,7 @@ bool surrounded(
     // Horizontal tests depend only on geometry, never authored normals or winding.
     for (unsigned n = 0; n < kWallDirections; ++n) {
         const float angle = 2 * bake_detail::kPi * static_cast<float>(n) / kWallDirections;
+
         walls += acceleration.occluded(
             receiver,
             add(mul(frame.right, std::cos(angle)), mul(frame.forward, std::sin(angle))),
@@ -158,6 +159,7 @@ bool enclosed(
 // Returns a downward geometric normal for a ceiling hit, independent of mesh winding.
 Float3 ceiling_normal(const RTCRayHit& hit, Float3 up) {
     const auto normal = unit({hit.hit.Ng_x, hit.hit.Ng_y, hit.hit.Ng_z});
+
     // Ceiling sources emit into the room below, even when triangle winding points upward.
     return mul(normal, dot(normal, up) > 0 ? -1.f : 1.f);
 }
@@ -227,6 +229,7 @@ std::optional<BakeAreaEmitter> ceiling_light(
     const auto normal = average_ceiling_normal(acceleration, receiver, hit, frame, settings);
     const auto tangent = unit(cross(normal, frame.forward));
     BakeAreaEmitter light;
+
     light.position = add(add(receiver, mul(frame.up, hit.ray.tfar)), mul(normal, kCeilingMargin));
     light.axis_u = mul(tangent, settings.half_extent);
     light.axis_v = mul(cross(normal, tangent), settings.half_extent);
@@ -247,10 +250,12 @@ std::optional<BakeAreaEmitter> ceiling_light(
 
     const float height = dot(add(light.position, mul(receiver, -1)), frame.up);
     const float area = 4 * settings.half_extent * settings.half_extent;
+
     // A white diffuse receiver reflects E/pi; convert the authored radiance target to irradiance.
     light.radiance =
         mul(seed.colour,
             std::numbers::pi_v<float> * settings.ceiling_strength * height * height / area);
+
     return light;
 }
 
@@ -263,10 +268,12 @@ bool separated(Float3 position, Float3 up, const InteriorLightReport& report, fl
         const auto axis = up == report.receiver_up[i] ? up : Float3{0, 0, 1};
         const float height = dot(delta, axis);
         const auto planar = add(delta, mul(axis, -height));
+
         if (std::abs(height) < kFloorBand && dot(planar, planar) < distance * distance) {
             return false;
         }
     }
+
     return true;
 }
 
@@ -280,8 +287,10 @@ bool boost_colour(Float3& colour, float requested, float limit, InteriorLightRep
     }
 
     const float gain = std::max(1.f, std::min(requested, limit / peak));
+
     report.capped += gain < requested;
     colour = mul(colour, gain);
+
     return gain > 1;
 }
 
@@ -377,6 +386,7 @@ InteriorLightReport generate_lights(
     }
 
     boost_existing(scene, acceleration, accepted, settings, report);
+
     return report;
 }
 
@@ -391,6 +401,7 @@ void reduce_existing_contribution(
     if (report.lights.empty()) {
         return;
     }
+
     const bake_detail::Scene acceleration(
         scene, {}, {.pool = pool, .emission_cache = emission_cache}
     );
@@ -419,10 +430,12 @@ void reduce_existing_contribution(
         const auto& target = report.targets[n];
         const float target_sum = target[0] + target[1] + target[2];
         const float existing_sum = existing[0] + existing[1] + existing[2];
+
         // A dark reference needs no generated fill; excess existing light is never subtracted.
         const float residual =
             target_sum > 0 ? std::clamp(1 - existing_sum / target_sum, 0.f, 1.f) : 0;
         auto& light = report.lights[n];
+
         light.radiance = mul(light.radiance, residual);
         const float peak = *std::max_element(light.radiance.begin(), light.radiance.end());
 
@@ -447,6 +460,7 @@ Result<InteriorLightReport> prepare_interior_lighting(
         validate_inputs(seeds, settings);
         bake_detail::validate_bake_scene(scene, BakeSettings{});
         auto report = generate_lights(scene, seeds, settings);
+
         reduce_existing_contribution(scene, settings, report, emission_cache, pool);
         scene.area_emitters
             .insert(scene.area_emitters.end(), report.lights.begin(), report.lights.end());

@@ -23,6 +23,7 @@ void motion_recipes(ShaderRecipes& recipes) {
     for (bool lighting : {false, true}) {
         for (bool local : {true, false}) {
             lighting::shader_sources::Options options;
+
             options.water_local = local;
             recipes.graphics(
                 "temporal object motion",
@@ -49,6 +50,7 @@ void blur_recipes(ShaderRecipes& recipes) {
     }
 
     const auto fast = define(shaders::blur_jump_frag, "#define FAST_FLOOD 1\n");
+
     recipes.graphics(
         "blur fast initial flood",
         shaders::fullscreen_vert,

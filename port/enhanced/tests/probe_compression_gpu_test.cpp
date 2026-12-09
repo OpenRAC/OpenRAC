@@ -102,10 +102,12 @@ struct UploadFixture {
     // A full allocation followed by a distinct block-aligned row copy exercises both upload paths.
     void upload(lighting::ProbeTextureFormat format, std::span<const std::uint8_t> bytes) {
         const auto internal = lighting::probe_texture_internal(format);
+
         glGenTextures(1, &texture);
         glActiveTexture(GL_TEXTURE0);
         glBindTexture(GL_TEXTURE_2D, texture);
         std::vector<std::uint8_t> empty(lighting::probe_texture_bytes(format, kSide, kSide * 2));
+
         glCompressedTexImage2D(
             GL_TEXTURE_2D,
             0,
@@ -145,7 +147,9 @@ struct UploadFixture {
         glBindVertexArray(vao);
         openrac::test::graph_draw(glDrawArrays, GL_TRIANGLES, 0, 3);
         std::vector<std::uint8_t> output(std::size_t{kSide} * kSide * 3 * 4);
+
         glReadPixels(0, 0, kSide * 3, kSide, GL_RGBA, GL_UNSIGNED_BYTE, output.data());
+
         return output;
     }
 };
@@ -154,6 +158,7 @@ struct UploadFixture {
 void check_upload(lighting::ProbeTextureFormat format, std::span<const std::uint8_t> bytes) {
     const auto expected = lighting::decode_probe_texture(format, kSide, kSide, bytes);
     UploadFixture fixture;
+
     fixture.upload(format, bytes);
     const auto output = fixture.draw();
 
@@ -177,6 +182,7 @@ void test_compressed_upload(lighting::ProbeTextureFormat format) {
     }
 
     const auto bytes = lighting::encode_probe_texture(format, kSide, kSide, source, {true});
+
     check_upload(format, bytes);
 }
 
@@ -185,9 +191,11 @@ void test_bc6_mode_five() {
     // Mode 0x0A, blue base 512 at bit 25, blue-Y delta -16 via bit 40, partition zero and indices zero.
     const std::array<std::uint8_t, 16> block{0x0A, 0, 0, 0, 4, 1};
     std::vector<std::uint8_t> bytes;
+
     for (unsigned i = 0; i < 4; ++i) {
         bytes.insert(bytes.end(), block.begin(), block.end());
     }
+
     check_upload(lighting::ProbeTextureFormat::Bc6h, bytes);
 }
 

@@ -87,6 +87,7 @@ void BakeThreadPool::worker() {
             m_tasks.pop_front();
         }
         const profiling::Zone zone("Bake pool task");
+
         task();
     }
 }
@@ -94,11 +95,13 @@ void BakeThreadPool::worker() {
 std::future<void> BakeThreadPool::enqueue(const std::function<void()>& task) {
     std::packaged_task<void()> queued(task);
     auto future = queued.get_future();
+
     {
         const std::lock_guard lock(m_mutex);
         m_tasks.push_back(std::move(queued));
     }
     m_ready.notify_one();
+
     return future;
 }
 
@@ -111,6 +114,7 @@ Result<std::future<void>> BakeThreadPool::submit(const std::function<void()>& ta
 
         std::packaged_task<void()> queued(task);
         auto future = queued.get_future();
+
         {
             const std::lock_guard serial(m_serial);
             queued();
@@ -177,34 +181,44 @@ void parallel_bake_indices(
 ) {
     auto* pool = execution.pool;
     const auto budget = pool ? pool->size() : std::max(1u, std::thread::hardware_concurrency());
+
     const auto threads = static_cast<unsigned>(std::min<std::size_t>(
         count, execution.threads ? std::min(execution.threads, budget) : budget
     ));
+
     if (threads <= 1 && !pool) {
         for (std::size_t i = 0; i < count; ++i) {
             task(i);
         }
+
         return;
     }
+
     if (threads == 0) {
         return;
     }
 
     std::unique_ptr<BakeThreadPool> local_pool;
+
     if (!pool) {
         local_pool = std::make_unique<BakeThreadPool>(threads);
         pool = local_pool.get();
     }
+
     std::fenv_t environment;
+
     if (std::fegetenv(&environment) != 0) {
         throw std::runtime_error("could not read bake floating-point environment");
     }
+
     std::atomic<std::size_t> next{0};
+
     const auto result = pool->run(threads, [&] {
         try {
             if (std::fesetenv(&environment) != 0) {
                 throw std::runtime_error("could not set bake floating-point environment");
             }
+
             for (auto i = next.fetch_add(1); i < count; i = next.fetch_add(1)) {
                 task(i);
             }
@@ -213,6 +227,7 @@ void parallel_bake_indices(
             throw;
         }
     });
+
     if (!result) {
         throw std::runtime_error(result.error().message);
     }

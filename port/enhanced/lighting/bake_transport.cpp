@@ -15,6 +15,7 @@ Float3 hemisphere(Float3 n, Random& random) {
     const float r = std::sqrt(u), z = std::sqrt(1 - u);
     const auto tangent = unit(cross(std::abs(n[2]) < 0.99f ? Float3{0, 0, 1} : Float3{0, 1, 0}, n));
     const auto bitangent = cross(n, tangent);
+
     return add(
         add(mul(tangent, r * std::cos(angle)), mul(bitangent, r * std::sin(angle))), mul(n, z)
     );
@@ -121,6 +122,7 @@ struct BounceLighting {
             settings
         );
         const float cosine = std::max(0.0f, dot(surface.normal, light.direction));
+
         weight_emitter(light, cosine / kPi);
 
         // Convert the visible emitter estimate to diffuse reflected radiance.
@@ -158,6 +160,7 @@ struct BounceLighting {
             // Primary sunlight uses the same per-level RGB scale as runtime lighting.
             for (unsigned c = 0; c < 3; ++c) {
                 const float correction = sun.primary ? settings.sunlight_scale[c] : 1.0f;
+
                 result[c] += throughput[c] * surface.albedo[c] * sun.irradiance[c] * correction
                              * cosine / kPi;
             }
@@ -192,11 +195,13 @@ Placement classify(
         // Evaluate both sides even when the first parity is even; both update the nearest exit.
         const bool forward = crossing_parity(scene, position, pair[0], settings.ray_bias, result);
         const bool reverse = crossing_parity(scene, position, pair[1], settings.ray_bias, result);
+
         inside += forward && reverse ? 1u : 0u;
     }
 
     result.inside = static_cast<float>(inside) / static_cast<float>(directions.size())
                     >= settings.min_inside_fraction;
+
     return result;
 }
 
@@ -237,10 +242,12 @@ Float3 radiance(
         }
 
         const auto surface = bounce_surface(acceleration, settings, hit);
+
         lighting.add_emitters(surface, random);
         lighting.add_sunlight(surface);
         lighting.reflect(surface);
         const auto origin = add(surface.position, mul(surface.normal, settings.ray_bias));
+
         direction = hemisphere(surface.normal, random);
         direction_pdf = std::max(0.0f, dot(surface.normal, direction)) / kPi;
         hit = acceleration.trace(origin, direction, settings.ray_bias, kFar);

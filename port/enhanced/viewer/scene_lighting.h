@@ -91,6 +91,7 @@ public:
     bool deformation_active() const override;
 
     bool prepares_atmosphere_chain() const override { return true; }
+
     bool atmosphere_wanted(const renderer::FrameInput&) const override;
     void prepare_atmosphere(
         const scene::LevelScene&,

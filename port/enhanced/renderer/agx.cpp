@@ -56,6 +56,7 @@ bool direct_transform(renderer::FrameBuffer& output, float exposure) {
         source.replace(0, source.find('\n'), "#version 450\n#define OPENRAC_AGX_COMPUTE 1");
         return source;
     }();
+
     return vkgl::transform_colour(output.colour_texture(), compute, exposure);
 }
 #endif
@@ -75,6 +76,7 @@ Result<void> snapshot(const renderer::FrameBuffer& output, unsigned destination)
     }
 #endif
     copy();
+
     return {};
 }
 
@@ -86,6 +88,7 @@ Result<void> raster_transform(
     // The original OpenGL draw remains outside the optional Vulkan graph.
     if (is_vulkan()) {
         const std::array inputs{source};
+
         const vkgl::TemporalTarget target{
             output.id(),
             vkgl::TemporalContents::Overwrite,
@@ -100,6 +103,7 @@ Result<void> raster_transform(
     }
 #endif
     glDrawArrays(GL_TRIANGLES, 0, 3);
+
     return {};
 }
 }  // namespace
@@ -111,10 +115,12 @@ AgxPreview::~AgxPreview() {
 void AgxPreview::release() {
     m_copy.release();
     m_shader.release();
+
     // The VAO belongs to this preview's graphics context.
     if (m_vao) {
         glDeleteVertexArrays(1, &m_vao);
     }
+
     m_vao = 0;
     m_failed = false;
 }
@@ -133,6 +139,7 @@ bool AgxPreview::prepare(const renderer::FrameBuffer& output, std::string& error
     if (!m_vao) {
         glGenVertexArrays(1, &m_vao);
     }
+
     return true;
 }
 
@@ -142,7 +149,9 @@ void AgxPreview::apply(renderer::FrameBuffer& output, float exposure) {
         || output.height() <= 0) {
         return;
     }
+
     const stats::Scope timing("AgX", stats::kGpu);
+
     exposure = std::clamp(exposure, -kExposureLimit, kExposureLimit);
 #if defined(OPENRAC_VULKAN)
     // The in-place path avoids a snapshot but restores the raster fallback's HUD postconditions.
@@ -153,20 +162,24 @@ void AgxPreview::apply(renderer::FrameBuffer& output, float exposure) {
     }
 #endif
     std::string error;
+
     // Resource preparation must finish before importing any fallback attachments.
     if (!prepare(output, error)) {
         log::error("AgX disabled: {}", error);
         m_failed = true;
         return;
     }
+
     stats::gauge("AgX image copies", 1);
     const auto copied = snapshot(output, m_copy.id());
+
     // Rejected source contents cannot feed the tone-mapping shader.
     if (!copied) {
         log::error("AgX disabled: {}", copied.error().message);
         m_failed = true;
         return;
     }
+
     fullscreen_target(output);
     glDepthMask(GL_FALSE);
     glBindVertexArray(m_vao);
@@ -174,8 +187,10 @@ void AgxPreview::apply(renderer::FrameBuffer& output, float exposure) {
     glUniform1f(m_shader.uniform("exposure_ev"), exposure);
     glBindTexture(GL_TEXTURE_2D, m_copy.colour_texture());
     const auto drawn = raster_transform(output, m_copy.colour_texture());
+
     glBindVertexArray(0);
     glDepthMask(GL_TRUE);
+
     // A failed recording cannot be retried as a completed tone-mapped frame.
     if (!drawn) {
         log::error("AgX disabled: {}", drawn.error().message);

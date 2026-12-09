@@ -37,6 +37,7 @@ unsigned integer(const std::string& text) {
 // Detects a canonical descendant by components, including symlink-resolved export roots.
 bool within(const std::filesystem::path& path, const std::filesystem::path& root) {
     const auto relative = path.lexically_relative(root);
+
     return path == root || (!relative.empty() && *relative.begin() != "..");
 }
 
@@ -56,6 +57,7 @@ bool path_option(Options& options, const std::string& key, const std::string& va
     }
 
     *found->second = value;
+
     return true;
 }
 
@@ -144,8 +146,10 @@ void resolve_paths(Options& options) {
     options.levels = std::filesystem::canonical(options.levels);
     options.output = std::filesystem::weakly_canonical(std::filesystem::absolute(options.output));
     options.profiles = std::filesystem::absolute(options.profiles);
+
     if (!options.mods.empty()) {
         options.mods = std::filesystem::canonical(options.mods);
+
         if (!std::filesystem::is_directory(options.mods) || within(options.output, options.mods)
             || within(options.mods, options.output)) {
             throw std::runtime_error("expected a mods directory separate from the bake cache");
@@ -174,6 +178,7 @@ void resolve_paths(Options& options) {
 
 Options arguments(std::span<const std::string> values) {
     Options options;
+
     options.lz4_assets = bake_lz4_available();
 
     // Flags and path arguments are resolved once before cache ownership is acquired.
@@ -201,9 +206,11 @@ Options arguments(std::span<const std::string> values) {
             if (!bake_lz4_available()) {
                 throw std::runtime_error("--lz4-assets requires a build with OPENRAC_BAKE_LZ4");
             }
+
             options.lz4_assets = true;
             continue;
         }
+
         if (key == "--no-lz4-assets") {
             options.lz4_assets = false;
             continue;
@@ -218,6 +225,7 @@ Options arguments(std::span<const std::string> values) {
     }
 
     resolve_paths(options);
+
     return options;
 }
 
@@ -226,6 +234,7 @@ Options arguments(std::span<const std::string> values) {
 // Source sizes approximate both the resident scene and progress weight.
 static std::uint64_t source_bytes(const std::filesystem::path& root) {
     std::uint64_t bytes = 0;
+
     if (!root.empty()) {
         for (const auto& file : std::filesystem::recursive_directory_iterator(root)) {
             if (file.is_regular_file()) {
@@ -233,6 +242,7 @@ static std::uint64_t source_bytes(const std::filesystem::path& root) {
             }
         }
     }
+
     return bytes;
 }
 
@@ -277,35 +287,45 @@ std::vector<Level> discover(const Options& options) {
     }
 
     const auto registry = options.mods / "destinations.json";
+
     if (!options.mods.empty() && std::filesystem::is_regular_file(registry)) {
         const auto destinations = bake_json::document(registry);
+
         for (const auto& destination : destinations["destinations"].items()) {
             const auto id = destination["id"].string();
+
             if (id.empty()
                 || id.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789-")
                        != std::string::npos) {
                 throw std::runtime_error("invalid lighting destination ID");
             }
+
             const auto name =
                 std::format("level_{:02}", static_cast<int>(destination["level"].number(-1)));
             const auto original =
                 std::find_if(levels.begin(), levels.end(), [&](const Level& item) {
                     return item.path.filename() == name;
                 });
+
             if (original == levels.end()) {
                 throw std::runtime_error("missing export for destination " + id);
             }
+
             auto item = *original;
+
             item.mount = options.mods / "destinations" / id;
+
             if (!std::filesystem::is_directory(item.mount / name)) {
                 throw std::runtime_error("missing level override for destination " + id);
             }
+
             item.label = id + "/" + name;
             item.bytes = source_bytes(item.path) + source_bytes(item.mount / name);
             item.memory = std::max(std::uint64_t{1} << 30, item.bytes * 4);
             levels.push_back(std::move(item));
         }
     }
+
     return levels;
 }
 
@@ -313,7 +333,9 @@ std::filesystem::path level_overrides(const Options& options, const std::filesys
     if (options.mods.empty()) {
         return {};
     }
+
     const auto path = options.mods / level.filename();
+
     return std::filesystem::is_directory(path) ? path : std::filesystem::path{};
 }
 
@@ -345,7 +367,9 @@ json::Value region_settings(
     }
 
     const auto result = bake_json::object_value(settings);
+
     validate_regions(result, defaults);
+
     if (result["coverage_hints"].items().empty()) {
         settings.erase("coverage_hints");
     }
@@ -362,6 +386,7 @@ json::Value region_settings(
 
 LevelBakeProfile profile(const std::filesystem::path& level, const Options& options) {
     auto result = load_level_bake_profile(level, level_overrides(options, level));
+
     result.activation.bake.texture_format = options.texture_format;
 
     // An explicit ray override must affect both transport and its semantic identity.

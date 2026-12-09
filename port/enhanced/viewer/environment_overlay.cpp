@@ -25,14 +25,17 @@ void append_marker(
                 const float angle =
                     2 * std::numbers::pi_v<float> * float(segment + endpoint) / kCircleSegments;
                 auto p = position;
+
                 p[(axis + 1) % 3] += kMarkerRadius * std::cos(angle);
                 p[(axis + 2) % 3] += kMarkerRadius * std::sin(angle);
                 vertices.push_back({p, colour});
             }
         }
+
         // A centred cross distinguishes the exact capture point from the surrounding marker.
         for (float sign : {-1.f, 1.f}) {
             auto p = position;
+
             p[axis] += sign * kCrossRadius;
             vertices.push_back({p, colour});
         }
@@ -45,22 +48,28 @@ std::vector<DebugLineVertex> environment_probe_debug_vertices(
 ) {
     constexpr unsigned kVerticesPerProbe = 24 + 3 * kCircleSegments * 2 + 6;
     std::vector<DebugLineVertex> vertices;
+
     vertices.reserve(probes.size() * kVerticesPerProbe);
     const unsigned count = unsigned(influences.empty() ? probes.size() : influences.size());
+
     for (unsigned i = 0; i < count; ++i) {
         const auto region =
             influences.empty()
                 ? EnvironmentInfluence{i, probes[i].frame, probes[i].minimum, probes[i].maximum}
                 : influences[i];
         const auto first = vertices.size();
+
         append_debug_box(vertices, region.minimum, region.maximum, kBoundsColour);
+
         for (std::size_t n = first; n < vertices.size(); ++n) {
             vertices[n].position = region.frame.to_world(vertices[n].position);
         }
     }
+
     for (const auto& probe : probes) {
         append_marker(vertices, probe.position);
     }
+
     return vertices;
 }
 

@@ -17,6 +17,7 @@ namespace openrac::enhanced {
 // Keep diagnostics readable even when Windows cannot represent a folder in its ANSI code page.
 std::string object_light_path_text(const std::filesystem::path& path) {
     const auto text = path.generic_u8string();
+
     return {text.begin(), text.end()};
 }
 
@@ -220,6 +221,7 @@ std::string json_quote(std::string_view text) {
 // Deterministic model ordering keeps authored diffs small; no retail geometry enters this file.
 std::string catalog_text(const ObjectLightCatalog& catalog) {
     std::ostringstream out;
+
     out.imbue(std::locale::classic());
     out << std::setprecision(9) << std::boolalpha;
     const auto vec = [&](const renderer::Vec3& v) {
@@ -235,6 +237,7 @@ std::string catalog_text(const ObjectLightCatalog& catalog) {
         for (std::size_t i = 0; i < lights.size(); ++i) {
             const auto& light = lights[i];
             const auto& l = light.light;
+
             out << (i ? ",\n" : "\n") << "      {\"name\": " << json_quote(light.name)
                 << ", \"type\": " << json_quote(l.spot ? "spot" : "point")
                 << ", \"bone\": " << json_quote(light.bone) << ", \"enabled\": " << light.enabled
@@ -253,6 +256,7 @@ std::string catalog_text(const ObjectLightCatalog& catalog) {
     }
 
     out << "\n  }\n}\n";
+
     return out.str();
 }
 
@@ -260,16 +264,20 @@ std::string catalog_text(const ObjectLightCatalog& catalog) {
 Result<json::Value> read_profile_root(const std::filesystem::path& path, std::uintmax_t size) {
     std::ifstream file(path, std::ios::binary);
     std::string text(std::size_t(size), '\0');
+
     // Reading the exact checked size also detects replacement or truncation during the load.
     if (!file || !file.read(text.data(), std::streamsize(text.size()))
         || file.peek() != std::char_traits<char>::eof()) {
         return unexpected(Error{object_light_path_text(path) + ": cannot read complete profile"});
     }
+
     json::Value root;
     std::string why;
+
     if (!json::parse(text, root, why)) {
         return unexpected(Error{object_light_path_text(path) + ": " + why});
     }
+
     return root;
 }
 
@@ -366,9 +374,11 @@ Result<ObjectLightCatalog> read_object_lights(const std::filesystem::path& path)
     }
 
     auto parsed = read_profile_root(path, size);
+
     if (!parsed) {
         return unexpected(parsed.error());
     }
+
     return parse_catalog(parsed.value(), path);
 }
 
@@ -382,13 +392,17 @@ Result<void> write_object_lights(
     }
 
     auto staging = StagedFile::create(path);
+
     if (!staging) {
         return unexpected(staging.error());
     }
+
     std::ofstream out(staging->path(), std::ios::binary | std::ios::trunc);
+
     out << catalog_text(catalog);
     out.flush();
     const bool written = bool(out);
+
     out.close();
 
     if (!written || !out) {

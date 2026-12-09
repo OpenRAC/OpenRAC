@@ -23,16 +23,22 @@ constexpr Float3 kSparseColour{0, 1, 1};
 // Appends each nominal grid edge once; per-probe offsets do not change the interpolation domain.
 void append_box(std::vector<DebugLineVertex>& vertices, const ProbeGrid& grid, Float3 colour) {
     Float3 maximum{};
+
     for (unsigned axis = 0; axis < 3; ++axis) {
         maximum[axis] += grid.spacing[axis] * float(grid.dimensions[axis] - 1);
     }
+
     const auto first = vertices.size();
+
     append_debug_box(vertices, {}, maximum, colour);
+
     for (std::size_t n = first; n < vertices.size(); ++n) {
         auto p = grid.frame.to_world(vertices[n].position);
+
         for (unsigned a = 0; a < 3; ++a) {
             p[a] += grid.origin[a];
         }
+
         vertices[n].position = p;
     }
 }
@@ -62,6 +68,7 @@ std::vector<DebugLineVertex> probe_volume_debug_vertices(
     const ProbeGrid& sparse, std::span<const ProbeGrid> dense, std::span<const int> indices
 ) {
     std::vector<DebugLineVertex> vertices;
+
     vertices.reserve(indices.size() * kVerticesPerBox);
 
     // Membership comes from the verified grid list; -1 denotes the sparse fallback.
@@ -89,6 +96,7 @@ void ProbeLighting::draw_volume_bounds(
     }
 
     std::vector<int> indices;
+
     if (all_volume_bounds) {
         indices.resize(m_region_grids.size() + 1);
         std::iota(indices.begin(), indices.end(), -1);

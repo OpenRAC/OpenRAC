@@ -110,6 +110,7 @@ struct ShaderLibrary::Shader {
         auto& sampled = resources[1];
         auto& storage = resources[2];
         auto& samplers = resources[3];
+
         // SPIR-V words cross AMD's byte-oriented shader-blob interface without copying.
         return FfxShaderBlob{
             .data = reinterpret_cast<const std::uint8_t*>(program.code.data()),
@@ -169,6 +170,7 @@ ShaderLibrary::~ShaderLibrary() = default;
 
 std::string_view ShaderLibrary::source(std::string_view name) const {
     const auto found = m_sources.find(name);
+
     return found == m_sources.end() ? std::string_view{} : std::string_view(found->second);
 }
 
@@ -176,12 +178,14 @@ bool ShaderLibrary::prepare(std::string& error, bool allow_float16) {
     m_allow_float16 = allow_float16;
     // Only LDR, unjittered render-resolution motion is exposed by this integration.
     std::vector<std::pair<unsigned, unsigned>> missing;
+
     for (unsigned pass = 0; pass < kPassSources.size(); ++pass) {
         // Lanczos lookup and sharpening are independently selected by the SDK.
         for (unsigned half : {0u, kHalf}) {
             if (half && (!allow_float16 || !half_history_pass(pass))) {
                 continue;
             }
+
             for (unsigned permutation : kSupportedPermutations) {
                 const auto key = std::pair{pass, permutation | half};
 
@@ -206,7 +210,9 @@ bool ShaderLibrary::prepare(std::string& error, bool allow_float16) {
         return source(name);
     };
     std::vector<std::future<Compiled>> compiles;
+
     compiles.reserve(missing.size());
+
     for (const auto& key : missing) {
         compiles.push_back(std::async(std::launch::async, [key, &lookup] {
             Compiled compiled;
@@ -214,7 +220,9 @@ bool ShaderLibrary::prepare(std::string& error, bool allow_float16) {
             return compiled;
         }));
     }
+
     bool ok = true;
+
     for (std::size_t i = 0; i < missing.size(); ++i) {
         auto compiled = compiles[i].get();
 
@@ -223,6 +231,7 @@ bool ShaderLibrary::prepare(std::string& error, bool allow_float16) {
             if (ok) {
                 error = std::move(compiled.error);
             }
+
             ok = false;
             continue;
         }
@@ -245,7 +254,9 @@ bool ShaderLibrary::find(unsigned pass, unsigned permutation, FfxShaderBlob& out
 
     m_selected_float16 |= (found->first.second & kHalf) != 0;
     const auto blob = found->second->blob();
+
     std::memcpy(&out, &blob, sizeof(blob));
+
     return true;
 }
 

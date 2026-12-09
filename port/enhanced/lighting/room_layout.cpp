@@ -37,11 +37,13 @@ std::vector<unsigned> watershed_seeds(
     std::span<const EnvironmentFloorSample> floors, std::span<const float> clearance
 ) {
     std::vector<unsigned> order;
+
     for (unsigned a = 0; a < floors.size(); ++a) {
         if (!floors[a].swimming_surface) {
             order.push_back(a);
         }
     }
+
     std::stable_sort(order.begin(), order.end(), [&](unsigned a, unsigned b) {
         return clearance[a] > clearance[b];
     });
@@ -52,39 +54,50 @@ std::vector<unsigned> watershed_seeds(
             parent[a] = parent[parent[a]];
             a = parent[a];
         }
+
         return a;
     };
 
     for (auto a : order) {
         parent[a] = a;
+
         for (auto b : floors[a].neighbours) {
             if (parent[b] == kMissing || !connected(floors, a, b, true)) {
                 continue;
             }
+
             auto first = root(a);
             auto second = root(b);
+
             if (first == second) {
                 continue;
             }
+
             if (clearance[first] < clearance[second]
                 || (clearance[first] == clearance[second] && first > second)) {
                 std::swap(first, second);
             }
+
             const float peak = clearance[second];
             const float saddle = clearance[a];
+
             if (peak >= kCoreClearance
                 && (saddle < kCoreClearance || peak - saddle >= std::max(1.f, .25f * peak))) {
                 seeds.push_back(second);
             }
+
             parent[second] = first;
         }
     }
+
     for (auto a : order) {
         if (parent[a] == a && clearance[a] >= kCoreClearance) {
             seeds.push_back(a);
         }
     }
+
     std::sort(seeds.begin(), seeds.end());
+
     return seeds;
 }
 }  // namespace
@@ -111,6 +124,7 @@ RoomLayout prepare_room_layout(
     const BakeScene* gameplay_collision
 ) {
     const profiling::Zone timing("Prepare room layout");
+
     Scene scene(
         source,
         settings.sunlight_direction,
@@ -126,11 +140,13 @@ RoomLayout prepare_room_layout(
               )
             : nullptr;
     auto layout = room_layout(scene, floors, settings, false, true, collision.get());
+
     for (unsigned a = 0; a < floors.size(); ++a) {
         floors[a].island = layout.owners[a];
         floors[a].island_clearance = layout.clearance[a];
         floors[a].height_bounds = layout.height_bounds[a];
     }
+
     return layout;
 }
 
@@ -143,6 +159,7 @@ RoomLayout room_layout(
     const Scene* receiver_collision
 ) {
     RoomLayout result;
+
     result.owners.resize(floors.size(), kMissing);
     result.clearance.resize(floors.size(), 12);
     result.ceilings.resize(floors.size(), std::numeric_limits<float>::infinity());
@@ -213,6 +230,7 @@ RoomLayout room_layout(
 
         while (!pending.empty()) {
             const auto a = pending.front();
+
             pending.pop();
             result.rooms.back().push_back(a);
 
@@ -243,10 +261,12 @@ RoomLayout room_layout(
         // Preclaim the seeds so a neighbouring basin cannot consume another peak.
         using Front = std::tuple<float, float, unsigned, unsigned>;
         std::priority_queue<Front, std::vector<Front>, std::greater<Front>> fronts;
+
         auto expand = [&](unsigned a, unsigned room, float level, float distance) {
             for (auto b : floors[a].neighbours) {
                 if (result.owners[b] == kMissing && connected(floors, a, b, true)) {
                     const auto delta = add(floors[a].position, mul(floors[b].position, -1));
+
                     fronts.emplace(
                         -std::min(level, result.clearance[b]),
                         distance + std::sqrt(dot(delta, delta)),
@@ -257,16 +277,20 @@ RoomLayout room_layout(
             }
         };
         const auto seeds = watershed_seeds(floors, result.clearance);
+
         for (auto a : seeds) {
             result.owners[a] = static_cast<unsigned>(result.rooms.size());
             result.rooms.push_back({a});
         }
+
         for (auto a : seeds) {
             expand(a, result.owners[a], result.clearance[a], 0);
         }
+
         while (!fronts.empty()) {
             const auto [level, distance, room, a] = fronts.top();
             fronts.pop();
+
             if (result.owners[a] == kMissing) {
                 result.owners[a] = room;
                 result.rooms[room].push_back(a);
@@ -292,6 +316,7 @@ RoomLayout room_layout(
 
     while (!pending.empty()) {
         const auto a = pending.front();
+
         pending.pop();
 
         for (auto b : floors[a].neighbours) {
@@ -317,6 +342,7 @@ RoomLayout room_layout(
             floors, result, receiver_collision ? receiver_collision : &scene, settings
         );
     }
+
     if (build_medial) {
         result.rebuild_medial(scene, floors, settings);
     }
@@ -331,6 +357,7 @@ unsigned RoomLayout::centre(std::span<const EnvironmentFloorSample> floors, unsi
 
     for (auto a : room) {
         const float w = 1;
+
         mean = add(mean, mul(floors[a].position, w));
         weight += w;
     }
@@ -381,6 +408,7 @@ ProbeFrame RoomLayout::frame(
         if (score < nearest) {
             nearest = score;
             const float length = std::sqrt(length_squared);
+
             result.axis = {delta[0] / length, delta[1] / length};
         }
     }

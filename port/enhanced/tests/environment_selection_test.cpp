@@ -28,10 +28,12 @@ void main() {
 
 lighting::EnvironmentAsset synthetic(unsigned count, bool overlap) {
     lighting::EnvironmentAsset asset;
+
     asset.resolution = 8;
 
     for (unsigned i = 0; i < count; ++i) {
         const float x = float(i % 6) * 2 - 5, y = float((i / 6) % 4) * 2 - 3;
+
         lighting::EnvironmentProbe p{
             {x, y, -8}, {x - 1.4f, y - 1.4f, -18}, {x + 1.4f, y + 1.4f, -2}
         };
@@ -71,6 +73,7 @@ lighting::EnvironmentAsset synthetic(unsigned count, bool overlap) {
     }
 
     lighting::integrate_environment_brdf(asset, 32);
+
     return asset;
 }
 
@@ -122,11 +125,13 @@ void main() {
         glDisable(GL_DEPTH_TEST);
         glDisable(GL_BLEND);
         glClearColor(0, 0, 0, 0);
+
         return true;
     }
 
     void upload(const lighting::EnvironmentAsset& asset) {
         const auto metadata = lighting::environment_metadata(asset.probes, asset.influences);
+
         CHECK(selection.prepare(metadata, error));
         shader.use();
         glUniform1i(
@@ -155,6 +160,7 @@ void main() {
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
         std::vector<std::uint32_t> lookup(64 * 64);
+
         for (unsigned y = 0; y < 64; ++y) {
             std::copy_n(
                 asset.pixels.begin() + std::size_t(asset.brdf_row() + y) * asset.width(),
@@ -162,6 +168,7 @@ void main() {
                 lookup.begin() + y * 64
             );
         }
+
         glActiveTexture(GL_TEXTURE0 + 24);
         glBindTexture(GL_TEXTURE_2D, brdf_texture);
         glTexImage2D(
@@ -195,6 +202,7 @@ void main() {
         glViewport(viewport[0], viewport[1], viewport[2], viewport[3]);
         shader.use();
         const auto clip = renderer::multiply(camera.projection, camera.view);
+
         glUniformMatrix4fv(shader.uniform("receiver_clip"), 1, GL_FALSE, clip.data());
         glUniform3f(
             shader.uniform("receiver_eye"),
@@ -215,6 +223,7 @@ void main() {
         selection.bind(shader, tiled ? &camera : nullptr);
         glClear(GL_COLOR_BUFFER_BIT);
         openrac::test::graph_draw(glDrawArrays, GL_TRIANGLES, 0, 3);
+
         return target.read_rgba();
     }
 
@@ -228,6 +237,7 @@ void main() {
         for (int channel = 0; channel < 3; ++channel) {
             const auto reference = draw(camera, viewport, depth, channel, false, receiver_offset);
             const auto tiled = draw(camera, viewport, depth, channel, true, receiver_offset);
+
             CHECK(reference == tiled);
             ++comparisons;
         }
@@ -253,6 +263,7 @@ int main(int argc, char** argv) {
     }
 
     Fixture fixture;
+
     CHECK(fixture.open());
 
     if (!fixture.error.empty()) {
@@ -260,6 +271,7 @@ int main(int argc, char** argv) {
     }
 
     renderer::Camera camera;
+
     camera.view = renderer::identity();
     camera.projection = renderer::perspective_reversed(1, 1.2f, .1f, 100);
     fixture.upload(synthetic(32, false));
@@ -297,6 +309,7 @@ int main(int argc, char** argv) {
     fixture.compare(camera, {0, 0, 96, 80}, .02f);  // Only the last supported probe contributes.
     const auto high = fixture.draw(camera, {0, 0, 96, 80}, .02f, 0, true);
     const auto centre = (std::size_t(kHeight / 2) * kWidth + kWidth / 2) * 4;
+
     const auto bits = unsigned(high[centre]) | (unsigned(high[centre + 1]) << 8)
                       | (unsigned(high[centre + 2]) << 16) | (unsigned(high[centre + 3]) << 24);
     const auto brdf = [&](unsigned row) {
@@ -305,6 +318,7 @@ int main(int argc, char** argv) {
         );
     };
     const auto a = brdf(23), b = brdf(24);
+
     const float radiance = lighting::unpack_environment_colour(
         lighting::pack_environment_colour(
             {.03f + float((lighting::kEnvironmentProbeLimit - 1) % 7) * .1f, 0, 0}
@@ -318,6 +332,7 @@ int main(int argc, char** argv) {
     for (unsigned i = 0; i < rotated.probes.size(); ++i) {
         auto& p = rotated.probes[i];
         const float angle = float(i % 9) * .17f;
+
         p.frame.axis = {std::cos(angle), std::sin(angle)};
         p.frame.pitch = {std::cos(angle * .4f), std::sin(angle * .4f)};
         p.frame.roll = {std::cos(angle * .7f), std::sin(angle * .7f)};
@@ -337,6 +352,7 @@ int main(int argc, char** argv) {
         std::ifstream file(argv[1], std::ios::binary);
         const std::vector<std::uint8_t> bytes{std::istreambuf_iterator<char>(file), {}};
         const auto asset = lighting::decode_environment(bytes);
+
         fixture.upload(asset);
         const auto stride = std::max(std::size_t{1}, asset.probes.size() / 8);
 
@@ -350,6 +366,7 @@ int main(int argc, char** argv) {
 
     // Fresh selector state exercises fresh graph recording rather than returning cached masks.
     const auto graph_asset = synthetic(lighting::kEnvironmentProbeLimit, true);
+
     fixture.upload(graph_asset);
     const auto graph_masks = fixture.draw(camera, {0, 0, 96, 80}, .02f, -1, true);
     const auto graph_colour = fixture.draw(camera, {0, 0, 96, 80}, .02f, 1, true);
@@ -360,5 +377,6 @@ int main(int argc, char** argv) {
 
     fixture.release();
     std::printf("%u RGB-channel frame comparisons (float-bit exact)\n", fixture.comparisons);
+
     return test::result();
 }

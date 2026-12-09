@@ -110,6 +110,7 @@ void encode_tile(const TextureJob& job, unsigned tile_index, compression::AstcEn
     // ASTC consumes one eight-texel block; BC6H consumes four four-texel blocks.
     if (astc) {
         const auto block = astc->encode(tile, job.probe_gutters);
+
         std::copy(block.begin(), block.end(), job.output.begin() + std::size_t(tile_index) * 16);
     } else {
         write_bc6_tile(
@@ -125,6 +126,7 @@ compression::AstcEncoder& worker_astc_encoder() {
     // Codec configuration is fixed, so each worker builds its tables only once.
     if (!tls_encoder) {
         const profiling::Zone timing("Prepare ASTC encoder");
+
         tls_encoder = std::make_unique<compression::AstcEncoder>();
     }
 
@@ -134,6 +136,7 @@ compression::AstcEncoder& worker_astc_encoder() {
 // Reuses one codec context per worker and claims bounded batches to amortize queue synchronization.
 void encode_tiles(const TextureJob& job, const BakeExecution& execution) {
     constexpr unsigned kBc6TilesPerBatch = 32;  // Cheap BC6H tiles amortize atomic claims.
+
     // Expensive ASTC tiles vary in search cost; single-tile claims keep the whole worker pool busy.
     const unsigned tiles_per_batch =
         job.format == ProbeTextureFormat::Astc8x8 ? 1 : kBc6TilesPerBatch;
@@ -146,6 +149,7 @@ void encode_tiles(const TextureJob& job, const BakeExecution& execution) {
     }
 
     auto& pool = execution.pool ? *execution.pool : *local;
+
     const unsigned budget =
         execution.threads ? std::min(execution.threads, pool.size()) : pool.size();
     const unsigned tasks = std::min(budget, (tiles + tiles_per_batch - 1) / tiles_per_batch);
@@ -197,6 +201,7 @@ std::vector<std::uint8_t> encode_probe_texture(
     const ProbeTextureEncoding& options
 ) {
     const profiling::Zone timing("Compress probe colour");
+
     // Scalar depth uses a separate encoder and independent block planes.
     if (format == ProbeTextureFormat::Astc4x4) {
         throw std::runtime_error("ASTC 4x4 requires the probe depth encoder");
@@ -256,6 +261,7 @@ std::vector<std::uint8_t> encode_baked_probes(
 
     const auto depth = encode_probe_depth(volume, execution, depth_format);
     auto encoded = encode_probe_header(volume, format, depth_format);
+
     encoded.reserve(
         encoded.size() + colour.size() + metadata.size() + depth[0].size() + depth[1].size()
         + depth[2].size()
@@ -265,6 +271,7 @@ std::vector<std::uint8_t> encode_baked_probes(
     encoded.insert(encoded.end(), metadata.begin(), metadata.end());
     encoded.insert(encoded.end(), depth[1].begin(), depth[1].end());
     encoded.insert(encoded.end(), depth[2].begin(), depth[2].end());
+
     return encoded;
 }
 

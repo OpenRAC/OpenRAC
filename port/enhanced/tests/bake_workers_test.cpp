@@ -24,6 +24,7 @@ std::set<std::thread::id> worker_ids(BakeThreadPool& pool) {
     std::mutex mutex;
     std::condition_variable changed;
     bool released = false;
+
     // Both callbacks borrow local synchronization until the synchronous batch drains.
     const auto result = pool.run(
         2,
@@ -42,6 +43,7 @@ std::set<std::thread::id> worker_ids(BakeThreadPool& pool) {
         }
     );
     CHECK(result.has_value());
+
     return ids;
 }
 
@@ -49,6 +51,7 @@ std::set<std::thread::id> worker_ids(BakeThreadPool& pool) {
 void test_workers_survive_between_batches() {
     BakeThreadPool pool(2);
     const auto first = worker_ids(pool);
+
     CHECK(first.size() == 2);
     CHECK(worker_ids(pool) == first);
 }
@@ -57,6 +60,7 @@ void test_workers_survive_between_batches() {
 void test_failures_drain_and_allow_reuse() {
     BakeThreadPool pool(2);
     std::atomic<unsigned> completed{0};
+
     const auto failed = pool.run(2, [&] {
         const unsigned index = completed.fetch_add(1);
 
@@ -80,6 +84,7 @@ void test_serial_and_empty_batches() {
     BakeThreadPool pool(1);
     const auto caller = std::this_thread::get_id();
     std::thread::id executed;
+
     CHECK(pool.run(1, [&] { executed = std::this_thread::get_id(); }).has_value());
     CHECK(executed == caller);
     CHECK(pool.run(0, [] { throw std::runtime_error("unexpected empty task"); }).has_value());
@@ -101,6 +106,7 @@ void test_concurrent_batches_keep_failures_local() {
     std::atomic<unsigned> completed{0};
     std::array<bool, 2> succeeded{};
     std::vector<openrac::JoiningThread> controllers;
+
     controllers.reserve(succeeded.size());
 
     for (unsigned index = 0; index < succeeded.size(); ++index) {

@@ -49,6 +49,7 @@ json::Value stamp(
     const auto whitelist = options.profiles / manifest["game"].string() / "moby-seeds.json";
     const auto overrides = level_overrides(options, level);
     const auto settings = region_settings(level, overrides);
+
     const auto moby_hash =
         (settings["enabled"].boolean() || resolved.environment.uses_floor_placement())
                 && std::filesystem::is_regular_file(whitelist)
@@ -62,8 +63,10 @@ json::Value stamp(
     }
 
     assets::disc::Sha256 profile_digest;
+
     profile_digest.update(description);
     const auto emission = emission_texture_fingerprint(level, options.profiles);
+
     return parsed(
         "{\"version\":5,\"pipeline\":1,\"planner\":5,\"environment_algorithm\":63,\"source\":"
         + coordinator_string(std::to_string(source ? *source : probe_input_hash(level, overrides)))
@@ -112,6 +115,7 @@ void update_partial_sources(const std::filesystem::path& output, std::uint64_t s
     }
 
     auto fields = bake_json::document(path).members();
+
     fields["source"] = parsed(coordinator_string(std::to_string(source)));
     save(path, bake_json::object_value(fields));
 }
@@ -132,9 +136,11 @@ bool current(const std::filesystem::path& output, const json::Value& identity) {
         }
 
         const auto& profile = identity["profile"];
+
         const bool authored_reflections =
             profile["global_reflection_probe"].is_object()
             || !profile["authored_reflection_volumes"].items().empty();
+
         // A sky-only scene can skip lighting unless it explicitly requests a capture.
         if (result["empty"].boolean()) {
             return !authored_reflections;
@@ -148,9 +154,11 @@ bool current(const std::filesystem::path& output, const json::Value& identity) {
         }
 
         std::vector<std::string> assets{"sparse.orpg"};
+
         if (!identity["regions"]["coverage_hints"].items().empty()) {
             assets.push_back(kGiHintReportName);
         }
+
         if (result["structure_placement"].string() == kStructurePlacementReport) {
             assets.push_back(kStructurePlacementReport);
         }
@@ -171,10 +179,12 @@ bool current(const std::filesystem::path& output, const json::Value& identity) {
         const bool needs_environment =
             authored_reflections
             || (identity["reflections"].boolean() && !result["environment_unavailable"].boolean());
+
         if (needs_environment || result.members().contains("environment")) {
             if (result["environment"].string() != "environment.orpe") {
                 return false;
             }
+
             assets.push_back("environment.orpe");
         }
 
@@ -280,6 +290,7 @@ void publish(const std::filesystem::path& work, const std::filesystem::path& fin
     // Keep a harmless backup if cleanup is denied after successful installation.
     if (moved) {
         std::error_code ignored;
+
         std::filesystem::remove_all(previous, ignored);
     }
 }

@@ -36,24 +36,30 @@ bool with_agx = false;
 
 void test_object_history() {
     namespace opt = renderer::render_opt;
+
     enhanced::fsr3_detail::ObjectHistory reference, retained;
     std::vector<scene::Instance> instances(256);
+
     for (std::size_t i = 0; i < instances.size(); ++i) {
         instances[i].temporal_id = i + 1;
         instances[i].model = std::uint32_t(i % 3);
         instances[i].palette = i % 2 ? int(i) : -1;
         instances[i].floats_on_water = i % 7 == 0;
     }
+
     const auto update = [&](bool deformation) {
         opt::set(opt::Opt::FsrObjectHistoryReuse, false);
         const auto rebuilt = reference.update(instances, deformation);
         opt::set(opt::Opt::FsrObjectHistoryReuse, true);
         const auto reused = retained.update(instances, deformation);
         CHECK(reference.size() == retained.size());
+
         for (const auto& instance : instances) {
             const auto* a = reference.find(instance.temporal_id);
             const auto* b = retained.find(instance.temporal_id);
+
             CHECK(a && b);
+
             if (a && b) {
                 CHECK(a->model == b->model && a->matrix == b->matrix);
                 CHECK(a->palette == b->palette && a->tint == b->tint);
@@ -62,27 +68,33 @@ void test_object_history() {
                 CHECK(a->blend == b->blend);
             }
         }
+
         return std::pair{rebuilt, reused};
     };
     update(true);
     const auto* stable = retained.find(17);
     std::size_t reference_inserts = 0, reused_inserts = 0;
+
     for (int frame = 0; frame < 60; ++frame) {
         std::reverse(instances.begin(), instances.end());
+
         for (auto& instance : instances) {
             instance.matrix[12] = float(frame) * .125f;
             instance.model = std::uint32_t(frame % 3);
         }
+
         const auto [rebuilt, reused] = update(frame % 2 == 0);
         reference_inserts += rebuilt.inserted;
         reused_inserts += reused.inserted;
         CHECK(reused.inserted == 0 && reused.erased == 0);
         CHECK(retained.find(17) == stable);
     }
+
     CHECK(reference_inserts == 60 * 256 && reused_inserts == 0);
     std::cout << "FSR history node allocations across 60 stable frames: " << reference_inserts
               << " -> " << reused_inserts << '\n';
     const auto removed = instances[16];
+
     instances.erase(instances.begin() + 16);
     CHECK(update(true).second.erased == 1);
     CHECK(!retained.find(removed.temporal_id));
@@ -105,6 +117,7 @@ void test_palette_history() {
     renderer::FrameBuffer target;
     renderer::Shader shader;
     std::string error;
+
     CHECK(target.create(4, 4, error));
     CHECK(shader.build(
         "palette history readback",
@@ -122,10 +135,13 @@ void main(){
         error
     ));
     unsigned vao = 0;
+
     glGenVertexArrays(1, &vao);
+
     for (bool reuse : {false, true}) {
         renderer::render_opt::set(renderer::render_opt::Opt::FsrPaletteReuse, reuse);
         enhanced::fsr3_detail::PaletteHistory history;
+
         const auto sample = [&](int matrix, int component) {
             glBindFramebuffer(GL_FRAMEBUFFER, target.id());
             glViewport(0, 0, 4, 4);
@@ -150,13 +166,16 @@ void main(){
                              | (std::uint32_t(pixels[2]) << 16) | (std::uint32_t(pixels[3]) << 24);
         };
         std::vector<renderer::Mat4> joints(1, renderer::identity());
+
         joints[0][0] = 1e-8f;
         history.update(joints);
         CHECK(sample(0, 0) == std::bit_cast<std::uint32_t>(joints[0][0]));
         CHECK(sample(255, 15) == 0);
         auto before = vkgl::submission_counters();
+
         history.update(joints);
         auto after = vkgl::submission_counters();
+
         CHECK(after.texture_upload_bytes - before.texture_upload_bytes == (reuse ? 0 : 16384));
         std::cout << "Unchanged FSR palette upload bytes (reuse=" << reuse
                   << "): " << after.texture_upload_bytes - before.texture_upload_bytes << '\n';
@@ -183,6 +202,7 @@ void main(){
         history.update(joints);
         CHECK(sample(0, 0) == std::bit_cast<std::uint32_t>(-0.f));
     }
+
     renderer::render_opt::reset();
     glDeleteVertexArrays(1, &vao);
     CHECK(vkgl::submission_counters().validation_errors == 0);
@@ -211,8 +231,10 @@ public:
         // A single display pixel reveals accidental low-resolution HUD rendering or later upscaling.
         if (m_hud) {
             CHECK(state.target.width == 96 && state.target.height == 72);
+
             if (!m_glimmer.id()) {
                 std::string error;
+
                 CHECK(m_glimmer.build(
                     "late depth-tested world effect",
                     R"(#version 410 core
@@ -225,6 +247,7 @@ void main(){result=vec4(0,1,0,1);})",
                 ));
                 glGenVertexArrays(1, &m_vao);
             }
+
             // The native HUD packet stream also contains depth-tested world glimmers.
             m_glimmer.use();
             glBindVertexArray(m_vao);
@@ -280,6 +303,7 @@ void test_temporal_math() {
         renderer::perspective_reversed(1, 1.5f, .05f, 2000), renderer::translation({-3, 4, 2})
     );
     renderer::Mat4 inverse;
+
     CHECK(enhanced::fsr3_detail::invert(matrix, inverse));
     const auto product = renderer::multiply(matrix, inverse);
 
@@ -291,6 +315,7 @@ void test_temporal_math() {
     const auto shift = renderer::translation({.125f, -.25f, 0});
     renderer::Mat4 reprojection;
     renderer::Mat4 camera_inverse;
+
     CHECK(
         enhanced::fsr3_detail::camera_transforms(
             matrix, renderer::multiply(shift, matrix), camera_inverse, reprojection
@@ -313,10 +338,12 @@ bool begin_temporal_capture(int scenario) {
     const bool selected =
         (scenario == 6 || scenario == 7) && with_agx
         && renderer::render_opt::enabled(renderer::render_opt::Opt::AgxDirectOutput);
+
     // Capture starts before any work in the selected complete temporal frame.
     if (selected) {
         CHECK(vkgl::capture_frame_graph());
     }
+
     return selected;
 }
 
@@ -324,16 +351,20 @@ bool begin_temporal_capture(int scenario) {
 void finish_temporal_capture(bool reconstructs) {
     vkgl::present();
     const auto dump = vkgl::frame_graph_description();
+
     // Report diagnostic failures without weakening the existing pixel and HUD assertions.
     if (!dump) {
         std::cerr << dump.error().message << '\n';
     }
+
     CHECK(dump);
+
     // These labels demonstrate cross-subgraph composition of the real temporal path.
     if (dump) {
         CHECK(dump->find("temporal camera motion") != std::string::npos);
         CHECK(dump->find("temporal object motion") != std::string::npos);
         CHECK(dump->find("temporal display depth") != std::string::npos);
+
         if (!reconstructs) {
             CHECK(dump->find("temporal float depth") == std::string::npos);
             CHECK(dump->find("temporal opaque snapshot") == std::string::npos);
@@ -351,6 +382,7 @@ void finish_temporal_capture(bool reconstructs) {
         const auto reconstruction = dump->find(" work FSR temporal reconstruction\n");
         const auto exported = dump->find(" export temporal camera motion consumers\n");
         const auto grading = dump->find(" work colour transform\n");
+
         CHECK(motion != std::string::npos && reconstruction != std::string::npos);
         CHECK(exported != std::string::npos && grading != std::string::npos);
         CHECK(motion < reconstruction && reconstruction < exported && exported < grading);
@@ -372,6 +404,7 @@ void check_temporal_frame(
     renderer::FrameInput input;
     // A transparent textured quad exercises particle metadata and the opaque snapshot without changing RGB.
     std::array<renderer::EffectQuad, 1> particles{};
+
     constexpr float kParticleCorners[4][2] =
         {{-.01f, -.01f}, {.01f, -.01f}, {-.01f, .01f}, {.01f, .01f}};
 
@@ -389,35 +422,43 @@ void check_temporal_frame(
     input.volumetric_quality = renderer::VolumetricQuality::Medium;
     input.camera.projection = renderer::perspective_reversed(1, 1.5f, .05f, 2000);
     const bool cinematic = scenario == 9 || scenario == 10;
+
     // Translation, projection and rotation cuts invalidate prior displayed-frame accumulation
     // independently.
     if (scenario == 4) {
         input.camera.position = {9, 0, 0};
         input.camera.view = renderer::translation({-9, 0, 0});
     }
+
     if (scenario == 8) {
         input.camera.projection[0] *= 1.1f;
     }
+
     if (scenario == 11) {
         input.camera.view[0] = 0;
         input.camera.view[10] = 0;
         input.camera.view[2] = 1;
         input.camera.view[8] = -1;
     }
+
     renderer::RenderTarget target{display.id(), 96, 72};
     bool before_hud_called = false;
+
     input.before_hud = [&](const renderer::RenderTarget& hud_target) {
         CHECK(hud_target.framebuffer == display.id());
         CHECK(hud_target.width == 96 && hud_target.height == 72);
         CHECK(!renderer::collecting_surface_chain());
         before_hud_called = true;
     };
+
     if (!cinematic) {
         input.camera.target = renderer::Vec3{};
         input.camera.target_id = 1;
     }
+
     upscaler.set_scene({}, {});
     int grade_calls = 0;
+
     // This known colour-only operation must run once before the ungraded native HUD marker.
     const auto grade = [&agx, &display, &grade_calls] {
         const auto texture = display.colour_texture();
@@ -426,6 +467,7 @@ void check_temporal_frame(
         ++grade_calls;
     };
     const bool compose_grade = with_agx;
+
     enhanced::TemporalFrame frame{
         input,
         target,
@@ -439,11 +481,14 @@ void check_temporal_frame(
         {},
         {}
     };
+
     // The reference keeps its original before-HUD callback placement.
     if (compose_grade) {
         frame.finish_colour = grade;
     }
+
     const bool prepared = upscaler.begin(frame, quality, 0, error);
+
     CHECK(prepared);
 
     // An incomplete setup must not be rendered as if reconstruction succeeded.
@@ -459,32 +504,41 @@ void check_temporal_frame(
 
     if (with_agx && !compose_grade) {
         auto before_hud = std::move(input.before_hud);
+
         input.before_hud = [grade, before_hud = std::move(before_hud)](const auto& hud_target) {
             grade();
             before_hud(hud_target);
         };
     }
+
     const bool capture = begin_temporal_capture(scenario);
     const auto chains_before = vkgl::submission_counters().surface_chains;
+
     renderer.render(input, target);
+
     // Initial reconstruction shares one section with world colour, without a separate world compile.
     if (!with_agx && scenario == 0 && renderer::surface_chain_enabled()) {
         CHECK(vkgl::submission_counters().surface_chains == chains_before + 1);
     }
+
     // Closing this diagnostic uses the normal headless presentation path.
     if (capture) {
         finish_temporal_capture(quality != renderer::TemporalQuality::Off);
     }
+
     CHECK(before_hud_called);
     CHECK(grade_calls == (with_agx ? 1 : 0));
     const auto pixels = display.read_rgba();
+
     if (compare_direct) {
         CHECK(compared_frames < reference_frames.size());
+
         if (compared_frames < reference_frames.size()) {
             if (with_agx) {
                 // Different shader stages can round the same FP32 curve to adjacent UNORM8 bytes.
                 // Alpha and the independent HUD/depth assertions remain exact.
                 const auto& reference = reference_frames[compared_frames];
+
                 for (std::size_t i = 0; i < pixels.size(); ++i) {
                     CHECK(std::abs(int(pixels[i]) - int(reference[i])) <= (i % 4 == 3 ? 0 : 1));
                 }
@@ -492,19 +546,25 @@ void check_temporal_frame(
                 CHECK(pixels == reference_frames[compared_frames]);
             }
         }
+
         ++compared_frames;
     } else {
         reference_frames.push_back(pixels);
     }
+
     // read_rgba returns top row first; GL pixel (48,36) is row 35.
     const std::size_t at = (std::size_t{35} * 96 + 48) * 4;
+
     CHECK(pixels[at] == 255 && pixels[at + 1] == 0 && pixels[at + 2] == 0);
     const std::array expected = with_agx ? std::array{76, 132, 176} : std::array{64, 128, 191};
+
     for (unsigned c = 0; c < 3; ++c) {
         CHECK(std::abs(int(pixels[at + 4 + c]) - expected[c]) <= 2);
     }
+
     const auto behind = (std::size_t{41} * 96 + 40) * 4;
     const auto front = (std::size_t{41} * 96 + 43) * 4;
+
     CHECK(
         std::abs(int(pixels[behind]) - expected[0]) <= 2
         && std::abs(int(pixels[behind + 1]) - expected[1]) <= 2
@@ -521,9 +581,11 @@ void test_world_resolve_and_native_hud() {
     renderer::FrameBuffer display;
     std::string error;
     std::array<int, 2> world_size{64, 48};
+
     CHECK(renderer.init(error));
     CHECK(renderer.add(std::make_unique<TestBucket>(false, world_size), error));
     renderer::Rgba8Image white(1, 1);
+
     white.set_texel(0, 0, 0xFFFFFFFFu);
     renderer.textures().place(
         1000,
@@ -536,6 +598,7 @@ void test_world_resolve_and_native_hud() {
     // Preset switches resize history; replacing the output at the same extent tests recycled texture names.
     for (int n = 0; n < 13; ++n) {
         auto quality = renderer::TemporalQuality::Quality;
+
         world_size = {64, 48};
 
         // Performance halves both display dimensions.
@@ -563,10 +626,12 @@ void test_world_resolve_and_native_hud() {
         }
 
         CHECK(recreated);
+
         // Explicit invalidation after a skipped world must restart the next displayed frame.
         if (n == 1) {
             upscaler.reset();
         }
+
         check_temporal_frame(renderer, scene, upscaler, agx, display, quality, n >= 6, n);
     }
 
@@ -603,8 +668,10 @@ int main() {
         {
             reference_frames.clear();
             compared_frames = 0;
+
             for (bool tone : {false, true}) {
                 with_agx = tone;
+
                 for (bool direct : {false, true}) {
                     renderer::render_opt::set(
                         renderer::render_opt::Opt::MotionBlurFastPath, tone || direct
@@ -625,6 +692,7 @@ int main() {
                     test_world_resolve_and_native_hud();
                 }
             }
+
             CHECK(compared_frames == reference_frames.size());
         }
         test_palette_history();

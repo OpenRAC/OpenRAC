@@ -63,6 +63,7 @@ std::optional<std::vector<std::uint8_t>> finished_bytes(const BatchJob& job) {
     }
 
     std::ifstream input(job.path, std::ios::binary);
+
     std::vector<std::uint8_t> bytes(
         (std::istreambuf_iterator<char>(input)), std::istreambuf_iterator<char>()
     );
@@ -104,6 +105,7 @@ ProbeBatchResult run_probe_batch(
     }
 
     auto& workers = options.pool ? *options.pool : *local_workers;
+
     // Both stages read the same immutable export after interior sources have been prepared.
     auto baker = std::make_unique<ProbeBaker>(
         exported.scene, options.settings, options.threads, &workers, &emission_cache
@@ -129,21 +131,28 @@ ProbeBatchResult run_probe_batch(
     // Progress over the whole level, in probes: every grid's, the ones kept counted as done.
     std::size_t total = 0, done = 0, shown = 0;
     std::size_t dense_probes = 0, dense_bytes = 0;
+
     const auto planned_storage = [&](const ProbeGrid& grid) {
         ProbeVolume volume;
         volume.grid = grid;
+
         if (grid.map_resolution == 6) {
             volume.colour_format = options.settings.texture_format;
             volume.depth_format = ProbeDepthFormat::Rg16;
         }
+
         return volume;
     };
+
     for (std::size_t i = 1; i < jobs.size(); ++i) {
         const auto& grid = jobs[i].grid;
+
         dense_probes += grid.probe_count();
         const auto planes = planned_storage(grid).plane_sizes();
+
         dense_bytes += std::accumulate(planes.begin(), planes.end(), std::size_t{0});
     }
+
     total = jobs.front().grid.probe_count() + dense_probes;
     output << "Planned dense GI: " << jobs.size() - 1 << " grids, " << dense_probes << " probes, "
            << dense_bytes << " atlas bytes\n";
@@ -165,6 +174,7 @@ ProbeBatchResult run_probe_batch(
         profiling::frame("Probe volumes");
         const auto start = std::chrono::steady_clock::now();
         auto job_density = density;
+
         job_density.enabled = density.enabled && job.kind != BatchGridKind::Hint;
         const auto identity = density_identity(job.grid, job_density);
         auto final_job = job;
@@ -173,10 +183,12 @@ ProbeBatchResult run_probe_batch(
             if (const auto bytes = job.structure ? std::nullopt : finished_bytes(job)) {
                 // Cached validation stays ordered without serialising newly baked outputs.
                 require_output(outputs.finish());
+
                 try {
                     RuntimeProbeRounding rounding;
                     const auto stored = decode_gpu_probes(*bytes);
                     const auto expected = planned_storage(job.grid);
+
                     // A format switch must not reuse blocks encoded for another device.
                     if (stored.colour_format != expected.colour_format
                         || stored.depth_format != expected.depth_format) {
@@ -232,21 +244,26 @@ ProbeBatchResult run_probe_batch(
             [&](std::size_t baked, std::size_t) { report_done(done + baked); },
             options.threads
         );
+
         if (job.structure) {
             const auto& structure = structures.grids[*job.structure];
+
             for (std::size_t i = 0; i < volume.probes.size(); ++i) {
                 auto& probe = volume.probes[i];
                 const auto actual = volume.position(i);
                 auto nominal = actual;
+
                 for (unsigned a = 0; a < 3; ++a) {
                     nominal[a] -= probe.offset[a];
                 }
+
                 if (!structure.mask[i]
                     || (probe.valid && !structure.relocation_clear(nominal, actual))) {
                     probe = {};
                 }
             }
         }
+
         done += job.grid.probe_count();
         report_done(done);
         auto owned = std::make_shared<ProbeGridOutput>(
@@ -331,6 +348,7 @@ ProbeBatchResult run_probe_batch(
             "source level changed during the bake; no manifest was registered"
         );
     }
+
     return {jobs.size() - 1, environment_unavailable};
 }
 

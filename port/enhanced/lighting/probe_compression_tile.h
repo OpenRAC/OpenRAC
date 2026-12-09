@@ -34,6 +34,7 @@ inline float squared_colour_error(Float3 a, Float3 b) {
 
     for (unsigned c = 0; c < 3; ++c) {
         const float delta = a[c] - b[c];
+
         value += delta * delta;
     }
 

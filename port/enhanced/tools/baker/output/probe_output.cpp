@@ -26,6 +26,7 @@ void write_reference(const ProbeFileOutput& file) {
     }
 
     const auto reference = file.path.parent_path() / "adaptive-reference" / file.path.filename();
+
     std::filesystem::remove(reference);
     std::filesystem::remove(reference.string() + ".txt");
 
@@ -34,6 +35,7 @@ void write_reference(const ProbeFileOutput& file) {
         std::filesystem::create_directories(reference.parent_path());
         write_bake_file(reference, file.reference->bytes);
         const auto& report = file.reference->report;
+
         write_bake_file(
             reference.string() + ".txt",
             std::span(reinterpret_cast<const std::uint8_t*>(report.data()), report.size())
@@ -76,6 +78,7 @@ std::optional<ProbeVolume> verify_output(
 // Writes the original metadata after verification, using completion time rather than submission time.
 void write_report(const ProbeFileOutput& file) {
     std::string report = file.report;
+
     report += std::format(
         "relocated_probes {}\nvalid_probes {}\ninvalid_probes {}\n"
         "bake_seconds {}\nasset_bytes {}\nverified_runtime_rounding 1\n",
@@ -100,10 +103,12 @@ Result<ProbeVolume> verify_probe_file(
     try {
         const profiling::Zone timing("Verify written probe asset");
         const auto checksum = bake_json::verify_file_checksum(path, encoded);
+
         // Only an exact saved-file checksum can authorize the in-memory format checks.
         if (!checksum) {
             return unexpected(checksum.error());
         }
+
         auto volume = decode_probes(encoded);
 
         // The file must describe the grid that submitted this output.
@@ -125,10 +130,12 @@ Result<ProbeOutputCompletion> write_probe_output(
     // File and format errors return to the owning batch controller.
     try {
         const profiling::Zone timing("Write and verify probe output");
+
         write_reference(file);
         write_bake_file(file.path, file.bytes);
         std::ostringstream diagnostics;
         ProbeOutputCompletion completed;
+
         completed.coarse = verify_output(file, context, diagnostics);
         write_report(file);
         diagnostics << "Verified " << file.path.filename().string() << '\n';

@@ -78,6 +78,7 @@ std::function<bool(Float3)> read_wet_mask(const std::filesystem::path& level) {
     }
 
     std::vector<std::uint8_t> bytes(std::size_t(file.tellg()));
+
     file.seekg(0);
 
     if (!file.read(reinterpret_cast<char*>(bytes.data()), std::streamsize(bytes.size()))) {

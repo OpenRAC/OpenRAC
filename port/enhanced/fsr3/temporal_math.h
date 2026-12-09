@@ -19,6 +19,7 @@ inline std::array<int, 2> render_extent(
     // Off and native AA retain display resolution; remaining ratios are AMD's published presets.
     constexpr std::array<float, 5> kRatios{1, 2, 1.7f, 1.5f, 1};
     const auto index = std::min(static_cast<std::size_t>(quality), kRatios.size() - 1);
+
     return {
         std::max(1, static_cast<int>(static_cast<float>(display[0]) / kRatios[index])),
         std::max(1, static_cast<int>(static_cast<float>(display[1]) / kRatios[index]))

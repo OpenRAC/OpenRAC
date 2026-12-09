@@ -18,7 +18,9 @@ Float3 room_jump_position(Float3 a, Float3 b, float apex, float t) {
     const float up = std::sqrt(std::max(0.f, apex - a[2]));
     const float down = std::sqrt(std::max(0.f, apex - b[2]));
     const float height = up - t * (up + down);
+
     p[2] = apex - height * height;
+
     return p;
 }
 
@@ -49,6 +51,7 @@ bool arc_clear(const Scene& scene, Float3 a, Float3 b, float apex, const BakeSet
             for (float height :
                  {.15f, settings.traversal.player_height * .5f, settings.traversal.player_height}) {
                 auto start = from;
+
                 start[0] += offset[0];
                 start[1] += offset[1];
                 start[2] += height;
@@ -94,6 +97,7 @@ std::vector<unsigned> components(const RoomDistanceField& field) {
         }
 
         std::vector<unsigned> pending{start};
+
         ids[start] = id++;
 
         for (unsigned i = 0; i < pending.size(); ++i) {
@@ -150,6 +154,7 @@ struct CandidateSearch {
         const auto& other = field.nodes[b];
         const auto d = add(node.position, mul(other.position, -1));
         const bool water = same_water(field, node.room, other.room);
+
         const float vertical_limit =
             water ? 64.f : std::max(settings.traversal.jump_drop, settings.traversal.jump_rise);
         const float range = settings.traversal.jump_distance;
@@ -160,6 +165,7 @@ struct CandidateSearch {
         }
 
         const float score = dot(d, d);
+
         consider(pairs, {ids[a], ids[b]}, {a, b, score});
         consider(pairs, {ids[b], ids[a]}, {b, a, score});
     }
@@ -214,6 +220,7 @@ std::optional<RoomLink> choose_link(
     const BakeSettings& settings
 ) {
     const auto from = layout.medial_points[candidate.from], to = layout.medial_points[candidate.to];
+
     const auto from_room = field.nodes[candidate.from].room,
                to_room = field.nodes[candidate.to].room;
     const bool water = same_water(field, from_room, to_room);
@@ -262,6 +269,7 @@ void attach(
 
     while (reached != kMissing && reached != landing) {
         const auto next = previous[reached];
+
         layout.medial_edges.push_back({reached, next});
         selected[next] = true;
         reached = next;

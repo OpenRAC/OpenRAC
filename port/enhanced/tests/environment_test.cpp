@@ -18,10 +18,12 @@ void gi_hash_reuses_loaded_payload() {
     namespace fs = std::filesystem;
     const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
     const auto directory = fs::temp_directory_path() / ("openrac-gi-hash-" + std::to_string(stamp));
+
     CHECK(fs::create_directory(directory));
     const auto sparse = directory / "sparse.orpg";
     const auto region = directory / "region-000.orpg";
     const std::vector<std::uint8_t> raw(4096, 'x');
+
     const auto write = [&](const auto& bytes) {
         std::ofstream(sparse, std::ios::binary)
             .write(reinterpret_cast<const char*>(bytes.data()), bytes.size());
@@ -29,12 +31,15 @@ void gi_hash_reuses_loaded_payload() {
     write(raw);
     std::ofstream(region, std::ios::binary) << "region";
     const auto expected = environment_gi_hash(directory);
+
     if (bake_lz4_available()) {
         const auto frame = compress_bake_asset(raw);
+
         CHECK(is_lz4_bake_asset(frame));
         write(frame);
         CHECK(environment_gi_hash(directory) == expected);
     }
+
     std::ofstream(sparse, std::ios::binary) << "replacement";
     CHECK(environment_gi_hash(directory) != expected);
     CHECK(
@@ -48,6 +53,7 @@ void gi_hash_reuses_loaded_payload() {
 // Constant radiance must survive every GGX level and cube seam without changing its energy.
 void constant_filter() {
     EnvironmentAsset asset;
+
     asset.resolution = 8;
     asset.probes.push_back({{0, 0, 0}, {-2, -2, -2}, {2, 2, 2}});
     asset.scene_hash = 123;
@@ -56,6 +62,7 @@ void constant_filter() {
     asset.pixels.resize(std::size_t(asset.width()) * asset.height());
     const Float3 colour{2, .5f, .125f};
     std::vector<Float3> faces(6 * 8 * 8, colour);
+
     filter_environment(asset, 0, faces, 64);
     integrate_environment_brdf(asset, 128);
 
@@ -80,21 +87,27 @@ void constant_filter() {
     }
 
     const auto bytes = encode_environment(asset);
+
     CHECK(encode_environment(decode_environment(bytes)) == bytes);
+
     if (bake_lz4_available()) {
         auto frame = compress_bake_asset(bytes);
+
         CHECK(is_lz4_bake_asset(frame));
         CHECK(encode_environment(decode_environment(frame)) == bytes);
         CHECK(encode_environment(decode_gpu_environment(frame)) == bytes);
         frame.at(frame.size() - 1) ^= 1;  // Corrupt the content checksum.
         bool rejected_frame = false;
+
         try {
             decode_gpu_environment(frame);
         } catch (const std::runtime_error&) {
             rejected_frame = true;
         }
+
         CHECK(rejected_frame);
     }
+
     bool rejected = false;
 
     try {
@@ -119,6 +132,7 @@ void constant_filter() {
 // A sharply directional source becomes broader at high roughness, while a black source stays black.
 void directional_filter() {
     EnvironmentAsset asset;
+
     asset.resolution = 16;
     asset.probes.push_back({{0, 0, 0}, {-2, -2, -2}, {2, 2, 2}});
     asset.pixels.resize(std::size_t(asset.width()) * asset.height());
@@ -132,6 +146,7 @@ void directional_filter() {
 
     filter_environment(asset, 0, faces, 128);
     const unsigned centre = asset.face_resolution() / 2 + 1;
+
     const auto sharp = unpack_environment_colour(
         asset.pixels
             [std::size_t(centre) * asset.width() + 4 * (asset.face_resolution() + 2) + centre]
@@ -147,28 +162,38 @@ void directional_filter() {
 // Wider packing supports full-level budgets without exceeding either GPU texture dimension.
 void wide_atlas() {
     EnvironmentAsset asset;
+
     asset.resolution = 4;
     asset.probes.resize(64, {{0, 0, 0}, {-2, -2, -2}, {2, 2, 2}});
     asset.pixels.resize(std::size_t(asset.width()) * asset.height());
     CHECK(asset.columns() > 1);
+
     for (unsigned i = 0; i < asset.probes.size(); ++i) {
         const Float3 colour{float(i % 8) / 8, .25f, .5f};
+
         filter_environment(asset, i, std::vector<Float3>(6 * 4 * 4, colour), 1);
         const auto p = std::size_t(asset.probe_y(i) + 1) * asset.width() + asset.probe_x(i) + 1;
+
         CHECK(unpack_environment_colour(asset.pixels[p]) == colour);
     }
+
     const auto bytes = encode_environment(asset);
+
     CHECK(encode_environment(decode_environment(bytes)) == bytes);
     auto old = bytes;
+
     old[8] = 1;
     bool rejected = false;
+
     try {
         decode_environment(old);
     } catch (const std::runtime_error&) {
         rejected = true;
     }
+
     CHECK(rejected);
     asset.probes.resize(kEnvironmentProbeLimit);
+
     for (unsigned resolution : {4u, 8u, 64u, 128u, 256u}) {
         asset.resolution = resolution;
         CHECK(asset.width() <= 16384 && asset.height() <= 16384);
@@ -183,6 +208,7 @@ void wide_atlas() {
 // A 128-square capture retains the original roughness schedule, starting at 64-square faces.
 void test_omitted_sharpest_mip() {
     EnvironmentAsset asset;
+
     asset.resolution = 128;
     asset.probes.resize(110, {{0, 0, 0}, {-2, -2, -2}, {2, 2, 2}});
     CHECK(asset.face_resolution() == 64);
@@ -203,6 +229,7 @@ void projection() {
 
     EnvironmentProbe probe{{0, 0, 0}, {-5, -5, -5}, {5, 5, 5}};
     const auto direction = environment_box_direction(probe, {2, 1, 0}, {1, 0, 0});
+
     CHECK(direction == Float3({5, 1, 0}));
     CHECK(environment_box_direction(probe, {6, 1, 0}, {1, 0, 0}) == Float3({1, 0, 0}));
     probe.minimum = {-10, -10, -10};
@@ -218,24 +245,30 @@ void projection() {
     const auto ray = probe.frame.to_world({1, 0, 0});
     const auto projected = environment_box_direction(probe, world, ray);
     const auto expected = probe.frame.to_world({5, 1, 0});
+
     for (unsigned a = 0; a < 3; ++a) {
         CHECK(std::abs(projected[a] - expected[a]) < .0001f);
     }
+
     CHECK(environment_probe_coverage(probe, probe.frame.to_world({0, 0, -9.25f})) == 1);
     EnvironmentAsset rotated;
+
     rotated.resolution = 4;
     rotated.probes = {probe};
     rotated.pixels.resize(std::size_t(rotated.width()) * rotated.height());
     const auto bytes = encode_environment(rotated);
     const auto decoded = decode_environment(bytes);
+
     CHECK(decoded.probes[0].frame.axis == probe.frame.axis);
     CHECK(decoded.probes[0].frame.pitch == probe.frame.pitch);
     CHECK(decoded.probes[0].frame.roll == probe.frame.roll);
     CHECK(encode_environment(decoded) == bytes);
     auto upright = rotated;
+
     upright.probes[0].frame.pitch = {1, 0};
     upright.probes[0].frame.roll = {1, 0};
     auto legacy = encode_environment(upright);
+
     legacy.erase(legacy.begin() + 72, legacy.begin() + 80);
     legacy[6] = '0';
     legacy.erase(legacy.begin() + 52, legacy.begin() + 56);  // Version 8 region count.
@@ -247,12 +280,14 @@ void projection() {
     legacy[8] = 6;
     CHECK(decode_environment(legacy).probes[0].frame.pitch == Float2({1, 0}));
     auto unrotated = rotated.probes;
+
     unrotated[0].frame = {};
     CHECK(environment_capture_hash(rotated.probes) != environment_capture_hash(unrotated));
 }
 
 void independent_influences() {
     EnvironmentAsset asset;
+
     asset.resolution = 4;
     asset.probes = {{{0, 0, 0}, {-2, -2, -2}, {2, 2, 2}}};
     asset.influences =
@@ -264,10 +299,12 @@ void independent_influences() {
     asset.validate();  // The second region intentionally does not contain the camera.
     const auto bytes = encode_environment(asset);
     const auto decoded = decode_environment(bytes);
+
     CHECK(decoded.probes.size() == 1 && decoded.influences.size() == 2);
     CHECK(encode_environment(decoded) == bytes);
     CHECK(encode_environment(decode_gpu_environment(bytes)) == bytes);
     const auto metadata = environment_metadata(decoded.probes, decoded.influences);
+
     CHECK(metadata.size() == 2 * kEnvironmentMetadataStride);
     CHECK(metadata[kEnvironmentMetadataStride + 4][3] == 0);
     CHECK(
@@ -280,30 +317,38 @@ void independent_influences() {
         == environment_capture_hash(decoded.probes, 0, decoded.influences)
     );
     auto legacy = bytes;
+
     // Convert the rolled layout to version nine before removing its per-region proxies.
     for (std::size_t i = 2; i-- > 0;) {
         const auto base = 56 + 84 + i * 100;
+
         legacy.erase(legacy.begin() + base + 68, legacy.begin() + base + 76);
         legacy.erase(legacy.begin() + base + 20, legacy.begin() + base + 28);
     }
+
     legacy.erase(legacy.begin() + 72, legacy.begin() + 80);
     legacy[6] = '0';
     legacy[7] = '9';
     legacy[8] = 9;
     CHECK(decode_environment(legacy).influences.back().projection.has_value());
+
     for (std::size_t i = 2; i-- > 0;) {
         const auto at = 56 + 76 + i * 84 + 44;
+
         legacy.erase(legacy.begin() + at, legacy.begin() + at + 40);
     }
+
     legacy[7] = '8';
     legacy[8] = 8;
     const auto old = decode_environment(legacy);
+
     CHECK(old.influences.size() == 2 && !old.influences.back().projection);
     CHECK(
         (environment_metadata(old.probes, old.influences)[kEnvironmentMetadataStride + 5]
          == ProbeFrame{}.quaternion())
     );
     auto changed = asset.influences;
+
     changed.back().minimum[0] += .1f;
     CHECK(
         environment_capture_hash(asset.probes, 0, asset.influences)
@@ -311,11 +356,13 @@ void independent_influences() {
     );
     asset.influences.back().capture = 1;
     bool rejected = false;
+
     try {
         encode_environment(asset);
     } catch (const std::runtime_error&) {
         rejected = true;
     }
+
     CHECK(rejected);
 }
 }  // namespace
@@ -333,5 +380,6 @@ int main() {
         std::fprintf(stderr, "environment test exception: %s\n", e.what());
         return 1;
     }
+
     return openrac::test::result();
 }

@@ -26,6 +26,7 @@ bool open_boundary(
 
     for (float height : {1.25f, 2.5f}) {
         auto p = a.position, q = b.position;
+
         p[2] = q[2] = std::max(a.position[2], b.position[2]) + height;
         const auto delta = add(q, mul(p, -1));
         const float distance = std::sqrt(dot(delta, delta));
@@ -57,6 +58,7 @@ Float3 median_light(std::span<const unsigned> cells, std::span<const Environment
 
         std::sort(values.begin(), values.end());
         const auto middle = values.size() / 2;
+
         result[axis] = (values[middle] + values[(values.size() - 1) / 2]) * .5f;
     }
 
@@ -82,6 +84,7 @@ std::map<unsigned, Boundary> room_boundaries(
 
     for (auto a : fragment) {
         const auto authored = samples[floors[a].source].region;
+
         auto accept = [&](unsigned source, bool gap) {
             const auto b = index[source];
 
@@ -182,6 +185,7 @@ void merge_environment_spaces(
         return result;
     };
     bool changed = !preserve_islands;
+
     const bool known_moods = std::all_of(samples.begin(), samples.end(), [](const auto& sample) {
         return sample.lighting_labels.has_value();
     });
@@ -262,12 +266,16 @@ void merge_environment_spaces(
 
     for (const auto& room : rooms) {
         EnvironmentSpaceDiagnostic diagnostic;
+
         diagnostic.cells = static_cast<unsigned>(room.size());
+
         if (room.empty()) {
             report.spaces.push_back(diagnostic);
             continue;
         }
+
         const auto& first = floors[room.front()];
+
         diagnostic.authored_region = samples[first.source].region;
         diagnostic.sky_band = first.sky_band;
         diagnostic.underwater = first.underwater;

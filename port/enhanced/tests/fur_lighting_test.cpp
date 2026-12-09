@@ -124,9 +124,11 @@ vec3 environment_specular_surface_frame(vec3 p,vec3 receiver,vec3 geometric_norm
 // Decodes the shader's float bits, retaining precision for small, physically restrained lobes.
 float value_at(const std::vector<std::uint8_t>& pixels, unsigned x) {
     const auto at = std::size_t(x) * 4;
+
     const std::uint32_t bits = std::uint32_t(pixels[at]) | (std::uint32_t(pixels[at + 1]) << 8)
                                | (std::uint32_t(pixels[at + 2]) << 16)
                                | (std::uint32_t(pixels[at + 3]) << 24);
+
     return std::bit_cast<float>(bits);
 }
 
@@ -135,9 +137,11 @@ void test_response(const std::vector<std::uint8_t>& pixels) {
     const auto at = [&](unsigned x) {
         return value_at(pixels, x);
     };
+
     for (unsigned x = 0; x < 32; ++x) {
         CHECK(std::isfinite(at(x)) && at(x) >= 0);
     }
+
     CHECK(at(1) > at(0) * 2);  // The broad lobe follows the groom rather than a screen-space rim.
     CHECK(at(4) == 0 && at(5) == 0 && at(6) > 0);
     CHECK(std::abs(at(7) * 2 - at(6)) < 1e-6f);
@@ -163,8 +167,10 @@ void test_response(const std::vector<std::uint8_t>& pixels) {
 void test_precision(std::uint64_t before) {
 #ifdef OPENRAC_VULKAN
     vkgl::NativeDevice device;
+
     CHECK(vkgl::native_device(device));
     const auto operations = vkgl::submission_counters().shader_fp16_ops - before;
+
     CHECK(device.float16 ? operations > 0 : operations == 0);
     std::printf(
         "Fur lighting: %llu typed FP16 operations; enabled: %d\n",
@@ -185,20 +191,24 @@ void test_controls(const renderer::Shader& shader, renderer::FrameBuffer& target
     test_response(draw());
     glUniform4f(shader.uniform("hero_fur_lighting_parameters"), .35f, .7f, 0, .12f);
     const auto isotropic = draw();
+
     CHECK(std::abs(value_at(isotropic, 0) - value_at(isotropic, 1)) < 1e-6f);
     glUniform1i(shader.uniform("hero_fur_lighting_enabled"), 0);
     const auto disabled = draw();
+
     CHECK(value_at(disabled, 6) == 0 && value_at(disabled, 8) == 0 && value_at(disabled, 19) == 0);
     glUniform1i(shader.uniform("hero_fur_lighting_enabled"), 1);
     glUniform1f(shader.uniform("hero_fur_environment_strength"), 1);
     glUniform4f(shader.uniform("hero_fur_lighting_parameters"), 0, .7f, .65f, 0);
     const auto zero = draw();
+
     CHECK(value_at(zero, 6) == 0 && value_at(zero, 15) == 0 && value_at(zero, 19) == 0);
     glUniform4f(shader.uniform("hero_fur_lighting_parameters"), 0, .7f, .65f, .12f);
     CHECK(value_at(draw(), 18) > 0);  // Scattering alone must remain visible under indirect light.
     glUniform4f(shader.uniform("hero_fur_lighting_parameters"), .35f, .7f, .65f, .12f);
     glUniform1f(shader.uniform("hero_fur_environment_strength"), 0);
     const auto no_environment = draw();
+
     CHECK(value_at(no_environment, 18) == 0 && value_at(no_environment, 31) == 0);
     CHECK(value_at(no_environment, 6) > 0);  // Ambient tuning must not weaken direct lighting.
 }
@@ -206,9 +216,11 @@ void test_controls(const renderer::Shader& shader, renderer::FrameBuffer& target
 int test_gpu() {
     test::GlContext context;
     std::string error;
+
     if (!context.open(error) || !is_vulkan() || !enhanced_rendering_available()) {
         return test::kSkip;
     }
+
     renderer::Shader shader;
     std::uint64_t before = 0;
 #ifdef OPENRAC_VULKAN
@@ -222,17 +234,23 @@ void main(){vec2 p=vec2(float((gl_VertexID<<1)&2),float(gl_VertexID&2));gl_Posit
         fragment_source(),
         error
     );
+
     if (!built) {
         std::printf("%s\n", error.c_str());
     }
+
     CHECK(built);
+
     if (!built) {
         return test::result();
     }
+
     test_precision(before);
     renderer::FrameBuffer target;
+
     CHECK(target.create(32, 1, error));
     unsigned vao = 0;
+
     glGenVertexArrays(1, &vao);
     glBindVertexArray(vao);
     glBindFramebuffer(GL_FRAMEBUFFER, target.id());
@@ -248,6 +266,7 @@ void main(){vec2 p=vec2(float((gl_VertexID<<1)&2),float(gl_VertexID&2));gl_Posit
 #ifdef OPENRAC_VULKAN
     CHECK(vkgl::submission_counters().validation_errors == 0);
 #endif
+
     return test::result();
 }
 }  // namespace

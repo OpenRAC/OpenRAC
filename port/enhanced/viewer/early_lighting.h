@@ -41,6 +41,7 @@ public:
     ) const;
 
     renderer::EarlyLightingCache cache() const { return {m_buffers, m_textures}; }
+
     void release();
 
 private:

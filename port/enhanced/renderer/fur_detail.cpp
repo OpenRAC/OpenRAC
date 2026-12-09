@@ -22,16 +22,19 @@ struct DetailState {
 
 DetailState& detail_state() {
     static DetailState state;
+
     return state;
 }
 
 // Fixed integer noise makes the same strands survive level reloads and arbitrary animation.
 float noise(int x, int y) {
     std::uint32_t value = unsigned(x & kWrap) + unsigned(y & kWrap) * unsigned(kDetailSide);
+
     value ^= 0x9e3779b9u;
     value = (value ^ (value >> 16)) * 0x7feb352du;
     value = (value ^ (value >> 15)) * 0x846ca68bu;
     value ^= value >> 16;
+
     return float(value & 65535u) / 32767.5f - 1;
 }
 
@@ -39,6 +42,7 @@ float noise(int x, int y) {
 float filtered_noise(Point p) {
     const int x = int(std::floor(p[0])), y = int(std::floor(p[1]));
     const float u = p[0] - float(x), v = p[1] - float(y);
+
     return std::lerp(
         std::lerp(noise(x, y), noise(x + 1, y), u),
         std::lerp(noise(x, y + 1), noise(x + 1, y + 1), u),
@@ -52,22 +56,27 @@ Point flow_at(const renderer::Rgba8Image& groom, int x, int y) {
     const float v = (float(y) + .5f) * float(groom.height) / float(kDetailSide) - .5f;
     const int ix = int(std::floor(u)), iy = int(std::floor(v));
     Point flow{};
+
     for (int dy = 0; dy < 2; ++dy) {
         for (int dx = 0; dx < 2; ++dx) {
             const int sx = ((ix + dx) % groom.width + groom.width) % groom.width;
             const int sy = ((iy + dy) % groom.height + groom.height) % groom.height;
             const auto texel = groom.texel(sx, sy);
+
             const float weight =
                 (dx ? u - float(ix) : 1 - u + float(ix)) * (dy ? v - float(iy) : 1 - v + float(iy));
             flow[0] += (float((texel >> 8) & 255u) * 2 / 255 - 1) * weight;
             flow[1] += (float((texel >> 16) & 255u) * 2 / 255 - 1) * weight;
         }
     }
+
     const float length = std::hypot(flow[0], flow[1]);
+
     // Outside the padded groom, use a stable direction rather than normalising near-zero data.
     if (length < .01f) {
         return {0, 1};
     }
+
     return {flow[0] / length, flow[1] / length};
 }
 
@@ -75,11 +84,14 @@ Point flow_at(const renderer::Rgba8Image& groom, int x, int y) {
 float strand_height(Point p, Point flow) {
     constexpr std::array<float, 9> kWeights{1, 3, 6, 9, 10, 9, 6, 3, 1};
     float result = 0;
+
     for (int tap = 0; tap < int(kWeights.size()); ++tap) {
         const float offset = float(tap - 4) * 2;
+
         result += kWeights[std::size_t(tap)]
                   * filtered_noise({p[0] + flow[0] * offset, p[1] + flow[1] * offset});
     }
+
     return result / 48;
 }
 
@@ -90,19 +102,23 @@ unsigned signed_byte(float value) {
 
 renderer::Rgba8Image encode_detail(const std::vector<float>& height) {
     renderer::Rgba8Image image(kDetailSide, kDetailSide);
+
     const auto at = [&](int x, int y) {
         return height[std::size_t(y & kWrap) * std::size_t(kDetailSide) + std::size_t(x & kWrap)];
     };
+
     for (int y = 0; y < kDetailSide; ++y) {
         for (int x = 0; x < kDetailSide; ++x) {
             // Bounded gains keep the directional slopes and low-contrast colour grain in UNORM.
             const float u = (at(x + 1, y) - at(x - 1, y)) * 3;
             const float v = (at(x, y + 1) - at(x, y - 1)) * 3;
+
             image.set_texel(
                 x, y, renderer::rgba(signed_byte(u), signed_byte(v), signed_byte(at(x, y) * 3), 255)
             );
         }
     }
+
     return image;
 }
 }  // namespace
@@ -110,6 +126,7 @@ renderer::Rgba8Image encode_detail(const std::vector<float>& height) {
 FurMaterialSettings fur_material_settings() {
     auto& state = detail_state();
     const std::lock_guard lock(state.mutex);
+
     return state.settings;
 }
 
@@ -118,6 +135,7 @@ void set_fur_material_settings(FurMaterialSettings settings) {
         return std::isfinite(value) ? std::clamp(value, low, high) : fallback;
     };
     const FurMaterialSettings defaults;
+
     settings.strength = bounded(settings.strength, 0, 1, defaults.strength);
     settings.contrast = bounded(settings.contrast, 0, .15f, defaults.contrast);
     settings.fade_distance = bounded(settings.fade_distance, 8, 160, defaults.fade_distance);
@@ -133,6 +151,7 @@ void set_fur_material_settings(FurMaterialSettings settings) {
     settings.shell_distance = bounded(settings.shell_distance, 4, 64, defaults.shell_distance);
     auto& state = detail_state();
     const std::lock_guard lock(state.mutex);
+
     state.settings = settings;
 }
 
@@ -141,14 +160,18 @@ renderer::Rgba8Image make_fur_detail_map(const renderer::Rgba8Image& groom) {
         || groom.pixels.size() != std::size_t(groom.width) * std::size_t(groom.height) * 4) {
         return {};
     }
+
     std::vector<float> height(std::size_t(kDetailSide) * std::size_t(kDetailSide));
+
     for (int y = 0; y < kDetailSide; ++y) {
         for (int x = 0; x < kDetailSide; ++x) {
             const auto flow = flow_at(groom, x, y);
+
             height[std::size_t(y) * std::size_t(kDetailSide) + std::size_t(x)] =
                 strand_height({float(x) + .5f, float(y) + .5f}, flow);
         }
     }
+
     // Coverage is applied during shading, never to height: material boundaries cannot form raised seams.
     return encode_detail(height);
 }

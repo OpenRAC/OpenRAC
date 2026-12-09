@@ -59,18 +59,22 @@ public:
         if (!m_ignored_faces.empty() && m_ignored_faces.size() != triangles.size()) {
             throw std::invalid_argument("collision face mask size does not match the mesh");
         }
+
         // Failed allocation leaves the remaining owners empty.
         if (!device) {
             throw std::runtime_error("Embree device unavailable");
         }
+
         scene.reset(rtcNewScene(device.get()));
         std::unique_ptr<std::remove_pointer_t<RTCGeometry>, decltype(&rtcReleaseGeometry)> geometry{
             rtcNewGeometry(device.get(), RTC_GEOMETRY_TYPE_TRIANGLE), rtcReleaseGeometry
         };
+
         // Buffer setup requires both valid acceleration objects.
         if (!scene || !geometry) {
             throw std::runtime_error("Embree collision allocation failed");
         }
+
         auto* vertices = static_cast<Point*>(rtcSetNewGeometryBuffer(
             geometry.get(),
             RTC_BUFFER_TYPE_VERTEX,
@@ -87,21 +91,26 @@ public:
             sizeof(std::array<unsigned, 3>),
             triangles.size()
         ));
+
         // Out-of-memory failures must not become writes through null buffer pointers.
         if (!vertices || !indices) {
             throw std::runtime_error("Embree collision buffer allocation failed");
         }
+
         for (unsigned i = 0; i < triangles.size(); ++i) {
             for (unsigned k = 0; k < 3; ++k) {
                 vertices[i * 3 + k] = triangles[i].vertices[k];
             }
+
             indices[i] = {i * 3, i * 3 + 1, i * 3 + 2};
         }
+
         if (!m_ignored_faces.empty()) {
             rtcSetGeometryUserData(geometry.get(), m_ignored_faces.data());
             rtcSetGeometryIntersectFilterFunction(
                 geometry.get(), [](const RTCFilterFunctionNArguments* args) {
                     const auto* ignored = static_cast<const std::uint8_t*>(args->geometryUserPtr);
+
                     for (unsigned lane = 0; lane < args->N; ++lane) {
                         if (args->valid[lane]
                             && ignored[RTCHitN_primID(args->hit, args->N, lane)]) {
@@ -111,9 +120,11 @@ public:
                 }
             );
         }
+
         rtcCommitGeometry(geometry.get());
         rtcAttachGeometry(scene.get(), geometry.get());
         rtcCommitScene(scene.get());
+
         // The owners also release resources when Embree rejects the build.
         if (rtcGetDeviceError(device.get()) != RTC_ERROR_NONE) {
             throw std::runtime_error("Embree collision build failed");
@@ -127,6 +138,7 @@ public:
     // Finds the nearest two-sided collision hit along a finite or unbounded ray.
     RTCRayHit hit(Point p, Point d, float far, float near = 0.015f) const {
         RTCRayHit h{};
+
         h.ray.org_x = p[0];
         h.ray.org_y = p[1];
         h.ray.org_z = p[2];
@@ -138,12 +150,14 @@ public:
         h.ray.mask = ~0u;
         h.hit.geomID = RTC_INVALID_GEOMETRY_ID;
         rtcIntersect1(scene.get(), &h);
+
         return h;
     }
 
     bool clear(Point a, Point b) const {
         auto d = sub(b, a);
         const float distance = length(d);
+
         return distance < 0.02f
                || hit(a, mul(d, 1 / distance), distance).hit.geomID == RTC_INVALID_GEOMETRY_ID;
     }

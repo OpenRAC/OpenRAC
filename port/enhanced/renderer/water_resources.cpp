@@ -33,39 +33,51 @@ Result<void> copy_ocean_outputs(
     namespace graph = renderer::graph;
     vkgl::GraphExecution execution;
     graph::CommandBuffer commands;
+
     const auto copy = [&](unsigned buffer, unsigned texture) -> Result<void> {
         const auto source =
             execution.read_buffer("ocean FFT output", buffer, graph::Stage::Transfer);
+
         if (!source) {
             return unexpected(source.error());
         }
+
         const auto destination =
             execution.import_image("ocean detail texture", texture, vkgl::InitialContents::Discard);
+
         if (!destination) {
             return unexpected(destination.error());
         }
+
         commands.copy_buffer_to_image(source->buffer, source->range, *destination);
         return {};
     };
+
     if (const auto result = copy(displacement, detail_texture); !result) {
         return result;
     }
+
     if (choppy_texture) {
         if (const auto result = copy(choppy, choppy_texture); !result) {
             return result;
         }
     }
+
     auto transfer = commands.declarations("ocean FFT texture uploads");
+
     auto consumers = graph::shader_read_export(
         "ocean FFT texture consumers",
         transfer,
         graph::Stage::VertexShader | graph::Stage::FragmentShader | graph::Stage::ComputeShader
     );
     consumers.buffers.clear();
+
     if (const auto result = execution.add_pass(std::move(transfer), std::move(commands)); !result) {
         return result;
     }
+
     execution.add_pass(std::move(consumers));
+
     return execution.run();
 }
 }  // namespace
@@ -76,34 +88,44 @@ bool Water::init(std::string& error) {
              .build_compute("water window metadata", lighting::shaders::water_window_comp, error)) {
         return false;
     }
+
     if (!m_step.build_compute("water surface waves", lighting::shaders::water_comp, error)) {
         return false;
     }
+
     const std::string light_source = "#version 430 core\n#define OPENRAC_PROBE_PIXEL ivec2(-1)\n"
                                      + std::string(lighting::shaders::probes_glsl)
                                      + std::string(lighting::shaders::water_lighting_comp);
+
     if (!m_light.build_compute("water lighting cache", light_source, error)) {
         return false;
     }
+
     for (std::size_t b = 0; b < m_bodies.size(); b += 5) {
         m_bodies[b + 4][3] = float(m_light_count);
         const unsigned width = unsigned(m_bodies[b + 1][3]), height = unsigned(m_bodies[b + 2][3]);
+
         m_light_count += static_cast<std::size_t>((width + 3) / 4 + 1) * ((height + 3) / 4 + 1);
     }
+
     for (std::size_t b = 0; b < m_bodies.size(); b += 5) {
         m_atlas_width = std::max(m_atlas_width, unsigned(m_bodies[b + 1][3]));
         m_atlas[b / 5] = {0, float(m_atlas_height), 0, 0};
         m_atlas_height += unsigned(m_bodies[b + 2][3]) + 2;
     }
+
     if (m_atlas_height > 16384
         || std::size_t(m_atlas_width) * m_atlas_height > std::size_t{4} * 1024 * 1024) {
         error = "water image atlas exceeds texture size";
         return false;
     }
+
     glGenBuffers(kBufferCount, m_buffers.data());
+
     if (!m_mesh->init(error)) {
         return false;
     }
+
     for (unsigned i : {unsigned(kWindowCoast), unsigned(kWindowHydraulics)}) {
         glBindBuffer(GL_SHADER_STORAGE_BUFFER, m_buffers[i]);
         glBufferData(
@@ -113,6 +135,7 @@ bool Water::init(std::string& error) {
             GL_DYNAMIC_DRAW
         );
     }
+
     glBindBuffer(GL_SHADER_STORAGE_BUFFER, m_buffers[kHydraulics]);
     glBufferData(
         GL_SHADER_STORAGE_BUFFER,
@@ -124,6 +147,7 @@ bool Water::init(std::string& error) {
     const std::vector<Texel> zeros(kWindowCells);
     const std::vector<Texel> empty_light(m_light_count, Texel{0, 0, 0, -1});
     const std::array<std::span<const Texel>, 5> data{zeros, zeros, m_coast, m_bodies, empty_light};
+
     for (unsigned i = 0; i < data.size(); ++i) {
         glBindBuffer(GL_SHADER_STORAGE_BUFFER, m_buffers[i]);
         glBufferData(
@@ -132,13 +156,16 @@ bool Water::init(std::string& error) {
             data[i].data(),
             i < 2 || i == 4 ? GL_DYNAMIC_DRAW : GL_STATIC_DRAW
         );
+
         if (i >= kCoast) {
             glActiveTexture(GL_TEXTURE0);
             glBindTexture(wgl::GL_TEXTURE_BUFFER, m_textures[i - kCoast]);
             glTexBuffer(wgl::GL_TEXTURE_BUFFER, wgl::GL_RGBA32F, m_buffers[i]);
         }
     }
+
     std::vector<Texel> image_data(std::size_t(m_atlas_width) * m_atlas_height);
+
     glBindBuffer(GL_SHADER_STORAGE_BUFFER, m_buffers[kRenderPixels]);
     glBufferData(
         GL_SHADER_STORAGE_BUFFER,
@@ -160,9 +187,11 @@ bool Water::init(std::string& error) {
         GL_FLOAT,
         zeros.data()
     );
+
     for (std::size_t b = 0; b < m_bodies.size(); b += 5) {
         const unsigned width = unsigned(m_bodies[b + 1][3]), height = unsigned(m_bodies[b + 2][3]),
                        begin = unsigned(m_bodies[b + 3][3]);
+
         for (unsigned y = 0; y < height; ++y) {
             for (unsigned x = 0; x < width; ++x) {
                 const auto& cell = m_coast[begin + y * width + x];
@@ -170,6 +199,7 @@ bool Water::init(std::string& error) {
                 // the solver's CFL-limited effective depth. Older v3 bakes use zero.
                 const auto& hydraulic = m_hydraulics[begin + y * width + x];
                 const float depth = hydraulic[3] > 0.f ? hydraulic[3] : hydraulic[0];
+
                 image_data[(std::size_t(m_atlas[b / 5][1]) + y) * m_atlas_width + x] =
                     {cell[0] > .5f ? 1 - cell[2] : 0.f,
                      cell[1],
@@ -178,6 +208,7 @@ bool Water::init(std::string& error) {
             }
         }
     }
+
     glBindTexture(GL_TEXTURE_2D, m_maps[1]);
     glTexImage2D(
         GL_TEXTURE_2D,
@@ -190,6 +221,7 @@ bool Water::init(std::string& error) {
         GL_FLOAT,
         image_data.data()
     );
+
     for (unsigned map : m_maps) {
         glBindTexture(GL_TEXTURE_2D, map);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
@@ -201,9 +233,11 @@ bool Water::init(std::string& error) {
             GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, map == m_maps[0] ? GL_REPEAT : GL_CLAMP_TO_EDGE
         );
     }
+
     // Ocean variants share one texture between the FFT row and the coastal coefficients.
     if (!m_ocean_pixels.empty()) {
         const int side = int(m_ocean_grid[3]);
+
         glGenTextures(1, &m_ocean_texture);
         glBindTexture(GL_TEXTURE_2D, m_ocean_texture);
         glTexImage2D(
@@ -222,15 +256,19 @@ bool Water::init(std::string& error) {
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
     }
+
     if (m_ocean_spectra[0]) {
         if (!m_ocean_fft
                  .build_compute("ocean inverse FFT", lighting::shaders::ocean_fft_comp, error)) {
             return false;
         }
+
         glGenBuffers(int(m_ocean_fft_buffers.size()), m_ocean_fft_buffers.data());
         std::vector<Texel> seed(kOceanCells);
+
         for (std::size_t i = 0; i < m_ocean_spectra.size(); ++i) {
             const auto& spectrum = *m_ocean_spectra[i];
+
             for (int j = 0; j < kOceanCells; ++j) {
                 seed[j] =
                     {float(spectrum.seed[j].real()),
@@ -238,6 +276,7 @@ bool Water::init(std::string& error) {
                      float(spectrum.frequency[j]),
                      0};
             }
+
             glBindBuffer(GL_SHADER_STORAGE_BUFFER, m_ocean_fft_buffers[i]);
             glBufferData(
                 GL_SHADER_STORAGE_BUFFER,
@@ -246,6 +285,7 @@ bool Water::init(std::string& error) {
                 GL_STATIC_DRAW
             );
         }
+
         // Scratch holds both transform stages. Each output is one RGBA grid.
         for (std::size_t i = 2; i < m_ocean_fft_buffers.size(); ++i) {
             glBindBuffer(GL_SHADER_STORAGE_BUFFER, m_ocean_fft_buffers[i]);
@@ -256,7 +296,9 @@ bool Water::init(std::string& error) {
                 GL_DYNAMIC_DRAW
             );
         }
+
         glGenTextures(int(m_ocean_detail_textures.size()), m_ocean_detail_textures.data());
+
         for (const unsigned texture : m_ocean_detail_textures) {
             glBindTexture(GL_TEXTURE_2D, texture);
             glTexImage2D(
@@ -276,13 +318,17 @@ bool Water::init(std::string& error) {
             glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
         }
     }
+
     glActiveTexture(GL_TEXTURE0);
     contact_source = this;
+
     if (m_ocean_spectra[0]) {
         begin_ocean_material(m_ocean_material);
     }
+
     ocean_ready.store(bool(m_ocean_spectra[0]));
     water_ready.store(!water_disabled());
+
     return true;
 }
 
@@ -291,15 +337,18 @@ void Water::update_ocean() {
     if (!m_ocean_detail_textures[0] || m_ocean_fft_time == m_time) {
         return;
     }
+
     m_ocean_fft.use();
     glUniform1f(m_ocean_fft.uniform("ocean_clock"), float(m_time));
     glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 1, m_ocean_fft_buffers[2]);
     glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 2, m_ocean_fft_buffers[3]);
     glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 3, m_ocean_fft_buffers[4]);
+
     for (std::size_t i = 0; i < m_ocean_spectra.size(); ++i) {
         // Include the texture uploads that make this cascade available to shading.
         const stats::Scope timing(i == 0 ? "Ocean FFT swell" : "Ocean FFT detail", stats::kGpu);
         const auto& spectrum = *m_ocean_spectra[i];
+
         glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 0, m_ocean_fft_buffers[i]);
         glUniform1i(m_ocean_fft.uniform("ocean_choppy"), i == 0 ? 1 : 0);
         glUniform2f(
@@ -308,6 +357,7 @@ void Water::update_ocean() {
             float(kOceanSide / (2 * spectrum.tile))
         );
         constexpr auto bytes = kOceanCells * sizeof(Texel);
+
         using renderer::graph::Access;
         // The three phases share one shader and write different parts of its bound storage.
         const std::array uses{
@@ -316,25 +366,30 @@ void Water::update_ocean() {
             WaterBufferUse{m_ocean_fft_buffers[3], bytes, Access::ReadWrite},
             WaterBufferUse{m_ocean_fft_buffers[4], bytes, Access::ReadWrite}
         };
+
         for (int pass = 0; pass < 3; ++pass) {
             glUniform1i(m_ocean_fft.uniform("ocean_pass"), pass);
             const auto dispatch = water_compute_pass("ocean inverse FFT", uses, [] {
                 glDispatchCompute(kOceanSide, 1, 1);
             });
+
             if (!dispatch) {
                 throw std::runtime_error(dispatch.error().message);
             }
         }
+
         const auto copied = copy_ocean_outputs(
             m_ocean_fft_buffers[3],
             m_ocean_detail_textures[i],
             m_ocean_fft_buffers[4],
             i == 0 ? m_ocean_detail_textures[2] : 0
         );
+
         if (!copied) {
             throw std::runtime_error(copied.error().message);
         }
     }
+
     m_ocean_fft_time = m_time;
 #endif
 }
@@ -344,34 +399,43 @@ void Water::release() {
     if (contact_source == this) {
         contact_source = nullptr;
     }
+
     water_ready.store(false);
     ocean_ready.store(false);
     m_background.release();
     m_step.release();
     m_window_prepare.release();
     m_light.release();
+
     if (m_buffers[kStateA]) {
         glDeleteBuffers(kBufferCount, m_buffers.data());
     }
+
     if (m_textures[kCoastTexture]) {
         glDeleteTextures(kTextureCount, m_textures.data());
     }
+
     if (m_maps[0]) {
         glDeleteTextures(2, m_maps.data());
     }
+
     if (m_ocean_texture) {
         glDeleteTextures(1, &m_ocean_texture);
         m_ocean_texture = 0;
     }
+
     if (m_ocean_detail_textures[0]) {
         glDeleteTextures(int(m_ocean_detail_textures.size()), m_ocean_detail_textures.data());
         m_ocean_detail_textures = {};
     }
+
     m_ocean_fft.release();
+
     if (m_ocean_fft_buffers[0]) {
         glDeleteBuffers(int(m_ocean_fft_buffers.size()), m_ocean_fft_buffers.data());
         m_ocean_fft_buffers = {};
     }
+
     m_ocean_fft_time = -1;
     m_mesh->release();
     m_maps = {};

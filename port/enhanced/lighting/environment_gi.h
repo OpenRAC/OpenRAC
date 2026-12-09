@@ -37,28 +37,36 @@ public:
                 selected = {};
                 std::array<float, kDenseProbeSlots> scores{};
                 bool overflow = false;
+
                 for (unsigned id : found->second) {
                     const auto& volume = m_volumes[id];
                     const auto& spacing = volume.grid.spacing;
+
                     float score = probe_boundary_weight(volume.grid, p)
                                   / (spacing[0] * spacing[1] * spacing[2]);
+
                     if (score <= 0) {
                         continue;
                     }
+
                     if (!rank_by_support && selected.back().volume) {
                         overflow = true;
                         break;
                     }
+
                     if (score <= scores.back()) {
                         continue;
                     }
+
                     if (rank_by_support) {
                         score *= probe_support_weight(
                             probe_grid_support(volume, p, n, options.normal_bias, view_offset)
                         );
                     }
+
                     insert(selected, scores, score, volume);
                 }
+
                 if (!overflow) {
                     break;
                 }
@@ -72,6 +80,7 @@ public:
 
     Float3 sample(Float3 p, Float3 n, Float3 view, const EnvironmentBakeSettings& options) const {
         const auto value = sample_result(p, n, view, options);
+
         return value ? value->irradiance : Float3{};
     }
 
@@ -133,6 +142,7 @@ private:
     // Fixed spatial bins are a lookup acceleration, unrelated to either probe spacing.
     static std::array<int, 3> bin(Float3 p) {
         constexpr float kBinSize = 32;
+
         return {
             int(std::floor(p[0] / kBinSize)),
             int(std::floor(p[1] / kBinSize)),

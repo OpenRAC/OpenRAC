@@ -24,6 +24,7 @@ namespace {
 // Allocates one complete RGBA8 cache entry with the requested wrap behaviour.
 unsigned allocate_upscaled_texture(int width, int height, unsigned wrap) {
     unsigned result = 0;
+
     glGenTextures(1, &result);
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, result);
@@ -35,6 +36,7 @@ unsigned allocate_upscaled_texture(int width, int height, unsigned wrap) {
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, (wrap & 1) ? GL_REPEAT : GL_CLAMP_TO_EDGE);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, (wrap & 2) ? GL_REPEAT : GL_CLAMP_TO_EDGE);
+
     return result;
 }
 
@@ -44,16 +46,21 @@ Result<void> record_upscale(
 ) {
     namespace graph = renderer::graph;
     vkgl::GraphExecution execution;
+
     const auto output =
         execution.import_buffer("upscale scratch", buffer, vkgl::InitialContents::Discard);
+
     if (!output) {
         return unexpected(output.error());
     }
+
     const auto image =
         execution.import_image("upscaled texture", texture, vkgl::InitialContents::Discard);
+
     if (!image) {
         return unexpected(image.error());
     }
+
     graph::Pass compute{
         "texture upscale",
         {},
@@ -62,17 +69,22 @@ Result<void> record_upscale(
           {graph::Stage::ComputeShader, graph::Access::Write, graph::Layout::Buffer}}}
     };
     const auto captured = execution.capture_compute_reads(compute);
+
     if (!captured) {
         return unexpected(captured.error());
     }
+
     execution.add_pass(std::move(compute));
     graph::CommandBuffer commands;
+
     commands.copy_buffer_to_image(*output, {0, bytes}, *image);
     const auto copy = commands.declarations("upscale texture copy");
     const auto added = execution.add_pass(copy, std::move(commands));
+
     if (!added) {
         return unexpected(added.error());
     }
+
     execution.add_pass(
         graph::shader_read_export(
             "upscaled texture consumers",
@@ -147,6 +159,7 @@ unsigned TextureUpscaler::prepare(
     }
 
     auto& entry = m_cache[source];
+
     entry.last_used = frame;
     auto& result = entry.textures[wrap];
 
@@ -161,6 +174,7 @@ unsigned TextureUpscaler::prepare(
     }
 
     std::string error;
+
     result = create(source, width, height, wrap, error);
 
     if (result) {
@@ -196,8 +210,10 @@ unsigned TextureUpscaler::create(
     }
 
     auto& shader = m_shaders[wrap];
+
     if (!shader.id()) {
         const auto source_code = recipe_sources::texture_upscale(wrap);
+
         if (!shader.build_compute("texture upscale", source_code, error)) {
             return 0;
         }
@@ -208,12 +224,14 @@ unsigned TextureUpscaler::create(
     }
 
     const unsigned result = allocate_upscaled_texture(width, height, wrap);
+
     shader.use();
     glUniform1i(shader.uniform("tex_T0"), 0);
     glUniform1i(shader.uniform("wrap_mode"), static_cast<int>(wrap));
     glBindTexture(GL_TEXTURE_2D, source);
     glBindBuffer(GL_SHADER_STORAGE_BUFFER, m_buffer);
     const auto bytes = byte_size(width, height);
+
     // The shader overwrites exactly the bytes copied to the result.
     if (bytes > m_buffer_capacity) {
         glBufferData(
@@ -221,8 +239,10 @@ unsigned TextureUpscaler::create(
         );
         m_buffer_capacity = bytes;
     }
+
     glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 0, m_buffer);
     const auto recorded = record_upscale(m_buffer, result, bytes, width, height);
+
     glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 0, 0);
 
     if (!recorded) {
@@ -252,6 +272,7 @@ void TextureUpscaler::clear_cache() {
 
 void TextureUpscaler::release() {
     clear_cache();
+
     for (auto& shader : m_shaders) {
         shader.release();
     }

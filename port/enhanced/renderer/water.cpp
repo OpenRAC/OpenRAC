@@ -45,6 +45,7 @@ std::atomic<std::uint64_t> water_reset_epoch{0};
 
 OceanMaterial ocean_defaults() {
     auto material = ocean_profile_material;
+
     material.roughness = ocean_authored_roughness.value_or(material.roughness);
     material.reflectivity = ocean_authored_reflectivity.value_or(material.reflectivity);
     return material;
@@ -52,12 +53,14 @@ OceanMaterial ocean_defaults() {
 
 void begin_ocean_material(const OceanMaterial& material) {
     const std::lock_guard lock(water_debug_mutex);
+
     ocean_profile_material = material;
     ocean_live_material = ocean_defaults();
 }
 
 bool water_disabled() {
     static const bool& off = stats::probe("OPENRAC_WATER_OFF", "Original Novalis water reference");
+
     return off;
 }
 
@@ -86,10 +89,12 @@ std::optional<renderer::EffectMesh> Water::mesh(
     if (!m_enabled || strip.surface == 0 || strip.surface > 7 || vertices.size() < 3) {
         return std::nullopt;
     }
+
     if (m_ocean_spectra[0] && strip.surface == 1) {
         if (m_ocean_drawn) {
             return renderer::EffectMesh{};
         }
+
         m_ocean_drawn = true;
         return m_mesh->prepare_ocean(
             m_ocean_eye,
@@ -98,11 +103,13 @@ std::optional<renderer::EffectMesh> Water::mesh(
             m_ocean_horizon * m_debug.ocean_horizon_scale
         );
     }
+
     // The original horizon strip and distant quad retain their GS compositing.
     if (!m_ocean_pixels.empty()) {
         const auto height = std::abs(m_coast.front()[0]) - 512.f;
         const auto& first = vertices.front();
         constexpr float kOceanTile = 50.f;  // The NTSC-U ocean pvar's near-grid spacing.
+
         if (std::any_of(vertices.begin(), vertices.end(), [&](const auto& p) {
                 const float x = (p.x - first.x) / kOceanTile;
                 const float y = (p.y - first.y) / kOceanTile;
@@ -113,21 +120,26 @@ std::optional<renderer::EffectMesh> Water::mesh(
             return std::nullopt;
         }
     }
+
     if (renderer::render_opt::enabled(renderer::render_opt::Opt::WaterStripCull)) {
         // Waves move the surface by far less than this; a strip outside the view draws nothing.
         constexpr float kWaveMargin = 4;
         renderer::Vec3 low{1e20f, 1e20f, 1e20f}, high{-1e20f, -1e20f, -1e20f};
+
         for (const auto& v : vertices) {
             const renderer::Vec3 p{v.x, v.y, v.z};
+
             for (unsigned axis = 0; axis < 3; ++axis) {
                 low[axis] = std::min(low[axis], p[axis] - kWaveMargin);
                 high[axis] = std::max(high[axis], p[axis] + kWaveMargin);
             }
         }
+
         if (!water_window_visible(m_view_projection, low, high)) {
             return renderer::EffectMesh{};
         }
     }
+
     return m_mesh->prepare(strip, vertices);
 }
 
@@ -142,35 +154,45 @@ renderer::EffectSceneSnapshot Water::prepare_scene(
     if (!m_enabled || target.width <= 0 || target.height <= 0) {
         return {};
     }
+
     // Simulation and lighting views have no transmission. The foam mask needs scene depth only
     // for ocean shoaling, and the shoreline mask uses it for contact coverage.
     const bool foam_mask = m_debug.view == 14;
+
     if ((m_debug.view >= 1 && m_debug.view <= 11) || (foam_mask && !m_ocean_spectra[0])) {
         return {};
     }
+
     const bool needs_colour = !foam_mask && m_debug.view != 16;
     const bool copy_colour = needs_colour && pre_particle_colour == 0;
+
     const auto scratch = renderer::lease_surface_refraction(
         target.framebuffer, {target.width, target.height}, copy_colour
     );
+
     if (!scratch
         && (m_background.width() != target.width || m_background.height() != target.height)) {
         std::string error;
+
         if (!m_background.create(target.width, target.height, error, 1, true)) {
             log::warn("Water scene transmission unavailable: {}", error);
             glBindFramebuffer(GL_FRAMEBUFFER, target.framebuffer);
             return {};
         }
     }
+
     glBindFramebuffer(GL_FRAMEBUFFER, target.framebuffer);
     GLint samples = 1;
+
     glGetIntegerv(GL_SAMPLES, &samples);
     glBindFramebuffer(GL_READ_FRAMEBUFFER, target.framebuffer);
     const unsigned destination = scratch ? scratch.framebuffer : m_background.id();
+
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, destination);
     // Copy dimensions survive preparation until the enclosing colour scope executes the blits.
     const int width = target.width;
     const int height = target.height;
+
     const auto copied = renderer::colour_snapshot(
         target,
         destination,
@@ -197,14 +219,17 @@ renderer::EffectSceneSnapshot Water::prepare_scene(
         copy_colour ? renderer::SnapshotAttachments::ColourDepth
                     : renderer::SnapshotAttachments::Depth
     );
+
     if (!copied) {
         throw std::runtime_error(copied.error().message);
     }
+
     glBindFramebuffer(GL_FRAMEBUFFER, target.framebuffer);
     const auto textures =
         scratch ? scratch.textures
                 : std::array{m_background.colour_texture(), m_background.depth_texture()};
     const unsigned colour = copy_colour ? textures[0] : needs_colour ? pre_particle_colour : 0;
+
     return {colour, textures[1], width, height};
 }
 
@@ -213,6 +238,7 @@ void Water::draw_mesh(const renderer::Shader& shader, const renderer::EffectMesh
     if (mesh.draws == 0) {
         return;
     }
+
     glDisable(GL_BLEND);
     m_mesh->draw(shader, mesh);
     glEnable(GL_BLEND);
@@ -236,9 +262,11 @@ void Water::bind(
         float(motion.phase & 511u)
     );
     glUniform1i(shader.uniform("water_surface"), m_enabled ? int(surface) : 0);
+
     if (!m_bound && m_ocean_texture) {
         bind_ocean(shader);
     }
+
     if (!m_bound || !renderer::render_opt::enabled(renderer::render_opt::Opt::EffectSetupReuse)) {
         m_mesh->bind(shader);
         glUniform1i(shader.uniform("water_debug_view"), m_debug.view);
@@ -257,11 +285,13 @@ void Water::bind(
         );
         ++m_effect_setups;
     }
+
     // All statically referenced Vulkan descriptors must be valid even on the original-
     // material branch. Bind once per effects pass, then only change the semantic surface.
     if (m_bound) {
         return;
     }
+
     m_bound = true;
     glUniform1i(shader.uniform("water_scene_ready"), scene.depth ? 1 : 0);
     glUniform2f(
@@ -271,6 +301,7 @@ void Water::bind(
     );
     glUniformMatrix4fv(shader.uniform("water_scene_view"), 1, GL_FALSE, input.camera.view.data());
     const auto& projection = input.camera.projection;
+
     glUniform4f(
         shader.uniform("water_scene_projection"),
         projection[10],
@@ -286,8 +317,10 @@ void Water::bind(
     glActiveTexture(GL_TEXTURE0 + 27);
     glBindTexture(GL_TEXTURE_2D, scene.depth ? scene.depth : m_maps[1]);
     auto material = reflection_material_settings(ReflectionSurface::Water);
+
     if (m_ocean_spectra[0]) {
         const auto ocean = ocean_material();
+
         material.roughness = ocean.roughness;
         material.reflectivity = ocean.reflectivity;
         material.strength = ocean.reflection_strength;
@@ -301,6 +334,7 @@ void Water::bind(
             ocean.absorption[2]
         );
     }
+
     glUniform3f(
         shader.uniform("water_material"),
         material.roughness,
@@ -323,10 +357,12 @@ void Water::bind(
         input.camera.position[1],
         input.camera.position[2]
     );
+
     for (const auto& binding : {std::array<unsigned, 2>{11, kBodyTexture}, {2, kLightTexture}}) {
         glActiveTexture(GL_TEXTURE0 + binding[0]);
         glBindTexture(wgl::GL_TEXTURE_BUFFER, m_textures[binding[1]]);
     }
+
     glActiveTexture(GL_TEXTURE0 + 12);
     glBindTexture(GL_TEXTURE_2D, m_maps[1]);
     glActiveTexture(GL_TEXTURE0 + 14);
@@ -342,6 +378,7 @@ void Water::finish_pass() {
 void Water::bind_ocean(const renderer::Shader& shader) const {
     // Attachment poses use this slot in the mesh pass. Probe depth uses units 30 and 31.
     constexpr int kOceanUnit = 25;
+
     glActiveTexture(GL_TEXTURE0 + kOceanUnit);
     glBindTexture(GL_TEXTURE_2D, m_ocean_texture);
     glUniform1i(shader.uniform("water_ocean_field"), kOceanUnit);
@@ -352,9 +389,11 @@ void Water::bind_ocean(const renderer::Shader& shader) const {
     glUniform4fv(shader.uniform("water_ocean_amplitudes[0]"), 2, m_ocean_amplitudes[0].data());
     glUniform1i(shader.uniform("water_ocean_mode_count"), m_ocean_mode_count);
     glUniform1i(shader.uniform("water_ocean_coastal"), m_debug.coastal_correction ? 1 : 0);
+
     if (m_ocean_detail_textures[0]) {
         // Early lighting uses these units in its compute pass.
         constexpr int kDetailUnit = 17, kFineUnit = 16;
+
         glActiveTexture(GL_TEXTURE0 + kDetailUnit);
         glBindTexture(GL_TEXTURE_2D, m_ocean_detail_textures[0]);
         glUniform1i(shader.uniform("water_ocean_detail"), kDetailUnit);
@@ -362,6 +401,7 @@ void Water::bind_ocean(const renderer::Shader& shader) const {
         glBindTexture(GL_TEXTURE_2D, m_ocean_detail_textures[1]);
         glUniform1i(shader.uniform("water_ocean_fine"), kFineUnit);
         constexpr int kDisplacementUnit = 20;
+
         glActiveTexture(GL_TEXTURE0 + kDisplacementUnit);
         glBindTexture(GL_TEXTURE_2D, m_ocean_detail_textures[2]);
         glUniform1i(shader.uniform("water_ocean_displacement"), kDisplacementUnit);
@@ -384,6 +424,7 @@ void Water::bind_ocean(const renderer::Shader& shader) const {
             m_ocean_horizon * m_debug.ocean_horizon_scale
         );
         const float angle = m_debug.ocean_wind_offset * .01745329252f;
+
         glUniform4f(
             shader.uniform("water_ocean_tuning"),
             m_debug.ocean_chop,
@@ -392,6 +433,7 @@ void Water::bind_ocean(const renderer::Shader& shader) const {
             std::sin(angle)
         );
         glUniform1i(shader.uniform("water_ocean_dry_count"), m_ocean_dry_count);
+
         if (m_ocean_dry_count) {
             glUniform4fv(
                 shader.uniform("water_ocean_dry[0]"),
@@ -400,6 +442,7 @@ void Water::bind_ocean(const renderer::Shader& shader) const {
             );
         }
     }
+
     glActiveTexture(GL_TEXTURE0);
 }
 
@@ -470,19 +513,23 @@ using namespace water_detail;
 
 OceanMaterial ocean_material() {
     const std::lock_guard lock(water_debug_mutex);
+
     return ocean_live_material;
 }
 
 void set_ocean_material(OceanMaterial material) {
     const std::lock_guard lock(water_debug_mutex);
+
     const auto bounded = [](float value, float low, float high, float fallback) {
         return std::isfinite(value) ? std::clamp(value, low, high) : fallback;
     };
+
     for (std::size_t i = 0; i < material.colour.size(); ++i) {
         material.colour[i] = bounded(material.colour[i], 0, 1, ocean_profile_material.colour[i]);
         material.absorption[i] =
             bounded(material.absorption[i], 0, 4, ocean_profile_material.absorption[i]);
     }
+
     material.roughness = bounded(material.roughness, .04f, 1, ocean_profile_material.roughness);
     material.reflectivity =
         bounded(material.reflectivity, 0, 1, ocean_profile_material.reflectivity);
@@ -493,10 +540,12 @@ void set_ocean_material(OceanMaterial material) {
 
 void set_ocean_optics_defaults(std::optional<float> roughness, std::optional<float> reflectivity) {
     const std::lock_guard lock(water_debug_mutex);
+
     if (roughness != ocean_authored_roughness) {
         ocean_authored_roughness = roughness;
         ocean_live_material.roughness = roughness.value_or(ocean_profile_material.roughness);
     }
+
     if (reflectivity != ocean_authored_reflectivity) {
         ocean_authored_reflectivity = reflectivity;
         ocean_live_material.reflectivity =
@@ -507,9 +556,11 @@ void set_ocean_optics_defaults(std::optional<float> roughness, std::optional<flo
 void reset_ocean_optics(bool roughness, bool reflectivity) {
     const std::lock_guard lock(water_debug_mutex);
     const auto defaults = ocean_defaults();
+
     if (roughness) {
         ocean_live_material.roughness = defaults.roughness;
     }
+
     if (reflectivity) {
         ocean_live_material.reflectivity = defaults.reflectivity;
     }
@@ -517,11 +568,13 @@ void reset_ocean_optics(bool roughness, bool reflectivity) {
 
 void reset_ocean_material() {
     const std::lock_guard lock(water_debug_mutex);
+
     ocean_live_material = ocean_defaults();
 }
 
 WaterDebugSettings water_debug_settings() {
     std::lock_guard lock(water_debug_mutex);
+
     return water_debug;
 }
 
@@ -549,6 +602,7 @@ void set_water_debug_settings(WaterDebugSettings settings) {
     settings.ocean_horizon_scale = bounded(settings.ocean_horizon_scale, .5f, 2, 1);
     settings.view = std::clamp(settings.view, 0, 17);
     std::lock_guard lock(water_debug_mutex);
+
     water_debug = settings;
 }
 
@@ -568,7 +622,9 @@ bool bind_water_contact(const renderer::Shader& shader, std::vector<WaterBufferU
     if (!contact_source || !water_ready.load()) {
         return false;
     }
+
     contact_source->bind_contact(shader, reads);
+
     return true;
 }
 
@@ -582,7 +638,9 @@ bool bind_water_deformation(const renderer::Shader& shader) {
     if (!contact_source || !water_ready.load()) {
         return false;
     }
+
     contact_source->bind_deformation(shader);
+
     return true;
 }
 
@@ -592,12 +650,15 @@ std::unique_ptr<renderer::EffectMaterial> make_water(
     if (!gl::enhanced_rendering_available() || !gl::is_vulkan()) {
         return {};
     }
+
     const auto ocean = directory / "ocean.wave";
     const auto path = std::filesystem::exists(ocean) ? ocean : directory / "water.bin";
+
     if (!std::filesystem::exists(path)) {
         log::info("Enhanced water needs a local water bake beside manifest.json");
         return {};
     }
+
     try {
         return std::make_unique<Water>(scene, path);
     } catch (const std::exception& error) {

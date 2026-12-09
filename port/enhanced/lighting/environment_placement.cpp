@@ -19,6 +19,7 @@ bool environment_segment_clear(
 ) {
     const auto d = add(b, mul(a, -1));
     const float distance = std::sqrt(dot(d, d));
+
     return distance < .01f
            || !scene.occluded(
                a,
@@ -84,6 +85,7 @@ bool environment_spaces_compatible(
         return source.underwater == receiver.underwater
                && (source.component == receiver.component || same_mood);
     }
+
     return source.underwater == receiver.underwater
            && (source.room == receiver.room
                || (source.lighting_labels && receiver.lighting_labels
@@ -109,8 +111,10 @@ void clip_receiver(
     const auto capture = floor.frame.to_local(floor.capture);
     const auto position = floor.frame.to_local(floor.position);
     const auto other_position = floor.frame.to_local(other.position);
+
     p = floor.frame.to_local(p);
     std::array<unsigned, 3> axes{0, 1, 2};
+
     std::stable_sort(axes.begin(), axes.end(), [&](unsigned a, unsigned b) {
         return std::abs(other_position[a] - position[a])
                > std::abs(other_position[b] - position[b]);
@@ -129,6 +133,7 @@ void clip_receiver(
 
         for (unsigned h = 0; h < kEnvironmentReceiverHeights.size(); ++h) {
             const auto receiver = floor.frame.to_local(environment_receiver_position(floor, h));
+
             keeps_landing = keeps_landing
                             && (separation > 0 ? receiver[axis] + .25f <= plane
                                                : receiver[axis] - .25f >= plane);
@@ -186,14 +191,17 @@ EnvironmentProbe environment_capture_box(
     const auto capture = floor.frame.to_local(floor.capture);
     const auto position = floor.frame.to_local(floor.position);
     EnvironmentProbe probe{floor.capture, capture, capture};
+
     probe.frame = floor.frame;
     Float3 lo = position, hi = lo;
 
     for (auto id : room) {
         for (float height : {-.8f, kEnvironmentCaptureHeight + .8f}) {
             auto p = floors[id].position;
+
             p[2] += height;
             const auto point = floor.frame.to_local(p);
+
             for (unsigned a = 0; a < 3; ++a) {
                 lo[a] = std::min(lo[a], point[a]);
                 hi[a] = std::max(hi[a], point[a]);
@@ -204,6 +212,7 @@ EnvironmentProbe environment_capture_box(
     for (unsigned a = 0; a < 3; ++a) {
         for (float sign : {-1.f, 1.f}) {
             Float3 direction{};
+
             direction[a] = sign;
             const auto hit = scene.trace(
                 floor.capture,
@@ -401,9 +410,11 @@ void cover_room(
     EnvironmentNeighbourhoods& neighbourhoods
 ) {
     std::vector<unsigned> remaining(room.begin(), room.end());
+
     std::erase_if(remaining, [&](unsigned id) {
         for (unsigned i = 0; i < probes.size(); ++i) {
             const auto& source = floors[origins[i]];
+
             if (environment_spaces_compatible(source, floors[id])
                 && neighbourhoods.contains(origins[i], id)
                 && covers_floor(probes[i], source, floors[id])) {
@@ -414,21 +425,26 @@ void cover_room(
     });
 
     bool first_capture = true;
+
     while (!remaining.empty()) {
         // Secondary captures serve the remaining edge or low-level receivers,
         // rather than duplicating the main room and making its central capture redundant.
         const bool primary_capture = first_capture;
         auto selected = centre_floor(remaining, floors, false, options.spacing);
         std::optional<EnvironmentProbe> central_probe;
+
         if (first_capture) {
             // Neighbouring captures can cover only one side of an island. Keep its
             // own capture central when that position also serves the uncovered side.
             const auto central = centre_floor(room, floors, false, options.spacing);
+
             if (central != ~0u) {
                 const auto local = neighbourhoods.local(central, room);
+
                 const auto probe = environment_capture_box(
                     scene, floors[central], local, floors, settings, options
                 );
+
                 if (std::any_of(remaining.begin(), remaining.end(), [&](unsigned id) {
                         return neighbourhoods.distance(central, id)
                                    <= neighbourhoods.placement_radius(central) + .001f
@@ -438,6 +454,7 @@ void cover_room(
                     central_probe = probe;
                 }
             }
+
             first_capture = false;
         }
 
@@ -447,6 +464,7 @@ void cover_room(
             for (auto id : remaining) {
                 extend_nearest_capture(floors, id, options, probes, origins, neighbourhoods);
             }
+
             std::erase_if(remaining, [&](unsigned id) {
                 for (unsigned i = 0; i < probes.size(); ++i) {
                     if (neighbourhoods.contains(origins[i], id)
@@ -456,10 +474,13 @@ void cover_room(
                 }
                 return false;
             });
+
             if (remaining.empty()) {
                 return;
             }
+
             selected = centre_floor(remaining, floors, true, options.spacing);
+
             if (selected == ~0u) {
                 return;  // Final validation reports genuinely unusable camera space.
             }
@@ -482,6 +503,7 @@ void cover_room(
         origins.push_back(selected);
         report.owners.push_back(floors[selected].room);
         bool progressed = false;
+
         std::erase_if(remaining, [&](unsigned id) {
             const bool covered = neighbourhoods.distance(selected, id)
                                      <= neighbourhoods.placement_radius(selected) + .001f
@@ -515,9 +537,11 @@ bool prune_probes(
 ) {
     auto assignments = assign_environment_receivers(floors, probes, origins, neighbourhoods);
     std::vector<unsigned> order;
+
     for (unsigned i = 0; i < probes.size(); ++i) {
         order.push_back(i);
     }
+
     std::sort(order.begin(), order.end(), [&](unsigned a, unsigned b) {
         if (assignments[a].size() != assignments[b].size()) {
             return assignments[a].size() < assignments[b].size();
@@ -526,10 +550,13 @@ bool prune_probes(
     });
     // Stable IDs retain the preferred central captures when support is equal.
     std::vector<unsigned> ids = order;
+
     std::sort(ids.begin(), ids.end());
+
     for (auto id : order) {
         const auto found = std::find(ids.begin(), ids.end(), id);
         const unsigned i = unsigned(found - ids.begin());
+
         if (remove_environment_capture(
                 scene, floors, settings, options, i, probes, origins, assignments, neighbourhoods
             )) {
@@ -537,6 +564,7 @@ bool prune_probes(
             ids.erase(found);
         }
     }
+
     return ids.size() != order.size();
 }
 
@@ -554,12 +582,14 @@ std::vector<EnvironmentProbe> place_environment_probes(
 ) {
     EnvironmentPlacementReport local;
     auto& report = output ? *output : local;
+
     report = {};
 
     if (floors.empty()) {
         if (!options.require_full_coverage) {
             return {};
         }
+
         throw std::runtime_error(
             "environment placement requires gameplay-anchored floor inference"
         );
@@ -569,14 +599,17 @@ std::vector<EnvironmentProbe> place_environment_probes(
         scene, volumes, floors, settings, options, report, gameplay_collision
     );
     auto region_options = options;
+
     // Coverage complexity and photograph storage are independent budgets.
     if (influences) {
         region_options.maximum_probes = kEnvironmentProbeLimit;
     }
+
     auto& playable = plan.floors;
     auto& spaces = plan.rooms;
     std::vector<EnvironmentProbe> result;
     std::vector<unsigned> origins;
+
     EnvironmentNeighbourhoods neighbourhoods(
         playable, options.spacing, gameplay_collision ? gameplay_collision : &scene, &settings
     );
@@ -585,22 +618,26 @@ std::vector<EnvironmentProbe> place_environment_probes(
         if (room.empty()) {
             continue;
         }
+
         cover_room(
             scene, room, playable, settings, region_options, result, report, origins, neighbourhoods
         );
     }
 
     unsigned generated = unsigned(result.size());
+
     log::info(
         "reflection placement: {} coverage candidates over {} floors; pruning",
         result.size(),
         playable.size()
     );
+
     while (prune_probes(
         scene, playable, settings, region_options, result, origins, report, neighbourhoods
     )) {
         // A successful refit can make an earlier failed removal feasible.
     }
+
     for (unsigned iteration = 0; iteration < 12; ++iteration) {
         const auto assignments =
             assign_environment_receivers(playable, result, origins, neighbourhoods);
@@ -614,49 +651,65 @@ std::vector<EnvironmentProbe> place_environment_probes(
             &assignments,
             &neighbourhoods
         );
+
         if (failed.empty()) {
             break;
         }
+
         bool added = false;
+
         // A non-convex local receiver patch may not fit one OBB without crossing
         // a wall or reaching too far. Seed its least-served end and repartition.
         for (auto probe : failed) {
             if (result.size() >= region_options.maximum_probes) {
                 break;
             }
+
             unsigned selected = ~0u;
             float best = -INFINITY;
+
             for (auto receiver : assignments[probe]) {
                 const unsigned f = receiver / unsigned(kEnvironmentReceiverHeights.size());
+
                 if (std::find(origins.begin(), origins.end(), f) != origins.end()
                     || playable[f].capture[2] - playable[f].position[2] < .25f) {
                     continue;
                 }
+
                 float nearest = INFINITY;
+
                 for (auto origin : origins) {
                     if (environment_spaces_compatible(playable[origin], playable[f])) {
                         nearest = std::min(nearest, neighbourhoods.distance(origin, f));
                     }
                 }
+
                 if (!std::isfinite(nearest)) {
                     continue;
                 }
+
                 const float score = nearest - (playable[f].capture_candidate ? 0 : options.spacing);
+
                 if (score > best) {
                     best = score;
                     selected = f;
                 }
             }
+
             if (selected == ~0u) {
                 continue;
             }
+
             std::vector<unsigned> candidates;
+
             for (auto receiver : assignments[probe]) {
                 candidates.push_back(receiver / unsigned(kEnvironmentReceiverHeights.size()));
             }
+
             std::sort(candidates.begin(), candidates.end());
             candidates.erase(std::unique(candidates.begin(), candidates.end()), candidates.end());
             const auto local = neighbourhoods.local(selected, candidates);
+
             result.push_back(environment_capture_box(
                 scene, playable[selected], local, playable, settings, options
             ));
@@ -665,34 +718,41 @@ std::vector<EnvironmentProbe> place_environment_probes(
             ++generated;
             added = true;
         }
+
         if (!added) {
             break;
         }
     }
+
     // Repair seeds must participate in fitting before pruning. Removing a seed
     // while its initial box is still provisional can repeatedly undo the repair.
     while (prune_probes(
         scene, playable, settings, region_options, result, origins, report, neighbourhoods
     )) {
     }
+
     report.unpruned_probes = generated;
     report.pruned_probes = generated - unsigned(result.size());
     const auto final_assignments =
         assign_environment_receivers(playable, result, origins, neighbourhoods);
     report.receivers.assign(playable.size() * kEnvironmentReceiverHeights.size(), {});
+
     for (unsigned f = 0; f < playable.size(); ++f) {
         for (unsigned h = 0; h < kEnvironmentReceiverHeights.size(); ++h) {
             auto& receiver = report.receivers[f * unsigned(kEnvironmentReceiverHeights.size()) + h];
+
             receiver.position = environment_receiver_position(playable[f], h);
             receiver.height = h;
             receiver.water_surface = playable[f].swimming_surface && !playable[f].underwater;
         }
     }
+
     for (unsigned i = 0; i < final_assignments.size(); ++i) {
         for (auto receiver : final_assignments[i]) {
             report.receivers[receiver].probes.push_back(i);
         }
     }
+
     for (unsigned i = 0; i < result.size(); ++i) {
         report.capture_positions.push_back(result[i].position);
 
@@ -721,8 +781,10 @@ std::vector<EnvironmentProbe> place_environment_probes(
                 }
 
                 const bool compatible = environment_spaces_compatible(playable[origins[i]], floor);
+
                 const bool local_receiver =
                     compatible && neighbourhoods.contains(origins[i], f, true);
+
                 if (!local_receiver) {
                     report.placement_conflicts.push_back(
                         {p,
@@ -735,6 +797,7 @@ std::vector<EnvironmentProbe> place_environment_probes(
                          !compatible}
                     );
                 }
+
                 if (!compatible) {
                     ++report.ownership_conflicts;
                 } else if (!local_receiver) {
@@ -748,11 +811,13 @@ std::vector<EnvironmentProbe> place_environment_probes(
                                result[i], playable[origins[i]], floor, p
                            )) {
                     coverage = std::max(coverage, weight);
+
                     if (!options.require_full_coverage) {
                         receiver.probes.push_back(i);
                     }
                 }
             }
+
             if (!options.require_full_coverage) {
                 report.receivers.push_back(std::move(receiver));
             }
@@ -792,11 +857,14 @@ std::vector<EnvironmentProbe> place_environment_probes(
             report,
             *influences
         );
+
         if (result.size() > options.maximum_probes) {
             throw std::runtime_error("reflection capture budget exceeded after region planning");
         }
     }
+
     report.coverage_hash = environment_capture_hash(result);
+
     return result;
 }
 }  // namespace openrac::lighting::bake_detail

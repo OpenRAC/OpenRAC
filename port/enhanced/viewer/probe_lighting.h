@@ -118,9 +118,11 @@ public:
         if (review_view) {
             return *review_view;
         }
+
         if (coverage_override.value_or(mode == 4)) {
             return 4;
         }
+
         return mode == 4 ? 1 : mode;
     }
 

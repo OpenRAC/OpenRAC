@@ -300,6 +300,7 @@ _Unwind_Reason_Code crash_frame(_Unwind_Context* context, void* count) {
     }
 
     crash_write("\n");
+
     return _URC_NO_REASON;
 }
 
@@ -321,6 +322,7 @@ void on_crash(int sig, siginfo_t* info, void*) {
 
     crash_write("\n");
     int frames = 0;
+
     _Unwind_Backtrace(crash_frame, &frames);
     // SA_RESETHAND restored the default action: raising again ends the process as the crash would.
     raise(sig);
@@ -330,6 +332,7 @@ void install_crash_report() {
     // Its own stack, so a stack overflow on the main thread is still reported.
     static char stack[64 * 1024];
     stack_t alternate{};
+
     alternate.ss_sp = stack;
     alternate.ss_size = sizeof(stack);
     sigaltstack(&alternate, nullptr);
@@ -360,14 +363,17 @@ int main(int argc, char** argv) {
             std::cout << emission_texture_fingerprint(argv[2], argv[3]) << '\n';
             return 0;
         }
+
         if (argc == 3 && std::string_view(argv[1]) == "--print-mod-key") {
             std::cout << probe_variant_key(argv[2]) << '\n';
             return 0;
         }
+
         if (argc == 4 && std::string_view(argv[1]) == "--print-modded-source") {
             std::cout << probe_input_hash(argv[2], argv[3]) << '\n';
             return 0;
         }
+
         profiling::thread_name("Enhanced bake");
 
         if (argc == 3 && std::string_view(argv[1]) == "--calculate-mesh-emission") {
@@ -386,6 +392,7 @@ int main(int argc, char** argv) {
                     "--inspect-emissive-task requires LEVELS_DIR REVIEW_JSON TASK_ID"
                 );
             }
+
             inspect_emissive_task(argv[2], argv[3], argv[4], std::cout);
             return 0;
         }
@@ -400,6 +407,7 @@ int main(int argc, char** argv) {
             std::cout << "{\"version\":1,\"algorithm\":\"native-water-v1\",\"format\":3}\n";
             return 0;
         }
+
         // Inspection exposes the declarative decoder without running numerical water baking.
         if (argc == 3 && std::string_view(argv[1]) == "--decode-water") {
             const auto decoded = water::decode_sources(argv[2]);
@@ -417,12 +425,15 @@ int main(int argc, char** argv) {
             if (argc != 7) {
                 throw std::runtime_error("--bake-pokitaru-coast requires LEVEL_DIR X Y SIZE CELL");
             }
+
             const auto patch = water::pokitaru_coast(
                 argv[2], {real(argv[3]), real(argv[4])}, integer(argv[5]), real(argv[6])
             );
+
             if (!patch) {
                 throw std::runtime_error(patch.error().message);
             }
+
             std::cout << *patch << '\n';
             return 0;
         }
@@ -432,10 +443,13 @@ int main(int argc, char** argv) {
             if (argc != 4) {
                 throw std::runtime_error("--bake-ocean-spectrum requires PATCH OFFSHORE_DEPTH");
             }
+
             const auto spectrum = water::ocean_spectrum(argv[2], real(argv[3]));
+
             if (!spectrum) {
                 throw std::runtime_error(spectrum.error().message);
             }
+
             std::cout << *spectrum << '\n';
             return 0;
         }
@@ -445,11 +459,14 @@ int main(int argc, char** argv) {
             if (argc != 6) {
                 throw std::runtime_error("--bake-coastal-wave requires PATCH PERIOD HEADING DEPTH");
             }
+
             const auto wave =
                 water::coastal_wave(argv[2], real(argv[3]), real(argv[4]), real(argv[5]));
+
             if (!wave) {
                 throw std::runtime_error(wave.error().message);
             }
+
             std::cout << *wave << '\n';
             return 0;
         }
@@ -464,6 +481,7 @@ int main(int argc, char** argv) {
             if (argc != 5 || std::string_view(argv[3]) != "--receivers") {
                 throw std::runtime_error("--audit-gi requires BAKE_DIR --receivers RECEIVERS.json");
             }
+
             std::cout << audit_gi_support(argv[2], argv[4]);
             return 0;
         }
@@ -474,6 +492,7 @@ int main(int argc, char** argv) {
                     "--refresh-reflection-coverage requires BAKE_DIR --level-dir LEVEL_DIR"
                 );
             }
+
             refresh_level_environment_coverage(argv[4], argv[2]);
             std::cout << "Refreshed read-only reflection coverage audit\n";
             return 0;
@@ -490,18 +509,23 @@ int main(int argc, char** argv) {
                     "--structure-preview requires OUTPUT_DIR --level-dir LEVEL_DIR"
                 );
             }
+
             fs::create_directories(argv[2]);
             const auto report = preview_structure_hints(argv[4], argv[2], std::cout);
+
             std::cout << "Structure placement: " << report.string() << '\n';
             return 0;
         }
+
         if (argc > 1 && std::string_view(argv[1]) == "--debug-preview-from") {
             const bool no_prototypes = argc == 6 && std::string_view(argv[5]) == "--no-prototypes";
+
             if ((argc != 5 && !no_prototypes) || std::string_view(argv[3]) != "--level-dir") {
                 throw std::runtime_error(
                     "--debug-preview-from requires BAKE_DIR --level-dir LEVEL_DIR [--no-prototypes]"
                 );
             }
+
             std::cout << "Bake preview: "
                       << write_debug_preview(argv[4], argv[2], !no_prototypes).string() << '\n';
             return 0;
@@ -579,9 +603,11 @@ int main(int argc, char** argv) {
         Float3 environment = profile.activation.environment;
         unsigned resolution = profile.map_resolution, light_set = profile.activation.light_set;
         BakeSettings settings = profile.activation.bake;
+
         settings.texture_format = ProbeTextureFormat::Automatic;
         unsigned threads = 0;
         std::optional<std::array<float, 6>> bounds;
+
         bool lattice_bounds =
             false;  // Local coordinates name integer cells rather than world units.
         std::optional<float> max_distance;
@@ -707,10 +733,12 @@ int main(int argc, char** argv) {
         if (settings.texture_format == ProbeTextureFormat::Automatic) {
             settings.texture_format = detect_probe_texture_format();
         }
+
         if (print_profile) {
             // Machine-readable defaults for region planners: one C++ resolver
             // owns schema validation and default values for all consumers.
             auto resolved = profile;
+
             resolved.activation = {settings, light_set, environment};
             resolved.sparse_spacing = spacing;
             resolved.map_resolution = resolution;
@@ -750,6 +778,7 @@ int main(int argc, char** argv) {
         std::cout << "Loading extracted level " << directory.string() << std::endl;
 
         const auto edited = overrides.empty() ? fs::path{} : overrides / "placements.json";
+
         if (!scene::load_level(directory, level, error, {.edited = edited})) {
             throw std::runtime_error(error);
         }
@@ -760,11 +789,13 @@ int main(int argc, char** argv) {
 
         if (!verify.empty()) {
             ProbeActivation expected;
+
             expected.bake = settings;
             expected.light_set = light_set;
             expected.environment = environment;
             ProbeAssetLoader loader(level, expected);
             const auto volume = loader.load_with_previous_defaults(verify, profile, true);
+
             std::cout << "Probe asset verified: " << volume.grid.game_version << " level "
                       << volume.grid.level << ", " << volume.probes.size()
                       << " probes; scene and settings match\n";
@@ -773,6 +804,7 @@ int main(int argc, char** argv) {
                 report_terrain_coverage(level, volume, nullptr, std::cout);
             } else {
                 const auto coarse = loader.load(compare_coarse, true);
+
                 validate_probe_pair(coarse, volume);
                 report_terrain_coverage(level, volume, &coarse, std::cout);
             }
@@ -820,6 +852,7 @@ int main(int argc, char** argv) {
         grid.level = static_cast<std::uint32_t>(level.level);
         grid.settings_hash = probe_bake_settings_hash(grid, settings);
         std::ostringstream report;
+
         report << describe_probe_bake(level, exported, grid, settings, light_set);
         std::cout << report.str() << std::flush;
 
@@ -830,6 +863,7 @@ int main(int argc, char** argv) {
         // Free the loader's copies of meshes/textures before building the BVH.
         level = scene::LevelData{};
         auto last = start;
+
         const auto volume =
             ProbeBaker(exported.scene, settings, 0, nullptr, &emission_cache)
                 .bake(
@@ -870,6 +904,7 @@ int main(int argc, char** argv) {
                << "\nbake_seconds " << seconds << "\nasset_bytes " << encoded.size() << '\n';
         write_bake_file(output, encoded);
         const auto text = report.str();
+
         write_bake_file(
             output.string() + ".txt",
             std::span(reinterpret_cast<const std::uint8_t*>(text.data()), text.size())

@@ -29,6 +29,7 @@ constexpr graph::Stage kShaders =
 // Declares the global shortlist prefix without the inactive combined shader's depth sampler.
 Result<graph::Pass> shortlist_pass(vkgl::GraphExecution& execution, graph::BufferHandle masks) {
     auto shortlist = execution.make_pass("probe region shortlist");
+
     shortlist.buffers.push_back(
         {masks,
          {0, kPrefix},
@@ -53,6 +54,7 @@ Result<graph::Pass> tile_pass(
     bool translucent
 ) {
     auto tiles = execution.make_pass("probe tile masks");
+
     // One shader block reads the shortlist prefix and writes the tile mask tail.
     tiles.compute_indexed_storage = true;
     tiles.buffers.push_back(
@@ -80,16 +82,20 @@ graph::Pass mask_consumers(
     vkgl::GraphExecution& execution, const graph::Pass& shortlist, const graph::Pass& tiles
 ) {
     auto consumers = execution.make_pass("probe mask consumers");
+
     consumers.buffers.reserve(tiles.buffers.size() + shortlist.buffers.size());
     graph::shader_read_export(consumers, tiles, kShaders);
+
     // The shortlist declares only buffer accesses, including reflected uniform blocks.
     for (auto use : shortlist.buffers) {
         use.state = {kShaders, graph::Access::Read, graph::Layout::Buffer};
         consumers.buffers.push_back(use);
     }
+
     for (auto& image : consumers.images) {
         image.continuation = true;
     }
+
     return consumers;
 }
 }  // namespace
@@ -99,6 +105,7 @@ void ProbeSelection::dispatch_shortlist(
     const renderer::Mat4& clip, const renderer::Vec3& position
 ) const {
     const auto& select = m_select.id() ? m_select : m_cull;
+
     select.use();
     glUniform1i(select.uniform("region_count"), static_cast<int>(m_count));
     glUniform1i(select.uniform("scene_depth"), 0);
@@ -106,6 +113,7 @@ void ProbeSelection::dispatch_shortlist(
     glUniform3f(select.uniform("camera_position"), position[0], position[1], position[2]);
     glUniform1i(select.uniform("select_regions"), 1);
     const stats::Scope shortlist("probe region shortlist", stats::kGpu);
+
     glDispatchCompute(1, 1, 1);
 }
 
@@ -117,6 +125,7 @@ void ProbeSelection::dispatch_tiles(unsigned width, unsigned height) const {
     glUniform1i(m_cull.uniform("translucent_tiles"), m_translucent_tiles ? 1 : 0);
     stats::gauge("probe split kernels", m_select.id() ? 1 : 0);
     const stats::Scope tiles("probe tile masks", stats::kGpu);
+
     glDispatchCompute(width, height, 1);
 }
 
@@ -125,6 +134,7 @@ bool ProbeSelection::dispatch_mask_graph(
     const renderer::Camera& camera, unsigned width, unsigned height
 ) {
     namespace graph = renderer::graph;
+
     const std::uint64_t tile_bytes =
         static_cast<std::uint64_t>(width) * height * kWords * sizeof(unsigned);
     vkgl::GraphExecution execution;
@@ -138,6 +148,7 @@ bool ProbeSelection::dispatch_mask_graph(
     }
 
     const auto& select = m_select.id() ? m_select : m_cull;
+
     select.use();
     auto shortlist = shortlist_pass(execution, *masks);
 
@@ -158,6 +169,7 @@ bool ProbeSelection::dispatch_mask_graph(
     }
 
     auto consumers = mask_consumers(execution, *shortlist, *tiles);
+
     execution.add_pass(std::move(*shortlist));
     execution.add_pass(std::move(*tiles));
     execution.add_pass(std::move(consumers));
@@ -195,6 +207,7 @@ bool ProbeSelection::dispatch_masks(
     glMemoryBarrier(GL_SHADER_STORAGE_BARRIER_BIT);
     dispatch_tiles(width, height);
     glMemoryBarrier(GL_SHADER_STORAGE_BARRIER_BIT | GL_TEXTURE_FETCH_BARRIER_BIT);
+
     return true;
 }
 }  // namespace openrac::lighting

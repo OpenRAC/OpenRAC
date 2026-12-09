@@ -59,6 +59,7 @@ std::vector<Float3> visible_surfaces(
     }
 
     scene.check_error();
+
     return result;
 }
 
@@ -78,12 +79,14 @@ float boundary(const ProbeGrid& grid, Float3 coordinate, unsigned faces = 0) {
 
     for (unsigned axis = 0; axis < 3; ++axis) {
         const float lower = coordinate[axis] + float((faces >> (2 * axis)) & 1u);
+
         const float upper = float(grid.dimensions[axis] - 1) - coordinate[axis]
                             + float((faces >> (2 * axis + 1)) & 1u);
         edge = std::min({edge, lower, upper * (axis == 2 ? .5f : 1.f)});
     }
 
     edge = std::max(0.f, edge);
+
     return edge * edge * (3.f - 2.f * edge);
 }
 
@@ -145,11 +148,13 @@ ProbeGrid padded_grid(ProbeGrid grid, unsigned faces) {
     for (unsigned axis = 0; axis < 3; ++axis) {
         const unsigned lower = (faces >> (2 * axis)) & 1u;
         const unsigned upper = (faces >> (2 * axis + 1)) & 1u;
+
         shift[axis] = -float(lower) * grid.spacing[axis];
         grid.dimensions[axis] += lower + upper;
     }
 
     grid.origin = add(grid.origin, grid.frame.to_world(shift));
+
     return grid;
 }
 
@@ -173,6 +178,7 @@ unsigned best_padding(
 
         for (const auto& receiver : receivers) {
             const float weight = boundary(grid, receiver.coordinate, faces);
+
             const float change =
                 std::min(kTargetDenseWeight - receiver.other_weight, weight) - receiver.weight;
             gain += change;
@@ -218,6 +224,7 @@ DenseSurfaceGrowth extend_dense_surface_coverage(
 
         if (faces) {
             const auto previous = grid.probe_count();
+
             grid = padded_grid(grid, faces);
             ++growth.grids;
             growth.probes += grid.probe_count() - previous;

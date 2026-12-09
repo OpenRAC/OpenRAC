@@ -37,11 +37,13 @@ Float3 cross(Float3 a, Float3 b) {
 // Stable low-discrepancy sequence, identical on all worker counts.
 Float2 sequence(unsigned i, unsigned count) {
     unsigned bits = i;
+
     bits = (bits << 16) | (bits >> 16);
     bits = ((bits & 0x55555555u) << 1) | ((bits & 0xaaaaaaaau) >> 1);
     bits = ((bits & 0x33333333u) << 2) | ((bits & 0xccccccccu) >> 2);
     bits = ((bits & 0x0f0f0f0fu) << 4) | ((bits & 0xf0f0f0f0u) >> 4);
     bits = ((bits & 0x00ff00ffu) << 8) | ((bits & 0xff00ff00u) >> 8);
+
     return {(float(i) + .5f) / float(count), float(bits) * 2.3283064365386963e-10f};
 }
 
@@ -106,11 +108,13 @@ struct HalfVectorTerms {
 
 std::vector<HalfVectorTerms> half_vector_terms(float roughness, std::span<const Float2> samples) {
     std::vector<HalfVectorTerms> terms;
+
     terms.reserve(samples.size());
     const float alpha = roughness * roughness;
 
     for (const auto sample : samples) {
         const float cosine = std::sqrt((1 - sample[1]) / (1 + (alpha * alpha - 1) * sample[1]));
+
         const float sine = std::sqrt(std::max(0.f, 1 - cosine * cosine)),
                     angle = 2 * kPi * sample[0];
         terms.push_back({sine, cosine, std::cos(angle), std::sin(angle)});
@@ -187,6 +191,7 @@ Float3 brdf(float nv, float roughness, std::span<const Float2> samples) {
             nl * std::sqrt(nv * nv * (1 - a2) + a2) + nv * std::sqrt(nl * nl * (1 - a2) + a2);
         const float visible = 2 * nl * vh / std::max(denominator * h[2], 1e-6f);
         const float fresnel = std::pow(1 - vh, 5.f);
+
         result[0] += (1 - fresnel) * visible;
         result[1] += fresnel * visible;
     }
@@ -219,6 +224,7 @@ void filter_environment(
     for (unsigned mip = 0; mip < asset.levels(); ++mip) {
         const unsigned size = asset.face_resolution(mip), side = asset.face_pitch(mip);
         const unsigned row = asset.probe_y(probe) + asset.level_row(mip);
+
         // Preserve the original GGX schedule rather than treating retained mip one as a mirror.
         const float roughness =
             float(mip + kEnvironmentFirstMip) / float(asset.levels() + kEnvironmentFirstMip - 1);

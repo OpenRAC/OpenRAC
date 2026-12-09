@@ -33,6 +33,7 @@ void write_emission_regions(std::ostream& output, std::span<const SurfaceEmissio
         }
 
         const auto& region = regions[n];
+
         output << "{\"minimum\":[" << region.minimum[0] << ',' << region.minimum[1] << ','
                << region.minimum[2] << "],\"maximum\":[" << region.maximum[0] << ','
                << region.maximum[1] << ',' << region.maximum[2] << "],\"scale\":" << region.scale
@@ -45,6 +46,7 @@ void write_emission_regions(std::ostream& output, std::span<const SurfaceEmissio
 
 std::string probe_header_bytes(const std::filesystem::path& path) {
     auto bytes = read_bake_asset(path, kMaxProbeAssetBytes);
+
     if (is_lz4_bake_asset(bytes)) {
         bytes = decompress_bake_asset(bytes, kMaxProbeAssetBytes);
     }
@@ -53,11 +55,14 @@ std::string probe_header_bytes(const std::filesystem::path& path) {
     constexpr std::string_view hex = "0123456789abcdef";
     const auto count = std::min(bytes.size(), maximum_header_bytes);
     std::string result;
+
     result.reserve(count * 2);
+
     for (const auto byte : std::span(bytes).first(count)) {
         result += hex[byte >> 4];
         result += hex[byte & 15];
     }
+
     return result;
 }
 
@@ -68,6 +73,7 @@ std::string describe_level_bake_profile(const LevelBakeProfile& profile) {
     const auto& environment = profile.activation.environment;
     const auto light_set = profile.activation.light_set;
     const auto resolution = profile.map_resolution;
+
     output << std::setprecision(9) << "{\"version\":1,\"sky_intensity\":"
            << settings.sky_intensity
            // Placement strategy belongs in cache/report identity, not the irradiance settings hash.
@@ -88,24 +94,33 @@ std::string describe_level_bake_profile(const LevelBakeProfile& profile) {
            << profile.dense_spacing[2] << "],\"resolution\":" << resolution
            << ",\"rays\":" << settings.rays_per_probe;
     output << ",\"adaptive_rays\":" << (settings.adaptive_rays ? "true" : "false");
+
     if (bake_lz4_available()) {
         output << ",\"asset_storage\":\"lz4-v1\"";
     }
+
     if (profile.environment.enabled) {
         output << ",\"reflections\":true";
+
         if (const auto& probe = profile.environment.global_probe) {
             output << ",\"global_reflection_probe\":{";
+
             if (const auto& origin = probe->origin) {
                 output << "\"origin\":[" << (*origin)[0] << ',' << (*origin)[1] << ','
                        << (*origin)[2] << ']';
             }
+
             output << '}';
         }
+
         if (const auto& volumes = profile.environment.authored_volumes; !volumes.empty()) {
             output << ",\"authored_reflection_volumes\":[";
+
             for (unsigned i = 0; i < volumes.size(); ++i) {
                 const auto& volume = volumes[i];
+
                 output << (i ? ",{" : "{");
+
                 if (volume.level_bounds) {
                     output << "\"bounds\":\"level\"";
                 } else {
@@ -113,15 +128,19 @@ std::string describe_level_bake_profile(const LevelBakeProfile& profile) {
                            << ',' << volume.minimum[2] << "],\"maximum\":[" << volume.maximum[0]
                            << ',' << volume.maximum[1] << ',' << volume.maximum[2] << ']';
                 }
+
                 if (const auto& origin = volume.origin) {
                     output << ",\"origin\":[" << (*origin)[0] << ',' << (*origin)[1] << ','
                            << (*origin)[2] << ']';
                 }
+
                 output << '}';
             }
+
             output << ']';
         }
     }
+
     output << ",\"bounces\":" << settings.bounces << ",\"sky\":\""
            << (settings.use_level_sky ? "level" : "uniform") << "\""
            << ",\"light_set\":" << light_set << ",\"environment\":[" << environment[0] << ','
@@ -135,6 +154,7 @@ std::string describe_level_bake_profile(const LevelBakeProfile& profile) {
     // Planners retain the optional direction in each completed bake's input record.
     if (settings.sunlight_direction) {
         const auto& direction = *settings.sunlight_direction;
+
         output << ",\"sunlight_direction\":[" << direction[0] << ',' << direction[1] << ','
                << direction[2] << ']';
     }
@@ -142,26 +162,33 @@ std::string describe_level_bake_profile(const LevelBakeProfile& profile) {
     output << ",\"surface_emission_regions\":";
     write_emission_regions(output, settings.surface_emission_regions);
     const auto& traversal = settings.traversal;
+
     output << ",\"playable_space\":{\"jump_distance\":" << traversal.jump_distance
            << ",\"jump_rise\":" << traversal.jump_rise << ",\"jump_drop\":" << traversal.jump_drop
            << ",\"player_radius\":" << traversal.player_radius
            << ",\"player_height\":" << traversal.player_height
            << ",\"minimum_swim_depth\":" << traversal.minimum_swim_depth << '}';
+
     if (!profile.playable_areas.empty()) {
         output << ",\"playable_areas\":[";
         bool first = true;
+
         for (const auto& area : profile.playable_areas) {
             if (!first) {
                 output << ',';
             }
+
             first = false;
             output << "{\"minimum\":[" << area.minimum[0] << ',' << area.minimum[1] << ','
                    << area.minimum[2] << "],\"maximum\":[" << area.maximum[0] << ','
                    << area.maximum[1] << ',' << area.maximum[2] << "]}";
         }
+
         output << ']';
     }
+
     output << "}\n";
+
     return output.str();
 }
 
@@ -189,6 +216,7 @@ void report_terrain_coverage(
     for (const auto& instance : level.instances[static_cast<std::size_t>(scene::Layer::Terrain)]) {
         const auto& m = instance.matrix;
         const Float3 a{m[0], m[1], m[2]}, b{m[4], m[5], m[6]}, c{m[8], m[9], m[10]};
+
         const auto ca = renderer::cross(b, c), cb = renderer::cross(c, a),
                    cc = renderer::cross(a, b);
         const float determinant = renderer::dot(a, ca);
@@ -244,6 +272,7 @@ void report_terrain_coverage(
 
                     for (unsigned axis = 0; axis < 3; ++axis) {
                         const float coordinate = relative[axis] / volume.grid.spacing[axis];
+
                         inside =
                             inside && coordinate >= 0
                             && coordinate <= static_cast<float>(volume.grid.dimensions[axis] - 1);
@@ -272,6 +301,7 @@ void report_terrain_coverage(
                 if (coarse) {
                     const auto base = sample_probes(*coarse, position, normal);
                     const auto combined = sample_probe_volumes(*coarse, &volume, position, normal);
+
                     coarse_covered += base.has_value();
                     combined_covered += combined.has_value();
 
@@ -353,6 +383,7 @@ void write_scene_report(
     unsigned light_set
 ) {
     const auto& environment = exported.scene.environment;
+
     const auto vertex_emitters = std::count_if(
         exported.scene.triangles.begin(),
         exported.scene.triangles.end(),
@@ -398,8 +429,10 @@ void write_grid_report(std::ostream& report, const ProbeGrid& grid, const BakeSe
         12;  // Packed RGB irradiance and two float distance moments.
     constexpr std::size_t kMetadataBytes = 8;  // RGBA16F offset and status per allocated tile.
     ProbeVolume payload;
+
     payload.grid = grid;
     const auto resolution = grid.map_resolution;
+
     report << "\nprobe_origin " << grid.origin[0] << ' ' << grid.origin[1] << ' ' << grid.origin[2]
            << "\nprobe_orientation " << grid.frame.axis[0] << ' ' << grid.frame.axis[1]
            << "\nprobe_pitch " << grid.frame.pitch[0] << ' ' << grid.frame.pitch[1]
@@ -418,6 +451,7 @@ void write_grid_report(std::ostream& report, const ProbeGrid& grid, const BakeSe
     // Retain the direction beside the bake identity for local lighting inspection.
     if (settings.sunlight_direction) {
         const auto& direction = *settings.sunlight_direction;
+
         report << "sunlight_direction " << direction[0] << ' ' << direction[1] << ' '
                << direction[2] << '\n';
     }
@@ -466,6 +500,7 @@ ProbeBakeReport::ProbeBakeReport(
 )
     : m_settings(settings) {
     const profiling::Zone trace("Prepare probe reports");
+
     std::ostringstream scene_text, material_text;
     write_scene_report(scene_text, exported, settings, light_set);
     write_material_report(material_text, level);
@@ -477,12 +512,14 @@ ProbeBakeReport::ProbeBakeReport(
 std::string ProbeBakeReport::describe(const ProbeGrid& grid) const {
     const profiling::Zone trace("Describe probe bake");
     std::ostringstream report;
+
     report << "probe_format_version " << kProbeFormatVersion << "\nbake_version "
            << grid.bake_version << "\ngame_version " << grid.game_version << "\nlevel "
            << grid.level;
     report << m_scene;
     write_grid_report(report, grid, m_settings);
     report << m_materials;
+
     return report.str();
 }
 

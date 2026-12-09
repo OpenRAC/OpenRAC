@@ -158,10 +158,13 @@ int device_score(const DeviceQuery& query, VkPhysicalDevice device) {
     }
 
     VkPhysicalDeviceProperties info{};
+
     properties(device, &info);
     VkPhysicalDeviceVulkan13Features supported{};
+
     supported.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES;
     VkPhysicalDeviceFeatures2 capabilities{};
+
     capabilities.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2;
     capabilities.pNext = &supported;
     features(device, &capabilities);
@@ -172,12 +175,15 @@ int device_score(const DeviceQuery& query, VkPhysicalDevice device) {
     }
 
     std::uint32_t families = 0;
+
     queues(device, &families, nullptr);
     std::vector<VkQueueFamilyProperties> queue_info(families);
+
     queues(device, &families, queue_info.data());
     const bool graphics = std::any_of(queue_info.begin(), queue_info.end(), [](const auto& family) {
         return (family.queueFlags & VK_QUEUE_GRAPHICS_BIT) != 0;
     });
+
     return graphics ? adapter_priority(info.deviceType) : 0;
 }
 
@@ -254,8 +260,10 @@ ProbeTextureFormat device_format(const DeviceQuery& query, VkPhysicalDevice devi
     }
 
     VkPhysicalDeviceVulkan13Features hdr{};
+
     hdr.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES;
     VkPhysicalDeviceFeatures2 supported{};
+
     supported.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2;
     supported.pNext = &hdr;
     features(device, &supported);
@@ -290,9 +298,11 @@ ProbeTextureFormat detect_probe_texture_format() {
 
     const auto create = query.function<PFN_vkCreateInstance>("vkCreateInstance");
     VkApplicationInfo application{};
+
     application.sType = VK_STRUCTURE_TYPE_APPLICATION_INFO;
     application.apiVersion = VK_API_VERSION_1_3;
     VkInstanceCreateInfo info{};
+
     info.sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO;
     info.pApplicationInfo = &application;
     const char* portability = VK_KHR_PORTABILITY_ENUMERATION_EXTENSION_NAME;
@@ -315,6 +325,7 @@ ProbeTextureFormat detect_probe_texture_format() {
         return device_format(query, device);
     }
 #endif
+
     return ProbeTextureFormat::R11G11B10;
 }
 }  // namespace openrac::lighting

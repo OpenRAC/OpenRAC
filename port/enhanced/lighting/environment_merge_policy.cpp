@@ -48,6 +48,7 @@ bool similar_environment_capture_light(Float3 a, Float3 b, const EnvironmentBake
         };
     };
     const auto d = add(lab(a, ya), mul(lab(b, yb), -1));
+
     return dot(d, d) <= options.merge_colour_distance * options.merge_colour_distance;
 }
 

@@ -97,6 +97,7 @@ void accumulate_rays(
                 result.green[lane] += ray.radiance[1] * weights.cosine[lane];
                 result.blue[lane] += ray.radiance[2] * weights.cosine[lane];
             }
+
             result.weight[lane] += weights.distance[lane];
             result.first[lane] += weights.distance[lane] * ray.distance;
             result.second[lane] += weights.distance[lane] * ray.distance * ray.distance;
@@ -140,9 +141,11 @@ std::array<IntegratedSample, kIntegrationLanes> integrate_probe_block(
     if (!lighting_ray_count) {
         lighting_ray_count = rays.size();
     }
+
     const auto lighting = rays.first(lighting_ray_count);
     const auto visibility_only = rays.subspan(lighting_ray_count);
     Accumulator sums;
+
     // Select once per block; the specialised ray loop contains no exponent branch or pow calls.
     if (distance_exponent == 32) {
         accumulate_rays<true>(sums, directions, lighting, distance_exponent);
@@ -151,6 +154,7 @@ std::array<IntegratedSample, kIntegrationLanes> integrate_probe_block(
         accumulate_rays<false>(sums, directions, lighting, distance_exponent);
         accumulate_rays<false, false>(sums, directions, visibility_only, distance_exponent);
     }
+
     auto result = finish_rays(sums, lighting_ray_count, max_distance);
 
     for (const auto& light : emission) {

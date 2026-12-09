@@ -52,6 +52,7 @@ bool enabled(const json::Value& options, const char* key) {
 void resolve_axes(region_plan::Settings& result, const json::Value& request) {
     const auto& coarse = request["coarse"];
     const auto& options = request["options"];
+
     result.spacing = region_plan::coordinates<3>(request["profile"]["dense_spacing"]);
     result.lower = region_plan::coordinates<3>(coarse["origin"]);
     const auto coarse_spacing = region_plan::coordinates<3>(coarse["spacing"]);
@@ -91,8 +92,10 @@ void resolve_axes(region_plan::Settings& result, const json::Value& request) {
 // Resolves profile and explicit controls without changing the reference defaults.
 region_plan::Settings settings(const json::Value& request) {
     region_plan::Settings result;
+
     resolve_axes(result, request);
     const auto& options = request["options"];
+
     // Padding and rise defaults are world units; the minimum budget includes a blend apron.
     result.padding = setting(options, "padding", 8);
     result.vertical_padding = setting(options, "vertical_padding", result.padding);
@@ -130,6 +133,7 @@ Result<std::string> plan_probe_regions(
             state.settings.spacing.fill(1);
             state.settings.geometry = false;
         }
+
         state.profile = request["profile"];
         state.game_version = manifest["game"].string() + '-' + manifest["version"].string();
         state.level = static_cast<unsigned>(coordinator_integer(manifest["level"], 1'000'000));

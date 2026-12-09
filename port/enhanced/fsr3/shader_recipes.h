@@ -60,6 +60,7 @@ inline constexpr std::array<const char*, FFX_FSR3UPSCALER_PASS_TCR_AUTOGENERATE>
 // Translates the SDK's permutation flags to its original GLSL preprocessor switches.
 inline std::string shader_definitions(unsigned permutation) {
     std::string result = "#define FFX_GPU 1\n#define FFX_GLSL 1\n";
+
     result += (permutation & kHalf) ? "#define FFX_HALF 1\n#define "
                                       "FFX_FSR3UPSCALER_OPTION_REPROJECT_SAMPLERS_USE_DATA_HALF 1\n"
                                     : "#define FFX_HALF 0\n";

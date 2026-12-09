@@ -32,15 +32,20 @@ std::optional<renderer::Vec3> reference_displacement(
         || current.target_id != previous.target_id) {
         return std::nullopt;
     }
+
     renderer::Vec3 delta{};
     float distance_squared = 0;
+
     for (std::size_t i = 0; i < delta.size(); ++i) {
         delta[i] = (*current.target)[i] - (*previous.target)[i];
+
         if (!std::isfinite(delta[i])) {
             return std::nullopt;
         }
+
         distance_squared += delta[i] * delta[i];
     }
+
     // Match the velocity pass's teleport rejection; never smear a target jump across the scene.
     return distance_squared < 64.f ? std::optional{delta} : std::nullopt;
 }
@@ -50,13 +55,16 @@ bool MotionBlur::apply(const BlurFrame& frame) {
     if (m_failed || !std::isfinite(frame.strength) || frame.strength <= 0) {
         return false;
     }
+
     const float intensity =
         std::clamp(frame.strength, 0.f, 1.f)
         * (frame.camera_relative ? std::clamp(frame.tuning.cutscene_multiplier, 0.f, 2.f) : 1.f);
+
     // A zero cutscene multiplier suppresses blur without changing gameplay tuning.
     if (intensity <= 0) {
         return false;
     }
+
     const Passes passes{
         frame,
         intensity,
@@ -69,8 +77,10 @@ bool MotionBlur::apply(const BlurFrame& frame) {
     );
     crash::breadcrumb("motion blur");
     const auto& display = frame.display;
+
     const auto [rw, rh] = frame.render_size;
     std::string error;
+
     // Never record passes against incomplete or invalid render targets.
     if (rw <= 0 || rh <= 0
         || !prepare(display.width, display.height, rw, rh, frame.tuning.quality, error)) {
@@ -80,6 +90,7 @@ bool MotionBlur::apply(const BlurFrame& frame) {
         glViewport(0, 0, display.width, display.height);
         return false;
     }
+
     glBindVertexArray(m_vao);
     glDisable(GL_DEPTH_TEST);
     glDisable(GL_STENCIL_TEST);
@@ -88,21 +99,26 @@ bool MotionBlur::apply(const BlurFrame& frame) {
     glDisable(GL_SCISSOR_TEST);
     glDepthMask(GL_FALSE);
     glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+
     // Direct FSR output already owns a separate input; only the reference needs a snapshot.
     if (!frame.reconstructed_colour) {
         copy_colour(display);
     }
+
     extract_velocity(passes);
     const int source = jump_flood(passes);
+
     gather(passes, source);
     glActiveTexture(GL_TEXTURE0);
     glBindVertexArray(0);
+
     return true;
 }
 
 void MotionBlur::extract_velocity(const Passes& passes) {
     const auto& frame = passes.frame;
     const auto& display = frame.display;
+
     const auto [rw, rh] = frame.render_size;
     const auto& inverse_raster = frame.inverse_raster;
     const auto& previous_view = frame.previous_view;
@@ -117,6 +133,7 @@ void MotionBlur::extract_velocity(const Passes& passes) {
 
     const stats::Scope extract_scope("Motion blur velocity", stats::kGpu);
     const auto& extract = m_extract_variants[camera_relative ? 1 : 0];
+
     extract.use();
     bind(0, motion);
     bind(1, depth);
@@ -147,6 +164,7 @@ void MotionBlur::extract_velocity(const Passes& passes) {
     glViewport(0, 0, rw, rh);
     let_go_colour();
     const std::array inputs{motion, depth};
+
     // Extraction initializes complete exposure-scaled velocity and depth before seed propagation.
     raster_pass("blur velocity", {m_velocity.framebuffer()}, inputs, [] {
         glDrawArrays(GL_TRIANGLES, 0, 3);
@@ -156,6 +174,7 @@ void MotionBlur::extract_velocity(const Passes& passes) {
 int MotionBlur::jump_flood(const Passes& passes) {
     const auto& frame = passes.frame;
     const auto& display = frame.display;
+
     const auto [rw, rh] = frame.render_size;
     const auto max_radius = passes.max_radius;
     const auto min_motion = passes.min_motion;
@@ -165,6 +184,7 @@ int MotionBlur::jump_flood(const Passes& passes) {
     // Full render-resolution seeds preserve thin objects before any dilation can discard them.
     // Each R32UI packs two exact 16-bit coordinates; the initial flood generates them implicitly.
     int source = 0;
+
     const int radius = std::max(
         int(std::ceil(float(max_radius) * float(rw) / float(display.width))),
         int(std::ceil(float(max_radius) * float(rh) / float(display.height)))
@@ -172,16 +192,20 @@ int MotionBlur::jump_flood(const Passes& passes) {
     // The flood steps in seed cells, which are m_seed_scale render pixels wide.
     const int cells = (radius + m_seed_scale - 1) / m_seed_scale;
     int jump = 1;
+
     while (jump < cells) {
         jump *= 2;
     }
+
     bind(1, m_velocity.texture());
     const bool fast = renderer::render_opt::enabled(renderer::render_opt::Opt::MotionBlurFastPath);
     auto& first = fast ? m_fast_first_jump : m_first_jump;
+
     const bool unique =
         fast && m_unique_jump.id()
         && renderer::render_opt::enabled(renderer::render_opt::Opt::MotionBlurUniqueSeeds);
     auto& next = unique ? m_unique_jump : fast ? m_fast_jump : m_jump;
+
     const bool reuse =
         renderer::render_opt::enabled(renderer::render_opt::Opt::MotionBlurSetupReuse);
     const FloodSetup setup{
@@ -195,6 +219,7 @@ int MotionBlur::jump_flood(const Passes& passes) {
     };
     const bool refresh = !m_flood_setup || *m_flood_setup != setup;
     int setups = 0;
+
     const auto uniforms = [&](const renderer::Shader& program) {
         glUniform1i(program.uniform("seed_texture"), 0);
         glUniform1i(program.uniform("velocity_texture"), 1);
@@ -204,24 +229,30 @@ int MotionBlur::jump_flood(const Passes& passes) {
         glUniform1i(program.uniform("seed_scale"), m_seed_scale);
         ++setups;
     };
+
     if (!reuse) {
         for (auto* program : {&first, &next}) {
             program->use();
             uniforms(*program);
         }
     }
+
     // Seed targets are the render size divided by m_seed_scale, rounded up.
     glViewport(
         0, 0, (rw + m_seed_scale - 1) / m_seed_scale, (rh + m_seed_scale - 1) / m_seed_scale
     );
     int pass_count = 0;
+
     for (; jump >= 1; jump /= 2) {
         const stats::Scope flood("Motion blur jump flood", stats::kGpu);
         auto& program = pass_count == 0 ? first : next;
+
         program.use();
+
         if (reuse && refresh && pass_count < 2) {
             uniforms(program);
         }
+
         bind(0, m_seeds[source].texture());
         glUniform1i(program.uniform("jump_pixels"), jump);
         glBindFramebuffer(GL_FRAMEBUFFER, m_seeds[1 - source].framebuffer());
@@ -229,12 +260,14 @@ int MotionBlur::jump_flood(const Passes& passes) {
         // The initial shader reads only seed dimensions, not undefined seed pixels.
         const std::array inputs{m_velocity.texture(), m_seeds[source].texture()};
         const auto sampled = std::span(inputs).first(pass_count == 0 ? 1u : 2u);
+
         raster_pass("blur seed propagation", {m_seeds[1 - source].framebuffer()}, sampled, [] {
             glDrawArrays(GL_TRIANGLES, 0, 3);
         });
         source = 1 - source;
         ++pass_count;
     }
+
     stats::gauge("motion blur JFA passes", pass_count);
     stats::gauge("motion blur JFA uniform setups", setups);
     stats::gauge("motion blur unique seeds", unique ? 1 : 0);
@@ -254,6 +287,7 @@ void MotionBlur::gather(const Passes& passes, int source) {
 
     const stats::Scope gather("Motion blur gather", stats::kGpu);
     auto& resolve = reconstructed_colour ? m_copy_resolve : m_resolve;
+
     resolve.use();
     bind(0, reconstructed_colour ? reconstructed_colour : m_colour.texture());
     bind(1, m_velocity.texture());
@@ -302,6 +336,7 @@ void let_go_colour() {
     if (glInvalidateFramebuffer != nullptr
         && renderer::render_opt::enabled(renderer::render_opt::Opt::OverwriteDiscard)) {
         const GLenum colour = GL_COLOR_ATTACHMENT0;
+
         glInvalidateFramebuffer(GL_FRAMEBUFFER, 1, &colour);
     }
 }

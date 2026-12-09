@@ -90,6 +90,7 @@ bool supported_connection(
 
         for (unsigned i = 1; i < steps; ++i) {
             auto p = add(a.position, mul(delta, float(i) / float(steps)));
+
             p[2] += 1.25f;
 
             if (room_wall_distance(scene, p).distance < kCoreClearance) {
@@ -189,6 +190,7 @@ void connect_environment_floor_fragments(
 
         context.ids.push_back(id);
         auto& group = context.groups[id];
+
         ++group.count;
         group.light = add(group.light, floors[a].light);
     }

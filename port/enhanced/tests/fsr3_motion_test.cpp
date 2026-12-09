@@ -40,6 +40,7 @@ void main() {
 // Builds three test models with optional cutouts and an overlapping two-material run.
 scene::LevelData motion_level(bool cutout) {
     scene::LevelData level;
+
     level.vertices.resize(3);
     // An oversized triangle covers the centre without edge interpolation ambiguity.
     constexpr std::array<std::array<float, 3>, 3> kPositions{{{-1, -1, 0}, {3, -1, 0}, {-1, 3, 0}}};
@@ -47,6 +48,7 @@ scene::LevelData motion_level(bool cutout) {
     // Unit alpha and weight isolate pose motion from shading and material coverage.
     for (std::size_t n = 0; n < level.vertices.size(); ++n) {
         auto& vertex = level.vertices[n];
+
         std::copy(kPositions[n].begin(), kPositions[n].end(), vertex.position);
         std::fill_n(vertex.colour, 4, 1.0f);
         vertex.weights[0] = 1;
@@ -62,9 +64,11 @@ scene::LevelData motion_level(bool cutout) {
     level.models.push_back(level.models[0]);
     level.models.push_back(level.models[0]);
     level.models[2].primitives.push_back({0, 3, 0});
+
     // Half of the alpha texture is transparent; the shader must retain its original coverage.
     if (cutout) {
         renderer::Rgba8Image image(2, 1);
+
         image.set_texel(0, 0, 0x00FFFFFFu);
         image.set_texel(1, 0, 0xFFFFFFFFu);
         level.images.push_back(image);
@@ -73,6 +77,7 @@ scene::LevelData motion_level(bool cutout) {
         level.materials[0].image = 0;
         level.materials[0].cutout = true;
     }
+
     return level;
 }
 
@@ -96,8 +101,10 @@ struct MotionFixture {
     bool create(std::string& error, bool cutout = false) {
         lighting::use_scene_lighting(scene);
         const auto level = motion_level(cutout);
+
         glGenVertexArrays(1, &vao);
         std::vector<scene::Instance> instances(3);
+
         instances[1].model = 1;
         instances[2].model = 2;
 
@@ -119,12 +126,14 @@ struct MotionFixture {
         scene.set_instances(scene::Layer::Mobys, instances);
         // A palette row contains 256 matrices; the first is an identity joint.
         std::vector<renderer::Mat4> joints(256, renderer::identity());
+
         glGenTextures(1, &previous_palette);
         glBindTexture(GL_TEXTURE_2D, previous_palette);
         glTexImage2D(GL_TEXTURE_2D, 0, 0x8814, 1024, 1, 0, GL_RGBA, GL_FLOAT, joints.data());
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
         scene.set_palette({renderer::identity()});
+
         return true;
     }
 
@@ -142,11 +151,13 @@ struct MotionFixture {
         glClearColor(-8, -8, 0.25f, 0);
         glClear(GL_COLOR_BUFFER_BIT);
         scene::MotionView view;
+
         view.raster = renderer::identity();
         view.current = renderer::identity();
         view.previous = renderer::identity();
         view.size = {64, 64};
         view.raster_zero_to_one = world_depth != 0;
+
         if (world_depth != 0) {
             glFramebufferTexture2D(
                 GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_TEXTURE_2D, world_depth, 0
@@ -155,12 +166,14 @@ struct MotionFixture {
             glDepthMask(GL_FALSE);
             glDepthFunc(GL_GEQUAL);
         }
+
         // Both poses index separate matrices in the same synthetic palette image.
         view.previous_palette = previous_palette;
         // The owning render thread either records immediately or freezes this overlay until scope exit.
         const auto draw = [&] {
             scene.draw_motion(shader, instances, view, renderer.textures(), submission);
         };
+
         // Vulkan collects the production overlay; compatibility rendering keeps its direct draw.
         if (vkgl::active()) {
             CHECK(vkgl::temporal_chain([&] {
@@ -175,6 +188,7 @@ struct MotionFixture {
         } else {
             draw();
         }
+
         if (world_depth != 0) {
             glDisable(GL_DEPTH_TEST);
             glDepthMask(GL_TRUE);
@@ -182,6 +196,7 @@ struct MotionFixture {
                 GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_TEXTURE_2D, 0, 0
             );
         }
+
         return read_motion();
     }
 
@@ -194,6 +209,7 @@ struct MotionFixture {
         read.use();
         glUniform1f(read.uniform("motion_scale"), scale);
         openrac::test::graph_draw(glDrawArrays, GL_TRIANGLES, 0, 3);
+
         return output.read_rgba();
     }
 
@@ -207,6 +223,7 @@ struct MotionFixture {
     ) {
         renderer::Mat4 inverse;
         renderer::Mat4 previous_clip;
+
         CHECK(enhanced::fsr3_detail::camera_transforms(raster, previous, inverse, previous_clip));
         glBindFramebuffer(GL_FRAMEBUFFER, motion.framebuffer());
         glViewport(0, 0, 64, 64);
@@ -230,6 +247,7 @@ struct MotionFixture {
         // Vulkan needs declared image reads; compatibility GL draws immediately.
         if (vkgl::active()) {
             bool raster_recorded = false;
+
             const auto recorded = vkgl::temporal_chain([&] {
                 const std::array inputs{depth};
                 raster_recorded = static_cast<bool>(vkgl::temporal_raster(
@@ -247,6 +265,7 @@ struct MotionFixture {
     std::array<int, 2> sample(scene::MotionInstance instance) {
         const auto pixels = sample_many(std::span(&instance, 1), scene::MotionSubmission::Batched);
         const std::size_t at = (std::size_t{32} * 64 + 32) * 4;
+
         return {pixels[at], pixels[at + 1]};
     }
 
@@ -290,6 +309,7 @@ void test_static_camera_motion(CameraDistance distance) {
     renderer::FrameBuffer depth;
     renderer::Shader camera;
     std::string error;
+
     const bool ready = fixture.create(error) && depth.create(64, 64, error, 1, true)
                        && camera.build(
                            "camera motion fixture",
@@ -331,9 +351,11 @@ void test_static_camera_motion(CameraDistance distance) {
             }
 
             const auto raster = distant ? renderer::multiply(offset, previous) : offset;
+
             fixture.draw_camera(camera, depth.depth_texture(), raster, previous, jitter);
 
             const auto pixels = fixture.read_motion(distant ? 30.0f : 1.0f);
+
             check_camera_field(pixels, movement == 0 ? 128 : 191);
         }
     }
@@ -344,6 +366,7 @@ void test_rigid_motion_and_new_object_rejection() {
     MotionFixture fixture;
     std::string error;
     const bool ready = fixture.create(error);
+
     CHECK(ready);
 
     // Setup diagnostics identify shader or allocation failures before any readback is attempted.
@@ -353,9 +376,11 @@ void test_rigid_motion_and_new_object_rejection() {
     }
 
     scene::MotionInstance instance;
+
     instance.current = renderer::identity();
     instance.previous = renderer::translation({.25f, 0, 0});
     auto velocity = fixture.sample(instance);
+
     // Eight pixels / sixteen plus 0.5 is 1.0; stationary Y remains 0.5.
     CHECK(velocity[0] >= 253 && std::abs(velocity[1] - 128) <= 1);
     instance.reactive = true;
@@ -370,6 +395,7 @@ void test_skinned_motion() {
     MotionFixture fixture;
     std::string error;
     const bool ready = fixture.create(error);
+
     CHECK(ready);
 
     // Setup diagnostics identify shader or allocation failures before any readback is attempted.
@@ -380,18 +406,22 @@ void test_skinned_motion() {
 
     constexpr std::size_t kSecondRow = 256;
     std::vector palette(kSecondRow + 1, renderer::identity());
+
     fixture.scene.set_palette(palette);
     palette[0] = renderer::translation({0, .25f, 0});
     fixture.scene.set_palette(palette);
     scene::MotionInstance instance;
+
     instance.current = renderer::identity();
     instance.previous = renderer::identity();
     instance.palettes = {0, 0};
     const auto velocity = fixture.sample(instance);
+
     CHECK(std::abs(velocity[0] - 128) <= 1);
     CHECK(velocity[1] <= 2);
     instance.palettes[0] = static_cast<int>(kSecondRow);
     const auto unchanged_row = fixture.sample(instance);
+
     CHECK(std::abs(unchanged_row[0] - 128) <= 1 && std::abs(unchanged_row[1] - 128) <= 1);
 }
 
@@ -403,6 +433,7 @@ std::vector<scene::MotionInstance> mixed_motion_instances() {
     for (std::size_t n = 0; n < instances.size(); ++n) {
         auto& instance = instances[n];
         const std::size_t row = n / 4;
+
         instance.current = renderer::multiply(
             renderer::translation(
                 {static_cast<float>(n % 4) * .4f - .6f, static_cast<float>(row) * .4f - .6f, 0}
@@ -415,12 +446,14 @@ std::vector<scene::MotionInstance> mixed_motion_instances() {
         instance.reactive = n % 3 == 0;
         instance.exclude_glow = n % 5 == 0;
     }
+
     instances[4].model = 1;
     instances[7].alpha = .5f;
     instances[8].model = 99;
     instances[9].model = 2;
     instances[10].model = 2;
     instances[0].palettes[1] = 100000;
+
     return instances;
 }
 
@@ -429,6 +462,7 @@ void test_batched_motion_matches_reference(bool cutout) {
     MotionFixture fixture;
     std::string error;
     const bool ready = fixture.create(error, cutout);
+
     CHECK(ready);
 
     // Failed allocation or shader setup cannot provide a meaningful comparison.
@@ -446,13 +480,16 @@ void test_batched_motion_matches_reference(bool cutout) {
     const auto reference = fixture.sample_many(instances, scene::MotionSubmission::Individual);
     const std::uint64_t reference_draws = stats::g_counters[counter] - before;
     const std::uint64_t middle = stats::g_counters[counter];
+
     CHECK(fixture.sample_many(instances, scene::MotionSubmission::Batched) == reference);
     CHECK(stats::g_counters[counter] - middle < reference_draws);
     std::reverse(instances.begin(), instances.end());
     const auto reversed = fixture.sample_many(instances, scene::MotionSubmission::Individual);
+
     CHECK(fixture.sample_many(instances, scene::MotionSubmission::Batched) == reversed);
     instances.resize(2);
     const auto smaller = fixture.sample_many(instances, scene::MotionSubmission::Individual);
+
     CHECK(fixture.sample_many(instances, scene::MotionSubmission::Batched) == smaller);
     // The same rigid, skinned and cutout coverage must match across repeated graph recording.
 
@@ -470,19 +507,23 @@ void test_precise_depth_occludes_motion() {
     renderer::FrameBuffer world;
     std::string error;
     const bool ready = fixture.create(error) && world.create(64, 64, error, 1, true);
+
     CHECK(ready);
+
     if (!ready) {
         std::cerr << error << '\n';
         return;
     }
 
     constexpr float kWorldDepth = .75f;
+
     glBindFramebuffer(GL_FRAMEBUFFER, world.id());
     glDepthMask(GL_TRUE);
     glClearDepth(kWorldDepth);
     glClear(GL_DEPTH_BUFFER_BIT);
 
     scene::MotionInstance instance;
+
     instance.current = renderer::translation({0, 0, .625f});
     instance.previous = renderer::translation({.25f, 0, .625f});
     const auto sample = [&](scene::MotionSubmission submission) {
@@ -521,10 +562,12 @@ int main() {
         test_batched_motion_matches_reference(false);
         test_batched_motion_matches_reference(true);
         test_precise_depth_occludes_motion();
+
         // Nested material reads must not change layouts behind the temporal graph's attachment declarations.
         if (vkgl::active()) {
             CHECK(vkgl::submission_counters().validation_errors == 0);
         }
+
         return test::result();
     } catch (...) {
         return 1;

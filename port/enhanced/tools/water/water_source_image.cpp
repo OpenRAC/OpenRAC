@@ -143,6 +143,7 @@ Image load_image(const std::filesystem::path& path, std::size_t size) {
     }
 
     image.check(entry, sizeof(std::uint32_t));
+
     return image;
 }
 }  // namespace openrac::lighting::water::source

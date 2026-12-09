@@ -66,6 +66,7 @@ Triangle collision_triangle(const scene::LevelData& mesh, std::size_t first) {
     // Collision is an indexed triangle list with three finite corners.
     for (unsigned corner = 0; corner < 3; ++corner) {
         const auto& vertex = mesh.vertices.at(mesh.indices.at(first + corner));
+
         std::copy_n(vertex.position, 3, triangle[corner].begin());
 
         // Reject invalid positions before any projection or integer conversion.
@@ -118,6 +119,7 @@ void collision(Input& input, const std::filesystem::path& path) {
         for (std::size_t index = 0; index < primitive.index_count; index += 3) {
             const auto at = static_cast<std::size_t>(primitive.first_index) + index;
             const auto& first = mesh.vertices.at(mesh.indices.at(at));
+
             (water_vertex(first) ? input.water : input.solids)
                 .push_back(collision_triangle(mesh, at));
         }
@@ -210,6 +212,7 @@ Input read_input(const std::filesystem::path& path) {
     }
 
     Input input;
+
     read_metadata(input, request);
 
     std::size_t triangle_count = 0;
@@ -241,6 +244,7 @@ Input read_input(const std::filesystem::path& path) {
 
     outlets(input, request["boundaries"]);
     collision(input, request["collision"].string());
+
     return input;
 }
 }  // namespace openrac::lighting::water

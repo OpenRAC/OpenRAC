@@ -37,6 +37,7 @@ void upload(
 ) {
     glActiveTexture(GL_TEXTURE0 + kEnvironmentUnit);
     glBindTexture(GL_TEXTURE_2D, texture);
+
     if (format != ProbeTextureFormat::R11G11B10) {
         glCompressedTexImage2D(
             GL_TEXTURE_2D,
@@ -61,6 +62,7 @@ void upload(
             pixels
         );
     }
+
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
@@ -90,6 +92,7 @@ void EnvironmentLighting::load(
         }
 
         std::vector<std::uint8_t> bytes(static_cast<std::size_t>(file.tellg()));
+
         file.seekg(0);
 
         if (!file.read(
@@ -110,6 +113,7 @@ void EnvironmentLighting::load(
         }
 
         GLint limit = 0;
+
         glGetIntegerv(GL_MAX_TEXTURE_SIZE, &limit);
 
         if (asset.width() > static_cast<unsigned>(limit)
@@ -135,15 +139,19 @@ void EnvironmentLighting::load(
 
         m_metadata = environment_metadata(asset.probes, asset.influences);
         m_preview_captures.reserve(asset.probes.size());
+
         for (unsigned i = 0; i < asset.probes.size(); ++i) {
             const auto p = asset.probes[i].position;
+
             m_preview_captures.push_back({p[0], p[1], p[2], float(i)});
         }
 
         std::string selection_error;
+
         if (!m_selection.prepare(m_metadata, selection_error) && !selection_error.empty()) {
             log::warn("environment tile culling unavailable: {}", selection_error);
         }
+
         log::info(
             "environment probes: {} captures, {} GGX levels, {} bytes",
             asset.probes.size(),
@@ -171,6 +179,7 @@ void EnvironmentLighting::bind(
 
     if (!m_texture && !m_fallback) {
         const unsigned black = 0;
+
         glGenTextures(1, &m_fallback);
         upload(m_fallback, 1, 1, &black);
     }
@@ -199,7 +208,9 @@ void EnvironmentLighting::draw_debug(
     if (!shown) {
         return;
     }
+
     std::string error;
+
     if (!m_debug_failed
         && (!m_debug.draw(input, state, error) || !draw_previews(input, state, error))) {
         log::warn("environment probe overlay disabled: {}", error);
@@ -213,15 +224,18 @@ bool EnvironmentLighting::draw_previews(
     if (!enhanced_rendering_available() || !m_texture || m_metadata.empty()) {
         return true;
     }
+
     if (!m_preview_shader.id()) {
         const auto fragment = std::string("#version 410 core\n")
                               + std::string(shaders::environment_glsl)
                               + std::string(shaders::environment_preview_frag);
+
         if (!m_preview_shader.build(
                 "environment capture spheres", shaders::environment_preview_vert, fragment, error
             )) {
             return false;
         }
+
         glGenVertexArrays(1, &m_preview_vao);
         glBindVertexArray(m_preview_vao);
         glGenBuffers(1, &m_preview_buffer);
@@ -236,10 +250,12 @@ bool EnvironmentLighting::draw_previews(
         glVertexAttribPointer(0, 4, GL_FLOAT, GL_FALSE, sizeof(m_preview_captures[0]), nullptr);
         glVertexAttribDivisor(0, 1);
     }
+
     glBindVertexArray(m_preview_vao);
     m_preview_shader.use();
     bind(m_preview_shader, true);
     const auto matrix = renderer::multiply(input.camera.projection, input.camera.view);
+
     glUniformMatrix4fv(m_preview_shader.uniform("view_projection"), 1, GL_FALSE, matrix.data());
     glUniform3f(
         m_preview_shader.uniform("preview_camera"),
@@ -257,6 +273,7 @@ bool EnvironmentLighting::draw_previews(
     glCullFace(GL_FRONT);
     constexpr unsigned kVerticesPerSphere = 24 * 16 * 6;
     const auto count = static_cast<unsigned>(m_preview_captures.size());
+
     const renderer::RasterBuffer geometry[]{
         {m_preview_buffer, count * sizeof(m_preview_captures[0])}
     };
@@ -273,6 +290,7 @@ bool EnvironmentLighting::draw_previews(
     glDepthMask(GL_TRUE);
     glDisable(GL_CULL_FACE);
     glBindVertexArray(0);
+
     return true;
 }
 
@@ -280,16 +298,20 @@ void EnvironmentLighting::release() {
     m_selection.release();
     m_debug.release();
     m_preview_shader.release();
+
     if (m_preview_vao) {
         glDeleteVertexArrays(1, &m_preview_vao);
         m_preview_vao = 0;
     }
+
     if (m_preview_buffer) {
         glDeleteBuffers(1, &m_preview_buffer);
         m_preview_buffer = 0;
     }
+
     m_preview_captures.clear();
     m_debug_failed = false;
+
     if (m_texture) {
         glDeleteTextures(1, &m_texture);
     }
@@ -302,6 +324,7 @@ void EnvironmentLighting::release() {
         glDeleteTextures(1, &m_brdf_texture);
         m_brdf_texture = 0;
     }
+
     m_texture = m_fallback = 0;
     m_metadata.clear();
 }

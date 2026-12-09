@@ -50,6 +50,7 @@ Result<Imports> import_resources(
         "water window hydraulics"
     };
     Imports result;
+
     result.bytes = resources.bytes;
 
     // The lighting binding is not part of simulation; its zero extent deliberately leaves it unimported.
@@ -87,6 +88,7 @@ Result<Imports> import_resources(
     }
 
     result.map = *map;
+
     return result;
 }
 
@@ -117,6 +119,7 @@ graph::Pass window_pass(const Imports& imports, bool reset) {
         storage(imports, kWindowCoast, reset ? graph::Access::Write : graph::Access::ReadWrite)
     );
     pass.buffers.push_back(storage(imports, kWindowHydraulics, graph::Access::Write));
+
     return pass;
 }
 
@@ -132,6 +135,7 @@ graph::Pass step_pass(const Imports& imports, unsigned current, unsigned step) {
     pass.buffers.push_back(storage(imports, current, graph::Access::Read));
     pass.buffers.push_back(storage(imports, 1 - current, graph::Access::Write));
     pass.buffers.push_back(storage(imports, kRenderPixels, graph::Access::Write));
+
     return pass;
 }
 
@@ -143,6 +147,7 @@ Result<void> declare_copy(vkgl::GraphExecution& execution, const Imports& import
         {graph::Stage::Transfer, graph::Access::Read, graph::Layout::Buffer}
     };
     graph::CommandBuffer commands;
+
     commands.copy_buffer_to_image(pixels.buffer, pixels.range, imports.map);
     const auto added = execution.add_pass(
         {"water wave-map copy",
@@ -152,9 +157,11 @@ Result<void> declare_copy(vkgl::GraphExecution& execution, const Imports& import
          {pixels}},
         std::move(commands)
     );
+
     if (!added) {
         return added;
     }
+
     graph::Pass consumers{
         "water simulation consumers",
         {{imports.map, {}, {kShaders, graph::Access::Read, graph::Layout::Sampled}}},
@@ -168,6 +175,7 @@ Result<void> declare_copy(vkgl::GraphExecution& execution, const Imports& import
     }
 
     execution.add_pass(std::move(consumers));
+
     return {};
 }
 
@@ -196,10 +204,13 @@ Result<void> graph_simulation(
     }
 
     const auto copied = declare_copy(execution, *imports);
+
     if (!copied) {
         return copied;
     }
+
     const unsigned first_step = plan.prepare_window ? 1 : 0;
+
     // The executor invokes each callback synchronously on the render thread, after its entry barriers.
     return execution.run([&](unsigned index) {
         // Only the optional first work pass prepares history and metadata.
@@ -239,7 +250,9 @@ Result<void> compatibility_simulation(
         record(SimulationPhase::Step, step);
         glMemoryBarrier(GL_SHADER_STORAGE_BARRIER_BIT | GL_TEXTURE_FETCH_BARRIER_BIT);
     }
+
     (void)resources;
+
     return {};
 }
 }  // namespace
