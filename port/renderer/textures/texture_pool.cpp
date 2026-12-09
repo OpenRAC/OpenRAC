@@ -757,7 +757,7 @@ std::uint32_t ImageUpload::end_block() const {
     return dbp + static_cast<std::uint32_t>((bytes + 8191) / 8192 * 32);
 }
 
-void TexturePool::upload(ImageUpload upload) {
+void (ImageUpload upload) {
     // The same transfer again (the 2D layer sends its pages every frame): only its order changes,
     // without hashing the bytes again.
     if (repeat_upload(upload)) {
@@ -870,6 +870,26 @@ const TexturePool::Stored* TexturePool::upload_at(
         return &it->second;
     }
 
+    // Reuse the cached cover result for standard GS VRAM blocks when no new upload occurred.
+    if (block < kCachedUploadBlocks) {
+        // Allocate the direct-mapped block table on first sub-block lookup.
+        if (m_block_cover.empty()) {
+            m_block_cover.resize(kCachedUploadBlocks);
+        }
+
+        BlockCover& cover = m_block_cover[block];
+
+        // Return the cached upload pointer when `m_sequence` has not advanced.
+        if (cover.generation == m_sequence) {
+            // Offset is how far into that upload the block lies.
+            if (cover.stored != nullptr) {
+                offset = block - cover.stored->upload.dbp;
+            }
+
+            return cover.stored;
+        }
+    }
+
     const Stored* best = nullptr;
 
     // Otherwise the latest upload that covers this block.
@@ -881,7 +901,12 @@ const TexturePool::Stored* TexturePool::upload_at(
         }
     }
 
-    // The block's place inside the covering upload.
+    // Store the resolved cover pointer for subsequent lookups at this sequence generation.
+    if (block < kCachedUploadBlocks) {
+        m_block_cover[block] = {m_sequence, best};
+    }
+
+    // Offset is how far into that upload the block lies.
     if (best != nullptr) {
         offset = block - best->upload.dbp;
     }
