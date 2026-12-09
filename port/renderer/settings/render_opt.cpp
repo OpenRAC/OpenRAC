@@ -256,7 +256,6 @@ constexpr std::array<Entry, kOptCount> kEntries = {{
      "OpenGL state and binds called only when they differ from the context's current state",
      true, Tolerance{}},
 }};
-
 // clang-format on
 
 // Returns the place of `opt` in the table.
