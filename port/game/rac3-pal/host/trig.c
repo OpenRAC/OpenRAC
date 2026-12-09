@@ -298,7 +298,11 @@ static void arc_rows(float rows[3][3], const float a[3], float angle) {
  * v turned by the rows after each; returns where the next pair goes. The points' w is 0, as the
  * ring's. */
 static gaddr arc_points(
-    gaddr to, int32_t count, float v[3], const float rows[3][3], const float centre[4],
+    gaddr to,
+    int32_t count,
+    float v[3],
+    const float rows[3][3],
+    const float centre[4],
     const float offset[4]
 ) {
     for (int32_t k = 0; k < count; ++k, to += 0x20u) {
@@ -317,7 +321,9 @@ static gaddr arc_points(
 
 /* The two ends of a side with no points (a count of 0): the centre less and plus the radius along
  * the side's normal, each with the offset added. */
-static gaddr arc_ends(gaddr to, const float centre[4], const float r[3], const float offset[4], int sign) {
+static gaddr arc_ends(
+    gaddr to, const float centre[4], const float r[3], const float offset[4], int sign
+) {
     float quads[4][4] = {{0}, {0}, {0}, {0}};
     for (int j = 0; j < 3; ++j) {
         quads[0][j] = sign < 0 ? centre[j] - r[j] : centre[j] + r[j];
@@ -339,7 +345,9 @@ static gaddr arc_ends(gaddr to, const float centre[4], const float r[3], const f
  * the zero flag of lane w after an add to lane x, which is clear, so its skip of the arc sine
  * never happens. The first pair goes again at the end, and the count of pairs to `count_out`. A
  * count below 0 (the console would go round 2^32 times) is 1. */
-static void arc_routine(gaddr arc, gaddr offset_at, gaddr axis_at, gaddr start_at, gaddr count_out) {
+static void arc_routine(
+    gaddr arc, gaddr offset_at, gaddr axis_at, gaddr start_at, gaddr count_out
+) {
     int32_t n_a = GREF(int32_t, arc + 4u), n_b = GREF(int32_t, arc + 8u);
     n_a = n_a < 0 ? 1 : n_a;
     n_b = n_b < 0 ? 1 : n_b;
@@ -350,10 +358,10 @@ static void arc_routine(gaddr arc, gaddr offset_at, gaddr axis_at, gaddr start_a
     load_quad(axis, axis_at);
     const float d[4] = {a[0] - b[0], a[1] - b[1], a[2] - b[2], a[3] - b[3]};
     /* vopmula and vopmsub: axis x d. */
-    float n[3] = {
-        axis[1] * d[2] - d[1] * axis[2], axis[2] * d[0] - d[2] * axis[0],
-        axis[0] * d[1] - d[0] * axis[1]
-    };
+    float n[3] =
+        {axis[1] * d[2] - d[1] * axis[2],
+         axis[2] * d[0] - d[2] * axis[0],
+         axis[0] * d[1] - d[0] * axis[1]};
     for (int j = 0; j < 3; ++j) {
         axis[j] = 0.0f - axis[j];
     }
@@ -386,6 +394,7 @@ static void arc_routine(gaddr arc, gaddr offset_at, gaddr axis_at, gaddr start_a
         const float sweep_b = phi + phi;
         const float ra[3] = {n[0] * a[3], n[1] * a[3], n[2] * a[3]};
         const float rb[3] = {n[0] * b[3], n[1] * b[3], n[2] * b[3]};
+
         const struct {
             int32_t count;
             float start, sweep;
@@ -395,6 +404,7 @@ static void arc_routine(gaddr arc, gaddr offset_at, gaddr axis_at, gaddr start_a
             {n_a, 0x1.91eb86p+0f + phi, sweep_a, a, ra, -1},
             {n_b, end_a - 0x1.2d97c6p+2f, sweep_b, b, rb, 1},
         };
+
         for (int i = 0; i < 2; ++i) {
             if (sides[i].count == 0) {
                 to = arc_ends(to, sides[i].centre, sides[i].r, offset, sides[i].sign);
@@ -404,7 +414,8 @@ static void arc_routine(gaddr arc, gaddr offset_at, gaddr axis_at, gaddr start_a
             const float step = openrac_ps2_div(sides[i].sweep, openrac_ps2_itof(sides[i].count));
             arc_rows(rows, axis, sides[i].start);
             for (int j = 0; j < 3; ++j) {
-                v[j] = (rows[2][j] * sides[i].r[2] + rows[1][j] * sides[i].r[1]) + rows[0][j] * sides[i].r[0];
+                v[j] = (rows[2][j] * sides[i].r[2] + rows[1][j] * sides[i].r[1])
+                       + rows[0][j] * sides[i].r[0];
             }
             arc_rows(rows, axis, step);
             to = arc_points(to, sides[i].count, v, rows, sides[i].centre, offset);
