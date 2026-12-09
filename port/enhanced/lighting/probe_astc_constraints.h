@@ -9,6 +9,7 @@
 #include <map>
 #include <vector>
 
+// NOLINTNEXTLINE(readability-identifier-naming): astcenc's own type name
 struct decimation_info;
 
 namespace openrac::lighting::compression {

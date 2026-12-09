@@ -32,24 +32,28 @@ public:
     std::vector<unsigned> local(unsigned origin, std::span<const unsigned> candidates);
 
     // Returns the search radius.
-    float radius() const { return m_radius; }
+    [[nodiscard]] float radius() const { return m_radius; }
 
     // Returns the radius of `origin`, widened by its own locality.
-    float radius(unsigned origin) const {
+    [[nodiscard]] float radius(unsigned origin) const {
         return std::max(m_radius, m_floors[origin].locality_radius);
     }
 
     // Returns the overlap allowed past the radius.
-    float overlap() const { return m_overlap; }
+    [[nodiscard]] float overlap() const { return m_overlap; }
 
     // Returns the overlap allowed past `origin`'s radius.
-    float overlap(unsigned origin) const { return std::min(4.f, radius(origin) * .15f); }
+    [[nodiscard]] float overlap(unsigned origin) const {
+        return std::min(4.f, radius(origin) * .15f);
+    }
 
     // Returns the width of the blend at a region's edge.
-    float blend_width() const { return std::min(1.5f, m_radius * .1f); }
+    [[nodiscard]] float blend_width() const { return std::min(1.5f, m_radius * .1f); }
 
     // Leave room for the diagonal of a fitted rectangular footprint and its apron.
-    float placement_radius(unsigned origin) const { return radius(origin) * .70710678f; }
+    [[nodiscard]] float placement_radius(unsigned origin) const {
+        return radius(origin) * .70710678f;
+    }
 
 private:
     std::span<const EnvironmentFloor> m_floors;  // The floors; owned by the caller.

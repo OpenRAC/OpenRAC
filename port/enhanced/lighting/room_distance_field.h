@@ -49,11 +49,11 @@ struct RoomDistanceField {
     // Water height of each room, when it has one.
     std::vector<std::optional<float>> water_heights;
     // Returns true when a cell of `room` holds a floor within 0.75 units of `position`.
-    bool contains(Float3 position, unsigned room) const;
+    [[nodiscard]] bool contains(Float3 position, unsigned room) const;
     // Returns true when the segment `a` to `b` stays inside `room`'s cells.
-    bool connects(Float3 a, Float3 b, unsigned room) const;
+    [[nodiscard]] bool connects(Float3 a, Float3 b, unsigned room) const;
     // Debug water paths require both waterline and swimmer clearance; floors require body clearance.
-    bool path_clear(
+    [[nodiscard]] bool path_clear(
         const Scene& scene, Float3 a, Float3 b, unsigned room, const BakeSettings& settings
     ) const;
 };

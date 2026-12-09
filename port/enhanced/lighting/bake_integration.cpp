@@ -43,7 +43,7 @@ RayWeights ray_weights(const DirectionBlock& block, Float3 direction, float expo
                     + block.z[sample][lane] * direction[2]
             );
             result.cosine[lane] += cosine * kSampleWeight;
-            double weight;
+            double weight = 0;
 
             // Exact exponent dispatch leaves other configured exponents on their original kernel.
             if constexpr (Power32) {
@@ -139,6 +139,7 @@ std::array<IntegratedSample, kIntegrationLanes> finish_rays(
 
 }  // namespace
 
+// NOLINTNEXTLINE(readability-function-size): six inputs, a public API the baker and tests call
 std::array<IntegratedSample, kIntegrationLanes> integrate_probe_block(
     const DirectionBlock& directions,
     std::span<const RaySample> rays,

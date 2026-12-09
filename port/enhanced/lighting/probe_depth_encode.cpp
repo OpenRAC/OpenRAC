@@ -82,6 +82,7 @@ public:
             pixels[p] = {value, value, value, 1};
         }
 
+        // NOLINTNEXTLINE(misc-const-correctness): astcenc_image's slices are a mutable void**
         void* slices[]{pixels.data()};
         astcenc_image image{8, 8, 1, ASTCENC_TYPE_F32, slices};
         const astcenc_swizzle swizzle{ASTCENC_SWZ_R, ASTCENC_SWZ_G, ASTCENC_SWZ_B, ASTCENC_SWZ_A};
@@ -119,7 +120,9 @@ void write_range(std::span<std::uint8_t> bytes, std::size_t offset, float value)
 std::array<float, 3> fit_tile(
     const ProbeVolume& volume, std::size_t probe, std::array<std::array<float, 64>, 2>& encoded
 ) {
-    float low = volume.grid.max_distance, high = 0, spread = 0;
+    float low = volume.grid.max_distance;
+    float high = 0;
+    float spread = 0;
     const auto tile = std::span(volume.distance_moments).subspan(probe * 64, 64);
 
     // Find the interior range.
@@ -158,7 +161,8 @@ void write_tile(
     std::span<std::uint8_t> output, std::size_t probe, const std::array<std::uint8_t, 64>& bytes
 ) {
     // An eight-texel tile has two rows of two 16-byte blocks.
-    constexpr unsigned kBlockRows = 2, kRowBytes = 32;
+    constexpr unsigned kBlockRows = 2;
+    constexpr unsigned kRowBytes = 32;
 
     // Write each block row.
     for (unsigned row = 0; row < kBlockRows; ++row) {
@@ -265,7 +269,7 @@ void encode_depth_tiles(
     std::atomic<std::size_t>& next,
     ProbeDepthFormat format
 ) {
-    DepthRounding rounding;
+    const DepthRounding rounding;
     std::unique_ptr<DepthEncoder> encoder;
     std::array<std::uint8_t, 64> zero{};
 

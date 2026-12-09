@@ -216,17 +216,26 @@ void EnvironmentProbeMerger::finish_join(const RoomJoin& change, bool repaired) 
     }
 }
 
+namespace {
+// True when captures over floors `fa` and `fb` may pair: the same island and water, within two
+// units of height.
+bool may_pair(const EnvironmentFloor& fa, const EnvironmentFloor& fb) {
+    // Different islands do not pair.
+    if (fa.island && fb.island && fa.island != fb.island) {
+        return false;
+    }
+
+    // Different water or more than two units apart do not pair.
+    return fa.underwater == fb.underwater && std::abs(fa.position[2] - fb.position[2]) <= 2;
+}
+}  // namespace
+
 std::optional<Pair> EnvironmentProbeMerger::candidate_pair(unsigned a, unsigned b) const {
     const auto& fa = m_floors[m_origins[a]];
     const auto& fb = m_floors[m_origins[b]];
 
-    // Different islands do not pair.
-    if (fa.island && fb.island && fa.island != fb.island) {
-        return {};
-    }
-
-    // Different water or more than two units apart do not pair.
-    if (fa.underwater != fb.underwater || std::abs(fa.position[2] - fb.position[2]) > 2) {
+    // Floors that cannot pair.
+    if (!may_pair(fa, fb)) {
         return {};
     }
 

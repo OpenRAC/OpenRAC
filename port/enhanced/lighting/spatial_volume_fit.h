@@ -11,13 +11,13 @@
 namespace openrac::lighting::bake_detail {
 // What a fit is for: reflection boxes or GI grids.
 enum class SpatialVolumeKind {
-    reflection,
-    gi
+    Reflection,
+    Gi
 };
 
 // The limits of a volume fit.
 struct SpatialVolumeFitSettings {
-    SpatialVolumeKind kind = SpatialVolumeKind::reflection;  // What the boxes are for.
+    SpatialVolumeKind kind = SpatialVolumeKind::Reflection;  // What the boxes are for.
     // Probe spacing per axis.
     Float3 spacing{2.6666667f, 2.6666667f, 2.6666667f};
     // Margin around the cells, and the longest side.
@@ -76,10 +76,10 @@ public:
     explicit SpatialVolumeFitData(const SpatialWatershed& field);
 
     // Returns the field.
-    const SpatialWatershed& field() const { return m_field; }
+    [[nodiscard]] const SpatialWatershed& field() const { return m_field; }
 
     // Returns the cells linked to `cell`.
-    auto neighbours(unsigned cell) const {
+    [[nodiscard]] auto neighbours(unsigned cell) const {
         const bool direct = !m_neighbours.empty();
 
         const auto range = direct ? std::span<const unsigned>(m_neighbours)
@@ -94,10 +94,10 @@ public:
     }
 
     // Returns the cells in fitting order.
-    std::span<const unsigned> sorted_cells() const { return m_sorted; }
+    [[nodiscard]] std::span<const unsigned> sorted_cells() const { return m_sorted; }
 
     // Returns the weight of each cell.
-    std::span<const float> cell_weights() const { return m_weights; }
+    [[nodiscard]] std::span<const float> cell_weights() const { return m_weights; }
 
 private:
     const SpatialWatershed& m_field;  // The field; owned by the caller.

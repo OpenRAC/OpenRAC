@@ -74,9 +74,11 @@ struct RoomLayout {
     );
     std::vector<std::vector<unsigned>> rooms;  // Floors of each room.
     // Returns the floor of `room` that is clear of walls and nearest its middle.
-    unsigned centre(std::span<const EnvironmentFloorSample> floors, unsigned room) const;
+    [[nodiscard]] unsigned centre(
+        std::span<const EnvironmentFloorSample> floors, unsigned room
+    ) const;
     // Tangent of the nearest medial segment; open room centres have no preferred direction.
-    ProbeFrame frame(
+    [[nodiscard]] ProbeFrame frame(
         std::span<const EnvironmentFloorSample> floors,
         unsigned room,
         Float3 position,

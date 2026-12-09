@@ -115,45 +115,14 @@ struct Samples {
     std::vector<Cloud> cloud;
     std::vector<unsigned> sorted;
 };
-}  // namespace
 
-EnvironmentPlacementReport::SurfaceCoverage measure_environment_surface_coverage(
-    const BakeScene& render,
-    const BakeScene& geometry,
-    std::span<const EnvironmentFloorSample> floors,
-    const BakeSettings& settings,
-    std::span<const EnvironmentInfluence> influences,
-    std::span<const EnvironmentProbe> captures,
-    const BakeExecution& execution
-) {
-    using namespace bake_detail;
-    EnvironmentPlacementReport::SurfaceCoverage report;
+// Returns the coarse eight-unit cell of `p`.
+Key coarse_bin(Float3 p) {
+    return Key{int(std::floor(p[0] / 8)), int(std::floor(p[1] / 8)), int(std::floor(p[2] / 8)), 0};
+}
 
-    // No regions or floors, nothing to measure.
-    if (influences.empty() || floors.empty()) {
-        return report;
-    }
-
-    // Inputs must be in range.
-    if (influences.size() > kEnvironmentProbeLimit || !std::isfinite(settings.ray_bias)
-        || settings.ray_bias <= 0 || !std::isfinite(settings.traversal.player_height)
-        || settings.traversal.player_height <= 0) {
-        throw std::runtime_error("invalid reflection surface coverage inputs");
-    }
-
-    const auto audit_start = std::chrono::steady_clock::now();
-    const auto original = influences;
-    Samples samples;
-    const Scene collision(geometry, {}, {.prepare_emission_averages = false});
-    const Scene visible(render, {}, {.prepare_emission_averages = false});
-    std::vector<Anchor> anchors;
-    std::unordered_map<Key, std::vector<unsigned>, Hash> grid;
-
-    const auto bin = [](Float3 p) {
-        return Key{
-            int(std::floor(p[0] / 8)), int(std::floor(p[1] / 8)), int(std::floor(p[2] / 8)), 0
-        };
-    };
+// Returns the highest vertex of `geometry`.
+float highest_vertex(const BakeScene& geometry) {
     float maximum_z = -INFINITY;
 
     // Find the highest vertex.
@@ -164,8 +133,268 @@ EnvironmentPlacementReport::SurfaceCoverage measure_environment_surface_coverage
         }
     }
 
-    // Add an anchor for each floor.
-    for (const auto& f : floors) {
+    return maximum_z;
+}
+
+// Returns the cells of the search shell `reach` cells out: the first shell is full, later ones
+// only their surface.
+// Adds the cells of the search shell `reach` cells out in the Z row at `x`, `y` to `result`.
+void add_shell_row(std::vector<Key>& result, int reach, int x, int y) {
+    // Each Z.
+    for (int z = -reach; z <= reach; ++z) {
+        // The first shell is full; later ones only their surface.
+        if (reach == 1 || std::max({std::abs(x), std::abs(y), std::abs(z)}) == reach) {
+            result.push_back({x, y, z, 0});
+        }
+    }
+}
+
+// Returns the cells of the search shell `reach` cells out, in X, Y, Z order.
+std::vector<Key> search_shell(int reach) {
+    std::vector<Key> result;
+
+    // Each X.
+    for (int x = -reach; x <= reach; ++x) {
+        // Each Y.
+        for (int y = -reach; y <= reach; ++y) {
+            add_shell_row(result, reach, x, y);
+        }
+    }
+
+    return result;
+}
+
+// A corner of a split render triangle, with its texture barycentrics.
+struct Vertex {
+    Float3 p;
+    Float2 bary;
+};
+
+// A part of a render triangle, and how many times it was split.
+struct Triangle {
+    std::array<Vertex, 3> v;
+    unsigned depth;
+};
+
+// The longest edge of a part.
+struct LongestEdge {
+    unsigned edge = 0;  // Its first corner.
+    float longest = 0;  // Its length.
+};
+
+// Finds the longest edge of `part`.
+LongestEdge longest_edge(const Triangle& part) {
+    unsigned edge = 0;
+    float longest = 0;
+
+    // Find the longest edge.
+    for (unsigned k = 0; k < 3; ++k) {
+        const float d = length(subtract(part.v[k].p, part.v[(k + 1) % 3].p));
+
+        // Keep the longest.
+        if (d > longest) {
+            longest = d;
+            edge = k;
+        }
+    }
+
+    return {edge, longest};
+}
+
+// What a sample is in: the regions that hold it and how strongly.
+struct RegionMarks {
+    unsigned words = 1;                      // Words per sample's capture bit set.
+    std::vector<std::uint64_t> photographs;  // Capture bits of each sample.
+    std::vector<float> confidence;           // Strongest region coverage of each sample.
+    std::vector<unsigned> overlap_counts;    // Regions that hold each sample strongly.
+};
+
+// Surface samples, the reachable witnesses that can see them and the regions that hold them.
+class SurfaceAudit {
+public:
+    // Audits with the scenes `collision` and `visible`, for regions `original` and `captures`.
+    SurfaceAudit(
+        const Scene& collision,
+        const Scene& visible,
+        const BakeSettings& settings,
+        std::span<const EnvironmentInfluence> original,
+        std::span<const EnvironmentProbe> captures
+    )
+        : m_collision(collision),
+          m_visible(visible),
+          m_settings(settings),
+          m_original(original),
+          m_captures(captures) {}
+
+    // Adds the witness anchors above each floor of `floors`, under the roof or below `maximum_z`.
+    void add_anchors(std::span<const EnvironmentFloorSample> floors, float maximum_z) {
+        // Add an anchor for each floor.
+        for (const auto& f : floors) {
+            add_floor_anchors(f, maximum_z);
+        }
+    }
+
+    // Samples both sides of each render triangle of `render`.
+    void sample_render(const BakeScene& render) {
+        // Split each render triangle.
+        for (const auto& t : render.triangles) {
+            sample_triangle(render, t);
+        }
+    }
+
+    // Swimming surfaces are samples too.
+    void sample_swimming_surfaces(std::span<const EnvironmentFloorSample> floors) {
+        // Each floor.
+        for (const auto& f : floors) {
+            // Facing up.
+            if (f.swimming_surface) {
+                add_sample(f.position, {0, 0, 1}, 4);
+                add_sample(f.position, {0, 0, -1}, 4);
+            }
+        }
+    }
+
+    // Returns the samples.
+    [[nodiscard]] const std::vector<Cloud>& clouds() const { return m_samples.cloud; }
+
+    // Returns the witness anchors.
+    [[nodiscard]] const std::vector<Anchor>& witnesses() const { return m_anchors; }
+
+    // Each side needs a collision-clear witness in reachable air/water. Roof backs, sealed
+    // cavities and distant background surfaces cannot claim a local probe: finds each sample's
+    // owner, dropping those without one.
+    void find_witnesses(const BakeExecution& execution) {
+        auto& samples = m_samples;
+        const auto& collision = m_collision;
+        const auto& visible = m_visible;
+
+        constexpr std::size_t kChunkSize = 2048;
+
+        parallel_bake_indices(
+            (samples.cloud.size() + kChunkSize - 1) / kChunkSize,
+            execution,
+            [&](std::size_t chunk) {
+                const auto begin = chunk * kChunkSize;
+                const auto end = std::min(begin + kChunkSize, samples.cloud.size());
+
+                // Find each sample's owner.
+                for (auto i = begin; i < end; ++i) {
+                    find_witness(samples.cloud[i]);
+                }
+                collision.check_error();
+                visible.check_error();
+            }
+        );
+        // Preserve sample order and the original sequence of floating-point sums.
+        std::erase_if(samples.cloud, [](const Cloud& c) { return c.owner == ~0u; });
+    }
+
+    // Measures the samples' coverage by `influences` into `report`.
+    void measure(
+        std::span<const EnvironmentInfluence> influences,
+        EnvironmentPlacementReport::SurfaceCoverage& report
+    ) {
+        auto& samples = m_samples;
+
+        samples.sorted.resize(samples.cloud.size());
+        std::iota(samples.sorted.begin(), samples.sorted.end(), 0u);
+        std::stable_sort(samples.sorted.begin(), samples.sorted.end(), [&](unsigned a, unsigned b) {
+            return samples.cloud[a].p[0] < samples.cloud[b].p[0];
+        });
+        report.parents.resize(influences.size());
+        std::iota(report.parents.begin(), report.parents.end(), 0u);
+        RegionMarks marks;
+        auto& words = marks.words;
+
+        marks.confidence.resize(samples.cloud.size());
+        marks.overlap_counts.resize(samples.cloud.size());
+
+        // Words for the capture bit sets.
+        for (const auto& box : m_original) {
+            words = std::max(words, box.capture / 64 + 1);
+        }
+
+        marks.photographs.resize(samples.cloud.size() * words);
+
+        // Mark the samples inside each region.
+        for (const auto& box : influences) {
+            mark_region(box, marks);
+        }
+
+        sum_samples(marks, report);
+
+        // Compatibility fields describe the same immutable allocation.
+        report.initial_covered_area = report.covered_area;
+        report.initial_overlap_area = report.overlap_area;
+        report.initial_distinct_overlaps = report.distinct_overlaps;
+        report.initial_weighted_overlaps = report.weighted_overlaps;
+    }
+
+private:
+    // Returns the centre of region `i`: its capture, or its box's centre.
+    [[nodiscard]] Float3 region_centre(unsigned i) const {
+        const auto& original = m_original;
+        const auto& captures = m_captures;
+
+        return original[i].capture < captures.size()
+                   ? captures[original[i].capture].position
+                   : original[i].frame.to_world(
+                         mul(add(original[i].minimum, original[i].maximum), .5f)
+                     );
+    }
+
+    // Returns the region that best holds `body`, or ~0u.
+    [[nodiscard]] unsigned best_owner(Float3 body) const {
+        const auto& original = m_original;
+
+        unsigned owner = ~0u;
+        float best = 0;
+
+        // The region that best holds the floor owns it.
+        for (unsigned i = 0; i < original.size(); ++i) {
+            const auto centre = region_centre(i);
+            const auto delta = subtract(body, centre);
+            const float score = fade(original[i], body) / (1 + dot(delta, delta) / (24 * 24));
+
+            // Keep the best.
+            if (score > best) {
+                best = score;
+                owner = i;
+            }
+        }
+
+        return owner;
+    }
+
+    // Returns the region nearest to `body`.
+    [[nodiscard]] unsigned nearest_owner(Float3 body) const {
+        unsigned owner = ~0u;
+
+        float nearest = INFINITY;
+
+        // Each region.
+        for (unsigned i = 0; i < m_original.size(); ++i) {
+            const auto centre = region_centre(i);
+            const auto d = subtract(body, centre);
+
+            // Keep the nearest.
+            if (dot(d, d) < nearest) {
+                nearest = dot(d, d);
+                owner = i;
+            }
+        }
+
+        return owner;
+    }
+
+    // Adds the witness anchors above floor `f`.
+    void add_floor_anchors(const EnvironmentFloorSample& f, float maximum_z) {
+        const auto& settings = m_settings;
+        const auto& collision = m_collision;
+        const auto& visible = m_visible;
+        auto& anchors = m_anchors;
+        auto& grid = m_grid;
+
         auto p = f.position;
 
         p[2] += .1f;
@@ -183,50 +412,15 @@ EnvironmentPlacementReport::SurfaceCoverage measure_environment_surface_coverage
         auto body = f.position;
 
         body[2] = std::min(f.position[2] + 1.25f, top - .25f);
-        unsigned owner = ~0u;
-        float best = 0;
-
-        // The region that best holds the floor owns it.
-        for (unsigned i = 0; i < original.size(); ++i) {
-            const auto centre = original[i].capture < captures.size()
-                                    ? captures[original[i].capture].position
-                                    : original[i].frame.to_world(
-                                          mul(add(original[i].minimum, original[i].maximum), .5f)
-                                      );
-            const auto delta = subtract(body, centre);
-            const float score = fade(original[i], body) / (1 + dot(delta, delta) / (24 * 24));
-
-            // Keep the best.
-            if (score > best) {
-                best = score;
-                owner = i;
-            }
-        }
+        unsigned owner = best_owner(body);
 
         // Without one, the nearest region owns it.
         if (owner == ~0u) {
-            float nearest = INFINITY;
-
-            // Each region.
-            for (unsigned i = 0; i < original.size(); ++i) {
-                const auto centre =
-                    original[i].capture < captures.size()
-                        ? captures[original[i].capture].position
-                        : original[i].frame.to_world(
-                              mul(add(original[i].minimum, original[i].maximum), .5f)
-                          );
-                const auto d = subtract(body, centre);
-
-                // Keep the nearest.
-                if (dot(d, d) < nearest) {
-                    nearest = dot(d, d);
-                    owner = i;
-                }
-            }
+            owner = nearest_owner(body);
         }
 
         // Try the anchor at several heights.
-        for (float z :
+        for (const float z :
              {std::min(f.position[2] + .15f, top - .25f),
               body[2],
               std::min(f.position[2] + 2.5f, top - .25f),
@@ -241,51 +435,84 @@ EnvironmentPlacementReport::SurfaceCoverage measure_environment_surface_coverage
                 continue;
             }
 
-            grid[bin(p)].push_back(unsigned(anchors.size()));
+            grid[coarse_bin(p)].push_back(unsigned(anchors.size()));
             anchors.push_back({p, owner, f.underwater, f.water_height});
         }
     }
 
-    std::unordered_map<Key, unsigned, Hash> sample_index;
+    // True when an anchor of `cell` is in front of the surface at `p`, facing `n`, within 32 units.
+    [[nodiscard]] bool anchor_in_cell(const Key& cell, Float3 p, Float3 n) const {
+        const auto& anchors = m_anchors;
+        const auto found = m_grid.find(cell);
 
-    const auto add_sample = [&](Float3 p, Float3 n, double area) {
-        const auto cell = bin(p);
+        // Empty cells are skipped.
+        if (found == m_grid.end()) {
+            return false;
+        }
+
+        // Each anchor of the cell.
+        for (auto i : found->second) {
+            const auto d = subtract(anchors[i].p, p);
+
+            // In front of the surface and within 32 units.
+            if (dot(d, n) > .35f && dot(d, d) <= 32 * 32) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    // True when the shell `reach` cells out of `cell` has an anchor in front of the surface.
+    [[nodiscard]] bool anchor_in_shell(const Key& cell, int reach, Float3 p, Float3 n) const {
+        // Each cell of the shell, which past the first shell is only its surface.
+        for (const auto& offset : m_shells[reach - 1]) {
+            // An anchor of the cell.
+            if (anchor_in_cell(
+                    {cell[0] + offset[0], cell[1] + offset[1], cell[2] + offset[2], 0}, p, n
+                )) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    // Returns the conservative normal/view-biased selection footprint of the surface at `p` facing
+    // `n`, including grazing views.
+    static std::pair<Float3, Float3> footprint(Float3 p, Float3 n) {
+        const auto u =
+            normalise(cross3(n, std::abs(n[2]) < .9f ? Float3{0, 0, 1} : Float3{0, 1, 0}));
+        const auto v = cross3(n, u);
+        auto lo = add(p, mul(n, .5f));
+        auto hi = lo;
+
+        // Each side of the sample.
+        for (const float a : {-1.f, 1.f}) {
+            // Four corners around the sample.
+            for (const float b : {-1.f, 1.f}) {
+                auto q = add(add(p, mul(n, .35f)), add(mul(u, a * .36f), mul(v, b * .36f)));
+
+                // Grow the bounds per axis.
+                for (unsigned k = 0; k < 3; ++k) {
+                    lo[k] = std::min(lo[k], q[k]);
+                    hi[k] = std::max(hi[k], q[k]);
+                }
+            }
+        }
+
+        return {lo, hi};
+    }
+
+    // Adds a sample of `area` at `p` facing `n`, if an anchor can see it, to its cell's cloud.
+    void add_sample(Float3 p, Float3 n, double area) {
+        auto& samples = m_samples;
+        const auto cell = coarse_bin(p);
         bool nearby = false;
 
         // Look for an anchor in growing shells.
         for (int reach = 1; reach <= 3 && !nearby; ++reach) {
-            // Each X.
-            for (int x = -reach; x <= reach && !nearby; ++x) {
-                // Each Y.
-                for (int y = -reach; y <= reach && !nearby; ++y) {
-                    // Each Z.
-                    for (int z = -reach; z <= reach && !nearby; ++z) {
-                        // Past the first shell only the surface counts.
-                        if (reach > 1
-                            && std::max({std::abs(x), std::abs(y), std::abs(z)}) != reach) {
-                            continue;
-                        }
-
-                        auto found = grid.find({cell[0] + x, cell[1] + y, cell[2] + z, 0});
-
-                        // Empty cells are skipped.
-                        if (found == grid.end()) {
-                            continue;
-                        }
-
-                        // Each anchor of the cell.
-                        for (auto i : found->second) {
-                            const auto d = subtract(anchors[i].p, p);
-
-                            // In front of the surface and within 32 units.
-                            if (dot(d, n) > .35f && dot(d, d) <= 32 * 32) {
-                                nearby = true;
-                                break;
-                            }
-                        }
-                    }
-                }
-            }
+            nearby = anchor_in_shell(cell, reach, p, n);
         }
 
         // Samples no anchor can see are dropped.
@@ -305,28 +532,12 @@ EnvironmentPlacementReport::SurfaceCoverage measure_environment_surface_coverage
 
         const int direction =
             int(axis * 8) + (n[0] < 0 ? 1 : 0) + (n[1] < 0 ? 2 : 0) + (n[2] < 0 ? 4 : 0);
-        Key key{int(std::floor(p[0])), int(std::floor(p[1])), int(std::floor(p[2])), direction};
-        const auto u = normalise(
-                       cross3(n, std::abs(n[2]) < .9f ? Float3{0, 0, 1} : Float3{0, 1, 0})
-                   ),
-                   v = cross3(n, u);
-        auto lo = add(p, mul(n, .5f)), hi = lo;
+        const Key key{
+            int(std::floor(p[0])), int(std::floor(p[1])), int(std::floor(p[2])), direction
+        };
+        const auto [lo, hi] = footprint(p, n);
 
-        // Conservative normal/view-biased selection footprint, including grazing views.
-        for (float a : {-1.f, 1.f}) {
-            // Four corners around the sample.
-            for (float b : {-1.f, 1.f}) {
-                auto q = add(add(p, mul(n, .35f)), add(mul(u, a * .36f), mul(v, b * .36f)));
-
-                // Grow the bounds per axis.
-                for (unsigned k = 0; k < 3; ++k) {
-                    lo[k] = std::min(lo[k], q[k]);
-                    hi[k] = std::max(hi[k], q[k]);
-                }
-            }
-        }
-
-        const auto [it, inserted] = sample_index.try_emplace(key, unsigned(samples.cloud.size()));
+        const auto [it, inserted] = m_sample_index.try_emplace(key, unsigned(samples.cloud.size()));
 
         // New cells add a cloud.
         if (inserted) {
@@ -347,22 +558,44 @@ EnvironmentPlacementReport::SurfaceCoverage measure_environment_surface_coverage
                 c.hi[k] = std::max(c.hi[k], hi[k]);
             }
         }
-    };
+    }
 
-    struct Vertex {
-        Float3 p;
-        Float2 bary;
-    };
+    // Samples the corners and the centre of `part` of render triangle `t`, facing `n`.
+    void sample_part(
+        const BakeScene& render,
+        const BakeTriangle& t,
+        const Triangle& part,
+        Float3 n,
+        float twice_area
+    ) {
+        const Vertex centre{
+            mul(add(add(part.v[0].p, part.v[1].p), part.v[2].p), 1.f / 3),
+            {(part.v[0].bary[0] + part.v[1].bary[0] + part.v[2].bary[0]) / 3,
+             (part.v[0].bary[1] + part.v[1].bary[1] + part.v[2].bary[1]) / 3}
+        };
 
-    struct Triangle {
-        std::array<Vertex, 3> v;
-        unsigned depth;
-    };
+        // Sample the corners and the centre.
+        for (unsigned j = 0; j < 4; ++j) {
+            const auto sample = j == 3 ? centre : part.v[j];
 
-    std::vector<Triangle> pending;
+            // Cut-out texels are skipped.
+            if (t.texture >= 0
+                && bake_material(render, t, sample.bary[0], sample.bary[1])[3] < t.alpha_cutoff) {
+                continue;
+            }
 
-    // Split each render triangle.
-    for (const auto& t : render.triangles) {
+            const double area = double(twice_area) * .5 * (j == 3 ? .5 : 1. / 6);
+
+            add_sample(sample.p, n, area);
+            add_sample(sample.p, mul(n, -1), area);
+        }
+    }
+
+    // Splits render triangle `t` into parts no longer than two units, up to 16 levels, and samples
+    // each.
+    void sample_triangle(const BakeScene& render, const BakeTriangle& t) {
+        std::vector<Triangle> pending;
+
         pending.push_back(
             {{{{t.vertices[0], {0, 0}}, {t.vertices[1], {1, 0}}, {t.vertices[2], {0, 1}}}}, 0}
         );
@@ -381,23 +614,13 @@ EnvironmentPlacementReport::SurfaceCoverage measure_environment_surface_coverage
                 continue;
             }
 
-            unsigned edge = 0;
-            float longest = 0;
-
-            // Find the longest edge.
-            for (unsigned k = 0; k < 3; ++k) {
-                const float d = length(subtract(part.v[k].p, part.v[(k + 1) % 3].p));
-
-                // Keep the longest.
-                if (d > longest) {
-                    longest = d;
-                    edge = k;
-                }
-            }
+            const auto [edge, longest] = longest_edge(part);
 
             // Large parts split along it, up to 16 levels.
             if (longest > 2 && part.depth < 16) {
-                const auto a = part.v[edge], b = part.v[(edge + 1) % 3], c = part.v[(edge + 2) % 3];
+                const auto a = part.v[edge];
+                const auto b = part.v[(edge + 1) % 3];
+                const auto c = part.v[(edge + 2) % 3];
 
                 Vertex mid{
                     mul(add(a.p, b.p), .5f),
@@ -410,116 +633,93 @@ EnvironmentPlacementReport::SurfaceCoverage measure_environment_surface_coverage
 
             const auto n = mul(normal, 1 / twice_area);
 
-            Vertex centre{
-                mul(add(add(part.v[0].p, part.v[1].p), part.v[2].p), 1.f / 3),
-                {(part.v[0].bary[0] + part.v[1].bary[0] + part.v[2].bary[0]) / 3,
-                 (part.v[0].bary[1] + part.v[1].bary[1] + part.v[2].bary[1]) / 3}
-            };
+            sample_part(render, t, part, n, twice_area);
+        }
+    }
 
-            // Sample the corners and the centre.
-            for (unsigned j = 0; j < 4; ++j) {
-                const auto sample = j == 3 ? centre : part.v[j];
+    // Finds the closest few anchors of `shell` around `key` in front of `n` from `target` into
+    // `nearest`, as a heap; returns how many.
+    using Candidate = std::pair<float, unsigned>;
 
-                // Cut-out texels are skipped.
-                if (t.texture >= 0
-                    && bake_material(render, t, sample.bary[0], sample.bary[1])[3]
-                           < t.alpha_cutoff) {
+    std::size_t nearest_anchors(
+        Float3 target,
+        Float3 n,
+        const std::vector<Key>& shell,
+        const Key& key,
+        std::array<Candidate, 16>& nearest
+    ) const {
+        const auto& anchors = m_anchors;
+        const auto& witness_grid = m_grid;
+        auto end = nearest.begin();
+
+        // Each offset.
+        for (const auto& offset : shell) {
+            const auto found =
+                witness_grid.find({key[0] + offset[0], key[1] + offset[1], key[2] + offset[2], 0});
+
+            // Empty cells are skipped.
+            if (found == witness_grid.end()) {
+                continue;
+            }
+
+            // Each anchor of the cell.
+            for (auto i : found->second) {
+                const auto delta = subtract(anchors[i].p, target);
+                const float squared = dot(delta, delta);
+
+                // Behind the surface or past 32 units is skipped.
+                if (dot(delta, n) <= 0 || squared > 32 * 32) {
                     continue;
                 }
 
-                const double area = double(twice_area) * .5 * (j == 3 ? .5 : 1. / 6);
+                const Candidate candidate{squared, i};
 
-                add_sample(sample.p, n, area);
-                add_sample(sample.p, mul(n, -1), area);
-            }
-        }
-    }
-
-    // Swimming surfaces are samples too.
-    for (const auto& f : floors) {
-        // Facing up.
-        if (f.swimming_surface) {
-            add_sample(f.position, {0, 0, 1}, 4);
-            add_sample(f.position, {0, 0, -1}, 4);
-        }
-    }
-
-    log::info(
-        "reflection coverage: {} surface candidates, {} reachable witnesses",
-        samples.cloud.size(),
-        anchors.size()
-    );
-    // Each side needs a collision-clear witness in reachable air/water. Roof backs,
-    // sealed cavities and distant background surfaces cannot claim a local probe.
-    // Precompute the same search shells for every surface point.
-    std::array<std::vector<Key>, 3> shells;
-
-    // List the offsets of the first three shells.
-    for (int reach = 1; reach <= 3; ++reach) {
-        // Each X.
-        for (int x = -reach; x <= reach; ++x) {
-            // Each Y.
-            for (int y = -reach; y <= reach; ++y) {
-                // Each Z.
-                for (int z = -reach; z <= reach; ++z) {
-                    // The first shell is full; later ones only their surface.
-                    if (reach == 1 || std::max({std::abs(x), std::abs(y), std::abs(z)}) == reach) {
-                        shells[reach - 1].push_back({x, y, z, 0});
-                    }
+                // Keep the closest few.
+                if (end != nearest.end()) {
+                    *end++ = candidate;
+                    std::push_heap(nearest.begin(), end);
+                } else if (candidate < nearest.front()) {
+                    std::pop_heap(nearest.begin(), end);
+                    *(end - 1) = candidate;
+                    std::push_heap(nearest.begin(), end);
                 }
             }
         }
+
+        return std::size_t(end - nearest.begin());
     }
 
-    const auto witness_start = std::chrono::steady_clock::now();
-    const auto& witness_grid = std::as_const(grid);
+    // True when anchor `a` sees `target` along a clear line on its side of the water.
+    [[nodiscard]] bool witness_clear(const Anchor& a, Float3 target) const {
+        const auto& settings = m_settings;
+        const auto& collision = m_collision;
+        const auto& visible = m_visible;
 
-    const auto find_witness = [&](Cloud& c) {
+        // An anchor on the other side of its water is skipped.
+        if (a.water
+            && ((a.underwater && target[2] > *a.water)
+                || (!a.underwater && target[2] < *a.water))) {
+            return false;
+        }
+
+        // A clear line gives the owner.
+        return clear(collision, a.p, target, settings.ray_bias)
+               && clear(visible, a.p, target, settings.ray_bias);
+    }
+
+    // Gives sample `c` the owner of the closest clear anchor in its first shell that has one.
+    void find_witness(Cloud& c) const {
+        const auto& anchors = m_anchors;
+
         const auto target = add(c.p, mul(c.n, .35f));
-        const auto key = bin(target);
+        const auto key = coarse_bin(target);
 
         // Search shell by shell.
-        for (const auto& shell : shells) {
+        for (const auto& shell : m_shells) {
             // Keep exactly the original closest candidates, ordered by distance
             // then anchor ID. Water and visibility still filter after selection.
-            using Candidate = std::pair<float, unsigned>;
             std::array<Candidate, 16> nearest;
-            auto end = nearest.begin();
-
-            // Each offset.
-            for (const auto& offset : shell) {
-                const auto found = witness_grid.find(
-                    {key[0] + offset[0], key[1] + offset[1], key[2] + offset[2], 0}
-                );
-
-                // Empty cells are skipped.
-                if (found == witness_grid.end()) {
-                    continue;
-                }
-
-                // Each anchor of the cell.
-                for (auto i : found->second) {
-                    const auto delta = subtract(anchors[i].p, target);
-                    const float squared = dot(delta, delta);
-
-                    // Behind the surface or past 32 units is skipped.
-                    if (dot(delta, c.n) <= 0 || squared > 32 * 32) {
-                        continue;
-                    }
-
-                    const Candidate candidate{squared, i};
-
-                    // Keep the closest few.
-                    if (end != nearest.end()) {
-                        *end++ = candidate;
-                        std::push_heap(nearest.begin(), end);
-                    } else if (candidate < nearest.front()) {
-                        std::pop_heap(nearest.begin(), end);
-                        *(end - 1) = candidate;
-                        std::push_heap(nearest.begin(), end);
-                    }
-                }
-            }
+            const auto end = nearest.begin() + nearest_anchors(target, c.n, shell, key, nearest);
 
             std::sort_heap(nearest.begin(), end);
 
@@ -527,68 +727,33 @@ EnvironmentPlacementReport::SurfaceCoverage measure_environment_surface_coverage
             for (auto entry = nearest.begin(); entry != end; ++entry) {
                 const auto& a = anchors[entry->second];
 
-                // An anchor on the other side of its water is skipped.
-                if (a.water
-                    && ((a.underwater && target[2] > *a.water)
-                        || (!a.underwater && target[2] < *a.water))) {
+                // Only an anchor with a clear line gives the owner.
+                if (!witness_clear(a, target)) {
                     continue;
                 }
 
-                // A clear line gives the owner.
-                if (clear(collision, a.p, target, settings.ray_bias)
-                    && clear(visible, a.p, target, settings.ray_bias)) {
-                    c.owner = a.owner;
+                c.owner = a.owner;
 
-                    // Stop at the first owner.
-                    if (c.owner != ~0u) {
-                        return;
-                    }
-
-                    break;
+                // Stop at the first owner.
+                if (c.owner != ~0u) {
+                    return;
                 }
+
+                break;
             }
         }
-    };
-    constexpr std::size_t chunk_size = 2048;
-
-    parallel_bake_indices(
-        (samples.cloud.size() + chunk_size - 1) / chunk_size, execution, [&](std::size_t chunk) {
-            const auto begin = chunk * chunk_size;
-            const auto end = std::min(begin + chunk_size, samples.cloud.size());
-
-            // Find each sample's owner.
-            for (auto i = begin; i < end; ++i) {
-                find_witness(samples.cloud[i]);
-            }
-            collision.check_error();
-            visible.check_error();
-        }
-    );
-    // Preserve sample order and the original sequence of floating-point sums.
-    std::erase_if(samples.cloud, [](const Cloud& c) { return c.owner == ~0u; });
-    const auto witness_end = std::chrono::steady_clock::now();
-
-    samples.sorted.resize(samples.cloud.size());
-    std::iota(samples.sorted.begin(), samples.sorted.end(), 0u);
-    std::stable_sort(samples.sorted.begin(), samples.sorted.end(), [&](unsigned a, unsigned b) {
-        return samples.cloud[a].p[0] < samples.cloud[b].p[0];
-    });
-    report.parents.resize(influences.size());
-    std::iota(report.parents.begin(), report.parents.end(), 0u);
-    std::vector<float> confidence(samples.cloud.size());
-    std::vector<unsigned> overlap_counts(samples.cloud.size());
-    unsigned words = 1;
-
-    // Words for the capture bit sets.
-    for (const auto& box : original) {
-        words = std::max(words, box.capture / 64 + 1);
     }
 
-    std::vector<std::uint64_t> photographs(samples.cloud.size() * words);
+    // Marks the samples inside region `box` in `marks`.
+    void mark_region(const EnvironmentInfluence& box, RegionMarks& marks) const {
+        const auto& samples = m_samples;
+        const auto words = marks.words;
+        auto& photographs = marks.photographs;
+        auto& confidence = marks.confidence;
+        auto& overlap_counts = marks.overlap_counts;
 
-    // Mark the samples inside each region.
-    for (const auto& box : influences) {
-        Float3 lo{INFINITY, INFINITY, INFINITY}, hi{-INFINITY, -INFINITY, -INFINITY};
+        Float3 lo{INFINITY, INFINITY, INFINITY};
+        Float3 hi{-INFINITY, -INFINITY, -INFINITY};
 
         // Each corner in world space.
         for (auto p : corners(box.minimum, box.maximum)) {
@@ -634,50 +799,121 @@ EnvironmentPlacementReport::SurfaceCoverage measure_environment_surface_coverage
         }
     }
 
-    // Sum each sample's area.
-    for (unsigned i = 0; i < samples.cloud.size(); ++i) {
-        const auto& c = samples.cloud[i];
-        const float strong = confidence[i];
-        const unsigned overlaps = overlap_counts[i];
+    // Sums each sample's area into `report`.
+    void sum_samples(
+        const RegionMarks& marks, EnvironmentPlacementReport::SurfaceCoverage& report
+    ) const {
+        const auto& samples = m_samples;
+        const auto words = marks.words;
+        const auto& photographs = marks.photographs;
+        const auto& confidence = marks.confidence;
+        const auto& overlap_counts = marks.overlap_counts;
 
-        // Zero-area samples are skipped.
-        if (c.area == 0) {
-            continue;
+        // Sum each sample's area.
+        for (unsigned i = 0; i < samples.cloud.size(); ++i) {
+            const auto& c = samples.cloud[i];
+            const float strong = confidence[i];
+            const unsigned overlaps = overlap_counts[i];
+
+            // Zero-area samples are skipped.
+            if (c.area == 0) {
+                continue;
+            }
+
+            unsigned distinct = 0;
+
+            // Count the distinct captures.
+            for (unsigned word = 0; word < words; ++word) {
+                distinct += std::popcount(photographs[size_t(i) * words + word]);
+            }
+
+            report.distinct_overlaps += c.area * distinct;
+            report.weighted_overlaps += c.area * overlaps;
+            report.relevant_area += c.area;
+
+            // Fully covered area.
+            if (strong > .999f) {
+                report.covered_area += c.area;
+            } else if (strong >= .01f) {
+                report.weak_area += c.area;
+            } else {
+                report.uncovered_area += c.area;
+            }
+
+            // Area seen by more than one capture.
+            if (overlaps > 1) {
+                report.overlap_area += c.area;
+            }
+
+            report.samples.push_back(
+                {c.p, c.n, float(c.area), strong, c.owner, overlaps, distinct}
+            );
         }
-
-        unsigned distinct = 0;
-
-        // Count the distinct captures.
-        for (unsigned word = 0; word < words; ++word) {
-            distinct += std::popcount(photographs[size_t(i) * words + word]);
-        }
-
-        report.distinct_overlaps += c.area * distinct;
-        report.weighted_overlaps += c.area * overlaps;
-        report.relevant_area += c.area;
-
-        // Fully covered area.
-        if (strong > .999f) {
-            report.covered_area += c.area;
-        } else if (strong >= .01f) {
-            report.weak_area += c.area;
-        } else {
-            report.uncovered_area += c.area;
-        }
-
-        // Area seen by more than one capture.
-        if (overlaps > 1) {
-            report.overlap_area += c.area;
-        }
-
-        report.samples.push_back({c.p, c.n, float(c.area), strong, c.owner, overlaps, distinct});
     }
 
-    // Compatibility fields describe the same immutable allocation.
-    report.initial_covered_area = report.covered_area;
-    report.initial_overlap_area = report.overlap_area;
-    report.initial_distinct_overlaps = report.distinct_overlaps;
-    report.initial_weighted_overlaps = report.weighted_overlaps;
+    const Scene& m_collision;                                     // Gameplay collision.
+    const Scene& m_visible;                                       // Visible geometry.
+    const BakeSettings& m_settings;                               // Ray bias and player size.
+    std::span<const EnvironmentInfluence> m_original;             // Regions as given.
+    std::span<const EnvironmentProbe> m_captures;                 // Region captures.
+    std::vector<Anchor> m_anchors;                                // Reachable witnesses.
+    std::unordered_map<Key, std::vector<unsigned>, Hash> m_grid;  // Anchors by coarse cell.
+    std::unordered_map<Key, unsigned, Hash> m_sample_index;       // Cloud of each fine cell.
+    Samples m_samples;                                            // Surface samples.
+    // Precomputed search shells for every surface point.
+    std::array<std::vector<Key>, 3> m_shells{search_shell(1), search_shell(2), search_shell(3)};
+};
+
+}  // namespace
+
+// NOLINTNEXTLINE(readability-function-size): seven inputs, a public API the baker and tests call
+EnvironmentPlacementReport::SurfaceCoverage measure_environment_surface_coverage(
+    const BakeScene& render,
+    const BakeScene& geometry,
+    std::span<const EnvironmentFloorSample> floors,
+    const BakeSettings& settings,
+    std::span<const EnvironmentInfluence> influences,
+    std::span<const EnvironmentProbe> captures,
+    const BakeExecution& execution
+) {
+    using namespace bake_detail;
+    EnvironmentPlacementReport::SurfaceCoverage report;
+
+    // No regions or floors, nothing to measure.
+    if (influences.empty() || floors.empty()) {
+        return report;
+    }
+
+    // Inputs must be in range.
+    if (influences.size() > kEnvironmentProbeLimit || !std::isfinite(settings.ray_bias)
+        || settings.ray_bias <= 0 || !std::isfinite(settings.traversal.player_height)
+        || settings.traversal.player_height <= 0) {
+        throw std::runtime_error("invalid reflection surface coverage inputs");
+    }
+
+    const auto audit_start = std::chrono::steady_clock::now();
+
+    const Scene collision(geometry, {}, {.prepare_emission_averages = false});
+    const Scene visible(render, {}, {.prepare_emission_averages = false});
+    SurfaceAudit audit(collision, visible, settings, influences, captures);
+
+    audit.add_anchors(floors, highest_vertex(geometry));
+    audit.sample_render(render);
+    audit.sample_swimming_surfaces(floors);
+
+    log::info(
+        "reflection coverage: {} surface candidates, {} reachable witnesses",
+        audit.clouds().size(),
+        audit.witnesses().size()
+    );
+    const auto witness_start = std::chrono::steady_clock::now();
+
+    audit.find_witnesses(execution);
+
+    const auto witness_end = std::chrono::steady_clock::now();
+
+    audit.measure(influences, report);
+
     collision.check_error();
     visible.check_error();
     const auto audit_end = std::chrono::steady_clock::now();

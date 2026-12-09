@@ -1012,7 +1012,7 @@ std::vector<Float3> fit_domain(
     const auto remaining = maximum - plan.grids.size();
     bake_detail::SpatialVolumeFitSettings settings;
 
-    settings.kind = bake_detail::SpatialVolumeKind::gi;
+    settings.kind = bake_detail::SpatialVolumeKind::Gi;
     settings.spacing.fill(fit_spacing);
     settings.padding = step * .25f;
     settings.maximum_dimension =

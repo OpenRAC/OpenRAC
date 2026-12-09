@@ -28,8 +28,10 @@ std::array<TextureTap, 4> texture_taps(
     const float t = uv[0][1] * (1 - u - v) + uv[1][1] * u + uv[2][1] * v;
     const float x = (s - std::floor(s)) * static_cast<float>(texture.width) - 0.5f;
     const float y = (t - std::floor(t)) * static_cast<float>(texture.height) - 0.5f;
-    const auto ix = static_cast<int>(std::floor(x)), iy = static_cast<int>(std::floor(y));
-    const float tx = x - std::floor(x), ty = y - std::floor(y);
+    const auto ix = static_cast<int>(std::floor(x));
+    const auto iy = static_cast<int>(std::floor(y));
+    const float tx = x - std::floor(x);
+    const float ty = y - std::floor(y);
     std::array<TextureTap, 4> taps{};
     std::size_t tap_index = 0;
 
@@ -127,7 +129,7 @@ std::array<float, 4> filtered_material(
     for (const auto& tap : texture_taps(texture, triangle, u, v)) {
         // Alpha remains linear while RGB follows the material colour path.
         for (unsigned c = 0; c < 3; ++c) {
-            float f;
+            float f = 0;
 
             // Decoded textures use the cache.
             if (decoded) {
@@ -224,8 +226,10 @@ Float3 sample_bake_environment(
         0.0f,
         static_cast<float>(scene.sky_height - 1)
     );
-    const int ix = static_cast<int>(std::floor(x)), iy = static_cast<int>(std::floor(y));
-    const float fx = x - std::floor(x), fy = y - static_cast<float>(iy);
+    const int ix = static_cast<int>(std::floor(x));
+    const int iy = static_cast<int>(std::floor(y));
+    const float fx = x - std::floor(x);
+    const float fy = y - static_cast<float>(iy);
     Float3 result{};
 
     // Clamp latitude at the poles while wrapping longitude.
@@ -357,27 +361,10 @@ Float3 bake_emission(const BakeScene& scene, const BakeTriangle& triangle, float
     };
 }
 
-namespace bake_detail {
-EmissionIntegral integrate_bake_emission(
-    const BakeScene& scene, const BakeTriangle& triangle, bool known_opaque
-) {
-    const bool masked =
-        triangle.emission_uses_cutout && !known_opaque && triangle.alpha_cutoff > 0
-        && (triangle.texture >= 0
-            || std::any_of(
-                triangle.multipliers.begin(), triangle.multipliers.end(), [&](const auto& tint) {
-                    return tint[3] < triangle.alpha_cutoff;
-                }
-            ));
-    const bool constant = triangle.mesh_emission
-                          || (triangle.emission_texture < 0 && !triangle.emission_vertex_colour);
-    const auto constant_rgb = constant ? bake_emission(scene, triangle, 0, 0) : Float3{};
-
-    // Constant, unmasked emission needs no sampling.
-    if (constant && !masked) {
-        return {constant_rgb, 1};
-    }
-
+namespace {
+// Returns the longest UV edge of `triangle` in texels of its emission texture and, when `masked`,
+// its colour texture.
+float emission_footprint(const BakeScene& scene, const BakeTriangle& triangle, bool masked) {
     float footprint = 0;
 
     // Check each texture used.
@@ -402,17 +389,24 @@ EmissionIntegral integrate_bake_emission(
         }
     }
 
-    // Equal-area subtriangles with degree-two quadrature integrate a bilinear patch exactly.
-    // Texture seams, alpha and nonlinear colour use the same bounded numerical rule.
-    const auto divisions = static_cast<unsigned>(std::clamp(std::ceil(2 * footprint), 4.f, 64.f));
-    const auto scale = 1.f / static_cast<float>(divisions);
-    constexpr Float2 offsets[] = {{1.f / 6, 1.f / 6}, {2.f / 3, 1.f / 6}, {1.f / 6, 2.f / 3}};
-    std::array<double, 3> sum{};
-    unsigned accepted = 0;
+    return footprint;
+}
 
-    const auto sample = [&](float u, float v) {
+// Quadrature sums of a triangle's emission over its uncut samples.
+struct EmissionQuadrature {
+    const BakeScene& scene;        // Textures of the scene.
+    const BakeTriangle& triangle;  // The emitter.
+    bool masked = false;           // True when cut-out samples are skipped.
+    bool constant = false;         // True when emission is the same everywhere.
+    Float3 constant_rgb{};         // That emission.
+    std::array<double, 3> sum{};   // Summed emission of the accepted samples.
+    unsigned accepted = 0;         // Samples not cut out.
+
+    // Adds the sample at barycentric `u`, `v`.
+    void sample(float u, float v) {
         // Cut-out samples are skipped.
-        if (masked && material_opacity(scene, triangle, u, v) < triangle.alpha_cutoff) {
+        if (masked
+            && bake_detail::material_opacity(scene, triangle, u, v) < triangle.alpha_cutoff) {
             return;
         }
 
@@ -424,25 +418,74 @@ EmissionIntegral integrate_bake_emission(
         }
 
         ++accepted;
-    };
+    }
+};
+
+// Samples sub-triangle `x`, `y` of `divisions` (each `scale` wide) and its inverted neighbour
+// at the degree-two quadrature points.
+void sample_subtriangle(
+    EmissionQuadrature& quadrature, unsigned x, unsigned y, unsigned divisions, float scale
+) {
+    constexpr Float2 kOffsets[] = {{1.f / 6, 1.f / 6}, {2.f / 3, 1.f / 6}, {1.f / 6, 2.f / 3}};
+    const auto u = static_cast<float>(x);
+    const auto v = static_cast<float>(y);
+
+    // Each offset.
+    for (const auto offset : kOffsets) {
+        quadrature.sample((u + offset[0]) * scale, (v + offset[1]) * scale);
+
+        // The inverted sub-triangle when there is one.
+        if (x + y + 1 < divisions) {
+            quadrature.sample((u + 1 - offset[0]) * scale, (v + 1 - offset[1]) * scale);
+        }
+    }
+}
+
+// Samples each of `divisions` squared sub-triangles at the degree-two quadrature points.
+void sample_subtriangles(EmissionQuadrature& quadrature, unsigned divisions) {
+    const auto scale = 1.f / static_cast<float>(divisions);
 
     // Sample each row of sub-triangles.
     for (unsigned y = 0; y < divisions; ++y) {
         // Each sub-triangle.
         for (unsigned x = 0; x < divisions - y; ++x) {
-            const auto u = static_cast<float>(x), v = static_cast<float>(y);
-
-            // Each offset.
-            for (const auto offset : offsets) {
-                sample((u + offset[0]) * scale, (v + offset[1]) * scale);
-
-                // The inverted sub-triangle when there is one.
-                if (x + y + 1 < divisions) {
-                    sample((u + 1 - offset[0]) * scale, (v + 1 - offset[1]) * scale);
-                }
-            }
+            sample_subtriangle(quadrature, x, y, divisions, scale);
         }
     }
+}
+}  // namespace
+
+namespace bake_detail {
+EmissionIntegral integrate_bake_emission(
+    const BakeScene& scene, const BakeTriangle& triangle, bool known_opaque
+) {
+    const bool masked =
+        triangle.emission_uses_cutout && !known_opaque && triangle.alpha_cutoff > 0
+        && (triangle.texture >= 0
+            || std::any_of(
+                triangle.multipliers.begin(), triangle.multipliers.end(), [&](const auto& tint) {
+                    return tint[3] < triangle.alpha_cutoff;
+                }
+            ));
+    const bool constant = triangle.mesh_emission
+                          || (triangle.emission_texture < 0 && !triangle.emission_vertex_colour);
+    const auto constant_rgb = constant ? bake_emission(scene, triangle, 0, 0) : Float3{};
+
+    // Constant, unmasked emission needs no sampling.
+    if (constant && !masked) {
+        return {constant_rgb, 1};
+    }
+
+    const float footprint = emission_footprint(scene, triangle, masked);
+
+    // Equal-area subtriangles with degree-two quadrature integrate a bilinear patch exactly.
+    // Texture seams, alpha and nonlinear colour use the same bounded numerical rule.
+    const auto divisions = static_cast<unsigned>(std::clamp(std::ceil(2 * footprint), 4.f, 64.f));
+    EmissionQuadrature quadrature{scene, triangle, masked, constant, constant_rgb};
+
+    sample_subtriangles(quadrature, divisions);
+    const auto& sum = quadrature.sum;
+    const auto accepted = quadrature.accepted;
 
     // No accepted samples, no emission.
     if (accepted == 0) {
