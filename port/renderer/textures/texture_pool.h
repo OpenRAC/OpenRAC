@@ -587,6 +587,16 @@ private:
     float m_anisotropy = 1.0f;                              // set_anisotropy
     std::vector<TextureHandle> m_free;                      // handles free for new_entry
     std::unordered_map<std::uint32_t, Stored> m_uploads;    // by base pointer
+    // Number of GS VRAM blocks indexed directly by the upload_at() lookup cache.
+    static constexpr std::size_t kCachedUploadBlocks = 0x10000;
+
+    // One cached upload_at() result for a GS VRAM block (`generation == m_sequence` when valid).
+    struct BlockCover {
+        std::uint64_t generation = 0;  // `m_sequence` when populated; 0 when empty
+        const Stored* stored = nullptr;
+    };
+
+    mutable std::vector<BlockCover> m_block_cover;  // resized to `kCachedUploadBlocks` on first use
     std::unordered_map<std::uint32_t, Picture> m_pictures;  // set_picture's, by block
     std::uint64_t m_sequence = 0;                           // the next upload's Stored::sequence
     std::unordered_map<std::uint32_t, Clut> m_cluts;        // loaded, by CBP (load_clut)
