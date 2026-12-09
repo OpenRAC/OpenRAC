@@ -47,7 +47,9 @@
     "src/game/00500D30.c",
     "src/game/00506B70.c",
     "src/game/0050CDB0.c",
-    "src/game/0050EA00.c"
+    "src/game/0050EA00.c",
+    "src/core/0015EF00.c",
+    "src/game/00512748.c"
   ],
   "includes": [
     "include",
@@ -188,7 +190,9 @@
     "signatures": {
       "func_0044A410": "int (int, int, int, int, int, unsigned long long, int, float, float, float, float)",
       "func_0044A5C8": "int (int, int, int, int, int, unsigned long long, int, float, float, float, float)",
-      "func_0044A7D0": "int (int, int, int, int, int, unsigned long long, unsigned long long, int, float, float, float, float, float, float)"
+      "func_0044A7D0": "int (int, int, int, int, int, unsigned long long, unsigned long long, int, float, float, float, float, float, float)",
+      "func_0015EF00": "void (int)",
+      "func_00512748": "int (int)"
     }
   },
   "returns_64": [
