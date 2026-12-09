@@ -72,7 +72,7 @@ int run_bake_pipeline(std::span<const std::string> arguments, std::ostream& outp
         }
 
         std::filesystem::create_directories(options.output);
-        pipeline::CacheLock lock(options.output);
+        const pipeline::CacheLock lock(options.output);
         pipeline::Events events(options, levels, output);
 
         // Native controllers borrow immutable descriptors until the admission scheduler joins them.

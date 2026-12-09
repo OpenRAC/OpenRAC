@@ -5,6 +5,7 @@
 
 #include <chrono>
 #include <format>
+#include <optional>
 #include <stdexcept>
 
 #include "common/profiler.h"
@@ -94,7 +95,7 @@ void prepare_water(const std::filesystem::path& level) {
         throw std::runtime_error(decoded.error().message);
     }
 
-    WaterStage stage(level);
+    const WaterStage stage(level);
 
     save(stage.directory / "input.json", *decoded);
     const auto result = water::bake(stage.directory / "input.json", stage.directory / "water.bin");
@@ -124,6 +125,20 @@ void prepare_water(const std::filesystem::path& level) {
     );
 }
 
+// True when the published ocean response matches `sources` and its bytes still match its stamp.
+bool ocean_current(const std::filesystem::path& level, const json::Value& sources) {
+    // Reuse only a matching response whose bytes still match the published stamp.
+    try {
+        const auto stamp = bake_json::document(level / "ocean-bake.json");
+
+        return stamp["version"].number() == 1 && bake_json::equivalent(stamp["inputs"], sources)
+               && stamp["output"].string() == bake_json::file_hash(level / "ocean.wave");
+    } catch (const std::exception&) {
+        // A missing or damaged stamp or output needs a fresh response.
+        return false;
+    }
+}
+
 // Bake ocean transport only for an exported profile with a surveyed coast.
 void prepare_ocean(const std::filesystem::path& level, const json::Value& coast) {
     const profiling::Zone timing("Prepare ocean response");
@@ -142,17 +157,9 @@ void prepare_ocean(const std::filesystem::path& level, const json::Value& coast)
         + coordinator_string(bake_json::file_hash(level / "bake-inputs/gameplay.bin")) + '}'
     );
 
-    // Reuse only a matching response whose bytes still match the published stamp.
-    try {
-        const auto stamp = bake_json::document(level / "ocean-bake.json");
-
-        // An up-to-date ocean is not baked again.
-        if (stamp["version"].number() == 1 && bake_json::equivalent(stamp["inputs"], sources)
-            && stamp["output"].string() == bake_json::file_hash(level / "ocean.wave")) {
-            return;
-        }
-    } catch (const std::exception&) {
-        // A missing or damaged stamp or output needs a fresh response.
+    // An up-to-date ocean is not baked again.
+    if (ocean_current(level, sources)) {
+        return;
     }
 
     constexpr unsigned kSide = 64;  // Runtime FFT tile width.
@@ -166,7 +173,7 @@ void prepare_ocean(const std::filesystem::path& level, const json::Value& coast)
         throw std::runtime_error(patch.error().message);
     }
 
-    WaterStage stage(level);
+    const WaterStage stage(level);
 
     save(stage.directory / "input.json", parsed(*patch));
     const auto spectrum =
@@ -247,43 +254,36 @@ void refresh_tracked_level_file(
     }
 }
 
-// Compare only the installed field so edits to the rest of the exported profile stay independent.
-void refresh_global_probe_default(
-    const std::filesystem::path& level, const std::filesystem::path& shipped_path
-) {
-    // Without a shipped default there is nothing to refresh.
-    if (!std::filesystem::is_regular_file(shipped_path)) {
-        return;
-    }
+// The reflection default a level's tracked profile ships.
+struct ShippedDefault {
+    json::Value document;       // The tracked probe-bake.json.
+    bool unified = false;       // True for the authored volume list.
+    const char* key = nullptr;  // "authored_volumes" or "global_probe".
+    json::Value candidate;      // The default entry.
+    bool has_default = false;   // True when there is a default and reflections are on.
+};
 
-    const auto shipped = bake_json::document(shipped_path);
-    const auto& settings = shipped["environment_probes"];
-    const bool unified = settings["authored_volumes"].is_array();
-    const char* key = unified ? "authored_volumes" : "global_probe";
-    const auto& candidate = settings[key];
+// Reads the reflection default of the tracked profile at `shipped_path`.
+ShippedDefault read_shipped_default(const std::filesystem::path& shipped_path) {
+    ShippedDefault shipped;
 
-    const bool has_default = (unified ? !candidate.items().empty() : candidate.is_object())
-                             && settings["enabled"].boolean(true);
-    const auto path = level / "probe-bake.json";
-    const auto ownership = level / ".global-reflection-probe";
-    const bool tracked = std::filesystem::exists(ownership);
+    shipped.document = bake_json::document(shipped_path);
+    const auto& settings = shipped.document["environment_probes"];
 
-    const auto record = [&] {
-        save(ownership, candidate);
-    };
+    shipped.unified = settings["authored_volumes"].is_array();
+    shipped.key = shipped.unified ? "authored_volumes" : "global_probe";
+    shipped.candidate = settings[shipped.key];
+    // A list default needs an entry; a single global needs an object.
+    shipped.has_default =
+        (shipped.unified ? !shipped.candidate.items().empty() : shipped.candidate.is_object())
+        && settings["enabled"].boolean(true);
 
-    // Without a local file, save the shipped default.
-    if (!std::filesystem::exists(path)) {
-        // Only when there is a default the user does not own.
-        if (has_default && !tracked) {
-            save(path, shipped);
-            record();
-        }
+    return shipped;
+}
 
-        return;
-    }
-
-    auto local = bake_json::optional_object(path);
+// The members of the level profile `local`'s environment_probes, empty when it has none; nothing
+// when reflections are off or the entry is bad, which are left alone.
+std::optional<bake_json::Object> local_environment(const bake_json::Object& local) {
     const auto found = local.find("environment_probes");
     bake_json::Object environment;
 
@@ -293,67 +293,181 @@ void refresh_global_probe_default(
 
         // Reflections off, or a bad entry, are left alone.
         if (!current.is_object() || !current["enabled"].boolean(true)) {
-            return;
+            return std::nullopt;
         }
 
         environment = current.members();
     }
 
-    const auto current = environment.find(
-        environment.contains("authored_volumes") ? "authored_volumes" : "global_probe"
-    );
-    const bool matches_default = has_default && current != environment.end()
-                                 && current->first == key
-                                 && bake_json::equivalent(current->second, candidate);
+    return environment;
+}
+
+// What to do with a level's reflection default entry.
+enum class DefaultAction {
+    Leave,    // Keep the level's entry as it is.
+    Record,   // Start tracking the entry, which already is the default.
+    Replace,  // Replace the entry with the default.
+};
+
+// Decides what to do with the level's entry `current` of `environment` given the `shipped` default;
+// `tracked` is true when `ownership` records the default last installed.
+DefaultAction default_action(
+    const ShippedDefault& shipped,
+    bool tracked,
+    const std::filesystem::path& ownership,
+    const bake_json::Object& environment,
+    bake_json::Object::const_iterator current
+) {
+    const bool matches_default = shipped.has_default && current != environment.end()
+                                 && current->first == shipped.key
+                                 && bake_json::equivalent(current->second, shipped.candidate);
 
     // A tracked entry is replaced only when it still matches the record.
     if (tracked) {
         // A user edit is kept.
         if (current == environment.end()
             || !bake_json::equivalent(current->second, bake_json::document(ownership, true))) {
-            return;
+            return DefaultAction::Leave;
         }
 
         // An entry that already matches is left.
         if (matches_default) {
-            return;
-        }
-    } else if (current != environment.end()) {
-        // Older exports with the current default can start tracking it without a rebake.
-        if (matches_default) {
-            record();
-            return;
+            return DefaultAction::Leave;
         }
 
-        // An identical untracked legacy global can move to the new list.
-        if (!(has_default && unified && current->first == "global_probe"
-              && current->second.is_object() && candidate.items().size() == 1
-              && candidate[0]["bounds"].string() == "level"
-              && bake_json::equivalent(current->second["origin"], candidate[0]["origin"]))) {
-            return;
-        }
-    } else if (!has_default) {
+        return DefaultAction::Replace;
+    }
+
+    // Without an entry, only a default is added.
+    if (current == environment.end()) {
+        return shipped.has_default ? DefaultAction::Replace : DefaultAction::Leave;
+    }
+
+    // Older exports with the current default can start tracking it without a rebake.
+    if (matches_default) {
+        return DefaultAction::Record;
+    }
+
+    const auto& candidate = shipped.candidate;
+
+    // An identical untracked legacy global can move to the new list.
+    if (!(shipped.has_default && shipped.unified && current->first == "global_probe"
+          && current->second.is_object() && candidate.items().size() == 1
+          && candidate[0]["bounds"].string() == "level"
+          && bake_json::equivalent(current->second["origin"], candidate[0]["origin"]))) {
+        return DefaultAction::Leave;
+    }
+
+    return DefaultAction::Replace;
+}
+
+// Saves the `shipped` default as the level's profile `path` and records it in `ownership`, when
+// there is a default the user does not own (`tracked` false).
+void install_default(
+    const ShippedDefault& shipped,
+    bool tracked,
+    const std::filesystem::path& path,
+    const std::filesystem::path& ownership
+) {
+    // Only when there is a default the user does not own.
+    if (shipped.has_default && !tracked) {
+        save(path, shipped.document);
+        save(ownership, shipped.candidate);
+    }
+}
+
+// Compare only the installed field so edits to the rest of the exported profile stay independent.
+void refresh_global_probe_default(
+    const std::filesystem::path& level, const std::filesystem::path& shipped_path
+) {
+    // Without a shipped default there is nothing to refresh.
+    if (!std::filesystem::is_regular_file(shipped_path)) {
+        return;
+    }
+
+    const auto shipped = read_shipped_default(shipped_path);
+    const auto path = level / "probe-bake.json";
+    const auto ownership = level / ".global-reflection-probe";
+    const bool tracked = std::filesystem::exists(ownership);
+
+    // Without a local file, save the shipped default.
+    if (!std::filesystem::exists(path)) {
+        install_default(shipped, tracked, path, ownership);
+        return;
+    }
+
+    auto local = bake_json::optional_object(path);
+    auto environment = local_environment(local);
+
+    // Reflections off, or a bad entry, are left alone.
+    if (!environment) {
+        return;
+    }
+
+    const auto current = environment->find(
+        environment->contains("authored_volumes") ? "authored_volumes" : "global_probe"
+    );
+    const auto action = default_action(shipped, tracked, ownership, *environment, current);
+
+    // Start tracking an entry that already is the default.
+    if (action == DefaultAction::Record) {
+        save(ownership, shipped.candidate);
+    }
+
+    // Only a replacement changes the profile.
+    if (action != DefaultAction::Replace) {
         return;
     }
 
     // Remove the old entry.
-    if (current != environment.end()) {
-        environment.erase(current);
+    if (current != environment->end()) {
+        environment->erase(current);
     }
 
     // Add the default when there is one.
-    if (has_default) {
-        environment[key] = candidate;
+    if (shipped.has_default) {
+        (*environment)[shipped.key] = shipped.candidate;
     }
 
-    local["environment_probes"] = bake_json::object_value(environment);
+    local["environment_probes"] = bake_json::object_value(*environment);
     save(path, bake_json::object_value(local));
 
     // Record the default, or forget the record.
-    if (has_default) {
-        record();
+    if (shipped.has_default) {
+        save(ownership, shipped.candidate);
     } else {
         std::filesystem::remove(ownership);
+    }
+}
+
+// Bakes the level's water when its export declares water tables, and its coast when its ocean
+// profile surveys one.
+void prepare_level_water(const std::filesystem::path& level, bool water) {
+    // Only exports declaring water tables need the native water stage.
+    if (water) {
+        prepare_water(level);
+    }
+
+    const auto ocean = bake_json::optional_object(level / "ocean-profile.json");
+
+    // Ocean optics alone do not opt a level into the coastal bake.
+    if (const auto coast = ocean.find("coast"); coast != ocean.end() && !coast->second.is_null()) {
+        prepare_ocean(level, coast->second);
+    }
+}
+
+// Explicit opt-outs remove only generated interiors, preserving independent authored sources.
+void remove_generated_interiors(
+    const std::filesystem::path& level,
+    const std::filesystem::path& overrides,
+    const json::Value& settings
+) {
+    // Only generated interiors of an unmodded level that opts out are removed.
+    if (overrides.empty() && !settings["interior_lighting"].boolean()
+        && std::filesystem::exists(level / "probe-interiors.json")
+        && bake_json::document(level / "probe-interiors.json")["generator"].string()
+               == "openrac-interiors-v1") {
+        std::filesystem::remove(level / "probe-interiors.json");
     }
 }
 }  // namespace
@@ -395,18 +509,7 @@ void prepare_sources(
         );
     }
 
-    // Only exports declaring water tables need the native water stage.
-    if (water) {
-        prepare_water(level);
-    }
-
-    const auto ocean = bake_json::optional_object(level / "ocean-profile.json");
-
-    // Ocean optics alone do not opt a level into the coastal bake.
-    if (const auto coast = ocean.find("coast"); coast != ocean.end() && !coast->second.is_null()) {
-        prepare_ocean(level, coast->second);
-    }
-
+    prepare_level_water(level, water);
     refresh_tracked_level_file(
         level, tracked_level / "lighting-environments.json", ".lighting-environments.sha256"
     );
@@ -425,12 +528,6 @@ void prepare_sources(
         throw std::runtime_error(result.error().message);
     }
 
-    // Explicit opt-outs remove only generated interiors, preserving independent authored sources.
-    if (overrides.empty() && !settings["interior_lighting"].boolean()
-        && std::filesystem::exists(level / "probe-interiors.json")
-        && bake_json::document(level / "probe-interiors.json")["generator"].string()
-               == "openrac-interiors-v1") {
-        std::filesystem::remove(level / "probe-interiors.json");
-    }
+    remove_generated_interiors(level, overrides, settings);
 }
 }  // namespace openrac::lighting::pipeline

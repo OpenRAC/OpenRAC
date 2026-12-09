@@ -39,7 +39,7 @@ bool surface_colour(const scene::Vertex& vertex, const std::array<float, 3>& col
 interiors::Triangle collision_triangle(const scene::LevelData& mesh, std::size_t first) {
     // Linear vertex colours emitted by extractor/collision.py for surface IDs 0 and 6.
     static const std::array<float, 3> water{std::pow(.2f, 2.2f), std::pow(.45f, 2.2f), 1};
-    constexpr std::array<float, 3> ship_pass_through{.11858777f, .89328889f, .02589750f};
+    constexpr std::array<float, 3> kShipPassThrough{.11858777f, .89328889f, .02589750f};
     interiors::Triangle triangle;
     bool is_water = true;
     bool is_ship_pass_through = true;
@@ -61,7 +61,7 @@ interiors::Triangle collision_triangle(const scene::LevelData& mesh, std::size_t
             vertex.position, triangle.vertices[corner].size(), triangle.vertices[corner].begin()
         );
         is_water = is_water && surface_colour(vertex, water);
-        is_ship_pass_through = is_ship_pass_through && surface_colour(vertex, ship_pass_through);
+        is_ship_pass_through = is_ship_pass_through && surface_colour(vertex, kShipPassThrough);
     }
 
     triangle.support = !is_water;
@@ -236,7 +236,7 @@ std::string describe_input(const InteriorInput& input) {
         // Its corners.
         for (const auto& vertex : triangle.vertices) {
             // Each coordinate.
-            for (float component : vertex) {
+            for (const float component : vertex) {
                 out << component << ',';
             }
         }
@@ -249,6 +249,22 @@ std::string describe_input(const InteriorInput& input) {
     out << "]}\n";
 
     return out.str();
+}
+
+// Returns the game the gameplay file of `game` ("rac1", "rac2" or "rac3") is read as; any other
+// name reads as Ratchet & Clank.
+assets::Game gameplay_game(std::string_view game) {
+    // Up Your Arsenal.
+    if (game == "rac3") {
+        return assets::Game::Rac3;
+    }
+
+    // Going Commando.
+    if (game == "rac2") {
+        return assets::Game::Rac2;
+    }
+
+    return assets::Game::Rac1;
 }
 }  // namespace
 
@@ -347,12 +363,7 @@ Result<InteriorInput> load_interior_input(
         input.triangles = read_collision(bake_input(level / "collision.glb", overrides));
         const auto& game = manifest["game"].string();
 
-        input.transitions = read_transitions(
-            gameplay,
-            game == "rac3"   ? assets::Game::Rac3
-            : game == "rac2" ? assets::Game::Rac2
-                             : assets::Game::Rac1
-        );
+        input.transitions = read_transitions(gameplay, gameplay_game(game));
         return input;
     } catch (const std::exception& error) {
         return unexpected(Error{error.what()});

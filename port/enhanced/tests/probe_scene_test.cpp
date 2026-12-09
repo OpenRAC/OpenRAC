@@ -721,7 +721,7 @@ int main() {
 
         // Loading must throw.
         try {
-            session.load(asset);
+            (void)session.load(asset);
         } catch (const std::runtime_error&) {
             denied = true;
         }

@@ -100,7 +100,9 @@ public:
     ProbeAssetLoader(const scene::LevelData& level, const ProbeActivation& expected);
     // Reads and checks the bake at `path`, expanding the maps when asked. Throws when it does not
     // match.
-    ProbeVolume load(const std::filesystem::path& path, bool expand_linear_maps = false) const;
+    [[nodiscard]] ProbeVolume load(
+        const std::filesystem::path& path, bool expand_linear_maps = false
+    ) const;
     // Accept a bake made before the implicit defaults changed, then require its policy for regions.
     ProbeVolume load_with_previous_defaults(
         const std::filesystem::path& path,
@@ -110,7 +112,9 @@ public:
 
 private:
     // Reads the bake at `path`. Throws when it cannot.
-    ProbeVolume read(const std::filesystem::path& path, bool expand_linear_maps) const;
+    [[nodiscard]] ProbeVolume read(
+        const std::filesystem::path& path, bool expand_linear_maps
+    ) const;
     // Throws when the bake's settings do not match.
     void validate_settings(const ProbeVolume& volume) const;
 

@@ -11,6 +11,7 @@
 #include <format>
 #include <ostream>
 #include <stdexcept>
+#include <string>
 #include <vector>
 
 #include "enhanced/tools/baker/pipeline/bake_json.h"
@@ -116,6 +117,149 @@ std::vector<Candidate> sample_view(const scene::LevelData& level, const renderer
 
     return candidates;
 }
+
+// Returns the level of review `task`, a whole number from 0 to 99.
+int task_level(const json::Value& task) {
+    const double number = task["level"].number(-1);
+
+    // The task's level is a whole number from 0 to 99.
+    if (number < 0 || number > 99 || std::floor(number) != number) {
+        throw std::runtime_error("Invalid review task level");
+    }
+
+    return static_cast<int>(number);
+}
+
+// Returns the review task's `camera`, with the NTSC review camera's nominal frustum.
+renderer::Camera review_camera(const json::Value& camera) {
+    renderer::Camera result;
+
+    result.position = camera_vector(camera["position"]);
+    const auto forward = renderer::normalize(camera_vector(camera["forward"]));
+
+    // The camera must face a real direction.
+    if (!std::isfinite(renderer::dot(forward, forward)) || renderer::dot(forward, forward) < .5f) {
+        throw std::runtime_error("Invalid review camera direction");
+    }
+
+    const scene::Vec3 up =
+        std::abs(forward[2]) > .999f ? scene::Vec3{0, 1, 0} : scene::Vec3{0, 0, 1};
+
+    result.view = renderer::look_along(result.position, forward, up);
+    // Match the NTSC review camera's nominal frustum. NDC is relative to the game picture.
+    result.projection =
+        renderer::perspective_reversed(2 * std::atan(.488f), .630f / .488f, .05f, 2000);
+
+    return result;
+}
+
+// Loads the export in `dir` into `level` and returns its game and version ("rac1-ntsc"); the export
+// must be level `level_number` of the review `document`'s game.
+std::string load_review_level(
+    const std::filesystem::path& dir,
+    int level_number,
+    const json::Value& document,
+    scene::LevelData& level
+) {
+    std::string error;
+
+    // The level must load.
+    if (!scene::load_level(dir, level, error)) {
+        throw std::runtime_error(error);
+    }
+
+    const auto manifest = bake_json::document(dir / "manifest.json");
+    std::string game = level.game + "-" + manifest["version"].string();
+
+    // The export must be the task's level and game.
+    if (level.level != level_number
+        || (!document["game"].is_null() && document["game"].string() != game)) {
+        throw std::runtime_error("Level export does not match the review task");
+    }
+
+    return game;
+}
+
+// Returns the number of visible instances of each model of `level`.
+std::vector<int> visible_instances(const scene::LevelData& level) {
+    std::vector<int> instances(level.models.size());
+
+    // Count the visible instances of each model.
+    for (const auto& layer : level.instances) {
+        // Each instance of the layer.
+        for (const auto& instance : layer) {
+            // Lighting-only instances are not counted.
+            if (!instance.lighting_only && instance.model < instances.size()) {
+                ++instances[instance.model];
+            }
+        }
+    }
+
+    return instances;
+}
+
+// The review level and what each candidate's record names from it.
+struct ReviewContext {
+    int level_number = 0;                               // The task's level.
+    std::string game;                                   // Game and version, as "rac1-ntsc".
+    const scene::MaterialBindings* bindings = nullptr;  // The level's resolved materials.
+    std::vector<int> instances;                         // Visible instances of each model.
+};
+
+// Writes the other sources of `context` that share `material`'s texture, separated by commas.
+void write_texture_uses(
+    std::ostream& out, const scene::MaterialSource& material, const ReviewContext& context
+) {
+    bool separator = false;
+
+    // List the other materials that share its texture.
+    for (const auto& other : context.bindings->assets->sources) {
+        // Skip itself and other textures.
+        if (&other == &material || material.identity.texture_hash.empty()
+            || other.identity.texture_hash != material.identity.texture_hash) {
+            continue;
+        }
+
+        out << (separator ? "," : "");
+        source_json(out, other, context.instances[other.model]);
+        separator = true;
+    }
+}
+
+// Writes the record of `candidate`, labelled `index` + 1, with its pick, samples and source.
+void write_candidate(
+    std::ostream& out, const Candidate& candidate, std::size_t index, const ReviewContext& context
+) {
+    const auto& hit = candidate.hit;
+
+    out << "{\"label\":" << index + 1 << ",\"pick\":"
+        << scene::picker_report_json({true, context.level_number, 0, hit}, true, context.game)
+        << ",\"samples\":[";
+
+    // Write the candidate's sample points.
+    for (std::size_t j = 0; j < candidate.samples.size(); ++j) {
+        const auto& point = candidate.samples[j];
+
+        out << (j ? "," : "") << std::format("[{},{}]", point[0], point[1]);
+    }
+
+    out << "],\"source\":";
+    const auto& bindings = *context.bindings;
+    const auto source = bindings.lookup.find({hit.model, hit.material});
+
+    // A hit without a known material has no texture uses.
+    if (source == bindings.lookup.end()) {
+        out << "null,\"same_level_texture_uses\":[]}";
+        return;
+    }
+
+    const auto& material = bindings.assets->sources[source->second];
+
+    source_json(out, material, context.instances[material.model]);
+    out << ",\"same_level_texture_uses\":[";
+    write_texture_uses(out, material, context);
+    out << "]}";
+}
 }  // namespace
 
 void inspect_emissive_task(
@@ -136,48 +280,14 @@ void inspect_emissive_task(
         throw std::runtime_error("Review task not found: " + std::string(task_id));
     }
 
-    const double number = (*task)["level"].number(-1);
+    ReviewContext context;
 
-    // The task's level is a whole number from 0 to 99.
-    if (number < 0 || number > 99 || std::floor(number) != number) {
-        throw std::runtime_error("Invalid review task level");
-    }
-
-    const int level_number = static_cast<int>(number);
-    renderer::Camera camera;
-
-    camera.position = camera_vector((*task)["camera"]["position"]);
-    const auto forward = renderer::normalize(camera_vector((*task)["camera"]["forward"]));
-
-    // The camera must face a real direction.
-    if (!std::isfinite(renderer::dot(forward, forward)) || renderer::dot(forward, forward) < .5f) {
-        throw std::runtime_error("Invalid review camera direction");
-    }
-
-    const scene::Vec3 up =
-        std::abs(forward[2]) > .999f ? scene::Vec3{0, 1, 0} : scene::Vec3{0, 0, 1};
-    camera.view = renderer::look_along(camera.position, forward, up);
-    // Match the NTSC review camera's nominal frustum. NDC is relative to the game picture.
-    camera.projection =
-        renderer::perspective_reversed(2 * std::atan(.488f), .630f / .488f, .05f, 2000);
-
+    context.level_number = task_level(*task);
+    const auto camera = review_camera((*task)["camera"]);
     scene::LevelData level;
-    std::string error;
-    const auto dir = levels / std::format("level_{:02}", level_number);
+    const auto dir = levels / std::format("level_{:02}", context.level_number);
 
-    // The level must load.
-    if (!scene::load_level(dir, level, error)) {
-        throw std::runtime_error(error);
-    }
-
-    const auto manifest = bake_json::document(dir / "manifest.json");
-    const std::string game = level.game + "-" + manifest["version"].string();
-
-    // The export must be the task's level and game.
-    if (level.level != level_number
-        || (!document["game"].is_null() && document["game"].string() != game)) {
-        throw std::runtime_error("Level export does not match the review task");
-    }
+    context.game = load_review_level(dir, context.level_number, document, level);
 
     // Material identities must resolve.
     if (!level.material_bindings) {
@@ -186,77 +296,22 @@ void inspect_emissive_task(
         );
     }
 
-    const auto& bindings = *level.material_bindings;
-    const auto& sources = bindings.assets->sources;
-    std::vector<int> instances(level.models.size());
-
-    // Count the visible instances of each model.
-    for (const auto& layer : level.instances) {
-        // Each instance of the layer.
-        for (const auto& instance : layer) {
-            // Lighting-only instances are not counted.
-            if (!instance.lighting_only && instance.model < instances.size()) {
-                ++instances[instance.model];
-            }
-        }
-    }
-
+    context.bindings = &*level.material_bindings;
+    context.instances = visible_instances(level);
     const auto candidates = sample_view(level, camera);
 
     out << "{\"version\":1,\"task_id\":" << coordinator_string(task_id)
         << ",\"camera\":" << bake_json::json_text((*task)["camera"])
-        << ",\"level\":" << level_number << ",\"rays\":81,\"candidates\":[";
+        << ",\"level\":" << context.level_number << ",\"rays\":81,\"candidates\":[";
 
     // Write each candidate.
     for (std::size_t i = 0; i < candidates.size(); ++i) {
-        const auto& candidate = candidates[i];
-        const auto& hit = candidate.hit;
-
         // Separate the records.
         if (i) {
             out << ',';
         }
 
-        out << "{\"label\":" << i + 1
-            << ",\"pick\":" << scene::picker_report_json({true, level_number, 0, hit}, true, game)
-            << ",\"samples\":[";
-
-        // Write the candidate's sample points.
-        for (std::size_t j = 0; j < candidate.samples.size(); ++j) {
-            const auto& point = candidate.samples[j];
-
-            out << (j ? "," : "") << std::format("[{},{}]", point[0], point[1]);
-        }
-
-        out << "],\"source\":";
-        const auto source = bindings.lookup.find({hit.model, hit.material});
-
-        // A hit without a known material has no texture uses.
-        if (source == bindings.lookup.end()) {
-            out << "null,\"same_level_texture_uses\":[]}";
-            continue;
-        }
-
-        const auto& material = sources[source->second];
-
-        source_json(out, material, instances[material.model]);
-        out << ",\"same_level_texture_uses\":[";
-        bool separator = false;
-
-        // List the other materials that share its texture.
-        for (const auto& other : sources) {
-            // Skip itself and other textures.
-            if (&other == &material || material.identity.texture_hash.empty()
-                || other.identity.texture_hash != material.identity.texture_hash) {
-                continue;
-            }
-
-            out << (separator ? "," : "");
-            source_json(out, other, instances[other.model]);
-            separator = true;
-        }
-
-        out << "]}";
+        write_candidate(out, candidates[i], i, context);
     }
 
     out << "]}\n";

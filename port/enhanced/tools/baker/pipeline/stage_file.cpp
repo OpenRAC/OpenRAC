@@ -52,7 +52,7 @@ public:
     }
 
     // Returns the one temporary path inside the exclusively owned directory.
-    const std::filesystem::path& path() const { return m_path; }
+    [[nodiscard]] const std::filesystem::path& path() const { return m_path; }
 
 private:
     std::filesystem::path m_directory;  // Created exclusively by this instance.
@@ -140,7 +140,7 @@ Result<void> write_stage_stream(
 ) {
     // Staging errors must preserve the previous published file.
     try {
-        StagedFile staged(output);
+        const StagedFile staged(output);
         std::ofstream stream(staged.path(), std::ios::binary);
 
         // A file that cannot open is an error.

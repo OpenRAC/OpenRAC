@@ -19,7 +19,7 @@ struct WetMask {
     std::vector<std::array<float, 20>> bodies;
     std::vector<float> cells;
 
-    bool contains(Float3 p) const {
+    [[nodiscard]] bool contains(Float3 p) const {
         // A point is wet when a body's cell under it is filled near its height.
         for (const auto& body : bodies) {
             const float step = body[18];
@@ -51,7 +51,7 @@ std::array<float, 20> read_body(const assets::ByteView& data, unsigned i, unsign
 
     // Read the body's 20 floats.
     for (unsigned j = 0; j < body.size(); ++j) {
-        body[j] = data.f32_at(52 + std::size_t(i) * 80 + j * 4);
+        body[j] = data.f32_at(52 + std::size_t(i) * 80 + static_cast<std::size_t>(j * 4));
 
         // Each must be finite.
         if (!std::isfinite(body[j])) {
@@ -83,7 +83,8 @@ std::function<bool(Float3)> read_wet_mask(const std::filesystem::path& level) {
     std::ifstream file(path, std::ios::binary | std::ios::ate);
 
     // The file is between 56 bytes and 160 MiB.
-    if (!file || file.tellg() < 56 || file.tellg() > 160 * 1024 * 1024) {
+    if (!file || file.tellg() < 56
+        || file.tellg() > static_cast<std::streamoff>(160 * 1024 * 1024)) {
         throw std::runtime_error("invalid gameplay water mask size");
     }
 
@@ -97,7 +98,8 @@ std::function<bool(Float3)> read_wet_mask(const std::filesystem::path& level) {
     }
 
     const assets::ByteView data(bytes);
-    const auto bodies = data.u32_at(12), cells = data.u32_at(16);
+    const auto bodies = data.u32_at(12);
+    const auto cells = data.u32_at(16);
 
     // The ORWATER1 header, version 3, with sane counts and an exact size.
     if (std::string_view(reinterpret_cast<const char*>(bytes.data()), 8) != "ORWATER1"
