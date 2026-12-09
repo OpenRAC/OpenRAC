@@ -831,6 +831,32 @@ static uint32_t save_capture(uint8_t* out, uint32_t size) {
     return RAC2_SAVE_SIZE;
 }
 
+/* The slot of the save the game in progress was loaded from or last saved to (lib/mc.c), or -1 at
+ * the title, while a level loads, or in a new game that has played fewer seconds than that save.
+ * The mods' save data (mods.cpp follow_saves) needs it, as in rac1/host/play.c. Not Save_NewGame
+ * (func_00298E08): Load Game runs it too, before it unpacks the save. The play time is read from
+ * its chunk, not through rac2_save_info, whose checksum check can fail on a save taken mid-frame
+ * and would make the game look new. */
+static int save_slot_current(void) {
+    static uint8_t now[RAC2_SAVE_SIZE];
+    int32_t level = -1;
+    if (openrac_game_save_in_use < 0 || phase(&level) == OPENRAC_GAME_PHASE_FRONT_END) {
+        return -1;
+    }
+    if (save_capture(now, sizeof now) == 0) {
+        return -1;
+    }
+    uint32_t bytes = 0;
+    /* The global section starts after the two section sizes (8 bytes). */
+    const uint8_t* at =
+        rac2_save_chunk(now + 8, RAC2_SAVE_GLOBAL_SIZE, RAC2_SAVE_CHUNK_TIME, &bytes);
+    if (at == NULL || bytes != 4) {
+        return -1;
+    }
+    const int32_t seconds = (int32_t)(rac2_save_u32(at) / RAC2_SAVE_TICKS_A_SECOND);
+    return seconds >= openrac_game_save_in_use_seconds ? openrac_game_save_in_use : -1;
+}
+
 /* The card's folder (the game forms it from the disc's serial: "B" + the region's letter + the
  * serial, then "RATCHET"), and the world a game's discs belong to. */
 static char save_folder[32];
@@ -867,6 +893,7 @@ static openrac_game_play play = {
     .save_slots = 4,
     .save_info = save_info,
     .save_check = save_check,
+    .save_slot_current = save_slot_current,
     .mobys = mobys,
     .moby_slot = moby_slot,
     .moby_at = moby_at,
