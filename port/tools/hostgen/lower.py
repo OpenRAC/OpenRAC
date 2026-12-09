@@ -73,6 +73,11 @@ _ASM_CALL = re.compile(
     + r"move\s+\$(?:4|a0)\s*,\s*%(?P<arg>\d+)" + _ASM_SEP
     + r"jalr?\s+(?:\$(?:31|ra)\s*,\s*)?%(?P<target>\d+)\s*"
     + r"(?:(?:\n|;)\s*1:\s*)?")
+# The stores and moves Unit._asm_scalar writes as C: `sb $5, 0x74($4)`, `swc1 $12, 0x70($4)`,
+# `sq $0, 0x0(%0)`; `daddu %0, %1, $0`, `move %0, %1`.
+_ASM_STORE = re.compile(r"(sb|sh|sw|sq|swc1)\s+(\$\w+|%\d+)\s*,\s*(-?(?:0x[0-9A-Fa-f]+|\d+))?\s*\(\s*(\$\w+|%\d+)\s*\)")
+_ASM_MOVE = re.compile(r"(?:daddu|addu|or)\s+%(\d+)\s*,\s*%(\d+)\s*,\s*\$(?:0|zero)|move\s+%(\d+)\s*,\s*%(\d+)")
+_ASM_STORED = {"sb": "uint8_t", "sh": "uint16_t", "sw": "uint32_t", "swc1": "float"}
 
 
 # Type names the host's standard headers (included by guest.h) define.
@@ -1355,6 +1360,9 @@ class Unit:
         call = self._asm_call(text, cons, _inner(n))
         if call is not None:
             return call
+        scalar = self._asm_scalar(n, text, cons)
+        if scalar is not None:
+            return scalar
         lowered = self._vu0_asm(n, text, cons)
         if lowered is not None:
             return lowered
@@ -1506,6 +1514,90 @@ class Unit:
             call = f"if (openrac_asm_fn_ != 0u) {call}"
         return (f"GBARRIER(); {{ const gaddr openrac_asm_fn_ = {operands[target]}; "
                 f"const gaddr openrac_asm_a0_ = {operands[arg]}; {call} }} GBARRIER();")
+
+    def _asm_scalar(self, n: dict, text: str, cons: dict) -> str | None:
+        """An asm statement of stores and register moves only, each instruction as its C. Up Your
+        Arsenal's front end writes some with it: func_003BA4E0 stores its arguments
+        (`sb $5, 0x74($4)`, `swc1 $12, 0x70($4)`), func_003A8220 clears a quadword
+        (`sq $0, 0x0(%0)`) and func_003AAB68 copies its pointer argument (`daddu %0, %1, $0`). As a
+        barrier none of it ran. A store's value and base are an input operand, $0, or, in the
+        function's first statement, the register an argument arrives in ($4-$11, $f12-$f19); sq
+        stores only $0. A move is `daddu`, `addu` or `or` with $0, or `move`, from an input operand
+        to an output. None when an instruction is anything else: the statement stays a barrier,
+        reported, as before."""
+        fn = self.fn
+        lines = [w.strip() for w in text.replace(";", "\n").split("\n") if w.strip()]
+        if fn is None or not lines:
+            return None
+        kids = _inner(n)
+        outs, ins = list(cons.get("out") or ()), list(cons.get("in") or ())
+        if len(kids) != len(outs) + len(ins):
+            return None
+        first = next(iter(_inner(fn.body_node or {})), None)
+        leading = first is not None and first.get("id") == n.get("id")
+        values: dict[int, str] = {}  # input operand -> its value, read once before the instructions
+
+        def operand(token: str, float_value: bool = False) -> str | None:
+            k = int(token[1:])
+            if k < len(outs) or k >= len(kids) or ins[k - len(outs)].strip() not in (("f",) if float_value else ("r", "d")):
+                return None
+            if k not in values:
+                kind = "float" if float_value else "uint64_t"
+                values[k] = f"const {kind} openrac_asm_in{k}_ = ({kind})({self.rv(kids[k])});"
+            return f"openrac_asm_in{k}_"
+
+        def gpr(token: str) -> str | None:
+            if token.startswith("%"):
+                return operand(token)
+            name = {"zero": "0", "a0": "4", "a1": "5", "a2": "6", "a3": "7"}.get(token[1:], token[1:])
+            if not name.isdigit():
+                return None
+            r = int(name)
+            if r == 0:
+                return "0"
+            at = r - 4
+            if not leading or not 0 <= at < len(fn.int_params) or fn.int_params[at] in fn.record_params:
+                return None
+            return f"({fn.int_params[at]})"
+
+        def fpr(token: str) -> str | None:
+            if token.startswith("%"):
+                return operand(token, float_value=True)
+            m = re.fullmatch(r"\$f?(\d+)", token)
+            at = int(m.group(1)) - 12 if m else -1
+            if not leading or not 0 <= at < 8 or at >= len(fn.float_params):
+                return None
+            return f"({fn.float_params[at]})"
+
+        body = []
+        for line in lines:
+            store, move = _ASM_STORE.fullmatch(line), _ASM_MOVE.fullmatch(line)
+            if store:
+                op, value_token, offset, base_token = store.groups()
+                base = gpr(base_token)
+                value = fpr(value_token) if op == "swc1" else gpr(value_token)
+                if base is None or value is None or (op == "sq" and value != "0"):
+                    return None
+                try:
+                    displacement = int(offset or "0", 0)
+                except ValueError:
+                    return None
+                at = f"(gaddr)((gaddr){base} + (gaddr)({displacement}))"
+                if op == "sq":
+                    body.append(f"memset(G({at}), 0, 16);")
+                else:
+                    stored = _ASM_STORED[op]
+                    body.append(f"GREF({stored}, {at}) = ({stored}){value};")
+            elif move:
+                dst, src = (int(move.group(1)), int(move.group(2))) if move.group(1) else (int(move.group(3)), int(move.group(4)))
+                if dst >= len(outs) or not outs[dst].strip().startswith("=") or "r" not in outs[dst]:
+                    return None
+                if not len(outs) <= src < len(kids) or ins[src - len(outs)].strip() not in ("r", "d"):
+                    return None
+                body.append(f"({self.lv(kids[dst]).text} = {self.convert(kids[src], self.ty(kids[dst]))});")
+            else:
+                return None
+        return " ".join(["GBARRIER(); {", *values.values(), *body, "} GBARRIER();"])
 
     def _asm_tied(self, cons: dict, outs: list, ins: list, skip: int = -1) -> list[str]:
         """Each register output of an asm statement (but SKIP) takes the input tied to it; one tied to
