@@ -15,7 +15,8 @@ namespace openrac::lighting::bake_detail {
 struct SpatialPlacement {
     SpatialWatershed field;  // The spatial watershed.
     // GI grids, and reflection boxes.
-    SpatialVolumePlan gi, reflection;
+    SpatialVolumePlan gi;
+    SpatialVolumePlan reflection;
     float air_height = 0;      // Air reach above the floors.
     bool gi_rejected = false;  // True when the GI fit broke a limit.
 };

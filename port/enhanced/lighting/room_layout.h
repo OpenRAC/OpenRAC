@@ -19,8 +19,10 @@ enum class RoomLinkKind {
 
 // A gameplay connection; airborne portions never become artificial solid-floor coverage.
 struct RoomLink {
-    unsigned from = 0, to = 0;  // Indices into medial_points.
-    float apex = 0;             // Highest point of the collision-checked trajectory, in world Z.
+    // Indices into medial_points.
+    unsigned from = 0;
+    unsigned to = 0;
+    float apex = 0;  // Highest point of the collision-checked trajectory, in world Z.
     RoomLinkKind kind = RoomLinkKind::Jump;  // How the player crosses it.
 };
 

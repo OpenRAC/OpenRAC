@@ -38,7 +38,6 @@ port/enhanced/lighting/bake_math.h	port/enhanced/tools/water/water_source_strips
 port/enhanced/lighting/bake_math.h	port/renderer/math.h	57b087c646f3a465f007a281
 port/enhanced/lighting/bake_math.h	port/scene/mesh_winding.cpp	61b1b2e80d0c15be400bf7c5
 port/enhanced/lighting/environment.cpp	port/enhanced/viewer/environment_overlay.cpp	720d1895b7bf02d00eb67cc6
-port/enhanced/lighting/environment_filter.cpp	port/enhanced/lighting/environment_filter.cpp	e989416c2c411584a9d81fa4
 port/enhanced/lighting/environment_filter.cpp	port/enhanced/lighting/environment_surface_coverage.cpp	e7193e692268b30016b8df22
 port/enhanced/lighting/environment_filter.cpp	port/enhanced/lighting/interior_inference_internal.h	61b1b2e80d0c15be400bf7c5
 port/enhanced/lighting/environment_filter.cpp	port/enhanced/tools/water/water_source_strips.cpp	102b213d2c7ea2444b7d78a9

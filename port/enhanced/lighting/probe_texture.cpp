@@ -30,6 +30,7 @@ unsigned probe_texture_block(ProbeTextureFormat format) {
             return 4;
         case ProbeTextureFormat::Astc8x8:
             return 8;
+        case ProbeTextureFormat::Automatic:
         default:
             throw std::runtime_error("invalid probe texture format");
     }
@@ -238,6 +239,7 @@ public:
         std::span<Float3> output
     ) {
         m_rgba.resize(std::size_t(width) * height);
+        // NOLINTNEXTLINE(misc-const-correctness): astcenc_image's slices are a mutable void**
         void* slices[]{m_rgba.data()};
         astcenc_image image{width, height, 1, ASTCENC_TYPE_F32, slices};
         const astcenc_swizzle swizzle{ASTCENC_SWZ_R, ASTCENC_SWZ_G, ASTCENC_SWZ_B, ASTCENC_SWZ_1};
@@ -271,7 +273,7 @@ void validate_colours(std::span<const Float3> colours) {
     // Check each colour.
     for (const auto& colour : colours) {
         // Each channel.
-        for (float channel : colour) {
+        for (const float channel : colour) {
             // Nonfinite or negative irradiance cannot participate in filtering.
             if (!std::isfinite(channel) || channel < 0) {
                 throw std::runtime_error("nonfinite compressed probe colour");

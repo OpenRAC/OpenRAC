@@ -14,7 +14,8 @@ using Block = std::array<std::uint8_t, 16>;
 
 // Maps each gutter texel to the interior texel it must match after compression.
 inline unsigned gutter_source(unsigned p) {
-    unsigned x = p % 8, y = p / 8;
+    unsigned x = p % 8;
+    unsigned y = p / 8;
 
     // Corners copy the far interior corner.
     if ((x == 0 || x == 7) && (y == 0 || y == 7)) {

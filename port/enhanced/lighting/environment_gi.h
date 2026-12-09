@@ -102,7 +102,8 @@ private:
     // Each volume contributes its stable ID to the bins intersecting its nominal bounds.
     void index_volume(unsigned id) {
         const auto& grid = m_volumes[id].grid;
-        Float3 minimum = grid.origin, maximum = grid.origin;
+        Float3 minimum = grid.origin;
+        Float3 maximum = grid.origin;
 
         // Each corner of the grid.
         for (unsigned corner = 0; corner < 8; ++corner) {

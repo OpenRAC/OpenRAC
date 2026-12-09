@@ -15,7 +15,8 @@ namespace openrac::enhanced {
 // Offset and direction use the selected object/bone's local axes; range is in game/world units.
 struct AttachedLight {
     // Name shown in the editor, and the bone it follows; empty for the object itself.
-    std::string name = "Light", bone;
+    std::string name = "Light";
+    std::string bone;
     LocalLight light;     // The light in local space.
     bool enabled = true;  // False to keep it but not draw it.
     bool operator==(const AttachedLight&) const = default;
@@ -86,7 +87,8 @@ private:
     // Deduplicate persistent profile errors.
     void report_error(std::string error);
     // Game of the level, and the last error reported.
-    std::string m_game, m_error;
+    std::string m_game;
+    std::string m_error;
     // Bindings per layer and model.
     std::array<std::map<unsigned, Binding>, scene::kLayerCount> m_bindings;
     // Instances of the frame per layer.
@@ -99,6 +101,7 @@ private:
         m_models;                        // Name and bones per layer and model.
     std::vector<LocalLight> m_resolved;  // World-space lights of the frame.
     // Catalogue revision bound, and frame last resolved.
-    std::uint64_t m_revision = ~std::uint64_t{0}, m_frame = ~std::uint64_t{0};
+    std::uint64_t m_revision = ~std::uint64_t{0};
+    std::uint64_t m_frame = ~std::uint64_t{0};
 };
 }  // namespace openrac::enhanced
