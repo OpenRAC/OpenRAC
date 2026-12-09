@@ -1268,6 +1268,8 @@ endif()
 
 openrac_add_test(bake_liquids SOURCES enhanced/tests/bake_liquids_test.cpp LIBS openrac_probe_scene)
 set_property(TEST bake_liquids APPEND PROPERTY LABELS baker)
+openrac_add_test(baker_tool_pin SOURCES enhanced/tests/tools/baker_pin.cpp LIBS openrac_probe_scene)
+set_property(TEST baker_tool_pin APPEND PROPERTY LABELS baker)
 
 include(Fsr3)
 
