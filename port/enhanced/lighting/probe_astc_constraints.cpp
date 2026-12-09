@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Integer null-space search for paired ASTC weight interpolation.
+
 #include "enhanced/lighting/probe_astc_constraints.h"
 
 #include <algorithm>
@@ -20,16 +21,20 @@ using Equation = AstcWeightMove;
 std::vector<Equation> seam_equations(const decimation_info& di) {
     std::vector<Equation> equations;
 
+    // Each gutter texel must equal its source.
     for (unsigned p = 0; p < 64; p++) {
+        // Only gutter texels.
         if (gutter_source(p) != p) {
             Equation row{};
 
+            // Add the texel's weights.
             for (unsigned i = 0; i < di.texel_weight_count[p]; i++) {
                 row[di.texel_weights_tr[i][p]] += di.texel_weight_contribs_int_tr[i][p];
             }
 
             const auto q = gutter_source(p);
 
+            // Subtract the source's weights.
             for (unsigned i = 0; i < di.texel_weight_count[q]; i++) {
                 row[di.texel_weights_tr[i][q]] -= di.texel_weight_contribs_int_tr[i][q];
             }
@@ -47,6 +52,7 @@ using Matrix = std::vector<std::array<double, 64>>;
 bool pivot_column(Matrix& matrix, unsigned column, unsigned row, unsigned width) {
     unsigned best = row;
 
+    // Find the largest pivot below.
     for (unsigned candidate = row + 1; candidate < matrix.size(); ++candidate) {
         // Use the largest pivot to limit elimination error.
         if (std::abs(matrix[candidate][column]) > std::abs(matrix[best][column])) {
@@ -62,15 +68,18 @@ bool pivot_column(Matrix& matrix, unsigned column, unsigned row, unsigned width)
     std::swap(matrix[row], matrix[best]);
     const double divisor = matrix[row][column];
 
+    // Normalise the pivot row.
     for (unsigned j = column; j < width; ++j) {
         matrix[row][j] /= divisor;
     }
 
+    // Clear the column in the other rows.
     for (unsigned other = 0; other < matrix.size(); ++other) {
         // The pivot row is already normalized.
         if (other != row) {
             const double scale = matrix[other][column];
 
+            // Subtract the scaled pivot row.
             for (unsigned j = column; j < width; ++j) {
                 matrix[other][j] -= scale * matrix[row][j];
             }
@@ -82,6 +91,7 @@ bool pivot_column(Matrix& matrix, unsigned column, unsigned row, unsigned width)
 
 // Each integral basis vector must satisfy the original integer equations exactly.
 bool valid_move(const Equation& action, const std::vector<Equation>& equations) {
+    // The move must keep every equation.
     for (const auto& row : equations) {
         const int sum = std::inner_product(row.begin(), row.end(), action.begin(), 0);
 
@@ -100,10 +110,12 @@ bool valid_move(const Equation& action, const std::vector<Equation>& equations) 
 std::optional<Equation> integer_move(
     const std::array<double, 64>& basis, const std::vector<Equation>& equations, unsigned width
 ) {
+    // Scale until the move is whole.
     for (int scale = 1; scale <= 4096; ++scale) {
         Equation action{};
         bool integer = true;
 
+        // Each column.
         for (unsigned column = 0; column < width; ++column) {
             const double value = basis[column] * scale;
 
@@ -118,10 +130,12 @@ std::optional<Equation> integer_move(
 
         int divisor = 0;
 
+        // The greatest common divisor.
         for (auto value : action) {
             divisor = std::gcd(divisor, value);
         }
 
+        // Divide it out.
         for (auto& value : action) {
             value /= divisor;
         }
@@ -151,12 +165,14 @@ const std::vector<AstcWeightMove>& AstcInterpolation::moves(const decimation_inf
     const auto equations = seam_equations(di);
     Matrix matrix(equations.size());
 
+    // Copy the equations.
     for (unsigned row = 0; row < matrix.size(); ++row) {
         std::copy(equations[row].begin(), equations[row].end(), matrix[row].begin());
     }
 
     std::vector<unsigned> pivots;
 
+    // Reduce each column.
     for (unsigned column = 0; column < di.weight_count && pivots.size() < matrix.size(); ++column) {
         // Only independent equations advance the pivot row.
         if (pivot_column(matrix, column, static_cast<unsigned>(pivots.size()), di.weight_count)) {
@@ -166,6 +182,7 @@ const std::vector<AstcWeightMove>& AstcInterpolation::moves(const decimation_inf
 
     std::vector<AstcWeightMove> moves;
 
+    // Each free column gives a basis vector.
     for (unsigned free = 0; free < di.weight_count; ++free) {
         // Pivot columns are dependent variables, not basis generators.
         if (std::find(pivots.begin(), pivots.end(), free) != pivots.end()) {
@@ -176,6 +193,7 @@ const std::vector<AstcWeightMove>& AstcInterpolation::moves(const decimation_inf
 
         basis[free] = 1;
 
+        // Its dependent values.
         for (unsigned row = 0; row < pivots.size(); ++row) {
             basis[pivots[row]] = -matrix[row][free];
         }

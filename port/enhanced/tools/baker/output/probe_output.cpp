@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Probe output writes and readback checks, with diagnostics buffered until ordered retirement.
+
 #include "enhanced/tools/baker/output/probe_output.h"
 
 #include <algorithm>

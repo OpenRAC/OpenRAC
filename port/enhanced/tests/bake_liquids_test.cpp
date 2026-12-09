@@ -1,4 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 the OpenRAC contributors
+//
+// Tests the liquid surfaces the baker reads for Going Commando and Up Your Arsenal, on small made-
+// up overlay tables.
+
 #include <chrono>
 #include <cmath>
 #include <cstring>
@@ -17,6 +22,7 @@ using Bytes = std::vector<std::uint8_t>;
 
 template <class T>
 void put(Bytes& out, std::size_t at, T value) {
+    // Grow the buffer when needed.
     if (out.size() < at + sizeof(T)) {
         out.resize(at + sizeof(T));
     }
@@ -55,9 +61,11 @@ void rac2_surfaces() {
     CHECK(triangles.size() == 98);
     float max_x = 0;
 
+    // Check each triangle.
     for (const auto& triangle : triangles) {
         CHECK((triangle.diffuse == lighting::Float3{}) && triangle.emission_vertex_colour);
 
+        // Each corner.
         for (unsigned i = 0; i < 3; ++i) {
             CHECK(triangle.vertices[i][2] == 5);
             CHECK((triangle.emission_colours[i] == lighting::Float3{0.6f, 0.4f, 0}));
@@ -69,6 +77,7 @@ void rac2_surfaces() {
     CHECK(json::parse(R"({"version":2,"surfaces":[]})", root, error));
     bool refused = false;
 
+    // A bad liquid must throw.
     try {
         (void)lighting::rac2_liquid_triangles(root);
     } catch (const std::exception&) {
@@ -99,9 +108,11 @@ void rac3_strips() {
 
     CHECK(triangles.size() == 3);
 
+    // Check each triangle.
     for (const auto& triangle : triangles) {
         CHECK((triangle.diffuse == lighting::Float3{}) && triangle.emission_vertex_colour);
 
+        // Each corner.
         for (unsigned i = 0; i < 3; ++i) {
             CHECK(triangle.vertices[i][2] == 5);
             CHECK((triangle.emission_colours[i] == lighting::Float3{0.75f, 0.375f, 0}));
@@ -118,6 +129,7 @@ void rac3_strips() {
     );
     bool refused = false;
 
+    // A bad liquid must throw.
     try {
         (void)lighting::rac3_liquid_triangles(root);
     } catch (const std::exception&) {
@@ -145,12 +157,14 @@ int main() {
     put(record, 0x3e, std::uint8_t(16));
     std::vector<std::uint16_t> strip;
 
+    // Each row.
     for (unsigned row = 0; row < 7; ++row) {
         if (row) {
             strip.push_back(strip.back());
             strip.push_back(std::uint16_t(row * 64));
         }
 
+        // Each column.
         for (unsigned col = 0; col < 8; ++col) {
             strip.push_back(std::uint16_t((row * 8 + col) * 8));
             strip.push_back(std::uint16_t(((row + 1) * 8 + col) * 8));
@@ -159,6 +173,7 @@ int main() {
 
     CHECK(strip.size() == 124);
 
+    // Write the order.
     for (unsigned k = 0; k < strip.size(); ++k) {
         put(order, k * 2, strip[k]);
         put(colours, 16 + k * 4, 0x00204080u);
@@ -171,6 +186,7 @@ int main() {
     put(index, 0x5c, 0x100u);
     put(index, 0x68, 0u);
 
+    // Set the index entries of frames 44 to 59.
     for (unsigned frame = 44; frame < 60; ++frame) {
         put(index, 0x100 + frame * 16, 0u);
         put(index, 0x104 + frame * 16, 1024u);
@@ -185,10 +201,12 @@ int main() {
     CHECK(triangles.size() == 98);
     float max_x = 0, max_y = 0;
 
+    // Check each triangle.
     for (const auto& triangle : triangles) {
         CHECK((triangle.diffuse == lighting::Float3{}));
         CHECK(triangle.emission_vertex_colour);
 
+        // Each corner.
         for (unsigned i = 0; i < 3; ++i) {
             const auto& p = triangle.vertices[i];
 
@@ -218,6 +236,7 @@ int main() {
     animated_core.resize(9216);  // second texture is black
     auto animated_index = index;
 
+    // Change the index entries of frames 52 to 59.
     for (unsigned frame = 52; frame < 60; ++frame) {
         put(animated_index, 0x104 + frame * 16, 5120u);
     }
@@ -229,6 +248,7 @@ int main() {
     const auto rejects = [&](const Bytes& o, const Bytes& c) {
         bool rejected = false;
 
+        // A bad liquid must throw.
         try {
             (void)lighting::gaspar_liquid_triangles(o, index, c);
         } catch (const std::exception&) {
@@ -298,6 +318,7 @@ int main() {
     CHECK(lighting::export_probe_scene(level, 0, {}, false).scene_hash != identity.scene_hash);
     bool invalid_source = false;
 
+    // A bad export must throw.
     try {
         (void)lighting::export_probe_scene(level, 0, {});
     } catch (const std::exception&) {
@@ -317,6 +338,7 @@ int main() {
     level.bake_surfaces.push_back(instance);
     CHECK(lighting::export_probe_scene(level, 0, {}).automatic_liquid_triangles == 0);
 
+    // Remove each input.
     for (const auto* name : {"overlay.bin", "core_index.bin", "core_data.bin"}) {
         fs::remove(root / "bake-inputs" / name);
     }

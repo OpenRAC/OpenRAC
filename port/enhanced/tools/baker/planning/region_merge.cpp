@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Stable heap merging with exact union and float-allocation coverage guards.
+
 #include <algorithm>
 #include <cmath>
 #include <functional>

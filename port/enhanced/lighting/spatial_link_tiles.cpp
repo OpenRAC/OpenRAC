@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
+// The spatial links' tiled storage (spatial_link_tiles.h): link records in a scratch file mapped a
+// window at a time, with a small cache.
+
 #include "enhanced/lighting/spatial_link_tiles.h"
 
 #include <atomic>
@@ -40,17 +44,21 @@ bool reserve_scratch_file(std::FILE* file) {
 #if defined(__linux__) && !defined(__ANDROID__)
     const int error = posix_fallocate(fileno(file), 0, kSegmentBytes);
 
+    // A successful reservation is enough.
     if (error == 0) {
         return true;
     }
 
+    // Only unsupported reservation falls back to writing zeros.
     if (error != EOPNOTSUPP && error != ENOSYS && error != EINVAL) {
         return false;
     }
 #endif
     const std::array<char, 64 * 1024> zeros{};
 
+    // Write the segment in blocks.
     for (unsigned offset = 0; offset < kSegmentBytes; offset += zeros.size()) {
+        // A short write fails.
         if (std::fwrite(zeros.data(), 1, zeros.size(), file) != zeros.size()) {
             return false;
         }
@@ -80,15 +88,18 @@ public:
             nullptr
         );
 
+        // Map the file when it opened.
         if (m_file != INVALID_HANDLE_VALUE) {
             m_mapping =
                 CreateFileMappingW(m_file, nullptr, PAGE_READWRITE, 0, kSegmentBytes, nullptr);
 
+            // A failed mapping closes the file.
             if (!m_mapping) {
                 CloseHandle(m_file);
             }
         }
 
+        // No mapping is an error.
         if (!m_mapping) {
             throw std::runtime_error("cannot allocate watershed tile scratch storage");
         }
@@ -97,6 +108,7 @@ public:
 
         // Reserve backing space before exposing pages to avoid a fault on a full disk.
         if (!m_file || !reserve_scratch_file(m_file)) {
+            // Close the file.
             if (m_file) {
                 std::fclose(m_file);
             }
@@ -124,6 +136,7 @@ public:
         auto* view =
             static_cast<char*>(MapViewOfFile(m_mapping, FILE_MAP_WRITE, 0, offset, kWindowBytes));
 
+        // A mapped view is returned.
         if (view) {
             return view;
         }
@@ -131,6 +144,7 @@ public:
         void* view =
             mmap(nullptr, kWindowBytes, PROT_READ | PROT_WRITE, MAP_SHARED, fileno(m_file), offset);
 
+        // A mapped view is returned.
         if (view != MAP_FAILED) {
             return static_cast<char*>(view);
         }
@@ -184,8 +198,11 @@ struct TiledSpatialLinks::Storage {
           cache(cache_bytes / (ways * kWindowBytes)) {}
 
     ~Storage() {
+        // Unmap each cached window.
         for (const auto& set : cache) {
+            // Each window.
             for (const auto& window : set.windows) {
+                // Only mapped ones.
                 if (window.view) {
                     ScratchMapping::unmap(window.view);
                 }
@@ -194,6 +211,7 @@ struct TiledSpatialLinks::Storage {
     }
 
     unsigned allocate_page() {
+        // A new segment every few windows.
         if (page_count % (kPagesPerWindow * kWindowsPerSegment) == 0) {
             segments.push_back(std::make_unique<ScratchMapping>());
         }
@@ -210,7 +228,9 @@ struct TiledSpatialLinks::Storage {
         const auto window = page / kPagesPerWindow;
         const auto& set = cache_set(page);
 
+        // Look for the window in its set.
         for (unsigned i = 0; i < ways; ++i) {
+            // A cached window gives the page.
             if (set.windows[i].id == window) {
                 return set.windows[i].view + (page % kPagesPerWindow) * kPageBytes;
             }
@@ -220,6 +240,7 @@ struct TiledSpatialLinks::Storage {
     }
 
     char* load_page(unsigned page) const {
+        // Reuse a cached page.
         if (auto* cached = find_page(page)) {
             return cached;
         }
@@ -228,6 +249,7 @@ struct TiledSpatialLinks::Storage {
         auto& set = cache_set(page);
         auto& entry = set.windows[set.next];
 
+        // Unmap the evicted window.
         if (entry.view) {
             ScratchMapping::unmap(entry.view);
             entry = {};
@@ -244,6 +266,7 @@ struct TiledSpatialLinks::Storage {
     int coordinate(float value) const {
         const double coordinate = std::floor(double(value) / tile_size);
 
+        // Tile coordinates must fit an int.
         if (!std::isfinite(coordinate) || coordinate < std::numeric_limits<int>::min()
             || coordinate > std::numeric_limits<int>::max()) {
             throw std::runtime_error("spatial watershed tile coordinate out of bounds");
@@ -271,6 +294,7 @@ void TiledSpatialLinks::append(SpatialLink link, Float3 source) {
     // The source tile owns the link even when its other endpoint lies across a seam.
     auto& tile = storage.tiles[{storage.coordinate(source[0]), storage.coordinate(source[1])}];
 
+    // A full tile takes a new page.
     if (tile.next == Storage::links_per_page) {
         tile.page = storage.allocate_page();
         tile.next = 0;
@@ -278,12 +302,14 @@ void TiledSpatialLinks::append(SpatialLink link, Float3 source) {
 
     const auto index_slot = storage.count % Storage::locations_per_page;
 
+    // A new index slot adds an index page.
     if (!index_slot) {
         storage.index_pages.push_back(
             std::make_unique_for_overwrite<unsigned[]>(Storage::locations_per_page)
         );
     }
 
+    // The page index must not overflow.
     if (tile.page > (std::numeric_limits<unsigned>::max() - tile.next) / Storage::links_per_page) {
         throw std::runtime_error("watershed tile scratch index is too large");
     }
@@ -315,6 +341,7 @@ SpatialLink TiledSpatialLinks::link(unsigned index) const {
     {
         std::shared_lock lock(mutex);
 
+        // A cached page is read in place.
         if (const auto* cached = storage.find_page(page)) {
             return read_edge(cached);
         }

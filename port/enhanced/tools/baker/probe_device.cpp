@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Uses local Vulkan dispatch so detection cannot replace a renderer's live function pointers.
+
 #include "enhanced/tools/baker/probe_device.h"
 
 #include <algorithm>
@@ -38,10 +39,12 @@ struct DeviceQuery {
 
     // The instance must be destroyed before its loader is unloaded.
     ~DeviceQuery() {
+        // Destroy the instance.
         if (instance && destroy) {
             destroy(instance, nullptr);
         }
 
+        // Unload the loader.
         if (library) {
             SDL_UnloadObject(library);
         }
@@ -81,6 +84,7 @@ std::vector<std::string> loader_paths() {
         paths.push_back(*sdk + "/lib/libvulkan.1.dylib");
     }
 
+    // The Vulkan and MoltenVK loaders in each folder.
     for (const auto* folder : {"/opt/homebrew/lib/", "/usr/local/lib/", ""}) {
         paths.push_back(std::string(folder) + "libvulkan.1.dylib");
         paths.push_back(std::string(folder) + "libMoltenVK.dylib");
@@ -104,6 +108,7 @@ bool open_loader(DeviceQuery& query) {
         return true;
     }
 
+    // Try each loader.
     for (const auto& path : loader_paths()) {
         query.library = SDL_LoadObject(path.c_str());
 
@@ -130,6 +135,7 @@ bool open_loader(DeviceQuery& query) {
 
 // Match the runtime's discrete, integrated, other and software adapter preference.
 int adapter_priority(VkPhysicalDeviceType type) {
+    // Discrete GPUs first, then integrated, then other types, and CPUs last.
     switch (type) {
         case VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU:
             return 4;
@@ -208,6 +214,7 @@ VkPhysicalDevice choose_device(const DeviceQuery& query) {
     VkPhysicalDevice selected = VK_NULL_HANDLE;
     int best = 0;
 
+    // Keep the device with the best score.
     for (auto device : devices) {
         const int score = device_score(query, device);
 
@@ -275,10 +282,12 @@ ProbeTextureFormat device_format(const DeviceQuery& query, VkPhysicalDevice devi
         return (properties.optimalTilingFeatures & kRequired) == kRequired;
     };
 
+    // BC6H when supported.
     if (supported.features.textureCompressionBC && usable(VK_FORMAT_BC6H_UFLOAT_BLOCK)) {
         return ProbeTextureFormat::Bc6h;
     }
 
+    // Then ASTC HDR.
     if (hdr.textureCompressionASTC_HDR && usable(VK_FORMAT_ASTC_8x8_SFLOAT_BLOCK)) {
         return ProbeTextureFormat::Astc8x8;
     }
@@ -292,6 +301,7 @@ ProbeTextureFormat detect_probe_texture_format() {
 #if OPENRAC_VULKAN
     DeviceQuery query;
 
+    // Without a loader the fallback format is used.
     if (!open_loader(query)) {
         return ProbeTextureFormat::R11G11B10;
     }
@@ -314,6 +324,7 @@ ProbeTextureFormat detect_probe_texture_format() {
         info.ppEnabledExtensionNames = &portability;
     }
 
+    // Without an instance the fallback format is used.
     if (!create || create(&info, nullptr, &query.instance) != VK_SUCCESS) {
         return ProbeTextureFormat::R11G11B10;
     }
@@ -321,6 +332,7 @@ ProbeTextureFormat detect_probe_texture_format() {
     query.destroy = query.function<PFN_vkDestroyInstance>("vkDestroyInstance");
     const auto device = choose_device(query);
 
+    // Ask the chosen device.
     if (device) {
         return device_format(query, device);
     }

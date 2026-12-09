@@ -1,4 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 the OpenRAC contributors
+//
+// Tests the early lighting pass on a GL context: its upsampling, its edges and its cloud shadows,
+// against values worked out in the test.
+
 #include <algorithm>
 #include <cmath>
 #include <numbers>
@@ -152,9 +157,11 @@ void main() {
 void set_directional_irradiance(lighting::ProbeVolume& volume) {
     const auto& grid = volume.grid;
 
+    // Fill each probe.
     for (std::size_t i = 0; i < volume.probes.size(); ++i) {
         // Directional irradiance exposes a regression to depth-derived flat normals.
         for (unsigned y = 0; y < grid.map_resolution; ++y) {
+            // Each texel.
             for (unsigned x = 0; x < grid.map_resolution; ++x) {
                 const auto n = lighting::oct_decode(
                     {(static_cast<float>(x) + .5f) / static_cast<float>(grid.map_resolution),
@@ -187,6 +194,7 @@ void check() {
     source += fragment_main;
     CHECK(sample.build("early lighting fixture sample", vertex, source, error));
 
+    // Report a build error.
     if (!error.empty()) {
         std::fprintf(stderr, "%s\n", error.c_str());
     }
@@ -199,6 +207,7 @@ void check() {
     grid.dimensions = {3, 3, 4};
     auto volume = lighting::ProbeVolume::allocate(grid);
 
+    // Mark every probe valid.
     for (auto& p : volume.probes) {
         p.valid = true;
     }
@@ -206,6 +215,7 @@ void check() {
     set_directional_irradiance(volume);
     lighting::update_probe_gutters(volume);
 
+    // Set every moment far.
     for (auto& m : volume.distance_moments) {
         m = {1024, 1024 * 1024};
     }
@@ -302,6 +312,7 @@ void check() {
         );
         glUniform1i(shader.uniform("ship_fill_shadow_enabled"), fill_mode == 2 ? 1 : 0);
 
+        // Fill modes bind the third cascade matrix.
         if (fill_mode != 0) {
             glUniformMatrix4fv(shader.uniform("sun_shadow_matrix[2]"), 1, GL_FALSE, matrix.data());
             glUniformMatrix4fv(shader.uniform("sun_shadow_matrix[3]"), 1, GL_FALSE, matrix.data());
@@ -313,6 +324,7 @@ void check() {
         }
     };
 
+    // Two sizes.
     for (const auto size : {std::array{37, 23}, std::array{19, 17}}) {
         const auto [width, height] = size;
         input.camera.projection = renderer::perspective_reversed(
@@ -324,7 +336,9 @@ void check() {
 
         state.target.normal_texture = depth.colour_texture();
 
+        // Each fixture.
         for (int fixture = 0; fixture < 8; ++fixture) {
+            // Without and with shadows.
             for (bool shadows : {false, true}) {
                 // Tilted fixtures isolate GI; the original fixtures retain shadow-edge equivalence checks.
                 if (fixture >= 5 && shadows) {
@@ -413,16 +427,19 @@ void check() {
 
                 unsigned differences = 0;
 
+                // Compare each byte, except in fixture 4.
                 for (std::size_t i = 0; fixture != 4 && i < actual.size(); ++i) {
                     const auto x = i / 4 % width;
                     const bool uncovered = (fixture == 2 && x < 18) || (fixture == 3 && x == 18);
 
+                    // Uncovered colour bytes may differ.
                     if (uncovered && i % 4 != 3) {
                         // A correct cache deliberately supplies ambient where full probe sampling
                         // returns no irradiance. Keep the shadow comparison below.
                         CHECK(reference[i] == 0 && actual[i] > 0);
                     } else if (std::abs(int(actual[i]) - int(reference[i]))
                                > (i % 4 == 3 ? 1 : 6)) {
+                        // Print the first few differences.
                         if (differences < 4) {
                             std::fprintf(
                                 stderr,
@@ -439,6 +456,7 @@ void check() {
                     }
                 }
 
+                // Report any difference.
                 if (differences) {
                     std::fprintf(
                         stderr,
@@ -453,6 +471,7 @@ void check() {
 
                 CHECK(differences == 0);
 
+                // Fixture 0 checks the cached draw.
                 if (fixture == 0) {
                     const auto draw_cached = [&] {
                         render_cache();
@@ -465,12 +484,14 @@ void check() {
                     input.cloud_shadows.minimum = input.cloud_shadows.maximum = .5f;
                     const auto cloudy = draw_cached();
 
+                    // Each byte.
                     for (std::size_t i = 0; i < actual.size(); ++i) {
                         const float expected = actual[i] * (i % 4 == 3 ? .55f : 1.f);
 
                         CHECK(std::abs(float(cloudy[i]) - expected) <= 1);
                     }
 
+                    // Shadow runs cover half the shadow map.
                     if (shadows) {
                         // Cover half the shadow map to produce fractional visibility under PCF.
                         glBindFramebuffer(GL_FRAMEBUFFER, shadow.id());
@@ -485,6 +506,7 @@ void check() {
                         const auto alpha = std::size_t(height - 1) * width * 4 + 3;
                         int soft_visibility = 0;
 
+                        // Each filter.
                         for (auto filter :
                              {renderer::ShadowFilter::Soft, renderer::ShadowFilter::Fast}) {
                             input.shadow_filter = filter;
@@ -499,6 +521,7 @@ void check() {
                             CHECK(std::abs(float(full_penumbra[alpha]) - .55f * unclouded) <= 1);
                             CHECK(std::abs(int(penumbra[alpha]) - int(full_penumbra[alpha])) <= 1);
 
+                            // The soft filter keeps its visibility.
                             if (filter == renderer::ShadowFilter::Soft) {
                                 soft_visibility = unclouded;
                             } else {
@@ -513,10 +536,12 @@ void check() {
                         glClear(GL_DEPTH_BUFFER_BIT);
                     }
 
+                    // Without shadows, check cloud cover.
                     if (!shadows) {
                         // Full and partial cloud cover both retain the cascade floor.
                         const auto edge = draw(false, false, 0, false, false, true);
 
+                        // Five cover levels.
                         for (std::size_t x = 0; x <= 4; ++x) {
                             const float visible = float(x) / 4.f;
 
@@ -550,7 +575,9 @@ void check() {
                         CHECK(std::abs(int(first_phase[alpha]) - int(first_full[alpha])) <= 1);
                         CHECK(std::abs(int(later_phase[alpha]) - int(later_full[alpha])) <= 1);
 
+                        // Each byte.
                         for (std::size_t i = 0; i < actual.size(); ++i) {
+                            // Colour bytes match across phases.
                             if (i % 4 != 3) {
                                 CHECK(first_phase[i] == later_phase[i]);
                             }
@@ -562,6 +589,7 @@ void check() {
                     input.cloud_shadows.enabled = false;
                     CHECK(draw_cached() == actual);
 
+                    // Without shadows, check both fill projections.
                     if (!shadows) {
                         // Check both fill projections independently of the sun in the cache.
                         glBindFramebuffer(GL_FRAMEBUFFER, shadow.id());
@@ -570,6 +598,7 @@ void check() {
                         glClear(GL_DEPTH_BUFFER_BIT);
                         input.space_shadows = true;
 
+                        // Each fill mode.
                         for (int mode : {1, 2}) {
                             fill_mode = mode;
                             const auto cached = draw_cached();
@@ -593,7 +622,9 @@ void check() {
                         CHECK(draw(true, 2)[0] == 255);
                         const auto normal_hits = draw(true, true);
 
+                        // Each byte.
                         for (std::size_t i = 0; i < normal.size(); ++i) {
+                            // Red bytes are hits.
                             if (i % 4 == 0) {
                                 CHECK(normal_hits[i] == 255);
                             }
@@ -608,6 +639,7 @@ void check() {
                     }
                 }
 
+                // Fixture 0 checks AO.
                 if (fixture == 0) {
                     // AO attenuates only RGB, before encoding. Alpha keeps the
                     // same cascade visibility, including fully shadowed samples.
@@ -616,6 +648,7 @@ void check() {
                         render_cache();
                         const auto occluded = draw(true, false);
 
+                        // Each byte.
                         for (std::size_t i = 0; i < actual.size(); ++i) {
                             const float expected =
                                 i % 4 == 3 ? float(actual[i]) : actual[i] * (1 - .5f * strength);
@@ -627,6 +660,7 @@ void check() {
                     render_cache();
                 }
 
+                // Fixture 0 checks hero visibility.
                 if (fixture == 0) {
                     // Hero visibility stays separate from cascade visibility. Receiver
                     // exclusion is applied after reconstruction, not baked into the cache.
@@ -634,10 +668,12 @@ void check() {
                         hero_mode = hero;
                         render_cache();
 
+                        // Without and with self shadowing.
                         for (bool self : {false, true}) {
                             const auto expected = draw(false, false, 0, true, self);
                             const auto cached = draw(true, false, 0, true, self);
 
+                            // Each byte is close.
                             for (std::size_t i = 0; i < cached.size(); ++i) {
                                 CHECK(std::abs(int(cached[i]) - int(expected[i])) <= 1);
                             }
@@ -655,14 +691,17 @@ void check() {
                 auto hits = draw(true, true);
                 unsigned accepted = 0;
 
+                // Count accepted pixels.
                 for (std::size_t i = 0; i < hits.size(); i += 4) {
                     accepted += hits[i] > 0;
                 }
 
+                // Fixture 0 accepts most pixels.
                 if (fixture == 0) {
                     CHECK(accepted > unsigned(width * height) * 8 / 10);
                 }
 
+                // Fixture 4 checks the empty block.
                 if (fixture == 4) {
                     // Even a fully empty 2x2 blends ambient and unoccluded shadows from the cache.
                     CHECK(accepted == unsigned(width * height));
@@ -672,6 +711,7 @@ void check() {
                     const auto seeded = draw(true, false);
                     const auto hero = draw(true, false, 0, true);
 
+                    // Every pixel is seeded.
                     for (std::size_t i = 0; i < seeded.size(); i += 4) {
                         CHECK(seeded[i] > 0 && seeded[i + 1] > 0 && seeded[i + 2] > 0);
                         CHECK(seeded[i + 3] == 255);
@@ -684,6 +724,7 @@ void check() {
 
                 hits = draw(true, true, 1);
 
+                // No pixel is a hit.
                 for (std::size_t i = 0; i < hits.size(); i += 4) {
                     CHECK(hits[i] == 0);
                 }
@@ -692,6 +733,7 @@ void check() {
                 input.camera.view[12] += .25f;
                 hits = draw(true, true);
 
+                // No pixel is a hit.
                 for (std::size_t i = 0; i < hits.size(); i += 4) {
                     CHECK(hits[i] == 0);
                 }
@@ -700,6 +742,7 @@ void check() {
                 state.target.framebuffer = depth.id();
                 hits = draw(true, true);
 
+                // No pixel is a hit.
                 for (std::size_t i = 0; i < hits.size(); i += 4) {
                     CHECK(hits[i] == 0);
                 }
@@ -708,6 +751,7 @@ void check() {
                 ++input.frame;
                 hits = draw(true, true);
 
+                // No pixel is a hit.
                 for (std::size_t i = 0; i < hits.size(); i += 4) {
                     CHECK(hits[i] == 0);
                 }
@@ -727,11 +771,13 @@ int main() {
     test::GlContext context;
     std::string why;
 
+    // Skip without a context.
     if (!context.open(why)) {
         std::puts(why.c_str());
         return test::kSkip;
     }
 
+    // Skip without early lighting.
     if (!lighting::EarlyLighting::supported()) {
         return test::kSkip;
     }

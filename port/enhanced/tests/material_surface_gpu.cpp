@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Synthetic production-pass coverage for glass cutouts and reversible retail chrome materials.
+
 #include "enhanced/tests/material_surface_gpu.h"
 
 #include <algorithm>
@@ -22,7 +23,9 @@ using namespace gl;
 
 // Exercise live shared edits through the ordinary transparent and moby metal draws.
 void test_glass_cutout_coverage() {
+    // Ties and mobys.
     for (const auto layer : {scene::Layer::Ties, scene::Layer::Mobys}) {
+        // Solid and cutout.
         for (const bool cutout : {false, true}) {
             scene::LevelData level;
 
@@ -31,6 +34,7 @@ void test_glass_cutout_coverage() {
                 {{-1, -1, .5f}, {1, -1, .5f}, {1, 1, .5f}, {-1, 1, .5f}}
             };
 
+            // Make each corner.
             for (const auto& p : quad_positions) {
                 scene::Vertex corner{};
 
@@ -65,6 +69,7 @@ void test_glass_cutout_coverage() {
               {"id":"glass","match":{"class_id":7},"material":"glass"}]})");
             CHECK(catalog);
 
+            // Stop without a catalogue.
             if (!catalog) {
                 return;
             }
@@ -153,6 +158,7 @@ void test_original_chrome_coverage() {
     model.min = {-1, -1, .5f};
     model.max = {1, 1, .5f};
 
+    // Two halves.
     for (int half = 0; half < 2; ++half) {
         const float low = float(half) - 1, high = float(half);
 
@@ -160,6 +166,7 @@ void test_original_chrome_coverage() {
             {{low, -1, .5f}, {high, -1, .5f}, {high, 1, .5f}, {low, 1, .5f}}
         };
 
+        // Make each corner.
         for (const auto& p : corners) {
             scene::Vertex v{};
 
@@ -172,6 +179,7 @@ void test_original_chrome_coverage() {
 
         const auto base = static_cast<std::uint32_t>(half * 4);
 
+        // Add the two triangles.
         for (const auto index : {0u, 1u, 2u, 0u, 2u, 3u}) {
             level.indices.push_back(base + index);
         }

@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Sun/emitter visibility, surface bounces and winding-independent occupancy.
+
 #include "enhanced/lighting/bake_transport.h"
 
 #include "enhanced/lighting/bake_material.h"

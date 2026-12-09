@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Production reflection shader: atlas addressing, two-box blending, BRDF lookup and fallback.
+
 #include <bit>
 #include <cmath>
 
@@ -26,6 +27,7 @@ void check_environment(Context& fixture) {
     asset.probes = {{{-1, 0, 0}, {-5, -5, -5}, {5, 5, 5}}, {{1, 0, 0}, {-5, -5, -5}, {5, 5, 5}}};
     asset.pixels.resize(std::size_t(asset.width()) * asset.height());
 
+    // Two probes.
     for (unsigned i = 0; i < 2; ++i) {
         const std::vector<lighting::Float3> faces(
             6 * 8 * 8, i == 0 ? lighting::Float3{1, 0, 0} : lighting::Float3{0, 0, 1}
@@ -106,6 +108,7 @@ void main() {
     glBindTexture(GL_TEXTURE_2D, brdf_texture);
     std::vector<std::uint32_t> lookup(64 * 64);
 
+    // Copy each row.
     for (unsigned y = 0; y < 64; ++y) {
         std::copy_n(
             asset.pixels.begin() + std::size_t(asset.brdf_row() + y) * asset.width(),
@@ -160,9 +163,11 @@ void main() {
         captured
     };
 
+    // Check each pixel.
     for (unsigned x = 0; x < kWidth; ++x) {
         unsigned bits = 0;
 
+        // Pack its bytes.
         for (unsigned c = 0; c < 4; ++c) {
             bits |= unsigned(fixture.pixels[x * 4 + c]) << (c * 8);
         }
@@ -186,9 +191,11 @@ void main() {
         glReadPixels(0, 0, kWidth, kWidth, GL_RGBA, GL_UNSIGNED_BYTE, fixture.pixels.data());
     };
     const auto check_facing = [&](std::array<float, 3> wanted) {
+        // Check each pixel.
         for (unsigned x = 0; x < kWidth; ++x) {
             unsigned bits = 0;
 
+            // Pack its bytes.
             for (unsigned c = 0; c < 4; ++c) {
                 bits |= unsigned(fixture.pixels[x * 4 + c]) << (c * 8);
             }
@@ -239,9 +246,11 @@ void main() {
     openrac::test::graph_draw(glDrawArrays, GL_TRIANGLES, 0, 3);
     glReadPixels(0, 0, kWidth, kWidth, GL_RGBA, GL_UNSIGNED_BYTE, fixture.pixels.data());
 
+    // Check every eleventh pixel.
     for (unsigned x = 2; x < kWidth; x += 11) {
         unsigned bits = 0;
 
+        // Pack its bytes.
         for (unsigned c = 0; c < 4; ++c) {
             bits |= unsigned(fixture.pixels[x * 4 + c]) << (c * 8);
         }
@@ -259,13 +268,16 @@ void main() {
     openrac::test::graph_draw(glDrawArrays, GL_TRIANGLES, 0, 3);
     glReadPixels(0, 0, kWidth, kWidth, GL_RGBA, GL_UNSIGNED_BYTE, fixture.pixels.data());
 
+    // Check the pixel pairs.
     for (unsigned x = 0; x < kWidth; ++x) {
+        // Only columns 2 and 3 of each 11.
         if (x % 11 != 2 && x % 11 != 3) {
             continue;
         }
 
         unsigned bits = 0;
 
+        // Pack its bytes.
         for (unsigned c = 0; c < 4; ++c) {
             bits |= unsigned(fixture.pixels[x * 4 + c]) << (c * 8);
         }
@@ -284,14 +296,17 @@ void main() {
     CHECK(reference_selection.prepare(lighting::environment_metadata(media), fixture.error));
     reference_selection.bind(shader);
 
+    // Both sides.
     for (const int side : {1, -1}) {
         glUniform1i(shader.uniform("interface_side"), side);
         openrac::test::graph_draw(glDrawArrays, GL_TRIANGLES, 0, 3);
         glReadPixels(0, 0, kWidth, kWidth, GL_RGBA, GL_UNSIGNED_BYTE, fixture.pixels.data());
 
+        // Check each pixel.
         for (unsigned x = 0; x < kWidth; ++x) {
             unsigned bits = 0;
 
+            // Pack its bytes.
             for (unsigned c = 0; c < 4; ++c) {
                 bits |= unsigned(fixture.pixels[x * 4 + c]) << (c * 8);
             }
@@ -432,6 +447,7 @@ void main() {
     chrome.use();
     glUniform1i(chrome.uniform("metal_pass"), 0);
 
+    // Both programs.
     for (const auto* program : {&chrome, &solid}) {
         program->use();
         glUniform4f(program->uniform("material_colour"), 1, 1, 1, 1);
@@ -477,10 +493,12 @@ void main() {
         probe.valid = true;
     }
 
+    // Fill the irradiance.
     for (auto& pixel : volume.irradiance) {
         pixel = {0, 0, 3.14159265f * .2f};
     }
 
+    // Set every moment far.
     for (auto& moment : volume.distance_moments) {
         moment = {100, 10000};
     }
@@ -511,6 +529,7 @@ void main() {
     glUniform1f(chrome.uniform("probe_gi_multiplier"), 1);
     auto remote = metadata;
 
+    // Move the remote rows.
     for (auto& row : remote) {
         row[0] += 50;
     }
@@ -641,6 +660,7 @@ void main() {
         glReadPixels(0, 0, kWidth, kWidth, GL_RGBA, GL_UNSIGNED_BYTE, fixture.pixels.data());
         bool red = false, blue = false;
 
+        // Look for red pixels.
         for (unsigned i = 0; i < kCount; ++i) {
             red |= fixture.pixels[i * 4] > 32 && fixture.pixels[i * 4 + 2] < 8;
             blue |= fixture.pixels[i * 4 + 2] > 32 && fixture.pixels[i * 4] < 8;

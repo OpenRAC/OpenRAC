@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
+// Tests the spatial watershed on small made-up scenes: its layers, walls, doorways and basins.
+
 #include <algorithm>
 #include <cmath>
 #include <iostream>
@@ -51,7 +54,9 @@ void stacked_layers() {
 
     CHECK(field.spans.size() == 4 && field.components == 2 && field.basins.size() == 2);
 
+    // Check each cell.
     for (unsigned i = 0; i < field.cells.size(); ++i) {
+        // Its neighbours are at most one step apart in height.
         for (auto j : field.neighbours(i)) {
             CHECK(std::abs(field.cells[i].position[2] - field.cells[j].position[2]) <= 1.01f);
         }
@@ -62,12 +67,14 @@ void stacked_layers() {
     CHECK(std::abs(field.spans[0].top - 5.95f) < .01f);  // Collision ceiling still wins.
     CHECK(std::abs(field.spans[2].top - 16) < .01f);
 
+    // Check each basin.
     for (const auto& basin : field.basins) {
         const float middle = basin.centre[2] < 6 ? 3.f : 11.025f;
 
         CHECK(std::abs(basin.centre[2] - middle) <= .51f);
     }
 
+    // Give each floor its own region.
     for (unsigned i = 0; i < floors.size(); ++i) {
         floors[i].region = i + 10;
         floors[i].island = i + 100;
@@ -77,6 +84,7 @@ void stacked_layers() {
 
     CHECK(field.cells.size() == relabelled.cells.size());
 
+    // Basins are unchanged.
     for (unsigned i = 0; i < field.cells.size(); ++i) {
         CHECK(field.cells[i].basin == relabelled.cells[i].basin);
     }
@@ -108,7 +116,9 @@ void doorway() {
     Scene scene(geometry);
     std::vector<EnvironmentFloorSample> floors;
 
+    // A floor grid.
     for (int x = -5; x <= 5; ++x) {
+        // Each Y.
         for (int y = -5; y <= 5; ++y) {
             floors.push_back(source(float(x), float(y), 0));
         }
@@ -123,6 +133,7 @@ void doorway() {
     CHECK(field.basins.size() == 2);
     CHECK(!field.portals.empty());
 
+    // Every portal is narrow.
     for (const auto& p : field.portals) {
         CHECK(p.saddle_clearance < 1.51f);
     }
@@ -139,6 +150,7 @@ void doorway() {
     CHECK(tiled.offsets == field.offsets && tiled.incident == field.incident);
     CHECK(tiled.link_count() == field.link_count());
 
+    // Tiled links match.
     for (unsigned i = 0; i < field.link_count(); ++i) {
         const auto a = field.link(i), b = tiled.link(i);
 
@@ -147,6 +159,7 @@ void doorway() {
 
     const SpatialVolumeFitData fit_data(tiled);
 
+    // Basins match.
     for (unsigned i = 0; i < field.cells.size(); ++i) {
         CHECK(tiled.cells[i].basin == field.cells[i].basin);
         CHECK(std::ranges::equal(fit_data.neighbours(i), field.neighbours(i)));
@@ -154,6 +167,7 @@ void doorway() {
 
     CHECK(tiled.portals.size() == field.portals.size());
 
+    // Portals match.
     for (unsigned i = 0; i < field.portals.size(); ++i) {
         CHECK(tiled.portals[i].crossings == field.portals[i].crossings);
         CHECK(tiled.portals[i].saddle_clearance == field.portals[i].saddle_clearance);
@@ -176,6 +190,7 @@ void slope_and_water() {
     Scene scene(geometry);
     std::vector<EnvironmentFloorSample> floors;
 
+    // A slope of floors.
     for (int x = -4; x <= 4; ++x) {
         floors.push_back(source(float(x), 0, float(x) * .25f));
     }
@@ -190,6 +205,7 @@ void slope_and_water() {
 
     floors = {source(0, 0, 0), source(0, 0, 3), source(0, 0, 6)};
 
+    // Every floor is under water.
     for (auto& s : floors) {
         s.water_height = 6;
     }
@@ -209,10 +225,12 @@ void prominence() {
     field.spans.resize(1);
     field.cells.resize(3);
 
+    // Three cells.
     for (unsigned i = 0; i < 3; ++i) {
         field.cells[i].position = {float(i), 0, 1};
         field.cells[i].lateral_clearance = i == 1 ? 3.8f : 4;
 
+        // Link the previous one.
         if (i) {
             field.links.push_back({i - 1, i, INFINITY});
         }
@@ -243,16 +261,20 @@ void compatible_heights() {
 
         CHECK(field.spans.size() == 2);
 
+        // Two spans are needed.
         if (field.spans.size() != 2) {
             continue;
         }
 
         unsigned eligible = 0, skipped = 0;
 
+        // Check each cell of the first span.
         for (auto i : field.spans[0].cells) {
             std::vector<unsigned> expected, actual;
 
+            // Each cell of the second span.
             for (auto j : field.spans[1].cells) {
+                // Cells within a step are expected.
                 if (std::abs(field.cells[i].position[2] - field.cells[j].position[2])
                     <= options.vertical_step) {
                     expected.push_back(j);
@@ -261,7 +283,9 @@ void compatible_heights() {
                 }
             }
 
+            // Its actual links to the second span.
             for (auto j : field.neighbours(i)) {
+                // Only those.
                 if (field.cells[j].span == 1) {
                     actual.push_back(j);
                 }
@@ -291,6 +315,7 @@ void limits_and_roots() {
     options.maximum_cells = 1;
     bool rejected = false;
 
+    // Too few cells throws.
     try {
         build_spatial_watershed(scene, floors, {}, options);
     } catch (const std::runtime_error&) {
@@ -303,6 +328,7 @@ void limits_and_roots() {
     options.graph_memory_budget = 1;
     rejected = false;
 
+    // No roots throws.
     try {
         build_spatial_watershed(scene, floors, {}, options);
     } catch (const std::runtime_error& error) {
@@ -319,6 +345,7 @@ void separate_portal_patches() {
     field.spans.resize(1);
     field.cells.resize(6);
 
+    // Two columns of three.
     for (unsigned i = 0; i < 6; ++i) {
         field.cells[i].position = {i < 3 ? -1.f : 1.f, float(i % 3), 1};
         field.cells[i].lateral_clearance = 4;
@@ -336,6 +363,7 @@ void separate_portal_patches() {
     segment_spatial_watershed(field);
     CHECK(field.basins.size() == 2 && field.portals.size() == 2);
 
+    // Each portal has one crossing.
     for (const auto& p : field.portals) {
         CHECK(p.connections == 1 && p.crossings.size() == 1);
         CHECK(p.saddle_clearance == 1);
@@ -358,10 +386,12 @@ void whole_peak_plateau() {
     field.spans.resize(1);
     field.cells.resize(8);
 
+    // Eight cells.
     for (unsigned i = 0; i < 8; ++i) {
         field.cells[i].position = {i == 7 ? 9.f : float(i), 0, 1};
         field.cells[i].lateral_clearance = i < 6 ? 4.f : i == 6 ? 1.f : 3.f;
 
+        // Link the previous one.
         if (i) {
             field.links.push_back({i - 1, i, INFINITY});
         }
@@ -376,6 +406,7 @@ void whole_peak_plateau() {
     // Reversing cell order must not move that boundary to the other basin.
     std::reverse(field.cells.begin(), field.cells.end());
 
+    // Each link.
     for (auto& link : field.links) {
         const auto a = link.a;
 
@@ -398,7 +429,9 @@ void corridor_shape_support() {
             field.links.push_back({std::min(a, b), std::max(a, b), INFINITY});
         };
 
+        // Each layer.
         for (unsigned z = 0; z < layers; ++z) {
+            // Each cell.
             for (unsigned i = 0; i < 18; ++i) {
                 auto& cell = field.cells[z * 18 + i];
                 const float x = compact ? float(i % 4) : float(i);
@@ -410,10 +443,12 @@ void corridor_shape_support() {
                      float(z)};
                 cell.lateral_clearance = i < 16 ? 4.f : i == 16 ? 3.4f : 8.f;
 
+                // Link the previous one.
                 if (i) {
                     connect(z * 18 + i, z * 18 + i - 1);
                 }
 
+                // Link the layer below.
                 if (z) {
                     connect(z * 18 + i, (z - 1) * 18 + i);
                 }
@@ -462,6 +497,7 @@ void visibility_refinement() {
         CHECK(field.components == 1);
         field.basins.resize(1);
 
+        // Put every cell in one basin.
         for (auto& cell : field.cells) {
             cell.basin = 0;
         }
@@ -475,6 +511,7 @@ void visibility_refinement() {
                        const auto squared = [&](Float3 q) {
                            float d = 0;
 
+                           // Squared distance.
                            for (unsigned k = 0; k < 3; ++k) {
                                d += (q[k] - p[k]) * (q[k] - p[k]);
                            }
@@ -500,8 +537,11 @@ void visibility_refinement() {
     Scene open_scene(open);
     std::vector<EnvironmentFloorSample> floors;
 
+    // A ring of floors.
     for (int x = -8; x <= 8; x += 2) {
+        // Each Y.
         for (int y = -8; y <= 8; y += 2) {
+            // All but the centre.
             if (x || y) {
                 floors.push_back(source(float(x), float(y), 0));
             }
@@ -519,6 +559,7 @@ void visibility_refinement() {
     floor(corner, 12);
     const std::array<Float2, 6> outline{{{-10, -2}, {10, -2}, {10, 10}, {6, 10}, {6, 2}, {-10, 2}}};
 
+    // Add a wall for each outline edge.
     for (unsigned i = 0; i < outline.size(); ++i) {
         const auto a = outline[i], b = outline[(i + 1) % outline.size()];
 
@@ -529,13 +570,17 @@ void visibility_refinement() {
 
     floors.clear();
 
+    // A corridor.
     for (int x = -9; x <= 9; x += 2) {
+        // Each Y.
         for (int y = -1; y <= 1; y += 2) {
             floors.push_back(source(float(x), float(y), 0));
         }
     }
 
+    // A side branch.
     for (int x = 7; x <= 9; x += 2) {
+        // Each Y.
         for (int y = 3; y <= 9; y += 2) {
             floors.push_back(source(float(x), float(y), 0));
         }
@@ -548,6 +593,7 @@ void visibility_refinement() {
     CHECK(nearest_basin(bent, {-7, 0, 1.5f}) != nearest_basin(bent, {8, 8, 1.5f}));
     CHECK(!bent.portals.empty());
 
+    // Every split saves enough.
     for (const auto& split : bent.visibility_splits) {
         CHECK(split.before - split.after >= .12f);
     }
@@ -566,7 +612,9 @@ void visibility_refinement() {
 
     floors.clear();
 
+    // A wide room.
     for (int x = -9; x <= 9; x += 2) {
+        // Each Y.
         for (int y = -5; y <= 5; y += 2) {
             floors.push_back(source(float(x), float(y), 0));
         }
@@ -582,13 +630,16 @@ void visibility_refinement() {
 }  // namespace
 
 int main(int argc, char** argv) {
+    // The stress mode builds a large tiled field.
     if (argc == 2 && std::string_view(argv[1]) == "--stress-tiled") {
         BakeScene geometry;
 
         quad(geometry, {-2, -2, 0}, {580, -2, 0}, {580, 580, 0}, {-2, 580, 0});
         std::vector<EnvironmentFloorSample> floors;
 
+        // A 290 by 290 floor grid.
         for (unsigned y = 0; y < 290; ++y) {
+            // Each X.
             for (unsigned x = 0; x < 290; ++x) {
                 floors.push_back(source(float(x * 2), float(y * 2), 0));
             }

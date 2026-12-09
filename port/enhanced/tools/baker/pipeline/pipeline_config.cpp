@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Automatic pipeline configuration and complete export discovery before native admission.
+
 #include <algorithm>
 #include <charconv>
 #include <cmath>
@@ -147,9 +148,11 @@ void resolve_paths(Options& options) {
     options.output = std::filesystem::weakly_canonical(std::filesystem::absolute(options.output));
     options.profiles = std::filesystem::absolute(options.profiles);
 
+    // A mods folder is resolved to its real path.
     if (!options.mods.empty()) {
         options.mods = std::filesystem::canonical(options.mods);
 
+        // It must be a folder apart from the bake cache.
         if (!std::filesystem::is_directory(options.mods) || within(options.output, options.mods)
             || within(options.mods, options.output)) {
             throw std::runtime_error("expected a mods directory separate from the bake cache");
@@ -202,7 +205,9 @@ Options arguments(std::span<const std::string> values) {
             continue;
         }
 
+        // Store LZ4 assets.
         if (key == "--lz4-assets") {
+            // The build must have LZ4.
             if (!bake_lz4_available()) {
                 throw std::runtime_error("--lz4-assets requires a build with OPENRAC_BAKE_LZ4");
             }
@@ -211,6 +216,7 @@ Options arguments(std::span<const std::string> values) {
             continue;
         }
 
+        // Store plain assets.
         if (key == "--no-lz4-assets") {
             options.lz4_assets = false;
             continue;
@@ -235,8 +241,11 @@ Options arguments(std::span<const std::string> values) {
 static std::uint64_t source_bytes(const std::filesystem::path& root) {
     std::uint64_t bytes = 0;
 
+    // Without a root there are no bytes.
     if (!root.empty()) {
+        // Each file under the root.
         for (const auto& file : std::filesystem::recursive_directory_iterator(root)) {
+            // Only regular files count.
             if (file.is_regular_file()) {
                 bytes += file.file_size();
             }
@@ -288,12 +297,15 @@ std::vector<Level> discover(const Options& options) {
 
     const auto registry = options.mods / "destinations.json";
 
+    // Mods with a destination registry add their destinations.
     if (!options.mods.empty() && std::filesystem::is_regular_file(registry)) {
         const auto destinations = bake_json::document(registry);
 
+        // Each destination.
         for (const auto& destination : destinations["destinations"].items()) {
             const auto id = destination["id"].string();
 
+            // IDs are lowercase letters, digits and dashes.
             if (id.empty()
                 || id.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789-")
                        != std::string::npos) {
@@ -307,6 +319,7 @@ std::vector<Level> discover(const Options& options) {
                     return item.path.filename() == name;
                 });
 
+            // The destination's level must be exported.
             if (original == levels.end()) {
                 throw std::runtime_error("missing export for destination " + id);
             }
@@ -315,6 +328,7 @@ std::vector<Level> discover(const Options& options) {
 
             item.mount = options.mods / "destinations" / id;
 
+            // And the destination must override it.
             if (!std::filesystem::is_directory(item.mount / name)) {
                 throw std::runtime_error("missing level override for destination " + id);
             }
@@ -330,6 +344,7 @@ std::vector<Level> discover(const Options& options) {
 }
 
 std::filesystem::path level_overrides(const Options& options, const std::filesystem::path& level) {
+    // Without mods there are no overrides.
     if (options.mods.empty()) {
         return {};
     }
@@ -370,6 +385,7 @@ json::Value region_settings(
 
     validate_regions(result, defaults);
 
+    // An empty hint list is dropped.
     if (result["coverage_hints"].items().empty()) {
         settings.erase("coverage_hints");
     }

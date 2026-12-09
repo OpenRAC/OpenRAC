@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
+// The spatial watershed (spatial_watershed.h): the cells of open space, the links between them, and
+// the basins and portals found by flooding the clearance field.
+
 #include "enhanced/lighting/spatial_watershed.h"
 
 #include <algorithm>
@@ -37,6 +41,7 @@ bool clear(const Scene& scene, Float3 a, Float3 b, float bias) {
 }
 
 void validate(const SpatialWatershedSettings& o) {
+    // Every step, scale and limit must be finite and in range.
     if (!std::isfinite(o.horizontal_step) || o.horizontal_step <= 0
         || !std::isfinite(o.vertical_step) || o.vertical_step <= 0
         || !std::isfinite(o.air_height_scale) || o.air_height_scale <= 0
@@ -74,9 +79,11 @@ std::vector<unsigned> order_links_by_clearance(const SpatialWatershed& field) {
     std::vector<unsigned> low(digit_count), high(digit_count);
     const auto link_count = field.link_count();
 
+    // Count each link's clearance key.
     for (unsigned link = 0; link < link_count; ++link) {
         const float clearance = field.clearance(link);
 
+        // A clearance must be finite and not negative.
         if (!std::isfinite(clearance) || clearance < 0) {
             throw std::runtime_error("invalid spatial aperture");
         }
@@ -87,9 +94,11 @@ std::vector<unsigned> order_links_by_clearance(const SpatialWatershed& field) {
         ++high[bits >> digit_bits];
     }
 
+    // Turn both counts into start offsets.
     for (auto* offsets : {&low, &high}) {
         unsigned next = 0;
 
+        // Each bucket.
         for (auto& count : *offsets) {
             const unsigned start = next;
 
@@ -101,16 +110,20 @@ std::vector<unsigned> order_links_by_clearance(const SpatialWatershed& field) {
     // Scatter in the original source-cell/incident order to preserve equal-key ties.
     std::vector<unsigned> by_low(link_count), sorted(link_count);
 
+    // Sort by the low digit first.
     for (unsigned cell = 0; cell < field.cells.size(); ++cell) {
+        // Each link of the cell.
         for (auto link : field.incident_links(cell)) {
             const auto edge = field.link(link);
 
+            // Each link once, from its first cell.
             if (edge.a == cell) {
                 by_low[low[key(field.clearance(edge)) & digit_mask]++] = link;
             }
         }
     }
 
+    // Then by the high digit.
     for (auto link : by_low) {
         sorted[high[key(field.clearance(link)) >> digit_bits]++] = link;
     }
@@ -124,6 +137,7 @@ void SpatialWatershed::prepare_link_storage(
 ) {
     constexpr unsigned in_memory_bytes = 48, tiled_bytes = 28;
 
+    // Links that fit in memory stay there.
     if (!m_tiled_links
         && fits_graph_budget(cells.size(), count, options.graph_memory_budget, in_memory_bytes)) {
         return;
@@ -134,6 +148,7 @@ void SpatialWatershed::prepare_link_storage(
                                  ? m_tiled_links->cache_capacity()
                                  : TiledSpatialLinks::cache_size(options.graph_memory_budget);
 
+    // Tiled links must fit what is left after the cache.
     if (cache_bytes > options.graph_memory_budget
         || !fits_graph_budget(
             cells.size(), count, options.graph_memory_budget - cache_bytes, tiled_bytes
@@ -141,11 +156,14 @@ void SpatialWatershed::prepare_link_storage(
         throw std::runtime_error("spatial watershed graph memory budget exceeded");
     }
 
+    // Move the links into tiles once.
     if (!m_tiled_links) {
         auto tiled =
             std::make_unique<TiledSpatialLinks>(double(options.horizontal_step) * 32, cache_bytes);
 
+        // Each link.
         for (const auto& edge : links) {
+            // Its first cell must exist.
             if (edge.a >= cells.size()) {
                 throw std::runtime_error("invalid spatial watershed link");
             }
@@ -161,7 +179,9 @@ void SpatialWatershed::prepare_link_storage(
 void SpatialWatershed::append_link(SpatialLink edge, const SpatialWatershedSettings& options) {
     prepare_link_storage(options, link_count() + 1);
 
+    // Tiled storage checks the link.
     if (m_tiled_links) {
+        // Its first cell must exist.
         if (edge.a >= cells.size()) {
             throw std::runtime_error("invalid spatial watershed link");
         }
@@ -176,9 +196,11 @@ void SpatialWatershed::index_links() {
     offsets.assign(cells.size() + 1, 0);
     const auto count = link_count();
 
+    // Count each cell's links.
     for (unsigned i = 0; i < count; ++i) {
         const auto edge = link(i);
 
+        // Both cells must exist and differ.
         if (edge.a >= cells.size() || edge.b >= cells.size() || edge.a == edge.b) {
             throw std::runtime_error("invalid spatial watershed link");
         }
@@ -191,6 +213,7 @@ void SpatialWatershed::index_links() {
     incident.resize(offsets.back());
     auto cursor = offsets;
 
+    // Then list them.
     for (unsigned i = 0; i < count; ++i) {
         const auto edge = link(i);
 
@@ -208,6 +231,7 @@ SpatialWatershed build_spatial_watershed(
 ) {
     validate(options);
 
+    // The ray bias and body size must be finite and positive.
     if (!std::isfinite(settings.ray_bias) || settings.ray_bias <= 0
         || !std::isfinite(settings.traversal.player_height) || settings.traversal.player_height <= 0
         || !std::isfinite(settings.traversal.player_radius)
@@ -219,23 +243,29 @@ SpatialWatershed build_spatial_watershed(
     std::vector<bool> reached(floors.size());
     std::queue<unsigned> roots;
 
+    // Start from the anchored floors.
     for (unsigned i = 0; i < floors.size(); ++i) {
+        // Only anchors.
         if (floors[i].anchor) {
             reached[i] = true;
             roots.push(i);
         }
     }
 
+    // Flood through the floor graph.
     while (!roots.empty()) {
         const auto i = roots.front();
 
         roots.pop();
 
+        // Each neighbour.
         for (auto j : floors[i].neighbours) {
+            // A neighbour outside the list is an error.
             if (j >= floors.size()) {
                 throw std::runtime_error("invalid spatial source edge");
             }
 
+            // Visit each floor once.
             if (!reached[j]) {
                 reached[j] = true;
                 roots.push(j);
@@ -248,9 +278,11 @@ SpatialWatershed build_spatial_watershed(
     const auto bin = [&](Float3 p) {
         Bin result{};
 
+        // The column on each horizontal axis.
         for (unsigned a = 0; a < 2; ++a) {
             const double v = std::floor(double(p[a]) / options.horizontal_step);
 
+            // Columns are capped at ten million steps.
             if (!std::isfinite(v) || std::abs(v) > 10000000) {
                 throw std::runtime_error("spatial watershed coordinate out of bounds");
             }
@@ -262,7 +294,9 @@ SpatialWatershed build_spatial_watershed(
     };
     const float margin = std::max(.05f, settings.ray_bias * 2);
 
+    // Turn each reached floor into a span.
     for (unsigned f = 0; f < floors.size(); ++f) {
+        // Unreached floors are rejected.
         if (!reached[f]) {
             ++field.rejected_spans;
             continue;
@@ -271,6 +305,7 @@ SpatialWatershed build_spatial_watershed(
         const auto& source = floors[f];
         const auto key = bin(source.position);
 
+        // A floor's height must be finite.
         if (!std::isfinite(source.position[2])) {
             throw std::runtime_error("invalid spatial floor");
         }
@@ -287,7 +322,9 @@ SpatialWatershed build_spatial_watershed(
                 options.maximum_height, settings.traversal.player_height * options.air_height_scale
             );
 
+        // Underwater floors need a water height.
         if (source.underwater) {
+            // Without one the floor is rejected.
             if (!source.water_height || !std::isfinite(*source.water_height)) {
                 ++field.rejected_spans;
                 continue;
@@ -300,10 +337,12 @@ SpatialWatershed build_spatial_watershed(
 
         const auto ceiling = hit ? std::optional<float>(start[2] + roof.ray.tfar) : std::nullopt;
 
+        // A ceiling lowers the top.
         if (ceiling) {
             top = std::min(top, *ceiling - margin);
         }
 
+        // A span too thin, or too low for the player above dry floor, is rejected.
         if (top <= start[2] + margin
             || (!source.underwater && ceiling
                 && *ceiling - source.position[2] + margin < settings.traversal.player_height)) {
@@ -315,9 +354,11 @@ SpatialWatershed build_spatial_watershed(
         // not create duplicate volumes. A real intervening slab prevents overlap.
         unsigned existing = ~0u;
 
+        // Look for a span it overlaps in the same column.
         for (auto s : columns[key]) {
             const auto& span = field.spans[s];
 
+            // Same water state, same floor point and overlapping heights.
             if (span.underwater == source.underwater
                 && std::hypot(
                        span.floor[0] - source.position[0], span.floor[1] - source.position[1]
@@ -328,6 +369,7 @@ SpatialWatershed build_spatial_watershed(
             }
         }
 
+        // Merge into an overlapping span.
         if (existing != ~0u) {
             auto& span = field.spans[existing];
 
@@ -336,6 +378,7 @@ SpatialWatershed build_spatial_watershed(
             span.floor[2] = std::min(span.floor[2], source.position[2]);
             span.sources.push_back(f);
         } else {
+            // Spans are capped.
             if (field.spans.size() >= options.maximum_cells) {
                 throw std::runtime_error("spatial watershed span budget exceeded");
             }
@@ -358,6 +401,7 @@ SpatialWatershed build_spatial_watershed(
     auto collision_execution = execution;
     std::unique_ptr<BakeThreadPool> local_pool;
 
+    // Make a pool when none was given and more than one thread is asked for.
     if (!collision_execution.pool && collision_execution.threads != 1) {
         local_pool = std::make_unique<BakeThreadPool>(collision_execution.threads);
         collision_execution.pool = local_pool.get();
@@ -384,6 +428,7 @@ SpatialWatershed build_spatial_watershed(
     pending_cells.reserve(batch_size);
     const auto publish_cells = [&] {
         query_batch(pending_cells.size(), [&](std::size_t, std::size_t start, std::size_t end) {
+            // Work out each pending cell.
             for (auto i = start; i < end; ++i) {
                 auto& cell = pending_cells[i];
                 cell.lateral_clearance = std::min(
@@ -392,6 +437,7 @@ SpatialWatershed build_spatial_watershed(
             }
         });
 
+        // Keep each finished cell.
         for (const auto& cell : pending_cells) {
             // Regions describe usable interior space, not thin slivers at walls.
             if (cell.lateral_clearance + .001f >= settings.traversal.player_radius) {
@@ -403,10 +449,12 @@ SpatialWatershed build_spatial_watershed(
         pending_cells.clear();
     };
 
+    // Stack cells up each span.
     for (unsigned s = 0; s < field.spans.size(); ++s) {
         auto& span = field.spans[s];
         const double layers = std::ceil(double(span.top - span.bottom) / options.vertical_step);
 
+        // Layers are capped.
         if (!std::isfinite(layers) || layers > options.maximum_cells) {
             throw std::runtime_error("spatial watershed column budget exceeded");
         }
@@ -418,16 +466,19 @@ SpatialWatershed build_spatial_watershed(
             publish_cells();
         }
 
+        // Cells are capped.
         if (count > options.maximum_cells - field.cells.size()) {
             throw std::runtime_error("spatial watershed cell budget exceeded");
         }
 
+        // One cell per layer.
         for (unsigned z = 0; z < count; ++z) {
             auto p = span.floor;
 
             p[2] = span.bottom + (span.top - span.bottom) * (float(z) + .5f) / float(count);
             pending_cells.push_back({p, 0, s});
 
+            // Publish full batches.
             if (pending_cells.size() == batch_size) {
                 publish_cells();
             }
@@ -474,11 +525,13 @@ SpatialWatershed build_spatial_watershed(
             pending_links.size(), [&](std::size_t chunk, std::size_t start, std::size_t end) {
                 auto& cache = midpoint_caches[chunk];
 
+                // Check each pending link.
                 for (auto i = start; i < end; ++i) {
                     auto& link = pending_links[i];
                     const auto& a = field.cells[link.a];
                     const auto& b = field.cells[link.b];
 
+                    // Lateral links take the tighter endpoint's clearance.
                     if (lateral) {
                         // The graph caps aperture at the tighter of the two usable endpoints.
                         const auto midpoint = mul(add(a.position, b.position), .5f);
@@ -486,6 +539,7 @@ SpatialWatershed build_spatial_watershed(
                         link.aperture = midpoint_clearance(cache, midpoint, radius);
                     }
 
+                    // A gap narrower than the player, or a blocked line, drops the link.
                     if (link.aperture + .001f < settings.traversal.player_radius
                         || !clear(scene, a.position, b.position, settings.ray_bias)) {
                         link.aperture = -1;
@@ -496,6 +550,7 @@ SpatialWatershed build_spatial_watershed(
 
         // Retire in generation order. Equal-aperture links rely on stable graph ordering.
         for (const auto& link : pending_links) {
+            // Keep the links that passed.
             if (link.aperture >= 0) {
                 field.append_link(
                     {std::min(link.a, link.b), std::max(link.a, link.b), link.aperture}, options
@@ -508,15 +563,19 @@ SpatialWatershed build_spatial_watershed(
     const auto queue_link = [&](unsigned a, unsigned b, bool lateral) {
         pending_links.push_back({a, b, INFINITY});
 
+        // Publish full batches.
         if (pending_links.size() == batch_size) {
             publish_links(lateral);
         }
     };
 
+    // Link each span's cells upward.
     for (const auto& span : field.spans) {
+        // Each pair of layers.
         for (unsigned i = 1; i < span.cells.size(); ++i) {
             const auto a = span.cells[i - 1], b = span.cells[i];
 
+            // Only cells one vertical step apart.
             if (distance(field.cells[a].position, field.cells[b].position)
                 <= options.vertical_step * 1.01f) {
                 queue_link(a, b, false);
@@ -526,21 +585,27 @@ SpatialWatershed build_spatial_watershed(
 
     publish_links(false);
 
+    // Link each span to its neighbouring columns.
     for (unsigned a = 0; a < field.spans.size(); ++a) {
         const auto& span = field.spans[a];
         const auto key = bin(span.floor);
 
+        // Each column on X.
         for (int x = -1; x <= 1; ++x) {
+            // And on Y.
             for (int y = -1; y <= 1; ++y) {
                 const auto found = columns.find({key[0] + x, key[1] + y});
 
+                // Empty columns are skipped.
                 if (found == columns.end()) {
                     continue;
                 }
 
+                // Each span of the column.
                 for (auto b : found->second) {
                     const auto& other = field.spans[b];
 
+                    // Each pair once, same water state, adjacent, and overlapping in height.
                     if (b <= a || span.underwater != other.underwater
                         || std::hypot(
                                span.floor[0] - other.floor[0], span.floor[1] - other.floor[1]
@@ -554,9 +619,11 @@ SpatialWatershed build_spatial_watershed(
                     // the same inclusive threshold and visit order as the full scan.
                     auto first = other.cells.begin(), last = first;
 
+                    // Link each cell to the other span's cells near its height.
                     for (auto i : span.cells) {
                         const float height = field.cells[i].position[2];
 
+                        // Skip cells more than a step below.
                         while (first != other.cells.end()
                                && field.cells[*first].position[2] - height
                                       < -options.vertical_step) {
@@ -565,12 +632,14 @@ SpatialWatershed build_spatial_watershed(
 
                         last = std::max(last, first);
 
+                        // Stop past cells more than a step above.
                         while (last != other.cells.end()
                                && field.cells[*last].position[2] - height
                                       <= options.vertical_step) {
                             ++last;
                         }
 
+                        // Queue a link to each.
                         for (auto cell = first; cell != last; ++cell) {
                             queue_link(i, *cell, true);
                         }
@@ -583,6 +652,7 @@ SpatialWatershed build_spatial_watershed(
     publish_links(true);
     segment_spatial_watershed(field, options);
 
+    // Refine with visibility when asked.
     if (options.refine_visibility) {
         refine_spatial_visibility(scene, field, settings, options);
     }
@@ -608,6 +678,7 @@ void segment_spatial_watershed(SpatialWatershed& field, const SpatialWatershedSe
     validate(options);
     const unsigned n = unsigned(field.cells.size());
 
+    // Cells are capped.
     if (n > options.maximum_cells) {
         throw std::runtime_error("spatial watershed cell budget exceeded");
     }
@@ -624,7 +695,9 @@ void segment_spatial_watershed(SpatialWatershed& field, const SpatialWatershedSe
     field.prepare_link_storage(options, field.link_count());
     field.index_links();
 
+    // Every cell must name a real span.
     for (const auto& cell : field.cells) {
+        // A cell outside the spans is an error.
         if (cell.span >= field.spans.size()) {
             throw std::runtime_error("invalid spatial span");
         }
@@ -633,10 +706,12 @@ void segment_spatial_watershed(SpatialWatershed& field, const SpatialWatershedSe
     const auto root = [&](unsigned v) {
         unsigned r = v;
 
+        // Find the root.
         while (parent[r] != r) {
             r = parent[r];
         }
 
+        // Then point the path at it.
         while (parent[v] != v) {
             const auto next = parent[v];
 
@@ -651,16 +726,19 @@ void segment_spatial_watershed(SpatialWatershed& field, const SpatialWatershedSe
     {
         const auto sorted = order_links_by_clearance(field);
 
+        // Merge across each link, widest first.
         for (auto link : sorted) {
             const auto e = field.link(link);
             auto a = root(e.a), b = root(e.b);
 
+            // Links inside one component are skipped.
             if (a == b) {
                 continue;
             }
 
             auto p = peak[a], q = peak[b];
 
+            // The component with the lower peak joins the other.
             if (field.cells[p].lateral_clearance < field.cells[q].lateral_clearance
                 || (field.cells[p].lateral_clearance == field.cells[q].lateral_clearance
                     && p > q)) {
@@ -678,6 +756,7 @@ void segment_spatial_watershed(SpatialWatershed& field, const SpatialWatershedSe
     std::map<unsigned, unsigned> components;
     std::vector<unsigned> seeds;
 
+    // Number the components.
     for (unsigned i = 0; i < n; ++i) {
         const auto id = components.try_emplace(root(i), unsigned(components.size())).first;
 
@@ -686,6 +765,7 @@ void segment_spatial_watershed(SpatialWatershed& field, const SpatialWatershedSe
 
         field.raw_peaks += merge[i] == ~0u || prominence > 1e-4f;
 
+        // Roots and prominent peaks become seeds.
         if (merge[i] == ~0u || prominence > 1e-4f) {
             seeds.push_back(i);
         }
@@ -708,6 +788,7 @@ void segment_spatial_watershed(SpatialWatershed& field, const SpatialWatershedSe
         std::vector<float> capacity(n, -1), length(n, INFINITY);
         std::vector<unsigned> plateau;
 
+        // Start each seed's basin.
         for (unsigned s = 0; s < sources.size(); ++s) {
             const auto i = sources[s];
 
@@ -728,15 +809,18 @@ void segment_spatial_watershed(SpatialWatershed& field, const SpatialWatershedSe
             // Only peak-level edges qualify: a lower saddle must keep peaks separate.
             plateau = {i};
 
+            // Spread over the peak's plateau.
             for (unsigned head = 0; head < plateau.size(); ++head) {
                 const auto node = plateau[head];
 
                 pending.push({capacity[node], 0, node, s});
 
+                // Each link of the node.
                 for (auto link : field.incident_links(node)) {
                     const auto edge = field.link(link);
                     const auto j = edge.other(node);
 
+                    // Visited cells and narrower links are skipped.
                     if (capacity[j] >= 0 || field.clearance(edge) < basin.peak_clearance) {
                         continue;
                     }
@@ -755,11 +839,13 @@ void segment_spatial_watershed(SpatialWatershed& field, const SpatialWatershedSe
 
             pending.pop();
 
+            // Stale entries are skipped.
             if (v.capacity != capacity[v.node] || v.distance != length[v.node]
                 || v.basin != field.cells[v.node].basin) {
                 continue;
             }
 
+            // Each link of the node.
             for (auto link : field.incident_links(v.node)) {
                 const auto edge = field.link(link);
                 const auto j = edge.other(v.node);
@@ -768,6 +854,7 @@ void segment_spatial_watershed(SpatialWatershed& field, const SpatialWatershedSe
                 const float d =
                     v.distance + distance(field.cells[v.node].position, field.cells[j].position);
 
+                // Keep a wider path, or a shorter one of the same width.
                 if (c > capacity[j] || (c == capacity[j] && d < length[j])) {
                     capacity[j] = c;
                     length[j] = d;
@@ -799,6 +886,7 @@ void segment_spatial_watershed(SpatialWatershed& field, const SpatialWatershedSe
         }
 
         std::array<float, 2> axes() const {
+            // No cells, no basins.
             if (!count) {
                 return {};
             }
@@ -818,6 +906,7 @@ void segment_spatial_watershed(SpatialWatershed& field, const SpatialWatershedSe
 
     footprint.reserve(n);
 
+    // Record each cell's footprint.
     for (const auto& cell : field.cells) {
         footprint.emplace_back(cell.basin, cell.position[0], cell.position[1]);
     }
@@ -835,6 +924,7 @@ void segment_spatial_watershed(SpatialWatershed& field, const SpatialWatershedSe
     std::vector<unsigned> retained;
     std::vector<float> salience(raw_seeds.size());
 
+    // Measure each raw seed's salience.
     for (unsigned r = 0; r < raw_seeds.size(); ++r) {
         const auto i = raw_seeds[r];
 
@@ -847,6 +937,7 @@ void segment_spatial_watershed(SpatialWatershed& field, const SpatialWatershedSe
 
         salience[r] = relative * std::max(1.f, length / breadth);
 
+        // Roots and salient peaks stay seeds.
         if (merge[i] == ~0u || salience[r] > options.relative_prominence) {
             seeds.push_back(i);
             retained.push_back(r);
@@ -855,6 +946,7 @@ void segment_spatial_watershed(SpatialWatershed& field, const SpatialWatershedSe
 
     flood(seeds);
 
+    // Fill in each basin.
     for (unsigned b = 0; b < seeds.size(); ++b) {
         auto& basin = field.basins[b];
         const auto r = retained[b];
@@ -886,6 +978,7 @@ void rebuild_spatial_basins(SpatialWatershed& field) {
     std::vector<Edge> crossings;
     std::vector<std::vector<unsigned>> incident(n);
 
+    // Reset each basin.
     for (auto& basin : field.basins) {
         basin.cells = 0;
         basin.peak_clearance = -1;
@@ -893,24 +986,29 @@ void rebuild_spatial_basins(SpatialWatershed& field) {
         basin.maximum = {-INFINITY, -INFINITY, -INFINITY};
     }
 
+    // Gather each cell's basin.
     for (unsigned i = 0; i < n; ++i) {
         const auto& cell = field.cells[i];
         auto& basin = field.basins[cell.basin];
 
+        // Track the basin's peak.
         if (cell.lateral_clearance > basin.peak_clearance) {
             basin.peak_clearance = cell.lateral_clearance;
             basin.seed_cell = i;
         }
 
+        // Each link of the cell.
         for (auto link : field.incident_links(i)) {
             const auto connection = field.link(link);
 
+            // Only links that leave the basin, counted once.
             if (connection.a != i || cell.basin == field.cells[connection.b].basin) {
                 continue;
             }
 
             Edge crossing{i, connection.b, field.clearance(link)};
 
+            // Order the crossing by basin.
             if (cell.basin > field.cells[crossing.b].basin) {
                 std::swap(crossing.a, crossing.b);
             }
@@ -922,12 +1020,14 @@ void rebuild_spatial_basins(SpatialWatershed& field) {
 
     std::vector<Float3> means(field.basins.size());
 
+    // Grow each basin's bounds.
     for (const auto& cell : field.cells) {
         auto& basin = field.basins[cell.basin];
 
         ++basin.cells;
         means[cell.basin] = add(means[cell.basin], cell.position);
 
+        // Per axis.
         for (unsigned a = 0; a < 3; ++a) {
             basin.minimum[a] = std::min(basin.minimum[a], cell.position[a]);
             basin.maximum[a] = std::max(basin.maximum[a], cell.position[a]);
@@ -939,7 +1039,9 @@ void rebuild_spatial_basins(SpatialWatershed& field) {
     // This uses collision-checked topology, never a world-distance weld.
     std::vector<unsigned> patch(crossings.size(), ~0u), queue;
 
+    // Group the crossings into portals.
     for (unsigned seed = 0; seed < crossings.size(); ++seed) {
+        // Crossings already grouped are skipped.
         if (patch[seed] != ~0u) {
             continue;
         }
@@ -954,6 +1056,7 @@ void rebuild_spatial_basins(SpatialWatershed& field) {
         patch[seed] = id;
         Float3 mean{};
 
+        // Flood through the crossings.
         for (unsigned head = 0; head < queue.size(); ++head) {
             const auto& e = crossings[queue[head]];
 
@@ -961,15 +1064,18 @@ void rebuild_spatial_basins(SpatialWatershed& field) {
             mean = add(mean, mul(add(field.cells[e.a].position, field.cells[e.b].position), .5f));
             portal.saddle_clearance = std::max(portal.saddle_clearance, e.clearance);
             const auto visit = [&](unsigned node) {
+                // Each crossing at the node.
                 for (const auto next : incident[node]) {
                     const auto& f = crossings[next];
 
+                    // Only ungrouped crossings into the same basin.
                     if (patch[next] != ~0u || field.cells[f.b].basin != portal.b) {
                         continue;
                     }
 
                     const auto neighbours = field.neighbours(e.b);
 
+                    // Crossings into the same cell or a neighbour join the portal.
                     if (f.b == e.b
                         || std::find(neighbours.begin(), neighbours.end(), f.b)
                                != neighbours.end()) {
@@ -980,7 +1086,9 @@ void rebuild_spatial_basins(SpatialWatershed& field) {
             };
             visit(e.a);
 
+            // Each neighbour of the crossing's first cell.
             for (const auto node : field.neighbours(e.a)) {
+                // Visit those in the first basin.
                 if (field.cells[node].basin == portal.a) {
                     visit(node);
                 }
@@ -991,9 +1099,11 @@ void rebuild_spatial_basins(SpatialWatershed& field) {
         mean = mul(mean, 1.f / float(portal.connections));
         float closest = INFINITY;
 
+        // Find the portal's centre among its widest crossings.
         for (const auto index : queue) {
             const auto& e = crossings[index];
 
+            // Narrower crossings are skipped.
             if (e.clearance + 1e-4f < portal.saddle_clearance) {
                 continue;
             }
@@ -1001,6 +1111,7 @@ void rebuild_spatial_basins(SpatialWatershed& field) {
             const auto point = mul(add(field.cells[e.a].position, field.cells[e.b].position), .5f);
             const float d = distance(point, mean);
 
+            // Keep the closest.
             if (d < closest) {
                 closest = d;
                 portal.centre = point;
@@ -1018,15 +1129,18 @@ void rebuild_spatial_basins(SpatialWatershed& field) {
 
     std::vector<float> closest(means.size(), INFINITY);
 
+    // Find each basin's centre among its widest cells.
     for (const auto& cell : field.cells) {
         auto& basin = field.basins[cell.basin];
 
+        // Narrower cells are skipped.
         if (cell.lateral_clearance + 1e-4f < basin.peak_clearance) {
             continue;
         }
 
         const float d = distance(cell.position, means[cell.basin]);
 
+        // Keep the closest.
         if (d < closest[cell.basin]) {
             closest[cell.basin] = d;
             basin.centre = cell.position;

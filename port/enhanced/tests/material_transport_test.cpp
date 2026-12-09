@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Material bake-cache identity checks using synthetic metadata and transport, without a GPU or game assets.
+
 #include <cstdio>
 #include <exception>
 
@@ -200,12 +201,14 @@ void test_activation_identity(const std::filesystem::path& directory) {
 
 // Each run owns an exclusive folder and removes only its generated metadata.
 int main() {
+    // Report any exception.
     try {
         auto staged = StagedFile::create(
             std::filesystem::temp_directory_path() / "openrac-material-transport"
         );
         CHECK(staged);
 
+        // Stop after a failed stage.
         if (!staged) {
             return 1;
         }

@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Shared baker JSON and source identities, without retaining full binary sources after parsing.
+
 #include "enhanced/tools/baker/pipeline/bake_json.h"
 
 #include <array>
@@ -87,6 +88,7 @@ json::Value document(const std::filesystem::path& path, bool allow_array) {
         throw std::runtime_error("invalid bake JSON input: " + error);
     }
 
+    // The document must be an object, or an array when allowed.
     if (!value.is_object() && !(allow_array && value.is_array())) {
         throw std::runtime_error("invalid bake JSON input type: " + path.string());
     }

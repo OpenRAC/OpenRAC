@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
+// The reflection materials (reflection_material.h): defaults per surface kind, the session
+// settings, and per-class overrides.
+
 #include "enhanced/renderer/reflection_material.h"
 
 #include <algorithm>
@@ -24,18 +28,22 @@ std::map<int, ReflectionSurface> overrides;
 
 // Authored glass wins over object defaults; unusual chrome effects require an explicit override.
 ReflectionSurface automatic_surface(std::string_view name, int class_id) {
+    // Glass materials and the ship's visor are glass.
     if (name == "metal_glass" || name == kShipVisorMaterial) {
         return ReflectionSurface::Glass;
     }
 
+    // Stylised metal, in both spellings.
     if (name == "metal_stylised" || name == "metal_stylized") {
         return ReflectionSurface::Stylised;
     }
 
+    // Clank is class 87.
     if (class_id == 87) {
         return ReflectionSurface::Clank;
     }
 
+    // The wrench is class 71.
     if (class_id == 71) {
         return ReflectionSurface::Wrench;
     }
@@ -45,6 +53,7 @@ ReflectionSurface automatic_surface(std::string_view name, int class_id) {
 }  // namespace
 
 ReflectionMaterialSettings default_reflection_material(ReflectionSurface surface) {
+    // The defaults per surface: roughness, strength and opacity.
     switch (surface) {
         case ReflectionSurface::Clank:
             return {.26f, .65f, 1};
@@ -80,6 +89,7 @@ void set_reflection_material_settings(
     settings.strength = bounded(settings.strength, 0, 4, defaults.strength);
     settings.opacity = bounded(settings.opacity, 0, 1, defaults.opacity);
 
+    // Clamp each tint channel.
     for (unsigned channel = 0; channel < 3; ++channel) {
         settings.tint[channel] = bounded(settings.tint[channel], 0, 1, defaults.tint[channel]);
     }
@@ -102,7 +112,9 @@ std::vector<ReflectionSubject> reflection_subjects() {
     const std::lock_guard lock(material_mutex);
     auto result = subjects;
 
+    // Apply each subject's override.
     for (auto& subject : result) {
+        // A class with an override takes it.
         if (auto found = overrides.find(subject.class_id); found != overrides.end()) {
             subject.override = found->second;
         }
@@ -112,6 +124,7 @@ std::vector<ReflectionSubject> reflection_subjects() {
 }
 
 void set_reflection_override(int class_id, std::optional<ReflectionSurface> surface) {
+    // Water is not an override, nor any value past the last surface.
     if (class_id < 0
         || (surface
             && (*surface == ReflectionSurface::Water || *surface >= ReflectionSurface::Count))) {
@@ -120,6 +133,7 @@ void set_reflection_override(int class_id, std::optional<ReflectionSurface> surf
 
     const std::lock_guard lock(material_mutex);
 
+    // A surface sets the override; none removes it.
     if (surface) {
         overrides[class_id] = *surface;
     } else {

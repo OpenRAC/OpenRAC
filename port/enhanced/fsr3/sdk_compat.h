@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Standard includes and bounded CRT equivalents used only while compiling AMD's SDK.
+
 #pragma once
 #include <algorithm>
 #include <bit>

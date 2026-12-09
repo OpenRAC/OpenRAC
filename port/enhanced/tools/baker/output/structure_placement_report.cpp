@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
+// Writes the report of a structure bake (structure_placement_report.h).
 
 #include "enhanced/tools/baker/output/structure_placement_report.h"
 
@@ -22,6 +24,7 @@ using interiors::detail::sub;
 void report_structure_bake(
     const std::filesystem::path& output, const StructurePlan& plan, std::ostream& log
 ) {
+    // Only a plan with a preview is reported.
     if (plan.preview.empty()) {
         return;
     }
@@ -34,6 +37,7 @@ void report_structure_bake(
     grids << ",\"baked_grids\":[";
     std::vector<ProbeVolume> volumes;
 
+    // Decode each grid.
     for (unsigned index = 0; index < plan.grids.size(); ++index) {
         const auto& grid = plan.grids[index];
         auto decoded = decode_probes(bake_json::source_bytes(grid.asset));
@@ -58,12 +62,15 @@ void report_structure_bake(
 
     std::map<std::pair<unsigned, bool>, Coverage> totals;
 
+    // Check each receiver.
     for (const auto& receiver : plan.receivers) {
         bool covered = false;
 
+        // Stop at the first grid that covers it.
         for (unsigned index = 0; index < plan.grids.size() && !covered; ++index) {
             const auto& grid = plan.grids[index];
 
+            // Only grids of its group and side.
             if (grid.group != receiver.group || grid.interior != receiver.interior) {
                 continue;
             }
@@ -71,11 +78,14 @@ void report_structure_bake(
             const auto& volume = volumes[index];
             const auto lighting = sample_local_probes(volume, receiver.position, receiver.normal);
 
+            // The grid must light the receiver.
             if (!lighting || lighting->coverage <= 0 || lighting->visibility <= 0) {
                 continue;
             }
 
+            // Look for a valid probe near it.
             for (std::size_t i = 0; i < volume.probes.size(); ++i) {
+                // Invalid probes are skipped.
                 if (!volume.probes[i].valid) {
                     continue;
                 }
@@ -83,6 +93,7 @@ void report_structure_bake(
                 const auto p = volume.position(i);
                 const auto delta = sub(p, receiver.position);
 
+                // Close enough, in front of the surface, and visible.
                 if (length(delta) <= grid.grid.spacing[0] * 1.75f
                     && dot(delta, receiver.normal) >= 0 && plan.visible(receiver.position, p)) {
                     covered = true;
@@ -96,6 +107,7 @@ void report_structure_bake(
         ++counts.sampled;
         counts.covered += covered;
 
+        // Keep up to 256 misses.
         if (!covered && counts.misses.size() < 256) {
             counts.misses.push_back(receiver.position);
         }
@@ -103,11 +115,13 @@ void report_structure_bake(
 
     bool comma = false;
 
+    // Write each group's totals.
     for (const auto& [key, counts] : totals) {
         grids << (comma ? "," : "") << "{\"group\":" << key.first << ",\"side\":\""
               << (key.second ? "interior" : "exterior") << "\",\"covered\":" << counts.covered
               << ",\"samples\":" << counts.sampled << ",\"misses\":[";
 
+        // Write its misses.
         for (std::size_t i = 0; i < counts.misses.size(); ++i) {
             if (i) {
                 grids << ',';
@@ -125,6 +139,7 @@ void report_structure_bake(
     grids << "]}";
     text += grids.str();
 
+    // A failed write is an error.
     if (const auto written = write_stage_file(output / kStructurePlacementReport, text); !written) {
         throw std::runtime_error(written.error().message);
     }

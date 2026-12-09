@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
 // Read-only CPU reference sampling of the actual registered GPU probe payloads.
+
 #include "enhanced/tools/baker/output/gi_support_audit.h"
 
 #include <cmath>
@@ -20,15 +22,18 @@ namespace fs = std::filesystem;
 
 // Bound receiver vectors before bin indexing or normalisation.
 Float3 point(const json::Value& value) {
+    // A vector has three numbers.
     if (!value.is_array() || value.items().size() != 3) {
         throw std::runtime_error("GI receiver vectors require three finite numbers");
     }
 
     Float3 result{};
 
+    // Each must be finite and within 10 million units.
     for (unsigned a = 0; a < 3; ++a) {
         result[a] = static_cast<float>(value[a].number());
 
+        // A bad component is an error.
         if (!value[a].is_number() || !std::isfinite(result[a]) || std::abs(result[a]) > 1e7f) {
             throw std::runtime_error("GI receiver coordinate exceeds supported limits");
         }
@@ -39,12 +44,14 @@ Float3 point(const json::Value& value) {
 
 // Use the shared reference defaults unless the audit explicitly matches another runtime setting.
 float bias(const json::Value& request, const char* key) {
+    // Without a bias the default is half a unit.
     if (request[key].is_null()) {
         return .5f;
     }
 
     const auto value = request[key].number(-1);
 
+    // The bias is from 0 to 16 units.
     if (!std::isfinite(value) || value < 0 || value > 16) {
         throw std::runtime_error("GI audit bias must be between zero and sixteen world units");
     }
@@ -61,6 +68,7 @@ void vector_json(std::ostream& out, Float3 p) {
 fs::path asset(const fs::path& root, const std::string& name) {
     const fs::path relative(name);
 
+    // A plain .orpg file name only.
     if (name.empty() || name.find_first_of("/\\:") != std::string::npos
         || relative.extension() != ".orpg" || relative != relative.filename()) {
         throw std::runtime_error("invalid registered GI asset name");
@@ -68,6 +76,7 @@ fs::path asset(const fs::path& root, const std::string& name) {
 
     const auto path = fs::canonical(root / relative);
 
+    // The file must stay inside the bake folder.
     if (path.parent_path() != root) {
         throw std::runtime_error("registered GI asset escapes bake directory");
     }
@@ -83,12 +92,14 @@ std::string audit_gi_support(const fs::path& directory, const fs::path& receiver
     const auto registry = bake_json::document(root / "sparse.orpg.regions.json");
     const auto request = bake_json::document(receivers);
 
+    // The registration must be verified and match the registry.
     if (result["version"].number() != 1 || !result["verified"].boolean()
         || !result["regions"].is_array() || result["regions"].items().size() > 1024
         || !bake_json::equivalent(result["regions"], registry["regions"])) {
         throw std::runtime_error("GI audit requires consistent verified final registration");
     }
 
+    // 1 to 16384 receivers for the registered game and level.
     if (request["version"].number() != 1 || !request["receivers"].is_array()
         || request["receivers"].items().empty() || request["receivers"].items().size() > 16384
         || request["game_version"].string() != result["game_version"].string()
@@ -109,6 +120,7 @@ std::string audit_gi_support(const fs::path& directory, const fs::path& receiver
     auto load = [&](const std::string& name) {
         const auto path = asset(root, name);
 
+        // Each asset is loaded once.
         if (!seen.insert(path).second) {
             throw std::runtime_error("duplicate registered GI asset");
         }
@@ -116,6 +128,7 @@ std::string audit_gi_support(const fs::path& directory, const fs::path& receiver
         volumes.push_back(decode_probes(bake_json::source_bytes(path)));
         const auto& grid = volumes.back().grid;
 
+        // Every grid must match the bake's identity.
         if (grid.game_version != result["game_version"].string()
             || grid.level != result["level"].number(-1)
             || grid.scene_hash != volumes.front().grid.scene_hash
@@ -124,13 +137,16 @@ std::string audit_gi_support(const fs::path& directory, const fs::path& receiver
         }
     };
 
+    // The sparse field must be registered.
     if (result["sparse"].string() != "sparse.orpg") {
         throw std::runtime_error("GI audit requires the registered sparse field");
     }
 
     load("sparse.orpg");
 
+    // Load each dense region.
     for (const auto& name : result["regions"].items()) {
+        // Each must be a region file name.
         if (!name.is_string() || !name.string().starts_with("region-")) {
             throw std::runtime_error("invalid dense GI registration");
         }
@@ -158,6 +174,7 @@ std::string audit_gi_support(const fs::path& directory, const fs::path& receiver
         vector_json(samples, n);
         samples << ",\"views\":[";
 
+        // Sample each view.
         for (unsigned v = 0; v < views.size(); ++v) {
             ProbeRegionSupport support;
             const auto sample = field.sample_result(p, n, views[v], options, &support);
@@ -193,6 +210,7 @@ std::string audit_gi_support(const fs::path& directory, const fs::path& receiver
         << ",\"dense_grids\":" << volumes.size() - 1 << ",\"receiver_count\":" << index
         << ",\"views_per_receiver\":5,\"counts\":{";
 
+    // Write each count.
     for (unsigned i = 0; i < counts.size(); ++i) {
         out << (i ? ",\"" : "\"") << labels[i] << "\":" << counts[i];
     }

@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // water_bake.h's numerical pipeline; publication and cache ownership remain with preparation.
+
 #include "enhanced/tools/water/water_bake.h"
 
 #include <stdexcept>

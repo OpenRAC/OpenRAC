@@ -28,6 +28,7 @@ void test_direct_colour() {
     using namespace openrac;
     using namespace openrac::gl;
 
+    // Stop without Vulkan enhanced rendering.
     if (!is_vulkan() || !enhanced_rendering_available()) {
         return;
     }
@@ -53,15 +54,18 @@ void main(){uvec2 p=uvec2(gl_FragCoord.xy);result=p.y==0u?vec4(64,128,191,77)/25
     stats::set_enabled(stats::Client::Dump, true);
     unsigned comparisons = 0;
 
+    // Each size.
     for (const auto size : {std::array{67, 39}, std::array{15, 9}, std::array{8, 8}}) {
         CHECK(target.create(size[0], size[1], error, 1, true));
         CHECK(vkgl::allocate_storage_texture(target.colour_texture(), GL_RGBA8, size[0], size[1]));
         const auto texture = target.colour_texture(), depth = target.depth_texture(),
                    framebuffer = target.id();
 
+        // Each exposure.
         for (const float exposure : {-4.8f, -1.f, 0.f, .25f, 1.f, 4.8f}) {
             std::vector<std::uint8_t> reference;
 
+            // Plain and direct.
             for (bool direct : {false, true}) {
                 glBindFramebuffer(GL_FRAMEBUFFER, target.id());
                 glViewport(0, 0, size[0], size[1]);
@@ -83,6 +87,7 @@ void main(){uvec2 p=uvec2(gl_FragCoord.xy);result=p.y==0u?vec4(64,128,191,77)/25
 
                 CHECK(measured != nullptr);
 
+                // Measured runs check the gauge.
                 if (measured) {
                     auto found = std::find_if(
                         measured->gauges.begin(), measured->gauges.end(), [](const auto& item) {
@@ -94,9 +99,11 @@ void main(){uvec2 p=uvec2(gl_FragCoord.xy);result=p.y==0u?vec4(64,128,191,77)/25
 
                 auto pixels = target.read_rgba();
 
+                // The plain path keeps the reference.
                 if (!direct) {
                     reference = std::move(pixels);
                 } else {
+                    // Each byte is close.
                     for (std::size_t i = 0; i < pixels.size(); ++i) {
                         CHECK(std::abs(int(pixels[i]) - int(reference[i])) <= (i % 4 == 3 ? 0 : 1));
                     }
@@ -211,11 +218,13 @@ int main(int argc, char**) {
     test::GlContext context;
     std::string error;
 
+    // Report a failed context.
     if (!context.open(error)) {
         std::fprintf(stderr, "%s\n", error.c_str());
         return test::kSkip;
     }
 
+    // An argument requires enhanced rendering.
     if (argc > 1) {
         CHECK(enhanced_rendering_available());
     }
@@ -239,17 +248,21 @@ int main(int argc, char**) {
          {123, 165, 203}}
     };
 
+    // Three variants.
     for (int variant : {0, 1, 2}) {
         const int size = variant == 0 ? 8 : 13;
         const int samples = variant == 2 ? std::min(4, renderer::FrameBuffer::max_samples()) : 1;
 
         CHECK(target.create(size, size, error, samples));
 #if defined(OPENRAC_VULKAN)
+        // Single-sample Vulkan targets use storage.
         if (is_vulkan() && enhanced_rendering_available() && samples == 1) {
             CHECK(vkgl::allocate_storage_texture(target.colour_texture(), GL_RGBA8, size, size));
         }
 #endif
+        // Two exposures.
         for (int ev : {0, 1}) {
+            // Each input.
             for (std::size_t n = 0; n < input.size(); ++n) {
                 glBindFramebuffer(GL_FRAMEBUFFER, target.id());
                 glDisable(GL_SCISSOR_TEST);
@@ -264,7 +277,9 @@ int main(int argc, char**) {
                 const auto& want =
                     enhanced_rendering_available() ? (ev ? exposed[n] : expected[n]) : input[n];
 
+                // Check each pixel.
                 for (std::size_t p = 0; p < pixels.size(); p += 4) {
+                    // Each channel.
                     for (std::size_t c = 0; c < 3; ++c) {
                         CHECK(std::abs(int(pixels[p + c]) - want[c]) <= 2);
                     }

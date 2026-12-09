@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // GTAO pass recording; graph declarations and depth hierarchy scheduling keep shader work unchanged.
+
 #include <algorithm>
 
 #include "common/stats.h"
@@ -29,6 +30,7 @@ bool Gtao::execute(
     // Reference barriers also order disjoint levels of the shared hierarchy allocation.
     const auto mip_count = hi_z ? m_hi_z.sampled_levels().size() : 0;
 
+    // Build each Hi-Z level from the one before, with a barrier between.
     for (unsigned level = 0; level < mip_count; ++level) {
         glMemoryBarrier(GL_SHADER_STORAGE_BARRIER_BIT | GL_TEXTURE_FETCH_BARRIER_BIT);
         m_hi_z.build_level(m_sampled_depth, level);

@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Existing little-endian water field format, with validation before publication by the caller.
+
 #include <bit>
 #include <fstream>
 #include <stdexcept>

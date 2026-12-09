@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Reflection validation and a single packed HDR texture upload; no runtime filtering.
+
 #include "enhanced/viewer/environment_lighting.h"
 
 #include <fstream>
@@ -38,6 +39,7 @@ void upload(
     glActiveTexture(GL_TEXTURE0 + kEnvironmentUnit);
     glBindTexture(GL_TEXTURE_2D, texture);
 
+    // Compressed formats upload their blocks as they are; R11G11B10 uploads as plain texels.
     if (format != ProbeTextureFormat::R11G11B10) {
         glCompressedTexImage2D(
             GL_TEXTURE_2D,
@@ -80,13 +82,16 @@ void EnvironmentLighting::load(
     release();
     const auto path = directory / "environment.orpe";
 
+    // A level without a reflection bake keeps the fallback.
     if (!std::filesystem::is_regular_file(path)) {
         return;
     }
 
+    // A bad asset is logged and the level runs without reflections.
     try {
         std::ifstream file(path, std::ios::binary | std::ios::ate);
 
+        // The asset is read whole, so its size is capped at 1 GiB.
         if (!file || file.tellg() < 0 || file.tellg() > std::streamoff(1024 * 1024 * 1024)) {
             throw std::runtime_error("invalid environment file size");
         }
@@ -95,6 +100,7 @@ void EnvironmentLighting::load(
 
         file.seekg(0);
 
+        // A short read is a bad asset.
         if (!file.read(
                 reinterpret_cast<char*>(bytes.data()), static_cast<std::streamsize>(bytes.size())
             )) {
@@ -103,6 +109,7 @@ void EnvironmentLighting::load(
 
         auto asset = decode_gpu_environment(bytes);
 
+        // Captures are only valid for the GI bake they were lit with.
         if (asset.level != gi.level || asset.scene_hash != gi.scene_hash
             || asset.settings_hash != gi.settings_hash
             || asset.gi_hash
@@ -116,6 +123,7 @@ void EnvironmentLighting::load(
 
         glGetIntegerv(GL_MAX_TEXTURE_SIZE, &limit);
 
+        // The atlas must fit the device's largest texture.
         if (asset.width() > static_cast<unsigned>(limit)
             || asset.brdf_row() > static_cast<unsigned>(limit)) {
             throw std::runtime_error("environment atlas exceeds device dimensions");
@@ -128,6 +136,7 @@ void EnvironmentLighting::load(
         glGenTextures(1, &m_brdf_texture);
         upload(m_brdf_texture, kEnvironmentBrdfSize, kEnvironmentBrdfSize, asset.brdf.data());
 
+        // A failed upload leaves no usable atlas.
         if (glGetError() != GL_NO_ERROR) {
             throw std::runtime_error("environment atlas upload failed");
         }
@@ -140,6 +149,7 @@ void EnvironmentLighting::load(
         m_metadata = environment_metadata(asset.probes, asset.influences);
         m_preview_captures.reserve(asset.probes.size());
 
+        // One preview sphere per capture, at its position.
         for (unsigned i = 0; i < asset.probes.size(); ++i) {
             const auto p = asset.probes[i].position;
 
@@ -148,6 +158,7 @@ void EnvironmentLighting::load(
 
         std::string selection_error;
 
+        // Without tile culling, every capture is a candidate for every pixel.
         if (!m_selection.prepare(m_metadata, selection_error) && !selection_error.empty()) {
             log::warn("environment tile culling unavailable: {}", selection_error);
         }
@@ -173,10 +184,12 @@ void EnvironmentLighting::bind(
 ) const {
     const auto count = shader.uniform("environment_count");
 
+    // Programs without an environment material need no reflection descriptors.
     if (count < 0) {
         return;  // Programs without an environment material need no reflection descriptors.
     }
 
+    // Without a bake, a black texel stands in so the descriptors stay valid.
     if (!m_texture && !m_fallback) {
         const unsigned black = 0;
 
@@ -205,12 +218,14 @@ void EnvironmentLighting::bind(
 void EnvironmentLighting::draw_debug(
     const renderer::FrameInput& input, renderer::RenderState& state, bool shown
 ) {
+    // The overlay is drawn only when asked for.
     if (!shown) {
         return;
     }
 
     std::string error;
 
+    // A failing overlay is turned off for the session after one warning.
     if (!m_debug_failed
         && (!m_debug.draw(input, state, error) || !draw_previews(input, state, error))) {
         log::warn("environment probe overlay disabled: {}", error);
@@ -221,15 +236,18 @@ void EnvironmentLighting::draw_debug(
 bool EnvironmentLighting::draw_previews(
     const renderer::FrameInput& input, renderer::RenderState& state, std::string& error
 ) {
+    // Previews need enhanced rendering and a loaded atlas.
     if (!enhanced_rendering_available() || !m_texture || m_metadata.empty()) {
         return true;
     }
 
+    // The preview shader is built on first use.
     if (!m_preview_shader.id()) {
         const auto fragment = std::string("#version 410 core\n")
                               + std::string(shaders::environment_glsl)
                               + std::string(shaders::environment_preview_frag);
 
+        // The preview fails if its shader does not build.
         if (!m_preview_shader.build(
                 "environment capture spheres", shaders::environment_preview_vert, fragment, error
             )) {
@@ -299,11 +317,13 @@ void EnvironmentLighting::release() {
     m_debug.release();
     m_preview_shader.release();
 
+    // Release the preview geometry.
     if (m_preview_vao) {
         glDeleteVertexArrays(1, &m_preview_vao);
         m_preview_vao = 0;
     }
 
+    // Release the preview instances.
     if (m_preview_buffer) {
         glDeleteBuffers(1, &m_preview_buffer);
         m_preview_buffer = 0;
@@ -312,14 +332,17 @@ void EnvironmentLighting::release() {
     m_preview_captures.clear();
     m_debug_failed = false;
 
+    // Release the atlas.
     if (m_texture) {
         glDeleteTextures(1, &m_texture);
     }
 
+    // Release the black stand-in.
     if (m_fallback) {
         glDeleteTextures(1, &m_fallback);
     }
 
+    // Release the BRDF table.
     if (m_brdf_texture) {
         glDeleteTextures(1, &m_brdf_texture);
         m_brdf_texture = 0;

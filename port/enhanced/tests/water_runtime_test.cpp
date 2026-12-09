@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
+// Tests the water at run time on a made-up bake: barriers, impact waves and the wave map.
+
 #include <array>
 #include <bit>
 #include <cmath>
@@ -65,6 +68,7 @@ void main(){
 
         CHECK(bool(water));
 
+        // Fail without a water runtime.
         if (!water || !water->init(error)) {
             CHECK(false);
             return;
@@ -74,6 +78,7 @@ void main(){
 
         input.enhanced_water = true;
 
+        // Render each frame.
         for (std::size_t i = 0; i < frames.size(); ++i) {
             auto options = enhanced::WaterDebugSettings{};
 
@@ -83,6 +88,7 @@ void main(){
             input.water_interactor = renderer::Vec3{.5f + float(i) * .05f, .5f, 1};
             input.water_hands[0] = renderer::Vec3{.4f + float(i) * .04f, .5f, 1};
 
+            // Frame 3 resets the simulation.
             if (i == 3) {
                 enhanced::reset_water_simulation();
             }
@@ -97,6 +103,7 @@ void main(){
             const auto dispatches = after.commands[std::size_t(vkgl::Command::Dispatch)]
                                     - before.commands[std::size_t(vkgl::Command::Dispatch)];
 
+            // The full path keeps the barriers.
             if (!compact) {
                 reference_barriers[i] = barriers;
                 reference_dispatches[i] = dispatches;
@@ -119,6 +126,7 @@ void main(){
             openrac::test::graph_draw(glDrawArrays, GL_TRIANGLES, 0, 3);
             const auto pixels = target.read_rgba();
 
+            // The full path keeps the pixels.
             if (!compact) {
                 reference.push_back(pixels);
             } else {
@@ -180,12 +188,14 @@ result=vec4(float(b&255u),float((b>>8)&255u),float((b>>16)&255u),float(b>>24))/2
     const renderer::WaterImpulse blast{{4, 4, 1}, {4, 4, 1}, 1.5f, 1.2f};
     const renderer::WaterImpulse projectile{{4, 4, 4}, {4, 4, -2}, .3f, .6f};
 
+    // Each impulse.
     for (const auto impulse : {blast, projectile}) {
         auto water = enhanced::make_water(scene, fixture.folder);
         const bool ready = water && water->init(error);
 
         CHECK(ready);
 
+        // Report a failed fixture.
         if (!ready) {
             std::printf("impact fixture: %s\n", error.c_str());
             continue;
@@ -205,7 +215,9 @@ result=vec4(float(b&255u),float((b>>8)&255u),float((b>>16)&255u),float(b>>24))/2
         float height_peak = 0, velocity_peak = 0;
         double mass = 0;
 
+        // Check each texel.
         for (std::size_t texel = 0; texel < 128 * 128; ++texel) {
+            // Each channel.
             for (unsigned c = 0; c < 4; ++c) {
                 const auto at = (texel * 4 + c) * 4;
 
@@ -216,11 +228,13 @@ result=vec4(float(b&255u),float((b>>8)&255u),float((b>>16)&255u),float(b>>24))/2
 
                 CHECK(std::isfinite(value));
 
+                // Channel 0 is the height.
                 if (c == 0) {
                     height_peak = std::max(height_peak, std::abs(value));
                     mass += value;
                 }
 
+                // Channels 1 and 2 are the velocity.
                 if (c == 1 || c == 2) {
                     velocity_peak = std::max(velocity_peak, std::abs(value));
                 }
@@ -249,6 +263,7 @@ result=vec4(float(b&255u),float((b>>8)&255u),float((b>>16)&255u),float(b>>24))/2
         burst.fill(impulse);
         input.water_impulses = burst;
 
+        // Run 30 ticks.
         for (unsigned tick = 0; tick < 30; ++tick) {
             ++input.frame;
             water->prepare(input);
@@ -257,6 +272,7 @@ result=vec4(float(b&255u),float((b>>8)&255u),float((b>>16)&255u),float(b>>24))/2
         const auto stressed = snapshot();
         std::array<float, 4> maxima{};
 
+        // Check each texel.
         for (std::size_t at = 0; at < stressed.size(); at += 4) {
             const auto bits = std::uint32_t(stressed[at]) | (std::uint32_t(stressed[at + 1]) << 8)
                               | (std::uint32_t(stressed[at + 2]) << 16)
@@ -291,6 +307,7 @@ result=vec4(float(b&255u),float((b>>8)&255u),float((b>>16)&255u),float(b>>24))/2
         CHECK(ready);
         std::array<double, 2> result{};  // Kinetic response and its spatial second moment.
 
+        // A failed fixture gives zero.
         if (!ready) {
             return result;
         }
@@ -305,6 +322,7 @@ result=vec4(float(b&255u),float((b>>8)&255u),float((b>>16)&255u),float(b>>24))/2
         water->prepare(input);
         const bool explosion = impulse.from == impulse.to;
 
+        // Zero strength leaves the water still.
         if ((explosion ? tuning.explosion_strength : tuning.projectile_strength) == 0) {
             CHECK(
                 vkgl::submission_counters().commands[std::size_t(vkgl::Command::Dispatch)] == before
@@ -314,9 +332,11 @@ result=vec4(float(b&255u),float((b>>8)&255u),float((b>>16)&255u),float(b>>24))/2
 
         const auto pixels = snapshot();
 
+        // Sum each texel's energy.
         for (std::size_t texel = 0; texel < 128 * 128; ++texel) {
             double energy = 0;
 
+            // Both velocity channels.
             for (unsigned channel = 1; channel <= 2; ++channel) {
                 const auto at = (texel * 4 + channel) * 4;
 
@@ -337,6 +357,7 @@ result=vec4(float(b&255u),float((b>>8)&255u),float((b>>16)&255u),float(b>>24))/2
             result[1] += energy * (dx * dx + dy * dy);
         }
 
+        // Turn the weighted sum into a mean squared radius.
         if (result[0] > 0) {
             result[1] /= result[0];
         }
@@ -344,6 +365,7 @@ result=vec4(float(b&255u),float((b>>8)&255u),float((b>>16)&255u),float(b>>24))/2
         return result;
     };
 
+    // Each impulse.
     for (const auto& impulse : {blast, projectile}) {
         const bool explosion = impulse.from == impulse.to;
         auto tuning = enhanced::WaterDebugSettings{};
@@ -378,6 +400,7 @@ result=vec4(float(b&255u),float((b>>8)&255u),float((b>>16)&255u),float(b>>24))/2
 
     CHECK(ready);
 
+    // An impulse that misses the water.
     if (ready) {
         renderer::WaterImpulse miss{{4, 4, 10}, {5, 4, 10}, .3f, .6f};
         renderer::FrameInput input;
@@ -402,11 +425,13 @@ int main() {
     test::GlContext context;
     std::string error;
 
+    // Skip without a context.
     if (!context.open(error)) {
         std::printf("SKIP %s\n", error.c_str());
         return test::kSkip;
     }
 
+    // Skip without Vulkan enhanced rendering.
     if (!gl::is_vulkan() || !gl::enhanced_rendering_available()) {
         return test::kSkip;
     }
@@ -432,11 +457,13 @@ int main() {
 
     CHECK(bool(runtime));
 
+    // Check the runtime.
     if (runtime) {
         const auto upload_counter = std::size_t(stats::Counter::TextureUploadBytes);
         const auto before_init = stats::g_counters[upload_counter];
         const bool initialized = runtime->init(error);
 
+        // Report a failed setup.
         if (!initialized) {
             std::printf("water runtime fixture: %s\n", error.c_str());
         }
@@ -444,6 +471,7 @@ int main() {
         CHECK(initialized);
         const auto initial_upload_bytes = stats::g_counters[upload_counter] - before_init;
 
+        // Check the setup.
         if (initialized) {
             const auto dispatches = []() {
                 return vkgl::submission_counters().commands[std::size_t(vkgl::Command::Dispatch)];
@@ -488,7 +516,9 @@ int main() {
             CHECK(dispatches() > previous);  // same-tick re-enable
             stats::Probe* off = nullptr;
 
+            // Find the water-off probe.
             for (auto* probe : stats::probes()) {
+                // By name.
                 if (std::string_view(probe->variable) == "OPENRAC_WATER_OFF") {
                     off = probe;
                 }
@@ -496,6 +526,7 @@ int main() {
 
             CHECK(off != nullptr);
 
+            // Turn it on.
             if (off) {
                 off->on = true;
                 runtime->prepare(input);
@@ -532,6 +563,7 @@ int main() {
             runtime->prepare(input);
             CHECK(dispatches() > previous);
 
+            // Run to frame 190.
             for (input.frame = 14; input.frame <= 190; ++input.frame) {
                 runtime->prepare(input);
             }
@@ -540,6 +572,7 @@ int main() {
             runtime->prepare(input);
             CHECK(dispatches() > previous);  // still settling after three seconds
 
+            // Run to frame 330.
             for (input.frame = 192; input.frame <= 330; ++input.frame) {
                 runtime->prepare(input);
             }

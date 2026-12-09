@@ -4,10 +4,16 @@
 then bakes GI and reflections. The launcher flow uses no Python process. Python implementations
 remain checkout-only references for regression comparisons.
 
+It is not the runtime water ([renderer/water.h](../../renderer/water.h)), which draws what it bakes.
+
 ## Interface
 
 - `water_source.h`: `decode_sources(level)` reads the level profile and retained source image.
 - `water_bake.h`: `bake(request, output)` writes matching `water.bin` and `water.mesh` assets.
+- `water_internal.h`: Owned surface, raster and binary-output records shared by the native water
+  stages.
+- `water_source_internal.h`: Shared bounded source-image reads and declarative table operations for
+  water_source.h.
 - `--decode-water LEVEL` prints decoded surfaces for inspection without numerical baking.
 - `--bake-water INPUT.json OUTPUT.bin` runs the numerical stage directly.
 - `--bake-pokitaru-coast LEVEL_DIR X Y SIZE CELL` emits the experimental NTSC-U coastal
@@ -78,6 +84,26 @@ Re-export an older level to install the profile. Enhanced Vulkan renders the oce
 the horizon at the game's tide height. Toggle **Baked coastal response** under **Ocean** to
 compare the same spectrum with and without the baked response.
 
+## Depends on
+
+`assets` (disc checksums, WAD decompression, gameplay data), `scene` (the level data),
+`common`, and the baker's JSON and progress helpers (`enhanced/tools/baker/pipeline`). It is built
+into `openrac-enhanced-baker` and needs no third-party library.
+
+## State and threads
+
+Each controller owns its bounded source image, decoded collision, rasters and output buffers.
+Water stages use its thread without another worker pool. `Decode water source tables` and the
+numerical stages have Tracy zones. Publication stages both assets privately and writes the cache
+stamp after installation. Their shared fingerprint detects interrupted pair updates.
+
+## Errors
+
+Water cache version 3 checks the source image, bake profile, collision, boundaries and both output
+hashes. Earlier stamps require regeneration. Public native functions return `Result`; malformed
+inputs and persistent write failures leave the previous completed bake available for retry.
+No new dependencies or environment settings are needed.
+
 ## Configuration
 
 The existing per-level `probe-bake.json` contains `water_sources`, copied automatically by level
@@ -108,20 +134,6 @@ game's float32 world vertices. Record and triangle order remain stable.
 This is a closed set of table formats, not a scripting language. Unknown fields and operations,
 unloaded pointers, invalid counts and nonfinite coordinates fail before output publication.
 `water-boundaries.json` continues to configure explicit absorbing outlets.
-
-## State and threads
-
-Each controller owns its bounded source image, decoded collision, rasters and output buffers.
-Water stages use its thread without another worker pool. `Decode water source tables` and the
-numerical stages have Tracy zones. Publication stages both assets privately and writes the cache
-stamp after installation. Their shared fingerprint detects interrupted pair updates.
-
-## Cache and errors
-
-Water cache version 3 checks the source image, bake profile, collision, boundaries and both output
-hashes. Earlier stamps require regeneration. Public native functions return `Result`; malformed
-inputs and persistent write failures leave the previous completed bake available for retry.
-No new dependencies or environment settings are needed.
 
 ## Tests
 

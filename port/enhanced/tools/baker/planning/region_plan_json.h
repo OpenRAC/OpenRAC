@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Bounded JSON input and numeric report helpers shared by native region planning stages.
+
 #pragma once
 #include <cmath>
 #include <iomanip>

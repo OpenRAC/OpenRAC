@@ -44,6 +44,7 @@ void test_ceiling_target_uses_irradiance_units() {
     const float height = light.position[2] - report->receivers[0][2];
     const float area = 4 * settings.half_extent * settings.half_extent;
 
+    // Each channel.
     for (unsigned c = 0; c < 3; ++c) {
         const float reflected =
             light.radiance[c] * area / (height * height * std::numbers::pi_v<float>);
@@ -79,7 +80,9 @@ void test_ceiling_orientation_follows_geometry() {
     auto scene = room();
     constexpr float kSlope = .25f;  // Roof rises one unit for four horizontal units.
 
+    // Tilt every triangle.
     for (auto& triangle : scene.triangles) {
+        // Each corner.
         for (auto& vertex : triangle.vertices) {
             vertex[2] += kSlope * vertex[0];
         }
@@ -117,7 +120,9 @@ void test_ceiling_search_uses_local_up() {
     constexpr float kCos = .6f;
     const Float3 up{kSin, 0, kCos};
 
+    // Turn every triangle.
     for (auto& triangle : scene.triangles) {
+        // Each corner.
         for (auto& vertex : triangle.vertices) {
             const auto [x, y, z] = vertex;
             vertex = {kCos * x + kSin * z, y, kCos * z - kSin * x};
@@ -140,6 +145,7 @@ void test_ceiling_search_uses_local_up() {
 
     CHECK(report && report->lights.size() == 1);
 
+    // Check the first light.
     if (report && !report->lights.empty()) {
         const auto& light = report->lights.front();
 
@@ -161,7 +167,9 @@ void test_ceiling_orientation_averages_nearby_faces() {
     scene.triangles.push_back(right[2]);
     scene.triangles.push_back(right[3]);
 
+    // Fold the roof.
     for (auto& triangle : scene.triangles) {
+        // Each corner.
         for (auto& vertex : triangle.vertices) {
             // Only roof vertices form the fold; walls keep their original floor positions.
             if (vertex[2] == 8) {

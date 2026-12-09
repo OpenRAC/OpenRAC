@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Compressed Vulkan atlas allocation and subimage copies must match the CPU HDR decoder.
+
 #include <bit>
 #include <cmath>
 #include <cstdio>
@@ -162,9 +163,11 @@ void check_upload(lighting::ProbeTextureFormat format, std::span<const std::uint
     fixture.upload(format, bytes);
     const auto output = fixture.draw();
 
+    // Check each value.
     for (unsigned i = 0; i < kSide * kSide * 3; ++i) {
         std::uint32_t bits = 0;
 
+        // Pack its bytes.
         for (unsigned c = 0; c < 4; ++c) {
             bits |= static_cast<unsigned>(output[i * 4 + c]) << (c * 8);
         }
@@ -177,6 +180,7 @@ void check_upload(lighting::ProbeTextureFormat format, std::span<const std::uint
 void test_compressed_upload(lighting::ProbeTextureFormat format) {
     std::vector<lighting::Float3> source(std::size_t{kSide} * kSide);
 
+    // Fill the source.
     for (unsigned i = 0; i < source.size(); ++i) {
         source[i] = {.2f + static_cast<float>(i % kSide) * .02f, .4f, .8f};
     }
@@ -192,6 +196,7 @@ void test_bc6_mode_five() {
     const std::array<std::uint8_t, 16> block{0x0A, 0, 0, 0, 4, 1};
     std::vector<std::uint8_t> bytes;
 
+    // Four blocks.
     for (unsigned i = 0; i < 4; ++i) {
         bytes.insert(bytes.end(), block.begin(), block.end());
     }
@@ -203,6 +208,7 @@ void test_bc6_mode_five() {
 
 // Unsupported hardware skips only its codec; the ordinary CPU tests cover both encoders.
 int main() {
+    // Report any exception.
     try {
         openrac::test::GlContext context;
         std::string error;

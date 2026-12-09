@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Synchronous enhanced compute passes with explicit outputs and reflected, descriptor-matched input reads.
+
 #pragma once
 
 #include <cstdint>
@@ -15,6 +16,7 @@ namespace openrac::enhanced {
 struct ComputeOutput {
     unsigned buffer = 0;      // Renderer-owned, stable storage-buffer name.
     std::uint64_t bytes = 0;  // Written bytes starting at offset zero.
+    // True when later shader reads must wait for this write.
     bool track_shader_reads = false;
 };
 
@@ -24,6 +26,7 @@ enum class ComputeInputs : std::uint8_t {
     UniformBlocks
 };
 
+// How sampled inputs are handed to the next pass: as outside images, or carried on.
 enum class SampledInputExports : std::uint8_t {
     External,
     Continuation

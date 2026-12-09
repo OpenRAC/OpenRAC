@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
+// Tests the hero fur: the game profiles, the fur maps, and the GPU pass.
+
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -26,6 +29,7 @@ scene::LevelData fixture(enhanced::FurProfile& profile) {
     level.game = profile.game;
     level.vertices.resize(9);
 
+    // Set every vertex's U.
     for (auto& vertex : level.vertices) {
         vertex.uv[0] = .1f;
         vertex.uv[1] = .1f;
@@ -90,9 +94,11 @@ void test_maps_and_identity() {
     CHECK(mask(109, 69) == 0);    // Nose.
     CHECK(mask(72, 205) == 0);    // Claw.
 
+    // Check each texel.
     for (std::size_t at = 0; at < map.pixels.size(); at += 4) {
         CHECK(map.pixels[at + 3] == 255);
 
+        // Fur texels hold a direction.
         if (map.pixels[at] > 250) {
             const float u = float(map.pixels[at + 1]) * 2 / 255 - 1;
             const float v = float(map.pixels[at + 2]) * 2 / 255 - 1;
@@ -146,6 +152,7 @@ int test_gpu() {
     test::GlContext context;
     std::string error;
 
+    // Skip without Vulkan enhanced rendering.
     if (!context.open(error) || !is_vulkan() || !enhanced_rendering_available()) {
         std::printf("SKIP %s\n", error.c_str());
         return test::kSkip;
@@ -197,12 +204,14 @@ void main() {result=vec4(v_hero_fur!=0 ? fur_diagnostic(test_uv) : vec3(.25),1);
 )";
     const bool built = shader.build("fur coverage and direction", vertex, fragment, error);
 
+    // Report a failed build.
     if (!built) {
         std::printf("%s\n", error.c_str());
     }
 
     CHECK(built);
 
+    // Stop after a failed build.
     if (!built) {
         return test::result();
     }
@@ -243,6 +252,7 @@ void main() {result=vec4(v_hero_fur!=0 ? fur_diagnostic(test_uv) : vec3(.25),1);
     enhanced::set_fur_debug_view(enhanced::FurDebug::Direction);
     CHECK(draw() != coverage);
 
+    // Each object ID.
     for (int id : {2, 6, 9000}) {
         glUniform1i(shader.uniform("test_id"), id);
         CHECK(draw() == unchanged);
@@ -250,6 +260,7 @@ void main() {result=vec4(v_hero_fur!=0 ? fur_diagnostic(test_uv) : vec3(.25),1);
 
     glUniform1i(shader.uniform("test_id"), 3);
 
+    // Each palette value.
     for (float palette : {-1.f, 6.f, 8.f}) {
         glUniform1f(shader.uniform("test_palette"), palette);
         CHECK(draw() == unchanged);
@@ -274,10 +285,12 @@ void main() {result=vec4(v_hero_fur!=0 ? fur_diagnostic(test_uv) : vec3(.25),1);
 }
 
 int main(int argc, char** argv) {
+    // The GPU mode.
     if (argc > 1 && std::string_view(argv[1]) == "--gpu") {
         return test_gpu();
     }
 
+    // The level mode checks a real level.
     if (argc >= 3 && std::string_view(argv[1]) == "--level") {
         scene::LevelData level;
         std::string error;
@@ -286,6 +299,7 @@ int main(int argc, char** argv) {
         const auto& profile = enhanced::fur_profile(level.game);
         const auto surface = enhanced::identify_fur_surface(level, profile);
 
+        // Report a level without fur.
         if (!surface) {
             std::printf("No supported fur surface: %s\n", error.c_str());
             CHECK(surface);
@@ -296,6 +310,7 @@ int main(int argc, char** argv) {
             level, level.models[surface->model].primitives[surface->primitive], profile
         );
 
+        // Write the map when asked.
         if (argc == 4) {
             std::ofstream output(argv[3], std::ios::binary);
 
@@ -319,10 +334,12 @@ int main(int argc, char** argv) {
                       {170, 120}, {109, 69}, {150, 70}, {190, 180}, {60, 160}, {175, 230}, {72, 205}
                   };
 
+        // Fur points are covered.
         for (const auto& point : fur) {
             CHECK((map.texel(point[0], point[1]) & 255u) == 255);
         }
 
+        // Bare points are not.
         for (const auto& point : bare) {
             CHECK((map.texel(point[0], point[1]) & 255u) == 0);
         }

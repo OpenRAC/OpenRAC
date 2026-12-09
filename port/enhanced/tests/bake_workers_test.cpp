@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Checks persistent worker identity, serial dispatch and draining from arithmetic-only tasks.
+
 #include <array>
 #include <atomic>
 #include <condition_variable>
@@ -109,6 +110,7 @@ void test_concurrent_batches_keep_failures_local() {
 
     controllers.reserve(succeeded.size());
 
+    // Check each batch.
     for (unsigned index = 0; index < succeeded.size(); ++index) {
         // Each controller borrows its result slot until the joining owners leave scope.
         controllers.emplace_back([&pool, &completed, &succeeded, index] {
@@ -127,6 +129,7 @@ void test_concurrent_batches_keep_failures_local() {
 
 // Runs pool lifetime, draining and serial-dispatch checks without game data.
 int main() {
+    // Report any exception.
     try {
         test_workers_survive_between_batches();
         test_failures_drain_and_allow_reuse();

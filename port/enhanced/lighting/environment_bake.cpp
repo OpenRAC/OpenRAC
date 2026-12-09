@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Embree captures shade visible surfaces from the completed runtime-reference GI field.
+
 #include "enhanced/lighting/environment_bake.h"
 
 #include <algorithm>
@@ -54,6 +55,7 @@ Float3 capture(const Capture& context, Float3 origin, Float3 direction) {
     const auto hit =
         scene.trace(origin, direction, settings.ray_bias, std::numeric_limits<float>::infinity());
 
+    // A miss sees the sky.
     if (hit.hit.geomID == RTC_INVALID_GEOMETRY_ID) {
         auto sky = settings;
 
@@ -64,6 +66,7 @@ Float3 capture(const Capture& context, Float3 origin, Float3 direction) {
 
     auto n = unit({hit.hit.Ng_x, hit.hit.Ng_y, hit.hit.Ng_z});
 
+    // Face the normal toward the ray.
     if (dot(n, direction) > 0) {
         n = mul(n, -1);
     }
@@ -81,10 +84,12 @@ Float3 capture(const Capture& context, Float3 origin, Float3 direction) {
     auto irradiance = gi.sample(p, n, mul(direction, -1), options);
     const auto receiver = add(p, mul(n, settings.ray_bias));
 
+    // Add each sun.
     for (std::size_t i = 0; i < scene.input.suns.size(); ++i) {
         const auto& sun = scene.input.suns[i];
         const float cosine = std::max(0.f, dot(n, scene.to_suns[i]));
 
+        // Suns behind the surface are skipped.
         if (cosine <= 0) {
             continue;
         }
@@ -98,6 +103,7 @@ Float3 capture(const Capture& context, Float3 origin, Float3 direction) {
                                      ? .1f
                                      : 1.f;
 
+        // Each channel.
         for (unsigned c = 0; c < 3; ++c) {
             irradiance[c] += sun.irradiance[c] * (sun.primary ? settings.sunlight_scale[c] : 1)
                              * cosine * visibility;
@@ -111,6 +117,7 @@ Float3 capture(const Capture& context, Float3 origin, Float3 direction) {
     visible.mesh_emission = false;
     auto result = bake_emission(scene.input, visible, hit.hit.u, hit.hit.v);
 
+    // Each channel.
     for (unsigned c = 0; c < 3; ++c) {
         result[c] += albedo[c] * irradiance[c] / kPi;
     }
@@ -123,8 +130,11 @@ std::vector<Float3> capture_faces(const Capture& context, Float3 origin, unsigne
     const profiling::Zone zone("Capture environment faces");
     std::vector<Float3> faces(std::size_t(6) * size * size);
 
+    // Each face.
     for (unsigned face = 0; face < 6; ++face) {
+        // Each row.
         for (unsigned y = 0; y < size; ++y) {
+            // Each texel.
             for (unsigned x = 0; x < size; ++x) {
                 const auto direction = environment_direction(
                     face, {(float(x) + .5f) / float(size), (float(y) + .5f) / float(size)}
@@ -165,12 +175,14 @@ void capture_parallel(
 
     // Tasks borrow capture state until run() drains them, including failed captures.
     const auto result = pool.run(count, [&] {
+        // A failure stops the other workers and passes the error on.
         try {
             // Reused workers must not retain a preceding stage's arithmetic mode.
             if (std::fesetenv(&environment) != 0) {
                 throw std::runtime_error("cannot set reflection floating-point environment");
             }
 
+            // Each worker takes the next capture.
             for (unsigned id = next.fetch_add(1); id < asset.probes.size();
                  id = next.fetch_add(1)) {
                 const auto faces =
@@ -183,6 +195,7 @@ void capture_parallel(
         }
     });
 
+    // A failed run is an error.
     if (!result) {
         throw std::runtime_error(result.error().message);
     }
@@ -213,19 +226,24 @@ void place_global_probe(
     Float3 minimum = gi.front().grid.origin, maximum = minimum;
 
     const auto include = [&](Float3 point) {
+        // Grow the bounds per axis.
         for (unsigned axis = 0; axis < point.size(); ++axis) {
             minimum[axis] = std::min(minimum[axis], point[axis]);
             maximum[axis] = std::max(maximum[axis], point[axis]);
         }
     };
 
+    // Include each GI grid.
     for (const auto& volume : gi) {
         const auto& grid = volume.grid;
 
+        // Each corner.
         for (unsigned corner = 0; corner < 8; ++corner) {
             Float3 offset{};
 
+            // Per axis.
             for (unsigned axis = 0; axis < offset.size(); ++axis) {
+                // Set bits pick the far side.
                 if (corner & (1u << axis)) {
                     offset[axis] = float(grid.dimensions[axis] - 1) * grid.spacing[axis];
                 }
@@ -235,7 +253,9 @@ void place_global_probe(
         }
     }
 
+    // Include each triangle.
     for (const auto& triangle : source.triangles) {
+        // Each corner.
         for (const auto& vertex : triangle.vertices) {
             include(vertex);
         }
@@ -245,6 +265,7 @@ void place_global_probe(
     constexpr float padding = 2.f;
     EnvironmentProbe probe;
 
+    // Pad each axis.
     for (unsigned axis = 0; axis < minimum.size(); ++axis) {
         const float lo = minimum[axis] - padding;
         const float hi = maximum[axis] + padding;
@@ -275,6 +296,7 @@ EnvironmentAsset bake_environment(
 ) {
     const profiling::Zone trace("Bake environment probes");
 
+    // Options must be in range.
     if (gi.empty() || options.maximum_probes == 0 || options.maximum_probes > kEnvironmentProbeLimit
         || options.resolution < 4 || options.resolution > 256
         || !std::has_single_bit(options.resolution) || options.filter_samples == 0
@@ -293,6 +315,7 @@ EnvironmentAsset bake_environment(
         throw std::runtime_error("invalid environment bake settings");
     }
 
+    // Authored volumes must fit the budget.
     if (options.authored_volumes.size() + options.global_probe.has_value()
         > options.maximum_probes) {
         throw std::runtime_error("authored reflection volumes exceed maximum_probes");
@@ -317,9 +340,13 @@ EnvironmentAsset bake_environment(
     EnvironmentPlacementReport local_report;
     auto& report = placement ? *placement : local_report;
 
+    // Authored placement uses the authored volumes.
     if (options.has_authored_placement()) {
+        // Each volume.
         for (const auto& volume : options.authored_volumes) {
+            // Whole-level volumes.
             if (volume.level_bounds) {
+                // Their origin must be finite.
                 if (volume.origin && !std::ranges::all_of(*volume.origin, [](float value) {
                         return std::isfinite(value);
                     })) {
@@ -337,6 +364,7 @@ EnvironmentAsset bake_environment(
 
         report.authored_volumes = static_cast<unsigned>(options.authored_volumes.size());
 
+        // Place the global probe when asked.
         if (options.global_probe) {
             place_global_probe(source, gi, *options.global_probe, asset, report);
         }
@@ -344,6 +372,7 @@ EnvironmentAsset bake_environment(
         const auto& collision = gameplay_collision ? *gameplay_collision : source;
         std::optional<SpatialPlacement> owned;
 
+        // Build the placement when none was given.
         if (!spatial) {
             owned = build_spatial_placement(
                 collision, floors, settings, gi[0].grid.spacing, 4096, 1024, options, execution
@@ -359,10 +388,12 @@ EnvironmentAsset bake_environment(
         );
     }
 
+    // No captures, nothing to bake.
     if (asset.probes.empty()) {
         return asset;
     }
 
+    // The atlas is capped.
     if (asset.height() > 16384 || asset.width() > 16384
         || std::uint64_t(asset.width()) * asset.height() * 4 > 512ull * 1024 * 1024) {
         throw std::runtime_error(

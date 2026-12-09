@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Wrapped texture, sky and authored emission sampling for offline transport.
+
 #include "enhanced/lighting/bake_material.h"
 
 #include <bit>
@@ -70,6 +71,7 @@ struct ColourDecodeCache {
     std::array<Entry, std::size_t{1} << kTintedBits> tinted{};
 
     float sample(std::uint8_t byte, float tint) {
+        // An untinted value uses the table.
         if (tint == 1) {
             return untinted[byte];
         }
@@ -78,6 +80,7 @@ struct ColourDecodeCache {
         const auto index = ((key ^ (key >> 23)) * 0x9e3779b97f4a7c15ull) >> (64 - kTintedBits);
         auto& entry = tinted[index];
 
+        // A new key fills the cache entry.
         if (!entry.occupied || entry.key != key) {
             entry =
                 {key,
@@ -94,7 +97,9 @@ ColourDecodeCache& colour_cache() {
     thread_local ColourDecodeCache cache;
     const int rounding = std::fegetround();
 
+    // Rebuild the table when the rounding changes.
     if (cache.rounding != rounding) {
+        // Each byte value.
         for (std::size_t i = 0; i < cache.untinted.size(); ++i) {
             cache.untinted[i] = linear_colour(std::clamp(static_cast<float>(i) / 255, 0.f, 1.f));
         }
@@ -124,6 +129,7 @@ std::array<float, 4> filtered_material(
         for (unsigned c = 0; c < 3; ++c) {
             float f;
 
+            // Decoded textures use the cache.
             if (decoded) {
                 f = decoded->sample(texture.rgba[tap.offset + c], options.texture_tint[c]);
             } else {
@@ -177,6 +183,7 @@ float material_opacity(const BakeScene& scene, const BakeTriangle& triangle, flo
     const float modulation = triangle.multipliers[0][3] * (1 - u - v)
                              + triangle.multipliers[1][3] * u + triangle.multipliers[2][3] * v;
 
+    // Untextured surfaces use the modulation.
     if (triangle.texture < 0) {
         return std::clamp(modulation, 0.f, 1.f);
     }
@@ -307,6 +314,7 @@ std::array<float, 4> bake_material(
 }
 
 Float3 bake_emission(const BakeScene& scene, const BakeTriangle& triangle, float u, float v) {
+    // Mesh emission is constant.
     if (triangle.mesh_emission) {
         return triangle.emission;
     }
@@ -329,12 +337,14 @@ Float3 bake_emission(const BakeScene& scene, const BakeTriangle& triangle, float
 
     auto radiance = bake_material(scene, emission_material, u, v, {tint});
 
+    // Contrast above one darkens texels under 0.18 luminance and brightens those above.
     if (triangle.emission_contrast > 1) {
         const float luminance = radiance[0] * .2126f + radiance[1] * .7152f + radiance[2] * .0722f;
 
         const float gain =
             std::pow(std::max(luminance, 0.f) / .18f, triangle.emission_contrast - 1);
 
+        // Scale each channel.
         for (unsigned c = 0; c < 3; ++c) {
             radiance[c] *= gain;
         }
@@ -363,19 +373,23 @@ EmissionIntegral integrate_bake_emission(
                           || (triangle.emission_texture < 0 && !triangle.emission_vertex_colour);
     const auto constant_rgb = constant ? bake_emission(scene, triangle, 0, 0) : Float3{};
 
+    // Constant, unmasked emission needs no sampling.
     if (constant && !masked) {
         return {constant_rgb, 1};
     }
 
     float footprint = 0;
 
+    // Check each texture used.
     for (const int index : {triangle.emission_texture, masked ? triangle.texture : -1}) {
+        // Missing textures are skipped.
         if (index < 0) {
             continue;
         }
 
         const auto& texture = scene.textures.at(static_cast<std::size_t>(index));
 
+        // Each edge of the UV triangle.
         for (unsigned edge = 0; edge < 3; ++edge) {
             const auto& a = triangle.uv[edge];
             const auto& b = triangle.uv[(edge + 1) % 3];
@@ -397,12 +411,14 @@ EmissionIntegral integrate_bake_emission(
     unsigned accepted = 0;
 
     const auto sample = [&](float u, float v) {
+        // Cut-out samples are skipped.
         if (masked && material_opacity(scene, triangle, u, v) < triangle.alpha_cutoff) {
             return;
         }
 
         const auto value = constant ? constant_rgb : bake_emission(scene, triangle, u, v);
 
+        // Sum each channel.
         for (std::size_t c = 0; c < sum.size(); ++c) {
             sum[c] += value[c];
         }
@@ -410,13 +426,17 @@ EmissionIntegral integrate_bake_emission(
         ++accepted;
     };
 
+    // Sample each row of sub-triangles.
     for (unsigned y = 0; y < divisions; ++y) {
+        // Each sub-triangle.
         for (unsigned x = 0; x < divisions - y; ++x) {
             const auto u = static_cast<float>(x), v = static_cast<float>(y);
 
+            // Each offset.
             for (const auto offset : offsets) {
                 sample((u + offset[0]) * scale, (v + offset[1]) * scale);
 
+                // The inverted sub-triangle when there is one.
                 if (x + y + 1 < divisions) {
                     sample((u + 1 - offset[0]) * scale, (v + 1 - offset[1]) * scale);
                 }
@@ -424,6 +444,7 @@ EmissionIntegral integrate_bake_emission(
         }
     }
 
+    // No accepted samples, no emission.
     if (accepted == 0) {
         return {};
     }
@@ -439,14 +460,17 @@ EmissionIntegral integrate_bake_emission(
 std::optional<Float3> average_bake_emission(
     const BakeScene& scene, const BakeTriangle& triangle, bool known_opaque
 ) {
+    // Only triangles averaged for the bake.
     if (!triangle.average_emission_for_bake) {
         return std::nullopt;
     }
 
+    // Constant emission needs no averaging.
     if (triangle.emission_texture < 0 && !triangle.emission_vertex_colour) {
         return bake_emission(scene, triangle, 0, 0);
     }
 
+    // Cut-out emission without a texture tests the tint.
     if (triangle.emission_uses_cutout && triangle.texture < 0 && triangle.alpha_cutoff > 0) {
         const auto accepted = [&](const auto& tint) {
             return tint[3] >= triangle.alpha_cutoff;

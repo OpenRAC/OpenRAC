@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Foliage profile validation, original-texture matching and compact per-draw parameters.
+
 #include "enhanced/renderer/foliage.h"
 
 #include <algorithm>
@@ -28,6 +29,7 @@ Result<std::filesystem::path> profile_path(const scene::LevelData& level) {
 
     // An empty root must not turn the process's working folder into an asset source.
     for (const auto& directory : roots) {
+        // Look in each root folder that is set.
         if (directory.empty()) {
             continue;
         }
@@ -41,6 +43,7 @@ Result<std::filesystem::path> profile_path(const scene::LevelData& level) {
             return unexpected(Error{"cannot inspect foliage-materials.json: " + error.message()});
         }
 
+        // The first root with the file wins.
         if (found) {
             return path;
         }
@@ -84,6 +87,7 @@ Result<void> validate_material(FoliageMaterial material) {
     for (const auto& field : material_fields(material)) {
         const float number = *field.output;
 
+        // Each field must be finite and in its range.
         if (!std::isfinite(number) || number < field.minimum || number > field.maximum) {
             return unexpected(Error{std::string("invalid foliage ") + field.name});
         }
@@ -102,6 +106,7 @@ Result<std::map<std::string, FoliageMaterial>> read_materials(const json::Value&
         return unexpected(Error{"foliage-materials.json requires version 1 and a materials array"});
     }
 
+    // Read each material, keyed by its texture's hash.
     for (const auto& entry : document["materials"].items()) {
         const std::string& hash = entry["texture_rgba_sha256"].string();
         const auto material = read_foliage_material(entry);
@@ -113,6 +118,7 @@ Result<std::map<std::string, FoliageMaterial>> read_materials(const json::Value&
             );
         }
 
+        // A bad material fails the file.
         if (!material) {
             return unexpected(material.error());
         }
@@ -132,6 +138,7 @@ std::map<int, std::string> match_materials(
 
     // Hash only distinct cutout images; trunks, metal, particles and missing textures stay unchanged.
     for (const auto& material : level.materials) {
+        // Only cutout, non-metal, non-blended textures can be foliage, each image once.
         if (!material.cutout || material.metal || material.blend || material.image < 0
             || static_cast<std::size_t>(material.image) >= level.images.size()
             || !visited.insert(material.image).second) {
@@ -142,6 +149,7 @@ std::map<int, std::string> match_materials(
             foliage_texture_hash(level.images[static_cast<std::size_t>(material.image)]);
         const auto found = materials.find(hash);
 
+        // A texture whose hash has a material is foliage.
         if (found != materials.end()) {
             result.emplace(material.image, hash);
         }
@@ -192,12 +200,14 @@ Result<FoliageMaterial> read_foliage_material(const json::Value& value) {
     for (const auto& field : material_fields(material)) {
         const auto& input = value[field.name];
 
+        // A field left out keeps its default.
         if (input.is_null()) {
             continue;
         }
 
         const float number = static_cast<float>(input.number());
 
+        // A field that is not a number is a bad file.
         if (!input.is_number()) {
             return unexpected(Error{std::string("invalid foliage ") + field.name});
         }
@@ -207,6 +217,7 @@ Result<FoliageMaterial> read_foliage_material(const json::Value& value) {
 
     const auto valid = validate_material(material);
 
+    // The material must be in range.
     if (!valid) {
         return unexpected(valid.error());
     }
@@ -229,10 +240,12 @@ Result<void> FoliageMaterials::load(const scene::LevelData& level) {
     clear();
     const auto path = profile_path(level);
 
+    // A level folder that cannot be searched is an error.
     if (!path) {
         return unexpected(path.error());
     }
 
+    // A level without the file has no foliage materials.
     if (path->empty()) {
         return {};
     }
@@ -242,6 +255,7 @@ Result<void> FoliageMaterials::load(const scene::LevelData& level) {
     std::error_code size_error;
     const std::uintmax_t bytes = std::filesystem::file_size(*path, size_error);
 
+    // The file is capped at 1 MiB.
     if (size_error || bytes > kMaximumProfileBytes) {
         return unexpected(Error{"foliage-materials.json is unreadable or exceeds 1 MiB"});
     }
@@ -249,12 +263,14 @@ Result<void> FoliageMaterials::load(const scene::LevelData& level) {
     json::Value document;
     std::string error;
 
+    // A file that does not parse is an error.
     if (!json::parse_file(path->string(), document, error)) {
         return unexpected(Error{"cannot read foliage-materials.json: " + error});
     }
 
     const auto materials = read_materials(document);
 
+    // A bad material fails the file.
     if (!materials) {
         return unexpected(materials.error());
     }
@@ -262,6 +278,7 @@ Result<void> FoliageMaterials::load(const scene::LevelData& level) {
     // Debug values must be integers; a missing master switch means enabled.
     const double debug = document["debug"].number();
 
+    // enabled must be a bool and debug a whole number from 0 to 3.
     if ((!document["enabled"].is_null() && document["enabled"].type() != json::Value::Type::Bool)
         || (!document["debug"].is_null() && !document["debug"].is_number()) || !std::isfinite(debug)
         || debug < 0 || debug > 3 || std::floor(debug) != debug) {
@@ -312,7 +329,9 @@ void FoliageMaterials::update_parameters() {
     for (const auto& entry : m_controls.materials) {
         const auto words = pack_foliage_material(entry.material);
 
+        // Every image with the material's texture hash takes its packed values.
         for (const auto& [image, hash] : m_image_hashes) {
+            // Only images with the material's hash.
             if (hash == entry.texture_hash) {
                 m_materials.emplace(image, words);
             }
@@ -327,13 +346,16 @@ Result<void> FoliageMaterials::set_controls(const FoliageControls& controls) {
         return unexpected(Error{"stale or invalid foliage controls"});
     }
 
+    // Each edited material must still be the one at its slot.
     for (std::size_t n = 0; n < controls.materials.size(); ++n) {
+        // A changed hash means the controls are stale.
         if (controls.materials[n].texture_hash != m_controls.materials[n].texture_hash) {
             return unexpected(Error{"stale foliage material identity"});
         }
 
         const auto valid = validate_material(controls.materials[n].material);
 
+        // The edited values must be in range.
         if (!valid) {
             return unexpected(valid.error());
         }

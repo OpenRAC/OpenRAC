@@ -24,6 +24,7 @@ constexpr Float3 kSparseColour{0, 1, 1};
 void append_box(std::vector<DebugLineVertex>& vertices, const ProbeGrid& grid, Float3 colour) {
     Float3 maximum{};
 
+    // The far corner of the grid in its own frame.
     for (unsigned axis = 0; axis < 3; ++axis) {
         maximum[axis] += grid.spacing[axis] * float(grid.dimensions[axis] - 1);
     }
@@ -32,9 +33,11 @@ void append_box(std::vector<DebugLineVertex>& vertices, const ProbeGrid& grid, F
 
     append_debug_box(vertices, {}, maximum, colour);
 
+    // Move the box into the world through the grid's frame.
     for (std::size_t n = first; n < vertices.size(); ++n) {
         auto p = grid.frame.to_world(vertices[n].position);
 
+        // Then add the grid's origin.
         for (unsigned a = 0; a < 3; ++a) {
             p[a] += grid.origin[a];
         }
@@ -51,6 +54,7 @@ std::vector<int> containing_probe_volumes(
 
     // Overlapping baked regions all appear, even if the camera currently samples different regions.
     for (std::size_t n = 0; n < dense.size(); ++n) {
+        // A distance of zero means the player is inside the volume.
         if (probe_region_distance(dense[n], player) == 0) {
             indices.push_back(static_cast<int>(n));
         }
@@ -73,6 +77,7 @@ std::vector<DebugLineVertex> probe_volume_debug_vertices(
 
     // Membership comes from the verified grid list; -1 denotes the sparse fallback.
     for (const int index : indices) {
+        // Index -1 is the sparse grid.
         if (index < 0) {
             append_box(vertices, sparse, kSparseColour);
             continue;
@@ -97,6 +102,7 @@ void ProbeLighting::draw_volume_bounds(
 
     std::vector<int> indices;
 
+    // Showing every volume lists them all, with -1 for the sparse grid first.
     if (all_volume_bounds) {
         indices.resize(m_region_grids.size() + 1);
         std::iota(indices.begin(), indices.end(), -1);

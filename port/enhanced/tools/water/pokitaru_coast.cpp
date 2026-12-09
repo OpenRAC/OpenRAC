@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Extracts surveyed coastal inputs for the Pokitaru wave-response prototype.
+
 #include <algorithm>
 #include <cmath>
 #include <iomanip>
@@ -31,6 +32,7 @@ double ocean_height(const std::filesystem::path& level) {
     const auto placements = bake_json::document(level / "placements.json");
     std::optional<int> index;
 
+    // Find the ocean moby.
     for (const auto& moby : placements["mobys"].items()) {
         // Class 1111 draws the outdoor ocean independently of the level's water grids.
         if (moby["class"].number(-1) != 1111) {
@@ -78,6 +80,7 @@ void mark_waterline(Raster& raster, const Triangle& triangle, double height) {
     std::array<Point, 3> crossings{};
     unsigned count = 0;
 
+    // Each edge of the triangle.
     for (unsigned i = 0; i < triangle.size(); ++i) {
         const auto& a = triangle[i];
         const auto& b = triangle[(i + 1) % triangle.size()];
@@ -129,16 +132,19 @@ void fill_obstacles(Raster& raster) {
         }
     };
 
+    // Start the flood from the top and bottom rows.
     for (unsigned x = 0; x < width; ++x) {
         add(x);
         add(std::size_t(height - 1) * width + x);
     }
 
+    // And from the left and right columns.
     for (unsigned y = 0; y < height; ++y) {
         add(std::size_t(y) * width);
         add(std::size_t(y) * width + width - 1);
     }
 
+    // Flood through the open cells.
     for (std::size_t i = 0; i < queue.size(); ++i) {
         const auto index = queue[i];
         const auto x = index % width, y = index / width;
@@ -148,19 +154,23 @@ void fill_obstacles(Raster& raster) {
             add(index - 1);
         }
 
+        // The right neighbour.
         if (x + 1 < width) {
             add(index + 1);
         }
 
+        // The cell above.
         if (y > 0) {
             add(index - width);
         }
 
+        // The cell below.
         if (y + 1 < height) {
             add(index + width);
         }
     }
 
+    // Open cells reached from the edge are wet; the rest are blocked.
     for (std::size_t i = 0; i < connected.size(); ++i) {
         raster.wet[i] = connected[i];
         raster.blocked[i] = !connected[i];
@@ -171,6 +181,7 @@ void fill_obstacles(Raster& raster) {
 std::vector<double> depths(const Raster& raster, const Input& input, double height) {
     std::vector<double> floors(raster.wet.size(), -std::numeric_limits<double>::infinity());
 
+    // Record the highest solid under each cell.
     for (const auto& triangle : input.solids) {
         visit(raster.grid, triangle, {-.5, -.5}, [&](std::size_t index, Point point) {
             // Land cells do not have a water column.
@@ -186,6 +197,7 @@ std::vector<double> depths(const Raster& raster, const Input& input, double heig
         });
     }
 
+    // Turn each floor height into a depth.
     for (auto& floor : floors) {
         floor = height - floor;
     }
@@ -202,12 +214,14 @@ std::string patch_json(const Raster& raster, const std::vector<double>& depth, d
         << "],\"size\":" << grid.width << ",\"cell\":" << grid.cell << ",\"mean_height\":" << height
         << ",\"bank\":[";
 
+    // Write each cell's bank flag.
     for (std::size_t index = 0; index < depth.size(); ++index) {
         out << (index ? "," : "") << (raster.blocked[index] ? "true" : "false");
     }
 
     out << "],\"depth\":[";
 
+    // Write each cell's depth.
     for (std::size_t index = 0; index < depth.size(); ++index) {
         out << (index ? "," : "");
 
@@ -228,6 +242,7 @@ std::string patch_json(const Raster& raster, const std::vector<double>& depth, d
 Result<std::string> pokitaru_coast(
     const std::filesystem::path& level, std::array<double, 2> origin, unsigned size, double cell
 ) {
+    // A thrown error is returned as the result's error.
     try {
         // Bound the patch to the prototype's allocation budget.
         if (size == 0 || size > 256 || !std::isfinite(cell) || cell <= 0
@@ -249,6 +264,7 @@ Result<std::string> pokitaru_coast(
         raster.heights.assign(count, height);
         clip_solid_banks(raster, input);
 
+        // Mark the waterline on each solid triangle.
         for (const auto& triangle : input.solids) {
             mark_waterline(raster, triangle, height);
         }

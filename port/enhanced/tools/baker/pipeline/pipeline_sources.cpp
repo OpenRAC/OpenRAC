@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Native source validation, declarative water decoding and shared emission preparation.
+
 #include <chrono>
 #include <format>
 #include <stdexcept>
@@ -145,6 +146,7 @@ void prepare_ocean(const std::filesystem::path& level, const json::Value& coast)
     try {
         const auto stamp = bake_json::document(level / "ocean-bake.json");
 
+        // An up-to-date ocean is not baked again.
         if (stamp["version"].number() == 1 && bake_json::equivalent(stamp["inputs"], sources)
             && stamp["output"].string() == bake_json::file_hash(level / "ocean.wave")) {
             return;
@@ -177,6 +179,7 @@ void prepare_ocean(const std::filesystem::path& level, const json::Value& coast)
 
     const auto written = write_stage_file(level / "ocean.wave", *spectrum);
 
+    // A failed write is an error.
     if (!written) {
         throw std::runtime_error(written.error().message);
     }
@@ -220,14 +223,17 @@ void refresh_tracked_level_file(
         return;
     }
 
+    // Nothing to do when the local copy and the record match the shipped file.
     if (local_hash == shipped_hash && last_installed == shipped_hash) {
         return;
     }
 
+    // Install the shipped file when the local one differs.
     if (local_hash != shipped_hash) {
         const auto bytes = bake_json::source_bytes(shipped);
         const auto installed = write_stage_file(local, std::string(bytes.begin(), bytes.end()));
 
+        // A failed write is an error.
         if (!installed) {
             throw std::runtime_error(installed.error().message);
         }
@@ -235,6 +241,7 @@ void refresh_tracked_level_file(
 
     const auto stamped = write_stage_file(ownership, shipped_hash);
 
+    // A failed write is an error.
     if (!stamped) {
         throw std::runtime_error(stamped.error().message);
     }
@@ -244,6 +251,7 @@ void refresh_tracked_level_file(
 void refresh_global_probe_default(
     const std::filesystem::path& level, const std::filesystem::path& shipped_path
 ) {
+    // Without a shipped default there is nothing to refresh.
     if (!std::filesystem::is_regular_file(shipped_path)) {
         return;
     }
@@ -264,7 +272,9 @@ void refresh_global_probe_default(
         save(ownership, candidate);
     };
 
+    // Without a local file, save the shipped default.
     if (!std::filesystem::exists(path)) {
+        // Only when there is a default the user does not own.
         if (has_default && !tracked) {
             save(path, shipped);
             record();
@@ -277,9 +287,11 @@ void refresh_global_probe_default(
     const auto found = local.find("environment_probes");
     bake_json::Object environment;
 
+    // An existing entry may turn reflections off.
     if (found != local.end()) {
         const auto& current = found->second;
 
+        // Reflections off, or a bad entry, are left alone.
         if (!current.is_object() || !current["enabled"].boolean(true)) {
             return;
         }
@@ -294,12 +306,15 @@ void refresh_global_probe_default(
                                  && current->first == key
                                  && bake_json::equivalent(current->second, candidate);
 
+    // A tracked entry is replaced only when it still matches the record.
     if (tracked) {
+        // A user edit is kept.
         if (current == environment.end()
             || !bake_json::equivalent(current->second, bake_json::document(ownership, true))) {
             return;
         }
 
+        // An entry that already matches is left.
         if (matches_default) {
             return;
         }
@@ -321,10 +336,12 @@ void refresh_global_probe_default(
         return;
     }
 
+    // Remove the old entry.
     if (current != environment.end()) {
         environment.erase(current);
     }
 
+    // Add the default when there is one.
     if (has_default) {
         environment[key] = candidate;
     }
@@ -332,6 +349,7 @@ void refresh_global_probe_default(
     local["environment_probes"] = bake_json::object_value(environment);
     save(path, bake_json::object_value(local));
 
+    // Record the default, or forget the record.
     if (has_default) {
         record();
     } else {

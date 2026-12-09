@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Authored transition and reviewed placement seeds, with double-precision geometric floor projection.
+
 #include <algorithm>
 #include <cmath>
 #include <limits>

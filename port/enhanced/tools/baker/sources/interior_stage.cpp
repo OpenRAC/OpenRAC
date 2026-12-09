@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Interior inference stage: reads collision/transition inputs and writes the shared room report.
+
 #include "enhanced/tools/baker/sources/interior_stage.h"
 
 #include <cstddef>
@@ -33,6 +34,7 @@ void validate_identity(const json::Value& data) {
     // 64-character SHA-256 digest.
     const auto& game = data["game"].string();
 
+    // A supported game, a real level and a full SHA-256.
     if (!bake_identity_supported(game) || data["level"].number(-1) < 0
         || data["level"].number() > highest_level(game.substr(0, game.find('-')))
         || data["source_sha256"].string().size() != 64) {
@@ -242,14 +244,17 @@ std::string describe_report(
     out << "],\"seeds\":[";
     write_seeds(out, result);
 
+    // Authored cell labels are written when there are any.
     if (!result.source_cell_labels.empty()) {
         out << "],\"authored_cell_labels\":[";
         const char* separator = "";
 
+        // Each label.
         for (const unsigned label : result.source_cell_labels) {
             out << separator;
             separator = ",";
 
+            // Unreached cells are null and conflicting ones an empty list.
             if (label == in::kUnreachedSourceCell) {
                 out << "null";
             } else if (label == in::kConflictingSourceCell) {
@@ -298,6 +303,7 @@ Result<void> write_interior_report(
 Result<void> infer_interior_file(
     const std::filesystem::path& input, const std::filesystem::path& output, float spacing
 ) {
+    // A thrown error is returned as the result's error.
     try {
         profiling::Zone zone("Bake interior inference");
 

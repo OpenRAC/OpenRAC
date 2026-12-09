@@ -1,4 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 the OpenRAC contributors
+//
+// Tests probe region selection and blending on constant made-up volumes, with expected colours
+// worked out in the test.
+
 #include "enhanced/lighting/probe_regions.h"
 
 #include <algorithm>
@@ -15,6 +20,7 @@ namespace {
 ProbeVolume constant_region(const ProbeGrid& grid, Float3 colour) {
     auto volume = ProbeVolume::allocate(grid);
 
+    // Mark every probe valid.
     for (auto& probe : volume.probes) {
         probe.valid = true;
     }
@@ -88,6 +94,7 @@ void test_support_provenance() {
     CHECK(sample && sample->irradiance == (Float3{.75f, .75f, .75f}));
     CHECK(support.dense == .25f && support.sparse == .75f);
 
+    // Invalidate the local probes.
     for (auto& probe : local.probes) {
         probe.valid = false;
     }
@@ -95,6 +102,7 @@ void test_support_provenance() {
     sample = sample_probe_regions(coarse, regions, {8, 8, 8}, {0, 0, 1}, {}, &support);
     CHECK(sample && support.dense == 0 && support.sparse == 1);
 
+    // Invalidate the coarse probes.
     for (auto& probe : coarse.probes) {
         probe.valid = false;
     }
@@ -120,6 +128,7 @@ int main() {
     grid.dimensions = {5, 5, 5};
     std::vector<ProbeGrid> grids(5, grid);
 
+    // Space the grids apart.
     for (unsigned i = 0; i < grids.size(); ++i) {
         grids[i].origin[0] = float(i) * 300;
     }
@@ -232,24 +241,30 @@ int main() {
     auto coarse = ProbeVolume::allocate(coarse_grid);
     auto a = ProbeVolume::allocate(grid), b = ProbeVolume::allocate(grid);
 
+    // Set up each volume.
     for (auto* v : {&coarse, &a, &b}) {
+        // Mark every probe valid.
         for (auto& p : v->probes) {
             p.valid = true;
         }
 
+        // Set every moment far.
         for (auto& m : v->distance_moments) {
             m = {1024, 1024 * 1024};
         }
     }
 
+    // Coarse probes are red.
     for (auto& e : coarse.irradiance) {
         e = {1, 0, 0};
     }
 
+    // Region A is green.
     for (auto& e : a.irradiance) {
         e = {0, 1, 0};
     }
 
+    // Region B is blue.
     for (auto& e : b.irradiance) {
         e = {0, 0, 1};
     }
@@ -269,6 +284,7 @@ int main() {
         == (Float3{0, 0.5f, 0.5f})
     );
 
+    // Invalidate region B.
     for (auto& p : b.probes) {
         p.valid = false;
     }
@@ -277,6 +293,7 @@ int main() {
         sample_probe_regions(coarse, regions, {8, 8, 8}, {0, 0, 1})->irradiance == (Float3{0, 1, 0})
     );
 
+    // Set region A's moments near.
     for (auto& m : a.distance_moments) {
         m = {0.001f, 0.000001f};
     }

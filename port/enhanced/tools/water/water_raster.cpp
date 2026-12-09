@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Two-sided XY waterline rasterisation and solid-bank clipping for water_internal.h.
+
 #include <algorithm>
 #include <cmath>
 #include <limits>

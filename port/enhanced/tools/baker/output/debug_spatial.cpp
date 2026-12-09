@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
+// Writes the spatial placement's debug report and puts it in the HTML preview.
+
 #include <algorithm>
 #include <array>
 #include <bit>
@@ -28,6 +31,7 @@ std::string_view spatial_file_kind(std::ifstream& input) {
     input.read(prefix.data(), prefix.size());
     const std::string_view text(prefix.data(), static_cast<std::size_t>(input.gcount()));
 
+    // A read error is an error.
     if (input.bad()) {
         throw std::runtime_error("cannot read watershed debug output");
     }
@@ -35,14 +39,17 @@ std::string_view spatial_file_kind(std::ifstream& input) {
     input.clear();
     input.seekg(0);
 
+    // Only versioned JSON files have a kind.
     if (!text.starts_with("{\"version\":")) {
         return {};
     }
 
+    // The layered watershed's report.
     if (text.find("\"placement_source\":\"layered_watershed\"") != std::string_view::npos) {
         return "layered_watershed";
     }
 
+    // The prototype's report.
     if (text.find("\"placement_source\":\"prototype\"") != std::string_view::npos) {
         return "prototype";
     }
@@ -62,6 +69,7 @@ void write_inline_json(std::ostream& out, std::string_view text) {
 }  // namespace
 
 void embed_spatial_preview(std::ostream& out, const std::filesystem::path& spatial_file) {
+    // Without a spatial report the preview has none.
     if (!std::filesystem::exists(spatial_file)) {
         out << "null";
         return;
@@ -69,6 +77,7 @@ void embed_spatial_preview(std::ostream& out, const std::filesystem::path& spati
 
     std::ifstream input(spatial_file, std::ios::binary);
 
+    // A file without a kind is read as a whole document.
     if (spatial_file_kind(input).empty()) {
         write_inline_json(out, bake_json::json_text(bake_json::document(spatial_file)));
         return;
@@ -78,16 +87,19 @@ void embed_spatial_preview(std::ostream& out, const std::filesystem::path& spati
     // again, including older exports that exceed the general bake-input size limit.
     std::array<char, 64 * 1024> buffer;
 
+    // Copy the file into the page in 64 KiB pieces.
     while (input.read(buffer.data(), buffer.size()) || input.gcount()) {
         write_inline_json(out, {buffer.data(), static_cast<std::size_t>(input.gcount())});
     }
 
+    // A read that stopped early is an error.
     if (!input.eof() || input.bad()) {
         throw std::runtime_error("cannot read watershed debug output: " + spatial_file.string());
     }
 }
 
 void write_debug_spatial(const std::filesystem::path& level, const std::filesystem::path& bake) {
+    // The debug report needs the islands and the floor inference.
     if (!std::filesystem::exists(bake / "placement-islands.json")
         || !std::filesystem::exists(bake / "interior-inference.json")) {
         return;
@@ -95,10 +107,12 @@ void write_debug_spatial(const std::filesystem::path& level, const std::filesyst
 
     const auto spatial_file = bake / "spatial-watershed.json";
 
+    // A layered watershed report is kept as it is.
     if (std::filesystem::exists(spatial_file)) {
         std::ifstream input(spatial_file, std::ios::binary);
         const auto kind = spatial_file_kind(input);
 
+        // Only a layered watershed report is kept.
         if (kind == "layered_watershed"
             || (kind.empty()
                 && bake_json::document(spatial_file)["placement_source"].string()
@@ -112,13 +126,16 @@ void write_debug_spatial(const std::filesystem::path& level, const std::filesyst
     const auto floors = read_environment_floors(bake, level, settings.traversal);
     const auto collision = load_coverage_collision(level);
 
+    // The report needs the collision.
     if (!collision) {
         throw std::runtime_error(collision.error().message);
     }
 
     BakeScene geometry;
 
+    // Visibility uses only support triangles.
     for (const auto& triangle : *collision) {
+        // Water interfaces are medium boundaries, not solid roofs.
         if (!triangle.support) {
             continue;  // Water interfaces are medium boundaries, not solid roofs.
         }
@@ -158,6 +175,7 @@ constexpr std::string_view kBase64 =
     "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
 void append_word(std::string& bytes, std::uint32_t word) {
+    // Little-endian bytes of the word.
     for (unsigned shift = 0; shift < 32; shift += 8) {
         bytes.push_back(static_cast<char>((word >> shift) & 255));
     }
@@ -168,6 +186,7 @@ void write_base64(std::ostream& out, std::string_view bytes) {
 
     encoded.reserve((bytes.size() + 2) / 3 * 4);
 
+    // Encode three bytes at a time into four characters.
     for (std::size_t i = 0; i < bytes.size(); i += 3) {
         const auto size = bytes.size() - i;
         const auto a = static_cast<unsigned char>(bytes[i]);
@@ -196,6 +215,7 @@ std::string write_spatial_connections(
     mix(unsigned(field.cells.size()));
     const auto link_count = field.link_count();
 
+    // Mix every link into the report's hash.
     for (unsigned id = 0; id < link_count; ++id) {
         const auto link = field.link(id);
 
@@ -209,6 +229,7 @@ std::string write_spatial_connections(
     std::filesystem::create_directory(bake / name);
     std::vector<unsigned> earlier;
 
+    // Write the connections in chunks of cells.
     for (unsigned first = 0; first < field.cells.size(); first += kConnectionChunkCells) {
         const auto end = std::min(unsigned(field.cells.size()), first + kConnectionChunkCells);
         const auto base = field.offsets[first];
@@ -216,14 +237,18 @@ std::string write_spatial_connections(
 
         bytes.reserve(4 * (end - first + 1 + 2 * (field.offsets[end] - base)));
 
+        // Each cell's offset into the chunk's neighbour list.
         for (auto i = first; i <= end; ++i) {
             append_word(bytes, field.offsets[i] - base);
         }
 
+        // Each cell's earlier neighbours, then its later ones.
         for (auto i = first; i < end; ++i) {
             earlier.clear();
 
+            // Collect the earlier neighbours.
             for (const auto other : field.neighbours(i)) {
+                // Only earlier ones.
                 if (other < i) {
                     earlier.push_back(other);
                 }
@@ -232,11 +257,14 @@ std::string write_spatial_connections(
             // Match the legacy JSON edge iteration order for copied neighbour lists.
             std::sort(earlier.begin(), earlier.end());
 
+            // Write them in order.
             for (const auto other : earlier) {
                 append_word(bytes, other);
             }
 
+            // Then the later neighbours.
             for (const auto other : field.neighbours(i)) {
+                // Only later ones.
                 if (other > i) {
                     append_word(bytes, other);
                 }
@@ -245,9 +273,11 @@ std::string write_spatial_connections(
 
         // Store edge clearance once, in cell order for edges directed to higher cell IDs.
         for (auto i = first; i < end; ++i) {
+            // Each link's clearance, written once from its first cell.
             for (const auto id : field.incident_links(i)) {
                 const auto link = field.link(id);
 
+                // Only from the link's first cell.
                 if (link.a == i) {
                     append_word(bytes, std::bit_cast<std::uint32_t>(field.clearance(link)));
                 }
@@ -264,6 +294,7 @@ std::string write_spatial_connections(
                 out << "\");\n";
             });
 
+        // A failed write is an error.
         if (!result) {
             throw std::runtime_error(result.error().message);
         }
@@ -302,6 +333,7 @@ void write_spatial_json(
         << ",\"edge_count\":" << field.link_count() << ",\"connections\":{\"directory\":\""
         << connections << "\",\"cells_per_chunk\":" << kConnectionChunkCells << "},\"spans\":[";
 
+    // Write each span.
     for (unsigned i = 0; i < field.spans.size(); ++i) {
         const auto& s = field.spans[i];
 
@@ -309,6 +341,7 @@ void write_spatial_json(
         point(s.floor);
         out << ",\"bottom\":" << s.bottom << ",\"top\":" << s.top << ",\"ceiling\":";
 
+        // An open span has no ceiling.
         if (s.ceiling) {
             out << *s.ceiling;
         } else {
@@ -318,6 +351,7 @@ void write_spatial_json(
         out << ",\"underwater\":" << (s.underwater ? "true" : "false")
             << ",\"bounded_top\":" << (s.capped ? "true" : "false") << ",\"sources\":[";
 
+        // Write the span's sources.
         for (unsigned j = 0; j < s.sources.size(); ++j) {
             out << (j ? "," : "") << s.sources[j];
         }
@@ -327,6 +361,7 @@ void write_spatial_json(
 
     out << "],\"cells\":[";
 
+    // Write each cell.
     for (unsigned i = 0; i < field.cells.size(); ++i) {
         const auto& c = field.cells[i];
 
@@ -337,6 +372,7 @@ void write_spatial_json(
 
     out << "],\"basins\":[";
 
+    // Write each basin.
     for (unsigned i = 0; i < field.basins.size(); ++i) {
         const auto& b = field.basins[i];
 
@@ -359,6 +395,7 @@ void write_spatial_json(
 
     out << "],\"portals\":[";
 
+    // Write each portal.
     for (unsigned i = 0; i < field.portals.size(); ++i) {
         const auto& p = field.portals[i];
 
@@ -367,6 +404,7 @@ void write_spatial_json(
         out << ",\"saddle_clearance\":" << p.saddle_clearance
             << ",\"connections\":" << p.connections << ",\"crossings\":[";
 
+        // Write the portal's crossings.
         for (unsigned j = 0; j < p.crossings.size(); ++j) {
             const auto [a, b] = p.crossings[j];
             out << (j ? ",[" : "[") << a << ',' << b << ']';
@@ -377,6 +415,7 @@ void write_spatial_json(
 
     out << "],\"visibility_splits\":[";
 
+    // Write each visibility split.
     for (unsigned i = 0; i < field.visibility_splits.size(); ++i) {
         const auto& split = field.visibility_splits[i];
 
@@ -385,6 +424,7 @@ void write_spatial_json(
             << ",\"after\":" << split.after << ",\"gain\":" << split.before - split.after
             << ",\"landmarks\":[";
 
+        // Write the split's landmarks.
         for (unsigned j = 0; j < split.landmarks.size(); ++j) {
             if (j) {
                 out << ',';
@@ -395,6 +435,7 @@ void write_spatial_json(
 
         out << "],\"landmark_normals\":[";
 
+        // Write the landmarks' normals.
         for (unsigned j = 0; j < split.landmark_normals.size(); ++j) {
             if (j) {
                 out << ',';
@@ -405,12 +446,14 @@ void write_spatial_json(
 
         out << "],\"samples\":[";
 
+        // Write the split's samples.
         for (unsigned j = 0; j < split.samples.size(); ++j) {
             const auto& sample = split.samples[j];
 
             out << (j ? ",{" : "{") << "\"cell\":" << sample.cell << ",\"basin\":" << sample.basin
                 << ",\"visible\":[";
 
+            // Write what the sample sees.
             for (unsigned k = 0; k < sample.visible.size(); ++k) {
                 out << (k ? "," : "") << sample.visible[k];
             }
@@ -423,6 +466,7 @@ void write_spatial_json(
 
     out << "],\"visibility_assessments\":[";
 
+    // Write each visibility assessment.
     for (unsigned i = 0; i < field.visibility_assessments.size(); ++i) {
         const auto& a = field.visibility_assessments[i];
 
@@ -433,6 +477,7 @@ void write_spatial_json(
     out << "],\"gi_rejected\":" << (placement.gi_rejected ? "true" : "false")
         << ",\"volume_fits\":{";
 
+    // Write the reflection fit, then the GI fit.
     for (unsigned kind = 0; kind < 2; ++kind) {
         const auto& plan = kind ? placement.gi : placement.reflection;
         const auto& fit_options = plan.settings;
@@ -450,6 +495,7 @@ void write_spatial_json(
         out << ",\"maximum_dimension\":" << fit_options.maximum_dimension
             << ",\"maximum_extent\":" << fit_options.maximum_extent << ",\"volumes\":[";
 
+        // Write each volume.
         for (unsigned i = 0; i < plan.volumes.size(); ++i) {
             const auto& v = plan.volumes[i];
 
@@ -468,10 +514,13 @@ void write_spatial_json(
                 << ",\"estimated_occupied_volume\":" << std::min(v.volume, v.occupied_volume)
                 << ",\"feasible\":" << (v.feasible ? "true" : "false") << ",\"world_corners\":[";
 
+            // Write the volume's eight corners in world space.
             for (unsigned c = 0; c < 8; ++c) {
                 Float3 p{};
 
+                // The corner's offset per axis.
                 for (unsigned k = 0; k < 3; ++k) {
+                    // The far side on this axis.
                     if (c & (1 << k)) {
                         p[k] = v.extent[k];
                     }
@@ -479,10 +528,12 @@ void write_spatial_json(
 
                 p = v.frame.to_world(p);
 
+                // Move the corner to the volume's origin.
                 for (unsigned k = 0; k < 3; ++k) {
                     p[k] += v.origin[k];
                 }
 
+                // Separate the corners.
                 if (c) {
                     out << ',';
                 }
@@ -492,6 +543,7 @@ void write_spatial_json(
 
             out << "],\"cells\":[";
 
+            // Write the volume's cells.
             for (unsigned j = 0; j < v.cells.size(); ++j) {
                 out << (j ? "," : "") << v.cells[j];
             }
@@ -517,6 +569,7 @@ void write_spatial_placement(
         write_spatial_json(out, placement, production, connections);
     });
 
+    // A failed write is an error.
     if (!result) {
         throw std::runtime_error(result.error().message);
     }

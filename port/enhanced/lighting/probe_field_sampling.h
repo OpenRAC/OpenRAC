@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Bounded receiver batches shared by adaptive reference sampling and candidate-field comparison.
+
 #pragma once
 #include <array>
 #include <span>

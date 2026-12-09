@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Material validation, IEEE half words and synthetic texture selection, without retail assets or a GPU.
+
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
@@ -24,6 +25,7 @@ public:
             m_path = std::filesystem::temp_directory_path()
                      / ("openrac-foliage-" + std::to_string(attempt));
 
+            // A new directory is ready.
             if (std::filesystem::create_directory(m_path)) {
                 return;
             }
@@ -248,6 +250,7 @@ void test_profile_priority_and_master_switch() {
 
 // All inputs are synthetic; no graphics context or disc is needed.
 int main() {
+    // Report any exception.
     try {
         test_parameter_validation();
         test_image_identity();

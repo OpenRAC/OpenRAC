@@ -1,4 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 the OpenRAC contributors
+//
+// A probe volume for tests whose level has no bake.
+
 #pragma once
 #include "enhanced/tests/gpu_probe_fixture.h"
 #include "enhanced/viewer/scene_lighting.h"
@@ -8,6 +12,7 @@ namespace openrac::test {
 // Shadow/AO kernel fixtures still need a valid level probe resource. Keep
 // sampling off for tests comparing authored lighting rather than diffuse GI.
 inline bool shadow_probe_fixture(scene::LevelScene& scene, std::string& error) {
+    // Existing probe data is used as it is.
     if (scene.probe_data_available()) {
         return true;
     }
@@ -18,10 +23,12 @@ inline bool shadow_probe_fixture(scene::LevelScene& scene, std::string& error) {
     grid.spacing = {4096, 4096, 4096};
     auto volume = lighting::ProbeVolume::allocate(grid);
 
+    // Mark every probe valid.
     for (auto& p : volume.probes) {
         p.valid = true;
     }
 
+    // Stop after a failed upload.
     if (!lighting::scene_lighting(scene)
              ->set_probe_volume(openrac::test::gpu_probes(volume), error)) {
         return false;

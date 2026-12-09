@@ -58,6 +58,7 @@ void validate_inputs(
 
     // Positive lengths and energy limits keep placement and falloff defined.
     for (const float value : positive) {
+        // Each limit must be finite and positive.
         if (!std::isfinite(value) || value <= 0) {
             throw std::runtime_error("invalid interior light limit");
         }
@@ -75,6 +76,7 @@ void validate_inputs(
 
     // Source positions and colour references come from untrusted sidecar data.
     for (const auto& seed : seeds) {
+        // Seeds must be finite with an upward unit vector and no negative colour.
         if (!finite(seed.position) || !finite(seed.colour) || !finite(seed.up) || seed.up[2] <= 0
             || std::abs(dot(seed.up, seed.up) - 1) > 1e-4f
             || *std::min_element(seed.colour.begin(), seed.colour.end()) < 0) {
@@ -133,6 +135,7 @@ bool enclosed(
         const float z = (static_cast<float>(ring) + .5f) / kSkyRings;
         const float radius = std::sqrt(1 - z * z);
 
+        // Look for walls around the point.
         for (unsigned n = 0; n < kWallDirections; ++n) {
             const float angle = 2 * bake_detail::kPi
                                 * (static_cast<float>(n) + .5f * static_cast<float>(ring))
@@ -176,6 +179,7 @@ Float3 average_ceiling_normal(
 
     // A regular footprint approximates the ceiling surface covered by the source rectangle.
     for (unsigned y = 0; y < kCeilingSamplesPerAxis; ++y) {
+        // Sample the ceiling on a grid.
         for (unsigned x = 0; x < kCeilingSamplesPerAxis; ++x) {
             // The central hit already contributes once.
             if (x == 1 && y == 1) {
@@ -236,12 +240,14 @@ std::optional<BakeAreaEmitter> ceiling_light(
 
     // All rectangle corners must stay in the same visible free space as the supported receiver.
     for (const float u : {-1.f, 1.f}) {
+        // Check both corners.
         for (const float v : {-1.f, 1.f}) {
             const auto corner =
                 add(light.position, add(mul(light.axis_u, u), mul(light.axis_v, v)));
             const auto delta = add(corner, mul(receiver, -1));
             const float distance = std::sqrt(dot(delta, delta));
 
+            // A blocked corner rejects the light.
             if (acceleration.occluded(receiver, unit(delta), kBias, distance + kBias)) {
                 return std::nullopt;
             }
@@ -261,6 +267,7 @@ std::optional<BakeAreaEmitter> ceiling_light(
 
 // Tests spacing without merging lights across unrelated storeys.
 bool separated(Float3 position, Float3 up, const InteriorLightReport& report, float distance) {
+    // Check each light.
     for (std::size_t i = 0; i < report.lights.size(); ++i) {
         const auto delta = add(position, mul(report.lights[i].position, -1));
         // Use a common deck axis when the sources agree. World up keeps comparisons
@@ -269,6 +276,7 @@ bool separated(Float3 position, Float3 up, const InteriorLightReport& report, fl
         const float height = dot(delta, axis);
         const auto planar = add(delta, mul(axis, -height));
 
+        // A light on the same floor and too close fails.
         if (std::abs(height) < kFloorBand && dot(planar, planar) < distance * distance) {
             return false;
         }
@@ -336,6 +344,7 @@ void boost_existing(
 
     // Finite authored lights use a separate intensity limit because their units differ.
     for (auto& light : scene.point_emitters) {
+        // Lights near interiors are boosted.
         if (near_interior(acceleration, light.position, seeds)) {
             report.boosted_points +=
                 boost_colour(light.intensity, settings.emitter_boost, settings.point_limit, report);
@@ -356,6 +365,7 @@ InteriorLightReport generate_lights(
 
     // Stable input order makes source selection reproducible across runs and worker counts.
     for (const auto& seed : seeds) {
+        // Lights past the budget are skipped.
         if (report.lights.size() >= settings.max_lights
             || counts[seed.region] >= settings.max_per_region) {
             ++report.budget_skipped;
@@ -364,6 +374,7 @@ InteriorLightReport generate_lights(
 
         auto light = ceiling_light(acceleration, seed, settings);
 
+        // Seeds without a light are rejected.
         if (!light) {
             ++report.rejected;
             continue;
@@ -398,6 +409,7 @@ void reduce_existing_contribution(
     bake_detail::EmissionAverageCache* emission_cache,
     BakeThreadPool* pool
 ) {
+    // No lights, nothing to reduce.
     if (report.lights.empty()) {
         return;
     }
@@ -413,6 +425,7 @@ void reduce_existing_contribution(
 
         // These samples are independent of the probe transport random streams.
         for (unsigned sample = 0; sample < kReferenceSamples; ++sample) {
+            // Stop when no emitters are left.
             if (acceleration.emitters.empty()) {
                 break;
             }

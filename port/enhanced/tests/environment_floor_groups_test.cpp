@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
+// Tests how the environment bake groups floor samples into spaces, on small made-up scenes.
+
 #include <algorithm>
 
 #include "enhanced/lighting/environment_floor_map.h"
@@ -33,6 +36,7 @@ struct Fixture {
     EnvironmentPlacementReport report;
 
     Fixture() {
+        // Four floors.
         for (float x : {-4.f, -2.f, 2.f, 4.f}) {
             EnvironmentFloorSample sample;
 
@@ -67,8 +71,11 @@ struct Fixture {
 void compatible_fragments() {
     auto source = ground();
 
+    // Both windings.
     for (bool reverse : {false, true}) {
+        // The reverse case flips the triangles.
         if (reverse) {
+            // Each triangle.
             for (auto& triangle : source.triangles) {
                 std::swap(triangle.vertices[0], triangle.vertices[2]);
             }
@@ -87,6 +94,7 @@ void compatible_fragments() {
 
         CHECK(connected.size() == fixture.samples.size());
 
+        // Positions are unchanged.
         for (unsigned i = 0; i < connected.size(); ++i) {
             CHECK(connected[i].position == fixture.samples[i].position);
         }
@@ -108,6 +116,7 @@ void test_long_supported_gap() {
     fixture.samples[0].position = {-5, 0, 0};
     fixture.samples[1].position = {5, 0, 0};
 
+    // Unlink every sample.
     for (auto& sample : fixture.samples) {
         sample.neighbours.clear();
     }
@@ -155,10 +164,13 @@ void test_supported_floor_dip() {
 }
 
 void retain_lighting_boundaries() {
+    // Run four variants.
     for (unsigned variant = 0; variant < 4; ++variant) {
         Fixture fixture;
 
+        // The right two floors.
         for (unsigned i : {2u, 3u}) {
+            // Variant 0 gives them a lighting label.
             if (variant == 0) {
                 fixture.samples[i].lighting_labels = std::vector<unsigned>{1};
             } else if (variant == 1) {
@@ -176,10 +188,12 @@ void retain_lighting_boundaries() {
 }
 
 void retain_geometry_boundaries() {
+    // Run four variants.
     for (unsigned variant = 0; variant < 4; ++variant) {
         auto source = ground();
         Fixture fixture;
 
+        // Variant 0 adds a wall.
         if (variant == 0) {
             quad(source, {0, -10, 0}, {0, 10, 0}, {0, 10, 6}, {0, -10, 6});
         } else if (variant == 1) {
@@ -192,6 +206,7 @@ void retain_geometry_boundaries() {
         } else {
             quad(source, {-20, -10, 4}, {20, -10, 4}, {20, 10, 4}, {-20, 10, 4});
 
+            // Raise the right two floors.
             for (unsigned i : {2u, 3u}) {
                 fixture.samples[i].position[2] = fixture.floors[i].position[2] = 4;
                 fixture.floors[i].capture[2] = 7;
@@ -209,6 +224,7 @@ void unlabelled_patch_cannot_bridge_authored_moods() {
     fixture.samples.resize(3);
     fixture.floors.resize(3);
 
+    // Three floors.
     for (unsigned i = 0; i < 3; ++i) {
         const Float3 p{float(i) * 4 - 4, 0, 0};
 

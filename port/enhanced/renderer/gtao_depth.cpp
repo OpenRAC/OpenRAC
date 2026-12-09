@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // GTAO depth hierarchy allocation and dispatch; synchronisation belongs to the pass graph or reference path.
+
 #include "enhanced/renderer/gtao_depth.h"
 
 #include <utility>
@@ -153,9 +154,12 @@ std::span<const GtaoDepthLevel> GtaoDepth::sampled_levels() const {
     const auto diagonal_squared = x * x + y * y;
     std::size_t count = m_levels.size();
 
+    // Drop the coarsest levels whose 8-texel step at that level is larger than the target's
+    // diagonal.
     while (count > 1) {
         const auto distance = std::uint64_t{8} << (count - 1);
 
+        // This level's step fits the diagonal, so it is kept.
         if (distance * distance <= diagonal_squared) {
             break;
         }

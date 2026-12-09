@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
 // Consolidate small floor patches without joining rooms across lighting or enclosure boundaries.
+
 #include <map>
 
 #include "enhanced/lighting/bake_math.h"
@@ -20,10 +22,12 @@ bool open_boundary(
     const EnvironmentFloor& b,
     bool preserve_sky = true
 ) {
+    // Different sky bands or heights do not merge.
     if ((preserve_sky && a.sky_band != b.sky_band) || std::abs(a.position[2] - b.position[2]) > 2) {
         return false;
     }
 
+    // Check at two heights.
     for (float height : {1.25f, 2.5f}) {
         auto p = a.position, q = b.position;
 
@@ -31,6 +35,7 @@ bool open_boundary(
         const auto delta = add(q, mul(p, -1));
         const float distance = std::sqrt(dot(delta, delta));
 
+        // A blocked line fails.
         if (distance > .01f
             && scene.occluded(
                 p,
@@ -49,9 +54,11 @@ bool open_boundary(
 Float3 median_light(std::span<const unsigned> cells, std::span<const EnvironmentFloor> floors) {
     Float3 result{};
 
+    // The median per channel.
     for (unsigned axis = 0; axis < 3; ++axis) {
         std::vector<float> values;
 
+        // Gather the channel.
         for (auto id : cells) {
             values.push_back(floors[id].light[axis]);
         }
@@ -82,12 +89,14 @@ std::map<unsigned, Boundary> room_boundaries(
 ) {
     std::map<unsigned, Boundary> result;
 
+    // Check each floor's neighbours.
     for (auto a : fragment) {
         const auto authored = samples[floors[a].source].region;
 
         auto accept = [&](unsigned source, bool gap) {
             const auto b = index[source];
 
+            // Skip missing floors, its own room, other media and other regions.
             if (b == kMissing || floors[b].room == floors[a].room
                 || floors[b].underwater != floors[a].underwater
                 || samples[source].region != authored) {
@@ -96,6 +105,7 @@ std::map<unsigned, Boundary> room_boundaries(
 
             auto light_a = floors[a].light, light_b = floors[b].light;
 
+            // Small patches only merge across direct contacts.
             if (small_patch) {
                 // Small patches cannot establish a brightness/sky boundary by themselves. Keep
                 // hue and direct visibility. Tight enclosed patches retain doorway protection;
@@ -109,6 +119,7 @@ std::map<unsigned, Boundary> room_boundaries(
                 const float la = light_a[0] + light_a[1] + light_a[2];
                 const float lb = light_b[0] + light_b[1] + light_b[2];
 
+                // Compare colour, not brightness, when both are bright enough.
                 if (std::min(la, lb) >= .03f) {
                     light_a = mul(light_a, 1 / la);
                     light_b = mul(light_b, 1 / lb);
@@ -117,6 +128,7 @@ std::map<unsigned, Boundary> room_boundaries(
                 }
             }
 
+            // Different light does not merge.
             if (!similar_environment_light(light_a, light_b)) {
                 return;
             }
@@ -125,6 +137,7 @@ std::map<unsigned, Boundary> room_boundaries(
             const bool authored_mood = samples[floors[a].source].lighting_labels.has_value()
                                        && samples[source].lighting_labels.has_value();
 
+            // Far gaps and blocked boundaries do not merge.
             if ((gap && dot(d, d) > 9)
                 || !open_boundary(
                     scene, settings, floors[a], floors[b], !small_patch && !authored_mood
@@ -135,16 +148,20 @@ std::map<unsigned, Boundary> room_boundaries(
             result[floors[b].room].direct |= !gap;
         };
 
+        // Each neighbour of the floor's sample.
         for (auto source : samples[floors[a].source].neighbours) {
+            // Direct neighbours.
             if (index[source] != kMissing) {
                 accept(source, false);
                 continue;
             }
 
+            // Other regions are skipped.
             if (samples[source].region != authored) {
                 continue;
             }
 
+            // And their neighbours.
             for (auto next : samples[source].neighbours) {
                 accept(next, true);
             }
@@ -171,6 +188,7 @@ void merge_environment_spaces(
     report.spaces.clear();
     std::vector<unsigned> index(samples.size(), kMissing);
 
+    // Map each sample to its floor.
     for (unsigned i = 0; i < floors.size(); ++i) {
         index[floors[i].source] = i;
     }
@@ -178,6 +196,7 @@ void merge_environment_spaces(
     auto area = [&](unsigned room) {
         float result = 0;
 
+        // Sum the room's area.
         for (auto id : rooms[room]) {
             result += floors[id].area;
         }
@@ -190,10 +209,13 @@ void merge_environment_spaces(
         return sample.lighting_labels.has_value();
     });
 
+    // Merge until nothing changes.
     while (changed) {
         changed = false;
 
+        // Each room.
         for (unsigned room = 0; room < rooms.size(); ++room) {
+            // Empty rooms are skipped.
             if (rooms[room].empty()) {
                 continue;
             }
@@ -201,6 +223,7 @@ void merge_environment_spaces(
             const bool substantial =
                 rooms[room].size() >= kTinyCells && area(room) >= minimum_space_area;
 
+            // Large rooms without known moods stay.
             if (substantial && !known_moods) {
                 continue;
             }
@@ -208,11 +231,14 @@ void merge_environment_spaces(
             const auto patch_area = area(room);
             auto boundaries = room_boundaries(scene, settings, rooms[room], floors, samples, index);
 
+            // Small patches merge into much larger open neighbours.
             if (patch_area < minimum_space_area) {
                 const auto open =
                     room_boundaries(scene, settings, rooms[room], floors, samples, index, true);
 
+                // Each open neighbour.
                 for (const auto& [other, boundary] : open) {
+                    // Only much larger ones.
                     if (area(other) >= std::max(minimum_space_area, 4 * patch_area)) {
                         boundaries[other].direct |= boundary.direct;
                     }
@@ -222,7 +248,9 @@ void merge_environment_spaces(
             unsigned target = kMissing;
             bool gap = false;
 
+            // Pick a target among the boundaries.
             for (const auto& [other, boundary] : boundaries) {
+                // Large rooms need similar light.
                 if (substantial
                     && !similar_environment_capture_light(
                         median_light(rooms[room], floors),
@@ -232,16 +260,19 @@ void merge_environment_spaces(
                     continue;
                 }
 
+                // Prefer the larger room.
                 if (target == kMissing || rooms[other].size() > rooms[target].size()) {
                     target = other;
                     gap = !boundary.direct;
                 }
             }
 
+            // No target, no merge.
             if (target == kMissing) {
                 continue;
             }
 
+            // Move the room's floors.
             for (auto id : rooms[room]) {
                 floors[id].room = target;
                 rooms[target].push_back(id);
@@ -254,21 +285,26 @@ void merge_environment_spaces(
         }
     }
 
+    // Empty rooms are dropped unless islands are kept.
     if (!preserve_islands) {
         std::erase_if(rooms, [](const auto& room) { return room.empty(); });
     }
 
+    // Number the rooms.
     for (unsigned room = 0; room < rooms.size(); ++room) {
+        // Each floor.
         for (auto id : rooms[room]) {
             floors[id].room = room;
         }
     }
 
+    // Describe each room.
     for (const auto& room : rooms) {
         EnvironmentSpaceDiagnostic diagnostic;
 
         diagnostic.cells = static_cast<unsigned>(room.size());
 
+        // Empty rooms have an empty record.
         if (room.empty()) {
             report.spaces.push_back(diagnostic);
             continue;
@@ -283,7 +319,9 @@ void merge_environment_spaces(
         diagnostic.minimum = diagnostic.maximum = first.position;
         diagnostic.light = median_light(room, floors);
 
+        // Grow the bounds over each floor.
         for (auto id : room) {
+            // Per axis.
             for (unsigned axis = 0; axis < 3; ++axis) {
                 diagnostic.minimum[axis] =
                     std::min(diagnostic.minimum[axis], floors[id].position[axis]);
@@ -291,9 +329,11 @@ void merge_environment_spaces(
                     std::max(diagnostic.maximum[axis], floors[id].position[axis]);
             }
 
+            // Record neighbouring rooms.
             for (auto source : samples[floors[id].source].neighbours) {
                 const auto other = index[source];
 
+                // Only other rooms.
                 if (other != kMissing && floors[other].room != first.room) {
                     diagnostic.neighbours.push_back(floors[other].room);
                 }

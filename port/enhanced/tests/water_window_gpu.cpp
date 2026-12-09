@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
+// The water GPU test's window checks: the moving simulation window and its slots.
+
 #include <algorithm>
 #include <array>
 #include <bit>
@@ -61,6 +64,7 @@ wave_pixels[at]=probe_history!=0?wave_at(at):vec4(wave_at(at).x,float(window_phy
         local_hydraulics(kCount, Cell{.75f, 0, 0, 1});
     std::vector<Cell> local_state(kCount);
 
+    // Fill the local state.
     for (unsigned i = 0; i < kCount; ++i) {
         local_state[i] = {float(i) * .0001f, 0, 0, .4f};
     }
@@ -72,6 +76,7 @@ wave_pixels[at]=probe_history!=0?wave_at(at):vec4(wave_at(at).x,float(window_phy
         );
     };
 
+    // Fill the local coast.
     for (unsigned i = 0; i < kCount; ++i) {
         local_coast[i][1] = float(i);
     }
@@ -81,6 +86,7 @@ wave_pixels[at]=probe_history!=0?wave_at(at):vec4(wave_at(at).x,float(window_phy
     upload(buffers[3], local_bodies);
     upload(buffers[4], local_hydraulics);
 
+    // Bind each buffer.
     for (unsigned binding : {0u, 2u, 3u}) {
         glBindBufferBase(GL_SHADER_STORAGE_BUFFER, binding, buffers[binding]);
     }
@@ -93,6 +99,7 @@ wave_pixels[at]=probe_history!=0?wave_at(at):vec4(wave_at(at).x,float(window_phy
 
     glGenBuffers(2, local_metadata.data());
 
+    // Upload both metadata buffers.
     for (unsigned i = 0; i < 2; ++i) {
         glBindBuffer(GL_SHADER_STORAGE_BUFFER, local_metadata[i]);
         glBufferData(GL_SHADER_STORAGE_BUFFER, kCount * sizeof(Cell), nullptr, GL_DYNAMIC_DRAW);
@@ -143,6 +150,7 @@ wave_pixels[at]=probe_history!=0?wave_at(at):vec4(wave_at(at).x,float(window_phy
     };
     read_local(0);
 
+    // Check each cell.
     for (unsigned i = 0; i < kCount; ++i) {
         const int wx = int(i % kWidth) - 4, wy = int(i / kWidth) - 4;
 
@@ -155,6 +163,7 @@ wave_pixels[at]=probe_history!=0?wave_at(at):vec4(wave_at(at).x,float(window_phy
 
     read_local(1);
 
+    // Check each cell.
     for (unsigned i = 0; i < kCount; ++i) {
         const int wx = int(i % kWidth) - 4, wy = int(i / kWidth) - 4;
 
@@ -165,6 +174,7 @@ wave_pixels[at]=probe_history!=0?wave_at(at):vec4(wave_at(at).x,float(window_phy
 
     read_local(2);
 
+    // Check each cell.
     for (unsigned i = 0; i < kCount; ++i) {
         const int wx = int(i % kWidth) - 4, wy = int(i / kWidth) - 4;
         const int cx = int(std::floor(((float(wx) + .5f) * .25f + 4.f) / .5f));
@@ -189,6 +199,7 @@ wave_pixels[at]=probe_history!=0?wave_at(at):vec4(wave_at(at).x,float(window_phy
     glUniform4f(compute.uniform("hero"), 0, 0, 0, 0);
     glUniform1i(compute.uniform("hand_count"), 0);
 
+    // Run 240 steps.
     for (unsigned step = 0; step < 240; ++step) {
         glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 0, buffers[step % 2]);
         glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 1, buffers[1 - step % 2]);
@@ -198,6 +209,7 @@ wave_pixels[at]=probe_history!=0?wave_at(at):vec4(wave_at(at).x,float(window_phy
 
     read_local(0);
 
+    // Every cell settles.
     for (unsigned i = 0; i < kCount; ++i) {
         CHECK(std::abs(pixel_float(i) - .03f) < 2e-5);
     }
@@ -237,7 +249,9 @@ wave_pixels[at]=probe_history!=0?wave_at(at):vec4(wave_at(at).x,float(window_phy
     upload(buffers[0], local_state);
     upload(buffers[1], local_state);
 
+    // Two second heights.
     for (float second_height : {1.3f, 4.f}) {
+        // Fill the second grid.
         for (unsigned i = kCount; i < kCount * 2; ++i) {
             shared_coast[i] = {512.f + second_height, 8, 0, 1};
         }
@@ -259,10 +273,12 @@ wave_pixels[at]=probe_history!=0?wave_at(at):vec4(wave_at(at).x,float(window_phy
         glMemoryBarrier(GL_SHADER_STORAGE_BARRIER_BIT);
         read_local(3);
 
+        // Check each cell.
         for (unsigned i = 0; i < kCount; ++i) {
             const int wx = int(i % kWidth) - 4;
             float expected = 0.f;
 
+            // Cells left of the window.
             if (wx < 0) {
                 expected = 513.f;
             } else if (second_height < 2.f) {
@@ -274,6 +290,7 @@ wave_pixels[at]=probe_history!=0?wave_at(at):vec4(wave_at(at).x,float(window_phy
 
         read_local(0);
 
+        // Check each cell.
         for (unsigned i = 0; i < kCount; ++i) {
             const int wx = int(i % kWidth) - 4;
             const float expected = wx < 0 || second_height < 2.f ? .07f : 0.f;
@@ -297,6 +314,7 @@ wave_pixels[at]=probe_history!=0?wave_at(at):vec4(wave_at(at).x,float(window_phy
     openrac::test::graph_dispatch(glDispatchCompute, (kCount + 63) / 64, 1, 1);
     glMemoryBarrier(GL_SHADER_STORAGE_BARRIER_BIT);
 
+    // Both states.
     for (unsigned state : {0u, 1u}) {
         glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 0, buffers[state]);
         window_probe.use();
@@ -305,12 +323,14 @@ wave_pixels[at]=probe_history!=0?wave_at(at):vec4(wave_at(at).x,float(window_phy
         glMemoryBarrier(GL_SHADER_STORAGE_BARRIER_BIT);
         read_local(0);
 
+        // Every cell is still.
         for (unsigned i = 0; i < kCount; ++i) {
             CHECK(std::abs(pixel_float(i)) < 1e-7);
         }
 
         read_local(1);
 
+        // Check each cell.
         for (unsigned i = 0; i < kCount; ++i) {
             const float expected = int(i % kWidth) - 4 >= 0 ? .15f : 0.f;
 
@@ -361,6 +381,7 @@ uint bits=floatBitsToUint(value);result=vec4(bits&255u,(bits>>8)&255u,(bits>>16)
         .07f, .07f, 0, 0, .035f, 0, .3f, .5f, .07f, .07f, 0, 0
     };
 
+    // Two extents.
     for (float extent : {128.f, 256.f}) {
         glUniform4f(
             local_sample_test.uniform("water_sim_window"),
@@ -370,11 +391,13 @@ uint bits=floatBitsToUint(value);result=vec4(bits&255u,(bits>>8)&255u,(bits>>16)
             extent
         );
 
+        // Three weights.
         for (float weight : {1.f, .5f, 0.f}) {
             glUniform1f(local_sample_test.uniform("water_sim_weight"), weight);
             openrac::test::graph_draw(glDrawArrays, GL_TRIANGLES, 0, 3);
             glReadPixels(0, 0, kWidth, kWidth, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
 
+            // Check each cell.
             for (unsigned i = 0; i < kCount; ++i) {
                 const unsigned test = i % kWidth % 12;
 
@@ -438,6 +461,7 @@ float sun_shadow_visibility(vec3 p,vec3 n,vec3 plane){return 1.;}
 
     glGenTextures(2, cache_textures.data());
 
+    // Bind both textures.
     for (unsigned i = 0; i < 2; ++i) {
         glActiveTexture(GL_TEXTURE0 + 3 + i);
         glBindTexture(wgl::GL_TEXTURE_BUFFER, cache_textures[i]);
@@ -454,6 +478,7 @@ float sun_shadow_visibility(vec3 p,vec3 n,vec3 plane){return 1.;}
     glMemoryBarrier(GL_SHADER_STORAGE_BARRIER_BIT);
     read_local(3);
 
+    // Every node is unmatched.
     for (unsigned i = 0; i < 25; ++i) {
         CHECK(pixel_float(i) == -1.f);
     }
@@ -472,7 +497,9 @@ float sun_shadow_visibility(vec3 p,vec3 n,vec3 plane){return 1.;}
     glUniform1i(cache_test.uniform("probe_mode"), 1);
     glUniform1i(cache_test.uniform("probe_receiver"), 1);
 
+    // Eight patterns.
     for (unsigned pattern = 0; pattern < 8; ++pattern) {
+        // Fill the coast.
         for (unsigned i = 0; i < kCount; ++i) {
             const bool wet =
                 pattern == 0 || ((i * 1664525u + pattern * 1013904223u) >> 27) < pattern * 4;
@@ -484,22 +511,28 @@ float sun_shadow_visibility(vec3 p,vec3 n,vec3 plane){return 1.;}
         openrac::test::graph_dispatch(glDispatchCompute, 1, 1, 1);
         glMemoryBarrier(GL_SHADER_STORAGE_BARRIER_BIT);
 
+        // Each axis.
         for (unsigned axis = 0; axis < 4; ++axis) {
             read_local(axis);
 
+            // Each node.
             for (unsigned node = 0; node < 25; ++node) {
                 const int centre_x = std::min(int(node % 5) * 4, int(kWidth) - 1);
                 const int centre_y = std::min(int(node / 5) * 4, int(kWidth) - 1);
                 int found_x = 0, found_y = 0, closest = 1000;
 
+                // Search its block.
                 for (int y = -2; y <= 2; ++y) {
+                    // Each column.
                     for (int x = -2; x <= 2; ++x) {
                         const int px = centre_x + x, py = centre_y + y;
 
+                        // Points off the grid are skipped.
                         if (px < 0 || py < 0 || px >= int(kWidth) || py >= int(kWidth)) {
                             continue;
                         }
 
+                        // Keep the closest water cell.
                         if (receiver_coast[py * kWidth + px][0] > .5f && x * x + y * y < closest) {
                             closest = x * x + y * y;
                             found_x = px;
@@ -510,6 +543,7 @@ float sun_shadow_visibility(vec3 p,vec3 n,vec3 plane){return 1.;}
 
                 float expected = axis == 3 ? -1.f : 0.f;
 
+                // A found cell gives the expected receiver.
                 if (closest < 1000) {
                     const std::array<float, 4> receiver{
                         bodies[0][0] + (float(found_x) + .5f) * bodies[4][2],

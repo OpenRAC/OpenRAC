@@ -1,4 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 the OpenRAC contributors
+//
+// Tests the probe atlas header: what it writes and which bad headers it rejects.
+
 #include "enhanced/lighting/probe_atlas.h"
 
 #include <algorithm>
@@ -16,9 +20,11 @@ int main() {
     grid.map_resolution = 2;
     auto volume = ProbeVolume::allocate(grid);
 
+    // Every other probe is valid.
     for (std::size_t p = 0; p < volume.probes.size(); ++p) {
         volume.probes[p] = {{1, -2, 0.5f}, p % 2 == 0};
 
+        // Each texel.
         for (std::size_t i = 0; i < grid.texels_per_probe(); ++i) {
             volume.irradiance[p * grid.texels_per_probe() + i] = {32, 32, 32};
             volume.distance_moments[p * grid.texels_per_probe() + i] = {float(p), float(p * p)};
@@ -39,6 +45,7 @@ int main() {
         && metadata.size() == 128 * 8
     );
 
+    // Check each probe.
     for (std::size_t p = 0; p < volume.probes.size(); ++p) {
         const auto texel = (p / 64 * 4 + 1) * 64 * 4 + p % 64 * 4 + 2;
 
@@ -57,6 +64,7 @@ int main() {
     CHECK(encode_probes(gpu) == gpu.gpu_bytes);
     const auto cpu = decode_probes(gpu.gpu_bytes);
 
+    // Check the compressed asset when LZ4 exists.
     if (bake_lz4_available()) {
         const auto frame = compress_bake_asset(gpu.gpu_bytes);
 
@@ -68,6 +76,7 @@ int main() {
     CHECK(cpu.probes[64].offset == volume.probes[64].offset);
     CHECK(cpu.distance_moments == volume.distance_moments);
 
+    // Every texel is 32.
     for (auto e : cpu.irradiance) {
         CHECK(std::abs(e[0] - 32) < .001f && std::abs(e[2] - 32) < .001f);
     }
@@ -78,6 +87,7 @@ int main() {
     corrupt[gpu.gpu_offset + irradiance.size() + moments.size() + 1] = 0x7c;  // half infinity
     bool rejected = false;
 
+    // A corrupt file must throw.
     try {
         decode_gpu_probes(std::move(corrupt));
     } catch (const std::runtime_error&) {

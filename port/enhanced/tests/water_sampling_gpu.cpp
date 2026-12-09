@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
+// The water GPU test's sampling check: the shader's bicubic sampling against a CPU reference.
+
 #include <array>
 #include <bit>
 #include <cmath>
@@ -28,6 +31,7 @@ double reference(const std::array<Cell, kCount>& image, double x, double y) {
     };
     std::array<double, 4> rows{};
 
+    // Each row.
     for (int row = 0; row < 4; ++row) {
         const int b = iy + row - 1;
 
@@ -57,6 +61,7 @@ void main() {
         shader.build("bicubic water height", fixture.vertex, fragment, fixture.error);
     CHECK(built);
 
+    // Stop after a failed build.
     if (!built) {
         return;
     }
@@ -70,8 +75,11 @@ void main() {
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
 
+    // Constant and varying.
     for (bool constant : {true, false}) {
+        // Each row.
         for (unsigned y = 0; y < kWidth; ++y) {
+            // Each cell.
             for (unsigned x = 0; x < kWidth; ++x) {
                 image[y * kWidth + x][0] =
                     constant ? -.037f : float(.04 * std::sin(x * 1.3) + .02 * std::cos(y * 1.7));
@@ -95,7 +103,9 @@ void main() {
         openrac::test::graph_draw(glDrawArrays, GL_TRIANGLES, 0, 3);
         glReadPixels(0, 0, kWidth, kWidth, GL_RGBA, GL_UNSIGNED_BYTE, fixture.pixels.data());
 
+        // Check each row.
         for (unsigned y = 0; y < kWidth; ++y) {
+            // Each cell.
             for (unsigned x = 0; x < kWidth; ++x) {
                 const unsigned offset = (y * kWidth + x) * 4;
                 const auto& pixels = fixture.pixels;

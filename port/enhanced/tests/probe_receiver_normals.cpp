@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Probe receiver-normal checks: red and blue hemispheres supply the expected front/back colours.
+
 #include "enhanced/tests/probe_receiver_normals.h"
 
 #include <algorithm>
@@ -38,10 +39,13 @@ scene::LevelData camera_normal_level() {
     level.light_sets[14] = 1;
     level.materials.push_back({});
 
+    // Both windings.
     for (const bool reversed : {false, true}) {
+        // Each normal sign.
         for (const float sign : kCameraNormalSigns) {
             const auto first_vertex = static_cast<std::uint32_t>(level.vertices.size());
 
+            // Make each vertex.
             for (const Float3 p :
                  {Float3{-1, -1, -0.5f}, Float3{1, -1, -0.5f}, Float3{0, 1, -0.5f}}) {
                 scene::Vertex vtx{};
@@ -55,6 +59,7 @@ scene::LevelData camera_normal_level() {
 
             const auto first_index = static_cast<std::uint32_t>(level.indices.size());
 
+            // Add the indices in winding order.
             for (const auto index : reversed ? std::array{0u, 2u, 1u} : std::array{0u, 1u, 2u}) {
                 level.indices.push_back(first_vertex + index);
             }
@@ -80,12 +85,16 @@ lighting::ProbeVolume camera_normal_volume() {
     grid.spacing = {4, 4, 4};
     auto volume = lighting::ProbeVolume::allocate(grid);
 
+    // Mark every probe valid.
     for (auto& probe : volume.probes) {
         probe.valid = true;
     }
 
+    // Fill each probe.
     for (std::size_t i = 0; i < volume.probes.size(); ++i) {
+        // Each row.
         for (unsigned y = 0; y < grid.map_resolution; ++y) {
+            // Each texel.
             for (unsigned x = 0; x < grid.map_resolution; ++x) {
                 const auto n = lighting::oct_decode(
                     {(x + 0.5f) / grid.map_resolution, (y + 0.5f) / grid.map_resolution}
@@ -106,18 +115,22 @@ lighting::ProbeVolume camera_normal_volume() {
 void check_camera_normal(
     renderer::Renderer& renderer, scene::LevelScene& scene, renderer::FrameBuffer& frame, float sign
 ) {
+    // Above and below.
     for (bool below : {false, true}) {
         renderer::FrameInput input;
 
         input.camera.view = renderer::identity();
         input.camera.projection = renderer::identity();
 
+        // Below flips the camera.
         if (below) {
             input.camera.view[0] = input.camera.view[10] = -1;
             input.camera.view[14] = -1;
         }
 
+        // Each probe view.
         for (int mode : {2, 3}) {
+            // Flat normals skip view 3.
             if (sign == 0 && mode == 3) {
                 continue;  // authored direct-light shading is unchanged
             }
@@ -162,6 +175,7 @@ void test_probe_receiver_normals() {
             ->set_probe_volume(openrac::test::gpu_probes(camera_normal_volume()), error)
     );
 
+    // Add each model.
     for (std::size_t model = 0; model < level.models.size(); ++model) {
         scene::Instance instance;
 

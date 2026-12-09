@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Synthetic constant fields exercise reference swapping, restoration and returned reflection inputs.
+
 #include <algorithm>
 #include <chrono>
 #include <cstdio>

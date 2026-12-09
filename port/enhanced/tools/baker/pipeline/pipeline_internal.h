@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Owned configuration, cache operations and line-based diagnostics for the automatic native pipeline.
+
 #pragma once
 
 #include <filesystem>
@@ -42,11 +43,12 @@ struct Options {
 
 // One sorted export and conservative admission reservation.
 struct Level {
-    std::filesystem::path path;  // Canonical source directory.
-    std::uint64_t bytes = 0;     // Export bytes, used for progress and largest-first scheduling.
-    std::uint64_t memory = 0;    // At least one GiB, or four times export bytes.
-    std::filesystem::path mount;
-    std::string label;
+    std::filesystem::path path;   // Canonical source directory.
+    std::uint64_t bytes = 0;      // Export bytes, used for progress and largest-first scheduling.
+    std::uint64_t memory = 0;     // At least one GiB, or four times export bytes.
+    std::filesystem::path mount;  // Mod folder mounted for this level; empty for none.
+    std::string label;            // Name shown in progress.
+    // Held while a task prepares files in the export.
     std::shared_ptr<std::mutex> source_lock = std::make_shared<std::mutex>();
 };
 
@@ -119,6 +121,8 @@ Options arguments(std::span<const std::string> arguments);
 std::vector<Level> discover(const Options& options);
 // Resolves and validates region defaults from the same tracked per-level profile.
 std::filesystem::path level_overrides(const Options& options, const std::filesystem::path& level);
+// Returns the region settings of the level's `probe-bake.json`, with `overrides` on top, over the
+// defaults.
 json::Value region_settings(
     const std::filesystem::path& level, const std::filesystem::path& overrides = {}
 );

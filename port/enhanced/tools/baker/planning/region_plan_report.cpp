@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Region planning evidence reports shared by native automatic and standalone validation flows.
+
 #include <cmath>
 #include <iomanip>
 #include <sstream>

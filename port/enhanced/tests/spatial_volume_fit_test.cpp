@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
+// Tests the spatial volume fit on made-up watersheds: its boxes, its budgets and the reflection
+// coverage.
+
 #include <cmath>
 #include <map>
 
@@ -20,6 +24,7 @@ SpatialWatershed shape(
     field.basins.resize(1);
     std::map<std::array<int, 3>, unsigned> ids;
 
+    // Add each cell.
     for (auto p : coordinates) {
         const auto i = unsigned(field.cells.size());
 
@@ -31,6 +36,7 @@ SpatialWatershed shape(
         c.lateral_clearance = 2;
         c.position = frame.to_world({float(p[0]), float(p[1]), float(p[2])});
 
+        // Move it.
         for (unsigned k = 0; k < 3; ++k) {
             c.position[k] += translation[k];
         }
@@ -38,14 +44,18 @@ SpatialWatershed shape(
         field.cells.push_back(c);
     }
 
+    // Link each cell.
     for (const auto& [p, i] : ids) {
+        // Each axis.
         for (unsigned axis = 0; axis < 3; ++axis) {
+            // Both directions.
             for (int sign : {-1, 1}) {
                 auto q = p;
 
                 q[axis] += sign;
                 const auto j = ids.find(q);
 
+                // Link each pair once.
                 if (j != ids.end() && i < j->second) {
                     field.links.push_back({i, j->second, INFINITY});
                 }
@@ -63,13 +73,16 @@ void audit(const SpatialWatershed& field, const SpatialVolumePlan& plan) {
     std::vector<unsigned> owner(field.cells.size(), ~0u);
 
     const auto inside = [&](const SpatialFittedVolume& box, Float3 p) {
+        // Relative to the box.
         for (unsigned k = 0; k < 3; ++k) {
             p[k] -= box.origin[k];
         }
 
         p = box.frame.to_local(p);
 
+        // Check each axis.
         for (unsigned k = 0; k < 3; ++k) {
+            // Points in the padding fail.
             if (p[k] < plan.settings.padding - .02f
                 || p[k] > box.extent[k] - plan.settings.padding + .02f) {
                 return false;
@@ -79,11 +92,13 @@ void audit(const SpatialWatershed& field, const SpatialVolumePlan& plan) {
         return true;
     };
 
+    // Check each volume.
     for (unsigned v = 0; v < plan.volumes.size(); ++v) {
         const auto& box = plan.volumes[v];
 
         CHECK(box.frame.valid());
 
+        // Each cell has one owner.
         for (auto i : box.cells) {
             CHECK(owner[i] == ~0u);
             owner[i] = v;
@@ -92,13 +107,17 @@ void audit(const SpatialWatershed& field, const SpatialVolumePlan& plan) {
         }
     }
 
+    // Check each cell.
     for (unsigned i = 0; i < field.cells.size(); ++i) {
         CHECK(owner[i] != ~0u);
 
+        // Each neighbour.
         for (auto j : field.neighbours(i)) {
+            // Cells in different volumes.
             if (owner[i] != owner[j]) {
                 Float3 mid{};
 
+                // Per axis.
                 for (unsigned k = 0; k < 3; ++k) {
                     mid[k] = (field.cells[i].position[k] + field.cells[j].position[k]) * .5f;
                 }
@@ -113,8 +132,11 @@ void audit(const SpatialWatershed& field, const SpatialVolumePlan& plan) {
 void rolled_box() {
     std::vector<std::array<int, 3>> cells;
 
+    // A long box.
     for (int x = -12; x <= 12; ++x) {
+        // Each Y.
         for (int y = -3; y <= 3; ++y) {
+            // Each Z.
             for (int z = -1; z <= 1; ++z) {
                 cells.push_back({x, y, z});
             }
@@ -155,8 +177,11 @@ void rolled_box() {
 void large_grid() {
     std::vector<std::array<int, 3>> cells;
 
+    // A 61 by 61 grid.
     for (int x = 0; x <= 60; ++x) {
+        // Each Y.
         for (int y = 0; y <= 60; ++y) {
+            // Each Z.
             for (int z = 0; z <= 2; ++z) {
                 cells.push_back({x, y, z});
             }
@@ -174,7 +199,9 @@ void large_grid() {
     CHECK(fitted.volumes.size() > 1 && fitted.volumes.size() <= settings.maximum_parts);
     CHECK(fitted.over_budget == 0);
 
+    // Check each volume.
     for (const auto& volume : fitted.volumes) {
+        // Each dimension fits.
         for (auto d : volume.dimensions) {
             CHECK(d <= settings.maximum_dimension);
         }
@@ -190,9 +217,13 @@ void large_grid() {
 void corner() {
     std::vector<std::array<int, 3>> cells;
 
+    // An L-shaped corner.
     for (int x = 0; x <= 20; ++x) {
+        // Each Y.
         for (int y = 0; y <= 20; ++y) {
+            // Each Z.
             for (int z = 0; z <= 2; ++z) {
+                // Only the two arms.
                 if (x <= 4 || y <= 4) {
                     cells.push_back({x, y, z});
                 }
@@ -215,6 +246,7 @@ void corner() {
 void shared_gi_budget() {
     std::vector<std::array<int, 3>> cells;
 
+    // A long row.
     for (int x = 0; x < 800; ++x) {
         cells.push_back({x, 0, 0});
     }
@@ -270,8 +302,11 @@ void reflection_coverage() {
     CHECK(tops[1] == 30 && tops[2] == 5);
     std::vector<std::array<int, 3>> cells;
 
+    // A tall column.
     for (int x = 0; x < 3; ++x) {
+        // Each Y.
         for (int y = 0; y < 3; ++y) {
+            // Each Z.
             for (int z = 0; z < 10; ++z) {
                 cells.push_back({x, y, z});
             }
@@ -289,6 +324,7 @@ void reflection_coverage() {
     const auto& before = original.volumes.front();
 
     const auto contains = [](const SpatialFittedVolume& v, Float3 p) {
+        // Relative to the volume.
         for (unsigned k = 0; k < 3; ++k) {
             p[k] -= v.origin[k];
         }
@@ -298,6 +334,7 @@ void reflection_coverage() {
                && p[1] <= v.extent[1] + .001f && p[2] <= v.extent[2] + .001f;
     };
 
+    // Two top heights.
     for (float top : {18.f, 30.f}) {
         auto plan = original;
 
@@ -326,6 +363,7 @@ void reflection_coverage() {
     upper.basin = 1;
     upper.position = {1, 1, 20};
 
+    // Eight copies of the upper cell.
     for (unsigned i = 0; i < 8; ++i) {
         field.cells.push_back(upper);
     }

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
 // Owns the optional hero fur map and vertex selection used by coverage diagnostics.
+
 #include "enhanced/renderer/fur.h"
 
 #include <algorithm>
@@ -51,6 +53,7 @@ unsigned upload_map(const renderer::Rgba8Image& map, unsigned unit, bool mipmapp
     gl::glTexParameteri(gl::GL_TEXTURE_2D, gl::GL_TEXTURE_WRAP_S, gl::GL_REPEAT);
     gl::glTexParameteri(gl::GL_TEXTURE_2D, gl::GL_TEXTURE_WRAP_T, gl::GL_REPEAT);
 
+    // Detail maps get mipmaps.
     if (mipmapped) {
         gl::glGenerateMipmap(gl::GL_TEXTURE_2D);
     }
@@ -76,6 +79,7 @@ HeroFur::~HeroFur() {
 void HeroFur::load(const scene::LevelData& level, const FurProfile& profile) {
     release();
 
+    // Fur is only on the Vulkan renderer with enhanced rendering.
     if (!gl::is_vulkan() || !gl::enhanced_rendering_available()) {
         return;
     }
@@ -99,6 +103,7 @@ void HeroFur::load(const scene::LevelData& level, const FurProfile& profile) {
         for (unsigned axis = 0; axis < 3; ++axis) {
             float low = std::numeric_limits<float>::max(), high = -low;
 
+            // The surface's extent along the axis.
             for (unsigned vertex = 0; vertex < m_surface->count; ++vertex) {
                 const float p = level.vertices[m_surface->first + vertex].position[axis];
 
@@ -106,6 +111,7 @@ void HeroFur::load(const scene::LevelData& level, const FurProfile& profile) {
                 high = std::max(high, p);
             }
 
+            // The body extent is the largest finite one.
             if (std::isfinite(high - low)) {
                 m_body_extent = std::max(m_body_extent, high - low);
             }
@@ -120,6 +126,7 @@ void HeroFur::load(const scene::LevelData& level, const FurProfile& profile) {
               )
             : renderer::Rgba8Image(1, 1);
 
+    // A map that failed to build turns the fur off.
     if (!map.width || !map.height) {
         m_surface.reset();
         map = renderer::Rgba8Image(1, 1);
@@ -128,6 +135,7 @@ void HeroFur::load(const scene::LevelData& level, const FurProfile& profile) {
     m_map = upload_map(map, kFurUnit, false);
     auto detail = m_surface ? make_fur_detail_map(map) : renderer::Rgba8Image(1, 1);
 
+    // Without fur the detail map is one flat texel.
     if (!m_surface) {
         detail.set_texel(0, 0, renderer::rgba(128, 128, 128, 255));
     }
@@ -150,7 +158,9 @@ void HeroFur::prepare(const std::optional<scene::Instance>& hero, const renderer
     m_palette = hero && m_surface && hero->model == m_surface->model ? hero->palette : -1;
     m_eye_distance = 0;
 
+    // The squared distance from the eye to the hero.
     if (hero) {
+        // Per axis.
         for (unsigned axis = 0; axis < 3; ++axis) {
             const float delta = hero->matrix[12 + axis] - eye[axis];
 
@@ -220,10 +230,12 @@ void HeroFur::bind_material(
 void HeroFur::bind_model(
     const renderer::Shader& shader, std::uint32_t model, const FurMaterialSettings& settings
 ) const {
+    // Programs without hero fur need no binding.
     if (shader.uniform("hero_fur_palette") < 0) {
         return;
     }
 
+    // Only the hero's model gets fur.
     if (hero_model(model)) {
         gl::glUniform1i(shader.uniform("hero_fur_debug"), int(fur_debug_view()));
         bind_material(shader, settings);
@@ -249,6 +261,7 @@ int HeroFur::shell_layers(std::uint32_t model, std::uint32_t first, std::uint32_
 
     const auto settings = fur_material_settings();
 
+    // Shells need to be on, have length, and the eye near enough.
     if (!settings.shells_enabled || settings.shell_length <= 0
         || m_eye_distance >= settings.shell_distance) {
         return 0;
@@ -275,18 +288,21 @@ void HeroFur::bind_shell(const renderer::Shader& shader, int layer) const {
 }
 
 void HeroFur::release() {
+    // Release the vertices.
     if (m_vertices) {
         gl::glDeleteBuffers(1, &m_vertices);
     }
 
     m_vertices = 0;
 
+    // Release the groom map.
     if (m_map) {
         gl::glDeleteTextures(1, &m_map);
     }
 
     m_map = 0;
 
+    // Release the detail map.
     if (m_detail) {
         gl::glDeleteTextures(1, &m_detail);
     }

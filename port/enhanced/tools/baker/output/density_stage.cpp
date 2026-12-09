@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Final adaptive field validation against the runtime three-volume GI selection and blending.
+
 #include "enhanced/tools/baker/output/density_stage.h"
 
 #include <algorithm>
@@ -55,6 +56,7 @@ ProbeVolume read_volume(const fs::path& path) {
     // Match the runtime loader's maximum file size before allocating readback storage.
     constexpr std::streamoff kMaximumAssetBytes = 512ll * 1024 * 1024;
 
+    // Assets are up to 512 MiB.
     if (!file || file.tellg() <= 0 || file.tellg() > kMaximumAssetBytes) {
         throw std::runtime_error("cannot read adaptive probe volume");
     }
@@ -149,6 +151,7 @@ void compare_receiver(
 
     // The short-circuit order also preserves which errors contribute to the reported maximum.
     for (unsigned view = 0; view < actual.size(); ++view) {
+        // Matching support and irradiance is a pass.
         if (expected[view].supported == actual[view].supported
             && probe_density_matches(
                 expected[view].irradiance,
@@ -207,13 +210,16 @@ std::vector<ProbeVolume> verify_probe_density_field(
 
     settings.validate();
 
+    // The sparse grid is needed.
     if (paths.empty()) {
         throw std::runtime_error("adaptive field verification requires a sparse grid");
     }
 
     std::set<unsigned> changed;
 
+    // Regions with a reference copy changed.
     for (unsigned i = 1; i < paths.size(); ++i) {
+        // Only those with one.
         if (fs::exists(reference_path(paths[i]))) {
             changed.insert(i);
         }
@@ -222,6 +228,7 @@ std::vector<ProbeVolume> verify_probe_density_field(
     std::size_t original_probes = 0;
     std::vector<ProbeVolume> volumes;
 
+    // Read each grid.
     for (const auto& path : paths) {
         volumes.push_back(read_volume(path));
     }
@@ -231,15 +238,18 @@ std::vector<ProbeVolume> verify_probe_density_field(
     std::size_t restored = 0;
     FieldErrors errors;
 
+    // Revert failing regions until none fail.
     for (;;) {
         errors.maximum = 0;
         const auto rejected =
             failed_regions({volumes, changed, receivers, expected, settings}, errors, execution);
 
+        // Stop when every region passes.
         if (rejected.empty()) {
             break;
         }
 
+        // Restore each failed region's reference.
         for (auto id : rejected) {
             const auto reference = reference_path(paths[id]);
 
@@ -259,6 +269,7 @@ std::vector<ProbeVolume> verify_probe_density_field(
 
     std::size_t final_probes = 0;
 
+    // Count the final probes.
     for (const auto& volume : volumes) {
         final_probes += volume.probes.size();
     }

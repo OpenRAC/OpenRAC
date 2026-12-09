@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Synthetic geometry drives the real GTAO, probe selection and early GI through Renderer::render.
+
 #include <algorithm>
 #include <array>
 #include <cstdio>
@@ -503,6 +504,7 @@ RecordedFrame render_frame(Fixture& fixture, bool expose_depth = true) {
         fixture.target.id(), fixture.target.width(), fixture.target.height()
     };
 
+    // Expose the depth when asked.
     if (expose_depth) {
         target.depth_texture = fixture.target.depth_texture();
     }
@@ -686,6 +688,7 @@ void test_sampled_handoff() {
             producer.add_pass(std::move(handoff));
             CHECK(producer.run_prepared(std::function<void()>{}));
 
+            // A later pass checks the hand-off.
             if (later) {
                 CHECK(
                     renderer::colour_pass(
@@ -761,6 +764,7 @@ int surface_multisamples() {
 
     // Both tiers still run separately in the complete coverage regression below.
     for (const int samples : {2, 4}) {
+        // Use the first supported count.
         if ((counts & static_cast<VkSampleCountFlags>(samples)) != 0) {
             return samples;
         }
@@ -821,6 +825,7 @@ void test_multisample_chain() {
             continue;
         }
 
+        // Full and half resolution.
         for (bool half : {false, true}) {
             fixture.resize(23, 17, half, samples);
             compare(fixture);
@@ -838,6 +843,7 @@ void test_multisample_chain() {
 void test_hiz_culling(test::GlContext& context) {
     Fixture fixture;
 
+    // Two widths.
     for (const int width : {19, 65}) {
         fixture.resize(width, 17, true);
         render_frame(fixture);
@@ -855,6 +861,7 @@ void test_hiz_culling(test::GlContext& context) {
 
         CHECK(description);
 
+        // Check the description.
         if (description) {
             CHECK(description->find(" work GTAO depth mip 0\n") != std::string::npos);
             CHECK(description->find(" work GTAO depth mip 1\n") != std::string::npos);
@@ -903,6 +910,7 @@ void test_depth_order(test::GlContext& context, int samples) {
     const auto early = description->find(" work early GI and cascades\n");
     const auto colour = description->find(" work world opaque colour\n");
 
+    // Single-sample runs check the order.
     if (samples == 1) {
         CHECK(prepass != std::string::npos && colour != std::string::npos);
         CHECK(reuse == std::string::npos && depth == std::string::npos);
@@ -1199,6 +1207,7 @@ int main() {
         test_multisample_chain();
         test_depth_order(context, 1);
 
+        // Run with multisampling when supported.
         if (const int samples = surface_multisamples(); samples > 1) {
             test_depth_order(context, samples);
         }

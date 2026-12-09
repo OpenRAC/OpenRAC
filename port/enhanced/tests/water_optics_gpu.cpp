@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
+// The water GPU test's optics checks, against references worked out in the test.
+
 #include <algorithm>
 #include <array>
 #include <bit>
@@ -115,6 +118,7 @@ void main(){
     const auto bottom = swell_position(.37, .91 - epsilon),
                top = swell_position(.37, .91 + epsilon);
 
+    // Check each pixel.
     for (unsigned x = 0; x < kWidth; ++x) {
         unsigned at = x * 4, test = x % 36;
 
@@ -124,6 +128,7 @@ void main(){
         const float actual = std::bit_cast<float>(bits);
         double expected = 0.;
 
+        // The first three tests use the centre.
         if (test < 3) {
             expected = centre[test];
         } else if (test < 6) {
@@ -142,6 +147,7 @@ void main(){
                        * std::cos((6.28318531 / 2.2) * .3 - .43 * 2.);
         }
 
+        // Test 32 expects 2.
         if (test == 32) {
             expected = 2.;
         }
@@ -195,6 +201,7 @@ void main() {
         std::exp(-.24 * 2 / refracted_cosine)
     };
 
+    // Check each pixel.
     for (unsigned x = 0; x < kWidth; ++x) {
         const auto at = x * 4;
 
@@ -226,6 +233,7 @@ void main() {
     glReadPixels(0, 0, kWidth, kWidth, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
     const std::array<float, 4> expected_fallback{.04f, 1, 0, 0};
 
+    // Check each pixel.
     for (unsigned x = 0; x < kWidth; ++x) {
         const auto at = x * 4;
 
@@ -239,7 +247,9 @@ void main() {
     // Poison outside the selected 8x8 body catches cross-body filtering.
     std::vector<Cell> ramp(kCount, Cell{1000, 0, 0, 0});
 
+    // Fill the ramp.
     for (unsigned y = 0; y < 8; ++y) {
+        // Each column.
         for (unsigned x = 0; x < 8; ++x) {
             ramp[(y + 4) * kWidth + x + 4][0] = .1f * float(x) - .05f * float(y);
         }
@@ -275,6 +285,7 @@ void main() {
         smooth_test.build("water smooth normals", vertex, smooth.c_str(), error);
     CHECK(smooth_built);
 
+    // Report a failed build.
     if (!smooth_built) {
         std::fprintf(stderr, "%s\n", error.c_str());
         return;
@@ -288,11 +299,13 @@ void main() {
         -.5 / std::sqrt(1.29), .2 / std::sqrt(1.29), 1. / std::sqrt(1.29)
     };
 
+    // Each component.
     for (int component = 0; component < 3; ++component) {
         glUniform1i(smooth_test.uniform("component"), component);
         openrac::test::graph_draw(glDrawArrays, GL_TRIANGLES, 0, 3);
         glReadPixels(0, 0, kWidth, kWidth, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
 
+        // Check each pixel.
         for (unsigned at = 0; at < pixels.size(); at += 4) {
             auto bits = std::uint32_t(pixels[at]) | (std::uint32_t(pixels[at + 1]) << 8)
                         | (std::uint32_t(pixels[at + 2]) << 16)
@@ -329,11 +342,13 @@ void main() {
     wake_test.use();
     std::vector<Cell> wake_velocity(kCount);
 
+    // Each component.
     for (int c = 0; c < 2; ++c) {
         glUniform1i(wake_test.uniform("component"), c);
         openrac::test::graph_draw(glDrawArrays, GL_TRIANGLES, 0, 3);
         glReadPixels(0, 0, kWidth, kWidth, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
 
+        // Check each cell.
         for (unsigned i = 0; i < kCount; ++i) {
             unsigned at = i * 4;
 
@@ -409,6 +424,7 @@ void main() {
     const double phase2 = .13 * k2[0] + .27 * k2[1] - 1.1 * std::sin(bend_phase) + .8;
     const double height = .014 * std::sin(phase1) + .006 * std::sin(phase2);
 
+    // Check each pixel.
     for (unsigned x = 0; x < kWidth; ++x) {
         unsigned at = x * 4;
 
@@ -419,6 +435,7 @@ void main() {
 
         CHECK(std::isfinite(actual));
 
+        // The first two tests check the colour.
         if (test < 2) {
             CHECK(
                 std::abs(

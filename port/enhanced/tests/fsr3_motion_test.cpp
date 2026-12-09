@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Synthetic rigid and skinned velocity checks use a known quarter-unit pose change in identity clip space.
+
 #include <algorithm>
 #include <iostream>
 #include <vector>
@@ -158,6 +159,7 @@ struct MotionFixture {
         view.size = {64, 64};
         view.raster_zero_to_one = world_depth != 0;
 
+        // With a world depth texture, the motion pass tests against it.
         if (world_depth != 0) {
             glFramebufferTexture2D(
                 GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_TEXTURE_2D, world_depth, 0
@@ -189,6 +191,7 @@ struct MotionFixture {
             draw();
         }
 
+        // Detach the world depth once the draw is done.
         if (world_depth != 0) {
             glDisable(GL_DEPTH_TEST);
             glDepthMask(GL_TRUE);
@@ -333,6 +336,7 @@ void test_static_camera_motion(CameraDistance distance) {
 
     // Both signs of subpixel jitter must cancel, including with a stationary camera.
     for (const float jitter : {-.375f, .25f}) {
+        // Every movement is tested with each jitter.
         for (const float movement : {0.0f, .125f}) {
             // Magnify distant-camera errors to a 1920-pixel render width without a large target.
             if (distant && movement != 0) {
@@ -499,6 +503,7 @@ void test_batched_motion_matches_reference(bool cutout) {
 }
 
 void test_precise_depth_occludes_motion() {
+    // The precise depth test needs clip control.
     if (glClipControl == nullptr) {
         return;
     }
@@ -510,6 +515,7 @@ void test_precise_depth_occludes_motion() {
 
     CHECK(ready);
 
+    // Without the fixture nothing else can be checked.
     if (!ready) {
         std::cerr << error << '\n';
         return;
@@ -543,6 +549,7 @@ void test_precise_depth_occludes_motion() {
 }  // namespace
 
 int main() {
+    // A thrown exception fails the test with its message instead of ending the process.
     try {
         test::GlContext context;
         std::string error;

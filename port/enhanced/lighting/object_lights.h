@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
 // Per-object additive lights, shared by the authoring viewer and gameplay.
+
 #pragma once
 #include <filesystem>
 #include <map>
@@ -12,14 +14,16 @@
 namespace openrac::enhanced {
 // Offset and direction use the selected object/bone's local axes; range is in game/world units.
 struct AttachedLight {
+    // Name shown in the editor, and the bone it follows; empty for the object itself.
     std::string name = "Light", bone;
-    LocalLight light;
-    bool enabled = true;
+    LocalLight light;     // The light in local space.
+    bool enabled = true;  // False to keep it but not draw it.
     bool operator==(const AttachedLight&) const = default;
 };
 
 // A model key is layer/model-name, shared across placements; terrain additionally names its level.
 struct ObjectLightCatalog {
+    // Lights per model key.
     std::map<std::string, std::vector<AttachedLight>, std::less<>> objects;
 };
 
@@ -37,6 +41,7 @@ std::string object_light_path_text(const std::filesystem::path&);
 Result<ObjectLightCatalog> load_object_lights(const scene::LevelData&);
 // A single immutable snapshot crosses the UI/render/capture boundaries.
 void publish_object_lights(std::string game, ObjectLightCatalog catalog);
+// Returns the published catalogue of `game`.
 std::shared_ptr<const ObjectLightCatalog> current_object_lights(std::string_view game);
 // Monotonic authoring revision; normal playback performs no per-frame file I/O.
 std::uint64_t object_lights_revision();
@@ -68,9 +73,10 @@ private:
     // Rebuild model bindings after an explicit Save/Reload, without touching the game scene.
     void refresh();
 
+    // The lights and bones of one model.
     struct Binding {
-        std::vector<scene::ModelJoint> bones;
-        std::vector<AttachedLight> lights;
+        std::vector<scene::ModelJoint> bones;  // The model's bones.
+        std::vector<AttachedLight> lights;     // Its lights.
     };
 
     // Resolve one instance without making an unknown bone affect unrelated emitters.
@@ -79,15 +85,20 @@ private:
     );
     // Deduplicate persistent profile errors.
     void report_error(std::string error);
+    // Game of the level, and the last error reported.
     std::string m_game, m_error;
+    // Bindings per layer and model.
     std::array<std::map<unsigned, Binding>, scene::kLayerCount> m_bindings;
+    // Instances of the frame per layer.
     std::array<std::vector<scene::Instance>, scene::kLayerCount> m_instances;
+    // Instances of the static layers.
     std::array<std::vector<scene::Instance>, scene::kLayerCount> m_static;
     std::array<
         std::map<unsigned, std::pair<std::string, std::vector<scene::ModelJoint>>>,
         scene::kLayerCount>
-        m_models;
-    std::vector<LocalLight> m_resolved;
+        m_models;                        // Name and bones per layer and model.
+    std::vector<LocalLight> m_resolved;  // World-space lights of the frame.
+    // Catalogue revision bound, and frame last resolved.
     std::uint64_t m_revision = ~std::uint64_t{0}, m_frame = ~std::uint64_t{0};
 };
 }  // namespace openrac::enhanced

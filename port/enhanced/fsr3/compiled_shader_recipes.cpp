@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Shared enumeration of temporal, blur and native FidelityFX shader variants.
+
 #include "renderer/gl/shader_recipe.h"
 #ifdef OPENRAC_SHADER_FSR3
 #include <map>
@@ -20,7 +21,9 @@ namespace shaders = enhanced::shaders;
 
 // Enumerates object motion with each supported lighting source.
 void motion_recipes(ShaderRecipes& recipes) {
+    // Object motion is compiled with and without probe lighting.
     for (bool lighting : {false, true}) {
+        // And with the water simulation local or over the whole domain.
         for (bool local : {true, false}) {
             lighting::shader_sources::Options options;
 
@@ -43,6 +46,7 @@ void blur_recipes(ShaderRecipes& recipes) {
         return source;
     };
 
+    // The jump flood has three variants: plain, fast and seed-initialising.
     for (auto definitions : {"", "#define FAST_FLOOD 1\n", "#define INITIALIZE_SEEDS 1\n"}) {
         const auto source = *definitions ? define(shaders::blur_jump_frag, definitions)
                                          : std::string(shaders::blur_jump_frag);
@@ -66,6 +70,7 @@ void blur_recipes(ShaderRecipes& recipes) {
         define(shaders::blur_resolve_frag, "#define COPY_UNCHANGED 1\n")
     );
 
+    // One velocity program per mode: gameplay and camera.
     for (int mode : {0, 1}) {
         recipes.graphics(
             "blur velocity",
@@ -83,15 +88,19 @@ void sdk_recipes(ShaderRecipes& recipes) {
     using namespace enhanced::fsr3_detail;
     std::map<std::string, std::string> sources;
 
+    // Join each SDK source from its chunks.
     for (const auto& entry : kSdkSources) {
+        // A source is stored as chunks, joined in order.
         for (auto chunk : entry.chunks) {
             sources[std::string(entry.name)] += chunk;
         }
     }
 
+    // Each SDK pass is compiled for every permutation the port uses.
     for (unsigned pass = 0; pass < kPassSources.size(); ++pass) {
         const auto name = std::string("ffx_fsr3upscaler_") + kPassSources[pass] + "_pass.glsl";
 
+        // One recipe per supported permutation.
         for (unsigned permutation : kSupportedPermutations) {
             recipes.native(
                 name + " / " + std::to_string(permutation),
@@ -99,6 +108,7 @@ void sdk_recipes(ShaderRecipes& recipes) {
                 shader_definitions(permutation)
             );
 
+            // Passes with a half-precision history also get their FP16 form.
             if (half_history_pass(pass)) {
                 recipes.native(
                     name + " / half / " + std::to_string(permutation),

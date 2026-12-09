@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Declarative masked tile tables; edge-connected patches form separate physical pond bodies.
+
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>

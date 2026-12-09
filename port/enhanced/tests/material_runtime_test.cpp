@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Unified material preview, source isolation and atomic authoring using synthetic objects only.
+
 #include <cstdio>
 #include <exception>
 #include <fstream>
@@ -43,6 +44,7 @@ scene::LevelData level(const std::filesystem::path& directory) {
     result.material_assets = assets;
     const auto resolved = scene::resolve_materials(assets, *catalog);
 
+    // A failed resolve throws.
     if (!resolved) {
         throw std::runtime_error(resolved.error().message);
     }
@@ -60,9 +62,11 @@ void test_library_finishes(const std::filesystem::path& directory) {
     CHECK(runtime.load(level(directory)));
     const MaterialPreset* metal = nullptr;
 
+    // Check each preset.
     for (const auto& preset : kMaterialPresets) {
         CHECK(materials::validate(preset_properties(preset)));
 
+        // Keep the metal preset.
         if (preset.surface == PresetSurface::Metal) {
             metal = &preset;
         }
@@ -70,11 +74,14 @@ void test_library_finishes(const std::filesystem::path& directory) {
 
     CHECK(metal);
 
+    // Stop without a metal preset.
     if (!metal) {
         return;
     }
 
+    // Check each preset.
     for (const auto& preset : kMaterialPresets) {
+        // Only opaque and foliage presets.
         if (preset.surface != PresetSurface::Opaque && preset.surface != PresetSurface::Foliage) {
             continue;
         }
@@ -167,6 +174,7 @@ void test_clear_saved_slots(const std::filesystem::path& directory) {
         scene::Model model;
         model.name = "tie_530.glb";
 
+        // Name both slots.
         for (int slot = 0; slot < 2; ++slot) {
             source.materials[slot].name = slot == 0 ? "tie_0062" : "tie_0061";
             source.materials[slot].source_slot = slot;
@@ -417,6 +425,7 @@ void test_exact_slots(const std::filesystem::path& directory) {
 
     model.name = "moby_7.glb";
 
+    // Number each slot.
     for (int slot = 0; slot < 4; ++slot) {
         source.materials[static_cast<std::size_t>(slot)].source_slot = slot;
         scene::Primitive primitive;
@@ -508,6 +517,7 @@ void test_all_material_types(const std::filesystem::path& directory) {
     CHECK(runtime.response(0, 0)->reflection.roughness == .23f);
     CHECK(runtime.response(1, 0)->reflection.roughness == .23f);
 
+    // Try each type.
     for (const auto& type : materials::kMaterialTypes) {
         CHECK(runtime.patch_preset(name, "type", std::string(type.id)));
         CHECK(materials::text_value(runtime.find(0, 0)->values.properties, "type") == type.id);
@@ -561,6 +571,7 @@ void test_revert_created_material(const std::filesystem::path& directory) {
         first, "revert-created", {{"type", std::string("lit")}, {"surface.roughness", .27}}
     ));
 
+    // Two roughness values.
     for (double roughness : {.88, .66}) {
         CHECK(runtime.patch_preset("revert-created", "surface.roughness", roughness));
         CHECK(runtime.undo_preset("revert-created", "surface.roughness"));
@@ -665,11 +676,13 @@ void test_export_identity() {
 }  // namespace
 
 int main() {
+    // Report any exception.
     try {
         auto staged =
             StagedFile::create(std::filesystem::temp_directory_path() / "openrac-material-runtime");
         CHECK(staged);
 
+        // Stop after a failed stage.
         if (!staged) {
             return 1;
         }

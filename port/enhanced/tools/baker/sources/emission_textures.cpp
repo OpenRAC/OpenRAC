@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Composes and publishes generated material textures before the bake checks its cache.
+
 #include "enhanced/tools/baker/sources/emission_textures.h"
 
 #include <algorithm>
@@ -37,7 +38,9 @@ std::string_view byte_view(std::span<const std::uint8_t> bytes) {
 }
 
 void check_fields(const json::Value& object, std::initializer_list<std::string_view> allowed) {
+    // Every field must be one the recipe knows.
     for (const auto& [key, value] : object.members()) {
+        // An unknown field is a bad recipe.
         if (std::ranges::find(allowed, key) == allowed.end()) {
             throw std::runtime_error("unknown emission recipe field: " + key);
         }
@@ -46,6 +49,7 @@ void check_fields(const json::Value& object, std::initializer_list<std::string_v
 
 // Authored paths are names within known folders, including on case-insensitive filesystems.
 std::string png_name(std::string_view name) {
+    // Outputs are lowercase PNG names of letters, digits, _ and -.
     if (!name.ends_with(".png") || name.size() <= 4
         || name.substr(0, name.size() - 4)
                    .find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_-")
@@ -59,6 +63,7 @@ std::string png_name(std::string_view name) {
 std::filesystem::path source_texture(std::string_view path) {
     constexpr std::string_view folder = "textures/";
 
+    // Sources must be exported textures of the level.
     if (!path.starts_with(folder)) {
         throw std::runtime_error("emission source must be a local exported texture");
     }
@@ -69,10 +74,12 @@ std::filesystem::path source_texture(std::string_view path) {
 Image read_image(const std::filesystem::path& path, int requested_channels) {
     const auto bytes = bake_json::source_bytes(path);
 
+    // A mask must be an 8-bit grayscale PNG.
     if (requested_channels == 1) {
         // PNG's IHDR stores sample depth and colour type at bytes 24 and 25.
         const auto encoded = byte_view(bytes);
 
+        // The PNG signature, then bit depth 8 and colour type 0 in the IHDR.
         if (!encoded.starts_with("\x89PNG\r\n\x1a\n") || encoded.size() < 26 || encoded[24] != 8
             || encoded[25] != 0) {
             throw std::runtime_error(
@@ -86,6 +93,7 @@ Image read_image(const std::filesystem::path& path, int requested_channels) {
     int channels = 0;
     constexpr int kMaximumExtent = 4096;
 
+    // Images are at most 4096 texels a side.
     if (!stbi_info_from_memory(bytes.data(), size, &image.width, &image.height, &channels)
         || image.width <= 0 || image.height <= 0 || image.width > kMaximumExtent
         || image.height > kMaximumExtent) {
@@ -96,6 +104,7 @@ Image read_image(const std::filesystem::path& path, int requested_channels) {
         bytes.data(), size, &image.width, &image.height, &channels, requested_channels
     ));
 
+    // A failed decode is an error.
     if (!image.pixels) {
         throw std::runtime_error("cannot decode emission image: " + path.string());
     }
@@ -104,15 +113,18 @@ Image read_image(const std::filesystem::path& path, int requested_channels) {
 }
 
 std::array<double, 3> recipe_colour(const json::Value& value) {
+    // A colour has three channels.
     if (value.items().size() != 3) {
         throw std::runtime_error("emission colour requires three channels in the range 0 to 255");
     }
 
     std::array<double, 3> result{};
 
+    // Each channel is from 0 to 255.
     for (std::size_t channel = 0; channel < result.size(); ++channel) {
         const auto component = value[channel].number(-1);
 
+        // A channel out of range is a bad recipe.
         if (!std::isfinite(component) || component < 0 || component > 255) {
             throw std::runtime_error("invalid emission colour channel");
         }
@@ -145,10 +157,12 @@ std::string generate_png(
     check_fields(recipe, {"output", "mask", "cyan_range", "mode", "source", "colour", "gain"});
     const auto& mode = recipe["mode"].string();
 
+    // The mode is source, tint or solid.
     if (mode != "source" && mode != "tint" && mode != "solid") {
         throw std::runtime_error("unknown emission texture mode");
     }
 
+    // Source mode takes no colour and solid mode no source.
     if ((mode == "source" && !recipe["colour"].is_null())
         || (mode == "solid" && !recipe["source"].is_null())) {
         throw std::runtime_error("emission colour or source does not apply to this mode");
@@ -158,11 +172,13 @@ std::string generate_png(
     std::array<double, 2> range{};
     Image mask;
 
+    // A cyan range picks the glowing texels by colour instead of a mask.
     if (cyan) {
         const auto& limits = recipe["cyan_range"];
 
         range = {limits[0].number(-1), limits[1].number(-1)};
 
+        // The range needs source mode, no mask and two rising thresholds.
         if (mode != "source" || !recipe["mask"].is_null() || limits.items().size() != 2
             || !(0 <= range[0] && range[0] < range[1] && range[1] <= 255)) {
             throw std::runtime_error(
@@ -177,15 +193,18 @@ std::string generate_png(
         mode == "source" ? std::array<double, 3>{255, 255, 255} : recipe_colour(recipe["colour"]);
     const double gain = recipe["gain"].is_null() ? 1.0 : recipe["gain"].number(-1);
 
+    // The gain is from 0 to 16.
     if (!std::isfinite(gain) || gain < 0 || gain > 16) {
         throw std::runtime_error("emission texture gain must be in the range 0 to 16");
     }
 
     Image source;
 
+    // Solid mode has no source image.
     if (mode != "solid") {
         source = read_image(level / source_texture(recipe["source"].string()), 3);
 
+        // Without a cyan range the source must match the mask's size.
         if (!cyan && (source.width != mask.width || source.height != mask.height)) {
             throw std::runtime_error("emission source and mask dimensions differ");
         }
@@ -196,9 +215,11 @@ std::string generate_png(
     const auto count = static_cast<std::size_t>(width) * static_cast<std::size_t>(height);
     std::vector<std::uint8_t> rgb(count * 3);
 
+    // Work out each output pixel.
     for (std::size_t pixel = 0; pixel < count; ++pixel) {
         double weight;
 
+        // The cyan score sets the weight; otherwise the mask does.
         if (cyan) {
             const auto* rgb_source = source.pixels.get() + pixel * 3;
             const int score = std::min(rgb_source[1], rgb_source[2]) - rgb_source[0];
@@ -209,6 +230,7 @@ std::string generate_png(
             weight = mask.pixels.get()[pixel] / 255.0;
         }
 
+        // Scale each channel by the colour and the weight.
         for (std::size_t channel = 0; channel < colour.size(); ++channel) {
             const std::size_t at = pixel * 3 + channel;
 
@@ -220,6 +242,7 @@ std::string generate_png(
 
     std::string png;
 
+    // A failed encode is an error.
     if (!stbi_write_png_to_func(append_png, &png, width, height, 3, rgb.data(), width * 3)) {
         throw std::runtime_error("cannot encode emission texture");
     }
@@ -231,6 +254,7 @@ const json::Value& recipe_list(const json::Value& document, const std::filesyste
     check_fields(document, {"version", "textures"});
     const auto& recipes = document["textures"];
 
+    // The recipe list is version 1 with at most 64 textures.
     if (document["version"].number() != 1 || !recipes.is_array() || recipes.items().size() > 64) {
         throw std::runtime_error("invalid emission texture recipe list: " + path.string());
     }
@@ -243,6 +267,7 @@ TextureOutputs generate_textures(
 ) {
     const auto path = profile / "emission-textures.json";
 
+    // A profile without recipes makes no textures.
     if (!std::filesystem::exists(path)) {
         return {};
     }
@@ -254,9 +279,11 @@ TextureOutputs generate_textures(
     TextureOutputs textures;
     std::size_t bytes = 0;
 
+    // Make each recipe's texture.
     for (const auto& recipe : recipes.items()) {
         auto name = png_name(recipe["output"].string());
 
+        // Each output name is used once, and not by an authored texture.
         if (textures.contains(name)
             || std::filesystem::exists(profile / "material-textures" / name)) {
             throw std::runtime_error("duplicate emission texture output: " + name);
@@ -266,6 +293,7 @@ TextureOutputs generate_textures(
 
         bytes += png.size();
 
+        // The generated textures are capped at 64 MiB together.
         if (bytes > 64ull * 1024 * 1024) {
             throw std::runtime_error("generated emission textures exceed the profile size limit");
         }
@@ -277,9 +305,11 @@ TextureOutputs generate_textures(
 }
 
 void install_texture(const std::filesystem::path& destination, std::string_view png) {
+    // An unchanged texture is not written again.
     if (std::filesystem::is_regular_file(destination)) {
         const auto previous = bake_json::source_bytes(destination);
 
+        // Same bytes.
         if (byte_view(previous) == png) {
             return;
         }
@@ -287,6 +317,7 @@ void install_texture(const std::filesystem::path& destination, std::string_view 
 
     std::filesystem::create_directories(destination.parent_path());
 
+    // A failed write is an error.
     if (const auto written = write_stage_file(destination, png); !written) {
         throw std::runtime_error(written.error().message);
     }
@@ -298,17 +329,21 @@ void prepare_material_textures(
     const std::filesystem::path& profile,
     const std::filesystem::path& output
 ) {
+    // Install every generated texture.
     for (const auto& [name, png] : generate_textures(level, profile)) {
         install_texture(output / name, png);
     }
 
     const auto authored = profile / "material-textures";
 
+    // Without authored textures there is nothing more to install.
     if (!std::filesystem::is_directory(authored)) {
         return;
     }
 
+    // Install every authored PNG.
     for (const auto& entry : std::filesystem::directory_iterator(authored)) {
+        // Only PNG files.
         if (entry.is_regular_file() && entry.path().extension() == ".png") {
             const auto bytes = bake_json::source_bytes(entry.path());
 
@@ -331,6 +366,7 @@ std::string emission_texture_fingerprint(
     };
     const auto number = manifest["level"].number(-1);
 
+    // Only a valid game, version and level have a fingerprint.
     if (!valid(game) || !valid(version) || !(number >= 0 && number <= 999)) {
         return {};
     }
@@ -347,9 +383,11 @@ std::string emission_texture_fingerprint(
     assets::disc::Sha256 fingerprint;
     bool has_recipes = false;
 
+    // Hash every layer's recipes.
     for (const auto& [layer, profile] : layers) {
         const auto path = profile / "emission-textures.json";
 
+        // A layer without recipes adds nothing.
         if (!std::filesystem::is_regular_file(path)) {
             continue;
         }
@@ -363,7 +401,9 @@ std::string emission_texture_fingerprint(
         fingerprint.update(bake_json::file_hash(installed / "material-overrides.json"));
         const auto document = bake_json::document(path);
 
+        // Hash each recipe's inputs.
         for (const auto& recipe : recipe_list(document, path).items()) {
+            // Without a cyan range the mask is an input.
             if (recipe["cyan_range"].is_null()) {
                 fingerprint.update(
                     bake_json::file_hash(
@@ -372,6 +412,7 @@ std::string emission_texture_fingerprint(
                 );
             }
 
+            // Every mode but solid has a source image.
             if (recipe["mode"].string() != "solid") {
                 fingerprint.update(
                     bake_json::file_hash(level / source_texture(recipe["source"].string()))

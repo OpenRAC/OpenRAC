@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Private session records and per-level stream adapters for the bake coordinator.
+
 #pragma once
 
 #include <condition_variable>

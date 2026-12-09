@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
 // Synthetic coat geometry must extend the outline, flatten when wet and respect exclusions/fade.
+
 #include <algorithm>
 #include <cstdio>
 #include <string>
@@ -39,8 +41,11 @@ struct Resources {
 int right_edge(const std::vector<std::uint8_t>& image) {
     int edge = -1;
 
+    // Each row.
     for (int y = 0; y < kSize; ++y) {
+        // Each pixel.
         for (int x = 0; x < kSize; ++x) {
+            // Keep the rightmost lit pixel.
             if (image[(std::size_t(y) * kSize + std::size_t(x)) * 4] != 0) {
                 edge = std::max(edge, x);
             }
@@ -82,6 +87,7 @@ int run() {
     test::GlContext context;
     std::string error;
 
+    // Skip without Vulkan.
     if (!context.open(error) || !is_vulkan()) {
         std::printf("SKIP: %s\n", error.c_str());
         return test::kSkip;
@@ -94,6 +100,7 @@ int run() {
     CHECK(build_shader(shader, error));
     CHECK(target.create(kSize, kSize, error));
 
+    // Report a failed setup.
     if (!shader.id() || !target.id()) {
         std::printf("%s\n", error.c_str());
         return test::result();
@@ -124,6 +131,7 @@ int run() {
         glUniform1f(shader.uniform("hero_fur_shell_distance"), distance);
         glUniform1i(shader.uniform("eligible"), eligible);
 
+        // Draw each shell.
         for (int layer = 0; layer <= layers; ++layer) {
             glUniform1f(shader.uniform("hero_fur_shell"), float(layer) / 11.f);
             openrac::test::graph_draw(glDrawArrays, GL_TRIANGLES, 0, 3);

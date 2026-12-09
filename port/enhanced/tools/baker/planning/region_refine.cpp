@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Deterministic adjacent-core reshaping with incremental blend-contributor scores.
+
 #include <algorithm>
 #include <tuple>
 #include <unordered_map>

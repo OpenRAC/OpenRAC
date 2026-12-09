@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
 // Bounded airborne connections between separately supported walking components.
+
 #include <algorithm>
 #include <map>
 #include <queue>
@@ -36,18 +38,21 @@ bool arc_clear(const Scene& scene, Float3 a, Float3 b, float apex, const BakeSet
     const unsigned steps = std::max(8u, unsigned(std::ceil(std::hypot(delta[0], delta[1]) / .5f)));
     const float radius = settings.traversal.player_radius;
 
+    // Walk the arc in steps.
     for (unsigned i = 0; i < steps; ++i) {
         const auto from = room_jump_position(a, b, apex, float(i) / float(steps));
         const auto to = room_jump_position(a, b, apex, float(i + 1) / float(steps));
         const auto d = add(to, mul(from, -1));
         const float length = std::sqrt(dot(d, d));
 
+        // Check the body's centre and sides.
         for (Float2 offset :
              {Float2{},
               Float2{radius, 0},
               Float2{-radius, 0},
               Float2{0, radius},
               Float2{0, -radius}}) {
+            // At three heights.
             for (float height :
                  {.15f, settings.traversal.player_height * .5f, settings.traversal.player_height}) {
                 auto start = from;
@@ -56,6 +61,7 @@ bool arc_clear(const Scene& scene, Float3 a, Float3 b, float apex, const BakeSet
                 start[1] += offset[1];
                 start[2] += height;
 
+                // A blocked step fails.
                 if (length > settings.ray_bias
                     && scene.occluded(start, mul(d, 1 / length), settings.ray_bias, length)) {
                     return false;
@@ -71,13 +77,16 @@ bool arc_clear(const Scene& scene, Float3 a, Float3 b, float apex, const BakeSet
 std::optional<float> jump_apex(
     const Scene& scene, Float3 a, Float3 b, const BakeSettings& settings
 ) {
+    // The rise and the drop must be in range.
     if (b[2] - a[2] > settings.traversal.jump_rise || a[2] - b[2] > settings.traversal.jump_drop) {
         return {};
     }
 
+    // Try higher apexes.
     for (float clearance : {.5f, 1.f, 2.f, 3.f, 4.f}) {
         const float apex = std::max(a[2], b[2]) + clearance;
 
+        // The first clear one within the rise.
         if (apex - a[2] <= settings.traversal.jump_rise && arc_clear(scene, a, b, apex, settings)) {
             return apex;
         }
@@ -91,7 +100,9 @@ std::vector<unsigned> components(const RoomDistanceField& field) {
     std::vector<unsigned> ids(field.nodes.size(), kMissing);
     unsigned id = 0;
 
+    // Label each component.
     for (unsigned start = 0; start < ids.size(); ++start) {
+        // Labelled nodes are skipped.
         if (ids[start] != kMissing) {
             continue;
         }
@@ -100,8 +111,11 @@ std::vector<unsigned> components(const RoomDistanceField& field) {
 
         ids[start] = id++;
 
+        // Flood the component.
         for (unsigned i = 0; i < pending.size(); ++i) {
+            // Each neighbour.
             for (auto b : field.nodes[pending[i]].neighbours) {
+                // Label it once.
                 if (ids[b] == kMissing) {
                     ids[b] = ids[start];
                     pending.push_back(b);
@@ -122,12 +136,14 @@ struct Candidate {
 void consider(std::map<Pair, std::vector<Candidate>>& pairs, Pair key, Candidate candidate) {
     auto& values = pairs[key];
 
+    // Keep the best candidates.
     if (values.size() < kTrials || candidate.score < values.back().score) {
         values.push_back(candidate);
         std::sort(values.begin(), values.end(), [](const auto& a, const auto& b) {
             return std::tie(a.score, a.from, a.to) < std::tie(b.score, b.from, b.to);
         });
 
+        // Only up to the trial count.
         if (values.size() > kTrials) {
             values.pop_back();
         }
@@ -159,6 +175,7 @@ struct CandidateSearch {
             water ? 64.f : std::max(settings.traversal.jump_drop, settings.traversal.jump_rise);
         const float range = settings.traversal.jump_distance;
 
+        // Same part, too far, or too high is skipped.
         if (ids[a] == ids[b] || d[0] * d[0] + d[1] * d[1] > range * range
             || std::abs(d[2]) > vertical_limit) {
             return;
@@ -174,6 +191,7 @@ struct CandidateSearch {
     void insert(unsigned a) {
         const auto& node = field.nodes[a];
 
+        // Nodes against a wall are skipped.
         if (node.wall.distance < settings.traversal.player_radius) {
             return;
         }
@@ -182,11 +200,15 @@ struct CandidateSearch {
         const float range = settings.traversal.jump_distance;
         const Bin bin{int(std::floor(p[0] / range)), int(std::floor(p[1] / range)), 0};
 
+        // Each bin on Y.
         for (int y = -1; y <= 1; ++y) {
+            // And on X.
             for (int x = -1; x <= 1; ++x) {
                 const auto found = bins.find({bin[0] + x, bin[1] + y, 0});
 
+                // Offer each node in the bin.
                 if (found != bins.end()) {
+                    // Each node.
                     for (auto b : found->second) {
                         offer(a, b);
                     }
@@ -204,6 +226,7 @@ std::map<Pair, std::vector<Candidate>> candidates(
 ) {
     CandidateSearch search{field, settings, components(field), {}, {}};
 
+    // Search from every node.
     for (unsigned a = 0; a < field.nodes.size(); ++a) {
         search.insert(a);
     }
@@ -225,14 +248,17 @@ std::optional<RoomLink> choose_link(
                to_room = field.nodes[candidate.to].room;
     const bool water = same_water(field, from_room, to_room);
 
+    // Water uses a swimming path.
     if (water && room_body_path_clear(scene, from, to, settings, true)) {
         return RoomLink{candidate.from, candidate.to, std::max(from[2], to[2]), RoomLinkKind::Swim};
     }
 
+    // Dry ground uses a walking path.
     if (!water && room_path_clear(scene, from, to, settings)) {
         return RoomLink{candidate.from, candidate.to, std::max(from[2], to[2]), RoomLinkKind::Walk};
     }
 
+    // Otherwise a jump.
     if (const auto apex = jump_apex(scene, from, to, settings)) {
         return RoomLink{candidate.from, candidate.to, *apex, RoomLinkKind::Jump};
     }
@@ -251,15 +277,19 @@ void attach(
     previous[landing] = landing;
     unsigned reached = kMissing;
 
+    // Search for a selected node.
     for (unsigned i = 0; i < pending.size(); ++i) {
         const auto a = pending[i];
 
+        // Stop at the first one.
         if (selected[a]) {
             reached = a;
             break;
         }
 
+        // Each neighbour.
         for (auto b : field.nodes[a].neighbours) {
+            // Visit it once.
             if (previous[b] == kMissing) {
                 previous[b] = a;
                 pending.push_back(b);
@@ -267,6 +297,7 @@ void attach(
         }
     }
 
+    // Walk back to the landing.
     while (reached != kMissing && reached != landing) {
         const auto next = previous[reached];
 
@@ -285,24 +316,30 @@ void connect_room_links(
 ) {
     layout.links.clear();
 
+    // No jumping, no links.
     if (settings.traversal.jump_distance <= 0) {
         return;
     }
 
     std::vector<bool> selected(field.nodes.size());
 
+    // Mark the medial edges.
     for (auto edge : layout.medial_edges) {
         selected[edge[0]] = selected[edge[1]] = true;
     }
 
+    // And the centres.
     for (auto centre : layout.medial_centres) {
         selected[centre] = true;
     }
 
+    // Choose a link for each pair.
     for (const auto& [pair, choices] : candidates(field, settings)) {
+        // Try each candidate.
         for (const auto& candidate : choices) {
             const auto link = choose_link(layout, field, scene, candidate, settings);
 
+            // Candidates without a link are skipped.
             if (!link) {
                 continue;
             }

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
 // Compare actual GPU-authored UV motion and baked template interpolation with a CPU reference.
+
 #include <array>
 #include <bit>
 #include <cmath>
@@ -24,6 +26,7 @@ namespace {
 std::array<float, 2> reference(
     const openrac::renderer::EffectVertex& p, const openrac::renderer::EffectUvMotion& motion
 ) {
+    // Without motion the UV is unchanged.
     if (!motion.enabled) {
         return {p.s, p.t};
     }
@@ -46,6 +49,7 @@ int main() {
     test::GlContext context;
     std::string error;
 
+    // Skip without Vulkan.
     if (!context.open(error) || !is_vulkan()) {
         return test::kSkip;
     }
@@ -56,6 +60,7 @@ int main() {
 
     CHECK(initialized);
 
+    // Stop after a failed setup.
     if (!initialized) {
         return test::result();
     }
@@ -89,6 +94,7 @@ void main(){
 
     CHECK(built);
 
+    // Stop after a failed build.
     if (!built) {
         return test::result();
     }
@@ -111,6 +117,7 @@ void main(){
 
     // Signed amplitudes are the two opposed texture layers; wrapped phases and fallback remain valid.
     for (unsigned phase : {0u, 511u, 1025u}) {
+        // Three amplitudes.
         for (float amplitude : {-.07f, 0.f, .07f}) {
             strip.uv_motion = {{.13f, -.27f}, amplitude, phase, amplitude != 0};
             mesh.begin_pass();
@@ -126,6 +133,7 @@ void main(){
             const auto b = reference(source[1], strip.uv_motion);
             const auto c = reference(source[2], strip.uv_motion);
 
+            // Each component.
             for (int component = 0; component < 3; ++component) {
                 glBindFramebuffer(GL_FRAMEBUFFER, frame.id());
                 glViewport(0, 0, 32, 32);
@@ -144,6 +152,7 @@ void main(){
 
                 CHECK(pixels.size() == 32 * 32 * 4);
 
+                // Stop on a wrong size.
                 if (pixels.size() != 32 * 32 * 4) {
                     return test::result();
                 }

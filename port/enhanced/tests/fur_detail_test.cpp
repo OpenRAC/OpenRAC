@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
 // Checks strand orientation, filtering and production normal reconstruction without game assets.
+
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -28,7 +30,9 @@ namespace {
 std::array<double, 2> slope_energy(const renderer::Rgba8Image& image) {
     std::array<double, 2> energy{};
 
+    // Each pixel.
     for (std::size_t n = 0; n < image.pixels.size(); n += 4) {
+        // Each axis.
         for (unsigned axis = 0; axis < 2; ++axis) {
             const double slope = int(image.pixels[n + axis]) - 128;
 
@@ -134,6 +138,7 @@ public:
     }
 
     bool init(std::string& error) {
+        // Stop after a failed setup.
         if (!shader.build("directional fur surface reference", kVertex, fragment_source(), error)
             || !m_target.create(8, 8, error)) {
             return false;
@@ -262,6 +267,7 @@ int test_gpu() {
     test::GlContext context;
     std::string error;
 
+    // Skip without Vulkan enhanced rendering.
     if (!context.open(error) || !is_vulkan() || !enhanced_rendering_available()) {
         std::printf("SKIP %s\n", error.c_str());
         return test::kSkip;
@@ -273,6 +279,7 @@ int test_gpu() {
 #endif
     const bool ready = gpu.init(error);
 
+    // Report a failed setup.
     if (!ready) {
         std::printf("%s\n", error.c_str());
     }
@@ -291,6 +298,7 @@ int test_gpu() {
         int(device.float16)
     );
 #endif
+    // Test a frame when ready.
     if (ready) {
         test_frame(gpu);
         test_filtering(gpu);
@@ -304,7 +312,9 @@ int test_gpu() {
 }  // namespace
 
 int main(int argc, char** argv) {
+    // Report any exception.
     try {
+        // The GPU mode.
         if (argc > 1 && std::string_view(argv[1]) == "--gpu") {
             return test_gpu();
         }

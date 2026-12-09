@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // BakeThreadPool's queue and joining lifetime; batches drain even when progress callbacks fail.
+
 #include "enhanced/lighting/bake_workers.h"
 
 #include <algorithm>
@@ -21,7 +22,9 @@ namespace {
 void drain(std::vector<std::future<void>>& futures, std::exception_ptr& failure) {
     const profiling::Zone zone("Bake pool drain", profiling::ZoneColour::Idle);
 
+    // Wait for each task.
     for (auto& future : futures) {
+        // Keep the first failure.
         try {
             future.get();
         } catch (...) {
@@ -41,6 +44,7 @@ BakeThreadPool::BakeThreadPool(unsigned threads)
         return;
     }
 
+    // A failed start stops the started workers.
     try {
         m_workers.reserve(m_count);
 
@@ -106,6 +110,7 @@ std::future<void> BakeThreadPool::enqueue(const std::function<void()>& task) {
 }
 
 Result<std::future<void>> BakeThreadPool::submit(const std::function<void()>& task) {
+    // A failed submit is returned as an error.
     try {
         // Parallel callers retain the same queue and fixed execution budget as synchronous batches.
         if (m_count > 1) {
@@ -134,6 +139,7 @@ Result<void> BakeThreadPool::run(
     std::exception_ptr failure;
     std::unique_lock serial(m_serial, std::defer_lock);
 
+    // A failure is kept and the queued work is drained.
     try {
         // Single-thread pools run on their controllers, with one global execution permit.
         if (m_count == 1) {
@@ -142,6 +148,7 @@ Result<void> BakeThreadPool::run(
 
         futures.reserve(count);
 
+        // Run each task in order.
         for (unsigned index = 0; index < count; ++index) {
             // Serial stages retain the caller's thread and arithmetic environment.
             if (m_count == 1) {
@@ -162,6 +169,7 @@ Result<void> BakeThreadPool::run(
 
     drain(futures, failure);
 
+    // Any failure is returned as an error.
     try {
         // No callback can outlive run(), even on submission or reporting failure.
         if (failure) {
@@ -186,7 +194,9 @@ void parallel_bake_indices(
         count, execution.threads ? std::min(execution.threads, budget) : budget
     ));
 
+    // One thread without a pool runs in place.
     if (threads <= 1 && !pool) {
+        // Each index.
         for (std::size_t i = 0; i < count; ++i) {
             task(i);
         }
@@ -194,12 +204,14 @@ void parallel_bake_indices(
         return;
     }
 
+    // No threads, no work.
     if (threads == 0) {
         return;
     }
 
     std::unique_ptr<BakeThreadPool> local_pool;
 
+    // Make a pool when none was given.
     if (!pool) {
         local_pool = std::make_unique<BakeThreadPool>(threads);
         pool = local_pool.get();
@@ -207,6 +219,7 @@ void parallel_bake_indices(
 
     std::fenv_t environment;
 
+    // Read the floating-point mode.
     if (std::fegetenv(&environment) != 0) {
         throw std::runtime_error("could not read bake floating-point environment");
     }
@@ -214,11 +227,14 @@ void parallel_bake_indices(
     std::atomic<std::size_t> next{0};
 
     const auto result = pool->run(threads, [&] {
+        // Each worker sets the mode before its work.
         try {
+            // A failed set is an error.
             if (std::fesetenv(&environment) != 0) {
                 throw std::runtime_error("could not set bake floating-point environment");
             }
 
+            // Each worker takes the next index.
             for (auto i = next.fetch_add(1); i < count; i = next.fetch_add(1)) {
                 task(i);
             }
@@ -228,6 +244,7 @@ void parallel_bake_indices(
         }
     });
 
+    // A failed run is an error.
     if (!result) {
         throw std::runtime_error(result.error().message);
     }

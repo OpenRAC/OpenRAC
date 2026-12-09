@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
+// The atmosphere (atmosphere.h): its settings, the blurred fog panorama taken from the sky, and the
+// compute pass that lights the fog.
+
 #include "enhanced/renderer/atmosphere.h"
 
 #include <algorithm>
@@ -45,6 +49,7 @@ std::vector<float> gaussian_weights(float sigma) {
     std::vector<float> weights(2 * radius + 1);
     float sum = 0;
 
+    // A Gaussian kernel of the given width.
     for (int i = -radius; i <= radius; ++i) {
         const float offset = float(i) / sigma;
 
@@ -52,6 +57,7 @@ std::vector<float> gaussian_weights(float sigma) {
         sum += weights[i + radius];
     }
 
+    // Normalise the kernel so it sums to one.
     for (float& weight : weights) {
         weight /= sum;
     }
@@ -71,20 +77,25 @@ renderer::Rgba8Image blur_fog_panorama(const renderer::Rgba8Image& sky) {
     for (int y = 0; y < height; ++y) {
         const int y0 = y * sky.height / height, y1 = (y + 1) * sky.height / height;
 
+        // Average the sky down: each reduced texel covers a block of the sky.
         for (int x = 0; x < width; ++x) {
             const int x0 = x * sky.width / width, x1 = (x + 1) * sky.width / width;
             auto& average = reduced[index(x, y)];
 
+            // Sum the block's texels.
             for (int sy = y0; sy < y1; ++sy) {
+                // One column at a time.
                 for (int sx = x0; sx < x1; ++sx) {
                     const auto source = (std::size_t(sy) * sky.width + sx) * 4;
 
+                    // RGB only.
                     for (int channel = 0; channel < 3; ++channel) {
                         average[channel] += sky.pixels[source + channel];
                     }
                 }
             }
 
+            // Divide by the block's texel count.
             for (float& channel : average) {
                 channel /= float(x1 - x0) * float(y1 - y0);
             }
@@ -99,9 +110,11 @@ renderer::Rgba8Image blur_fog_panorama(const renderer::Rgba8Image& sky) {
         renderer::Vec3 result{};
         const int radius = int(weights.size() / 2);
 
+        // Apply the kernel around the texel.
         for (int i = -radius; i <= radius; ++i) {
             const auto& texel = sample(i);
 
+            // RGB only.
             for (int channel = 0; channel < 3; ++channel) {
                 result[channel] += texel[channel] * weights[i + radius];
             }
@@ -111,7 +124,9 @@ renderer::Rgba8Image blur_fog_panorama(const renderer::Rgba8Image& sky) {
     };
     std::vector<renderer::Vec3> rows(reduced.size());
 
+    // Blur along each row, wrapping round the panorama.
     for (int y = 0; y < height; ++y) {
+        // One texel at a time.
         for (int x = 0; x < width; ++x) {
             rows[index(x, y)] = filter(horizontal, [&](int i) -> const renderer::Vec3& {
                 return reduced[index((x + i + width) % width, y)];
@@ -121,13 +136,16 @@ renderer::Rgba8Image blur_fog_panorama(const renderer::Rgba8Image& sky) {
 
     renderer::Rgba8Image blurred(width, height);
 
+    // Then down each column, clamped at the top and bottom.
     for (int y = 0; y < height; ++y) {
+        // One texel at a time.
         for (int x = 0; x < width; ++x) {
             const auto result = filter(vertical, [&](int i) -> const renderer::Vec3& {
                 return rows[index(x, std::clamp(y + i, 0, height - 1))];
             });
             const auto at = index(x, y) * 4;
 
+            // Round each channel back to a byte.
             for (int c = 0; c < 3; ++c) {
                 blurred.pixels[at + c] = std::uint8_t(std::clamp(std::lround(result[c]), 0L, 255L));
             }
@@ -143,6 +161,7 @@ renderer::Rgba8Image blur_fog_panorama(const renderer::Rgba8Image& sky) {
 AtmosphereSettings atmosphere_settings(const std::shared_ptr<const AtmosphereSettings>& profile) {
     std::lock_guard lock(settings_mutex);
 
+    // Without a profile the session's settings are used.
     if (!profile) {
         return settings;
     }
@@ -172,7 +191,9 @@ void set_atmosphere_settings(
     value.jitter_size = finite(value.jitter_size, 0, 1, 1);
     value.anisotropy = finite(value.anisotropy, -.8f, .8f, .3f);
 
+    // Clamp each fog volume's values to their ranges.
     for (auto& volume : value.volumes) {
+        // Per channel.
         for (int k = 0; k < 3; ++k) {
             volume.centre_radius[k] = finite(volume.centre_radius[k], -100000, 100000, 0);
             volume.colour_density[k] = finite(volume.colour_density[k], 0, 1, .7f);
@@ -184,6 +205,7 @@ void set_atmosphere_settings(
 
     std::lock_guard lock(settings_mutex);
 
+    // Edits made with a profile are kept for that profile.
     if (profile) {
         edited_profile = profile;
         profile_edits = value;
@@ -212,6 +234,7 @@ void Atmosphere::load(
     release();
     m_profile = std::move(profile);
 
+    // The atmosphere is only on the Vulkan renderer with enhanced rendering.
     if (!is_vulkan() || !enhanced_rendering_available()) {
         return;
     }
@@ -244,6 +267,7 @@ void Atmosphere::load(
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
 
+    // A valid sky panorama is blurred into the fog's colour source.
     if (sky_panorama.width > 0 && sky_panorama.height > 0
         && sky_panorama.pixels.size()
                == std::size_t(sky_panorama.width) * sky_panorama.height * 4) {
@@ -275,28 +299,34 @@ void Atmosphere::load(
 void Atmosphere::release() {
     m_profile.reset();
 
+    // Release every compute variant.
     for (auto& program : m_compute) {
         program.release();
     }
 
     m_sky.release();
 
+    // Release the fog volume.
     if (m_texture) {
         glDeleteTextures(1, &m_texture);
     }
 
+    // Release the stand-in depth.
     if (m_dummy_depth) {
         glDeleteTextures(1, &m_dummy_depth);
     }
 
+    // Release the panorama.
     if (m_sky_panorama) {
         glDeleteTextures(1, &m_sky_panorama);
     }
 
+    // Release the grid buffer.
     if (m_buffer) {
         glDeleteBuffers(1, &m_buffer);
     }
 
+    // Release the vertex array.
     if (m_vao) {
         glDeleteVertexArrays(1, &m_vao);
     }
@@ -328,7 +358,9 @@ void Atmosphere::prepare(
         controls.quality.value_or(input.volumetric_quality), target.width, target.height
     );
 
+    // Without slices, the grid buffer is cleared so the shader sees no fog.
     if (grid.slices == 0) {
+        // Only a buffer that held fog needs clearing.
         if (m_buffer && m_slices != 0) {
             const std::array<float, 16> empty{};
 
@@ -340,6 +372,7 @@ void Atmosphere::prepare(
         return;
     }
 
+    // The fog is computed only when it is on and the target is drawn.
     if (!m_buffer || m_failed || !enabled || !controls.enabled || input.keep_colour
         || target.width <= 0 || target.height <= 0) {
         return;
@@ -348,7 +381,9 @@ void Atmosphere::prepare(
     std::array<float, 32> centres{}, media{};
     int volume_count = 0;
 
+    // Collect the fog volumes that have density.
     for (const auto& volume : controls.volumes) {
+        // A volume with no density adds nothing.
         if (volume.colour_density[3] == 0) {
             continue;
         }
@@ -366,9 +401,11 @@ void Atmosphere::prepare(
     auto& compute = m_compute[volume_count == 0 ? 0 : 1];
     std::string error;
 
+    // Each variant is built on first use.
     if (!compute.id()) {
         const auto source = recipe_sources::atmosphere(&compute == &m_compute[0]);
 
+        // A failed build keeps the original fog for the session.
         if (!compute.build_compute("atmosphere transport", source, error)) {
             log::warn("Original fog retained: {}", error);
             m_failed = true;
@@ -381,6 +418,7 @@ void Atmosphere::prepare(
     crash::breadcrumb("atmosphere transport");
     const int width = grid.width, height = grid.height;
 
+    // A new grid size needs a new buffer.
     if (width != m_width || height != m_height || grid.slices != m_slices) {
         // A clipped texel-buffer view would silently lose the far slices. Keep original fog
         // until the requested tier fits; a later lower tier can still recover without reload.
@@ -389,9 +427,11 @@ void Atmosphere::prepare(
         glGetIntegerv(GL_MAX_TEXTURE_BUFFER_SIZE, &limit);
         const std::size_t texels = std::size_t(width) * height * grid.slices * 4;
 
+        // The grid must fit the device's texel buffer.
         if (limit <= 0 || texels > static_cast<std::size_t>(limit)) {
             static log::Capped told(1);
 
+            // Warn once.
             if (told()) {
                 log::warn(
                     "Atmosphere grid exceeds the device's texel-buffer limit; original fog retained"
@@ -484,6 +524,7 @@ void Atmosphere::prepare(
 
     // The colour reference keeps its original single trailing visibility dependency.
     if (renderer::colour_graph_enabled()) {
+        // On the colour graph the pass runs as a graph pass.
         if (!run_compute_graph("atmosphere transport", outputs, dispatch, error)) {
             log::warn("atmosphere transport unavailable: {}", error);
             return;
@@ -499,6 +540,7 @@ void Atmosphere::prepare(
 }
 
 void Atmosphere::bind(const renderer::Shader& shader) const {
+    // Programs without the fog volume need no binding.
     if (shader.uniform("atmosphere_volume") < 0) {
         return;
     }
@@ -520,12 +562,14 @@ void Atmosphere::bind(const renderer::Shader& shader) const {
 }
 
 void Atmosphere::draw_sky(const renderer::RenderTarget& target) {
+    // The sky fog needs the atmosphere and a sky to cover.
     if (!m_active || !m_sky_active) {
         return;
     }
 
     std::string error;
 
+    // The sky shader is built on first use; a failure turns the sky fog off.
     if (!m_sky.id()
         && !m_sky.build(
             "local fog over authored sky",
@@ -541,6 +585,7 @@ void Atmosphere::draw_sky(const renderer::RenderTarget& target) {
 
     const stats::Scope timing("atmosphere sky", stats::kGpu);
 
+    // The vertex array is made once.
     if (!m_vao) {
         glGenVertexArrays(1, &m_vao);
     }
@@ -557,6 +602,7 @@ void Atmosphere::draw_sky(const renderer::RenderTarget& target) {
     bind(m_sky);
     const auto reads = renderer::graphics_shader_reads("atmosphere sky inputs");
 
+    // The pass cannot run without its inputs.
     if (!reads) {
         throw std::runtime_error(reads.error().message);
     }
@@ -608,6 +654,7 @@ public:
                 ? m_material->quad_fragment_source()
                 : std::optional<std::string>{"vec3 effect_material(vec3 rgb){return rgb;}\n"};
 
+        // Add the atmosphere's GLSL when the material has a source.
         if (source) {
             *source += m_scene.atmosphere_source();
         }
@@ -620,6 +667,7 @@ public:
         const renderer::FrameInput& input,
         const renderer::EffectSceneSnapshot& scene
     ) override {
+        // The wrapped material binds its quads.
         if (m_material) {
             m_material->bind_quads(shader, input, scene);
         }
@@ -632,6 +680,7 @@ public:
     }
 
     bool init(std::string& error) override {
+        // A wrapped material that fails to start is dropped.
         if (m_material && !m_material->init(error)) {
             m_material->release();
             m_material.reset();
@@ -645,6 +694,7 @@ public:
         m_bound_programs.clear();
         m_setups = 0;
 
+        // The wrapped material prepares its frame.
         if (m_material) {
             m_material->prepare(input);
         }
@@ -657,6 +707,7 @@ public:
     }
 
     void upload_meshes() override {
+        // The wrapped material uploads its meshes.
         if (m_material) {
             m_material->upload_meshes();
         }
@@ -677,6 +728,7 @@ public:
     }
 
     void finish_pass() override {
+        // The wrapped material ends its pass.
         if (m_material) {
             m_material->finish_pass();
         }
@@ -685,6 +737,7 @@ public:
     }
 
     void draw_mesh(const renderer::Shader& shader, const renderer::EffectMesh& mesh) override {
+        // The wrapped material draws the mesh.
         if (m_material) {
             m_material->draw_mesh(shader, mesh);
         }
@@ -697,6 +750,7 @@ public:
         const renderer::EffectUvMotion& motion,
         const renderer::EffectSceneSnapshot& scene
     ) override {
+        // The wrapped material binds its uniforms.
         if (m_material) {
             m_material->bind(shader, surface, input, motion, scene);
         }
@@ -705,6 +759,7 @@ public:
     }
 
     void release() override {
+        // Release the wrapped material.
         if (m_material) {
             m_material->release();
         }
@@ -715,10 +770,12 @@ private:
         const bool known = std::find(m_bound_programs.begin(), m_bound_programs.end(), shader.id())
                            != m_bound_programs.end();
 
+        // The atmosphere is bound once per program, unless setup reuse is off.
         if (!known || !renderer::render_opt::enabled(renderer::render_opt::Opt::EffectSetupReuse)) {
             m_scene.bind_atmosphere(shader);
             ++m_setups;
 
+            // Remember the program as bound.
             if (!known) {
                 m_bound_programs.push_back(shader.id());
             }
@@ -735,6 +792,7 @@ private:
 std::unique_ptr<renderer::EffectMaterial> atmosphere_material(
     scene::LevelScene& scene, std::unique_ptr<renderer::EffectMaterial> material
 ) {
+    // Without the atmosphere the material is returned as it is.
     if (!is_vulkan() || !enhanced_rendering_available() || scene.atmosphere_source().empty()) {
         return material;
     }

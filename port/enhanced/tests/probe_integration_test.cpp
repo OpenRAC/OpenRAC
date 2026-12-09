@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Compare portable batched integration with the original scalar directional filter.
+
 #include <algorithm>
 #include <bit>
 #include <cfenv>
@@ -30,6 +31,7 @@ Input fixture() {
     Input input;
     constexpr unsigned kRays = 129;
 
+    // Spread the rays.
     for (unsigned i = 0; i < kRays; ++i) {
         const float z = 1 - 2 * (static_cast<float>(i) + .5f) / kRays;
         const float r = std::sqrt(std::max(0.0f, 1 - z * z));
@@ -51,7 +53,9 @@ Input fixture() {
 DirectionBlock footprint(unsigned active) {
     DirectionBlock block;
 
+    // Each lane.
     for (unsigned lane = 0; lane < active; ++lane) {
+        // Each sample.
         for (unsigned sample = 0; sample < kIntegrationDirections; ++sample) {
             const unsigned sample_row = sample / 2;
             const unsigned texel_row = lane / 3;
@@ -75,10 +79,12 @@ IntegratedSample reference(const DirectionBlock& block, std::size_t lane, const 
     IntegratedSample result;
     double weight = 0, first = 0, second = 0;
 
+    // Each ray.
     for (const auto& ray : input.rays) {
         float cosine = 0;
         double w = 0;
 
+        // Each sample.
         for (std::size_t sample = 0; sample < kIntegrationDirections; ++sample) {
             const float c = std::max(
                 0.0f,
@@ -89,6 +95,7 @@ IntegratedSample reference(const DirectionBlock& block, std::size_t lane, const 
             w += std::pow(static_cast<double>(c), input.exponent) / 4;
         }
 
+        // Each channel.
         for (unsigned c = 0; c < 3; ++c) {
             result.irradiance[c] += ray.radiance[c] * cosine;
         }
@@ -98,13 +105,16 @@ IntegratedSample reference(const DirectionBlock& block, std::size_t lane, const 
         second += w * ray.distance * ray.distance;
     }
 
+    // Normalise.
     for (auto& channel : result.irradiance) {
         channel *= 4 * std::numbers::pi_v<float> / static_cast<float>(input.rays.size());
     }
 
+    // Each light.
     for (const auto& light : input.emission) {
         float cosine = 0;
 
+        // Each sample.
         for (std::size_t sample = 0; sample < kIntegrationDirections; ++sample) {
             cosine += std::max(
                           0.0f,
@@ -115,6 +125,7 @@ IntegratedSample reference(const DirectionBlock& block, std::size_t lane, const 
                       / 4;
         }
 
+        // Each channel.
         for (unsigned c = 0; c < 3; ++c) {
             result.irradiance[c] +=
                 light.radiance_weight[c] * cosine / static_cast<float>(input.emission.size());
@@ -123,6 +134,7 @@ IntegratedSample reference(const DirectionBlock& block, std::size_t lane, const 
 
     result.moments = {input.cap, input.cap * input.cap};
 
+    // A weight gives the moments.
     if (weight > 1e-20) {
         result.moments = {static_cast<float>(first / weight), static_cast<float>(second / weight)};
     }
@@ -136,6 +148,7 @@ void check_sample(
 ) {
     CHECK(actual.irradiance == expected.irradiance);
 
+    // Each moment.
     for (unsigned c = 0; c < 2; ++c) {
         const auto a = std::bit_cast<std::uint32_t>(actual.moments[c]);
         const auto b = std::bit_cast<std::uint32_t>(expected.moments[c]);
@@ -152,6 +165,7 @@ void check_block(const DirectionBlock& block, const Input& input) {
     const auto actual =
         integrate_probe_block(block, input.rays, input.emission, input.exponent, input.cap);
 
+    // Check each lane.
     for (std::size_t lane = 0; lane < kIntegrationLanes; ++lane) {
         check_sample(actual[lane], reference(block, lane, input), input.exponent);
     }
@@ -161,9 +175,11 @@ void check_block(const DirectionBlock& block, const Input& input) {
 void test_kernels() {
     auto input = fixture();
 
+    // Each exponent.
     for (const float exponent : {1.0f, 7.5f, 32.0f, 32.25f, 256.0f}) {
         input.exponent = exponent;
 
+        // Each lane count.
         for (const unsigned active : {0u, 1u, 3u, 4u}) {
             check_block(footprint(active), input);
         }
@@ -187,7 +203,9 @@ void test_rounding_mode(int mode) {
 int main() {
     const int rounding = std::fegetround();
 
+    // Report any exception.
     try {
+        // Each rounding mode.
         for (const int mode : {FE_TONEAREST, FE_TOWARDZERO}) {
             test_rounding_mode(mode);
         }

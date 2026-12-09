@@ -69,6 +69,7 @@ void test_full_bake_light_budget() {
         R"({"position":[0,0,2],"axis_u":[1,0,0],"axis_v":[0,-1,0],"radiance":[1,1,1]})";
     std::string report = R"({"version":1,"lights":[)";
 
+    // Write the maximum number of lights.
     for (unsigned n = 0; n < openrac::lighting::kMaximumInteriorLightsPerLevel; ++n) {
         // JSON separators appear only between source records.
         if (n != 0) {
@@ -151,6 +152,7 @@ void test_probe_box_geometry() {
     for (std::size_t n = 0; n < vertices.size(); n += 2) {
         unsigned changed = 0;
 
+        // Count the changed axes.
         for (std::size_t axis = 0; axis < grid.origin.size(); ++axis) {
             changed += vertices[n].position[axis] != vertices[n + 1].position[axis];
         }
@@ -163,6 +165,7 @@ void test_probe_box_geometry() {
         CHECK(vertices[n + 1].colour == (Float3{1, 1, 0}));
     }
 
+    // Every corner has three edges.
     for (unsigned degree : degrees) {
         CHECK(degree == 3);
     }
@@ -186,11 +189,13 @@ void test_environment_capture_geometry() {
 
     CHECK(vertices.size() == probes.size() * (kBoxVertices + kMarkerVertices));
 
+    // Check each capture box.
     for (std::size_t i = 0; i < probes.size(); ++i) {
         CHECK(vertices[i * kBoxVertices].position == probes[i].minimum);
 
         // Box endpoints must use the baked bounds, not a fixed radius around the capture.
         for (std::size_t n = 0; n < kBoxVertices; ++n) {
+            // Each axis.
             for (unsigned axis = 0; axis < 3; ++axis) {
                 const float value = vertices[i * kBoxVertices + n].position[axis];
 
@@ -223,6 +228,7 @@ void test_environment_capture_geometry() {
 void test_reflection_material_controls() {
     using namespace openrac::enhanced;
 
+    // Each surface.
     for (auto surface :
          {ReflectionSurface::Water,
           ReflectionSurface::Clank,
@@ -281,6 +287,7 @@ std::uint64_t colour_sum(const std::vector<std::uint8_t>& pixels) {
 
     // Readback pixels are interleaved RGBA bytes.
     for (std::size_t n = 0; n < pixels.size(); ++n) {
+        // Skip the alpha bytes.
         if (n % 4 != 3) {
             sum += pixels[n];
         }
@@ -398,6 +405,7 @@ void test_environment_previews(
         .probes = {{{-1.5f, 0, 2}, {-3, -2, 0}, {3, 2, 5}}, {{1.5f, 0, 2}, {-3, -2, 0}, {3, 2, 5}}};
     asset.pixels.resize(std::size_t(asset.width()) * asset.height());
 
+    // Two captures.
     for (unsigned i = 0; i < 2; ++i) {
         const auto colour = lighting::pack_environment_colour(
             i == 0 ? lighting::Float3{.25f, 0, 0} : lighting::Float3{0, 0, .25f}
@@ -430,6 +438,7 @@ void test_environment_previews(
     const auto pixels = target.read_rgba();
     unsigned red = 0, blue = 0;
 
+    // Count red pixels.
     for (std::size_t i = 0; i < pixels.size(); i += 4) {
         red += pixels[i] > 125 && pixels[i] < 150 && pixels[i + 1] < 5 && pixels[i + 2] < 5;
         blue += pixels[i + 2] > 125 && pixels[i + 2] < 150 && pixels[i + 1] < 5 && pixels[i] < 5;
@@ -444,6 +453,7 @@ void test_environment_previews(
     const auto hidden = target.read_rgba();
     unsigned opaque_red = 0;
 
+    // Count opaque red pixels.
     for (std::size_t i = 0; i < hidden.size(); i += 4) {
         opaque_red += hidden[i] > 125 && hidden[i] < 150 && hidden[i + 1] < 5 && hidden[i + 2] < 5;
     }
@@ -611,10 +621,12 @@ void test_medial_axis_jump_dashes() {
     // Three units contain four 0.45-unit dashes on a 0.75-unit period, one split at the row boundary.
     CHECK(vertices && vertices->size() == 12);
 
+    // Stop without vertices.
     if (!vertices) {
         return;
     }
 
+    // Every vertex is orange.
     for (const auto& vertex : *vertices) {
         CHECK(vertex.colour == (openrac::renderer::Vec3{1, .45f, .05f}));
     }
@@ -646,6 +658,7 @@ int main(int argc, char** argv) {
         test_reflection_material_controls();
         test_medial_axis_jump_dashes();
 
+        // The GPU mode.
         if (argc > 1 && std::string_view(argv[1]) == "--gpu") {
             return test_vulkan_marker_drawing();
         }

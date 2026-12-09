@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 the OpenRAC contributors
 """Final-asset audits must not turn preliminary bounds or missing evidence into GI coverage."""
 import json
 from pathlib import Path

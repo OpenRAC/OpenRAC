@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Fsr3 setup keeps optional SDK resources in enhanced Vulkan rendering and preserves HUD resolution.
+
 #include <algorithm>
 #include <atomic>
 #include <cmath>
@@ -85,6 +86,7 @@ bool Fsr3::State::configure_upscaler(
 ) {
     plain = plain_wanted || (!kFsrAllowed && !(asr_possible() && asr_detail::supports(size)));
 
+    // Without an upscaler both contexts go; history is kept only if it was not ASR's.
     if (plain) {
         sdk.release();
         asr.release();
@@ -99,6 +101,7 @@ bool Fsr3::State::configure_upscaler(
     if (!asr_refused && asr_detail::preferred() && asr_detail::supports(size)) {
         std::string reason;
 
+        // ASR is used when it can be made; FSR's context is not needed then.
         if (asr.configure(size, display_size, reason)) {
             sdk.release();
             // The other upscaler's history does not carry over: the first frame starts afresh.
@@ -112,6 +115,7 @@ bool Fsr3::State::configure_upscaler(
         asr.release();
         asr_refused = true;
 
+        // Where FSR may not ship, the frame falls back to plain presentation.
         if (!kFsrAllowed) {
             plain = true;
             valid = false;
@@ -121,12 +125,14 @@ bool Fsr3::State::configure_upscaler(
         }
     }
 
+    // Switching from ASR to FSR drops ASR's history.
     if (use_asr) {
         asr.release();
         use_asr = false;
         valid = false;
     }
 
+    // The FSR context is made for this size, or the frame fails.
     if (!sdk.configure(size, display_size, error)) {
         return false;
     }
@@ -137,10 +143,12 @@ bool Fsr3::State::configure_upscaler(
 }
 
 bool Fsr3::State::dispatch_upscaler(fsr3_detail::ReconstructionImages inputs, std::string& error) {
+    // FSR dispatches through the SDK context.
     if (!use_asr) {
         return sdk.dispatch(inputs, dispatch, error);
     }
 
+    // A failed ASR dispatch falls back to the plain path below.
     if (asr.dispatch(inputs, dispatch, error)) {
         return true;
     }
@@ -306,6 +314,7 @@ bool Fsr3::State::prepare_camera(TemporalFrame frame, float sharpness, std::stri
     // by the view matrix, just as the world pass does.
     view.raster_zero_to_one = renderer::precise_depth();
 
+    // With precise depth the raster matrix maps depth to 0..1, as the world pass draws it.
     if (view.raster_zero_to_one) {
         const auto projection = renderer::zero_to_one(frame.input.camera.projection);
 
@@ -338,6 +347,7 @@ void Fsr3::State::attach_frame(TemporalFrame frame, std::array<int, 2> size) {
     frame.target.resolve_framebuffer = 0;
     frame.target.resolves_itself = false;
 
+    // The opaque scene is captured before particles unless the blur-only path skips its inputs.
     if (!plain || frame.input.enhanced_water
         || !renderer::render_opt::enabled(renderer::render_opt::Opt::BlurOnlySkipInputs)) {
         frame.input.on_before_particles = [this](const auto& target) {
@@ -361,6 +371,7 @@ void Fsr3::State::attach_frame(TemporalFrame frame, std::array<int, 2> size) {
         // Reinstall world depth before the late packets and preserve the caller's hook.
         restore_world_depth(target, world_depth);
 
+        // Run the caller's own hook after the depth is back.
         if (before_hud) {
             before_hud(target);
         }
@@ -378,6 +389,7 @@ bool Fsr3::begin(
     const bool blur_only = quality == renderer::TemporalQuality::Off && frame.motion_blur
                            && frame.motion_blur_strength > 0;
 
+    // Motion blur alone still needs a temporal frame, so it runs at native AA.
     if (blur_only) {
         quality = renderer::TemporalQuality::NativeAA;
     }
@@ -447,6 +459,7 @@ void Fsr3::release() {
     state.reactive_mask.release();
     state.late_world_depth.release();
 
+    // The vertex array exists only after the first frame.
     if (state.vao) {
         glDeleteVertexArrays(1, &state.vao);
     }

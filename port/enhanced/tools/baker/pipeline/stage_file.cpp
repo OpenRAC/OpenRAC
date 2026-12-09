@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Staged native output replacement with same-filesystem atomic publication on Windows and POSIX.
+
 #include "enhanced/tools/baker/pipeline/stage_file.h"
 
 #include <algorithm>
@@ -142,6 +143,7 @@ Result<void> write_stage_stream(
         StagedFile staged(output);
         std::ofstream stream(staged.path(), std::ios::binary);
 
+        // A file that cannot open is an error.
         if (!stream) {
             return unexpected(Error{"cannot write staged bake output"});
         }
@@ -149,6 +151,7 @@ Result<void> write_stage_stream(
         // A partial write cannot replace the previous verified file.
         write(stream);
 
+        // A failed write is an error.
         if (!stream) {
             return unexpected(Error{"cannot write staged bake output"});
         }

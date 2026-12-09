@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Native collision and gameplay decoding for level interior preparation, without JSON handoffs.
+
 #include "enhanced/tools/baker/sources/interior_inputs.h"
 
 #include <algorithm>
@@ -23,7 +24,9 @@
 namespace openrac::lighting {
 namespace {
 bool surface_colour(const scene::Vertex& vertex, const std::array<float, 3>& colour) {
+    // Every channel must match the colour.
     for (std::size_t channel = 0; channel < colour.size(); ++channel) {
+        // One channel off is enough.
         if (std::abs(vertex.colour[channel] - colour[channel]) >= 1e-5f) {
             return false;
         }
@@ -80,6 +83,7 @@ std::vector<interiors::Triangle> read_collision(const std::filesystem::path& pat
 
     std::vector<interiors::Triangle> triangles;
 
+    // Read the triangles of each primitive.
     for (const auto& primitive : mesh.models.at(*model).primitives) {
         // Truncated triangle lists cannot provide trustworthy support or enclosure.
         if (primitive.index_count % 3 != 0) {
@@ -152,6 +156,7 @@ std::vector<interiors::Transition> read_transitions(
     const auto authored = assets::read_env_transitions(gameplay);
     std::vector<interiors::Transition> transitions;
 
+    // Read each transition.
     for (std::size_t index = 0; index < authored.transitions.size(); ++index) {
         const auto& source = authored.transitions[index];
 
@@ -168,6 +173,7 @@ std::vector<interiors::Transition> read_transitions(
 
 // Writes the authored lighting boundaries for standalone inspection and reproducible diagnostics.
 void write_transitions(std::ostream& out, const std::vector<interiors::Transition>& transitions) {
+    // Write each transition.
     for (std::size_t index = 0; index < transitions.size(); ++index) {
         const auto& transition = transitions[index];
 
@@ -178,6 +184,7 @@ void write_transitions(std::ostream& out, const std::vector<interiors::Transitio
 
         out << "{\"id\":" << transition.id << ",\"inverse\":[";
 
+        // Write its inverse matrix.
         for (std::size_t component = 0; component < transition.inverse.size(); ++component) {
             // The first matrix component follows the opening bracket directly.
             if (component != 0) {
@@ -190,6 +197,7 @@ void write_transitions(std::ostream& out, const std::vector<interiors::Transitio
         out << "],\"light\":[" << transition.light[0] << ',' << transition.light[1]
             << "],\"ambient\":[";
 
+        // Write its ambient colours.
         for (std::size_t side = 0; side < transition.ambient.size(); ++side) {
             // Each boundary has two endpoint colours in source order.
             if (side != 0) {
@@ -214,6 +222,7 @@ std::string describe_input(const InteriorInput& input) {
     out << "{\"format\":1,\"game\":\"" << input.game << "\",\"level\":" << input.level
         << ",\"source_sha256\":\"" << input.source_sha256 << "\",\"triangles\":[";
 
+    // Write each triangle.
     for (std::size_t index = 0; index < input.triangles.size(); ++index) {
         const auto& triangle = input.triangles[index];
 
@@ -224,7 +233,9 @@ std::string describe_input(const InteriorInput& input) {
 
         out << '[';
 
+        // Its corners.
         for (const auto& vertex : triangle.vertices) {
+            // Each coordinate.
             for (float component : vertex) {
                 out << component << ',';
             }
@@ -256,9 +267,11 @@ Result<std::string> bake_source_identity(const std::filesystem::path& path) {
 std::filesystem::path bake_input(
     const std::filesystem::path& original, const std::filesystem::path& overrides
 ) {
+    // An edited input in the overrides wins.
     if (!overrides.empty()) {
         const auto edited = overrides / "bake-inputs" / original.filename();
 
+        // Only when the file exists.
         if (std::filesystem::is_regular_file(edited)) {
             return edited;
         }
@@ -272,6 +285,7 @@ Result<std::string> interior_source_identity(
     const std::filesystem::path& gameplay,
     const std::filesystem::path& overrides
 ) {
+    // A thrown error is returned as the result's error.
     try {
         assets::disc::Sha256 hash;
 
@@ -286,6 +300,7 @@ Result<std::string> interior_source_identity(
 Result<std::vector<interiors::Triangle>> load_coverage_collision(
     const std::filesystem::path& level, const std::filesystem::path& overrides
 ) {
+    // A thrown error is returned as the result's error.
     try {
         return read_collision(bake_input(level / "collision.glb", overrides));
     } catch (const std::exception& error) {
@@ -298,6 +313,7 @@ Result<InteriorInput> load_interior_input(
     const std::filesystem::path& gameplay,
     const std::filesystem::path& overrides
 ) {
+    // A thrown error is returned as the result's error.
     try {
         json::Value manifest;
         std::string error;
@@ -318,6 +334,7 @@ Result<InteriorInput> load_interior_input(
 
         auto source = interior_source_identity(level, gameplay, overrides);
 
+        // The source must identify.
         if (!source) {
             return unexpected(source.error());
         }

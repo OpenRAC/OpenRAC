@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // emission_audit.h's native inventory, preserving the Python report's thresholds and source order.
+
 #include "enhanced/tools/baker/sources/emission_audit.h"
 
 #include <array>

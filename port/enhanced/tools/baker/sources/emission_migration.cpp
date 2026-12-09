@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
 // Convert texture emission into per-material mesh radiance.
+
 #include "enhanced/tools/baker/sources/emission_migration.h"
 
 #include <algorithm>
@@ -23,7 +25,9 @@ struct MeshEnergy {
 };
 
 bool fully_opaque(const BakeTexture& texture) {
+    // Every alpha byte must be 255.
     for (std::size_t alpha = 3; alpha < texture.rgba.size(); alpha += 4) {
+        // One translucent texel is enough.
         if (texture.rgba[alpha] != 255) {
             return false;
         }
@@ -36,6 +40,7 @@ using MeshEnergies = std::map<TriangleMaterial, MeshEnergy>;
 
 // Resolve an empty catalog too so each static material has a stable identity.
 void prepare_bindings(scene::LevelData& level) {
+    // Bindings already made are kept.
     if (level.material_bindings) {
         return;
     }
@@ -43,12 +48,14 @@ void prepare_bindings(scene::LevelData& level) {
     const materials::Catalog empty;
     const auto assets = scene::identify_materials(level, empty);
 
+    // The materials must identify.
     if (!assets) {
         throw std::runtime_error(assets.error().message);
     }
 
     const auto bindings = scene::resolve_materials(*assets, empty);
 
+    // And resolve.
     if (!bindings) {
         throw std::runtime_error(bindings.error().message);
     }
@@ -60,10 +67,12 @@ scene::LevelData load_emission_level(const std::filesystem::path& level_dir) {
     scene::LevelData level;
     std::string error;
 
+    // The level must load.
     if (!scene::load_level(level_dir, level, error)) {
         throw std::runtime_error(error);
     }
 
+    // Its materials must load.
     if (!level.material_error.empty()) {
         throw std::runtime_error(level.material_error);
     }
@@ -74,6 +83,7 @@ scene::LevelData load_emission_level(const std::filesystem::path& level_dir) {
 }
 
 void remove_mesh_emission(materials::Properties& properties) {
+    // Mesh bake mode is removed.
     if (materials::text_value(properties, "emission.bake_mode") == "mesh") {
         properties.erase("emission.bake_mode");
     }
@@ -85,16 +95,19 @@ void remove_mesh_emission(materials::Properties& properties) {
 void restore_source_emission(scene::LevelData& level) {
     auto catalog = level.material_bindings->source_catalog;
 
+    // Remove mesh mode from every preset.
     for (auto& [id, properties] : catalog.presets) {
         remove_mesh_emission(properties);
     }
 
+    // And from every rule.
     for (auto& [id, rule] : catalog.rules) {
         remove_mesh_emission(rule.properties);
     }
 
     const auto bindings = scene::resolve_materials(level.material_bindings->assets, catalog);
 
+    // The catalog must resolve.
     if (!bindings) {
         throw std::runtime_error(bindings.error().message);
     }
@@ -113,6 +126,7 @@ MeshEnergies measure_emission(const scene::LevelData& level) {
 
     opaque.reserve(geometry.scene.textures.size());
 
+    // Record which textures are fully opaque.
     for (const auto& texture : geometry.scene.textures) {
         opaque.push_back(fully_opaque(texture));
     }
@@ -120,17 +134,21 @@ MeshEnergies measure_emission(const scene::LevelData& level) {
     MeshEnergies sums;
     std::vector<bake_detail::EmissionIntegralRequest> requests;
 
+    // Find each emitting triangle's material.
     for (std::size_t i = 0; i < identities.size(); ++i) {
         const auto& triangle = geometry.scene.triangles[i];
 
+        // Triangles already on mesh emission are skipped.
         if (triangle.mesh_emission) {
             continue;
         }
 
+        // A triangle without emission is measured when its binding names an intensity.
         if (triangle.emission == Float3{}) {
             const auto& [model, material] = identities[i];
             const auto* binding = bindings.find(model, material);
 
+            // Only bindings with an intensity.
             if (binding
                 && (binding->values.properties.contains("emission.bake_intensity")
                     || binding->values.properties.contains("emission.runtime_intensity"))) {
@@ -152,6 +170,7 @@ MeshEnergies measure_emission(const scene::LevelData& level) {
 
     const auto integrals = bake_detail::integrate_mesh_emission(geometry.scene, requests);
 
+    // Add each triangle's integrated emission to its material's sum.
     for (std::size_t i = 0; i < requests.size(); ++i) {
         const auto index = requests[i].triangle;
 
@@ -168,6 +187,7 @@ MeshEnergies measure_emission(const scene::LevelData& level) {
         sum.full_area += area;
         sum.covered_area += covered;
 
+        // Add the covered energy per channel.
         for (std::size_t channel = 0; channel < sum.energy.size(); ++channel) {
             sum.energy[channel] += covered * integrated.average[channel];
         }
@@ -182,9 +202,11 @@ std::pair<std::size_t, std::size_t> add_mesh_rules(
 ) {
     std::size_t migrated = 0, with_holes = 0;
 
+    // Add a mesh rule for each measured material.
     for (const auto& source : bindings.assets->sources) {
         const auto found = sums.find({source.model, source.material});
 
+        // Materials not measured are skipped.
         if (found == sums.end()) {
             continue;
         }
@@ -197,7 +219,9 @@ std::pair<std::size_t, std::size_t> add_mesh_rules(
         const double area = use_cutout ? sum.covered_area : sum.full_area;
         std::array<double, 3> rgb{};
 
+        // The average colour over the covered area.
         if (area > 0) {
+            // Per channel.
             for (std::size_t channel = 0; channel < rgb.size(); ++channel) {
                 rgb[channel] = sum.energy[channel] / area;
             }
@@ -214,12 +238,14 @@ std::pair<std::size_t, std::size_t> add_mesh_rules(
         rule.properties.emplace("emission.bake_mode", std::string("mesh"));
         rule.properties.emplace("emission.bake_mesh_rgb", rgb);
 
+        // Emission cut by the texture's alpha keeps the cutout.
         if (use_cutout) {
             rule.properties.emplace("emission.bake_use_cutout", true);
         }
 
         const auto id = rule.id;
 
+        // A rule already there is never replaced.
         if (!catalog.rules.emplace(id, std::move(rule)).second) {
             throw std::runtime_error("migration would replace existing rule " + id);
         }
@@ -228,6 +254,7 @@ std::pair<std::size_t, std::size_t> add_mesh_rules(
         with_holes += sum.covered_area < sum.full_area ? 1 : 0;
     }
 
+    // Every emitting binding must be found.
     if (migrated != sums.size()) {
         throw std::runtime_error("cannot identify every emitting mesh/material binding");
     }
@@ -245,6 +272,7 @@ std::string calculate_mesh_emission(const std::filesystem::path& level_dir) {
     add_mesh_rules(*level.material_bindings, measure_emission(level), output);
     auto text = materials::catalog_text(output);
 
+    // A catalog that cannot be written is an error.
     if (!text) {
         throw std::runtime_error(text.error().message);
     }
@@ -259,15 +287,18 @@ void migrate_mesh_emission(
     const auto sums = measure_emission(level);
     auto output = materials::read_catalog(catalog_path);
 
+    // The catalog must read.
     if (!output) {
         throw std::runtime_error(output.error().message);
     }
 
     const auto [migrated, with_holes] = add_mesh_rules(*level.material_bindings, sums, *output);
 
+    // The catalog is written only when a rule was added.
     if (migrated != 0) {
         const auto written = materials::write_catalog(catalog_path, *output);
 
+        // A failed write is an error.
         if (!written) {
             throw std::runtime_error(written.error().message);
         }

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
 // Reachability is shared by water receivers, basin floors, GI and reflection placement.
+
 #include <algorithm>
 #include <cmath>
 #include <map>
@@ -27,7 +29,9 @@ void fill_underwater_floor_gaps(
 ) {
     std::vector<bool> seen(original_count);
 
+    // Check each dry component.
     for (unsigned first = 0; first < original_count; ++first) {
+        // Seen and wet floors are skipped.
         if (seen[first] || wet(floors[first])) {
             continue;
         }
@@ -40,15 +44,20 @@ void fill_underwater_floor_gaps(
         float highest = 0;
         bool consistent = true;
 
+        // Flood the component.
         for (unsigned i = 0; i < component.size(); ++i) {
+            // Each neighbour.
             for (auto b : floors[component[i]].neighbours) {
+                // Added floors are skipped.
                 if (b >= original_count) {
                     continue;
                 }
 
+                // Underwater neighbours give the water height.
                 if (floors[b].underwater && floors[b].water_height) {
                     const float height = *floors[b].water_height;
 
+                    // The first sets it.
                     if (!water) {
                         highest = height;
                     }
@@ -64,10 +73,12 @@ void fill_underwater_floor_gaps(
             }
         }
 
+        // Only small components under one consistent water level.
         if (!water || !consistent || component.size() * spacing * spacing > 64) {
             continue;
         }
 
+        // Components too close to the surface are skipped.
         if (std::any_of(component.begin(), component.end(), [&](auto a) {
                 return floors[a].position[2] > *water - settings.traversal.minimum_swim_depth;
             })) {
@@ -85,15 +96,20 @@ void fill_underwater_floor_gaps(
         std::vector<bool> reached(original_count);
         std::vector<unsigned> pending;
 
+        // Start from the clear entries.
         for (auto entry : entries) {
+            // Each once.
             if (!reached[entry[0]] && clear(entry[0], entry[1])) {
                 reached[entry[0]] = true;
                 pending.push_back(entry[0]);
             }
         }
 
+        // Flood through clear dry floors.
         for (unsigned i = 0; i < pending.size(); ++i) {
+            // Each neighbour.
             for (auto b : floors[pending[i]].neighbours) {
+                // Original, dry, new and clear.
                 if (b < original_count && !wet(floors[b]) && !reached[b] && clear(pending[i], b)) {
                     reached[b] = true;
                     pending.push_back(b);
@@ -101,10 +117,12 @@ void fill_underwater_floor_gaps(
             }
         }
 
+        // Every floor must be reached.
         if (!std::all_of(component.begin(), component.end(), [&](auto a) { return reached[a]; })) {
             continue;
         }
 
+        // Mark each floor underwater.
         for (auto a : component) {
             auto& floor = floors[a];
 
@@ -124,10 +142,13 @@ struct WaterDomain {
     bool contains(Float3 p) const {
         const float x = p[0] / spacing, y = p[1] / spacing;
 
+        // Each nearby column on X.
         for (int ix = int(std::ceil(x - .5001f)); ix <= int(std::floor(x + .5001f)); ++ix) {
+            // And on Y.
             for (int iy = int(std::ceil(y - .5001f)); iy <= int(std::floor(y + .5001f)); ++iy) {
                 const auto found = columns.find({ix, iy});
 
+                // A column with water near the point.
                 if (found != columns.end()
                     && std::any_of(found->second.begin(), found->second.end(), [&](float z) {
                            return std::abs(z - p[2]) <= .5f;
@@ -154,10 +175,13 @@ struct WaterDomain {
             length > .001f ? Float3{-d[1] / length, d[0] / length, 0} : Float3{1, 0, 0};
         const unsigned steps = std::max(1u, unsigned(std::ceil(length / .5f)));
 
+        // Walk the line in steps.
         for (unsigned i = 0; i <= steps; ++i) {
             const auto point = add(p, mul(d, float(i) / float(steps)));
 
+            // Across the body's width.
             for (float offset : {-radius, 0.f, radius}) {
+                // A point outside the water fails.
                 if (!contains(add(point, mul(side, offset)))) {
                     return false;
                 }
@@ -175,13 +199,16 @@ bool water_connection(
     const BakeSettings& settings,
     const WaterDomain& domain
 ) {
+    // Two dry floors need room for the body.
     if (!wet(a) && !wet(b)) {
         return room_body_path_clear(scene, a.position, a.position, settings)
                && room_body_path_clear(scene, b.position, b.position, settings)
                && !room_floor_path(scene, a.position, b.position, settings).empty();
     }
 
+    // Two wet floors need the same water and a swimmable path.
     if (wet(a) && wet(b)) {
+        // Different water fails.
         if (!a.water_height || !b.water_height || std::abs(*a.water_height - *b.water_height) > .25f
             || !domain.connects(a, b, settings.traversal.player_radius)) {
             return false;
@@ -201,15 +228,18 @@ bool water_connection(
         const unsigned steps =
             std::max(1u, unsigned(std::ceil(std::hypot(delta[0], delta[1]) / .5f)));
 
+        // Walk from the land to the water.
         for (unsigned i = 0; i <= steps; ++i) {
             const auto point = add(land.position, mul(delta, float(i) / float(steps)));
 
+            // Points in the water need no floor.
             if (domain.contains({point[0], point[1], *water.water_height})) {
                 continue;
             }
 
             const auto support = room_floor_position(scene, point, settings);
 
+            // Points on land need a floor within 0.75 units.
             if (!support || std::abs((*support)[2] - point[2]) > .75f) {
                 return false;
             }
@@ -227,10 +257,12 @@ bool water_connection(
                    : submerged;
     };
 
+    // Surface swimmers have their feet below the surface.
     if (a.swimming_surface && !a.underwater) {
         feet_a[2] -= immersion(a);
     }
 
+    // The same for the other floor.
     if (b.swimming_surface && !b.underwater) {
         feet_b[2] -= immersion(b);
     }
@@ -251,7 +283,9 @@ void connect_reachable_water(
 ) {
     BakeScene geometry;
 
+    // Non-swimmable triangles are solid.
     for (const auto& triangle : triangles) {
+        // Copy them.
         if (!triangle.swimmable) {
             BakeTriangle solid;
 
@@ -267,10 +301,12 @@ void connect_reachable_water(
     fill_underwater_floor_gaps(scene, floors, original_count, spacing, settings);
     WaterDomain domain{spacing, {}};
 
+    // Added floors are not anchors.
     for (unsigned a = original_count; a < floors.size(); ++a) {
         floors[a].anchor = false;
         floors[a].neighbours.clear();
 
+        // Bin the surface floors.
         if (floors[a].swimming_surface && !floors[a].underwater) {
             const auto p = floors[a].position;
 
@@ -284,30 +320,38 @@ void connect_reachable_water(
     std::map<Key, std::vector<unsigned>> bins;
     const float range = spacing * 2;
 
+    // Link floors to nearby ones.
     for (unsigned a = 0; a < floors.size(); ++a) {
         const auto p = floors[a].position;
         const Key cell{int(std::floor(p[0] / range)), int(std::floor(p[1] / range))};
 
+        // Each bin on X.
         for (int dx = -1; dx <= 1; ++dx) {
+            // And on Y.
             for (int dy = -1; dy <= 1; ++dy) {
                 const auto found = bins.find({cell[0] + dx, cell[1] + dy});
 
+                // Empty bins are skipped.
                 if (found == bins.end()) {
                     continue;
                 }
 
+                // Each floor of the bin.
                 for (auto b : found->second) {
+                    // Two original floors are already linked.
                     if (a < original_count && b < original_count) {
                         continue;
                     }
 
                     const auto d = add(p, mul(floors[b].position, -1));
 
+                    // Too far, or two dry floors too far apart in height, is skipped.
                     if (d[0] * d[0] + d[1] * d[1] > range * range
                         || (!wet(floors[a]) && !wet(floors[b]) && std::abs(d[2]) > 2)) {
                         continue;
                     }
 
+                    // The two must connect through water.
                     if (!water_connection(scene, floors[a], floors[b], settings, domain)) {
                         continue;
                     }
@@ -323,17 +367,22 @@ void connect_reachable_water(
 
     std::vector<unsigned> pending, remap(floors.size(), ~0u);
 
+    // Start from the anchors.
     for (unsigned a = 0; a < original_count; ++a) {
+        // Only anchors.
         if (floors[a].anchor) {
             remap[a] = 0;
             pending.push_back(a);
         }
     }
 
+    // Flood through the graph.
     for (unsigned i = 0; i < pending.size(); ++i) {
         const unsigned a = pending[i];
 
+        // Each neighbour.
         for (auto b : floors[a].neighbours) {
+            // Visited floors are skipped.
             if (remap[b] != ~0u) {
                 continue;
             }
@@ -341,11 +390,13 @@ void connect_reachable_water(
             remap[b] = 0;
             pending.push_back(b);
 
+            // A crossing into or out of added water is marked as evidence.
             if ((a >= original_count) != (b >= original_count)
                 && (wet(floors[a]) || wet(floors[b]))) {
                 floors[b].evidence = 3;
             }
 
+            // Added floors take their sky from where they were reached.
             if (b >= original_count) {
                 floors[b].sky = floors[b].underwater ? 0.f : floors[a].sky;
                 floors[b].lighting_labels = floors[a].lighting_labels;
@@ -355,17 +406,20 @@ void connect_reachable_water(
 
     std::sort(pending.begin(), pending.end());
 
+    // Number the reached floors.
     for (unsigned i = 0; i < pending.size(); ++i) {
         remap[pending[i]] = i;
     }
 
     std::vector<EnvironmentFloorSample> reachable;
 
+    // Keep each reached floor.
     for (auto a : pending) {
         auto floor = std::move(floors[a]);
 
         std::erase_if(floor.neighbours, [&](auto b) { return remap[b] == ~0u; });
 
+        // Remap its edges.
         for (auto& b : floor.neighbours) {
             b = remap[b];
         }

@@ -3,6 +3,7 @@
 //
 // Spatial GTAO coverage, lighting integration and resource-lifetime regressions.
 // --fresh-programs disables native object retention for paired timing runs.
+
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
@@ -59,6 +60,7 @@ scene::LevelData corner(bool wall) {
         {-4, -4, 0}, {4, -4, 0}, {4, 4, 0}, {-4, 4, 0}, {0, -3, 0}, {0, 3, 0}, {0, 3, 3}, {0, -3, 3}
     };
 
+    // Make each vertex.
     for (std::size_t i = 0; i < std::size(points); ++i) {
         scene::Vertex vertex{};
 
@@ -92,6 +94,7 @@ void check_scene_quality(
     renderer::FrameBuffer frame;
     bool modes_differ = false;
 
+    // Try each size.
     for (const auto size : {std::pair{128, 96}, std::pair{131, 99}, std::pair{192, 96}}) {
         const auto [width, height] = size;
         CHECK(frame.create(width, height, error, samples));
@@ -123,6 +126,7 @@ void check_scene_quality(
             CHECK(frame.read_rgba() == ao);
         }
 
+        // Single-sample runs compare both paths.
         if (samples == 1) {
             // Both paths must preserve the same pixels, including subsequent
             // depth-tested colour passes and changes to the borrowed depth.
@@ -158,6 +162,7 @@ void check_scene_quality(
         CHECK(renderer.last_stats().draw_calls == 3);
         int darkened = 0;
 
+        // Check each pixel.
         for (std::size_t i = 0; i < plain.size(); i += 4) {
             CHECK(
                 ao[i] <= plain[i] + 1 && ao[i + 1] <= plain[i + 1] + 1
@@ -165,10 +170,12 @@ void check_scene_quality(
             );
             CHECK(ao[i + 3] == plain[i + 3]);
 
+            // Pixels of the clear colour are unchanged.
             if (plain[i] == 26 && plain[i + 1] == 51 && plain[i + 2] == 76) {
                 CHECK(ao[i] == plain[i] && ao[i + 1] == plain[i + 1] && ao[i + 2] == plain[i + 2]);
             }
 
+            // Count darkened pixels.
             if (plain[i] > ao[i] + 4) {
                 ++darkened;
             }
@@ -210,6 +217,7 @@ void check_scene_quality(
         renderer.render(input, {frame.id(), width, height});
         CHECK(frame.read_rgba() == ao);
 
+        // The wall case checks zero strength.
         if (wall && samples == 1) {
             input.gtao_settings.strength = 0.0f;
             renderer.render(input, {frame.id(), width, height});
@@ -222,6 +230,7 @@ void check_scene_quality(
             renderer.render(input, {frame.id(), width, height});
             const auto stronger = frame.read_rgba();
 
+            // Weaker AO lies between AO and none.
             for (std::size_t i = 0; i < ao.size(); ++i) {
                 CHECK(weaker[i] >= ao[i] && weaker[i] <= plain[i]);
                 CHECK(stronger[i] <= ao[i]);
@@ -246,6 +255,7 @@ void check_scene_quality(
         CHECK(gl::glGetError() == gl::GL_NO_ERROR);
     }
 
+    // The wall case changes with the mode.
     if (wall) {
         CHECK(modes_differ);
     }
@@ -275,6 +285,7 @@ void check_scene(bool wall, int samples) {
     CHECK(renderer.init(error));
     timing.lap("setup");
 
+    // Each quality.
     for (auto quality : {renderer::GtaoQuality::Performance, renderer::GtaoQuality::Quality}) {
         check_scene_quality(renderer, wall, samples, quality, false);
         check_scene_quality(renderer, wall, samples, quality, true);
@@ -341,6 +352,7 @@ void indirect_lighting(int samples, bool glow = false, bool cutout = false, bool
     level.light_sets[0] = 0.4f;  // red directional light
     level.light_sets[4] = level.light_sets[6] = -0.70710678f;
 
+    // The cutout case adds a clear texture.
     if (cutout) {
         renderer::Rgba8Image transparent(1, 1);
 
@@ -356,7 +368,9 @@ void indirect_lighting(int samples, bool glow = false, bool cutout = false, bool
         level.models[0].primitives = {{0, 6, 0}, {6, 6, 1}};
     }
 
+    // Glow marks every vertex.
     if (glow) {
+        // Each vertex.
         for (auto& vertex : level.vertices) {
             vertex.light_slot = -2;
         }
@@ -378,6 +392,7 @@ void indirect_lighting(int samples, bool glow = false, bool cutout = false, bool
 
     CHECK(scene.upload(level, renderer.textures(), error));
 
+    // Shadows add their fixture.
     if (shadows) {
         CHECK(test::shadow_probe_fixture(scene, error));
         CHECK(scene.enable_sun_shadow(true, error));
@@ -388,6 +403,7 @@ void indirect_lighting(int samples, bool glow = false, bool cutout = false, bool
         renderer.add(std::make_unique<scene::LayerRenderer>(scene, scene::Layer::Terrain), error)
     );
 
+    // Glow checks its state.
     if (glow) {
         CHECK(
             renderer.add(std::make_unique<scene::LayerRenderer>(scene, scene::Layer::Mobys), error)
@@ -401,10 +417,12 @@ void indirect_lighting(int samples, bool glow = false, bool cutout = false, bool
     grid.spacing = {16, 16, 16};
     auto volume = lighting::ProbeVolume::allocate(grid);
 
+    // Mark every probe valid.
     for (auto& p : volume.probes) {
         p.valid = true;
     }
 
+    // Fill the irradiance.
     for (auto& e : volume.irradiance) {
         e = {0, std::numbers::pi_v<float> * .25f, 0};
     }
@@ -422,6 +440,7 @@ void indirect_lighting(int samples, bool glow = false, bool cutout = false, bool
     scene.set_point_lights(points);
     renderer::FrameBuffer frame;
 
+    // Try each size.
     for (const auto size : {std::pair{128, 96}, std::pair{131, 99}}) {
         const auto [width, height] = size;
         CHECK(frame.create(width, height, error, samples));
@@ -447,6 +466,7 @@ void indirect_lighting(int samples, bool glow = false, bool cutout = false, bool
         renderer.render(input, {frame.id(), width, height});
         const auto ao = frame.read_rgba();
 
+        // Single-sample runs compare both paths.
         if (samples == 1) {
             // Both paths must preserve the same pixels, including subsequent
             // depth-tested colour passes and changes to the borrowed depth.
@@ -480,12 +500,14 @@ void indirect_lighting(int samples, bool glow = false, bool cutout = false, bool
 
         int contacts = 0;
 
+        // Check each pixel.
         for (std::size_t i = 0; i < plain.size(); i += 4) {
             CHECK(ao[i] == plain[i]);          // directional red cannot be occluded by GTAO
             CHECK(ao[i + 2] == plain[i + 2]);  // point-light blue cannot be occluded
             CHECK(ao[i + 3] == plain[i + 3]);
             CHECK(ao[i + 1] <= plain[i + 1] + 1);
 
+            // Count contacts.
             if (plain[i + 1] > ao[i + 1] + 4) {
                 ++contacts;
             }
@@ -499,6 +521,7 @@ void indirect_lighting(int samples, bool glow = false, bool cutout = false, bool
         renderer.render(input, {frame.id(), width, height});
         CHECK(frame.read_rgba() == plain);  // no stale AO when disabled
 
+        // Glow and cutout skip the rest.
         if (glow || cutout) {
             continue;
         }
@@ -520,6 +543,7 @@ void indirect_lighting(int samples, bool glow = false, bool cutout = false, bool
         CHECK(frame.read_rgba() == plain);
         input.gtao_settings = renderer::GtaoSettings{};
 
+        // Each probe view.
         for (int mode : {2, 3, 4}) {
             scene.set_probe_view(mode);
             input.gtao = false;
@@ -530,6 +554,7 @@ void indirect_lighting(int samples, bool glow = false, bool cutout = false, bool
             renderer.render(input, {frame.id(), width, height});
             const auto after = frame.read_rgba();
 
+            // View 2 changes the image.
             if (mode == 2) {
                 CHECK(before != after);
             } else {
@@ -561,6 +586,7 @@ void scripted_glow_depth() {
 
     level.instances[static_cast<std::size_t>(scene::Layer::Terrain)].clear();
 
+    // Glow marks every vertex.
     for (auto& vertex : level.vertices) {
         vertex.light_slot = -2;
     }
@@ -607,6 +633,7 @@ void main() { result = vec4(0, 1, 0, 1); }
 
     state.depth_prepass = true;
 
+    // Without and with glow.
     for (bool glow : {false, true}) {
         instance.moby_ambient[3] = glow ? 256.0f : 0.0f;
         scene.set_instances(scene::Layer::Mobys, {instance});
@@ -632,6 +659,7 @@ void main() { result = vec4(0, 1, 0, 1); }
         const auto pixels = target.read_rgba();
         unsigned occluded = 0;
 
+        // Count occluded pixels.
         for (std::size_t i = 0; i < pixels.size(); i += 4) {
             occluded += pixels[i] != 0;
         }
@@ -658,6 +686,7 @@ void main() { result = vec4(0, 1, 0, 1); }
 void optimized_paths(int samples) {
     auto level = corner(true);
 
+    // Make each vertex translucent.
     for (auto& v : level.vertices) {
         v.colour[3] = .25f;
         v.light_slot = 0;
@@ -689,6 +718,7 @@ void optimized_paths(int samples) {
     prop.matrix[14] = .5f;
     std::vector<scene::Instance> props{prop};
 
+    // Add 30 props.
     for (unsigned i = 0; i < 30; ++i) {
         prop.matrix = renderer::translation({1000.f + i * 40, 2000, 0});
         props.push_back(prop);
@@ -708,6 +738,7 @@ void optimized_paths(int samples) {
     bounded.world_sphere = {1, -1, 1, 8};
     level.instances[static_cast<std::size_t>(scene::Layer::Mobys)].push_back(bounded);
 
+    // Each blend mode.
     for (int blend = 0; blend < 3; ++blend) {
         bounded.matrix = renderer::translation({3000, 4000, 0});
         bounded.world_sphere = {3000, 4000, 0, 8};
@@ -738,6 +769,7 @@ void optimized_paths(int samples) {
     CHECK(scene.upload(level, renderer.textures(), error));
     scene.set_palette({renderer::identity(), renderer::translation({.3f, .1f, .5f})});
 
+    // Add each layer.
     for (auto layer : {scene::Layer::Terrain, scene::Layer::Ties, scene::Layer::Mobys}) {
         CHECK(renderer.add(std::make_unique<scene::LayerRenderer>(scene, layer), error));
     }
@@ -745,10 +777,12 @@ void optimized_paths(int samples) {
     CHECK(renderer.init(error));
     auto volume = lighting::ProbeVolume::allocate(lighting::ProbeGrid{});
 
+    // Mark every probe valid.
     for (auto& p : volume.probes) {
         p.valid = true;
     }
 
+    // Fill the irradiance.
     for (auto& e : volume.irradiance) {
         e = {1, 1, 1};
     }
@@ -757,7 +791,9 @@ void optimized_paths(int samples) {
         lighting::scene_lighting(scene)->set_probe_volume(openrac::test::gpu_probes(volume), error)
     );
     auto switch_reference = [](const char* variable, bool off) {
+        // Find the probe by name.
         for (auto* probe : stats::probes()) {
+            // Set it.
             if (std::strcmp(probe->variable, variable) == 0) {
                 probe->on = off;
                 return;
@@ -768,6 +804,7 @@ void optimized_paths(int samples) {
     };
     renderer::FrameBuffer frame;
 
+    // Try each size.
     for (auto size : {std::pair{128, 96}, std::pair{131, 99}}) {
         test::gpu_draw_reference(true);  // immediate CPU culling counters below
         CHECK(frame.create(size.first, size.second, error, samples));
@@ -816,6 +853,7 @@ void optimized_paths(int samples) {
         CHECK(frame.read_rgba() == moved);
         switch_reference("OPENRAC_CAMERA_INSTANCE_CULL_OFF", false);
 
+        // Vulkan resets the reference.
         if (gl::is_vulkan()) {
             test::gpu_draw_reference(false);
             CHECK(test::gpu_draw_active());
@@ -880,6 +918,7 @@ void test_timestamp_recording(test::GlContext& context, std::string& error) {
     gl::glBindFramebuffer(gl::GL_FRAMEBUFFER, timing_frame.id());
     gl::glViewport(0, 0, 128, 128);
 
+    // Record eight frames.
     for (unsigned i = 0; i < 8; ++i) {
         stats::begin_frame(stats::FrameKind::Tick, i);
         {
@@ -892,6 +931,7 @@ void test_timestamp_recording(test::GlContext& context, std::string& error) {
         {
             const stats::Scope work("timestamp work", stats::kGpu);
 
+            // Clear 64 times.
             for (unsigned clear = 0; clear < 64; ++clear) {
                 gl::glClearColor(float(clear & 1), 0, 0, 1);
                 gl::glClear(gl::GL_COLOR_BUFFER_BIT);
@@ -912,6 +952,7 @@ void test_timestamp_recording(test::GlContext& context, std::string& error) {
 
     CHECK(measured && measured->pending_gpu == 0 && measured->gpu_ms() >= 0);
 
+    // Measured runs check the timers.
     if (measured) {
         // Finish drains work before the next CPU frame begins, so the
         // non-overlapping GPU intervals fit inside that CPU interval.
@@ -938,11 +979,13 @@ int main(int argc, char** argv) try {
     openrac::test::GlContext context;
     std::string error;
 
+    // Skip without a context.
     if (!context.open(error)) {
         std::printf("SKIP: %s\n", error.c_str());
         return openrac::test::kSkip;
     }
 #if defined(OPENRAC_VULKAN)
+    // Vulkan builds quality programs on demand.
     if (openrac::gl::is_vulkan()) {
         lazy_quality_programs();
         CHECK(openrac::vkgl::submission_counters().test_program_reuses == 0);
@@ -975,16 +1018,19 @@ int main(int argc, char** argv) try {
     optimized_paths(4);
     timing.lap("optimized paths");
 #if defined(OPENRAC_VULKAN)
+    // Vulkan checks program reuse.
     if (openrac::gl::is_vulkan()) {
         const auto reuses = openrac::vkgl::submission_counters().test_program_reuses;
         CHECK(fresh_programs ? reuses == 0 : reuses > 0);
         openrac::vkgl::test_reuse_programs(false);
     }
 #endif
+    // Record timestamps when GPU timers exist.
     if (openrac::stats::gpu_timers()) {
         test_timestamp_recording(context, error);
     }
 #if defined(OPENRAC_VULKAN)
+    // Vulkan must report no validation errors.
     if (gl::is_vulkan()) {
         CHECK(vkgl::submission_counters().validation_errors == 0);
     }

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
 // Production fur-light responses under known directions, visibility, attenuation and HDR irradiance.
+
 #include <bit>
 #include <cmath>
 #include <cstdio>
@@ -138,6 +140,7 @@ void test_response(const std::vector<std::uint8_t>& pixels) {
         return value_at(pixels, x);
     };
 
+    // Every value is finite and positive.
     for (unsigned x = 0; x < 32; ++x) {
         CHECK(std::isfinite(at(x)) && at(x) >= 0);
     }
@@ -217,6 +220,7 @@ int test_gpu() {
     test::GlContext context;
     std::string error;
 
+    // Skip without Vulkan enhanced rendering.
     if (!context.open(error) || !is_vulkan() || !enhanced_rendering_available()) {
         return test::kSkip;
     }
@@ -235,12 +239,14 @@ void main(){vec2 p=vec2(float((gl_VertexID<<1)&2),float(gl_VertexID&2));gl_Posit
         error
     );
 
+    // Report a failed build.
     if (!built) {
         std::printf("%s\n", error.c_str());
     }
 
     CHECK(built);
 
+    // Stop after a failed build.
     if (!built) {
         return test::result();
     }
@@ -272,6 +278,7 @@ void main(){vec2 p=vec2(float((gl_VertexID<<1)&2),float(gl_VertexID&2));gl_Posit
 }  // namespace
 
 int main() {
+    // Report any exception.
     try {
         return test_gpu();
     } catch (const std::exception& error) {

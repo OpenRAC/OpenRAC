@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Weighted launcher progress, per-level native transcripts and a recoverable complete-run summary.
+
 #include <algorithm>
 #include <format>
 #include <sstream>

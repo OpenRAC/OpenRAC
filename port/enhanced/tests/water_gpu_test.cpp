@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
+// Tests the water simulation's GPU passes against a host reference.
+
 #include <algorithm>
 #include <array>
 #include <bit>
@@ -57,11 +60,13 @@ int main() {
     test::GlContext context;
     std::string error;
 
+    // Skip without a context.
     if (!context.open(error)) {
         std::printf("SKIP %s\n", error.c_str());
         return test::kSkip;
     }
 
+    // Skip without Vulkan enhanced rendering.
     if (!is_vulkan() || !enhanced_rendering_available()) {
         return test::kSkip;
     }
@@ -69,6 +74,7 @@ int main() {
     renderer::Shader compute, read;
     bool built = compute.build_compute("water fixture", lighting::shaders::water_comp, error);
 
+    // Report a failed build.
     if (!built) {
         std::printf("%s\n", error.c_str());
     }
@@ -90,8 +96,11 @@ result=vec4(bits&255u,(bits>>8)&255u,(bits>>16)&255u,bits>>24)/255.;})";
         {{0, 0, 0, 1}, {1, 0, 0, width}, {0, 1, 0, width}, {0, 0, 1, 0}, {0, 0, .5f, 0}}
     };
 
+    // Mark the inner cells as water.
     for (unsigned y = 1; y < width - 1; ++y) {
+        // Each column.
         for (unsigned x = 1; x < width - 1; ++x) {
+            // Cells at x = 9 below y = 11 are a bank.
             if (x == 9 && y < 11) {
                 continue;  // Interior bank, including a corner and an opening.
             }
@@ -100,9 +109,11 @@ result=vec4(bits&255u,(bits>>8)&255u,(bits>>16)&255u,bits>>24)/255.;})";
         }
     }
 
+    // Set each cell's state.
     for (unsigned i = 0; i < count; ++i) {
         hydraulics[i] = {.75f + .15f * float(i % width) / float(width), .35f, 0, 0};
 
+        // Water cells get their momentum.
         if (coast[i][0] > .5f) {
             cpu[i][1] = hydraulics[i][0] * hydraulics[i][1];
         }
@@ -115,6 +126,7 @@ result=vec4(bits&255u,(bits>>8)&255u,(bits>>16)&255u,bits>>24)/255.;})";
     glGenBuffers(5, buffers.data());
     const std::array<std::span<const Cell>, 5> initial{cpu, zero, coast, bodies, hydraulics};
 
+    // Upload each buffer.
     for (unsigned i = 0; i < 5; ++i) {
         glBindBuffer(GL_SHADER_STORAGE_BUFFER, buffers[i]);
         glBufferData(
@@ -176,14 +188,17 @@ result=vec4(bits&255u,(bits>>8)&255u,(bits>>16)&255u,bits>>24)/255.;})";
         double speed = std::max(std::abs(va) + std::sqrt(g * ha), std::abs(vb) + std::sqrt(g * hb));
         State result{};
 
+        // Each component of the flux.
         for (unsigned j = 0; j < 3; ++j) {
             double fa = j == 0 ? ha * va : qa[j] * va, fb = j == 0 ? hb * vb : qb[j] * vb;
 
+            // The pressure term on the flux axis.
             if (j == unsigned(axis + 1)) {
                 fa += sign * .5 * g * ha * ha;
                 fb += sign * .5 * g * hb * hb;
             }
 
+            // The plain flux without the improved scheme.
             if (!improved) {
                 result[j] = .5 * (fa + fb - speed * (qb[j] - qa[j]));
             } else {
@@ -196,6 +211,7 @@ result=vec4(bits&255u,(bits>>8)&255u,(bits>>16)&255u,bits>>24)/255.;})";
             }
         }
 
+        // The improved scheme adds the transverse term.
         if (improved) {
             const unsigned transverse = unsigned(2 - axis);
 
@@ -211,6 +227,7 @@ result=vec4(bits&255u,(bits>>8)&255u,(bits>>16)&255u,bits>>24)/255.;})";
     double mass = 0;
     std::vector<unsigned char> pixels(count * 4);
 
+    // Plain and improved.
     for (int mode = 0; mode < 2; ++mode) {
         improved = mode != 0;
         cpu = initial_cpu;
@@ -238,21 +255,25 @@ result=vec4(bits&255u,(bits>>8)&255u,(bits>>16)&255u,bits>>24)/255.;})";
             int lx = x - (axis == 0), ly = y - (axis == 1), rx = x + (axis == 0),
                 ry = y + (axis == 1);
 
+            // Neighbours in the water get a limited slope.
             if (lx >= 0 && ly >= 0 && rx < int(width) && ry < int(width)
                 && coast[unsigned(ly) * width + unsigned(lx)][0] > .5f
                 && coast[unsigned(ry) * width + unsigned(rx)][0] > .5f) {
                 const auto left = primitive(unsigned(ly) * width + unsigned(lx));
                 const auto right = primitive(unsigned(ry) * width + unsigned(rx));
 
+                // Each component.
                 for (unsigned c = 0; c < 3; ++c) {
                     double a = value[c] - left[c], b = right[c] - value[c];
 
+                    // Same-sign differences give the smaller slope.
                     if (a * b > 0) {
                         slope[c] = std::copysign(std::min(std::abs(a), std::abs(b)), a);
                     }
                 }
             }
 
+            // Move to the face.
             for (unsigned c = 0; c < 3; ++c) {
                 value[c] += .5 * sign * slope[c];
             }
@@ -267,13 +288,17 @@ result=vec4(bits&255u,(bits>>8)&255u,(bits>>16)&255u,bits>>24)/255.;})";
         };
         constexpr unsigned substeps = 240;
 
+        // Run each substep.
         for (unsigned step = 0; step < substeps; ++step) {
+            // Each row.
             for (unsigned y = 0; y < width; ++y) {
+                // Each cell.
                 for (unsigned x = 0; x < width; ++x) {
                     unsigned at = y * width + x;
 
                     next[at] = {};
 
+                    // Bank cells are skipped.
                     if (coast[at][0] < .5f) {
                         continue;
                     }
@@ -283,7 +308,9 @@ result=vec4(bits&255u,(bits>>8)&255u,(bits>>16)&255u,bits>>24)/255.;})";
                     State centre{bed[0] + cpu[at][0], cpu[at][1], cpu[at][2]}, q = centre,
                                                                                r = reference(bed);
 
+                    // Each axis.
                     for (int axis = 0; axis < 2; ++axis) {
+                        // Both directions.
                         for (int sign : {-1, 1}) {
                             int nx = int(x) + (axis == 0 ? sign : 0),
                                 ny = int(y) + (axis == 1 ? sign : 0);
@@ -291,6 +318,7 @@ result=vec4(bits&255u,(bits>>8)&255u,(bits>>16)&255u,bits>>24)/255.;})";
                             State neighbour = face, s = r;
                             double depth = bed[0];
 
+                            // Water neighbours add their flux.
                             if (nx >= 0 && ny >= 0 && nx < int(width) && ny < int(width)
                                 && coast[unsigned(ny) * width + unsigned(nx)][0] > .5f) {
                                 unsigned index = unsigned(ny) * width + unsigned(nx);
@@ -311,6 +339,7 @@ result=vec4(bits&255u,(bits>>8)&255u,(bits>>16)&255u,bits>>24)/255.;})";
                             auto f = flux(face, neighbour, bed[0], depth, axis, sign),
                                  base = flux(r, s, bed[0], depth, axis, sign);
 
+                            // Update each component.
                             for (unsigned j = 0; j < 3; ++j) {
                                 q[j] -= (f[j] - base[j]) / 60.;  // dt/dx=(1/120)/.5
                             }
@@ -319,6 +348,7 @@ result=vec4(bits&255u,(bits>>8)&255u,(bits>>16)&255u,bits>>24)/255.;})";
 
                     q[0] = std::clamp(q[0], .02, 4.);
 
+                    // The first step adds the source.
                     if (step == 0) {
                         double rx = (double(x) + .5) * .5 - 2.25, ry = (double(y) + .5) * .5 - 2.75;
                         double t = std::clamp(rx / .5, 0., 1.);
@@ -332,6 +362,7 @@ result=vec4(bits&255u,(bits>>8)&255u,(bits>>16)&255u,bits>>24)/255.;})";
 
                     double damping = std::exp(-.35 / 120.);
 
+                    // Each axis.
                     for (unsigned axis = 0; axis < 2; ++axis) {
                         q[axis + 1] =
                             q[0] * bed[axis + 1] + (q[axis + 1] - q[0] * bed[axis + 1]) * damping;
@@ -379,11 +410,13 @@ result=vec4(bits&255u,(bits>>8)&255u,(bits>>16)&255u,bits>>24)/255.;})";
         max_error = 0;
         mass = 0;
 
+        // Read each channel.
         for (int channel = 0; channel < 3; ++channel) {
             glUniform1i(read.uniform("channel"), channel);
             openrac::test::graph_draw(glDrawArrays, GL_TRIANGLES, 0, 3);
             glReadPixels(0, 0, width, width, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
 
+            // Each cell.
             for (unsigned i = 0; i < count; ++i) {
                 unsigned at = i * 4;
 
@@ -399,6 +432,7 @@ result=vec4(bits&255u,(bits>>8)&255u,(bits>>16)&255u,bits>>24)/255.;})";
                 CHECK(std::isfinite(gpu));
                 max_error = std::max(max_error, std::abs(gpu - expected));
 
+                // Sum the mass.
                 if (channel == 0) {
                     mass += gpu;
                     CHECK(hydraulics[i][0] + gpu > .02f);
@@ -473,6 +507,7 @@ result=vec4(bits&255u,(bits>>8)&255u,(bits>>16)&255u,bits>>24)/255.;})";
 
     glUniform4fv(displaced.uniform("water_atlas[0]"), 64, atlas[0].data());
 
+    // Run each mode.
     for (int mode : {0, 1, 2, 3, 4, 5, 6, 7}) {
         auto authored_body = bodies;
 
@@ -553,9 +588,11 @@ void main(){
     glUniform4fv(floating.uniform("water_atlas[0]"), 64, atlas[0].data());
     glUniform1f(floating.uniform("water_time"), .43f);
 
+    // Run each scenario.
     for (int scenario = 0; scenario < 7; ++scenario) {
         // Real water grids have origin Z=0 even when the surface is high above it.
         if (scenario == 5) {
+            // Set each cell's height.
             for (auto& cell : wet_coast) {
                 cell[3] = 39.f;
             }
@@ -575,7 +612,9 @@ void main(){
             );
         }
 
+        // Scenario 6 dries the coast.
         if (scenario == 6) {
+            // Each cell.
             for (auto& cell : wet_coast) {
                 cell[0] = 0;
                 cell[3] = 0;
@@ -607,6 +646,7 @@ void main(){
                             : .2f
         );
 
+        // Check each attachment channel.
         for (int channel = 0; channel < 8; ++channel) {
             glUniform1i(floating.uniform("attachment_check"), channel);
             openrac::test::graph_draw(glDrawArrays, GL_TRIANGLES, 0, 3);
@@ -618,17 +658,20 @@ void main(){
             CHECK(std::isfinite(actual));
             const bool active = scenario == 0 || scenario == 5;
 
+            // Channel 7 moves when active.
             if (channel == 7 && active) {
                 CHECK(actual > 1e-5f);
                 continue;
             }
 
+            // Inactive slope channels are skipped.
             if (channel == 3 && !active) {
                 continue;  // Disabled/dry attachments keep identity rather than the sampled slope.
             }
 
             float expected = 0;
 
+            // Channel 0 follows the wave phase when active.
             if (channel == 0 && active) {
                 const double phase =
                     (6.28318531 / 2.75) * 2.75 * (.87 + .49) / std::hypot(.87, .49) - .43 * 1.4;
@@ -650,6 +693,7 @@ vec4 water_float_target(vec3 anchor,out bool matched) { matched=true; return tar
 )");
         CHECK(momentum.build_compute("attachment momentum regression", kernel, error));
 
+        // Report a failed build.
         if (!momentum.id()) {
             std::printf("%s\n", error.c_str());
             return test::result();
@@ -674,6 +718,7 @@ void main() {
         glGenTextures(2, views);
         const std::array<Cell, 2> initial_pose{Cell{2, 3, .2f, 1}, Cell{0, 0, 1, .2f}};
 
+        // Upload both state buffers.
         for (unsigned i = 0; i < 2; ++i) {
             glBindBuffer(GL_SHADER_STORAGE_BUFFER, state[i]);
             glBufferData(
@@ -701,6 +746,7 @@ void main() {
             glUniform1i(pose_read.uniform("pose_values"), 23);
             Cell result{};
 
+            // Read each component.
             for (int c = 0; c < 4; ++c) {
                 glUniform1i(pose_read.uniform("component"), c);
                 openrac::test::graph_draw(glDrawArrays, GL_TRIANGLES, 0, 3);
@@ -744,12 +790,14 @@ void main() {
     openrac::test::graph_draw(glDrawArrays, GL_TRIANGLES, 0, 3);
     glReadPixels(0, 0, width, width, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
 
+    // Every byte is zero.
     for (auto byte : pixels) {
         CHECK(byte == 0);
     }
 
     current = 1 - current;
 
+    // Run 60 steps.
     for (unsigned step = 0; step < 60; ++step) {
         compute.use();
         glUniform1i(compute.uniform("reset_waves"), 0);
@@ -768,6 +816,7 @@ void main() {
     openrac::test::graph_draw(glDrawArrays, GL_TRIANGLES, 0, 3);
     glReadPixels(0, 0, width, width, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
 
+    // Every byte is zero.
     for (auto byte : pixels) {
         CHECK(byte == 0);
     }
@@ -786,6 +835,7 @@ void main() {
     );
     glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 6, buffers[4]);
 
+    // Run 61 steps.
     for (unsigned step = 0; step < 61; ++step) {
         compute.use();
         glUniform1i(compute.uniform("reset_waves"), step == 0 ? 1 : 0);
@@ -803,6 +853,7 @@ void main() {
     openrac::test::graph_draw(glDrawArrays, GL_TRIANGLES, 0, 3);
     glReadPixels(0, 0, width, width, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
 
+    // Every byte is zero.
     for (auto byte : pixels) {
         CHECK(byte == 0);
     }
@@ -810,9 +861,11 @@ void main() {
     // An open reservoir/sponge removes disturbances rather than reflecting them indefinitely.
     unsigned wet_count = 0;
 
+    // Reset each cell.
     for (unsigned i = 0; i < count; ++i) {
         cpu[i] = {};
 
+        // Water cells get their flag.
         if (coast[i][0] > .5f) {
             coast[i][2] = 1;
             cpu[i][0] = .1f;
@@ -833,6 +886,7 @@ void main() {
     );
     glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 2, buffers[2]);
 
+    // Run 60 steps.
     for (unsigned step = 0; step < 60; ++step) {
         compute.use();
         glUniform1i(compute.uniform("reset_waves"), 0);
@@ -851,6 +905,7 @@ void main() {
     glReadPixels(0, 0, width, width, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
     double remaining_mass = 0;
 
+    // Check each cell.
     for (unsigned i = 0; i < count; ++i) {
         unsigned at = i * 4;
 
@@ -880,6 +935,7 @@ void main() {
         GL_DYNAMIC_DRAW
     );
 
+    // Run each scenario.
     for (int scenario = 0; scenario < 7; ++scenario) {
         compute.use();
         glUniform1i(compute.uniform("reset_waves"), 1);
@@ -922,11 +978,13 @@ void main() {
         read.use();
         double sum_x = 0, max_speed = 0;
 
+        // Read each channel.
         for (int channel = 0; channel < 3; ++channel) {
             glUniform1i(read.uniform("channel"), channel);
             openrac::test::graph_draw(glDrawArrays, GL_TRIANGLES, 0, 3);
             glReadPixels(0, 0, width, width, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
 
+            // Each cell.
             for (unsigned cell = 0; cell < count; ++cell) {
                 const unsigned at = cell * 4;
 
@@ -937,30 +995,36 @@ void main() {
 
                 CHECK(std::isfinite(value));
 
+                // Height and bank cells are zero.
                 if (channel == 0 || coast[cell][0] < .5f) {
                     CHECK(std::abs(value) < 1e-5);
                 } else {
                     max_speed = std::max(max_speed, double(std::abs(value)));
                 }
 
+                // Sum the X momentum.
                 if (channel == 1) {
                     sum_x += value;
                 }
             }
         }
 
+        // Scenario 0 flows right.
         if (scenario == 0) {
             CHECK(sum_x > .1);
         }
 
+        // Scenario 1 flows left.
         if (scenario == 1) {
             CHECK(sum_x < -.1);
         }
 
+        // Scenarios 2 and 3 stay still.
         if (scenario == 2 || scenario == 3) {
             CHECK(max_speed < 1e-6);
         }
 
+        // Scenario 4 moves.
         if (scenario == 4) {
             CHECK(max_speed > .01);
         }
@@ -970,6 +1034,7 @@ void main() {
     // than scroll according to wall-clock time or the authored flow direction.
     std::vector<Cell> flow_state(count);
 
+    // Set each cell's state.
     for (unsigned i = 0; i < count; ++i) {
         hydraulics[i] = {.75f, .4f, -.2f, 0};
         flow_state[i] =
@@ -1007,7 +1072,9 @@ void main() {
     openrac::test::graph_draw(glDrawArrays, GL_TRIANGLES, 0, 3);
     glReadPixels(0, 0, width, width, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
 
+    // Check the middle block.
     for (unsigned y = 3; y < 8; ++y) {
+        // Each column.
         for (unsigned x = 3; x < 8; ++x) {
             const unsigned at = (y * width + x) * 4;
 
@@ -1029,6 +1096,7 @@ void main() {
     // Controlled decay comparisons demonstrate the reduction in numerical
     // diffusion: a gravity pulse and a smooth rotating velocity field.
     for (unsigned y = 0; y < width; ++y) {
+        // Each cell of the row.
         for (unsigned x = 0; x < width; ++x) {
             unsigned i = y * width + x;
 
@@ -1052,18 +1120,23 @@ void main() {
         GL_DYNAMIC_DRAW
     );
 
+    // Run both experiments.
     for (int experiment = 0; experiment < 2; ++experiment) {
         std::array<double, 2> energy{}, enstrophy{};
 
+        // Plain and improved.
         for (int mode = 0; mode < 2; ++mode) {
             double initial_mass = 0, initial_energy = 0;
 
+            // Each row.
             for (unsigned y = 0; y < width; ++y) {
+                // Each cell.
                 for (unsigned x = 0; x < width; ++x) {
                     unsigned i = y * width + x;
 
                     flow_state[i] = {};
 
+                    // Bank cells are skipped.
                     if (coast[i][0] < .5f) {
                         continue;
                     }
@@ -1071,6 +1144,7 @@ void main() {
                     const double rx = (double(x) + .5) * .5 - 4, ry = (double(y) + .5) * .5 - 4;
                     double weight = std::exp(-(rx * rx + ry * ry));
 
+                    // Experiment 0 sets a flow.
                     if (experiment == 0) {
                         flow_state[i][0] = float(.05 * weight);
                     } else {
@@ -1096,6 +1170,7 @@ void main() {
             compute.use();
             glUniform1i(compute.uniform("transport_reference"), mode == 0 ? 1 : 0);
 
+            // Run 120 steps.
             for (unsigned step = 0; step < 120; ++step) {
                 glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 0, buffers[current]);
                 glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 1, buffers[1 - current]);
@@ -1110,11 +1185,13 @@ void main() {
 
             read.use();
 
+            // Read each channel.
             for (int c = 0; c < 3; ++c) {
                 glUniform1i(read.uniform("channel"), c);
                 openrac::test::graph_draw(glDrawArrays, GL_TRIANGLES, 0, 3);
                 glReadPixels(0, 0, width, width, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
 
+                // Each cell.
                 for (unsigned i = 0; i < count; ++i) {
                     unsigned at = i * 4;
 
@@ -1128,6 +1205,7 @@ void main() {
 
             double final_mass = 0;
 
+            // Check each cell and sum its mass and energy.
             for (unsigned i = 0; i < count; ++i) {
                 const auto& q = measured[i];
 
@@ -1137,7 +1215,9 @@ void main() {
                 energy[unsigned(mode)] += 9.81 * q[0] * q[0] + .75 * (q[1] * q[1] + q[2] * q[2]);
             }
 
+            // Sum the inner vorticity.
             for (unsigned y = 2; y < width - 2; ++y) {
+                // Each column.
                 for (unsigned x = 2; x < width - 2; ++x) {
                     const unsigned i = y * width + x;
 
@@ -1161,6 +1241,7 @@ void main() {
         );
         CHECK(energy[1] > energy[0] * 1.08);
 
+        // The improved scheme keeps more enstrophy.
         if (experiment == 1) {
             CHECK(enstrophy[1] > enstrophy[0] * 1.2);
         }

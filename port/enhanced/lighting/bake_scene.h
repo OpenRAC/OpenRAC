@@ -2,19 +2,21 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Embree acceleration shared by the offline level bake.
+
 #pragma once
 #include "enhanced/lighting/bake.h"
 
 #include <embree4/rtcore.h>
 
 namespace openrac::lighting::bake_detail {
+// How to build a bake scene.
 struct SceneOptions {
-    std::uint32_t threads = 0;
-    BakeThreadPool* pool = nullptr;
-    EmissionAverageCache* emission_cache = nullptr;
-    bool prepare_emission_averages = true;
-    bool prepare_nearby_mesh_lights = false;
-    bool high_build_quality = false;
+    std::uint32_t threads = 0;                       // Build threads; 0 for every CPU thread.
+    BakeThreadPool* pool = nullptr;                  // Borrowed worker pool, or null.
+    EmissionAverageCache* emission_cache = nullptr;  // Borrowed emission cache, or null.
+    bool prepare_emission_averages = true;           // True to average textured emission now.
+    bool prepare_nearby_mesh_lights = false;         // True to bin mesh lights by position.
+    bool high_build_quality = false;                 // True for the slower, better Embree build.
 };
 
 // Build identical query intervals for closest-hit and occlusion traversal.
@@ -53,20 +55,24 @@ struct Scene {
     std::vector<Emitter> emitters;  // Stable source order for deterministic sampling.
     double emission_weight = 0;     // Total weight of the emitter distribution.
 
+    // A grid cell of mesh emitters, for picking nearby lights.
     struct EmitterCell {
+        // One emitter in the cell.
         struct Entry {
-            std::size_t emitter;
-            double cumulative;
+            std::size_t emitter;  // Index into `emitters`.
+            double cumulative;    // Running weight in the cell.
         };
 
+        // Cell coordinates.
         std::array<int, 3> key;
-        Float3 center;
-        std::vector<Entry> entries;
+        Float3 center;               // Cell centre.
+        std::vector<Entry> entries;  // Its emitters.
     };
 
-    std::vector<EmitterCell> emitter_cells;
-    std::vector<std::size_t> cell_by_mesh_emitter;
-    double mesh_emission_weight = 0;
+    std::vector<EmitterCell> emitter_cells;         // Every cell.
+    std::vector<std::size_t> cell_by_mesh_emitter;  // Cell of each mesh emitter.
+    double mesh_emission_weight = 0;                // Total weight of the mesh emitters.
+    // Bins the mesh emitters into `emitter_cells`.
     void prepare_emitter_cells();
     // Separate geometry keeps opaque hits out of the alpha callback.
     // Transport resolves local primitive IDs only when it needs material data.

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
 // Reconnect sampled floor fragments before geometry-based reflection room segmentation.
+
 #include <map>
 
 #include "enhanced/lighting/bake_math.h"
@@ -23,6 +25,7 @@ struct Group {
 };
 
 unsigned root(std::vector<Group>& groups, unsigned id) {
+    // Find the root, halving the path.
     while (groups[id].parent != id) {
         groups[id].parent = groups[groups[id].parent].parent;
         id = groups[id].parent;
@@ -33,6 +36,7 @@ unsigned root(std::vector<Group>& groups, unsigned id) {
 
 // An unlabelled patch can inherit a mood, but cannot form a chain between conflicting labels.
 bool compatible(const Group& a, const Group& b, const EnvironmentBakeSettings& options) {
+    // Groups with different known labels are not compatible.
     if (!a.labels || !b.labels
         || (!a.labels->empty() && !b.labels->empty() && *a.labels != *b.labels)) {
         return false;
@@ -44,6 +48,7 @@ bool compatible(const Group& a, const Group& b, const EnvironmentBakeSettings& o
 }
 
 void join(std::vector<Group>& groups, unsigned a, unsigned b) {
+    // The lower index is the root.
     if (a > b) {
         std::swap(a, b);
     }
@@ -52,6 +57,7 @@ void join(std::vector<Group>& groups, unsigned a, unsigned b) {
     groups[a].count += groups[b].count;
     groups[a].light = add(groups[a].light, groups[b].light);
 
+    // An unlabelled root takes the other's labels.
     if (groups[a].labels->empty()) {
         groups[a].labels = groups[b].labels;
     }
@@ -73,6 +79,7 @@ bool supported_connection(
     const float horizontal = delta[0] * delta[0] + delta[1] * delta[1];
     const float gap = preserve_doorways ? kGap : kPhysicalGap;
 
+    // Too close, too far, or more than two units of height is no connection.
     if (horizontal < .01f || horizontal > gap * gap || std::abs(delta[2]) > 2) {
         return false;
     }
@@ -81,18 +88,22 @@ bool supported_connection(
                                ? room_path_clear(scene, a.position, b.position, settings)
                                : !room_floor_path(scene, a.position, b.position, settings).empty();
 
+    // Without support there is no connection.
     if (!supported) {
         return false;
     }
 
+    // Wide floors keep their doorways.
     if (preserve_doorways && std::min(a.clearance, b.clearance) >= kCoreClearance) {
         const unsigned steps = std::max(2u, unsigned(std::ceil(std::sqrt(horizontal) / .75f)));
 
+        // Check points along the way.
         for (unsigned i = 1; i < steps; ++i) {
             auto p = add(a.position, mul(delta, float(i) / float(steps)));
 
             p[2] += 1.25f;
 
+            // A narrow point is a doorway.
             if (room_wall_distance(scene, p).distance < kCoreClearance) {
                 return false;
             }
@@ -114,6 +125,7 @@ struct Connections {
     std::vector<unsigned> ids;
 
     void connect(unsigned a, unsigned b) {
+        // Swimming floors do not join this way.
         if (samples[a].swimming_surface || samples[b].swimming_surface) {
             return;  // Swimming connections are explicit; a solid-floor query must never sink the waterline.
         }
@@ -125,11 +137,13 @@ struct Connections {
             return;
         }
 
+        // Different submerged pools do not join.
         if (samples[a].underwater && samples[a].water_height && samples[b].water_height
             && std::abs(*samples[a].water_height - *samples[b].water_height) > .25f) {
             return;  // Separate submerged pools must not connect through an intervening dry passage.
         }
 
+        // Floors already joined are skipped.
         if (ids[a] == ids[b]) {
             return;
         }
@@ -141,16 +155,19 @@ struct Connections {
             return;
         }
 
+        // Incompatible groups or unsupported links are skipped.
         if ((ga != gb && !compatible(groups[ga], groups[gb], options))
             || !supported_connection(scene, floors[a], floors[b], settings, preserve_doorways)) {
             return;
         }
 
+        // Join different groups.
         if (ga != gb) {
             join(groups, ga, gb);
             ++report.merged_floor_components;
         }
 
+        // Add the edge once.
         if (std::find(samples[a].neighbours.begin(), samples[a].neighbours.end(), b)
             == samples[a].neighbours.end()) {
             samples[a].neighbours.push_back(b);
@@ -170,6 +187,7 @@ void connect_environment_floor_fragments(
     EnvironmentPlacementReport& report,
     bool preserve_doorways
 ) {
+    // Samples and floors must match.
     if (samples.size() != floors.size()) {
         throw std::runtime_error("reflection floor grouping needs matching samples and floors");
     }
@@ -179,11 +197,13 @@ void connect_environment_floor_fragments(
     };
     std::map<unsigned, unsigned> components;
 
+    // Make a group per source.
     for (unsigned a = 0; a < samples.size(); ++a) {
         const auto [entry, fresh] =
             components.emplace(samples[a].region, unsigned(context.groups.size()));
         const auto id = entry->second;
 
+        // New groups take the sample's labels.
         if (fresh) {
             context.groups.push_back({id, 0, {}, samples[a].lighting_labels});
         }
@@ -197,15 +217,21 @@ void connect_environment_floor_fragments(
 
     std::map<Cell, std::vector<unsigned>> bins;
 
+    // Connect each floor to nearby floors.
     for (unsigned a = 0; a < samples.size(); ++a) {
         const auto cell = bin(floors[a].position, preserve_doorways ? kGap : kPhysicalGap);
 
+        // Each bin on Z.
         for (int z = -1; z <= 1; ++z) {
+            // On Y.
             for (int y = -1; y <= 1; ++y) {
+                // On X.
                 for (int x = -1; x <= 1; ++x) {
                     const auto found = bins.find({cell[0] + x, cell[1] + y, cell[2] + z});
 
+                    // Floors in the bin.
                     if (found != bins.end()) {
+                        // Each floor.
                         for (auto b : found->second) {
                             context.connect(a, b);
                         }
@@ -217,6 +243,7 @@ void connect_environment_floor_fragments(
         bins[cell].push_back(a);
     }
 
+    // Record each floor's region.
     for (unsigned a = 0; a < samples.size(); ++a) {
         samples[a].region = root(context.groups, context.ids[a]);
         samples[a].lighting_labels = context.groups[samples[a].region].labels;

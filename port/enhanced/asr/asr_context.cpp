@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Arm ASR context creation and dispatch over renderer-owned Vulkan images.
+
 #include "enhanced/asr/asr_context.h"
 
 #include <algorithm>
@@ -23,6 +24,7 @@ namespace openrac::enhanced::asr_detail {
 namespace {
 // The library's names for the formats the temporal module allocates; others are rejected.
 arm::FfxmSurfaceFormat surface_format(VkFormat format) {
+    // Map each Vulkan format the temporal module allocates to the library's name.
     switch (format) {
         case VK_FORMAT_R32G32B32A32_SFLOAT:
             return arm::FFXM_SURFACE_FORMAT_R32G32B32A32_FLOAT;
@@ -74,6 +76,7 @@ arm::FfxmResource resource(const vkgl::NativeImage& image, bool write) {
 }  // namespace
 
 bool preferred() {
+    // OPENRAC_TEMPORAL_UPSCALER chooses the upscaler when it is set.
     if (const auto chosen = env::value(env::Var::TemporalUpscaler)) {
         return *chosen == "asr";
     }
@@ -99,10 +102,12 @@ std::string_view quality_name() {
 }
 
 arm::FfxmFsr2ShaderQualityMode shader_quality(std::string_view name) {
+    // Balanced and performance are named; any other name is quality.
     if (name == "balanced") {
         return arm::FFXM_FSR2_SHADER_QUALITY_MODE_BALANCED;
     }
 
+    // The performance mode trades quality for speed.
     if (name == "performance") {
         return arm::FFXM_FSR2_SHADER_QUALITY_MODE_PERFORMANCE;
     }
@@ -149,6 +154,7 @@ struct AsrContext::State {
         result = arm::ffxmFsr2ContextCreate(&context, &description);
         live = result == arm::FFXM_OK;
 
+        // A failed creation leaves the context unused and reports the library's code.
         if (!live) {
             error = "cannot create Arm ASR context: " + std::to_string(result);
         }
@@ -169,6 +175,7 @@ struct AsrContext::State {
 
         // Unknown formats would be bound with wrong views rather than rejected by the library.
         for (const auto& image : images) {
+            // Reject an unknown format before the library binds it with a wrong view.
             if (surface_format(image.format) == arm::FFXM_SURFACE_FORMAT_UNKNOWN) {
                 return arm::FFXM_ERROR_INVALID_ARGUMENT;
             }
@@ -210,6 +217,7 @@ AsrContext::~AsrContext() {
 bool AsrContext::configure(
     std::array<int, 2> render_size, std::array<int, 2> display_size, std::string& error
 ) {
+    // The library needs a display at least as large as the render size.
     if (render_size[0] <= 0 || render_size[1] <= 0 || display_size[0] < render_size[0]
         || display_size[1] < render_size[1] || !supports(render_size)) {
         error = "invalid Arm ASR render or display dimensions";
@@ -229,6 +237,7 @@ bool AsrContext::configure(
 
     const std::string_view quality = quality_name();
 
+    // An unchanged configuration keeps the context and its history.
     if (m_state->live && m_state->render_size == render_size
         && m_state->display_size == display_size && m_state->quality == quality) {
         return true;
@@ -239,6 +248,7 @@ bool AsrContext::configure(
     m_state->display_size = display_size;
     m_state->quality = quality;
 
+    // A failed creation leaves no half-made context.
     if (!m_state->create(device, error)) {
         release();
         return false;
@@ -258,6 +268,7 @@ bool AsrContext::dispatch(
     const fsr3_detail::Dispatch& frame,
     std::string& error
 ) {
+    // Dispatch needs a configured context.
     if (!m_state->live) {
         error = "Arm ASR context is not configured";
         return false;
@@ -283,6 +294,7 @@ bool AsrContext::dispatch(
         vkgl::TemporalNativePipeline::GraphicsAndCompute
     );
 
+    // A failed recording reports the library's code.
     if (!recorded) {
         error = "cannot dispatch Arm ASR temporal upscaling: " + std::to_string(result);
     }

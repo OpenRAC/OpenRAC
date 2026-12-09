@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Cutout, sunlight and emitter occlusion regression fixtures.
+
 #include <algorithm>
 #include <cmath>
 #include <numbers>
@@ -27,6 +28,7 @@ void test_capped_first_hit_transport() {
 
     scene.environment = {1, .5f, .25f};
 
+    // Without and with bounces.
     for (const unsigned bounces : {0u, 2u}) {
         settings.bounces = bounces;
         scene.triangles.clear();
@@ -45,9 +47,11 @@ void test_capped_first_hit_transport() {
 
         scene.textures = {{1, 1, {255, 255, 255, 0}}};
 
+        // Add the floor.
         for (auto triangle : floor) {
             triangle.texture = 0;
 
+            // Lower it.
             for (auto& vertex : triangle.vertices) {
                 vertex[2] = -1;
             }
@@ -62,7 +66,9 @@ void test_capped_first_hit_transport() {
         // A near opaque hit must retain its distance through later GI bounces.
         scene.triangles = floor;
 
+        // Lower every triangle.
         for (auto& triangle : scene.triangles) {
+            // Each corner.
             for (auto& vertex : triangle.vertices) {
                 vertex[2] = -1;
             }
@@ -72,6 +78,7 @@ void test_capped_first_hit_transport() {
 
         CHECK(near.distance_moments != empty.distance_moments);
 
+        // Every distance is capped.
         for (const auto& moments : near.distance_moments) {
             CHECK(moments[0] <= grid.max_distance);
             CHECK(moments[1] <= grid.max_distance * grid.max_distance);
@@ -98,6 +105,7 @@ void test_alpha_visibility() {
     CHECK(blocked != clear);
     scene.textures.push_back({2, 1, {255, 0, 128, 255, 0, 128, 255, 255}});
 
+    // Texture every triangle.
     for (auto& triangle : scene.triangles) {
         triangle.texture = 0;
         triangle.uv = {{{-1.25f, 2.75f}, {3.5f, -.25f}, {.125f, 1.5f}}};
@@ -114,6 +122,7 @@ void test_alpha_visibility() {
 
     CHECK(encode_probes(bake_probes(grid, scene, settings)) == clear);
 
+    // Make every triangle opaque.
     for (auto& triangle : scene.triangles) {
         triangle.multipliers[0][3] = 1;
         triangle.multipliers[1][3] = 1;
@@ -132,7 +141,9 @@ void test_alpha_visibility() {
     scene.textures[0].rgba[3] = 0;
     scene.textures[0].rgba[7] = 255;
 
+    // Two texture coordinates.
     for (const float u : {-.75f, 1.75f}) {
+        // Each triangle.
         for (auto& triangle : scene.triangles) {
             triangle.uv = {{{u, -.5f}, {u, -.5f}, {u, -.5f}}};
         }
@@ -160,12 +171,14 @@ void test_fully_transparent_geometry() {
     CHECK(blocked != clear);
     scene.textures.push_back({1, 1, {255, 255, 255, 0}});
 
+    // Texture every triangle.
     for (auto& triangle : scene.triangles) {
         triangle.texture = 0;
     }
 
     CHECK(bake(scene) == clear);
 
+    // Set every cutoff to zero.
     for (auto& triangle : scene.triangles) {
         triangle.alpha_cutoff = 0;  // Alpha zero passes a zero cutoff.
     }
@@ -173,9 +186,11 @@ void test_fully_transparent_geometry() {
     CHECK(bake(scene) == blocked);
     scene.textures[0].rgba[3] = 255;
 
+    // Set every cutoff to half.
     for (auto& triangle : scene.triangles) {
         triangle.alpha_cutoff = .5f;
 
+        // Clear each alpha.
         for (auto& colour : triangle.multipliers) {
             colour[3] = 0;
         }
@@ -183,6 +198,7 @@ void test_fully_transparent_geometry() {
 
     CHECK(bake(scene) == clear);
 
+    // Remove every texture.
     for (auto& triangle : scene.triangles) {
         triangle.texture = -1;  // Untextured geometry is accepted independently of alpha.
     }
@@ -207,12 +223,15 @@ void test_layered_alpha_visibility() {
 
     layered.textures.push_back({1, 1, {255, 255, 255, 0}});
 
+    // Six layers.
     for (unsigned layer = 0; layer < 6; ++layer) {
         const float z = .2f + static_cast<float>(layer) * .25f;
 
+        // Each triangle of the layer.
         for (auto triangle : box({-10, -10, z}, {10, 10, z + .1f})) {
             triangle.texture = 0;
 
+            // Flip every other layer.
             if (layer % 2 == 0) {
                 std::swap(triangle.vertices[1], triangle.vertices[2]);
             }
@@ -248,6 +267,7 @@ void test_sun_visibility() {
     scene.suns = {{{0, 0, -1}, {1, .5f, .25f}, true}};
     scene.triangles = box({-100, -100, -1}, {100, 100, 0});
 
+    // Make every floor grey.
     for (auto& floor : scene.triangles) {
         floor.diffuse = {.5f, .5f, .5f};
     }
@@ -259,6 +279,7 @@ void test_sun_visibility() {
     }));
     scene.textures.push_back({1, 1, {255, 255, 255, 127}});
 
+    // Add a black roof.
     for (auto roof : box({-200, -200, 4}, {200, 200, 5})) {
         roof.diffuse = {};
         roof.texture = 0;
@@ -287,6 +308,7 @@ void test_emitter_visibility(bool area) {
 
     scene.environment = {};
 
+    // Area cases use a surface light.
     if (area) {
         // A small surface exercises sampled endpoints instead of a point light.
         BakeTriangle lamp{};
@@ -313,6 +335,7 @@ void test_emitter_visibility(bool area) {
 
     surface.texture = 0;
 
+    // Raise the blocker.
     for (auto& p : surface.vertices) {
         p[2] = 1;  // Move the blocker between the probe and light.
     }

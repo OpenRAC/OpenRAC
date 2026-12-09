@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // One fixed-order water graph: window/history preparation, alternating substeps, transfer and shader exports.
+
 #include <array>
 #include <exception>
 #include <stdexcept>
@@ -158,6 +159,7 @@ Result<void> declare_copy(vkgl::GraphExecution& execution, const Imports& import
         std::move(commands)
     );
 
+    // A failed pass is passed on.
     if (!added) {
         return added;
     }
@@ -205,6 +207,7 @@ Result<void> graph_simulation(
 
     const auto copied = declare_copy(execution, *imports);
 
+    // A failed copy is passed on.
     if (!copied) {
         return copied;
     }
@@ -265,6 +268,7 @@ Result<void> water_simulation_passes(
     // One game update has at most four caught-up ticks, with four existing substeps per tick.
     constexpr unsigned kMaxSubsteps = 16;
 
+    // The graph needs every buffer and at most 16 substeps.
     if (!record || resources.buffers.size() != kBufferCount
         || resources.bytes.size() != kBufferCount || !resources.side || plan.current > 1
         || !plan.substeps || plan.substeps > kMaxSubsteps) {

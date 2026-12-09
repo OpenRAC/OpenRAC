@@ -92,6 +92,7 @@ void attach_endpoint(const SeedContext& context, const Transition& transition, S
         // A bounded support penalty favours substantial floor patches for the diagnostic seed.
         const float score = distance + 2.0f / std::sqrt(static_cast<float>(count));
 
+        // Keep the best.
         if (score < best) {
             best = score;
             seed.cell = static_cast<int>(i);
@@ -103,6 +104,7 @@ void attach_endpoint(const SeedContext& context, const Transition& transition, S
 
 // Extends an authored doorway boundary vertically so room-air routes cannot bypass it above the player.
 bool crosses_air_boundary(std::span<const Transition> transitions, Point from, Point to) {
+    // Check each transition.
     for (const auto& transition : transitions) {
         const auto a = local(transition, from);
         const auto b = local(transition, to);
@@ -142,9 +144,11 @@ public:
 
     // Floods authored evidence, then attaches it to previously unlabelled floor components.
     void propagate() {
+        // Attach each cell's labels.
         for (const auto& cell : m_context.result.cells) {
             const auto& labels = m_context.result.regions[cell.component].labels;
 
+            // Each label.
             for (const unsigned label : labels) {
                 attach(cell.position, label);
             }
@@ -157,6 +161,7 @@ public:
     void propagate_sources() {
         auto& labels = m_context.result.source_labels;
 
+        // Each label.
         for (std::size_t index = 0; index < labels.size(); ++index) {
             auto& value = labels[index];
             const auto point = m_context.settings.lighting_sources[index].position;
@@ -177,6 +182,7 @@ public:
 
         overrides.resize(cells.size(), kUnreachedSourceCell);
 
+        // Each cell.
         for (std::size_t i = 0; i < cells.size(); ++i) {
             const auto body = add(cells[i].position, {0, 0, m_context.settings.height * .5f});
             const auto voxel = key(body);
@@ -200,10 +206,12 @@ private:
         flood();
         std::vector<bool> authored(m_context.result.regions.size());
 
+        // Mark the regions that have labels.
         for (unsigned region = 0; region < authored.size(); ++region) {
             authored[region] = !m_context.result.regions[region].labels.empty();
         }
 
+        // Each cell.
         for (const auto& cell : m_context.result.cells) {
             // Direct endpoint evidence has priority over any indirect route through the room.
             if (!authored[cell.component]) {
@@ -211,6 +219,7 @@ private:
             }
         }
 
+        // Sort each region's labels.
         for (auto& region : m_context.result.regions) {
             std::sort(region.labels.begin(), region.labels.end());
         }
@@ -223,6 +232,7 @@ private:
     Key key(Point point) const {
         Key result{};
 
+        // The cell index per axis.
         for (unsigned axis = 0; axis < 3; ++axis) {
             const double coordinate =
                 std::round(static_cast<double>(point[axis]) / m_context.settings.spacing);
@@ -243,6 +253,7 @@ private:
     Point position(Key index) const {
         Point result{};
 
+        // The position per axis.
         for (unsigned axis = 0; axis < 3; ++axis) {
             result[axis] = static_cast<float>(index[axis]) * m_context.settings.spacing;
         }
@@ -256,6 +267,7 @@ private:
         constexpr unsigned kWallDirections = 8;
         constexpr unsigned kRequiredWalls = 5;
 
+        // A point without a roof in reach is not enclosed.
         if (m_context.scene.hit(point, {0, 0, 1}, kRoomReach).hit.geomID
             == RTC_INVALID_GEOMETRY_ID) {
             return false;
@@ -263,6 +275,7 @@ private:
 
         unsigned walls = 0;
 
+        // Look for walls around it.
         for (unsigned ray = 0; ray < kWallDirections; ++ray) {
             const float angle =
                 static_cast<float>(ray) * 2 * std::numbers::pi_v<float> / kWallDirections;
@@ -278,10 +291,12 @@ private:
     LightingAirCell& cell(Key index) {
         const auto found = m_cells.find(index);
 
+        // Reuse a known cell.
         if (found != m_cells.end()) {
             return found->second;
         }
 
+        // Cells are capped.
         if (m_cells.size() >= m_context.settings.max_cells) {
             throw std::runtime_error("interior lighting air-grid budget exceeded");
         }
@@ -305,6 +320,7 @@ private:
     void label(Key index, unsigned value, unsigned distance) {
         auto& target = cell(index);
 
+        // Only enclosed cells that are not already nearer.
         if (!target.enclosed || distance > target.distance) {
             return;
         }
@@ -315,6 +331,7 @@ private:
             target.labels.clear();
         }
 
+        // Add the label once.
         if (std::find(target.labels.begin(), target.labels.end(), value) == target.labels.end()) {
             target.labels.push_back(value);
             m_pending.emplace(index, value);
@@ -326,6 +343,7 @@ private:
         const auto body = add(floor, {0, 0, m_context.settings.height * .5f});
         const auto index = key(body);
 
+        // Label the start cell when it is clear.
         if (clear(body, position(index))) {
             label(index, value, 0);
         }
@@ -352,11 +370,14 @@ private:
 
     // Expands six face neighbours, including vertical routes through stairways and floor openings.
     void flood() {
+        // Spread the labels.
         while (!m_pending.empty()) {
             const auto [index, value] = m_pending.front();
             m_pending.pop();
 
+            // Each axis.
             for (unsigned axis = 0; axis < 3; ++axis) {
+                // Both directions.
                 for (const int sign : {-1, 1}) {
                     visit_neighbour(index, value, axis, sign);
                 }
@@ -370,6 +391,7 @@ private:
         const auto index = key(body);
         const auto found = m_cells.find(index);
 
+        // Missing or blocked cells are skipped.
         if (found == m_cells.end() || !clear(body, position(index))) {
             return;
         }
@@ -383,12 +405,15 @@ private:
 
         auto& labels = m_context.result.regions[receiver.component].labels;
 
+        // Keep the nearest distance.
         if (found->second.distance < distance) {
             distance = found->second.distance;
             labels.clear();
         }
 
+        // Merge its labels.
         for (const unsigned value : found->second.labels) {
+            // Each once.
             if (std::find(labels.begin(), labels.end(), value) == labels.end()) {
                 labels.push_back(value);
             }
@@ -408,6 +433,7 @@ private:
 void propagate_lighting_labels(const SeedContext& context) {
     LightingAirGrid(context).propagate();
 
+    // Authored sources spread through the air grid.
     if (!context.result.source_labels.empty()) {
         LightingAirGrid(context).propagate_sources();
     }
@@ -430,11 +456,13 @@ void assign_transition_labels(
 
     // Each endpoint has separate authored evidence; agreeing entrances reuse the same label.
     for (const auto& transition : transitions) {
+        // Each side of the transition.
         for (unsigned side = 0; side < 2; ++side) {
             const auto key = std::tuple{transition.light[side], transition.ambient[side], 0u};
             const auto found = std::find(labels.begin(), labels.end(), key);
             const auto label = static_cast<unsigned>(found - labels.begin());
 
+            // Add new moods.
             if (found == labels.end()) {
                 labels.push_back(key);
             }
@@ -448,6 +476,7 @@ void assign_transition_labels(
         }
     }
 
+    // Each authored source.
     for (const auto& source : settings.lighting_sources) {
         const auto mood = std::tuple{source.light, source.ambient, source.frame};
         const auto found = std::find(labels.begin(), labels.end(), mood);

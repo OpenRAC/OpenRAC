@@ -13,6 +13,7 @@
 #include "renderer_shaders.h"
 
 namespace openrac::enhanced::recipe_sources {
+// Returns the GTAO evaluate and composite compute sources for the given scale and options.
 inline std::pair<std::string, std::string> gtao(
     int scale, bool normals, bool performance, bool hi_z
 ) {
@@ -37,6 +38,7 @@ inline std::pair<std::string, std::string> gtao(
     evaluate = renderer::shader_constants(std::move(evaluate), constants);
     composite = renderer::shader_constants(std::move(composite), constants);
 
+    // The performance variant takes fewer refinement steps.
     if (performance) {
         evaluate.insert(evaluate.find('\n') + 1, "#define GTAO_REFINEMENT_STEPS 3\n");
     }
@@ -44,6 +46,7 @@ inline std::pair<std::string, std::string> gtao(
     return {std::move(evaluate), std::move(composite)};
 }
 
+// Returns the early lighting compute source for `s` by `s` cells.
 inline std::string early_lighting(
     int s, bool fast, bool setup, const lighting::shader_sources::Options& options
 ) {
@@ -52,10 +55,12 @@ inline std::string early_lighting(
     source = lighting::shader_sources::probe_shader_source(std::move(source), options);
     source.insert(source.find('\n') + 1, lighting::shaders::cloud_shadows_glsl);
 
+    // Receiver setup is a variant of its own.
     if (setup) {
         source.insert(source.find('\n') + 1, "#define OPENRAC_PROBE_RECEIVER_SETUP 1\n");
     }
 
+    // The cheap shadow variant.
     if (fast) {
         source.insert(source.find('\n') + 1, "#define OPENRAC_CHEAP_SHADOWS 1\n");
     }
@@ -69,6 +74,7 @@ inline std::string early_lighting(
     return source;
 }
 
+// Returns the atmosphere compute source; `no_volumes` leaves out the local fog volumes.
 inline std::string atmosphere(bool no_volumes) {
     std::string source = "#version 430 core\n#define OPENRAC_PROBE_PIXEL ivec2(-1)\n"
                          + std::string(lighting::shaders::probes_glsl) + "\n"
@@ -76,6 +82,7 @@ inline std::string atmosphere(bool no_volumes) {
                          + std::string(lighting::shaders::atmosphere_lighting_glsl) + "\n"
                          + std::string(lighting::shaders::atmosphere_comp);
 
+    // Without fog volumes the volume loop is compiled out.
     if (no_volumes) {
         source.insert(source.find('\n') + 1, "#define OPENRAC_ATMOSPHERE_NO_VOLUMES 1\n");
         source = renderer::shader_constants(std::move(source), {{"atmosphere_volume_count", 0}});
@@ -84,6 +91,7 @@ inline std::string atmosphere(bool no_volumes) {
     return source;
 }
 
+// Returns the water float compute source.
 inline std::string water_float() {
     std::string source(lighting::shaders::water_float_comp);
 
@@ -96,6 +104,7 @@ inline std::string water_float() {
     return source;
 }
 
+// Returns the wetness compute source.
 inline std::string wetness() {
     std::string source(lighting::shaders::wetness_comp);
 
@@ -108,6 +117,7 @@ inline std::string wetness() {
     return source;
 }
 
+// Returns the water UV compute source.
 inline std::string water_uv() {
     std::string source(lighting::shaders::water_uv_comp);
 
@@ -115,6 +125,7 @@ inline std::string water_uv() {
     return source;
 }
 
+// Returns the texture upscale source for wrap mode `wrap`.
 inline std::string texture_upscale(unsigned wrap) {
     std::string source(enhanced::shaders::texture_upscale_comp);
 
@@ -122,6 +133,7 @@ inline std::string texture_upscale(unsigned wrap) {
     return source;
 }
 
+// Returns the water fragment source for the ocean and local window options.
 inline std::string water_fragment_source(bool ocean, bool spectrum, bool local) {
     std::string source = std::string(lighting::shaders::water_window_glsl) + "\n"
                          + std::string(lighting::shaders::water_swell_glsl) + "\n"
@@ -131,14 +143,17 @@ inline std::string water_fragment_source(bool ocean, bool spectrum, bool local) 
                          + std::string(lighting::shaders::water_transmission_glsl) + "\n"
                          + std::string(lighting::shaders::water_glsl);
 
+    // The ocean variant.
     if (ocean) {
         source.insert(0, "#define OPENRAC_OCEAN 1\n");
     }
 
+    // The spectrum variant.
     if (spectrum) {
         source.insert(0, "#define OPENRAC_OCEAN_SPECTRUM 1\n#define OPENRAC_OCEAN_FINE 1\n");
     }
 
+    // A local simulation reads its own window.
     if (local) {
         source.insert(0, "#define OPENRAC_WATER_LOCAL 1\n");
         return renderer::shader_constants(std::move(source), {{"water_sim_local", 1}});
@@ -147,6 +162,7 @@ inline std::string water_fragment_source(bool ocean, bool spectrum, bool local) 
     return source;
 }
 
+// Returns the water vertex source for the ocean and local window options.
 inline std::string water_vertex_source(bool ocean, bool spectrum, bool local) {
     std::string source = std::string(lighting::shaders::water_uv_glsl) + "\n"
                          + std::string(lighting::shaders::water_mesh_glsl) + "\n"
@@ -155,14 +171,17 @@ inline std::string water_vertex_source(bool ocean, bool spectrum, bool local) {
                          + std::string(lighting::shaders::water_displacement_glsl) + "\n"
                          + std::string(lighting::shaders::water_vertex_glsl);
 
+    // The ocean variant.
     if (ocean) {
         source.insert(0, "#define OPENRAC_OCEAN 1\n");
     }
 
+    // The spectrum variant.
     if (spectrum) {
         source.insert(0, "#define OPENRAC_OCEAN_SPECTRUM 1\n");
     }
 
+    // A local simulation reads its own window.
     if (local) {
         source.insert(0, "#define OPENRAC_WATER_LOCAL 1\n");
         return renderer::shader_constants(std::move(source), {{"water_sim_local", 1}});

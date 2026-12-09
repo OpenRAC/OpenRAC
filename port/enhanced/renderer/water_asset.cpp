@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
+// Loads the water asset and the ocean spectrum, and evaluates the spectrum for a time.
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -25,8 +28,11 @@ std::array<std::complex<double>, kOceanSide> ocean_basis() {
     // Bin one in bit-reversed order occupies the middle of the array.
     basis[kOceanSide / 2] = 1.;
 
+    // An inverse FFT of one bin, in place: each span joins its even and odd halves.
     for (unsigned span = 2; span <= kOceanSide; span *= 2) {
+        // Each group of the span.
         for (unsigned first = 0; first < kOceanSide; first += span) {
+            // Join the pair with its twiddle factor.
             for (unsigned j = 0; j < span / 2; ++j) {
                 const auto even = basis[first + j];
                 const auto odd = basis[first + j + span / 2] * std::polar(1., kTau * j / span);
@@ -44,6 +50,7 @@ std::array<std::complex<double>, kOceanSide> ocean_basis() {
 float ocean_number(const json::Value& value, double low, double high) {
     const double number = value.number(std::numeric_limits<double>::quiet_NaN());
 
+    // A value outside its range is a bad profile.
     if (!std::isfinite(number) || number < low || number > high) {
         throw std::runtime_error("invalid ocean response value");
     }
@@ -73,8 +80,11 @@ OceanSpectrum::OceanSpectrum(
     };
     double energy = 0;
 
+    // Draw the initial amplitude of every frequency.
     for (int y = 0; y < kOceanSide; ++y) {
+        // One frequency per cell.
         for (int x = 0; x < kOceanSide; ++x) {
+            // The constant term and the Nyquist row and column carry no wave.
             if ((x == 0 && y == 0) || x == kOceanSide / 2 || y == kOceanSide / 2) {
                 continue;
             }
@@ -105,7 +115,9 @@ OceanSpectrum::OceanSpectrum(
 }
 
 void OceanSpectrum::evaluate(double clock) {
+    // Advance every frequency to the time `clock`.
     for (int y = 0; y < kOceanSide; ++y) {
+        // One frequency per cell.
         for (int x = 0; x < kOceanSide; ++x) {
             const int i = y * kOceanSide + x;
 
@@ -119,24 +131,30 @@ void OceanSpectrum::evaluate(double clock) {
 
     // Transform rows and columns separately to recover a real-valued height field.
     const auto transform = [&](int start, int stride) {
+        // A radix-two FFT along one row or column; first the bit-reversal permutation.
         for (int i = 1, j = 0; i < kOceanSide; ++i) {
             int bit = kOceanSide / 2;
 
+            // Step to the next bit-reversed index.
             for (; j & bit; bit /= 2) {
                 j ^= bit;
             }
 
             j ^= bit;
 
+            // Swap each pair once.
             if (i < j) {
                 std::swap(field[start + i * stride], field[start + j * stride]);
             }
         }
 
+        // Then the butterflies, one span size at a time.
         for (int span = 2; span <= kOceanSide; span *= 2) {
+            // Each twiddle factor of the span.
             for (int j = 0; j < span / 2; ++j) {
                 const auto phase = std::polar(1., kTau * j / span);
 
+                // Each butterfly that uses this twiddle factor.
                 for (int i = j; i < kOceanSide; i += span) {
                     auto& even = field[start + i * stride];
                     auto& odd = field[start + (i + span / 2) * stride];
@@ -149,10 +167,12 @@ void OceanSpectrum::evaluate(double clock) {
         }
     };
 
+    // Transform every row.
     for (int i = 0; i < kOceanSide; ++i) {
         transform(i * kOceanSide, 1);
     }
 
+    // Then every column.
     for (int i = 0; i < kOceanSide; ++i) {
         transform(i, kOceanSide);
     }
@@ -162,7 +182,9 @@ void OceanSpectrum::evaluate(double clock) {
     };
     const float inverse_baseline = float(kOceanSide / (2 * tile));
 
+    // Write height and slopes for every cell.
     for (int y = 0; y < kOceanSide; ++y) {
+        // One texel per cell.
         for (int x = 0; x < kOceanSide; ++x) {
             pixels[y * kOceanSide + x] =
                 {height(x, y),
@@ -179,12 +201,14 @@ void Water::load_ocean(const std::filesystem::path& path) {
     json::Value wave;
     std::string error;
 
+    // A response that does not parse is an error.
     if (!json::parse_file(path.string(), wave, error)) {
         throw std::runtime_error("invalid Pokitaru wave response");
     }
 
     const auto version = wave["version"].number();
 
+    // Only versions 1 to 3 are read.
     if (version != 1 && version != 2 && version != 3) {
         throw std::runtime_error("unsupported Pokitaru wave response version");
     }
@@ -197,6 +221,7 @@ void Water::load_ocean(const std::filesystem::path& path) {
     json::Value external_profile;
     const auto profile_path = path.parent_path() / "ocean-profile.json";
 
+    // Version 3 may take an ocean profile from beside the response.
     if (version == 3 && std::filesystem::exists(profile_path)
         && (!json::parse_file(profile_path.string(), external_profile, error)
             || external_profile.type() != json::Value::Type::Object)) {
@@ -206,6 +231,8 @@ void Water::load_ocean(const std::filesystem::path& path) {
     const auto& profile = external_profile.is_null() ? wave["ocean"] : external_profile;
     constexpr auto kCells = kOceanSide * kOceanSide;
 
+    // The coastal patch must be the 0.5-unit grid of the spectrum's size; version 3 may leave it
+    // out.
     if ((!has_patch && version != 3)
         || (has_patch
             && (patch["size"].number() != kOceanSide || patch["cell"].number() != .5
@@ -224,11 +251,13 @@ void Water::load_ocean(const std::filesystem::path& path) {
     const auto& modes = wave["modes"].items();
     const auto mode_count = version == 1 ? std::size_t{1} : modes.size();
 
+    // Versions 1 and 2 need at least one mode; version 3 has at most two, none without a patch.
     if ((version != 3 && mode_count == 0) || mode_count > m_ocean_modes.size()
         || (version == 3 && (mode_count > 2 || (!has_patch && mode_count != 0)))) {
         throw std::runtime_error("unsupported Pokitaru spectrum size");
     }
 
+    // Version 3 carries the material and the cascades.
     if (version == 3) {
         const auto option = [&](const json::Value& value, float fallback, float lo, float hi) {
             return value.is_null() ? fallback : ocean_number(value, lo, hi);
@@ -238,6 +267,7 @@ void Water::load_ocean(const std::filesystem::path& path) {
         m_ocean_choppiness = option(profile["choppiness"], .85f, 0, 2);
         const auto& material = profile["material"];
 
+        // The material must be an object when it is given.
         if (!material.is_null() && material.type() != json::Value::Type::Object) {
             throw std::runtime_error("invalid ocean material");
         }
@@ -250,10 +280,12 @@ void Water::load_ocean(const std::filesystem::path& path) {
 
             const auto& channels = value.items();
 
+            // A colour has three channels.
             if (channels.size() != rgb.size()) {
                 throw std::runtime_error("expected three ocean material channels");
             }
 
+            // Each channel within its range.
             for (std::size_t i = 0; i < rgb.size(); ++i) {
                 rgb[i] = ocean_number(channels[i], 0, max);
             }
@@ -269,23 +301,28 @@ void Water::load_ocean(const std::filesystem::path& path) {
         const float heading = option(profile["wind_heading"], 163.739795f, -360, 360);
         const auto& dry = profile["dry_rects"].items();
 
+        // Dry rectangles fit in a fixed table.
         if (dry.size() > m_ocean_dry_regions.size()) {
             throw std::runtime_error("too many ocean dry rectangles");
         }
 
+        // Read each dry rectangle.
         for (std::size_t i = 0; i < dry.size(); ++i) {
             const auto& bounds = dry[i].items();
 
+            // A rectangle has four bounds.
             if (bounds.size() != 4) {
                 throw std::runtime_error("invalid ocean dry rectangle");
             }
 
             auto& rect = m_ocean_dry_regions[i];
 
+            // Each bound within range.
             for (std::size_t j = 0; j < rect.size(); ++j) {
                 rect[j] = ocean_number(bounds[j], -100000, 100000);
             }
 
+            // The rectangle's min must be below its max.
             if (rect[0] >= rect[2] || rect[1] >= rect[3]) {
                 throw std::runtime_error("inverted ocean dry rectangle");
             }
@@ -293,6 +330,7 @@ void Water::load_ocean(const std::filesystem::path& path) {
 
         m_ocean_dry_count = int(dry.size());
 
+        // One spectrum per cascade: chop, then fine.
         for (std::size_t i = 0; i < m_ocean_spectra.size(); ++i) {
             const bool fine = i != 0;
             const auto& cascade = profile[fine ? "fine" : "chop"];
@@ -306,6 +344,7 @@ void Water::load_ocean(const std::filesystem::path& path) {
     std::array<const json::Value*, 2> corrections{};
     unsigned correction_count = 0;
 
+    // Read each wave mode.
     for (std::size_t i = 0; i < mode_count; ++i) {
         const auto& mode = version == 1 ? wave : modes[i];
         const auto heading = ocean_number(mode["heading"], -360, 360) * kTau / 360.;
@@ -318,7 +357,9 @@ void Water::load_ocean(const std::filesystem::path& path) {
             version == 1 ? .09f : ocean_number(mode["amplitude"], .001, .25);
         const auto& field = mode["correction"];
 
+        // Version 1 always has a coastal correction; later versions may leave it out.
         if (version == 1 || !field.is_null()) {
+            // The correction covers every cell of a mode with a slot.
             if (i >= corrections.size() || field.items().size() != kCells) {
                 throw std::runtime_error("unsupported Pokitaru coastal correction grid");
             }
@@ -334,7 +375,9 @@ void Water::load_ocean(const std::filesystem::path& path) {
         {{x, y, 0, 1}, {1, 0, 0, kOceanSide}, {0, 1, 0, kOceanSide}, {0, 0, 1, 0}, {0, 0, .5f, 0}};
     m_ocean_pixels.reserve(kCells + kOceanSide);
 
+    // Build the coastal texels, one per cell.
     for (unsigned i = 0; i < kCells; ++i) {
+        // Each cell must say whether it is a bank.
         if (has_patch && banks[i].type() != json::Value::Type::Bool) {
             throw std::runtime_error("invalid Pokitaru coastal response cell");
         }
@@ -347,10 +390,13 @@ void Water::load_ocean(const std::filesystem::path& path) {
         const int cx = int(i % kOceanSide), cy = int(i / kOceanSide);
         float distance = 2.f;
 
+        // The distance to the nearest bank, searched within three cells.
         for (int dy = -3; dy <= 3; ++dy) {
+            // Each neighbour in the window.
             for (int dx = -3; dx <= 3; ++dx) {
                 const int px = cx + dx, py = cy + dy;
 
+                // Only bank cells inside the patch count.
                 if (has_patch && px >= 0 && py >= 0 && px < int(kOceanSide) && py < int(kOceanSide)
                     && banks[unsigned(py) * kOceanSide + unsigned(px)].boolean()) {
                     distance = std::min(distance, .5f * std::hypot(float(dx), float(dy)));
@@ -362,19 +408,23 @@ void Water::load_ocean(const std::filesystem::path& path) {
         m_hydraulics.push_back({std::clamp(floor, .25f, 1.5f), 0, 0, floor});
         Texel pixel{};
 
+        // Add each mode's correction.
         for (std::size_t mode = 0; mode < corrections.size(); ++mode) {
+            // A mode without a correction adds nothing.
             if (corrections[mode] == nullptr) {
                 continue;
             }
 
             const auto& value = corrections[mode]->items()[i];
 
+            // Version 3 leaves unchanged cells null.
             if (version == 3 && value.is_null()) {
                 continue;
             }
 
             const auto& pair = value.items();
 
+            // A correction is a pair.
             if (pair.size() != 2) {
                 throw std::runtime_error("invalid Pokitaru coastal response cell");
             }
@@ -386,6 +436,7 @@ void Water::load_ocean(const std::filesystem::path& path) {
         m_ocean_pixels.push_back(pixel);
     }
 
+    // The inverse FFT's basis follows the cells.
     for (const auto value : ocean_basis()) {
         m_ocean_pixels.push_back({float(value.real()), float(value.imag()), 0, 0});
     }
@@ -419,6 +470,7 @@ Water::Water(scene::LevelScene& scene, const std::filesystem::path& path) : m_sc
     file.read(reinterpret_cast<char*>(&cells), 4);
     file.read(fingerprint.data(), 32);
 
+    // The header must be ORWATER1 version 3 with 1 to 64 bodies and at most 4 Mi cells.
     if (!file || std::string_view(magic.data(), 8) != "ORWATER1" || version != 3 || bodies == 0
         || bodies > 64 || cells == 0 || cells > 4 * 1024 * 1024) {
         throw std::runtime_error("invalid water bake header");
@@ -435,7 +487,9 @@ Water::Water(scene::LevelScene& scene, const std::filesystem::path& path) : m_sc
     );
     file.read(reinterpret_cast<char*>(m_hydraulics.data()), std::streamsize(cells * sizeof(Texel)));
 
+    // Each hydraulics texel must be finite and in its range.
     for (const auto& h : m_hydraulics) {
+        // A texel out of range is a bad bake.
         if (!std::isfinite(h[0]) || h[0] < .25f || h[0] > 1.5f || !std::isfinite(h[1])
             || !std::isfinite(h[2]) || !std::isfinite(h[3]) || h[3] < 0.f || std::abs(h[1]) > 1.f
             || std::abs(h[2]) > 1.f) {
@@ -443,13 +497,18 @@ Water::Water(scene::LevelScene& scene, const std::filesystem::path& path) : m_sc
         }
     }
 
+    // The file must end where the data does.
     if (!file || file.peek() != std::char_traits<char>::eof()) {
         throw std::runtime_error("invalid water bake size");
     }
 
+    // Bodies and coast must be finite.
     for (const auto& values : {std::span<const Texel>(m_bodies), std::span<const Texel>(m_coast)}) {
+        // Each texel.
         for (const auto& texel : values) {
+            // Each value.
             for (float x : texel) {
+                // A non-finite value is a bad bake.
                 if (!std::isfinite(x)) {
                     throw std::runtime_error("nonfinite water bake");
                 }
@@ -459,10 +518,12 @@ Water::Water(scene::LevelScene& scene, const std::filesystem::path& path) : m_sc
 
     std::size_t expected = 0;
 
+    // Each body's grid follows the last in the atlas.
     for (unsigned i = 0; i < bodies; ++i) {
         const auto* b = m_bodies.data() + static_cast<std::size_t>(i) * 5;
         const float width = b[1][3], height = b[2][3];
 
+        // A grid is up to 4096 whole cells a side and axis-aligned, with a whole 1 to 7 at [0][3].
         if (width < 1 || height < 1 || width > 4096 || height > 4096 || std::floor(width) != width
             || std::floor(height) != height || b[3][3] != float(expected) || b[4][2] != .5f
             || b[0][3] < 1 || b[0][3] > 7 || std::floor(b[0][3]) != b[0][3]
@@ -476,22 +537,28 @@ Water::Water(scene::LevelScene& scene, const std::filesystem::path& path) : m_sc
 
         expected += std::size_t(width) * std::size_t(height);
 
+        // The grids must fit in the atlas.
         if (expected > cells) {
             throw std::runtime_error("water grid outside atlas");
         }
 
+        // Each boundary cell of the grid names this grid.
         for (auto cell = first; cell < expected; ++cell) {
+            // A cell naming another grid is a bad bake.
             if (m_coast[cell][3] != float(i)) {
                 throw std::runtime_error("water boundary belongs to another grid");
             }
         }
     }
 
+    // The grids must fill the atlas.
     if (expected != cells) {
         throw std::runtime_error("incomplete water atlas");
     }
 
+    // Each boundary cell's values must be in range.
     for (const auto& cell : m_coast) {
+        // A cell out of range is a bad bake.
         if (cell[0] < -2048 || cell[0] > 2048 || cell[1] < 0 || cell[2] < 0 || cell[2] > 1
             || cell[3] < 0 || cell[3] >= float(bodies) || std::floor(cell[3]) != cell[3]) {
             throw std::runtime_error("invalid water boundary");

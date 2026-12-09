@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Extents and camera transforms shared by temporal rendering and its synthetic tests.
+
 #pragma once
 
 #include <algorithm>
@@ -125,11 +126,13 @@ inline bool camera_transforms(
 
     // Share one inversion between clip-to-world consumers and the precise velocity transform.
     for (std::size_t column = 0; column < rows.size(); ++column) {
+        // Read the inverse out of the reduced matrix's right half.
         for (std::size_t row = 0; row < rows.size(); ++row) {
             inverse[column * rows.size() + row] =
                 static_cast<float>(rows[row][column + rows.size()]);
             double value = 0;
 
+            // Each entry of the previous matrix times the inverse.
             for (std::size_t k = 0; k < rows.size(); ++k) {
                 value += static_cast<double>(previous[k * rows.size() + row])
                          * rows[k][column + rows.size()];

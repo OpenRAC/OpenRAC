@@ -26,6 +26,7 @@ namespace {
 // supplied surfaces authoritative so old exports never emit the lava twice.
 // Returns the liquid record's address in the disc's overlay, 0 for none.
 std::uint32_t automatic_liquids(const scene::LevelData& level) {
+    // Authored liquid is only read for level 9.
     if (level.dir.empty() || level.level != 9) {
         return 0;
     }
@@ -33,18 +34,21 @@ std::uint32_t automatic_liquids(const scene::LevelData& level) {
     json::Value manifest;
     std::string error;
 
+    // A manifest that does not parse is an error.
     if (!json::parse_file((level.dir / "manifest.json").string(), manifest, error)) {
         throw std::runtime_error(error);
     }
 
     const auto& source = manifest["bake_inputs"]["liquid"].string();
 
+    // A level without liquid input has none.
     if (source.empty()) {
         return 0;
     }
 
     const auto& version = manifest["version"].string();
 
+    // Only Ratchet & Clank's NTSC and PAL Gaspar input is supported.
     if (manifest["game"].string() != "rac1" || (version != "ntsc" && version != "pal")
         || source != "rac1-" + version + "-gaspar-v1") {
         throw std::runtime_error("Unsupported authored liquid bake input");
@@ -52,14 +56,18 @@ std::uint32_t automatic_liquids(const scene::LevelData& level) {
 
     const std::uint32_t record = version == "pal" ? kGasparLiquidPal : kGasparLiquidNtsc;
 
+    // A level that already has the lava as a surface needs no liquid record.
     for (const auto& instance : level.bake_surfaces) {
+        // Each primitive of the surface.
         for (const auto& primitive : level.models.at(instance.model).primitives) {
+            // A primitive without a material is skipped.
             if (primitive.material < 0) {
                 continue;
             }
 
             const auto image = level.materials.at(primitive.material).image;
 
+            // The lava texture is already drawn as a surface.
             if (image >= 0
                 && std::filesystem::path(level.image_paths.at(static_cast<std::size_t>(image)))
                            .filename()
@@ -75,12 +83,14 @@ std::uint32_t automatic_liquids(const scene::LevelData& level) {
 std::vector<std::uint8_t> liquid_input(const std::filesystem::path& path) {
     std::ifstream input(path, std::ios::binary | std::ios::ate);
 
+    // The input must exist.
     if (!input) {
         throw std::runtime_error("Missing authored liquid bake source: " + path.string());
     }
 
     const auto size = input.tellg();
 
+    // Inputs are capped at 256 MiB.
     if (size <= 0 || size > 256ll * 1024 * 1024) {
         throw std::runtime_error("Unsupported authored liquid source size");
     }
@@ -89,6 +99,7 @@ std::vector<std::uint8_t> liquid_input(const std::filesystem::path& path) {
 
     input.seekg(0);
 
+    // A short read is an error.
     if (!input.read(reinterpret_cast<char*>(bytes.data()), size)) {
         throw std::runtime_error("Cannot read authored liquid source");
     }
@@ -105,16 +116,20 @@ Float3 average_sky_texel(
     const auto [x0, x1, y0, y1] = bounds;
     Float3 sum{};
 
+    // Average the sky's texels in the block.
     for (unsigned sy = y0; sy < y1; ++sy) {
+        // One column at a time.
         for (unsigned sx = x0; sx < x1; ++sx) {
             const auto at = (std::size_t{sy} * static_cast<unsigned>(sky.width) + sx) * 4;
 
+            // Linear RGB.
             for (unsigned c = 0; c < 3; ++c) {
                 sum[c] += linear[sky.pixels[at + c]];
             }
         }
     }
 
+    // Divide by the block's texel count.
     for (float& v : sum) {
         v /= static_cast<float>((x1 - x0) * (y1 - y0));
     }
@@ -134,6 +149,7 @@ void export_sky(const scene::LevelData& level, BakeScene& target) {
         return;
     }
 
+    // The sky must be whole RGBA pixels.
     if (sky.pixels.size()
         != std::size_t{static_cast<unsigned>(sky.width)} * static_cast<unsigned>(sky.height) * 4) {
         throw std::runtime_error("invalid level sky panorama");
@@ -144,16 +160,19 @@ void export_sky(const scene::LevelData& level, BakeScene& target) {
     target.sky_radiance.resize(std::size_t{target.sky_width} * target.sky_height);
     std::array<float, 256> linear{};
 
+    // The sRGB to linear table.
     for (unsigned i = 0; i < 256; ++i) {
         const float v = static_cast<float>(i) / 255;
 
         linear[i] = v <= 0.04045f ? v / 12.92f : std::pow((v + 0.055f) / 1.055f, 2.4f);
     }
 
+    // Average the sky down to the bake's size.
     for (unsigned y = 0; y < target.sky_height; ++y) {
         const unsigned y0 = y * static_cast<unsigned>(sky.height) / target.sky_height;
         const unsigned y1 = (y + 1) * static_cast<unsigned>(sky.height) / target.sky_height;
 
+        // One texel at a time.
         for (unsigned x = 0; x < target.sky_width; ++x) {
             const unsigned x0 = x * static_cast<unsigned>(sky.width) / target.sky_width;
             const unsigned x1 = (x + 1) * static_cast<unsigned>(sky.width) / target.sky_width;
@@ -166,21 +185,25 @@ void export_sky(const scene::LevelData& level, BakeScene& target) {
 
 // Converts the selected authored directional lights to transport irradiance.
 void export_suns(const scene::LevelData& level, unsigned light_set, BakeScene& target) {
+    // The primary light's colour.
     for (unsigned c = 0; c < 3; ++c) {
         target.primary_directional_colour[c] = level.light_sets[light_set * 16 + c];
     }
 
+    // The level's two suns: light 0 and light 2.
     for (unsigned which : {0u, 2u}) {
         const auto at = light_set * 16 + which * 4;
         BakeSun sun;
 
         sun.primary = which == 0;
 
+        // Direction and irradiance, scaled by pi.
         for (unsigned c = 0; c < 3; ++c) {
             sun.direction[c] = level.light_sets[at + 4 + c];
             sun.irradiance[c] = level.light_sets[at + c] * std::numbers::pi_v<float>;
         }
 
+        // A sun without a direction or light is dropped.
         if (renderer::dot(sun.direction, sun.direction) > 0
             && *std::max_element(sun.irradiance.begin(), sun.irradiance.end()) > 0) {
             target.suns.push_back(sun);
@@ -191,6 +214,7 @@ void export_suns(const scene::LevelData& level, unsigned light_set, BakeScene& t
 // Whether the export carries Going Commando's or Up Your Arsenal's liquid surfaces
 // (bake-inputs/liquids.json).
 bool rac2_liquids(const scene::LevelData& level) {
+    // Without a level folder there are no liquids.
     if (level.dir.empty()) {
         return false;
     }
@@ -198,18 +222,21 @@ bool rac2_liquids(const scene::LevelData& level) {
     json::Value manifest;
     std::string error;
 
+    // A manifest that does not parse is an error.
     if (!json::parse_file((level.dir / "manifest.json").string(), manifest, error)) {
         throw std::runtime_error(error);
     }
 
     const auto& source = manifest["bake_inputs"]["liquids"].string();
 
+    // A level without liquid surfaces has none.
     if (source.empty()) {
         return false;
     }
 
     const auto& game = manifest["game"].string();
 
+    // Only Going Commando's surfaces and Up Your Arsenal's strips are supported.
     if (!(game == "rac2" && source == kRac2SurfacesSource)
         && !(game == "rac3" && source == kRac3StripsSource)) {
         throw std::runtime_error("Unsupported liquid surfaces bake input");
@@ -224,12 +251,14 @@ void export_rac2_liquids(const scene::LevelData& level, BakeSceneExport& out) {
     json::Value surfaces;
     std::string error;
 
+    // The surfaces must parse.
     if (!json::parse_file((level.dir / "bake-inputs/liquids.json").string(), surfaces, error)) {
         throw std::runtime_error("liquid surfaces: " + error);
     }
 
     json::Value manifest;
 
+    // The manifest must parse.
     if (!json::parse_file((level.dir / "manifest.json").string(), manifest, error)) {
         throw std::runtime_error(error);
     }
@@ -239,8 +268,11 @@ void export_rac2_liquids(const scene::LevelData& level, BakeSceneExport& out) {
     out.automatic_liquid_triangles += triangles.size();
     out.surface_instances += triangles.empty() ? 0 : 1;
 
+    // Grow the scene's bounds over the liquid.
     for (const auto& triangle : triangles) {
+        // Each corner.
         for (const auto& point : triangle.vertices) {
+            // Per axis.
             for (unsigned axis = 0; axis < 3; ++axis) {
                 out.bounds_min[axis] = std::min(out.bounds_min[axis], point[axis]);
                 out.bounds_max[axis] = std::max(out.bounds_max[axis], point[axis]);
@@ -263,8 +295,11 @@ void export_liquids(const scene::LevelData& level, std::uint32_t record, BakeSce
     out.automatic_liquid_triangles = triangles.size();
     out.surface_instances += triangles.empty() ? 0 : 1;
 
+    // Grow the scene's bounds over the liquid.
     for (const auto& triangle : triangles) {
+        // Each corner.
         for (const auto& point : triangle.vertices) {
+            // Per axis.
             for (unsigned axis = 0; axis < 3; ++axis) {
                 out.bounds_min[axis] = std::min(out.bounds_min[axis], point[axis]);
                 out.bounds_max[axis] = std::max(out.bounds_max[axis], point[axis]);
@@ -280,6 +315,7 @@ void export_liquids(const scene::LevelData& level, std::uint32_t record, BakeSce
 void include_receivers(const scene::LevelData& level, BakeSceneExport& out) {
     // All mobys remain receivers, including those excluded from transport.
     for (const auto& instance : level.instances[static_cast<std::size_t>(scene::Layer::Mobys)]) {
+        // Every moby's position is a receiver, so the bounds cover it.
         for (unsigned axis = 0; axis < 3; ++axis) {
             out.bounds_min[axis] = std::min(out.bounds_min[axis], instance.matrix[12 + axis]);
             out.bounds_max[axis] = std::max(out.bounds_max[axis], instance.matrix[12 + axis]);
@@ -294,9 +330,12 @@ void export_proxy_emitters(const scene::LevelData& level, BakeSceneExport& out) 
     // enters visibility or distance moments. Intensity is an artistic bake setting.
     const auto holder = level.moby_classes.find(1038);
 
+    // Each placed moby of class 1038 adds a point emitter above it.
     if (holder != level.moby_classes.end() && !holder->second.second) {
+        // Each moby instance.
         for (const auto& instance :
              level.instances[static_cast<std::size_t>(scene::Layer::Mobys)]) {
+            // Only real instances of that class.
             if (instance.model == holder->second.first && !instance.stand_in) {
                 out.scene.point_emitters.push_back(
                     {{instance.matrix[12], instance.matrix[13], instance.matrix[14] + 0.85f},
@@ -314,10 +353,12 @@ BakeSceneExport export_probe_scene(
 ) {
     const profiling::Zone trace("Export bake scene");
 
+    // The bake needs one of the level's 16 light sets.
     if (light_set >= 16 || level.light_sets.size() != 256) {
         throw std::runtime_error("level has no requested directional light set");
     }
 
+    // The bake needs every texture.
     if (level.missing_images) {
         throw std::runtime_error("bake requires all referenced textures; level has missing images");
     }
@@ -339,6 +380,7 @@ BakeSceneExport export_probe_scene(
         export_liquids(level, liquid_record, out);
     }
 
+    // Liquid surfaces join the scene when the level has them.
     if (surfaces && analyze_liquids) {
         export_rac2_liquids(level, out);
     }
@@ -346,7 +388,9 @@ BakeSceneExport export_probe_scene(
     auto profile = level.dir.empty() ? LevelBakeProfile{}
                                      : load_level_bake_profile(level.dir, level.overrides);
 
+    // A level with no geometry bakes only when it has authored reflections.
     if (out.scene.triangles.empty()) {
+        // Nothing to bake.
         if (!profile.environment.enabled || !profile.environment.has_authored_placement()) {
             throw NothingToBake("no static render geometry to bake");
         }
@@ -369,20 +413,24 @@ std::uint64_t probe_activation_hash(
 ) {
     const profiling::Zone trace("Probe activation hash");
 
+    // Without a level folder the hash comes from the exported scene.
     if (level.dir.empty()) {
         return export_probe_scene(level, light_set, environment, false).scene_hash;
     }
 
+    // The bake needs one of the level's 16 light sets.
     if (light_set >= 16 || level.light_sets.size() != 256) {
         throw std::runtime_error("level has no requested directional light set");
     }
 
+    // The bake needs every texture.
     if (level.missing_images) {
         throw std::runtime_error("bake requires all referenced textures; level has missing images");
     }
 
     const auto& sky = level.sky_panorama;
 
+    // The sky must be whole RGBA pixels.
     if (sky.width > 0 && sky.height > 0
         && sky.pixels.size()
                != std::size_t{static_cast<unsigned>(sky.width)} * static_cast<unsigned>(sky.height)

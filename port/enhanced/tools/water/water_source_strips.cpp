@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Pointer-based vertex strips with explicit field layouts, transforms and rest-height adjustments.
+
 #include <cmath>
 #include <stdexcept>
 
@@ -91,6 +92,7 @@ Point vertex(const Image& image, std::size_t at, const Layout& layout) {
             throw std::runtime_error("water source transform exceeds coordinate limits");
         }
 
+        // Translation adds the offset.
         if (layout.translate) {
             // Match the guest's float32 addition so baked mesh keys match the live strip.
             const auto rounded = static_cast<float>(result[axis]);

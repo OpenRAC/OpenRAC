@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
+// Writes the medial graph debug report of a bake, for the viewer's overlay.
+
 #include <cmath>
 #include <limits>
 #include <map>
@@ -18,6 +21,7 @@
 
 namespace openrac::lighting {
 void write_debug_medial(const std::filesystem::path& level, const std::filesystem::path& bake) {
+    // Both saved files are needed.
     if (!std::filesystem::exists(bake / "placement-islands.json")
         || !std::filesystem::exists(bake / "interior-inference.json")) {
         return;
@@ -25,6 +29,7 @@ void write_debug_medial(const std::filesystem::path& level, const std::filesyste
 
     const auto partition = bake_json::document(bake / "placement-islands.json");
 
+    // Watershed bakes already wrote their routes.
     if (partition["method"].string() == "layered_watershed") {
         return;  // Production routes were written from this same graph.
     }
@@ -35,6 +40,7 @@ void write_debug_medial(const std::filesystem::path& level, const std::filesyste
     const auto profile = load_level_bake_profile(level);
     const auto floors = read_environment_floors(bake, level, profile.activation.bake.traversal);
 
+    // The floor graph must match the saved bake.
     if (floors.size() != partition["samples"].items().size()) {
         throw std::runtime_error(
             "medial debug floor graph differs from the saved bake; rebuild the bake"
@@ -50,6 +56,7 @@ void write_debug_medial(const std::filesystem::path& level, const std::filesyste
     std::set<Float3> collision_floors;
     const auto inference = bake_json::document(bake / "interior-inference.json");
 
+    // Collect the collision floors.
     for (const auto& cell : inference["cells"].items()) {
         collision_floors.insert(
             {float(cell[0].number()), float(cell[1].number()), float(cell[2].number())}
@@ -61,16 +68,20 @@ void write_debug_medial(const std::filesystem::path& level, const std::filesyste
     // create a new root and branches at every lighting island along a single tunnel.
     std::map<std::pair<bool, bool>, unsigned> domains;
 
+    // Check each saved floor.
     for (unsigned i = 0; i < floors.size(); ++i) {
         const auto& saved = partition["samples"][i];
         const auto owner = saved[3].number(-1);
 
+        // Its island must exist.
         if (owner < 0 || owner >= double(partition["islands"].items().size())
             || std::floor(owner) != owner) {
             throw std::runtime_error("invalid saved medial debug island");
         }
 
+        // Its position must match.
         for (unsigned a = 0; a < 3; ++a) {
+            // Per axis.
             if (std::abs(saved[a].number() - floors[i].position[a]) > .001) {
                 throw std::runtime_error(
                     "medial debug positions differ from the saved bake; rebuild the bake"
@@ -80,6 +91,7 @@ void write_debug_medial(const std::filesystem::path& level, const std::filesyste
 
         islands.push_back(unsigned(owner));
 
+        // Collision floors are roots.
         if (collision_floors.contains(floors[i].position)) {
             layout.medial_roots->push_back(i);
         }
@@ -93,6 +105,7 @@ void write_debug_medial(const std::filesystem::path& level, const std::filesyste
             std::pair{floors[i].swimming_surface && !floors[i].underwater, floors[i].underwater};
         const auto [domain, added] = domains.try_emplace(key, unsigned(layout.rooms.size()));
 
+        // A new domain is a new room.
         if (added) {
             layout.rooms.emplace_back();
         }
@@ -115,13 +128,16 @@ void write_debug_medial(const std::filesystem::path& level, const std::filesyste
     // can omit playable decks or have decorative gaps that do not exist in collision.
     const auto collision = load_coverage_collision(level);
 
+    // The collision must load.
     if (!collision) {
         throw std::runtime_error(collision.error().message);
     }
 
     BakeScene geometry;
 
+    // Copy the support triangles.
     for (const auto& triangle : *collision) {
+        // Only support triangles.
         if (triangle.support) {
             BakeTriangle solid;
 
@@ -142,15 +158,18 @@ void write_debug_medial(const std::filesystem::path& level, const std::filesyste
         float closest = std::numeric_limits<float>::infinity();
         unsigned selected = 0;
 
+        // Find the nearest floor in the point's room.
         for (auto source_index : layout.rooms[layout.medial_owners[i]]) {
             float squared = 0;
 
+            // Squared distance.
             for (unsigned a = 0; a < 3; ++a) {
                 const float d = layout.medial_points[i][a] - floors[source_index].position[a];
 
                 squared += d * d;
             }
 
+            // Keep the nearest.
             if (squared < closest) {
                 closest = squared;
                 selected = source_index;

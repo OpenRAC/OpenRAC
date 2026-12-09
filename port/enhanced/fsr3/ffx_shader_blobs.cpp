@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Implements AMD's ffx_shader_blobs.h contract using its original GLSL and native glslang reflection.
+
 #include <array>
 #include <bit>
 #include <cstring>
@@ -179,13 +180,16 @@ bool ShaderLibrary::prepare(std::string& error, bool allow_float16) {
     // Only LDR, unjittered render-resolution motion is exposed by this integration.
     std::vector<std::pair<unsigned, unsigned>> missing;
 
+    // Find the permutations each pass needs that are not compiled yet.
     for (unsigned pass = 0; pass < kPassSources.size(); ++pass) {
         // Lanczos lookup and sharpening are independently selected by the SDK.
         for (unsigned half : {0u, kHalf}) {
+            // The half-history form is only for passes that have one, on a device with FP16.
             if (half && (!allow_float16 || !half_history_pass(pass))) {
                 continue;
             }
 
+            // Queue each supported permutation that is not compiled yet.
             for (unsigned permutation : kSupportedPermutations) {
                 const auto key = std::pair{pass, permutation | half};
 
@@ -213,6 +217,7 @@ bool ShaderLibrary::prepare(std::string& error, bool allow_float16) {
 
     compiles.reserve(missing.size());
 
+    // Compile the missing permutations in parallel.
     for (const auto& key : missing) {
         compiles.push_back(std::async(std::launch::async, [key, &lookup] {
             Compiled compiled;
@@ -223,11 +228,13 @@ bool ShaderLibrary::prepare(std::string& error, bool allow_float16) {
 
     bool ok = true;
 
+    // Collect the results in order and keep the first error.
     for (std::size_t i = 0; i < missing.size(); ++i) {
         auto compiled = compiles[i].get();
 
         // A failed compilation prevents SDK context creation rather than returning an empty blob.
         if (!compiled.ok) {
+            // Keep only the first error.
             if (ok) {
                 error = std::move(compiled.error);
             }

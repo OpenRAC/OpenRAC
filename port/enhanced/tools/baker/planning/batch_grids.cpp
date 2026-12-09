@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Resolve the sparse and dense grids before the batch starts writing assets.
+
 #include "enhanced/tools/baker/planning/batch_grids.h"
 
 #include <algorithm>
@@ -59,7 +60,9 @@ void write_islands(
     out << std::setprecision(9) << "{\"version\":1,\"method\":\"layered_watershed\",\"samples\":[";
     bool comma = false;
 
+    // Write each island floor.
     for (const auto& floor : floors) {
+        // Only floors on an island.
         if (!floor.island) {
             continue;
         }
@@ -72,6 +75,7 @@ void write_islands(
 
     out << "],\"islands\":[";
 
+    // Write each island's bounds.
     for (unsigned i = 0; i < field.basins.size(); ++i) {
         const auto& basin = field.basins[i];
         const auto lo = basin.minimum, hi = basin.maximum;
@@ -85,10 +89,12 @@ void write_islands(
 
     out << "],\"volumes\":{";
 
+    // Write each volume's islands.
     for (unsigned i = 0; i < jobs.size(); ++i) {
         out << (i ? ",\"" : "\"") << jobs[i].path.filename().string() << "\":";
         out << '[';
 
+        // Each island it covers.
         for (unsigned j = 0; j < jobs[i].islands.size(); ++j) {
             out << (j ? "," : "") << jobs[i].islands[j];
         }
@@ -99,6 +105,7 @@ void write_islands(
     out << "}}\n";
     const auto written = write_stage_file(directory / "placement-islands.json", out.str());
 
+    // A failed write is an error.
     if (!written) {
         throw std::runtime_error(written.error().message);
     }
@@ -109,7 +116,9 @@ bake_detail::ProbeDensitySettings density_settings(const json::Value& plan) {
     const auto& value = plan["adaptive_density"];
     bake_detail::ProbeDensitySettings settings;
 
+    // Adaptive settings are optional.
     if (!value.is_null()) {
+        // They need a switch and two error bounds.
         if (value["enabled"].type() != json::Value::Type::Bool
             || !value["relative_error"].is_number() || !value["absolute_error"].is_number()) {
             throw std::runtime_error("invalid adaptive probe settings");
@@ -128,13 +137,16 @@ bake_detail::ProbeDensitySettings density_settings(const json::Value& plan) {
 // Reject malformed vector settings before any volume output is written.
 template <std::size_t N>
 std::array<float, N> plan_vector(const json::Value& value) {
+    // A vector has its fixed size.
     if (!value.is_array() || value.items().size() != N) {
         throw std::runtime_error("invalid probe batch vector");
     }
 
     std::array<float, N> result{};
 
+    // Each number must be finite.
     for (std::size_t i = 0; i < N; ++i) {
+        // A non-finite number is a bad plan.
         if (!value[i].is_number() || !std::isfinite(value[i].number())) {
             throw std::runtime_error("nonfinite probe batch vector");
         }
@@ -210,6 +222,7 @@ DenseSurfaceGrowth fit_dense_jobs(
 
     grids.reserve(jobs.size());
 
+    // Check every job's grid and mark automatic ones.
     for (auto& job : jobs) {
         job.grid.validate();
         grids.push_back({job.grid, job.kind == BatchGridKind::Automatic});
@@ -218,6 +231,7 @@ DenseSurfaceGrowth fit_dense_jobs(
     const auto growth =
         extend_dense_surface_coverage(scene, floors, grids, maximum_probes, options.threads);
 
+    // Hash and check every job's grid again after growth.
     for (auto& job : jobs) {
         job.grid.settings_hash = probe_bake_settings_hash(job.grid, options.settings);
         job.grid.validate();
@@ -238,13 +252,17 @@ ProbeGrid island_coarse_grid(
     Float3 lo{kInfinity, kInfinity, kInfinity};
     Float3 hi{-kInfinity, -kInfinity, -kInfinity};
 
+    // The bounds of every dense grid's corners.
     for (const auto& job : dense_jobs) {
         const auto& grid = job.grid;
 
+        // Each corner.
         for (unsigned corner = 0; corner < 8; ++corner) {
             Float3 local{};
 
+            // The corner's offset per axis.
             for (unsigned axis = 0; axis < 3; ++axis) {
+                // The far side on this axis.
                 if (corner & (1u << axis)) {
                     local[axis] = grid.spacing[axis] * float(grid.dimensions[axis] - 1);
                 }
@@ -252,6 +270,7 @@ ProbeGrid island_coarse_grid(
 
             const auto point = grid.frame.to_world(local);
 
+            // Grow the bounds.
             for (unsigned axis = 0; axis < 3; ++axis) {
                 lo[axis] = std::min(lo[axis], grid.origin[axis] + point[axis]);
                 hi[axis] = std::max(hi[axis], grid.origin[axis] + point[axis]);
@@ -259,6 +278,7 @@ ProbeGrid island_coarse_grid(
         }
     }
 
+    // Pad the bounds.
     for (unsigned axis = 0; axis < 3; ++axis) {
         lo[axis] -= padding;
         hi[axis] += padding;
@@ -292,6 +312,7 @@ BatchGridPlan plan_batch_grids(
     std::string error;
     constexpr std::size_t kMaximumRegions = 1024;  // runtime dense-region limit
 
+    // The plan must be version 1, for this scene, with at most 1024 regions.
     if (!json::parse(options.plan, plan, error) || plan["version"].number() != 1
         || plan["scene_hash"].string() != std::to_string(exported.scene_hash)
         || !plan["regions"].is_array() || plan["regions"].items().size() > kMaximumRegions) {
@@ -306,6 +327,7 @@ BatchGridPlan plan_batch_grids(
     // Floor-anchor planning replaces automatic boxes when shared inference is available.
     bool anchored_islands = false;
 
+    // Island placement needs the seed plan's anchors.
     if (plan["island_policy"]["enabled"].boolean()
         && fs::exists(options.output_directory / "seed-plan.json")) {
         const auto evidence = bake_json::document(options.output_directory / "seed-plan.json");
@@ -318,6 +340,7 @@ BatchGridPlan plan_batch_grids(
     const auto environment =
         load_level_bake_profile(options.level_directory, options.level_overrides).environment;
 
+    // Floors are read when regions, islands or floor placement need them.
     if ((!plan["regions"].items().empty() || anchored_islands || environment.uses_floor_placement())
         && fs::exists(options.output_directory / "interior-inference.json")
         && fs::exists(options.output_directory / "seed-plan.json")) {
@@ -331,16 +354,20 @@ BatchGridPlan plan_batch_grids(
         // and the debug picker, independently of decorative render-mesh detail.
         std::optional<BakeScene> collision;
 
+        // The fit uses the collision when the level has it.
         if (fs::exists(options.level_directory / "collision.glb")) {
             const auto triangles = load_coverage_collision(options.level_directory);
 
+            // Loading the collision must succeed.
             if (!triangles) {
                 throw std::runtime_error(triangles.error().message);
             }
 
             collision.emplace();
 
+            // Visibility uses only support triangles.
             for (const auto& triangle : *triangles) {
+                // Copy each support triangle.
                 if (triangle.support) {
                     BakeTriangle solid;
 
@@ -355,6 +382,7 @@ BatchGridPlan plan_batch_grids(
         const auto step =
             policy["enabled"].boolean() ? plan_vector<3>(policy["spacing"]) : sparse.spacing;
         const auto save_spatial_debug = [&](const bake_detail::SpatialPlacement& placement) {
+            // A failed debug write is only a warning.
             try {
                 write_spatial_placement(options.output_directory, placement);
             } catch (const std::exception& error) {
@@ -382,7 +410,9 @@ BatchGridPlan plan_batch_grids(
     const auto& policy = plan["island_policy"];
     const auto* island_fit = policy["enabled"].boolean() && spatial ? &spatial->gi : nullptr;
 
+    // Island placement turns each GI volume into a dense job.
     if (island_fit) {
+        // One job per volume.
         for (const auto& allocation : island_fit->volumes) {
             auto grid = sparse;
 
@@ -400,20 +430,24 @@ BatchGridPlan plan_batch_grids(
         }
     }
 
+    // Add the plan's regions.
     for (const auto& region : plan["regions"].items()) {
         const bool authored = region["authored"].boolean();
 
+        // With island placement only authored regions are added.
         if (island_fit && !authored) {
             continue;
         }
 
         auto grid = batch_region_grid(exported, sparse, region);
 
+        // Automatic regions fit their room's floor.
         if (!floors.empty() && !authored) {
             grid =
                 bake_detail::fit_room_grid(grid, exported.scene, floors, layout, density.enabled);
         }
 
+        // A region needs its moment distance.
         if (!region["max_distance"].is_number()) {
             throw std::runtime_error("probe batch moment distance missing");
         }
@@ -435,16 +469,20 @@ BatchGridPlan plan_batch_grids(
     const auto dense_jobs = std::span(jobs).subspan(1);
     const auto growth = fit_dense_jobs(dense_jobs, exported.scene, floors, options, maximum_probes);
 
+    // Report dense growth.
     if (growth.grids) {
         output << "Dense GI surface coverage: extended " << growth.grids << " grids with "
                << growth.probes << " additional probes\n";
     }
 
+    // Island volumes must fit the region limit.
     if (island_fit) {
+        // Too many volumes for the configured limit is an error.
         if (dense_jobs.size() > static_cast<std::size_t>(policy["maximum_regions"].number())) {
             throw std::runtime_error("watershed GI volumes exceed the configured region limit");
         }
 
+        // A local coarse grid covers only the dense regions.
         if (policy["coarse_bounds"].string() == "local_regions" && !dense_jobs.empty()) {
             jobs.front().grid = island_coarse_grid(
                 exported,
@@ -464,7 +502,9 @@ BatchGridPlan plan_batch_grids(
         max_regions - std::min(max_regions, dense_jobs.size())
     );
 
+    // Each hint with a grid becomes a dense job.
     for (auto& hint : hints) {
+        // Hints without a grid add nothing.
         if (hint.grid) {
             hint.grid->settings_hash = probe_bake_settings_hash(*hint.grid, options.settings);
             hint.asset = append_dense_job(jobs, *hint.grid, BatchGridKind::Hint).path;
@@ -482,6 +522,7 @@ BatchGridPlan plan_batch_grids(
         options.settings
     );
 
+    // Each structure grid becomes a dense job.
     for (std::size_t index = 0; index < structures.grids.size(); ++index) {
         auto& structure = structures.grids[index];
 
@@ -492,16 +533,20 @@ BatchGridPlan plan_batch_grids(
         structure.asset = job.path;
     }
 
+    // Write the islands, or remove a stale file.
     if (spatial) {
         write_islands(options.output_directory, floors, spatial->field, jobs);
     } else {
         fs::remove(options.output_directory / "placement-islands.json");
     }
 
+    // Remove any leftovers of each job's outputs.
     for (const auto& job : jobs) {
+        // Each output form.
         for (const auto& suffix : {"", ".txt", ".tmp", ".txt.tmp"}) {
             const auto path = job.path.string() + suffix;
 
+            // Nothing to remove.
             if (!fs::exists(path)) {
                 continue;
             }

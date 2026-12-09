@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // water_internal.h input decoding; source layouts remain in the per-level bake profile.
+
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>

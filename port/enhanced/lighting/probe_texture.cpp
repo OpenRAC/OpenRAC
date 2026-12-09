@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // HDR block decoding for asset verification; the runtime keeps GPU-ready payloads intact.
+
 #include "enhanced/lighting/probe_texture.h"
 
 #include <cfenv>
@@ -49,6 +50,7 @@ std::size_t probe_texture_bytes(ProbeTextureFormat format, unsigned width, unsig
 }
 
 const char* probe_texture_name(ProbeTextureFormat format) {
+    // The name of each format.
     switch (format) {
         case ProbeTextureFormat::R11G11B10:
             return "R11G11B10F";
@@ -66,18 +68,22 @@ const char* probe_texture_name(ProbeTextureFormat format) {
 }
 
 ProbeTextureFormat parse_probe_texture_format(std::string_view token) {
+    // Automatic.
     if (token == "auto") {
         return ProbeTextureFormat::Automatic;
     }
 
+    // Uncompressed.
     if (token == "none") {
         return ProbeTextureFormat::R11G11B10;
     }
 
+    // BC6H.
     if (token == "bc6h") {
         return ProbeTextureFormat::Bc6h;
     }
 
+    // ASTC 8 by 8.
     if (token == "astc") {
         return ProbeTextureFormat::Astc8x8;
     }
@@ -86,6 +92,7 @@ ProbeTextureFormat parse_probe_texture_format(std::string_view token) {
 }
 
 const char* probe_texture_token(ProbeTextureFormat format) {
+    // The option token of each format.
     switch (format) {
         case ProbeTextureFormat::Astc4x4:
             throw std::runtime_error("ASTC 4x4 is reserved for probe depth");
@@ -112,8 +119,11 @@ void copy_bc6_block(
     std::array<unsigned, 2> origin,
     const std::array<unsigned short, 48>& block
 ) {
+    // Copy each row inside the image.
     for (unsigned row = 0; row < 4 && origin[1] + row < height; ++row) {
+        // Each column inside the image.
         for (unsigned column = 0; column < 4 && origin[0] + column < width; ++column) {
+            // Each channel.
             for (unsigned channel = 0; channel < 3; ++channel) {
                 output[std::size_t(origin[1] + row) * width + origin[0] + column][channel] =
                     sf16_to_float(block[(row * 4 + column) * 3 + channel]);
@@ -132,6 +142,7 @@ void decode_bc6(
 
     // Decoding is used only for CPU sampling and verification, never for a GPU upload.
     for (unsigned y = 0; y < height; y += 4) {
+        // Each block of the row.
         for (unsigned x = 0; x < width; x += 4) {
             const auto offset = (std::size_t(y / 4) * columns + x / 4) * 16;
             const auto mode = bytes[offset] & 31;
@@ -143,6 +154,7 @@ void decode_bc6(
 
             std::array<unsigned short, 48> block{};
 
+            // A block that does not decode is an error.
             if (DecompressBlockBC6(
                     bytes.data() + (std::size_t(y / 4) * columns + x / 4) * 16,
                     block.data(),
@@ -238,6 +250,7 @@ public:
             throw std::runtime_error("invalid ASTC probe blocks");
         }
 
+        // Copy each pixel.
         for (std::size_t pixel = 0; pixel < output.size(); ++pixel) {
             output[pixel] = {m_rgba[pixel][0], m_rgba[pixel][1], m_rgba[pixel][2]};
         }
@@ -255,7 +268,9 @@ private:
 
 // Shared finite checks keep streamed validation and full CPU expansion equally strict.
 void validate_colours(std::span<const Float3> colours) {
+    // Check each colour.
     for (const auto& colour : colours) {
+        // Each channel.
         for (float channel : colour) {
             // Nonfinite or negative irradiance cannot participate in filtering.
             if (!std::isfinite(channel) || channel < 0) {
@@ -267,6 +282,7 @@ void validate_colours(std::span<const Float3> colours) {
 
 // Raw words need no floating-point image allocation to reject nonfinite unsigned channels.
 void validate_raw(std::span<const std::uint8_t> bytes) {
+    // Check each packed texel.
     for (std::size_t offset = 0; offset < bytes.size(); offset += 4) {
         std::uint32_t pixel = 0;
 
@@ -290,7 +306,9 @@ std::vector<Float3> decode_probe_texture(
 
     std::vector<Float3> result(std::size_t(width) * height);
 
+    // Uncompressed texels unpack directly.
     if (format == ProbeTextureFormat::R11G11B10) {
+        // Each texel.
         for (std::size_t i = 0; i < result.size(); ++i) {
             std::uint32_t pixel = 0;
 
@@ -345,6 +363,7 @@ void validate_probe_texture(
         astc = std::make_unique<AstcDecoder>(format);
     }
 
+    // Check the image in strips.
     for (unsigned y = 0; y < height; y += block) {
         const auto count = std::min(block, height - y);
         const auto source = bytes.subspan(std::size_t(y / block) * row_bytes, row_bytes);

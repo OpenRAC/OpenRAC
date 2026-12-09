@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
 // Profile persistence, parent-frame correctness and shared per-instance runtime light additions.
+
 #include <chrono>
 #include <cmath>
 #include <fstream>
@@ -45,6 +47,7 @@ struct Fixture {
         level.materials.emplace_back();
         level.moby_classes[601] = {0, false};
 
+        // Make each vertex.
         for (const auto point : std::array<renderer::Vec3, 3>{{{0, 0, 0}, {1, 0, 0}, {0, 1, 0}}}) {
             scene::Vertex v{};
 
@@ -76,6 +79,7 @@ struct Fixture {
     Fixture& operator=(Fixture&&) = delete;
 
     ~Fixture() {
+        // Remove only the test's own directory.
         if (dir.parent_path() == root
             && dir.filename().string().starts_with("object-lights-test-")) {
             std::error_code error;
@@ -99,6 +103,7 @@ void check_bones(Fixture& fixture) {
     );
     CHECK(resolved);
 
+    // Stop after a failed resolve.
     if (!resolved) {
         return;
     }
@@ -130,6 +135,7 @@ void check_bones(Fixture& fixture) {
 
     CHECK(mesh);
 
+    // Stop without a mesh.
     if (!mesh) {
         return;
     }
@@ -142,6 +148,7 @@ void check_bones(Fixture& fixture) {
     );
     const auto preview = renderer::transform_point(*frame, light.light.position);
 
+    // Each channel.
     for (std::size_t c = 0; c < 3; ++c) {
         const float expected =
             (resolved.value().position[c] - fixture.instance.matrix[12 + c] - mesh.value().pivot[c])
@@ -169,6 +176,7 @@ void check_io(Fixture& fixture) {
 
     CHECK(saved);
 
+    // Report a failed save.
     if (!saved) {
         std::fprintf(stderr, "save: %s\n", saved.error().message.c_str());
         return;
@@ -198,6 +206,7 @@ void check_io(Fixture& fixture) {
 void check_invalid(Fixture& fixture) {
     const auto path = fixture.dir / "invalid.json";
 
+    // Each bad file.
     for (const auto text :
          {"{",
           R"({"version":2,"objects":{}})",
@@ -311,6 +320,7 @@ void check_camera() {
     camera.navigate(20, 10, true);
     const auto turned = camera.camera(1).position;
 
+    // Each axis.
     for (unsigned c = 0; c < 3; ++c) {
         CHECK(std::abs(eye[c] - turned[c]) < 1e-5f);
     }
@@ -328,6 +338,7 @@ void check_camera() {
     const auto point =
         renderer::transform_point(*inverse, renderer::transform_point(small, {1, 2, 3}));
 
+    // Each axis.
     for (unsigned c = 0; c < 3; ++c) {
         CHECK(std::abs(point[c] - float(c + 1)) < 1e-5f);
     }
@@ -337,6 +348,7 @@ void check_camera() {
 }  // namespace
 
 int main() {
+    // Report any exception.
     try {
         Fixture fixture;
 

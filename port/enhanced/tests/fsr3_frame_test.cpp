@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Synthetic temporal frame handoff: Quality renders two-thirds size, while a one-pixel HUD stays native.
+
 #include <algorithm>
 #include <bit>
 #include <cstdint>
@@ -40,6 +41,8 @@ void test_object_history() {
     enhanced::fsr3_detail::ObjectHistory reference, retained;
     std::vector<scene::Instance> instances(256);
 
+    // Give each instance its own identity and a mix of models and palettes, so the histories have
+    // varied entries.
     for (std::size_t i = 0; i < instances.size(); ++i) {
         instances[i].temporal_id = i + 1;
         instances[i].model = std::uint32_t(i % 3);
@@ -54,12 +57,15 @@ void test_object_history() {
         const auto reused = retained.update(instances, deformation);
         CHECK(reference.size() == retained.size());
 
+        // Every identity resolves to the same pose in the fresh history and the reused one.
         for (const auto& instance : instances) {
             const auto* a = reference.find(instance.temporal_id);
             const auto* b = retained.find(instance.temporal_id);
 
             CHECK(a && b);
 
+            // Compare the entries only when both histories found them; the CHECK above reports a
+            // miss.
             if (a && b) {
                 CHECK(a->model == b->model && a->matrix == b->matrix);
                 CHECK(a->palette == b->palette && a->tint == b->tint);
@@ -75,9 +81,12 @@ void test_object_history() {
     const auto* stable = retained.find(17);
     std::size_t reference_inserts = 0, reused_inserts = 0;
 
+    // Sixty frames of reordered, moving instances must not make the reused history insert more than
+    // the fresh one.
     for (int frame = 0; frame < 60; ++frame) {
         std::reverse(instances.begin(), instances.end());
 
+        // Move each instance and change its model, so every frame updates every entry.
         for (auto& instance : instances) {
             instance.matrix[12] = float(frame) * .125f;
             instance.model = std::uint32_t(frame % 3);
@@ -138,6 +147,7 @@ void main(){
 
     glGenVertexArrays(1, &vao);
 
+    // The palette history must give the same texture with and without reuse of its allocation.
     for (bool reuse : {false, true}) {
         renderer::render_opt::set(renderer::render_opt::Opt::FsrPaletteReuse, reuse);
         enhanced::fsr3_detail::PaletteHistory history;
@@ -220,6 +230,7 @@ public:
           m_world_size(world_size) {}
 
     ~TestBucket() override {
+        // The bucket owns its vertex array only once draw has made one.
         if (m_vao) {
             glDeleteVertexArrays(1, &m_vao);
         }
@@ -232,6 +243,7 @@ public:
         if (m_hud) {
             CHECK(state.target.width == 96 && state.target.height == 72);
 
+            // The glimmer shader is built on the first draw that needs it.
             if (!m_glimmer.id()) {
                 std::string error;
 
@@ -365,6 +377,7 @@ void finish_temporal_capture(bool reconstructs) {
         CHECK(dump->find("temporal object motion") != std::string::npos);
         CHECK(dump->find("temporal display depth") != std::string::npos);
 
+        // A frame drawn without reconstruction must not capture the inputs only the upscaler reads.
         if (!reconstructs) {
             CHECK(dump->find("temporal float depth") == std::string::npos);
             CHECK(dump->find("temporal opaque snapshot") == std::string::npos);
@@ -408,6 +421,7 @@ void check_temporal_frame(
     constexpr float kParticleCorners[4][2] =
         {{-.01f, -.01f}, {.01f, -.01f}, {-.01f, .01f}, {.01f, .01f}};
 
+    // Place a small particle quad in front of the camera, at the same depth for each corner.
     for (unsigned corner = 0; corner < 4; ++corner) {
         particles[0].corner[corner][0] = kParticleCorners[corner][0];
         particles[0].corner[corner][1] = kParticleCorners[corner][1];
@@ -430,10 +444,12 @@ void check_temporal_frame(
         input.camera.view = renderer::translation({-9, 0, 0});
     }
 
+    // Scenario 8 changes the projection, which must reset the temporal history.
     if (scenario == 8) {
         input.camera.projection[0] *= 1.1f;
     }
 
+    // Scenario 11 turns the camera to look along another axis.
     if (scenario == 11) {
         input.camera.view[0] = 0;
         input.camera.view[10] = 0;
@@ -451,6 +467,7 @@ void check_temporal_frame(
         before_hud_called = true;
     };
 
+    // Outside a cinematic the camera follows a target, which the tracking blur measures against.
     if (!cinematic) {
         input.camera.target = renderer::Vec3{};
         input.camera.target_id = 1;
@@ -502,6 +519,7 @@ void check_temporal_frame(
         input.world_resolve.joins_colour = false;
     }
 
+    // With AgX graded after composition, the grade runs in the HUD hook instead.
     if (with_agx && !compose_grade) {
         auto before_hud = std::move(input.before_hud);
 
@@ -530,15 +548,20 @@ void check_temporal_frame(
     CHECK(grade_calls == (with_agx ? 1 : 0));
     const auto pixels = display.read_rgba();
 
+    // The direct path is compared with the frames the reference path drew in the same order.
     if (compare_direct) {
         CHECK(compared_frames < reference_frames.size());
 
+        // Compare only when a reference frame exists; the CHECK above reports a missing one.
         if (compared_frames < reference_frames.size()) {
+            // AgX may round one byte differently between shader stages, so colour may differ by
+            // one.
             if (with_agx) {
                 // Different shader stages can round the same FP32 curve to adjacent UNORM8 bytes.
                 // Alpha and the independent HUD/depth assertions remain exact.
                 const auto& reference = reference_frames[compared_frames];
 
+                // Colour may be one off; alpha must match.
                 for (std::size_t i = 0; i < pixels.size(); ++i) {
                     CHECK(std::abs(int(pixels[i]) - int(reference[i])) <= (i % 4 == 3 ? 0 : 1));
                 }
@@ -558,6 +581,7 @@ void check_temporal_frame(
     CHECK(pixels[at] == 255 && pixels[at + 1] == 0 && pixels[at + 2] == 0);
     const std::array expected = with_agx ? std::array{76, 132, 176} : std::array{64, 128, 191};
 
+    // The second pixel is the graded or plain test colour, within rounding.
     for (unsigned c = 0; c < 3; ++c) {
         CHECK(std::abs(int(pixels[at + 4 + c]) - expected[c]) <= 2);
     }
@@ -613,6 +637,7 @@ void test_world_resolve_and_native_hud() {
             world_size = {96, 72};
         }
 
+        // From case 7 on, the frame runs without temporal reconstruction at native size.
         if (n >= 7) {
             quality = renderer::TemporalQuality::Off;
             world_size = {96, 72};
@@ -644,6 +669,7 @@ void test_world_resolve_and_native_hud() {
 }  // namespace
 
 int main() {
+    // A thrown exception fails the test with its message instead of ending the process.
     try {
         // Construction, repeated release and destruction cannot require a graphics context.
         {
@@ -669,9 +695,13 @@ int main() {
             reference_frames.clear();
             compared_frames = 0;
 
+            // Run the reference frames for both tone mappers, with and without the direct fast
+            // path.
             for (bool tone : {false, true}) {
                 with_agx = tone;
 
+                // The direct path is the fast blur path; the reference frames come from the other
+                // one.
                 for (bool direct : {false, true}) {
                     renderer::render_opt::set(
                         renderer::render_opt::Opt::MotionBlurFastPath, tone || direct

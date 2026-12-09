@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
 // Private collision queries shared by floor sampling and enclosed-air propagation.
+
 #pragma once
 #include <algorithm>
 #include <cmath>
@@ -17,38 +19,46 @@
 namespace openrac::lighting::interiors::detail {
 // ---- Collision queries ----
 
+// Returns `a` minus `b`.
 inline Point sub(Point a, Point b) {
     return {a[0] - b[0], a[1] - b[1], a[2] - b[2]};
 }
 
+// Returns `a` plus `b`.
 inline Point add(Point a, Point b) {
     return {a[0] + b[0], a[1] + b[1], a[2] + b[2]};
 }
 
+// Returns `a` scaled by `b`.
 inline Point mul(Point a, float b) {
     return {a[0] * b, a[1] * b, a[2] * b};
 }
 
+// Returns the dot product of `a` and `b`.
 inline float dot(Point a, Point b) {
     return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 }
 
+// Returns the cross product of `a` and `b`.
 inline Point cross(Point a, Point b) {
     return {a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]};
 }
 
+// Returns the length of `a`.
 inline float length(Point a) {
     return std::sqrt(dot(a, a));
 }
 
 // Owns collision acceleration; partially constructed scenes release every successful Embree allocation.
 class Scene {
-    std::vector<std::uint8_t> m_ignored_faces;
+    std::vector<std::uint8_t> m_ignored_faces;  // Nonzero for faces that rays pass through.
 
 public:
+    // Embree device.
     std::unique_ptr<std::remove_pointer_t<RTCDevice>, decltype(&rtcReleaseDevice)> device{
         rtcNewDevice(nullptr), rtcReleaseDevice
     };
+    // Collision acceleration structure.
     std::unique_ptr<std::remove_pointer_t<RTCScene>, decltype(&rtcReleaseScene)> scene{
         nullptr, rtcReleaseScene
     };
@@ -56,6 +66,7 @@ public:
     // Builds one immutable collision scene while local geometry remains independently owned.
     explicit Scene(const std::vector<Triangle>& triangles, std::vector<std::uint8_t> ignored = {})
         : m_ignored_faces(std::move(ignored)) {
+        // The face mask must match the mesh.
         if (!m_ignored_faces.empty() && m_ignored_faces.size() != triangles.size()) {
             throw std::invalid_argument("collision face mask size does not match the mesh");
         }
@@ -97,7 +108,9 @@ public:
             throw std::runtime_error("Embree collision buffer allocation failed");
         }
 
+        // Copy each triangle.
         for (unsigned i = 0; i < triangles.size(); ++i) {
+            // Each corner.
             for (unsigned k = 0; k < 3; ++k) {
                 vertices[i * 3 + k] = triangles[i].vertices[k];
             }
@@ -105,13 +118,16 @@ public:
             indices[i] = {i * 3, i * 3 + 1, i * 3 + 2};
         }
 
+        // Ignored faces need the mask.
         if (!m_ignored_faces.empty()) {
             rtcSetGeometryUserData(geometry.get(), m_ignored_faces.data());
             rtcSetGeometryIntersectFilterFunction(
                 geometry.get(), [](const RTCFilterFunctionNArguments* args) {
                     const auto* ignored = static_cast<const std::uint8_t*>(args->geometryUserPtr);
 
+                    // Each lane.
                     for (unsigned lane = 0; lane < args->N; ++lane) {
+                        // Hits on ignored faces are dropped.
                         if (args->valid[lane]
                             && ignored[RTCHitN_primID(args->hit, args->N, lane)]) {
                             args->valid[lane] = 0;
@@ -131,6 +147,7 @@ public:
         }
     }
 
+    // Returns true when rays pass through face `index`.
     bool ignores_face(unsigned index) const {
         return !m_ignored_faces.empty() && m_ignored_faces[index];
     }
@@ -154,6 +171,7 @@ public:
         return h;
     }
 
+    // Returns true when nothing solid lies between `a` and `b`.
     bool clear(Point a, Point b) const {
         auto d = sub(b, a);
         const float distance = length(d);
@@ -165,6 +183,7 @@ public:
 
 // Tests a finite edge against the independent lighting-only acceleration structure.
 inline bool crosses_lighting_barrier(const Scene* barriers, Point from, Point to) {
+    // No barriers or no movement crosses nothing.
     if (!barriers || from == to) {
         return false;
     }

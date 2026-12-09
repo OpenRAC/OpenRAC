@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
 // Fixture uploads and exact reference comparisons for the motion blur GPU tests.
+
 #include "enhanced/tests/motion_blur_fixture.h"
 
 #include "renderer/gl/gl.h"
@@ -14,9 +16,11 @@ std::size_t compared_frames = 0;
 bool compare_direct = false;
 
 void compare_pixels(const Pixels& result) {
+    // Direct runs need a reference.
     if (compare_direct) {
         CHECK(compared_frames < reference_frames.size());
 
+        // Compare with the reference.
         if (compared_frames < reference_frames.size()) {
             CHECK(result == reference_frames[compared_frames]);
         }
@@ -33,7 +37,9 @@ bool Fixture::create(std::string& error) {
 }
 
 void Fixture::moving_square(bool reject) {
+    // The moving square.
     for (int y = 24; y < 40; ++y) {
+        // Each column.
         for (int x = 20; x < 28; ++x) {
             const int i = y * kSize + x;
 
@@ -57,6 +63,7 @@ Pixels Fixture::render(float strength, float ms) {
     glTexImage2D(GL_TEXTURE_2D, 0, 0x8814, kSize, kSize, 0, GL_RGBA, GL_FLOAT, depths.data());
     unsigned source = 0;
 
+    // Direct runs read the reconstruction.
     if (compare_direct) {
         source = blur.reconstruction_output(kSize, kSize);
         CHECK(source != 0);
@@ -90,6 +97,7 @@ Pixels Fixture::render(float strength, float ms) {
          source}
     );
 
+    // Present the reconstruction when nothing else did.
     if (!applied && source) {
         blur.present_reconstruction({output.id(), kSize, kSize});
     }

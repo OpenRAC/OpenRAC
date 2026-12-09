@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Synchronised output tasks verify bounded ownership, ordered reports and failure draining without disk I/O.
+
 #include <atomic>
 #include <cfenv>
 #include <condition_variable>
@@ -84,11 +85,13 @@ void test_compute_controllers(unsigned threads) {
     std::atomic<unsigned> calls{0};
     BakeOutputQueue outputs(report);
 
+    // Four controllers.
     for (unsigned index = 0; index < 4; ++index) {
         // Joined controllers borrow the compute pool until the output queue drains.
         CHECK(outputs.submit([&pool, &calls, index] {
             const auto done = pool.run(pool.size(), [&calls] { ++calls; });
 
+            // A failure throws.
             if (!done) {
                 throw std::runtime_error(done.error().message);
             }

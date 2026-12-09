@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
 // GPU tile masks and production spot attenuation compared with complete ascending light iteration.
+
 #include <algorithm>
 #include <array>
 #include <bit>
@@ -70,6 +72,7 @@ void main(){
 std::vector<enhanced::LocalLight> lights(unsigned count, bool overlap = false) {
     std::vector<enhanced::LocalLight> result(count);
 
+    // Set up each light.
     for (unsigned i = 0; i < count; ++i) {
         auto& l = result[i];
 
@@ -81,6 +84,7 @@ std::vector<enhanced::LocalLight> lights(unsigned count, bool overlap = false) {
         l.inner_angle = i % 2 ? .01f : .35f;
         l.outer_angle = i % 2 ? .02f : .8f;
 
+        // Overlapping lights sit together.
         if (overlap) {
             l.position = {0, 0, -2};
             l.spot = false;
@@ -115,6 +119,7 @@ struct Fixture {
     std::string error;
 
     bool open() {
+        // Report a failed build.
         if (!shader.build("Forward+ correctness", kVertex, fragment(), error)) {
             std::fprintf(stderr, "%s\n", error.c_str());
             return false;
@@ -144,7 +149,9 @@ struct Fixture {
 
         // A discontinuous depth range and sky holes exercise conservative reduction and empty tiles.
         if (scene_depth > 0) {
+            // Clear the left third.
             for (int y = 0; y < height; ++y) {
+                // Each pixel.
                 for (int x = 0; x < width / 3; ++x) {
                     values[std::size_t(y) * width + x][0] = 0;
                 }
@@ -171,6 +178,7 @@ struct Fixture {
         glViewport(viewport[0], viewport[1], viewport[2], viewport[3]);
         shader.use();
 
+        // Bind the scene lights when given.
         if (scene_lights) {
             scene_lights->bind(shader, scene::Layer::Terrain, false, &camera, receiver.matched);
         } else {
@@ -204,6 +212,7 @@ struct Fixture {
     void compare(
         const renderer::Camera& camera, float receiver, bool matched, std::array<int, 4> viewport
     ) {
+        // Draw each channel.
         for (int channel = 0; channel < 3; ++channel) {
             draw(camera, {receiver, channel, matched, false}, viewport);
             const auto reference = target.read_rgba();
@@ -228,6 +237,7 @@ struct Fixture {
 double expected_attenuation(const enhanced::LocalLight& light, double distance) {
     double cone = 1;
 
+    // Spots fade with angle.
     if (light.spot) {
         const double lo = std::cos(double(light.outer_angle)),
                      hi = std::cos(double(light.inner_angle));
@@ -246,6 +256,7 @@ double expected_attenuation(const enhanced::LocalLight& light, double distance) 
 
 // Independent double-precision reference checks range, spot direction and soft/hard cone edges.
 void analytical(Fixture& f, const renderer::Camera& camera) {
+    // Three light modes.
     for (unsigned mode = 0; mode < 3; ++mode) {
         enhanced::LocalLight light;
 
@@ -259,6 +270,7 @@ void analytical(Fixture& f, const renderer::Camera& camera) {
         const auto pixels = f.target.read_rgba();
         bool matched = true;
 
+        // Check each pixel.
         for (std::size_t pixel = 0; pixel < std::size_t(f.width) * f.height; ++pixel) {
             const auto x = pixel % std::size_t(f.width), y = pixel / std::size_t(f.width);
             const double px = ((double(x) + .5) / f.width * 2 - 1) * 5 / camera.projection[0];
@@ -320,6 +332,7 @@ void snapshots(Fixture& f, const renderer::Camera& camera) {
 void built_in_lights(Fixture& f, const renderer::Camera& camera) {
     std::array<float, 64> game{};
 
+    // Fill the game lights.
     for (std::size_t i = 0; i < 8; ++i) {
         game[i * 8] = .05f * float(i + 1);
         game[i * 8 + 1] = .04f;
@@ -332,6 +345,7 @@ void built_in_lights(Fixture& f, const renderer::Camera& camera) {
         game[i * 8 + 7] = 5 + .5f * float(i);
     }
 
+    // Without and with authored lights.
     for (unsigned authors : {0u, 64u}) {
         f.upload(lights(authors), .01f);
         f.local.prepare(++f.frame, game, true);
@@ -380,6 +394,7 @@ void main(){
 
     CHECK(built);
 
+    // Report a failed build.
     if (!built) {
         std::fprintf(stderr, "%s\n", error.c_str());
         return;
@@ -395,6 +410,7 @@ void main(){
     openrac::test::graph_draw(glDrawArrays, GL_TRIANGLES, 0, 3);
     const auto pixels = target.read_rgba();
 
+    // Check both pixels.
     for (unsigned pixel = 0; pixel < 2; ++pixel) {
         const auto at = pixel * 4;
 
@@ -457,11 +473,14 @@ void test_native_lights_without_probes(Fixture& f, const renderer::Camera& camer
 std::array<double, 2> gpu_times(const stats::Frame& frame) {
     std::array<double, 2> result{-1, 0};
 
+    // Find the timed sections.
     for (const auto& section : frame.sections) {
+        // Shading.
         if (section.name == "local light shading") {
             result[0] = section.gpu_ms;
         }
 
+        // Culling.
         if (section.name == "Forward+ light culling") {
             result[1] = std::max(0., section.gpu_ms);
         }
@@ -474,6 +493,7 @@ std::array<double, 2> gpu_times(const stats::Frame& frame) {
 double mean(std::span<const double> values) {
     double sum = 0;
 
+    // Sum them.
     for (double x : values) {
         sum += x;
     }
@@ -489,18 +509,21 @@ void benchmark(Fixture& f, renderer::Camera camera, platform::Window& window) {
     stats::set_enabled(stats::Client::Dump, true);
     window.swap();
 
+    // Each light count.
     for (unsigned count : {8u, 16u, 32u, 64u, 256u, 1024u}) {
         auto source = lights(count > 8 ? count - 8 : 0);
 
         f.upload(source, .01f);
         std::array<std::vector<double>, 2> total, shade, cull;
 
+        // Take 100 samples.
         for (unsigned sample = 0; sample < 100; ++sample) {
             const unsigned path = sample % 2;
 
             f.local.reference = path == 0;
             stats::begin_frame(stats::FrameKind::Tick, sample);
 
+            // Odd samples use culling.
             if (path) {
                 f.local.dispatch(f.depth, camera, f.width, f.height, true);
             }
@@ -514,12 +537,14 @@ void benchmark(Fixture& f, renderer::Camera camera, platform::Window& window) {
             stats::begin_frame(stats::FrameKind::Tick, sample + 1);
             const auto* frame = stats::history(0);
 
+            // Warm-up samples are skipped.
             if (sample < 30 || !frame) {
                 continue;
             }
 
             const auto [shading, culling] = gpu_times(*frame);
 
+            // Keep timed samples.
             if (shading >= 0) {
                 total[path].push_back(shading + std::max(0., culling));
                 shade[path].push_back(shading);
@@ -601,6 +626,7 @@ int run(int argc) {
     test::GlContext context;
     std::string error;
 
+    // Skip without Vulkan enhanced rendering.
     if (!context.open(error) || !is_vulkan() || !enhanced_rendering_available()) {
         return test::kSkip;
     }
@@ -609,6 +635,7 @@ int run(int argc) {
 
     CHECK(f.open());
 
+    // Stop after a failed build.
     if (!f.shader.id()) {
         return test::result();
     }
@@ -623,10 +650,12 @@ int run(int argc) {
     built_in_lights(f, camera);
     test_native_lights_without_probes(f, camera);
 
+    // Each light count.
     for (unsigned count : {0u, 1u, 24u, 25u, 56u, 257u, 4096u}) {
         f.shader.use();
         glUniform1i(f.shader.uniform("benchmark_brdf"), count >= 56 ? 1 : 0);
 
+        // Without and with overlap.
         for (bool overlap : {false, true}) {
             f.upload(lights(count, overlap), .01f);
             f.local.reference = false;
@@ -642,6 +671,7 @@ int run(int argc) {
     CHECK(vkgl::submission_counters().validation_errors == 0);
     CHECK(glGetError() == GL_NO_ERROR);
 
+    // Any argument runs the benchmark.
     if (argc > 1) {
         benchmark(f, camera, context.window());
     }
@@ -655,6 +685,7 @@ int run(int argc) {
 
 // Keep context, allocation and shader failures inside the test executable boundary.
 int main(int argc, char**) {
+    // Report any exception.
     try {
         return run(argc);
     } catch (const std::exception& error) {

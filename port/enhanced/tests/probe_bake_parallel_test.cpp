@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
+// Tests that the probe bake gives the same result with any number of workers.
+
 #include <cfenv>
 #include <chrono>
 #include <iostream>
@@ -32,6 +35,7 @@ BakeScene fixture() {
          {{{{0, -30, 0}, {0, 30, 0}, {0, 30, 30}}}},
          {{{{0, -30, 0}, {0, 30, 30}, {0, -30, 30}}}}};
 
+    // Texture two triangles.
     for (unsigned i = 2; i < 4; ++i) {
         scene.triangles[i].texture = 0;
         scene.triangles[i].uv = {{{0, 0}, {1, 0}, {1, 1}}};
@@ -49,6 +53,7 @@ BakeScene fixture() {
          {-30, 30, .2f}}
     };
 
+    // Each face of the box.
     for (auto face : std::array<std::array<unsigned, 4>, 6>{
              {{0, 1, 2, 3}, {4, 5, 6, 7}, {0, 1, 5, 4}, {1, 2, 6, 5}, {2, 3, 7, 6}, {3, 0, 4, 7}}
          }) {
@@ -74,10 +79,12 @@ void test_direction_cache() {
     BakeThreadPool pool(4);
     ProbeBaker prepared(scene, settings, 4, &pool);
 
+    // Each rounding mode.
     for (const int mode : {FE_TONEAREST, FE_TOWARDZERO, FE_TONEAREST}) {
         CHECK(std::fesetround(mode) == 0);
         bool matches = true;
 
+        // Each resolution.
         for (const unsigned resolution : {3u, 4u, 6u, 3u}) {
             grid.map_resolution = resolution;
             const auto independent = encode_probes(bake_probes(grid, scene, settings, {}, 1));
@@ -114,6 +121,7 @@ int main(int argc, char** argv) {
     const auto encoded = encode_probes(serial);
     const auto caller = std::this_thread::get_id();
 
+    // Each thread count.
     for (unsigned threads : {2u, 4u, 0u}) {
         const auto parallel_start = std::chrono::steady_clock::now();
         std::size_t last = 0, calls = 0;
@@ -140,6 +148,7 @@ int main(int argc, char** argv) {
         CHECK(parallel.irradiance == serial.irradiance);
         CHECK(parallel.distance_moments == serial.distance_moments);
 
+        // Compare each probe.
         for (std::size_t i = 0; i < serial.probes.size(); ++i) {
             CHECK(parallel.probes[i].valid == serial.probes[i].valid);
             CHECK(parallel.probes[i].offset == serial.probes[i].offset);
@@ -147,15 +156,18 @@ int main(int argc, char** argv) {
 
         CHECK(encode_probes(parallel) == encoded);
 
+        // Print the benchmark.
         if (benchmark) {
             std::cout << "threads " << threads << " seconds " << seconds << " speedup "
                       << serial_seconds / seconds << '\n';
         }
     }
 
+    // Print the hash in benchmark mode.
     if (benchmark) {
         std::uint64_t hash = 14695981039346656037ull;
 
+        // Hash each byte.
         for (auto byte : encoded) {
             hash = (hash ^ byte) * 1099511628211ull;
         }
@@ -198,10 +210,12 @@ int main(int argc, char** argv) {
         );
         bool cancelled = false;
 
+        // Cancel the prepared bake.
         try {
             prepared.bake(
                 grid,
                 [](std::size_t done, std::size_t) {
+                    // Cancel after the first probe.
                     if (done > 0) {
                         throw std::runtime_error("prepared callback cancelled");
                     }
@@ -228,15 +242,18 @@ int main(int argc, char** argv) {
         CHECK(std::fegetround() == FE_TOWARDZERO);
         CHECK(std::fesetround(rounding) == 0);
 
+        // Each thread count.
         for (unsigned threads : {1u, 4u}) {
             bool caught = false;
 
+            // Cancel the bake.
             try {
                 bake_probes(
                     grid,
                     scene,
                     settings,
                     [](std::size_t done, std::size_t) {
+                        // Cancel after the first probe.
                         if (done > 0) {
                             throw std::runtime_error("callback cancelled");
                         }
@@ -259,6 +276,7 @@ int main(int argc, char** argv) {
         // A worker's tracing exception must reach the caller after every join.
         BakeScene layered;
 
+        // Many layers.
         for (unsigned i = 0; i < 4098; ++i) {
             const float z = static_cast<float>(i) + 1;
 
@@ -271,6 +289,7 @@ int main(int argc, char** argv) {
         grid.dimensions = {2, 2, 2};
         bool caught = false;
 
+        // Too many layers must throw.
         try {
             bake_probes(grid, layered, settings, {}, 4);
         } catch (const std::runtime_error& error) {

@@ -83,11 +83,14 @@ void SceneLighting::prepare_deformation(
 ) {
     m_early_lighting.prepare_cloud_noise(input);
 #ifdef OPENRAC_LIGHT_AUTHORING
+    // Lights attached to objects follow the joint palette, so they are updated each frame.
     if (gl::enhanced_rendering_available()) {
         const auto attached = m_object_lights.prepare(input.frame, scene.joint_palette());
         const auto applied = m_local_lights.set_attached_lights(attached);
 
+        // A rejected set of attached lights is reported.
         if (!applied) {
+            // Log each message once, not every frame.
             if (m_attachment_error != applied.error().message) {
                 log::error("object lights: {}", applied.error().message);
             }
@@ -137,6 +140,7 @@ void SceneLighting::draw_atmosphere_sky(const renderer::RenderTarget& target) {
 }
 
 std::string SceneLighting::atmosphere_source() const {
+    // The atmosphere is only on the Vulkan renderer with enhanced rendering.
     if (!gl::is_vulkan() || !gl::enhanced_rendering_available()) {
         return {};
     }
@@ -156,6 +160,7 @@ void SceneLighting::bind_surface_material(
         m_foliage.bind(shader, source, m_material_overrides);
         const auto* response = retail_response(source);
 
+        // A material without a retail response takes its authored override when overrides are on.
         if (!response && m_material_overrides) {
             response = m_materials.response(model, slot);
         }
@@ -169,6 +174,7 @@ void SceneLighting::bind_surface_material(
             shader.uniform("material_metallic"), response ? response->metallic + 1.f : 0.f
         );
 
+        // Dielectric specular is set only for programs that have the uniform.
         if (dielectric >= 0) {
             const bool enabled = response && response->dielectric_specular;
 
@@ -179,6 +185,7 @@ void SceneLighting::bind_surface_material(
                 enabled ? response->reflection.strength : 0.f
             );
 
+            // Its tint and strength are only set when the response turns it on.
             if (enabled) {
                 gl::glUniform3f(
                     shader.uniform("material_dielectric_tint"),
@@ -204,9 +211,11 @@ void SceneLighting::bind_surface_material(
             );
         }
 
+        // Wetness applies to models with a material response.
         if (response) {
             m_wetness.bind_model(shader, model);
 
+            // Original materials, and typed ones other than wet fur, stay dry.
             if (response->original
                 || (!response->wet_fur
                     && !materials::text_value(
@@ -244,6 +253,7 @@ void SceneLighting::bind_material(
     bind_surface_material(shader, model, slot, source);
     const auto* response = retail_response(source);
 
+    // A material without a retail response takes its authored override when overrides are on.
     if (!response && m_material_overrides) {
         response = m_materials.response(model, slot);
     }
@@ -274,6 +284,7 @@ void SceneLighting::bind_material(
     const auto material =
         response ? response->reflection : enhanced::reflection_material_for(source.name, class_id);
 
+    // Glass takes its tint and transmission from the response.
     if (glass_surface) {
         const auto& glass = response->glass;
 
@@ -309,6 +320,7 @@ void SceneLighting::bind_material(
 const scene::Material& SceneLighting::resolve_material(
     std::uint32_t model, int slot, const scene::Material& original
 ) const {
+    // Retail chrome keeps its original material.
     if (scene::is_retail_chrome(original.metal, original.name)) {
         return original;
     }
@@ -331,6 +343,7 @@ bool SceneLighting::material_glass(std::uint32_t model, int slot) const {
     const auto* response =
         enhanced_materials_enabled() ? m_materials.response(model, slot) : nullptr;
 
+    // Only a response marked as a glass surface is glass.
     if (!response || !response->glass_surface) {
         return false;
     }
@@ -378,6 +391,7 @@ bool SceneLighting::early_supported() const {
 
 void SceneLighting::load(const scene::LevelData& level) {
 #ifdef OPENRAC_LIGHT_AUTHORING
+    // Object lights are loaded for light authoring only.
     if (gl::enhanced_rendering_available()) {
         m_object_lights.load(level);
     }
@@ -386,15 +400,18 @@ void SceneLighting::load(const scene::LevelData& level) {
     m_reflection_classes.clear();
     std::vector<enhanced::ReflectionSubject> subjects;
 
+    // List the reflection subjects of each moby class that has its own model.
     for (const auto& [class_id, entry] : level.moby_classes) {
         const auto [model, stand_in] = entry;
 
+        // Stand-in models are shared, so they are not subjects.
         if (stand_in) {
             continue;
         }
 
         m_reflection_classes[model] = class_id;
 
+        // A class whose model the level does not have has nothing to reflect.
         if (model >= level.models.size()) {
             continue;
         }
@@ -406,6 +423,7 @@ void SceneLighting::load(const scene::LevelData& level) {
                 return level.materials[static_cast<std::size_t>(p.material)].metal;
             });
 
+        // Chrome classes are named for the material pane; Clank (87) and the wrench (71) by name.
         if (chrome) {
             const auto name = class_id == 87 ? "Clank" : class_id == 71 ? "Wrench" : source.name;
 
@@ -420,6 +438,7 @@ void SceneLighting::load(const scene::LevelData& level) {
     if (gl::enhanced_rendering_available()) {
         const auto foliage = m_foliage.load(level);
 
+        // A level without foliage materials still runs.
         if (!foliage) {
             log::warn("foliage materials: {}", foliage.error().message);
         }
@@ -430,12 +449,14 @@ void SceneLighting::load(const scene::LevelData& level) {
     // Material resolution is CPU-only and completes before any colour draw can use the cache.
     const auto materials = m_materials.load(level);
 
+    // A level without material overrides still runs.
     if (!materials) {
         log::warn("material overrides: {}", log::tidy(materials.error().message));
     }
 
     const auto editor = m_materials.editor();
 
+    // Report what the override file binds.
     if (editor && editor->bindings) {
         log::info(
             "material overrides: {} bindings, {} foliage",

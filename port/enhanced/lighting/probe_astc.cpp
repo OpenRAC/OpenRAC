@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // ASTC HDR search uses Arm's pinned symbolic codec, with paired-border constraints in linear light.
+
 #include "enhanced/lighting/probe_astc.h"
 
 #include <algorithm>
@@ -33,6 +34,7 @@ EndpointColours endpoint_colours(const symbolic_compressed_block& scb) {
     );
     EndpointColours colours;
 
+    // Each of the 65 weights.
     for (int w = 0; w <= 64; w++) {
         auto value = asr<6>(a * vint4(64 - w) + b * vint4(w) + vint4(32));
         auto decoded = float16_to_float(hdr ? lns_to_sf16(value) : unorm16_to_sf16(value));
@@ -45,7 +47,9 @@ EndpointColours endpoint_colours(const symbolic_compressed_block& scb) {
 
 // Exact paired equality supplies the first, zero-tolerance fitting pass.
 bool seams_match(const Tile& output) {
+    // Each texel.
     for (unsigned p = 0; p < 64; p++) {
+        // A gutter texel must match its source.
         if (output[p] != output[gutter_source(p)]) {
             return false;
         }
@@ -69,6 +73,7 @@ struct SeamBudget {
 
     // Each source interior texel supplies the shared scale for its border pair.
     void set(const Tile& input) {
+        // Each texel.
         for (unsigned p = 0; p < 64; p++) {
             const auto& value = input[gutter_source(p)];
 
@@ -82,9 +87,11 @@ struct SeamBudget {
     double pair_ratio(const Tile& output, unsigned p) const {
         double value = 0;
 
+        // Each channel.
         for (unsigned c = 0; c < 3; c++) {
             const double a = linear(output[p][c]), b = linear(output[gutter_source(p)][c]);
 
+            // Non-finite values fail.
             if (!std::isfinite(a) || !std::isfinite(b)) {
                 return INFINITY;
             }
@@ -97,11 +104,14 @@ struct SeamBudget {
 
     // Exact and relaxed passes share the same paired-texel addressing.
     bool accepts(const Tile& output, double tolerance) const {
+        // Zero tolerance needs exact matches.
         if (tolerance == 0) {
             return seams_match(output);
         }
 
+        // Each texel.
         for (unsigned p = 0; p < 64; p++) {
+            // A gutter texel must be within tolerance.
             if (gutter_source(p) != p && pair_ratio(output, p) > tolerance) {
                 return false;
             }
@@ -150,10 +160,13 @@ struct AstcFitter {
         auto& cache = index_cache;
         std::uint64_t dirty = ~std::uint64_t{0};
 
+        // The same decimation only updates changed weights.
         if (cache.decimation == decimation) {
             dirty = 0;
 
+            // Each weight.
             for (unsigned i = 0; i < di.weight_count; ++i) {
+                // Mark its texels when it changed.
                 if (cache.weights[i] != candidate.weights[i]) {
                     dirty |= cache.texels[i];
                 }
@@ -162,7 +175,9 @@ struct AstcFitter {
             cache.decimation = decimation;
             cache.texels.fill(0);
 
+            // Map each texel to its weights.
             for (unsigned p = 0; p < 64; p++) {
+                // Each weight of the texel.
                 for (unsigned i = 0; i < di.texel_weight_count[p]; i++) {
                     cache.texels[di.texel_weights_tr[i][p]] |= std::uint64_t{1} << p;
                 }
@@ -171,10 +186,12 @@ struct AstcFitter {
 
         std::copy_n(candidate.weights, di.weight_count, cache.weights.begin());
 
+        // Each dirty texel.
         for (; dirty; dirty &= dirty - 1) {
             const auto p = static_cast<unsigned>(std::countr_zero(dirty));
             int weight = 8;
 
+            // Each weight of the texel.
             for (unsigned i = 0; i < di.texel_weight_count[p]; i++) {
                 weight += di.texel_weight_contribs_int_tr[i][p]
                           * candidate.weights[di.texel_weights_tr[i][p]];
@@ -191,15 +208,18 @@ struct AstcFitter {
         auto& cache = endpoint_cache;
         const auto* values = scb.color_values[0];
 
+        // Rebuild the colour tables when the endpoints changed.
         if (!cache.valid || cache.format != scb.color_formats[0]
             || !std::equal(cache.values.begin(), cache.values.end(), values)) {
             cache.colours = endpoint_colours(scb);
             cache.format = scb.color_formats[0];
             std::copy(values, values + 8, cache.values.begin());
 
+            // Each weight.
             for (unsigned w = 0; w <= 64; ++w) {
                 cache.finite[w] = true;
 
+                // Each channel.
                 for (unsigned c = 0; c < 3; ++c) {
                     cache.linear[w][c] = SeamBudget::linear(cache.colours[w][c]);
                     cache.finite[w] = cache.finite[w] && std::isfinite(cache.colours[w][c]);
@@ -217,6 +237,7 @@ struct AstcFitter {
     float tile_error(const Tile& input, const Tile& output) {
         float result = 0;
 
+        // Sum each texel's error.
         for (unsigned p = 0; p < 64; p++) {
             result += squared_colour_error(input[p], output[p]);
         }
@@ -230,6 +251,7 @@ struct AstcFitter {
     ) {
         const auto quant = quant_mode_table[3][111 - mode.weight_bits];
 
+        // Low quantisation cannot be refined.
         if (quant < QUANT_6) {
             return false;
         }
@@ -251,9 +273,11 @@ struct AstcFitter {
         double aa = 0, ab = 0, bb = 0;
         std::array<double, 3> ay{}, by{};
 
+        // Each texel's weight.
         for (unsigned p = 0; p < 64; p++) {
             int w = 8;
 
+            // Each weight of the texel.
             for (unsigned i = 0; i < di.texel_weight_count[p]; i++) {
                 w += di.texel_weight_contribs_int_tr[i][p] * scb.weights[di.texel_weights_tr[i][p]];
             }
@@ -266,6 +290,7 @@ struct AstcFitter {
             ab += (1 - t) * t;
             bb += t * t;
 
+            // Each channel.
             for (unsigned c = 0; c < 3; c++) {
                 ay[c] += (1 - t) * target[c];
                 by[c] += t * target[c];
@@ -274,12 +299,14 @@ struct AstcFitter {
 
         const double determinant = aa * bb - ab * ab;
 
+        // A singular system keeps the block.
         if (determinant < 1e-8) {
             return scb;
         }
 
         Float3 a{}, b{};
 
+        // Solve each channel.
         for (unsigned c = 0; c < 3; c++) {
             a[c] = float(std::clamp((ay[c] * bb - by[c] * ab) / determinant, 0.0, 65535.0));
             b[c] = float(std::clamp((by[c] * aa - ay[c] * ab) / determinant, 0.0, 65535.0));
@@ -315,7 +342,9 @@ struct AstcFitter {
         for (unsigned p = 0; p < 64; p++) {
             const unsigned source = gutter_source(p);
 
+            // Zero tolerance needs exact matches.
             if (seam_relative_tolerance == 0) {
+                // A mismatch fails.
                 if (tables.colours[index[p]] != tables.colours[index[source]]) {
                     return;
                 }
@@ -323,6 +352,7 @@ struct AstcFitter {
                 continue;
             }
 
+            // Interior texels are skipped.
             if (source == p) {
                 continue;
             }
@@ -331,7 +361,9 @@ struct AstcFitter {
             const auto& b = tables.linear[index[source]];
             double ratio = 0;
 
+            // Each channel.
             for (unsigned c = 0; c < 3; c++) {
+                // Non-finite values fail.
                 if (!std::isfinite(a[c]) || !std::isfinite(b[c])) {
                     return;
                 }
@@ -339,12 +371,15 @@ struct AstcFitter {
                 ratio = std::max(ratio, std::abs(a[c] - b[c]) / active_seam_budget.scale[p]);
             }
 
+            // Past the tolerance fails.
             if (ratio > seam_relative_tolerance) {
                 return;
             }
         }
 
+        // Each texel.
         for (unsigned p = 0; p < 64; p++) {
+            // Non-finite colours fail.
             if (!tables.finite[index[p]]) {
                 return;
             }
@@ -353,10 +388,12 @@ struct AstcFitter {
         // Same terms in the same texel order as tile_error.
         float value = 0;
 
+        // Sum each texel's error.
         for (unsigned p = 0; p < 64; p++) {
             const unsigned w = index[p];
             const std::uint64_t bit = std::uint64_t{1} << p;
 
+            // Work out errors not yet known.
             if (!(tables.error_known[w] & bit)) {
                 tables.error[p][w] = squared_colour_error(input[p], tables.colours[w]);
                 tables.error_known[w] |= bit;
@@ -365,9 +402,11 @@ struct AstcFitter {
             value += tables.error[p][w];
         }
 
+        // Keep a better candidate.
         if (value < best.error) {
             best.block = candidate;
 
+            // Store its colours.
             for (unsigned p = 0; p < 64; p++) {
                 best.output[p] = tables.colours[index[p]];
             }
@@ -380,6 +419,7 @@ struct AstcFitter {
 
     // Border contributors share a conservative initial weight group before null-space refinement.
     unsigned group_root(const Groups& parent, unsigned index) {
+        // Find the root.
         while (parent[index] != index) {
             index = parent[index];
         }
@@ -393,6 +433,7 @@ struct AstcFitter {
 
         std::iota(parent.begin(), parent.end(), 0);
 
+        // Check each texel.
         for (unsigned pixel = 0; pixel < 64; ++pixel) {
             // Interior texels have no additional border constraint.
             if (gutter_source(pixel) == pixel) {
@@ -401,7 +442,9 @@ struct AstcFitter {
 
             const auto first = di.texel_weights_tr[0][pixel];
 
+            // The texel and its gutter source.
             for (unsigned paired : {pixel, gutter_source(pixel)}) {
+                // Join the weights of both.
                 for (unsigned i = 0; i < di.texel_weight_count[paired]; ++i) {
                     parent[group_root(parent, di.texel_weights_tr[i][paired])] =
                         group_root(parent, first);
@@ -475,6 +518,7 @@ struct AstcFitter {
         std::uint8_t value,
         const FitContext& context
     ) {
+        // Each weight.
         for (unsigned i = 0; i < context.decimation.weight_count; ++i) {
             // Contributors from other groups retain their current weights.
             if (group_root(context.groups, i) == group) {
@@ -485,12 +529,14 @@ struct AstcFitter {
 
     // Grouped moves provide a valid starting point even for tightly constrained 8x8 modes.
     void search_groups(AstcFit& best, const FitContext& context) {
+        // Each group.
         for (unsigned group = 0; group < context.decimation.weight_count; ++group) {
             // Each union is visited once at its representative.
             if (group_root(context.groups, group) != group) {
                 continue;
             }
 
+            // Try each quantised value.
             for (unsigned value = 0; value < context.levels; ++value) {
                 auto candidate = best.block;
 
@@ -508,6 +554,7 @@ struct AstcFitter {
         int step,
         const FitContext& context
     ) {
+        // Each weight.
         for (unsigned i = 0; i < context.decimation.weight_count; ++i) {
             // Zero coefficients leave their weights unchanged.
             if (!action[i]) {
@@ -517,6 +564,7 @@ struct AstcFitter {
             const int next = static_cast<int>(candidate.weights[i]) + step * action[i];
             bool found = false;
 
+            // Check that the next value exists.
             for (unsigned q = 0; q < context.levels; ++q) {
                 found = found || static_cast<int>(context.transfer.quant_to_unquant[q]) == next;
             }
@@ -534,7 +582,9 @@ struct AstcFitter {
 
     // Search integer null-space directions while retaining the exact interpolation constraints.
     void search_interpolation(AstcFit& best, const FitContext& context) {
+        // Try each interpolation move.
         for (const auto& action : interpolation.moves(context.decimation)) {
+            // At each step.
             for (int step = -64; step <= 64; ++step) {
                 auto candidate = best.block;
 
@@ -548,7 +598,9 @@ struct AstcFitter {
 
     // Individual moves exploit equal decoded half floats within the permitted linear-light seam budget.
     void search_individual(AstcFit& best, const FitContext& context) {
+        // Try each weight.
         for (unsigned i = 0; i < context.decimation.weight_count; ++i) {
+            // At each quantised value.
             for (unsigned q = 0; q < context.levels; ++q) {
                 auto candidate = best.block;
 
@@ -592,6 +644,7 @@ struct AstcFitter {
             weight_groups(decimation)
         };
 
+        // Three passes over the groups.
         for (unsigned pass = 0; pass < 3; ++pass) {
             search_groups(best, context);
             search_interpolation(best, context);
@@ -616,6 +669,7 @@ struct AstcEncoder::Impl : AstcFitter {
     Impl() {
         astcenc_config config;
 
+        // A failed setup is an error.
         if (astcenc_config_init(
                 ASTCENC_PRF_HDR_RGB_LDR_A, 8, 8, 1, ASTCENC_PRE_MEDIUM, 0, &config
             )) {
@@ -628,6 +682,7 @@ struct AstcEncoder::Impl : AstcFitter {
 
         ctx.reset(allocated);
 
+        // A failed allocation is an error.
         if (allocated_status) {
             throw std::runtime_error("cannot allocate ASTC HDR encoder");
         }
@@ -635,10 +690,12 @@ struct AstcEncoder::Impl : AstcFitter {
         init_block_size_descriptor(8, 8, 1, false, 1, 1, *bsd);
         bool found = false;
 
+        // Find the single-plane mode with a full 8 by 8 grid.
         for (unsigned m = 0; m < bsd->block_mode_count_all; m++) {
             const auto& mode = bsd->block_modes[m];
             auto& di = bsd->get_decimation_info(mode.decimation_mode);
 
+            // Only that mode.
             if (!mode.is_dual_plane && di.weight_x == 8 && di.weight_y == 8) {
                 full_mode = mode.mode_index;
                 found = true;
@@ -646,6 +703,7 @@ struct AstcEncoder::Impl : AstcFitter {
             }
         }
 
+        // No such mode is an error.
         if (!found) {
             throw std::runtime_error("no full ASTC weight grid");
         }
@@ -658,13 +716,16 @@ struct AstcEncoder::Impl : AstcFitter {
         astcenc_image image{8, 8, 1, ASTCENC_TYPE_F32, slices};
         astcenc_swizzle sw{ASTCENC_SWZ_R, ASTCENC_SWZ_G, ASTCENC_SWZ_B, ASTCENC_SWZ_1};
 
+        // A failed decode is an error.
         if (astcenc_decompress_image(ctx.get(), block.data(), 16, &image, &sw, 0)) {
             throw std::runtime_error("cannot decode ASTC HDR block");
         }
 
         Tile output;
 
+        // Copy each texel.
         for (unsigned p = 0; p < 64; p++) {
+            // Each channel.
             for (unsigned c = 0; c < 3; c++) {
                 output[p][c] = pixels[p * 4 + c];
             }
@@ -677,6 +738,7 @@ struct AstcEncoder::Impl : AstcFitter {
     Block stock_block(const Tile& input) {
         std::array<float, 256> pixels{};
 
+        // Copy each texel.
         for (unsigned pixel = 0; pixel < 64; ++pixel) {
             std::copy(
                 input[pixel].begin(), input[pixel].end(), pixels.begin() + std::size_t(pixel) * 4
@@ -715,6 +777,7 @@ struct AstcEncoder::Impl : AstcFitter {
             throw std::runtime_error("ASTC HDR endpoint budget is too small");
         }
 
+        // Set each endpoint channel.
         for (unsigned channel = 0; channel < count; ++channel) {
             block.color_values[0][channel] =
                 color_unquant_to_uquant_tables[block.quant_mode - QUANT_6]
@@ -731,6 +794,7 @@ struct AstcEncoder::Impl : AstcFitter {
         symbolic_to_physical(*bsd, block, physical.data());
         const auto high = decode(physical)[0];
 
+        // Each texel takes its gutter source.
         for (unsigned pixel = 0; pixel < 64; ++pixel) {
             const auto& colour = input[gutter_source(pixel)];
 
@@ -780,6 +844,7 @@ struct AstcEncoder::Impl : AstcFitter {
         auto best_block = binary_seed(input, original);
         float best = tile_error(input, decode(best_block));
 
+        // Look at each block mode.
         for (unsigned index = 0; index < bsd->block_mode_count_all; ++index) {
             const auto& mode = bsd->block_modes[index];
 

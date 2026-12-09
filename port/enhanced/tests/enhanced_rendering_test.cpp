@@ -1,4 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 the OpenRAC contributors
+//
+// Tests the enhanced rendering on a level scene, including motion history kept by object identity.
+
 #include <algorithm>
 #include <bit>
 #include <cmath>
@@ -92,6 +96,7 @@ colour=vec4(float(b&255u),float((b>>8)&255u),float((b>>16)&255u),float(b>>24))/2
         glUniform3f(read.uniform("anchor"), lily.matrix[12], lily.matrix[13], lily.matrix[14]);
         std::array<float, 2> heights{};
 
+        // Posed and raw.
         for (int raw = 0; raw < 2; ++raw) {
             glUniform1i(read.uniform("raw_pose"), raw);
             openrac::test::graph_draw(glDrawArrays, GL_TRIANGLES, 0, 3);
@@ -138,6 +143,7 @@ int main(int argc, char** argv) {
     test::GlContext context;
     std::string error;
 
+    // Skip without a context.
     if (!context.open(error)) {
         return test::kSkip;
     }
@@ -148,6 +154,7 @@ int main(int argc, char** argv) {
 #endif
     CHECK(gl::enhanced_rendering_available() == expected);
 
+    // The off build has no enhanced rendering.
     if (expect_off) {
         CHECK(!gl::enhanced_rendering_available());
     }
@@ -162,6 +169,7 @@ int main(int argc, char** argv) {
         const auto fragment = lighting.mesh_fragment(scene::shaders::mesh_frag);
         const auto early = lighting.early_fragment(scene::shaders::mesh_frag);
 
+        // Check each shader source.
         for (const auto* source : {&vertex, &fragment, &early}) {
             CHECK((source->find("#define OPENRAC_HERO_FUR 1") != std::string::npos) == expected);
         }
@@ -170,6 +178,7 @@ int main(int argc, char** argv) {
         enhanced::set_fur_material_settings(saved);
     }
 
+    // Without enhanced rendering, requests must fail.
     if (!expected) {
         // Explicit API requests must not bypass the build/backend boundary.
         auto volume = lighting::ProbeVolume::allocate({});
@@ -196,6 +205,7 @@ int main(int argc, char** argv) {
         CHECK(fragment.find("uniform sampler2D sun_shadow_map0") == std::string::npos);
     }
 
+    // With enhanced rendering, check the probes.
     if (expected) {
         lighting::ProbeLighting probes;
 
@@ -210,6 +220,7 @@ int main(int argc, char** argv) {
         lighting::use_scene_lighting(scene);
         scene::LevelData level;
 
+        // Make each vertex.
         for (const auto& p :
              {renderer::Vec3{-1, -1, 0}, renderer::Vec3{1, -1, 0}, renderer::Vec3{0, 1, 0}}) {
             scene::Vertex vertex{};
@@ -234,6 +245,7 @@ int main(int argc, char** argv) {
         // A single terrain instance spans visible geometry and hundreds of off-map triangles.
         // Instance culling alone cannot reject these; chunk culling must preserve full depth.
         for (unsigned triangle = 0; triangle < 512; ++triangle) {
+            // Copy each corner.
             for (unsigned corner = 0; corner < 3; ++corner) {
                 auto vertex = level.vertices[corner];
 
@@ -265,6 +277,7 @@ int main(int argc, char** argv) {
         level.instances[static_cast<std::size_t>(scene::Layer::Terrain)].push_back({});
         const bool uploaded = scene.upload(level, renderer.textures(), error);
 
+        // Report a failed upload.
         if (!uploaded) {
             std::fprintf(stderr, "%s\n", error.c_str());
         }
@@ -341,6 +354,7 @@ int main(int argc, char** argv) {
         // Each frame below is drawn more than once and its draws compared: no cascade is kept.
         renderer::render_opt::set(renderer::render_opt::Opt::ShadowFarAlternate, false);
 
+        // Run six ticks.
         for (unsigned tick = 0; tick < 6; ++tick) {
             frame.seconds = 20 + tick / 60.;
             scene::Instance hero;
@@ -380,6 +394,7 @@ int main(int argc, char** argv) {
 
                 CHECK(measured != nullptr);
 
+                // Measured runs check the maps.
                 if (measured) {
                     const auto maps = std::count_if(
                         measured->sections.begin(),
@@ -502,6 +517,7 @@ void main(){
                 scene.set_instances(scene::Layer::Ties, {lily, dry, floating_alpha});
                 std::uint64_t triangles = 0;
 
+                // Each render path.
                 for (const unsigned path : {baseline, rigid_test ? 15u : extended ? 7u : 3u}) {
                     renderer::render_opt::set(
                         renderer::render_opt::Opt::ShadowDryShaders, (path & 1) != 0
@@ -521,6 +537,7 @@ void main(){
 
                     CHECK(enhanced::water_available() && scene.deformation_active());
 
+                    // The baseline keeps the reference.
                     if (path == baseline) {
                         reference = pixels;
                         reference_depth = depth;
@@ -533,6 +550,7 @@ void main(){
                     } else {
                         CHECK(pixels == reference);
 
+                        // Report a shadow mismatch.
                         if (depth != reference_depth) {
                             std::fprintf(stderr, "shadow mismatch tick %u path %u\n", tick, path);
                         }
@@ -551,7 +569,9 @@ void main(){
 
                         CHECK(measured != nullptr);
 
+                        // Measured runs check the gauges.
                         if (measured) {
+                            // The rigid test checks its gauge.
                             if (rigid_test) {
                                 const auto used = std::find_if(
                                     measured->gauges.begin(),
@@ -572,6 +592,7 @@ void main(){
                             );
                             CHECK(rejected != measured->gauges.end());
 
+                            // Check the rejected gauge.
                             if (rejected != measured->gauges.end()) {
                                 CHECK(
                                     !extended && tick == 3 ? rejected->second == 0
@@ -579,6 +600,7 @@ void main(){
                                 );
                             }
 #if defined(OPENRAC_VULKAN)
+                            // GPU-driven ticks check the bulk gauge.
                             if (vkgl::gpu_driven_active() && tick != 3) {
                                 const auto bulk = std::find_if(
                                     measured->gauges.begin(),
@@ -597,6 +619,7 @@ void main(){
 
             gl::glDeleteVertexArrays(1, &read_vao);
 
+            // Release the water.
             if (water) {
                 water->release();
             }

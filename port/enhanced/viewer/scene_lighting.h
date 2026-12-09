@@ -208,23 +208,23 @@ private:
     std::map<std::uint32_t, int>
         m_reflection_classes;  // Authored object identity for chrome overrides.
 #ifdef OPENRAC_LIGHT_AUTHORING
-    std::string m_attachment_error;  // Deduplicates malformed-profile/capacity diagnostics.
-    enhanced::ObjectLights m_object_lights;
+    std::string m_attachment_error;          // Deduplicates malformed-profile/capacity diagnostics.
+    enhanced::ObjectLights m_object_lights;  // Authored lights carried by objects.
 #endif
     enhanced::LocalLights m_local_lights;  // Render-thread table and complete tile masks.
     enhanced::FurMaterialSettings
         m_default_fur;  // Render-thread session defaults, snapped once per frame.
     enhanced::WetnessMaterialSettings
-        m_default_wetness;  // Render-thread defaults for unoverridden slots.
-    enhanced::HeroWetness m_wetness;
+        m_default_wetness;                  // Render-thread defaults for unoverridden slots.
+    enhanced::HeroWetness m_wetness;        // Hero wetness state.
     bool m_material_overrides = true;       // The viewer enables appearance by default.
     enhanced::MaterialRuntime m_materials;  // Unified typed bindings and sparse authoring state.
     enhanced::FoliageMaterials m_foliage;   // Reviewed per-material thin-sheet response.
-    enhanced::HeroFur m_fur;
-    enhanced::WaterFloat m_water_float;
-    enhanced::Atmosphere m_atmosphere;
-    ProbeLighting m_probes;          // The level's probe bake on the GPU.
-    EarlyLighting m_early_lighting;  // The early-lit world's per-pixel lighting.
+    enhanced::HeroFur m_fur;                // Hero fur state.
+    enhanced::WaterFloat m_water_float;     // Floating objects on the water.
+    enhanced::Atmosphere m_atmosphere;      // Fog and sky scattering.
+    ProbeLighting m_probes;                 // The level's probe bake on the GPU.
+    EarlyLighting m_early_lighting;         // The early-lit world's per-pixel lighting.
 };
 
 // Registers a SceneLighting with `scene`, replacing what it had, and returns it.

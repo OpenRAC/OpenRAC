@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
 // Fit final padded GI allocations, splitting only when the probe budget requires it.
+
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -40,14 +42,18 @@ ProbeGrid bounds(
     float coordinate_scale = 1;
     Float3 lo{INFINITY, INFINITY, INFINITY}, hi{-INFINITY, -INFINITY, -INFINITY};
 
+    // Find the largest coordinate.
     for (const auto& column : columns) {
+        // Both ends of the column.
         for (auto p : {column.low, column.high}) {
+            // Each value.
             for (auto value : p) {
                 coordinate_scale = std::max(coordinate_scale, std::abs(value));
             }
 
             p = frame.to_local(add(p, mul(anchor, -1)));
 
+            // Grow the bounds per axis.
             for (unsigned a = 0; a < 3; ++a) {
                 lo[a] = std::min(lo[a], p[a]);
                 hi[a] = std::max(hi[a], p[a]);
@@ -57,10 +63,12 @@ ProbeGrid bounds(
 
     Float3 origin{};
 
+    // The padded volume starts at one.
     if (padded_volume) {
         *padded_volume = 1;
     }
 
+    // Snap each axis to the spacing.
     for (unsigned a = 0; a < 3; ++a) {
         // Float source coordinates carry less precision far from zero. Do not
         // allocate a whole extra cell for sub-ULP noise at an integer extent;
@@ -70,12 +78,14 @@ ProbeGrid bounds(
         );
         const double cells = std::ceil(double(hi[a] - lo[a]) / spacing[a] - tolerance);
 
+        // Grids are capped at a million cells.
         if (cells > 1'000'000) {
             throw std::runtime_error("GI receiver envelope exceeds grid limits");
         }
 
         grid.dimensions[a] = std::max(3u, unsigned(std::max(0., cells)) + 3);
 
+        // Multiply in the padded length.
         if (padded_volume) {
             *padded_volume *= double(hi[a] - lo[a]) + 2 * spacing[a];
         }
@@ -94,6 +104,7 @@ ProbeGrid bounds(
 double volume(const ProbeGrid& grid) {
     double result = 1;
 
+    // Multiply the lengths.
     for (unsigned a = 0; a < 3; ++a) {
         result *= double(grid.dimensions[a] - 1) * grid.spacing[a];
     }
@@ -113,6 +124,7 @@ ProbeGrid fit(
 
     points.reserve(columns.size() * 2);
 
+    // Gather the column ends.
     for (const auto& column : columns) {
         points.push_back(column.low);
         points.push_back(column.high);
@@ -127,6 +139,7 @@ ProbeGrid fit(
             double padded_volume = 0;
             const auto grid = bounds(prototype, columns, frame, spacing, &padded_volume);
 
+            // Over budget is no grid.
             if (grid.probe_count() > maximum_probes || volume(grid) > maximum_volume) {
                 return double(INFINITY);
             }
@@ -134,12 +147,14 @@ ProbeGrid fit(
             // additional probes on a prettier continuous OBB.
             double cell_volume = 1;
 
+            // The cell volume.
             for (auto step : spacing) {
                 cell_volume *= step;
             }
             const double score =
                 double(grid.probe_count()) + .001 * std::log1p(padded_volume / cell_volume);
 
+            // Keep a better score.
             if (score < best_score - 1e-9) {
                 best_score = score;
                 best = grid;
@@ -158,10 +173,13 @@ bool touches(const ProbeGrid& a, const ProbeGrid& b) {
             {{INFINITY, INFINITY, INFINITY}, {-INFINITY, -INFINITY, -INFINITY}}
         };
 
+        // Each corner of the grid.
         for (unsigned corner = 0; corner < 8; ++corner) {
             Float3 p{};
 
+            // Per axis.
             for (unsigned k = 0; k < 3; ++k) {
+                // Set bits pick the far side.
                 if (corner & (1u << k)) {
                     p[k] = g.spacing[k] * float(g.dimensions[k] - 1);
                 }
@@ -169,6 +187,7 @@ bool touches(const ProbeGrid& a, const ProbeGrid& b) {
 
             p = add(g.origin, g.frame.to_world(p));
 
+            // Grow the bounds per axis.
             for (unsigned k = 0; k < 3; ++k) {
                 result[0][k] = std::min(result[0][k], p[k]);
                 result[1][k] = std::max(result[1][k], p[k]);
@@ -179,7 +198,9 @@ bool touches(const ProbeGrid& a, const ProbeGrid& b) {
     };
     const auto x = box(a), y = box(b);
 
+    // Check each axis.
     for (unsigned k = 0; k < 3; ++k) {
+        // Apart on one axis means no touch.
         if (x[1][k] < y[0][k] - .001f || y[1][k] < x[0][k] - .001f) {
             return false;
         }
@@ -197,12 +218,15 @@ std::vector<CoverageProbeGrid> coverage_probe_grids(
     unsigned maximum_probes,
     unsigned maximum_grids
 ) {
+    // Limits must be in range and the layout must match the floors.
     if (maximum_probes < 64 || maximum_grids == 0 || maximum_grids > 1024
         || floors.size() != layout.owners.size() || floors.size() != layout.height_bounds.size()) {
         throw std::runtime_error("invalid floor coverage allocation limits");
     }
 
+    // Each spacing.
     for (auto step : spacing) {
+        // Must be finite and positive.
         if (!std::isfinite(step) || step <= 0) {
             throw std::runtime_error("invalid GI spacing");
         }
@@ -210,18 +234,22 @@ std::vector<CoverageProbeGrid> coverage_probe_grids(
 
     std::map<unsigned, std::vector<Column>> domains;
 
+    // Make a column for each floor.
     for (unsigned i = 0; i < floors.size(); ++i) {
         auto low = floors[i].position, high = low;
 
         low[2] = std::max(layout.height_bounds[i][0], low[2] + .15f);
         high[2] = layout.height_bounds[i][1];
 
+        // Check each axis.
         for (unsigned a = 0; a < 3; ++a) {
+            // Both ends must be finite.
             if (!std::isfinite(low[a]) || !std::isfinite(high[a])) {
                 throw std::runtime_error("invalid GI floor height envelope");
             }
         }
 
+        // The low end must be below the high one.
         if (low[2] > high[2]) {
             throw std::runtime_error("invalid GI floor height envelope");
         }
@@ -233,12 +261,14 @@ std::vector<CoverageProbeGrid> coverage_probe_grids(
 
     const auto allocate =
         [&](auto&& self, std::vector<Column> columns, unsigned depth, ProbeFrame parent) -> void {
+        // Recursion and tiles are capped.
         if (depth > 32 || allocations.size() >= maximum_grids * 4) {
             throw std::runtime_error("GI coverage exceeds tile budget");
         }
 
         const auto grid = fit(prototype, columns, spacing, std::span(&parent, 1));
 
+        // A grid within budget is kept.
         if (grid.probe_count() <= maximum_probes) {
             grid.validate();
             allocations.push_back({grid, std::move(columns)});
@@ -247,7 +277,9 @@ std::vector<CoverageProbeGrid> coverage_probe_grids(
 
         unsigned axis = 0;
 
+        // Find the longest axis.
         for (unsigned a = 1; a < 3; ++a) {
+            // Keep the longer.
             if (grid.dimensions[a] > grid.dimensions[axis]) {
                 axis = a;
             }
@@ -256,7 +288,9 @@ std::vector<CoverageProbeGrid> coverage_probe_grids(
         float fraction = .5f;
         std::size_t cross_section = 1;
 
+        // The cross-section of the other axes.
         for (unsigned a = 0; a < 3; ++a) {
+            // Only the other axes.
             if (a != axis) {
                 cross_section *= grid.dimensions[a];
             }
@@ -264,6 +298,7 @@ std::vector<CoverageProbeGrid> coverage_probe_grids(
 
         const auto capacity = maximum_probes / cross_section;
 
+        // Split into parts when one cut is not enough.
         if (capacity > 3 && grid.dimensions[axis] > capacity) {
             const auto parts = (grid.dimensions[axis] - 3 + capacity - 4) / (capacity - 3);
 
@@ -276,10 +311,12 @@ std::vector<CoverageProbeGrid> coverage_probe_grids(
                             + float(grid.dimensions[axis] - 3) * spacing[axis] * fraction;
         std::vector<Column> left, right;
 
+        // Sort the columns by side.
         for (const auto& column : columns) {
             const float a = grid.frame.to_local(column.low)[axis],
                         b = grid.frame.to_local(column.high)[axis];
 
+            // Wholly below the plane goes left.
             if (std::max(a, b) <= plane) {
                 left.push_back(column);
             } else if (std::min(a, b) >= plane) {
@@ -291,6 +328,7 @@ std::vector<CoverageProbeGrid> coverage_probe_grids(
                 const Column first{column.low, cut, column.island},
                     second{cut, column.high, column.island};
 
+                // Split columns go to the nearer side.
                 if (a < b) {
                     left.push_back(first);
                     right.push_back(second);
@@ -301,6 +339,7 @@ std::vector<CoverageProbeGrid> coverage_probe_grids(
             }
         }
 
+        // Both sides must have columns.
         if (left.empty() || right.empty()) {
             throw std::runtime_error("cannot split GI receiver envelope within probe budget");
         }
@@ -309,6 +348,7 @@ std::vector<CoverageProbeGrid> coverage_probe_grids(
         self(self, std::move(right), depth + 1, grid.frame);
     };
 
+    // Allocate each island.
     for (auto& [island, columns] : domains) {
         allocate(allocate, std::move(columns), 0, {});
     }
@@ -316,10 +356,12 @@ std::vector<CoverageProbeGrid> coverage_probe_grids(
     // Share storage only when nearby allocations become cheaper and no larger
     // in combined padded volume. Their island identities remain independent.
     for (unsigned i = 0; i < allocations.size(); ++i) {
+        // Try to merge each later tile.
         for (unsigned j = i + 1; j < allocations.size();) {
             auto& a = allocations[i];
             const auto& b = allocations[j];
 
+            // Tiles that do not touch are skipped.
             if (!touches(a.grid, b.grid)) {
                 ++j;
                 continue;
@@ -333,6 +375,7 @@ std::vector<CoverageProbeGrid> coverage_probe_grids(
             const std::array<ProbeFrame, 2> seeds{a.grid.frame, b.grid.frame};
             bool promising = false;
 
+            // Try each frame.
             for (auto frame : seeds) {
                 const auto trial = bounds(prototype, combined, frame, spacing);
 
@@ -340,6 +383,7 @@ std::vector<CoverageProbeGrid> coverage_probe_grids(
                              && volume(trial) <= old_volume;
             }
 
+            // Unpromising pairs are skipped.
             if (!promising) {
                 ++j;
                 continue;
@@ -347,6 +391,7 @@ std::vector<CoverageProbeGrid> coverage_probe_grids(
 
             const auto grid = fit(prototype, combined, spacing, seeds, maximum_probes, old_volume);
 
+            // Keep a merge with fewer probes and no more volume.
             if (grid.probe_count() < count && grid.probe_count() <= maximum_probes
                 && volume(grid) <= old_volume) {
                 a = {grid, std::move(combined)};
@@ -357,15 +402,18 @@ std::vector<CoverageProbeGrid> coverage_probe_grids(
         }
     }
 
+    // The tiles must fit the budget.
     if (allocations.size() > maximum_grids) {
         throw std::runtime_error("GI coverage exceeds tile budget");
     }
 
     std::vector<CoverageProbeGrid> result;
 
+    // Record each tile's islands.
     for (auto& allocation : allocations) {
         std::set<unsigned> islands;
 
+        // Each column.
         for (const auto& column : allocation.columns) {
             islands.insert(column.island);
         }

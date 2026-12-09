@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
 // Production blur passes against synthetic FSR vectors, without an SDK or game asset dependency.
+
 #include <algorithm>
 #include <array>
 #include <iostream>
@@ -34,7 +36,9 @@ void test_camera_cancellation() {
     f.previous = renderer::translation({.25f, -.125f, 0});
     f.jitter = {.25f, -.25f};
 
+    // Fill each row.
     for (int y = 0; y < kSize; ++y) {
+        // Each pixel.
         for (int x = 0; x < kSize; ++x) {
             const int i = y * kSize + x;
 
@@ -54,7 +58,9 @@ void test_camera_cancellation() {
     f.previous[1] = std::sin(.2f);
     f.previous[4] = -std::sin(.2f);
 
+    // Check each row.
     for (int y = 0; y < kSize; ++y) {
+        // Each pixel.
         for (int x = 0; x < kSize; ++x) {
             const float px = (float(x) + .5f) / 32.f - 1.f;
             const float py = (float(y) + .5f) / 32.f - 1.f;
@@ -77,7 +83,9 @@ void test_cutscene_camera_blur() {
     CHECK(f.create(error));
     f.previous = renderer::translation({.25f, 0, 0});
 
+    // Fill each row.
     for (int y = 0; y < kSize; ++y) {
+        // Each pixel.
         for (int x = 0; x < kSize; ++x) {
             const int i = y * kSize + x;
 
@@ -94,6 +102,7 @@ void test_cutscene_camera_blur() {
     f.reference_delta = {.25f, .5f, 1};
     CHECK(f.render() == cinematic);  // The tracking focus does not affect cutscene blur.
 
+    // Clear every depth.
     for (auto& depth : f.depths) {
         depth[0] = 0;
     }
@@ -110,6 +119,7 @@ void test_object_motion_and_controls() {
     CHECK(f.create(error));
     f.previous = renderer::translation({.25f, 0, 0});
 
+    // Add the camera motion.
     for (auto& v : f.vectors) {
         v[0] = 8;  // Shared camera component.
     }
@@ -122,11 +132,15 @@ void test_object_motion_and_controls() {
     CHECK(full[32 * kSize + 23][2] > 0);   // Object interior integrates background along the trail.
     CHECK(full[4 * kSize + 4] == f.colour[4 * kSize + 4]);
 
+    // Write a preview when asked.
     if (write_preview) {
         std::vector<std::uint8_t> image(kSize * kSize * 2 * 4);
 
+        // Each row.
         for (int y = 0; y < kSize; ++y) {
+            // Each pixel.
             for (int x = 0; x < kSize; ++x) {
+                // Each channel.
                 for (int c = 0; c < 4; ++c) {
                     image[(y * kSize * 2 + x) * 4 + c] = f.colour[y * kSize + x][c];
                     image[(y * kSize * 2 + x + kSize) * 4 + c] = full[y * kSize + x][c];
@@ -144,6 +158,7 @@ void test_object_motion_and_controls() {
 
     // Doubling the interval and displacement preserves the exposure's spatial extent.
     for (int y = 24; y < 40; ++y) {
+        // The block moves right.
         for (int x = 20; x < 28; ++x) {
             f.vectors[y * kSize + x][0] = 24;
         }
@@ -153,6 +168,7 @@ void test_object_motion_and_controls() {
 
     // New and teleported objects must never leave a false trail.
     for (int y = 24; y < 40; ++y) {
+        // And has a depth step.
         for (int x = 20; x < 28; ++x) {
             f.vectors[y * kSize + x][2] = 1;
         }
@@ -194,6 +210,7 @@ void test_jump_with_stationary_target() {
 
     // Ratchet rises, but the camera's eased target has not moved: only his image gets velocity.
     for (int y = 24; y < 40; ++y) {
+        // The block moves down.
         for (int x = 20; x < 28; ++x) {
             f.vectors[y * kSize + x] = {0, 8, 0, 0};
         }
@@ -204,11 +221,14 @@ void test_jump_with_stationary_target() {
     CHECK(result[4 * kSize + 4] == f.colour[4 * kSize + 4]);
     unsigned trail_red = 0;
 
+    // Sum the trail above and below the block.
     for (int y = 16; y < 48; ++y) {
+        // The block itself is skipped.
         if (y >= 24 && y < 40) {
             continue;
         }
 
+        // Each column.
         for (int x = 20; x < 28; ++x) {
             trail_red += result[y * kSize + x][0];
         }
@@ -225,7 +245,9 @@ void test_translation_relative_blur() {
     f.reference_delta =
         {-.25f, 0, 0};  // Tracking focus moved left: previous-point vectors point right.
 
+    // Fill each row.
     for (int y = 0; y < kSize; ++y) {
+        // Alternate green stripes.
         for (int x = 0; x < kSize; ++x) {
             f.colour[y * kSize + x] = {0, static_cast<unsigned char>((x & 1) * 255), 255, 255};
         }
@@ -240,13 +262,16 @@ void test_translation_relative_blur() {
     );  // Scenery now moves relative to the focus.
     f.previous = renderer::translation({.25f, 0, 0});
 
+    // Add camera motion.
     for (auto& v : f.vectors) {
         v[0] += 8;
     }
 
     CHECK(f.render() == result);  // Adding camera motion does not change the reference result.
 
+    // And more on the block.
     for (int y = 24; y < 40; ++y) {
+        // Each column.
         for (int x = 20; x < 28; ++x) {
             f.vectors[y * kSize + x][0] += 8;
         }
@@ -271,7 +296,9 @@ void test_reference_at_different_depths() {
     const auto transform = [](const renderer::Mat4& m, const std::array<float, 4>& v) {
         std::array<float, 4> result{};
 
+        // Multiply each row.
         for (int row = 0; row < 4; ++row) {
+            // Each column.
             for (int col = 0; col < 4; ++col) {
                 result[row] += m[col * 4 + row] * v[col];
             }
@@ -280,7 +307,9 @@ void test_reference_at_different_depths() {
         return result;
     };
 
+    // Fill each row.
     for (int y = 0; y < kSize; ++y) {
+        // Each pixel.
         for (int x = 0; x < kSize; ++x) {
             const int i = y * kSize + x;
             const float d = x < kSize / 2 ? .3f : .8f;
@@ -290,6 +319,7 @@ void test_reference_at_different_depths() {
             const float py = (float(y) + .5f) / 32.f - 1.f;
             auto world = transform(f.inverse_raster, {px, py, d * 2 - 1, 1});
 
+            // Each axis.
             for (int n = 0; n < 3; ++n) {
                 world[n] = world[n] / world[3] - f.reference_delta[n];
             }
@@ -321,6 +351,7 @@ void test_thin_opposing_motion() {
         v = {20, 0, 0, 0};
     }
 
+    // Each row of the thin strip.
     for (int y = 20; y < 44; ++y) {
         const int at = y * kSize + 34;
 
@@ -349,6 +380,7 @@ void test_jump_flood_radius_and_edges() {
 
     CHECK(f.create(error));
 
+    // Each row at the edge.
     for (int y = 24; y < 40; ++y) {
         const int at = y * kSize + 1;
 
@@ -404,6 +436,7 @@ void test_sample_and_depth_tuning() {
 
     CHECK(f.create(error));
 
+    // Each row at the column.
     for (int y = 24; y < 40; ++y) {
         const int at = y * kSize + 21;
 
@@ -420,7 +453,9 @@ void test_sample_and_depth_tuning() {
 
     CHECK(low != high);  // Sample count affects actual reconstruction, not just the settings file.
 
+    // The green block.
     for (int y = 24; y < 40; ++y) {
+        // Each column.
         for (int x = 23; x < 27; ++x) {
             f.colour[y * kSize + x] = {0, 255, 0, 255};
             f.depths[y * kSize + x][0] = .61f;
@@ -450,6 +485,7 @@ void test_wide_source_coordinates() {
     std::vector<std::array<float, 4>> vectors(width * height, {0, 0, 0, 0});
     std::vector<std::array<float, 4>> depths(width * height, {.5f, 0, 0, 0});
 
+    // Each row near the edge.
     for (int y = 0; y < height; ++y) {
         const int source = y * width + 4089;
 
@@ -499,6 +535,7 @@ void test_wide_source_coordinates() {
 
 // Dense, opposing motion and depth discontinuities exercise candidate ordering and ties.
 void test_dense_motion_equivalence() {
+    // Run four variants.
     for (int variant = 0; variant < 4; ++variant) {
         Fixture f;
         std::string error;
@@ -514,6 +551,7 @@ void test_dense_motion_equivalence() {
             return state;
         };
 
+        // Fill each pixel.
         for (int i = 0; i < kSize * kSize; ++i) {
             f.colour[i] =
                 {static_cast<unsigned char>(random() >> 24),
@@ -523,6 +561,7 @@ void test_dense_motion_equivalence() {
             f.depths[i][0] = .2f + .2f * float(random() % 4);
             f.vectors[i] = {float(int(random() % 41) - 20), float(int(random() % 41) - 20), 0, 0};
 
+            // A quarter of the vectors are zero.
             if (random() % 4 == 0) {
                 f.vectors[i] = {};
             }
@@ -540,6 +579,7 @@ void test_scaled_resize_equivalence() {
     std::string error;
     unsigned variant = 0;
 
+    // Try each shape.
     for (const auto shape :
          {std::array{131, 97, 65, 49}, std::array{127, 77, 73, 45}, std::array{131, 97, 65, 49}}) {
         const auto [width, height, rw, rh] = shape;
@@ -549,7 +589,9 @@ void test_scaled_resize_equivalence() {
         Pixels pixels(std::size_t(width) * height);
         std::vector<std::array<float, 4>> vectors(std::size_t(rw) * rh), depths(vectors.size());
 
+        // Fill each row.
         for (int y = 0; y < height; ++y) {
+            // Each pixel.
             for (int x = 0; x < width; ++x) {
                 pixels[std::size_t(y) * width + x] =
                     {static_cast<unsigned char>((x * 13 + y * 7) % 256),
@@ -559,7 +601,9 @@ void test_scaled_resize_equivalence() {
             }
         }
 
+        // Check each row.
         for (int y = 0; y < rh; ++y) {
+            // Each pixel.
             for (int x = 0; x < rw; ++x) {
                 const auto at = std::size_t(y) * rw + x;
 
@@ -638,6 +682,7 @@ void test_flood_setup_reuse() {
         const auto* measured = stats::history(0);
         CHECK(measured != nullptr);
 
+        // Read a measured gauge.
         if (measured) {
             const auto gauge =
                 std::find_if(measured->gauges.begin(), measured->gauges.end(), [](const auto& g) {
@@ -698,9 +743,11 @@ void test_adaptive_gather_contract() {
     std::size_t different = 0;
     int maximum = 0;
 
+    // Compare each pixel.
     for (std::size_t pixel = 0; pixel < reference.size(); ++pixel) {
         int delta = 0;
 
+        // Each channel.
         for (std::size_t channel = 0; channel < 4; ++channel) {
             delta = std::max(
                 delta,
@@ -745,9 +792,11 @@ void test_half_flood_contract() {
     std::size_t different = 0;
     int maximum = 0;
 
+    // Compare each pixel.
     for (std::size_t pixel = 0; pixel < reference.size(); ++pixel) {
         int delta = 0;
 
+        // Each channel.
         for (std::size_t channel = 0; channel < 4; ++channel) {
             delta = std::max(
                 delta,
@@ -780,7 +829,9 @@ void test_foreground_occlusion() {
     CHECK(f.create(error));
     f.moving_square();
 
+    // The green block.
     for (int y = 24; y < 40; ++y) {
+        // Each column.
         for (int x = 29; x < 33; ++x) {
             f.colour[y * kSize + x] = {0, 255, 0, 255};
             f.depths[y * kSize + x][0] = .9f;
@@ -798,6 +849,7 @@ int main(int argc, char**) {
     test::GlContext context;
     std::string error;
 
+    // Report a failed context.
     if (!context.open(error)) {
         std::cerr << error << '\n';
         return test::kSkip;
@@ -811,6 +863,7 @@ int main(int argc, char**) {
         reference_frames.clear();
         compared_frames = 0;
 
+        // Direct and graph paths.
         for (bool direct : {false, true}) {
             // Exact-pixel cases run on the full-resolution flood; its lossy half has its own test.
             renderer::render_opt::set(renderer::render_opt::Opt::MotionBlurHalfFlood, false);
@@ -839,6 +892,7 @@ int main(int argc, char**) {
 
         CHECK(compared_frames == reference_frames.size());
 
+        // The first pass keeps the reference.
         if (!repeated) {
             graph_reference = reference_frames;
         } else {

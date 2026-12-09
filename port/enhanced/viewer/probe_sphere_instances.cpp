@@ -40,16 +40,19 @@ bool ProbeLighting::prepare_gpu_spheres(const renderer::FrameInput& input, float
         return false;
     }
 
+    // The GPU culling is tried once; a failure keeps the CPU path.
     if (!m_sphere_gpu_attempted) {
         m_sphere_gpu_attempted = true;
         std::string error;
 
+        // A failed preparation falls back to CPU filtering for the session.
         if (!m_sphere_culling.prepare(m_spheres, error)) {
             log::warn("probe spheres use CPU filtering: {}", error);
             m_sphere_culling.release();
         }
     }
 
+    // Without the culling shader the CPU path draws the spheres.
     if (!m_sphere_culling.shader().id()) {
         return false;
     }
@@ -74,6 +77,7 @@ bool ProbeLighting::draw_gpu_spheres(renderer::RenderState& state) const {
     auto pass = execution.make_pass("probe sphere draw");
     const auto inputs = execution.capture_graphics_reads(pass);
 
+    // The draw cannot run without its inputs.
     if (!inputs) {
         throw std::runtime_error(inputs.error().message);
     }
@@ -88,7 +92,9 @@ bool ProbeLighting::draw_gpu_spheres(renderer::RenderState& state) const {
         ),
     };
 
+    // Every buffer must import.
     for (const auto& buffer : buffers) {
+        // A failed import ends the draw.
         if (!buffer) {
             throw std::runtime_error(buffer.error().message);
         }
@@ -103,6 +109,7 @@ bool ProbeLighting::draw_gpu_spheres(renderer::RenderState& state) const {
         "probe sphere depth", state.target.framebuffer, graph::Aspect::Depth
     );
 
+    // The attachments must import.
     if (!colour || !depth) {
         throw std::runtime_error("cannot import probe sphere draw attachments");
     }
@@ -126,6 +133,7 @@ bool ProbeLighting::draw_gpu_spheres(renderer::RenderState& state) const {
         drawn = vkgl::draw_indexed_indirect(m_sphere_culling.arguments(), kProbeSphereVertices);
     });
 
+    // A failed graph run is an error.
     if (!result) {
         throw std::runtime_error(result.error().message);
     }
@@ -140,6 +148,7 @@ bool ProbeLighting::draw_gpu_spheres(renderer::RenderState& state) const {
 void ProbeLighting::prepare_cpu_spheres(const renderer::FrameInput& input, float range) {
     m_visible_spheres.clear();
 
+    // Keep the spheres in range of the camera, with their region's fade.
     for (auto sphere : sphere_sources()) {
         // CPU-selected dense regions retain their temporal fade.
         if (!all_volume_bounds && sphere.region >= 0 && !m_selection.active()) {
@@ -149,6 +158,7 @@ void ProbeLighting::prepare_cpu_spheres(const renderer::FrameInput& input, float
                 }
             );
 
+            // A region not selected this frame is not shown.
             if (selected == m_selector.slots.end()) {
                 continue;
             }
@@ -156,18 +166,21 @@ void ProbeLighting::prepare_cpu_spheres(const renderer::FrameInput& input, float
             sphere.opacity = selected->weight;
         }
 
+        // Showing every volume shows every sphere at full strength.
         if (all_volume_bounds) {
             sphere.opacity = 1;
         }
 
         float squared = 0;
 
+        // Squared distance from the camera.
         for (unsigned axis = 0; axis < 3; ++axis) {
             const float delta = sphere.position_radius[axis] - input.camera.position[axis];
 
             squared += delta * delta;
         }
 
+        // Only spheres within range are drawn.
         if (squared <= range * range) {
             m_visible_spheres.push_back(sphere);
         }

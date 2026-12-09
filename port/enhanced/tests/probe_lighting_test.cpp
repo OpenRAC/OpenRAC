@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Authored albedo, sky and emission transport regression fixtures.
+
 #include <algorithm>
 #include <cfenv>
 #include <cmath>
@@ -20,6 +21,7 @@ void byte_colour_decoding() {
     BakeScene scene;
     BakeTexture texture{256, 1, {}};
 
+    // Fill the texture.
     for (unsigned value = 0; value < 256; ++value) {
         texture.rgba.insert(
             texture.rgba.end(),
@@ -37,17 +39,21 @@ void byte_colour_decoding() {
     triangle.texture = 0;
     const int original = std::fegetround();
 
+    // Each rounding mode.
     for (int rounding : {FE_TONEAREST, FE_TOWARDZERO, FE_UPWARD, FE_DOWNWARD, FE_TONEAREST}) {
         CHECK(std::fesetround(rounding) == 0);
 
+        // Each value.
         for (unsigned value = 0; value < 256; ++value) {
             const Float2 centre{(static_cast<float>(value) + .5f) / 256, .5f};
 
             triangle.uv = {centre, centre, centre};
 
+            // Each tint.
             for (float tint : {0.f, .5f, .9f, 1.f, 1.9f, 3.f, .5f}) {
                 const auto sampled = bake_material(scene, triangle, 0, 0, {{tint, tint, tint}});
 
+                // Each channel.
                 for (unsigned channel = 0; channel < 3; ++channel) {
                     const float encoded = std::clamp(
                         static_cast<float>(scene.textures[0].rgba[value * 4 + channel]) / 255
@@ -86,10 +92,13 @@ void alpha_only_material() {
          std::array<float, 4>{1, 1, 1, 2}};
     triangle.diffuse_scale = 0;
 
+    // Without and with a texture.
     for (int texture : {-1, 0}) {
         triangle.texture = texture;
 
+        // Each U.
         for (float u : {0.f, .25f, .5f, 1.f}) {
+            // Each V.
             for (float v : {0.f, .25f, .5f}) {
                 CHECK(
                     bake_detail::material_opacity(scene, triangle, u, v)
@@ -119,6 +128,7 @@ void authored_terrain_albedo() {
     };
     const Float3 expected{decode(.3f), decode(.625f), decode(.25f)};
 
+    // Each channel.
     for (unsigned c = 0; c < 3; ++c) {
         CHECK(std::abs(sampled[c] - expected[c]) < 1e-6f);
     }
@@ -131,6 +141,7 @@ void authored_terrain_albedo() {
     triangle.diffuse_scale = .25f;
     const auto reduced = bake_material(scene, triangle, .25f, .25f, {{1, 1, 1}, true});
 
+    // Each channel.
     for (unsigned c = 0; c < 3; ++c) {
         CHECK(std::abs(reduced[c] - expected[c] * .25f) < 1e-6f);
     }
@@ -176,7 +187,9 @@ void sunlight_bounce_correction() {
     CHECK(base.distance_moments == corrected.distance_moments);
     bool sun_bounced = false;
 
+    // Compare each texel.
     for (std::size_t i = 0; i < base.irradiance.size(); ++i) {
+        // Each channel.
         for (unsigned c = 0; c < 3; ++c) {
             const float difference = base.irradiance[i][c] - off.irradiance[i][c];
 
@@ -239,9 +252,11 @@ void directional_sky() {
     const float z = std::sqrt(.5f);
     const Float3 centres[] = {{.5f, .5f, z}, {.5f, -.5f, z}, {-.5f, -.5f, z}, {-.5f, .5f, z}};
 
+    // Check four directions.
     for (unsigned i = 0; i < 4; ++i) {
         const auto value = sample_bake_environment(scene, centres[i], settings);
 
+        // Each channel.
         for (unsigned c = 0; c < 3; ++c) {
             CHECK(std::abs(value[c] - 0.3f * scene.sky_radiance[i][c]) < .00001f);
         }
@@ -253,6 +268,7 @@ void directional_sky() {
     auto a = sample_bake_environment(scene, {.000001f, 1, .5f}, settings);
     auto b = sample_bake_environment(scene, {-.000001f, 1, .5f}, settings);
 
+    // Each channel.
     for (unsigned c = 0; c < 3; ++c) {
         CHECK(std::abs(a[c] - b[c]) < .00001f);
     }
@@ -283,6 +299,7 @@ void directional_sky() {
     settings.sky_intensity = 1;
     scene.primary_directional_colour = {};
 
+    // Blue above and red below.
     for (unsigned i = 0; i < 8; ++i) {
         scene.sky_radiance[i] = i < 4 ? Float3{0, 0, 1} : Float3{1, 0, 0};
     }
@@ -294,11 +311,13 @@ void directional_sky() {
 
     CHECK(up && down);
 
+    // Both sampled.
     if (up && down) {
         CHECK(up->irradiance[2] > 2 * up->irradiance[0]);
         CHECK(down->irradiance[0] > 2 * down->irradiance[2]);
     }
 
+    // Clear the sky.
     for (auto& pixel : scene.sky_radiance) {
         pixel = {};
     }
@@ -306,6 +325,7 @@ void directional_sky() {
     scene.suns.push_back({{0, 0, -1}, {10, 10, 10}});
     const auto sun_only = bake_probes(grid, scene, settings);
 
+    // Sun-only probes are black.
     for (const auto& e : sun_only.irradiance) {
         CHECK((e == Float3{}));
     }
@@ -313,6 +333,7 @@ void directional_sky() {
     scene.sky_radiance.pop_back();
     bool rejected = false;
 
+    // A bad setting must throw.
     try {
         bake_probes(grid, scene, settings);
     } catch (const std::runtime_error&) {
@@ -340,11 +361,14 @@ void point_emission() {
     const auto lit = bake_probes(grid, scene, settings);
     const unsigned at = 2 * 6 + 2;
 
+    // Check each texel.
     for (unsigned y = 0; y < grid.map_resolution; ++y) {
+        // Each column.
         for (unsigned x = 0; x < grid.map_resolution; ++x) {
             const auto texel = (y + 1) * (grid.map_resolution + 2) + x + 1;
             const auto cosine = texel_up_cosine(x, y, grid.map_resolution);
 
+            // Each channel.
             for (unsigned c = 0; c < 3; ++c) {
                 const float expected = scene.point_emitters[0].intensity[c] * cosine / 4;
 
@@ -495,6 +519,7 @@ void emissive_transport() {
     scene.triangles[0].emission[1] = -1;
     bool rejected = false;
 
+    // A bad setting must throw.
     try {
         bake_probes(grid, scene, settings);
     } catch (const std::runtime_error&) {

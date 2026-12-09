@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // final_plan.h's final assembly: preserve source reports while deriving native transport bounds.
+
 #include "enhanced/tools/baker/planning/final_plan.h"
 
 #include <algorithm>
@@ -149,6 +150,7 @@ bool grid_output(std::string_view name) {
     if (stem != "sparse") {
         const auto number = stem.starts_with("region-") ? stem.substr(7) : std::string_view{};
 
+        // Region files are numbered.
         if (number.empty() || !std::all_of(number.begin(), number.end(), [](char digit) {
                 return digit >= '0' && digit <= '9';
             })) {
@@ -255,6 +257,7 @@ std::string transport_regions(const json::Value& plan) {
             fields["lattice_bounds"] = region["lattice_bounds"];
         }
 
+        // Authored regions are marked.
         if (region["authored"].boolean()) {
             fields["authored"] = region["authored"];
         }
@@ -323,21 +326,26 @@ json::Value complete_report(const ProbeBatchOptions& options, const json::Value&
     auto fields = seed_plan(options, request).members();
     auto regions = fields.at("regions").items();
 
+    // Authored volumes are checked when dense regions are on.
     if (settings["enabled"].boolean()) {
+        // Each authored volume.
         for (const auto& region : settings["authored"].items()) {
             const auto& bounds = region["bounds"];
             const auto axes = spacing(region["spacing"]);
 
+            // Bounds are six coordinates.
             if (bounds.items().size() != 6) {
                 throw std::runtime_error("authored probe bounds require six coordinates");
             }
 
             double probes = 1;
 
+            // Multiply the probe count per axis.
             for (std::size_t axis = 0; axis < 3; ++axis) {
                 const auto& lo = bounds[axis];
                 const auto& hi = bounds[axis + 3];
 
+                // Each axis is finite and two spacings wide at least.
                 if (!lo.is_number() || !hi.is_number() || !std::isfinite(lo.number())
                     || !std::isfinite(hi.number()) || hi.number() - lo.number() < 2 * axes[axis]) {
                     throw std::runtime_error("invalid authored probe volume extent");
@@ -347,6 +355,7 @@ json::Value complete_report(const ProbeBatchOptions& options, const json::Value&
                     std::ceil(hi.number() / axes[axis]) - std::floor(lo.number() / axes[axis]) + 1;
             }
 
+            // The volume must fit the region's probe budget.
             if (probes > settings["max_probes"].number()) {
                 throw std::runtime_error("authored probe volume exceeds the per-region budget");
             }
@@ -363,7 +372,9 @@ json::Value complete_report(const ProbeBatchOptions& options, const json::Value&
 
     std::string region_json = "[";
 
+    // Write each region.
     for (const auto& region : regions) {
+        // Separate the records.
         if (region_json.size() > 1) {
             region_json += ',';
         }
@@ -380,6 +391,7 @@ json::Value complete_report(const ProbeBatchOptions& options, const json::Value&
 
     fields["region_settings"] = settings;
 
+    // Coverage hints add their fit version.
     if (!settings["coverage_hints"].items().empty()) {
         fields["gi_hint_fit_version"] = parsed(std::to_string(kGiHintFitVersion));
     }
@@ -433,7 +445,9 @@ Result<std::string> prepare_final_plan(
             {"coarse", request["coarse"]}
         };
 
+        // Coverage hints need dense regions.
         if (!settings["coverage_hints"].items().empty()) {
+            // Hints without dense regions are an error.
             if (!settings["enabled"].boolean()) {
                 throw std::runtime_error("GI coverage hints require enabled dense regions");
             }

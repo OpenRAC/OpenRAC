@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
+// Tests that the atmosphere's half-precision lighting stays within range of its full-precision
+// form.
+
 #include <array>
 #include <bit>
 #include <cmath>
@@ -28,11 +32,13 @@ int main() {
     test::GlContext context;
     std::string error;
 
+    // Report a failed context.
     if (!context.open(error)) {
         std::fprintf(stderr, "%s\n", error.c_str());
         return test::kSkip;
     }
 
+    // Skip without Vulkan enhanced rendering.
     if (!is_vulkan() || !enhanced_rendering_available()) {
         return test::kSkip;
     }
@@ -60,6 +66,7 @@ void main() {
         vertex, renderer::shader_precision_source(fragment, false), full, error
     );
 
+    // Report a failed full build.
     if (!full_ok) {
         std::fprintf(stderr, "%s\n", error.c_str());
     }
@@ -69,6 +76,7 @@ void main() {
         vertex, renderer::shader_precision_source(fragment, true), half, error
     );
 
+    // Report a failed half build.
     if (!half_ok) {
         std::fprintf(stderr, "%s\n", error.c_str());
     }
@@ -82,6 +90,7 @@ void main() {
     CHECK(!full_precision.storage16 && !half_precision.storage16);
     CHECK(full.default_size == half.default_size && full.uniforms.size() == half.uniforms.size());
 
+    // Compare each uniform.
     for (std::size_t i = 0; i < full.uniforms.size() && i < half.uniforms.size(); ++i) {
         CHECK(full.uniforms[i].name == half.uniforms[i].name);
         CHECK(full.uniforms[i].offset == half.uniforms[i].offset);
@@ -98,6 +107,7 @@ void main() {
 
     CHECK(shader.build("atmosphere lighting precision", vertex, fragment, error));
 
+    // Report an error.
     if (!error.empty()) {
         std::fprintf(stderr, "%s\n", error.c_str());
     }
@@ -119,8 +129,11 @@ void main() {
         {{.8f, .6f, .4f}, {100000, 200000, 50000}, {1e-8f, 2e-8f, 0}}
     };
 
+    // Each colour.
     for (std::size_t colour = 0; colour < colours.size(); ++colour) {
+        // Each point.
         for (int point = 0; point < 2; ++point) {
+            // Each phase.
             for (float g : {-.8f, 0.f, .3f, .8f}) {
                 // Extreme colours use exact neutral phase to verify the FP32 range guard.
                 const float anisotropy = colour == 0 ? g : 0;
@@ -147,6 +160,7 @@ void main() {
                 glUniform4f(shader.uniform("parameters"), cosine, anisotropy, visibility, strength);
                 glUniform1i(shader.uniform("point_light"), point);
 
+                // Read each channel.
                 for (int c = 0; c < 4; ++c) {
                     glUniform1i(shader.uniform("channel"), c);
                     openrac::test::graph_draw(glDrawArrays, GL_TRIANGLES, 0, 3);

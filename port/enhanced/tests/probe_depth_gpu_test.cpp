@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Compares the production depth sampler and atlas upload against independently filtered scalar codes.
+
 #include <algorithm>
 #include <bit>
 #include <cmath>
@@ -95,10 +96,13 @@ lighting::ProbeVolume source_volume() {
     grid.dimensions = {5, 4, 8};  // 160 tiles cross both file and widened runtime row boundaries.
     auto volume = lighting::ProbeVolume::allocate(grid);
 
+    // Fill each probe.
     for (std::size_t p = 0; p < volume.probes.size(); ++p) {
         volume.probes[p].valid = true;
 
+        // Each row.
         for (unsigned y = 1; y <= 6; ++y) {
+            // Each texel.
             for (unsigned x = 1; x <= 6; ++x) {
                 const auto at = p * 64 + static_cast<std::size_t>(y) * 8 + x;
 
@@ -129,6 +133,7 @@ lighting::Float2 reference(
     std::array<lighting::Float2, 4> samples{};
     float mean = 0;
 
+    // Read each sample.
     for (unsigned i = 0; i < samples.size(); ++i) {
         const unsigned p = lighting::compression::gutter_source((y + i / 2) * 8 + x + i % 2);
 
@@ -142,6 +147,7 @@ lighting::Float2 reference(
     const auto ranges = lighting::probe_depth_parameters(volume, probe);
     float between = 0, within = 0;
 
+    // Sum the variance.
     for (unsigned i = 0; i < samples.size(); ++i) {
         const float delta = samples[i][0] - mean;
 
@@ -160,6 +166,7 @@ lighting::Float2 reference(
 float read_float(std::span<const std::uint8_t> pixels, std::size_t offset) {
     std::uint32_t bits = 0;
 
+    // Pack each byte.
     for (unsigned byte = 0; byte < sizeof(float); ++byte) {
         bits |= std::uint32_t(pixels[offset + byte]) << (byte * 8);
     }
@@ -187,6 +194,7 @@ void check_pixels(
     std::span<const std::uint8_t> pixels,
     bool front_guard
 ) {
+    // Check each pixel.
     for (unsigned pixel = 0; pixel < kSide * kSide; ++pixel) {
         const unsigned x = pixel % kSide, y = pixel / kSide;
 
@@ -217,6 +225,7 @@ void draw_and_check(
 ) {
     glUniform1f(fixture.shader.uniform("fixture_distance"), front_guard ? 0.f : 1e30f);
 
+    // Draw each probe.
     for (unsigned probe = 0; probe < volume.probes.size(); ++probe) {
         glUniform1i(fixture.shader.uniform("sample_probe"), static_cast<int>(probe));
         openrac::test::graph_draw(glDrawArrays, GL_TRIANGLES, 0, 3);
@@ -237,12 +246,14 @@ void prepare_manual_filter(
     constexpr unsigned kTileSide = 8;
     std::vector<lighting::Float2> spread(codes.size());
 
+    // Spread each code.
     for (std::size_t p = 0; p < codes.size(); ++p) {
         spread[p] = {codes[p][1], 0};
     }
 
     glGenTextures(static_cast<GLsizei>(kUnits.size()), fixture.scalar_textures.data());
 
+    // Bind each unit.
     for (unsigned i = 0; i < kUnits.size(); ++i) {
         glActiveTexture(GL_TEXTURE0 + kUnits[i]);
         glBindTexture(GL_TEXTURE_2D, fixture.scalar_textures[i]);
@@ -323,6 +334,7 @@ void test_depth_sampler(lighting::ProbeDepthFormat format) {
 
 // Both fallback sampling and native scalar arithmetic run on desktop GPUs without ASTC support.
 int main() {
+    // Report any exception.
     try {
         test::GlContext context;
         std::string error;

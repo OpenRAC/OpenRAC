@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // The coverage stage decodes one batched request and publishes bounded per-seed result lines.
+
 #include "enhanced/tools/baker/planning/coverage_stage.h"
 
 #include <algorithm>

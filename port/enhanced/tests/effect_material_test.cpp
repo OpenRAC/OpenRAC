@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
 // Mixed production water/particle shaders and per-pass material setup must preserve every byte.
+
 #include <algorithm>
 #include <array>
 #include <cstdio>
@@ -57,6 +59,7 @@ public:
     }
 
     void upload_meshes() override {
+        // Rebinding uploads another stream first.
         if (m_rebind) {
             // A material may upload another stream before the core quad upload.
             glBindBuffer(GL_ARRAY_BUFFER, m_buffer);
@@ -155,9 +158,11 @@ void check_opaque_effects() {
     );
     std::array<renderer::EffectQuad, 2> quads{};
 
+    // Set up each quad.
     for (auto& quad : quads) {
         quad.tex0 = block;
 
+        // Each corner.
         for (int k = 0; k < 4; ++k) {
             quad.corner[k][0] = (k & 1) ? 1.f : -1.f;
             quad.corner[k][1] = (k & 2) ? 1.f : -1.f;
@@ -168,6 +173,7 @@ void check_opaque_effects() {
     quads[0].test = 0x50000;
     quads[0].registers = true;
 
+    // Move the first quad's corners.
     for (int k = 0; k < 4; ++k) {
         quads[0].corner[k][2] = .5f;
         quads[0].rgba[k] = 0x800000FF;
@@ -224,6 +230,7 @@ void check_opaque_upload_order() {
         {{false, 0, false}, {false, 1, false}, {true, 0, false}, {false, 0, true}}
     };
 
+    // Run each case.
     for (const auto& sample : cases) {
         const auto draw = [&](bool split) {
             renderer::FrameBuffer target;
@@ -247,6 +254,7 @@ void check_opaque_upload_order() {
             };
             transfer.data.resize(64 * 32 * 4);
 
+            // Fill the blue channel.
             for (std::size_t i = 0; i < transfer.data.size(); i += 4) {
                 transfer.data[i + 2] = 128;
                 transfer.data[i + 3] = 128;
@@ -254,11 +262,13 @@ void check_opaque_upload_order() {
 
             textures.upload(transfer);
 
+            // Fill the red channel.
             for (std::size_t i = 0; i < transfer.data.size(); i += 4) {
                 transfer.data[i] = 128;
                 transfer.data[i + 2] = 0;
             }
 
+            // Paletted cases upload the palette.
             if (sample.palette) {
                 textures.upload({block, 2, renderer::gs::kPsmt8, 0, 0, 1, 1, {0}});
             }
@@ -269,6 +279,7 @@ void check_opaque_upload_order() {
             std::uint64_t tex0 = block + sample.offset;
             tex0 |= 1ull << 34;  // Include the texture's alpha.
 
+            // Paletted cases use an 8-bit format.
             if (sample.palette) {
                 tex0 |= std::uint64_t(renderer::gs::kPsmt8) << 20;
                 tex0 |= std::uint64_t(palette) << 37;
@@ -293,6 +304,7 @@ void check_opaque_upload_order() {
             strips[1].test = 0x50000;
             strips[1].z_written = true;
 
+            // Some cases upload during the opaque pass.
             if (sample.upload_on_opaque) {
                 // The upload changes an earlier consumer, even when its own draw samples elsewhere.
                 strips[1].tex0 = independent | (1ull << 34);
@@ -318,6 +330,7 @@ void check_opaque_upload_order() {
             glClearDepth(0);
             glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
+            // The split draw renders the opaque pass first.
             if (split) {
                 opaque.render(input, state);
             }
@@ -346,7 +359,9 @@ void check_ocean_fft(bool fine) {
     spectrum->evaluate(time);
     double reference = 0.;
 
+    // Fill the spectrum.
     for (int ky = 0; ky < kOceanSide; ++ky) {
+        // Each column.
         for (int kx = 0; kx < kOceanSide; ++kx) {
             const int i = ky * kOceanSide + kx;
 
@@ -366,6 +381,7 @@ void check_ocean_fft(bool fine) {
         < 1e-6
     );
 
+    // Every texel's red part is small.
     for (const auto& pixel : spectrum->pixels) {
         CHECK(std::abs(pixel[0]) < (fine ? .06f : .5f));
     }
@@ -387,18 +403,21 @@ void check_ocean_material(renderer::Renderer& renderer, scene::LevelScene& scene
         out << R"(,"heading":180,"period":3.2,"wavenumber":0.4,"offshore_depth":12,
                   "patch":{"size":64,"cell":0.5,"mean_height":223,"origin":[0,0],"bank":[)";
 
+        // Every bank flag is false.
         for (int i = 0; i < 4096; ++i) {
             out << (i ? ",false" : "false");
         }
 
         out << "],\"depth\":[";
 
+        // Every depth is 12.
         for (int i = 0; i < 4096; ++i) {
             out << (i ? ",12" : "12");
         }
 
         out << "]}";
 
+        // The spectrum case puts its correction in BA.
         if (spectrum) {
             // Put the only correction in BA, leaving the dominant mode's RG clear.
             out << R"(,"modes":[
@@ -408,7 +427,9 @@ void check_ocean_material(renderer::Renderer& renderer, scene::LevelScene& scene
 
         out << ",\"correction\":[";
 
+        // Write each correction.
         for (int i = 0; i < 4096; ++i) {
+            // The spectrum's first cell is null.
             if (spectrum && i == 0) {
                 out << "null";
                 continue;
@@ -422,11 +443,13 @@ void check_ocean_material(renderer::Renderer& renderer, scene::LevelScene& scene
 
         out << "]}";
 
+        // Close the spectrum case.
         if (spectrum) {
             out << "]}";
         }
     }
 
+    // The spectrum case writes the ocean profile.
     if (spectrum) {
         std::ofstream profile(fixture.folder / "ocean-profile.json");
         profile << R"({"near_radius":24,"fine":{"rms":0.004},"material":{
@@ -515,11 +538,13 @@ void check_ocean_material(renderer::Renderer& renderer, scene::LevelScene& scene
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
     std::string inside_error;
 
+    // Record any failure inside the sky pass.
     try {
         const auto recorded = renderer::colour_pass("sky", state.target, [&] {
             enhanced::prepare_water_deformation(input);
         });
 
+        // Keep a failed record's message.
         if (!recorded) {
             inside_error = recorded.error().message;
         }
@@ -529,6 +554,7 @@ void check_ocean_material(renderer::Renderer& renderer, scene::LevelScene& scene
 
     CHECK(inside_error.empty());
 
+    // Report a failure inside the sky pass.
     if (!inside_error.empty()) {
         std::fprintf(stderr, "ocean inside the sky pass: %s\n", inside_error.c_str());
     }
@@ -538,6 +564,7 @@ void check_ocean_material(renderer::Renderer& renderer, scene::LevelScene& scene
     CHECK(draw(true) != offshore);
     CHECK(draw(false) == offshore);
 
+    // The spectrum case turns chop off.
     if (spectrum) {
         settings.ocean_chop = 0;
         settings.ocean_ripples = 0;
@@ -555,24 +582,29 @@ int main(int argc, char** argv) {
     test::GlContext context;
     std::string error;
 
+    // Skip without Vulkan enhanced rendering.
     if (!context.open(error) || !is_vulkan() || !enhanced_rendering_available()) {
         return test::kSkip;
     }
 
     const std::string_view mode = argc == 2 ? argv[1] : "";
 
+    // Only the opaque effects.
     if (mode == "--opaque-effects") {
         check_opaque_effects();
         check_opaque_upload_order();
         return test::result();
     }
 
+    // With no mode, run the opaque effects too.
     if (mode.empty()) {
         check_opaque_effects();
         check_opaque_upload_order();
     }
 
+    // Ocean-only modes.
     if (mode == "--ocean-only" || mode == "--ocean-spectrum") {
+        // The spectrum mode checks the FFT.
         if (mode == "--ocean-spectrum") {
             check_ocean_fft(false);
             check_ocean_fft(true);
@@ -596,6 +628,7 @@ int main(int argc, char** argv) {
     std::vector<std::vector<std::uint8_t>> variant_reference;
     std::size_t compared_variants = 0;
 
+    // Without and with variants.
     for (const bool variants : {false, true}) {
         renderer::render_opt::set(renderer::render_opt::Opt::VkDrawUniform, variants);
         renderer::render_opt::set(renderer::render_opt::Opt::EffectStaticControls, variants);
@@ -606,6 +639,7 @@ int main(int argc, char** argv) {
         lighting::use_scene_lighting(scene);
         scene::LevelData level;
 
+        // The triangle's corners.
         for (const auto p :
              {renderer::Vec3{0, 0, 0}, renderer::Vec3{1, 0, 0}, renderer::Vec3{0, 1, 0}}) {
             scene::Vertex vertex{};
@@ -647,16 +681,20 @@ int main(int argc, char** argv) {
         renderer::RenderState state{renderer.textures(), {target.id(), 64, 64}, {}};
         const bool initialized = effects.init(state, error);
 
+        // Report a failed setup.
         if (!initialized) {
             std::fprintf(stderr, "%s\n", error.c_str());
             CHECK(false);
             return test::result();
         }
 
+        // Make two textures.
         for (unsigned texture = 0; texture < 2; ++texture) {
             renderer::Rgba8Image image(4, 4);
 
+            // Each row.
             for (unsigned y = 0; y < 4; ++y) {
+                // Each texel.
                 for (unsigned x = 0; x < 4; ++x) {
                     const unsigned alpha = ((x + y) % 3) * 127;
 
@@ -672,12 +710,14 @@ int main(int argc, char** argv) {
 
         std::array<renderer::EffectQuad, 9> quads{};
 
+        // Set up each quad.
         for (unsigned i = 0; i < quads.size(); ++i) {
             auto& q = quads[i];
             const float offset = .03f * float(i);
 
             constexpr float xy[4][2] = {{0, 0}, {.8f, 0}, {0, .8f}, {.8f, .8f}};
 
+            // Each corner.
             for (unsigned corner = 0; corner < 4; ++corner) {
                 q.corner[corner][0] = xy[corner][0] + offset;
                 q.corner[corner][1] = xy[corner][1];
@@ -712,6 +752,7 @@ int main(int argc, char** argv) {
         };
         std::array<renderer::EffectStrip, 2> strips{};
 
+        // Set up each strip.
         for (unsigned i = 0; i < strips.size(); ++i) {
             strips[i].first = i * 3;
             strips[i].count = 3;
@@ -733,6 +774,7 @@ int main(int argc, char** argv) {
         const auto gauge = [](const char* name) {
             const auto* measured = stats::history(0);
 
+            // Read a measured gauge.
             if (measured) {
                 const auto at = std::find_if(
                     measured->gauges.begin(), measured->gauges.end(), [&](const auto& item) {
@@ -740,6 +782,7 @@ int main(int argc, char** argv) {
                     }
                 );
 
+                // A known gauge gives its value.
                 if (at != measured->gauges.end()) {
                     return at->second;
                 }
@@ -750,12 +793,14 @@ int main(int argc, char** argv) {
         unsigned comparisons = 0;
         std::size_t variant_frame = 0;
 
+        // Render seven frames.
         for (unsigned frame = 0; frame < 7; ++frame) {
             input.frame = 10 + frame;
             input.seconds = 1 + double(frame) / 60;
             input.enhanced_water = frame != 2;
             std::array<float, 64> lights{};
 
+            // Even frames dim the first light.
             if (frame % 2 == 0) {
                 lights[0] = .4f;
                 lights[1] = .2f;
@@ -792,10 +837,12 @@ int main(int argc, char** argv) {
                 strip.fog_colour = 0x00a08050;
             }
 
+            // The last frame resizes the target.
             if (frame == 6) {
                 CHECK(target.create(79, 53, error));
                 state.target = {target.id(), 79, 53};
 
+                // Move each vertex.
                 for (unsigned i = 0; i < 3; ++i) {
                     vertices[i].x += 7.5f;
                 }
@@ -810,6 +857,7 @@ int main(int argc, char** argv) {
             std::vector<std::uint8_t> reference;
             std::uint64_t draws = 0, triangles = 0;
 
+            // Try each render path.
             for (const unsigned path : {0u, 1u, 2u, 3u, 4u, 8u, 15u, 0u}) {
                 renderer::render_opt::set(
                     renderer::render_opt::Opt::EffectQuadShader, (path & 1) != 0
@@ -843,6 +891,7 @@ int main(int argc, char** argv) {
 
                 const auto pixels = target.read_rgba();
 
+                // Without variants, keep the reference.
                 if (!variants) {
                     variant_reference.push_back(pixels);
                 } else {
@@ -853,6 +902,7 @@ int main(int argc, char** argv) {
                 ++variant_frame;
                 stats::begin_frame(stats::FrameKind::Tick, 100 + comparisons);
 
+                // Keep the first image.
                 if (reference.empty()) {
                     reference = pixels;
                     draws = state.stats.draw_calls;
@@ -866,6 +916,7 @@ int main(int argc, char** argv) {
                     ++comparisons;
                 }
 
+                // Effect quads use their shader when bit 1 is set.
                 if (!input.effects.empty()) {
                     CHECK(gauge("effect quad shader") == ((path & 1) ? 1 : 0));
                     const bool full = !input.strips.empty() || !(path & 1);
@@ -879,6 +930,7 @@ int main(int argc, char** argv) {
                     );
                 }
 
+                // Strips check their gauge.
                 if (!input.strips.empty()) {
                     CHECK(
                         gauge("effect plain strips")
@@ -904,11 +956,13 @@ int main(int argc, char** argv) {
         input.frame = 1000;
         input.seconds = 2;
 
+        // Single and multi-sample.
         for (const int samples : {1, 4}) {
             CHECK(target.create(samples == 1 ? 64 : 79, samples == 1 ? 64 : 53, error, samples));
             state.target = {target.id(), target.width(), target.height()};
             renderer::FrameBuffer opaque;
 
+            // Single-sample targets need an opaque copy.
             if (samples == 1) {
                 CHECK(opaque.create_colour(target.width(), target.height(), error));
             }
@@ -917,12 +971,14 @@ int main(int argc, char** argv) {
                 ->prepare_atmosphere(scene, input, state.target, {.1f, .2f, .3f, 1}, {0, 0, 10, 1});
             std::array<double, 2> transmitted_difference{};
 
+            // Three depths.
             for (unsigned depth = 0; depth < 3; ++depth) {
                 const float distance = depth == 0 ? 3.06f : depth == 1 ? 12.f : 2.f;
                 const auto& p = input.camera.projection;
                 const float screen_depth = .5f * ((-p[10] * distance + p[14]) / distance + 1);
                 std::array<std::vector<std::uint8_t>, 2> images;
 
+                // Two colours.
                 for (unsigned colour = 0; colour < 2; ++colour) {
                     glBindFramebuffer(GL_FRAMEBUFFER, target.id());
                     glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
@@ -945,6 +1001,7 @@ int main(int argc, char** argv) {
                     glClearDepth(screen_depth);
                     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
+                    // Single-sample targets check the snapshot.
                     if (samples == 1) {
                         // A pre-particle RGBA8 snapshot must produce the same transmission.
                         target.blit_to(opaque.id(), target.width(), target.height());
@@ -955,6 +1012,7 @@ int main(int argc, char** argv) {
                     state.pre_particle_colour_texture = 0;
                     CHECK(images[colour] == target.read_rgba());
 
+                    // Near depths enable the water debug.
                     if (depth < 2) {
                         auto debug = enhanced::water_debug_settings();
 
@@ -974,16 +1032,20 @@ int main(int argc, char** argv) {
                         debug.view = 0;
                         enhanced::set_water_debug_settings(debug);
 
+                        // The middle depth matches the reference.
                         if (depth == 1) {
                             CHECK(images[colour] == reference);
                         } else {
                             double blended_distance = 0, reference_distance = 0;
 
+                            // Compare each opaque pixel.
                             for (std::size_t at = 0; at < reference.size(); at += 4) {
+                                // Only fully opaque pixels.
                                 if (reference[at + 3] != 255 || images[colour][at + 3] != 255) {
                                     continue;
                                 }
 
+                                // Each channel.
                                 for (unsigned c = 0; c < 3; ++c) {
                                     const int blended =
                                         int(images[colour][at + c]) - int(cleared[at + c]);
@@ -1000,6 +1062,7 @@ int main(int argc, char** argv) {
                         }
                     }
 
+                    // The far depth checks its output.
                     if (depth == 2) {
                         CHECK(
                             images[colour] == cleared
@@ -1007,13 +1070,17 @@ int main(int argc, char** argv) {
                     }
                 }
 
+                // Near depths count wet pixels.
                 if (depth < 2) {
                     unsigned wet_pixels = 0;
 
+                    // Each pixel.
                     for (std::size_t at = 0; at < images[0].size(); at += 4) {
+                        // Wet pixels are opaque in both images.
                         if (images[0][at + 3] == 255 && images[1][at + 3] == 255) {
                             ++wet_pixels;
 
+                            // Sum the difference per channel.
                             for (unsigned c = 0; c < 3; ++c) {
                                 transmitted_difference[depth] +=
                                     std::abs(int(images[0][at + c]) - int(images[1][at + c]));
@@ -1063,6 +1130,7 @@ int main(int argc, char** argv) {
         const auto unlit_water = draw_water();
         std::vector<enhanced::LocalLight> authored(64);
 
+        // Set up each authored light.
         for (std::size_t i = 0; i < authored.size(); ++i) {
             auto& light = authored[i];
 
@@ -1091,6 +1159,7 @@ int main(int argc, char** argv) {
         state.target = {target.id(), 79, 53};
         glClearDepth(0);
 
+        // Three render paths.
         for (const int path : {0, 1, 2}) {
             const bool classic = path == 2;
 
@@ -1105,6 +1174,7 @@ int main(int argc, char** argv) {
             input.effects = quads;
             std::vector<std::uint8_t> reference;
 
+            // Without and with the specialised shader.
             for (const bool specialised : {false, true}) {
                 renderer::render_opt::set(renderer::render_opt::Opt::EffectQuadShader, specialised);
                 glBindFramebuffer(GL_FRAMEBUFFER, target.id());
@@ -1122,6 +1192,7 @@ int main(int argc, char** argv) {
                     == quads.size() - (gl::is_vulkan() ? 1 : 0)
                 );
 #ifdef OPENRAC_VULKAN
+                // Non-classic paths use no fallback chains.
                 if (!classic) {
                     CHECK(vkgl::submission_counters().surface_chains == before_fallback);
                 }
@@ -1130,6 +1201,7 @@ int main(int argc, char** argv) {
 
                 CHECK(pixels != cleared);
 
+                // Without variants, keep the reference.
                 if (!variants) {
                     variant_reference.push_back(pixels);
                 } else {
@@ -1141,6 +1213,7 @@ int main(int argc, char** argv) {
                 stats::begin_frame(stats::FrameKind::Tick, 300);
                 CHECK(gauge("effect quad shader") == 0);
 
+                // The plain shader sets the reference.
                 if (!specialised) {
                     reference = pixels;
                 } else {

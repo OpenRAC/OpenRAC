@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // batch_output.h's density decisions and payload reuse; no callback writes controller diagnostics directly.
+
 #include "enhanced/tools/baker/output/batch_output.h"
 
 #include <algorithm>
@@ -129,6 +130,7 @@ ProbeOutputCounts output_counts(const ProbeVolume& volume) {
 Result<ProbeOutputCompletion> prepare_probe_grid_output(
     ProbeGridOutput& job, const ProbeGridOutputContext& context
 ) {
+    // A thrown error is returned as the result's error.
     try {
 #ifdef OPENRAC_TRACY
         const profiling::Zone trace(job.path.filename().string());

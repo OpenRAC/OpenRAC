@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 the OpenRAC contributors
 """Receiver selection must retain geometric provenance and expose unsampled domains."""
 import copy
 import hashlib

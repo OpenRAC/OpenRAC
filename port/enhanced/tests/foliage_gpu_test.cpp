@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Production thin-leaf functions checked against Lambert, Beer-Lambert and GGX arithmetic.
+
 #include <array>
 #include <bit>
 #include <cmath>
@@ -250,6 +251,7 @@ void main() {
     );
     CHECK(built);
 
+    // Report a failed build.
     if (!built) {
         std::printf("%s\n", error.c_str());
         return false;
@@ -263,6 +265,7 @@ int test_gpu() {
     test::GlContext context;
     std::string error;
 
+    // Skip without a context.
     if (!context.open(error)) {
         std::printf("SKIP: %s\n", error.c_str());
         return test::kSkip;
@@ -279,6 +282,7 @@ int test_gpu() {
 
     CHECK(created);
 
+    // Report a failed setup.
     if (!created) {
         std::printf("%s\n", error.c_str());
         return test::result();
@@ -332,6 +336,7 @@ int test_gpu() {
 
 // Synthetic optical tests never need a level, a disc or audio.
 int main() {
+    // Report any exception.
     try {
         return test_gpu();
     } catch (const std::exception& error) {

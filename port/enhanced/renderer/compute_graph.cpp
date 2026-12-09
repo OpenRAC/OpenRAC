@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Enhanced compute graph execution, with OpenGL compatibility barriers.
+
 #include "enhanced/renderer/compute_graph.h"
 
 #include <utility>
@@ -92,7 +93,9 @@ bool run_compute_graph(
         consumers.name.append(" consumers");
         graph::shader_read_export(consumers, *pass, kShaders);
 
+        // Sampled inputs can carry on from the pass before.
         if (sampled_exports == SampledInputExports::Continuation) {
+            // Each image carries on.
             for (auto& image : consumers.images) {
                 image.continuation = true;
             }

@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Region planning orchestration, independent of transport and graphics resources.
+
 #include "enhanced/tools/baker/planning/region_plan.h"
 
 #include <cmath>

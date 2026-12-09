@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 the OpenRAC contributors
 """Scene sampling must honour instance transforms and intentional sparse-only GI."""
 import json
 from pathlib import Path

@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // automatic_plan.h's source-path and metadata assembly, sharing complete native final-plan validation.
+
 #include "enhanced/tools/baker/planning/automatic_plan.h"
 
 #include <map>

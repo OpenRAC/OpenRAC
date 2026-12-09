@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 the OpenRAC contributors
 """Sequential, read-only lighting audits with durable per-level results."""
 from collections import Counter
 import hashlib

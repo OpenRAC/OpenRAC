@@ -41,6 +41,7 @@ std::array<std::array<Float3, 2>, 4> occupancy_directions() {
     };
     std::array<std::array<Float3, 2>, 4> pairs{};
 
+    // Each direction and its opposite.
     for (std::size_t n = 0; n < forward.size(); ++n) {
         pairs[n] = {forward[n], mul(forward[n], -1)};
     }
@@ -50,6 +51,7 @@ std::array<std::array<Float3, 2>, 4> occupancy_directions() {
 
 // Retains each outer face coordinate, preserving grid bounds without additional probes or atlas rows.
 Float3 anchored_offset(const ProbeGrid& grid, std::size_t index, Float3 offset) {
+    // The offset per axis.
     for (unsigned axis = 0; axis < offset.size(); ++axis) {
         const auto coordinate = index % grid.dimensions[axis];
 
@@ -69,7 +71,9 @@ float surface_clearance(const Scene& scene, Float3 position, float bias, float c
     float nearest = cap;
     const float margin = 2 * bias;
 
+    // Each pair of directions.
     for (const auto& pair : occupancy_directions()) {
+        // Each direction.
         for (const auto& direction : pair) {
             const auto hit =
                 scene.trace(add(position, mul(direction, -margin)), direction, bias, cap + margin);
@@ -152,12 +156,14 @@ void trace_samples(
     if (execution.gpu) {
         std::vector<Float3> positions(scores.size());
 
+        // Each sample's position.
         for (std::size_t sample = 0; sample < scores.size(); ++sample) {
             positions[sample] = sample_position(work, sample);
         }
 
         const auto placed = execution.gpu->place(positions, work.directions, work.cap);
 
+        // Score each sample.
         for (std::size_t sample = 0; sample < scores.size(); ++sample) {
             const bool inside = static_cast<float>(placed[sample].inside_pairs)
                                     / static_cast<float>(work.directions.size())
@@ -358,6 +364,7 @@ GridAlignment align_probe_grid(
 
     result.offset = candidate;
 
+    // Apply the offset to each probe.
     for (std::size_t index = 0; index < volume.probes.size(); ++index) {
         volume.probes[index].offset = anchored_offset(volume.grid, index, candidate);
     }

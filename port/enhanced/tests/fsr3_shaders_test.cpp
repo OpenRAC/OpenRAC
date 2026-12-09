@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Compiles AMD's supported temporal-upscaler permutations and checks their native resource reflection.
+
 #include <bit>
 #include <iostream>
 
@@ -53,6 +54,7 @@ void test_half_history_sampler() {
 
     CHECK(ready);
 
+    // Without the compiled shaders nothing else can be checked.
     if (!ready) {
         std::cerr << error << '\n';
         return;
@@ -60,6 +62,7 @@ void test_half_history_sampler() {
 
     constexpr unsigned flags = (1u << 2) | (1u << 4);
 
+    // The half-history shader must differ from the full one under each set of extra flags.
     for (unsigned extra : {0u, 1u, 32u, 33u}) {
         FfxShaderBlob full{}, half{};
 
@@ -81,6 +84,7 @@ void test_half_history_sampler() {
                   << " FP16 arithmetic ops\n";
     }
 
+    // The pyramid passes have no half form, so both lookups must give the same blob.
     for (unsigned pass :
          {unsigned(FFX_FSR3UPSCALER_PASS_LUMA_PYRAMID),
           unsigned(FFX_FSR3UPSCALER_PASS_SHADING_CHANGE_PYRAMID)}) {
@@ -94,6 +98,7 @@ void test_half_history_sampler() {
 }  // namespace
 
 int main() {
+    // A thrown exception fails the test with its message instead of ending the process.
     try {
         test_upscaler_shaders_have_explicit_resources();
         test_half_history_sampler();

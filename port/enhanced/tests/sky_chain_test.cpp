@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Synthetic authored sky, current shadows and nontransparent fog compare shared and immediate recording.
+
 #include <algorithm>
 #include <array>
 #include <cstdint>

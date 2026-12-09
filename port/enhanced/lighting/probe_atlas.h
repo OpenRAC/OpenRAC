@@ -1,4 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 the OpenRAC contributors
+//
+// Writes the header of a probe atlas asset, the layout the GPU reads probe planes in.
+
 #pragma once
 #include "enhanced/lighting/probes.h"
 

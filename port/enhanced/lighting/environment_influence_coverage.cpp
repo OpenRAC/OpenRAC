@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
+// Extends the reflection captures' influence volumes upwards over floor columns they already cover,
+// so tall rooms stay inside a capture.
+
 #include <algorithm>
 #include <cmath>
 
@@ -18,7 +22,9 @@ void extend_environment_influence_coverage(
     const Scene scene(collision);
     float maximum_z = -INFINITY;
 
+    // Find the highest vertex.
     for (const auto& triangle : collision.triangles) {
+        // Each corner.
         for (const auto& p : triangle.vertices) {
             maximum_z = std::max(maximum_z, p[2]);
         }
@@ -28,6 +34,7 @@ void extend_environment_influence_coverage(
 
     std::vector<Float3> receivers, tops;
 
+    // Find each floor's top.
     for (const auto& floor : floors) {
         auto p = floor.position;
 
@@ -47,7 +54,9 @@ void extend_environment_influence_coverage(
     const auto inside = [](const EnvironmentInfluence& v, Float3 p, float margin = 0) {
         p = v.frame.to_local(p);
 
+        // Check each axis.
         for (unsigned k = 0; k < 3; ++k) {
+            // Outside the margin fails.
             if (p[k] < v.minimum[k] + margin || p[k] > v.maximum[k] - margin) {
                 return false;
             }
@@ -56,13 +65,17 @@ void extend_environment_influence_coverage(
         return true;
     };
 
+    // Grow each region.
     for (auto& region : influences) {
         const auto original = region;
 
         std::vector<unsigned> support, foreign;
 
+        // Find the floors it holds.
         for (unsigned f = 0; f < floors.size(); ++f) {
+            // Only those inside.
             if (inside(original, receivers[f])) {
+                // Dry floors support growth.
                 if (!floors[f].underwater) {
                     support.push_back(f);
                 }
@@ -71,6 +84,7 @@ void extend_environment_influence_coverage(
             }
         }
 
+        // Regions without support are skipped.
         if (support.empty()) {
             continue;
         }
@@ -79,9 +93,11 @@ void extend_environment_influence_coverage(
         // already supported, never use the whole island's axis-aligned bounds.
         auto full = original;
 
+        // Grow over each supported top.
         for (auto f : support) {
             const auto p = original.frame.to_local(tops[f]);
 
+            // Per axis.
             for (unsigned k = 0; k < 3; ++k) {
                 full.minimum[k] = std::min(full.minimum[k], p[k] - .75f);
                 full.maximum[k] = std::max(full.maximum[k], p[k] + .75f);
@@ -91,6 +107,7 @@ void extend_environment_influence_coverage(
         const auto candidate = [&](float fraction) {
             auto v = original;
 
+            // Interpolate each axis.
             for (unsigned k = 0; k < 3; ++k) {
                 v.minimum[k] += (full.minimum[k] - original.minimum[k]) * fraction;
                 v.maximum[k] += (full.maximum[k] - original.maximum[k]) * fraction;
@@ -105,7 +122,9 @@ void extend_environment_influence_coverage(
         const auto acceptable = [&](const EnvironmentInfluence& v) {
             unsigned extra = 0;
 
+            // Count the foreign floors it takes in.
             for (auto f : foreign) {
+                // Too many fails.
                 if (inside(v, receivers[f], .25f) && ++extra > allowance) {
                     return false;
                 }
@@ -114,14 +133,17 @@ void extend_environment_influence_coverage(
             return true;
         };
 
+        // Take the full growth when it works.
         if (acceptable(full)) {
             region = full;
         } else {
             float lo = 0, hi = 1;
 
+            // Otherwise bisect fourteen times.
             for (unsigned iteration = 0; iteration < 14; ++iteration) {
                 const float mid = (lo + hi) * .5f;
 
+                // Keep the larger working size.
                 if (acceptable(candidate(mid))) {
                     lo = mid;
                 } else {

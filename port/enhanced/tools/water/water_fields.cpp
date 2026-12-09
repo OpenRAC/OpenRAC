@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Stable shore distances, absorbing outlets and floor-derived hydraulic fields for water_internal.h.
+
 #include <algorithm>
 #include <cmath>
 #include <functional>

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
 // Analytic scene depths and colours exercise production refraction and composition on the GPU.
+
 #include <algorithm>
 #include <array>
 #include <bit>
@@ -76,7 +78,9 @@ void main() {
     glGenTextures(2, textures.data());
     std::vector<std::array<float, 4>> colours(kCount);
 
+    // Fill the colours.
     for (unsigned y = 0; y < kWidth; ++y) {
+        // Each column.
         for (unsigned x = 0; x < kWidth; ++x) {
             colours[y * kWidth + x] = {.15f + .025f * float(x), .2f + .02f * float(y), .3f, 1};
         }
@@ -106,6 +110,7 @@ void main() {
     glUniform2f(shader.uniform("water_scene_extent"), kWidth, kWidth);
     const auto perspective = renderer::perspective_reversed(1, 1, .1f, 100);
 
+    // Each test.
     for (unsigned test = 0; test < 28; ++test) {
         const bool ortho = test == 11 || test == 26;
 
@@ -126,6 +131,7 @@ void main() {
                                                          : 4.f;
         std::vector<std::array<float, 4>> depths(kCount, {depth(distance), 0, 0, 1});
 
+        // Tests 1 and 2 fill the depths.
         if (test == 1 || test == 2) {
             std::fill(
                 depths.begin(),
@@ -134,18 +140,23 @@ void main() {
             );
         }
 
+        // Test 21 clears the depths.
         if (test == 21) {
             std::fill(depths.begin(), depths.end(), std::array<float, 4>{0, 0, 0, 1});
         }
 
+        // Tests 22 and 23 add a block.
         if (test == 22 || test == 23) {
+            // Each row.
             for (unsigned y = 7; y <= 8; ++y) {
+                // Each column.
                 for (unsigned x = 9; x <= 11; ++x) {
                     depths[y * kWidth + x][0] = depth(test == 22 ? 8.f : 1.f);
                 }
             }
         }
 
+        // Tests 7 and 8 change one depth.
         if (test == 7 || test == 8) {
             depths[7 * kWidth + 9][0] = test == 7 ? depth(1) : 0;
         }
@@ -195,7 +206,9 @@ void main() {
             valid ? linear(.3) : 0
         };
 
+        // Test 13 tints the colour.
         if (test == 13) {
+            // Each channel.
             for (unsigned c = 0; c < 3; ++c) {
                 const double weight = .8 - .1 * c;
 
@@ -207,6 +220,7 @@ void main() {
             expected[3] = expected[4] = 1;
         }
 
+        // Tests 15 and up check coverage.
         if (test >= 15) {
             // Coverage follows the original receiver/floor separation, even when refraction
             // encounters a much deeper floor or is rejected at an above-water silhouette.
@@ -219,6 +233,7 @@ void main() {
             const auto& straight = colours[7 * kWidth + 7];
             const auto& refracted = colours[7 * kWidth + (test == 22 ? 10 : 7)];
 
+            // Each channel.
             for (unsigned c = 0; c < 3; ++c) {
                 const double original = valid ? linear(straight[c]) : 0;
                 const double background = valid ? linear(refracted[c]) : 0;
@@ -230,10 +245,12 @@ void main() {
             }
         }
 
+        // Test 27 clears the last three.
         if (test == 27) {
             expected[2] = expected[3] = expected[4] = 0;
         }
 
+        // Check each pixel.
         for (unsigned x = 0; x < kWidth; ++x) {
             const auto at = x * 4;
 
@@ -243,6 +260,7 @@ void main() {
                               | (std::uint32_t(fixture.pixels[at + 3]) << 24);
             const auto actual = std::bit_cast<float>(bits);
 
+            // Report a mismatch.
             if (!std::isfinite(actual) || std::abs(actual - expected[x % 5]) >= 2e-4) {
                 std::fprintf(
                     stderr,

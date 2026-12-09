@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
 // Foam must follow breaking shape/flow, not absolute wave height or a displacement plateau.
+
 #include <algorithm>
 #include <array>
 #include <bit>
@@ -91,6 +93,7 @@ void main() {
 
     CHECK(built);
 
+    // Report a failed build.
     if (!built) {
         std::fprintf(stderr, "%s\n", fixture.error.c_str());
         return;
@@ -132,10 +135,13 @@ void main() {
         0
     };
 
+    // Two shifts.
     for (const float shift : {0.f, .25f}) {
         std::vector<Cell> values(kCount);
 
+        // Fill each row.
         for (unsigned y = 0; y < kWidth; ++y) {
+            // Each cell.
             for (unsigned x = 0; x < kWidth; ++x) {
                 const float dx = (float(x) - 8) * .25f, dy = (float(y) - 8) * .25f;
 
@@ -157,11 +163,13 @@ void main() {
         );
         glUniform1f(shader.uniform("height_shift"), shift);
 
+        // New and legacy fields.
         for (const int legacy : {0, 1}) {
             glUniform1i(shader.uniform("legacy_field"), legacy);
             openrac::test::graph_draw(glDrawArrays, GL_TRIANGLES, 0, 3);
             glReadPixels(0, 0, kWidth, kWidth, GL_RGBA, GL_UNSIGNED_BYTE, fixture.pixels.data());
 
+            // Check each cell.
             for (unsigned i = 0; i < kCount; ++i) {
                 const auto at = i * 4;
 
@@ -171,6 +179,7 @@ void main() {
                                   | (std::uint32_t(fixture.pixels[at + 3]) << 24);
                 const float actual = std::bit_cast<float>(bits);
 
+                // Report a mismatch.
                 if (!std::isfinite(actual) || std::abs(actual - expected[i % 17]) >= 2e-5) {
                     std::fprintf(
                         stderr,

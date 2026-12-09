@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Native coverage flood post-processing: deterministic height rectangles and source-preserving merges.
+
 #include <algorithm>
 #include <cmath>
 #include <iomanip>

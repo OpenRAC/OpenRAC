@@ -50,6 +50,7 @@ renderer::Vec3 read_vector(const json::Value& value) {
     for (std::size_t channel = 0; channel < result.size(); ++channel) {
         constexpr float kMaximumCoordinate = 1'000'000;
 
+        // A non-finite or huge coordinate is a bad report.
         if (!value[channel].is_number() || !std::isfinite(value[channel].number())
             || std::abs(value[channel].number()) > kMaximumCoordinate) {
             throw std::runtime_error("invalid area light report vector");
@@ -94,6 +95,7 @@ void append_light(std::vector<AreaLightVertex>& vertices, const json::Value& lig
 
     // Source hue is visible regardless of absolute emitted energy; inactive sources stay grey.
     if (peak > 0) {
+        // Scale the colour so its brightest channel is one.
         for (std::size_t channel = 0; channel < colour.size(); ++channel) {
             colour[channel] = radiance[channel] / peak;
         }
@@ -118,6 +120,7 @@ void append_light(std::vector<AreaLightVertex>& vertices, const json::Value& lig
 
     // Four wings keep the arrow readable when either local source axis is edge-on.
     for (const auto& axis : {tangent, bitangent}) {
+        // Two strokes per axis make the arrow head.
         for (const float sign : {-1.f, 1.f}) {
             line(vertices, tip, offset(base, axis, sign * kArrowHeadWidth), kArrowColour);
         }
@@ -131,10 +134,12 @@ Result<std::vector<AreaLightVertex>> area_light_debug_vertices(std::string_view 
         json::Value data;
         std::string error;
 
+        // A report that does not parse is an error.
         if (!json::parse(report, data, error)) {
             return unexpected(Error{error});
         }
 
+        // Only version 1 reports with a bounded light list are read.
         if (data["version"].number() != 1 || !data["lights"].is_array()
             || data["lights"].items().size() > kMaximumInteriorLightsPerLevel) {
             return unexpected(Error{"invalid area light report"});
@@ -166,12 +171,14 @@ Result<std::size_t> AreaLightOverlay::load(const std::filesystem::path& path) {
     try {
         std::error_code error;
 
+        // A missing report draws nothing.
         if (!std::filesystem::exists(path, error) && !error) {
             return std::size_t{0};
         }
 
         const auto size = std::filesystem::file_size(path, error);
 
+        // A report over its size cap is an error.
         if (error || size > kMaximumReportBytes) {
             return unexpected(Error{"cannot read bounded area light report"});
         }
@@ -179,12 +186,14 @@ Result<std::size_t> AreaLightOverlay::load(const std::filesystem::path& path) {
         std::ifstream input(path, std::ios::binary);
         std::string text(static_cast<std::size_t>(size), '\0');
 
+        // A short read is an error.
         if (!input.read(text.data(), static_cast<std::streamsize>(text.size()))) {
             return unexpected(Error{"cannot read area light report"});
         }
 
         auto vertices = area_light_debug_vertices(text);
 
+        // A bad report is passed on.
         if (!vertices) {
             return unexpected(vertices.error());
         }

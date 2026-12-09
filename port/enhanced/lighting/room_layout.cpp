@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
+// The room layout (room_layout.h): the playable floor, its wall-clearance field, the watershed into
+// rooms and the medial graph through them.
+
 #include "enhanced/lighting/room_layout.h"
 
 #include <algorithm>
@@ -38,7 +42,9 @@ std::vector<unsigned> watershed_seeds(
 ) {
     std::vector<unsigned> order;
 
+    // List the floors that are not water surfaces.
     for (unsigned a = 0; a < floors.size(); ++a) {
+        // Only those.
         if (!floors[a].swimming_surface) {
             order.push_back(a);
         }
@@ -50,6 +56,7 @@ std::vector<unsigned> watershed_seeds(
 
     std::vector<unsigned> parent(floors.size(), kMissing), seeds;
     auto root = [&](unsigned a) {
+        // Find the root, halving the path.
         while (parent[a] != a) {
             parent[a] = parent[parent[a]];
             a = parent[a];
@@ -58,10 +65,13 @@ std::vector<unsigned> watershed_seeds(
         return a;
     };
 
+    // Each floor starts alone.
     for (auto a : order) {
         parent[a] = a;
 
+        // Join each connected neighbour already added.
         for (auto b : floors[a].neighbours) {
+            // Neighbours not yet added, or not connected, are skipped.
             if (parent[b] == kMissing || !connected(floors, a, b, true)) {
                 continue;
             }
@@ -69,10 +79,12 @@ std::vector<unsigned> watershed_seeds(
             auto first = root(a);
             auto second = root(b);
 
+            // Floors already joined are skipped.
             if (first == second) {
                 continue;
             }
 
+            // The lower peak joins the higher one.
             if (clearance[first] < clearance[second]
                 || (clearance[first] == clearance[second] && first > second)) {
                 std::swap(first, second);
@@ -81,6 +93,7 @@ std::vector<unsigned> watershed_seeds(
             const float peak = clearance[second];
             const float saddle = clearance[a];
 
+            // A tall peak over a low saddle becomes a seed.
             if (peak >= kCoreClearance
                 && (saddle < kCoreClearance || peak - saddle >= std::max(1.f, .25f * peak))) {
                 seeds.push_back(second);
@@ -90,7 +103,9 @@ std::vector<unsigned> watershed_seeds(
         }
     }
 
+    // Each remaining root with enough clearance is a seed.
     for (auto a : order) {
+        // Only roots wide enough.
         if (parent[a] == a && clearance[a] >= kCoreClearance) {
             seeds.push_back(a);
         }
@@ -141,6 +156,7 @@ RoomLayout prepare_room_layout(
             : nullptr;
     auto layout = room_layout(scene, floors, settings, false, true, collision.get());
 
+    // Record each floor's island.
     for (unsigned a = 0; a < floors.size(); ++a) {
         floors[a].island = layout.owners[a];
         floors[a].island_clearance = layout.clearance[a];
@@ -171,6 +187,7 @@ RoomLayout room_layout(
             Float2{floors[a].position[2] - .8f, floors[a].position[2] + 3.8f}
         );
 
+        // Underwater floors stop at the water.
         if (floors[a].underwater && floors[a].water_height) {
             result.height_bounds[a][1] =
                 std::min(result.height_bounds[a][1], *floors[a].water_height - .25f);
@@ -183,10 +200,12 @@ RoomLayout room_layout(
         // enclosure is evidence of an interior. Tall walls alone never raise the analysis space.
         const auto roof = scene.trace(eye, {0, 0, 1}, settings.ray_bias, 64);
 
+        // A roof at least 1.5 units up over a dark floor may be an interior.
         if (roof.hit.geomID != RTC_INVALID_GEOMETRY_ID && roof.ray.tfar >= 1.5f
             && floors[a].sky <= .1875f) {
             unsigned covered = 1, walls = 0;
 
+            // Probe the roof around the eye.
             for (auto shift : {Float2{-.5f, 0}, Float2{.5f, 0}, Float2{0, -.5f}, Float2{0, .5f}}) {
                 auto start = eye;
                 start[0] += shift[0];
@@ -196,6 +215,7 @@ RoomLayout room_layout(
                            && std::abs(hit.ray.tfar - roof.ray.tfar) <= 4;
             }
 
+            // Look for walls in eight directions.
             for (unsigned ray = 0; ray < 8; ++ray) {
                 const float angle = float(ray) * std::numbers::pi_v<float> / 4;
                 walls += scene.occluded(
@@ -203,6 +223,7 @@ RoomLayout room_layout(
                 );
             }
 
+            // A continuous roof and at least five walls raise the ceiling.
             if (covered >= 4 && walls >= 5) {
                 result.ceilings[a] = eye[2] + roof.ray.tfar;
                 result.height_bounds[a][1] = std::max(
@@ -212,7 +233,9 @@ RoomLayout room_layout(
             }
         }
 
+        // Check each neighbour.
         for (auto b : floors[a].neighbours) {
+            // A neighbour outside the list is an error.
             if (b >= floors.size()) {
                 throw std::runtime_error("invalid room floor edge");
             }
@@ -228,13 +251,16 @@ RoomLayout room_layout(
         pending.push(first);
         result.owners[first] = id;
 
+        // Flood from the start.
         while (!pending.empty()) {
             const auto a = pending.front();
 
             pending.pop();
             result.rooms.back().push_back(a);
 
+            // Each neighbour.
             for (auto b : floors[a].neighbours) {
+                // Owned, unconnected, or narrow core floors are skipped.
                 if (result.owners[b] != kMissing || !connected(floors, a, b, reflection_watershed)
                     || (cores && result.clearance[b] < kCoreClearance)) {
                     continue;
@@ -251,11 +277,13 @@ RoomLayout room_layout(
 
     // A continuous swimming volume is not partitioned by its uneven basin floor or shoreline clutter.
     for (unsigned a = 0; a < floors.size(); ++a) {
+        // Water surfaces flood on their own.
         if (result.owners[a] == kMissing && floors[a].swimming_surface) {
             flood(a, false);
         }
     }
 
+    // Reflections grow regions by watershed.
     if (reflection_watershed) {
         // Flood by decreasing saddle clearance, then by distance travelled along the floor.
         // Preclaim the seeds so a neighbouring basin cannot consume another peak.
@@ -263,7 +291,9 @@ RoomLayout room_layout(
         std::priority_queue<Front, std::vector<Front>, std::greater<Front>> fronts;
 
         auto expand = [&](unsigned a, unsigned room, float level, float distance) {
+            // Each neighbour.
             for (auto b : floors[a].neighbours) {
+                // Unowned and connected.
                 if (result.owners[b] == kMissing && connected(floors, a, b, true)) {
                     const auto delta = add(floors[a].position, mul(floors[b].position, -1));
 
@@ -278,19 +308,23 @@ RoomLayout room_layout(
         };
         const auto seeds = watershed_seeds(floors, result.clearance);
 
+        // Each seed starts a room.
         for (auto a : seeds) {
             result.owners[a] = static_cast<unsigned>(result.rooms.size());
             result.rooms.push_back({a});
         }
 
+        // Grow each seed.
         for (auto a : seeds) {
             expand(a, result.owners[a], result.clearance[a], 0);
         }
 
+        // Take the best front.
         while (!fronts.empty()) {
             const auto [level, distance, room, a] = fronts.top();
             fronts.pop();
 
+            // Unowned floors join its room.
             if (result.owners[a] == kMissing) {
                 result.owners[a] = room;
                 result.rooms[room].push_back(a);
@@ -298,7 +332,9 @@ RoomLayout room_layout(
             }
         }
     } else if (partition_cores) {
+        // Wide unowned floors flood their own rooms.
         for (unsigned a = 0; a < floors.size(); ++a) {
+            // Only those.
             if (result.owners[a] == kMissing && result.clearance[a] >= kCoreClearance) {
                 flood(a, true);
             }
@@ -308,18 +344,23 @@ RoomLayout room_layout(
     // Grow the fixed-clearance GI cores into boundary strips and corridor approaches.
     std::queue<unsigned> pending;
 
+    // Queue the owned floors.
     for (unsigned a = 0; a < floors.size(); ++a) {
+        // Only owned ones.
         if (result.owners[a] != kMissing) {
             pending.push(a);
         }
     }
 
+    // Spread owners to their neighbours.
     while (!pending.empty()) {
         const auto a = pending.front();
 
         pending.pop();
 
+        // Each neighbour.
         for (auto b : floors[a].neighbours) {
+            // Owned or unconnected floors are skipped.
             if (result.owners[b] != kMissing || !connected(floors, a, b, reflection_watershed)) {
                 continue;
             }
@@ -332,17 +373,20 @@ RoomLayout room_layout(
 
     // A narrow pipe with no wide core is still one connected playable space.
     for (unsigned a = 0; a < floors.size(); ++a) {
+        // Floors still unowned flood their own rooms.
         if (result.owners[a] == kMissing) {
             flood(a, false);
         }
     }
 
+    // Watershed regions merge small rooms.
     if (reflection_watershed) {
         merge_small_watershed_regions(
             floors, result, receiver_collision ? receiver_collision : &scene, settings
         );
     }
 
+    // Build the medial graph when asked.
     if (build_medial) {
         result.rebuild_medial(scene, floors, settings);
     }
@@ -355,6 +399,7 @@ unsigned RoomLayout::centre(std::span<const EnvironmentFloorSample> floors, unsi
     Float3 mean{};
     float weight = 0;
 
+    // Sum the positions.
     for (auto a : room) {
         const float w = 1;
 
@@ -366,12 +411,14 @@ unsigned RoomLayout::centre(std::span<const EnvironmentFloorSample> floors, unsi
     unsigned best = room.front();
     float best_score = -std::numeric_limits<float>::infinity();
 
+    // Score each floor.
     for (auto a : room) {
         const auto delta = add(floors[a].position, mul(mean, -1));
         // Once comfortably clear of walls, prefer the room centre instead of chasing
         // the largest open-sky radius at an outdoor edge.
         const float score = std::min(clearance[a], 8.f) - .25f * std::sqrt(dot(delta, delta));
 
+        // Keep the best.
         if (score > best_score) {
             best = a;
             best_score = score;
@@ -387,7 +434,9 @@ ProbeFrame RoomLayout::frame(
     float nearest = radius * radius;
     ProbeFrame result;
 
+    // Find the room's nearest medial edge.
     for (const auto edge : medial_edges) {
+        // Only its own.
         if (medial_owners[edge[0]] != room) {
             continue;
         }
@@ -396,6 +445,7 @@ ProbeFrame RoomLayout::frame(
         const auto delta = add(b, mul(a, -1));
         const float length_squared = delta[0] * delta[0] + delta[1] * delta[1];
 
+        // Short edges are skipped.
         if (length_squared < .01f) {
             continue;
         }
@@ -405,6 +455,7 @@ ProbeFrame RoomLayout::frame(
         const auto distance = add(relative, mul(delta, -t));
         const float score = dot(distance, distance);
 
+        // Keep the nearest.
         if (score < nearest) {
             nearest = score;
             const float length = std::sqrt(length_squared);

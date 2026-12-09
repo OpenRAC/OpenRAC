@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
 // GPU ownership and draws for the water strip meshes.
+
 #include <cstddef>
 #include <stdexcept>
 
@@ -26,6 +28,7 @@ bool WaterMesh::init(std::string& error) {
     using namespace gl;
     const auto source = recipe_sources::water_uv();
 
+    // The UV animation must build.
     if (!m_animation.build_compute("water authored UV animation", source, error)) {
         return false;
     }
@@ -52,13 +55,16 @@ void WaterMesh::upload() {
 
     using namespace gl;
 
+    // Upload each plan of this pass that was rebuilt.
     for (auto& plan : std::span(m_plans).first(m_used)) {
+        // Plans that did not change keep their buffer.
         if (!plan.upload_needed || plan.vertices.empty()) {
             continue;
         }
 
         const profiling::Zone upload_geometry("Upload rebuilt water strip");
 
+        // Each plan's buffer is made once.
         if (!plan.buffer) {
             glGenBuffers(1, &plan.buffer);
         }
@@ -96,6 +102,7 @@ void WaterMesh::upload() {
         gl::glDispatchCompute(static_cast<unsigned>((m_sources.size() + 63) / 64), 1, 1);
     });
 
+    // A failed graph run is an error.
     if (!result) {
         throw std::runtime_error(result.error().message);
     }
@@ -115,6 +122,7 @@ void WaterMesh::draw(const renderer::Shader& shader, const renderer::EffectMesh&
     using namespace gl;
     const auto& plan = m_plans.at(mesh.handle);
 
+    // An empty plan draws nothing.
     if (plan.vertices.empty()) {
         return;
     }
@@ -143,7 +151,9 @@ void WaterMesh::release() {
         glDeleteTextures(1, &m_source_texture);
     }
 
+    // Release every plan's buffer.
     for (auto& plan : m_plans) {
+        // Only plans that made one.
         if (plan.buffer) {
             glDeleteBuffers(1, &plan.buffer);
         }

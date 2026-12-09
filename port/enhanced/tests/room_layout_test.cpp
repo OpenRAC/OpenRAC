@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
+// Tests the room layout on small made-up scenes: its distance field, medial graph and rooms.
+
 #include <cmath>
 #include <functional>
 #include <map>
@@ -19,12 +22,14 @@ namespace {
 void check_connected_skeleton(const RoomLayout& layout) {
     CHECK(!layout.medial_edges.empty());
 
+    // An empty skeleton has nothing to check.
     if (layout.medial_edges.empty()) {
         return;
     }
 
     std::vector<std::vector<unsigned>> neighbours(layout.medial_points.size());
 
+    // Build the adjacency.
     for (auto edge : layout.medial_edges) {
         neighbours[edge[0]].push_back(edge[1]);
         neighbours[edge[1]].push_back(edge[0]);
@@ -36,8 +41,11 @@ void check_connected_skeleton(const RoomLayout& layout) {
 
     seen[root] = true;
 
+    // Flood from the first node.
     for (unsigned i = 0; i < pending.size(); ++i) {
+        // Each neighbour.
         for (auto b : neighbours[pending[i]]) {
+            // Visit each node once.
             if (!seen[b]) {
                 seen[b] = true;
                 pending.push_back(b);
@@ -45,6 +53,7 @@ void check_connected_skeleton(const RoomLayout& layout) {
         }
     }
 
+    // Every node with edges is reached.
     for (unsigned i = 0; i < neighbours.size(); ++i) {
         CHECK(neighbours[i].empty() || seen[i]);
     }
@@ -71,8 +80,11 @@ void doorway(bool wide = false) {
     quad(source, {0, .5f, 0}, {0, 4, 0}, {0, 4, 4}, {0, .5f, 4});
     std::vector<EnvironmentFloorSample> floors;
 
+    // Lay out the floor grid.
     for (int y = -3; y <= 3; ++y) {
+        // Each column.
         for (int x = -5; x <= 5; ++x) {
+            // Column x = 0 keeps only the doorway floor.
             if (x == 0 && y != 0) {
                 continue;
             }
@@ -81,25 +93,32 @@ void doorway(bool wide = false) {
         }
     }
 
+    // Link the grid neighbours.
     for (unsigned a = 0; a < floors.size(); ++a) {
+        // Against each floor.
         for (unsigned b = 0; b < floors.size(); ++b) {
             const auto& p = floors[a].position;
             const auto& q = floors[b].position;
 
+            // Adjacent floors link.
             if (std::abs(p[0] - q[0]) + std::abs(p[1] - q[1]) == 1) {
                 floors[a].neighbours.push_back(b);
             }
         }
     }
 
+    // The wide case doubles the X scale.
     if (wide) {
+        // Each triangle.
         for (auto& triangle : source.triangles) {
+            // Each corner.
             for (auto& point : triangle.vertices) {
                 point[0] *= 2;
                 point[1] *= std::abs(point[1]) == .5f ? 4 : 2;
             }
         }
 
+        // And each floor.
         for (auto& floor : floors) {
             floor.position[0] *= 2;
             floor.position[1] *= 2;
@@ -114,6 +133,7 @@ void doorway(bool wide = false) {
         CHECK(layout.owners.front() != layout.owners.back());
         CHECK(room_layout(scene, floors, {}, false, true).owners == layout.owners);
 
+        // Every floor is an anchor.
         for (auto& floor : floors) {
             floor.anchor = true;
             floor.region = floor.position[0] < 0 ? 7 : 8;
@@ -125,6 +145,7 @@ void doorway(bool wide = false) {
 
         CHECK(shared.owners == layout.owners);
 
+        // Islands match the shared owners.
         for (unsigned i = 0; i < floors.size(); ++i) {
             CHECK(floors[i].island == shared.owners[i]);
         }
@@ -134,12 +155,15 @@ void doorway(bool wide = false) {
 
         CHECK(grids.size() > shared.rooms.size());
 
+        // Every grid fits the budget.
         for (const auto& allocation : grids) {
             CHECK(allocation.grid.probe_count() <= 128);
             CHECK(!allocation.islands.empty());
         }
 
+        // Check each floor's receivers.
         for (unsigned i = 0; i < floors.size(); ++i) {
+            // At three heights.
             for (float height : {.15f, 1.25f, 2.5f}) {
                 auto p = floors[i].position;
 
@@ -162,10 +186,12 @@ void doorway(bool wide = false) {
         CHECK(map.rooms.size() == shared.rooms.size());
         CHECK(report.spaces_before_merge == report.lighting_spaces);
 
+        // Each floor's island is its room.
         for (const auto& floor : map.floors) {
             CHECK(floor.island == floor.room);
         }
 
+        // Every watershed mark names a room.
         for (const auto& mark : report.watershed) {
             CHECK(mark.basin < shared.rooms.size());
         }
@@ -179,6 +205,7 @@ void doorway(bool wide = false) {
     CHECK(layout.rooms.size() == 2);
     CHECK(layout.owners.front() != layout.owners.back());
 
+    // Check each room's centre.
     for (unsigned room = 0; room < layout.rooms.size(); ++room) {
         const auto centre = layout.centre(floors, room);
 
@@ -199,7 +226,9 @@ void doorway(bool wide = false) {
 
     CHECK(room_layout(scene, floors, {}).rooms.size() == 1);
 
+    // Floors on the right get region 8.
     for (auto& floor : floors) {
+        // Only those.
         if (floor.position[0] > 0) {
             floor.region = 8;
             floor.lighting_labels = std::vector<unsigned>{8};
@@ -215,8 +244,11 @@ std::vector<EnvironmentFloorSample> cardinal_floors(
     std::vector<EnvironmentFloorSample> floors;
     std::map<std::pair<int, int>, unsigned> ids;
 
+    // Lay out the floors inside the shape.
     for (int x = -26; x <= 26; ++x) {
+        // Each Y.
         for (int y = -26; y <= 26; ++y) {
+            // Only points inside.
             if (inside(float(x), float(y))) {
                 ids[{x, y}] = static_cast<unsigned>(floors.size());
                 floors.push_back({{float(x), float(y), 0}, 0, 0, false, {}});
@@ -224,10 +256,13 @@ std::vector<EnvironmentFloorSample> cardinal_floors(
         }
     }
 
+    // Link each floor to its right and upper neighbours.
     for (const auto& [p, a] : ids) {
+        // Each direction.
         for (auto delta : {std::pair{1, 0}, std::pair{0, 1}}) {
             const auto next = ids.find({p.first + delta.first, p.second + delta.second});
 
+            // Only existing neighbours.
             if (next != ids.end()) {
                 floors[a].neighbours.push_back(next->second);
                 floors[next->second].neighbours.push_back(a);
@@ -239,6 +274,7 @@ std::vector<EnvironmentFloorSample> cardinal_floors(
 }
 
 void bent_medial_paths() {
+    // Without and with a junction.
     for (bool junction : {false, true}) {
         BakeScene source;
 
@@ -249,6 +285,7 @@ void bent_medial_paths() {
                       Float2>{{-24, -3}, {24, -3}, {24, 3}, {3, 3}, {3, 24}, {-3, 24}, {-3, 3}, {-24, 3}}
                 : std::vector<Float2>{{-24, -3}, {3, -3}, {3, 24}, {-3, 24}, {-3, 3}, {-24, 3}};
 
+        // Add a wall for each outline edge.
         for (unsigned a = 0; a < outline.size(); ++a) {
             const auto p = outline[a], q = outline[(a + 1) % outline.size()];
 
@@ -268,6 +305,7 @@ void bent_medial_paths() {
         CHECK(std::abs(layout.frame(floors, 0, {0, 18, 0}).axis[1]) > .95f);
         std::vector<unsigned> degree(layout.medial_points.size());
 
+        // Every medial edge is clear.
         for (auto edge : layout.medial_edges) {
             CHECK(room_path_clear(
                 scene, layout.medial_points[edge[0]], layout.medial_points[edge[1]], {}
@@ -276,6 +314,7 @@ void bent_medial_paths() {
             ++degree[edge[1]];
         }
 
+        // A junction has a node of degree three.
         if (junction) {
             CHECK(std::any_of(degree.begin(), degree.end(), [](auto d) { return d >= 3; }));
         } else {
@@ -312,6 +351,7 @@ void diagonal_distance_field() {
         return std::abs(q[0]) < 22 && std::abs(q[1]) < 2.5f;
     });
 
+    // Set every floor's height bounds.
     for (auto& f : floors) {
         f.height_bounds = Float2{-1, 4};
     }
@@ -325,17 +365,20 @@ void diagonal_distance_field() {
     CHECK(std::abs(axis[0] * orientation.axis[0] + axis[1] * orientation.axis[1]) > .98f);
     double total = 0, following = 0;
 
+    // Measure the edges along the diagonal.
     for (auto edge : layout.medial_edges) {
         const auto a = layout.medial_points[edge[0]], b = layout.medial_points[edge[1]];
         const auto d = add(b, mul(a, -1));
         const float length = std::hypot(d[0], d[1]);
 
+        // Short edges are skipped.
         if (length < .01f) {
             continue;
         }
 
         total += length;
 
+        // Count edges that follow the diagonal.
         if (std::abs((d[0] * .6f + d[1] * .8f) / length) > .95f) {
             following += length;
         }
@@ -345,6 +388,7 @@ void diagonal_distance_field() {
 
     CHECK(total > 20 && following / total > .8);
 
+    // Raise every floor's height bounds.
     for (auto& f : floors) {
         f.height_bounds = Float2{-1, 16};
     }
@@ -355,6 +399,7 @@ void diagonal_distance_field() {
         higher.medial_points == layout.medial_points && higher.medial_edges == layout.medial_edges
     );
 
+    // Flip each triangle's winding.
     for (auto& triangle : source.triangles) {
         std::swap(triangle.vertices[0], triangle.vertices[2]);
     }
@@ -370,7 +415,9 @@ void curved_distance_field() {
     quad(source, {-25, -25, 0}, {25, -25, 0}, {25, 25, 0}, {-25, 25, 0});
     constexpr unsigned segments = 32;
 
+    // Two arcs.
     for (float radius : {12.f, 18.f}) {
+        // Each segment.
         for (unsigned i = 0; i < segments; ++i) {
             const float a = float(i) * kPi / (2 * segments),
                         b = float(i + 1) * kPi / (2 * segments);
@@ -393,6 +440,7 @@ void curved_distance_field() {
     CHECK(layout.rooms.size() == 1 && layout.medial_ridge_samples > 0);
     check_connected_skeleton(layout);
 
+    // Check two angles.
     for (float angle : {20.f, 70.f}) {
         const float a = angle * kPi / 180;
         const Float3 position{15 * std::cos(a), 15 * std::sin(a), 0};
@@ -403,6 +451,7 @@ void curved_distance_field() {
 
     CHECK(!room_path_clear(scene, {15, 0, 0}, {0, 15, 0}, {}));
 
+    // Every medial edge stays inside.
     for (auto edge : layout.medial_edges) {
         CHECK(
             room_path_clear(scene, layout.medial_points[edge[0]], layout.medial_points[edge[1]], {})
@@ -448,6 +497,7 @@ void ceiling_enclosure() {
         quad(source, {-10, -10, 0}, {10, -10, 0}, {10, 10, 0}, {-10, 10, 0});
         quad(source, {-10, -10, 8}, {10, -10, 8}, {10, 10, 8}, {-10, 10, 8});
 
+        // The enclosed case adds walls.
         if (enclosed) {
             quad(source, {-10, -10, 0}, {10, -10, 0}, {10, -10, 8}, {-10, -10, 8});
             quad(source, {-10, 10, 0}, {10, 10, 0}, {10, 10, 8}, {-10, 10, 8});
@@ -482,15 +532,18 @@ void rotated_corridor() {
     quad(source, p(-12, 3, 0), p(12, 3, 0), p(12, 3, 5), p(-12, 3, 5));
     std::vector<EnvironmentFloorSample> floors;
 
+    // A straight row of floors.
     for (int x = -10; x <= 10; ++x) {
         floors.push_back({p(float(x), 0, 0), 4, 1, false, {}});
     }
 
+    // Link each floor to its neighbours.
     for (unsigned a = 0; a < floors.size(); ++a) {
         if (a) {
             floors[a].neighbours.push_back(a - 1);
         }
 
+        // The next one.
         if (a + 1 < floors.size()) {
             floors[a].neighbours.push_back(a + 1);
         }
@@ -528,15 +581,18 @@ void rotated_corridor() {
         > .999f
     );
 
+    // Check each floor is inside the fitted grid.
     for (const auto& floor : floors) {
         auto q = floor.position;
 
+        // Relative to the origin.
         for (unsigned a = 0; a < 3; ++a) {
             q[a] -= fitted_grid.origin[a];
         }
 
         q = fitted_grid.frame.to_local(q);
 
+        // Per axis.
         for (unsigned a = 0; a < 3; ++a) {
             CHECK(
                 q[a] >= -.001f
@@ -548,9 +604,11 @@ void rotated_corridor() {
     // A nearby stacked pipe remains a separate space when no walkable edge connects it.
     auto stacked = floors;
 
+    // Add a second storey.
     for (auto floor : floors) {
         floor.position[2] += 5;
 
+        // Shift its neighbours.
         for (auto& neighbour : floor.neighbours) {
             neighbour += static_cast<unsigned>(floors.size());
         }
@@ -575,12 +633,14 @@ void island_column_budget() {
 
     CHECK(grids.size() > 1);
 
+    // Every grid fits the budget.
     for (const auto& allocation : grids) {
         CHECK(
             allocation.islands == std::vector<unsigned>{0} && allocation.grid.probe_count() <= 64
         );
     }
 
+    // Every height is covered.
     for (float height = 0; height <= 120; height += .5f) {
         CHECK(std::any_of(grids.begin(), grids.end(), [&](const auto& allocation) {
             return probe_boundary_weight(allocation.grid, {0, 0, height}) > 0;
@@ -589,6 +649,7 @@ void island_column_budget() {
 
     bool rejected = false;
 
+    // Too small a budget throws.
     try {
         coverage_probe_grids({}, floors, layout, {1, 1, 1}, 64, 1);
     } catch (const std::runtime_error&) {
@@ -626,19 +687,24 @@ void small_watershed_cleanup() {
         layout.owners = {0, 0, 0, 0, 0, 0, 0, 0, 1, 1};
         layout.clearance.resize(10, 3);
 
+        // A row of ten floors.
         for (unsigned a = 0; a < 10; ++a) {
             floors[a].position = {float(a), 0, 0};
 
+            // Link the previous one.
             if (a) {
                 floors[a].neighbours.push_back(a - 1);
             }
 
+            // Link the next one.
             if (a + 1 < 10) {
                 floors[a].neighbours.push_back(a + 1);
             }
         }
 
+        // Variants 1, 6 and 15 narrow floors 7 and 8.
         if (variant == 1 || variant == 6 || variant == 15) {
+            // Not in variant 6.
             if (variant != 6) {
                 layout.clearance[7] = layout.clearance[8] = variant == 1 ? .2f : 1.6f;
             }
@@ -658,29 +724,36 @@ void small_watershed_cleanup() {
             }
         }
 
+        // Variant 2 gives the last two floors region 1.
         if (variant == 2) {
             floors[8].region = floors[9].region = 1;
         }
 
+        // Variant 3 puts them underwater.
         if (variant == 3) {
             floors[8].underwater = floors[9].underwater = true;
         }
 
+        // Variant 4 cuts floor 7 off from floor 8.
         if (variant == 4) {
             floors[7].neighbours = {6};
             floors[8].neighbours = {9};
         }
 
+        // Variant 5 lifts the last floor.
         if (variant == 5) {
             floors[9].position = {0, 0, 3};
         }
 
+        // Variants 6 and 17 link the ends.
         if (variant == 6 || variant == 17) {
             floors[0].neighbours.push_back(9);
             floors[9].neighbours.push_back(0);
         }
 
+        // Variants 7 to 12 change each floor.
         if (variant >= 7 && variant <= 12) {
+            // Each floor.
             for (unsigned i = 0; i < floors.size(); ++i) {
                 auto& floor = floors[i];
 
@@ -691,37 +764,47 @@ void small_watershed_cleanup() {
                 floor.swimming_surface = i >= 8 && variant != 10;
             }
 
+            // Variant 8 labels the last two floors.
             if (variant == 8) {
                 floors[8].lighting_labels = floors[9].lighting_labels = std::vector<unsigned>{1};
             }
 
+            // Variant 9 sets their water height.
             if (variant == 9) {
                 floors[8].water_height = floors[9].water_height = 12;
             }
 
+            // Variants 11 and up clear the labels of the first eight.
             if (variant >= 11) {
+                // Each floor.
                 for (unsigned i = 0; i < 8; ++i) {
                     floors[i].lighting_labels = std::vector<unsigned>{};
                 }
 
+                // Variant 12 labels the first floor.
                 if (variant == 12) {
                     floors[0].lighting_labels = std::vector<unsigned>{1};
                 }
             }
         }
 
+        // Variants 13 and 14 narrow floors 7 and 8 a little.
         if (variant == 13 || variant == 14) {
             layout.clearance[7] = layout.clearance[8] = .6f;
             layout.clearance[9] = 1.7f;
 
+            // Variant 14 doubles the spacing.
             if (variant == 14) {
+                // Each floor.
                 for (auto& floor : floors) {
                     floor.position[0] *= 2;
                 }
             }
         }
 
+        // Variant 16 doubles the spacing.
         if (variant == 16) {
+            // Each floor.
             for (auto& floor : floors) {
                 floor.position[0] *= 2;
             }
@@ -741,7 +824,9 @@ void small_watershed_cleanup() {
         );
         unsigned count = 0;
 
+        // Count the floors in rooms.
         for (unsigned room = 0; room < layout.rooms.size(); ++room) {
+            // Each floor.
             for (auto a : layout.rooms[room]) {
                 ++count;
                 CHECK(layout.owners[a] == room);
@@ -757,9 +842,11 @@ void small_watershed_cleanup() {
 }
 
 void underwater_edge_receiver_ownership() {
+    // Run five variants.
     for (unsigned variant = 0; variant < 5; ++variant) {
         BakeScene geometry;
 
+        // Variant 2 adds a short floor.
         if (variant == 2) {
             quad(geometry, {-1, -2, 0}, {.4f, -2, 0}, {.4f, 2, 0}, {-1, 2, 0});
             quad(geometry, {1.6f, -2, 0}, {6, -2, 0}, {6, 2, 0}, {1.6f, 2, 0});
@@ -769,6 +856,7 @@ void underwater_edge_receiver_ownership() {
 
         quad(geometry, {-.14f, -2, 0}, {-.14f, 2, 0}, {-.14f, 2, 4}, {-.14f, -2, 4});
 
+        // Variant 1 adds a wall.
         if (variant == 1) {
             quad(geometry, {1, -2, 0}, {1, 2, 0}, {1, 2, 4}, {1, -2, 4});
         }
@@ -780,6 +868,7 @@ void underwater_edge_receiver_ownership() {
         layout.owners = {0, 1, 1, 1, 1};
         layout.clearance = {.14f, 3, 3, 3, 3};
 
+        // Set up each floor.
         for (unsigned a = 0; a < floors.size(); ++a) {
             auto& floor = floors[a];
 
@@ -790,19 +879,23 @@ void underwater_edge_receiver_ownership() {
             floor.lighting_labels = std::vector<unsigned>{0};
             floor.swimming_surface = a == 0;
 
+            // Link the previous one.
             if (a > 1) {
                 floor.neighbours.push_back(a - 1);
             }
 
+            // Link the next one.
             if (a && a + 1 < floors.size()) {
                 floor.neighbours.push_back(a + 1);
             }
         }
 
+        // Variant 3 changes the water height.
         if (variant == 3) {
             floors[0].water_height = 7;
         }
 
+        // Variant 4 makes the first floor dry.
         if (variant == 4) {
             floors[0].underwater = false;
         }
@@ -813,10 +906,12 @@ void underwater_edge_receiver_ownership() {
         merge_small_watershed_regions(floors, layout, &scene, {});
         CHECK(layout.rooms.size() == (variant == 0 ? 1u : 2u));
 
+        // The edges are unchanged.
         for (unsigned a = 0; a < floors.size(); ++a) {
             CHECK(floors[a].neighbours == original[a].neighbours);
         }
 
+        // Variant 0 has no supported path.
         if (variant == 0) {
             CHECK(!room_supported_path_clear(scene, floors[0].position, floors[0].position, {}));
         }
@@ -832,6 +927,7 @@ void steep_underwater_receiver_ownership() {
         quad(geometry, {-.1f, -2, 1}, {.1f, -2, 0}, {.1f, 2, 0}, {-.1f, 2, 1});
         quad(geometry, {.1f, -2, 0}, {6, -2, 0}, {6, 2, 0}, {.1f, 2, 0});
 
+        // Variant 1 adds a wall.
         if (variant == 1) {
             quad(geometry, {1, -2, 0}, {1, 2, 0}, {1, 2, 4}, {1, -2, 4});
         }
@@ -843,6 +939,7 @@ void steep_underwater_receiver_ownership() {
         layout.owners = {0, 1, 1, 1, 1, 2};
         layout.clearance = {.2f, 3, 3, 3, 3, 3};
 
+        // Set up the first five floors.
         for (unsigned a = 0; a < 5; ++a) {
             auto& floor = floors[a];
 
@@ -853,10 +950,12 @@ void steep_underwater_receiver_ownership() {
             floor.lighting_labels = std::vector<unsigned>{0};
             floor.swimming_surface = a == 0;
 
+            // Link the previous one.
             if (a > 1) {
                 floor.neighbours.push_back(a - 1);
             }
 
+            // Link the next one.
             if (a && a + 1 < 5) {
                 floor.neighbours.push_back(a + 1);
             }
@@ -868,6 +967,7 @@ void steep_underwater_receiver_ownership() {
         floors[0].neighbours = {5};
         floors[5].neighbours = {0};
 
+        // Except in variant 2, link floor 1 to floor 5.
         if (variant != 2) {
             floors[1].neighbours.push_back(5);
             floors[5].neighbours.push_back(1);
@@ -880,10 +980,12 @@ void steep_underwater_receiver_ownership() {
         merge_small_watershed_regions(floors, layout, &scene, {});
         CHECK((layout.owners[0] == layout.owners[1]) == (variant == 0));
 
+        // The edges are unchanged.
         for (unsigned a = 0; a < floors.size(); ++a) {
             CHECK(floors[a].neighbours == original[a].neighbours);
         }
 
+        // Variant 0 checks the render scene.
         if (variant == 0) {
             auto render = geometry;
 
@@ -907,8 +1009,11 @@ void open_water_basin_regions() {
 
         layout.rooms.resize(variant == 2 ? 4 : 3);
 
+        // Two rooms.
         for (unsigned room = 0; room < 2; ++room) {
+            // Each X.
             for (int x = 0; x < 5; ++x) {
+                // Each Y.
                 for (int y = -2; y <= 2; ++y) {
                     EnvironmentFloorSample floor;
 
@@ -925,10 +1030,13 @@ void open_water_basin_regions() {
             }
         }
 
+        // Link the floors of each room.
         for (unsigned a = 0; a < 50; ++a) {
+            // Against each floor.
             for (unsigned b = 0; b < 50; ++b) {
                 const auto p = floors[a].position, q = floors[b].position;
 
+                // Adjacent floors in one room.
                 if (layout.owners[a] == layout.owners[b]
                     && std::abs(p[0] - q[0]) + std::abs(p[1] - q[1]) == scale) {
                     floors[a].neighbours.push_back(b);
@@ -940,6 +1048,7 @@ void open_water_basin_regions() {
         floors[27].neighbours.push_back(22);
         layout.clearance[22] = layout.clearance[27] = .5f;
 
+        // Variant 4 links the far corners.
         if (variant == 4) {
             floors[0].neighbours.push_back(49);
             floors[49].neighbours.push_back(0);
@@ -948,8 +1057,11 @@ void open_water_basin_regions() {
 
         std::map<std::pair<int, int>, unsigned> surface;
 
+        // Lay out the surface.
         for (int x = -10; x <= 10; x += 2) {
+            // Each Y.
             for (int y = -4; y <= 4; y += 2) {
+                // Variant 3 leaves a gap at x = 0.
                 if (variant == 3 && x == 0) {
                     continue;
                 }
@@ -970,6 +1082,7 @@ void open_water_basin_regions() {
             }
         }
 
+        // Link two floors to the surface.
         for (auto pair : {std::pair{22u, surface[{-2, 0}]}, std::pair{27u, surface[{2, 0}]}}) {
             floors[pair.first].neighbours.push_back(pair.second);
             floors[pair.second].neighbours.push_back(pair.first);
@@ -990,6 +1103,7 @@ void open_water_basin_regions() {
             == (variant == 0 || variant == 4 || variant == 5)
         );
 
+        // The edges are unchanged.
         for (unsigned a = 0; a < floors.size(); ++a) {
             CHECK(floors[a].neighbours == original[a].neighbours);
         }
@@ -1004,10 +1118,13 @@ void geometric_islands_preserve_lighting_labels() {
     quad(geometry, {-8, 4, 0}, {8, 4, 0}, {8, 4, 5}, {-8, 4, 5});
     Scene scene(geometry);
 
+    // Run three variants.
     for (unsigned variant = 0; variant < 3; ++variant) {
         std::vector<EnvironmentFloorSample> floors;
 
+        // Lay out the floors.
         for (int x = -7; x <= 7; ++x) {
+            // Each Y.
             for (int y = -3; y <= 3; ++y) {
                 EnvironmentFloorSample sample;
 
@@ -1019,10 +1136,13 @@ void geometric_islands_preserve_lighting_labels() {
             }
         }
 
+        // Link the floors.
         for (unsigned a = 0; a < floors.size(); ++a) {
+            // Against each floor.
             for (unsigned b = 0; b < floors.size(); ++b) {
                 const auto d = add(floors[a].position, mul(floors[b].position, -1));
 
+                // Adjacent floors, and in variant 2 only within a region.
                 if (std::abs(d[0]) + std::abs(d[1]) == 1
                     && (variant != 2 || floors[a].region == floors[b].region)) {
                     floors[a].neighbours.push_back(b);
@@ -1034,6 +1154,7 @@ void geometric_islands_preserve_lighting_labels() {
 
         CHECK(layout.rooms.size() == (variant == 0 ? 1u : 2u));
 
+        // Check each floor.
         for (const auto& floor : floors) {
             CHECK(
                 floor.lighting_labels
@@ -1048,7 +1169,9 @@ void pitched_island_grids() {
     std::vector<EnvironmentFloorSample> floors;
     RoomLayout layout;
 
+    // Lay out the floors.
     for (unsigned x = 0; x < 20; ++x) {
+        // Each Y.
         for (unsigned y = 0; y < 3; ++y) {
             EnvironmentFloorSample floor;
 
@@ -1064,6 +1187,7 @@ void pitched_island_grids() {
     CHECK(!grids.empty());
     CHECK(grids.size() == 1 && grids.front().grid.probe_count() < 800);
 
+    // Every grid is pitched.
     for (const auto& allocation : grids) {
         CHECK(std::abs(allocation.grid.frame.axis[1]) > .3f);
         CHECK(std::abs(allocation.grid.frame.pitch[1]) > .15f);
@@ -1074,7 +1198,9 @@ void pitched_island_grids() {
         CHECK(std::abs(back[0] - 3) < .001f && std::abs(back[2] - 5) < .001f);
     }
 
+    // Check each floor's column.
     for (unsigned i = 0; i < floors.size(); ++i) {
+        // In quarter-unit steps.
         for (float z = layout.height_bounds[i][0]; z <= layout.height_bounds[i][1]; z += .25f) {
             auto p = floors[i].position;
 
@@ -1087,9 +1213,11 @@ void pitched_island_grids() {
 
     const Float3 translation{1000.125f, -500.375f, 37.25f};
 
+    // Move each floor.
     for (unsigned i = 0; i < floors.size(); ++i) {
         floors[i].position = add(floors[i].position, translation);
 
+        // And its height bounds.
         for (auto& height : layout.height_bounds[i]) {
             height += translation[2];
         }

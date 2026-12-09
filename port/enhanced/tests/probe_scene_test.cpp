@@ -1,4 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 the OpenRAC contributors
+//
+// Tests the probe scene: the bake reports, profiles and grid bounds.
+
 #include <cfenv>
 #include <chrono>
 #include <cmath>
@@ -85,6 +89,7 @@ void test_lattice_grid_bounds() {
           std::array<float, 6>{0, 0, 0, std::numeric_limits<float>::infinity(), 4, 4}}) {
         bool rejected = false;
 
+        // A bad grid must throw.
         try {
             [[maybe_unused]] const auto rejected_grid =
                 lattice_probe_grid(scene, cells, spacing, 6);
@@ -148,6 +153,7 @@ int main() {
         CHECK(lava.scene.triangles.size() == exported.scene.triangles.size() + 1);
         CHECK(lava.scene_hash != exported.scene_hash);
 
+        // Each layer keeps its instances.
         for (unsigned layer = 0; layer < scene::kLayerCount; ++layer) {
             CHECK(liquid.instances[layer].size() == level.instances[layer].size());
         }
@@ -213,6 +219,7 @@ int main() {
         prop.bake_static = true;
         prop.tint = {.5f, 1, 1, 1};
 
+        // Make every vertex white.
         for (auto& v : props.vertices) {
             std::fill(std::begin(v.colour), std::end(v.colour), 1.0f);
         }
@@ -273,7 +280,9 @@ int main() {
         );
         sky_level.sky_panorama = renderer::Rgba8Image(512, 256);
 
+        // Fill the panorama.
         for (int y = 0; y < 256; ++y) {
+            // Each column.
             for (int x = 0; x < 512; ++x) {
                 sky_level.sky_panorama
                     .set_texel(x, y, (x % 2 == 0 && y % 2 == 0) ? 0xffffffffu : 0xff000000u);
@@ -283,6 +292,7 @@ int main() {
         sky_export = export_probe_scene(sky_level, 0, {.1f, .1f, .1f});
         CHECK(sky_export.scene.sky_width == 256 && sky_export.scene.sky_height == 128);
 
+        // Every sky texel is a quarter.
         for (const auto& pixel : sky_export.scene.sky_radiance) {
             CHECK(std::abs(pixel[0] - .25f) < .00001f);
         }
@@ -300,6 +310,7 @@ int main() {
           Float3{100, -50, 4},
           Float3{std::numeric_limits<float>::quiet_NaN(), 0, 0},
           Float3{0, std::numeric_limits<float>::infinity(), 0}}) {
+        // Set every normal.
         for (auto& vertex : level.vertices) {
             std::copy(normal.begin(), normal.end(), vertex.normal);
         }
@@ -309,6 +320,7 @@ int main() {
         CHECK(changed.scene_hash == exported.scene_hash);
         CHECK(changed.scene.triangles.size() == exported.scene.triangles.size());
 
+        // Check each triangle.
         for (std::size_t i = 0; i < changed.scene.triangles.size(); ++i) {
             const auto& actual = changed.scene.triangles[i];
             const auto& expected = exported.scene.triangles[i];
@@ -353,6 +365,7 @@ int main() {
         == fine_local.max_distance
     );  // far-away scene bounds cannot inflate wall moments
 
+    // Each axis.
     for (unsigned axis = 0; axis < 3; ++axis) {
         CHECK(grid.origin[axis] < exported.bounds_min[axis]);
         CHECK(
@@ -388,6 +401,7 @@ int main() {
     level.materials[0].blend = true;
     bool rejected = false;
 
+    // A bad export must throw.
     try {
         export_probe_scene(level, 0, {0.1f, 0.1f, 0.1f});
     } catch (const std::runtime_error&) {
@@ -412,6 +426,7 @@ int main() {
     const auto root = std::filesystem::temp_directory_path()
                       / ("openrac_probe_activation_" + std::to_string(unique));
 
+    // Stop when the directory exists.
     if (!std::filesystem::create_directory(root)) {
         throw std::runtime_error("test directory already exists");
     }
@@ -548,6 +563,7 @@ int main() {
     std::filesystem::remove(mod / "probe-bake.json");
     std::filesystem::remove(mod);
 
+    // Each bad profile.
     for (const auto* invalid :
          {R"({"version":2})",
           R"({"version":1,"sky_intensitty":1})",
@@ -574,6 +590,7 @@ int main() {
         profile_source(invalid);
         bool denied = false;
 
+        // A bad profile must throw.
         try {
             load_level_bake_profile(root);
         } catch (const std::runtime_error&) {
@@ -622,6 +639,7 @@ int main() {
     {
         const auto profile = root / "directional-lighting.json";
 
+        // Both fill light states.
         for (const auto state : {"true", "false"}) {
             std::ofstream(profile) << "{\"version\":1,\"fill_light\":" << state << '}';
             CHECK(probe_activation_hash(level, 0, expected.environment) == volume.grid.scene_hash);
@@ -646,6 +664,7 @@ int main() {
     auto refuses = [&](const ProbeActivation& wanted) {
         bool denied = false;
 
+        // Loading must throw.
         try {
             load_level_probes(asset, level, wanted);
         } catch (const std::runtime_error&) {
@@ -700,6 +719,7 @@ int main() {
         }
         bool denied = false;
 
+        // Loading must throw.
         try {
             session.load(asset);
         } catch (const std::runtime_error&) {

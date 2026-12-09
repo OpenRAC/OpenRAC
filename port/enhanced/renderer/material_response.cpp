@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // material_runtime.h's typed conversion, shared by runtime and material fixtures.
+
 #include "enhanced/renderer/material_runtime.h"
 
 namespace openrac::enhanced {
@@ -41,6 +42,7 @@ ReflectionMaterialSettings reflection_response(
     result = reflection_material_for(source.identity.material_name, source.identity.class_id);
     const auto family = materials::text_value(properties, "shading");
 
+    // Water and glass take their own reflection defaults.
     if (family == "water" || source.identity.material_name == "@water") {
         result = default_reflection_material(ReflectionSurface::Water);
     } else if (family == "glass" || materials::text_value(properties, "type") == "glass-lit") {
@@ -79,6 +81,7 @@ MaterialResponse material_response(
     result.glass_surface = type == "glass-lit";
     result.wet_fur = type == "lit-wet-fur";
 
+    // An original material keeps the retail look in every channel.
     if (result.original) {
         result.fallback_channels = 4;
         result.family_override = true;
@@ -92,10 +95,12 @@ MaterialResponse material_response(
     constexpr int kDiffuse = 1;
     constexpr int kEmission = 2;
 
+    // A diffuse scale marks the diffuse channel as overridden.
     if (properties.contains("surface.diffuse_scale")) {
         result.fallback_channels |= kDiffuse;
     }
 
+    // Any emission field marks the emission channel as overridden.
     if (properties.contains("emission.runtime_intensity") || properties.contains("emission.texture")
         || properties.contains("emission.contrast") || properties.contains("emission.vertex_colour")
         || properties.contains("emission.use_base_texture")) {
@@ -127,6 +132,7 @@ MaterialResponse material_response(
 
     result.fur_override = fur != properties.end() && fur->first.starts_with("fur.");
 
+    // A typed material decides the fur itself; only fur types keep it on.
     if (!type.empty()) {
         result.fur_override = true;
         result.fur.enabled &= type == "lit-fur" || type == "lit-wet-fur";

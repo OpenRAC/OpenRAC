@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Coverage diagnostics and descriptions shared by offline bake commands.
+
 #include "enhanced/tools/baker/output/report.h"
 
 #include <algorithm>
@@ -26,6 +27,7 @@ namespace {
 void write_emission_regions(std::ostream& output, std::span<const SurfaceEmissionRegion> regions) {
     output << '[';
 
+    // Write each region.
     for (std::size_t n = 0; n < regions.size(); ++n) {
         // Separate records without a trailing comma.
         if (n != 0) {
@@ -47,6 +49,7 @@ void write_emission_regions(std::ostream& output, std::span<const SurfaceEmissio
 std::string probe_header_bytes(const std::filesystem::path& path) {
     auto bytes = read_bake_asset(path, kMaxProbeAssetBytes);
 
+    // A compressed asset is unpacked first.
     if (is_lz4_bake_asset(bytes)) {
         bytes = decompress_bake_asset(bytes, kMaxProbeAssetBytes);
     }
@@ -58,6 +61,7 @@ std::string probe_header_bytes(const std::filesystem::path& path) {
 
     result.reserve(count * 2);
 
+    // Two hex digits per byte.
     for (const auto byte : std::span(bytes).first(count)) {
         result += hex[byte >> 4];
         result += hex[byte & 15];
@@ -95,16 +99,20 @@ std::string describe_level_bake_profile(const LevelBakeProfile& profile) {
            << ",\"rays\":" << settings.rays_per_probe;
     output << ",\"adaptive_rays\":" << (settings.adaptive_rays ? "true" : "false");
 
+    // LZ4 storage is reported when the build has it.
     if (bake_lz4_available()) {
         output << ",\"asset_storage\":\"lz4-v1\"";
     }
 
+    // Reflections are reported when they are on.
     if (profile.environment.enabled) {
         output << ",\"reflections\":true";
 
+        // Report the global probe.
         if (const auto& probe = profile.environment.global_probe) {
             output << ",\"global_reflection_probe\":{";
 
+            // Its origin, when set.
             if (const auto& origin = probe->origin) {
                 output << "\"origin\":[" << (*origin)[0] << ',' << (*origin)[1] << ','
                        << (*origin)[2] << ']';
@@ -113,14 +121,17 @@ std::string describe_level_bake_profile(const LevelBakeProfile& profile) {
             output << '}';
         }
 
+        // Report the authored volumes.
         if (const auto& volumes = profile.environment.authored_volumes; !volumes.empty()) {
             output << ",\"authored_reflection_volumes\":[";
 
+            // Each volume.
             for (unsigned i = 0; i < volumes.size(); ++i) {
                 const auto& volume = volumes[i];
 
                 output << (i ? ",{" : "{");
 
+                // A whole-level volume or a box.
                 if (volume.level_bounds) {
                     output << "\"bounds\":\"level\"";
                 } else {
@@ -129,6 +140,7 @@ std::string describe_level_bake_profile(const LevelBakeProfile& profile) {
                            << ',' << volume.maximum[1] << ',' << volume.maximum[2] << ']';
                 }
 
+                // Its origin, when set.
                 if (const auto& origin = volume.origin) {
                     output << ",\"origin\":[" << (*origin)[0] << ',' << (*origin)[1] << ','
                            << (*origin)[2] << ']';
@@ -169,11 +181,14 @@ std::string describe_level_bake_profile(const LevelBakeProfile& profile) {
            << ",\"player_height\":" << traversal.player_height
            << ",\"minimum_swim_depth\":" << traversal.minimum_swim_depth << '}';
 
+    // Report the playable areas.
     if (!profile.playable_areas.empty()) {
         output << ",\"playable_areas\":[";
         bool first = true;
 
+        // Each area.
         for (const auto& area : profile.playable_areas) {
+            // Separate the records.
             if (!first) {
                 output << ',';
             }
@@ -204,6 +219,7 @@ void report_terrain_coverage(
     const profiling::Zone trace("Report terrain probe coverage");
     auto unclassified = volume;
 
+    // A copy with every probe valid, to count what the validity mask drops.
     for (auto& probe : unclassified.probes) {
         probe.valid = true;
     }
@@ -213,6 +229,7 @@ void report_terrain_coverage(
     std::size_t coarse_covered = 0, combined_covered = 0, compared = 0;
     double difference_squared = 0, reference_squared = 0;
 
+    // Sample the centre of every terrain triangle.
     for (const auto& instance : level.instances[static_cast<std::size_t>(scene::Layer::Terrain)]) {
         const auto& m = instance.matrix;
         const Float3 a{m[0], m[1], m[2]}, b{m[4], m[5], m[6]}, c{m[8], m[9], m[10]};
@@ -221,11 +238,14 @@ void report_terrain_coverage(
                    cc = renderer::cross(a, b);
         const float determinant = renderer::dot(a, ca);
 
+        // Each primitive of the instance.
         for (const auto& primitive : level.models.at(instance.model).primitives) {
+            // Each triangle.
             for (std::size_t i = 0; i + 2 < primitive.index_count; i += 3) {
                 Float3 position{}, normal{};
                 std::array<Float3, 3> points;
 
+                // Its corners.
                 for (unsigned k = 0; k < 3; ++k) {
                     const auto& vertex =
                         level.vertices.at(level.indices.at(primitive.first_index + i + k));
@@ -234,9 +254,11 @@ void report_terrain_coverage(
                         {vertex.position[0], vertex.position[1], vertex.position[2]}
                     );
 
+                    // Sum the centre and the normal per axis.
                     for (unsigned axis = 0; axis < 3; ++axis) {
                         position[axis] += points[k][axis] / 3;
 
+                        // A singular matrix keeps the geometric normal.
                         if (std::abs(determinant) > 1e-12f) {
                             normal[axis] +=
                                 (ca[axis] * vertex.normal[0] + cb[axis] * vertex.normal[1]
@@ -259,17 +281,20 @@ void report_terrain_coverage(
                     }
                 );
 
+                // With a coarse grid only terrain inside the dense grid counts.
                 if (coarse) {
                     bool inside = true;
 
                     Float3 relative{};
 
+                    // The point relative to the grid's origin.
                     for (unsigned axis = 0; axis < 3; ++axis) {
                         relative[axis] = position[axis] - volume.grid.origin[axis];
                     }
 
                     relative = volume.grid.frame.to_local(relative);
 
+                    // Inside on every axis, within the grid's cells.
                     for (unsigned axis = 0; axis < 3; ++axis) {
                         const float coordinate = relative[axis] / volume.grid.spacing[axis];
 
@@ -278,6 +303,7 @@ void report_terrain_coverage(
                             && coordinate <= static_cast<float>(volume.grid.dimensions[axis] - 1);
                     }
 
+                    // Terrain outside the dense grid is skipped.
                     if (!inside) {
                         continue;
                     }
@@ -285,6 +311,7 @@ void report_terrain_coverage(
 
                 opposed += renderer::dot(normal, geometric) < 0;
 
+                // A missing normal uses the geometric one.
                 if (renderer::dot(normal, normal) < 1e-12f) {
                     normal = geometric;
                 }
@@ -292,12 +319,14 @@ void report_terrain_coverage(
                 ++total;
                 const bool valid = sample_probes(volume, position, normal).has_value();
 
+                // Count points that only the validity mask drops.
                 if (!valid && sample_probes(unclassified, position, normal)) {
                     ++classification_fallbacks;
                 }
 
                 covered += valid;
 
+                // Compare the dense and coarse results.
                 if (coarse) {
                     const auto base = sample_probes(*coarse, position, normal);
                     const auto combined = sample_probe_volumes(*coarse, &volume, position, normal);
@@ -305,9 +334,11 @@ void report_terrain_coverage(
                     coarse_covered += base.has_value();
                     combined_covered += combined.has_value();
 
+                    // Both must sample.
                     if (base && combined) {
                         ++compared;
 
+                        // Sum the difference per channel.
                         for (unsigned channel = 0; channel < 3; ++channel) {
                             const double delta =
                                 combined->irradiance[channel] - base->irradiance[channel];
@@ -318,6 +349,7 @@ void report_terrain_coverage(
                     }
                 }
 
+                // Upright terrain is counted apart.
                 if (normal[2] > 0.5f * std::sqrt(renderer::dot(normal, normal))) {
                     ++upright;
                     upright_covered += valid;
@@ -334,6 +366,7 @@ void report_terrain_coverage(
     output << "Fallbacks attributable to probe classification " << classification_fallbacks
            << "; diagnostic only, invalid probes remain disabled\n";
 
+    // With a coarse grid the comparison is reported too.
     if (coarse) {
         output << "Within dense nominal bounds: " << total << " terrain centres; sparse covered "
                << coarse_covered << "; dense covered " << covered << "; combined covered "
@@ -348,16 +381,19 @@ void write_bake_file(const fs::path& path, std::span<const std::uint8_t> bytes) 
 
     const fs::path temporary = path.string() + ".tmp";
 
+    // A bake never writes over an earlier one.
     if (fs::exists(path) || fs::exists(temporary)) {
         throw std::runtime_error("output or temporary file already exists");
     }
 
+    // Make the output's folder.
     if (!path.parent_path().empty()) {
         fs::create_directories(path.parent_path());
     }
 
     std::ofstream file(temporary, std::ios::binary);
 
+    // A failed write is an error.
     if (!file
         || !file.write(
             reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size())
@@ -367,6 +403,7 @@ void write_bake_file(const fs::path& path, std::span<const std::uint8_t> bytes) 
 
     file.close();
 
+    // A failed close is an error.
     if (!file) {
         throw std::runtime_error("cannot close probe output");
     }
@@ -469,6 +506,7 @@ void write_material_report(std::ostream& report, const scene::LevelData& level) 
     for (std::size_t i = 0; i < level.materials.size(); ++i) {
         const auto& material = level.materials[i];
 
+        // Only emitting materials are listed.
         if (*std::max_element(material.emission.begin(), material.emission.end()) <= 0) {
             continue;
         }
@@ -478,6 +516,7 @@ void write_material_report(std::ostream& report, const scene::LevelData& level) 
                << material.emission_vertex_colour << " contrast " << material.emission_contrast
                << " diffuse_scale " << material.diffuse_scale << " texture ";
 
+        // The emission texture, when there is one.
         if (material.emission_image >= 0) {
             report << std::quoted(
                 level.image_paths.at(static_cast<std::size_t>(material.emission_image))

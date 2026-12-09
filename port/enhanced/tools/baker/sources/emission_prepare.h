@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Explicit emission profile preparation shared by automatic bakes and standalone diagnostics.
+
 #pragma once
 #include <filesystem>
 

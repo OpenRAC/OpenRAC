@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
+// Tests the atmosphere: its settings, the fog panorama, and its GPU pass.
+
 #include <array>
 #include <bit>
 #include <chrono>
@@ -32,6 +35,7 @@ namespace {
 PFN_glGetIntegerv actual_get_integer = nullptr;
 
 void OPENRAC_GLAPI small_texel_buffer_limit(GLenum name, GLint* value) {
+    // Report a small texel buffer limit.
     if (name == GL_MAX_TEXTURE_BUFFER_SIZE) {
         *value = 8192;
     } else {
@@ -49,6 +53,7 @@ int main(int argc, char** argv) {
     }
     const bool profile = argc > 1 && std::string_view(argv[1]) == "--profile";
 
+    // Stop when the profiler does not connect.
     if (profile && !profiling::wait_for_connection(std::chrono::seconds(15))) {
         return 1;
     }
@@ -83,11 +88,13 @@ int main(int argc, char** argv) {
     test::GlContext context;
     std::string error;
 
+    // Report a failed context.
     if (!context.open(error)) {
         std::fprintf(stderr, "%s\n", error.c_str());
         return test::kSkip;
     }
 
+    // Without Vulkan enhanced rendering, check the plain path.
     if (!is_vulkan() || !enhanced_rendering_available()) {
         const std::string original = "#version 410 core\nvoid main(){}";
 
@@ -123,6 +130,7 @@ void main(){
     result=vec4(float(bits&255u),float((bits>>8)&255u),float((bits>>16)&255u),float(bits>>24))/255.;
 })");
 
+    // Report a failed build.
     if (!read.build("atmosphere readback", renderer::shaders::gtao_vert, fragment, error)) {
         std::fprintf(stderr, "%s\n", error.c_str());
         CHECK(false);
@@ -146,6 +154,7 @@ void main(){
         glUniform1i(read.uniform("test_sky"), sky);
         glBindVertexArray(vao);
 
+        // Read each channel.
         for (int c = 0; c < 4; ++c) {
             glUniform1i(read.uniform("test_channel"), c);
             openrac::test::graph_draw(glDrawArrays, GL_TRIANGLES, 0, 3);
@@ -200,12 +209,14 @@ void main(){
     glGetIntegerv = actual_get_integer;
     CHECK(sample(37.f, 2)[0] != .2f);
 
+    // Check each depth.
     for (float depth : {0.f, .01f, 3.3f, 37.f, 80.f}) {
         const auto actual = sample(depth, false);
         const float expected = 1 - depth / 100;
 
         CHECK(std::abs(actual[3] - expected) < .012f);
 
+        // Each channel.
         for (int c = 0; c < 3; ++c) {
             CHECK(std::abs(actual[c] - colour[c] * (1 - actual[3])) < 2e-5f);
         }
@@ -228,6 +239,7 @@ void main(){
     panorama.pixels = {255, 0, 0, 255, 255, 0, 0, 255, 0, 0, 255, 255, 0, 0, 255, 255};
     atmosphere.load(panorama);
 
+    // Both directions.
     for (int sign : {1, -1}) {
         input.camera.view = renderer::look_along({0, 0, 0}, {float(sign), 0, 0}, {0, 0, 1});
         atmosphere.prepare(scene, input, target, colour, fog, true);
@@ -252,6 +264,7 @@ void main(){
     // A single blue texel reaches the next row and wraps across the longitude seam.
     renderer::Rgba8Image point_sky(64, 32);
 
+    // Fill the sky.
     for (std::size_t at = 0; at < point_sky.pixels.size(); at += 4) {
         point_sky.pixels[at] = 128;
     }
@@ -286,6 +299,7 @@ void main(){
     enhanced::set_atmosphere_settings(options);
     atmosphere.prepare(scene, input, target, colour, fog, true);
 
+    // Check each depth.
     for (float depth : {.001f, 1.2f, 17.3f, 59.f}) {
         const auto combined = sample(depth, false), local = sample(depth, true);
         const float expected = std::exp(-.02f * depth);
@@ -293,6 +307,7 @@ void main(){
         CHECK(std::abs(local[3] - expected) < 2e-5f);
         CHECK(std::abs(combined[3] - (1 - depth / 100) * expected) < .012f);
 
+        // Each channel.
         for (int c = 0; c < 3; ++c) {
             CHECK(std::abs(combined[c] - colour[c] * (1 - combined[3])) < 3e-5f);
         }
@@ -303,6 +318,7 @@ void main(){
     atmosphere.prepare(scene, input, target, colour, fog, true);
     const float decay = options.depth_falloff / options.distance;
 
+    // Check each depth.
     for (float depth : {1.2f, 37.f, 80.f}) {
         const auto combined = sample(depth, false), height_fog = sample(depth, true);
         const float optical_depth = options.height_density * (1 - std::exp(-decay * depth)) / decay;
@@ -326,6 +342,7 @@ void main(){
     atmosphere.draw_sky(target);
     const auto sky_pixels = frame.read_rgba();
 
+    // Each channel.
     for (int c = 0; c < 3; ++c) {
         const float expected = colour[c] + (.8f - colour[c]) * std::exp(-2.f);
 
@@ -338,6 +355,7 @@ void main(){
     CHECK(sky_pixels[(32 * 64 + 32) * 4 + 3] == 153);
     const auto endpoint = sample(options.distance, 1), sky_endpoint = sample(options.distance, 3);
 
+    // Each channel.
     for (int c = 0; c < 4; ++c) {
         CHECK(std::abs(endpoint[c] - sky_endpoint[c]) < 2e-6f);
     }
@@ -356,6 +374,7 @@ void main(){
     const auto lit = sample(60, false);
     double light_integral = 0;
 
+    // Integrate the light along the ray.
     for (int i = 0; i < 20000; ++i) {
         const double distance = (i + .5) * 60. / 20000;
         const double attenuation = std::max(0., 1. - std::abs(distance - 40.) / 10.);
@@ -363,6 +382,7 @@ void main(){
         light_integral += .02 * std::exp(-.02 * distance) * attenuation * 60. / 20000;
     }
 
+    // Each channel.
     for (int c = 0; c < 3; ++c) {
         const double expected = colour[c] * (1. - std::exp(-1.2) + light_integral);
 
@@ -379,6 +399,7 @@ void main(){
     atmosphere.prepare(scene, input, target, colour, fog, true);
     const auto culled = sample(60, false);
 
+    // Each channel.
     for (int c = 0; c < 4; ++c) {
         CHECK(std::abs(lit[c] - culled[c]) < 1e-6f);
     }
@@ -455,6 +476,7 @@ void main(){
         input.volumetric_quality = quality;
         atmosphere.prepare(scene, input, target, colour, fog, true);
 
+        // Off quality leaves the colour.
         if (quality == renderer::VolumetricQuality::Off) {
             CHECK(std::abs(sample(17.3f, 2)[0] - .2f) < 1e-6f);
         } else {
@@ -475,6 +497,7 @@ void main(){
     );
     const bool effect_ready = effects.init(state, error);
 
+    // Report a failed effect.
     if (!effect_ready) {
         std::fprintf(stderr, "%s\n", error.c_str());
     }
@@ -498,6 +521,7 @@ void main(){
         enhanced::set_atmosphere_settings(options);
         std::array<float, 64> points{};
 
+        // Set the lights.
         for (int i = 0; i < 8; ++i) {
             points[i * 8] = .3f;
             points[i * 8 + 1] = .2f;
@@ -557,9 +581,11 @@ void main(){
         };
         const std::array names{"atmosphere benchmark medium", "atmosphere benchmark high"};
 
+        // Each quality.
         for (std::size_t tier = 0; tier < qualities.size(); ++tier) {
             input.volumetric_quality = qualities[tier];
 
+            // Run 600 iterations.
             for (int iteration = 0; iteration < 600; ++iteration) {
                 {
                     const stats::Scope scope(names[tier], stats::kGpu);

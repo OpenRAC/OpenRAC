@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Dyadic longest-edge rest-mesh templates, preserving art layers and first-use shape order.
+
 #include <algorithm>
 #include <cmath>
 #include <fstream>

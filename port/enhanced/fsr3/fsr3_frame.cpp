@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Fsr3 frame resolve: velocities, particle reactivity, SDK dispatch and displayed-pose history.
+
 #include <array>
 #include <cmath>
 #include <stdexcept>
@@ -127,6 +128,7 @@ void Fsr3::State::draw_camera_motion(const renderer::RenderTarget& world_target)
     glBindTexture(GL_TEXTURE_2D, world_target.depth_texture);
     const std::array inputs{world_target.depth_texture};
 
+    // The camera motion pass runs unless the blur-only path skips its inputs.
     if (!plain || !renderer::render_opt::enabled(renderer::render_opt::Opt::BlurOnlySkipInputs)) {
         glBindFramebuffer(GL_FRAMEBUFFER, depth.framebuffer());
         fsr3_detail::let_go_colour();
@@ -264,6 +266,7 @@ bool Fsr3::State::upscale(
     const bool resolved = [&] {
         const stats::Scope upscaler("FSR upscaler", stats::kGpu);
 
+        // Without reconstruction the world is copied to the output as it is.
         if (plain) {
             fsr3_detail::blit_pass(
                 "temporal plain presentation",
@@ -329,6 +332,7 @@ bool Fsr3::State::resolve_images(
 
     draw_motion(world_target);
 
+    // The reactive mask is only for reconstruction.
     if (!plain) {
         draw_reactive(world_target, world_colour);
     }

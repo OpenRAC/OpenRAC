@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Declares GTAO's image and exact buffer-range dependencies; callbacks retain the existing shader dispatches.
+
 #include <utility>
 
 #include "common/log.h"
@@ -65,6 +66,7 @@ Result<Inputs> import_inputs(vkgl::GraphExecution& execution, const Resources& n
     if (names.normals) {
         const auto normals = execution.import_image("prepass normals", names.normals);
 
+        // The prepass normals must import.
         if (!normals) {
             return unexpected(normals.error());
         }
@@ -78,6 +80,7 @@ Result<Inputs> import_inputs(vkgl::GraphExecution& execution, const Resources& n
             "GTAO depth hierarchy", names.hierarchy, vkgl::InitialContents::Discard
         );
 
+        // The depth hierarchy must import.
         if (!hierarchy) {
             return unexpected(hierarchy.error());
         }
@@ -94,6 +97,7 @@ Result<Inputs> import_inputs(vkgl::GraphExecution& execution, const Resources& n
             names.blend ? vkgl::InitialContents::Preserve : vkgl::InitialContents::Discard
         );
 
+        // The AO output must import.
         if (!output) {
             return unexpected(output.error());
         }
@@ -188,6 +192,7 @@ void declare_ao(
 
     append_reads(boundary, inputs, kShaders);
 
+    // The images carry on from the pass before.
     for (auto& image : boundary.images) {
         image.continuation = true;
     }
@@ -222,6 +227,7 @@ bool Gtao::execute_graph(
     };
     const auto imported = import_inputs(execution, names);
 
+    // A failed import skips GTAO this frame.
     if (!imported) {
         log::error("GTAO graph: {}", imported.error().message);
         return false;

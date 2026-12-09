@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Fixed asset names after verified output and source checks.
+
 #include "enhanced/tools/baker/output/batch_registration.h"
 
 #include <format>
@@ -79,11 +80,13 @@ void register_outputs(
         text += ",\"density_report\":\"probe-density-report.json\"";
     }
 
+    // Coverage hints register their report.
     if (!plan["coverage_hints"].items().empty()) {
         require_asset(options.output_directory / kGiHintReportName);
         text += ",\"gi_hint_report\":" + coordinator_string(kGiHintReportName);
     }
 
+    // A written structure report is registered.
     if (std::filesystem::is_regular_file(options.output_directory / kStructurePlacementReport)) {
         text += ",\"structure_placement\":" + coordinator_string(kStructurePlacementReport);
     }

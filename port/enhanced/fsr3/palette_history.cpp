@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
+// The palette history (palette_history.h): the upload of the previous frame's joint matrices.
+
 #include "enhanced/fsr3/palette_history.h"
 
 #include <algorithm>
@@ -16,6 +19,7 @@ PaletteHistory::~PaletteHistory() {
 }
 
 void PaletteHistory::release() {
+    // The texture exists only after the first update.
     if (m_texture) {
         glDeleteTextures(1, &m_texture);
     }
@@ -37,6 +41,7 @@ void PaletteHistory::update(std::span<const renderer::Mat4> palette) {
         && (palette.empty()
             || std::memcmp(palette.data(), m_data.data(), palette.size_bytes()) == 0);
 
+    // The texture is made on first use.
     if (!m_texture) {
         glGenTextures(1, &m_texture);
     }
@@ -44,7 +49,9 @@ void PaletteHistory::update(std::span<const renderer::Mat4> palette) {
     glActiveTexture(GL_TEXTURE0 + 2);
     glBindTexture(GL_TEXTURE_2D, m_texture);
 
+    // An unchanged palette keeps the texture as it is.
     if (!unchanged) {
+        // With reuse, the copy keeps its allocation and pads the last row with zero matrices.
         if (reuse) {
             m_data.resize(rows * kMatricesPerRow);
             std::copy(palette.begin(), palette.end(), m_data.begin());

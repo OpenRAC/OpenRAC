@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
 // High overlap is useful only when a replacement preserves meaningful receiver coverage.
+
 #include <limits>
 
 #include "enhanced/lighting/bake_math.h"
@@ -36,7 +38,9 @@ void loss_policy() {
     std::vector<EnvironmentFloor> floors(1000);
     std::vector<EnvironmentCoverageReceiver> receivers(3000);
 
+    // Set up each receiver.
     for (unsigned f = 0; f < floors.size(); ++f) {
+        // At each height.
         for (unsigned h = 0; h < 3; ++h) {
             auto& r = receivers[f * 3 + h];
 
@@ -78,6 +82,7 @@ void loss_policy() {
     receivers[3].position[0] = 4;
     std::vector<unsigned> many;
 
+    // Seventeen receivers.
     for (unsigned i = 0; i < 17; ++i) {
         many.push_back(i * 3);
     }
@@ -124,8 +129,11 @@ struct Fixture {
         floor({-.5f, 0, 0});
         floor({.5f, 0, 0});
 
+        // A floor grid.
         for (int y = -9; y <= 9; ++y) {
+            // Each X.
             for (int x = -9; x <= 9; ++x) {
+                // The centre is the obstacle.
                 if (x == 0 && y == 0) {
                     continue;  // Receivers cannot be inside the obstacle.
                 }
@@ -145,7 +153,9 @@ struct Fixture {
         report.owners = {0, 0};
         report.lighting_spaces = 1;
 
+        // Add each receiver.
         for (unsigned f = 0; f < floors.size(); ++f) {
+            // At each height.
             for (unsigned h = 0; h < 3; ++h) {
                 EnvironmentCoverageReceiver r;
 
@@ -153,7 +163,9 @@ struct Fixture {
                 r.position[2] += kEnvironmentReceiverHeights[h];
                 r.height = h;
 
+                // Add each supported capture.
                 for (unsigned p = 0; p < probes.size(); ++p) {
+                    // Only supported ones.
                     if (environment_receiver_supported(
                             probes[p], floors[origins[p]], floors[f], r.position
                         )) {
@@ -175,6 +187,7 @@ void test_close_fragments_share_one_capture() {
 
     fixture.rooms = {{}, {}};
 
+    // Set up each floor.
     for (unsigned i = 0; i < fixture.floors.size(); ++i) {
         auto& floor = fixture.floors[i];
 
@@ -192,6 +205,7 @@ void test_close_fragments_share_one_capture() {
     report.lighting_spaces = 2;
     report.spaces.resize(2);
 
+    // Size each space.
     for (unsigned room = 0; room < fixture.rooms.size(); ++room) {
         report.spaces[room].cells = static_cast<unsigned>(fixture.rooms[room].size());
         report.spaces[room].neighbours = {1 - room};
@@ -205,6 +219,7 @@ void test_close_fragments_share_one_capture() {
     CHECK(report.spaces.size() == 1 && report.spaces[0].cells == fixture.floors.size());
     CHECK(report.spaces[0].neighbours.empty() && report.owners == std::vector<unsigned>{0});
 
+    // Every receiver uses the one capture.
     for (const auto& receiver : report.receivers) {
         CHECK(receiver.probes == std::vector<unsigned>{0});
     }
@@ -216,6 +231,7 @@ void test_close_fragments_keep_wall_separation() {
 
     fixture.rooms = {{}, {}};
 
+    // Set up each floor.
     for (unsigned i = 0; i < fixture.floors.size(); ++i) {
         auto& floor = fixture.floors[i];
 
@@ -263,6 +279,7 @@ void test_nearest_spacing_pair_is_repaired_first() {
     );
     CHECK(!report.probe_merges.empty());
 
+    // The nearest pair merges first.
     if (!report.probe_merges.empty()) {
         CHECK(report.probe_merges[0].a == Float3({-2, 0, 3}));
         CHECK(report.probe_merges[0].b == Float3({2, 0, 3}));
@@ -279,7 +296,9 @@ void test_shared_space_influence(bool low_roofs = false) {
     wall.vertices = {Float3{0, 1, 0}, Float3{0, 10, 0}, Float3{0, 10, 4}};
     fixture.source.triangles.push_back(wall);
 
+    // Low roofs are added when asked.
     if (low_roofs) {
+        // Two roofs.
         for (float x : {-1.f, 1.f}) {
             BakeTriangle roof;
 
@@ -301,6 +320,7 @@ void test_shared_space_influence(bool low_roofs = false) {
     fixture.floors.clear();
     fixture.rooms = {{}};
 
+    // Each floor.
     for (const Float3 p :
          {Float3{-1, 0, 0},
           Float3{1, 0, 0},
@@ -332,6 +352,7 @@ void test_shared_space_influence(bool low_roofs = false) {
     CHECK(fixture.probes.size() == 1);
     CHECK(report.covered_fraction == 1 && report.tolerated_receivers.empty());
 
+    // Every receiver uses the one capture.
     for (const auto& receiver : report.receivers) {
         CHECK(receiver.probes == std::vector<unsigned>{0});
     }
@@ -351,8 +372,11 @@ void replacement_search() {
     ));
     auto blocked = fixture.source;
 
+    // Raise the blocker.
     for (auto& t : blocked.triangles) {
+        // Each corner.
         for (auto& p : t.vertices) {
+            // Only the top ones.
             if (p[2] == 1) {
                 p[2] = 2;
             }
@@ -375,6 +399,7 @@ void replacement_search() {
     auto report = fixture.coverage();
     unsigned shared = 0;
 
+    // Every receiver has a capture.
     for (const auto& r : report.receivers) {
         CHECK(!r.probes.empty());
         shared += r.probes.size() == 2;
@@ -391,6 +416,7 @@ void replacement_search() {
         && fixture.probes[0].position != Float3({2, 0, 3})
     );
 
+    // Every receiver uses the first capture.
     for (const auto& r : report.receivers) {
         CHECK(r.probes == std::vector<unsigned>{0});
     }
@@ -434,6 +460,7 @@ void replacement_search() {
     auto partial_report = partial.coverage();
     unsigned common = 0;
 
+    // Count shared receivers.
     for (const auto& receiver : partial_report.receivers) {
         common += receiver.probes.size() == 2;
     }

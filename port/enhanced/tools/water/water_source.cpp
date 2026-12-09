@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // water_source.h's profile-driven decoder, producing the same generic request as native numerical inputs.
+
 #include "enhanced/tools/water/water_source.h"
 
 #include <iomanip>

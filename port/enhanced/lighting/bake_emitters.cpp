@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Finite emitter sampling and complementary emission hits for probe transport.
+
 #include <map>
 #include <stdexcept>
 
@@ -17,6 +18,7 @@ constexpr double kNearbyFraction = .75;
 std::array<int, 3> emitter_cell(Float3 position) {
     std::array<int, 3> key{};
 
+    // The cell per axis.
     for (unsigned axis = 0; axis < 3; ++axis) {
         key[axis] = static_cast<int>(
             std::clamp(std::floor(double(position[axis]) / kEmitterCellSize), -1e9, 1e9)
@@ -149,12 +151,14 @@ EmissionSample sample_area_emitter(
     const float squared = dot(delta, delta);
     const float distance = std::sqrt(squared);
 
+    // Too close to the light gives nothing.
     if (distance <= 4 * bias) {
         return {};
     }
 
     const bool covered = material_opacity(scene.input, triangle, u, v) >= triangle.alpha_cutoff;
 
+    // Cut-out texels give nothing.
     if (triangle.emission_uses_cutout && !covered) {
         return {};
     }
@@ -388,9 +392,11 @@ Float3 rectangle_segment_emission(const Scene& scene, const RTCRay& ray, double 
 void Scene::prepare_emitter_cells() {
     std::map<std::array<int, 3>, std::vector<EmitterCell::Entry>> cells;
 
+    // Bin each mesh emitter.
     for (std::size_t index = 0; index < emitters.size(); ++index) {
         const auto& emitter = emitters[index];
 
+        // Mesh emitters come first.
         if (emitter.triangle >= input.triangles.size()) {
             break;
         }
@@ -405,13 +411,16 @@ void Scene::prepare_emitter_cells() {
         cell_by_mesh_emitter.push_back(0);
     }
 
+    // Record each cell.
     for (auto& [key, entries] : cells) {
+        // Each entry.
         for (const auto& entry : entries) {
             cell_by_mesh_emitter[entry.emitter] = emitter_cells.size();
         }
 
         Float3 center;
 
+        // The cell's centre per axis.
         for (unsigned axis = 0; axis < 3; ++axis) {
             center[axis] = (static_cast<float>(key[axis]) + .5f) * kEmitterCellSize;
         }
@@ -421,6 +430,7 @@ void Scene::prepare_emitter_cells() {
 }
 
 ProbeLightDistribution::ProbeLightDistribution(const Scene& scene, Float3 origin) : m_scene(scene) {
+    // Without cells there is no local distribution.
     if (scene.emitter_cells.empty()) {
         return;
     }
@@ -430,7 +440,9 @@ ProbeLightDistribution::ProbeLightDistribution(const Scene& scene, Float3 origin
 
     // Lexicographic search order also keeps the local cell indices sorted for PDF lookup.
     for (int x = -1; x <= 1; ++x) {
+        // Each nearby cell on Y.
         for (int y = -1; y <= 1; ++y) {
+            // On Z.
             for (int z = -1; z <= 1; ++z) {
                 const std::array key{home[0] + x, home[1] + y, home[2] + z};
 
@@ -443,6 +455,7 @@ ProbeLightDistribution::ProbeLightDistribution(const Scene& scene, Float3 origin
                     }
                 );
 
+                // Missing cells, other keys and dark cells are skipped.
                 if (cell == scene.emitter_cells.end() || cell->key != key
                     || cell->entries.back().cumulative <= 0) {
                     continue;
@@ -468,12 +481,14 @@ ProbeLightDistribution::ProbeLightDistribution(const Scene& scene, Float3 origin
 std::size_t ProbeLightDistribution::pick(double choice) const {
     const double mesh = m_scene.mesh_emission_weight;
 
+    // Global picks use the global table.
     if (!local() || choice >= mesh) {
         return pick_global(m_scene, choice);
     }
 
     const double local_weight = kNearbyFraction * mesh;
 
+    // Picks past the local share use the global table.
     if (choice >= local_weight) {
         return pick_global(m_scene, (choice - local_weight) / (1 - kNearbyFraction));
     }
@@ -487,6 +502,7 @@ std::size_t ProbeLightDistribution::pick(double choice) const {
         }
     );
 
+    // Clamp to the last cell.
     if (cell == cells.end()) {
         --cell;
     }
@@ -511,6 +527,7 @@ double ProbeLightDistribution::probability(std::size_t emitter) const {
     const double power = emitter_weight(m_scene, emitter);
     const double global = power / m_scene.emission_weight;
 
+    // Without a local cell, the global chance.
     if (!local() || emitter >= m_scene.cell_by_mesh_emitter.size()) {
         return global;
     }

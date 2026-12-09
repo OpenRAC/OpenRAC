@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Saved-file checksum checks against deterministic bytes, including corruption across a hash-reader block boundary.
+
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
@@ -22,6 +23,7 @@ public:
     ScratchFile() {
         constexpr unsigned kAttempts = 1024;  // Bound retries after interrupted test runs.
 
+        // Try a few directory names.
         for (unsigned attempt = 0; attempt < kAttempts; ++attempt) {
             m_directory =
                 fs::temp_directory_path() / ("openrac-checksum-" + std::to_string(attempt));
@@ -76,6 +78,7 @@ private:
 std::vector<std::uint8_t> fixture_bytes() {
     std::vector<std::uint8_t> bytes(65'537);
 
+    // Fill the bytes.
     for (std::size_t i = 0; i < bytes.size(); ++i) {
         bytes[i] = static_cast<std::uint8_t>(i % 251);  // Prime period exposes ordering errors.
     }
@@ -99,6 +102,7 @@ void test_content_changes_fail() {
     ScratchFile file;
     const auto expected = fixture_bytes();
 
+    // Change the first and last byte.
     for (const auto index : {std::size_t{0}, expected.size() - 1}) {
         auto changed = expected;
 
@@ -130,6 +134,7 @@ void test_incomplete_files_fail() {
 
 // Filesystem errors remain ordinary test failures rather than escaping the test process.
 int main() {
+    // Report any exception.
     try {
         test_exact_files_pass();
         test_content_changes_fail();

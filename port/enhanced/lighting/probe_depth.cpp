@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Local mean/spread validation and CPU expansion for RG16 and legacy depth assets.
+
 #include "enhanced/lighting/probe_depth.h"
 
 #include <algorithm>
@@ -43,7 +44,9 @@ void validate_unorm_gutters(const ProbeVolume& volume) {
     constexpr unsigned kTilePixels = 64;
     const unsigned pixel_bytes = volume.depth_format == ProbeDepthFormat::Rg16 ? 4 : 2;
 
+    // Check each probe.
     for (std::size_t probe = 0; probe < volume.atlas_capacity(); ++probe) {
+        // Each texel.
         for (unsigned local = 0; local < kTilePixels; ++local) {
             const auto interior = compression::gutter_source(local);
 
@@ -55,6 +58,7 @@ void validate_unorm_gutters(const ProbeVolume& volume) {
             const auto target = depth_pixel(probe, local) * pixel_bytes;
             const auto source = depth_pixel(probe, interior) * pixel_bytes;
 
+            // A gutter must match its interior bytes.
             if (!std::equal(
                     bytes.begin() + target,
                     bytes.begin() + target + pixel_bytes,
@@ -72,15 +76,18 @@ std::array<float, 4> probe_depth_parameters(const ProbeVolume& volume, std::size
     // A range record contains four little-endian FP32 values per atlas tile.
     constexpr unsigned kRecordBytes = 16;
 
+    // The probe must have a range record.
     if (probe >= volume.atlas_capacity() || bytes.size() / kRecordBytes <= probe) {
         throw std::runtime_error("missing probe depth ranges");
     }
 
     std::array<float, 4> result{};
 
+    // Read each range.
     for (unsigned c = 0; c < result.size(); ++c) {
         std::uint32_t word = 0;
 
+        // Low byte first.
         for (unsigned byte = 0; byte < sizeof(float); ++byte) {
             word |= std::uint32_t(bytes[probe * kRecordBytes + c * sizeof(float) + byte])
                     << (byte * 8);
@@ -104,6 +111,7 @@ void validate_probe_depth(const ProbeVolume& volume) {
 
     // Native UNORM codes are finite; legacy block-compressed fields still need a codec scan.
     if (volume.depth_format == ProbeDepthFormat::Astc4x4) {
+        // Check both depth planes.
         for (unsigned plane : {1u, 3u}) {
             validate_probe_texture(
                 ProbeTextureFormat::Astc4x4,
@@ -114,9 +122,11 @@ void validate_probe_depth(const ProbeVolume& volume) {
         }
     }
 
+    // Check each probe's ranges.
     for (std::size_t p = 0; p < volume.atlas_capacity(); ++p) {
         const auto values = probe_depth_parameters(volume, p);
 
+        // Each value.
         for (float value : values) {
             // Ranges participate in squares, so nonfinite values cannot be tolerated.
             if (!std::isfinite(value) || value < 0 || value > volume.grid.max_distance) {
@@ -143,11 +153,14 @@ std::vector<Float2> decode_probe_depth(const ProbeVolume& volume) {
         const float maximum = component_bytes == 2 ? 65'535.f : 255.f;
         std::vector<Float2> result(bytes.size() / (kChannels * component_bytes));
 
+        // Decode each texel.
         for (std::size_t pixel = 0; pixel < result.size(); ++pixel) {
+            // Each channel.
             for (unsigned channel = 0; channel < kChannels; ++channel) {
                 std::uint32_t code = 0;
                 const std::size_t at = (pixel * kChannels + channel) * component_bytes;
 
+                // Low byte first.
                 for (unsigned byte = 0; byte < component_bytes; ++byte) {
                     code |= std::uint32_t(bytes[at + byte]) << (byte * 8);
                 }
@@ -171,6 +184,7 @@ std::vector<Float2> decode_probe_depth(const ProbeVolume& volume) {
     );
     std::vector<Float2> result(mean.size());
 
+    // Pair the mean and the spread.
     for (std::size_t p = 0; p < result.size(); ++p) {
         result[p] = {mean[p][0], spread[p][0]};
     }
@@ -183,9 +197,11 @@ std::vector<Float2> decode_probe_depth_moment_atlas(const ProbeVolume& volume) {
     std::vector<Float2> result(codes.size());
     constexpr unsigned kTileSide = 8, kTilePixels = kTileSide * kTileSide;
 
+    // Expand each probe.
     for (std::size_t probe = 0; probe < volume.atlas_capacity(); ++probe) {
         const auto ranges = probe_depth_parameters(volume, probe);
 
+        // Each texel.
         for (unsigned p = 0; p < kTilePixels; ++p) {
             const auto interior = compression::gutter_source(p);
             const auto source = depth_pixel(probe, interior);

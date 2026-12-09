@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Implements AgxPreview with an in-place compute transform and a separate-source raster fallback.
+
 #include "enhanced/renderer/agx.h"
 
 #include <algorithm>

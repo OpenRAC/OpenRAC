@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Error-bounded probe-density reduction using packed-map precision and playable receiver checks.
+
 #include "enhanced/lighting/probe_density.h"
 
 #include <algorithm>
@@ -28,7 +29,9 @@ constexpr std::array<Float3, 6> kNormals{
 bool inside(const ProbeGrid& grid, Float3 p) {
     p = grid.frame.to_local(add(p, mul(grid.origin, -1)));
 
+    // Check each axis.
     for (unsigned a = 0; a < 3; ++a) {
+        // Outside fails.
         if (p[a] < 0 || p[a] > grid.spacing[a] * float(grid.dimensions[a] - 1)) {
             return false;
         }
@@ -43,6 +46,7 @@ ProbeVolume decimate(const ProbeVolume& reference, std::array<unsigned, 3> strid
 
     auto grid = reference.grid;
 
+    // Scale the spacing per axis.
     for (unsigned a = 0; a < 3; ++a) {
         grid.spacing[a] *= float(stride[a]);
         grid.dimensions[a] = (grid.dimensions[a] - 1) / stride[a] + 1;
@@ -51,8 +55,11 @@ ProbeVolume decimate(const ProbeVolume& reference, std::array<unsigned, 3> strid
     auto result = ProbeVolume::allocate(grid);
     const auto texels = grid.texels_per_probe();
 
+    // Copy every kept probe.
     for (unsigned z = 0; z < grid.dimensions[2]; ++z) {
+        // Each row.
         for (unsigned y = 0; y < grid.dimensions[1]; ++y) {
+            // Each probe.
             for (unsigned x = 0; x < grid.dimensions[0]; ++x) {
                 const auto from =
                     x * stride[0]
@@ -109,10 +116,12 @@ bool receiver_matches(
 
     ++comparison.report.comparisons;
 
+    // Both must agree on support.
     if (bool(a) != bool(b)) {
         return false;
     }
 
+    // Supported samples must match.
     if (a && b
         && (std::abs(a->coverage - b->coverage) > .05f
             || std::abs(a->visibility - b->visibility) > .05f
@@ -125,10 +134,12 @@ bool receiver_matches(
     const auto reduced =
         sample_probe_volumes(comparison.coarse, &comparison.candidate, p, n, .5f, view);
 
+    // Both must agree on support.
     if (bool(full) != bool(reduced)) {
         return false;
     }
 
+    // Without support there is nothing to compare.
     if (!full || !reduced) {
         return true;
     }
@@ -144,8 +155,11 @@ bool acceptable(
 
     comparison.maximum = 0;
 
+    // Check each receiver.
     for (const auto& receiver : receivers) {
+        // From each view.
         for (auto view : probe_density_views(receiver.normal)) {
+            // A mismatch fails.
             if (!receiver_matches(comparison, receiver, mul(view, .5f))) {
                 return false;
             }
@@ -172,6 +186,7 @@ std::array<Float3, 5> probe_density_views(Float3 n) {
 bool probe_density_matches(
     Float3 reference, Float3 candidate, const ProbeDensitySettings& settings, float& maximum
 ) {
+    // Check each channel.
     for (unsigned c = 0; c < 3; ++c) {
         const float error = std::abs(reference[c] - candidate[c]);
 
@@ -179,6 +194,7 @@ bool probe_density_matches(
                                                     : settings.absolute_error;
         maximum = std::max(maximum, error);
 
+        // Past the error limit fails.
         if (!std::isfinite(error) || error > absolute + settings.relative_error * reference[c]) {
             return false;
         }
@@ -188,6 +204,7 @@ bool probe_density_matches(
 }
 
 void ProbeDensitySettings::validate() const {
+    // Error limits must be in range.
     if (!std::isfinite(relative_error) || relative_error < 0 || relative_error > .25f
         || !std::isfinite(absolute_error) || absolute_error < 0 || absolute_error > .1f) {
         throw std::runtime_error("invalid adaptive probe error limits");
@@ -203,6 +220,7 @@ std::vector<ProbeDensityReceiver> probe_density_receivers(
 ) {
     const profiling::Zone timing("Build density receivers");
 
+    // Each floor needs its ceiling data.
     if (layout.ceilings.size() != floors.size()) {
         throw std::runtime_error("adaptive probe receivers require matching floor/ceiling data");
     }
@@ -214,9 +232,11 @@ std::vector<ProbeDensityReceiver> probe_density_receivers(
     );
     std::vector<ProbeDensityReceiver> result;
 
+    // Add receivers at each floor.
     for (unsigned id = 0; id < floors.size(); ++id) {
         const auto floor = floors[id].position;
 
+        // At four heights.
         for (float height : {.15f, 1.25f, 2.5f, 4.f}) {
             auto p = floor;
 
@@ -227,6 +247,7 @@ std::vector<ProbeDensityReceiver> probe_density_receivers(
                 continue;
             }
 
+            // Facing each axis.
             for (auto n : kNormals) {
                 result.push_back({p, n});
             }
@@ -236,15 +257,18 @@ std::vector<ProbeDensityReceiver> probe_density_receivers(
 
         eye[2] += 1.25f;
 
+        // Add the surfaces around the eye.
         for (auto direction : kNormals) {
             const auto hit = scene.trace(eye, direction, settings.ray_bias, 32);
 
+            // Misses are skipped.
             if (hit.hit.geomID == RTC_INVALID_GEOMETRY_ID) {
                 continue;
             }
 
             auto n = unit(Float3{hit.hit.Ng_x, hit.hit.Ng_y, hit.hit.Ng_z});
 
+            // Face the normal toward the eye.
             if (dot(n, direction) > 0) {
                 n = mul(n, -1);
             }
@@ -268,6 +292,7 @@ std::vector<ProbeDensityReceiver> supported_receivers(
     const profiling::Zone timing("Select density receivers");
     std::vector<ProbeDensityReceiver> result;
 
+    // Keep the receivers inside the grid.
     for (const auto& receiver : receivers) {
         // Evidence outside this grid cannot constrain its density.
         if (inside(grid, receiver.position)) {
@@ -292,6 +317,7 @@ void choose_density_axes(const DensityTrials& trial, ProbeDensityReduction& resu
     auto& report = result.report;
     std::array<unsigned, 3> stride{1, 1, 1};
 
+    // Try reducing each axis.
     for (unsigned axis = 0; axis < 3; ++axis) {
         // Decimation must keep both original lattice endpoints.
         if (trial.reference.grid.dimensions[axis] < 5
@@ -314,6 +340,7 @@ void choose_density_axes(const DensityTrials& trial, ProbeDensityReduction& resu
         const auto packed_candidate = decode_probes(bytes);
         float maximum = 0;
 
+        // Keep a reduction that still matches.
         if (acceptable(
                 {trial.packed_reference,
                  packed_candidate,

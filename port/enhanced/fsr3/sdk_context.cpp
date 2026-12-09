@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // AMD FSR 3.1.4 context creation and dispatch over renderer-owned Vulkan images.
+
 #include "enhanced/fsr3/sdk_context.h"
 
 #include <algorithm>
@@ -199,6 +200,7 @@ bool SdkContext::configure(
                       && render_size[1] <= 32767
                       && renderer::render_opt::enabled(renderer::render_opt::Opt::FsrFloat16);
 
+    // An unchanged configuration keeps the context and its history.
     if (m_state->live && m_state->render_size == render_size
         && m_state->display_size == display_size && m_state->float16 == half) {
         return true;
@@ -284,6 +286,7 @@ void SdkContext::release() {
         m_state->live = false;
     }
 
+    // The shared textures exist only once the context made them.
     if (std::any_of(m_state->shared.begin(), m_state->shared.end(), [](auto name) {
             return name != 0;
         })) {

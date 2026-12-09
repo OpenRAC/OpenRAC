@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Probe transport, output verification, and reflection capture for one prepared level.
+
 #include "enhanced/tools/baker/batch.h"
 
 #include <chrono>
@@ -37,6 +38,7 @@ namespace openrac::lighting {
 namespace {
 // Stops the controller on output failure; the queue still owns and drains every later task.
 void require_output(Result<void> result) {
+    // A failed output step is an error.
     if (!result) {
         throw std::runtime_error(result.error().message);
     }
@@ -58,6 +60,7 @@ std::string density_identity(
 std::optional<std::vector<std::uint8_t>> finished_bytes(const BatchJob& job) {
     const profiling::Zone timing("Read cached probe asset");
 
+    // A cached asset needs its file and its report.
     if (!fs::exists(job.path) || !fs::exists(job.path.string() + ".txt")) {
         return std::nullopt;
     }
@@ -68,6 +71,7 @@ std::optional<std::vector<std::uint8_t>> finished_bytes(const BatchJob& job) {
         (std::istreambuf_iterator<char>(input)), std::istreambuf_iterator<char>()
     );
 
+    // A failed read means no cached bytes.
     if (!input.good() && !input.eof()) {
         return std::nullopt;
     }
@@ -79,6 +83,7 @@ std::optional<std::vector<std::uint8_t>> finished_bytes(const BatchJob& job) {
 ProbeVolume verify_batch_file(const BatchJob& job, const std::vector<std::uint8_t>& encoded) {
     auto checked = verify_probe_file(job.path, job.grid, encoded);
 
+    // A file that does not verify is an error.
     if (!checked) {
         throw std::runtime_error(checked.error().message);
     }
@@ -119,6 +124,7 @@ ProbeBatchResult run_probe_batch(
               )
             : std::vector<bake_detail::ProbeDensityReceiver>{};
 
+    // The level must not change while planning.
     if (probe_input_hash(level.dir, level.overrides) != options.source_snapshot
         || structure_hints_hash(level.dir) != structures.source_sha256) {
         throw std::runtime_error("source level changed during planning; no batch started");
@@ -136,6 +142,7 @@ ProbeBatchResult run_probe_batch(
         ProbeVolume volume;
         volume.grid = grid;
 
+        // A full-resolution grid uses the chosen colour format and RG16 depth.
         if (grid.map_resolution == 6) {
             volume.colour_format = options.settings.texture_format;
             volume.depth_format = ProbeDepthFormat::Rg16;
@@ -144,6 +151,7 @@ ProbeBatchResult run_probe_batch(
         return volume;
     };
 
+    // Count the dense probes.
     for (std::size_t i = 1; i < jobs.size(); ++i) {
         const auto& grid = jobs[i].grid;
 
@@ -165,6 +173,7 @@ ProbeBatchResult run_probe_batch(
         }
     };
 
+    // Bake each job.
     for (const auto& job : jobs) {
         require_output(outputs.make_room());
 #ifdef OPENRAC_TRACY
@@ -179,11 +188,14 @@ ProbeBatchResult run_probe_batch(
         const auto identity = density_identity(job.grid, job_density);
         auto final_job = job;
 
+        // A resumed batch reuses a finished file when it checks out.
         if (options.resume) {
+            // Structure grids are always baked again.
             if (const auto bytes = job.structure ? std::nullopt : finished_bytes(job)) {
                 // Cached validation stays ordered without serialising newly baked outputs.
                 require_output(outputs.finish());
 
+                // A cached file that does not decode is baked again.
                 try {
                     RuntimeProbeRounding rounding;
                     const auto stored = decode_gpu_probes(*bytes);
@@ -195,10 +207,12 @@ ProbeBatchResult run_probe_batch(
                         throw std::runtime_error("kept probe grid has another compression format");
                     }
 
+                    // A density policy must match the kept report.
                     if (job_density.enabled && coarse) {
                         std::ifstream report_file(job.path.string() + ".txt");
                         const std::string report((std::istreambuf_iterator<char>(report_file)), {});
 
+                        // Another policy cannot be kept.
                         if (report.find(identity) == std::string::npos) {
                             throw std::runtime_error("kept probe grid has another density policy");
                         }
@@ -209,11 +223,13 @@ ProbeBatchResult run_probe_batch(
 
                     auto checked = verify_batch_file(final_job, *bytes);
 
+                    // Kept grids must have the same settings.
                     if (checked.grid.settings_hash
                         != probe_bake_settings_hash(checked.grid, options.settings)) {
                         throw std::runtime_error("kept probe grid has other settings");
                     }
 
+                    // A dense grid is checked against the coarse one.
                     if (coarse) {
                         validate_probe_pair(*coarse, checked);
                     } else {
@@ -245,18 +261,22 @@ ProbeBatchResult run_probe_batch(
             options.threads
         );
 
+        // Structure grids drop probes outside the mask.
         if (job.structure) {
             const auto& structure = structures.grids[*job.structure];
 
+            // Each probe.
             for (std::size_t i = 0; i < volume.probes.size(); ++i) {
                 auto& probe = volume.probes[i];
                 const auto actual = volume.position(i);
                 auto nominal = actual;
 
+                // Its position before relocation.
                 for (unsigned a = 0; a < 3; ++a) {
                     nominal[a] -= probe.offset[a];
                 }
 
+                // Outside the mask, or moved through a wall, the probe is dropped.
                 if (!structure.mask[i]
                     || (probe.valid && !structure.relocation_clear(nominal, actual))) {
                     probe = {};
@@ -282,6 +302,7 @@ ProbeBatchResult run_probe_batch(
         if (!coarse) {
             auto completed = prepare_probe_grid_output(*owned, context);
 
+            // A failed output is an error.
             if (!completed) {
                 throw std::runtime_error(completed.error().message);
             }
@@ -293,6 +314,7 @@ ProbeBatchResult run_probe_batch(
             require_output(outputs.submit([owned, context] {
                 auto completed = prepare_probe_grid_output(*owned, context);
 
+                // A failed output is an error.
                 if (!completed) {
                     throw std::runtime_error(completed.error().message);
                 }
@@ -311,9 +333,11 @@ ProbeBatchResult run_probe_batch(
 
     std::vector<ProbeVolume> verified_field;
 
+    // With density on, the probe field is checked against the receivers.
     if (density.enabled && !receivers.empty()) {
         std::vector<fs::path> paths;
 
+        // The path of each job.
         for (const auto& job : jobs) {
             paths.push_back(job.path);
         }
@@ -342,6 +366,7 @@ ProbeBatchResult run_probe_batch(
         output
     );
 
+    // The level must not change during the bake.
     if (probe_input_hash(level.dir, level.overrides) != options.source_snapshot
         || structure_hints_hash(level.dir) != structures.source_sha256) {
         throw std::runtime_error(

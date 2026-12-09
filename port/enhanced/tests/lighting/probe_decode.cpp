@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Pins the former two-pass CPU expansion against single-pass decoding with synthetic GPU planes.
+
 #include <bit>
 #include <cfenv>
 #include <cmath>

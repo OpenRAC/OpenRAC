@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Bounded integer boxes and native float allocation parity for automatic region planning.
+
 #include <algorithm>
 #include <cmath>
 #include <limits>

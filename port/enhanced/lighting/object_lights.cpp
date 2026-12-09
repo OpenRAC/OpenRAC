@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
 // Canonical profile selection, immutable editor snapshots and bone-space light resolution.
+
 #include "enhanced/lighting/object_lights.h"
 
 #include <algorithm>
@@ -39,6 +41,7 @@ std::filesystem::path source_path(const scene::LevelData& level) {
     const auto root = std::filesystem::path(stats::shader_root()) / "enhanced/lighting/profiles";
     std::error_code error;
 
+    // Source files are only used for a known game in developer mode.
     if (!safe_game(level.game) || !env::flag(env::Var::Developer)
         || !std::filesystem::is_directory(root, error)) {
         return {};
@@ -49,6 +52,7 @@ std::filesystem::path source_path(const scene::LevelData& level) {
 }  // namespace
 
 std::string object_light_key(const scene::LevelData& level, scene::Layer layer, unsigned model) {
+    // The model and layer must exist.
     if (model >= level.models.size() || unsigned(layer) >= scene::kLayerCount) {
         return {};
     }
@@ -69,12 +73,14 @@ std::filesystem::path object_light_author_path(const scene::LevelData& level) {
         return level.mod_roots.front() / "object-lights.json";
     }
 
+    // Overrides hold their own file.
     if (!level.overrides.empty()) {
         return level.overrides / "object-lights.json";
     }
 
     auto source = source_path(level);
 
+    // Otherwise the source file.
     if (!source.empty()) {
         return source;
     }
@@ -88,10 +94,12 @@ Result<ObjectLightCatalog> load_object_lights(const scene::LevelData& level) {
     };
     auto source = source_path(level);
 
+    // The source file is read first.
     if (!source.empty()) {
         paths.push_back(source);
     }
 
+    // Then the overrides.
     if (!level.overrides.empty()) {
         paths.push_back(level.overrides / "object-lights.json");
     }
@@ -103,13 +111,16 @@ Result<ObjectLightCatalog> load_object_lights(const scene::LevelData& level) {
 
     ObjectLightCatalog merged;
 
+    // Read each file.
     for (const auto& path : paths) {
         auto catalog = read_object_lights(path);
 
+        // A bad file is an error.
         if (!catalog) {
             return unexpected(catalog.error());
         }
 
+        // Later files replace earlier keys.
         for (auto& [key, lights] : catalog.value().objects) {
             merged.objects[key] = std::move(lights);
         }
@@ -140,11 +151,14 @@ std::uint64_t object_lights_revision() {
 }
 
 int attached_light_joint(const AttachedLight& light, std::span<const scene::ModelJoint> bones) {
+    // No bone means the model's origin.
     if (light.bone.empty()) {
         return -1;
     }
 
+    // Find the bone by name.
     for (std::size_t j = 0; j < bones.size(); ++j) {
+        // The first match.
         if (bones[j].name == light.bone) {
             return int(j);
         }
@@ -162,16 +176,20 @@ Result<LocalLight> resolve_attached_light(
     auto frame = instance.matrix;
     const int joint = attached_light_joint(light, bones);
 
+    // An unknown bone is an error.
     if (joint == -2) {
         return unexpected(Error{"unknown light attachment bone: " + light.bone});
     }
 
+    // Attached lights follow their bone.
     if (joint >= 0) {
         auto pose = bones[std::size_t(joint)].bind;
 
+        // Animated instances use their palette.
         if (instance.palette >= 0) {
             const auto index = std::size_t(instance.palette) + std::size_t(joint);
 
+            // The palette must hold the joint.
             if (index >= palette.size()) {
                 return unexpected(Error{"light attachment has an incomplete joint palette"});
             }
@@ -187,7 +205,9 @@ Result<LocalLight> resolve_attached_light(
     resolved.position = renderer::transform_point(frame, resolved.position);
     resolved.direction = renderer::normalize(renderer::transform_vector(frame, resolved.direction));
 
+    // Check each axis.
     for (unsigned c = 0; c < 3; ++c) {
+        // The result must be finite.
         if (!std::isfinite(resolved.position[c]) || !std::isfinite(resolved.direction[c])) {
             return unexpected(Error{"light attachment transform is not finite"});
         }

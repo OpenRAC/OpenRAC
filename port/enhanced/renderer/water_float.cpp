@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
+// Water floats (water_float.h): the GPU poses of objects that ride on the water, and the bindings
+// that move their vertices.
+
 #include "enhanced/renderer/water_float.h"
 
 #include <algorithm>
@@ -40,6 +44,7 @@ std::string WaterFloat::vertex_source(std::string source) {
 void WaterFloat::load() {
     release();
 
+    // Water floats are only on the Vulkan renderer with enhanced rendering.
     if (!is_vulkan() || !enhanced_rendering_available()) {
         return;
     }
@@ -65,6 +70,7 @@ void WaterFloat::load() {
     const auto source = recipe_sources::water_float();
     std::string error;
 
+    // A failed build leaves floats off.
     if (!m_filter.build_compute("water attachment momentum", source, error)) {
         log::warn("{}", error);
         return;
@@ -74,6 +80,7 @@ void WaterFloat::load() {
     glGenBuffers(2, m_pose_buffers);
     glGenTextures(2, m_pose_textures);
 
+    // Two pose buffers alternate between frames.
     for (unsigned i = 0; i < 2; ++i) {
         glBindBuffer(GL_ARRAY_BUFFER, m_pose_buffers[i]);
         glBufferData(GL_ARRAY_BUFFER, sizeof(zero), zero.data(), GL_DYNAMIC_DRAW);
@@ -93,6 +100,7 @@ void WaterFloat::prepare(const renderer::FrameInput& input, const scene::LevelSc
     const float momentum =
         std::isfinite(input.lily_momentum) ? std::clamp(input.lily_momentum, 0.f, 1.f) : .25f;
 
+    // One update per frame and setting.
     if (m_frame == input.frame && m_seconds == input.seconds && m_requested == input.enhanced_water
         && m_momentum == momentum) {
         return;
@@ -112,6 +120,7 @@ void WaterFloat::prepare(const renderer::FrameInput& input, const scene::LevelSc
     prepare_water_deformation(input);
     m_pose_count = 0;
 
+    // Without a scene or water, no object floats.
     if (!scene || !m_filter.id() || !input.enhanced_water || !water_available()) {
         m_previous.clear();
         m_previous_ids.clear();
@@ -130,17 +139,22 @@ void WaterFloat::prepare(const renderer::FrameInput& input, const scene::LevelSc
     );
     m_records.clear();
 
+    // Find each anchor's pose from the last frame.
     for (const auto& attachment : m_anchors) {
         const auto& [anchor, identity] = attachment;
         float index = -1;
 
+        // After a reset every float starts afresh.
         if (!reset) {
+            // An identity is matched by its id within a short distance.
             if (identity) {
+                // The identity was there last frame.
                 if (const auto previous = m_previous_ids.find(identity);
                     previous != m_previous_ids.end()) {
                     const auto& old = m_previous[previous->second].first;
                     float distance_squared = 0;
 
+                    // Squared distance moved since then.
                     for (unsigned axis = 0; axis < 3; ++axis) {
                         distance_squared += (anchor[axis] - old[axis]) * (anchor[axis] - old[axis]);
                     }
@@ -154,6 +168,7 @@ void WaterFloat::prepare(const renderer::FrameInput& input, const scene::LevelSc
                 const auto previous =
                     std::lower_bound(m_previous.begin(), m_previous.end(), attachment);
 
+                // An anchor without an id is matched by its position.
                 if (previous != m_previous.end() && *previous == attachment) {
                     index = float(previous - m_previous.begin());
                 }
@@ -163,6 +178,7 @@ void WaterFloat::prepare(const renderer::FrameInput& input, const scene::LevelSc
         m_records.push_back({anchor[0], anchor[1], anchor[2], index});
     }
 
+    // Records go to the filter when there are any.
     if (!m_records.empty()) {
         m_filter.use();
         bind_maps(m_filter);
@@ -212,6 +228,7 @@ void WaterFloat::prepare(const renderer::FrameInput& input, const scene::LevelSc
             glDispatchCompute(unsigned((m_records.size() + 63) / 64), 1, 1);
         });
 
+        // A failed graph run is an error.
         if (!result) {
             throw std::runtime_error(result.error().message);
         }
@@ -222,7 +239,9 @@ void WaterFloat::prepare(const renderer::FrameInput& input, const scene::LevelSc
     m_previous = m_anchors;
     m_previous_ids.clear();
 
+    // Index the anchors by identity for the next frame.
     for (std::size_t i = 0; i < m_previous.size(); ++i) {
+        // Only anchors with an identity are indexed.
         if (m_previous[i].second) {
             m_previous_ids.emplace(m_previous[i].second, i);
         }
@@ -230,6 +249,7 @@ void WaterFloat::prepare(const renderer::FrameInput& input, const scene::LevelSc
 }
 
 void WaterFloat::bind(const renderer::Shader& shader, bool enabled) const {
+    // Programs without floats need no binding.
     if (shader.uniform("water_float_enabled") < 0 || !m_buffer) {
         return;
     }
@@ -260,6 +280,7 @@ void WaterFloat::bind_maps(const renderer::Shader& shader) const {
     glActiveTexture(GL_TEXTURE0 + 18);
     glBindTexture(renderer::world::gl::GL_TEXTURE_BUFFER, m_bodies);
 
+    // Both map slots take the same map.
     for (unsigned unit : {19u, 20u}) {
         glActiveTexture(GL_TEXTURE0 + unit);
         glBindTexture(GL_TEXTURE_2D, m_map);
@@ -272,15 +293,19 @@ void WaterFloat::bind_maps(const renderer::Shader& shader) const {
 void WaterFloat::release() {
     m_filter.release();
 
+    // Release the anchors.
     if (m_anchor_buffer) {
         glDeleteBuffers(1, &m_anchor_buffer);
     }
 
+    // Release both pose sets.
     for (unsigned i = 0; i < 2; ++i) {
+        // Release the pose buffer.
         if (m_pose_buffers[i]) {
             glDeleteBuffers(1, &m_pose_buffers[i]);
         }
 
+        // Release its texture view.
         if (m_pose_textures[i]) {
             glDeleteTextures(1, &m_pose_textures[i]);
         }
@@ -295,14 +320,17 @@ void WaterFloat::release() {
     m_previous_ids.clear();
     m_records.clear();
 
+    // Release the bodies.
     if (m_bodies) {
         glDeleteTextures(1, &m_bodies);
     }
 
+    // Release the map.
     if (m_map) {
         glDeleteTextures(1, &m_map);
     }
 
+    // Release the buffer.
     if (m_buffer) {
         glDeleteBuffers(1, &m_buffer);
     }

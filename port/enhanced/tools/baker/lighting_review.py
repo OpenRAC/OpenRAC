@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 the OpenRAC contributors
 """Draft and audit interior lighting from native bake reports.
 
 Usage: lighting_review.py draft BAKE_DIR OUTPUT --region ID [--region ID ...]

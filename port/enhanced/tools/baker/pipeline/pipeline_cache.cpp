@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Semantic native cache identities and recoverable publication of complete verified level directories.
+
 #include <stdexcept>
 
 #include "assets/disc/checksum.h"
@@ -155,10 +156,12 @@ bool current(const std::filesystem::path& output, const json::Value& identity) {
 
         std::vector<std::string> assets{"sparse.orpg"};
 
+        // Coverage hints add their report.
         if (!identity["regions"]["coverage_hints"].items().empty()) {
             assets.push_back(kGiHintReportName);
         }
 
+        // A structure report is an asset when written.
         if (result["structure_placement"].string() == kStructurePlacementReport) {
             assets.push_back(kStructurePlacementReport);
         }
@@ -180,7 +183,9 @@ bool current(const std::filesystem::path& output, const json::Value& identity) {
             authored_reflections
             || (identity["reflections"].boolean() && !result["environment_unavailable"].boolean());
 
+        // Reflections need their asset.
         if (needs_environment || result.members().contains("environment")) {
+            // It must be environment.orpe.
             if (result["environment"].string() != "environment.orpe") {
                 return false;
             }

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
 // Light authoring snapshots are copied before GPU upload; complete masks have no overflow path.
+
 #include "enhanced/renderer/local_lights.h"
 
 #include <algorithm>
@@ -37,14 +39,18 @@ const std::string& local_light_shader_source() {
 }
 
 Result<void> LocalLights::set_lights(std::span<const LocalLight> lights) {
+    // The light table holds at most 4096 authored lights.
     if (lights.size() > kAuthorLimit) {
         return unexpected(Error{"at most 4096 authored local lights are supported"});
     }
 
+    // Check every light before any is taken.
     for (const auto& light : lights) {
         float axis = 0;
 
+        // Per channel.
         for (unsigned i = 0; i < 3; ++i) {
+            // Positions, colours and directions must be finite; colours not negative.
             if (!std::isfinite(light.position[i]) || !std::isfinite(light.colour[i])
                 || light.colour[i] < 0 || !std::isfinite(light.direction[i])
                 || !std::isfinite(light.colour[i] * light.intensity)) {
@@ -57,6 +63,7 @@ Result<void> LocalLights::set_lights(std::span<const LocalLight> lights) {
             axis += light.direction[i] * light.direction[i];
         }
 
+        // Range must be positive and intensity not negative.
         if (!std::isfinite(light.range) || light.range <= 0 || !std::isfinite(light.intensity)
             || light.intensity < 0) {
             return unexpected(
@@ -64,6 +71,7 @@ Result<void> LocalLights::set_lights(std::span<const LocalLight> lights) {
             );
         }
 
+        // A spot light needs a direction and cone angles between 0 and pi/2.
         if (light.spot
             && (!std::isfinite(axis) || axis < 1e-12f || !std::isfinite(light.inner_angle)
                 || !std::isfinite(light.outer_angle) || light.inner_angle < 0
@@ -76,6 +84,7 @@ Result<void> LocalLights::set_lights(std::span<const LocalLight> lights) {
 
     std::lock_guard lock(m_mutex);
 
+    // Authored and attached lights share one table.
     if (lights.size() + m_attached.size() > kAuthorLimit) {
         return unexpected(Error{"combined authored and attached light count exceeds 4096"});
     }
@@ -87,6 +96,7 @@ Result<void> LocalLights::set_lights(std::span<const LocalLight> lights) {
 }
 
 void LocalLights::ensure_buffers() const {
+    // The buffers are made once.
     if (m_buffers[0]) {
         return;
     }
@@ -95,6 +105,7 @@ void LocalLights::ensure_buffers() const {
     glGenTextures(2, m_textures.data());
     const Record empty{};
 
+    // Each starts with one empty record.
     for (unsigned i = 0; i < 2; ++i) {
         glBindBuffer(wgl::GL_TEXTURE_BUFFER, m_buffers[i]);
         glBufferData(wgl::GL_TEXTURE_BUFFER, sizeof(empty), &empty, GL_DYNAMIC_DRAW);
@@ -110,6 +121,7 @@ void LocalLights::ensure_buffers() const {
 LocalLights::Record LocalLights::pack_light(const LocalLight& light) {
     Record record{};
 
+    // Position, and colour scaled by intensity.
     for (unsigned a = 0; a < 3; ++a) {
         record[0][a] = light.position[a];
         record[1][a] = light.colour[a] * light.intensity;
@@ -117,13 +129,16 @@ LocalLights::Record LocalLights::pack_light(const LocalLight& light) {
 
     record[0][3] = light.range;
 
+    // A spot light stores its unit direction and cone.
     if (light.spot) {
         float length = 0;
 
+        // Squared length of the direction.
         for (float x : light.direction) {
             length += x * x;
         }
 
+        // Normalise the direction.
         for (unsigned a = 0; a < 3; ++a) {
             record[2][a] = light.direction[a] / std::sqrt(length);
         }
@@ -141,10 +156,12 @@ LocalLights::Record LocalLights::pack_light(const LocalLight& light) {
 Result<void> LocalLights::set_attached_lights(std::span<const LocalLight> lights) {
     std::lock_guard lock(m_mutex);
 
+    // Authored and attached lights share one table.
     if (lights.size() + m_pending.size() > kAuthorLimit) {
         return unexpected(Error{"combined authored and attached light count exceeds 4096"});
     }
 
+    // Unchanged attached lights need no upload.
     if (std::equal(lights.begin(), lights.end(), m_attached.begin(), m_attached.end())) {
         return {};
     }
@@ -157,12 +174,14 @@ Result<void> LocalLights::set_attached_lights(std::span<const LocalLight> lights
 
 // The mutex protects snapshots only; GPU work stays on the render thread.
 bool LocalLights::capture_edits(bool new_frame, std::vector<LocalLight>& pending) {
+    // Edits are taken once per frame.
     if (!new_frame) {
         return false;
     }
 
     std::lock_guard lock(m_mutex);
 
+    // Nothing changed since the last upload.
     if (m_uploaded_revision == m_revision) {
         return false;
     }
@@ -181,6 +200,7 @@ void LocalLights::prepare(
     bool enabled,
     std::span<const renderer::PointEmitter> emitters
 ) {
+    // Local lights are only on the Vulkan renderer with enhanced rendering.
     if (!is_vulkan() || !enhanced_rendering_available()) {
         return;
     }
@@ -190,6 +210,7 @@ void LocalLights::prepare(
     const bool emitters_changed =
         !std::equal(emitters.begin(), emitters.end(), m_emitters.begin(), m_emitters.end());
 
+    // Nothing to do when nothing changed since the last frame.
     if (!new_frame && game == m_game && !emitters_changed) {
         return;
     }
@@ -200,6 +221,7 @@ void LocalLights::prepare(
     m_ready = false;
     ensure_buffers();
 
+    // With local lights off, none are drawn.
     if (!enabled) {
         m_count = 0;
         return;
@@ -208,6 +230,7 @@ void LocalLights::prepare(
     std::vector<LocalLight> pending;
     const bool edited = capture_edits(new_frame, pending);
 
+    // Keep the new emitters.
     if (emitters_changed) {
         m_emitters.assign(emitters.begin(), emitters.end());
     }
@@ -225,6 +248,7 @@ void LocalLights::upload_records(
 ) {
     std::array<Record, 8> original{};
 
+    // The game's eight lights come first, each two vec4s with colour and position swapped.
     for (std::size_t i = 0; i < 8; ++i) {
         std::copy_n(game.data() + i * 8 + 4, 4, original[i][0].data());
         std::copy_n(game.data() + i * 8, 4, original[i][1].data());
@@ -232,6 +256,7 @@ void LocalLights::upload_records(
 
     glBindBuffer(wgl::GL_TEXTURE_BUFFER, m_buffers[0]);
 
+    // The authored count changes only when the authored set did.
     if (authored_changed) {
         m_authored_count = authored.size();
     }
@@ -245,15 +270,19 @@ void LocalLights::upload_records(
         replace || !std::equal(original.begin(), original.end(), m_records.begin());
     m_records.resize(count);
 
+    // The game's lights go into the first records.
     if (game_changed) {
         std::copy(original.begin(), original.end(), m_records.begin());
     }
 
+    // Then the authored lights.
     for (std::size_t i = 0; i < authored.size(); ++i) {
         m_records[original.size() + i] = pack_light(authored[i]);
     }
 
+    // Then the emitters, when they changed or the table is new.
     if (replace || emitters_changed) {
+        // Pack each emitter as a light.
         for (std::size_t i = 0; i < emitter_count; ++i) {
             const auto& emitter = m_emitters[i];
 
@@ -263,6 +292,7 @@ void LocalLights::upload_records(
         }
     }
 
+    // A new table size uploads every record.
     if (replace) {
         glBufferData(
             wgl::GL_TEXTURE_BUFFER,
@@ -278,6 +308,7 @@ void LocalLights::upload_records(
         glBufferSubData(wgl::GL_TEXTURE_BUFFER, 0, sizeof(original), original.data());
     }
 
+    // Otherwise only changed emitters are written.
     if (emitters_changed && emitter_count != 0) {
         glBufferSubData(
             wgl::GL_TEXTURE_BUFFER,
@@ -292,6 +323,7 @@ void LocalLights::upload_records(
 bool LocalLights::prepare_culling(int width, int height) {
     std::string error;
 
+    // The culling shader is built once; a failure falls back to drawing every light.
     if (!m_cull.id()
         && !m_cull.build_compute(
             "Forward+ light culling", lighting::shaders::local_lights_comp, error
@@ -307,12 +339,14 @@ bool LocalLights::prepare_culling(int width, int height) {
 
     glGetIntegerv(GL_MAX_TEXTURE_BUFFER_SIZE, &limit);
 
+    // The masks must fit the device's texture buffer.
     if (words > std::size_t(limit)) {
         return false;
     }
 
     glBindBuffer(GL_SHADER_STORAGE_BUFFER, m_buffers[1]);
 
+    // The mask buffer is sized again only when the tile count changes.
     if (words != m_mask_words) {
         glBufferData(
             GL_SHADER_STORAGE_BUFFER, GLsizeiptr(words * sizeof(unsigned)), nullptr, GL_DYNAMIC_DRAW
@@ -328,11 +362,13 @@ bool LocalLights::dispatch(
 ) {
     m_ready = false;
 
+    // Tiles are culled only with enough lights, a depth buffer and a viewport.
     if (!m_enabled || (m_count < kMinimumTiledLights && !force_tiles) || reference || m_failed
         || !depth || width <= 0 || height <= 0) {
         return false;
     }
 
+    // The culling pass must be ready.
     if (!prepare_culling(width, height)) {
         return false;
     }
@@ -381,6 +417,7 @@ bool LocalLights::dispatch(
 void LocalLights::bind(
     const renderer::Shader& shader, const renderer::Camera* camera, bool depth_matched
 ) const {
+    // Programs without local lights need no binding.
     if (shader.uniform("forward_count") < 0) {
         return;
     }
@@ -407,6 +444,7 @@ void LocalLights::bind(
         float(viewport[3])
     );
 
+    // Bind the lights and the tile masks.
     for (unsigned i = 0; i < 2; ++i) {
         glUniform1i(shader.uniform(i ? "forward_masks" : "forward_lights"), kFirstUnit + i);
         glActiveTexture(GL_TEXTURE0 + kFirstUnit + i);

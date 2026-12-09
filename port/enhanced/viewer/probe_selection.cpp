@@ -1,4 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 the OpenRAC contributors
+//
+// The probe selection pass (probe_selection.h): its buffers, its compute pass and its bindings.
+
 #include "enhanced/viewer/probe_selection.h"
 
 #include <utility>
@@ -21,6 +25,7 @@ namespace {
 void block(const renderer::Shader& shader) {
     const auto at = glGetUniformBlockIndex(shader.id(), "ProbeRegions");
 
+    // Programs without the probe regions block take no binding.
     if (at != wgl::GL_INVALID_INDEX) {
         glUniformBlockBinding(shader.id(), at, 7);
     }
@@ -28,6 +33,7 @@ void block(const renderer::Shader& shader) {
 }  // namespace
 
 bool ProbeSelection::supported() {
+    // Compute selection needs enhanced rendering.
     if (!enhanced_rendering_available()) {
         return false;
     }
@@ -35,6 +41,7 @@ bool ProbeSelection::supported() {
     static const bool& off =
         stats::probe("OPENRAC_PROBE_COMPUTE_OFF", "Use the CPU/frustum probe selector");
 
+    // It also needs compute, unless OPENRAC_PROBE_COMPUTE_OFF turns it off.
     if (off || !glDispatchCompute || !glMemoryBarrier) {
         return false;
     }
@@ -50,6 +57,7 @@ bool ProbeSelection::supported() {
 }
 
 void ProbeSelection::ensure_buffers() const {
+    // The buffers are made once.
     if (m_buffers[0]) {
         return;
     }
@@ -83,6 +91,7 @@ bool ProbeSelection::prepare(
     release();
     ensure_buffers();
 
+    // The grids must fit the uniform block, with one offset per grid.
     if (!supported() || grids.empty() || grids.size() > capacity
         || offsets.size() != grids.size()) {
         return false;
@@ -90,6 +99,7 @@ bool ProbeSelection::prepare(
 
     bool split = false;
 
+    // Split tile and select kernels are tried first when the option is on.
     if (renderer::render_opt::enabled(renderer::render_opt::Opt::ProbeSelectionVariants)) {
         std::string tile_source(shaders::probe_selection_comp), select_source(tile_source);
 
@@ -98,6 +108,7 @@ bool ProbeSelection::prepare(
         split = m_select.build_compute("probe region shortlist", select_source, error)
                 && m_cull.build_compute("tiled probe-volume culling", tile_source, error);
 
+        // A failed split build falls back to the combined kernel.
         if (!split) {
             log::warn("Split probe kernels unavailable: {}; using the combined kernel", error);
             m_select.release();
@@ -106,6 +117,7 @@ bool ProbeSelection::prepare(
         }
     }
 
+    // The combined kernel is needed when the split one is not used.
     if (!split
         && !m_cull.build_compute(
             "tiled probe-volume culling", shaders::probe_selection_comp, error
@@ -116,7 +128,9 @@ bool ProbeSelection::prepare(
     m_count = static_cast<unsigned>(grids.size());
     std::array<std::array<float, 4>, capacity * 4> metadata{};
 
+    // Pack each grid's origin, spacing, size and frame into four rows.
     for (unsigned i = 0; i < m_count; ++i) {
+        // One value per axis.
         for (unsigned a = 0; a < 3; ++a) {
             metadata[i * 4][a] = grids[i].origin[a];
             metadata[i * 4 + 1][a] = grids[i].spacing[a];
@@ -133,6 +147,7 @@ bool ProbeSelection::prepare(
     glBufferData(wgl::GL_UNIFORM_BUFFER, sizeof(metadata), metadata.data(), GL_STATIC_DRAW);
     block(m_cull);
 
+    // Bind the block to the select kernel too when there is one.
     if (m_select.id()) {
         block(m_select);
     }
@@ -143,6 +158,7 @@ bool ProbeSelection::prepare(
 void ProbeSelection::dispatch(
     unsigned depth, const renderer::Camera& camera, int width, int height
 ) {
+    // Selection needs a depth buffer and a viewport.
     if (!available() || !depth || width <= 0 || height <= 0) {
         return;
     }
@@ -152,6 +168,7 @@ void ProbeSelection::dispatch(
 
     glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 8, m_buffers[1]);
 
+    // A new viewport size needs its buffers cleared and sized again.
     if (width != m_width || height != m_height) {
         std::vector<unsigned> zeros(
             selected_capacity + 1 + std::size_t(tiles_x) * tiles_y * kWords * 2, 0
@@ -169,6 +186,7 @@ void ProbeSelection::dispatch(
     m_translucent_tiles =
         renderer::render_opt::enabled(renderer::render_opt::Opt::ProbeTranslucentTiles);
 
+    // A failed mask pass falls back to the CPU selector this frame.
     if (!dispatch_masks(camera, static_cast<unsigned>(tiles_x), static_cast<unsigned>(tiles_y))) {
         m_started = false;
         glBindTexture(GL_TEXTURE_2D, 0);
@@ -199,6 +217,7 @@ void ProbeSelection::bind(
     if (active() && !same_view && camera) {
         const auto clip = renderer::multiply(camera->projection, camera->view);
 
+        // A secondary view gets its own lookup when its camera changed.
         if (!m_secondary_valid || clip != m_secondary_clip
             || camera->position != m_secondary_position) {
             glBindBufferBase(wgl::GL_UNIFORM_BUFFER, 7, m_buffers[0]);
@@ -257,14 +276,17 @@ void ProbeSelection::release() {
     m_cull.release();
     m_select.release();
 
+    // Release the buffers.
     if (m_buffers[0]) {
         glDeleteBuffers(3, m_buffers.data());
     }
 
+    // Release the mask view.
     if (m_mask_texture) {
         glDeleteTextures(1, &m_mask_texture);
     }
 
+    // Release the secondary view's mask.
     if (m_secondary_texture) {
         glDeleteTextures(1, &m_secondary_texture);
     }

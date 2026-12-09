@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
 // Ridge-biased connections and collision-checked smoothing of a sparse distance field.
+
 #include <algorithm>
 #include <format>
 #include <set>
@@ -39,10 +41,12 @@ bool clear_segment(
         return field.path_clear(scene, from, to, room, settings);
     };
 
+    // The field must connect the points.
     if (!field.connects(a, b, room)) {
         return false;
     }
 
+    // Clear both ways is enough.
     if (clear(a, b) && clear(b, a)) {
         return true;
     }
@@ -62,12 +66,14 @@ void simplify(
     unsigned room,
     std::vector<Edge>& output
 ) {
+    // A path needs two points.
     if (path.size() < 2) {
         return;
     }
 
     std::vector<Edge> pending{{0, static_cast<unsigned>(path.size() - 1)}};
 
+    // Split intervals until each is straight enough.
     while (!pending.empty()) {
         const auto interval = pending.back();
 
@@ -77,22 +83,27 @@ void simplify(
         unsigned split = interval[0];
         float error = .5625f * field.step * field.step;
 
+        // Find the point farthest from the chord.
         for (unsigned i = interval[0] + 1; i < interval[1]; ++i) {
             const auto q = add(points[path[i]], mul(a, -1));
             const float t = std::clamp(dot(q, d) / std::max(.0001f, dot(d, d)), 0.f, 1.f);
             const auto offset = add(q, mul(d, -t));
 
+            // Keep the farthest.
             if (dot(offset, offset) > error) {
                 error = dot(offset, offset);
                 split = i;
             }
         }
 
+        // Long chords split in the middle.
         if (split == interval[0] && distance(a, b) > 12 && interval[1] > interval[0] + 1) {
             split = (interval[0] + interval[1]) / 2;
         }
 
+        // A blocked chord must split.
         if (split == interval[0] && !clear_segment(scene, field, a, b, room, settings)) {
+            // A blocked single step is an error.
             if (interval[1] == interval[0] + 1) {
                 throw std::runtime_error(
                     std::format(
@@ -114,6 +125,7 @@ void simplify(
             split = (interval[0] + interval[1]) / 2;
         }
 
+        // A straight interval is one edge.
         if (split == interval[0]) {
             output.push_back({path[interval[0]], path[interval[1]]});
         } else {
@@ -142,6 +154,7 @@ void RoomLayout::rebuild_medial(
     auto backbone = room_backbone(field, scene, settings);
     const auto n = field.nodes.size();
 
+    // Copy the node positions.
     for (const auto& node : field.nodes) {
         medial_points.push_back(node.position);
         medial_owners.push_back(node.room);
@@ -153,10 +166,12 @@ void RoomLayout::rebuild_medial(
     medial_entrances = std::move(backbone.entrances);
     std::vector<bool> fixed(n);
 
+    // Fix the centres.
     for (auto a : medial_centres) {
         fixed[a] = true;
     }
 
+    // And the entrances.
     for (auto a : medial_entrances) {
         fixed[a] = true;
     }
@@ -165,10 +180,13 @@ void RoomLayout::rebuild_medial(
     // candidate must keep its clearance and remain connected over real floor geometry.
     const auto original = medial_points;
 
+    // Move each free path point.
     for (unsigned a = 0; a < n; ++a) {
+        // Only free points with two edges.
         if (skeleton[a].size() == 2 && !fixed[a]) {
             const auto left = skeleton[a][0], right = skeleton[a][1];
 
+            // Neighbours in other rooms are skipped.
             if (medial_owners[left] != medial_owners[a]
                 || medial_owners[right] != medial_owners[a]) {
                 continue;
@@ -180,6 +198,7 @@ void RoomLayout::rebuild_medial(
                                    ? std::optional<Float3>{proposed}
                                    : room_floor_position(scene, proposed, settings);
 
+            // The new point must keep clear segments.
             if (!floor
                 || !clear_segment(scene, field, original[a], *floor, medial_owners[a], settings)
                 || !clear_segment(
@@ -197,6 +216,7 @@ void RoomLayout::rebuild_medial(
 
             const auto room = medial_owners[a];
 
+            // Except on surface water, the point must not move closer to a wall.
             if (!(field.water_footprint && field.swimming_rooms[room]
                   && !field.submerged_rooms[room])
                 && room_wall_distance(scene, eye).distance + .2f * field.step
@@ -210,12 +230,16 @@ void RoomLayout::rebuild_medial(
 
     std::set<Edge> visited;
 
+    // Trace each path from a junction.
     for (unsigned a = 0; a < n; ++a) {
+        // Free path points are skipped.
         if (skeleton[a].size() == 2 && !fixed[a]) {
             continue;
         }
 
+        // Each edge.
         for (auto b : skeleton[a]) {
+            // Visited edges are skipped.
             if (visited.contains(edge(a, b))) {
                 continue;
             }
@@ -223,10 +247,12 @@ void RoomLayout::rebuild_medial(
             std::vector<unsigned> path{a};
             unsigned previous = a, current = b;
 
+            // Walk along the path.
             for (;;) {
                 visited.insert(edge(previous, current));
                 path.push_back(current);
 
+                // Stop at a junction or a fixed point.
                 if (skeleton[current].size() != 2 || fixed[current]) {
                     break;
                 }
@@ -241,7 +267,9 @@ void RoomLayout::rebuild_medial(
             // inside its own known domain rather than treating a lighting tag as a wall.
             unsigned start = 0;
 
+            // Split the path where the room changes.
             for (unsigned i = 1; i < path.size(); ++i) {
+                // Same room continues.
                 if (medial_owners[path[i]] == medial_owners[path[i - 1]]) {
                     continue;
                 }

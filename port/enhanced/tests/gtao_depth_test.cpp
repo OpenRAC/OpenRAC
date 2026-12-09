@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Checks every GPU depth bound against CPU min/max reduction, including odd edges, empty pixels and resizing.
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -32,10 +33,13 @@ std::vector<Bounds> reduce(std::span<const Bounds> source, int width, int height
         static_cast<std::size_t>(next_width) * static_cast<unsigned>(next_height)
     );
 
+    // Each row.
     for (int y = 0; y < next_height; ++y) {
+        // Each pixel.
         for (int x = 0; x < next_width; ++x) {
             Bounds value{1, 0};
 
+            // Each source texel.
             for (int corner = 0; corner < 4; ++corner) {
                 const int sx = std::min(x * 2 + (corner & 1), width - 1);
                 const int sy = std::min(y * 2 + (corner >> 1), height - 1);
@@ -98,6 +102,7 @@ colour=vec4(texelFetch(tex_T0,first_cell+i).rg,0,1);}
 
     glReadPixels(0, 0, level.width, level.height, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
 
+    // Compare each value.
     for (std::size_t i = 0; i < expected.size(); ++i) {
         CHECK(
             std::abs(
@@ -126,6 +131,7 @@ void test_depth_bounds(renderer::GtaoDepth& pyramid, int width, int height) {
     std::vector<float> depths(static_cast<std::size_t>(width) * static_cast<unsigned>(height));
     std::vector<Bounds> expected(depths.size());
 
+    // Fill the depths.
     for (std::size_t index = 0; index < depths.size(); ++index) {
         depths[index] = static_cast<float>(index % 8) / 8.0f;
         expected[index] = {depths[index], depths[index]};
@@ -149,6 +155,7 @@ void test_depth_bounds(renderer::GtaoDepth& pyramid, int width, int height) {
     );
     CHECK(input && storage);
 
+    // Clean up a failed setup.
     if (!input || !storage) {
         glDeleteTextures(1, &texture);
         return;
@@ -163,11 +170,13 @@ void test_depth_bounds(renderer::GtaoDepth& pyramid, int width, int height) {
         graph::Stage::ComputeShader, graph::Access::Read, graph::Layout::Buffer
     };
 
+    // Record each level.
     for (unsigned index = 0; index < levels.size(); ++index) {
         auto pass = execution.make_pass("fixture GTAO depth reduction");
 
         pass.buffers.push_back({*storage, {levels[index].offset, levels[index].bytes}, write});
 
+        // The first level reads the input.
         if (index == 0) {
             pass.images.push_back(*input);
         } else {
@@ -185,6 +194,7 @@ void test_depth_bounds(renderer::GtaoDepth& pyramid, int width, int height) {
 
     glBindBuffer(GL_SHADER_STORAGE_BUFFER, pyramid.buffer());
 
+    // Check each level.
     for (const auto& level : pyramid.levels()) {
         expected = reduce(expected, width, height);
         width = (width + 1) / 2;
@@ -234,10 +244,12 @@ void test_execution_validation() {
 
 // Runs only with Vulkan; all test depths are synthetic binary fractions.
 int main() {
+    // Report any exception.
     try {
         test::GlContext context;
         std::string error;
 
+        // Skip without Vulkan.
         if (!context.open(error) || !vkgl::active()) {
             return test::kSkip;
         }

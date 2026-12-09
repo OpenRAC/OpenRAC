@@ -31,6 +31,7 @@ using namespace detail;
 Point local(const Transition& t, Point p) {
     Point out{};
 
+    // Multiply by the inverse.
     for (unsigned i = 0; i < 3; ++i) {
         out[i] = p[0] * t.inverse[i] + p[1] * t.inverse[4 + i] + p[2] * t.inverse[8 + i]
                  + t.inverse[12 + i];
@@ -44,6 +45,7 @@ Point world(const Transition& t, Point p) {
         c{t.inverse[2], t.inverse[6], t.inverse[10]};
     const float determinant = dot(a, cross(b, c));
 
+    // The transform must not be singular.
     if (!std::isfinite(determinant) || std::abs(determinant) < 1e-12f) {
         throw std::runtime_error("singular transition transform");
     }
@@ -59,6 +61,7 @@ bool crosses_transition(const Transition& t, Point a, Point b) {
     a = local(t, a);
     b = local(t, b);
 
+    // The segment must cross the plane.
     if ((a[0] < 0) == (b[0] < 0) || std::abs(a[0] - b[0]) < 1e-8f) {
         return false;
     }
@@ -104,7 +107,9 @@ void validate_sampling(const std::vector<Triangle>& triangles, const Settings& s
 SamplingDomain sampling_domain(const std::vector<Triangle>& triangles, const Settings& settings) {
     SamplingDomain domain;
 
+    // Grow the domain over each triangle.
     for (const auto& triangle : triangles) {
+        // Each corner.
         for (const auto& point : triangle.vertices) {
             // A nonfinite vertex cannot enter Embree or lattice arithmetic.
             if (std::any_of(point.begin(), point.end(), [](float value) {
@@ -113,6 +118,7 @@ SamplingDomain sampling_domain(const std::vector<Triangle>& triangles, const Set
                 throw std::runtime_error("nonfinite collision vertex");
             }
 
+            // Per axis.
             for (unsigned axis = 0; axis < 3; ++axis) {
                 domain.low[axis] = std::min(domain.low[axis], point[axis]);
                 domain.high[axis] = std::max(domain.high[axis], point[axis]);
@@ -147,6 +153,7 @@ bool body_clear(const Scene& scene, Point floor, const Settings& settings) {
         return false;
     }
 
+    // Check each side of the body.
     for (const Point offset :
          {Point{settings.radius, 0, 0},
           Point{-settings.radius, 0, 0},
@@ -165,6 +172,7 @@ bool body_clear(const Scene& scene, Point floor, const Settings& settings) {
         start[2] += rise + kFloorMargin;
         const auto support = scene.hit(start, {0, 0, -1}, 2 * rise + 2 * kFloorMargin);
 
+        // Raise the side foot to its floor.
         if (support.hit.geomID != RTC_INVALID_GEOMETRY_ID) {
             side_foot[2] = std::max(side_foot[2], start[2] - support.ray.tfar + kFloorMargin);
         }
@@ -186,6 +194,7 @@ float sample_sky(const Scene& scene, Point floor, const Settings& settings) {
     unsigned sky = 0;
     const Point eye{floor[0], floor[1], floor[2] + settings.height * .6f};
 
+    // Cast the sky rays.
     for (unsigned ray = 0; ray < kSkySamples; ++ray) {
         const float dz = (static_cast<float>(ray) + .5f) / kSkySamples;
         const float angle = static_cast<float>(ray) * kGoldenAngle;
@@ -224,7 +233,9 @@ public:
 
     // Preserves row, column, layer and neighbour order from the original inference traversal.
     Result run(const std::vector<Transition>& transitions) {
+        // Sample each column.
         for (unsigned y = 0; y < m_domain.ny; ++y) {
+            // Each X.
             for (unsigned x = 0; x < m_domain.nx; ++x) {
                 sample_column(x, y);
             }
@@ -232,8 +243,11 @@ public:
 
         m_edges.resize(m_result.cells.size());
 
+        // Connect each column's cells.
         for (unsigned y = 0; y < m_domain.ny; ++y) {
+            // Each X.
             for (unsigned x = 0; x < m_domain.nx; ++x) {
+                // Each cell.
                 for (const auto cell : m_columns[x + m_domain.nx * y]) {
                     connect_cell(cell, x, y, transitions);
                 }
@@ -242,6 +256,7 @@ public:
 
         refine_boundaries(transitions);
 
+        // Label each component.
         for (unsigned cell = 0; cell < m_result.cells.size(); ++cell) {
             // Each connected component is emitted once, in first-cell order.
             if (m_result.cells[cell].component == ~0u) {
@@ -267,6 +282,7 @@ private:
         constexpr float kLayerMargin = .04f;
         Point top{x, y, m_domain.high[2] + 1};
 
+        // Find the floors down the column.
         for (unsigned layer = 0; layer < kMaximumLayers && top[2] > m_domain.low[2]; ++layer) {
             const auto hit = m_scene.hit(top, {0, 0, -1}, top[2] - m_domain.low[2] + 1);
 
@@ -314,6 +330,7 @@ private:
                       / m_settings.slope_cosine
         );
 
+        // Check at foot, half and full height.
         for (const float height : {foot_height, m_settings.height * .5f, m_settings.height}) {
             auto p = m_result.cells[a].position, q = m_result.cells[b].position;
 
@@ -347,7 +364,9 @@ private:
         p[2] += m_settings.height * .5f;
         q[2] += m_settings.height * .5f;
 
+        // A blocked edge may be refined later.
         if (!traversable(a, b, dx)) {
+            // Only when not refining.
             if (!m_refining) {
                 m_failed_edges.push_back({a, b});
             }
@@ -377,12 +396,14 @@ private:
     void connect_cell(
         unsigned cell, unsigned x, unsigned y, const std::vector<Transition>& transitions
     ) {
+        // Each neighbour column.
         for (const auto [dx, dy] : {std::pair{1u, 0u}, std::pair{0u, 1u}}) {
             // Grid-edge columns have no neighbour on this axis.
             if (x + dx >= m_domain.nx || y + dy >= m_domain.ny) {
                 continue;
             }
 
+            // Each cell of the neighbour.
             for (const auto other : m_columns[x + dx + m_domain.nx * (y + dy)]) {
                 connect_pair(cell, other, dx, transitions);
             }
@@ -392,6 +413,7 @@ private:
     // Refine failed coarse links only when they separate physical components. Authored
     // lighting cuts do not trigger refinement: walkable_edges deliberately cross those cuts.
     void refine_boundaries(const std::vector<Transition>& transitions) {
+        // Refining needs room and failed edges.
         if (m_settings.spacing <= 1 || m_failed_edges.empty()) {
             return;
         }
@@ -401,6 +423,7 @@ private:
 
         std::iota(parent.begin(), parent.end(), 0u);
         const auto root = [&](unsigned a) {
+            // Find the root, halving the path.
             while (parent[a] != a) {
                 parent[a] = parent[parent[a]];
                 a = parent[a];
@@ -409,6 +432,7 @@ private:
             return a;
         };
 
+        // Join each walkable edge.
         for (auto edge : m_result.walkable_edges) {
             const auto a = root(edge[0]), b = root(edge[1]);
 
@@ -421,7 +445,9 @@ private:
         const int maximum_x = int((m_domain.nx - 1) * 2);
         const int maximum_y = int((m_domain.ny - 1) * 2);
 
+        // Refine around each failed edge.
         for (auto edge : m_failed_edges) {
+            // Edges inside one component are skipped.
             if (root(edge[0]) == root(edge[1])) {
                 continue;
             }
@@ -434,15 +460,19 @@ private:
             const int by = int(std::lround((b[1] - m_domain.low[1]) / spacing));
             const int margin_x = ax == bx ? 2 : 1, margin_y = ay == by ? 2 : 1;
 
+            // Each row near the edge.
             for (int y = std::max(0, std::min(ay, by) - margin_y);
                  y <= std::min(maximum_y, std::max(ay, by) + margin_y);
                  ++y) {
+                // Each column near the edge.
                 for (int x = std::max(0, std::min(ax, bx) - margin_x);
                      x <= std::min(maximum_x, std::max(ax, bx) + margin_x);
                      ++x) {
+                    // Only the new half-step columns.
                     if ((x & 1) || (y & 1)) {
                         columns.try_emplace({unsigned(x), unsigned(y)});
 
+                        // The refined columns are capped.
                         if (m_columns.size() + columns.size() > m_settings.max_cells) {
                             throw std::runtime_error("inference refined XY budget exceeded");
                         }
@@ -451,6 +481,7 @@ private:
             }
         }
 
+        // Sample each new column.
         for (auto& [key, column] : columns) {
             sample_position(
                 m_domain.low[0] + key[0] * spacing, m_domain.low[1] + key[1] * spacing, column
@@ -461,10 +492,13 @@ private:
         m_edges.resize(m_result.cells.size());
         m_refining = true;
 
+        // Connect each new column.
         for (const auto& [key, column] : columns) {
+            // Each direction.
             for (const auto shift : {std::array<int, 2>{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) {
                 const int x = int(key[0]) + shift[0], y = int(key[1]) + shift[1];
 
+                // Outside the grid is skipped.
                 if (x < 0 || y < 0 || x > maximum_x || y > maximum_y) {
                     continue;
                 }
@@ -472,11 +506,13 @@ private:
                 const Key other{unsigned(x), unsigned(y)};
                 const std::vector<unsigned>* neighbours;
 
+                // Old columns are at even steps.
                 if (!(x & 1) && !(y & 1)) {
                     neighbours = &m_columns[unsigned(x) / 2 + m_domain.nx * (unsigned(y) / 2)];
                 } else {
                     const auto found = columns.find(other);
 
+                    // Missing or already linked pairs are skipped.
                     if (found == columns.end() || other < key) {
                         continue;
                     }
@@ -484,7 +520,9 @@ private:
                     neighbours = &found->second;
                 }
 
+                // Each cell.
                 for (auto a : column) {
+                    // Against each neighbour cell.
                     for (auto b : *neighbours) {
                         connect_pair(std::min(a, b), std::max(a, b), shift[0] != 0, transitions);
                     }
@@ -504,6 +542,7 @@ private:
         m_result.cells[first].component = id;
         auto& region = m_result.regions[id];
 
+        // Flood through the graph.
         while (!pending.empty()) {
             const auto current = pending.front();
 
@@ -511,6 +550,7 @@ private:
             region.cells.push_back(current);
             region.sky += m_result.cells[current].sky;
 
+            // Each neighbour.
             for (const auto next : m_edges[current]) {
                 // Visit every supported cell once, including isolated floor patches.
                 if (m_result.cells[next].component == ~0u) {
@@ -543,6 +583,7 @@ Result infer(
     validate_sampling(triangles, settings);
     const auto domain = sampling_domain(triangles, settings);
 
+    // Check each transition.
     for (const auto& transition : transitions) {
         // A malformed transform must fail before any seed or air-grid work.
         if (std::any_of(transition.inverse.begin(), transition.inverse.end(), [](float value) {
@@ -557,6 +598,7 @@ Result infer(
     Scene scene(triangles);
     std::unique_ptr<Scene> barriers;
 
+    // Barriers are checked too.
     if (!settings.lighting_barriers.empty()) {
         validate_sampling(settings.lighting_barriers, settings);
         (void)sampling_domain(settings.lighting_barriers, settings);

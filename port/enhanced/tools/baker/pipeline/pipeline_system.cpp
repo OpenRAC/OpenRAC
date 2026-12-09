@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Process-held cache locking and background resource budgets, independent of a graphics context.
+
 #include <algorithm>
 #include <stdexcept>
 #include <thread>

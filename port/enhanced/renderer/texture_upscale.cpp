@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Bounded Vulkan colour-reconstruction cache for world textures.
+
 #include "enhanced/renderer/texture_upscale.h"
 
 #include <algorithm>
@@ -50,6 +51,7 @@ Result<void> record_upscale(
     const auto output =
         execution.import_buffer("upscale scratch", buffer, vkgl::InitialContents::Discard);
 
+    // The scratch buffer must import.
     if (!output) {
         return unexpected(output.error());
     }
@@ -57,6 +59,7 @@ Result<void> record_upscale(
     const auto image =
         execution.import_image("upscaled texture", texture, vkgl::InitialContents::Discard);
 
+    // The upscaled texture must import.
     if (!image) {
         return unexpected(image.error());
     }
@@ -70,6 +73,7 @@ Result<void> record_upscale(
     };
     const auto captured = execution.capture_compute_reads(compute);
 
+    // The compute pass cannot run without its inputs.
     if (!captured) {
         return unexpected(captured.error());
     }
@@ -81,6 +85,7 @@ Result<void> record_upscale(
     const auto copy = commands.declarations("upscale texture copy");
     const auto added = execution.add_pass(copy, std::move(commands));
 
+    // A failed copy pass is passed on.
     if (!added) {
         return unexpected(added.error());
     }
@@ -111,7 +116,9 @@ void install_texture_upscaler(renderer::TexturePool& textures) {
 }
 
 void TextureUpscaler::release(Entry& entry) {
+    // Release every wrap mode's texture of the source.
     for (auto& texture : entry.textures) {
+        // Only made textures count against the cache.
         if (texture) {
             glDeleteTextures(1, &texture);
             m_cache_bytes -= entry.bytes;
@@ -121,6 +128,7 @@ void TextureUpscaler::release(Entry& entry) {
 }
 
 bool TextureUpscaler::reserve(std::size_t bytes, std::uint64_t frame) {
+    // A texture larger than the whole cache is never cached.
     if (bytes > kCacheBudget) {
         return false;
     }
@@ -129,18 +137,21 @@ bool TextureUpscaler::reserve(std::size_t bytes, std::uint64_t frame) {
     while (m_cache_bytes + bytes > kCacheBudget) {
         Entry* oldest = nullptr;
 
+        // Find the oldest entry not used for the pool's keep time.
         for (auto& [source, entry] : m_cache) {
             const bool cached =
                 std::any_of(entry.textures.begin(), entry.textures.end(), [](unsigned id) {
                     return id != 0;
                 });
 
+            // Only entries kept past the keep time can be dropped.
             if (cached && frame - entry.last_used >= renderer::TexturePool::kKeepFrames
                 && (!oldest || entry.last_used < oldest->last_used)) {
                 oldest = &entry;
             }
         }
 
+        // Nothing can be dropped, so there is no room.
         if (!oldest) {
             return false;
         }
@@ -154,6 +165,7 @@ bool TextureUpscaler::reserve(std::size_t bytes, std::uint64_t frame) {
 unsigned TextureUpscaler::prepare(
     unsigned source, int width, int height, unsigned wrap, std::uint64_t frame
 ) {
+    // Upscaling needs enhanced rendering and a texture larger than one texel.
     if (!enhanced_rendering_available() || width <= 1 || height <= 1) {
         return 0;
     }
@@ -163,12 +175,14 @@ unsigned TextureUpscaler::prepare(
     entry.last_used = frame;
     auto& result = entry.textures[wrap];
 
+    // A cached result is used again.
     if (result) {
         return result;
     }
 
     const auto bytes = byte_size(width, height);
 
+    // The result must fit the cache.
     if (!reserve(bytes, frame)) {
         return 0;
     }
@@ -177,6 +191,7 @@ unsigned TextureUpscaler::prepare(
 
     result = create(source, width, height, wrap, error);
 
+    // A made texture is counted against the cache.
     if (result) {
         entry.bytes = bytes;
         m_cache_bytes += bytes;
@@ -184,6 +199,7 @@ unsigned TextureUpscaler::prepare(
     } else {
         static log::Capped told(1);
 
+        // Warn once when upscaling fails.
         if (told()) {
             log::warn("{}; using Normal filtering", error);
         }
@@ -195,6 +211,7 @@ unsigned TextureUpscaler::prepare(
 void TextureUpscaler::forget(unsigned source) {
     auto found = m_cache.find(source);
 
+    // Drop the source's entry when it is cached.
     if (found != m_cache.end()) {
         release(found->second);
         m_cache.erase(found);
@@ -205,19 +222,23 @@ unsigned TextureUpscaler::create(
     unsigned source, int width, int height, unsigned wrap, std::string& error
 ) {
 #if defined(OPENRAC_VULKAN) && OPENRAC_VULKAN
+    // Upscaling needs enhanced rendering.
     if (!enhanced_rendering_available()) {
         return 0;
     }
 
     auto& shader = m_shaders[wrap];
 
+    // Each wrap mode's shader is built on first use.
     if (!shader.id()) {
         const auto source_code = recipe_sources::texture_upscale(wrap);
 
+        // A failed build gives no texture.
         if (!shader.build_compute("texture upscale", source_code, error)) {
             return 0;
         }
 
+        // The scratch buffer is made once.
         if (!m_buffer) {
             glGenBuffers(1, &m_buffer);
         }
@@ -245,6 +266,7 @@ unsigned TextureUpscaler::create(
 
     glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 0, 0);
 
+    // A failed recording deletes the half-made texture.
     if (!recorded) {
         glDeleteTextures(1, &result);
         error = recorded.error().message;
@@ -263,6 +285,7 @@ unsigned TextureUpscaler::create(
 }
 
 void TextureUpscaler::clear_cache() {
+    // Release every cached texture.
     for (auto& [source, entry] : m_cache) {
         release(entry);
     }
@@ -273,10 +296,12 @@ void TextureUpscaler::clear_cache() {
 void TextureUpscaler::release() {
     clear_cache();
 
+    // Release every wrap mode's shader.
     for (auto& shader : m_shaders) {
         shader.release();
     }
 
+    // Release the scratch buffer.
     if (m_buffer) {
         glDeleteBuffers(1, &m_buffer);
     }

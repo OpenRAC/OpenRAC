@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
+// Tests the probe density reduction on made-up fields: what it keeps and what it drops.
+
 #include <cmath>
 
 #include "enhanced/lighting/environment_gi.h"
@@ -19,10 +22,12 @@ ProbeVolume field(bool coarse = false) {
     grid.dimensions = coarse ? std::array<unsigned, 3>{2, 2, 2} : std::array<unsigned, 3>{9, 9, 9};
     auto volume = ProbeVolume::allocate(grid);
 
+    // Mark every probe valid.
     for (auto& probe : volume.probes) {
         probe.valid = true;
     }
 
+    // Fill the irradiance.
     for (auto& texel : volume.irradiance) {
         texel = {.25f, .5f, 1};
     }
@@ -33,7 +38,9 @@ ProbeVolume field(bool coarse = false) {
 std::vector<ProbeDensityReceiver> receivers() {
     std::vector<ProbeDensityReceiver> result;
 
+    // Each X.
     for (float x : {.1f, 1.f, 3.2f, 4.f, 7.f, 7.9f}) {
+        // Each normal.
         for (auto normal : {Float3{1, 0, 0}, Float3{0, 1, 0}, Float3{0, 0, 1}}) {
             result.push_back({{x, 4.2f, 4.2f}, normal});
         }
@@ -69,6 +76,7 @@ void uniform_field() {
     CHECK(report.original_probes == 729 && report.final_probes == 125);
     CHECK(report.accepted_axes == 3 && report.receivers == receivers().size());
 
+    // Each axis keeps its origin.
     for (unsigned a = 0; a < 3; ++a) {
         CHECK(reduced.grid.origin[a] == original.origin[a]);
         CHECK(reduced.grid.spacing[a] * float(reduced.grid.dimensions[a] - 1) == 8);
@@ -87,16 +95,21 @@ void uniform_field() {
 
 // Rejects density changes that lose directional light or visibility boundaries.
 void retain_lighting_and_visibility_changes() {
+    // Lighting and visibility changes.
     for (bool visibility : {false, true}) {
         auto fine = field();
 
+        // Change a column of probes.
         for (unsigned z = 0; z < 9; ++z) {
+            // Each row.
             for (unsigned y = 0; y < 9; ++y) {
                 const auto probe = 3 + 9 * (y + 9 * z);
 
+                // Each texel.
                 for (std::size_t texel = 0; texel < fine.grid.texels_per_probe(); ++texel) {
                     const auto index = probe * fine.grid.texels_per_probe() + texel;
 
+                    // The visibility case changes the moments.
                     if (visibility) {
                         fine.distance_moments[index] = {.1f, .01f};
                     } else {
@@ -141,6 +154,7 @@ void compressed_density_workers() {
     };
     fine.grid.settings_hash = identity(fine.grid);
 
+    // Each format.
     for (auto format : {ProbeTextureFormat::Bc6h, ProbeTextureFormat::Astc8x8}) {
         ProbeDensitySettings settings{true};
 
@@ -184,6 +198,7 @@ void weakly_supported_region_does_not_displace_valid_overlap() {
     auto empty = field();
     const Float3 normal{0, 0, 1};
 
+    // Invalidate every probe.
     for (auto& probe : empty.probes) {
         probe.valid = false;
     }
@@ -191,10 +206,12 @@ void weakly_supported_region_does_not_displace_valid_overlap() {
     // At this exact knot a valid neighbour with zero interpolation weight must not win a slot.
     empty.probes[5 + 9 * (4 + 9 * 4)].valid = true;
 
+    // Coarse probes are red.
     for (auto& texel : coarse.irradiance) {
         texel = {1, 0, 0};
     }
 
+    // Set every moment far.
     for (auto& moments : local.distance_moments) {
         moments = {1024, 1024 * 1024};
     }
@@ -205,6 +222,7 @@ void weakly_supported_region_does_not_displace_valid_overlap() {
 
     bias.normal_bias = bias.view_bias = 0;
 
+    // Two points.
     for (float x : {4.f, 4.1f}) {
         const Float3 point{x, 4, 4};
         const float support = probe_grid_support(empty, point, normal, 0, {});
@@ -214,6 +232,7 @@ void weakly_supported_region_does_not_displace_valid_overlap() {
 
         CHECK(expected.has_value());
 
+        // Expected samples match.
         if (expected) {
             CHECK(capture.sample(point, normal, normal, bias) == expected->irradiance);
         }

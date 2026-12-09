@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Offline frequency-domain mild-slope solve for a single incoming ocean mode.
+
 #include <algorithm>
 #include <array>
 #include <charconv>
@@ -65,6 +66,7 @@ Patch read_patch(const json::Value& document, double offshore_depth) {
 
     patch.depth.reserve(count);
 
+    // Read each cell's depth.
     for (std::size_t i = 0; i < count; ++i) {
         const double depth = depths[i].is_null() ? offshore_depth : depths[i].number();
 
@@ -90,6 +92,7 @@ Medium medium(double depth, double omega) {
     for (int step = 0; step < 48; ++step) {
         const double k = (low + high) * .5;
 
+        // Bisect for the wave number.
         if (k * std::tanh(k * depth) < deep_k) {
             low = k;
         } else {
@@ -122,6 +125,7 @@ struct System {
 std::vector<Wave> solve(System system) {
     auto& result = system.forcing;
 
+    // Eliminate forwards inside the band.
     for (std::size_t row = 0; row < result.size(); ++row) {
         const auto end = std::min(result.size(), row + system.bandwidth + 1);
         const Wave pivot = system.at(row, row);
@@ -131,6 +135,7 @@ std::vector<Wave> solve(System system) {
             throw std::runtime_error("unstable coastal wave system");
         }
 
+        // Each row below the pivot.
         for (std::size_t target = row + 1; target < end; ++target) {
             const Wave factor = system.at(row, target) / pivot;
 
@@ -141,15 +146,18 @@ std::vector<Wave> solve(System system) {
 
             result[target] -= factor * result[row];
 
+            // Subtract the scaled pivot row.
             for (std::size_t column = target; column < end; ++column) {
                 system.at(target, column) -= factor * system.at(row, column);
             }
         }
     }
 
+    // Then substitute backwards.
     for (std::size_t row = result.size(); row-- > 0;) {
         const auto end = std::min(result.size(), row + system.bandwidth + 1);
 
+        // Each known column.
         for (std::size_t column = row + 1; column < end; ++column) {
             result[row] -= system.at(row, column) * result[column];
         }
@@ -214,6 +222,7 @@ void assemble_row(
     system.forcing[row] = loss * incident(x, y);
     constexpr std::array<std::array<int, 2>, 4> kNeighbours{{{-1, 0}, {1, 0}, {0, -1}, {0, 1}}};
 
+    // Couple the cell to each neighbour.
     for (const auto& offset : kNeighbours) {
         const int nx = x + offset[0];
         const int ny = y + offset[1];
@@ -232,6 +241,7 @@ void assemble_row(
 
         diagonal -= face;
 
+        // Only the upper half is stored.
         if (neighbour > row) {
             system.at(row, neighbour) = face;
         }
@@ -245,7 +255,9 @@ std::vector<Wave> response(
     const auto count = patch.depth.size();
     std::vector<Medium> media(count, offshore);
 
+    // Each cell's medium.
     for (std::size_t i = 0; i < count; ++i) {
+        // A flat patch keeps the offshore medium everywhere.
         if (!flat) {
             media[i] = patch.depth[i] > 0 ? medium(patch.depth[i], omega) : Medium{};
         }
@@ -260,6 +272,7 @@ std::vector<Wave> response(
         patch.side, std::vector<Wave>(count * (patch.side + 1)), std::vector<Wave>(count)
     };
 
+    // Assemble each row.
     for (std::size_t row = 0; row < count; ++row) {
         assemble_row(system, patch, media, row, direction, offshore, flat);
     }
@@ -276,11 +289,13 @@ void write_response(std::ostream& out, const std::vector<Wave>& values, bool com
     };
     out << '[';
 
+    // Write each value.
     for (std::size_t i = 0; i < values.size(); ++i) {
         if (i) {
             out << ',';
         }
 
+        // Compact output writes null for zero.
         if (compact && values[i] == Wave{}) {
             out << "null";
         } else if (compact) {
@@ -303,6 +318,7 @@ std::vector<Wave> correction(
 ) {
     std::vector<Wave> result(coast.size());
 
+    // Work out each cell.
     for (std::size_t i = 0; i < result.size(); ++i) {
         // The water mesh masks solid banks independently of the wave correction.
         if (patch.depth[i] > 0) {
@@ -318,6 +334,7 @@ std::vector<Wave> correction(
 }  // namespace
 
 Result<std::string> ocean_spectrum(const std::filesystem::path& path, double offshore_depth) {
+    // A thrown error is returned as the result's error.
     try {
         // Match the standalone bake's finite-depth limits.
         if (!(offshore_depth >= .1 && offshore_depth <= 10000)) {
@@ -333,6 +350,7 @@ Result<std::string> ocean_spectrum(const std::filesystem::path& path, double off
         const auto patch = read_patch(document, offshore_depth);
         const double mean_height = document["mean_height"].number();
 
+        // Only the 64-cell Pokitaru patch at height 223 is supported.
         if (patch.side != 64 || patch.cell != .5 || mean_height < 222.99 || mean_height > 223.01) {
             throw std::runtime_error("ocean spectrum requires a 64-cell Pokitaru runtime patch");
         }
@@ -343,11 +361,13 @@ Result<std::string> ocean_spectrum(const std::filesystem::path& path, double off
             << "{\"version\":3,\"patch\":" << bake_json::json_text(document)
             << ",\"offshore_depth\":" << offshore_depth << ",\"modes\":[";
 
+        // Solve each mode.
         for (std::size_t i = 0; i < kModes.size(); ++i) {
             const auto [period, heading, amplitude] = kModes[i];
             const double omega = kTau / period;
             const auto offshore = medium(offshore_depth, omega);
 
+            // The offshore depth must be deep enough for the mode.
             if (offshore.k > 3) {
                 throw std::runtime_error("offshore depth is too shallow for the ocean spectrum");
             }
@@ -375,6 +395,7 @@ Result<std::string> ocean_spectrum(const std::filesystem::path& path, double off
 Result<std::string> coastal_wave(
     const std::filesystem::path& path, double period, double heading, double offshore_depth
 ) {
+    // A thrown error is returned as the result's error.
     try {
         // Bounds avoid degenerate frequency and depth inputs to the dispersion solve.
         if (!(period >= .25 && period <= 60 && std::isfinite(heading) && offshore_depth >= .1

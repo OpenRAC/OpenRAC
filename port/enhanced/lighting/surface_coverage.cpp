@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Surface coverage's bounded enclosure flood, accelerated by two-sided Embree collision queries.
+
 #include "enhanced/lighting/surface_coverage.h"
 
 #include <algorithm>

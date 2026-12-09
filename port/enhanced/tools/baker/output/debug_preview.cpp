@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
+// Writes the HTML debug preview of a bake (debug_preview.h): the level mesh and the baked grids.
+
 #include "enhanced/tools/baker/output/debug_preview.h"
 
 #include <algorithm>
@@ -32,13 +35,16 @@ void write_gi(std::ostream& out, const std::filesystem::path& bake) {
     std::vector<std::filesystem::path> paths;
     const auto registry = bake / "sparse.orpg.regions.json";
 
+    // The registry lists the published grids when there is one.
     if (std::filesystem::exists(registry)) {
         const auto document = bake_json::document(registry);
 
+        // Each listed grid.
         for (const auto& entry : document["regions"].items()) {
             const auto name = entry.string();
             const auto path = std::filesystem::path(name);
 
+            // Only plain region file names are read; others are bad.
             if (name.starts_with("region-") && path.extension() == ".orpg"
                 && path == path.filename()) {
                 paths.push_back(bake / path);
@@ -47,7 +53,9 @@ void write_gi(std::ostream& out, const std::filesystem::path& bake) {
             }
         }
     } else {
+        // Otherwise every region file in the folder.
         for (const auto& entry : std::filesystem::directory_iterator(bake)) {
+            // Region files only.
             if (entry.path().filename().string().starts_with("region-")
                 && entry.path().extension() == ".orpg") {
                 paths.push_back(entry.path());
@@ -57,6 +65,7 @@ void write_gi(std::ostream& out, const std::filesystem::path& bake) {
 
     std::sort(paths.begin(), paths.end());
 
+    // The sparse grid comes first.
     if (std::filesystem::exists(bake / "sparse.orpg")) {
         paths.insert(paths.begin(), bake / "sparse.orpg");
     }
@@ -64,6 +73,7 @@ void write_gi(std::ostream& out, const std::filesystem::path& bake) {
     out << '[';
     bool comma = false;
 
+    // Write each grid.
     for (const auto& path : paths) {
         const auto volume = decode_gpu_probes(bake_json::source_bytes(path));
         const auto& grid = volume.grid;
@@ -72,6 +82,7 @@ void write_gi(std::ostream& out, const std::filesystem::path& bake) {
 
         // Keep file names safe inside the inline JSON script.
         for (const auto c : path.filename().string()) {
+            // A name that could break the page is refused.
             if (c == '<' || c == '"' || c == '\\' || static_cast<unsigned char>(c) < 32) {
                 throw std::runtime_error("invalid GI preview filename");
             }
@@ -84,6 +95,7 @@ void write_gi(std::ostream& out, const std::filesystem::path& bake) {
 
         out << ",\"islands\":";
 
+        // The islands it covers: a list or one number.
         if (ownership.is_array()) {
             out << bake_json::json_text(ownership);
         } else if (ownership.is_number()) {
@@ -94,6 +106,7 @@ void write_gi(std::ostream& out, const std::filesystem::path& bake) {
 
         out << ",\"island\":";
 
+        // A single island, when there is exactly one.
         if (ownership.is_array() && ownership.items().size() == 1) {
             out << ownership[0].number();
         } else if (ownership.is_number()) {
@@ -114,6 +127,7 @@ void write_gi(std::ostream& out, const std::filesystem::path& bake) {
         out << ",\"roll\":[" << grid.frame.roll[0] << ',' << grid.frame.roll[1] << ']';
         out << ",\"probes\":[";
 
+        // Write each probe.
         for (std::size_t i = 0; i < volume.probes.size(); ++i) {
             const auto p = volume.position(i);
             const auto& probe = volume.probes[i];
@@ -134,12 +148,14 @@ void write_gi(std::ostream& out, const std::filesystem::path& bake) {
 
 // The viewer reads packed little-endian float32 XYZ triples.
 std::vector<unsigned> write_mesh(std::ostream& out, const std::filesystem::path& level) {
+    // Without collision there is no mesh.
     if (!std::filesystem::exists(level / "collision.glb")) {
         return {};
     }
 
     const auto mesh = load_coverage_collision(level);
 
+    // The collision must load.
     if (!mesh) {
         throw std::runtime_error(mesh.error().message);
     }
@@ -148,27 +164,34 @@ std::vector<unsigned> write_mesh(std::ostream& out, const std::filesystem::path&
         "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     std::vector<unsigned> water_triangles;
 
+    // Write every triangle, noting the water ones.
     for (unsigned index = 0; index < mesh->size(); ++index) {
         const auto& triangle = (*mesh)[index];
 
+        // Non-support triangles are water.
         if (!triangle.support) {
             water_triangles.push_back(index);
         }
 
+        // Each corner, as base64 of its float bytes.
         for (const auto& vertex : triangle.vertices) {
             std::array<unsigned, 12> bytes{};
 
+            // Little-endian bytes per axis.
             for (unsigned axis = 0; axis < 3; ++axis) {
                 const auto bits = std::bit_cast<std::uint32_t>(vertex[axis]);
 
+                // Each byte.
                 for (unsigned byte = 0; byte < 4; ++byte) {
                     bytes[4 * axis + byte] = (bits >> (8 * byte)) & 255;
                 }
             }
 
+            // Base64, three bytes at a time.
             for (unsigned i = 0; i < bytes.size(); i += 3) {
                 const auto bits = bytes[i] << 16 | bytes[i + 1] << 8 | bytes[i + 2];
 
+                // Four characters.
                 for (unsigned shift : {18u, 12u, 6u, 0u}) {
                     out.put(alphabet[(bits >> shift) & 63]);
                 }
@@ -214,7 +237,9 @@ std::filesystem::path write_debug_preview(
     page << "{\"points\":[";
     bool comma = false;
 
+    // Write the uncovered floor receivers.
     for (const auto& receiver : report["receiver_coverage"].items()) {
+        // Only uncovered receivers with probes.
         if (receiver.items().size() < 5 || receiver[3].number(-1) != 0) {
             continue;
         }
@@ -222,6 +247,7 @@ std::filesystem::path write_debug_preview(
         page << (comma ? ",[" : "[") << receiver[0].number() << ',' << receiver[1].number() << ','
              << receiver[2].number();
 
+        // Their probes.
         for (const auto& probe : receiver[4].items()) {
             page << ',' << probe.number();
         }
@@ -234,7 +260,9 @@ std::filesystem::path write_debug_preview(
     page << ",\"water\":[";
     comma = false;
 
+    // Write the receivers again for the second list.
     for (const auto& receiver : report["receiver_coverage"].items()) {
+        // Only uncovered receivers with probes.
         if (receiver.items().size() < 5 || receiver[3].number(-1) != 0) {
             continue;
         }
@@ -252,6 +280,7 @@ std::filesystem::path write_debug_preview(
                                                                      : "null");
     page << ",\"authored_reflection_count\":" << report["authored_volumes"].number();
 
+    // Copy the placement report's lists into the page.
     for (const auto& [key, source] :
          {std::pair{"captures", "capture_positions"},
           std::pair{"owners", "owners"},
@@ -264,7 +293,9 @@ std::filesystem::path write_debug_preview(
         page << ",\"" << key << "\":";
         auto encoded = report[source].is_array() ? bake_json::json_text(report[source]) : "[]";
 
+        // Escape < so the JSON cannot end the script.
         for (const char c : encoded) {
+            // Escape each <.
             if (c == '<') {
                 page << "\\u003c";
             } else {
@@ -275,6 +306,7 @@ std::filesystem::path write_debug_preview(
 
     page << ",\"placement_failures\":{\"failed\":" << (failed ? "true" : "false");
 
+    // Copy the failure lists.
     for (const auto* name : {"uncovered", "uncovered_owners", "placement_conflicts"}) {
         page << ",\"" << name
              << "\":" << (report[name].is_array() ? bake_json::json_text(report[name]) : "[]");
@@ -295,6 +327,7 @@ std::filesystem::path write_debug_preview(
     page << ",\"evidence\":[";
     comma = false;
 
+    // The floor graph is shown when the inputs exist.
     if (std::filesystem::exists(bake / "interior-inference.json")
         && std::filesystem::exists(bake / "seed-plan.json")) {
         const auto profile = load_level_bake_profile(level);
@@ -304,15 +337,20 @@ std::filesystem::path write_debug_preview(
         std::vector<bool> gameplay_reached(floors.size());
         std::vector<unsigned> pending;
 
+        // Start from the gameplay anchors.
         for (unsigned i = 0; i < floors.size(); ++i) {
+            // Anchored floors.
             if (floors[i].gameplay_anchor) {
                 gameplay_reached[i] = true;
                 pending.push_back(i);
             }
         }
 
+        // Flood the floor graph from the anchors.
         for (unsigned i = 0; i < pending.size(); ++i) {
+            // Each neighbour.
             for (auto next : floors[pending[i]].neighbours) {
+                // Visit each floor once.
                 if (!gameplay_reached[next]) {
                     gameplay_reached[next] = true;
                     pending.push_back(next);
@@ -320,9 +358,11 @@ std::filesystem::path write_debug_preview(
             }
         }
 
+        // Write each floor with evidence.
         for (unsigned i = 0; i < floors.size(); ++i) {
             const auto& floor = floors[i];
 
+            // Floors without evidence are left out.
             if (!floor.evidence) {
                 continue;
             }
@@ -338,6 +378,7 @@ std::filesystem::path write_debug_preview(
     page << "],\"playable_areas\":[";
     comma = false;
 
+    // Write each playable area.
     for (const auto& area : load_level_bake_profile(level).playable_areas) {
         page << (comma ? ",[" : "[") << area.minimum[0] << ',' << area.minimum[1] << ','
              << area.minimum[2] << ',' << area.maximum[0] << ',' << area.maximum[1] << ','
@@ -379,6 +420,7 @@ std::filesystem::path write_debug_preview(
     );
     const auto structure = bake_json::optional_object(bake / "structure-placement.json");
 
+    // Structure hints are shown when the plan matches the current hint file.
     if (const auto hash = structure.find("source_sha256");
         hash != structure.end() && std::filesystem::is_regular_file(level / "structure-hints.json")
         && hash->second.string() == bake_json::file_hash(level / "structure-hints.json")) {
@@ -387,6 +429,7 @@ std::filesystem::path write_debug_preview(
 
     const auto manifest = bake_json::optional_object(level / "manifest.json");
 
+    // The profile is embedded when the manifest names the level.
     if (manifest.contains("game") && manifest.contains("version") && manifest.contains("level")) {
         embed_profile_data(
             "bake_profile_target",
@@ -405,6 +448,7 @@ std::filesystem::path write_debug_preview(
 
     page << "\",\"water_triangles\":[";
 
+    // Write each water triangle's index.
     for (unsigned i = 0; i < water_triangles.size(); ++i) {
         page << (i ? "," : "") << water_triangles[i];
     }
@@ -413,6 +457,7 @@ std::filesystem::path write_debug_preview(
 
     const auto output = bake / "bake-preview.html";
 
+    // A failed write is an error.
     if (const auto result = write_stage_file(output, page.view()); !result) {
         throw std::runtime_error(result.error().message);
     }

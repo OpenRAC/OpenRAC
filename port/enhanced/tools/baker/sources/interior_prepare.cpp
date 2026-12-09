@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Native interior preparation: stage caching, bounded source plans and preservation of authored overrides.
+
 #include "enhanced/tools/baker/sources/interior_prepare.h"
 
 #include <algorithm>
@@ -64,6 +65,7 @@ json::Value read_json(const std::filesystem::path& path) {
         return value;
     }
 
+    // A file that does not parse is an error.
     if (!json::parse_file(path.string(), value, error)) {
         throw std::runtime_error(error);
     }
@@ -73,15 +75,18 @@ json::Value read_json(const std::filesystem::path& path) {
 
 // Reads a finite three-component authoring coordinate.
 interiors::Point read_point(const json::Value& value) {
+    // A point has three coordinates.
     if (value.items().size() != 3) {
         throw std::runtime_error("lighting-environments.json requires three coordinates per point");
     }
 
     interiors::Point point{};
 
+    // Each coordinate is finite and fits a float.
     for (unsigned axis = 0; axis < 3; ++axis) {
         const double component = value[axis].number(std::numeric_limits<double>::quiet_NaN());
 
+        // A bad coordinate is a bad file.
         if (!std::isfinite(component) || std::abs(component) > std::numeric_limits<float>::max()) {
             throw std::runtime_error("lighting-environments.json contains an invalid coordinate");
         }
@@ -96,6 +101,7 @@ interiors::Point read_point(const json::Value& value) {
 int read_integer(const json::Value& value, int maximum) {
     const double number = value.number(-1);
 
+    // A whole number from 0 to the maximum.
     if (!(number >= 0 && number <= maximum && std::floor(number) == number)) {
         throw std::runtime_error("lighting-environments.json contains an invalid light or colour");
     }
@@ -113,12 +119,14 @@ struct AuthoredFrame {
 interiors::Settings read_authoring(const std::filesystem::path& path) {
     interiors::Settings settings;
 
+    // Without the file the defaults are used.
     if (!std::filesystem::exists(path)) {
         return settings;
     }
 
     const auto data = read_json(path);
 
+    // The file is version 1 with barriers and sources.
     if (data["version"].number() != 1 || !data["barriers"].is_array()
         || !data["sources"].is_array()) {
         throw std::runtime_error(
@@ -128,16 +136,19 @@ interiors::Settings read_authoring(const std::filesystem::path& path) {
 
     const auto& definitions = data["frames"];
 
+    // Frames are an object when given.
     if (!definitions.is_null() && !definitions.is_object()) {
         throw std::runtime_error("lighting-environments.json frames must be an object");
     }
 
     std::map<std::string, AuthoredFrame> frames;
 
+    // Read each named frame.
     for (const auto& [name, definition] : definitions.members()) {
         const auto up = read_point(definition["up"]);
         const auto length = std::hypot(up[0], up[1], up[2]);
 
+        // A frame has a name and an up vector that points up.
         if (name.empty() || !std::isfinite(length) || up[2] <= 0 || length < 1e-6f) {
             throw std::runtime_error(
                 "lighting-environments.json frame requires a name and an upward vector"
@@ -151,7 +162,9 @@ interiors::Settings read_authoring(const std::filesystem::path& path) {
 
     unsigned barrier_index = 0;
 
+    // Read each barrier triangle.
     for (const auto& triangle : data["barriers"].items()) {
+        // A triangle has three corners.
         if (triangle.items().size() != 3) {
             throw std::runtime_error("lighting-environments.json barriers require three vertices");
         }
@@ -167,6 +180,7 @@ interiors::Settings read_authoring(const std::filesystem::path& path) {
             double(c[0]) - a[0], double(c[1]) - a[1], double(c[2]) - a[2]
         };
 
+        // A zero-area triangle is an error.
         if (u[1] * v[2] == u[2] * v[1] && u[2] * v[0] == u[0] * v[2]
             && u[0] * v[1] == u[1] * v[0]) {
             throw std::runtime_error(
@@ -178,24 +192,29 @@ interiors::Settings read_authoring(const std::filesystem::path& path) {
         ++barrier_index;
     }
 
+    // Read each source.
     for (const auto& source : data["sources"].items()) {
         const auto& ambient = source["ambient"];
 
+        // Ambient is three RGB bytes.
         if (ambient.items().size() != 3) {
             throw std::runtime_error("lighting-environments.json ambient requires three RGB bytes");
         }
 
         AuthoredFrame frame{0, {0, 0, 1}};
 
+        // A source's up vector belongs in a named frame.
         if (!source["up"].is_null()) {
             throw std::runtime_error(
                 "lighting-environments.json source up belongs in a named frame"
             );
         }
 
+        // A source may name its frame.
         if (!source["frame"].is_null()) {
             const auto found = frames.find(source["frame"].string());
 
+            // The frame must exist.
             if (found == frames.end()) {
                 throw std::runtime_error(
                     "lighting-environments.json source refers to an unknown frame"
@@ -245,6 +264,7 @@ std::map<unsigned, Mood> label_moods(
 ) {
     std::map<unsigned, Mood> labels;
 
+    // Give each seed's label the mood of its transition.
     for (const auto& seed : result.seeds) {
         const auto found = std::find_if(
             input.transitions.begin(), input.transitions.end(), [&](const auto& transition) {
@@ -268,9 +288,11 @@ std::map<unsigned, Mood> label_moods(
         labels[seed.label] = mood;
     }
 
+    // Then each source's label its own mood.
     for (std::size_t index = 0; index < result.source_labels.size(); ++index) {
         const unsigned label = result.source_labels[index];
 
+        // Only sources that reached a label.
         if (label != ~0u) {
             const auto& source = settings.lighting_sources[index];
 
@@ -296,6 +318,7 @@ std::string source_plan(
         << input.generation_sha256 << "\",\"settings\":" << source_settings() << ",\"samples\":[";
     bool first = true;
 
+    // Write each cell.
     for (std::size_t i = 0; i < result.cells.size(); ++i) {
         const auto& cell = result.cells[i];
         const auto& region = result.regions.at(cell.component);
@@ -327,6 +350,7 @@ std::string source_plan(
             << ",\"light_set\":" << mood.light << ",\"ambient\":[" << mood.ambient[0] << ','
             << mood.ambient[1] << ',' << mood.ambient[2] << ']';
 
+        // A non-default up vector is written.
         if (mood.up != interiors::Point{0, 0, 1}) {
             out << ",\"up\":[" << mood.up[0] << ',' << mood.up[1] << ',' << mood.up[2] << ']';
         }
@@ -369,10 +393,12 @@ Result<bool> prepare_level_interiors(
     bool generate_sources,
     const std::filesystem::path& overrides
 ) {
+    // Any failure is returned as the preparation's error.
     try {
         profiling::Zone zone("Prepare level interiors");
         const auto source = interior_source_identity(level, gameplay, overrides);
 
+        // The source must identify.
         if (!source) {
             return unexpected(source.error());
         }
@@ -398,6 +424,7 @@ Result<bool> prepare_level_interiors(
 
         auto input = load_interior_input(level, gameplay, overrides);
 
+        // The input must load.
         if (!input) {
             return unexpected(input.error());
         }
@@ -408,6 +435,7 @@ Result<bool> prepare_level_interiors(
 
         // Validate source selection before publishing any diagnostic or generated sidecar.
         for (std::size_t index = 0; index < result.source_labels.size(); ++index) {
+            // Warn for each source that reached no enclosed air.
             if (result.source_labels[index] == ~0u) {
                 log::warn("lighting-environments.json source {} did not reach enclosed air", index);
             }
@@ -423,6 +451,7 @@ Result<bool> prepare_level_interiors(
         // Compare bytes, not timestamps: unchanged generated text can retain the earlier snapshot.
         bool changed = false;
 
+        // Only a plan this tool owns is written.
         if (owned) {
             assets::disc::Sha256 digest;
 

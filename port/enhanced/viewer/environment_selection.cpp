@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
+// The environment selection pass (environment_selection.h): its buffer, its compute pass and its
+// bindings.
+
 #include "enhanced/viewer/environment_selection.h"
 
 #include "common/log.h"
@@ -23,6 +27,7 @@ constexpr unsigned kTileWords = 1 + kMaskWords;
 }  // namespace
 
 void EnvironmentSelection::ensure_buffer() const {
+    // The buffer is made once.
     if (m_buffer) {
         return;
     }
@@ -53,6 +58,7 @@ bool EnvironmentSelection::prepare(
 ) {
     release();
 
+    // The metadata must be whole captures, no more than the capture limit.
     if (!enhanced_rendering_available() || metadata.empty()
         || metadata.size() % kEnvironmentMetadataStride != 0
         || metadata.size() / kEnvironmentMetadataStride > kEnvironmentProbeLimit) {
@@ -78,10 +84,12 @@ bool EnvironmentSelection::prepare(
 
     glGetIntegerv(GL_MAX_SHADER_STORAGE_BUFFER_BINDINGS, &bindings);
 
+    // The pass needs a storage binding past slot 8.
     if (bindings <= 8) {
         return false;
     }
 
+    // The pass fails if its shader does not build.
     if (!m_cull.build_compute(
             "tiled environment-probe culling", shaders::environment_selection_comp, error
         )) {
@@ -94,12 +102,14 @@ bool EnvironmentSelection::prepare(
 bool EnvironmentSelection::dispatch(
     const renderer::Camera& camera, const std::array<int, 4>& viewport
 ) const {
+    // Selection needs its shader and a viewport.
     if (!m_cull.id() || viewport[2] <= 0 || viewport[3] <= 0) {
         return false;
     }
 
     const auto clip = renderer::multiply(camera.projection, camera.view);
 
+    // The masks stay valid while the camera and viewport do.
     if (m_started && clip == m_clip && viewport == m_viewport) {
         return true;
     }
@@ -110,6 +120,7 @@ bool EnvironmentSelection::dispatch(
 
     glBindBuffer(GL_SHADER_STORAGE_BUFFER, m_buffer);
 
+    // The buffer is sized again only when the tile count changes.
     if (m_words != words) {
         glBufferData(
             GL_SHADER_STORAGE_BUFFER,
@@ -153,6 +164,7 @@ void EnvironmentSelection::bind(
     const auto location = shader.uniform("environment_tiled");
     const auto metadata = shader.uniform("environment_metadata");
 
+    // Programs without environment selection need no binding.
     if (location < 0 && metadata < 0) {
         return;
     }
@@ -184,20 +196,24 @@ void EnvironmentSelection::bind(
 void EnvironmentSelection::release() {
     m_cull.release();
 
+    // Release the mask view.
     if (m_texture) {
         glDeleteTextures(1, &m_texture);
     }
 
+    // Release the mask buffer.
     if (m_buffer) {
         glDeleteBuffers(1, &m_buffer);
     }
 
     m_buffer = m_texture = 0;
 
+    // Release the metadata view.
     if (m_metadata_texture) {
         glDeleteTextures(1, &m_metadata_texture);
     }
 
+    // Release the metadata buffer.
     if (m_metadata_buffer) {
         glDeleteBuffers(1, &m_metadata_buffer);
     }

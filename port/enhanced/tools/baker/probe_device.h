@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Headless HDR format detection for the local bake device, without a rendering context.
+
 #pragma once
 #include "enhanced/lighting/probe_texture.h"
 

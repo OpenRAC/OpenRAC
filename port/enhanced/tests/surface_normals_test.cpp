@@ -48,6 +48,7 @@ scene::LevelData smooth_level(float sign, bool skinned, bool cutout) {
     level.light_sets[4] = -1;
     level.light_sets[12] = 1;
 
+    // Make each vertex.
     for (const renderer::Vec3 p : {renderer::Vec3{-4, -4, 0}, {4, -4, 0}, {4, 4, 0}, {-4, 4, 0}}) {
         scene::Vertex vertex{};
 
@@ -66,10 +67,13 @@ scene::LevelData smooth_level(float sign, bool skinned, bool cutout) {
     level.materials.push_back({});
     level.materials[0].cutout = cutout;
 
+    // The cutout case adds a texture.
     if (cutout) {
         renderer::Rgba8Image image(4, 4);
 
+        // Each row.
         for (unsigned y = 0; y < 4; ++y) {
+            // Each texel.
             for (unsigned x = 0; x < 4; ++x) {
                 image.set_texel(
                     x, y, ((x == 0 && y == 0) || (x == 3 && y == 3)) ? 0x00ffffffu : 0xffffffffu
@@ -99,6 +103,7 @@ scene::LevelData smooth_level(float sign, bool skinned, bool cutout) {
 scene::LevelData normal_variants(bool skinned, bool cutout) {
     auto level = smooth_level(1, skinned, cutout);
 
+    // Add each variant.
     for (const float sign : {-1.f, 0.f}) {
         auto variant = smooth_level(sign, skinned, cutout);
         const auto vertex_base = static_cast<std::uint32_t>(level.vertices.size());
@@ -107,12 +112,14 @@ scene::LevelData normal_variants(bool skinned, bool cutout) {
         level.vertices
             .insert(level.vertices.end(), variant.vertices.begin(), variant.vertices.end());
 
+        // Shift its indices.
         for (const auto index : variant.indices) {
             level.indices.push_back(vertex_base + index);
         }
 
         auto model = std::move(variant.models.front());
 
+        // Shift its primitives.
         for (auto& primitive : model.primitives) {
             primitive.first_index += index_base;
         }
@@ -131,16 +138,21 @@ lighting::ProbeVolume directional_probes() {
     grid.spacing = {32, 32, 32};
     auto volume = lighting::ProbeVolume::allocate(grid);
 
+    // Mark every probe valid.
     for (auto& probe : volume.probes) {
         probe.valid = true;
     }
 
+    // Set every moment far.
     for (auto& moments : volume.distance_moments) {
         moments = {1024, 1024 * 1024};
     }
 
+    // Fill each probe.
     for (std::size_t probe = 0; probe < volume.probes.size(); ++probe) {
+        // Each row.
         for (unsigned y = 0; y < grid.map_resolution; ++y) {
+            // Each texel.
             for (unsigned x = 0; x < grid.map_resolution; ++x) {
                 const auto n = lighting::oct_decode(
                     {(static_cast<float>(x) + .5f) / static_cast<float>(grid.map_resolution),
@@ -195,6 +207,7 @@ void set_normal_variant(scene::LevelScene& scene, bool skinned, float sign) {
         instance.palette = 0;
         auto pose = renderer::identity();
 
+        // Tilted variants change the pose.
         if (sign != 0) {
             pose[0] = pose[10] = .98f;
             pose[8] = .15f;
@@ -237,6 +250,7 @@ void check_normal_variant(NormalCase& fixture, float sign) {
         capture->capture(target);
     };
 
+    // Each probe view.
     for (const int mode : {2, 3}) {
         scene.set_probe_view(mode);
         renderer::render_opt::set(renderer::render_opt::Opt::PrepassRigid, false);
@@ -244,6 +258,7 @@ void check_normal_variant(NormalCase& fixture, float sign) {
         const auto reference = frame.read_rgba(), normals = capture->normals,
                    depth = capture->depths;
 
+        // View 2 checks the indirect light.
         if (mode == 2) {
             // Indirect diagnostics sample probes directly to show gaps the early-lighting cache fills.
             CHECK(normals.empty() && depth.empty());
@@ -259,6 +274,7 @@ void check_normal_variant(NormalCase& fixture, float sign) {
         check_smooth_colour(frame.read_rgba(), sign);
     }
 
+    // Tilted, solid variants check the normals.
     if (sign != 0 && !cutout) {
         // Close surfaces have tiny position derivatives, especially at gameplay resolutions.
         // Their smooth normals must remain valid rather than becoming the neutral fallback.
@@ -268,6 +284,7 @@ void check_normal_variant(NormalCase& fixture, float sign) {
             renderer.render(input, {frame.id(), 64, 64});
             CHECK(!capture->normals.empty());
 
+            // Check the centre normal.
             if (!capture->normals.empty()) {
                 constexpr std::size_t centre = (32 * 64 + 32) * 4;
 
@@ -292,6 +309,7 @@ void test_smooth_normals(bool skinned, bool cutout, int samples) {
         scene.upload(normal_variants(skinned, cutout), renderer.textures(), error);
     CHECK(uploaded);
 
+    // Report a failed upload.
     if (!uploaded) {
         std::fprintf(stderr, "%s\n", error.c_str());
         return;
@@ -300,6 +318,7 @@ void test_smooth_normals(bool skinned, bool cutout, int samples) {
     CHECK(lighting::scene_lighting(scene)->set_probe_volume(directional_probes(), error));
     const auto layer = skinned ? scene::Layer::Mobys : scene::Layer::Terrain;
 
+    // Skinned cases add terrain.
     if (skinned) {
         // Terrain owns the shared early-lighting/prepass request, even in a moby-only fixture.
         CHECK(renderer.add(
@@ -318,6 +337,7 @@ void test_smooth_normals(bool skinned, bool cutout, int samples) {
     CHECK(frame.create(64, 64, error, samples, samples == 1));
     NormalCase fixture{renderer, scene, *capture, frame, skinned, cutout, samples};
 
+    // Each variant.
     for (const float sign : {1.f, -1.f, 0.f}) {
         check_normal_variant(fixture, sign);
     }
@@ -329,7 +349,9 @@ void test_smooth_normals(bool skinned, bool cutout, int samples) {
 
 // Exercises both normal signs and missing data for every static/skinned material variant.
 void test_mesh_variants(int samples) {
+    // Rigid and skinned.
     for (const bool skinned : {false, true}) {
+        // Solid and cutout.
         for (const bool cutout : {false, true}) {
             test_smooth_normals(skinned, cutout, samples);
         }
@@ -341,6 +363,7 @@ void test_depth_only([[maybe_unused]] test::GlContext& context) {
     stats::set_enabled(stats::Client::Dump, true);
     std::uint64_t stamp = 0;
 
+    // Solid and cutout.
     for (bool cutout : {false, true}) {
         renderer::Renderer renderer;
         scene::LevelScene scene;
@@ -352,6 +375,7 @@ void test_depth_only([[maybe_unused]] test::GlContext& context) {
             scene.upload(smooth_level(1, false, cutout), renderer.textures(), error);
         CHECK(uploaded);
 
+        // Report a failed upload.
         if (!uploaded) {
             std::fprintf(stderr, "%s\n", error.c_str());
             return;
@@ -394,6 +418,7 @@ void test_depth_only([[maybe_unused]] test::GlContext& context) {
         };
         std::vector<std::uint8_t> pixels, depths;
 
+        // Without and with the direct depth.
         for (bool rigid : {false, true}) {
             renderer::render_opt::set(renderer::render_opt::Opt::ProbeSelectionDirectDepth, rigid);
             renderer::render_opt::set(renderer::render_opt::Opt::PrepassRigid, rigid);
@@ -401,12 +426,14 @@ void test_depth_only([[maybe_unused]] test::GlContext& context) {
 #if defined(OPENRAC_VULKAN)
             const bool capture_reads = gl::is_vulkan() && cutout && !rigid;
 
+            // Capture the reads when asked.
             if (capture_reads) {
                 CHECK(vkgl::capture_frame_graph());
             }
 #endif
             renderer.render(input, target);
 #if defined(OPENRAC_VULKAN)
+            // Present the captured frame.
             if (capture_reads) {
                 context.window().swap();
                 const auto description = vkgl::frame_graph_description();
@@ -422,6 +449,7 @@ void test_depth_only([[maybe_unused]] test::GlContext& context) {
 
             CHECK(capture->normals.empty() && !capture->depths.empty());
 
+            // The first pass keeps the pixels.
             if (!rigid) {
                 pixels = actual;
                 depths = capture->depths;
@@ -433,6 +461,7 @@ void test_depth_only([[maybe_unused]] test::GlContext& context) {
 
             CHECK(measured != nullptr);
 
+            // Read a measured gauge.
             if (measured) {
                 const auto at = std::find_if(
                     measured->gauges.begin(), measured->gauges.end(), [](const auto& g) {
@@ -454,6 +483,7 @@ void test_depth_only([[maybe_unused]] test::GlContext& context) {
 
 // Runs static/skinned, cutout, reversed-normal and MSAA cases on the enhanced backend.
 int main() {
+    // Report any exception.
     try {
         test::GlContext context;
         std::string why;
@@ -471,12 +501,14 @@ int main() {
             vkgl::test_reuse_programs(true);
         }
 #endif
+        // Single and multi-sample.
         for (const int samples : {1, 4}) {
             test_mesh_variants(samples);
         }
 
         test_depth_only(context);
 #if defined(OPENRAC_VULKAN)
+        // Vulkan checks program reuse.
         if (gl::is_vulkan()) {
             CHECK(vkgl::submission_counters().test_program_reuses > 0);
             CHECK(vkgl::submission_counters().validation_errors == 0);

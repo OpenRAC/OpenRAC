@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
 // Debug paths preserve typed gameplay links without changing the probe-volume floor domain.
+
 #include <algorithm>
 #include <fstream>
 #include <set>
@@ -33,6 +35,7 @@ void segment(std::ostream& out, Float3 a, Float3 b, unsigned& count, float lift 
 void paths(std::ostream& out, const bake_detail::RoomLayout& layout, bool jumps) {
     unsigned count = 0;
 
+    // Draw each medial edge.
     for (auto edge : layout.medial_edges) {
         // Floor edges stay solid; only the checked airborne trajectories use dashes.
         if (!jumps) {
@@ -40,6 +43,7 @@ void paths(std::ostream& out, const bake_detail::RoomLayout& layout, bool jumps)
         }
     }
 
+    // Draw each link of the chosen kind.
     for (const auto& link : layout.links) {
         // Keep jump geometry separate so the overlay can distinguish traversal from floor support.
         if ((link.kind == bake_detail::RoomLinkKind::Jump) != jumps) {
@@ -50,6 +54,7 @@ void paths(std::ostream& out, const bake_detail::RoomLayout& layout, bool jumps)
         const unsigned steps = link.kind == bake_detail::RoomLinkKind::Jump ? 16u : 1u;
 
         const auto point = [&](float t) {
+            // Jumps follow their arc; other links are straight.
             if (link.kind == bake_detail::RoomLinkKind::Jump) {
                 return bake_detail::room_jump_position(a, b, link.apex, t);
             }
@@ -57,6 +62,7 @@ void paths(std::ostream& out, const bake_detail::RoomLayout& layout, bool jumps)
             return bake_detail::add(bake_detail::mul(a, 1 - t), bake_detail::mul(b, t));
         };
 
+        // Draw the link in steps.
         for (unsigned i = 0; i < steps; ++i) {
             segment(out, point(float(i) / float(steps)), point(float(i + 1) / float(steps)), count);
         }
@@ -67,6 +73,7 @@ void paths(std::ostream& out, const bake_detail::RoomLayout& layout, bool jumps)
 void key_points(std::ostream& out, const bake_detail::RoomLayout& layout, bool centres) {
     std::vector<unsigned> degree(layout.medial_points.size());
 
+    // Count each point's edges.
     for (auto edge : layout.medial_edges) {
         ++degree[edge[0]];
         ++degree[edge[1]];
@@ -74,12 +81,14 @@ void key_points(std::ostream& out, const bake_detail::RoomLayout& layout, bool c
 
     unsigned count = 0;
 
+    // Write the selected points.
     for (unsigned i = 0; i < layout.medial_points.size(); ++i) {
         const bool selected =
             centres ? std::find(layout.medial_centres.begin(), layout.medial_centres.end(), i)
                           != layout.medial_centres.end()
                     : degree[i] >= 3;
 
+        // Centres, or junctions of three or more edges.
         if (selected) {
             const auto p = display_point(layout, i);
 
@@ -90,6 +99,7 @@ void key_points(std::ostream& out, const bake_detail::RoomLayout& layout, bool c
 
 // Typed links remain available for inspection independently of their rendered line segments.
 void link_records(std::ostream& out, const bake_detail::RoomLayout& layout) {
+    // Write each link.
     for (unsigned i = 0; i < layout.links.size(); ++i) {
         const auto& link = layout.links[i];
         const auto a = layout.medial_points[link.from], b = layout.medial_points[link.to];
@@ -117,6 +127,7 @@ void write_medial_axis_report(
     const auto draw = [&](unsigned from, unsigned to) {
         const std::array<unsigned, 2> key{std::min(from, to), std::max(from, to)};
 
+        // Each pair is drawn once.
         if (!drawn.insert(key).second) {
             return;
         }
@@ -129,6 +140,7 @@ void write_medial_axis_report(
         ++degree[to];
     };
 
+    // Draw each medial edge.
     for (unsigned i = 0; i < layout.medial_edges.size(); ++i) {
         const auto edge = layout.medial_edges[i];
 
@@ -138,6 +150,7 @@ void write_medial_axis_report(
     // Watershed boundaries split ownership, not physically continuous floor paths.
     // Include the checked supported links; airborne jump arcs remain separate diagnostics.
     for (const auto& link : layout.links) {
+        // And every link that is not a jump.
         if (link.kind != bake_detail::RoomLinkKind::Jump) {
             draw(link.from, link.to);
         }
@@ -147,11 +160,14 @@ void write_medial_axis_report(
     bool comma = false;
     std::vector<bool> centre(layout.medial_points.size());
 
+    // Mark the centres.
     for (auto a : layout.medial_centres) {
         centre[a] = true;
     }
 
+    // Write each point worth showing.
     for (unsigned i = 0; i < layout.medial_points.size(); ++i) {
+        // Plain path points are skipped.
         if (!centre[i] && (degree[i] == 0 || degree[i] == 2)) {
             continue;
         }
@@ -165,6 +181,7 @@ void write_medial_axis_report(
 
     out << "],\"entrances\":[";
 
+    // Write each entrance pair.
     for (unsigned i = 0; i + 1 < layout.medial_entrances.size(); i += 2) {
         const auto from = layout.medial_entrances[i], to = layout.medial_entrances[i + 1];
 
@@ -185,6 +202,7 @@ void write_medial_axis_report(
     key_points(out, layout, true);
     out << "],\"columns\":[";
 
+    // Write each floor's column.
     for (unsigned i = 0; i < floors.size(); ++i) {
         const auto p = floors[i].position;
 
@@ -196,6 +214,7 @@ void write_medial_axis_report(
     link_records(out, layout);
     out << "]}\n";
 
+    // A failed write is an error.
     if (!out) {
         throw std::runtime_error("cannot write area route diagnostics");
     }

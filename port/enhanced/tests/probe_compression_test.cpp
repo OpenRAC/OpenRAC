@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // CPU codec regression tests: HDR energy, paired gutters and untouched visibility/BRDF planes.
+
 #include <algorithm>
 #include <cfenv>
 #include <cmath>
@@ -28,10 +29,13 @@ ProbeVolume fixture() {
     grid.dimensions = {2, 2, 2};
     auto volume = ProbeVolume::allocate(grid);
 
+    // Fill each probe.
     for (std::size_t probe = 0; probe < volume.probes.size(); ++probe) {
         volume.probes[probe] = {{.125f, -.25f, .375f}, true, true};
 
+        // Each row.
         for (unsigned y = 1; y <= 6; ++y) {
+            // Each texel.
             for (unsigned x = 1; x <= 6; ++x) {
                 const auto at = probe * 64 + std::size_t(y) * 8 + x;
                 const float value = .5f + .05f * static_cast<float>(x + y);
@@ -55,12 +59,14 @@ double paired_error(const ProbeVolume& source, const ProbeVolume& decoded) {
 
     double maximum_pair_error = 0;
 
+    // Compare each texel.
     for (std::size_t i = 0; i < decoded.irradiance.size(); ++i) {
         const auto& value = source.irradiance[i];
 
         const double scale =
             std::max(.0001, .2126 * value[0] + .7152 * value[1] + .0722 * value[2]);
 
+        // Each channel.
         for (unsigned c = 0; c < 3; ++c) {
             maximum_pair_error = std::max(
                 maximum_pair_error,
@@ -78,6 +84,7 @@ void test_astc_verification_rounding() {
     const auto reference = decode_probes(encoded);
     const int previous = std::fegetround();
 
+    // Each rounding mode.
     for (const int mode : {FE_TOWARDZERO, FE_DOWNWARD, FE_UPWARD}) {
         CHECK(std::fesetround(mode) == 0);
         const auto gpu = decode_gpu_probes(encoded);
@@ -93,6 +100,7 @@ void test_astc_verification_rounding() {
     CHECK(std::fesetround(FE_TOWARDZERO) == 0);
     bool rejected = false;
 
+    // Decode a bad block.
     try {
         // All-zero ASTC is invalid, so this exercises restoration during decoder failure.
         validate_probe_texture(ProbeTextureFormat::Astc8x8, 8, 8, std::vector<std::uint8_t>(16));
@@ -128,7 +136,9 @@ void test_probe_planes(ProbeTextureFormat format) {
     CHECK(decoded.distance_moments == source.distance_moments);
     double squared = 0, reference = 0;
 
+    // Compare each texel.
     for (std::size_t i = 0; i < source.irradiance.size(); ++i) {
+        // Each channel.
         for (unsigned c = 0; c < 3; ++c) {
             const double delta = decoded.irradiance[i][c] - source.irradiance[i][c];
 
@@ -141,6 +151,7 @@ void test_probe_planes(ProbeTextureFormat format) {
     CHECK(paired_error(source, decoded) <= .005);
     bool rejected = false;
 
+    // A short buffer must throw.
     try {
         decode_gpu_probes(std::vector<std::uint8_t>(encoded.begin(), encoded.end() - 1));
     } catch (const std::runtime_error&) {
@@ -152,14 +163,17 @@ void test_probe_planes(ProbeTextureFormat format) {
 
 // Packed inputs must be rejected at the public boundary before assuming a decoded raw plane layout.
 void test_rejects_packed_probe_inputs() {
+    // Each depth format.
     for (auto depth : {ProbeDepthFormat::Rg8, ProbeDepthFormat::Rg16}) {
         const auto bytes =
             encode_baked_probes(fixture(), ProbeTextureFormat::R11G11B10, {1}, depth);
         const auto packed = decode_gpu_probes(bytes);
 
+        // Each colour format.
         for (auto colour : {ProbeTextureFormat::R11G11B10, ProbeTextureFormat::Bc6h}) {
             bool rejected = false;
 
+            // Packed input must throw.
             try {
                 const auto result = encode_baked_probes(packed, colour);
             } catch (const std::runtime_error& error) {
@@ -200,7 +214,9 @@ void test_reflection_planes(ProbeTextureFormat format) {
     integrate_environment_brdf(asset, 16);
     std::vector<std::uint32_t> brdf;
 
+    // Copy the BRDF table.
     for (unsigned y = 0; y < kEnvironmentBrdfSize; ++y) {
+        // Each column.
         for (unsigned x = 0; x < kEnvironmentBrdfSize; ++x) {
             brdf.push_back(asset.pixels[std::size_t(asset.brdf_row() + y) * asset.width() + x]);
         }
@@ -221,10 +237,12 @@ void test_reflection_planes(ProbeTextureFormat format) {
 
     float maximum_error = 0;
 
+    // Check each mip.
     for (unsigned mip = 0; mip < asset.levels(); ++mip) {
         const auto at = std::size_t(asset.level_row(mip) + 1) * asset.width() + 1;
         const auto sample = unpack_environment_colour(decoded.pixels[at]);
 
+        // Each channel.
         for (unsigned c = 0; c < 3; ++c) {
             maximum_error = std::max(maximum_error, std::abs(sample[c] / colour[c] - 1));
         }
@@ -240,6 +258,7 @@ constexpr unsigned kEdgeWidth = 37, kEdgeHeight = 65;
 void compare_parallel_edges(std::span<const Float3> pixels, BakeThreadPool& workers, int rounding) {
     CHECK(std::fesetround(rounding) == 0);
 
+    // Each format.
     for (auto format :
          {ProbeTextureFormat::R11G11B10, ProbeTextureFormat::Bc6h, ProbeTextureFormat::Astc8x8}) {
         // Arm's codec checks for round-to-nearest during context creation.
@@ -259,6 +278,7 @@ void compare_parallel_edges(std::span<const Float3> pixels, BakeThreadPool& work
 void test_parallel_edges() {
     std::vector<Float3> pixels(std::size_t{kEdgeWidth} * kEdgeHeight);
 
+    // Fill each pixel.
     for (std::size_t i = 0; i < pixels.size(); ++i) {
         const float value = static_cast<float>(i % 47) / 16;  // Varied HDR texels and black pixels.
 
@@ -284,8 +304,11 @@ void test_depth_range_round_trip() {
 
     source.grid.max_distance = kCap;
 
+    // Fill each probe.
     for (std::size_t p = 0; p < source.probes.size(); ++p) {
+        // Each row.
         for (unsigned y = 1; y <= 6; ++y) {
+            // Each texel.
             for (unsigned x = 1; x <= 6; ++x) {
                 // Both endpoints appear in each independently fitted probe map.
                 const float mean = x <= 3 ? kLow : kCap;
@@ -298,6 +321,7 @@ void test_depth_range_round_trip() {
     update_probe_gutters(source);
     const auto decoded = decode_probes(encode_baked_probes(source, ProbeTextureFormat::R11G11B10));
 
+    // Every value is capped.
     for (const auto& value : decoded.distance_moments) {
         CHECK(value[0] <= kCap);
     }
@@ -313,9 +337,11 @@ void test_invalid_depth() {
     bytes[offset + 2] = 0xc0;
     bytes[offset + 3] = 0x7f;
 
+    // Expanded and GPU decoding.
     for (bool expand : {false, true}) {
         bool rejected = false;
 
+        // Bad depth must throw.
         try {
             const auto decoded = expand ? decode_probes(bytes) : decode_gpu_probes(bytes);
         } catch (const std::runtime_error&) {
@@ -357,6 +383,7 @@ void test_invalid_unorm_gutter(ProbeDepthFormat format) {
     bytes[offset + byte] ^= 1;
     bool rejected = false;
 
+    // A bad gutter must throw.
     try {
         const auto decoded = decode_gpu_probes(bytes);
     } catch (const std::runtime_error&) {
@@ -424,6 +451,7 @@ void test_legacy_depth() {
 
 // Reserved BC6H and malformed ASTC blocks must fail streamed validation before GPU upload.
 void test_malformed_blocks() {
+    // Each block format.
     for (auto format : {ProbeTextureFormat::Bc6h, ProbeTextureFormat::Astc8x8}) {
         std::vector<std::uint8_t> bytes(probe_texture_bytes(format, 8, 8));
 
@@ -434,6 +462,7 @@ void test_malformed_blocks() {
 
         bool rejected = false;
 
+        // Bad blocks must throw.
         try {
             validate_probe_texture(format, 8, 8, bytes);
         } catch (const std::runtime_error&) {
@@ -447,12 +476,14 @@ void test_malformed_blocks() {
 
 // Codec tests need no Vulkan device, level assets or game process.
 int main() {
+    // Report any exception.
     try {
         CHECK(probe_texture_bytes(ProbeTextureFormat::Bc6h, 8, 8) == 64);
         CHECK(probe_texture_bytes(ProbeTextureFormat::Astc8x8, 8, 8) == 16);
 
         test_probe_planes(ProbeTextureFormat::R11G11B10);
 
+        // Each format.
         for (auto format : {ProbeTextureFormat::Bc6h, ProbeTextureFormat::Astc8x8}) {
             test_probe_planes(format);
             test_reflection_planes(format);

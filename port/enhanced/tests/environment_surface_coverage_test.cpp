@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
+// Tests that reflection coverage reaches every reachable surface of small made-up rooms and none
+// behind walls.
+
 #include <cmath>
 
 #include "enhanced/lighting/environment_bake.h"
@@ -43,11 +47,13 @@ void room() {
     CHECK(regions[0].minimum == initial.minimum && regions[0].maximum == initial.maximum);
     CHECK(regions.size() <= kEnvironmentProbeLimit && r.parents.size() == regions.size());
 
+    // Every region uses capture 3.
     for (const auto& region : regions) {
         CHECK(region.capture == 3);
         CHECK(region.projection->minimum == initial.projection->minimum);
     }
 
+    // Each axis grows.
     for (unsigned k = 0; k < 3; ++k) {
         CHECK(regions[0].minimum[k] <= initial.minimum[k]);
         CHECK(regions[0].maximum[k] >= initial.maximum[k]);
@@ -61,6 +67,7 @@ void room() {
     const auto h =
         measure_environment_surface_coverage(hidden, s, std::span(&floor, 1), {}, regions);
 
+    // Every sample stays in the room.
     for (const auto& sample : h.samples) {
         CHECK(sample.position[0] <= 8.01f);
     }
@@ -96,7 +103,9 @@ void neighbouring_rooms() {
     CHECK(r.uncovered_area > 0 && regions.size() == 2 && r.added_regions == 0);
     unsigned sides = 0;
 
+    // Check each sample.
     for (const auto& sample : r.samples) {
+        // Wall samples belong to the room they face.
         if (std::abs(sample.position[0]) < .01f && std::abs(sample.normal[0]) > .9f
             && sample.position[2] > 1 && sample.position[2] < 11) {
             CHECK(sample.owner == (sample.normal[0] > 0 ? 1u : 0u));
@@ -106,11 +115,13 @@ void neighbouring_rooms() {
 
     CHECK(sides > 0);
 
+    // Check each region.
     for (const auto& region : regions) {
         auto p =
             region.frame.to_local(region.capture == 0 ? Float3{4, 0, 1.25f} : Float3{-4, 0, 1.25f});
         bool inside = true;
 
+        // Per axis.
         for (unsigned k = 0; k < 3; ++k) {
             inside &= p[k] > region.minimum[k] && p[k] < region.maximum[k];
         }
@@ -122,6 +133,7 @@ void neighbouring_rooms() {
 void elbow() {
     BakeScene s;
 
+    // Floor and roof.
     for (float z : {0.f, 20.f}) {
         quad(s, {0, 0, z}, {32, 0, z}, {32, 4, z}, {0, 4, z});
         quad(s, {0, 4, z}, {4, 4, z}, {4, 32, z}, {0, 32, z});
@@ -129,6 +141,7 @@ void elbow() {
 
     std::vector<EnvironmentFloorSample> floors;
 
+    // Add floors along the corridor.
     for (int i = 2; i < 32; i += 4) {
         EnvironmentFloorSample f;
 

@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // MIS energy conservation and transparent rectangle visibility against analytic fixtures.
+
 #include "enhanced/lighting/bake_material.h"
 #include "enhanced/lighting/bake_math.h"
 #include "enhanced/lighting/bake_transport.h"
@@ -19,6 +20,7 @@ void test_nearby_mesh_light_distribution() {
     triangle.emission = {2, 2, 2};
     input.triangles.push_back(triangle);
 
+    // Move the light away.
     for (auto& vertex : triangle.vertices) {
         vertex[0] += 80;
     }

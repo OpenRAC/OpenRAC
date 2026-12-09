@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
 // Motion blur shader preparation and render-target ownership.
+
 #include "common/log.h"
 #include "common/stats.h"
 #include "enhanced/fsr3/motion_blur.h"
@@ -14,10 +16,13 @@ namespace openrac::enhanced::fsr3_detail {
 using namespace openrac::gl;
 
 bool MotionBlur::prepare(int width, int height, int rw, int rh, bool quality, std::string& error) {
+    // The colour target comes first; the rest of the blur uses its size.
     if (!prepare_colour(width, height, error)) {
         return false;
     }
 
+    // The shaders are built once; the last extract variant is built last, so it marks the set as
+    // done.
     if (!m_extract_variants.back().id()) {
         std::string copy_resolve(shaders::blur_resolve_frag);
 
@@ -34,6 +39,7 @@ bool MotionBlur::prepare(int width, int height, int rw, int rh, bool quality, st
 
         first_jump.insert(first_jump.find('\n') + 1, "#define INITIALIZE_SEEDS 1\n");
 
+        // Every flood and resolve program is needed; one failing build fails the blur.
         if (!m_fast_first_jump
                  .build("blur fast initial flood", shaders::fullscreen_vert, fast_first, error)
             || !m_fast_jump.build("blur fast flood", shaders::fullscreen_vert, fast_jump, error)
@@ -51,6 +57,7 @@ bool MotionBlur::prepare(int width, int height, int rw, int rh, bool quality, st
             return false;
         }
 
+        // One velocity extraction per mode: target-relative gameplay blur and camera-relative blur.
         for (unsigned mode = 0; mode < m_extract_variants.size(); ++mode) {
             auto velocity_source = renderer::shader_constants(
                 shaders::blur_velocity_frag, {{"camera_relative", int(mode)}}
@@ -60,6 +67,7 @@ bool MotionBlur::prepare(int width, int height, int rw, int rh, bool quality, st
                 mode ? "#define OPENRAC_BLUR_CAMERA 1\n" : "#define OPENRAC_BLUR_GAMEPLAY 1\n"
             );
 
+            // A velocity variant that fails to build fails the blur.
             if (!m_extract_variants[mode].build(
                     mode ? "camera blur velocity" : "target blur velocity",
                     shaders::fullscreen_vert,
@@ -70,6 +78,7 @@ bool MotionBlur::prepare(int width, int height, int rw, int rh, bool quality, st
             }
         }
 
+        // The unique-seed flood is optional; without it the original flood is used.
         if (!m_unique_jump
                  .build("blur unique flood", shaders::fullscreen_vert, unique_jump, error)) {
             log::warn("Original motion-blur flood retained: {}", error);
@@ -83,10 +92,12 @@ bool MotionBlur::prepare(int width, int height, int rw, int rh, bool quality, st
             ? 2
             : 1;
 
+    // The velocity and seed targets are made again when a size or the seed scale changes.
     if (m_size != std::array{width, height, rw, rh} || m_seed_scale != scale) {
         m_size = {};
         const int sw = (rw + scale - 1) / scale, sh = (rh + scale - 1) / scale;
 
+        // Velocity is RG16F (0x881A); seeds are RG32UI (0x8236) at the seed scale.
         if (!m_velocity.create(rw, rh, 0x881A, 0, error)
             || !m_seeds[0].create(sw, sh, 0x8236, 0, error)
             || !m_seeds[1].create(sw, sh, 0x8236, 0, error)) {
@@ -97,6 +108,7 @@ bool MotionBlur::prepare(int width, int height, int rw, int rh, bool quality, st
         m_seed_scale = scale;
     }
 
+    // Fullscreen passes draw with an empty vertex array, made once.
     if (!m_vao) {
         glGenVertexArrays(1, &m_vao);
     }
@@ -105,12 +117,14 @@ bool MotionBlur::prepare(int width, int height, int rw, int rh, bool quality, st
 }
 
 bool MotionBlur::prepare_colour(int width, int height, std::string& error) {
+    // The colour target is kept while its size holds.
     if (m_colour_size == std::array{width, height}) {
         return true;
     }
 
     m_colour_size = {};
 
+    // A failed creation leaves the size cleared, so the next call tries again.
     if (!m_colour.create(width, height, GL_RGBA8, 0, error)) {
         return false;
     }
@@ -121,16 +135,19 @@ bool MotionBlur::prepare_colour(int width, int height, std::string& error) {
 }
 
 unsigned MotionBlur::reconstruction_output(int width, int height) {
+    // After a failure the blur offers no output.
     if (m_failed) {
         return 0;
     }
 
     std::string error;
 
+    // The reconstruction writes into the blur's colour target.
     if (!prepare_colour(width, height, error)) {
         return 0;
     }
 
+    // The upscaler writes the target from compute, so it needs storage, which is allocated once.
     if (!vkgl::storage_texture(m_colour.texture())
         && !vkgl::allocate_storage_texture(m_colour.texture(), GL_RGBA8, width, height)) {
         return 0;
@@ -180,12 +197,14 @@ void MotionBlur::copy_colour(const renderer::RenderTarget& display) {
 void MotionBlur::release() {
     m_velocity.release();
 
+    // Release both seed targets.
     for (auto& seeds : m_seeds) {
         seeds.release();
     }
 
     m_colour.release();
 
+    // Release every velocity variant.
     for (auto& shader : m_extract_variants) {
         shader.release();
     }
@@ -199,6 +218,7 @@ void MotionBlur::release() {
     m_copy_resolve.release();
     m_colour_size = {};
 
+    // The vertex array exists only after the first prepare.
     if (m_vao) {
         glDeleteVertexArrays(1, &m_vao);
     }

@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Ordered completion and exception-safe draining for bounded bake output work.
+
 #include "enhanced/lighting/bake_output_queue.h"
 
 #include <chrono>

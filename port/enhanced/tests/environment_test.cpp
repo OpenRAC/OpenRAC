@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Reflection face orientation, filtering energy, portable files and geometric parallax.
+
 #include <chrono>
 #include <cmath>
 #include <fstream>
@@ -32,6 +33,7 @@ void gi_hash_reuses_loaded_payload() {
     std::ofstream(region, std::ios::binary) << "region";
     const auto expected = environment_gi_hash(directory);
 
+    // Check the compressed asset when LZ4 exists.
     if (bake_lz4_available()) {
         const auto frame = compress_bake_asset(raw);
 
@@ -66,11 +68,15 @@ void constant_filter() {
     filter_environment(asset, 0, faces, 64);
     integrate_environment_brdf(asset, 128);
 
+    // Check each mip.
     for (unsigned mip = 0; mip < asset.levels(); ++mip) {
         const unsigned side = asset.face_resolution(mip) + 2;
 
+        // Each face.
         for (unsigned face = 0; face < 6; ++face) {
+            // Each row.
             for (unsigned y = 0; y < side; ++y) {
+                // Each texel.
                 for (unsigned x = 0; x < side; ++x) {
                     const auto value = unpack_environment_colour(
                         asset.pixels
@@ -78,6 +84,7 @@ void constant_filter() {
                              + x]
                     );
 
+                    // Each channel.
                     for (unsigned c = 0; c < 3; ++c) {
                         CHECK(std::abs(value[c] - colour[c]) < .001f);
                     }
@@ -90,6 +97,7 @@ void constant_filter() {
 
     CHECK(encode_environment(decode_environment(bytes)) == bytes);
 
+    // Check the compressed asset when LZ4 exists.
     if (bake_lz4_available()) {
         auto frame = compress_bake_asset(bytes);
 
@@ -99,6 +107,7 @@ void constant_filter() {
         frame.at(frame.size() - 1) ^= 1;  // Corrupt the content checksum.
         bool rejected_frame = false;
 
+        // A bad frame must throw.
         try {
             decode_gpu_environment(frame);
         } catch (const std::runtime_error&) {
@@ -110,6 +119,7 @@ void constant_filter() {
 
     bool rejected = false;
 
+    // A short file must throw.
     try {
         decode_environment(std::span(bytes).first(bytes.size() - 1));
     } catch (const std::runtime_error&) {
@@ -120,6 +130,7 @@ void constant_filter() {
     asset.pixels[0] = 0x7c0u;
     rejected = false;
 
+    // Validation must throw.
     try {
         asset.validate();
     } catch (const std::runtime_error&) {
@@ -138,7 +149,9 @@ void directional_filter() {
     asset.pixels.resize(std::size_t(asset.width()) * asset.height());
     std::vector<Float3> faces(6 * 16 * 16);
 
+    // Fill one face.
     for (unsigned y = 0; y < 16; ++y) {
+        // Each texel.
         for (unsigned x = 0; x < 16; ++x) {
             faces[(std::size_t(4) * 16 + y) * 16 + x] = {4, 2, 1};
         }
@@ -168,6 +181,7 @@ void wide_atlas() {
     asset.pixels.resize(std::size_t(asset.width()) * asset.height());
     CHECK(asset.columns() > 1);
 
+    // Fill each probe.
     for (unsigned i = 0; i < asset.probes.size(); ++i) {
         const Float3 colour{float(i % 8) / 8, .25f, .5f};
 
@@ -185,6 +199,7 @@ void wide_atlas() {
     old[8] = 1;
     bool rejected = false;
 
+    // An old version must throw.
     try {
         decode_environment(old);
     } catch (const std::runtime_error&) {
@@ -194,6 +209,7 @@ void wide_atlas() {
     CHECK(rejected);
     asset.probes.resize(kEnvironmentProbeLimit);
 
+    // Each resolution.
     for (unsigned resolution : {4u, 8u, 64u, 128u, 256u}) {
         asset.resolution = resolution;
         CHECK(asset.width() <= 16384 && asset.height() <= 16384);
@@ -220,6 +236,7 @@ void test_omitted_sharpest_mip() {
 
 // Cube face inversion and the shifted lookup direction agree with a ray-box intersection.
 void projection() {
+    // Each face.
     for (unsigned face = 0; face < 6; ++face) {
         const auto [index, uv] = environment_face(environment_direction(face, {.2f, .7f}));
         CHECK(index == face);
@@ -246,6 +263,7 @@ void projection() {
     const auto projected = environment_box_direction(probe, world, ray);
     const auto expected = probe.frame.to_world({5, 1, 0});
 
+    // Each axis.
     for (unsigned a = 0; a < 3; ++a) {
         CHECK(std::abs(projected[a] - expected[a]) < .0001f);
     }
@@ -332,6 +350,7 @@ void independent_influences() {
     legacy[8] = 9;
     CHECK(decode_environment(legacy).influences.back().projection.has_value());
 
+    // Cut 40 bytes from each influence to make an older file.
     for (std::size_t i = 2; i-- > 0;) {
         const auto at = 56 + 76 + i * 84 + 44;
 
@@ -357,6 +376,7 @@ void independent_influences() {
     asset.influences.back().capture = 1;
     bool rejected = false;
 
+    // Encoding must throw.
     try {
         encode_environment(asset);
     } catch (const std::runtime_error&) {
@@ -368,6 +388,7 @@ void independent_influences() {
 }  // namespace
 
 int main() {
+    // Report any exception.
     try {
         gi_hash_reuses_loaded_payload();
         independent_influences();

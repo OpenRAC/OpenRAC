@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // One admitted export through native preparation, resumable transport and verified publication.
+
 #include <chrono>
 #include <sstream>
 #include <stdexcept>
@@ -30,6 +31,7 @@ void pack_asset(const std::filesystem::path& path, std::size_t limit) {
 
     const auto frame = compress_bake_asset(bytes);
 
+    // Assets that do not compress are left as they are.
     if (frame.empty()) {
         return;
     }
@@ -39,6 +41,7 @@ void pack_asset(const std::filesystem::path& path, std::size_t limit) {
     const auto written =
         write_stage_file(path, {reinterpret_cast<const char*>(frame.data()), frame.size()});
 
+    // A failed write is an error.
     if (!written) {
         throw std::runtime_error(written.error().message);
     }
@@ -52,6 +55,7 @@ void pack_level_assets(const std::filesystem::path& work, BakeThreadPool& pool) 
         // Large assets keep a single source and frame allocation per level controller.
         constexpr std::size_t kParallelAssetLimit = 8 * 1024 * 1024;
 
+        // Large assets are packed on their own; small ones in the pool.
         if (std::filesystem::file_size(path) > kParallelAssetLimit) {
             pack_asset(path, kMaxProbeAssetBytes);
         } else {
@@ -60,6 +64,7 @@ void pack_level_assets(const std::filesystem::path& work, BakeThreadPool& pool) 
     };
     pack_grid(work / "sparse.orpg");
 
+    // Pack each region.
     for (const auto& region : result["regions"].items()) {
         pack_grid(work / region.string());
     }
@@ -69,6 +74,7 @@ void pack_level_assets(const std::filesystem::path& work, BakeThreadPool& pool) 
         pack_asset(small_grids[index], kMaxProbeAssetBytes);
     });
 
+    // Pack the environment when there is one.
     if (!result["environment"].is_null()) {
         pack_asset(work / "environment.orpe", kMaxEnvironmentAssetBytes);
     }
@@ -144,6 +150,7 @@ int bake(
     const auto overrides = level_overrides(options, level);
     const auto gameplay = bake_input(level / "bake-inputs/gameplay.bin", overrides);
 
+    // Pass the overrides on.
     if (!overrides.empty()) {
         arguments.insert(arguments.end(), {"--level-overrides", overrides.string()});
     }
@@ -229,16 +236,19 @@ void run_level(
     try {
         const auto overrides = level_overrides(options, level.path);
 
+        // Overrides must have prepared inputs for their packed files.
         if (!overrides.empty()) {
             // A raw stack must be decoded by the editor before using its gameplay or geometry.
             for (const auto& file : std::filesystem::directory_iterator(overrides)) {
                 const auto filename = file.path().filename().string();
 
+                // Packed gameplay needs prepared gameplay.
                 if (filename.starts_with("gameplay_") && file.path().extension() == ".wad"
                     && !std::filesystem::is_regular_file(overrides / "bake-inputs/gameplay.bin")) {
                     throw std::runtime_error("packed gameplay has no prepared lighting inputs");
                 }
 
+                // Packed geometry needs prepared collision.
                 if ((filename.starts_with("core_") || filename.starts_with("data_")
                      || filename.starts_with("index_"))
                     && file.path().extension() == ".bin"
@@ -249,6 +259,7 @@ void run_level(
 
             cache /= std::filesystem::path("variants") / probe_variant_key(overrides);
 
+            // The variant cache must stay inside its own path.
             if (std::filesystem::weakly_canonical(cache) != cache) {
                 throw std::runtime_error("lighting variant cache redirects outside its own path");
             }

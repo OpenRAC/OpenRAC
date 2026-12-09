@@ -1,4 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 the OpenRAC contributors
+//
+// The early lighting pass (early_lighting.h): its compute pass, the cloud noise, and its shader
+// bindings.
+
 #include "enhanced/viewer/early_lighting.h"
 
 #include <cmath>
@@ -47,8 +52,11 @@ unsigned make_cloud_noise() {
     };
     std::array<std::uint8_t, kCloudNoiseSize * kCloudNoiseSize * 4> pixels{};
 
+    // Fill the cloud noise texture, each channel its own noise.
     for (int y = 0; y < kCloudNoiseSize; ++y) {
+        // One texel at a time.
         for (int x = 0; x < kCloudNoiseSize; ++x) {
+            // Two octaves per channel, at 8 and 16 cells.
             for (unsigned channel = 0; channel < 4; ++channel) {
                 const float value =
                     .75f * noise(x, y, 8, channel) + .25f * noise(x, y, 16, channel + 4);
@@ -85,6 +93,7 @@ unsigned make_cloud_noise() {
 void EarlyLighting::bind_cloud_noise(const renderer::Shader& shader, bool enabled) const {
     const auto uniform = shader.uniform("cloud_noise_texture");
 
+    // Programs without cloud noise need no binding.
     if (uniform < 0) {
         return;
     }
@@ -103,6 +112,7 @@ bool EarlyLighting::supported() {
 }
 
 void EarlyLighting::prepare_cloud_noise(const renderer::FrameInput& input) {
+    // The noise texture is made once, and only when cloud shadows are on.
     if (m_cloud_noise || input.cloud_shadows.effective_strength() <= 0.f) {
         return;
     }
@@ -122,6 +132,7 @@ bool EarlyLighting::render(
     m_ready = false;
     const int width = target.width, height = target.height;
 
+    // The pass needs a perspective camera and a target of at least 2x2.
     if (m_failed || !supported() || !depth || width < 2 || height < 2
         || input.camera.projection[11] != -1.0f || input.camera.projection[0] == 0
         || input.camera.projection[5] == 0) {
@@ -140,6 +151,7 @@ bool EarlyLighting::render(
 
     glGetIntegerv(GL_MAX_TEXTURE_BUFFER_SIZE, &limit);
 
+    // The guide buffer must fit the device's texture buffer limit.
     if (guide_words > std::size_t(limit)) {
         return false;
     }
@@ -148,6 +160,7 @@ bool EarlyLighting::render(
     const bool fast = input.shadow_filter == renderer::ShadowFilter::Fast;
     renderer::Shader& compute = m_compute[(fast ? 1 : 0) + (s == 4 ? 2 : 0)];
 
+    // Each variant is built on first use.
     if (!compute.id()) {
         const auto source = enhanced::recipe_sources::early_lighting(
             s,
@@ -156,6 +169,7 @@ bool EarlyLighting::render(
             shader_sources::runtime_options()
         );
 
+        // A failed build turns the pass off for the session.
         if (!compute.build_compute(
                 fast ? "early GI and cascades (fast shadows)" : "early GI and cascades",
                 source,
@@ -166,14 +180,17 @@ bool EarlyLighting::render(
         }
     }
 
+    // The buffers and their texture views are made once.
     if (!m_buffers[0]) {
         glGenBuffers(2, m_buffers.data());
         glGenTextures(2, m_textures.data());
     }
 
+    // Size the lighting buffer and the guide buffer.
     for (unsigned i = 0; i < 2; ++i) {
         glBindBuffer(GL_SHADER_STORAGE_BUFFER, m_buffers[i]);
 
+        // A buffer is sized again only when the size, the scale or the extra guides change.
         if (width != m_width || height != m_height || s != m_scale
             || (i == 1 && extra_guides != m_extra_guides)) {
             glBufferData(
@@ -252,6 +269,7 @@ void EarlyLighting::bind(
 
     glUniform1i(shader.uniform("early_lighting_enabled"), active ? 1 : 0);
 
+    // An inactive pass binds nothing more.
     if (!active) {
         return;
     }
@@ -265,6 +283,7 @@ void EarlyLighting::bind(
     glUniform1i(shader.uniform("early_values"), 16);
     glUniform1i(shader.uniform("early_guides"), 17);
 
+    // Bind both buffers' texture views, on units 16 and 17.
     for (unsigned i = 0; i < 2; ++i) {
         glActiveTexture(GL_TEXTURE0 + 16 + i);
         glBindTexture(wgl::GL_TEXTURE_BUFFER, state.early_lighting.views[i]);
@@ -298,18 +317,22 @@ std::span<const unsigned> EarlyLighting::buffers(
 }
 
 void EarlyLighting::release() {
+    // Release every compute variant.
     for (auto& compute : m_compute) {
         compute.release();
     }
 
+    // Release the buffers.
     if (m_buffers[0]) {
         glDeleteBuffers(2, m_buffers.data());
     }
 
+    // Release the texture views.
     if (m_textures[0]) {
         glDeleteTextures(2, m_textures.data());
     }
 
+    // Release the noise.
     if (m_cloud_noise) {
         glDeleteTextures(1, &m_cloud_noise);
         m_cloud_noise = 0;

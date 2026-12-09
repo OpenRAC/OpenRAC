@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
+// The motion blur's passes (motion_blur.h): velocity extraction, the jump flood that spreads the
+// strongest nearby velocity, and the gather that blurs the colour along it.
+
 #include "enhanced/fsr3/motion_blur.h"
 
 #include <algorithm>
@@ -28,6 +32,7 @@ void bind(unsigned unit, unsigned texture) {
 std::optional<renderer::Vec3> reference_displacement(
     const renderer::Camera& current, const renderer::Camera& previous
 ) {
+    // The tracking blur needs the same target in both frames.
     if (!current.target || !previous.target || !current.target_id
         || current.target_id != previous.target_id) {
         return std::nullopt;
@@ -36,9 +41,11 @@ std::optional<renderer::Vec3> reference_displacement(
     renderer::Vec3 delta{};
     float distance_squared = 0;
 
+    // The target's movement since the last frame, per axis.
     for (std::size_t i = 0; i < delta.size(); ++i) {
         delta[i] = (*current.target)[i] - (*previous.target)[i];
 
+        // A non-finite position gives no displacement.
         if (!std::isfinite(delta[i])) {
             return std::nullopt;
         }
@@ -193,6 +200,7 @@ int MotionBlur::jump_flood(const Passes& passes) {
     const int cells = (radius + m_seed_scale - 1) / m_seed_scale;
     int jump = 1;
 
+    // The first jump is the smallest power of two that covers the blur radius in seed cells.
     while (jump < cells) {
         jump *= 2;
     }
@@ -230,7 +238,9 @@ int MotionBlur::jump_flood(const Passes& passes) {
         ++setups;
     };
 
+    // Without program reuse, both programs get their uniforms once before the passes.
     if (!reuse) {
+        // Set the uniforms on both flood programs.
         for (auto* program : {&first, &next}) {
             program->use();
             uniforms(*program);
@@ -243,12 +253,14 @@ int MotionBlur::jump_flood(const Passes& passes) {
     );
     int pass_count = 0;
 
+    // Halve the jump each pass until it reaches one cell.
     for (; jump >= 1; jump /= 2) {
         const stats::Scope flood("Motion blur jump flood", stats::kGpu);
         auto& program = pass_count == 0 ? first : next;
 
         program.use();
 
+        // With reuse, the first two passes set uniforms, one for each program, when they changed.
         if (reuse && refresh && pass_count < 2) {
             uniforms(program);
         }

@@ -56,6 +56,7 @@ void test_alignment_improves_thin_wall() {
         CHECK(bake_detail::dot(offset, offset) <= .45f * .45f);
         bool boundaries_fixed = true;
 
+        // Each axis.
         for (unsigned axis = 0; axis < offset.size(); ++axis) {
             const auto cell = coordinate % before.dimensions[axis];
 
@@ -144,6 +145,7 @@ void test_alignment_open_sheet_and_winding() {
     CHECK(result.before.inside == 0 && result.after.inside == 0);
     BakeScene reversed = source;
 
+    // Flip every triangle.
     for (auto& triangle : reversed.triangles) {
         std::swap(triangle.vertices[0], triangle.vertices[1]);
     }
@@ -216,6 +218,7 @@ void test_alignment_is_not_individual_relocation() {
     const auto volume = bake_probes(wall_grid(), source, settings, {}, 1);
     std::size_t aligned = 0;
 
+    // Count the moved probes.
     for (const auto& probe : volume.probes) {
         aligned += probe.offset != Float3{};
         CHECK(!probe.relocated);

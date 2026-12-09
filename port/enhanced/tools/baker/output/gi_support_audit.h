@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
+// Audits the GI support of a finished bake at chosen surface points.
+
 #pragma once
 #include <filesystem>
 #include <string>

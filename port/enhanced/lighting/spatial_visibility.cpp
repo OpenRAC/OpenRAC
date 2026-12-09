@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
+// Refines the spatial watershed by visibility: viewpoints sampled in each basin, and the split of a
+// basin whose parts see different spaces.
+
 #include <algorithm>
 #include <bitset>
 #include <cmath>
@@ -33,6 +37,7 @@ float difference(const View& a, const View& b) {
 
 // Deterministic farthest-point coverage, rather than density-weighted sampling.
 std::vector<unsigned> spread(std::span<const Float3> points, unsigned limit) {
+    // No points, none picked.
     if (points.empty()) {
         return {};
     }
@@ -40,9 +45,11 @@ std::vector<unsigned> spread(std::span<const Float3> points, unsigned limit) {
     std::vector<unsigned> result{0};
     std::vector<float> nearest(points.size(), INFINITY);
 
+    // Pick the farthest point until the limit.
     while (result.size() < std::min<std::size_t>(limit, points.size())) {
         const auto p = points[result.back()];
 
+        // Update each point's nearest pick.
         for (unsigned i = 0; i < points.size(); ++i) {
             nearest[i] = std::min(nearest[i], distance(p, points[i]));
         }
@@ -50,6 +57,7 @@ std::vector<unsigned> spread(std::span<const Float3> points, unsigned limit) {
         const auto next =
             unsigned(std::max_element(nearest.begin(), nearest.end()) - nearest.begin());
 
+        // Stop when every point is picked.
         if (nearest[next] < 1e-4f) {
             break;
         }
@@ -71,6 +79,7 @@ std::vector<Representative> representatives(
 ) {
     std::map<unsigned, std::vector<unsigned>> columns;
 
+    // Group the members by span.
     for (const auto i : members) {
         columns[field.cells[i].span].push_back(i);
     }
@@ -78,6 +87,7 @@ std::vector<Representative> representatives(
     std::vector<Representative> candidates;
     std::vector<Float3> positions;
 
+    // Pick representatives in each column.
     for (const auto& [span_id, cells] : columns) {
         const auto& span = field.spans[span_id];
         const float near_floor = std::min(span.top, span.bottom + player_height * .5f);
@@ -93,6 +103,7 @@ std::vector<Representative> representatives(
                            < std::abs(field.cells[b].position[2] - height);
                 });
 
+            // A repeat is skipped.
             if (best == previous) {
                 continue;
             }
@@ -105,6 +116,7 @@ std::vector<Representative> representatives(
 
     std::vector<Representative> result;
 
+    // Keep a spread of them.
     for (const auto i : spread(positions, sample_limit)) {
         result.push_back(candidates[i]);
     }
@@ -123,9 +135,11 @@ std::vector<Float3> sample_views(
     std::vector<Float3> candidates, candidate_normals;
     std::set<std::array<int, 4>> bins;
 
+    // Cast rays from each representative.
     for (const auto& rep : reps) {
         const auto p = field.cells[rep.cell].position;
 
+        // 32 directions over the sphere.
         for (unsigned r = 0; r < 32; ++r) {
             const float z = 1.f - 2.f * (float(r) + .5f) / 32.f;
             const float angle = float(r) * 2.39996323f, xy = std::sqrt(1 - z * z);
@@ -140,6 +154,7 @@ std::vector<Float3> sample_views(
 
             const float d = hit.ray.tfar;
 
+            // Hits closer than one unit are skipped.
             if (d < 1) {
                 continue;
             }
@@ -148,6 +163,7 @@ std::vector<Float3> sample_views(
             Float3 normal{hit.hit.Ng_x, hit.hit.Ng_y, hit.hit.Ng_z};
             const float normal_length = std::sqrt(dot(normal, normal));
 
+            // Hits without a normal are skipped.
             if (normal_length <= 0) {
                 continue;
             }
@@ -155,7 +171,9 @@ std::vector<Float3> sample_views(
             normal = mul(normal, (dot(normal, dir) > 0 ? -1.f : 1.f) / normal_length);
             unsigned axis = 0;
 
+            // Find the normal's major axis.
             for (unsigned k = 1; k < 3; ++k) {
+                // Keep the larger.
                 if (std::abs(normal[k]) > std::abs(normal[axis])) {
                     axis = k;
                 }
@@ -165,10 +183,12 @@ std::vector<Float3> sample_views(
 
             bin[3] = int(axis) * 2 + (normal[axis] > 0 ? 1 : 0);
 
+            // Bin the point in 2-unit cells.
             for (unsigned k = 0; k < 3; ++k) {
                 bin[k] = int(std::floor(point[k] / 2));
             }
 
+            // One candidate per bin.
             if (bins.insert(bin).second) {
                 candidates.push_back(point);
                 candidate_normals.push_back(normal);
@@ -178,14 +198,17 @@ std::vector<Float3> sample_views(
 
     std::vector<Float3> landmarks;
 
+    // Keep a spread of landmarks.
     for (const auto i : spread(candidates, landmark_limit)) {
         landmarks.push_back(candidates[i]);
         normals.push_back(candidate_normals[i]);
     }
 
+    // Record what each representative sees.
     for (auto& rep : reps) {
         const auto p = field.cells[rep.cell].position;
 
+        // Each landmark.
         for (unsigned l = 0; l < landmarks.size(); ++l) {
             const auto delta = add(landmarks[l], mul(p, -1));
             const float d = std::sqrt(dot(delta, delta));
@@ -196,6 +219,7 @@ std::vector<Float3> sample_views(
                 continue;
             }
 
+            // Near or unblocked landmarks are seen.
             if (d <= bias * 2
                 || !scene.occluded(p, mul(delta, 1 / d), settings.ray_bias, d - bias)) {
                 rep.view.set(l);
@@ -214,6 +238,7 @@ bool substantial(
     float weights[2]{}, total = 0;
     std::set<unsigned> spans[2];
 
+    // Sum each group's weight.
     for (unsigned i = 0; i < reps.size(); ++i) {
         weights[groups[i]] += reps[i].weight;
         total += reps[i].weight;
@@ -231,6 +256,7 @@ void refine_spatial_visibility(
     const BakeSettings& settings,
     const SpatialWatershedSettings& options
 ) {
+    // The radius, gain, bias and body height must be in range.
     if (!std::isfinite(options.visibility_radius) || options.visibility_radius <= 0
         || options.visibility_radius > 1000000 || !std::isfinite(options.visibility_split_gain)
         || options.visibility_split_gain <= 0 || options.visibility_split_gain > 1
@@ -245,6 +271,7 @@ void refine_spatial_visibility(
     const auto n = unsigned(field.cells.size());
     std::vector<std::vector<unsigned>> members(field.basins.size());
 
+    // Group the cells by basin.
     for (unsigned i = 0; i < n; ++i) {
         members[field.cells[i].basin].push_back(i);
     }
@@ -254,6 +281,7 @@ void refine_spatial_visibility(
     std::iota(origins.begin(), origins.end(), 0u);
     std::iota(tasks.begin(), tasks.end(), 0u);
 
+    // Try to split each basin.
     for (unsigned task = 0; task < tasks.size(); ++task) {
         const auto basin = tasks[task];
 
@@ -264,6 +292,7 @@ void refine_spatial_visibility(
 
         auto reps = representatives(field, members[basin], settings.traversal.player_height);
 
+        // Too few representatives, no split.
         if (reps.size() < 8) {
             continue;
         }
@@ -273,6 +302,7 @@ void refine_spatial_visibility(
         auto landmarks =
             sample_views(scene, field, reps, settings, options.visibility_radius, landmark_normals);
 
+        // Too few landmarks, no split.
         if (landmarks.size() < 8) {
             continue;
         }
@@ -281,13 +311,16 @@ void refine_spatial_visibility(
         std::vector<std::vector<float>> differences(count, std::vector<float>(count));
         float total = 0, before = INFINITY;
 
+        // The total weight.
         for (const auto& r : reps) {
             total += r.weight;
         }
 
+        // The cost of one group.
         for (unsigned i = 0; i < count; ++i) {
             float cost = 0;
 
+            // Each pair's view difference.
             for (unsigned j = 0; j < count; ++j) {
                 differences[i][j] = difference(reps[i].view, reps[j].view);
                 cost += reps[j].weight * differences[i][j];
@@ -302,9 +335,11 @@ void refine_spatial_visibility(
 
         // Exhaustive two-medoid proposals are cheap at 32 representatives.
         for (unsigned a = 0; a < count; ++a) {
+            // Try each pair of seeds.
             for (unsigned b = a + 1; b < count; ++b) {
                 float cost = 0;
 
+                // Each representative goes to the nearer seed.
                 for (unsigned i = 0; i < count; ++i) {
                     groups[i] = differences[i][a] <= differences[i][b] ? 0 : 1;
                     cost += reps[i].weight * std::min(differences[i][a], differences[i][b]);
@@ -312,6 +347,7 @@ void refine_spatial_visibility(
 
                 cost /= total;
 
+                // Keep a cheaper substantial split.
                 if (cost < after && substantial(field, reps, groups)) {
                     after = cost;
                     first = a;
@@ -322,6 +358,7 @@ void refine_spatial_visibility(
 
         field.visibility_assessments.push_back({basin, before, after, -1});
 
+        // A split that saves too little is skipped.
         if (before - after < options.visibility_split_gain) {
             continue;
         }
@@ -335,17 +372,21 @@ void refine_spatial_visibility(
             pending.push({0, r, reps[r].cell});
         }
 
+        // Find each cell's nearest representative.
         while (!pending.empty()) {
             const auto [cost, r, i] = pending.top();
             pending.pop();
 
+            // Visited cells are skipped.
             if (nearest[i] != ~0u) {
                 continue;
             }
 
             nearest[i] = r;
 
+            // Each neighbour.
             for (const auto j : field.neighbours(i)) {
+                // Unvisited cells of the basin.
                 if (field.cells[j].basin == basin && nearest[j] == ~0u) {
                     pending.push(
                         {cost + distance(field.cells[i].position, field.cells[j].position), r, j}
@@ -357,10 +398,12 @@ void refine_spatial_visibility(
         pending.push({0, 0, reps[first].cell});
         pending.push({0, 1, reps[second].cell});
 
+        // Grow both groups from their seeds.
         while (!pending.empty()) {
             const auto [cost, g, i] = pending.top();
             pending.pop();
 
+            // Owned cells, and seeds of the other group, are skipped.
             if (owner[i] != ~0u || (i == reps[first].cell && g != 0)
                 || (i == reps[second].cell && g != 1)) {
                 continue;
@@ -368,7 +411,9 @@ void refine_spatial_visibility(
 
             owner[i] = g;
 
+            // Each neighbour.
             for (const auto j : field.neighbours(i)) {
+                // Unowned cells of the basin.
                 if (field.cells[j].basin == basin && owner[j] == ~0u) {
                     const float mismatch = differences[nearest[j]][g ? second : first];
                     const float step = distance(field.cells[i].position, field.cells[j].position);
@@ -378,6 +423,7 @@ void refine_spatial_visibility(
             }
         }
 
+        // Every cell must be owned.
         if (std::any_of(members[basin].begin(), members[basin].end(), [&](unsigned i) {
                 return owner[i] == ~0u;
             })) {
@@ -386,6 +432,7 @@ void refine_spatial_visibility(
 
         float verified = 0;
 
+        // Group the representatives by owner.
         for (unsigned r = 0; r < count; ++r) {
             groups[r] = owner[reps[r].cell];
             verified += reps[r].weight * differences[r][groups[r] ? second : first];
@@ -394,6 +441,7 @@ void refine_spatial_visibility(
         verified /= total;
         field.visibility_assessments.back().after = verified;
 
+        // The grown split must still save enough and stay substantial.
         if (before - verified < options.visibility_split_gain
             || !substantial(field, reps, groups)) {
             continue;
@@ -410,13 +458,16 @@ void refine_spatial_visibility(
         split.landmarks = std::move(landmarks);
         split.landmark_normals = std::move(landmark_normals);
 
+        // Record each representative.
         for (unsigned r = 0; r < count; ++r) {
             SpatialVisibilitySample sample;
 
             sample.cell = reps[r].cell;
             sample.basin = groups[r] ? child : basin;
 
+            // Each landmark.
             for (unsigned l = 0; l < split.landmarks.size(); ++l) {
+                // Only those it sees.
                 if (reps[r].view[l]) {
                     sample.visible.push_back(l);
                 }
@@ -427,9 +478,11 @@ void refine_spatial_visibility(
 
         std::vector<unsigned> a, b;
 
+        // Split the members.
         for (const auto i : members[basin]) {
             (owner[i] ? b : a).push_back(i);
 
+            // The second group gets a new basin.
             if (owner[i]) {
                 field.cells[i].basin = child;
             }
@@ -450,12 +503,15 @@ void refine_spatial_visibility(
         }
     }
 
+    // Update each split's samples.
     for (auto& split : field.visibility_splits) {
+        // Each sample.
         for (auto& sample : split.samples) {
             sample.basin = field.cells[sample.cell].basin;
         }
     }
 
+    // Rebuild the basins after any split.
     if (!field.visibility_splits.empty()) {
         rebuild_spatial_basins(field);
     }

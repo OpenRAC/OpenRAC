@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
 // Baked shape reuse is independent of changing UVs and colours, with ordered coarse instances.
+
 #include <algorithm>
 #include <array>
 #include <bit>
@@ -28,6 +30,7 @@ void test_cache_equivalence() {
 
     std::copy_n(bytes.begin() + 48, 40, layer.begin());
 
+    // Make each vertex.
     for (unsigned vertex = 0; vertex < 3; ++vertex) {
         const float z = 3;
 
@@ -54,31 +57,39 @@ void test_cache_equivalence() {
     };
     unsigned height_hits = 0, topology_hits = 0;
 
+    // Ten frames.
     for (unsigned frame = 0; frame < 10; ++frame) {
+        // Set each height.
         for (auto& vertex : source) {
             vertex.z = frame == 1 ? 2.9f : frame == 2 ? 2.f : frame == 9 ? 2.5f : 1.1f;
             vertex.s += .13f;
             vertex.rgba ^= 0x10101010u;
         }
 
+        // Frame 4 moves a vertex.
         if (frame == 4) {
             source[1].x += .125f;
         }
 
+        // Frame 5 changes the surface.
         if (frame == 5) {
             strip.surface = 2;
         }
 
+        // Frame 6 changes it back.
         if (frame == 6) {
             strip.surface = 1;
             source.insert(source.end(), {source[2], source[1], source[0]});
         }
 
+        // Frame 7 uses a negative zero.
         if (frame == 7) {
             source[0].x = -0.f;
         }
 
+        // Frame 8 moves the strip.
         if (frame == 8) {
+            // Each vertex.
             for (auto& vertex : source) {
                 vertex.x += 100;
             }
@@ -109,6 +120,7 @@ void test_cache_equivalence() {
         height_hits += cached.cache_counts()[1];
         topology_hits += cached.cache_counts()[3];
 
+        // Frames 1 and 2 check the cached height.
         if (frame == 1 || frame == 2) {
             CHECK(std::bit_cast<float>(cached.sources()[0][0][2]) == (frame == 1 ? 3.f : 1.f));
         }
@@ -133,6 +145,7 @@ int main() {
     };
     const auto* baked = mesh.weights().data();
 
+    // Three frames.
     for (unsigned frame = 0; frame < 3; ++frame) {
         mesh.begin_pass();
         source[1].s = 1.f + float(frame) * .3f;
@@ -145,6 +158,7 @@ int main() {
         CHECK(mesh.weights().data() == baked);
         const auto& coarse = mesh.sources()[0];
 
+        // Each coarse vertex.
         for (unsigned i = 0; i < 3; ++i) {
             CHECK(std::bit_cast<float>(coarse[i * 2][2]) == 1.f);
             CHECK(coarse[i * 2][3] == source[i].rgba);
@@ -168,6 +182,7 @@ int main() {
     // A strip can disappear and return at a different draw-list slot without rebuilding.
     auto shifted = source;
 
+    // Move each vertex.
     for (auto& vertex : shifted) {
         vertex.x += 10.f;
     }
@@ -197,6 +212,7 @@ int main() {
     CHECK(combined.vertices == 9 && combined.draws == 1);
     const auto& vertices = mesh.plan(combined.handle).vertices;
 
+    // Check the split vertices.
     if (vertices.size() == 9) {
         CHECK(vertices[5].triangle == 0);
         CHECK(vertices[6].triangle == 1 && vertices[8].triangle == 1);
@@ -214,6 +230,7 @@ int main() {
     CHECK(coarse_output.vertices == 6);
     const auto& coarse_vertices = coarse.plan(coarse_output.handle).vertices;
 
+    // Check the coarse vertices.
     if (coarse_vertices.size() == 6) {
         CHECK(coarse_vertices[1].weights == (std::array{.5f, .5f}));
     }
@@ -223,6 +240,7 @@ int main() {
     wrong[0] = 'y';
     bool rejected = false;
 
+    // A wrong fingerprint must throw.
     try {
         enhanced::WaterMesh invalid(data.folder / "water.bin", wrong);
     } catch (const std::runtime_error&) {
@@ -233,6 +251,7 @@ int main() {
     std::filesystem::resize_file(data.folder / "water.mesh", 49);
     rejected = false;
 
+    // A bad file must throw.
     try {
         enhanced::WaterMesh invalid(data.folder / "water.bin", data.fingerprint);
     } catch (const std::runtime_error&) {

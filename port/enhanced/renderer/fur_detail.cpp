@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
 // Deterministic directional strand detail, generated once when a supported body is loaded.
+
 #include <algorithm>
 #include <cmath>
 #include <mutex>
@@ -57,7 +59,9 @@ Point flow_at(const renderer::Rgba8Image& groom, int x, int y) {
     const int ix = int(std::floor(u)), iy = int(std::floor(v));
     Point flow{};
 
+    // Bilinear flow from the four nearest groom texels, wrapping round.
     for (int dy = 0; dy < 2; ++dy) {
+        // One texel of the pair.
         for (int dx = 0; dx < 2; ++dx) {
             const int sx = ((ix + dx) % groom.width + groom.width) % groom.width;
             const int sy = ((iy + dy) % groom.height + groom.height) % groom.height;
@@ -85,6 +89,7 @@ float strand_height(Point p, Point flow) {
     constexpr std::array<float, 9> kWeights{1, 3, 6, 9, 10, 9, 6, 3, 1};
     float result = 0;
 
+    // Sum the filter's taps along the flow.
     for (int tap = 0; tap < int(kWeights.size()); ++tap) {
         const float offset = float(tap - 4) * 2;
 
@@ -107,7 +112,9 @@ renderer::Rgba8Image encode_detail(const std::vector<float>& height) {
         return height[std::size_t(y & kWrap) * std::size_t(kDetailSide) + std::size_t(x & kWrap)];
     };
 
+    // Encode slopes and grain for every detail texel.
     for (int y = 0; y < kDetailSide; ++y) {
+        // One texel at a time.
         for (int x = 0; x < kDetailSide; ++x) {
             // Bounded gains keep the directional slopes and low-contrast colour grain in UNORM.
             const float u = (at(x + 1, y) - at(x - 1, y)) * 3;
@@ -156,6 +163,7 @@ void set_fur_material_settings(FurMaterialSettings settings) {
 }
 
 renderer::Rgba8Image make_fur_detail_map(const renderer::Rgba8Image& groom) {
+    // A groom map without whole RGBA pixels has no detail.
     if (groom.width <= 0 || groom.height <= 0
         || groom.pixels.size() != std::size_t(groom.width) * std::size_t(groom.height) * 4) {
         return {};
@@ -163,7 +171,9 @@ renderer::Rgba8Image make_fur_detail_map(const renderer::Rgba8Image& groom) {
 
     std::vector<float> height(std::size_t(kDetailSide) * std::size_t(kDetailSide));
 
+    // The strand height of every detail texel along its flow.
     for (int y = 0; y < kDetailSide; ++y) {
+        // One texel at a time.
         for (int x = 0; x < kDetailSide; ++x) {
             const auto flow = flow_at(groom, x, y);
 

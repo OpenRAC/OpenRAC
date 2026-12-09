@@ -106,6 +106,7 @@ void test_resident_compaction_and_uploads() {
 
     CHECK(compacted);
 
+    // A failure throws.
     if (!compacted) {
         throw std::runtime_error(compacted.error().message);
     }

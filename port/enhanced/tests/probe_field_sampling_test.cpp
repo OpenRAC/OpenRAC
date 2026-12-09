@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Analytic directional fields verify serial/parallel receiver evidence, rounding and shared ownership.
+
 #include <array>
 #include <cfenv>
 #include <cstdio>

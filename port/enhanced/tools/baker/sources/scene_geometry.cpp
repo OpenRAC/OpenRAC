@@ -43,6 +43,7 @@ public:
             const auto id = static_cast<std::size_t>(scene::Layer::Terrain) + layer;
             const bool bake_surface = layer == 4;
 
+            // Add each instance of the layer.
             for (const auto& instance :
                  bake_surface ? m_level.bake_surfaces : m_level.instances[id]) {
                 append_instance(instance, layer);
@@ -88,6 +89,7 @@ private:
                             + static_cast<std::size_t>(input.light_slot);
             const auto packed = m_level.light_colours.at(at);
 
+            // Unpack the three colour bytes.
             for (unsigned c = 0; c < 3; ++c) {
                 colour[c] = static_cast<float>((packed >> (8 * c)) & 255) / 128;
             }
@@ -111,6 +113,7 @@ private:
     ) {
         // Terrain vertex colour remains an authored albedo input.
         if (triangle.terrain_prelighting) {
+            // Terrain prelighting keeps the tinted vertex colour.
             for (unsigned c = 0; c < 3; ++c) {
                 triangle.authored_colours[k][c] = input.colour[c] * instance.tint[c];
             }
@@ -129,6 +132,7 @@ private:
 
         // Moby packets carry per-vertex colour multipliers.
         if (moby) {
+            // Mobys keep the tinted colour as multipliers.
             for (unsigned c = 0; c < 4; ++c) {
                 triangle.multipliers[k][c] = input.colour[c] * instance.tint[c];
             }
@@ -163,7 +167,9 @@ private:
             return;
         }
 
+        // Check each corner.
         for (const auto& p : triangle.vertices) {
+            // Per axis.
             for (unsigned axis = 0; axis < 3; ++axis) {
                 // Invalid positions cannot enter bounds or Embree geometry.
                 if (!std::isfinite(p[axis])) {
@@ -200,6 +206,7 @@ private:
             emission.fill(*material.bake_intensity);
         }
 
+        // A measured mesh colour replaces the material's emission.
         if (material.bake_mesh_rgb) {
             emission = *material.bake_mesh_rgb;
         }
@@ -213,6 +220,7 @@ private:
 
         const bool moby = layer == 3;
 
+        // Add each triangle.
         for (std::size_t j = 0; j < primitive.index_count; j += 3) {
             BakeTriangle triangle;
 
@@ -234,6 +242,7 @@ private:
             triangle.alpha_cutoff = material.cutout ? 0.5f : 0.02f;
             bool glow = false;
 
+            // Each corner.
             for (unsigned k = 0; k < 3; ++k) {
                 const auto vertex = m_level.indices.at(primitive.first_index + j + k);
                 const auto& input = m_level.vertices.at(vertex);
@@ -250,6 +259,7 @@ private:
 
             append_triangle(triangle, glow, emits);
 
+            // Record the triangle's material when it was added.
             if (m_triangle_materials && m_out.scene.triangles.size() != before) {
                 m_triangle_materials->emplace_back(instance.model, primitive.material);
             }
@@ -276,6 +286,7 @@ private:
             ++m_out.instances[layer];
         }
 
+        // Add each primitive.
         for (const auto& primitive : model.primitives) {
             append_primitive(instance, primitive, layer);
         }

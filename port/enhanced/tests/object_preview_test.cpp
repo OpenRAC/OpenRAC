@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
 // Owned pose extraction, stable selection and live point/spot lighting in the isolated studio.
+
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -21,6 +23,7 @@ using namespace openrac;
 scene::LevelData fixture() {
     scene::LevelData level;
 
+    // Make each vertex.
     for (const auto p :
          std::array<renderer::Vec3, 4>{{{-1, 0, -1}, {1, 0, -1}, {1, 0, 1}, {-1, 0, 1}}}) {
         scene::Vertex v{};
@@ -49,7 +52,9 @@ scene::LevelData fixture() {
     level.models.push_back(model);
     renderer::Rgba8Image image(2, 2);
 
+    // Fill the texture.
     for (int y = 0; y < 2; ++y) {
+        // Each texel.
         for (int x = 0; x < 2; ++x) {
             image.set_texel(x, y, renderer::rgba(180, 100, 60, 255));
         }
@@ -71,6 +76,7 @@ void check_snapshot(
 
     CHECK(mesh);
 
+    // Stop without a mesh.
     if (!mesh) {
         return;
     }
@@ -138,6 +144,7 @@ void test_bind_pose() {
 
     CHECK(mesh);
 
+    // Stop without a mesh.
     if (!mesh) {
         return;
     }
@@ -150,6 +157,7 @@ void test_bind_pose() {
     CHECK(preview.bind_pose());
     const auto& rest = preview.mesh();
 
+    // Each axis is normalised.
     for (unsigned c = 0; c < 3; ++c) {
         const float expected = (level.vertices[0].position[c] - pivot[c]) / radius;
 
@@ -161,6 +169,7 @@ void test_bind_pose() {
 
     CHECK(attachment);
 
+    // Check the attachment point.
     if (attachment) {
         const auto point = renderer::transform_point(*attachment, {0, 0, 0});
 
@@ -182,6 +191,7 @@ double brightness(const scene::ObjectPreview& preview) {
     const auto pixels = preview.target().read_rgba();
     double sum = 0;
 
+    // Sum the colour.
     for (std::size_t i = 0; i < pixels.size(); i += 4) {
         sum += pixels[i] + pixels[i + 1] + pixels[i + 2];
     }
@@ -193,6 +203,7 @@ double brightness(const scene::ObjectPreview& preview) {
 Result<void> select(scene::ObjectPreview& preview, scene::PreviewMesh mesh) {
     std::unique_ptr<enhanced::ObjectPreviewLighting> lighting;
 
+    // Enhanced rendering adds lighting.
     if (gl::enhanced_rendering_available()) {
         lighting = std::make_unique<enhanced::ObjectPreviewLighting>();
     }
@@ -209,9 +220,11 @@ Result<void> draw(
 ) {
     auto* provider = dynamic_cast<enhanced::ObjectPreviewLighting*>(preview.lighting());
 
+    // Set the light when a provider exists.
     if (provider) {
         const auto result = provider->set_lights(std::span(&light, 1));
 
+        // Return a failure.
         if (!result) {
             return result;
         }
@@ -245,16 +258,20 @@ void check_cutout(
     std::array<double, 3> values{};
     const std::array<std::uint8_t, 3> alphas{0, 128, 255};
 
+    // Try each alpha.
     for (std::size_t i = 0; i < alphas.size(); ++i) {
         auto mesh = scene::preview_mesh(level, hit, instance, palette);
 
         CHECK(mesh);
 
+        // Stop without a mesh.
         if (!mesh) {
             return;
         }
 
+        // Set the alpha of every image.
         for (auto& image : mesh.value().images) {
+            // Each pixel.
             for (std::size_t j = 3; j < image.pixels.size(); j += 4) {
                 image.pixels[j] = alphas[i];
             }
@@ -316,6 +333,7 @@ void check_gpu(
 
     CHECK(mesh);
 
+    // Stop without a mesh.
     if (!mesh) {
         return;
     }
@@ -363,6 +381,7 @@ void check_many_lights(
     const scene::Instance& instance,
     std::span<const renderer::Mat4> palette
 ) {
+    // Stop without enhanced rendering.
     if (!gl::enhanced_rendering_available()) {
         return;
     }
@@ -372,6 +391,7 @@ void check_many_lights(
 
     CHECK(mesh);
 
+    // Stop without a mesh.
     if (!mesh) {
         return;
     }
@@ -381,6 +401,7 @@ void check_many_lights(
 
     CHECK(provider);
 
+    // Stop without a provider.
     if (!provider) {
         return;
     }
@@ -391,6 +412,7 @@ void check_many_lights(
     orbit.pitch = 0;
     std::vector<enhanced::LocalLight> lights(2);
 
+    // Put every light at one point.
     for (auto& light : lights) {
         light.position = {0, -2, 0};
         light.range = 8;
@@ -460,6 +482,7 @@ void check_material_preview(const scene::LevelData& level) {
 void check_glass_preview() {
     auto level = fixture();
 
+    // Make the texture translucent.
     for (std::size_t i = 3; i < level.images[0].pixels.size(); i += 4) {
         level.images[0].pixels[i] = 96;
     }
@@ -535,6 +558,7 @@ int run() {
     test::GlContext context;
     std::string error;
 
+    // Report a failed context.
     if (!context.open(error)) {
         std::printf("%s\n", error.c_str());
         return test::kSkip;
@@ -555,6 +579,7 @@ int run() {
 
 // Keep shader, context and extraction exceptions inside the test executable boundary.
 int main() {
+    // Report any exception.
     try {
         return run();
     } catch (const std::exception& error) {

@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Exact union compaction and deterministic rectangular core partitioning before grid alignment.
+
 #include <algorithm>
 #include <numeric>
 #include <stdexcept>

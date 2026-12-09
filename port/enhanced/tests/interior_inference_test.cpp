@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
+// Tests interior inference on small made-up rooms and transitions.
+
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -60,6 +63,7 @@ void test_visible_floor_components_share_the_endpoint_label() {
     unsigned patches = 0;
     bool all_labelled = true;
 
+    // Check each region.
     for (const auto& region : result.regions) {
         const bool indoor_floor =
             std::any_of(region.cells.begin(), region.cells.end(), [&](unsigned cell) {
@@ -91,6 +95,7 @@ void test_endpoint_labels_do_not_cross_walls() {
     unsigned checked = 0;
     bool labels_match = true;
 
+    // Check each cell.
     for (const auto& cell : result.cells) {
         // Only the supported floor behind the wall must remain unresolved.
         if (cell.position[0] > 8 && cell.position[2] < 1) {
@@ -119,6 +124,7 @@ void test_endpoint_labels_stop_at_other_transitions() {
     unsigned checked = 0;
     bool labels_match = true;
 
+    // Check each cell.
     for (const auto& cell : result.cells) {
         // The distant floor belongs to the second transition's positive endpoint alone.
         if (cell.position[0] > 8 && cell.position[0] < 12 && std::abs(cell.position[1]) < 8
@@ -141,6 +147,7 @@ void check_floor_strip_label(
     unsigned checked = 0;
     bool all_labelled = true;
 
+    // Check each cell.
     for (const auto& cell : result.cells) {
         // Roof samples and other floor patches are outside this assertion.
         if (cell.position[0] > minimum && cell.position[0] < maximum && cell.position[2] < 1) {
@@ -180,7 +187,9 @@ void test_air_labels_prefer_the_shorter_route() {
 
     // Extend the enclosed room to 24 units, retaining the entrance at X=0.
     for (auto& triangle : triangles) {
+        // Stretch the right side.
         for (auto& point : triangle.vertices) {
+            // Only those corners.
             if (point[0] > 0) {
                 point[0] *= 2;
             }
@@ -209,8 +218,10 @@ void test_air_labels_prefer_the_shorter_route() {
 void test_nonfinite_inference_settings() {
     const auto triangles = room();
 
+    // Bad values.
     for (const float value :
          {std::numeric_limits<float>::quiet_NaN(), std::numeric_limits<float>::infinity()}) {
+        // Flat and sloped.
         for (const bool slope : {false, true}) {
             Settings settings;
 
@@ -223,6 +234,7 @@ void test_nonfinite_inference_settings() {
 
             bool rejected = false;
 
+            // Bad settings must throw.
             try {
                 (void)infer(triangles, {}, settings);
             } catch (const std::runtime_error&) {
@@ -255,20 +267,24 @@ void test_authored_lighting_barriers_and_sources() {
     bool checked_far = false;
     bool checked_exterior = false;
 
+    // Check each cell.
     for (std::size_t i = 0; i < divided.cells.size(); ++i) {
         const auto& cell = divided.cells[i];
 
+        // The divided source floor.
         if (cell.position[2] < 1 && cell.position[0] == 4 && cell.position[1] == 0) {
             CHECK(divided.source_cell_labels[i] == 0);
             reached_near = true;
         }
 
+        // The open floor.
         if (cell.position[2] < 1 && cell.position[0] == 10 && cell.position[1] == 0) {
             CHECK(open.source_cell_labels[i] == 0);
             CHECK(divided.source_cell_labels[i] == kUnreachedSourceCell);
             checked_far = true;
         }
 
+        // The far floor is dark.
         if (cell.position[2] < 1 && cell.position[0] == -6 && cell.position[1] == 0) {
             CHECK(cell.sky <= .2f);
             CHECK(divided.source_cell_labels[i] == kUnreachedSourceCell);
@@ -297,7 +313,9 @@ void sloping_tunnel_floor() {
     const auto result = infer(triangles, {}, settings);
     unsigned floor_cells = 0;
 
+    // Count the sloped floor cells.
     for (const auto& cell : result.cells) {
+        // Only those in the tunnel.
         if (std::abs(cell.position[1]) < 1.5f && std::abs(cell.position[0]) < 7
             && std::abs(cell.position[2] - .25f * cell.position[0]) < .01f) {
             ++floor_cells;
@@ -318,6 +336,7 @@ void adaptive_floor_boundaries() {
                            const auto distance = [&](const auto& c) {
                                float sum = 0;
 
+                               // Squared distance.
                                for (unsigned k = 0; k < 3; ++k) {
                                    const float d = c.position[k] - p[k];
                                    sum += d * d;
@@ -335,15 +354,18 @@ void adaptive_floor_boundaries() {
     quad(floor, {-6, -4, 0}, {6, -4, 0}, {6, 4, 0}, {-6, 4, 0});
     CHECK(infer(floor, {}).refined_cells == 0);
 
+    // Run three variants.
     for (unsigned variant = 0; variant < 3; ++variant) {
         auto triangles = floor;
 
+        // Variant 1 adds a wall.
         if (variant == 1) {
             quad(triangles, {1, -4, 0}, {1, 4, 0}, {1, 4, 4}, {1, -4, 4});
         } else {
             quad(triangles, {1, -4, 0}, {1, .3f, 0}, {1, .3f, 4}, {1, -4, 4});
             quad(triangles, {1, 1.7f, 0}, {1, 4, 0}, {1, 4, 4}, {1, 1.7f, 4});
 
+            // Variant 2 adds a ledge.
             if (variant == 2) {
                 quad(triangles, {0, .3f, 2}, {2, .3f, 2}, {2, 1.7f, 2}, {0, 1.7f, 2});
                 quad(triangles, {-1, -2, 3.25f}, {3, -2, 3.25f}, {3, 3, 3.25f}, {-1, 3, 3.25f});
@@ -367,6 +389,7 @@ void adaptive_floor_boundaries() {
         limited.max_cells = 35;
         bool rejected = false;
 
+        // Too many cells must throw.
         try {
             (void)infer(triangles, {}, limited);
         } catch (const std::runtime_error&) {
@@ -395,9 +418,11 @@ int main() {
     test_endpoint_labels_stop_at_other_transitions();
     const auto t = portal();
 
+    // Check two points.
     for (Point p : {Point{1, 2, 3}, Point{-5, 4, -2}}) {
         const auto q = world(t, local(t, p));
 
+        // Each axis survives the round trip.
         for (unsigned i = 0; i < 3; ++i) {
             CHECK(std::abs(q[i] - p[i]) < .001f);
         }
@@ -428,6 +453,7 @@ int main() {
 
     CHECK(result.seeds[0].cell >= 0 && result.seeds[1].cell >= 0);
 
+    // Both seeds found.
     if (result.seeds[0].cell >= 0 && result.seeds[1].cell >= 0) {
         const auto a = result.cells[result.seeds[0].cell].component,
                    b = result.cells[result.seeds[1].cell].component;
@@ -437,6 +463,7 @@ int main() {
         CHECK(result.regions[b].sky < .35f);
     }
 
+    // Flip each triangle.
     for (auto& tri : triangles) {
         std::swap(tri.vertices[0], tri.vertices[2]);
     }
@@ -473,6 +500,7 @@ int main() {
     singular.inverse.fill(0);
     bool rejected = false;
 
+    // A singular transform must throw.
     try {
         (void)infer(triangles, {singular});
     } catch (...) {

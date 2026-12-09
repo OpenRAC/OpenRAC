@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Receiver sampling shares the fixed bake worker budget without parallel floating-point reductions.
+
 #include "enhanced/lighting/probe_field_sampling.h"
 
 #include <algorithm>

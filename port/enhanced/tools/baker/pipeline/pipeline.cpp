@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // pipeline.h's end-to-end native controller; source decoding and numerical work stay in-process.
+
 #include "enhanced/tools/baker/pipeline/pipeline.h"
 
 #include <algorithm>

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
 // Open areas have hubs, passages retain routes, and disconnected entrance cuts retain loops.
+
 #include <algorithm>
 #include <functional>
 #include <limits>
@@ -20,8 +22,11 @@ RoomDistanceField field(const std::function<bool(int, int)>& inside) {
     RoomDistanceField result;
     std::map<std::pair<int, int>, unsigned> ids;
 
+    // Add each inside grid point.
     for (int x = -26; x <= 26; ++x) {
+        // Each Y.
         for (int y = -26; y <= 26; ++y) {
+            // Only inside points.
             if (inside(x, y)) {
                 ids[{x, y}] = unsigned(result.nodes.size());
                 RoomFieldNode node;
@@ -35,27 +40,34 @@ RoomDistanceField field(const std::function<bool(int, int)>& inside) {
 
     std::queue<unsigned> pending;
 
+    // Link each node.
     for (const auto& [p, a] : ids) {
+        // Each direction.
         for (auto d : {std::pair{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) {
             const auto found = ids.find({p.first + d.first, p.second + d.second});
 
+            // Existing neighbours link.
             if (found != ids.end()) {
                 result.nodes[a].neighbours.push_back(found->second);
             }
         }
 
+        // Nodes on the edge touch the wall.
         if (result.nodes[a].neighbours.size() < 4) {
             result.nodes[a].wall.distance = .5f;
             pending.push(a);
         }
     }
 
+    // Spread the wall distance.
     while (!pending.empty()) {
         auto a = pending.front();
 
         pending.pop();
 
+        // Each neighbour.
         for (auto b : result.nodes[a].neighbours) {
+            // Shorter routes win.
             if (result.nodes[b].wall.distance > result.nodes[a].wall.distance + 1) {
                 result.nodes[b].wall.distance = result.nodes[a].wall.distance + 1;
                 pending.push(b);
@@ -69,7 +81,9 @@ RoomDistanceField field(const std::function<bool(int, int)>& inside) {
 void meaningful_leaves(const RoomBackbone& graph) {
     const std::set<unsigned> hubs(graph.centres.begin(), graph.centres.end());
 
+    // Check each node.
     for (unsigned a = 0; a < graph.skeleton.size(); ++a) {
+        // Leaves are hubs.
         if (graph.skeleton[a].size() == 1) {
             CHECK(hubs.contains(a));
         }
@@ -101,6 +115,7 @@ void short_tunnel(const Scene& scene) {
         return !row.empty();
     }));
 
+    // Both ends of the tunnel.
     for (float direction : {-1.f, 1.f}) {
         CHECK(std::any_of(graph.centres.begin(), graph.centres.end(), [&](auto a) {
             return source.nodes[a].position[0] * direction >= 3;
@@ -117,6 +132,7 @@ void entrances_and_dead_ends(const Scene& scene) {
 
     meaningful_leaves(graph);
 
+    // Each entrance.
     for (auto direction : {Float3{-1, 0, 0}, Float3{1, 0, 0}, Float3{0, 1, 0}}) {
         CHECK(std::any_of(graph.centres.begin(), graph.centres.end(), [&](auto a) {
             const auto p = source.nodes[a].position;
@@ -147,7 +163,9 @@ void separate_entrances_preserve_loop(const Scene& scene) {
     meaningful_leaves(graph);
     unsigned vertices = 0, edges = 0;
 
+    // Count the vertices.
     for (const auto& row : graph.skeleton) {
+        // Only those with edges.
         if (!row.empty()) {
             ++vertices;
             edges += unsigned(row.size());
@@ -159,6 +177,7 @@ void separate_entrances_preserve_loop(const Scene& scene) {
 }
 
 void classification_is_not_a_room_boundary() {
+    // Without and with a wall.
     for (bool blocked : {false, true}) {
         auto source =
             field([](int x, int y) { return std::abs(x) <= 12 && std::abs(y) <= 10 && x != 0; });
@@ -166,11 +185,13 @@ void classification_is_not_a_room_boundary() {
         source.swimming_rooms = {false, true};
         source.submerged_rooms = {false, true};
 
+        // Split the rooms at x = 0.
         for (auto& node : source.nodes) {
             node.room = node.position[0] < 0 ? 1 : 0;
             node.wall.distance =
                 std::min(12.5f - std::abs(node.position[0]), 10.5f - std::abs(node.position[1]));
 
+            // The blocked case puts a wall at x = 0.
             if (blocked) {
                 node.wall.distance = std::min(node.wall.distance, std::abs(node.position[0]));
             }
@@ -189,6 +210,7 @@ void classification_is_not_a_room_boundary() {
         };
         quad({-20, -20, 0}, {20, -20, 0}, {20, 20, 0}, {-20, 20, 0});
 
+        // The blocked case adds the wall.
         if (blocked) {
             quad({0, -20, 0}, {0, 20, 0}, {0, 20, 4}, {0, -20, 4});
         }
@@ -211,6 +233,7 @@ void water_area_has_a_shore_entrance() {
         source.submerged_rooms = {false, false};
         const float bank = variant == 0 ? 0 : variant == 3 ? 2.5f : .9f;
 
+        // Split the rooms at x = 0.
         for (auto& node : source.nodes) {
             node.room = node.position[0] > 0 ? 1 : 0;
             node.position[2] = node.room == 0 ? bank : 0;
@@ -232,10 +255,12 @@ void water_area_has_a_shore_entrance() {
         quad({.1f, -20, -4}, {30, -20, -4}, {30, 20, -4}, {.1f, 20, -4});
         quad({.1f, -20, -4}, {.1f, 20, -4}, {.1f, 20, bank}, {.1f, -20, bank});
 
+        // Variant 2 adds a bank.
         if (variant == 2) {
             quad({.1f, -20, bank}, {.1f, 20, bank}, {.1f, 20, 5}, {.1f, -20, 5});
         }
 
+        // Variant 4 adds a roof.
         if (variant == 4) {
             quad({.1f, -20, 2.5f}, {30, -20, 2.5f}, {30, 20, 2.5f}, {.1f, 20, 2.5f});
         }
@@ -246,7 +271,9 @@ void water_area_has_a_shore_entrance() {
         CHECK(graph.centres.size() == 2);
         bool entrance = false;
 
+        // Check each edge.
         for (unsigned a = 0; a < graph.skeleton.size(); ++a) {
+            // Each neighbour.
             for (auto b : graph.skeleton[a]) {
                 entrance |= source.nodes[a].room != source.nodes[b].room;
             }
@@ -268,6 +295,7 @@ void submerged_tunnel_entrance() {
         source.swimming_rooms = {false, true, true};
         source.submerged_rooms = {false, true, false};
 
+        // Split the rooms at x = 0.
         for (auto& node : source.nodes) {
             node.room = node.position[0] < 0 ? 0 : 1;
             node.position[2] = node.room == 0 ? 2.7f : 0;
@@ -276,8 +304,11 @@ void submerged_tunnel_entrance() {
             };
         }
 
+        // Fill the water domain.
         for (int x = -4; x <= 4; ++x) {
+            // Each Y.
             for (int y = -4; y <= 4; ++y) {
+                // Variant 2 leaves out x = 0.
                 if (variant != 2 || x != 0) {
                     source.domain[{2, x, y}] = {variant == 3 ? 4.f : 9.f};
                 }
@@ -297,6 +328,7 @@ void submerged_tunnel_entrance() {
         quad({-.4f, -6, 0}, {6, -6, 0}, {6, 6, 0}, {-.4f, 6, 0});
         quad({-.4f, -6, 0}, {-.4f, 6, 0}, {-.4f, 6, 2.7f}, {-.4f, -6, 2.7f});
 
+        // Variant 1 adds a wall.
         if (variant == 1) {
             quad({0, -6, 0}, {0, 6, 0}, {0, 6, 10}, {0, -6, 10});
         }
@@ -320,6 +352,7 @@ void sampled_floor_gap() {
         source.submerged_rooms = {false, variant == 6};
         const float rise = variant == 3 ? 1.5f : variant == 4 ? 3.f : 0.f;
 
+        // Every node is 2 from a wall.
         for (auto& node : source.nodes) {
             node.wall.distance = 2;
             node.room = variant >= 6 && node.position[0] > 0 ? 1 : 0;
@@ -338,6 +371,7 @@ void sampled_floor_gap() {
             geometry.triangles.push_back(second);
         };
 
+        // Variant 2 adds a floor.
         if (variant == 2) {
             quad({-6, -3, 0}, {-.5f, -3, 0}, {-.5f, 3, 0}, {-6, 3, 0});
             quad({.5f, -3, 0}, {6, -3, 0}, {6, 3, 0}, {.5f, 3, 0});
@@ -349,10 +383,12 @@ void sampled_floor_gap() {
             quad({-6, -3, 0}, {6, -3, 0}, {6, 3, 0}, {-6, 3, 0});
         }
 
+        // Variant 1 adds a wall.
         if (variant == 1) {
             quad({0, -3, -1}, {0, 3, -1}, {0, 3, 4}, {0, -3, 4});
         }
 
+        // Variant 5 adds a narrow post.
         if (variant == 5) {
             quad({0, -.5f, -1}, {0, .5f, -1}, {0, .5f, 4}, {0, -.5f, 4});
         }
@@ -368,8 +404,11 @@ void sampled_floor_gap() {
 
         seen[0] = true;
 
+        // Flood from the first node.
         for (unsigned i = 0; i < pending.size(); ++i) {
+            // Each neighbour.
             for (auto b : source.nodes[pending[i]].neighbours) {
+                // Visit each node once.
                 if (!seen[b]) {
                     seen[b] = true;
                     pending.push_back(b);

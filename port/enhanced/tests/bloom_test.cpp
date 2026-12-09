@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Bloom stays off in compatibility rendering, preserves alpha and spreads bright colour on Vulkan.
+
 #include <algorithm>
 #include <array>
 #include <cstddef>
@@ -29,6 +30,7 @@ int rgb_sum(const std::vector<std::uint8_t>& pixels, int width, int x, int y) {
 std::uint64_t rgb_total(const std::vector<std::uint8_t>& pixels) {
     std::uint64_t total = 0;
 
+    // Sum each pixel.
     for (std::size_t p = 0; p < pixels.size(); p += 4) {
         total += pixels[p] + pixels[p + 1] + pixels[p + 2];
     }
@@ -81,6 +83,7 @@ void check_frame(openrac::enhanced::Bloom& bloom, int width, int height) {
     bloom.apply(target, strong_settings);
     const auto strong = target.read_rgba();
 
+    // Enhanced rendering brightens the frame.
     if (enhanced_rendering_available()) {
         CHECK(rgb_total(strong) > rgb_total(before));
 
@@ -95,6 +98,7 @@ void check_frame(openrac::enhanced::Bloom& bloom, int width, int height) {
             CHECK(near_strong > far_strong);
         }
 
+        // Alpha is unchanged.
         for (std::size_t p = 3; p < strong.size(); p += 4) {
             CHECK(strong[p] == before[p]);
         }
@@ -124,11 +128,13 @@ int main(int argc, char**) {
     test::GlContext context;
     std::string error;
 
+    // Report a failed context.
     if (!context.open(error)) {
         std::fprintf(stderr, "%s\n", error.c_str());
         return test::kSkip;
     }
 
+    // An argument requires Vulkan.
     if (argc > 1) {
         CHECK(is_vulkan());
         CHECK(enhanced_rendering_available());
@@ -143,6 +149,7 @@ int main(int argc, char**) {
 
     CHECK(glGetError() == GL_NO_ERROR);
 #if defined(OPENRAC_VULKAN)
+    // Vulkan must report no validation errors.
     if (is_vulkan()) {
         CHECK(vkgl::submission_counters().validation_errors == 0);
     }

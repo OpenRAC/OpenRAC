@@ -1,4 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 the OpenRAC contributors
+//
+// Tests the probe grid: its frames, coordinates, sampling and encoding, against values worked out
+// by hand.
+
 #include "enhanced/lighting/probes.h"
 
 #include <cmath>
@@ -20,6 +25,7 @@ template <class F>
 void rejects(F operation) {
     bool rejected = false;
 
+    // The operation must throw.
     try {
         operation();
     } catch (const std::runtime_error&) {
@@ -39,6 +45,7 @@ ProbeVolume constant() {
     grid.level = 1;
     auto v = ProbeVolume::allocate(grid);
 
+    // Mark every probe valid.
     for (auto& p : v.probes) {
         p.valid = true;
     }
@@ -57,9 +64,11 @@ void oriented_grid() {
     grid.spacing = {4, 2, 2};
     auto reference = ProbeVolume::allocate(grid);
 
+    // Mark each probe valid.
     for (unsigned i = 0; i < reference.probes.size(); ++i) {
         reference.probes[i].valid = true;
 
+        // Each texel.
         for (unsigned t = 0; t < grid.texels_per_probe(); ++t) {
             reference.irradiance[i * grid.texels_per_probe() + t] = {1 + float(i) * .1f, 2, 3};
             reference.distance_moments[i * grid.texels_per_probe() + t] = {32, 1024};
@@ -73,9 +82,11 @@ void oriented_grid() {
     rotated.grid.frame.pitch = {.8f, .6f};
     rotated.grid.frame.roll = {.6f, .8f};
 
+    // Check two points.
     for (auto local : {Float3{1, 1, .5f}, Float3{3, .5f, 1.5f}}) {
         auto world = rotated.grid.frame.to_world(local);
 
+        // Move into world space.
         for (unsigned a = 0; a < 3; ++a) {
             world[a] += rotated.grid.origin[a];
         }
@@ -85,7 +96,9 @@ void oriented_grid() {
 
         CHECK(a && b);
 
+        // Both sample.
         if (a && b) {
+            // Each channel matches.
             for (unsigned c = 0; c < 3; ++c) {
                 CHECK(near(a->irradiance[c], b->irradiance[c]));
             }
@@ -103,6 +116,7 @@ void oriented_grid() {
     CHECK(decoded.grid.frame.pitch == rotated.grid.frame.pitch);
     CHECK(decoded.grid.frame.roll == rotated.grid.frame.roll);
 
+    // Each axis survives the round trip.
     for (unsigned a = 0; a < 3; ++a) {
         CHECK(std::abs(decoded.probes[0].offset[a] - rotated.probes[0].offset[a]) < .001f);
     }
@@ -133,8 +147,10 @@ void constrained_box_search() {
     // must be searched instead of abandoning fitting after that first guess.
     std::vector<Float3> points;
 
+    // The L-shaped outline.
     for (auto xy :
          {Float2{0, 0}, Float2{8, 0}, Float2{8, 2}, Float2{2, 2}, Float2{2, 8}, Float2{0, 8}}) {
+        // Below and above.
         for (float z : {-1.f, 1.f}) {
             points.push_back({xy[0], xy[1], z});
         }
@@ -143,9 +159,11 @@ void constrained_box_search() {
     const auto cost = [&](ProbeFrame frame) {
         Float3 lo{INFINITY, INFINITY, INFINITY}, hi{-INFINITY, -INFINITY, -INFINITY};
 
+        // Bound the points.
         for (auto p : points) {
             p = frame.to_local(p);
 
+            // Per axis.
             for (unsigned a = 0; a < 3; ++a) {
                 lo[a] = std::min(lo[a], p[a]);
                 hi[a] = std::max(hi[a], p[a]);
@@ -155,10 +173,12 @@ void constrained_box_search() {
         const auto foreign = frame.to_local({7, 7, 0});
         bool contains = true;
 
+        // Check each axis.
         for (unsigned a = 0; a < 3; ++a) {
             contains &= foreign[a] >= lo[a] && foreign[a] <= hi[a];
         }
 
+        // A box holding the foreign point is rejected.
         if (contains) {
             return double(INFINITY);
         }
@@ -176,8 +196,11 @@ void constrained_box_search() {
 
     points.clear();
 
+    // A sloped box.
     for (float x : {-20.f, 20.f}) {
+        // Each Y.
         for (float y : {-2.f, 2.f}) {
+            // Each Z.
             for (float z : {-1.f, 1.f}) {
                 points.push_back(slope.to_world({x, y, z}));
             }
@@ -187,9 +210,11 @@ void constrained_box_search() {
     const auto frame = fit_probe_frame(points);
     Float3 lo{INFINITY, INFINITY, INFINITY}, hi{-INFINITY, -INFINITY, -INFINITY};
 
+    // Bound the points.
     for (auto p : points) {
         p = frame.to_local(p);
 
+        // Per axis.
         for (unsigned a = 0; a < 3; ++a) {
             lo[a] = std::min(lo[a], p[a]);
             hi[a] = std::max(hi[a], p[a]);
@@ -203,10 +228,12 @@ void coordinates() {
     const Float3 directions[] =
         {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}, {0, 0, -1}, {-1, -2, 3}, {-3, 2, -1}};
 
+    // Check each direction.
     for (auto d : directions) {
         auto actual = oct_decode(oct_encode(d));
         float length = std::sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
 
+        // Each axis matches.
         for (unsigned i = 0; i < 3; ++i) {
             CHECK(near(actual[i], d[i] / length));
         }
@@ -226,11 +253,13 @@ void coordinates() {
 void sampling() {
     auto v = constant();
 
+    // Check three points.
     for (Float3 p : {Float3{8, 8, 8}, Float3{0, 0, 0}, Float3{16, 16, 16}}) {
         auto sample = sample_probes(v, p, {0, 0, 1});
 
         CHECK(sample.has_value());
 
+        // Sampled points give pi.
         if (sample) {
             CHECK(near(sample->irradiance[0] / std::numbers::pi_v<float>, 1));
             CHECK(near(sample->irradiance[1], 2));
@@ -254,6 +283,7 @@ void sampling() {
 
     CHECK(leaking && dense_visibility && leaking->confidence < dense_visibility->confidence);
 
+    // A leak is dark.
     if (leaking) {
         CHECK(leaking->irradiance[0] < 0.001f);
     }
@@ -272,6 +302,7 @@ void sampling() {
         m = {1024, 1024 * 1024};
     }
 
+    // Invalidate every probe.
     for (auto& p : v.probes) {
         p.valid = false;
     }
@@ -283,6 +314,7 @@ void sampling() {
 
     CHECK(sample.has_value());
 
+    // The sample keeps green.
     if (sample) {
         CHECK(near(sample->irradiance[1], 2));
     }
@@ -302,6 +334,7 @@ void encoded_interpolation() {
 
     // At the centre, symmetric black/bright x neighbours have equal weights.
     for (std::size_t i = 0; i < v.probes.size(); ++i) {
+        // Alternate bright and dark probes.
         for (std::size_t t = 0; t < texels; ++t) {
             v.irradiance[i * texels + t] = i % 2 ? Float3{4, 1, 0} : Float3{};
         }
@@ -314,6 +347,7 @@ void encoded_interpolation() {
     // +Z samples four central texels: half encode to 2, half to 0.
     const auto side = v.grid.map_resolution + 2;
 
+    // Half of each map is bright.
     for (std::size_t i = 0; i < v.irradiance.size(); ++i) {
         v.irradiance[i] = i % side < side / 2 ? Float3{32, 32, 32} : Float3{};
     }
@@ -327,6 +361,7 @@ void encoded_interpolation() {
     const float chebyshev = std::cbrt(.05f);
     const float variance = chebyshev * 192.0f / (1.0f - chebyshev);
 
+    // Set every moment.
     for (auto& moments : v.distance_moments) {
         moments = {0, variance};
     }
@@ -344,6 +379,7 @@ void floor_side_visibility() {
     // Reproduce the Novalis floor: bright probes underneath, dark probes
     // above, and moment depths that incorrectly consider all eight visible.
     for (std::size_t i = 0; i < volume.probes.size(); ++i) {
+        // Each texel.
         for (std::size_t t = 0; t < volume.grid.texels_per_probe(); ++t) {
             volume.irradiance[i * volume.grid.texels_per_probe() + t] =
                 i < 4 ? Float3{1, 2, 3} : Float3{};
@@ -371,14 +407,17 @@ void floor_side_visibility() {
     volume.grid.dimensions = {2, 2, 3};
     volume = ProbeVolume::allocate(volume.grid);
 
+    // Mark every probe valid.
     for (auto& probe : volume.probes) {
         probe.valid = true;
     }
 
+    // Fill the irradiance.
     for (auto& e : volume.irradiance) {
         e = {1, 1, 1};
     }
 
+    // Check heights around the floor.
     for (float z : {15.99f, 16.0f, 16.01f, 16.05f, 16.1f, 16.11f, 16.5f}) {
         const auto sample = sample_probes(volume, {8, 8, z}, {0, 0, 1});
 
@@ -389,12 +428,14 @@ void floor_side_visibility() {
 void camera_surface_bias() {
     auto volume = constant();
 
+    // Invalidate every probe.
     for (auto& probe : volume.probes) {
         probe.valid = false;
     }
 
     volume.probes[7].valid = true;
 
+    // Set every moment.
     for (auto& moment : volume.distance_moments) {
         moment = {0.25f, 0.0625f};
     }
@@ -417,15 +458,19 @@ void biased_cell_selection() {
     grid.dimensions = {3, 2, 2};
     auto volume = ProbeVolume::allocate(grid);
 
+    // Mark every probe valid.
     for (auto& probe : volume.probes) {
         probe.valid = true;
     }
 
+    // Set every moment far.
     for (auto& moment : volume.distance_moments) {
         moment = {100, 10000};
     }
 
+    // Fill each probe.
     for (std::size_t i = 0; i < volume.probes.size(); ++i) {
+        // Each texel.
         for (std::size_t t = 0; t < grid.texels_per_probe(); ++t) {
             volume.irradiance[i * grid.texels_per_probe() + t] =
                 i % 3 == 0 ? Float3{1, 2, 3} : Float3{};
@@ -449,6 +494,7 @@ void biased_cell_selection() {
 void two_volumes() {
     auto coarse = constant();
 
+    // Coarse probes are red.
     for (auto& e : coarse.irradiance) {
         e = {1, 0, 0};
     }
@@ -460,10 +506,12 @@ void two_volumes() {
     grid.dimensions = {5, 5, 5};
     auto dense = ProbeVolume::allocate(grid);
 
+    // Mark every dense probe valid.
     for (auto& p : dense.probes) {
         p.valid = true;
     }
 
+    // Dense probes are blue.
     for (auto& e : dense.irradiance) {
         e = {0, 0, 1};
     }
@@ -476,12 +524,14 @@ void two_volumes() {
 
     CHECK(fade && near(fade->irradiance[0], 0.5f) && near(fade->irradiance[2], 0.5f));
 
+    // Check four points.
     for (float x : {3.0f, 4.0f, 12.0f, 13.0f}) {
         const auto sample = sample_probe_volumes(coarse, &dense, {x, 8, 8}, {0, 0, 1});
 
         CHECK(sample && near(sample->irradiance[0], 1));
     }
 
+    // Invalidate the dense probes.
     for (auto& p : dense.probes) {
         p.valid = false;
     }
@@ -490,10 +540,12 @@ void two_volumes() {
 
     CHECK(fallback && near(fallback->irradiance[0], 1));
 
+    // Mark the dense probes valid again.
     for (auto& p : dense.probes) {
         p.valid = true;
     }
 
+    // Set the dense moments near.
     for (auto& m : dense.distance_moments) {
         m = {0.01f, 0.0001f};
     }
@@ -501,10 +553,12 @@ void two_volumes() {
     fallback = sample_probe_volumes(coarse, &dense, {7, 7, 7}, {0, 0, 1});
     CHECK(fallback && near(fallback->irradiance[0], 0) && near(fallback->irradiance[2], 0));
 
+    // Set the dense moments far.
     for (auto& m : dense.distance_moments) {
         m = {1024, 1024 * 1024};
     }
 
+    // Invalidate the coarse probes.
     for (auto& p : coarse.probes) {
         p.valid = false;
     }
@@ -525,6 +579,7 @@ void two_volumes() {
 void internal_coverage_fade() {
     auto coarse = constant();
 
+    // Coarse probes are red.
     for (auto& e : coarse.irradiance) {
         e = {1, 0, 0};
     }
@@ -536,6 +591,7 @@ void internal_coverage_fade() {
     grid.dimensions = {5, 5, 5};
     auto dense = ProbeVolume::allocate(grid);
 
+    // Dense probes are blue.
     for (auto& e : dense.irradiance) {
         e = {0, 0, 1};
     }
@@ -545,11 +601,13 @@ void internal_coverage_fade() {
     for (bool occluded : {false, true}) {
         const auto texels = grid.texels_per_probe();
 
+        // Every fifth probe is usable.
         for (std::size_t i = 0; i < dense.probes.size(); ++i) {
             const bool usable = i % 5 == 1;
 
             dense.probes[i].valid = usable || occluded;
 
+            // Each texel.
             for (std::size_t t = 0; t < texels; ++t) {
                 dense.distance_moments[i * texels + t] =
                     usable ? Float2{1024, 1048576} : Float2{0.01f, 0.0001f};
@@ -558,12 +616,14 @@ void internal_coverage_fade() {
 
         float previous = 1;
 
+        // Step across the fade.
         for (int step = 0; step <= 1001; ++step) {
             const auto sample = sample_probe_volumes(
                 coarse, &dense, {6 + static_cast<float>(step) * 0.002f, 7, 7}, {0, 0, 1}
             );
             CHECK(sample.has_value());
 
+            // Steps without a sample are skipped.
             if (!sample) {
                 continue;
             }
@@ -573,6 +633,7 @@ void internal_coverage_fade() {
             CHECK(blue <= previous + 0.0001f);
             CHECK(previous - blue < 0.03f);
 
+            // An occluded sample is dark.
             if (occluded) {
                 CHECK(near(sample->irradiance[0], 0));
 
@@ -584,10 +645,12 @@ void internal_coverage_fade() {
                 CHECK(near(sample->irradiance[0] + blue, 1));
             }
 
+            // The first step is fully blue.
             if (step == 0) {
                 CHECK(near(blue, 1));
             }
 
+            // The last steps are almost free of blue.
             if (step >= 999) {
                 CHECK(blue < 0.001f);
             }
@@ -608,6 +671,7 @@ void storage() {
     CHECK(loaded.probes[3].offset == v.probes[3].offset);
     CHECK(!loaded.probes[4].valid);
 
+    // Each channel.
     for (unsigned c = 0; c < 3; ++c) {
         CHECK(std::abs(loaded.irradiance[0][c] - v.irradiance[0][c]) < 0.15f);
     }
@@ -619,6 +683,7 @@ void storage() {
     CHECK(!probe_identity_matches(loaded, "rac1-pal", 1, 124, 456));
     CHECK(!probe_identity_matches(loaded, "rac1-pal", 1, 123, 457));
 
+    // Truncated files are rejected.
     for (auto size : {std::size_t{0}, std::size_t{8}, std::size_t{30}, bytes.size() - 1}) {
         rejects([&] { decode_probes(std::span(bytes).first(size)); });
     }
@@ -655,6 +720,7 @@ void storage() {
 void test_sparse_mixed_sky_preserves_fill() {
     auto volume = constant();
 
+    // Each moment.
     for (std::size_t i = 0; i < volume.distance_moments.size(); ++i) {
         // Alternating columns put a nearby blocker into every two-by-two filtering footprint.
         volume.distance_moments[i] = i % 2 ? Float2{1024, 1048576} : Float2{.25f, .0625f};
@@ -671,7 +737,9 @@ void gutters() {
     auto v = constant();
     const auto side = v.grid.map_resolution + 2;
 
+    // Fill the inner texels.
     for (std::size_t y = 1; y < side - 1; ++y) {
+        // Each texel.
         for (std::size_t x = 1; x < side - 1; ++x) {
             v.irradiance[y * side + x] = {static_cast<float>(x), static_cast<float>(y), 0};
         }
@@ -693,6 +761,7 @@ void full_rotation() {
     CHECK(expected.valid());
     const auto q = expected.quaternion();
 
+    // Check four points.
     for (const auto p : {Float3{1, 0, 0}, Float3{0, 1, 0}, Float3{0, 0, 1}, Float3{3, -2, 5}}) {
         const auto world = expected.to_world(p), local = expected.to_local(world);
 
@@ -705,6 +774,7 @@ void full_rotation() {
             q[0] * cross[1] - q[1] * cross[0]
         };
 
+        // Each axis survives the round trip.
         for (unsigned a = 0; a < 3; ++a) {
             CHECK(std::abs(local[a] - p[a]) < .00001f);
             CHECK(std::abs(world[a] - (p[a] + 2 * (cross2[a] + q[3] * cross[a]))) < .00001f);
@@ -713,6 +783,7 @@ void full_rotation() {
 
     std::vector<Float3> points;
 
+    // The box's corners.
     for (unsigned i = 0; i < 8; ++i) {
         points.push_back(
             expected.to_world({i & 1 ? 12.f : -12.f, i & 2 ? 3.f : -3.f, i & 4 ? 1.f : -1.f})
@@ -722,9 +793,11 @@ void full_rotation() {
     const auto cost = [&](ProbeFrame frame) {
         Float3 lo{INFINITY, INFINITY, INFINITY}, hi{-INFINITY, -INFINITY, -INFINITY};
 
+        // Bound the points.
         for (auto p : points) {
             p = frame.to_local(p);
 
+            // Per axis.
             for (unsigned a = 0; a < 3; ++a) {
                 lo[a] = std::min(lo[a], p[a]);
                 hi[a] = std::max(hi[a], p[a]);

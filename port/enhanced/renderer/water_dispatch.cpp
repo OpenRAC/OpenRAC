@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Existing water shader setup and dispatch recording; graph scheduling lives in water_simulation_graph.cpp.
+
 #include <array>
 #include <stdexcept>
 

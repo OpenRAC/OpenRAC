@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
+// The distance from a point to the nearest wall at its height (room_distance_field.h), found with
+// an Embree point query over the scene's cross-section.
+
 #include <array>
 
 #include "enhanced/lighting/bake_material.h"
@@ -25,6 +29,7 @@ struct Query {
 unsigned section(const BakeTriangle& triangle, float height, std::array<SectionPoint, 3>& points) {
     constexpr std::array<Float2, 3> uv{Float2{0, 0}, Float2{1, 0}, Float2{0, 1}};
 
+    // A triangle lying in the plane has no section.
     if (std::all_of(triangle.vertices.begin(), triangle.vertices.end(), [&](auto p) {
             return std::abs(p[2] - height) < 1e-5f;
         })) {
@@ -34,27 +39,33 @@ unsigned section(const BakeTriangle& triangle, float height, std::array<SectionP
     unsigned count = 0;
 
     auto append = [&](SectionPoint p) {
+        // Skip points already added.
         for (unsigned i = 0; i < count; ++i) {
             const auto d = add(points[i].p, mul(p.p, -1));
 
+            // A repeat is dropped.
             if (dot(d, d) < 1e-10f) {
                 return;
             }
         }
 
+        // Keep up to the limit.
         if (count < points.size()) {
             points[count++] = p;
         }
     };
 
+    // Cut each edge at the height.
     for (unsigned i = 0; i < 3; ++i) {
         const auto a = triangle.vertices[i], b = triangle.vertices[(i + 1) % 3];
         const float da = a[2] - height, db = b[2] - height;
 
+        // Corners on the plane are added.
         if (std::abs(da) < 1e-5f) {
             append({a, uv[i]});
         }
 
+        // Edges that cross the plane add their crossing.
         if ((da < 0 && db > 0) || (da > 0 && db < 0)) {
             const float t = da / (da - db);
 
@@ -76,13 +87,16 @@ bool closest_section(RTCPointQueryFunctionArguments* args) {
     std::array<SectionPoint, 3> points;
     const unsigned count = section(triangle, query.position[2], points);
 
+    // No section, no hit.
     if (!count) {
         return false;
     }
 
     bool changed = false;
 
+    // Each pair of section points.
     for (unsigned a = 0; a < count; ++a) {
+        // Each later point.
         for (unsigned b = a; b < count; ++b) {
             const auto d = add(points[b].p, mul(points[a].p, -1));
             const float squared = dot(d, d);
@@ -97,6 +111,7 @@ bool closest_section(RTCPointQueryFunctionArguments* args) {
             const auto offset = add(query.position, mul(p, -1));
             const float distance = std::sqrt(dot(offset, offset));
 
+            // Points past the radius are skipped.
             if (distance >= args->query->radius) {
                 continue;
             }
@@ -104,6 +119,7 @@ bool closest_section(RTCPointQueryFunctionArguments* args) {
             const auto u = points[a].uv[0] + t * (points[b].uv[0] - points[a].uv[0]);
             const auto v = points[a].uv[1] + t * (points[b].uv[1] - points[a].uv[1]);
 
+            // Cut-out texels are skipped.
             if (args->geomID == 1
                 && material_opacity(scene.input, triangle, u, v) < triangle.alpha_cutoff) {
                 continue;
@@ -122,6 +138,7 @@ bool closest_section(RTCPointQueryFunctionArguments* args) {
 RoomWallDistance room_wall_distance(const Scene& scene, Float3 position, float radius) {
     Query query{scene, position, {radius}};
 
+    // A zero radius finds nothing.
     if (radius == 0) {
         return query.result;
     }

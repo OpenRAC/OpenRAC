@@ -1,4 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 the OpenRAC contributors
+//
+// Tests the GPU probe sampling and bake against the CPU reference.
+
 #include <algorithm>
 #include <array>
 #include <chrono>
@@ -91,7 +95,9 @@ const std::array<std::array<float, 4>, 8> normals{
 // Model atlas precision separately from the CPU interpolation reference. The
 // fifth-root encoding magnifies packed-float rounding when decoded back to E.
 lighting::ProbeVolume packed_reference(lighting::ProbeVolume volume) {
+    // Encode each texel.
     for (auto& texel : volume.irradiance) {
+        // Each channel.
         for (unsigned c = 0; c < 3; ++c) {
             const float encoded = lighting::encode_probe_irradiance(texel[c]);
             int exponent = 0;
@@ -126,6 +132,7 @@ void check(
         openrac::test::gpu_probes(volume), error, packed_dense ? &*packed_dense : nullptr
     ));
 
+    // A probe set that did not start is reported.
     if (!probes.active()) {
         std::fprintf(stderr, "%s\n", error.c_str());
         return;
@@ -146,6 +153,7 @@ void check(
         {{0.5f, 0.5f}, {0.5f, 0.0f}, {0.0f, 0.5f}, {0.5f, 0.5f}}
     };
 
+    // Run each camera bias step.
     for (unsigned step = 0; step < (camera_bias ? biases.size() : 1); ++step) {
         probes.normal_bias = biases[step][0];
         probes.view_bias = biases[step][1];
@@ -164,6 +172,7 @@ void check(
         openrac::test::graph_draw(glDrawArrays, GL_TRIANGLES, 0, 3);
         const auto pixels = frame.read_rgba();
 
+        // Check the zero-weight reference when given.
         if (zero_weight_reference) {
             auto& reference = *zero_weight_reference;
 
@@ -177,17 +186,20 @@ void check(
             CHECK(frame.read_rgba() == pixels);
         }
 
+        // Check each sample point.
         for (unsigned i = 0; i < 8; ++i) {
             Float3 p{positions[i][0], positions[i][1], positions[i][2]};
             Float3 n{normals[i][0], normals[i][1], normals[i][2]};
             Float3 view_offset{};
 
+            // Camera bias moves the point toward the camera.
             if (camera_bias) {
                 const Float3 delta{16 - p[0], 16 - p[1], 20 - p[2]};
 
                 const float length =
                     std::sqrt(delta[0] * delta[0] + delta[1] * delta[1] + delta[2] * delta[2]);
 
+                // Each axis.
                 for (unsigned c = 0; c < 3; ++c) {
                     view_offset[c] = probes.view_bias * delta[c] / length;
                 }
@@ -203,10 +215,12 @@ void check(
             );
             CHECK(pixels[i * 4 + 3] == (expected ? 255 : 0));
 
+            // Points with no expected value are skipped.
             if (!expected) {
                 continue;
             }
 
+            // Each channel must match.
             for (unsigned c = 0; c < 3; ++c) {
                 const float gpu = static_cast<float>(pixels[i * 4 + c]) / 255 * 4;
 
@@ -214,6 +228,7 @@ void check(
             }
         }
 
+        // The occluder case checks the last receiver.
         if (bias_occluder) {
             // The final receiver needs both offsets to clear its nearby occluder.
             if (step == 1 || step == 2) {
@@ -239,19 +254,23 @@ void coverage_seam(
     const float xs[] = {6, 6.5f, 7, 7.5f, 7.9f, 7.99f, 8, 8.01f};
     std::array<std::array<float, 4>, 8> points{}, directions{};
 
+    // Eight points along the seam.
     for (unsigned i = 0; i < 8; ++i) {
         points[i] = {xs[i], 7, 7, 1};
         directions[i] = {0, 0, 1, 0};
     }
 
+    // Without and with an occluder.
     for (bool occluded : {false, true}) {
         const auto texels = dense.grid.texels_per_probe();
 
+        // Every fifth probe is usable.
         for (std::size_t i = 0; i < dense.probes.size(); ++i) {
             const bool usable = i % 5 == 1;
 
             dense.probes[i].valid = usable || occluded;
 
+            // Each texel.
             for (std::size_t t = 0; t < texels; ++t) {
                 dense.distance_moments[i * texels + t] =
                     usable ? lighting::Float2{1024, 1048576} : lighting::Float2{0.01f, 0.0001f};
@@ -274,12 +293,15 @@ void coverage_seam(
         openrac::test::graph_draw(glDrawArrays, GL_TRIANGLES, 0, 3);
         const auto pixels = frame.read_rgba();
 
+        // Check each point.
         for (unsigned i = 0; i < 8; ++i) {
             CHECK(pixels[i * 4 + 3] == 255);
 
+            // An occluded seam is dark.
             if (occluded) {
                 CHECK(pixels[i * 4] == 0);
 
+                // The third point is lit.
                 if (i == 2) {
                     CHECK(pixels[i * 4 + 2] >= 63);
                 }
@@ -287,6 +309,7 @@ void coverage_seam(
                 CHECK(std::abs(int(pixels[i * 4]) + int(pixels[i * 4 + 2]) - 64) <= 1);
             }
 
+            // Light fades along the seam.
             if (i > 0) {
                 CHECK(pixels[i * 4 + 2] <= pixels[(i - 1) * 4 + 2]);
             }
@@ -300,6 +323,7 @@ void coverage_seam(
         // CPU/GPU parity alone would also accept the old bright fallback.
         CHECK(pixels[2] >= 63);
 
+        // An open seam keeps the fifth point dark.
         if (!occluded) {
             CHECK(pixels[4 * 4 + 2] <= 1);
         }
@@ -331,18 +355,21 @@ void material_path(
     // Keep the receiver in front of the camera; a coplanar eye makes Fresnel fully grazing.
     const Float3 triangle_positions[] = {{-1, -1, -.5f}, {1, -1, -.5f}, {0, 1, -.5f}};
 
+    // Build the triangle's vertices.
     for (const auto& p : triangle_positions) {
         scene::Vertex vtx{};
 
         std::copy(p.begin(), p.end(), vtx.position);
         vtx.normal[2] = 1;
 
+        // Mobys get a half-grey colour.
         for (unsigned c = 0; c < 3; ++c) {
             vtx.colour[c] = layer == scene::Layer::Mobys ? 0.5f : 0.0f;
         }
 
         vtx.colour[3] = 1;
 
+        // An authored tint changes the colour.
         if (authored_tint) {
             vtx.colour[0] = .25f;
             vtx.colour[1] = 1;
@@ -367,10 +394,12 @@ void material_path(
     level.indices = {0, 1, 2};
     level.materials.push_back({});
 
+    // Authored emission.
     if (authored_material) {
         level.materials.back().emission = {.25f, .125f, .0625f};
     }
 
+    // An authored tint adds a texture.
     if (authored_tint) {
         level.images.emplace_back(1, 1);
         level.images.back()
@@ -384,10 +413,12 @@ void material_path(
         material.diffuse_scale = 0;
     }
 
+    // Textured emission adds an emission texture.
     if (textured_emission) {
         level.images.emplace_back(2, 1);
         level.images.back().pixels = {0, 255, 0, 255, 128, 128, 128, 255};
 
+        // A mixed texel varies the texture.
         if (mixed_texel) {
             level.images.back().pixels = {128, 160, 128, 255, 128, 128, 128, 255};
         }
@@ -429,11 +460,14 @@ void material_path(
         level.light_colours = {32u | (128u << 8) | (64u << 16) | (128u << 24)};
     }
 
+    // Mobys have a light.
     if (layer == scene::Layer::Mobys) {
         instance.moby_light = {0, 0, 0, 1};
         instance.moby_ambient = {0, 0, 0, glow ? 256.0f : 0.0f};  // glow RGB = red 255
 
+        // Authored lights or materials change it.
         if (authored_light || authored_material) {
+            // An authored light.
             if (authored_light) {
                 instance.moby_light[3] = -1;
             }
@@ -441,12 +475,14 @@ void material_path(
             instance.moby_ambient = {1, .5f, .25f, 0};
         }
 
+        // An authored tint sets the ambient.
         if (authored_tint) {
             instance.moby_ambient = {1, 1, 1, 0};
         }
 
         instance.blend = blend;
 
+        // Blend mode 1 is half transparent.
         if (blend == 1) {
             instance.tint[3] = 0.5f;
         }
@@ -472,6 +508,7 @@ void material_path(
     auto before = frame.read_rgba();
     const auto at = (16 * 32 + 16) * 4;
 
+    // Without glow or authored light the surface starts dark.
     if (!glow && !authored_light && !authored_material) {
         CHECK(before[at] == 0);
     }
@@ -481,10 +518,12 @@ void material_path(
     grid.spacing = {4, 4, 4};
     auto volume = lighting::ProbeVolume::allocate(grid);
 
+    // Mark every probe valid.
     for (auto& p : volume.probes) {
         p.valid = true;
     }
 
+    // Fill the irradiance.
     for (auto& e : volume.irradiance) {
         e = {3.14159265f, 3.14159265f, 3.14159265f};
     }
@@ -493,6 +532,7 @@ void material_path(
         lighting::scene_lighting(scene)->set_probe_volume(openrac::test::gpu_probes(volume), error)
     );
 
+    // Indirect light uses probe view 2.
     if (indirect) {
         scene.set_probe_view(2);
     }
@@ -500,6 +540,7 @@ void material_path(
     renderer.render(input, {frame.id(), 32, 32});
     auto after = frame.read_rgba();
 
+    // Untextured terrain uses probe view 0.
     if (layer == scene::Layer::Terrain && !textured_emission) {
         scene.set_probe_view(0);
         renderer.render(input, {frame.id(), 32, 32});
@@ -537,11 +578,13 @@ void material_path(
         scene.set_probe_lighting(true, 1.2f);
     }
 
+    // The authored tint shows in the result.
     if (authored_tint) {
         CHECK(std::abs(int(after[at]) - 64) <= 1 && std::abs(int(after[at + 1]) - 128) <= 1);
         CHECK(after[at + 2] == 0);
         CHECK(after == before);  // preserve the original GS green, not the yellow texture
 
+        // Clear the irradiance.
         for (auto& e : volume.irradiance) {
             e = {};
         }
@@ -551,6 +594,7 @@ void material_path(
                 ->set_probe_volume(openrac::test::gpu_probes(volume), error)
         );
 
+        // Try each multiplier.
         for (float multiplier : {0.f, 5.f}) {
             scene.set_probe_lighting(true, multiplier);
             input.gtao = true;
@@ -561,6 +605,7 @@ void material_path(
         return;
     }
 
+    // Authored lights or materials are bright.
     if (authored_light || authored_material) {
         CHECK(before[at] > 100);
         CHECK(after[at + 1] > before[at + 1]);  // diffuse still contributes alongside emission
@@ -576,6 +621,7 @@ void material_path(
         );
         std::vector<std::uint8_t> isolated;
 
+        // Try each multiplier.
         for (float multiplier : {0.0f, 5.0f}) {
             scene.set_probe_lighting(true, multiplier);
             renderer.render(input, {frame.id(), 32, 32});
@@ -584,11 +630,13 @@ void material_path(
 
             // With no other lights, encoded scripted emission must preserve the original RGB output.
             if (authored_light) {
+                // Each channel stays the same.
                 for (unsigned c = 0; c < 3; ++c) {
                     CHECK(std::abs(int(pixels[at + c]) - int(before[at + c])) <= 1);
                 }
             }
 
+            // Authored materials emit their radiance.
             if (authored_material) {
                 // Coloured and neutral texels emit their full configured linear radiance.
                 auto linear = [](float c) {
@@ -605,6 +653,7 @@ void material_path(
 
                 float luminance = textured_emission ? .7152f : 1.f;
 
+                // A grey texel uses the green channel.
                 if (grey_texel) {
                     luminance = texture_green;
                 } else if (mixed_texel) {
@@ -619,6 +668,7 @@ void material_path(
                 CHECK(std::abs(int(pixels[at + 1]) - int(std::round(display * 255))) <= 2);
             }
 
+            // Keep the first isolated capture.
             if (isolated.empty()) {
                 isolated = pixels;
             } else {
@@ -638,6 +688,7 @@ void material_path(
         return;
     }
 
+    // Glow is pure red.
     if (glow) {
         CHECK(after[at] > 250 && after[at + 1] < 2 && after[at + 2] < 2);
     } else if (blend == 2) {
@@ -650,6 +701,7 @@ void material_path(
         CHECK(after[at] > 200 && after[at] < 207);
     }
 
+    // Opaque surfaces without glow check the runtime controls.
     if (blend == 0 && !glow) {
         // Runtime controls preserve the loaded volume and restore the exact
         // original result when disabled, including AO routing.
@@ -673,6 +725,7 @@ void material_path(
         scene.set_probe_lighting(true, 1.2f);
     }
 
+    // Opaque mobys without glow check direct light.
     if (layer == scene::Layer::Mobys && blend == 0 && !glow) {
         // Direct light must use each fragment's position, rather than the
         // original per-moby colour merge. With black GI, a white point light
@@ -700,6 +753,7 @@ void material_path(
 
     CHECK(glGetError() == GL_NO_ERROR);
 
+    // Terrain checks the prepass hook when supported.
     if (layer == scene::Layer::Terrain && !glow && lighting::ProbeSelection::supported()) {
         // Exercise the real prepass hook with AO disabled, then enabled. The
         // resolved depth must select green GI before the colour pass shades it.
@@ -708,14 +762,17 @@ void material_path(
         local_grid.dimensions = {5, 5, 9};
         auto local = lighting::ProbeVolume::allocate(local_grid);
 
+        // Mark every probe valid.
         for (auto& p : local.probes) {
             p.valid = true;
         }
 
+        // Fill the irradiance.
         for (auto& e : local.irradiance) {
             e = {0, 3.14159265f, 0};
         }
 
+        // Fill the moments.
         for (auto& m : local.distance_moments) {
             m = {1024, 1024 * 1024};
         }
@@ -731,6 +788,7 @@ void material_path(
             scene.select_visible_probe_regions(world_depth, input.camera);
         };
 
+        // Without and with AO.
         for (bool ao : {false, true}) {
             input.gtao = ao;
             renderer.render(input, {frame.id(), 32, 32});
@@ -739,6 +797,7 @@ void material_path(
         }
     }
 
+    // Terrain without glow resets the depth.
     if (layer == scene::Layer::Terrain && !glow) {
         input.after_world_depth = {};
         input.gtao = false;
@@ -789,6 +848,7 @@ void closed_shell_winding() {
     std::array<scene::Vertex, 12> vertices{};
     std::array<std::uint32_t, 12> indices{};
 
+    // Copy each face's corners.
     for (unsigned i = 0; i < faces.size(); ++i) {
         std::ranges::copy(points[faces[i]], vertices[i].position);
         indices[i] = i;
@@ -798,6 +858,7 @@ void closed_shell_winding() {
     CHECK((std::array{indices[0], indices[1], indices[2]} == std::array{0u, 2u, 1u}));
     CHECK(scene::repair_mesh_winding(vertices, indices) == 0);
 
+    // Flip each triangle's winding.
     for (unsigned i = 0; i < indices.size(); i += 3) {
         std::swap(indices[i + 1], indices[i + 2]);
     }
@@ -817,6 +878,7 @@ void translucent_region_scene(
 ) {
     scene::LevelData level;
 
+    // The triangle's corners.
     for (const auto& p : {Float3{-1, -1, 0}, Float3{1, -1, 0}, Float3{0, 1, 0}}) {
         scene::Vertex v{};
 
@@ -839,6 +901,7 @@ void translucent_region_scene(
         .pixels = {255, 80, 40, 0, 40, 255, 80, 120, 80, 40, 255, 255, 200, 200, 200, 180};
     level.translucent_images.push_back(true);
 
+    // Two materials.
     for (int material = 0; material < 2; ++material) {
         scene::Model model;
 
@@ -851,7 +914,9 @@ void translucent_region_scene(
     // Two translucent faces in one material run, with the near face stored first.
     const auto shell_vertices = level.vertices;
 
+    // Both faces.
     for (int face = 0; face < 2; ++face) {
+        // Each vertex.
         for (auto vtx : shell_vertices) {
             vtx.position[2] = face == 0 ? .5f : 0.f;
             vtx.colour[0] = face == 0 ? 1.f : 0.f;
@@ -892,6 +957,7 @@ void translucent_region_scene(
     );
     CHECK(scene.compute_probe_selection());
 
+    // Add each layer.
     for (const auto layer :
          {scene::Layer::Sky, scene::Layer::Terrain, scene::Layer::Ties, scene::Layer::Mobys}) {
         CHECK(renderer.add(std::make_unique<scene::LayerRenderer>(scene, layer), error));
@@ -912,6 +978,7 @@ void translucent_region_scene(
         ++selections;
     };
 
+    // Move the camera over four ticks.
     for (unsigned tick = 0; tick < 4; ++tick) {
         input.camera.position = {.1f * float(tick), 0, 2};
         input.camera.view = renderer::look_along(input.camera.position, {0, 0, -1}, {0, 1, 0});
@@ -978,6 +1045,7 @@ void translucent_region_scene(
 }
 
 void compute_regions(renderer::Shader&, renderer::FrameBuffer&, unsigned vao) {
+    // Skip without tiled probes.
     if (!lighting::ProbeSelection::supported()) {
         std::printf("Tiled probe fixture unavailable on this context\n");
         return;
@@ -991,14 +1059,17 @@ void compute_regions(renderer::Shader&, renderer::FrameBuffer&, unsigned vao) {
     auto base = lighting::ProbeVolume::allocate(grid);
 
     const auto fill = [](auto& volume, Float3 colour) {
+        // Mark every probe valid.
         for (auto& p : volume.probes) {
             p.valid = true;
         }
 
+        // Fill the irradiance.
         for (auto& e : volume.irradiance) {
             e = colour;
         }
 
+        // Fill the moments.
         for (auto& m : volume.distance_moments) {
             m = {1024, 1024 * 1024};
         }
@@ -1006,11 +1077,13 @@ void compute_regions(renderer::Shader&, renderer::FrameBuffer&, unsigned vao) {
     fill(base, {1, 0, 0});
     std::vector<lighting::ProbeVolume> regions;
 
+    // Make 35 regions.
     for (int i = 0; i < 35; ++i) {
         auto local = grid;
 
         local.origin = {i == 0 ? -1.0f : i == 32 ? -0.25f : i == 34 ? 0.5f : 2.0f, -1, -0.5f};
 
+        // Region 31 sits on a separate depth layer.
         if (i == 31) {
             local.origin = {-0.25f, -1, 0.5f};  // separate depth layer
         }
@@ -1018,18 +1091,21 @@ void compute_regions(renderer::Shader&, renderer::FrameBuffer&, unsigned vao) {
         local.spacing = {0.125f, 0.25f, 0.25f};
         local.dimensions = {7, 9, 5};
 
+        // Region 1 moves left.
         if (i == 1) {
             local.origin[0] = -1;
             local.spacing[0] = 0.25f;
             local.dimensions[0] = 4;
         }
 
+        // Region 2 moves left.
         if (i == 2) {
             local.origin[0] = -1;
             local.spacing[0] = 0.0625f;
             local.dimensions[0] = 13;
         }
 
+        // Region 3 moves left.
         if (i == 3) {
             local.origin[0] = -1;
             local.spacing[0] = 0.03125f;
@@ -1046,6 +1122,7 @@ void compute_regions(renderer::Shader&, renderer::FrameBuffer&, unsigned vao) {
                                 : Float3{1, 0, 1}
         );
 
+        // Region 3 is finer.
         if (i == 3) {
             // This finer grid has only one valid corner near the checked overlap pixel.
             for (auto& p : region.probes) {
@@ -1068,6 +1145,7 @@ void compute_regions(renderer::Shader&, renderer::FrameBuffer&, unsigned vao) {
     ));
     CHECK(probes.compute_selection());
 
+    // A failed selection releases the probes.
     if (!probes.compute_selection()) {
         probes.release();
         return;
@@ -1116,8 +1194,10 @@ void main() {
     // Resize and partial/empty tiles; selected IDs cross the 32-bit word boundary.
     unsigned iteration = 0;
 
+    // Try each frame size.
     for (const auto [width, height] :
          {std::pair{35, 19}, std::pair{17, 17}, std::pair{1, 1}, std::pair{35, 19}}) {
+        // The fourth run changes the projection.
         if (iteration++ == 3) {
             camera.projection =
                 renderer::perspective_reversed(1.0f, float(width) / float(height), 0.1f, 10);
@@ -1132,12 +1212,16 @@ void main() {
         };
         std::vector<float> depths(std::size_t(width) * height, depth_at(0));
 
+        // Fill each row.
         for (int y = 0; y < height; ++y) {
+            // Each column.
             for (int x = 0; x < width; ++x) {
+                // Odd columns in the middle band are nearer.
                 if (x >= 16 && x < 32 && (x & 1)) {
                     depths[std::size_t(y) * width + x] = depth_at(0.75f);
                 }
 
+                // The lower right corner is empty.
                 if (x >= 32 && y >= 16) {
                     depths[std::size_t(y) * width + x] = 0;
                 }
@@ -1173,6 +1257,7 @@ void main() {
             shader.use();
             probes.bind(shader, scene::Layer::Terrain, false, &camera, depth_matched);
 
+            // Set the selection mode.
             if (mode) {
                 glUniform1i(shader.uniform("probe_gpu_selection"), mode);
             }
@@ -1197,15 +1282,18 @@ void main() {
         renderer::render_opt::set(renderer::render_opt::Opt::ProbeTranslucentTiles, true);
         CHECK(tiled.size() == reference.size());
 
+        // Tiled and reference results match.
         for (std::size_t i = 0; i < tiled.size(); ++i) {
             CHECK(std::abs(int(tiled[i]) - int(reference[i])) <= 1);
         }
 
+        // The first wide run counts candidates.
         if (width == 35 && iteration == 1) {
             count_candidates = true;
             const auto broad_counts = draw(0, false), full_counts = draw(2, false);
             unsigned broad_total = 0, full_total = 0;
 
+            // Broad counts never pass full counts.
             for (std::size_t at = 0; at < broad_counts.size(); at += 4) {
                 CHECK(broad_counts[at] <= full_counts[at]);
                 broad_total += broad_counts[at];
@@ -1229,6 +1317,7 @@ void main() {
             CHECK(tiled[(8 * width + 30) * 4] > 0 && tiled[(8 * width + 30) * 4 + 1] > 0);
         }
 
+        // The first wide run checks blended receivers.
         if (width == 35 && iteration == 1) {
             // Opaque geometry lies at z=0, but a blended receiver lies in the
             // separate z=0.75 region. Its GI must not use opaque depth masks.
@@ -1265,6 +1354,7 @@ void main() {
         camera.projection[12] += 1.5f;
         const auto secondary = draw(0), secondary_reference = draw(2);
 
+        // Secondary results match.
         for (std::size_t i = 0; i < secondary.size(); ++i) {
             CHECK(std::abs(int(secondary[i]) - int(secondary_reference[i])) <= 1);
         }
@@ -1279,6 +1369,7 @@ void main() {
         probes.select_visible_regions(depth, camera, width, height);
         const auto empty = draw(1);
 
+        // Empty results are black.
         for (std::size_t i = 0; i < empty.size(); i += 4) {
             CHECK(empty[i] == 0 && empty[i + 1] == 0 && empty[i + 2] == 0);
         }
@@ -1325,10 +1416,12 @@ struct RegionLookup {
         const auto pixels = target.read_rgba();
         std::vector<std::pair<float, unsigned>> expected;
 
+        // Check each grid.
         for (unsigned i = 0; i < grids.size(); ++i) {
             const auto& grid = grids[i];
             float left = INFINITY, right = -INFINITY;
 
+            // Each corner.
             for (unsigned corner = 0; corner < 8; ++corner) {
                 const auto p = grid.frame.to_world(
                     {corner & 1 ? .001f : 0.f, corner & 2 ? .2f : 0.f, corner & 4 ? .2f : 0.f}
@@ -1337,6 +1430,7 @@ struct RegionLookup {
                 right = std::max(right, grid.origin[0] + p[0]);
             }
 
+            // Grids outside the view are skipped.
             if (left + view.view[12] > 1.0f || right + view.view[12] < -1.0f) {
                 continue;
             }
@@ -1358,6 +1452,7 @@ struct RegionLookup {
 
         CHECK(pixels[0] == count && pixels[1] == 0);
 
+        // Each slot.
         for (unsigned slot = 0; slot < count; ++slot) {
             unsigned id =
                 pixels[std::size_t{slot + 1} * 4] + 256u * pixels[std::size_t{slot + 1} * 4 + 1];
@@ -1373,6 +1468,7 @@ struct RegionLookup {
             );
         }
 
+        // Keep the capture when asked.
         if (captures) {
             captures->push_back(pixels);
         }
@@ -1405,6 +1501,7 @@ void main() {
 std::vector<lighting::ProbeGrid> closest_region_grids() {
     std::vector<lighting::ProbeGrid> grids(1024);
 
+    // Place each grid.
     for (unsigned i = 0; i < grids.size(); ++i) {
         // Keep the distance-sort fixture away from the frustum's numerical tolerance band.
         grids[i].origin = {static_cast<float>(1023 - i) * 0.0005f, -0.1f, -0.1f};
@@ -1425,6 +1522,7 @@ std::vector<lighting::ProbeGrid> closest_region_grids() {
 
 // Read the actual GPU lookup through the same texture-buffer view as lighting.
 void closest_regions(unsigned vao, std::vector<std::vector<std::uint8_t>>* captures = nullptr) {
+    // Skip without tiled probes.
     if (!lighting::ProbeSelection::supported()) {
         return;
     }
@@ -1432,6 +1530,7 @@ void closest_regions(unsigned vao, std::vector<std::vector<std::uint8_t>>* captu
     auto grids = closest_region_grids();
     std::vector<unsigned> offsets(grids.size());
 
+    // Each offset.
     for (unsigned i = 0; i < offsets.size(); ++i) {
         offsets[i] = i * 64;
     }
@@ -1491,20 +1590,24 @@ void camera_regions(renderer::Shader& shader, renderer::FrameBuffer& frame, unsi
     base_grid.dimensions = {5, 2, 2};
     auto base = lighting::ProbeVolume::allocate(base_grid);
 
+    // Mark every probe valid.
     for (auto& p : base.probes) {
         p.valid = true;
     }
 
+    // Fill the irradiance.
     for (auto& e : base.irradiance) {
         e = {1, 0, 0};
     }
 
+    // Fill the moments.
     for (auto& m : base.distance_moments) {
         m = {1024, 1024 * 1024};
     }
 
     std::vector<lighting::ProbeVolume> regions;
 
+    // Make three regions.
     for (unsigned i = 0; i < 3; ++i) {
         auto grid = base_grid;
 
@@ -1513,17 +1616,20 @@ void camera_regions(renderer::Shader& shader, renderer::FrameBuffer& frame, unsi
         grid.dimensions = {5, 5, 9};
         auto region = lighting::ProbeVolume::allocate(grid);
 
+        // Mark every probe valid.
         for (auto& p : region.probes) {
             p.valid = true;
             p.offset = {0.05f, 0, 0};
         }
 
+        // Fill the irradiance.
         for (auto& e : region.irradiance) {
             e = i == 0   ? Float3{0, .03125f, 0}
                 : i == 1 ? Float3{0, 0, .03125f}
                          : Float3{1, .03125f, 0};
         }
 
+        // Fill the moments.
         for (auto& m : region.distance_moments) {
             m = {1024, 1024 * 1024};
         }
@@ -1533,24 +1639,31 @@ void camera_regions(renderer::Shader& shader, renderer::FrameBuffer& frame, unsi
 
     std::array<std::array<float, 4>, 8> points{}, directions{};
 
+    // Eight points.
     for (unsigned i = 0; i < 8; ++i) {
         points[i] = {8 + float(i) * 4, 8, 1 + float(i) * 2, 1};
         directions[i] = {0, 0, 1, 0};
     }
 
+    // Run four variants.
     for (int variant = 0; variant < 4; ++variant) {
+        // Variant 1 invalidates region 1.
         if (variant == 1) {
+            // Each probe.
             for (auto& p : regions[1].probes) {
                 p.valid = false;
             }
         }
 
+        // Variant 2 occludes region 0.
         if (variant == 2) {
+            // Each texel.
             for (auto& m : regions[0].distance_moments) {
                 m = {0.001f, 0.000001f};
             }
         }
 
+        // Variant 3 adds enough regions to fall back.
         if (variant == 3) {
             regions.resize(1025, regions.back());  // Force three-slot streaming fallback.
         }
@@ -1562,6 +1675,7 @@ void camera_regions(renderer::Shader& shader, renderer::FrameBuffer& frame, unsi
             openrac::test::gpu_probes(base), openrac::test::gpu_regions(regions), error
         ));
 
+        // The fallback has no compute selection.
         if (variant == 3) {
             CHECK(!probes.compute_selection());
         }
@@ -1570,6 +1684,7 @@ void camera_regions(renderer::Shader& shader, renderer::FrameBuffer& frame, unsi
             float camera, seconds;
         };
 
+        // Step through each camera move.
         for (const auto step :
              {Step{8, 0.1f},
               Step{8, 1},
@@ -1583,9 +1698,11 @@ void camera_regions(renderer::Shader& shader, renderer::FrameBuffer& frame, unsi
             probes.update_regions({step.camera, 8, 8}, step.seconds);
             std::array<lighting::WeightedProbeRegion, lighting::kDenseProbeSlots> weighted{};
 
+            // Read each slot.
             for (unsigned slot = 0; slot < lighting::kDenseProbeSlots; ++slot) {
                 const auto& selected = probes.region_slots()[slot];
 
+                // Used slots point at their region.
                 if (selected.region >= 0) {
                     weighted[slot] = {&regions[selected.region], selected.weight};
                 }
@@ -1604,12 +1721,14 @@ void camera_regions(renderer::Shader& shader, renderer::FrameBuffer& frame, unsi
             openrac::test::graph_draw(glDrawArrays, GL_TRIANGLES, 0, 3);
             const auto pixels = frame.read_rgba();
 
+            // Check each point.
             for (unsigned i = 0; i < 8; ++i) {
                 auto sample = lighting::sample_probe_regions(
                     base, weighted, {points[i][0], points[i][1], points[i][2]}, {0, 0, 1}
                 );
                 CHECK(sample && pixels[i * 4 + 3] == 255);
 
+                // Each channel.
                 for (unsigned c = 0; c < 3; ++c) {
                     CHECK(
                         std::abs(float(pixels[i * 4 + c]) / 255 * 4 - sample->irradiance[c]) < 0.02f
@@ -1635,6 +1754,7 @@ void dense_sphere_fade() {
     grid.spacing = {4, 4, 4};
     auto dense = lighting::ProbeVolume::allocate(grid);
 
+    // Mark every probe valid.
     for (auto& p : dense.probes) {
         p.valid = true;
     }
@@ -1663,6 +1783,7 @@ void dense_sphere_fade() {
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
         // The live diagnostic draws inside a declared world bucket, not an unscoped GL callback.
 #if defined(OPENRAC_VULKAN)
+        // Vulkan runs its own graph.
         if (is_vulkan()) {
             vkgl::GraphExecution bucket;
 
@@ -1693,6 +1814,7 @@ void dense_sphere_fade() {
     CHECK(draw() == 0);
     probes.update_regions({0, 0, 0}, 1);
 
+    // Read back the selection when it ran.
     if (probes.compute_selection()) {
         unsigned depth = 0;
 
@@ -1870,6 +1992,7 @@ void main() {
     glUniform4f(shader.uniform("probe_point_position[0]"), 0, 0, 1, 2);
     glUniform4f(shader.uniform("probe_point_colour[0]"), .2f, .1f, 0, 0);
 
+    // Full and zero visibility.
     for (float visibility : {1.f, 0.f}) {
         glUniform1f(shader.uniform("test_visibility"), visibility);
         openrac::test::graph_draw(glDrawArrays, GL_TRIANGLES, 0, 3);
@@ -1878,6 +2001,7 @@ void main() {
         const float floor = visibility > 0 ? 1.f : .1f;
         const Float3 expected{.15f * floor + .1f, .25f * floor + .05f, .55f * floor};
 
+        // Each channel.
         for (unsigned c = 0; c < 3; ++c) {
             CHECK(std::abs(pixels[c] / 255.f - expected[c]) < .008f);
         }
@@ -1916,6 +2040,7 @@ void main() {
             openrac::test::graph_draw(glDrawArrays, GL_TRIANGLES, 0, 3);
             const auto pixels = frame.read_rgba();
 
+            // Each channel.
             for (unsigned c = 0; c < 3; ++c) {
                 CHECK(std::abs(pixels[c] / 255.f - expected[c]) < .008f);
             }
@@ -1987,6 +2112,7 @@ void main() {
     shader.use();
     glUniform1i(shader.uniform("source_map"), 0);
 
+    // Run each case.
     for (const auto& test : cases) {
         std::array<std::array<float, 4>, 6> pixels;
 
@@ -1995,6 +2121,7 @@ void main() {
         glUniform4fv(shader.uniform("expected"), 1, test.expected.data());
         glUniform4fv(shader.uniform("empty_value"), 1, test.empty.data());
 
+        // Before and after an update.
         for (int updated = 0; updated < 2; ++updated) {
             if (updated) {
                 const std::array<float, 4> zero{};
@@ -2006,6 +2133,7 @@ void main() {
             openrac::test::graph_draw(glDrawArrays, GL_TRIANGLES, 0, 3);
             const auto read = frame.read_rgba();
 
+            // Report a wrong read.
             if (read[0] != 255 || read[1] != 255 || read[2] != 255 || read[3] != 255) {
                 std::fprintf(
                     stderr,
@@ -2019,6 +2147,7 @@ void main() {
                 );
             }
 
+            // Each channel is white.
             for (auto channel : read) {
                 CHECK(channel == 255);
             }
@@ -2043,6 +2172,7 @@ void test_wide_probe_atlas(renderer::Shader& shader, renderer::FrameBuffer& fram
     for (std::size_t probe = 0; probe < volume.probes.size(); ++probe) {
         volume.probes[probe].valid = true;
 
+        // Each texel.
         for (std::size_t texel = 0; texel < grid.texels_per_probe(); ++texel) {
             const auto at = probe * grid.texels_per_probe() + texel;
 
@@ -2053,6 +2183,7 @@ void test_wide_probe_atlas(renderer::Shader& shader, renderer::FrameBuffer& fram
 
     check(volume, shader, frame, vao);
 
+    // Try three grid angles.
     for (float angle : {.37f, .7853982f, 1.4f}) {
         volume.grid.frame.axis = {std::cos(angle), std::sin(angle)};
         volume.grid.frame.pitch = {std::cos(angle * .4f), std::sin(angle * .4f)};
@@ -2083,17 +2214,21 @@ int main(int argc, char** argv) {
     test::GlContext context;
     std::string why;
 
+    // Skip without a context.
     if (!context.open(why)) {
         std::printf("SKIP: %s\n", why.c_str());
         return test::kSkip;
     }
 #if defined(OPENRAC_VULKAN)
+    // Vulkan checks program reuse.
     if (gl::is_vulkan()) {
         vkgl::test_reuse_programs(!fresh_programs);
     }
 #endif
 
+    // Optional overlay tests.
     if (sphere_overlays || glass_cutouts || chrome_original) {
+        // The original chrome coverage.
         if (chrome_original) {
             test::test_original_chrome_coverage();
         } else if (sphere_overlays) {
@@ -2103,6 +2238,7 @@ int main(int argc, char** argv) {
             test::test_glass_cutout_coverage();
         }
 #if defined(OPENRAC_VULKAN)
+        // Vulkan must report no validation errors.
         if (gl::is_vulkan()) {
             CHECK(vkgl::submission_counters().validation_errors == 0);
         }
@@ -2140,6 +2276,7 @@ void main() {
         .insert(prepared_fragment.find('\n') + 1, "#define OPENRAC_PROBE_RECEIVER_SETUP 1\n");
     CHECK(shader.build("probe prepared receiver", vertex, prepared_fragment, error));
 
+    // Report an error.
     if (!error.empty()) {
         std::fprintf(stderr, "%s\n", error.c_str());
         return 1;
@@ -2164,11 +2301,14 @@ void main() {
     lighting::ProbeGrid grid;
     auto volume = lighting::ProbeVolume::allocate(grid);
 
+    // Every probe but the fifth is valid.
     for (std::size_t p = 0; p < volume.probes.size(); ++p) {
         volume.probes[p].valid = p != 4;
         volume.probes[p].offset = {0.25f, -0.5f, 0.125f};
 
+        // Fill each texel by direction.
         for (unsigned y = 0; y < grid.map_resolution; ++y) {
+            // Each column.
             for (unsigned x = 0; x < grid.map_resolution; ++x) {
                 const auto n = lighting::oct_decode(
                     {(static_cast<float>(x) + 0.5f) / grid.map_resolution,
@@ -2188,9 +2328,11 @@ void main() {
     check(volume, shader, frame, vao, nullptr, true);
     auto nonlinear = lighting::ProbeVolume::allocate(grid);
 
+    // Mark every probe valid.
     for (std::size_t i = 0; i < nonlinear.probes.size(); ++i) {
         nonlinear.probes[i].valid = true;
 
+        // Each texel.
         for (std::size_t t = 0; t < grid.texels_per_probe(); ++t) {
             nonlinear.irradiance[i * grid.texels_per_probe() + t] =
                 i % 2 ? Float3{1, 1, 1} : Float3{};
@@ -2199,6 +2341,7 @@ void main() {
 
     check(nonlinear, shader, frame, vao);
 
+    // Half the texels are bright.
     for (std::size_t i = 0; i < nonlinear.irradiance.size(); ++i) {
         nonlinear.irradiance[i] = i % (grid.map_resolution + 2) < (grid.map_resolution + 2) / 2
                                       ? Float3{1, 1, 1}
@@ -2210,10 +2353,12 @@ void main() {
 
     bias_volume.probes[7].valid = true;
 
+    // Fill the irradiance.
     for (auto& e : bias_volume.irradiance) {
         e = {1, 2, 3};
     }
 
+    // Fill the moments.
     for (auto& m : bias_volume.distance_moments) {
         m = {0.25f, 0.0625f};
     }
@@ -2226,15 +2371,19 @@ void main() {
     boundary_grid.dimensions[2] = 3;
     auto boundary = lighting::ProbeVolume::allocate(boundary_grid);
 
+    // Mark every probe valid.
     for (auto& probe : boundary.probes) {
         probe.valid = true;
     }
 
+    // Fill the moments.
     for (auto& moment : boundary.distance_moments) {
         moment = {100, 10000};
     }
 
+    // Light the upper probes.
     for (std::size_t i = 8; i < boundary.probes.size(); ++i) {
+        // Each texel.
         for (std::size_t t = 0; t < boundary_grid.texels_per_probe(); ++t) {
             boundary.irradiance[i * boundary_grid.texels_per_probe() + t] = {1, 2, 3};
         }
@@ -2244,11 +2393,14 @@ void main() {
     check(boundary, shader, frame, vao, nullptr, true);
     auto floor = lighting::ProbeVolume::allocate(grid);
 
+    // Mark every probe valid.
     for (auto& probe : floor.probes) {
         probe.valid = true;
     }
 
+    // Light each probe.
     for (std::size_t i = 0; i < floor.probes.size(); ++i) {
+        // Each texel.
         for (std::size_t t = 0; t < floor.grid.texels_per_probe(); ++t) {
             floor.irradiance[i * floor.grid.texels_per_probe() + t] =
                 i < 4 ? lighting::Float3{1, 2, 3} : lighting::Float3{};
@@ -2268,12 +2420,14 @@ void main() {
 
     check(volume, shader, frame, vao);
 
+    // Set every moment near.
     for (auto& m : volume.distance_moments) {
         m = {0.1f, 0.01f};
     }
 
     check(volume, shader, frame, vao);
 
+    // Invalidate every probe.
     for (auto& p : volume.probes) {
         p.valid = false;
     }
@@ -2283,10 +2437,12 @@ void main() {
     // boundary blending, invalid local fallback and local-only coverage.
     auto coarse = lighting::ProbeVolume::allocate(grid);
 
+    // Mark every coarse probe valid.
     for (auto& p : coarse.probes) {
         p.valid = true;
     }
 
+    // Coarse probes are red.
     for (auto& e : coarse.irradiance) {
         e = {1, 0, 0};
     }
@@ -2298,10 +2454,12 @@ void main() {
     local_grid.dimensions = {5, 5, 5};
     auto dense = lighting::ProbeVolume::allocate(local_grid);
 
+    // Mark every dense probe valid.
     for (auto& p : dense.probes) {
         p.valid = true;
     }
 
+    // Dense probes are blue.
     for (auto& e : dense.irradiance) {
         e = {0, 0, 1};
     }
@@ -2315,10 +2473,12 @@ void main() {
     adaptive_grid.dimensions = {3, 5, 3};
     auto adaptive = lighting::ProbeVolume::allocate(adaptive_grid);
 
+    // Mark every adaptive probe valid.
     for (auto& probe : adaptive.probes) {
         probe.valid = true;
     }
 
+    // Adaptive probes are blue.
     for (auto& irradiance : adaptive.irradiance) {
         irradiance = {0, 0, 1};
     }
@@ -2327,26 +2487,31 @@ void main() {
     check(coarse, shader, frame, vao, &adaptive, true);
     coverage_seam(coarse, dense, shader, frame, vao);
 
+    // Invalidate the dense probes.
     for (auto& p : dense.probes) {
         p.valid = false;
     }
 
     check(coarse, shader, frame, vao, &dense);
 
+    // Mark the dense probes valid again.
     for (auto& p : dense.probes) {
         p.valid = true;
     }
 
+    // Set the dense moments near.
     for (auto& m : dense.distance_moments) {
         m = {0.1f, 0.01f};
     }
 
     check(coarse, shader, frame, vao, &dense);
 
+    // Set the dense moments far.
     for (auto& m : dense.distance_moments) {
         m = {1024, 1024 * 1024};
     }
 
+    // Invalidate the coarse probes.
     for (auto& p : coarse.probes) {
         p.valid = false;
     }
@@ -2410,6 +2575,7 @@ void main() {
     sunlight_rgb_correction();
     timing.lap("material and receiver comparisons");
 #if defined(OPENRAC_VULKAN)
+    // Vulkan checks program reuse.
     if (gl::is_vulkan()) {
         const auto reused = vkgl::submission_counters().test_program_reuses;
 

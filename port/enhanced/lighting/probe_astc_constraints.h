@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Worker-owned interpolation constraints for paired ASTC probe borders.
+
 #pragma once
 
 #include <array>

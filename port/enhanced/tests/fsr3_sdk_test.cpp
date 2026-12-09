@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Exercises AMD temporal dispatch on synthetic uniform colour, reversed depth and zero motion.
+
 #include <array>
 #include <iostream>
 #include <vector>
@@ -29,6 +30,7 @@ void test_native_import_setup() {
     std::array<vkgl::NativeImageUse, 9> uses{};
     const std::array<unsigned char, 4> pixel{17, 38, 91, 255};
 
+    // Each imported texture holds one known pixel and is read only.
     for (std::size_t i = 0; i < textures.size(); ++i) {
         glBindTexture(GL_TEXTURE_2D, textures[i]);
         glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, pixel.data());
@@ -41,6 +43,7 @@ void test_native_import_setup() {
         called = true;
         CHECK(command != VK_NULL_HANDLE);
 
+        // The SDK's callback sees every imported image at its 1x1 size.
         for (const auto& image : images) {
             CHECK(image.image != VK_NULL_HANDLE);
             CHECK(image.width == 1 && image.height == 1);
@@ -52,6 +55,7 @@ void test_native_import_setup() {
     CHECK(vkgl::temporal_compute("native import test", uses, record));
     glFinish();
     {
+        // Importing eight or nine images must need the same barrier work.
         for (const std::size_t count : {8u, 9u}) {
             const auto before = vkgl::submission_counters().barriers;
 
@@ -75,6 +79,7 @@ void test_native_import_setup() {
     CHECK(vkgl::allocate_storage_texture(textures[0], GL_RGBA8, 1, 1));
     const std::array<vkgl::NativeImageUse, 1> writable{{{textures[0], true}}};
 
+    // A second import of the same writable image needs no new barriers.
     for (unsigned repeat = 0; repeat < 2; ++repeat) {
         const auto before = vkgl::submission_counters().barriers;
 
@@ -240,6 +245,7 @@ void test_half_history_matches_reference(bool same_precision = false, bool fp16 
     renderer::render_opt::set(renderer::render_opt::Opt::FsrFloat16, same_precision && fp16);
     CHECK(full.configure({64, 48}, {96, 72}, error));
 
+    // At different precisions the full context must not run in FP16.
     if (!same_precision) {
         CHECK(!full.float16_active());
     }
@@ -253,6 +259,7 @@ void test_half_history_matches_reference(bool same_precision = false, bool fp16 
     std::vector<unsigned char> colour(64 * 48 * 4);
     std::vector<float> motion(64 * 48 * 4);
 
+    // Every pixel moves one pixel to the left each frame.
     for (unsigned i = 0; i < 64 * 48; ++i) {
         motion[i * 4] = -1.f;
     }
@@ -260,10 +267,13 @@ void test_half_history_matches_reference(bool same_precision = false, bool fp16 
     glBindTexture(GL_TEXTURE_2D, frame.textures[0]);
     glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 64, 48, GL_RGBA, GL_FLOAT, motion.data());
 
+    // Twelve frames of a scrolling pattern build up the history.
     for (unsigned tick = 0; tick < 12; ++tick) {
         frame.clear({0, 0, 0});
 
+        // Fill the colour with a pattern that scrolls one pixel each tick.
         for (unsigned y = 0; y < 48; ++y) {
+            // The pattern's value depends on its scrolled column and its row.
             for (unsigned x = 0; x < 64; ++x) {
                 const unsigned at = (y * 64 + x) * 4, moving = (x + 64 - tick) % 64;
 
@@ -289,6 +299,7 @@ void test_half_history_matches_reference(bool same_precision = false, bool fp16 
             frame.output.colour_texture()
         };
 
+        // The same-precision case leaves the dispatch unchanged.
         if (same_precision) {
         }
 
@@ -297,6 +308,7 @@ void test_half_history_matches_reference(bool same_precision = false, bool fp16 
 
         inputs.output_colour = half_output.colour_texture();
 
+        // The same-precision case leaves the output unchanged.
         if (same_precision) {
         }
 
@@ -315,6 +327,7 @@ void test_half_history_matches_reference(bool same_precision = false, bool fp16 
 
         CHECK(reference.size() == result.size());
 
+        // At the same precision the two outputs must match exactly.
         if (same_precision) {
             CHECK(reference == result);
         }
@@ -322,7 +335,9 @@ void test_half_history_matches_reference(bool same_precision = false, bool fp16 
         double sum = 0;
         unsigned worst = 0;
 
+        // Sum and find the worst colour difference between the two outputs.
         for (std::size_t at = 0; at < result.size(); ++at) {
+            // Alpha is not compared.
             if (at % 4 != 3) {
                 const auto delta = unsigned(std::abs(int(reference[at]) - int(result[at])));
 
@@ -351,6 +366,7 @@ void test_half_history_matches_reference(bool same_precision = false, bool fp16 
 }  // namespace
 
 int main() {
+    // A thrown exception fails the test with its message instead of ending the process.
     try {
         openrac::test::GlContext context;
         std::string error;

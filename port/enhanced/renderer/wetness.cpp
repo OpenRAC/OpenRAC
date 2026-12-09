@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
+// The hero's wetness (wetness.h): the session settings, the wet mesh data, and the pass that wets
+// and dries it.
+
 #include "enhanced/renderer/wetness.h"
 
 #include <algorithm>
@@ -72,6 +76,7 @@ HeroWetness::~HeroWetness() {
 void HeroWetness::load(const scene::LevelData& level) {
     release();
 
+    // Wetness is only on the Vulkan renderer with enhanced rendering.
     if (!gl::is_vulkan() || !gl::enhanced_rendering_available()) {
         return;
     }
@@ -79,12 +84,15 @@ void HeroWetness::load(const scene::LevelData& level) {
     std::vector<Vertex> data(1);
     const auto found = level.moby_classes.find(0);
 
+    // The hero is moby class 0 with its own model.
     if (found != level.moby_classes.end() && !found->second.second
         && found->second.first < level.models.size()) {
         m_model = found->second.first;
         unsigned first = ~0u, last = 0;
 
+        // Find the vertex range the hero's model uses.
         for (const auto& primitive : level.models[m_model].primitives) {
+            // Each index of the primitive.
             for (unsigned n = 0; n < primitive.index_count; ++n) {
                 auto index = level.indices.at(primitive.first_index + n);
 
@@ -93,12 +101,15 @@ void HeroWetness::load(const scene::LevelData& level) {
             }
         }
 
+        // The range must be in the vertex list and under 131072 vertices.
         if (first != ~0u && last < level.vertices.size() && last - first < 131072) {
             m_first = first;
             m_count = last - first + 1;
             data.resize(m_count);
 
+            // Copy the hero's vertices into the wetness buffer.
             for (const auto& primitive : level.models[m_model].primitives) {
+                // Each index of the primitive.
                 for (unsigned n = 0; n < primitive.index_count; ++n) {
                     unsigned index = level.indices[primitive.first_index + n];
                     const auto& v = level.vertices[index];
@@ -144,6 +155,7 @@ void HeroWetness::load(const scene::LevelData& level) {
     const auto source = recipe_sources::wetness();
     std::string error;
 
+    // A failed build leaves the hero dry.
     if (!m_update.build_compute("Ratchet surface wetness", source, error)) {
         log::warn("Ratchet wetness unavailable: {}", error);
     }
@@ -152,12 +164,14 @@ void HeroWetness::load(const scene::LevelData& level) {
 void HeroWetness::prepare(
     const renderer::FrameInput& input, unsigned palette, const std::optional<scene::Instance>& hero
 ) {
+    // Without enhanced water the hero dries and starts afresh.
     if (!input.enhanced_water) {
         m_active = false;
         m_reset = true;
         return;
     }
 
+    // Wetness needs the hero's model with a palette and a built pass.
     if (!hero || hero->model != m_model || hero->palette < 0 || !palette || !m_count
         || !m_update.id()) {
         m_active = false;
@@ -167,6 +181,7 @@ void HeroWetness::prepare(
     m_active = true;
     m_palette = hero->palette;
 
+    // One update per frame, unless reset or the hero changed.
     if (m_frame == input.frame && !m_reset && m_identity == hero->temporal_id) {
         return;
     }
@@ -213,6 +228,7 @@ void HeroWetness::prepare(
         glDispatchCompute((m_count + 63) / 64, 1, 1);
     });
 
+    // A failed recording is an error.
     if (!recorded) {
         throw std::runtime_error(recorded.error().message);
     }
@@ -237,6 +253,7 @@ void HeroWetness::bind(
     glUniform1i(shader.uniform("hero_wetness_debug"), debug.load() ? 1 : 0);
     bind_material(shader, settings);
 
+    // The state buffer is bound when it exists.
     if (m_state) {
         glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 9, m_state);
     }
@@ -262,14 +279,17 @@ void HeroWetness::bind_material(
 void HeroWetness::release() {
     m_update.release();
 
+    // Release the vertices.
     if (m_vertices) {
         glDeleteBuffers(1, &m_vertices);
     }
 
+    // Release the state.
     if (m_state) {
         glDeleteBuffers(1, &m_state);
     }
 
+    // Release the stand-in texture.
     if (m_dummy) {
         glDeleteTextures(1, &m_dummy);
     }

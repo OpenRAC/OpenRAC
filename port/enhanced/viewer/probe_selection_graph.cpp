@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Probe shortlist and tile-mask dispatches, with exact prefix/tail graph dependencies and OpenGL compatibility barriers.
+
 #include <utility>
 
 #include "common/log.h"
@@ -92,6 +93,7 @@ graph::Pass mask_consumers(
         consumers.buffers.push_back(use);
     }
 
+    // The mask images carry on from the pass before.
     for (auto& image : consumers.images) {
         image.continuation = true;
     }

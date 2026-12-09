@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Typed, level-local planning state shared by seed, coverage and integer partition stages.
+
 #pragma once
 #include <array>
 #include <cstdint>
@@ -21,6 +22,7 @@ namespace openrac::lighting::region_plan {
 using Bounds = std::array<double, 6>;
 // Half-open integer cell coordinates; probe grids include both box endpoints.
 using Box = std::array<int, 6>;
+// Integer cell coordinates.
 using Cell = std::array<int, 3>;
 
 // Hashes lattice membership only; placement decisions still traverse explicitly sorted coordinates.
@@ -42,6 +44,7 @@ struct CellHash {
 
 // Bounds integer occupancy and prefix storage independently of distant source coordinates.
 inline constexpr std::size_t kMaximumPlanningCells = 4ull * 1024 * 1024;
+// Named counts for the plan report.
 using Metrics = std::map<std::string, std::int64_t>;
 
 // One seed or final allocation, with sorted provenance independent of merge completion order.

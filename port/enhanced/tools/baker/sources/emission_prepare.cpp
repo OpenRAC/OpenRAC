@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // emission_prepare.h's generated-default cleanup, local override merging and atomic publication.
+
 #include "enhanced/tools/baker/sources/emission_prepare.h"
 
 #include <stdexcept>
@@ -30,6 +31,7 @@ void prepare_material_sources(
         return;
     }
 
+    // The game name is letters, digits, _ and -.
     if (game->second.string().empty()
         || game->second.string().find_first_not_of(
                "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-"
@@ -44,17 +46,21 @@ void prepare_material_sources(
          {"version", catalog.parent_path() / "material-overrides.json"},
          {"level", defaults.parent_path() / "material-overrides.json"}};
 
+    // Install each layer's catalog.
     for (const auto& [layer, source] : sources) {
         const auto target = level / "materials" / layer / "material-overrides.json";
         std::error_code error;
 
+        // A missing source removes the old copy.
         if (!std::filesystem::exists(source, error)) {
+            // A failed check is an error.
             if (error) {
                 throw std::runtime_error(error.message());
             }
 
             std::filesystem::remove(target, error);
 
+            // A failed remove is an error.
             if (error) {
                 throw std::runtime_error(error.message());
             }
@@ -64,6 +70,7 @@ void prepare_material_sources(
 
         const auto parsed = materials::read_catalog(source);
 
+        // The source must parse.
         if (!parsed) {
             throw std::runtime_error(parsed.error().message);
         }
@@ -71,6 +78,7 @@ void prepare_material_sources(
         prepare_material_textures(level, source.parent_path(), target.parent_path() / "textures");
         const auto written = materials::write_catalog(target, *parsed);
 
+        // A failed write is an error.
         if (!written) {
             throw std::runtime_error(written.error().message);
         }

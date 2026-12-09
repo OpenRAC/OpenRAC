@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Local mean/spread packing with native RG16 precision and legacy depth encoders.
+
 #include "enhanced/lighting/probe_depth_encode.h"
 
 #include <algorithm>
@@ -23,6 +24,7 @@ class DepthRounding {
 public:
     // Arm's codec configuration requires round-to-nearest, independent of game arithmetic.
     DepthRounding() {
+        // A failed rounding change is an error.
         if (std::fegetenv(&m_previous) || std::fesetround(FE_TONEAREST)) {
             throw std::runtime_error("cannot set probe depth encoder rounding");
         }
@@ -46,6 +48,7 @@ public:
         astcenc_config config{};
         constexpr unsigned kBlockSide = 4;
 
+        // A failed setup is an error.
         if (astcenc_config_init(
                 ASTCENC_PRF_LDR, kBlockSide, kBlockSide, 1, ASTCENC_PRE_THOROUGH, 0, &config
             )
@@ -60,6 +63,7 @@ public:
 
         m_context.reset(allocated);
 
+        // A failed allocation is an error.
         if (status != ASTCENC_SUCCESS) {
             throw std::runtime_error("cannot allocate ASTC depth encoder");
         }
@@ -69,6 +73,7 @@ public:
     std::array<std::uint8_t, 64> encode(const std::array<float, 64>& values) {
         std::array<std::array<float, 4>, 64> pixels{};
 
+        // Copy each texel from the nearest interior one.
         for (unsigned p = 0; p < pixels.size(); ++p) {
             const auto x = std::clamp(p % 8, 1u, 6u);
             const auto y = std::clamp(p / 8, 1u, 6u);
@@ -84,6 +89,7 @@ public:
 
         astcenc_compress_reset(m_context.get());
 
+        // A failed encode is an error.
         if (astcenc_compress_image(m_context.get(), &image, &swizzle, bytes.data(), bytes.size(), 0)
             != ASTCENC_SUCCESS) {
             throw std::runtime_error("cannot encode ASTC probe depth tile");
@@ -103,6 +109,7 @@ private:
 void write_range(std::span<std::uint8_t> bytes, std::size_t offset, float value) {
     const auto word = std::bit_cast<std::uint32_t>(value);
 
+    // Low byte first.
     for (unsigned byte = 0; byte < sizeof(float); ++byte) {
         bytes[offset + byte] = static_cast<std::uint8_t>(word >> (byte * 8));
     }
@@ -115,7 +122,9 @@ std::array<float, 3> fit_tile(
     float low = volume.grid.max_distance, high = 0, spread = 0;
     const auto tile = std::span(volume.distance_moments).subspan(probe * 64, 64);
 
+    // Find the interior range.
     for (unsigned y = 1; y <= 6; ++y) {
+        // Each column.
         for (unsigned x = 1; x <= 6; ++x) {
             const auto value = tile[y * 8 + x];
 
@@ -132,6 +141,7 @@ std::array<float, 3> fit_tile(
         range = std::nextafter(range, 0.f);
     }
 
+    // Encode each texel.
     for (unsigned p = 0; p < tile.size(); ++p) {
         // Constant fields use zero codes and retain their exact FP32 range record.
         encoded[0][p] = range > 0 ? std::clamp((tile[p][0] - low) / range, 0.f, 1.f) : 0;
@@ -150,6 +160,7 @@ void write_tile(
     // An eight-texel tile has two rows of two 16-byte blocks.
     constexpr unsigned kBlockRows = 2, kRowBytes = 32;
 
+    // Write each block row.
     for (unsigned row = 0; row < kBlockRows; ++row) {
         const auto at = ((probe / kProbeAtlasTilesX * kBlockRows + row) * kProbeAtlasTilesX
                          + probe % kProbeAtlasTilesX)
@@ -198,6 +209,7 @@ void encode_unorm_tile(
             + probe % kProbeAtlasTilesX * kSide + local % kSide;
         const unsigned interior = compression::gutter_source(local);
 
+        // Encode each channel.
         for (unsigned channel = 0; channel < kChannels; ++channel) {
             const float normalized = std::clamp(values[channel][interior], 0.f, 1.f);
             const float curved = curve_depth(normalized, channel, format);
@@ -206,6 +218,7 @@ void encode_unorm_tile(
                 static_cast<std::uint32_t>(std::lround(curved * static_cast<float>(maximum)));
             const std::size_t target = (pixel * kChannels + channel) * component_bytes;
 
+            // Low byte first.
             for (unsigned byte = 0; byte < component_bytes; ++byte) {
                 output[target + byte] = static_cast<std::uint8_t>(code >> (byte * 8));
             }
@@ -224,6 +237,7 @@ void encode_tile(
     std::array<std::array<float, 64>, 2> values{};
     const auto ranges = fit_tile(volume, probe, values);
 
+    // Write each range.
     for (unsigned c = 0; c < ranges.size(); ++c) {
         write_range(result[2], probe * 16 + static_cast<std::size_t>(c) * sizeof(float), ranges[c]);
     }
@@ -236,6 +250,7 @@ void encode_tile(
         return;
     }
 
+    // Encode each channel.
     for (unsigned channel = 0; channel < values.size(); ++channel) {
         const auto bytes = encoder->encode(values[channel]);
 
@@ -260,11 +275,13 @@ void encode_depth_tiles(
         zero = encoder->encode({});
     }
 
+    // Each worker takes the next probe.
     for (auto p = next.fetch_add(1); p < volume.atlas_capacity(); p = next.fetch_add(1)) {
         // Padding still needs valid ASTC blocks, but carries no range or live probe state.
         if (p < volume.probes.size()) {
             encode_tile(volume, p, result, encoder.get(), format);
         } else if (encoder) {
+            // Both planes.
             for (unsigned plane = 0; plane < 2; ++plane) {
                 write_tile(result[plane], p, zero);
             }
@@ -295,6 +312,7 @@ EncodedProbeDepth encode_probe_depth(
     if (format == ProbeDepthFormat::Rg8 || format == ProbeDepthFormat::Rg16) {
         result[0].resize(volume.atlas_capacity() * (format == ProbeDepthFormat::Rg16 ? 256 : 128));
     } else {
+        // Size both planes.
         for (unsigned plane = 0; plane < 2; ++plane) {
             result[plane].resize(volume.atlas_capacity() * 64);
         }
@@ -303,6 +321,7 @@ EncodedProbeDepth encode_probe_depth(
     result[2].resize(volume.atlas_capacity() * 16);
     std::unique_ptr<BakeThreadPool> local;
 
+    // Make a pool when none was given.
     if (!execution.pool) {
         local = std::make_unique<BakeThreadPool>(execution.threads);
     }
@@ -312,6 +331,7 @@ EncodedProbeDepth encode_probe_depth(
     std::atomic<std::size_t> next{0};
     const auto status = pool.run(budget, [&] { encode_depth_tiles(volume, result, next, format); });
 
+    // A failed run is an error.
     if (!status) {
         throw std::runtime_error(status.error().message);
     }

@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Grid placement, winding and format validation fixtures.
+
 #include <algorithm>
 #include <cmath>
 #include <numbers>
@@ -28,6 +29,7 @@ void relocation_limits() {
     settings.relocation_max_fraction = 0.46f;
     bool started = false, rejected = false;
 
+    // Too many relocations must throw.
     try {
         bake_probes(grid, BakeScene{}, settings, [&](auto, auto) { started = true; }, 1);
     } catch (const std::runtime_error&) {
@@ -61,6 +63,7 @@ void doorway_visibility_range() {
 
     CHECK(local.irradiance == distant.irradiance);  // full-scene transport is unchanged
 
+    // Keep only the first probe.
     for (std::size_t i = 1; i < local.probes.size(); ++i) {
         local.probes[i].valid = distant.probes[i].valid = false;
     }
@@ -70,6 +73,7 @@ void doorway_visibility_range() {
 
     CHECK(before && after);
 
+    // Both samples exist.
     if (before && after) {
         CHECK(before->irradiance[0] > 0.1f);
         // The 2x2 angular footprint softens this wall/sky boundary; retain substantial cap-based suppression.
@@ -95,6 +99,7 @@ void test_individual_relocation_status_roundtrip() {
     const auto decoded = decode_probes(bytes);
     const auto direct = decode_gpu_probes(bytes);
 
+    // Each probe's status survives.
     for (unsigned index = 0; index < 4; ++index) {
         CHECK(decoded.probes[index].valid == volume.probes[index].valid);
         CHECK(decoded.probes[index].relocated == volume.probes[index].relocated);
@@ -137,7 +142,9 @@ void test_surface_emission_gain() {
         CHECK(original.distance_moments == boosted.distance_moments);
         float energy = 0;
 
+        // Sum the energy.
         for (std::size_t i = 0; i < original.irradiance.size(); ++i) {
+            // Each channel.
             for (unsigned c = 0; c < 3; ++c) {
                 energy += original.irradiance[i][c];
                 CHECK(std::abs(boosted.irradiance[i][c] - 4 * original.irradiance[i][c]) < .0001f);
@@ -236,15 +243,18 @@ int main() {
     settings.rays_per_probe = 512;
     const auto empty = bake_probes(grid, scene, settings);
 
+    // Every probe is valid.
     for (auto& probe : empty.probes) {
         CHECK(probe.valid);
     }
 
+    // Every texel is pi.
     for (auto e : empty.irradiance) {
         CHECK(std::abs(e[0] - std::numbers::pi_v<float>) < 0.02f);
         CHECK(std::abs(e[1] - e[0] * 0.5f) < 0.0001f);
     }
 
+    // Every moment is far.
     for (auto m : empty.distance_moments) {
         CHECK(m[0] == 100);
         CHECK(m[1] == 10000);
@@ -261,6 +271,7 @@ int main() {
 
     CHECK(sample.has_value());
 
+    // A sample is dimmed.
     if (sample) {
         CHECK(sample->irradiance[0] < 1.0f);
     }
@@ -268,6 +279,7 @@ int main() {
     // A moment's finite storage range must not clip geometry out of the
     // transport scene and incorrectly turn it into an environment miss.
     for (auto& triangle : scene.triangles) {
+        // Lower the triangle.
         for (auto& vertex : triangle.vertices) {
             vertex[2] = -200;
         }
@@ -278,11 +290,14 @@ int main() {
 
     CHECK(distant_sample.has_value());
 
+    // A distant sample is dimmed.
     if (distant_sample) {
         CHECK(distant_sample->irradiance[0] < 1.0f);
     }
 
+    // Lower every triangle.
     for (auto& triangle : scene.triangles) {
+        // Each corner.
         for (auto& vertex : triangle.vertices) {
             vertex[2] = -1;
         }
@@ -293,6 +308,7 @@ int main() {
     scene.environment = {0, 0, 0};
     scene.suns.push_back({{0, 0, -1}, {1, 1, 1}});
 
+    // Make every triangle white.
     for (auto& triangle : scene.triangles) {
         triangle.diffuse = {1, 1, 1};
     }
@@ -302,6 +318,7 @@ int main() {
 
     CHECK(indirect.has_value());
 
+    // Indirect light is bright.
     if (indirect) {
         CHECK(indirect->irradiance[0] > 0.5f);
     }
@@ -312,10 +329,13 @@ int main() {
     auto transport_settings = settings;
     const auto reference = bake_probes(grid, scene, transport_settings);
 
+    // Each winding mask.
     for (unsigned mask : {1u, 2u, 3u}) {
         auto reversed = scene;
 
+        // Flip the masked triangles.
         for (unsigned i = 0; i < reversed.triangles.size(); ++i) {
+            // Only those.
             if ((mask & (1u << i)) != 0) {
                 std::swap(reversed.triangles[i].vertices[1], reversed.triangles[i].vertices[2]);
                 std::swap(reversed.triangles[i].uv[1], reversed.triangles[i].uv[2]);
@@ -324,11 +344,14 @@ int main() {
 
         const auto actual = bake_probes(grid, reversed, transport_settings);
 
+        // Compare each texel.
         for (std::size_t i = 0; i < reference.irradiance.size(); ++i) {
+            // Each channel.
             for (unsigned c = 0; c < 3; ++c) {
                 CHECK(std::abs(actual.irradiance[i][c] - reference.irradiance[i][c]) < 0.0001f);
             }
 
+            // Each moment.
             for (unsigned c = 0; c < 2; ++c) {
                 CHECK(
                     std::abs(actual.distance_moments[i][c] - reference.distance_moments[i][c])
@@ -341,6 +364,7 @@ int main() {
     scene.triangles.clear();
     const auto sun_only = bake_probes(grid, scene, settings);
 
+    // Sun-only probes are black.
     for (auto e : sun_only.irradiance) {
         CHECK(e[0] == 0 && e[1] == 0 && e[2] == 0);
     }
@@ -365,6 +389,7 @@ int main() {
         {{{{{-1000, -1000, -1}, {1000, -1000, -1}, {1000, 1000, -1}}}, {1, 1, 1}},
          {{{{-1000, -1000, -1}, {1000, 1000, -1}, {-1000, 1000, -1}}}, {1, 1, 1}}};
 
+    // Clear every texture.
     for (auto& triangle : scene.triangles) {
         triangle.texture = 0;
     }
@@ -378,6 +403,7 @@ int main() {
 
     transparent_box.triangles = box({-10, -10, -10}, {10, 10, 10});
 
+    // Clear every texture.
     for (auto& triangle : transparent_box.triangles) {
         triangle.texture = 0;
     }
@@ -390,6 +416,7 @@ int main() {
     scene.triangles = {{{{{-4, -4, 20}, {4, -4, 20}, {0, 4, 20}}}, {0, 0, 0}}};
     const auto open_sheet = bake_probes(grid, scene, settings);
 
+    // Every probe is valid.
     for (const auto& probe : open_sheet.probes) {
         CHECK(probe.valid);
     }
@@ -400,6 +427,7 @@ int main() {
          {{{{-1000, -1000, 1}, {1000, 1000, 1}, {-1000, 1000, 1}}}, {0, 0, 0}}};
     const auto open_floor = bake_probes(grid, scene, settings);
 
+    // Every probe is valid.
     for (const auto& probe : open_floor.probes) {
         CHECK(probe.valid);
         CHECK((probe.offset == Float3{}));

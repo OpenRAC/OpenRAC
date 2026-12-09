@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
+// The medial axis overlay (medial_axis_overlay.h): reads the baker's report and draws it as lines.
+
 #include "enhanced/viewer/medial_axis_overlay.h"
 
 #include <algorithm>
@@ -39,6 +42,7 @@ void jump_segment(
         return;
     }
 
+    // Lay dashes along the jump, continuing the phase from the last one.
     for (double distance = -phase; distance < length; distance += kDashPeriod) {
         const double first = std::max(0., distance);
         const double last = std::min(length, distance + kDashLength);
@@ -62,6 +66,7 @@ Result<std::vector<DebugLineVertex>> medial_axis_debug_vertices(std::string_view
     json::Value document;
     std::string error;
 
+    // Only version 1 reports are read.
     if (!json::parse(report, document, error) || document["version"].number() != 1) {
         return unexpected(Error{"invalid medial axis report"});
     }
@@ -69,6 +74,7 @@ Result<std::vector<DebugLineVertex>> medial_axis_debug_vertices(std::string_view
     std::vector<DebugLineVertex> vertices;
     double phase = 0;
 
+    // Each kind of row is drawn its own way.
     for (const char* name : {"paths", "jump_paths", "junctions", "centres"}) {
         const auto& rows = document[name];
         const bool jumps = std::string_view(name) == "jump_paths";
@@ -79,16 +85,21 @@ Result<std::vector<DebugLineVertex>> medial_axis_debug_vertices(std::string_view
             continue;
         }
 
+        // A missing or huge array is a bad report.
         if (!rows.is_array() || rows.items().size() > 100000) {
             return unexpected(Error{"invalid medial axis array"});
         }
 
+        // Every row must have the kind's width.
         for (const auto& row : rows.items()) {
+            // A row of the wrong width is a bad report.
             if (!row.is_array() || row.items().size() != width) {
                 return unexpected(Error{"invalid medial axis point"});
             }
 
+            // Every value must be a finite coordinate in range.
             for (const auto& v : row.items()) {
+                // A non-finite or huge value is a bad report.
                 if (!v.is_number() || !std::isfinite(v.number()) || std::abs(v.number()) > 1e7) {
                     return unexpected(Error{"invalid medial axis coordinate"});
                 }
@@ -98,6 +109,7 @@ Result<std::vector<DebugLineVertex>> medial_axis_debug_vertices(std::string_view
                 float(row[0].number()), float(row[1].number()), float(row[2].number())
             };
 
+            // Six values are a segment; three are a point.
             if (width == 6) {
                 const renderer::Vec3 end{
                     float(row[3].number()), float(row[4].number()), float(row[5].number())
@@ -123,7 +135,9 @@ Result<std::vector<DebugLineVertex>> medial_axis_debug_vertices(std::string_view
                                                   ? renderer::Vec3{1, .2f, .8f}
                                                   : renderer::Vec3{1, 1, 1};
 
+                // A point is drawn as a cross along each axis.
                 for (unsigned axis = 0; axis < 3; ++axis) {
+                    // One arm each way.
                     for (float sign : {-1.f, 1.f}) {
                         auto q = p;
 
@@ -141,13 +155,16 @@ Result<std::vector<DebugLineVertex>> medial_axis_debug_vertices(std::string_view
 Result<std::size_t> MedialAxisOverlay::load(const std::filesystem::path& path) {
     release();
 
+    // File errors are returned as a report error.
     try {
+        // A missing report draws nothing.
         if (!std::filesystem::exists(path)) {
             return std::size_t{0};
         }
 
         const auto bytes = std::filesystem::file_size(path);
 
+        // Reports are capped at 16 MiB.
         if (bytes > 16 * 1024 * 1024) {
             return unexpected(Error{"medial axis report too large"});
         }
@@ -155,12 +172,14 @@ Result<std::size_t> MedialAxisOverlay::load(const std::filesystem::path& path) {
         std::ifstream file(path, std::ios::binary);
         std::string text(static_cast<std::size_t>(bytes), '\0');
 
+        // A short read is an error.
         if (!file.read(text.data(), static_cast<std::streamsize>(bytes))) {
             return unexpected(Error{"cannot read medial axis report"});
         }
 
         auto vertices = medial_axis_debug_vertices(text);
 
+        // A bad report is passed on.
         if (!vertices) {
             return unexpected(vertices.error());
         }

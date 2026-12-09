@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Surface coverage queries use geometric winding-independent support and two-sided Embree traversal.
+
 #include <algorithm>
 #include <cmath>
 #include <numbers>

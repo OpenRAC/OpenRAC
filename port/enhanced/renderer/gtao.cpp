@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
+// The GTAO pass (gtao.h): its shader variants, its targets and its passes.
+
 #include "enhanced/renderer/gtao.h"
 
 #include <algorithm>
@@ -28,10 +31,12 @@ bool Gtao::prepare_program(int scale, bool normals, bool performance, bool hi_z)
     const unsigned evaluation = m_program + (hi_z ? kProgramVariants : 0u);
     Shader& kernel = performance ? m_evaluate_performance[evaluation] : m_evaluate[evaluation];
 
+    // The variant's programs are built on first use.
     if (!kernel.id() || !m_composite[m_program].id()) {
         auto [evaluate, composite] =
             enhanced::recipe_sources::gtao(scale, normals, performance, hi_z);
 
+        // A failed build turns GTAO off for the session.
         if ((!kernel.id()
              && !kernel.build_compute(
                  performance ? "GTAO performance horizons" : "GTAO horizons", evaluate, error
@@ -44,6 +49,7 @@ bool Gtao::prepare_program(int scale, bool normals, bool performance, bool hi_z)
             return false;
         }
 
+        // The vertex array is made once.
         if (!m_vao) {
             glGenVertexArrays(1, &m_vao);
         }
@@ -53,12 +59,14 @@ bool Gtao::prepare_program(int scale, bool normals, bool performance, bool hi_z)
 }
 
 bool Gtao::prepare(int width, int height, int scale, bool visibility, bool copy_depth) {
+    // GTAO needs enhanced rendering and compute.
     if (!enhanced_rendering_available() || m_failed || !glDispatchCompute || !glMemoryBarrier) {
         return false;
     }
 
     std::string error;
 
+    // Without direct depth, GTAO keeps its own copy at the target's size.
     if (copy_depth && (m_depth.width() != width || m_depth.height() != height)
         && !m_depth.create(width, height, error, 1, true)) {
         log::error("GTAO: {}", error);
@@ -69,16 +77,19 @@ bool Gtao::prepare(int width, int height, int scale, bool visibility, bool copy_
     const int ao_width = (width + scale - 1) / scale;
     const int ao_height = (height + scale - 1) / scale;
 
+    // A new AO size needs its buffer sized again.
     if (m_ao_width != ao_width || m_ao_height != ao_height) {
         GLint limit = 0;
 
         glGetIntegerv(GL_MAX_TEXTURE_BUFFER_SIZE, &limit);
         const std::size_t cells = std::size_t(ao_width) * ao_height;
 
+        // The AO buffer must fit the device's texture buffer.
         if (cells > std::size_t(limit)) {
             return false;
         }
 
+        // The buffer and its texture view are made once.
         if (!m_ao_buffer) {
             glGenBuffers(1, &m_ao_buffer);
             glGenTextures(1, &m_ao_texture);
@@ -93,6 +104,7 @@ bool Gtao::prepare(int width, int height, int scale, bool visibility, bool copy_
         m_ao_height = ao_height;
     }
 
+    // The visibility target follows the target's size when it is needed.
     if (visibility && (m_visibility.width() != width || m_visibility.height() != height)
         && !m_visibility.create(width, height, error)) {
         log::error("GTAO: {}", error);
@@ -108,6 +120,7 @@ bool Gtao::render(
 ) {
     m_sampled_depth = 0;
 
+    // GTAO needs enhanced rendering.
     if (!enhanced_rendering_available()) {
         return false;
     }
@@ -118,6 +131,7 @@ bool Gtao::render(
     const auto& options = input.gtao_settings;
     const int scale = options.half_resolution ? 2 : 1;
 
+    // GTAO needs a perspective camera, a target of at least 2x2 and some strength.
     if (target.width < 2 || target.height < 2 || p[11] != -1.0f || p[0] == 0 || p[5] == 0
         || options.strength <= 0.0f) {
         return false;
@@ -134,6 +148,7 @@ bool Gtao::render(
         direct_depth ? SurfaceDepthScratch{}
                      : lease_surface_depth(target.framebuffer, {target.width, target.height});
 
+    // The targets and the variant must be ready.
     if (!prepare(
             target.width,
             target.height,
@@ -158,6 +173,7 @@ bool Gtao::render(
                       : scratch    ? scratch.texture
                                    : m_depth.depth_texture();
 
+    // Without direct depth, the target's depth is copied first.
     if (!direct_depth) {
         const unsigned destination = scratch ? scratch.framebuffer : m_depth.id();
 
@@ -228,10 +244,12 @@ void Gtao::release() {
     m_hi_z.release();
     m_depth.release();
 
+    // Release the AO view.
     if (m_ao_texture) {
         glDeleteTextures(1, &m_ao_texture);
     }
 
+    // Release the AO buffer.
     if (m_ao_buffer) {
         glDeleteBuffers(1, &m_ao_buffer);
     }
@@ -240,7 +258,9 @@ void Gtao::release() {
     m_ao_width = m_ao_height = 0;
     m_visibility.release();
 
+    // Release both sets of evaluation programs.
     for (auto* programs : {&m_evaluate, &m_evaluate_performance}) {
+        // Every scale of the set.
         for (auto& program : *programs) {
             program.release();
         }
@@ -251,6 +271,7 @@ void Gtao::release() {
         program.release();
     }
 
+    // Release the vertex array.
     if (m_vao != 0) {
         glDeleteVertexArrays(1, &m_vao);
     }

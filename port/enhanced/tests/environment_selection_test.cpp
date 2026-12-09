@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
 // Tiled candidate masks must preserve the full-loop reflection result, including float bits.
+
 #include <bit>
 #include <cstdio>
 #include <fstream>
@@ -31,6 +33,7 @@ lighting::EnvironmentAsset synthetic(unsigned count, bool overlap) {
 
     asset.resolution = 8;
 
+    // Place each probe.
     for (unsigned i = 0; i < count; ++i) {
         const float x = float(i % 6) * 2 - 5, y = float((i / 6) % 4) * 2 - 3;
 
@@ -38,18 +41,22 @@ lighting::EnvironmentAsset synthetic(unsigned count, bool overlap) {
             {x, y, -8}, {x - 1.4f, y - 1.4f, -18}, {x + 1.4f, y + 1.4f, -2}
         };
 
+        // Probes 24 to 27 are far away.
         if (i >= 24 && i < 28) {
             p = {{40, 0, -8}, {35, -5, -20}, {45, 5, -2}};
         }
 
+        // Probes 28 and 29, or all when overlapping, are large.
         if (i == 28 || i == 29 || overlap) {
             p = {{0, 0, -8}, {-12, -10, -30}, {12, 10, 3}};
         }
 
+        // Probe 30 is thin.
         if (!overlap && i == 30) {
             p = {{0, 0, -.1f}, {-1, -1, -.2f}, {1, 1, .1f}};
         }
 
+        // Probe 31 is high.
         if (!overlap && i == 31) {
             p = {{0, 0, 5}, {-3, -3, 2}, {3, 3, 8}};
         }
@@ -59,9 +66,11 @@ lighting::EnvironmentAsset synthetic(unsigned count, bool overlap) {
 
     asset.pixels.resize(std::size_t(asset.width()) * asset.height());
 
+    // Fill each probe's faces.
     for (unsigned i = 0; i < count; ++i) {
         std::vector<lighting::Float3> faces(6 * 8 * 8);
 
+        // Each texel.
         for (unsigned p = 0; p < faces.size(); ++p) {
             faces[p] =
                 {.03f + float(i % 7) * .1f,
@@ -87,6 +96,7 @@ struct Fixture {
     std::string error;
 
     bool open() {
+        // Stop after a failed target.
         if (!target.create(kWidth, kHeight, error)) {
             return false;
         }
@@ -113,6 +123,7 @@ void main() {
  result=vec4(bits&255u,(bits>>8)&255u,(bits>>16)&255u,bits>>24)/255.;
 })";
 
+        // Stop after a failed build.
         if (!shader.build("tiled reflection comparison", kVertex, fragment, error)) {
             return false;
         }
@@ -161,6 +172,7 @@ void main() {
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
         std::vector<std::uint32_t> lookup(64 * 64);
 
+        // Copy each row.
         for (unsigned y = 0; y < 64; ++y) {
             std::copy_n(
                 asset.pixels.begin() + std::size_t(asset.brdf_row() + y) * asset.width(),
@@ -234,6 +246,7 @@ void main() {
         float depth,
         float receiver_offset = 0
     ) {
+        // Compare each channel.
         for (int channel = 0; channel < 3; ++channel) {
             const auto reference = draw(camera, viewport, depth, channel, false, receiver_offset);
             const auto tiled = draw(camera, viewport, depth, channel, true, receiver_offset);
@@ -258,6 +271,7 @@ int main(int argc, char** argv) {
     test::GlContext context;
     std::string error;
 
+    // Skip without Vulkan enhanced rendering.
     if (!context.open(error) || !is_vulkan() || !enhanced_rendering_available()) {
         return test::kSkip;
     }
@@ -266,6 +280,7 @@ int main(int argc, char** argv) {
 
     CHECK(fixture.open());
 
+    // Report a fixture error.
     if (!fixture.error.empty()) {
         std::fprintf(stderr, "%s\n", fixture.error.c_str());
     }
@@ -276,8 +291,10 @@ int main(int argc, char** argv) {
     camera.projection = renderer::perspective_reversed(1, 1.2f, .1f, 100);
     fixture.upload(synthetic(32, false));
 
+    // Each viewport.
     for (auto viewport :
          {std::array{0, 0, 96, 80}, std::array{3, 5, 73, 51}, std::array{0, 0, 47, 35}}) {
+        // Each depth.
         for (float depth : {.005f, .02f, .6f}) {
             fixture.compare(camera, viewport, depth);
         }
@@ -287,6 +304,7 @@ int main(int argc, char** argv) {
     const auto masks = fixture.draw(camera, {0, 0, 96, 80}, .02f, -1, true);
     bool reduced = false;
 
+    // Check each mask.
     for (std::size_t i = 0; i < masks.size(); i += 4) {
         const auto word = unsigned(masks[i]) | (unsigned(masks[i + 1]) << 8)
                           | (unsigned(masks[i + 2]) << 16) | (unsigned(masks[i + 3]) << 24);
@@ -300,6 +318,7 @@ int main(int argc, char** argv) {
     fixture.compare(camera, {0, 0, 96, 80}, .02f, -.5f);  // Camera below the interface.
     auto large = synthetic(lighting::kEnvironmentProbeLimit, false);
 
+    // Move every probe far away.
     for (auto& p : large.probes) {
         p = {{40, 0, -8}, {35, -5, -20}, {45, 5, -2}};
     }
@@ -329,6 +348,7 @@ int main(int argc, char** argv) {
     CHECK(std::abs(std::bit_cast<float>(bits) - expected) < .002f);
     auto rotated = synthetic(32, false);
 
+    // Rotate each probe.
     for (unsigned i = 0; i < rotated.probes.size(); ++i) {
         auto& p = rotated.probes[i];
         const float angle = float(i % 9) * .17f;
@@ -341,6 +361,7 @@ int main(int argc, char** argv) {
 
     fixture.upload(rotated);
 
+    // Each depth.
     for (float depth : {.005f, .02f, .6f}) {
         fixture.compare(camera, {3, 5, 73, 51}, depth);
     }
@@ -348,6 +369,7 @@ int main(int argc, char** argv) {
     fixture.upload(synthetic(7, false));
     fixture.compare(camera, {0, 0, 96, 80}, .02f);
 
+    // An argument checks a real asset.
     if (argc > 1) {
         std::ifstream file(argv[1], std::ios::binary);
         const std::vector<std::uint8_t> bytes{std::istreambuf_iterator<char>(file), {}};
@@ -356,6 +378,7 @@ int main(int argc, char** argv) {
         fixture.upload(asset);
         const auto stride = std::max(std::size_t{1}, asset.probes.size() / 8);
 
+        // Visit some probes.
         for (std::size_t i = 0; i < asset.probes.size(); i += stride) {
             camera.position = asset.probes[i].position;
             camera.view = renderer::look_along(camera.position, {.4f, .7f, -.6f}, {0, 0, 1});

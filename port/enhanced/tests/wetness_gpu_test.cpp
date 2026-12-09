@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
+// Tests the hero's wet coat on the GPU against a CPU reference of its lighting.
+
 #include <algorithm>
 #include <array>
 #include <bit>
@@ -46,6 +49,7 @@ void ggx_coat_reference() {
 
     CHECK(light_begin != std::string::npos && light_end != std::string::npos);
 
+    // Stop when a source marker is missing.
     if (end == std::string::npos || light_end == std::string::npos) {
         return;
     }
@@ -105,12 +109,14 @@ void main(){vec2 p=vec2(float((gl_VertexID<<1)&2),float(gl_VertexID&2));gl_Posit
     );
     renderer::render_opt::set(renderer::render_opt::Opt::ShaderFloat16, fp16);
 
+    // Report a failed build.
     if (!built) {
         std::printf("%s\n", error.c_str());
     }
 
     CHECK(built);
 
+    // Stop after a failed build.
     if (!built) {
         return;
     }
@@ -132,7 +138,9 @@ void main(){vec2 p=vec2(float((gl_VertexID<<1)&2),float(gl_VertexID&2));gl_Posit
     constexpr unsigned kAtlasSide = 64, kCaptureRows = 13, kAtlasHeight = kCaptureRows;
     std::vector<float> atlas(kAtlasSide * kAtlasHeight * 4, 0);
 
+    // Fill the atlas.
     for (unsigned y = 0; y < kAtlasHeight; ++y) {
+        // Each texel.
         for (unsigned x = 0; x < kAtlasSide; ++x) {
             const float radiance = y < 6 ? 2.f : (y < 10 ? 4.f : 6.f);
 
@@ -164,6 +172,7 @@ void main(){vec2 p=vec2(float((gl_VertexID<<1)&2),float(gl_VertexID&2));gl_Posit
     // The production format stores the BRDF lookup independently of the radiance atlas.
     std::vector<float> brdf(kAtlasSide * kAtlasSide * 4, 0);
 
+    // Fill the BRDF table.
     for (unsigned pixel = 0; pixel < kAtlasSide * kAtlasSide; ++pixel) {
         brdf[pixel * 4] = 1;
     }
@@ -201,6 +210,7 @@ void main(){vec2 p=vec2(float((gl_VertexID<<1)&2),float(gl_VertexID&2));gl_Posit
     glUniform1i(shader.uniform("environment_resolution"), 8);
     glUniform1i(shader.uniform("environment_columns"), 1);
 
+    // Without and with captures.
     for (int capture = 0; capture <= 2; ++capture) {
         glUniform1i(shader.uniform("environment_count"), capture != 0 ? 1 : 0);
         glUniform1i(shader.uniform("reflection_outside"), capture == 2 ? 1 : 0);
@@ -209,6 +219,7 @@ void main(){vec2 p=vec2(float((gl_VertexID<<1)&2),float(gl_VertexID&2));gl_Posit
 
         glReadPixels(0, 0, cases, 1, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
 
+        // Check each case.
         for (unsigned i = 0; i < cases; ++i) {
             unsigned at = i * 4;
 
@@ -230,6 +241,7 @@ void main(){vec2 p=vec2(float((gl_VertexID<<1)&2),float(gl_VertexID&2));gl_Posit
                 .25 * (1 - .66 * wet) + wet * 1.07 * (radiance * specular + reflected);
             const double tolerance = 3e-5 * std::max(1., std::abs(expected));
 
+            // Report a value out of tolerance.
             if (std::abs(actual - expected) >= tolerance) {
                 std::printf(
                     "Wet coat capture %d case %u: GPU %.9g reference %.9g\n",
@@ -255,7 +267,9 @@ void rendered_surface() {
 
     data.vertices.resize(3);  // The hero starts at a nonzero global vertex ID.
 
+    // Two models.
     for (int model = 0; model < 2; ++model) {
+        // Each corner.
         for (auto p : std::array<renderer::Vec3, 3>{{{1, 1, .7f}, {3, 1, .7f}, {2, 3, .7f}}}) {
             scene::Vertex vertex{};
 
@@ -294,12 +308,14 @@ void rendered_surface() {
     data.material_bindings = scene::resolve_materials(*assets, *catalog).value();
     const bool uploaded = scene.upload(data, renderer.textures(), error);
 
+    // Report a failed upload.
     if (!uploaded) {
         std::printf("rendered wetness: %s\n", error.c_str());
     }
 
     CHECK(uploaded);
 
+    // Stop after a failed upload.
     if (!uploaded) {
         return;
     }
@@ -310,10 +326,12 @@ void rendered_surface() {
     grid.spacing = {8, 8, 8};
     auto volume = lighting::ProbeVolume::allocate(grid);
 
+    // Mark every probe valid.
     for (auto& p : volume.probes) {
         p.valid = true;
     }
 
+    // Fill the irradiance.
     for (auto& e : volume.irradiance) {
         e = {3.14159265f, 3.14159265f, 3.14159265f};
     }
@@ -387,11 +405,13 @@ int main() {
     test::GlContext context;
     std::string error;
 
+    // Skip without a context.
     if (!context.open(error)) {
         std::printf("SKIP %s\n", error.c_str());
         return test::kSkip;
     }
 
+    // Skip without Vulkan enhanced rendering.
     if (!is_vulkan() || !enhanced_rendering_available()) {
         return test::kSkip;
     }
@@ -423,6 +443,7 @@ int main() {
 
     CHECK(bool(water));
 
+    // Report a failed water setup.
     if (!water || !water->init(error)) {
         std::printf("%s\n", error.c_str());
         return 1;
@@ -435,6 +456,7 @@ int main() {
         {{.5f, .5f, .7f}, {.5f, .5f, 1.5f}, {9, .5f, .7f}, {.5f, .5f, -1}, {.5f, .5f, 1.5f}}
     };
 
+    // Set up the five wet vertices.
     for (unsigned i = 0; i < 5; ++i) {
         auto& v = level.vertices[i + 3];
 
@@ -451,6 +473,7 @@ int main() {
     lighting::use_scene_lighting(scene);
     renderer::TexturePool textures;
 
+    // Report a failed scene upload.
     if (!scene.upload(level, textures, error)) {
         std::printf("wetness scene: %s\n", error.c_str());
         return 1;
@@ -521,6 +544,7 @@ result=vec4(b&255u,(b>>8)&255u,(b>>16)&255u,b>>24)/255.;})",
         glReadPixels(0, 0, 5, 1, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
         std::array<float, 5> result{};
 
+        // Read each result.
         for (unsigned i = 0; i < 5; ++i) {
             unsigned p = i * 4;
 
@@ -535,7 +559,9 @@ result=vec4(b&255u,(b>>8)&255u,(b>>16)&255u,b>>24)/255.;})",
     const auto expect = [&](std::array<float, 5> expected) {
         auto result = values();
 
+        // Check each result.
         for (unsigned i = 0; i < 5; ++i) {
+            // Report a mismatch.
             if (std::abs(result[i] - expected[i]) > 2e-5f || !std::isfinite(result[i])) {
                 std::printf(
                     "sample %u got %.8g expected %.8g\n", i, double(result[i]), double(expected[i])

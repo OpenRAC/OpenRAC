@@ -1,4 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 the OpenRAC contributors
+//
+// Tests the scripted moby colours: which writes match and when they are cleared.
+
 #include "enhanced/game/scripted_moby_colour.h"
 #include "tests/check.h"
 
