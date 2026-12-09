@@ -60,7 +60,6 @@ std::uint32_t clip_flags(float x, float y, float z, float w) {
     const float aw = std::fabs(w);
 
     return static_cast<std::uint32_t>(x > aw) | static_cast<std::uint32_t>(x < -aw) << 1
-
            | static_cast<std::uint32_t>(y > aw) << 2 | static_cast<std::uint32_t>(y < -aw) << 3
            | static_cast<std::uint32_t>(z > aw) << 4 | static_cast<std::uint32_t>(z < -aw) << 5;
 }
