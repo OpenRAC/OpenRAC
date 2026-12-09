@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
 // One physically connected floor domain shared by GI orientation and reflection placement.
+
 #include "enhanced/lighting/environment_floor_map.h"
 #include "enhanced/lighting/room_layout.h"
 
@@ -14,8 +16,10 @@ std::vector<EnvironmentFloorSample> connected_room_floors(
     std::vector<EnvironmentFloorSample> result(source.begin(), source.end());
     std::vector<EnvironmentFloor> supported;
 
+    // Make a floor for each sample.
     for (const auto& sample : source) {
         EnvironmentFloor floor;
+
         floor.position = sample.position;
         floor.capture = sample.position;
         floor.capture[2] += kEnvironmentCaptureHeight;
@@ -25,9 +29,11 @@ std::vector<EnvironmentFloorSample> connected_room_floors(
     }
 
     EnvironmentPlacementReport local;
+
     connect_environment_floor_fragments(
         scene, result, supported, settings, {}, report ? *report : local, false
     );
+
     // Path raycasts validate connectivity only; they must not become floor coverage samples.
     return result;
 }

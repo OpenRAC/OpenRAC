@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
 // Bounded playable space and an unsigned-distance-field medial graph.
+
 #pragma once
 #include "enhanced/lighting/environment_bake.h"
 
@@ -19,7 +21,7 @@ enum class RoomLinkKind {
 struct RoomLink {
     unsigned from = 0, to = 0;  // Indices into medial_points.
     float apex = 0;             // Highest point of the collision-checked trajectory, in world Z.
-    RoomLinkKind kind = RoomLinkKind::Jump;
+    RoomLinkKind kind = RoomLinkKind::Jump;  // How the player crosses it.
 };
 
 // Shared normalised-time trajectory for collision checks and the debug curve.
@@ -33,39 +35,43 @@ std::vector<EnvironmentFloorSample> connected_room_floors(
     EnvironmentPlacementReport* report = nullptr
 );
 
+// The floors grouped into rooms, with their medial axis and links.
 struct RoomLayout {
     bool medial_water_footprint = false;  // Debug centreline of the authored swimming mask.
     // When present, retain only field nodes reached from these trusted collision-floor sources.
     // Generated swimming anchors are placement evidence, not gameplay entry points.
     std::optional<std::vector<unsigned>> medial_roots;
-    std::vector<unsigned> owners;
-    std::vector<float> clearance;
+    std::vector<unsigned> owners;  // Room of each floor.
+    std::vector<float> clearance;  // Distance to the nearest wall per floor.
     std::vector<Float2>
         height_bounds;  // Analysis columns: existing exterior bounds or enclosed ceilings.
-    std::vector<float> ceilings;        // Confirmed enclosed ceilings; infinity outdoors.
-    std::vector<Float3> medial_points;  // Subcell ridge positions on supported floors.
-    std::vector<unsigned> medial_owners;
+    std::vector<float> ceilings;          // Confirmed enclosed ceilings; infinity outdoors.
+    std::vector<Float3> medial_points;    // Subcell ridge positions on supported floors.
+    std::vector<unsigned> medial_owners;  // Room of each medial point.
     std::vector<float>
-        medial_display_offsets;  // Optional debug lift per point; floor default 1.25.
-    float medial_cell_size = 1;
-    unsigned medial_ridge_samples = 0;
+        medial_display_offsets;         // Optional debug lift per point; floor default 1.25.
+    float medial_cell_size = 1;         // Medial cell size in world units.
+    unsigned medial_ridge_samples = 0;  // Samples on the ridge.
     std::vector<std::array<unsigned, 2>> medial_edges;  // Indices into medial_points.
     std::vector<unsigned>
         medial_centres;  // Reachable centres of open areas and passage destinations.
     std::vector<unsigned> medial_entrances;  // Field vertices on checked entrance routes.
-    std::vector<RoomLink> links;
+    std::vector<RoomLink> links;             // Jump and swim links between rooms.
+    // Rebuilds the medial axis from the floors.
     void rebuild_medial(
         const Scene& scene,
         std::span<const EnvironmentFloorSample> floors,
         const BakeSettings& settings
     );
+    // Builds the bake scene with `threads` and rebuilds from it.
     void rebuild_medial(
         const BakeScene& scene,
         std::span<const EnvironmentFloorSample> floors,
         const BakeSettings& settings,
         unsigned threads = 1
     );
-    std::vector<std::vector<unsigned>> rooms;
+    std::vector<std::vector<unsigned>> rooms;  // Floors of each room.
+    // Returns the floor of `room` that is clear of walls and nearest its middle.
     unsigned centre(std::span<const EnvironmentFloorSample> floors, unsigned room) const;
     // Tangent of the nearest medial segment; open room centres have no preferred direction.
     ProbeFrame frame(
@@ -92,6 +98,8 @@ void connect_room_links(
     const BakeSettings& settings
 );
 
+// Groups the floors into rooms and fills their clearance and ceilings. `floors` gains each floor's
+// island.
 RoomLayout prepare_room_layout(
     const BakeScene& scene,
     std::vector<EnvironmentFloorSample>& floors,
@@ -100,6 +108,8 @@ RoomLayout prepare_room_layout(
     const BakeScene* gameplay_collision = nullptr
 );
 
+// Returns `source` turned and sized to fit the floors near it; `refine_corridors` lets corridors
+// shrink their cross-section.
 ProbeGrid fit_room_grid(
     const ProbeGrid& source,
     const BakeScene& scene,
@@ -108,9 +118,10 @@ ProbeGrid fit_room_grid(
     bool refine_corridors = false
 );
 
+// A probe grid and the islands it covers.
 struct CoverageProbeGrid {
-    std::vector<unsigned> islands;
-    ProbeGrid grid;
+    std::vector<unsigned> islands;  // Islands it covers.
+    ProbeGrid grid;                 // The grid.
 };
 
 // Search recentered yaw/pitch allocations against padded probe costs; refit budget-sized splits.

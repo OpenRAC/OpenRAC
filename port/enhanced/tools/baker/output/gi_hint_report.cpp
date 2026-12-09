@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Report baked probe support at points sampled during hint fitting.
+
 #include "enhanced/tools/baker/output/gi_hint_report.h"
 
 #include <iomanip>
@@ -22,24 +23,32 @@ void write_point(std::ostream& out, Float3 point) {
 // Count all misses and retain a bounded set of markers for the offline preview.
 void write_baked_coverage(std::ostream& report, const GiHintFit& fit, std::ostream& log) {
     const auto volume = decode_probes(bake_json::source_bytes(fit.asset));
+
     report << ",\"asset\":\"" << fit.asset.filename().string()
            << "\",\"probes\":" << volume.grid.probe_count() << ",\"samples\":" << fit.samples.size()
            << ",\"inferred_wall_samples\":" << fit.inferred_wall_samples << ",\"uncovered\":[";
     unsigned missed = 0;
 
+    // Check each sample.
     for (const auto& sample : fit.samples) {
         const auto lit = sample_local_probes(volume, sample.position, sample.normal);
 
         const bool missing = !lit || lit->coverage <= 0 || lit->visibility <= 0;
+
+        // Lit samples are fine.
         if (!missing) {
             continue;
         }
 
         ++missed;
+
+        // Keep up to 256 misses.
         if (missed <= 256) {
+            // Separate the records.
             if (missed > 1) {
                 report << ',';
             }
+
             write_point(report, sample.position);
         }
     }
@@ -55,24 +64,30 @@ void report_gi_hints(
 ) {
     const auto path = output / kGiHintReportName;
 
+    // No hints, no report.
     if (fits.empty()) {
         std::filesystem::remove(path);
         return;
     }
 
     std::ostringstream report;
+
     report << std::setprecision(std::numeric_limits<float>::max_digits10) << "{\"hints\":[";
 
+    // Write each hint.
     for (std::size_t i = 0; i < fits.size(); ++i) {
         const auto& fit = fits[i];
+
         report << (i ? "," : "") << "{\"index\":" << i
                << ",\"request\":" << bake_json::json_text(fit.request);
         log << "GI coverage hint " << i + 1 << ": ";
 
+        // A hint without a grid reports its issue.
         if (!fit.grid) {
             // The messages are fixed literals and contain no JSON delimiter characters.
             report << ",\"issue\":\"" << fit.issue << "\"";
 
+            // And where it happened.
             if (fit.issue_position) {
                 report << ",\"position\":";
                 write_point(report, *fit.issue_position);
@@ -88,6 +103,7 @@ void report_gi_hints(
 
     report << "]}\n";
 
+    // A failed write is an error.
     if (const auto result = write_stage_file(path, report.str()); !result) {
         throw std::runtime_error(result.error().message);
     }

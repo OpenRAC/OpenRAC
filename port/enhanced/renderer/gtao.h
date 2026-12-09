@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
+// Ground-truth ambient occlusion, the enhanced ambient occlusion pass.
+
 #pragma once
 
 #include <array>
@@ -61,19 +64,22 @@ private:
     bool prepare(int width, int height, int scale, bool visibility, bool copy_depth);
     // Compiles the requested quality kernel and its shared composite on first use.
     bool prepare_program(int scale, bool normals, bool performance, bool hi_z);
-    FrameBuffer m_depth;
+    FrameBuffer m_depth;           // Depth copy, when the target's depth cannot be sampled.
     GtaoDepth m_hi_z;              // Optional, bounded hierarchy; unused in the no-Hi-Z path.
     unsigned m_sampled_depth = 0;  // Borrowed target depth or our owned copy for this render.
+    // AO buffer and its texture view.
     unsigned m_ao_buffer = 0, m_ao_texture = 0;
+    // Size of the AO buffer.
     int m_ao_width = 0, m_ao_height = 0;
-    FrameBuffer m_visibility;
+    FrameBuffer m_visibility;  // Visibility target.
     // Four bounded scale/normal variants plus the uniform-controlled reference.
     // Each quality kernel is built only on its own first use, sharing the composite.
     // Each quality has separate Hi-Z/no-Hi-Z variants; both share the full-resolution filter.
     std::array<Shader, kProgramVariants * 2> m_evaluate, m_evaluate_performance;
+    // Composite shader per variant.
     std::array<Shader, kProgramVariants> m_composite;
-    unsigned m_program = 0;
-    unsigned m_vao = 0;
-    bool m_failed = false;
+    unsigned m_program = 0;  // Variant in use.
+    unsigned m_vao = 0;      // Vertex array.
+    bool m_failed = false;   // True after a failed build.
 };
 }  // namespace openrac::renderer

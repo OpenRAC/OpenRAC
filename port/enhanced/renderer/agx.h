@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Optional SDR tone mapping with unchanged compute and raster curve evaluation.
+
 #pragma once
 
 #include <string>

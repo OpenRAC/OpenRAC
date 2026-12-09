@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
 // Offline simplification against full-density directional lighting and visibility.
+
 #pragma once
 #include <functional>
 
@@ -8,27 +10,36 @@
 #include "enhanced/lighting/room_layout.h"
 
 namespace openrac::lighting::bake_detail {
+// How far probe density may be reduced.
 struct ProbeDensitySettings {
-    bool enabled = false;
-    float relative_error = .1f;
-    float absolute_error = .02f;  // Linear irradiance; dark references use a stricter floor.
-    ProbeTextureFormat texture_format =
-        ProbeTextureFormat::R11G11B10;  // Compare the actual stored colours.
+    bool enabled = false;                // True to reduce density.
+    float relative_error = .1f;          // Largest relative change allowed.
+    float absolute_error = .02f;         // Linear irradiance; dark references use a stricter floor.
+    ProbeTextureFormat texture_format =  // Stored colour format to compare in.
+        ProbeTextureFormat::R11G11B10;   // Compare the actual stored colours.
+    // Throws when a setting is out of range.
     void validate() const;
 };
 
+// A point the reduced grid must still light the same.
 struct ProbeDensityReceiver {
+    // Point and its normal.
     Float3 position{}, normal{};
 };
 
+// What the density reduction did.
 struct ProbeDensityReport {
+    // Probes before and after, receivers, and comparisons made.
     std::size_t original_probes = 0, final_probes = 0, receivers = 0, comparisons = 0;
+    // Axes halved, and axes kept.
     unsigned accepted_axes = 0, rejected_axes = 0;
-    float maximum_error = 0;
+    float maximum_error = 0;  // Largest change found.
 };
 
 // Camera-facing and four oblique directions used by both local and whole-field verification.
 std::array<Float3, 5> probe_density_views(Float3 normal);
+// Returns true when `candidate` is within the allowed error of `reference` in every channel. Raises
+// `maximum_error` to the largest change seen.
 bool probe_density_matches(
     Float3 reference, Float3 candidate, const ProbeDensitySettings& settings, float& maximum_error
 );

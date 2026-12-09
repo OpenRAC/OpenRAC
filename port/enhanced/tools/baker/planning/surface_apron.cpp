@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Extend automatic grids to keep visible surfaces inside their dense blend band.
+
 #include "enhanced/tools/baker/planning/surface_apron.h"
 
 #include <cmath>
@@ -26,9 +27,13 @@ std::vector<Float3> visible_surfaces(
     Scene scene(source, {}, {.threads = threads, .prepare_emission_averages = false});
     std::vector<Float3> directions;
 
+    // The 26 directions to the neighbours of a cube.
     for (int z : {-1, 0, 1}) {
+        // Each row.
         for (int y : {-1, 0, 1}) {
+            // Each column.
             for (int x : {-1, 0, 1}) {
+                // All but the centre.
                 if (x || y || z) {
                     directions.push_back(unit({float(x), float(y), float(z)}));
                 }
@@ -39,12 +44,15 @@ std::vector<Float3> visible_surfaces(
     std::set<Float3> visited;
     std::vector<Float3> result;
 
+    // Look around from each floor.
     for (const auto& floor : floors) {
         const auto eye = add(floor.position, {0, 0, 1.25f});
 
+        // Along each direction.
         for (const auto direction : directions) {
             const auto hit = scene.trace(eye, direction, .01f, 24);
 
+            // A miss sees no surface.
             if (hit.hit.geomID == RTC_INVALID_GEOMETRY_ID) {
                 continue;
             }
@@ -52,6 +60,7 @@ std::vector<Float3> visible_surfaces(
             const auto point = add(eye, mul(direction, hit.ray.tfar));
             const Float3 cell{std::floor(point[0]), std::floor(point[1]), std::floor(point[2])};
 
+            // Keep one point per unit cell.
             if (visited.insert(cell).second) {
                 result.push_back(point);
             }
@@ -59,12 +68,14 @@ std::vector<Float3> visible_surfaces(
     }
 
     scene.check_error();
+
     return result;
 }
 
 Float3 grid_coordinate(const ProbeGrid& grid, Float3 point) {
     auto coordinate = grid.frame.to_local(add(point, mul(grid.origin, -1)));
 
+    // Divide by the spacing per axis.
     for (unsigned axis = 0; axis < 3; ++axis) {
         coordinate[axis] /= grid.spacing[axis];
     }
@@ -76,14 +87,17 @@ Float3 grid_coordinate(const ProbeGrid& grid, Float3 point) {
 float boundary(const ProbeGrid& grid, Float3 coordinate, unsigned faces = 0) {
     float edge = 1;
 
+    // The nearest distance to any face, counting padded faces.
     for (unsigned axis = 0; axis < 3; ++axis) {
         const float lower = coordinate[axis] + float((faces >> (2 * axis)) & 1u);
+
         const float upper = float(grid.dimensions[axis] - 1) - coordinate[axis]
                             + float((faces >> (2 * axis + 1)) & 1u);
         edge = std::min({edge, lower, upper * (axis == 2 ? .5f : 1.f)});
     }
 
     edge = std::max(0.f, edge);
+
     return edge * edge * (3.f - 2.f * edge);
 }
 
@@ -105,16 +119,20 @@ std::vector<std::vector<Receiver>> edge_receivers(
 ) {
     std::vector<std::vector<Receiver>> result(grids.size());
 
+    // Find the strongest grids at each surface point.
     for (const auto point : points) {
         std::array<Influence, kDenseProbeSlots> strongest{};
 
+        // Each grid's weight and score at the point.
         for (std::size_t i = 0; i < grids.size(); ++i) {
             const auto& grid = grids[i].grid;
             const float weight = boundary(grid, grid_coordinate(grid, point));
             const float score = weight / (grid.spacing[0] * grid.spacing[1] * grid.spacing[2]);
             Influence candidate{i, weight, score};
 
+            // Insert into the sorted slots.
             for (auto& slot : strongest) {
+                // A higher score moves the slot down.
                 if (candidate.score > slot.score) {
                     std::swap(candidate, slot);
                 }
@@ -124,10 +142,12 @@ std::vector<std::vector<Receiver>> edge_receivers(
         const auto best = strongest.front();
         float other = 0;
 
+        // Sum the weight of the other grids.
         for (std::size_t slot = 1; slot < strongest.size(); ++slot) {
             other += strongest[slot].weight;
         }
 
+        // Too little weight in an automatic grid makes a receiver for it.
         if (best.weight > 0 && best.weight + other < kTargetDenseWeight
             && grids[best.index].automatic) {
             result[best.index].push_back(
@@ -142,14 +162,17 @@ std::vector<std::vector<Receiver>> edge_receivers(
 ProbeGrid padded_grid(ProbeGrid grid, unsigned faces) {
     Float3 shift{};
 
+    // Shift the origin and add probes per padded face.
     for (unsigned axis = 0; axis < 3; ++axis) {
         const unsigned lower = (faces >> (2 * axis)) & 1u;
         const unsigned upper = (faces >> (2 * axis + 1)) & 1u;
+
         shift[axis] = -float(lower) * grid.spacing[axis];
         grid.dimensions[axis] += lower + upper;
     }
 
     grid.origin = add(grid.origin, grid.frame.to_world(shift));
+
     return grid;
 }
 
@@ -161,9 +184,11 @@ unsigned best_padding(
     float best_gain = 0;
     std::size_t best_probes = grid.probe_count();
 
+    // Try each set of faces to pad.
     for (unsigned faces = 1; faces < kFaceMasks; ++faces) {
         const auto probes = padded_grid(grid, faces).probe_count();
 
+        // Sets over the probe budget are skipped.
         if (probes > maximum_probes) {
             continue;
         }
@@ -171,8 +196,10 @@ unsigned best_padding(
         float gain = 0;
         unsigned improved = 0;
 
+        // Count the receivers the padding helps.
         for (const auto& receiver : receivers) {
             const float weight = boundary(grid, receiver.coordinate, faces);
+
             const float change =
                 std::min(kTargetDenseWeight - receiver.other_weight, weight) - receiver.weight;
             gain += change;
@@ -200,6 +227,7 @@ DenseSurfaceGrowth extend_dense_surface_coverage(
 ) {
     const profiling::Zone timing("Fit dense probe grids to visible surfaces");
 
+    // Without floors or automatic grids nothing grows.
     if (floors.empty() || std::ranges::none_of(grids, &DenseSurfaceGrid::automatic)) {
         return {};
     }
@@ -208,7 +236,9 @@ DenseSurfaceGrowth extend_dense_surface_coverage(
     const auto receivers = edge_receivers(points, grids);
     DenseSurfaceGrowth growth;
 
+    // Pad each grid that has receivers.
     for (std::size_t i = 0; i < grids.size(); ++i) {
+        // One receiver is not enough.
         if (receivers[i].size() < 2) {
             continue;
         }
@@ -216,8 +246,10 @@ DenseSurfaceGrowth extend_dense_surface_coverage(
         auto& grid = grids[i].grid;
         const auto faces = best_padding(grid, receivers[i], maximum_probes);
 
+        // Pad the grid when a set helps.
         if (faces) {
             const auto previous = grid.probe_count();
+
             grid = padded_grid(grid, faces);
             ++growth.grids;
             growth.probes += grid.probe_count() - previous;

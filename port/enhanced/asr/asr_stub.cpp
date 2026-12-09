@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Builds without Arm ASR (OPENRAC_ARM_ASR off) upscale with FSR 3.1 alone.
+
 #include "enhanced/asr/asr_context.h"
 
 namespace openrac::enhanced::asr_detail {

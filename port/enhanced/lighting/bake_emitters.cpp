@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Finite emitter sampling and complementary emission hits for probe transport.
+
 #include <map>
 #include <stdexcept>
 
@@ -16,26 +17,32 @@ constexpr double kNearbyFraction = .75;
 
 std::array<int, 3> emitter_cell(Float3 position) {
     std::array<int, 3> key{};
+
+    // The cell per axis.
     for (unsigned axis = 0; axis < 3; ++axis) {
         key[axis] = static_cast<int>(
             std::clamp(std::floor(double(position[axis]) / kEmitterCellSize), -1e9, 1e9)
         );
     }
+
     return key;
 }
 
 double emitter_weight(const Scene& scene, std::size_t index) {
     const double previous = index == 0 ? 0 : scene.emitters[index - 1].cumulative;
+
     return scene.emitters[index].cumulative - previous;
 }
 
 std::size_t pick_global(const Scene& scene, double choice) {
     const auto end = scene.emitters.end();
+
     const auto found = std::upper_bound(
         scene.emitters.begin(), end, choice, [](double value, const Scene::Emitter& emitter) {
             return value < emitter.cumulative;
         }
     );
+
     return static_cast<std::size_t>((found == end ? end - 1 : found) - scene.emitters.begin());
 }
 
@@ -89,6 +96,7 @@ EmissionSample sample_rectangle(
     }
 
     const double weight = cosine * selected.emitter.area / (squared * selected.probability);
+
     return {direction, mul(light.radiance, static_cast<float>(weight)), 1 / weight};
 }
 
@@ -143,10 +151,14 @@ EmissionSample sample_area_emitter(
     const float squared = dot(delta, delta);
     const float distance = std::sqrt(squared);
 
+    // Too close to the light gives nothing.
     if (distance <= 4 * bias) {
         return {};
     }
+
     const bool covered = material_opacity(scene.input, triangle, u, v) >= triangle.alpha_cutoff;
+
+    // Cut-out texels give nothing.
     if (triangle.emission_uses_cutout && !covered) {
         return {};
     }
@@ -210,6 +222,7 @@ double area_pdf(const Scene& scene, const Scene::Emitter& emitter) {
     const auto index = static_cast<std::size_t>(&emitter - scene.emitters.data());
     // The first entry has no preceding cumulative weight.
     const double previous = index == 0 ? 0 : scene.emitters[index - 1].cumulative;
+
     return (emitter.cumulative - previous) / (scene.emission_weight * emitter.area);
 }
 
@@ -260,6 +273,7 @@ Float3 mesh_emission(
                   / emitter->area
             : area_pdf(scene, *emitter);
     const double pdf = density * static_cast<double>(hit.ray.tfar) * hit.ray.tfar / cosine;
+
     const float weight =
         emission_mis_weight(direction_pdf, pdf) * surface_emission_scale(triangle, settings);
     return mul(
@@ -296,6 +310,7 @@ Float3 rectangle_emission(const Scene::Rectangle& light, const RTCRay& ray, doub
     }
 
     const double pdf = light.area_pdf * static_cast<double>(distance) * distance / cosine;
+
     return mul(light.radiance, emission_mis_weight(direction_pdf, pdf));
 }
 
@@ -332,18 +347,22 @@ Float3 rectangle_segment_emission(const Scene& scene, const RTCRay& ray, double 
 
     std::array<std::uint64_t, kMaximumTrackedRectangles / kWordBits> seen;
     const auto words = (scene.rectangles.size() + kWordBits - 1) / kWordBits;
+
     std::fill_n(seen.begin(), words, 0);
     std::array<RectangleCrossing, kMaximumCrossings> crossings;
     RectangleQuery query{};
+
     rtcInitRayQueryContext(&query);
     query.ray = ray;
     query.direction_pdf = direction_pdf;
     query.seen = std::span(seen).first(words);
     query.crossings = crossings;
     RTCIntersectArguments arguments;
+
     rtcInitIntersectArguments(&arguments);
     arguments.context = &query;
     RTCRayHit candidate{};
+
     candidate.ray = ray;
     candidate.hit.geomID = RTC_INVALID_GEOMETRY_ID;
     rtcIntersect1(scene.rectangle_handle, &candidate, &arguments);
@@ -354,6 +373,7 @@ Float3 rectangle_segment_emission(const Scene& scene, const RTCRay& ray, double 
     }
 
     auto accepted = std::span(crossings).first(query.count);
+
     // BVH build order must not change floating-point accumulation between worker budgets.
     std::sort(accepted.begin(), accepted.end(), [](const auto& a, const auto& b) {
         return a.source < b.source;
@@ -371,42 +391,61 @@ Float3 rectangle_segment_emission(const Scene& scene, const RTCRay& ray, double 
 
 void Scene::prepare_emitter_cells() {
     std::map<std::array<int, 3>, std::vector<EmitterCell::Entry>> cells;
+
+    // Bin each mesh emitter.
     for (std::size_t index = 0; index < emitters.size(); ++index) {
         const auto& emitter = emitters[index];
+
+        // Mesh emitters come first.
         if (emitter.triangle >= input.triangles.size()) {
             break;
         }
+
         const auto& [a, b, c] = input.triangles[emitter.triangle].vertices;
         const auto center = add(add(mul(a, 1.f / 3), mul(b, 1.f / 3)), mul(c, 1.f / 3));
         auto& entries = cells[emitter_cell(center)];
         const double previous = entries.empty() ? 0 : entries.back().cumulative;
+
         entries.push_back({index, previous + emitter_weight(*this, index)});
         mesh_emission_weight = emitter.cumulative;
         cell_by_mesh_emitter.push_back(0);
     }
+
+    // Record each cell.
     for (auto& [key, entries] : cells) {
+        // Each entry.
         for (const auto& entry : entries) {
             cell_by_mesh_emitter[entry.emitter] = emitter_cells.size();
         }
+
         Float3 center;
+
+        // The cell's centre per axis.
         for (unsigned axis = 0; axis < 3; ++axis) {
             center[axis] = (static_cast<float>(key[axis]) + .5f) * kEmitterCellSize;
         }
+
         emitter_cells.push_back({key, center, std::move(entries)});
     }
 }
 
 ProbeLightDistribution::ProbeLightDistribution(const Scene& scene, Float3 origin) : m_scene(scene) {
+    // Without cells there is no local distribution.
     if (scene.emitter_cells.empty()) {
         return;
     }
+
     const auto home = emitter_cell(origin);
     double cumulative = 0;
+
     // Lexicographic search order also keeps the local cell indices sorted for PDF lookup.
     for (int x = -1; x <= 1; ++x) {
+        // Each nearby cell on Y.
         for (int y = -1; y <= 1; ++y) {
+            // On Z.
             for (int z = -1; z <= 1; ++z) {
                 const std::array key{home[0] + x, home[1] + y, home[2] + z};
+
                 const auto cell = std::lower_bound(
                     scene.emitter_cells.begin(),
                     scene.emitter_cells.end(),
@@ -415,11 +454,15 @@ ProbeLightDistribution::ProbeLightDistribution(const Scene& scene, Float3 origin
                         return candidate.key < value;
                     }
                 );
+
+                // Missing cells, other keys and dark cells are skipped.
                 if (cell == scene.emitter_cells.end() || cell->key != key
                     || cell->entries.back().cumulative <= 0) {
                     continue;
                 }
+
                 const auto delta = add(cell->center, mul(origin, -1));
+
                 // Half a cell of softening avoids an abrupt preference at the cell center.
                 const double distance_squared = double(delta[0]) * delta[0]
                                                 + double(delta[1]) * delta[1]
@@ -437,26 +480,37 @@ ProbeLightDistribution::ProbeLightDistribution(const Scene& scene, Float3 origin
 
 std::size_t ProbeLightDistribution::pick(double choice) const {
     const double mesh = m_scene.mesh_emission_weight;
+
+    // Global picks use the global table.
     if (!local() || choice >= mesh) {
         return pick_global(m_scene, choice);
     }
+
     const double local_weight = kNearbyFraction * mesh;
+
+    // Picks past the local share use the global table.
     if (choice >= local_weight) {
         return pick_global(m_scene, (choice - local_weight) / (1 - kNearbyFraction));
     }
+
     const auto cells = std::span(m_cells).first(m_size);
     const double local_choice = choice / local_weight * cells.back().cumulative;
+
     auto cell = std::upper_bound(
         cells.begin(), cells.end(), local_choice, [](double value, const Cell& candidate) {
             return value < candidate.cumulative;
         }
     );
+
+    // Clamp to the last cell.
     if (cell == cells.end()) {
         --cell;
     }
+
     const double previous = cell == cells.begin() ? 0 : (cell - 1)->cumulative;
     const double within = (local_choice - previous) / cell->scale;
     const auto& entries = m_scene.emitter_cells[cell->index].entries;
+
     const auto found = std::upper_bound(
         entries.begin(),
         entries.end(),
@@ -465,17 +519,22 @@ std::size_t ProbeLightDistribution::pick(double choice) const {
             return value < entry.cumulative;
         }
     );
+
     return (found == entries.end() ? entries.back() : *found).emitter;
 }
 
 double ProbeLightDistribution::probability(std::size_t emitter) const {
     const double power = emitter_weight(m_scene, emitter);
     const double global = power / m_scene.emission_weight;
+
+    // Without a local cell, the global chance.
     if (!local() || emitter >= m_scene.cell_by_mesh_emitter.size()) {
         return global;
     }
+
     const auto cells = std::span(m_cells).first(m_size);
     const auto index = m_scene.cell_by_mesh_emitter[emitter];
+
     const auto cell = std::lower_bound(
         cells.begin(), cells.end(), index, [](const Cell& candidate, std::size_t value) {
             return candidate.index < value;
@@ -507,6 +566,7 @@ EmissionSample sample_emitter(
     const double choice = random.next() * scene.emission_weight;
     const auto index = distribution ? distribution->pick(choice) : pick_global(scene, choice);
     const auto* it = &scene.emitters[index];
+
     const double probability = distribution ? distribution->probability(index)
                                             : emitter_weight(scene, index) / scene.emission_weight;
     const SelectedEmitter selected{*it, probability};
@@ -522,9 +582,11 @@ EmissionSample sample_emitter(
     }
 
     auto sample = sample_area_emitter(scene, selected, origin, bias, random);
+
     const float scale =
         surface_emission_scale(scene.input.triangles[selected.emitter.triangle], settings);
     sample.radiance_weight = mul(sample.radiance_weight, scale);
+
     return sample;
 }
 
@@ -543,6 +605,7 @@ void Scene::prepare_rectangles() {
         const auto& light = input.area_emitters[emitter.triangle - first];
         const auto normal = cross(light.axis_u, light.axis_v);
         const float squared = dot(normal, normal);
+
         rectangles.push_back(
             {light.position,
              emitter.normal,
@@ -565,6 +628,7 @@ void Scene::rectangle_bounds(const RTCBoundsFunctionArguments* args) {
     const auto upper = add(light.position, light.half_extent);
     const float infinity = std::numeric_limits<float>::infinity();
     auto& bounds = *args->bounds_o;
+
     bounds.lower_x = std::nextafter(lower[0], -infinity);
     bounds.lower_y = std::nextafter(lower[1], -infinity);
     bounds.lower_z = std::nextafter(lower[2], -infinity);
@@ -658,6 +722,7 @@ float emission_mis_weight(double sampled_pdf, double competing_pdf) {
     const double scale = std::max(sampled_pdf, competing_pdf);
     const double sampled = sampled_pdf / scale;
     const double competing = competing_pdf / scale;
+
     return static_cast<float>(sampled * sampled / (sampled * sampled + competing * competing));
 }
 
@@ -677,6 +742,7 @@ Float3 segment_emission(
     const ProbeLightDistribution* distribution
 ) {
     const auto mesh = mesh_emission(scene, settings, hit, direction_pdf, distribution);
+
     return add(mesh, rectangle_segment_emission(scene, hit.ray, direction_pdf));
 }
 

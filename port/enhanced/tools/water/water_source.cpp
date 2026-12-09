@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // water_source.h's profile-driven decoder, producing the same generic request as native numerical inputs.
+
 #include "enhanced/tools/water/water_source.h"
 
 #include <iomanip>
@@ -19,6 +20,7 @@ namespace {
 // Identifies current source semantics; old Python fingerprints intentionally require regeneration.
 std::string fingerprint(const std::filesystem::path& level, const json::Value& config) {
     assets::disc::Sha256 hash;
+
     hash.update("native-water-sources-v1");
     hash.update(bake_json::json_text(config));
     bake_json::hash_file(hash, level / "bake-inputs/overlay.bin");
@@ -77,6 +79,7 @@ std::vector<Surface> surfaces(const source::Image& image, const json::Value& tab
         // The operation name selects only one of the implemented declarative formats.
         if (table["kind"].string() == "masked_tiles") {
             auto bodies = source::tiles(image, table);
+
             result.insert(
                 result.end(),
                 std::make_move_iterator(bodies.begin()),
@@ -131,6 +134,7 @@ json::Value request(
     const auto boundaries =
         bake_json::object_value(bake_json::optional_object(level / "water-boundaries.json"));
     std::ostringstream output;
+
     output << std::setprecision(17) << "{\"version\":1,\"collision\":"
            << coordinator_string((level / "collision.glb").string())
            << ",\"fingerprint\":" << coordinator_string(fingerprint(level, config))
@@ -165,6 +169,7 @@ Result<json::Value> decode_sources(const std::filesystem::path& level) {
         const profiling::Zone timing("Decode water source tables");
         const auto profile = bake_json::document(level / "probe-bake.json");
         const auto& config = profile["water_sources"];
+
         source::keys(config, {"version", "format", "image_bytes", "pool_spacing", "tables"});
 
         // Only implemented source container semantics may enter the generic decoder.
@@ -174,6 +179,7 @@ Result<json::Value> decode_sources(const std::filesystem::path& level) {
 
         const auto size = source::integer(config["image_bytes"], 64ull * 1024 * 1024);
         const auto image = source::load_image(level / "bake-inputs/overlay.bin", size);
+
         return request(level, config, surfaces(image, config["tables"]));
     } catch (const std::exception& error) {
         return unexpected(Error{error.what()});

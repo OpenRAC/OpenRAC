@@ -18,18 +18,21 @@ constexpr float kGlobalLossFraction = .001f;
 
 // A candidate merge and its receiver union.
 struct Pair {
+    // The two captures.
     unsigned a = 0, b = 0;
-    float overlap = 0;
-    std::vector<unsigned> targets;
-    bool close = false;
-    float distance_squared = 0;
+    float overlap = 0;              // Share of receivers they both reach.
+    std::vector<unsigned> targets;  // Receivers either reaches.
+    bool close = false;             // True when closer than the minimum spacing.
+    float distance_squared = 0;     // Squared distance between them.
 };
 
 // A tested replacement capture and its retained receiver set.
 struct Replacement {
+    // Floor it stands over, and positions tried.
     unsigned floor = ~0u, trials = 0;
-    EnvironmentProbe probe;
-    std::vector<unsigned> supported;
+    EnvironmentProbe probe;           // The capture.
+    std::vector<unsigned> supported;  // Receivers it reaches.
+    // Area left uncovered, the new loss, and the distance score; lower is better for each.
     float missed_area = 0, new_loss = 0, quality = 0;
 };
 
@@ -44,9 +47,10 @@ struct ReplacementSearch {
 
 // A tentative lighting-space union, rolled back when coverage cannot be retained.
 struct RoomJoin {
+    // Room merged into, and the room merged.
     unsigned destination = 0, source = 0;
-    std::size_t previous_size = 0;
-    std::vector<unsigned> moved;
+    std::size_t previous_size = 0;  // Size of the destination before the join.
+    std::vector<unsigned> moved;    // Floors moved.
 };
 
 // Returns one receiver's represented floor area.

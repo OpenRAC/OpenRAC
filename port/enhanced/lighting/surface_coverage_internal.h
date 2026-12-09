@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Private two-sided coverage queries; the immutable BVHs outlive every seed flood in one request.
+
 #pragma once
 #include <optional>
 

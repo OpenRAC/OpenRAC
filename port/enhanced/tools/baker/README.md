@@ -14,6 +14,53 @@ and replaces stale data only after a successful bake. `--dry-run` lists validate
 override transport or encoding. Source inputs are retained by level export. Missing inputs or a
 required water profile need a fresh export.
 
+It is not the lighting code it drives ([lighting/](../../lighting/README.md)) and runs no part
+of the game.
+
+## Interface
+
+- `batch.h`: The offline tool's prepared-level batch and verification result.
+- `batch_command.h`: The shared per-level batch entry point for standalone and coordinated native
+  baking.
+- `probe_device.h`: Headless HDR format detection for the local bake device, without a rendering
+  context.
+- `probe_rounding.h`: Shared runtime arithmetic guard for cached and newly written probe
+  verification.
+
+The headers of [pipeline/](pipeline/README.md), [sources/](sources/README.md),
+[planning/](planning/README.md) and [output/](output/README.md) are listed in their READMEs, and
+[Source layout](#source-layout) says what each directory does.
+
+## Depends on
+
+`enhanced/lighting` (the bake), `enhanced/tools/water`, `scene`, `assets`, `materials`,
+`platform` and `common`. It is the program `openrac-enhanced-baker`
+(`port/cmake/EnhancedBaker.cmake`), built with `OPENRAC_PROBE_BAKER`; Embree 4 is the
+third-party library it needs.
+
+## State and threads
+
+See [Threads and memory](#threads-and-memory): one worker pool serves every admitted level, and
+each level's controller owns its scene and outputs.
+
+## Errors
+
+See [Assets, verification and failure recovery](#assets-verification-and-failure-recovery): a failed
+level keeps its logs and the installed bake, and the program exits nonzero.
+
+## Configuration
+
+The command-line options above and each level's `probe-bake.json`
+([lighting/README.md](../../lighting/README.md#level-settings)).
+
+## Tests
+
+See [Verification](#verification).
+
+## Further reading
+
+[Probe GI](../../docs/RAC1_PROBE_GI.md) and [water](../../docs/water.md).
+
 ## Whole-game lighting review
 
 Use this workflow for RAC1 and RAC2. The current baker owns automatic probe placement; review

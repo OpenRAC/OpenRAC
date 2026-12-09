@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
+// The hero's wetness (wetness.h): the session settings, the wet mesh data, and the pass that wets
+// and dries it.
+
 #include "enhanced/renderer/wetness.h"
 
 #include <algorithm>
@@ -36,6 +40,7 @@ WetnessMaterialSettings material;
 
 WetnessMaterialSettings wetness_material_settings() {
     const std::lock_guard lock(material_mutex);
+
     return material;
 }
 
@@ -44,6 +49,7 @@ void set_wetness_material_settings(WetnessMaterialSettings settings) {
         return std::isfinite(value) ? std::clamp(value, low, high) : fallback;
     };
     const WetnessMaterialSettings defaults;
+
     settings.diffuse_scale = bounded(settings.diffuse_scale, 0, 1, defaults.diffuse_scale);
     settings.specular_strength =
         bounded(settings.specular_strength, 0, 4, defaults.specular_strength);
@@ -51,6 +57,7 @@ void set_wetness_material_settings(WetnessMaterialSettings settings) {
     settings.wet_roughness = bounded(settings.wet_roughness, .08f, 1, defaults.wet_roughness);
     settings.reflectivity = bounded(settings.reflectivity, 0, .16f, defaults.reflectivity);
     const std::lock_guard lock(material_mutex);
+
     material = settings;
 }
 
@@ -68,31 +75,46 @@ HeroWetness::~HeroWetness() {
 
 void HeroWetness::load(const scene::LevelData& level) {
     release();
+
+    // Wetness is only on the Vulkan renderer with enhanced rendering.
     if (!gl::is_vulkan() || !gl::enhanced_rendering_available()) {
         return;
     }
+
     std::vector<Vertex> data(1);
     const auto found = level.moby_classes.find(0);
+
+    // The hero is moby class 0 with its own model.
     if (found != level.moby_classes.end() && !found->second.second
         && found->second.first < level.models.size()) {
         m_model = found->second.first;
         unsigned first = ~0u, last = 0;
+
+        // Find the vertex range the hero's model uses.
         for (const auto& primitive : level.models[m_model].primitives) {
+            // Each index of the primitive.
             for (unsigned n = 0; n < primitive.index_count; ++n) {
                 auto index = level.indices.at(primitive.first_index + n);
+
                 first = std::min(first, index);
                 last = std::max(last, index);
             }
         }
+
+        // The range must be in the vertex list and under 131072 vertices.
         if (first != ~0u && last < level.vertices.size() && last - first < 131072) {
             m_first = first;
             m_count = last - first + 1;
             data.resize(m_count);
+
+            // Copy the hero's vertices into the wetness buffer.
             for (const auto& primitive : level.models[m_model].primitives) {
+                // Each index of the primitive.
                 for (unsigned n = 0; n < primitive.index_count; ++n) {
                     unsigned index = level.indices[primitive.first_index + n];
                     const auto& v = level.vertices[index];
                     auto& out = data[index - first];
+
                     std::copy_n(v.position, 3, out.position.begin());
                     out.position[3] = 1;
                     std::copy_n(v.joints, 4, out.joints.begin());
@@ -101,6 +123,7 @@ void HeroWetness::load(const scene::LevelData& level) {
             }
         }
     }
+
     glGenBuffers(1, &m_vertices);
     glBindBuffer(GL_SHADER_STORAGE_BUFFER, m_vertices);
     glBufferData(
@@ -110,6 +133,7 @@ void HeroWetness::load(const scene::LevelData& level) {
         GL_STATIC_DRAW
     );
     std::vector<float> zero(data.size());
+
     glGenBuffers(1, &m_state);
     glBindBuffer(GL_SHADER_STORAGE_BUFFER, m_state);
     glBufferData(
@@ -122,6 +146,7 @@ void HeroWetness::load(const scene::LevelData& level) {
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, m_dummy);
     std::array<float, 4> empty{};
+
     glTexImage2D(
         GL_TEXTURE_2D, 0, renderer::world::gl::GL_RGBA32F, 1, 1, 0, GL_RGBA, GL_FLOAT, empty.data()
     );
@@ -129,6 +154,8 @@ void HeroWetness::load(const scene::LevelData& level) {
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
     const auto source = recipe_sources::wetness();
     std::string error;
+
+    // A failed build leaves the hero dry.
     if (!m_update.build_compute("Ratchet surface wetness", source, error)) {
         log::warn("Ratchet wetness unavailable: {}", error);
     }
@@ -137,21 +164,28 @@ void HeroWetness::load(const scene::LevelData& level) {
 void HeroWetness::prepare(
     const renderer::FrameInput& input, unsigned palette, const std::optional<scene::Instance>& hero
 ) {
+    // Without enhanced water the hero dries and starts afresh.
     if (!input.enhanced_water) {
         m_active = false;
         m_reset = true;
         return;
     }
+
+    // Wetness needs the hero's model with a palette and a built pass.
     if (!hero || hero->model != m_model || hero->palette < 0 || !palette || !m_count
         || !m_update.id()) {
         m_active = false;
         return;
     }
+
     m_active = true;
     m_palette = hero->palette;
+
+    // One update per frame, unless reset or the hero changed.
     if (m_frame == input.frame && !m_reset && m_identity == hero->temporal_id) {
         return;
     }
+
     const bool reset =
         m_reset || m_frame == ~0ull || input.frame < m_frame || m_identity != hero->temporal_id;
     const float dt =
@@ -159,6 +193,7 @@ void HeroWetness::prepare(
             ? 0.f
             : float(double(std::min<std::uint64_t>(input.frame - m_frame, 3600)) / input.tick_rate);
     const stats::Scope timing("Ratchet wetness", stats::kGpu);
+
     m_update.use();
     glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 0, m_vertices);
     glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 1, m_state);
@@ -170,11 +205,13 @@ void HeroWetness::prepare(
     glActiveTexture(GL_TEXTURE0 + 14);
     glBindTexture(GL_TEXTURE_2D, m_dummy);
     const std::uint64_t vertex_bytes = std::uint64_t{m_count} * sizeof(Vertex);
+
     std::vector<WaterBufferUse> uses{
         {m_vertices, vertex_bytes, renderer::graph::Access::Read},
         {m_state, std::uint64_t{m_count} * sizeof(float), renderer::graph::Access::ReadWrite}
     };
     const bool water = bind_water_contact(m_update, uses);
+
     glUniform1i(m_update.uniform("contact_enabled"), water ? 1 : 0);
     glUniform1i(m_update.uniform("water_coast_map"), 12);
     glUniform1i(m_update.uniform("water_wave_map"), 14);
@@ -190,9 +227,12 @@ void HeroWetness::prepare(
     const auto recorded = water_compute_pass("Ratchet wetness", uses, [&] {
         glDispatchCompute((m_count + 63) / 64, 1, 1);
     });
+
+    // A failed recording is an error.
     if (!recorded) {
         throw std::runtime_error(recorded.error().message);
     }
+
     glActiveTexture(GL_TEXTURE0);
     m_frame = input.frame;
     m_identity = hero->temporal_id;
@@ -212,6 +252,8 @@ void HeroWetness::bind(
     glUniform1i(shader.uniform("hero_wetness_palette"), m_palette);
     glUniform1i(shader.uniform("hero_wetness_debug"), debug.load() ? 1 : 0);
     bind_material(shader, settings);
+
+    // The state buffer is bound when it exists.
     if (m_state) {
         glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 9, m_state);
     }
@@ -236,15 +278,22 @@ void HeroWetness::bind_material(
 
 void HeroWetness::release() {
     m_update.release();
+
+    // Release the vertices.
     if (m_vertices) {
         glDeleteBuffers(1, &m_vertices);
     }
+
+    // Release the state.
     if (m_state) {
         glDeleteBuffers(1, &m_state);
     }
+
+    // Release the stand-in texture.
     if (m_dummy) {
         glDeleteTextures(1, &m_dummy);
     }
+
     m_vertices = m_state = m_dummy = m_first = m_count = 0;
     m_model = ~0u;
     m_palette = -1;

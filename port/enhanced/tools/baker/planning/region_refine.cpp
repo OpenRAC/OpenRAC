@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Deterministic adjacent-core reshaping with incremental blend-contributor scores.
+
 #include <algorithm>
 #include <tuple>
 #include <unordered_map>
@@ -32,6 +33,7 @@ std::vector<Box> subtract_box(Box box, const Box& cut) {
         // The lower slab remains outside the bridge.
         if (box[axis] < inside[axis]) {
             auto part = box;
+
             part[axis + 3] = inside[axis];
             result.push_back(part);
             box[axis] = inside[axis];
@@ -40,6 +42,7 @@ std::vector<Box> subtract_box(Box box, const Box& cut) {
         // The upper slab remains outside the bridge.
         if (box[axis + 3] > inside[axis + 3]) {
             auto part = box;
+
             part[axis] = inside[axis + 3];
             result.push_back(part);
             box[axis + 3] = inside[axis + 3];
@@ -124,6 +127,7 @@ std::vector<Box> bridge(const Box& first, const Box& second, unsigned axis) {
     // Retain both sources outside the shared footprint.
     for (const auto& source : {first, second}) {
         const auto remainder = subtract_box(source, joined);
+
         parts.insert(parts.end(), remainder.begin(), remainder.end());
     }
 
@@ -137,8 +141,10 @@ public:
     Refiner(const std::vector<Box>& boxes, unsigned budget, std::span<const Box> fixed)
         : m_budget(budget) {
         std::vector<Box> all = boxes;
+
         all.insert(all.end(), fixed.begin(), fixed.end());
         const auto counts = contributor_counts(all);
+
         m_counts.reserve(counts.size());
         m_counts.insert(counts.begin(), counts.end());
 
@@ -174,6 +180,7 @@ public:
         }
 
         std::vector<Box> result;
+
         result.reserve(m_active.size());
 
         // Restore blend aprons after choosing full-strength core shapes.

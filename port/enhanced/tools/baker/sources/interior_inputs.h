@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Owned collision and authored transition inputs shared by native preparation stages.
+
 #pragma once
 
 #include <filesystem>
@@ -28,6 +29,8 @@ struct InteriorInput {
         transitions;  // Authored lighting boundaries in source order.
 };
 
+// Returns the edited copy of bake input `original` in `overrides` when there is one, else
+// `original`.
 std::filesystem::path bake_input(
     const std::filesystem::path& original, const std::filesystem::path& overrides
 );

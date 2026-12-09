@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Scene validation, Embree ownership and cutout filtering for offline bakes.
+
 #include "enhanced/lighting/bake_scene.h"
 
 #include <bit>
@@ -76,12 +77,15 @@ EmissionAverageKey emission_average_key(
 
 // Native callers must satisfy the same local emission bounds as authored profiles.
 void validate_emission_regions(const BakeSettings& settings) {
+    // Check each region.
     for (const auto& region : settings.surface_emission_regions) {
         // Nonfinite bounds or gain would poison transport estimates and fingerprints.
         if (!finite(region.minimum) || !finite(region.maximum) || !std::isfinite(region.scale)
             || region.scale < 0) {
             throw std::runtime_error("invalid surface emission region");
         }
+
+        // Check each axis.
         for (unsigned axis = 0; axis < 3; ++axis) {
             // Empty or planar boxes are allowed, but inverted bounds are not.
             if (region.minimum[axis] > region.maximum[axis]) {
@@ -94,6 +98,7 @@ void validate_emission_regions(const BakeSettings& settings) {
 // Reject settings that could create invalid rays or unbounded allocation requests.
 void validate_settings(const BakeSettings& settings, std::size_t triangle_count) {
     validate_emission_regions(settings);
+
     // Overrides must form a finite ray even when supplied directly by native callers.
     if (settings.sunlight_direction) {
         unit(*settings.sunlight_direction);
@@ -169,10 +174,12 @@ void validate_triangle(
         throw std::runtime_error("invalid bake diffuse scale");
     }
 
+    // Contrast is from 1 to 4.
     if (!std::isfinite(triangle.emission_contrast) || triangle.emission_contrast < 1
         || triangle.emission_contrast > 4) {
         throw std::runtime_error("invalid bake emission contrast");
     }
+
     validate_colour(triangle.diffuse, true);
     validate_colour(triangle.emission, false);
 
@@ -230,27 +237,39 @@ std::vector<EmissionIntegral> integrate_mesh_emission(
     std::map<EmissionAverageKey, std::size_t> unique;
     std::vector<EmissionIntegralRequest> jobs;
     std::vector<std::size_t> slots;
+
     slots.reserve(requests.size());
+
+    // Collect the unique requests.
     for (const auto request : requests) {
         const auto key =
             emission_average_key(scene.triangles[request.triangle], request.known_opaque, true);
         const auto [entry, inserted] = unique.try_emplace(key, jobs.size());
+
+        // New keys add a job.
         if (inserted) {
             jobs.push_back(request);
         }
+
         slots.push_back(entry->second);
     }
+
     std::vector<EmissionIntegral> integrals(jobs.size());
+
     parallel_bake_indices(jobs.size(), {}, [&](std::size_t index) {
         const auto job = jobs[index];
         integrals[index] =
             integrate_bake_emission(scene, scene.triangles[job.triangle], job.known_opaque);
     });
     std::vector<EmissionIntegral> results;
+
     results.reserve(requests.size());
+
+    // Copy each result in request order.
     for (const auto slot : slots) {
         results.push_back(integrals[slot]);
     }
+
     return results;
 }
 
@@ -298,11 +317,16 @@ void Scene::collect_triangles(const SceneOptions& options) {
     std::vector<TextureAlpha> texture_alpha;
     EmissionAverages new_averages;
     EmissionAverages* shared_averages = nullptr;
+
+    // A shared cache prepares averages.
     if (options.emission_cache && options.prepare_emission_averages) {
         auto& cache = *options.emission_cache->m_impl;
+
+        // The cache must belong to this scene.
         if (&cache.scene != &input) {
             throw std::runtime_error("emission cache belongs to another bake scene");
         }
+
         shared_averages = &cache.by_rounding[std::fegetround()];
     }
 
@@ -329,6 +353,7 @@ void Scene::collect_triangles(const SceneOptions& options) {
     // Keep source order stable for emitter selection and material lookup.
     for (std::size_t i = 0; i < input.triangles.size(); ++i) {
         const auto& triangle = input.triangles[i];
+
         // The half-alpha margin keeps bilinear rounding away from the cutoff.
         const bool opaque =
             triangle.texture < 0
@@ -363,25 +388,36 @@ void Scene::collect_triangles(const SceneOptions& options) {
 
             // Degenerate triangles have no emitting area or usable normal.
             if (twice_area > 1e-12f) {
+                // Opaque averaged emitters share averages.
                 if (options.prepare_emission_averages && !transparent && !triangle.mesh_emission
                     && triangle.average_emission_for_bake) {
                     const auto key = emission_average_key(triangle, opaque);
                     const std::optional<Float3>* average = nullptr;
+
+                    // Look in the shared cache.
                     if (shared_averages) {
                         const auto found = shared_averages->find(key);
+
+                        // Reuse a cached average.
                         if (found != shared_averages->end()) {
                             average = &found->second;
                         }
                     }
+
+                    // Otherwise make a new one.
                     if (!average) {
                         const auto [entry, inserted] = new_averages.try_emplace(key);
                         average = &entry->second;
+
+                        // New keys add a job.
                         if (inserted) {
                             average_jobs.push_back({i, opaque, &entry->second});
                         }
                     }
+
                     average_targets.emplace_back(emitters.size(), average);
                 }
+
                 emission_weight += double(twice_area) * .5 * strength;
                 emitters.push_back(
                     {i, emission_weight, twice_area * .5f, mul(normal, 1 / twice_area)}
@@ -394,14 +430,20 @@ void Scene::collect_triangles(const SceneOptions& options) {
         const auto [index, opaque, average] = average_jobs[i];
         *average = average_bake_emission(input, input.triangles[index], opaque);
     });
+
+    // Store each average.
     for (const auto& [index, average] : average_targets) {
         emitters[index].average_emission = *average;
     }
+
     // Publish only completed work. A failed preparation cannot cache a partial result.
     if (shared_averages) {
         shared_averages->merge(new_averages);
     }
+
     const auto reused = average_targets.size() - average_jobs.size();
+
+    // Report reused averages.
     if (reused) {
         log::info(
             "triangle emission averages: {} computed, {} reused", average_jobs.size(), reused
@@ -447,6 +489,7 @@ void Scene::build_geometry(unsigned group) {
             }
 
             const auto first = static_cast<std::uint32_t>(i * 3);
+
             indices[i] = {first, first + 1, first + 2};
         }
 
@@ -504,6 +547,8 @@ Scene::Scene(
         handle = rtcNewScene(device);
         check_error();
         rtcSetSceneFlags(handle, RTC_SCENE_FLAG_ROBUST);
+
+        // High quality builds when asked.
         if (options.high_build_quality) {
             rtcSetSceneBuildQuality(handle, RTC_BUILD_QUALITY_HIGH);
         }
@@ -544,9 +589,11 @@ Scene::Scene(
             }
         }
 
+        // Prepare nearby mesh lights when asked.
         if (options.prepare_nearby_mesh_lights) {
             prepare_emitter_cells();
         }
+
         prepare_rectangles();
         build_rectangles();
         rtcCommitScene(handle);
@@ -598,10 +645,13 @@ void validate_bake_scene(const BakeScene& input, const BakeSettings& settings) {
     // Degenerate rectangles cannot define a finite area probability density.
     for (const auto& light : input.area_emitters) {
         const auto crossed = cross(light.axis_u, light.axis_v);
+
+        // Area emitters must be finite with a non-zero area.
         if (!finite(light.position) || !finite(light.axis_u) || !finite(light.axis_v)
             || dot(crossed, crossed) <= 0 || !std::isfinite(dot(crossed, crossed))) {
             throw std::runtime_error("invalid bake area emitter");
         }
+
         validate_colour(light.radiance, false);
     }
 

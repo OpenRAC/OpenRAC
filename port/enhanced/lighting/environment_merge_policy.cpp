@@ -14,7 +14,9 @@
 namespace openrac::lighting::bake_detail {
 
 bool similar_environment_capture_light(Float3 a, Float3 b, const EnvironmentBakeSettings& options) {
+    // Check each channel.
     for (unsigned axis = 0; axis < 3; ++axis) {
+        // It must be finite and not negative.
         if (!std::isfinite(a[axis]) || !std::isfinite(b[axis]) || a[axis] < 0 || b[axis] < 0) {
             return false;
         }
@@ -30,6 +32,7 @@ bool similar_environment_capture_light(Float3 a, Float3 b, const EnvironmentBake
         return false;
     }
 
+    // Two dark lights are similar.
     if (std::max(ya, yb) <= .002f) {
         return true;
     }
@@ -48,6 +51,7 @@ bool similar_environment_capture_light(Float3 a, Float3 b, const EnvironmentBake
         };
     };
     const auto d = add(lab(a, ya), mul(lab(b, yb), -1));
+
     return dot(d, d) <= options.merge_colour_distance * options.merge_colour_distance;
 }
 
@@ -56,6 +60,7 @@ bool environment_merge_loss_allowed(
     std::span<const unsigned> newly_lost,
     const EnvironmentMergeCoverage& coverage
 ) {
+    // Losses must stay under every limit.
     if (misses.size() > kGlobalMissLimit || newly_lost.size() > coverage.options.merge_max_misses
         || (!coverage.spacing_merge
             && area_sum(newly_lost, coverage.floors)
@@ -64,16 +69,20 @@ bool environment_merge_loss_allowed(
         return false;
     }
 
+    // Check each miss.
     for (unsigned i = 0; i < misses.size(); ++i) {
         const auto& a = coverage.receivers[misses[i]];
 
+        // Only floor-level misses are allowed.
         if (a.height != 0) {
             return false;
         }
 
+        // Against each earlier miss.
         for (unsigned j = 0; j < i; ++j) {
             const auto d = add(a.position, mul(coverage.receivers[misses[j]].position, -1));
 
+            // Two misses close together fail.
             if (std::abs(d[2]) <= 2 && d[0] * d[0] + d[1] * d[1] <= 6.25f) {
                 return false;
             }

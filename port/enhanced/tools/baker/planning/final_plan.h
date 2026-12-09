@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Native final plan assembly and resume identity.
+
 #pragma once
 
 #include <string>

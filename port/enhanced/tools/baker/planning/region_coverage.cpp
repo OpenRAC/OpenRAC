@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Native coverage flood post-processing: deterministic height rectangles and source-preserving merges.
+
 #include <algorithm>
 #include <cmath>
 #include <iomanip>
@@ -40,6 +41,7 @@ std::vector<Bounds> rectangles(const CoverageResult& result, const Settings& set
             // Every column must support the same ceiling band.
             for (int column = x; column < right; ++column) {
                 const auto found = remaining.find({column, top});
+
                 complete = complete && found != remaining.end() && found->second == heights;
             }
 
@@ -60,6 +62,7 @@ std::vector<Bounds> rectangles(const CoverageResult& result, const Settings& set
         }
 
         const auto& spacing = settings.spacing;
+
         Bounds box{
             std::max(settings.lower[0], x * spacing[0] * 2 - spacing[0]),
             std::max(settings.lower[1], y * spacing[1] * 2 - spacing[1]),
@@ -87,6 +90,7 @@ std::string diagnostic(
     double limit
 ) {
     std::ostringstream out;
+
     out << std::setprecision(17) << "{\"seed_region\":" << index
         << ",\"seed_bounds\":" << sequence_json(region.bounds)
         << ",\"indoor_samples\":" << result.indoor
@@ -117,6 +121,7 @@ std::vector<CoverageSeed> coverage_seeds(const State& state) {
     // Only original seed provenance may supply flood anchors.
     for (const auto& region : state.regions) {
         CoverageSeed seed;
+
         seed.bounds = region.bounds;
         // Authored-only reference planning has no combined transition-source list or floor anchors.
         seed.require_anchor = !state.settings.mobys || region.transitions.empty();
@@ -141,9 +146,11 @@ std::vector<CoverageSeed> coverage_seeds(const State& state) {
 // Combines source IDs when two coverage rectangles describe the same allocation.
 void unite_sources(Region& target, const Region& source) {
     std::set<unsigned> mobys(target.mobys.begin(), target.mobys.end());
+
     mobys.insert(source.mobys.begin(), source.mobys.end());
     target.mobys.assign(mobys.begin(), mobys.end());
     std::set<unsigned> transitions(target.transitions.begin(), target.transitions.end());
+
     transitions.insert(source.transitions.begin(), source.transitions.end());
     target.transitions.assign(transitions.begin(), transitions.end());
 }
@@ -182,6 +189,7 @@ std::vector<Region> coverage_pieces(
     for (unsigned index = 0; index < state.regions.size(); ++index) {
         const auto& region = state.regions[index];
         const auto& covered = results[index];
+
         const auto bounds =
             covered.indoor ? rectangles(covered, settings) : std::vector<Bounds>{region.bounds};
         state.coverage.push_back(diagnostic(
@@ -232,6 +240,7 @@ void expand_regions(State& state) {
     }
 
     auto pieces = coverage_pieces(state, settings, *results);
+
     state.regions = merge_regions(std::move(pieces), settings, true);
     std::sort(state.regions.begin(), state.regions.end(), [](const Region& a, const Region& b) {
         return a.bounds < b.bounds;

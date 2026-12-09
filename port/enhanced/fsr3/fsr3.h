@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Enhanced Vulkan temporal reconstruction with displayed object poses and a full-resolution HUD.
+
 #pragma once
 
 #include <functional>
@@ -28,16 +29,16 @@ struct Instance;
 namespace openrac::enhanced {
 // One frame's borrowed objects, valid through the renderer's synchronous render call.
 struct TemporalFrame {
-    renderer::FrameInput& input;      // World camera and resolve callbacks updated by begin().
-    renderer::RenderTarget& target;   // Replaced with the render-resolution world target.
-    renderer::FrameBuffer& display;   // Owned by the frontend, remains the final HUD target.
-    scene::LevelScene& scene;         // Uploaded level geometry, borrowed for velocity drawing.
-    renderer::TexturePool& textures;  // Original material alpha textures.
-    int level = -1;                   // A level change invalidates temporal history.
-    bool motion_blur = false;
-    float motion_blur_strength = 0.5f;
-    bool camera_motion_blur = false;  // Real-time cutscenes use the original FSR motion.
-    renderer::MotionBlurSettings blur_settings;
+    renderer::FrameInput& input;        // World camera and resolve callbacks updated by begin().
+    renderer::RenderTarget& target;     // Replaced with the render-resolution world target.
+    renderer::FrameBuffer& display;     // Owned by the frontend, remains the final HUD target.
+    scene::LevelScene& scene;           // Uploaded level geometry, borrowed for velocity drawing.
+    renderer::TexturePool& textures;    // Original material alpha textures.
+    int level = -1;                     // A level change invalidates temporal history.
+    bool motion_blur = false;           // True to blur motion.
+    float motion_blur_strength = 0.5f;  // Blur strength.
+    bool camera_motion_blur = false;    // Real-time cutscenes use the original FSR motion.
+    renderer::MotionBlurSettings blur_settings;  // Blur settings.
     // Optional graph-compatible colour processing after reconstruction/blur, before native HUD work.
     std::function<void()> finish_colour{};
 };

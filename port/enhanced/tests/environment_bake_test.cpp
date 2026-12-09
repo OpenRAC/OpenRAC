@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Captures consume the completed GI field and visible emission, with deterministic parallel output.
+
 #include <cfenv>
 #include <cmath>
 #include <numbers>
@@ -19,10 +20,12 @@ namespace {
 void test_influence_ceiling_coverage() {
     BakeScene scene;
     BakeTriangle roof;
+
     roof.vertices = {Float3{-20, -20, 18}, Float3{20, -20, 18}, Float3{0, 20, 18}};
     scene.triangles.push_back(roof);
     EnvironmentFloorSample floor;
     EnvironmentInfluence original;
+
     original.capture = 7;
     original.frame.pitch = {std::cos(.1f), std::sin(.1f)};
     original.minimum = {-2, -2, -1};
@@ -30,14 +33,19 @@ void test_influence_ceiling_coverage() {
     original.projection = EnvironmentProjection{};
     const auto contains = [](const EnvironmentInfluence& v, Float3 p, float margin = 0) {
         p = v.frame.to_local(p);
+
+        // Check each axis.
         for (unsigned k = 0; k < 3; ++k) {
+            // Outside the margin fails.
             if (p[k] < v.minimum[k] + margin || p[k] > v.maximum[k] - margin) {
                 return false;
             }
         }
+
         return true;
     };
     auto region = original;
+
     extend_environment_influence_coverage(scene, std::span(&floor, 1), {}, std::span(&region, 1));
     CHECK(contains(region, {0, 0, 18}));
     CHECK(region.capture == 7 && region.frame.pitch == original.frame.pitch);
@@ -52,8 +60,10 @@ void test_influence_ceiling_coverage() {
     CHECK(region.minimum == original.minimum && region.maximum == original.maximum);
     floor.underwater = false;
     auto upper = floor;
+
     upper.position = {0, 0, 12};
     std::array floors{floor, upper};
+
     region = original;
     extend_environment_influence_coverage(scene, floors, {}, std::span(&region, 1));
     CHECK(!contains(region, {0, 0, 13.25f}, .25f));
@@ -63,16 +73,23 @@ void test_influence_ceiling_coverage() {
 void test_collision_supported_capture_centres() {
     using namespace bake_detail;
     ProbeGrid grid;
+
     grid.origin = {-16, -16, -16};
     grid.spacing = {16, 16, 16};
     grid.dimensions = {3, 3, 3};
     auto volume = ProbeVolume::allocate(grid);
+
+    // Mark every probe valid.
     for (auto& probe : volume.probes) {
         probe.valid = true;
     }
+
+    // Set every moment far.
     for (auto& moments : volume.distance_moments) {
         moments = {100, 10000};
     }
+
+    // Run four variants.
     for (unsigned variant = 0; variant < 4; ++variant) {
         BakeScene render, collision;
         const auto quad = [](BakeScene& scene, Float3 a, Float3 b, Float3 c, Float3 d) {
@@ -83,42 +100,62 @@ void test_collision_supported_capture_centres() {
             scene.triangles.push_back(second);
         };
         quad(render, {-5, -3, 0}, {5, -3, 0}, {5, 3, 0}, {-5, 3, 0});
+
+        // Variant 1 adds a low render ceiling.
         if (variant == 1) {
             quad(render, {-5, -3, 4.7f}, {5, -3, 4.7f}, {5, 3, 4.7f}, {-5, 3, 4.7f});
         }
+
+        // Variant 3 adds a collision ledge.
         if (variant == 3) {
             quad(collision, {-5, -3, 2}, {-.5f, -3, 2}, {-.5f, 3, 2}, {-5, 3, 2});
             quad(collision, {.5f, -3, 2}, {5, -3, 2}, {5, 3, 2}, {.5f, 3, 2});
         } else {
             quad(collision, {-5, -3, 2}, {5, -3, 2}, {5, 3, 2}, {-5, 3, 2});
         }
+
+        // Variant 2 adds a collision ceiling.
         if (variant == 2) {
             quad(collision, {-5, -3, 4.54f}, {5, -3, 4.54f}, {5, 3, 4.54f}, {-5, 3, 4.54f});
         }
+
         std::vector<EnvironmentFloorSample> samples(3);
+
+        // Set up each floor.
         for (unsigned a = 0; a < 3; ++a) {
             auto& floor = samples[a];
+
             floor.position = {float(a) * 2 - 2, 0, 2};
             floor.anchor = true;
             floor.island = 0;
             floor.island_clearance = a == 0 ? 8 : a == 1 ? 4 : 2;
             floor.lighting_labels = std::vector<unsigned>{0};
+
+            // Link the previous one.
             if (a) {
                 floor.neighbours.push_back(a - 1);
             }
+
+            // Link the next one.
             if (a + 1 < 3) {
                 floor.neighbours.push_back(a + 1);
             }
         }
+
         Scene visible(render), physical(collision);
         EnvironmentPlacementReport report;
+
         const auto map = environment_floor_map(
             visible, std::span(&volume, 1), samples, {}, {}, report, &physical
         );
         CHECK(!map.floors.empty());
+
+        // Every floor sits at height 2.
         for (const auto& floor : map.floors) {
             CHECK(std::abs(floor.position[2] - 2) < .001f);
         }
+
+        // Variant 2 has no capture candidates.
         if (variant == 2) {
             CHECK(std::none_of(map.floors.begin(), map.floors.end(), [](const auto& floor) {
                 return floor.capture_candidate;
@@ -130,16 +167,21 @@ void test_collision_supported_capture_centres() {
             CHECK(low.front().position[2] < 4.54f && low.front().position[2] > 4.4f);
             continue;
         }
+
         const auto captures = place_environment_probes(
             visible, std::span(&volume, 1), samples, {}, {}, &report, &physical
         );
         CHECK(!captures.empty() && report.uncovered.empty());
+
+        // The first two variants have one capture.
         if (variant < 2) {
             CHECK(captures.size() == 1);
             CHECK(std::abs(captures.front().position[0]) < .01f);
             CHECK(std::abs(captures.front().position[2] - (variant == 1 ? 4.6f : 5.f)) < .01f);
         } else {
             CHECK(report.unsupported_floors > 0);
+
+            // Captures stay off the centre.
             for (auto capture : captures) {
                 CHECK(std::abs(capture.position[0]) > .5f);
             }
@@ -153,33 +195,47 @@ void test_partially_covered_island_centre() {
     using namespace bake_detail;
     BakeScene geometry;
     BakeTriangle triangle;
+
     triangle.vertices = {Float3{-20, -20, 0}, Float3{40, -20, 0}, Float3{0, 40, 0}};
     geometry.triangles.push_back(triangle);
     Scene scene(geometry);
     ProbeGrid grid;
+
     grid.origin = {-16, -16, -16};
     grid.spacing = {32, 32, 32};
     grid.dimensions = {2, 2, 2};
     auto volume = ProbeVolume::allocate(grid);
+
+    // Mark every probe valid.
     for (auto& probe : volume.probes) {
         probe.valid = true;
     }
+
     std::vector<EnvironmentFloorSample> samples(16);
+
+    // Set up each sample.
     for (unsigned i = 0; i < samples.size(); ++i) {
         auto& sample = samples[i];
+
         sample.position = {float(i) - 4, 0, 0};
         sample.anchor = true;
         sample.island = i < 7 ? 0 : 1;
         sample.island_clearance = 3;
         sample.lighting_labels = std::vector<unsigned>{0};
+
+        // Link the previous one.
         if (i) {
             sample.neighbours.push_back(i - 1);
         }
+
+        // Link the next one.
         if (i + 1 < samples.size()) {
             sample.neighbours.push_back(i + 1);
         }
     }
+
     EnvironmentPlacementReport report;
+
     const auto captures =
         place_environment_probes(scene, std::span(&volume, 1), samples, {}, {}, &report);
     CHECK(captures.size() == 1 && report.uncovered.empty());
@@ -191,32 +247,43 @@ void test_local_receiver_assignment() {
     using namespace bake_detail;
     std::vector<EnvironmentFloor> floors(5);
     const std::array<Float3, 5> positions{{{0, 0, 0}, {2, 0, 0}, {2, 8, 0}, {0, 8, 0}, {0, 1, 0}}};
+
+    // Place each floor.
     for (unsigned i = 0; i < floors.size(); ++i) {
         floors[i].position = positions[i];
         floors[i].capture = positions[i];
         floors[i].capture[2] += 3;
         floors[i].component = 0;
         floors[i].lighting_labels = std::vector<unsigned>{0};
+
+        // Link the previous one.
         if (i) {
             floors[i].neighbours.push_back(i - 1);
         }
+
+        // Link the next one.
         if (i + 1 < floors.size()) {
             floors[i].neighbours.push_back(i + 1);
         }
     }
+
     // The last floor is one unit away through a wall, but nineteen along the floor graph.
     EnvironmentNeighbourhoods blocked(floors, 6);
+
     CHECK(!blocked.contains(0, 4, true));
     const std::array<unsigned, 2> origins{0, 4};
+
     std::array<EnvironmentProbe, 2> probes{
         EnvironmentProbe{floors[0].capture, {-20, -20, -1}, {20, 20, 5}},
         EnvironmentProbe{floors[4].capture, {-20, -20, -1}, {20, 20, 5}}
     };
     const auto around_wall = assign_environment_receivers(floors, probes, origins, blocked);
+
     CHECK(std::find(around_wall[0].begin(), around_wall[0].end(), 12) == around_wall[0].end());
     CHECK(std::find(around_wall[1].begin(), around_wall[1].end(), 12) != around_wall[1].end());
     BakeScene wall_geometry;
     BakeTriangle wall;
+
     wall.vertices = {Float3{-1, .5f, 0}, Float3{1, .5f, 0}, Float3{1, .5f, 4}};
     wall_geometry.triangles.push_back(wall);
     wall.vertices = {Float3{-1, .5f, 0}, Float3{1, .5f, 4}, Float3{-1, .5f, 4}};
@@ -224,26 +291,34 @@ void test_local_receiver_assignment() {
     Scene wall_scene(wall_geometry);
     BakeSettings settings;
     EnvironmentNeighbourhoods solid_wall(floors, 6, &wall_scene, &settings);
+
     CHECK(!solid_wall.contains(0, 4, true));
     BakeScene empty_geometry;
     Scene visible_air(empty_geometry);
     EnvironmentNeighbourhoods clear(floors, 6, &visible_air, &settings);
+
     CHECK(clear.contains(0, 4));  // A clear visible route avoids the sparse grid detour.
     floors[2].component = 1;
     floors[2].lighting_labels = std::vector<unsigned>{1};
     EnvironmentNeighbourhoods lighting_cut(floors, 24);
+
     CHECK(!lighting_cut.contains(0, 2, true));
     EnvironmentNeighbourhoods visible_lighting_cut(floors, 24, &visible_air, &settings);
+
     CHECK(!visible_lighting_cut.contains(0, 2, true));
+
+    // A row of floors.
     for (unsigned i = 0; i < floors.size(); ++i) {
         floors[i].position = {float(i) * 4, 0, 0};
         floors[i].capture = {float(i) * 4, 0, 3};
         floors[i].component = 0;
         floors[i].lighting_labels = std::vector<unsigned>{0};
     }
+
     probes[1].position = floors[4].capture;
     EnvironmentNeighbourhoods open(floors, 24);
     const auto assigned = assign_environment_receivers(floors, probes, origins, open);
+
     // Both captures blend at the midpoint, but the broad box cannot claim the far endpoint.
     CHECK(std::find(assigned[0].begin(), assigned[0].end(), 6) != assigned[0].end());
     CHECK(std::find(assigned[1].begin(), assigned[1].end(), 6) != assigned[1].end());
@@ -259,6 +334,7 @@ void test_local_receiver_assignment() {
     std::vector<unsigned> compact_origins{0, 4};
     auto compact_assignments = assign_environment_receivers(floors, compact, compact_origins, open);
     EnvironmentNeighbourhoods too_far(floors, 6);
+
     CHECK(!remove_environment_capture(
         visible_air, floors, settings, {}, 1, compact, compact_origins, compact_assignments, too_far
     ));
@@ -268,7 +344,10 @@ void test_local_receiver_assignment() {
     ));
     CHECK(compact.size() == 1);
     CHECK(compact_assignments.front().size() == floors.size() * 3);
+
+    // Check each floor.
     for (const auto& floor : floors) {
+        // At each height.
         for (unsigned h = 0; h < 3; ++h) {
             CHECK(
                 environment_probe_coverage(compact.front(), environment_receiver_position(floor, h))
@@ -283,6 +362,8 @@ void test_constrained_reflection_fit() {
     BakeScene geometry;
     Scene scene(geometry);
     std::vector<EnvironmentFloor> floors;
+
+    // The L-shaped outline.
     for (auto p :
          {Float3{0, 0, 0},
           Float3{8, 0, 0},
@@ -291,6 +372,7 @@ void test_constrained_reflection_fit() {
           Float3{2, 8, 0},
           Float3{0, 8, 0}}) {
         EnvironmentFloor floor;
+
         floor.position = p;
         floor.capture = p;
         floor.capture[2] += 3;
@@ -298,25 +380,34 @@ void test_constrained_reflection_fit() {
         floor.lighting_labels = std::vector<unsigned>{0};
         floors.push_back(floor);
     }
+
     EnvironmentFloor foreign;
+
     foreign.position = {7, 7, 0};
     foreign.component = 1;
     foreign.lighting_labels = std::vector<unsigned>{1};
     floors.push_back(foreign);
     EnvironmentProbe original;
+
     original.position = floors.front().capture;
     original.frame.axis = {std::cos(.5235987756f), std::sin(.5235987756f)};
     original.minimum = {INFINITY, INFINITY, INFINITY};
     original.maximum = {-INFINITY, -INFINITY, -INFINITY};
+
+    // Bound every receiver but the last.
     for (unsigned f = 0; f + 1 < floors.size(); ++f) {
+        // At each height.
         for (unsigned h = 0; h < 3; ++h) {
             const auto p = original.frame.to_local(environment_receiver_position(floors[f], h));
+
+            // Per axis.
             for (unsigned a = 0; a < 3; ++a) {
                 original.minimum[a] = std::min(original.minimum[a], p[a] - .75f);
                 original.maximum[a] = std::max(original.maximum[a], p[a] + .75f);
             }
         }
     }
+
     original.projection_minimum = original.minimum;
     original.projection_maximum = original.maximum;
     const auto volume = [](const EnvironmentProbe& p) {
@@ -325,15 +416,21 @@ void test_constrained_reflection_fit() {
     };
     std::vector<EnvironmentProbe> probes{original};
     const unsigned origin = 0;
+
     fit_environment_capture_boxes(scene, floors, {}, {}, probes, std::span(&origin, 1));
     CHECK(volume(probes.front()) < volume(original) * .98f);
+
+    // At each height.
     for (unsigned h = 0; h < 3; ++h) {
         CHECK(
             environment_probe_coverage(probes.front(), environment_receiver_position(foreign, h))
             < kEnvironmentUsefulCoverage
         );
+
+        // Each floor but the last.
         for (unsigned f = 0; f + 1 < floors.size(); ++f) {
             const auto p = environment_receiver_position(floors[f], h);
+
             CHECK(
                 environment_probe_coverage(probes.front(), p) + .0001f
                 >= environment_probe_coverage(original, p)
@@ -348,6 +445,8 @@ void test_shared_capture_plan() {
     Scene scene(geometry);
     BakeSettings settings;
     std::vector<EnvironmentFloor> floors(4);
+
+    // Two pairs of floors.
     for (unsigned i = 0; i < 4; ++i) {
         floors[i].position = {float(i < 2 ? i * 2 : 10 + (i - 2) * 2), 0, 0};
         floors[i].capture = floors[i].position;
@@ -355,15 +454,18 @@ void test_shared_capture_plan() {
         floors[i].component = 0;
         floors[i].lighting_labels = std::vector<unsigned>{0};
     }
+
     const std::vector<EnvironmentProbe> regions{
         EnvironmentProbe{floors[0].capture, {-1, -1, -1}, {3, 1, 4}},
         EnvironmentProbe{floors[3].capture, {9, -1, -1}, {13, 1, 4}}
     };
     const std::array<unsigned, 2> origins{0, 3};
     EnvironmentPlacementReport report;
+
     report.owners = {0, 1};
     std::vector<EnvironmentInfluence> influences;
     EnvironmentNeighbourhoods open(floors, 24, &scene, &settings);
+
     const auto captures = select_environment_captures(
         scene, settings, {}, floors, regions, origins, open, report, influences
     );
@@ -378,37 +480,48 @@ void test_shared_capture_plan() {
     // A connected, visible slope can share a photograph even when its floor
     // rises more than the old near-replacement helper's two-unit limit.
     auto ramp_floors = floors;
+
+    // Raise the second pair.
     for (unsigned i = 2; i < 4; ++i) {
         ramp_floors[i].position[2] = 4;
         ramp_floors[i].capture[2] = 7;
     }
+
     auto ramp_regions = regions;
+
     ramp_regions[1].position = ramp_floors[3].capture;
     ramp_regions[1].minimum[2] = ramp_regions[1].projection_minimum[2] = 3;
     ramp_regions[1].maximum[2] = ramp_regions[1].projection_maximum[2] = 8;
     EnvironmentNeighbourhoods ramp(ramp_floors, 24, &scene, &settings);
+
     report.owners = {0, 1};
     const auto sloped = select_environment_captures(
         scene, settings, {}, ramp_floors, ramp_regions, origins, ramp, report, influences
     );
     CHECK(sloped.size() == 1 && influences.size() == 2);
     BakeTriangle wall;
+
     wall.vertices = {Float3{6, -10, 0}, Float3{6, 10, 0}, Float3{6, 10, 8}};
     geometry.triangles.push_back(wall);
     wall.vertices = {Float3{6, -10, 0}, Float3{6, 10, 8}, Float3{6, -10, 8}};
     geometry.triangles.push_back(wall);
     Scene blocked(geometry);
     EnvironmentNeighbourhoods wall_distances(floors, 24, &blocked, &settings);
+
     report.owners = {0, 1};
     const auto divided = select_environment_captures(
         blocked, settings, {}, floors, regions, origins, wall_distances, report, influences
     );
     CHECK(divided.size() == 2 && influences[0].capture != influences[1].capture);
+
+    // The second pair is another component.
     for (unsigned i = 2; i < 4; ++i) {
         floors[i].component = 1;
         floors[i].lighting_labels = std::vector<unsigned>{1};
     }
+
     EnvironmentNeighbourhoods separate(floors, 24, &scene, &settings);
+
     report.owners = {0, 1};
     const auto isolated = select_environment_captures(
         scene, settings, {}, floors, regions, origins, separate, report, influences
@@ -422,8 +535,11 @@ void test_enclosed_space_capture_quality() {
     Scene scene(geometry);
     BakeSettings settings;
     std::vector<EnvironmentFloor> floors(31);
+
+    // Set up each floor.
     for (unsigned i = 0; i < floors.size(); ++i) {
         auto& floor = floors[i];
+
         floor.position = {float(i * 2), 0, 0};
         floor.capture = {float(i * 2), 0, 3};
         floor.component = 0;
@@ -433,11 +549,13 @@ void test_enclosed_space_capture_quality() {
         floor.area = 16;
         floor.clearance = floor.room == 1 ? 2.f : 8.f;
     }
+
     const std::vector<EnvironmentProbe> regions{
         EnvironmentProbe{floors[10].capture, {-1, -1, -1}, {41, 1, 4}},
         EnvironmentProbe{floors[20].capture, {19, -1, -1}, {61, 1, 4}}
     };
     const std::array<unsigned, 2> origins{10, 20};
+
     const auto run = [&] {
         EnvironmentNeighbourhoods neighbourhoods(floors, 24, &scene, &settings);
         EnvironmentPlacementReport report;
@@ -448,15 +566,19 @@ void test_enclosed_space_capture_quality() {
         );
     };
     const auto enclosed = run();
+
     CHECK(std::any_of(enclosed.begin(), enclosed.end(), [](const auto& p) {
         return std::abs(p.position[0] - 30) < .01f;
     }));
+
     // The same footprint in open space can borrow the two existing captures.
     // A watershed label alone must not force a new photograph.
     for (auto& floor : floors) {
         floor.clearance = 8;
     }
+
     const auto open = run();
+
     CHECK(open.size() == 2);
     CHECK(std::none_of(open.begin(), open.end(), [](const auto& p) {
         return std::abs(p.position[0] - 30) < .01f;
@@ -469,6 +591,8 @@ void test_sliver_reassignment_margin() {
     Scene scene(geometry);
     BakeSettings settings;
     std::vector<EnvironmentFloor> floors(3);
+
+    // Three floors.
     for (unsigned i = 0; i < floors.size(); ++i) {
         floors[i].position = {i == 0 ? 0.f : i == 1 ? 4.f : 4.5f, 0, 0};
         floors[i].capture = floors[i].position;
@@ -476,6 +600,7 @@ void test_sliver_reassignment_margin() {
         floors[i].component = i == 2 ? 1 : 0;
         floors[i].lighting_labels = std::vector<unsigned>{i == 2 ? 1u : 0u};
     }
+
     std::vector<EnvironmentProbe> probes{
         EnvironmentProbe{floors[0].capture, {-1, -1, -1}, {1, 1, 4}},
         EnvironmentProbe{floors[1].capture, {3.75f, -1, -1}, {4.25f, 1, 4}},
@@ -485,20 +610,26 @@ void test_sliver_reassignment_margin() {
     std::vector<unsigned> origins{0, 1, 2};
     EnvironmentNeighbourhoods neighbourhoods(floors, 24, &scene, &settings);
     auto assignments = assign_environment_receivers(floors, probes, origins, neighbourhoods);
+
     // The sliver needs only its existing .25-unit margin. Requiring a fresh .75
     // would inevitably cover the foreign receiver half a unit away.
     CHECK(remove_environment_capture(
         scene, floors, settings, {}, 1, probes, origins, assignments, neighbourhoods
     ));
     CHECK(probes.size() == 2);
+
+    // At each height.
     for (unsigned h = 0; h < 3; ++h) {
+        // Each of the first two floors.
         for (unsigned f = 0; f < 2; ++f) {
             const auto p = environment_receiver_position(floors[f], h);
+
             CHECK(
                 environment_probe_coverage(probes.front(), p) + .0001f
                 >= environment_probe_coverage(old[f], p)
             );
         }
+
         CHECK(
             environment_probe_coverage(probes.front(), environment_receiver_position(floors[2], h))
             < kEnvironmentUsefulCoverage
@@ -513,6 +644,8 @@ void test_reassignment_alternative() {
     BakeSettings settings;
     std::vector<EnvironmentFloor> floors(5);
     const std::array<Float3, 5> positions{{{0, 0, 0}, {0, 4, 0}, {4, 0, 0}, {8, 0, 0}, {2, 2, 0}}};
+
+    // Place each floor.
     for (unsigned i = 0; i < floors.size(); ++i) {
         floors[i].position = positions[i];
         floors[i].capture = positions[i];
@@ -520,6 +653,7 @@ void test_reassignment_alternative() {
         floors[i].component = i == 4 ? 1 : 0;
         floors[i].lighting_labels = std::vector<unsigned>{i == 4 ? 1u : 0u};
     }
+
     std::vector<EnvironmentProbe> probes{
         EnvironmentProbe{floors[0].capture, {-1, -1, -1}, {1, 5, 4}},
         EnvironmentProbe{floors[2].capture, {3, -1, -1}, {5, 1, 4}},
@@ -529,6 +663,7 @@ void test_reassignment_alternative() {
     std::vector<unsigned> origins{0, 2, 3, 4};
     EnvironmentNeighbourhoods neighbourhoods(floors, 24, &scene, &settings);
     auto assignments = assign_environment_receivers(floors, probes, origins, neighbourhoods);
+
     // The nearest capture's triangular domain would enclose a foreign receiver.
     // Transferring to the other neighbour is safe and should remove the camera.
     CHECK(remove_environment_capture(
@@ -557,31 +692,42 @@ void test_sloping_reflection_box() {
     const auto a = frame.to_world({-5, -5, 0}), b = frame.to_world({45, -5, 0});
     const auto c = frame.to_world({45, 5, 0}), d = frame.to_world({-5, 5, 0});
     BakeTriangle triangle;
+
     triangle.vertices = {a, b, c};
     geometry.triangles.push_back(triangle);
     triangle.vertices = {a, c, d};
     geometry.triangles.push_back(triangle);
     Scene scene(geometry);
     ProbeGrid grid;
+
     grid.origin = {-16, -16, -16};
     grid.spacing = {32, 32, 32};
     grid.dimensions = {3, 3, 3};
     auto volume = ProbeVolume::allocate(grid);
     std::vector<EnvironmentFloorSample> samples(20);
+
+    // Set up each floor.
     for (unsigned i = 0; i < samples.size(); ++i) {
         auto& floor = samples[i];
+
         floor.position = frame.to_world({float(i) * 2, 0, 0});
         floor.anchor = true;
         floor.island = 0;
         floor.island_clearance = 3;
+
+        // Link the previous one.
         if (i) {
             floor.neighbours.push_back(i - 1);
         }
+
+        // Link the next one.
         if (i + 1 < samples.size()) {
             floor.neighbours.push_back(i + 1);
         }
     }
+
     EnvironmentPlacementReport report;
+
     const auto captures =
         place_environment_probes(scene, std::span(&volume, 1), samples, {}, {}, &report);
     CHECK(captures.size() == 1 && report.uncovered.empty());
@@ -594,6 +740,7 @@ void test_low_passage_receives_reflections(const BakeScene& source, const ProbeV
     using namespace bake_detail;
     auto scene = source;
     BakeTriangle roof;
+
     // The player fits beneath this roof, but a three-unit capture plus clearance does not.
     roof.vertices = {Float3{.5f, -.5f, 2.54f}, Float3{1.5f, -.5f, 2.54f}, Float3{1.5f, .5f, 2.54f}};
     scene.triangles.push_back(roof);
@@ -601,6 +748,7 @@ void test_low_passage_receives_reflections(const BakeScene& source, const ProbeV
     scene.triangles.push_back(roof);
     std::vector<EnvironmentFloorSample> samples(2);
 
+    // Two floors.
     for (unsigned i = 0; i < samples.size(); ++i) {
         samples[i].position = {i ? 1.f : -1.f, 0, 0};
         samples[i].anchor = true;
@@ -610,6 +758,7 @@ void test_low_passage_receives_reflections(const BakeScene& source, const ProbeV
 
     Scene acceleration(scene);
     EnvironmentPlacementReport report;
+
     const auto placed =
         place_environment_probes(acceleration, std::span(&volume, 1), samples, {}, {}, &report);
     CHECK(placed.size() == 1);
@@ -618,13 +767,16 @@ void test_low_passage_receives_reflections(const BakeScene& source, const ProbeV
     CHECK(report.playable_floors == 3);  // Two original floor samples plus their edge midpoint.
     CHECK(placed.front().position[0] < .5f);
 
+    // Check across the passage.
     for (float x : {-1.5f, 0.f, 1.5f}) {
+        // At each height.
         for (float z : {.15f, 1.25f, 2.5f}) {
             CHECK(
                 environment_probe_coverage(placed.front(), {x, 0, z}) >= kEnvironmentUsefulCoverage
             );
         }
     }
+
     // A real adaptive sample at the old edge midpoint is already authoritative. Do not
     // duplicate that receiver with inherited ownership from one coarse endpoint.
     samples.resize(3);
@@ -647,11 +799,14 @@ void test_same_mood_spaces(const BakeScene& scene) {
     std::vector<EnvironmentFloor> floors(26);
     std::vector<std::vector<unsigned>> rooms(2);
 
+    // Set up each sample.
     for (unsigned i = 0; i < samples.size(); ++i) {
         auto& sample = samples[i];
+
         sample.lighting_labels = std::vector<unsigned>{0};
         // Thirteen cells per side exceed the tiny-fragment threshold of twelve.
         auto& floor = floors[i];
+
         floor.source = i;
         floor.room = i / 13;
         floor.position = {float(i) - 13, 0, 0};
@@ -661,6 +816,7 @@ void test_same_mood_spaces(const BakeScene& scene) {
         floor.clearance = 4;
         rooms[floor.room].push_back(i);
 
+        // Link the previous one.
         if (i) {
             sample.neighbours.push_back(i - 1);
             samples[i - 1].neighbours.push_back(i);
@@ -670,11 +826,13 @@ void test_same_mood_spaces(const BakeScene& scene) {
     const auto original_floors = floors;
     const auto original_rooms = rooms;
     EnvironmentPlacementReport report;
+
     merge_environment_spaces(acceleration, {}, floors, samples, rooms, report);
     CHECK(rooms.size() == 1);
     floors = original_floors;
     rooms = original_rooms;
 
+    // The second room is green.
     for (auto id : rooms[1]) {
         floors[id].light = {0, 4, 0};
     }
@@ -687,13 +845,16 @@ void test_same_mood_spaces(const BakeScene& scene) {
 void fragment_merging(const BakeScene& scene) {
     using namespace bake_detail;
     Scene acceleration(scene);
+
     auto fixture = [] {
         EnvironmentFloorMap map;
         map.floors.resize(14);
         map.rooms = {{}, {0}};
 
+        // Set up fourteen floors.
         for (unsigned i = 0; i < 14; ++i) {
             auto& floor = map.floors[i];
+
             floor.source = i;
             floor.room = i == 0 ? 1 : 0;
             floor.sky_band = 1;
@@ -702,6 +863,7 @@ void fragment_merging(const BakeScene& scene) {
             floor.light = {2, 2, 2};
             floor.clearance = 8;
 
+            // All but the first join room 0.
             if (i) {
                 map.rooms[0].push_back(i);
             }
@@ -713,6 +875,7 @@ void fragment_merging(const BakeScene& scene) {
     };
     std::vector<EnvironmentFloorSample> samples(14);
 
+    // Every sample is region 7.
     for (auto& sample : samples) {
         sample.region = 7;
     }
@@ -722,6 +885,7 @@ void fragment_merging(const BakeScene& scene) {
     samples[2].neighbours = {0};
     EnvironmentPlacementReport report;
     auto map = fixture();
+
     merge_environment_spaces(acceleration, {}, map.floors, samples, map.rooms, report);
     CHECK(map.rooms.size() == 1 && report.merged_graph_gaps == 0 && report.merged_fragments == 1);
     CHECK(
@@ -749,6 +913,7 @@ void fragment_merging(const BakeScene& scene) {
     map = fixture();
     report = {};
 
+    // Every floor is red.
     for (auto& floor : map.floors) {
         floor.light = {2, 0, 0};
     }
@@ -774,6 +939,7 @@ void fragment_merging(const BakeScene& scene) {
     map.floors[0].clearance = .5f;
     map.floors[0].light = {.01f, .01f, .01f};
 
+    // Clear the sky band of all but the first.
     for (unsigned i = 1; i < map.floors.size(); ++i) {
         map.floors[i].sky_band = 0;
     }
@@ -801,6 +967,7 @@ void fragment_merging(const BakeScene& scene) {
     map = fixture();
     map.floors[0].light = {0, 8, 0};
 
+    // Make all but the first red.
     for (unsigned i = 1; i < map.floors.size(); ++i) {
         map.floors[i].light = {2, 0, 0};
     }
@@ -817,11 +984,13 @@ void fragment_merging(const BakeScene& scene) {
     samples[0].region = 7;
     auto blocked = scene;
     BakeTriangle wall;
+
     wall.vertices = {Float3{.5f, -2, 0}, Float3{.5f, 2, 0}, Float3{.5f, 2, 4}};
     blocked.triangles.push_back(wall);
     wall.vertices = {Float3{.5f, -2, 0}, Float3{.5f, 2, 4}, Float3{.5f, -2, 4}};
     blocked.triangles.push_back(wall);
     Scene obstructed(blocked);
+
     map = fixture();
     samples[0].neighbours = {2};
     report = {};
@@ -868,13 +1037,17 @@ void test_flat_fit_obstruction() {
     BakeScene geometry;
     bake_detail::Scene scene(geometry);
     std::array<bake_detail::EnvironmentFloor, 5> floors;
+
     floors[0].position = {-4, -4, 0};
     floors[1].position = {4, -4, 0};
     floors[2].position = {4, 4, 0};
     floors[3].position = {-4, 4, 0};
+
+    // The first four floors are room 0.
     for (unsigned i = 0; i < 4; ++i) {
         floors[i].room = 0;
     }
+
     floors[4].position = {0, 0, 0};
     floors[4].room = 1;
     floors[0].capture = {-4, -4, 3};
@@ -882,6 +1055,7 @@ void test_flat_fit_obstruction() {
     std::vector<EnvironmentProbe> probes{box};
     const std::array<unsigned, 1> origins{0};
     const bake_detail::EnvironmentAssignments required{{1, 4, 7, 10}};
+
     CHECK(!bake_detail::fit_environment_capture_boxes(
                scene, floors, {}, {}, probes, origins, &required
     )
@@ -909,24 +1083,30 @@ void test_flat_fit_obstruction() {
 void test_open_neighbourhood_visibility() {
     BakeScene geometry;
     BakeTriangle wall;
+
     wall.vertices = {Float3{20, 5, 0}, Float3{20, 25, 0}, Float3{20, 25, 6}};
     geometry.triangles.push_back(wall);
     wall.vertices = {Float3{20, 5, 0}, Float3{20, 25, 6}, Float3{20, 5, 6}};
     geometry.triangles.push_back(wall);
     bake_detail::Scene scene(geometry);
     std::array<bake_detail::EnvironmentFloor, 3> floors;
+
     floors[0].position = {0, 0, 0};
     floors[1].position = {30, 0, 0};
     floors[2].position = {40, 20, 0};
+
+    // Every floor is room 0.
     for (auto& f : floors) {
         f.room = 0;
     }
+
     floors[0].locality_radius = 64;
     floors[0].neighbours = {1};
     floors[1].neighbours = {0, 2};
     floors[2].neighbours = {1};
     BakeSettings settings;
     bake_detail::EnvironmentNeighbourhoods local(floors, 24, &scene, &settings);
+
     CHECK(local.contains(0, 1));   // Farther than nominal spacing, with a clear view.
     CHECK(!local.contains(0, 2));  // The connected path bends behind the wall.
 }
@@ -945,15 +1125,18 @@ int main() {
     test_partially_covered_island_centre();
     test_sloping_reflection_box();
     ProbeGrid grid;
+
     grid.origin = {-8, -8, 0};
     grid.spacing = {16, 16, 16};
     grid.max_distance = 100;
     auto volume = ProbeVolume::allocate(grid);
 
+    // Mark every probe valid.
     for (auto& probe : volume.probes) {
         probe.valid = true;
     }
 
+    // Fill the irradiance.
     for (auto& pixel : volume.irradiance) {
         pixel =
             {2 * std::numbers::pi_v<float>,
@@ -961,13 +1144,16 @@ int main() {
              2 * std::numbers::pi_v<float>};
     }
 
+    // Set every moment far.
     for (auto& moment : volume.distance_moments) {
         moment = {100, 10000};
     }
 
     BakeScene scene;
+
     scene.environment = {0, 0, 0};
     BakeTriangle floor;
+
     floor.vertices = {Float3{-20, -20, 0}, Float3{20, -20, 0}, Float3{20, 20, 0}};
     floor.diffuse = {.5f, .25f, .1f};
     floor.emission = {100, 100, 100};
@@ -982,13 +1168,16 @@ int main() {
         {{{0, 0, 0}, 0, 0, true, {}}, {{3, 0, 0}, 1, 0, true, {}}}
     };
     EnvironmentBakeSettings options;
+
     options.resolution = 8;
     options.maximum_probes = 2;
     options.spacing = 2;
     options.filter_samples = 16;
     auto global_options = options;
+
     global_options.global_probe.emplace();
     EnvironmentPlacementReport global_report;
+
     const auto global =
         bake_environment(scene, {}, std::span(&volume, 1), {}, global_options, {1}, &global_report);
     CHECK(global.probes.size() == 1 && global.influences.size() == 1);
@@ -1005,6 +1194,7 @@ int main() {
     CHECK(moved_global.probes.at(0).projection_minimum[0] < -30);
     const auto first = bake_environment(scene, {}, std::span(&volume, 1), seeds, options, {1});
     const auto parallel = bake_environment(scene, {}, std::span(&volume, 1), seeds, options, {2});
+
     // Disconnected watershed islands retain their captures even within the spacing radius.
     CHECK(first.probes.size() == 2);
 
@@ -1013,19 +1203,26 @@ int main() {
     );
     CHECK(first.probes.size() == spatial.field.basins.size());
     CHECK(first.influences.size() == spatial.reflection.volumes.size());
+
+    // Check each influence region.
     for (unsigned i = 0; i < first.influences.size(); ++i) {
         const auto& region = first.influences[i];
         const auto& fitted = spatial.reflection.volumes[i];
+
         CHECK(region.capture == fitted.basin);
         CHECK(region.frame.axis == fitted.frame.axis);
         CHECK(region.frame.pitch == fitted.frame.pitch);
         const auto minimum = fitted.frame.to_local(fitted.origin);
+
+        // Per axis.
         for (unsigned k = 0; k < 3; ++k) {
             CHECK(std::abs(region.minimum[k] - minimum[k]) < 1e-5f);
             CHECK(std::abs(region.maximum[k] - minimum[k] - fitted.extent[k]) < 1e-5f);
         }
     }
+
     EnvironmentPlacementReport production_report;
+
     const auto shared = bake_environment(
         scene, {}, std::span(&volume, 1), seeds, options, {1}, &production_report, nullptr, &spatial
     );
@@ -1037,12 +1234,14 @@ int main() {
     // still permits a bounded subcell relocation; it must not create more regions.
     auto seam_scene = scene;
     BakeTriangle seam;
+
     seam.vertices = {Float3{.1f, -1, 0}, Float3{.1f, 1, 0}, Float3{.1f, 1, 20}};
     seam_scene.triangles.push_back(seam);
     seam.vertices = {Float3{.1f, -1, 0}, Float3{.1f, 1, 20}, Float3{.1f, -1, 20}};
     seam_scene.triangles.push_back(seam);
     EnvironmentPlacementReport seam_report;
     std::vector<EnvironmentInfluence> seam_regions;
+
     const auto moved = bake_detail::place_spatial_environment_probes(
         seam_scene,
         scene,
@@ -1058,16 +1257,21 @@ int main() {
     CHECK(std::abs(moved[0].position[0]) == .5f);
     CHECK(seam_report.uncovered.empty());
 
+    // Check each basin's capture.
     for (unsigned basin = 0; basin < first.probes.size(); ++basin) {
         bool on_cell = false;
+
+        // It sits on one of its cells.
         for (const auto& cell : spatial.field.cells) {
             on_cell |= cell.basin == basin && cell.position == first.probes[basin].position;
         }
+
         CHECK(on_cell);
     }
 
     CHECK(encode_environment(first) == encode_environment(parallel));
     BakeThreadPool pool(2);
+
     // Reused GI workers may retain directed rounding; captures must restore the caller's mode.
     CHECK(pool.run(2, [] { std::fesetround(FE_DOWNWARD); }).has_value());
     const auto reused =
@@ -1075,6 +1279,7 @@ int main() {
     CHECK(encode_environment(first) == encode_environment(reused));
     const unsigned side = first.face_resolution() + 2;
     const unsigned centre = first.face_resolution() / 2 + 1;
+
     const auto value = unpack_environment_colour(
         first.pixels[std::size_t(centre) * first.width() + 5 * side + centre]
     );
@@ -1088,10 +1293,12 @@ int main() {
         wide_grid.spacing = {64, 64, 64};
         auto wide = ProbeVolume::allocate(wide_grid);
 
+        // Mark every probe valid.
         for (auto& probe : wide.probes) {
             probe.valid = true;
         }
 
+        // Set every moment far.
         for (auto& moment : wide.distance_moments) {
             moment = {100, 10000};
         }
@@ -1120,10 +1327,14 @@ int main() {
         CHECK(report.coverage_hash == environment_capture_hash(pruned));
         CHECK(report.receivers.size() == 15);
 
+        // Each receiver has one capture.
         for (const auto& receiver : report.receivers) {
             CHECK(receiver.probes.size() == 1);
+
+            // Check the capture.
             if (!receiver.probes.empty()) {
                 const auto capture = pruned[receiver.probes.front()].position;
+
                 CHECK(
                     std::hypot(capture[0] - receiver.position[0], capture[1] - receiver.position[1])
                     <= prune_options.spacing + .001f
@@ -1188,17 +1399,22 @@ int main() {
     quad({-6, -6, 8}, {6, -6, 8}, {6, 6, 8}, {-6, 6, 8});
     std::vector<EnvironmentFloorSample> room;
 
+    // A 3 by 3 room.
     for (float y : {-4.f, 0.f, 4.f}) {
+        // Each X.
         for (float x : {-4.f, 0.f, 4.f}) {
             room.push_back({{x, y, 0}, 0, 0, true, {}});
         }
     }
 
+    // Link the floors.
     for (unsigned a = 0; a < room.size(); ++a) {
+        // Against each floor.
         for (unsigned b = 0; b < room.size(); ++b) {
             const auto dx = std::abs(room[a].position[0] - room[b].position[0]);
             const auto dy = std::abs(room[a].position[1] - room[b].position[1]);
 
+            // Adjacent floors link.
             if (dx + dy == 4) {
                 room[a].neighbours.push_back(b);
             }
@@ -1219,6 +1435,7 @@ int main() {
     options.spacing = 24;
     check_room();
 
+    // Flip each triangle's winding.
     for (auto& triangle : scene.triangles) {
         std::swap(triangle.vertices[0], triangle.vertices[2]);
     }
@@ -1243,6 +1460,7 @@ int main() {
     };
     bake_detail::Scene acceleration(scene);
     EnvironmentPlacementReport report;
+
     auto placed = bake_detail::place_environment_probes(
         acceleration, std::span(&volume, 1), layers, {}, options, &report
     );
@@ -1252,6 +1470,7 @@ int main() {
 
     // Authored lighting boundaries retain independent captures across a walkable connection.
     auto separate = layers;
+
     separate[0] = {{-3, 0, 8}, 0, 0, true, {1}};
     separate[1] = {{3, 0, 8}, 1, 1, false, {0}};
     separate[0].lighting_labels = std::vector<unsigned>{0};
@@ -1264,6 +1483,7 @@ int main() {
     options.maximum_probes = 1;
     bool rejected = false;
 
+    // Record whether the placement is rejected.
     try {
         (void)bake_detail::place_environment_probes(
             acceleration, std::span(&volume, 1), separate, {}, options, &report
@@ -1273,5 +1493,6 @@ int main() {
     }
 
     CHECK(rejected && !report.uncovered.empty());  // Limits cannot silently drop a playable room.
+
     return openrac::test::result();
 }

@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Fsr3 setup keeps optional SDK resources in enhanced Vulkan rendering and preserves HUD resolution.
+
 #include <algorithm>
 #include <atomic>
 #include <cmath>
@@ -42,6 +43,7 @@ bool camera_cut(const renderer::Camera& current, const renderer::Camera& previou
     // Squared displacement and forward alignment distinguish a cut from ordinary camera movement.
     for (std::size_t n = 0; n < current.position.size(); ++n) {
         const float delta = current.position[n] - previous.position[n];
+
         distance_squared += delta * delta;
         alignment += current.view[n * 4 + 2] * previous.view[n * 4 + 2];
     }
@@ -61,6 +63,7 @@ Fsr3::~Fsr3() {
 
 bool Fsr3::available() {
     vkgl::NativeDevice device;
+
     return enhanced_rendering_available() && vkgl::native_device(device) && device.storage_formats;
 }
 
@@ -82,6 +85,8 @@ bool Fsr3::State::configure_upscaler(
     std::array<int, 2> size, std::array<int, 2> display_size, std::string& error
 ) {
     plain = plain_wanted || (!kFsrAllowed && !(asr_possible() && asr_detail::supports(size)));
+
+    // Without an upscaler both contexts go; history is kept only if it was not ASR's.
     if (plain) {
         sdk.release();
         asr.release();
@@ -96,6 +101,7 @@ bool Fsr3::State::configure_upscaler(
     if (!asr_refused && asr_detail::preferred() && asr_detail::supports(size)) {
         std::string reason;
 
+        // ASR is used when it can be made; FSR's context is not needed then.
         if (asr.configure(size, display_size, reason)) {
             sdk.release();
             // The other upscaler's history does not carry over: the first frame starts afresh.
@@ -108,6 +114,8 @@ bool Fsr3::State::configure_upscaler(
         log::warn("Arm ASR unavailable: {}", reason);
         asr.release();
         asr_refused = true;
+
+        // Where FSR may not ship, the frame falls back to plain presentation.
         if (!kFsrAllowed) {
             plain = true;
             valid = false;
@@ -117,25 +125,30 @@ bool Fsr3::State::configure_upscaler(
         }
     }
 
+    // Switching from ASR to FSR drops ASR's history.
     if (use_asr) {
         asr.release();
         use_asr = false;
         valid = false;
     }
 
+    // The FSR context is made for this size, or the frame fails.
     if (!sdk.configure(size, display_size, error)) {
         return false;
     }
 
     g_active_upscaler = "FSR 3.1";
+
     return true;
 }
 
 bool Fsr3::State::dispatch_upscaler(fsr3_detail::ReconstructionImages inputs, std::string& error) {
+    // FSR dispatches through the SDK context.
     if (!use_asr) {
         return sdk.dispatch(inputs, dispatch, error);
     }
 
+    // A failed ASR dispatch falls back to the plain path below.
     if (asr.dispatch(inputs, dispatch, error)) {
         return true;
     }
@@ -143,6 +156,7 @@ bool Fsr3::State::dispatch_upscaler(fsr3_detail::ReconstructionImages inputs, st
     // A device that cannot run ASR's passes upscales with FSR 3.1 from the next frame on.
     asr_refused = true;
     asr_dispatch_failed = true;
+
     return false;
 }
 
@@ -201,6 +215,7 @@ bool Fsr3::State::configure(
             || !opaque.create(size[0], size[1], GL_RGBA8, 0, error)) {
             return false;
         }
+
         // The reactive mask fetches exact texels. Water can also use this snapshot with bilinear
         // refraction, matching the filter on its standalone colour snapshot.
         glBindTexture(GL_TEXTURE_2D, opaque.texture());
@@ -247,11 +262,13 @@ bool Fsr3::State::configure(
 
 bool Fsr3::State::prepare_camera(TemporalFrame frame, float sharpness, std::string& error) {
     const std::array<int, 2> size{world.width(), world.height()};
+
     camera = frame.input.camera;
     dispatch.reset = !valid || level != frame.level || camera_cut(camera, old_camera);
     level = frame.level;
     const auto now = std::chrono::steady_clock::now();
     const float elapsed = std::chrono::duration<float, std::milli>(now - last_time).count();
+
     dispatch.milliseconds = valid ? std::clamp(elapsed, 1.0f, 250.0f) : 16.666667f;
     last_time = now;
     dispatch.sharpness = std::clamp(sharpness, 0.0f, 1.0f);
@@ -259,18 +276,23 @@ bool Fsr3::State::prepare_camera(TemporalFrame frame, float sharpness, std::stri
     // Recover the near plane from the camera projection so FSR uses the world's depth range.
     const float p10 = camera.projection[10], p14 = camera.projection[14];
     const float near_plane = p14 > 0.0f && p10 > 1.0f ? p14 / (p10 + 1.0f) : 0.0f;
+
     dispatch.near_plane = near_plane > 0.05f * 1.01f ? near_plane : 0.05f;
+
     // Without an upscaler nothing gathers jittered frames: the camera stays still.
     if (plain) {
         dispatch.jitter = {0.0f, 0.0f};
     } else {
         const int phases = ffxFsr3UpscalerGetJitterPhaseCount(size[0], frame.display.width());
+
         ffxFsr3UpscalerGetJitterOffset(
             &dispatch.jitter[0], &dispatch.jitter[1], jitter_index, phases
         );
         jitter_index = (jitter_index + 1) % phases;
     }
+
     renderer::Mat4 offset = renderer::identity();
+
     offset[12] = 2 * dispatch.jitter[0] / static_cast<float>(size[0]);
     offset[13] = 2 * dispatch.jitter[1] / static_cast<float>(size[1]);
     frame.input.camera.projection = renderer::multiply(offset, camera.projection);
@@ -291,12 +313,16 @@ bool Fsr3::State::prepare_camera(TemporalFrame frame, float sharpness, std::stri
     // Object motion depth-tests against the world. Convert the projection before multiplying
     // by the view matrix, just as the world pass does.
     view.raster_zero_to_one = renderer::precise_depth();
+
+    // With precise depth the raster matrix maps depth to 0..1, as the world pass draws it.
     if (view.raster_zero_to_one) {
         const auto projection = renderer::zero_to_one(frame.input.camera.projection);
+
         view.raster = renderer::multiply(projection, camera.view);
     }
 
     view.size = size;
+
     return true;
 }
 
@@ -306,18 +332,22 @@ void Fsr3::State::attach_frame(TemporalFrame frame, std::array<int, 2> size) {
     display = frame.target;
     has_opaque = false;
     finish_colour = std::move(frame.finish_colour);
+
     // World textures keep the display's detail while the world is drawn smaller; resolve() ends it.
     if (size[0] < display.width) {
         vkgl::set_texture_lod_bias(
             std::log2(static_cast<float>(size[0]) / static_cast<float>(display.width))
         );
     }
+
     frame.target.framebuffer = world.id();
     frame.target.width = size[0];
     frame.target.height = size[1];
     frame.target.depth_texture = world.depth_texture();
     frame.target.resolve_framebuffer = 0;
     frame.target.resolves_itself = false;
+
+    // The opaque scene is captured before particles unless the blur-only path skips its inputs.
     if (!plain || frame.input.enhanced_water
         || !renderer::render_opt::enabled(renderer::render_opt::Opt::BlurOnlySkipInputs)) {
         frame.input.on_before_particles = [this](const auto& target) {
@@ -325,12 +355,14 @@ void Fsr3::State::attach_frame(TemporalFrame frame, std::array<int, 2> size) {
         };
         frame.input.pre_particle_colour_texture = opaque.texture();
     }
+
     frame.input.world_resolve =
         {[this, world_colour = world.colour_texture()](const renderer::RenderTarget& target) {
              return resolve(target, world_colour);
          },
          display.framebuffer != 0};
     auto before_hud = std::move(frame.input.before_hud);
+
     frame.input.before_hud = [this,
                               world_depth = frame.target.depth_texture,
                               before_hud =
@@ -338,6 +370,8 @@ void Fsr3::State::attach_frame(TemporalFrame frame, std::array<int, 2> size) {
         // The renderer clears the display depth immediately after temporal resolve.
         // Reinstall world depth before the late packets and preserve the caller's hook.
         restore_world_depth(target, world_depth);
+
+        // Run the caller's own hook after the depth is back.
         if (before_hud) {
             before_hud(target);
         }
@@ -348,14 +382,18 @@ bool Fsr3::begin(
     TemporalFrame frame, renderer::TemporalQuality quality, float sharpness, std::string& error
 ) {
     State& state = *m_state;
+
     vkgl::set_texture_lod_bias(0.0f);
 
     // Motion blur with temporal upscaling off: its motion is drawn, no upscaler runs.
     const bool blur_only = quality == renderer::TemporalQuality::Off && frame.motion_blur
                            && frame.motion_blur_strength > 0;
+
+    // Motion blur alone still needs a temporal frame, so it runs at native AA.
     if (blur_only) {
         quality = renderer::TemporalQuality::NativeAA;
     }
+
     state.plain_wanted = blur_only || (!kFsrAllowed && !state.asr_possible());
     state.blur_strength = frame.motion_blur ? frame.motion_blur_strength : 0.0f;
     state.blur_settings = frame.blur_settings;
@@ -381,6 +419,7 @@ bool Fsr3::begin(
     );
 
     state.scene = &frame.scene;
+
     // A failed setup cannot install callbacks or leave a jittered native fallback.
     if (!state.configure(frame.display, size, error)
         || !state.prepare_camera(frame, sharpness, error)) {
@@ -389,6 +428,7 @@ bool Fsr3::begin(
     }
 
     state.attach_frame(frame, size);
+
     return true;
 }
 
@@ -403,6 +443,7 @@ void Fsr3::reset() {
 
 void Fsr3::release() {
     auto& state = *m_state;
+
     state.finish_colour = {};
     state.sdk.release();
     state.asr.release();
@@ -417,9 +458,12 @@ void Fsr3::release() {
     state.object_motion.release();
     state.reactive_mask.release();
     state.late_world_depth.release();
+
+    // The vertex array exists only after the first frame.
     if (state.vao) {
         glDeleteVertexArrays(1, &state.vao);
     }
+
     state.previous_palette.release();
     state.vao = 0;
     state.output_texture = 0;

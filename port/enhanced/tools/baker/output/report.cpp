@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Coverage diagnostics and descriptions shared by offline bake commands.
+
 #include "enhanced/tools/baker/output/report.h"
 
 #include <algorithm>
@@ -26,6 +27,7 @@ namespace {
 void write_emission_regions(std::ostream& output, std::span<const SurfaceEmissionRegion> regions) {
     output << '[';
 
+    // Write each region.
     for (std::size_t n = 0; n < regions.size(); ++n) {
         // Separate records without a trailing comma.
         if (n != 0) {
@@ -33,6 +35,7 @@ void write_emission_regions(std::ostream& output, std::span<const SurfaceEmissio
         }
 
         const auto& region = regions[n];
+
         output << "{\"minimum\":[" << region.minimum[0] << ',' << region.minimum[1] << ','
                << region.minimum[2] << "],\"maximum\":[" << region.maximum[0] << ','
                << region.maximum[1] << ',' << region.maximum[2] << "],\"scale\":" << region.scale
@@ -45,6 +48,8 @@ void write_emission_regions(std::ostream& output, std::span<const SurfaceEmissio
 
 std::string probe_header_bytes(const std::filesystem::path& path) {
     auto bytes = read_bake_asset(path, kMaxProbeAssetBytes);
+
+    // A compressed asset is unpacked first.
     if (is_lz4_bake_asset(bytes)) {
         bytes = decompress_bake_asset(bytes, kMaxProbeAssetBytes);
     }
@@ -53,11 +58,15 @@ std::string probe_header_bytes(const std::filesystem::path& path) {
     constexpr std::string_view hex = "0123456789abcdef";
     const auto count = std::min(bytes.size(), maximum_header_bytes);
     std::string result;
+
     result.reserve(count * 2);
+
+    // Two hex digits per byte.
     for (const auto byte : std::span(bytes).first(count)) {
         result += hex[byte >> 4];
         result += hex[byte & 15];
     }
+
     return result;
 }
 
@@ -68,6 +77,7 @@ std::string describe_level_bake_profile(const LevelBakeProfile& profile) {
     const auto& environment = profile.activation.environment;
     const auto light_set = profile.activation.light_set;
     const auto resolution = profile.map_resolution;
+
     output << std::setprecision(9) << "{\"version\":1,\"sky_intensity\":"
            << settings.sky_intensity
            // Placement strategy belongs in cache/report identity, not the irradiance settings hash.
@@ -88,24 +98,40 @@ std::string describe_level_bake_profile(const LevelBakeProfile& profile) {
            << profile.dense_spacing[2] << "],\"resolution\":" << resolution
            << ",\"rays\":" << settings.rays_per_probe;
     output << ",\"adaptive_rays\":" << (settings.adaptive_rays ? "true" : "false");
+
+    // LZ4 storage is reported when the build has it.
     if (bake_lz4_available()) {
         output << ",\"asset_storage\":\"lz4-v1\"";
     }
+
+    // Reflections are reported when they are on.
     if (profile.environment.enabled) {
         output << ",\"reflections\":true";
+
+        // Report the global probe.
         if (const auto& probe = profile.environment.global_probe) {
             output << ",\"global_reflection_probe\":{";
+
+            // Its origin, when set.
             if (const auto& origin = probe->origin) {
                 output << "\"origin\":[" << (*origin)[0] << ',' << (*origin)[1] << ','
                        << (*origin)[2] << ']';
             }
+
             output << '}';
         }
+
+        // Report the authored volumes.
         if (const auto& volumes = profile.environment.authored_volumes; !volumes.empty()) {
             output << ",\"authored_reflection_volumes\":[";
+
+            // Each volume.
             for (unsigned i = 0; i < volumes.size(); ++i) {
                 const auto& volume = volumes[i];
+
                 output << (i ? ",{" : "{");
+
+                // A whole-level volume or a box.
                 if (volume.level_bounds) {
                     output << "\"bounds\":\"level\"";
                 } else {
@@ -113,15 +139,20 @@ std::string describe_level_bake_profile(const LevelBakeProfile& profile) {
                            << ',' << volume.minimum[2] << "],\"maximum\":[" << volume.maximum[0]
                            << ',' << volume.maximum[1] << ',' << volume.maximum[2] << ']';
                 }
+
+                // Its origin, when set.
                 if (const auto& origin = volume.origin) {
                     output << ",\"origin\":[" << (*origin)[0] << ',' << (*origin)[1] << ','
                            << (*origin)[2] << ']';
                 }
+
                 output << '}';
             }
+
             output << ']';
         }
     }
+
     output << ",\"bounces\":" << settings.bounces << ",\"sky\":\""
            << (settings.use_level_sky ? "level" : "uniform") << "\""
            << ",\"light_set\":" << light_set << ",\"environment\":[" << environment[0] << ','
@@ -135,6 +166,7 @@ std::string describe_level_bake_profile(const LevelBakeProfile& profile) {
     // Planners retain the optional direction in each completed bake's input record.
     if (settings.sunlight_direction) {
         const auto& direction = *settings.sunlight_direction;
+
         output << ",\"sunlight_direction\":[" << direction[0] << ',' << direction[1] << ','
                << direction[2] << ']';
     }
@@ -142,26 +174,36 @@ std::string describe_level_bake_profile(const LevelBakeProfile& profile) {
     output << ",\"surface_emission_regions\":";
     write_emission_regions(output, settings.surface_emission_regions);
     const auto& traversal = settings.traversal;
+
     output << ",\"playable_space\":{\"jump_distance\":" << traversal.jump_distance
            << ",\"jump_rise\":" << traversal.jump_rise << ",\"jump_drop\":" << traversal.jump_drop
            << ",\"player_radius\":" << traversal.player_radius
            << ",\"player_height\":" << traversal.player_height
            << ",\"minimum_swim_depth\":" << traversal.minimum_swim_depth << '}';
+
+    // Report the playable areas.
     if (!profile.playable_areas.empty()) {
         output << ",\"playable_areas\":[";
         bool first = true;
+
+        // Each area.
         for (const auto& area : profile.playable_areas) {
+            // Separate the records.
             if (!first) {
                 output << ',';
             }
+
             first = false;
             output << "{\"minimum\":[" << area.minimum[0] << ',' << area.minimum[1] << ','
                    << area.minimum[2] << "],\"maximum\":[" << area.maximum[0] << ','
                    << area.maximum[1] << ',' << area.maximum[2] << "]}";
         }
+
         output << ']';
     }
+
     output << "}\n";
+
     return output.str();
 }
 
@@ -177,6 +219,7 @@ void report_terrain_coverage(
     const profiling::Zone trace("Report terrain probe coverage");
     auto unclassified = volume;
 
+    // A copy with every probe valid, to count what the validity mask drops.
     for (auto& probe : unclassified.probes) {
         probe.valid = true;
     }
@@ -186,18 +229,23 @@ void report_terrain_coverage(
     std::size_t coarse_covered = 0, combined_covered = 0, compared = 0;
     double difference_squared = 0, reference_squared = 0;
 
+    // Sample the centre of every terrain triangle.
     for (const auto& instance : level.instances[static_cast<std::size_t>(scene::Layer::Terrain)]) {
         const auto& m = instance.matrix;
         const Float3 a{m[0], m[1], m[2]}, b{m[4], m[5], m[6]}, c{m[8], m[9], m[10]};
+
         const auto ca = renderer::cross(b, c), cb = renderer::cross(c, a),
                    cc = renderer::cross(a, b);
         const float determinant = renderer::dot(a, ca);
 
+        // Each primitive of the instance.
         for (const auto& primitive : level.models.at(instance.model).primitives) {
+            // Each triangle.
             for (std::size_t i = 0; i + 2 < primitive.index_count; i += 3) {
                 Float3 position{}, normal{};
                 std::array<Float3, 3> points;
 
+                // Its corners.
                 for (unsigned k = 0; k < 3; ++k) {
                     const auto& vertex =
                         level.vertices.at(level.indices.at(primitive.first_index + i + k));
@@ -206,9 +254,11 @@ void report_terrain_coverage(
                         {vertex.position[0], vertex.position[1], vertex.position[2]}
                     );
 
+                    // Sum the centre and the normal per axis.
                     for (unsigned axis = 0; axis < 3; ++axis) {
                         position[axis] += points[k][axis] / 3;
 
+                        // A singular matrix keeps the geometric normal.
                         if (std::abs(determinant) > 1e-12f) {
                             normal[axis] +=
                                 (ca[axis] * vertex.normal[0] + cb[axis] * vertex.normal[1]
@@ -231,24 +281,29 @@ void report_terrain_coverage(
                     }
                 );
 
+                // With a coarse grid only terrain inside the dense grid counts.
                 if (coarse) {
                     bool inside = true;
 
                     Float3 relative{};
 
+                    // The point relative to the grid's origin.
                     for (unsigned axis = 0; axis < 3; ++axis) {
                         relative[axis] = position[axis] - volume.grid.origin[axis];
                     }
 
                     relative = volume.grid.frame.to_local(relative);
 
+                    // Inside on every axis, within the grid's cells.
                     for (unsigned axis = 0; axis < 3; ++axis) {
                         const float coordinate = relative[axis] / volume.grid.spacing[axis];
+
                         inside =
                             inside && coordinate >= 0
                             && coordinate <= static_cast<float>(volume.grid.dimensions[axis] - 1);
                     }
 
+                    // Terrain outside the dense grid is skipped.
                     if (!inside) {
                         continue;
                     }
@@ -256,6 +311,7 @@ void report_terrain_coverage(
 
                 opposed += renderer::dot(normal, geometric) < 0;
 
+                // A missing normal uses the geometric one.
                 if (renderer::dot(normal, normal) < 1e-12f) {
                     normal = geometric;
                 }
@@ -263,21 +319,26 @@ void report_terrain_coverage(
                 ++total;
                 const bool valid = sample_probes(volume, position, normal).has_value();
 
+                // Count points that only the validity mask drops.
                 if (!valid && sample_probes(unclassified, position, normal)) {
                     ++classification_fallbacks;
                 }
 
                 covered += valid;
 
+                // Compare the dense and coarse results.
                 if (coarse) {
                     const auto base = sample_probes(*coarse, position, normal);
                     const auto combined = sample_probe_volumes(*coarse, &volume, position, normal);
+
                     coarse_covered += base.has_value();
                     combined_covered += combined.has_value();
 
+                    // Both must sample.
                     if (base && combined) {
                         ++compared;
 
+                        // Sum the difference per channel.
                         for (unsigned channel = 0; channel < 3; ++channel) {
                             const double delta =
                                 combined->irradiance[channel] - base->irradiance[channel];
@@ -288,6 +349,7 @@ void report_terrain_coverage(
                     }
                 }
 
+                // Upright terrain is counted apart.
                 if (normal[2] > 0.5f * std::sqrt(renderer::dot(normal, normal))) {
                     ++upright;
                     upright_covered += valid;
@@ -304,6 +366,7 @@ void report_terrain_coverage(
     output << "Fallbacks attributable to probe classification " << classification_fallbacks
            << "; diagnostic only, invalid probes remain disabled\n";
 
+    // With a coarse grid the comparison is reported too.
     if (coarse) {
         output << "Within dense nominal bounds: " << total << " terrain centres; sparse covered "
                << coarse_covered << "; dense covered " << covered << "; combined covered "
@@ -318,16 +381,19 @@ void write_bake_file(const fs::path& path, std::span<const std::uint8_t> bytes) 
 
     const fs::path temporary = path.string() + ".tmp";
 
+    // A bake never writes over an earlier one.
     if (fs::exists(path) || fs::exists(temporary)) {
         throw std::runtime_error("output or temporary file already exists");
     }
 
+    // Make the output's folder.
     if (!path.parent_path().empty()) {
         fs::create_directories(path.parent_path());
     }
 
     std::ofstream file(temporary, std::ios::binary);
 
+    // A failed write is an error.
     if (!file
         || !file.write(
             reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size())
@@ -337,6 +403,7 @@ void write_bake_file(const fs::path& path, std::span<const std::uint8_t> bytes) 
 
     file.close();
 
+    // A failed close is an error.
     if (!file) {
         throw std::runtime_error("cannot close probe output");
     }
@@ -353,6 +420,7 @@ void write_scene_report(
     unsigned light_set
 ) {
     const auto& environment = exported.scene.environment;
+
     const auto vertex_emitters = std::count_if(
         exported.scene.triangles.begin(),
         exported.scene.triangles.end(),
@@ -398,8 +466,10 @@ void write_grid_report(std::ostream& report, const ProbeGrid& grid, const BakeSe
         12;  // Packed RGB irradiance and two float distance moments.
     constexpr std::size_t kMetadataBytes = 8;  // RGBA16F offset and status per allocated tile.
     ProbeVolume payload;
+
     payload.grid = grid;
     const auto resolution = grid.map_resolution;
+
     report << "\nprobe_origin " << grid.origin[0] << ' ' << grid.origin[1] << ' ' << grid.origin[2]
            << "\nprobe_orientation " << grid.frame.axis[0] << ' ' << grid.frame.axis[1]
            << "\nprobe_pitch " << grid.frame.pitch[0] << ' ' << grid.frame.pitch[1]
@@ -418,6 +488,7 @@ void write_grid_report(std::ostream& report, const ProbeGrid& grid, const BakeSe
     // Retain the direction beside the bake identity for local lighting inspection.
     if (settings.sunlight_direction) {
         const auto& direction = *settings.sunlight_direction;
+
         report << "sunlight_direction " << direction[0] << ' ' << direction[1] << ' '
                << direction[2] << '\n';
     }
@@ -435,6 +506,7 @@ void write_material_report(std::ostream& report, const scene::LevelData& level) 
     for (std::size_t i = 0; i < level.materials.size(); ++i) {
         const auto& material = level.materials[i];
 
+        // Only emitting materials are listed.
         if (*std::max_element(material.emission.begin(), material.emission.end()) <= 0) {
             continue;
         }
@@ -444,6 +516,7 @@ void write_material_report(std::ostream& report, const scene::LevelData& level) 
                << material.emission_vertex_colour << " contrast " << material.emission_contrast
                << " diffuse_scale " << material.diffuse_scale << " texture ";
 
+        // The emission texture, when there is one.
         if (material.emission_image >= 0) {
             report << std::quoted(
                 level.image_paths.at(static_cast<std::size_t>(material.emission_image))
@@ -466,6 +539,7 @@ ProbeBakeReport::ProbeBakeReport(
 )
     : m_settings(settings) {
     const profiling::Zone trace("Prepare probe reports");
+
     std::ostringstream scene_text, material_text;
     write_scene_report(scene_text, exported, settings, light_set);
     write_material_report(material_text, level);
@@ -477,12 +551,14 @@ ProbeBakeReport::ProbeBakeReport(
 std::string ProbeBakeReport::describe(const ProbeGrid& grid) const {
     const profiling::Zone trace("Describe probe bake");
     std::ostringstream report;
+
     report << "probe_format_version " << kProbeFormatVersion << "\nbake_version "
            << grid.bake_version << "\ngame_version " << grid.game_version << "\nlevel "
            << grid.level;
     report << m_scene;
     write_grid_report(report, grid, m_settings);
     report << m_materials;
+
     return report.str();
 }
 

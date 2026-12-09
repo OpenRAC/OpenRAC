@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // GTAO pass recording; graph declarations and depth hierarchy scheduling keep shader work unchanged.
+
 #include <algorithm>
 
 #include "common/stats.h"
@@ -15,6 +16,7 @@
 
 namespace openrac::renderer {
 using namespace gl;
+
 bool Gtao::execute(
     const FrameInput& input, const RenderTarget& target, bool apply_to_colour, bool evaluate_only
 ) {
@@ -27,6 +29,8 @@ bool Gtao::execute(
 #endif
     // Reference barriers also order disjoint levels of the shared hierarchy allocation.
     const auto mip_count = hi_z ? m_hi_z.sampled_levels().size() : 0;
+
+    // Build each Hi-Z level from the one before, with a barrier between.
     for (unsigned level = 0; level < mip_count; ++level) {
         glMemoryBarrier(GL_SHADER_STORAGE_BARRIER_BIT | GL_TEXTURE_FETCH_BARRIER_BIT);
         m_hi_z.build_level(m_sampled_depth, level);
@@ -51,6 +55,7 @@ void Gtao::evaluate(const FrameInput& input, const RenderTarget& target, bool hi
     const stats::Scope horizons("GTAO horizons", stats::kGpu);
     const unsigned variant = m_program + (options.hi_z ? kProgramVariants : 0u);
     const bool low = options.quality == GtaoQuality::Low;
+
     Shader& evaluate = options.quality == GtaoQuality::Quality ? m_evaluate[variant]
                                                                : m_evaluate_performance[variant];
     evaluate.use();
@@ -76,6 +81,7 @@ void Gtao::filter(const FrameInput& input, const RenderTarget& target, bool appl
     const auto& options = input.gtao_settings;
     const Mat4& p = input.camera.projection;
     const int scale = options.half_resolution ? 2 : 1;
+
     glActiveTexture(GL_TEXTURE0 + 1);
     glBindTexture(world::gl::GL_TEXTURE_BUFFER, m_ao_texture);
     glBindFramebuffer(GL_FRAMEBUFFER, apply_to_colour ? target.framebuffer : m_visibility.id());

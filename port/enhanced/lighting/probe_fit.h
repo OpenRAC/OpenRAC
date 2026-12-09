@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
+// Searches for the rotation of a probe grid that best fits a set of points.
+
 #pragma once
 #include <functional>
 

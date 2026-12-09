@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // pipeline.h's end-to-end native controller; source decoding and numerical work stay in-process.
+
 #include "enhanced/tools/baker/pipeline/pipeline.h"
 
 #include <algorithm>
@@ -69,9 +70,11 @@ int run_bake_pipeline(std::span<const std::string> arguments, std::ostream& outp
         if (options.texture_format == ProbeTextureFormat::Automatic) {
             options.texture_format = detect_probe_texture_format();
         }
+
         std::filesystem::create_directories(options.output);
         pipeline::CacheLock lock(options.output);
         pipeline::Events events(options, levels, output);
+
         // Native controllers borrow immutable descriptors until the admission scheduler joins them.
         const auto result = schedule_native_levels(
             schedule(options, levels),

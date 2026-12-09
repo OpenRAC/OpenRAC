@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Optional per-level reflection bake following successful GI read-back verification.
+
 #pragma once
 #include <filesystem>
 #include <ostream>
@@ -33,8 +34,9 @@ struct EnvironmentStageInput {
     const BakeSettings& settings;         // Shared transport and traversal settings.
     std::span<const EnvironmentFloorSample> floors;  // Prepared playable floors, without copying.
     std::span<const ProbeVolume>
-        verified_field{};  // Optional completed density field, borrowed until return.
-    std::filesystem::path overrides;
+        verified_field{};             // Optional completed density field, borrowed until return.
+    std::filesystem::path overrides;  // Folder of the player's level overrides.
+    // Spatial placement, or null for floor placement.
     const bake_detail::SpatialPlacement* spatial = nullptr;
 };
 

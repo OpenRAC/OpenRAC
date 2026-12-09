@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Enhanced baker command-line dispatch for interior inference, GI and reflection transport.
+
 #include <algorithm>
 #include <cfenv>
 #include <charconv>
@@ -65,6 +66,7 @@ unsigned integer(std::string_view text) {
     unsigned out = 0;
     auto result = std::from_chars(text.data(), text.data() + text.size(), out);
 
+    // The whole text must be a number.
     if (result.ec != std::errc{} || result.ptr != text.data() + text.size()) {
         throw std::runtime_error("invalid integer option");
     }
@@ -77,6 +79,7 @@ float real(const std::string& text) {
     std::size_t end = 0;
     const float value = std::stof(text, &end);
 
+    // The whole text must be a finite number.
     if (end != text.size() || !std::isfinite(value)) {
         throw std::runtime_error("invalid float option");
     }
@@ -185,6 +188,7 @@ void prepare_emission_command(int argc, char** argv) {
 
     // Standalone preparation may use the same bounded hashing budget as automatic bakes.
     if (argc == 7) {
+        // The optional thread count is at most 256.
         if (std::string_view(argv[5]) != "--threads" || integer(argv[6]) > 256) {
             throw std::runtime_error("emission threads must be between zero and 256");
         }
@@ -243,6 +247,8 @@ void water_command(int argc, char** argv) {
 void crash_write(const char* text) {
     std::size_t size = 0;
 
+    // Count the text's length without calling into the library, which is unsafe in a signal
+    // handler.
     while (text[size]) {
         ++size;
     }
@@ -254,9 +260,11 @@ void crash_write_hex(std::uintptr_t value) {
     char text[2 + 16 + 1] = {'0', 'x'};
     int length = 2;
 
+    // Write the hex digits, leaving out leading zeros.
     for (int shift = 60; shift >= 0; shift -= 4) {
         const unsigned digit = (value >> shift) & 0xF;
 
+        // Skip leading zeros, but always write the last digit.
         if (digit || length > 2 || shift == 0) {
             text[length++] = static_cast<char>(digit < 10 ? '0' + digit : 'a' + digit - 10);
         }
@@ -271,6 +279,7 @@ _Unwind_Reason_Code crash_frame(_Unwind_Context* context, void* count) {
     auto& frames = *static_cast<int*>(count);
     const auto pc = static_cast<std::uintptr_t>(_Unwind_GetIP(context));
 
+    // Stop after 32 frames.
     if (!pc || ++frames > 32) {
         return frames > 32 ? _URC_END_OF_STACK : _URC_NO_REASON;
     }
@@ -278,10 +287,13 @@ _Unwind_Reason_Code crash_frame(_Unwind_Context* context, void* count) {
     crash_write("  at ");
     Dl_info info{};
 
+    // Name the frame's module and offset when the loader knows them.
     if (dladdr(reinterpret_cast<void*>(pc), &info) && info.dli_fname) {
         const char* name = info.dli_fname;
 
+        // Keep only the file name of the module's path.
         for (const char* c = name; *c; ++c) {
+            // A slash starts a new file name.
             if (*c == '/') {
                 name = c + 1;
             }
@@ -291,6 +303,7 @@ _Unwind_Reason_Code crash_frame(_Unwind_Context* context, void* count) {
         crash_write("+");
         crash_write_hex(pc - reinterpret_cast<std::uintptr_t>(info.dli_fbase));
 
+        // Add the symbol's name when there is one.
         if (info.dli_sname) {
             crash_write(" ");
             crash_write(info.dli_sname);
@@ -300,6 +313,7 @@ _Unwind_Reason_Code crash_frame(_Unwind_Context* context, void* count) {
     }
 
     crash_write("\n");
+
     return _URC_NO_REASON;
 }
 
@@ -314,6 +328,7 @@ void on_crash(int sig, siginfo_t* info, void*) {
     crash_write("\nprobe bake: crashed with ");
     crash_write(name);
 
+    // Faults name the address they hit; an abort has none.
     if (sig != SIGABRT) {
         crash_write(" at address ");
         crash_write_hex(reinterpret_cast<std::uintptr_t>(info->si_addr));
@@ -321,6 +336,7 @@ void on_crash(int sig, siginfo_t* info, void*) {
 
     crash_write("\n");
     int frames = 0;
+
     _Unwind_Backtrace(crash_frame, &frames);
     // SA_RESETHAND restored the default action: raising again ends the process as the crash would.
     raise(sig);
@@ -330,6 +346,7 @@ void install_crash_report() {
     // Its own stack, so a stack overflow on the main thread is still reported.
     static char stack[64 * 1024];
     stack_t alternate{};
+
     alternate.ss_sp = stack;
     alternate.ss_size = sizeof(stack);
     sigaltstack(&alternate, nullptr);
@@ -339,6 +356,7 @@ void install_crash_report() {
     action.sa_flags = SA_SIGINFO | SA_RESETHAND | SA_ONSTACK;
     sigemptyset(&action.sa_mask);
 
+    // Report each fatal signal.
     for (const int sig : {SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGABRT}) {
         sigaction(sig, &action, nullptr);
     }
@@ -355,37 +373,49 @@ void install_crash_report() {}
 int main(int argc, char** argv) {
     install_crash_report();
 
+    // A thrown error is printed and the bake fails with exit code 1.
     try {
+        // Print the emission texture fingerprint.
         if (argc == 4 && std::string_view(argv[1]) == "--print-emission-fingerprint") {
             std::cout << emission_texture_fingerprint(argv[2], argv[3]) << '\n';
             return 0;
         }
+
+        // Print the key of a mod's bake variant.
         if (argc == 3 && std::string_view(argv[1]) == "--print-mod-key") {
             std::cout << probe_variant_key(argv[2]) << '\n';
             return 0;
         }
+
+        // Print the input hash of a modded source.
         if (argc == 4 && std::string_view(argv[1]) == "--print-modded-source") {
             std::cout << probe_input_hash(argv[2], argv[3]) << '\n';
             return 0;
         }
+
         profiling::thread_name("Enhanced bake");
 
+        // Print a level's mesh emission.
         if (argc == 3 && std::string_view(argv[1]) == "--calculate-mesh-emission") {
             std::cout << calculate_mesh_emission(argv[2]);
             return 0;
         }
 
+        // Move a level's mesh emission into the catalog.
         if (argc == 4 && std::string_view(argv[1]) == "--migrate-mesh-emission") {
             migrate_mesh_emission(argv[2], argv[3]);
             return 0;
         }
 
+        // Inspect one emissive review task.
         if (argc > 1 && std::string_view(argv[1]) == "--inspect-emissive-task") {
+            // The command takes three arguments.
             if (argc != 5) {
                 throw std::runtime_error(
                     "--inspect-emissive-task requires LEVELS_DIR REVIEW_JSON TASK_ID"
                 );
             }
+
             inspect_emissive_task(argv[2], argv[3], argv[4], std::cout);
             return 0;
         }
@@ -400,10 +430,12 @@ int main(int argc, char** argv) {
             std::cout << "{\"version\":1,\"algorithm\":\"native-water-v1\",\"format\":3}\n";
             return 0;
         }
+
         // Inspection exposes the declarative decoder without running numerical water baking.
         if (argc == 3 && std::string_view(argv[1]) == "--decode-water") {
             const auto decoded = water::decode_sources(argv[2]);
 
+            // The water sources must decode.
             if (!decoded) {
                 throw std::runtime_error(decoded.error().message);
             }
@@ -414,42 +446,57 @@ int main(int argc, char** argv) {
 
         // The experimental patch is emitted separately from launcher water assets.
         if (argc > 1 && std::string_view(argv[1]) == "--bake-pokitaru-coast") {
+            // The coast bake takes five arguments.
             if (argc != 7) {
                 throw std::runtime_error("--bake-pokitaru-coast requires LEVEL_DIR X Y SIZE CELL");
             }
+
             const auto patch = water::pokitaru_coast(
                 argv[2], {real(argv[3]), real(argv[4])}, integer(argv[5]), real(argv[6])
             );
+
+            // A failed coast bake is an error.
             if (!patch) {
                 throw std::runtime_error(patch.error().message);
             }
+
             std::cout << *patch << '\n';
             return 0;
         }
 
         // The spectrum keeps its dominant coastal responses in one runtime sidecar.
         if (argc > 1 && std::string_view(argv[1]) == "--bake-ocean-spectrum") {
+            // The spectrum bake takes two arguments.
             if (argc != 4) {
                 throw std::runtime_error("--bake-ocean-spectrum requires PATCH OFFSHORE_DEPTH");
             }
+
             const auto spectrum = water::ocean_spectrum(argv[2], real(argv[3]));
+
+            // A failed spectrum bake is an error.
             if (!spectrum) {
                 throw std::runtime_error(spectrum.error().message);
             }
+
             std::cout << *spectrum << '\n';
             return 0;
         }
 
         // Bake one steady incoming mode before integrating any wave response with rendering.
         if (argc > 1 && std::string_view(argv[1]) == "--bake-coastal-wave") {
+            // The wave bake takes four arguments.
             if (argc != 6) {
                 throw std::runtime_error("--bake-coastal-wave requires PATCH PERIOD HEADING DEPTH");
             }
+
             const auto wave =
                 water::coastal_wave(argv[2], real(argv[3]), real(argv[4]), real(argv[5]));
+
+            // A failed wave bake is an error.
             if (!wave) {
                 throw std::runtime_error(wave.error().message);
             }
+
             std::cout << *wave << '\n';
             return 0;
         }
@@ -460,48 +507,64 @@ int main(int argc, char** argv) {
             return 0;
         }
 
+        // Audit a bake's GI at the given receivers.
         if (argc > 1 && std::string_view(argv[1]) == "--audit-gi") {
+            // The audit takes a bake and a receivers file.
             if (argc != 5 || std::string_view(argv[3]) != "--receivers") {
                 throw std::runtime_error("--audit-gi requires BAKE_DIR --receivers RECEIVERS.json");
             }
+
             std::cout << audit_gi_support(argv[2], argv[4]);
             return 0;
         }
 
+        // Refresh a bake's reflection coverage report.
         if (argc > 1 && std::string_view(argv[1]) == "--refresh-reflection-coverage") {
+            // The refresh takes a bake and a level.
             if (argc != 5 || std::string_view(argv[3]) != "--level-dir") {
                 throw std::runtime_error(
                     "--refresh-reflection-coverage requires BAKE_DIR --level-dir LEVEL_DIR"
                 );
             }
+
             refresh_level_environment_coverage(argv[4], argv[2]);
             std::cout << "Refreshed read-only reflection coverage audit\n";
             return 0;
         }
 
+        // Print the size of a probe asset's header.
         if (argc == 3 && std::string_view(argv[1]) == "--probe-header-bytes") {
             std::cout << probe_header_bytes(argv[2]) << '\n';
             return 0;
         }
 
+        // Preview a level's structure hints.
         if (argc > 1 && std::string_view(argv[1]) == "--structure-preview") {
+            // The preview takes an output folder and a level.
             if (argc != 5 || std::string_view(argv[3]) != "--level-dir") {
                 throw std::runtime_error(
                     "--structure-preview requires OUTPUT_DIR --level-dir LEVEL_DIR"
                 );
             }
+
             fs::create_directories(argv[2]);
             const auto report = preview_structure_hints(argv[4], argv[2], std::cout);
+
             std::cout << "Structure placement: " << report.string() << '\n';
             return 0;
         }
+
+        // Write a debug preview from a finished bake.
         if (argc > 1 && std::string_view(argv[1]) == "--debug-preview-from") {
             const bool no_prototypes = argc == 6 && std::string_view(argv[5]) == "--no-prototypes";
+
+            // The preview takes a bake and a level, and an optional flag.
             if ((argc != 5 && !no_prototypes) || std::string_view(argv[3]) != "--level-dir") {
                 throw std::runtime_error(
                     "--debug-preview-from requires BAKE_DIR --level-dir LEVEL_DIR [--no-prototypes]"
                 );
             }
+
             std::cout << "Bake preview: "
                       << write_debug_preview(argv[4], argv[2], !no_prototypes).string() << '\n';
             return 0;
@@ -550,6 +613,7 @@ int main(int argc, char** argv) {
 
         // Resolve the directory first: explicit CLI overrides win in any order.
         for (int i = 1; i + 1 < argc; ++i) {
+            // Read the level folder and its overrides from the arguments.
             if (std::string_view(argv[i]) == "--level-dir") {
                 directory = argv[++i];
             } else if (std::string_view(argv[i]) == "--level-overrides") {
@@ -557,10 +621,12 @@ int main(int argc, char** argv) {
             } else if (std::string_view(argv[i]) == "--tracy-wait") {
                 const float seconds = real(argv[++i]);
 
+                // A Tracy wait is from 0 to 120 seconds.
                 if (seconds < 0 || seconds > 120) {
                     throw std::runtime_error("Tracy wait must be between 0 and 120 seconds");
                 }
 
+                // Without a Tracy capture the wait fails.
                 if (!profiling::wait_for_connection(
                         std::chrono::milliseconds(static_cast<int>(seconds * 1000))
                     )) {
@@ -579,42 +645,51 @@ int main(int argc, char** argv) {
         Float3 environment = profile.activation.environment;
         unsigned resolution = profile.map_resolution, light_set = profile.activation.light_set;
         BakeSettings settings = profile.activation.bake;
+
         settings.texture_format = ProbeTextureFormat::Automatic;
         unsigned threads = 0;
         std::optional<std::array<float, 6>> bounds;
+
         bool lattice_bounds =
             false;  // Local coordinates name integer cells rather than world units.
         std::optional<float> max_distance;
 
+        // Read the options.
         for (int i = 1; i < argc; ++i) {
             const std::string_view argument = argv[i];
 
+            // Print the usage.
             if (argument == "--help") {
                 usage();
                 return 0;
             }
 
+            // Print the effective profile.
             if (argument == "--print-profile") {
                 print_profile = true;
                 continue;
             }
 
+            // Inspect the level without baking.
             if (argument == "--inspect") {
                 inspect = true;
                 continue;
             }
 
+            // Round like the game's FPU.
             if (argument == "--game-rounding") {
                 game_rounding = true;
                 continue;
             }
 
+            // Every other option takes a value.
             if (i + 1 >= argc) {
                 throw std::runtime_error("option needs a value");
             }
 
             const std::string value = argv[++i];
 
+            // Store the option by its name.
             if (argument == "--compression") {
                 settings.texture_format = parse_probe_texture_format(value);
             } else if (argument == "--level-dir" || argument == "--level-overrides"
@@ -629,13 +704,16 @@ int main(int argc, char** argv) {
             } else if (argument == "--max-distance") {
                 max_distance = real(value);
             } else if (argument == "--spacing") {
+                // One number is used for every axis; otherwise three.
                 if (value.find(',') == std::string::npos) {
                     spacing.fill(real(value));
                 } else {
                     std::istringstream stream(value);
                     std::string component;
 
+                    // Read the three coordinates.
                     for (float& n : spacing) {
+                        // Fewer than three is an error.
                         if (!std::getline(stream, component, ',')) {
                             throw std::runtime_error("spacing needs X,Y,Z");
                         }
@@ -643,6 +721,7 @@ int main(int argc, char** argv) {
                         n = real(component);
                     }
 
+                    // More than three is an error.
                     if (std::getline(stream, component, ',') || value.back() == ',') {
                         throw std::runtime_error("spacing needs exactly three coordinates");
                     }
@@ -653,7 +732,9 @@ int main(int argc, char** argv) {
                 std::istringstream stream(value);
                 std::string component;
 
+                // Read the six coordinates.
                 for (float& n : parsed) {
+                    // Fewer than six is an error.
                     if (!std::getline(stream, component, ',')) {
                         throw std::runtime_error("bounds needs six comma-separated coordinates");
                     }
@@ -661,6 +742,7 @@ int main(int argc, char** argv) {
                     n = real(component);
                 }
 
+                // More than six is an error.
                 if (std::getline(stream, component, ',')) {
                     throw std::runtime_error("bounds needs exactly six coordinates");
                 }
@@ -669,6 +751,7 @@ int main(int argc, char** argv) {
             } else if (argument == "--environment") {
                 environment.fill(real(value));
             } else if (argument == "--sky") {
+                // The sky is the level's or a uniform one.
                 if (value != "level" && value != "uniform") {
                     throw std::runtime_error("sky must be level or uniform");
                 }
@@ -677,6 +760,7 @@ int main(int argc, char** argv) {
             } else if (argument == "--sky-intensity") {
                 settings.sky_intensity = real(value);
 
+                // The sky intensity must not be negative.
                 if (settings.sky_intensity < 0) {
                     throw std::runtime_error("negative sky intensity");
                 }
@@ -699,18 +783,23 @@ int main(int argc, char** argv) {
             }
         }
 
+        // A level and something to do are needed.
         if (directory.empty() || (!inspect && !print_profile && output.empty() && verify.empty())) {
             usage();
             return 1;
         }
 
+        // Pick the compression the GPU supports when none is given.
         if (settings.texture_format == ProbeTextureFormat::Automatic) {
             settings.texture_format = detect_probe_texture_format();
         }
+
+        // Print the defaults the profile resolves to, for region planners.
         if (print_profile) {
             // Machine-readable defaults for region planners: one C++ resolver
             // owns schema validation and default values for all consumers.
             auto resolved = profile;
+
             resolved.activation = {settings, light_set, environment};
             resolved.sparse_spacing = spacing;
             resolved.map_resolution = resolution;
@@ -718,10 +807,12 @@ int main(int argc, char** argv) {
             return 0;
         }
 
+        // Comparing needs an asset to verify.
         if (!compare_coarse.empty() && verify.empty()) {
             throw std::runtime_error("--compare-coarse requires --verify LOCAL_FILE");
         }
 
+        // A bake never writes over an earlier one.
         if (!output.empty()
             && (fs::exists(output) || fs::exists(output.string() + ".txt")
                 || fs::exists(output.string() + ".tmp"))) {
@@ -731,18 +822,21 @@ int main(int argc, char** argv) {
         json::Value manifest;
         std::string error;
 
+        // A manifest that does not parse is an error.
         if (!json::parse_file((directory / "manifest.json").string(), manifest, error)) {
             throw std::runtime_error(error);
         }
 
         const std::string game = manifest["game"].string(), version = manifest["version"].string();
 
+        // Only exports the baker supports are baked.
         if (!bake_identity_supported(game, version)) {
             throw std::runtime_error("expected a RAC1 PAL or NTSC, RAC2 or RAC3 PAL export");
         }
 
         scene::LevelData level;
 
+        // The --game-rounding option rounds toward zero.
         if (game_rounding) {
             std::fesetround(FE_TOWARDZERO);
         }
@@ -750,29 +844,37 @@ int main(int argc, char** argv) {
         std::cout << "Loading extracted level " << directory.string() << std::endl;
 
         const auto edited = overrides.empty() ? fs::path{} : overrides / "placements.json";
+
+        // The level must load.
         if (!scene::load_level(directory, level, error, {.edited = edited})) {
             throw std::runtime_error(error);
         }
 
+        // A level must know its number.
         if (level.level < 0) {
             throw std::runtime_error("level identity missing");
         }
 
+        // Verify an existing asset instead of baking.
         if (!verify.empty()) {
             ProbeActivation expected;
+
             expected.bake = settings;
             expected.light_set = light_set;
             expected.environment = environment;
             ProbeAssetLoader loader(level, expected);
             const auto volume = loader.load_with_previous_defaults(verify, profile, true);
+
             std::cout << "Probe asset verified: " << volume.grid.game_version << " level "
                       << volume.grid.level << ", " << volume.probes.size()
                       << " probes; scene and settings match\n";
 
+            // Report terrain coverage, against a coarse asset when given.
             if (compare_coarse.empty()) {
                 report_terrain_coverage(level, volume, nullptr, std::cout);
             } else {
                 const auto coarse = loader.load(compare_coarse, true);
+
                 validate_probe_pair(coarse, volume);
                 report_terrain_coverage(level, volume, &coarse, std::cout);
             }
@@ -786,10 +888,12 @@ int main(int argc, char** argv) {
         // The source sidecar is already part of the canonical scene fingerprint used at runtime.
         auto interior_report = apply_interior_sources(level, exported.scene, &emission_cache);
 
+        // Interior sources must apply.
         if (!interior_report) {
             throw std::runtime_error(interior_report.error().message);
         }
 
+        // Report the interior emitters when there are any.
         if (!interior_report->empty()) {
             std::cout << "interior_area_emitters " << exported.scene.area_emitters.size() << '\n';
         }
@@ -811,6 +915,7 @@ int main(int argc, char** argv) {
             grid = sparse_probe_grid(exported, spacing, resolution);
         }
 
+        // An explicit distance limit replaces the grid's.
         if (max_distance) {
             grid.max_distance = *max_distance;
             grid.validate();
@@ -820,9 +925,11 @@ int main(int argc, char** argv) {
         grid.level = static_cast<std::uint32_t>(level.level);
         grid.settings_hash = probe_bake_settings_hash(grid, settings);
         std::ostringstream report;
+
         report << describe_probe_bake(level, exported, grid, settings, light_set);
         std::cout << report.str() << std::flush;
 
+        // Inspecting stops before the bake.
         if (inspect) {
             return 0;
         }
@@ -830,6 +937,7 @@ int main(int argc, char** argv) {
         // Free the loader's copies of meshes/textures before building the BVH.
         level = scene::LevelData{};
         auto last = start;
+
         const auto volume =
             ProbeBaker(exported.scene, settings, 0, nullptr, &emission_cache)
                 .bake(
@@ -837,6 +945,7 @@ int main(int argc, char** argv) {
                     [&](std::size_t done, std::size_t total) {
                         const auto now = std::chrono::steady_clock::now();
 
+                        // Report progress at the start, the end and every five seconds.
                         if (done == 0 || done == total || now - last >= std::chrono::seconds(5)) {
                             std::cout << "Baked " << done << '/' << total << " probes\n"
                                       << std::flush;
@@ -849,6 +958,7 @@ int main(int argc, char** argv) {
         // Check the asset that will be used by the renderer before publishing.
         const auto decoded = decode_gpu_probes(encoded);
 
+        // The written asset must decode to the same identity.
         if (!probe_identity_matches(
                 decoded, grid.game_version, grid.level, grid.scene_hash, grid.settings_hash
             )) {
@@ -870,6 +980,7 @@ int main(int argc, char** argv) {
                << "\nbake_seconds " << seconds << "\nasset_bytes " << encoded.size() << '\n';
         write_bake_file(output, encoded);
         const auto text = report.str();
+
         write_bake_file(
             output.string() + ".txt",
             std::span(reinterpret_cast<const std::uint8_t*>(text.data()), text.size())

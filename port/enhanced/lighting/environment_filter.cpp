@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Offline importance sampling; roughness levels use the same GGX alpha = roughness squared as water.
+
 #include "enhanced/lighting/environment_filter.h"
 
 #include <algorithm>
@@ -23,6 +24,7 @@ float dot(Float3 a, Float3 b) {
 Float3 unit(Float3 a) {
     const float length = std::sqrt(dot(a, a));
 
+    // Divide each component.
     for (auto& x : a) {
         x /= length;
     }
@@ -37,11 +39,13 @@ Float3 cross(Float3 a, Float3 b) {
 // Stable low-discrepancy sequence, identical on all worker counts.
 Float2 sequence(unsigned i, unsigned count) {
     unsigned bits = i;
+
     bits = (bits << 16) | (bits >> 16);
     bits = ((bits & 0x55555555u) << 1) | ((bits & 0xaaaaaaaau) >> 1);
     bits = ((bits & 0x33333333u) << 2) | ((bits & 0xccccccccu) >> 2);
     bits = ((bits & 0x0f0f0f0fu) << 4) | ((bits & 0xf0f0f0f0u) >> 4);
     bits = ((bits & 0x00ff00ffu) << 8) | ((bits & 0xff00ff00u) >> 8);
+
     return {(float(i) + .5f) / float(count), float(bits) * 2.3283064365386963e-10f};
 }
 
@@ -54,6 +58,7 @@ Float3 half_vector(Float3 n, float roughness, Float2 sample) {
     const auto bitangent = cross(n, tangent);
     Float3 result{};
 
+    // Each component.
     for (unsigned c = 0; c < 3; ++c) {
         result[c] = tangent[c] * sine * std::cos(angle) + bitangent[c] * sine * std::sin(angle)
                     + n[c] * cosine;
@@ -64,6 +69,7 @@ Float3 half_vector(Float3 n, float roughness, Float2 sample) {
 
 // Cross a cube edge before reading the neighbouring source face.
 Float3 source_texel(std::span<const Float3> faces, unsigned size, unsigned face, int x, int y) {
+    // Texels past the edge come from the next face.
     if (x < 0 || y < 0 || x >= int(size) || y >= int(size)) {
         const auto mapped = environment_face(environment_direction(
             face, {(float(x) + .5f) / float(size), (float(y) + .5f) / float(size)}
@@ -84,11 +90,14 @@ Float3 source_sample(std::span<const Float3> faces, unsigned size, Float3 direct
     const float fx = x - float(ix), fy = y - float(iy);
     Float3 result{};
 
+    // Blend the four nearest texels.
     for (int row = 0; row < 2; ++row) {
+        // Each column.
         for (int column = 0; column < 2; ++column) {
             const auto value = source_texel(faces, size, face, ix + column, iy + row);
             const float weight = (column ? fx : 1 - fx) * (row ? fy : 1 - fy);
 
+            // Each channel.
             for (unsigned c = 0; c < 3; ++c) {
                 result[c] += value[c] * weight;
             }
@@ -106,11 +115,14 @@ struct HalfVectorTerms {
 
 std::vector<HalfVectorTerms> half_vector_terms(float roughness, std::span<const Float2> samples) {
     std::vector<HalfVectorTerms> terms;
+
     terms.reserve(samples.size());
     const float alpha = roughness * roughness;
 
+    // Precompute each sample's terms.
     for (const auto sample : samples) {
         const float cosine = std::sqrt((1 - sample[1]) / (1 + (alpha * alpha - 1) * sample[1]));
+
         const float sine = std::sqrt(std::max(0.f, 1 - cosine * cosine)),
                     angle = 2 * kPi * sample[0];
         terms.push_back({sine, cosine, std::cos(angle), std::sin(angle)});
@@ -127,6 +139,7 @@ Float3 filtered(
     float roughness,
     std::span<const HalfVectorTerms> terms
 ) {
+    // Smooth surfaces take the source.
     if (roughness == 0) {
         return source_sample(faces, size, n);
     }
@@ -136,9 +149,11 @@ Float3 filtered(
     const auto tangent = unit(cross(std::abs(n[2]) < .99f ? Float3{0, 0, 1} : Float3{0, 1, 0}, n));
     const auto bitangent = cross(n, tangent);
 
+    // Sum each sample.
     for (const auto& term : terms) {
         Float3 h{};
 
+        // Each component.
         for (unsigned c = 0; c < 3; ++c) {
             h[c] = tangent[c] * term.sine * term.angle_cosine
                    + bitangent[c] * term.sine * term.angle_sine + n[c] * term.cosine;
@@ -148,12 +163,14 @@ Float3 filtered(
         const Float3 light{2 * nh * h[0] - n[0], 2 * nh * h[1] - n[1], 2 * nh * h[2] - n[2]};
         const float nl = std::max(0.f, dot(n, light));
 
+        // Samples below the surface are skipped.
         if (nl <= 0) {
             continue;
         }
 
         const auto value = source_sample(faces, size, light);
 
+        // Each channel.
         for (unsigned c = 0; c < 3; ++c) {
             sum[c] += value[c] * nl;
         }
@@ -161,6 +178,7 @@ Float3 filtered(
         weight += nl;
     }
 
+    // Normalise each channel.
     for (auto& c : sum) {
         c /= std::max(weight, 1e-6f);
     }
@@ -174,11 +192,13 @@ Float3 brdf(float nv, float roughness, std::span<const Float2> samples) {
     const float alpha = roughness * roughness, a2 = alpha * alpha;
     Float3 result{};
 
+    // Sum each sample.
     for (const auto sample : samples) {
         const auto h = half_vector({0, 0, 1}, roughness, sample);
         const float vh = std::max(0.f, dot(view, h));
         const float nl = 2 * vh * h[2] - nv;
 
+        // Samples below the surface are skipped.
         if (nl <= 0) {
             continue;
         }
@@ -187,10 +207,12 @@ Float3 brdf(float nv, float roughness, std::span<const Float2> samples) {
             nl * std::sqrt(nv * nv * (1 - a2) + a2) + nv * std::sqrt(nl * nl * (1 - a2) + a2);
         const float visible = 2 * nl * vh / std::max(denominator * h[2], 1e-6f);
         const float fresnel = std::pow(1 - vh, 5.f);
+
         result[0] += (1 - fresnel) * visible;
         result[1] += fresnel * visible;
     }
 
+    // Average each channel.
     for (auto& c : result) {
         c /= float(samples.size());
     }
@@ -204,6 +226,7 @@ void filter_environment(
 ) {
     const profiling::Zone zone("Filter environment GGX mips");
 
+    // The sample count, faces and probe must be valid.
     if (samples == 0 || faces.size() != std::size_t(6) * asset.resolution * asset.resolution
         || probe >= asset.probes.size()) {
         throw std::runtime_error("invalid environment filter input");
@@ -212,20 +235,26 @@ void filter_environment(
     const auto column = asset.probe_x(probe);
     std::vector<Float2> directions(samples);
 
+    // The sample directions.
     for (unsigned i = 0; i < samples; ++i) {
         directions[i] = sequence(i, samples);
     }
 
+    // Filter each mip.
     for (unsigned mip = 0; mip < asset.levels(); ++mip) {
         const unsigned size = asset.face_resolution(mip), side = asset.face_pitch(mip);
         const unsigned row = asset.probe_y(probe) + asset.level_row(mip);
+
         // Preserve the original GGX schedule rather than treating retained mip one as a mirror.
         const float roughness =
             float(mip + kEnvironmentFirstMip) / float(asset.levels() + kEnvironmentFirstMip - 1);
         const auto terms = half_vector_terms(roughness, directions);
 
+        // Each face.
         for (unsigned face = 0; face < 6; ++face) {
+            // Each row.
             for (unsigned y = 0; y < side; ++y) {
+                // Each texel.
                 for (unsigned x = 0; x < side; ++x) {
                     const auto direction = environment_direction(
                         face,
@@ -243,19 +272,23 @@ void filter_environment(
 }
 
 void integrate_environment_brdf(EnvironmentAsset& asset, unsigned samples) {
+    // The integration needs samples.
     if (samples == 0) {
         throw std::runtime_error("empty environment BRDF integration");
     }
 
     std::vector<Float2> directions(samples);
 
+    // The sample directions.
     for (unsigned i = 0; i < samples; ++i) {
         directions[i] = sequence(i, samples);
     }
 
     const unsigned begin = asset.brdf_row();
 
+    // Each row of the table.
     for (unsigned y = 0; y < kEnvironmentBrdfSize; ++y) {
+        // Each texel.
         for (unsigned x = 0; x < kEnvironmentBrdfSize; ++x) {
             asset.pixels[std::size_t(begin + y) * asset.width() + x] = pack_environment_colour(brdf(
                 (float(x) + .5f) / kEnvironmentBrdfSize,

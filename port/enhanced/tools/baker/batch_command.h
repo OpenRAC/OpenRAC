@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // The shared per-level batch entry point for standalone and coordinated native baking.
+
 #pragma once
 
 #include <istream>

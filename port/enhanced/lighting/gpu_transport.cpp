@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Vulkan ray-query transport: scene tables, one BLAS/TLAS, and chunked probe dispatches.
+
 #include "enhanced/lighting/gpu_transport.h"
 
 #include <algorithm>
@@ -53,6 +54,7 @@ struct BufferAllocation {
 };
 
 void check(VkResult result, const char* what) {
+    // A failed Vulkan call is an error.
     if (result != VK_SUCCESS) {
         throw std::runtime_error(
             std::string("GPU bake: ") + what + " failed (" + std::to_string(int(result)) + ")"
@@ -71,6 +73,7 @@ Vec4 v4(Float3 v, float w = 0) {
 
 float bits(std::int32_t value) {
     float f;
+
     std::memcpy(&f, &value, sizeof f);
     return f;
 }
@@ -136,16 +139,20 @@ static_assert(sizeof(Rectangle) == 96 && sizeof(Params) == 128);
 float emission_scale(const BakeTriangle& triangle, const BakeSettings& settings) {
     float scale = settings.surface_emission_scale;
 
+    // The last region that holds the whole triangle sets the scale.
     for (const auto& region : settings.surface_emission_regions) {
         bool inside = true;
 
+        // Each corner.
         for (const auto& p : triangle.vertices) {
+            // Per axis.
             for (unsigned axis = 0; axis < 3; ++axis) {
                 inside =
                     inside && p[axis] >= region.minimum[axis] && p[axis] <= region.maximum[axis];
             }
         }
 
+        // Use the region's scale.
         if (inside) {
             scale = region.scale;
         }
@@ -157,9 +164,11 @@ float emission_scale(const BakeTriangle& triangle, const BakeSettings& settings)
 // The placement kernel is the same source with OPENRAC_PLACEMENT defined.
 std::vector<std::uint32_t> compile(bool placement, std::string& error) {
     static std::once_flag once;
+
     std::call_once(once, [] { glslang::InitializeProcess(); });
     glslang::TShader shader(EShLangCompute);
     const char* text = kGpuProbeTraceSource;
+
     shader.setStrings(&text, 1);
     shader.setPreamble(placement ? "#define OPENRAC_PLACEMENT 1\n" : "");
     shader.setEnvInput(glslang::EShSourceGlsl, EShLangCompute, glslang::EShClientVulkan, 460);
@@ -167,14 +176,17 @@ std::vector<std::uint32_t> compile(bool placement, std::string& error) {
     shader.setEnvTarget(glslang::EShTargetSpv, glslang::EShTargetSpv_1_4);
     const auto messages = static_cast<EShMessages>(EShMsgSpvRules | EShMsgVulkanRules);
 
+    // A failed parse is an error.
     if (!shader.parse(GetDefaultResources(), 460, ECoreProfile, false, false, messages)) {
         error = shader.getInfoLog();
         return {};
     }
 
     glslang::TProgram program;
+
     program.addShader(&shader);
 
+    // A failed link is an error.
     if (!program.link(messages)) {
         error = program.getInfoLog();
         return {};
@@ -182,8 +194,10 @@ std::vector<std::uint32_t> compile(bool placement, std::string& error) {
 
     std::vector<std::uint32_t> code;
     glslang::SpvOptions options;
+
     options.disableOptimizer = false;
     glslang::GlslangToSpv(*program.getIntermediate(EShLangCompute), code, &options);
+
     return code;
 }
 }  // namespace
@@ -228,16 +242,22 @@ struct GpuTransport::Impl {
     Impl(const Scene& s, const BakeSettings& b) : scene(s), settings(b) {}
 
     ~Impl() {
+        // Wait for the device.
         if (device) {
             vkDeviceWaitIdle(device);
 
+            // Destroy the bottom structure.
             if (blas) {
                 vkDestroyAccelerationStructureKHR(device, blas, nullptr);
             }
+
+            // Destroy the top structure.
             if (tlas) {
                 vkDestroyAccelerationStructureKHR(device, tlas, nullptr);
             }
+
             const auto completed = submission_lifetime.complete(true);
+
             (void)completed;
             bound = {};
             owned.clear();
@@ -251,6 +271,7 @@ struct GpuTransport::Impl {
             vkDestroyDevice(device, nullptr);
         }
 
+        // Destroy the instance.
         if (instance) {
             vkDestroyInstance(instance, nullptr);
         }
@@ -258,6 +279,7 @@ struct GpuTransport::Impl {
 
     // ---- Device ----
     bool open(std::string& reason) {
+        // A missing loader means no GPU bake.
         if (volkInitialize() != VK_SUCCESS) {
             reason = "no Vulkan loader";
             return false;
@@ -269,9 +291,11 @@ struct GpuTransport::Impl {
         app.pApplicationName = "openrac-probe-bake";
         app.apiVersion = VK_API_VERSION_1_2;
         VkInstanceCreateInfo info{};
+
         info.sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO;
         info.pApplicationInfo = &app;
 
+        // A Vulkan 1.2 instance is needed.
         if (vkCreateInstance(&info, nullptr, &instance) != VK_SUCCESS) {
             reason = "no Vulkan 1.2 instance";
             return false;
@@ -279,17 +303,23 @@ struct GpuTransport::Impl {
 
         volkLoadInstanceOnly(instance);
         std::uint32_t count = 0;
+
         vkEnumeratePhysicalDevices(instance, &count, nullptr);
         std::vector<VkPhysicalDevice> devices(count);
+
         vkEnumeratePhysicalDevices(instance, &count, devices.data());
         int best = -1;
 
+        // Score each device.
         for (auto candidate : devices) {
             VkPhysicalDeviceProperties properties;
+
             vkGetPhysicalDeviceProperties(candidate, &properties);
             std::uint32_t extension_count = 0;
+
             vkEnumerateDeviceExtensionProperties(candidate, nullptr, &extension_count, nullptr);
             std::vector<VkExtensionProperties> extensions(extension_count);
+
             vkEnumerateDeviceExtensionProperties(
                 candidate, nullptr, &extension_count, extensions.data()
             );
@@ -299,6 +329,7 @@ struct GpuTransport::Impl {
                 });
             };
 
+            // Devices need Vulkan 1.2, ray queries and acceleration structures.
             if (properties.apiVersion < VK_API_VERSION_1_2 || !has(VK_KHR_RAY_QUERY_EXTENSION_NAME)
                 || !has(VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME)
                 || !has(VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME)) {
@@ -310,6 +341,7 @@ struct GpuTransport::Impl {
                               : properties.deviceType == VK_PHYSICAL_DEVICE_TYPE_CPU            ? 1
                                                                                                 : 2;
 
+            // Keep the best.
             if (score > best) {
                 best = score;
                 physical = candidate;
@@ -317,24 +349,30 @@ struct GpuTransport::Impl {
             }
         }
 
+        // No usable device means no GPU bake.
         if (!physical) {
             reason = "no Vulkan device with ray queries";
             return false;
         }
 
         std::uint32_t family_count = 0;
+
         vkGetPhysicalDeviceQueueFamilyProperties(physical, &family_count, nullptr);
         std::vector<VkQueueFamilyProperties> families(family_count);
+
         vkGetPhysicalDeviceQueueFamilyProperties(physical, &family_count, families.data());
         family = family_count;
 
+        // Find a compute queue.
         for (std::uint32_t i = 0; i < family_count; ++i) {
+            // The first family with compute.
             if (families[i].queueFlags & VK_QUEUE_COMPUTE_BIT) {
                 family = i;
                 break;
             }
         }
 
+        // No compute queue means no GPU bake.
         if (family == family_count) {
             reason = "no compute queue";
             return false;
@@ -345,15 +383,18 @@ struct GpuTransport::Impl {
         ray_query.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_QUERY_FEATURES_KHR;
         ray_query.rayQuery = VK_TRUE;
         VkPhysicalDeviceAccelerationStructureFeaturesKHR acceleration{};
+
         acceleration.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_FEATURES_KHR;
         acceleration.accelerationStructure = VK_TRUE;
         acceleration.pNext = &ray_query;
         VkPhysicalDeviceVulkan12Features vulkan12{};
+
         vulkan12.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES;
         vulkan12.bufferDeviceAddress = VK_TRUE;
         vulkan12.pNext = &acceleration;
         const float priority = 1;
         VkDeviceQueueCreateInfo queue_info{};
+
         queue_info.sType = VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO;
         queue_info.queueFamilyIndex = family;
         queue_info.queueCount = 1;
@@ -364,6 +405,7 @@ struct GpuTransport::Impl {
             VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME,
         };
         VkDeviceCreateInfo device_info{};
+
         device_info.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO;
         device_info.pNext = &vulkan12;
         device_info.queueCreateInfoCount = 1;
@@ -371,6 +413,7 @@ struct GpuTransport::Impl {
         device_info.enabledExtensionCount = 3;
         device_info.ppEnabledExtensionNames = extensions;
 
+        // A failed device is no GPU bake.
         if (vkCreateDevice(physical, &device_info, nullptr, &device) != VK_SUCCESS) {
             reason = "could not create the ray-query device";
             return false;
@@ -380,24 +423,30 @@ struct GpuTransport::Impl {
         vkGetDeviceQueue(device, family, 0, &queue);
         vkGetPhysicalDeviceMemoryProperties(physical, &memory);
         VkCommandPoolCreateInfo pool_info{};
+
         pool_info.sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO;
         pool_info.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
         pool_info.queueFamilyIndex = family;
         check(vkCreateCommandPool(device, &pool_info, nullptr, &pool), "command pool");
         VkCommandBufferAllocateInfo allocate{};
+
         allocate.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
         allocate.commandPool = pool;
         allocate.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
         allocate.commandBufferCount = 1;
         check(vkAllocateCommandBuffers(device, &allocate, &commands), "command buffer");
         VkFenceCreateInfo fence_info{};
+
         fence_info.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
         check(vkCreateFence(device, &fence_info, nullptr, &fence), "fence");
+
         return true;
     }
 
     std::uint32_t memory_type(std::uint32_t allowed, VkMemoryPropertyFlags wanted) const {
+        // Find a memory type with the wanted flags.
         for (std::uint32_t i = 0; i < memory.memoryTypeCount; ++i) {
+            // The first allowed match.
             if ((allowed & (1u << i)) && (memory.memoryTypes[i].propertyFlags & wanted) == wanted) {
                 return i;
             }
@@ -410,20 +459,25 @@ struct GpuTransport::Impl {
     Buffer make_buffer(VkDeviceSize size, VkBufferUsageFlags usage, bool host = true) {
         Buffer b;
         auto allocation = std::make_shared<BufferAllocation>(device);
+
         b.size = std::max<VkDeviceSize>(size, 16);
         b.usage = usage;
         VkBufferCreateInfo info{};
+
         info.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
         info.size = b.size;
         info.usage = usage | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT;
         check(vkCreateBuffer(device, &info, nullptr, &allocation->buffer), "buffer");
         b.buffer = allocation->buffer;
         VkMemoryRequirements requirements;
+
         vkGetBufferMemoryRequirements(device, b.buffer, &requirements);
         VkMemoryAllocateFlagsInfo flags{};
+
         flags.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_FLAGS_INFO;
         flags.flags = VK_MEMORY_ALLOCATE_DEVICE_ADDRESS_BIT;
         VkMemoryAllocateInfo allocate{};
+
         allocate.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
         allocate.pNext = &flags;
         allocate.allocationSize = requirements.size;
@@ -436,6 +490,7 @@ struct GpuTransport::Impl {
         b.memory = allocation->memory;
         check(vkBindBufferMemory(device, b.buffer, b.memory, 0), "bind memory");
 
+        // Host buffers are mapped.
         if (host) {
             check(vkMapMemory(device, b.memory, 0, VK_WHOLE_SIZE, 0, &b.mapped), "map");
         }
@@ -447,15 +502,19 @@ struct GpuTransport::Impl {
         b.address = vkGetBufferDeviceAddress(device, &address);
         b.lifetime = std::move(allocation);
         owned.push_back(b);
+
         return b;
     }
 
     template <class T>
     Buffer upload(const std::vector<T>& data, VkBufferUsageFlags usage) {
         auto b = make_buffer(data.size() * sizeof(T), usage);
+
+        // Copy the data in.
         if (!data.empty()) {
             std::memcpy(b.mapped, data.data(), data.size() * sizeof(T));
         }
+
         return b;
     }
 
@@ -466,49 +525,67 @@ struct GpuTransport::Impl {
         graph::State initial,
         graph::BufferKind kind = graph::BufferKind::Data
     ) {
+        // Acceleration structure buffers are their own kind.
         if (buffer.usage & VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR) {
             kind = graph::BufferKind::AccelerationStructure;
         }
+
         const auto handle = builder.import_buffer(
             "baker buffer",
             {{std::bit_cast<std::uint64_t>(buffer.buffer), 1}, buffer.size, initial, defined, kind}
         );
+
+        // A failed import is an error.
         if (!handle) {
             throw std::runtime_error(handle.error().message);
         }
+
         return *handle;
     }
 
     static graph::Plan compile_graph(const graph::Graph& builder) {
         const auto plan = builder.compile(graph::DeclarationRetention::Retain);
+
+        // A failed plan is an error.
         if (!plan) {
             throw std::runtime_error(plan.error().message);
         }
+
         return *plan;
     }
 
     void submit(const std::function<void(VkCommandBuffer)>& record) {
         check(vkResetCommandBuffer(commands, 0), "reset commands");
         VkCommandBufferBeginInfo begin{};
+
         begin.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
         begin.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
         check(vkBeginCommandBuffer(commands, &begin), "begin commands");
+
+        // Keep each buffer alive until the work ends.
         for (const auto& buffer : owned) {
             submission_lifetime.retain(buffer.lifetime);
         }
+
         record(commands);
         check(vkEndCommandBuffer(commands), "end commands");
         renderer::graph::SubmissionGraph scheduler;
+
         scheduler.add_stream({"probe bake", std::bit_cast<std::uint64_t>(commands)});
         const auto schedule = scheduler.compile();
+
+        // A failed schedule is an error.
         if (!schedule) {
             throw std::runtime_error(schedule.error().message);
         }
+
         check(vkResetFences(device, 1, &fence), "reset fence");
         check(vkgl::submit_graph_queue(queue, *schedule, fence), "submit");
         submission_lifetime.submitted();
         check(vkWaitForFences(device, 1, &fence, VK_TRUE, UINT64_MAX), "wait");
         const auto completed = submission_lifetime.complete(true);
+
+        // A failed submission is an error.
         if (!completed) {
             throw std::runtime_error(completed.error().message);
         }
@@ -521,6 +598,7 @@ struct GpuTransport::Impl {
         const std::vector<std::uint32_t>& primitives
     ) {
         VkAccelerationStructureBuildGeometryInfoKHR info{};
+
         info.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_GEOMETRY_INFO_KHR;
         info.type = type;
         info.flags = VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT_KHR;
@@ -528,6 +606,7 @@ struct GpuTransport::Impl {
         info.geometryCount = static_cast<std::uint32_t>(geometries.size());
         info.pGeometries = geometries.data();
         VkAccelerationStructureBuildSizesInfoKHR sizes{};
+
         sizes.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_SIZES_INFO_KHR;
         vkGetAccelerationStructureBuildSizesKHR(
             device,
@@ -544,11 +623,13 @@ struct GpuTransport::Impl {
         const auto scratch =
             make_buffer(sizes.buildScratchSize + 256, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, false);
         VkAccelerationStructureCreateInfoKHR create{};
+
         create.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_CREATE_INFO_KHR;
         create.buffer = storage.buffer;
         create.size = sizes.accelerationStructureSize;
         create.type = type;
         VkAccelerationStructureKHR acceleration;
+
         check(
             vkCreateAccelerationStructureKHR(device, &create, nullptr, &acceleration),
             "acceleration structure"
@@ -557,6 +638,7 @@ struct GpuTransport::Impl {
         info.scratchData.deviceAddress = (scratch.address + 255) & ~VkDeviceAddress{255};
         std::vector<VkAccelerationStructureBuildRangeInfoKHR> ranges;
 
+        // One range per geometry.
         for (auto count : primitives) {
             ranges.push_back({count, 0, 0, 0});
         }
@@ -564,8 +646,12 @@ struct GpuTransport::Impl {
         const auto* range = ranges.data();
         graph::Graph builder;
         graph::Pass pass{"build acceleration structure"};
+
         pass.execution = graph::Stage::AccelerationBuild;
+
+        // Each build input.
         for (const auto& input : owned) {
+            // Only read inputs that are not the output.
             if (input.buffer == storage.buffer || input.buffer == scratch.buffer
                 || !(
                     input.usage
@@ -574,7 +660,9 @@ struct GpuTransport::Impl {
                 )) {
                 continue;
             }
+
             const auto stage = input.mapped ? graph::Stage::Host : graph::Stage::AccelerationBuild;
+
             const auto handle = graph_buffer(
                 builder, input, true, {stage, graph::Access::Write, graph::Layout::Buffer}
             );
@@ -584,6 +672,8 @@ struct GpuTransport::Impl {
                  {graph::Stage::AccelerationBuild, graph::Access::Read, graph::Layout::Buffer}}
             );
         }
+
+        // The output and scratch buffers.
         for (const auto& output : {storage, scratch}) {
             const auto handle = graph_buffer(
                 builder,
@@ -599,13 +689,16 @@ struct GpuTransport::Impl {
                  {graph::Stage::AccelerationBuild, graph::Access::Write, graph::Layout::Buffer}}
             );
         }
+
         builder.add_pass(std::move(pass));
         const auto plan = compile_graph(builder);
+
         submit([&](VkCommandBuffer c) {
             vkgl::record_buffer_graph(c, plan, [&](unsigned) {
                 vkgl::NativeCommandEncoder{c}.build_acceleration_structures(1, &info, &range);
             });
         });
+
         return acceleration;
     }
 
@@ -613,17 +706,22 @@ struct GpuTransport::Impl {
         std::vector<VkAccelerationStructureGeometryKHR> geometries;
         std::vector<std::uint32_t> primitives;
 
+        // Build each triangle group.
         for (unsigned group = 0; group < 2; ++group) {
             const auto& ids = scene.triangle_ids[group];
 
+            // Empty groups are skipped.
             if (ids.empty()) {
                 continue;
             }
 
             std::vector<float> vertices;
+
             vertices.reserve(ids.size() * 9);
 
+            // Copy the vertices.
             for (auto id : ids) {
+                // Each corner.
                 for (const auto& p : scene.input.triangles[id].vertices) {
                     vertices.insert(vertices.end(), p.begin(), p.end());
                 }
@@ -633,10 +731,12 @@ struct GpuTransport::Impl {
                 vertices, VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR
             );
             VkAccelerationStructureGeometryKHR geometry{};
+
             geometry.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR;
             geometry.geometryType = VK_GEOMETRY_TYPE_TRIANGLES_KHR;
             geometry.flags = group == 0 ? VK_GEOMETRY_OPAQUE_BIT_KHR : 0;
             auto& triangles = geometry.geometry.triangles;
+
             triangles.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_TRIANGLES_DATA_KHR;
             triangles.vertexFormat = VK_FORMAT_R32G32B32_SFLOAT;
             triangles.vertexData.deviceAddress = buffer.address;
@@ -647,15 +747,18 @@ struct GpuTransport::Impl {
             primitives.push_back(static_cast<std::uint32_t>(ids.size()));
         }
 
+        // A scene with no triangles cannot be traced.
         if (geometries.empty()) {
             throw std::runtime_error("GPU bake: the scene has no traceable triangles");
         }
 
         blas = build(VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR, geometries, primitives);
         VkAccelerationStructureDeviceAddressInfoKHR address{};
+
         address.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_DEVICE_ADDRESS_INFO_KHR;
         address.accelerationStructure = blas;
         VkAccelerationStructureInstanceKHR instance_data{};
+
         instance_data.transform.matrix[0][0] = 1;
         instance_data.transform.matrix[1][1] = 1;
         instance_data.transform.matrix[2][2] = 1;
@@ -668,12 +771,14 @@ struct GpuTransport::Impl {
             VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR
         );
         VkAccelerationStructureGeometryKHR top{};
+
         top.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR;
         top.geometryType = VK_GEOMETRY_TYPE_INSTANCES_KHR;
         top.geometry.instances.sType =
             VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_INSTANCES_DATA_KHR;
         top.geometry.instances.data.deviceAddress = instances.address;
         std::vector<VkAccelerationStructureGeometryKHR> tops{top};
+
         tlas = build(VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR, tops, {1});
     }
 
@@ -686,34 +791,42 @@ struct GpuTransport::Impl {
         std::vector<Material> materials;
         std::vector<Terrain> terrains;
         std::vector<Emission> emissions;
+
         positions.reserve(triangle_count * 9);
         materials.reserve(triangle_count);
         std::vector<std::int32_t> emitter_of(triangle_count, -1);
 
+        // Map each emitting triangle to its emitter.
         for (std::size_t i = 0; i < scene.emitters.size(); ++i) {
+            // Only triangles in range.
             if (scene.emitters[i].triangle < triangle_count) {
                 emitter_of[scene.emitters[i].triangle] = static_cast<std::int32_t>(i);
             }
         }
 
+        // Pack each triangle.
         for (std::size_t i = 0; i < triangle_count; ++i) {
             const auto& t = input.triangles[i];
 
+            // Its corners.
             for (const auto& p : t.vertices) {
                 positions.insert(positions.end(), p.begin(), p.end());
             }
 
             Material m{};
+
             m.diffuse = v4(t.diffuse, t.diffuse_scale);
             m.uv01 = {t.uv[0][0], t.uv[0][1], t.uv[1][0], t.uv[1][1]};
             m.uv2 = {t.uv[2][0], t.uv[2][1], bits(t.texture), t.alpha_cutoff};
 
+            // Its multipliers.
             for (unsigned k = 0; k < 3; ++k) {
                 m.multiplier[k] = t.multipliers[k];
             }
 
             m.extra = {-1, -1, emitter_of[i], 0};
 
+            // Terrain prelighting adds a terrain record.
             if (t.terrain_prelighting) {
                 m.extra[0] = static_cast<std::int32_t>(terrains.size());
                 terrains.push_back(
@@ -723,8 +836,10 @@ struct GpuTransport::Impl {
                 );
             }
 
+            // Emitting triangles add their emitter.
             if (t.emission != Float3{}) {
                 const auto index = emitter_of[i];
+
                 const auto average =
                     index < 0 ? std::optional<Float3>{}
                               : scene.emitters[static_cast<std::size_t>(index)].average_emission;
@@ -746,15 +861,18 @@ struct GpuTransport::Impl {
         }
 
         std::vector<std::uint32_t> sources(scene.triangle_ids[0]);
+
         sources.insert(sources.end(), scene.triangle_ids[1].begin(), scene.triangle_ids[1].end());
         std::vector<Emitter> emitters;
         const auto points_start = triangle_count;
         const auto rectangles_start = triangle_count + input.point_emitters.size();
 
+        // Pack each emitter.
         for (std::size_t i = 0; i < scene.emitters.size(); ++i) {
             const auto& e = scene.emitters[i];
             const double previous = i == 0 ? 0 : scene.emitters[i - 1].cumulative;
             const double probability = (e.cumulative - previous) / scene.emission_weight;
+
             const std::uint32_t kind = e.triangle >= rectangles_start ? 2
                                        : e.triangle >= points_start   ? 1
                                                                       : 0;
@@ -776,12 +894,14 @@ struct GpuTransport::Impl {
         emitter_count = static_cast<std::uint32_t>(emitters.size());
         std::vector<AreaLight> areas;
 
+        // Pack each area emitter.
         for (const auto& a : input.area_emitters) {
             areas.push_back({v4(a.position), v4(a.axis_u), v4(a.axis_v), v4(a.radiance)});
         }
 
         std::vector<Rectangle> rectangles;
 
+        // Pack each rectangle.
         for (const auto& r : scene.rectangles) {
             rectangles.push_back(
                 {v4(r.position),
@@ -795,12 +915,14 @@ struct GpuTransport::Impl {
 
         std::vector<PointLight> points;
 
+        // Pack each point emitter.
         for (const auto& p : input.point_emitters) {
             points.push_back({v4(p.position), v4(p.intensity)});
         }
 
         std::vector<Sun> suns;
 
+        // Pack each sun.
         for (std::size_t i = 0; i < input.suns.size(); ++i) {
             suns.push_back(
                 {v4(scene.to_suns[i], input.suns[i].primary ? 1.f : 0.f),
@@ -811,15 +933,18 @@ struct GpuTransport::Impl {
         std::vector<UVec4> textures;
         std::vector<std::uint32_t> texels;
 
+        // Pack each texture.
         for (const auto& t : input.textures) {
             textures.push_back({static_cast<std::uint32_t>(texels.size()), t.width, t.height, 0});
             const auto offset = texels.size();
+
             texels.resize(offset + t.rgba.size() / 4);
             std::memcpy(texels.data() + offset, t.rgba.data(), t.rgba.size());
         }
 
         std::vector<Vec4> sky;
 
+        // Pack the sky.
         for (const auto& s : input.sky_radiance) {
             sky.push_back(v4(s));
         }
@@ -830,12 +955,14 @@ struct GpuTransport::Impl {
         // The CPU's spiral (bake.cpp BakeDirections), computed with the same float steps.
         for (std::uint32_t i = 0; i < rays; ++i) {
             const float z = 1 - 2 * (static_cast<float>(i) + 0.5f) / static_cast<float>(rays);
+
             primary.push_back(
                 {z, std::sqrt(std::max(0.0f, 1 - z * z)), static_cast<float>(i) * 2.39996323f, 0}
             );
         }
 
         Params params{};
+
         params.environment = v4(input.environment, settings.use_level_sky ? 1.f : 0.f);
         params.primary_colour = v4(input.primary_directional_colour, settings.sky_weight);
         params.sunlight_scale = v4(settings.sunlight_scale, settings.sky_intensity);
@@ -869,6 +996,7 @@ struct GpuTransport::Impl {
         bound[14] = upload(primary, kStorage);
         bound[18] = upload(std::vector<Params>{params}, kStorage);
         const VkDeviceSize ray_bytes = VkDeviceSize{kChunk} * rays * 2 * sizeof(Vec4);
+
         bound[15] = make_buffer(VkDeviceSize{kChunk} * sizeof(Vec4), kStorage);
         bound[16] = make_buffer(ray_bytes, kStorage);
         bound[17] = make_buffer(emitter_count ? ray_bytes : 16, kStorage);
@@ -880,17 +1008,21 @@ struct GpuTransport::Impl {
         std::string error;
         const auto code = compile(placing, error);
 
+        // A shader that does not compile is an error.
         if (code.empty()) {
             throw std::runtime_error("GPU bake: shader: " + error);
         }
 
         VkShaderModuleCreateInfo module_info{};
+
         module_info.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
         module_info.codeSize = code.size() * 4;
         module_info.pCode = code.data();
         VkShaderModule module;
+
         check(vkCreateShaderModule(device, &module_info, nullptr, &module), "shader module");
         VkComputePipelineCreateInfo pipeline_info{};
+
         pipeline_info.sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO;
         pipeline_info.stage.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
         pipeline_info.stage.stage = VK_SHADER_STAGE_COMPUTE_BIT;
@@ -898,11 +1030,13 @@ struct GpuTransport::Impl {
         pipeline_info.stage.pName = "main";
         pipeline_info.layout = layout;
         VkPipeline created_pipeline = VK_NULL_HANDLE;
+
         const auto created = vkCreateComputePipelines(
             device, VK_NULL_HANDLE, 1, &pipeline_info, nullptr, &created_pipeline
         );
         vkDestroyShaderModule(device, module, nullptr);
         check(created, "compute pipeline");
+
         return created_pipeline;
     }
 
@@ -910,15 +1044,22 @@ struct GpuTransport::Impl {
     void dispatch(VkPipeline kernel, const Push& push) {
         graph::Graph builder;
         graph::Pass pass{kernel == placement ? "probe placement" : "probe trace"};
+
         pass.execution = graph::Stage::ComputeShader;
         graph::Pass host{"baker host readback", {}, {}, graph::PassKind::Export};
+
+        // Add each bound buffer to the readback pass.
         for (unsigned index = 1; index < bound.size(); ++index) {
+            // Binding 17 is skipped for placement or without emitters; binding 19 is for placement
+            // only.
             if ((index == 17 && (kernel == placement || !emitter_count))
                 || (index == 19 && kernel != placement)) {
                 continue;
             }
+
             const auto& buffer = bound[index];
             const bool output = index == 16 || index == 17;
+
             const auto handle = graph_buffer(
                 builder,
                 buffer,
@@ -928,6 +1069,8 @@ struct GpuTransport::Impl {
                  graph::Layout::Buffer}
             );
             auto size = buffer.size;
+
+            // Output buffers are sized by the count.
             if (output) {
                 size = VkDeviceSize{push.count} * 2 * sizeof(Vec4)
                        * (kernel == placement ? 1 : settings.rays_per_probe);
@@ -935,10 +1078,13 @@ struct GpuTransport::Impl {
                 size = VkDeviceSize{push.count} * sizeof(Vec4);
             } else if (index == 19) {
                 size = VkDeviceSize{push.pair_count} * 2 * sizeof(Vec4);
+
+                // Empty buffers are skipped.
                 if (!size) {
                     continue;
                 }
             }
+
             pass.buffers.push_back(
                 {handle,
                  {0, size},
@@ -946,6 +1092,8 @@ struct GpuTransport::Impl {
                   output ? graph::Access::Write : graph::Access::Read,
                   graph::Layout::Buffer}}
             );
+
+            // Outputs are read back on the host.
             if (output) {
                 host.buffers.push_back(
                     {handle,
@@ -954,7 +1102,10 @@ struct GpuTransport::Impl {
                 );
             }
         }
+
+        // Track the acceleration structure buffers.
         for (const auto& buffer : owned) {
+            // Only those.
             if (buffer.usage & VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR) {
                 const auto handle = graph_buffer(
                     builder,
@@ -969,14 +1120,18 @@ struct GpuTransport::Impl {
                 );
             }
         }
+
         builder.add_pass(std::move(pass));
         builder.add_pass(std::move(host));
         const auto plan = compile_graph(builder);
         const graph::Dispatch dispatch{{(push.count + kLocalSize - 1) / kLocalSize, 1, 1}};
         const auto valid = graph::validate_pipeline_command(plan.declarations[0], dispatch);
+
+        // A failed check is an error.
         if (!valid) {
             throw std::runtime_error(valid.error().message);
         }
+
         submit([&](VkCommandBuffer c) {
             vkgl::record_buffer_graph(c, plan, [&](unsigned) {
                 vkgl::NativeCommandEncoder encoder{c};
@@ -993,6 +1148,7 @@ struct GpuTransport::Impl {
     void build_pipeline() {
         std::array<VkDescriptorSetLayoutBinding, kBindings> bindings{};
 
+        // One binding per buffer.
         for (std::uint32_t i = 0; i < kBindings; ++i) {
             bindings[i] =
                 {i,
@@ -1011,6 +1167,7 @@ struct GpuTransport::Impl {
         check(vkCreateDescriptorSetLayout(device, &set_info, nullptr, &set_layout), "set layout");
         const VkPushConstantRange range{VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(Push)};
         VkPipelineLayoutCreateInfo layout_info{};
+
         layout_info.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
         layout_info.setLayoutCount = 1;
         layout_info.pSetLayouts = &set_layout;
@@ -1025,12 +1182,14 @@ struct GpuTransport::Impl {
              {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, kBindings - 1}}
         };
         VkDescriptorPoolCreateInfo pool_info{};
+
         pool_info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
         pool_info.maxSets = 1;
         pool_info.poolSizeCount = 2;
         pool_info.pPoolSizes = sizes.data();
         check(vkCreateDescriptorPool(device, &pool_info, nullptr, &descriptors), "descriptor pool");
         VkDescriptorSetAllocateInfo allocate{};
+
         allocate.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
         allocate.descriptorPool = descriptors;
         allocate.descriptorSetCount = 1;
@@ -1040,10 +1199,12 @@ struct GpuTransport::Impl {
         std::array<VkDescriptorBufferInfo, kBindings> infos{};
         std::array<VkWriteDescriptorSet, kBindings> writes{};
         VkWriteDescriptorSetAccelerationStructureKHR acceleration{};
+
         acceleration.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET_ACCELERATION_STRUCTURE_KHR;
         acceleration.accelerationStructureCount = 1;
         acceleration.pAccelerationStructures = &tlas;
 
+        // One write per binding.
         for (std::uint32_t i = 0; i < kBindings; ++i) {
             writes[i] = {};
             writes[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
@@ -1051,6 +1212,7 @@ struct GpuTransport::Impl {
             writes[i].dstBinding = i;
             writes[i].descriptorCount = 1;
 
+            // Binding 0 is the top structure.
             if (i == 0) {
                 writes[i].descriptorType = VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR;
                 writes[i].pNext = &acceleration;
@@ -1083,6 +1245,7 @@ std::unique_ptr<GpuTransport> GpuTransport::create(
     auto impl = std::make_unique<Impl>(scene, settings);
     std::string reason;
 
+    // Without a usable device there is no GPU bake.
     if (!impl->open(reason)) {
         log::info("GPU probe bake unavailable: {}", reason);
         return nullptr;
@@ -1092,6 +1255,7 @@ std::unique_ptr<GpuTransport> GpuTransport::create(
     impl->build_acceleration();
     impl->build_pipeline();
     log::info("GPU probe bake on {}", impl->name);
+
     return std::make_unique<GpuTransport>(Key{}, std::move(impl));
 }
 
@@ -1109,14 +1273,17 @@ void GpuTransport::sample(
     auto& g = *m_impl;
     const std::lock_guard lock(g.mutex);
     const auto began = std::chrono::steady_clock::now();
+
     g.traced_probes += origins.size();
     const auto per_probe = g.settings.rays_per_probe;
 
+    // Trace the origins in chunks.
     for (std::size_t start = 0; start < origins.size(); start += kChunk) {
         const auto count =
             static_cast<std::uint32_t>(std::min<std::size_t>(kChunk, origins.size() - start));
         auto* staged = static_cast<Vec4*>(g.bound[15].mapped);
 
+        // Stage each origin.
         for (std::uint32_t i = 0; i < count; ++i) {
             staged[i] = v4(origins[start + i]);
         }
@@ -1128,18 +1295,23 @@ void GpuTransport::sample(
         const auto* out = static_cast<const Vec4*>(g.bound[16].mapped);
         const auto total = std::size_t{count} * per_probe;
 
+        // Read back each result.
         for (std::size_t i = 0; i < total; ++i) {
             const auto& d = out[2 * i];
             const auto& r = out[2 * i + 1];
+
             rays[start * per_probe + i] = {{d[0], d[1], d[2]}, {r[0], r[1], r[2]}, d[3]};
         }
 
+        // Emission adds the direct light results.
         if (!emission.empty()) {
             const auto* lights = static_cast<const Vec4*>(g.bound[17].mapped);
 
+            // Read back each result.
             for (std::size_t i = 0; i < total; ++i) {
                 const auto& d = lights[2 * i];
                 const auto& r = lights[2 * i + 1];
+
                 emission[start * per_probe + i] = {{d[0], d[1], d[2]}, {r[0], r[1], r[2]}};
             }
         }
@@ -1155,14 +1327,17 @@ std::vector<GpuPlacement> GpuTransport::place(
     auto& g = *m_impl;
     const std::lock_guard lock(g.mutex);
     const auto began = std::chrono::steady_clock::now();
+
     g.placed += positions.size();
 
+    // Directions are capped.
     if (pairs.size() > kMaxPairs) {
         throw std::runtime_error("GPU bake: too many placement directions");
     }
 
     auto* directions = static_cast<Vec4*>(g.bound[19].mapped);
 
+    // Stage each direction pair.
     for (std::size_t i = 0; i < pairs.size(); ++i) {
         directions[2 * i] = v4(pairs[i][0]);
         directions[2 * i + 1] = v4(pairs[i][1]);
@@ -1170,11 +1345,13 @@ std::vector<GpuPlacement> GpuTransport::place(
 
     std::vector<GpuPlacement> result(positions.size());
 
+    // Trace the positions in chunks.
     for (std::size_t start = 0; start < positions.size(); start += kChunk) {
         const auto count =
             static_cast<std::uint32_t>(std::min<std::size_t>(kChunk, positions.size() - start));
         auto* staged = static_cast<Vec4*>(g.bound[15].mapped);
 
+        // Stage each position.
         for (std::uint32_t i = 0; i < count; ++i) {
             staged[i] = v4(positions[start + i]);
         }
@@ -1182,15 +1359,18 @@ std::vector<GpuPlacement> GpuTransport::place(
         g.dispatch(g.placement, {0, count, 0, static_cast<std::uint32_t>(pairs.size()), cap, {}});
         const auto* out = static_cast<const Vec4*>(g.bound[16].mapped);
 
+        // Read back each result.
         for (std::uint32_t i = 0; i < count; ++i) {
             const auto& a = out[2 * i];
             const auto& b = out[2 * i + 1];
+
             result[start + i] = {a[3], {a[0], a[1], a[2]}, static_cast<std::uint32_t>(b[0]), b[1]};
         }
     }
 
     g.place_seconds +=
         std::chrono::duration<double>(std::chrono::steady_clock::now() - began).count();
+
     return result;
 }
 }  // namespace openrac::lighting::bake_detail

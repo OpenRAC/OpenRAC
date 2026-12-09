@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Synthetic authored sky, current shadows and nontransparent fog compare shared and immediate recording.
+
 #include <algorithm>
 #include <array>
 #include <cstdint>
@@ -39,26 +40,32 @@ void add_triangle(
 ) {
     const auto first = static_cast<std::uint32_t>(level.indices.size());
     scene::Model model;
+
     model.name = layer == scene::Layer::Sky ? "sky.glb" : "terrain.glb";
     model.min = points[0];
     model.max = points[0];
+
     // Separate indices retain the original triangle winding for sky and shadow casters.
     for (const auto& point : points) {
         scene::Vertex vertex{};
+
         std::copy(point.begin(), point.end(), vertex.position);
         std::copy(colour.begin(), colour.end(), vertex.colour);
         vertex.normal[2] = 1;
         vertex.light_slot = -1;
         level.indices.push_back(static_cast<std::uint32_t>(level.vertices.size()));
         level.vertices.push_back(vertex);
+
         // Caster fitting uses real bounds rather than the sky shell's depth.
         for (unsigned axis = 0; axis < 3; ++axis) {
             model.min[axis] = std::min(model.min[axis], point[axis]);
             model.max[axis] = std::max(model.max[axis], point[axis]);
         }
     }
+
     model.primitives.push_back({first, 3, 0});
     scene::Instance instance;
+
     instance.model = static_cast<std::uint32_t>(level.models.size());
     level.instances[static_cast<unsigned>(layer)].push_back(instance);
     level.models.push_back(model);
@@ -67,6 +74,7 @@ void add_triangle(
 // The broad translucent sky exposes blending and alpha preservation; the small world triangle casts shadows.
 scene::LevelData make_level() {
     scene::LevelData level;
+
     level.materials.push_back({});
     add_triangle(
         level,
@@ -84,6 +92,7 @@ scene::LevelData make_level() {
     level.light_sets[4] = .2f;
     level.light_sets[5] = -.3f;
     level.light_sets[6] = -.93f;
+
     return level;
 }
 
@@ -107,8 +116,10 @@ struct Fixture {
 
 Fixture::Fixture(bool world, bool sky, bool probes) {
     std::string error;
+
     lighting::use_scene_lighting(scene);
     CHECK(scene.upload(make_level(), renderer.textures(), error));
+
     // The no-probe fixture uses the normal missing-bake path.
     if (probes) {
         CHECK(test::shadow_probe_fixture(scene, error));
@@ -116,25 +127,30 @@ Fixture::Fixture(bool world, bool sky, bool probes) {
         CHECK(scene.enable_sun_shadow(true, error));
         CHECK(scene.enable_hero_shadow(true, error));
     }
+
     scene::Instance hero;
+
     hero.model = 1;
     hero.hero_shadow_anchor = hero.hero_shadow_caster = true;
     hero.matrix[12] = .2f;
     hero.matrix[14] = .5f;
     scene.set_instances(scene::Layer::Mobys, {hero});
     scene.set_fog({.3f, .45f, .6f}, 0, 100 * 1024, 255, 0);
+
     // Some levels draw world geometry without a sky bucket.
     if (sky) {
         CHECK(
             renderer.add(std::make_unique<scene::LayerRenderer>(scene, scene::Layer::Sky), error)
         );
     }
+
     // A sky-only frame isolates the single shadow/transport/sky executable plan.
     if (world) {
         CHECK(renderer.add(
             std::make_unique<scene::LayerRenderer>(scene, scene::Layer::Terrain), error
         ));
     }
+
     CHECK(renderer.init(error));
     input.camera.view = renderer::identity();
     input.clear_colour = {.1f, .15f, .2f, .4f};
@@ -151,6 +167,7 @@ Fixture::~Fixture() {
 
 void Fixture::resize(int width, int height, int samples) {
     std::string error;
+
     CHECK(target.create(width, height, error, samples));
     input.camera.projection = renderer::perspective_reversed(
         1, static_cast<float>(width) / static_cast<float>(height), .1f, 100
@@ -177,11 +194,13 @@ Frame render(Fixture& fixture) {
     glClearDepth(0);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
     const auto before = vkgl::submission_counters();
+
     ++fixture.input.frame;
     fixture.renderer.render(
         fixture.input, {fixture.target.id(), fixture.target.width(), fixture.target.height()}
     );
     const auto after = vkgl::submission_counters();
+
     return {
         fixture.target.read_rgba(),
         after.surface_chains - before.surface_chains,
@@ -194,6 +213,7 @@ void compare(Fixture& fixture, bool expected_atmosphere_chain = true) {
     render(fixture);
     const auto reference = render(fixture);
     const auto shared = render(fixture);
+
     CHECK(reference.pixels == shared.pixels);
     CHECK(reference.chains == shared.chains);
     // Prepared terrain draws use their own colour passes. The shared plan belongs to atmosphere.
@@ -212,14 +232,18 @@ void compare(Fixture& fixture, bool expected_atmosphere_chain = true) {
 // A live sky tint reaches the authored shell without changing its coverage or other channels.
 void test_sky_material_tint() {
     Fixture fixture(false);
+
     fixture.resize(64, 48, 1);
     fixture.input.volumetric_quality = renderer::VolumetricQuality::Off;
     const auto original = render(fixture).pixels;
     auto& materials = lighting::scene_lighting(fixture.scene)->materials();
+
     CHECK(materials.patch(0, "surface.tint", std::array<double, 3>{0, 1, 1}));
     const auto tinted = render(fixture).pixels;
+
     CHECK(original.size() == tinted.size());
     bool red_changed = false;
+
     // Red must decrease somewhere in the shell while green, blue and alpha stay identical.
     for (std::size_t n = 0; n + 3 < std::min(original.size(), tinted.size()); n += 4) {
         red_changed |= tinted[n] < original[n];
@@ -228,6 +252,7 @@ void test_sky_material_tint() {
             std::equal(original.begin() + n + 1, original.begin() + n + 4, tinted.begin() + n + 1)
         );
     }
+
     CHECK(red_changed);
     fixture.scene.level_lighting()->set_material_overrides(false);
     CHECK(render(fixture).pixels == original);
@@ -236,14 +261,17 @@ void test_sky_material_tint() {
 // Authored surface changes render using retail lighting when probes are disabled.
 void test_material_without_probes() {
     Fixture fixture(true, false, false);
+
     fixture.resize(64, 48, 1);
     CHECK(!fixture.scene.level_lighting()->has_data());
     fixture.input.sun_pixel_shadow = false;
     fixture.input.hero_pixel_shadow = false;
     const auto original = render(fixture).pixels;
     auto& materials = lighting::scene_lighting(fixture.scene)->materials();
+
     CHECK(materials.patch(1, "surface.diffuse_scale", .25));
     const auto dimmed = render(fixture).pixels;
+
     CHECK(dimmed != original);
     CHECK(materials.patch(1, "emission.runtime_intensity", 1.0));
     CHECK(render(fixture).pixels != dimmed);
@@ -255,10 +283,12 @@ void test_material_without_probes() {
 void test_shared_sky() {
     Fixture fixture(false);
     enhanced::AtmosphereSettings settings;
+
     settings.height_density = .025f;
     settings.height_falloff = 0;
     settings.distance = 64;
     enhanced::set_atmosphere_settings(settings);
+
     // Odd sizes exercise rounded froxel extents and recreation of imported attachments.
     for (const auto size : {std::array{37, 23}, std::array{53, 31}}) {
         // Multisampled sky still writes the same preserved colour target before later resolve.
@@ -267,10 +297,13 @@ void test_shared_sky() {
             compare(fixture);
         }
     }
+
     const auto fogged = render(fixture);
+
     settings.height_density = 0;
     enhanced::set_atmosphere_settings(settings);
     const auto clear = render(fixture);
+
     CHECK(fogged.pixels != clear.pixels);
     fixture.input.volumetric_quality = renderer::VolumetricQuality::Off;
     compare(fixture, false);
@@ -289,8 +322,10 @@ void test_shared_sky() {
 // World colour consumes the same transport after sky; camera and medium changes cannot retain stale contents.
 void test_world_consumers() {
     Fixture fixture(true);
+
     fixture.resize(41, 29, 1);
     enhanced::AtmosphereSettings settings;
+
     settings.height_density = .02f;
     settings.height_falloff = 0;
     settings.distance = 64;
@@ -305,10 +340,12 @@ void test_world_consumers() {
 // Terrain must prepare its own transport when there is no sky phase to produce it.
 void test_missing_sky() {
     Fixture fixture(true, false);
+
     fixture.resize(29, 21, 1);
     fixture.input.sun_pixel_shadow = false;
     fixture.input.hero_pixel_shadow = false;
     enhanced::AtmosphereSettings settings;
+
     settings.height_density = .02f;
     settings.height_falloff = 0;
     settings.distance = 64;
@@ -321,11 +358,14 @@ void test_missing_sky() {
 // Locates a work event without mistaking an allocation label for an executed pass.
 std::size_t work_position(const std::string& description, const std::string& name) {
     const auto position = description.find(" work " + name + "\n");
+
     // Missing labels need their names to distinguish a diagnostic contract change from bad ordering.
     if (position == std::string::npos) {
         std::fprintf(stderr, "missing captured work: %s\n", name.c_str());
     }
+
     CHECK(position != std::string::npos);
+
     return position;
 }
 
@@ -340,10 +380,12 @@ void check_order(const std::string& description) {
     const auto overlay = work_position(description, "atmosphere sky");
     // Frame capture restores export labels after compiling their dependency order.
     const auto exported = description.find(" export " + shadow + " consumers\n");
+
     CHECK(exported != std::string::npos);
     CHECK(produced < transport && transport < authored && authored < read && read < overlay);
     CHECK(overlay < exported);
     const auto combined = description.find(" work shadow depth combine\n");
+
     // Scrolling configurations must compose their depths before transport samples them.
     if (combined != std::string::npos) {
         CHECK(produced < combined && combined < transport);
@@ -353,8 +395,10 @@ void check_order(const std::string& description) {
 // Captures the real scene path after warmup without changing image or queue ownership.
 void test_declared_order(test::GlContext& context) {
     Fixture fixture(false);
+
     fixture.resize(31, 19, 1);
     enhanced::AtmosphereSettings settings;
+
     settings.height_density = .025f;
     settings.height_falloff = 0;
     settings.distance = 64;
@@ -365,11 +409,14 @@ void test_declared_order(test::GlContext& context) {
     fixture.target.blit_to(0, 64, 64);
     context.window().swap();
     const auto description = vkgl::frame_graph_description();
+
     // A diagnostic failure must remain visible rather than silently dropping dependency assertions.
     if (!description) {
         std::fprintf(stderr, "%s\n", description.error().message.c_str());
     }
+
     CHECK(description);
+
     // The completed capture describes actual execution, including the final shared exports.
     if (description) {
         check_order(*description);
@@ -383,10 +430,12 @@ int main() {
     try {
         test::GlContext context;
         std::string error;
+
         // Native shared plans cannot run on an unavailable or compatibility-only context.
         if (!context.open(error) || !vkgl::active()) {
             return test::kSkip;
         }
+
         // These cases exercise pass dependencies and pixels; prewarm has its own fixture.
         opt::set(opt::Opt::PipelinePrewarm, false);
         test_sky_material_tint();

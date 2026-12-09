@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Persistent offline workers shared by GI grids and environment capture stages.
+
 #pragma once
 
 #include <condition_variable>

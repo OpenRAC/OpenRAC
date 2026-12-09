@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
+// Picks the reflection captures that can reach each screen tile, on the GPU.
+
 #pragma once
 #include <span>
 #include <string>
@@ -11,23 +14,30 @@ namespace openrac::lighting {
 // Conservative candidate masks for up to 512 captures per 16x16 tile; transparent receivers need no depth bound.
 class EnvironmentSelection {
 public:
+    // Tile side in pixels.
     static constexpr unsigned tile_size = 16;
+    // Uploads the capture `metadata`. False with `error` set when it fails.
     bool prepare(std::span<const std::array<float, 4>> metadata, std::string& error);
     // A missing camera deliberately selects the full-probe reference path.
     void bind(const renderer::Shader& shader, const renderer::Camera* camera = nullptr) const;
+    // Frees the GPU resources.
     void release();
 
 private:
+    // Makes the mask buffer on first use.
     void ensure_buffer() const;
     // Writes complete tile masks for a changed view; false selects the full-probe fallback.
     bool dispatch(const renderer::Camera& camera, const std::array<int, 4>& viewport) const;
-    renderer::Shader m_cull;
-    unsigned m_count = 0;
+    renderer::Shader m_cull;  // Tile culling shader.
+    unsigned m_count = 0;     // Number of captures.
+    // Metadata buffer and its view.
     mutable unsigned m_metadata_buffer = 0, m_metadata_texture = 0;
+    // Mask buffer and its view.
     mutable unsigned m_buffer = 0, m_texture = 0;
-    mutable std::size_t m_words = 1;
-    mutable renderer::Mat4 m_clip = renderer::identity();
+    mutable std::size_t m_words = 1;                       // Mask words per tile.
+    mutable renderer::Mat4 m_clip = renderer::identity();  // Clip matrix of the last masks.
+    // Viewport of the last masks.
     mutable std::array<int, 4> m_viewport{};
-    mutable bool m_started = false;
+    mutable bool m_started = false;  // True once masks were written.
 };
 }  // namespace openrac::lighting

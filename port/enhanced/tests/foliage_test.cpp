@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Material validation, IEEE half words and synthetic texture selection, without retail assets or a GPU.
+
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
@@ -23,16 +24,20 @@ public:
         for (unsigned attempt = 0; attempt < 1000; ++attempt) {
             m_path = std::filesystem::temp_directory_path()
                      / ("openrac-foliage-" + std::to_string(attempt));
+
+            // A new directory is ready.
             if (std::filesystem::create_directory(m_path)) {
                 return;
             }
         }
+
         throw std::runtime_error("cannot create foliage test directory");
     }
 
     // Removes only this instance's newly created fixture.
     ~Temporary() {
         std::error_code ignored;
+
         std::filesystem::remove_all(m_path, ignored);
     }
 
@@ -52,6 +57,7 @@ private:
 Result<enhanced::FoliageMaterial> material(std::string_view text) {
     json::Value value;
     std::string error;
+
     CHECK(json::parse(text, value, error));
     return enhanced::read_foliage_material(value);
 }
@@ -59,8 +65,10 @@ Result<enhanced::FoliageMaterial> material(std::string_view text) {
 // Optical controls cannot admit negative energy, invalid roughness or nonnumeric fields.
 void test_parameter_validation() {
     const auto defaults = material("{}");
+
     CHECK(defaults && defaults->transmission == .35f && defaults->roughness == .65f);
     CHECK(material(R"({"transmission":0,"thickness":4,"normal_bend":0,"roughness":1})"));
+
     // Every invalid field is rejected instead of silently selecting a default.
     for (std::string_view input :
          {"[]",
@@ -73,14 +81,17 @@ void test_parameter_validation() {
           R"({"thickness":1e99})"}) {
         CHECK(!material(input));
     }
+
     // Positive IEEE binary16 one is 0x3C00 in each half of the two spare material words.
     const auto words = enhanced::pack_foliage_material({1, 1, 1, 1});
+
     CHECK(words[0] == 0x3C003C00u && words[1] == 0x3C003C00u);
 }
 
 // Both texture pixels and dimensions participate in identity, including transparent pixels.
 void test_image_identity() {
     renderer::Rgba8Image first(1, 4), other(4, 1);
+
     first.pixels = other.pixels;
     CHECK(enhanced::foliage_texture_hash(first) != enhanced::foliage_texture_hash(other));
     other = first;
@@ -93,6 +104,7 @@ void test_image_identity() {
 // Writes only synthetic metadata into the owned fixture.
 void save(const std::filesystem::path& path, const std::string& text) {
     std::ofstream output(path);
+
     output << text;
     output.close();
     CHECK(!output.fail());
@@ -102,6 +114,7 @@ void save(const std::filesystem::path& path, const std::string& text) {
 void test_profile_selection() {
     Temporary temporary;
     scene::LevelData level;
+
     level.dir = temporary.path();
     level.images.emplace_back(1, 1);
     level.images[0].pixels = {20, 80, 40, 255};
@@ -111,6 +124,7 @@ void test_profile_selection() {
         == "a59c05317aeeb8780ebe19e0f924bee51965e046a1a83d00ae059abb882b4861"
     );
     scene::Material leaf;
+
     leaf.image = 0;
     leaf.cutout = true;
     level.materials.push_back(leaf);
@@ -145,10 +159,12 @@ void test_profile_selection() {
 void test_live_controls_and_reset() {
     Temporary temporary;
     scene::LevelData level;
+
     level.dir = temporary.path();
     level.images.emplace_back(1, 1);
     level.images[0].pixels = {20, 80, 40, 255};
     scene::Material leaf;
+
     leaf.image = 0;
     leaf.cutout = true;
     level.materials.push_back(leaf);
@@ -187,8 +203,10 @@ void test_live_controls_and_reset() {
 // Runtime leaf controls cannot invalidate baked opaque transport; original artwork still does.
 void test_foliage_controls_do_not_invalidate_probes() {
     Temporary temporary;
+
     save(temporary.path() / "manifest.json", "{}");
     const std::uint64_t original = lighting::probe_input_hash(temporary.path());
+
     save(temporary.path() / "foliage-materials.json", R"({"enabled":false})");
     CHECK(lighting::probe_input_hash(temporary.path()) == original);
     save(temporary.path() / "foliage-materials.json", R"({"enabled":true,"debug":3})");
@@ -201,13 +219,16 @@ void test_foliage_controls_do_not_invalidate_probes() {
 void test_profile_priority_and_master_switch() {
     Temporary temporary;
     scene::LevelData level;
+
     level.dir = temporary.path();
     level.overrides = level.dir / "override";
     std::error_code error;
+
     CHECK(std::filesystem::create_directory(level.overrides, error) && !error);
     level.images.emplace_back(1, 1);
     level.images[0].pixels = {20, 80, 40, 255};
     scene::Material leaf;
+
     leaf.image = 0;
     leaf.cutout = true;
     level.materials.push_back(leaf);
@@ -229,6 +250,7 @@ void test_profile_priority_and_master_switch() {
 
 // All inputs are synthetic; no graphics context or disc is needed.
 int main() {
+    // Report any exception.
     try {
         test_parameter_validation();
         test_image_identity();

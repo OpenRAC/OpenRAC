@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Bounded asynchronous output work with caller-owned, submission-ordered diagnostics.
+
 #pragma once
 #include <cfenv>
 #include <deque>

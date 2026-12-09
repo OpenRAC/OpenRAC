@@ -1,16 +1,23 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
+// The environment placement's shared helpers: receiver heights, line-of-sight and clearance tests,
+// and the box a capture covers.
+
 #pragma once
 #include "enhanced/lighting/environment_floor_map.h"
 #include "enhanced/lighting/environment_neighbourhood.h"
 
 namespace openrac::lighting::bake_detail {
+// Receiver heights above a floor: floor, body and head.
 inline constexpr std::array<float, 3> kEnvironmentReceiverHeights{.15f, 1.25f, 2.5f};
+// Least coverage that counts as useful.
 inline constexpr float kEnvironmentUsefulCoverage = .2f;
 
 // Preserve the three receiver levels while fitting submerged levels beneath their waterline.
 inline Float3 environment_receiver_position(const EnvironmentFloor& floor, unsigned height) {
     auto p = floor.position;
+
     p[2] += kEnvironmentReceiverHeights[height] * (floor.receiver_height / 2.5f);
     return p;
 }
@@ -37,6 +44,8 @@ bool environment_capture_visible(
     Float3 capture_b,
     const BakeSettings& settings
 );
+// Returns true when a capture made at `source` may light `receiver`: same side of the water, and
+// the same component or mood.
 bool environment_spaces_compatible(
     const EnvironmentFloor& source, const EnvironmentFloor& receiver
 );

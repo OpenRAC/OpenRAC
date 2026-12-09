@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Two-sided XY waterline rasterisation and solid-bank clipping for water_internal.h.
+
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -18,6 +19,7 @@ bool contains(Point p, const Triangle& triangle) {
     for (unsigned index = 0; index < 3; ++index) {
         const auto& a = triangle[index];
         const auto& b = triangle[(index + 1) % 3];
+
         edges[index] = (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]);
     }
 
@@ -36,6 +38,7 @@ std::optional<double> height_at(Point p, const Triangle& triangle) {
 
     const double wa = ((b[1] - c[1]) * (p[0] - c[0]) + (c[0] - b[0]) * (p[1] - c[1])) / determinant;
     const double wb = ((c[1] - a[1]) * (p[0] - c[0]) + (a[0] - c[0]) * (p[1] - c[1])) / determinant;
+
     return wa * a[2] + wb * b[2] + (1 - wa - wb) * c[2];
 }
 
@@ -53,6 +56,7 @@ void visit(
     for (unsigned axis = 0; axis < 2; ++axis) {
         const double first = std::min({triangle[0][axis], triangle[1][axis], triangle[2][axis]});
         const double last = std::max({triangle[0][axis], triangle[1][axis], triangle[2][axis]});
+
         low[axis] = static_cast<int>(std::clamp(
             std::floor((first - grid.origin[axis]) / grid.cell + padding[0]),
             0.,
@@ -81,6 +85,7 @@ namespace {
 // Allocates the same padded surface-relative lattice before any height queries.
 Raster allocate(const Surface& surface, double cell) {
     Raster raster;
+
     raster.anchor = {surface.triangles.front()[0][0], surface.triangles.front()[0][1], 0};
     raster.grid.cell = cell;
     std::array<unsigned, 2> dimensions{};
@@ -125,6 +130,7 @@ Raster allocate(const Surface& surface, double cell) {
     raster.wet.resize(count);
     raster.blocked.resize(count);
     raster.heights.assign(count, -INFINITY);
+
     return raster;
 }
 
@@ -190,6 +196,7 @@ bool near_wall(Point p, const Triangle& triangle, double cell) {
         const auto& r = triangle[(edge + 1) % 3];
         const double x = r[0] - q[0];
         const double y = r[1] - q[1];
+
         const double t = std::clamp(
             ((p[0] - q[0]) * x + (p[1] - q[1]) * y) / std::max(x * x + y * y, 1e-8), 0., 1.
         );
@@ -287,6 +294,7 @@ Raster rasterise(const Surface& surface, const Input& input) {
     const profiling::Zone timing("Rasterise waterline");
     auto raster = allocate(surface, input.cell);
     Grid local = raster.grid;
+
     local.origin = raster.local_origin;
 
     // Relative arithmetic reproduces the original surface projection before world-space clipping.
@@ -308,6 +316,7 @@ Raster rasterise(const Surface& surface, const Input& input) {
     }
 
     banks(raster, input);
+
     return raster;
 }
 }  // namespace openrac::lighting::water

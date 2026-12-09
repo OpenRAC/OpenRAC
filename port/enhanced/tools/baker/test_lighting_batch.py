@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 the OpenRAC contributors
 """Batch failures and incomplete coverage must remain visible across level boundaries."""
 import hashlib
 import json

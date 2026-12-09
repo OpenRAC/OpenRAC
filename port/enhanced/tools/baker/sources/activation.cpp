@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
+// Reads a level's bake profile (activation.h) and its probe activations, regions and settings.
+
 #include "enhanced/tools/baker/sources/activation.h"
 
 #include <algorithm>
@@ -15,31 +18,44 @@
 namespace openrac::lighting {
 namespace {
 std::optional<Float3> read_world_coordinates(const json::Value& value, std::string_view field) {
+    // A null value means the field is not set.
     if (value.is_null()) {
         return std::nullopt;
     }
+
+    // A set field must be three coordinates.
     if (!value.is_array() || value.items().size() != 3) {
         throw std::runtime_error(std::string(field) + " requires three finite coordinates or null");
     }
+
     Float3 coordinates{};
+
+    // Each coordinate must be a finite number within 1000000.
     for (unsigned axis = 0; axis < coordinates.size(); ++axis) {
         const double component = value[axis].number();
+
+        // A bad coordinate is a bad profile.
         if (!value[axis].is_number() || !std::isfinite(component) || std::abs(component) > 1e6) {
             throw std::runtime_error(
                 std::string(field) + " requires finite coordinates within 1000000"
             );
         }
+
         coordinates[axis] = static_cast<float>(component);
     }
+
     return coordinates;
 }
 
 // Normalises the optional world-space travel direction; null restores authored light sets.
 std::optional<Float3> read_sunlight_direction(const json::Value& value) {
     auto coordinates = read_world_coordinates(value, "sunlight_direction");
+
+    // Without a direction the default sun is used.
     if (!coordinates) {
         return std::nullopt;
     }
+
     auto& direction = *coordinates;
     const double length = std::hypot(static_cast<double>(direction[0]), direction[1], direction[2]);
 
@@ -48,6 +64,7 @@ std::optional<Float3> read_sunlight_direction(const json::Value& value) {
         throw std::runtime_error("sunlight_direction requires a nonzero vector");
     }
 
+    // Normalise the direction.
     for (float& component : direction) {
         component = static_cast<float>(component / length);
     }
@@ -64,6 +81,7 @@ std::vector<SurfaceEmissionRegion> read_surface_emission_regions(const json::Val
 
     std::vector<SurfaceEmissionRegion> regions;
 
+    // Each room is a box with a gain.
     for (const auto& entry : value.items()) {
         // Each room supplies lower/upper triples and a finite nonnegative absolute gain.
         if (!entry.is_object() || !entry["minimum"].is_array() || !entry["maximum"].is_array()
@@ -74,8 +92,10 @@ std::vector<SurfaceEmissionRegion> read_surface_emission_regions(const json::Val
         }
 
         SurfaceEmissionRegion region;
+
         region.scale = static_cast<float>(entry["scale"].number());
 
+        // Read the box per axis.
         for (unsigned axis = 0; axis < 3; ++axis) {
             const auto& low = entry["minimum"][axis];
             const auto& high = entry["maximum"][axis];
@@ -101,17 +121,21 @@ std::vector<SurfaceEmissionRegion> read_surface_emission_regions(const json::Val
 BakeTraversalSettings read_traversal_profile(
     const json::Value& value, BakeTraversalSettings result
 ) {
+    // The playable space settings are an object.
     if (!value.is_object()) {
         throw std::runtime_error("playable_space requires an object");
     }
 
+    // Each setting is a number from 0 to 64.
     for (const auto& [key, setting] : value.members()) {
         const double n = setting.number(-1);
 
+        // A value out of range is a bad profile.
         if (!setting.is_number() || !std::isfinite(n) || n < 0 || n > 64) {
             throw std::runtime_error("playable space setting requires a finite value from 0 to 64");
         }
 
+        // Store the setting by its name.
         if (key == "jump_distance") {
             result.jump_distance = float(n);
         } else if (key == "jump_rise") {
@@ -133,35 +157,47 @@ BakeTraversalSettings read_traversal_profile(
 }
 
 std::optional<GlobalEnvironmentProbe> read_global_probe(const json::Value& value) {
+    // A null value means no global probe.
     if (value.is_null()) {
         return std::nullopt;
     }
+
+    // The global probe is an object with an optional origin.
     if (!value.is_object() || value.members().size() > 1
         || (!value.members().empty() && !value.members().contains("origin"))) {
         throw std::runtime_error(
             "environment global_probe requires an object with optional origin"
         );
     }
+
     return GlobalEnvironmentProbe{
         read_world_coordinates(value["origin"], "environment global_probe origin")
     };
 }
 
 std::vector<AuthoredEnvironmentVolume> read_authored_volumes(const json::Value& value) {
+    // The volumes are a bounded array.
     if (!value.is_array() || value.items().size() > kEnvironmentProbeLimit) {
         throw std::runtime_error("environment authored_volumes requires a bounded array");
     }
+
     std::vector<AuthoredEnvironmentVolume> result;
     bool whole_level = false;
+
+    // Read each volume: a whole-level one, or a box.
     for (const auto& volume : value.items()) {
+        // A volume with bounds covers the whole level.
         if (volume.members().contains("bounds")) {
             const auto& members = volume.members();
+
+            // Only one whole-level volume, with at most an origin besides.
             if (whole_level || volume["bounds"].string() != "level"
                 || members.size() > 1 + std::size_t(members.contains("origin"))) {
                 throw std::runtime_error(
                     "expected at most one reflection volume with level bounds"
                 );
             }
+
             whole_level = true;
             result.push_back(
                 {.origin = read_world_coordinates(volume["origin"], "reflection volume origin"),
@@ -169,22 +205,30 @@ std::vector<AuthoredEnvironmentVolume> read_authored_volumes(const json::Value& 
             );
             continue;
         }
+
+        // A box has only a minimum, a maximum and an origin.
         for (const auto& [key, ignored] : volume.members()) {
+            // An unknown field is a bad profile.
             if (key != "minimum" && key != "maximum" && key != "origin") {
                 throw std::runtime_error("unknown authored reflection volume field: " + key);
             }
         }
+
         const auto lo = read_world_coordinates(volume["minimum"], "reflection volume minimum");
         const auto hi = read_world_coordinates(volume["maximum"], "reflection volume maximum");
+
+        // A box needs both corners.
         if (!lo || !hi) {
             throw std::runtime_error("reflection volumes require minimum and maximum coordinates");
         }
+
         AuthoredEnvironmentVolume box{
             *lo, *hi, read_world_coordinates(volume["origin"], "reflection volume origin")
         };
         box.origin = box.bounded_origin();
         result.push_back(box);
     }
+
     return result;
 }
 
@@ -192,50 +236,71 @@ std::vector<AuthoredEnvironmentVolume> read_authored_volumes(const json::Value& 
 EnvironmentBakeSettings read_environment_profile(
     const json::Value& value, EnvironmentBakeSettings result
 ) {
+    // The environment settings are an object.
     if (!value.is_object()) {
         throw std::runtime_error("environment_probes requires an object");
     }
 
+    // Read each setting by its name.
     for (const auto& [key, setting] : value.members()) {
+        // Authored volumes replace the global probe.
         if (key == "authored_volumes") {
             result.authored_volumes = read_authored_volumes(setting);
             result.global_probe.reset();
+
+            // Authored volumes turn the bake on unless enabled says otherwise.
             if (!result.authored_volumes.empty() && !value.members().contains("enabled")) {
                 result.enabled = true;
             }
+
             continue;
         }
+
+        // A global probe is ignored when authored volumes are given.
         if (key == "global_probe") {
+            // The authored volumes win.
             if (value.members().contains("authored_volumes")) {
                 continue;
             }
+
             std::erase_if(result.authored_volumes, [](const auto& volume) {
                 return volume.level_bounds;
             });
             result.global_probe = read_global_probe(setting);
+
+            // A global probe turns the bake on unless enabled says otherwise.
             if (result.global_probe && !value.members().contains("enabled")) {
                 result.enabled = true;
             }
+
             continue;
         }
+
+        // The switches are booleans.
         if (key == "enabled" || key == "merge_enabled") {
+            // A switch that is not a boolean is a bad profile.
             if (setting.type() != json::Value::Type::Bool) {
                 throw std::runtime_error("environment enabled requires a boolean");
             }
 
             (key == "enabled" ? result.enabled : result.merge_enabled) = setting.boolean();
+
+            // An explicit enabled asks for full coverage.
             if (key == "enabled") {
                 result.require_full_coverage = true;
             }
+
             continue;
         }
 
         const double n = setting.number(-1);
 
+        // The other settings are finite numbers.
         if (!setting.is_number() || !std::isfinite(n)) {
             throw std::runtime_error("environment setting requires a finite number");
         }
 
+        // The whole-number settings, each with its own limit.
         if (key == "resolution" || key == "maximum_probes" || key == "filter_samples"
             || key == "merge_max_misses") {
             const unsigned limit = key == "resolution"
@@ -244,13 +309,16 @@ EnvironmentBakeSettings read_environment_profile(
                                           : key == "merge_max_misses" ? 8u
                                                                       : 4096u);
 
+            // A value out of range or not whole is a bad profile.
             if (n < (key == "merge_max_misses" ? 0 : 1) || n > limit || std::floor(n) != n) {
                 throw std::runtime_error("invalid environment integer setting");
             }
 
             const auto integer = static_cast<unsigned>(n);
 
+            // The resolution must be a power of two from 4 to 256.
             if (key == "resolution") {
+                // A bad resolution is a bad profile.
                 if (integer < 4 || !std::has_single_bit(integer)) {
                     throw std::runtime_error(
                         "environment resolution requires a power of two from 4 to 256"
@@ -268,6 +336,7 @@ EnvironmentBakeSettings read_environment_profile(
         } else if (key == "merge_brightness_ratio" || key == "merge_colour_distance") {
             const bool brightness = key == "merge_brightness_ratio";
 
+            // The brightness ratio is from 1 to 8; the colour thresholds from 0 to 1.
             if (n < (brightness ? 1 : 0) || n > (brightness ? 8 : 1)) {
                 throw std::runtime_error("environment colour threshold outside permitted range");
             }
@@ -275,12 +344,14 @@ EnvironmentBakeSettings read_environment_profile(
             (brightness ? result.merge_brightness_ratio : result.merge_colour_distance) =
                 static_cast<float>(n);
         } else if (key == "minimum_capture_spacing") {
+            // Capture spacing is from 0 to 64.
             if (n < 0 || n > 64) {
                 throw std::runtime_error("minimum capture spacing must be from zero to 64");
             }
 
             result.minimum_capture_spacing = static_cast<float>(n);
         } else if (key == "minimum_space_area") {
+            // Space area is from 0 to 256.
             if (n < 0 || n > 256) {
                 throw std::runtime_error("environment minimum space area must be from zero to 256");
             }
@@ -290,6 +361,7 @@ EnvironmentBakeSettings read_environment_profile(
             const double low = key == "merge_overlap" ? .8 : 0,
                          high = key == "merge_overlap" ? 1 : .01;
 
+            // Merge thresholds within their ranges.
             if (n < low || n > high) {
                 throw std::runtime_error("environment merge threshold outside permitted range");
             }
@@ -297,6 +369,7 @@ EnvironmentBakeSettings read_environment_profile(
             (key == "merge_overlap" ? result.merge_overlap : result.merge_loss_fraction) =
                 static_cast<float>(n);
         } else if (key == "spacing" || key == "box_distance") {
+            // Distances are over 1 and at most 1024.
             if (n <= 1 || n > 1024) {
                 throw std::runtime_error(
                     "environment distances must exceed one and be at most 1024"
@@ -305,6 +378,7 @@ EnvironmentBakeSettings read_environment_profile(
 
             (key == "spacing" ? result.spacing : result.box_distance) = static_cast<float>(n);
         } else if (key == "normal_bias" || key == "view_bias") {
+            // GI biases are from 0 to 4.
             if (n < 0 || n > 4) {
                 throw std::runtime_error("environment GI bias must be from zero to four");
             }
@@ -319,20 +393,24 @@ EnvironmentBakeSettings read_environment_profile(
 }
 
 void apply_profile(const std::filesystem::path& path, LevelBakeProfile& profile) {
+    // A level without a profile keeps the defaults.
     if (!std::filesystem::exists(path)) {
         return;
     }
 
     json::Value root;
     std::string error;
+
     const auto fail = [&](const std::string& detail) {
         throw std::runtime_error(path.string() + ": " + detail);
     };
 
+    // A profile that does not parse is an error.
     if (!json::parse_file(path.string(), root, error)) {
         fail(error);
     }
 
+    // Only version 1 profiles are read.
     if (!root.is_object() || !root["version"].is_number() || root["version"].number() != 1) {
         fail("expected profile object with version 1");
     }
@@ -340,6 +418,7 @@ void apply_profile(const std::filesystem::path& path, LevelBakeProfile& profile)
     auto number = [&](const json::Value& value, double minimum, double maximum) {
         const auto n = value.number();
 
+        // A number must be finite and in range.
         if (!value.is_number() || !std::isfinite(n) || n < minimum || n > maximum) {
             fail("number outside permitted range");
         }
@@ -349,6 +428,7 @@ void apply_profile(const std::filesystem::path& path, LevelBakeProfile& profile)
     auto integer = [&](const json::Value& value, unsigned minimum, unsigned maximum) {
         const auto n = value.number();
 
+        // A whole number must be in range.
         if (!value.is_number() || !std::isfinite(n) || std::floor(n) != n || n < minimum
             || n > maximum) {
             fail("expected integer in permitted range");
@@ -357,12 +437,14 @@ void apply_profile(const std::filesystem::path& path, LevelBakeProfile& profile)
         return static_cast<unsigned>(n);
     };
     auto vector = [&](const json::Value& value, float minimum) {
+        // A vector has three coordinates.
         if (!value.is_array() || value.items().size() != 3) {
             fail("expected three coordinates");
         }
 
         Float3 result{};
 
+        // Each coordinate in range.
         for (unsigned i = 0; i < 3; ++i) {
             result[i] = number(value[i], minimum, 1e6);
         }
@@ -372,11 +454,14 @@ void apply_profile(const std::filesystem::path& path, LevelBakeProfile& profile)
     auto& activation = profile.activation;
     auto& bake = activation.bake;
 
+    // Read each setting by its name.
     for (const auto& [key, value] : root.members()) {
+        // The version was checked above.
         if (key == "version") {
             continue;
         }
 
+        // The strategy is gameplay or scene.
         if (key == "strategy") {
             // Strategies select placement, while transport and material settings remain shared.
             if (!value.is_string() || (value.string() != "gameplay" && value.string() != "scene")) {
@@ -387,6 +472,7 @@ void apply_profile(const std::filesystem::path& path, LevelBakeProfile& profile)
             profile.strategy =
                 value.string() == "scene" ? BakeStrategy::Scene : BakeStrategy::Gameplay;
         } else if (key == "sky") {
+            // The sky is the level's or a uniform one.
             if (value.string() != "level" && value.string() != "uniform") {
                 fail("sky must be level or uniform");
             }
@@ -397,10 +483,14 @@ void apply_profile(const std::filesystem::path& path, LevelBakeProfile& profile)
         } else if (key == "surface_emission_scale") {
             bake.surface_emission_scale = number(value, 0, 1e6);
         } else if (key == "area_lights") {
+            // At most 64 area lights.
             if (!value.is_array() || value.items().size() > 64) {
                 fail("area_lights must be an array of at most 64 rectangles");
             }
+
             profile.area_lights.clear();
+
+            // Read each area light.
             for (const auto& light : value.items()) {
                 profile.area_lights.push_back(
                     {vector(light["position"], -1e6),
@@ -410,29 +500,43 @@ void apply_profile(const std::filesystem::path& path, LevelBakeProfile& profile)
                 );
             }
         } else if (key == "directional_light_gains") {
+            // The directional gains need a primary and a fill.
             if (!value.is_object() || !value["primary"].is_number() || !value["fill"].is_number()) {
                 fail("directional_light_gains requires primary and fill gains");
             }
+
             profile.directional_light_gains =
                 std::array{number(value["primary"], 0, 16), number(value["fill"], 0, 16)};
         } else if (key == "look_regions") {
+            // At most 12 look regions.
             if (!value.is_array() || value.items().size() > kProbeLookRegions) {
                 fail("look_regions must be an array of at most 12 boxes");
             }
+
             profile.look_regions.clear();
+
+            // Read each look region.
             for (const auto& box : value.items()) {
                 const auto& bounds = box["bounds"];
+
+                // A region's bounds are six coordinates.
                 if (bounds.items().size() != 6) {
                     fail("look region bounds require six coordinates");
                 }
+
                 ProbeLookRegion region;
+
+                // Read the box per axis.
                 for (unsigned axis = 0; axis < 3; ++axis) {
                     region.minimum[axis] = number(bounds[axis], -1e6, 1e6);
                     region.maximum[axis] = number(bounds[axis + 3], -1e6, 1e6);
+
+                    // A box must have extent on every axis.
                     if (region.maximum[axis] <= region.minimum[axis]) {
                         fail("look region bounds must have positive extent");
                     }
                 }
+
                 region.feather = number(box["feather"], .01, 256);
                 region.diffuse_gain = number(box["diffuse_gain"], 0, 2);
                 profile.look_regions.push_back(region);
@@ -444,7 +548,9 @@ void apply_profile(const std::filesystem::path& path, LevelBakeProfile& profile)
         } else if (key == "sunlight_scale") {
             bake.sunlight_scale = vector(value, 0);
 
+            // Each sunlight scale is at most 4.
             for (float v : bake.sunlight_scale) {
+                // A scale over 4 is a bad profile.
                 if (v > 4) {
                     fail("sunlight_scale must not exceed 4");
                 }
@@ -452,6 +558,7 @@ void apply_profile(const std::filesystem::path& path, LevelBakeProfile& profile)
         } else if (key == "sunlight_direction") {
             bake.sunlight_direction = read_sunlight_direction(value);
         } else if (key == "terrain_vertex_albedo") {
+            // The terrain switch is a boolean.
             if (value.type() != json::Value::Type::Bool) {
                 fail("terrain_vertex_albedo requires a boolean");
             }
@@ -462,28 +569,37 @@ void apply_profile(const std::filesystem::path& path, LevelBakeProfile& profile)
         } else if (key == "rays") {
             bake.rays_per_probe = integer(value, 16, 1048576);
             profile.explicit_ray_policy = true;
+
+            // A ray count without an adaptive switch turns adaptive rays off.
             if (root["adaptive_rays"].is_null()) {
                 bake.adaptive_rays = false;
             }
         } else if (key == "adaptive_rays") {
+            // The adaptive switch is a boolean.
             if (value.type() != json::Value::Type::Bool) {
                 fail("adaptive_rays requires a boolean");
             }
+
             bake.adaptive_rays = value.boolean();
             profile.explicit_ray_policy = true;
         } else if (key == "adaptive_split_visibility" || key == "adaptive_stratified_directions") {
+            // The sampling switches are booleans.
             if (value.type() != json::Value::Type::Bool) {
                 fail("adaptive sampling options require booleans");
             }
+
+            // Store the switch by its name.
             if (key == "adaptive_split_visibility") {
                 profile.legacy_sampling.split_visibility = value.boolean();
             } else {
                 profile.legacy_sampling.sobol = value.boolean();
             }
         } else if (key == "nearby_mesh_lights") {
+            // The mesh light switch is a boolean.
             if (value.type() != json::Value::Type::Bool) {
                 fail("nearby_mesh_lights requires a boolean");
             }
+
             profile.legacy_nearby_lights = value.boolean();
         } else if (key == "bounces") {
             bake.bounces = integer(value, 0, 32);
@@ -502,17 +618,25 @@ void apply_profile(const std::filesystem::path& path, LevelBakeProfile& profile)
         } else if (key == "playable_space") {
             bake.traversal = read_traversal_profile(value, bake.traversal);
         } else if (key == "playable_areas") {
+            // At most 4096 playable areas.
             if (!value.is_array() || value.items().size() > 4096) {
                 fail("playable_areas requires an array of at most 4096 boxes");
             }
+
             profile.playable_areas.clear();
+
+            // Read each playable area.
             for (const auto& area : value.items()) {
                 PlayableArea box{vector(area["minimum"], -1e6f), vector(area["maximum"], -1e6f)};
+
+                // Each axis's minimum must not exceed its maximum.
                 for (unsigned axis = 0; axis < 3; ++axis) {
+                    // An inverted box is a bad profile.
                     if (box.minimum[axis] > box.maximum[axis]) {
                         fail("playable area minimum exceeds maximum");
                     }
                 }
+
                 profile.playable_areas.push_back(box);
             }
         } else if (key == "water_sources") {
@@ -562,19 +686,26 @@ LevelBakeProfile load_level_bake_profile(
 
     LevelBakeProfile profile;
     bool has_placement_inputs = false;
+
+    // Levels with gameplay placement inputs check their manifest for them.
     if (std::filesystem::is_regular_file(directory / "bake-inputs/gameplay.bin")) {
         json::Value manifest;
         std::string error;
+
         has_placement_inputs =
             json::parse_file((directory / "manifest.json").string(), manifest, error)
             && !manifest["collision"].is_null();
     }
+
+    // Placement inputs turn reflections on without asking for full coverage.
     if (has_placement_inputs) {
         profile.environment.enabled = true;
         profile.environment.require_full_coverage = false;
     }
+
     apply_profile(directory / "probe-bake.json", profile);
 
+    // Overrides apply their own profile over the level's.
     if (!overrides.empty()) {
         apply_profile(overrides / "probe-bake.json", profile);
     }
@@ -600,6 +731,7 @@ int highest_level(std::string_view game) {
 
 bool bake_identity_supported(std::string_view game_version) {
     const auto dash = game_version.find('-');
+
     return dash != std::string_view::npos
            && bake_identity_supported(game_version.substr(0, dash), game_version.substr(dash + 1));
 }
@@ -610,12 +742,14 @@ ProbeAssetLoader::ProbeAssetLoader(const scene::LevelData& level, const ProbeAct
     json::Value manifest;
     std::string error;
 
+    // A manifest that does not parse is an error.
     if (!json::parse_file((level.dir / "manifest.json").string(), manifest, error)) {
         throw std::runtime_error(error);
     }
 
     m_version = manifest["game"].string() + "-" + manifest["version"].string();
 
+    // The game version must be one the baker supports, with a level number.
     if (!bake_identity_supported(m_version) || m_level < 0) {
         throw std::runtime_error("probe game version or level does not match loaded scene");
     }
@@ -628,30 +762,36 @@ ProbeVolume ProbeAssetLoader::read(
 ) const {
     std::ifstream input(path, std::ios::binary | std::ios::ate);
 
+    // A missing asset is an error.
     if (!input) {
         throw std::runtime_error("cannot open probe asset");
     }
 
     const auto size = input.tellg();
 
+    // Assets are capped at 512 MiB.
     if (size <= 0 || size > 512ll * 1024 * 1024) {
         throw std::runtime_error("unsupported probe asset size");
     }
 
     std::vector<std::uint8_t> bytes(static_cast<std::size_t>(size));
+
     input.seekg(0);
 
+    // A short read is an error.
     if (!input.read(reinterpret_cast<char*>(bytes.data()), size)) {
         throw std::runtime_error("cannot read probe asset");
     }
 
     auto volume = expand_linear_maps ? decode_probes(bytes) : decode_gpu_probes(std::move(bytes));
 
+    // The asset must be for this game version and level.
     if (volume.grid.game_version != m_version
         || volume.grid.level != static_cast<std::uint32_t>(m_level)) {
         throw std::runtime_error("probe game version or level does not match loaded scene");
     }
 
+    // The asset must be baked from this scene.
     if (volume.grid.scene_hash != m_scene_hash) {
         throw std::runtime_error(
             "stale probe scene or different lighting inputs; rebake this level"
@@ -663,6 +803,8 @@ ProbeVolume ProbeAssetLoader::read(
 
 void ProbeAssetLoader::validate_settings(const ProbeVolume& volume) const {
     const auto* legacy = m_legacy_sampling ? &*m_legacy_sampling : nullptr;
+
+    // The asset must be baked with these settings.
     if (volume.grid.settings_hash != probe_bake_settings_hash(volume.grid, m_bake, legacy)) {
         throw std::runtime_error(
             "probe bake settings differ; check OPENRAC_PROBE_RAYS and rebake if needed"
@@ -674,6 +816,7 @@ ProbeVolume ProbeAssetLoader::load(
     const std::filesystem::path& path, bool expand_linear_maps
 ) const {
     auto volume = read(path, expand_linear_maps);
+
     validate_settings(volume);
     return volume;
 }
@@ -682,36 +825,54 @@ ProbeVolume ProbeAssetLoader::load_with_previous_defaults(
     const std::filesystem::path& path, const LevelBakeProfile& profile, bool expand_linear_maps
 ) {
     auto volume = read(path, expand_linear_maps);
+
+    // An asset baked with the current defaults is used as it is.
     if (volume.grid.settings_hash == probe_bake_settings_hash(volume.grid, m_bake)) {
         return volume;
     }
+
     auto previous = m_bake;
     auto legacy = profile.legacy_sampling;
+
     const auto accept = [&] {
+        // An asset baked with an older default is taken with those settings.
         if (volume.grid.settings_hash == probe_bake_settings_hash(volume.grid, previous, &legacy)) {
             m_bake = previous;
             m_legacy_sampling = legacy;
             return true;
         }
+
         return false;
     };
     legacy.nearby_lights = profile.legacy_nearby_lights.value_or(previous.adaptive_rays);
+
+    // Try the older defaults with the profile's nearby-light choice.
     if (accept()) {
         return volume;
     }
+
+    // Without a nearby-light choice, try without nearby lights.
     if (!profile.legacy_nearby_lights) {
         legacy.nearby_lights = false;
+
+        // Those settings match.
         if (accept()) {
             return volume;
         }
     }
+
+    // Without an explicit ray policy, try without adaptive rays.
     if (!profile.explicit_ray_policy) {
         previous.adaptive_rays = false;
+
+        // Those settings match.
         if (accept()) {
             return volume;
         }
     }
+
     validate_settings(volume);
+
     return volume;
 }
 

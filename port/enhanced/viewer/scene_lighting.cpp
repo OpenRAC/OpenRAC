@@ -65,6 +65,7 @@ void SceneLighting::bind_surface_layer(const renderer::Shader& shader, int layer
         m_wetness.bind(shader);
         m_fur.bind(shader);
     }
+
     m_fur.bind_shell(shader, layer);
 }
 
@@ -82,13 +83,18 @@ void SceneLighting::prepare_deformation(
 ) {
     m_early_lighting.prepare_cloud_noise(input);
 #ifdef OPENRAC_LIGHT_AUTHORING
+    // Lights attached to objects follow the joint palette, so they are updated each frame.
     if (gl::enhanced_rendering_available()) {
         const auto attached = m_object_lights.prepare(input.frame, scene.joint_palette());
         const auto applied = m_local_lights.set_attached_lights(attached);
+
+        // A rejected set of attached lights is reported.
         if (!applied) {
+            // Log each message once, not every frame.
             if (m_attachment_error != applied.error().message) {
                 log::error("object lights: {}", applied.error().message);
             }
+
             m_attachment_error = applied.error().message;
             (void)m_local_lights.set_attached_lights({});
         } else {
@@ -134,9 +140,11 @@ void SceneLighting::draw_atmosphere_sky(const renderer::RenderTarget& target) {
 }
 
 std::string SceneLighting::atmosphere_source() const {
+    // The atmosphere is only on the Vulkan renderer with enhanced rendering.
     if (!gl::is_vulkan() || !gl::enhanced_rendering_available()) {
         return {};
     }
+
     return "#define OPENRAC_EFFECT_ATMOSPHERE 1\n" + enhanced::Atmosphere::sampling_source();
 }
 
@@ -151,24 +159,33 @@ void SceneLighting::bind_surface_material(
     if (gl::enhanced_rendering_available()) {
         m_foliage.bind(shader, source, m_material_overrides);
         const auto* response = retail_response(source);
+
+        // A material without a retail response takes its authored override when overrides are on.
         if (!response && m_material_overrides) {
             response = m_materials.response(model, slot);
         }
+
         gl::glUniform1i(
             shader.uniform("material_fallback"), response ? response->fallback_channels : 0
         );
         const auto dielectric = shader.uniform("material_dielectric");
+
         gl::glUniform1f(
             shader.uniform("material_metallic"), response ? response->metallic + 1.f : 0.f
         );
+
+        // Dielectric specular is set only for programs that have the uniform.
         if (dielectric >= 0) {
             const bool enabled = response && response->dielectric_specular;
+
             gl::glUniform3f(
                 dielectric,
                 enabled ? response->reflection.roughness : 0.f,
                 enabled ? response->reflection.reflectivity : 0.f,
                 enabled ? response->reflection.strength : 0.f
             );
+
+            // Its tint and strength are only set when the response turns it on.
             if (enabled) {
                 gl::glUniform3f(
                     shader.uniform("material_dielectric_tint"),
@@ -178,6 +195,7 @@ void SceneLighting::bind_surface_material(
                 );
             }
         }
+
         // Catalog families override the legacy foliage adapter only when explicitly authored.
         if (response && response->family_override) {
             gl::glUniform1f(
@@ -192,8 +210,12 @@ void SceneLighting::bind_surface_material(
                 std::bit_cast<std::int32_t>(response->foliage[1])
             );
         }
+
+        // Wetness applies to models with a material response.
         if (response) {
             m_wetness.bind_model(shader, model);
+
+            // Original materials, and typed ones other than wet fur, stay dry.
             if (response->original
                 || (!response->wet_fur
                     && !materials::text_value(
@@ -202,10 +224,12 @@ void SceneLighting::bind_surface_material(
                             .empty())) {
                 gl::glUniform1i(shader.uniform("hero_wetness_enabled"), 0);
             }
+
             // Inherited values reset the preceding material's overrides within the same shader run.
             if (m_fur.hero_model(model)) {
                 m_fur.bind_material(shader, response->fur_override ? response->fur : m_default_fur);
             }
+
             m_wetness.bind_material(
                 shader, response->wetness_override ? response->wetness : m_default_wetness
             );
@@ -228,11 +252,15 @@ void SceneLighting::bind_material(
 ) const {
     bind_surface_material(shader, model, slot, source);
     const auto* response = retail_response(source);
+
+    // A material without a retail response takes its authored override when overrides are on.
     if (!response && m_material_overrides) {
         response = m_materials.response(model, slot);
     }
+
     const bool visor = source.name == enhanced::kShipVisorMaterial;
     const bool glass_surface = response && response->glass_surface;
+
     // The generated pane has no original-mode draw.
     gl::glUniform1i(shader.uniform("object_thin_glass"), glass_surface ? 1 : visor ? 2 : 0);
     const auto location = shader.uniform("object_reflection_enabled");
@@ -240,19 +268,26 @@ void SceneLighting::bind_material(
     // Explicit optics can use the original reflective colour when no probes are available.
     constexpr int kAuthoredReflection = 2;
     const int reflection = response && response->reflection_override ? kAuthoredReflection : 1;
+
     const bool enabled = m_material_overrides && source.metal && !(response && response->original)
                          && (active() || reflection == kAuthoredReflection);
     gl::glUniform1i(location, enabled ? reflection : 0);
+
     // Only reflective packets consume these uniforms.
     if (!source.metal && !glass_surface) {
         return;
     }
+
     const auto found = m_reflection_classes.find(model);
     const int class_id = found != m_reflection_classes.end() ? found->second : -1;
+
     const auto material =
         response ? response->reflection : enhanced::reflection_material_for(source.name, class_id);
+
+    // Glass takes its tint and transmission from the response.
     if (glass_surface) {
         const auto& glass = response->glass;
+
         gl::glUniform4f(
             shader.uniform("object_glass_transmission"),
             glass.tint[0],
@@ -266,6 +301,7 @@ void SceneLighting::bind_material(
             glass.texture_alpha ? 1.f : 0.f
         );
     }
+
     gl::glUniform3f(
         shader.uniform("object_reflection_material"),
         material.roughness,
@@ -284,12 +320,15 @@ void SceneLighting::bind_material(
 const scene::Material& SceneLighting::resolve_material(
     std::uint32_t model, int slot, const scene::Material& original
 ) const {
+    // Retail chrome keeps its original material.
     if (scene::is_retail_chrome(original.metal, original.name)) {
         return original;
     }
+
     const auto* binding = m_material_overrides && gl::enhanced_rendering_available()
                               ? m_materials.find(model, slot)
                               : nullptr;
+
     return binding ? binding->surface() : original;
 }
 
@@ -303,10 +342,14 @@ std::uint64_t SceneLighting::material_variant(std::uint32_t model, int slot) con
 bool SceneLighting::material_glass(std::uint32_t model, int slot) const {
     const auto* response =
         enhanced_materials_enabled() ? m_materials.response(model, slot) : nullptr;
+
+    // Only a response marked as a glass surface is glass.
     if (!response || !response->glass_surface) {
         return false;
     }
+
     const auto* binding = m_materials.find(model, slot);
+
     // Restored retail chrome always uses its original reflective packet, even if its hidden
     // catalog entry was edited. The visible colour/replacement slot owns the material choice.
     return binding && !scene::is_retail_chrome(binding->surface().metal, binding->surface().name);
@@ -317,6 +360,7 @@ std::array<float, 3> SceneLighting::sky_tint(std::uint32_t model, int slot) cons
     const auto* response = m_material_overrides && gl::enhanced_rendering_available()
                                ? m_materials.response(model, slot)
                                : nullptr;
+
     return response ? response->sky_tint : std::array<float, 3>{1, 1, 1};
 }
 
@@ -347,6 +391,7 @@ bool SceneLighting::early_supported() const {
 
 void SceneLighting::load(const scene::LevelData& level) {
 #ifdef OPENRAC_LIGHT_AUTHORING
+    // Object lights are loaded for light authoring only.
     if (gl::enhanced_rendering_available()) {
         m_object_lights.load(level);
     }
@@ -354,41 +399,64 @@ void SceneLighting::load(const scene::LevelData& level) {
 
     m_reflection_classes.clear();
     std::vector<enhanced::ReflectionSubject> subjects;
+
+    // List the reflection subjects of each moby class that has its own model.
     for (const auto& [class_id, entry] : level.moby_classes) {
         const auto [model, stand_in] = entry;
+
+        // Stand-in models are shared, so they are not subjects.
         if (stand_in) {
             continue;
         }
+
         m_reflection_classes[model] = class_id;
+
+        // A class whose model the level does not have has nothing to reflect.
         if (model >= level.models.size()) {
             continue;
         }
+
         const auto& source = level.models[model];
+
         const bool chrome =
             std::any_of(source.primitives.begin(), source.primitives.end(), [&](const auto& p) {
                 return level.materials[static_cast<std::size_t>(p.material)].metal;
             });
+
+        // Chrome classes are named for the material pane; Clank (87) and the wrench (71) by name.
         if (chrome) {
             const auto name = class_id == 87 ? "Clank" : class_id == 71 ? "Wrench" : source.name;
+
             subjects.push_back({class_id, name, {}});
         }
     }
+
     enhanced::set_reflection_subjects(std::move(subjects));
     m_probes.load(level);
+
     // Foliage is optional: bad material authoring must not disable unrelated enhanced lighting.
     if (gl::enhanced_rendering_available()) {
         const auto foliage = m_foliage.load(level);
+
+        // A level without foliage materials still runs.
         if (!foliage) {
             log::warn("foliage materials: {}", foliage.error().message);
         }
+
         log::info("foliage materials: {} reviewed textures matched", m_foliage.size());
     }
+
     // Material resolution is CPU-only and completes before any colour draw can use the cache.
     const auto materials = m_materials.load(level);
+
+    // A level without material overrides still runs.
     if (!materials) {
         log::warn("material overrides: {}", log::tidy(materials.error().message));
     }
+
     const auto editor = m_materials.editor();
+
+    // Report what the override file binds.
     if (editor && editor->bindings) {
         log::info(
             "material overrides: {} bindings, {} foliage",
@@ -396,6 +464,7 @@ void SceneLighting::load(const scene::LevelData& level) {
             editor->foliage_bindings
         );
     }
+
     m_wetness.load(level);
     m_fur.load(level, enhanced::fur_profile(level.game));
     m_water_float.load();
@@ -499,6 +568,7 @@ void SceneLighting::select_visible_regions(
 
 void SceneLighting::update_regions(const renderer::Camera& camera, float seconds) {
     const auto clip = renderer::multiply(camera.projection, camera.view);
+
     m_probes.update_regions(camera.position, seconds, &clip);
 }
 
@@ -570,6 +640,7 @@ bool SceneLighting::set_probe_regions(
 SceneLighting& use_scene_lighting(scene::LevelScene& scene) {
     auto lighting = std::make_unique<SceneLighting>();
     SceneLighting& registered = *lighting;
+
     scene.set_level_lighting(std::move(lighting));
     return registered;
 }

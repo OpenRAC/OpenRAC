@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // water_bake.h's numerical pipeline; publication and cache ownership remain with preparation.
+
 #include "enhanced/tools/water/water_bake.h"
 
 #include <stdexcept>
@@ -15,6 +16,7 @@ Result<void> bake(const std::filesystem::path& input_path, const std::filesystem
     try {
         const profiling::Zone timing("Bake water");
         auto mesh = output;
+
         mesh.replace_extension(".mesh");
 
         // Published or previous staged files must never be overwritten by a failed retry.

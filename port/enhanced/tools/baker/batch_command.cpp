@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Batch command preparation shared by CLI jobs and memory-admitted coordinator jobs.
+
 #include "enhanced/tools/baker/batch_command.h"
 
 #include <charconv>
@@ -52,6 +53,7 @@ void parse_request(std::span<const std::string> arguments, Request& request) {
         "--resolution --light-set --spacing --environment --sky --sky-intensity --tracy-wait "
         "--profiles-dir --compression --level-overrides ";
 
+    // Read the arguments.
     for (std::size_t index = 0; index < arguments.size(); ++index) {
         const auto& key = arguments[index];
 
@@ -61,11 +63,13 @@ void parse_request(std::span<const std::string> arguments, Request& request) {
             continue;
         }
 
+        // Write a debug preview after the batch.
         if (key == "--debug-preview") {
             request.debug_preview = true;
             continue;
         }
 
+        // Carry on from an earlier run.
         if (key == "--resume") {
             request.resume = true;
             continue;
@@ -91,6 +95,7 @@ unsigned integer(std::string_view text) {
     unsigned value = 0;
     const auto result = std::from_chars(text.data(), text.data() + text.size(), value);
 
+    // The whole text must be a number.
     if (result.ec != std::errc{} || result.ptr != text.data() + text.size()) {
         throw std::runtime_error("invalid integer batch option");
     }
@@ -103,6 +108,7 @@ float real(const std::string& text) {
     std::size_t end = 0;
     const float value = std::stof(text, &end);
 
+    // The whole text must be a finite number.
     if (end != text.size() || !std::isfinite(value)) {
         throw std::runtime_error("invalid float batch option");
     }
@@ -112,6 +118,7 @@ float real(const std::string& text) {
 
 // Preserves the standalone batch's optional Tracy connection wait before loading assets.
 void wait_for_profiler(const Request& request) {
+    // Wait for Tracy only when asked.
     if (!request.values.contains("--tracy-wait")) {
         return;
     }
@@ -123,6 +130,7 @@ void wait_for_profiler(const Request& request) {
         throw std::runtime_error("Tracy wait must be between 0 and 120 seconds");
     }
 
+    // Without a Tracy capture the wait fails.
     if (!profiling::wait_for_connection(
             std::chrono::milliseconds(static_cast<int>(seconds * 1000))
         )) {
@@ -143,7 +151,9 @@ Float3 spacing(const std::string& text) {
     std::istringstream stream(text);
     std::string component;
 
+    // Read the three coordinates.
     for (float& axis : result) {
+        // Fewer than three is an error.
         if (!std::getline(stream, component, ',')) {
             throw std::runtime_error("spacing needs X,Y,Z");
         }
@@ -151,6 +161,7 @@ Float3 spacing(const std::string& text) {
         axis = real(component);
     }
 
+    // More than three is an error.
     if (std::getline(stream, component, ',') || text.back() == ',') {
         throw std::runtime_error("spacing needs exactly three coordinates");
     }
@@ -161,6 +172,7 @@ Float3 spacing(const std::string& text) {
 // Applies integer transport overrides before the scene and grid identities are calculated.
 void integer_overrides(LevelBakeProfile& profile, const Request& request) {
     auto& settings = profile.activation.bake;
+
     const std::map<std::string, unsigned*, std::less<>> fields{
         {"--rays", &settings.rays_per_probe},
         {"--bounces", &settings.bounces},
@@ -169,11 +181,15 @@ void integer_overrides(LevelBakeProfile& profile, const Request& request) {
         {"--light-set", &profile.activation.light_set}
     };
 
+    // Apply each whole-number option that was given.
     for (const auto& [key, target] : fields) {
+        // Only options that were given.
         if (request.values.contains(key)) {
             *target = integer(request.values.at(key));
         }
     }
+
+    // A ray count turns adaptive rays off.
     if (request.values.contains("--rays")) {
         settings.adaptive_rays = false;
     }
@@ -182,9 +198,12 @@ void integer_overrides(LevelBakeProfile& profile, const Request& request) {
 // Resolves the same scalar environment and grid overrides used by single-level command lines.
 LevelBakeProfile resolved_profile(const Request& request, const ProbeBatchOptions& options) {
     auto profile = load_level_bake_profile(options.level_directory, options.level_overrides);
+
     integer_overrides(profile, request);
 
+    // Apply each option by its name.
     for (const auto& [key, value] : request.values) {
+        // Store the option by its name.
         if (key == "--spacing") {
             profile.sparse_spacing = spacing(value);
         } else if (key == "--environment") {
@@ -192,10 +211,12 @@ LevelBakeProfile resolved_profile(const Request& request, const ProbeBatchOption
         } else if (key == "--sky-intensity") {
             profile.activation.bake.sky_intensity = real(value);
 
+            // The sky intensity must not be negative.
             if (profile.activation.bake.sky_intensity < 0) {
                 throw std::runtime_error("negative sky intensity");
             }
         } else if (key == "--sky") {
+            // The sky is the level's or a uniform one.
             if (value != "level" && value != "uniform") {
                 throw std::runtime_error("sky must be level or uniform");
             }
@@ -208,10 +229,12 @@ LevelBakeProfile resolved_profile(const Request& request, const ProbeBatchOption
         request.values.contains("--compression")
             ? parse_probe_texture_format(request.values.at("--compression"))
             : ProbeTextureFormat::Automatic;
+
     // Resolve once so planning metadata, transport and cache reports describe the same encoding.
     if (profile.activation.bake.texture_format == ProbeTextureFormat::Automatic) {
         profile.activation.bake.texture_format = detect_probe_texture_format();
     }
+
     return profile;
 }
 
@@ -226,6 +249,7 @@ void prepare_sources(
     std::ostream& output
 ) {
     const profiling::Zone zone("Prepare interior sources");
+
     const auto report = apply_interior_sources(
         level,
         exported.scene,
@@ -234,10 +258,12 @@ void prepare_sources(
         level.overrides.empty() ? std::filesystem::path{} : options.output_directory
     );
 
+    // A failed source preparation is an error.
     if (!report) {
         throw std::runtime_error(report.error().message);
     }
 
+    // Nothing was prepared.
     if (report->empty()) {
         return;
     }
@@ -245,6 +271,7 @@ void prepare_sources(
     output << "interior_area_emitters " << exported.scene.area_emitters.size() << '\n';
     const auto path = options.output_directory / "interior-lights-report.json";
 
+    // A resumed batch writes the report again.
     if (options.resume) {
         std::filesystem::remove(path);
         std::filesystem::remove(path.string() + ".tmp");
@@ -265,13 +292,17 @@ scene::LevelData load_level(
     const profiling::Zone zone("Load bake assets");
     scene::LevelData level;
     std::string error;
+
     output << "Loading extracted level " << directory.string() << '\n' << std::flush;
 
     const auto edited = overrides.empty() ? std::filesystem::path{} : overrides / "placements.json";
+
+    // The level must load.
     if (!scene::load_level(directory, level, error, {.edited = edited})) {
         throw std::runtime_error(error);
     }
 
+    // A level must know its number.
     if (level.level < 0) {
         throw std::runtime_error("expected an identified RAC1 PAL or NTSC export");
     }
@@ -294,12 +325,14 @@ std::string game_version(const std::filesystem::path& directory) {
     json::Value manifest;
     std::string error;
 
+    // A manifest that does not parse is an error.
     if (!json::parse_file((directory / "manifest.json").string(), manifest, error)) {
         throw std::runtime_error(error);
     }
 
     const auto& version = manifest["version"].string();
 
+    // Only exports the baker supports are baked.
     if (!bake_identity_supported(manifest["game"].string(), version)) {
         throw std::runtime_error("expected a RAC1 PAL or NTSC, RAC2 or RAC3 PAL export");
     }
@@ -315,14 +348,20 @@ bool prepare_interiors(
 ) {
     const auto requested = request.values.find("--prepare-interiors");
     const bool explicit_input = requested != request.values.end();
+
     const auto gameplay = explicit_input ? std::filesystem::path(requested->second)
                                          : bake_input(
                                                options.level_directory / "bake-inputs/gameplay.bin",
                                                options.level_overrides
                                            );
+
+    // Without explicit input, interiors are only prepared for floor placement without full
+    // coverage.
     if (!explicit_input) {
         const auto environment =
             load_level_bake_profile(options.level_directory, options.level_overrides).environment;
+
+        // Other placements do not need interiors.
         if (!environment.uses_floor_placement() || environment.require_full_coverage) {
             return false;
         }
@@ -343,9 +382,12 @@ bool prepare_interiors(
         generate_lights,
         options.level_overrides
     );
+
+    // A failed preparation is an error.
     if (!result) {
         throw std::runtime_error(result.error().message);
     }
+
     return *result;
 }
 
@@ -391,6 +433,7 @@ Result<std::string> resolve_plan(
     const auto profiles = request.values.contains("--profiles-dir")
                               ? std::filesystem::path(request.values.at("--profiles-dir"))
                               : std::filesystem::path("port/enhanced/lighting/profiles");
+
     return automatic_plan(options, profile, inspection, profiles);
 }
 
@@ -423,15 +466,22 @@ void execute(
     ProbeSourceHashes* sources
 ) {
     ProbeBatchOptions options;
+
     options.level_directory = request.values.at("--level-dir");
+
+    // Overrides must be a folder.
     if (request.values.contains("--level-overrides")) {
         options.level_overrides =
             std::filesystem::canonical(request.values.at("--level-overrides"));
+
+        // A path that is not a folder is an error.
         if (!std::filesystem::is_directory(options.level_overrides)) {
             throw std::runtime_error("expected a level overrides directory");
         }
     }
+
     const auto profile = resolved_profile(request, options);
+
     options.output_directory = request.values.at("--batch-output");
     options.settings = profile.activation.bake;
     options.light_set = profile.activation.light_set;
@@ -447,8 +497,10 @@ void execute(
     );
     auto exported = export_probe_scene(level, options.light_set, profile.activation.environment);
     bake_detail::EmissionAverageCache emission_cache(exported.scene);
+
     prepare_sources(level, exported, options, emission_cache, output);
     auto grid = sparse_probe_grid(exported, profile.sparse_spacing, profile.map_resolution);
+
     grid.game_version = identity;
     grid.level = static_cast<std::uint32_t>(level.level);
     grid.settings_hash = probe_bake_settings_hash(grid, options.settings);
@@ -480,11 +532,14 @@ void execute(
     const auto batch = run_probe_batch(level, exported, grid, options, emission_cache, output);
 
     complete_batch(options, sources, batch);
+
+    // Write a debug preview when asked.
     if (request.debug_preview) {
         output << "Bake preview: "
                << write_debug_preview(options.level_directory, options.output_directory).string()
                << '\n';
     }
+
     output << "Probe batch complete\n" << std::flush;
 }
 }  // namespace
@@ -496,9 +551,11 @@ int run_batch_command(
     BakeThreadPool* pool,
     ProbeSourceHashes* sources
 ) {
+    // A thrown error is printed and the batch fails.
     try {
         const profiling::Zone zone("Level bake pipeline");
         Request request;
+
         parse_request(arguments, request);
         wait_for_profiler(request);
         execute(request, input, output, pool, sources);

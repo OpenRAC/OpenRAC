@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Stable heap merging with exact union and float-allocation coverage guards.
+
 #include <algorithm>
 #include <cmath>
 #include <functional>
@@ -59,6 +60,7 @@ public:
         // Sparse containment handles levels whose overall bounding box is too large.
         if (m_prefix.empty()) {
             const auto cells = box_cells(box);
+
             return std::all_of(cells.begin(), cells.end(), [this](const Cell& cell) {
                 return m_cells.contains(cell);
             });
@@ -74,6 +76,7 @@ public:
             // Corner bits select lower or upper endpoints on each axis.
             for (unsigned axis = 0; axis < 3; ++axis) {
                 const bool high = (corner & (1u << axis)) != 0;
+
                 upper += high;
                 cell[axis] = box[axis + (high ? 3 : 0)] - m_bounds[axis];
             }
@@ -120,6 +123,7 @@ private:
                 // A running Z sum avoids an extra prefix read per cell.
                 for (int z = 1; z < m_shape[2]; ++z) {
                     const auto at = index({x, y, z});
+
                     running += m_prefix[at];
                     m_prefix[at] = running + m_prefix[at - plane] + m_prefix[at - m_shape[2]]
                                    - m_prefix[at - plane - m_shape[2]];
@@ -164,6 +168,7 @@ std::vector<unsigned> source_union(
     const std::vector<unsigned>& first, const std::vector<unsigned>& second
 ) {
     std::set<unsigned> values(first.begin(), first.end());
+
     values.insert(second.begin(), second.end());
     return {values.begin(), values.end()};
 }
@@ -234,6 +239,7 @@ public:
         // Drain the heap until no compatible merge remains.
         while (!m_pairs.empty()) {
             const Pair pair = m_pairs.top();
+
             m_pairs.pop();
 
             // Changed generations invalidate candidates scored before an accepted merge.
@@ -245,6 +251,7 @@ public:
 
             auto& first = m_active.at(pair.first);
             const auto& second = m_active.at(pair.second);
+
             first =
                 {pair.bounds,
                  source_union(first.mobys, second.mobys),
@@ -263,6 +270,7 @@ public:
         }
 
         std::vector<Region> result;
+
         result.reserve(m_active.size());
 
         // Stable IDs determine final output order.
@@ -339,6 +347,7 @@ private:
         const auto& b = m_active.at(second).bounds;
         const auto bounds = united(a, b);
         const auto count = probe_count(bounds, m_settings.spacing);
+
         const double score =
             static_cast<double>(count) / static_cast<double>(m_counts[first] + m_counts[second]);
 

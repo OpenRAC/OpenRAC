@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Offline HDR image encoding and local mean/spread compression for probe depth.
+
 #include "enhanced/lighting/probe_texture_encode.h"
 
 #include <algorithm>
@@ -28,7 +29,9 @@ compression::Tile image_tile(
 ) {
     compression::Tile tile{};
 
+    // Copy each row.
     for (unsigned y = 0; y < 8; ++y) {
+        // Each texel.
         for (unsigned x = 0; x < 8; ++x) {
             tile[y * 8 + x] = pixels
                 [std::size_t(std::min(origin_y + y, height - 1)) * width
@@ -48,10 +51,12 @@ std::array<compression::Block, 4> bc6_tile(const compression::Tile& tile, bool p
 
     std::array<compression::Block, 4> blocks{};
 
+    // Encode each 4 by 4 block.
     for (unsigned block = 0; block < blocks.size(); ++block) {
         std::array<Float3, 16> pixels{};
         const unsigned origin = block / 2 * 32 + block % 2 * 4;
 
+        // Gather its texels.
         for (unsigned pixel = 0; pixel < pixels.size(); ++pixel) {
             pixels[pixel] = tile[origin + pixel / 4 * 8 + pixel % 4];
         }
@@ -70,7 +75,9 @@ void write_bc6_tile(
     std::array<unsigned, 2> origin,
     const std::array<compression::Block, 4>& blocks
 ) {
+    // Write each block row inside the image.
     for (unsigned by = 0; by < 2 && origin[1] + by * 4 < height; ++by) {
+        // Each block column inside the image.
         for (unsigned bx = 0; bx < 2 && origin[0] + bx * 4 < width; ++bx) {
             const auto offset =
                 (std::size_t(origin[1] / 4 + by) * ((width + 3) / 4) + origin[0] / 4 + bx) * 16;
@@ -83,9 +90,11 @@ void write_bc6_tile(
 
 // The raw fallback uses little-endian GPU channel words without changing its precision.
 void encode_raw(std::span<const Float3> pixels, std::span<std::uint8_t> output) {
+    // Pack each texel.
     for (std::size_t pixel = 0; pixel < pixels.size(); ++pixel) {
         const auto word = pack_environment_colour(pixels[pixel]);
 
+        // Low byte first.
         for (unsigned byte = 0; byte < 4; ++byte) {
             output[pixel * 4 + byte] = static_cast<std::uint8_t>(word >> (byte * 8));
         }
@@ -110,6 +119,7 @@ void encode_tile(const TextureJob& job, unsigned tile_index, compression::AstcEn
     // ASTC consumes one eight-texel block; BC6H consumes four four-texel blocks.
     if (astc) {
         const auto block = astc->encode(tile, job.probe_gutters);
+
         std::copy(block.begin(), block.end(), job.output.begin() + std::size_t(tile_index) * 16);
     } else {
         write_bc6_tile(
@@ -125,6 +135,7 @@ compression::AstcEncoder& worker_astc_encoder() {
     // Codec configuration is fixed, so each worker builds its tables only once.
     if (!tls_encoder) {
         const profiling::Zone timing("Prepare ASTC encoder");
+
         tls_encoder = std::make_unique<compression::AstcEncoder>();
     }
 
@@ -134,6 +145,7 @@ compression::AstcEncoder& worker_astc_encoder() {
 // Reuses one codec context per worker and claims bounded batches to amortize queue synchronization.
 void encode_tiles(const TextureJob& job, const BakeExecution& execution) {
     constexpr unsigned kBc6TilesPerBatch = 32;  // Cheap BC6H tiles amortize atomic claims.
+
     // Expensive ASTC tiles vary in search cost; single-tile claims keep the whole worker pool busy.
     const unsigned tiles_per_batch =
         job.format == ProbeTextureFormat::Astc8x8 ? 1 : kBc6TilesPerBatch;
@@ -146,6 +158,7 @@ void encode_tiles(const TextureJob& job, const BakeExecution& execution) {
     }
 
     auto& pool = execution.pool ? *execution.pool : *local;
+
     const unsigned budget =
         execution.threads ? std::min(execution.threads, pool.size()) : pool.size();
     const unsigned tasks = std::min(budget, (tiles + tiles_per_batch - 1) / tiles_per_batch);
@@ -173,8 +186,10 @@ void encode_tiles(const TextureJob& job, const BakeExecution& execution) {
             astc = &worker_astc_encoder();
         }
 
+        // Each worker takes the next batch of tiles.
         for (unsigned begin = next.fetch_add(tiles_per_batch); begin < tiles;
              begin = next.fetch_add(tiles_per_batch)) {
+            // Encode each tile of the batch.
             for (unsigned tile = begin; tile < std::min(begin + tiles_per_batch, tiles); ++tile) {
                 encode_tile(job, tile, astc);
             }
@@ -197,6 +212,7 @@ std::vector<std::uint8_t> encode_probe_texture(
     const ProbeTextureEncoding& options
 ) {
     const profiling::Zone timing("Compress probe colour");
+
     // Scalar depth uses a separate encoder and independent block planes.
     if (format == ProbeTextureFormat::Astc4x4) {
         throw std::runtime_error("ASTC 4x4 requires the probe depth encoder");
@@ -256,6 +272,7 @@ std::vector<std::uint8_t> encode_baked_probes(
 
     const auto depth = encode_probe_depth(volume, execution, depth_format);
     auto encoded = encode_probe_header(volume, format, depth_format);
+
     encoded.reserve(
         encoded.size() + colour.size() + metadata.size() + depth[0].size() + depth[1].size()
         + depth[2].size()
@@ -265,6 +282,7 @@ std::vector<std::uint8_t> encode_baked_probes(
     encoded.insert(encoded.end(), metadata.begin(), metadata.end());
     encoded.insert(encoded.end(), depth[1].begin(), depth[1].end());
     encoded.insert(encoded.end(), depth[2].begin(), depth[2].end());
+
     return encoded;
 }
 
@@ -274,6 +292,7 @@ std::vector<std::uint8_t> encode_baked_environment(
 ) {
     asset.validate();
 
+    // The format must be chosen before filtering.
     if (asset.colour_format != format) {
         throw std::runtime_error("environment format must be selected before GGX filtering");
     }
@@ -281,6 +300,7 @@ std::vector<std::uint8_t> encode_baked_environment(
     const auto count = std::size_t(asset.width()) * asset.brdf_row();
     std::vector<Float3> pixels(count);
 
+    // Unpack each texel.
     for (std::size_t i = 0; i < count; ++i) {
         pixels[i] = unpack_environment_colour(asset.pixels[i]);
     }
@@ -290,7 +310,9 @@ std::vector<std::uint8_t> encode_baked_environment(
         encode_probe_texture(format, asset.width(), asset.brdf_row(), pixels, {false, execution});
     asset.brdf.resize(std::size_t{kEnvironmentBrdfSize} * kEnvironmentBrdfSize);
 
+    // Copy the BRDF rows.
     for (unsigned y = 0; y < kEnvironmentBrdfSize; ++y) {
+        // Each texel.
         for (unsigned x = 0; x < kEnvironmentBrdfSize; ++x) {
             asset.brdf[y * kEnvironmentBrdfSize + x] =
                 asset.pixels[std::size_t(asset.brdf_row() + y) * asset.width() + x];

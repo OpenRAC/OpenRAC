@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
 // Authored unshadowed lights and render-thread Forward+ resources.
+
 #pragma once
 #include <array>
 #include <atomic>
@@ -21,10 +23,13 @@ const std::string& local_light_shader_source();
 
 // World-space point/spot light; RGB is linear radiance, angles are radians from the spot axis.
 struct LocalLight {
+    // Position, linear colour, and spot axis.
     renderer::Vec3 position{}, colour{1, 1, 1}, direction{0, 0, -1};
+    // Scale on the colour, and reach in world units.
     float intensity = 1, range = 10;
+    // Full-strength and cut-off spot angles.
     float inner_angle = .35f, outer_angle = .6f;
-    bool spot = false;
+    bool spot = false;  // True for a spot light.
     bool operator==(const LocalLight&) const = default;
 };
 
@@ -64,6 +69,8 @@ private:
     using Record = std::array<std::array<float, 4>, 4>;
     // Copy pending authored/attached snapshots at a captured frame boundary.
     bool capture_edits(bool new_frame, std::vector<LocalLight>& pending);
+    // Packs the game's lights, the `authored` ones and the emitters into GPU records, uploading
+    // only what changed.
     void upload_records(
         const std::array<float, 64>& game,
         std::span<const LocalLight> authored,
@@ -77,19 +84,24 @@ private:
     // Creates descriptor-safe empty views, even before lights or a depth prepass exist.
     void ensure_buffers() const;
     mutable std::mutex m_mutex;  // Protects authoring edits, never held while issuing GPU commands.
+    // Authored lights waiting for the frame, and attached lights.
     std::vector<LocalLight> m_pending, m_attached;
-    std::vector<Record> m_records;
-    std::vector<renderer::PointEmitter> m_emitters;
-    std::size_t m_authored_count = 0;
+    std::vector<Record> m_records;                   // GPU records of every light.
+    std::vector<renderer::PointEmitter> m_emitters;  // Point emitters of the frame.
+    std::size_t m_authored_count = 0;                // Authored lights in the records.
     std::array<float, 64> m_game{};  // Detects explicit game-bank updates within a captured tick.
+    // Edit counter, and the edit last uploaded.
     std::uint64_t m_revision = 0, m_uploaded_revision = ~std::uint64_t{0};
-    std::uint64_t m_frame = ~std::uint64_t{0};
+    std::uint64_t m_frame = ~std::uint64_t{0};  // Frame last prepared.
+    // Record and mask buffers, and their texture views.
     mutable std::array<unsigned, 2> m_buffers{}, m_textures{};
-    renderer::Shader m_cull;
-    renderer::Mat4 m_clip{};
+    renderer::Shader m_cull;  // Tile culling shader.
+    renderer::Mat4 m_clip{};  // Clip matrix of the culled view.
+    // Size of the culled view.
     int m_width = 0, m_height = 0;
-    unsigned m_count = 0;
-    std::size_t m_mask_words = 0;
+    unsigned m_count = 0;          // Number of records.
+    std::size_t m_mask_words = 0;  // Mask words per tile grid.
+    // Masks ready, lights on, and culler failed.
     bool m_ready = false, m_enabled = false, m_failed = false;
 };
 }  // namespace openrac::enhanced
