@@ -4219,6 +4219,53 @@ class FromAssembly(unittest.TestCase):
         out = self.run_asm(c, functions, symbols={"func_00100100": 0x100100}, config=config)
         self.assertEqual(out, ["3", "2"])
 
+    def test_relay_results_a_relay_of_a_float_returns_it(self):
+        # asm.relay_results: a function declared nowhere that only calls another, writing neither
+        # $v0 nor $f0, leaves its callee's float in $f0 for its caller (the multiplayer maps' copies
+        # of Up Your Arsenal's func_L01_0047E548). A relay of that relay too, whichever of the two
+        # prepare_all types first. Without it, int: the caller converted the $f0 it had, 0.
+        relay = """
+                addiu $29, $29, -16
+                sd $31, 0($29)
+                jal {}
+                nop
+                ld $31, 0($29)
+                jr $31
+                addiu $29, $29, 16
+            """
+        functions = {
+            "func_00100100": (0x100100, """
+                mtc1 $4, $f0
+                jr $31
+                cvt.s.w $f0, $f0
+            """),
+            "func_00100200": (0x100200, relay.format("func_00100100")),
+            "func_00100300": (0x100300, relay.format("func_00100200")),
+            "func_00100000": (0x100000, """
+                addiu $29, $29, -16
+                sd $31, 0($29)
+                jal func_00100300
+                nop
+                cvt.w.s $f0, $f0
+                mfc1 $2, $f0
+                ld $31, 0($29)
+                jr $31
+                addiu $29, $29, 16
+            """),
+        }
+        c = """
+            INCLUDE_ASM("asm", func_00100100);
+            INCLUDE_ASM("asm", func_00100200);
+            INCLUDE_ASM("asm", func_00100300);
+            INCLUDE_ASM("asm", func_00100000);
+            extern int func_00100000(int a);
+            int test_main(void) { test_print(func_00100000(7)); return 0; }
+        """
+        symbols = {"func_00100100": 0x100100, "func_00100200": 0x100200, "func_00100300": 0x100300}
+        config = {"asm": {**ASM_CONFIG["asm"], "relay_results": True}}
+        self.assertEqual(self.run_asm(c, functions, symbols=symbols, config=config), ["7"])
+        self.assertNotEqual(self.run_asm(c, functions, symbols=symbols), ["7"])
+
     def test_a_translated_caller_reads_a_result_a_c_wrapper_passes_on(self):
         # A wrapper matched `void` that ends in an assembly function: its caller, in assembly, reads
         # the result in $v0 (results_before_calls: Going Commando's func_L00_002B5590, func_002D5B38).
