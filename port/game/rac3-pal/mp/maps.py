@@ -31,6 +31,7 @@ The level programs' entries are read from rac3-decomp's baserom/levels/<NN>_*.el
 from __future__ import annotations
 
 import argparse
+from collections import Counter
 import json
 import re
 import struct
@@ -208,13 +209,31 @@ ROW_SIGNATURES = {
     "func_L40_003F21B8": "float (int, int, int, int, float)",
 }
 
+# The catalogue folds copies by a fingerprint that leaves address fields out, so small routines with
+# the same instructions are one row however their copies differ: a wrapper of one jal is one row
+# whatever it calls (tools/hostgen/variant_callees.py, whose 64 bytes these are). Such a row's
+# signature is not its map copies': map 41's copy of func_L01_0047E548 calls a copy of
+# func_L39_00584568, which returns a float, where Veldin's calls func_L01_0047E4B8, typed void, so
+# the maps' copies went void and dropped the float. Each map translates its copies from their own
+# instructions, so hostgen types them from their own code instead.
+FOLDED_SIZE = 64
+
+
+def folded_rows(source: Path) -> set[str]:
+    """The catalogue's rows of FOLDED_SIZE bytes or less whose fingerprint another row has too."""
+    rows = [line.split("\t") for line in (source / "config/levels/functions.tsv").read_text().splitlines()
+            if not line.startswith("#") and len(line.split("\t")) >= 7]
+    shared = Counter(cols[3] for cols in rows)
+    return {cols[0] for cols in rows if shared[cols[3]] > 1 and int(cols[2]) <= FOLDED_SIZE}
+
 
 def map_signatures(source: Path, mp_cfg: dict) -> dict[str, str]:
     """The "asm" "signatures" a map's copies take: level 39's (this executable's hostgen.json) and
     the single-player levels' and frontbin's (the boot program's hostgen.json), which are the same
     routines' (the catalogue's rows), at each map's place, and ROW_SIGNATURES' rows at theirs.
-    Level 39's win where both give one."""
+    Level 39's win where both give one. A folded row's (folded_rows) copies take none."""
     by_place, by_name = all_places(source)
+    folded = {id(by_name[name]) for name in folded_rows(source) if name in by_name}
     rows: dict[str, str] = {}
     for name, sig in ROW_SIGNATURES.items():
         for m_ in MAPS:
@@ -231,6 +250,8 @@ def map_signatures(source: Path, mp_cfg: dict) -> dict[str, str]:
             elif name.endswith("__frontbin"):
                 places = by_name.get(name[: -len("__frontbin")])
             else:
+                continue
+            if id(places) in folded:
                 continue
             for m_ in MAPS:
                 if places and m_ in places:

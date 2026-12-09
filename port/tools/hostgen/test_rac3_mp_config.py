@@ -191,6 +191,43 @@ class MapSignaturesFollowTheCatalogue(unittest.TestCase):
                                             "then release_carry_rac3.py (port/game/rac3-ntsc/README.md)")
 
 
+class FoldedRowsTypeNoMapCopy(unittest.TestCase):
+    """A small routine whose fingerprint other rows share is one row however its copies differ (a
+    wrapper of one jal, whatever it calls): its signature is not its map copies'."""
+
+    DECOMP = MapSignaturesFollowTheCatalogue.DECOMP
+
+    def setUp(self):
+        spec = util.spec_from_file_location("rac3_mp_maps", GAMES / "rac3-pal/mp/maps.py")
+        self.maps = util.module_from_spec(spec)
+        with mock.patch("sys.path", [str(GAMES / "rac3-pal/mp"), *sys.path]):
+            spec.loader.exec_module(self.maps)
+
+    def test_small_rows_sharing_a_fingerprint_are_folded(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            table = Path(tmp) / "config/levels/functions.tsv"
+            table.parent.mkdir(parents=True)
+            table.write_text("# name\tkind\tsize\tfingerprint\t-\tcopies\tplaces\n"
+                             "func_A\tshared\t28\taaaa\t0\t2\t01:00100000,40:00200000\n"
+                             "func_B\tshared\t28\taaaa\t0\t2\t01:00100100,40:00200100\n"
+                             "func_C\tshared\t28\tcccc\t0\t2\t01:00100200,40:00200200\n"
+                             "func_D\tshared\t200\tdddd\t0\t2\t01:00100300,40:00200300\n"
+                             "func_E\tshared\t200\tdddd\t0\t2\t01:00100400,40:00200400\n")
+            self.assertEqual(self.maps.folded_rows(Path(tmp)), {"func_A", "func_B"})
+
+    def test_a_folded_rows_map_copies_take_no_signature(self):
+        if not (self.DECOMP / "config/levels/functions.tsv").is_file():
+            self.skipTest("rac3-decomp is not checked out")
+        # Veldin's copy calls func_L01_0047E4B8 (void); the maps' call func_L39_00584568's (float).
+        self.assertIn("func_L01_0047E548", self.maps.folded_rows(self.DECOMP))
+        _, by_name = self.maps.all_places(self.DECOMP)
+        copies = {f"func_L{m}_{place}" for m, place in by_name["func_L01_0047E548"].items() if m in self.maps.MAPS}
+        self.assertEqual(len(copies), 14)
+        config = json.loads((GAMES / "rac3-pal/mp/hostgen.json").read_text(encoding="utf-8"))
+        self.assertEqual(sorted(copies & set(self.maps.map_signatures(self.DECOMP, config))), [])
+        self.assertEqual(sorted(copies & set(config["asm"]["copy_signatures"])), [])
+
+
 class MapExports(unittest.TestCase):
     SOURCE = (
         "#define MP_FIX(m, coll, delete_moby) \\\n"
