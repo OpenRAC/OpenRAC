@@ -96,7 +96,7 @@ Result<std::string> automatic_plan(
         );
         const auto whitelist = profiles / manifest["game"].string() / "moby-seeds.json";
 
-        bake_json::Object request{
+        const bake_json::Object request{
             {"coarse", coarse},
             {"emission", bake_json::object_value(emission)},
             {"scene_hash",

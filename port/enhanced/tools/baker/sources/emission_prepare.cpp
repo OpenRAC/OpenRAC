@@ -6,6 +6,8 @@
 #include "enhanced/tools/baker/sources/emission_prepare.h"
 
 #include <stdexcept>
+#include <string_view>
+#include <system_error>
 #include <utility>
 
 #include "common/profiler.h"
@@ -17,6 +19,47 @@
 
 namespace openrac::lighting {
 namespace {
+// Installs the catalog `source` as `layer` of `level`, with the textures its profile generates; a
+// missing `source` removes the installed copy.
+void install_layer(
+    const std::filesystem::path& level, std::string_view layer, const std::filesystem::path& source
+) {
+    const auto target = level / "materials" / layer / "material-overrides.json";
+    std::error_code error;
+
+    // A missing source removes the old copy.
+    if (!std::filesystem::exists(source, error)) {
+        // A failed check is an error.
+        if (error) {
+            throw std::runtime_error(error.message());
+        }
+
+        std::filesystem::remove(target, error);
+
+        // A failed remove is an error.
+        if (error) {
+            throw std::runtime_error(error.message());
+        }
+
+        return;
+    }
+
+    const auto parsed = materials::read_catalog(source);
+
+    // The source must parse.
+    if (!parsed) {
+        throw std::runtime_error(parsed.error().message);
+    }
+
+    prepare_material_textures(level, source.parent_path(), target.parent_path() / "textures");
+    const auto written = materials::write_catalog(target, *parsed);
+
+    // A failed write is an error.
+    if (!written) {
+        throw std::runtime_error(written.error().message);
+    }
+}
+
 // Publishes generated source layers separately, preserving root-level local authoring and mod overlays.
 void prepare_material_sources(
     const std::filesystem::path& level,
@@ -48,40 +91,7 @@ void prepare_material_sources(
 
     // Install each layer's catalog.
     for (const auto& [layer, source] : sources) {
-        const auto target = level / "materials" / layer / "material-overrides.json";
-        std::error_code error;
-
-        // A missing source removes the old copy.
-        if (!std::filesystem::exists(source, error)) {
-            // A failed check is an error.
-            if (error) {
-                throw std::runtime_error(error.message());
-            }
-
-            std::filesystem::remove(target, error);
-
-            // A failed remove is an error.
-            if (error) {
-                throw std::runtime_error(error.message());
-            }
-
-            continue;
-        }
-
-        const auto parsed = materials::read_catalog(source);
-
-        // The source must parse.
-        if (!parsed) {
-            throw std::runtime_error(parsed.error().message);
-        }
-
-        prepare_material_textures(level, source.parent_path(), target.parent_path() / "textures");
-        const auto written = materials::write_catalog(target, *parsed);
-
-        // A failed write is an error.
-        if (!written) {
-            throw std::runtime_error(written.error().message);
-        }
+        install_layer(level, layer, source);
     }
 }
 

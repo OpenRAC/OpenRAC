@@ -6,6 +6,7 @@
 #include "enhanced/tools/baker/planning/coverage_hints.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <memory>
 #include <numbers>
@@ -100,6 +101,128 @@ ShaftHint read_hint(const json::Value& hint) {
     return {a, b, xy, z};
 }
 
+// Returns the distance to the wall along each spoke from `centre`; 0 where none is found.
+std::array<float, kSpokes> spoke_walls(const Scene& collision, Float3 centre) {
+    std::array<float, kSpokes> walls{};
+
+    // Find the wall along each spoke.
+    for (unsigned spoke = 0; spoke < kSpokes; ++spoke) {
+        const auto hit = collision.hit(centre, spoke_direction(spoke), kWallSearch);
+
+        // Record the wall's distance.
+        if (hit.hit.geomID != RTC_INVALID_GEOMETRY_ID) {
+            walls[spoke] = hit.ray.tfar;
+        }
+    }
+
+    return walls;
+}
+
+// Adds the inside wall samples of the slice at `centre` to `result` and grows the XY `box` (low,
+// high) over its walls. False, with the issue in `result`, when the shaft is open there.
+bool fit_walls(
+    const Scene& collision, Float3 centre, GiHintFit& result, std::array<Float3, 2>& box
+) {
+    const auto walls = spoke_walls(collision, centre);
+
+    // Each spoke needs a wall, found or inferred.
+    for (unsigned spoke = 0; spoke < kSpokes; ++spoke) {
+        const float inferred = inferred_wall_distance(walls, spoke);
+        const float wall_distance = inferred > 0 ? inferred : walls[spoke];
+
+        // An open shaft cannot be fitted.
+        if (wall_distance == 0) {
+            result.issue = "The shaft wall is open or could not be found within 32 units.";
+            result.issue_position = centre;
+            return false;
+        }
+
+        result.inferred_wall_samples += inferred > 0;
+        const auto direction = spoke_direction(spoke);
+        const auto wall = add(centre, mul(direction, wall_distance));
+        const float inside = std::max(wall_distance - .05f, wall_distance * .5f);
+
+        result.samples.push_back({add(centre, mul(direction, inside)), mul(direction, -1)});
+
+        // Grow the box over the walls.
+        for (unsigned dim = 0; dim < 2; ++dim) {
+            box[0][dim] = std::min(box[0][dim], wall[dim]);
+            box[1][dim] = std::max(box[1][dim], wall[dim]);
+        }
+    }
+
+    return true;
+}
+
+// Samples the shaft of `hint` at each height slice, `inset` from its ends, adding the samples to
+// `result` and growing `box` (low, high) over the walls. False, with the issue in `result`, when
+// the shaft is open.
+bool fit_slices(
+    const Scene& collision,
+    const ShaftHint& hint,
+    float inset,
+    GiHintFit& result,
+    std::array<Float3, 2>& box
+) {
+    const auto [a, b, xy, z] = hint;
+    const auto axis = sub(b, a);
+    const float distance = length(axis);
+    const float slice_count = std::ceil(distance / std::min(z * .5f, 2.0f)) + 1;
+
+    // Sample the shaft at each slice.
+    for (unsigned slice = 0; slice < static_cast<unsigned>(slice_count); ++slice) {
+        const float fraction = float(slice) / (slice_count - 1);
+
+        const auto centre =
+            add(a, mul(axis, std::lerp(inset / distance, 1 - inset / distance, fraction)));
+        result.samples.push_back({centre, {0, 0, 1}});
+
+        // An open slice ends the fit.
+        if (!fit_walls(collision, centre, result, box)) {
+            return false;
+        }
+    }
+
+    return true;
+}
+
+// Sizes `grid` around the centre of the shaft from `a` to `b` so it covers `box` (low, high) at
+// its spacing. False, with the issue in `result`, when it exceeds `max_probes`.
+bool size_grid(
+    ProbeGrid& grid,
+    const ShaftHint& hint,
+    const std::array<Float3, 2>& box,
+    std::size_t max_probes,
+    GiHintFit& result
+) {
+    const auto& a = hint.start;
+    const auto& b = hint.end;
+    double count = 1;
+
+    // Size the grid around the shaft's centre.
+    for (unsigned dim = 0; dim < 3; ++dim) {
+        const float centre = std::midpoint(a[dim], b[dim]);
+        const float step = grid.spacing[dim];
+        const double lower = std::max(1.0, std::ceil((double(centre) - box[0][dim]) / step + .5));
+        const double upper = std::max(1.0, std::ceil((box[1][dim] - double(centre)) / step + .5));
+
+        count *= lower + upper + 1;
+
+        // The grid must fit the region's probe budget.
+        if (count > static_cast<double>(max_probes)) {
+            result.issue = "The inferred grid exceeds the per-region probe budget.";
+            return false;
+        }
+
+        grid.origin[dim] = static_cast<float>(centre - lower * step);
+        grid.dimensions[dim] = static_cast<unsigned>(lower + upper + 1);
+    }
+
+    return true;
+}
+
+// Fits a probe grid of `grid`'s other settings around the shaft of `hint` in `collision`, within
+// `max_probes`; the result carries the grid, or the issue that stopped the fit.
 GiHintFit fit_hint(
     const ShaftHint& hint, const Scene* collision, ProbeGrid grid, std::size_t max_probes
 ) {
@@ -134,83 +257,25 @@ GiHintFit fit_hint(
 
     grid.spacing = {xy, xy, z};
     grid.frame = {};
-    auto lo = a;
-    auto hi = b;
+    std::array<Float3, 2> box{a, b};
 
     // The box starts at the endpoints.
     for (unsigned dim = 0; dim < 2; ++dim) {
-        lo[dim] = std::min(a[dim], b[dim]);
-        hi[dim] = std::max(a[dim], b[dim]);
+        box[0][dim] = std::min(a[dim], b[dim]);
+        box[1][dim] = std::max(a[dim], b[dim]);
     }
 
-    // Sample the shaft at each slice.
-    for (unsigned slice = 0; slice < static_cast<unsigned>(slice_count); ++slice) {
-        const float fraction = float(slice) / (slice_count - 1);
-
-        const auto centre =
-            add(a, mul(axis, std::lerp(inset / distance, 1 - inset / distance, fraction)));
-        result.samples.push_back({centre, {0, 0, 1}});
-        std::array<float, kSpokes> walls{};
-
-        // Find the wall along each spoke.
-        for (unsigned spoke = 0; spoke < kSpokes; ++spoke) {
-            const auto hit = collision->hit(centre, spoke_direction(spoke), kWallSearch);
-
-            // Record the wall's distance.
-            if (hit.hit.geomID != RTC_INVALID_GEOMETRY_ID) {
-                walls[spoke] = hit.ray.tfar;
-            }
-        }
-
-        // Each spoke needs a wall, found or inferred.
-        for (unsigned spoke = 0; spoke < kSpokes; ++spoke) {
-            const float inferred = inferred_wall_distance(walls, spoke);
-            const float wall_distance = inferred > 0 ? inferred : walls[spoke];
-
-            // An open shaft cannot be fitted.
-            if (wall_distance == 0) {
-                result.issue = "The shaft wall is open or could not be found within 32 units.";
-                result.issue_position = centre;
-                return result;
-            }
-
-            result.inferred_wall_samples += inferred > 0;
-            const auto direction = spoke_direction(spoke);
-            const auto wall = add(centre, mul(direction, wall_distance));
-            const float inside = std::max(wall_distance - .05f, wall_distance * .5f);
-
-            result.samples.push_back({add(centre, mul(direction, inside)), mul(direction, -1)});
-
-            // Grow the box over the walls.
-            for (unsigned dim = 0; dim < 2; ++dim) {
-                lo[dim] = std::min(lo[dim], wall[dim]);
-                hi[dim] = std::max(hi[dim], wall[dim]);
-            }
-        }
+    // An open shaft has no grid.
+    if (!fit_slices(*collision, hint, inset, result, box)) {
+        return result;
     }
 
     result.samples.push_back({a, {0, 0, 1}});
     result.samples.push_back({b, {0, 0, -1}});
 
-    double count = 1;
-
-    // Size the grid around the shaft's centre.
-    for (unsigned dim = 0; dim < 3; ++dim) {
-        const float centre = std::midpoint(a[dim], b[dim]);
-        const float step = grid.spacing[dim];
-        const double lower = std::max(1.0, std::ceil((double(centre) - lo[dim]) / step + .5));
-        const double upper = std::max(1.0, std::ceil((hi[dim] - double(centre)) / step + .5));
-
-        count *= lower + upper + 1;
-
-        // The grid must fit the region's probe budget.
-        if (count > static_cast<double>(max_probes)) {
-            result.issue = "The inferred grid exceeds the per-region probe budget.";
-            return result;
-        }
-
-        grid.origin[dim] = static_cast<float>(centre - lower * step);
-        grid.dimensions[dim] = static_cast<unsigned>(lower + upper + 1);
+    // A grid over the budget has no grid.
+    if (!size_grid(grid, hint, box, max_probes, result)) {
+        return result;
     }
 
     grid.max_distance = 1.5f * length(grid.spacing);

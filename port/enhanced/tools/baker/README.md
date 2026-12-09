@@ -593,10 +593,13 @@ Run the baker's Python tests and the native CTest groups after configuring the p
 
 ```sh
 python -m unittest discover -s port/enhanced/tools/baker -v
-ctest --test-dir port/build/release -R 'probe_|bake_|enhanced_baker|enhanced_water_sources' --output-on-failure
+ctest --test-dir port/build/release -R 'probe_|bake_|baker_tool_pin|enhanced_baker|enhanced_water_sources' --output-on-failure
 ```
 
 The native launcher-flow tests use synthetic exports to cover source preparation, water, emission,
 cache invalidation, interruption, background scenes and publication. Codec tests compare worker
 counts, paired borders, runtime rounding and malformed input. Output-queue tests cover bounded
 ownership, ordered completion, shared one-worker execution and failure draining.
+Two characterisation tests pin today's results for a refactor: `enhanced_baker_pin`
+(`test_baker_pin.py`) hashes what the commands print and write, and `baker_tool_pin`
+(`enhanced/tests/tools/baker_pin.cpp`) hashes the liquid surfaces and the fingerprints.

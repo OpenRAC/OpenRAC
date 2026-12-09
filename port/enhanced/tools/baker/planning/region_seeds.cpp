@@ -277,7 +277,7 @@ public:
     }
 
     // Retains the nearest walkable hit in the original 32-below/two-above placement band.
-    std::optional<double> below(CoveragePoint position) const {
+    [[nodiscard]] std::optional<double> below(CoveragePoint position) const {
         const auto found =
             m_tiles.find({tile_coordinate(position[0]), tile_coordinate(position[1])});
 
@@ -560,6 +560,32 @@ void combine_seeds(State& state) {
     });
     state.regions = std::move(result);
 }
+
+// Loads the level's coverage collision, from `overrides` when it has one, into `state` with the
+// identity of `collision_path`; throws when either cannot be read.
+void load_collision(
+    State& state,
+    const std::filesystem::path& level,
+    const std::filesystem::path& overrides,
+    const std::filesystem::path& collision_path
+) {
+    auto triangles = load_coverage_collision(level, overrides);
+
+    // Collision decoding errors must stop planning before publication.
+    if (!triangles) {
+        throw std::runtime_error(triangles.error().message);
+    }
+
+    state.triangles = std::move(*triangles);
+    auto identity = bake_source_identity(collision_path);
+
+    // Collision size must not require a second complete resident copy for hashing.
+    if (!identity) {
+        throw std::runtime_error(identity.error().message);
+    }
+
+    state.geometry_hash = std::move(*identity);
+}
 }  // namespace
 
 // ---- Planning inputs ----
@@ -592,22 +618,7 @@ void seed_regions(
     // Only requested floor or enclosure queries need collision geometry.
     if (collision
         && (state.settings.mobys || (!state.regions.empty() && state.settings.geometry))) {
-        auto triangles = load_coverage_collision(level, overrides);
-
-        // Collision decoding errors must stop planning before publication.
-        if (!triangles) {
-            throw std::runtime_error(triangles.error().message);
-        }
-
-        state.triangles = std::move(*triangles);
-        auto identity = bake_source_identity(collision_path);
-
-        // Collision size must not require a second complete resident copy for hashing.
-        if (!identity) {
-            throw std::runtime_error(identity.error().message);
-        }
-
-        state.geometry_hash = std::move(*identity);
+        load_collision(state, level, overrides, collision_path);
     }
 
     // Moby seeding needs both collision support and a reviewed whitelist.

@@ -4,8 +4,11 @@
 // Native coverage flood post-processing: deterministic height rectangles and source-preserving merges.
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <iomanip>
+#include <map>
+#include <optional>
 #include <sstream>
 #include <stdexcept>
 #include <utility>
@@ -16,6 +19,37 @@
 
 namespace openrac::lighting::region_plan {
 namespace {
+using CoverageCells = std::map<std::array<int, 2>, std::array<double, 2>>;
+
+// Returns the row past the last one, from row `y` up, whose columns `x` to `right` all remain in
+// `remaining` with the same `heights`.
+int grow_rows(
+    const CoverageCells& remaining, int x, int right, int y, const std::array<double, 2>& heights
+) {
+    int top = y + 1;
+
+    // Grow rows until the next row has a hole or a different height.
+    for (;;) {
+        bool complete = true;
+
+        // Every column must support the same ceiling band.
+        for (int column = x; column < right; ++column) {
+            const auto found = remaining.find({column, top});
+
+            complete = complete && found != remaining.end() && found->second == heights;
+        }
+
+        // A partial row would add unsupported coverage.
+        if (!complete) {
+            break;
+        }
+
+        ++top;
+    }
+
+    return top;
+}
+
 // Restores the original lower/upper heights while merging identical XY coverage cells.
 std::vector<Bounds> rectangles(const CoverageResult& result, const Settings& settings) {
     auto remaining = result.cells;
@@ -32,26 +66,7 @@ std::vector<Bounds> rectangles(const CoverageResult& result, const Settings& set
             ++right;
         }
 
-        int top = y + 1;
-
-        // Grow rows until the next row has a hole or a different height.
-        for (;;) {
-            bool complete = true;
-
-            // Every column must support the same ceiling band.
-            for (int column = x; column < right; ++column) {
-                const auto found = remaining.find({column, top});
-
-                complete = complete && found != remaining.end() && found->second == heights;
-            }
-
-            // A partial row would add unsupported coverage.
-            if (!complete) {
-                break;
-            }
-
-            ++top;
-        }
+        const int top = grow_rows(remaining, x, right, y, heights);
 
         // Remove the accepted rectangle before choosing another seed.
         for (int column = x; column < right; ++column) {
@@ -114,6 +129,25 @@ std::string diagnostic(
     return out.str() + "]}";
 }
 
+// Returns the supported floor height of `marker` when the marker belongs to `region` and that floor
+// lies in the region's height band; empty when the marker is no anchor of the region.
+std::optional<double> anchor_height(const Region& region, const Marker& marker) {
+    const auto& ground = marker.ground;
+
+    // A placement without a supported floor is no anchor.
+    if (!ground) {
+        return std::nullopt;
+    }
+
+    // A placement of another seed or outside its height band is no anchor.
+    if (std::find(region.mobys.begin(), region.mobys.end(), marker.index) == region.mobys.end()
+        || !(region.bounds[2] <= *ground && *ground <= region.bounds[5])) {
+        return std::nullopt;
+    }
+
+    return ground;
+}
+
 // Actual supported placement floors are evidence; padded region columns are never anchors.
 std::vector<CoverageSeed> coverage_seeds(const State& state) {
     std::vector<CoverageSeed> result;
@@ -129,11 +163,8 @@ std::vector<CoverageSeed> coverage_seeds(const State& state) {
         // Supported placements prevent tall padding from attaching to another storey.
         for (const auto& marker : state.markers) {
             // Anchors must belong to this seed and its supported height band.
-            if (std::find(region.mobys.begin(), region.mobys.end(), marker.index)
-                    != region.mobys.end()
-                && marker.ground && region.bounds[2] <= *marker.ground
-                && *marker.ground <= region.bounds[5]) {
-                seed.anchors.push_back({marker.position[0], marker.position[1], *marker.ground});
+            if (const auto ground = anchor_height(region, marker)) {
+                seed.anchors.push_back({marker.position[0], marker.position[1], *ground});
             }
         }
 
@@ -225,7 +256,7 @@ void expand_regions(State& state) {
             std::floor(settings.upper[axis] / settings.spacing[axis]) * settings.spacing[axis];
     }
 
-    CoverageSettings query{
+    const CoverageSettings query{
         settings.lower,
         settings.upper,
         settings.spacing,

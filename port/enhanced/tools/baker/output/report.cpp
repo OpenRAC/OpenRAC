@@ -44,38 +44,11 @@ void write_emission_regions(std::ostream& output, std::span<const SurfaceEmissio
 
     output << ']';
 }
-}  // namespace
 
-std::string probe_header_bytes(const std::filesystem::path& path) {
-    auto bytes = read_bake_asset(path, kMaxProbeAssetBytes);
-
-    // A compressed asset is unpacked first.
-    if (is_lz4_bake_asset(bytes)) {
-        bytes = decompress_bake_asset(bytes, kMaxProbeAssetBytes);
-    }
-
-    constexpr std::size_t maximum_header_bytes = 256;
-    constexpr std::string_view hex = "0123456789abcdef";
-    const auto count = std::min(bytes.size(), maximum_header_bytes);
-    std::string result;
-
-    result.reserve(count * 2);
-
-    // Two hex digits per byte.
-    for (const auto byte : std::span(bytes).first(count)) {
-        result += hex[byte >> 4];
-        result += hex[byte & 15];
-    }
-
-    return result;
-}
-
-std::string describe_level_bake_profile(const LevelBakeProfile& profile) {
-    std::ostringstream output;
+// Writes the profile's version, sampling, spacing and storage fields, the first of its record.
+void write_profile_settings(std::ostream& output, const LevelBakeProfile& profile) {
     const auto& settings = profile.activation.bake;
     const auto& spacing = profile.sparse_spacing;
-    const auto& environment = profile.activation.environment;
-    const auto light_set = profile.activation.light_set;
     const auto resolution = profile.map_resolution;
 
     output << std::setprecision(9) << "{\"version\":1,\"sky_intensity\":"
@@ -103,55 +76,63 @@ std::string describe_level_bake_profile(const LevelBakeProfile& profile) {
     if (bake_lz4_available()) {
         output << ",\"asset_storage\":\"lz4-v1\"";
     }
+}
 
-    // Reflections are reported when they are on.
-    if (profile.environment.enabled) {
-        output << ",\"reflections\":true";
+// Writes one authored reflection volume's record.
+void write_reflection_volume(std::ostream& output, const AuthoredEnvironmentVolume& volume) {
+    // A whole-level volume or a box.
+    if (volume.level_bounds) {
+        output << "\"bounds\":\"level\"";
+    } else {
+        output << "\"minimum\":[" << volume.minimum[0] << ',' << volume.minimum[1] << ','
+               << volume.minimum[2] << "],\"maximum\":[" << volume.maximum[0] << ','
+               << volume.maximum[1] << ',' << volume.maximum[2] << ']';
+    }
 
-        // Report the global probe.
-        if (const auto& probe = profile.environment.global_probe) {
-            output << ",\"global_reflection_probe\":{";
+    // Its origin, when set.
+    if (const auto& origin = volume.origin) {
+        output << ",\"origin\":[" << (*origin)[0] << ',' << (*origin)[1] << ',' << (*origin)[2]
+               << ']';
+    }
+}
 
-            // Its origin, when set.
-            if (const auto& origin = probe->origin) {
-                output << "\"origin\":[" << (*origin)[0] << ',' << (*origin)[1] << ','
-                       << (*origin)[2] << ']';
-            }
+// Writes the reflection fields of `environment`: the global probe and the authored volumes.
+void write_reflections(std::ostream& output, const EnvironmentBakeSettings& environment) {
+    output << ",\"reflections\":true";
 
+    // Report the global probe.
+    if (const auto& probe = environment.global_probe) {
+        output << ",\"global_reflection_probe\":{";
+
+        // Its origin, when set.
+        if (const auto& origin = probe->origin) {
+            output << "\"origin\":[" << (*origin)[0] << ',' << (*origin)[1] << ',' << (*origin)[2]
+                   << ']';
+        }
+
+        output << '}';
+    }
+
+    // Report the authored volumes.
+    if (const auto& volumes = environment.authored_volumes; !volumes.empty()) {
+        output << ",\"authored_reflection_volumes\":[";
+
+        // Each volume.
+        for (unsigned i = 0; i < volumes.size(); ++i) {
+            output << (i ? ",{" : "{");
+            write_reflection_volume(output, volumes[i]);
             output << '}';
         }
 
-        // Report the authored volumes.
-        if (const auto& volumes = profile.environment.authored_volumes; !volumes.empty()) {
-            output << ",\"authored_reflection_volumes\":[";
-
-            // Each volume.
-            for (unsigned i = 0; i < volumes.size(); ++i) {
-                const auto& volume = volumes[i];
-
-                output << (i ? ",{" : "{");
-
-                // A whole-level volume or a box.
-                if (volume.level_bounds) {
-                    output << "\"bounds\":\"level\"";
-                } else {
-                    output << "\"minimum\":[" << volume.minimum[0] << ',' << volume.minimum[1]
-                           << ',' << volume.minimum[2] << "],\"maximum\":[" << volume.maximum[0]
-                           << ',' << volume.maximum[1] << ',' << volume.maximum[2] << ']';
-                }
-
-                // Its origin, when set.
-                if (const auto& origin = volume.origin) {
-                    output << ",\"origin\":[" << (*origin)[0] << ',' << (*origin)[1] << ','
-                           << (*origin)[2] << ']';
-                }
-
-                output << '}';
-            }
-
-            output << ']';
-        }
+        output << ']';
     }
+}
+
+// Writes the transport fields of `profile` after the reflections.
+void write_transport_settings(std::ostream& output, const LevelBakeProfile& profile) {
+    const auto& settings = profile.activation.bake;
+    const auto& environment = profile.activation.environment;
+    const auto light_set = profile.activation.light_set;
 
     output << ",\"bounces\":" << settings.bounces << ",\"sky\":\""
            << (settings.use_level_sky ? "level" : "uniform") << "\""
@@ -173,7 +154,11 @@ std::string describe_level_bake_profile(const LevelBakeProfile& profile) {
 
     output << ",\"surface_emission_regions\":";
     write_emission_regions(output, settings.surface_emission_regions);
-    const auto& traversal = settings.traversal;
+}
+
+// Writes the playable-space limits of `profile` and its playable areas.
+void write_playable_space(std::ostream& output, const LevelBakeProfile& profile) {
+    const auto& traversal = profile.activation.bake.traversal;
 
     output << ",\"playable_space\":{\"jump_distance\":" << traversal.jump_distance
            << ",\"jump_rise\":" << traversal.jump_rise << ",\"jump_drop\":" << traversal.jump_drop
@@ -201,7 +186,283 @@ std::string describe_level_bake_profile(const LevelBakeProfile& profile) {
 
         output << ']';
     }
+}
 
+// The probe volumes one terrain coverage report samples.
+struct TerrainProbes {
+    const ProbeVolume& volume;        // The grid under report.
+    const ProbeVolume& unclassified;  // The same grid with every probe valid.
+    const ProbeVolume* coarse;        // The sparse grid to compare with, or null.
+};
+
+// What one terrain coverage report counts.
+struct TerrainCounts {
+    std::size_t covered = 0;          // Centres the grid samples.
+    std::size_t total = 0;            // Centres checked.
+    std::size_t opposed = 0;          // Triangles whose winding opposes the authored normal.
+    std::size_t upright = 0;          // Centres facing up.
+    std::size_t upright_covered = 0;  // Upright centres the grid samples.
+    std::size_t classification_fallbacks = 0;  // Centres only the validity mask drops.
+    std::size_t coarse_covered = 0;            // Centres the sparse grid samples.
+    std::size_t combined_covered = 0;          // Centres the two grids together sample.
+    std::size_t compared = 0;                  // Centres both the sparse and combined sample.
+    double difference_squared = 0;             // Sum of squared combined minus sparse.
+    double reference_squared = 0;              // Sum of squared sparse irradiance.
+};
+
+// An instance's matrix columns' cofactors and determinant, which carry authored normals.
+struct NormalTransform {
+    Float3 ca;          // Cofactor column of the first axis.
+    Float3 cb;          // Cofactor column of the second axis.
+    Float3 cc;          // Cofactor column of the third axis.
+    float determinant;  // Determinant of the matrix's upper 3x3.
+};
+
+// A terrain triangle's centre, mean transformed normal and geometric normal.
+struct TerrainSample {
+    Float3 position{};   // The centre.
+    Float3 normal{};     // Mean of the authored normals, transformed.
+    Float3 geometric{};  // Cross product of the edges.
+};
+
+// Returns the normal transform of `instance`'s matrix.
+NormalTransform normal_transform(const scene::Instance& instance) {
+    const auto& m = instance.matrix;
+    const Float3 a{m[0], m[1], m[2]};
+    const Float3 b{m[4], m[5], m[6]};
+    const Float3 c{m[8], m[9], m[10]};
+
+    const auto ca = renderer::cross(b, c);
+    const auto cb = renderer::cross(c, a);
+    const auto cc = renderer::cross(a, b);
+    const float determinant = renderer::dot(a, ca);
+
+    return {ca, cb, cc, determinant};
+}
+
+// Returns the centre and normals of the triangle at index `i` of `primitive`.
+TerrainSample terrain_sample(
+    const scene::LevelData& level,
+    const scene::Instance& instance,
+    const NormalTransform& transform,
+    const scene::Primitive& primitive,
+    std::size_t i
+) {
+    TerrainSample sample;
+    auto& position = sample.position;
+    auto& normal = sample.normal;
+    std::array<Float3, 3> points;
+
+    // Its corners.
+    for (unsigned k = 0; k < 3; ++k) {
+        const auto& vertex = level.vertices.at(level.indices.at(primitive.first_index + i + k));
+
+        points[k] = renderer::transform_point(
+            instance.matrix, {vertex.position[0], vertex.position[1], vertex.position[2]}
+        );
+
+        // Sum the centre and the normal per axis.
+        for (unsigned axis = 0; axis < 3; ++axis) {
+            position[axis] += points[k][axis] / 3;
+
+            // A singular matrix keeps the geometric normal.
+            if (std::abs(transform.determinant) > 1e-12f) {
+                normal[axis] +=
+                    (transform.ca[axis] * vertex.normal[0] + transform.cb[axis] * vertex.normal[1]
+                     + transform.cc[axis] * vertex.normal[2])
+                    / transform.determinant;
+            }
+        }
+    }
+
+    sample.geometric = renderer::cross(
+        Float3{
+            points[1][0] - points[0][0], points[1][1] - points[0][1], points[1][2] - points[0][2]
+        },
+        Float3{
+            points[2][0] - points[0][0], points[2][1] - points[0][1], points[2][2] - points[0][2]
+        }
+    );
+
+    return sample;
+}
+
+// True when `position` lies within the cells of `volume`'s grid on every axis.
+bool inside_grid(const ProbeVolume& volume, const Float3& position) {
+    bool inside = true;
+
+    Float3 relative{};
+
+    // The point relative to the grid's origin.
+    for (unsigned axis = 0; axis < 3; ++axis) {
+        relative[axis] = position[axis] - volume.grid.origin[axis];
+    }
+
+    relative = volume.grid.frame.to_local(relative);
+
+    // Inside on every axis, within the grid's cells.
+    for (unsigned axis = 0; axis < 3; ++axis) {
+        const float coordinate = relative[axis] / volume.grid.spacing[axis];
+
+        inside = inside && coordinate >= 0
+                 && coordinate <= static_cast<float>(volume.grid.dimensions[axis] - 1);
+    }
+
+    return inside;
+}
+
+// Adds the sparse and combined samples at `position` facing `normal` to `counts`.
+void compare_with_coarse(
+    const TerrainProbes& probes, const Float3& position, const Float3& normal, TerrainCounts& counts
+) {
+    const auto base = sample_probes(*probes.coarse, position, normal);
+    const auto combined = sample_probe_volumes(*probes.coarse, &probes.volume, position, normal);
+
+    counts.coarse_covered += base.has_value();
+    counts.combined_covered += combined.has_value();
+
+    // Both must sample.
+    if (!base || !combined) {
+        return;
+    }
+
+    ++counts.compared;
+
+    // Sum the difference per channel.
+    for (unsigned channel = 0; channel < 3; ++channel) {
+        const double delta = combined->irradiance[channel] - base->irradiance[channel];
+
+        counts.difference_squared += delta * delta;
+        counts.reference_squared += double(base->irradiance[channel]) * base->irradiance[channel];
+    }
+}
+
+// Adds one terrain centre in the grid's bounds to `counts`.
+void count_terrain_sample(
+    TerrainSample sample, const TerrainProbes& probes, TerrainCounts& counts
+) {
+    auto& normal = sample.normal;
+    const auto& position = sample.position;
+
+    counts.opposed += renderer::dot(normal, sample.geometric) < 0;
+
+    // A missing normal uses the geometric one.
+    if (renderer::dot(normal, normal) < 1e-12f) {
+        normal = sample.geometric;
+    }
+
+    ++counts.total;
+    const bool valid = sample_probes(probes.volume, position, normal).has_value();
+
+    // Count points that only the validity mask drops.
+    if (!valid && sample_probes(probes.unclassified, position, normal)) {
+        ++counts.classification_fallbacks;
+    }
+
+    counts.covered += valid;
+
+    // Compare the dense and coarse results.
+    if (probes.coarse) {
+        compare_with_coarse(probes, position, normal, counts);
+    }
+
+    // Upright terrain is counted apart.
+    if (normal[2] > 0.5f * std::sqrt(renderer::dot(normal, normal))) {
+        ++counts.upright;
+        counts.upright_covered += valid;
+    }
+}
+
+// Adds the centre of every triangle of terrain `instance` to `counts`.
+void count_terrain_instance(
+    const scene::LevelData& level,
+    const scene::Instance& instance,
+    const TerrainProbes& probes,
+    TerrainCounts& counts
+) {
+    const auto transform = normal_transform(instance);
+
+    // Each primitive of the instance.
+    for (const auto& primitive : level.models.at(instance.model).primitives) {
+        // Each triangle.
+        for (std::size_t i = 0; i + 2 < primitive.index_count; i += 3) {
+            const auto sample = terrain_sample(level, instance, transform, primitive, i);
+
+            // With a coarse grid only terrain inside the dense grid counts.
+            if (probes.coarse && !inside_grid(probes.volume, sample.position)) {
+                continue;
+            }
+
+            count_terrain_sample(sample, probes, counts);
+        }
+    }
+}
+
+// Writes the coverage lines of `counts`, and the comparison when there is a `coarse` grid.
+void write_terrain_counts(std::ostream& output, const TerrainCounts& counts, bool coarse) {
+    const auto covered = counts.covered;
+    const auto total = counts.total;
+
+    output << "Terrain centroid coverage " << covered << '/' << total << " ("
+           << (total ? 100.0 * static_cast<double>(covered) / static_cast<double>(total) : 0.0)
+           << " percent); unweighted geometry samples, not screen coverage\n";
+    output << "Upward terrain coverage " << counts.upright_covered << '/' << counts.upright
+           << "; winding opposes authored normal on " << counts.opposed << '/' << total
+           << " triangles\n";
+    output << "Fallbacks attributable to probe classification " << counts.classification_fallbacks
+           << "; diagnostic only, invalid probes remain disabled\n";
+
+    // With a coarse grid the comparison is reported too.
+    if (coarse) {
+        output << "Within dense nominal bounds: " << total << " terrain centres; sparse covered "
+               << counts.coarse_covered << "; dense covered " << covered << "; combined covered "
+               << counts.combined_covered
+               << "\nCombined vs sparse relative RMS irradiance difference "
+               << (counts.reference_squared > 0
+                       ? std::sqrt(counts.difference_squared / counts.reference_squared)
+                       : 0)
+               << " over " << counts.compared
+               << " shared samples; difference is not a quality metric\n";
+    }
+}
+}  // namespace
+
+std::string probe_header_bytes(const std::filesystem::path& path) {
+    auto bytes = read_bake_asset(path, kMaxProbeAssetBytes);
+
+    // A compressed asset is unpacked first.
+    if (is_lz4_bake_asset(bytes)) {
+        bytes = decompress_bake_asset(bytes, kMaxProbeAssetBytes);
+    }
+
+    constexpr std::size_t kMaximumHeaderBytes = 256;
+    constexpr std::string_view kHex = "0123456789abcdef";
+    const auto count = std::min(bytes.size(), kMaximumHeaderBytes);
+    std::string result;
+
+    result.reserve(count * 2);
+
+    // Two hex digits per byte.
+    for (const auto byte : std::span(bytes).first(count)) {
+        result += kHex[byte >> 4];
+        result += kHex[byte & 15];
+    }
+
+    return result;
+}
+
+std::string describe_level_bake_profile(const LevelBakeProfile& profile) {
+    std::ostringstream output;
+
+    write_profile_settings(output, profile);
+
+    // Reflections are reported when they are on.
+    if (profile.environment.enabled) {
+        write_reflections(output, profile.environment);
+    }
+
+    write_transport_settings(output, profile);
+    write_playable_space(output, profile);
     output << "}\n";
 
     return output.str();
@@ -224,156 +485,15 @@ void report_terrain_coverage(
         probe.valid = true;
     }
 
-    std::size_t covered = 0, total = 0, opposed = 0, upright = 0, upright_covered = 0;
-    std::size_t classification_fallbacks = 0;
-    std::size_t coarse_covered = 0, combined_covered = 0, compared = 0;
-    double difference_squared = 0, reference_squared = 0;
+    const TerrainProbes probes{volume, unclassified, coarse};
+    TerrainCounts counts;
 
     // Sample the centre of every terrain triangle.
     for (const auto& instance : level.instances[static_cast<std::size_t>(scene::Layer::Terrain)]) {
-        const auto& m = instance.matrix;
-        const Float3 a{m[0], m[1], m[2]}, b{m[4], m[5], m[6]}, c{m[8], m[9], m[10]};
-
-        const auto ca = renderer::cross(b, c), cb = renderer::cross(c, a),
-                   cc = renderer::cross(a, b);
-        const float determinant = renderer::dot(a, ca);
-
-        // Each primitive of the instance.
-        for (const auto& primitive : level.models.at(instance.model).primitives) {
-            // Each triangle.
-            for (std::size_t i = 0; i + 2 < primitive.index_count; i += 3) {
-                Float3 position{}, normal{};
-                std::array<Float3, 3> points;
-
-                // Its corners.
-                for (unsigned k = 0; k < 3; ++k) {
-                    const auto& vertex =
-                        level.vertices.at(level.indices.at(primitive.first_index + i + k));
-                    points[k] = renderer::transform_point(
-                        instance.matrix,
-                        {vertex.position[0], vertex.position[1], vertex.position[2]}
-                    );
-
-                    // Sum the centre and the normal per axis.
-                    for (unsigned axis = 0; axis < 3; ++axis) {
-                        position[axis] += points[k][axis] / 3;
-
-                        // A singular matrix keeps the geometric normal.
-                        if (std::abs(determinant) > 1e-12f) {
-                            normal[axis] +=
-                                (ca[axis] * vertex.normal[0] + cb[axis] * vertex.normal[1]
-                                 + cc[axis] * vertex.normal[2])
-                                / determinant;
-                        }
-                    }
-                }
-
-                const auto geometric = renderer::cross(
-                    Float3{
-                        points[1][0] - points[0][0],
-                        points[1][1] - points[0][1],
-                        points[1][2] - points[0][2]
-                    },
-                    Float3{
-                        points[2][0] - points[0][0],
-                        points[2][1] - points[0][1],
-                        points[2][2] - points[0][2]
-                    }
-                );
-
-                // With a coarse grid only terrain inside the dense grid counts.
-                if (coarse) {
-                    bool inside = true;
-
-                    Float3 relative{};
-
-                    // The point relative to the grid's origin.
-                    for (unsigned axis = 0; axis < 3; ++axis) {
-                        relative[axis] = position[axis] - volume.grid.origin[axis];
-                    }
-
-                    relative = volume.grid.frame.to_local(relative);
-
-                    // Inside on every axis, within the grid's cells.
-                    for (unsigned axis = 0; axis < 3; ++axis) {
-                        const float coordinate = relative[axis] / volume.grid.spacing[axis];
-
-                        inside =
-                            inside && coordinate >= 0
-                            && coordinate <= static_cast<float>(volume.grid.dimensions[axis] - 1);
-                    }
-
-                    // Terrain outside the dense grid is skipped.
-                    if (!inside) {
-                        continue;
-                    }
-                }
-
-                opposed += renderer::dot(normal, geometric) < 0;
-
-                // A missing normal uses the geometric one.
-                if (renderer::dot(normal, normal) < 1e-12f) {
-                    normal = geometric;
-                }
-
-                ++total;
-                const bool valid = sample_probes(volume, position, normal).has_value();
-
-                // Count points that only the validity mask drops.
-                if (!valid && sample_probes(unclassified, position, normal)) {
-                    ++classification_fallbacks;
-                }
-
-                covered += valid;
-
-                // Compare the dense and coarse results.
-                if (coarse) {
-                    const auto base = sample_probes(*coarse, position, normal);
-                    const auto combined = sample_probe_volumes(*coarse, &volume, position, normal);
-
-                    coarse_covered += base.has_value();
-                    combined_covered += combined.has_value();
-
-                    // Both must sample.
-                    if (base && combined) {
-                        ++compared;
-
-                        // Sum the difference per channel.
-                        for (unsigned channel = 0; channel < 3; ++channel) {
-                            const double delta =
-                                combined->irradiance[channel] - base->irradiance[channel];
-                            difference_squared += delta * delta;
-                            reference_squared +=
-                                double(base->irradiance[channel]) * base->irradiance[channel];
-                        }
-                    }
-                }
-
-                // Upright terrain is counted apart.
-                if (normal[2] > 0.5f * std::sqrt(renderer::dot(normal, normal))) {
-                    ++upright;
-                    upright_covered += valid;
-                }
-            }
-        }
+        count_terrain_instance(level, instance, probes, counts);
     }
 
-    output << "Terrain centroid coverage " << covered << '/' << total << " ("
-           << (total ? 100.0 * static_cast<double>(covered) / static_cast<double>(total) : 0.0)
-           << " percent); unweighted geometry samples, not screen coverage\n";
-    output << "Upward terrain coverage " << upright_covered << '/' << upright
-           << "; winding opposes authored normal on " << opposed << '/' << total << " triangles\n";
-    output << "Fallbacks attributable to probe classification " << classification_fallbacks
-           << "; diagnostic only, invalid probes remain disabled\n";
-
-    // With a coarse grid the comparison is reported too.
-    if (coarse) {
-        output << "Within dense nominal bounds: " << total << " terrain centres; sparse covered "
-               << coarse_covered << "; dense covered " << covered << "; combined covered "
-               << combined_covered << "\nCombined vs sparse relative RMS irradiance difference "
-               << (reference_squared > 0 ? std::sqrt(difference_squared / reference_squared) : 0)
-               << " over " << compared << " shared samples; difference is not a quality metric\n";
-    }
+    write_terrain_counts(output, counts, coarse != nullptr);
 }
 
 void write_bake_file(const fs::path& path, std::span<const std::uint8_t> bytes) {
@@ -540,7 +660,9 @@ ProbeBakeReport::ProbeBakeReport(
     : m_settings(settings) {
     const profiling::Zone trace("Prepare probe reports");
 
-    std::ostringstream scene_text, material_text;
+    std::ostringstream scene_text;
+    std::ostringstream material_text;
+
     write_scene_report(scene_text, exported, settings, light_set);
     write_material_report(material_text, level);
     m_scene = scene_text.str();

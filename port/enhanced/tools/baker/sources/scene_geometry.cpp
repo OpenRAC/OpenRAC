@@ -78,7 +78,7 @@ private:
     }
 
     // Resolves the original static light slot or unlit moby multiplier before authored tint.
-    Float3 emission_colour(
+    [[nodiscard]] Float3 emission_colour(
         const scene::Instance& instance, const scene::Vertex& input, bool moby
     ) const {
         Float3 colour = as_float3(input.colour);
@@ -185,6 +185,78 @@ private:
         m_out.emissive_triangles += emits ? 1 : 0;
     }
 
+    // Starts a triangle of `material` with the primitive's `texture` and bake `emission`, looking up
+    // its emission texture on first use.
+    BakeTriangle material_triangle(
+        const scene::Material& material, int texture, Float3 emission, unsigned layer
+    ) {
+        BakeTriangle triangle;
+
+        triangle.terrain_prelighting = layer == 0;
+        triangle.texture = texture;
+        triangle.emission = emission;
+        triangle.visible_emission = material.emission;
+        triangle.fixed_emission =
+            material.bake_intensity.has_value() || material.bake_mesh_rgb.has_value();
+        triangle.mesh_emission = material.bake_mesh_rgb.has_value();
+        triangle.emission_uses_cutout = material.bake_use_cutout;
+        triangle.emission_texture = texture_index(material.emission_image);
+        triangle.emission_vertex_colour = material.emission_vertex_colour;
+        triangle.average_emission_for_bake = material.average_emission_for_bake;
+        triangle.emission_contrast = material.emission_contrast;
+        triangle.diffuse = as_float3(material.colour.data());
+        triangle.diffuse_scale = material.diffuse_scale;
+        // Masked packets use half alpha; other opaque packets discard near-zero alpha.
+        triangle.alpha_cutoff = material.cutout ? 0.5f : 0.02f;
+
+        return triangle;
+    }
+
+    // Fills the corners of `triangle` from the indices at `first` of `primitive`. True when a moby
+    // corner marks the triangle as additive glow.
+    bool triangle_corners(
+        BakeTriangle& triangle,
+        const scene::Instance& instance,
+        const scene::Primitive& primitive,
+        std::size_t first,
+        bool moby
+    ) {
+        bool glow = false;
+
+        // Each corner.
+        for (unsigned k = 0; k < 3; ++k) {
+            const auto vertex = m_level.indices.at(primitive.first_index + first + k);
+            const auto& input = m_level.vertices.at(vertex);
+
+            vertex_attributes(triangle, instance, input, k, moby);
+
+            // Negative light slots identify additive glow packets.
+            if (moby) {
+                glow |= input.light_slot < -1.5f;
+            }
+        }
+
+        return glow;
+    }
+
+    // Returns the bake emission of `material`: an absolute bake intensity or measured mesh colour
+    // replaces its runtime emission.
+    static Float3 material_bake_emission(const scene::Material& material) {
+        Float3 emission = material.emission;
+
+        // The bake uses an absolute override, never a second multiplier on runtime intensity.
+        if (material.bake_intensity) {
+            emission.fill(*material.bake_intensity);
+        }
+
+        // A measured mesh colour replaces the material's emission.
+        if (material.bake_mesh_rgb) {
+            emission = *material.bake_mesh_rgb;
+        }
+
+        return emission;
+    }
+
     // Converts a primitive while preserving lazy emission-texture lookup and triangle order.
     void append_primitive(
         const scene::Instance& instance, const scene::Primitive& primitive, unsigned layer
@@ -199,18 +271,7 @@ private:
         }
 
         const int texture = texture_index(material.image);
-        Float3 emission = material.emission;
-
-        // The bake uses an absolute override, never a second multiplier on runtime intensity.
-        if (material.bake_intensity) {
-            emission.fill(*material.bake_intensity);
-        }
-
-        // A measured mesh colour replaces the material's emission.
-        if (material.bake_mesh_rgb) {
-            emission = *material.bake_mesh_rgb;
-        }
-
+        const Float3 emission = material_bake_emission(material);
         const bool emits = *std::max_element(emission.begin(), emission.end()) > 0;
 
         // Each primitive must contain complete index triples.
@@ -222,39 +283,8 @@ private:
 
         // Add each triangle.
         for (std::size_t j = 0; j < primitive.index_count; j += 3) {
-            BakeTriangle triangle;
-
-            triangle.terrain_prelighting = layer == 0;
-            triangle.texture = texture;
-            triangle.emission = emission;
-            triangle.visible_emission = material.emission;
-            triangle.fixed_emission =
-                material.bake_intensity.has_value() || material.bake_mesh_rgb.has_value();
-            triangle.mesh_emission = material.bake_mesh_rgb.has_value();
-            triangle.emission_uses_cutout = material.bake_use_cutout;
-            triangle.emission_texture = texture_index(material.emission_image);
-            triangle.emission_vertex_colour = material.emission_vertex_colour;
-            triangle.average_emission_for_bake = material.average_emission_for_bake;
-            triangle.emission_contrast = material.emission_contrast;
-            triangle.diffuse = as_float3(material.colour.data());
-            triangle.diffuse_scale = material.diffuse_scale;
-            // Masked packets use half alpha; other opaque packets discard near-zero alpha.
-            triangle.alpha_cutoff = material.cutout ? 0.5f : 0.02f;
-            bool glow = false;
-
-            // Each corner.
-            for (unsigned k = 0; k < 3; ++k) {
-                const auto vertex = m_level.indices.at(primitive.first_index + j + k);
-                const auto& input = m_level.vertices.at(vertex);
-
-                vertex_attributes(triangle, instance, input, k, moby);
-
-                // Negative light slots identify additive glow packets.
-                if (moby) {
-                    glow |= input.light_slot < -1.5f;
-                }
-            }
-
+            BakeTriangle triangle = material_triangle(material, texture, emission, layer);
+            const bool glow = triangle_corners(triangle, instance, primitive, j, moby);
             const auto before = m_out.scene.triangles.size();
 
             append_triangle(triangle, glow, emits);

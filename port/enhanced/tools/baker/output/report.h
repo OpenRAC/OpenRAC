@@ -37,7 +37,7 @@ public:
         unsigned light_set
     );
     // Keep grid identity and allocation explicit without rescanning the scene.
-    std::string describe(const ProbeGrid& grid) const;
+    [[nodiscard]] std::string describe(const ProbeGrid& grid) const;
 
 private:
     BakeSettings m_settings;  // Bake settings.
