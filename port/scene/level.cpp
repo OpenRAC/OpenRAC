@@ -38,6 +38,7 @@
 #include "renderer/settings/shadow_settings.h"
 #include "renderer/textures/pcsx2_pack.h"
 #include "renderer/textures/texture_pack.h"
+#include "scene/gltf_file.h"
 #include "scene/joint_name.h"
 #include "scene/material_overrides.h"
 
@@ -865,30 +866,347 @@ Result<int> load_material_image(LevelData& level, const std::string& path) {
     }
 }
 
-std::optional<std::uint32_t> load_model(
-    const fs::path& path, LevelData& level, std::string& error
-) {
+cgltf_data* open_gltf(const std::string& name, std::string& error) {
     const cgltf_options options{};
     cgltf_data* data = nullptr;
-    const std::string name = path.string();
 
     // A file that does not parse fails the load.
     if (cgltf_parse_file(&options, name.c_str(), &data) != cgltf_result_success) {
         error = std::format("cannot read glTF {}", name);
-        return std::nullopt;
+        return nullptr;
     }
 
     // Buffers that cannot be read fail the load.
     if (cgltf_load_buffers(&options, data, name.c_str()) != cgltf_result_success) {
         cgltf_free(data);
         error = std::format("cannot read the buffers of {}", name);
-        return std::nullopt;
+        return nullptr;
     }
 
     // Accessors past their buffers, joints with no matrix: read nothing of a broken file.
     if (cgltf_validate(data) != cgltf_result_success) {
         cgltf_free(data);
         error = std::format("{} is not valid glTF", name);
+        return nullptr;
+    }
+
+    return data;
+}
+
+namespace {
+
+// What load_model's steps share while they read one glTF file.
+struct GltfRead {
+    // The parsed file.
+    const cgltf_data& data;
+    // The file's folder, which its textures are named from.
+    const fs::path& base;
+    // The file's path, for the errors.
+    const std::string& name;
+    // The level the vertices, indices and materials go into.
+    LevelData& level;
+    // Why the read failed.
+    std::string& error;
+    // The model being filled.
+    Model& model;
+};
+
+// The accessors of one triangle primitive that a vertex is read from; null for those it lacks.
+struct VertexSources {
+    // Positions, normals, texture coordinates and colours.
+    const cgltf_accessor* positions = nullptr;
+    const cgltf_accessor* normals = nullptr;
+    const cgltf_accessor* uvs = nullptr;
+    const cgltf_accessor* colours = nullptr;
+    // The tie light slots, the export's own attribute.
+    const cgltf_accessor* light_slots = nullptr;
+    // A skinned mesh's joints and weights.
+    const cgltf_accessor* joints = nullptr;
+    const cgltf_accessor* weights = nullptr;
+};
+
+// The game joint number of each of `node`'s skin joints, in skin order (the exporter names them
+// joint_NNN); none for an unskinned node. A skinned node's bones go into `model`.
+std::vector<std::uint8_t> node_skin_joints(Model& model, const cgltf_node& node) {
+    std::vector<std::uint8_t> skin_joints;
+
+    // A skinned mesh keeps its bones and maps its skin joints to the game's joint numbers.
+    if (node.skin != nullptr) {
+        retain_bones(model, *node.skin);
+
+        // One game joint number per skin joint, in skin order.
+        for (cgltf_size j = 0; j < node.skin->joints_count; ++j) {
+            const cgltf_node* joint = node.skin->joints[j];
+
+            skin_joints.push_back(static_cast<std::uint8_t>(skin_joint(joint, int(j))));
+        }
+    }
+
+    return skin_joints;
+}
+
+// The accessors `prim` reads its vertices from; joints and weights only when `skinned`.
+VertexSources vertex_sources(const cgltf_primitive& prim, bool skinned) {
+    VertexSources sources;
+
+    sources.positions = attribute(prim, cgltf_attribute_type_position);
+    sources.normals = attribute(prim, cgltf_attribute_type_normal);
+    sources.uvs = attribute(prim, cgltf_attribute_type_texcoord);
+    sources.colours = attribute(prim, cgltf_attribute_type_color);
+
+    // The tie light slots are the export's own attribute, found by name.
+    for (cgltf_size a = 0; a < prim.attributes_count; ++a) {
+        // The export calls it _LIGHT_SLOT.
+        if (prim.attributes[a].name != nullptr
+            && std::strcmp(prim.attributes[a].name, "_LIGHT_SLOT") == 0) {
+            sources.light_slots = prim.attributes[a].data;
+        }
+    }
+
+    sources.joints = skinned ? attribute(prim, cgltf_attribute_type_joints) : nullptr;
+    sources.weights = skinned ? attribute(prim, cgltf_attribute_type_weights) : nullptr;
+
+    return sources;
+}
+
+// Reads vertex `i`'s joints and weights into `v`, each skin joint as the game's joint number;
+// weighted joints raise `model`'s joint count.
+void read_vertex_skin(
+    const VertexSources& sources,
+    cgltf_size i,
+    const std::vector<std::uint8_t>& skin_joints,
+    Vertex& v,
+    Model& model
+) {
+    cgltf_uint js[4] = {0, 0, 0, 0};
+
+    cgltf_accessor_read_uint(sources.joints, i, js, 4);
+    cgltf_accessor_read_float(sources.weights, i, v.weights, 4);
+
+    // Map each of the four skin joints to the game's joint number.
+    for (int k = 0; k < 4; ++k) {
+        v.joints[k] = js[k] < skin_joints.size() ? skin_joints[js[k]] : 0;
+
+        // A skin index past the skin's joints has no weight; a weighted one raises the joint
+        // count.
+        if (js[k] >= skin_joints.size()) {
+            v.weights[k] = 0.0f;
+        } else if (v.weights[k] > 0.0f) {
+            model.joints = std::max(model.joints, v.joints[k] + 1);
+        }
+    }
+}
+
+// Reads vertex `i`'s position and normal into `v`, placed by `world`; the position grows `model`'s
+// bounds.
+void read_vertex_place(
+    const VertexSources& sources, cgltf_size i, const Mat4& world, Vertex& v, Model& model
+) {
+    Vec3 position{};
+
+    cgltf_accessor_read_float(sources.positions, i, position.data(), 3);
+    position = renderer::transform_point(world, position);
+    std::copy(position.begin(), position.end(), v.position);
+    grow(model.min, model.max, position);
+    Vec3 normal{0.0f, 0.0f, 1.0f};
+
+    // A vertex without a normal faces +z; a normal is turned by the node's rotation only.
+    if (sources.normals != nullptr) {
+        cgltf_accessor_read_float(sources.normals, i, normal.data(), 3);
+        Mat4 rotation = world;
+
+        rotation[12] = rotation[13] = rotation[14] = 0.0f;
+        normal = renderer::normalize(renderer::transform_point(rotation, normal));
+    }
+
+    std::copy(normal.begin(), normal.end(), v.normal);
+}
+
+// Vertex `i` of a primitive read from `sources`, placed in model space by `world`.
+Vertex read_vertex(
+    const VertexSources& sources,
+    cgltf_size i,
+    const Mat4& world,
+    const std::vector<std::uint8_t>& skin_joints,
+    Model& model
+) {
+    Vertex v{};
+
+    read_vertex_place(sources, i, world, v, model);
+
+    // Texture coordinates, when the primitive has them.
+    if (sources.uvs != nullptr) {
+        cgltf_accessor_read_float(sources.uvs, i, v.uv, 2);
+    }
+
+    v.colour[0] = v.colour[1] = v.colour[2] = v.colour[3] = 1.0f;
+
+    // A vertex colour, RGB or RGBA; white when the primitive has none.
+    if (sources.colours != nullptr) {
+        cgltf_accessor_read_float(
+            sources.colours, i, v.colour, sources.colours->type == cgltf_type_vec3 ? 3 : 4
+        );
+    }
+
+    v.light_slot = -1.0f;
+
+    // A tie vertex's light slot; -1 when the primitive has none.
+    if (sources.light_slots != nullptr) {
+        cgltf_accessor_read_float(sources.light_slots, i, &v.light_slot, 1);
+    }
+
+    // A skinned vertex takes its joints and weights.
+    if (sources.joints != nullptr && sources.weights != nullptr) {
+        read_vertex_skin(sources, i, skin_joints, v, model);
+    }
+
+    return v;
+}
+
+// Adds `prim`'s indices to `level`, moved past `base_vertex`; an unindexed primitive draws its
+// `vertex_count` vertices in order.
+void add_indices(
+    LevelData& level,
+    const cgltf_primitive& prim,
+    cgltf_size vertex_count,
+    std::uint32_t base_vertex
+) {
+    // Indexed primitives keep their indices, moved past the vertices already in the level.
+    if (prim.indices != nullptr) {
+        // One index per index of the primitive.
+        for (cgltf_size i = 0; i < prim.indices->count; ++i) {
+            level.indices.push_back(
+                base_vertex + static_cast<std::uint32_t>(cgltf_accessor_read_index(prim.indices, i))
+            );
+        }
+    } else {
+        // An unindexed primitive draws its vertices in order.
+        // One index per vertex.
+        for (cgltf_size i = 0; i < vertex_count; ++i) {
+            level.indices.push_back(base_vertex + static_cast<std::uint32_t>(i));
+        }
+    }
+}
+
+// Sets `out`'s terrain fragment and chunk from a node named Terrain_MMM, or Terrain_cN_MMM for a
+// streamed chunk's (OpenRAC Editor's openrac/tools/godot.py chunk_terrain).
+void read_terrain_name(const char* name, Primitive& out) {
+    const char* at = name + 8;
+    long chunk = 0;
+
+    // A 'c' marks a chunk number before the fragment's.
+    if (*at == 'c') {
+        // NOLINTNEXTLINE(misc-const-correctness): strtol takes a char**
+        char* after = nullptr;
+
+        chunk = std::strtol(at + 1, &after, 10);
+        at = after != at + 1 && *after == '_' ? after + 1 : name;
+    }
+
+    // NOLINTNEXTLINE(misc-const-correctness): strtol takes a char**
+    char* end = nullptr;
+    const long fragment = std::strtol(at, &end, 10);
+
+    // Only a whole, sane fragment number, and a chunk under 16, are kept.
+    if (at != name && end != at && *end == 0 && fragment >= 0 && fragment < 1000000 && chunk >= 0
+        && chunk < 16) {
+        out.terrain_fragment = static_cast<int>(fragment);
+        out.terrain_chunk = static_cast<int>(chunk);
+    }
+}
+
+// Sets `out`'s sky shell or terrain fragment from its node's name.
+void read_node_name(const cgltf_node& node, Primitive& out) {
+    // A sky node is named Sky_N, N its shell number.
+    if (node.name != nullptr && std::strncmp(node.name, "Sky_", 4) == 0) {
+        out.shell = std::atoi(node.name + 4);
+    }
+
+    // A terrain node names its fragment and, for a streamed level, its chunk.
+    if (node.name != nullptr && std::strncmp(node.name, "Terrain_", 8) == 0) {
+        read_terrain_name(node.name, out);
+    }
+}
+
+// Adds triangle primitive `prim` of `node` to the model, its vertices placed by `world`. False,
+// with the error set, when its material cannot be read.
+bool add_primitive(
+    GltfRead& read,
+    const cgltf_node& node,
+    const cgltf_primitive& prim,
+    const Mat4& world,
+    const std::vector<std::uint8_t>& skin_joints
+) {
+    const VertexSources sources = vertex_sources(prim, !skin_joints.empty());
+    const auto base_vertex = static_cast<std::uint32_t>(read.level.vertices.size());
+
+    // Copy each vertex into the level's array, placed in model space.
+    for (cgltf_size i = 0; i < sources.positions->count; ++i) {
+        read.level.vertices.push_back(read_vertex(sources, i, world, skin_joints, read.model));
+    }
+
+    Primitive out;
+
+    out.first_index = static_cast<std::uint32_t>(read.level.indices.size());
+    add_indices(read.level, prim, sources.positions->count, base_vertex);
+    out.index_count = static_cast<std::uint32_t>(read.level.indices.size()) - out.first_index;
+
+    // material_index throws on an emission texture the baker cannot sample; that fails the load.
+    try {
+        out.material = material_index(prim, read.data, read.base, read.level);
+    } catch (const std::runtime_error& failure) {
+        read.error = std::format("{}: {}", read.name, failure.what());
+        return false;
+    }
+
+    read_node_name(node, out);
+    read.model.primitives.push_back(out);
+
+    return true;
+}
+
+// Adds the triangle primitives of `node`'s mesh to the model. False, with the error set, when a
+// material cannot be read.
+bool add_node(GltfRead& read, const cgltf_node& node) {
+    // A skinned mesh is stored in its bind pose: its vertices as stored, with their skin.
+    Mat4 world = renderer::identity();
+
+    // An unskinned mesh is placed by its node's world transform.
+    if (node.skin == nullptr) {
+        cgltf_node_transform_world(&node, world.data());
+    }
+
+    const std::vector<std::uint8_t> skin_joints = node_skin_joints(read.model, node);
+
+    // Each triangle primitive with positions becomes one Primitive of the model.
+    for (cgltf_size p = 0; p < node.mesh->primitives_count; ++p) {
+        const cgltf_primitive& prim = node.mesh->primitives[p];
+
+        // Only triangle lists with positions are drawn.
+        if (prim.type != cgltf_primitive_type_triangles
+            || attribute(prim, cgltf_attribute_type_position) == nullptr) {
+            continue;
+        }
+
+        // A material that cannot be read fails the load.
+        if (!add_primitive(read, node, prim, world, skin_joints)) {
+            return false;
+        }
+    }
+
+    return true;
+}
+
+}  // namespace
+
+std::optional<std::uint32_t> load_model(
+    const fs::path& path, LevelData& level, std::string& error
+) {
+    const std::string name = path.string();
+    cgltf_data* data = open_gltf(name, error);
+
+    // A file that cannot be read fails the load.
+    if (data == nullptr) {
         return std::nullopt;
     }
 
@@ -900,210 +1218,15 @@ std::optional<std::uint32_t> load_model(
 
     model.min = {kHuge, kHuge, kHuge};
     model.max = {-kHuge, -kHuge, -kHuge};
+    GltfRead read{*data, base, name, level, error, model};
 
-    // Every node with a mesh adds its primitives to the model.
+    // Every node with a mesh adds its primitives to the model; nodes without one (joints, empties)
+    // add nothing.
     for (cgltf_size n = 0; n < data->nodes_count; ++n) {
-        const cgltf_node& node = data->nodes[n];
-
-        // Nodes without a mesh (joints, empties) add nothing.
-        if (node.mesh == nullptr) {
-            continue;
-        }
-
-        // A skinned mesh is stored in its bind pose: its vertices as stored, with their skin.
-        Mat4 world = renderer::identity();
-
-        // An unskinned mesh is placed by its node's world transform.
-        if (node.skin == nullptr) {
-            cgltf_node_transform_world(&node, world.data());
-        }
-
-        // The skin's joints as the game numbers them (the exporter names them joint_NNN).
-        std::vector<std::uint8_t> skin_joints;
-
-        // A skinned mesh keeps its bones and maps its skin joints to the game's joint numbers.
-        if (node.skin != nullptr) {
-            retain_bones(model, *node.skin);
-
-            // One game joint number per skin joint, in skin order.
-            for (cgltf_size j = 0; j < node.skin->joints_count; ++j) {
-                const cgltf_node* joint = node.skin->joints[j];
-
-                skin_joints.push_back(static_cast<std::uint8_t>(skin_joint(joint, int(j))));
-            }
-        }
-
-        // Each triangle primitive of the mesh becomes one Primitive of the model.
-        for (cgltf_size p = 0; p < node.mesh->primitives_count; ++p) {
-            const cgltf_primitive& prim = node.mesh->primitives[p];
-
-            // Only triangle lists are drawn.
-            if (prim.type != cgltf_primitive_type_triangles) {
-                continue;
-            }
-
-            const cgltf_accessor* positions = attribute(prim, cgltf_attribute_type_position);
-
-            // A primitive without positions has no vertices to draw.
-            if (positions == nullptr) {
-                continue;
-            }
-
-            const cgltf_accessor* normals = attribute(prim, cgltf_attribute_type_normal);
-            const cgltf_accessor* uvs = attribute(prim, cgltf_attribute_type_texcoord);
-            const cgltf_accessor* colours = attribute(prim, cgltf_attribute_type_color);
-            const cgltf_accessor* light_slots = nullptr;
-
-            // The tie light slots are the export's own attribute, found by name.
-            for (cgltf_size a = 0; a < prim.attributes_count; ++a) {
-                // The export calls it _LIGHT_SLOT.
-                if (prim.attributes[a].name != nullptr
-                    && std::strcmp(prim.attributes[a].name, "_LIGHT_SLOT") == 0) {
-                    light_slots = prim.attributes[a].data;
-                }
-            }
-
-            const cgltf_accessor* joints =
-                skin_joints.empty() ? nullptr : attribute(prim, cgltf_attribute_type_joints);
-            const cgltf_accessor* weights =
-                skin_joints.empty() ? nullptr : attribute(prim, cgltf_attribute_type_weights);
-            const auto base_vertex = static_cast<std::uint32_t>(level.vertices.size());
-
-            // Copy each vertex into the level's array, placed in model space.
-            for (cgltf_size i = 0; i < positions->count; ++i) {
-                Vertex v{};
-                Vec3 position{};
-
-                cgltf_accessor_read_float(positions, i, position.data(), 3);
-                position = renderer::transform_point(world, position);
-                std::copy(position.begin(), position.end(), v.position);
-                grow(model.min, model.max, position);
-                Vec3 normal{0.0f, 0.0f, 1.0f};
-
-                // A vertex without a normal faces +z; a normal is turned by the node's rotation
-                // only.
-                if (normals != nullptr) {
-                    cgltf_accessor_read_float(normals, i, normal.data(), 3);
-                    Mat4 rotation = world;
-
-                    rotation[12] = rotation[13] = rotation[14] = 0.0f;
-                    normal = renderer::normalize(renderer::transform_point(rotation, normal));
-                }
-
-                std::copy(normal.begin(), normal.end(), v.normal);
-
-                // Texture coordinates, when the primitive has them.
-                if (uvs != nullptr) {
-                    cgltf_accessor_read_float(uvs, i, v.uv, 2);
-                }
-
-                v.colour[0] = v.colour[1] = v.colour[2] = v.colour[3] = 1.0f;
-
-                // A vertex colour, RGB or RGBA; white when the primitive has none.
-                if (colours != nullptr) {
-                    cgltf_accessor_read_float(
-                        colours, i, v.colour, colours->type == cgltf_type_vec3 ? 3 : 4
-                    );
-                }
-
-                v.light_slot = -1.0f;
-
-                // A tie vertex's light slot; -1 when the primitive has none.
-                if (light_slots != nullptr) {
-                    cgltf_accessor_read_float(light_slots, i, &v.light_slot, 1);
-                }
-
-                // A skinned vertex takes its joints and weights.
-                if (joints != nullptr && weights != nullptr) {
-                    cgltf_uint js[4] = {0, 0, 0, 0};
-
-                    cgltf_accessor_read_uint(joints, i, js, 4);
-                    cgltf_accessor_read_float(weights, i, v.weights, 4);
-
-                    // Map each of the four skin joints to the game's joint number.
-                    for (int k = 0; k < 4; ++k) {
-                        v.joints[k] = js[k] < skin_joints.size() ? skin_joints[js[k]] : 0;
-
-                        // A skin index past the skin's joints has no weight; a weighted one raises
-                        // the joint count.
-                        if (js[k] >= skin_joints.size()) {
-                            v.weights[k] = 0.0f;
-                        } else if (v.weights[k] > 0.0f) {
-                            model.joints = std::max(model.joints, v.joints[k] + 1);
-                        }
-                    }
-                }
-
-                level.vertices.push_back(v);
-            }
-
-            Primitive out;
-
-            out.first_index = static_cast<std::uint32_t>(level.indices.size());
-
-            // Indexed primitives keep their indices, moved past the vertices already in the level.
-            if (prim.indices != nullptr) {
-                // One index per index of the primitive.
-                for (cgltf_size i = 0; i < prim.indices->count; ++i) {
-                    level.indices.push_back(
-                        base_vertex
-                        + static_cast<std::uint32_t>(cgltf_accessor_read_index(prim.indices, i))
-                    );
-                }
-            } else {
-                // An unindexed primitive draws its vertices in order.
-                // One index per vertex.
-                for (cgltf_size i = 0; i < positions->count; ++i) {
-                    level.indices.push_back(base_vertex + static_cast<std::uint32_t>(i));
-                }
-            }
-
-            out.index_count = static_cast<std::uint32_t>(level.indices.size()) - out.first_index;
-
-            // material_index throws on an emission texture the baker cannot sample; that fails the
-            // load.
-            try {
-                out.material = material_index(prim, *data, base, level);
-            } catch (const std::runtime_error& failure) {
-                error = std::format("{}: {}", name, failure.what());
-                cgltf_free(data);
-                return std::nullopt;
-            }
-
-            // A sky node is named Sky_N, N its shell number.
-            if (node.name != nullptr && std::strncmp(node.name, "Sky_", 4) == 0) {
-                out.shell = std::atoi(node.name + 4);
-            }
-
-            // A terrain node names its fragment and, for a streamed level, its chunk.
-            if (node.name != nullptr && std::strncmp(node.name, "Terrain_", 8) == 0) {
-                // Terrain_MMM, or Terrain_cN_MMM for a streamed chunk's (OpenRAC Editor's openrac/tools/godot.py
-                // chunk_terrain).
-                const char* at = node.name + 8;
-                long chunk = 0;
-
-                // A 'c' marks a chunk number before the fragment's.
-                if (*at == 'c') {
-                    // NOLINTNEXTLINE(misc-const-correctness): strtol takes a char**
-                    char* after = nullptr;
-
-                    chunk = std::strtol(at + 1, &after, 10);
-                    at = after != at + 1 && *after == '_' ? after + 1 : node.name;
-                }
-
-                // NOLINTNEXTLINE(misc-const-correctness): strtol takes a char**
-                char* end = nullptr;
-                const long fragment = std::strtol(at, &end, 10);
-
-                // Only a whole, sane fragment number, and a chunk under 16, are kept.
-                if (at != node.name && end != at && *end == 0 && fragment >= 0 && fragment < 1000000
-                    && chunk >= 0 && chunk < 16) {
-                    out.terrain_fragment = static_cast<int>(fragment);
-                    out.terrain_chunk = static_cast<int>(chunk);
-                }
-            }
-
-            model.primitives.push_back(out);
+        // A material that cannot be read fails the load.
+        if (data->nodes[n].mesh != nullptr && !add_node(read, data->nodes[n])) {
+            cgltf_free(data);
+            return std::nullopt;
         }
     }
 
@@ -1118,6 +1241,329 @@ std::optional<std::uint32_t> load_model(
 
     return static_cast<std::uint32_t>(level.models.size() - 1);
 }
+
+namespace {
+
+// The keys of a sampler either side of a time, and how far the time is from the first to the
+// second.
+struct KeyPair {
+    // The last key at or before the time, and the one after it (the last key at the end).
+    cgltf_size a = 0;
+    cgltf_size b = 0;
+    // Their times.
+    float ta = 0;
+    float tb = 0;
+    // 0 at the first key, 1 at the second; 0 for a step sampler.
+    float weight = 0;
+};
+
+// The animation of `data` named `clip`; the last of that name wins. Null when there is none.
+const cgltf_animation* find_clip(const cgltf_data& data, const char* clip) {
+    const cgltf_animation* animation = nullptr;
+
+    // Each animation of the file.
+    for (cgltf_size i = 0; i < data.animations_count; ++i) {
+        // This animation has the clip's name.
+        if (data.animations[i].name && std::strcmp(data.animations[i].name, clip) == 0) {
+            animation = &data.animations[i];
+        }
+    }
+
+    return animation;
+}
+
+// How long `animation` lasts: as long as its longest sampler. Empty when a sampler has fewer keys
+// than times, is a cubic spline, or its last time is not a real number.
+std::optional<float> clip_duration(const cgltf_animation& animation) {
+    float duration = 0;
+
+    // Each sampler's last key.
+    for (cgltf_size i = 0; i < animation.samplers_count; ++i) {
+        const auto& sampler = animation.samplers[i];
+
+        // Each sampler needs as many keys as times; cubic splines are not read.
+        if (!sampler.input || !sampler.output || sampler.input->count == 0
+            || sampler.output->count != sampler.input->count
+            || sampler.interpolation == cgltf_interpolation_type_cubic_spline) {
+            return std::nullopt;
+        }
+
+        float last = 0;
+
+        // The last key's time has to be a real number.
+        if (!cgltf_accessor_read_float(sampler.input, sampler.input->count - 1, &last, 1)
+            || !std::isfinite(last)) {
+            return std::nullopt;
+        }
+
+        duration = std::max(duration, last);
+    }
+
+    return duration;
+}
+
+// The keys of `sampler` either side of `time`.
+KeyPair keys_around(const cgltf_animation_sampler& sampler, float time) {
+    KeyPair keys;
+
+    cgltf_accessor_read_float(sampler.input, 0, &keys.ta, 1);
+
+    // Find the last key at or before `time`; the loop stops at the first later key or the end.
+    while (keys.a + 1 < sampler.input->count) {
+        cgltf_accessor_read_float(sampler.input, keys.a + 1, &keys.tb, 1);
+
+        // The next key is past `time`, so `a` is the key before it.
+        if (keys.tb > time) {
+            break;
+        }
+
+        keys.ta = keys.tb;
+        ++keys.a;
+    }
+
+    keys.b = std::min(keys.a + 1, sampler.input->count - 1);
+    cgltf_accessor_read_float(sampler.input, keys.b, &keys.tb, 1);
+    keys.weight = sampler.interpolation == cgltf_interpolation_type_step || keys.tb <= keys.ta
+                      ? 0
+                      : std::clamp((time - keys.ta) / (keys.tb - keys.ta), 0.0f, 1.0f);
+
+    return keys;
+}
+
+// Blends the values of `sampler`'s `keys` into `value` (four numbers for a `rotation`, three
+// otherwise), a second rotation flipped so it goes the short way round; `norm` is the squared
+// length of the blend. False when a key's value cannot be read.
+bool blend_keys(
+    const cgltf_animation_sampler& sampler,
+    const KeyPair& keys,
+    bool rotation,
+    std::array<float, 4>& value,
+    float& norm
+) {
+    const int count = rotation ? 4 : 3;
+    float from[4]{};
+    float to[4]{};
+
+    // Read the values of the keys on either side of the time.
+    if (!cgltf_accessor_read_float(sampler.output, keys.a, from, count)
+        || !cgltf_accessor_read_float(sampler.output, keys.b, to, count)) {
+        return false;
+    }
+
+    const float weight = keys.weight;
+    float dot = 0;
+
+    // The dot product of the two keys, to tell which way round a rotation goes.
+    for (int j = 0; j < count; ++j) {
+        dot += from[j] * to[j];
+    }
+
+    // Blend the two keys, flipping the second rotation so it goes the short way round.
+    for (int j = 0; j < count; ++j) {
+        value[j] = from[j] * (1 - weight) + to[j] * weight * (rotation && dot < 0 ? -1 : 1);
+        norm += value[j] * value[j];
+    }
+
+    return true;
+}
+
+// Sets the property of `node` that `path` names to `value`, a rotation normalised by its squared
+// length `norm`. False for two opposite rotations blended to nothing, or a weight channel.
+bool set_channel_value(
+    cgltf_node& node, cgltf_animation_path_type path, const std::array<float, 4>& value, float norm
+) {
+    // A rotation is normalised; a translation or a scale is used as it is.
+    if (path == cgltf_animation_path_type_rotation) {
+        // Two opposite keys blended to nothing have no rotation.
+        if (norm <= 0) {
+            return false;
+        }
+
+        // Store the unit quaternion.
+        for (int j = 0; j < 4; ++j) {
+            node.rotation[j] = value[j] / std::sqrt(norm);
+        }
+
+        node.has_rotation = true;
+    } else if (path == cgltf_animation_path_type_translation) {
+        // A translation channel.
+        std::copy_n(value.data(), 3, node.translation);
+        node.has_translation = true;
+    } else if (path == cgltf_animation_path_type_scale) {
+        // A scale channel.
+        std::copy_n(value.data(), 3, node.scale);
+        node.has_scale = true;
+    } else {
+        // Weight channels are not read.
+        return false;
+    }
+
+    return true;
+}
+
+// Sets the node property `channel` animates to its value at `time`. False when the channel is
+// malformed or not one that is read.
+bool sample_channel(const cgltf_animation_channel& channel, float time) {
+    auto* node = channel.target_node;
+
+    // A channel without a node or a sampler is malformed.
+    if (!node || !channel.sampler) {
+        return false;
+    }
+
+    const KeyPair keys = keys_around(*channel.sampler, time);
+    const bool rotation = channel.target_path == cgltf_animation_path_type_rotation;
+    std::array<float, 4> value{};
+    float norm = 0;
+
+    // Keys whose values cannot be read fail the clip.
+    if (!blend_keys(*channel.sampler, keys, rotation, value, norm)) {
+        return false;
+    }
+
+    node->has_matrix = false;
+
+    return set_channel_value(*node, channel.target_path, value, norm);
+}
+
+// The skinning matrix of each of `skin`'s joints as the nodes are posed now (its world matrix times
+// its inverse bind), by game joint number, for `bones` bones. Empty when a joint is missing or
+// past the bones, or an inverse bind cannot be read.
+std::optional<std::vector<Mat4>> skin_pose(const cgltf_skin& skin, std::size_t bones) {
+    std::vector<Mat4> pose(bones, renderer::identity());
+
+    // Each skin joint's skinning matrix is its world matrix times its inverse bind.
+    for (cgltf_size j = 0; j < skin.joints_count; ++j) {
+        const auto number = std::size_t(skin_joint(skin.joints[j], int(j)));
+
+        // A missing joint or one past the bones fails the clip.
+        if (!skin.joints[j] || number >= pose.size()) {
+            return std::nullopt;
+        }
+
+        Mat4 world{};
+        Mat4 inverse = renderer::identity();
+
+        cgltf_node_transform_world(skin.joints[j], world.data());
+
+        // An inverse bind that cannot be read fails the clip; without one it is identity.
+        if (skin.inverse_bind_matrices
+            && !cgltf_accessor_read_float(skin.inverse_bind_matrices, j, inverse.data(), 16)) {
+            return std::nullopt;
+        }
+
+        pose[number] = renderer::multiply(world, inverse);
+    }
+
+    return pose;
+}
+
+// Samples `animation`, `duration` seconds long, at each 60 Hz frame onto `poses`: `skin`'s
+// skinning matrices for `bones` bones. False when a channel or a joint cannot be read.
+bool sample_poses(
+    const cgltf_animation& animation,
+    const cgltf_skin& skin,
+    std::size_t bones,
+    float duration,
+    std::vector<std::vector<Mat4>>& poses
+) {
+    const int frames = std::max(1, int(std::ceil(duration * 60)));
+
+    // Sample the clip at each 60 Hz frame.
+    for (int frame = 0; frame < frames; ++frame) {
+        const float time = float(frame) / 60;
+
+        // Each channel sets one property of one node at this frame's time.
+        for (cgltf_size i = 0; i < animation.channels_count; ++i) {
+            // A channel that cannot be sampled fails the clip.
+            if (!sample_channel(animation.channels[i], time)) {
+                return false;
+            }
+        }
+
+        auto pose = skin_pose(skin, bones);
+
+        // A pose that cannot be made fails the clip.
+        if (!pose) {
+            return false;
+        }
+
+        poses.push_back(std::move(*pose));
+    }
+
+    return true;
+}
+
+// The vertices of `geometry` that `model`'s primitives use, sorted, each once.
+std::vector<std::uint32_t> used_vertices(const Model& model, const LevelData& geometry) {
+    std::vector<std::uint32_t> vertices;
+
+    // Gather the vertices the model's primitives use.
+    for (const auto& primitive : model.primitives) {
+        // Each index of the primitive.
+        for (std::uint32_t i = 0; i < primitive.index_count; ++i) {
+            vertices.push_back(geometry.indices[primitive.first_index + i]);
+        }
+    }
+
+    std::sort(vertices.begin(), vertices.end());
+    vertices.erase(std::unique(vertices.begin(), vertices.end()), vertices.end());
+
+    return vertices;
+}
+
+// `vertex` skinned by its four joints in `pose`; as it is when no joint of the pose weighs on it.
+Vec3 posed_vertex(const Vertex& vertex, const std::vector<Mat4>& pose) {
+    const Vec3 position{vertex.position[0], vertex.position[1], vertex.position[2]};
+    Vec3 skinned{};
+    float weight = 0;
+
+    // Skin the vertex by its four joints.
+    for (int j = 0; j < 4; ++j) {
+        // A joint with no weight or not in the pose does not move the vertex.
+        if (vertex.weights[j] <= 0 || vertex.joints[j] >= pose.size()) {
+            continue;
+        }
+
+        const auto point = renderer::transform_point(pose[vertex.joints[j]], position);
+
+        // Add the joint's weighted point.
+        for (int axis = 0; axis < 3; ++axis) {
+            skinned[axis] += point[axis] * vertex.weights[j];
+        }
+
+        weight += vertex.weights[j];
+    }
+
+    return weight > 0 ? skinned : position;
+}
+
+// Sets `model`'s preview bounds to those of its vertices in `geometry` posed in every one of
+// `poses`; a model with no vertices keeps its bind-pose bounds.
+void take_preview_bounds(
+    Model& model, const std::vector<std::vector<Mat4>>& poses, const LevelData& geometry
+) {
+    const std::vector<std::uint32_t> vertices = used_vertices(model, geometry);
+    Vec3 low{3.0e38f, 3.0e38f, 3.0e38f};
+    Vec3 high{-3.0e38f, -3.0e38f, -3.0e38f};
+
+    // Pose every used vertex in every frame and grow the bounds.
+    for (const auto& pose : poses) {
+        // Each vertex the model uses.
+        for (const auto index : vertices) {
+            grow(low, high, posed_vertex(geometry.vertices[index], pose));
+        }
+    }
+
+    // A model with no vertices keeps its bind-pose bounds.
+    if (!vertices.empty()) {
+        model.preview_min = low;
+        model.preview_max = high;
+        model.preview_bounds = true;
+    }
+}
+
+}  // namespace
 
 bool load_preview_animation(
     const fs::path& path, Model& model, const char* clip, const LevelData* geometry
@@ -1139,232 +1585,28 @@ bool load_preview_animation(
         return false;
     }
 
-    const cgltf_animation* animation = nullptr;
-
-    // Find the animation named `clip`; the last of that name wins.
-    for (cgltf_size i = 0; i < raw->animations_count; ++i) {
-        // This animation has the clip's name.
-        if (raw->animations[i].name && std::strcmp(raw->animations[i].name, clip) == 0) {
-            animation = &raw->animations[i];
-        }
-    }
+    const cgltf_animation* animation = find_clip(*raw, clip);
 
     // A file without the clip leaves the model's pose as it was.
-    if (!animation) {
+    const std::optional<float> duration =
+        animation ? clip_duration(*animation) : std::optional<float>{};
+
+    // No clip, a sampler that is not read, or a clip past 30 seconds: retail weapon display
+    // sequences can be a single authored pose at time zero.
+    if (!duration || *duration < 0 || *duration > 30) {
         return false;
     }
 
-    float duration = 0;
-
-    // The clip lasts as long as its longest sampler.
-    for (cgltf_size i = 0; i < animation->samplers_count; ++i) {
-        const auto& sampler = animation->samplers[i];
-
-        // Each sampler needs as many keys as times; cubic splines are not read.
-        if (!sampler.input || !sampler.output || sampler.input->count == 0
-            || sampler.output->count != sampler.input->count
-            || sampler.interpolation == cgltf_interpolation_type_cubic_spline) {
-            return false;
-        }
-
-        float last = 0;
-
-        // The last key's time has to be a real number.
-        if (!cgltf_accessor_read_float(sampler.input, sampler.input->count - 1, &last, 1)
-            || !std::isfinite(last)) {
-            return false;
-        }
-
-        duration = std::max(duration, last);
-    }
-
-    // Retail weapon display sequences can be a single authored pose at time zero.
-    if (duration < 0 || duration > 30) {
-        return false;
-    }
-
-    const auto& skin = raw->skins[0];
     std::vector<std::vector<Mat4>> poses;
-    const int frames = std::max(1, int(std::ceil(duration * 60)));
 
-    // Sample the clip at each 60 Hz frame.
-    for (int frame = 0; frame < frames; ++frame) {
-        const float time = float(frame) / 60;
-
-        // Each channel sets one property of one node at this frame's time.
-        for (cgltf_size i = 0; i < animation->channels_count; ++i) {
-            const auto& channel = animation->channels[i];
-            auto* node = channel.target_node;
-
-            // A channel without a node or a sampler is malformed.
-            if (!node || !channel.sampler) {
-                return false;
-            }
-
-            const auto& sampler = *channel.sampler;
-            cgltf_size a = 0;
-            float ta = 0;
-            float tb = 0;
-
-            cgltf_accessor_read_float(sampler.input, 0, &ta, 1);
-
-            // Find the last key at or before `time`; the loop stops at the first later key or the
-            // end.
-            while (a + 1 < sampler.input->count) {
-                cgltf_accessor_read_float(sampler.input, a + 1, &tb, 1);
-
-                // The next key is past `time`, so `a` is the key before it.
-                if (tb > time) {
-                    break;
-                }
-
-                ta = tb;
-                ++a;
-            }
-
-            const auto b = std::min(a + 1, sampler.input->count - 1);
-
-            cgltf_accessor_read_float(sampler.input, b, &tb, 1);
-            const bool rotation = channel.target_path == cgltf_animation_path_type_rotation;
-            const int count = rotation ? 4 : 3;
-            float from[4]{};
-            float to[4]{};
-            float value[4]{};
-
-            // Read the values of the keys on either side of `time`.
-            if (!cgltf_accessor_read_float(sampler.output, a, from, count)
-                || !cgltf_accessor_read_float(sampler.output, b, to, count)) {
-                return false;
-            }
-
-            const float weight = sampler.interpolation == cgltf_interpolation_type_step || tb <= ta
-                                     ? 0
-                                     : std::clamp((time - ta) / (tb - ta), 0.0f, 1.0f);
-            float dot = 0;
-
-            // The dot product of the two keys, to tell which way round a rotation goes.
-            for (int j = 0; j < count; ++j) {
-                dot += from[j] * to[j];
-            }
-
-            float norm = 0;
-
-            // Blend the two keys, flipping the second rotation so it goes the short way round.
-            for (int j = 0; j < count; ++j) {
-                value[j] = from[j] * (1 - weight) + to[j] * weight * (rotation && dot < 0 ? -1 : 1);
-                norm += value[j] * value[j];
-            }
-
-            node->has_matrix = false;
-
-            // A rotation is normalised; a translation or a scale is used as it is.
-            if (rotation) {
-                // Two opposite keys blended to nothing have no rotation.
-                if (norm <= 0) {
-                    return false;
-                }
-
-                // Store the unit quaternion.
-                for (int j = 0; j < 4; ++j) {
-                    node->rotation[j] = value[j] / std::sqrt(norm);
-                }
-
-                node->has_rotation = true;
-            } else if (channel.target_path == cgltf_animation_path_type_translation) {
-                // A translation channel.
-                std::copy_n(value, 3, node->translation);
-                node->has_translation = true;
-            } else if (channel.target_path == cgltf_animation_path_type_scale) {
-                // A scale channel.
-                std::copy_n(value, 3, node->scale);
-                node->has_scale = true;
-            } else {
-                // Weight channels are not read.
-                return false;
-            }
-        }
-
-        std::vector<Mat4> pose(model.bones.size(), renderer::identity());
-
-        // Each skin joint's skinning matrix is its world matrix times its inverse bind.
-        for (cgltf_size j = 0; j < skin.joints_count; ++j) {
-            const auto number = std::size_t(skin_joint(skin.joints[j], int(j)));
-
-            // A missing joint or one past the bones fails the clip.
-            if (!skin.joints[j] || number >= pose.size()) {
-                return false;
-            }
-
-            Mat4 world{};
-            Mat4 inverse = renderer::identity();
-
-            cgltf_node_transform_world(skin.joints[j], world.data());
-
-            // An inverse bind that cannot be read fails the clip; without one it is identity.
-            if (skin.inverse_bind_matrices
-                && !cgltf_accessor_read_float(skin.inverse_bind_matrices, j, inverse.data(), 16)) {
-                return false;
-            }
-
-            pose[number] = renderer::multiply(world, inverse);
-        }
-
-        poses.push_back(std::move(pose));
+    // A channel or a joint that cannot be read fails the clip.
+    if (!sample_poses(*animation, raw->skins[0], model.bones.size(), *duration, poses)) {
+        return false;
     }
 
     // With the level's geometry, take the bounds of the posed vertices.
     if (geometry) {
-        std::vector<std::uint32_t> vertices;
-
-        // Gather the vertices the model's primitives use.
-        for (const auto& primitive : model.primitives) {
-            // Each index of the primitive.
-            for (std::uint32_t i = 0; i < primitive.index_count; ++i) {
-                vertices.push_back(geometry->indices[primitive.first_index + i]);
-            }
-        }
-
-        std::sort(vertices.begin(), vertices.end());
-        vertices.erase(std::unique(vertices.begin(), vertices.end()), vertices.end());
-        Vec3 low{3.0e38f, 3.0e38f, 3.0e38f};
-        Vec3 high{-3.0e38f, -3.0e38f, -3.0e38f};
-
-        // Pose every used vertex in every frame and grow the bounds.
-        for (const auto& pose : poses) {
-            // Each vertex the model uses.
-            for (const auto index : vertices) {
-                const auto& vertex = geometry->vertices[index];
-                const Vec3 position{vertex.position[0], vertex.position[1], vertex.position[2]};
-                Vec3 skinned{};
-                float weight = 0;
-
-                // Skin the vertex by its four joints.
-                for (int j = 0; j < 4; ++j) {
-                    // A joint with no weight or not in the pose does not move the vertex.
-                    if (vertex.weights[j] <= 0 || vertex.joints[j] >= pose.size()) {
-                        continue;
-                    }
-
-                    const auto point = renderer::transform_point(pose[vertex.joints[j]], position);
-
-                    // Add the joint's weighted point.
-                    for (int axis = 0; axis < 3; ++axis) {
-                        skinned[axis] += point[axis] * vertex.weights[j];
-                    }
-
-                    weight += vertex.weights[j];
-                }
-
-                grow(low, high, weight > 0 ? skinned : position);
-            }
-        }
-
-        // A model with no vertices keeps its bind-pose bounds.
-        if (!vertices.empty()) {
-            model.preview_min = low;
-            model.preview_max = high;
-            model.preview_bounds = true;
-        }
+        take_preview_bounds(model, poses, *geometry);
     }
 
     model.preview_poses = std::move(poses);
@@ -1719,21 +1961,95 @@ std::shared_ptr<const renderer::AtmosphereSettings> read_atmosphere(const fs::pa
 
 }  // namespace
 
-bool load_level(
-    const fs::path& dir,
+namespace {
+
+// A class's model, its scale, and whether the model is the stand-in box.
+struct ClassModel {
+    std::uint32_t model;
+    float scale;
+    bool box;
+};
+
+// What the steps of load_level share: the level's files, and what its classes gave.
+struct LevelLoad {
+    // A load of the level in `level_dir` into `level`, with a mod's placements file
+    // `mod_placements` (empty for none); `why` says why it failed.
+    LevelLoad(
+        const fs::path& level_dir,
+        const fs::path& mod_placements,
+        LevelData& level,
+        std::string& why
+    )
+        : dir(level_dir),
+          edited(mod_placements),
+          out(level),
+          error(why) {}
+
+    // The level's folder.
+    const fs::path& dir;
+    // A mod's placements file; empty for none.
+    const fs::path& edited;
+    // The level being read.
+    LevelData& out;
+    // Why the load failed.
+    std::string& error;
+    // The level's manifest.
+    json::Value manifest;
+    // A rac1 level's pvs.json as parsed; null when there is none.
+    json::Value pvs;
+    // The tie, shrub and moby classes, by class number.
+    std::map<int, ClassModel> ties;
+    std::map<int, ClassModel> shrubs;
+    std::map<int, ClassModel> mobys;
+    // The tie classes' relighting data (format 16), by class: their entry in tie_relight_classes;
+    // the shrub classes' normals (format 17): their entry in shrub_relight_classes.
+    std::map<int, int> tie_relight_class;
+    std::map<int, int> shrub_relight_class;
+    // The shrub classes' billboard fade distances ("billboard_fade", -1 none), and whether every
+    // class has one.
+    std::map<int, int> billboard_fades;
+    bool fades_known = true;
+    // The shrub classes' billboard sprites (a "billboard" with a "mesh"), by class.
+    std::map<int, std::uint32_t> billboard_models;
+    // The box model every class without a mesh shares, once one is added.
+    std::optional<std::uint32_t> box;
+    // probe-emission.json, and the moby classes it opts into the bake as static scenery.
+    json::Value emission_edits;
+    std::vector<int> emission_statics;
+    // The level's placements file and what it holds, then the mod's placements.
+    std::string placements_file;
+    json::Value placements;
+    json::Value edits;
+};
+
+// The tie, shrub and moby class tables of `load`, by their key in the manifest's "classes".
+std::array<std::pair<const char*, std::map<int, ClassModel>*>, 3> class_families(LevelLoad& load) {
+    return {{{"tie", &load.ties}, {"shrub", &load.shrubs}, {"moby", &load.mobys}}};
+}
+
+// Loads the model a manifest entry names (or a mod's in its place); empty, with the error set, when
+// it cannot be read.
+std::optional<std::uint32_t> model_at(LevelLoad& load, const json::Value& file) {
+    // An entry that is not a file name names no model.
+    if (!file.is_string()) {
+        return std::nullopt;
+    }
+
+    return load_model(
+        override_of(load.dir / file.string(), load.out, &load.out.overridden_models),
+        load.out,
+        load.error
+    );
+}
+
+// Starts `out` afresh for `dir`, with the native mods' folders in `mod_roots` that exist and the
+// folder of a mod's placements file `edited` as the override folder, all as absolute paths.
+void start_level(
     LevelData& out,
-    std::string& error,
+    const fs::path& dir,
     const fs::path& edited,
-    const std::vector<fs::path>& mod_roots,
-    void (*prepare_geometry)(LevelData&)
+    const std::vector<fs::path>& mod_roots
 ) {
-    const profiling::Zone trace("Load level assets");
-
-    // The pack's pictures read ahead for this level and not used are freed, whatever the outcome.
-    const DropPictures drop_pictures;
-
-    read_pack_pictures_ahead(dir);
-
     out = LevelData{};
     out.dir = dir;
 
@@ -1756,114 +2072,118 @@ bool load_level(
             out.overrides = fs::absolute(edited.parent_path(), ignored);
         }
     }
+}
 
-    json::Value manifest;
+// Sets the fill light switch and the main and fill lights' defaults from `lighting`, a good
+// directional-lighting.json at `path`; a light that does not read is logged and keeps the defaults.
+void read_lighting_defaults(const json::Value& lighting, const fs::path& path, LevelData& out) {
+    out.fill_light = lighting["fill_light"].boolean();
+    constexpr std::array kNames{"main", "fill"};
 
-    // A level without a readable manifest fails to load.
-    if (!json::parse_file((dir / "manifest.json").string(), manifest, error)) {
-        return false;
+    // The main light, then the fill light.
+    for (unsigned i = 0; i < kNames.size(); ++i) {
+        // A light that reads keeps its settings; a bad one is logged and keeps the defaults.
+        if (auto light = read_directional_light(lighting[kNames[i]])) {
+            out.directional_lights[i] = *light;
+        } else {
+            log::warn("{}: invalid {} light defaults", path.string(), kNames[i]);
+        }
     }
+}
 
-    out.game = manifest["game"].string();
-    out.atmosphere = read_atmosphere(override_of(dir / "atmosphere.json", out, nullptr));
+// Reads directional-lighting.json, when the level or a mod has one: the two lights' defaults.
+void read_lighting(const fs::path& dir, LevelData& out) {
     const auto lighting_path = override_of(dir / "directional-lighting.json", out, nullptr);
     std::error_code lighting_error;
 
-    // directional-lighting.json, when the level or a mod has one, sets the two lights' defaults.
-    if (fs::is_regular_file(lighting_path, lighting_error)) {
-        json::Value lighting;
-        std::string parse_error;
-
-        // A file that does not parse, is not version 1 or has no boolean fill_light is logged and
-        // ignored.
-        if (!json::parse_file(lighting_path.string(), lighting, parse_error)) {
-            log::warn("{}: {}", lighting_path.string(), parse_error);
-        } else if (lighting["version"].number() != 1
-                   || lighting["fill_light"].type() != json::Value::Type::Bool) {
-            // The version or fill_light is wrong.
-            log::warn("{}: expected version 1 and a boolean fill_light", lighting_path.string());
-        } else {
-            // A good file: the fill light switch, then the main and fill lights.
-            out.fill_light = lighting["fill_light"].boolean();
-            constexpr std::array kNames{"main", "fill"};
-
-            // The main light, then the fill light.
-            for (unsigned i = 0; i < kNames.size(); ++i) {
-                // A light that reads keeps its settings; a bad one is logged and keeps the
-                // defaults.
-                if (auto light = read_directional_light(lighting[kNames[i]])) {
-                    out.directional_lights[i] = *light;
-                } else {
-                    log::warn("{}: invalid {} light defaults", lighting_path.string(), kNames[i]);
-                }
-            }
-        }
+    // Without the file the lights keep their defaults.
+    if (!fs::is_regular_file(lighting_path, lighting_error)) {
+        return;
     }
 
-    const int format = static_cast<int>(manifest["format"].number(-1));
+    json::Value lighting;
+    std::string parse_error;
 
-    // Only the manifest formats this build reads are loaded; any other is an error that says why.
-    if (format < kManifestFormat || format > kManifestFormatNewest) {
-        // Newer levels than the game: the game is the old part, and reading the levels again
-        // would not help.
-        error = format > kManifestFormatNewest
-                    ? std::format(
-                          "{}: manifest format {}, newer than this game "
-                          "reads ({}): build the game again",
-                          dir.string(),
-                          format,
-                          kManifestFormatNewest
-                      )
-                    : std::format(
-                          "{}: manifest format {} (this viewer reads {})",
-                          dir.string(),
-                          format,
-                          kManifestFormatNewest
-                      );
+    // A file that does not parse, is not version 1 or has no boolean fill_light is logged and
+    // ignored.
+    if (!json::parse_file(lighting_path.string(), lighting, parse_error)) {
+        log::warn("{}: {}", lighting_path.string(), parse_error);
+    } else if (lighting["version"].number() != 1
+               || lighting["fill_light"].type() != json::Value::Type::Bool) {
+        // The version or fill_light is wrong.
+        log::warn("{}: expected version 1 and a boolean fill_light", lighting_path.string());
+    } else {
+        // A good file: the fill light switch, then the main and fill lights.
+        read_lighting_defaults(lighting, lighting_path, out);
+    }
+}
+
+// Whether `format`, the manifest format of the level in `dir`, is one this build reads; when it is
+// not, `error` says why.
+bool format_read(int format, const fs::path& dir, std::string& error) {
+    // Newer levels than the game: the game is the old part, and reading the levels again would not
+    // help.
+    if (format > kManifestFormatNewest) {
+        error = std::format(
+            "{}: manifest format {}, newer than this game "
+            "reads ({}): build the game again",
+            dir.string(),
+            format,
+            kManifestFormatNewest
+        );
         return false;
     }
 
-    out.level = static_cast<int>(manifest["level"].number(-1));
-    // Optional extension: older exports remain readable and draw conservatively.
-    json::Value pvs;
-    std::string pvs_error;
-
-    // A rac1 level's PVS grid is read only when pvs.json matches this export's game, version and
-    // level.
-    if (manifest["game"].string() == "rac1"
-        && json::parse_file((dir / "pvs.json").string(), pvs, pvs_error)
-        && pvs["format"].number() == 1 && pvs["game"].string() == "rac1"
-        && pvs["version"].string() == manifest["version"].string()
-        && pvs["level"].number(-1) == out.level && pvs["grid"].string() == "pvs.bin") {
-        std::ifstream file(dir / "pvs.bin", std::ios::binary | std::ios::ate);
-        const auto size = file.tellg();
-
-        // A grid file that is empty, unreadable or past 64 MiB is left out.
-        if (file && size > 0 && size <= std::streamoff{64} * 1024 * 1024) {
-            out.pvs.grid.resize(static_cast<std::size_t>(size));
-            file.seekg(0);
-
-            // A short read leaves the level without a grid, so everything draws.
-            if (!file.read(reinterpret_cast<char*>(out.pvs.grid.data()), size)) {
-                out.pvs.grid.clear();
-            }
-        }
+    // Older levels than this viewer reads.
+    if (format < kManifestFormat) {
+        error = std::format(
+            "{}: manifest format {} (this viewer reads {})",
+            dir.string(),
+            format,
+            kManifestFormatNewest
+        );
+        return false;
     }
 
-    // Loads the model a manifest entry names (or a mod's in its place); empty, with `error` set,
-    // when it cannot be read.
-    auto model_at = [&](const json::Value& file) -> std::optional<std::uint32_t> {
-        // An entry that is not a file name names no model.
-        if (!file.is_string()) {
-            return std::nullopt;
+    return true;
+}
+
+// Reads a rac1 level's PVS grid, only when pvs.json matches this export's game, version and level.
+// Optional extension: older exports remain readable and draw conservatively.
+void read_pvs(LevelLoad& load) {
+    const json::Value& manifest = load.manifest;
+    std::string pvs_error;
+
+    // Anything but a pvs.json that matches the export leaves the level without a grid.
+    if (manifest["game"].string() != "rac1"
+        || !json::parse_file((load.dir / "pvs.json").string(), load.pvs, pvs_error)
+        || load.pvs["format"].number() != 1 || load.pvs["game"].string() != "rac1"
+        || load.pvs["version"].string() != manifest["version"].string()
+        || load.pvs["level"].number(-1) != load.out.level
+        || load.pvs["grid"].string() != "pvs.bin") {
+        return;
+    }
+
+    std::ifstream file(load.dir / "pvs.bin", std::ios::binary | std::ios::ate);
+    const auto size = file.tellg();
+    auto& grid = load.out.pvs.grid;
+
+    // A grid file that is empty, unreadable or past 64 MiB is left out.
+    if (file && size > 0 && size <= std::streamoff{64} * 1024 * 1024) {
+        grid.resize(static_cast<std::size_t>(size));
+        file.seekg(0);
+
+        // A short read leaves the level without a grid, so everything draws.
+        if (!file.read(reinterpret_cast<char*>(grid.data()), size)) {
+            grid.clear();
         }
+    }
+}
 
-        return load_model(
-            override_of(dir / file.string(), out, &out.overridden_models), out, error
-        );
-    };
-
-    // The light sets: per set four vectors (two colours, two directions) of four numbers.
+// Reads the light sets: per set four vectors (two colours, two directions) of four numbers.
+// Anything but 16 sets of 16 numbers is not the game's light sets, and is left out.
+void read_light_sets(const json::Value& manifest, LevelData& out) {
+    // Each set of the manifest.
     for (const json::Value& set : manifest["lights"].items()) {
         // Each vector of the set.
         for (const json::Value& v : set.items()) {
@@ -1878,202 +2198,273 @@ bool load_level(
     if (out.light_sets.size() != std::size_t{16} * 16) {
         out.light_sets.clear();
     }
+}
 
-    const json::Value& sky = manifest["sky"];
+// Reads the editor's sky panorama, the file `file` names; one that cannot be read is logged and
+// counted as missing.
+void read_sky_panorama(LevelLoad& load, const json::Value& file) {
+    LevelData& out = load.out;
+    const auto path = override_of(load.dir / file.string(), out, &out.overridden_images);
+    int width = 0;
+    int height = 0;
+    int channels = 0;
 
-    // The sky: its panorama, its background colour and its shells' mesh.
-    if (sky.is_object()) {
-        // The editor's sky panorama, when the export has one.
-        if (sky["panorama"].is_string()) {
-            const auto path =
-                override_of(dir / sky["panorama"].string(), out, &out.overridden_images);
-            int width = 0;
-            int height = 0;
-            int channels = 0;
+    // A panorama that cannot be read is logged and counted as missing.
+    if (auto* pixels = stbi_load(path.string().c_str(), &width, &height, &channels, 4)) {
+        out.sky_panorama = renderer::Rgba8Image(width, height);
+        std::copy_n(pixels, out.sky_panorama.pixels.size(), out.sky_panorama.pixels.begin());
+        stbi_image_free(pixels);
+    } else {
+        ++out.missing_images;
+        log::warn("sky panorama {}: {}", path.string(), stbi_failure_reason());
+    }
+}
 
-            // A panorama that cannot be read is logged and counted as missing.
-            if (auto* pixels = stbi_load(path.string().c_str(), &width, &height, &channels, 4)) {
-                out.sky_panorama = renderer::Rgba8Image(width, height);
-                std::copy_n(
-                    pixels, out.sky_panorama.pixels.size(), out.sky_panorama.pixels.begin()
-                );
-                stbi_image_free(pixels);
-            } else {
-                ++out.missing_images;
-                log::warn("sky panorama {}: {}", path.string(), stbi_failure_reason());
-            }
-        }
+// Reads the sky: its panorama, its background colour and its shells' mesh. False, with the error
+// set, when the mesh cannot be read.
+bool read_sky(LevelLoad& load) {
+    const json::Value& sky = load.manifest["sky"];
 
-        // The background colour, from RGB bytes.
-        for (std::size_t i = 0; i < 3; ++i) {
-            out.background[i] = static_cast<float>(sky["background"][i].number()) / 255.0f;
-        }
-
-        // The sky shells' mesh, when the level has one.
-        if (sky["mesh"].is_string()) {
-            auto model = model_at(sky["mesh"]);
-
-            // A sky mesh that cannot be read fails the load.
-            if (!model) {
-                return false;
-            }
-
-            out.instances[static_cast<std::size_t>(Layer::Sky)].push_back(
-                {*model, renderer::identity(), {1, 1, 1, 1}}
-            );
-        }
+    // A level without a sky has nothing to read.
+    if (!sky.is_object()) {
+        return true;
     }
 
-    // The terrain is one model, with one primitive per fragment.
-    if (manifest["terrain"].is_string()) {
-        auto model = model_at(manifest["terrain"]);
+    // The editor's sky panorama, when the export has one.
+    if (sky["panorama"].is_string()) {
+        read_sky_panorama(load, sky["panorama"]);
+    }
 
-        // A terrain that cannot be read fails the load.
+    // The background colour, from RGB bytes.
+    for (std::size_t i = 0; i < 3; ++i) {
+        load.out.background[i] = static_cast<float>(sky["background"][i].number()) / 255.0f;
+    }
+
+    // The sky shells' mesh, when the level has one.
+    if (sky["mesh"].is_string()) {
+        auto model = model_at(load, sky["mesh"]);
+
+        // A sky mesh that cannot be read fails the load.
         if (!model) {
             return false;
         }
 
-        // Each terrain fragment takes its visibility word from pvs.json; others stay always
-        // visible.
-        for (auto& primitive : out.models[*model].primitives) {
-            // Only primitives with a fragment number have a word.
-            if (primitive.terrain_fragment >= 0) {
-                primitive.occlusion = static_cast<std::uint16_t>(
-                    pvs["terrain"][static_cast<std::size_t>(primitive.terrain_fragment)].number(
-                        Pvs::kAlways
-                    )
-                );
-            }
-        }
-
-        out.instances[static_cast<std::size_t>(Layer::Terrain)].push_back(
+        load.out.instances[static_cast<std::size_t>(Layer::Sky)].push_back(
             {*model, renderer::identity(), {1, 1, 1, 1}}
         );
     }
 
-    // Classes: one model each.
-    struct ClassModel {
-        std::uint32_t model;
-        float scale;
-        bool box;
-    };
+    return true;
+}
 
-    std::map<int, ClassModel> ties;
-    // The tie classes' relighting data (format 16), by class: their entry in tie_relight_classes;
-    // the shrub classes' normals (format 17): their entry in shrub_relight_classes.
-    std::map<int, int> tie_relight_class;
-    std::map<int, int> shrub_relight_class;
-    std::map<int, ClassModel> shrubs;
-    std::map<int, ClassModel> mobys;
-    // The shrub classes' billboard fade distances ("billboard_fade", -1 none), when every class
-    // has one; and the game's caps, known for Ratchet & Clank's (renderer/world/draw_data.h).
-    std::map<int, int> billboard_fades;
-    // The shrub classes' billboard sprites (a "billboard" with a "mesh"), by class.
-    std::map<int, std::uint32_t> billboard_models;
-    bool fades_known = true;
-    const bool known_caps = manifest["game"].string() == "rac1";
-    const bool vertex_tie_colours = manifest["tie_vertex_colours"].boolean(false);
-    std::optional<std::uint32_t> box;
-    const json::Value& classes = manifest["classes"];
+// Reads the terrain, one model with one primitive per fragment. False, with the error set, when it
+// cannot be read.
+bool read_terrain(LevelLoad& load) {
+    // A level without terrain has nothing to read.
+    if (!load.manifest["terrain"].is_string()) {
+        return true;
+    }
 
-    const std::pair<const char*, std::map<int, ClassModel>*> families[] =
-        {{"tie", &ties}, {"shrub", &shrubs}, {"moby", &mobys}};
+    auto model = model_at(load, load.manifest["terrain"]);
 
-    // Load every tie, shrub and moby class the manifest lists.
-    for (const auto& [family, table] : families) {
+    // A terrain that cannot be read fails the load.
+    if (!model) {
+        return false;
+    }
+
+    // Each terrain fragment takes its visibility word from pvs.json; others stay always visible.
+    for (auto& primitive : load.out.models[*model].primitives) {
+        // Only primitives with a fragment number have a word.
+        if (primitive.terrain_fragment >= 0) {
+            primitive.occlusion = static_cast<std::uint16_t>(
+                load.pvs["terrain"][static_cast<std::size_t>(primitive.terrain_fragment)].number(
+                    Pvs::kAlways
+                )
+            );
+        }
+    }
+
+    load.out.instances[static_cast<std::size_t>(Layer::Terrain)].push_back(
+        {*model, renderer::identity(), {1, 1, 1, 1}}
+    );
+
+    return true;
+}
+
+// Records shrub class `id`'s billboard fade distance and loads its billboard's mesh. False, with
+// the error set, when the mesh cannot be read.
+bool read_shrub_billboard(LevelLoad& load, int id, const json::Value& cls) {
+    load.fades_known = load.fades_known && cls["billboard_fade"].is_number();
+    load.billboard_fades[id] = static_cast<int>(cls["billboard_fade"].number(-1));
+
+    // A shrub class with a billboard sprite has its own mesh for it.
+    if (cls["billboard"]["mesh"].is_string()) {
+        auto model = model_at(load, cls["billboard"]["mesh"]);
+
+        // A billboard mesh that cannot be read fails the load.
+        if (!model) {
+            return false;
+        }
+
+        load.billboard_models[id] = *model;
+    }
+
+    return true;
+}
+
+// Reads shrub class `id`'s 24 relighting normals from `normals`, its 96 numbers (format 17).
+void read_shrub_relight(LevelLoad& load, int id, const std::vector<json::Value>& numbers) {
+    std::array<std::array<std::int16_t, 4>, 24> normals{};
+
+    // Unpack the 96 numbers into 24 normals.
+    for (std::size_t j = 0; j < 96; ++j) {
+        normals[j / 4][j % 4] = static_cast<std::int16_t>(numbers[j].number(0));
+    }
+
+    load.shrub_relight_class[id] = static_cast<int>(load.out.shrub_relight_classes.size());
+    load.out.shrub_relight_classes.push_back(normals);
+}
+
+// Reads tie class `id`'s relighting data `r`, for Going Commando's ties the game moves.
+void read_tie_relight(LevelLoad& load, int id, const json::Value& r) {
+    TieRelightClass relight;
+
+    // The normal of each light slot.
+    for (const json::Value& n : r["slot_normals"].items()) {
+        relight.normals.push_back(static_cast<std::uint16_t>(n.number(0)));
+    }
+
+    // The light slot of each vertex.
+    for (const json::Value& n : r["vertex_slots"].items()) {
+        relight.vertices.push_back(static_cast<std::uint16_t>(n.number(0)));
+    }
+
+    // The class's flat colour, when it has one.
+    if (r["flat_colour"].is_number()) {
+        relight.flat = static_cast<std::uint32_t>(r["flat_colour"].number(0));
+    }
+
+    // The position of each light slot.
+    for (const json::Value& n : r["slot_positions"].items()) {
+        relight.positions.push_back(static_cast<std::int16_t>(n.number(0)));
+    }
+
+    relight.scale = static_cast<float>(r["scale"].number(1.0));
+    load.tie_relight_class[id] = static_cast<int>(load.out.tie_relight_classes.size());
+    load.out.tie_relight_classes.push_back(std::move(relight));
+}
+
+// Reads class `key` of the manifest into `table`, one of the class tables of `load`: its
+// billboard and relighting data, and its model, or the stand-in box when it has no mesh. False,
+// with the error set, when a mesh cannot be read.
+bool read_class(
+    LevelLoad& load,
+    std::map<int, ClassModel>* table,
+    const std::string& key,
+    const json::Value& cls
+) {
+    const int id = std::atoi(key.c_str());
+    const auto scale = static_cast<float>(cls["scale"].number(1.0));
+
+    // A shrub class records its billboard's fade distance and loads the billboard's mesh.
+    if (table == &load.shrubs && !read_shrub_billboard(load, id, cls)) {
+        return false;
+    }
+
+    // A shrub class's 24 relighting normals, four numbers each (format 17).
+    if (table == &load.shrubs && cls["relight"]["normals"].items().size() == 96) {
+        read_shrub_relight(load, id, cls["relight"]["normals"].items());
+    }
+
+    // A tie class's relighting data, for Going Commando's ties the game moves.
+    if (table == &load.ties && cls["relight"].is_object()) {
+        read_tie_relight(load, id, cls["relight"]);
+    }
+
+    // A class with a mesh loads it; one without is drawn as the stand-in box.
+    if (cls["mesh"].is_string()) {
+        auto model = model_at(load, cls["mesh"]);
+
+        // A class mesh that cannot be read fails the load.
+        if (!model) {
+            return false;
+        }
+
+        (*table)[id] = {*model, scale, false};
+    } else {
+        // Every class without a mesh shares one box model, added the first time.
+        // The first class without a mesh adds the box.
+        if (!load.box) {
+            load.box = add_box_model(load.out);
+        }
+
+        (*table)[id] = {*load.box, 1.0f, true};
+    }
+
+    return true;
+}
+
+// Loads every tie, shrub and moby class the manifest lists. False, with the error set, when a mesh
+// cannot be read.
+bool read_classes(LevelLoad& load) {
+    const json::Value& classes = load.manifest["classes"];
+
+    // Each family of classes.
+    for (const auto& [family, table] : class_families(load)) {
         // Each class of the family, by its class number.
         for (const auto& [key, cls] : classes[family].members()) {
-            const int id = std::atoi(key.c_str());
-            const auto scale = static_cast<float>(cls["scale"].number(1.0));
-
-            // A shrub class records its billboard's fade distance and loads the billboard's mesh.
-            if (table == &shrubs) {
-                fades_known = fades_known && cls["billboard_fade"].is_number();
-                billboard_fades[id] = static_cast<int>(cls["billboard_fade"].number(-1));
-
-                // A shrub class with a billboard sprite has its own mesh for it.
-                if (cls["billboard"]["mesh"].is_string()) {
-                    auto model = model_at(cls["billboard"]["mesh"]);
-
-                    // A billboard mesh that cannot be read fails the load.
-                    if (!model) {
-                        return false;
-                    }
-
-                    billboard_models[id] = *model;
-                }
-            }
-
-            // A shrub class's 24 relighting normals, four numbers each (format 17).
-            if (table == &shrubs && cls["relight"]["normals"].items().size() == 96) {
-                std::array<std::array<std::int16_t, 4>, 24> normals{};
-                const auto& n = cls["relight"]["normals"].items();
-
-                // Unpack the 96 numbers into 24 normals.
-                for (std::size_t j = 0; j < 96; ++j) {
-                    normals[j / 4][j % 4] = static_cast<std::int16_t>(n[j].number(0));
-                }
-
-                shrub_relight_class[id] = static_cast<int>(out.shrub_relight_classes.size());
-                out.shrub_relight_classes.push_back(normals);
-            }
-
-            // A tie class's relighting data, for Going Commando's ties the game moves.
-            if (table == &ties && cls["relight"].is_object()) {
-                const json::Value& r = cls["relight"];
-                TieRelightClass relight;
-
-                // The normal of each light slot.
-                for (const json::Value& n : r["slot_normals"].items()) {
-                    relight.normals.push_back(static_cast<std::uint16_t>(n.number(0)));
-                }
-
-                // The light slot of each vertex.
-                for (const json::Value& n : r["vertex_slots"].items()) {
-                    relight.vertices.push_back(static_cast<std::uint16_t>(n.number(0)));
-                }
-
-                // The class's flat colour, when it has one.
-                if (r["flat_colour"].is_number()) {
-                    relight.flat = static_cast<std::uint32_t>(r["flat_colour"].number(0));
-                }
-
-                // The position of each light slot.
-                for (const json::Value& n : r["slot_positions"].items()) {
-                    relight.positions.push_back(static_cast<std::int16_t>(n.number(0)));
-                }
-
-                relight.scale = static_cast<float>(r["scale"].number(1.0));
-                tie_relight_class[id] = static_cast<int>(out.tie_relight_classes.size());
-                out.tie_relight_classes.push_back(std::move(relight));
-            }
-
-            // A class with a mesh loads it; one without is drawn as the stand-in box.
-            if (cls["mesh"].is_string()) {
-                auto model = model_at(cls["mesh"]);
-
-                // A class mesh that cannot be read fails the load.
-                if (!model) {
-                    return false;
-                }
-
-                (*table)[id] = {*model, scale, false};
-            } else {
-                // Every class without a mesh shares one box model, added the first time.
-                // The first class without a mesh adds the box.
-                if (!box) {
-                    box = add_box_model(out);
-                }
-
-                (*table)[id] = {*box, 1.0f, true};
+            // A class that cannot be read fails the load.
+            if (!read_class(load, table, key, cls)) {
+                return false;
             }
         }
     }
 
-    // A mod's classes.json (its assets' level_NN, MODS.md section 3) adds classes, or replaces the
-    // level's of the same id, in the manifest's "classes" form; its meshes are read from the mod's
-    // folder by the same path. The last mod in the list first, so the first wins.
-    for (auto root = out.mod_roots.rbegin(); root != out.mod_roots.rend(); ++root) {
+    return true;
+}
+
+// Reads the classes of a mod's classes.json `added`, read from `file`, into the class tables. False,
+// with the error set, when a class has no mesh or its mesh cannot be read.
+bool read_mod_class_file(LevelLoad& load, const fs::path& file, const json::Value& added) {
+    // The mod's ties, shrubs and mobys, as in the manifest.
+    for (const auto& [family, table] : class_families(load)) {
+        // Each class of the family, by its class number.
+        for (const auto& [key, cls] : added[family].members()) {
+            // A mod's class has to have a mesh.
+            if (!cls["mesh"].is_string()) {
+                load.error = std::format("{}: {} class {} has no mesh", file.string(), family, key);
+                return false;
+            }
+
+            auto model = model_at(load, cls["mesh"]);
+
+            // A mod's class mesh that cannot be read fails the load.
+            if (!model) {
+                return false;
+            }
+
+            (*table)[std::atoi(key.c_str())] =
+                {*model, static_cast<float>(cls["scale"].number(1.0)), false};
+
+            // A shrub class records its billboard's fade distance.
+            if (table == &load.shrubs) {
+                load.billboard_fades[std::atoi(key.c_str())] =
+                    static_cast<int>(cls["billboard_fade"].number(-1));
+                load.fades_known = load.fades_known && cls["billboard_fade"].is_number();
+            }
+        }
+    }
+
+    return true;
+}
+
+// Reads each mod's classes.json (its assets' level_NN, MODS.md section 3): it adds classes, or
+// replaces the level's of the same id, in the manifest's "classes" form; its meshes are read from
+// the mod's folder by the same path. The last mod in the list first, so the first wins. False,
+// with the error set, when a file or a class cannot be read.
+bool read_mod_classes(LevelLoad& load) {
+    // Each mod, the last first.
+    for (auto root = load.out.mod_roots.rbegin(); root != load.out.mod_roots.rend(); ++root) {
         std::error_code ignored;
         const fs::path file = *root / "classes.json";
 
@@ -2085,596 +2476,769 @@ bool load_level(
         json::Value added;
 
         // A mod's classes.json that does not parse fails the load.
-        if (!json::parse_file(file.string(), added, error)) {
-            error = std::format("{}: {}", file.string(), error);
+        if (!json::parse_file(file.string(), added, load.error)) {
+            load.error = std::format("{}: {}", file.string(), load.error);
             return false;
         }
 
-        // The mod's ties, shrubs and mobys, as in the manifest.
-        for (const auto& [family, table] : families) {
-            // Each class of the family, by its class number.
-            for (const auto& [key, cls] : added[family].members()) {
-                // A mod's class has to have a mesh.
-                if (!cls["mesh"].is_string()) {
-                    error = std::format("{}: {} class {} has no mesh", file.string(), family, key);
-                    return false;
-                }
-
-                auto model = model_at(cls["mesh"]);
-
-                // A mod's class mesh that cannot be read fails the load.
-                if (!model) {
-                    return false;
-                }
-
-                (*table)[std::atoi(key.c_str())] =
-                    {*model, static_cast<float>(cls["scale"].number(1.0)), false};
-
-                // A shrub class records its billboard's fade distance.
-                if (table == &shrubs) {
-                    billboard_fades[std::atoi(key.c_str())] =
-                        static_cast<int>(cls["billboard_fade"].number(-1));
-                    fades_known = fades_known && cls["billboard_fade"].is_number();
-                }
-            }
+        // A class that cannot be read fails the load.
+        if (!read_mod_class_file(load, file, added)) {
+            return false;
         }
     }
 
-    // Moby classes the level imports from other levels (the editor's classes.tsv beside the
-    // edited placements, "class<TAB>level" lines; rac1/host/foreign_class.c runs them): each
-    // class's model as its own level's manifest has it.
-    if (!out.overrides.empty()) {
-        std::ifstream imported(out.overrides / "classes.tsv");
-        std::string line;
+    return true;
+}
 
-        // One line per imported class.
-        while (std::getline(imported, line)) {
-            int id = -1;
-            int from = -1;
+// Imports moby class `id` from level `from`, as that level's manifest has it; a class that cannot
+// be read is logged and left out.
+void import_class(LevelLoad& load, int id, int from) {
+    const fs::path other = load.dir.parent_path() / std::format("level_{:02}", from);
 
-            // Skip comments, malformed lines and classes the level already has.
-            if (line.empty() || line[0] == '#'
-                || std::sscanf(line.c_str(), "%d\t%d", &id, &from) != 2 || id < 0 || from < 0
-                || mobys.contains(id)) {
-                continue;
-            }
+    // A class from this same level is not imported.
+    if (other.filename() == load.dir.filename()) {
+        return;  // its own level's: the runtime leaves it out too (foreign_class.c)
+    }
 
-            const fs::path other = dir.parent_path() / std::format("level_{:02}", from);
+    json::Value other_manifest;
+    std::string other_error;
 
-            // A class from this same level is not imported.
-            if (other.filename() == dir.filename()) {
-                continue;  // its own level's: the runtime leaves it out too (foreign_class.c)
-            }
+    // A level whose manifest cannot be read is logged and skipped.
+    if (!json::parse_file((other / "manifest.json").string(), other_manifest, other_error)) {
+        log::warn("imported moby class {}: {}", id, other_error);
+        return;
+    }
 
-            json::Value other_manifest;
-            std::string other_error;
+    const json::Value& cls = other_manifest["classes"]["moby"][std::to_string(id)];
 
-            // A level whose manifest cannot be read is logged and skipped.
-            if (!json::parse_file(
-                    (other / "manifest.json").string(), other_manifest, other_error
-                )) {
-                log::warn("imported moby class {}: {}", id, other_error);
-                continue;
-            }
+    // A class the other level has no mesh for adds no model.
+    if (!cls["mesh"].is_string()) {
+        // A class with no data (a controller or trigger) has no model, and says so by its empty
+        // blob; any other is worth a warning.
+        std::error_code e;
+        const auto blob = load.out.overrides / "classes" / std::format("{}.bin", id);
 
-            const json::Value& cls = other_manifest["classes"]["moby"][std::to_string(id)];
-
-            // A class the other level has no mesh for adds no model.
-            if (!cls["mesh"].is_string()) {
-                // A class with no data (a controller or trigger) has no model, and says so by its
-                // empty blob; any other is worth a warning.
-                std::error_code e;
-                const auto blob = out.overrides / "classes" / std::format("{}.bin", id);
-
-                // A class whose blob is not empty should have had a model.
-                if (fs::file_size(blob, e) != 0 || e) {
-                    log::warn("imported moby class {}: level {} has no model of it", id, from);
-                }
-
-                continue;
-            }
-
-            std::string model_error;
-            auto model = load_model(other / cls["mesh"].string(), out, model_error);
-
-            // A mesh that cannot be read is logged and skipped.
-            if (!model) {
-                log::warn("imported moby class {}: {}", id, model_error);
-                continue;
-            }
-
-            mobys[id] = {*model, static_cast<float>(cls["scale"].number(1.0)), false};
+        // A class whose blob is not empty should have had a model.
+        if (fs::file_size(blob, e) != 0 || e) {
+            log::warn("imported moby class {}: level {} has no model of it", id, from);
         }
+
+        return;
     }
 
-    // Every moby class's model and whether it is the box, for live mobys.
-    for (const auto& [id, cls] : mobys) {
-        out.moby_classes[id] = {cls.model, cls.box};
+    std::string model_error;
+    auto model = load_model(other / cls["mesh"].string(), load.out, model_error);
+
+    // A mesh that cannot be read is logged and skipped.
+    if (!model) {
+        log::warn("imported moby class {}: {}", id, model_error);
+        return;
     }
 
-    json::Value emission_edits;
-    const auto emission_file = override_of(dir / "probe-emission.json", out, nullptr);
+    load.mobys[id] = {*model, static_cast<float>(cls["scale"].number(1.0)), false};
+}
+
+// Imports the moby classes the level takes from other levels (the editor's classes.tsv beside the
+// edited placements, "class<TAB>level" lines; rac1/host/foreign_class.c runs them): each class's
+// model as its own level's manifest has it.
+void import_classes(LevelLoad& load) {
+    // Only a mod's folder has the file.
+    if (load.out.overrides.empty()) {
+        return;
+    }
+
+    std::ifstream imported(load.out.overrides / "classes.tsv");
+    std::string line;
+
+    // One line per imported class.
+    while (std::getline(imported, line)) {
+        int id = -1;
+        int from = -1;
+
+        // Skip comments, malformed lines and classes the level already has.
+        if (line.empty() || line[0] == '#' || std::sscanf(line.c_str(), "%d\t%d", &id, &from) != 2
+            || id < 0 || from < 0 || load.mobys.contains(id)) {
+            continue;
+        }
+
+        import_class(load, id, from);
+    }
+}
+
+// Whether `item` is the number of a moby class the level has loaded.
+bool loaded_class(const LevelLoad& load, const json::Value& item) {
+    const double number = item.number(-1);
+
+    return item.is_number() && std::isfinite(number) && number >= 0
+           && number <= std::numeric_limits<int>::max() && std::floor(number) == number
+           && load.mobys.contains(static_cast<int>(number));
+}
+
+// Reads probe-emission.json, which is optional, and the moby classes it opts into the bake as
+// static scenery. False, with the error set, when it does not parse or names a class the level
+// does not have.
+bool read_emission_edits(LevelLoad& load) {
+    const auto emission_file = override_of(load.dir / "probe-emission.json", load.out, nullptr);
 
     // probe-emission.json is optional; one that does not parse fails the load.
     if (fs::exists(emission_file)
-        && !json::parse_file(emission_file.string(), emission_edits, error)) {
+        && !json::parse_file(emission_file.string(), load.emission_edits, load.error)) {
         return false;
     }
 
-    std::vector<int> emission_statics;
-    const auto& static_classes = emission_edits["static_mobys"];
+    const auto& static_classes = load.emission_edits["static_mobys"];
 
     // Source profiles may opt reviewed scenery into the bake, but cannot invent missing classes.
     if (!static_classes.is_null() && !static_classes.is_array()) {
-        error = "static_mobys must be an array of loaded class IDs";
+        load.error = "static_mobys must be an array of loaded class IDs";
         return false;
     }
 
     // Only reviewed classes present in this export can opt their scenery into transport.
     for (const auto& item : static_classes.items()) {
-        const double number = item.number(-1);
-
         // Reject malformed IDs before converting to the instance class type.
-        if (!item.is_number() || !std::isfinite(number) || number < 0
-            || number > std::numeric_limits<int>::max() || std::floor(number) != number
-            || !mobys.contains(static_cast<int>(number))) {
-            error = "invalid loaded class ID in static_mobys";
+        if (!loaded_class(load, item)) {
+            load.error = "invalid loaded class ID in static_mobys";
             return false;
         }
 
-        emission_statics.push_back(static_cast<int>(number));
+        load.emission_statics.push_back(static_cast<int>(item.number(-1)));
     }
 
-    const std::string placements_file =
-        manifest["placements"].is_string() ? manifest["placements"].string() : "placements.json";
-    json::Value placements;
+    return true;
+}
+
+// Reads the level's placements and a mod's placements file, whose lists stand for the level's
+// own. False, with the error set, when either does not parse.
+bool read_placements(LevelLoad& load) {
+    const json::Value& name = load.manifest["placements"];
+
+    load.placements_file = name.is_string() ? name.string() : "placements.json";
 
     // A level without readable placements fails to load.
-    if (!json::parse_file((dir / placements_file).string(), placements, error)) {
+    if (!json::parse_file(
+            (load.dir / load.placements_file).string(), load.placements, load.error
+        )) {
         return false;
     }
-
-    // A mod's placements: the lists it has stand for the level's own.
-    json::Value edits;
 
     // A mod's placements file that does not parse fails the load.
-    if (!edited.empty() && fs::exists(edited) && !json::parse_file(edited.string(), edits, error)) {
+    return load.edited.empty() || !fs::exists(load.edited)
+           || json::parse_file(load.edited.string(), load.edits, load.error);
+}
+
+// Whether `path` steps out of its folder: one of its parts is "..".
+bool steps_out(const fs::path& path) {
+    return std::any_of(path.begin(), path.end(), [](const fs::path& part) { return part == ".."; });
+}
+
+// The file animated object `object` names as its model, inside the mod folder `mod_root`. Empty,
+// with the error set, when the path is not relative, the file is missing, or it lies outside the
+// mod folder once links are followed.
+std::optional<fs::path> animated_model_path(
+    LevelLoad& load, const json::Value& object, const fs::path& mod_root
+) {
+    const std::string& model_uri = object["model"].string();
+    const fs::path relative(model_uri);
+
+    // A model path has to be relative and stay inside the mod folder.
+    if (model_uri.empty() || relative.is_absolute() || relative.has_root_name()
+        || steps_out(relative)) {
+        load.error = "animated object model must be a relative path inside the mod folder";
+        return std::nullopt;
+    }
+
+    std::error_code file_error;
+    fs::path model_path = fs::canonical(mod_root / relative, file_error);
+
+    // The model has to be a file that exists.
+    if (file_error || !fs::is_regular_file(model_path, file_error)) {
+        load.error = std::format("animated object model {} is missing", model_uri);
+        return std::nullopt;
+    }
+
+    const fs::path contained = model_path.lexically_relative(mod_root);
+
+    // After links are followed, the model still has to lie inside the mod folder.
+    if (contained.empty() || contained.is_absolute() || steps_out(contained)) {
+        load.error = "animated object model resolves outside the mod folder";
+        return std::nullopt;
+    }
+
+    return model_path;
+}
+
+// The model of animated object `object`, inside the mod folder `mod_root`; objects that name the
+// same file share one model, through `cache`. Empty, with the error set, when it cannot be read.
+std::optional<std::uint32_t> animated_model(
+    LevelLoad& load,
+    const json::Value& object,
+    const fs::path& mod_root,
+    std::map<std::string, std::uint32_t>& cache
+) {
+    const auto model_path = animated_model_path(load, object, mod_root);
+
+    // A model path that is not allowed fails the load.
+    if (!model_path) {
+        return std::nullopt;
+    }
+
+    const std::string cache_key = model_path->string();
+
+    // Objects that name the same file share one model.
+    if (const auto found = cache.find(cache_key); found != cache.end()) {
+        return found->second;
+    }
+
+    // A model not loaded yet is loaded and cached.
+    const auto loaded = load_model(*model_path, load.out, load.error);
+
+    // A model that cannot be read fails the load.
+    if (loaded) {
+        cache.emplace(cache_key, *loaded);
+    }
+
+    return loaded;
+}
+
+// Reads animated object `object`'s placement, 16 numbers each finite and within a million, into
+// `matrix`. False, with the error set, when it is not.
+bool read_animated_matrix(LevelLoad& load, const json::Value& object, Mat4& matrix) {
+    const json::Value& numbers = object["matrix"];
+
+    // The placement is 16 numbers.
+    if (!numbers.is_array() || numbers.items().size() != 16) {
+        load.error = "animated object matrix must contain 16 numbers";
         return false;
     }
 
-    // Creator-authored spinning scenery lives in the mod folder. The retail manifests and
-    // placements do not know about this optional, mod-only stream.
-    if (!out.overrides.empty()) {
-        const fs::path animation_file = out.overrides / "animated.json";
-        std::error_code file_error;
+    // Each matrix number has to be finite and within a million.
+    for (std::size_t i = 0; i < matrix.size(); ++i) {
+        const json::Value& value = numbers[i];
+        const double number = value.number(std::numeric_limits<double>::quiet_NaN());
 
-        // animated.json is optional.
-        if (fs::is_regular_file(animation_file, file_error)) {
-            json::Value animation;
+        // A value that is not a sane number fails the load.
+        if (!value.is_number() || !std::isfinite(number) || std::abs(number) > 1.0e6) {
+            load.error = "animated object matrix contains an invalid value";
+            return false;
+        }
 
-            // An animated.json that does not parse fails the load.
-            if (!json::parse_file(animation_file.string(), animation, error)) {
-                return false;
-            }
+        matrix[i] = static_cast<float>(number);
+    }
 
-            // Only format 1 with an objects array is read.
-            if (animation["format"].number(-1) != 1 || !animation["objects"].is_array()) {
-                error = "animated.json must use format 1 and contain an objects array";
-                return false;
-            }
+    return true;
+}
 
-            // The animated layer's instance count has to fit the renderer's int.
-            if (animation["objects"].items().size()
-                > static_cast<std::size_t>(std::numeric_limits<int>::max())) {
-                error = "animated.json exceeds the renderer's signed instance-count limit";
-                return false;
-            }
+// Reads animated object `object`'s spin axis, three finite numbers of real length, made a unit
+// vector, into `axis`. False, with the error set, when it is not, or the object has no spin speed.
+bool read_spin_axis(LevelLoad& load, const json::Value& object, Vec3& axis) {
+    const json::Value& numbers = object["spin_axis"];
 
-            std::map<std::string, std::uint32_t> model_cache;
-            const fs::path mod_root = fs::canonical(out.overrides, file_error);
+    // The spin needs an axis of three numbers and a speed.
+    if (!numbers.is_array() || numbers.items().size() != 3 || !object["spin_speed"].is_number()) {
+        load.error = "animated object needs a three-number spin_axis and spin_speed";
+        return false;
+    }
 
-            // The mod folder has to resolve, so the models can be checked to lie inside it.
-            if (file_error) {
-                error = "cannot resolve the mod folder for animated.json";
-                return false;
-            }
+    // Each axis component has to be a finite number.
+    for (std::size_t i = 0; i < axis.size(); ++i) {
+        axis[i] = static_cast<float>(numbers[i].number(std::numeric_limits<double>::quiet_NaN()));
 
-            // Each object is one animated instance and its spin.
-            for (const json::Value& object : animation["objects"].items()) {
-                // An entry that is not an object fails the load.
-                if (!object.is_object()) {
-                    error = "animated.json objects must be objects";
-                    return false;
-                }
-
-                const std::string& model_uri = object["model"].string();
-                const fs::path relative(model_uri);
-
-                // A model path has to be relative and stay inside the mod folder.
-                if (model_uri.empty() || relative.is_absolute() || relative.has_root_name()
-                    || std::any_of(relative.begin(), relative.end(), [](const fs::path& part) {
-                           return part == "..";
-                       })) {
-                    error = "animated object model must be a relative path inside the mod folder";
-                    return false;
-                }
-
-                const fs::path model_path = fs::canonical(mod_root / relative, file_error);
-
-                // The model has to be a file that exists.
-                if (file_error || !fs::is_regular_file(model_path, file_error)) {
-                    error = std::format("animated object model {} is missing", model_uri);
-                    return false;
-                }
-
-                const fs::path contained = model_path.lexically_relative(mod_root);
-
-                // After links are followed, the model still has to lie inside the mod folder.
-                if (contained.empty() || contained.is_absolute()
-                    || std::any_of(contained.begin(), contained.end(), [](const fs::path& part) {
-                           return part == "..";
-                       })) {
-                    error = "animated object model resolves outside the mod folder";
-                    return false;
-                }
-
-                std::uint32_t model_index = 0;
-                const std::string cache_key = model_path.string();
-
-                // Objects that name the same file share one model.
-                if (const auto found = model_cache.find(cache_key); found != model_cache.end()) {
-                    model_index = found->second;
-                } else {
-                    // A model not loaded yet is loaded and cached.
-                    const auto loaded = load_model(model_path, out, error);
-
-                    // A model that cannot be read fails the load.
-                    if (!loaded) {
-                        return false;
-                    }
-
-                    model_index = *loaded;
-                    model_cache.emplace(cache_key, model_index);
-                }
-
-                const json::Value& matrix = object["matrix"];
-
-                // The placement is 16 numbers.
-                if (!matrix.is_array() || matrix.items().size() != 16) {
-                    error = "animated object matrix must contain 16 numbers";
-                    return false;
-                }
-
-                Instance instance;
-
-                instance.model = model_index;
-
-                // Each matrix number has to be finite and within a million.
-                for (std::size_t i = 0; i < instance.matrix.size(); ++i) {
-                    const json::Value& value = matrix[i];
-                    const double number = value.number(std::numeric_limits<double>::quiet_NaN());
-
-                    // A value that is not a sane number fails the load.
-                    if (!value.is_number() || !std::isfinite(number) || std::abs(number) > 1.0e6) {
-                        error = "animated object matrix contains an invalid value";
-                        return false;
-                    }
-
-                    instance.matrix[i] = static_cast<float>(number);
-                }
-
-                const json::Value& axis = object["spin_axis"];
-
-                // The spin needs an axis of three numbers and a speed.
-                if (!axis.is_array() || axis.items().size() != 3
-                    || !object["spin_speed"].is_number()) {
-                    error = "animated object needs a three-number spin_axis and spin_speed";
-                    return false;
-                }
-
-                Vec3 spin_axis{};
-
-                // Each axis component has to be a finite number.
-                for (std::size_t i = 0; i < spin_axis.size(); ++i) {
-                    spin_axis[i] = static_cast<float>(
-                        axis[i].number(std::numeric_limits<double>::quiet_NaN())
-                    );
-
-                    // A component that is not a finite number fails the load.
-                    if (!std::isfinite(spin_axis[i])) {
-                        error = "animated object spin_axis contains an invalid value";
-                        return false;
-                    }
-                }
-
-                const float axis_length = renderer::dot(spin_axis, spin_axis);
-
-                // An axis of about zero length has no direction.
-                if (!std::isfinite(axis_length) || axis_length < 1.0e-8f) {
-                    error = "animated object spin_axis must have non-zero length";
-                    return false;
-                }
-
-                spin_axis = renderer::normalize(spin_axis);
-                Vec3 move_axis{};
-                const json::Value& move_axis_json = object["move_axis"];
-
-                // move_axis is optional; when given it is three numbers.
-                if (!move_axis_json.is_null()
-                    && (!move_axis_json.is_array() || move_axis_json.items().size() != 3)) {
-                    error = "animated object move_axis must contain three numbers";
-                    return false;
-                }
-
-                // Each move axis component has to be a finite number; no move axis is zero.
-                for (std::size_t i = 0; i < move_axis.size(); ++i) {
-                    move_axis[i] =
-                        move_axis_json.is_array()
-                            ? static_cast<float>(
-                                  move_axis_json[i].number(std::numeric_limits<double>::quiet_NaN())
-                              )
-                            : 0.0f;
-
-                    // A component that is not a finite number fails the load.
-                    if (!std::isfinite(move_axis[i])) {
-                        error = "animated object move_axis contains an invalid value";
-                        return false;
-                    }
-                }
-
-                const float move_axis_length = renderer::dot(move_axis, move_axis);
-
-                // The move axis's length has to be finite.
-                if (!std::isfinite(move_axis_length)) {
-                    error = "animated object move_axis contains an invalid value";
-                    return false;
-                }
-
-                const double move_distance = object["move_distance"].number(0.0);
-                const double move_speed = object["move_speed"].number(1.0);
-                const double move_phase = object["move_phase"].number(0.0);
-
-                // The move's distance, speed and phase have to be in range, and a distance needs an
-                // axis.
-                if (!std::isfinite(move_distance) || std::abs(move_distance) > 1000000.0
-                    || !std::isfinite(move_speed) || std::abs(move_speed) > 100.0
-                    || !std::isfinite(move_phase) || std::abs(move_phase) > 1000000.0
-                    || (move_axis_length < 1.0e-8f && move_distance != 0.0)) {
-                    error = "animated object movement values are outside their supported range";
-                    return false;
-                }
-
-                // A move axis of real length is made a unit vector.
-                if (move_axis_length >= 1.0e-8f) {
-                    move_axis = renderer::normalize(move_axis);
-                }
-
-                const double speed = object["spin_speed"].number();
-                const double phase = object["phase"].number(0.0);
-
-                // The spin's speed and phase have to be in range.
-                if (!std::isfinite(speed) || std::abs(speed) > 100.0 || !std::isfinite(phase)
-                    || std::abs(phase) > 1000000.0) {
-                    error = "animated object spin_speed or phase is outside its supported range";
-                    return false;
-                }
-
-                auto& instances = out.instances[static_cast<std::size_t>(Layer::Animated)];
-
-                out.spins.push_back(
-                    {instances.size(),
-                     spin_axis,
-                     static_cast<float>(speed),
-                     static_cast<float>(phase),
-                     move_axis,
-                     static_cast<float>(move_distance),
-                     static_cast<float>(move_speed),
-                     static_cast<float>(move_phase)}
-                );
-                instances.push_back(instance);
-            }
+        // A component that is not a finite number fails the load.
+        if (!std::isfinite(axis[i])) {
+            load.error = "animated object spin_axis contains an invalid value";
+            return false;
         }
     }
 
-    const std::tuple<const char*, Layer, std::map<int, ClassModel>*> groups[] =
-        {{"ties", Layer::Ties, &ties},
-         {"shrubs", Layer::Shrubs, &shrubs},
-         {"mobys", Layer::Mobys, &mobys}};
+    const float axis_length = renderer::dot(axis, axis);
 
-    // Place the instances of each family, from the mod's list when it has one.
-    for (const auto& [key, layer, table] : groups) {
-        const json::Value& list = edits[key].is_array() ? edits[key] : placements[key];
+    // An axis of about zero length has no direction.
+    if (!std::isfinite(axis_length) || axis_length < 1.0e-8f) {
+        load.error = "animated object spin_axis must have non-zero length";
+        return false;
+    }
+
+    axis = renderer::normalize(axis);
+
+    return true;
+}
+
+// Reads animated object `object`'s move axis, which is optional (zero without one), into `axis`.
+// False, with the error set, when it is not three finite numbers.
+bool read_move_axis(LevelLoad& load, const json::Value& object, Vec3& axis) {
+    const json::Value& move_axis_json = object["move_axis"];
+
+    // move_axis is optional; when given it is three numbers.
+    if (!move_axis_json.is_null()
+        && (!move_axis_json.is_array() || move_axis_json.items().size() != 3)) {
+        load.error = "animated object move_axis must contain three numbers";
+        return false;
+    }
+
+    // Each move axis component has to be a finite number; no move axis is zero.
+    for (std::size_t i = 0; i < axis.size(); ++i) {
+        axis[i] = move_axis_json.is_array()
+                      ? static_cast<float>(
+                            move_axis_json[i].number(std::numeric_limits<double>::quiet_NaN())
+                        )
+                      : 0.0f;
+
+        // A component that is not a finite number fails the load.
+        if (!std::isfinite(axis[i])) {
+            load.error = "animated object move_axis contains an invalid value";
+            return false;
+        }
+    }
+
+    return true;
+}
+
+// Reads animated object `object`'s move (its axis, distance, speed and phase) into `spin`. False,
+// with the error set, when a value is not valid or out of range, or a distance has no axis.
+bool read_spin_move(LevelLoad& load, const json::Value& object, SpinAnimation& spin) {
+    Vec3 move_axis{};
+
+    // A move axis that is not valid fails the load.
+    if (!read_move_axis(load, object, move_axis)) {
+        return false;
+    }
+
+    const float move_axis_length = renderer::dot(move_axis, move_axis);
+
+    // The move axis's length has to be finite.
+    if (!std::isfinite(move_axis_length)) {
+        load.error = "animated object move_axis contains an invalid value";
+        return false;
+    }
+
+    const double move_distance = object["move_distance"].number(0.0);
+    const double move_speed = object["move_speed"].number(1.0);
+    const double move_phase = object["move_phase"].number(0.0);
+
+    // The move's distance, speed and phase have to be in range, and a distance needs an axis.
+    if (!std::isfinite(move_distance) || std::abs(move_distance) > 1000000.0
+        || !std::isfinite(move_speed) || std::abs(move_speed) > 100.0 || !std::isfinite(move_phase)
+        || std::abs(move_phase) > 1000000.0
+        || (move_axis_length < 1.0e-8f && move_distance != 0.0)) {
+        load.error = "animated object movement values are outside their supported range";
+        return false;
+    }
+
+    // A move axis of real length is made a unit vector.
+    if (move_axis_length >= 1.0e-8f) {
+        move_axis = renderer::normalize(move_axis);
+    }
+
+    spin.move_axis = move_axis;
+    spin.move_distance = static_cast<float>(move_distance);
+    spin.move_radians_per_second = static_cast<float>(move_speed);
+    spin.move_phase = static_cast<float>(move_phase);
+
+    return true;
+}
+
+// Reads animated object `object`'s spin speed and phase into `spin`. False, with the error set,
+// when either is out of range.
+bool read_spin_speed(LevelLoad& load, const json::Value& object, SpinAnimation& spin) {
+    const double speed = object["spin_speed"].number();
+    const double phase = object["phase"].number(0.0);
+
+    // The spin's speed and phase have to be in range.
+    if (!std::isfinite(speed) || std::abs(speed) > 100.0 || !std::isfinite(phase)
+        || std::abs(phase) > 1000000.0) {
+        load.error = "animated object spin_speed or phase is outside its supported range";
+        return false;
+    }
+
+    spin.radians_per_second = static_cast<float>(speed);
+    spin.phase = static_cast<float>(phase);
+
+    return true;
+}
+
+// Adds animated object `object` as one instance of the animated layer and its spin; its model
+// lies inside the mod folder `mod_root`, shared through `cache`. False, with the error set, when
+// any of it is not valid.
+bool read_animated_object(
+    LevelLoad& load,
+    const json::Value& object,
+    const fs::path& mod_root,
+    std::map<std::string, std::uint32_t>& cache
+) {
+    // An entry that is not an object fails the load.
+    if (!object.is_object()) {
+        load.error = "animated.json objects must be objects";
+        return false;
+    }
+
+    const auto model = animated_model(load, object, mod_root, cache);
+
+    // A model that cannot be read fails the load.
+    if (!model) {
+        return false;
+    }
+
+    Instance instance;
+    SpinAnimation spin;
+
+    instance.model = *model;
+
+    // The placement, the spin's axis, its move, then its speed: the first that is not valid fails
+    // the load.
+    if (!read_animated_matrix(load, object, instance.matrix)
+        || !read_spin_axis(load, object, spin.axis) || !read_spin_move(load, object, spin)
+        || !read_spin_speed(load, object, spin)) {
+        return false;
+    }
+
+    auto& instances = load.out.instances[static_cast<std::size_t>(Layer::Animated)];
+
+    spin.instance = instances.size();
+    load.out.spins.push_back(spin);
+    instances.push_back(instance);
+
+    return true;
+}
+
+// Reads the mod's animated.json: creator-authored spinning scenery lives in the mod folder; the
+// retail manifests and placements do not know about this optional, mod-only stream. False, with
+// the error set, when the file or one of its objects is not valid.
+bool read_animated(LevelLoad& load) {
+    const fs::path animation_file = load.out.overrides / "animated.json";
+    std::error_code file_error;
+
+    // Without a mod folder, or without animated.json in it, there is nothing to read.
+    if (load.out.overrides.empty() || !fs::is_regular_file(animation_file, file_error)) {
+        return true;
+    }
+
+    json::Value animation;
+
+    // An animated.json that does not parse fails the load.
+    if (!json::parse_file(animation_file.string(), animation, load.error)) {
+        return false;
+    }
+
+    // Only format 1 with an objects array is read.
+    if (animation["format"].number(-1) != 1 || !animation["objects"].is_array()) {
+        load.error = "animated.json must use format 1 and contain an objects array";
+        return false;
+    }
+
+    // The animated layer's instance count has to fit the renderer's int.
+    if (animation["objects"].items().size()
+        > static_cast<std::size_t>(std::numeric_limits<int>::max())) {
+        load.error = "animated.json exceeds the renderer's signed instance-count limit";
+        return false;
+    }
+
+    std::map<std::string, std::uint32_t> model_cache;
+    const fs::path mod_root = fs::canonical(load.out.overrides, file_error);
+
+    // The mod folder has to resolve, so the models can be checked to lie inside it.
+    if (file_error) {
+        load.error = "cannot resolve the mod folder for animated.json";
+        return false;
+    }
+
+    // Each object is one animated instance and its spin.
+    for (const json::Value& object : animation["objects"].items()) {
+        // An object that is not valid fails the load.
+        if (!read_animated_object(load, object, mod_root, model_cache)) {
+            return false;
+        }
+    }
+
+    return true;
+}
+
+// One family of placements: its key in the placements files, its layer, its classes, and whether
+// its list is the mod's.
+struct PlacedFamily {
+    const char* key;
+    Layer layer;
+    const std::map<int, ClassModel>& table;
+    bool from_mod;
+};
+
+// The visibility word from pvs.json of placement `p` of class `cls`: a tie of the level's own
+// placements by its occlusion index and, where pvs.json lists one, by its placement index; a moby
+// of the level's own placements whose occlusion field is 0 by its spawn id; Pvs::kAlways for any
+// other.
+std::uint16_t placement_occlusion(
+    const LevelLoad& load, const PlacedFamily& family, const json::Value& p, const ClassModel& cls
+) {
+    const json::Value& pvs = load.pvs;
+
+    // A tie of the level's own placements takes its word by its occlusion index.
+    if (family.layer == Layer::Ties && !family.from_mod && p["occlusion_index"].is_number()) {
+        const auto occlusion_key =
+            std::to_string(static_cast<int>(p["occlusion_index"].number(-1)));
+        const auto placement_index = p["index"].number(-1);
+
+        // A per-placement word, when pvs.json has one, comes before the occlusion index's.
+        if (placement_index >= 0
+            && placement_index < static_cast<double>(pvs["tie_words"].items().size())) {
+            return static_cast<std::uint16_t>(
+                pvs["tie_words"][static_cast<std::size_t>(placement_index)].number(Pvs::kAlways)
+            );
+        }
+
+        return static_cast<std::uint16_t>(pvs["ties"][occlusion_key].number(Pvs::kAlways));
+    }
+
+    // A moby of the level's own placements whose occlusion field is 0 takes its word by its spawn
+    // id.
+    if (family.layer == Layer::Mobys && !family.from_mod && p["fields"]["occlusion"].number(1) == 0
+        && p["fields"]["spawn_id"].is_number() && !cls.box) {
+        const auto occlusion_key =
+            std::to_string(static_cast<int>(p["fields"]["spawn_id"].number(-1)));
+
+        return static_cast<std::uint16_t>(pvs["mobys"][occlusion_key].number(Pvs::kAlways));
+    }
+
+    return Pvs::kAlways;
+}
+
+// Whether moby placement `p` of class `id` is static scenery for the bake: the placement's own
+// choice, else its class's, else whether it is reviewed scenery or probe-emission.json names it.
+bool moby_bake_static(const LevelLoad& load, int id, const json::Value& p) {
+    const bool rac1 = load.manifest["game"].string() == "rac1";
+    // Reviewed initial-state scenery. Both classes can break; no characters, crates, traffic,
+    // rotating signs or platforms. Classes and level numbers are the same on the PAL and NTSC-U
+    // discs.
+    const bool metropolis_scenery = rac1 && load.out.level == 3 && (id == 817 || id == 1827);
+    const bool orxon_lamp = rac1 && load.out.level == 10 && id == 1855;
+    const auto& selection = load.manifest["classes"]["moby"][std::to_string(id)]["bake_static"];
+
+    const bool emission_static =
+        std::find(load.emission_statics.begin(), load.emission_statics.end(), id)
+        != load.emission_statics.end();
+
+    return p["bake_static"].boolean(
+        selection.boolean(metropolis_scenery || orxon_lamp || emission_static)
+    );
+}
+
+// Keeps lit placement `p`'s colours in light_colours, with `instance` pointing at them: a tie's
+// (Going Commando's one per vertex of its class, the manifest's tie_vertex_colours; Ratchet &
+// Clank's one per light slot, 64) or a shrub's 24.
+void add_light_colours(LevelLoad& load, Layer layer, const json::Value& p, Instance& instance) {
+    const bool vertex_tie_colours = load.manifest["tie_vertex_colours"].boolean(false);
+    const std::size_t lit = p["colours"].items().size();
+    const bool tie_lit = vertex_tie_colours ? lit > 0 : lit == 64;
+
+    // Only a lit tie or a lit shrub (24 colours) keeps its colours.
+    if ((layer != Layer::Ties || !tie_lit) && (layer != Layer::Shrubs || lit != 24)) {
+        return;
+    }
+
+    instance.lights = static_cast<int>(load.out.light_colours.size());
+
+    // Each colour of the placement, as RGBA bytes.
+    for (const json::Value& c : p["colours"].items()) {
+        load.out.light_colours.push_back(static_cast<std::uint32_t>(c.number(0)));
+    }
+}
+
+// The instance placement `p` of class `cls` (number `id`) makes. False, with the error set, when
+// the placement has no 4 x 4 matrix.
+bool make_instance(
+    LevelLoad& load, const PlacedFamily& family, const json::Value& p, int id, Instance& instance
+) {
+    const ClassModel& cls = family.table.at(id);
+
+    instance.model = cls.model;
+    instance.occlusion = placement_occlusion(load, family, p, cls);
+    instance.stand_in = cls.box;
+
+    // Mobys pick whether the bake treats them as static scenery.
+    if (family.layer == Layer::Mobys) {
+        instance.bake_static = moby_bake_static(load, id, p);
+    }
+
+    // A placement without a 4 x 4 matrix fails the load.
+    if (!read_matrix(p["matrix"], instance.matrix)) {
+        load.error = std::format(
+            "{}: {} placement {} has no 4 x 4 matrix",
+            load.placements_file,
+            family.key,
+            p["index"].number(-1)
+        );
+        return false;
+    }
+
+    // A class with a scale is drawn scaled.
+    if (cls.scale != 1.0f) {
+        instance.matrix = renderer::multiply(instance.matrix, renderer::scale(cls.scale));
+    }
+
+    // A stand-in box takes its class's colour.
+    if (cls.box) {
+        instance.tint = class_colour(id);
+    }
+
+    add_light_colours(load, family.layer, p, instance);
+
+    return true;
+}
+
+// Adds what tie placement `p` of class `id` is lit again from when the game moves it; only a
+// level's own tie of a relit class with slots has relighting data, others keep an empty entry.
+void add_tie_relight(LevelLoad& load, const PlacedFamily& family, int id, const json::Value& p) {
+    TieRelight relight;
+    const auto relit = load.tie_relight_class.find(id);
+    const auto& slots = p["slots"].items();
+
+    // A level's own tie of a relit class with slots keeps its slots before lighting.
+    if (relit != load.tie_relight_class.end() && !slots.empty() && !family.from_mod) {
+        relight.cls = relit->second;
+        relight.first = static_cast<std::uint32_t>(load.out.tie_slots.size());
+        relight.count = static_cast<std::uint16_t>(slots.size());
+        relight.light_set =
+            static_cast<std::uint8_t>(static_cast<int>(p["directional_lights"].number(0)) & 0xF);
+
+        // The tie's slots before lighting.
+        for (const json::Value& c : slots) {
+            load.out.tie_slots.push_back(static_cast<std::uint32_t>(c.number(0)));
+        }
+    }
+
+    load.out.tie_relight.push_back(relight);
+}
+
+// Adds what shrub placement `p` of class `id` is lit again from; only a level's own shrub of a
+// relit class with a base colour has relighting data, others keep an empty entry.
+void add_shrub_relight(LevelLoad& load, const PlacedFamily& family, int id, const json::Value& p) {
+    LevelData::ShrubRelight relight;
+    const auto relit = load.shrub_relight_class.find(id);
+
+    // A level's own shrub of a relit class with a base colour keeps it and its light selection.
+    if (relit != load.shrub_relight_class.end() && !family.from_mod
+        && p["colour"].items().size() == 3) {
+        relight.cls = relit->second;
+
+        // The base colour's three channels.
+        for (std::size_t c = 0; c < 3; ++c) {
+            relight.colour[c] = static_cast<std::int32_t>(p["colour"].items()[c].number(0));
+        }
+
+        relight.select = static_cast<std::int32_t>(p["directional_lights"].number(0));
+    }
+
+    load.out.shrub_relight.push_back(relight);
+}
+
+// Adds what placement `p` of class `id` keeps beside its instance, after the instance: a shrub's
+// billboard, in the game's order only when they are the level's own shrubs, and its draw distance.
+void add_draw_data(LevelLoad& load, const PlacedFamily& family, int id, const json::Value& p) {
+    const Layer layer = family.layer;
+
+    // In the game's order only when they are the level's own shrubs.
+    if (layer == Layer::Shrubs && !family.from_mod) {
+        const auto billboard = load.billboard_models.find(id);
+
+        load.out.shrub_billboards.push_back(
+            billboard != load.billboard_models.end() ? static_cast<int>(billboard->second) : -1
+        );
+    }
+
+    const bool known_caps = load.manifest["game"].string() == "rac1";
+
+    // Draw distances are kept when the game's caps are known (Ratchet & Clank's,
+    // renderer/world/draw_data.h) and every shrub class has its fade.
+    if (known_caps && (layer == Layer::Ties || (layer == Layer::Shrubs && load.fades_known))) {
+        load.out.draw_distances[static_cast<std::size_t>(layer)].push_back(
+            game_draw_distance(layer, p["draw_distance"], load.billboard_fades[id])
+        );
+    }
+}
+
+// Places placement `p` of `family` as one instance of its class's model, with its lighting and
+// draw data. A placement of a class the level does not have is logged and left out. False, with
+// the error set, when it has no 4 x 4 matrix.
+bool place(LevelLoad& load, const PlacedFamily& family, const json::Value& p) {
+    const int id = static_cast<int>(p["class"].number(-1));
+
+    // A placement's class has to be one the level has.
+    if (!family.table.contains(id)) {
+        // A placement of a class the level does not have; the editor refuses those, so a
+        // hand-edited file.
+        log::warn("{} placement {} has unknown class {}", family.key, p["index"].number(-1), id);
+        return true;
+    }
+
+    Instance instance;
+
+    // A placement without a matrix fails the load.
+    if (!make_instance(load, family, p, id, instance)) {
+        return false;
+    }
+
+    // What the tie is lit again from when the game moves it (its own placements only).
+    if (family.layer == Layer::Ties && !load.tie_relight_class.empty()) {
+        add_tie_relight(load, family, id, p);
+    }
+
+    // What the shrub is lit again from (its own placements only).
+    if (family.layer == Layer::Shrubs && !load.shrub_relight_class.empty()) {
+        add_shrub_relight(load, family, id, p);
+    }
+
+    load.out.instances[static_cast<std::size_t>(family.layer)].push_back(instance);
+    add_draw_data(load, family, id, p);
+
+    return true;
+}
+
+// Places the instances of each family, from the mod's list when it has one. False, with the
+// error set, when a placement has no 4 x 4 matrix.
+bool place_instances(LevelLoad& load) {
+    const std::array<PlacedFamily, 3> families{{
+        {"ties", Layer::Ties, load.ties, load.edits["ties"].is_array()},
+        {"shrubs", Layer::Shrubs, load.shrubs, load.edits["shrubs"].is_array()},
+        {"mobys", Layer::Mobys, load.mobys, load.edits["mobys"].is_array()},
+    }};
+
+    // Each family, from the mod's list when it has one.
+    for (const PlacedFamily& family : families) {
+        const json::Value& list =
+            family.from_mod ? load.edits[family.key] : load.placements[family.key];
 
         // A list from the mod's placements is logged.
-        if (edits[key].is_array()) {
-            log::info("{} {} from {}", list.items().size(), key, edited.string());
+        if (family.from_mod) {
+            log::info("{} {} from {}", list.items().size(), family.key, load.edited.string());
         }
 
         // Each placement becomes one instance of its class's model.
         for (const json::Value& p : list.items()) {
-            const int id = static_cast<int>(p["class"].number(-1));
-            auto cls = table->find(id);
-
-            // A placement's class has to be one the level has.
-            if (cls == table->end()) {
-                // A placement of a class the level does not have; the editor
-                // refuses those, so a hand-edited file.
-                log::warn("{} placement {} has unknown class {}", key, p["index"].number(-1), id);
-                continue;
-            }
-
-            Instance instance;
-
-            instance.model = cls->second.model;
-
-            // A tie of the level's own placements takes its visibility word from pvs.json, by its
-            // occlusion index and, where pvs.json lists one, by its placement index.
-            if (layer == Layer::Ties && !edits[key].is_array()
-                && p["occlusion_index"].is_number()) {
-                const auto occlusion_key =
-                    std::to_string(static_cast<int>(p["occlusion_index"].number(-1)));
-                instance.occlusion =
-                    static_cast<std::uint16_t>(pvs["ties"][occlusion_key].number(Pvs::kAlways));
-                const auto placement_index = p["index"].number(-1);
-
-                // A per-placement word, when pvs.json has one, comes before the occlusion index's.
-                if (placement_index >= 0
-                    && placement_index < static_cast<double>(pvs["tie_words"].items().size())) {
-                    instance.occlusion = static_cast<std::uint16_t>(
-                        pvs["tie_words"][static_cast<std::size_t>(placement_index)].number(
-                            Pvs::kAlways
-                        )
-                    );
-                }
-            } else if (layer == Layer::Mobys && !edits[key].is_array()
-                       && p["fields"]["occlusion"].number(1) == 0
-                       && p["fields"]["spawn_id"].is_number() && !cls->second.box) {
-                // A moby of the level's own placements whose occlusion field is 0 takes its word
-                // by its spawn id.
-                const auto occlusion_key =
-                    std::to_string(static_cast<int>(p["fields"]["spawn_id"].number(-1)));
-                instance.occlusion =
-                    static_cast<std::uint16_t>(pvs["mobys"][occlusion_key].number(Pvs::kAlways));
-            }
-
-            instance.stand_in = cls->second.box;
-
-            // Mobys pick whether the bake treats them as static scenery.
-            if (layer == Layer::Mobys) {
-                // Reviewed initial-state scenery. Both classes can break; no
-                // characters, crates, traffic, rotating signs or platforms.
-                // Classes and level numbers are the same on the PAL and NTSC-U discs.
-                const bool metropolis_scenery = manifest["game"].string() == "rac1"
-                                                && out.level == 3 && (id == 817 || id == 1827);
-                const bool orxon_lamp =
-                    manifest["game"].string() == "rac1" && out.level == 10 && id == 1855;
-                const auto& selection =
-                    manifest["classes"]["moby"][std::to_string(id)]["bake_static"];
-                const bool emission_static =
-                    std::find(emission_statics.begin(), emission_statics.end(), id)
-                    != emission_statics.end();
-                instance.bake_static = p["bake_static"].boolean(
-                    selection.boolean(metropolis_scenery || orxon_lamp || emission_static)
-                );
-            }
-
-            // A placement without a 4 x 4 matrix fails the load.
-            if (!read_matrix(p["matrix"], instance.matrix)) {
-                error = std::format(
-                    "{}: {} placement {} has no 4 x 4 matrix",
-                    placements_file,
-                    key,
-                    p["index"].number(-1)
-                );
+            // A placement without a matrix fails the load.
+            if (!place(load, family, p)) {
                 return false;
-            }
-
-            // A class with a scale is drawn scaled.
-            if (cls->second.scale != 1.0f) {
-                instance.matrix =
-                    renderer::multiply(instance.matrix, renderer::scale(cls->second.scale));
-            }
-
-            // A stand-in box takes its class's colour.
-            if (cls->second.box) {
-                instance.tint = class_colour(id);
-            }
-
-            const std::size_t lit = p["colours"].items().size();
-            // Going Commando's ties carry one colour per vertex of their class (the manifest's
-            // tie_vertex_colours); Ratchet & Clank's one per light slot, 64.
-            const bool tie_lit = vertex_tie_colours ? lit > 0 : lit == 64;
-
-            // A lit tie or a lit shrub (24 colours) keeps its colours in light_colours.
-            if ((layer == Layer::Ties && tie_lit) || (layer == Layer::Shrubs && lit == 24)) {
-                instance.lights = static_cast<int>(out.light_colours.size());
-
-                // Each colour of the placement, as RGBA bytes.
-                for (const json::Value& c : p["colours"].items()) {
-                    out.light_colours.push_back(static_cast<std::uint32_t>(c.number(0)));
-                }
-            }
-
-            // What the tie is lit again from when the game moves it (its own placements only).
-            if (layer == Layer::Ties && !tie_relight_class.empty()) {
-                TieRelight relight;
-                const auto relit = tie_relight_class.find(id);
-                const auto& slots = p["slots"].items();
-
-                // Only a level's own tie of a relit class with slots has relighting data; others
-                // keep an empty entry.
-                if (relit != tie_relight_class.end() && !slots.empty() && !edits[key].is_array()) {
-                    relight.cls = relit->second;
-                    relight.first = static_cast<std::uint32_t>(out.tie_slots.size());
-                    relight.count = static_cast<std::uint16_t>(slots.size());
-                    relight.light_set = static_cast<std::uint8_t>(
-                        static_cast<int>(p["directional_lights"].number(0)) & 0xF
-                    );
-
-                    // The tie's slots before lighting.
-                    for (const json::Value& c : slots) {
-                        out.tie_slots.push_back(static_cast<std::uint32_t>(c.number(0)));
-                    }
-                }
-
-                out.tie_relight.push_back(relight);
-            }
-
-            // What the shrub is lit again from (its own placements only).
-            if (layer == Layer::Shrubs && !shrub_relight_class.empty()) {
-                LevelData::ShrubRelight relight;
-                const auto relit = shrub_relight_class.find(id);
-
-                // Only a level's own shrub of a relit class with a base colour has relighting data.
-                if (relit != shrub_relight_class.end() && !edits[key].is_array()
-                    && p["colour"].items().size() == 3) {
-                    relight.cls = relit->second;
-
-                    // The base colour's three channels.
-                    for (std::size_t c = 0; c < 3; ++c) {
-                        relight.colour[c] =
-                            static_cast<std::int32_t>(p["colour"].items()[c].number(0));
-                    }
-
-                    relight.select = static_cast<std::int32_t>(p["directional_lights"].number(0));
-                }
-
-                out.shrub_relight.push_back(relight);
-            }
-
-            out.instances[static_cast<std::size_t>(layer)].push_back(instance);
-
-            // In the game's order only when they are the level's own shrubs.
-            if (layer == Layer::Shrubs && !edits[key].is_array()) {
-                const auto billboard = billboard_models.find(id);
-
-                out.shrub_billboards.push_back(
-                    billboard != billboard_models.end() ? static_cast<int>(billboard->second) : -1
-                );
-            }
-
-            // Draw distances are kept when the game's caps are known and every shrub class has its
-            // fade.
-            if (known_caps && (layer == Layer::Ties || (layer == Layer::Shrubs && fades_known))) {
-                out.draw_distances[static_cast<std::size_t>(layer)].push_back(
-                    game_draw_distance(layer, p["draw_distance"], billboard_fades[id])
-                );
             }
         }
     }
 
-    // Explicit bake radiance overrides keyed by the base texture's relative path.
-    // This is kept outside generated GLBs so an artistic intensity can be tuned.
-    for (const auto& surface : emission_edits["surfaces"].items()) {
+    return true;
+}
+
+// Reads the bake surfaces of probe-emission.json: explicit bake radiance overrides keyed by the
+// base texture's relative path, kept outside generated GLBs so an artistic intensity can be tuned.
+// False, with the error set, when a mesh lies outside the level's folder or cannot be read.
+bool read_bake_surfaces(LevelLoad& load) {
+    // Each surface's mesh.
+    for (const auto& surface : load.emission_edits["surfaces"].items()) {
         const fs::path mesh = fs::path(surface["mesh"].string()).lexically_normal();
 
         // A surface mesh has to lie inside the level's folder.
         if (mesh.empty() || mesh.has_root_path() || *mesh.begin() == "..") {
-            error = "bake emission surface mesh must be level-relative";
+            load.error = "bake emission surface mesh must be level-relative";
             return false;
         }
 
-        const auto model = load_model(override_of(dir / mesh, out, nullptr), out, error);
+        const auto model =
+            load_model(override_of(load.dir / mesh, load.out, nullptr), load.out, load.error);
 
         // A surface mesh that cannot be read fails the load.
         if (!model) {
@@ -2684,139 +3248,201 @@ bool load_level(
         Instance instance;
 
         instance.model = *model;
-        out.bake_surfaces.push_back(instance);
+        load.out.bake_surfaces.push_back(instance);
     }
 
-    // Give each textured material its identity: the texture's path within the level or mod folder.
-    for (auto& material : out.materials) {
+    return true;
+}
+
+// The path within the level or mod folder of `material`'s texture, which names its edit in
+// probe-emission.json. image_paths use resolved source paths; mods retain the same logical name.
+std::string material_texture_path(const LevelLoad& load, const Material& material) {
+    const LevelData& out = load.out;
+
+    auto image_path =
+        fs::absolute(fs::path(out.image_paths.at(static_cast<std::size_t>(material.image))))
+            .lexically_normal();
+    const auto mod_relative =
+        out.overrides.empty() ? fs::path{} : image_path.lexically_relative(out.overrides);
+    const auto root = !mod_relative.empty() && *mod_relative.begin() != ".."
+                          ? out.overrides
+                          : fs::absolute(load.dir).lexically_normal();
+
+    return image_path.lexically_relative(root).generic_string();
+}
+
+// Applies the intensities of emission edit `edit` to `material`: the runtime intensity, which
+// scales the texture's colour and supplies the default bake radiance, the bake's own, and whether
+// the colour texture glows. False, with the error set, when one is not valid.
+bool apply_emission_intensities(LevelLoad& load, Material& material, const json::Value& edit) {
+    // Reject the retired ambiguous key rather than silently losing an authored light.
+    if (!edit["intensity"].is_null()) {
+        load.error = "rename emission intensity to runtime_intensity in probe-emission.json";
+        return false;
+    }
+
+    // Runtime intensity scales the texture's colour and supplies the default bake radiance.
+    if (!edit["runtime_intensity"].is_null()) {
+        const float runtime_intensity = static_cast<float>(edit["runtime_intensity"].number(-1));
+
+        // Invalid intensities cannot define emission in either runtime or the bake.
+        if (!std::isfinite(runtime_intensity) || runtime_intensity < 0) {
+            load.error = "invalid runtime_intensity in probe-emission.json";
+            return false;
+        }
+
+        material.emission.fill(runtime_intensity);
+        material.emission_image = edit["use_base_texture"].boolean(true) ? material.image : -1;
+    }
+
+    // A bake override controls transport independently of the visible material's glow.
+    if (!edit["bake_intensity"].is_null()) {
+        const float intensity = static_cast<float>(edit["bake_intensity"].number(-1));
+
+        // Reject invalid overrides instead of producing negative or non-finite radiance.
+        if (!std::isfinite(intensity) || intensity < 0) {
+            load.error = "invalid bake_intensity in probe-emission.json";
+            return false;
+        }
+
+        material.bake_intensity = intensity;
+        material.emission_image = edit["use_base_texture"].boolean(true) ? material.image : -1;
+    }
+
+    // use_base_texture by itself picks whether the colour texture glows.
+    if (!edit["use_base_texture"].is_null()) {
+        material.emission_image = edit["use_base_texture"].boolean() ? material.image : -1;
+    }
+
+    return true;
+}
+
+// Applies emission edit `edit`'s own emission texture, when it gives one, to `material`. False,
+// with the error set, when it lies outside the level's folder or cannot be read.
+bool apply_emission_texture(LevelLoad& load, Material& material, const json::Value& edit) {
+    // Without a texture of its own the material keeps its emission image.
+    if (edit["texture"].is_null()) {
+        return true;
+    }
+
+    const fs::path texture = fs::path(edit["texture"].string()).lexically_normal();
+
+    // A path outside the level's folder fails the load.
+    if (texture.empty() || texture.has_root_path() || *texture.begin() == "..") {
+        load.error = "emission texture must be level-relative";
+        return false;
+    }
+
+    material.emission_image = image_index(load.dir / texture, load.out);
+
+    // A texture that cannot be read fails the load.
+    if (material.emission_image < 0) {
+        load.error = "missing emission texture in probe-emission.json";
+        return false;
+    }
+
+    return true;
+}
+
+// Applies emission edit `edit`'s shading to `material`: the contrast, the vertex colour, whether
+// the bake averages the emission, and the diffuse scale. False, with the error set, when one is
+// not valid.
+bool apply_emission_shading(LevelLoad& load, Material& material, const json::Value& edit) {
+    material.emission_contrast =
+        edit["contrast"].is_null() ? 1.f : static_cast<float>(edit["contrast"].number(-1));
+
+    // The contrast has to lie from 1 to 4.
+    if (!std::isfinite(material.emission_contrast) || material.emission_contrast < 1
+        || material.emission_contrast > 4) {
+        load.error = "emission contrast must be between one and four";
+        return false;
+    }
+
+    material.emission_vertex_colour =
+        edit["vertex_colour"].boolean(material.emission_vertex_colour);
+    const auto& average = edit["average_for_bake"];
+
+    // average_for_bake, when given, is a boolean; anything else fails the load.
+    if (!average.is_null() && average.type() != json::Value::Type::Bool) {
+        load.error = "average_for_bake requires a boolean in probe-emission.json";
+        return false;
+    }
+
+    // A boolean given sets whether the bake averages the emission.
+    if (!average.is_null()) {
+        material.average_emission_for_bake = average.boolean();
+    }
+
+    material.diffuse_scale =
+        static_cast<float>(edit["diffuse_scale"].number(material.diffuse_scale));
+
+    // The diffuse scale has to lie from 0 to 1.
+    if (!std::isfinite(material.diffuse_scale) || material.diffuse_scale < 0
+        || material.diffuse_scale > 1) {
+        load.error = "diffuse_scale must be between zero and one";
+        return false;
+    }
+
+    return true;
+}
+
+// Gives each textured material its emission edit from probe-emission.json, by its texture's path
+// within the level or mod folder. False, with the error set, when an edit is not valid.
+bool apply_emission_edits(LevelLoad& load) {
+    // Each material with a texture.
+    for (auto& material : load.out.materials) {
         // A material without a texture has no path.
         if (material.image < 0) {
             continue;
         }
 
-        // image_paths use resolved source paths; mods retain the same logical name.
-        auto image_path =
-            fs::absolute(fs::path(out.image_paths.at(static_cast<std::size_t>(material.image))))
-                .lexically_normal();
-        const auto mod_relative =
-            out.overrides.empty() ? fs::path{} : image_path.lexically_relative(out.overrides);
-        const auto root = !mod_relative.empty() && *mod_relative.begin() != ".."
-                              ? out.overrides
-                              : fs::absolute(dir).lexically_normal();
-        const auto relative = image_path.lexically_relative(root).generic_string();
-        const auto& edit = emission_edits[relative];
-
-        // Only textures probe-emission.json names are changed.
-        if (!edit.is_object()) {
-            continue;
-        }
+        const auto& edit = load.emission_edits[material_texture_path(load, material)];
 
         // A preserve_authored_lighting flag by itself is ignored: it must not turn an ordinary
         // surface into an emitter.
         const bool legacy_only =
             edit.members().size() == 1 && !edit["preserve_authored_lighting"].is_null();
 
-        // A file that sets only that flag leaves the material as it is.
-        if (legacy_only) {
+        // Only textures probe-emission.json names are changed; a file that sets only that flag
+        // leaves the material as it is.
+        if (!edit.is_object() || legacy_only) {
             continue;
         }
 
-        // Reject the retired ambiguous key rather than silently losing an authored light.
-        if (!edit["intensity"].is_null()) {
-            error = "rename emission intensity to runtime_intensity in probe-emission.json";
-            return false;
-        }
-
-        // Runtime intensity scales the texture's colour and supplies the default bake radiance.
-        if (!edit["runtime_intensity"].is_null()) {
-            const float runtime_intensity =
-                static_cast<float>(edit["runtime_intensity"].number(-1));
-
-            // Invalid intensities cannot define emission in either runtime or the bake.
-            if (!std::isfinite(runtime_intensity) || runtime_intensity < 0) {
-                error = "invalid runtime_intensity in probe-emission.json";
-                return false;
-            }
-
-            material.emission.fill(runtime_intensity);
-            material.emission_image = edit["use_base_texture"].boolean(true) ? material.image : -1;
-        }
-
-        // A bake override controls transport independently of the visible material's glow.
-        if (!edit["bake_intensity"].is_null()) {
-            const float intensity = static_cast<float>(edit["bake_intensity"].number(-1));
-
-            // Reject invalid overrides instead of producing negative or non-finite radiance.
-            if (!std::isfinite(intensity) || intensity < 0) {
-                error = "invalid bake_intensity in probe-emission.json";
-                return false;
-            }
-
-            material.bake_intensity = intensity;
-            material.emission_image = edit["use_base_texture"].boolean(true) ? material.image : -1;
-        }
-
-        // use_base_texture by itself picks whether the colour texture glows.
-        if (!edit["use_base_texture"].is_null()) {
-            material.emission_image = edit["use_base_texture"].boolean() ? material.image : -1;
-        }
-
-        // An emission texture of its own, when given, has to lie inside the level's folder and be
-        // read.
-        if (!edit["texture"].is_null()) {
-            const fs::path texture = fs::path(edit["texture"].string()).lexically_normal();
-
-            // A path outside the level's folder fails the load.
-            if (texture.empty() || texture.has_root_path() || *texture.begin() == "..") {
-                error = "emission texture must be level-relative";
-                return false;
-            }
-
-            material.emission_image = image_index(dir / texture, out);
-
-            // A texture that cannot be read fails the load.
-            if (material.emission_image < 0) {
-                error = "missing emission texture in probe-emission.json";
-                return false;
-            }
-        }
-
-        material.emission_contrast =
-            edit["contrast"].is_null() ? 1.f : static_cast<float>(edit["contrast"].number(-1));
-
-        // The contrast has to lie from 1 to 4.
-        if (!std::isfinite(material.emission_contrast) || material.emission_contrast < 1
-            || material.emission_contrast > 4) {
-            error = "emission contrast must be between one and four";
-            return false;
-        }
-
-        material.emission_vertex_colour =
-            edit["vertex_colour"].boolean(material.emission_vertex_colour);
-
-        // average_for_bake, when given, is a boolean.
-        if (const auto& average = edit["average_for_bake"]; !average.is_null()) {
-            // Anything but a boolean fails the load.
-            if (average.type() != json::Value::Type::Bool) {
-                error = "average_for_bake requires a boolean in probe-emission.json";
-                return false;
-            }
-
-            material.average_emission_for_bake = average.boolean();
-        }
-
-        material.diffuse_scale =
-            static_cast<float>(edit["diffuse_scale"].number(material.diffuse_scale));
-
-        // The diffuse scale has to lie from 0 to 1.
-        if (!std::isfinite(material.diffuse_scale) || material.diffuse_scale < 0
-            || material.diffuse_scale > 1) {
-            error = "diffuse_scale must be between zero and one";
+        // An edit that is not valid fails the load.
+        if (!apply_emission_intensities(load, material, edit)
+            || !apply_emission_texture(load, material, edit)
+            || !apply_emission_shading(load, material, edit)) {
             return false;
         }
     }
 
-    // Bounds of everything but the sky, in game axes.
+    return true;
+}
+
+// Grows `out`'s bounds by the eight corners of `instance`'s model's box, placed; a model with
+// nothing to draw has no box.
+void grow_by_instance(LevelData& out, const Instance& instance) {
+    const Model& m = out.models[instance.model];
+
+    // A model with nothing to draw has no box.
+    if (m.primitives.empty()) {
+        return;
+    }
+
+    // Grow the bounds by the eight corners of the model's box, placed.
+    for (int corner = 0; corner < 8; ++corner) {
+        const Vec3 p{
+            (corner & 1) != 0 ? m.max[0] : m.min[0],
+            (corner & 2) != 0 ? m.max[1] : m.min[1],
+            (corner & 4) != 0 ? m.max[2] : m.min[2]
+        };
+        grow(out.bounds_min, out.bounds_max, renderer::transform_point(instance.matrix, p));
+    }
+}
+
+// Sets the bounds of everything but the sky, in game axes; zero when nothing is placed.
+void level_bounds(LevelData& out) {
     constexpr float kHuge = 3.0e38f;
 
     out.bounds_min = {kHuge, kHuge, kHuge};
@@ -2827,22 +3453,7 @@ bool load_level(
          ++layer) {
         // Each instance of the layer.
         for (const Instance& instance : out.instances[layer]) {
-            const Model& m = out.models[instance.model];
-
-            // A model with nothing to draw has no box.
-            if (m.primitives.empty()) {
-                continue;
-            }
-
-            // Grow the bounds by the eight corners of the model's box, placed.
-            for (int corner = 0; corner < 8; ++corner) {
-                const Vec3 p{
-                    (corner & 1) != 0 ? m.max[0] : m.min[0],
-                    (corner & 2) != 0 ? m.max[1] : m.min[1],
-                    (corner & 4) != 0 ? m.max[2] : m.min[2]
-                };
-                grow(out.bounds_min, out.bounds_max, renderer::transform_point(instance.matrix, p));
-            }
+            grow_by_instance(out, instance);
         }
     }
 
@@ -2850,31 +3461,71 @@ bool load_level(
     if (out.bounds_min[0] > out.bounds_max[0]) {
         out.bounds_min = out.bounds_max = Vec3{};
     }
+}
 
-    // A texture the game swaps in place (Going Commando's ship paint jobs): the image its faces
-    // use and every one it can be, which the window binds in its place (LevelScene::set_variant).
-    const json::Value& paints = manifest["ship_paints"];
+// Reads a texture the game swaps in place (Going Commando's ship paint jobs): the image its faces
+// use and every one it can be, which the window binds in its place (LevelScene::set_variant).
+void read_ship_paints(LevelLoad& load) {
+    const json::Value& paints = load.manifest["ship_paints"];
 
-    // A level with ship paints reads the image the faces use and each paint.
-    if (paints.is_object() && paints["texture"].is_string()) {
-        const auto& images = out.image_paths;
-
-        const std::string used = override_of(dir / paints["texture"].string(), out, nullptr)
-                                     .lexically_normal()
-                                     .generic_string();
-
-        // Only a texture some face uses can be swapped.
-        if (std::find(images.begin(), images.end(), used) != images.end()) {
-            out.variant_image = image_index(dir / paints["texture"].string(), out);
-
-            // Each paint, by the game's number; -1 for an entry that is not a file name.
-            for (const json::Value& paint : paints["paints"].items()) {
-                out.variant_images.push_back(
-                    paint.is_string() ? image_index(dir / paint.string(), out) : -1
-                );
-            }
-        }
+    // Only a level with ship paints has them.
+    if (!paints.is_object() || !paints["texture"].is_string()) {
+        return;
     }
+
+    LevelData& out = load.out;
+    const auto& images = out.image_paths;
+
+    const std::string used = override_of(load.dir / paints["texture"].string(), out, nullptr)
+                                 .lexically_normal()
+                                 .generic_string();
+
+    // Only a texture some face uses can be swapped.
+    if (std::find(images.begin(), images.end(), used) == images.end()) {
+        return;
+    }
+
+    out.variant_image = image_index(load.dir / paints["texture"].string(), out);
+
+    // Each paint, by the game's number; -1 for an entry that is not a file name.
+    for (const json::Value& paint : paints["paints"].items()) {
+        out.variant_images.push_back(
+            paint.is_string() ? image_index(load.dir / paint.string(), out) : -1
+        );
+    }
+}
+
+// Reads the level's sky, terrain, classes, placements and their edits, in that order. False, with
+// the error set, at the first that cannot be read.
+bool read_level_parts(LevelLoad& load) {
+    read_light_sets(load.manifest, load.out);
+
+    // The sky, the terrain, then the classes: the manifest's, the mods', the imported ones.
+    if (!read_sky(load) || !read_terrain(load) || !read_classes(load) || !read_mod_classes(load)) {
+        return false;
+    }
+
+    import_classes(load);
+
+    // Every moby class's model and whether it is the box, for live mobys.
+    for (const auto& [id, cls] : load.mobys) {
+        load.out.moby_classes[id] = {cls.model, cls.box};
+    }
+
+    // The emission edits, the placements, the mod's spinning scenery, the instances, then the bake
+    // surfaces and the materials' emission.
+    return read_emission_edits(load) && read_placements(load) && read_animated(load)
+           && place_instances(load) && read_bake_surfaces(load) && apply_emission_edits(load);
+}
+
+// Finishes the level once its parts are read: the bounds, the ship paints, the logs, the PVS grid
+// dropped after edits, then the caller's geometry (`prepare_geometry`, when given), the chrome and
+// the material overrides, and the pack's HUD and effect pictures.
+void finish_level(LevelLoad& load, void (*prepare_geometry)(LevelData&)) {
+    LevelData& out = load.out;
+
+    level_bounds(out);
+    read_ship_paints(load);
 
     // Log how much a mod replaced, when it replaced anything.
     if (out.overridden_models > 0 || out.overridden_images > 0) {
@@ -2888,7 +3539,7 @@ bool load_level(
     }
 
     // Authored visibility is not valid after arbitrary geometry/placement edits.
-    if (out.overridden_models || edits["ties"].is_array() || edits["mobys"].is_array()
+    if (out.overridden_models || load.edits["ties"].is_array() || load.edits["mobys"].is_array()
         || !out.spins.empty()) {
         out.pvs.grid.clear();
     }
@@ -2909,6 +3560,45 @@ bool load_level(
     prepare_material_overrides(out);
     // The pack's HUD and effect pictures, read now behind the loading screen, not while playing.
     renderer::texture_pack::preload();
+}
+
+}  // namespace
+
+bool load_level(
+    const fs::path& dir, LevelData& out, std::string& error, const LevelLoadOptions& options
+) {
+    const profiling::Zone trace("Load level assets");
+
+    // The pack's pictures read ahead for this level and not used are freed, whatever the outcome.
+    const DropPictures drop_pictures;
+
+    read_pack_pictures_ahead(dir);
+    start_level(out, dir, options.edited, options.mod_roots);
+    LevelLoad load(dir, options.edited, out, error);
+
+    // A level without a readable manifest fails to load.
+    if (!json::parse_file((dir / "manifest.json").string(), load.manifest, error)) {
+        return false;
+    }
+
+    out.game = load.manifest["game"].string();
+    out.atmosphere = read_atmosphere(override_of(dir / "atmosphere.json", out, nullptr));
+    read_lighting(dir, out);
+
+    // Only the manifest formats this build reads are loaded; any other is an error that says why.
+    if (!format_read(static_cast<int>(load.manifest["format"].number(-1)), dir, error)) {
+        return false;
+    }
+
+    out.level = static_cast<int>(load.manifest["level"].number(-1));
+    read_pvs(load);
+
+    // A part that cannot be read fails the load.
+    if (!read_level_parts(load)) {
+        return false;
+    }
+
+    finish_level(load, options.prepare_geometry);
 
     return true;
 }

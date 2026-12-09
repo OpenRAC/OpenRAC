@@ -3,16 +3,17 @@
 //
 // Characterisation tests for scene/, written before the refactor that splits its long functions
 // into named steps: the level loader's atmosphere and directional light files (read_atmosphere,
-// read_directional_light), its materials and pictures (material_index, image_index, load_model,
-// the own texture pack and the PCSX2 pack through read_pack_pictures_ahead and pcsx2_picture),
-// its format errors, the camera walls of a collision file (load_camera_walls), the winding repair
-// (repair_mesh_winding), a moby's shadow proxies and Ratchet & Clank's shadow slab (moby_shadows,
-// moby_shadow_state, through evaluate_moby), the studio's preview mesh (preview_mesh), the
-// screenshot writer (write_png_later) and the vendor display adjustments (vendor_preview.h). The
-// expected values were copied from a run of the code as it is today: they say what the code does,
-// not what it should do. A value marked "pinned as found" looks wrong and is kept so a refactor
-// that changes it is noticed. Floats are printed rounded to 1e-4, so the pins hold on Linux and
-// Windows whatever libm gives.
+// read_directional_light), its materials and pictures (material_index, image_index, load_model, the
+// own texture pack and the PCSX2 pack through read_pack_pictures_ahead and pcsx2_picture), its
+// format errors, its classes, placements, mod streams and emission edits, a skinned model and its
+// preview clip (load_preview_animation), the camera walls of a collision file (load_camera_walls),
+// the winding repair (repair_mesh_winding), a moby's shadow proxies and Ratchet & Clank's shadow
+// slab (moby_shadows, moby_shadow_state, through evaluate_moby), the studio's preview mesh
+// (preview_mesh), the screenshot writer (write_png_later) and the vendor display adjustments
+// (vendor_preview.h). The expected values were copied from a run of the code as it is today: they
+// say what the code does, not what it should do. A value marked "pinned as found" looks wrong and
+// is kept so a refactor that changes it is noticed. Floats are printed rounded to 1e-4, so the pins
+// hold on Linux and Windows whatever libm gives.
 //
 // No GPU is needed. The test writes its levels into a folder of its own under the temp folder.
 
@@ -176,6 +177,21 @@ public:
             m_accessor_count == 0 ? "" : ",",
             view,
             values.size()
+        );
+
+        return m_accessor_count++;
+    }
+
+    // Adds an accessor of 16-bit unsigned `values` as `count` elements of `type`; returns its index.
+    int shorts(std::span<const std::uint16_t> values, int count, const char* type) {
+        const int view = add_view(values.data(), values.size_bytes());
+
+        m_accessors += std::format(
+            R"({}{{"bufferView":{},"componentType":5123,"count":{},"type":"{}"}})",
+            m_accessor_count == 0 ? "" : ",",
+            view,
+            count,
+            type
         );
 
         return m_accessor_count++;
@@ -364,7 +380,7 @@ void test_atmosphere_and_lights() {
 
         write_text(dir / "atmosphere.json", R"({"version":1,"haze":1.5})");
         write_text(mod / "atmosphere.json", R"({"version":1,"haze":3})");
-        const bool loaded = scene::load_level(dir, level, error, {}, {mod});
+        const bool loaded = scene::load_level(dir, level, error, {.mod_roots = {mod}});
 
         text += std::format("mod {} {}\n", loaded, atmosphere_text(level));
         fs::remove(dir / "atmosphere.json");
@@ -975,6 +991,680 @@ void test_level_packs() {
         "image 2 textures/plain.png 2x2 texels 7d51d55dd60e7025 translucent false identity - "
         "animation false blocks false picture -\n"
         "vertices 2dcab704dbe67341 indices 0 1 2 1 3 2 4 5 6 5 7 6 8 9 10 9 11 10 \n");
+}
+
+// ---- The loader's classes, placements, mod streams and emission edits (load_level) ----
+
+// A placement matrix that moves by (x, y, z), as JSON.
+std::string moved(float x, float y, float z) {
+    return std::format("[1,0,0,0,0,1,0,0,0,0,1,0,{},{},{},1]", x, y, z);
+}
+
+// `count` numbers from `first` up, as a JSON array.
+std::string counting(int count, int first) {
+    std::string text = "[";
+
+    // Each number.
+    for (int i = 0; i < count; ++i) {
+        text += std::format("{}{}", i == 0 ? "" : ",", first + i);
+    }
+
+    return text + "]";
+}
+
+// A unit square with a light slot per vertex and the paint texture, named Terrain_0.
+void write_square(const fs::path& path) {
+    Gltf gltf;
+    const std::array<float, 4> slots{0, 1, 2, 3};
+
+    add_square(gltf, kWhite);
+    gltf.floats(slots, 4, "SCALAR");
+    gltf.write(
+        path,
+        R"("images":[{"uri":"textures/paint.png"}],"textures":[{"source":0}],)"
+        R"("materials":[{"pbrMetallicRoughness":{"baseColorTexture":{"index":0}}}],)"
+        R"("meshes":[{"primitives":[{"attributes":{"POSITION":0,"TEXCOORD_0":2,"_LIGHT_SLOT":5},)"
+        R"("indices":4,"material":0}]}],)"
+        R"("nodes":[{"name":"Terrain_0","mesh":0}])"
+    );
+}
+
+// The 16 light sets of 16 numbers, as JSON.
+std::string light_sets() {
+    std::string text = "[";
+
+    // Each set of four vectors.
+    for (int set = 0; set < 16; ++set) {
+        text += set == 0 ? "[" : ",[";
+
+        // Each vector of four numbers.
+        for (int v = 0; v < 4; ++v) {
+            text += (v == 0 ? "" : ",") + counting(4, set * 16 + v * 4);
+        }
+
+        text += "]";
+    }
+
+    return text + "]";
+}
+
+// A level of classes and placements in `dir` (named level_03), with a level_04 beside it.
+void write_placement_level(const fs::path& dir) {
+    write_square(dir / "square.gltf");
+    write_png(dir / "textures" / "paint.png", 2, 2, {10, 20, 30, 255});
+    write_png(dir / "textures" / "paint_b.png", 2, 2, {40, 50, 60, 255});
+    write_text(
+        dir / "manifest.json",
+        std::format(
+            R"({{"format":17,"game":"rac1","version":"pal","level":3,"terrain":"square.gltf",)"
+            R"("lights":{},"sky":{{"background":[51,102,204],"mesh":"square.gltf"}},)"
+            R"("classes":{{"tie":{{"1":{{"mesh":"square.gltf","scale":2,"relight":{{)"
+            R"("slot_normals":[1,2],"vertex_slots":[0,1,0,1],"flat_colour":7,)"
+            R"("slot_positions":[3,4,5],"scale":0.5}}}},"2":{{}}}},)"
+            R"("shrub":{{"6":{{"mesh":"square.gltf","billboard_fade":40,)"
+            R"("billboard":{{"mesh":"square.gltf"}},"relight":{{"normals":{}}}}}}},)"
+            R"("moby":{{"817":{{"mesh":"square.gltf"}},"5":{{"bake_static":false}}}}}},)"
+            R"("placements":"placements.json","ship_paints":{{"texture":"textures/paint.png",)"
+            R"("paints":["textures/paint_b.png",3]}}}})",
+            light_sets(),
+            counting(96, -40)
+        )
+    );
+    write_text(
+        dir / "placements.json",
+        std::format(
+            R"({{"ties":[{{"index":0,"class":1,"matrix":{},"occlusion_index":9,"colours":{},)"
+            R"("slots":[11,12,13],"directional_lights":18,"draw_distance":50}},)"
+            R"({{"index":1,"class":2,"matrix":{},"occlusion_index":9,"draw_distance":900}},)"
+            R"({{"index":2,"class":99,"matrix":{}}}],)"
+            R"("shrubs":[{{"index":0,"class":6,"matrix":{},"colours":{},"colour":[1,2,3],)"
+            R"("directional_lights":2,"draw_distance":30}}],)"
+            R"("mobys":[{{"index":0,"class":817,"matrix":{},)"
+            R"("fields":{{"occlusion":0,"spawn_id":44}}}},)"
+            R"({{"index":1,"class":5,"matrix":{},"bake_static":true}}]}})",
+            moved(1, 2, 3),
+            counting(64, 100),
+            moved(-4, 0, 0),
+            moved(0, 0, 0),
+            moved(0, 5, 0),
+            counting(24, 200),
+            moved(0, 0, 7),
+            moved(2, 2, 2)
+        )
+    );
+    write_text(
+        dir / "pvs.json",
+        R"({"format":1,"game":"rac1","version":"pal","level":3,"grid":"pvs.bin",)"
+        R"("terrain":[5],"ties":{"9":11},"tie_words":[21],"mobys":{"44":33}})"
+    );
+    write_text(dir / "pvs.bin", "grid");
+    write_text(
+        dir / "probe-emission.json",
+        R"({"static_mobys":[5],"surfaces":[{"mesh":"square.gltf"}],"textures/paint.png":)"
+        R"({"runtime_intensity":2,"contrast":2,"average_for_bake":true,"diffuse_scale":0.5,)"
+        R"("vertex_colour":true}})"
+    );
+
+    const fs::path other = dir.parent_path() / "level_04";
+
+    write_square(other / "square.gltf");
+    write_text(
+        other / "manifest.json",
+        R"({"classes":{"moby":{"700":{"mesh":"square.gltf","scale":0.5},"702":{}}}})"
+    );
+}
+
+// A mod for the level of write_placement_level in `mod`, and a native mod's classes in `native`.
+void write_placement_mods(const fs::path& mod, const fs::path& native) {
+    write_text(
+        mod / "placements.json",
+        std::format(
+            R"({{"shrubs":[{{"index":0,"class":6,"matrix":{},"colours":{},"colour":[1,2,3]}}],)"
+            R"("mobys":[{{"class":700,"matrix":{}}},{{"class":817,"matrix":{}}}]}})",
+            moved(1, 1, 1),
+            counting(24, 300),
+            moved(0, 0, 0),
+            moved(1, 0, 0)
+        )
+    );
+    write_text(mod / "classes.tsv", "# imported\n700\t4\n817\t4\n701\t3\n702\t4\n703\t9\nbad\n");
+    write_square(mod / "spin.gltf");
+    write_text(
+        mod / "animated.json",
+        std::format(
+            R"({{"format":1,"objects":[{{"model":"spin.gltf","matrix":{},"spin_axis":[0,0,2],)"
+            R"("spin_speed":1.5,"phase":0.25}},{{"model":"./spin.gltf","matrix":{},)"
+            R"("spin_axis":[1,0,0],"spin_speed":-2,"move_axis":[0,3,0],"move_distance":4,)"
+            R"("move_speed":0.5,"move_phase":1}}]}})",
+            moved(0, 0, 1),
+            moved(3, 0, 0)
+        )
+    );
+    write_square(native / "square.gltf");
+    write_text(
+        native / "classes.json",
+        R"({"tie":{"3":{"mesh":"square.gltf","scale":3}},)"
+        R"("shrub":{"6":{"mesh":"square.gltf","billboard_fade":10}}})"
+    );
+}
+
+// What load_level placed: every instance, the lighting tables, the spins and the bounds.
+std::string placements_text(const scene::LevelData& level) {
+    std::string text = std::format(
+        "models {} vertices {} overridden {} {} pvs {} background {} light_sets {}\n",
+        level.models.size(),
+        level.vertices.size(),
+        level.overridden_models,
+        level.overridden_images,
+        level.pvs.grid.size(),
+        nums(level.background.data(), 3),
+        level.light_sets.size()
+    );
+
+    // Each layer's instances.
+    for (std::size_t layer = 0; layer < scene::kLayerCount; ++layer) {
+        // Each instance of the layer.
+        for (const scene::Instance& i : level.instances[layer]) {
+            text += std::format(
+                "layer {} model {} matrix {} {} {} {} tint {} lights {} occlusion {} stand_in {} "
+                "bake_static {}\n",
+                layer,
+                i.model,
+                num(i.matrix[0]),
+                num(i.matrix[12]),
+                num(i.matrix[13]),
+                num(i.matrix[14]),
+                nums(i.tint.data(), 4),
+                i.lights,
+                i.occlusion,
+                i.stand_in,
+                i.bake_static
+            );
+        }
+
+        text += std::format("  draw distances {}", level.draw_distances[layer].size());
+
+        // Each draw distance of the layer.
+        for (const float d : level.draw_distances[layer]) {
+            text += " " + num(d);
+        }
+
+        text += "\n";
+    }
+
+    text += std::format("light colours {}", level.light_colours.size());
+
+    // The first and last colours, when there are any.
+    if (!level.light_colours.empty()) {
+        text += std::format(" {} {}", level.light_colours.front(), level.light_colours.back());
+    }
+
+    text += "\n";
+
+    // Each tie relighting class.
+    for (const scene::TieRelightClass& c : level.tie_relight_classes) {
+        text += std::format(
+            "tie relight class normals {} vertices {} flat {} positions {} scale {}\n",
+            c.normals.size(),
+            c.vertices.size(),
+            c.flat.value_or(0),
+            c.positions.size(),
+            num(c.scale)
+        );
+    }
+
+    // Each tie's relighting entry.
+    for (const scene::TieRelight& r : level.tie_relight) {
+        text += std::format(
+            "tie relight cls {} first {} count {} set {}\n", r.cls, r.first, r.count, r.light_set
+        );
+    }
+
+    text += std::format("tie slots {}\n", level.tie_slots.size());
+
+    // Each shrub relighting class: its first and last normal.
+    for (const auto& normals : level.shrub_relight_classes) {
+        text += std::format(
+            "shrub relight class {} {} {}\n", normals.size(), normals[0][0], normals[23][3]
+        );
+    }
+
+    // Each shrub's relighting entry.
+    for (const auto& r : level.shrub_relight) {
+        text += std::format(
+            "shrub relight cls {} colour {} {} {} select {}\n",
+            r.cls,
+            r.colour[0],
+            r.colour[1],
+            r.colour[2],
+            r.select
+        );
+    }
+
+    text += "shrub billboards";
+
+    // Each shrub's billboard model.
+    for (const int b : level.shrub_billboards) {
+        text += std::format(" {}", b);
+    }
+
+    text += "\n";
+
+    // Each moby class.
+    for (const auto& [id, cls] : level.moby_classes) {
+        text += std::format("moby class {} model {} box {}\n", id, cls.first, cls.second);
+    }
+
+    // Each spin.
+    for (const scene::SpinAnimation& s : level.spins) {
+        text += std::format(
+            "spin {} axis {} speed {} phase {} move {} distance {} speed {} phase {}\n",
+            s.instance,
+            nums(s.axis.data(), 3),
+            num(s.radians_per_second),
+            num(s.phase),
+            nums(s.move_axis.data(), 3),
+            num(s.move_distance),
+            num(s.move_radians_per_second),
+            num(s.move_phase)
+        );
+    }
+
+    // Each bake surface.
+    for (const scene::Instance& s : level.bake_surfaces) {
+        text += std::format("bake surface model {}\n", s.model);
+    }
+
+    // Each material with a texture: its emission edits.
+    for (const scene::Material& m : level.materials) {
+        text += std::format(
+            "material image {} emission {} emission_image {} bake {} contrast {} vertex {} "
+            "average {} diffuse {}\n",
+            m.image,
+            nums(m.emission.data(), 3),
+            m.emission_image,
+            num(m.bake_intensity.value_or(-1.0f)),
+            num(m.emission_contrast),
+            m.emission_vertex_colour,
+            m.average_emission_for_bake,
+            num(m.diffuse_scale)
+        );
+    }
+
+    text += std::format(
+        "bounds {} {} variant {}",
+        nums(level.bounds_min.data(), 3),
+        nums(level.bounds_max.data(), 3),
+        level.variant_image
+    );
+
+    // Each paint.
+    for (const int v : level.variant_images) {
+        text += std::format(" {}", v);
+    }
+
+    return text + "\n";
+}
+
+// The errors of `file` holding each of `texts`, loading `dir` with the mods given.
+std::string load_errors(
+    const fs::path& dir,
+    const fs::path& file,
+    std::span<const std::string_view> texts,
+    const fs::path& edited,
+    const fs::path& root
+) {
+    const std::string kept = [&] {
+        std::ifstream in(file, std::ios::binary);
+
+        return std::string(std::istreambuf_iterator<char>(in), {});
+    }();
+    std::string text;
+
+    // Each broken file in turn.
+    for (const std::string_view broken : texts) {
+        scene::LevelData level;
+        std::string error;
+
+        write_text(file, broken);
+        const bool loaded = scene::load_level(dir, level, error, {.edited = edited});
+
+        text += std::format("{} '{}'\n", loaded, replaced(error, root.string(), "DIR"));
+    }
+
+    write_text(file, kept);
+
+    return text;
+}
+
+void test_level_placements() {
+    const fs::path root = fresh_folder("placements");
+    const fs::path dir = root / "level_03";
+    const fs::path mod = root / "mod" / "level_03";
+    const fs::path native = root / "native";
+    std::string text;
+
+    write_placement_level(dir);
+    write_placement_mods(mod, native);
+
+    // The level as exported, then with the mod and the native mod.
+    {
+        scene::LevelData level;
+        std::string error;
+
+        text += std::format("own {} '{}'\n", scene::load_level(dir, level, error), error);
+        text += placements_text(level);
+        level = {};
+        text += std::format(
+            "mod {} '{}'\n",
+            scene::load_level(
+                dir, level, error, {.edited = mod / "placements.json", .mod_roots = {native}}
+            ),
+            error
+        );
+        text += placements_text(level);
+    }
+
+    const std::array<std::string_view, 14> animated{
+        "not json",
+        R"({"format":2,"objects":[]})",
+        R"({"format":1,"objects":[3]})",
+        R"({"format":1,"objects":[{"model":"../x.gltf"}]})",
+        R"({"format":1,"objects":[{"model":"gone.gltf"}]})",
+        R"({"format":1,"objects":[{"model":"spin.gltf","matrix":[1]}]})",
+        R"({"format":1,"objects":[{"model":"spin.gltf","matrix":[1,0,0,0,0,1,0,0,0,0,1,0,1e7,0,0,1]}]})",
+        R"({"format":1,"objects":[{"model":"spin.gltf","matrix":[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1],"spin_axis":[0,0]}]})",
+        R"({"format":1,"objects":[{"model":"spin.gltf","matrix":[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1],"spin_axis":[0,0,0],"spin_speed":1}]})",
+        R"({"format":1,"objects":[{"model":"spin.gltf","matrix":[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1],"spin_axis":["a",0,1],"spin_speed":1}]})",
+        R"({"format":1,"objects":[{"model":"spin.gltf","matrix":[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1],"spin_axis":[0,0,1],"spin_speed":1,"move_axis":[1,2]}]})",
+        R"({"format":1,"objects":[{"model":"spin.gltf","matrix":[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1],"spin_axis":[0,0,1],"spin_speed":1,"move_axis":[1,"a",0]}]})",
+        R"({"format":1,"objects":[{"model":"spin.gltf","matrix":[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1],"spin_axis":[0,0,1],"spin_speed":1,"move_distance":5}]})",
+        R"({"format":1,"objects":[{"model":"spin.gltf","matrix":[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1],"spin_axis":[0,0,1],"spin_speed":500}]})",
+    };
+    const std::array<std::string_view, 12> emission{
+        R"({"static_mobys":"x"})",
+        R"({"static_mobys":[42]})",
+        R"({"static_mobys":[1.5]})",
+        R"({"surfaces":[{"mesh":"../x.gltf"}]})",
+        R"({"textures/paint.png":{"intensity":1}})",
+        R"({"textures/paint.png":{"runtime_intensity":-1}})",
+        R"({"textures/paint.png":{"bake_intensity":-1}})",
+        R"({"textures/paint.png":{"texture":"../x.png"}})",
+        R"({"textures/paint.png":{"texture":"missing.png"}})",
+        R"({"textures/paint.png":{"contrast":9}})",
+        R"({"textures/paint.png":{"average_for_bake":1}})",
+        R"({"textures/paint.png":{"diffuse_scale":2}})",
+    };
+    const std::array<std::string_view, 1> classes{R"({"tie":{"4":{"scale":2}}})"};
+
+    text += load_errors(dir, mod / "animated.json", animated, mod / "placements.json", root);
+    text += load_errors(dir, dir / "probe-emission.json", emission, {}, root);
+
+    // A native mod's class without a mesh.
+    {
+        write_text(native / "classes.json", classes[0]);
+        scene::LevelData level;
+        std::string error;
+        const bool loaded = scene::load_level(dir, level, error, {.mod_roots = {native}});
+
+        text += std::format("classes {} '{}'\n", loaded, replaced(error, root.string(), "DIR"));
+    }
+
+    fs::remove_all(root);
+    pin("level placements",
+        text,
+        "own true ''\n"
+        "models 8 vertices 52 overridden 0 0 pvs 4 background 0.2000 0.4000 0.8000 light_sets 256\n"
+        "layer 0 model 0 matrix 1.0000 0.0000 0.0000 0.0000 tint 1.0000 1.0000 1.0000 1.0000 "
+        "lights -1 occlusion 32640 stand_in false bake_static false\n"
+        "  draw distances 0\n"
+        "layer 1 model 1 matrix 1.0000 0.0000 0.0000 0.0000 tint 1.0000 1.0000 1.0000 1.0000 "
+        "lights -1 occlusion 32640 stand_in false bake_static false\n"
+        "  draw distances 0\n"
+        "layer 2 model 2 matrix 2.0000 1.0000 2.0000 3.0000 tint 1.0000 1.0000 1.0000 1.0000 "
+        "lights 0 occlusion 21 stand_in false bake_static false\n"
+        "layer 2 model 3 matrix 1.0000 -4.0000 0.0000 0.0000 tint 0.6929 0.9500 0.3325 1.0000 "
+        "lights -1 occlusion 11 stand_in true bake_static false\n"
+        "  draw distances 2 50.0000 720.0000\n"
+        "layer 3 model 5 matrix 1.0000 0.0000 5.0000 0.0000 tint 1.0000 1.0000 1.0000 1.0000 "
+        "lights 64 occlusion 32640 stand_in false bake_static false\n"
+        "  draw distances 1 64.0000\n"
+        "layer 4 model 6 matrix 1.0000 0.0000 0.0000 7.0000 tint 1.0000 1.0000 1.0000 1.0000 "
+        "lights -1 occlusion 33 stand_in false bake_static true\n"
+        "layer 4 model 3 matrix 1.0000 2.0000 2.0000 2.0000 tint 0.9500 0.6666 0.3325 1.0000 "
+        "lights -1 occlusion 32640 stand_in true bake_static true\n"
+        "  draw distances 0\n"
+        "  draw distances 0\n"
+        "light colours 88 100 223\n"
+        "tie relight class normals 2 vertices 4 flat 7 positions 3 scale 0.5000\n"
+        "tie relight cls 0 first 0 count 3 set 2\n"
+        "tie relight cls -1 first 0 count 0 set 0\n"
+        "tie slots 3\n"
+        "shrub relight class 24 -40 55\n"
+        "shrub relight cls 0 colour 1 2 3 select 2\n"
+        "shrub billboards 4\n"
+        "moby class 5 model 3 box true\n"
+        "moby class 817 model 6 box false\n"
+        "bake surface model 7\n"
+        "material image 0 emission 2.0000 2.0000 2.0000 emission_image 0 bake -1.0000 contrast "
+        "2.0000 vertex true average true diffuse 0.5000\n"
+        "material image -1 emission 0.0000 0.0000 0.0000 emission_image -1 bake -1.0000 contrast "
+        "1.0000 vertex false average true diffuse 1.0000\n"
+        "bounds -4.2500 -0.2500 0.0000 3.0000 6.0000 7.0000 variant 0 1 -1\n"
+        "mod true ''\n"
+        "models 12 vertices 68 overridden 8 0 pvs 0 background 0.2000 0.4000 0.8000 light_sets "
+        "256\n"
+        "layer 0 model 0 matrix 1.0000 0.0000 0.0000 0.0000 tint 1.0000 1.0000 1.0000 1.0000 "
+        "lights -1 occlusion 32640 stand_in false bake_static false\n"
+        "  draw distances 0\n"
+        "layer 1 model 1 matrix 1.0000 0.0000 0.0000 0.0000 tint 1.0000 1.0000 1.0000 1.0000 "
+        "lights -1 occlusion 32640 stand_in false bake_static false\n"
+        "  draw distances 0\n"
+        "layer 2 model 2 matrix 2.0000 1.0000 2.0000 3.0000 tint 1.0000 1.0000 1.0000 1.0000 "
+        "lights 0 occlusion 21 stand_in false bake_static false\n"
+        "layer 2 model 3 matrix 1.0000 -4.0000 0.0000 0.0000 tint 0.6929 0.9500 0.3325 1.0000 "
+        "lights -1 occlusion 11 stand_in true bake_static false\n"
+        "  draw distances 2 50.0000 720.0000\n"
+        "layer 3 model 8 matrix 1.0000 1.0000 1.0000 1.0000 tint 1.0000 1.0000 1.0000 1.0000 "
+        "lights 64 occlusion 32640 stand_in false bake_static false\n"
+        "  draw distances 1 500.0000\n"
+        "layer 4 model 9 matrix 0.5000 0.0000 0.0000 0.0000 tint 1.0000 1.0000 1.0000 1.0000 "
+        "lights -1 occlusion 32640 stand_in false bake_static false\n"
+        "layer 4 model 6 matrix 1.0000 1.0000 0.0000 0.0000 tint 1.0000 1.0000 1.0000 1.0000 "
+        "lights -1 occlusion 32640 stand_in false bake_static true\n"
+        "  draw distances 0\n"
+        "layer 5 model 10 matrix 1.0000 0.0000 0.0000 1.0000 tint 1.0000 1.0000 1.0000 1.0000 "
+        "lights -1 occlusion 32640 stand_in false bake_static false\n"
+        "layer 5 model 10 matrix 1.0000 3.0000 0.0000 0.0000 tint 1.0000 1.0000 1.0000 1.0000 "
+        "lights -1 occlusion 32640 stand_in false bake_static false\n"
+        "  draw distances 0\n"
+        "light colours 88 100 323\n"
+        "tie relight class normals 2 vertices 4 flat 7 positions 3 scale 0.5000\n"
+        "tie relight cls 0 first 0 count 3 set 2\n"
+        "tie relight cls -1 first 0 count 0 set 0\n"
+        "tie slots 3\n"
+        "shrub relight class 24 -40 55\n"
+        "shrub relight cls -1 colour 0 0 0 select 0\n"
+        "shrub billboards\n"
+        "moby class 5 model 3 box true\n"
+        "moby class 700 model 9 box false\n"
+        "moby class 817 model 6 box false\n"
+        "spin 0 axis 0.0000 0.0000 1.0000 speed 1.5000 phase 0.2500 move 0.0000 0.0000 0.0000 "
+        "distance 0.0000 speed 1.0000 phase 0.0000\n"
+        "spin 1 axis 1.0000 0.0000 0.0000 speed -2.0000 phase 0.0000 move 0.0000 1.0000 0.0000 "
+        "distance 4.0000 speed 0.5000 phase 1.0000\n"
+        "bake surface model 11\n"
+        "material image 0 emission 2.0000 2.0000 2.0000 emission_image 0 bake -1.0000 contrast "
+        "2.0000 vertex true average true diffuse 0.5000\n"
+        "material image -1 emission 0.0000 0.0000 0.0000 emission_image -1 bake -1.0000 contrast "
+        "1.0000 vertex false average true diffuse 1.0000\n"
+        "material image -1 emission 0.0000 0.0000 0.0000 emission_image -1 bake -1.0000 contrast "
+        "1.0000 vertex false average true diffuse 1.0000\n"
+        "bounds -4.2500 -0.2500 0.0000 4.0000 4.0000 3.0000 variant 0 2 -1\n"
+        "false 'DIR/mod/level_03/animated.json: unknown literal at offset 0'\n"
+        "false 'animated.json must use format 1 and contain an objects array'\n"
+        "false 'animated.json objects must be objects'\n"
+        "false 'animated object model must be a relative path inside the mod folder'\n"
+        "false 'animated object model gone.gltf is missing'\n"
+        "false 'animated object matrix must contain 16 numbers'\n"
+        "false 'animated object matrix contains an invalid value'\n"
+        "false 'animated object needs a three-number spin_axis and spin_speed'\n"
+        "false 'animated object spin_axis must have non-zero length'\n"
+        "false 'animated object spin_axis contains an invalid value'\n"
+        "false 'animated object move_axis must contain three numbers'\n"
+        "false 'animated object move_axis contains an invalid value'\n"
+        "false 'animated object movement values are outside their supported range'\n"
+        "false 'animated object spin_speed or phase is outside its supported range'\n"
+        "false 'static_mobys must be an array of loaded class IDs'\n"
+        "false 'invalid loaded class ID in static_mobys'\n"
+        "false 'invalid loaded class ID in static_mobys'\n"
+        "false 'bake emission surface mesh must be level-relative'\n"
+        "false 'rename emission intensity to runtime_intensity in probe-emission.json'\n"
+        "false 'invalid runtime_intensity in probe-emission.json'\n"
+        "false 'invalid bake_intensity in probe-emission.json'\n"
+        "false 'emission texture must be level-relative'\n"
+        "false 'missing emission texture in probe-emission.json'\n"
+        "false 'emission contrast must be between one and four'\n"
+        "false 'average_for_bake requires a boolean in probe-emission.json'\n"
+        "false 'diffuse_scale must be between zero and one'\n"
+        "classes false 'DIR/native/classes.json: tie class 4 has no mesh'\n");
+}
+
+// ---- load_model's skin and load_preview_animation ----
+
+// A square skinned to two joints, with a clip that turns, moves and scales them.
+void write_skinned(const fs::path& path) {
+    Gltf gltf;
+    const std::array<float, 4> slots{4, 5, 6, 7};
+    const std::array<std::uint16_t, 16> joints{0, 0, 0, 0, 0, 1, 0, 0, 1, 0, 0, 0, 5, 1, 0, 0};
+    const std::array<float, 16> weights{1, 0, 0, 0, 0.5f, 0.5f, 0, 0, 1, 0, 0, 0, 0.5f, 0.5f, 0, 0};
+
+    const std::array<float, 32> binds{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0,  0, 0, 1,
+                                      1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, -1, 0, 0, 1};
+    const std::array<float, 2> times{0, 0.5f};
+    const std::array<float, 8> turns{0, 0, 0, 1, 0, 0, -0.70710678f, -0.70710678f};
+    const std::array<float, 6> moves{0, 0, 0, 2, 0, 0};
+    const std::array<float, 6> scales{1, 1, 1, 2, 2, 2};
+
+    add_square(gltf, kWhite);
+    gltf.floats(slots, 4, "SCALAR");
+    gltf.floats(weights, 4, "VEC4");
+    gltf.floats(binds, 2, "MAT4");
+    gltf.floats(times, 2, "SCALAR");
+    gltf.floats(turns, 2, "VEC4");
+    gltf.floats(moves, 2, "VEC3");
+    gltf.floats(scales, 2, "VEC3");
+    gltf.shorts(joints, 4, "VEC4");
+    gltf.write(
+        path,
+        R"("meshes":[{"primitives":[{"attributes":{"POSITION":0,"NORMAL":1,"COLOR_0":3,)"
+        R"("_LIGHT_SLOT":5,"WEIGHTS_0":6,"JOINTS_0":12},"indices":4}]}],)"
+        R"("nodes":[{"name":"body","mesh":0,"skin":0},{"name":"joint_000","children":[2]},)"
+        R"({"name":"joint_001","translation":[1,0,0]}],)"
+        R"("skins":[{"joints":[1,2],"inverseBindMatrices":7}],)"
+        R"("animations":[{"name":"idle","samplers":[)"
+        R"({"input":8,"output":9,"interpolation":"LINEAR"},)"
+        R"({"input":8,"output":10,"interpolation":"LINEAR"},)"
+        R"({"input":8,"output":11,"interpolation":"STEP"}],)"
+        R"("channels":[{"sampler":0,"target":{"node":1,"path":"rotation"}},)"
+        R"({"sampler":1,"target":{"node":2,"path":"translation"}},)"
+        R"({"sampler":2,"target":{"node":1,"path":"scale"}}]}])"
+    );
+}
+
+void test_skinned_preview() {
+    const fs::path dir = fresh_folder("skinned");
+    scene::LevelData level;
+    std::string error;
+    std::string text;
+
+    write_skinned(dir / "bot.gltf");
+    const auto model = scene::load_model(dir / "bot.gltf", level, error);
+
+    text += std::format("model {} '{}'\n", model.has_value(), error);
+
+    // The model and its vertices, then the clip with and without the level's geometry.
+    if (model) {
+        scene::Model& bot = level.models[*model];
+
+        text += std::format("bones {} joints {}\n", bot.bones.size(), bot.joints);
+
+        // Each vertex's skin and light slot.
+        for (const scene::Vertex& v : level.vertices) {
+            text += std::format(
+                "vertex {} slot {} joints {} {} {} {} weights {} colour {}\n",
+                nums(v.position, 3),
+                num(v.light_slot),
+                v.joints[0],
+                v.joints[1],
+                v.joints[2],
+                v.joints[3],
+                nums(v.weights, 4),
+                nums(v.colour, 4)
+            );
+        }
+
+        const bool plain = scene::load_preview_animation(dir / "bot.gltf", bot, "idle");
+
+        text += std::format(
+            "plain {} poses {} bounds {}\n", plain, bot.preview_poses.size(), bot.preview_bounds
+        );
+        const bool posed = scene::load_preview_animation(dir / "bot.gltf", bot, "idle", &level);
+
+        text += std::format(
+            "posed {} poses {} bounds {} {} {}\n",
+            posed,
+            bot.preview_poses.size(),
+            bot.preview_bounds,
+            nums(bot.preview_min.data(), 3),
+            nums(bot.preview_max.data(), 3)
+        );
+
+        // A few frames of each joint.
+        for (const std::size_t frame : {0, 10, 15, 29}) {
+            // Each joint of the frame.
+            for (const renderer::Mat4& joint : bot.preview_poses.at(frame)) {
+                text += std::format("frame {} {}\n", frame, nums(joint.data(), 16));
+            }
+        }
+
+        text += std::format(
+            "missing {}\n", scene::load_preview_animation(dir / "bot.gltf", bot, "gone")
+        );
+    }
+
+    fs::remove_all(dir);
+    pin("skinned preview",
+        text,
+        "model true ''\n"
+        "bones 2 joints 2\n"
+        "vertex 0.0000 0.0000 0.0000 slot 4.0000 joints 0 0 0 0 weights 1.0000 0.0000 0.0000 "
+        "0.0000 colour 1.0000 1.0000 1.0000 1.0000\n"
+        "vertex 1.0000 0.0000 0.0000 slot 5.0000 joints 0 1 0 0 weights 0.5000 0.5000 0.0000 "
+        "0.0000 colour 1.0000 1.0000 1.0000 1.0000\n"
+        "vertex 0.0000 1.0000 0.0000 slot 6.0000 joints 1 0 0 0 weights 1.0000 0.0000 0.0000 "
+        "0.0000 colour 1.0000 1.0000 1.0000 1.0000\n"
+        "vertex 1.0000 1.0000 0.0000 slot 7.0000 joints 0 1 0 0 weights 0.0000 0.5000 0.0000 "
+        "0.0000 colour 1.0000 1.0000 1.0000 1.0000\n"
+        "plain true poses 30 bounds false\n"
+        "posed true poses 30 bounds true -1.0000 0.0000 0.0000 0.7324 1.4650 0.0000\n"
+        "frame 0 1.0000 0.0000 0.0000 0.0000 0.0000 1.0000 0.0000 0.0000 0.0000 0.0000 1.0000 "
+        "0.0000 0.0000 0.0000 0.0000 1.0000\n"
+        "frame 0 1.0000 0.0000 0.0000 0.0000 0.0000 1.0000 0.0000 0.0000 0.0000 0.0000 1.0000 "
+        "0.0000 -1.0000 0.0000 0.0000 1.0000\n"
+        "frame 10 0.8723 0.4890 0.0000 0.0000 -0.4890 0.8723 0.0000 0.0000 0.0000 0.0000 1.0000 "
+        "0.0000 0.0000 0.0000 0.0000 1.0000\n"
+        "frame 10 0.8723 0.4890 0.0000 0.0000 -0.4890 0.8723 0.0000 0.0000 0.0000 0.0000 1.0000 "
+        "0.0000 -0.2908 -0.1630 0.0000 1.0000\n"
+        "frame 15 0.7071 0.7071 0.0000 0.0000 -0.7071 0.7071 0.0000 0.0000 0.0000 0.0000 1.0000 "
+        "0.0000 0.0000 0.0000 0.0000 1.0000\n"
+        "frame 15 0.7071 0.7071 0.0000 0.0000 -0.7071 0.7071 0.0000 0.0000 0.0000 0.0000 1.0000 "
+        "0.0000 0.0000 0.0000 0.0000 1.0000\n"
+        "frame 29 0.0476 0.9989 0.0000 0.0000 -0.9989 0.0476 0.0000 0.0000 0.0000 0.0000 1.0000 "
+        "0.0000 0.0000 0.0000 0.0000 1.0000\n"
+        "frame 29 0.0476 0.9989 0.0000 0.0000 -0.9989 0.0476 0.0000 0.0000 0.0000 0.0000 1.0000 "
+        "0.0000 0.0444 0.9323 0.0000 1.0000\n"
+        "missing false\n");
 }
 
 // ---- load_camera_walls ----
@@ -1815,6 +2505,8 @@ int main() {
     test_atmosphere_and_lights();
     test_level_materials();
     test_level_packs();
+    test_level_placements();
+    test_skinned_preview();
     test_camera_walls();
     test_mesh_winding();
     test_moby_shadows();

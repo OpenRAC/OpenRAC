@@ -750,7 +750,7 @@ int main(int argc, char** argv) {
         std::cout << "Loading extracted level " << directory.string() << std::endl;
 
         const auto edited = overrides.empty() ? fs::path{} : overrides / "placements.json";
-        if (!scene::load_level(directory, level, error, edited)) {
+        if (!scene::load_level(directory, level, error, {.edited = edited})) {
             throw std::runtime_error(error);
         }
 

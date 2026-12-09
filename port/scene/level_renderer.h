@@ -18,6 +18,7 @@
 #pragma once
 
 #include <array>
+#include <chrono>
 #include <functional>
 #include <memory>
 #include <span>
@@ -46,6 +47,8 @@
 #include "scene/sun_shadow.h"
 
 namespace openrac::scene {
+
+struct MobyPassStep;
 
 // The ties and shrubs as the game holds them this tick (GameProfile::scenery_matrices), one per
 // instance as loaded in each layer's order: the matrices' first three columns and translation; and
@@ -612,6 +615,20 @@ private:
         bool inspection
     );
 
+    // A layer's colour round as draw_layer culled it: what prepare_layer_colour and
+    // draw_visible_layer read.
+    struct LayerColourDraw {
+        Layer layer;                        // The layer drawn.
+        const renderer::FrameInput& input;  // The frame.
+        renderer::RenderState& state;       // The frame's render state.
+        const renderer::GpuCullView& view;  // The camera's culling, for the GPU path.
+        bool inspection;                    // Whether an inspection view draws it.
+        bool colour_batch;                  // Whether the opaque colour is batched.
+        bool pvs_enabled;                   // Whether the level has PVS data in use.
+        std::uint64_t pvs_rejected;         // Instances the PVS culled, for stats.
+        bool world_view;                    // Whether the world view draws it.
+    };
+
     // One material of a group as the colour round draws it, its images already prepared.
     struct PreparedMaterialDraw {
         int slot;                                               // Its index in the materials.
@@ -644,26 +661,11 @@ private:
         const Primitive& primitive, const Material& material, std::uint32_t model, bool authored
     ) const;
     // Prepares visible static and moby streams and sampled images for the colour round.
-    PreparedLayerColour prepare_layer_colour(
-        Layer layer,
-        const renderer::FrameInput& input,
-        renderer::RenderState& state,
-        const renderer::GpuCullView& view,
-        bool inspection,
-        bool colour_batch
-    );
-    // Draws existing material runs using visibility and instance streams prepared by draw_layer.
+    PreparedLayerColour prepare_layer_colour(const LayerColourDraw& draw);
+    // Draws existing material runs using visibility and instance streams prepared by draw_layer;
+    // `prepared_colour` when the layer's colour was prepared (prepare_layer_colour).
     void draw_visible_layer(
-        Layer layer,
-        const renderer::FrameInput& input,
-        renderer::RenderState& state,
-        const renderer::GpuCullView& view,
-        bool inspection,
-        bool colour_batch,
-        bool pvs_enabled,
-        std::uint64_t pvs_rejected,
-        bool world_view,
-        const PreparedLayerColour* prepared_colour
+        const LayerColourDraw& draw, const PreparedLayerColour* prepared_colour
     );
     // Publishes the frame's shadow map sizes, distances and culling counts.
     void report_shadow_maps() const;
@@ -1496,6 +1498,448 @@ private:
         std::uint64_t generation = 0;  // m_static_generation then.
         int atlas_size = 0;            // The atlas's side then.
     };
+
+    // The steps of the scene's upload, release and colour functions (level_renderer.cpp).
+    // A layer's colour pass as classic_colour_inputs gathers what it reads.
+    struct ClassicInputsPass {
+        Layer layer;                         // The layer drawn.
+        const renderer::RenderState& state;  // The frame's state; its depth_prepass flag.
+        const renderer::GpuCullView& view;   // The camera's culling.
+        bool inspection;                     // Whether an inspection view draws it.
+        bool authored;                       // Whether enhanced materials draw it.
+    };
+
+    // Adds what `group` of a pass's layer reads to the classic lists: its repaired winding, its
+    // visible instance streams, the terrain's compact indices, and its materials' images.
+    void add_classic_group_inputs(const ClassicInputsPass& pass, const Group& group);
+    // Adds the instance streams a CPU-culled `group` draws from; false when neither its camera
+    // nor its PVS list reaches it, so it draws nothing.
+    bool add_classic_instance_buffers(
+        const ClassicInputsPass& pass, const Group& group, const ClassicMaterials& materials
+    );
+    // Adds the image of each of `group`'s materials the pass samples.
+    void add_classic_material_images(
+        const ClassicInputsPass& pass, const Group& group, const ClassicMaterials& materials
+    );
+    // Sorts the classic lists, each buffer and image once, then adds the textures every draw of
+    // `layer` samples.
+    void finish_classic_inputs(Layer layer, renderer::RenderState& state);
+
+    // The steps of release(), in order.
+    // Frees the sun's cascade maps, the compacted shadow instances, the hero's map, the shadow
+    // atlas and the static shadow, and their shaders.
+    void release_sun_shadows();
+    // Frees the scrolling shadows and empties the shadow draw lists and the hero's shadow state.
+    void release_shadow_lists();
+    // Frees the lighting, the rigid depth programs, the joint palette and every group's buffers.
+    void release_groups();
+    // Frees the level's vertex and index buffers, the chunks of models loaded after it and its
+    // light colour texture.
+    void release_level_buffers();
+    // Frees the colour, coverage and depth shaders.
+    void release_colour_shaders();
+    // Empties the culling state and frees the PVS models' and repaired windings' buffers; nothing
+    // is left to choose scenery from.
+    void release_culling();
+
+    // The steps of add_loaded_models.
+    // The chunk the models loaded since the upload go into: their indices in its own numbering,
+    // its first vertex in the level, and its number (0 without buffers).
+    struct LoadedChunk {
+        const std::vector<std::uint32_t>& indices;
+        std::size_t first_vertex;
+        std::uint32_t number;
+    };
+
+    // Adds the materials loaded since the upload and their textures, made now with texture-prepare
+    // on.
+    void add_loaded_materials(const LevelData& level, renderer::TexturePool& textures);
+    // Writes the chunk's vertex, position and index buffers for the vertices of `level` from
+    // `first_vertex` on; returns its number, 0 when there are no new vertices.
+    std::uint32_t upload_loaded_chunk(
+        const LevelData& level, std::size_t first_vertex, const std::vector<std::uint32_t>& indices
+    );
+    // Adds loaded model `added` of `chunk` with the per-model tables upload keeps: its opaque copy
+    // is itself, and its shadow and prepass tables.
+    void add_loaded_model(const LevelData& level, Model&& added, const LoadedChunk& chunk);
+    // Records the material slots `primitives` of model `model` use, and whether any is cutout or
+    // metal.
+    void add_classic_materials(std::uint32_t model, const std::vector<Primitive>& primitives);
+
+    // The steps of draw_layer.
+    // How a layer is culled against the camera this pass.
+    struct LayerCulling {
+        Layer layer = Layer::Sky;                      // The layer culled.
+        renderer::Mat4 view_projection{};              // The culling camera's or inspection clip.
+        std::array<std::array<float, 4>, 4> sides{};   // Its four side planes.
+        std::array<std::array<float, 4>, 6> planes{};  // Its six planes.
+        bool inspection = false;                       // Whether an inspection view culls it.
+        bool camera_culling_off = false;               // Whether the camera test is off.
+        bool pvs_off = false;                          // Whether the PVS profiling switch is on.
+        bool use_pvs = false;                          // Whether the PVS mask is applied.
+        Pvs::Mask pvs_mask{};                          // The PVS mask.
+        bool gpu = false;                              // Whether the GPU culls the instances.
+        bool cache_visibility = false;                 // Whether the GPU batches may be reused.
+        std::uint64_t recording = 0;                   // The GPU recording; 0 none.
+        bool reuse_camera = false;                     // Whether the last visibility is reused.
+        renderer::GpuCullView gpu_view;                // The culling the GPU path draws with.
+        std::uint64_t pvs_rejected = 0;                // Instances the PVS culled on the CPU path.
+    };
+
+    // A layer's draw as draw_layer was asked for it.
+    struct LayerDrawPass {
+        Layer layer;                        // The layer drawn.
+        const renderer::FrameInput& input;  // The frame.
+        renderer::RenderState& state;       // The frame's render state.
+        std::string_view pass_name;         // Its own pass's name; empty for the layer's.
+        bool world_view;                    // Whether the world view draws it.
+        bool colour_batch;                  // Whether the opaque colour is batched.
+        bool own_colour_pass;               // Whether it draws in a colour pass of its own.
+    };
+
+    // A compact vertex array and instance buffer of a group, made on first use.
+    struct CompactBuffers {
+        unsigned& vao;        // The vertex array; 0 before it is made.
+        unsigned& instances;  // The instance buffer.
+    };
+
+    // Readies the frame for `layer`'s draw (deformation, wetness, transport, shadows); false for
+    // the sky, which draws here in its own plan.
+    bool prepare_layer_frame(
+        Layer layer, const renderer::FrameInput& input, renderer::RenderState& state
+    );
+    // The camera, planes and PVS mask `layer` is culled with this pass.
+    LayerCulling layer_culling(Layer layer, const renderer::FrameInput& input);
+    // Decides whether `cull`'s layer reuses its last visibility (`reuse_camera`, before the GPU
+    // cache is asked), starts fresh visibility otherwise, and sets up the GPU culling view.
+    void prepare_camera_visibility(
+        LayerCulling& cull, const renderer::RenderState& state, bool reuse_camera
+    );
+    // Tests group `i` of `cull`'s layer against the camera and the PVS and counts what survives.
+    void cull_group(LayerCulling& cull, std::size_t i);
+    // Whether `group`'s bounds lie wholly outside `cull`'s camera.
+    bool group_outside(const LayerCulling& cull, const Group& group) const;
+    // Counts `group` on the GPU path, which culls a visible group per instance.
+    void cull_group_on_gpu(LayerCulling& cull, Group& group, bool visible);
+    // Keeps `group`'s PVS survivors current on the CPU path.
+    void update_pvs_survivors(const LayerCulling& cull, Group& group);
+    // Rebuilds `group`'s camera survivors when the clip matrix or the PVS list changed.
+    void update_camera_survivors(const LayerCulling& cull, Group& group);
+    // Writes `survivors`, `count` of `group`'s instances, into `compact` when some instances
+    // survive and some do not.
+    void fill_compact_group(
+        const Group& group,
+        int count,
+        CompactBuffers compact,
+        const std::vector<InstanceData>& survivors
+    );
+    // Prepares a culled layer's colour, declares its reads and draws it.
+    void draw_culled_layer(const LayerDrawPass& pass, const LayerCulling& cull);
+    // Prepares a layer's colour, the mobys' timed on their own.
+    PreparedLayerColour prepare_colour_timed(const LayerColourDraw& draw);
+
+    // The steps of prepare_layer_colour.
+    // The masks of a moby layer's colour round: which steps each kind of group draws, one bit per
+    // step.
+    struct MobyPassMasks {
+        unsigned passes = 0;          // Ordinary moby groups' steps.
+        unsigned opaque_glow = 0;     // Glow steps with an opacity split, in the opaque pass.
+        unsigned glow_only = 0;       // Steps that draw only the glow.
+        unsigned translucent = 0;     // The translucent step.
+        unsigned overlay = 0;         // The metal step, which draws the overlay pass.
+        unsigned effects = 0;         // Effect groups' steps.
+        unsigned additive = 0;        // Steps for additive (blend 2) effects.
+        unsigned billboard = 0;       // Steps for billboard (blend 5) effects.
+        unsigned effect_winding = 0;  // Steps that sort the faces of blend 1 effects.
+    };
+
+    // A layer's colour round as prepare_layer_colour gathers it.
+    struct ColourRound {
+        const LayerColourDraw& draw;    // The round.
+        PreparedLayerColour& prepared;  // What it gathers.
+        bool mobys;                     // Whether the layer is the mobys'.
+        bool profile;                   // Whether the material setup is timed.
+        bool solid;                     // Whether the solid pass draws.
+        bool cutout;                    // Whether the cutout pass draws.
+        bool translucent;               // Whether the blended pass draws.
+        bool authored;                  // Whether enhanced materials draw.
+        bool enhanced;                  // Whether enhanced rendering reads emission images.
+        bool terrain_pvs;               // Whether PVS-culled terrain reads compact streams.
+        MobyPassMasks masks;            // The moby steps' masks.
+        std::chrono::steady_clock::duration material_time{};  // The material setup time.
+    };
+
+    // One group of a colour round, as prepare_group_colour gathers it.
+    struct GroupColour {
+        Group& group;                                    // The group.
+        PreparedDrawGroup& draw_group;                   // Its run of prepared materials.
+        const renderer::GpuCullView& view;               // The camera's culling.
+        unsigned opaque_passes;                          // The opaque passes it draws.
+        unsigned blended_pass;                           // Its blended pass, or 0.
+        unsigned overlay_pass;                           // Its overlay pass, or 0.
+        bool sort_faces;                                 // Whether it draws sorted faces.
+        const RepairedWinding* repair;                   // Its repaired winding, read; or null.
+        std::vector<renderer::RasterBuffer>& geometry;   // The buffers its passes read.
+        std::vector<renderer::RasterTexture>& textures;  // The images its passes read.
+        MeshBuffers buffers;                             // Its model's mesh buffers.
+    };
+
+    // The masks of the moby steps the round `draw` draws.
+    MobyPassMasks moby_pass_masks(const LayerColourDraw& draw) const;
+    // Adds moby step `step`, bit `bit`, to `masks`; `skip_non_glow` when glow steps draw only the
+    // glow.
+    static void add_moby_step(
+        MobyPassMasks& masks, const MobyPassStep& step, unsigned bit, bool skip_non_glow
+    );
+    // The steps a visible moby `group` draws by its blend mode.
+    static unsigned moby_group_passes(const MobyPassMasks& masks, const Group& group);
+    // Gathers group `i`'s material passes, streams and images for the round.
+    void prepare_group_colour(ColourRound& round, std::size_t i);
+    // Whether `group` draws sorted faces with these passes.
+    static bool group_sorts_faces(
+        const ColourRound& round, const Group& group, unsigned opaque_passes, unsigned blended_pass
+    );
+    // Gathers a group's material slots, then its streams and its materials' images.
+    void finish_group_colour(ColourRound& round, GroupColour& colour);
+    // Gathers the material slots of a group's primitives that draw this round.
+    void gather_group_slots(ColourRound& round, GroupColour& colour);
+    // Gathers the slots of terrain model `model`'s compact stream for `passes`, and the stream.
+    void gather_compact_slots(
+        ColourRound& round, GroupColour& colour, std::uint32_t model, unsigned passes
+    );
+    // Adds the passes of `passes` each of `primitives` draws to the group, and its material slot;
+    // with `filter_terrain` the terrain primitives the PVS hides are skipped.
+    void gather_material_slots(
+        ColourRound& round,
+        GroupColour& colour,
+        std::span<const Primitive> primitives,
+        unsigned passes,
+        bool filter_terrain = false
+    );
+    // The passes of `passes` that `primitive` of `group` draws.
+    unsigned primitive_passes(
+        const ColourRound& round, const Group& group, const Primitive& primitive, unsigned passes
+    ) const;
+    // Adds the vertex, index and instance streams a group's passes read.
+    void gather_group_streams(const ColourRound& round, GroupColour& colour);
+    // Adds a group's mesh streams to `inputs`, its repaired winding when `winding`, and its camera
+    // and PVS (`broad`) instance lists.
+    void gather_group_geometry(
+        GroupColour& colour,
+        std::vector<renderer::RasterBuffer>& inputs,
+        bool camera,
+        bool broad,
+        bool winding
+    );
+    // Prepares the images of each of a group's material slots.
+    void prepare_group_materials(const ColourRound& round, const GroupColour& colour);
+    // `geometry` and `textures` sorted, each once, with the textures every colour pass reads.
+    renderer::RasterInputs finish_colour_inputs(
+        std::vector<renderer::RasterBuffer>& geometry,
+        std::vector<renderer::RasterTexture>& textures,
+        bool mobys,
+        const renderer::RenderState& state
+    ) const;
+
+    // The steps of upload, in order.
+    // Builds every scene shader from its recipe, and the rigid prepass programs when it can; false,
+    // with `error` set, when a scene shader cannot be built.
+    bool build_scene_shaders(std::string& error);
+    // The scene shaders, in the order of their recipes' slots (scene_shader_recipes).
+    std::array<renderer::Shader*, 25> shader_destinations();
+    // Keeps the level's models, its animated scenery and spins, and each scenery layer's loaded
+    // instances with their draw distances and centres.
+    void keep_scenery(const LevelData& level);
+    // Keeps the shrubs' billboards and, for those that have one, their colour: the average of
+    // their 24 lit colours.
+    void prepare_shrub_colours(const LevelData& level);
+    // Marks the primitives that have a glow packet's vertex; the mobys' glow pass leaves out the
+    // others.
+    void mark_glow_primitives(const LevelData& level);
+    // Keeps the level's materials and light sets, and its directional lights from them.
+    void keep_level_lights(const LevelData& level);
+    // Adds the white texture, the level's textures and its variant images to `textures`.
+    void add_level_textures(const LevelData& level, renderer::TexturePool& textures);
+    // Records each model's distinct material slots, and whether any is cutout or metal.
+    void prepare_classic_materials();
+    // Adds a copy sorted by material of each static model of two or more primitives, its indices
+    // after `indices`.
+    void add_sorted_copies(const LevelData& level, std::vector<std::uint32_t>& indices);
+    // Copies the glow primitives' triangles that have a glow vertex after the rest of `indices`.
+    void add_glow_copies(const LevelData& level, std::vector<std::uint32_t>& indices);
+    // Keeps `indices` and records, per primitive, whether every vertex is opaque enough to cast a
+    // solid shadow.
+    void mark_solid_primitives(const LevelData& level, const std::vector<std::uint32_t>& indices);
+    // Records each static model's prepass passes and shadow ranges.
+    void prepare_static_shadow_ranges();
+    // Makes the static models' shadow geometry, with enhanced rendering and the plain dry shadow
+    // shader.
+    void prepare_static_shadow_geometry(
+        const LevelData& level, const std::vector<std::uint32_t>& indices
+    );
+    // Writes the level's vertex, packed position and index buffers.
+    void upload_level_buffers(const LevelData& level, const std::vector<std::uint32_t>& indices);
+    // Keeps the relighting data and uploads the level's light colours to their texture.
+    void upload_light_colours(const LevelData& level);
+    // Builds every layer's groups, loads the lighting's probe bake and, with texture-prepare on,
+    // makes the materials' textures; then records the level's sizes.
+    void finish_upload(const LevelData& level, renderer::TexturePool& textures);
+    // Empties the colour inputs and prepared bindings of the last round.
+    void clear_colour_inputs();
+    // Records the sizes of the level the scene now holds, which add_loaded_models checks.
+    void remember_level_sizes(const LevelData& level);
+
+    // The steps of draw_visible_layer, in order.
+    // The state one draw_visible_layer call shares between its steps.
+    struct VisibleLayer;
+    // One step of draw_visible_layer: a moby step, or a static layer's pass.
+    struct VisibleStep;
+    // One group drawn in a step, and the run of primitives being joined.
+    struct VisibleGroup;
+    // The bindings that pick one run's material.
+    struct RunMaterial;
+    // The options that choose a colour step's shader.
+    struct ColourShaderFlags;
+    // How a step starts: drawn, skipped, or the end of the layer's steps.
+    enum class StepStart {
+        Draw,
+        Skip,
+        Stop
+    };
+    // Turns on the layer's clip planes, depth range and textures, and the passes' GL state.
+    void begin_visible_layer(VisibleLayer& drawn) const;
+    // Makes `shader` current with the frame's uniforms.
+    void use_visible_shader(
+        const VisibleLayer& drawn, const renderer::Shader& shader, bool depth_matched, bool prepared
+    );
+    // The depth prepass's uniforms: the view, skinning and texture units.
+    static void bind_prepass_uniforms(const VisibleLayer& drawn, const renderer::Shader& shader);
+    // The ambient visibility uniforms, and its texture on unit 11 when there is one.
+    static void bind_ambient_visibility(
+        const renderer::RenderState& state, const renderer::Shader& shader
+    );
+    // The lighting switch, skinning, light sets and point lights' uniforms.
+    void bind_visible_lights(const VisibleLayer& drawn, const renderer::Shader& shader);
+    // The registered lighting's, the shadows', the fog's and the passes' uniforms.
+    void bind_visible_lighting(
+        const VisibleLayer& drawn, const renderer::Shader& shader, bool depth_matched
+    );
+    // Sets up `step` from its pass, and says whether it draws.
+    StepStart start_visible_step(const VisibleLayer& drawn, VisibleStep& step) const;
+    // Draws one step: its timing, program and state, then its groups.
+    void run_visible_step(VisibleLayer& drawn, VisibleStep& step);
+    // Names and starts the step's GPU timing.
+    static void time_visible_step(const VisibleLayer& drawn, VisibleStep& step);
+    // The program `step` draws with, the rigid depth program included.
+    const renderer::Shader* select_step_shader(const VisibleLayer& drawn, VisibleStep& step) const;
+    // The colour shader `step` draws with, after the baked probe fallback.
+    const renderer::Shader* choose_colour_shader(
+        const VisibleLayer& drawn, VisibleStep& step
+    ) const;
+    // The colour shader `flags` pick for `step`, before the baked probe fallback.
+    const renderer::Shader* pick_colour_shader(
+        const VisibleLayer& drawn, const VisibleStep& step, const ColourShaderFlags& flags
+    ) const;
+    // The depth prepass's shader.
+    const renderer::Shader* depth_shader(const renderer::RenderState& state, bool solid) const;
+    // The opaque colour shader reading the early lighting, else the one lighting each fragment.
+    const renderer::Shader* colour_or_early_shader(bool early, bool solid) const;
+    // Binds `wanted` when the program differs or was set up for another pass.
+    void bind_step_program(VisibleLayer& drawn, VisibleStep& step, const renderer::Shader& wanted);
+    // The step's depth test, blending and pass uniforms on the bound program.
+    void set_step_state(const VisibleLayer& drawn, VisibleStep& step) const;
+    // Records a prepared step through the colour graph with its declared inputs.
+    void record_visible_step(VisibleLayer& drawn, VisibleStep& step);
+    // The inputs a prepared step declares.
+    static const renderer::RasterInputs& step_colour_inputs(
+        const PreparedLayerColour& prepared, const VisibleStep& step
+    );
+    // Draws each group `step` takes.
+    void draw_step_groups(VisibleLayer& drawn, VisibleStep& step);
+    // Draws group `gi` when `step` takes it.
+    void draw_visible_group(VisibleLayer& drawn, VisibleStep& step, std::size_t gi);
+    // Whether `step` draws the group; sets its list and instance count.
+    bool admits_visible_group(
+        VisibleLayer& drawn, const VisibleStep& step, VisibleGroup& group
+    ) const;
+    // Whether the rigid prepass draws `g`; counts the groups it skips.
+    bool rigid_group_covered(VisibleLayer& drawn, const VisibleStep& step, const Group& g) const;
+    // Switches to the group's depth program in the rigid prepass, and binds its deformation.
+    void use_group_program(VisibleLayer& drawn, VisibleStep& step, const VisibleGroup& group);
+    // The group's colour writes, blend, uniforms and vertex array.
+    void set_group_uniforms(
+        const VisibleLayer& drawn, const VisibleStep& step, const VisibleGroup& group
+    ) const;
+    // The vertex array of the list the group draws.
+    static unsigned group_vao(const VisibleGroup& group);
+    // The group's GPU-culled batch.
+    renderer::GpuInstanceBatch group_batch(const VisibleLayer& drawn, VisibleGroup& group);
+    // Draws the group's primitives that `step` takes, in runs.
+    void draw_group_runs(VisibleLayer& drawn, VisibleStep& step, VisibleGroup& group);
+    // The primitives the group draws, binding a compact stream's index buffer.
+    const std::vector<Primitive>* group_primitives(
+        VisibleLayer& drawn, const VisibleStep& step, VisibleGroup& group
+    );
+    // Adds `p` to the group's run when `step` draws it.
+    void add_run_primitive(
+        VisibleLayer& drawn, VisibleStep& step, VisibleGroup& group, const Primitive& p
+    );
+    // Whether `step` draws `p` of the group.
+    bool step_draws_primitive(
+        VisibleLayer& drawn, const VisibleStep& step, const VisibleGroup& group, const Primitive& p
+    ) const;
+    // Whether glass stays out of `step`.
+    static bool glass_outside_step(const VisibleLayer& drawn, const VisibleStep& step);
+    // Draws the group's run, if any, with its material bound, then empties it.
+    void flush_run(VisibleLayer& drawn, VisibleStep& step, VisibleGroup& group);
+    // The prepared bindings of the group's run material; throws when there are none.
+    const PreparedMaterialDraw* prepared_run_material(
+        const VisibleLayer& drawn, const VisibleGroup& group
+    ) const;
+    // The run's material variant.
+    std::uint64_t run_variant(
+        const VisibleGroup& group, const PreparedMaterialDraw* prepared, bool enhanced
+    ) const;
+    // The run's material, resolved.
+    const Material& resolve_run_material(const VisibleGroup& group, const RunMaterial& run) const;
+    // Whether the run is glass in the metal step.
+    bool run_glass(
+        const VisibleStep& step, const VisibleGroup& group, const RunMaterial& run
+    ) const;
+    // Binds the run's material where it changed.
+    void bind_run_material(
+        VisibleLayer& drawn,
+        const VisibleStep& step,
+        const VisibleGroup& group,
+        const RunMaterial& run
+    );
+    // The run material's authored properties and emission.
+    void bind_run_emission(
+        VisibleLayer& drawn,
+        const VisibleStep& step,
+        const VisibleGroup& group,
+        const RunMaterial& run,
+        const Material& m
+    );
+    // Binds the run material's colour image and its colours.
+    static void bind_run_texture(
+        VisibleLayer& drawn,
+        const RunMaterial& run,
+        const Material& m,
+        renderer::TextureHandle texture
+    );
+    // Submits the run, its back faces first where sorted, and counts the draws.
+    void draw_run(VisibleLayer& drawn, const VisibleStep& step, VisibleGroup& group, bool glass);
+    // Draws a moby run's extra surface layers.
+    void draw_run_layers(VisibleLayer& drawn, const VisibleStep& step, VisibleGroup& group);
+    // Submits indices for the group's instances.
+    void submit_run(
+        VisibleLayer& drawn, const VisibleGroup& group, std::uint32_t first, std::uint32_t count
+    );
+    // Restores the layer's GL state and publishes its profile and gauges.
+    void finish_visible_layer(VisibleLayer& drawn) const;
+    // The layer's culling and prepass counts, as stats gauges.
+    static void publish_visible_gauges(const VisibleLayer& drawn);
 
     DrawnCascades m_drawn_cascades;  // What the atlas last drew.
     unsigned m_kept_cascades = 0;    // the cascades this frame keeps from the last, one bit each
