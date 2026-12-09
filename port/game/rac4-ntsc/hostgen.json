@@ -186,6 +186,7 @@
       "exe": "baserom/SCUS_974.65.elf"
     },
     "signatures": {
+      "func_00475AD0": "float (int, int, float, float, float, float)",
       "func_0044A410": "int (int, int, int, int, int, unsigned long long, int, float, float, float, float)",
       "func_0044A5C8": "int (int, int, int, int, int, unsigned long long, int, float, float, float, float)",
       "func_0044A7D0": "int (int, int, int, int, int, unsigned long long, unsigned long long, int, float, float, float, float, float, float)"
