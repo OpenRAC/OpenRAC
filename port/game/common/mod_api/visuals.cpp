@@ -1024,8 +1024,12 @@ openrac_gaddr text(std::uint32_t kind, std::uint32_t key) {
                 static bool told = false;
                 if (!told) {
                     told = true;
-                    log::warn("the game's string space is nearly full ({} of {} bytes): the mods' "
-                              "texts not shown yet stay the game's", used, GUEST_STRINGS_SIZE);
+                    log::warn(
+                        "the game's string space is nearly full ({} of {} bytes): the mods' "
+                        "texts not shown yet stay the game's",
+                        used,
+                        GUEST_STRINGS_SIZE
+                    );
                 }
                 return 0;
             }

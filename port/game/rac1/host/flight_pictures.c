@@ -170,7 +170,12 @@ static void even_out_glyph(const unsigned char* faded, int u, int v) {
 /* What the font has at byte C, as the game's print draws it: nothing (a space, a control or colour
  * byte), a glyph, or a letter with its accent (0x80 to 0xA7: the letter, then the accent at C + 0x40
  * in the same place). */
-enum { NO_GLYPH, GLYPH, ACCENTED };
+enum {
+    NO_GLYPH,
+    GLYPH,
+    ACCENTED
+};
+
 #define ACCENTED_FIRST 0x80
 #define ACCENTED_END 0xA8
 #define ACCENT_STEP 0x40
@@ -273,8 +278,14 @@ static const TextLayout story_caption = {STORY_WIDTH, STORY_HEIGHT, 11.0f, 30.0f
 
 /* Glyph G of the font onto PIXELS (laid out as L), its pen at PEN and its line's top at LINE_TOP,
  * scaled by SCALE: each pixel takes the glyph's cover, added to what is there. */
-static void draw_glyph(gaddr pixels, const TextLayout* l, const unsigned char* glyph, float pen,
-                       float line_top, float scale) {
+static void draw_glyph(
+    gaddr pixels,
+    const TextLayout* l,
+    const unsigned char* glyph,
+    float pen,
+    float line_top,
+    float scale
+) {
     const float top = line_top + (int8_t)glyph[2] * scale;
     const int x0 = (int)floorf(pen), x1 = (int)ceilf(pen + FONT_CELL * scale);
     const int y0 = (int)floorf(top), y1 = (int)ceilf(top + FONT_CELL * scale);
@@ -284,8 +295,9 @@ static void draw_glyph(gaddr pixels, const TextLayout* l, const unsigned char* g
             if (u < 0.0f || v < 0.0f || u >= FONT_CELL || v >= FONT_CELL) {
                 continue;
             }
-            const float sum = GREF(uint8_t, pixels + y * l->width + x)
-                              + 0x80 * powf(cover(glyph[0] + u, glyph[1] + v) / 0x80, CAPTION_WEIGHT);
+            const float sum =
+                GREF(uint8_t, pixels + y * l->width + x)
+                + 0x80 * powf(cover(glyph[0] + u, glyph[1] + v) / 0x80, CAPTION_WEIGHT);
             GREF(uint8_t, pixels + y * l->width + x) =
                 (unsigned char)(sum > 0x80 ? 0x80 : sum + 0.5f);
         }
