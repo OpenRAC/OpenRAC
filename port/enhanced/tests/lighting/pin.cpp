@@ -377,20 +377,21 @@ void gi_hash() {
     if (bake_lz4_available()) {
         const std::vector<std::uint8_t> zeros(5000, 7);
 
+        std::string packed;
+
         write_file(root / "region-1.orpg", compress_bake_asset(zeros));
-        text += std::format("{:016x}\n", environment_gi_hash(root));
+        packed += std::format("{:016x}\n", environment_gi_hash(root));
         write_file(root / "region-1.orpg", zeros);
-        text += std::format("{:016x}\n", environment_gi_hash(root));
-    } else {
-        text += "no lz4\n";
+        packed += std::format("{:016x}\n", environment_gi_hash(root));
+        pin("gi hash lz4", packed, R"(eda0382b9677d9ae
+eda0382b9677d9ae
+)");
     }
 
     std::filesystem::remove_all(root);
     pin("gi hash", text, R"(reflection bake requires GI assets
 972610845fcc9386
 6b0adc2f3a6ac685
-eda0382b9677d9ae
-eda0382b9677d9ae
 )");
 }
 
@@ -630,7 +631,15 @@ void decode() {
 
     // A compressed file reads the same.
     if (bake_lz4_available()) {
-        text += "lz4 " + summary(decode_environment(compress_bake_asset(current)));
+        pin("decode lz4",
+            summary(decode_environment(compress_bake_asset(current))),
+            R"(8 3 a1b2c3d4e5f60718 b1c2d3e4f5061728 c0ffee0011223344 0 2 2
+1,0/1,0/1,0 1,2,3 -4,-5,-6 7,8,9 -4,-5,-6 7,8,9
+0.6,0.8/1,0/1,0 0.5,0,1 -2,-2,-2 3,3,3 -3,-3,-3 3,3,4
+1 0.6,0.8/1,0/1,0 -1,-1,-1 1,1,1 proxy 0.6,0.8/1,0/1,0 -3,-3,-3 3,3,4
+0 0.8,0.6/0.6,0.8/0.28,0.96 0,0,0 2,2,2 proxy 0.8,0.6/0.6,0.8/0.28,0.96 -5,-5,-5 5,5,6
+5760 aef5330224d76af2 6656 f5728e8669532e5d 4096 05585c634587e82a
+)");
     }
 
     auto bad = current;
@@ -696,12 +705,6 @@ gpu
 1 0.6,0.8/1,0/1,0 -1,-1,-1 1,1,1 proxy 0.6,0.8/1,0/1,0 -3,-3,-3 3,3,4
 0 0.8,0.6/0.6,0.8/0.28,0.96 0,0,0 2,2,2 proxy 0.8,0.6/0.6,0.8/0.28,0.96 -5,-5,-5 5,5,6
 0 cbf29ce484222325 6656 f5728e8669532e5d 4096 05585c634587e82a
-lz4 8 3 a1b2c3d4e5f60718 b1c2d3e4f5061728 c0ffee0011223344 0 2 2
-1,0/1,0/1,0 1,2,3 -4,-5,-6 7,8,9 -4,-5,-6 7,8,9
-0.6,0.8/1,0/1,0 0.5,0,1 -2,-2,-2 3,3,3 -3,-3,-3 3,3,4
-1 0.6,0.8/1,0/1,0 -1,-1,-1 1,1,1 proxy 0.6,0.8/1,0/1,0 -3,-3,-3 3,3,4
-0 0.8,0.6/0.6,0.8/0.28,0.96 0,0,0 2,2,2 proxy 0.8,0.6/0.6,0.8/0.28,0.96 -5,-5,-5 5,5,6
-5760 aef5330224d76af2 6656 f5728e8669532e5d 4096 05585c634587e82a
 unsupported environment asset; rebake reflections
 unsupported environment asset version
 environment asset size mismatch
