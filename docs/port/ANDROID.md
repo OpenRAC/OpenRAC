@@ -331,8 +331,8 @@ copy of OpenRAC, and the APK (`yarn tauri android build`).
 
 In CI (`.github/workflows/launcher.yml`) Android is a row of the build matrix
 on `ubuntu-latest`, which has the SDK and NDK: `build_android.py --no-apk`,
-then the APK, kept with the other installers and added to the draft release
-on a `launcher-v*` tag. `checks.yml` runs the port's OpenGL ES tests on Mesa
+then the APK, kept with the other installers and added to a stable release
+(`stable-release.yml`). `checks.yml` runs the port's OpenGL ES tests on Mesa
 and the Android launcher pages in a headless browser (`yarn test:android`).
 
 **Signing.** With the repository's `ANDROID_KEYSTORE` secrets the APK has the
