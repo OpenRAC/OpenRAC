@@ -19,7 +19,6 @@
   "skip": [
     "src/boot_elf/core/libgcc",
     "src/boot_elf/text/3C6718.c",
-    "src/frontbin/3C6360.c",
     "src/levels/32_vidcomic_4/L32_003BE008.c",
     "src/levels/shared/L01_003D0D48.c",
     "src/levels/shared/L01_0045A6F0.c",
@@ -613,6 +612,10 @@
     }
   },
   "result_allow": "checks/result_allow.tsv",
+  "stub_allow": "checks/stub_allow.tsv",
+  "stub_callers_left_out": {
+    "^src/(us/)?levels/((shared/|func_)?L)?(39|4[0-9]|5[0-5])_|^func_L(39|4[0-9]|5[0-5])_": "the multiplayer levels' code (level 39's menus, the maps 40 to 55): the multiplayer executable runs it (mp/hostgen.json), where its calls into the engine core reach that executable's functions; here they name the boot program's at the same addresses"
+  },
   "from_assembly": [
     "func_L03_0044DC40",
     "func_L03_0044DC88",

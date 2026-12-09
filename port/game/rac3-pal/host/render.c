@@ -789,6 +789,26 @@ int func_L01_004B6ED0(void) {
     return 0;
 }
 
+/* The ties' colours and the shrubs' lighting in frontbin's DrawFrame (func_00388AF8) and in the
+ * boot program's, the loading screen's (func_00388ED8): the same VU0 lighting programs as the
+ * levels' copies, so the same nothing. Without these rows they were stubs, which returned 0 too, and
+ * the port's report listed them as VU0 routines it could not translate. */
+int func_003DD768__frontbin(void) {
+    return 0;
+}
+
+int func_003DDB20(void) {
+    return 0;
+}
+
+int func_003E0B10__frontbin(void) {
+    return 0;
+}
+
+int func_003E0EC8(void) {
+    return 0;
+}
+
 int func_L01_004B3178(void) {
     return 0;
 }
