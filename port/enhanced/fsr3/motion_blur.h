@@ -6,6 +6,7 @@
 
 #pragma once
 
+#include <functional>
 #include <optional>
 
 #include "enhanced/fsr3/frame_target.h"
@@ -66,15 +67,27 @@ private:
     void copy_colour(const renderer::RenderTarget& display);
     // Produces exposure-scaled velocity and receiver depth for the dilation pass.
     void extract_velocity(const Passes& passes);
+    // Sets the state every pass draws with: the empty vertex array, no tests and no blending.
+    void begin_passes() const;
+    // Returns the first jump of the flood: the smallest power of two that covers the blur radius
+    // in seed cells.
+    int first_jump(const Passes& passes) const;
+    // Returns the flood program of the passes after the first.
+    renderer::Shader& next_jump(bool fast, bool unique);
     // Propagates exact source coordinates and returns the final ping-pong target index.
     int jump_flood(const Passes& passes);
     // Resolves moving samples and, for direct reconstruction, copies stationary pixels too.
     void gather(const Passes& passes, int source);
-    // Sizes the velocity and seed targets for `width` by `height` output from `render_width` by
-    // `render_height` input. False with `error` set when it fails.
+    // Sizes the velocity and seed targets for `display` output from `render` input, the seeds at
+    // half resolution unless `quality`. False with `error` set when it fails.
     bool prepare(
-        int width, int height, int render_width, int render_height, bool quality, std::string& error
+        std::array<int, 2> display, std::array<int, 2> render, bool quality, std::string& error
     );
+    // Builds the flood, resolve and velocity programs once. False with `error` set when one of the
+    // needed ones does not build.
+    bool build_programs(std::string& error);
+    // Builds the velocity extraction of each mode. False with `error` set when one does not build.
+    bool build_velocity_programs(std::string& error);
     // Sizes the colour copy. False with `error` set when it fails.
     bool prepare_colour(int width, int height, std::string& error);
     // Velocity target, and the colour copy.
@@ -103,6 +116,25 @@ private:
         bool fast, unique;
         bool operator==(const FloodSetup&) const = default;
     };
+
+    // Sets the viewport to the seed targets of a `render_size` frame.
+    void set_seed_viewport(std::array<int, 2> render_size) const;
+    // Returns the flood setup of `passes` with first jump `jump`.
+    FloodSetup flood_setup(const Passes& passes, int jump, bool fast, bool unique) const;
+    // Runs the flood from `jump` down to one cell: `programs[0]` for the first pass and
+    // `programs[1]` for the rest, calling `set_up` with each program and pass number before it
+    // draws. Counts the passes in `pass_count` and returns the seed target written last.
+    int run_flood(
+        std::array<renderer::Shader*, 2> programs,
+        int jump,
+        const std::function<void(const renderer::Shader&, int)>& set_up,
+        int& pass_count
+    );
+    // Sets the flood uniforms of `setup` on `program`, which is in use.
+    static void set_flood_uniforms(const renderer::Shader& program, const FloodSetup& setup);
+    // Draws one flood pass of `program` at `jump` from seed target `source` into the other; the
+    // `first` pass reads only the velocity.
+    void flood_pass(const renderer::Shader& program, int source, int jump, bool first);
 
     std::optional<FloodSetup> m_flood_setup;  // Last flood setup; unset after a resize.
     unsigned m_vao = 0;                       // Vertex array.

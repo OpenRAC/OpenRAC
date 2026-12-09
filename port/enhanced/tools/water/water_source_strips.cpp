@@ -108,7 +108,8 @@ Point vertex(const Image& image, std::size_t at, const Layout& layout) {
 
 // Rejects degenerate art triangles using the reference's squared cross-product tolerance.
 bool has_area(const Triangle& triangle) {
-    Point a{}, b{};
+    Point a{};
+    Point b{};
 
     // Winding and authored normals do not affect two-sided water geometry.
     for (unsigned axis = 0; axis < 3; ++axis) {
@@ -123,19 +124,24 @@ bool has_area(const Triangle& triangle) {
     return cross[0] * cross[0] + cross[1] * cross[1] + cross[2] * cross[2] > 1e-8;
 }
 
+// Where one strip's record is, and its vertices when the table gives them directly.
+struct StripAddress {
+    std::size_t record;    // Address of the record.
+    std::size_t vertices;  // Address of the vertices, or 0 to read it from the record.
+};
+
 // Appends one bounded strip in its original consecutive-triangle order.
 void append_strip(
     Surface& result,
     const Image& image,
-    std::size_t record,
-    std::size_t vertices_address,
+    StripAddress address,
     const json::Value& table,
     const Layout& layout
 ) {
-    const auto pointer = vertices_address
-                             ? vertices_address
-                             : image.word(record + integer(table["pointer_offset"], 4096));
-    const auto count = image.word(record + integer(table["count_offset"], 4096));
+    const auto pointer = address.vertices
+                             ? address.vertices
+                             : image.word(address.record + integer(table["pointer_offset"], 4096));
+    const auto count = image.word(address.record + integer(table["count_offset"], 4096));
 
     // A strip cannot allocate arbitrary geometry from a corrupt source count.
     if (count < 3 || count > 4096) {
@@ -216,7 +222,7 @@ Surface strips(const Image& image, const json::Value& table) {
     // Records belonging to one source merge art layers into one physical body.
     for (std::size_t index = 0; index < count; ++index) {
         append_strip(
-            result, image, address + index * stride, vertices_address, table, vertex_layout
+            result, image, {address + index * stride, vertices_address}, table, vertex_layout
         );
     }
 

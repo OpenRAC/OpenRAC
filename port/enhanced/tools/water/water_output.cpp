@@ -36,7 +36,7 @@ void write_cells(std::ostream& output, std::span<const Body> bodies) {
             row[3] = static_cast<double>(index);
 
             // Each field texel keeps its original four-channel layout.
-            for (double value : row) {
+            for (const double value : row) {
                 write_float(output, value);
             }
         }
@@ -47,7 +47,7 @@ void write_cells(std::ostream& output, std::span<const Body> bodies) {
         // Hydraulic texels retain receiver order.
         for (const auto& row : body.hydraulics) {
             // Optical depth stays separate from the solver-depth channel.
-            for (double value : row) {
+            for (const double value : row) {
                 write_float(output, value);
             }
         }
@@ -89,7 +89,7 @@ void write_fields(
         // Each body keeps the existing five-texel metadata layout.
         for (const auto& row : metadata) {
             // All channels narrow at the same float32 format boundary.
-            for (double value : row) {
+            for (const double value : row) {
                 write_float(output, value);
             }
         }

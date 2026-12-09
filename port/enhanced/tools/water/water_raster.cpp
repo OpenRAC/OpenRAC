@@ -248,7 +248,7 @@ void banks(Raster& raster, const Input& input) {
     double high = -INFINITY;
 
     // Only finite art heights contribute to vertical collision pruning.
-    for (double height : raster.heights) {
+    for (const double height : raster.heights) {
         // Absent art must not widen the water-height band.
         if (std::isfinite(height)) {
             low = std::min(low, height);

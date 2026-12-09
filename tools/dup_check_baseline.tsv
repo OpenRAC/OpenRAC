@@ -79,10 +79,10 @@ port/enhanced/tools/baker/main.cpp	port/game/common/frontend/interpolation.cpp	5
 port/enhanced/tools/baker/output/debug_preview.cpp	port/enhanced/tools/baker/output/debug_preview.cpp	a98df0398b84b5913c833db3
 port/enhanced/tools/baker/output/debug_preview.cpp	port/enhanced/tools/baker/output/environment_stage.cpp	1b7e76aa2d9d59a53854fcf6
 port/enhanced/tools/baker/output/density_stage.cpp	port/enhanced/tools/baker/output/environment_stage.cpp	9e323e1a2010f55cf4e4fedb
-port/enhanced/tools/baker/output/density_stage.cpp	port/enhanced/viewer/environment_lighting.cpp	49cde0f25a45bae7b52839cf
+port/enhanced/tools/baker/output/density_stage.cpp	port/enhanced/viewer/environment_lighting.cpp	9e323e1a2010f55cf4e4fedb	the file read moved into read_environment_file in the C-09 refactor; same code, new indent
 port/enhanced/tools/baker/output/environment_stage.cpp	port/enhanced/tools/baker/output/environment_stage.cpp	0d2bbaaf01c39ec45766e949
 port/enhanced/tools/baker/output/environment_stage.cpp	port/enhanced/tools/baker/output/environment_water_inputs.cpp	5019b1b9dcabf9a64e6791e9
-port/enhanced/tools/baker/output/environment_stage.cpp	port/enhanced/viewer/environment_lighting.cpp	e98928882f760bdae88457cd
+port/enhanced/tools/baker/output/environment_stage.cpp	port/enhanced/viewer/environment_lighting.cpp	a90755bf20045a217f36a544	the file read moved into read_environment_file in the C-09 refactor; same code, new indent
 port/enhanced/tools/baker/pipeline/coordinator_protocol.cpp	port/enhanced/tools/water/water_source_image.cpp	a3535cea6f734ebb4eea90ed
 port/enhanced/tools/baker/pipeline/pipeline_config.cpp	port/enhanced/viewer/probe_lighting.cpp	5685e08d39220ffdb96d690a
 port/enhanced/tools/baker/planning/coverage_stage.cpp	port/enhanced/tools/baker/planning/region_plan_json.h	f7a86f255e1cc4f42751a16a

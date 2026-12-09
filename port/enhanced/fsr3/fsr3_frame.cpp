@@ -340,9 +340,14 @@ bool Fsr3::State::resolve_images(
     // Select the reference before dispatch: only frames that will blur borrow its output.
     const bool blur_frame = !dispatch.reset && !blur_mode_changed && blur_strength > 0
                             && (!camera_blur || blur_settings.cutscene_multiplier > 0);
-    const auto delta = !blur_frame   ? std::optional<renderer::Vec3>{}
-                       : camera_blur ? std::optional{renderer::Vec3{}}
-                                     : fsr3_detail::reference_displacement(camera, old_camera);
+    std::optional<renderer::Vec3> delta;
+
+    // A camera blur has no reference; other frames that blur take the reference's displacement.
+    if (blur_frame) {
+        delta = camera_blur ? std::optional{renderer::Vec3{}}
+                            : fsr3_detail::reference_displacement(camera, old_camera);
+    }
+
     const unsigned blur_output =
         delta && !plain
                 && renderer::render_opt::enabled(renderer::render_opt::Opt::MotionBlurFastPath)
