@@ -19,6 +19,8 @@ struct BakeSceneExport;
 
 // Appends eligible render triangles in layer order; rejects malformed primitives and positions.
 using TriangleMaterial = std::pair<std::uint32_t, int>;
+// Fills `out` with the level's bake geometry, and `triangle_materials`, when given, with each
+// triangle's model and material slot.
 void append_probe_geometry(
     const scene::LevelData& level,
     BakeSceneExport& out,

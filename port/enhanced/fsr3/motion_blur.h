@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
+// Per-pixel motion blur for the FSR3 path: one frame's inputs, and the passes that turn the frame's
+// motion vectors into blurred colour.
+
 #pragma once
 
 #include <optional>
@@ -51,10 +55,11 @@ public:
 private:
     // Validated tuning is shared by the three passes of one synchronous frame.
     struct Passes {
-        const BlurFrame& frame;
-        float intensity;
+        const BlurFrame& frame;  // The frame being blurred.
+        float intensity;         // Blur strength for this frame.
+        // Longest trail in pixels, and samples per pixel.
         int max_radius, samples;
-        float min_motion;
+        float min_motion;  // Shortest motion that blurs.
     };
 
     // Preserves display colour only when the upscaler did not write our input directly.
@@ -65,32 +70,46 @@ private:
     int jump_flood(const Passes& passes);
     // Resolves moving samples and, for direct reconstruction, copies stationary pixels too.
     void gather(const Passes& passes, int source);
+    // Sizes the velocity and seed targets for `width` by `height` output from `render_width` by
+    // `render_height` input. False with `error` set when it fails.
     bool prepare(
         int width, int height, int render_width, int render_height, bool quality, std::string& error
     );
+    // Sizes the colour copy. False with `error` set when it fails.
     bool prepare_colour(int width, int height, std::string& error);
+    // Velocity target, and the colour copy.
     FrameTarget m_velocity, m_colour;
+    // Size of the colour copy.
     std::array<int, 2> m_colour_size{};
     std::array<FrameTarget, 2>
         m_seeds;  // R32UI packed 16-bit source coordinates, ping-ponged by JFA.
+    // Velocity extraction, gameplay and cutscene.
     std::array<renderer::Shader, 2> m_extract_variants;
+    // Flood shaders, the resolve, and the resolve that also copies still pixels.
     renderer::Shader m_first_jump, m_jump, m_resolve, m_copy_resolve;
+    // Half-resolution flood shaders.
     renderer::Shader m_fast_first_jump, m_fast_jump;
-    renderer::Shader m_unique_jump;
+    renderer::Shader m_unique_jump;  // Unique-seed flood; empty when it failed to build.
 
+    // The inputs the flood shaders were last set up with.
     struct FloodSetup {
+        // Display size.
         std::array<int, 2> display;
+        // Shortest motion, and trail spread.
         float min_motion, spread;
+        // First jump distance, and pixels per seed.
         int first_jump, seed_scale;
+        // Half-resolution flood, and unique seeds.
         bool fast, unique;
         bool operator==(const FloodSetup&) const = default;
     };
 
-    std::optional<FloodSetup> m_flood_setup;
-    unsigned m_vao = 0;
+    std::optional<FloodSetup> m_flood_setup;  // Last flood setup; unset after a resize.
+    unsigned m_vao = 0;                       // Vertex array.
+    // Output and render size the targets have.
     std::array<int, 4> m_size{};
-    int m_seed_scale = 1;  // Render pixels per seed cell, 2 with motion-blur-half-flood.
-    bool m_failed = false;
+    int m_seed_scale = 1;   // Render pixels per seed cell, 2 with motion-blur-half-flood.
+    bool m_failed = false;  // True after a failed build, until release.
 };
 
 // Lets go of the bound framebuffer's colour, which the next draw overwrites whole, so that a

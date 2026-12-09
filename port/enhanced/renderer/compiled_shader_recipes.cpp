@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Shared enumeration of enhanced postprocessing, lighting, water, probes and effect materials.
+
 #include "enhanced/renderer/shader_recipe_sources.h"
 #include "renderer/effects/shader_sources.h"
 #include "renderer/gl/shader_recipe.h"
@@ -13,8 +14,11 @@ namespace sources = enhanced::recipe_sources;
 
 // Enumerates normal, refinement and Hi-Z choices for one GTAO evaluation scale.
 void gtao_recipes(ShaderRecipes& recipes, int scale) {
+    // Every GTAO variant: with and without normals.
     for (bool normals : {false, true}) {
+        // Quality and performance.
         for (bool performance : {false, true}) {
+            // With and without Hi-Z.
             for (bool hi_z : {false, true}) {
                 const auto [evaluate, composite] = sources::gtao(scale, normals, performance, hi_z);
                 recipes.compute("GTAO horizons", evaluate);
@@ -32,6 +36,7 @@ void postprocess_recipes(ShaderRecipes& recipes) {
     recipes.graphics("bloom composite", shaders::gtao_vert, shaders::bloom_composite_frag);
     recipes.compute("GTAO depth bounds", shaders::gtao_depth_comp);
 
+    // Full and half resolution.
     for (int scale : {1, 2}) {
         gtao_recipes(recipes, scale);
     }
@@ -41,8 +46,11 @@ void postprocess_recipes(ShaderRecipes& recipes) {
 void lighting_recipes(ShaderRecipes& recipes) {
     lighting::shader_sources::Options options;
 
+    // Early lighting at both scales.
     for (int scale : {2, 4}) {
+        // With full and cheap shadows.
         for (bool fast : {false, true}) {
+            // With and without receiver setup.
             for (bool setup : {false, true}) {
                 recipes.compute(
                     "early GI and cascades", sources::early_lighting(scale, fast, setup, options)
@@ -51,6 +59,7 @@ void lighting_recipes(ShaderRecipes& recipes) {
         }
     }
 
+    // The atmosphere with and without fog volumes.
     for (bool no_volumes : {false, true}) {
         recipes.compute("atmosphere transport", sources::atmosphere(no_volumes));
     }
@@ -77,6 +86,7 @@ void water_recipes(ShaderRecipes& recipes) {
     recipes.compute("Ratchet surface wetness", sources::wetness());
     recipes.compute("water authored UV animation", sources::water_uv());
 
+    // Each of the four wrap modes.
     for (unsigned wrap = 0; wrap < 4; ++wrap) {
         recipes.compute("texture upscale", sources::texture_upscale(wrap));
     }
@@ -94,9 +104,11 @@ void probe_recipes(ShaderRecipes& recipes) {
     );
     recipes.compute("tiled probe-volume culling", ls::probe_selection_comp);
 
+    // The shortlist and tiles variants of probe selection.
     for (auto definition :
          {"#define OPENRAC_PROBE_SHORTLIST 1\n", "#define OPENRAC_PROBE_TILES 1\n"}) {
         std::string source(ls::probe_selection_comp);
+
         source.insert(source.find('\n') + 1, definition);
         recipes.compute("probe selection", source);
     }
@@ -104,6 +116,7 @@ void probe_recipes(ShaderRecipes& recipes) {
 
 // Adds tested, fixed and untextured forms of one assembled effect material.
 void emit_effect(ShaderRecipes& recipes, const std::string& vertex, const std::string& material) {
+    // Fixed and animated effect vertices.
     for (bool fixed : {false, true}) {
         recipes.graphics(
             "effect material",
@@ -126,13 +139,16 @@ void emit_effect(ShaderRecipes& recipes, const std::string& vertex, const std::s
 
 // Combines ocean, spectral-wave and local-water choices for one atmosphere source.
 void water_effect_recipes(ShaderRecipes& recipes, const std::string& medium) {
+    // Water with and without the ocean.
     for (bool ocean : {false, true}) {
+        // With and without a spectrum.
         for (bool spectrum : {false, true}) {
             // A spectrum is available only for the ocean optics path.
             if (spectrum && !ocean) {
                 continue;
             }
 
+            // With the simulation local and over the whole domain.
             for (bool local : {false, true}) {
                 emit_effect(
                     recipes,
@@ -148,6 +164,7 @@ void water_effect_recipes(ShaderRecipes& recipes, const std::string& medium) {
 void effect_recipes(ShaderRecipes& recipes) {
     const std::string plain = "vec3 effect_material(vec3 rgb){return rgb;}\n";
 
+    // Effects with and without the atmosphere.
     for (bool atmosphere : {false, true}) {
         const auto medium = atmosphere ? "#define OPENRAC_EFFECT_ATMOSPHERE 1\n"
                                              + lighting::shader_sources::sampling_source()

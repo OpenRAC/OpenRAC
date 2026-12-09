@@ -2,9 +2,12 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // emission_prepare.h's generated-default cleanup, local override merging and atomic publication.
+
 #include "enhanced/tools/baker/sources/emission_prepare.h"
 
 #include <stdexcept>
+#include <string_view>
+#include <system_error>
 #include <utility>
 
 #include "common/profiler.h"
@@ -16,6 +19,47 @@
 
 namespace openrac::lighting {
 namespace {
+// Installs the catalog `source` as `layer` of `level`, with the textures its profile generates; a
+// missing `source` removes the installed copy.
+void install_layer(
+    const std::filesystem::path& level, std::string_view layer, const std::filesystem::path& source
+) {
+    const auto target = level / "materials" / layer / "material-overrides.json";
+    std::error_code error;
+
+    // A missing source removes the old copy.
+    if (!std::filesystem::exists(source, error)) {
+        // A failed check is an error.
+        if (error) {
+            throw std::runtime_error(error.message());
+        }
+
+        std::filesystem::remove(target, error);
+
+        // A failed remove is an error.
+        if (error) {
+            throw std::runtime_error(error.message());
+        }
+
+        return;
+    }
+
+    const auto parsed = materials::read_catalog(source);
+
+    // The source must parse.
+    if (!parsed) {
+        throw std::runtime_error(parsed.error().message);
+    }
+
+    prepare_material_textures(level, source.parent_path(), target.parent_path() / "textures");
+    const auto written = materials::write_catalog(target, *parsed);
+
+    // A failed write is an error.
+    if (!written) {
+        throw std::runtime_error(written.error().message);
+    }
+}
+
 // Publishes generated source layers separately, preserving root-level local authoring and mod overlays.
 void prepare_material_sources(
     const std::filesystem::path& level,
@@ -24,43 +68,30 @@ void prepare_material_sources(
 ) {
     const auto manifest = bake_json::optional_object(level / "manifest.json");
     const auto game = manifest.find("game");
+
     // Ad-hoc CLI fixtures without source identity retain their existing behaviour.
     if (game == manifest.end() || !game->second.is_string()) {
         return;
     }
+
+    // The game name is letters, digits, _ and -.
     if (game->second.string().empty()
         || game->second.string().find_first_not_of(
                "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-"
            ) != std::string::npos) {
         throw std::runtime_error("invalid material profile game identity");
     }
+
     const auto profiles = catalog.parent_path().parent_path();
+
     const std::pair<std::string_view, std::filesystem::path> sources[] =
         {{"shared", profiles / game->second.string() / "material-overrides.json"},
          {"version", catalog.parent_path() / "material-overrides.json"},
          {"level", defaults.parent_path() / "material-overrides.json"}};
+
+    // Install each layer's catalog.
     for (const auto& [layer, source] : sources) {
-        const auto target = level / "materials" / layer / "material-overrides.json";
-        std::error_code error;
-        if (!std::filesystem::exists(source, error)) {
-            if (error) {
-                throw std::runtime_error(error.message());
-            }
-            std::filesystem::remove(target, error);
-            if (error) {
-                throw std::runtime_error(error.message());
-            }
-            continue;
-        }
-        const auto parsed = materials::read_catalog(source);
-        if (!parsed) {
-            throw std::runtime_error(parsed.error().message);
-        }
-        prepare_material_textures(level, source.parent_path(), target.parent_path() / "textures");
-        const auto written = materials::write_catalog(target, *parsed);
-        if (!written) {
-            throw std::runtime_error(written.error().message);
-        }
+        install_layer(level, layer, source);
     }
 }
 
@@ -141,8 +172,10 @@ Result<bool> prepare_level_emission(
     // Reject malformed configuration before replacing any generated profile.
     try {
         const profiling::Zone zone("Prepare emission profile");
+
         prepare_material_sources(level, catalog, defaults);
         auto resolved = resolve_emission_catalog(level, catalog, execution);
+
         overlay(resolved, resolve_emission_defaults(defaults));
         const auto path = level / "probe-emission.json";
         const auto original = bake_json::optional_object(path);
@@ -162,6 +195,7 @@ Result<bool> prepare_level_emission(
 
         remove_generated(existing, previous);
         auto combined = resolved;
+
         overlay(combined, existing);
 
         // Empty catalogs do not add a provenance record to otherwise local-only authoring.

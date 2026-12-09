@@ -108,6 +108,10 @@ keeps frustum and depth culling enabled. Limit the request to camera angles
 or regions that need it. `camera_visibility_bypass(mod, 0)` clears the
 request, and a level reload or mod unload clears it automatically.
 
+In Ratchet & Clank, a camera a mod writes over the game's with `camera_set`
+(or the developer camera) now turns the baked visibility set off by itself.
+Such a mod no longer loses zones, at the cost of drawing more.
+
 ## Closing
 
 `closing` is called once, before the graphics context goes: destroy the

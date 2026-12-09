@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // The coverage stage decodes one batched request and publishes bounded per-seed result lines.
+
 #include "enhanced/tools/baker/planning/coverage_stage.h"
 
 #include <algorithm>
@@ -48,11 +49,13 @@ std::array<double, Size> coordinates(const json::Value& value) {
 // Decodes the same resolved settings used by the Python reference coverage implementation.
 CoverageSettings read_settings(const json::Value& request) {
     CoverageSettings settings;
+
     settings.lower = coordinates<3>(request["lower"]);
     settings.upper = coordinates<3>(request["upper"]);
     settings.spacing = coordinates<3>(request["spacing"]);
     settings.max_rise = request["max_rise"].number(0);
     settings.padding = request["padding"].number(-1);
+
     return settings;
 }
 
@@ -71,6 +74,7 @@ std::vector<CoverageSeed> read_seeds(const json::Value& request) {
     // Preserve seed order so result indices match the existing Python region list.
     for (const auto& record : request["seeds"].items()) {
         CoverageSeed seed;
+
         seed.bounds = coordinates<6>(record["bounds"]);
         seed.require_anchor = record["require_anchor"].boolean();
 
@@ -93,6 +97,7 @@ std::vector<CoverageSeed> read_seeds(const json::Value& request) {
 // Emits one seed at a time, below the coordinator's per-line limit.
 void write_result(const CoverageResult& result, std::ostream& output) {
     const auto precision = output.precision();
+
     output << std::setprecision(std::numeric_limits<double>::max_digits10)
            << "Coverage result {\"indoor\":" << result.indoor << ",\"limited\":" << result.limited
            << ",\"discovered\":" << result.discovered << ",\"disconnected\":" << result.disconnected

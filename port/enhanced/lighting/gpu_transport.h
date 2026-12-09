@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Probe transport on a Vulkan ray-query device, with the CPU baker's paths and random sequences.
+
 #pragma once
 #include <memory>
 #include <span>
@@ -32,7 +33,9 @@ class GpuTransport {
 public:
     // Null when no Vulkan device has ray queries; the reason goes to the log.
     static std::unique_ptr<GpuTransport> create(const Scene& scene, const BakeSettings& settings);
+    // Takes the prepared device state; only `create` calls it.
     GpuTransport(Key, std::unique_ptr<Impl> impl);
+    // Frees the GPU resources.
     ~GpuTransport();
     GpuTransport(const GpuTransport&) = delete;
     GpuTransport& operator=(const GpuTransport&) = delete;
@@ -53,9 +56,9 @@ public:
     );
 
     // The chosen adapter, for logs.
-    const std::string& device_name() const;
+    [[nodiscard]] const std::string& device_name() const;
 
 private:
-    std::unique_ptr<Impl> m_impl;
+    std::unique_ptr<Impl> m_impl;  // Device, scene and pipelines.
 };
 }  // namespace openrac::lighting::bake_detail

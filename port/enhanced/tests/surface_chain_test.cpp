@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Synthetic geometry drives the real GTAO, probe selection and early GI through Renderer::render.
+
 #include <algorithm>
 #include <array>
 #include <cstdio>
@@ -123,7 +124,7 @@ struct Fixture {
     renderer::Shader colour;       // Synthetic geometry and cache display.
     renderer::FrameBuffer target;  // Shared across warmed reference/prepared comparisons.
     renderer::FrameInput input;    // Lives through all callbacks and later colour draws.
-    unsigned vao = 0;  // Attribute-free fullscreen geometry.
+    unsigned vao = 0;              // Attribute-free fullscreen geometry.
     // Initializes shaders, constant probes and provider registration before graph construction.
     Fixture();
     // Releases providers while the graphics context is current.
@@ -181,6 +182,7 @@ private:
 
 Fixture::Fixture() {
     std::string error;
+
     CHECK(depth.build("surface depth", kVertex, kDepth, error));
     CHECK(colour.build("surface colour", kVertex, kColour, error));
     glGenVertexArrays(1, &vao);
@@ -194,6 +196,7 @@ void main(){value=123u;})",
         error
     ));
     const unsigned zero = 0;
+
     validation_buffer.upload(GL_SHADER_STORAGE_BUFFER, &zero, sizeof(zero), true);
     renderer.set_ambient_occlusion(std::make_unique<renderer::Gtao>());
     CHECK(renderer.add(std::make_unique<Terrain>(*this), error));
@@ -208,28 +211,34 @@ void main(){value=123u;})",
 void Fixture::prepare_probes() {
     std::string error;
     lighting::ProbeGrid grid;
+
     grid.origin = {-64, -64, -64};
     grid.spacing = {64, 64, 64};
     grid.dimensions = {3, 3, 3};
     auto volume = lighting::ProbeVolume::allocate(grid);
+
     // Every synthetic lattice point is usable so visibility cannot hide a scheduling error.
     for (auto& probe : volume.probes) {
         probe.valid = true;
     }
+
     // Unequal channels expose missing GI bindings in exact image comparisons.
     for (auto& texel : volume.irradiance) {
         texel = {.25f, .5f, .75f};
     }
+
     // Distant synthetic occluders leave the test geometry unobstructed.
     for (auto& moments : volume.distance_moments) {
         moments = {1024, 1024 * 1024};
     }
+
     lighting::update_probe_gutters(volume);
     CHECK(probes.upload(test::gpu_probes(volume), error));
     probes.normal_bias = 0;
     probes.view_bias = 0;
     const std::array grids{grid};
     const std::array offsets{0u};
+
     CHECK(selection.prepare(grids, offsets, error));
 }
 
@@ -245,6 +254,7 @@ void clear_shadow(unsigned target, double depth) {
 
 void Fixture::prepare_shadow_targets() {
     std::string error;
+
     // Eight texels cover copied depth, a dynamic patch and wrapped static sampling.
     CHECK(shadow_cache.create_depth(8, 8, error));
     CHECK(shadow_atlas.create_depth(8, 8, error));
@@ -321,6 +331,7 @@ void bind_shadows(
     glUniform4f(shader.uniform("sun_shadow_ends"), 16, 32, 64, 128);
     glUniform1f(shader.uniform("sun_shadow_near"), .1f);
     const auto matrix = renderer::scale(.01f);
+
     glUniformMatrix4fv(shader.uniform("sun_shadow_matrix[0]"), 1, GL_FALSE, matrix.data());
     glUniformMatrix4fv(shader.uniform("hero_shadow_matrix"), 1, GL_FALSE, matrix.data());
     glUniform1i(shader.uniform("sun_shadow_map0"), 7);
@@ -344,6 +355,7 @@ Fixture::~Fixture() {
 
 void Fixture::resize(int width, int height, bool half, int samples) {
     std::string error;
+
     CHECK(target.create(width, height, error, samples, samples == 1));
     input.camera.projection = renderer::perspective_reversed(
         std::numbers::pi_v<float> / 2,
@@ -397,7 +409,9 @@ void Terrain::render_early_lighting(
     if (m_fixture.shadow_inputs) {
         m_fixture.prepare_shadows();
     }
+
     std::string error;
+
     const bool ready = m_fixture.early.render(
         surface.depth,
         input,
@@ -406,15 +420,18 @@ void Terrain::render_early_lighting(
         error
     );
     state.early_lighting = ready ? m_fixture.early.cache() : renderer::EarlyLightingCache{};
+
     // Shader failures need their diagnostic before the image assertions.
     if (!state.early_lighting) {
         std::fprintf(stderr, "%s\n", error.c_str());
     }
+
     CHECK(state.early_lighting);
 }
 
 void Terrain::render(const renderer::FrameInput& input, renderer::RenderState& state) {
     m_fixture.order.push_back(2);
+
     // A queued opaque batch must not draw again through the ordinary bucket entry point.
     if (!state.opaque_colour_batched) {
         draw_colour(input, state);
@@ -436,6 +453,7 @@ std::span<const unsigned> Terrain::opaque_colour_buffers(
     if (!m_fixture.expose_colour_buffers) {
         return {};
     }
+
     return m_fixture.early.buffers(input, state);
 }
 
@@ -443,6 +461,7 @@ void Terrain::render_opaque_colour(
     unsigned phase, const renderer::FrameInput& input, renderer::RenderState& state
 ) {
     m_fixture.order.push_back(phase);
+
     // This fixture has one solid triangle and no cutout geometry.
     if (phase == 0) {
         draw_colour(input, state);
@@ -479,15 +498,20 @@ struct RecordedFrame {
 RecordedFrame render_frame(Fixture& fixture, bool expose_depth = true) {
     fixture.order.clear();
     const auto before = vkgl::submission_counters();
+
     ++fixture.input.frame;
     renderer::RenderTarget target{
         fixture.target.id(), fixture.target.width(), fixture.target.height()
     };
+
+    // Expose the depth when asked.
     if (expose_depth) {
         target.depth_texture = fixture.target.depth_texture();
     }
+
     fixture.renderer.render(fixture.input, target);
     const auto after = vkgl::submission_counters();
+
     return {
         fixture.target.read_rgba(),
         after.barriers - before.barriers,
@@ -505,13 +529,16 @@ void compare(Fixture& fixture, bool eligible = true) {
     render_frame(fixture);
     const auto reference = render_frame(fixture);
     const auto shared = render_frame(fixture);
+
     CHECK(reference.pixels == shared.pixels);
     CHECK(reference.draws == shared.draws);
     CHECK(shared.chains == (eligible ? 1u : 0u));
+
     // The supported chain must remove boundaries rather than add broad barriers.
     if (eligible) {
         CHECK(shared.barriers <= reference.barriers);
     }
+
     const bool lit = std::any_of(shared.pixels.begin(), shared.pixels.end(), [](auto value) {
         return value > 0 && value < 255;
     });
@@ -528,6 +555,7 @@ Result<void> validation_dispatch(
     Fixture& fixture, renderer::graph::Access access, unsigned& prepared
 ) {
     namespace graph = renderer::graph;
+
     return renderer::run_surface_chain([&] {
         vkgl::GraphExecution execution;
         const auto output = execution.import_buffer(
@@ -558,9 +586,11 @@ void test_failed_preparation(Fixture& fixture) {
     unsigned prepared = 0;
     const auto before = vkgl::submission_counters();
     const auto failed = validation_dispatch(fixture, renderer::graph::Access::ReadWrite, prepared);
+
     CHECK(!failed);
     CHECK(prepared == 1);
     const auto rejected = vkgl::submission_counters();
+
     CHECK(
         rejected.commands[static_cast<unsigned>(vkgl::Command::Dispatch)]
         == before.commands[static_cast<unsigned>(vkgl::Command::Dispatch)]
@@ -568,8 +598,10 @@ void test_failed_preparation(Fixture& fixture) {
     CHECK(validation_dispatch(fixture, renderer::graph::Access::Write, prepared));
     CHECK(prepared == 2);
     const auto recovered = vkgl::submission_counters();
+
     CHECK(recovered.surface_chains == before.surface_chains + 1);
     const auto unrepresented = renderer::run_surface_chain([] { glClear(GL_COLOR_BUFFER_BIT); });
+
     CHECK(!unrepresented);
 
     const auto foreign = renderer::run_surface_chain([&] {
@@ -596,12 +628,14 @@ void test_failed_preparation(Fixture& fixture) {
 void test_setup_boundary() {
     renderer::FrameBuffer target;
     std::string error;
+
     CHECK(target.create(2, 2, error));
     glBindFramebuffer(GL_FRAMEBUFFER, target.id());
     glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
     glDisable(GL_SCISSOR_TEST);
     glClear(GL_COLOR_BUFFER_BIT);
     bool produced = false;
+
     const auto recorded = renderer::run_surface_chain([&] {
         CHECK(
             renderer::colour_pass(
@@ -629,6 +663,7 @@ void test_sampled_handoff() {
     namespace graph = renderer::graph;
     renderer::FrameBuffer target;
     std::string error;
+
     CHECK(target.create_colour(4, 4, error));
     const auto barriers = [&](bool continuation, bool later) {
         glBindFramebuffer(GL_FRAMEBUFFER, target.id());
@@ -652,6 +687,8 @@ void test_sampled_handoff() {
             handoff.images.front().continuation = continuation;
             producer.add_pass(std::move(handoff));
             CHECK(producer.run_prepared(std::function<void()>{}));
+
+            // A later pass checks the hand-off.
             if (later) {
                 CHECK(
                     renderer::colour_pass(
@@ -666,8 +703,10 @@ void test_sampled_handoff() {
         return vkgl::submission_counters().barriers - before;
     };
     const auto external = barriers(false, true);
+
     CHECK(barriers(true, true) + 1 == external);
     const auto standalone = barriers(false, false);
+
     CHECK(standalone == 1 && barriers(true, false) == standalone);
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
 }
@@ -676,6 +715,7 @@ void test_sampled_handoff() {
 VkSampleCountFlags surface_sample_counts() {
     vkgl::NativeDevice device;
     const bool available = vkgl::native_device(device);
+
     CHECK(available);
 
     // Failure remains a test error, without passing invalid handles to the driver.
@@ -684,12 +724,15 @@ VkSampleCountFlags surface_sample_counts() {
     }
 
     VkPhysicalDeviceProperties limits{};
+
     vkGetPhysicalDeviceProperties(device.physical, &limits);
     VkSampleCountFlags counts =
         limits.limits.framebufferDepthSampleCounts & limits.limits.framebufferStencilSampleCounts;
+
     // The world and normal targets share the renderer's depth format but use different colours.
     for (const auto format : {VK_FORMAT_R8G8B8A8_UNORM, VK_FORMAT_R16G16B16A16_SFLOAT}) {
         VkImageFormatProperties properties{};
+
         const VkImageUsageFlags usage = VK_IMAGE_USAGE_TRANSFER_SRC_BIT
                                         | VK_IMAGE_USAGE_TRANSFER_DST_BIT
                                         | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
@@ -708,26 +751,32 @@ VkSampleCountFlags surface_sample_counts() {
         if (result != VK_SUCCESS) {
             return VK_SAMPLE_COUNT_1_BIT;
         }
+
         counts &= properties.sampleCounts;
     }
+
     return counts;
 }
 
 // Chooses a supported MSAA tier for ordering and rejection checks, or one without MSAA.
 int surface_multisamples() {
     const auto counts = surface_sample_counts();
+
     // Both tiers still run separately in the complete coverage regression below.
     for (const int samples : {2, 4}) {
+        // Use the first supported count.
         if ((counts & static_cast<VkSampleCountFlags>(samples)) != 0) {
             return samples;
         }
     }
+
     return 1;
 }
 
 // Odd sizes, full/half AO and recreated resources keep exact output; unknown hooks use separate scopes.
 void test_chain() {
     Fixture fixture;
+
     // Odd extents expose incorrect rounded buffer ranges across target recreation.
     for (const auto size : {std::array{37, 23}, std::array{19, 17}}) {
         // Both AO scales feed the same fused early-lighting consumer.
@@ -736,10 +785,13 @@ void test_chain() {
             compare(fixture);
         }
     }
+
     fixture.shadow_inputs = false;
     const auto unshadowed = render_frame(fixture);
+
     fixture.shadow_inputs = true;
     const auto shadowed = render_frame(fixture);
+
     CHECK(unshadowed.pixels != shadowed.pixels);
     fixture.expose_colour_buffers = false;
     compare(fixture);
@@ -762,14 +814,18 @@ void test_chain() {
 // Every supported sample count preserves depth-equal coverage, resolved normals and both AO scales.
 void test_multisample_chain() {
     Fixture fixture;
+
     fixture.edge_coverage = true;
     const auto counts = surface_sample_counts();
+
     // Tiny odd extents exercise resize and row rounding without full-scene compilation cost.
     for (int samples : {2, 4}) {
         // Some drivers support 4x MSAA without supporting 2x for these attachment formats.
         if ((counts & static_cast<VkSampleCountFlags>(samples)) == 0) {
             continue;
         }
+
+        // Full and half resolution.
         for (bool half : {false, true}) {
             fixture.resize(23, 17, half, samples);
             compare(fixture);
@@ -777,6 +833,7 @@ void test_multisample_chain() {
             compare(fixture);
         }
     }
+
     // Returning to a single-sample depth texture must discard the old resolve allocations and imports.
     fixture.resize(21, 15, false);
     compare(fixture);
@@ -785,19 +842,26 @@ void test_multisample_chain() {
 // Captures executed reductions for viewports on either side of the coarse mip thresholds.
 void test_hiz_culling(test::GlContext& context) {
     Fixture fixture;
+
+    // Two widths.
     for (const int width : {19, 65}) {
         fixture.resize(width, 17, true);
         render_frame(fixture);
         const auto without_hierarchy = render_frame(fixture);
+
         fixture.input.gtao_settings.hi_z = true;
         render_frame(fixture);
         CHECK(vkgl::capture_frame_graph());
         const auto hierarchy = render_frame(fixture);
+
         CHECK(hierarchy.dispatches == without_hierarchy.dispatches + (width == 65 ? 4u : 2u));
         fixture.target.blit_to(0, 64, 64);
         context.window().swap();
         const auto description = vkgl::frame_graph_description();
+
         CHECK(description);
+
+        // Check the description.
         if (description) {
             CHECK(description->find(" work GTAO depth mip 0\n") != std::string::npos);
             CHECK(description->find(" work GTAO depth mip 1\n") != std::string::npos);
@@ -816,22 +880,28 @@ void test_hiz_culling(test::GlContext& context) {
 // Shared depth skips the copy; multisample resolves still precede their sampled consumers.
 void test_depth_order(test::GlContext& context, int samples) {
     Fixture fixture;
+
     fixture.edge_coverage = true;
     fixture.resize(23, 17, true, samples);
     render_frame(fixture, false);
     const auto reference = render_frame(fixture, false);
+
     render_frame(fixture);
     CHECK(vkgl::capture_frame_graph());
     const auto rendered = render_frame(fixture);
+
     CHECK(rendered.pixels == reference.pixels);
     fixture.target.blit_to(0, 64, 64);
     context.window().swap();
     const auto description = vkgl::frame_graph_description();
+
     CHECK(description);
+
     // A missing capture cannot prove producer/consumer order.
     if (!description) {
         return;
     }
+
     const auto prepass = description->find(" work depth/normal prepass\n");
     const auto reuse = description->find(" work surface depth reuse copy\n");
     const auto normals = description->find(" work surface normal resolve\n");
@@ -839,12 +909,15 @@ void test_depth_order(test::GlContext& context, int samples) {
     const auto ao = description->find(" work GTAO horizons\n");
     const auto early = description->find(" work early GI and cascades\n");
     const auto colour = description->find(" work world opaque colour\n");
+
+    // Single-sample runs check the order.
     if (samples == 1) {
         CHECK(prepass != std::string::npos && colour != std::string::npos);
         CHECK(reuse == std::string::npos && depth == std::string::npos);
         CHECK(prepass < ao && ao < early && early < colour);
         return;
     }
+
     CHECK(prepass != std::string::npos && reuse != std::string::npos);
     CHECK(normals != std::string::npos && depth != std::string::npos);
     CHECK(ao != std::string::npos && early != std::string::npos && colour != std::string::npos);
@@ -855,8 +928,10 @@ void test_depth_order(test::GlContext& context, int samples) {
 // Confirms a rejected copy leaves GPU command counters and the completed-section count unchanged.
 void check_rejected_copy(unsigned source, unsigned destination, renderer::SurfaceCopy aspect) {
     const auto before = vkgl::submission_counters();
+
     const auto result = renderer::run_surface_chain([&] {
         const auto queued = renderer::queue_surface_copy(source, destination, {4, 4}, aspect);
+
         // Propagate the rejected declaration exactly as the production surface path does.
         if (!queued) {
             throw std::runtime_error(queued.error().message);
@@ -864,6 +939,7 @@ void check_rejected_copy(unsigned source, unsigned destination, renderer::Surfac
     });
     CHECK(!result);
     const auto after = vkgl::submission_counters();
+
     CHECK(before.commands == after.commands);
     CHECK(before.surface_chains == after.surface_chains);
 }
@@ -874,9 +950,11 @@ void test_surface_copy_contracts() {
     renderer::FrameBuffer resized;
     renderer::FrameBuffer multisample;
     std::string error;
+
     CHECK(source.create(4, 4, error));
     CHECK(resized.create(5, 4, error));
     CHECK(multisample.create(4, 4, error, surface_multisamples()));
+
     // Both attachment types promise complete overwrites and must enforce the same coverage contract.
     for (auto aspect : {renderer::SurfaceCopy::DepthStencil, renderer::SurfaceCopy::Colour}) {
         // The first aliases, the second is partial, and the third would broadcast into MSAA.
@@ -885,9 +963,11 @@ void test_surface_copy_contracts() {
             if (destination == multisample.id() && multisample.samples() == 1) {
                 continue;
             }
+
             check_rejected_copy(source.id(), destination, aspect);
         }
     }
+
     source.release();
     resized.release();
     multisample.release();
@@ -896,6 +976,7 @@ void test_surface_copy_contracts() {
 void test_surface_depth_scratch() {
     renderer::FrameBuffer source;
     std::string error;
+
     const auto lease = [&](std::array<int, 2> size) {
         renderer::SurfaceDepthScratch scratch;
         CHECK(!renderer::lease_surface_depth(source.id(), size));
@@ -913,6 +994,7 @@ void test_surface_depth_scratch() {
     };
     CHECK(source.create(8, 6, error));
     const auto first = lease({8, 6});
+
     CHECK(lease({8, 6}) == first);
     const auto refraction = [&](std::array<int, 2> size) {
         renderer::SurfaceRefractionScratch scratch;
@@ -924,13 +1006,16 @@ void test_surface_depth_scratch() {
         return scratch.textures;
     };
     const auto first_snapshot = refraction({8, 6});
+
     CHECK(first_snapshot[1] == first);
     CHECK(refraction({8, 6}) == first_snapshot);
     CHECK(source.create(9, 7, error));
     const auto resized = lease({9, 7});
+
     CHECK(resized != first);
     CHECK(lease({9, 7}) == resized);
     const auto resized_snapshot = refraction({9, 7});
+
     CHECK(resized_snapshot[0] != first_snapshot[0] && resized_snapshot[1] == resized);
     source.release();
 }
@@ -938,7 +1023,9 @@ void test_surface_depth_scratch() {
 // Cache exports follow the actual opaque consumer only when that consumer supplied matching reads.
 void test_colour_order(test::GlContext& context) {
     Fixture fixture;
+
     fixture.resize(23, 17, true);
+
     // Missing provider metadata keeps the same pixels while retaining the original export boundary.
     for (bool expose : {true, false}) {
         fixture.expose_colour_buffers = expose;
@@ -948,14 +1035,18 @@ void test_colour_order(test::GlContext& context) {
         fixture.target.blit_to(0, 64, 64);
         context.window().swap();
         const auto description = vkgl::frame_graph_description();
+
         CHECK(description);
+
         // Missing captures must not hide an ordering failure.
         if (!description) {
             continue;
         }
+
         const auto producer = description->find(" work early GI and cascades\n");
         const auto consumer = description->find(" work world opaque colour\n");
         const auto exported = description->find(" export early GI and cascades consumers\n");
+
         CHECK(producer != std::string::npos);
         CHECK(consumer != std::string::npos);
         CHECK(exported != std::string::npos);
@@ -967,8 +1058,10 @@ void test_colour_order(test::GlContext& context) {
 // A blend boundary splits batches; compatible adjacent layers retain solid-before-cutout ordering.
 void test_blend_boundaries() {
     Fixture fixture;
+
     fixture.resize(23, 17, true);
     std::string error;
+
     CHECK(fixture.renderer.add(std::make_unique<FollowingLayer>(fixture), error));
     // Shared and immediate paths must traverse the identical sequence of actual draw callbacks.
     {
@@ -984,9 +1077,12 @@ void test_blend_boundaries() {
 // World-colour composition preserves both batch orders and each deferred layer's own frame flags.
 void test_world_colour() {
     Fixture fixture;
+
     fixture.resize(23, 17, true);
     std::string error;
+
     CHECK(fixture.renderer.add(std::make_unique<FollowingLayer>(fixture), error));
+
     // A blend boundary splits opaque rounds inside the shared sequence, without splitting draw order.
     for (bool boundary : {false, true}) {
         fixture.blend_boundary = boundary;
@@ -994,8 +1090,10 @@ void test_world_colour() {
         render_frame(fixture);
         const auto reference = render_frame(fixture);
         const auto expected_order = fixture.order;
+
         fixture.join_world_colour = true;
         const auto shared = render_frame(fixture);
+
         CHECK(shared.pixels == reference.pixels);
         CHECK(shared.draws == reference.draws);
         CHECK(fixture.order == expected_order);
@@ -1007,9 +1105,11 @@ void test_world_colour() {
 // Unknown external hooks observe completed world colour before enabled or disabled particle buckets.
 void test_world_hook_boundary() {
     Fixture fixture;
+
     fixture.resize(23, 17, true);
     fixture.join_world_colour = true;
     std::string error;
+
     CHECK(fixture.renderer.add(std::make_unique<FollowingLayer>(fixture), error));
 
     // The local class borrows this fixture only through the synchronous frame.
@@ -1033,22 +1133,27 @@ void test_world_hook_boundary() {
 
     constexpr unsigned kSnapshot = 19;
     auto* particles = fixture.renderer.add(std::make_unique<Particles>(fixture, kSnapshot), error);
+
     CHECK(fixture.renderer.add(std::make_unique<Particles>(fixture, 0), error));
     CHECK(particles);
+
     // Initialization failure must retain its original diagnostic instead of dereferencing null.
     if (!particles) {
         return;
     }
+
     // The renderer invokes the hook after all preceding colour callbacks have completed.
     fixture.input.on_before_particles = [&fixture](const renderer::RenderTarget&) {
         CHECK(fixture.order == std::vector<unsigned>({0, 1, 2, 3, 4, 5}));
         fixture.order.push_back(6);
     };
     fixture.input.pre_particle_colour_texture = kSnapshot;
+
     // Disabled particle renderers must not suppress the earlier opaque-colour hook.
     for (bool enabled : {true, false}) {
         particles->enabled = enabled;
         const auto frame = render_frame(fixture);
+
         CHECK(frame.chains == 1);
         CHECK(fixture.order.size() == (enabled ? 9u : 8u));
         CHECK(fixture.order[6] == 6);
@@ -1058,10 +1163,12 @@ void test_world_hook_boundary() {
 // Invalid explicit colour inputs reject preparation without invoking the deferred draw.
 void test_invalid_colour_read() {
     Fixture fixture;
+
     fixture.resize(23, 17, true);
 
     bool called = false;
     const auto before = vkgl::submission_counters();
+
     const auto result = renderer::run_surface_chain([&] {
         const std::array invalid{0u};
         const auto recorded = renderer::colour_pass(
@@ -1072,6 +1179,7 @@ void test_invalid_colour_read() {
             {invalid, {}}
         );
         CHECK(!recorded);
+
         // Propagate import errors through the enclosing chain's Result boundary.
         if (!recorded) {
             throw std::runtime_error(recorded.error().message);
@@ -1088,17 +1196,22 @@ int main() {
     try {
         test::GlContext context;
         std::string error;
+
         // Hosts without Vulkan cannot exercise native packet recording.
         if (!context.open(error) || !vkgl::active()) {
             return test::kSkip;
         }
+
         test_chain();
         test_hiz_culling(context);
         test_multisample_chain();
         test_depth_order(context, 1);
+
+        // Run with multisampling when supported.
         if (const int samples = surface_multisamples(); samples > 1) {
             test_depth_order(context, samples);
         }
+
         test_surface_copy_contracts();
         test_surface_depth_scratch();
         test_colour_order(context);

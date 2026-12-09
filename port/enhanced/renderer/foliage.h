@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Reviewed thin-leaf materials, identified by original decoded texture content.
+
 #pragma once
 
 #include <array>

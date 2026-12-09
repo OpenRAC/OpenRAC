@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Coverage reports and output files for offline probe tools.
+
 #pragma once
 #include <filesystem>
 #include <ostream>
@@ -28,6 +29,7 @@ void write_medial_axis_report(
 // Snapshot invariant scene/material text once for all grids in a level batch.
 class ProbeBakeReport {
 public:
+    // Takes the scene and material text of `level` for the reports of its grids.
     ProbeBakeReport(
         const scene::LevelData& level,
         const BakeSceneExport& exported,
@@ -35,10 +37,11 @@ public:
         unsigned light_set
     );
     // Keep grid identity and allocation explicit without rescanning the scene.
-    std::string describe(const ProbeGrid& grid) const;
+    [[nodiscard]] std::string describe(const ProbeGrid& grid) const;
 
 private:
-    BakeSettings m_settings;
+    BakeSettings m_settings;  // Bake settings.
+    // Scene text, and material text.
     std::string m_scene, m_materials;
 };
 

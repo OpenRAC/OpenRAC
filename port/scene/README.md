@@ -34,8 +34,32 @@ package P2-39b).
 | [`shadow_atlas.h`](shadow_atlas.h) | the shadow atlas's size and its rectangles: the four cascades and the hero's map |
 | [`moby_shadow.h`](moby_shadow.h) | `moby_shadow_state` and `moby_shadows`: a moby's stencil shadow (direction, ground slab, fade) and its capsules, from game memory |
 | [`screenshot.h`](screenshot.h) | `write_png`: an RGBA frame written to a PNG file |
+| [`moby_skin.h`](moby_skin.h) | Skins: a moby of the level drawn as another model while the game runs its own class's logic |
+| [`moby_passes.h`](moby_passes.h) | The order the mobys' colour passes draw in and which of them write depth |
+| [`joint_name.h`](joint_name.h) | The joint number a glTF node's name (`joint_NNN`) gives |
+| [`prop_rig.h`](prop_rig.h) | A mod's prop mesh with a skeleton and animations, and its skinning palette at a time |
+| [`mesh_winding.h`](mesh_winding.h) | Repairs the triangle winding of a level's meshes, so each connected piece faces one way |
+| [`material_overrides.h`](material_overrides.h) | CPU material identities, layered catalogs and resolved surface records, shared by enhanced rendering and probe transport |
+| [`shader_recipes.h`](shader_recipes.h) | The scene shaders' assembly, shared by the runtime upload and the CPU-only variant compiler |
+| [`tie_relight.h`](tie_relight.h) | Going Commando's tie lighting again at run time, for a tie the game moves |
+| [`shrub_draw.h`](shrub_draw.h) | What the game's shrub renderer draws of one shrub instance in a frame |
+| [`shadow_draws.h`](shadow_draws.h) | The shadow casters' draw lists: index ranges per mesh, cut into chunks with bounds for culling |
+| [`shadow_scroll.h`](shadow_scroll.h) | A scrolling shadow map, used as a torus so only newly exposed strips are redrawn |
+| [`shadow_graph.h`](shadow_graph.h) | The shadow phases' Vulkan graph contracts (see Shadow graph phases below) |
+| [`shadow_transition.h`](shadow_transition.h) | The progress shared by a shadow's projection and its receiver strength |
+| [`camera_glide.h`](camera_glide.h) | A camera that glides from a held pose into a moving target camera and ends exactly on it |
+| [`camera_walls.h`](camera_walls.h) | A level's walls and ground from its collision export, in a grid, and a segment test against them |
+| [`object_picker.h`](object_picker.h) | The debug overlay's object picker: a ray cast on the CPU against the posed meshes, and its JSON report |
+| [`object_preview.h`](object_preview.h) | The developer object viewer: a private copy of one object, an orbit camera and its own GPU target |
+| [`object_preview_shader_source.h`](object_preview_shader_source.h) | The object viewer's fragment shader source with a lighting provider's code inserted |
+| [`vendor_preview.h`](vendor_preview.h) | How the port frames an item on RAC1's vendor displays: one fixed `Adjustment` per display |
+| [`pickup_preview.h`](pickup_preview.h) | How the port frames a replaced item model at a world pickup or an Infobot pickup spot |
+| [`gold_case_preview.h`](gold_case_preview.h) | How the port frames a gold weapon in its case |
+| [`preview_transform.h`](preview_transform.h) | Small helpers for the item previews: another class's model, the upright pose facing the eye |
+| [`special_acquisition.h`](special_acquisition.h) | A special item's receiving motion, read from the player's disc |
+| [`stb_extra.h`](stb_extra.h) | What `viewer/third_party.c` compiles of stb that its headers do not declare |
 
-## Renderer implementation
+### Renderer implementation
 
 `level_renderer.cpp` owns uploads/layer drawing; `level_instances.cpp` handles groups, poses and
 palettes; `level_lighting_pass.cpp` owns early lighting. Shadows split into setup
@@ -45,6 +69,51 @@ utilities; the public `LevelScene` interface is unchanged.
 
 `chrome_geometry.cpp` links retail chrome packets to editable colour slots and creates Lit
 replacements for chrome-only faces. Original restores the linked retail packet and its texture.
+
+### Developer Object Viewer
+
+**Developer > Object Viewer** uses the click picker to isolate an object without changing the
+live level. Its camera follows Unity Scene-view controls: Alt+LMB orbit, MMB pan, Alt+RMB dolly,
+RMB look with WASD/QE fly (Shift speeds up), wheel zoom and F to frame. RMB+wheel changes fly speed.
+See the [Unity navigation reference](https://docs.unity3d.com/Manual/SceneViewNavigation.html).
+
+Freeze the displayed pose, follow gameplay, or use **Default / bind pose** to restore the model's
+original rest mesh and bone frames. The rest pose is not necessarily a T-pose. Existing animation
+sequences are not exported into preview models yet, so independent sequence playback is unavailable.
+Bone overlays work with classic graphics; optional enhanced light authoring stays in a separate
+foldout (see [enhanced](../enhanced/README.md#object-light-authoring)).
+
+### Shadow graph phases
+
+`shadow_graph.h` records the existing shadow draws and depth copies between explicit
+Vulkan graph dependencies. Fresh caches and complete maps clear their depth; partial
+static and scrolling updates preserve all previously valid depth outside dirty regions.
+The static-cache copy feeds depth-attachment writes in the dynamic atlas, followed by
+sampled exports for combination and lighting. Separate sun/hero maps use the same contract.
+
+These phases share renderer-owned images with the native depth-combination graph and
+early-lighting graph through their actual allocation state. They do not change caster
+selection, batching, cache keys or submissions. Graph ranges cover whole depth images;
+scissors still define the dirty pixel rectangles inside a recording callback. Existing
+mesh, animation and deformation input synchronisation remains with the draw path.
+
+On Vulkan, shadow preparation retains allocations and copied
+callback captures until their shared plan executes. Cache keys and scrolling-grid
+validity advance after their writers record. Completion publishes culling counters
+and discards unused atlas attachments after composition.
+
+`sky_renderer.cpp` prepares current shadows and transport, then queues authored sky
+and its fog overlay in one shared scope. The registered lighting provider explicitly
+opts into preparation. Terrain still prepares transport when a level has no sky
+bucket. Without active atmosphere, late shadows join the surface-lighting plan.
+`shadow_graph` compares fresh, partial, cache-hit and recreated allocations against
+the reference path. Enhanced scene tests compare both scheduling modes with
+atmosphere, hero motion, changing resolutions, deformation and scrolling caches.
+
+`material_overrides.h` prepares immutable model/material identities, layered catalogs and resolved
+surface records. Original materials remain available for classic rendering and coverage passes;
+enhanced colour and probe geometry use the resolved records. Live edits reuse decoded texture
+identities. See [Materials](../materials/README.md) for precedence and authoring.
 
 ## Depends on
 
@@ -124,6 +193,7 @@ switched off with `OPENRAC_RENDER_OPT_OFF`): `texture-prepare`, `gpu-resident-in
 | `object_picker` | click hit testing, BVH traversal, nearest geometry, animated poses, stable selection and JSON reports |
 | `geometry_moby_animation` | the pose arithmetic `moby_pose.h` runs, against the game's own (in `assets/geometry`) |
 | `moby_key_gap`, `moby_shadow` | `key_gap` on frames laid out as the game keeps them; Going Commando's shadow state against retail's values |
+| `scene_pin` | what the loader, the camera walls, the winding repair, the moby shadows, the preview mesh, the screenshot writer and the vendor displays give today, pinned for the scene's refactor (`tests/scene_pin_test.cpp`) |
 
 Beyond these, what `moby_pose.h` and `moby_shadow.h` read of game memory is
 checked by the maintainers' regression comparison of the game programs
@@ -137,48 +207,3 @@ checked by the maintainers' regression comparison of the game programs
   visibility, which `pvs.h` reads.
 - [viewer/README.md](../viewer/README.md): the export the level comes from and how the viewer draws
   it.
-
-## Developer Object Viewer
-
-**Developer > Object Viewer** uses the click picker to isolate an object without changing the
-live level. Its camera follows Unity Scene-view controls: Alt+LMB orbit, MMB pan, Alt+RMB dolly,
-RMB look with WASD/QE fly (Shift speeds up), wheel zoom and F to frame. RMB+wheel changes fly speed.
-See the [Unity navigation reference](https://docs.unity3d.com/Manual/SceneViewNavigation.html).
-
-Freeze the displayed pose, follow gameplay, or use **Default / bind pose** to restore the model's
-original rest mesh and bone frames. The rest pose is not necessarily a T-pose. Existing animation
-sequences are not exported into preview models yet, so independent sequence playback is unavailable.
-Bone overlays work with classic graphics; optional enhanced light authoring stays in a separate
-foldout (see [enhanced](../enhanced/README.md#object-light-authoring)).
-
-### Shadow graph phases
-
-`shadow_graph.h` records the existing shadow draws and depth copies between explicit
-Vulkan graph dependencies. Fresh caches and complete maps clear their depth; partial
-static and scrolling updates preserve all previously valid depth outside dirty regions.
-The static-cache copy feeds depth-attachment writes in the dynamic atlas, followed by
-sampled exports for combination and lighting. Separate sun/hero maps use the same contract.
-
-These phases share renderer-owned images with the native depth-combination graph and
-early-lighting graph through their actual allocation state. They do not change caster
-selection, batching, cache keys or submissions. Graph ranges cover whole depth images;
-scissors still define the dirty pixel rectangles inside a recording callback. Existing
-mesh, animation and deformation input synchronisation remains with the draw path.
-
-On Vulkan, shadow preparation retains allocations and copied
-callback captures until their shared plan executes. Cache keys and scrolling-grid
-validity advance after their writers record. Completion publishes culling counters
-and discards unused atlas attachments after composition.
-
-`sky_renderer.cpp` prepares current shadows and transport, then queues authored sky
-and its fog overlay in one shared scope. The registered lighting provider explicitly
-opts into preparation. Terrain still prepares transport when a level has no sky
-bucket. Without active atmosphere, late shadows join the surface-lighting plan.
-`shadow_graph` compares fresh, partial, cache-hit and recreated allocations against
-the reference path. Enhanced scene tests compare both scheduling modes with
-atmosphere, hero motion, changing resolutions, deformation and scrolling caches.
-
-`material_overrides.h` prepares immutable model/material identities, layered catalogs and resolved
-surface records. Original materials remain available for classic rendering and coverage passes;
-enhanced colour and probe geometry use the resolved records. Live edits reuse decoded texture
-identities. See [Materials](../materials/README.md) for precedence and authoring.

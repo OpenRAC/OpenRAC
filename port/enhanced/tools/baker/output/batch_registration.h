@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Runtime registries for a fully verified probe batch.
+
 #pragma once
 
 #include "common/result.h"

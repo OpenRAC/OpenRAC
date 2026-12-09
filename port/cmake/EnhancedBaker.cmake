@@ -122,10 +122,14 @@ if(OPENRAC_PROBE_BAKER)
       "${PROJECT_SOURCE_DIR}/enhanced/tools/baker/test_native_pipeline.py"
       "$<TARGET_FILE:openrac-enhanced-baker>")
     set_tests_properties(enhanced_baker_pipeline PROPERTIES TIMEOUT 120)
-    set_property(TEST enhanced_water_sources enhanced_baker_cli enhanced_baker_pipeline
+    add_test(NAME enhanced_baker_pin COMMAND "${Python3_EXECUTABLE}"
+      "${PROJECT_SOURCE_DIR}/enhanced/tools/baker/test_baker_pin.py"
+      "$<TARGET_FILE:openrac-enhanced-baker>")
+    set_tests_properties(enhanced_baker_pin PROPERTIES TIMEOUT 120)
+    set_property(TEST enhanced_water_sources enhanced_baker_cli enhanced_baker_pipeline enhanced_baker_pin
       APPEND PROPERTY LABELS baker)
     if(WIN32)
-      set_tests_properties(enhanced_water_sources enhanced_baker_cli enhanced_baker_pipeline PROPERTIES
+      set_tests_properties(enhanced_water_sources enhanced_baker_cli enhanced_baker_pipeline enhanced_baker_pin PROPERTIES
         ENVIRONMENT_MODIFICATION "PATH=path_list_prepend:$<TARGET_FILE_DIR:embree>")
     endif()
   endif()

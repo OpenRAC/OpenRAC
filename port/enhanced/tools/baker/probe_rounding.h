@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Shared runtime arithmetic guard for cached and newly written probe verification.
+
 #pragma once
 #include <cfenv>
 #include <stdexcept>

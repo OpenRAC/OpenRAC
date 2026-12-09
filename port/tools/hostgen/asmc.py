@@ -211,6 +211,10 @@ class Translator:
     # asm.result_flow in hostgen.json: a function declared nowhere that sets $f0 and uses $v0 only
     # as a scratch register returns a float (_v0_reaches_return), not an int.
     result_flow = False
+    # asm.relay_results in hostgen.json: a function declared nowhere that writes neither $v0 nor $f0
+    # and makes one call, straight on, hands back what that call leaves there: a float where its
+    # callee returns one (_relayed_float), not an int.
+    relay_results = False
     # asm.live_arguments in hostgen.json: a translated function takes the argument registers it
     # reads on any path from its entry before writing them (_live_arguments), not only those read
     # before its first call; a prototype that leaves some out gets them added, as _entry_reads's.
@@ -889,7 +893,7 @@ class Translator:
             # The decompilation's prototype, with the argument registers its code reads first that
             # the prototype leaves out (a declaration written for one caller): callers pass them,
             # as the EE's did (hostgen's call matching, passing a caller's own through).
-            ints, floats, _, _ = self._entry_reads()
+            ints, floats, sets_v0, sets_f0 = self._entry_reads()
             if self.live_arguments:
                 live_i, live_f = self._live_arguments()
                 ints, floats = max(ints, live_i), max(floats, live_f)
@@ -898,9 +902,13 @@ class Translator:
             have_i = sum(1 for p in sig.params if canon(p, self.program.typedefs) != "float")
             have_f = len(sig.params) - have_i
             extra = [ctype.Base("int")] * max(0, ints - have_i) + [ctype.Base("float")] * max(0, floats - have_f)
-            if not extra:
+            # A signature an earlier round of prepare_all gave (prototyped since): a relay whose
+            # callee has been found to return a float since then returns one too.
+            relayed = (self.relay_results and f.symbol not in self.verified_signatures
+                       and canon(sig.ret, self.program.typedefs) != "float" and self._relays_float(f, sets_v0, sets_f0))
+            if not extra and not relayed:
                 return sig
-            return Signature(sig.ret, tuple(sig.params) + tuple(extra), False, True)
+            return Signature(ctype.Base("float") if relayed else sig.ret, tuple(sig.params) + tuple(extra), False, True)
         # Declared nowhere with parameters: what it reads of the argument registers first.
         ints, floats, sets_v0, sets_f0 = self._entry_reads()
         if self.live_arguments:
@@ -919,7 +927,40 @@ class Translator:
             sets_v0 = self._v0_reaches_return()
         if not f.declared and not sets_v0 and sets_f0:
             ret = ctype.Base("float")
+        if self._relays_float(f, sets_v0, sets_f0):
+            ret = ctype.Base("float")
         return Signature(ret, tuple(params), False, True)
+
+    def _relays_float(self, f: Function, sets_v0: bool, sets_f0: bool) -> bool:
+        """asm.relay_results, for a function declared nowhere that writes neither $v0 nor $f0."""
+        return (self.relay_results and not f.declared and not sets_v0 and not sets_f0
+                and self._relayed_float())
+
+    def _relayed_float(self) -> bool:
+        """asm.relay_results: whether the function's one call, on its one path (no branch, no call
+        through a register, a jr $ra its only jump), is to a function that returns a float, which
+        the function leaves in $f0 for its caller. The catalogue folds such relays across the levels
+        whatever they call (variant_callees.py): Up Your Arsenal's multiplayer maps' copies of
+        func_L01_0047E548 call their own copy of func_L39_00584568, a float; typed int, the float
+        was dropped. prepare_all's rounds give a callee that is a relay itself its result first."""
+        callee = None
+        for a in sorted(self.reach):
+            ins = self.at(a)
+            if ins is None:
+                return False
+            if ins.op == "jal":
+                if callee is not None:
+                    return False
+                sym = self._callee(ins.target, None)
+                callee = self.program.functions.get(sym) if sym else None
+                if callee is None:
+                    return False
+            elif ins.op == "jr":
+                if ins.rs != 31:
+                    return False
+            elif is_control(ins):
+                return False
+        return callee is not None and canon(callee.sig.ret, self.program.typedefs) == "float"
 
     def _v0_reaches_return(self) -> bool:
         """asm.result_flow: whether some value the code writes to $v0 may reach a jr $ra unread (its
@@ -2776,6 +2817,7 @@ def run(program: Program, cfg: dict, source: Path, host_text: str = "", jobs: in
     tr.vu_flush = bool(a.get("vu_flush"))
     tr.signature_check = bool(a.get("signature_check"))
     tr.result_flow = bool(a.get("result_flow"))
+    tr.relay_results = bool(a.get("relay_results"))
     tr.live_arguments = bool(a.get("live_arguments"))
     tr.cop0_count = bool(a.get("cop0_count"))
     tr.wide_call_results = bool(a.get("wide_call_results"))

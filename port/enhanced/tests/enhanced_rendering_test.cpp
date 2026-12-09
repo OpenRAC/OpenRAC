@@ -1,4 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 the OpenRAC contributors
+//
+// Tests the enhanced rendering on a level scene, including motion history kept by object identity.
+
 #include <algorithm>
 #include <bit>
 #include <cmath>
@@ -34,10 +38,12 @@ using namespace openrac;
 void check_moving_lily(scene::LevelScene& scene) {
     using namespace gl;
     enhanced::WaterFloat attachment;
+
     attachment.load();
     renderer::Shader read;
     renderer::FrameBuffer target;
     std::string error;
+
     CHECK(target.create(1, 1, error));
     CHECK(read.build(
         "moving lily momentum",
@@ -61,13 +67,16 @@ colour=vec4(float(b&255u),float((b>>8)&255u),float((b>>16)&255u),float(b>>24))/2
         error
     ));
     unsigned vao = 0;
+
     glGenVertexArrays(1, &vao);
     scene::Instance lily;
+
     lily.floats_on_water = true;
     lily.temporal_id = 7;
     lily.matrix[12] = lily.matrix[13] = .25f;
     lily.matrix[14] = 1;
     renderer::FrameInput input;
+
     input.frame = 20;
     input.enhanced_water = true;
     input.lily_momentum = 1;
@@ -86,34 +95,42 @@ colour=vec4(float(b&255u),float((b>>8)&255u),float((b>>16)&255u),float(b>>24))/2
         attachment.bind(read, true);
         glUniform3f(read.uniform("anchor"), lily.matrix[12], lily.matrix[13], lily.matrix[14]);
         std::array<float, 2> heights{};
+
+        // Posed and raw.
         for (int raw = 0; raw < 2; ++raw) {
             glUniform1i(read.uniform("raw_pose"), raw);
             openrac::test::graph_draw(glDrawArrays, GL_TRIANGLES, 0, 3);
             const auto bytes = target.read_rgba();
+
             const auto bits = std::uint32_t(bytes[0]) | (std::uint32_t(bytes[1]) << 8)
                               | (std::uint32_t(bytes[2]) << 16) | (std::uint32_t(bytes[3]) << 24);
             heights[raw] = std::bit_cast<float>(bits);
         }
+
         return heights;
     };
     const auto initial = sample();
+
     CHECK(std::abs(initial[0] - initial[1]) < 2e-6f);
     ++input.frame;
     lily.matrix[12] += .01f;
     lily.matrix[14] += .2f;
     const auto moving = sample();
     const float expected = initial[0] + (moving[1] - initial[0]) * float(-std::expm1(-1.5 / 60.));
+
     CHECK(std::abs(moving[0] - expected) < 3e-6f);
     CHECK(std::abs(moving[0] - moving[1]) > .1f);
     // Replacing an object at the same position must seed a fresh pose, even in-place.
     ++input.frame;
     ++lily.temporal_id;
     const auto replaced = sample();
+
     CHECK(std::abs(replaced[0] - replaced[1]) < 2e-6f);
     // The slider's zero endpoint must change live, including a repeated game tick.
     input.lily_momentum = 0;
     lily.matrix[14] += .1f;
     const auto immediate = sample();
+
     CHECK(std::abs(immediate[0] - immediate[1]) < 2e-6f);
     glDeleteVertexArrays(1, &vao);
 }
@@ -125,6 +142,8 @@ int main(int argc, char** argv) {
     const bool expect_off = argc > 1 && std::string_view(argv[1]) == "--expect-off";
     test::GlContext context;
     std::string error;
+
+    // Skip without a context.
     if (!context.open(error)) {
         return test::kSkip;
     }
@@ -134,9 +153,12 @@ int main(int argc, char** argv) {
     const bool expected = false;
 #endif
     CHECK(gl::enhanced_rendering_available() == expected);
+
+    // The off build has no enhanced rendering.
     if (expect_off) {
         CHECK(!gl::enhanced_rendering_available());
     }
+
     // Live fur controls cannot opt the original renderer into enhanced shaders.
     {
         const auto saved = enhanced::fur_material_settings();
@@ -146,64 +168,87 @@ int main(int argc, char** argv) {
         const auto vertex = lighting.mesh_vertex(scene::shaders::mesh_vert);
         const auto fragment = lighting.mesh_fragment(scene::shaders::mesh_frag);
         const auto early = lighting.early_fragment(scene::shaders::mesh_frag);
+
+        // Check each shader source.
         for (const auto* source : {&vertex, &fragment, &early}) {
             CHECK((source->find("#define OPENRAC_HERO_FUR 1") != std::string::npos) == expected);
         }
+
         enhanced::set_fur_debug_view(enhanced::FurDebug::Off);
         enhanced::set_fur_material_settings(saved);
     }
+
+    // Without enhanced rendering, requests must fail.
     if (!expected) {
         // Explicit API requests must not bypass the build/backend boundary.
         auto volume = lighting::ProbeVolume::allocate({});
         lighting::ProbeLighting probes;
+
         CHECK(!probes.upload(openrac::test::gpu_probes(volume), error));
         CHECK(!probes.active());
         CHECK(!probes.compute_selection());
         scene::LevelScene scene;
+
         lighting::use_scene_lighting(scene);
         CHECK(!scene.enable_sun_shadow(true, error));
         CHECK(!scene.enable_hero_shadow(true, error));
         CHECK(!scene.sun_shadow_enabled() && !scene.hero_shadow_enabled());
         CHECK(!lighting::EarlyLighting::supported());
         renderer::Gtao ao;
+
         CHECK(!ao.render({}, {}));
         CHECK(ao.visibility_texture() == 0 && ao.depth_texture() == 0);
         // No atlas/shadow source is injected into the compatibility shader.
         const auto fragment = lighting::probe_mesh_fragment(scene::shaders::mesh_frag);
+
         CHECK(fragment.find("uniform sampler2D probe_irradiance") == std::string::npos);
         CHECK(fragment.find("uniform sampler2D sun_shadow_map0") == std::string::npos);
     }
+
+    // With enhanced rendering, check the probes.
     if (expected) {
         lighting::ProbeLighting probes;
+
         CHECK(
             !probes.upload(lighting::ProbeVolume::allocate({}), error)
         );  // No runtime conversion fallback.
         renderer::Renderer renderer;
+
         renderer.set_ambient_occlusion(std::make_unique<renderer::Gtao>());
         scene::LevelScene scene;
+
         lighting::use_scene_lighting(scene);
         scene::LevelData level;
+
+        // Make each vertex.
         for (const auto& p :
              {renderer::Vec3{-1, -1, 0}, renderer::Vec3{1, -1, 0}, renderer::Vec3{0, 1, 0}}) {
             scene::Vertex vertex{};
+
             std::copy(p.begin(), p.end(), vertex.position);
             vertex.normal[2] = 1;
             std::fill(std::begin(vertex.colour), std::end(vertex.colour), 1.0f);
             level.vertices.push_back(vertex);
         }
+
         // Distinct normal/UV vertices retain the original shadow triangle order.
         for (unsigned i = 0; i < 3; ++i) {
             auto vertex = level.vertices[i];
+
             vertex.normal[0] = .5f;
             vertex.uv[0] = 2;
             level.vertices.push_back(vertex);
         }
+
         level.indices = {0, 1, 2, 3, 4, 5};
+
         // A single terrain instance spans visible geometry and hundreds of off-map triangles.
         // Instance culling alone cannot reject these; chunk culling must preserve full depth.
         for (unsigned triangle = 0; triangle < 512; ++triangle) {
+            // Copy each corner.
             for (unsigned corner = 0; corner < 3; ++corner) {
                 auto vertex = level.vertices[corner];
+
                 vertex.position[0] += triangle >= 256 && triangle < 384
                                           ? .001f * float(triangle - 256)
                                           : 1000.f + float(triangle);
@@ -211,7 +256,9 @@ int main(int argc, char** argv) {
                 level.vertices.push_back(vertex);
             }
         }
+
         scene::Model model;
+
         model.min = {-1, -1, 0};
         model.max = {1512, 1, 0};
         model.primitives.push_back({0, static_cast<std::uint32_t>(level.indices.size()), 0});
@@ -219,17 +266,22 @@ int main(int argc, char** argv) {
         level.materials.push_back({});
         // A rigid alpha-tested model has separate visible and off-map primitive ranges.
         auto alpha_model = model;
+
         alpha_model.primitives =
             {{0, 6, 1}, {6, 256 * 3, 1}, {258 * 3, 128 * 3, 1}, {386 * 3, 128 * 3, 1}};
         level.models.push_back(alpha_model);
         scene::Material alpha_material;
+
         alpha_material.cutout = true;
         level.materials.push_back(alpha_material);
         level.instances[static_cast<std::size_t>(scene::Layer::Terrain)].push_back({});
         const bool uploaded = scene.upload(level, renderer.textures(), error);
+
+        // Report a failed upload.
         if (!uploaded) {
             std::fprintf(stderr, "%s\n", error.c_str());
         }
+
         CHECK(uploaded);
         CHECK(!scene.probe_data_available());
         {
@@ -254,15 +306,19 @@ int main(int argc, char** argv) {
         );
         CHECK(renderer.init(error));
         renderer::FrameBuffer target;
+
         CHECK(target.create(32, 32, error));
         renderer::FrameInput frame;
+
         frame.camera.position = {0, 0, 4};
         frame.camera.view = renderer::look_along(frame.camera.position, {0, 0, -1}, {0, 1, 0});
         frame.camera.projection = renderer::perspective_reversed(1, 1, .1f, 100);
         const renderer::RenderTarget rt{target.id(), 32, 32};
+
         renderer.render(frame, rt);
         const auto plain = target.read_rgba();
         const auto draws = renderer.last_stats().draw_calls;
+
         frame.gtao = true;
         renderer.render(frame, rt);
         CHECK(target.read_rgba() == plain);
@@ -297,9 +353,12 @@ int main(int argc, char** argv) {
         stats::begin_frame(stats::FrameKind::Tick, 0);
         // Each frame below is drawn more than once and its draws compared: no cascade is kept.
         renderer::render_opt::set(renderer::render_opt::Opt::ShadowFarAlternate, false);
+
+        // Run six ticks.
         for (unsigned tick = 0; tick < 6; ++tick) {
             frame.seconds = 20 + tick / 60.;
             scene::Instance hero;
+
             hero.hero_shadow_anchor = hero.hero_shadow_caster = true;
             hero.matrix[12] = float(tick) * .15f;
             hero.matrix[14] = .5f;
@@ -313,6 +372,7 @@ int main(int argc, char** argv) {
                 tick < 2 ? renderer::ShadowQuality::Low : renderer::ShadowQuality::Medium;
             std::vector<std::uint8_t> reference;
             std::uint64_t reference_draws = 0;
+
             // Compare graph rendering with and without shadow reuse.
             for (const bool reuse : {false, true}) {
                 renderer::render_opt::set(renderer::render_opt::Opt::ShadowFrameReuse, reuse);
@@ -328,9 +388,13 @@ int main(int argc, char** argv) {
                 );
 #endif
                 const auto pixels = target.read_rgba();
+
                 stats::begin_frame(stats::FrameKind::Tick, tick + 1);
                 const auto* measured = stats::history(0);
+
                 CHECK(measured != nullptr);
+
+                // Measured runs check the maps.
                 if (measured) {
                     const auto maps = std::count_if(
                         measured->sections.begin(),
@@ -339,12 +403,14 @@ int main(int argc, char** argv) {
                     );
                     CHECK(maps == (!reuse && tick % 2 == 0 ? 2 : 1));
                 }
+
                 // The non-reused frame establishes expected image and draw counts.
                 if (!reuse) {
                     reference = pixels;
                     reference_draws = renderer.last_stats().draw_calls;
                 } else {
                     CHECK(pixels == reference);
+
                     // Atmosphere shares its earlier maps only when reuse is explicitly enabled.
                     if (reuse && tick % 2 == 0) {
                         CHECK(renderer.last_stats().draw_calls < reference_draws);
@@ -354,6 +420,7 @@ int main(int argc, char** argv) {
                 }
             }
         }
+
         {
             // Mixed dry/wet buckets must keep real wave deformation on floating casters.
             test::WaterTestBake fixture;
@@ -423,6 +490,7 @@ void main(){
                 openrac::test::graph_draw(gl::glDrawArrays, gl::GL_TRIANGLES, 0, 3);
                 return depth_pixels.read_rgba();
             };
+
             // Two renders per simulation frame: first verify the existing terrain path,
             // then isolate the static alpha extension in a separate sequence of frames.
             for (unsigned update = 0; update < 12; ++update) {
@@ -430,9 +498,11 @@ void main(){
                 const bool extended = update >= 4;
                 const bool rigid_test = update >= 8;
                 const unsigned baseline = rigid_test ? 7u : extended ? 3u : 0u;
+
                 frame.frame = 100 + update;
                 frame.seconds = 2 + update / 60.;
                 scene::Instance ground;
+
                 ground.matrix[0] = tick == 1 ? -1.f : 1.f;
                 ground.matrix[5] = 1.f + .1f * float(tick);
                 ground.matrix[12] = .1f * float(tick);
@@ -446,6 +516,8 @@ void main(){
                 dry.tint[3] = tick == 2 ? .4f : 1.f;
                 scene.set_instances(scene::Layer::Ties, {lily, dry, floating_alpha});
                 std::uint64_t triangles = 0;
+
+                // Each render path.
                 for (const unsigned path : {baseline, rigid_test ? 15u : extended ? 7u : 3u}) {
                     renderer::render_opt::set(
                         renderer::render_opt::Opt::ShadowDryShaders, (path & 1) != 0
@@ -462,7 +534,10 @@ void main(){
                     renderer.render(frame, rt);
                     const auto pixels = target.read_rgba();
                     const auto depth = shadow_bits();
+
                     CHECK(enhanced::water_available() && scene.deformation_active());
+
+                    // The baseline keeps the reference.
                     if (path == baseline) {
                         reference = pixels;
                         reference_depth = depth;
@@ -474,9 +549,12 @@ void main(){
                         triangles = renderer.last_stats().triangles;
                     } else {
                         CHECK(pixels == reference);
+
+                        // Report a shadow mismatch.
                         if (depth != reference_depth) {
                             std::fprintf(stderr, "shadow mismatch tick %u path %u\n", tick, path);
                         }
+
                         CHECK(depth == reference_depth);
                         CHECK(capture->normals == reference_normals);
                         CHECK(capture->depths == reference_prepass_depth);
@@ -488,8 +566,12 @@ void main(){
                         );
                         stats::begin_frame(stats::FrameKind::Tick, 200 + tick);
                         const auto* measured = stats::history(0);
+
                         CHECK(measured != nullptr);
+
+                        // Measured runs check the gauges.
                         if (measured) {
+                            // The rigid test checks its gauge.
                             if (rigid_test) {
                                 const auto used = std::find_if(
                                     measured->gauges.begin(),
@@ -500,6 +582,7 @@ void main(){
                                 );
                                 CHECK(used != measured->gauges.end() && used->second > 0);
                             }
+
                             const auto rejected = std::find_if(
                                 measured->gauges.begin(),
                                 measured->gauges.end(),
@@ -508,6 +591,8 @@ void main(){
                                 }
                             );
                             CHECK(rejected != measured->gauges.end());
+
+                            // Check the rejected gauge.
                             if (rejected != measured->gauges.end()) {
                                 CHECK(
                                     !extended && tick == 3 ? rejected->second == 0
@@ -515,6 +600,7 @@ void main(){
                                 );
                             }
 #if defined(OPENRAC_VULKAN)
+                            // GPU-driven ticks check the bulk gauge.
                             if (vkgl::gpu_driven_active() && tick != 3) {
                                 const auto bulk = std::find_if(
                                     measured->gauges.begin(),
@@ -530,7 +616,10 @@ void main(){
                     }
                 }
             }
+
             gl::glDeleteVertexArrays(1, &read_vao);
+
+            // Release the water.
             if (water) {
                 water->release();
             }
@@ -546,5 +635,6 @@ void main(){
         renderer.release();
         target.release();
     }
+
     return test::result();
 }

@@ -16,10 +16,12 @@ const std::string& local_light_source() {
         result.insert(result.find("// Default local lights"), shaders::local_lights_glsl);
         return result;
     }();
+
     return source;
 }
 
 std::string probe_shader_source(std::string source, const Options& options) {
+    // Without enhanced rendering the source is used as it is.
     if (!options.enhanced) {
         return source;
     }
@@ -28,14 +30,17 @@ std::string probe_shader_source(std::string source, const Options& options) {
     source.insert(source.find('\n') + 1, shaders::shading_brdf_glsl);
     source.insert(source.find('\n') + 1, renderer::shaders::shading_normal_glsl);
 
+    // Vulkan can gather shadow samples in one fetch.
     if (options.vulkan && options.gather) {
         source.insert(source.find('\n') + 1, "#define OPENRAC_SHADOW_GATHER 1\n");
     }
 
+    // The reference filter is for tests that compare filters.
     if (options.filter_reference) {
         source.insert(source.find('\n') + 1, "#define OPENRAC_SHADOW_FILTER_REFERENCE 1\n");
     }
 
+    // The zero-weight reference is for tests of probe weights.
     if (options.zero_weight_reference) {
         source.insert(source.find('\n') + 1, "#define OPENRAC_PROBE_ZERO_WEIGHT_REFERENCE 1\n");
     }
@@ -44,6 +49,7 @@ std::string probe_shader_source(std::string source, const Options& options) {
 }
 
 std::string probe_mesh_fragment(std::string source, const Options& options) {
+    // Without enhanced rendering the source is used as it is.
     if (!options.enhanced) {
         return source;
     }
@@ -56,10 +62,12 @@ std::string probe_mesh_fragment(std::string source, const Options& options) {
     source = probe_shader_source(std::move(source), options);
     // Shared sunlight code reads the cloud attenuation declared by this prelude.
     source.insert(source.find('\n') + 1, shaders::cloud_shadows_glsl);
+
     return source;
 }
 
 std::string probe_early_fragment(std::string source, const Options& options) {
+    // Only enhanced rendering has early lighting.
     if (options.enhanced) {
         source.insert(source.find('\n') + 1, "#define OPENRAC_EARLY_LIGHTING 1\n");
         source += shaders::early_lighting_glsl;
@@ -74,16 +82,19 @@ std::string sampling_source() {
 }
 
 std::string atmosphere_fragment(std::string source, const Options& options) {
+    // The atmosphere is only on the Vulkan renderer with enhanced rendering.
     if (!options.vulkan || !options.enhanced) {
         return source;
     }
 
     source.insert(source.find('\n') + 1, "#define OPENRAC_ATMOSPHERE 1\n");
     source.insert(source.find("void main()"), sampling_source());
+
     return source;
 }
 
 std::string water_vertex(std::string source, const Options& options) {
+    // The water vertex code is only on the Vulkan renderer with enhanced rendering.
     if (!options.vulkan || !options.enhanced) {
         return source;
     }
@@ -98,12 +109,14 @@ std::string water_vertex(std::string source, const Options& options) {
                           + std::string(shaders::water_displacement_glsl) + "\n"
                           + std::string(shaders::water_float_glsl) + "\n";
 
+    // A local water simulation reads its own window.
     if (options.water_local) {
         helpers.insert(0, "#define OPENRAC_WATER_LOCAL 1\n");
         helpers = renderer::shader_constants(std::move(helpers), {{"water_sim_local", 1}});
     }
 
     source.insert(source.find("void main()"), helpers);
+
     return source;
 }
 
@@ -114,6 +127,7 @@ std::string hero_only_source(const char* source) {
 std::string hero_shader(
     std::string source, const char* fur_source, bool fragment, const Options& options
 ) {
+    // Hero wetness needs GLSL 4.3, so it is only on Vulkan with enhanced rendering.
     if (options.vulkan && options.enhanced) {
         source.replace(0, source.find('\n'), "#version 430 core");
         source.insert(source.find('\n') + 1, "#define OPENRAC_HERO_WETNESS 1\n");
@@ -125,6 +139,7 @@ std::string hero_shader(
         source.insert(source.find('\n') + 1, hero_only_source(fur_source));
         source.insert(source.find('\n') + 1, hero_only_source(shaders::fur_shell_glsl));
 
+        // The fragment stage of the fur gets its own define.
         if (fragment) {
             source.insert(source.find('\n') + 1, "#define OPENRAC_FUR_FRAGMENT 1\n");
         }
@@ -134,6 +149,7 @@ std::string hero_shader(
 }
 
 std::string hero_fragment(std::string source, const Options& options) {
+    // On Vulkan with enhanced rendering the hero's probe surface is wrapped with wetness.
     if (options.vulkan && options.enhanced) {
         const auto surface = source.find("vec3 probe_surface(");
 
@@ -144,6 +160,7 @@ std::string hero_fragment(std::string source, const Options& options) {
 
         const auto fur_surface = source.find("vec3 probe_surface(");
 
+        // The fur's surface goes before the hero's probe surface when the source has one.
         if (fur_surface != std::string::npos) {
             source.insert(
                 fur_surface,

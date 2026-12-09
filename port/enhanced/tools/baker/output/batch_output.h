@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Owned grid preparation for bounded compression, density validation and verified publication.
+
 #pragma once
 #include "enhanced/lighting/probe_density.h"
 #include "enhanced/tools/baker/batch.h"

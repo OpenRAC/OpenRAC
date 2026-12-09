@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 the OpenRAC contributors
 """Run with python -m unittest discover -s port/enhanced/tools/baker -p test_lighting_review.py."""
 import unittest
 

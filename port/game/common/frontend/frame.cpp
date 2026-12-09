@@ -102,6 +102,7 @@ struct FrameRange {
 // unset. For OPENRAC_DUMP_DRAWS and OPENRAC_FRAME_LOG.
 std::optional<FrameRange> env_frames(env::Var var) {
     const std::optional<std::string> text = env_string(var);
+
     if (!text) {
         return std::nullopt;
     }
@@ -109,17 +110,22 @@ std::optional<FrameRange> env_frames(env::Var var) {
     // N alone is the range of one frame.
     char* end = nullptr;
     FrameRange range;
+
     range.first = std::strtoull(text->c_str(), &end, 10);
     range.last = *end == '-' ? std::strtoull(end + 1, nullptr, 10) : range.first;
+
     return range;
 }
 
 std::uint32_t word_at(std::span<const std::uint8_t> ram, std::uint32_t at) {
     std::uint32_t w = 0;
+
     at = openrac_guest_ram_address_for_size(at, static_cast<std::uint32_t>(ram.size()));
+
     if (at + 4 <= ram.size()) {
         std::memcpy(&w, ram.data() + at, 4);
     }
+
     return w;
 }
 
@@ -139,15 +145,19 @@ RecorderSituation g_recorder_situation;
 
 RecorderSituation recorder_situation(int level) {
     RecorderSituation s;
+
     s.level = level;
     s.context = "-";
+
     if (openrac_game_touch != nullptr) {
         const char* context = nullptr;
         const char* hints[OPENRAC_TOUCH_HINTS_MAX] = {};
+
         if (openrac_game_touch(&context, hints) >= 0 && context != nullptr && *context != '\0') {
             s.context = context;
         }
     }
+
     return s;
 }
 
@@ -157,14 +167,18 @@ bool tell_dropped_anchors() {
     constexpr int kTimes = 5;
     static RecorderSituation told_for{-2, {}};
     static int left = 0;
+
     if (!(g_recorder_situation == told_for)) {
         told_for = g_recorder_situation;
         left = kTimes;
     }
+
     if (left <= 0) {
         return false;
     }
+
     --left;
+
     return true;
 }
 
@@ -212,13 +226,16 @@ void note_recorder_drops(
     // The commands' detail only for a situation's first drop: those told after it in the same
     // situation are mostly the same list sent again.
     static RecorderSituation detailed_for{-2, {}};
+
     if (g_recorder_situation == detailed_for) {
         return;
     }
+
     detailed_for = g_recorder_situation;
 
     // A malformed recording can contain many commands; the first eight bound each warning's detail.
     constexpr std::size_t kMostDetails = 8;
+
     for (std::size_t n = 0; n < std::min(places.size(), kMostDetails); ++n) {
         const renderer::FrameCommand& command = recording.commands[n];
 
@@ -239,6 +256,7 @@ void note_recorder_drops(
         // An anchor can be missing entirely or already behind the forward-only search cursor.
         if (command.anchor != 0) {
             const bool found = std::find(tags.begin(), tags.end(), command.anchor) != tags.end();
+
             reason = found ? "tag only before preceding placement" : "no tag reached";
         }
 
@@ -256,16 +274,20 @@ TickDisplayList capture_display_list(
     std::span<const std::uint8_t> ram, std::uint32_t chain, std::span<const std::uint32_t> earlier
 ) {
     TickDisplayList list;
+
     list.root =
         openrac_guest_ram_address_for_size(chain, static_cast<std::uint32_t>(ram.size())) & ~0xFu;
     auto& vif = list.vif;
     const bool covering = draw_coverage::armed();
+
     auto append = [&](std::uint32_t at, std::uint32_t bytes) {
         at = openrac_guest_ram_address_for_size(at, static_cast<std::uint32_t>(ram.size()));
+
         if (at + bytes <= ram.size()) {
             if (covering) {
                 list.origins.emplace_back(vif.size(), at);
             }
+
             vif.insert(vif.end(), ram.data() + at, ram.data() + at + bytes);
         }
     };
@@ -274,10 +296,12 @@ TickDisplayList capture_display_list(
     auto append_scratchpad = [&](std::uint32_t at, std::uint32_t bytes) {
         at &= 0x3FF0;
         const std::uint8_t* spr = static_cast<const std::uint8_t*>(G(0x70000000u));
+
         if (at + bytes <= 0x4000u) {
             if (covering) {
                 list.origins.emplace_back(vif.size(), 0x70000000u | at);
             }
+
             vif.insert(vif.end(), spr + at, spr + at + bytes);
         }
     };
@@ -286,13 +310,16 @@ TickDisplayList capture_display_list(
     // The lists of the picture sent before this one (program/picture_lists.h), then this one,
     // walked into one stream in that order: the tags of all of them place the recording's commands.
     std::vector<std::uint32_t> roots(earlier.begin(), earlier.end());
+
     roots.push_back(chain);
+
     for (const std::uint32_t root : roots) {
         std::uint32_t tag_at =
             openrac_guest_ram_address_for_size(root, static_cast<std::uint32_t>(ram.size()))
             & ~0xFu;
         std::uint32_t stack[2] = {0, 0};
         int depth = 0;
+
         for (int steps = 0; tag_at != 0 && steps < 20000; ++steps) {
             // Cursor helpers and RAM reads use the direct RAM view, including aliased NEXT
             // targets.
@@ -300,12 +327,14 @@ TickDisplayList capture_display_list(
                 openrac_guest_ram_address_for_size(tag_at, static_cast<std::uint32_t>(ram.size()))
             );
             list.tag_offsets.push_back(vif.size());
+
             // A list holds no more data than game memory does: a chain that runs past that loops
             // (a tag that points back, from a bad pointer) and would grow `vif` by up to 1 MB a
             // tag, 20 GB over the steps, which takes the computer's memory with it. It is cut
             // there, once noted.
             if (vif.size() > ram.size()) {
                 static bool noted = false;
+
                 if (!noted) {
                     noted = true;
                     log::warn(
@@ -314,6 +343,7 @@ TickDisplayList capture_display_list(
                         ram.size()
                     );
                 }
+
                 break;
             }
 
@@ -323,11 +353,14 @@ TickDisplayList capture_display_list(
             const std::uint32_t addr = raw_addr & 0x7FFFFFF0;
             const std::uint32_t qwc = lo & 0xFFFF;
             const std::uint32_t id = (lo >> 28) & 7;
+
             append(tag_at + 8, 8);  // the two VIF codes in the tag
             const std::uint32_t after = tag_at + 16;
+
             if (from_spr && id != 0 && id != 3 && id != 4) {
                 break;  // a chain continuing in the scratchpad: not followed
             }
+
             switch (id) {
                 case 0:  // refe
                     from_spr ? append_scratchpad(addr, qwc * 16) : append(addr, qwc * 16);
@@ -348,6 +381,7 @@ TickDisplayList capture_display_list(
                         // game's routine that sent it can be found by its address.
                         static std::vector<std::uint64_t> noted_refs;
                         const std::uint64_t key = (static_cast<std::uint64_t>(addr) << 16) | qwc;
+
                         if (std::find(noted_refs.begin(), noted_refs.end(), key) == noted_refs.end()
                             && noted_refs.size() < 600) {
                             noted_refs.push_back(key);
@@ -359,14 +393,17 @@ TickDisplayList capture_display_list(
                             );
                         }
                     }
+
                     from_spr ? append_scratchpad(addr, qwc * 16) : append(addr, qwc * 16);
                     tag_at = after;
                     break;
                 case 5:  // call
                     append(after, qwc * 16);
+
                     if (depth < 2) {
                         stack[depth++] = after + qwc * 16;
                     }
+
                     tag_at = addr;
                     break;
                 case 6:  // ret
@@ -394,18 +431,22 @@ void direct_packets(
     const auto& tag_addresses = list.tag_addresses;
     const auto& tag_vif = list.tag_offsets;
     const bool covering = draw_coverage::armed();
+
     if (const std::optional<std::string> dump = env_string(env::Var::DumpVif)) {
         if (std::FILE* f = std::fopen(dump->c_str(), "wb")) {
             std::fwrite(vif.data(), 1, vif.size(), f);
             std::fclose(f);
         }
     }
+
     auto& gif = decoded.packets;
 
     // The recording this list was built with, and where each of its commands goes in `vif`.
     std::vector<std::size_t> command_vif;
+
     if (recording != nullptr) {
         decoded.placements = renderer::place_commands(*recording, tag_addresses);
+
         for (const std::size_t t : decoded.placements) {
             command_vif.push_back(
                 t == renderer::kDropped ? renderer::kDropped
@@ -414,6 +455,7 @@ void direct_packets(
             );
         }
     }
+
     std::size_t next_command = 0;
 
     // The GS registers the strips are drawn with, as the DIRECT data before them leaves them (A+D
@@ -463,6 +505,7 @@ void direct_packets(
     std::unordered_map<std::uint32_t, renderer::ImageUpload> images;
     renderer::ImageUpload* filling = nullptr;
     std::size_t filling_bytes = 0;
+
     const auto start_image = [&]() {
         const auto transfer = renderer::gs::Bitbltbuf::decode(reg_bitbltbuf);
         renderer::ImageUpload image;
@@ -490,17 +533,23 @@ void direct_packets(
     std::optional<std::size_t> strips_at_world;
     std::optional<std::size_t> strips_after_early_effects;
     std::size_t direct_at = 0;  // where the DIRECT being read starts in the 2D data
+
     const auto track_direct = [&](const std::uint8_t* d, std::size_t size) {
         std::size_t p = 0;
+
         if (image_left > 0) {
             const std::size_t bytes = std::min(image_left, size);
+
             if (filling != nullptr && filling->data.size() < filling_bytes) {
                 const std::size_t take = std::min(bytes, filling_bytes - filling->data.size());
+
                 filling->data.insert(filling->data.end(), d, d + take);
             }
+
             image_left -= bytes;
             p = bytes;
         }
+
         while (p + 16 <= size) {
             std::uint64_t lo, hi;
             std::memcpy(&lo, d + p, 8);
@@ -508,17 +557,21 @@ void direct_packets(
             p += 16;
             const std::uint32_t nloop = static_cast<std::uint32_t>(lo & 0x7FFF);
             const std::uint32_t flg = static_cast<std::uint32_t>((lo >> 58) & 3);
+
             const std::uint32_t nreg = static_cast<std::uint32_t>((lo >> 60) & 0xF) == 0
                                            ? 16
                                            : static_cast<std::uint32_t>((lo >> 60) & 0xF);
+
             if (flg == 0) {
                 for (std::uint32_t i = 0; i < nloop * nreg && p + 16 <= size; ++i, p += 16) {
                     if (((hi >> (4 * (i % nreg))) & 0xF) != 0xE) {
                         continue;
                     }
+
                     std::uint64_t value, address;
                     std::memcpy(&value, d + p, 8);
                     std::memcpy(&address, d + p + 8, 8);
+
                     switch (address & 0xFF) {
                         case 0x7F: {
                             // Only explicitly attached strips follow a delayed parent transform.
@@ -553,6 +606,7 @@ void direct_packets(
                                      frame_width[(reg_prim >> 9) & 1] < 512}
                                 );
                             }
+
                             if ((value >> 48) == OPENRAC_EFFECT_QUAD_MARKER) {
                                 decoded.quad_marks.push_back(
                                     {static_cast<std::uint32_t>(value),
@@ -567,6 +621,7 @@ void direct_packets(
                             } else if ((value >> 48) == 0x5755) {
                                 const auto field = static_cast<unsigned>((value >> 32) & 0xFFFF);
                                 const auto bits = static_cast<std::uint32_t>(value);
+
                                 if (field == 0) {
                                     uv_motion.enabled = true;
                                     uv_motion.amplitude = std::bit_cast<float>(bits);
@@ -576,6 +631,7 @@ void direct_packets(
                                     uv_offsets[field - 2] = std::bit_cast<float>(bits);
                                 }
                             }
+
                             break;
                         }
                         case 0x50:
@@ -588,6 +644,7 @@ void direct_packets(
                             if ((value & 3) == 0) {
                                 start_image();
                             }
+
                             break;
                         case 0x06:
                         case 0x07:
@@ -624,12 +681,14 @@ void direct_packets(
                         case 0x4D:
                             frame_width[(address & 0xFF) - 0x4C] =
                                 static_cast<std::uint32_t>((value >> 16) & 0x3F) * 64;
+
                             // A FRAME away from the draw buffer (page 0) and the display buffer (page
                             // 0x70): the first render to a texture.
                             if (decoded.first_offscreen == SIZE_MAX && (value & 0x1FF) != 0
                                 && (value & 0x1FF) != 0x70) {
                                 decoded.first_offscreen = direct_at;
                             }
+
                             break;
                         default:
                             break;
@@ -643,11 +702,15 @@ void direct_packets(
                 // the direct renderer reads it): without one this is not GIF data, and the next
                 // DIRECT is read from its first tag.
                 const bool open = filling != nullptr && filling->data.size() < filling_bytes;
+
                 image_left = open ? static_cast<std::size_t>(nloop) * 16 - bytes : 0;
+
                 if (open) {
                     const std::size_t take = std::min(bytes, filling_bytes - filling->data.size());
+
                     filling->data.insert(filling->data.end(), d + p, d + p + take);
                 }
+
                 p += bytes;
             }
         }
@@ -672,29 +735,36 @@ void direct_packets(
                    || command_vif[next_command] == renderer::kDropped)) {
             const auto index = static_cast<std::uint32_t>(next_command++);
             const renderer::FrameCommand& c = recording->commands[index];
+
             if (command_vif[index] == renderer::kDropped) {
                 continue;
             }
+
             decoded.splices.push_back({gif.size(), index});
+
             switch (c.op) {
                 case renderer::FrameOp::World:
                     if (decoded.world_marker == SIZE_MAX) {
                         decoded.world_marker = gif.size();
                     }
+
                     if (!strips_at_world) {
                         strips_at_world = decoded.strips.size();
                     }
+
                     break;
                 case renderer::FrameOp::WorldMobys:
                     if (!strips_after_early_effects) {
                         strips_after_early_effects = decoded.strips.size();
                     }
+
                     break;
                 case renderer::FrameOp::WorldShrubs:
                     // Only after the world has started, as OPENRAC_WORLD_SHRUBS_MARKER's.
                     if (strips_at_world && !strips_after_early_effects) {
                         strips_after_early_effects = decoded.strips.size();
                     }
+
                     break;
                 case renderer::FrameOp::EffectParent:
                     previous_effect_parent = c.index;
@@ -704,6 +774,7 @@ void direct_packets(
                     if (decoded.moby_marker == SIZE_MAX) {
                         decoded.moby_marker = gif.size();
                     }
+
                     decoded.texture_mobys.push_back(
                         {static_cast<std::uint32_t>(c.value),
                          static_cast<std::uint32_t>(c.value >> 32) & 0xFFFFu,
@@ -716,29 +787,36 @@ void direct_packets(
                     if (c.index >= recording->strips.size()) {
                         break;
                     }
+
                     const renderer::StripRecord& r = recording->strips[c.index];
+
                     if (r.first > recording->strip_vertices.size()
                         || r.count > recording->strip_vertices.size() - r.first
                         || (!r.untextured && r.image >= recording->images.size())) {
                         break;
                     }
+
                     renderer::EffectStrip strip;
                     strip.first = static_cast<std::uint32_t>(decoded.strip_vertices.size());
                     strip.count = r.count;
                     strip.native = true;
                     strip.untextured = r.untextured;
                     strip.state = r.state;
+
                     if (r.chain_depth && r.state.depth_write) {
                         strip.chain_depth = true;
                         strip.state.depth_write = false;
                     }
+
                     strip.previous_parent = previous_effect_parent;
                     strip.previous_parent_position_only = previous_effect_parent_position_only;
                     strip.before_mobys = r.liquid;
+
                     if (r.game_cut && vu_clip_loaded) {
                         strip.vu_cut = true;
                         strip.vu_clip = *vu_clip_loaded;
                     }
+
                     if (r.fogged) {
                         strip.fogged = true;
                         strip.fog = {
@@ -746,9 +824,11 @@ void direct_packets(
                         };
                         strip.fog_colour = r.fog_colour;
                     }
+
                     if (!r.untextured) {
                         const renderer::UiImage& image = recording->images[r.image];
                         std::size_t at = 0;
+
                         while (at < decoded.images.size()
                                && !(
                                    decoded.images[at].hash == image.hash
@@ -756,15 +836,20 @@ void direct_packets(
                                )) {
                             ++at;
                         }
+
                         if (at == decoded.images.size()) {
                             decoded.images.push_back(image);
                         }
+
                         strip.image = static_cast<std::uint32_t>(at + 1);
                     }
+
                     for (std::uint32_t k = 0; k < r.count; ++k) {
                         const renderer::StripVertex& v = recording->strip_vertices[r.first + k];
+
                         decoded.strip_vertices.push_back({v.x, v.y, v.z, v.s, v.t, v.rgba});
                     }
+
                     decoded.strips.push_back(strip);
                     break;
                 }
@@ -779,55 +864,68 @@ void direct_packets(
         }
     };
     std::size_t at = 0;
+
     while (at + 4 <= vif.size()) {
         run_commands(at);
         std::uint32_t code;
+
         std::memcpy(&code, vif.data() + at, 4);
         at += 4;
         const std::uint32_t command = (code >> 24) & 0x7F;
         const std::uint32_t imm = code & 0xFFFF;
         const std::uint32_t num = (code >> 16) & 0xFF;
+
         if (command == 0x20) {
             at += 4;
         } else if (command == 0x30 || command == 0x31) {
             at += 16;
         } else if (command == 0x4A) {
             const std::size_t size = std::size_t{num == 0 ? 256u : num} * 8;
+
             if (covering && at + size <= vif.size()) {
                 draw_coverage::program(imm, {vif.data() + at, size});
             }
+
             at += size;
         } else if (command == 0x50 || command == 0x51) {
             const std::size_t size = std::size_t{imm == 0 ? 65536u : imm} * 16;
+
             if (at + size > vif.size()) {
                 break;
             }
+
             // Each DIRECT's data stays a DIRECT of its own (NOP NOP NOP DIRECT, then the data), so
             // the direct renderer reads every one from its first tag.
             const std::uint32_t head[4] = {0, 0, 0, 0x50000000u | (imm & 0xFFFF)};
+
             direct_at = gif.size();
+
             // The world's marker (renderer::GifInterpreter::kWorldMarker): one PACKED A+D write to
             // the NOP register, put where the game's terrain pass runs.
             if (decoded.world_marker == SIZE_MAX && imm == 2) {
                 std::uint64_t value, address;
                 std::memcpy(&value, vif.data() + at + 16, 8);
                 std::memcpy(&address, vif.data() + at + 24, 8);
+
                 if ((address & 0xFF) == 0x7F
                     && (value >> 48) == renderer::GifInterpreter::kWorldMarker) {
                     decoded.world_marker = direct_at;
                 }
             }
+
             // The first moby marker (renderer::GifInterpreter::kMobyMarker): where the game drew
             // mobys of a list of their own (GameProfile::own_mobys_split_the_2d).
             if (decoded.moby_marker == SIZE_MAX && imm == 2) {
                 std::uint64_t value, address;
                 std::memcpy(&value, vif.data() + at + 16, 8);
                 std::memcpy(&address, vif.data() + at + 24, 8);
+
                 if ((address & 0xFF) == 0x7F
                     && (value >> 48) == renderer::GifInterpreter::kMobyMarker) {
                     decoded.moby_marker = direct_at;
                 }
             }
+
             gif.insert(
                 gif.end(),
                 reinterpret_cast<const std::uint8_t*>(head),
@@ -843,23 +941,28 @@ void direct_packets(
             const std::uint32_t count = num == 0 ? 256 : num;
             const std::uint32_t components = vl == 3 ? 1 : vn + 1;
             const std::size_t size = ((count * components * bits + 31) / 32) * 4;
+
             if (covering && at + size <= vif.size()) {
                 draw_coverage::unpack(
                     imm & 0x3FF, vn, vl, count, origin(at), {vif.data() + at, size}
                 );
             }
+
             if (at + size <= vif.size()) {
                 const std::uint32_t address = imm & 0x3FF;
                 const std::uint8_t* data = vif.data() + at;
+
                 if (vn == 3 && vl == 0 && count == 1 && address == 0) {
                     // A strip's GIF tag: a triangle strip (PRIM 4) of NLOOP vertices.
                     std::uint64_t tag;
+
                     std::memcpy(&tag, data, 8);
                     strip_tag = ((tag >> 47) & 7) == 4 && (tag & 0x7FFF) >= 3;
                     strip_count = static_cast<std::uint32_t>(tag & 0x7FFF);
                     second_texture = ((tag >> 56) & 1) != 0;
                     // PRIM's FGE (bit 5): the tag's PRIM when PRE is set, else the register's.
                     const std::uint64_t prim = ((tag >> 46) & 1) != 0 ? tag >> 47 : reg_prim;
+
                     strip_fog = ((prim >> 5) & 1) != 0;
                     strip_context = ((prim >> 9) & 1) != 0;
                     strip_blend_disabled = ((tag >> 46) & 1) != 0 && ((prim >> 6) & 1) == 0;
@@ -874,37 +977,47 @@ void direct_packets(
                            && count == strip_count) {
                     strip_xyz = data;
                 }
+
                 if (vn == 3 && vl == 0) {
                     for (std::uint32_t q = 0; q < count; ++q) {
                         const std::uint32_t at_vu = (address + q) & 0x3FF;
+
                         if (at_vu >= 0x3AC && at_vu <= 0x3AF) {
                             const std::uint32_t i = at_vu - 0x3AC;
+
                             std::memcpy(&vu_fog[i * 4], data + q * 16, 16);
                             vu_fog_set |= 1u << i;
                         }
+
                         if (cut_program && at_vu >= 0x3A8 && at_vu <= 0x3AB) {
                             const std::uint32_t i = at_vu - 0x3A8;
+
                             std::memcpy(&vu_clip[i * 4], data + q * 16, 16);
                             vu_clip_set |= 1u << i;
                         }
                     }
                 }
             }
+
             at += size;
         } else if ((command == 0x14 || command == 0x15 || command == 0x17)
                    && decoded.before_world == SIZE_MAX) {
             // The first VU1 program the frame starts: the 2D data so far comes before the world.
             decoded.before_world = gif.size();
         }
+
         if ((command == 0x14 || command == 0x15) && cut_program
             && (imm & 0x3FF) == cut_program->load && vu_clip_set == 0xF) {
             vu_clip_loaded = vu_clip;
         }
+
         if (command == 0x14 || command == 0x15 || command == 0x17) {
             const std::size_t strips_before = decoded.strips.size();
             const Context& gs = contexts[strip_tag && strip_context ? 1 : 0];
+
             if (strip_tag && strip_st != nullptr && strip_rgba != nullptr && strip_xyz != nullptr) {
                 renderer::EffectStrip strip;
+
                 strip.first = static_cast<std::uint32_t>(decoded.strip_vertices.size());
                 strip.count = strip_count;
                 strip.tex0 = gs.tex0;
@@ -916,11 +1029,13 @@ void direct_packets(
                 strip.z_written = gs.zbuf_seen && ((gs.zbuf >> 32) & 1) == 0;
                 strip.blend_disabled = strip_blend_disabled;
                 strip.second_context = strip_tag && strip_context;
+
                 if ((command == 0x14 || command == 0x15) && cut_program
                     && (imm & 0x3FF) == cut_program->cut && vu_clip_loaded) {
                     strip.vu_cut = true;
                     strip.vu_clip = *vu_clip_loaded;
                 }
+
                 strip.surface = surface;
                 strip.previous_parent = previous_effect_parent;
                 strip.previous_parent_position_only = previous_effect_parent_position_only;
@@ -928,10 +1043,12 @@ void direct_packets(
                 static const bool& strip_fog_off = stats::probe(
                     "OPENRAC_STRIP_FOG_OFF", "reference: the effect strips drawn without the GS fog"
                 );
+
                 if (strip_fog && (vu_fog_set & 0xD) == 0xD && !strip_fog_off) {
                     // UpdateViewContext's terms (renderer/world/fog.h): the slope per integer unit
                     // is fog_mul over the near plane, the offset fog_add.
                     const float fog_mul = std::bit_cast<float>(vu_fog[3]);
+
                     strip.fogged = true;
                     strip.fog =
                         {(1.0f / renderer::world::kNear) * fog_mul,
@@ -940,49 +1057,65 @@ void direct_packets(
                          std::bit_cast<float>(vu_fog[13])};
                     strip.fog_colour = static_cast<std::uint32_t>(reg_fogcol & 0xFFFFFF);
                 }
+
                 const auto uv_at = second_texture ? 2u : 0u;
+
                 strip.uv_motion.offset = {uv_offsets[uv_at], uv_offsets[uv_at + 1]};
+
                 if (second_texture) {
                     strip.uv_motion.amplitude = -strip.uv_motion.amplitude;
                 }
+
                 const std::uint32_t tbp = static_cast<std::uint32_t>(gs.tex0 & 0x3FFF);
                 const std::uint32_t cbp = static_cast<std::uint32_t>((gs.tex0 >> 37) & 0x3FFF);
+
                 for (const std::uint32_t block : {cbp, tbp}) {
                     auto found = images.find(block);
+
                     if (found != images.end() && found->second.data.size() > 0) {
                         if (strip.uploads < 0) {
                             strip.uploads = static_cast<int>(decoded.uploads.size());
                         }
+
                         decoded.uploads.push_back(found->second);
                         strip.upload_count++;
                     }
                 }
+
                 for (std::uint32_t k = 0; k < strip_count; ++k) {
                     renderer::EffectVertex v;
+
                     std::memcpy(&v.x, strip_xyz + k * 12, 12);
                     std::memcpy(&v.s, strip_st + k * 8, 8);
                     std::memcpy(&v.rgba, strip_rgba + k * 4, 4);
                     decoded.strip_vertices.push_back(v);
                 }
+
                 decoded.strips.push_back(strip);
             }
+
             if (covering) {
                 draw_coverage::start(
                     command, imm, decoded.strips.size() > strips_before, gs.alpha, gs.test, gs.tex0
                 );
             }
+
             strip_tag = false;
         }
     }
+
     run_commands(SIZE_MAX);
+
     // Keep the early effects below the scenery, including partially blended surface layers.
     if (strips_after_early_effects) {
         const std::size_t from = strips_at_world.value_or(0);
 
         // Mark only strips collected in this display list.
         const auto end = std::min(*strips_after_early_effects, decoded.strips.size());
+
         for (std::size_t i = from; i < end; ++i) {
             decoded.strips[i].before_mobys = true;
+
             if (decoded.strips[i].chain_depth) {
                 decoded.strips[i].state.depth_write = true;
             }
@@ -1006,11 +1139,13 @@ bool same_strip_place(
     for (std::uint32_t k = 0; k < a.count; ++k) {
         const renderer::EffectVertex& u = vertices[a.first + k];
         const renderer::EffectVertex& v = vertices[b.first + k];
+
         // A second layer of one tile repeats each position exactly.
         if (u.x != v.x || u.y != v.y || u.z != v.z) {
             return false;
         }
     }
+
     return true;
 }
 
@@ -1033,15 +1168,19 @@ void second_context_strips_first(
 // The inverse of a view matrix (a rotation and a translation, column-major).
 renderer::Mat4 rigid_inverse(const renderer::Mat4& m) {
     renderer::Mat4 r{};
+
     for (int i = 0; i < 3; ++i) {
         for (int j = 0; j < 3; ++j) {
             r[4 * j + i] = m[4 * i + j];
         }
     }
+
     for (int i = 0; i < 3; ++i) {
         r[12 + i] = -(r[i] * m[12] + r[4 + i] * m[13] + r[8 + i] * m[14]);
     }
+
     r[15] = 1.0f;
+
     return r;
 }
 
@@ -1058,11 +1197,14 @@ std::uint32_t game_mode_address() {
 std::optional<std::uint32_t> marker_generation(std::span<const std::uint8_t> packets) {
     for (std::size_t at = 0; at + 9 <= packets.size(); at += 8) {
         std::uint64_t value = 0;
+
         std::memcpy(&value, packets.data() + at, 8);
+
         if ((value >> 48) == renderer::GifInterpreter::kUiQuadMarker && packets[at + 8] == 0x7F) {
             return static_cast<std::uint32_t>(value >> 24) & 0x3F;
         }
     }
+
     return std::nullopt;
 }
 
@@ -1072,34 +1214,43 @@ namespace {
 // and the debug menu's, then the settings their menus changed. False once the window was closed.
 bool read_window_events() {
     SDL_Event event;
+
     while (platform::poll_event(event)) {
         if (event.type == SDL_EVENT_QUIT) {
             return false;
         }
+
         const bool consumed = window_key(event) || debug_overlay::event(event)
                               || debug_menu::event(event, openrac_game_loaded_overlay());
         debug_overlay::camera_debug_event(event);
+
         if (consumed) {
             continue;  // the window's own keys; the debug overlay's; the port's debug menu (debug_menu.h)
         }
+
         g->input.handle_event(event);
     }
+
     apply_mouse_capture();
     // A controls file changed beside the game (the launcher) is applied within a second.
     g->controls.poll(static_cast<double>(SDL_GetTicks()) / 1000.0);
     g->input.update();
     input_latency::sampled(g->input.pad(0).buttons);  // [debug tools] OPENRAC_INPUT_LATENCY
+
     // The controllers connected are remembered beside the controls, for the launcher.
     if (g->input.take_devices_changed()) {
         g->controls.remember(g->input.devices());
     }
+
     // The port's rows on the game's Video options page (options_menu.h), and the overlay's drawer
     // and menus: a changed one is applied. Before the debug menu, which adds its entry to the
     // Options list options_menu gives the game.
     const bool changed = options_menu::update(openrac_game_loaded_overlay());
+
     if (debug_overlay::take_settings_changed() || changed) {
         apply_settings();
     }
+
     debug_menu::update(openrac_game_loaded_overlay(), g->index);
     // A start or travel a mod asked for (interface 1.8), where the developer menu starts a level.
     mods::play_update();
@@ -1108,6 +1259,7 @@ bool read_window_events() {
     mod_menu::update(openrac_game_loaded_overlay());
     // The mods' items in the main menu and their pages of the game's widgets (mod_ui.h).
     mod_ui::update(openrac_game_loaded_overlay());
+
     return true;
 }
 
@@ -1119,6 +1271,7 @@ int world_to_draw(std::span<const std::uint8_t> ram, int level) {
             return -2 - flight;
         }
     }
+
     // The boot program's worlds: the flight between planets (game mode 6), else the title world.
     // A flight between planets also plays inside a planet's program. The game draws it by the ship's
     // state (dispatch_game_state_update): the planet in the take-off (0), the landing (8) and while
@@ -1129,13 +1282,16 @@ int world_to_draw(std::span<const std::uint8_t> ram, int level) {
                 : word_at(ram, game_mode_address()) == 6 ? -2
                                                          : -1;
     std::uint32_t level_mode = 0xFFFFFFFFu;
+
     if (world >= 0 && openrac_game_front_end != nullptr && openrac_game_front_end->ship_state != 0
         && openrac_game_mode != nullptr && openrac_game_mode(&level_mode) != 0 && level_mode == 6) {
         const std::uint32_t ship = word_at(ram, openrac_game_front_end->ship_state);
+
         if (ship == 4) {
             world = -2;
         }
     }
+
     return world;
 }
 
@@ -1145,17 +1301,22 @@ void use_world(std::span<const std::uint8_t> ram, int level) {
     // The flight between planets plays while the game reads the next level from the disc; its
     // number is already the level word's. Its files are read meanwhile, not after the flight.
     int next_level = -1;
+
     if (world == -2 && openrac_game_front_end != nullptr && openrac_game_front_end->level != 0) {
         const std::uint32_t next = word_at(ram, openrac_game_front_end->level);
+
         if (next < static_cast<std::uint32_t>(openrac_game_front_end->levels)) {
             next_level = static_cast<int>(next);
         }
     }
+
     // A game whose loading screen is a world of its own (Up Your Arsenal's ship, level 97) draws
     // that one's mobys there, not a flight world's (the game draws no other layer).
     const int loading = world == -2 ? g->render.profile->loading_world() : -1;
+
     use_level(loading >= 0 ? loading : world);
     load_prop_meshes();
+
     if (next_level >= 0) {
         preload_level(next_level);
     }
@@ -1177,6 +1338,7 @@ void copy_world_camera(host::GameState& state) {
         state.fog_far_f = g->world_camera->fog_far_f;
         state.background_colour = g->world_camera->background_colour;
         state.moby_view = g->world_camera->moby_view;
+
         // A level's world under a menu's moby context: its mobys, not the menu's in the globals.
         if (g->world_under_menu) {
             state.mobys = g->world_camera->mobys;
@@ -1198,6 +1360,7 @@ void log_camera(const host::GameState& state, bool world_ran) {
     // OPENRAC_CAM_LOG: the camera each frame is drawn from (position, forward, up), in the log.
     static const bool& cam_log =
         stats::probe("OPENRAC_CAM_LOG", "the camera each tick is drawn from, in the log");
+
     if (cam_log) {
         log::info(
             "cam {} {:.3f} {:.3f} {:.3f} f {:.4f} {:.4f} {:.4f} u {:.4f} {:.4f} {:.4f} world {}",
@@ -1222,18 +1385,23 @@ void follow_route(std::span<const std::uint8_t> ram, int level) {
     // The game mode (the loaded level's copy, or the boot program's word) and control (Route).
     std::uint32_t mode = 0;
     const bool in_level = openrac_game_has_level(level);
+
     if (!(in_level && openrac_game_mode != nullptr && openrac_game_mode(&mode) != 0)) {
         mode = game_mode_address() != 0 ? word_at(ram, game_mode_address()) : 0;
     }
+
     g_route.level = in_level ? level : -1;
     g_route.mode = static_cast<int>(mode);
+
     if (!skippable()) {
         g_route.skippable_from = -1;
     } else if (g_route.skippable_from < 0) {
         g_route.skippable_from = static_cast<std::int64_t>(g->index);
     }
+
     if (g_route.control < 0) {
         g_route.streak = in_level && mode == 0 ? g_route.streak + 1 : 0;
+
         if (g_route.streak >= kControlHold) {
             g_route.control = static_cast<std::int64_t>(g->index);
             log::info("control at frame {} (level {})", g->index, level);
@@ -1246,11 +1414,14 @@ std::FILE* trace_file() {
     static std::FILE* trace = [] {
         const std::optional<std::string> path = env_string(env::Var::Trace);
         std::FILE* f = path && !path->empty() ? std::fopen(path->c_str(), "w") : nullptr;
+
         if (path && f == nullptr) {
             log::warn("OPENRAC_TRACE: cannot write {}", *path);
         }
+
         return f;
     }();
+
     return trace;
 }
 
@@ -1294,9 +1465,11 @@ void trace_tick(const host::GameState& state, std::uint32_t draws) {
         );
         float hp[3]{}, hr[3]{};
         std::int32_t hs = 0;
+
         if (openrac_game_hero != nullptr && openrac_game_hero(hp, hr, &hs) != 0) {
             line += std::format(",\"hp\":{},\"hr\":{},\"hs\":{}", vec(hp), vec(hr), hs);
         }
+
         line += std::format(",\"mb\":{},\"dr\":{}", state.mobys.size(), draws);
         g_trace_rest = line;
         write_trace_line(trace, line + "}\n");
@@ -1316,11 +1489,13 @@ void trace_kept() {
 bool run_over() {
     // OPENRAC_CONTROL_FRAMES=N: the run ends N frames after control (a route's length).
     static const std::int64_t control_frames = env::integer(env::Var::ControlFrames, -1);
+
     if (control_frames >= 0 && g_route.control >= 0
         && static_cast<std::int64_t>(g->index) >= g_route.control + control_frames) {
         log::info("{} frames after control: the run ends", control_frames);
         return true;
     }
+
     return false;
 }
 
@@ -1328,8 +1503,10 @@ bool run_over() {
 void dump_ram(std::span<const std::uint8_t> ram) {
     // OPENRAC_DUMP_RAM=FRAME: the game's active main memory at that frame, to ram_FRAME.bin.
     static const std::optional<std::uint64_t> dump_ram = env_frame(env::Var::DumpRam);
+
     if (dump_ram && g->index == *dump_ram) {
         const std::string path = std::format("ram_{}.bin", g->index);
+
         if (std::FILE* f = std::fopen(path.c_str(), "wb")) {
             std::fwrite(ram.data(), 1, ram.size(), f);
             std::fclose(f);
@@ -1358,15 +1535,18 @@ void log_tick_state(
         state.mobys.size(),
         draws
     );
+
     if (const openrac_front_end* fe = openrac_game_front_end) {
         // The first pad's block: +0x100 the sticks, +0x194 its socket, +0x198 its state,
         // +0x1A0 the buttons held, +0x1A4 the raw word.
         // The level's own game mode (openrac_game_mode: rac1's level copy of its mode word, 6 in
         // the ship's landing, 2 in a cutscene, 0 in play), or -1 outside a level.
         std::uint32_t level_mode = 0xFFFFFFFFu;
+
         if (openrac_game_mode == nullptr || openrac_game_mode(&level_mode) == 0) {
             level_mode = 0xFFFFFFFFu;
         }
+
         log::info(
             "  mode {} level mode {} dialog kind {} step {} level word {} title exit {} pad {:#x}",
             static_cast<int>(word_at(ram, fe->game_mode)),
@@ -1378,6 +1558,7 @@ void log_tick_state(
             word_at(ram, fe->pad + 0x1A4)
         );
         float axes[4]{};
+
         std::memcpy(axes, ram.data() + fe->pad + 0x100, sizeof axes);
         log::info(
             "  pad socket {} state {} held {:#x}, right {:.3f} {:.3f}, left {:.3f} {:.3f}",
@@ -1390,6 +1571,7 @@ void log_tick_state(
             axes[3]
         );
     }
+
     log::info(
         "  fog colour {:.0f} {:.0f} {:.0f}, depth {:.0f} to {:.0f}, F {:.0f} to {:.0f}",
         state.fog_colour[0] * 255,
@@ -1400,17 +1582,22 @@ void log_tick_state(
         state.fog_near_f,
         state.fog_far_f
     );
+
     if (state.moby_view) {
         // How many of the live mobys MobyProc's distance test leaves undrawn, and fades.
         std::size_t culled = 0, fading = 0;
+
         for (const host::LiveMoby& m : state.mobys) {
             if (m.address + 0x100 > ram.size()) {
                 continue;
             }
+
             const auto fade = g->render.profile->moby_distance_fade(ram.data() + m.address, state);
+
             culled += fade ? 0 : 1;
             fading += fade && *fade < 0x80 ? 1 : 0;
         }
+
         log::info(
             "  moby draw cap {} units, near plane {:.0f}: {} of {} mobys beyond their draw "
             "distance, {} fading",
@@ -1421,7 +1608,9 @@ void log_tick_state(
             fading
         );
     }
+
     static const std::optional<std::uint64_t> fx_dump = env_frame(env::Var::FxDump);
+
     if (fx_dump && g->index >= *fx_dump && g->index < *fx_dump + 100) {
         for (const renderer::EffectQuad& e : g->effects) {
             log::info(
@@ -1452,9 +1641,11 @@ void log_tick_state(
             );
         }
     }
+
     if (!g->sky_sprites.empty()) {
         const auto& [r, tex0] = g->sky_sprites.front();
         float size;
+
         std::memcpy(&size, r.data() + 0x1C, 4);
         log::info(
             "  {} sky sprites; the first RGBA {:#x} size {:.3f} TEX0 {:#x} ALPHA {:#x}",
@@ -1465,11 +1656,14 @@ void log_tick_state(
             r[3]
         );
     }
+
     if (!g->particles.empty()) {
         int kinds[4] = {0, 0, 0, 0};
+
         for (const State::Particle& p : g->particles) {
             kinds[p.record[1] & 3]++;
         }
+
         log::info(
             "  {} particles (sprites {}, flat {}, lines {}, ribbons {})",
             g->particles.size(),
@@ -1479,8 +1673,10 @@ void log_tick_state(
             kinds[3]
         );
     }
+
     if (!g->effects.empty()) {
         const renderer::EffectQuad& e = g->effects.front();
+
         log::info(
             "  {} effect quads; the first at {:.1f} {:.1f} {:.1f}, "
             "TEX0 {:#x}, ALPHA {:#x}, RGBA {:#x}",
@@ -1493,6 +1689,7 @@ void log_tick_state(
             e.rgba[0]
         );
     }
+
     log::info(
         "  load stage {:#x} retries {} snd state {:#x}",
         word_at(ram, 0x0015EF48),
@@ -1507,39 +1704,49 @@ void log_mobys_near_hero(std::span<const std::uint8_t> ram, const host::GameStat
     // (default 20) in the log: class, address, state, mode bits, animation, position, the distance,
     // the collision radius and the update function, for seeing what an object is doing.
     static const std::optional<std::string_view> moby_log = env::value(env::Var::MobyLog);
+
     // N read as std::atoi read it, held to int's range, where atoi's answer was undefined.
     static const std::int64_t moby_every =
         std::min<std::int64_t>(env::read_integer(moby_log, 10, 0), std::numeric_limits<int>::max());
+
     if (moby_every > 0 && g->index % static_cast<std::uint64_t>(moby_every) == 0) {
         const std::size_t colon = moby_log->find(':');
+
         const float radius =
             colon != std::string_view::npos
                 ? static_cast<float>(env::read_number(moby_log->substr(colon + 1), 0.0))
                 : 20.0f;
         const host::LiveMoby* hero = nullptr;
+
         for (const host::LiveMoby& m : state.mobys) {
             if (m.class_id == 0) {
                 hero = &m;
                 break;
             }
         }
+
         for (const host::LiveMoby& m : state.mobys) {
             if (hero == nullptr || m.address + 0x100 > ram.size()) {
                 continue;
             }
+
             const float dx = m.matrix[12] - hero->matrix[12], dy = m.matrix[13] - hero->matrix[13],
                         dz = m.matrix[14] - hero->matrix[14];
             const float d = std::sqrt(dx * dx + dy * dy + dz * dz);
+
             if (d > radius) {
                 continue;
             }
+
             const std::uint8_t* b = ram.data() + m.address;
             float sphere[4];
             float t = 0.0f;
+
             std::memcpy(sphere, b, sizeof sphere);
             const std::uint32_t anim = g->render.profile->moby_anim_fields();
             const std::uint32_t update_at = g->render.profile->moby_update();
             const std::uint32_t pvars_at = g->render.profile->moby_pvars();
+
             std::memcpy(&t, b + anim + 4, 4);
             log::info(
                 "moby {} class {} at {:#x}: state {} mode {:#06x} seq {} frame {} t {:.2f} "
@@ -1575,17 +1782,21 @@ std::unordered_map<std::uint32_t, mods::MobyMaterial> mod_materials(
     const std::vector<host::LiveMoby>& mobys, std::size_t listed
 ) {
     std::vector<mods::LiveMobyId> live;
+
     live.reserve(listed);
+
     // Each listed moby by address and class, as the mods' list checks them.
     for (std::size_t i = 0; i < listed && i < mobys.size(); ++i) {
         live.push_back({mobys[i].address, mobys[i].class_id});
     }
 
     std::unordered_map<std::uint32_t, mods::MobyMaterial> out;
+
     // One material a moby, for the lookup in pose_mobys.
     for (const mods::MobyMaterial& material : mods::moby_materials(live)) {
         out.insert_or_assign(material.moby, material);
     }
+
     return out;
 }
 
@@ -1602,6 +1813,7 @@ void apply_mod_material(scene::Instance& instance, const mods::MobyMaterial& mat
     constexpr int kGreenShift = 8;
     constexpr std::uint32_t kByte = 0xFF;
     const std::uint32_t kind = OPENRAC_MOBY_MATERIAL_KIND(material.material);
+
     const float share =
         kind == OPENRAC_MOBY_MATERIAL_ENERGY ? OPENRAC_MOBY_MATERIAL_ENERGY_BODY : 1.0f;
     const auto channel = [&](int shift) {
@@ -1612,6 +1824,7 @@ void apply_mod_material(scene::Instance& instance, const mods::MobyMaterial& mat
     instance.tint[1] *= channel(kGreenShift);
     instance.tint[2] *= channel(0);
     instance.mod_material = static_cast<std::uint16_t>(kind);
+
     if (kind == OPENRAC_MOBY_MATERIAL_PAINT) {
         constexpr int kLevelShift = 8;
         constexpr std::uint32_t kLevelMask = 0xF;
@@ -1622,6 +1835,7 @@ void apply_mod_material(scene::Instance& instance, const mods::MobyMaterial& mat
         const std::uint32_t level = (material.material >> kLevelShift) & kLevelMask;
         // An accent (1.38): each channel's nibble as a 0xRRGGBB top nibble, for paint_material.
         const bool accent = (material.material & OPENRAC_MOBY_MATERIAL_PAINT_ACCENT) != 0;
+
         const std::uint32_t accent_rgb =
             ((material.material >> kAccentRedShift & kNibble) << 20)
             | ((material.material >> kAccentGreenShift & kNibble) << 12)
@@ -1641,61 +1855,83 @@ std::optional<std::array<float, 8>> moby_point_light(
     std::span<const std::uint8_t> ram, gaddr bank, std::uint32_t moby
 ) {
     constexpr std::uint32_t kPoints = 16 * 0x40;
+
     if (bank == 0 || bank + kPoints + 8 * 0x20 > ram.size() || moby + 0x10 > ram.size()) {
         return std::nullopt;
     }
+
     std::array<float, 4> centre;
+
     std::memcpy(centre.data(), ram.data() + moby, sizeof(centre));
     std::array<float, 3> colour{}, direction{}, single{};
     int count = 0;
+
     for (std::uint32_t i = 0; i < 8; ++i) {
         std::array<float, 8> light;
+
         std::memcpy(light.data(), ram.data() + bank + kPoints + i * 0x20, sizeof(light));
         std::uint64_t xy;
+
         std::memcpy(&xy, ram.data() + bank + kPoints + i * 0x20 + 0x10, sizeof(xy));
+
         if (xy == 0) {
             continue;
         }
+
         const float reach = light[7] * 1024.0f;
         std::array<float, 3> away{};
         float squared = 0.0f;
+
         for (int c = 0; c < 3; ++c) {
             away[c] = centre[c] - light[4 + c] * 1024.0f;
             squared += away[c] * away[c];
         }
+
         if (!(squared - reach * reach <= 0.0f) || squared <= 0.0f) {
             continue;
         }
+
         const float distance = std::sqrt(squared);
         const float weight = 1.0f - distance * (1.0f / 1024.0f / light[7]);
+
         const float luminance =
             (light[0] * weight + light[1] * weight + light[2] * weight) * 0.33203125f;
+
         for (int c = 0; c < 3; ++c) {
             colour[c] += light[c] * weight;
             single[c] = away[c] / distance;
             direction[c] += single[c] * luminance;
         }
+
         ++count;
     }
+
     if (count == 0) {
         return std::nullopt;
     }
+
     if (count == 1) {
         direction = single;
     }
+
     std::array<float, 8> out{};
+
     for (int c = 0; c < 3; ++c) {
         out[c] = std::max(colour[c], 0.0f);
     }
+
     const float length = std::sqrt(
         direction[0] * direction[0] + direction[1] * direction[1] + direction[2] * direction[2]
     );
+
     if (!(length > 0.0f) || !std::isfinite(length)) {
         return std::nullopt;
     }
+
     for (int c = 0; c < 3; ++c) {
         out[4 + c] = direction[c] / length;
     }
+
     return out;
 }
 
@@ -1714,13 +1950,17 @@ std::optional<std::vector<host::ShrubDraw>> shrub_draws(
     if (!settings::get().original_draw_distance()) {
         return std::vector<host::ShrubDraw>{};
     }
+
     if (!world_ran) {
         return std::nullopt;
     }
+
     if (g->world_shrubs) {
         return g->world_shrubs;
     }
+
     const profiling::Zone trace("Shrub draws");
+
     return g->render.profile->shrub_draws(ram, openrac_game_loaded_overlay());
 }
 
@@ -1731,9 +1971,11 @@ std::optional<scene::GameScenery> scenery_matrices(
     std::span<const std::uint8_t> ram, bool world_ran, const host::GameState& state
 ) {
     const auto words = g->render.profile->scenery_matrices();
+
     if (!world_ran || (words[0] == 0 && words[1] == 0)) {
         return std::nullopt;
     }
+
     auto captured = capture_scenery(
         ram,
         words,
@@ -1748,14 +1990,17 @@ std::optional<scene::GameScenery> scenery_matrices(
     const std::uint32_t tie_cap = captured.tie_cap;
     const float shrub_cap = captured.shrub_cap;
     std::optional<scene::Pvs::Mask> mask;
+
     if (occlusion_address() != 0) {
         if (const gaddr m = occlusion_in_ram(); m + sizeof(scene::Pvs::Mask) <= ram.size()) {
             mask.emplace();
             std::memcpy(mask->data(), ram.data() + m, mask->size());
         }
     }
+
     // Once a level: which visibility the culls use and the caps they read, for a player's log.
     static int logged_level = -100;
+
     if (logged_level != g->loaded) {
         logged_level = g->loaded;
         log::info(
@@ -1772,26 +2017,31 @@ std::optional<scene::GameScenery> scenery_matrices(
                                                : std::format("{}%", settings::get().draw_distance)
         );
     }
+
     // OPENRAC_SCENERY_LOG: what the culls above leave out, every 100 ticks.
     static const bool& scenery_log = stats::probe(
         "OPENRAC_SCENERY_LOG", "the ties, shrubs and terrain the game's culls leave out"
     );
+
     if (scenery_log && g->index % 100 == 0) {
         const auto out = [](const std::vector<std::uint8_t>& v) {
             return std::count_if(v.begin(), v.end(), [](std::uint8_t b) { return b != 0; });
         };
         std::size_t seen_bits = 0, terrain_seen = 0;
+
         if (mask) {
             for (const std::uint8_t b : *mask) {
                 seen_bits += static_cast<std::size_t>(std::popcount(b));
             }
         }
+
         for (std::size_t i = 0; i < result.terrain_occlusion.size(); ++i) {
             terrain_seen += (!mask || scene::Pvs::visible(*mask, result.terrain_occlusion[i]))
                                     && !(i < result.terrain_far.size() && result.terrain_far[i])
                                 ? 1
                                 : 0;
         }
+
         log::info(
             "scenery {}: mask {} of 1024 bits; ties {} of {} left out; shrubs {} of {} left out; "
             "terrain {} of {} fragments drawn; caps {} and {:.0f}; draw distance {}%",
@@ -1808,6 +2058,7 @@ std::optional<scene::GameScenery> scenery_matrices(
             settings::get().draw_distance
         );
     }
+
     return std::move(captured.scenery);
 }
 
@@ -1826,37 +2077,47 @@ TickMobys pose_mobys(
     bool debug
 ) {
     const profiling::Zone trace("Pose mobys");
+
     // Draw distance (settings.h) for MobyProc's distance test (host::moby_proc_distance_fade).
     if (state.moby_view) {
         state.moby_view->scale = settings::get().draw_distance_scale();
     }
+
     // Split screen: the state each view's world was drawn with since the last capture, at the
     // same draw distance (recorder::view_camera).
     std::array<std::optional<host::GameState>, renderer::kFrameViews> view_states = g->view_states;
     std::uint8_t tested_views = 0;
     int views_drawn = 0;
+
     for (std::uint32_t n = 0; n < renderer::kFrameViews; ++n) {
         if (view_states[n]) {
             tested_views = static_cast<std::uint8_t>(tested_views | (1u << n));
             ++views_drawn;
+
             if (view_states[n]->moby_view) {
                 view_states[n]->moby_view->scale = settings::get().draw_distance_scale();
             }
         }
     }
+
     // Active distance at Match: the mobys the game leaves asleep loop their animation in the
     // picture (frontend/sleeping_mobys.h). Read from the game's memory, never written to it.
     const bool animate_sleeping = !settings::get().original_active_distance;
+
     if (g->sleeping_level != g->loaded || !animate_sleeping) {
         g->sleeping_mobys.reset();
         g->sleeping_level = g->loaded;
     }
+
     if (animate_sleeping) {
         std::vector<std::uint32_t> addresses;
+
         addresses.reserve(state.mobys.size());
+
         for (const host::LiveMoby& m : state.mobys) {
             addresses.push_back(m.address);
         }
+
         g->sleeping_mobys.tick(
             ram,
             addresses,
@@ -1875,31 +2136,40 @@ TickMobys pose_mobys(
     // Read before the mobys the game drew but did not list are added below.
     const auto materials = mod_materials(state.mobys, state.mobys.size());
     namespace cases = scene::gold_case_preview;
+
     cases::cases.clear();
+
     if (g->render.level.game == "rac1") {
         for (const auto& moby : state.mobys) {
             if (!cases::source(moby.class_id)) {
                 continue;
             }
+
             const auto visual =
                 std::find_if(replacements.begin(), replacements.end(), [&](const auto& v) {
                     return v.moby == moby.address && v.height > 0 && v.oclass > 0;
                 });
+
             if (visual == replacements.end()) {
                 continue;
             }
+
             auto anchor = moby.matrix;
             float nearest = 1.0f;
+
             for (const auto& box : state.mobys) {
                 if (box.class_id == 304) {
                     const float dx = box.matrix[12] - moby.matrix[12],
                                 dy = box.matrix[13] - moby.matrix[13];
                     const float distance = dx * dx + dy * dy;
+
                     if (distance >= nearest) {
                         continue;
                     }
+
                     nearest = distance;
                     const float yaw = std::atan2(box.matrix[1], box.matrix[0]);
+
                     anchor = renderer::identity();
                     anchor[0] = anchor[5] = std::cos(yaw);
                     anchor[1] = std::sin(yaw);
@@ -1909,6 +2179,7 @@ TickMobys pose_mobys(
                     anchor[14] = box.matrix[14] + 1.8f;
                 }
             }
+
             cases::cases.push_back(
                 {moby.address,
                  moby.class_id,
@@ -1918,6 +2189,7 @@ TickMobys pose_mobys(
             );
         }
     }
+
     std::vector<scene::Instance> live;
     std::vector<std::uint32_t> live_addresses;
     std::vector<int> live_joints;
@@ -1960,6 +2232,7 @@ TickMobys pose_mobys(
     // markers in the 2D path with their own cameras, after the world.
     std::unordered_map<std::uint32_t, const host::GameState*> on_screen;
     std::array<float, 2> frame_focal{};
+
     {
         const auto drawn = [&](std::uint32_t address) {
             return std::any_of(
@@ -1972,10 +2245,13 @@ TickMobys pose_mobys(
         // (frontend/menu_layers.h).
         std::vector<float> own_tans;
         own_tans.reserve(g->moby_cameras.size());
+
         for (const auto& [address, camera] : g->moby_cameras) {
             own_tans.push_back(camera.tan_half_fov_x);
         }
+
         const FrameZoom zoom = frame_zoom(world_ran && !under_menu, state.tan_half_fov_x, own_tans);
+
         if (zoom.camera == FrameZoom::kWorld) {
             frame_focal = {state.focal_x, state.focal_y};
         } else if (zoom.camera >= 0) {
@@ -1983,6 +2259,7 @@ TickMobys pose_mobys(
                 g->moby_cameras[static_cast<std::size_t>(zoom.camera)].second;
             frame_focal = {narrowest.focal_x, narrowest.focal_y};
         }
+
         // Mobys the 2D path drew with lists of their own (the last list read: Going Commando's is
         // a tick behind its mobys), into a narrow buffer (`narrow`) or anywhere.
         const auto marked = [&](std::uint32_t address, bool narrow) {
@@ -1992,6 +2269,7 @@ TickMobys pose_mobys(
             });
         };
         const bool narrow_buffers = g->render.profile->own_mobys_into_narrow_buffers();
+
         for (const auto& [address, camera] : g->moby_cameras) {
             OwnCameraLayer layer =
                 narrow_buffers && marked(address, true) && frame_focal[0] > 0.0f
@@ -1999,6 +2277,7 @@ TickMobys pose_mobys(
                     : own_camera_layer(
                           camera.tan_half_fov_x, zoom, frame_focal[0] > 0.0f, under_menu
                       );
+
             // A moby first drawn this tick, which the list (a tick behind) does not show yet: not
             // in the world this frame. Its layer is known from the next list. Placed in the world,
             // Fizzwidget showed for a frame as a head over the ship's canopy where level 0's closing
@@ -2007,6 +2286,7 @@ TickMobys pose_mobys(
             if (narrow_buffers && layer == OwnCameraLayer::World && !marked(address, false)) {
                 layer = OwnCameraLayer::Texture;
             }
+
             switch (layer) {
                 case OwnCameraLayer::Texture:
                     into_texture.emplace(address, &camera);
@@ -2017,12 +2297,14 @@ TickMobys pose_mobys(
                 case OwnCameraLayer::World:
                     break;
             }
+
             if (!drawn(address)) {
                 g->render.profile->add_moby(ram, address, state.mobys);
             }
         }
     }
     openrac_infobot_presentation infobot_presentation{};
+
     const bool presenting_infobot =
         openrac_game_play_host && openrac_game_play_host->infobot_presentation
         && openrac_game_play_host->infobot_presentation(&infobot_presentation);
@@ -2041,6 +2323,7 @@ TickMobys pose_mobys(
     auto attached_catalog = enhanced_graphics_available()
                                 ? enhanced::current_object_lights(g->render.level.game)
                                 : nullptr;
+
     if (attached_catalog && attached_catalog->objects.empty()) {
         attached_catalog.reset();
     }
@@ -2060,9 +2343,11 @@ TickMobys pose_mobys(
     std::map<std::pair<int, std::uint32_t>, const mods::MobyModelDraw*> class_overrides;
     // The mods' materials on whole classes (interface 1.34), by class and scope.
     std::map<std::pair<int, std::uint32_t>, mods::MobyMaterial> class_materials;
+
     for (const mods::ClassMaterialDraw& draw : mods::class_materials()) {
         class_materials.emplace(std::make_pair(draw.oclass, draw.scope), draw.material);
     }
+
     for (const mods::MobyModelDraw& draw : model_draws) {
         if (draw.scope == 0) {
             model_overrides.emplace(draw.address, &draw);
@@ -2070,23 +2355,29 @@ TickMobys pose_mobys(
             class_overrides.emplace(std::make_pair(draw.oclass, draw.scope), &draw);
         }
     }
+
     for (std::size_t index = 0; index < state.mobys.size(); ++index) {
         bool light_only = false;
         const host::LiveMoby& m = state.mobys[index];
+
         if (presenting_infobot && (hero_rig.owns(m.address) || m.class_id == 0)) {
             continue;
         }
+
         if (std::any_of(replacements.begin(), replacements.end(), [&](const auto& v) {
                 return v.moby == m.address && v.oclass == -1;
             })) {
             continue;
         }
+
         const bool extra = index >= listed;
+
         // Hidden (mode bits 0x81): MobyProc does not draw it (the parked ship while the landing one
         // comes down, Clank's spare parts, Umbris's water plates, whose wave grid is drawn instead).
         if (m.address + 0x36 <= ram.size() && (ram[m.address + 0x34] & 0x81) != 0) {
             continue;
         }
+
         // A draw distance (+0x32) of 0: MobyProc's distance test never passes, so the game never draws
         // it. Volumes and blockers the levels place as mobys (Veldin's grey box behind the start, the
         // walls of Kalebo III's landing) are such: untextured, they showed as solid grey walls.
@@ -2094,6 +2385,7 @@ TickMobys pose_mobys(
             && (ram[m.address + 0x32] | ram[m.address + 0x33]) == 0) {
             continue;
         }
+
         // Beyond its draw distance, or wholly behind the near plane: MobyProc does not draw it
         // (GameProfile::moby_distance_fade, which gives the fade of the ones it draws). Pokitaru
         // places two mobys of class 1161 with a turn of -5 pi, past the reach of the game's sine;
@@ -2107,6 +2399,7 @@ TickMobys pose_mobys(
             });
         std::optional<std::uint8_t> distance_fade = std::uint8_t{0x80};
         std::uint8_t drawn_views = kEveryView;
+
         if (!extra && world_ran && m.address + 0x34 <= ram.size() && !own_camera) {
             // The freecam flies away from the game's camera, whose depth and sides it is not: a
             // moby behind Ratchet is in its view. Kept by its draw distance from the game's camera
@@ -2117,17 +2410,21 @@ TickMobys pose_mobys(
             const auto fade_from = [&](const host::GameState& seen,
                                        std::optional<host::GameState>& kept) {
                 const host::GameState* view = &seen;
+
                 if (seen.moby_view && g->render.profile->keeps_game_draw_distance(m.class_id)) {
                     if (!kept) {
                         kept = seen;
                         kept->moby_view->scale = 1.0f;
                     }
+
                     view = &*kept;
                 }
+
                 return free_camera
                            ? host::moby_free_camera_reach(ram.data() + m.address, *view)
                            : g->render.profile->moby_distance_fade(ram.data() + m.address, *view);
             };
+
             if (per_view) {
                 // Split screen drawn in one capture: in the views whose own camera's test it
                 // passes, at the strongest of their fades (frontend/view_mobys.h).
@@ -2140,17 +2437,21 @@ TickMobys pose_mobys(
                 distance_fade = fade_from(state, game_distance_view);
             }
         }
+
         if (!distance_fade) {
 #ifdef OPENRAC_LIGHT_AUTHORING
             // An unseen mesh may still carry a light whose sphere reaches visible receivers.
             const auto model = g->render.level.moby_classes.find(m.class_id);
+
             if (!attached_catalog || model == g->render.level.moby_classes.end()) {
                 continue;
             }
+
             const auto key = enhanced::object_light_key(
                 g->render.level, scene::Layer::Mobys, model->second.first
             );
             const auto lights = attached_catalog->objects.find(key);
+
             if (lights == attached_catalog->objects.end()
                 || std::none_of(
                     lights->second.begin(), lights->second.end(), [](const auto& light) {
@@ -2159,18 +2460,21 @@ TickMobys pose_mobys(
                 )) {
                 continue;
             }
+
             light_only = true;
             drawn_views = kEveryView;
 #else
             continue;
 #endif
         }
+
         if (only_own_camera
             && std::none_of(g->moby_cameras.begin(), g->moby_cameras.end(), [&](const auto& c) {
                    return c.first == m.address;
                })) {
             continue;
         }
+
         // A mesh a mod draws this moby with instead (interface 1.33): for the moby it was set on
         // (its address and its class), in the scene when the mod's model was read into it; until
         // then the moby keeps its class's model. It does not need its class to be in the level's.
@@ -2180,6 +2484,7 @@ TickMobys pose_mobys(
         // with a camera of its own (a menu's, the vendor's: own_camera) is of the menu scope, the
         // others of the world's.
         const mods::MobyModelDraw* wanted = nullptr;
+
         if (const auto draw = model_overrides.find(m.address);
             draw != model_overrides.end() && draw->second->oclass == m.class_id) {
             wanted = draw->second;
@@ -2189,19 +2494,23 @@ TickMobys pose_mobys(
                    draw != class_overrides.end()) {
             wanted = draw->second;
         }
+
         if (wanted != nullptr) {
             if (wanted->hidden) {
                 continue;
             }
+
             const auto mesh =
                 std::find_if(g->prop_models.begin(), g->prop_models.end(), [&](const auto& held) {
                     return held.first == wanted->mesh;
                 });
+
             if (mesh != g->prop_models.end()) {
                 mod_model = wanted;
                 mod_model_index = mesh->second;
             }
         }
+
         const auto replacement =
             std::find_if(replacements.rbegin(), replacements.rend(), [&](const auto& v) {
                 return v.moby == m.address && g->render.level.moby_classes.contains(v.oclass);
@@ -2218,13 +2527,17 @@ TickMobys pose_mobys(
                 || (cases::source(m.class_id) && replacement->height > 0));
         auto cls =
             g->render.level.moby_classes.find(replaced ? replacement->oclass : m.model_class);
+
         if (cls == g->render.level.moby_classes.end() && !m.model_only) {
             cls = g->render.level.moby_classes.find(m.class_id);
         }
+
         if (cls == g->render.level.moby_classes.end() && mod_model == nullptr) {
             continue;
         }
+
         scene::Instance instance{cls->second.first, m.matrix, {1, 1, 1, 1}};
+
         const bool native_gold =
             replaced && replacement->height == 0
             && scene::vendor_preview::normal_weapon_class(replacement_class) != replacement_class
@@ -2232,48 +2545,61 @@ TickMobys pose_mobys(
         const bool custom_pose = replaced && !native_gold;
         const bool replacement_pose = custom_pose || native_gold;
         const std::optional<host::GoldBoltReads> bolt_reads = g->render.profile->gold_bolt_reads();
+
         const bool native_bolt_pickup =
             bolt_reads && replaced && replacement->height > 0 && replacement_class == 0x46E
             && scene::pickup_preview::equipment_source(m.class_id) && !own_camera;
+
         if (native_bolt_pickup) {
             // Read the same class scale and animation constants used by
             // GoldBoltUpdate, rather than fitting the bolt into weapon bounds.
             const auto word = [&](std::uint32_t address) {
                 std::uint32_t value = 0;
+
                 if (address + 4 <= ram.size()) {
                     std::memcpy(&value, ram.data() + address, 4);
                 }
+
                 return value & 0x1FFFFFFu;
             };
             const auto number = [&](std::uint32_t address) {
                 float value = 0;
+
                 if (address + 4 <= ram.size()) {
                     std::memcpy(&value, ram.data() + address, 4);
                 }
+
                 return std::isfinite(value) ? value : 0.0f;
             };
             const auto constants =
                 openrac_relocate_level_data(bolt_reads->constants_level, bolt_reads->constants);
             static float class_scale = 0;
+
             for (const auto& bolt : state.mobys) {
                 if (bolt.class_id == 1134) {
                     const auto bolt_class = word(bolt.address + 0x24);
+
                     if (bolt_class) {
                         class_scale = number(bolt_class + 0x24);
                     }
+
                     if (class_scale > 0) {
                         break;
                     }
                 }
             }
+
             if (class_scale <= 0) {
                 // Collected level mobys retain their class header until reused.
                 const auto first = word(bolt_reads->moby_table);
                 const auto end = word(bolt_reads->moby_table_end);
+
                 if (first && end > first && end <= ram.size() && (end - first) % 0x100 == 0) {
                     for (auto at = first; at < end; at += 0x100) {
                         std::int16_t id = 0;
+
                         std::memcpy(&id, ram.data() + at + 0xA6, 2);
+
                         if (id == 1134 && word(at + 0x24)) {
                             class_scale = number(word(at + 0x24) + 0x24);
                             break;
@@ -2281,7 +2607,9 @@ TickMobys pose_mobys(
                     }
                 }
             }
+
             renderer::Vec3 home{m.matrix[12], m.matrix[13], m.matrix[14] - 1};
+
             if (const auto source = g->render.level.moby_classes.find(m.class_id);
                 source != g->render.level.moby_classes.end()) {
                 for (const auto& placed :
@@ -2304,9 +2632,11 @@ TickMobys pose_mobys(
 
             static std::map<std::pair<int, std::uint32_t>, Clock> clocks;
             auto& clock = clocks[{g->loaded, m.address}];
+
             if (clock.tick != g->index && world_ran && !under_menu) {
                 clock.seconds += number(bolt_reads->frame_seconds);
             }
+
             clock.tick = g->index;
             instance.matrix = scene::pickup_preview::native_gold(
                 home,
@@ -2321,21 +2651,26 @@ TickMobys pose_mobys(
             );
             instance.world_sphere = {};
         }
+
         if (custom_pose && !native_bolt_pickup) {
             const bool infobot = replacement_class == 0x2EE;
             const bool panel = into_texture.contains(m.address);
+
             const bool generic_vendor =
                 !infobot && replacement_class != 0x46E && replacement->height == 0;
             const auto& target = g->render.level.models[instance.model];
             const auto& low = infobot && target.preview_bounds ? target.preview_min : target.min;
             const auto& high = infobot && target.preview_bounds ? target.preview_max : target.max;
+
             if (infobot && !cases::source(m.class_id)) {
                 const host::GameState* camera = &state;
+
                 if (const auto own = into_texture.find(m.address); own != into_texture.end()) {
                     camera = own->second;
                 } else if (const auto shown = on_screen.find(m.address); shown != on_screen.end()) {
                     camera = shown->second;
                 }
+
                 instance.matrix = scene::facing_preview(
                     m.matrix,
                     camera->camera_position,
@@ -2343,12 +2678,16 @@ TickMobys pose_mobys(
                     panel ? camera->up : renderer::Vec3{0, 0, 1}
                 );
             }
+
             float wanted = replacement->height;
             const auto original = g->render.level.moby_classes.find(m.model_class);
             float target_extent = high[2] - low[2];
+
             if (wanted == 0 && original != g->render.level.moby_classes.end()) {
                 const auto& model = g->render.level.models[original->second.first];
+
                 wanted = model.max[2] - model.min[2];
+
                 if ((infobot && panel) || generic_vendor) {
                     // The native gun's pivot and bind bounds do not frame a tall, animated bot.
                     // Fit its entire idle cycle within a square, leaving room for the labels.
@@ -2364,6 +2703,7 @@ TickMobys pose_mobys(
                             : std::max(high[1] - low[1], high[2] - low[2]);
                 }
             }
+
             if (target_extent > 0.0001f && wanted > 0) {
                 const float basis = replacement->height > 0
                                         ? std::sqrt(
@@ -2373,24 +2713,29 @@ TickMobys pose_mobys(
                                           )
                                         : 1.0f;
                 const float scale = wanted / (target_extent * std::max(basis, 0.0001f));
+
                 for (int col = 0; col < 3; ++col) {
                     for (int row = 0; row < 3; ++row) {
                         instance.matrix[col * 4 + row] *= scale;
                     }
                 }
             }
+
             if (generic_vendor && original != g->render.level.moby_classes.end()) {
                 const auto& model = g->render.level.models[original->second.first];
+
                 const auto center = renderer::transform_point(
                     m.matrix,
                     {(model.min[0] + model.max[0]) * 0.5f,
                      (model.min[1] + model.max[1]) * 0.5f,
                      (model.min[2] + model.max[2]) * 0.5f}
                 );
+
                 for (int axis = 0; axis < 3; ++axis) {
                     instance.matrix[12 + axis] = center[axis];
                 }
             }
+
             if ((infobot && panel) || generic_vendor) {
                 for (int axis = 0; axis < 3; ++axis) {
                     for (int local = 0; local < 3; ++local) {
@@ -2400,21 +2745,25 @@ TickMobys pose_mobys(
                 }
             }
         }
+
         if (g->render.level.game == "rac1" && replaced && !native_bolt_pickup
             && scene::pickup_preview::should_adjust(
                 m.class_id, replacement_class, replacement->height, own_camera
             )) {
             namespace pickup = scene::pickup_preview;
             const auto& shape = g->render.level.models[instance.model];
+
             const renderer::Vec3 center{
                 (shape.min[0] + shape.max[0]) * .5f,
                 (shape.min[1] + shape.max[1]) * .5f,
                 (shape.min[2] + shape.max[2]) * .5f
             };
             float angle = 0;
+
             if (m.address + 0x4c <= ram.size()) {
                 std::memcpy(&angle, ram.data() + m.address + 0x48, sizeof angle);
             }
+
             if (replacement_class != 0x2EE) {
                 // Gold Bolts tumble around randomized X/Y axes. Equipment instead
                 // stands upright and turns around Z, with its own saved orientation.
@@ -2431,34 +2780,41 @@ TickMobys pose_mobys(
                 instance.matrix[1] = std::sin(angle) * scale;
                 instance.matrix[4] = -std::sin(angle) * scale;
                 instance.matrix[10] = scale;
+
                 for (int axis = 0; axis < 3; ++axis) {
                     instance.matrix[12 + axis] = position[axis];
                 }
             }
+
             instance.matrix = pickup::apply(
                 instance.matrix, center, angle, pickup::get(replacement_class, m.class_id == 750)
             );
             instance.world_sphere = {};
         }
+
         if (g->render.level.game == "rac1" && replaced && cases::source(m.class_id)
             && replacement->height > 0 && !own_camera) {
             const auto& shape = g->render.level.models[instance.model];
+
             const renderer::Vec3 center{
                 (shape.min[0] + shape.max[0]) * .5f,
                 (shape.min[1] + shape.max[1]) * .5f,
                 (shape.min[2] + shape.max[2]) * .5f
             };
             auto entry = cases::get(replacement_class);
+
             // Every item uses the case's axes and center, independently of the
             // gold weapon originally displayed in this slot.
             const auto slot =
                 std::find_if(cases::cases.begin(), cases::cases.end(), [&](const auto& c) {
                     return c.address == m.address;
                 });
+
             if (slot != cases::cases.end()) {
                 instance.matrix = slot->anchor;
                 const float yaw = std::atan2(instance.matrix[1], instance.matrix[0]);
                 const float x = entry.model.x, y = entry.model.y;
+
                 entry.model.x = x * std::cos(yaw) - y * std::sin(yaw);
                 entry.model.y = x * std::sin(yaw) + y * std::cos(yaw);
                 const float scale = 1.5f
@@ -2468,50 +2824,62 @@ TickMobys pose_mobys(
                                          shape.max[2] - shape.min[2],
                                          .001f}
                                     );
+
                 for (int col = 0; col < 3; ++col) {
                     for (int row = 0; row < 3; ++row) {
                         instance.matrix[col * 4 + row] *= scale;
                     }
                 }
             }
+
             if (entry.model.spin) {
                 entry.model.roll += float(g->index % 21600) * 0.5f;
             }
+
             instance.matrix = scene::pickup_preview::apply(instance.matrix, center, 0, entry);
             instance.world_sphere = {};
         }
+
         if (mod_model != nullptr) {
             // A mesh of a mod's draws in place of the moby's model (interface 1.33, moby_model_slot).
             instance.model = mod_model_index;
             instance.matrix = renderer::multiply(m.matrix, mod_model->matrix);
         }
+
         instance.lighting_only = light_only;
         instance.gameplay_essential = g->render.profile->gameplay_essential(m.class_id);
         instance.occlusion = m.occlusion;
+
         if (extra || into_texture.contains(m.address)) {
-            instance.occlusion = scene::Pvs::always;
+            instance.occlusion = scene::Pvs::kAlways;
         }
+
         // Authored bounds do not cover debug stand-ins or replacement meshes (a mod's mesh, here,
         // has its own).
         if (mod_model == nullptr && !custom_pose && !cls->second.second
             && g->render.level.overridden_models == 0) {
             instance.world_sphere = m.world_sphere;
         }
+
         // A moby drawn as another model (scene/moby_skin.h): its class's logic, the skin's look, at
         // the skin's scale. Its pose is the skin's own animation, below.
         const scene::MobySkin* skin = nullptr;
+
         if (!g->moby_skins.empty() && m.address + 0x100 <= ram.size()) {
             const int id = g->render.profile->moby_spawn_id(ram.data() + m.address);
             const auto found = g->moby_skins.by_spawn_id.find(id);
+
             if (id >= 0 && found != g->moby_skins.by_spawn_id.end()) {
                 skin = &found->second;
                 instance.model = skin->model;
                 instance.world_sphere = {};
+
                 for (int i = 0; i < 12; ++i) {
                     instance.matrix[static_cast<std::size_t>(i)] *= skin->scale;
                 }
             }
         }
+
         // How MobyProc blends it (ReRAC's MobyBlend, from the game's moby draw). Its vertex alpha is
         // its alpha byte (+0x23) times its distance fade (GameProfile::moby_distance_fade: the last 16
         // units of its draw distance) >> 7. Mode bit 0x200 (+0x34) adds it; the fade below 0x80 or
@@ -2526,11 +2894,13 @@ TickMobys pose_mobys(
             const unsigned mode = b[0x34] | b[0x35] << 8;
             const unsigned fade = distance_fade.value_or(0x80);
             const unsigned alpha = (fade * b[0x23]) >> 7;
+
             // Its shine distance (+0x73, 0x18 for a class with metal packets, 32 for the Gadgetron
             // logo) for the metal pass, in the tie-only `lights` slot as -1 - distance (mesh.vert).
             if (b[0x73] != 0) {
                 instance.lights = -1 - static_cast<int>(b[0x73]);
             }
+
             if ((mode & 0x200) != 0) {
                 instance.blend = 2;
                 instance.tint[3] = static_cast<float>(alpha) / 128.0f;
@@ -2550,10 +2920,12 @@ TickMobys pose_mobys(
                 instance.tint[3] = static_cast<float>(alpha) / 128.0f;
             }
         }
+
         // Its light word (+0x38: set 0, set 1, the cross-fade) and ambient colour (+0x3C), as
         // MobyProc reads them to light it.
         if (!g->render.level.light_sets.empty() && m.address + 0x100 <= ram.size()) {
             const std::uint8_t* b = ram.data() + m.address;
+
             instance.moby_light =
                 {static_cast<float>(b[0x38]),
                  static_cast<float>(b[0x39]),
@@ -2563,6 +2935,7 @@ TickMobys pose_mobys(
             // MobyProc's glow list draws its glow packets in; 0 without (a 24-bit integer is exact
             // in a float).
             const std::uint32_t at = g->render.profile->moby_glow_word();
+
             const std::uint32_t glow =
                 static_cast<std::uint32_t>(b[at] | b[at + 1] << 8 | b[at + 2] << 16);
             instance.moby_ambient =
@@ -2570,6 +2943,7 @@ TickMobys pose_mobys(
                  b[0x3D] / 128.0f,
                  b[0x3E] / 128.0f,
                  (b[0x34] & 0x10) != 0 ? static_cast<float>(glow) + 1.0f : 0.0f};
+
             if (point_bank != 0 && point_lit.size() < kPointLitMobys) {
                 if (const auto light = moby_point_light(ram, point_bank, m.address)) {
                     point_lit.push_back(*light);
@@ -2577,67 +2951,81 @@ TickMobys pose_mobys(
                 }
             }
         }
+
         // Preserve explicit gameplay colour writes while that RGB is still
         // current. Countdown crates restore their saved colour between flashes;
         // once restored they automatically resume normal GI. No class whitelist.
         if (m.address + 0x3f <= ram.size()) {
             const auto* b = ram.data() + m.address;
             const unsigned colour = b[0x3c] | b[0x3d] << 8 | b[0x3e] << 16;
+
             if (g->scripted_moby_colours.matches(g->loaded, m.address, colour)) {
                 instance.moby_light[3] = -1.0f;
             }
         }
+
         if (g->render.level.game == "rac1" && own_camera && replacement != replacements.rend()
             && replacement->height == 0 && !into_texture.contains(m.address)
             && !on_screen.contains(m.address)) {
             namespace preview = scene::vendor_preview;
             const auto& a = preview::get(preview::key(replacement->oclass, true));
             const auto& shape = g->render.level.models[instance.model];
+
             const renderer::Vec3 pivot{
                 (shape.min[0] + shape.max[0]) * .5f,
                 (shape.min[1] + shape.max[1]) * .5f,
                 (shape.min[2] + shape.max[2]) * .5f
             };
             float spin_angle = 0;
+
             if (m.address + 0x4c <= ram.size()) {
                 std::memcpy(&spin_angle, ram.data() + m.address + 0x48, sizeof spin_angle);
             }
+
             instance.matrix = preview::can_hologram_basis(instance.matrix, replacement_class);
             instance.matrix = preview::orient(
                 preview::freeze_spin(instance.matrix, spin_angle, a.spin), a, pivot, true
             );
+
             if (a.pivot_enabled) {
                 auto view = state.view();
+
                 for (const auto& [address, camera] : g->moby_cameras) {
                     if (address == m.address) {
                         view = camera.view();
                         break;
                     }
                 }
+
                 instance.matrix = preview::spin_pivot(
                     instance.matrix, a.spin ? spin_angle : 0, a, {view[0], view[4], view[8]}
                 );
             }
         }
+
         // Drawn by the game with a camera of its own: placed so the world's camera sees it where
         // that camera did (M' = V_world^-1 V_own M), as ReRAC draws the menu's frame objects.
         for (const auto& [address, camera] : g->moby_cameras) {
             if (into_texture.contains(m.address)) {
                 break;
             }
+
             if (address == m.address && instance.moby_light[3] == 1.0f) {
                 // One of the 2D layer's: in a picture wider than the game's it is cut at the game's
                 // picture's sides (mesh.vert), where those parked beside the screen stay unseen.
                 instance.moby_light[3] = 2.0f;
             }
+
             if (address == m.address) {
                 instance.world_sphere = {};  // this object belongs to another camera's space
-                instance.occlusion = scene::Pvs::always;
+                instance.occlusion = scene::Pvs::kAlways;
             }
+
             // Drawn on the screen with its own camera: not placed in the world's.
             if (address == m.address && on_screen.contains(m.address)) {
                 break;
             }
+
             if (address == m.address
                 && (camera.camera_position != state.camera_position
                     || camera.forward != state.forward)) {
@@ -2647,6 +3035,7 @@ TickMobys pose_mobys(
                 break;
             }
         }
+
         // A mod's material on it (interface 1.23), wherever it is drawn: the world or a target.
         if (const auto material = materials.find(m.address); material != materials.end()) {
             apply_mod_material(instance, material->second);
@@ -2657,6 +3046,7 @@ TickMobys pose_mobys(
             // Its class's (interface 1.34), when it has none of its own.
             apply_mod_material(instance, by_class->second);
         }
+
         bool attached_bones = false;
 #ifdef OPENRAC_LIGHT_AUTHORING
         if (attached_catalog && !attached_catalog->objects.empty()) {
@@ -2673,19 +3063,23 @@ TickMobys pose_mobys(
 
         // Unweighted joints are needed only by bone attachments or explicit developer inspection.
         const auto& model = g->render.level.models[instance.model];
+
         int joints =
             replacement_pose
                 ? (model.preview_poses.empty() ? 0 : int(model.bones.size()))
                 : std::max(
                       model.joints, (inspect_bones || attached_bones) ? int(model.bones.size()) : 0
                   );
+
         // A mod's mesh is rigid: the game's palette would number another mesh's joints wrongly.
         if (mod_model != nullptr) {
             joints = 0;
         }
+
         if (skin != nullptr) {
             // The skin's animation for the class's sequence, from when the sequence began.
             const int sequence = ram[m.address + g->render.profile->moby_anim_fields() + 2];
+
             const auto pose =
                 animate ? scene::prop_rig_palette(
                               skin->rig,
@@ -2695,6 +3089,7 @@ TickMobys pose_mobys(
                           )
                         : std::vector<std::array<float, 16>>{};
             joints = 0;
+
             if (!pose.empty()) {
                 instance.palette = static_cast<int>(palette.size());
                 palette.insert(palette.end(), pose.begin(), pose.end());
@@ -2702,17 +3097,21 @@ TickMobys pose_mobys(
             }
         } else if (animate && replacement_pose && !model.preview_poses.empty()) {
             const auto& pose = model.preview_poses[g->index % model.preview_poses.size()];
+
             instance.palette = int(palette.size());
             palette.insert(palette.end(), pose.begin(), pose.end());
         }
+
         if (debug && g->index % 100 == 0 && m.class_id == 0) {
             // The hero, for bring-up: where he is and what his animation fields and pose say.
             const auto pose = scene::moby_palette(ram, m.address);
             const std::uint8_t* b = ram.data() + m.address;
             const std::uint32_t anim = g->render.profile->moby_anim_fields();
             float t = 0.0f;
+
             std::memcpy(&t, b + anim + 4, 4);
             bool finite = !pose.empty();
+
             for (const auto& f : pose) {
                 for (const auto& row : f) {
                     for (float x : row) {
@@ -2720,6 +3119,7 @@ TickMobys pose_mobys(
                     }
                 }
             }
+
             log::info(
                 "  hero at {:#x}: position {:.2f} {:.2f} {:.2f}, scale {:.3f}, "
                 "keys {}:{} -> {}:{} t {:.3f}, {} joints posed ({} in the mesh), {}, mode {:#x}",
@@ -2739,32 +3139,41 @@ TickMobys pose_mobys(
                 static_cast<unsigned>(b[0x34] | b[0x35] << 8)
             );
         }
+
         // Its pose, evaluated after the loop with the others' on several threads.
         if (animate && joints > 0 && skin == nullptr && !replacement_pose) {
             const bool target = into_texture.contains(m.address) || on_screen.contains(m.address);
+
             pose_jobs.push_back(
                 {m.address, joints, target, target ? target_mobys.size() : live.size()}
             );
         }
+
         // Only world instances attach to water; menu and render-to-texture previews keep their poses.
         instance.floats_on_water = g->render.profile->floats_on_water(m.class_id)
                                    && instance.moby_light[3] < 1.5f
                                    && !into_texture.contains(m.address);
+
         if (const auto t = into_texture.find(m.address); t != into_texture.end()) {
             target_mobys.push_back({m.address, instance, *t->second});
+
             if (g->render.level.game == "rac1" && replacement != replacements.rend()
                 && replacement->height == 0) {
                 target_mobys.back().preview_item_class = replacement->oclass;
             }
+
             target_mobys.back().camera.focal_x = frame_focal[0];
             target_mobys.back().camera.focal_y = frame_focal[1];
             continue;
         }
+
         if (const auto t = on_screen.find(m.address); t != on_screen.end()) {
             target_mobys.push_back({m.address, instance, *t->second, true});
             continue;
         }
+
         const bool owned_by_hero = hero_rig.owns(m.address);
+
         // Keep the body fallback for games without an attachment callback or during state transitions.
         instance.hero_shadow_anchor = hero_rig.anchors(m.address, m.class_id == 0 && !extra);
         instance.ship_shadow_anchor = ship_parts.front() != 0 && m.address == ship_parts.front();
@@ -2778,29 +3187,37 @@ TickMobys pose_mobys(
         instance.gameplay_essential |=
             owned_by_hero || instance.hero_shadow_anchor || instance.ship_shadow_part;
         instance.hero = owned_by_hero || instance.hero_shadow_anchor;
+
         if (g->render.level.game == "rac1" && own_camera && replacement != replacements.rend()
             && replacement->height == 0) {
             namespace preview = scene::vendor_preview;
             const auto& a = preview::get(preview::key(replacement->oclass, true));
+
             const auto eye = renderer::transform_point(
                 state.view(), {instance.matrix[12], instance.matrix[13], instance.matrix[14]}
             );
             const float pixel = std::abs(eye[2]) / std::max(state.focal_x, 1.0f);
+
             for (int axis = 0; axis < 3; ++axis) {
                 instance.matrix[12 + axis] +=
                     pixel * (-a.x * state.left[axis] - a.y * state.up[axis]);
             }
+
             instance.world_sphere = {};
         }
+
         live_joints.push_back(instance.palette >= 0 ? joints : 0);
+
         if (every_shadow && g->render.profile->shadow_directions() != 0
             && openrac_game_has_level(g->loaded) && animate && !extra
             && instance.moby_light[3] < 1.5f && instance.tint[3] > 0.0f) {
             const auto directions = OPENRAC_DATA(g->render.profile->shadow_directions());
+
             const auto cast =
                 g->render.profile->shadow_slab_on_up_axis()
                     ? scene::moby_shadow_state_on_axis(ram, m.address, directions, state.view())
                     : scene::moby_shadow_state(ram, m.address, directions, state.view());
+
             if (cast.enabled) {
                 // A sleeping moby's shadow takes the pose it is drawn in.
                 const auto keys =
@@ -2808,6 +3225,7 @@ TickMobys pose_mobys(
                 auto capsules = scene::moby_shadows(
                     ram, m.address, m.matrix, cast.scale, keys ? &*keys : nullptr
                 );
+
                 if (debug && g->index % 100 == 0) {
                     log::info(
                         "Moby shadow {:#x} class {}: {} proxies, slot {}, extrusion {:.2f} {:.2f} "
@@ -2824,6 +3242,7 @@ TickMobys pose_mobys(
                         cast.scale
                     );
                 }
+
                 if (!capsules.empty()) {
                     shadow_sets.push_back(
                         {m.address, std::move(capsules), cast.extrusion, cast.heights}
@@ -2831,15 +3250,19 @@ TickMobys pose_mobys(
                 }
             }
         }
+
         if (!every_shadow && g->render.profile->shadow_directions() != 0
             && openrac_game_has_level(g->loaded) && animate && instance.hero_shadow_anchor
             && instance.moby_light[3] < 1.5f && instance.tint[3] > 0.0f) {
             const auto directions = OPENRAC_DATA(g->render.profile->shadow_directions());
+
             shadow_state = scene::moby_shadow_state(ram, m.address, directions, state.view());
+
             if (shadow_state.enabled) {
                 shadows = scene::moby_shadows(ram, m.address, m.matrix, shadow_state.scale);
                 shadow_moby = m.address;
             }
+
             if (debug && g->index % 100 == 0) {
                 log::info(
                     "Hero shadow: {} proxies, slot {}, table {:#x}, "
@@ -2856,6 +3279,7 @@ TickMobys pose_mobys(
                 );
             }
         }
+
         if (animate && instance.hero_shadow_anchor && g->render.game.starts_with("rac1-")
             && g->loaded == 1 && enhanced_graphics_available()
             && settings::get().enhanced_graphics) {
@@ -2863,15 +3287,19 @@ TickMobys pose_mobys(
             // Ratchet's two palm roots, identified by their finger children in the
             // extracted class-0 skeleton; joint 56 also carries the wrench attachment.
             constexpr std::array<unsigned, 2> palms{56, 76};
+
             for (unsigned hand = 0; hand < palms.size(); ++hand) {
                 if (palms[hand] >= pose.size()) {
                     continue;
                 }
+
                 const auto& translation = pose[palms[hand]][3];
+
                 const auto point = renderer::transform_point(
                     m.matrix,
                     {translation[0] / 1024.f, translation[1] / 1024.f, translation[2] / 1024.f}
                 );
+
                 if (std::all_of(point.begin(), point.end(), [](float value) {
                         return std::isfinite(value);
                     })) {
@@ -2879,33 +3307,43 @@ TickMobys pose_mobys(
                 }
             }
         }
+
         if (per_view) {
             live_views.resize(live.size(), kEveryView);
             live_views.push_back(drawn_views);
         }
+
         live.push_back(instance);
         live_addresses.push_back(m.address);
     }
+
     if (!only_own_camera && !under_menu && presenting_infobot
         && infobot_presentation.special_item) {
         const auto found = g->special_pickup_clips.find(infobot_presentation.special_item);
+
         if (found != g->special_pickup_clips.end()) {
             const auto& clip = found->second;
+
             const bool face_camera = infobot_presentation.special_item == 407
                                      || infobot_presentation.special_item == 37
                                      || infobot_presentation.special_item == 1002;
             const float angle = infobot_presentation.yaw - (face_camera ? 0 : clip.yaw);
             auto anchor = renderer::identity();
+
             anchor[0] = anchor[5] = std::cos(angle);
             anchor[1] = std::sin(angle);
             anchor[4] = -anchor[1];
+
             if (face_camera) {
                 anchor = renderer::multiply(anchor, clip.upright);
             }
+
             for (int axis = 0; axis < 3; ++axis) {
                 anchor[12 + axis] = infobot_presentation.position[axis];
             }
+
             int index = 0;
+
             for (const auto& actor : clip.actors) {
                 const auto tick = std::min(
                     std::size_t(std::max(0.0f, infobot_presentation.time) * clip.fps),
@@ -2913,11 +3351,14 @@ TickMobys pose_mobys(
                 );
                 const auto& frame = actor.frames[tick];
                 renderer::Vec3 relative{};
+
                 for (int axis = 0; axis < 3; ++axis) {
                     relative[axis] =
                         (frame.position[axis] - clip.origin[axis]) * infobot_presentation.scale;
                 }
+
                 scene::Instance instance;
+
                 instance.model = actor.model;
                 instance.matrix = renderer::multiply(
                     anchor,
@@ -2926,11 +3367,13 @@ TickMobys pose_mobys(
                         renderer::scale(actor.scale * infobot_presentation.scale)
                     )
                 );
+
                 if (!frame.pose.empty()) {
                     instance.palette = int(palette.size());
                     palette.insert(palette.end(), frame.pose.begin(), frame.pose.end());
                 }
-                instance.occlusion = scene::Pvs::always;
+
+                instance.occlusion = scene::Pvs::kAlways;
                 instance.moby_light = {0, 0, 0, 1};
                 instance.gameplay_essential = true;
                 live.push_back(instance);
@@ -2939,21 +3382,27 @@ TickMobys pose_mobys(
             }
         }
     }
+
     if (!only_own_camera && !under_menu && g->infobot_pickup_model >= 0 && openrac_game_play_host
         && openrac_game_play_host->infobot_presentation) {
         openrac_infobot_presentation presentation{};
+
         if (openrac_game_play_host->infobot_presentation(&presentation)
             && !presentation.special_item) {
             const auto id = std::uint32_t(g->infobot_pickup_model);
             const auto& model = g->render.level.models[id];
             const auto& poses = g->infobot_pickup_poses;
+
             if (!poses.empty()) {
                 scene::Instance bot;
+
                 bot.model = id;
                 auto anchor = renderer::identity();
+
                 for (int axis = 0; axis < 3; ++axis) {
                     anchor[12 + axis] = presentation.position[axis];
                 }
+
                 bot.matrix =
                     scene::facing_preview(anchor, state.camera_position, state.forward, {0, 0, 1});
                 const float scale =
@@ -2963,12 +3412,14 @@ TickMobys pose_mobys(
                     (model.min[1] + model.max[1]) * 0.5f,
                     model.min[2]
                 };
+
                 for (int col = 0; col < 3; ++col) {
                     for (int row = 0; row < 3; ++row) {
                         bot.matrix[col * 4 + row] *= scale;
                         bot.matrix[12 + row] -= bot.matrix[col * 4 + row] * center[col];
                     }
                 }
+
                 // Open the display. Reverse the same poses to close;
                 // the presentation's world anchor never moves or flies away.
                 const auto frame = std::size_t(
@@ -2976,12 +3427,14 @@ TickMobys pose_mobys(
                 );
                 auto pose = poses[frame];
                 const auto root = renderer::inverse_affine(pose[0]).value_or(renderer::identity());
+
                 for (auto& joint : pose) {
                     joint = renderer::multiply(root, joint);
                 }
+
                 bot.palette = int(palette.size());
                 palette.insert(palette.end(), pose.begin(), pose.end());
-                bot.occlusion = scene::Pvs::always;
+                bot.occlusion = scene::Pvs::kAlways;
                 bot.moby_light = {0, 0, 0, 1};
                 // Native class 750 uses glow RGB 0x8C8C8C. These unlit packets
                 // contain the cyan eye/chest textures; zero makes them black.
@@ -2993,19 +3446,24 @@ TickMobys pose_mobys(
             }
         }
     }
+
     // The mods' props (interface 1.12): their meshes where the mods posed them, lit as a moby of the
     // level is, identified across frames by a key no game address takes.
     if (!only_own_camera && !under_menu) {
         const std::vector<mods::PropDraw> props = mods::props_drawn();
+
         for (std::size_t i = 0; i < props.size(); ++i) {
             const auto model =
                 std::find_if(g->prop_models.begin(), g->prop_models.end(), [&](const auto& m) {
                     return m.first == props[i].mesh;
                 });
+
             if (model == g->prop_models.end()) {
                 continue;
             }
+
             renderer::Mat4 place = props[i].matrix;
+
             // Fixed to a moby's joint (interface 1.18, prop_attach): drawn only while that moby is,
             // at the joint's frame as the moby is drawn now, times the prop's offset there.
             if (props[i].attached_moby != 0) {
@@ -3013,18 +3471,23 @@ TickMobys pose_mobys(
                     std::find_if(state.mobys.begin(), state.mobys.end(), [&](const auto& m) {
                         return m.address == props[i].attached_moby;
                     });
+
                 if (moby == state.mobys.end()
                     || std::find(live_addresses.begin(), live_addresses.end(), moby->address)
                            == live_addresses.end()) {
                     continue;
                 }
+
                 const auto pose = scene::moby_pose_matrices(ram, moby->address);
+
                 if (props[i].attached_joint < 0
                     || static_cast<std::size_t>(props[i].attached_joint) >= pose.size()) {
                     continue;
                 }
+
                 // Its rows are the images of the joint's axes, then its place in packed units.
                 const auto& f = pose[static_cast<std::size_t>(props[i].attached_joint)];
+
                 const renderer::Mat4 joint{
                     f[0][0],
                     f[0][1],
@@ -3047,36 +3510,46 @@ TickMobys pose_mobys(
                 // (Ratchet's is about 0.15) stays out, so the offset and the prop's mesh are in the
                 // game's units.
                 renderer::Mat4 frame = renderer::multiply(moby->matrix, joint);
+
                 for (int c = 0; c < 3; ++c) {
                     const float* axis = &frame[static_cast<std::size_t>(4 * c)];
+
                     const float length =
                         std::sqrt(axis[0] * axis[0] + axis[1] * axis[1] + axis[2] * axis[2]);
+
                     if (length > 1e-6f) {
                         for (int r = 0; r < 3; ++r) {
                             frame[static_cast<std::size_t>(4 * c + r)] /= length;
                         }
                     }
                 }
+
                 place = renderer::multiply(frame, props[i].matrix);
                 mods::prop_placed(props[i].id, place);  // where the mod's prop_frame finds it
             }
+
             scene::Instance instance{model->second, place, props[i].tint};
+
             instance.moby_light = {0.0f, 0.0f, 0.0f, 1.0f};
-            instance.occlusion = scene::Pvs::always;
+            instance.occlusion = scene::Pvs::kAlways;
             instance.blend = props[i].blend;
             // A skin the mod gave it (interface 1.33): the mesh's joints, one matrix each in the
             // scene's palette, in the mesh's own coordinates as mesh.vert applies them, a joint the
             // mod left out as it is stored (identity). A mesh with no skin takes none.
             int joints = 0;
+
             if (props[i].skin && model->second < g->render.level.models.size()) {
                 joints = g->render.level.models[model->second].joints;
             }
+
             if (joints > 0) {
                 instance.palette = static_cast<int>(palette.size());
                 const auto& skin = *props[i].skin;
+
                 const scene::LevelScene::JointColumns stored{
                     1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1
                 };
+
                 for (std::size_t j = 0; j < static_cast<std::size_t>(joints); ++j) {
                     palette.push_back(j < skin.size() ? skin[j] : stored);
                 }
@@ -3086,10 +3559,12 @@ TickMobys pose_mobys(
                     std::find_if(g->prop_rigs.begin(), g->prop_rigs.end(), [&](const auto& r) {
                         return r.first == props[i].mesh;
                     });
+
                 if (rig != g->prop_rigs.end()) {
                     const auto pose = scene::prop_rig_palette(
                         rig->second, props[i].animation, props[i].seconds, props[i].loop
                     );
+
                     if (!pose.empty()) {
                         instance.palette = static_cast<int>(palette.size());
                         palette.insert(palette.end(), pose.begin(), pose.end());
@@ -3097,6 +3572,7 @@ TickMobys pose_mobys(
                     }
                 }
             }
+
             if (instance.blend != 0) {
                 // A glow or a spark: drawn with the mobys' blended groups, no shadow.
                 live.push_back(instance);
@@ -3104,40 +3580,53 @@ TickMobys pose_mobys(
                 live_joints.push_back(joints);
                 continue;
             }
+
             // A prop casts the hero's kind of shadow (a board under his feet goes with his): in the
             // Enhanced shadow map as his equipment does, and, while the game draws his shadow, as
             // one capsule along the mesh's longer side, half its shorter side thick.
             instance.hero_shadow_caster = openrac_game_has_level(g->loaded);
+
             if (shadow_moby != 0 && model->second < g->render.level.models.size()) {
                 const scene::Model& mesh = g->render.level.models[model->second];
+
                 const renderer::Vec3 size{
                     mesh.max[0] - mesh.min[0], mesh.max[1] - mesh.min[1], mesh.max[2] - mesh.min[2]
                 };
                 // The mesh's up is its shortest side; the capsule runs along the longest.
                 int along = 0, across = 0;
+
                 for (int k = 1; k < 3; ++k) {
                     along = size[k] > size[along] ? k : along;
                 }
+
                 int up = along == 0 ? 1 : 0;
+
                 for (int k = 0; k < 3; ++k) {
                     up = k != along && size[k] < size[up] ? k : up;
                 }
+
                 across = 3 - along - up;
                 renderer::Vec3 a{}, b{};
+
                 for (int k = 0; k < 3; ++k) {
                     a[k] = b[k] = 0.5f * (mesh.min[k] + mesh.max[k]);
                 }
+
                 const float radius = 0.5f * size[across];
+
                 a[along] = mesh.min[along] + radius;
                 b[along] = mesh.max[along] - radius;
                 renderer::ShadowCapsule capsule;
+
                 capsule.a = renderer::transform_point(place, a);
                 capsule.b = renderer::transform_point(place, b);
                 // The matrix's scale along the side the radius was measured on.
                 const renderer::Vec3 o = renderer::transform_point(place, renderer::Vec3{});
                 renderer::Vec3 unit{};
+
                 unit[across] = 1.0f;
                 const renderer::Vec3 u = renderer::transform_point(place, unit);
+
                 const float scale = std::sqrt(
                     (u[0] - o[0]) * (u[0] - o[0]) + (u[1] - o[1]) * (u[1] - o[1])
                     + (u[2] - o[2]) * (u[2] - o[2])
@@ -3146,57 +3635,73 @@ TickMobys pose_mobys(
                 capsule.segments_a = capsule.segments_b = 8;
                 shadows.push_back(capsule);
             }
+
             live.push_back(instance);
             live_addresses.push_back(0xFFFFFF00u + static_cast<std::uint32_t>(props[i].id));
             live_joints.push_back(joints);
         }
     }
+
     // The poses: each a pure function of the game's memory, evaluated in parallel (the costliest
     // part of reading the scene, about 1.5 ms a tick for 180 mobys on a phone's fast core), then
     // given palette slots in the loop's order, as one thread gave them.
     std::vector<std::optional<scene::AnimKeys>> sleeping_keys(pose_jobs.size());
+
     if (animate_sleeping) {
         for (std::size_t i = 0; i < pose_jobs.size(); ++i) {
             sleeping_keys[i] = g->sleeping_mobys.keys(ram, pose_jobs[i].address);
         }
     }
+
     std::vector<std::vector<assets::rac1::JointMatrix>> poses(pose_jobs.size());
+
     parallel::for_each(pose_jobs.size(), [&](std::size_t i) {
         poses[i] = sleeping_keys[i]
                        ? scene::moby_palette(ram, pose_jobs[i].address, *sleeping_keys[i])
                        : scene::moby_palette(ram, pose_jobs[i].address);
     });
+
     for (std::size_t k = 0; k < pose_jobs.size(); ++k) {
         const PoseJob& job = pose_jobs[k];
         const auto& pose = poses[k];
+
         if (pose.empty()) {
             continue;
         }
+
         scene::Instance& instance = job.target ? target_mobys[job.index].instance : live[job.index];
+
         instance.palette = static_cast<int>(palette.size());
+
         if (!job.target) {
             live_joints[job.index] = job.joints;
         }
+
         for (int j = 0; j < job.joints; ++j) {
             // Columns: the images of the axes, then the translation, which the palette has in
             // packed units (the mesh is in packed units / 1024).
             scene::LevelScene::JointColumns c{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+
             if (static_cast<std::size_t>(j) < pose.size()) {
                 const auto& f = pose[static_cast<std::size_t>(j)];
+
                 for (int i = 0; i < 3; ++i) {
                     c[4 * i + 0] = f[i][0];
                     c[4 * i + 1] = f[i][1];
                     c[4 * i + 2] = f[i][2];
                     c[4 * i + 3] = 0.0f;
                 }
+
                 c[12] = f[3][0] / 1024.0f;
                 c[13] = f[3][1] / 1024.0f;
                 c[14] = f[3][2] / 1024.0f;
                 c[15] = 1.0f;
             }
+
             palette.push_back(c);
         }
     }
+
     if (per_view) {
         live_views.resize(live.size(), kEveryView);
     }
@@ -3207,6 +3712,7 @@ TickMobys pose_mobys(
         ship_parts.front() != 0 && std::any_of(live.begin(), live.end(), [](const auto& instance) {
             return instance.ship_shadow_anchor && instance.hero_shadow_caster;
         });
+
     if (ship_parts.front() != 0) {
         for (auto& instance : live) {
             instance.hero_shadow_caster &= instance.ship_shadow_part == flying;
@@ -3237,45 +3743,58 @@ void light_scene(std::span<const std::uint8_t> ram, const host::GameState& state
     std::array<float, 3> fog_colour = state.fog_colour;
     float fog_near = state.fog_near, fog_far = state.fog_far;
     float fog_near_f = state.fog_near_f, fog_far_f = state.fog_far_f;
+
     if (const auto air = mods::scene_air(); air && (air->flags & OPENRAC_AIR_FOG) != 0) {
         const float w = air->weight;
+
         const auto mix = [w](float a, float b) {
             return a + (b - a) * w;
         };
+
         for (int i = 0; i < 3; ++i) {
             fog_colour[i] = mix(fog_colour[i], air->fog_colour[i]);
         }
+
         // The game's depths are its units x 1024; F is 255 for none, 0 for all fog.
         fog_near = mix(fog_near, air->fog_near * 1024.0f);
         fog_far = mix(fog_far, air->fog_far * 1024.0f);
         fog_near_f = mix(fog_near_f, 255.0f);
         fog_far_f = mix(fog_far_f, 255.0f * (1.0f - air->fog_thickness));
     }
+
     g->render.scene.set_fog(fog_colour, fog_near, fog_far, fog_near_f, fog_far_f);
+
     // The light bank as the game holds it now (16 sets of 0x40 bytes; the executable's, each
     // level's copy elsewhere): the level loader fills it from the gameplay file, and the game changes
     // sets at run time (the page menus write set 14 for their frame mobys, fog zones the hero's).
     if (const gaddr bank = light_bank_in_ram(); bank != 0) {
         if (bank + 16 * 0x40 <= ram.size()) {
             std::vector<float> sets(16 * 16);
+
             std::memcpy(sets.data(), ram.data() + bank, sets.size() * sizeof(float));
             g->render.scene.set_light_sets(sets);
+
             if (bank + 16 * 0x40 + 8 * 0x20 <= ram.size()) {
                 std::array<float, 64> points{};
+
                 std::memcpy(points.data(), ram.data() + bank + 16 * 0x40, sizeof(points));
                 g->render.scene.set_point_lights(points);
             }
         }
     }
+
     // The game's occlusion mask, which picks retail's fallback outside the baked grid.
     std::optional<scene::Pvs::Mask> occlusion;
+
     if (occlusion_address() != 0) {
         const gaddr mask = occlusion_in_ram();
+
         if (mask + sizeof(scene::Pvs::Mask) <= ram.size()) {
             occlusion.emplace();
             std::memcpy(occlusion->data(), ram.data() + mask, occlusion->size());
         }
     }
+
     g->render.scene.set_game_pvs(occlusion);
 }
 
@@ -3292,6 +3811,7 @@ void keep_tick(
     // What this tick drew, kept for the frames drawn until the next one (between): the scene
     // then moves from the last tick's camera and mobys to this one's.
     Kept& k = *g->kept;
+
     if (k.level != g->loaded) {
         k.has_state = false;
         k.live.clear();
@@ -3310,46 +3830,61 @@ void keep_tick(
         platform::workload_reset();
         g->water_impulses.clear();
     }
+
     const bool adjacent = g->index == k.frame + 1;
+
     // The moves into the tick about to become the last one, from the one before it: the pace each
     // moby and the eye kept (geometry.h kept_pace).
     k.camera_pace.reset();
+
     if (adjacent && k.has_state && k.has_prev_state) {
         const auto& p0 = k.prev_state.camera_position;
         const auto& p1 = k.state.camera_position;
+
         k.camera_pace = renderer::Vec3{p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]};
     }
+
     k.prev_paces.clear();
+
     for (std::size_t i = 0; adjacent && i < k.live.size() && i < k.addresses.size(); ++i) {
         const auto before = k.prev_matrices.find(k.addresses[i]);
+
         if (before != k.prev_matrices.end()) {
             const auto& m0 = before->second;
             const auto& m1 = k.live[i].matrix;
+
             k.prev_paces[k.addresses[i]] = {m1[12] - m0[12], m1[13] - m0[13], m1[14] - m0[14]};
         }
     }
+
     k.prev_state = k.state;
     k.has_prev_state = k.has_state && adjacent;
     k.prev_matrices.clear();
     k.prev_spheres.clear();
     k.prev_poses.clear();
+
     for (std::size_t i = 0; adjacent && i < k.live.size() && i < k.addresses.size(); ++i) {
         k.prev_matrices[k.addresses[i]] = k.live[i].matrix;
         k.prev_spheres[k.addresses[i]] = k.live[i].world_sphere;
+
         if (i < k.joints.size() && k.joints[i] > 0 && k.live[i].palette >= 0) {
             k.prev_poses[pose_key(k.addresses[i], k.live[i].model)] =
                 {k.live[i].palette, k.joints[i]};
         }
     }
+
     k.water_impulses.swap(g->water_impulses);
     g->water_impulses.clear();
+
     if (adjacent && k.has_state) {
         water_projectile_impulses(*g->render.profile, state.mobys, k.state.mobys, k.water_impulses);
     }
+
     k.prev_palette = std::move(k.palette);
     k.prev_shadows = std::move(k.shadows);
     k.prev_shadow_moby = k.shadow_moby;
     k.prev_shadow_sets = std::move(k.shadow_sets);
+
     // A captured-pose gap has no valid one-tick interpolation endpoint.
     if (!adjacent) {
         k.prev_palette.clear();
@@ -3357,20 +3892,24 @@ void keep_tick(
         k.prev_shadow_moby = 0;
         k.prev_shadow_sets.clear();
     }
+
     k.shadows = std::move(mobys.shadows);
     k.shadow_moby = mobys.shadow_moby;
     k.prev_shadow_state = k.shadow_state;
     k.shadow_state = mobys.shadow_state;
     k.shadow_sets = std::move(mobys.shadow_sets);
     k.water_hands = mobys.water_hands;
+
     if (mobys.shrubs) {
         k.shrubs = std::move(*mobys.shrubs);
     }
+
     if (mobys.scenery) {
         k.prev_scenery = adjacent ? std::move(k.scenery.matrices)
                                   : std::array<std::vector<std::array<float, 12>>, 2>{};
         k.scenery = std::move(*mobys.scenery);
     }
+
     k.scenery.mod_hidden_ties = mods::hidden_ties();
     k.hero_airborne = g->render.profile->hero_state() != 0
                           ? scene::hero_airborne(
@@ -3384,10 +3923,12 @@ void keep_tick(
     // reconstruction.
     const auto cutscene_mode = g->render.profile->cutscene_mode();
     const bool has_mode = openrac_game_mode != nullptr && openrac_game_mode(&mode) != 0;
+
     k.cutscene = has_mode && cutscene_mode && mode == *cutscene_mode;
     // Both games report mode zero for normal play; the quick select's mode plays on under the
     // wheel (profile.h quick_select_mode). Unknown modes retain the native lens.
     const auto quick_select_mode = g->render.profile->quick_select_mode();
+
     k.gameplay_camera =
         has_mode && (mode == 0 || (quick_select_mode && mode == *quick_select_mode));
     k.state = state;
@@ -3400,6 +3941,7 @@ void keep_tick(
     k.joints = std::move(mobys.joints);
     k.palette = std::move(mobys.palette);
     k.draws = draws;
+
     // Movie transitions can leave a tick without world layers. The portable
     // Infobot presentation keeps its current level visible on both sides.
     if (openrac_game_play_host && openrac_game_play_host->pickup_background
@@ -3409,19 +3951,25 @@ void keep_tick(
             | (1u << static_cast<unsigned>(renderer::Bucket::Terrain))
             | (1u << static_cast<unsigned>(renderer::Bucket::Ties))
             | (1u << static_cast<unsigned>(renderer::Bucket::Shrubs));
+
         if ((draws & background) != background) {
             static bool noted = false;
+
             if (!noted) {
                 log::info("Infobot pickup: keeping level background (native layers {:#x})", draws);
                 noted = true;
             }
         }
+
         k.draws |= background;
     }
+
     k.haze.clear();
+
     for (const mods::HazeDraw& h : mods::haze_drawn()) {
         k.haze.push_back({h.position[0], h.position[1], h.position[2], h.radius, h.strength});
     }
+
     k.has_camera = state.forward[0] != 0.0f || state.forward[1] != 0.0f || state.forward[2] != 0.0f;
     g->render.last_tick_menu =
         k.before_world >= 0x40000;  // the last tick's, read before this one's is kept
@@ -3454,18 +4002,22 @@ std::size_t splices_before_world(
     std::size_t before_world
 ) {
     std::uint32_t world = UINT32_MAX;
+
     for (std::size_t i = 0; i < recording.commands.size(); ++i) {
         if (recording.commands[i].op == renderer::FrameOp::World) {
             world = static_cast<std::uint32_t>(i);
             break;
         }
     }
+
     std::size_t n = 0;
+
     while (n < splices.size()
            && (splices[n].offset < before_world
                || (splices[n].offset == before_world && splices[n].command < world))) {
         ++n;
     }
+
     return n;
 }
 
@@ -3475,14 +4027,18 @@ DecodedDisplayList decode_display_list(
     const profiling::Zone trace("Decode display list");
     DecodedDisplayList decoded;
     const auto captured = recorder.capture(list.root, list.tag_addresses, preview);
+
     decoded.recorder_serial = captured.serial;
     decoded.recorder_revision = recorder.capture_revision();
     const auto* recorded = captured.matched;
+
     direct_packets(list, recorded, decoded);
     decoded.matched_recording = recorded != nullptr;
     decoded.quad_generation = marker_generation(decoded.packets);
+
     if (recorded != nullptr) {
         decoded.recording = *recorded;
+
         if (recorded == captured.pending) {
             decoded.recording.serial = captured.serial;
         }
@@ -3491,10 +4047,12 @@ DecodedDisplayList decode_display_list(
         // in call order, at the 2D path's start.
         decoded.recording = *captured.latest;
         decoded.recording.serial = captured.serial;
+
         for (std::size_t i = 0; i < decoded.recording.commands.size(); ++i) {
             decoded.splices.push_back({0, static_cast<std::uint32_t>(i)});
         }
     }
+
     // Split screen: the views come from the recording closed last, not from the one the list
     // matched. Up Your Arsenal's split-screen maps send each player's view in a list of its own
     // without waiting for a vertical blank, so each send ends a tick (openrac_game_dma_send): a
@@ -3502,6 +4060,7 @@ DecodedDisplayList decode_display_list(
     if (const auto* last = captured.latest) {
         decoded.views = last->views;
     }
+
     const Result<void> view_submission = decoded.recording.resolve_views(decoded.splices);
 
     // The worker reports unsupported scoping before partial or whole-target effects run.
@@ -3518,6 +4077,7 @@ DecodedDisplayList decode_display_list(
             }
         }
     }
+
     return decoded;
 }
 
@@ -3528,36 +4088,46 @@ void commit_strip_resources(DecodedDisplayList& decoded, State& owner) {
         owner.effect_images = std::move(decoded.images);
     } else if (!decoded.images.empty()) {
         std::vector<std::uint32_t> image_slots;
+
         image_slots.reserve(decoded.images.size());
+
         for (auto& image : decoded.images) {
             const auto found = std::ranges::find_if(owner.effect_images, [&](const auto& existing) {
                 return existing.hash == image.hash && existing.image == image.image;
             });
             const auto slot = static_cast<std::uint32_t>(found - owner.effect_images.begin()) + 1;
+
             if (found == owner.effect_images.end()) {
                 owner.effect_images.push_back(std::move(image));
             }
+
             image_slots.push_back(slot);
         }
+
         for (auto& strip : decoded.strips) {
             if (strip.image != 0) {
                 strip.image = image_slots[strip.image - 1];
             }
         }
     }
+
     if (decoded.uploads.empty()) {
         return;
     }
+
     if (owner.effect_uploads.empty()) {
         owner.effect_uploads = std::move(decoded.uploads);
         return;
     }
+
     const auto upload_base = static_cast<int>(owner.effect_uploads.size());
+
     for (auto& strip : decoded.strips) {
         if (strip.uploads >= 0) {
             strip.uploads += upload_base;
         }
     }
+
     owner.effect_uploads.insert(
         owner.effect_uploads.end(),
         std::make_move_iterator(decoded.uploads.begin()),
@@ -3580,23 +4150,28 @@ TickPackets capture_2d_path(
     TickPackets k;
     // OPENRAC_DUMP_DRAWS=N or N-M: the frames whose 2D draws are logged.
     static const std::optional<FrameRange> dump_at = env_frames(env::Var::DumpDraws);
+
     if (dump_at) {
         renderer::g_dump_draws = dump_at->holds(g->index);
     }
+
     if (renderer::g_dump_draws) {
         log::info("frame {}: the 2D path's draws", g->index);
     }
+
     // The 2D path: the frame's direct GIF data, drawn by the direct renderer.
     // RAC1 keeps two alternating list buffers and the sent list is one tick behind; Deadlocked
     // submits the title's list through VIF1 DMA without that RAC1 buffer-index convention, and
     // so does Going Commando: their profiles say so (sends_display_list).
     const bool sent_chain = g->render.profile->sends_display_list();
     const std::uint32_t shown = sent_chain ? chain : g->render.profile->shown_chain(ram, level);
+
     const std::uint32_t root =
         openrac_guest_ram_address_for_size(shown, static_cast<std::uint32_t>(ram.size())) & ~0xFu;
     const std::span<const std::uint32_t> preceding =
         sent_chain ? earlier : std::span<const std::uint32_t>{};
     const bool prepared_list = prepared && prepared->display_list.root == root;
+
     renderer::g_quads_sample_targets = g->render.profile->own_mobys_into_narrow_buffers();
     draw_coverage::begin_tick(level, g->index);
     // The game may have opened or closed a recording while completing the previous frame or
@@ -3608,22 +4183,27 @@ TickPackets capture_2d_path(
     const TickDisplayList display_list = prepared_list && (!prepared->decoded || reuse)
                                              ? std::move(prepared->display_list)
                                              : capture_display_list(ram, shown, preceding);
+
     // Record only the committed walk so previews cannot place native calls in an abandoned list.
     if (list_stream::armed()) {
         for (std::size_t tag = 0; tag < display_list.tag_addresses.size(); ++tag) {
             list_stream::place_tag(display_list.tag_addresses[tag], display_list.tag_offsets[tag]);
         }
+
         list_stream::write(g->index, g->loaded, display_list.vif);
     }
+
     stats::gauge("display list decoded early", reuse ? 1.0 : 0.0);
     auto decoded =
         reuse ? std::move(*prepared->decoded) : decode_display_list(display_list, g->recorder);
+
     if (decoded.matched_recording) {
         g_recorder_situation = recorder_situation(level);
         note_recorder_drops(
             decoded.recording, display_list.tag_addresses, decoded.placements, shown
         );
     }
+
     commit_strip_resources(decoded, *g);
     auto& strips = decoded.strips;
     auto& strip_vertices = decoded.strip_vertices;
@@ -3632,19 +4212,23 @@ TickPackets capture_2d_path(
     const std::size_t first_offscreen = decoded.first_offscreen;
     const std::size_t world_marker = decoded.world_marker;
     const std::size_t moby_marker = decoded.moby_marker;
+
     k.recording = std::move(decoded.recording);
     k.splices = std::move(decoded.splices);
     k.views = std::move(decoded.views);
     k.texture_mobys = std::move(decoded.texture_mobys);
+
     // Some games' second-context layer shows under the first-context one on the console.
     if (g->render.profile->second_context_strip_first()) {
         second_context_strips_first(strips, strip_vertices);
     }
+
     // The strips that sample the game's frame copy are drawn from the window's own picture.
     for (renderer::EffectStrip& strip : strips) {
         strip.frame_copy =
             strip.upload_count == 0 && g->render.profile->frame_copy_texture(strip.tex0);
     }
+
     // Up Your Arsenal's heat haze (the Galactic Rangers' dropship's thrusters): each mask and
     // frame-copy pair is a round patch of the native haze over the world, sized by the window's
     // own projection, instead of two squares blended by the destination alpha.
@@ -3652,6 +4236,7 @@ TickPackets capture_2d_path(
         "OPENRAC_HAZE_LOG", "the frame-copy strips and their heat haze patches, in the log"
     );
     static int haze_logged = 0;
+
     const bool log_haze = haze_log && haze_logged < 12
                           && std::ranges::any_of(
                               strips,
@@ -3659,22 +4244,27 @@ TickPackets capture_2d_path(
                                   return s.frame_copy || ((s.alpha & 0xFF) == 0x54);
                               }
                           );
+
     if (log_haze) {
         ++haze_logged;
         log::info(
             "haze frame {}: {} strips, draws {:#x}, level {}", g->index, strips.size(), draws, level
         );
+
         for (std::size_t i = 0; i < strips.size(); ++i) {
             const renderer::EffectStrip& s = strips[i];
+
             const bool near_copy = std::ranges::any_of(
                 std::span(strips).subspan(i, std::min<std::size_t>(5, strips.size() - i)),
                 [](const renderer::EffectStrip& c) {
                     return c.frame_copy || ((c.alpha & 0xFF) == 0x54);
                 }
             );
+
             if (!near_copy) {
                 continue;
             }
+
             const renderer::EffectVertex v0 = s.count > 0 && s.first < strip_vertices.size()
                                                   ? strip_vertices[s.first]
                                                   : renderer::EffectVertex{};
@@ -3698,16 +4288,21 @@ TickPackets capture_2d_path(
             );
         }
     }
+
     const std::size_t haze_before = k.haze.size();
+
     if ((draws & 0x1Fu) != 0) {
         renderer::frame_copy_haze(strips, strip_vertices, k.haze);
     }
+
     if (log_haze) {
         log::info(
             "  -> {} haze patches, {} strips left", k.haze.size() - haze_before, strips.size()
         );
+
         for (std::size_t i = haze_before; i < k.haze.size(); ++i) {
             const auto& p = k.haze[i];
+
             log::info(
                 "  patch ({:.2f} {:.2f} {:.2f}) radius {:.3f} strength {:.4f}",
                 p[0],
@@ -3718,6 +4313,7 @@ TickPackets capture_2d_path(
             );
         }
     }
+
     // The effect quads the list marks (openrac_game_effect_quad_marker) take the TEST and ZBUF in
     // effect there: Going Commando's flight sparks and flames test alpha GEQUAL 0x60, and the
     // pixels that pass write Z. A list of this tick marks this tick's quads. Going Commando's list
@@ -3726,6 +4322,7 @@ TickPackets capture_2d_path(
     // TEX0, TEX1, CLAMP and ALPHA, when they all had the same (a quad new in this tick, or one whose
     // state the last tick drew with two TESTs, is drawn as before: no alpha test, no Z).
     std::size_t quads_marked = 0, marks_stale = 0;
+
     const auto apply = [&](renderer::EffectQuad& q, std::uint64_t test, std::uint64_t zbuf) {
         // A native quad's material is its whole state: the list's registers are not its own.
         if (q.native) {
@@ -3746,15 +4343,18 @@ TickPackets capture_2d_path(
     };
 
     std::map<std::array<std::uint64_t, 4>, Registers> by_state;
+
     for (const QuadMark& m : decoded.quad_marks) {
         const std::uint32_t index = m.marker & 0xFFFFF;
         const std::uint64_t zbuf = m.zbuf_seen ? m.zbuf : 0;
+
         if ((m.marker >> 20) == generation && index < g->effects.size()) {
             apply(g->effects[index], m.test, zbuf);
         } else if ((m.marker >> 20) == last_generation && index < g->effect_states_before.size()) {
             const auto [at, added] = by_state.try_emplace(
                 g->effect_states_before[index], Registers{m.test, zbuf, false}
             );
+
             if (!added && (at->second.test != m.test || at->second.zbuf != zbuf)) {
                 at->second.ambiguous = true;
             }
@@ -3762,14 +4362,17 @@ TickPackets capture_2d_path(
             ++marks_stale;
         }
     }
+
     if (!by_state.empty()) {
         for (renderer::EffectQuad& q : g->effects) {
             const auto found = by_state.find({q.tex0, q.tex1, q.clamp, q.alpha});
+
             if (found != by_state.end() && !found->second.ambiguous) {
                 apply(q, found->second.test, found->second.zbuf);
             }
         }
     }
+
     if (debug && marks_stale > 0) {
         log::info(
             "frame {}: {} effect quad marks name another tick's quads ({} applied)",
@@ -3778,7 +4381,9 @@ TickPackets capture_2d_path(
             quads_marked
         );
     }
+
     stats::gauge("effect quads marked", double(quads_marked));
+
     // The markers in a list index the quads of the tick that built it, and the list shown is the
     // one the last tick built (the game builds the next while this one is sent), one tick behind
     // the quads just recorded; FadeToBlack sends an old list again. Drawn with this tick's quads,
@@ -3787,16 +4392,20 @@ TickPackets capture_2d_path(
     // ticks that drew any are kept, and the list is drawn with the ones it names.
     if (!g->ui_quads.empty()) {
         const std::uint32_t ui_generation = g->ui_generation & 0x3F;
+
         g->ui_kept[ui_generation & 3] = {ui_generation, std::move(g->ui_quads)};
         ++g->ui_generation;
     }
+
     const std::vector<renderer::UiQuad>* named_quads = nullptr;
+
     if (const auto named = decoded.quad_generation) {
         for (const auto& [kept_generation, quads] : g->ui_kept) {
             if (kept_generation == *named && !quads.empty()) {
                 named_quads = &quads;
             }
         }
+
         if (debug && !named_quads) {
             log::info(
                 "frame {}: the 2D list names the quads of generation {}, no longer kept; the last "
@@ -3806,9 +4415,11 @@ TickPackets capture_2d_path(
             );
         }
     }
+
     k.strip_vertices = std::move(strip_vertices);
     k.strips = std::move(strips);
     k.packets = std::move(packets);
+
     // Only a level's frame is ordered so: the boot program (title, main menu) starts VU1 programs
     // of its own before its 2D path, and draws its world natively, all of its 2D path after it.
     // A frame with mobys and no VU1 program in its chain (the vendor's menu: its frozen world, then
@@ -3824,15 +4435,18 @@ TickPackets capture_2d_path(
     if (world_marker != SIZE_MAX) {
         before_world = std::min(before_world, world_marker);
     }
+
     if (before_world == SIZE_MAX && (draws & 0x10u) != 0) {
         before_world = first_offscreen;
     }
+
     // A game whose menus draw their mobys on the screen late in their 2D path (Going Commando's
     // Ship Shack: its frame saved to a texture first, then its panels, then the ship): what comes
     // before them is under them, wherever the first render to a texture was.
     if (moby_marker != SIZE_MAX && g->render.profile->own_mobys_split_the_2d()) {
         before_world = moby_marker;
     }
+
     // The flight between planets is drawn as the boot program draws it, also when it starts from a
     // planet whose level program is still loaded (world_to_draw: the flight's world): split there,
     // the planet's name was taken as coming before the world and the stars hid it.
@@ -3845,13 +4459,16 @@ TickPackets capture_2d_path(
     const bool loading =
         g->render.profile->loading_world() >= 0 && world_to_draw(ram, level) == -2
         && (openrac_game_loading_draws_world == nullptr || openrac_game_loading_draws_world() != 0);
+
     if (loading && world_marker == SIZE_MAX) {
         before_world = k.packets.size();
     }
+
     k.before_world = (openrac_game_has_level(level) && world_to_draw(ram, level) >= 0) || loading
                          ? std::min(before_world, k.packets.size())
                          : 0;
     k.named_quads = named_quads;
+
     return k;
 }
 
@@ -3861,6 +4478,7 @@ bool sends_image(std::span<const std::uint8_t> packets);
 // frame under the tick's 2D, or a cleared frame. `level`: the level program loaded.
 void choose_repeat_frame(int level, bool debug) {
     Kept& k = *g->kept;
+
     const TickPicture picture = g->tick_pictures.choose(
         {k.draws,
          k.has_camera,
@@ -3884,18 +4502,21 @@ void choose_repeat_frame(int level, bool debug) {
                          k.camera_pace ? &*k.camera_pace : nullptr
                      );
     const SceneCrop crop = scene_crop_step(g->scene_crop, g->scene_crop_wanted, cut);
+
     // Across a cut the frames between ticks do not blend it either.
     k.prev_scene_crop = cut ? crop.value : g->scene_crop.value;
     g->scene_crop = crop;
     k.scene_crop = crop.value;
     g->render.repeat_frame = !k.movie && picture == TickPicture::Repeat;
     g->render.overdraw = !k.movie && picture == TickPicture::Overdraw;
+
     // The picture stands, but the chip still took the images the tick's list sent: kept, a block
     // the game sends once is there when a later tick draws from it.
     if (g->render.repeat_frame && g->hud && g->render.profile->repeated_ticks_send_images()
         && sends_image(k.packets)) {
         g->hud->retain_uploads(k.packets);
     }
+
     if (picture != TickPicture::Draw && debug) {
         log::info(
             "frame {}: {}",
@@ -3903,11 +4524,14 @@ void choose_repeat_frame(int level, bool debug) {
             g->render.repeat_frame ? "the last frame stands" : "the 2D goes over the last frame"
         );
     }
+
     if (debug && k.frame % 100 == 0 && !k.strips.empty()) {
         int bare = 0;
+
         for (const auto& st : k.strips) {
             bare += st.upload_count == 0 ? 1 : 0;
         }
+
         log::info(
             "  {} strips ({} vertices, {} without their texture's upload), the first TEX0 {:#x} "
             "ALPHA {:#x}",
@@ -3920,11 +4544,13 @@ void choose_repeat_frame(int level, bool debug) {
         // The ones sent before the world's mobys (EffectStrip::before_mobys), drawn with the
         // liquids, by their GS state.
         std::map<std::tuple<std::uint64_t, std::uint64_t, bool>, int> early;
+
         for (const auto& st : k.strips) {
             if (st.before_mobys) {
                 ++early[{st.alpha, st.test, st.z_masked}];
             }
         }
+
         for (const auto& [state, count] : early) {
             log::info(
                 "    {} strips before the mobys: ALPHA {:#x} TEST {:#x}{}",
@@ -3942,14 +4568,18 @@ void choose_repeat_frame(int level, bool debug) {
 // theirs in particle_quads.
 void energy_callback_quads() {
     const auto energy_mobys = mods::energy_materials();
+
     if (energy_mobys.empty()) {
         return;
     }
+
     for (renderer::EffectQuad& quad : g->effects) {
         const auto found = quad.parent != 0 ? energy_mobys.find(quad.parent) : energy_mobys.end();
+
         if (found == energy_mobys.end()) {
             continue;
         }
+
         if (const auto look = energy::look_of(found->second.material, found->second.rgb)) {
             energy::apply(quad, *look, false);
         }
@@ -3966,11 +4596,14 @@ void keep_effects(
     const profiling::Zone trace("Capture effects");
 
     Kept& k = *g->kept;
+
     // The game's quads as the next tick's list marks them, by index (capture_2d_path).
     g->effect_states_before.clear();
+
     for (const renderer::EffectQuad& e : g->effects) {
         g->effect_states_before.push_back({e.tex0, e.tex1, e.clamp, e.alpha});
     }
+
     effect_textures();  // before the sky's sprites go in front of the effect quads
     sky_sprite_quads(state);
     particle_quads(ram, state);
@@ -3979,15 +4612,19 @@ void keep_effects(
     // one: a frame drawn between ticks moves each from there, as the mobys move (scene_hud.cpp's
     // set_packets). Kept effects of an older tick, or of a tick that kept no world, move nothing.
     k.prev_effect_corners.clear();
+
     if (g->render.profile->interpolates_effect_quads() && k.effects_frame + 1 == k.frame) {
         for (const renderer::EffectQuad& e : k.effects) {
             if (e.id != 0) {
                 auto& corners = k.prev_effect_corners[e.id];
+
                 std::memcpy(corners.data(), e.corner, sizeof(e.corner));
             }
         }
     }
+
     const bool sky_adjacent = k.effects_frame + 1 == k.frame;
+
     k.effects_frame = k.frame;
     ++g->effect_generation;
     k.effects = std::move(g->effects);
@@ -4000,6 +4637,7 @@ void keep_effects(
     k.effect_images = std::move(g->effect_images);
     k.sky_shells = g->sky_shells;
     k.sky_shell_mask = std::exchange(g->sky_shell_mask, 0u);
+
     // The list's own tick's quads (above). The game's FadeToBlack (after a story card, between
     // scenes) sends the last display list again for each of its frames, with its black over it,
     // and draws nothing itself: its markers still name the tick that built it, which is kept.
@@ -4009,6 +4647,7 @@ void keep_effects(
     if (named_quads) {
         k.ui_quads = *named_quads;
     }
+
     g->ui_quads.clear();
     g->effects.clear();
     g->effect_uploads.clear();
@@ -4022,6 +4661,7 @@ void report_tick(std::span<const std::uint8_t> ram, int level) {
     Kept& k = *g->kept;
     // OPENRAC_FRAME_LOG=FROM-TO: what each tick in that range drew, in the log.
     static const std::optional<FrameRange> frame_log = env_frames(env::Var::FrameLog);
+
     if (frame_log && frame_log->holds(k.frame)) {
         log::info(
             "tick {}: draws {:#x} camera {} 2D bytes {} before world {} quads {} effects {} "
@@ -4036,6 +4676,7 @@ void report_tick(std::span<const std::uint8_t> ram, int level) {
             k.live.size()
         );
     }
+
     // [debug tools] What the game holds this tick, for the overlay and the dump.
     debug_overlay::tick(
         {g->render.game.c_str(),
@@ -4068,6 +4709,7 @@ bool sends_image(std::span<const std::uint8_t> packets) {
     // Every qword is read as one: a GIF tag or image data read so is the false match above.
     for (std::size_t at = 0; at + kQwordBytes <= packets.size(); at += kQwordBytes) {
         std::uint64_t value = 0;
+
         std::memcpy(&value, packets.data() + at, sizeof(value));
 
         // A transfer to the chip: its image follows in the packets.
@@ -4083,9 +4725,11 @@ bool sends_image(std::span<const std::uint8_t> packets) {
 // A skipped gameplay picture still applies its uploads; menu/background copies need a drawn frame.
 bool retain_tick_uploads() {
     const Kept& tick = *g->kept;
+
     if (!sends_image(tick.packets)) {
         return true;
     }
+
     return g->hud && (tick.draws & OPENRAC_DRAW_TERRAIN) != 0
            && g->hud->retain_uploads(tick.packets);
 }
@@ -4102,6 +4746,7 @@ bool leave_late_frame() {
     static int ticks = 0;
     static int left_out = 0;
     static int said = 0;
+
     if (++ticks >= 100) {
         if (left_out >= 25 && said++ < 3) {
             log::warn(
@@ -4114,16 +4759,20 @@ bool leave_late_frame() {
                 ticks
             );
         }
+
         ticks = 0;
         left_out = 0;
     }
+
     if (pacing.late > pacing.period && g->skipped < kMostSkipped && g->kept->has_camera
         && g->index > 1 && retain_tick_uploads()) {
         ++g->skipped;
         ++left_out;
         return true;
     }
+
     g->skipped = 0;
+
     return false;
 }
 
@@ -4134,6 +4783,7 @@ bool begin_capture(State& owner) {
         log::error("cannot capture scene while a render job still owns it");
         return false;
     }
+
     // Deferred uploads belong to this frame, after the previous snapshot has finished.
     if (owner.render.renderer && !owner.pending_images.empty()) {
         run_graphics([&] {
@@ -4142,9 +4792,11 @@ bool begin_capture(State& owner) {
             }
         });
     }
+
     // What the game sent during the last tick goes again once that tick's list has been replayed.
     owner.pending_images = std::move(owner.images_after_list);
     owner.images_after_list.clear();
+
     return read_window_events();
 }
 
@@ -4170,6 +4822,7 @@ void draw_tick_frame() {
         pacing.first_pending = true;
         return;
     }
+
     pacing.first_pending = false;
     draw_kept(true);
 }
@@ -4198,6 +4851,7 @@ bool finish_tick(
     }
 
     draw_tick_frame();
+
     return !g->render_failed;
 }
 
@@ -4212,8 +4866,10 @@ bool prepare_frame(
     if (g) {
         g->prepared_tick.reset();
     }
+
     // Synchronous frames have no job to overlap. A list-only run leaves moby poses to the game.
     static const bool no_render = env::flag(env::Var::NoRender);
+
     if (!g || !render_pending() || no_render) {
         return true;
     }
@@ -4229,16 +4885,19 @@ bool prepare_frame(
     if (pacing.late > pacing.period && g->skipped < kMostSkipped && g->world_camera) {
         return true;
     }
+
     const auto started = std::chrono::steady_clock::now();
     PreparedTick prepared;
     prepared.level = g->loaded;
     prepared.state = g->render.profile->read_state(ram, level);
     static bool noting = false;  // the profile's diagnostics run (the game's thread, at its vsync)
+
     if (const bool recording = effects_dump::armed(); recording || noting) {
         const host::DiagnosticsInput diagnostics{
             [](std::uint32_t address) { return OPENRAC_DATA(address); }, openrac_game_diagnostics
         };
         noting = recording;
+
         if (recording) {
             effects_dump::note(
                 g->render.profile->diagnostics(ram, level, prepared.state, diagnostics)
@@ -4247,6 +4906,7 @@ bool prepare_frame(
             g->render.profile->diagnostics_off(diagnostics);
         }
     }
+
     const bool world_ran = g->world_camera.has_value();
     const bool only_own_camera = !world_ran && !g->moby_cameras.empty();
     const bool under_menu = world_ran && g->world_under_menu;
@@ -4256,15 +4916,18 @@ bool prepare_frame(
     const auto root = sent_chain ? chain : g->render.profile->shown_chain(ram, level);
     prepared.display_list =
         capture_display_list(ram, root, sent_chain ? earlier : std::span<const std::uint32_t>{});
+
     // Coverage reports and an unfinished view need the final commands at commit.
     if (!draw_coverage::armed() && g->recorder.prepare_capture()) {
         prepared.decoded = decode_display_list(prepared.display_list, g->recorder, true);
     }
+
     // Own-camera mobys need the markers of the committed list, which event handling can replace.
     if (g->moby_cameras.empty()) {
         prepared.mobys =
             pose_mobys(ram, prepared.state, {}, world_ran, only_own_camera, under_menu, debug);
     }
+
     prepared.seconds =
         std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
     g->prepared_tick = std::move(prepared);
@@ -4290,10 +4953,12 @@ bool frame(
     if (!g) {
         return true;
     }
+
     // The game tick opens its own measurements before draining the previous graphics job.
     if (render_pending() || g->render_failed) {
         return false;
     }
+
     // The window was closed.
     if (!begin_capture(*g)) {
         return false;
@@ -4305,10 +4970,12 @@ bool frame(
 
     // The level program loaded now (-1: the boot program, title and menus), as the port knows it.
     const int level = openrac_game_loaded_overlay();
+
     use_world(ram, level);
     auto prepared = std::exchange(g->prepared_tick, std::nullopt);
     std::optional<stats::Scope> part(std::in_place, "game state");
     host::GameState state = captured_state(ram, level, prepared);
+
     part.reset();
     // The world is drawn from the camera the game's world renderers used, not from whatever the
     // camera globals hold at the end of the frame (the page menu sets its own camera, at
@@ -4319,23 +4986,28 @@ bool frame(
     const bool world_ran = g->world_camera.has_value();
     const bool only_own_camera = !world_ran && !g->moby_cameras.empty();
     const bool under_menu = world_ran && g->world_under_menu;
+
     take_world_camera(state);
     log_camera(state, world_ran);
     follow_route(ram, level);
     trace_tick(state, draws);
     scripted_view(state.forward.data());
+
     // The run's frames are done.
     if (run_over()) {
         return false;
     }
+
     dump_ram(ram);
 
     // OPENRAC_DEBUG: the game's state each 100 frames, for bring-up.
     static const bool& debug =
         stats::probe("OPENRAC_DEBUG", "the game's state each 100 ticks, in the log");
+
     if (debug && g->index % 100 == 0) {
         log_tick_state(ram, state, level, draws);
     }
+
     log_mobys_near_hero(ram, state);
     auto packets =
         capture_2d_path(ram, chain, earlier, level, draws, debug, prepared ? &*prepared : nullptr);
@@ -4343,6 +5015,7 @@ bool frame(
     // with the list walked (draw coverage, the list stream) but no mobys posed. Game logic poses
     // the mobys it needs itself (openrac_game_moby_chain), so its memory stays the same.
     static const bool no_render = env::flag(env::Var::NoRender);
+
     // Catch up before posing hundreds of objects for a picture that will never be displayed.
     const bool catch_up = pacing.late > pacing.period && g->skipped < kMostSkipped && g->index > 1
                           && world_ran && (draws & OPENRAC_DRAW_TERRAIN) != 0 && g->hud
@@ -4370,6 +5043,7 @@ bool frame(
         g->sky_shell_mask = 0;
         return true;
     }
+
     part.emplace("moby poses");
     TickMobys mobys =
         prepared && prepared->mobys
@@ -4397,14 +5071,17 @@ bool frame(
     const auto pause_mode = g->render.profile->pause_mode();
     const auto freeze_mode = g->render.profile->freeze_mode();
     const bool has_mode_now = openrac_game_mode != nullptr && openrac_game_mode(&mode_now) != 0;
+
     const bool paused =
         has_mode_now
         && ((pause_mode && mode_now == *pause_mode) || (freeze_mode && mode_now == *freeze_mode));
+
     if (under_menu || paused) {
         g->kept->gameplay_camera = g->paused_from_play;
     } else if (world_ran) {
         g->paused_from_play = g->kept->gameplay_camera;
     }
+
     g->kept->packets = std::move(packets.packets);
     g->kept->strip_vertices = std::move(packets.strip_vertices);
     g->kept->strips = std::move(packets.strips);
@@ -4416,6 +5093,7 @@ bool frame(
     g->kept->splices = std::move(packets.splices);
     g->kept->views = std::move(packets.views);
     part.reset();
+
     return finish_tick(ram, state, packets.named_quads, level, debug, scene);
 }
 
@@ -4423,22 +5101,27 @@ bool keep_picture() {
     if (!g) {
         return true;
     }
+
     if (!read_window_events()) {
         return false;
     }
+
     // The blank is a window frame as a drawn tick is: the scripted presses (OPENRAC_PRESS), the
     // shots and the run's end count them. Not counted, a script waiting on a frame number during
     // such a wait (the boot's) waited for ever.
     ++g->index;
     trace_kept();
+
     if (run_over()) {
         return false;
     }
+
     // The console shows its frame buffer as it is: the picture stands and nothing is drawn again.
     // Drawn again, the kept tick's 2D read the textures a load had written over since (the flight's
     // planet name came out as a solid block and its planet striped, before the landing).
     g->render.repeat_frame = true;
     draw_kept(false, true);
+
     return !g->render_failed;
 }
 

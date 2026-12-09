@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
-
+//
 // Going Commando's tie lighting again at run time, for a tie the game moves (a moby's tie group:
 // the Maktar lamps' heads turn). The mover marks the instance (func_L00_00323958 through
 // func_L00_0036AE00), and PatchTieVertexLighting (0x2F3E78) lights its slots again by its matrix
@@ -34,25 +34,26 @@ struct TieRelightClass {
     // Each slot's position (s16 x, y, z) and the class scale: the point lights' pass places a slot
     // at the instance's matrix times the position times scale / 1024.
     std::vector<std::int16_t> positions;
+    // The class scale the positions are multiplied by.
     float scale = 1.0f;
 };
 
 // One of the game's eight point lights as it holds them (the light bank's 0x20-byte records after
 // its 16 sets): colour (byte / 128), falloff, position, reach.
 struct TiePointLight {
-    std::array<float, 3> colour{};
-    float falloff = 0.0f;
-    std::array<float, 3> position{};
-    float reach = 0.0f;
+    std::array<float, 3> colour{};    // Red, green and blue, each byte / 128.
+    float falloff = 0.0f;             // The falloff as the record holds it.
+    std::array<float, 3> position{};  // Where the light is, in the world.
+    float reach = 0.0f;               // How far the light reaches.
 };
 
 // An instance's: its class's entry in LevelData::tie_relight_classes (-1 none), its slots before
 // lighting (RGBA words, 0x80 = 1.0) as a range of LevelData::tie_slots, and its light set.
 struct TieRelight {
-    int cls = -1;
-    std::uint32_t first = 0;
-    std::uint16_t count = 0;
-    std::uint8_t light_set = 0;
+    int cls = -1;                // The class's entry in LevelData::tie_relight_classes, -1 none.
+    std::uint32_t first = 0;     // The first of its slots in LevelData::tie_slots.
+    std::uint16_t count = 0;     // How many slots it has.
+    std::uint8_t light_set = 0;  // The light set it is lit by.
 };
 
 // The instance's vertex colours (RGBA words, 0x80 = 1.0) lit by `set` (16 floats: colour A with

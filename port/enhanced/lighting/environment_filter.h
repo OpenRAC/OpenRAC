@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Seam-aware GGX reflection filtering and the matching split-sum BRDF integral.
+
 #pragma once
 #include "enhanced/lighting/environment.h"
 

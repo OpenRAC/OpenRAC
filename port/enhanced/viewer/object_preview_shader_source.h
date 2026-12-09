@@ -9,6 +9,7 @@
 #include "enhanced_viewer_shaders.h"
 
 namespace openrac::enhanced {
+// Returns the GLSL that lights the object preview with its point lights.
 inline std::string object_preview_lighting_source() {
     return std::string("uniform vec4 probe_point_position[8],probe_point_colour[8];\n")
            + lighting::shaders::local_lights_glsl + lighting::shaders::shading_brdf_glsl + R"(

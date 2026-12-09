@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Shadow-phase graph contracts. Callbacks retain existing draws and clears on the render thread.
+
 #pragma once
 
 #include <cstdint>
@@ -11,7 +12,9 @@
 #include "common/result.h"
 
 namespace openrac::scene {
-// Clear callbacks initialise the whole depth image; preserved callbacks may update only dirty rectangles.
+// How a shadow depth phase starts: what its callback promises about the image's contents.
+// Clear callbacks initialise the whole depth image; preserved callbacks may update only dirty
+// rectangles.
 // PreserveSeparate is Preserve in a render pass of its own, so that the pass covers only the
 // rectangles this callback clears and draws.
 enum class ShadowDepthContents : std::uint8_t {
@@ -19,6 +22,7 @@ enum class ShadowDepthContents : std::uint8_t {
     Preserve,
     PreserveSeparate
 };
+// What reads a shadow depth phase's result next.
 // The static cache is copied next; completed shadow maps are sampled by lighting and composition.
 enum class ShadowDepthConsumer : std::uint8_t {
     Shader,

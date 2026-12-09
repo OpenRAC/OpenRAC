@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Native admission and shared tracing for multiple levels, with Python preparation callbacks.
+
 #pragma once
 
 #include <functional>

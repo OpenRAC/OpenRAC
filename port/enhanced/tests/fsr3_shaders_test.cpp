@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Compiles AMD's supported temporal-upscaler permutations and checks their native resource reflection.
+
 #include <bit>
 #include <iostream>
 
@@ -17,6 +18,7 @@ void test_upscaler_shaders_have_explicit_resources() {
     openrac::enhanced::fsr3_detail::ShaderLibrary shaders;
     std::string error;
     const bool ready = shaders.prepare(error);
+
     CHECK(ready);
 
     // Failed compilation is useful only when its original shader diagnostic is visible.
@@ -28,6 +30,7 @@ void test_upscaler_shaders_have_explicit_resources() {
     FfxShaderBlob blob{};
     // SDK flags: render-resolution motion (bit 2) and reversed depth (bit 4).
     constexpr unsigned kFlags = (1u << 2) | (1u << 4);
+
     CHECK(shaders.find(FFX_FSR3UPSCALER_PASS_PREPARE_INPUTS, kFlags, blob));
     CHECK(blob.data != nullptr && blob.size > 0);
     CHECK(blob.cbvCount == 1);
@@ -36,6 +39,7 @@ void test_upscaler_shaders_have_explicit_resources() {
     CHECK(blob.uavTextureCount == 5);
     CHECK(std::string(blob.boundConstantBufferNames[0]) == "cbFSR3Upscaler");
     FfxShaderBlob requested_half{};
+
     CHECK(shaders.find(FFX_FSR3UPSCALER_PASS_PREPARE_INPUTS, kFlags | (1u << 7), requested_half));
     // The pinned GLSL half luma callbacks are stubs: requesting the SDK capability
     // must retain the supported FP32 permutation rather than select those stubs.
@@ -47,20 +51,28 @@ void test_half_history_sampler() {
     openrac::enhanced::fsr3_detail::ShaderLibrary shaders;
     std::string error;
     const bool ready = shaders.prepare(error, true);
+
     CHECK(ready);
+
+    // Without the compiled shaders nothing else can be checked.
     if (!ready) {
         std::cerr << error << '\n';
         return;
     }
+
     constexpr unsigned flags = (1u << 2) | (1u << 4);
+
+    // The half-history shader must differ from the full one under each set of extra flags.
     for (unsigned extra : {0u, 1u, 32u, 33u}) {
         FfxShaderBlob full{}, half{};
+
         CHECK(shaders.find(FFX_FSR3UPSCALER_PASS_ACCUMULATE, flags | extra, full));
         CHECK(shaders.find(FFX_FSR3UPSCALER_PASS_ACCUMULATE, flags | extra | (1u << 7), half));
         const auto words = [](const FfxShaderBlob& b) {
             return std::span(reinterpret_cast<const std::uint32_t*>(b.data), b.size / 4);
         };
         const auto precision = openrac::vkgl::spirv_precision(words(half));
+
         CHECK(precision.fp16 > 0 && precision.int16 && !precision.storage16 && !precision.float64);
         CHECK(openrac::vkgl::spirv_precision(words(full)).fp16 == 0);
         CHECK(
@@ -71,10 +83,13 @@ void test_half_history_sampler() {
         std::cout << "History permutation " << extra << ": " << precision.fp16
                   << " FP16 arithmetic ops\n";
     }
+
+    // The pyramid passes have no half form, so both lookups must give the same blob.
     for (unsigned pass :
          {unsigned(FFX_FSR3UPSCALER_PASS_LUMA_PYRAMID),
           unsigned(FFX_FSR3UPSCALER_PASS_SHADING_CHANGE_PYRAMID)}) {
         FfxShaderBlob a{}, b{};
+
         CHECK(shaders.find(pass, flags, a));
         CHECK(shaders.find(pass, flags | (1u << 7), b));
         CHECK(a.data == b.data);  // Never select the incomplete pyramid callbacks.
@@ -83,6 +98,7 @@ void test_half_history_sampler() {
 }  // namespace
 
 int main() {
+    // A thrown exception fails the test with its message instead of ending the process.
     try {
         test_upscaler_shaders_have_explicit_resources();
         test_half_history_sampler();

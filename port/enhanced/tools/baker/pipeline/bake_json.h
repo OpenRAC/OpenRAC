@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Bounded JSON and source identities shared by native level preparation and planning.
+
 #pragma once
 
 #include <cstdint>

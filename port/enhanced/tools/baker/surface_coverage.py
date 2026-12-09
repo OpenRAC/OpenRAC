@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 the OpenRAC contributors
 """Extend dense probes through enclosed playable collision cells to their first ceiling."""
 from __future__ import annotations
 

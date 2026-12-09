@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 the OpenRAC contributors
 """Persistent native interior preparation selection and legacy gameplay retention."""
 import json
 from pathlib import Path

@@ -1,3 +1,8 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 the OpenRAC contributors
+//
+// The approved world pickup settings by class: the cases of pickup_preview::defaults' switch,
+// included inside it.
     // Approved in-game world pickup adjustments. Gold Bolt 1134 intentionally uses native settings.
 case 157:
     return {{0.0f, 0.0f, 0.507799983f, 0.0f, -90.0f, 0.0f, true, 0.0f, 0.0f, 0.0f, false}, 0.0f};

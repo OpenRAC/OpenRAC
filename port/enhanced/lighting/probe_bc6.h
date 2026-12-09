@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Offline BC6H tiles with a shared endpoint palette for octahedral border pairs.
+
 #pragma once
 #include "enhanced/lighting/probe_compression_tile.h"
 

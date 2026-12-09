@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Stable heap merging with exact union and float-allocation coverage guards.
+
 #include <algorithm>
 #include <cmath>
 #include <functional>
@@ -47,7 +48,7 @@ public:
     }
 
     // A merge may only fill cells already occupied by the complete original field.
-    bool contains(const Box& box) const {
+    [[nodiscard]] bool contains(const Box& box) const {
         // Bounds checks keep every prefix corner within its allocated shape.
         for (unsigned axis = 0; axis < 3; ++axis) {
             // A union cannot contain cells outside its own bounding extent.
@@ -59,6 +60,7 @@ public:
         // Sparse containment handles levels whose overall bounding box is too large.
         if (m_prefix.empty()) {
             const auto cells = box_cells(box);
+
             return std::all_of(cells.begin(), cells.end(), [this](const Cell& cell) {
                 return m_cells.contains(cell);
             });
@@ -74,6 +76,7 @@ public:
             // Corner bits select lower or upper endpoints on each axis.
             for (unsigned axis = 0; axis < 3; ++axis) {
                 const bool high = (corner & (1u << axis)) != 0;
+
                 upper += high;
                 cell[axis] = box[axis + (high ? 3 : 0)] - m_bounds[axis];
             }
@@ -85,11 +88,11 @@ public:
     }
 
     // Returns the exact original union's cell count for compaction diagnostics.
-    std::size_t size() const { return m_cells.size(); }
+    [[nodiscard]] std::size_t size() const { return m_cells.size(); }
 
 private:
     // Converts a local prefix corner into its X-major array index.
-    std::size_t index(Cell cell) const {
+    [[nodiscard]] std::size_t index(Cell cell) const {
         return (static_cast<std::size_t>(cell[0]) * m_shape[1] + cell[1]) * m_shape[2] + cell[2];
     }
 
@@ -120,6 +123,7 @@ private:
                 // A running Z sum avoids an extra prefix read per cell.
                 for (int z = 1; z < m_shape[2]; ++z) {
                     const auto at = index({x, y, z});
+
                     running += m_prefix[at];
                     m_prefix[at] = running + m_prefix[at - plane] + m_prefix[at - m_shape[2]]
                                    - m_prefix[at - plane - m_shape[2]];
@@ -164,6 +168,7 @@ std::vector<unsigned> source_union(
     const std::vector<unsigned>& first, const std::vector<unsigned>& second
 ) {
     std::set<unsigned> values(first.begin(), first.end());
+
     values.insert(second.begin(), second.end());
     return {values.begin(), values.end()};
 }
@@ -234,6 +239,7 @@ public:
         // Drain the heap until no compatible merge remains.
         while (!m_pairs.empty()) {
             const Pair pair = m_pairs.top();
+
             m_pairs.pop();
 
             // Changed generations invalidate candidates scored before an accepted merge.
@@ -245,6 +251,7 @@ public:
 
             auto& first = m_active.at(pair.first);
             const auto& second = m_active.at(pair.second);
+
             first =
                 {pair.bounds,
                  source_union(first.mobys, second.mobys),
@@ -263,6 +270,7 @@ public:
         }
 
         std::vector<Region> result;
+
         result.reserve(m_active.size());
 
         // Stable IDs determine final output order.
@@ -275,7 +283,9 @@ public:
 
 private:
     // Rejects new empty height columns and separation before considering allocation cost.
-    bool compatible(const Bounds& first, const Bounds& second, const Bounds& bounds) const {
+    [[nodiscard]] bool compatible(
+        const Bounds& first, const Bounds& second, const Bounds& bounds
+    ) const {
         // A taller footprint must not spread over unsupported lower columns.
         if (m_preserve_height && !m_world && first[5] != second[5]) {
             const auto& high = first[5] > second[5] ? first : second;
@@ -309,7 +319,9 @@ private:
     }
 
     // Float snapping must neither lose a source grid nor add unsupported cells.
-    bool exact_contains(const Bounds& bounds, const Bounds& first, const Bounds& second) const {
+    [[nodiscard]] bool exact_contains(
+        const Bounds& bounds, const Bounds& first, const Bounds& second
+    ) const {
         // Seed merging has no complete-union evidence to test.
         if (!m_world || !m_native) {
             return true;
@@ -339,6 +351,7 @@ private:
         const auto& b = m_active.at(second).bounds;
         const auto bounds = united(a, b);
         const auto count = probe_count(bounds, m_settings.spacing);
+
         const double score =
             static_cast<double>(count) / static_cast<double>(m_counts[first] + m_counts[second]);
 

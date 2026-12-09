@@ -6,7 +6,7 @@ This document describes the complete procedure for releasing a new version of th
 
 ## 1. Pre-Release Verification
 
-Before tagging a release, ensure all checks and unit tests pass locally:
+Before a stable release, these pass (CI runs them too):
 
 ```bash
 # Launcher tests and lints
@@ -26,65 +26,48 @@ Ensure your working directory is clean (`git status`).
 
 ---
 
-## 2. Version Bump
+## 2. Stable release
 
-Update the version number across the four configuration files:
+A stable release is the current dev release, with the launcher built again for a new version.
+The games are the dev release's own files: nothing is built twice and nothing is pushed by hand
+(`.github/workflows/stable-release.yml`).
 
-1. **`launcher/package.json`**:
-   ```json
-   "version": "X.Y.Z"
-   ```
-2. **`launcher/src-tauri/tauri.conf.json`**:
-   ```json
-   "version": "X.Y.Z"
-   ```
-3. **`launcher/Cargo.toml`**:
-   ```toml
-   [workspace.package]
-   version = "X.Y.Z"
-   ```
-4. **Update `launcher/Cargo.lock`**:
-   ```bash
-   cd launcher && cargo check && cd ..
-   ```
+1. Make a dev release first (Actions, `dev_release`), and let it merge. Write
+   `launcher/release-notes/X.Y.Z.md` on `develop` before it, if the release should have
+   hand-written notes.
+2. Actions, `stable_release`, Run workflow, from `develop`. Give the version `X.Y.Z`. Leave
+   **Dry run** ticked the first time: it stops at the draft release.
+3. **preflight** checks the version (X.Y.Z, newer than every `launcher-v` tag, the next patch,
+   minor or major unless **allow_skip**) and the dev release (green, on `master`, the same run in
+   its tag and its `latest.json`, the games of all five systems still kept). Any failure stops
+   here, before anything is made.
+4. **build** runs `launcher.yml` for every system: it takes the dev release's commit and games
+   (`openrac-copy-<system>`, `tools/release_copy.py`), checks every file's hash, sets the version
+   in the launcher's four files in its checkout (`tools/launcher_version.py`) and builds only the
+   launcher.
+5. **draft** puts the installers, `latest.json` and the notes on the draft release
+   `launcher-vX.Y.Z`. The notes are `launcher/release-notes/X.Y.Z.md` from the dev release's
+   commit, or else the commits since the last release. Edit them on the draft if needed.
+6. Run it again without **Dry run**. **publish** waits for approval (the `stable` environment),
+   then tags the dev release's commit with `DEV_RELEASE_TOKEN` and makes the draft the latest
+   release. The tag starts `sdk.yml`, which publishes `sdk-v1.N.0` if the mod interface grew
+   ([MOD_API.md](../../docs/port/MOD_API.md#versions)).
 
-Verify the diff with `git diff launcher/`.
+Every step can run again. A draft is made again; a tag already on the same commit is kept; a tag
+on another commit stops the run. No version is committed: `scripts/dev_version.sh` starts the
+next dev builds after the latest `launcher-v` tag.
 
----
-
-## 3. Commit and Tag
-
-Commit the version bump following Conventional Commits format and create the release tag:
-
-```bash
-git add launcher/package.json launcher/src-tauri/tauri.conf.json launcher/Cargo.toml launcher/Cargo.lock
-git commit -m "chore(launcher): X.Y.Z"
-
-# Tag must match the launcher-v* pattern
-git tag launcher-vX.Y.Z
-```
+Set up once: the environment `stable` (Settings, Environments) with a required reviewer and only
+`develop` allowed, and the secret `DEV_RELEASE_TOKEN` (a fine-grained token with Contents and
+Workflows write).
 
 ---
 
-## 4. Push and CI Automation
+## 3. What CI does
 
-Work lands on `develop` through pull requests; `master` is protected and only moves by a release
-pull request from `develop`. Merge that pull request, then tag the merged commit on `master` and
-push the tag:
-
-```bash
-git fetch origin && git checkout master && git pull --ff-only
-git tag launcher-vX.Y.Z
-git push origin launcher-vX.Y.Z
-```
-
-The tag also releases the stable mod SDK `sdk-v1.N.0` if the mod interface grew
-([MOD_API.md](../../docs/port/MOD_API.md#versions)).
-
-### What GitHub Actions does automatically (`.github/workflows/launcher.yml`):
-
-1. **One `build` job per system** (a matrix row), each building the game and the copy of
-   OpenRAC the installer carries straight into the launcher's resources, then the installer:
+1. **One `installer` job per system** (`launcher.yml`, a matrix row), each building the game
+   and the copy of OpenRAC the installer carries straight into the launcher's resources, then
+   the installer (a stable release takes the dev release's copy instead):
    - **Windows** (`windows-latest`): `openrac-rac1-pal.exe` with a standalone Python; NSIS
      (`.exe`) and MSI.
    - **Linux x86_64** (`ubuntu-22.04`): the game against LLVM 19's libc++ (glibc 2.35
@@ -105,7 +88,7 @@ The tag also releases the stable mod SDK `sdk-v1.N.0` if the mod interface grew
    carried without their debug info, and the launcher is built without LTO across crates.
    Each row signs its update archives (and the APK) with minisign (`TAURI_SIGNING_PRIVATE_KEY`).
 
-2. **Release job** (on a tag), after every row:
+2. **Stable release** (`stable-release.yml`), after every row:
    - Runs `tools/updater_manifest.py` to produce `latest.json`, an entry per installer, so each
      launcher updates with the kind it was installed from:
      - `windows-x86_64-nsis`, `windows-x86_64-msi`
@@ -114,12 +97,12 @@ The tag also releases the stable mod SDK `sdk-v1.N.0` if the mod interface grew
      - `darwin-x86_64-app`, `darwin-aarch64-app`
      - `android-aarch64` (read by the Android launcher's own updater, `launcher/core/src/update.rs`)
    - Creates a draft release titled `vX.Y.Z` with all installer assets and signatures.
-     Its text is `launcher/release-notes/X.Y.Z.md` (which the launcher's update prompt shows), then
-     the commit it was built from: write that file before tagging.
+     Its text (which the launcher's update prompt shows) is `launcher/release-notes/X.Y.Z.md`,
+     or the commits since the last release, then the dev release it comes from.
      The prompt opens by itself when a launcher finds the update at start (unless a game is
      running); "Later" puts that version off for three days (`src/lib/updates.ts`, `offerUpdate`).
 
-3. **Development channel** (a build of a branch, here or in a fork; not a tag, not a pull
+3. **Development channel** (a build of a branch, here or in a fork; not a stable release, not a pull
    request). A dev release is started by hand: Actions, `dev_release`, Run workflow
    (`.github/workflows/dev-release.yml`). It opens a pull request from a snapshot of `develop`
    (branch `release/dev`, with `master` merged in by `-s ours`, so it never conflicts) to `master`
@@ -130,7 +113,7 @@ The tag also releases the stable mod SDK `sdk-v1.N.0` if the mod interface grew
    does not merge and nothing is published. Another branch builds by hand (Run workflow). The
    `publish_dev_channel` job replaces the pre-release `launcher-dev-<branch>` with every
    system's installers, their signatures and a `latest.json` of version `X.Y.Z-dev.<run>`. The
-   launchers built from a branch read that pre-release; one built from a tag reads the
+   launchers built from a branch read that pre-release; a stable release's reads the
    repository's latest release. Either way the updater asks the repository that built it
    (`github.repository`), so a fork's builds update from the fork's releases with no setting.
    The player can switch channels in Settings: Stable (the latest release, tagged on `master`) or
@@ -142,10 +125,9 @@ The tag also releases the stable mod SDK `sdk-v1.N.0` if the mod interface grew
    development build switches back to the older latest release ("Switch to Stable X.Y.Z"). A
    desktop installs it in place; Android installs no lower version code over a higher one, so its
    launcher sends the player to the release's APK on GitHub, to install once the launcher is
-   uninstalled (keeping its data). So that Development stays ahead of the latest release, raise the version in
-   `tauri.conf.json` on `develop` once a release is tagged. Until then a branch's builds take the
-   next patch by themselves (`scripts/dev_version.sh` skips a version that has a `launcher-v`
-   tag). The APK carries `X.Y.Z-dev.<run>` as its version; the
+   uninstalled (keeping its data). Development stays ahead of the latest release by itself:
+   a branch's builds take the next patch after the newer of `tauri.conf.json`'s version and the
+   latest `launcher-v` tag (`scripts/dev_version.sh`). The APK carries `X.Y.Z-dev.<run>` as its version; the
    desktop packages keep `X.Y.Z` (an MSI takes no `-dev`, an RPM no `-`) and carry the run in the
    program (`OPENRAC_LAUNCHER_BUILD`, which their updater compares with).
    A fork needs its own `TAURI_SIGNING_PRIVATE_KEY` (and, when its key is not the project's,
@@ -160,29 +142,24 @@ gh run list --workflow=launcher.yml --limit 3
 
 ---
 
-## 5. Publishing the Release on GitHub
+## 4. After publishing, and taking it back
 
-Once all CI jobs complete:
-
-1. **Inspect the draft release**:
-   ```bash
-   gh release view launcher-vX.Y.Z
-   ```
-2. **Publish the draft as Latest**:
-   ```bash
-   gh release edit launcher-vX.Y.Z --draft=false --latest
-   ```
-3. **Verify the live updater manifest**:
+1. **Check the live updater manifest**:
    ```bash
    curl -sSfL "https://github.com/OpenRAC/OpenRAC/releases/latest/download/latest.json"
    ```
-   Check that:
-   - `version` matches `X.Y.Z`.
-   - Asset URLs contain dots instead of spaces (GitHub automatically converts spaces to dots in filenames: e.g. `OpenRAC.Launcher_X.Y.Z_amd64.AppImage`).
+   Its `version` is `X.Y.Z`, and its URLs have dots instead of spaces (GitHub turns spaces in
+   file names into dots, e.g. `OpenRAC.Launcher_X.Y.Z_amd64.AppImage`).
+2. **A bad release** is never deleted or moved: players may have it. Make the previous one the
+   latest again, so new installs and updates get it (installed launchers do not go back):
+   ```bash
+   gh release edit launcher-vPREVIOUS --latest
+   ```
+   Then fix it on `develop`, make a dev release, and release `X.Y.(Z+1)`.
 
 ---
 
-## 6. Common Pitfalls & Notes
+## 5. Common Pitfalls & Notes
 
 - **Spaces in filenames**: GitHub Releases replaces spaces with dots when files are uploaded. `tools/updater_manifest.py` sanitizes URLs with `.replace(" ", ".")` to prevent 404 Not Found errors in the in-app updater.
 - **The Android key**: Android installs an update only over an APK signed with the same key, so

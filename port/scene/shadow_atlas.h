@@ -11,6 +11,7 @@
 #include "renderer/settings/shadow_settings.h"
 
 namespace openrac::scene {
+// The atlas's side in texels at full shadow quality.
 inline constexpr int kShadowAtlasSize = 3072;
 // Space uses the last two sun rectangles for the world fill and the ship's fill map.
 inline constexpr unsigned kSpaceSunCascades = 2;
@@ -28,26 +29,37 @@ inline constexpr std::array<std::array<int, 4>, 5> kShadowAtlasRects{
      {2048, 0, 512, 512}}
 };
 
+// The atlas's side and its five rectangles at one shadow quality.
 struct ShadowAtlasLayout {
-    int size = kShadowAtlasSize;
-    std::array<std::array<int, 4>, 5> rects = kShadowAtlasRects;
+    int size = kShadowAtlasSize;                                  // Side in texels.
+    std::array<std::array<int, 4>, 5> rects = kShadowAtlasRects;  // As kShadowAtlasRects, scaled.
 };
 
+// Returns the atlas layout for `quality`: the side and the rectangles divided by the quality's
+// divisor, with the hero's rectangle given the hero map's own resolution.
 constexpr ShadowAtlasLayout shadow_atlas_layout(renderer::ShadowQuality quality) {
     ShadowAtlasLayout layout;
     const int divisor = renderer::shadow_resolution_divisor(quality);
+
     layout.size /= divisor;
 
+    // Every rectangle shrinks with the atlas.
     for (auto& rect : layout.rects) {
+        // x, y, width and height all scale by the same divisor.
         for (auto& coordinate : rect) {
             coordinate /= divisor;
         }
     }
 
     layout.rects[4][2] = layout.rects[4][3] = renderer::hero_shadow_resolution(quality);
+
     return layout;
 }
 
+// Returns the groups of views to redraw this frame, as bit masks of view indices (bit 4 is the
+// hero); unused groups are 0. `kept` has a bit set for each far cascade kept from an earlier
+// frame. The first group is always the nearest cascade, with the hero's view when `hero` is true.
+//
 // Each group is cleared through its bounding rectangle. Far cascades may share a pass only
 // while they are adjacent, so the clear never crosses a retained cascade between them.
 constexpr std::array<unsigned, 4> shadow_atlas_redraw_groups(unsigned kept, bool hero) {
@@ -55,7 +67,9 @@ constexpr std::array<unsigned, 4> shadow_atlas_redraw_groups(unsigned kept, bool
     std::size_t next = 1;
     unsigned run = 0;
 
+    // Walk the far cascades, gathering runs of adjacent redrawn ones.
     for (unsigned i = 1; i < 4; ++i) {
+        // A redrawn cascade extends the run; a kept one closes the run before it.
         if (!(kept & (1u << i))) {
             run |= 1u << i;
         } else if (run) {
@@ -64,6 +78,7 @@ constexpr std::array<unsigned, 4> shadow_atlas_redraw_groups(unsigned kept, bool
         }
     }
 
+    // The last run may reach cascade 3 with no kept cascade after it to close it.
     if (run) {
         groups[next] = run;
     }

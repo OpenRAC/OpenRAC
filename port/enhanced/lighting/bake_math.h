@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Shared arithmetic for offline scene, material and transport code.
+
 #pragma once
 #include <algorithm>
 #include <cmath>

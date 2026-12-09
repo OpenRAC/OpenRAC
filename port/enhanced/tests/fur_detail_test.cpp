@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
 // Checks strand orientation, filtering and production normal reconstruction without game assets.
+
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -27,27 +29,37 @@ namespace {
 // Measures the signed UV-slope energy, independent of the encoded strand colour variation.
 std::array<double, 2> slope_energy(const renderer::Rgba8Image& image) {
     std::array<double, 2> energy{};
+
+    // Each pixel.
     for (std::size_t n = 0; n < image.pixels.size(); n += 4) {
+        // Each axis.
         for (unsigned axis = 0; axis < 2; ++axis) {
             const double slope = int(image.pixels[n + axis]) - 128;
+
             energy[axis] += slope * slope;
         }
+
         CHECK(image.pixels[n + 3] == 255);
     }
+
     return energy;
 }
 
 // The same seed repeats exactly, while rotating the groom rotates the high-frequency slope energy.
 void test_strands() {
     renderer::Rgba8Image groom(1, 1);
+
     groom.set_texel(0, 0, renderer::rgba(255, 128, 255, 255));
     const auto vertical = enhanced::make_fur_detail_map(groom);
+
     CHECK(vertical.width == 512 && vertical.height == 512);
     CHECK(enhanced::make_fur_detail_map(groom).pixels == vertical.pixels);
     const auto v = slope_energy(vertical);
+
     CHECK(v[0] > v[1] * 2 && v[1] > 0);
     groom.set_texel(0, 0, renderer::rgba(255, 255, 128, 255));
     const auto h = slope_energy(enhanced::make_fur_detail_map(groom));
+
     CHECK(h[1] > h[0] * 2 && h[0] > 0);
     CHECK(enhanced::make_fur_detail_map({}).pixels.empty());
     groom.pixels.clear();
@@ -57,6 +69,7 @@ void test_strands() {
 // Invalid live values are bounded and non-finite values return to the documented defaults.
 void test_settings() {
     enhanced::FurMaterialSettings settings;
+
     settings.strength = -1;
     settings.contrast = 99;
     settings.fade_distance = std::numeric_limits<float>::quiet_NaN();
@@ -71,6 +84,7 @@ void test_settings() {
     settings.shell_distance = -1;
     enhanced::set_fur_material_settings(settings);
     const auto bounded = enhanced::fur_material_settings();
+
     CHECK(bounded.strength == 0 && bounded.contrast == .15f && bounded.fade_distance == 103);
     CHECK(
         bounded.highlight == .52f && bounded.softness == .35f && bounded.directionality == .9f
@@ -124,10 +138,12 @@ public:
     }
 
     bool init(std::string& error) {
+        // Stop after a failed setup.
         if (!shader.build("directional fur surface reference", kVertex, fragment_source(), error)
             || !m_target.create(8, 8, error)) {
             return false;
         }
+
         glGenVertexArrays(1, &m_vao);
         glBindVertexArray(m_vao);
         glBindFramebuffer(GL_FRAMEBUFFER, m_target.id());
@@ -141,6 +157,7 @@ public:
         glUniform1i(shader.uniform("hero_fur_map"), 26);
         glUniform1i(shader.uniform("hero_fur_detail"), 27);
         reset();
+
         return true;
     }
 
@@ -182,6 +199,7 @@ private:
 // Known slopes rotate with the surface and flip with mirrored UVs, without changing their amplitude.
 void test_frame(DetailGpu& gpu) {
     const auto front = gpu.draw();
+
     CHECK(
         std::abs(int(front[0]) - 97) <= 1 && std::abs(int(front[1]) - 128) <= 1 && front[2] >= 250
     );
@@ -194,6 +212,7 @@ void test_frame(DetailGpu& gpu) {
     glUniform3f(gpu.shader.uniform("test_u"), 0, 1, 0);
     glUniform3f(gpu.shader.uniform("test_v"), -1, 0, 0);
     const auto rotated = gpu.draw();
+
     CHECK(std::abs(int(rotated[0]) - 128) <= 1 && std::abs(int(rotated[1]) - 97) <= 1);
     gpu.reset();
     glUniform3f(gpu.shader.uniform("test_u"), 2, 0, 0);
@@ -205,6 +224,7 @@ void test_frame(DetailGpu& gpu) {
     glUniform3f(gpu.shader.uniform("test_normal"), 1, 0, 0);
     glUniform3f(gpu.shader.uniform("test_eye"), 10, 0, 0);
     const auto posed = gpu.draw();
+
     CHECK(
         posed[0] >= 250 && std::abs(int(posed[1]) - 97) <= 1 && std::abs(int(posed[2]) - 128) <= 1
     );
@@ -215,6 +235,7 @@ void test_frame(DetailGpu& gpu) {
 void test_filtering(DetailGpu& gpu) {
     glUniform1i(gpu.shader.uniform("hero_fur_detail_enabled"), 0);
     const auto flat = gpu.draw();
+
     // 0.5 is 127.5 in 8 bits, a tie Vulkan lets the device round either way (NVIDIA: 127).
     const auto half = [](std::uint8_t v) {
         return v == 127 || v == 128;
@@ -235,6 +256,7 @@ void test_filtering(DetailGpu& gpu) {
     gpu.reset();
     glUniform1f(gpu.shader.uniform("test_wetness"), 1);
     const auto wet = gpu.draw();
+
     CHECK(wet[0] > 115 && wet[0] < 125 && wet[3] <= 129);
     gpu.reset();
     gpu.upload(0, renderer::rgba(0, 128, 128, 255));
@@ -244,23 +266,31 @@ void test_filtering(DetailGpu& gpu) {
 int test_gpu() {
     test::GlContext context;
     std::string error;
+
+    // Skip without Vulkan enhanced rendering.
     if (!context.open(error) || !is_vulkan() || !enhanced_rendering_available()) {
         std::printf("SKIP %s\n", error.c_str());
         return test::kSkip;
     }
+
     DetailGpu gpu;
 #ifdef OPENRAC_VULKAN
     const auto before = vkgl::submission_counters().shader_fp16_ops;
 #endif
     const bool ready = gpu.init(error);
+
+    // Report a failed setup.
     if (!ready) {
         std::printf("%s\n", error.c_str());
     }
+
     CHECK(ready);
 #ifdef OPENRAC_VULKAN
     vkgl::NativeDevice device;
+
     CHECK(vkgl::native_device(device));
     const auto arithmetic = vkgl::submission_counters().shader_fp16_ops - before;
+
     CHECK(device.float16 ? arithmetic > 0 : arithmetic == 0);
     std::printf(
         "Fur detail: %llu typed FP16 SPIR-V operations; enabled: %d\n",
@@ -268,6 +298,7 @@ int test_gpu() {
         int(device.float16)
     );
 #endif
+    // Test a frame when ready.
     if (ready) {
         test_frame(gpu);
         test_filtering(gpu);
@@ -275,15 +306,19 @@ int test_gpu() {
 #ifdef OPENRAC_VULKAN
     CHECK(vkgl::submission_counters().validation_errors == 0);
 #endif
+
     return test::result();
 }
 }  // namespace
 
 int main(int argc, char** argv) {
+    // Report any exception.
     try {
+        // The GPU mode.
         if (argc > 1 && std::string_view(argv[1]) == "--gpu") {
             return test_gpu();
         }
+
         test_settings();
         test_strands();
         return test::result();

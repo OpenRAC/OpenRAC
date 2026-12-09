@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Cached GPU material responses and sparse authoring edits for one enhanced scene.
+
 #pragma once
 #include <filesystem>
 #include <memory>
@@ -26,9 +27,9 @@ struct ThinGlassSettings {
 
 // Typed responses compiled at load/edit, never interpreted from JSON during drawing.
 struct MaterialResponse {
-    bool original = false;
-    bool glass_surface = false;
-    bool wet_fur = false;
+    bool original = false;                   // True to keep the original response.
+    bool glass_surface = false;              // True for lit glass.
+    bool wet_fur = false;                    // True for wet fur.
     std::array<float, 3> sky_tint{1, 1, 1};  // RGB multiplier for the separate sky pass.
     ReflectionMaterialSettings reflection;   // Original reflection family with supplied overrides.
     ThinGlassSettings glass;                 // Thin panes consume these transmission controls.
@@ -40,7 +41,7 @@ struct MaterialResponse {
     bool reflection_override = false;  // Authored optical fields can use the retail fallback.
     bool family_override = false;      // Explicit catalog family, including standard opt-outs.
     float metallic = -1.f;  // Negative means the material still uses its original response.
-    bool dielectric_specular = false;
+    bool dielectric_specular = false;        // True for non-metal specular from optical overrides.
     std::array<std::uint32_t, 2> foliage{};  // Existing packed optical controls.
 };
 
@@ -49,10 +50,10 @@ struct MaterialEditor {
     std::shared_ptr<const scene::MaterialBindings> bindings;  // Current resolved preview.
     std::filesystem::path path;                               // Exact atomic-save target.
     std::string error;                                        // Load error, if any.
-    std::size_t foliage_bindings = 0;  // Explicit thin-leaf bindings in this level.
+    std::size_t foliage_bindings = 0;   // Explicit thin-leaf bindings in this level.
     std::set<std::string> local_rules;  // Overrides owned by the current save file.
-    bool dirty = false;                // Session edits await explicit Save.
-    bool transport_dirty = false;      // Effective static lighting changed.
+    bool dirty = false;                 // Session edits await explicit Save.
+    bool transport_dirty = false;       // Effective static lighting changed.
 };
 
 // Scene-owned cache; callers edit only after render completion, matching LevelScene's ownership handoff.
@@ -68,9 +69,11 @@ public:
 
     // Returns cached surface/response/variant or the caller's legacy fallback.
     [[nodiscard]] const scene::MaterialBinding* find(std::uint32_t model, int material) const;
+    // Returns the compiled response of a model's material slot; null when it has none.
     [[nodiscard]] const MaterialResponse* response(std::uint32_t model, int material) const;
     // Applies one sparse object-type/slot property, rejecting the whole edit on validation errors.
     [[nodiscard]] Result<void> patch(std::size_t binding, std::string key, materials::Value value);
+    // Applies several properties to one binding, as the single-property `patch` does.
     [[nodiscard]] Result<void> patch(std::size_t binding, materials::Properties properties);
     // Links slots to one named material; supplied properties create it only when absent.
     [[nodiscard]] Result<void> assign(
@@ -78,19 +81,24 @@ public:
         const std::string& material,
         materials::Properties definition = {}
     );
+    // Copies the shared material of `bindings` to a new name and links them to it. Returns the new
+    // name.
     [[nodiscard]] Result<std::string> make_unique(std::span<const std::size_t> bindings);
     // Applies one shared preset field to every matching binding, using the same validation as object edits.
     [[nodiscard]] Result<void> patch_preset(
         const std::string& preset, std::string key, materials::Value value
     );
+    // Applies `properties` to every binding in `bindings`.
     [[nodiscard]] Result<void> patch(
         std::span<const std::size_t> bindings, materials::Properties properties
     );
+    // Deletes rule `id` from the current save file.
     [[nodiscard]] Result<void> delete_override(const std::string& id);
     // Removes saved and unsaved exact-slot edits/assignments, retaining shared definitions and defaults.
     [[nodiscard]] Result<void> clear_slots(std::span<const std::size_t> bindings);
     // Removes one unsaved field, inheriting its last loaded/saved source again.
     [[nodiscard]] Result<void> undo(std::size_t binding, const std::string& key);
+    // Removes one unsaved field from every binding in `bindings`.
     [[nodiscard]] Result<void> undo(std::span<const std::size_t> bindings, const std::string& key);
     // Removes one unsaved shared-preset field without affecting other edited fields.
     [[nodiscard]] Result<void> undo_preset(const std::string& preset, const std::string& key);
@@ -115,9 +123,9 @@ private:
     materials::Catalog m_author;                                // Existing local file plus edits.
     materials::Catalog m_edits;                                 // Sparse unsaved session rules.
     std::map<std::string, materials::Properties>
-        m_created_materials;         // Initial values for field Revert.
-    materials::Catalog m_inherited;  // Layers below the current save file.
-    std::set<std::string> m_deleted;
+        m_created_materials;          // Initial values for field Revert.
+    materials::Catalog m_inherited;   // Layers below the current save file.
+    std::set<std::string> m_deleted;  // Rules deleted since the last save.
     std::string
         m_transport_baseline;  // Loaded transport identity, unchanged by saving appearance edits.
     std::filesystem::path m_path;               // Authoring target from source precedence.

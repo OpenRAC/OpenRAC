@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 the OpenRAC contributors
 """Seed bounded GI bakes from authored lighting cuboids and gameplay mobys.
 
 Offline only: reads exported gameplay, with an optional older-export disc

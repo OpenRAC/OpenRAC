@@ -4,9 +4,9 @@
  * The port's include/vu0.h (hostgen.json "headers": found before the decompilation's own). The
  * decompilation's header writes the game's vector-library helpers as inline assembly for the
  * console's compiler (VU0 macro-mode instructions on its "j" register class, abs.s, sqrt.s,
- * max.s, plzcw, cvt.w.s, pextlh, psraw), which Clang does not read; here each helper has the same
- * name and parameters and does in C what its instructions do, so hostgen translates the C that
- * calls them like any other, with the helpers inlined where they are called.
+ * max.s, min.s, plzcw, cvt.w.s, pextlh, psraw), which Clang does not read; here each helper has
+ * the same name and parameters and does in C what its instructions do, so hostgen translates the
+ * C that calls them like any other, with the helpers inlined where they are called.
  *
  * The add and subtract helpers keep the first source's w: retail's results go to the register the
  * first source was loaded into (vsub.xyz $vf1, $vf1, $vf2), and sqc2 stores the whole quadword. */
@@ -74,6 +74,10 @@ static __inline__ float sqrt_asm(float x) {
 
 static __inline__ float fmax_asm(float a, float b) {
     return a > b ? a : b;
+}
+
+static __inline__ float fmin_asm(float a, float b) {
+    return a < b ? a : b;
 }
 
 /* blezl x, 1f; neg x, x: negated when not above zero. */

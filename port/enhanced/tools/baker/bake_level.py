@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 the OpenRAC contributors
 """Bake one exported level: emission, region planning, transport and validation.
 
 Python standard library only; ray tracing uses the native Embree baker.
