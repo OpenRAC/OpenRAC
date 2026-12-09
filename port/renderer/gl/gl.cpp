@@ -187,6 +187,7 @@ bool same_or_set(std::optional<T>& slot, const T& value) {
 
 // Returns the tracked state slot for `cap`, or null when `cap` is not shadowed.
 std::optional<bool>* cap_slot(GLenum cap) {
+    // Map shadowed capability enums to their state cache slots.
     switch (cap) {
         case GL_BLEND:
             return &g_cache.blend;
@@ -771,7 +772,7 @@ bool load(GetProcAddress get, std::string& missing) {
     state().loaded = missing.empty();
 
     // Install the state cache on native OpenGL and ES contexts; Vulkan tracks its own state.
-    if (g_loaded && !g_vulkan) {
+    if (state().loaded && !g_vulkan) {
         install_state_cache();
     } else {
         g_cache.reset();
