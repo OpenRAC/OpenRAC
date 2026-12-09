@@ -45,9 +45,13 @@ struct LightingSource {
 // The sampling limits of the inference.
 struct Settings {
     // Cell spacing, player height and radius, and highest step, in world units.
-    float spacing = 2, height = 2.5f, radius = 0.45f, step = 2;
+    float spacing = 2;
+    float height = 2.5f;
+    float radius = 0.45f;
+    float step = 2;
     // Cosine of the steepest walkable slope, and how far a sky ray goes.
-    float slope_cosine = 0.65f, sky_distance = 128;
+    float slope_cosine = 0.65f;
+    float sky_distance = 128;
     unsigned max_cells = 2000000;  // Most cells before the inference gives up.
     // Triangulated two-sided polygons used only for lighting connectivity.
     std::vector<Triangle> lighting_barriers;
@@ -64,7 +68,8 @@ struct Cell {
 // The cell on one side of a transition.
 struct Seed {
     // Transition, and which side.
-    unsigned transition = 0, side = 0;
+    unsigned transition = 0;
+    unsigned side = 0;
     int cell = -1;       // Cell found; -1 for none.
     unsigned label = 0;  // Label given to it.
     Point target{};      // Point searched from.
@@ -73,7 +78,8 @@ struct Seed {
 // A labelled region of cells.
 struct Region {
     // Its cells, and the labels that reach it.
-    std::vector<unsigned> cells, labels;
+    std::vector<unsigned> cells;
+    std::vector<unsigned> labels;
     float sky = 0;  // Mean sky fraction.
 };
 

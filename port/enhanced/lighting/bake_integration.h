@@ -23,20 +23,24 @@ struct DirectionBlock {
     // One coordinate per direction and lane.
     using Component = std::array<std::array<float, kIntegrationLanes>, kIntegrationDirections>;
     // Direction parts.
-    Component x{}, y{}, z{};
+    Component x{};
+    Component y{};
+    Component z{};
 };
 
 // One accepted primary hit, including its unbounded transport and capped visibility distance.
 struct RaySample {
     // Ray direction, and the radiance it found.
-    Float3 direction, radiance;
+    Float3 direction;
+    Float3 radiance;
     float distance;  // Hit distance, capped for visibility.
 };
 
 // Explicit emitter estimate shared by the same texel footprints as traced radiance.
 struct EmissionSample {
     // Direction to the emitter, and its radiance over the density.
-    Float3 direction{}, radiance_weight{};
+    Float3 direction{};
+    Float3 radiance_weight{};
     double pdf = 0;      // Full solid-angle density, including emitter selection.
     bool delta = false;  // True when a direction sample cannot reach this light sample.
 };

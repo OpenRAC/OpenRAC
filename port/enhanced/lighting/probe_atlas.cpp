@@ -128,14 +128,14 @@ void pack_planes(
                 --value;
             }
 
-            put(metadata, p * 8 + c * 2, value, 2);
+            put(metadata, p * 8 + std::size_t{c} * 2, value, 2);
         }
 
         // Logical map rows become the same canonical atlas rows for both output layouts.
         for (unsigned y = 0; y < side; ++y) {
             // Colour uses the existing R11G11B10F encoding regardless of the depth layout.
             for (unsigned x = 0; x < side; ++x) {
-                const std::size_t source = p * side * side + y * side + x;
+                const std::size_t source = p * side * side + std::size_t{y} * side + x;
                 const std::size_t target = atlas_texel(p, x, y, side);
                 const Float3& irradiance = v.irradiance[source];
 
@@ -260,22 +260,115 @@ std::vector<std::uint8_t> pack_probe_colour_metadata(const ProbeVolume& volume) 
     return bytes;
 }
 
+namespace {
+// The planes a probe's maps are read from, and whether to expand them.
+struct ProbePlanes {
+    std::span<const std::uint8_t> moments;   // Raw moments, in the Moments layout.
+    std::span<const std::uint8_t> metadata;  // Offsets and validity.
+    std::vector<Float3> colour;              // Decoded colour, when expanding.
+    std::vector<Float2> depth;  // Decoded depth codes, when expanding a compressed layout.
+    bool expand = false;        // True to fill the maps.
+};
+
+// Reads probe `p`'s offset, validity and relocation from the metadata plane.
+void read_probe_metadata(ProbeVolume& v, std::span<const std::uint8_t> metadata, std::size_t p) {
+    // Each axis.
+    for (unsigned c = 0; c < 3; ++c) {
+        v.probes[p].offset[c] = unpack(get(metadata, p * 8 + std::size_t{c} * 2, 2), 10, true);
+    }
+
+    v.probes[p].offset = v.grid.frame.to_world(v.probes[p].offset);
+    const float status = unpack(get(metadata, p * 8 + 6, 2), 10, true);
+
+    // Only the four defined status combinations are accepted.
+    if (status != -1 && status != 0 && status != 1 && status != 2) {
+        throw std::runtime_error("invalid packed probe validity");
+    }
+
+    v.probes[p].valid = status > 0;
+    v.probes[p].relocated = status == -1 || status == 2;
+}
+
+// Returns the moments of texel `local` of probe `p`, read or decoded; throws when out of range.
+Float2 texel_moments(
+    const ProbeVolume& v,
+    const ProbePlanes& planes,
+    std::size_t p,
+    unsigned local,
+    const std::array<float, 4>& ranges
+) {
+    const unsigned side = v.grid.map_resolution + 2;
+    const auto source = atlas_texel(p, local % side, local / side, side);
+    Float2 moments{};
+
+    // Moments are stored directly.
+    if (v.depth_format == ProbeDepthFormat::Moments) {
+        moments =
+            {std::bit_cast<float>(get(planes.moments, source * 8, 4)),
+             std::bit_cast<float>(get(planes.moments, source * 8 + 4, 4))};
+    } else if (planes.expand) {
+        // Read the interior copy so independently encoded block borders cannot open seams.
+        const auto interior = compression::gutter_source(local);
+        const auto at = atlas_texel(p, interior % side, interior / side, side);
+
+        moments = probe_depth_moments(planes.depth[at], ranges);
+    }
+
+    // Moments must be finite and in range.
+    if (!std::isfinite(moments[0]) || !std::isfinite(moments[1]) || moments[0] < 0
+        || moments[0] > v.grid.max_distance
+                            * (v.depth_format == ProbeDepthFormat::Moments ? 1.f : 1.00001f)
+        || moments[1] < 0 || moments[1] > v.grid.max_distance * v.grid.max_distance * 1.001f) {
+        throw std::runtime_error("invalid packed probe moments");
+    }
+
+    return moments;
+}
+
+// Reads probe `p`'s map texels, filling the maps when expanding.
+void read_probe_maps(ProbeVolume& v, const ProbePlanes& planes, std::size_t p) {
+    const auto side = v.grid.map_resolution + 2;
+    std::array<float, 4> ranges{};
+
+    // Compressed depth needs its ranges.
+    if (v.depth_format != ProbeDepthFormat::Moments && planes.expand) {
+        ranges = probe_depth_parameters(v, p);
+    }
+
+    // Each texel, row by row.
+    for (unsigned local = 0; local < side * side; ++local) {
+        const auto moments = texel_moments(v, planes, p, local, ranges);
+
+        // Expanding stores the irradiance.
+        if (planes.expand) {
+            const auto source = atlas_texel(p, local % side, local / side, side);
+            const auto target = p * side * side + local;
+
+            // Each channel.
+            for (unsigned c = 0; c < 3; ++c) {
+                v.irradiance[target][c] = std::pow(planes.colour[source][c], kProbeIrradianceGamma);
+            }
+
+            v.distance_moments[target] = moments;
+        }
+    }
+}
+}  // namespace
+
 void read_probe_planes(ProbeVolume& v, bool expand) {
     const profiling::Zone timing("Read probe planes");
 
-    const auto e = v.gpu_plane(0), m = v.gpu_plane(1), metadata = v.gpu_plane(2);
+    const auto e = v.gpu_plane(0);
+    ProbePlanes planes{v.gpu_plane(1), v.gpu_plane(2), {}, {}, expand};
     const unsigned width = kProbeAtlasTilesX * (v.grid.map_resolution + 2);
     const unsigned height = static_cast<unsigned>(v.atlas_rows()) * (v.grid.map_resolution + 2);
-    std::vector<Float3> colour;
 
     // Runtime uploads keep compressed bytes; only offline sampling needs expanded colour.
     if (expand) {
-        colour = decode_probe_texture(v.colour_format, width, height, e);
+        planes.colour = decode_probe_texture(v.colour_format, width, height, e);
     } else {
         validate_probe_texture(v.colour_format, width, height, e);
     }
-
-    std::vector<Float2> depth;
 
     // Compressed depth is checked.
     if (v.depth_format != ProbeDepthFormat::Moments) {
@@ -283,7 +376,7 @@ void read_probe_planes(ProbeVolume& v, bool expand) {
 
         // And decoded when expanding.
         if (expand) {
-            depth = decode_probe_depth(v);
+            planes.depth = decode_probe_depth(v);
         }
     }
 
@@ -295,75 +388,10 @@ void read_probe_planes(ProbeVolume& v, bool expand) {
         v.distance_moments.resize(v.irradiance.size());
     }
 
-    const auto side = v.grid.map_resolution + 2;
-
-    // Read each probe's offset.
+    // Read each probe's offset and maps.
     for (std::size_t p = 0; p < v.probes.size(); ++p) {
-        // Each axis.
-        for (unsigned c = 0; c < 3; ++c) {
-            v.probes[p].offset[c] = unpack(get(metadata, p * 8 + c * 2, 2), 10, true);
-        }
-
-        v.probes[p].offset = v.grid.frame.to_world(v.probes[p].offset);
-        const float status = unpack(get(metadata, p * 8 + 6, 2), 10, true);
-
-        // Only the four defined status combinations are accepted.
-        if (status != -1 && status != 0 && status != 1 && status != 2) {
-            throw std::runtime_error("invalid packed probe validity");
-        }
-
-        v.probes[p].valid = status > 0;
-        v.probes[p].relocated = status == -1 || status == 2;
-        std::array<float, 4> ranges{};
-
-        // Compressed depth needs its ranges.
-        if (v.depth_format != ProbeDepthFormat::Moments && expand) {
-            ranges = probe_depth_parameters(v, p);
-        }
-
-        // Each row.
-        for (unsigned y = 0; y < side; ++y) {
-            // Each texel.
-            for (unsigned x = 0; x < side; ++x) {
-                const auto source = atlas_texel(p, x, y, side);
-                const auto target = p * side * side + y * side + x;
-                Float2 moments{};
-
-                // Moments are stored directly.
-                if (v.depth_format == ProbeDepthFormat::Moments) {
-                    moments =
-                        {std::bit_cast<float>(get(m, source * 8, 4)),
-                         std::bit_cast<float>(get(m, source * 8 + 4, 4))};
-                } else if (expand) {
-                    // Read the interior copy so independently encoded block borders cannot open seams.
-                    const auto local = compression::gutter_source(y * side + x);
-                    const auto at = atlas_texel(p, local % side, local / side, side);
-
-                    moments = probe_depth_moments(depth[at], ranges);
-                }
-
-                // Moments must be finite and in range.
-                if (!std::isfinite(moments[0]) || !std::isfinite(moments[1]) || moments[0] < 0
-                    || moments[0]
-                           > v.grid.max_distance
-                                 * (v.depth_format == ProbeDepthFormat::Moments ? 1.f : 1.00001f)
-                    || moments[1] < 0
-                    || moments[1] > v.grid.max_distance * v.grid.max_distance * 1.001f) {
-                    throw std::runtime_error("invalid packed probe moments");
-                }
-
-                // Expanding stores the irradiance.
-                if (expand) {
-                    // Each channel.
-                    for (unsigned c = 0; c < 3; ++c) {
-                        v.irradiance[target][c] =
-                            std::pow(colour[source][c], kProbeIrradianceGamma);
-                    }
-
-                    v.distance_moments[target] = moments;
-                }
-            }
-        }
+        read_probe_metadata(v, planes.metadata, p);
+        read_probe_maps(v, planes, p);
     }
 }
 }  // namespace openrac::lighting

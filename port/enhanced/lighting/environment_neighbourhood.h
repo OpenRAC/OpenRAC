@@ -54,7 +54,8 @@ public:
 private:
     std::span<const EnvironmentFloor> m_floors;  // The floors; owned by the caller.
     // Search radius and overlap.
-    float m_radius, m_overlap;
+    float m_radius;
+    float m_overlap;
     // Distances found from each origin searched.
     std::map<unsigned, std::vector<float>> m_distances;
     // Shortcut visibility from each origin searched.

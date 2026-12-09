@@ -24,15 +24,20 @@ struct ProbeDensitySettings {
 // A point the reduced grid must still light the same.
 struct ProbeDensityReceiver {
     // Point and its normal.
-    Float3 position{}, normal{};
+    Float3 position{};
+    Float3 normal{};
 };
 
 // What the density reduction did.
 struct ProbeDensityReport {
     // Probes before and after, receivers, and comparisons made.
-    std::size_t original_probes = 0, final_probes = 0, receivers = 0, comparisons = 0;
+    std::size_t original_probes = 0;
+    std::size_t final_probes = 0;
+    std::size_t receivers = 0;
+    std::size_t comparisons = 0;
     // Axes halved, and axes kept.
-    unsigned accepted_axes = 0, rejected_axes = 0;
+    unsigned accepted_axes = 0;
+    unsigned rejected_axes = 0;
     float maximum_error = 0;  // Largest change found.
 };
 

@@ -26,7 +26,10 @@ public:
     std::array<ProbeRegionSlot, kDenseProbeSlots> slots{};
     // Full-weight distance, fade-out distance, fade time in seconds, and the distance a new region
     // must win by.
-    float full_distance = 32, fade_distance = 96, fade_seconds = 0.5f, hysteresis = 8;
+    float full_distance = 32;
+    float fade_distance = 96;
+    float fade_seconds = 0.5f;
+    float hysteresis = 8;
     // Picks the regions nearest `camera` for the slots and fades them over `seconds`; regions
     // outside `world_to_clip`, when given, lose their place.
     void update(

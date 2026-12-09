@@ -12,10 +12,14 @@ namespace openrac::lighting::bake_detail {
 // Supported visible floor paired with its capture height, enclosure and completed-GI signature.
 struct EnvironmentFloor {
     // Floor point, capture point, and its completed GI light.
-    Float3 position{}, capture{}, light{};
+    Float3 position{};
+    Float3 capture{};
+    Float3 light{};
     ProbeFrame frame;  // Orientation of its boxes.
     // Source floor sample, lighting room, and sky band: 0 enclosed, 1 open.
-    unsigned source = 0, room = ~0u, sky_band = 0;
+    unsigned source = 0;
+    unsigned room = ~0u;
+    unsigned sky_band = 0;
     std::optional<std::vector<unsigned>>
         lighting_labels{};          // Authored mood identity, separate from floor fragments.
     float clearance = 0;            // Distance to the nearest wall.

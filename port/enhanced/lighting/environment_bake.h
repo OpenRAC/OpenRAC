@@ -55,9 +55,13 @@ void append_swimming_surfaces(
 // One lighting space of the placement, for the viewer's diagnostics.
 struct EnvironmentSpaceDiagnostic {
     // Floor cells in the space, its authored region, and its sky band.
-    unsigned cells = 0, authored_region = 0, sky_band = 0;
+    unsigned cells = 0;
+    unsigned authored_region = 0;
+    unsigned sky_band = 0;
     // Bounds and mean light.
-    Float3 minimum{}, maximum{}, light{};
+    Float3 minimum{};
+    Float3 maximum{};
+    Float3 light{};
     std::vector<unsigned> neighbours;     // Indices of neighbouring spaces.
     bool underwater = false;              // True below the waterline.
     std::optional<float> water_height{};  // Water surface height, when the space has one.
@@ -66,16 +70,20 @@ struct EnvironmentSpaceDiagnostic {
 // Two captures merged into one, for the placement report.
 struct EnvironmentProbeMerge {
     // The two merged positions and the one that replaced them.
-    Float3 a{}, b{}, replacement{};
+    Float3 a{};
+    Float3 b{};
+    Float3 replacement{};
     // Shared coverage, and the fraction of receivers lost.
-    float overlap = 0, loss_fraction = 0;
+    float overlap = 0;
+    float loss_fraction = 0;
     unsigned trials = 0;  // Positions tried for the replacement.
 };
 
 // A capture moved during placement.
 struct EnvironmentCaptureMove {
     // Old and new positions.
-    Float3 from{}, to{};
+    Float3 from{};
+    Float3 to{};
 };
 
 // What the environment placement did and why, for the viewer and the bake log.
@@ -88,11 +96,14 @@ struct EnvironmentPlacementReport {
     // One surface point of the coverage audit.
     struct SurfaceSample {
         // Point and its normal.
-        Float3 position{}, normal{};
+        Float3 position{};
+        Float3 normal{};
         // Area it stands for, and the share covered.
-        float area = 0, coverage = 0;
+        float area = 0;
+        float coverage = 0;
         // Owning region, and how many regions cover it.
-        unsigned owner = ~0u, overlaps = 0;
+        unsigned owner = ~0u;
+        unsigned overlaps = 0;
         unsigned capture_overlaps = 0;  // Captures whose boxes hold it.
     };
 
@@ -102,14 +113,20 @@ struct EnvironmentPlacementReport {
         std::vector<unsigned> parents;       // Parent region of each added region.
         // Area that needs reflections, and how much of it is covered, weakly covered and not
         // covered.
-        double relevant_area = 0, covered_area = 0, weak_area = 0, uncovered_area = 0;
+        double relevant_area = 0;
+        double covered_area = 0;
+        double weak_area = 0;
+        double uncovered_area = 0;
         double overlap_area = 0;  // Area covered by more than one region.
         // Covered and overlap area before refinement.
-        double initial_covered_area = 0, initial_overlap_area = 0;
+        double initial_covered_area = 0;
+        double initial_overlap_area = 0;
         // Weighted overlap count, now and before.
-        double weighted_overlaps = 0, initial_weighted_overlaps = 0;
+        double weighted_overlaps = 0;
+        double initial_weighted_overlaps = 0;
         // Distinct overlap count, now and before.
-        double distinct_overlaps = 0, initial_distinct_overlaps = 0;
+        double distinct_overlaps = 0;
+        double initial_distinct_overlaps = 0;
         unsigned added_regions = 0;   // Regions the refinement added.
         bool budget_limited = false;  // True when the region budget stopped the refinement.
     } surface_coverage;
@@ -126,35 +143,50 @@ struct EnvironmentPlacementReport {
     std::vector<float> floor_locality_radii;  // Locality radius of each floor.
     std::vector<bool> floor_roofs;            // True for each floor under a roof.
     // Floors given, floors the player can reach, and floors rejected.
-    unsigned input_floors = 0, playable_floors = 0, rejected_floors = 0;
+    unsigned input_floors = 0;
+    unsigned playable_floors = 0;
+    unsigned rejected_floors = 0;
     // Floors without support, lighting spaces, and samples used to validate.
-    unsigned unsupported_floors = 0, lighting_spaces = 0, validation_samples = 0;
+    unsigned unsupported_floors = 0;
+    unsigned lighting_spaces = 0;
+    unsigned validation_samples = 0;
     unsigned receiver_only_floors =
         0;  // Supported floors with insufficient clearance for a capture.
     // Conflicting owners, and captures before and after pruning.
-    unsigned ownership_conflicts = 0, unpruned_probes = 0, pruned_probes = 0;
+    unsigned ownership_conflicts = 0;
+    unsigned unpruned_probes = 0;
+    unsigned pruned_probes = 0;
 
     // A capture that broke a placement limit.
     struct PlacementConflict {
         // Capture position and its source floor's position.
-        Float3 position, origin;
+        Float3 position;
+        Float3 origin;
         // Capture, and the floors that own and receive it.
-        unsigned capture, source_floor, receiver_floor;
+        unsigned capture;
+        unsigned source_floor;
+        unsigned receiver_floor;
         // Distance found and the limit.
-        float distance, limit;
+        float distance;
+        float limit;
         bool ownership;  // True for an ownership conflict, false for distance.
     };
 
     std::vector<PlacementConflict> placement_conflicts;  // Every placement conflict.
     unsigned locality_conflicts = 0;                     // Receivers out of their capture's reach.
     // Spaces before merging, and fragments and graph gaps merged.
-    unsigned spaces_before_merge = 0, merged_fragments = 0, merged_graph_gaps = 0;
+    unsigned spaces_before_merge = 0;
+    unsigned merged_fragments = 0;
+    unsigned merged_graph_gaps = 0;
     // Floor components merged and floor edges bridged.
-    unsigned merged_floor_components = 0, bridged_floor_edges = 0;
+    unsigned merged_floor_components = 0;
+    unsigned bridged_floor_edges = 0;
     // Lowest coverage of any receiver, and the share of receivers covered.
-    float minimum_coverage = 1, covered_fraction = 1;
+    float minimum_coverage = 1;
+    float covered_fraction = 1;
     // Capture pairs tried for merging, and positions tried.
-    unsigned merge_pair_attempts = 0, merge_position_trials = 0;
+    unsigned merge_pair_attempts = 0;
+    unsigned merge_position_trials = 0;
     std::vector<EnvironmentProbeMerge> probe_merges;  // Every merge done.
     std::vector<Float3> capture_positions;            // Final capture positions.
     std::vector<EnvironmentProbe>
@@ -169,10 +201,12 @@ struct EnvironmentPlacementReport {
     std::vector<Float3> tolerated_misses;       // Positions of the allowed misses.
     std::vector<unsigned> owners;               // Owning space of each capture.
     // Bounds are indexed by influence region; positions/owners by photograph.
-    std::vector<unsigned> influence_captures, influence_owners;
+    std::vector<unsigned> influence_captures;
+    std::vector<unsigned> influence_owners;
     std::vector<EnvironmentProbe> capture_projections;  // One parallax proxy per influence region.
     // Receivers left uncovered, and floors without support.
-    std::vector<Float3> uncovered, unsupported;
+    std::vector<Float3> uncovered;
+    std::vector<Float3> unsupported;
     std::vector<unsigned> uncovered_owners;          // Owning space of each uncovered receiver.
     std::vector<EnvironmentSpaceDiagnostic> spaces;  // Every lighting space.
     std::uint64_t coverage_hash = 0;                 // Hash of the coverage, for comparing runs.

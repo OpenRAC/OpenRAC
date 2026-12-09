@@ -112,7 +112,7 @@ void validate_probe_depth(const ProbeVolume& volume) {
     // Native UNORM codes are finite; legacy block-compressed fields still need a codec scan.
     if (volume.depth_format == ProbeDepthFormat::Astc4x4) {
         // Check both depth planes.
-        for (unsigned plane : {1u, 3u}) {
+        for (const unsigned plane : {1u, 3u}) {
             validate_probe_texture(
                 ProbeTextureFormat::Astc4x4,
                 kProbeAtlasTilesX * side,
@@ -127,7 +127,7 @@ void validate_probe_depth(const ProbeVolume& volume) {
         const auto values = probe_depth_parameters(volume, p);
 
         // Each value.
-        for (float value : values) {
+        for (const float value : values) {
             // Ranges participate in squares, so nonfinite values cannot be tolerated.
             if (!std::isfinite(value) || value < 0 || value > volume.grid.max_distance) {
                 throw std::runtime_error("invalid probe depth range");
@@ -142,35 +142,41 @@ void validate_probe_depth(const ProbeVolume& volume) {
     }
 }
 
-std::vector<Float2> decode_probe_depth(const ProbeVolume& volume) {
-    // Native UNORM decodes without a block codec or an expanded RGBA scratch image.
-    if (volume.depth_format == ProbeDepthFormat::Rg8
-        || volume.depth_format == ProbeDepthFormat::Rg16) {
-        const auto bytes = volume.gpu_plane(1);
-        // Native UNORM components are little-endian in both desktop and Android bake files.
-        const unsigned component_bytes = volume.depth_format == ProbeDepthFormat::Rg16 ? 2 : 1;
-        constexpr unsigned kChannels = 2;
-        const float maximum = component_bytes == 2 ? 65'535.f : 255.f;
-        std::vector<Float2> result(bytes.size() / (kChannels * component_bytes));
+namespace {
+// Decodes the native UNORM depth plane, without a block codec or an expanded RGBA scratch image.
+std::vector<Float2> decode_unorm_depth(const ProbeVolume& volume) {
+    const auto bytes = volume.gpu_plane(1);
+    // Native UNORM components are little-endian in both desktop and Android bake files.
+    const unsigned component_bytes = volume.depth_format == ProbeDepthFormat::Rg16 ? 2 : 1;
+    constexpr unsigned kChannels = 2;
+    const float maximum = component_bytes == 2 ? 65'535.f : 255.f;
+    std::vector<Float2> result(bytes.size() / (std::size_t{kChannels} * component_bytes));
 
-        // Decode each texel.
-        for (std::size_t pixel = 0; pixel < result.size(); ++pixel) {
-            // Each channel.
-            for (unsigned channel = 0; channel < kChannels; ++channel) {
-                std::uint32_t code = 0;
-                const std::size_t at = (pixel * kChannels + channel) * component_bytes;
+    // Decode each channel of each texel.
+    for (std::size_t value = 0; value < result.size() * kChannels; ++value) {
+        std::uint32_t code = 0;
+        const std::size_t at = value * component_bytes;
 
-                // Low byte first.
-                for (unsigned byte = 0; byte < component_bytes; ++byte) {
-                    code |= std::uint32_t(bytes[at + byte]) << (byte * 8);
-                }
-
-                result[pixel][channel] =
-                    uncurve_depth(static_cast<float>(code) / maximum, channel, volume.depth_format);
-            }
+        // Low byte first.
+        for (unsigned byte = 0; byte < component_bytes; ++byte) {
+            code |= std::uint32_t(bytes[at + byte]) << (byte * 8);
         }
 
-        return result;
+        const auto channel = static_cast<unsigned>(value % kChannels);
+
+        result[value / kChannels][channel] =
+            uncurve_depth(static_cast<float>(code) / maximum, channel, volume.depth_format);
+    }
+
+    return result;
+}
+}  // namespace
+
+std::vector<Float2> decode_probe_depth(const ProbeVolume& volume) {
+    // Native UNORM decodes without a block codec.
+    if (volume.depth_format == ProbeDepthFormat::Rg8
+        || volume.depth_format == ProbeDepthFormat::Rg16) {
+        return decode_unorm_depth(volume);
     }
 
     constexpr unsigned kSide = 8;
@@ -195,7 +201,8 @@ std::vector<Float2> decode_probe_depth(const ProbeVolume& volume) {
 std::vector<Float2> decode_probe_depth_moment_atlas(const ProbeVolume& volume) {
     const auto codes = decode_probe_depth(volume);
     std::vector<Float2> result(codes.size());
-    constexpr unsigned kTileSide = 8, kTilePixels = kTileSide * kTileSide;
+    constexpr unsigned kTileSide = 8;
+    constexpr unsigned kTilePixels = kTileSide * kTileSide;
 
     // Expand each probe.
     for (std::size_t probe = 0; probe < volume.atlas_capacity(); ++probe) {
