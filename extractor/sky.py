@@ -35,8 +35,8 @@ def sky(data: bytes, fmt: games.Format = games.RAC1) -> Sky:
 
     Up Your Arsenal and Deadlocked keep a shell's cluster count and flags as two s16 (then the
     shell's rotation and angular velocity, not read), the first two games as two s32 (Wrench's
-    UyaDlSkyShellHeader and RacGcSkyShellHeader); Deadlocked's sky textures are swizzled
-    (level.unswizzle, the other way round from its level textures, as Wrench reads them).
+    UyaDlSkyShellHeader and RacGcSkyShellHeader); Deadlocked's sky textures are swizzled the
+    same way as its level textures (level.unswizzle, inverse=False).
     """
     shell_count, = unpack("<h", data, 6)
     texture_count, = unpack("<h", data, 0xc)
@@ -49,7 +49,7 @@ def sky(data: bytes, fmt: games.Format = games.RAC1) -> Sky:
         indices = span(data, texture_data + pixels, width * height)
         if fmt.swizzled_textures:
             from level import unswizzle  # here: level imports this module's neighbours
-            indices = unswizzle(indices, width, inverse=True)
+            indices = unswizzle(indices, width)
         textures.append(Texture(width, height, indices, span(data, texture_data + palette, 1024)))
     result = Sky(tuple(span(data, 0, 3)), textures, [])
     for shell_id in range(shell_count):

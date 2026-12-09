@@ -263,7 +263,7 @@ def unswizzle(pixels: bytes, width: int, inverse: bool = False) -> bytes:
     out in its memory: each 32-byte run of a pair of rows holds blocks of four columns by four
     rows, every other run turned by one byte. The mapping is Wrench's map_pixel_index_rac4
     (src/core/texture.cpp, GPL-3.0-or-later), written out again: stored byte i is pixel (x, y).
-    INVERSE: pixel i is stored byte (x, y), the way Wrench reads Deadlocked's sky textures."""
+    INVERSE: pixel i is stored byte (x, y), the inverse permutation used to swizzle rows."""
     out = bytearray(len(pixels))
     for i, value in enumerate(pixels):
         pair = i // (width * 2)
