@@ -4,6 +4,12 @@
 
 Newest first. A mod built for a minor loads on every port with that minor or a newer one.
 
+## 1.43
+
+The game's texts from a mod, by their id or their line, wherever the game shows them (text_table, openrac_text, OPENRAC_TEXT_ID, OPENRAC_TEXT_LINE).
+
+Members: `text_table`.
+
 ## 1.42
 
 What mods offer each other: a mod's services, tables of its own found by name and version (service_provide, service_find, openrac_service), and a call once every mod has loaded (on_mods_loaded).

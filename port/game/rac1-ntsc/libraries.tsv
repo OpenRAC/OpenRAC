@@ -166,6 +166,9 @@ snd_get_doppler_pitch_mod	989snd	snd_GetDopplerPitchMod	host	PAL func_0012F2E0
 FUN_0012d8f8	boot	ParseBin	wrap	copies a level's program in: from then on, level code addresses mean that level's functions; PAL func_0012DA38
 FUN_001e9ab8	draw	transition_draw_sky	wrap	on a level, the sky routine the level's copy of the frame draw calls (its own); the executable's runs the title's stars, which reseeded rand() and wrote 256 stars to address 0 (rac1/host/sky.c); PAL func_001E9E70	void (void)
 FUN_001f4280	draw	SetupGifPaging	wrap	sets the four draw flags at 0x18A3D0 retail has on before its first frame (nothing in the game's code stores them by name); PAL func_001F4630
+FUN_001f4be0	draw	draw_subtitles	wrap	the travel scenes' subtitle showing: a mods' text of its line (openrac_api.text_table) is drawn in its place (rac1/host/texts.c); PAL func_001F4F90	void (void)
+FUN_001fdd58	text	link_localized_display_text	wrap	opens the help window, measured to its text: the entry shown points at a mods' text of its id first (openrac_api.text_table, rac1/host/texts.c); PAL func_001FE588	void (void)
+FUN_001fde90	text	update_help_state	wrap	the help window, its text printed each frame: the entry shown points at a mods' text of its id first (openrac_api.text_table, rac1/host/texts.c); PAL func_001FE6C0	void (void)
 FUN_002335d0	draw	VU1_initChain	wrap	the real list initialization, then producer-owned recorder construction at its new cursor (rac1/host/frame_list_owner.c); PAL func_002348E8	void (void)
 FUN_00233630	draw	VU1_swapChain	wrap	the real buffer swap, then producer-owned recorder construction at its new cursor (rac1/host/frame_list_owner.c); PAL func_00234948	void (void)
 FUN_00209168	memcard	CheckBootMemoryCard	wrap	skip the startup memory card notice with OPENRAC_DIRECT (rac1/host/boot.c); PAL func_00209BB8

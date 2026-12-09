@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "check.h"
+#include "mod_api/internal.h"
 #include "mod_play.h"
 #include "mods.h"
 #include "openrac/game_host.h"
@@ -87,6 +88,85 @@ int main() {
         && std::strcmp(reinterpret_cast<const char*>(G(restored)), "Buy Gold Bolt for 500 bolts")
                == 0
     );
+    // The mods' texts (text_table, 1.43): a table is checked whole before it replaces the mod's,
+    // the table set first wins, and a text is put in game memory at its first use.
+    {
+        using mods::detail::api_text_table;
+        mods::Host host;
+        host.game = "rac2";
+        mods::detail::g_host = &host;
+        const openrac_text one[] = {{OPENRAC_TEXT_ID, 1u, "a"}};
+        CHECK(api_text_table(first, one, 1) == OPENRAC_E_UNKNOWN);
+        host.game = "rac1";
+        const openrac_text texts[] = {
+            {OPENRAC_TEXT_ID, 0x523Eu, "Koup\x94 zlat\x90 \x9Arou\x81\x65k"},
+            {OPENRAC_TEXT_LINE, 0x811C9DC5u, "Prvn\x94 \x9F\xE1\x64\x65k"},
+        };
+        CHECK(api_text_table(first, texts, 2) == OPENRAC_OK);
+        CHECK(mods::text(OPENRAC_TEXT_ID, 0x523Eu) != 0);
+        CHECK(
+            std::strcmp(
+                reinterpret_cast<const char*>(G(mods::text(OPENRAC_TEXT_ID, 0x523Eu))),
+                texts[0].text
+            )
+            == 0
+        );
+        CHECK(mods::text(OPENRAC_TEXT_ID, 0x523Eu) == mods::text(OPENRAC_TEXT_ID, 0x523Eu));
+        CHECK(mods::text(OPENRAC_TEXT_LINE, 0x811C9DC5u) != 0);
+        CHECK(mods::text(OPENRAC_TEXT_ID, 0x811C9DC5u) == 0);
+        CHECK(mods::text(OPENRAC_TEXT_ID, 0x1234u) == 0);
+
+        // The second mod's text of the same id is hidden by the first's, its own is shown.
+        const openrac_text other[] = {
+            {OPENRAC_TEXT_ID, 0x523Eu, "other"},
+            {OPENRAC_TEXT_ID, 0x526Eu, "own"},
+        };
+        CHECK(api_text_table(second, other, 2) == OPENRAC_OK);
+        CHECK(
+            std::strcmp(
+                reinterpret_cast<const char*>(G(mods::text(OPENRAC_TEXT_ID, 0x523Eu))),
+                texts[0].text
+            )
+            == 0
+        );
+        CHECK(
+            std::strcmp(
+                reinterpret_cast<const char*>(G(mods::text(OPENRAC_TEXT_ID, 0x526Eu))), "own"
+            )
+            == 0
+        );
+
+        // Refusals change nothing: an unknown kind, a null text, one too long, a bad count.
+        const std::string long_text(1024, 'x');
+        const openrac_text bad_kind[] = {{OPENRAC_TEXT_ID, 1u, "a"}, {7u, 2u, "b"}};
+        const openrac_text bad_text[] = {{OPENRAC_TEXT_ID, 1u, nullptr}};
+        const openrac_text too_long[] = {{OPENRAC_TEXT_ID, 1u, long_text.c_str()}};
+        CHECK(api_text_table(first, bad_kind, 2) == OPENRAC_E_UNKNOWN);
+        CHECK(api_text_table(first, bad_text, 1) == OPENRAC_E_UNKNOWN);
+        CHECK(api_text_table(first, too_long, 1) == OPENRAC_E_UNKNOWN);
+        CHECK(api_text_table(first, nullptr, 1) == OPENRAC_E_UNKNOWN);
+        CHECK(api_text_table(first, texts, -1) == OPENRAC_E_UNKNOWN);
+        CHECK(api_text_table(nullptr, texts, 2) == OPENRAC_E_UNKNOWN);
+        CHECK(mods::text(OPENRAC_TEXT_ID, 1u) == 0 && mods::text(OPENRAC_TEXT_ID, 0x523Eu) != 0);
+
+        // An empty table clears the mod's, and an unloaded mod's goes: the other's shows through.
+        CHECK(api_text_table(first, nullptr, 0) == OPENRAC_OK);
+        CHECK(
+            std::strcmp(
+                reinterpret_cast<const char*>(G(mods::text(OPENRAC_TEXT_ID, 0x523Eu))), "other"
+            )
+            == 0
+        );
+        mods::detail::drop_texts(second);
+        CHECK(
+            mods::text(OPENRAC_TEXT_ID, 0x523Eu) == 0 && mods::text(OPENRAC_TEXT_ID, 0x526Eu) == 0
+        );
+
+        // The line key is the FNV-1a the C++ layer and the game's host compute.
+        const gaddr line = GSTR("Hello");
+        CHECK(openrac_game_text_hash(line) == 0xF55C314Bu);
+        mods::detail::g_host = nullptr;
+    }
     CHECK(api.sprite_tint(first, 0x20647Fu) == UINT32_MAX);
     CHECK(mods::sprite_tint() == 0x20647Fu);
     CHECK(api.sprite_tint(first, UINT32_MAX) == 0x20647Fu);

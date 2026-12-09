@@ -817,4 +817,9 @@ int api_service_find(
     openrac_mod* mod, const char* name, std::uint32_t min_version, openrac_service* out
 );
 
+// The mods' texts (interface 1.43, visuals.cpp): forgets the table of `mod` (nullptr: every mod's).
+void drop_texts(const openrac_mod* mod);
+
+int api_text_table(openrac_mod* mod, const openrac_text* texts, int count);
+
 }  // namespace openrac::mods::detail

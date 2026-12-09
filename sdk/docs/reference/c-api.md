@@ -28,7 +28,7 @@ checks api->api_minor before it uses anything newer than the minor it was built 
 | Name | Value | |
 |---|---|---|
 | `OPENRAC_MOD_API_MAJOR` | `1` | The interface's major version. Changes when anything in the table changes or goes. |
-| `OPENRAC_MOD_API_MINOR` | `42` | The interface's minor version, which this header describes. It grows when something is added to the interface. What each minor added: docs/reference/changelog.md (made from sdk/changes/). |
+| `OPENRAC_MOD_API_MINOR` | `43` | The interface's minor version, which this header describes. It grows when something is added to the interface. What each minor added: docs/reference/changelog.md (made from sdk/changes/). |
 | `OPENRAC_LINE_LEVEL` | `0x1u` | What collision_line tests (openrac_api.collision_line): the level's walls and ground, the mobys (their collision meshes, and creatures' shapes on their joints), or both. Since 1.17. |
 | `OPENRAC_LINE_MOBYS` | `0x2u` |  |
 | `OPENRAC_ATTACH_HELD` | `0x1u` | prop_attach's flags: `joint` is one of the hero's attach points (openrac_held_piece.joint), not a joint of his skeleton. Since 1.18. |
@@ -205,6 +205,8 @@ checks api->api_minor before it uses anything newer than the minor it was built 
 | `OPENRAC_MODEL_MENU` | `0x2u` |  |
 | `OPENRAC_AIR_FOG` | `0x1u` | the fog: fog_colour, fog_near, fog_far, fog_thickness |
 | `OPENRAC_AIR_BACKGROUND` | `0x2u` | the colour behind the world, where no sky covers |
+| `OPENRAC_TEXT_ID` | `0u` | A text id of the game's (Ratchet & Clank: msg_string's, the help messages'). |
+| `OPENRAC_TEXT_LINE` | `1u` | A line the game has no id for (Ratchet & Clank: the subtitles of the travel scenes), by its text in the disc's first language: the 32-bit FNV-1a of its bytes, without the 0 that ends it (offset basis 2166136261, prime 16777619). |
 | `OPENRAC_JOINT_OFFSETS_MAX` | `128` | The most joints one hero_set_joints call turns. Since 1.12. |
 | `OPENRAC_SOUNDS_MAX` | `64` | The most sounds a mod loads (openrac_api.sound_load), and the most voices the mods play at once (openrac_api.sound_play). Since 1.12. |
 | `OPENRAC_SOUND_VOICES_MAX` | `16` |  |
@@ -996,6 +998,16 @@ A texture with sharper cells (openrac_api.sharp_cells). Since 1.36.
 | `const openrac_sharp_cell* cells` | Its cells. |
 | `int32_t count` | How many: 1 to 4096. |
 
+## `openrac_text`
+
+One text of a mod's table (openrac_api.text_table). Since 1.43.
+
+| Member | |
+|---|---|
+| `uint32_t kind` | OPENRAC_TEXT_ID or OPENRAC_TEXT_LINE. |
+| `uint32_t key` | The id, or the line's hash. |
+| `const char* text` | What the game shows instead, in its own bytes, ending with a 0. |
+
 ## `openrac_camera`
 
 A camera (openrac_api.camera_view and camera_set), in the game's units and axes (z up): the
@@ -1546,3 +1558,4 @@ which thread, is the provider's to say. Since 1.42.
 | `int (*on_mods_loaded)(openrac_mod* mod, openrac_frame_fn fn, void* user)` | Calls fn(user) once, after the last mod's openrac_mod_load has returned and before the game's first tick, in load order. During a load only the mods loaded before it are there (mod_count, mod_entry, service_find); here every mod that loaded is, so this is the place to look for another mod and ask for its services. Nothing is taken here: hooks, callbacks and services are refused with OPENRAC_E_TOO_LATE, so a mod takes in its load what it may use and decides here whether to use it. Only during openrac_mod_load. Returns OPENRAC_OK, or OPENRAC_E_TOO_LATE after load or for no fn. Since 1.42. |
 | `int (*service_provide)( openrac_mod* mod, const char* name, uint32_t version, const void* table, uint32_t size )` | Offers other mods a service (openrac_service): `table`, `size` bytes, under `name`. The mod keeps the table unchanged where it is until it unloads, at the program's end (static storage). `name` is the mod's own id, a slash and one or more of a-z 0-9 - _ . / ("rumble/effects"), at most OPENRAC_SERVICE_NAME_MAX characters. `version` (1 up) grows when the table grows at its end; a change that breaks its callers takes a new name. Only during openrac_mod_load, and a mod whose load fails takes its services with it. Returns OPENRAC_OK, OPENRAC_E_TAKEN when the mod offers that name already (the first stays), OPENRAC_E_TOO_LATE after load, or OPENRAC_E_UNKNOWN for a name of another form, a null table, or a size or version of 0. Since 1.42. |
 | `int (*service_find)( openrac_mod* mod, const char* name, uint32_t min_version, openrac_service* out )` | Finds the service `name` of `min_version` or above into `out`, whose `size` the caller sets. During a load only the services of the mods loaded before it are there: ask in on_mods_loaded or later, and keep the answer, which stays valid until the program ends. Returns OPENRAC_OK, OPENRAC_E_SIGNATURE for a service older than min_version (`out` gets its version and provider, its table null), or OPENRAC_E_UNKNOWN for no such service, no name or a bad `out`. Since 1.42. |
+| `int (*text_table)(openrac_mod* mod, const openrac_text* texts, int count)` | The game's texts as the mod gives them (openrac_text): replaces the mod's table with `texts` (count 0 clears it; the port copies them). Each text is in the game's own bytes, as the game's text has them, at most 1,023 bytes. Wherever the game shows a text the table has, by its id or by its original line, it shows the mod's, copied into game memory at its first showing (the game's own when the port's string region is nearly full); a text of two mods' tables is the one of the mod that set its table first. Ratchet & Clank only for now: its msg_string, help window and travel scenes' subtitles. Any time. Returns OPENRAC_OK, or OPENRAC_E_UNKNOWN for no mod, another game, a count below 0, a null array with a count, a null or too long text or an unknown kind (nothing changes then). Since 1.43. |

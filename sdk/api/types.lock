@@ -387,6 +387,10 @@ openrac_stand_in	yaw	12	float
 openrac_stand_in	state	16	int32_t
 openrac_stand_in	health	20	int32_t
 openrac_stand_in	flags	24	uint32_t
+openrac_text	(size)	16	-
+openrac_text	kind	0	uint32_t
+openrac_text	key	4	uint32_t
+openrac_text	text	8	const char *
 openrac_ui_content	(size)	48	-
 openrac_ui_content	size	0	uint32_t
 openrac_ui_content	title	8	const char *
