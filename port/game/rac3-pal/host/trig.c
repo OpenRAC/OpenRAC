@@ -6,8 +6,8 @@
  * At start-up the game sends VU0 a program (the VIF0 chain at 0x0010F1A0, its MPG at 0x0010F1AC: 96
  * instruction pairs at 0xC80, sent by func_003983C8 through KickVif0Chain), and hand-written
  * routines start it with vcallms: entry 0xC80 turns Euler angles into rotation rows, 0xDA0 and 0xDB0
- * are the cosine and the sine, 0xE98 turns a quaternion into rotation rows (0xF10, an arc cosine,
- * has only callers the port does not run). The port has no VU0: what each entry computes is a
+ * are the cosine and the sine, 0xE98 turns a quaternion into rotation rows, and 0xF10 is an arc sine
+ * (the outline about two circles, func_003D1F20, takes 1.57 less it). The port has no VU0: what each entry computes is a
  * function here with its arguments and results (trig.h), and every routine that started one is
  * host C that calls it (libraries.tsv, mp/libraries.tsv and mp/maps.py bind every copy: the boot
  * program's, frontbin's, the levels', the multiplayer executable's and its maps'), so no VU0
@@ -261,6 +261,173 @@ static void ring_routine(
     GREF(int32_t, count_out) = steps + 1;
 }
 
+/* The program's entry 0xF10 (14 pairs): sqrt(1 - |x|) times the polynomial 1.5707288 - 0.2121144 |x|
+ * + 0.0742610 x^2 - 0.0187293 |x|^3, taken from 1.57 (0x3FC8F5C3), with x's sign. That is an arc
+ * sine, with 1.57 for pi/2. Its LOI immediates: 0x3FC90DA4, 0xBE593484, 0x3D981627, 0xBC996E30;
+ * VU0's SQRT takes the root of the value's magnitude. */
+static float arc_sine(float x) {
+    const float ax = fabsf(x);
+    const float root = sqrtf(fabsf(1.0f - ax));
+    const float x2 = x * x;
+    const float cube = ax * -0x1.32dc6p-6f;
+    const float p = (0x1.921b48p+0f + ax * -0x1.b26908p-3f) + x2 * 0x1.302c4ep-4f;
+    const float poly = p + x2 * cube;
+    return x < 0.0f ? -0x1.91eb86p+0f + poly * root : 0x1.91eb86p+0f - poly * root;
+}
+
+/* func_003D2160: the rows of the turn by `angle` about `a`, as the routine sums them. Where a turn
+ * has a (1 - cos), the routine has 1 - a cos (its accumulator starts at vf0 + vf0.w, one in every
+ * lane, not at a): the rows carry an extra (1 - a cos)(a . v) for a vector v, which is nothing for
+ * the points it turns, all at right angles to the axis. */
+static void arc_rows(float rows[3][3], const float a[3], float angle) {
+    const float c = rac3_cos(angle), s = rac3_sin(angle);
+    const float as[3] = {a[0] * s, a[1] * s, a[2] * s};
+    const float f[3] = {1.0f - a[0] * c, 1.0f - a[1] * c, 1.0f - a[2] * c};
+    /* cos on the diagonal and the sine's cross terms off it; each then gains f[j] a[i]. */
+    const float turn[3][3] = {
+        {c, 0.0f - as[2], as[1]},
+        {as[2], c, 0.0f - as[0]},
+        {0.0f - as[1], as[0], c},
+    };
+    for (int i = 0; i < 3; ++i) {
+        for (int j = 0; j < 3; ++j) {
+            rows[i][j] = turn[i][j] + f[j] * a[i];
+        }
+    }
+}
+
+/* func_003D21AC: `count` pairs from `to`, each the point v plus the centre and that plus the offset,
+ * v turned by the rows after each; returns where the next pair goes. The points' w is 0, as the
+ * ring's. */
+static gaddr arc_points(
+    gaddr to,
+    int32_t count,
+    float v[3],
+    const float rows[3][3],
+    const float centre[4],
+    const float offset[4]
+) {
+    for (int32_t k = 0; k < count; ++k, to += 0x20u) {
+        float pair[2][4] = {{0}, {0}};
+        float turned[3];
+        for (int j = 0; j < 3; ++j) {
+            pair[0][j] = v[j] + centre[j];
+            pair[1][j] = pair[0][j] + offset[j];
+            turned[j] = (rows[0][j] * v[0] + rows[1][j] * v[1]) + rows[2][j] * v[2];
+        }
+        memcpy(v, turned, 3 * sizeof *v);
+        memcpy(G(to), pair, sizeof pair);
+    }
+    return to;
+}
+
+/* The two ends of a side with no points (a count of 0): the centre less and plus the radius along
+ * the side's normal, each with the offset added. */
+static gaddr arc_ends(
+    gaddr to, const float centre[4], const float r[3], const float offset[4], int sign
+) {
+    float quads[4][4] = {{0}, {0}, {0}, {0}};
+    for (int j = 0; j < 3; ++j) {
+        quads[0][j] = sign < 0 ? centre[j] - r[j] : centre[j] + r[j];
+        quads[1][j] = quads[0][j] + offset[j];
+        quads[2][j] = sign < 0 ? centre[j] + r[j] : centre[j] - r[j];
+        quads[3][j] = quads[2][j] + offset[j];
+    }
+    memcpy(G(to), quads, sizeof quads);
+    return to + 0x40u;
+}
+
+/* func_003D1F20: the outline about two circles, A at a0 + 0x10 and B at a0 + 0x20 (each w its radius),
+ * into the scratchpad as the ring's pairs, A's side with the count at a0 + 4 and B's with a0 + 8.
+ * n is the axis (`axis_at`) across B to A, normalised. When B's circle lies within A's ((rA - rB) is
+ * no less than that length), it is A's ring of a0 + 4 points from `start_at`'s vector, as
+ * func_003D1DD8. Otherwise phi = 1.57 - arc_sine((rA - rB) / |axis x (A - B)|) (an arc cosine), and
+ * the outline is A's arc from 1.57 + phi over 2 (3.14 - phi), then B's over 2 phi, from n rA and n rB
+ * turned about the axis negated; a side of 0 points is its two ends instead. The routine tests
+ * the zero flag of lane w after an add to lane x, which is clear, so its skip of the arc sine
+ * never happens. The first pair goes again at the end, and the count of pairs to `count_out`. A
+ * count below 0 (the console would go round 2^32 times) is 1. */
+static void arc_routine(
+    gaddr arc, gaddr offset_at, gaddr axis_at, gaddr start_at, gaddr count_out
+) {
+    int32_t n_a = GREF(int32_t, arc + 4u), n_b = GREF(int32_t, arc + 8u);
+    n_a = n_a < 0 ? 1 : n_a;
+    n_b = n_b < 0 ? 1 : n_b;
+    float a[4], b[4], offset[4], axis[4];
+    load_quad(a, arc + 0x10u);
+    load_quad(b, arc + 0x20u);
+    load_quad(offset, offset_at);
+    load_quad(axis, axis_at);
+    const float d[4] = {a[0] - b[0], a[1] - b[1], a[2] - b[2], a[3] - b[3]};
+    /* vopmula and vopmsub: axis x d. */
+    float n[3] =
+        {axis[1] * d[2] - d[1] * axis[2],
+         axis[2] * d[0] - d[2] * axis[0],
+         axis[0] * d[1] - d[0] * axis[1]};
+    for (int j = 0; j < 3; ++j) {
+        axis[j] = 0.0f - axis[j];
+    }
+    const float length = sqrtf((n[0] * n[0] + n[1] * n[1]) + n[2] * n[2]);
+    const float inverse = openrac_ps2_div(1.0f, length);
+    float rows[3][3];
+    float v[3];
+    gaddr to = 0x70000000u;
+    int32_t pairs = 0;
+    if (!(d[3] - length < 0.0f)) {
+        if (n_a != 0) {
+            /* 6.28 (0x40C8F5C3) over the count, as the EE's div.s. */
+            arc_rows(rows, axis, openrac_ps2_div(0x1.91eb86p+2f, openrac_ps2_itof(n_a)));
+            float start[4];
+            load_quad(start, start_at);
+            for (int j = 0; j < 3; ++j) {
+                v[j] = start[j] * a[3];
+            }
+            to = arc_points(to, n_a, v, rows, a, offset);
+            pairs += n_a;
+        }
+    } else {
+        for (int j = 0; j < 3; ++j) {
+            n[j] *= inverse;
+        }
+        const float phi = 0x1.91eb86p+0f - arc_sine(d[3] * inverse);
+        const float rest = 0x1.91eb86p+1f - phi;
+        const float sweep_a = rest + rest;
+        const float end_a = phi + sweep_a;
+        const float sweep_b = phi + phi;
+        const float ra[3] = {n[0] * a[3], n[1] * a[3], n[2] * a[3]};
+        const float rb[3] = {n[0] * b[3], n[1] * b[3], n[2] * b[3]};
+
+        const struct {
+            int32_t count;
+            float start, sweep;
+            const float *centre, *r;
+            int sign;
+        } sides[2] = {
+            {n_a, 0x1.91eb86p+0f + phi, sweep_a, a, ra, -1},
+            {n_b, end_a - 0x1.2d97c6p+2f, sweep_b, b, rb, 1},
+        };
+
+        for (int i = 0; i < 2; ++i) {
+            if (sides[i].count == 0) {
+                to = arc_ends(to, sides[i].centre, sides[i].r, offset, sides[i].sign);
+                pairs += 2;
+                continue;
+            }
+            const float step = openrac_ps2_div(sides[i].sweep, openrac_ps2_itof(sides[i].count));
+            arc_rows(rows, axis, sides[i].start);
+            for (int j = 0; j < 3; ++j) {
+                v[j] = (rows[2][j] * sides[i].r[2] + rows[1][j] * sides[i].r[1])
+                       + rows[0][j] * sides[i].r[0];
+            }
+            arc_rows(rows, axis, step);
+            to = arc_points(to, sides[i].count, v, rows, sides[i].centre, offset);
+            pairs += sides[i].count;
+        }
+    }
+    memmove(G(to), G(0x70000000u), 0x20u);
+    GREF(int32_t, count_out) = pairs + 1;
+}
+
 /* A copy of the moby routines below: the default pose's offsets (indexed by the moby's +0x40) and
  * the copy's cell relink, func_003C7D10, which it ends in. */
 typedef struct MobyCopy {
@@ -483,6 +650,37 @@ void func_L01_004A4700(gaddr ring) {
     );
 }
 
+/* The outline about two circles, on the ring's globals: each copy's are its ring's. */
+void func_003D1F20(gaddr arc) {
+    arc_routine(
+        arc,
+        RAC3_ADDR(0x001DA6D0u),
+        RAC3_ADDR(0x001DA6B0u),
+        RAC3_ADDR(0x001DA6C0u),
+        RAC3_ADDR(0x001DA6F0u)
+    );
+}
+
+void func_003D1B68__frontbin(gaddr arc) {
+    arc_routine(
+        arc,
+        RAC3_ADDR(0x001DA6D0u),
+        RAC3_ADDR(0x001DA6B0u),
+        RAC3_ADDR(0x001DA6C0u),
+        RAC3_ADDR(0x001DA6F0u)
+    );
+}
+
+void func_L01_004A4848(gaddr arc) {
+    arc_routine(
+        arc,
+        VELDIN(RAC3_LADDR(1, 0x001E0D90u)),
+        VELDIN(RAC3_LADDR(1, 0x001E0D70u)),
+        VELDIN(RAC3_LADDR(1, 0x001E0D80u)),
+        VELDIN(RAC3_LADDR(1, 0x001E0DB0u))
+    );
+}
+
 static void relink_boot(gaddr moby, int cells) {
     func_003C7D10((int)moby, cells);
 }
@@ -545,11 +743,23 @@ static void ring_multiplayer(gaddr ring) {
     );
 }
 
+/* The outline about two circles: level 39's copy forms the ring's globals, as the boot program's
+ * does (0x0024C8C0, 0x0024C8A0, 0x0024C8B0; a map's, level 39's relocated). */
+static void arc_multiplayer(gaddr arc) {
+    arc_routine(
+        arc,
+        MENUS(RAC3_LADDR(39, 0x0024C8C0u)),
+        MENUS(RAC3_LADDR(39, 0x0024C8A0u)),
+        MENUS(RAC3_LADDR(39, 0x0024C8B0u)),
+        MENUS(RAC3_LADDR(39, 0x0024C8E0u))
+    );
+}
+
 /* One map's copies, by the names of its functions (mp_func_L<map>_<place>). The
  * arguments are the places of the cosine, the sine, the two Euler rows, the quaternion rows and
- * matrix, the turn about an axis, the moby matrix and its kept form, the ring, and the grid's
- * relink the moby matrix ends in. */
-#define MP_VU0_COPIES(p, c_at, s_at, e_at, e2_at, q_at, q4_at, t_at, m_at, k_at, r_at, g_at)       \
+ * matrix, the turn about an axis, the moby matrix and its kept form, the ring, the outline about
+ * two circles, and the grid's relink the moby matrix ends in. */
+#define MP_VU0_COPIES(p, c_at, s_at, e_at, e2_at, q_at, q4_at, t_at, m_at, k_at, r_at, a_at, g_at) \
     float p##c_at(float angle) {                                                                   \
         return cos_routine(angle);                                                                 \
     }                                                                                              \
@@ -584,6 +794,9 @@ static void ring_multiplayer(gaddr ring) {
     }                                                                                              \
     void p##r_at(gaddr points) {                                                                   \
         ring_multiplayer(points);                                                                  \
+    }                                                                                              \
+    void p##a_at(gaddr arc) {                                                                      \
+        arc_multiplayer(arc);                                                                      \
     }
 
 /* Level 39's, by name (the release's names replace them: rac3-ntsc/host/rac3_names.tsv). */
@@ -631,6 +844,10 @@ void mp_func_L39_005AD450(gaddr moby) {
 
 void mp_func_L39_005ECB30(gaddr points) {
     ring_multiplayer(points);
+}
+
+void mp_func_L39_005ECC78(gaddr arc) {
+    arc_multiplayer(arc);
 }
 
 /* Each map's (mp_maps.h, written by mp/maps.py with each map's places). */

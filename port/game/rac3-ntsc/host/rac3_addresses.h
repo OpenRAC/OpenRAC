@@ -8,6 +8,8 @@
 #ifndef OPENRAC_RAC3_ADDRESSES_H
 #define OPENRAC_RAC3_ADDRESSES_H
 
+/* release.json: newlib's heap end, which sbrk moves (host/kernel.c, func_0011F4F0): NTSC-U's sbrk is the same code at the same place (config/us/map.tsv match) and reads and writes it as PAL's does, lui 0x14 and -0x2414 (asm/us/boot_elf/2_core_text/f_0011F4F0.s at 0x0011F514 and 0x0011F538) */
+#define RAC3_ADDR_0x0013DBECu 0x0013DBECu
 /* D_00141850 (names.tsv, the same address) */
 #define RAC3_ADDR_0x00141850u 0x00141850u
 /* D_00142120 (names.tsv, the same address) */
@@ -238,7 +240,7 @@
 #define RAC3_MADDR_0x001A58B4u 0u
 /* release.json: the first of the profile's three sensitivity tables (mp_wide.c rac3_mp_wide_rowoff): the multiplayer executable's data there is 0x180 on, as its other globals around it (0x001A3800, 0x001A5CD0 are 0x180 on) */
 #define RAC3_MADDR_0x001A58D0u 0x001A5A50u
-/* the same instruction of the same code: func 0x001966E8 (NTSC-U 0x001967D8) +0x4, 2 of 2 places agree */
+/* the same instruction of the same code: func 0x001966E8 (NTSC-U 0x001967D8) +0x4, 4 of 4 places agree */
 #define RAC3_MADDR_0x001A5CD0u 0x001A5E50u
 /* not paired (rac3_mp_pairs.py) */
 #define RAC3_MADDR_0x001A5E18u 0u
