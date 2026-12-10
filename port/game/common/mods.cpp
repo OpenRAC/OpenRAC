@@ -1110,6 +1110,8 @@ void fill_api(const Host& host) {
     g_api.service_provide = api_service_provide;
     g_api.service_find = api_service_find;
     g_api.play_card = api_play_card;
+    g_api.vendor_paint_color_set = api_vendor_paint_color_set;
+    g_api.vendor_row_add = api_vendor_row_add;
     g_api_without_native_vulkan = g_api;
     g_api_without_native_vulkan.graphics = api_graphics_without_native_vulkan;
 }

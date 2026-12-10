@@ -630,6 +630,8 @@ openrac_add_c_test(rac2_gh_fixes MATH)
 openrac_add_c_test(rac2_bolt_totals)
 # Going Commando's bolt pickup limit as a level's copy of moby_spawn_bolt_pickups forms it.
 openrac_add_c_test(rac2_bolt_limit)
+# Going Commando's Ship Shack list for the mods: their rows, the window the list holds, the icons.
+openrac_add_c_test(rac2_ship_shack INCLUDES runtime/include)
 # Going Commando's enemy copies for the mods (moby_copy_check, moby_copy) on a level laid out as
 # LoadLevelData leaves one.
 openrac_add_c_test(rac2_enemy_copies NO_STRICT_ALIASING MATH

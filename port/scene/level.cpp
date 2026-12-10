@@ -3493,6 +3493,23 @@ void read_ship_paints(LevelLoad& load) {
             paint.is_string() ? image_index(load.dir / paint.string(), out) : -1
         );
     }
+
+    // The port gives the paint number 8 bits (256 paints), and the disc fills fewer: a mod adds
+    // the next ones as textures/ship_paint_NN.png in its assets/level_NN/, in order, up to the
+    // first one no mod holds.
+    constexpr std::size_t kPaintsMax = 256;
+
+    for (std::size_t n = out.variant_images.size(); n < kPaintsMax; ++n) {
+        const fs::path paint = load.dir / std::format("textures/ship_paint_{:02}.png", n);
+        std::error_code ignored;
+
+        // No mod (nor the level) has this paint: the list ends here.
+        if (!fs::is_regular_file(override_of(paint, out, nullptr), ignored)) {
+            break;
+        }
+
+        out.variant_images.push_back(image_index(paint, out));
+    }
 }
 
 // Reads the level's sky, terrain, classes, placements and their edits, in that order. False, with

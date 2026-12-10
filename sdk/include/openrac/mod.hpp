@@ -2459,6 +2459,36 @@ public:
         return m_api->play_card(m_handle, key.c_str(), &card) == OPENRAC_OK;
     }
 
+    // Since 1.43: whether the port offers the vendor's list (vendor_paint_color_set(),
+    // vendor_row_add()).
+    bool has_vendor_rows() const {
+        return m_api->size >= offsetof(openrac_api, vendor_row_add) + sizeof(void*);
+    }
+
+    // Since 1.43, Going Commando: the icon colour (0x00BBGGRR) of ship paint `paint` (0-255) in the
+    // Ship Shack's list where the game's table has none; UINT32_MAX clears it. False for a port or
+    // game without it, or a paint out of range.
+    bool vendor_paint_color_set(int paint, std::uint32_t color) const {
+        return has_vendor_rows()
+               && m_api->vendor_paint_color_set(m_handle, paint, color) == OPENRAC_OK;
+    }
+
+    // Since 1.43, Going Commando: a row of the Ship Shack's list after the game's own: the ship
+    // word's bits `mask` set to `value` (a paint: 0x1F0000 and paint << 16), `price` in raritanium,
+    // shown from `skill_points`, named `name`. False for a port or game without it, a bad row or a
+    // full list.
+    bool vendor_row_add(
+        std::uint32_t mask,
+        std::uint32_t value,
+        int price,
+        int skill_points,
+        const std::string& name
+    ) const {
+        return has_vendor_rows()
+               && m_api->vendor_row_add(m_handle, mask, value, price, skill_points, name.c_str())
+                      == OPENRAC_OK;
+    }
+
     // Since 1.9: whether the port offers items of the pause menu's Options page (ui_pause_item()).
     bool has_pause_items() const {
         return has_ui() && m_api->api_minor >= 9

@@ -577,6 +577,31 @@ void drop_menu_options(const openrac_mod* mod) {
     });
 }
 
+// openrac_api.vendor_paint_color_set. Since 1.43.
+int api_vendor_paint_color_set(openrac_mod* mod, int paint, std::uint32_t color) {
+    if (mod == nullptr || g_play == nullptr || g_play->vendor_paint_color_set == nullptr) {
+        return OPENRAC_E_UNKNOWN;
+    }
+    return g_play->vendor_paint_color_set(paint, color) != 0 ? OPENRAC_OK : OPENRAC_E_UNKNOWN;
+}
+
+// openrac_api.vendor_row_add. Since 1.43.
+int api_vendor_row_add(
+    openrac_mod* mod,
+    std::uint32_t mask,
+    std::uint32_t value,
+    int price,
+    int skill_points,
+    const char* name
+) {
+    if (mod == nullptr || name == nullptr || g_play == nullptr
+        || g_play->vendor_row_add == nullptr) {
+        return OPENRAC_E_UNKNOWN;
+    }
+    return g_play->vendor_row_add(mask, value, price, skill_points, name) != 0 ? OPENRAC_OK
+                                                                               : OPENRAC_E_UNKNOWN;
+}
+
 }  // namespace openrac::mods::detail
 
 namespace openrac::mods {

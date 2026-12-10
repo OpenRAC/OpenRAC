@@ -449,7 +449,10 @@
     "func_00280AC8",
     "func_00280B38",
     "func_00338770",
-    "openrac_rac2_bolt_pickup_limit"
+    "openrac_rac2_bolt_pickup_limit",
+    "openrac_rac2_ship_list_built",
+    "openrac_rac2_ship_list_step",
+    "openrac_rac2_ship_row_color"
   ],
   "from_assembly": [],
   "roots": [

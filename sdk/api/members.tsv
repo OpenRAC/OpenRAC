@@ -237,3 +237,5 @@ on_mods_loaded	core	1.42	experimental
 service_provide	core	1.42	experimental
 service_find	core	1.42	experimental
 play_card	visuals	1.43	experimental
+vendor_paint_color_set	menus	1.43	experimental
+vendor_row_add	menus	1.43	experimental

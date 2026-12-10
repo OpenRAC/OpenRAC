@@ -39,6 +39,7 @@
 #include "openrac/openrac_mod.h"
 #include "options_language.h"
 #include "rac2.h"
+#include "ship_shack.h"
 
 #define WIDESCREEN RAC2_ADDR(0x001A7BB1u)
 #define SOUND RAC2_ADDR(0x001A7B98u)
@@ -147,6 +148,11 @@ gaddr func_00288FB8(int id) {
     const uint32_t label = rac2_mod_pages_text(id);
     if (label != 0) {
         return (gaddr)label;
+    }
+    /* A mod's row of the Ship Shack's list (openrac_api.vendor_row_add): its name. */
+    const uint32_t row_name = rac2_ship_shack_text(id);
+    if (row_name != 0) {
+        return (gaddr)row_name;
     }
     if (id == TEXT_VIDEO_HELP) {
         const gaddr help = page_buffers() + 3 * TEXT_BYTES;

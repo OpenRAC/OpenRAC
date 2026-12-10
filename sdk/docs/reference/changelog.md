@@ -8,7 +8,9 @@ Newest first. A mod built for a minor loads on every port with that minor or a n
 
 Cards at the top of the screen with a title, a second line, an icon and a bar (play_card, openrac_card, OPENRAC_CARD_*).
 
-Members: `play_card`.
+Going Commando's Ship Shack list for mods: the icon colour of a ship paint (vendor_paint_color_set) and rows of their own after the game's, in a list that scrolls through them all (vendor_row_add).
+
+Members: `play_card`, `vendor_paint_color_set`, `vendor_row_add`.
 
 ## 1.42
 
