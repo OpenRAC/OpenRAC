@@ -1070,7 +1070,7 @@ void play_update() {
     if (g_card_mode != OPENRAC_CARD_PASS && g_play != nullptr) {
         g_play->card_session(1);
     }
-    if (g_request.kind == Request::Kind::kNone || g_play == nullptr) {
+    if (g_request.kind == Request::Kind::None || g_play == nullptr) {
         return;
     }
     Request r = std::move(g_request);
@@ -1078,7 +1078,7 @@ void play_update() {
     std::int32_t level = -1;
     const int phase = phase_now(&level);
     // Asked in the phase it needs; the game moved on since (a load began): nothing.
-    if (r.kind == Request::Kind::kStart && phase == OPENRAC_PLAY_FRONT_END) {
+    if (r.kind == Request::Kind::Start && phase == OPENRAC_PLAY_FRONT_END) {
         const bool started = g_play->start(
                                  r.level,
                                  r.save.empty() ? nullptr : r.save.data(),
@@ -1092,7 +1092,7 @@ void play_update() {
             r.save.empty() ? "a new game in level " + std::to_string(r.level)
                            : "a save" + (r.level >= 0 ? " in level " + std::to_string(r.level) : "")
         );
-    } else if (r.kind == Request::Kind::kTravel && in_a_level(phase)) {
+    } else if (r.kind == Request::Kind::Travel && in_a_level(phase)) {
         const bool going = g_play->travel(r.level) != 0;
         log::info(
             "mods: {} {} {}",

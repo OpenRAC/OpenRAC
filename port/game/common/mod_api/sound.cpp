@@ -12,7 +12,7 @@ namespace openrac::mods::detail {
 
 // The most sounds the mods load together (OPENRAC_SOUNDS_MAX each).
 // The 4 is room for four mods that each load their most.
-constexpr std::size_t kSoundsMax = 4 * OPENRAC_SOUNDS_MAX;
+constexpr std::size_t kSoundsMax = std::size_t{4} * OPENRAC_SOUNDS_MAX;
 
 int api_hero_sound_play(openrac_mod* mod, int sound, int loop) {
     std::int32_t level = -1;
@@ -80,6 +80,8 @@ int api_sound_load(openrac_mod* mod, const char* path) {
     return static_cast<int>(g_sounds.size() - 1);
 }
 
+namespace {
+
 // Voices that ended (the host's sound_set answers no more) are forgotten as new ones are asked for.
 void forget_ended_voices() {
     // Volume and pitch -1 change nothing; the host answers 0 for a voice that ended.
@@ -87,6 +89,8 @@ void forget_ended_voices() {
         return g_sound_set == nullptr || g_sound_set(v.second, -1.0f, -1.0f) == 0;
     });
 }
+
+}  // namespace
 
 std::uint32_t api_sound_play(openrac_mod* mod, int sound, float volume, float pitch, int loop) {
     // No sound output, a sound that is not the mod's, or a volume or pitch not finite.
@@ -120,12 +124,16 @@ std::uint32_t api_sound_play(openrac_mod* mod, int sound, float volume, float pi
     return voice;
 }
 
+namespace {
+
 // Whether `voice` is one the mod played.
 bool own_voice(const openrac_mod* mod, std::uint32_t voice) {
     return mod != nullptr && voice != 0
            && std::find(g_voices.begin(), g_voices.end(), std::make_pair(mod, voice))
                   != g_voices.end();
 }
+
+}  // namespace
 
 int api_sound_set(openrac_mod* mod, std::uint32_t voice, float volume, float pitch) {
     // No sound output, a voice that is not the mod's, or a volume or pitch not finite.

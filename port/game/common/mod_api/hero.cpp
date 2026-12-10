@@ -220,6 +220,10 @@ int api_hero_hurt(openrac_mod* mod, int damage) {
 
 // The hero's weapons and their shots (interface 1.29).
 
+// NOLINTBEGIN(cppcoreguidelines-avoid-non-const-global-variables): openrac_api's C functions and the game's shot calls carry no state pointer (11.4)
+
+namespace {
+
 // A mod's callback for the shots fired or ended.
 template <class Fn>
 struct ShotWatch {
@@ -247,7 +251,14 @@ struct WeaponLook {
 // The looks the mods set, oldest first; under g_props_lock.
 std::vector<WeaponLook> g_weapon_looks;
 
+}  // namespace
+
 std::unordered_map<std::uint32_t, ParticleLook> g_particle_looks;
+
+// NOLINTEND(cppcoreguidelines-avoid-non-const-global-variables)
+
+namespace {
+
 // The most particle records tied at once: the game's pool holds 2048.
 constexpr std::size_t kParticleLooksMax = 4096;
 // The item ids a weapon has: 0 to 63 (assumed).
@@ -351,6 +362,8 @@ void game_particle_look(gaddr record, std::int32_t item) {
     );
 }
 
+}  // namespace
+
 int api_on_weapon_fire(openrac_mod* mod, openrac_weapon_fire_fn fn, void* user) {
     // Watchers are taken only while the mod loads.
     if (mod == nullptr || fn == nullptr || mod != g_loading_mod) {
@@ -444,6 +457,8 @@ openrac_gaddr api_weapon_record(openrac_mod* mod, std::int32_t item) {
     return g_play->weapon_record(item);
 }
 
+namespace {
+
 // The weapons whose target picks a mod asked to take every enemy in range (weapon_ignore_culling):
 // one row a mod and weapon; the game's is on while any row names the weapon.
 struct CullingHold {
@@ -452,6 +467,7 @@ struct CullingHold {
 };
 
 // The holds the mods set, in the order set. Game thread.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): openrac_api's C functions carry only the mod's pointer, no state pointer (11.4)
 std::vector<CullingHold> g_culling_holds;
 
 // Returns true while any mod holds weapon `item`'s culling off.
@@ -460,6 +476,8 @@ bool culling_held(std::int32_t item) {
         return h.item == item;
     });
 }
+
+}  // namespace
 
 // Forgets `mod`'s shot watchers, looks and culling holds (nullptr: every mod's), and the game's
 // calls for them once none is left.

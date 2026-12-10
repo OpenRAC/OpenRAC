@@ -260,10 +260,14 @@ struct Service {
     const openrac_mod* mod;  // The mod that offers it.
 };
 
+// NOLINTBEGIN(cppcoreguidelines-avoid-non-const-global-variables): openrac_api's C functions carry only the mod's pointer, no state pointer (11.4)
+
 // The services offered, in the order offered; game thread (mods load on it).
 std::vector<Service> g_services;
 // The on_mods_loaded callbacks, in the order asked; game thread.
 std::vector<FrameCallback> g_mods_loaded;
+
+// NOLINTEND(cppcoreguidelines-avoid-non-const-global-variables)
 
 // `name` is `<id>/` and then one or more of a-z 0-9 - _ . /, at most OPENRAC_SERVICE_NAME_MAX.
 bool service_name_of(const openrac_mod& mod, std::string_view name) {

@@ -13,7 +13,7 @@ namespace openrac::mods::detail {
 
 const openrac_input* api_input(void) {
     // What a mod reads when the host has no input to report: all zero but the size.
-    static openrac_input none = [] {
+    static const openrac_input none = [] {
         openrac_input i{};
         i.size = sizeof(openrac_input);
         return i;

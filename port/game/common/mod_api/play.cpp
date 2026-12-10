@@ -43,7 +43,7 @@ int api_play_start(openrac_mod* mod, int level, const void* save, size_t size) {
     }
 
     // A start or travel is still to happen.
-    if (g_request.kind != Request::Kind::kNone) {
+    if (g_request.kind != Request::Kind::None) {
         return OPENRAC_HOOK_TAKEN;
     }
 
@@ -55,7 +55,7 @@ int api_play_start(openrac_mod* mod, int level, const void* save, size_t size) {
         return OPENRAC_HOOK_UNKNOWN;
     }
 
-    g_request = {Request::Kind::kStart, mod, level, {}};
+    g_request = {Request::Kind::Start, mod, level, {}};
 
     // The save is copied, since the mod's buffer may go before the start happens.
     if (bytes != nullptr) {
@@ -74,7 +74,7 @@ int api_play_travel(openrac_mod* mod, int level) {
     }
 
     // A start or travel is still to happen.
-    if (g_request.kind != Request::Kind::kNone) {
+    if (g_request.kind != Request::Kind::None) {
         return OPENRAC_HOOK_TAKEN;
     }
 
@@ -83,7 +83,7 @@ int api_play_travel(openrac_mod* mod, int level) {
         return OPENRAC_HOOK_UNKNOWN;
     }
 
-    g_request = {Request::Kind::kTravel, mod, level, {}};
+    g_request = {Request::Kind::Travel, mod, level, {}};
 
     return OPENRAC_HOOK_OK;
 }

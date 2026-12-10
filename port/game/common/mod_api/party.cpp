@@ -10,12 +10,16 @@ using namespace openrac;
 
 namespace openrac::mods::detail {
 
+namespace {
+
 // Returns the loaded mod at `index` in load order, or null for an index out of range.
 openrac_mod* loaded_mod(int index) {
     return index >= 0 && static_cast<std::size_t>(index) < g_loaded.size()
                ? g_loaded[static_cast<std::size_t>(index)].get()
                : nullptr;
 }
+
+}  // namespace
 
 int api_mod_count() {
     return static_cast<int>(g_loaded.size());
@@ -38,6 +42,8 @@ int api_mod_entry(int index, openrac_mod_entry* out) {
     return OPENRAC_HOOK_OK;
 }
 
+namespace {
+
 // The same in a player's words: a switch's on or off, a choice's name.
 std::string setting_shown(const Setting& s, const SettingValue& v) {
     // A switch reads as on or off.
@@ -57,6 +63,8 @@ std::string setting_shown(const Setting& s, const SettingValue& v) {
 
     return setting_text(v);
 }
+
+}  // namespace
 
 int api_mod_setting(int index, int setting, openrac_mod_setting* out) {
     openrac_mod* mod = loaded_mod(index);

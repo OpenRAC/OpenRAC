@@ -10,6 +10,8 @@ using namespace openrac;
 
 namespace openrac::mods::detail {
 
+namespace {
+
 // Returns the game's pose of a mod's moby record: its place, turn, scale and animation, with no
 // weapon item (-1).
 openrac_game_pose pose_of(const openrac_moby& m) {
@@ -27,6 +29,8 @@ openrac_game_pose pose_of(const openrac_moby& m) {
 
     return p;
 }
+
+}  // namespace
 
 int api_moby_list(openrac_moby* out, int max) {
     // A game without a moby list, or a negative room, lists none.
@@ -296,7 +300,8 @@ int api_collision_line(
     }
 
     const gaddr skip = ignore >= 0 ? moby_address(ignore) : 0;
-    float point[3] = {}, normal[3] = {};
+    float point[3] = {};
+    float normal[3] = {};
     std::int32_t surface = -1;
     std::uint32_t moby = 0;
 
@@ -423,11 +428,15 @@ int api_moby_list2(openrac_moby2* out, int max) {
     return n;
 }
 
+namespace {
+
 // Asks the mod that watches the metal detector whether the dig at moby `slot`, `key` goes on: the
 // game's openrac_game_metal_detect while one watches; 1 (dig) when none does.
 int game_metal_detect(std::int32_t slot, std::int32_t key) {
     return g_metal.fn != nullptr ? g_metal.fn(g_metal.user, slot, key) : 1;
 }
+
+}  // namespace
 
 int api_on_metal_detect(openrac_mod* mod, openrac_metal_detect_fn fn, void* user) {
     // The watcher is taken only while the mod loads.

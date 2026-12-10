@@ -10,6 +10,8 @@ using namespace openrac;
 
 namespace openrac::mods::detail {
 
+namespace {
+
 // The data packs a party has to agree on: stack.json's layers that change the game, once. The
 // strings live as long as the program (the SDK's openrac_pack_entry says so).
 struct PackEntry {
@@ -76,6 +78,8 @@ const std::vector<PackEntry>& stacked_packs() {
 
     return packs;
 }
+
+}  // namespace
 
 int api_packs_info(openrac_packs_info* out) {
     // The mod's struct must be at least this interface's.

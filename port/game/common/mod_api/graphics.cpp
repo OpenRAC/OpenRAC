@@ -13,7 +13,7 @@ namespace openrac::mods::detail {
 
 const openrac_graphics* api_graphics(void) {
     // What a mod reads when the host has no graphics to report: all zero but the size.
-    static openrac_graphics none = [] {
+    static const openrac_graphics none = [] {
         openrac_graphics n{};
         n.size = sizeof(openrac_graphics);
         return n;

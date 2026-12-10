@@ -137,7 +137,7 @@ struct OverlayCallback {
 
     // Returns whether it draws in `phase` (an OPENRAC_OVERLAY_* bit): one of its phases, and
     // active when it has a check.
-    bool wanted(std::uint32_t phase) const {
+    [[nodiscard]] bool wanted(std::uint32_t phase) const {
         return (phases & phase) != 0 && (!active || active());
     }
 };
@@ -167,11 +167,11 @@ struct Figure {
 struct Request {
     // What is asked for: nothing, a start from a save (play_start), or a travel (play_travel).
     enum class Kind {
-        kNone,
-        kStart,
-        kTravel
+        None,
+        Start,
+        Travel
     };
-    Kind kind = Kind::kNone;           // What is asked for.
+    Kind kind = Kind::None;            // What is asked for.
     const openrac_mod* mod = nullptr;  // Who asked.
     int level = 0;                     // The level to go to.
     std::vector<std::uint8_t> save;    // The save to start from (a start only).
@@ -380,6 +380,8 @@ struct TieHidden {
 
 // ---- State kept in mods.cpp and mod_play.cpp ----
 
+// NOLINTBEGIN(cppcoreguidelines-avoid-non-const-global-variables): defined in mods.cpp and mod_play.cpp; openrac_api's C functions carry only the mod's pointer, no state pointer (11.4)
+
 // Their definitions say more. The mods call the interface on the game's thread, so that thread
 // reads and writes these unless a comment names a lock or another thread.
 
@@ -447,7 +449,7 @@ struct MobyClasses {
     }
 
     // Returns the class of the moby in `slot`, or -1 for a slot the list does not hold.
-    int of(int slot) const {
+    [[nodiscard]] int of(int slot) const {
         const auto s = std::find_if(states.begin(), states.end(), [&](const auto& m) {
             return m.slot == slot;
         });
@@ -552,6 +554,8 @@ extern std::mutex g_air_lock;
 extern std::optional<AirSet> g_air;
 extern std::vector<Stretch> g_stretches;
 extern std::vector<TieHidden> g_ties_hidden;
+
+// NOLINTEND(cppcoreguidelines-avoid-non-const-global-variables)
 
 // ---- Functions more than one file calls, the api_<member> ones among them ----
 
@@ -900,6 +904,7 @@ struct ParticleLook {
 };
 
 // Each weapon's particle look, by the particle record's address; under g_props_lock.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): openrac_api's C functions carry only the mod's pointer, no state pointer (11.4)
 extern std::unordered_map<std::uint32_t, ParticleLook> g_particle_looks;
 int api_on_weapon_fire(openrac_mod* mod, openrac_weapon_fire_fn fn, void* user);
 int api_weapon_refire(openrac_mod* mod, std::uint32_t serial, float yaw, float pitch);

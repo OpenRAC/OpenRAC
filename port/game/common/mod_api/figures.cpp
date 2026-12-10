@@ -49,7 +49,7 @@ int api_figure_create(openrac_mod* mod) {
 }
 
 int api_figure_pose(openrac_mod* mod, int id, const openrac_pose* pose) {
-    Figure* f = own_figure(mod, id);
+    const Figure* f = own_figure(mod, id);
 
     // Not the mod's figure, or a pose struct older than this interface's.
     if (f == nullptr || pose == nullptr || pose->size < sizeof(openrac_pose)) {
@@ -97,7 +97,7 @@ int api_figure_slot(openrac_mod* mod, int id) {
 }
 
 int api_figure_held(openrac_mod* mod, int id, const openrac_held* held) {
-    Figure* f = own_figure(mod, id);
+    const Figure* f = own_figure(mod, id);
 
     // Not the mod's figure, an older struct, or a game without held items.
     if (f == nullptr || held == nullptr || held->size < sizeof(openrac_held)
@@ -116,7 +116,7 @@ int api_figure_held(openrac_mod* mod, int id, const openrac_held* held) {
 }
 
 int api_figure_shot(openrac_mod* mod, int id, const openrac_shot* shot) {
-    Figure* f = own_figure(mod, id);
+    const Figure* f = own_figure(mod, id);
 
     // Not the mod's figure, an older struct, or a game without shots.
     if (f == nullptr || shot == nullptr || shot->size < sizeof(openrac_shot)
@@ -134,7 +134,7 @@ int api_figure_shot(openrac_mod* mod, int id, const openrac_shot* shot) {
 }
 
 int api_figure_shot2(openrac_mod* mod, int id, const openrac_shot2* shot) {
-    Figure* f = own_figure(mod, id);
+    const Figure* f = own_figure(mod, id);
 
     // Not the mod's figure, an older struct, or a game without these shots.
     if (f == nullptr || shot == nullptr || shot->size < sizeof(openrac_shot2)

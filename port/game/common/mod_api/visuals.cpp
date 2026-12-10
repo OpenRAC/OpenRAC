@@ -35,6 +35,8 @@ std::uint32_t api_sprite_tint(openrac_mod* mod, std::uint32_t rgb) {
     return previous;
 }
 
+namespace {
+
 // The mod's prop `id` of this level load, null for one that is not; one gone with its level is let
 // go. Under g_props_lock.
 Prop* own_prop(const openrac_mod* mod, int id) {
@@ -59,9 +61,15 @@ Prop* own_prop(const openrac_mod* mod, int id) {
     return &p;
 }
 
+// NOLINTBEGIN(cppcoreguidelines-avoid-non-const-global-variables): openrac_api's C functions carry only the mod's pointer, no state pointer (11.4)
+
 // The text each mod has copied into game memory (openrac_api.guest_text), by its address there.
 // Cleared when openrac_guest_cache_generation changes. Game thread.
 std::map<const openrac_mod*, std::map<std::string, openrac_gaddr>> g_guest_text;
+
+// NOLINTEND(cppcoreguidelines-avoid-non-const-global-variables)
+
+}  // namespace
 
 openrac_gaddr api_guest_text(openrac_mod* mod, const char* text) {
     // No mod or no text: there is nothing to copy.
@@ -368,21 +376,74 @@ int api_prop_create(openrac_mod* mod, const char* mesh_path) {
     return OPENRAC_HOOK_UNKNOWN;
 }
 
-int api_prop_pose(openrac_mod* mod, int id, const openrac_prop_pose* pose) {
-    const auto finite = [](const float* v, int n) {
-        return std::all_of(v, v + n, [](float f) { return std::isfinite(f); });
+namespace {
+
+// Returns whether each of the `n` floats at `v` is a number.
+bool all_finite(const float* v, int n) {
+    return std::all_of(v, v + n, [](float f) { return std::isfinite(f); });
+}
+
+// Returns whether `pose` is of this interface, with a number in each field its flags say is read.
+// A matrix pose reads the 16 floats of `matrix`; the other kind its place, quaternion, scale.
+bool prop_pose_readable(const openrac_prop_pose* pose) {
+    // A pose from an older interface changes nothing.
+    if (pose == nullptr || pose->size < sizeof(openrac_prop_pose)) {
+        return false;
+    }
+
+    // The pose's flags say which of its fields are read.
+    const bool placed = (pose->flags & OPENRAC_PROP_MATRIX) != 0
+                            ? all_finite(pose->matrix, 16)
+                            : all_finite(pose->position, 3) && all_finite(pose->rotation, 4)
+                                  && all_finite(&pose->scale, 1);
+
+    // The tint is read only when the flags give one.
+    return placed && ((pose->flags & OPENRAC_PROP_TINT) == 0 || all_finite(pose->tint, 4));
+}
+
+// Writes the matrix of `pose`'s place, rotation and scale into `matrix`: the rotation's matrix (a
+// unit quaternion), each axis scaled, then the place.
+void place_rotation_scale(const openrac_prop_pose& pose, std::array<float, 16>& matrix) {
+    const float x = pose.rotation[0];
+    const float y = pose.rotation[1];
+    const float z = pose.rotation[2];
+    const float w = pose.rotation[3];
+    const float s = pose.scale;
+
+    const float m[9] = {
+        1 - 2 * (y * y + z * z),
+        2 * (x * y + z * w),
+        2 * (x * z - y * w),
+        2 * (x * y - z * w),
+        1 - 2 * (x * x + z * z),
+        2 * (y * z + x * w),
+        2 * (x * z + y * w),
+        2 * (y * z - x * w),
+        1 - 2 * (x * x + y * y),
     };
 
+    // Columns 0 to 2 of the 4x4 matrix take the scaled rotation; their last row is 0.
+    for (std::size_t c = 0; c < 3; ++c) {
+        // Row r of column c, at 4 floats a column in the matrix and 3 in `m`.
+        for (std::size_t r = 0; r < 3; ++r) {
+            matrix[4 * c + r] = m[3 * c + r] * s;
+        }
+
+        matrix[4 * c + 3] = 0.0f;
+    }
+
+    // Column 3 (floats 12 to 15) is the place, with w 1.
+    matrix[12] = pose.position[0];
+    matrix[13] = pose.position[1];
+    matrix[14] = pose.position[2];
+    matrix[15] = 1.0f;
+}
+
+}  // namespace
+
+int api_prop_pose(openrac_mod* mod, int id, const openrac_prop_pose* pose) {
     // A pose from an older interface, or with a value that is not a number, changes nothing.
-    // A matrix pose reads the 16 floats of `matrix`; the other kind its place, quaternion, scale.
-    if (pose == nullptr || pose->size < sizeof(openrac_prop_pose)
-        || !(
-            // The pose's flags say which of its fields are read.
-            (pose->flags & OPENRAC_PROP_MATRIX) != 0
-                ? finite(pose->matrix, 16)
-                : finite(pose->position, 3) && finite(pose->rotation, 4) && finite(&pose->scale, 1)
-        )
-        || ((pose->flags & OPENRAC_PROP_TINT) != 0 && !finite(pose->tint, 4))) {
+    if (!prop_pose_readable(pose)) {
         return OPENRAC_HOOK_UNKNOWN;
     }
 
@@ -398,36 +459,7 @@ int api_prop_pose(openrac_mod* mod, int id, const openrac_prop_pose* pose) {
     if ((pose->flags & OPENRAC_PROP_MATRIX) != 0) {
         std::copy(pose->matrix, pose->matrix + 16, p->matrix.begin());
     } else {
-        // The rotation's matrix (a unit quaternion), each axis scaled, then the place.
-        const float x = pose->rotation[0], y = pose->rotation[1], z = pose->rotation[2],
-                    w = pose->rotation[3], s = pose->scale;
-        const float m[9] = {
-            1 - 2 * (y * y + z * z),
-            2 * (x * y + z * w),
-            2 * (x * z - y * w),
-            2 * (x * y - z * w),
-            1 - 2 * (x * x + z * z),
-            2 * (y * z + x * w),
-            2 * (x * z + y * w),
-            2 * (y * z - x * w),
-            1 - 2 * (x * x + y * y),
-        };
-
-        // Columns 0 to 2 of the 4x4 matrix take the scaled rotation; their last row is 0.
-        for (int c = 0; c < 3; ++c) {
-            // Row r of column c, at 4 floats a column in the matrix and 3 in `m`.
-            for (int r = 0; r < 3; ++r) {
-                p->matrix[static_cast<std::size_t>(4 * c + r)] = m[3 * c + r] * s;
-            }
-
-            p->matrix[static_cast<std::size_t>(4 * c + 3)] = 0.0f;
-        }
-
-        // Column 3 (floats 12 to 15) is the place, with w 1.
-        p->matrix[12] = pose->position[0];
-        p->matrix[13] = pose->position[1];
-        p->matrix[14] = pose->position[2];
-        p->matrix[15] = 1.0f;
+        place_rotation_scale(*pose, p->matrix);
     }
 
     // A tint given with the pose (red, green, blue, alpha); without one the prop is drawn untinted.
@@ -449,6 +481,7 @@ int api_prop_pose(openrac_mod* mod, int id, const openrac_prop_pose* pose) {
 
 // A prop fixed to a moby's joint (interface 1.18): the renderer places it each frame
 // (frontend/frame.cpp), `matrix` kept as its offset in the joint's frame.
+// NOLINTNEXTLINE(readability-function-size): six parameters, the signature of openrac_api.prop_attach (openrac_mod.h)
 int api_prop_attach(
     openrac_mod* mod,
     int id,
@@ -696,6 +729,8 @@ int api_hud_text_set(openrac_mod* mod, const openrac_hud_text* lines, int count)
     return OPENRAC_HOOK_OK;
 }
 
+namespace {
+
 // The mod's model `handle` of this level load, null for one that is not; one gone with its level is
 // let go. Under g_props_lock.
 Model* own_model(const openrac_mod* mod, int handle) {
@@ -719,6 +754,8 @@ Model* own_model(const openrac_mod* mod, int handle) {
 
     return &m;
 }
+
+}  // namespace
 
 int api_model_create(openrac_mod* mod, const char* mesh_path) {
     std::int32_t level = -1;
@@ -891,15 +928,52 @@ int api_moby_model_slot(openrac_mod* mod, int slot, const openrac_moby_model* m)
     return OPENRAC_HOOK_OK;
 }
 
+namespace {
+
+// Returns whether `m` is a call moby_model_at describes: of this interface, HIDE_NATIVE the one flag
+// and with no model, and a finite matrix.
+bool moby_model_at_described(const openrac_moby_model* m) {
+    return m != nullptr && m->size >= sizeof(openrac_moby_model)
+           && (m->flags & ~OPENRAC_MODEL_HIDE_NATIVE) == 0
+           && ((m->flags & OPENRAC_MODEL_HIDE_NATIVE) == 0 || m->model < 0)
+           && std::all_of(m->matrix, m->matrix + 16, [](float f) { return std::isfinite(f); });
+}
+
+// Sets `mod`'s override of the moby at `address`, of class `oclass`: `model`'s mesh placed by
+// `m`'s matrix, or, with no model, the game's own model hidden and none drawn in its place. The
+// caller holds g_props_lock.
+void set_address_model(
+    const openrac_mod* mod,
+    std::uint32_t address,
+    std::int32_t oclass,
+    const openrac_moby_model& m,
+    const Model* model
+) {
+    SlotModel& s = g_address_models[address];
+
+    s.mod = mod;
+    s.address = address;
+    s.oclass = oclass;
+    s.loads = loads_now();
+
+    // With a model its mesh is drawn; without one the moby is drawn with nothing.
+    if (model != nullptr) {
+        s.mesh = model->mesh;
+    } else {
+        s.mesh.clear();
+    }
+
+    std::copy(m.matrix, m.matrix + 16, s.matrix.begin());
+    s.hidden = model == nullptr;
+}
+
+}  // namespace
+
 // Interface 1.33: the moby at `address`, whether or not the level's list holds it. Its class is the game's
 // own at that address (moby_class_at), so an override goes when the class there changes.
 int api_moby_model_at(openrac_mod* mod, std::uint32_t address, const openrac_moby_model* m) {
-    // A call the interface does not describe changes nothing: HIDE_NATIVE is the one flag, and
-    // it comes with no model; the matrix is finite.
-    if (mod == nullptr || g_play == nullptr || m == nullptr || m->size < sizeof(openrac_moby_model)
-        || (m->flags & ~OPENRAC_MODEL_HIDE_NATIVE) != 0
-        || ((m->flags & OPENRAC_MODEL_HIDE_NATIVE) != 0 && m->model >= 0)
-        || !std::all_of(m->matrix, m->matrix + 16, [](float f) { return std::isfinite(f); })) {
+    // A call the interface does not describe changes nothing.
+    if (mod == nullptr || g_play == nullptr || !moby_model_at_described(m)) {
         return OPENRAC_HOOK_UNKNOWN;
     }
 
@@ -940,15 +1014,7 @@ int api_moby_model_at(openrac_mod* mod, std::uint32_t address, const openrac_mob
             return OPENRAC_HOOK_UNKNOWN;
         }
 
-        SlotModel& s = g_address_models[address];
-
-        s.mod = mod;
-        s.address = address;
-        s.oclass = oclass;
-        s.loads = loads_now();
-        s.mesh.clear();
-        std::copy(m->matrix, m->matrix + 16, s.matrix.begin());
-        s.hidden = true;
+        set_address_model(mod, address, oclass, *m, nullptr);
         return OPENRAC_HOOK_OK;
     }
 
@@ -959,18 +1025,12 @@ int api_moby_model_at(openrac_mod* mod, std::uint32_t address, const openrac_mob
         return OPENRAC_HOOK_UNKNOWN;
     }
 
-    SlotModel& s = g_address_models[address];
-
-    s.mod = mod;
-    s.address = address;
-    s.oclass = oclass;
-    s.loads = loads_now();
-    s.mesh = model->mesh;
-    std::copy(m->matrix, m->matrix + 16, s.matrix.begin());
-    s.hidden = false;
+    set_address_model(mod, address, oclass, *m, model);
 
     return OPENRAC_HOOK_OK;
 }
+
+namespace {
 
 // Both particle calls: the play phase and the game's host. Returns the answer of the call.
 int particle_start_ex(const openrac_game_particle_spawn& spawn) {
@@ -997,6 +1057,8 @@ int particle_start_ex(const openrac_game_particle_spawn& spawn) {
 bool particle_finite(const float v[3]) {
     return std::all_of(v, v + 3, [](float x) { return std::isfinite(x); });
 }
+
+}  // namespace
 
 int api_particle_spawn_ex(openrac_mod* mod, const openrac_particle_spawn* spawn) {
     // A spawn the interface does not describe starts nothing: each field within the limits

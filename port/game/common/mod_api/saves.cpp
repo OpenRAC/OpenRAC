@@ -58,14 +58,20 @@ int api_on_save_data(openrac_mod* mod, openrac_frame_fn fn, void* user) {
     return OPENRAC_HOOK_OK;
 }
 
+namespace {
+
 // A save file is read whole: none of a game's is larger.
 constexpr std::uintmax_t kSaveMax = 1u << 20;
+
+// NOLINTBEGIN(cppcoreguidelines-avoid-non-const-global-variables): openrac_api's C functions carry only the mod's pointer, no state pointer (11.4)
 
 // The mod that holds the card filter, what it asked, and the card folder its writes go to.
 // Game thread, as each openrac_api call that reads them.
 const openrac_mod* g_card_mod = nullptr;
 
 std::string g_card_folder;
+
+// NOLINTEND(cppcoreguidelines-avoid-non-const-global-variables)
 
 // A mod's own card folder's name at most, and the note beside a save (card_note_write).
 constexpr std::size_t kCardFolderMost = 16;
@@ -176,7 +182,9 @@ std::filesystem::path note_path(const std::string& folder, int slot) {
     }
 
     return path;
-}
+
+}  // namespace
+}  // namespace
 
 size_t api_save_capture(void* out, size_t size) {
     // No game: nothing to capture.
@@ -381,7 +389,7 @@ int api_card_note_read(const char* folder, int slot, char* out, std::uint32_t si
 
     // (card_folder is empty without a game, so g_play is there.)
     std::ifstream in(note_path(named, slot), std::ios::binary);
-    std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
 
     // No note, or no room for it and its NUL.
     if (text.empty() || text.size() >= size) {

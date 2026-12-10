@@ -92,8 +92,15 @@ int api_camera_position(float out[3]) {
     return g_play->camera_position(out) != 0 ? OPENRAC_HOOK_OK : OPENRAC_HOOK_UNKNOWN;
 }
 
+// NOLINTBEGIN(cppcoreguidelines-avoid-non-const-global-variables): openrac_api's C functions carry only the mod's pointer, no state pointer (11.4)
+
+namespace {
+
 // The level load (loads_now) on which g_camera_mod took the camera; game thread.
 std::uint32_t g_camera_loads = 0;
+
+}  // namespace
+
 // Guards g_camera_visibility, which the renderer reads.
 std::mutex g_camera_visibility_lock;
 // The mods that asked camera_visibility_bypass, with the level load they asked on.
@@ -103,6 +110,8 @@ std::map<const openrac_mod*, std::uint32_t> g_camera_visibility;
 // mod_play.cpp reads them.
 std::map<int, AmmoPanelOffset> g_ammo_panel_offsets;
 
+// NOLINTEND(cppcoreguidelines-avoid-non-const-global-variables)
+
 int api_camera_view(openrac_camera* out) {
     // The mod's struct must be at least this interface's, and the game must offer the query.
     if (out == nullptr || out->size < sizeof(openrac_camera) || g_play == nullptr
@@ -111,7 +120,8 @@ int api_camera_view(openrac_camera* out) {
     }
 
     // The eye, then the camera's three axes as rows of a 3x3 matrix.
-    float eye[3], rows[9];
+    float eye[3];
+    float rows[9];
 
     // The game answers 0 outside a level or before its first view.
     if (g_play->camera_view(eye, rows) == 0) {

@@ -17,6 +17,56 @@ constexpr std::size_t kMenuLabelMax = 31;
 constexpr std::array<const char*, 3> kUiMainItems =
     {OPENRAC_UI_NEW_GAME, OPENRAC_UI_LOAD_GAME, OPENRAC_UI_OPTIONS};
 
+namespace {
+
+// The titles of the developer menu's own menus, which a mod's may not take.
+constexpr std::array<const char*, 5> kBuiltInTitles =
+    {"Game", "View", "Graphics", "Sound", "Developer"};
+
+// Returns whether a built-in menu or a mod's menu has `title` already.
+bool developer_menu_title_taken(const char* title) {
+    // A built-in menu has the title already.
+    if (std::find(kBuiltInTitles.begin(), kBuiltInTitles.end(), std::string_view(title))
+        != kBuiltInTitles.end()) {
+        return true;
+    }
+
+    // Another mod's menu has the title already.
+    return std::any_of(
+        g_developer_menus.begin(), g_developer_menus.end(), [title](const DeveloperMenu& menu) {
+            return menu.title == title;
+        }
+    );
+}
+
+// Returns whether an item of one of `mod`'s menus has `action` already.
+bool developer_menu_action_taken(const openrac_mod* mod, std::uint32_t action) {
+    return std::any_of(
+        g_developer_menus.begin(), g_developer_menus.end(), [&](const DeveloperMenu& entry) {
+            return entry.mod == mod
+                   && std::any_of(
+                       entry.items.begin(), entry.items.end(), [&](const DeveloperMenuItem& item) {
+                           return item.action == action;
+                       }
+                   );
+        }
+    );
+}
+
+// Returns the menu's own copy of `from`: a missing shortcut or group is empty text.
+DeveloperMenuItem developer_menu_item_of(const openrac_developer_menu_item& from) {
+    DeveloperMenuItem item;
+
+    item.label = from.label;
+    item.shortcut = from.shortcut != nullptr ? from.shortcut : "";
+    item.group = from.group != nullptr ? from.group : "";
+    item.action = from.action;
+
+    return item;
+}
+
+}  // namespace
+
 int api_developer_menu(
     openrac_mod* mod,
     const char* title,
@@ -33,22 +83,8 @@ int api_developer_menu(
         return OPENRAC_HOOK_UNKNOWN;
     }
 
-    // The titles of the developer menu's own menus, which a mod's may not take.
-    constexpr std::array<const char*, 5> built_in_titles =
-        {"Game", "View", "Graphics", "Sound", "Developer"};
-
-    // A built-in menu has the title already.
-    if (std::find(built_in_titles.begin(), built_in_titles.end(), std::string_view(title))
-        != built_in_titles.end()) {
-        return OPENRAC_HOOK_TAKEN;
-    }
-
-    // Another mod's menu has the title already.
-    if (std::any_of(
-            g_developer_menus.begin(), g_developer_menus.end(), [title](const DeveloperMenu& menu) {
-                return menu.title == title;
-            }
-        )) {
+    // A built-in menu or another mod's menu has the title already.
+    if (developer_menu_title_taken(title)) {
         return OPENRAC_HOOK_TAKEN;
     }
 
@@ -71,31 +107,12 @@ int api_developer_menu(
             return OPENRAC_HOOK_TAKEN;
         }
 
-        const bool action_taken = std::any_of(
-            g_developer_menus.begin(), g_developer_menus.end(), [&](const DeveloperMenu& entry) {
-                return entry.mod == mod
-                       && std::any_of(
-                           entry.items.begin(),
-                           entry.items.end(),
-                           [&](const DeveloperMenuItem& item) {
-                               return item.action == items[i].action;
-                           }
-                       );
-            }
-        );
-
         // An item of the mod's other menus has the action already.
-        if (action_taken) {
+        if (developer_menu_action_taken(mod, items[i].action)) {
             return OPENRAC_HOOK_TAKEN;
         }
 
-        DeveloperMenuItem item;
-
-        item.label = items[i].label;
-        item.shortcut = items[i].shortcut != nullptr ? items[i].shortcut : "";
-        item.group = items[i].group != nullptr ? items[i].group : "";
-        item.action = items[i].action;
-        menu.items.push_back(std::move(item));
+        menu.items.push_back(developer_menu_item_of(items[i]));
     }
 
     g_developer_menus.push_back(std::move(menu));
@@ -156,11 +173,15 @@ int api_developer_menu_set_label(openrac_mod* mod, std::uint32_t action, const c
     return OPENRAC_HOOK_UNKNOWN;
 }
 
+namespace {
+
 // Whether the mod may make or set a switch or a choice now (1.19): while it loads, or at its tick
 // boundary, as for the labels.
 bool may_set_developer_menu(openrac_mod* mod) {
     return mod != nullptr && (mod == g_loading || (mod == g_tick_mod && g_in_tick_boundary));
 }
+
+}  // namespace
 
 int api_developer_menu_switch(openrac_mod* mod, std::uint32_t action, int on) {
     // Only while the mod loads or at its tick boundary.
@@ -266,6 +287,7 @@ int api_menu_entry(openrac_mod* mod, const char* label, openrac_menu_fn fn, void
     return OPENRAC_HOOK_OK;
 }
 
+// NOLINTNEXTLINE(readability-function-size): six parameters, the signature of openrac_api.menu_rect (openrac_mod.h)
 void api_menu_rect(openrac_mod* mod, int x, int y, int width, int height, uint32_t rgba) {
     // Only the open page's own mod draws, and only while its callback runs.
     if (mod == nullptr || mod != g_drawing || g_host == nullptr || g_host->menu_rect == nullptr) {
@@ -275,6 +297,7 @@ void api_menu_rect(openrac_mod* mod, int x, int y, int width, int height, uint32
     g_host->menu_rect(x, y, width, height, rgba);
 }
 
+// NOLINTNEXTLINE(readability-function-size): six parameters, the signature of openrac_api.menu_text (openrac_mod.h)
 void api_menu_text(openrac_mod* mod, int x, int y, int size, uint32_t rgba, const char* text) {
     // As menu_rect: the open page's mod, during its callback.
     if (mod == nullptr || mod != g_drawing || text == nullptr || g_host == nullptr
@@ -284,6 +307,8 @@ void api_menu_text(openrac_mod* mod, int x, int y, int size, uint32_t rgba, cons
 
     g_host->menu_text(x, y, size, rgba, text);
 }
+
+namespace {
 
 // A text of a mod's page: at most OPENRAC_UI_TEXT_MAX bytes, none for null.
 std::string ui_text(const char* text) {
@@ -305,6 +330,37 @@ bool main_item_opens(openrac_mod* mod, int page) {
                [&](const UiMainItem& item) { return item.page == page; }
            );
 }
+
+// Returns the page's own copy of `from`: its texts cut to size, its kind and flags to known values.
+UiItem ui_item_of(const openrac_ui_item& from) {
+    UiItem item;
+
+    // An unknown kind shows as a line of text.
+    item.kind = from.kind <= OPENRAC_UI_TEXT ? from.kind : OPENRAC_UI_TEXT;
+    item.flags = from.flags & OPENRAC_UI_DISABLED;
+    item.label = ui_text(from.label);
+    // A choice with none to choose from is a line of text.
+    const std::uint32_t choices =
+        from.choices != nullptr ? std::min<std::uint32_t>(from.choice_count, OPENRAC_UI_CHOICES_MAX)
+                                : 0;
+
+    // No values to show, so the item cannot stay a choice.
+    if (item.kind == OPENRAC_UI_CHOICE && choices == 0) {
+        item.kind = OPENRAC_UI_TEXT;
+    }
+
+    // Only a choice keeps its values.
+    for (std::uint32_t c = 0; item.kind == OPENRAC_UI_CHOICE && c < choices; ++c) {
+        item.choices.push_back(ui_text(from.choices[c]));
+    }
+
+    // The value shown is kept within the values there are.
+    item.choice = item.choices.empty() ? 0 : std::min<std::uint32_t>(from.choice, choices - 1);
+
+    return item;
+}
+
+}  // namespace
 
 int api_ui_page(openrac_mod* mod, uint32_t flags, openrac_ui_fn fn, void* user) {
     // A page is made only while its mod loads.
@@ -385,32 +441,7 @@ int api_ui_set(openrac_mod* mod, int page, const openrac_ui_content* content) {
 
     // Each item is copied with its texts cut to size and its kind and flags to known values.
     for (std::uint32_t i = 0; i < items; ++i) {
-        const openrac_ui_item& from = content->items[i];
-        UiItem item;
-
-        // An unknown kind shows as a line of text.
-        item.kind = from.kind <= OPENRAC_UI_TEXT ? from.kind : OPENRAC_UI_TEXT;
-        item.flags = from.flags & OPENRAC_UI_DISABLED;
-        item.label = ui_text(from.label);
-        // A choice with none to choose from is a line of text.
-        const std::uint32_t choices =
-            from.choices != nullptr
-                ? std::min<std::uint32_t>(from.choice_count, OPENRAC_UI_CHOICES_MAX)
-                : 0;
-
-        // No values to show, so the item cannot stay a choice.
-        if (item.kind == OPENRAC_UI_CHOICE && choices == 0) {
-            item.kind = OPENRAC_UI_TEXT;
-        }
-
-        // Only a choice keeps its values.
-        for (std::uint32_t c = 0; item.kind == OPENRAC_UI_CHOICE && c < choices; ++c) {
-            item.choices.push_back(ui_text(from.choices[c]));
-        }
-
-        // The value shown is kept within the values there are.
-        item.choice = item.choices.empty() ? 0 : std::min<std::uint32_t>(from.choice, choices - 1);
-        to.items.push_back(std::move(item));
+        to.items.push_back(ui_item_of(content->items[i]));
     }
 
     to.footer.clear();
@@ -502,10 +533,14 @@ struct MenuOption {
     std::string by;  // the mod's name, as the menu shows it
 };
 
+// NOLINTBEGIN(cppcoreguidelines-avoid-non-const-global-variables): openrac_api's C functions carry only the mod's pointer, and the menu reads the rows through free functions (11.4)
+
 // Guards g_menu_options: the game thread sets the rows, and the menu reads them from any thread.
 std::mutex g_menu_options_lock;
 // The rows, oldest call first; under g_menu_options_lock.
 std::vector<MenuOption> g_menu_options;
+
+// NOLINTEND(cppcoreguidelines-avoid-non-const-global-variables)
 
 }  // namespace
 

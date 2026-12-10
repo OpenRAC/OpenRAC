@@ -10,6 +10,8 @@ using namespace openrac;
 
 namespace openrac::mods::detail {
 
+namespace {
+
 // A hook point's signature as asked for: i32 and u32 are one, of the same width and passed the same
 // way, and the discs' prototypes differ in them (docs/port/MODS.md, section 4).
 std::string hook_signature_form(std::string signature) {
@@ -21,6 +23,46 @@ std::string hook_signature_form(std::string signature) {
 
     return signature;
 }
+
+// Fails `mod`'s load when `signature` is not the hook point `p`'s, i32 and u32 alike, saying
+// why. Returns whether it did.
+bool refuse_signature(
+    openrac_mod& mod, const HookPoint& p, const char* name, const char* signature
+) {
+    // A missing signature never matches; else the two compare in one spelling.
+    if (signature != nullptr
+        && hook_signature_form(p.signature) == hook_signature_form(signature)) {
+        return false;
+    }
+
+    mod.hook_refused = true;
+    mod.failure = std::format(
+        "hook point {} is {} here, not {}",
+        name,
+        p.signature,
+        signature != nullptr ? signature : "(none)"
+    );
+
+    return true;
+}
+
+// Warns when `mod`'s manifest's "hooks" does not list the hook point `id`, asked for as `name`.
+// The hook is taken all the same: the manifest should list what the mod takes.
+void warn_unlisted_hook(const openrac_mod& mod, const char* id, const char* name) {
+    // A hook the manifest's "hooks" names, by id or alias.
+    const auto listed = [&](const std::string& h) {
+        return std::strcmp(hook_id(*g_host, h.c_str()), id) == 0;
+    };
+
+    // Taken all the same, with a warning: the manifest should list what the mod takes.
+    if (std::none_of(mod.manifest.hooks.begin(), mod.manifest.hooks.end(), listed)) {
+        log::warn(
+            "mod {} takes hook point {}, which its manifest's \"hooks\" does not list", mod.id, name
+        );
+    }
+}
+
+}  // namespace
 
 int api_hook(
     openrac_mod* mod, const char* name, const char* signature, void* replacement, void** original
@@ -48,39 +90,19 @@ int api_hook(
         }
 
         // The mod's signature must be the point's, i32 and u32 alike; else the mod's load fails.
-        if (signature == nullptr
-            || hook_signature_form(p.signature) != hook_signature_form(signature)) {
-            mod->hook_refused = true;
-            mod->failure = std::format(
-                "hook point {} is {} here, not {}",
-                name,
-                p.signature,
-                signature != nullptr ? signature : "(none)"
-            );
+        if (refuse_signature(*mod, p, name, signature)) {
             return OPENRAC_HOOK_SIGNATURE;
         }
 
         // Detours' way: the replacement gets what was there (an earlier mod's, or the game's C).
+        // NOLINTNEXTLINE(misc-const-correctness): handed back through `original` and kept in `taken`, both void*
         void* before = *p.slot;
 
         *original = before != nullptr ? before : p.original;
         mod->taken.emplace_back(p.slot, before);
         *p.slot = replacement;
         mod->hooks.emplace_back(id);
-        // A hook the manifest's "hooks" names, by id or alias.
-        const auto listed = [&](const std::string& h) {
-            return std::strcmp(hook_id(*g_host, h.c_str()), id) == 0;
-        };
-
-        // Taken all the same, with a warning: the manifest should list what the mod takes.
-        if (std::none_of(mod->manifest.hooks.begin(), mod->manifest.hooks.end(), listed)) {
-            log::warn(
-                "mod {} takes hook point {}, which its manifest's \"hooks\" does not list",
-                mod->id,
-                name
-            );
-        }
-
+        warn_unlisted_hook(*mod, id, name);
         return OPENRAC_HOOK_OK;
     }
 
