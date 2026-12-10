@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
+// The --moby-states run (program/moby_states.h): it counts the ticks the asked level has run,
+// then writes its placed mobys to the file in the format of docs/port/MOBY_STATES.md and ends the
+// program.
 
 #include "program/moby_states.h"
 
@@ -16,15 +20,20 @@
 namespace openrac::program::moby_states {
 namespace {
 
+// The file the states go to; empty when no run asked for them. Only the game's thread touches it.
 std::filesystem::path g_out;
+// The ticks the level runs before its mobys are written; at least 1 once asked for.
 long g_ticks = 0;
 // Ticks the level has run so far, and ticks waited for it.
 long g_in_level = 0;
 long g_waited = 0;
 
 // A level that never comes (a wrong number, a broken file) ends the run after this many ticks.
+// Two minutes of the game's 60 ticks a second (assumed: the NTSC rate).
 constexpr long kMostWait = 60 * 60 * 2;
 
+// A moby's flags, the values of the mods' interface (OPENRAC_MOBY_PLACED, _DEAD and _HIDDEN in
+// sdk/include/openrac/openrac_mod.h).
 constexpr std::uint32_t kPlaced = 0x4u;
 constexpr std::uint32_t kDead = 0x10u;
 constexpr std::uint32_t kHidden = 0x40u;
@@ -34,6 +43,8 @@ float finite(float v) {
     return std::isfinite(v) ? v : 0.0f;
 }
 
+// Writes `mobys`, the level's placed ones only, to the asked file as JSON. Ends the program with
+// 1 when the file cannot be written.
 void write(const std::vector<openrac_game_moby_state>& mobys) {
     std::ofstream out(g_out, std::ios::binary | std::ios::trunc);
 
@@ -42,6 +53,7 @@ void write(const std::vector<openrac_game_moby_state>& mobys) {
         << ", \"mobys\": [";
     bool first = true;
 
+    // One JSON object a moby, comma-separated, each on its own line.
     for (const openrac_game_moby_state& m : mobys) {
         // Only the level's own mobys, by their record: the editor places those.
         if (!(m.flags & kPlaced) || m.key < 0) {
@@ -58,6 +70,7 @@ void write(const std::vector<openrac_game_moby_state>& mobys) {
 
     out << "\n]}\n";
 
+    // A file the editor cannot read must not look like a finished run.
     if (!out) {
         log::error("--moby-states: cannot write {}", g_out.string());
         std::exit(1);
@@ -68,6 +81,7 @@ void write(const std::vector<openrac_game_moby_state>& mobys) {
 
 void request(const std::filesystem::path& out, long ticks) {
     g_out = out;
+    // A run of no ticks still runs one, so the mobys have started.
     g_ticks = ticks < 1 ? 1 : ticks;
 }
 
@@ -76,6 +90,7 @@ bool requested() {
 }
 
 void tick() {
+    // No run asked for the states.
     if (g_out.empty()) {
         return;
     }
@@ -84,13 +99,16 @@ void tick() {
     // The level asked for, loaded and holding its mobys: its ticks count from here.
     std::vector<openrac_game_moby_state> mobys;
 
+    // Room for 4096 mobys (assumed to hold every level's), cut to the count the game fills in.
     if (play != nullptr && play->mobys != nullptr
         && openrac_game_loaded_overlay() == openrac_game_start_level) {
         mobys.resize(4096);
         mobys.resize(static_cast<std::size_t>(play->mobys(mobys.data(), 4096)));
     }
 
+    // The level is not there yet: wait for it, a tick at a time.
     if (mobys.empty()) {
+        // A level that never comes ends the run as a failure.
         if (++g_waited > kMostWait) {
             log::error("--moby-states: level {} never came", openrac_game_start_level);
             std::exit(1);
@@ -99,6 +117,7 @@ void tick() {
         return;
     }
 
+    // The level has not run the asked ticks yet.
     if (++g_in_level < g_ticks) {
         return;
     }

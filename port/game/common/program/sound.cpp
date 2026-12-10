@@ -52,22 +52,28 @@ long g_sound_retry_frame = 0;
 // OPENRAC_AUDIO_DUMP=FILE: the mix as the device gets it, as a WAV file. The header's sizes are
 // written when the output closes; a run killed before that leaves them 0, with the samples there.
 std::FILE* g_dump = nullptr;
+// The sample bytes written to the dump so far; written by the output's thread, read at close.
 std::uint64_t g_dump_bytes = 0;
 
 // The canonical 44-byte header of 16-bit PCM at the output's rate, little-endian.
 std::array<std::uint8_t, 44> wav_header(std::uint32_t data_bytes) {
     std::array<std::uint8_t, 44> h{};
 
+    // Writes `value` at `at` as `bytes` little-endian bytes.
     const auto put = [&h](std::size_t at, std::uint32_t value, int bytes) {
+        // One byte a pass, the lowest first; a byte is 8 bits.
         for (int i = 0; i < bytes; ++i) {
             h[at + static_cast<std::size_t>(i)] = static_cast<std::uint8_t>(value >> (i * 8));
         }
     };
+    // Writes a chunk's four-letter name at `at`.
     const auto tag = [&h](std::size_t at, const char* text) {
         std::copy_n(text, 4, h.begin() + static_cast<std::ptrdiff_t>(at));
     };
     const std::uint32_t frame = platform::kAudioChannels * sizeof(std::int16_t);
 
+    // The RIFF header's fields at their offsets: the sizes after the first 8 bytes, the 16-byte fmt
+    // chunk (format 1 is PCM, 16 bits a sample), then the data chunk (documented).
     tag(0, "RIFF");
     put(4, data_bytes + 36, 4);
     tag(8, "WAVE");
@@ -85,15 +91,18 @@ std::array<std::uint8_t, 44> wav_header(std::uint32_t data_bytes) {
     return h;
 }
 
+// Opens the OPENRAC_AUDIO_DUMP file and writes a header with sizes of 0, once a run.
 void open_dump() {
     const std::optional<std::string_view> path = env::value(env::Var::AudioDump);
 
+    // No dump was asked for, or it is already open.
     if (!path || g_dump != nullptr) {
         return;
     }
 
     g_dump = std::fopen(std::string(*path).c_str(), "wb");
 
+    // A path that cannot be written leaves the run without a dump.
     if (g_dump == nullptr) {
         log::warn("OPENRAC_AUDIO_DUMP: {} cannot be written", *path);
         return;
@@ -104,7 +113,9 @@ void open_dump() {
     std::fwrite(header.data(), 1, header.size(), g_dump);
 }
 
+// Adds `samples` to the dump when one is open. Called by the output's thread, or each tick.
 void write_dump(std::span<const std::int16_t> samples) {
+    // Without a dump the samples go only to the device.
     if (g_dump != nullptr) {
         g_dump_bytes += std::fwrite(samples.data(), sizeof(std::int16_t), samples.size(), g_dump)
                         * sizeof(std::int16_t);
@@ -113,6 +124,7 @@ void write_dump(std::span<const std::int16_t> samples) {
 
 // After the output has closed: no thread is writing.
 void close_dump() {
+    // There is no dump to finish.
     if (g_dump == nullptr) {
         return;
     }
@@ -133,12 +145,15 @@ int ahead_frames() {
 #else
     constexpr std::int64_t kDefaultMs = 20;
 #endif
+    // The setting is held between 0 and 200 ms; more would be heard as lag.
     const std::int64_t ms =
         std::clamp<std::int64_t>(env::integer(env::Var::AudioBufferMs, kDefaultMs), 0, 200);
 
-    return static_cast<int>(ms * platform::kAudioRate / 1000);
+    return static_cast<int>(ms * platform::kAudioRate / 1000);  // 1000 ms a second
 }
 
+// Returns the frames `output` (a platform::AudioOutput) has mixed and the device not yet played.
+// The sound engine calls it through openrac_sound_set_unheard.
 std::size_t unheard(void* output) {
     return static_cast<platform::AudioOutput*>(output)->unheard_frames();
 }
@@ -147,18 +162,23 @@ std::size_t unheard(void* output) {
 // device got silence: at most one line every kHealthSeconds.
 constexpr std::uint64_t kHealthSeconds = 10;
 
+// The output's health added up over one stretch of play.
 struct HealthWindow {
-    std::uint64_t since_ms = 0;
-    std::uint64_t short_frames = 0;
-    double worst_gap_ms = 0.0;
-    double worst_render_ms = 0.0;
+    std::uint64_t since_ms = 0;      // When the stretch began, in SDL ticks; 0 before the first.
+    std::uint64_t short_frames = 0;  // Frames the device got silence for.
+    double worst_gap_ms = 0.0;       // The longest wait between the device's requests.
+    double worst_render_ms = 0.0;    // The longest mix.
 };
 
+// The stretch being added up; only the main thread touches it.
 HealthWindow g_health;
 
+// Hands the output's health to the performance capture, and says in the log, once a stretch, how
+// much silence the device got. Needs an open output.
 void report_health() {
     const platform::AudioOutput::Health h = g_sound->take_health();
 
+    // The capture takes this frame's numbers only when one is running.
     if (stats::enabled()) {
         stats::gauge("audio short frames", h.short_frames);
         stats::gauge("audio request gap ms", h.worst_gap_ms);
@@ -170,14 +190,17 @@ void report_health() {
     g_health.worst_render_ms = std::max(g_health.worst_render_ms, h.worst_render_ms);
     const std::uint64_t now = SDL_GetTicks();
 
+    // The first frame starts the first stretch.
     if (g_health.since_ms == 0) {
         g_health.since_ms = now;
     }
 
+    // The stretch is not over yet; 1000 ms a second.
     if (now - g_health.since_ms < kHealthSeconds * 1000) {
         return;
     }
 
+    // A stretch with no silence says nothing.
     if (g_health.short_frames > 0) {
         log::warn(
             "audio: {:.1f} ms of silence in the last {} s, the mixer fell behind (longest mix "
@@ -201,10 +224,12 @@ bool audio_ticked() {
 
 void audio_tick() {
 #ifdef OPENRAC_FRONTEND
+    // Only a ticked run with a window renders its sound here; a device pulls it otherwise.
     if (!audio_ticked() || !g_window) {
         return;
     }
 
+    // One tick's frames, two samples a frame.
     static std::vector<std::int16_t> samples(
         static_cast<std::size_t>(platform::kAudioRate / tick_rate()) * 2
     );
@@ -233,6 +258,7 @@ void open_sound(bool report) {
         [](std::span<std::int16_t> samples) {
             // The game's sound and the menu's tones in float, the player's volume (settings.h: at
             // 0 the output is silence itself), the one limiter, then the device's 16 bits.
+            // The output's thread is the only caller, so the buffers can be kept between calls.
             static std::vector<float> mix;
             static audio::Limiter limiter;
             mix.resize(samples.size());
@@ -241,6 +267,7 @@ void open_sound(bool report) {
 
             // The player's volume, before the limiter so that a quieter output is never limited.
             if (const float gain = settings::output_gain(); gain < 1.0f) {
+                // The volume scales both channels alike.
                 for (float& sample : mix) {
                     sample *= gain;
                 }
@@ -255,7 +282,9 @@ void open_sound(bool report) {
         ahead
     );
 
+    // No device: the run goes on silent, and watch_sound tries again later.
     if (!g_sound) {
+        // A retry stays quiet, so the log has one line for a missing device.
         if (report) {
             log::warn("no sound: {}", why);
         }
@@ -263,6 +292,7 @@ void open_sound(bool report) {
         return;
     }
 
+    // Mixing ahead means the engine must count what is mixed but not heard yet.
     if (ahead > 0) {
         openrac_sound_set_unheard(&unheard, g_sound.get());
         log::verbose("sound: mixed {} ms ahead of the device", ahead * 1000 / platform::kAudioRate);
@@ -278,15 +308,19 @@ void reopen_sound() {
 }
 
 void watch_sound() {
+    // Without a window, or in a ticked run, there is no device to watch.
     if (!g_window || audio_ticked()) {
         return;
     }
 
+    // No device yet: try to open one again every 300 frames (5 or 6 s at the game's tick rate).
     if (!g_sound) {
+        // The time for the next try has come.
         if (g_frame >= g_sound_retry_frame) {
             g_sound_retry_frame = g_frame + 300;
             open_sound(false);
 
+            // This try found a device.
             if (g_sound) {
                 log::info("sound is back");
             }
@@ -300,12 +334,15 @@ void watch_sound() {
     std::string why;
     static bool reported = false;
 
+    // A stalled device that cannot be opened again is said once, and its return once.
     if (!g_sound->watch(why)) {
+        // The stop was already said.
         if (!reported) {
             log::warn("sound stopped and the device could not be opened again: {}", why);
             reported = true;
         }
     } else if (reported) {
+        // The device works again after a stop the log has said.
         log::info("sound is back");
         reported = false;
     }
@@ -325,6 +362,7 @@ extern "C" void openrac_game_infobot_sound(int opening) {
 
 extern "C" void openrac_game_special_sound(int item) {
 #ifdef OPENRAC_FRONTEND
+    // An item with no pickup sound of its own is said in the log.
     if (!openrac::audio::ui_sounds::play_pickup_audio(item)) {
         openrac::log::warn("Receiving audio unavailable for item {}", item);
     }

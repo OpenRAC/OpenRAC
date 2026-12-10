@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
+// The places of the player's files (program/file_places.h): the folders made on first use, and the
+// list the menu's Files tab shows, read from the command line's paths.
 
 #include "program/file_places.h"
 
@@ -23,6 +26,7 @@ std::filesystem::path own_folder(const char* name) {
 #if defined(__ANDROID__)
     std::filesystem::path dir = name;
 
+    // With no HOME the folder is relative to the working folder.
     if (const std::optional<std::string> home = env::system_variable("HOME");
         home && !home->empty()) {
         dir = std::filesystem::path(*home) / name;
@@ -35,6 +39,7 @@ std::filesystem::path own_folder(const char* name) {
     std::filesystem::create_directories(dir, ignored);
     const std::filesystem::path absolute = std::filesystem::absolute(dir, ignored);
 
+    // A path that cannot be made absolute is returned as it was built.
     return absolute.empty() ? dir : absolute;
 }
 
@@ -96,6 +101,7 @@ std::vector<FilePlace> file_places() {
         std::error_code ignored;
         const std::filesystem::path absolute = std::filesystem::absolute(place.folder, ignored);
 
+        // A path that cannot be made absolute stays as the command line gave it.
         if (!absolute.empty()) {
             place.folder = absolute.lexically_normal();
         }

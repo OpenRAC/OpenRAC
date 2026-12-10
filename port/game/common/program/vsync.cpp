@@ -74,14 +74,17 @@ void sample_state() {
 
     s.level = level == OPENRAC_OVERLAY_EXE ? -1 : level;
 
+    // Each of these reads is the game's, and a game that has none leaves its part out.
     if (openrac_game_mode != nullptr) {
         s.has_mode = openrac_game_mode(&s.mode) != 0;
     }
 
+    // The hero's place, when the game can say it.
     if (openrac_game_hero_position != nullptr) {
         s.has_hero = openrac_game_hero_position(s.hero) != 0;
     }
 
+    // The camera's place, when the game can say it.
     if (openrac_game_camera_position != nullptr) {
         s.has_camera = openrac_game_camera_position(s.camera) != 0;
     }
@@ -100,9 +103,10 @@ void crash_test() {
         return;
     }
 
-    char kind[16] = {};
+    char kind[16] = {};  // the kind's name, 15 letters at most and the end
     long frame = 0;
 
+    // A value that does not parse, or another frame, does nothing now.
     if (std::sscanf(test->c_str(), "%15[a-z]:%ld", kind, &frame) < 1 || g_frame != frame) {
         return;
     }
@@ -110,17 +114,24 @@ void crash_test() {
     log::warn("OPENRAC_CRASH_TEST: stopping on purpose ({})", kind);
     const std::string k = kind;
 
+    // Each kind fails in its own way; an unknown kind does nothing.
     if (k == "segv") {
+        // 0x0F000000 is past the game's memory, so the access is not mapped (assumed).
         *static_cast<volatile std::uint32_t*>(G(0x0F000000u)) = 1;
     } else if (k == "host") {
+        // Address 16 of the host is never mapped.
         *reinterpret_cast<volatile std::uint32_t*>(static_cast<std::uintptr_t>(16)) = 1;
     } else if (k == "abort") {
+        // The C library's abort.
         std::abort();
     } else if (k == "fpe") {
+        // A floating-point signal, raised directly.
         std::raise(SIGFPE);
     } else if (k == "fatal") {
+        // The log's own fatal error.
         log::fatalf("OPENRAC_CRASH_TEST: a fatal error on purpose");
     } else if (k == "trap") {
+        // The path a failed assertion of the game takes.
         openrac_game_crash(
             "the game raised a trap (a failed assertion of its own): OPENRAC_CRASH_TEST"
         );
@@ -140,6 +151,7 @@ void report_stall(bool sent) {
 
     undrawn = sent ? 0 : undrawn + 1;
 
+    // Said once a stall, on the tick it reaches the limit.
     if (undrawn != kStallTicks) {
         return;
     }
@@ -155,12 +167,14 @@ void report_stall(bool sent) {
         has_mode ? std::to_string(mode) : "-"
     );
 
+    // The 14 callers nearest the wait, enough to name it.
     for (int depth = 0; depth < 14; ++depth) {
         // A C string: openrac_host_caller leaves "?" past the stack's end.
         char who[256] = "";
 
         openrac_host_caller(depth, who, sizeof(who));
 
+        // A depth past the stack, or with no name, is left out.
         if (std::strcmp(who, "?") != 0 && who[0] != '\0') {
             log::warn("  {}", static_cast<const char*>(who));
         }
@@ -174,6 +188,7 @@ void write_reach() {
     // A view of env.h's values, which outlive the exit handlers (finish() calls this at exit).
     const std::optional<std::string_view> path = env::value(env::Var::Reach);
 
+    // Only a run that names a file writes one; a failed write is warned about.
     if (path && !path->empty()
         && openrac_guest_write_reach(path->data(), openrac_game.id, g_frame) == 0) {
         log::warn("OPENRAC_REACH: cannot write {}", *path);
@@ -197,11 +212,14 @@ void apply_writes() {
 #ifdef OPENRAC_FRONTEND
     since = g_window ? frontend::since_control() : -1;
 #endif
+    // One comma-separated entry a pass, until the script ends.
     for (const char* at = script->c_str(); at && *at;) {
         unsigned long frame = 0, address = 0, value = 0, length = 1;
         const bool from_control = *at == 'c';
+        // A c entry counts from control, which is -1 until control has begun.
         const std::int64_t now = from_control ? since : static_cast<std::int64_t>(g_frame);
 
+        // An entry with at least FRAME, ADDRESS and VALUE writes while its frames last.
         if (std::sscanf(
                 at + (from_control ? 1 : 0), "%lu:%lx:%lx:%lu", &frame, &address, &value, &length
             ) >= 3
@@ -212,6 +230,7 @@ void apply_writes() {
             std::memcpy(G(static_cast<gaddr>(address)), &word, 4);
         }
 
+        // The next entry follows a comma; with none, the script is done.
         at = std::strchr(at, ',');
         at = at ? at + 1 : nullptr;
     }
@@ -224,8 +243,9 @@ std::chrono::steady_clock::time_point g_tick_resumed{};
 // The game's tick length, stretched by a mod's slow motion (time_stretch) and the overlay's
 // [debug tools] (debug_overlay.h).
 std::chrono::microseconds tick_period() {
-    auto period = std::chrono::microseconds(1000000 / tick_rate());
+    auto period = std::chrono::microseconds(1000000 / tick_rate());  // a second over the rate
 
+    // The game's own slow motion, when it asks for one.
     if (openrac_game_tick_stretch > 1.0f) {
         period = std::chrono::microseconds(
             std::llround(static_cast<double>(period.count()) * openrac_game_tick_stretch)
@@ -238,6 +258,7 @@ std::chrono::microseconds tick_period() {
             std::chrono::microseconds(std::llround(static_cast<double>(period.count()) * stretch));
     }
 #ifdef OPENRAC_FRONTEND
+    // The overlay's slow motion needs the window it lives in.
     if (g_window) {
         period = std::chrono::microseconds(
             std::llround(
@@ -309,6 +330,7 @@ void finish() {
 static void keep_sixty_hz() {
     const openrac_front_end* fe = openrac_game_front_end;
 
+    // Only a game with the choice has it set back, and only when it reads 50 Hz.
     if (fe != nullptr && fe->video_mode != 0 && GREF(std::uint8_t, fe->video_mode) != 0) {
         GREF(std::uint8_t, fe->video_mode) = 0;
     }
@@ -355,6 +377,7 @@ int end_game_tick() {
     const std::uint32_t draws = g_reports_draws ? g_draws : ~0u;
     bool keep = false;
 
+    // Only the window reads the game's memory for a picture.
     if (g_window) {
         const auto* ram = runtime::Memory::get().base();
         const std::span<const std::uint8_t> memory(ram, runtime::Memory::get().ram_size());
@@ -368,6 +391,7 @@ int end_game_tick() {
         keep = !within_picture && undrawn.keep(g_reports_draws, draws, in_level);
         const bool capture = !within_picture && !keep_unsent && !keep;
 
+        // A new picture is captured now; a closed window ends the program.
         if (capture && !frontend::prepare_frame(memory, chain, earlier)) {
             leave();
         }
@@ -391,6 +415,7 @@ int end_game_tick() {
     // With a window, the renderer draws the frame from the game's memory; without one, a frame is
     // only paced, at the game's frame rate.
 #ifdef OPENRAC_FRONTEND
+    // The tick's timing and picture go to the window.
     if (g_window) {
         // The tick about to be drawn was due at the time the last one set (frames between ticks
         // count from it).
@@ -416,6 +441,7 @@ int end_game_tick() {
         );
         const auto* ram = runtime::Memory::get().base();
 
+        // The draws are counted again from the end of a picture, not from each send inside it.
         if (!within_picture) {
             g_draws = 0;
         }
@@ -424,9 +450,11 @@ int end_game_tick() {
         // this frame.
         watch_sound();
 
+        // Inside a picture nothing is drawn; a blank with no send shows the last picture again.
         if (within_picture) {
             // The picture goes on: the window keeps what it shows until the blank that ends it.
         } else if (keep_unsent) {
+            // The last picture is shown again; a closed window ends the program.
             if (!frontend::keep_picture()) {
                 leave();
             }
@@ -453,10 +481,12 @@ int end_game_tick() {
     static int shown_bolts = -1;
     static long bolts_frame = 0;
 
+    // A new level, or the return to the menus, shows its bolts again.
     if (const int level = openrac_game_loaded_overlay(); level != shown_level) {
         shown_level = level;
         shown_bolts = -1;
 
+        // The menus between levels are not a level to name.
         if (level != OPENRAC_OVERLAY_EXE) {
             log::info("now playing level {}", level);
         }
@@ -465,6 +495,7 @@ int end_game_tick() {
     // Its bolts too, when they change, at most every 600 frames: Discord takes few updates.
     if (shown_level != OPENRAC_OVERLAY_EXE && openrac_game_bolts != nullptr
         && (shown_bolts < 0 || g_frame >= bolts_frame + 600)) {
+        // A count the game cannot read, or one that has not changed, is not said.
         if (const int bolts = openrac_game_bolts(); bolts >= 0 && bolts != shown_bolts) {
             shown_bolts = bolts;
             bolts_frame = g_frame;
@@ -472,17 +503,20 @@ int end_game_tick() {
         }
     }
 
+    // The game's own per-frame work, when it has any.
     if (openrac_game_on_frame != nullptr) {
         openrac_game_on_frame(static_cast<unsigned>(g_frame));
     }
 
     run_tools();
 
+    // Every 600 frames, so a run that crashes still leaves most of its files.
     if (g_frame % 600 == 0) {
         write_reach();
         write_state_dump();
     }
 
+    // The run ends at --frames, or when the control client asks it to quit.
     if ((g_options.frames >= 0 && g_frame >= g_options.frames) || control::quitting()) {
 #ifdef OPENRAC_FRONTEND
         // A fixed-length run can stop with its last owned snapshot still recording.
@@ -510,22 +544,27 @@ int end_game_tick() {
     // h: one hash of COUNT words (any count) from ADDRESS.
     static const std::optional<std::string> watch = env_string(env::Var::Watch);
 
+    // Unset, nothing is watched.
     if (watch) {
         std::string line;
 
+        // One comma-separated entry a pass, until the list ends.
         for (const char* at = watch->c_str(); at && *at;) {
             unsigned long address = 0, count = 1;
             char kind = 'f';
 
             std::sscanf(at, "%lx:%lu:%c", &address, &count, &kind);
 
+            // A hash replaces the words: count is 0 after it, so none is logged.
             if (kind == 'h') {
                 // h: a hash of COUNT words (no limit) from ADDRESS, to see where two runs'
                 // memory first differs without logging it: 64-bit lanes, xor and multiply.
+                // The start value and the multiplier are FNV-1a's 64-bit ones (documented).
                 std::uint64_t hash = 0xcbf29ce484222325ull;
                 const auto* lane = static_cast<const std::uint8_t*>(G(static_cast<gaddr>(address)));
                 unsigned long n = count;
 
+                // Two words, 8 bytes, a lane; the shift by 29 mixes the high bits down.
                 for (; n >= 2; n -= 2, lane += 8) {
                     std::uint64_t v;
 
@@ -534,6 +573,7 @@ int end_game_tick() {
                     hash ^= hash >> 29;
                 }
 
+                // An odd count leaves one 4-byte word.
                 if (n != 0) {
                     std::uint32_t v;
 
@@ -545,10 +585,12 @@ int end_game_tick() {
                 count = 0;
             }
 
+            // At most 32 words an entry, 4 bytes each, to keep the line short.
             for (unsigned long i = 0; i < count && i < 32; ++i) {
                 std::uint32_t w;
                 const gaddr at_word = static_cast<gaddr>(address + 4 * i);
 
+                // d and l read the loaded level's copy of a global; the rest read the address.
                 const gaddr from = kind == 'd'   ? OPENRAC_DATA(at_word)
                                    : kind == 'l' ? OPENRAC_LDATA(0, at_word)
                                                  : at_word;
@@ -556,11 +598,13 @@ int end_game_tick() {
                 float f;
 
                 std::memcpy(&f, &w, 4);
+                // Floats unless the kind says words.
                 line += kind != 'f' ? std::format(" {}", static_cast<std::int32_t>(w))
                                     : std::format(" {:.4f}", f);
             }
 
             line += " |";
+            // The next entry follows a comma; with none, the list is done.
             at = std::strchr(at, ',');
             at = at ? at + 1 : nullptr;
         }
@@ -573,8 +617,9 @@ int end_game_tick() {
     // find who corrupts it.
     static const std::optional<std::string> guard = env_string(env::Var::Guard);
 
+    // Unset, no memory is guarded.
     if (guard) {
-        unsigned long from = 0, address = 0, bytes = 4, skip = 0;
+        unsigned long from = 0, address = 0, bytes = 4, skip = 0;  // one word unless BYTES says
 
         std::sscanf(guard->c_str(), "%lu:%lx:%lx:%lu", &from, &address, &bytes, &skip);
 
@@ -594,9 +639,11 @@ int end_game_tick() {
         stats::probe("OPENRAC_HITCH", "each tick that took over 1.25 tick times, in the log");
     static steady_clock::time_point hitch_from = now;
 
+    // Only a run that asks for hitches measures them.
     if (hitch) {
         const double ms = duration<double, std::milli>(now - hitch_from).count();
 
+        // Over 1.25 ticks, 1000 ms a second over the tick rate.
         if (ms > 1.25 * 1000.0 / tick_rate()) {
             log::info("frame {}: {:.1f} ms", g_frame, ms);
         }
@@ -604,9 +651,11 @@ int end_game_tick() {
 
     hitch_from = now;
 
+    // Once every 300 frames, when OPENRAC_FPS asks for it.
     if (fps && g_frame % 300 == 0) {
         const double seconds = duration<double>(now - fps_from).count();
 
+        // No time passed means no rate to say.
         if (seconds > 0.0) {
             log::info("frame {}: {:.1f} frames per second", g_frame, 300.0 / seconds);
         }
@@ -614,10 +663,12 @@ int end_game_tick() {
         fps_from = now;
     }
 
+    // An uncapped run goes to the next tick at once, with the frame's parity as the field.
     if (uncapped) {
         return static_cast<int>(g_frame & 1);
     }
 
+    // On the first tick, or more than 100 ms behind, the clock starts again from now.
     if (g_next_frame.time_since_epoch().count() == 0 || now > g_next_frame + milliseconds(100)) {
         g_next_frame = now;
     }
@@ -631,10 +682,13 @@ int end_game_tick() {
     if (g_window) {
         int frames = 0;
 
+        // Only a window that draws frames between ticks does; the time a screenshot took is added.
         if (frontend::wants_between()) {
             g_next_frame += frontend::take_shot_time();
 
+            // Ends when no more frame fits before the tick is due.
             for (int drawn; (drawn = frontend::between(g_next_frame)) != 0; ++frames) {
+                // A closed window ends the program.
                 if (drawn < 0) {
                     leave();
                 }

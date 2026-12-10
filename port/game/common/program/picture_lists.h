@@ -36,6 +36,7 @@ public:
     // whether the picture goes on (the window draws nothing at that blank and keeps `previous` for
     // the one that ends the picture). Not without the game's word, nor past kMostPictureLists.
     [[nodiscard]] bool send_within(std::uint32_t previous) {
+        // Without the game's word each send is a picture; a full list ends the picture here.
         if (!m_spans || m_lists.size() >= kMostPictureLists) {
             return false;
         }
@@ -51,12 +52,15 @@ public:
     [[nodiscard]] std::vector<std::uint32_t> take(std::uint32_t last) {
         std::vector<std::uint32_t> lists;
 
+        // From the last send back, so each list keeps the place of its last send.
         for (auto at = m_lists.rbegin(); at != m_lists.rend(); ++at) {
+            // `last` is drawn by the caller, and a list sent twice is drawn once.
             if (*at != last && std::find(lists.begin(), lists.end(), *at) == lists.end()) {
                 lists.push_back(*at);
             }
         }
 
+        // Back to the order the game sent them in.
         std::reverse(lists.begin(), lists.end());
         m_lists.clear();
         m_spans = false;

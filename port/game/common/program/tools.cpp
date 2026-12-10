@@ -60,13 +60,17 @@ std::int64_t since_control() {
 #endif
 }
 
+// Returns the game's tools (game_host.h), or null when the game installs none.
 const openrac_game_tools* tools() {
     return openrac_game_tools_host;
 }
 
+// Gives the hero every weapon, gadget or both once, as --unlock-all-weapons and
+// --unlock-all-gadgets ask, when the player first has control.
 void apply_unlocks(std::int64_t since) {
     static bool done = false;
 
+    // The unlock is given once, and only when an option asked for it.
     if (done || (!g_options.unlock_all_weapons && !g_options.unlock_all_gadgets)) {
         return;
     }
@@ -74,6 +78,7 @@ void apply_unlocks(std::int64_t since) {
     const auto* play = openrac_game_play_host;
     std::int32_t level = -1;
 
+    // Without a window there is no control count, so the playing phase stands in for control.
     if (since < 0
         && (g_window || !play || !play->phase
             || play->phase(&level) != OPENRAC_GAME_PHASE_PLAYING)) {
@@ -81,11 +86,14 @@ void apply_unlocks(std::int64_t since) {
     }
 
     done = true;
+    // Both options give "all"; otherwise the one asked for.
     const char* what = g_options.unlock_all_weapons
                            ? (g_options.unlock_all_gadgets ? "all" : "weapons")
                            : "gadgets";
+    // A game without a give tool counts as -1, the same as a word it does not know.
     const int changed = tools() && tools()->give ? tools()->give(what) : -1;
 
+    // A negative count means the game has no such unlock.
     if (changed < 0) {
         log::warn("This game cannot unlock {} from the command line", what);
     } else {
@@ -98,23 +106,28 @@ void apply_give(std::int64_t since) {
     static const std::optional<std::string> script = env_string(env::Var::Give);
     static std::uint64_t done = 0;  // a bit per entry, the first 64
 
+    // Nothing to give before control, or in a game with no give tool.
     if (!script || since < 0 || tools() == nullptr || tools()->give == nullptr) {
         return;
     }
 
     std::string_view rest = *script;
 
+    // The entries are read in order; only the first 64 have a bit in `done`.
     for (unsigned entry = 0; !rest.empty() && entry < 64; ++entry) {
         const std::size_t comma = rest.find(',');
         std::string_view item = rest.substr(0, comma);
 
+        // The last entry has no comma after it.
         rest = comma == std::string_view::npos ? std::string_view{} : rest.substr(comma + 1);
         const std::size_t at = item.find('@');
 
+        // An entry with no @FRAME is given at control, frame 0.
         const long frame = at == std::string_view::npos
                                ? 0
                                : std::strtol(std::string(item.substr(at + 1)).c_str(), nullptr, 10);
 
+        // An entry is given once, and not before its frame.
         if ((done >> entry & 1u) != 0 || since < frame) {
             continue;
         }
@@ -123,6 +136,7 @@ void apply_give(std::int64_t since) {
         const std::string what(item.substr(0, at));
         const int changed = tools()->give(what.c_str());
 
+        // A negative count means the game has nothing of that name.
         if (changed < 0) {
             log::warn("OPENRAC_GIVE: this game has no {}", what);
         } else {
@@ -138,20 +152,24 @@ void apply_give(std::int64_t since) {
 void apply_teleports(std::int64_t since) {
     static const std::optional<std::string> script = env_string(env::Var::Teleport);
 
+    // Nothing to move before control, or in a game with no teleport tool.
     if (!script || since < 0 || tools() == nullptr || tools()->teleport == nullptr) {
         return;
     }
 
+    // Each entry is FRAME:X:Y:Z, the entries split by commas; the loop ends after the last one.
     for (const char* at = script->c_str(); at && *at;) {
         long frame = 0;
         float xyz[3]{};
 
+        // An entry that is not four numbers is skipped; the hero is held only inside its frames.
         if (std::sscanf(at, "%ld:%f:%f:%f", &frame, &xyz[0], &xyz[1], &xyz[2]) == 4
             && since >= frame && since < frame + kTeleportHold) {
             tools()->teleport(xyz);
         }
 
         at = std::strchr(at, ',');
+        // No comma left: this was the last entry.
         at = at ? at + 1 : nullptr;
     }
 }
@@ -160,14 +178,17 @@ void apply_teleports(std::int64_t since) {
 
 // The time of the last vertical blank, on the clock of steady_clock, in milliseconds.
 std::atomic<std::int64_t> g_last_blank{0};
+// The seconds with no vertical blank before the run counts as stuck; 0 until OPENRAC_STUCK is read.
 long g_stuck_seconds = 0;
 
+// Returns the steady clock's time in milliseconds.
 std::int64_t now_ms() {
     using namespace std::chrono;
     return duration_cast<milliseconds>(steady_clock::now().time_since_epoch()).count();
 }
 
 #if !defined(_WIN32)
+// The game's thread, which the watcher signals so that the report's backtrace is the game's.
 pthread_t g_game_thread;
 
 // On the game's thread, wherever it spins: the report's backtrace is the function that does.
@@ -176,6 +197,7 @@ void on_stuck(int) {
 
     reason.str("stuck: no vertical blank for ").dec(g_stuck_seconds).str(" seconds");
     crash::report(reason.c_str(), crash::Kind::Fatal);
+    // Exit code 4 marks a run that stuck, here and in check_progress (assumed).
     std::_Exit(4);
 }
 #endif
@@ -185,15 +207,19 @@ void on_stuck(int) {
 void watch_blanks() {
 #if !defined(_WIN32)
     g_game_thread = pthread_self();
+    // SIGUSR2 runs on_stuck on the game's thread; on the alternate stack, which a spin may need.
     struct sigaction action{};
     action.sa_handler = on_stuck;
     action.sa_flags = SA_ONSTACK;
     sigemptyset(&action.sa_mask);
     sigaction(SIGUSR2, &action, nullptr);
+    // The watcher thread checks the blanks twice a second and ends after it signals the game once.
     std::thread([] {
+        // Ends when it has signalled the game, which then ends the program.
         for (;;) {
             std::this_thread::sleep_for(std::chrono::milliseconds(500));
 
+            // No blank for the set seconds (in ms) means the game is stuck.
             if (now_ms() - g_last_blank.load() > g_stuck_seconds * 1000) {
                 pthread_kill(g_game_thread, SIGUSR2);
                 return;
@@ -206,14 +232,17 @@ void watch_blanks() {
 // A stuck run: the tick goes on but the game does not (a load that waits for what no stub ever
 // sets). FRAMES window frames with no new level and no control.
 void check_progress(int level, std::int64_t since, long frames) {
+    // -2 is never a level, so the first call starts a new count.
     static int seen_level = -2;
     static long seen_at = 0;
 
+    // A new level starts the count again.
     if (level != seen_level) {
         seen_level = level;
         seen_at = g_frame;
     }
 
+    // FRAMES frames in one level with no control is a stuck load (0 switches this check off).
     if (frames > 0 && since < 0 && g_frame - seen_at > frames) {
         const std::string reason = std::format(
             "stuck: {} frames with no control in {}",
@@ -221,23 +250,29 @@ void check_progress(int level, std::int64_t since, long frames) {
             openrac_game_level_name(level)
         );
         crash::report(reason.c_str(), crash::Kind::Fatal);
+        // The same exit code as on_stuck: the run stuck.
         std::_Exit(4);
     }
 }
 
+// Checks OPENRAC_STUCK=SECONDS[:FRAMES] once a blank: starts the watch at the first call, then
+// notes this blank and the progress.
 void check_stuck(int level, std::int64_t since) {
     static const std::optional<std::string> script = env_string(env::Var::Stuck);
     static long frames = 0;
 
+    // No OPENRAC_STUCK: no check.
     if (!script) {
         return;
     }
 
+    // The first call reads the switch and starts the watch; at least one second.
     if (g_stuck_seconds == 0) {
         g_stuck_seconds = std::max(1l, std::strtol(script->c_str(), nullptr, 10));
         const std::size_t colon = script->find(':');
 
         frames =
+            // FRAMES is optional; without it the progress check is off.
             colon == std::string::npos ? 0 : std::strtol(script->c_str() + colon + 1, nullptr, 10);
         g_last_blank = now_ms();
         watch_blanks();
@@ -259,14 +294,17 @@ void run_tools() {
     apply_give(since);
     apply_teleports(since);
 
+    // The heal and scene skips are the game's tools; a game with none has neither.
     if (tools() != nullptr) {
         static const bool invincible = env::flag(env::Var::Invincible);
         static const bool skip_scenes = env::flag(env::Var::SkipScenes);
 
+        // OPENRAC_INVINCIBLE heals the hero every blank.
         if (invincible && tools()->heal != nullptr) {
             tools()->heal();
         }
 
+        // OPENRAC_SKIP_SCENES ends each cutscene as it starts.
         if (skip_scenes && tools()->end_scene != nullptr) {
             tools()->end_scene();
         }
@@ -278,6 +316,7 @@ void write_state_dump() {
     // exit, after the destructor of a static copy made here at the first periodic dump had run.
     const std::optional<std::string_view> path = env::value(env::Var::StateDump);
 
+    // No OPENRAC_STATE_DUMP, no dump.
     if (!path || path->empty()) {
         return;
     }
@@ -294,6 +333,7 @@ void write_state_dump() {
     );
     std::uint32_t mode = 0;
 
+    // The game mode is in the dump only when the game can say it.
     if (openrac_game_mode != nullptr && openrac_game_mode(&mode) != 0) {
         json += std::format(",\"mode\":{}", mode);
     }
@@ -301,6 +341,7 @@ void write_state_dump() {
     float position[3]{}, rotation[3]{};
     std::int32_t state = 0;
 
+    // The hero is in the dump only when the game can say where it is.
     if (openrac_game_hero != nullptr && openrac_game_hero(position, rotation, &state) != 0) {
         json += std::format(
             ",\"hero\":{{\"position\":[{},{},{}],\"rotation\":[{},{},{}],\"state\":{}}}",
@@ -314,21 +355,26 @@ void write_state_dump() {
         );
     }
 
+    // The game's own members of the dump, as JSON members, when it has a writer for them.
     if (tools() != nullptr && tools()->state_json != nullptr) {
+        // Room for the game's members, which it writes at most this many bytes of, with the end.
         static char members[8192];
 
+        // The writer returns the length it wrote; 0 adds nothing.
         if (tools()->state_json(members, sizeof members) > 0) {
             json += ",";
             json += members;
         }
     }
 #ifdef OPENRAC_FRONTEND
+    // The walk state exists only with a window.
     if (g_window) {
         json += ",\"walk\":" + frontend::walk_state();
     }
 #endif
     json += "}\n";
 
+    // A dump that cannot be written is logged and the run goes on.
     if (std::FILE* f = std::fopen(path->data(), "w")) {
         std::fwrite(json.data(), 1, json.size(), f);
         std::fclose(f);

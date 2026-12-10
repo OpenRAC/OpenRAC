@@ -47,16 +47,19 @@ int play_movie(
     int start_skips,
     void (*overlay)(const std::uint8_t* rgba, int width, int height)
 ) {
+    // A custom map that asks for no movies goes on as if this one had been skipped.
     if (openrac_game_map != nullptr && openrac_game_map->skip_movies) {
         log::info("map {}: disc movie at sector {} omitted", openrac_game_map->name, lsn);
         return 1;
     }
 
+    // A development run with --skip-movies plays none.
     if (g_options.skip_movies) {
         log::info("movie at sector {}: skipped by --skip-movies (development probe)", lsn);
         return 1;  // the same result as the movie player's Start-skip path
     }
 #if defined(OPENRAC_FRONTEND) && defined(OPENRAC_MOVIES)
+    // With no window, no disc files or an empty movie there is nothing to show: the game goes on.
     if (!g_window || !openrac_disc_available() || bytes == 0) {
         return 0;
     }
@@ -64,6 +67,7 @@ int play_movie(
     // The PSS file, by sector from the disc's files (its lump, through the sector map).
     std::vector<std::uint8_t> file(bytes);
 
+    // A movie that runs past the end of the disc's files (2048-byte sectors) is not played.
     if (!openrac_disc_read(static_cast<std::uint64_t>(lsn) * 2048, file.data(), file.size())) {
         log::warn("movie at sector {}: the disc's files end before it does", lsn);
         return 0;
@@ -71,6 +75,7 @@ int play_movie(
 
     std::optional<media::MoviePlayer> player;
 
+    // A file the movie reader cannot open is warned about and not played.
     try {
         player.emplace(media::Movie::open(file, static_cast<std::uint8_t>(channel)));
     } catch (const std::exception& e) {
@@ -92,27 +97,32 @@ int play_movie(
     std::string error;
     auto output = platform::AudioOutput::open(error);
 
+    // With no sound device the movie still plays, silent.
     if (!output) {
         log::warn("movie: no sound ({})", error);
     }
 
+    // One blank's worth of the movie's sound, two channels a frame.
     const int rate = tick_rate();
     const std::size_t per_blank = static_cast<std::size_t>(platform::kAudioRate / rate);
     std::vector<std::int16_t> samples(per_blank * 2);
     std::vector<std::uint8_t> rgba;
     std::shared_ptr<const media::VideoFrame> shown;
-    std::uint16_t previous = 0xFFFF;
+    std::uint16_t previous = 0xFFFF;  // no button held; the pad's bits are 0 when pressed
     int skipped = 0;
 
+    // Waits for the next blank at the game's tick rate; the loop below calls it on the main thread.
     auto pace = [&] {
         using namespace std::chrono;
         const auto now = steady_clock::now();
 
+        // On the first blank, or more than 100 ms behind, the clock starts again from now.
         if (g_next_frame.time_since_epoch().count() == 0
             || now > g_next_frame + milliseconds(100)) {
             g_next_frame = now;
         }
 
+        // One blank: a second (1000000 microseconds) over the tick rate.
         g_next_frame += microseconds(1000000 / rate);
         precise_wait::until(g_next_frame);
         g_frame++;
@@ -130,24 +140,29 @@ int play_movie(
         explicit MoviePlaying(bool on) : on(on) { frontend::set_movie_playing(on); }
 
         ~MoviePlaying() {
+            // Only a movie this set to playing is set back.
             if (on) {
                 frontend::set_movie_playing(false);
             }
         }
 
-        bool on;
+        bool on;  // True when the game draws the movie over its own picture.
     } movie_playing(overlay != nullptr);
 
+    // One pass a vertical blank; it ends when the video ends or Start skips it.
     for (std::uint64_t blank = 0;; ++blank) {
+        // The device gets this blank's sound, at the volume the player set.
         if (output) {
             output->set_gain(settings::output_gain());
             const std::size_t got = player->read_audio(samples);
 
+            // The audio stream can end before the video does.
             if (got > 0) {
                 output->queue(std::span<const std::int16_t>(samples.data(), got * 2));
             }
         }
 
+        // The time heard is what was handed over less what the device still holds.
         const std::uint64_t handed = (blank + 1) * per_blank;
         const std::uint64_t held = output ? static_cast<std::uint64_t>(output->queued_frames()) : 0;
 
@@ -155,17 +170,21 @@ int play_movie(
             static_cast<double>(handed > held ? handed - held : 0) / platform::kAudioRate;
         auto frame = player->frame_at(heard);
 
+        // No new picture yet keeps the last one up.
         if (frame) {
             shown = frame;
         }
 
+        // The last picture has been shown: the fade below follows.
         if (player->video_finished()) {
             break;
         }
 
+        // Nothing is drawn before the first picture is decoded.
         if (shown) {
             media::frame_to_rgba(*shown, rgba);
 
+            // The game draws the picture itself, or the window shows it; a closed window leaves.
             if (overlay != nullptr) {
                 overlay(rgba.data(), int(shown->width), int(shown->height));
             } else if (!frontend::show_picture(
@@ -180,24 +199,28 @@ int play_movie(
         if (overlay != nullptr && shown) {
             end_game_tick();
         } else if (overlay != nullptr) {
+            // With no picture yet there is no tick to draw, so the blank is only paced.
             pace();
         }
 
         // Start skips when pressed during the movie: what is held as it starts is not a press.
-        std::uint16_t buttons = 0xFFFF;
+        std::uint16_t buttons = 0xFFFF;  // no button held until the pad is read
         std::uint8_t analog[4];
 
         openrac_game_pad_through_mods(0, &buttons, analog);  // a mod's key bound to Start skips too
 
+        // What is held on the first blank counts as held before, so it does not skip.
         if (blank == 0) {
             previous = buttons;
         }
 
+        // Start is bit 0x0008 of the pad, 0 while pressed (documented).
         const bool start_now = (buttons & 0x0008) == 0;
         const bool start_before = (previous & 0x0008) == 0;
 
         previous = buttons;
 
+        // Only a movie the game lets Start skip ends on a fresh press.
         if (start_skips && start_now && !start_before) {
             crash::breadcrumb(crash::BreadcrumbThread::Main, "movie skip requested");
             log::info("movie at sector {}: Start pressed (pad {:#06x})", lsn, buttons);
@@ -205,6 +228,7 @@ int play_movie(
             break;
         }
 
+        // A movie the window shows itself is paced here, once a blank.
         if (overlay == nullptr) {
             pace();  // The overlay path already paced the blank above.
         }
@@ -216,6 +240,7 @@ int play_movie(
         crash::breadcrumb(crash::BreadcrumbThread::Main, "movie fade-out started");
     }
 
+    // Four fade steps and the black blank, only for a movie the window showed itself.
     for (int step = 0; step <= 4 && shown && overlay == nullptr; ++step) {
         frontend::show_picture(
             rgba.data(),
@@ -226,6 +251,7 @@ int play_movie(
         pace();
     }
 
+    // The device stops playing what is left of the movie's sound.
     if (output) {
         output->pause(true);
     }

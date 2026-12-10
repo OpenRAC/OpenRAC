@@ -25,6 +25,8 @@ namespace fs = std::filesystem;
 
 namespace {
 
+// Returns where the launcher builds the part: <data>/asm-part/lib<program>-part, with the
+// platform's library suffix.
 fs::path default_part(const openrac::program::Options& o) {
 #if defined(_WIN32)
     const char* suffix = ".dll";
@@ -37,6 +39,7 @@ fs::path default_part(const openrac::program::Options& o) {
     return o.data / "asm-part" / ("lib" + openrac::program::program_name() + "-part" + suffix);
 }
 
+// True once a part has registered its functions. Written before the game runs, then only read.
 bool g_loaded = false;
 
 // Whether this program calls functions through slots a part fills (cmake/Games.cmake).
@@ -56,6 +59,7 @@ void load_asm_part(const Options& o) {
     // Built with the disc, or with no assembly at all: nothing is called through a slot, and a
     // part left in the data folder (another build's) is not this one's.
     if (!kHasSlots) {
+        // Only a part the player named is worth a warning; a default one is quietly left alone.
         if (named) {
             log::warn(
                 "--asm-part {}: this build has the whole game in it, so the part is not loaded",
@@ -69,7 +73,9 @@ void load_asm_part(const Options& o) {
     const fs::path path = named ? o.asm_part : default_part(o);
     std::error_code ec;
 
+    // With no part the game runs until it calls a slot, which then stops it with the reason.
     if (!fs::is_regular_file(path, ec)) {
+        // A part the player named must be there.
         if (named) {
             log::fatalf("--asm-part {}: no such file", path.string());
         }
@@ -80,6 +86,7 @@ void load_asm_part(const Options& o) {
     std::string error;
     void* library = mods::library::open(path, error);
 
+    // A part that is there but does not load stops the program: its slots would stay empty.
     if (library == nullptr) {
         log::fatalf(
             "the part of the game built from your disc ({}) does not load: {}", path.string(), error
@@ -89,6 +96,7 @@ void load_asm_part(const Options& o) {
     using Register = int (*)();
     auto entry = reinterpret_cast<Register>(mods::library::symbol(library, "openrac_asm_register"));
 
+    // A library with no register function is some other library.
     if (entry == nullptr) {
         log::fatalf(
             "{} is not a part of the game built from a disc (no openrac_asm_register)",
@@ -98,6 +106,7 @@ void load_asm_part(const Options& o) {
 
     const int count = entry();
 
+    // A negative count is the part saying it needs what this program does not have.
     if (count < 0) {
         log::fatalf(
             "{} does not fit this game (it asks for what the game does not have): set the "
@@ -115,6 +124,7 @@ void load_asm_part(const Options& o) {
 // A function of the part, called through its slot (asmext.trampoline): the slot, or a stop that
 // says what is missing when the part was never built or loaded.
 extern "C" void* openrac_asm_external(void* fn, const char* name) {
+    // An empty slot: the part never filled it, so the function cannot run.
     if (fn == nullptr) {
         openrac::log::fatalf(
             "{} is in the part of the game built from your disc, which is {}: set the game up from "
@@ -130,6 +140,7 @@ extern "C" void* openrac_asm_external(void* fn, const char* name) {
 // Where the runtime's globals are, for a part on Android, where they are the game's own
 // (guest.h OPENRAC_PART_GLOBALS).
 extern "C" void* openrac_asm_global(const char* name) {
+// One check a global: its name with the openrac_ prefix gives its address.
 #define OPENRAC_PART_ADDRESS(type, field)                                                          \
     if (std::strcmp(name, "openrac_" #field) == 0) {                                               \
         return static_cast<void*>(&openrac_##field);                                               \
