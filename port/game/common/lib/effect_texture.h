@@ -21,26 +21,34 @@
 
 #include "openrac/guest.h"
 
+/* Finds the pixels and CLUT of `tex0` as the file comment says: writes them to `pixels` and `clut`,
+ * returns 1, 2 or 0. Each file that includes this keeps its own memory of TEX0 words. */
 static inline uint32_t openrac_effect_texture(
     uint64_t tex0, int count, gaddr records, uint32_t* pixels, uint32_t* clut
 ) {
+    /* The last 256 TEX0 words found in the records and their sources, reused oldest first. */
     static struct {
         uint64_t tex0;
         uint32_t pixels, clut;
     } known[256];
 
-    static int next = 0;
+    static int next = 0; /* The slot of `known` the next new word goes into. */
+    /* TEX0's TBP0 is bits 0 to 13 and its CBP bits 37 to 50 (documented: GS register TEX0). */
     const uint32_t tbp = (uint32_t)(tex0 & 0x3FFF);
     const uint32_t cbp = (uint32_t)((tex0 >> 37) & 0x3FFF);
 
+    /* The records are read from the last back, at most the first 64, so the latest upload wins. */
     for (int i = (count < 64 ? count : 64) - 1; i >= 0; --i) {
         const uint8_t* r = (const uint8_t*)G(records + (gaddr)i * 16);
 
+        /* A record whose pixel and CLUT blocks are the TEX0's is this texture's upload. */
         if (*(const uint16_t*)(r + 0xE) == tbp && *(const uint16_t*)(r + 6) == cbp) {
             *clut = *(const uint32_t*)(r + 0);
             *pixels = *(const uint32_t*)(r + 8);
 
+            /* A word already known takes the new sources; a new one takes the next slot. */
             for (int k = 0; k < 256; ++k) {
+                /* This slot holds the word. */
                 if (known[k].tex0 == tex0) {
                     known[k].pixels = *pixels;
                     known[k].clut = *clut;
@@ -56,7 +64,9 @@ static inline uint32_t openrac_effect_texture(
         }
     }
 
+    /* With no record this frame, the sources the word had when it was last paged in. */
     for (int k = 0; k < 256; ++k) {
+        /* This slot holds the word; a zero word is an empty slot, never a texture. */
         if (known[k].tex0 == tex0 && tex0 != 0) {
             *pixels = known[k].pixels;
             *clut = known[k].clut;

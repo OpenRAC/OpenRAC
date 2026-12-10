@@ -37,6 +37,7 @@ static inline float pose_velocity(float move_a_tick) {
     return move_a_tick * (float)POSE_TICKS_A_SECOND;
 }
 
+/* What the decision reads: the moby's animation and the pose's, as plain numbers. */
 typedef struct {
     int frames;   /* the pose's seq's keys */
     int moby_seq; /* the moby's seq, its blend's target seq, key and time to the next key */
@@ -57,10 +58,12 @@ static inline float pose_anim_error(const pose_anim_in* in) {
     float e = want - ((float)in->moby_frame + in->moby_time);
     const float frames = (float)in->frames;
 
+    /* The seq loops, so an error past half its keys is shorter the other way round. */
     while (e > 0.5f * frames) {
         e -= frames;
     }
 
+    /* The same, for an error past half the keys the other way. */
     while (e < -0.5f * frames) {
         e += frames;
     }
@@ -68,19 +71,24 @@ static inline float pose_anim_error(const pose_anim_in* in) {
     return e;
 }
 
+/* Decides what the moby's animation does this frame: returns a POSE_ANIM_ value and sets `speed`
+ * to the speed it runs at. */
 static inline int pose_anim_step(const pose_anim_in* in, float* speed) {
     *speed = in->pose_speed;
 
+    /* A pose in another seq than the one the moby plays or blends to starts a blend into it. */
     if (in->pose_seq != in->moby_target) {
         return POSE_ANIM_BLEND;
     }
 
+    /* A blend already under way plays on at its own speed. */
     if (in->moby_seq != in->moby_target) {
         return POSE_ANIM_BLENDING;
     }
 
     const float e = pose_anim_error(in);
 
+    /* Only a moby far from the pose's place is put there. */
     if (e > POSE_ANIM_DRIFT || e < -POSE_ANIM_DRIFT) {
         return POSE_ANIM_SET;
     }
@@ -88,6 +96,7 @@ static inline int pose_anim_step(const pose_anim_in* in, float* speed) {
      * only runs to catch up); otherwise it runs at the pose's speed, nudged. */
     float f = (in->pose_blending ? 0.0f : 1.0f) + POSE_ANIM_GAIN * e;
 
+    /* The speed never runs backwards, and never past the fastest. */
     if (f < 0.0f) {
         f = 0.0f;
     } else if (f > POSE_ANIM_FASTEST) {

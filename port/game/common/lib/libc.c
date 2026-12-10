@@ -127,6 +127,7 @@ double openrac_lib___divdf3(double a, double b) {
 }
 
 int openrac_lib___cmpdf2(double a, double b) {
+    /* A NaN is the one value unequal to itself; dpcmp answers 1 for it. */
     if (a != a || b != b) {
         return 1;
     }
@@ -134,6 +135,7 @@ int openrac_lib___cmpdf2(double a, double b) {
     return a < b ? -1 : (a > b ? 1 : 0);
 }
 
+/* __floatsidf: an int to a double, exact for every int. */
 double openrac_lib___floatsidf(int i) {
     return (double)i;
 }
@@ -141,14 +143,17 @@ double openrac_lib___floatsidf(int i) {
 /* __fixdfsi, __fixunsdfsi: towards zero, saturated past the range (dp-bit's dptoli and dptoul
  * give the limits there; a NaN gives 0), where the host's conversion is not defined. */
 int openrac_lib___fixdfsi(double d) {
+    /* A NaN is the one value unequal to itself, and gives 0. */
     if (d != d) {
         return 0;
     }
 
+    /* At or past 2^31 the int saturates at its largest. */
     if (d >= 2147483648.0) {
         return 0x7FFFFFFF;
     }
 
+    /* At or below -2^31 - 1 the int saturates at its smallest; above it, truncation still fits. */
     if (d <= -2147483649.0) {
         return (int)0x80000000u;
     }
@@ -157,10 +162,12 @@ int openrac_lib___fixdfsi(double d) {
 }
 
 unsigned int openrac_lib___fixunsdfsi(double d) {
+    /* Zero, a negative number and a NaN all give 0. */
     if (!(d > 0.0)) {
         return 0;
     }
 
+    /* At or past 2^32 the result saturates at its largest. */
     if (d >= 4294967296.0) {
         return 0xFFFFFFFFu;
     }
@@ -168,6 +175,7 @@ unsigned int openrac_lib___fixunsdfsi(double d) {
     return (unsigned int)d;
 }
 
+/* __truncdfsf2: a double to a float, rounded to nearest. */
 float openrac_lib___truncdfsf2(double d) {
     return (float)d;
 }
@@ -176,10 +184,12 @@ float openrac_lib___truncdfsf2(double d) {
  * one: negative gives 0). Past 2^64 the console's result is not defined; this
  * saturates rather than leaving it to the host's conversion. */
 unsigned long long openrac_lib___fixunsdfdi(double d) {
+    /* Zero, a negative number and a NaN all give 0. */
     if (!(d > 0.0)) {
         return 0;
     }
 
+    /* At or past 2^64 the result saturates at its largest. */
     if (d >= 18446744073709551616.0) {
         return ~0ull;
     }

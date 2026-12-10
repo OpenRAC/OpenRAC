@@ -99,6 +99,7 @@ void openrac_game_mc_state(gaddr command, gaddr result) {
     state_result = result;
 }
 
+/* Whether the game passed no name or an empty one, which the library refuses (MC_NO_NAME). */
 static int no_name(gaddr name) {
     return name == 0 || *(const char*)G(name) == 0;
 }
@@ -108,6 +109,7 @@ static int no_name(gaddr name) {
 static int tracing(void) {
     static int on = -1;
 
+    /* The variable is read once, on the first command. */
     if (on < 0) {
         on = openrac_env_string("OPENRAC_TRACE_MC") != NULL;
     }
@@ -115,15 +117,19 @@ static int tracing(void) {
     return on;
 }
 
+/* The file or folder and the mode or size of the command under way, for the trace line. */
 static const char* traced_name;
 static int traced_arg;
 
+/* Keeps the name and the number the trace line of the next finish() prints. */
 static void trace(const char* name, int arg) {
     traced_name = name;
     traced_arg = arg;
 }
 
+/* Ends command `cmd` with `result` for sceMcSync to report; 0, the library's "command started". */
 static int finish(int cmd, int result) {
+    /* With OPENRAC_TRACE_MC set, the command and its result go to stderr. */
     if (tracing()) {
         fprintf(
             stderr,
@@ -137,6 +143,8 @@ static int finish(int cmd, int result) {
         traced_arg = 0;
     }
 
+    /* Where the game's host C keeps the library's state, the command and result go into game
+     * memory. */
     if (state_command != 0) {
         GREF(int, state_command) = cmd;
         GREF(int, state_result) = result;
@@ -176,22 +184,28 @@ static char current_dir[2][512];
 /* Whether `name` is a disc serial as the card folders are named: SCUS_972.68, or SCES-50916 as
  * older launchers wrote it. */
 static int is_serial_folder(const char* name) {
+    /* A serial starts with four capital letters, the disc's prefix (SCUS, SCES). */
     for (int i = 0; i < 4; i++) {
+        /* Any other character there means the folder is not a card folder. */
         if (name[i] < 'A' || name[i] > 'Z') {
             return 0;
         }
     }
 
+    /* The prefix is followed by '_', or by '-' as older launchers wrote it. */
     if (name[4] != '_' && name[4] != '-') {
         return 0;
     }
 
     int digits = 0, dots = 0;
 
+    /* Five digits follow, with one dot allowed after the third (972.68). */
     for (const char* p = name + 5; *p; p++) {
+        /* Each digit counts toward the five. */
         if (*p >= '0' && *p <= '9') {
             digits++;
         } else if (*p == '.' && digits == 3 && dots == 0) {
+            /* One dot, after the third digit. */
             dots++;
         } else {
             return 0;
@@ -206,12 +220,14 @@ static int card_parent(char* parent, size_t size, char* own, size_t own_size) {
     const char* root = openrac_game_card_dir != NULL ? openrac_game_card_dir : "memcard";
     char path[1024];
 
+    /* A card path too long for the buffer has no parent to give. */
     if (snprintf(path, sizeof path, "%s", root) >= (int)sizeof path) {
         return 0;
     }
 
     size_t length = strlen(path);
 
+    /* Trailing separators are dropped, so the last part is the card folder's name. */
     while (length > 1 && (path[length - 1] == '/' || path[length - 1] == '\\')) {
         path[--length] = '\0';
     }
@@ -219,20 +235,24 @@ static int card_parent(char* parent, size_t size, char* own, size_t own_size) {
     char* slash = strrchr(path, '/');
     char* back = strrchr(path, '\\');
 
+    /* On Windows the last separator may be a backslash. */
     if (back != NULL && (slash == NULL || back > slash)) {
         slash = back;
     }
 
     const char* name = slash != NULL ? slash + 1 : path;
 
+    /* A path that ends in no name, or a name too long for `own`, names no card folder. */
     if (*name == '\0' || snprintf(own, own_size, "%s", name) >= (int)own_size) {
         return 0;
     }
 
+    /* A bare card folder name is in the working folder. */
     if (slash == NULL) {
         return snprintf(parent, size, "%s", ".") < (int)size;
     }
 
+    /* A card folder at the top of the file system has the root as its parent. */
     if (slash == path) {
         return snprintf(parent, size, "%s", "/") < (int)size;
     }
@@ -253,10 +273,12 @@ static int each_name(
     snprintf(query, sizeof query, "%s/*", dir);
     intptr_t h = _findfirst(query, &found);
 
+    /* A folder that cannot be listed gives 0. */
     if (h == -1) {
         return 0;
     }
 
+    /* One name a turn, until the search finds no more. */
     do {
         each(dir, found.name, data);
     } while (_findnext(h, &found) == 0);
@@ -265,12 +287,14 @@ static int each_name(
 #else
     DIR* d = opendir(dir);
 
+    /* A folder that cannot be opened gives 0. */
     if (d == NULL) {
         return 0;
     }
 
     struct dirent* ent;
 
+    /* One name a turn, until the folder has no more. */
     while ((ent = readdir(d)) != NULL) {
         each(dir, ent->d_name, data);
     }
@@ -281,6 +305,7 @@ static int each_name(
     return 1;
 }
 
+/* Whether `path` is a folder. */
 static int is_dir(const char* path) {
     struct stat st;
     return stat(path, &st) == 0 && S_ISDIR(st.st_mode);
@@ -288,15 +313,18 @@ static int is_dir(const char* path) {
 
 /* The search for another card holding a folder: the first serial folder by name that has it. */
 typedef struct {
-    const char* own;
-    const char* top;
-    char found[256];
+    const char* own; /* The first card's own folder name, never a match. */
+    const char* top; /* The top folder looked for. */
+    char found[256]; /* The card folder found so far; "" for none. */
 } neighbour_search;
 
+/* Keeps `name`, a folder beside the first card's, when it holds the top folder and sorts first. */
 static void consider_card(const char* parent, const char* name, void* data) {
     neighbour_search* search = (neighbour_search*)data;
     char path[1200];
 
+    /* Skip what is not another card with the folder, and any card later by name than the one
+     * found. */
     if (!is_serial_folder(name) || strcmp(name, search->own) == 0
         || (search->found[0] != '\0' && strcmp(name, search->found) >= 0)
         || snprintf(path, sizeof path, "%s/%s/%s", parent, name, search->top) >= (int)sizeof path
@@ -312,6 +340,7 @@ static int neighbour_card(const char* top, char* out, size_t size) {
     char parent[1024], own[256];
     neighbour_search search;
 
+    /* The root, a dot name, or no card parent leaves nothing to look for. */
     if (*top == '\0' || top[0] == '.' || !card_parent(parent, sizeof parent, own, sizeof own)) {
         return 0;
     }
@@ -320,6 +349,7 @@ static int neighbour_card(const char* top, char* out, size_t size) {
     search.top = top;
     search.found[0] = '\0';
 
+    /* An unreadable parent folder, or no card holding the folder, gives no card. */
     if (!each_name(parent, consider_card, &search) || search.found[0] == '\0') {
         return 0;
     }
@@ -337,19 +367,23 @@ static int card_path_of(int port, const char* name, char* out, size_t size, int*
     const char* dir = *name == '/' ? "" : current_dir[port != 0];
     char relative[1024];
 
+    /* Any number of leading slashes name the root. */
     while (*name == '/') {
         name++;
     }
 
+    /* A card's own path is assumed until another game's folder is found. */
     if (foreign != NULL) {
         *foreign = 0;
     }
 
+    /* A name too long for the buffer has no path. */
     if (snprintf(relative, sizeof relative, "%s%s%s", dir, *dir && *name ? "/" : "", name)
         >= (int)sizeof relative) {
         return 0;
     }
 
+    /* A full path too long for `out` has no path. */
     if (snprintf(
             out, size, "%s%s%s%s", root, port == 0 ? "" : ".slot2", *relative ? "/" : "", relative
         )
@@ -357,6 +391,8 @@ static int card_path_of(int port, const char* name, char* out, size_t size, int*
         return 0;
     }
 
+    /* Only the first card shows other games' folders, and the root itself is never another
+     * game's. */
     if (foreign == NULL || port != 0 || *relative == '\0') {
         return 1;
     }
@@ -364,6 +400,7 @@ static int card_path_of(int port, const char* name, char* out, size_t size, int*
     char top[256];
     const size_t top_length = strcspn(relative, "/");
 
+    /* A top folder name too long to copy cannot be another game's folder. */
     if (top_length >= sizeof top) {
         return 1;
     }
@@ -375,19 +412,23 @@ static int card_path_of(int port, const char* name, char* out, size_t size, int*
     snprintf(own_top, sizeof own_top, "%s/%s", root, top);
     struct stat st;
 
+    /* A top folder on this card is this card's own, never another game's. */
     if (stat(own_top, &st) == 0) {
         return 1;
     }
 
+    /* A path that climbs out with ".." is kept on this card. */
     for (const char* p = relative; *p;) {
         const size_t length = strcspn(p, "/");
 
+        /* The part is "..", which could leave the other game's folder. */
         if (length == 2 && p[0] == '.' && p[1] == '.') {
             return 1;
         }
 
         p += length;
 
+        /* Separators between parts are skipped. */
         while (*p == '/') {
             p++;
         }
@@ -395,10 +436,12 @@ static int card_path_of(int port, const char* name, char* out, size_t size, int*
 
     char other[1024];
 
+    /* No other card has this top folder, so the path stays on this card. */
     if (!neighbour_card(top, other, sizeof other)) {
         return 1;
     }
 
+    /* Another game's path too long for `out` has no path. */
     if (snprintf(out, size, "%s/%s", other, relative) >= (int)size) {
         return 0;
     }
@@ -413,6 +456,7 @@ static int card_path(int port, const char* name, char* out, size_t size) {
     return card_path_of(port, name, out, size, NULL);
 }
 
+/* Whether the card in `port` is inserted; the first card's folder is made when missing. */
 static int card_present(int port) {
     char path[1024];
 
@@ -428,6 +472,7 @@ static int card_present(int port) {
         return 0;
     }
 
+    /* The first card is always inserted, so its folder is made when it is missing. */
     if (port == 0) {
         make_dir(path); /* the first card is always inserted */
     }
@@ -444,18 +489,22 @@ int openrac_lib_sceMcInit(void) {
 int openrac_lib_sceMcGetInfo(int port, int slot, gaddr type, gaddr free_clusters, gaddr format) {
     (void)slot;
 
+    /* No card in the port is the library's "no card". */
     if (!card_present(port)) {
         return finish(MC_GET_INFO, MC_NO_CARD);
     }
 
+    /* The game may leave out the outputs it does not want. */
     if (type != 0) {
         GREF(int, type) = 2; /* a PS2 memory card */
     }
 
+    /* The free space is a fixed number of clusters (assumed: enough for any game's save). */
     if (free_clusters != 0) {
         GREF(int, free_clusters) = 7000;
     }
 
+    /* A formatted card reports 1 (assumed). */
     if (format != 0) {
         GREF(int, format) = 1;
     }
@@ -465,7 +514,9 @@ int openrac_lib_sceMcGetInfo(int port, int slot, gaddr type, gaddr free_clusters
 
 /* ---- Files ---- */
 
+/* The files the game may hold open at once; an open past them fails with -7. */
 #define MAX_FILES 8
+/* The open files, by the descriptor the game was handed; NULL for a free one. */
 static FILE* files[MAX_FILES];
 /* Each open file's path and whether the game wrote to it, for the save mark below. */
 static char file_paths[MAX_FILES][1024];
@@ -479,13 +530,14 @@ static int file_foreign[MAX_FILES];
 /* The save each file held when the game opened it to write, while it held a player's game; NULL
  * otherwise ("A save the game clears"). */
 static uint8_t* file_before[MAX_FILES];
+/* The length of each kept save. */
 static long file_before_size[MAX_FILES];
 
 /* The save the game in progress came from or last went to (game_host.h). */
 int openrac_game_save_in_use = -1;
 int32_t openrac_game_save_in_use_seconds;
 
-/* Tells the mods' loader of a save just written, beside its mark. */
+/* Tells the mods' loader of a save the game has written, beside its mark. */
 static void tell_written(const char* path);
 
 /* ---- The save mark ---- */
@@ -500,13 +552,16 @@ static void tell_written(const char* path);
 /* Which of the game's save files `name` is (a file name without its folder), -1 for none. The host
  * says what they are called (openrac_game_play_host->save_file, "save%d.bin"). */
 static int save_slot_of(const char* name) {
+    /* Without the host's file name pattern, no file is a save. */
     if (openrac_game_play_host == NULL || openrac_game_play_host->save_file == NULL) {
         return -1;
     }
 
+    /* The name is compared with each slot's file name. */
     for (int slot = 0; slot < openrac_game_play_host->save_slots; slot++) {
         char expected[64];
 
+        /* A pattern that does not fit the buffer matches no name. */
         if (snprintf(expected, sizeof expected, openrac_game_play_host->save_file, slot)
                 < (int)sizeof expected
             && strcmp(expected, name) == 0) {
@@ -517,12 +572,14 @@ static int save_slot_of(const char* name) {
     return -1;
 }
 
+/* Whether `name` is one of the game's save files. */
 static int is_save_file(const char* name) {
     return save_slot_of(name) >= 0;
 }
 
 /* The mark's own name for a save's path, "" when it does not fit. */
 static void mark_path(const char* save_path, char* out, size_t size) {
+    /* A mark path that does not fit is left empty, so no mark is written. */
     if (snprintf(out, size, "%s.mods", save_path) >= (int)size) {
         *out = '\0';
     }
@@ -533,10 +590,12 @@ static void mark_path(const char* save_path, char* out, size_t size) {
 static uint8_t* read_whole(const char* path, long* size_out) {
     FILE* f = fopen(path, "rb");
 
+    /* A file that cannot be opened has nothing to read. */
     if (f == NULL) {
         return NULL;
     }
 
+    /* A file that cannot be measured is not read. */
     if (fseek(f, 0, SEEK_END) != 0) {
         fclose(f);
         return NULL;
@@ -544,6 +603,7 @@ static uint8_t* read_whole(const char* path, long* size_out) {
 
     const long size = ftell(f);
 
+    /* An empty file, or one that cannot be rewound, is not read. */
     if (size <= 0 || fseek(f, 0, SEEK_SET) != 0) {
         fclose(f);
         return NULL;
@@ -551,6 +611,7 @@ static uint8_t* read_whole(const char* path, long* size_out) {
 
     uint8_t* bytes = (uint8_t*)malloc((size_t)size);
 
+    /* Out of memory: nothing is read. */
     if (bytes == NULL) {
         fclose(f);
         return NULL;
@@ -560,6 +621,7 @@ static uint8_t* read_whole(const char* path, long* size_out) {
 
     fclose(f);
 
+    /* A short read is no whole file. */
     if (read != (size_t)size) {
         free(bytes);
         return NULL;
@@ -575,6 +637,7 @@ static uint8_t* read_whole(const char* path, long* size_out) {
  * save and says whether it is one the game would load (game_host.h, rac1/host/play.c). Without a
  * host answer nothing is marked, which leaves a save plain rather than marking every slot. */
 static int players_save(const char* path, long* size_out, int32_t* seconds_out) {
+    /* Without the host's answer no save counts as a player's. */
     if (openrac_game_play_host == NULL || openrac_game_play_host->save_info == NULL) {
         return 0;
     }
@@ -582,6 +645,7 @@ static int players_save(const char* path, long* size_out, int32_t* seconds_out) 
     long size = 0;
     uint8_t* bytes = read_whole(path, &size);
 
+    /* A file that cannot be read whole is no player's save. */
     if (bytes == NULL) {
         return 0;
     }
@@ -593,10 +657,12 @@ static int players_save(const char* path, long* size_out, int32_t* seconds_out) 
                      != 0;
     free(bytes);
 
+    /* The caller may leave out the size. */
     if (size_out != NULL) {
         *size_out = size;
     }
 
+    /* The caller may leave out the play time. */
     if (seconds_out != NULL) {
         *seconds_out = seconds;
     }
@@ -604,11 +670,12 @@ static int players_save(const char* path, long* size_out, int32_t* seconds_out) 
     return real;
 }
 
+/* Whether the file at `path` holds a player's game (players_save, without the size or the time). */
 static int is_a_players_save(const char* path) {
     return players_save(path, NULL, NULL);
 }
 
-/* Writes or removes the mark beside the save at `path`, which the game has just written. An empty
+/* Writes or removes the mark beside the save at `path`, which the game has written. An empty
  * slot never keeps one: the game writes all five files when it makes its folder on a fresh card,
  * and only the ones the player saved into are marked. */
 static void mark_save(const char* path) {
@@ -617,10 +684,12 @@ static void mark_save(const char* path) {
 
     mark_path(path, mark, sizeof mark);
 
+    /* A save path too long for its mark has no mark. */
     if (*mark == '\0') {
         return;
     }
 
+    /* Played without mods, or a blank slot: the mark goes. */
     if (strcmp(mods, "[]") == 0 || !is_a_players_save(path)) {
         /* Played without mods, or a slot with no game in it: the save is plain. */
         remove(mark);
@@ -636,12 +705,14 @@ static void mark_save(const char* path) {
 #else
     const int ok = localtime_r(&now, &parts) != NULL;
 #endif
+    /* A clock that cannot be read leaves the time empty. */
     if (!ok || strftime(when, sizeof when, "%Y-%m-%dT%H:%M:%S", &parts) == 0) {
         snprintf(when, sizeof when, "%s", "");
     }
 
     FILE* f = fopen(mark, "wb");
 
+    /* A mark that cannot be written is left out; the save is still there. */
     if (f == NULL) {
         return;
     }
@@ -650,7 +721,9 @@ static void mark_save(const char* path) {
     fclose(f);
 }
 
+/* Tells the mods' loader, when one listens, of the save at `path` and whether it holds a game. */
 static void tell_written(const char* path) {
+    /* The mods' loader may not have asked to be told. */
     if (openrac_game_save_written != NULL) {
         openrac_game_save_written(path, is_a_players_save(path));
     }
@@ -678,24 +751,29 @@ static void tell_written(const char* path) {
  * nothing from anyone and passes (the game finds its folder later); a file that is there is left
  * alone, and sceMcDelete (the game clearing a folder it finds damaged) deletes nothing. */
 
+/* What the filter does with the game's writes (openrac_game_card_filter's `mode`). */
 #define CARD_PASS 0
 #define CARD_DISCARD 1
 #define CARD_REDIRECT 2
 
+/* What became of one open file's writes: as the game asked, dropped, or sent to the private
+ * copy. */
 #define FATE_ASKED 0
 #define FATE_DROPPED 1
 #define FATE_REDIRECTED 2
 
-static int card_mode = CARD_PASS;
-static char card_folder[256];
-static int card_slot = -1;
-static uint32_t card_saves;
+static int card_mode = CARD_PASS; /* What the filter does with writes now. */
+static char card_folder[256];     /* The redirect folder under the card's root; "" otherwise. */
+static int card_slot = -1;        /* The slot the mod named; -1: the game's own. */
+static uint32_t card_saves;       /* The redirected saves put in place so far. */
 
 int openrac_game_card_filter(int mode, const char* folder) {
+    /* An unknown mode is refused and the filter stays as it was. */
     if (mode != CARD_PASS && mode != CARD_DISCARD && mode != CARD_REDIRECT) {
         return 0;
     }
 
+    /* A redirect needs a folder name that fits. */
     if (mode == CARD_REDIRECT
         && (folder == NULL || *folder == '\0' || strlen(folder) >= sizeof card_folder)) {
         return 0;
@@ -704,6 +782,7 @@ int openrac_game_card_filter(int mode, const char* folder) {
     card_mode = mode;
     snprintf(card_folder, sizeof card_folder, "%s", mode == CARD_REDIRECT ? folder : "");
 
+    /* Passing writes forgets the slot the mod named. */
     if (mode == CARD_PASS) {
         card_slot = -1;
     }
@@ -725,12 +804,14 @@ static int redirect_path(int slot, char* out, size_t size) {
     const char* root = openrac_game_card_dir != NULL ? openrac_game_card_dir : "memcard";
     char name[64];
 
+    /* Without the host's file name pattern, or with a name too long, there is no file. */
     if (openrac_game_play_host == NULL || openrac_game_play_host->save_file == NULL
         || snprintf(name, sizeof name, openrac_game_play_host->save_file, slot)
                >= (int)sizeof name) {
         return 0;
     }
 
+    /* A folder path too long for `out` has no file. */
     if (snprintf(out, size, "%s/%s", root, card_folder) >= (int)size) {
         return 0;
     }
@@ -749,12 +830,14 @@ static int sibling(const char* path, const char* suffix, char* out, size_t size)
 static int copy_file(const char* from, const char* to) {
     FILE* in = fopen(from, "rb");
 
+    /* A file that cannot be opened is not copied. */
     if (in == NULL) {
         return 0;
     }
 
     FILE* out = fopen(to, "wb");
 
+    /* A target that cannot be made is not written. */
     if (out == NULL) {
         fclose(in);
         return 0;
@@ -764,12 +847,15 @@ static int copy_file(const char* from, const char* to) {
     size_t n;
     int ok = 1;
 
+    /* Block by block until the source ends. */
     while ((n = fread(block, 1, sizeof block, in)) > 0) {
+        /* A short write fails the copy, though the rest is still tried. */
         if (fwrite(block, 1, n, out) != n) {
             ok = 0;
         }
     }
 
+    /* A read error, or a target that cannot be closed, fails the copy. */
     if (ferror(in) || fclose(out) != 0) {
         ok = 0;
     }
@@ -794,6 +880,7 @@ static void settle(FILE* f) {
 static int put_in_place(const char* temp, const char* target) {
     char previous[1100];
 
+    /* A copy the game would not load never replaces the save. */
     if (!sibling(target, ".bak", previous, sizeof previous) || !is_a_players_save(temp)) {
         remove(temp);
         return 0;
@@ -801,12 +888,14 @@ static int put_in_place(const char* temp, const char* target) {
 
     FILE* there = fopen(target, "rb");
 
+    /* The save that is there now becomes the `.bak`. */
     if (there != NULL) {
         fclose(there);
         remove(previous);
         rename(target, previous);
     }
 
+    /* When the copy cannot take the save's name, the `.bak` goes back to it. */
     if (rename(temp, target) != 0) {
         rename(previous, target);
         remove(temp);
@@ -820,6 +909,7 @@ static int put_in_place(const char* temp, const char* target) {
 int openrac_game_card_write(int slot, const uint8_t* bytes, uint32_t size) {
     char target[1024], temp[1100];
 
+    /* Only the redirect mode with a whole save to write and a path for it writes anything. */
     if (card_mode != CARD_REDIRECT || bytes == NULL || size == 0
         || !redirect_path(slot, target, sizeof target)
         || !sibling(target, ".tmp", temp, sizeof temp)) {
@@ -828,6 +918,7 @@ int openrac_game_card_write(int slot, const uint8_t* bytes, uint32_t size) {
 
     FILE* f = fopen(temp, "wb");
 
+    /* A copy that cannot be made leaves the save as it was. */
     if (f == NULL) {
         return 0;
     }
@@ -837,6 +928,7 @@ int openrac_game_card_write(int slot, const uint8_t* bytes, uint32_t size) {
     settle(f);
     fclose(f);
 
+    /* A short write, or a copy the game would not load, leaves the save as it was. */
     if (!written || !put_in_place(temp, target)) {
         remove(temp);
         return 0;
@@ -854,18 +946,21 @@ static int start_redirect(
 ) {
     char previous[1100];
 
+    /* No path for the save, its copy or its `.bak` means no copy. */
     if (!redirect_path(card_slot >= 0 ? card_slot : slot, target, target_size)
         || !sibling(target, ".tmp", temp, temp_size)
         || !sibling(target, ".bak", previous, sizeof previous)) {
         return 0;
     }
 
+    /* The copy starts from the save, or from its `.bak` when the save is missing. */
     if (copy_file(target, temp) || copy_file(previous, temp)) {
         return 1;
     }
     /* Nothing yet: a whole save written over it is a save, a part of one comes to nothing. */
     FILE* f = fopen(temp, "wb");
 
+    /* A copy that cannot be made means no copy. */
     if (f == NULL) {
         return 0;
     }
@@ -879,6 +974,7 @@ static int start_redirect(
 static int is_there(const char* path) {
     FILE* f = fopen(path, "rb");
 
+    /* A file that cannot be opened is not there. */
     if (f == NULL) {
         return 0;
     }
@@ -905,6 +1001,7 @@ static const char* base_name(const char* path) {
     const char* slash = strrchr(path, '/');
     const char* back = strrchr(path, '\\');
 
+    /* On Windows the last separator may be a backslash. */
     if (back != NULL && (slash == NULL || back > slash)) {
         slash = back;
     }
@@ -932,6 +1029,7 @@ static int folder_of(const char* path, char* out, size_t size) {
 static void copy_into_backup(const char* dir, const char* name, void* data) {
     char from[1100], to[1100];
 
+    /* Paths too long for the buffers are skipped. */
     if (snprintf(from, sizeof from, "%s/%s", dir, name) >= (int)sizeof from
         || snprintf(to, sizeof to, "%s/%s", (const char*)data, name) >= (int)sizeof to) {
         return;
@@ -981,6 +1079,7 @@ static int start_backup(const char* folder) {
 static void keep_cleared_save(const char* path, const uint8_t* bytes, long size) {
     char folder[1024], kept[1300];
 
+    /* A save with no folder has no backup to go in. */
     if (!folder_of(path, folder, sizeof folder)) {
         return;
     }
@@ -990,6 +1089,7 @@ static void keep_cleared_save(const char* path, const uint8_t* bytes, long size)
         return;
     }
 
+    /* A path too long for the buffer is not kept. */
     if (snprintf(kept, sizeof kept, "%s/%s/%s", backup_dir, base_name(folder), base_name(path))
         >= (int)sizeof kept) {
         return;
@@ -997,6 +1097,7 @@ static void keep_cleared_save(const char* path, const uint8_t* bytes, long size)
 
     FILE* f = fopen(kept, "wb");
 
+    /* A copy that cannot be made is left out; the game's clear goes on. */
     if (f == NULL) {
         return;
     }
@@ -1008,6 +1109,7 @@ static void keep_cleared_save(const char* path, const uint8_t* bytes, long size)
 /* The player's save at `path` in a buffer the caller frees, before the game writes over it; NULL
  * for a slot that holds no game. */
 static uint8_t* players_save_bytes(const char* path, long* size_out) {
+    /* Without the host's answer, or for a file that is no save, there is nothing to keep. */
     if (openrac_game_play_host == NULL || openrac_game_play_host->save_info == NULL
         || save_slot_of(base_name(path)) < 0) {
         return NULL;
@@ -1041,6 +1143,7 @@ static void keep_folder_before_delete(const char* path) {
 
     /* Any slot with a game in it is worth the copy. */
     for (int slot = 0; slot < openrac_game_play_host->save_slots; slot++) {
+        /* A slot file name and path that fit, holding a game, start the backup. */
         if (snprintf(name, sizeof name, openrac_game_play_host->save_file, slot) < (int)sizeof name
             && snprintf(save, sizeof save, "%s/%s", folder, name) < (int)sizeof save
             && is_a_players_save(save)) {
@@ -1052,6 +1155,7 @@ static void keep_folder_before_delete(const char* path) {
 
 /* What the filter makes of opening `path` with `mode`. */
 static int fate_of(const char* path, int mode) {
+    /* Without the filter, or for an open that reads only, the open goes as asked. */
     if (card_mode == CARD_PASS || (mode & (2 | 0x200)) == 0) {
         return FATE_ASKED;
     }
@@ -1059,6 +1163,7 @@ static int fate_of(const char* path, int mode) {
      * not on the card yet would otherwise make it there. */
     const char* slash = strrchr(path, '/');
 
+    /* A file that is not a save: a write over one that is there is dropped, a new one made. */
     if (save_slot_of(slash != NULL ? slash + 1 : path) < 0) {
         return is_there(path) ? FATE_DROPPED : FATE_ASKED;
     }
@@ -1072,12 +1177,14 @@ int openrac_lib_sceMcOpen(int port, int slot, gaddr name, int mode) {
     char path[1024];
     int foreign = 0;
 
+    /* A missing name is refused before a command starts, so sceMcSync reports nothing new. */
     if (no_name(name)) {
         return MC_NO_NAME;
     }
 
     trace((const char*)G(name), mode);
 
+    /* No card, or a path too long, is the library's "no card". */
     if (!card_present(port)
         || !card_path_of(port, (const char*)G(name), path, sizeof path, &foreign)) {
         return finish(MC_OPEN, MC_NO_CARD);
@@ -1090,13 +1197,16 @@ int openrac_lib_sceMcOpen(int port, int slot, gaddr name, int mode) {
 
     int fd = -1;
 
+    /* The first free descriptor is the file's. */
     for (int i = 0; i < MAX_FILES; i++) {
+        /* A free one is taken. */
         if (files[i] == NULL) {
             fd = i;
             break;
         }
     }
 
+    /* All files open: the open fails (-7, assumed to be the library's "too many open files"). */
     if (fd < 0) {
         return finish(MC_OPEN, -7);
     }
@@ -1104,18 +1214,21 @@ int openrac_lib_sceMcOpen(int port, int slot, gaddr name, int mode) {
     FILE* f = NULL;
     int fate = foreign ? FATE_ASKED : fate_of(path, mode);
 
+    /* Another game's file is opened to read. */
     if (foreign) {
         f = fopen(path, "rb");
     } else if (fate == FATE_REDIRECTED) {
         const char* slash = strrchr(path, '/');
         char temp[1100];
 
+        /* The write goes to a private copy of the save in the redirect folder. */
         if (start_redirect(
                 save_slot_of(slash != NULL ? slash + 1 : path), path, sizeof path, temp, sizeof temp
             )) {
             f = fopen(temp, "r+b");
         }
 
+        /* No copy can be made (a full disk): the write comes to nothing, never to the save. */
         if (f == NULL) {
             /* No copy can be made (a full disk): the write comes to nothing, never to the save. */
             fate = FATE_DROPPED;
@@ -1124,6 +1237,7 @@ int openrac_lib_sceMcOpen(int port, int slot, gaddr name, int mode) {
     } else if (fate == FATE_DROPPED) {
         f = fopen(path, "rb");
 
+        /* A dropped write opens the file to read, or a temporary file for a save not there yet. */
         if (f == NULL && (mode & 0x200) != 0) {
             /* A save the card does not have, created while writes are dropped: the game writes
              * to nothing and is told it went well, as for any dropped write. */
@@ -1132,15 +1246,19 @@ int openrac_lib_sceMcOpen(int port, int slot, gaddr name, int mode) {
     } else if (mode & 0x200) {
         f = fopen(path, "r+b");
 
+        /* A create-mode open makes the file when it is missing. */
         if (f == NULL) {
             f = fopen(path, "w+b");
         }
     } else if (mode & 2) {
+        /* A write-mode open without create needs the file there already. */
         f = fopen(path, "r+b");
     } else {
+        /* A read-mode open. */
         f = fopen(path, "rb");
     }
 
+    /* A file that could not be opened is "not found". */
     if (f == NULL) {
         return finish(MC_OPEN, MC_NOT_FOUND);
     }
@@ -1166,10 +1284,12 @@ int openrac_lib_sceMcOpen(int port, int slot, gaddr name, int mode) {
 int openrac_lib_sceMcClose(int fd) {
     trace(fd >= 0 && fd < MAX_FILES ? file_paths[fd] : "", fd);
 
+    /* A descriptor out of range or not open fails. */
     if (fd < 0 || fd >= MAX_FILES || files[fd] == NULL) {
         return finish(MC_CLOSE, MC_FAILED);
     }
 
+    /* A redirected copy's bytes go to the disk before the close. */
     if (file_fate[fd] == FATE_REDIRECTED) {
         settle(files[fd]);
     }
@@ -1192,11 +1312,13 @@ int openrac_lib_sceMcClose(int fd) {
         return finish(MC_CLOSE, MC_OK);
     }
 
-    /* The party's save just written: in place now, whole, or not at all. */
+    /* The party's save the game wrote: in place now, whole, or not at all. */
     if (file_fate[fd] == FATE_REDIRECTED) {
         char temp[1100];
 
+        /* The copy is the `.tmp` beside the redirect folder's save. */
         if (sibling(file_paths[fd], ".tmp", temp, sizeof temp)) {
+            /* A copy the game never wrote to is dropped. */
             if (!file_written[fd]) {
                 remove(temp);
             } else if (put_in_place(temp, file_paths[fd])) {
@@ -1214,7 +1336,7 @@ int openrac_lib_sceMcClose(int fd) {
     const char* slash = strrchr(file_paths[fd], '/');
     const int slot = save_slot_of(slash != NULL ? slash + 1 : file_paths[fd]);
 
-    /* A save just written: its mark is set or removed now, never half way through the write. */
+    /* A save the game wrote: its mark is set or removed now, never half way through the write. */
     if (file_written[fd] && slot >= 0) {
         mark_save(file_paths[fd]);
         tell_written(file_paths[fd]);
@@ -1226,6 +1348,7 @@ int openrac_lib_sceMcClose(int fd) {
         long size = 0;
         int32_t seconds = 0;
 
+        /* A player's save that was written, or read to its end, is the game in progress. */
         if (players_save(file_paths[fd], &size, &seconds)
             && (file_written[fd] || file_read[fd] >= size)) {
             openrac_game_save_in_use = slot;
@@ -1246,6 +1369,7 @@ int openrac_lib_sceMcClose(int fd) {
 
 /* sceMcSeek(fd, offset, whence) */
 int openrac_lib_sceMcSeek(int fd, int offset, int whence) {
+    /* A bad descriptor, or a seek that fails, fails the command. */
     if (fd < 0 || fd >= MAX_FILES || files[fd] == NULL || fseek(files[fd], offset, whence) != 0) {
         return finish(MC_SEEK, MC_FAILED);
     }
@@ -1257,6 +1381,7 @@ int openrac_lib_sceMcSeek(int fd, int offset, int whence) {
 int openrac_lib_sceMcRead(int fd, gaddr buffer, int size) {
     trace(fd >= 0 && fd < MAX_FILES ? file_paths[fd] : "", size);
 
+    /* A descriptor out of range or not open fails. */
     if (fd < 0 || fd >= MAX_FILES || files[fd] == NULL) {
         return finish(MC_READ, MC_FAILED);
     }
@@ -1272,14 +1397,17 @@ int openrac_lib_sceMcRead(int fd, gaddr buffer, int size) {
 int openrac_lib_sceMcWrite(int fd, gaddr buffer, int size) {
     trace(fd >= 0 && fd < MAX_FILES ? file_paths[fd] : "", size);
 
+    /* A descriptor out of range or not open fails. */
     if (fd < 0 || fd >= MAX_FILES || files[fd] == NULL) {
         return finish(MC_WRITE, MC_FAILED);
     }
 
+    /* Another game's file is never written. */
     if (file_foreign[fd]) {
         return finish(MC_WRITE, MC_FAILED);
     }
 
+    /* A dropped write moves on as if written, and the game is told it worked. */
     if (file_fate[fd] == FATE_DROPPED) {
         fseek(files[fd], size, SEEK_CUR);
         return finish(MC_WRITE, size);
@@ -1301,12 +1429,14 @@ int openrac_lib_sceMcMkdir(int port, int slot, gaddr name) {
     struct stat st;
     int foreign = 0;
 
+    /* A missing name is refused before a command starts, so sceMcSync reports nothing new. */
     if (no_name(name)) {
         return MC_NO_NAME;
     }
 
     trace((const char*)G(name), port);
 
+    /* No card, or a path too long, is the library's "no card". */
     if (!card_present(port)
         || !card_path_of(port, (const char*)G(name), path, sizeof path, &foreign)) {
         return finish(MC_MKDIR, MC_NO_CARD);
@@ -1317,6 +1447,7 @@ int openrac_lib_sceMcMkdir(int port, int slot, gaddr name) {
         return finish(MC_MKDIR, stat(path, &st) == 0 ? MC_EXISTS : MC_FAILED);
     }
 
+    /* A folder that is there already is the library's "exists". */
     if (stat(path, &st) == 0) {
         return finish(MC_MKDIR, MC_EXISTS);
     }
@@ -1330,12 +1461,14 @@ int openrac_lib_sceMcDelete(int port, int slot, gaddr name) {
     char path[1024];
     int foreign = 0;
 
+    /* A missing name is refused before a command starts, so sceMcSync reports nothing new. */
     if (no_name(name)) {
         return MC_NO_NAME;
     }
 
     trace((const char*)G(name), port);
 
+    /* No card, or a path too long, is the library's "no card". */
     if (!card_present(port)
         || !card_path_of(port, (const char*)G(name), path, sizeof path, &foreign)) {
         return finish(MC_DELETE, MC_NO_CARD);
@@ -1346,6 +1479,7 @@ int openrac_lib_sceMcDelete(int port, int slot, gaddr name) {
         return finish(MC_DELETE, MC_FAILED);
     }
 
+    /* While a party plays nothing is deleted, and the game is told it worked. */
     if (card_mode != CARD_PASS) {
         return finish(MC_DELETE, MC_OK);
     }
@@ -1368,6 +1502,7 @@ int openrac_lib_sceMcDelete(int port, int slot, gaddr name) {
         }
     }
 
+    /* A file goes with remove; a folder is tried with rmdir after. */
     if (remove(path) == 0) {
         return finish(MC_DELETE, MC_OK);
     }
@@ -1393,20 +1528,22 @@ int openrac_lib_sceMcUnformat(int port, int slot) {
 
 /* One entry of sceMcGetDir's table, 64 bytes. */
 typedef struct {
-    uint8_t created[8]; /* reserved, second, minute, hour, day, month, year (16 bits) */
-    uint8_t modified[8];
-    uint32_t size;
-    uint16_t attributes;
+    uint8_t created[8];  /* reserved, second, minute, hour, day, month, year (16 bits) */
+    uint8_t modified[8]; /* the same, for the last change */
+    uint32_t size;       /* bytes; 0 for a folder */
+    uint16_t attributes; /* MC_ATTR_FILE or MC_ATTR_DIR */
     uint16_t reserved1;
     uint32_t reserved2;
     uint32_t pda;
     char name[32];
 } mc_entry;
 
+/* The entries the listing hands out, at most MAX_ENTRIES; their count, and the next to hand out. */
 #define MAX_ENTRIES 64
 static mc_entry listing[MAX_ENTRIES];
 static int listing_count, listing_next;
 
+/* Writes `t` as local time in the card's 8-byte date form. */
 static void stamp(uint8_t out[8], time_t t) {
     struct tm local;
 #if defined(_WIN32)
@@ -1424,11 +1561,13 @@ static void stamp(uint8_t out[8], time_t t) {
     out[7] = (uint8_t)((local.tm_year + 1900) >> 8);
 }
 
+/* Adds `name` of the folder `dir` to the listing, with its dates, size and attributes. */
 static void add_entry(const char* dir, const char* name) {
     char path[1200];
 
     struct stat st;
 
+    /* A full listing takes no more names. */
     if (listing_count >= MAX_ENTRIES) {
         return;
     }
@@ -1438,6 +1577,7 @@ static void add_entry(const char* dir, const char* name) {
 
     memset(e, 0, sizeof *e);
 
+    /* A name that cannot be read is listed with no dates, size or attributes. */
     if (stat(path, &st) == 0) {
         stamp(e->created, st.st_mtime);
         stamp(e->modified, st.st_mtime);
@@ -1460,33 +1600,40 @@ static void add_entry(const char* dir, const char* name) {
 static int host_only(const char* name) {
     const size_t length = strlen(name);
 
+    /* PCSX2's folder card files. */
     if (strncmp(name, "_pcsx2_", 7) == 0) {
         return 1;
     }
 
+    /* The port's save marks. */
     if (length > 5 && strcmp(name + length - 5, ".mods") == 0) {
         return 1;
     }
 
+    /* The mods' data beside the saves. */
     if (length > 8 && strcmp(name + length - 8, ".moddata") == 0) {
         return 1;
     }
 
+    /* Hidden files, but not the "." and ".." every folder lists. */
     if (name[0] == '.') {
         return strcmp(name, ".") != 0 && strcmp(name, "..") != 0;
     }
 
     static const char* const clutter[] = {"Thumbs.db", "desktop.ini"};
 
+    /* Explorer's files, compared without case. */
     for (size_t i = 0; i < sizeof clutter / sizeof clutter[0]; i++) {
         const char* a = name;
         const char* b = clutter[i];
 
+        /* Characters are compared until one differs or a name ends. */
         while (*a && *b && (*a | 0x20) == (*b | 0x20)) {
             a++;
             b++;
         }
 
+        /* Both names ended together: they are the same. */
         if (*a == 0 && *b == 0) {
             return 1;
         }
@@ -1495,12 +1642,14 @@ static int host_only(const char* name) {
     return 0;
 }
 
+/* Whether `name` is listed for `pattern`, "*" or an exact name; never a file of the computer's. */
 static int matches(const char* pattern, const char* name) {
     /* Files of the computer's, not the card's: the game never sees them. */
     if (host_only(name)) {
         return 0;
     }
 
+    /* "*" lists every name. */
     if (strcmp(pattern, "*") == 0) {
         return 1;
     }
@@ -1510,7 +1659,9 @@ static int matches(const char* pattern, const char* name) {
 
 /* Whether the listing has an entry called `name` already. */
 static int listed(const char* name) {
+    /* The listing is searched name by name. */
     for (int i = 0; i < listing_count; i++) {
+        /* A name listed already is found. */
         if (strcmp(listing[i].name, name) == 0) {
             return 1;
         }
@@ -1522,24 +1673,29 @@ static int listed(const char* name) {
 /* What a listing collects: the names in one folder matching its pattern; `folders_only` for the
  * other cards' tops, which give only their save folders. */
 typedef struct {
-    const char* pattern;
-    int folders_only;
+    const char* pattern; /* The pattern a name must match: "*" or the name. */
+    int folders_only;    /* Set for another card's top: only its folders are listed. */
 } listing_filter;
 
+/* Adds `name` to the listing when it passes the filter `data` and is not listed yet. */
 static void list_name(const char* dir, const char* name, void* data) {
     const listing_filter* filter = (const listing_filter*)data;
 
+    /* A name the pattern does not take, or one listed already, is skipped. */
     if (!matches(filter->pattern, name) || listed(name)) {
         return;
     }
 
+    /* Another card's top gives only its folders. */
     if (filter->folders_only) {
         char path[1200];
 
+        /* Dot names of another card are skipped. */
         if (name[0] == '.') {
             return; /* another card's "." and "..": the root's own are listed already */
         }
 
+        /* A path too long for the buffer, or a file, is skipped. */
         if (snprintf(path, sizeof path, "%s/%s", dir, name) >= (int)sizeof path || !is_dir(path)) {
             return;
         }
@@ -1550,23 +1706,27 @@ static void list_name(const char* dir, const char* name, void* data) {
 
 /* The other cards in name order, as neighbour_card takes the first by name that has a folder. */
 typedef struct {
-    char names[32][64];
-    int count;
+    char names[32][64]; /* The card folder names, at most 32. */
+    int count;          /* The names held. */
 } card_names;
 
+/* Adds `name` to the card list when it is a card folder and there is room. */
 static void collect_card(const char* parent, const char* name, void* data) {
     (void)parent;
     card_names* cards = (card_names*)data;
 
+    /* At most 32 card folders, with names that fit, are kept. */
     if (cards->count < 32 && is_serial_folder(name) && strlen(name) < sizeof cards->names[0]) {
         snprintf(cards->names[cards->count++], sizeof cards->names[0], "%s", name);
     }
 }
 
+/* Orders two card names for qsort. */
 static int by_name(const void* a, const void* b) {
     return strcmp((const char*)a, (const char*)b);
 }
 
+/* Fills the listing for `spec` (a folder and a pattern; "/name" from the root) on `port`'s card. */
 static void list(int port, const char* spec) {
     char dir_part[512], pattern[64], path[1024], root[1024];
     const char* slash = strrchr(spec, '/');
@@ -1574,6 +1734,7 @@ static void list(int port, const char* spec) {
 
     listing_count = listing_next = 0;
 
+    /* A spec with no folder lists the current folder. */
     if (slash == NULL) {
         snprintf(dir_part, sizeof dir_part, "%s", "");
         snprintf(pattern, sizeof pattern, "%s", spec);
@@ -1583,6 +1744,7 @@ static void list(int port, const char* spec) {
         snprintf(pattern, sizeof pattern, "%s", slash + 1);
     }
 
+    /* A folder path too long for the buffer lists nothing. */
     if (!card_path_of(port, dir_part, path, sizeof path, &foreign)) {
         return;
     }
@@ -1599,6 +1761,7 @@ static void list(int port, const char* spec) {
 
     char parent[1024], own[256];
 
+    /* No card parent, no other cards to show. */
     if (!card_parent(parent, sizeof parent, own, sizeof own)) {
         return;
     }
@@ -1610,9 +1773,11 @@ static void list(int port, const char* spec) {
     qsort(cards.names, (size_t)cards.count, sizeof cards.names[0], by_name);
     listing_filter folders = {pattern, 1};
 
+    /* Each other card's save folders are listed, in name order. */
     for (int i = 0; i < cards.count; i++) {
         char card[1200];
 
+        /* The first card's own folder is listed already. */
         if (strcmp(cards.names[i], own) != 0
             && snprintf(card, sizeof card, "%s/%s", parent, cards.names[i]) < (int)sizeof card) {
             each_name(card, list_name, &folders);
@@ -1627,22 +1792,26 @@ int openrac_lib_sceMcGetDir(
 ) {
     (void)slot;
 
+    /* A missing name is refused before a command starts, so sceMcSync reports nothing new. */
     if (no_name(name)) {
         return MC_NO_NAME;
     }
 
     trace((const char*)G(name), (int)mode);
 
+    /* No card in the port is the library's "no card". */
     if (!card_present(port)) {
         return finish(MC_GET_DIR, MC_NO_CARD);
     }
 
+    /* Mode 0 starts a new listing; any other mode continues the last one. */
     if (mode == 0) {
         list(port, (const char*)G(name));
     }
 
     int n = 0;
 
+    /* Entries go into the game's table until it is full or the listing ends. */
     while (n < max && listing_next < listing_count) {
         memcpy(G(table + (gaddr)n * sizeof(mc_entry)), &listing[listing_next++], sizeof(mc_entry));
         n++;
@@ -1659,12 +1828,14 @@ int openrac_lib_sceMcChdir(int port, int slot, gaddr path, gaddr old_path) {
     (void)slot;
     trace(path != 0 ? (const char*)G(path) : "", port);
 
+    /* No card in the port is the library's "no card". */
     if (!card_present(port)) {
         return finish(MC_CHDIR, MC_NO_CARD);
     }
 
     char* cur = current_dir[port != 0];
 
+    /* The game may ask for the folder it is leaving. */
     if (old_path != 0) {
         snprintf((char*)G(old_path), 1024, "/%s", cur);
     }
@@ -1674,26 +1845,32 @@ int openrac_lib_sceMcChdir(int port, int slot, gaddr path, gaddr old_path) {
 
     snprintf(next, sizeof next, "%s", *p == '/' ? "" : cur);
 
+    /* The path is taken one part at a time. */
     while (*p) {
+        /* Separators between parts are skipped. */
         while (*p == '/') {
             p++;
         }
 
         size_t len = strcspn(p, "/");
 
+        /* An empty part or "." stays in the folder. */
         if (len == 0 || (len == 1 && p[0] == '.')) {
             /* nothing */
         } else if (len == 2 && p[0] == '.' && p[1] == '.') {
             char* slash = strrchr(next, '/');
 
+            /* ".." goes up one folder, to the root at most. */
             if (slash != NULL) {
                 *slash = '\0';
             } else {
                 next[0] = '\0';
             }
         } else {
+            /* A folder name goes on the end of the path. */
             size_t used = strlen(next);
 
+            /* A path too long for the buffer fails, and the folder stays. */
             if (used + len + 2 > sizeof next) {
                 return finish(MC_CHDIR, MC_FAILED);
             }
@@ -1713,6 +1890,7 @@ int openrac_lib_sceMcChdir(int port, int slot, gaddr path, gaddr old_path) {
     snprintf(cur, sizeof current_dir[0], "%s", next);
     int foreign = 0;
 
+    /* A folder that is not on the disk is "not found", and the old folder comes back. */
     if (!card_path_of(port, "", full, sizeof full, &foreign) || stat(full, &st) != 0
         || !S_ISDIR(st.st_mode)) {
         snprintf(cur, sizeof current_dir[0], "%s", saved);
@@ -1729,17 +1907,21 @@ int openrac_lib_sceMcChdir(int port, int slot, gaddr path, gaddr old_path) {
 int openrac_lib_sceMcSync(int mode, gaddr cmd, gaddr result) {
     (void)mode;
 
+    /* With the library's state in game memory, the result is read from there. */
     if (state_command != 0) {
+        /* No command word: no command has finished. */
         if (GREF(int, state_command) == 0) {
             return -1;
         }
 
+        /* The game may leave out the command it does not want. */
         if (cmd != 0) {
             GREF(int, cmd) = GREF(int, state_command);
         }
 
         GREF(int, state_command) = 0;
 
+        /* The game may leave out the result it does not want. */
         if (result != 0) {
             GREF(int, result) = GREF(int, state_result);
         }
@@ -1747,16 +1929,19 @@ int openrac_lib_sceMcSync(int mode, gaddr cmd, gaddr result) {
         return 1;
     }
 
+    /* No finished command to report. */
     if (!have_pending) {
         return -1;
     }
 
     have_pending = 0;
 
+    /* The game may leave out the command it does not want. */
     if (cmd != 0) {
         GREF(int, cmd) = pending_cmd;
     }
 
+    /* The game may leave out the result it does not want. */
     if (result != 0) {
         GREF(int, result) = pending_result;
     }

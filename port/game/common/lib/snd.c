@@ -31,6 +31,7 @@
 static int sound_log(void) {
     static int on = -1;
 
+    /* The variable is read once, at the first call; -1 means not read yet. */
     if (on < 0) {
         on = openrac_env_string("OPENRAC_SOUND_LOG") != NULL;
     }
@@ -47,10 +48,12 @@ int openrac_lib_snd_StartSoundSystem(void) {
  * called with 1 (done) at the next command flush, as the IOP's answer reaches the
  * EE after the call has returned (the game marks the read as running only once
  * it has). */
-static gaddr cd_callback;
-static int cd_done_pending;
+static gaddr cd_callback;   /* The game's end-of-read callback; 0 while it has given none. */
+static int cd_done_pending; /* True from a read that worked until the flush that reports it. */
 
+/* snd_FlushSoundCommands: tells the game's callback of a finished stream-safe read. */
 int openrac_lib_snd_FlushSoundCommands(void) {
+    /* A read finished since the last flush, and the game has a callback to hear of it. */
     if (cd_done_pending && cd_callback != 0) {
         cd_done_pending = 0;
         GFN(void (*)(int), cd_callback)(1);
@@ -72,6 +75,7 @@ void openrac_lib_snd_BankLoadFromEE_CB(int bank, int callback, long long argumen
                                     ? openrac_sound_load_bank(G(at), openrac_guest_ram_size - at)
                                     : 0;
 
+    /* A null callback means the game does not want the handle. */
     if (callback != 0) {
         GFN(void (*)(int, long long), (gaddr)callback)((int)handle, argument);
     }
@@ -84,6 +88,7 @@ void openrac_lib_snd_UnloadBank(int bank) {
 } /* snd_UnloadBank */
 
 void openrac_lib_snd_SetMasterVolume(int which, int volume) {
+    /* OPENRAC_SOUND_LOG prints each master volume change. */
     if (sound_log()) {
         fprintf(stderr, "[debug] sound master %d = %#x\n", which, (unsigned)volume);
     }
@@ -110,9 +115,11 @@ void openrac_lib_snd_ContinueAllSoundsInGroup(int group) {
 /* snd_SoundIsStillPlaying_CB(handle, callback, argument): callback(handle) while it plays,
  * callback(0) once it has ended (a stream when stopped). */
 void openrac_lib_snd_SoundIsStillPlaying_CB(int a, int b, int c) {
+    /* A null callback has no one to answer. */
     if (b != 0) {
         const int live = openrac_stream_live((uint32_t)a) || openrac_sound_playing((uint32_t)a);
 
+        /* OPENRAC_SOUND_LOG prints each answer. */
         if (sound_log()) {
             fprintf(stderr, "[debug] sound still playing %#x -> %d\n", (unsigned)a, live);
         }
@@ -140,6 +147,7 @@ void openrac_lib_snd_StopAllStreams(void) {
 
 /* snd_StopSound(handle): a sound or a stream ends. */
 void openrac_lib_snd_StopSound(int handle) {
+    /* OPENRAC_SOUND_LOG prints each stop and whether the sound was still playing. */
     if (sound_log()) {
         fprintf(
             stderr,
@@ -151,7 +159,9 @@ void openrac_lib_snd_StopSound(int handle) {
         );
     }
 
+    /* Handle 0 names no sound. */
     if (handle != 0) {
+        /* A live stream's handle goes to the streams; any other is a sound's. */
         if (openrac_stream_live((uint32_t)handle)) {
             openrac_stream_stop((uint32_t)handle);
         } else {
@@ -173,6 +183,7 @@ void openrac_lib_snd_PlayVAGStreamByLocEx_CB(
     (void)f;
     const uint32_t handle = openrac_stream_play((uint32_t)a, e, g, (uint32_t)h, (uint32_t)i);
 
+    /* OPENRAC_SOUND_LOG prints each stream started. */
     if (sound_log()) {
         fprintf(
             stderr,
@@ -186,6 +197,7 @@ void openrac_lib_snd_PlayVAGStreamByLocEx_CB(
         );
     }
 
+    /* A null callback means the game does not want the handle. */
     if (j != 0) {
         GFN(void (*)(int, long long), (gaddr)j)((int)handle, k);
     }
@@ -206,6 +218,7 @@ void openrac_lib_snd_PlayVAGStreamStereo_CB(
         (uint32_t)right, (uint32_t)left, volume, group, (uint32_t)queue_on, (uint32_t)flags
     );
 
+    /* OPENRAC_SOUND_LOG prints each stream started. */
     if (sound_log()) {
         fprintf(
             stderr,
@@ -220,6 +233,7 @@ void openrac_lib_snd_PlayVAGStreamStereo_CB(
         );
     }
 
+    /* A null callback means the game does not want the handle. */
     if (callback != 0) {
         GFN(void (*)(int, long long), (gaddr)callback)((int)handle, argument);
     }
@@ -236,6 +250,7 @@ void openrac_lib_snd_ContinueVAGStream(int stream) {
 /* snd_GetVAGStreamTimeRemaining_CB(handle, callback, argument): milliseconds left in the part
  * playing (the game only compares them with each other). */
 void openrac_lib_snd_GetVAGStreamTimeRemaining_CB(int a, int b, int c) {
+    /* A null callback has no one to answer. */
     if (b != 0) {
         GFN(void (*)(int, long long),
             (gaddr)b)(openrac_stream_remaining_ms((uint32_t)a), (long long)c);
@@ -244,6 +259,7 @@ void openrac_lib_snd_GetVAGStreamTimeRemaining_CB(int a, int b, int c) {
 
 /* snd_IsVAGStreamBuffered_CB(handle, callback, argument): once its first part is decoded. */
 void openrac_lib_snd_IsVAGStreamBuffered_CB(int a, int b, int c) {
+    /* A null callback has no one to answer. */
     if (b != 0) {
         GFN(void (*)(int, long long), (gaddr)b)(openrac_stream_buffered((uint32_t)a), (long long)c);
     }
@@ -321,21 +337,23 @@ int openrac_lib_snd_GetDopplerPitchMod(int a) {
 /* A request taken: the engine call that answers it, its arguments (copied when it was taken, as the
  * library copies them), and the callback the answer goes to. */
 typedef struct {
-    OpenracSndAnswer answer_of;
-    int32_t args[OPENRAC_SND_REQUEST_ARGS];
-    gaddr callback;
-    long long argument;
-    int answer;
+    OpenracSndAnswer answer_of;             /* The engine call that answers it; NULL for none. */
+    int32_t args[OPENRAC_SND_REQUEST_ARGS]; /* The arguments, copied when it was taken. */
+    gaddr callback;                         /* The game's callback; 0 for none. */
+    long long argument;                     /* The callback's second argument. */
+    int answer;                             /* The engine's answer, once the group is sent. */
 } Request;
 
 /* The library takes at most 0x100 requests before it sends them. */
 #define GROUP_REQUESTS 0x100
 
+/* The requests taken between two sends. */
 typedef struct {
-    Request requests[GROUP_REQUESTS];
-    int count;
+    Request requests[GROUP_REQUESTS]; /* The requests, in the order they were taken. */
+    int count;                        /* How many of them are taken. */
 } RequestGroup;
 
+/* One group being filled while the other waits for its callbacks; game thread only. */
 static RequestGroup groups[2];
 static int filling;     /* the group being filled */
 static int answers_out; /* the other group has been answered; its callbacks are still to run */
@@ -345,6 +363,7 @@ static int answers_out; /* the other group has been answered; its callbacks are 
 static void send_group(void) {
     RequestGroup* group = &groups[filling];
 
+    /* Each request is answered in the order it was taken. */
     for (int i = 0; i < group->count; ++i) {
         Request* r = &group->requests[i];
 
@@ -356,7 +375,10 @@ static void send_group(void) {
     answers_out = 1;
 }
 
+/* snd_Pump: runs the callbacks of the group answered at the last pump, then sends the next group.
+ * Returns 1 while a group's callbacks are still to run. */
 int openrac_lib_snd_Pump(void) {
+    /* The group sent at the last pump has its answers; their callbacks run now. */
     if (answers_out) {
         answers_out = 0;
         RequestGroup* answered = &groups[filling ^ 1];
@@ -364,9 +386,11 @@ int openrac_lib_snd_Pump(void) {
 
         answered->count = 0; /* a callback that makes a request must not see these again */
 
+        /* Each callback in the order its request was taken. */
         for (int i = 0; i < count; ++i) {
             const Request* r = &answered->requests[i];
 
+            /* A request with no callback only wanted its engine call made. */
             if (r->callback != 0) {
                 GFN(void (*)(int, long long), r->callback)(r->answer, r->argument);
             }
@@ -375,6 +399,7 @@ int openrac_lib_snd_Pump(void) {
 
     openrac_lib_snd_FlushSoundCommands();
 
+    /* Requests taken since the last send go out, once the group before them is called back. */
     if (!answers_out && groups[filling].count != 0) {
         send_group();
     }
@@ -385,6 +410,7 @@ int openrac_lib_snd_Pump(void) {
 void openrac_snd_request(
     OpenracSndAnswer answer_of, const int32_t* args, int count, gaddr callback, long long argument
 ) {
+    /* A request with more arguments than a slot holds is dropped. */
     if (count < 0 || count > OPENRAC_SND_REQUEST_ARGS) {
         return;
     }
@@ -392,6 +418,7 @@ void openrac_snd_request(
     /* A request with nothing to send and no callback, with nothing taken or out, is answered at
      * once. */
     if (count == 0 && callback == 0 && !answers_out && groups[filling].count == 0) {
+        /* A request with no engine call has nothing to answer. */
         if (answer_of != NULL) {
             (void)answer_of(args);
         }
@@ -410,6 +437,7 @@ void openrac_snd_request(
     memset(r, 0, sizeof *r);
     r->answer_of = answer_of;
 
+    /* Only the arguments the request has are copied; the rest stay 0. */
     if (count > 0) {
         memcpy(r->args, args, (size_t)count * sizeof(int32_t));
     }
@@ -420,12 +448,14 @@ void openrac_snd_request(
 }
 
 int openrac_snd_request_sync(OpenracSndAnswer answer_of, const int32_t* args) {
+    /* The answer must come after every request taken before it: pump until none is out. */
     while (answers_out) {
         openrac_lib_snd_Pump();
     }
 
     const int answer = answer_of != NULL ? answer_of(args) : 0;
 
+    /* Requests taken meanwhile go out now, as a pump would send them. */
     if (groups[filling].count != 0) {
         send_group();
     }
@@ -442,6 +472,7 @@ void openrac_snd_client_reset(void) {
     openrac_lib_snd_StopAllSounds();
 }
 
+/* Plays a sound from a request's arguments: bank, sound, volume, pan, pitch modifier, pitch bend. */
 static int answer_play(const int32_t* a) {
     return (int)openrac_sound_play((uint32_t)a[0], a[1], a[2], a[3], a[4], a[5]);
 }
@@ -458,6 +489,7 @@ int openrac_lib_snd_PlaySoundVolPanPMPB_CB(
     int callback,
     long long argument
 ) {
+    /* OPENRAC_SOUND_LOG prints each sound played. */
     if (sound_log()) {
         fprintf(
             stderr,
@@ -478,6 +510,7 @@ int openrac_lib_snd_PlaySoundVolPanPMPB_CB(
     return 1;
 }
 
+/* Sets a playing sound's parameters from a request's arguments; the answer is its handle or 0. */
 static int answer_set_params(const int32_t* a) {
     return (int)openrac_sound_set_params((uint32_t)a[0], a[1], a[2], a[3], a[4], a[5]);
 }
@@ -501,11 +534,13 @@ int openrac_lib_snd_SetSoundParams_CB(
     return 1;
 }
 
+/* Starts a two-file stream from a request's arguments; the answer is its handle. */
 static int answer_stream_two_parts(const int32_t* a) {
     const uint32_t handle = openrac_stream_play_stereo(
         (uint32_t)a[0], (uint32_t)a[1], (short)a[2], a[3], (uint32_t)a[4], (uint32_t)a[5]
     );
 
+    /* OPENRAC_SOUND_LOG prints each stream started. */
     if (sound_log()) {
         fprintf(
             stderr,
@@ -558,6 +593,7 @@ int openrac_lib_snd_BankLoadFromIOP(int bank) {
     size_t available = 0;
     const uint8_t* at = openrac_iop_bytes((uint32_t)bank, &available);
 
+    /* OPENRAC_SOUND_LOG prints the bank's first 16 bytes; a shorter bank is not printed. */
     if (sound_log() && at != NULL && available >= 16) {
         uint32_t w[4];
 

@@ -21,14 +21,17 @@ extern "C" uint32_t openrac_lib_wad_decompress(
     using namespace openrac::assets;
     const ByteView header(src, disc::kWadHeaderSize);
 
+    // A stream without the WAD magic is not one to decompress.
     if (!disc::is_wad(header)) {
         return 0;
     }
 
+    // A malformed stream writes nothing; the game sees 0 bytes.
     try {
         const ByteView stream(src, disc::wad_compressed_size(header));
         const std::vector<u8> out = disc::wad_decompress(stream);
 
+        // Output larger than the game's buffer is dropped whole rather than cut short.
         if (out.size() > capacity) {
             openrac::log::warn(
                 "a WAD output needs {} bytes but its buffer holds {}", out.size(), capacity
@@ -57,10 +60,12 @@ extern "C" int openrac_lib_wad_decompress_as_game(
 ) {
     using namespace openrac::assets;
 
+    // A stream the routine traps on writes nothing.
     try {
         const disc::GameWadOutput out =
             disc::wad_decompress_as_game(ByteView(src, readable), ByteView(dst - before, before));
 
+        // Output larger than the game's buffer is dropped whole rather than cut short.
         if (out.bytes.size() > capacity) {
             openrac::log::warn(
                 "a WAD output needs {} bytes but its buffer holds {}", out.bytes.size(), capacity

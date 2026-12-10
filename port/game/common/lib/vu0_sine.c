@@ -80,6 +80,7 @@ static float sine_halves_ee(const openrac_vu0_sine_program* program, float angle
 }
 
 float openrac_vu0_sine(const openrac_vu0_sine_program* program, float angle) {
+    /* The EE orders have their own routines; the others share the fold and the series below. */
     switch (program->order) {
         case OPENRAC_VU0_SINE_EE:
             return sine_ee(program, angle);
@@ -101,6 +102,7 @@ float openrac_vu0_sine(const openrac_vu0_sine_program* program, float angle) {
 }
 
 float openrac_vu0_cosine(const openrac_vu0_sine_program* program, float angle) {
+    /* The EE orders add the quarter turn as the EE rounds it; the others add it in native floats. */
     if (program->order == OPENRAC_VU0_SINE_EE || program->order == OPENRAC_VU0_SINE_HALVES_EE) {
         return openrac_vu0_sine(program, openrac_ps2_add(angle, program->half_pi));
     }

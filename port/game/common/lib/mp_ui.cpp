@@ -281,6 +281,7 @@ extern "C" void openrac_mp_ui_set_value(openrac_mp_ui* ui, const char* key, int 
     call("mp_ui", [&] {
         // Both screens may carry it.
         for (std::optional<mpui::ScreenView>* view : {&ui->view, &ui->modal}) {
+            // A screen that is not open has nothing to set.
             if (*view) {
                 (*view)->set_value(key, value);
             }
@@ -292,6 +293,7 @@ extern "C" void openrac_mp_ui_set_text(openrac_mp_ui* ui, const char* key, const
     call("mp_ui", [&] {
         // Both screens may carry it.
         for (std::optional<mpui::ScreenView>* view : {&ui->view, &ui->modal}) {
+            // A screen that is not open has nothing to set.
             if (*view) {
                 (*view)->set_text(key, text);
             }

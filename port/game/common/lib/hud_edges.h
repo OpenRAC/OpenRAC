@@ -24,6 +24,7 @@
 
 /* Runs `draw`, the game's draw of the HUD whose slots are at `slots`, with the elements out. */
 static inline void openrac_hud_edges(gaddr slots, void (*draw)(void)) {
+    /* The HUD's slots and the fields of a slot, as the file comment gives them. */
     enum {
         SLOTS = 13,
         SLOT_BYTES = 0x90,
@@ -36,10 +37,13 @@ static inline void openrac_hud_edges(gaddr slots, void (*draw)(void)) {
     const int side = openrac_game_hud_side();
     int moved[SLOTS];
 
+    /* Each element moves out before the game draws, by its anchor's side. */
     for (int i = 0; i < SLOTS; i++) {
         const gaddr slot = slots + (gaddr)i * SLOT_BYTES;
         const int flags = GREF(int, slot + SLOT_FLAGS);
 
+        /* Left-anchored elements go left, right-anchored ones right, centred ones and the default
+         * setting stay. */
         moved[i] = side == 0                     ? 0
                    : (flags & ANCHOR_LEFT) != 0  ? -side
                    : (flags & ANCHOR_RIGHT) != 0 ? side
@@ -49,6 +53,7 @@ static inline void openrac_hud_edges(gaddr slots, void (*draw)(void)) {
 
     draw();
 
+    /* Each element goes back by what it moved, so what the draw did to its place stays. */
     for (int i = 0; i < SLOTS; i++) {
         GREF(int, slots + (gaddr)i * SLOT_BYTES + SLOT_X) -= moved[i];
     }
