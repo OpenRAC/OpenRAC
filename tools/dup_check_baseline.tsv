@@ -248,7 +248,6 @@ port/game/common/mod_api/menus.cpp	port/game/common/mods.cpp	eb80c15d38680ceaf6d
 port/game/common/mod_api/saves.cpp	port/game/common/mod_api/saves.cpp	4cade26c3f1d1b833d302d21
 port/game/common/mod_api/sound.cpp	port/game/common/mod_api/sound.cpp	83b47e3ebeda0ce2c01f5246
 port/game/common/mod_api/visuals.cpp	port/game/common/mod_api/visuals.cpp	0294935c7e4913e45a645f3b
-port/game/common/mod_api/visuals.cpp	port/game/common/mod_api/visuals.cpp	c0b0a336a3971733418796fb
 port/game/common/mod_api/visuals.cpp	port/scene/prop_rig.cpp	e6098009f4890d94147cdb61
 port/game/common/mod_api/world.cpp	port/game/common/mod_api/world.cpp	44e5f29ca754191b34c24c91
 port/game/common/mod_manifest.cpp	port/game/common/mod_touch.cpp	aaeb815ebd9576b113be768f
