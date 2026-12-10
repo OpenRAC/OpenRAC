@@ -11,6 +11,9 @@
 //
 // Results pass through the C library's sin, cos, sqrt and log, so every number is written with
 // four significant digits before it is hashed; the hashes then hold on every platform's library.
+// Embree's ray kernels differ with the CPU (SSE2 to AVX-512) and move hits in the last bits, which
+// can change a floor or a capture, so the test runs with OPENRAC_EMBREE_MAX_ISA=sse2 (set by its
+// CMake test) and the hashes were taken with Embree's SSE2 kernels, which every x86-64 CPU has.
 
 #include <array>
 #include <cstdint>
@@ -310,7 +313,7 @@ void water() {
     const std::array<std::pair<float, float>, 3> cases{{{4, 1}, {.8f, 1}, {4, .5f}}};
 
     const std::array<const char*, 3> expected{
-        {"5e991bc62ca030a3", "2fd5be7b5257941d", "309d0939c88090df"}
+        {"6cdb3af6167df069", "2fd5be7b5257941d", "8b0c4e4bc0623e75"}
     };
 
     // Each pool depth and swim depth.
