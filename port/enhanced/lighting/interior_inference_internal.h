@@ -12,6 +12,7 @@
 #include <type_traits>
 #include <utility>
 
+#include "enhanced/lighting/embree_device.h"
 #include "enhanced/lighting/interiors.h"
 
 #include <embree4/rtcore.h>
@@ -104,7 +105,7 @@ class Scene {
 public:
     // Embree device.
     std::unique_ptr<std::remove_pointer_t<RTCDevice>, decltype(&rtcReleaseDevice)> device{
-        rtcNewDevice(nullptr), rtcReleaseDevice
+        new_embree_device({}), rtcReleaseDevice
     };
     // Collision acceleration structure.
     std::unique_ptr<std::remove_pointer_t<RTCScene>, decltype(&rtcReleaseScene)> scene{

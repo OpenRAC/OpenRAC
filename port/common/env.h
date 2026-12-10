@@ -91,6 +91,7 @@ enum class Var : std::uint16_t {
     EarlyLightingOff,
     EffectPairsOff,
     EffectQuadsOff,
+    EmbreeMaxIsa,
     Enhanced,
     FocusedPacing,
     Fps,
