@@ -30,6 +30,7 @@ void openrac_lib_sceGsResetGraph(short mode, short interlace, short video, short
  * writes nothing, nor does the port. */
 void openrac_lib__GetGsDxDyOffset(int mode, gaddr dx1, gaddr dy1, gaddr dx2, gaddr dy2) {
     const gaddr out[4] = {dx1, dy1, dx2, dy2};
+
     if (mode == 2 || mode == 3 || (mode >= 0x10 && mode <= 0x52)) {
         for (int i = 0; i < 4; i++) {
             if (out[i] != 0) {
@@ -43,6 +44,7 @@ void openrac_lib__GetGsDxDyOffset(int mode, gaddr dx1, gaddr dy1, gaddr dx2, gad
  * environment is {PMODE, SMODE2, DISPFB, DISPLAY, BGCOLOR}, 64 bits each. */
 void openrac_lib_sceGsSetDefDispEnv(gaddr disp, short psm, short w, short h, short dx, short dy) {
     uint64_t* d = (uint64_t*)G(disp);
+
     const int magh = 2560 / (w > 0 ? w : 640) - 1; /* the console's horizontal clock divider */
     d[0] = bits(1, 0, 1) | bits(1, 5, 1) | bits(0xFF, 8, 8); /* PMODE: circuit 1, fixed alpha */
     d[1] = bits(1, 0, 1) | bits(1, 1, 1);                    /* SMODE2: interlaced, frame */
@@ -60,6 +62,7 @@ void openrac_lib_sceGsPutDispEnv(gaddr disp) {
     const uint64_t dispfb = d[2], display = d[3];
     const int magh = (int)((display >> 23) & 0xF) + 1;
     openrac_game_display out;
+
     out.frame_base = (int)(dispfb & 0x1FF);
     out.frame_width = (int)((dispfb >> 9) & 0x3F);
     out.psm = (int)((dispfb >> 15) & 0x1F);
@@ -82,8 +85,10 @@ int openrac_lib_sceGsPutDrawEnv(gaddr draw) {
 int openrac_lib_sceGsSyncV(int mode) {
     (void)mode;
     const int field = openrac_game_vsync();
+
     openrac_game_run_vsync_handlers();
     openrac_game_tick_boundary();
+
     return field;
 }
 
@@ -114,6 +119,7 @@ void openrac_lib_sceGsSetDefLoadImage(
     gaddr transfer, short base, short width, short psm, short x, short y, short w, short h
 ) {
     image_transfer* t = (image_transfer*)G(transfer);
+
     /* NLOOP 4, PACKED, 1 reg; the IMAGE tag follows in the same packet (retail's
      * sceGsSetDefLoadImage leaves EOP to it). */
     t->tag[0] = bits(4, 0, 15) | bits(0, 58, 2) | bits(1, 60, 4);
@@ -132,6 +138,7 @@ void openrac_lib_sceGsSetDefLoadImage(
      * the GS then takes exactly that much image data after the tag. */
     /* Bits a pixel by format, as the library's own table, the high-alpha and Z formats too. */
     int bpp = 32; /* CT32, Z32 */
+
     switch (psm) {
         case 0x01: /* CT24 */
         case 0x31: /* Z24 */
@@ -155,7 +162,9 @@ void openrac_lib_sceGsSetDefLoadImage(
         default:
             break;
     }
+
     const uint64_t qwords = ((uint64_t)w * (uint64_t)h * (uint64_t)bpp / 8 + 15) / 16;
+
     t->image_tag[0] =
         bits(qwords > 0x7FFF ? 0x7FFF : qwords, 0, 15) | bits(1, 15, 1) | bits(2, 58, 2);
     t->image_tag[1] = 0;
@@ -182,13 +191,15 @@ int openrac_lib_sceGsSetDefStoreImage(
     gaddr transfer, short base, short width, short psm, short x, short y, short w, short h
 ) {
     image_readback* t = (image_readback*)G(transfer);
+
     t->vifcode[0] = 0;
     t->vifcode[1] = 0x06008000u; /* MSKPATH3 1 */
     t->vifcode[2] = 0x13000000u; /* FLUSHA */
     t->vifcode[3] = 0x50000006u; /* DIRECT 6 */
     t->tag[0] = bits(5, 0, 15) | bits(1, 15, 1) | bits(1, 60, 4);
     t->tag[1] = 0xE; /* A+D */
-    t->bitbltbuf = (uint64_t)(int64_t)base | (uint64_t)(int64_t)(int32_t)((uint32_t)(int32_t)width << 16)
+    t->bitbltbuf = (uint64_t)(int64_t)base
+                   | (uint64_t)(int64_t)(int32_t)((uint32_t)(int32_t)width << 16)
                    | (uint64_t)(int64_t)psm << 24;
     t->bitbltbuf_reg = 0x50;
     t->trxpos = (uint64_t)(int64_t)x | (uint64_t)(int64_t)(int32_t)((uint32_t)(int32_t)y << 16);
@@ -199,6 +210,7 @@ int openrac_lib_sceGsSetDefStoreImage(
     t->finish_reg = 0x61;
     t->trxdir = 1; /* local to host */
     t->trxdir_reg = 0x53;
+
     return 7;
 }
 
@@ -209,8 +221,10 @@ int openrac_lib_sceGsExecLoadImage(gaddr transfer, gaddr pixels) {
     if (openrac_lib_gs_images_parked) {
         return 0;
     }
+
     const image_transfer* t = (const image_transfer*)G(transfer);
     openrac_game_image image;
+
     image.base = (int)((t->bitbltbuf >> 32) & 0x3FFF);
     image.width_units = (int)((t->bitbltbuf >> 48) & 0x3F);
     image.psm = (int)((t->bitbltbuf >> 56) & 0x3F);
@@ -220,6 +234,7 @@ int openrac_lib_sceGsExecLoadImage(gaddr transfer, gaddr pixels) {
     image.height = (int)((t->trxreg >> 32) & 0xFFF);
     image.pixels = pixels;
     openrac_game_load_image(&image);
+
     return 0;
 }
 
@@ -233,38 +248,50 @@ int openrac_lib_sceGsExecStoreImage(gaddr transfer, gaddr destination) {
     if (openrac_lib_gs_images_parked) {
         return 0;
     }
+
     image_readback* t = (image_readback*)G(transfer);
     openrac_game_image image;
     const int w = (int)(t->trxreg & 0xFFF), h = (int)((t->trxreg >> 32) & 0xFFF);
     const int psm = (int)((t->bitbltbuf >> 24) & 0x3F);
     int bytes = 0, rows = h;
+
     switch (psm) {
-    case 0x00: case 0x30: /* PSMCT32, PSMZ32 */
-        bytes = w * h * 4;
-        rows = (h + 3) & 0x1FFC;
-        break;
-    case 0x01: case 0x31: /* PSMCT24, PSMZ24 */
-        bytes = w * h * 3;
-        rows = (h + 15) & 0x1FF0;
-        break;
-    case 0x02: case 0x0A: case 0x32: case 0x3A: /* PSMCT16, PSMCT16S, PSMZ16, PSMZ16S */
-        bytes = w * h * 2;
-        rows = (h + 7) & ~7;
-        break;
-    case 0x13: case 0x1B: /* PSMT8, PSMT8H */
-        bytes = w * h;
-        rows = (h + 7) & ~7;
-        break;
-    case 0x14: case 0x24: case 0x2C: /* PSMT4, PSMT4HL, PSMT4HH */
-        bytes = (w * h) >> 1;
-        rows = (h + 7) & ~7;
-        break;
-    default:
-        break;
+        case 0x00:
+        case 0x30: /* PSMCT32, PSMZ32 */
+            bytes = w * h * 4;
+            rows = (h + 3) & 0x1FFC;
+            break;
+        case 0x01:
+        case 0x31: /* PSMCT24, PSMZ24 */
+            bytes = w * h * 3;
+            rows = (h + 15) & 0x1FF0;
+            break;
+        case 0x02:
+        case 0x0A:
+        case 0x32:
+        case 0x3A: /* PSMCT16, PSMCT16S, PSMZ16, PSMZ16S */
+            bytes = w * h * 2;
+            rows = (h + 7) & ~7;
+            break;
+        case 0x13:
+        case 0x1B: /* PSMT8, PSMT8H */
+            bytes = w * h;
+            rows = (h + 7) & ~7;
+            break;
+        case 0x14:
+        case 0x24:
+        case 0x2C: /* PSMT4, PSMT4HL, PSMT4HH */
+            bytes = (w * h) >> 1;
+            rows = (h + 7) & ~7;
+            break;
+        default:
+            break;
     }
+
     if ((bytes & 0xF) != 0) {
         t->trxreg = (uint64_t)w | (uint64_t)rows << 32;
     }
+
     image.base = (int)(t->bitbltbuf & 0x3FFF);
     image.width_units = (int)((t->bitbltbuf >> 16) & 0x3F);
     image.psm = psm;
@@ -274,6 +301,7 @@ int openrac_lib_sceGsExecStoreImage(gaddr transfer, gaddr destination) {
     image.height = h;
     image.pixels = destination;
     openrac_game_store_image(&image);
+
     return 0;
 }
 
@@ -294,14 +322,19 @@ void openrac_lib_sceDmaSend(gaddr channel, gaddr tag) {
     }
 
     uint32_t tadr;
+
     memcpy(&tadr, G(channel + 0x30u), sizeof tadr);
+
     if (tadr != 0xFFFFFFFFu) {
         memcpy(G(channel + 0x30u), &tag, sizeof tag);
     }
+
     const uint32_t qwc = 0;
+
     memcpy(G(channel + 0x20u), &qwc, sizeof qwc);
 
     uint32_t chcr;
+
     memcpy(&chcr, G(channel), sizeof chcr);
     chcr = (chcr & ~0xCu) | 0x105u;
     memcpy(G(channel), &chcr, sizeof chcr);
@@ -317,12 +350,14 @@ void openrac_lib_sceDmaSend(gaddr channel, gaddr tag) {
     /* The DMAC channel number from its register block: 0x10008000 is VIF0
      * (0), 0x10009000 VIF1 (1), 0x1000A000 GIF (2), and so on. */
     const int channel_id = (int)((channel >> 12) & 0xF) - 8;
+
     if (channel == 0x10009000u) {
         /* VIF1 sends complete synchronously in the native renderer. Present
          * the completion bits that the console DMAC would set before raising
          * channel 1's interrupt; the game's own handler clears its wait flag. */
         chcr = (chcr & ~0x03FF0000u) | 0x02010000u;
     }
+
     memcpy(G(channel), &chcr, sizeof chcr);
     openrac_game_run_dmac_handlers(channel_id);
 }

@@ -34,9 +34,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <time.h>
-
 #include <sys/stat.h>
+#include <time.h>
 
 #if defined(_WIN32)
 #include <direct.h>
@@ -108,9 +107,11 @@ static int no_name(gaddr name) {
  * result, to follow a game's card code in a hidden run. */
 static int tracing(void) {
     static int on = -1;
+
     if (on < 0) {
         on = openrac_env_string("OPENRAC_TRACE_MC") != NULL;
     }
+
     return on;
 }
 
@@ -135,11 +136,13 @@ static int finish(int cmd, int result) {
         traced_name = NULL;
         traced_arg = 0;
     }
+
     if (state_command != 0) {
         GREF(int, state_command) = cmd;
         GREF(int, state_result) = result;
         return 0;
     }
+
     pending_cmd = cmd;
     pending_result = result;
     have_pending = 1;
@@ -178,10 +181,13 @@ static int is_serial_folder(const char* name) {
             return 0;
         }
     }
+
     if (name[4] != '_' && name[4] != '-') {
         return 0;
     }
+
     int digits = 0, dots = 0;
+
     for (const char* p = name + 5; *p; p++) {
         if (*p >= '0' && *p <= '9') {
             digits++;
@@ -191,6 +197,7 @@ static int is_serial_folder(const char* name) {
             return 0;
         }
     }
+
     return digits == 5;
 }
 
@@ -198,29 +205,40 @@ static int is_serial_folder(const char* name) {
 static int card_parent(char* parent, size_t size, char* own, size_t own_size) {
     const char* root = openrac_game_card_dir != NULL ? openrac_game_card_dir : "memcard";
     char path[1024];
+
     if (snprintf(path, sizeof path, "%s", root) >= (int)sizeof path) {
         return 0;
     }
+
     size_t length = strlen(path);
+
     while (length > 1 && (path[length - 1] == '/' || path[length - 1] == '\\')) {
         path[--length] = '\0';
     }
+
     char* slash = strrchr(path, '/');
     char* back = strrchr(path, '\\');
+
     if (back != NULL && (slash == NULL || back > slash)) {
         slash = back;
     }
+
     const char* name = slash != NULL ? slash + 1 : path;
+
     if (*name == '\0' || snprintf(own, own_size, "%s", name) >= (int)own_size) {
         return 0;
     }
+
     if (slash == NULL) {
         return snprintf(parent, size, "%s", ".") < (int)size;
     }
+
     if (slash == path) {
         return snprintf(parent, size, "%s", "/") < (int)size;
     }
+
     *slash = '\0';
+
     return snprintf(parent, size, "%s", path) < (int)size;
 }
 
@@ -230,27 +248,36 @@ static int each_name(
 ) {
 #if defined(_WIN32)
     char query[1100];
+
     struct _finddata_t found;
     snprintf(query, sizeof query, "%s/*", dir);
     intptr_t h = _findfirst(query, &found);
+
     if (h == -1) {
         return 0;
     }
+
     do {
         each(dir, found.name, data);
     } while (_findnext(h, &found) == 0);
+
     _findclose(h);
 #else
     DIR* d = opendir(dir);
+
     if (d == NULL) {
         return 0;
     }
+
     struct dirent* ent;
+
     while ((ent = readdir(d)) != NULL) {
         each(dir, ent->d_name, data);
     }
+
     closedir(d);
 #endif
+
     return 1;
 }
 
@@ -269,12 +296,14 @@ typedef struct {
 static void consider_card(const char* parent, const char* name, void* data) {
     neighbour_search* search = (neighbour_search*)data;
     char path[1200];
+
     if (!is_serial_folder(name) || strcmp(name, search->own) == 0
         || (search->found[0] != '\0' && strcmp(name, search->found) >= 0)
         || snprintf(path, sizeof path, "%s/%s/%s", parent, name, search->top) >= (int)sizeof path
         || !is_dir(path) || strlen(name) >= sizeof search->found) {
         return;
     }
+
     snprintf(search->found, sizeof search->found, "%s", name);
 }
 
@@ -282,15 +311,19 @@ static void consider_card(const char* parent, const char* name, void* data) {
 static int neighbour_card(const char* top, char* out, size_t size) {
     char parent[1024], own[256];
     neighbour_search search;
+
     if (*top == '\0' || top[0] == '.' || !card_parent(parent, sizeof parent, own, sizeof own)) {
         return 0;
     }
+
     search.own = own;
     search.top = top;
     search.found[0] = '\0';
+
     if (!each_name(parent, consider_card, &search) || search.found[0] == '\0') {
         return 0;
     }
+
     return snprintf(out, size, "%s/%s", parent, search.found) < (int)size;
 }
 
@@ -303,57 +336,75 @@ static int card_path_of(int port, const char* name, char* out, size_t size, int*
     const char* root = openrac_game_card_dir != NULL ? openrac_game_card_dir : "memcard";
     const char* dir = *name == '/' ? "" : current_dir[port != 0];
     char relative[1024];
+
     while (*name == '/') {
         name++;
     }
+
     if (foreign != NULL) {
         *foreign = 0;
     }
+
     if (snprintf(relative, sizeof relative, "%s%s%s", dir, *dir && *name ? "/" : "", name)
         >= (int)sizeof relative) {
         return 0;
     }
+
     if (snprintf(
             out, size, "%s%s%s%s", root, port == 0 ? "" : ".slot2", *relative ? "/" : "", relative
         )
         >= (int)size) {
         return 0;
     }
+
     if (foreign == NULL || port != 0 || *relative == '\0') {
         return 1;
     }
     /* Another game's folder: its top folder is not on this card, and the path stays inside it. */
     char top[256];
     const size_t top_length = strcspn(relative, "/");
+
     if (top_length >= sizeof top) {
         return 1;
     }
+
     memcpy(top, relative, top_length);
     top[top_length] = '\0';
     char own_top[1200];
+
     snprintf(own_top, sizeof own_top, "%s/%s", root, top);
     struct stat st;
+
     if (stat(own_top, &st) == 0) {
         return 1;
     }
+
     for (const char* p = relative; *p;) {
         const size_t length = strcspn(p, "/");
+
         if (length == 2 && p[0] == '.' && p[1] == '.') {
             return 1;
         }
+
         p += length;
+
         while (*p == '/') {
             p++;
         }
     }
+
     char other[1024];
+
     if (!neighbour_card(top, other, sizeof other)) {
         return 1;
     }
+
     if (snprintf(out, size, "%s/%s", other, relative) >= (int)size) {
         return 0;
     }
+
     *foreign = 1;
+
     return 1;
 }
 
@@ -364,18 +415,23 @@ static int card_path(int port, const char* name, char* out, size_t size) {
 
 static int card_present(int port) {
     char path[1024];
+
     /* On a mod's planet the card is out: the save stays the original's, the planet never in it. */
     if (openrac_game_no_card || openrac_game_active_destination >= 0) {
         return 0;
     }
+
     struct stat st;
+
     /* The card's root, whatever its current folder: after a sceMcChdir "" is that folder. */
     if (!card_path(port, "/", path, sizeof path)) {
         return 0;
     }
+
     if (port == 0) {
         make_dir(path); /* the first card is always inserted */
     }
+
     return stat(path, &st) == 0;
 }
 
@@ -387,18 +443,23 @@ int openrac_lib_sceMcInit(void) {
 /* sceMcGetInfo(port, slot, type, free, format): a formatted 8 MB card. */
 int openrac_lib_sceMcGetInfo(int port, int slot, gaddr type, gaddr free_clusters, gaddr format) {
     (void)slot;
+
     if (!card_present(port)) {
         return finish(MC_GET_INFO, MC_NO_CARD);
     }
+
     if (type != 0) {
         GREF(int, type) = 2; /* a PS2 memory card */
     }
+
     if (free_clusters != 0) {
         GREF(int, free_clusters) = 7000;
     }
+
     if (format != 0) {
         GREF(int, format) = 1;
     }
+
     return finish(MC_GET_INFO, MC_OK);
 }
 
@@ -442,14 +503,17 @@ static int save_slot_of(const char* name) {
     if (openrac_game_play_host == NULL || openrac_game_play_host->save_file == NULL) {
         return -1;
     }
+
     for (int slot = 0; slot < openrac_game_play_host->save_slots; slot++) {
         char expected[64];
+
         if (snprintf(expected, sizeof expected, openrac_game_play_host->save_file, slot)
                 < (int)sizeof expected
             && strcmp(expected, name) == 0) {
             return slot;
         }
     }
+
     return -1;
 }
 
@@ -468,30 +532,41 @@ static void mark_path(const char* save_path, char* out, size_t size) {
  * that is missing, empty or cannot be read whole. */
 static uint8_t* read_whole(const char* path, long* size_out) {
     FILE* f = fopen(path, "rb");
+
     if (f == NULL) {
         return NULL;
     }
+
     if (fseek(f, 0, SEEK_END) != 0) {
         fclose(f);
         return NULL;
     }
+
     const long size = ftell(f);
+
     if (size <= 0 || fseek(f, 0, SEEK_SET) != 0) {
         fclose(f);
         return NULL;
     }
+
     uint8_t* bytes = (uint8_t*)malloc((size_t)size);
+
     if (bytes == NULL) {
         fclose(f);
         return NULL;
     }
+
     const size_t read = fread(bytes, 1, (size_t)size, f);
+
     fclose(f);
+
     if (read != (size_t)size) {
         free(bytes);
         return NULL;
     }
+
     *size_out = size;
+
     return bytes;
 }
 
@@ -503,22 +578,29 @@ static int players_save(const char* path, long* size_out, int32_t* seconds_out) 
     if (openrac_game_play_host == NULL || openrac_game_play_host->save_info == NULL) {
         return 0;
     }
+
     long size = 0;
     uint8_t* bytes = read_whole(path, &size);
+
     if (bytes == NULL) {
         return 0;
     }
+
     int32_t level = 0, bolts = 0, gold_bolts = 0, seconds = 0;
+
     const int real = openrac_game_play_host
                          ->save_info(bytes, (uint32_t)size, &level, &bolts, &gold_bolts, &seconds)
                      != 0;
     free(bytes);
+
     if (size_out != NULL) {
         *size_out = size;
     }
+
     if (seconds_out != NULL) {
         *seconds_out = seconds;
     }
+
     return real;
 }
 
@@ -532,17 +614,22 @@ static int is_a_players_save(const char* path) {
 static void mark_save(const char* path) {
     const char* mods = openrac_game_loaded_mods != NULL ? openrac_game_loaded_mods : "[]";
     char mark[1100];
+
     mark_path(path, mark, sizeof mark);
+
     if (*mark == '\0') {
         return;
     }
+
     if (strcmp(mods, "[]") == 0 || !is_a_players_save(path)) {
         /* Played without mods, or a slot with no game in it: the save is plain. */
         remove(mark);
         return;
     }
+
     char when[32];
     const time_t now = time(NULL);
+
     struct tm parts;
 #if defined(_WIN32)
     const int ok = localtime_s(&parts, &now) == 0;
@@ -552,10 +639,13 @@ static void mark_save(const char* path) {
     if (!ok || strftime(when, sizeof when, "%Y-%m-%dT%H:%M:%S", &parts) == 0) {
         snprintf(when, sizeof when, "%s", "");
     }
+
     FILE* f = fopen(mark, "wb");
+
     if (f == NULL) {
         return;
     }
+
     fprintf(f, "{\"format\": 1, \"saved\": \"%s\", \"mods\": %s}\n", when, mods);
     fclose(f);
 }
@@ -605,15 +695,19 @@ int openrac_game_card_filter(int mode, const char* folder) {
     if (mode != CARD_PASS && mode != CARD_DISCARD && mode != CARD_REDIRECT) {
         return 0;
     }
+
     if (mode == CARD_REDIRECT
         && (folder == NULL || *folder == '\0' || strlen(folder) >= sizeof card_folder)) {
         return 0;
     }
+
     card_mode = mode;
     snprintf(card_folder, sizeof card_folder, "%s", mode == CARD_REDIRECT ? folder : "");
+
     if (mode == CARD_PASS) {
         card_slot = -1;
     }
+
     return 1;
 }
 
@@ -630,15 +724,19 @@ uint32_t openrac_game_card_saves(void) {
 static int redirect_path(int slot, char* out, size_t size) {
     const char* root = openrac_game_card_dir != NULL ? openrac_game_card_dir : "memcard";
     char name[64];
+
     if (openrac_game_play_host == NULL || openrac_game_play_host->save_file == NULL
         || snprintf(name, sizeof name, openrac_game_play_host->save_file, slot)
                >= (int)sizeof name) {
         return 0;
     }
+
     if (snprintf(out, size, "%s/%s", root, card_folder) >= (int)size) {
         return 0;
     }
+
     make_dir(out);
+
     return snprintf(out, size, "%s/%s/%s", root, card_folder, name) < (int)size;
 }
 
@@ -650,26 +748,34 @@ static int sibling(const char* path, const char* suffix, char* out, size_t size)
 /* Copies the file at `from` to `to`; 0 when it cannot be read or written. */
 static int copy_file(const char* from, const char* to) {
     FILE* in = fopen(from, "rb");
+
     if (in == NULL) {
         return 0;
     }
+
     FILE* out = fopen(to, "wb");
+
     if (out == NULL) {
         fclose(in);
         return 0;
     }
+
     char block[4096];
     size_t n;
     int ok = 1;
+
     while ((n = fread(block, 1, sizeof block, in)) > 0) {
         if (fwrite(block, 1, n, out) != n) {
             ok = 0;
         }
     }
+
     if (ferror(in) || fclose(out) != 0) {
         ok = 0;
     }
+
     fclose(in);
+
     return ok;
 }
 
@@ -687,44 +793,57 @@ static void settle(FILE* f) {
  * (and the save as it was) for a copy the game would not load. */
 static int put_in_place(const char* temp, const char* target) {
     char previous[1100];
+
     if (!sibling(target, ".bak", previous, sizeof previous) || !is_a_players_save(temp)) {
         remove(temp);
         return 0;
     }
+
     FILE* there = fopen(target, "rb");
+
     if (there != NULL) {
         fclose(there);
         remove(previous);
         rename(target, previous);
     }
+
     if (rename(temp, target) != 0) {
         rename(previous, target);
         remove(temp);
         return 0;
     }
+
     return 1;
 }
 
 /* Writes a whole save as `slot` of the redirect folder (coop_save_write), in place at once. */
 int openrac_game_card_write(int slot, const uint8_t* bytes, uint32_t size) {
     char target[1024], temp[1100];
+
     if (card_mode != CARD_REDIRECT || bytes == NULL || size == 0
         || !redirect_path(slot, target, sizeof target)
         || !sibling(target, ".tmp", temp, sizeof temp)) {
         return 0;
     }
+
     FILE* f = fopen(temp, "wb");
+
     if (f == NULL) {
         return 0;
     }
+
     const int written = fwrite(bytes, 1, size, f) == size;
+
     settle(f);
     fclose(f);
+
     if (!written || !put_in_place(temp, target)) {
         remove(temp);
         return 0;
     }
+
     mark_save(target);
+
     return 1;
 }
 
@@ -734,30 +853,38 @@ static int start_redirect(
     int slot, char* target, size_t target_size, char* temp, size_t temp_size
 ) {
     char previous[1100];
+
     if (!redirect_path(card_slot >= 0 ? card_slot : slot, target, target_size)
         || !sibling(target, ".tmp", temp, temp_size)
         || !sibling(target, ".bak", previous, sizeof previous)) {
         return 0;
     }
+
     if (copy_file(target, temp) || copy_file(previous, temp)) {
         return 1;
     }
     /* Nothing yet: a whole save written over it is a save, a part of one comes to nothing. */
     FILE* f = fopen(temp, "wb");
+
     if (f == NULL) {
         return 0;
     }
+
     fclose(f);
+
     return 1;
 }
 
 /* Whether a file is at `path`. */
 static int is_there(const char* path) {
     FILE* f = fopen(path, "rb");
+
     if (f == NULL) {
         return 0;
     }
+
     fclose(f);
+
     return 1;
 }
 
@@ -777,9 +904,11 @@ static char backup_dir[1024];
 static const char* base_name(const char* path) {
     const char* slash = strrchr(path, '/');
     const char* back = strrchr(path, '\\');
+
     if (back != NULL && (slash == NULL || back > slash)) {
         slash = back;
     }
+
     return slash != NULL ? slash + 1 : path;
 }
 
@@ -787,22 +916,27 @@ static const char* base_name(const char* path) {
  * folder or the folder does not fit `out`. */
 static int folder_of(const char* path, char* out, size_t size) {
     const size_t length = (size_t)(base_name(path) - path);
+
     /* A separator and at least one character before it. */
     if (length < 2 || length > size) {
         return 0;
     }
+
     memcpy(out, path, length - 1);
     out[length - 1] = '\0';
+
     return 1;
 }
 
 /* Copies each file of the folder `dir` into the folder `data` names. */
 static void copy_into_backup(const char* dir, const char* name, void* data) {
     char from[1100], to[1100];
+
     if (snprintf(from, sizeof from, "%s/%s", dir, name) >= (int)sizeof from
         || snprintf(to, sizeof to, "%s/%s", (const char*)data, name) >= (int)sizeof to) {
         return;
     }
+
     /* Only files: "." and ".." and any folder inside are no part of a save. */
     if (!is_dir(from)) {
         copy_file(from, to);
@@ -813,6 +947,7 @@ static void copy_into_backup(const char* dir, const char* name, void* data) {
  * it is now); 0 when it cannot be made. */
 static int start_backup(const char* folder) {
     char card[1024], copy[1100];
+
     /* The card is the folder the game's folder is in. */
     if (!folder_of(folder, card, sizeof card)
         || snprintf(
@@ -827,35 +962,45 @@ static int start_backup(const char* folder) {
         backup_dir[0] = '\0';
         return 0;
     }
+
     make_dir(backup_dir);
     make_dir(copy);
+
     /* A folder that cannot be listed leaves no backup to restore from. */
     if (!is_dir(copy) || !each_name(folder, copy_into_backup, copy)) {
         backup_dir[0] = '\0';
         return 0;
     }
+
     fprintf(stderr, "[info] the game cleared a save; the card before it is in %s\n", backup_dir);
+
     return 1;
 }
 
 /* Puts `bytes`, the player's save the game is clearing at `path`, into this run's backup. */
 static void keep_cleared_save(const char* path, const uint8_t* bytes, long size) {
     char folder[1024], kept[1300];
+
     if (!folder_of(path, folder, sizeof folder)) {
         return;
     }
+
     /* One backup a run: a new game written over all slots is one loss, not four. */
     if (backup_dir[0] == '\0' && !start_backup(folder)) {
         return;
     }
+
     if (snprintf(kept, sizeof kept, "%s/%s/%s", backup_dir, base_name(folder), base_name(path))
         >= (int)sizeof kept) {
         return;
     }
+
     FILE* f = fopen(kept, "wb");
+
     if (f == NULL) {
         return;
     }
+
     fwrite(bytes, 1, (size_t)size, f);
     fclose(f);
 }
@@ -867,8 +1012,10 @@ static uint8_t* players_save_bytes(const char* path, long* size_out) {
         || save_slot_of(base_name(path)) < 0) {
         return NULL;
     }
+
     uint8_t* bytes = read_whole(path, size_out);
     int32_t level = 0, bolts = 0, gold_bolts = 0, seconds = 0;
+
     /* A blank slot has nothing to lose. */
     if (bytes != NULL
         && openrac_game_play_host->save_info(
@@ -877,6 +1024,7 @@ static uint8_t* players_save_bytes(const char* path, long* size_out) {
         free(bytes);
         return NULL;
     }
+
     return bytes;
 }
 
@@ -884,6 +1032,7 @@ static uint8_t* players_save_bytes(const char* path, long* size_out) {
  * holds a player's game. */
 static void keep_folder_before_delete(const char* path) {
     char folder[1024], save[1300], name[64];
+
     /* Without the host's save names no slot can be read. */
     if (openrac_game_play_host == NULL || openrac_game_play_host->save_file == NULL
         || !folder_of(path, folder, sizeof folder)) {
@@ -909,9 +1058,11 @@ static int fate_of(const char* path, int mode) {
     /* A save's file goes where the filter says, created or written: a create-mode open of a save
      * not on the card yet would otherwise make it there. */
     const char* slash = strrchr(path, '/');
+
     if (save_slot_of(slash != NULL ? slash + 1 : path) < 0) {
         return is_there(path) ? FATE_DROPPED : FATE_ASKED;
     }
+
     return card_mode == CARD_REDIRECT ? FATE_REDIRECTED : FATE_DROPPED;
 }
 
@@ -920,40 +1071,51 @@ int openrac_lib_sceMcOpen(int port, int slot, gaddr name, int mode) {
     (void)slot;
     char path[1024];
     int foreign = 0;
+
     if (no_name(name)) {
         return MC_NO_NAME;
     }
+
     trace((const char*)G(name), mode);
+
     if (!card_present(port)
         || !card_path_of(port, (const char*)G(name), path, sizeof path, &foreign)) {
         return finish(MC_OPEN, MC_NO_CARD);
     }
+
     /* Another game's file is only ever read. */
     if (foreign && (mode & (2 | 0x200)) != 0) {
         return finish(MC_OPEN, MC_FAILED);
     }
+
     int fd = -1;
+
     for (int i = 0; i < MAX_FILES; i++) {
         if (files[i] == NULL) {
             fd = i;
             break;
         }
     }
+
     if (fd < 0) {
         return finish(MC_OPEN, -7);
     }
+
     FILE* f = NULL;
     int fate = foreign ? FATE_ASKED : fate_of(path, mode);
+
     if (foreign) {
         f = fopen(path, "rb");
     } else if (fate == FATE_REDIRECTED) {
         const char* slash = strrchr(path, '/');
         char temp[1100];
+
         if (start_redirect(
                 save_slot_of(slash != NULL ? slash + 1 : path), path, sizeof path, temp, sizeof temp
             )) {
             f = fopen(temp, "r+b");
         }
+
         if (f == NULL) {
             /* No copy can be made (a full disk): the write comes to nothing, never to the save. */
             fate = FATE_DROPPED;
@@ -961,6 +1123,7 @@ int openrac_lib_sceMcOpen(int port, int slot, gaddr name, int mode) {
         }
     } else if (fate == FATE_DROPPED) {
         f = fopen(path, "rb");
+
         if (f == NULL && (mode & 0x200) != 0) {
             /* A save the card does not have, created while writes are dropped: the game writes
              * to nothing and is told it went well, as for any dropped write. */
@@ -968,6 +1131,7 @@ int openrac_lib_sceMcOpen(int port, int slot, gaddr name, int mode) {
         }
     } else if (mode & 0x200) {
         f = fopen(path, "r+b");
+
         if (f == NULL) {
             f = fopen(path, "w+b");
         }
@@ -976,32 +1140,40 @@ int openrac_lib_sceMcOpen(int port, int slot, gaddr name, int mode) {
     } else {
         f = fopen(path, "rb");
     }
+
     if (f == NULL) {
         return finish(MC_OPEN, MC_NOT_FOUND);
     }
+
     files[fd] = f;
     snprintf(file_paths[fd], sizeof file_paths[fd], "%s", path);
     file_before[fd] = NULL;
+
     /* A player's save opened to be written as asked: kept until the close shows what it became. */
     if (fate == FATE_ASKED && !foreign && (mode & (2 | 0x200)) != 0) {
         file_before[fd] = players_save_bytes(path, &file_before_size[fd]);
     }
+
     file_written[fd] = 0;
     file_fate[fd] = fate;
     file_read[fd] = 0;
     file_foreign[fd] = foreign;
+
     return finish(MC_OPEN, fd);
 }
 
 /* sceMcClose(fd) */
 int openrac_lib_sceMcClose(int fd) {
     trace(fd >= 0 && fd < MAX_FILES ? file_paths[fd] : "", fd);
+
     if (fd < 0 || fd >= MAX_FILES || files[fd] == NULL) {
         return finish(MC_CLOSE, MC_FAILED);
     }
+
     if (file_fate[fd] == FATE_REDIRECTED) {
         settle(files[fd]);
     }
+
     fclose(files[fd]);
     files[fd] = NULL;
 
@@ -1019,9 +1191,11 @@ int openrac_lib_sceMcClose(int fd) {
         file_read[fd] = 0;
         return finish(MC_CLOSE, MC_OK);
     }
+
     /* The party's save just written: in place now, whole, or not at all. */
     if (file_fate[fd] == FATE_REDIRECTED) {
         char temp[1100];
+
         if (sibling(file_paths[fd], ".tmp", temp, sizeof temp)) {
             if (!file_written[fd]) {
                 remove(temp);
@@ -1031,34 +1205,42 @@ int openrac_lib_sceMcClose(int fd) {
                 card_saves++;
             }
         }
+
         file_written[fd] = 0;
         file_fate[fd] = FATE_ASKED;
         return finish(MC_CLOSE, MC_OK);
     }
+
     const char* slash = strrchr(file_paths[fd], '/');
     const int slot = save_slot_of(slash != NULL ? slash + 1 : file_paths[fd]);
+
     /* A save just written: its mark is set or removed now, never half way through the write. */
     if (file_written[fd] && slot >= 0) {
         mark_save(file_paths[fd]);
         tell_written(file_paths[fd]);
     }
+
     /* A game saved, or a save read whole (Load Game: the slot list reads only each save's head):
      * the game in progress is that slot's. */
     if (slot >= 0 && (file_written[fd] || file_read[fd] > 0)) {
         long size = 0;
         int32_t seconds = 0;
+
         if (players_save(file_paths[fd], &size, &seconds)
             && (file_written[fd] || file_read[fd] >= size)) {
             openrac_game_save_in_use = slot;
             openrac_game_save_in_use_seconds = seconds;
+
             /* Read whole: the mods' data beside it is the game's to come. */
             if (!file_written[fd] && openrac_game_save_read != NULL) {
                 openrac_game_save_read(file_paths[fd], slot);
             }
         }
     }
+
     file_written[fd] = 0;
     file_read[fd] = 0;
+
     return finish(MC_CLOSE, MC_OK);
 }
 
@@ -1067,36 +1249,47 @@ int openrac_lib_sceMcSeek(int fd, int offset, int whence) {
     if (fd < 0 || fd >= MAX_FILES || files[fd] == NULL || fseek(files[fd], offset, whence) != 0) {
         return finish(MC_SEEK, MC_FAILED);
     }
+
     return finish(MC_SEEK, (int)ftell(files[fd]));
 }
 
 /* sceMcRead(fd, buffer, size) */
 int openrac_lib_sceMcRead(int fd, gaddr buffer, int size) {
     trace(fd >= 0 && fd < MAX_FILES ? file_paths[fd] : "", size);
+
     if (fd < 0 || fd >= MAX_FILES || files[fd] == NULL) {
         return finish(MC_READ, MC_FAILED);
     }
+
     const size_t n = fread(G(buffer), 1, (size_t)size, files[fd]);
+
     file_read[fd] += (long)n;
+
     return finish(MC_READ, (int)n);
 }
 
 /* sceMcWrite(fd, buffer, size) */
 int openrac_lib_sceMcWrite(int fd, gaddr buffer, int size) {
     trace(fd >= 0 && fd < MAX_FILES ? file_paths[fd] : "", size);
+
     if (fd < 0 || fd >= MAX_FILES || files[fd] == NULL) {
         return finish(MC_WRITE, MC_FAILED);
     }
+
     if (file_foreign[fd]) {
         return finish(MC_WRITE, MC_FAILED);
     }
+
     if (file_fate[fd] == FATE_DROPPED) {
         fseek(files[fd], size, SEEK_CUR);
         return finish(MC_WRITE, size);
     }
+
     const size_t n = fwrite(G(buffer), 1, (size_t)size, files[fd]);
+
     fflush(files[fd]);
     file_written[fd] = 1;
+
     return finish(MC_WRITE, (int)n);
 }
 
@@ -1104,23 +1297,30 @@ int openrac_lib_sceMcWrite(int fd, gaddr buffer, int size) {
 int openrac_lib_sceMcMkdir(int port, int slot, gaddr name) {
     (void)slot;
     char path[1024];
+
     struct stat st;
     int foreign = 0;
+
     if (no_name(name)) {
         return MC_NO_NAME;
     }
+
     trace((const char*)G(name), port);
+
     if (!card_present(port)
         || !card_path_of(port, (const char*)G(name), path, sizeof path, &foreign)) {
         return finish(MC_MKDIR, MC_NO_CARD);
     }
+
     /* Inside another game's folder, nothing is made; its own top folder is there already. */
     if (foreign) {
         return finish(MC_MKDIR, stat(path, &st) == 0 ? MC_EXISTS : MC_FAILED);
     }
+
     if (stat(path, &st) == 0) {
         return finish(MC_MKDIR, MC_EXISTS);
     }
+
     return finish(MC_MKDIR, make_dir(path) == 0 ? MC_OK : MC_FAILED);
 }
 
@@ -1129,18 +1329,23 @@ int openrac_lib_sceMcDelete(int port, int slot, gaddr name) {
     (void)slot;
     char path[1024];
     int foreign = 0;
+
     if (no_name(name)) {
         return MC_NO_NAME;
     }
+
     trace((const char*)G(name), port);
+
     if (!card_present(port)
         || !card_path_of(port, (const char*)G(name), path, sizeof path, &foreign)) {
         return finish(MC_DELETE, MC_NO_CARD);
     }
+
     /* Another game's saves are never deleted. */
     if (foreign) {
         return finish(MC_DELETE, MC_FAILED);
     }
+
     if (card_mode != CARD_PASS) {
         return finish(MC_DELETE, MC_OK);
     }
@@ -1221,19 +1426,25 @@ static void stamp(uint8_t out[8], time_t t) {
 
 static void add_entry(const char* dir, const char* name) {
     char path[1200];
+
     struct stat st;
+
     if (listing_count >= MAX_ENTRIES) {
         return;
     }
+
     snprintf(path, sizeof path, "%s/%s", dir, name);
     mc_entry* e = &listing[listing_count++];
+
     memset(e, 0, sizeof *e);
+
     if (stat(path, &st) == 0) {
         stamp(e->created, st.st_mtime);
         stamp(e->modified, st.st_mtime);
         e->size = S_ISDIR(st.st_mode) ? 0 : (uint32_t)st.st_size;
         e->attributes = S_ISDIR(st.st_mode) ? MC_ATTR_DIR : MC_ATTR_FILE;
     }
+
     snprintf(e->name, sizeof e->name, "%s", name);
 }
 
@@ -1248,30 +1459,39 @@ static void add_entry(const char* dir, const char* name) {
  * slot empty. */
 static int host_only(const char* name) {
     const size_t length = strlen(name);
+
     if (strncmp(name, "_pcsx2_", 7) == 0) {
         return 1;
     }
+
     if (length > 5 && strcmp(name + length - 5, ".mods") == 0) {
         return 1;
     }
+
     if (length > 8 && strcmp(name + length - 8, ".moddata") == 0) {
         return 1;
     }
+
     if (name[0] == '.') {
         return strcmp(name, ".") != 0 && strcmp(name, "..") != 0;
     }
+
     static const char* const clutter[] = {"Thumbs.db", "desktop.ini"};
+
     for (size_t i = 0; i < sizeof clutter / sizeof clutter[0]; i++) {
         const char* a = name;
         const char* b = clutter[i];
+
         while (*a && *b && (*a | 0x20) == (*b | 0x20)) {
             a++;
             b++;
         }
+
         if (*a == 0 && *b == 0) {
             return 1;
         }
     }
+
     return 0;
 }
 
@@ -1280,9 +1500,11 @@ static int matches(const char* pattern, const char* name) {
     if (host_only(name)) {
         return 0;
     }
+
     if (strcmp(pattern, "*") == 0) {
         return 1;
     }
+
     return strcmp(pattern, name) == 0;
 }
 
@@ -1293,6 +1515,7 @@ static int listed(const char* name) {
             return 1;
         }
     }
+
     return 0;
 }
 
@@ -1305,18 +1528,23 @@ typedef struct {
 
 static void list_name(const char* dir, const char* name, void* data) {
     const listing_filter* filter = (const listing_filter*)data;
+
     if (!matches(filter->pattern, name) || listed(name)) {
         return;
     }
+
     if (filter->folders_only) {
         char path[1200];
+
         if (name[0] == '.') {
             return; /* another card's "." and "..": the root's own are listed already */
         }
+
         if (snprintf(path, sizeof path, "%s/%s", dir, name) >= (int)sizeof path || !is_dir(path)) {
             return;
         }
     }
+
     add_entry(dir, name);
 }
 
@@ -1329,6 +1557,7 @@ typedef struct {
 static void collect_card(const char* parent, const char* name, void* data) {
     (void)parent;
     card_names* cards = (card_names*)data;
+
     if (cards->count < 32 && is_serial_folder(name) && strlen(name) < sizeof cards->names[0]) {
         snprintf(cards->names[cards->count++], sizeof cards->names[0], "%s", name);
     }
@@ -1342,7 +1571,9 @@ static void list(int port, const char* spec) {
     char dir_part[512], pattern[64], path[1024], root[1024];
     const char* slash = strrchr(spec, '/');
     int foreign = 0;
+
     listing_count = listing_next = 0;
+
     if (slash == NULL) {
         snprintf(dir_part, sizeof dir_part, "%s", "");
         snprintf(pattern, sizeof pattern, "%s", spec);
@@ -1351,27 +1582,37 @@ static void list(int port, const char* spec) {
         snprintf(dir_part, sizeof dir_part, "%.*s", (int)(slash == spec ? 1 : slash - spec), spec);
         snprintf(pattern, sizeof pattern, "%s", slash + 1);
     }
+
     if (!card_path_of(port, dir_part, path, sizeof path, &foreign)) {
         return;
     }
+
     listing_filter filter = {pattern, 0};
+
     each_name(path, list_name, &filter);
+
     /* The first card's root also holds the other games' save folders it does not have itself. */
     if (port != 0 || foreign || !card_path(port, "/", root, sizeof root)
         || strcmp(path, root) != 0) {
         return;
     }
+
     char parent[1024], own[256];
+
     if (!card_parent(parent, sizeof parent, own, sizeof own)) {
         return;
     }
+
     card_names cards;
+
     cards.count = 0;
     each_name(parent, collect_card, &cards);
     qsort(cards.names, (size_t)cards.count, sizeof cards.names[0], by_name);
     listing_filter folders = {pattern, 1};
+
     for (int i = 0; i < cards.count; i++) {
         char card[1200];
+
         if (strcmp(cards.names[i], own) != 0
             && snprintf(card, sizeof card, "%s/%s", parent, cards.names[i]) < (int)sizeof card) {
             each_name(card, list_name, &folders);
@@ -1385,21 +1626,28 @@ int openrac_lib_sceMcGetDir(
     int port, int slot, gaddr name, unsigned int mode, int max, gaddr table
 ) {
     (void)slot;
+
     if (no_name(name)) {
         return MC_NO_NAME;
     }
+
     trace((const char*)G(name), (int)mode);
+
     if (!card_present(port)) {
         return finish(MC_GET_DIR, MC_NO_CARD);
     }
+
     if (mode == 0) {
         list(port, (const char*)G(name));
     }
+
     int n = 0;
+
     while (n < max && listing_next < listing_count) {
         memcpy(G(table + (gaddr)n * sizeof(mc_entry)), &listing[listing_next++], sizeof(mc_entry));
         n++;
     }
+
     return finish(MC_GET_DIR, n);
 }
 
@@ -1410,25 +1658,34 @@ int openrac_lib_sceMcGetDir(
 int openrac_lib_sceMcChdir(int port, int slot, gaddr path, gaddr old_path) {
     (void)slot;
     trace(path != 0 ? (const char*)G(path) : "", port);
+
     if (!card_present(port)) {
         return finish(MC_CHDIR, MC_NO_CARD);
     }
+
     char* cur = current_dir[port != 0];
+
     if (old_path != 0) {
         snprintf((char*)G(old_path), 1024, "/%s", cur);
     }
+
     const char* p = (const char*)G(path);
     char next[512];
+
     snprintf(next, sizeof next, "%s", *p == '/' ? "" : cur);
+
     while (*p) {
         while (*p == '/') {
             p++;
         }
+
         size_t len = strcspn(p, "/");
+
         if (len == 0 || (len == 1 && p[0] == '.')) {
             /* nothing */
         } else if (len == 2 && p[0] == '.' && p[1] == '.') {
             char* slash = strrchr(next, '/');
+
             if (slash != NULL) {
                 *slash = '\0';
             } else {
@@ -1436,24 +1693,32 @@ int openrac_lib_sceMcChdir(int port, int slot, gaddr path, gaddr old_path) {
             }
         } else {
             size_t used = strlen(next);
+
             if (used + len + 2 > sizeof next) {
                 return finish(MC_CHDIR, MC_FAILED);
             }
+
             snprintf(next + used, sizeof next - used, "%s%.*s", used ? "/" : "", (int)len, p);
         }
+
         p += len;
     }
+
     char full[1024];
+
     struct stat st;
     char saved[512];
+
     snprintf(saved, sizeof saved, "%s", cur);
     snprintf(cur, sizeof current_dir[0], "%s", next);
     int foreign = 0;
+
     if (!card_path_of(port, "", full, sizeof full, &foreign) || stat(full, &st) != 0
         || !S_ISDIR(st.st_mode)) {
         snprintf(cur, sizeof current_dir[0], "%s", saved);
         return finish(MC_CHDIR, MC_NOT_FOUND);
     }
+
     return finish(MC_CHDIR, MC_OK);
 }
 
@@ -1463,28 +1728,38 @@ int openrac_lib_sceMcChdir(int port, int slot, gaddr path, gaddr old_path) {
  * word handed out and cleared, the result word handed out. */
 int openrac_lib_sceMcSync(int mode, gaddr cmd, gaddr result) {
     (void)mode;
+
     if (state_command != 0) {
         if (GREF(int, state_command) == 0) {
             return -1;
         }
+
         if (cmd != 0) {
             GREF(int, cmd) = GREF(int, state_command);
         }
+
         GREF(int, state_command) = 0;
+
         if (result != 0) {
             GREF(int, result) = GREF(int, state_result);
         }
+
         return 1;
     }
+
     if (!have_pending) {
         return -1;
     }
+
     have_pending = 0;
+
     if (cmd != 0) {
         GREF(int, cmd) = pending_cmd;
     }
+
     if (result != 0) {
         GREF(int, result) = pending_result;
     }
+
     return 1;
 }

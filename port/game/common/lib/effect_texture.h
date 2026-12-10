@@ -32,11 +32,14 @@ static inline uint32_t openrac_effect_texture(
     static int next = 0;
     const uint32_t tbp = (uint32_t)(tex0 & 0x3FFF);
     const uint32_t cbp = (uint32_t)((tex0 >> 37) & 0x3FFF);
+
     for (int i = (count < 64 ? count : 64) - 1; i >= 0; --i) {
         const uint8_t* r = (const uint8_t*)G(records + (gaddr)i * 16);
+
         if (*(const uint16_t*)(r + 0xE) == tbp && *(const uint16_t*)(r + 6) == cbp) {
             *clut = *(const uint32_t*)(r + 0);
             *pixels = *(const uint32_t*)(r + 8);
+
             for (int k = 0; k < 256; ++k) {
                 if (known[k].tex0 == tex0) {
                     known[k].pixels = *pixels;
@@ -44,6 +47,7 @@ static inline uint32_t openrac_effect_texture(
                     return 1;
                 }
             }
+
             known[next].tex0 = tex0;
             known[next].pixels = *pixels;
             known[next].clut = *clut;
@@ -51,6 +55,7 @@ static inline uint32_t openrac_effect_texture(
             return 1;
         }
     }
+
     for (int k = 0; k < 256; ++k) {
         if (known[k].tex0 == tex0 && tex0 != 0) {
             *pixels = known[k].pixels;
@@ -58,5 +63,6 @@ static inline uint32_t openrac_effect_texture(
             return 2;
         }
     }
+
     return 0;
 }

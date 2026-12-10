@@ -22,6 +22,7 @@ gaddr openrac_lib_memcpy(gaddr dst, gaddr src, unsigned int n) {
 gaddr openrac_lib_memchr(gaddr s, int c, unsigned int n) {
     const unsigned char* host = (const unsigned char*)G(s);
     const void* at = memchr(host, c & 0xFF, n);
+
     return at == NULL ? 0 : s + (gaddr)((const unsigned char*)at - host);
 }
 
@@ -35,6 +36,7 @@ gaddr openrac_lib_memset(gaddr dst, int c, unsigned int n) {
 gaddr openrac_lib_strchr(gaddr s, int c) {
     const char* host = (const char*)G(s);
     const char* at = strchr(host, c);
+
     return at == NULL ? 0 : s + (gaddr)(at - host);
 }
 
@@ -128,6 +130,7 @@ int openrac_lib___cmpdf2(double a, double b) {
     if (a != a || b != b) {
         return 1;
     }
+
     return a < b ? -1 : (a > b ? 1 : 0);
 }
 
@@ -141,12 +144,15 @@ int openrac_lib___fixdfsi(double d) {
     if (d != d) {
         return 0;
     }
+
     if (d >= 2147483648.0) {
         return 0x7FFFFFFF;
     }
+
     if (d <= -2147483649.0) {
         return (int)0x80000000u;
     }
+
     return (int)d;
 }
 
@@ -154,9 +160,11 @@ unsigned int openrac_lib___fixunsdfsi(double d) {
     if (!(d > 0.0)) {
         return 0;
     }
+
     if (d >= 4294967296.0) {
         return 0xFFFFFFFFu;
     }
+
     return (unsigned int)d;
 }
 
@@ -171,9 +179,11 @@ unsigned long long openrac_lib___fixunsdfdi(double d) {
     if (!(d > 0.0)) {
         return 0;
     }
+
     if (d >= 18446744073709551616.0) {
         return ~0ull;
     }
+
     return (unsigned long long)d;
 }
 

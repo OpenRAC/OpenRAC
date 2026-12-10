@@ -41,7 +41,9 @@ int openrac_pad_report(int port, uint8_t out[OPENRAC_PAD_REPORT]) {
     uint8_t analog[4] = {0x80, 0x80, 0x80, 0x80};
 
     const int connected = openrac_game_pad(port, &buttons, analog);
+
     openrac_pad_report_from_state(port, buttons, analog, out);
+
     return connected;
 }
 
@@ -58,9 +60,11 @@ void openrac_pad_report_from_state(
     out[3] = analog[1];
     out[4] = analog[2];
     out[5] = analog[3];
+
     for (n = 0; n < 12; n++) {
         out[6 + n] = (buttons >> bit[n]) & 1 ? 0 : 0xFF;
     }
+
     if (openrac_game_pad_report_hook != 0) {
         openrac_game_pad_report_hook(port, out, OPENRAC_PAD_REPORT);
         openrac_game_pad_after_mods(port, out, OPENRAC_PAD_REPORT);
@@ -112,13 +116,16 @@ int openrac_lib_sceVibSetActParam(
     for (n = 0; n < data_size && n < 4; n++) {
         bits |= (uint32_t)((const uint8_t*)G(data))[n] << (8 * n);
     }
+
     if (act & VIB_SMALL) {
         small = (int)(bits & 1u);
         at = 1;
     }
+
     if (act & VIB_LARGE) {
         large = (int)((bits >> at) & 0xFFu);
     }
+
     openrac_game_set_motors(socket, small, large);
     return 1;
 }

@@ -135,6 +135,7 @@ static inline void openrac_frame_anchor_at(gaddr cursor) {
     }
 
     gaddr at;
+
     memcpy(&at, G(cursor), sizeof(at));
     openrac_frame_anchor(openrac_frame_ram_cursor(at));
 }

@@ -16,20 +16,24 @@
 
 static void rotate(gaddr out, gaddr in, int axis, float angle) {
     const float c = cosf(angle), s = sinf(angle);
+
     float r[4][4] = {{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 0, 0, 1}};
     const int a = (axis + 1) % 3, b = (axis + 2) % 3;
+
     r[a][a] = c;
     r[a][b] = s;
     r[b][a] = -s;
     r[b][b] = c;
     float m[4][4], result[4][4];
     memcpy(m, G(in), sizeof m);
+
     for (int i = 0; i < 4; i++) {
         for (int j = 0; j < 4; j++) {
             result[i][j] =
                 m[i][0] * r[0][j] + m[i][1] * r[1][j] + m[i][2] * r[2][j] + m[i][3] * r[3][j];
         }
     }
+
     memcpy(G(out), result, sizeof result);
 }
 

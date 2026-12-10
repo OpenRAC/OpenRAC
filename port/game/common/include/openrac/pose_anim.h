@@ -56,36 +56,46 @@ static inline float pose_anim_error(const pose_anim_in* in) {
     const float want = (float)in->pose_frame + (in->pose_blending ? 0.0f : in->pose_time);
     float e = want - ((float)in->moby_frame + in->moby_time);
     const float frames = (float)in->frames;
+
     while (e > 0.5f * frames) {
         e -= frames;
     }
+
     while (e < -0.5f * frames) {
         e += frames;
     }
+
     return e;
 }
 
 static inline int pose_anim_step(const pose_anim_in* in, float* speed) {
     *speed = in->pose_speed;
+
     if (in->pose_seq != in->moby_target) {
         return POSE_ANIM_BLEND;
     }
+
     if (in->moby_seq != in->moby_target) {
         return POSE_ANIM_BLENDING;
     }
+
     const float e = pose_anim_error(in);
+
     if (e > POSE_ANIM_DRIFT || e < -POSE_ANIM_DRIFT) {
         return POSE_ANIM_SET;
     }
     /* While its sender blends, the pose holds the key the blend goes to: the moby waits there (it
      * only runs to catch up); otherwise it runs at the pose's speed, nudged. */
     float f = (in->pose_blending ? 0.0f : 1.0f) + POSE_ANIM_GAIN * e;
+
     if (f < 0.0f) {
         f = 0.0f;
     } else if (f > POSE_ANIM_FASTEST) {
         f = POSE_ANIM_FASTEST;
     }
+
     *speed = in->pose_speed * f;
+
     return POSE_ANIM_RUN;
 }
 

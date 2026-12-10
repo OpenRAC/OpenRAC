@@ -90,8 +90,10 @@ extern "C" uint64_t openrac_disc_file_size(const char* path) {
     }
 
     std::error_code error;
+
     const auto size =
         std::filesystem::file_size(std::filesystem::path(openrac_game_disc_files) / path, error);
+
     return error ? UINT64_MAX : static_cast<uint64_t>(size);
 }
 
@@ -101,6 +103,8 @@ extern "C" int openrac_disc_read_file(const char* path, void* dst, uint64_t size
     }
 
     std::ifstream input(std::filesystem::path(openrac_game_disc_files) / path, std::ios::binary);
+
     input.read(static_cast<char*>(dst), static_cast<std::streamsize>(size));
+
     return input && static_cast<uint64_t>(input.gcount()) == size ? 1 : 0;
 }

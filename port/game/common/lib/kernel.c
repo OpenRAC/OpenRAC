@@ -47,6 +47,7 @@ static int add(handler* table, int cause, gaddr fn, int arg) {
             return i + 1;
         }
     }
+
     return -1;
 }
 
@@ -55,6 +56,7 @@ static int remove_handler(handler* table, int cause, int id) {
         table[id - 1].handler = 0;
         return 0;
     }
+
     return -1;
 }
 
@@ -71,6 +73,7 @@ void openrac_game_run_vsync_handlers(void) {
             }
         }
     }
+
     if (vsync_callback != 0) {
         GFN(void (*)(void), vsync_callback)();
     }
@@ -97,10 +100,12 @@ int openrac_lib_AddIntcHandler(int cause, gaddr fn, int next) {
  * the caller's, handler(cause, arg, 0). */
 int openrac_lib_AddIntcHandler2(int cause, gaddr fn, int next, gaddr arg) {
     int id = add(intc, cause, fn, next);
+
     if (id > 0) {
         intc[id - 1].data = arg;
         intc[id - 1].with_data = 1;
     }
+
     return id;
 }
 
@@ -118,10 +123,12 @@ int openrac_lib_AddDmacHandler(int channel, gaddr fn, int next) {
  * gets an argument of the caller's, handler(channel, arg, 0). */
 int openrac_lib_AddDmacHandler2(int channel, gaddr fn, int next, gaddr arg) {
     int id = add(dmac, channel, fn, next);
+
     if (id > 0) {
         dmac[id - 1].data = arg;
         dmac[id - 1].with_data = 1;
     }
+
     return id;
 }
 
@@ -133,6 +140,7 @@ int openrac_lib_RemoveDmacHandler(int channel, int id) {
 /* sceGsSyncVCallback: the previous callback is returned. */
 gaddr openrac_lib_sceGsSyncVCallback(gaddr fn) {
     gaddr old = vsync_callback;
+
     vsync_callback = fn;
     return old;
 }
@@ -220,6 +228,7 @@ static int semas[MAX_SEMAS];
 static int sema_used[MAX_SEMAS];
 
 int openrac_lib_CreateSema(gaddr params) { /* CreateSema: {count, max_count, init_count, ...} */
+
     for (int i = 0; i < MAX_SEMAS; i++) {
         if (!sema_used[i]) {
             sema_used[i] = 1;
@@ -227,27 +236,34 @@ int openrac_lib_CreateSema(gaddr params) { /* CreateSema: {count, max_count, ini
             return i + 1;
         }
     }
+
     return -1;
 }
 
 int openrac_lib_DeleteSema(int id) { /* DeleteSema */
+
     if (id >= 1 && id <= MAX_SEMAS) {
         sema_used[id - 1] = 0;
     }
+
     return id;
 }
 
 int openrac_lib_SignalSema(int id) { /* SignalSema */
+
     if (id >= 1 && id <= MAX_SEMAS) {
         semas[id - 1]++;
     }
+
     return id;
 }
 
 int openrac_lib_WaitSema(int id) { /* WaitSema */
+
     if (id >= 1 && id <= MAX_SEMAS && semas[id - 1] > 0) {
         semas[id - 1]--;
     }
+
     return id;
 }
 
@@ -279,13 +295,16 @@ static uint8_t iop_memory[IOP_BYTES];
  * size, attributes}, the destination an address in the IOP's memory. */
 unsigned int openrac_lib_sceSifSetDma(gaddr transfers, int count) { /* sceSifSetDma */
     int i;
+
     for (i = 0; i < count; i++) {
         uint32_t t[4];
         memcpy(t, G(transfers + (gaddr)i * 16u), 16);
+
         if (t[1] < IOP_BYTES && t[2] <= IOP_BYTES - t[1]) {
             memcpy(iop_memory + t[1], G(t[0]), t[2]);
         }
     }
+
     return 1;
 }
 
@@ -295,7 +314,9 @@ const uint8_t* openrac_iop_bytes(uint32_t address, size_t* available) {
     if (address >= IOP_BYTES) {
         return NULL;
     }
+
     *available = IOP_BYTES - address;
+
     return iop_memory + address;
 }
 
@@ -329,10 +350,13 @@ int openrac_game_snapshot_extra_save(void* out, size_t capacity) {
     if (out == NULL || capacity != sizeof(openrac_game_snapshot_extra)) {
         return -1;
     }
+
     openrac_game_snapshot_extra* state = calloc(1, sizeof(*state));
+
     if (state == NULL) {
         return -1;
     }
+
     memcpy(state->magic, "ORACXTRA", 8);
     state->version = 1;
     memcpy(state->intc, intc, sizeof(intc));
@@ -343,12 +367,15 @@ int openrac_game_snapshot_extra_save(void* out, size_t capacity) {
     memcpy(state->rpc_server, rpc_server, sizeof(rpc_server));
     state->sif_bind_calls = sif_bind_calls;
     state->sif_rpc_calls = sif_rpc_calls;
+
     if (openrac_sound_snapshot_save(state->sound, sizeof(state->sound)) != 0) {
         free(state);
         return -1;
     }
+
     memcpy(out, state, sizeof(*state));
     free(state);
+
     return 0;
 }
 
@@ -356,19 +383,25 @@ int openrac_game_snapshot_extra_load(const void* in, size_t size) {
     if (in == NULL || size != sizeof(openrac_game_snapshot_extra)) {
         return -1;
     }
+
     openrac_game_snapshot_extra* state = malloc(sizeof(*state));
+
     if (state == NULL) {
         return -1;
     }
+
     memcpy(state, in, sizeof(*state));
+
     if (memcmp(state->magic, "ORACXTRA", 8) != 0 || state->version != 1) {
         free(state);
         return -1;
     }
+
     if (openrac_sound_snapshot_load(state->sound, sizeof(state->sound)) != 0) {
         free(state);
         return -1;
     }
+
     memcpy(intc, state->intc, sizeof(intc));
     memcpy(dmac, state->dmac, sizeof(dmac));
     vsync_callback = state->vsync_callback;
@@ -378,21 +411,25 @@ int openrac_game_snapshot_extra_load(const void* in, size_t size) {
     sif_bind_calls = state->sif_bind_calls;
     sif_rpc_calls = state->sif_rpc_calls;
     free(state);
+
     return 0;
 }
 
 static int trace_sif(void) {
     const char* value = openrac_env_string("OPENRAC_TRACE_SIF");
+
     return value != NULL && value[0] != '\0';
 }
 
 static unsigned int server_of(gaddr client) {
     int i;
+
     for (i = 0; i < RPC_CLIENTS; i++) {
         if (rpc_client[i] == client) {
             return rpc_server[i];
         }
     }
+
     return 0;
 }
 
@@ -405,11 +442,14 @@ void openrac_lib_sceSifInitRpc(int mode) {
 int openrac_lib_sceSifBindRpc(gaddr client, unsigned int number, int mode) { /* sceSifBindRpc */
     int i;
     uint32_t one = 1;
+
     if (trace_sif() && sif_bind_calls++ < 32) {
         fprintf(stderr, "SIF bind client=%08x server=%08x mode=%d\n", client, number, mode);
         fflush(stderr);
     }
+
     (void)mode;
+
     for (i = 0; i < RPC_CLIENTS; i++) {
         if (rpc_client[i] == 0 || rpc_client[i] == client) {
             rpc_client[i] = client;
@@ -417,6 +457,7 @@ int openrac_lib_sceSifBindRpc(gaddr client, unsigned int number, int mode) { /* 
             break;
         }
     }
+
     memcpy(G(client + 0x24u), &one, 4);
     return 0;
 }
@@ -436,6 +477,7 @@ int openrac_lib_sceSifCallRpc(
     uint32_t bound;
     (void)mode;
     (void)ssize;
+
     if (trace_sif() && sif_rpc_calls++ < 32) {
         uint32_t client_word_14, client_word_18, client_word_1c, client_server;
         char caller[160];
@@ -444,10 +486,26 @@ int openrac_lib_sceSifCallRpc(
         memcpy(&client_word_1c, G(client + 0x1cu), 4);
         memcpy(&client_server, G(client + 0x24u), 4);
         openrac_host_caller(1, caller, sizeof caller);
-        fprintf(stderr,
-                "SIF call caller=%s client=%08x server=%08x fields=%08x/%08x/%08x server_ptr=%08x fn=%d mode=%d send=%08x/%d recv=%08x/%d end=%08x param=%08x\n",
-                caller, client, server, client_word_14, client_word_18, client_word_1c,
-                client_server, number, mode, send, ssize, receive, rsize, end, end_param);
+        fprintf(
+            stderr,
+            "SIF call caller=%s client=%08x server=%08x fields=%08x/%08x/%08x server_ptr=%08x "
+            "fn=%d mode=%d send=%08x/%d recv=%08x/%d end=%08x param=%08x\n",
+            caller,
+            client,
+            server,
+            client_word_14,
+            client_word_18,
+            client_word_1c,
+            client_server,
+            number,
+            mode,
+            send,
+            ssize,
+            receive,
+            rsize,
+            end,
+            end_param
+        );
         fflush(stderr);
     }
     /* An unbound client has no IOP server to receive this request. Reporting
@@ -459,27 +517,33 @@ int openrac_lib_sceSifCallRpc(
      * RPC_CLIENTS of them); a call replayed on its own, without the binds
      * before it, still sees the binding. */
     memcpy(&bound, G(client + 0x24u), 4);
+
     if (bound == 0) {
         return -1;
     }
+
     /* The stash: function 2 says where it is in the IOP's memory and how long;
      * function 1 copies from the address sent into the receive buffer. */
     if (server_of(client) == 0x11) {
         const uint32_t base = 0x00080000u, bytes = 0x00170000u;
+
         if (number == 2 && rsize >= 8) {
             memcpy(G(receive), &base, 4);
             memcpy(G(receive + 4u), &bytes, 4);
         } else if (number == 1 && rsize > 0) {
             uint32_t from;
             memcpy(&from, G(send), 4);
+
             if (from < IOP_BYTES && (uint32_t)rsize <= IOP_BYTES - from) {
                 memcpy(G(receive), iop_memory + from, (size_t)rsize);
             }
         }
+
         if (end != 0) {
             GFN(void (*)(gaddr), end)(end_param);
         }
     }
+
     return 0;
 }
 
@@ -552,10 +616,12 @@ int openrac_lib_sceRead(int fd, gaddr buf, int size) { /* sceRead */
 }
 
 int openrac_lib_sceWrite(int fd, gaddr buf, int size) { /* sceWrite */
+
     if (fd == 1 || fd == 2) {
         fprintf(stderr, "[game] %.*s", size, (const char*)G(buf));
         return size;
     }
+
     return -1;
 }
 
@@ -564,7 +630,8 @@ int openrac_lib_sceScfGetLanguage(void) { /* sceScfGetLanguage */
     return openrac_game_language;
 }
 
-void openrac_lib_sceScfGetLocalTimefromRTC(gaddr clock
+void openrac_lib_sceScfGetLocalTimefromRTC(
+    gaddr clock
 ) { /* sceScfGetLocalTimefromRTC: the clock is local already */
     (void)clock;
 }
@@ -620,9 +687,11 @@ static int next_alarm = 1;
 
 int openrac_lib_SetAlarm(unsigned short time, gaddr callback, gaddr common) { /* SetAlarm */
     int id = next_alarm++;
+
     if (callback != 0) {
         GFN(void (*)(int, unsigned short, gaddr), callback)(id, time, common);
     }
+
     return id;
 }
 
@@ -635,9 +704,11 @@ int openrac_lib_ReferThreadStatus(int id, gaddr info) { /* ReferThreadStatus */
     status[0] = 1; /* THS_RUN */
     status[5] = 1; /* initial priority */
     status[6] = 1; /* current priority */
+
     if (info != 0) {
         memcpy(G(info), status, sizeof status);
     }
+
     return id;
 }
 
@@ -661,20 +732,24 @@ int openrac_lib_SuspendThread(int id) {
  * RAM boundary, except for RAC1's expanded target-table and collision-grid reservations. */
 gaddr openrac_lib_EndOfHeap(void) {
     uint32_t reserve = 0;
+
     if (openrac_guest_ram_size > GUEST_RAM_SIZE && openrac_game.game != NULL
         && strcmp(openrac_game.game, "rac1") == 0) {
         reserve = OPENRAC_EXPANDED_RAC1_RESERVE;
     }
+
     return GUEST_RAM + openrac_guest_ram_size - reserve;
 } /* EndOfHeap */
 
 /* PollSema (0x45, and iPollSema): WaitSema without the wait: the semaphore's
  * id when its count was above zero (and is now one less), else negative. */
 int openrac_lib_PollSema(int id) { /* PollSema */
+
     if (id >= 1 && id <= MAX_SEMAS && sema_used[id - 1] && semas[id - 1] > 0) {
         semas[id - 1]--;
         return id;
     }
+
     return -1;
 }
 
@@ -690,10 +765,12 @@ static uint32_t osd_config_word(void) {
     if (osd_config_set) {
         return osd_config;
     }
+
     return (1u << 4) | (1u << 13) | (((uint32_t)openrac_game_language & 31u) << 16);
 }
 
 void openrac_lib_SetOsdConfigParam(gaddr config) { /* SetOsdConfigParam */
+
     if (config != 0) {
         memcpy(&osd_config, G(config), 4);
         osd_config_set = 1;
@@ -701,6 +778,7 @@ void openrac_lib_SetOsdConfigParam(gaddr config) { /* SetOsdConfigParam */
 }
 
 void openrac_lib_GetOsdConfigParam(gaddr config) { /* GetOsdConfigParam */
+
     if (config != 0) {
         uint32_t word = osd_config_word();
         memcpy(G(config), &word, 4);
@@ -712,6 +790,7 @@ void openrac_lib_GetOsdConfigParam(gaddr config) { /* GetOsdConfigParam */
  * console's defaults (standard time, 24-hour clock, YYYYMMDD). */
 void openrac_lib_GetOsdConfigParam2(gaddr config, int size, int offset) { /* GetOsdConfigParam2 */
     (void)offset;
+
     if (config != 0 && size > 0) {
         memset(G(config), 0, (size_t)size);
     }
@@ -756,10 +835,12 @@ gaddr openrac_lib_GetEntryAddress(int number) { /* GetEntryAddress */
 }
 
 int openrac_lib_Copy(gaddr dest, gaddr src, int size) { /* Copy */
+
     if (size > 0 && dest < openrac_guest_ram_size && (uint32_t)size <= openrac_guest_ram_size - dest
         && src < openrac_guest_ram_size && (uint32_t)size <= openrac_guest_ram_size - src) {
         memmove(G(dest), G(src), (size_t)size);
     }
+
     return 0;
 }
 
@@ -786,9 +867,11 @@ gaddr openrac_lib_FindAddress(gaddr start, gaddr end, gaddr value) { /* FindAddr
 void openrac_lib_SetVSyncFlag(gaddr flag, gaddr csr) { /* SetVSyncFlag */
     uint32_t one = 1;
     uint64_t status = 0;
+
     if (csr != 0) {
         memcpy(G(csr), &status, 8);
     }
+
     if (flag != 0) {
         memcpy(G(flag), &one, 4);
     }
@@ -802,32 +885,35 @@ void openrac_lib_SetVSyncFlag(gaddr flag, gaddr csr) { /* SetVSyncFlag */
 #define SIF_REGS 8
 static int sif_reg[SIF_REGS], sif_sysreg[SIF_REGS];
 
-void openrac_lib_sceSifStopDma(void) {
-} /* sceSifStopDma */
+void openrac_lib_sceSifStopDma(void) {} /* sceSifStopDma */
 
-void openrac_lib_sceSifSetDChain(void) {
-} /* sceSifSetDChain */
+void openrac_lib_sceSifSetDChain(void) {} /* sceSifSetDChain */
 
 int openrac_lib_sceSifSetReg(unsigned int reg, int value) { /* sceSifSetReg */
     int* file = (reg & 0x80000000u) ? sif_sysreg : sif_reg;
     unsigned int i = reg & 0x7FFFFFFFu;
+
     if (i < SIF_REGS) {
         int old = file[i];
         file[i] = value;
         return old;
     }
+
     return 0;
 }
 
 int openrac_lib_sceSifGetReg(unsigned int reg) { /* sceSifGetReg */
     const int* file = (reg & 0x80000000u) ? sif_sysreg : sif_reg;
     unsigned int i = reg & 0x7FFFFFFFu;
+
     if (i >= SIF_REGS) {
         return 0;
     }
+
     if (!(reg & 0x80000000u) && i == 4) {
         return file[i] | 0x30000;
     }
+
     return file[i];
 }
 
@@ -836,17 +922,20 @@ int openrac_lib_sceSifGetReg(unsigned int reg) { /* sceSifGetReg */
  * others (open, close, send, poll, ...) fail, as on a console without the
  * link. */
 int openrac_lib_Deci2Call(int function, gaddr args) { /* Deci2Call */
+
     if (function == 16 && args != 0) {
         uint32_t text;
         memcpy(&text, G(args), 4);
+
         if (text != 0) {
             fprintf(stderr, "[game] %s", (const char*)G(text));
         }
+
         return 0;
     }
+
     return -1;
 }
-
 
 /* Guest RAM and its aliases share native storage; no separate PS2 data cache. */
 void openrac_lib_SyncDCache(gaddr start, gaddr end) {

@@ -35,16 +35,20 @@ static inline void openrac_hud_edges(gaddr slots, void (*draw)(void)) {
 
     const int side = openrac_game_hud_side();
     int moved[SLOTS];
+
     for (int i = 0; i < SLOTS; i++) {
         const gaddr slot = slots + (gaddr)i * SLOT_BYTES;
         const int flags = GREF(int, slot + SLOT_FLAGS);
+
         moved[i] = side == 0                     ? 0
                    : (flags & ANCHOR_LEFT) != 0  ? -side
                    : (flags & ANCHOR_RIGHT) != 0 ? side
                                                  : 0;
         GREF(int, slot + SLOT_X) += moved[i];
     }
+
     draw();
+
     for (int i = 0; i < SLOTS; i++) {
         GREF(int, slots + (gaddr)i * SLOT_BYTES + SLOT_X) -= moved[i];
     }

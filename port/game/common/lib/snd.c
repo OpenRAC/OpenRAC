@@ -30,9 +30,11 @@
  * questions, which go to the engine directly rather than through the batch, on stderr too. */
 static int sound_log(void) {
     static int on = -1;
+
     if (on < 0) {
         on = openrac_env_string("OPENRAC_SOUND_LOG") != NULL;
     }
+
     return on;
 }
 
@@ -53,6 +55,7 @@ int openrac_lib_snd_FlushSoundCommands(void) {
         cd_done_pending = 0;
         GFN(void (*)(int), cd_callback)(1);
     }
+
     return 0;
 } /* snd_FlushSoundCommands */
 
@@ -64,9 +67,11 @@ unsigned int openrac_lib_snd_BankLoadByLoc(int sector, int offset) { /* snd_Bank
  * callback is told, as the IOP's answer would: callback(handle, argument). */
 void openrac_lib_snd_BankLoadFromEE_CB(int bank, int callback, long long argument) {
     const gaddr at = openrac_guest_ram_address((gaddr)bank);
+
     const unsigned int handle = bank != 0 && at < openrac_guest_ram_size
                                     ? openrac_sound_load_bank(G(at), openrac_guest_ram_size - at)
                                     : 0;
+
     if (callback != 0) {
         GFN(void (*)(int, long long), (gaddr)callback)((int)handle, argument);
     }
@@ -82,6 +87,7 @@ void openrac_lib_snd_SetMasterVolume(int which, int volume) {
     if (sound_log()) {
         fprintf(stderr, "[debug] sound master %d = %#x\n", which, (unsigned)volume);
     }
+
     openrac_sound_set_master_volume(which, volume);
 } /* snd_SetMasterVolume */
 
@@ -106,9 +112,11 @@ void openrac_lib_snd_ContinueAllSoundsInGroup(int group) {
 void openrac_lib_snd_SoundIsStillPlaying_CB(int a, int b, int c) {
     if (b != 0) {
         const int live = openrac_stream_live((uint32_t)a) || openrac_sound_playing((uint32_t)a);
+
         if (sound_log()) {
             fprintf(stderr, "[debug] sound still playing %#x -> %d\n", (unsigned)a, live);
         }
+
         GFN(void (*)(int, long long), (gaddr)b)(live ? a : 0, (long long)c);
     }
 } /* snd_SoundIsStillPlaying_CB */
@@ -133,9 +141,16 @@ void openrac_lib_snd_StopAllStreams(void) {
 /* snd_StopSound(handle): a sound or a stream ends. */
 void openrac_lib_snd_StopSound(int handle) {
     if (sound_log()) {
-        fprintf(stderr, "[debug] sound stop %#x (%s)\n", (unsigned)handle,
-                handle == 0 ? "none" : openrac_sound_playing((uint32_t)handle) ? "playing" : "not playing");
+        fprintf(
+            stderr,
+            "[debug] sound stop %#x (%s)\n",
+            (unsigned)handle,
+            handle == 0                               ? "none"
+            : openrac_sound_playing((uint32_t)handle) ? "playing"
+                                                      : "not playing"
+        );
     }
+
     if (handle != 0) {
         if (openrac_stream_live((uint32_t)handle)) {
             openrac_stream_stop((uint32_t)handle);
@@ -157,6 +172,7 @@ void openrac_lib_snd_PlayVAGStreamByLocEx_CB(
     (void)d;
     (void)f;
     const uint32_t handle = openrac_stream_play((uint32_t)a, e, g, (uint32_t)h, (uint32_t)i);
+
     if (sound_log()) {
         fprintf(
             stderr,
@@ -169,6 +185,7 @@ void openrac_lib_snd_PlayVAGStreamByLocEx_CB(
             (unsigned)i
         );
     }
+
     if (j != 0) {
         GFN(void (*)(int, long long), (gaddr)j)((int)handle, k);
     }
@@ -188,6 +205,7 @@ void openrac_lib_snd_PlayVAGStreamStereo_CB(
     const uint32_t handle = openrac_stream_play_stereo(
         (uint32_t)right, (uint32_t)left, volume, group, (uint32_t)queue_on, (uint32_t)flags
     );
+
     if (sound_log()) {
         fprintf(
             stderr,
@@ -201,6 +219,7 @@ void openrac_lib_snd_PlayVAGStreamStereo_CB(
             (unsigned)flags
         );
     }
+
     if (callback != 0) {
         GFN(void (*)(int, long long), (gaddr)callback)((int)handle, argument);
     }
@@ -218,7 +237,8 @@ void openrac_lib_snd_ContinueVAGStream(int stream) {
  * playing (the game only compares them with each other). */
 void openrac_lib_snd_GetVAGStreamTimeRemaining_CB(int a, int b, int c) {
     if (b != 0) {
-        GFN(void (*)(int, long long), (gaddr)b)(openrac_stream_remaining_ms((uint32_t)a), (long long)c);
+        GFN(void (*)(int, long long),
+            (gaddr)b)(openrac_stream_remaining_ms((uint32_t)a), (long long)c);
     }
 } /* snd_GetVAGStreamTimeRemaining_CB */
 
@@ -234,7 +254,8 @@ void openrac_lib_snd_StreamSafeCheckCDIdle(int a) {
 } /* snd_StreamSafeCheckCDIdle */
 
 int openrac_lib_snd_StreamSafeCdRead(int sector, int count, int buffer) { /* snd_StreamSafeCdRead */
-    const int ok = openrac_lib_sceCdRead((unsigned int)sector, (unsigned int)count, (gaddr)buffer, 0);
+    const int ok =
+        openrac_lib_sceCdRead((unsigned int)sector, (unsigned int)count, (gaddr)buffer, 0);
     cd_done_pending = ok != 0;
     return ok;
 }
@@ -253,6 +274,7 @@ int openrac_lib_snd_StreamSafeCdGetError(void) {
 
 int openrac_lib_snd_StreamSafeCdCallback(int callback) {
     const gaddr old = cd_callback;
+
     cd_callback = (gaddr)callback;
     return (int)old;
 } /* snd_StreamSafeCdCallback */
@@ -322,10 +344,13 @@ static int answers_out; /* the other group has been answered; its callbacks are 
  * runs. */
 static void send_group(void) {
     RequestGroup* group = &groups[filling];
+
     for (int i = 0; i < group->count; ++i) {
         Request* r = &group->requests[i];
+
         r->answer = r->answer_of != NULL ? r->answer_of(r->args) : 0;
     }
+
     filling ^= 1;
     groups[filling].count = 0;
     answers_out = 1;
@@ -336,18 +361,24 @@ int openrac_lib_snd_Pump(void) {
         answers_out = 0;
         RequestGroup* answered = &groups[filling ^ 1];
         const int count = answered->count;
+
         answered->count = 0; /* a callback that makes a request must not see these again */
+
         for (int i = 0; i < count; ++i) {
             const Request* r = &answered->requests[i];
+
             if (r->callback != 0) {
                 GFN(void (*)(int, long long), r->callback)(r->answer, r->argument);
             }
         }
     }
+
     openrac_lib_snd_FlushSoundCommands();
+
     if (!answers_out && groups[filling].count != 0) {
         send_group();
     }
+
     return answers_out;
 } /* snd_Pump */
 
@@ -357,25 +388,32 @@ void openrac_snd_request(
     if (count < 0 || count > OPENRAC_SND_REQUEST_ARGS) {
         return;
     }
+
     /* A request with nothing to send and no callback, with nothing taken or out, is answered at
      * once. */
     if (count == 0 && callback == 0 && !answers_out && groups[filling].count == 0) {
         if (answer_of != NULL) {
             (void)answer_of(args);
         }
+
         return;
     }
+
     /* A full group waits for room: the pumps run until the other group has been called back. */
     while (groups[filling].count == GROUP_REQUESTS) {
         openrac_lib_snd_Pump();
     }
+
     RequestGroup* group = &groups[filling];
     Request* r = &group->requests[group->count++];
+
     memset(r, 0, sizeof *r);
     r->answer_of = answer_of;
+
     if (count > 0) {
         memcpy(r->args, args, (size_t)count * sizeof(int32_t));
     }
+
     r->callback = callback;
     r->argument = argument;
     openrac_lib_snd_Pump(); /* the library pumps as it takes each request */
@@ -385,10 +423,13 @@ int openrac_snd_request_sync(OpenracSndAnswer answer_of, const int32_t* args) {
     while (answers_out) {
         openrac_lib_snd_Pump();
     }
+
     const int answer = answer_of != NULL ? answer_of(args) : 0;
+
     if (groups[filling].count != 0) {
         send_group();
     }
+
     return answer;
 }
 
@@ -429,8 +470,11 @@ int openrac_lib_snd_PlaySoundVolPanPMPB_CB(
             pitch_bend
         );
     }
+
     const int32_t args[6] = {bank, sound, volume, pan, pitch_mod, pitch_bend};
+
     openrac_snd_request(answer_play, args, 6, (gaddr)callback, argument);
+
     return 1;
 }
 
@@ -452,6 +496,7 @@ int openrac_lib_snd_SetSoundParams_CB(
     long long argument
 ) {
     const int32_t args[6] = {handle, mask, volume, pan, pitch_mod, pitch_bend};
+
     openrac_snd_request(answer_set_params, args, 6, (gaddr)callback, argument);
     return 1;
 }
@@ -460,6 +505,7 @@ static int answer_stream_two_parts(const int32_t* a) {
     const uint32_t handle = openrac_stream_play_stereo(
         (uint32_t)a[0], (uint32_t)a[1], (short)a[2], a[3], (uint32_t)a[4], (uint32_t)a[5]
     );
+
     if (sound_log()) {
         fprintf(
             stderr,
@@ -473,6 +519,7 @@ static int answer_stream_two_parts(const int32_t* a) {
             (unsigned)a[5]
         );
     }
+
     return (int)handle;
 }
 
@@ -499,7 +546,9 @@ int openrac_lib_snd_PlayVAGStreamTwoParts_CB(
     (void)pan;
     (void)a8;
     const int32_t args[6] = {right, left, (short)volume, group, queue_on, flags};
+
     openrac_snd_request(answer_stream_two_parts, args, 6, (gaddr)callback, argument);
+
     return 1;
 }
 
@@ -508,8 +557,10 @@ int openrac_lib_snd_PlayVAGStreamTwoParts_CB(
 int openrac_lib_snd_BankLoadFromIOP(int bank) {
     size_t available = 0;
     const uint8_t* at = openrac_iop_bytes((uint32_t)bank, &available);
+
     if (sound_log() && at != NULL && available >= 16) {
         uint32_t w[4];
+
         memcpy(w, at, sizeof(w));
         fprintf(
             stderr,
@@ -521,5 +572,6 @@ int openrac_lib_snd_BankLoadFromIOP(int bank) {
             w[3]
         );
     }
+
     return bank != 0 && at != NULL ? (int)openrac_sound_load_bank(at, available) : 0;
 } /* snd_BankLoadFromIOP */

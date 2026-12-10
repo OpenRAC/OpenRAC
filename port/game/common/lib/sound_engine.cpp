@@ -65,6 +65,7 @@ bool read_disc(std::uint64_t at, void* dst, std::size_t size) {
 // Never destroyed: the output's thread may still render while the program exits.
 audio::SoundPlayer& player() {
     static auto* p = new audio::SoundPlayer;
+
     return *p;
 }
 
@@ -179,10 +180,12 @@ const Ended* ended_unheard(std::uint32_t handle) {
     }
 
     const std::uint64_t heard = heard_frames();
+
     std::erase_if(g_ended, [heard](const Ended& e) { return e.at <= heard; });
     const auto found = std::find_if(g_ended.begin(), g_ended.end(), [handle](const Ended& e) {
         return e.handle == handle;
     });
+
     return found == g_ended.end() ? nullptr : &*found;
 }
 
@@ -293,6 +296,7 @@ bool read_vag_header(std::uint32_t sector, std::uint32_t& size, std::uint32_t& r
     };
     size = be32(12);
     rate = be32(16);
+
     return true;
 }
 
@@ -305,10 +309,12 @@ bool read_replacement(
 ) {
     try {
         std::ifstream file(path, std::ios::binary);
+
         const std::vector<std::uint8_t> bytes{
             std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()
         };
         assets::WavAudio audio = assets::parse_wav(bytes);
+
         samples = std::move(audio.samples);
         rate = audio.sample_rate;
         channels = audio.channels;
@@ -336,6 +342,7 @@ void read_track(std::uint32_t sector, std::shared_ptr<Track> track) {
     std::vector<std::int16_t> samples;
     std::uint32_t rate = 0;
     int channels = 1;
+
     const bool replaced = !track->replacement.empty()
                           && read_replacement(track->replacement, samples, rate, channels);
 
@@ -350,6 +357,7 @@ void read_track(std::uint32_t sector, std::shared_ptr<Track> track) {
             if (size > 0 && size < 64u * 1024 * 1024 && read_disc(at, file.data(), file.size())) {
                 try {
                     const assets::VagFile vag = assets::parse_vag(file);
+
                     rate = vag.header.sample_rate;
                     samples = assets::decode_adpcm(vag.body);
                 } catch (const std::exception& e) {
@@ -380,21 +388,26 @@ void mix_streams(std::span<float> out) {
     // Each group's eased gain at the buffer's start and end, a straight line between.
     std::array<double, audio::kVolumeGroups> gain_from = g_stream_gain;
     std::array<double, audio::kVolumeGroups> gain_to{};
+
     for (std::size_t g = 0; g < gain_to.size(); ++g) {
         const double target = std::clamp(
             static_cast<double>(g_stream_gain_target[g].load(std::memory_order_relaxed)), 0.0, 1.0
         );
         const double most = kStreamGainStep * static_cast<double>(frames);
+
         gain_to[g] = gain_from[g] + std::clamp(target - gain_from[g], -most, most);
     }
+
     g_stream_gain = gain_to;
 
     for (auto it = g_streams.begin(); it != g_streams.end();) {
         Stream& s = **it;
+
         if (g_music_held && s.group == 1) {
             ++it;
             continue;
         }
+
         const double master =
             static_cast<double>(g_master[static_cast<std::size_t>(s.group)]) / audio::kFullVolume;
         const double gain =
@@ -448,6 +461,7 @@ void mix_streams(std::span<float> out) {
                         const auto lc = static_cast<std::size_t>(left->channels);
                         const double la = left->samples[i * lc];
                         const double lb = i + 1 < left->frames() ? left->samples[(i + 1) * lc] : la;
+
                         v = (la + (lb - la) * frac) * gain * eased;
                     }
 
@@ -520,6 +534,7 @@ void note_mix(std::span<const float> out) {
     // Said once the stretch is long enough.
     if (m.frames >= kStatsSeconds * audio::kOutputRate) {
         const double rms = std::sqrt(m.square_sum / static_cast<double>(m.frames * 2));
+
         log::info(
             "sound mix: {} s, peak {:.1f} dBFS, RMS {:.1f} dBFS, limited {:.2f}% of frames (lowest "
             "gain "
@@ -565,6 +580,7 @@ constexpr std::size_t kModVoicesMax = 16;
 void mix_mod_voices(std::span<float> out) {
     const std::size_t frames = out.size() / 2;
     const double master = static_cast<double>(g_master[0]) / audio::kFullVolume;
+
     for (auto it = g_mod_voices.begin(); it != g_mod_voices.end();) {
         ModVoice& v = *it;
         const ModSound& s = g_mod_sounds[v.sound];
@@ -572,26 +588,34 @@ void mix_mod_voices(std::span<float> out) {
         const double gain = static_cast<double>(v.volume) * master * master / 32768.0;
         const double step = static_cast<double>(s.rate) / audio::kOutputRate * v.pitch;
         bool ended = n == 0;
+
         for (std::size_t f = 0; f < frames && !ended; ++f) {
             auto i = static_cast<std::size_t>(v.position);
+
             if (i >= n) {
                 if (!v.loop || step <= 0.0) {
                     ended = true;
                     break;
                 }
+
                 v.position = std::fmod(v.position, static_cast<double>(n));
                 i = static_cast<std::size_t>(v.position);
             }
+
             const double frac = v.position - static_cast<double>(i);
             const std::size_t j = i + 1 < n ? i + 1 : (v.loop ? 0 : i);
+
             for (int c = 0; c < 2; ++c) {
                 const int from = s.channels == 2 ? c : 0;
                 const double a = s.samples[i * static_cast<std::size_t>(s.channels) + from];
                 const double b = s.samples[j * static_cast<std::size_t>(s.channels) + from];
+
                 out[f * 2 + c] += static_cast<float>((a + (b - a) * frac) * gain);
             }
+
             v.position += step;
         }
+
         it = ended ? g_mod_voices.erase(it) : it + 1;
     }
 }
@@ -600,6 +624,7 @@ void mix_mod_voices(std::span<float> out) {
 // the header's answer. read_track reads it whole, or else the disc's.
 void apply_stream_replacement(std::uint32_t sector, Track& track) {
     std::filesystem::path file;
+
     {
         std::lock_guard lock(g_replacements_lock);
         const audio::SoundReplacements& replacements = current_replacements();
@@ -657,6 +682,7 @@ void apply_stream_replacement(std::uint32_t sector, Track& track) {
 
 std::int32_t word(const std::uint8_t* data, std::uint32_t i) {
     std::int32_t v;
+
     std::memcpy(&v, data + i * 4, 4);
     return v;
 }
@@ -668,6 +694,7 @@ std::size_t bank_size(const std::uint8_t* header, std::size_t available) {
     }
 
     std::uint32_t count;
+
     std::memcpy(&count, header + 4, 4);
 
     if (count == 0 || count > 8 || available < 8 + count * 8) {
@@ -732,6 +759,7 @@ uint32_t openrac_sound_load_bank_from_disc(uint32_t sector, uint32_t offset) {
 
     if (read_disc(at, header, sizeof header)) {
         const std::size_t size = bank_size(header, sizeof header);
+
         file.resize(size);
 
         if (size == 0 || !read_disc(at, file.data(), size)) {
@@ -749,6 +777,7 @@ uint32_t openrac_sound_load_bank_from_disc(uint32_t sector, uint32_t offset) {
 
 void openrac_sound_unload_bank(uint32_t bank) {
     std::lock_guard lock(g_lock);
+
     player().unload_bank(bank);
     g_bank_files.erase(bank);
 }
@@ -764,8 +793,10 @@ int openrac_sound_snapshot_save(void* output, size_t capacity) {
 
     std::lock_guard lock(g_lock);
     auto* bytes = static_cast<std::uint8_t*>(output);
+
     std::memset(bytes, 0, capacity);
     SoundSnapshotHeader header{};
+
     std::memcpy(header.magic, "ORACSND1", sizeof(header.magic));
     header.version = 1;
     header.bank_count = static_cast<std::uint32_t>(g_bank_files.size());
@@ -784,6 +815,7 @@ int openrac_sound_snapshot_save(void* output, size_t capacity) {
         }
 
         const SoundSnapshotBank bank{handle, static_cast<std::uint32_t>(file.size())};
+
         std::memcpy(bytes + at, &bank, sizeof(bank));
         at += sizeof(bank);
         std::memcpy(bytes + at, file.data(), file.size());
@@ -792,6 +824,7 @@ int openrac_sound_snapshot_save(void* output, size_t capacity) {
 
     header.used = static_cast<std::uint32_t>(at);
     std::memcpy(bytes, &header, sizeof(header));
+
     return 0;
 }
 
@@ -803,6 +836,7 @@ int openrac_sound_snapshot_load(const void* input, size_t size) {
     try {
         const auto* bytes = static_cast<const std::uint8_t*>(input);
         SoundSnapshotHeader header{};
+
         std::memcpy(&header, bytes, sizeof(header));
 
         if (std::memcmp(header.magic, "ORACSND1", sizeof(header.magic)) != 0 || header.version != 1
@@ -821,6 +855,7 @@ int openrac_sound_snapshot_load(const void* input, size_t size) {
             }
 
             SoundSnapshotBank bank{};
+
             std::memcpy(&bank, bytes + at, sizeof(bank));
             at += sizeof(bank);
 
@@ -860,6 +895,7 @@ int openrac_sound_snapshot_load(const void* input, size_t size) {
         }
 
         std::lock_guard lock(g_lock);
+
         player().swap_snapshot_state(checked);
         player().mixer().reverb().set_enabled(openrac::env::flag(openrac::env::Var::AudioReverb));
         player().mixer().reverb().set(
@@ -881,6 +917,7 @@ uint32_t openrac_sound_play(
     uint32_t bank, int32_t sound, int32_t volume, int32_t pan, int32_t pitch_mod, int32_t pitch_bend
 ) {
     audio::PlayRequest request;
+
     request.volume = volume;
     request.pan = pan;
     request.pitch_mod = pitch_mod;
@@ -938,6 +975,7 @@ void openrac_sound_set_reverb(
 ) {
     (void)core;
     std::lock_guard lock(g_lock);
+
     const auto mode = type >= 0 && type <= static_cast<int32_t>(audio::ReverbMode::Pipe)
                           ? static_cast<audio::ReverbMode>(type)
                           : audio::ReverbMode::Off;
@@ -947,6 +985,7 @@ void openrac_sound_set_reverb(
          static_cast<std::uint8_t>(std::clamp(delay, 0, 127)),
          static_cast<std::uint8_t>(std::clamp(feedback, 0, 127))};
     audio::ReverbEffect& reverb = player().mixer().reverb();
+
     reverb.set_enabled(openrac::env::flag(openrac::env::Var::AudioReverb));
     reverb.set(g_reverb.mode, g_reverb.depth, g_reverb.delay, g_reverb.feedback);
 }
@@ -954,23 +993,27 @@ void openrac_sound_set_reverb(
 void openrac_sound_auto_reverb(int32_t core, int32_t depth, int32_t delta) {
     (void)core;
     std::lock_guard lock(g_lock);
+
     g_reverb.depth = depth;
     player().mixer().reverb().glide(depth, delta);
 }
 
 int openrac_sound_playing(uint32_t sound) {
     std::lock_guard lock(g_lock);
+
     return sound != 0 && (player().playing(sound) || ended_unheard(sound) != nullptr);
 }
 
 void openrac_sound_stop(uint32_t sound) {
     std::lock_guard lock(g_lock);
+
     player().stop(sound);
     forget_ended(sound);
 }
 
 void openrac_sound_stop_all(void) {
     std::lock_guard lock(g_lock);
+
     player().stop_all();
     std::erase_if(g_ended, [](const Ended& e) {
         return (e.handle & 0xFF000000u) != OPENRAC_STREAM_TAG;
@@ -983,6 +1026,7 @@ void openrac_sound_set_master_volume(int32_t group, int32_t volume) {
     }
 
     std::lock_guard lock(g_lock);
+
     g_master[static_cast<std::size_t>(group)] = volume;
     player().set_master_volume(static_cast<std::size_t>(group), volume);
 }
@@ -992,17 +1036,20 @@ void openrac_sound_set_stream_gain(int32_t group, float gain) {
         || !std::isfinite(gain)) {
         return;
     }
+
     g_stream_gain_target[static_cast<std::size_t>(group)]
         .store(std::clamp(gain, 0.0f, 1.0f), std::memory_order_relaxed);
 }
 
 void openrac_sound_pause_groups(uint32_t mask) {
     std::lock_guard lock(g_lock);
+
     player().pause_groups(mask);
 }
 
 void openrac_sound_continue_groups(uint32_t mask) {
     std::lock_guard lock(g_lock);
+
     player().continue_groups(mask);
 }
 
@@ -1060,12 +1107,15 @@ void start_reading(std::uint32_t sector, const std::shared_ptr<Track>& track) {
         read_track(sector, track);
         return;
     }
+
     std::lock_guard lock(g_lock);
+
     if (g_stopping) {
         // The program is leaving: the track is not read, and no thread is left behind.
         track->failed = true;
         return;
     }
+
     // The readers that have finished are joined (their work is done: the join only waits for
     // the thread to end); the others are kept.
     std::erase_if(g_readers, [](Reader& reader) {
@@ -1076,6 +1126,7 @@ void start_reading(std::uint32_t sector, const std::shared_ptr<Track>& track) {
         return true;
     });
     auto done = std::make_shared<std::atomic<bool>>(false);
+
     g_readers.push_back(
         {std::thread([sector, track, done] {
              read_track(sector, track);
@@ -1089,6 +1140,7 @@ void start_reading(std::uint32_t sector, const std::shared_ptr<Track>& track) {
 // from the next frame on, long before a track of minutes is read and decoded.
 std::shared_ptr<Track> new_track(std::uint32_t sector) {
     auto track = std::make_shared<Track>();
+
     if (openrac_disc_available()) {
         std::uint32_t size = 0;
         std::uint32_t rate = 0;
@@ -1100,6 +1152,7 @@ std::shared_ptr<Track> new_track(std::uint32_t sector) {
 
         apply_stream_replacement(sector, *track);
     }
+
     return track;
 }
 
@@ -1116,8 +1169,10 @@ uint32_t openrac_stream_play_stereo(
     if (sector == 0) {
         return 0;
     }
+
     if (group == 1) {
         std::lock_guard lock(g_lock);
+
         if (g_music_held) {
             for (const auto& stream : g_streams) {
                 if (stream->group == 1 && !stream->handles.empty()) {
@@ -1126,9 +1181,11 @@ uint32_t openrac_stream_play_stereo(
             }
         }
     }
+
     auto track = new_track(sector);
     auto left = left_sector != 0 ? new_track(left_sector) : nullptr;
     std::uint32_t handle;
+
     {
         std::lock_guard lock(g_lock);
         handle = OPENRAC_STREAM_TAG | (g_next_stream++ & 0x00FFFFFFu);
@@ -1146,10 +1203,12 @@ uint32_t openrac_stream_play_stereo(
         if (!stream->parts.empty() && stream->parts.back().loop) {
             stream->parts.back().loop = false;
         }
+
         stream->parts.push_back({track, left, (flags & 4) != 0});
         stream->handles.push_back(handle);
     }
     start_reading(sector, track);
+
     if (left != nullptr) {
         start_reading(left_sector, left);
     }
@@ -1168,6 +1227,7 @@ uint32_t openrac_stream_play(
 // locks g_lock after the static destructors have run is a crash at quit).
 void openrac_sound_stop_readers() {
     std::vector<Reader> readers;
+
     {
         std::lock_guard lock(g_lock);
         g_stopping = true;
@@ -1188,12 +1248,14 @@ void openrac_stream_read_at_once(int at_once) {
 
 int openrac_stream_live(uint32_t stream) {
     std::lock_guard lock(g_lock);
+
     return find_stream(stream) != nullptr || ended_unheard(stream) != nullptr;
 }
 
 int openrac_stream_buffered(uint32_t stream) {
     std::lock_guard lock(g_lock);
     const Stream* s = find_stream(stream);
+
     return s != nullptr && !s->parts.empty() && s->parts.front().track->ready;
 }
 
@@ -1224,10 +1286,12 @@ int32_t openrac_stream_remaining_ms(uint32_t stream) {
     const double left = static_cast<double>(length) - s->position;
     // The frames rendered and not heard yet in which it moved on are still to come.
     const std::uint64_t unheard = g_rendered - heard_frames();
+
     const double ahead_ms =
         t.ready && !s->paused && !(g_music_held && s->group == 1)
             ? static_cast<double>(std::min(unheard, s->mixed)) * 1000.0 / audio::kOutputRate
             : 0.0;
+
     return static_cast<int32_t>(std::max(0.0, left) * 1000.0 / t.rate + ahead_ms);
 }
 
@@ -1247,6 +1311,7 @@ void openrac_stream_stop(uint32_t stream) {
             return;
         }
     }
+
     forget_ended(stream);
     std::erase_if(g_streams, [&](const std::unique_ptr<Stream>& s) {
         return std::find(s->handles.begin(), s->handles.end(), stream) != s->handles.end();
@@ -1255,10 +1320,13 @@ void openrac_stream_stop(uint32_t stream) {
 
 void openrac_music_hold(int held) {
     std::lock_guard lock(g_lock);
+
     if (g_music_held == (held != 0)) {
         return;
     }
+
     g_music_held = held != 0;
+
     for (auto& s : g_streams) {
         if (s->group == 1) {
             if (g_music_held) {
@@ -1297,11 +1365,13 @@ void openrac_sound_hold(int held) {
 void openrac_sound_render_float(float* interleaved, size_t frames) {
     std::lock_guard lock(g_lock);
     const std::span out(interleaved, frames * 2);
+
     // While the port's menu holds the game, the device plays silence.
     if (g_sound_held) {
         std::fill(out.begin(), out.end(), 0.0f);
         return;
     }
+
     player().render(out);
     mix_streams(out);
     mix_mod_voices(out);
@@ -1315,6 +1385,7 @@ void openrac_sound_render_float(float* interleaved, size_t frames) {
 
         // Those heard by now go; the game's reads forget the rest as they are heard.
         const std::uint64_t heard = heard_frames();
+
         std::erase_if(g_ended, [heard](const Ended& e) { return e.at <= heard; });
     }
 }
@@ -1323,22 +1394,26 @@ void openrac_sound_render(int16_t* interleaved, size_t frames) {
     // The mix in float, through the one limiter, to 16 bits.
     static std::vector<float> mix;
     static audio::Limiter limiter;
+
     mix.resize(frames * 2);
     openrac_sound_render_float(mix.data(), frames);
     limiter.process(mix);
     audio::to_int16(mix, std::span(interleaved, frames * 2));
     const audio::Limiter::Taken taken = limiter.take();
+
     openrac_sound_limited(taken.limited, taken.lowest);
 }
 
 void openrac_sound_limited(size_t limited, float lowest) {
     std::lock_guard lock(g_lock);
+
     g_mix_stats.limited += limited;
     g_mix_stats.lowest = std::min(g_mix_stats.lowest, lowest);
 }
 
 void openrac_sound_set_unheard(size_t (*unheard)(void* user), void* user) {
     std::lock_guard lock(g_lock);
+
     g_unheard = unheard;
     g_unheard_user = user;
     player().keep_ended(unheard != nullptr);
@@ -1352,50 +1427,63 @@ int openrac_sound_mod_add(const int16_t* samples, size_t frames, int channels, u
     if (samples == nullptr || frames == 0 || (channels != 1 && channels != 2) || rate == 0) {
         return -1;
     }
+
     std::lock_guard lock(g_lock);
     ModSound s;
+
     s.samples.assign(samples, samples + frames * static_cast<std::size_t>(channels));
     s.channels = channels;
     s.rate = rate;
     g_mod_sounds.push_back(std::move(s));
+
     return static_cast<int>(g_mod_sounds.size() - 1);
 }
 
 uint32_t openrac_sound_mod_play(int sound, float volume, float pitch, int loop) {
     std::lock_guard lock(g_lock);
+
     if (sound < 0 || static_cast<std::size_t>(sound) >= g_mod_sounds.size()
         || g_mod_voices.size() >= kModVoicesMax) {
         return 0;
     }
+
     ModVoice v;
+
     v.handle = g_next_mod_voice++;
+
     if (g_next_mod_voice == 0) {
         g_next_mod_voice = 1;
     }
+
     v.sound = static_cast<std::size_t>(sound);
     v.volume = volume;
     v.pitch = pitch;
     v.loop = loop != 0;
     g_mod_voices.push_back(v);
+
     return v.handle;
 }
 
 int openrac_sound_mod_set(uint32_t voice, float volume, float pitch) {
     std::lock_guard lock(g_lock);
+
     for (ModVoice& v : g_mod_voices) {
         if (v.handle == voice) {
             if (volume >= 0.0f) {
                 v.volume = volume;
                 v.pitch = pitch;
             }
+
             return 1;
         }
     }
+
     return 0;
 }
 
 void openrac_sound_mod_stop(uint32_t voice) {
     std::lock_guard lock(g_lock);
+
     std::erase_if(g_mod_voices, [&](const ModVoice& v) { return v.handle == voice; });
 }
 

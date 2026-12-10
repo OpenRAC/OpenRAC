@@ -43,37 +43,48 @@ static int append_sector_file(
 ) {
     size_t path_size = strlen(path) + 1;
     char* copy = (char*)malloc(path_size);
+
     if (copy == NULL) {
         return -1;
     }
+
     memcpy(copy, path, path_size);
+
     if (*count == *capacity) {
         size_t next = *capacity == 0 ? 16 : *capacity * 2;
         sector_file* grown;
+
         if (next < *capacity || next > SIZE_MAX / sizeof(**entries)) {
             free(copy);
             return -1;
         }
+
         grown = (sector_file*)realloc(*entries, next * sizeof(**entries));
+
         if (grown == NULL) {
             free(copy);
             return -1;
         }
+
         *entries = grown;
         *capacity = next;
     }
+
     (*entries)[*count].first = first;
     (*entries)[*count].count = sectors;
     (*entries)[*count].path = copy;
     ++*count;
+
     return 0;
 }
 
 static void clear_sector_files(sector_file** entries, size_t* count, size_t* capacity) {
     size_t i;
+
     for (i = 0; i < *count; ++i) {
         free((*entries)[i].path);
     }
+
     free(*entries);
     *entries = NULL;
     *count = 0;
@@ -87,10 +98,12 @@ static FILE* select_sector_file(
         if (*active != NULL) {
             fclose(*active);
         }
+
         *active = fopen(entries[index].path, "rb");
         *active_index = index;
         *active_valid = 1;
     }
+
     return *active;
 }
 
@@ -121,29 +134,38 @@ static int active_virtual_valid;
 static void load_virtuals(void) {
     char path[4096], line[4096], name[2048];
     FILE* list;
+
     virtual_count = 0;
     virtuals_loaded = 1;
+
     if (openrac_game_mods_dir == NULL) {
         return;
     }
+
     snprintf(path, sizeof path, "%s/virtual.tsv", openrac_game_mods_dir);
     list = fopen(path, "r");
+
     if (list == NULL) {
         return;
     }
+
     while (fgets(line, sizeof line, list) != NULL) {
         unsigned first, count;
+
         if (line[0] == '#' || sscanf(line, "%u\t%u\t%2047[^\t\r\n]", &first, &count, name) != 3
             || count == 0) {
             continue;
         }
+
         snprintf(path, sizeof path, "%s/%s", openrac_game_mods_dir, name);
+
         if (append_sector_file(&virtuals, &virtual_count, &virtual_capacity, first, count, path)
             != 0) {
             fprintf(stderr, "[error] cannot allocate virtual sector mapping\n");
             break;
         }
     }
+
     fclose(list);
 }
 
@@ -152,12 +174,14 @@ static void refresh_virtuals(void) {
         if (active_virtual_file != NULL) {
             fclose(active_virtual_file);
         }
+
         active_virtual_file = NULL;
         active_virtual_valid = 0;
         clear_sector_files(&virtuals, &virtual_count, &virtual_capacity);
         virtuals_loaded = 0;
         virtual_generation = openrac_game_mods_generation;
     }
+
     if (!virtuals_loaded) {
         load_virtuals();
     }
@@ -165,49 +189,65 @@ static void refresh_virtuals(void) {
 
 static int virtual_sector(unsigned sector, unsigned char* out) {
     size_t i;
+
     refresh_virtuals();
+
     for (i = 0; i < virtual_count; ++i) {
         if (sector >= virtuals[i].first && sector - virtuals[i].first < virtuals[i].count) {
             const unsigned offset = sector - virtuals[i].first;
+
             FILE* file = select_sector_file(
                 virtuals, i, &active_virtual_file, &active_virtual_index, &active_virtual_valid
             );
+
             if (file == NULL || seek_file(file, (uint64_t)offset * SECTOR) != 0
                 || fread(out, 1, SECTOR, file) != SECTOR) {
                 return -1;
             }
+
             return 1;
         }
     }
+
     return 0;
 }
 
 static void load_patches(void) {
     char path[4096], line[4096], name[2048];
     FILE* list;
+
     patch_count = 0;
     patches_loaded = 1;
+
     if (openrac_game_mods_dir == NULL) {
         return;
     }
+
     snprintf(path, sizeof path, "%s/patches.tsv", openrac_game_mods_dir);
     list = fopen(path, "r");
+
     if (list == NULL) {
         fprintf(stderr, "[error] no list of edited levels at %s\n", path);
         return;
     }
+
     while (fgets(line, sizeof line, list) != NULL) {
         unsigned first, count;
+
         if (line[0] == '#' || sscanf(line, "%u\t%u\t%2047[^\r\n]", &first, &count, name) != 3) {
             continue;
         }
+
         snprintf(path, sizeof path, "%s/%s", openrac_game_mods_dir, name);
+
         if (append_sector_file(&patches, &patch_count, &patch_capacity, first, count, path) != 0) {
             fprintf(stderr, "[error] cannot allocate edited-level mapping\n");
             break;
         }
+
         fprintf(stderr, "[info] sectors %u to %u come from %s\n", first, first + count - 1, path);
     }
+
     fclose(list);
 }
 
@@ -215,28 +255,35 @@ static void load_patches(void) {
 static void apply_patches(unsigned sector, unsigned count, unsigned char* out) {
     size_t p;
     unsigned i;
+
     if (patch_generation != openrac_game_mods_generation) {
         if (active_patch_file != NULL) {
             fclose(active_patch_file);
         }
+
         active_patch_file = NULL;
         active_patch_valid = 0;
         clear_sector_files(&patches, &patch_count, &patch_capacity);
         patches_loaded = 0;
         patch_generation = openrac_game_mods_generation;
     }
+
     if (!patches_loaded) {
         load_patches();
     }
+
     for (p = 0; p < patch_count; p++) {
         for (i = 0; i < count; i++) {
             unsigned s = sector + i;
+
             if (s < patches[p].first || s - patches[p].first >= patches[p].count) {
                 continue;
             }
+
             FILE* file = select_sector_file(
                 patches, p, &active_patch_file, &active_patch_index, &active_patch_valid
             );
+
             if (file == NULL || seek_file(file, (uint64_t)(s - patches[p].first) * SECTOR) != 0
                 || fread(out + (size_t)i * SECTOR, 1, SECTOR, file) != SECTOR) {
                 fprintf(stderr, "[error] the edited level is too short for sector %u\n", s);
@@ -269,50 +316,62 @@ void (*openrac_cdvd_read_hook)(unsigned int sector, unsigned int count) = NULL;
 /* sceCdRead(sector, count, buffer, mode) */
 int openrac_lib_sceCdRead(unsigned int sector, unsigned int count, gaddr buffer, gaddr mode) {
     (void)mode;
+
     if (openrac_cdvd_read_hook != NULL) {
         openrac_cdvd_read_hook(sector, count);
     }
+
     /* OPENRAC_TRACE_CD=1: each read, to see where the game's data lands. */
     if (openrac_env_string("OPENRAC_TRACE_CD") != NULL) {
         fprintf(
             stderr, "[debug] CD read %u sectors at %u -> %08x\n", count, sector, (unsigned)buffer
         );
     }
+
     if (!openrac_disc_available()) {
         last_error = 0x01; /* any non-zero error: the game retries */
         return 0;
     }
+
     refresh_virtuals();
+
     if (virtual_count == 0) {
         if (!openrac_disc_read((uint64_t)sector * SECTOR, G(buffer), (uint64_t)count * SECTOR)) {
             fprintf(stderr, "[error] disc read of %u sectors at %u failed\n", count, sector);
             last_error = 0x32;
             return 0;
         }
+
         apply_patches(sector, count, (unsigned char*)G(buffer));
         last_error = 0;
         return 1;
     }
+
     /* Reads may cross from the disc's sectors into mod-owned virtual sectors.
      * Resolve sector by sector so mixed reads preserve the disc bytes too. */
     for (unsigned i = 0; i < count; ++i) {
         unsigned char* dst = (unsigned char*)G(buffer) + (size_t)i * SECTOR;
         int mapped = virtual_sector(sector + i, dst);
+
         if (mapped < 0) {
             last_error = 0x32;
             return 0;
         }
+
         if (mapped > 0) {
             continue;
         }
+
         if (!openrac_disc_read((uint64_t)(sector + i) * SECTOR, dst, SECTOR)) {
             fprintf(stderr, "[error] disc read of sector %u failed\n", sector + i);
             last_error = 0x32;
             return 0;
         }
     }
+
     apply_patches(sector, count, (unsigned char*)G(buffer));
     last_error = 0;
+
     return 1;
 }
 
@@ -344,13 +403,16 @@ static uint8_t bcd(int v) {
 static int pinned_clock(struct tm* out) {
     const char* text = openrac_env_string("OPENRAC_CLOCK");
     int year = 2000, month = 1, day = 1, hour = 0, minute = 0, second = 0;
+
     if (text != NULL && *text != '\0') {
         char between = 0;
+
         if (sscanf(
                 text, "%d-%d-%d%c%d:%d:%d", &year, &month, &day, &between, &hour, &minute, &second
             ) != 7
             || (between != ' ' && between != 'T')) {
             static int warned = 0;
+
             if (!warned) {
                 warned = 1;
                 fprintf(
@@ -359,12 +421,14 @@ static int pinned_clock(struct tm* out) {
                     text
                 );
             }
+
             return 0;
         }
     } else if (openrac_env_string("OPENRAC_RECORD") == NULL
                && openrac_env_string("OPENRAC_REPLAY") == NULL) {
         return 0;
     }
+
     memset(out, 0, sizeof *out);
     out->tm_year = year - 1900;
     out->tm_mon = month - 1;
@@ -372,6 +436,7 @@ static int pinned_clock(struct tm* out) {
     out->tm_hour = hour;
     out->tm_min = minute;
     out->tm_sec = second;
+
     return 1;
 }
 
@@ -379,6 +444,7 @@ static int pinned_clock(struct tm* out) {
  * a pad byte, day, month, year (two digits). The host's local time, unless pinned_clock pins it. */
 int openrac_lib_sceCdReadClock(gaddr clock) {
     struct tm local;
+
     if (!pinned_clock(&local)) {
         time_t now = time(NULL);
 #if defined(_WIN32)
@@ -387,7 +453,9 @@ int openrac_lib_sceCdReadClock(gaddr clock) {
         localtime_r(&now, &local);
 #endif
     }
+
     uint8_t* c = (uint8_t*)G(clock);
+
     c[0] = 0;
     c[1] = bcd(local.tm_sec);
     c[2] = bcd(local.tm_min);
@@ -396,5 +464,6 @@ int openrac_lib_sceCdReadClock(gaddr clock) {
     c[5] = bcd(local.tm_mday);
     c[6] = bcd(local.tm_mon + 1);
     c[7] = bcd(local.tm_year % 100);
+
     return 1;
 }

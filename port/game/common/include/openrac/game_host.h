@@ -947,9 +947,11 @@ static inline const char* openrac_game_level_name(int level) {
     if (!openrac_game_has_level(level)) {
         return "boot";
     }
+
     if (openrac_game_map != NULL && level == openrac_game_map->level) {
         return openrac_game_map->name;
     }
+
     return openrac_game_front_end->level_names != NULL ? openrac_game_front_end->level_names[level]
                                                        : "unnamed level";
 }
