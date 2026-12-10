@@ -16,24 +16,15 @@
 namespace openrac::program {
 
 namespace {
-// Validate a map record without changing the caller's output on failure.
-bool read_map(
-    const json::Value& root,
-    std::string_view game,
-    std::string_view version,
-    CustomMap& out,
-    std::string& error
-) {
-    // Only rac1's map format 1, for this disc, is known; any other file is refused.
-    if (!root.is_object() || !root["format"].is_number() || root["format"].number() != 1
-        || !root["game"].is_string() || root["game"].string() != game || game != "rac1"
-        || !root["version"].is_string() || root["version"].string() != version) {
-        error = "map.json must be format 1 for this game and disc";
-        return false;
-    }
 
-    CustomMap map;
+// Whether `value` is a coordinate or an angle: a finite number that a float can hold.
+bool fits_float(const json::Value& value) {
+    return value.is_number() && std::isfinite(value.number())
+           && std::fabs(value.number()) <= std::numeric_limits<float>::max();
+}
 
+// Reads the record's id and name into `map`. False, with `error` set, when either is wrong.
+bool read_names(const json::Value& root, CustomMap& map, std::string& error) {
     // The id and the name are both required and are read the same way.
     for (auto [key, value] : {std::pair{"id", &map.id}, std::pair{"name", &map.name}}) {
         // Each is 1 to 120 bytes, with no control character (below 32).
@@ -50,6 +41,11 @@ bool read_map(
         *value = root[key].string();
     }
 
+    return true;
+}
+
+// Reads the record's level and spawn into `map`. False, with `error` set, when either is wrong.
+bool read_start(const json::Value& root, CustomMap& map, std::string& error) {
     const auto& level = root["level"];
 
     // The level is one of the game's 19 levels, 0 to 18 (assumed).
@@ -68,16 +64,10 @@ bool read_map(
         return false;
     }
 
-    // A coordinate or an angle is a finite number that a float can hold.
-    auto number = [](const json::Value& value) {
-        return value.is_number() && std::isfinite(value.number())
-               && std::fabs(value.number()) <= std::numeric_limits<float>::max();
-    };
-
     // Each coordinate is checked before it is narrowed to a float.
     for (std::size_t i = 0; i < map.spawn.size(); ++i) {
         // One coordinate a float cannot hold refuses the whole file.
-        if (!number(spawn.items()[i])) {
+        if (!fits_float(spawn.items()[i])) {
             error = "map spawn must contain three finite coordinates";
             return false;
         }
@@ -85,10 +75,16 @@ bool read_map(
         map.spawn[i] = static_cast<float>(spawn.items()[i].number());
     }
 
+    return true;
+}
+
+// Reads the record's optional heading and skip flags into `map`. False, with `error` set, when
+// one that is given is wrong.
+bool read_optional(const json::Value& root, CustomMap& map, std::string& error) {
     // The heading is optional; without one the hero faces 0.
     if (!root["heading"].is_null()) {
         // A heading that is given has to fit a float.
-        if (!number(root["heading"])) {
+        if (!fits_float(root["heading"])) {
             error = "map heading must be a finite angle in radians";
             return false;
         }
@@ -110,6 +106,33 @@ bool read_map(
 
             *value = root[key].boolean();
         }
+    }
+
+    return true;
+}
+
+// Validate a map record without changing the caller's output on failure.
+bool read_map(
+    const json::Value& root,
+    std::string_view game,
+    std::string_view version,
+    CustomMap& out,
+    std::string& error
+) {
+    // Only rac1's map format 1, for this disc, is known; any other file is refused.
+    if (!root.is_object() || !root["format"].is_number() || root["format"].number() != 1
+        || !root["game"].is_string() || root["game"].string() != game || game != "rac1"
+        || !root["version"].is_string() || root["version"].string() != version) {
+        error = "map.json must be format 1 for this game and disc";
+        return false;
+    }
+
+    CustomMap map;
+
+    // The fields are checked in this order; the first that is wrong gives the message.
+    if (!read_names(root, map, error) || !read_start(root, map, error)
+        || !read_optional(root, map, error)) {
+        return false;
     }
 
     out = std::move(map);

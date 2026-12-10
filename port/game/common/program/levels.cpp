@@ -63,7 +63,7 @@ bool rac2_level_program(int level, std::vector<std::uint8_t>* bytes) {
 
         // Reads the little-endian word at `at` of `from`.
         const auto word = [](const std::vector<std::uint8_t>& from, std::size_t at) {
-            std::uint32_t value;
+            std::uint32_t value = 0;
             std::memcpy(&value, from.data() + at, sizeof(value));
             return value;
         };
@@ -105,6 +105,7 @@ bool rac2_level_program(int level, std::vector<std::uint8_t>* bytes) {
 // +0x10 the level data's sector in the file, which opens with the (offset, size) of the program,
 // WAD-compressed. The functions every level carries are written with Veldin's (level 1's)
 // addresses, so any level other than Veldin needs Veldin's program to pair them.
+// NOLINTNEXTLINE(readability-function-size): per-game branches owned by P3-02; module passes do layout and comments only
 bool rac3_level_program(int level, std::vector<std::uint8_t>* bytes) {
     constexpr std::uint32_t kTocSector = 1001;
     constexpr std::uint64_t kSector = 2048;
@@ -185,8 +186,9 @@ bool rac3_level_program(int level, std::vector<std::uint8_t>* bytes) {
             }
 
             // Each pair is a header's sector and its sector count, 8 bytes apart.
-            const std::int32_t first = word(toc, table), second = word(toc, table + 8),
-                               third = word(toc, table + 16);
+            const std::int32_t first = word(toc, table);
+            const std::int32_t second = word(toc, table + 8);
+            const std::int32_t third = word(toc, table + 16);
 
             // This is the level table.
             if (header_size(first) != 0 && header_size(second) != 0
@@ -234,7 +236,8 @@ bool rac3_level_program(int level, std::vector<std::uint8_t>* bytes) {
                                             + static_cast<std::uint64_t>(word(toc, header + 0x10)))
                                            * kSector;
                 const std::vector<std::uint8_t> slot = iso->read_bytes(data, 8);
-                const std::int32_t offset = word(slot, 0), size = word(slot, 4);
+                const std::int32_t offset = word(slot, 0);
+                const std::int32_t size = word(slot, 4);
 
                 // The level has no program.
                 if (size <= 0) {
@@ -375,6 +378,7 @@ extern "C" void openrac_game_clear_level_programs(void) {
 }
 
 #ifdef OPENRAC_FRONTEND
+// NOLINTNEXTLINE(readability-function-size): per-game branches owned by P3-02; module passes do layout and comments only
 int check_levels(const fs::path& levels, const fs::path& mods) {
     const fs::path stamp = levels / std::format("verified-{}.json", scene::kManifestFormat);
     std::error_code ignored;
@@ -525,6 +529,7 @@ int check_levels(const fs::path& levels, const fs::path& mods) {
             program_name()
         );
         std::fwrite(text.data(), 1, text.size(), f);
+        // NOLINTNEXTLINE(cppcoreguidelines-owning-memory): the stamp's file, opened by the if above and closed here
         std::fclose(f);
     } else {
         log::error("cannot write {}", stamp.string());

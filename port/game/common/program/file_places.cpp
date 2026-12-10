@@ -32,7 +32,7 @@ std::filesystem::path own_folder(const char* name) {
         dir = std::filesystem::path(*home) / name;
     }
 #else
-    std::filesystem::path dir = data_home() / name;
+    const std::filesystem::path dir = data_home() / name;
 #endif
     std::error_code ignored;
 

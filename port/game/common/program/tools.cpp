@@ -65,6 +65,17 @@ const openrac_game_tools* tools() {
     return openrac_game_tools_host;
 }
 
+// The word the unlock options ask the game's give tool for: "all", "weapons" or "gadgets".
+const char* unlock_word() {
+    // Both options give "all".
+    if (g_options.unlock_all_weapons && g_options.unlock_all_gadgets) {
+        return "all";
+    }
+
+    // Otherwise the one asked for.
+    return g_options.unlock_all_weapons ? "weapons" : "gadgets";
+}
+
 // Gives the hero every weapon, gadget or both once, as --unlock-all-weapons and
 // --unlock-all-gadgets ask, when the player first has control.
 void apply_unlocks(std::int64_t since) {
@@ -86,10 +97,7 @@ void apply_unlocks(std::int64_t since) {
     }
 
     done = true;
-    // Both options give "all"; otherwise the one asked for.
-    const char* what = g_options.unlock_all_weapons
-                           ? (g_options.unlock_all_gadgets ? "all" : "weapons")
-                           : "gadgets";
+    const char* what = unlock_word();
     // A game without a give tool counts as -1, the same as a word it does not know.
     const int changed = tools() && tools()->give ? tools()->give(what) : -1;
 
@@ -116,7 +124,7 @@ void apply_give(std::int64_t since) {
     // The entries are read in order; only the first 64 have a bit in `done`.
     for (unsigned entry = 0; !rest.empty() && entry < 64; ++entry) {
         const std::size_t comma = rest.find(',');
-        std::string_view item = rest.substr(0, comma);
+        const std::string_view item = rest.substr(0, comma);
 
         // The last entry has no comma after it.
         rest = comma == std::string_view::npos ? std::string_view{} : rest.substr(comma + 1);
@@ -176,10 +184,21 @@ void apply_teleports(std::int64_t since) {
 
 // ---- OPENRAC_STUCK=SECONDS[:FRAMES] ----
 
-// The time of the last vertical blank, on the clock of steady_clock, in milliseconds.
-std::atomic<std::int64_t> g_last_blank{0};
-// The seconds with no vertical blank before the run counts as stuck; 0 until OPENRAC_STUCK is read.
-long g_stuck_seconds = 0;
+// What the watch over the blanks shares with its thread and with on_stuck.
+struct StuckWatch {
+    // The time of the last vertical blank, on the clock of steady_clock, in milliseconds.
+    std::atomic<std::int64_t> last_blank{0};
+    // The seconds with no vertical blank before the run counts as stuck; 0 until OPENRAC_STUCK is
+    // read.
+    long seconds = 0;
+#if !defined(_WIN32)
+    // The game's thread, which the watcher signals so that the report's backtrace is the game's.
+    pthread_t game_thread{};
+#endif
+};
+
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): read by on_stuck, a signal handler that carries no pointer, and by the watcher thread; constinit and lock-free (11.4)
+constinit StuckWatch g_stuck;
 
 // Returns the steady clock's time in milliseconds.
 std::int64_t now_ms() {
@@ -188,14 +207,11 @@ std::int64_t now_ms() {
 }
 
 #if !defined(_WIN32)
-// The game's thread, which the watcher signals so that the report's backtrace is the game's.
-pthread_t g_game_thread;
-
 // On the game's thread, wherever it spins: the report's backtrace is the function that does.
 void on_stuck(int) {
     crash::Text reason;
 
-    reason.str("stuck: no vertical blank for ").dec(g_stuck_seconds).str(" seconds");
+    reason.str("stuck: no vertical blank for ").dec(g_stuck.seconds).str(" seconds");
     crash::report(reason.c_str(), crash::Kind::Fatal);
     // Exit code 4 marks a run that stuck, here and in check_progress (assumed).
     std::_Exit(4);
@@ -206,7 +222,7 @@ void on_stuck(int) {
 // inside a blank, which looks the same: the switch is for scripted runs.
 void watch_blanks() {
 #if !defined(_WIN32)
-    g_game_thread = pthread_self();
+    g_stuck.game_thread = pthread_self();
     // SIGUSR2 runs on_stuck on the game's thread; on the alternate stack, which a spin may need.
     struct sigaction action{};
     action.sa_handler = on_stuck;
@@ -220,8 +236,8 @@ void watch_blanks() {
             std::this_thread::sleep_for(std::chrono::milliseconds(500));
 
             // No blank for the set seconds (in ms) means the game is stuck.
-            if (now_ms() - g_last_blank.load() > g_stuck_seconds * 1000) {
-                pthread_kill(g_game_thread, SIGUSR2);
+            if (now_ms() - g_stuck.last_blank.load() > g_stuck.seconds * 1000) {
+                pthread_kill(g_stuck.game_thread, SIGUSR2);
                 return;
             }
         }
@@ -267,19 +283,77 @@ void check_stuck(int level, std::int64_t since) {
     }
 
     // The first call reads the switch and starts the watch; at least one second.
-    if (g_stuck_seconds == 0) {
-        g_stuck_seconds = std::max(1l, std::strtol(script->c_str(), nullptr, 10));
+    if (g_stuck.seconds == 0) {
+        g_stuck.seconds = std::max(1l, std::strtol(script->c_str(), nullptr, 10));
         const std::size_t colon = script->find(':');
 
         frames =
             // FRAMES is optional; without it the progress check is off.
             colon == std::string::npos ? 0 : std::strtol(script->c_str() + colon + 1, nullptr, 10);
-        g_last_blank = now_ms();
+        g_stuck.last_blank = now_ms();
         watch_blanks();
     }
 
-    g_last_blank = now_ms();
+    g_stuck.last_blank = now_ms();
     check_progress(level, since, frames);
+}
+
+// Adds the game mode to the state dump `json`, when the game can say it.
+void append_mode(std::string& json) {
+    std::uint32_t mode = 0;
+
+    // The game mode is in the dump only when the game can say it.
+    if (openrac_game_mode != nullptr && openrac_game_mode(&mode) != 0) {
+        json += std::format(",\"mode\":{}", mode);
+    }
+}
+
+// Adds the hero's place, rotation and state to the state dump `json`, when the game can say them.
+void append_hero(std::string& json) {
+    float position[3]{};
+    float rotation[3]{};
+    std::int32_t state = 0;
+
+    // The hero is in the dump only when the game can say where it is.
+    if (openrac_game_hero != nullptr && openrac_game_hero(position, rotation, &state) != 0) {
+        json += std::format(
+            ",\"hero\":{{\"position\":[{},{},{}],\"rotation\":[{},{},{}],\"state\":{}}}",
+            position[0],
+            position[1],
+            position[2],
+            rotation[0],
+            rotation[1],
+            rotation[2],
+            state
+        );
+    }
+}
+
+// Adds the game's own members to the state dump `json`, when it has a writer for them.
+void append_game_members(std::string& json) {
+    // The game's own members of the dump, as JSON members, when it has a writer for them.
+    if (tools() != nullptr && tools()->state_json != nullptr) {
+        // Room for the game's members, which it writes at most this many bytes of, with the end.
+        static char members[8192];
+
+        // The writer returns the length it wrote; 0 adds nothing.
+        if (tools()->state_json(members, sizeof members) > 0) {
+            json += ",";
+            json += members;
+        }
+    }
+}
+
+// Writes the state dump `json` to `path`, a view of env.h's value.
+void write_dump(std::string_view path, const std::string& json) {
+    // A dump that cannot be written is logged and the run goes on.
+    // NOLINTNEXTLINE(bugprone-suspicious-stringview-data-usage,cppcoreguidelines-owning-memory): env.h's value ends in a NUL (env.h, value); closed two lines down
+    if (std::FILE* f = std::fopen(path.data(), "w")) {
+        std::fwrite(json.data(), 1, json.size(), f);
+        std::fclose(f);  // NOLINT(cppcoreguidelines-owning-memory): opened above
+    } else {
+        log::warn("OPENRAC_STATE_DUMP: cannot write {}", path);
+    }
 }
 
 }  // namespace
@@ -331,41 +405,10 @@ void write_state_dump() {
         openrac_game_level_name(level),
         since_control()
     );
-    std::uint32_t mode = 0;
 
-    // The game mode is in the dump only when the game can say it.
-    if (openrac_game_mode != nullptr && openrac_game_mode(&mode) != 0) {
-        json += std::format(",\"mode\":{}", mode);
-    }
-
-    float position[3]{}, rotation[3]{};
-    std::int32_t state = 0;
-
-    // The hero is in the dump only when the game can say where it is.
-    if (openrac_game_hero != nullptr && openrac_game_hero(position, rotation, &state) != 0) {
-        json += std::format(
-            ",\"hero\":{{\"position\":[{},{},{}],\"rotation\":[{},{},{}],\"state\":{}}}",
-            position[0],
-            position[1],
-            position[2],
-            rotation[0],
-            rotation[1],
-            rotation[2],
-            state
-        );
-    }
-
-    // The game's own members of the dump, as JSON members, when it has a writer for them.
-    if (tools() != nullptr && tools()->state_json != nullptr) {
-        // Room for the game's members, which it writes at most this many bytes of, with the end.
-        static char members[8192];
-
-        // The writer returns the length it wrote; 0 adds nothing.
-        if (tools()->state_json(members, sizeof members) > 0) {
-            json += ",";
-            json += members;
-        }
-    }
+    append_mode(json);
+    append_hero(json);
+    append_game_members(json);
 #ifdef OPENRAC_FRONTEND
     // The walk state exists only with a window.
     if (g_window) {
@@ -373,14 +416,7 @@ void write_state_dump() {
     }
 #endif
     json += "}\n";
-
-    // A dump that cannot be written is logged and the run goes on.
-    if (std::FILE* f = std::fopen(path->data(), "w")) {
-        std::fwrite(json.data(), 1, json.size(), f);
-        std::fclose(f);
-    } else {
-        log::warn("OPENRAC_STATE_DUMP: cannot write {}", *path);
-    }
+    write_dump(*path, json);
 }
 
 }  // namespace openrac::program

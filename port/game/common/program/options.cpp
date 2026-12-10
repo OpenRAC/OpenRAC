@@ -163,7 +163,7 @@ std::string game_version() {
 
 fs::path levels_or_flat(const fs::path& own) {
     std::error_code ec;
-    const fs::path flat = own.parent_path();
+    fs::path flat = own.parent_path();
 
     // Only PAL had levels before each version got a folder, so only PAL looks for the old place.
     if (game_version() == "pal" && own.filename() == "pal"
@@ -205,155 +205,223 @@ fs::path default_levels(const fs::path& data) {
     return levels_or_flat(data / "port" / game_version());
 }
 
-Options parse(int argc, char** argv) {
-    Options o;
-    fs::path moby_states_out;
+namespace {
+
+// What --moby-states asked for, which parse acts on once every option is read.
+struct MobyStatesAsked {
+    fs::path out;  // The file --moby-states names; empty when it was not given.
+
     // The ticks --moby-states runs when --moby-states-ticks does not say.
-    long moby_states_ticks = 300;
+    long ticks = 300;
+};
 
-    // Each argument is an option, and some take the next argument as their value.
-    for (int i = 1; i < argc; i++) {
-        const std::string a = argv[i];
+// The command line as parse walks it: the arguments and the one being read.
+struct Cursor {
+    int argc;     // The arguments' count, the program's name included.
+    char** argv;  // The arguments, as main has them.
+    int i = 1;    // The argument being read; the program's name is skipped.
 
-        // Takes the option's value, the next argument; a missing one stops the program.
-        auto value = [&]() -> std::string {
-            // The option is the last argument, so its value is missing.
-            if (i + 1 >= argc) {
-                usage("missing value for " + a);
-            }
-
-            return argv[++i];
-        };
-
-        // Each option sets its field of `o` or a game_host.h global (options.h says what for).
-        if (a == "--data") {
-            o.data = value();
-        } else if (a == "--cards") {
-            o.cards = value();
-        } else if (a == "--no-card") {
-            openrac_game_no_card = 1;
-        } else if (a == "--window") {
-            o.window = true;
-        } else if (a == "--mods") {
-            o.mods = value();
-        } else if (a == "--map") {
-            o.expect_map = true;
-        } else if (a == "--settings") {
-            o.settings = value();
-        } else if (a == "--controls") {
-            o.controls = value();
-        } else if (a == "--plugins") {
-            o.plugins = value();
-        } else if (a == "--probes") {
-            o.probes = value();
-        } else if (a == "--no-mods") {
-            o.no_mods = true;
-        } else if (a == "--levels") {
-            o.levels = value();
-        } else if (a == "--frames") {
-            o.frames = std::stol(value());
-        } else if (a == "--level") {
-            openrac_game_start_level = std::stoi(value());
-        } else if (a == "--moby-states") {
-            moby_states_out = value();
-        } else if (a == "--moby-states-ticks") {
-            moby_states_ticks = std::stol(value());
-        } else if (a == "--control") {
-            control::request();
-        } else if (a == "--skip-movies") {
-            o.skip_movies = true;
-        } else if (a == "--unlock-all-weapons") {
-            o.unlock_all_weapons = true;
-        } else if (a == "--unlock-all-gadgets") {
-            o.unlock_all_gadgets = true;
-        } else if (a == "--keep-going") {
-            o.keep_going = true;
-        } else if (a == "--stop-on-missing") {
-            o.keep_going = false;
-        } else if (a == "--debug-dump") {
-            o.debug_dump = value();
-        } else if (a == "--debug-overlay") {
-            o.debug_overlay = true;
-        } else if (a == "--ship-map") {
-            o.ship_map = true;
-        } else if (a == "--destinations") {
-            o.expect_destinations = true;
-        } else if (a == "--asm-part") {
-            o.asm_part = value();
-        } else if (a == "--interface-run") {
-            o.interface_run = value();
-        } else if (a == "--interface-export") {
-            o.interface_export = value();
-
-            // An empty folder would start the game instead of exporting.
-            if (o.interface_export.empty()) {
-                usage("--interface-export needs a folder");
-            }
-        } else if (a == "--interface-runs") {
-            o.interface_runs.emplace_back(value());
-        } else if (a == "--only") {
-            o.interface_only = value();
-        } else if (a == "--check-levels") {
-            o.check_levels = true;
-        } else if (a == "--help" || a == "-h") {
-            usage(program_name() + ": " + openrac_game.title + ", native");
-        } else {
-            // Anything else is a typo or another build's option; the usage lists what there is.
-            usage("unknown option " + a);
+    // Takes the value of option `a`, the next argument; a missing one stops the program.
+    std::string value(const std::string& a) {
+        // The option is the last argument, so its value is missing.
+        if (i + 1 >= argc) {
+            usage("missing value for " + a);
         }
+
+        return argv[++i];
     }
+};
 
-    // --control (control.h): driven over stdin and stdout, without movies. tools/game_mcp.py also
-    // sets OPENRAC_DIRECT, which skips the title's notices (rac1/host/boot.c).
-    if (control::requested()) {
-        // With --level, the driven game starts directly in that level (openrac_game_direct_start).
-        if (openrac_game_start_level >= 0) {
-            openrac_game_direct_start = 1;
-        }
-
+// Sets what the switch `a` (an option with no value) turns on. False when `a` is not one.
+bool read_switch(Options& o, const std::string& a) {
+    // Each switch sets its field of `o` or a game_host.h global (options.h says what for).
+    if (a == "--no-card") {
+        openrac_game_no_card = 1;
+    } else if (a == "--window") {
+        o.window = true;
+    } else if (a == "--map") {
+        o.expect_map = true;
+    } else if (a == "--no-mods") {
+        o.no_mods = true;
+    } else if (a == "--control") {
+        control::request();
+    } else if (a == "--skip-movies") {
         o.skip_movies = true;
+    } else if (a == "--unlock-all-weapons") {
+        o.unlock_all_weapons = true;
+    } else if (a == "--unlock-all-gadgets") {
+        o.unlock_all_gadgets = true;
+    } else if (a == "--keep-going") {
+        o.keep_going = true;
+    } else if (a == "--stop-on-missing") {
+        o.keep_going = false;
+    } else if (a == "--debug-overlay") {
+        o.debug_overlay = true;
+    } else if (a == "--ship-map") {
+        o.ship_map = true;
+    } else if (a == "--destinations") {
+        o.expect_destinations = true;
+    } else if (a == "--check-levels") {
+        o.check_levels = true;
+    } else {
+        // Not a switch: the caller tries the options with a value.
+        return false;
     }
 
-    // --moby-states FILE (moby_states.h): straight into the --level, no movies, no card of the
-    // player's (an empty one in the temporary folder, which the game finds blank and asks nothing
-    // of), none of the player's native mods (a mod list that is not there), and no mods folder but
-    // the packed levels --mods names (OpenRAC Editor's openrac/tools/moby_states.py after_pack).
-    if (!moby_states_out.empty()) {
-        // The moby states are read in one level, so the run needs one.
-        if (openrac_game_start_level < 0) {
-            usage("--moby-states needs --level");
-        }
+    return true;
+}
 
-        moby_states::request(moby_states_out, moby_states_ticks);
+// Sets the path or text the option `a` names, taking its value from `at`. False when `a` is not
+// one of them.
+bool read_path_option(Options& o, const std::string& a, Cursor& at) {
+    // Each option sets its field of `o` (options.h says what for).
+    if (a == "--data") {
+        o.data = at.value(a);
+    } else if (a == "--cards") {
+        o.cards = at.value(a);
+    } else if (a == "--mods") {
+        o.mods = at.value(a);
+    } else if (a == "--settings") {
+        o.settings = at.value(a);
+    } else if (a == "--controls") {
+        o.controls = at.value(a);
+    } else if (a == "--plugins") {
+        o.plugins = at.value(a);
+    } else if (a == "--probes") {
+        o.probes = at.value(a);
+    } else if (a == "--levels") {
+        o.levels = at.value(a);
+    } else if (a == "--debug-dump") {
+        o.debug_dump = at.value(a);
+    } else if (a == "--asm-part") {
+        o.asm_part = at.value(a);
+    } else if (a == "--interface-run") {
+        o.interface_run = at.value(a);
+    } else if (a == "--interface-export") {
+        o.interface_export = at.value(a);
+
+        // An empty folder would start the game instead of exporting.
+        if (o.interface_export.empty()) {
+            usage("--interface-export needs a folder");
+        }
+    } else if (a == "--interface-runs") {
+        o.interface_runs.emplace_back(at.value(a));
+    } else if (a == "--only") {
+        o.interface_only = at.value(a);
+    } else {
+        // Not a path or text: the caller tries the run's options.
+        return false;
+    }
+
+    return true;
+}
+
+// Sets the number or file of the run option `a` (frames, level, moby states), taking its value
+// from `at`. False when `a` is not one of them.
+bool read_run_option(Options& o, MobyStatesAsked& moby_states, const std::string& a, Cursor& at) {
+    // Each option sets its field of `o`, a game_host.h global or what --moby-states asks.
+    if (a == "--frames") {
+        o.frames = std::stol(at.value(a));
+    } else if (a == "--level") {
+        openrac_game_start_level = std::stoi(at.value(a));
+    } else if (a == "--moby-states") {
+        moby_states.out = at.value(a);
+    } else if (a == "--moby-states-ticks") {
+        moby_states.ticks = std::stol(at.value(a));
+    } else {
+        // Not a run option: the caller has no other kind left.
+        return false;
+    }
+
+    return true;
+}
+
+// Reads the argument `at` points at, and the value it takes.
+void read_option(Options& o, MobyStatesAsked& moby_states, Cursor& at) {
+    const std::string a = at.argv[at.i];
+
+    // An option of one of the three kinds is read and done.
+    if (read_switch(o, a) || read_path_option(o, a, at) || read_run_option(o, moby_states, a, at)) {
+        return;
+    }
+
+    // --help says what the program is, with the usage line.
+    if (a == "--help" || a == "-h") {
+        usage(program_name() + ": " + openrac_game.title + ", native");
+    }
+
+    // Anything else is a typo or another build's option; the usage lists what there is.
+    usage("unknown option " + a);
+}
+
+// --control (control.h): driven over stdin and stdout, without movies. tools/game_mcp.py also
+// sets OPENRAC_DIRECT, which skips the title's notices (rac1/host/boot.c).
+void apply_control(Options& o) {
+    // Only a run --control asked for is driven.
+    if (!control::requested()) {
+        return;
+    }
+
+    // With --level, the driven game starts directly in that level (openrac_game_direct_start).
+    if (openrac_game_start_level >= 0) {
         openrac_game_direct_start = 1;
-        o.skip_movies = true;
-        o.no_mods = o.no_mods || o.mods.empty();
-        std::error_code e;
-        const fs::path temp = fs::temp_directory_path(e) / "openrac-moby-states-card";
-
-        // An empty card folder of its own keeps the player's cards out of the run.
-        if (o.cards.empty()) {
-            o.cards = temp;
-            fs::create_directories(o.cards, e);
-        }
-
-        o.plugins = temp / "no-plugins.json";
     }
 
-    // No --data: the launcher's OPENRAC_DATA is the last place to look.
-    if (o.data.empty()) {
-        // The variable is set, so its folder is the data folder.
-        if (const std::optional<std::string_view> data = env::value(env::Var::Data)) {
-            o.data = *data;
-        } else {
-            // Nothing names a data folder, so there is nothing to run.
-            usage(
-                std::string("no data folder: pass --data, the folder the extractor wrote for ")
-                + openrac_game.game
-            );
-        }
+    o.skip_movies = true;
+}
+
+// --moby-states FILE (moby_states.h): straight into the --level, no movies, no card of the
+// player's (an empty one in the temporary folder, which the game finds blank and asks nothing
+// of), none of the player's native mods (a mod list that is not there), and no mods folder but
+// the packed levels --mods names (OpenRAC Editor's openrac/tools/moby_states.py after_pack).
+void apply_moby_states(Options& o, const MobyStatesAsked& moby_states) {
+    // Only a run --moby-states asked for writes them.
+    if (moby_states.out.empty()) {
+        return;
     }
 
+    // The moby states are read in one level, so the run needs one.
+    if (openrac_game_start_level < 0) {
+        usage("--moby-states needs --level");
+    }
+
+    moby_states::request(moby_states.out, moby_states.ticks);
+    openrac_game_direct_start = 1;
+    o.skip_movies = true;
+    o.no_mods = o.no_mods || o.mods.empty();
+    std::error_code e;
+    const fs::path temp = fs::temp_directory_path(e) / "openrac-moby-states-card";
+
+    // An empty card folder of its own keeps the player's cards out of the run.
+    if (o.cards.empty()) {
+        o.cards = temp;
+        fs::create_directories(o.cards, e);
+    }
+
+    o.plugins = temp / "no-plugins.json";
+}
+
+// No --data: the launcher's OPENRAC_DATA is the last place to look.
+void find_data(Options& o) {
+    // A --data that was given is used as it is.
+    if (!o.data.empty()) {
+        return;
+    }
+
+    // The variable is set, so its folder is the data folder.
+    if (const std::optional<std::string_view> data = env::value(env::Var::Data)) {
+        o.data = *data;
+    } else {
+        // Nothing names a data folder, so there is nothing to run.
+        usage(
+            std::string("no data folder: pass --data, the folder the extractor wrote for ")
+            + openrac_game.game
+        );
+    }
+}
+
+// Fills the folders no option named with their defaults: the data home's, or beside --data.
+void fill_defaults(Options& o) {
 #if defined(_WIN32)
     // The defaults below are in the data home: what an older build kept elsewhere comes over first.
     if (o.cards.empty() || o.settings.empty()) {
@@ -394,7 +462,10 @@ Options parse(int argc, char** argv) {
     if (o.plugins.empty()) {
         o.plugins = o.data / "plugins" / "plugins.json";
     }
+}
 
+// Reads the map pack in the mods folder, and stops a --map run that has none.
+void read_map_pack(Options& o) {
     // Purist mode drops the mods folder; otherwise a map pack in it is read now.
     if (o.no_mods) {
         o.mods.clear();
@@ -417,7 +488,11 @@ Options parse(int argc, char** argv) {
     if (o.expect_map && !o.custom_map) {
         usage("--map requires an active map pack in --mods (with mods enabled)");
     }
+}
 
+// Reads the destinations registry in the mods folder, and stops a --destinations run that has
+// none.
+void read_destinations(Options& o) {
     // With mods on, a destinations registry in the mods folder is read and checked.
     if (!o.no_mods && !o.mods.empty() && fs::exists(o.mods / "destinations.json")) {
         // A standalone map and ship destinations cannot share one mods folder.
@@ -450,7 +525,10 @@ Options parse(int argc, char** argv) {
     if (o.expect_destinations && o.destinations.empty()) {
         usage("--destinations requires prepared destination packs with mods enabled");
     }
+}
 
+// Stops a --ship-map run whose map pack or stack does not fit it.
+void check_ship_map(const Options& o) {
     // The ship map is a rac1 feature and needs the map pack it flies to.
     if (o.ship_map && (!o.custom_map || std::string_view(openrac_game.game) != "rac1")) {
         usage("--ship-map requires a Ratchet & Clank map pack in --mods");
@@ -468,6 +546,27 @@ Options parse(int argc, char** argv) {
             usage("--ship-map needs a separate stack containing only the selected map pack");
         }
     }
+}
+
+}  // namespace
+
+Options parse(int argc, char** argv) {
+    Options o;
+    MobyStatesAsked moby_states;
+
+    // Each argument is an option, and some take the next argument as their value.
+    for (Cursor at{argc, argv}; at.i < argc; at.i++) {
+        read_option(o, moby_states, at);
+    }
+
+    // Then what the options ask for together, the defaults, and the mods folder's packs.
+    apply_control(o);
+    apply_moby_states(o, moby_states);
+    find_data(o);
+    fill_defaults(o);
+    read_map_pack(o);
+    read_destinations(o);
+    check_ship_map(o);
 
     return o;
 }
@@ -482,10 +581,13 @@ std::string command_line(int argc, char** argv) {
 
         // An empty argument or one with a space or a quote is quoted, so the line can be read back.
         if (a.find_first_of(" \"'") != std::string::npos || a.empty()) {
-            a = "\"" + a + "\"";
+            a.insert(0, 1, '"');
+            a += '"';
         }
 
-        line += (i == 0 ? "" : " ") + a;
+        // Each word after the first is set off by a space.
+        line += i == 0 ? "" : " ";
+        line += a;
     }
 
     return line;

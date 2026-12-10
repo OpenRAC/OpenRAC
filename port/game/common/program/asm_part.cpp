@@ -40,7 +40,8 @@ fs::path default_part(const openrac::program::Options& o) {
 }
 
 // True once a part has registered its functions. Written before the game runs, then only read.
-bool g_loaded = false;
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): read by openrac_asm_external, a C entry point that carries no pointer (11.4)
+constinit bool g_loaded = false;
 
 // Whether this program calls functions through slots a part fills (cmake/Games.cmake).
 #if defined(OPENRAC_ASM_PART_SLOTS)
@@ -53,36 +54,11 @@ constexpr bool kHasSlots = false;
 
 namespace openrac::program {
 
-void load_asm_part(const Options& o) {
-    const bool named = !o.asm_part.empty();
+namespace {
 
-    // Built with the disc, or with no assembly at all: nothing is called through a slot, and a
-    // part left in the data folder (another build's) is not this one's.
-    if (!kHasSlots) {
-        // Only a part the player named is worth a warning; a default one is quietly left alone.
-        if (named) {
-            log::warn(
-                "--asm-part {}: this build has the whole game in it, so the part is not loaded",
-                o.asm_part.string()
-            );
-        }
-
-        return;
-    }
-
-    const fs::path path = named ? o.asm_part : default_part(o);
-    std::error_code ec;
-
-    // With no part the game runs until it calls a slot, which then stops it with the reason.
-    if (!fs::is_regular_file(path, ec)) {
-        // A part the player named must be there.
-        if (named) {
-            log::fatalf("--asm-part {}: no such file", path.string());
-        }
-
-        return;
-    }
-
+// Opens the part at `path` and has it register its functions; returns how many it registered.
+// Ends the program when the part does not load, is not a part, or does not fit this game.
+int register_part(const fs::path& path) {
     std::string error;
     void* library = mods::library::open(path, error);
 
@@ -114,6 +90,43 @@ void load_asm_part(const Options& o) {
             path.string()
         );
     }
+
+    return count;
+}
+
+}  // namespace
+
+void load_asm_part(const Options& o) {
+    const bool named = !o.asm_part.empty();
+
+    // Built with the disc, or with no assembly at all: nothing is called through a slot, and a
+    // part left in the data folder (another build's) is not this one's.
+    if (!kHasSlots) {
+        // Only a part the player named is worth a warning; a default one is quietly left alone.
+        if (named) {
+            log::warn(
+                "--asm-part {}: this build has the whole game in it, so the part is not loaded",
+                o.asm_part.string()
+            );
+        }
+
+        return;
+    }
+
+    const fs::path path = named ? o.asm_part : default_part(o);
+    std::error_code ec;
+
+    // With no part the game runs until it calls a slot, which then stops it with the reason.
+    if (!fs::is_regular_file(path, ec)) {
+        // A part the player named must be there.
+        if (named) {
+            log::fatalf("--asm-part {}: no such file", path.string());
+        }
+
+        return;
+    }
+
+    const int count = register_part(path);
 
     g_loaded = true;
     log::header(std::format("disc part {} ({} functions)", path.filename().string(), count));

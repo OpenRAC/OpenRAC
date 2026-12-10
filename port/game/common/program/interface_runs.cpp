@@ -69,7 +69,8 @@ Reads& reads() {
 }
 
 // True while a run notes the disc's reads. Set by the game's thread, read by the disc's.
-std::atomic<bool> g_noting{false};
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): read by note_disc_read, cdvd.c's read hook, which carries no pointer (11.4)
+constinit std::atomic<bool> g_noting{false};
 
 // `count` sectors from `sector` were read off the disc.
 void note_disc_read(unsigned int sector, unsigned int count) {
@@ -101,6 +102,7 @@ namespace {
 namespace run = renderer::interface_run;
 
 // The file a run writes at exit; empty when no run was started. The game's thread only.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): interface_runs.h's free functions carry no state pointer; main calls finish_interface_run from atexit (11.4)
 fs::path g_run_file;
 
 // A JSON string literal of `text` (UTF-8 kept as it is).
@@ -413,25 +415,10 @@ private:
     std::uint64_t m_longest = 0;
 };
 
-// Where each blob is on the disc, from the sectors the game read: as they are, then inside each
-// WAD stream that starts in them.
-std::map<std::uint64_t, Place> locate(
-    const fs::path& disc_path,
-    const std::map<std::uint64_t, run::BlobKey>& blobs,
+// The sectors read, joined where they touch or overlap.
+std::vector<std::pair<std::uint64_t, std::uint64_t>> join_ranges(
     std::vector<std::pair<std::uint64_t, std::uint64_t>> ranges
 ) {
-    Finder finder(blobs);
-    Disc disc(disc_path);
-
-    // No disc: the run file is written with every texture missing.
-    if (!disc) {
-        log::warn(
-            "interface run: {} cannot be read: no texture is placed on the disc", utf8(disc_path)
-        );
-        return {};
-    }
-
-    // The sectors read, joined where they touch or overlap.
     std::sort(ranges.begin(), ranges.end());
     std::vector<std::pair<std::uint64_t, std::uint64_t>> joined;
 
@@ -447,6 +434,38 @@ std::map<std::uint64_t, Place> locate(
         }
     }
 
+    return joined;
+}
+
+// Adds to `streams` the disc place of each WAD stream that starts in the first `own` bytes of
+// `bytes`, a part read from the disc at `base`.
+void note_streams(
+    const std::vector<std::uint8_t>& bytes,
+    std::uint64_t own,
+    std::uint64_t base,
+    std::set<std::uint64_t>& streams
+) {
+    // The WAD streams that start here (the magic and a size that is plausible).
+    for (std::size_t i = 0; i < own && i + wad::kHeaderBytes <= bytes.size(); ++i) {
+        // A stream starts with the letters WAD.
+        if (bytes[i] != 'W' || bytes[i + 1] != 'A' || bytes[i + 2] != 'D') {
+            continue;
+        }
+
+        const auto size = wad::stream_size(std::span(bytes).subspan(i));
+
+        // A header whose size is not plausible is bytes that look like one.
+        if (size && *size <= wad::kDefaultLimit) {
+            streams.insert(base + i);
+        }
+    }
+}
+
+// Searches the joined ranges of `disc` for the blobs as they are, and returns where the WAD
+// streams that start in them are.
+std::set<std::uint64_t> search_ranges(
+    Disc& disc, Finder& finder, const std::vector<std::pair<std::uint64_t, std::uint64_t>>& joined
+) {
     // Read in parts (a long route reads hundreds of megabytes), each reaching past its end by the
     // longest blob so that one lying across the cut is still whole in one part.
     const std::uint64_t disc_size = disc.size;
@@ -474,24 +493,15 @@ std::map<std::uint64_t, Place> locate(
             finder.search(bytes, [&](std::uint64_t at, std::uint64_t size) {
                 return Place{size, base + at, std::nullopt};
             });
-
-            // The WAD streams that start here (the magic and a size that is plausible).
-            for (std::size_t i = 0; i < own && i + wad::kHeaderBytes <= bytes.size(); ++i) {
-                // A stream starts with the letters WAD.
-                if (bytes[i] != 'W' || bytes[i + 1] != 'A' || bytes[i + 2] != 'D') {
-                    continue;
-                }
-
-                const auto size = wad::stream_size(std::span(bytes).subspan(i));
-
-                // A header whose size is not plausible is bytes that look like one.
-                if (size && *size <= wad::kDefaultLimit) {
-                    streams.insert(base + i);
-                }
-            }
+            note_streams(bytes, own, base, streams);
         }
     }
 
+    return streams;
+}
+
+// Searches inside each WAD stream of `disc` at `streams`, until every blob is found.
+void search_streams(Disc& disc, Finder& finder, const std::set<std::uint64_t>& streams) {
     // Then inside each WAD stream, until every blob is found.
     for (const std::uint64_t at : streams) {
         // No stream needs decompressing once every blob is placed.
@@ -511,160 +521,194 @@ std::map<std::uint64_t, Place> locate(
             return Place{size, inside, at};
         });
     }
+}
+
+// Where each blob is on the disc, from the sectors the game read: as they are, then inside each
+// WAD stream that starts in them.
+std::map<std::uint64_t, Place> locate(
+    const fs::path& disc_path,
+    const std::map<std::uint64_t, run::BlobKey>& blobs,
+    std::vector<std::pair<std::uint64_t, std::uint64_t>> ranges
+) {
+    Finder finder(blobs);
+    Disc disc(disc_path);
+
+    // No disc: the run file is written with every texture missing.
+    if (!disc) {
+        log::warn(
+            "interface run: {} cannot be read: no texture is placed on the disc", utf8(disc_path)
+        );
+        return {};
+    }
+
+    const auto joined = join_ranges(std::move(ranges));
+    const std::set<std::uint64_t> streams = search_ranges(disc, finder, joined);
+
+    search_streams(disc, finder, streams);
 
     return finder.found();
 }
 
-// Writes the run file `file`: the textures the run noted whose blobs were found on `disc`, the
-// others listed as missing. A file that cannot be written is warned about and left out.
-void write_run(const fs::path& file, const fs::path& disc) {
-    run::Noted noted = run::take();
-    std::vector<std::pair<std::uint64_t, std::uint64_t>> ranges;
+// A copy of the reads noted so far, taken under the lock so the disc search runs without it.
+std::vector<std::pair<std::uint64_t, std::uint64_t>> copy_reads() {
+    Reads& r = reads();
+    const std::lock_guard guard(r.lock);
 
-    // A copy of the reads under the lock, so the disc search runs without it.
-    {
-        Reads& r = reads();
-        const std::lock_guard guard(r.lock);
-        ranges = r.ranges;
+    return r.ranges;
+}
+
+// The blobs texture `r` is made of.
+std::vector<std::uint64_t> blobs_of(const run::Recipe& r) {
+    std::vector<std::uint64_t> needs;
+
+    // A pool texture needs the blob of each upload.
+    if (r.kind == run::Kind::Pool) {
+        // One blob an upload.
+        for (const auto& u : r.uploads) {
+            needs.push_back(u.blob);
+        }
+    } else {
+        // An indexed texture needs its indices and its palette.
+        needs = {r.indices, r.palette};
     }
-    const auto located_from = std::chrono::steady_clock::now();
-    const std::map<std::uint64_t, Place> places = locate(disc, noted.blobs, std::move(ranges));
 
-    log::info(
-        "interface run: {} blobs looked for on the disc in {} ms",
-        noted.blobs.size(),
-        std::chrono::duration_cast<std::chrono::milliseconds>(
-            std::chrono::steady_clock::now() - located_from
-        )
-            .count()
+    return needs;
+}
+
+// The run file's fields of pool texture `r` after its name and category.
+std::string pool_json(const run::Recipe& r) {
+    std::string text =
+        std::format(R"("kind": "pool", "tex0": "{}", "texa": "{}", )", hex(r.tex0), hex(r.texa));
+
+    // The base past 14 bits is written only when it is there.
+    if (r.tbp != 0) {
+        text += std::format(R"("tbp": {}, )", r.tbp);
+    }
+
+    text += R"("uploads": [)";
+
+    // Each upload, comma-separated.
+    for (std::size_t i = 0; i < r.uploads.size(); ++i) {
+        const auto& u = r.uploads[i];
+
+        // The first upload has no comma before it.
+        text += std::format(
+            R"({}{{"dbp": {}, "dbw": {}, "dpsm": {}, "x": {}, "y": {}, "w": {}, "h": {}, "blob": "{}"}})",
+            i == 0 ? "" : ", ",
+            u.dbp,
+            u.dbw,
+            u.dpsm,
+            u.x,
+            u.y,
+            u.width,
+            u.height,
+            hex(u.blob)
+        );
+    }
+
+    return text + "]}";
+}
+
+// The run file's entry of texture `name`, made by `r`.
+std::string texture_json(std::uint64_t name, const run::Recipe& r) {
+    const std::string text = std::format(
+        R"(  {{"name": "{}", "category": "{}", )", hex(name), run::category_id(r.category)
     );
-    // The textures whose bytes were not all found on the disc, by name: run.py drops those another
-    // part has.
+
+    // The fields of each kind, as the run file's format has them.
+    if (r.kind == run::Kind::Pool) {
+        return text + pool_json(r);
+    }
+
+    // An indexed texture: 8-bit indices and a palette.
+    return text
+           + std::format(
+               R"("kind": "indexed8", "texa": "{}", "w": {}, "h": {}, "indices": "{}", "palette": "{}"}})",
+               hex(r.texa),
+               r.width,
+               r.height,
+               hex(r.indices),
+               hex(r.palette)
+           );
+}
+
+// The textures of a run file, split into those written and those missing.
+struct RunTextures {
+    // The textures whose bytes were not all found on the disc, by name: run.py drops those
+    // another part has.
     std::map<std::string, std::string> missing{{"font", ""}, {"interface", ""}, {"effects", ""}};
-    std::size_t missed = 0;
-    std::set<std::uint64_t> used;
-    std::string textures;
+    std::size_t missed = 0;        // How many textures are missing.
+    std::set<std::uint64_t> used;  // The blobs the written textures use.
+    std::string textures;          // The written textures' entries, a line each.
+};
+
+// Sorts the run's textures into those whose blobs are all in `places` and those missing.
+RunTextures list_textures(const run::Noted& noted, const std::map<std::uint64_t, Place>& places) {
+    RunTextures out;
 
     // Each texture the run made, in the order of its name.
     for (const auto& [name, r] : noted.recipes) {
-        std::vector<std::uint64_t> needs;
-
-        // A pool texture needs the blob of each upload.
-        if (r.kind == run::Kind::Pool) {
-            // One blob an upload.
-            for (const auto& u : r.uploads) {
-                needs.push_back(u.blob);
-            }
-        } else {
-            // An indexed texture needs its indices and its palette.
-            needs = {r.indices, r.palette};
-        }
+        const std::vector<std::uint64_t> needs = blobs_of(r);
 
         // A texture with a blob not on the disc is listed as missing instead.
         if (!std::all_of(needs.begin(), needs.end(), [&](std::uint64_t b) {
                 return places.contains(b);
             })) {
-            std::string& list = missing[std::string(run::category_id(r.category))];
+            std::string& list = out.missing[std::string(run::category_id(r.category))];
 
             // The first name has no comma before it.
             list += std::format("{}\"{}\"", list.empty() ? "" : ", ", hex(name));
-            ++missed;
+            ++out.missed;
             continue;
         }
 
-        used.insert(needs.begin(), needs.end());
+        out.used.insert(needs.begin(), needs.end());
 
         // Textures after the first start on a line of their own.
-        if (!textures.empty()) {
-            textures += ",\n";
+        if (!out.textures.empty()) {
+            out.textures += ",\n";
         }
 
-        textures += std::format(
-            R"(  {{"name": "{}", "category": "{}", )", hex(name), run::category_id(r.category)
-        );
-
-        // The fields of each kind, as the run file's format has them.
-        if (r.kind == run::Kind::Pool) {
-            textures += std::format(
-                R"("kind": "pool", "tex0": "{}", "texa": "{}", )", hex(r.tex0), hex(r.texa)
-            );
-
-            // The base past 14 bits is written only when it is there.
-            if (r.tbp != 0) {
-                textures += std::format(R"("tbp": {}, )", r.tbp);
-            }
-
-            textures += R"("uploads": [)";
-
-            // Each upload, comma-separated.
-            for (std::size_t i = 0; i < r.uploads.size(); ++i) {
-                const auto& u = r.uploads[i];
-
-                // The first upload has no comma before it.
-                textures += std::format(
-                    R"({}{{"dbp": {}, "dbw": {}, "dpsm": {}, "x": {}, "y": {}, "w": {}, "h": {}, "blob": "{}"}})",
-                    i == 0 ? "" : ", ",
-                    u.dbp,
-                    u.dbw,
-                    u.dpsm,
-                    u.x,
-                    u.y,
-                    u.width,
-                    u.height,
-                    hex(u.blob)
-                );
-            }
-
-            textures += "]}";
-        } else {
-            // An indexed texture: 8-bit indices and a palette.
-            textures += std::format(
-                R"("kind": "indexed8", "texa": "{}", "w": {}, "h": {}, "indices": "{}", "palette": "{}"}})",
-                hex(r.texa),
-                r.width,
-                r.height,
-                hex(r.indices),
-                hex(r.palette)
-            );
-        }
+        out.textures += texture_json(name, r);
     }
 
+    return out;
+}
+
+// The run file's entry of blob `hash`, found at `p`.
+std::string blob_json(std::uint64_t hash, const Place& p) {
+    // A blob inside a WAD stream also names the stream's byte.
+    if (p.wad) {
+        return std::format(
+            R"(  "{}": {{"size": {}, "wad": {}, "at": {}}})", hex(hash), p.size, *p.wad, p.at
+        );
+    }
+
+    return std::format(R"(  "{}": {{"size": {}, "at": {}}})", hex(hash), p.size, p.at);
+}
+
+// The run file's entries of the blobs `used`, a line each.
+std::string blobs_json(
+    const std::set<std::uint64_t>& used, const std::map<std::uint64_t, Place>& places
+) {
     std::string blobs;
 
     // Only the blobs a written texture uses.
     for (const std::uint64_t hash : used) {
-        const Place& p = places.at(hash);
-
         // Blobs after the first start on a line of their own.
         if (!blobs.empty()) {
             blobs += ",\n";
         }
 
-        // A blob inside a WAD stream also names the stream's byte.
-        blobs += p.wad
-                     ? std::format(
-                           R"(  "{}": {{"size": {}, "wad": {}, "at": {}}})",
-                           hex(hash),
-                           p.size,
-                           *p.wad,
-                           p.at
-                       )
-                     : std::format(R"(  "{}": {{"size": {}, "at": {}}})", hex(hash), p.size, p.at);
+        blobs += blob_json(hash, places.at(hash));
     }
 
-    const std::string text = std::format(
-        "{{\"format\": {}, \"game\": \"{}\", \"converter\": {},\n\"missing\": {{\"font\": [{}], "
-        "\"interface\": [{}], "
-        "\"effects\": [{}]}},\n\"blobs\": {{\n{}\n}},\n\"textures\": [\n{}\n]}}\n",
-        kInterfaceRunFormat,
-        openrac_game.id,
-        run::kConverter,
-        missing["font"],
-        missing["interface"],
-        missing["effects"],
-        blobs,
-        textures
-    );
+    return blobs;
+}
+
+// Writes `text` to `file`, beside it first then renamed over it. False, after a warning, when it
+// could not be written; the old file then stays.
+bool save_run(const fs::path& file, const std::string& text) {
     std::error_code e;
 
     // The file's folder is made if missing.
@@ -685,7 +729,7 @@ void write_run(const fs::path& file, const fs::path& disc) {
             log::warn("interface run: {} could not be written", utf8(file));
             out.close();
             fs::remove(partial, e);
-            return;
+            return false;
         }
     }
     fs::rename(partial, file, e);
@@ -694,14 +738,55 @@ void write_run(const fs::path& file, const fs::path& disc) {
     if (e) {
         fs::remove(partial, e);
         log::warn("interface run: {} could not be written: {}", utf8(file), e.message());
+        return false;
+    }
+
+    return true;
+}
+
+// Writes the run file `file`: the textures the run noted whose blobs were found on `disc`, the
+// others listed as missing. A file that cannot be written is warned about and left out.
+void write_run(const fs::path& file, const fs::path& disc) {
+    const run::Noted noted = run::take();
+    std::vector<std::pair<std::uint64_t, std::uint64_t>> ranges = copy_reads();
+    const auto located_from = std::chrono::steady_clock::now();
+    const std::map<std::uint64_t, Place> places = locate(disc, noted.blobs, std::move(ranges));
+
+    log::info(
+        "interface run: {} blobs looked for on the disc in {} ms",
+        noted.blobs.size(),
+        std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::steady_clock::now() - located_from
+        )
+            .count()
+    );
+    RunTextures listed = list_textures(noted, places);
+    const std::string blobs = blobs_json(listed.used, places);
+
+    const std::string text = std::format(
+        "{{\"format\": {}, \"game\": \"{}\", \"converter\": {},\n\"missing\": {{\"font\": [{}], "
+        "\"interface\": [{}], "
+        "\"effects\": [{}]}},\n\"blobs\": {{\n{}\n}},\n\"textures\": [\n{}\n]}}\n",
+        kInterfaceRunFormat,
+        openrac_game.id,
+        run::kConverter,
+        listed.missing["font"],
+        listed.missing["interface"],
+        listed.missing["effects"],
+        blobs,
+        listed.textures
+    );
+
+    // A file that could not be written was warned about.
+    if (!save_run(file, text)) {
         return;
     }
 
     log::info(
         "interface run: {} textures written to {} ({} not found on the disc)",
-        noted.recipes.size() - missed,
+        noted.recipes.size() - listed.missed,
         utf8(file),
-        missed
+        listed.missed
     );
 }
 
@@ -775,10 +860,12 @@ constexpr std::uint64_t kMostBlob = wad::kDefaultLimit;
 // 2^40 bytes (1 TiB), far past a DVD's 8.5 GB.
 constexpr std::uint64_t kMostAt = std::uint64_t{1} << 40;
 
-// Reads one run file into `into`; false (with `why`) when it is not one this program can use.
-bool load_run(const fs::path& file, const std::string& game, Loaded& into, std::string& why) {
-    json::Value doc;
-    std::ifstream in(file, std::ios::binary);
+// Reads run file `file` into `doc` and checks it is one for `game` this program can use; false
+// (with `why`) when it is not.
+bool read_run_file(
+    const fs::path& file, const std::string& game, json::Value& doc, std::string& why
+) {
+    const std::ifstream in(file, std::ios::binary);
 
     // A file that is not there or cannot be opened.
     if (!in) {
@@ -819,6 +906,11 @@ bool load_run(const fs::path& file, const std::string& game, Loaded& into, std::
         return false;
     }
 
+    return true;
+}
+
+// Adds each good blob place of run file `doc` to `into`.
+void load_blobs(const json::Value& doc, Loaded& into) {
     // Each blob's place; a bad entry is passed over, the rest of the file still counts.
     for (const auto& [key, value] : doc["blobs"].members()) {
         const auto hash = parse_hex(key);
@@ -844,121 +936,166 @@ bool load_run(const fs::path& file, const std::string& game, Loaded& into, std::
 
         into.blobs[*hash].push_back(p);
     }
+}
+
+// Reads the fields of an indexed texture `t` into `r`; false when one is bad.
+bool read_indexed(const json::Value& t, run::Recipe& r) {
+    r.kind = run::Kind::Indexed8;
+    const auto width = whole(t["w"], renderer::kMaxTextureSide);
+    const auto height = whole(t["h"], renderer::kMaxTextureSide);
+    const auto indices = parse_hex(t["indices"].string());
+    const auto palette = parse_hex(t["palette"].string());
+
+    // An indexed texture needs its size and both blobs.
+    if (!width || !height || !indices || !palette) {
+        return false;
+    }
+
+    r.width = static_cast<int>(*width);
+    r.height = static_cast<int>(*height);
+    r.indices = *indices;
+    r.palette = *palette;
+
+    return true;
+}
+
+// Reads the uploads of a pool texture `t` into `r`; false when one is bad or there is none.
+bool read_uploads(const json::Value& t, run::Recipe& r) {
+    bool good = true;
+
+    // Each upload must be good, or the texture is passed over.
+    for (const json::Value& u : t["uploads"].items()) {
+        // The GS's own limits: block pointers to 0x20000 (a transfer drawn as itself is
+        // keyed past the 14 bits), 64-pixel buffer widths to 63, coordinates to 2047.
+        const auto blob = parse_hex(u["blob"].string());
+        const auto dbp = whole(u["dbp"], 0x1ffff);
+        const auto dbw = whole(u["dbw"], 63);
+        const auto dpsm = whole(u["dpsm"], 0x3f);
+        const auto x = whole(u["x"], 2047);
+        const auto y = whole(u["y"], 2047);
+        const auto w = whole(u["w"], 2048);
+        const auto h = whole(u["h"], 2048);
+
+        // One bad field makes the whole texture bad.
+        if (!blob || !dbp || !dbw || !dpsm || !x || !y || !w || !h) {
+            good = false;
+            break;
+        }
+
+        r.uploads.push_back(
+            run::Upload{
+                static_cast<std::uint32_t>(*dbp),
+                static_cast<std::uint32_t>(*dbw),
+                static_cast<std::uint8_t>(*dpsm),
+                static_cast<std::uint32_t>(*x),
+                static_cast<std::uint32_t>(*y),
+                static_cast<std::uint32_t>(*w),
+                static_cast<std::uint32_t>(*h),
+                *blob
+            }
+        );
+    }
+
+    // A bad upload, or a pool texture with nothing to draw.
+    return good && !r.uploads.empty();
+}
+
+// Reads the fields of a pool texture `t` into `r`; false when one is bad.
+bool read_pool(const json::Value& t, run::Recipe& r) {
+    // A pool texture: drawn from the uploads into the GS's memory.
+    r.kind = run::Kind::Pool;
+    const auto tex0 = parse_hex(t["tex0"].string());
+
+    // A pool texture needs its TEX0 register, where and how it is read.
+    if (!tex0) {
+        return false;
+    }
+
+    r.tex0 = *tex0;
+
+    // The base past 14 bits is there only for a texture keyed above the GS's 0x4000.
+    if (t["tbp"].is_number()) {
+        // Block pointers reach 0x1ffff, the GS's limit the uploads below name.
+        const auto tbp = whole(t["tbp"], 0x1ffff);
+
+        // A base that fits in 14 bits (below 0x4000) would have no field.
+        if (!tbp || *tbp < 0x4000) {
+            return false;
+        }
+
+        r.tbp = static_cast<std::uint32_t>(*tbp);
+    }
+
+    return read_uploads(t, r);
+}
+
+// The recipe of texture `t` of a run file, or nothing when it is bad.
+std::optional<run::Recipe> read_recipe(const json::Value& t) {
+    const auto name = parse_hex(t["name"].string());
+    const auto category = run::parse_category(t["category"].string());
+
+    // Every texture needs a name and a category it is exported under.
+    if (!name || !category) {
+        return std::nullopt;
+    }
+
+    run::Recipe r;
+
+    r.name = *name;
+    r.category = *category;
+    const auto texa = parse_hex(t["texa"].string());
+
+    // Every kind needs its TEXA register, which says how alpha is read.
+    if (!texa) {
+        return std::nullopt;
+    }
+
+    r.texa = *texa;
+
+    // The fields of each kind; an unknown kind is passed over.
+    if (t["kind"].string() == "indexed8") {
+        // An indexed texture with a bad field is passed over.
+        if (!read_indexed(t, r)) {
+            return std::nullopt;
+        }
+    } else if (t["kind"].string() == "pool") {
+        // A pool texture with a bad field or upload is passed over.
+        if (!read_pool(t, r)) {
+            return std::nullopt;
+        }
+    } else {
+        // A kind this program does not know.
+        return std::nullopt;
+    }
+
+    return r;
+}
+
+// Reads one run file into `into`; false (with `why`) when it is not one this program can use.
+bool load_run(const fs::path& file, const std::string& game, Loaded& into, std::string& why) {
+    json::Value doc;
+
+    // A file this program cannot use adds nothing.
+    if (!read_run_file(file, game, doc, why)) {
+        return false;
+    }
+
+    load_blobs(doc, into);
 
     // Each texture's recipe; a bad one is passed over.
     for (const json::Value& t : doc["textures"].items()) {
-        const auto name = parse_hex(t["name"].string());
-        const auto category = run::parse_category(t["category"].string());
+        std::optional<run::Recipe> r = read_recipe(t);
 
-        // Every texture needs a name and a category it is exported under.
-        if (!name || !category) {
+        // A texture with a bad field is passed over.
+        if (!r) {
             continue;
         }
 
-        run::Recipe r;
-
-        r.name = *name;
-        r.category = *category;
-        const auto texa = parse_hex(t["texa"].string());
-
-        // Every kind needs its TEXA register, which says how alpha is read.
-        if (!texa) {
-            continue;
-        }
-
-        r.texa = *texa;
-
-        // The fields of each kind; an unknown kind is passed over.
-        if (t["kind"].string() == "indexed8") {
-            r.kind = run::Kind::Indexed8;
-            const auto width = whole(t["w"], renderer::kMaxTextureSide);
-            const auto height = whole(t["h"], renderer::kMaxTextureSide);
-            const auto indices = parse_hex(t["indices"].string());
-            const auto palette = parse_hex(t["palette"].string());
-
-            // An indexed texture needs its size and both blobs.
-            if (!width || !height || !indices || !palette) {
-                continue;
-            }
-
-            r.width = static_cast<int>(*width);
-            r.height = static_cast<int>(*height);
-            r.indices = *indices;
-            r.palette = *palette;
-        } else if (t["kind"].string() == "pool") {
-            // A pool texture: drawn from the uploads into the GS's memory.
-            r.kind = run::Kind::Pool;
-            const auto tex0 = parse_hex(t["tex0"].string());
-
-            // A pool texture needs its TEX0 register, where and how it is read.
-            if (!tex0) {
-                continue;
-            }
-
-            r.tex0 = *tex0;
-
-            // The base past 14 bits is there only for a texture keyed above the GS's 0x4000.
-            if (t["tbp"].is_number()) {
-                // Block pointers reach 0x1ffff, the GS's limit the uploads below name.
-                const auto tbp = whole(t["tbp"], 0x1ffff);
-
-                // A base that fits in 14 bits (below 0x4000) would have no field.
-                if (!tbp || *tbp < 0x4000) {
-                    continue;
-                }
-
-                r.tbp = static_cast<std::uint32_t>(*tbp);
-            }
-
-            bool good = true;
-
-            // Each upload must be good, or the texture is passed over.
-            for (const json::Value& u : t["uploads"].items()) {
-                // The GS's own limits: block pointers to 0x20000 (a transfer drawn as itself is
-                // keyed past the 14 bits), 64-pixel buffer widths to 63, coordinates to 2047.
-                const auto blob = parse_hex(u["blob"].string());
-                const auto dbp = whole(u["dbp"], 0x1ffff);
-                const auto dbw = whole(u["dbw"], 63);
-                const auto dpsm = whole(u["dpsm"], 0x3f);
-                const auto x = whole(u["x"], 2047);
-                const auto y = whole(u["y"], 2047);
-                const auto w = whole(u["w"], 2048);
-                const auto h = whole(u["h"], 2048);
-
-                // One bad field makes the whole texture bad.
-                if (!blob || !dbp || !dbw || !dpsm || !x || !y || !w || !h) {
-                    good = false;
-                    break;
-                }
-
-                r.uploads.push_back(
-                    run::Upload{
-                        static_cast<std::uint32_t>(*dbp),
-                        static_cast<std::uint32_t>(*dbw),
-                        static_cast<std::uint8_t>(*dpsm),
-                        static_cast<std::uint32_t>(*x),
-                        static_cast<std::uint32_t>(*y),
-                        static_cast<std::uint32_t>(*w),
-                        static_cast<std::uint32_t>(*h),
-                        *blob
-                    }
-                );
-            }
-
-            // A bad upload, or a pool texture with nothing to draw.
-            if (!good || r.uploads.empty()) {
-                continue;
-            }
-        } else {
-            // A kind this program does not know.
-            continue;
-        }
-
-        std::vector<run::Recipe>& known = into.recipes[*name];
+        std::vector<run::Recipe>& known = into.recipes[r->name];
 
         // Two files may give the same recipe; it is kept once.
-        if (std::find(known.begin(), known.end(), r) == known.end()) {
-            known.push_back(std::move(r));
+        if (std::find(known.begin(), known.end(), *r) == known.end()) {
+            known.push_back(std::move(*r));
         }
     }
 
@@ -997,14 +1134,20 @@ void finish_interface_run(const fs::path& disc) {
     g_run_file.clear();
 }
 
-int export_interface(
-    const fs::path& disc_path,
-    const std::string& game,
-    const fs::path& asked,
-    const std::vector<fs::path>& runs,
-    const std::string& only,
-    const Say& say
-) {
+namespace {
+
+// The textures asked for, each with its recipes of the categories asked for.
+using Todo = std::vector<std::vector<const run::Recipe*>>;
+
+// The blobs read for an export, by hash.
+using BlobBytes = std::map<std::uint64_t, std::vector<std::uint8_t>>;
+
+// The blobs in each WAD stream, with where in it.
+using ByStream = std::map<std::uint64_t, std::vector<std::pair<std::uint64_t, Place>>>;
+
+// The categories `only` names (all with none named), or nothing after an error event when it names
+// one no category has.
+std::optional<std::set<run::Category>> wanted_categories(const std::string& only, const Say& say) {
     // The categories asked for (all with none named).
     std::set<run::Category> wanted;
 
@@ -1021,7 +1164,7 @@ int export_interface(
             say(std::format(
                 R"({{"event": "error", "message": {}}})", json_quote("unknown category " + id)
             ));
-            return 1;
+            return std::nullopt;
         }
 
         start = comma + 1;
@@ -1032,7 +1175,14 @@ int export_interface(
         wanted.insert(std::begin(run::kCategories), std::end(run::kCategories));
     }
 
-    Loaded loaded;
+    return wanted;
+}
+
+// Reads each run file of `runs` that is there into `loaded`, telling the launcher of each that
+// cannot be used; returns how many could.
+int load_runs(
+    const std::vector<fs::path>& runs, const std::string& game, Loaded& loaded, const Say& say
+) {
     int usable = 0;
 
     // Each run file the command line named, read into one set of places and recipes.
@@ -1055,25 +1205,12 @@ int export_interface(
         }
     }
 
-    // With no usable run there is nothing to rebuild.
-    if (usable == 0) {
-        say(R"({"event": "error", "message": "no run file this version of the port can use"})");
-        return 1;
-    }
+    return usable;
+}
 
-    Disc disc(disc_path);
-
-    // The textures are rebuilt from the player's disc; without it there is nothing to read.
-    if (!disc) {
-        say(std::format(
-            R"({{"event": "error", "message": {}}})",
-            json_quote(utf8(disc_path) + " cannot be read: set the game up from your disc first")
-        ));
-        return 1;
-    }
-
-    // The textures asked for, each with its recipes of the categories asked for.
-    std::vector<std::vector<const run::Recipe*>> todo;
+// The textures of `loaded` with a recipe of a `wanted` category, each with those recipes.
+Todo todo_of(const Loaded& loaded, const std::set<run::Category>& wanted) {
+    Todo todo;
 
     // Each texture the runs name, in the order of its name.
     for (const auto& [name, recipes] : loaded.recipes) {
@@ -1093,6 +1230,12 @@ int export_interface(
         }
     }
 
+    return todo;
+}
+
+// The folder an export asked for as `asked` goes to: it, or the first of it-2, it-3 and so on
+// that is not there.
+fs::path free_folder(const fs::path& asked) {
     // A new folder each time: an earlier export (maybe edited since) is never written over.
     // ("out/" is the folder "out".)
     const fs::path base = asked.has_filename() ? asked : asked.parent_path();
@@ -1105,28 +1248,11 @@ int export_interface(
         out += std::format("-{}", n);
     }
 
-    say(std::format(R"({{"event": "start", "total": {}}})", todo.size()));
+    return out;
+}
 
-    // The blobs each recipe needs.
-    const auto blobs_of = [](const run::Recipe& r) {
-        std::vector<std::uint64_t> needs;
-
-        // A pool texture needs each upload's blob, an indexed one its indices and palette.
-        if (r.kind == run::Kind::Pool) {
-            // One blob an upload.
-            for (const auto& u : r.uploads) {
-                needs.push_back(u.blob);
-            }
-        } else {
-            // The indices and the palette.
-            needs = {r.indices, r.palette};
-        }
-
-        return needs;
-    };
-    // The blobs, read from the disc stream by stream, each checked against its hash: the first
-    // place that holds it wins.
-    std::map<std::uint64_t, std::vector<std::uint8_t>> blobs;
+// Every blob of every recipe asked for, once.
+std::set<std::uint64_t> needed_blobs(const Todo& todo) {
     std::set<std::uint64_t> needed;
 
     // Every blob of every recipe asked for, once.
@@ -1139,8 +1265,15 @@ int export_interface(
         }
     }
 
-    // The blobs in each WAD stream, with where in it.
-    std::map<std::uint64_t, std::vector<std::pair<std::uint64_t, Place>>> by_stream;
+    return needed;
+}
+
+// Reads into `blobs` each `needed` blob at a byte of `disc`, checked against its hash, and returns
+// those in a WAD stream, which wait for their stream.
+ByStream read_placed_blobs(
+    Disc& disc, const Loaded& loaded, const std::set<std::uint64_t>& needed, BlobBytes& blobs
+) {
+    ByStream by_stream;
 
     // Blobs at a byte of the disc are read now; those in a stream wait for their stream.
     for (const std::uint64_t hash : needed) {
@@ -1173,14 +1306,19 @@ int export_interface(
         }
     }
 
-    // The streams that hold a blob not read yet, each decompressed only as far as its blobs reach
-    // (the level streams hold the HUD near their start), several at once.
-    struct Stream {
-        std::uint64_t at = 0;     // The stream's first byte on the disc.
-        std::uint64_t reach = 0;  // The decompressed bytes its blobs need.
-        std::vector<std::pair<std::uint64_t, Place>> places;  // Its blobs, by hash.
-    };
+    return by_stream;
+}
 
+// The streams that hold a blob not read yet, each decompressed only as far as its blobs reach
+// (the level streams hold the HUD near their start), several at once.
+struct Stream {
+    std::uint64_t at = 0;                                 // The stream's first byte on the disc.
+    std::uint64_t reach = 0;                              // The decompressed bytes its blobs need.
+    std::vector<std::pair<std::uint64_t, Place>> places;  // Its blobs, by hash.
+};
+
+// The streams of `by_stream` that still hold a blob not in `blobs`.
+std::vector<Stream> streams_to_read(const ByStream& by_stream, const BlobBytes& blobs) {
     std::vector<Stream> streams;
 
     // A stream for each that still holds an unread blob.
@@ -1202,77 +1340,155 @@ int export_interface(
         }
     }
 
+    return streams;
+}
+
+// What the threads that read the streams share.
+struct StreamReading {
+    const fs::path& disc_path;           // The disc; each thread opens its own.
+    const std::vector<Stream>& streams;  // The streams to read.
+    BlobBytes& blobs;                    // The blobs read, guarded by `blobs_lock`.
     // Guards `blobs` while the threads below add to it.
     std::mutex blobs_lock;
     // The next stream a thread takes; each takes one at a time until none is left.
     std::atomic<std::size_t> next_stream{0};
+};
 
-    // Each thread's body, run on the helpers below and on this thread; all are joined before
-    // `blobs` is read again.
-    const auto read_streams = [&] {
-        // Each with a disc of its own: a stream's seek and read are not shared.
-        Disc own(disc_path);
-
-        // A disc that opened once but not now: this thread reads nothing.
-        if (!own) {
-            return;
+// Cuts each blob of `s` from its decompressed `bytes` and adds those whose hash matches.
+void take_blobs(StreamReading& reading, const Stream& s, const std::vector<std::uint8_t>& bytes) {
+    // Each blob not read yet, cut from the stream and checked by its hash.
+    for (const auto& [hash, p] : s.places) {
+        // The stream ends before the blob does: not this stream's blob.
+        if (p.at > bytes.size() || p.size > bytes.size() - p.at) {
+            continue;
         }
 
-        // Decompressing a large stream may throw (out of memory).
-        try {
-            // Takes the next stream until all are taken.
-            for (std::size_t i = next_stream++; i < streams.size(); i = next_stream++) {
-                const Stream& s = streams[i];
-                const auto bytes = read_wad(own, s.at, static_cast<std::size_t>(s.reach));
-
-                // A stream that does not decompress gives none of its blobs.
-                if (!bytes) {
-                    continue;
-                }
-
-                // Each blob not read yet, cut from the stream and checked by its hash.
-                for (const auto& [hash, p] : s.places) {
-                    // The stream ends before the blob does: not this stream's blob.
-                    if (p.at > bytes->size() || p.size > bytes->size() - p.at) {
-                        continue;
-                    }
-
-                    const std::span<const std::uint8_t> blob = std::span(*bytes).subspan(
-                        static_cast<std::size_t>(p.at), static_cast<std::size_t>(p.size)
-                    );
-
-                    // The first stream that holds the blob gives it; another thread may race.
-                    if (run::blob_hash(blob) == hash) {
-                        const std::lock_guard guard(blobs_lock);
-
-                        blobs.try_emplace(hash, blob.begin(), blob.end());
-                    }
-                }
-            }
-        } catch (const std::exception& error) {
-            // Out of memory: the streams not read leave their textures out, counted as not on the
-            // disc.
-            log::warn("interface export: a WAD stream could not be read: {}", error.what());
-        }
-    };
-    {
-        const std::size_t threads = std::min<std::size_t>(
-            streams.size(), std::clamp(std::thread::hardware_concurrency(), 1u, kMostThreads)
+        const std::span<const std::uint8_t> blob = std::span(bytes).subspan(
+            static_cast<std::size_t>(p.at), static_cast<std::size_t>(p.size)
         );
-        std::vector<std::thread> helpers;
 
-        // This thread is one of them, so one fewer helper starts.
-        for (std::size_t n = 1; n < threads; ++n) {
-            helpers.emplace_back(read_streams);
-        }
+        // The first stream that holds the blob gives it; another thread may race.
+        if (run::blob_hash(blob) == hash) {
+            const std::lock_guard guard(reading.blobs_lock);
 
-        read_streams();
-
-        // Every helper ends once no stream is left.
-        for (std::thread& helper : helpers) {
-            helper.join();
+            reading.blobs.try_emplace(hash, blob.begin(), blob.end());
         }
     }
+}
+
+// Each thread's body, run on the helpers and on the export's thread; all are joined before the
+// blobs are read again.
+void read_streams(StreamReading& reading) {
+    // Each with a disc of its own: a stream's seek and read are not shared.
+    Disc own(reading.disc_path);
+
+    // A disc that opened once but not now: this thread reads nothing.
+    if (!own) {
+        return;
+    }
+
+    // Decompressing a large stream may throw (out of memory).
+    try {
+        // Takes the next stream until all are taken.
+        for (std::size_t i = reading.next_stream++; i < reading.streams.size();
+             i = reading.next_stream++) {
+            const Stream& s = reading.streams[i];
+            const auto bytes = read_wad(own, s.at, static_cast<std::size_t>(s.reach));
+
+            // A stream that does not decompress gives none of its blobs.
+            if (!bytes) {
+                continue;
+            }
+
+            take_blobs(reading, s, *bytes);
+        }
+    } catch (const std::exception& error) {
+        // Out of memory: the streams not read leave their textures out, counted as not on the
+        // disc.
+        log::warn("interface export: a WAD stream could not be read: {}", error.what());
+    }
+}
+
+// Reads the blobs of `streams` into `blobs`, several streams at once.
+void read_stream_blobs(
+    const fs::path& disc_path, const std::vector<Stream>& streams, BlobBytes& blobs
+) {
+    StreamReading reading{disc_path, streams, blobs, {}, {0}};
+
+    const std::size_t threads = std::min<std::size_t>(
+        streams.size(), std::clamp(std::thread::hardware_concurrency(), 1u, kMostThreads)
+    );
+    std::vector<std::thread> helpers;
+
+    // This thread is one of them, so one fewer helper starts.
+    for (std::size_t n = 1; n < threads; ++n) {
+        // A helper reads streams until none is left; it is joined below.
+        helpers.emplace_back([&reading] { read_streams(reading); });
+    }
+
+    read_streams(reading);
+
+    // Every helper ends once no stream is left.
+    for (std::thread& helper : helpers) {
+        helper.join();
+    }
+}
+
+// The picture a texture's recipes make, and the recipe that made it.
+struct Made {
+    // The first recipe whose blobs were all read and that makes the named picture.
+    const run::Recipe* made_by = nullptr;
+    std::optional<renderer::Rgba8Image> image;  // The picture it made.
+    bool all_read = false;                      // True when some recipe had all its blobs.
+};
+
+// Rebuilds a texture from the first of `recipes` whose blobs were all read and that makes the
+// named picture.
+Made make_picture(
+    const std::vector<const run::Recipe*>& recipes,
+    const BlobBytes& blobs,
+    const run::BlobSource& source
+) {
+    Made made;
+
+    // The recipes in the order of the files, until one makes the picture.
+    for (const run::Recipe* r : recipes) {
+        const std::vector<std::uint64_t> needs = blobs_of(*r);
+
+        // A recipe with a blob not read cannot be rebuilt.
+        if (!std::all_of(needs.begin(), needs.end(), [&](std::uint64_t b) {
+                return blobs.contains(b);
+            })) {
+            continue;
+        }
+
+        made.all_read = true;
+        auto picture = run::rebuild(*r, source);
+
+        // The picture's hash is the texture's name: only the named picture is kept.
+        if (picture && renderer::texture_pack::image_hash(*picture) == r->name) {
+            made.image = std::move(picture);
+            made.made_by = r;
+            break;
+        }
+    }
+
+    return made;
+}
+
+// What an export wrote and skipped, for its last event.
+struct Tally {
+    std::map<std::string, int> written;  // The PNGs written, by category.
+    int from_other_disc = 0;             // Textures with a blob not on the disc.
+    int mismatched = 0;                  // Textures whose blobs made another picture.
+    int unwritable = 0;                  // PNGs that could not be written.
+};
+
+// Rebuilds each texture of `todo` from `blobs` and writes it as a PNG under `out`, telling the
+// launcher of the progress.
+Tally write_textures(
+    const Todo& todo, const BlobBytes& blobs, const fs::path& out, const Say& say
+) {
     // The rebuild's reader of blobs, called on this thread during each rebuild below.
     const run::BlobSource source = [&](std::uint64_t hash) -> const std::vector<std::uint8_t>* {
         const auto found = blobs.find(hash);
@@ -1280,11 +1496,9 @@ int export_interface(
         return found == blobs.end() ? nullptr : &found->second;
     };
 
-    std::map<std::string, int> written;
-    int from_other_disc = 0;
-    int mismatched = 0;
-    int unwritable = 0;
+    Tally tally;
     std::size_t done = 0;
+    std::error_code e;
 
     // Each texture asked for, rebuilt and written as a PNG.
     for (const auto& recipes : todo) {
@@ -1297,86 +1511,123 @@ int export_interface(
             ));
         }
 
-        // The first recipe whose blobs were all read and that makes the named picture.
-        const run::Recipe* made_by = nullptr;
-        std::optional<renderer::Rgba8Image> image;
-        bool all_read = false;
+        const Made made = make_picture(recipes, blobs, source);
 
-        // The recipes in the order of the files, until one makes the picture.
-        for (const run::Recipe* r : recipes) {
-            const std::vector<std::uint64_t> needs = blobs_of(*r);
-
-            // A recipe with a blob not read cannot be rebuilt.
-            if (!std::all_of(needs.begin(), needs.end(), [&](std::uint64_t b) {
-                    return blobs.contains(b);
-                })) {
-                continue;
-            }
-
-            all_read = true;
-            auto picture = run::rebuild(*r, source);
-
-            // The picture's hash is the texture's name: only the named picture is kept.
-            if (picture && renderer::texture_pack::image_hash(*picture) == r->name) {
-                image = std::move(picture);
-                made_by = r;
-                break;
-            }
-        }
-
-        // No recipe made the picture: the texture is skipped and counted.
-        if (made_by == nullptr) {
+        // No recipe made the picture: the texture is skipped and counted. (A recipe that made it
+        // always leaves its picture too.)
+        if (made.made_by == nullptr || !made.image) {
             // A blob that is not on this disc as the runs found it, or (all there) a conversion
             // that makes another picture of them, or none.
             // Counted by why: bytes read but the wrong picture, or bytes not there.
-            ++(all_read ? mismatched : from_other_disc);
+            ++(made.all_read ? tally.mismatched : tally.from_other_disc);
             log::verbose(
                 "interface export: {} made no picture ({})",
                 hex(recipes.front()->name),
-                all_read ? "its blobs were read" : "a blob is not on the disc"
+                made.all_read ? "its blobs were read" : "a blob is not on the disc"
             );
             continue;
         }
 
-        const fs::path folder = out / folder_of(made_by->category);
+        const fs::path folder = out / folder_of(made.made_by->category);
 
         fs::create_directories(folder, e);
-        const fs::path file = folder / renderer::texture_pack::file_name(made_by->name);
+        const fs::path file = folder / renderer::texture_pack::file_name(made.made_by->name);
 
         // A PNG not written is counted, and the export goes on.
-        if (!write_png(file, *image)) {
-            ++unwritable;
+        if (!write_png(file, *made.image)) {
+            ++tally.unwritable;
             continue;
         }
 
-        ++written[std::string(run::category_id(made_by->category))];
+        ++tally.written[std::string(run::category_id(made.made_by->category))];
     }
+
+    return tally;
+}
+
+// Why an export wrote nothing, for the launcher to show: no texture asked for, a folder that
+// cannot be written, or a disc that differs.
+std::string nothing_written(bool none_asked, const Tally& tally, const fs::path& out) {
+    // The runs held no texture of the kinds asked for.
+    if (none_asked) {
+        return "the runs hold no texture of the kinds asked for";
+    }
+
+    // Some PNG could not be written.
+    if (tally.unwritable > 0) {
+        return utf8(out) + " could not be written (is the disk full?)";
+    }
+
+    return "no texture came out as the run says: is the disc set up the same version as the "
+           "run's?";
+}
+
+}  // namespace
+
+// NOLINTNEXTLINE(readability-function-size): the six parameters are main.cpp's call, kept in this pass
+int export_interface(
+    const fs::path& disc_path,
+    const std::string& game,
+    const fs::path& asked,
+    const std::vector<fs::path>& runs,
+    const std::string& only,
+    const Say& say
+) {
+    const std::optional<std::set<run::Category>> wanted = wanted_categories(only, say);
+
+    // An id no category has was reported.
+    if (!wanted) {
+        return 1;
+    }
+
+    Loaded loaded;
+
+    // With no usable run there is nothing to rebuild.
+    if (load_runs(runs, game, loaded, say) == 0) {
+        say(R"({"event": "error", "message": "no run file this version of the port can use"})");
+        return 1;
+    }
+
+    Disc disc(disc_path);
+
+    // The textures are rebuilt from the player's disc; without it there is nothing to read.
+    if (!disc) {
+        say(std::format(
+            R"({{"event": "error", "message": {}}})",
+            json_quote(utf8(disc_path) + " cannot be read: set the game up from your disc first")
+        ));
+        return 1;
+    }
+
+    const Todo todo = todo_of(loaded, *wanted);
+    const fs::path out = free_folder(asked);
+
+    say(std::format(R"({{"event": "start", "total": {}}})", todo.size()));
+    // The blobs, read from the disc stream by stream, each checked against its hash: the first
+    // place that holds it wins.
+    BlobBytes blobs;
+    const ByStream by_stream = read_placed_blobs(disc, loaded, needed_blobs(todo), blobs);
+
+    read_stream_blobs(disc_path, streams_to_read(by_stream, blobs), blobs);
+    Tally tally = write_textures(todo, blobs, out, say);
 
     say(std::format(
         R"({{"event": "done", "folder": {}, "written": {{"font": {}, "interface": {}, "effects": {}}}, "skipped": {{"disc": {}, "different": {}, "unwritable": {}}}}})",
         json_quote(utf8(out)),
-        written["font"],
-        written["interface"],
-        written["effects"],
-        from_other_disc,
-        mismatched,
-        unwritable
+        tally.written["font"],
+        tally.written["interface"],
+        tally.written["effects"],
+        tally.from_other_disc,
+        tally.mismatched,
+        tally.unwritable
     ));
-    const int total = written["font"] + written["interface"] + written["effects"];
+    const int total = tally.written["font"] + tally.written["interface"] + tally.written["effects"];
 
     // Nothing written is a failure, with the likeliest reason for the launcher to show.
     if (total == 0) {
         say(std::format(
             R"({{"event": "error", "message": {}}})",
-            // No texture asked for, a folder that cannot be written, or a disc that differs.
-            json_quote(
-                todo.empty()     ? std::string("the runs hold no texture of the kinds asked for")
-                : unwritable > 0 ? utf8(out) + " could not be written (is the disk full?)"
-                                 : std::string(
-                                       "no texture came out as the run says: is the disc set "
-                                       "up the same version as the run's?"
-                                   )
-            )
+            json_quote(nothing_written(todo.empty(), tally, out))
         ));
         return 1;
     }
@@ -1397,6 +1648,7 @@ void start_interface_run(const fs::path&) {
 // Without a window no run was started, so there is nothing to write.
 void finish_interface_run(const fs::path&) {}
 
+// NOLINTNEXTLINE(readability-function-size): the six parameters are main.cpp's call, kept in this pass
 int export_interface(
     const fs::path&,
     const std::string&,
