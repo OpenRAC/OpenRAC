@@ -15,6 +15,7 @@
 #include "enhanced/lighting/bake_material.h"
 #include "enhanced/lighting/bake_math.h"
 #include "enhanced/lighting/bake_workers.h"
+#include "enhanced/lighting/embree_device.h"
 
 namespace openrac::lighting::bake_detail {
 namespace {
@@ -668,9 +669,9 @@ Scene::Scene(
 
     to_suns = sun_directions(input, sunlight_direction);
 
-    const std::string config =
-        options.threads > 0 ? "threads=" + std::to_string(options.threads) : std::string();
-    device = rtcNewDevice(config.empty() ? nullptr : config.c_str());
+    device = new_embree_device(
+        options.threads > 0 ? "threads=" + std::to_string(options.threads) : std::string()
+    );
 
     // Device creation may fail before a scene can own it.
     if (!device) {
