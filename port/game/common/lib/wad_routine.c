@@ -58,6 +58,7 @@ int openrac_wad_routine(int source, int destination, const char* game) {
 
     const uint8_t* data = (const uint8_t*)G(from);
     uint32_t compressed;
+
     memcpy(&compressed, data + kSizeOffset, sizeof compressed);
 
     /* The retail routine traps on a bad header; a size past RAM's end cannot be read. */
@@ -69,6 +70,7 @@ int openrac_wad_routine(int source, int destination, const char* game) {
     /* The routine checks the compressed size only between packets, so a stream whose header and
      * packets disagree (the map's cache can make one) is read on past it, as on the console. */
     uint32_t made = 0;
+
     const int decoded = openrac_lib_wad_decompress_as_game(
         data, openrac_guest_ram_size - from, G(to), to, openrac_guest_ram_size - to, &made
     );

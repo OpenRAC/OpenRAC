@@ -20,7 +20,9 @@
 static inline float wide_sphere_wider(
     int lists, float list_wider, int effects, float effect_wider
 ) {
+    /* A list's run decides first; effect updates only outside one. */
     const float wider = lists > 0 ? list_wider : effects > 0 ? effect_wider : 0.0f;
+
     return wider > 1.0f ? wider : 0.0f;
 }
 

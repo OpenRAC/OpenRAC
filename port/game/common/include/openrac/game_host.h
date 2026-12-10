@@ -52,6 +52,10 @@ int openrac_game_loaded_overlay(void);
  * with "overlay_hook" provides it beside openrac_game_loaded_overlay; otherwise it is generated as
  * doing nothing. */
 void openrac_game_restore_overlay(int overlay);
+/* The library state a save-state keeps beside game memory (lib/kernel.c): the handlers, the IOP's
+ * memory, the RPC clients and the sound. Returns its size in bytes; saves it into `out`, which must
+ * hold exactly that many (0, or -1 when it does not or no copy could be made); loads it from `in`
+ * (0, or -1 when it is not one). Clears the level programs a cold save-state loads again. */
 size_t openrac_game_snapshot_extra_size(void);
 int openrac_game_snapshot_extra_save(void* out, size_t capacity);
 int openrac_game_snapshot_extra_load(const void* in, size_t size);
@@ -110,7 +114,10 @@ extern const struct openrac_map_config* openrac_game_destinations;
 extern unsigned openrac_game_destination_count;
 extern int
     openrac_game_active_destination; /* -1: the campaign; otherwise an index in that registry */
+/* Counts the times the destination changed, so a reader can tell its mods folder may have. */
 extern unsigned openrac_game_mods_generation;
+/* Makes destination `index` the active one (-1: the campaign), with its map and mods folder. An
+ * index outside the registry ends the program through openrac_game_crash. */
 void openrac_game_select_destination(int index);
 /* The folder destination `index`'s files are read from, or NULL for none. */
 const char* openrac_game_destination_dir(int index);
@@ -944,12 +951,17 @@ static inline int openrac_game_has_level(int level) {
 
 /* The active map's name, or the descriptor's label; no duplicate host name table. */
 static inline const char* openrac_game_level_name(int level) {
+    /* A level the game does not have is the boot program's. */
     if (!openrac_game_has_level(level)) {
         return "boot";
     }
+
+    /* A named map running this level's program goes by the map's name. */
     if (openrac_game_map != NULL && level == openrac_game_map->level) {
         return openrac_game_map->name;
     }
+
+    /* A descriptor without level names gives every level the same label. */
     return openrac_game_front_end->level_names != NULL ? openrac_game_front_end->level_names[level]
                                                        : "unnamed level";
 }

@@ -27,6 +27,7 @@ static inline gaddr openrac_list_marker(gaddr at, uint64_t value) {
     GREF(uint64_t, at + 24) = 0xEull;
     GREF(uint64_t, at + 32) = value;
     GREF(uint64_t, at + 40) = 0x7Full;
+
     return at + 48;
 }
 
@@ -36,11 +37,17 @@ static inline gaddr openrac_list_marker(gaddr at, uint64_t value) {
  * game's own packet. */
 static inline int openrac_ui_send(const openrac_game_ui_rect* q, gaddr cursor) {
     const int index = openrac_game_ui_quad(q);
+
+    /* A negative index: the 2D layer is replayed, so nothing goes into the list. */
     if (index < 0) {
         return 0;
     }
+
     const gaddr at = GREF(gaddr, cursor);
+
+    /* The marker carries 0x4E55 in its top 16 bits, which says it holds a quad's index. */
     GREF(gaddr, cursor) = openrac_list_marker(at, (0x4E55ull << 48) | (uint32_t)index);
+
     return 1;
 }
 
