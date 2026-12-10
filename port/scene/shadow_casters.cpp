@@ -74,13 +74,15 @@ namespace {
 // Returns the timing report's name for a shadow map: the hero's (`hero`), or sun cascade
 // `cascade`, drawn into atlas view `atlas_view`, in a frame with space shadows (`space`) and the
 // ship's hull sphere (`ship`).
-const char* shadow_pass_name(bool hero, unsigned cascade, int atlas_view, bool space, bool ship) {
+const char* shadow_pass_name(
+    bool hero, unsigned cascade, int atlas_view, bool space, bool ship, bool fill_cascade
+) {
     static constexpr const char* kMapNames[] = {"sun0 map", "sun1 map", "sun2 map", "sun3 map"};
 
     // Name the pass for the timing report: the hero's map, or the ship's maps in space.
     if (hero) {
         const bool fill =
-            cascade == kSpaceShipFill || atlas_view == static_cast<int>(kSpaceShipFill);
+            cascade == kShipFillShadowSlot || atlas_view == static_cast<int>(kShipFillShadowSlot);
 
         // The ship's maps in space, else the hero's.
         if (space && ship) {
@@ -90,9 +92,9 @@ const char* shadow_pass_name(bool hero, unsigned cascade, int atlas_view, bool s
         return "Ratchet shadow";
     }
 
-    // The space fill cascade has a name of its own.
-    if (space && cascade == kSpaceFillCascade) {
-        return "space fill shadow";
+    // Distinguish the fill cascades from the main light in timings.
+    if (fill_cascade) {
+        return "fill cascade shadow";
     }
 
     return cascade < kSunCascades ? kMapNames[cascade] : "sun shadow map";
@@ -120,7 +122,15 @@ void LevelScene::draw_shadow_map(const ShadowMapRequest& map, renderer::RenderSt
     const bool ship = m_ship_shadow_sphere.has_value();
 
     const stats::Scope timing(
-        shadow_pass_name(map.hero, map.cascade, map.atlas_view, m_space_shadows, ship),
+        shadow_pass_name(
+            map.hero,
+            map.cascade,
+            map.atlas_view,
+            m_space_shadows,
+            ship,
+            map.cascade >= static_cast<unsigned>(m_shadow_cascades.main)
+                && map.cascade < world_shadow_count()
+        ),
         map.atlas_view < 0 && (map.hero || !detailed_timing) ? stats::kGpu : 0
     );
 
@@ -321,7 +331,7 @@ void LevelScene::submit_shadow_draw(
 
     // A draw in an atlas view is directional when the view is a sun cascade's.
     if (draw.view >= 0) {
-        directional = draw.view < static_cast<int>(m_space_shadows ? kSpaceShipFill : kSunCascades);
+        directional = draw.view < static_cast<int>(world_shadow_count());
     }
 
     std::optional<vkgl::ScopedDepthClamp> depth_clamp;

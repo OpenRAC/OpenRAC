@@ -14,8 +14,8 @@
 #include "renderer/renderer.h"
 
 namespace openrac::scene {
-// The number of sun cascades.
-inline constexpr unsigned kSunCascades = 4;
+// The shared directional slots, all available to the main light.
+inline constexpr unsigned kSunCascades = renderer::kDirectionalCascadeSlots;
 // The side in texels of a far cascade's map at full quality.
 inline constexpr int kSunResolution = 1024;
 // The side in texels of each cascade's map at full quality, nearest first.

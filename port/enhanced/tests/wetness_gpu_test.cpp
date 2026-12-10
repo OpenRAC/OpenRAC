@@ -72,7 +72,7 @@ vec3 probe_sunlight_scale=vec3(1);
 vec4 light_sets[64];
 vec4 level_directional_lights[4];
 int probe_mode;
-const float fill_shadow_end=0.;
+const int fill_shadow_count=0;
 const vec3 fill_shadow_direction=vec3(0);
 vec3 probe_unit(vec3 v){return length(v)>0.?normalize(v):vec3(0);}
 )";
@@ -636,7 +636,7 @@ result=vec4(b&255u,(b>>8)&255u,(b>>16)&255u,b>>24)/255.;})",
     glDeleteTextures(1, &palette);
     CHECK(vkgl::submission_counters().validation_errors == 0);
     // Pinned before the refactor of enhanced/renderer: every GL call above, in order.
-    test::check_trace(trace, "wetness", "1d3660b3c894abbe");
+    test::check_trace(trace, "wetness", "567cccd3720a163e");
     std::printf(
         "GPU wetness: submersion, skinning, persistence, 20-second drying and resets checked\n"
     );

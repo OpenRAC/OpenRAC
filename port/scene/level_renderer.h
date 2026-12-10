@@ -686,14 +686,16 @@ private:
         const renderer::FrameInput& input, const std::array<renderer::Vec3, 2>& box
     );
     // Fits the space fill light's cascade, and the ship's fill map when its sun map is ready.
-    void fit_fill_cascade(
+    void fit_fill_cascades(
         const renderer::FrameInput& input, const std::array<renderer::Vec3, 2>& box
     );
     // Draws each cascade, the fill and the ship's fill into separate targets, made on first use;
     // false when a target's images cannot be made.
     bool draw_separate_sun_maps(renderer::RenderState& state);
     // Records sun map `i` of `map_count` into its separate target.
-    void record_separate_sun_map(unsigned i, unsigned map_count, renderer::RenderState& state);
+    void record_separate_sun_map(
+        unsigned i, bool ship_fill, bool last, renderer::RenderState& state
+    );
     // Updates cascade/caster views and renders separate maps when the atlas is unavailable.
     void prepare_sun_shadow(const renderer::FrameInput& input, renderer::RenderState& state);
     // Joins an active lighting plan, or executes shadow production before atmosphere consumes it.
@@ -1950,11 +1952,21 @@ private:
         m_culling_lines;  // Allocated only for inspection; the scene retains move ownership.
     // The sun's shadows switched on, and drawn this frame.
     bool m_sun_enabled = false, m_sun_ready = false;
-    bool m_space_shadows = false;  // The frame is in space: ship shadows and a fill cascade.
-    // Space's fill cascade: the ship's fill map drawn, where the cascade ends, and its direction.
+    bool m_space_shadows = false;
+    renderer::DirectionalShadowCascades m_shadow_cascades;
+    unsigned m_fill_shadow_count = 0;
     bool m_ship_fill_ready = false;
-    float m_fill_shadow_end = 0;
+    std::array<float, kSunCascades> m_fill_shadow_ends{};
+    float m_fill_shadow_near = 0;
     renderer::Vec3 m_fill_direction{};
+
+    unsigned world_shadow_count() const {
+        return static_cast<unsigned>(m_shadow_cascades.main) + m_fill_shadow_count;
+    }
+
+    bool standard_sun_cascades() const {
+        return !m_space_shadows && m_shadow_cascades.main == renderer::kDirectionalCascadeSlots;
+    }
 };
 
 // One layer of a LevelScene, as a bucket of the renderer.

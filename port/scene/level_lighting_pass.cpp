@@ -206,10 +206,13 @@ void LevelScene::bind_sun_shadow(
     }
 
     glUniform1i(shader.uniform("sun_shadow_enabled"), m_sun_ready ? 1 : 0);
+    glUniform1i(shader.uniform("sun_shadow_count"), m_shadow_cascades.main);
     glUniform1i(
-        shader.uniform("sun_shadow_count"), m_space_shadows ? kSpaceSunCascades : kSunCascades
+        shader.uniform("fill_shadow_count"),
+        m_sun_ready ? static_cast<GLint>(m_fill_shadow_count) : 0
     );
-    glUniform1f(shader.uniform("fill_shadow_end"), m_sun_ready ? m_fill_shadow_end : 0.f);
+    glUniform4fv(shader.uniform("fill_shadow_ends"), 1, m_fill_shadow_ends.data());
+    glUniform1f(shader.uniform("fill_shadow_near"), m_fill_shadow_near);
     glUniform1i(shader.uniform("ship_fill_shadow_enabled"), m_sun_ready && m_ship_fill_ready);
     glUniform3f(
         shader.uniform("fill_shadow_direction"),

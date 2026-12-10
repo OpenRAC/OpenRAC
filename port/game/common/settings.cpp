@@ -40,6 +40,8 @@ void Settings::reset_enhanced() {
     probe_view_bias = defaults.probe_view_bias;
     sun_light = defaults.sun_light;
     fill_light = defaults.fill_light;
+    fill_light_override.reset();
+    shadow_cascade_override.reset();
     gtao = defaults.gtao;
     gtao_settings = defaults.gtao_settings;
     temporal_quality = defaults.temporal_quality;
@@ -170,12 +172,37 @@ scene::DirectionalLightDefaults DirectionalLightSettings::resolve(
     return result;
 }
 
-std::string directional_lights_json(
-    const scene::LevelData& level,
-    const DirectionalLightSettings& main,
-    const DirectionalLightSettings& fill
-) {
-    auto result = std::format("{{\n  \"version\": 1,\n  \"fill_light\": {},", level.fill_light);
+scene::DirectionalLightDefaults fill_light_defaults(const scene::LevelData& level) {
+    auto defaults = level.directional_lights[1];
+
+    if (!level.fill_light) {
+        // A manual fill starts with a visible, soft light even without a secondary light set.
+        defaults.direction =
+            defaults.direction.value_or(renderer::Vec3{-0.70710678f, 0, -0.70710678f});
+        defaults.colour = defaults.colour.value_or(renderer::Vec3{0.25f, 0.25f, 0.25f});
+    }
+
+    return defaults;
+}
+
+renderer::DirectionalShadowCascades Settings::shadow_cascades(bool level_fill) const {
+    const bool fill_enabled = fill_light_enabled(level_fill);
+
+    const auto defaults = level_fill || fill_enabled ? renderer::DirectionalShadowCascades{2, 1}
+                                                     : renderer::DirectionalShadowCascades{};
+    auto cascades = shadow_cascade_override.value_or(defaults).bounded();
+
+    if (!fill_enabled) {
+        cascades.fill = 0;
+    }
+
+    return cascades;
+}
+
+std::string Settings::directional_lights_json(const scene::LevelData& level) const {
+    const bool enabled = fill_light_enabled(level.fill_light);
+    auto result = std::format("{{\n  \"version\": 1,\n  \"fill_light\": {},", enabled);
+
     const auto append = [&](std::string_view name, const scene::DirectionalLightDefaults& light) {
         result += std::format("\n  \"{}\": {{\n    \"intensity\": {}", name, light.intensity);
         const auto append_vector = [&](std::string_view key, const auto& vector) {
@@ -191,11 +218,10 @@ std::string directional_lights_json(
         }
         result += "\n  }";
     };
-    append("main", main.resolve(level.directional_lights[0]));
-    if (level.fill_light) {
-        result += ',';
-        append("fill", fill.resolve(level.directional_lights[1]));
-    }
+    append("main", sun_light.resolve(level.directional_lights[0]));
+    result += ',';
+    append("fill", fill_light.resolve(fill_light_defaults(level)));
+
     return result + "\n}\n";
 }
 

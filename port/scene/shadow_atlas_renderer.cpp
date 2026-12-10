@@ -165,8 +165,7 @@ void LevelScene::draw_atlas_world_views(
     unsigned scrolling, bool cache, renderer::RenderState& state
 ) {
     // Each indexed viewport keeps the original cascade-specific caster selection.
-    const unsigned world_count =
-        m_space_shadows ? kSpaceSunCascades + (m_fill_shadow_end > 0 ? 1u : 0u) : kSunCascades;
+    const unsigned world_count = world_shadow_count();
 
     // Draw each world cascade; the last one flushes the buckets unless the hero's map follows.
     for (unsigned i = 0; i < world_count; ++i) {
@@ -182,8 +181,8 @@ void LevelScene::draw_atlas_world_views(
              .resolution = m_shadow_layout.rects[i][2],
              .matrix = m_sun_cascades.matrices[i],
              .hero = false,
-             .separate_hero =
-                 m_space_shadows && i == kSpaceFillCascade ? m_ship_fill_ready : m_hero_ready,
+             .separate_hero = i < static_cast<unsigned>(m_shadow_cascades.main) ? m_hero_ready
+                                                                                : m_ship_fill_ready,
              .cascade = i,
              .atlas_view = static_cast<int>(i),
              .flush_atlas = i + 1 == world_count && !m_hero_ready,
@@ -196,12 +195,12 @@ void LevelScene::draw_atlas_world_views(
     if (m_ship_fill_ready) {
         draw_shadow_map(
             {.target = m_shadow_atlas->id(),
-             .resolution = m_shadow_layout.rects[kSpaceShipFill][2],
-             .matrix = m_sun_cascades.matrices[kSpaceShipFill],
+             .resolution = m_shadow_layout.rects[kShipFillShadowSlot][2],
+             .matrix = m_sun_cascades.matrices[kShipFillShadowSlot],
              .hero = true,
              .separate_hero = false,
              .cascade = kSunCascades,
-             .atlas_view = static_cast<int>(kSpaceShipFill),
+             .atlas_view = static_cast<int>(kShipFillShadowSlot),
              .flush_atlas = false},
             state
         );
@@ -373,10 +372,9 @@ void LevelScene::draw_shadow_atlas(renderer::RenderState& state) {
     prepare_shadow_atlas_draws();
     const unsigned scrolling =
         m_sun_ready && m_scroll_requested ? update_scrolling_shadows(state) : 0;
-    bool cache = !m_space_shadows && !scrolling && m_sun_ready
+    bool cache = standard_sun_cascades() && !scrolling && m_sun_ready
                  && renderer::render_opt::enabled(renderer::render_opt::Opt::ShadowStaticCache);
-    const unsigned world_count =
-        m_space_shadows ? kSpaceSunCascades + (m_fill_shadow_end > 0 ? 1u : 0u) : kSunCascades;
+    const unsigned world_count = world_shadow_count();
     unsigned rerendered = m_sun_ready ? world_count : 0;
 
     // Allocation failure must draw all casters rather than treating missing cached depth as valid.

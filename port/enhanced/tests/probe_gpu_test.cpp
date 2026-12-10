@@ -2167,11 +2167,11 @@ void check_mode_trace(const test::GlTrace& trace, std::string_view argument) {
     // The hash of each mode.
     for (const auto& [mode, expected] :
          std::initializer_list<std::pair<std::string_view, std::string_view>>{
-             {"", "29e165a7d1455a57"},
-             {"--fresh-programs", "29e165a7d1455a57"},
+             {"", "461cca83801eb345"},
+             {"--fresh-programs", "461cca83801eb345"},
              {"--sphere-overlays", "baf65b8795ae0d68"},
-             {"--glass-cutouts", "d92b01475e5c8de8"},
-             {"--chrome-original", "37d5d757bcd9c2f9"},
+             {"--glass-cutouts", "4019b9c0729c4c30"},
+             {"--chrome-original", "9cfcf7f59e20ecaf"},
          }) {
         // Only the mode that ran is checked.
         if (mode == argument) {

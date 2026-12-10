@@ -441,7 +441,9 @@ void test_directional_light_profile_copy() {
     level.directional_lights[0].intensity = 8.f;
     level.directional_lights[0].shadow_distance = 384.f;
     level.directional_lights[1].shadow_distance = 256.f;
-    settings::DirectionalLightSettings main, fill;
+    settings::Settings settings;
+    auto& fill = settings.fill_light;
+
     fill.intensity = 4.5f;
     fill.colour_override = true;
     fill.colour = {.25f, 0.f, 1.f};
@@ -450,7 +452,8 @@ void test_directional_light_profile_copy() {
     fill.shadow_distance = 320.f;
     json::Value profile;
     std::string error;
-    CHECK(json::parse(settings::directional_lights_json(level, main, fill), profile, error));
+
+    CHECK(json::parse(settings.directional_lights_json(level), profile, error));
     CHECK(profile["fill_light"].boolean());
     CHECK(profile["main"]["intensity"].number() == 8);
     CHECK(profile["main"]["colour"][0].number() == .5);
@@ -460,6 +463,30 @@ void test_directional_light_profile_copy() {
     CHECK(profile["fill"]["colour"][0].number() == .25);
     CHECK(profile["fill"]["direction"][2].number() == -1);
     CHECK(profile["fill"]["shadow_distance"].number() == 320);
+
+    settings.fill_light_override = false;
+    CHECK(json::parse(settings.directional_lights_json(level), profile, error));
+    CHECK(!profile["fill_light"].boolean());
+    CHECK(profile["fill"]["intensity"].number() == 4.5);
+    CHECK(profile["fill"]["shadow_distance"].number() == 320);
+
+    settings.reset_enhanced();
+    CHECK(settings.fill_light_enabled(true));
+    CHECK(!settings.fill_light_enabled(false));
+    CHECK((settings.shadow_cascades(false) == renderer::DirectionalShadowCascades{4, 0}));
+    CHECK((settings.shadow_cascades(true) == renderer::DirectionalShadowCascades{2, 1}));
+
+    level.fill_light = false;
+    level.directional_lights[1] = {};
+    settings.fill_light_override = true;
+    settings.shadow_cascade_override = renderer::DirectionalShadowCascades{1, 3};
+    CHECK((settings.shadow_cascades(false) == renderer::DirectionalShadowCascades{1, 3}));
+    settings.shadow_cascade_override = renderer::DirectionalShadowCascades{4, 3};
+    CHECK((settings.shadow_cascades(false) == renderer::DirectionalShadowCascades{4, 0}));
+    CHECK(json::parse(settings.directional_lights_json(level), profile, error));
+    CHECK(profile["fill_light"].boolean());
+    CHECK(profile["fill"]["colour"][0].number() == .25);
+    CHECK(profile["fill"]["direction"][2].number() < 0);
 }
 
 // Persists all counter modes, wraps both directions and accepts existing boolean settings.
