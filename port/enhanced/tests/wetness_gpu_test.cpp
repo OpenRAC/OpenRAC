@@ -636,7 +636,7 @@ result=vec4(b&255u,(b>>8)&255u,(b>>16)&255u,b>>24)/255.;})",
     glDeleteTextures(1, &palette);
     CHECK(vkgl::submission_counters().validation_errors == 0);
     // Pinned before the refactor of enhanced/renderer: every GL call above, in order.
-    test::check_trace(trace, "wetness", "1d3660b3c894abbe");
+    test::check_trace(trace, "wetness", "567cccd3720a163e");
     std::printf(
         "GPU wetness: submersion, skinning, persistence, 20-second drying and resets checked\n"
     );

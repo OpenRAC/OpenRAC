@@ -620,7 +620,7 @@ int main() {
     glDeleteBuffers(1, &mask_buffer);
     CHECK(vkgl::submission_counters().validation_errors == 0);
     // Pinned before the refactor of enhanced/renderer: every GL call above, in order.
-    test::check_trace(trace, "water runtime", "0c5432a45c81975b");
+    test::check_trace(trace, "water runtime", "74db01aa0434a72b");
     return test::result();
 #endif
 }

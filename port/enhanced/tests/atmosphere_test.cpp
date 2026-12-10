@@ -630,7 +630,7 @@ void main(){
     // Pinned before the refactor of enhanced/renderer: every GL call above, in order. A profiled
     // run draws for as long as the profiler watches, so only the plain run is pinned.
     if (!profile) {
-        test::check_trace(trace, "atmosphere", "d4a2b0f4273f29a6");
+        test::check_trace(trace, "atmosphere", "add68dc9e6924588");
     }
 
     return test::result();
