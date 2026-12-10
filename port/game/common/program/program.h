@@ -22,6 +22,8 @@
 
 namespace openrac::program {
 
+// NOLINTBEGIN(cppcoreguidelines-avoid-non-const-global-variables): the program's shared state, defined in main.cpp; it moves into an object with main.cpp's pass (11.4)
+
 // The game's frames so far: one for each vertical blank it waited for (openrac_game_vsync), and
 // one for each blank of a movie.
 extern long g_frame;
@@ -52,6 +54,8 @@ extern unsigned g_draws;
 // every layer.
 extern bool g_reports_draws;
 
+// NOLINTEND(cppcoreguidelines-avoid-non-const-global-variables)
+
 // openrac_game_vsync's body (game_host.h): ends the game's frame. Draws it in the window (or only
 // paces it without one), runs the per-frame work of the program (the sound, the crash report's
 // state, the mods, the debug variables), and waits for the next tick's time. Returns the field the
@@ -74,10 +78,12 @@ int play_movie(
 );
 
 // The command line, read by main before anything else runs (program/options.h).
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): the program's shared state, defined in main.cpp; it moves into an object with main.cpp's pass (11.4)
 extern Options g_options;
 
 // When the game's next tick is due: vsync waits for it, and the movie player paces its blanks
 // by it. Zero until the first tick.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): the program's shared state, defined in main.cpp; it moves into an object with main.cpp's pass (11.4)
 extern std::chrono::steady_clock::time_point g_next_frame;
 
 // The game's ticks a second: 60, Ratchet & Clank's PAL game running in its own 60 Hz mode

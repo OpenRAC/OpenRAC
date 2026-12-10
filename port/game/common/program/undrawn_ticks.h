@@ -29,8 +29,10 @@ public:
         const bool kept =
             reports_draws && draws == 0 && m_last_drew && m_kept < kMostUndrawnTicks && in_level;
 
+        // A drawn tick ends the run of kept ones.
         m_kept = kept ? m_kept + 1 : 0;
         m_last_drew = kept || draws != 0;
+
         return kept;
     }
 

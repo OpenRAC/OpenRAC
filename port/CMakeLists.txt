@@ -325,6 +325,20 @@ openrac_add_test(cdvd_mount
 openrac_add_test(custom_map
   SOURCES tests/custom_map_test.cpp game/common/program/custom_map.cpp
   INCLUDES game/common LIBS openrac_common)
+# Each field of a map record: its limits and the message a refusal gives.
+openrac_add_test(custom_map_fields
+  SOURCES tests/custom_map_fields_test.cpp game/common/program/custom_map.cpp
+  INCLUDES . game/common LIBS openrac_common)
+# --control's commands and answers (game/common/program/control.h), against a fake game.
+openrac_add_test(control_protocol
+  SOURCES tests/control_protocol_test.cpp tests/control_protocol_stubs/game.c
+          game/common/program/control.cpp
+  INCLUDES . game/common game/common/include runtime/include)
+# The game program's command line (game/common/program/options.h).
+openrac_add_test(program_options
+  SOURCES tests/program_options_test.cpp tests/program_options_stubs/game.c
+          game/common/program/options.cpp game/common/program/custom_map.cpp
+  INCLUDES . game/common game/common/include runtime/include LIBS openrac_common)
 # The 2D layer's sharper cells (renderer/textures/sharp_cells.h), a library of their own: the
 # renderer draws from them, and the built-ins and the mods' interface (openrac_api.sharp_cells) set
 # them, in builds without a window too.
