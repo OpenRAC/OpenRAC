@@ -67,10 +67,127 @@ void pointer_at(const SDL_TouchFingerEvent& f) {
 
 // Whether one of the overlay's windows (the debug panel, an inspector) is under `at`.
 bool on_overlay_window(ImVec2 at) {
+    // NOLINTNEXTLINE(misc-const-correctness): FindHoveredWindowEx writes it through a pointer
     ImGuiWindow* window = nullptr;
 
     ImGui::FindHoveredWindowEx(at, false, &window, nullptr);
     return window != nullptr;
+}
+
+// Moves the rows of the window being drawn on by `scroll`'s glide once no finger holds them, and
+// slows the glide down.
+void glide(Scroll& scroll, const ImGuiIO& io) {
+    // Let go: the rows glide on and slow down, as a phone's lists do, until an edge stops them.
+    if (scroll.velocity == 0.0f || ImGui::IsMouseDown(0)) {
+        return;
+    }
+
+    const float before = ImGui::GetScrollY();
+
+    ImGui::SetScrollY(
+        std::clamp(before + scroll.velocity * io.DeltaTime, 0.0f, ImGui::GetScrollMaxY())
+    );
+    // The glide loses speed at a rate of 4 a second, so it fades out in about a second.
+    scroll.velocity *= std::exp(-io.DeltaTime * 4.0f);
+
+    // A glide under 20 dp a second, or one that reached the top or the bottom, stops.
+    if (std::abs(scroll.velocity) < dp(20.0f) || (before <= 0.0f && scroll.velocity < 0.0f)
+        || (before >= ImGui::GetScrollMaxY() && scroll.velocity > 0.0f)) {
+        scroll.velocity = 0.0f;
+    }
+}
+
+// Takes a finger that lands for the drawer, the overlay's windows or photo mode; false leaves it
+// to the game's on-screen pad.
+bool finger_down(const SDL_TouchFingerEvent& finger, Uint32 type) {
+    // SDL's mouse from a finger is not a finger; none is taken before the overlay starts.
+    if (finger.touchID == SDL_MOUSE_TOUCHID || !s.initialised) {
+        return false;
+    }
+
+    const ImVec2 at = finger_point(finger).value_or(ImVec2(-FLT_MAX, -FLT_MAX));
+
+    // A notification takes a tap on it (debug/notifications.cpp).
+    if (!s.menu_open && press_notification(at)) {
+        s.taken.push_back(finger.fingerID);
+        return true;
+    }
+
+    const bool on_bar = on_edit_bar(finger);
+    // The picker's and the object viewer's windows stay with the overlay hidden: they
+    // take taps as the overlay's do.
+    const bool windows = s.visible || picker_enabled() || s.object_viewer.open;
+    // Photo mode's bar (debug/photo_mode.cpp) takes taps as the overlay's windows do.
+    const bool photo = s.photo.on && !s.menu_open;
+    const bool on_photo_bar = photo && on_overlay_window(at);
+
+    // The first finger on one of them acts as the mouse.
+    if (!s.pointer_down && (s.menu_open || windows || on_bar || on_photo_bar)) {
+        s.pointer = finger.fingerID;
+        s.pointer_down = true;
+        pointer_at(finger);
+        ImGui::GetIO().AddMouseButtonEvent(0, true);
+    }
+
+    // In photo mode a finger on the picture moves the camera.
+    if (photo && !on_photo_bar && !(windows && on_overlay_window(at))) {
+        return photo_mode_finger(finger, type);
+    }
+
+    // The game's on-screen pad has the finger unless the menu, the editor's bar or one of
+    // the overlay's windows is under it.
+    if (!s.menu_open && !on_bar && !(windows && on_overlay_window(at))) {
+        return false;
+    }
+
+    s.taken.push_back(finger.fingerID);
+
+    return true;
+}
+
+// Moves ImGui's pointer with the finger that acts as the mouse; true for a finger the drawer or
+// photo mode took.
+bool finger_motion(const SDL_TouchFingerEvent& finger, Uint32 type) {
+    // The finger that acts as the mouse moves ImGui's pointer.
+    if (s.pointer_down && finger.fingerID == s.pointer && s.initialised) {
+        pointer_at(finger);
+    }
+
+    // One of photo mode's fingers turns the view or pinches.
+    if (s.photo.on && photo_mode_finger(finger, type)) {
+        return true;
+    }
+
+    return std::find(s.taken.begin(), s.taken.end(), finger.fingerID) != s.taken.end();
+}
+
+// Lets go of a lifted finger; true for a finger the drawer or photo mode took.
+bool finger_up(const SDL_TouchFingerEvent& finger, Uint32 type) {
+    // The finger that acts as the mouse lifts: ImGui's button goes up.
+    if (s.pointer_down && finger.fingerID == s.pointer && s.initialised) {
+        pointer_at(finger);
+        ImGuiIO& io = ImGui::GetIO();
+
+        io.AddMouseButtonEvent(0, false);
+        io.AddMousePosEvent(-FLT_MAX, -FLT_MAX);  // a lifted finger hovers nothing
+        s.pointer_down = false;
+    }
+
+    // One of photo mode's fingers lifted.
+    if (s.photo.on && photo_mode_finger(finger, type)) {
+        return true;
+    }
+
+    const auto it = std::find(s.taken.begin(), s.taken.end(), finger.fingerID);
+
+    // A finger the drawer never took belongs to the game.
+    if (it == s.taken.end()) {
+        return false;
+    }
+
+    s.taken.erase(it);
+
+    return true;
 }
 
 }  // namespace
@@ -135,24 +252,7 @@ void drag_scroll(Scroll& scroll) {
         return;
     }
 
-    // Let go: the rows glide on and slow down, as a phone's lists do, until an edge stops them.
-    if (scroll.velocity == 0.0f || ImGui::IsMouseDown(0)) {
-        return;
-    }
-
-    const float before = ImGui::GetScrollY();
-
-    ImGui::SetScrollY(
-        std::clamp(before + scroll.velocity * io.DeltaTime, 0.0f, ImGui::GetScrollMaxY())
-    );
-    // The glide loses speed at a rate of 4 a second, so it fades out in about a second.
-    scroll.velocity *= std::exp(-io.DeltaTime * 4.0f);
-
-    // A glide under 20 dp a second, or one that reached the top or the bottom, stops.
-    if (std::abs(scroll.velocity) < dp(20.0f) || (before <= 0.0f && scroll.velocity < 0.0f)
-        || (before >= ImGui::GetScrollMaxY() && scroll.velocity > 0.0f)) {
-        scroll.velocity = 0.0f;
-    }
+    glide(scroll, io);
 }
 
 // ---- The drawer ----
@@ -219,91 +319,15 @@ bool drawer_event(const SDL_Event& e) {
         case SDL_EVENT_MOUSE_WHEEL:
             return e.wheel.which == SDL_TOUCH_MOUSEID;
         // A finger lands: the drawer, the overlay's windows or photo mode may take it.
-        case SDL_EVENT_FINGER_DOWN: {
-            // SDL's mouse from a finger is not a finger; none is taken before the overlay starts.
-            if (e.tfinger.touchID == SDL_MOUSE_TOUCHID || !s.initialised) {
-                return false;
-            }
-
-            const ImVec2 at = finger_point(e.tfinger).value_or(ImVec2(-FLT_MAX, -FLT_MAX));
-
-            // A notification takes a tap on it (debug/notifications.cpp).
-            if (!s.menu_open && press_notification(at)) {
-                s.taken.push_back(e.tfinger.fingerID);
-                return true;
-            }
-
-            const bool on_bar = on_edit_bar(e.tfinger);
-            // The picker's and the object viewer's windows stay with the overlay hidden: they
-            // take taps as the overlay's do.
-            const bool windows = s.visible || picker_enabled() || s.object_viewer.open;
-            // Photo mode's bar (debug/photo_mode.cpp) takes taps as the overlay's windows do.
-            const bool photo = s.photo.on && !s.menu_open;
-            const bool on_photo_bar = photo && on_overlay_window(at);
-
-            // The first finger on one of them acts as the mouse.
-            if (!s.pointer_down && (s.menu_open || windows || on_bar || on_photo_bar)) {
-                s.pointer = e.tfinger.fingerID;
-                s.pointer_down = true;
-                pointer_at(e.tfinger);
-                ImGui::GetIO().AddMouseButtonEvent(0, true);
-            }
-
-            // In photo mode a finger on the picture moves the camera.
-            if (photo && !on_photo_bar && !(windows && on_overlay_window(at))) {
-                return photo_mode_finger(e.tfinger, e.type);
-            }
-
-            // The game's on-screen pad has the finger unless the menu, the editor's bar or one of
-            // the overlay's windows is under it.
-            if (!s.menu_open && !on_bar && !(windows && on_overlay_window(at))) {
-                return false;
-            }
-
-            s.taken.push_back(e.tfinger.fingerID);
-            return true;
-        }
+        case SDL_EVENT_FINGER_DOWN:
+            return finger_down(e.tfinger, e.type);
         // A finger moves: the drawer keeps the fingers it took.
         case SDL_EVENT_FINGER_MOTION:
-            // The finger that acts as the mouse moves ImGui's pointer.
-            if (s.pointer_down && e.tfinger.fingerID == s.pointer && s.initialised) {
-                pointer_at(e.tfinger);
-            }
-
-            // One of photo mode's fingers turns the view or pinches.
-            if (s.photo.on && photo_mode_finger(e.tfinger, e.type)) {
-                return true;
-            }
-
-            return std::find(s.taken.begin(), s.taken.end(), e.tfinger.fingerID) != s.taken.end();
+            return finger_motion(e.tfinger, e.type);
         // A finger lifts: the drawer lets go of it.
         case SDL_EVENT_FINGER_UP:
-        case SDL_EVENT_FINGER_CANCELED: {
-            // The finger that acts as the mouse lifts: ImGui's button goes up.
-            if (s.pointer_down && e.tfinger.fingerID == s.pointer && s.initialised) {
-                pointer_at(e.tfinger);
-                ImGuiIO& io = ImGui::GetIO();
-
-                io.AddMouseButtonEvent(0, false);
-                io.AddMousePosEvent(-FLT_MAX, -FLT_MAX);  // a lifted finger hovers nothing
-                s.pointer_down = false;
-            }
-
-            // One of photo mode's fingers lifted.
-            if (s.photo.on && photo_mode_finger(e.tfinger, e.type)) {
-                return true;
-            }
-
-            const auto it = std::find(s.taken.begin(), s.taken.end(), e.tfinger.fingerID);
-
-            // A finger the drawer never took belongs to the game.
-            if (it == s.taken.end()) {
-                return false;
-            }
-
-            s.taken.erase(it);
-            return true;
-        }
+        case SDL_EVENT_FINGER_CANCELED:
+            return finger_up(e.tfinger, e.type);
         // Every other event goes to the game.
         default:
             return false;

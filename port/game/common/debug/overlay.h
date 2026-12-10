@@ -242,7 +242,7 @@ struct ControlsMenu {
     std::string message;           // what the last change said
     // A press just bound that another control also has alone: offered to be taken from it.
     int clash_target = -1;
-    int clash_from = -1;            // the control just changed, under which the choice is shown
+    int clash_from = -1;            // the control changed last, under which the choice is shown
     platform::Binding clash_input;  // the press both controls have
     bool confirm_reset = false;     // "Reset" asked once; asked again, it resets
 };
@@ -493,6 +493,7 @@ struct State {
 
 // The overlay's state: what the last tick gave it and what its panels and windows were set to.
 // Defined in debug/overlay.cpp; only the window's thread touches it.
+// NOLINTNEXTLINE(readability-identifier-naming,cppcoreguidelines-avoid-non-const-global-variables): used by debug_overlay.cpp and program/game_host.cpp outside this pass; renamed when the overlay's state becomes an object (11.4)
 extern State s;
 
 // The last second of frames, averaged (averages()): how many there were, their rates, and where

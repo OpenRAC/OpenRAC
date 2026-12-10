@@ -21,31 +21,17 @@
 
 namespace openrac::frontend::debug_overlay {
 
-void renderer_section(const Shown& shown) {
-    // hidden: Photo mode waits for a later release; the freecam is back until then.
-    // if (ImGui::Button(s.photo.on ? "Leave photo mode" : "Photo mode")) {
-    //     s.photo.on ? leave_photo_mode() : enter_photo_mode();
-    // }
-    // hidden end
-    // The freecam's controls fold away under their own header.
-    if (ImGui::CollapsingHeader("Freecam")) {
-        camera_tools_controls();
-    }
+namespace {
 
-    const renderer::gl_stats::Info& info = renderer::gl_stats::info();
+// The passes, averaged over the frames of the last half second whose GPU times are back.
+struct Pass {
+    double cpu = 0.0, gpu = 0.0;             // Summed CPU and GPU milliseconds.
+    std::uint64_t draws = 0, triangles = 0;  // Summed draw calls and triangles.
+    int frames = 0, gpu_frames = 0;          // Frames summed, and those with a GPU time.
+};
 
-    text("{}", info.renderer);
-    text_coloured(kDim, "{} | OpenGL {} | GLSL {}", info.vendor, info.version, info.glsl);
-
-    // A software rasteriser makes every time below meaningless for a player's GPU.
-    if (info.software) {
-        text_coloured(kRed, "A SOFTWARE RASTERISER: no GPU is drawing this");
-    } else {
-        text_coloured(kGreen, "hardware renderer");
-    }
-
-    ImGui::SameLine();
-    text_coloured(kDim, "| GPU timer queries {}", info.timer_queries ? "yes" : "no");
+// Shows the last frame's counters: draw calls, triangles, uploads, program changes and binds.
+void frame_counters() {
     const stats::Frame* f = stats::history(0);
 
     // The last frame's counters; none before the first frame.
@@ -72,14 +58,11 @@ void renderer_section(const Shown& shown) {
             c(stats::Counter::FramebufferBinds)
         );
     }
+}
 
-    // The passes, averaged over the frames of the last half second whose GPU times are back.
-    struct Pass {
-        double cpu = 0.0, gpu = 0.0;             // Summed CPU and GPU milliseconds.
-        std::uint64_t draws = 0, triangles = 0;  // Summed draw calls and triangles.
-        int frames = 0, gpu_frames = 0;          // Frames summed, and those with a GPU time.
-    };
-
+// Returns each renderer pass's sums over the frames of the last half second, in the order the
+// passes were first seen.
+std::vector<std::pair<std::string, Pass>> recent_passes() {
     std::vector<std::pair<std::string, Pass>> passes;
     const stats::Frame* newest = stats::history(0);
 
@@ -124,74 +107,60 @@ void renderer_section(const Shown& shown) {
         }
     }
 
-    // One row for each of the renderer's passes, in six columns, with a box that hides it.
-    if (shown.renderer != nullptr
-        && ImGui::BeginTable("passes", 6, ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_RowBg)) {
-        ImGui::TableSetupColumn("pass");
-        ImGui::TableSetupColumn("on");
-        ImGui::TableSetupColumn("draws");
-        ImGui::TableSetupColumn("triangles");
-        ImGui::TableSetupColumn("CPU ms");
-        ImGui::TableSetupColumn("GPU ms");
-        ImGui::TableHeadersRow();
+    return passes;
+}
 
-        // The passes in the order the renderer lists them.
-        for (const auto& r : shown.renderer->renderers()) {
-            const std::string& name = r->name();
+// Draws the table row of the pass `name`: its box that hides it, and its averages from `passes`.
+void pass_row(const std::string& name, const std::vector<std::pair<std::string, Pass>>& passes) {
+    ImGui::TableNextRow();
+    ImGui::TableNextColumn();
+    ImGui::TextUnformatted(name.c_str());
+    ImGui::TableNextColumn();
+    bool on = !s.hidden.contains(name);
 
-            ImGui::TableNextRow();
-            ImGui::TableNextColumn();
-            ImGui::TextUnformatted(name.c_str());
-            ImGui::TableNextColumn();
-            bool on = !s.hidden.contains(name);
+    ImGui::PushID(name.c_str());
 
-            ImGui::PushID(name.c_str());
-
-            // A pass in s.hidden is not drawn; the box adds or removes it.
-            if (ImGui::Checkbox("##on", &on)) {
-                // Ticked again: the pass draws.
-                if (on) {
-                    s.hidden.erase(name);
-                } else {
-                    s.hidden.insert(name);
-                }
-            }
-
-            ImGui::PopID();
-            const auto found = std::find_if(passes.begin(), passes.end(), [&](const auto& p) {
-                return p.first == name;
-            });
-
-            // A pass with no section in the last half second drew nothing to average.
-            if (found == passes.end() || found->second.frames == 0) {
-                ImGui::TableNextColumn();
-                ImGui::TextDisabled("not drawn");
-                continue;
-            }
-
-            const Pass& p = found->second;
-
-            ImGui::TableNextColumn();
-            text("{}", p.draws / static_cast<std::uint64_t>(p.frames));
-            ImGui::TableNextColumn();
-            text("{}", p.triangles / static_cast<std::uint64_t>(p.frames));
-            ImGui::TableNextColumn();
-            text("{:.2f}", p.cpu / p.frames);
-            ImGui::TableNextColumn();
-
-            // No GPU time came back for this pass: a dash.
-            if (p.gpu_frames > 0) {
-                text("{:.2f}", p.gpu / p.gpu_frames);
-            } else {
-                ImGui::TextDisabled("-");
-            }
+    // A pass in s.hidden is not drawn; the box adds or removes it.
+    if (ImGui::Checkbox("##on", &on)) {
+        // Ticked again: the pass draws.
+        if (on) {
+            s.hidden.erase(name);
+        } else {
+            s.hidden.insert(name);
         }
-
-        ImGui::EndTable();
     }
 
-    ImGui::Checkbox("wireframe", &s.wireframe);
+    ImGui::PopID();
+    const auto found =
+        std::find_if(passes.begin(), passes.end(), [&](const auto& p) { return p.first == name; });
 
+    // A pass with no section in the last half second drew nothing to average.
+    if (found == passes.end() || found->second.frames == 0) {
+        ImGui::TableNextColumn();
+        ImGui::TextDisabled("not drawn");
+        return;
+    }
+
+    const Pass& p = found->second;
+
+    ImGui::TableNextColumn();
+    text("{}", p.draws / static_cast<std::uint64_t>(p.frames));
+    ImGui::TableNextColumn();
+    text("{}", p.triangles / static_cast<std::uint64_t>(p.frames));
+    ImGui::TableNextColumn();
+    text("{:.2f}", p.cpu / p.frames);
+    ImGui::TableNextColumn();
+
+    // No GPU time came back for this pass: a dash.
+    if (p.gpu_frames > 0) {
+        text("{:.2f}", p.gpu / p.gpu_frames);
+    } else {
+        ImGui::TextDisabled("-");
+    }
+}
+
+// Draws a box for each render optimisation, and the button that puts them all back.
+void optimisation_switches() {
     // Each render optimisation, switched off or on again while the game runs: a device without
     // adb can then tell which one a drawing bug follows.
     if (ImGui::TreeNode("Render optimisations")) {
@@ -217,7 +186,11 @@ void renderer_section(const Shown& shown) {
 
         ImGui::TreePop();
     }
+}
 
+// Shows the window's and the picture's sizes, the textures, the shader programs used and the
+// counts of the 2D path.
+void sizes_and_counts(const Shown& shown) {
     text(
         "window {} x {}   picture {} x {} at {},{}",
         shown.window_width,
@@ -236,6 +209,7 @@ void renderer_section(const Shown& shown) {
     );
     const renderer::gl_stats::Textures textures = renderer::gl_stats::textures();
 
+    // NOLINTBEGIN(cppcoreguidelines-pro-type-const-cast): Renderer::textures() is not const
     text(
         "GL textures {} ({})   texture pool {} entries",
         textures.count,
@@ -245,6 +219,7 @@ void renderer_section(const Shown& shown) {
             ? const_cast<renderer::Renderer*>(shown.renderer)->textures().size()
             : 0
     );
+    // NOLINTEND(cppcoreguidelines-pro-type-const-cast)
     int used = 0;
     const std::vector<renderer::gl_stats::Program> programs = renderer::gl_stats::programs();
 
@@ -262,6 +237,62 @@ void renderer_section(const Shown& shown) {
         s.counts.strips
     );
     text("layers the game drew: {:#x}", s.draws);
+}
+
+}  // namespace
+
+void renderer_section(const Shown& shown) {
+    // hidden: Photo mode waits for a later release; the freecam is back until then.
+    // if (ImGui::Button(s.photo.on ? "Leave photo mode" : "Photo mode")) {
+    //     s.photo.on ? leave_photo_mode() : enter_photo_mode();
+    // }
+    // hidden end
+    // The freecam's controls fold away under their own header.
+    if (ImGui::CollapsingHeader("Freecam")) {
+        camera_tools_controls();
+    }
+
+    const renderer::gl_stats::Info& info = renderer::gl_stats::info();
+
+    text("{}", info.renderer);
+    text_coloured(kDim, "{} | OpenGL {} | GLSL {}", info.vendor, info.version, info.glsl);
+
+    // A software rasteriser makes every time below meaningless for a player's GPU.
+    if (info.software) {
+        text_coloured(kRed, "A SOFTWARE RASTERISER: no GPU is drawing this");
+    } else {
+        text_coloured(kGreen, "hardware renderer");
+    }
+
+    ImGui::SameLine();
+    text_coloured(kDim, "| GPU timer queries {}", info.timer_queries ? "yes" : "no");
+    frame_counters();
+
+    const std::vector<std::pair<std::string, Pass>> passes = recent_passes();
+
+    // One row for each of the renderer's passes, in six columns, with a box that hides it.
+    if (shown.renderer != nullptr
+        && ImGui::BeginTable("passes", 6, ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_RowBg)) {
+        ImGui::TableSetupColumn("pass");
+        ImGui::TableSetupColumn("on");
+        ImGui::TableSetupColumn("draws");
+        ImGui::TableSetupColumn("triangles");
+        ImGui::TableSetupColumn("CPU ms");
+        ImGui::TableSetupColumn("GPU ms");
+        ImGui::TableHeadersRow();
+
+        // The passes in the order the renderer lists them.
+        for (const auto& r : shown.renderer->renderers()) {
+            pass_row(r->name(), passes);
+        }
+
+        ImGui::EndTable();
+    }
+
+    ImGui::Checkbox("wireframe", &s.wireframe);
+
+    optimisation_switches();
+    sizes_and_counts(shown);
 }
 
 }  // namespace openrac::frontend::debug_overlay

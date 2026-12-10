@@ -122,66 +122,58 @@ inline constexpr MaterialPreset kMaterialPresets[] = {
 };
 // clang-format on
 
-// Complete optical finishes reset metallic when switching back to a dielectric.
-inline materials::Properties preset_properties(const MaterialPreset& preset) {
-    using Colour = std::array<double, 3>;
+// Returns the Dry fur preset's keys: the fur renderer's default settings.
+inline materials::Properties dry_fur_preset_properties() {
+    const enhanced::FurMaterialSettings fur;
 
-    // The ocean has its own roughness and reflectivity keys, so it writes nothing else.
-    if (preset.surface == PresetSurface::Ocean) {
-        return {
-            {"type", std::string("lit")},
-            {"shading", std::string("water")},
-            {"ocean.roughness", preset.roughness},
-            {"ocean.reflectivity", preset.reflectivity}
-        };
-    }
-
-    // Dry fur takes the fur renderer's default settings as its finish.
-    if (preset.surface == PresetSurface::DryFur) {
-        const enhanced::FurMaterialSettings fur;
-
-        return {
-            {"type", std::string("lit-fur")},
-            {"fur.enabled", fur.enabled},
-            {"fur.strength", double(fur.strength)},
-            {"fur.contrast", double(fur.contrast)},
-            {"fur.fade_distance", double(fur.fade_distance)},
-            {"fur.lighting_enabled", fur.lighting_enabled},
-            {"fur.highlight", double(fur.highlight)},
-            {"fur.softness", double(fur.softness)},
-            {"fur.directionality", double(fur.directionality)},
-            {"fur.scattering", double(fur.scattering)},
-            {"fur.environment_strength", double(fur.environment_strength)}
-        };
-    }
-
-    // Wet fur takes the wetness renderer's default settings as its finish.
-    if (preset.surface == PresetSurface::WetFur) {
-        const enhanced::WetnessMaterialSettings wet;
-
-        return {
-            {"type", std::string("lit-wet-fur")},
-            {"wetness.diffuse_scale", double(wet.diffuse_scale)},
-            {"wetness.specular_strength", double(wet.specular_strength)},
-            {"wetness.dry_roughness", double(wet.dry_roughness)},
-            {"wetness.wet_roughness", double(wet.wet_roughness)},
-            {"wetness.reflectivity", double(wet.reflectivity)}
-        };
-    }
-
-    // Glass and foliage have their own material types; every other surface is plain lit.
-    materials::Properties properties{
-        {"type",
-         std::string(
-             preset.surface == PresetSurface::Glass     ? "glass-lit"
-             : preset.surface == PresetSurface::Foliage ? "foliage"
-                                                        : "lit"
-         )},
-        {"surface.roughness", preset.roughness},
-        {"surface.reflectivity", preset.reflectivity},
-        {"reflection.strength", 1.},
-        {"reflection.tint", Colour{1, 1, 1}},
+    return {
+        {"type", std::string("lit-fur")},
+        {"fur.enabled", fur.enabled},
+        {"fur.strength", double(fur.strength)},
+        {"fur.contrast", double(fur.contrast)},
+        {"fur.fade_distance", double(fur.fade_distance)},
+        {"fur.lighting_enabled", fur.lighting_enabled},
+        {"fur.highlight", double(fur.highlight)},
+        {"fur.softness", double(fur.softness)},
+        {"fur.directionality", double(fur.directionality)},
+        {"fur.scattering", double(fur.scattering)},
+        {"fur.environment_strength", double(fur.environment_strength)}
     };
+}
+
+// Returns the Wet fur preset's keys: the wetness renderer's default settings.
+inline materials::Properties wet_fur_preset_properties() {
+    const enhanced::WetnessMaterialSettings wet;
+
+    return {
+        {"type", std::string("lit-wet-fur")},
+        {"wetness.diffuse_scale", double(wet.diffuse_scale)},
+        {"wetness.specular_strength", double(wet.specular_strength)},
+        {"wetness.dry_roughness", double(wet.dry_roughness)},
+        {"wetness.wet_roughness", double(wet.wet_roughness)},
+        {"wetness.reflectivity", double(wet.reflectivity)}
+    };
+}
+
+// Returns the material type of a lit preset: glass and foliage have their own, the rest are plain
+// lit.
+inline const char* lit_preset_type(PresetSurface surface) {
+    // Glass is drawn with the glass material, which lets the scene through.
+    if (surface == PresetSurface::Glass) {
+        return "glass-lit";
+    }
+
+    // Foliage is drawn with the foliage material, which lets light through the leaf.
+    if (surface == PresetSurface::Foliage) {
+        return "foliage";
+    }
+
+    return "lit";
+}
+
+// Adds the keys of the preset's shading model to the plain lit keys in `properties`.
+inline void add_shading_keys(materials::Properties& properties, const MaterialPreset& preset) {
+    using Colour = std::array<double, 3>;
 
     // Each surface kind adds the keys of its shading model.
     switch (preset.surface) {
@@ -220,9 +212,47 @@ inline materials::Properties preset_properties(const MaterialPreset& preset) {
             properties["foliage.normal_bend"] = .2;  // How far the normal bends toward the light.
             break;
         // Ocean and fur returned above; they add nothing here.
-        default:
+        case PresetSurface::Ocean:
+        case PresetSurface::DryFur:
+        case PresetSurface::WetFur:
             break;
     }
+}
+
+// Complete optical finishes reset metallic when switching back to a dielectric.
+inline materials::Properties preset_properties(const MaterialPreset& preset) {
+    using Colour = std::array<double, 3>;
+
+    // The ocean has its own roughness and reflectivity keys, so it writes nothing else.
+    if (preset.surface == PresetSurface::Ocean) {
+        return {
+            {"type", std::string("lit")},
+            {"shading", std::string("water")},
+            {"ocean.roughness", preset.roughness},
+            {"ocean.reflectivity", preset.reflectivity}
+        };
+    }
+
+    // Dry fur takes the fur renderer's default settings as its finish.
+    if (preset.surface == PresetSurface::DryFur) {
+        return dry_fur_preset_properties();
+    }
+
+    // Wet fur takes the wetness renderer's default settings as its finish.
+    if (preset.surface == PresetSurface::WetFur) {
+        return wet_fur_preset_properties();
+    }
+
+    // Glass and foliage have their own material types; every other surface is plain lit.
+    materials::Properties properties{
+        {"type", std::string(lit_preset_type(preset.surface))},
+        {"surface.roughness", preset.roughness},
+        {"surface.reflectivity", preset.reflectivity},
+        {"reflection.strength", 1.},
+        {"reflection.tint", Colour{1, 1, 1}},
+    };
+
+    add_shading_keys(properties, preset);
 
     return properties;
 }

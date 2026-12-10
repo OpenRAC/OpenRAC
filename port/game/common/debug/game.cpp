@@ -18,7 +18,11 @@
 
 namespace openrac::frontend::debug_overlay {
 
-void game_section(const Shown& shown) {
+namespace {
+
+// Shows the game, the level, the tick and game mode, the bolts, and the state the game's host C
+// reports.
+void level_rows() {
     // No level loaded means the boot program runs: the title and the menus.
     const std::string level = openrac_game_has_level(s.level)
                                   ? std::format("{} {}", s.level, openrac_game_level_name(s.level))
@@ -58,20 +62,11 @@ void game_section(const Shown& shown) {
             ImGui::TreePop();
         }
     }
+}
 
-    // The hero's place (its matrix's translation row) and its state byte at +0x20 (assumed).
-    if (const host::LiveMoby* h = hero()) {
-        text(
-            "hero {:.2f} {:.2f} {:.2f}   state {}",
-            h->matrix[12],
-            h->matrix[13],
-            h->matrix[14],
-            read<std::uint8_t>(h->address + 0x20)
-        );
-    } else {
-        ImGui::TextDisabled("no hero moby");
-    }
-
+// Shows the camera of `shown` (the freecam's when it is on, else the game's), its direction, field
+// of view and fog, and the button that copies the freecam's place.
+void camera_rows(const Shown& shown) {
     const host::GameState& g = s.state;
     // With the freecam on, its camera is shown instead of the game's.
     const auto* freecam = shown.freecam ? shown.camera : nullptr;
@@ -120,6 +115,10 @@ void game_section(const Shown& shown) {
         g.fog_near,
         g.fog_far
     );
+}
+
+// Shows the pad's buttons held and its sticks.
+void pad_rows() {
     std::string held;
 
     // The names of the buttons held, one bit a button.
@@ -135,6 +134,27 @@ void game_section(const Shown& shown) {
     text(
         "  left stick {} {}   right stick {} {}", s.analog[2], s.analog[3], s.analog[0], s.analog[1]
     );
+}
+
+// Shows up to the first 64 functions with no C that were called, with their call counts.
+void missing_function_list() {
+    unsigned long count = 0;
+
+    // 64 rows at most; the list stops early where the functions end.
+    for (unsigned i = 0; i < 64; ++i) {
+        const char* name = openrac_guest_missing_at(i, &count);
+
+        // No more functions.
+        if (name == nullptr) {
+            break;
+        }
+
+        text("{:8} {}", count, name);
+    }
+}
+
+// Shows the calls into functions that have no C, and up to 64 of those functions.
+void missing_function_rows() {
     unsigned functions = 0;
     const unsigned long calls = openrac_guest_missing_calls(&functions);
 
@@ -146,26 +166,14 @@ void game_section(const Shown& shown) {
 
         // The functions and their call counts, up to the first 64.
         if (ImGui::TreeNode("the functions")) {
-            unsigned long count = 0;
-
-            // 64 rows at most; the list stops early where the functions end.
-            for (unsigned i = 0; i < 64; ++i) {
-                const char* name = openrac_guest_missing_at(i, &count);
-
-                // No more functions.
-                if (name == nullptr) {
-                    break;
-                }
-
-                text("{:8} {}", count, name);
-            }
-
+            missing_function_list();
             ImGui::TreePop();
         }
     }
+}
 
-    text_coloured(kDim, "a fault in the game's code ends the program: its report is in the log");
-
+// Draws the cheats the game's host C offers: give everything, full health, and go to a place.
+void cheat_buttons() {
     // The cheats a game's host C offers; each button shows only when the game has it.
     if (const openrac_game_tools* tools = openrac_game_tools_host; tools != nullptr) {
         // Gives everything the game can give.
@@ -197,7 +205,10 @@ void game_section(const Shown& shown) {
             }
         }
     }
+}
 
+// Draws the probes' switches, one box a probe.
+void probe_switches() {
     // The probes switch on and off here as their OPENRAC_* variables do at start.
     if (ImGui::TreeNode("probes (the OPENRAC_* switches)")) {
         // One box a probe, its description as the tooltip.
@@ -217,6 +228,34 @@ void game_section(const Shown& shown) {
 
         ImGui::TreePop();
     }
+}
+
+}  // namespace
+
+void game_section(const Shown& shown) {
+    level_rows();
+
+    // The hero's place (its matrix's translation row) and its state byte at +0x20 (assumed).
+    if (const host::LiveMoby* h = hero()) {
+        text(
+            "hero {:.2f} {:.2f} {:.2f}   state {}",
+            h->matrix[12],
+            h->matrix[13],
+            h->matrix[14],
+            read<std::uint8_t>(h->address + 0x20)
+        );
+    } else {
+        ImGui::TextDisabled("no hero moby");
+    }
+
+    camera_rows(shown);
+    pad_rows();
+    missing_function_rows();
+
+    text_coloured(kDim, "a fault in the game's code ends the program: its report is in the log");
+
+    cheat_buttons();
+    probe_switches();
 }
 
 }  // namespace openrac::frontend::debug_overlay

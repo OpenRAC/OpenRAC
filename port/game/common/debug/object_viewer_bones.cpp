@@ -76,7 +76,8 @@ void object_viewer_bones(const renderer::Camera& camera) {
         }
 
         const auto mouse = ImGui::GetIO().MousePos;
-        const float dx = mouse.x - point->x, dy = mouse.y - point->y;
+        const float dx = mouse.x - point->x;
+        const float dy = mouse.y - point->y;
 
         // The bone's name shows when the pointer is within 6 pixels of its dot.
         if (std::sqrt(dx * dx + dy * dy) < 6) {

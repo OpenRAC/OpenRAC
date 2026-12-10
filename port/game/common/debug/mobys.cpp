@@ -20,12 +20,34 @@
 
 namespace openrac::frontend::debug_overlay {
 
-void mobys_section() {
-    // Where this game's mobys keep the fields below: they differ between the games.
-    const host::GameProfile& profile = host::game_profile(openrac_game.id);
-    const std::uint32_t anim = profile.moby_anim_fields();
-    const host::LiveMoby* h = hero();
+namespace {
 
+// One listed moby and its distance from the hero.
+struct Row {
+    const host::LiveMoby* moby;  // Points into s.state.mobys, which outlives the table.
+    float distance;              // Game units from the hero; 0 with no hero.
+};
+
+// Returns what the update column shows for the update function at `update`.
+std::string update_label(std::uint32_t update) {
+    // A zero update has no function to name.
+    const char* fn = update != 0 ? openrac_guest_function_name(update) : nullptr;
+
+    // No update shows a dash.
+    if (update == 0) {
+        return "-";
+    }
+
+    // An address with no known name shows the address.
+    if (fn == nullptr) {
+        return std::format("{:#x}", update);
+    }
+
+    return fn;
+}
+
+// Draws the list's counts and its options: near the hero, the radius, labels, and click picking.
+void list_options() {
     text("{} live mobys, {} drawn", s.state.mobys.size(), s.counts.mobys_drawn);
     ImGui::Checkbox("near the hero", &s.near_hero);
     ImGui::SameLine();
@@ -40,13 +62,11 @@ void mobys_section() {
     if (ImGui::Checkbox("click picks (mobys, ties, terrain)", &click_picks)) {
         set_picker_enabled(click_picks);
     }
+}
 
-    // One listed moby and its distance from the hero.
-    struct Row {
-        const host::LiveMoby* moby;  // Points into s.state.mobys, which outlives the table.
-        float distance;              // Game units from the hero; 0 with no hero.
-    };
-
+// Returns the mobys to list, nearest the hero first: every live moby, or with "near the hero"
+// those within the radius. `h` is the hero, or null when there is none.
+std::vector<Row> listed_mobys(const host::LiveMoby* h) {
     std::vector<Row> rows;
 
     // The rows: every live moby, or with "near the hero" those within the radius.
@@ -63,6 +83,71 @@ void mobys_section() {
     std::stable_sort(rows.begin(), rows.end(), [](const Row& a, const Row& b) {
         return a.distance < b.distance;
     });
+
+    return rows;
+}
+
+// Keeps the inspector's window in the top right corner of the screen, partly see-through.
+void place_inspector() {
+    const ImGuiViewport* viewport = ImGui::GetMainViewport();
+
+    // Kept in the top right corner, whatever its size becomes.
+    // It sits 10 unscaled pixels in, and its background is 88 percent opaque.
+    ImGui::SetNextWindowPos(
+        ImVec2(viewport->WorkPos.x + viewport->WorkSize.x - 10.0f, viewport->WorkPos.y + 10.0f),
+        ImGuiCond_Always,
+        ImVec2(1.0f, 0.0f)
+    );
+    ImGui::SetNextWindowBgAlpha(0.88f);
+}
+
+// Draws the moby record at `a` folded away, in rows of 16 bytes: four words, then the same four
+// as floats.
+void record_rows(std::uint32_t a) {
+    // The whole record in rows of 16 bytes, four words then the same four as floats.
+    if (ImGui::TreeNode("all 0x100 bytes, as words and floats")) {
+        // One line a row of 16 bytes.
+        for (std::uint32_t at = 0; at < kMobySize; at += 16) {
+            std::string out = std::format("+{:02X} ", at);
+
+            // The row's four words in hexadecimal.
+            for (std::uint32_t i = 0; i < 16; i += 4) {
+                out += std::format(" {:08X}", read<std::uint32_t>(a + at + i));
+            }
+
+            out += " ";
+
+            // The same four words as floats.
+            for (std::uint32_t i = 0; i < 16; i += 4) {
+                const float f = read<float>(a + at + i);
+
+                // A float outside 1e-4 to 1e6 is likely not a float, so it shows a dot.
+                out += std::isfinite(f) && std::fabs(f) < 1.0e6f
+                               && (std::fabs(f) > 1.0e-4f || f == 0.0f)
+                           ? std::format(" {:9.3f}", f)
+                           : std::string("         .");
+            }
+
+            ImGui::TextUnformatted(out.c_str());
+        }
+
+        ImGui::TreePop();
+    }
+}
+
+}  // namespace
+
+// NOLINTNEXTLINE(readability-function-size): its table reads game offsets, owned by P3-02
+void mobys_section() {
+    // Where this game's mobys keep the fields below: they differ between the games.
+    const host::GameProfile& profile = host::game_profile(openrac_game.id);
+    const std::uint32_t anim = profile.moby_anim_fields();
+    const host::LiveMoby* h = hero();
+
+    list_options();
+
+    const std::vector<Row> rows = listed_mobys(h);
+
     // With no hero the list is all of them, and says so.
     text("{} listed{}", rows.size(), h == nullptr ? " (no hero: all of them)" : "");
 
@@ -126,15 +211,8 @@ void mobys_section() {
                 text("{:.1f}", rows[static_cast<std::size_t>(i)].distance);
                 ImGui::TableNextColumn();
                 const std::uint32_t update = read<std::uint32_t>(a + profile.moby_update());
-                // A zero update has no function to name.
-                const char* fn = update != 0 ? openrac_guest_function_name(update) : nullptr;
 
-                // No update shows a dash; an address with no known name shows the address.
-                ImGui::TextUnformatted(
-                    update == 0     ? "-"
-                    : fn != nullptr ? fn
-                                    : std::format("{:#x}", update).c_str()
-                );
+                ImGui::TextUnformatted(update_label(update).c_str());
             }
         }
 
@@ -142,6 +220,7 @@ void mobys_section() {
     }
 }
 
+// NOLINTNEXTLINE(readability-function-size): its fields are game offsets, owned by P3-02
 void inspector_window() {
     // The inspector is shut: nothing to draw.
     if (!s.inspector) {
@@ -156,16 +235,7 @@ void inspector_window() {
     const std::uint32_t rotation_at = profile.moby_rotation();
     const std::uint32_t glow_at = profile.moby_glow_word();
 
-    const ImGuiViewport* viewport = ImGui::GetMainViewport();
-
-    // Kept in the top right corner, whatever its size becomes.
-    // It sits 10 unscaled pixels in, and its background is 88 percent opaque.
-    ImGui::SetNextWindowPos(
-        ImVec2(viewport->WorkPos.x + viewport->WorkSize.x - 10.0f, viewport->WorkPos.y + 10.0f),
-        ImGuiCond_Always,
-        ImVec2(1.0f, 0.0f)
-    );
-    ImGui::SetNextWindowBgAlpha(0.88f);
+    place_inspector();
 
     // The window can be shut from its own title bar, which clears s.inspector.
     if (ImGui::Begin(
@@ -305,35 +375,7 @@ void inspector_window() {
                 }
             }
 
-            // The whole record in rows of 16 bytes, four words then the same four as floats.
-            if (ImGui::TreeNode("all 0x100 bytes, as words and floats")) {
-                // One line a row of 16 bytes.
-                for (std::uint32_t at = 0; at < kMobySize; at += 16) {
-                    std::string out = std::format("+{:02X} ", at);
-
-                    // The row's four words in hexadecimal.
-                    for (std::uint32_t i = 0; i < 16; i += 4) {
-                        out += std::format(" {:08X}", read<std::uint32_t>(a + at + i));
-                    }
-
-                    out += " ";
-
-                    // The same four words as floats.
-                    for (std::uint32_t i = 0; i < 16; i += 4) {
-                        const float f = read<float>(a + at + i);
-
-                        // A float outside 1e-4 to 1e6 is likely not a float, so it shows a dot.
-                        out += std::isfinite(f) && std::fabs(f) < 1.0e6f
-                                       && (std::fabs(f) > 1.0e-4f || f == 0.0f)
-                                   ? std::format(" {:9.3f}", f)
-                                   : std::string("         .");
-                    }
-
-                    ImGui::TextUnformatted(out.c_str());
-                }
-
-                ImGui::TreePop();
-            }
+            record_rows(a);
         }
     }
 

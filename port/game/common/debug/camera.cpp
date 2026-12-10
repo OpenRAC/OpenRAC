@@ -43,6 +43,19 @@ bool pad_chord_held() {
     return held;
 }
 
+// Reads one axis `a` of `pad` as -1 to 1.
+float axis(SDL_Gamepad* pad, SDL_GamepadAxis a) {
+    return std::clamp(static_cast<float>(SDL_GetGamepadAxis(pad, a)) * kAxisScale, -1.0f, 1.0f);
+}
+
+// Reads one trigger as 0 to 1, with its dead zone cut off and the rest stretched to fill.
+float trigger(SDL_Gamepad* pad, SDL_GamepadAxis a) {
+    const float t = axis(pad, a);
+
+    // A trigger inside its dead zone counts as let go.
+    return t > kTriggerDeadZone ? (t - kTriggerDeadZone) / (1.0f - kTriggerDeadZone) : 0.0f;
+}
+
 // The gamepads fly the freecam (any of them, added up): left stick moves and strafes, right stick
 // looks, R2 rises and L2 sinks, R1 held is faster and L1 held slower, as Shift and Ctrl.
 void pad_controls(scene::FlyControls& c, float seconds) {
@@ -54,16 +67,6 @@ void pad_controls(scene::FlyControls& c, float seconds) {
         return;
     }
 
-    // Reads one axis of `pad` as -1 to 1.
-    const auto axis = [](SDL_Gamepad* pad, SDL_GamepadAxis a) {
-        return std::clamp(static_cast<float>(SDL_GetGamepadAxis(pad, a)) * kAxisScale, -1.0f, 1.0f);
-    };
-    // Reads one trigger as 0 to 1, with its dead zone cut off and the rest stretched to fill.
-    const auto trigger = [&](SDL_Gamepad* pad, SDL_GamepadAxis a) {
-        const float t = axis(pad, a);
-        // A trigger inside its dead zone counts as let go.
-        return t > kTriggerDeadZone ? (t - kTriggerDeadZone) / (1.0f - kTriggerDeadZone) : 0.0f;
-    };
     float look_x = 0.0f;
     float look_y = 0.0f;
 
@@ -108,6 +111,121 @@ void pad_controls(scene::FlyControls& c, float seconds) {
 
     c.look_x += std::clamp(look_x, -1.0f, 1.0f) * step;
     c.look_y += std::clamp(look_y, -1.0f, 1.0f) * step;
+}
+
+// Starts the glide back to the game's camera when the freecam goes off, and fills in `result`'s
+// time since then, the level's walls and the hero's chest for the glide. `now` is SDL's clock in
+// nanoseconds.
+void glide_back(CameraDebugFrame& result, std::uint64_t now) {
+    const auto& tools = s.camera_tools;
+
+    // The glide back to the game's camera runs on this clock (CameraDebugFrame::since_off).
+    if (s.camera_was_on && !tools.enabled) {
+        s.camera_off_time = now;
+    }
+
+    s.camera_was_on = tools.enabled;
+
+    // The seconds since the freecam went off; 1e9 nanoseconds a second.
+    if (s.camera_off_time != 0) {
+        result.since_off = static_cast<float>(double(now - s.camera_off_time) / 1e9);
+    }
+
+    // The level's walls, read while the freecam is on, for the glide back.
+    const bool gliding = !tools.enabled && tools.return_mode == CameraReturn::Glide
+                         && result.since_off < tools.return_seconds;
+    s.camera_gliding.store(gliding, std::memory_order_relaxed);
+
+    // The walls are only needed while the freecam is on or gliding back.
+    if (tools.enabled || gliding) {
+        result.walls = camera_walls(s.level);
+    }
+
+    // While it glides back, the hero's chest: the view swings round him, not through him.
+    if (gliding) {
+        constexpr float kChest = 1.0f;  // units above his feet
+        float hero[3]{};
+        float rotation[3]{};
+        std::int32_t state = 0;
+
+        // No hero now: the glide has no pivot.
+        if (openrac_game_hero != nullptr && openrac_game_hero(hero, rotation, &state) != 0) {
+            result.pivot = scene::Vec3{hero[0], hero[1], hero[2] + kChest};
+        }
+    }
+}
+
+// Reads the fly keys (WASD, E and Q, Shift and Ctrl) and the mouse's look into `c`.
+void read_fly_keys(scene::FlyControls& c) {
+    const bool* keys = SDL_GetKeyboardState(nullptr);
+
+    c.forward = keys[SDL_SCANCODE_W];
+    c.back = keys[SDL_SCANCODE_S];
+    c.left = keys[SDL_SCANCODE_A];
+    c.right = keys[SDL_SCANCODE_D];
+    c.up = keys[SDL_SCANCODE_E];
+    c.down = keys[SDL_SCANCODE_Q];
+    c.fast = keys[SDL_SCANCODE_LSHIFT] || keys[SDL_SCANCODE_RSHIFT];
+    c.slow = keys[SDL_SCANCODE_LCTRL] || keys[SDL_SCANCODE_RCTRL];
+    c.look_x = s.camera_look_x;
+    c.look_y = s.camera_look_y;
+}
+
+// Draws the freecam's on and off box, its mode and, for culling inspection, the camera to inspect.
+void freecam_mode_rows() {
+    auto& tools = s.camera_tools;
+    bool on = tools.enabled;
+
+    // The box turns the freecam on and off as the chord does.
+    if (ImGui::Checkbox("Enable Freecam", &on)) {
+        set_freecam_enabled(on);
+    }
+
+    int mode = static_cast<int>(tools.mode);
+
+    // The modes in the order of CameraDebugMode.
+    if (ImGui::Combo("Mode", &mode, "Free look\0Culling inspection\0")) {
+        tools.mode = static_cast<CameraDebugMode>(mode);
+    }
+
+    // Culling inspection picks which camera's culling to show: the main one or a shadow cascade.
+    if (tools.mode == CameraDebugMode::CullingInspection) {
+        ImGui::Combo(
+            "Inspect",
+            &tools.culling_target,
+            "Main camera\0Shadow cascade 1 (nearest)\0Shadow cascade 2\0Shadow cascade 3\0Shadow "
+            "cascade 4 (farthest)\0"
+        );
+        ImGui::TextWrapped(
+            "Culling follows the gameplay or cutscene camera. Fly aside to inspect it."
+        );
+        ImGui::TextWrapped("Shadow cascades require active enhanced shadows.");
+    }
+}
+
+// Draws how the view goes back to the game's camera, and the Face the hero button and its place.
+void freecam_return_rows() {
+    auto& tools = s.camera_tools;
+    int back = static_cast<int>(tools.return_mode);
+
+    // The ways back in the order of CameraReturn.
+    if (ImGui::Combo("Return", &back, "Glide\0Jump\0")) {
+        tools.return_mode = static_cast<CameraReturn>(back);
+    }
+
+    // Only a glide takes time: half a second to five.
+    if (tools.return_mode == CameraReturn::Glide) {
+        ImGui::SliderFloat("Return time", &tools.return_seconds, .5f, 5, "%.1f s");
+    }
+
+    // With no hero the button does nothing.
+    if (ImGui::Button("Face the hero")) {
+        face_the_hero();
+    }
+
+    // The eye 1 to 10 units in front of the hero and 0 to 3 above his feet.
+    ImGui::SliderFloat("Face distance", &tools.face_distance, 1, 10, "%.1f units");
+    ImGui::SliderFloat("Face height", &tools.face_height, 0, 3, "%.2f units");
 }
 
 }  // namespace
@@ -322,40 +440,7 @@ CameraDebugFrame camera_debug_frame() {
     result.reset = std::exchange(s.camera_reset, false);
     const auto now = SDL_GetTicksNS();
 
-    // The glide back to the game's camera runs on this clock (CameraDebugFrame::since_off).
-    if (s.camera_was_on && !tools.enabled) {
-        s.camera_off_time = now;
-    }
-
-    s.camera_was_on = tools.enabled;
-
-    // The seconds since the freecam went off; 1e9 nanoseconds a second.
-    if (s.camera_off_time != 0) {
-        result.since_off = static_cast<float>(double(now - s.camera_off_time) / 1e9);
-    }
-
-    // The level's walls, read while the freecam is on, for the glide back.
-    const bool gliding = !tools.enabled && tools.return_mode == CameraReturn::Glide
-                         && result.since_off < tools.return_seconds;
-    s.camera_gliding.store(gliding, std::memory_order_relaxed);
-
-    // The walls are only needed while the freecam is on or gliding back.
-    if (tools.enabled || gliding) {
-        result.walls = camera_walls(s.level);
-    }
-
-    // While it glides back, the hero's chest: the view swings round him, not through him.
-    if (gliding) {
-        constexpr float kChest = 1.0f;  // units above his feet
-        float hero[3]{};
-        float rotation[3]{};
-        std::int32_t state = 0;
-
-        // No hero now: the glide has no pivot.
-        if (openrac_game_hero != nullptr && openrac_game_hero(hero, rotation, &state) != 0) {
-            result.pivot = scene::Vec3{hero[0], hero[1], hero[2] + kChest};
-        }
-    }
+    glide_back(result, now);
 
     // Ordinary player frames do not sample extra input or update a developer camera clock.
     if (!result.settings.enabled && !result.reset) {
@@ -369,19 +454,9 @@ CameraDebugFrame camera_debug_frame() {
 
     // Inactive windows and UI text entry must never move the fly camera.
     if (result.settings.enabled && focused && !typing) {
-        const bool* keys = SDL_GetKeyboardState(nullptr);
         auto& c = result.controls;
 
-        c.forward = keys[SDL_SCANCODE_W];
-        c.back = keys[SDL_SCANCODE_S];
-        c.left = keys[SDL_SCANCODE_A];
-        c.right = keys[SDL_SCANCODE_D];
-        c.up = keys[SDL_SCANCODE_E];
-        c.down = keys[SDL_SCANCODE_Q];
-        c.fast = keys[SDL_SCANCODE_LSHIFT] || keys[SDL_SCANCODE_RSHIFT];
-        c.slow = keys[SDL_SCANCODE_LCTRL] || keys[SDL_SCANCODE_RCTRL];
-        c.look_x = s.camera_look_x;
-        c.look_y = s.camera_look_y;
+        read_fly_keys(c);
 
         // The gamepads move the menu's rows while it is open, not the camera.
         if (!s.menu_open) {
@@ -397,33 +472,8 @@ CameraDebugFrame camera_debug_frame() {
 // Shares transient developer switches between the menu and renderer panel.
 void camera_tools_controls() {
     auto& tools = s.camera_tools;
-    bool on = tools.enabled;
 
-    // The box turns the freecam on and off as the chord does.
-    if (ImGui::Checkbox("Enable Freecam", &on)) {
-        set_freecam_enabled(on);
-    }
-
-    int mode = static_cast<int>(tools.mode);
-
-    // The modes in the order of CameraDebugMode.
-    if (ImGui::Combo("Mode", &mode, "Free look\0Culling inspection\0")) {
-        tools.mode = static_cast<CameraDebugMode>(mode);
-    }
-
-    // Culling inspection picks which camera's culling to show: the main one or a shadow cascade.
-    if (tools.mode == CameraDebugMode::CullingInspection) {
-        ImGui::Combo(
-            "Inspect",
-            &tools.culling_target,
-            "Main camera\0Shadow cascade 1 (nearest)\0Shadow cascade 2\0Shadow cascade 3\0Shadow "
-            "cascade 4 (farthest)\0"
-        );
-        ImGui::TextWrapped(
-            "Culling follows the gameplay or cutscene camera. Fly aside to inspect it."
-        );
-        ImGui::TextWrapped("Shadow cascades require active enhanced shadows.");
-    }
+    freecam_mode_rows();
 
     // The fly speed runs from 1 to 200 game units a second.
     ImGui::SliderFloat("Fly speed", &tools.speed, 1, 200, "%.0f units/s");
@@ -440,26 +490,7 @@ void camera_tools_controls() {
         exit_freecam();
     }
 
-    int back = static_cast<int>(tools.return_mode);
-
-    // The ways back in the order of CameraReturn.
-    if (ImGui::Combo("Return", &back, "Glide\0Jump\0")) {
-        tools.return_mode = static_cast<CameraReturn>(back);
-    }
-
-    // Only a glide takes time: half a second to five.
-    if (tools.return_mode == CameraReturn::Glide) {
-        ImGui::SliderFloat("Return time", &tools.return_seconds, .5f, 5, "%.1f s");
-    }
-
-    // With no hero the button does nothing.
-    if (ImGui::Button("Face the hero")) {
-        face_the_hero();
-    }
-
-    // The eye 1 to 10 units in front of the hero and 0 to 3 above his feet.
-    ImGui::SliderFloat("Face distance", &tools.face_distance, 1, 10, "%.1f units");
-    ImGui::SliderFloat("Face height", &tools.face_height, 0, 3, "%.2f units");
+    freecam_return_rows();
     ImGui::TextWrapped(
         "W/S follow the view, A/D strafe, E up, Q down, Shift faster, Ctrl slower. Hold Alt or "
         "right-click to look (cursor hidden). F5 pauses the game; freecam still moves."

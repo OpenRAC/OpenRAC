@@ -8,7 +8,47 @@
 #include <algorithm>
 
 namespace openrac::frontend::debug_overlay {
+namespace {
 
+// The labels' total width and the widest one, which decide which layout fits.
+struct LabelSizes {
+    float total = 0.0f;   // The labels' widths added up.
+    float widest = 0.0f;  // The widest label.
+};
+
+// Returns the total and the widest of the label widths `text`.
+LabelSizes label_sizes(std::span<const float> text) {
+    LabelSizes sizes;
+
+    // The labels' total width and the widest one decide which layout fits.
+    for (const float t : text) {
+        sizes.total += t;
+        sizes.widest = std::max(sizes.widest, t);
+    }
+
+    return sizes;
+}
+
+// Places the tabs of `strip`, whose widths are set, one after another `gap` apart, and sets the
+// row's total width.
+void place_tabs(TabStrip& strip, float gap) {
+    const std::size_t n = strip.w.size();
+
+    strip.x.resize(n);
+    float at = 0.0f;
+
+    // The tabs sit one after another, `gap` apart.
+    for (std::size_t i = 0; i < n; ++i) {
+        strip.x[i] = at;
+        at += strip.w[i] + gap;
+    }
+
+    strip.total = at - gap;
+}
+
+}  // namespace
+
+// NOLINTNEXTLINE(readability-function-size): six parameters, kept for its callers in this pass
 TabStrip lay_out_tabs(
     std::span<const float> text, float room, float gap, float pad_min, float pad_max, bool fill
 ) {
@@ -20,15 +60,9 @@ TabStrip lay_out_tabs(
         return strip;
     }
 
-    float labels = 0.0f;
-    float widest = 0.0f;
-
-    // The labels' total width and the widest one decide which layout fits.
-    for (const float t : text) {
-        labels += t;
-        widest = std::max(widest, t);
-    }
-
+    const LabelSizes sizes = label_sizes(text);
+    const float labels = sizes.total;
+    const float widest = sizes.widest;
     const float gaps = gap * static_cast<float>(n - 1);
     const float count = static_cast<float>(n);
     // The padding every tab can have in the room, the same for all.
@@ -61,16 +95,7 @@ TabStrip lay_out_tabs(
         }
     }
 
-    strip.x.resize(n);
-    float at = 0.0f;
-
-    // The tabs sit one after another, `gap` apart.
-    for (std::size_t i = 0; i < n; ++i) {
-        strip.x[i] = at;
-        at += strip.w[i] + gap;
-    }
-
-    strip.total = at - gap;
+    place_tabs(strip, gap);
 
     return strip;
 }

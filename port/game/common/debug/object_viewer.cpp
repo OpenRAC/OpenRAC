@@ -266,6 +266,52 @@ void load_selection_lights(const scene::LevelData& level, const scene::PickHit& 
     p.drag_axis = -1;
 }
 #endif
+// Drops the selection when the level changed or was loaded again: its models are gone.
+void drop_stale_selection(const Shown& shown) {
+    auto& p = s.object_viewer;
+
+    // A new level, or a reload of this one, makes the selection stale.
+    if (p.selected
+        && (!shown.picker_level || shown.picker_level_number != p.selection.level
+            || shown.picker_level->models.data() != p.level_models)) {
+        p.snapshot_needed = false;
+#ifdef OPENRAC_LIGHT_AUTHORING
+        p.lighting = nullptr;
+#endif
+        p.renderer.release();
+        p.selected = false;
+        p.error = "Level changed. Pick an object from the new level.";
+    }
+}
+
+// Sets the window's size limits, its size and its place for this frame: a new selection resizes
+// and centres it.
+void place_window() {
+    const auto& p = s.object_viewer;
+    const auto available = ImGui::GetMainViewport()->WorkSize;
+
+    // The window is at least 400 by 100 dp and at most the screen less a margin.
+    ImGui::SetNextWindowSizeConstraints(
+        {dp(400), dp(100)},
+        {std::max(dp(400), available.x - dp(20)), std::max(dp(100), available.y - dp(30))}
+    );
+    // A new selection resizes the window to 1000 by 830 dp; otherwise only its first use does.
+    ImGui::SetNextWindowSize(
+        {dp(1000), dp(830)}, p.frame_requested ? ImGuiCond_Always : ImGuiCond_FirstUseEver
+    );
+
+    // A new selection centres the window below the menu bar and opens it.
+    if (p.frame_requested) {
+        ImGui::SetNextWindowPos(
+            {std::max(dp(10), (available.x - dp(1000)) * .5f), dp(35)}, ImGuiCond_Always
+        );
+        ImGui::SetNextWindowCollapsed(false, ImGuiCond_Always);
+    } else {
+        // Otherwise the window starts at the left once and then stays where the user puts it.
+        ImGui::SetNextWindowPos({dp(540), dp(35)}, ImGuiCond_FirstUseEver);
+    }
+}
+
 }  // namespace
 
 // Select the picked object without changing gameplay or retaining borrowed render data.
@@ -353,41 +399,8 @@ void object_viewer_window(const Shown& shown) {
         return;
     }
 
-    // A new level, or a reload of this one, makes the selection stale.
-    if (p.selected
-        && (!shown.picker_level || shown.picker_level_number != p.selection.level
-            || shown.picker_level->models.data() != p.level_models)) {
-        p.snapshot_needed = false;
-#ifdef OPENRAC_LIGHT_AUTHORING
-        p.lighting = nullptr;
-#endif
-        p.renderer.release();
-        p.selected = false;
-        p.error = "Level changed. Pick an object from the new level.";
-    }
-
-    const auto available = ImGui::GetMainViewport()->WorkSize;
-
-    // The window is at least 400 by 100 dp and at most the screen less a margin.
-    ImGui::SetNextWindowSizeConstraints(
-        {dp(400), dp(100)},
-        {std::max(dp(400), available.x - dp(20)), std::max(dp(100), available.y - dp(30))}
-    );
-    // A new selection resizes the window to 1000 by 830 dp; otherwise only its first use does.
-    ImGui::SetNextWindowSize(
-        {dp(1000), dp(830)}, p.frame_requested ? ImGuiCond_Always : ImGuiCond_FirstUseEver
-    );
-
-    // A new selection centres the window below the menu bar and opens it.
-    if (p.frame_requested) {
-        ImGui::SetNextWindowPos(
-            {std::max(dp(10), (available.x - dp(1000)) * .5f), dp(35)}, ImGuiCond_Always
-        );
-        ImGui::SetNextWindowCollapsed(false, ImGuiCond_Always);
-    } else {
-        // Otherwise the window starts at the left once and then stays where the user puts it.
-        ImGui::SetNextWindowPos({dp(540), dp(35)}, ImGuiCond_FirstUseEver);
-    }
+    drop_stale_selection(shown);
+    place_window();
 
     p.frame_requested = false;
 

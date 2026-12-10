@@ -14,17 +14,22 @@
 
 namespace openrac::frontend::debug_overlay {
 namespace {
+// NOLINTBEGIN(cppcoreguidelines-avoid-non-const-global-variables): the overlay's free functions
+// carry no state pointer; only the window thread touches these (11.4).
 // The window thread owns this renderer and cache while the game's render worker is idle.
-scene::ObjectPreview studio_preview;                        // The preview's renderer and target.
-std::weak_ptr<const scene::MaterialAssets> preview_assets;  // The assets the mesh was built from.
-std::optional<std::size_t> preview_selection;  // The slot the mesh was built for; none to rebuild.
-bool preview_sphere = false;                   // True when the user switched to the UV sphere.
-bool uploaded_sphere = false;                  // True when the uploaded mesh is the UV sphere.
-std::vector<bool> preview_visibility;          // The object's primitives the mesh was built with.
+scene::ObjectPreview g_studio_preview;                        // The preview's renderer and target.
+std::weak_ptr<const scene::MaterialAssets> g_preview_assets;  // The assets the mesh was built from.
+std::optional<std::size_t>
+    g_preview_selection;                 // The slot the mesh was built for; none to rebuild.
+bool g_preview_sphere = false;           // True when the user switched to the UV sphere.
+bool g_uploaded_sphere = false;          // True when the uploaded mesh is the UV sphere.
+std::vector<bool> g_preview_visibility;  // The object's primitives the mesh was built with.
+
+// NOLINTEND(cppcoreguidelines-avoid-non-const-global-variables)
 
 // Refreshes optical controls while retaining preview textures and geometry.
 bool update_preview_materials(const scene::MaterialBindings& bindings, std::uint32_t model) {
-    const auto& parts = studio_preview.mesh().parts;
+    const auto& parts = g_studio_preview.mesh().parts;
 
     // Each mesh part takes the optics of the slot bound to its source material.
     for (std::size_t index = 0; index < parts.size(); ++index) {
@@ -67,7 +72,7 @@ bool update_preview_materials(const scene::MaterialBindings& bindings, std::uint
         }
 
         // A part the preview cannot update means the mesh must be built again.
-        if (!studio_preview.update_material(index, binding.surface(), preview)) {
+        if (!g_studio_preview.update_material(index, binding.surface(), preview)) {
             return false;
         }
     }
@@ -101,10 +106,10 @@ Result<void> prepare_preview(
     }
 
     // The mesh is built again when the assets, slot, coverage or shape changed, or updates failed.
-    if (preview_assets.lock() != bindings.assets || preview_selection != selection
-        || preview_visibility != visibility || uploaded_sphere != sphere
+    if (g_preview_assets.lock() != bindings.assets || g_preview_selection != selection
+        || g_preview_visibility != visibility || g_uploaded_sphere != sphere
         || !update_preview_materials(bindings, source.model)) {
-        preview_selection.reset();
+        g_preview_selection.reset();
         scene::Instance instance;
 
         instance.model = source.model;
@@ -120,11 +125,11 @@ Result<void> prepare_preview(
 
         // A mesh that cannot be built leaves no preview, so the old one is released too.
         if (!mesh) {
-            studio_preview.release();
+            g_studio_preview.release();
             return unexpected(mesh.error());
         }
 
-        const auto loaded = studio_preview.select(std::move(*mesh));
+        const auto loaded = g_studio_preview.select(std::move(*mesh));
 
         // The preview could not take the mesh; the error is shown in its place.
         if (!loaded) {
@@ -132,18 +137,30 @@ Result<void> prepare_preview(
         }
 
         update_preview_materials(bindings, source.model);
-        preview_assets = bindings.assets;
-        preview_visibility = std::move(visibility);
-        preview_selection = selection;
-        uploaded_sphere = sphere;
+        g_preview_assets = bindings.assets;
+        g_preview_visibility = std::move(visibility);
+        g_preview_selection = selection;
+        g_uploaded_sphere = sphere;
     }
 
     return {};
 }
+
+// Fills the preview square from `top` to `high` and puts `error` in its tooltip.
+void show_preview_error(ImVec2 top, ImVec2 high, const Error& error) {
+    ImGui::GetWindowDrawList()->AddRectFilled(top, high, ui().ink_deep);
+
+    // The error is read by hovering the square.
+    if (ImGui::IsItemHovered()) {
+        ImGui::SetTooltip("%s", error.message.c_str());
+    }
+}
+
 }  // namespace
 
 // Draws the selected surface as an object or sphere using the current immutable bindings.
 void material_preview(const scene::MaterialBindings& bindings, const Shown& shown) {
+    // NOLINTNEXTLINE(bugprone-unchecked-optional-access): object_information passes a selection
     const auto selection = *s.material_selection;
     const auto& source = bindings.assets->sources[selection];
     const bool has_mesh = source.identity.layer == "moby";
@@ -154,7 +171,7 @@ void material_preview(const scene::MaterialBindings& bindings, const Shown& show
     // A right-click switches a moby between its object and the sphere; others show only the sphere.
     if (ImGui::InvisibleButton("Material preview", {size, size}, ImGuiButtonFlags_MouseButtonRight)
         && has_mesh) {
-        preview_sphere = !preview_sphere;
+        g_preview_sphere = !g_preview_sphere;
     }
 
     // The tooltip tells how to switch shapes, where there is a choice.
@@ -162,7 +179,7 @@ void material_preview(const scene::MaterialBindings& bindings, const Shown& show
         ImGui::SetTooltip("Right-click to switch between the object and UV sphere.");
     }
 
-    const bool sphere = !has_mesh || preview_sphere;
+    const bool sphere = !has_mesh || g_preview_sphere;
     const auto high = ImVec2(top.x + size, top.y + size);
     const auto* level = shown.picker_level;
 
@@ -171,20 +188,11 @@ void material_preview(const scene::MaterialBindings& bindings, const Shown& show
         return;
     }
 
-    // Fills the preview square and puts the error in its tooltip.
-    const auto show_error = [&](const Error& error) {
-        ImGui::GetWindowDrawList()->AddRectFilled(top, high, ui().ink_deep);
-
-        // The error is read by hovering the square.
-        if (ImGui::IsItemHovered()) {
-            ImGui::SetTooltip("%s", error.message.c_str());
-        }
-    };
     const auto prepared = prepare_preview(bindings, *level, selection, sphere);
 
     // A preview that could not be built shows its error.
     if (!prepared) {
-        show_error(prepared.error());
+        show_preview_error(top, high, prepared.error());
         return;
     }
 
@@ -192,7 +200,7 @@ void material_preview(const scene::MaterialBindings& bindings, const Shown& show
 
     // The camera stands a little further from the sphere than from an object, in preview units.
     orbit.distance = sphere ? 2.5f : 2.25f;
-    const auto result = studio_preview.draw(
+    const auto result = g_studio_preview.draw(
         int(size * ImGui::GetIO().DisplayFramebufferScale.x),
         int(size * ImGui::GetIO().DisplayFramebufferScale.y),
         orbit
@@ -203,19 +211,19 @@ void material_preview(const scene::MaterialBindings& bindings, const Shown& show
 
     // A failed draw shows its error instead of the image.
     if (!result) {
-        show_error(result.error());
+        show_preview_error(top, high, result.error());
         return;
     }
 
     // The texture is upside down for ImGui, so v runs from 1 to 0.
     ImGui::GetWindowDrawList()
-        ->AddImage(ImTextureID(studio_preview.texture()), top, high, {0, 1}, {1, 0});
+        ->AddImage(ImTextureID(g_studio_preview.texture()), top, high, {0, 1}, {1, 0});
 }
 
 void release_material_preview() {
-    studio_preview.release();
-    preview_assets.reset();
-    preview_selection.reset();
+    g_studio_preview.release();
+    g_preview_assets.reset();
+    g_preview_selection.reset();
 }
 
 }  // namespace openrac::frontend::debug_overlay

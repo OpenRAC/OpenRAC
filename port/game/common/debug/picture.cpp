@@ -40,7 +40,8 @@ struct Projector {
             return false;
         }
 
-        const float nx = cx / cw, ny = cy / cw;
+        const float nx = cx / cw;
+        const float ny = cy / cw;
 
         // Clip space runs from -1 to 1 on each axis; past that the point is off the picture.
         if (nx < -1.0f || nx > 1.0f || ny < -1.0f || ny > 1.0f) {
@@ -53,6 +54,73 @@ struct Projector {
         return true;
     }
 };
+
+// Shows the card for the pause or the slowed speed the keys have set, or takes it away. `keys`
+// says whether the keys are the way to change them (no drawer).
+void speed_notification(bool keys) {
+    // Photo mode holds the game on purpose and has its own bar: no card about it.
+    // NOLINTNEXTLINE(bugprone-branch-clone): photo mode and full speed both mean no card
+    if (s.photo.on) {
+        dismiss("status.speed");
+    } else if (s.paused) {
+        // A paused game keeps its card until it runs again.
+        notify({
+            .id = "status.speed",
+            .title = "Paused",
+            // With no keys, the drawer's rows say how to resume, so the card has no text.
+            .text = keys ? std::format(
+                               "{} resumes, {} runs one tick",
+                               shortcuts::label(shortcuts::Id::Pause),
+                               shortcuts::label(shortcuts::Id::StepTick)
+                           )
+                         : "",
+            .tone = Tone::Warning,
+            .seconds = 0.0,
+        });
+    } else if (s.stretch != 1.0) {
+        // A game slowed by the keys runs at 1 over the stretch.
+        notify({
+            .id = "status.speed",
+            .title = std::format("Speed 1/{}", static_cast<int>(s.stretch)),
+            // With no keys, the drawer's rows change the speed, so the card has no text.
+            .text = keys ? std::format(
+                               "{} faster, {} slower",
+                               shortcuts::label(shortcuts::Id::Faster),
+                               shortcuts::label(shortcuts::Id::Slower)
+                           )
+                         : "",
+            .tone = Tone::Warning,
+            .seconds = 0.0,
+        });
+    } else {
+        // Running at full speed: no card.
+        dismiss("status.speed");
+    }
+}
+
+// Shows, changes or takes away the mods' cards (openrac_api.play_card) that changed.
+void mod_cards() {
+    // The mods' cards (openrac_api.play_card) that changed.
+    for (mods::ModCard& c : mods::take_mod_cards()) {
+        // A card with no title is the mod taking its card away.
+        if (c.title.empty()) {
+            dismiss(c.id);
+            continue;
+        }
+
+        // The tones in the order of the card's icon number; a number past the end is the last.
+        static constexpr Tone kTones[] =
+            {Tone::Info, Tone::Done, Tone::Warning, Tone::Error, Tone::Bolt};
+        notify({
+            .id = std::move(c.id),
+            .title = std::move(c.title),
+            .text = std::move(c.text),
+            .tone = kTones[std::min<std::size_t>(c.icon, std::size(kTones) - 1)],
+            .seconds = c.seconds,
+            .progress = c.progress,
+        });
+    }
+}
 
 }  // namespace
 
@@ -119,43 +187,7 @@ void status_notifications() {
     // With the drawer, without the keys: its rows change them.
     const bool keys = !drawer_possible();
 
-    // Photo mode holds the game on purpose and has its own bar: no card about it.
-    if (s.photo.on) {
-        dismiss("status.speed");
-    } else if (s.paused) {
-        // A paused game keeps its card until it runs again.
-        notify({
-            .id = "status.speed",
-            .title = "Paused",
-            // With no keys, the drawer's rows say how to resume, so the card has no text.
-            .text = keys ? std::format(
-                               "{} resumes, {} runs one tick",
-                               shortcuts::label(shortcuts::Id::Pause),
-                               shortcuts::label(shortcuts::Id::StepTick)
-                           )
-                         : "",
-            .tone = Tone::Warning,
-            .seconds = 0.0,
-        });
-    } else if (s.stretch != 1.0) {
-        // A game slowed by the keys runs at 1 over the stretch.
-        notify({
-            .id = "status.speed",
-            .title = std::format("Speed 1/{}", static_cast<int>(s.stretch)),
-            // With no keys, the drawer's rows change the speed, so the card has no text.
-            .text = keys ? std::format(
-                               "{} faster, {} slower",
-                               shortcuts::label(shortcuts::Id::Faster),
-                               shortcuts::label(shortcuts::Id::Slower)
-                           )
-                         : "",
-            .tone = Tone::Warning,
-            .seconds = 0.0,
-        });
-    } else {
-        // Running at full speed: no card.
-        dismiss("status.speed");
-    }
+    speed_notification(keys);
 
     // A recording or a capture in progress keeps its card while it runs.
     if (const std::string capture = capture_badge(); !capture.empty()) {
@@ -171,26 +203,7 @@ void status_notifications() {
         dismiss("status.mod");
     }
 
-    // The mods' cards (openrac_api.play_card) that changed.
-    for (mods::ModCard& c : mods::take_mod_cards()) {
-        // A card with no title is the mod taking its card away.
-        if (c.title.empty()) {
-            dismiss(c.id);
-            continue;
-        }
-
-        // The tones in the order of the card's icon number; a number past the end is the last.
-        static constexpr Tone kTones[] =
-            {Tone::Info, Tone::Done, Tone::Warning, Tone::Error, Tone::Bolt};
-        notify({
-            .id = std::move(c.id),
-            .title = std::move(c.title),
-            .text = std::move(c.text),
-            .tone = kTones[std::min<std::size_t>(c.icon, std::size(kTones) - 1)],
-            .seconds = c.seconds,
-            .progress = c.progress,
-        });
-    }
+    mod_cards();
 }
 
 }  // namespace openrac::frontend::debug_overlay

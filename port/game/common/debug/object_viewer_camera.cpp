@@ -10,6 +10,59 @@
 
 namespace openrac::frontend::debug_overlay {
 namespace {
+// Looks around by the drag and moves the eye with the fly keys (WASD, Q and E); the wheel scales
+// the fly speed.
+void fly_camera() {
+    auto& p = s.object_viewer;
+    const auto& io = ImGui::GetIO();
+
+    p.orbit.navigate(io.MouseDelta.x, io.MouseDelta.y, true);
+    renderer::Vec3 move{
+        float(ImGui::IsKeyDown(ImGuiKey_D)) - float(ImGui::IsKeyDown(ImGuiKey_A)),
+        float(ImGui::IsKeyDown(ImGuiKey_E)) - float(ImGui::IsKeyDown(ImGuiKey_Q)),
+        float(ImGui::IsKeyDown(ImGuiKey_S)) - float(ImGui::IsKeyDown(ImGuiKey_W))
+    };
+    // Shift flies four times as fast.
+    const float factor = p.orbit.fly_speed * io.DeltaTime * (io.KeyShift ? 4.f : 1.f);
+
+    move = renderer::normalize(move);
+
+    // The unit direction is scaled to this frame's share of the fly speed.
+    for (float& c : move) {
+        c *= factor;
+    }
+
+    p.orbit.travel(move);
+    // Each wheel notch scales the fly speed by e to the 0.2, kept between 0.05 and 100.
+    p.orbit.fly_speed = std::clamp(p.orbit.fly_speed * std::exp(io.MouseWheel * .2f), .05f, 100.f);
+}
+
+#ifdef OPENRAC_LIGHT_AUTHORING
+// Picks the light handles' mode with W, E and R. `right` says whether the right button is down.
+void pick_gizmo_mode(bool right) {
+    auto& p = s.object_viewer;
+    const auto& io = ImGui::GetIO();
+
+    // W, E and R pick the light handles' mode, as in Unity, unless flying or typing.
+    if (!right && !io.WantTextInput && p.lighting) {
+        // W: move.
+        if (ImGui::IsKeyPressed(ImGuiKey_W)) {
+            p.gizmo_mode = 0;
+        }
+
+        // E: rotate.
+        if (ImGui::IsKeyPressed(ImGuiKey_E)) {
+            p.gizmo_mode = 1;
+        }
+
+        // R: range.
+        if (ImGui::IsKeyPressed(ImGuiKey_R)) {
+            p.gizmo_mode = 2;
+        }
+    }
+}
+#endif
+
 // Alt+left orbits, middle pans, Alt+right dollies; right-drag enables free look and fly keys.
 void camera_controls() {
     auto& p = s.object_viewer;
@@ -20,8 +73,8 @@ void camera_controls() {
         return;
     }
 
-    const bool right = ImGui::IsMouseDown(ImGuiMouseButton_Right),
-               middle = ImGui::IsMouseDown(ImGuiMouseButton_Middle);
+    const bool right = ImGui::IsMouseDown(ImGuiMouseButton_Right);
+    const bool middle = ImGui::IsMouseDown(ImGuiMouseButton_Middle);
 
     // Alt with the left button orbits around the object.
     if (io.KeyAlt && ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
@@ -31,26 +84,7 @@ void camera_controls() {
         p.orbit.move(0, 0, (io.MouseDelta.x - io.MouseDelta.y) * .1f);
     } else if (right) {
         // The right button alone looks around, and the fly keys move the eye.
-        p.orbit.navigate(io.MouseDelta.x, io.MouseDelta.y, true);
-        renderer::Vec3 move{
-            float(ImGui::IsKeyDown(ImGuiKey_D)) - float(ImGui::IsKeyDown(ImGuiKey_A)),
-            float(ImGui::IsKeyDown(ImGuiKey_E)) - float(ImGui::IsKeyDown(ImGuiKey_Q)),
-            float(ImGui::IsKeyDown(ImGuiKey_S)) - float(ImGui::IsKeyDown(ImGuiKey_W))
-        };
-        // Shift flies four times as fast.
-        const float factor = p.orbit.fly_speed * io.DeltaTime * (io.KeyShift ? 4.f : 1.f);
-
-        move = renderer::normalize(move);
-
-        // The unit direction is scaled to this frame's share of the fly speed.
-        for (float& c : move) {
-            c *= factor;
-        }
-
-        p.orbit.travel(move);
-        // Each wheel notch scales the fly speed by e to the 0.2, kept between 0.05 and 100.
-        p.orbit.fly_speed =
-            std::clamp(p.orbit.fly_speed * std::exp(io.MouseWheel * .2f), .05f, 100.f);
+        fly_camera();
     } else if (middle) {
         // The middle button pans by the drag; 64 pixels is the least height the pan is scaled by.
         const float scale = p.orbit.distance / std::max(p.image_size.y, 64.f);
@@ -69,23 +103,7 @@ void camera_controls() {
     }
 
 #ifdef OPENRAC_LIGHT_AUTHORING
-    // W, E and R pick the light handles' mode, as in Unity, unless flying or typing.
-    if (!right && !io.WantTextInput && p.lighting) {
-        // W: move.
-        if (ImGui::IsKeyPressed(ImGuiKey_W)) {
-            p.gizmo_mode = 0;
-        }
-
-        // E: rotate.
-        if (ImGui::IsKeyPressed(ImGuiKey_E)) {
-            p.gizmo_mode = 1;
-        }
-
-        // R: range.
-        if (ImGui::IsKeyPressed(ImGuiKey_R)) {
-            p.gizmo_mode = 2;
-        }
-    }
+    pick_gizmo_mode(right);
 #endif
 }
 }  // namespace
@@ -105,9 +123,10 @@ void object_viewer_picture(const Shown& shown) {
             | ImGuiButtonFlags_MouseButtonMiddle
     );
     const float aspect = p.image_size.x / p.image_size.y;
-    bool manipulated = false;
 #ifdef OPENRAC_LIGHT_AUTHORING
-    manipulated = object_light_gizmos(p.orbit.camera(aspect), true);
+    const bool manipulated = object_light_gizmos(p.orbit.camera(aspect), true);
+#else
+    const bool manipulated = false;
 #endif
 
     // The camera moves only when the light handles did not take the pointer.

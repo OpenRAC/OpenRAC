@@ -429,6 +429,36 @@ bool publish(std::string_view contents, std::string& message) {
     return true;
 }
 
+// Writes the task `item` with its camera replaced by `position` and `forward`. The task's other
+// keys come first; the camera's own keys other than the pose (`saved`) are kept.
+void write_camera_task(
+    std::ostream& out,
+    const json::Value& item,
+    const json::Value& saved,
+    renderer::Vec3 position,
+    renderer::Vec3 forward
+) {
+    out << '{';
+    write_members(out, item, 3, "camera");
+    out << ",\n      \"camera\": {";
+
+    // Keys of the camera other than the position and forward are kept.
+    if (write_members(out, saved, 4, "position", "forward")) {
+        out << ',';
+    }
+
+    out << std::format(
+        "\n        \"position\": [{}, {}, {}],\n        \"forward\": [{}, {}, {}]",
+        position[0],
+        position[1],
+        position[2],
+        forward[0],
+        forward[1],
+        forward[2]
+    );
+    out << "\n      }\n    }";
+}
+
 }  // namespace
 
 bool save_review(ReviewTask& task, std::string_view verdict, std::string& message) {
@@ -530,25 +560,7 @@ bool save_review_camera(
             continue;
         }
 
-        out << '{';
-        write_members(out, item, 3, "camera");
-        out << ",\n      \"camera\": {";
-
-        // Keys of the camera other than the position and forward are kept.
-        if (write_members(out, saved, 4, "position", "forward")) {
-            out << ',';
-        }
-
-        out << std::format(
-            "\n        \"position\": [{}, {}, {}],\n        \"forward\": [{}, {}, {}]",
-            position[0],
-            position[1],
-            position[2],
-            forward[0],
-            forward[1],
-            forward[2]
-        );
-        out << "\n      }\n    }";
+        write_camera_task(out, item, saved, position, forward);
     }
 
     out << "\n  ]\n}\n";

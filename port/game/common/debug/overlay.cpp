@@ -16,11 +16,13 @@
 #include "openrac/guest.h"
 
 // The editor's moby class names (cmake/Games.cmake, from extractor/moby_classes.tsv).
+// NOLINTNEXTLINE(readability-identifier-naming): a CMake-generated symbol, a frozen name (Games.cmake)
 extern const char* const openrac_moby_class_names;
 
 namespace openrac::frontend::debug_overlay {
 
 // The overlay's one state (overlay.h); only the window's thread touches it.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): the overlay's free functions carry no state pointer; renamed when the overlay's state becomes an object (11.4)
 State s;
 
 float dp(float v) {
@@ -116,8 +118,10 @@ const host::LiveMoby* selected_moby() {
 
 float distance(const host::LiveMoby& a, const host::LiveMoby& b) {
     // A moby's position is its matrix's translation, elements 12 to 14 (assumed).
-    const float dx = a.matrix[12] - b.matrix[12], dy = a.matrix[13] - b.matrix[13],
-                dz = a.matrix[14] - b.matrix[14];
+    const float dx = a.matrix[12] - b.matrix[12];
+    const float dy = a.matrix[13] - b.matrix[13];
+    const float dz = a.matrix[14] - b.matrix[14];
+
     return std::sqrt(dx * dx + dy * dy + dz * dz);
 }
 

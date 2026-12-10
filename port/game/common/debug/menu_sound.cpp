@@ -15,6 +15,9 @@ namespace openrac::frontend::debug_overlay {
 
 namespace {
 
+// NOLINTBEGIN(cppcoreguidelines-avoid-non-const-global-variables): menu_sound's free functions
+// carry no state pointer; only the window thread touches these (11.4)
+
 // One sound a frame: a row pressed says so, and the page it opens or the menu it shuts plays no
 // second one over it.
 bool g_played = false;
@@ -29,6 +32,8 @@ struct Seen {
 
 // The menu as the last frame left it, compared with this frame's by menu_sounds_frame.
 Seen g_seen{};
+
+// NOLINTEND(cppcoreguidelines-avoid-non-const-global-variables)
 
 }  // namespace
 

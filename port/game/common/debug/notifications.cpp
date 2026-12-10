@@ -32,10 +32,13 @@ struct Slot {
     float alpha = 0.0f;   // how much it showed then; 0 hidden
 };
 
+// NOLINTBEGIN(cppcoreguidelines-avoid-non-const-global-variables): the overlay's free functions
+// carry no state pointer; only the window thread touches these (11.4).
 // The cards up or leaving, oldest first. Only the window thread, which draws the overlay, touches
 // them.
-std::vector<Slot> slots;
-float stack_shown = 1.0f;  // 0 while the menu hides the slots
+std::vector<Slot> g_slots;
+float g_stack_shown = 1.0f;  // 0 while the menu hides the slots
+// NOLINTEND(cppcoreguidelines-avoid-non-const-global-variables)
 
 constexpr std::size_t kMost = 4;  // slots at once; a new one pushes out the oldest timed one
 constexpr float kIn = 0.45f;      // seconds to slide in
@@ -60,6 +63,16 @@ ImU32 tone_colour(Tone tone) {
     }
 
     return ui().amber;
+}
+
+// Draws the Error icon's cross around `c`, its arms `k` long, in `ink`, `w` thick.
+void draw_cross(ImDrawList* list, ImVec2 c, float k, ImU32 ink, float w) {
+    list->AddLine(
+        ImVec2(c.x - k * 0.75f, c.y - k * 0.75f), ImVec2(c.x + k * 0.75f, c.y + k * 0.75f), ink, w
+    );
+    list->AddLine(
+        ImVec2(c.x + k * 0.75f, c.y - k * 0.75f), ImVec2(c.x - k * 0.75f, c.y + k * 0.75f), ink, w
+    );
 }
 
 // The icon inside the circle at the card's left: centre `c`, circle radius `r`.
@@ -95,18 +108,7 @@ void mark(ImDrawList* list, ImVec2 c, float r, Tone tone, ImU32 ink) {
             break;
         // A cross.
         case Tone::Error:
-            list->AddLine(
-                ImVec2(c.x - k * 0.75f, c.y - k * 0.75f),
-                ImVec2(c.x + k * 0.75f, c.y + k * 0.75f),
-                ink,
-                w
-            );
-            list->AddLine(
-                ImVec2(c.x + k * 0.75f, c.y - k * 0.75f),
-                ImVec2(c.x - k * 0.75f, c.y + k * 0.75f),
-                ink,
-                w
-            );
+            draw_cross(list, c, k, ink, w);
             break;
         // A dot.
         case Tone::Live: {
@@ -167,6 +169,35 @@ std::size_t next_char(std::string_view text, std::size_t at) {
     return at;
 }
 
+// Shortens `last` one character at a time until it and "..." fit in `width`, then adds "...".
+void end_with_dots(ImFont* font, std::string& last, float width) {
+    // One character off the end at a time until the line and "..." fit.
+    while (!last.empty() && text_width(font, last + "...") > width) {
+        std::size_t back = last.size() - 1;
+
+        // Back over UTF-8 continuation bytes to the start of the last character.
+        while (back > 0 && (static_cast<unsigned char>(last[back]) & 0xC0) == 0x80) {
+            --back;
+        }
+
+        last.resize(back);
+    }
+
+    last += "...";
+}
+
+// Returns `lines` joined with newlines.
+std::string join_lines(const std::vector<std::string>& lines) {
+    std::string out;
+
+    // The lines joined with newlines.
+    for (std::size_t k = 0; k < lines.size(); ++k) {
+        out += (k > 0 ? "\n" : "") + lines[k];
+    }
+
+    return out;
+}
+
 // `text` in lines no wider than `width`, broken at spaces where it can (a long file name or path
 // anywhere), and at most `most` of them: the last one kept ends in "..." when more was left.
 std::string fit_lines(ImFont* font, std::string_view text, float width, int most) {
@@ -221,31 +252,10 @@ std::string fit_lines(ImFont* font, std::string_view text, float width, int most
 
     // A cut text's last line ends in "...", shortened until it fits.
     if (cut && !lines.empty()) {
-        std::string& last = lines.back();
-
-        // One character off the end at a time until the line and "..." fit.
-        while (!last.empty() && text_width(font, last + "...") > width) {
-            std::size_t back = last.size() - 1;
-
-            // Back over UTF-8 continuation bytes to the start of the last character.
-            while (back > 0 && (static_cast<unsigned char>(last[back]) & 0xC0) == 0x80) {
-                --back;
-            }
-
-            last.resize(back);
-        }
-
-        last += "...";
+        end_with_dots(font, lines.back(), width);
     }
 
-    std::string out;
-
-    // The lines joined with newlines.
-    for (std::size_t k = 0; k < lines.size(); ++k) {
-        out += (k > 0 ? "\n" : "") + lines[k];
-    }
-
-    return out;
+    return join_lines(lines);
 }
 
 // Lays out `n`'s lines in at most `most` pixels across, the room right of the icon.
@@ -298,10 +308,82 @@ Layout measure(const Notification& n, float most) {
     return l;
 }
 
-// Draws one card at `a`, `width` across, with its icon, lines and time left, faded by `alpha`.
-void draw_card(
-    ImDrawList* list, const Slot& card, ImVec2 a, float width, const Layout& l, float alpha
-) {
+// Where a card is drawn: its top left, its width and how much it shows (0 hidden).
+struct CardPlace {
+    ImVec2 a;     // the top left corner
+    float width;  // across, in pixels
+    float alpha;  // 0 to 1
+};
+
+// A drawn card's box: its corners, the rounding of its corners and how much it shows.
+struct CardFrame {
+    ImVec2 a;     // the top left corner
+    ImVec2 b;     // the bottom right corner
+    float round;  // the corners' radius
+    float alpha;  // 0 to 1
+};
+
+// Draws `n`'s key caps from `at` (the left end, at the caps' middle height), with an "or" between
+// each two, faded by `alpha`. Returns the x after the last cap.
+float draw_keys(ImDrawList* list, const Notification& n, ImVec2 at, float alpha) {
+    float cx = at.x;
+    const float middle = at.y;
+
+    // Each key's caps, after an "or" from the second on.
+    for (std::size_t i = 0; i < n.keys.size(); ++i) {
+        // An "or" between this way and the one before.
+        if (i > 0) {
+            ImFont* small = menu_fonts.small;
+            const float ow = small->CalcTextSizeA(small->FontSize, FLT_MAX, 0.0f, "or").x;
+
+            list->AddText(
+                small,
+                small->FontSize,
+                ImVec2(cx + (dp(kOrWidth) - ow) * 0.5f, beside_caps(small, middle)),
+                ui_colors::fade(ui().dim, alpha),
+                "or"
+            );
+            cx += dp(kOrWidth);
+        }
+
+        cx += key_caps(list, cx, middle, n.keys[i], alpha);
+    }
+
+    return cx;
+}
+
+// Draws the time `card` has left as a line along the bottom of `frame` that shrinks, in `tone`:
+// the caller's progress when it gives one, else the card's own time.
+void draw_time_left(ImDrawList* list, const Slot& card, const CardFrame& frame, ImU32 tone) {
+    const Notification& n = card.n;
+    const ImVec2 a = frame.a;
+    const ImVec2 b = frame.b;
+    const float round = frame.round;
+    const float alpha = frame.alpha;
+
+    const float t = n.progress >= 0.0f
+                        ? std::min(n.progress, 1.0f)
+                        : static_cast<float>(std::clamp(card.left / n.seconds, 0.0, 1.0));
+    const float x0 = a.x + round + dp(4.0f);
+    const float x1 = b.x - round - dp(4.0f);
+    const float line_y = b.y - dp(4.0f);
+
+    list->AddLine(
+        ImVec2(x0, line_y), ImVec2(x1, line_y), ui_colors::fade(ui().line, alpha), dp(1.5f)
+    );
+    list->AddLine(
+        ImVec2(x0, line_y),
+        ImVec2(x0 + (x1 - x0) * t, line_y),
+        ui_colors::fade(tone, 0.7f * alpha),
+        dp(1.5f)
+    );
+}
+
+// Draws one card at `place`, with its icon, lines and time left, laid out as `l`.
+void draw_card(ImDrawList* list, const Slot& card, const Layout& l, const CardPlace& place) {
+    const ImVec2 a = place.a;
+    const float width = place.width;
+    const float alpha = place.alpha;
     const Notification& n = card.n;
     const float pad = dp(14.0f);
     const float circle = dp(34.0f);
@@ -328,28 +410,8 @@ void draw_card(
         title, title->FontSize, ImVec2(x, y), ui_colors::fade(ui().text, alpha), l.title.c_str()
     );
     y += l.title_h + dp(4.0f);
-    float cx = x;
     const float middle = y + key_cap_height() * 0.5f;
-
-    // Each key's caps, after an "or" from the second on.
-    for (std::size_t i = 0; i < n.keys.size(); ++i) {
-        // An "or" between this way and the one before.
-        if (i > 0) {
-            ImFont* small = menu_fonts.small;
-            const float ow = small->CalcTextSizeA(small->FontSize, FLT_MAX, 0.0f, "or").x;
-
-            list->AddText(
-                small,
-                small->FontSize,
-                ImVec2(cx + (dp(kOrWidth) - ow) * 0.5f, beside_caps(small, middle)),
-                ui_colors::fade(ui().dim, alpha),
-                "or"
-            );
-            cx += dp(kOrWidth);
-        }
-
-        cx += key_caps(list, cx, middle, n.keys[i], alpha);
-    }
+    const float cx = draw_keys(list, n, ImVec2(x, middle), alpha);
 
     // The text, beside the caps or on its own line.
     if (!n.text.empty()) {
@@ -376,22 +438,7 @@ void draw_card(
 
     // Time left, as a line along the bottom that shrinks: the caller's, else the card's own.
     if (n.progress >= 0.0f || n.seconds > 0.0) {
-        const float t = n.progress >= 0.0f
-                            ? std::min(n.progress, 1.0f)
-                            : static_cast<float>(std::clamp(card.left / n.seconds, 0.0, 1.0));
-        const float x0 = a.x + round + dp(4.0f);
-        const float x1 = b.x - round - dp(4.0f);
-        const float line_y = b.y - dp(4.0f);
-
-        list->AddLine(
-            ImVec2(x0, line_y), ImVec2(x1, line_y), ui_colors::fade(ui().line, alpha), dp(1.5f)
-        );
-        list->AddLine(
-            ImVec2(x0, line_y),
-            ImVec2(x0 + (x1 - x0) * t, line_y),
-            ui_colors::fade(tone, 0.7f * alpha),
-            dp(1.5f)
-        );
+        draw_time_left(list, card, CardFrame{a, b, round, alpha}, tone);
     }
 }
 
@@ -403,7 +450,7 @@ Slot* find(std::string_view id) {
     }
 
     // The first card with the id.
-    for (Slot& card : slots) {
+    for (Slot& card : g_slots) {
         // This card has the id.
         if (card.n.id == id) {
             return &card;
@@ -411,6 +458,42 @@ Slot* find(std::string_view id) {
     }
 
     return nullptr;
+}
+
+// Runs each card's timer, then its slide in or out, `dt` seconds on; a card that has slid out is
+// gone. `hidden` pauses the timers and the slides in.
+void step_cards(float dt, bool hidden) {
+    // Each card's timer, then its slide in or out.
+    for (Slot& card : g_slots) {
+        // A timed card counts down only while the cards are shown, and leaves when its time is up.
+        if (!hidden && !card.going && card.n.seconds > 0.0) {
+            card.left -= dt;
+            card.going = card.left <= 0.0;
+        }
+
+        // A leaving card slides out; a staying one slides in while the cards are shown.
+        if (card.going) {
+            card.out = std::min(card.out + dt / kOut, 1.0f);
+        } else if (!hidden) {
+            card.in = std::min(card.in + dt / kIn, 1.0f);
+        }
+    }
+
+    std::erase_if(g_slots, [](const Slot& card) { return card.going && card.out >= 1.0f; });
+}
+
+// Returns the y of the first card's top in `viewport`: below a phone's notch.
+float cards_top(const ImGuiViewport* viewport) {
+    // Below a phone's notch.
+    float top = viewport->Pos.y + dp(14.0f);
+    SDL_Rect safe{};
+
+    // A notch or rounded corner at the top pushes the cards down.
+    if (s.window != nullptr && SDL_GetWindowSafeArea(s.window, &safe)) {
+        top += static_cast<float>(safe.y);
+    }
+
+    return top;
 }
 
 }  // namespace
@@ -442,18 +525,18 @@ void notify(Notification n) {
 
     card.left = n.seconds;
     card.n = std::move(n);
-    slots.push_back(std::move(card));
+    g_slots.push_back(std::move(card));
     // Too many cards: the oldest timed one leaves first.
     std::size_t staying = 0;
 
     // The cards not already on their way out.
-    for (const Slot& c : slots) {
+    for (const Slot& c : g_slots) {
         // A leaving card no longer counts.
         staying += c.going ? 0 : 1;
     }
 
     // The oldest timed cards leave until at most kMost stay.
-    for (Slot& c : slots) {
+    for (Slot& c : g_slots) {
         // Few enough cards stay now.
         if (staying <= kMost) {
             break;
@@ -476,7 +559,7 @@ void dismiss(std::string_view id) {
 
 bool press_notification(ImVec2 at) {
     // The first card under the press takes it.
-    for (Slot& card : slots) {
+    for (Slot& card : g_slots) {
         // A card leaving, faded under half, or not under the press does not take it.
         if (card.going || card.alpha < 0.5f || at.x < card.a.x || at.x > card.b.x || at.y < card.a.y
             || at.y > card.b.y) {
@@ -515,7 +598,7 @@ void notify_menu_hint() {
 }
 
 bool notifications_pending() {
-    return !slots.empty();
+    return !g_slots.empty();
 }
 
 void draw_notifications() {
@@ -523,45 +606,22 @@ void draw_notifications() {
     // The menu and the touch pad editor hide the cards and pause their timers.
     const bool hidden = s.menu_open || s.menu_at > 0.0f || s.touch_editing;
 
-    stack_shown = slide(stack_shown, !hidden);
+    g_stack_shown = slide(g_stack_shown, !hidden);
 
-    // Each card's timer, then its slide in or out.
-    for (Slot& card : slots) {
-        // A timed card counts down only while the cards are shown, and leaves when its time is up.
-        if (!hidden && !card.going && card.n.seconds > 0.0) {
-            card.left -= dt;
-            card.going = card.left <= 0.0;
-        }
-
-        // A leaving card slides out; a staying one slides in while the cards are shown.
-        if (card.going) {
-            card.out = std::min(card.out + dt / kOut, 1.0f);
-        } else if (!hidden) {
-            card.in = std::min(card.in + dt / kIn, 1.0f);
-        }
-    }
-
-    std::erase_if(slots, [](const Slot& card) { return card.going && card.out >= 1.0f; });
+    step_cards(dt, hidden);
 
     // No card was drawn yet this frame: none takes a press until it is.
-    for (Slot& card : slots) {
+    for (Slot& card : g_slots) {
         card.alpha = 0.0f;
     }
 
     // Nothing to draw: no cards, or all hidden.
-    if (slots.empty() || stack_shown <= 0.0f) {
+    if (g_slots.empty() || g_stack_shown <= 0.0f) {
         return;
     }
 
     const ImGuiViewport* viewport = ImGui::GetMainViewport();
-    // Below a phone's notch.
-    float top = viewport->Pos.y + dp(14.0f);
-    SDL_Rect safe{};
-
-    // A notch or rounded corner at the top pushes the cards down.
-    if (s.window != nullptr && SDL_GetWindowSafeArea(s.window, &safe)) {
-        top += static_cast<float>(safe.y);
-    }
+    const float top = cards_top(viewport);
 
     const float most = std::min(viewport->Size.x - dp(32.0f), dp(560.0f));
     ImDrawList* list = ImGui::GetForegroundDrawList();
@@ -569,7 +629,7 @@ void draw_notifications() {
     float y = top;
 
     // Each card in order, top to bottom.
-    for (Slot& card : slots) {
+    for (Slot& card : g_slots) {
         const Layout l = measure(card.n, most - dp(14.0f) * 2.0f - dp(46.0f));
         const float h = std::max(dp(34.0f), l.height) + dp(14.0f) * 2.0f;
 
@@ -583,13 +643,13 @@ void draw_notifications() {
         // Slides down and grows a little on the way in; slides up on the way out.
         const float drop = -dp(28.0f) * (1.0f - come) - dp(18.0f) * go;
         const float scale = 0.94f + 0.06f * come;
-        const float alpha = come * (1.0f - go) * ease_out(stack_shown);
+        const float alpha = come * (1.0f - go) * ease_out(g_stack_shown);
         const float w = width * scale;
         const ImVec2 a(viewport->Pos.x + (viewport->Size.x - w) * 0.5f, card.y + drop);
 
         // A card faded out entirely is not drawn, though its place is kept.
         if (alpha > 0.0f) {
-            draw_card(list, card, a, w, l, alpha);
+            draw_card(list, card, l, CardPlace{a, w, alpha});
         }
 
         card.a = a;

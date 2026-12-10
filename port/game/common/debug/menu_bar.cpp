@@ -94,6 +94,7 @@ std::string menu_bar_button_label() {
     }
 
     // Most buttons go by SDL's name; a few by the name players know them by.
+    // NOLINTNEXTLINE(clang-diagnostic-switch-enum): the default stands for every button SDL names
     switch (const SDL_GamepadButton button = menu_bar_button()) {
         // Only "none" reaches here, since the chord was taken above.
         case SDL_GAMEPAD_BUTTON_INVALID:

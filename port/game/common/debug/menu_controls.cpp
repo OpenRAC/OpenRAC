@@ -342,6 +342,22 @@ bool sub_row(const std::string& label, ImU32 ink) {
 
 // ---- Panels ----
 
+// Returns what the capture of `w` asks for control `what`: a chord's first press, its second, or a
+// lone press.
+std::string capture_prompt(const ControlsMenu& w, const std::string& what) {
+    // A chord's first press, its second, or a lone press.
+    if (w.mode == ControlsMenu::Mode::ChordFirst) {
+        return std::format("{}: hold the combo's first button", what);
+    }
+
+    // The chord's second press, while the first is held.
+    if (w.mode == ControlsMenu::Mode::ChordSecond) {
+        return std::format("{}: keep {} held, press the second", what, input_label(w.chord_with));
+    }
+
+    return std::format("{}: press a button on the controller", what);
+}
+
 // Under the control being changed: the press awaited (with Cancel), or a clash to settle.
 void capture_rows(controls::Store& store, platform::Input& input) {
     ControlsMenu& w = s.controls;
@@ -354,15 +370,7 @@ void capture_rows(controls::Store& store, platform::Input& input) {
         const int left = std::max(
             0, static_cast<int>(kCaptureTimeout - (ImGui::GetTime() - w.capture_since) + 0.99)
         );
-        // A chord's first press, its second, or a lone press.
-        line(
-            w.mode == ControlsMenu::Mode::ChordFirst
-                ? std::format("{}: hold the combo's first button", what)
-            : w.mode == ControlsMenu::Mode::ChordSecond
-                ? std::format("{}: keep {} held, press the second", what, input_label(w.chord_with))
-                : std::format("{}: press a button on the controller", what),
-            ui().amber
-        );
+        line(capture_prompt(w, what), ui().amber);
         line(std::format("The controller is ignored until then. Stops in {} s.", left), ui().dim);
 
         // Cancel ends the capture with nothing written.
@@ -423,6 +431,111 @@ void status_panel(controls::Store& store) {
     line(said.empty() ? "Changes are saved and used at once." : said, ui().soft);
 }
 
+// What one control's row and its own rows are drawn from.
+struct ControlRow {
+    const char* key = nullptr;      // The control's key, from binding_keys().
+    int target = 0;                 // The control the key names.
+    std::span<const PadChord> pad;  // Its pad inputs; bindings_panel's loop owns them.
+    bool can = false;               // The tab's file can be written.
+};
+
+// Draws the pad inputs of control `row` right to left from `right` into `list`. `here` puts a dot
+// beside them when they are set in the file this tab changes.
+void draw_control_inputs(
+    ImDrawList* list, ImVec2 right, const controls::Store& store, const ControlRow& row, bool here
+) {
+    // Right to left: each input, a lone one another control has too marked in amber;
+    // a dot when it is set in the file changed here.
+    float x = right.x;
+
+    // No pad input: "nothing" in red.
+    if (row.pad.empty()) {
+        const ImVec2 size = ImGui::CalcTextSize("nothing");
+
+        list->AddText(ImVec2(x - size.x, right.y - size.y * 0.5f), ui().err, "nothing");
+        x -= size.x;
+    }
+
+    // From the last input back, each one's text left of the one before; " / " between.
+    for (std::size_t i = row.pad.size(); i-- > 0;) {
+        const bool shared = row.pad[i].with.kind == Binding::Kind::None
+                            && !also_bound(store, row.target, row.pad[i].input).empty();
+        const std::string text = chord_label(row.pad[i]) + (i + 1 < row.pad.size() ? "  /  " : "");
+        const ImVec2 size = ImGui::CalcTextSize(text.c_str());
+
+        list->AddText(
+            ImVec2(x - size.x, right.y - size.y * 0.5f),
+            shared ? ui().amber : ui().gold,
+            text.c_str()
+        );
+        x -= size.x;
+    }
+
+    // A 3 dp dot, 10 dp left of the inputs.
+    if (here) {
+        list->AddCircleFilled(ImVec2(x - dp(10.0f), right.y), dp(3.0f), ui().brand);
+    }
+}
+
+// Draws the own rows of open control `row`: Replace, the two Adds, a Remove for each input and the
+// Reset, each acting only on a file that can be written.
+void control_rows(controls::Store& store, platform::Input& input, const ControlRow& row) {
+    // A row that starts a capture in `mode`, while the file can be written.
+    const auto act = [&](const char* label, ControlsMenu::Mode mode) {
+        // A press starts the capture only on a file that can be written.
+        if (sub_row(label, ui().soft) && row.can) {
+            start_capture(input, row.target, mode);
+        }
+
+        note_hover(static_cast<int>(Id::ControllerBindings));
+    };
+    act("Replace", ControlsMenu::Mode::Replace);
+    act("Add a button", ControlsMenu::Mode::Add);
+    act("Add a 2-button combo", ControlsMenu::Mode::ChordFirst);
+
+    // A Remove row for each input.
+    for (std::size_t i = 0; i < row.pad.size(); ++i) {
+        ImGui::PushID(static_cast<int>(i));
+
+        // Removing it writes the rest.
+        if (sub_row("Remove " + chord_label(row.pad[i]), ui().soft) && row.can) {
+            std::vector<PadChord> rest(row.pad.begin(), row.pad.end());
+
+            rest.erase(rest.begin() + static_cast<std::ptrdiff_t>(i));
+            write_pad(store, row.target, rest);
+        }
+
+        note_hover(static_cast<int>(Id::ControllerBindings));
+        ImGui::PopID();
+    }
+
+    // Only a control the file names has a default to go back to.
+    if (store.file(scope()).get(key_for(row.key))) {
+        // Erasing the file's key brings back the layer below.
+        if (sub_row("Reset to default", ui().soft) && row.can) {
+            store.erase(scope(), key_for(row.key));
+        }
+
+        note_hover(static_cast<int>(Id::ControllerBindings));
+    }
+}
+
+// Returns the control that asks a question of `w`: a capture's first, else a clash's control, else
+// none (-1).
+int asking_target(const ControlsMenu& w) {
+    // A capture first, else a clash's control, else none (-1).
+    if (w.capture_target >= 0) {
+        return w.capture_target;
+    }
+
+    // A clash to settle asks under the control it came from.
+    if (w.clash_target >= 0) {
+        return w.clash_from;
+    }
+
+    return -1;
+}
+
 // Each of the pad's controls with what presses it; one picked opens its own rows.
 void bindings_panel(controls::Store& store, platform::Input& input) {
     ControlsMenu& w = s.controls;
@@ -436,39 +549,12 @@ void bindings_panel(controls::Store& store, platform::Input& input) {
         // The control's pad inputs come from the layer this tab changes.
         const bool here =
             store.origins(w.player).pad[static_cast<std::size_t>(target)] == scope_layer();
+        const ControlRow row{.key = *key, .target = target, .pad = pad, .can = can};
+
         ImGui::PushID(target);
         const bool pressed =
             menu_row(target_label(target).c_str(), ui().text, [&](ImDrawList* list, ImVec2 right) {
-                // Right to left: each input, a lone one another control has too marked in amber;
-                // a dot when it is set in the file changed here.
-                float x = right.x;
-
-                // No pad input: "nothing" in red.
-                if (pad.empty()) {
-                    const ImVec2 size = ImGui::CalcTextSize("nothing");
-                    list->AddText(ImVec2(x - size.x, right.y - size.y * 0.5f), ui().err, "nothing");
-                    x -= size.x;
-                }
-
-                // From the last input back, each one's text left of the one before; " / " between.
-                for (std::size_t i = pad.size(); i-- > 0;) {
-                    const bool shared = pad[i].with.kind == Binding::Kind::None
-                                        && !also_bound(store, target, pad[i].input).empty();
-                    const std::string text =
-                        chord_label(pad[i]) + (i + 1 < pad.size() ? "  /  " : "");
-                    const ImVec2 size = ImGui::CalcTextSize(text.c_str());
-                    list->AddText(
-                        ImVec2(x - size.x, right.y - size.y * 0.5f),
-                        shared ? ui().amber : ui().gold,
-                        text.c_str()
-                    );
-                    x -= size.x;
-                }
-
-                // A 3 dp dot, 10 dp left of the inputs.
-                if (here) {
-                    list->AddCircleFilled(ImVec2(x - dp(10.0f), right.y), dp(3.0f), ui().brand);
-                }
+                draw_control_inputs(list, right, store, row, here);
             });
         note_hover(static_cast<int>(Id::ControllerBindings));
 
@@ -479,78 +565,72 @@ void bindings_panel(controls::Store& store, platform::Input& input) {
         }
 
         // The press awaited for this control, or the clash it made, in place of its own rows.
-        // A capture first, else a clash's control, else none (-1).
-        const int asking = w.capture_target >= 0 ? w.capture_target
-                           : w.clash_target >= 0 ? w.clash_from
-                                                 : -1;
+        const int asking = asking_target(w);
 
         // This control asks: its question; else, when open, its own rows.
         if (asking == target) {
             capture_rows(store, input);
         } else if (w.open_target == target) {
-            // A row that starts a capture in `mode`, while the file can be written.
-            const auto act = [&](const char* label, ControlsMenu::Mode mode) {
-                // A press starts the capture only on a file that can be written.
-                if (sub_row(label, ui().soft) && can) {
-                    start_capture(input, target, mode);
-                }
-
-                note_hover(static_cast<int>(Id::ControllerBindings));
-            };
-            act("Replace", ControlsMenu::Mode::Replace);
-            act("Add a button", ControlsMenu::Mode::Add);
-            act("Add a 2-button combo", ControlsMenu::Mode::ChordFirst);
-
-            // A Remove row for each input.
-            for (std::size_t i = 0; i < pad.size(); ++i) {
-                ImGui::PushID(static_cast<int>(i));
-
-                // Removing it writes the rest.
-                if (sub_row("Remove " + chord_label(pad[i]), ui().soft) && can) {
-                    std::vector<PadChord> rest = pad;
-
-                    rest.erase(rest.begin() + static_cast<std::ptrdiff_t>(i));
-                    write_pad(store, target, rest);
-                }
-
-                note_hover(static_cast<int>(Id::ControllerBindings));
-                ImGui::PopID();
-            }
-
-            // Only a control the file names has a default to go back to.
-            if (store.file(scope()).get(key_for(*key))) {
-                // Erasing the file's key brings back the layer below.
-                if (sub_row("Reset to default", ui().soft) && can) {
-                    store.erase(scope(), key_for(*key));
-                }
-
-                note_hover(static_cast<int>(Id::ControllerBindings));
-            }
+            control_rows(store, input, row);
         }
 
         ImGui::PopID();
     }
 }
 
-// A whole number of the controller's settings, moved in steps of `step` within [low, high].
-void tuning_choice(
-    controls::Store& store,
-    const char* label,
-    const std::string& key,
-    int value,
-    int low,
-    int high,
-    int step,
-    Id id
-) {
-    const int by = menu_choice(label, std::format("{}%", value), value > low, value < high);
+// A whole number of the controller's settings, as its choice row shows and moves it.
+struct Tuning {
+    const char* label = nullptr;  // The row's name.
+    std::string key;              // The setting's key in the controls file.
+    int value = 0;                // Its value now.
+    int low = 0;                  // The lowest value.
+    int high = 0;                 // The highest value.
+    int step = 1;                 // How far one press moves it.
+    Id id = Id::LeftStick;        // The menu item whose help the row shows.
+};
 
-    note_hover(static_cast<int>(id));
+// A whole number of the controller's settings, moved in steps of `step` within [low, high].
+void tuning_choice(controls::Store& store, const Tuning& tuning) {
+    const int value = tuning.value;
+    const int low = tuning.low;
+    const int high = tuning.high;
+    const int by = menu_choice(tuning.label, std::format("{}%", value), value > low, value < high);
+
+    note_hover(static_cast<int>(tuning.id));
 
     // A step left or right, held within the ends, on a file that can be written.
     if (by != 0 && writable(store)) {
-        store.set(scope(), key, std::to_string(std::clamp(value + by * step, low, high)));
+        store.set(
+            scope(), tuning.key, std::to_string(std::clamp(value + by * tuning.step, low, high))
+        );
     }
+}
+
+// Draws the line between the row at `at`, `width` wide, and the row above it, in 16 dp from each
+// side, as the card's rows have; the card's first row has none. Counts the row in the card.
+void card_rule(ImDrawList* draw, ImVec2 at, float width) {
+    // A line between it and the row above, in 16 dp from each side, as the card's rows have.
+    if (s.card.rows++ > 0) {
+        draw->AddLine(
+            ImVec2(at.x + dp(16.0f), at.y), ImVec2(at.x + width - dp(16.0f), at.y), ui().line
+        );
+    }
+}
+
+// Returns the index in `devices` of the chosen player's controller (the first player's for every
+// player): the last one of the player, else the first.
+std::size_t player_device(const std::vector<platform::Device>& devices) {
+    std::size_t shown = 0;
+
+    // The last controller of the player wins; none of the player's leaves the first.
+    for (std::size_t d = 0; d < devices.size(); ++d) {
+        // This one is the player's (every player, -1, counts as the first).
+        if (devices[d].player == std::max(s.controls.player, 0)) {
+            shown = d;
+        }
+    }
+
+    return shown;
 }
 
 // The square a stick moves in, with the stick as the controller gives it (grey) and as the game
@@ -564,13 +644,7 @@ void stick_picture(platform::Input& input, int stick, const platform::Bindings& 
     const float width = ImGui::GetContentRegionAvail().x;
     ImDrawList* draw = ImGui::GetWindowDrawList();
 
-    // A line between it and the row above, in 16 dp from each side, as the card's rows have.
-    if (s.card.rows++ > 0) {
-        draw->AddLine(
-            ImVec2(at.x + dp(16.0f), at.y), ImVec2(at.x + width - dp(16.0f), at.y), ui().line
-        );
-    }
-
+    card_rule(draw, at, width);
     ImGui::Dummy(ImVec2(width, height));
 
     // The chosen player's controller (the first player's for every player), else the first.
@@ -583,16 +657,7 @@ void stick_picture(platform::Input& input, int stick, const platform::Bindings& 
         return;
     }
 
-    std::size_t shown = 0;
-
-    // The last controller of the player wins; none of the player's leaves the first.
-    for (std::size_t d = 0; d < devices.size(); ++d) {
-        // This one is the player's (every player, -1, counts as the first).
-        if (devices[d].player == std::max(s.controls.player, 0)) {
-            shown = d;
-        }
-    }
-
+    const std::size_t shown = player_device(devices);
     const platform::PadInputs live = input.read_device(shown);
 
     draw->AddText(
@@ -608,7 +673,9 @@ void stick_picture(platform::Input& input, int stick, const platform::Bindings& 
     draw->AddCircle(mid, size * 0.5f, ui().line, 48);
     // An axis of the stick, SDL's -32768 to 32767, as about -1 to 1.
     const auto axis = [&](int k) {
-        return static_cast<float>(live.axes[static_cast<std::size_t>(2 * stick + k)]) / 32768.0f;
+        const int index = 2 * stick + k;  // Each stick has two axes, x then y.
+
+        return static_cast<float>(live.axes[static_cast<std::size_t>(index)]) / 32768.0f;
     };
     float x = axis(0);
     float y = axis(1);
@@ -626,6 +693,44 @@ void stick_picture(platform::Input& input, int stick, const platform::Bindings& 
     draw->AddCircleFilled(spot(x, y), dp(4.0f), kLit);
 }
 
+// Draws the three tuning rows of the stick whose tuning is `t` and whose keys name `side`, with
+// the help of menu entry `id`.
+void stick_tunings(
+    controls::Store& store, const platform::StickTuning& t, const char* side, Id id
+) {
+    // Percents: dead zone 0 to 50, outer edge 50 to 100, sensitivity 25 to 300 in fives.
+    tuning_choice(
+        store,
+        {.label = "Dead zone",
+         .key = key_for(std::format("pad_{}_deadzone", side)),
+         .value = t.deadzone,
+         .low = 0,
+         .high = 50,
+         .step = 1,
+         .id = id}
+    );
+    tuning_choice(
+        store,
+        {.label = "Outer edge",
+         .key = key_for(std::format("pad_{}_outer", side)),
+         .value = t.outer,
+         .low = 50,
+         .high = 100,
+         .step = 1,
+         .id = id}
+    );
+    tuning_choice(
+        store,
+        {.label = "Sensitivity",
+         .key = key_for(std::format("pad_{}_sensitivity", side)),
+         .value = t.sensitivity,
+         .low = 25,
+         .high = 300,
+         .step = 5,
+         .id = id}
+    );
+}
+
 // A stick's dead zone, outer edge, sensitivity and inversion, drawn as it reads now.
 void stick_panel(controls::Store& store, platform::Input& input, int stick) {
     // Stick 0 is the left one, 1 the right.
@@ -635,23 +740,7 @@ void stick_panel(controls::Store& store, platform::Input& input, int stick) {
     const platform::StickTuning& t =
         store.bindings(s.controls.player).tuning.sticks[static_cast<std::size_t>(stick)];
     ImGui::PushID(stick);
-    // Percents: dead zone 0 to 50, outer edge 50 to 100, sensitivity 25 to 300 in fives.
-    tuning_choice(
-        store, "Dead zone", key_for(std::format("pad_{}_deadzone", side)), t.deadzone, 0, 50, 1, id
-    );
-    tuning_choice(
-        store, "Outer edge", key_for(std::format("pad_{}_outer", side)), t.outer, 50, 100, 1, id
-    );
-    tuning_choice(
-        store,
-        "Sensitivity",
-        key_for(std::format("pad_{}_sensitivity", side)),
-        t.sensitivity,
-        25,
-        300,
-        5,
-        id
-    );
+    stick_tunings(store, t, side, id);
     // A switch for one axis's inversion, written as 0 or 1.
     const auto invert = [&](const char* label, const char* name, bool on) {
         // A flip is written as the other value.
@@ -720,13 +809,9 @@ void connected_panel(platform::Input& input) {
     }
 }
 
-// A player's controller and keyboard (written to the global file, whichever the tab changes), and
-// what the game reads from them now.
-void player_panel(controls::Store& store, platform::Input& input, int p) {
-    // Player 0 is the first, 1 the second.
-    const Id id = p == 0 ? Id::PlayerOne : Id::PlayerTwo;
-    const std::vector<std::string> wants = store.players().wants[static_cast<std::size_t>(p)];
-
+// Returns the keyboard's choice in player list `wants`: 0 not this player's, 1 while they have no
+// controller, 2 always.
+int keyboard_choice(const std::vector<std::string>& wants) {
     // Whether the player's list names `name`.
     const auto has = [&wants](std::string_view name) {
         return std::find(wants.begin(), wants.end(), name) != wants.end();
@@ -739,6 +824,11 @@ void player_panel(controls::Store& store, platform::Input& input, int p) {
         keyboard = 2;
     }
 
+    return keyboard;
+}
+
+// Returns the controller chosen in player list `wants`: the first name that is not the keyboard.
+std::string chosen_controller(const std::vector<std::string>& wants) {
     // The controller chosen: the first name that is not the keyboard.
     std::string chosen = "none";
 
@@ -751,6 +841,14 @@ void player_panel(controls::Store& store, platform::Input& input, int p) {
         }
     }
 
+    return chosen;
+}
+
+// Returns the Controller row's choices as id and name: the next free one, none, each controller
+// connected, and `chosen` when it is not connected.
+std::vector<std::pair<std::string, std::string>> controller_choices(
+    const platform::Input& input, const std::string& chosen
+) {
     std::vector<std::pair<std::string, std::string>> choices = {
         {"auto", "Next free controller"},
         {"none", "No controller"},
@@ -768,6 +866,38 @@ void player_panel(controls::Store& store, platform::Input& input, int p) {
         choices.emplace_back(chosen, "A controller not connected now");
     }
 
+    return choices;
+}
+
+// Writes player `p`'s list to the global file: the controller first, then the keyboard's name.
+// `with_keyboard` is the keyboard's choice of keyboard_choice; a `controller` of "none" names none.
+void write_player(controls::Store& store, int p, int with_keyboard, const std::string& controller) {
+    std::vector<std::string> names;
+
+    // "none" is written as no controller name.
+    if (controller != "none") {
+        names.push_back(controller);
+    }
+
+    // 1 is the keyboard while there is no controller, 2 the keyboard always.
+    if (with_keyboard > 0) {
+        names.emplace_back(with_keyboard == 2 ? platform::kKeyboard : platform::kKeyboardFallback);
+    }
+
+    store.set(Scope::Global, platform::player_key(p), platform::player_value(names));
+}
+
+// A player's controller and keyboard (written to the global file, whichever the tab changes), and
+// what the game reads from them now.
+void player_panel(controls::Store& store, platform::Input& input, int p) {
+    // Player 0 is the first, 1 the second.
+    const Id id = p == 0 ? Id::PlayerOne : Id::PlayerTwo;
+    const std::vector<std::string> wants = store.players().wants[static_cast<std::size_t>(p)];
+    const int keyboard = keyboard_choice(wants);
+    const std::string chosen = chosen_controller(wants);
+
+    const std::vector<std::pair<std::string, std::string>> choices =
+        controller_choices(input, chosen);
     int at = 0;
 
     // The choice shown now: the chosen controller's.
@@ -780,24 +910,6 @@ void player_panel(controls::Store& store, platform::Input& input, int p) {
 
     const bool can = !store.file(Scope::Global).read_only();
 
-    // Writes the player's list to the global file: the controller first, then the keyboard's name.
-    const auto write = [&](int with_keyboard, const std::string& controller) {
-        std::vector<std::string> names;
-
-        // "none" is written as no controller name.
-        if (controller != "none") {
-            names.push_back(controller);
-        }
-
-        // 1 is the keyboard while there is no controller, 2 the keyboard always.
-        if (with_keyboard > 0) {
-            names.emplace_back(
-                with_keyboard == 2 ? platform::kKeyboard : platform::kKeyboardFallback
-            );
-        }
-
-        store.set(Scope::Global, platform::player_key(p), platform::player_value(names));
-    };
     ImGui::PushID(p);
     const int count = static_cast<int>(choices.size());
 
@@ -806,7 +918,9 @@ void player_panel(controls::Store& store, platform::Input& input, int p) {
             "Controller", choices[static_cast<std::size_t>(at)].second, count > 1, count > 1
         );
         by != 0 && can) {
-        write(keyboard, choices[static_cast<std::size_t>((at + by + count) % count)].first);
+        write_player(
+            store, p, keyboard, choices[static_cast<std::size_t>((at + by + count) % count)].first
+        );
     }
 
     note_hover(static_cast<int>(id));
@@ -817,7 +931,7 @@ void player_panel(controls::Store& store, platform::Input& input, int p) {
     if (const int by =
             menu_choice("Keyboard", kKeyboardNames[keyboard], keyboard > 0, keyboard < 2);
         by != 0 && can) {
-        write(std::clamp(keyboard + by, 0, 2), chosen);
+        write_player(store, p, std::clamp(keyboard + by, 0, 2), chosen);
     }
 
     note_hover(static_cast<int>(id));
@@ -965,29 +1079,49 @@ bool game_has_rumble() {
            || mods::menu_option(menu::option_name(Id::RumbleStrength)) == OPENRAC_MENU_OPTION_ON;
 }
 
-}  // namespace
-
-ControlsRow controls_row(Id id) {
-    ControlsRow r;
-    controls::Store* store = controls_store();
-    platform::Input* input = frontend::input();
-
-    // No controls store or input yet (still starting): the Controls rows are hidden.
-    if (store == nullptr || input == nullptr) {
-        r.shown = false;
-        return r;
+// Returns the Vibration row's value: not in a game without it (`enabled` false), off at
+// `strength` 0, else the percent.
+std::string rumble_value(bool enabled, int strength) {
+    // No vibration in the game, off, or the percent.
+    if (!enabled) {
+        return "Not in this game";
     }
 
-    const ControlsMenu& w = s.controls;
-    const platform::PadTuning& tuning = store->bindings(w.player).tuning;
+    // A strength of 0 is off.
+    if (strength == 0) {
+        return "Off";
+    }
 
-    // Each Controls row's value, and whether it can move or is shown.
+    return std::format("{}%", strength);
+}
+
+// Returns the Reset row's label for the tab's state `w`: the second press's warning, else which
+// file is reset.
+std::string reset_label(const ControlsMenu& w) {
+    // The second press's warning, else which file is reset.
+    if (w.confirm_reset) {
+        return "Press again to reset";
+    }
+
+    // The Global switch picks the file.
+    if (w.global) {
+        return "Reset every game's controls";
+    }
+
+    return "Reset this game's controls";
+}
+
+// Sets row `r` of entry `id` when it is one of the tab's own rows (the file, the player and the
+// reset), from the tab's state `w` and the controls `store`.
+void tab_row(ControlsRow& r, Id id, const ControlsMenu& w, const controls::Store& store) {
+    // Each of the tab's rows has its own value.
+    // NOLINTNEXTLINE(clang-diagnostic-switch-enum): the default is the rows handled elsewhere
     switch (id) {
         // The file the tab changes.
         case Id::ControlsFile:
             // The Global switch picks the file.
             r.value =
-                w.global ? std::string("Every game") : std::format("This game ({})", store->game());
+                w.global ? std::string("Every game") : std::format("This game ({})", store.game());
             break;
         // The player the tab changes; -1 is every player, the rest count from 1 on screen.
         case Id::ControlsPlayer:
@@ -999,6 +1133,22 @@ ControlsRow controls_row(Id id) {
             r.shown = w.player >= 0;
             r.label = std::format("Player {} as every player", w.player + 1);
             break;
+        // Asked once, then the file's name of what is reset.
+        case Id::ControlsReset:
+            r.label = reset_label(w);
+            break;
+        // The other rows take their values elsewhere.
+        default:
+            break;
+    }
+}
+
+// Sets row `r` of entry `id` when it is one of the controller's rows (the trigger, the face
+// buttons, the background and the vibration), from the chosen player's `tuning`.
+void pad_row(ControlsRow& r, Id id, const platform::PadTuning& tuning) {
+    // Each of the controller's rows has its own value.
+    // NOLINTNEXTLINE(clang-diagnostic-switch-enum): the default is the rows handled elsewhere
+    switch (id) {
         // The trigger's press point, its 0 to 255 threshold as a rounded percent from 1 to 100.
         case Id::TriggerPoint: {
             const int percent = (static_cast<int>(tuning.trigger_threshold) * 100 + 127) / 255;
@@ -1018,10 +1168,7 @@ ControlsRow controls_row(Id id) {
         // Vibration in percent, 0 to 200; greyed in a game with none.
         case Id::RumbleStrength:
             r.enabled = game_has_rumble();
-            // No vibration in the game, off, or the percent.
-            r.value = !r.enabled                    ? std::string("Not in this game")
-                      : tuning.rumble.strength == 0 ? std::string("Off")
-                                                    : std::format("{}%", tuning.rumble.strength);
+            r.value = rumble_value(r.enabled, tuning.rumble.strength);
             r.can_lower = tuning.rumble.strength > 0;
             r.can_raise = tuning.rumble.strength < 200;
             break;
@@ -1042,34 +1189,17 @@ ControlsRow controls_row(Id id) {
             r.enabled = game_has_rumble();
             r.on = tuning.rumble.phone;
             break;
-        // Asked once, then the file's name of what is reset.
-        case Id::ControlsReset:
-            // The second press's warning, else which file is reset.
-            r.label = w.confirm_reset ? std::string("Press again to reset")
-                      : w.global      ? std::string("Reset every game's controls")
-                                      : std::string("Reset this game's controls");
-            break;
         // The other rows take their values elsewhere.
         default:
             break;
     }
-
-    return r;
 }
 
-void controls_act(Id id, int by) {
-    controls::Store* store = controls_store();
-    platform::Input* input = frontend::input();
-
-    // No controls store or input yet: nothing to change.
-    if (store == nullptr || input == nullptr) {
-        return;
-    }
-
-    ControlsMenu& w = s.controls;
-    const platform::PadTuning& tuning = store->bindings(w.player).tuning;
-
-    // What a press or an arrow does to each Controls row.
+// Does what a press or an arrow `by` does to entry `id` when it is one of the tab's own rows (the
+// file, the player and the resets), to the tab's state `w` and the controls `store`.
+void tab_act(controls::Store& store, ControlsMenu& w, Id id, int by) {
+    // What a press or an arrow does to each of the tab's rows.
+    // NOLINTNEXTLINE(clang-diagnostic-switch-enum): the default is the rows handled elsewhere
     switch (id) {
         // The other file; a reset asked for one file is not carried to the other.
         case Id::ControlsFile:
@@ -1084,106 +1214,32 @@ void controls_act(Id id, int by) {
         // The chosen player's own controls erased, so they read every player's.
         case Id::ControlsPlayerReset:
             // Only with one player chosen and a file that can be written.
-            if (writable(*store) && w.player >= 0) {
-                store->reset_player(scope(), w.player);
+            if (writable(store) && w.player >= 0) {
+                store.reset_player(scope(), w.player);
                 w.message =
                     std::format("Player {} reads every player's controls again", w.player + 1);
-            }
-
-            break;
-        // The press point a percent a step, written in percent from 1 to 100.
-        case Id::TriggerPoint:
-            // Only on a file that can be written.
-            if (writable(*store)) {
-                // The threshold from 0 to 255 as a rounded percent.
-                const int percent = (static_cast<int>(tuning.trigger_threshold) * 100 + 127) / 255;
-
-                store->set(
-                    scope(),
-                    key_for("pad_trigger_threshold"),
-                    std::to_string(std::clamp(percent + by, 1, 100))
-                );
-            }
-
-            break;
-        // By label and by position swap.
-        case Id::FaceButtons:
-            // Only on a file that can be written.
-            if (writable(*store)) {
-                store->set(
-                    scope(), key_for("pad_face_buttons"), tuning.face_labels ? "position" : "labels"
-                );
-            }
-
-            break;
-        // The background switch flips.
-        case Id::PadBackground:
-            // Only on a file that can be written.
-            if (writable(*store)) {
-                store->set(scope(), key_for("pad_background"), tuning.background ? "0" : "1");
-            }
-
-            break;
-        // The strength moves ten percent a step.
-        case Id::RumbleStrength:
-            // Only on a file that can be written.
-            if (writable(*store)) {
-                // In tens: off, 10% .. 200%.
-                const int strength = std::clamp(tuning.rumble.strength + 10 * by, 0, 200);
-
-                store->set(scope(), key_for("pad_rumble"), std::to_string(strength));
-            }
-
-            break;
-        // Classic and Enhanced swap.
-        case Id::RumbleStyle:
-            // Only on a file that can be written.
-            if (writable(*store)) {
-                store->set(
-                    scope(),
-                    key_for("pad_rumble_style"),
-                    tuning.rumble.style == platform::RumbleStyle::Classic ? "enhanced" : "classic"
-                );
-            }
-
-            break;
-        // The triggers' motors switch flips.
-        case Id::RumbleTriggers:
-            // Only on a file that can be written.
-            if (writable(*store)) {
-                store->set(
-                    scope(), key_for("pad_rumble_triggers"), tuning.rumble.triggers ? "0" : "1"
-                );
-            }
-
-            break;
-        // The phone's vibration switch flips.
-        case Id::RumblePhone:
-            // Only on a file that can be written.
-            if (writable(*store)) {
-                store->set(scope(), key_for("pad_rumble_phone"), tuning.rumble.phone ? "0" : "1");
             }
 
             break;
         // Both players' controller and keyboard choices erased from the global file.
         case Id::PlayersReset:
             // Only when the global file can be written.
-            if (!store->file(Scope::Global).read_only()) {
-                store->erase(Scope::Global, platform::player_key(0));
-                store->erase(Scope::Global, platform::player_key(1));
+            if (!store.file(Scope::Global).read_only()) {
+                store.erase(Scope::Global, platform::player_key(0));
+                store.erase(Scope::Global, platform::player_key(1));
             }
 
             break;
         // The first press asks, the second resets the file.
         case Id::ControlsReset:
             // A file that cannot be written is not reset or asked about.
-            if (!writable(*store)) {
+            if (!writable(store)) {
                 break;
             }
 
             // The second press: the file's controls are erased.
             if (w.confirm_reset) {
-                store->reset(scope());
+                store.reset(scope());
                 w.message = w.global ? "Every game's controls are the defaults again"
                                      : "This game's controls are those of every game again";
             }
@@ -1194,6 +1250,145 @@ void controls_act(Id id, int by) {
         default:
             break;
     }
+}
+
+// Does what a press or an arrow `by` does to entry `id` when it is one of the controller's rows
+// other than the vibration's, from the chosen player's `tuning`, written to the controls `store`.
+void pad_act(controls::Store& store, const platform::PadTuning& tuning, Id id, int by) {
+    // What a press or an arrow does to each of the controller's rows.
+    // NOLINTNEXTLINE(clang-diagnostic-switch-enum): the default is the rows handled elsewhere
+    switch (id) {
+        // The press point a percent a step, written in percent from 1 to 100.
+        case Id::TriggerPoint:
+            // Only on a file that can be written.
+            if (writable(store)) {
+                // The threshold from 0 to 255 as a rounded percent.
+                const int percent = (static_cast<int>(tuning.trigger_threshold) * 100 + 127) / 255;
+
+                store.set(
+                    scope(),
+                    key_for("pad_trigger_threshold"),
+                    std::to_string(std::clamp(percent + by, 1, 100))
+                );
+            }
+
+            break;
+        // By label and by position swap.
+        case Id::FaceButtons:
+            // Only on a file that can be written.
+            if (writable(store)) {
+                store.set(
+                    scope(), key_for("pad_face_buttons"), tuning.face_labels ? "position" : "labels"
+                );
+            }
+
+            break;
+        // The background switch flips.
+        case Id::PadBackground:
+            // Only on a file that can be written.
+            if (writable(store)) {
+                store.set(scope(), key_for("pad_background"), tuning.background ? "0" : "1");
+            }
+
+            break;
+        // The other rows do not act here.
+        default:
+            break;
+    }
+}
+
+// Does what a press or an arrow `by` does to entry `id` when it is one of the vibration's rows,
+// from the chosen player's `tuning`, written to the controls `store`.
+void rumble_act(controls::Store& store, const platform::PadTuning& tuning, Id id, int by) {
+    // What a press or an arrow does to each of the vibration's rows.
+    // NOLINTNEXTLINE(clang-diagnostic-switch-enum): the default is the rows handled elsewhere
+    switch (id) {
+        // The strength moves ten percent a step.
+        case Id::RumbleStrength:
+            // Only on a file that can be written.
+            if (writable(store)) {
+                // In tens: off, 10% .. 200%.
+                const int strength = std::clamp(tuning.rumble.strength + 10 * by, 0, 200);
+
+                store.set(scope(), key_for("pad_rumble"), std::to_string(strength));
+            }
+
+            break;
+        // Classic and Enhanced swap.
+        case Id::RumbleStyle:
+            // Only on a file that can be written.
+            if (writable(store)) {
+                store.set(
+                    scope(),
+                    key_for("pad_rumble_style"),
+                    tuning.rumble.style == platform::RumbleStyle::Classic ? "enhanced" : "classic"
+                );
+            }
+
+            break;
+        // The triggers' motors switch flips.
+        case Id::RumbleTriggers:
+            // Only on a file that can be written.
+            if (writable(store)) {
+                store.set(
+                    scope(), key_for("pad_rumble_triggers"), tuning.rumble.triggers ? "0" : "1"
+                );
+            }
+
+            break;
+        // The phone's vibration switch flips.
+        case Id::RumblePhone:
+            // Only on a file that can be written.
+            if (writable(store)) {
+                store.set(scope(), key_for("pad_rumble_phone"), tuning.rumble.phone ? "0" : "1");
+            }
+
+            break;
+        // The other rows do not act here.
+        default:
+            break;
+    }
+}
+
+}  // namespace
+
+ControlsRow controls_row(Id id) {
+    ControlsRow r;
+    const controls::Store* store = controls_store();
+    const platform::Input* input = frontend::input();
+
+    // No controls store or input yet (still starting): the Controls rows are hidden.
+    if (store == nullptr || input == nullptr) {
+        r.shown = false;
+        return r;
+    }
+
+    const ControlsMenu& w = s.controls;
+    const platform::PadTuning& tuning = store->bindings(w.player).tuning;
+
+    // Each Controls row's value, and whether it can move or is shown; each id is in one of the two.
+    tab_row(r, id, w, *store);
+    pad_row(r, id, tuning);
+
+    return r;
+}
+
+void controls_act(Id id, int by) {
+    controls::Store* store = controls_store();
+    const platform::Input* input = frontend::input();
+
+    // No controls store or input yet: nothing to change.
+    if (store == nullptr || input == nullptr) {
+        return;
+    }
+
+    ControlsMenu& w = s.controls;
+    const platform::PadTuning& tuning = store->bindings(w.player).tuning;
+
+    // What a press or an arrow does to each Controls row; each id is in one of the three.
+    tab_act(*store, w, id, by);
+    pad_act(*store, tuning, id, by);
+    rumble_act(*store, tuning, id, by);
 }
 
 void draw_controls_panel(Id id) {
@@ -1212,6 +1407,7 @@ void draw_controls_panel(Id id) {
     }
 
     // Each panel by its row's id.
+    // NOLINTNEXTLINE(clang-diagnostic-switch-enum): the default is every row with no panel
     switch (id) {
         case Id::ControlsStatus:
             status_panel(*store);

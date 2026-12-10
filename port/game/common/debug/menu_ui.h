@@ -69,6 +69,9 @@ struct MenuFonts {
 };
 
 // The menu's typefaces, set once by add_menu_fonts; only the overlay's thread reads them.
+// Kept as it is for main.cpp and debug_overlay.cpp, outside this pass; renamed when the overlay's
+// state becomes an object (11.4).
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables,readability-identifier-naming)
 extern MenuFonts menu_fonts;
 
 // Adds the menu's typefaces to the atlas at s.ui_scale (debug_overlay.cpp's style_and_font).
@@ -139,6 +142,20 @@ void game_backdrop(const ImGuiViewport* viewport, const Shown& shown, float ease
 SDL_GamepadType pad_type();
 std::string pad_name(SDL_GamepadType type, SDL_GamepadButton button);
 
+// A pad's make, as it names the buttons SDL gives no label: Sony's, Nintendo's, or Xbox's names
+// for any other pad.
+enum class PadMake : std::uint8_t {
+    Sony,
+    Nintendo,
+    Xbox,
+};
+
+// Returns the make of a pad of `type`.
+PadMake pad_make(SDL_GamepadType type);
+
+// Returns the name a pad of `make` gives a button: `sony`, `nintendo` or `xbox`.
+const char* make_name(PadMake make, const char* sony, const char* nintendo, const char* xbox);
+
 // Where to draw `text` so its letters (not its line box) are centred on `centre`: across by the
 // ink, from the first letter's left edge to the last's right; down by a capital's height.
 ImVec2 centred_text(ImFont* font, float size, std::string_view text, ImVec2 centre);
@@ -200,12 +217,18 @@ int menu_choice(
     const RowExtra* extra = nullptr
 );
 
+// A slider's value, and the range and step it moves over.
+struct SliderValue {
+    int value = 0;    // The value now.
+    int minimum = 0;  // The lowest value.
+    int maximum = 0;  // The highest value.
+    int step = 1;     // One step of an arrow, a key or the track.
+};
+
 // A percentage slider in a menu row, between two arrows: the new value after a drag, a tap on the
 // track or an arrow, or left and right while it has the focus (the d-pad). Not `enabled`: greyed
 // out, and the value stays.
-int menu_percent_slider(
-    const char* label, int value, int minimum, int maximum, int step, bool enabled = true
-);
+int menu_percent_slider(const char* label, const SliderValue& slider, bool enabled = true);
 
 // The same slider over `count` steps (0..count), its value shown as `text`: the new step after a
 // drag, a tap or an arrow (Shift with an arrow moves ten). `label_pressed`, when given, is set when

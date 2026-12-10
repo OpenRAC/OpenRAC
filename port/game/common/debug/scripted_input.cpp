@@ -139,6 +139,7 @@ Result<std::vector<ScriptedInput>> parse_actions(std::string_view text) {
     // One FRAME[+HELD]:ACTION pair a turn, until the text ends or an action has no comma after it.
     while (cursor && *cursor) {
         ScriptedInput input;
+        // NOLINTNEXTLINE(misc-const-correctness): strtoull and strtof take a char** to write
         char* end = nullptr;
 
         input.frame = std::strtoull(cursor, &end, 10);
@@ -279,6 +280,7 @@ Result<const char*> read_pointer_action(
         input.action = found->action;
         input.button = found->button;
 
+        // NOLINTNEXTLINE(misc-const-correctness): strtoull and strtof take a char** to write
         char* end = nullptr;
         const char* coordinates = text + split + 1;
 
@@ -310,7 +312,7 @@ Result<const char*> read_pointer_action(
 Result<const char*> read_scripted_action(const char* text, ScriptedInput& input) {
     const char* comma = std::strchr(text, ',');
     // The action's text runs to the first comma, or to the end.
-    std::string token(text, comma ? std::size_t(comma - text) : std::strlen(text));
+    const std::string token(text, comma ? std::size_t(comma - text) : std::strlen(text));
     const auto split = token.find('@');
     const auto verb = token.substr(0, split);
 
@@ -330,6 +332,7 @@ Result<const char*> read_scripted_action(const char* text, ScriptedInput& input)
 
     // `wheel@STEPS` turns the wheel.
     if (verb == "wheel" && split != std::string::npos) {
+        // NOLINTNEXTLINE(misc-const-correctness): strtoull and strtof take a char** to write
         char* end = nullptr;
 
         input.x = std::strtof(text + split + 1, &end);

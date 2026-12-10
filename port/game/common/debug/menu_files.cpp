@@ -32,11 +32,16 @@ struct FileRow {
     std::string count;         // "12 files", "Empty"
 };
 
+// NOLINTBEGIN(cppcoreguidelines-avoid-non-const-global-variables): the Files tab's free functions
+// carry no state pointer; only the window thread touches these (11.4)
+
 // The rows the tab shows, read again by refresh().
-std::vector<FileRow> rows;
+std::vector<FileRow> g_rows;
 
 // The rows are read on the first frame: -10 s is long before any ImGui time.
-double read_at = -10.0;  // ImGui's time the rows were last read
+double g_read_at = -10.0;  // ImGui's time the rows were last read
+
+// NOLINTEND(cppcoreguidelines-avoid-non-const-global-variables)
 
 // Returns `path` as UTF-8 text.
 std::string utf8(const std::filesystem::path& path) {
@@ -75,19 +80,19 @@ void refresh() {
     const double now = ImGui::GetTime();
 
     // Rows read less than a second ago are fresh enough.
-    if (now - read_at < 1.0 && !rows.empty()) {
+    if (now - g_read_at < 1.0 && !g_rows.empty()) {
         return;
     }
 
-    read_at = now;
-    rows.clear();
+    g_read_at = now;
+    g_rows.clear();
 
     // One row a place, in the order file_places() gives them.
     for (program::FilePlace& place : program::file_places()) {
-        FileRow row{.path = utf8(place.folder), .count = count_of(place.folder)};
+        FileRow row{.place = {}, .path = utf8(place.folder), .count = count_of(place.folder)};
 
         row.place = std::move(place);
-        rows.push_back(std::move(row));
+        g_rows.push_back(std::move(row));
     }
 }
 
@@ -124,7 +129,7 @@ void file_places_panel() {
     const char* section = menu::entry(menu::Id::FilePlaces).section;
 
     // One row a place, its file count drawn at the right, centred on the row's middle.
-    for (const FileRow& row : rows) {
+    for (const FileRow& row : g_rows) {
         const bool pressed = menu_row(
             row.place.title.c_str(),
             ui().text,

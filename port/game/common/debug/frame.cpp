@@ -17,53 +17,11 @@
 
 namespace openrac::frontend::debug_overlay {
 
-Averages averages() {
-    Averages a;
-    const stats::Frame* newest = stats::history(0);
+namespace {
 
-    // No frame has been recorded yet: every average stays at its start.
-    if (newest == nullptr) {
-        return a;
-    }
-
-    double gpu = 0.0;
-    double span = 0.0;
-
-    // From the newest frame back, until the history ends or a frame started over a second ago.
-    for (std::size_t back = 0; back < stats::history_size(); ++back) {
-        const stats::Frame* f = stats::history(back);
-
-        // The averages cover one second: 1.0 is that second.
-        if (f == nullptr || newest->start_s - f->start_s > 1.0) {
-            break;
-        }
-
-        a.frames++;
-        span += f->interval_ms;
-        a.frame_ms += f->interval_ms;
-        a.worst_ms = std::max(a.worst_ms, f->interval_ms);
-        a.prepare_ms += f->cpu_ms("prepare");
-        a.render_ms += f->cpu_ms("render");
-        a.present_ms += f->cpu_ms("present");
-        a.overlay_ms += f->cpu_ms("overlay");
-        a.swap_ms += f->cpu_ms("swap");
-
-        // The game's code and the scene read run only on a frame that ran a tick.
-        if (f->kind == stats::FrameKind::Tick) {
-            a.ticks++;
-            a.game_ms += f->game_ms;
-            a.scene_ms += f->cpu_ms("scene");
-        }
-
-        a.wait_ms += f->cpu_ms("wait");
-
-        // A GPU time counts only once all of the frame's timer queries have answered.
-        if (const double g = f->gpu_ms(); g >= 0.0 && f->pending_gpu == 0) {
-            gpu += g;
-            a.gpu_frames++;
-        }
-    }
-
+// Turns the sums in `a` into averages: a frame's, a tick's, and the GPU's over the frames that
+// have its time. `span` is the milliseconds the frames covered; `gpu` the sum of their GPU times.
+void to_averages(Averages& a, double span, double gpu) {
     // The sums become averages a frame; 1000 turns milliseconds into a rate a second.
     if (a.frames > 0 && span > 0.0) {
         a.fps = 1000.0 * a.frames / span;
@@ -87,30 +45,11 @@ Averages averages() {
     if (a.gpu_frames > 0) {
         a.gpu_ms = gpu / a.gpu_frames;
     }
-
-    return a;
 }
 
-void frame_section(const Shown& shown, const Averages& a) {
-    const double tick_ms = shown.tick_period * 1000.0;
-
-    // The game's own rate is 1 over its tick period; a period of 0 shows 0.
-    text(
-        "{:.1f} ticks/s (the game's {:.0f})   {:.1f} frames/s shown",
-        a.tps,
-        shown.tick_period > 0.0 ? 1.0 / shown.tick_period : 0.0,
-        a.fps
-    );
-
-    // A worst frame over one and a half ticks (or 1.5 ms) is a hitch, so it shows red.
-    if (a.worst_ms > 1.5 * std::max(tick_ms, 1.0)) {
-        text_coloured(
-            kRed, "frame {:.2f} ms average, {:.2f} ms worst (last second)", a.frame_ms, a.worst_ms
-        );
-    } else {
-        text("frame {:.2f} ms average, {:.2f} ms worst (last second)", a.frame_ms, a.worst_ms);
-    }
-
+// Draws the plots of the frame times and of the game's time of each tick, oldest left. `tick_ms`
+// is the game's tick period in milliseconds.
+void frame_plots(double tick_ms) {
     // The frame times, oldest left; and the game's own time of each tick.
     // Each plot holds 240 values: four seconds at 60 frames a second.
     static std::array<float, 240> frame_ms{};
@@ -167,7 +106,10 @@ void frame_section(const Shown& shown, const Averages& a) {
         game_top,
         ImVec2(dp(300.0f), dp(34.0f))
     );
+}
 
+// Draws where a frame's time goes, one row a part, from the averages `a`.
+void time_table(const Averages& a) {
     // Where a frame's time goes, one row a part, name and time.
     if (ImGui::BeginTable("split", 2, ImGuiTableFlags_SizingFixedFit)) {
         row("game tick (the decompiled C)", std::format("{:6.2f} ms / tick", a.game_ms));
@@ -191,6 +133,84 @@ void frame_section(const Shown& shown, const Averages& a) {
         row("wait for the next tick", std::format("{:6.2f} ms / tick", a.wait_ms));
         ImGui::EndTable();
     }
+}
+
+}  // namespace
+
+Averages averages() {
+    Averages a;
+    const stats::Frame* newest = stats::history(0);
+
+    // No frame has been recorded yet: every average stays at its start.
+    if (newest == nullptr) {
+        return a;
+    }
+
+    double gpu = 0.0;
+    double span = 0.0;
+
+    // From the newest frame back, until the history ends or a frame started over a second ago.
+    for (std::size_t back = 0; back < stats::history_size(); ++back) {
+        const stats::Frame* f = stats::history(back);
+
+        // The averages cover one second: 1.0 is that second.
+        if (f == nullptr || newest->start_s - f->start_s > 1.0) {
+            break;
+        }
+
+        a.frames++;
+        span += f->interval_ms;
+        a.frame_ms += f->interval_ms;
+        a.worst_ms = std::max(a.worst_ms, f->interval_ms);
+        a.prepare_ms += f->cpu_ms("prepare");
+        a.render_ms += f->cpu_ms("render");
+        a.present_ms += f->cpu_ms("present");
+        a.overlay_ms += f->cpu_ms("overlay");
+        a.swap_ms += f->cpu_ms("swap");
+
+        // The game's code and the scene read run only on a frame that ran a tick.
+        if (f->kind == stats::FrameKind::Tick) {
+            a.ticks++;
+            a.game_ms += f->game_ms;
+            a.scene_ms += f->cpu_ms("scene");
+        }
+
+        a.wait_ms += f->cpu_ms("wait");
+
+        // A GPU time counts only once all of the frame's timer queries have answered.
+        if (const double g = f->gpu_ms(); g >= 0.0 && f->pending_gpu == 0) {
+            gpu += g;
+            a.gpu_frames++;
+        }
+    }
+
+    to_averages(a, span, gpu);
+
+    return a;
+}
+
+void frame_section(const Shown& shown, const Averages& a) {
+    const double tick_ms = shown.tick_period * 1000.0;
+
+    // The game's own rate is 1 over its tick period; a period of 0 shows 0.
+    text(
+        "{:.1f} ticks/s (the game's {:.0f})   {:.1f} frames/s shown",
+        a.tps,
+        shown.tick_period > 0.0 ? 1.0 / shown.tick_period : 0.0,
+        a.fps
+    );
+
+    // A worst frame over one and a half ticks (or 1.5 ms) is a hitch, so it shows red.
+    if (a.worst_ms > 1.5 * std::max(tick_ms, 1.0)) {
+        text_coloured(
+            kRed, "frame {:.2f} ms average, {:.2f} ms worst (last second)", a.frame_ms, a.worst_ms
+        );
+    } else {
+        text("frame {:.2f} ms average, {:.2f} ms worst (last second)", a.frame_ms, a.worst_ms);
+    }
+
+    frame_plots(tick_ms);
+    time_table(a);
 
     const stats::Frame* last = stats::history(0);
 

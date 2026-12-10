@@ -338,6 +338,81 @@ void properties_table(
     ImGui::EndTable();
 }
 
+// Draws the preset library's list, grouped by kind of surface; a pick sets `selection`.
+void preset_library_combo(int& selection) {
+    // A negative selection means no finish is chosen yet.
+    if (ImGui::BeginCombo(
+            "Preset library", selection < 0 ? "Choose a finish" : kMaterialPresets[selection].name
+        )) {
+        std::string_view last_group;
+
+        // The table is in group order, so a heading is drawn where the group changes.
+        for (int i = 0; i < static_cast<int>(std::size(kMaterialPresets)); ++i) {
+            const auto& preset = kMaterialPresets[i];
+            const std::string_view group = preset_group(preset.surface);
+
+            // The first finish of a group shows the group's heading.
+            if (group != last_group) {
+                ImGui::TextDisabled("%.*s", static_cast<int>(group.size()), group.data());
+                last_group = group;
+            }
+
+            // A pick remembers the finish for the assign button.
+            if (ImGui::Selectable(preset.name, i == selection)) {
+                selection = i;
+            }
+
+            // The tooltip says where the finish fits.
+            if (ImGui::IsItemHovered()) {
+                ImGui::SetTooltip("%s", preset.description);
+            }
+        }
+
+        ImGui::EndCombo();
+    }
+}
+
+// Returns why `preset` does not fit one of the selected `slots`, the first one found; null when it
+// fits them all.
+const char* first_requirement(
+    const scene::MaterialBindings& bindings,
+    const MaterialPreset& preset,
+    std::span<const std::size_t> slots
+) {
+    const char* requirement = nullptr;
+
+    // The first selected slot the finish does not fit gives the reason shown.
+    for (const auto slot : slots) {
+        requirement = preset_requirement(preset.surface, bindings.assets->sources[slot].identity);
+
+        // One unfit slot is enough to refuse the finish.
+        if (requirement) {
+            break;
+        }
+    }
+
+    return requirement;
+}
+
+// Returns the library material's name of the finish `preset_name`: "library." and the name in
+// lower case with dashes.
+std::string library_material_name(const char* preset_name) {
+    std::string name = "library.";
+
+    // Each character of the finish name goes into the material name.
+    for (const char c : std::string_view(preset_name)) {
+        // Capitals become lower case.
+        if (c >= 'A' && c <= 'Z') {
+            name += static_cast<char>(c + 'a' - 'A');
+        } else {
+            // A space becomes a dash; other characters stay.
+            name += c == ' ' ? '-' : c;
+        }
+    }
+
+    return name;
+}
+
 }  // namespace
 
 bool type_widget(std::string& value, const char* label) {
@@ -389,36 +464,7 @@ void foliage_diagnostics() {
 void library_controls(const scene::MaterialBindings& bindings, std::span<const std::size_t> slots) {
     auto& selection = s.material_library_preset;
 
-    // A negative selection means no finish is chosen yet.
-    if (ImGui::BeginCombo(
-            "Preset library", selection < 0 ? "Choose a finish" : kMaterialPresets[selection].name
-        )) {
-        std::string_view last_group;
-
-        // The table is in group order, so a heading is drawn where the group changes.
-        for (int i = 0; i < static_cast<int>(std::size(kMaterialPresets)); ++i) {
-            const auto& preset = kMaterialPresets[i];
-            const std::string_view group = preset_group(preset.surface);
-
-            // The first finish of a group shows the group's heading.
-            if (group != last_group) {
-                ImGui::TextDisabled("%.*s", static_cast<int>(group.size()), group.data());
-                last_group = group;
-            }
-
-            // A pick remembers the finish for the assign button.
-            if (ImGui::Selectable(preset.name, i == selection)) {
-                selection = i;
-            }
-
-            // The tooltip says where the finish fits.
-            if (ImGui::IsItemHovered()) {
-                ImGui::SetTooltip("%s", preset.description);
-            }
-        }
-
-        ImGui::EndCombo();
-    }
+    preset_library_combo(selection);
 
     // With no finish chosen there is nothing to assign.
     if (selection < 0) {
@@ -428,17 +474,7 @@ void library_controls(const scene::MaterialBindings& bindings, std::span<const s
     const auto& preset = kMaterialPresets[selection];
 
     ImGui::TextWrapped("%s", preset.description);
-    const char* requirement = nullptr;
-
-    // The first selected slot the finish does not fit gives the reason shown.
-    for (const auto slot : slots) {
-        requirement = preset_requirement(preset.surface, bindings.assets->sources[slot].identity);
-
-        // One unfit slot is enough to refuse the finish.
-        if (requirement) {
-            break;
-        }
-    }
+    const char* requirement = first_requirement(bindings, preset, slots);
 
     // The reason says which surface to select instead.
     if (requirement) {
@@ -449,18 +485,7 @@ void library_controls(const scene::MaterialBindings& bindings, std::span<const s
 
     // The library material's name is "library." and the finish name in lower case with dashes.
     if (ImGui::Button(slots.size() == 1 ? "Assign finish" : "Assign finish to selected surfaces")) {
-        std::string name = "library.";
-
-        // Each character of the finish name goes into the material name.
-        for (const char c : std::string_view(preset.name)) {
-            // Capitals become lower case.
-            if (c >= 'A' && c <= 'Z') {
-                name += static_cast<char>(c + 'a' - 'A');
-            } else {
-                // A space becomes a dash; other characters stay.
-                name += c == ' ' ? '-' : c;
-            }
-        }
+        const std::string name = library_material_name(preset.name);
 
         frontend::assign_material(slots, name, preset_properties(preset), s.material_error);
     }

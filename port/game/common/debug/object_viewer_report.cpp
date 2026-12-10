@@ -18,7 +18,7 @@ std::string quote(std::string_view text) {
     constexpr char kHex[] = "0123456789abcdef";
 
     // Bytes at 0x80 and above are UTF-8 and pass through as they are.
-    for (unsigned char c : text) {
+    for (const unsigned char c : text) {
         // Quote and backslash are the two printing characters JSON escapes.
         if (c == '"' || c == '\\') {
             out += '\\';
@@ -107,7 +107,8 @@ void remember_object_control(std::string_view key) {
         return;
     }
 
-    const auto low = ImGui::GetItemRectMin(), high = ImGui::GetItemRectMax();
+    const auto low = ImGui::GetItemRectMin();
+    const auto high = ImGui::GetItemRectMax();
 
     s.object_viewer.controls[std::string(key)] = {low.x, low.y, high.x - low.x, high.y - low.y};
 }

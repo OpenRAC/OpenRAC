@@ -25,6 +25,46 @@ std::string shader_root() {
     return named ? std::string(*named) : stats::shader_root();
 }
 
+namespace {
+
+// Draws the table row of program `p`: id, name, status, binds and its reload button, which reads
+// its files again from `root`.
+void program_row(const renderer::gl_stats::Program& p, const std::string& root) {
+    ImGui::TableNextRow();
+    ImGui::TableNextColumn();
+    text("{}", p.id);
+    ImGui::TableNextColumn();
+    ImGui::TextUnformatted(p.name.c_str());
+
+    // The name's tooltip gives the files a program read from the source folder.
+    if (ImGui::IsItemHovered() && !p.vertex_file.empty()) {
+        ImGui::SetTooltip("%s\n%s", p.vertex_file.c_str(), p.fragment_file.c_str());
+    }
+
+    ImGui::TableNextColumn();
+
+    // A linked program shows its last reload's status after it.
+    if (p.linked) {
+        text_coloured(kGreen, "linked{}", p.reload_status.empty() ? "" : ", " + p.reload_status);
+    } else {
+        text_coloured(kRed, "NOT linked");
+    }
+
+    ImGui::TableNextColumn();
+    text("{} ({} in all)", p.binds, p.binds_total);
+    ImGui::TableNextColumn();
+    ImGui::PushID(static_cast<int>(p.id));
+
+    // Only a program with both files on disk can be read again.
+    if (!p.vertex_file.empty() && !p.fragment_file.empty() && ImGui::SmallButton("reload")) {
+        renderer::gl_stats::reload(p.id, root, s.message);
+    }
+
+    ImGui::PopID();
+}
+
+}  // namespace
+
 void shaders_section() {
     const std::string root = shader_root();
     const std::vector<renderer::gl_stats::Program> programs = renderer::gl_stats::programs();
@@ -54,40 +94,7 @@ void shaders_section() {
 
         // Every program the renderer made, linked or not.
         for (const renderer::gl_stats::Program& p : programs) {
-            ImGui::TableNextRow();
-            ImGui::TableNextColumn();
-            text("{}", p.id);
-            ImGui::TableNextColumn();
-            ImGui::TextUnformatted(p.name.c_str());
-
-            // The name's tooltip gives the files a program read from the source folder.
-            if (ImGui::IsItemHovered() && !p.vertex_file.empty()) {
-                ImGui::SetTooltip("%s\n%s", p.vertex_file.c_str(), p.fragment_file.c_str());
-            }
-
-            ImGui::TableNextColumn();
-
-            // A linked program shows its last reload's status after it.
-            if (p.linked) {
-                text_coloured(
-                    kGreen, "linked{}", p.reload_status.empty() ? "" : ", " + p.reload_status
-                );
-            } else {
-                text_coloured(kRed, "NOT linked");
-            }
-
-            ImGui::TableNextColumn();
-            text("{} ({} in all)", p.binds, p.binds_total);
-            ImGui::TableNextColumn();
-            ImGui::PushID(static_cast<int>(p.id));
-
-            // Only a program with both files on disk can be read again.
-            if (!p.vertex_file.empty() && !p.fragment_file.empty()
-                && ImGui::SmallButton("reload")) {
-                renderer::gl_stats::reload(p.id, root, s.message);
-            }
-
-            ImGui::PopID();
+            program_row(p, root);
         }
 
         ImGui::EndTable();
