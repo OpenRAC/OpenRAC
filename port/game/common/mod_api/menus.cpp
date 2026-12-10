@@ -23,22 +23,27 @@ int api_developer_menu(
     const openrac_developer_menu_item* items,
     std::uint32_t count
 ) {
+    // A menu is made only while its mod loads.
     if (mod == nullptr || mod != g_loading) {
         return OPENRAC_HOOK_TOO_LATE;
     }
 
+    // A menu needs a title, and items when it says it has some.
     if (title == nullptr || title[0] == '\0' || (count != 0 && items == nullptr)) {
         return OPENRAC_HOOK_UNKNOWN;
     }
 
+    // The titles of the developer menu's own menus, which a mod's may not take.
     constexpr std::array<const char*, 5> built_in_titles =
         {"Game", "View", "Graphics", "Sound", "Developer"};
 
+    // A built-in menu has the title already.
     if (std::find(built_in_titles.begin(), built_in_titles.end(), std::string_view(title))
         != built_in_titles.end()) {
         return OPENRAC_HOOK_TAKEN;
     }
 
+    // Another mod's menu has the title already.
     if (std::any_of(
             g_developer_menus.begin(), g_developer_menus.end(), [title](const DeveloperMenu& menu) {
                 return menu.title == title;
@@ -52,11 +57,14 @@ int api_developer_menu(
     menu.mod = mod;
     menu.title = title;
 
+    // Every item is checked before the menu is kept: one bad item refuses the whole menu.
     for (std::uint32_t i = 0; i < count; ++i) {
+        // An item needs a label, and action 0 is what take_developer_menu_action gives for none.
         if (items[i].label == nullptr || items[i].action == 0) {
             return OPENRAC_HOOK_UNKNOWN;
         }
 
+        // Two items of this menu with one action could not be told apart.
         if (std::any_of(menu.items.begin(), menu.items.end(), [&](const DeveloperMenuItem& item) {
                 return item.action == items[i].action;
             })) {
@@ -76,6 +84,7 @@ int api_developer_menu(
             }
         );
 
+        // An item of the mod's other menus has the action already.
         if (action_taken) {
             return OPENRAC_HOOK_TAKEN;
         }
@@ -95,6 +104,7 @@ int api_developer_menu(
 }
 
 std::uint32_t api_take_developer_menu_action(openrac_mod* mod) {
+    // Actions are taken only at the mod's own tick boundary.
     if (mod == nullptr || mod != g_tick_mod || !g_in_tick_boundary) {
         return 0;
     }
@@ -105,6 +115,7 @@ std::uint32_t api_take_developer_menu_action(openrac_mod* mod) {
         }
     );
 
+    // The mod has no menu, or nothing was pressed since the last take.
     if (menu == g_developer_menus.end() || menu->actions.empty()) {
         return 0;
     }
@@ -117,11 +128,14 @@ std::uint32_t api_take_developer_menu_action(openrac_mod* mod) {
 }
 
 int api_developer_menu_set_label(openrac_mod* mod, std::uint32_t action, const char* label) {
+    // Labels change only at the mod's own tick boundary.
     if (mod == nullptr || mod != g_tick_mod || !g_in_tick_boundary || label == nullptr) {
         return OPENRAC_HOOK_TOO_LATE;
     }
 
+    // The action may be in any of the mod's menus.
     for (DeveloperMenu& menu : g_developer_menus) {
+        // Another mod's menu.
         if (menu.mod != mod) {
             continue;
         }
@@ -132,6 +146,7 @@ int api_developer_menu_set_label(openrac_mod* mod, std::uint32_t action, const c
             }
         );
 
+        // The first item with the action takes the label.
         if (item != menu.items.end()) {
             item->label = label;
             return OPENRAC_HOOK_OK;
@@ -148,17 +163,20 @@ bool may_set_developer_menu(openrac_mod* mod) {
 }
 
 int api_developer_menu_switch(openrac_mod* mod, std::uint32_t action, int on) {
+    // Only while the mod loads or at its tick boundary.
     if (!may_set_developer_menu(mod)) {
         return OPENRAC_HOOK_TOO_LATE;
     }
 
     DeveloperMenuItem* item = developer_menu_item(mod, action);
 
+    // The mod has no item with the action.
     if (item == nullptr) {
         return OPENRAC_HOOK_UNKNOWN;
     }
 
     item->kind = MenuItemKind::Switch;
+    // Any nonzero `on` is on.
     item->value = on != 0 ? 1 : 0;
     item->values.clear();
 
@@ -172,12 +190,14 @@ int api_developer_menu_choice(
     std::uint32_t count,
     std::uint32_t index
 ) {
+    // Only while the mod loads or at its tick boundary.
     if (!may_set_developer_menu(mod)) {
         return OPENRAC_HOOK_TOO_LATE;
     }
 
     DeveloperMenuItem* item = developer_menu_item(mod, action);
 
+    // An unknown item, no values, an index past them, or a value with no label.
     if (item == nullptr || values == nullptr || count == 0 || index >= count
         || std::any_of(values, values + count, [](const char* v) { return v == nullptr; })) {
         return OPENRAC_HOOK_UNKNOWN;
@@ -193,12 +213,14 @@ int api_developer_menu_choice(
 int api_developer_menu_look(
     openrac_mod* mod, std::uint32_t action, const openrac_developer_menu_look* look
 ) {
+    // Only while the mod loads or at its tick boundary.
     if (!may_set_developer_menu(mod)) {
         return OPENRAC_HOOK_TOO_LATE;
     }
 
     DeveloperMenuItem* item = developer_menu_item(mod, action);
 
+    // An unknown item, a look too old to hold an icon, or a progress that is not a number.
     if (item == nullptr
         || (look != nullptr
             && (look->size < offsetof(openrac_developer_menu_look, icon) + sizeof(look->icon)
@@ -206,9 +228,11 @@ int api_developer_menu_look(
         return OPENRAC_HOOK_UNKNOWN;
     }
 
+    // A null look clears every part of the look.
     item->info = look != nullptr && (look->flags & OPENRAC_DEVELOPER_MENU_INFO) != 0;
     item->locked = look != nullptr && (look->flags & OPENRAC_DEVELOPER_MENU_LOCKED) != 0;
     item->look_value = look != nullptr && look->value != nullptr ? look->value : "";
+    // A negative progress means no bar (-1); more than 1 is a full bar.
     item->progress =
         look != nullptr && look->progress >= 0.0f ? std::min(look->progress, 1.0f) : -1.0f;
     item->icon = look != nullptr && look->icon != nullptr ? look->icon : "";
@@ -219,10 +243,12 @@ int api_developer_menu_look(
 int api_developer_menu_value(openrac_mod* mod, std::uint32_t action) {
     const DeveloperMenuItem* item = mod != nullptr ? developer_menu_item(mod, action) : nullptr;
 
+    // A press has no state to read: -1, as for an unknown item.
     return item != nullptr && item->kind != MenuItemKind::Press ? item->value : -1;
 }
 
 int api_menu_entry(openrac_mod* mod, const char* label, openrac_menu_fn fn, void* user) {
+    // An entry is made only while its mod loads.
     if (mod == nullptr || mod != g_loading) {
         return OPENRAC_HOOK_TOO_LATE;
     }
@@ -261,6 +287,7 @@ void api_menu_text(openrac_mod* mod, int x, int y, int size, uint32_t rgba, cons
 
 // A text of a mod's page: at most OPENRAC_UI_TEXT_MAX bytes, none for null.
 std::string ui_text(const char* text) {
+    // strnlen stops at the limit, so a text without a NUL in range is cut there.
     return text == nullptr ? std::string() : std::string(text, strnlen(text, OPENRAC_UI_TEXT_MAX));
 }
 
@@ -280,6 +307,7 @@ bool main_item_opens(openrac_mod* mod, int page) {
 }
 
 int api_ui_page(openrac_mod* mod, uint32_t flags, openrac_ui_fn fn, void* user) {
+    // A page is made only while its mod loads.
     if (mod == nullptr || mod != g_loading) {
         return OPENRAC_HOOK_TOO_LATE;
     }
@@ -298,6 +326,7 @@ int api_ui_page(openrac_mod* mod, uint32_t flags, openrac_ui_fn fn, void* user) 
 }
 
 int api_ui_main_item(openrac_mod* mod, const char* after, const char* label, int page) {
+    // An item is made only while its mod loads.
     if (mod == nullptr || mod != g_loading) {
         return OPENRAC_HOOK_TOO_LATE;
     }
@@ -319,6 +348,7 @@ int api_ui_main_item(openrac_mod* mod, const char* after, const char* label, int
 }
 
 int api_ui_pause_item(openrac_mod* mod, const char* label, int page) {
+    // An item is made only while its mod loads.
     if (mod == nullptr || mod != g_loading) {
         return OPENRAC_HOOK_TOO_LATE;
     }
@@ -347,15 +377,18 @@ int api_ui_set(openrac_mod* mod, int page, const openrac_ui_content* content) {
 
     to.title = ui_text(content->title);
     to.items.clear();
+    // Items past OPENRAC_UI_ITEMS_MAX are dropped; a null list is none.
     const std::uint32_t items =
         content->items != nullptr
             ? std::min<std::uint32_t>(content->item_count, OPENRAC_UI_ITEMS_MAX)
             : 0;
 
+    // Each item is copied with its texts cut to size and its kind and flags to known values.
     for (std::uint32_t i = 0; i < items; ++i) {
         const openrac_ui_item& from = content->items[i];
         UiItem item;
 
+        // An unknown kind shows as a line of text.
         item.kind = from.kind <= OPENRAC_UI_TEXT ? from.kind : OPENRAC_UI_TEXT;
         item.flags = from.flags & OPENRAC_UI_DISABLED;
         item.label = ui_text(from.label);
@@ -365,24 +398,29 @@ int api_ui_set(openrac_mod* mod, int page, const openrac_ui_content* content) {
                 ? std::min<std::uint32_t>(from.choice_count, OPENRAC_UI_CHOICES_MAX)
                 : 0;
 
+        // No values to show, so the item cannot stay a choice.
         if (item.kind == OPENRAC_UI_CHOICE && choices == 0) {
             item.kind = OPENRAC_UI_TEXT;
         }
 
+        // Only a choice keeps its values.
         for (std::uint32_t c = 0; item.kind == OPENRAC_UI_CHOICE && c < choices; ++c) {
             item.choices.push_back(ui_text(from.choices[c]));
         }
 
+        // The value shown is kept within the values there are.
         item.choice = item.choices.empty() ? 0 : std::min<std::uint32_t>(from.choice, choices - 1);
         to.items.push_back(std::move(item));
     }
 
     to.footer.clear();
+    // Lines past OPENRAC_UI_FOOTER_MAX are dropped; a null list is none.
     const std::uint32_t footer =
         content->footer != nullptr
             ? std::min<std::uint32_t>(content->footer_count, OPENRAC_UI_FOOTER_MAX)
             : 0;
 
+    // Each footer line is cut to size.
     for (std::uint32_t i = 0; i < footer; ++i) {
         to.footer.push_back(ui_text(content->footer[i]));
     }
@@ -425,6 +463,7 @@ int api_ui_confirm(openrac_mod* mod, int page, const char* question, uint32_t ta
 int api_ui_cursor(openrac_mod* mod, int page, int item) {
     UiPageCallback* p = mod_page(mod, page);
 
+    // Not one of the mod's pages: -1, as openrac_api.ui_cursor says.
     if (p == nullptr) {
         return -1;
     }
@@ -463,13 +502,16 @@ struct MenuOption {
     std::string by;  // the mod's name, as the menu shows it
 };
 
+// Guards g_menu_options: the game thread sets the rows, and the menu reads them from any thread.
 std::mutex g_menu_options_lock;
+// The rows, oldest call first; under g_menu_options_lock.
 std::vector<MenuOption> g_menu_options;
 
 }  // namespace
 
 // Interface 1.37: a mod turns an option of the port's menu on or off.
 int api_menu_option_set(openrac_mod* mod, const char* option, int state) {
+    // An option needs a name, and the state one of the OPENRAC_MENU_OPTION_* values.
     if (mod == nullptr || option == nullptr || option[0] == '\0'
         || state < OPENRAC_MENU_OPTION_DEFAULT || state > OPENRAC_MENU_OPTION_OFF) {
         return OPENRAC_HOOK_UNKNOWN;
@@ -481,7 +523,9 @@ int api_menu_option_set(openrac_mod* mod, const char* option, int state) {
         return o.mod == mod && o.name == option;
     });
 
+    // DEFAULT gives the port's choice back: the mod's row is gone and none is added.
     if (state != OPENRAC_MENU_OPTION_DEFAULT) {
+        // The menu shows the mod's name, or its id when its manifest has none.
         g_menu_options.push_back(
             {mod, option, state, !mod->manifest.name.empty() ? mod->manifest.name : mod->id}
         );
@@ -502,11 +546,15 @@ void drop_menu_options(const openrac_mod* mod) {
 
 namespace openrac::mods {
 
+// Returns what the mods set the menu's option `name` to, with the name of the mod that set it; a
+// DEFAULT state and no name when none did. From any thread.
 MenuOptionState menu_option_state(std::string_view name) {
     // The newest call wins.
     const std::lock_guard<std::mutex> lock(detail::g_menu_options_lock);
 
+    // Newest first: the last call for an option wins.
     for (auto o = detail::g_menu_options.rbegin(); o != detail::g_menu_options.rend(); ++o) {
+        // The first row found for the option is the one in force.
         if (o->name == name) {
             return {o->state, o->by};
         }

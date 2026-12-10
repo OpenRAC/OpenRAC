@@ -13,32 +13,38 @@ namespace openrac::mods::detail {
 int api_setting_bool(openrac_mod* mod, const char* key) {
     const SettingValue* v = setting(mod, key, SettingType::Bool, SettingType::Bool);
 
+    // 0 for a key the manifest does not declare as a switch.
     return v != nullptr && v->b ? 1 : 0;
 }
 
 int64_t api_setting_int(openrac_mod* mod, const char* key) {
     const SettingValue* v = setting(mod, key, SettingType::Int, SettingType::Int);
 
+    // 0 for a key the manifest does not declare as a whole number.
     return v != nullptr ? v->i : 0;
 }
 
 double api_setting_float(openrac_mod* mod, const char* key) {
     const SettingValue* v = setting(mod, key, SettingType::Float, SettingType::Int);
 
+    // 0 for a key the manifest declares as neither kind of number.
     if (v == nullptr) {
         return 0.0;
     }
 
+    // A whole-number setting reads as a float too.
     return v->type == SettingType::Int ? static_cast<double>(v->i) : v->f;
 }
 
 const char* api_setting_string(openrac_mod* mod, const char* key) {
     const SettingValue* v = setting(mod, key, SettingType::String, SettingType::Choice);
 
+    // A keybind's value is text as well.
     if (v == nullptr) {
         v = setting(mod, key, SettingType::Keybind, SettingType::Keybind);
     }
 
+    // An empty text, never null, for a key of no text kind.
     return v != nullptr ? v->s.c_str() : "";
 }
 
@@ -53,6 +59,7 @@ int api_setting_set_int(openrac_mod* mod, const char* key, int64_t value) {
 }
 
 int api_setting_set_float(openrac_mod* mod, const char* key, double value) {
+    // The settings file cannot hold an infinity or a NaN.
     if (!std::isfinite(value)) {
         return OPENRAC_HOOK_UNKNOWN;
     }
@@ -61,6 +68,7 @@ int api_setting_set_float(openrac_mod* mod, const char* key, double value) {
 }
 
 int api_setting_set_string(openrac_mod* mod, const char* key, const char* value) {
+    // No text to set.
     if (value == nullptr) {
         return OPENRAC_HOOK_UNKNOWN;
     }
@@ -74,6 +82,7 @@ int api_setting_set_string(openrac_mod* mod, const char* key, const char* value)
 }
 
 int api_on_settings(openrac_mod* mod, openrac_frame_fn fn, void* user) {
+    // Taken only during the mod's own load, with a callback.
     if (mod == nullptr || mod != g_loading || fn == nullptr) {
         return OPENRAC_HOOK_TOO_LATE;
     }
