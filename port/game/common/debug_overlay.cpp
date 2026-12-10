@@ -1390,8 +1390,8 @@ bool needs_present(SDL_Window* window, const ImDrawData* prepared) {
     if (prepared) {
         return capture || scene_tools || menu || s.shot_every > 0;
     }
-    const bool badge =
-        s.paused || s.stretch != 1.0 || notifications_pending() || !mods::play_notice().empty();
+    const bool badge = s.paused || s.stretch != 1.0 || notifications_pending()
+                       || !mods::play_notice().empty() || mods::mod_cards_pending();
     const bool wanted =
         visible() || picker_enabled() || badge || menu || capture || photo_mode_busy();
     if (!wanted) {

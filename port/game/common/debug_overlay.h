@@ -197,6 +197,7 @@ enum class Tone : std::uint8_t {
     Warning,  // amber: something the player can do something about
     Error,    // red: what failed
     Live,     // a red dot that beats: a recording running
+    Bolt,     // a lightning bolt, violet: something happening in the game now (a mod's event)
 };
 
 // A card at the top of the screen (debug/notifications.cpp). Every message the port shows over
@@ -211,6 +212,8 @@ struct Notification {
     std::string where{};
     Tone tone = Tone::Info;
     double seconds = 5.0;  // time on screen (paused while hidden); 0: until dismiss()
+    // The bar along the bottom, 0 to 1, set by the caller; below 0: the time left of `seconds`.
+    float progress = -1.0f;
 };
 
 // Shows `n`, or updates the card with its id.

@@ -1545,10 +1545,63 @@ void the_world_reaches_the_game(const fs::path& plugins, const fs::path& dir) {
         g_scene = -1;
     }
     CHECK(mods::play_notice() == "Waiting for the other players to arrive");
+    // A mod's cards: shown, updated in place (the overlay takes the latest), refused when it cannot
+    // be read, and taken away.
+    openrac_mod card_mod;
+    card_mod.id = "chaos";
+    {
+        using mods::detail::api_play_card;
+        openrac_card card{};
+        card.size = sizeof card;
+        card.title = "Turbo Ratchet";
+        card.text = "Ratchet runs half again as fast";
+        card.icon = OPENRAC_CARD_BOLT;
+        card.progress = 0.5f;
+        CHECK(api_play_card(&card_mod, "event", &card) == OPENRAC_OK);
+        card.progress = 0.25f;
+        CHECK(api_play_card(&card_mod, "event", &card) == OPENRAC_OK);
+        CHECK(mods::mod_cards_pending());
+        std::vector<mods::ModCard> cards = mods::take_mod_cards();
+        CHECK(
+            cards.size() == 1 && cards[0].id == "mod.chaos.event"
+            && cards[0].title == "Turbo Ratchet"
+            && cards[0].text == "Ratchet runs half again as fast"
+            && cards[0].icon == OPENRAC_CARD_BOLT && cards[0].seconds == 0.0
+            && cards[0].progress == 0.25f
+        );
+        CHECK(!mods::mod_cards_pending());
+        // No key, an icon this port lacks, a card of a size it cannot read.
+        CHECK(api_play_card(&card_mod, "", &card) == OPENRAC_E_UNKNOWN);
+        card.icon = OPENRAC_CARD_BOLT + 1;
+        CHECK(api_play_card(&card_mod, "event", &card) == OPENRAC_E_UNKNOWN);
+        card.icon = OPENRAC_CARD_DONE;
+        card.size = 8;
+        CHECK(api_play_card(&card_mod, "event", &card) == OPENRAC_E_UNKNOWN);
+        CHECK(!mods::mod_cards_pending());
+        // Taken away; one not up changes nothing.
+        CHECK(api_play_card(&card_mod, "event", nullptr) == OPENRAC_OK);
+        CHECK(api_play_card(&card_mod, "other", nullptr) == OPENRAC_OK);
+        cards = mods::take_mod_cards();
+        CHECK(cards.size() == 1 && cards[0].id == "mod.chaos.event" && cards[0].title.empty());
+        // A timed card, up when the mods reset.
+        card.size = sizeof card;
+        card.title = "Back to normal";
+        card.text = nullptr;
+        card.seconds = 4.0f;
+        card.progress = -1.0f;
+        CHECK(api_play_card(&card_mod, "event", &card) == OPENRAC_OK);
+        cards = mods::take_mod_cards();
+        CHECK(cards.size() == 1 && cards[0].text.empty() && cards[0].seconds == 4.0);
+    }
     g_played.clear();
     mods::reset();
     CHECK(!mods::play_skipping());
     CHECK(mods::play_notice().empty());
+    // Reset takes the mods' cards away.
+    {
+        const std::vector<mods::ModCard> cards = mods::take_mod_cards();
+        CHECK(cards.size() == 1 && cards[0].id == "mod.chaos.event" && cards[0].title.empty());
+    }
     CHECK(openrac_game_moby_update == nullptr && openrac_game_moby_hit == nullptr);
     // Reset lets the world stop under menus again, and drops a scene still to start.
     CHECK((g_played == std::vector<std::string>{"scene_start -1", "keep 0"}));

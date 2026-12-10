@@ -906,4 +906,50 @@ int api_sharp_cells(openrac_mod* mod, const openrac_sharp_page* pages, int count
     return OPENRAC_HOOK_OK;
 }
 
+// openrac_api.play_card. Since 1.43.
+int api_play_card(openrac_mod* mod, const char* key, const openrac_card* card) {
+    if (mod == nullptr || key == nullptr || key[0] == '\0') {
+        return OPENRAC_E_UNKNOWN;
+    }
+    ModCard change;
+    change.id = "mod." + mod->id + "." + key;
+    // A card to show: one this port can read, with an icon it has.
+    if (card != nullptr && card->title != nullptr && card->title[0] != '\0') {
+        if (card->size < sizeof(openrac_card) || card->icon > OPENRAC_CARD_BOLT) {
+            return OPENRAC_E_UNKNOWN;
+        }
+        change.title = card->title;
+        change.text = card->text != nullptr ? card->text : "";
+        change.icon = card->icon;
+        change.seconds = std::isfinite(card->seconds) && card->seconds > 0.0f ? card->seconds : 0.0;
+        change.progress = std::isfinite(card->progress) ? std::min(card->progress, 1.0f) : -1.0f;
+    }
+    const std::lock_guard<std::mutex> lock(g_notice_lock);
+    // Taking away a card that is not up: nothing to do.
+    if (change.title.empty() && g_cards_up.erase(change.id) == 0) {
+        return OPENRAC_OK;
+    }
+    if (!change.title.empty()) {
+        g_cards_up.insert(change.id);
+    }
+    // The latest change of a card replaces one not yet taken.
+    std::erase_if(g_card_changes, [&](const ModCard& c) { return c.id == change.id; });
+    g_card_changes.push_back(std::move(change));
+    return OPENRAC_OK;
+}
+
 }  // namespace openrac::mods::detail
+
+namespace openrac::mods {
+
+std::vector<ModCard> take_mod_cards() {
+    const std::lock_guard<std::mutex> lock(detail::g_notice_lock);
+    return std::exchange(detail::g_card_changes, {});
+}
+
+bool mod_cards_pending() {
+    const std::lock_guard<std::mutex> lock(detail::g_notice_lock);
+    return !detail::g_card_changes.empty();
+}
+
+}  // namespace openrac::mods

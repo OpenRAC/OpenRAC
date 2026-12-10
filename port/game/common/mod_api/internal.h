@@ -25,6 +25,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <set>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -428,6 +429,10 @@ extern int g_skip_phase;
 extern std::int32_t g_skip_scene;
 extern std::mutex g_notice_lock;
 extern std::string g_notice;
+// The mods' cards (openrac_api.play_card) changed and not yet taken, and the ids of those up;
+// under g_notice_lock.
+extern std::vector<ModCard> g_card_changes;
+extern std::set<std::string> g_cards_up;
 extern CameraScriptWatch g_camera_scripts;
 extern const openrac_mod* g_camera_shower;
 extern std::mutex g_props_lock;
@@ -816,5 +821,7 @@ int api_service_provide(
 int api_service_find(
     openrac_mod* mod, const char* name, std::uint32_t min_version, openrac_service* out
 );
+
+int api_play_card(openrac_mod* mod, const char* key, const openrac_card* card);
 
 }  // namespace openrac::mods::detail

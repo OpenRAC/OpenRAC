@@ -28,7 +28,7 @@ checks api->api_minor before it uses anything newer than the minor it was built 
 | Name | Value | |
 |---|---|---|
 | `OPENRAC_MOD_API_MAJOR` | `1` | The interface's major version. Changes when anything in the table changes or goes. |
-| `OPENRAC_MOD_API_MINOR` | `42` | The interface's minor version, which this header describes. It grows when something is added to the interface. What each minor added: docs/reference/changelog.md (made from sdk/changes/). |
+| `OPENRAC_MOD_API_MINOR` | `43` | The interface's minor version, which this header describes. It grows when something is added to the interface. What each minor added: docs/reference/changelog.md (made from sdk/changes/). |
 | `OPENRAC_LINE_LEVEL` | `0x1u` | What collision_line tests (openrac_api.collision_line): the level's walls and ground, the mobys (their collision meshes, and creatures' shapes on their joints), or both. Since 1.17. |
 | `OPENRAC_LINE_MOBYS` | `0x2u` |  |
 | `OPENRAC_ATTACH_HELD` | `0x1u` | prop_attach's flags: `joint` is one of the hero's attach points (openrac_held_piece.joint), not a joint of his skeleton. Since 1.18. |
@@ -213,6 +213,11 @@ checks api->api_minor before it uses anything newer than the minor it was built 
 | `OPENRAC_HUD_SMALL` | `0x1u` | The game's small font, else its large one. |
 | `OPENRAC_HUD_SHADOW` | `0x2u` | A dark copy of the line a pixel down and right, under it. |
 | `OPENRAC_HUD_TEXTS_MAX` | `16` | The most HUD lines the mods together show at once. Since 1.12. |
+| `OPENRAC_CARD_INFO` | `0u` | The menu's three bars, in the accent: a hint, a mod's line. |
+| `OPENRAC_CARD_DONE` | `1u` | A tick, green: something done. |
+| `OPENRAC_CARD_WARNING` | `2u` | An exclamation mark, amber: something the player can do something about. |
+| `OPENRAC_CARD_ERROR` | `3u` | A cross, red: something that failed. |
+| `OPENRAC_CARD_BOLT` | `4u` | A lightning bolt, violet: something happening in the game now, such as a timed event. |
 | `OPENRAC_DEVELOPER_MENU_INFO` | `0x1u` | A row to read, not to press: the cursor passes over it (so a controller scrolls a long tab), a press queues nothing. For a plain row; a switch or a choice ignores it. |
 | `OPENRAC_DEVELOPER_MENU_LOCKED` | `0x2u` | Drawn dim, as a locked entry: a press, a switch's turn or a choice's step does nothing. |
 | `OPENRAC_PARTY_MOD_GAMEPLAY` | `0` | What a loaded mod is to a multiplayer party: its manifest's "multiplayer". A mod that does not say is gameplay, the safe choice. Gameplay mods must be the same in every game of a party; input and cosmetic mods are each player's own; a solo mod cannot be played in a party at all. Since 1.14. |
@@ -1043,6 +1048,20 @@ channel keeps the font's own shade, 255 about doubles it). Since 1.12.
 | `uint8_t rgba[4]` |  |
 | `uint32_t flags` |  |
 
+## `openrac_card`
+
+A card at the top of the screen (openrac_api.play_card), drawn as the port's own messages. The
+port copies the strings. Since 1.43.
+
+| Member | |
+|---|---|
+| `uint32_t size` | sizeof(openrac_card), set by the mod. |
+| `const char* title` | The first line (UTF-8), bold; at most two lines, wrapped. Null or "" takes the card away. |
+| `const char* text` | A quieter line under it (UTF-8), at most three lines; null or "" for none. |
+| `uint32_t icon` | OPENRAC_CARD_*. |
+| `float seconds` | Seconds on screen, counted while the card shows; 0 keeps it until the mod changes it or takes it away. A later call with another title or time starts the count again. |
+| `float progress` | The bar along the card's bottom: 0 (empty) to 1 (full), set by the mod as it goes (a timed event's time left, say). Below 0: the time left of `seconds`, or no bar when that is 0. |
+
 ## `openrac_developer_menu_item`
 
 One row of a mod's tab in OpenRAC's menu (the overlay the player opens over the game).
@@ -1546,3 +1565,4 @@ which thread, is the provider's to say. Since 1.42.
 | `int (*on_mods_loaded)(openrac_mod* mod, openrac_frame_fn fn, void* user)` | Calls fn(user) once, after the last mod's openrac_mod_load has returned and before the game's first tick, in load order. During a load only the mods loaded before it are there (mod_count, mod_entry, service_find); here every mod that loaded is, so this is the place to look for another mod and ask for its services. Nothing is taken here: hooks, callbacks and services are refused with OPENRAC_E_TOO_LATE, so a mod takes in its load what it may use and decides here whether to use it. Only during openrac_mod_load. Returns OPENRAC_OK, or OPENRAC_E_TOO_LATE after load or for no fn. Since 1.42. |
 | `int (*service_provide)( openrac_mod* mod, const char* name, uint32_t version, const void* table, uint32_t size )` | Offers other mods a service (openrac_service): `table`, `size` bytes, under `name`. The mod keeps the table unchanged where it is until it unloads, at the program's end (static storage). `name` is the mod's own id, a slash and one or more of a-z 0-9 - _ . / ("rumble/effects"), at most OPENRAC_SERVICE_NAME_MAX characters. `version` (1 up) grows when the table grows at its end; a change that breaks its callers takes a new name. Only during openrac_mod_load, and a mod whose load fails takes its services with it. Returns OPENRAC_OK, OPENRAC_E_TAKEN when the mod offers that name already (the first stays), OPENRAC_E_TOO_LATE after load, or OPENRAC_E_UNKNOWN for a name of another form, a null table, or a size or version of 0. Since 1.42. |
 | `int (*service_find)( openrac_mod* mod, const char* name, uint32_t min_version, openrac_service* out )` | Finds the service `name` of `min_version` or above into `out`, whose `size` the caller sets. During a load only the services of the mods loaded before it are there: ask in on_mods_loaded or later, and keep the answer, which stays valid until the program ends. Returns OPENRAC_OK, OPENRAC_E_SIGNATURE for a service older than min_version (`out` gets its version and provider, its table null), or OPENRAC_E_UNKNOWN for no such service, no name or a bad `out`. Since 1.42. |
+| `int (*play_card)(openrac_mod* mod, const char* key, const openrac_card* card)` | Shows a card at the top of the screen, as the port's own messages (openrac_card: a title, a quieter line, an icon, a time and a bar). `key` is the mod's name for the card: a later call with the same key updates it in place, and a null card or an empty title takes it away. Cards wait while the menu is out; they go with the mod when it unloads. Returns OPENRAC_OK, or OPENRAC_E_UNKNOWN for no key, an icon this port lacks or a card of a size it cannot read. Since 1.43. |
