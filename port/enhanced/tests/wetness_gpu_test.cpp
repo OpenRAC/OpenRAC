@@ -72,7 +72,7 @@ vec3 probe_sunlight_scale=vec3(1);
 vec4 light_sets[64];
 vec4 level_directional_lights[4];
 int probe_mode;
-const float fill_shadow_end=0.;
+const int fill_shadow_count=0;
 const vec3 fill_shadow_direction=vec3(0);
 vec3 probe_unit(vec3 v){return length(v)>0.?normalize(v):vec3(0);}
 )";

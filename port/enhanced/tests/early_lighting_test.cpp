@@ -292,6 +292,7 @@ void check() {
         glBindTexture(GL_TEXTURE_2D, shadow.depth_texture());
         glActiveTexture(GL_TEXTURE0);
         glUniform1i(shader.uniform("sun_shadow_enabled"), shadows ? 1 : 0);
+        glUniform1i(shader.uniform("sun_shadow_count"), input.shadow_cascades.main);
         glUniform1i(
             shader.uniform("sun_shadow_fast"), input.shadow_filter == renderer::ShadowFilter::Fast
         );
@@ -306,12 +307,9 @@ void check() {
         glActiveTexture(GL_TEXTURE0 + 7);
         glBindTexture(GL_TEXTURE_2D, shadow.depth_texture());
         glActiveTexture(GL_TEXTURE0);
-        glUniform1f(
-            shader.uniform("fill_shadow_end"),
-            fill_mode == 1   ? 128.f
-            : fill_mode == 2 ? 1.f
-                             : 0.f
-        );
+        glUniform1i(shader.uniform("fill_shadow_count"), input.shadow_cascades.fill);
+        glUniform1f(shader.uniform("fill_shadow_near"), .1f);
+        glUniform4f(shader.uniform("fill_shadow_ends"), fill_mode == 1 ? 128.f : 1.f, 128, 0, 0);
         glUniform1i(shader.uniform("ship_fill_shadow_enabled"), fill_mode == 2 ? 1 : 0);
 
         // Fill modes bind the third cascade matrix.
@@ -598,11 +596,12 @@ void check() {
                         glDepthMask(GL_TRUE);
                         glClearDepth(1.0);
                         glClear(GL_DEPTH_BUFFER_BIT);
-                        input.space_shadows = true;
 
-                        // Each fill mode.
-                        for (int mode : {1, 2}) {
+                        for (int mode : {1, 2, 3}) {
                             fill_mode = mode;
+                            input.shadow_cascades = mode == 3
+                                                        ? renderer::DirectionalShadowCascades{1, 2}
+                                                        : renderer::DirectionalShadowCascades{2, 1};
                             const auto cached = draw_cached();
                             const auto direct = draw(false, false);
 
@@ -611,7 +610,7 @@ void check() {
                         }
 
                         fill_mode = 0;
-                        input.space_shadows = false;
+                        input.shadow_cascades = {};
                         glBindFramebuffer(GL_FRAMEBUFFER, shadow.id());
                         glDepthMask(GL_TRUE);
                         glClearDepth(.75);

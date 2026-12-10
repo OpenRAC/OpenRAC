@@ -127,7 +127,7 @@ void main() {
         values[index] = early_pack_light(early_ambient(), 1.0);
         guides[index * 2] = 0u;
         guides[index * 2 + 1] = 255u << 20u;
-        if (early_cloud_guides != 0 || fill_shadow_end > 0.0) {
+        if (early_cloud_guides != 0 || fill_shadow_count > 0) {
             guides[half_extent.x * half_extent.y * 2 + index] = 0xffffu;
         }
         return;
@@ -151,7 +151,7 @@ void main() {
     }
     irradiance *= ao;
     float shadow = sun_shadow_visibility(world, normal, normal);
-    if (early_cloud_guides != 0 || fill_shadow_end > 0.0) {
+    if (early_cloud_guides != 0 || fill_shadow_count > 0) {
         float cloudy_sun = early_cloud_guides != 0 ? clouded_sun_visibility(world, shadow) : shadow;
         float fill = fill_shadow_visibility(world, normal);
         guides[half_extent.x * half_extent.y * 2 + index] =

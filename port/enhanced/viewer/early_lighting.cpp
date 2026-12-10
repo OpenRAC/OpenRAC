@@ -140,7 +140,7 @@ struct EarlyLighting::CacheLayout {
     int scale;                // Pixels a side of one cell.
     std::size_t cells;        // Cells of the lighting buffer.
     std::size_t guide_words;  // Words of the guide buffer.
-    bool extra_guides;        // True when the guides carry cloud or space shadows.
+    bool extra_guides;        // True when the guides carry cloud or fill shadows.
 };
 
 renderer::Shader* EarlyLighting::compute_variant(bool fast, int s, std::string& error) {
@@ -273,7 +273,7 @@ bool EarlyLighting::render(
     const int s = normal ? 4 : 2;
     const std::size_t cells = std::size_t((width + s - 1) / s) * ((height + s - 1) / s);
     const bool cloud_guides = input.cloud_shadows.effective_strength() > 0.f;
-    const bool extra_guides = cloud_guides || input.space_shadows;
+    const bool extra_guides = cloud_guides || input.shadow_cascades.fill > 0;
     const std::size_t guide_words = cells * (extra_guides ? 3 : 2);
 
     // The guide buffer must fit the device's texture buffer limit.

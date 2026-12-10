@@ -66,7 +66,9 @@ uniform vec4 sun_shadow_ends;
 uniform float sun_shadow_near;
 uniform int sun_shadow_enabled;
 uniform int sun_shadow_count;
-uniform float fill_shadow_end;
+uniform int fill_shadow_count;
+uniform vec4 fill_shadow_ends;
+uniform float fill_shadow_near;
 uniform int ship_fill_shadow_enabled;
 uniform vec3 fill_shadow_direction;
 uniform int sun_shadow_fast;
@@ -825,58 +827,56 @@ float sun_cascade_visibility(int cascade, vec3 p, vec3 n, vec3 plane_normal) {
     return sun_shadow_pcf_rect(sun_shadow_map3, rect, position, bias, slope);
 }
 
-float sun_shadow_visibility(vec3 p, vec3 n, vec3 plane_normal) {
-    if (sun_shadow_enabled == 0) {
-        return 1.0;
-    }
+float directional_cascade_visibility(vec3 p, vec3 n, vec3 plane_normal, int first, int count,
+                                     float near_distance, vec4 ends) {
     float distance = -(sun_shadow_view * vec4(p, 1.0)).z;
-    int last = sun_shadow_count == 2 ? 1 : 3;
-    if (distance < sun_shadow_near || distance >= sun_shadow_ends[last]) {
+    int last = count - 1;
+    if (distance < near_distance || distance >= ends[last]) {
         return 1.0;
     }
-    int cascade = distance < sun_shadow_ends.x
-                      ? 0
-                      : (distance < sun_shadow_ends.y ? 1 : (distance < sun_shadow_ends.z ? 2 : 3));
+    int cascade = distance < ends.x ? 0 : (distance < ends.y ? 1 : (distance < ends.z ? 2 : 3));
     int samples = 1;
-    float blend = 0.0;
+    // The fill's outer edge fades even with fast shadow filtering.
+    bool transition = first != 0 && cascade == last;
 #if !defined(OPENRAC_PROBE_FAST) && !defined(OPENRAC_CHEAP_SHADOWS)
-    if (sun_shadow_fast == 0) {
-        float start = cascade == 0 ? sun_shadow_near : sun_shadow_ends[cascade - 1];
-        blend = smoothstep(mix(start, sun_shadow_ends[cascade], 0.9),
-                           sun_shadow_ends[cascade], distance);
+    transition = transition || sun_shadow_fast == 0;
+#endif
+    float blend = 0.0;
+    if (transition) {
+        float start = cascade == 0 ? near_distance : ends[cascade - 1];
+        blend = smoothstep(mix(start, ends[cascade], 0.9), ends[cascade], distance);
         if (blend > 0.0 && cascade < last) {
             samples = 2;
         }
     }
-#endif
     // Sample both sides of the blend through one call site so the filter is inlined once.
     float visibility = 1.0;
     float next = 1.0;
     for (int tap = 0; tap < samples; ++tap) {
-        float sampled = sun_cascade_visibility(cascade + tap, p, n, plane_normal);
+        float sampled = sun_cascade_visibility(first + cascade + tap, p, n, plane_normal);
         if (tap == 0) {
             visibility = sampled;
         } else {
             next = sampled;
         }
     }
-#if defined(OPENRAC_PROBE_FAST) || defined(OPENRAC_CHEAP_SHADOWS)
-    return visibility;
-#else
-    return sun_shadow_fast != 0 ? visibility : mix(visibility, next, blend);
-#endif
+    return mix(visibility, next, blend);
+}
+
+float sun_shadow_visibility(vec3 p, vec3 n, vec3 plane_normal) {
+    if (sun_shadow_enabled == 0) {
+        return 1.0;
+    }
+    return directional_cascade_visibility(p, n, plane_normal, 0, sun_shadow_count,
+                                          sun_shadow_near, sun_shadow_ends);
 }
 
 float fill_shadow_visibility(vec3 p, vec3 n) {
-    if (fill_shadow_end <= 0.0) {
+    if (fill_shadow_count == 0) {
         return 1.0;
     }
-    float distance = -(sun_shadow_view * vec4(p, 1.0)).z;
-    float visibility = 1.0;
-    if (distance >= sun_shadow_near && distance < fill_shadow_end) {
-        float world = sun_cascade_visibility(2, p, n, n);
-        visibility = mix(world, 1.0, smoothstep(fill_shadow_end * 0.9, fill_shadow_end, distance));
-    }
+    float visibility = directional_cascade_visibility(p, n, n, sun_shadow_count, fill_shadow_count,
+                                                       fill_shadow_near, fill_shadow_ends);
     if (ship_fill_shadow_enabled != 0) {
         visibility = min(visibility, sun_cascade_visibility(3, p, n, n));
     }
@@ -921,7 +921,7 @@ void probe_directional_light(int light, vec4 selector, out vec4 colour, out vec3
         travel = mix(light_sets[a + 1].xyz, light_sets[b + 1].xyz, blend);
     }
     if (light == 0 && probe_sunlight_direction.w != 0.0) travel = probe_sunlight_direction.xyz;
-    if (light == 1 && fill_shadow_end > 0.0) travel = fill_shadow_direction;
+    if (light == 1 && fill_shadow_count > 0) travel = fill_shadow_direction;
 }
 
 #ifdef OPENRAC_SHADING_BRDF

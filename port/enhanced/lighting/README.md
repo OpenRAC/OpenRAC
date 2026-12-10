@@ -358,8 +358,13 @@ zero can fade a shaft into darkness. Material emission is evaluated separately.
 
 Enhanced direct lighting uses one main light across the level. A level's
 `directional-lighting.json` enables its shared fill with `{"version": 1, "fill_light": true}`.
-With shadows enabled, the fill gets its own shadow map. A missing file or `false` disables
-the fill. This is a runtime setting and can be changed in an existing export without rebaking.
+A missing file or `false` disables the fill by default. This runtime setting can be changed in
+an existing export without rebaking.
+In Enhanced Developer Settings, **Fill light** can use the level default or override it for the
+session. **Custom shadow cascade allocation** lets the main light use one to four cascades and
+the fill use zero to three, up to four in total. With both lights on, the default is two main
+cascades and one fill cascade. Zero fill cascades leaves the fill unshadowed. On ship levels,
+the local fill shadow needs a spare slot.
 The renderer initializes both lights from the level's first authored set.
 Optional `main` and `fill` objects set level defaults for `colour` (linear RGB, 0 through 1),
 `intensity` (0 through 64) and `direction` (world-space ray travel). Use **Copy directional lights
