@@ -824,4 +824,15 @@ int api_service_find(
 
 int api_play_card(openrac_mod* mod, const char* key, const openrac_card* card);
 
+int api_vendor_paint_color_set(openrac_mod* mod, int paint, std::uint32_t color);
+
+int api_vendor_row_add(
+    openrac_mod* mod,
+    std::uint32_t mask,
+    std::uint32_t value,
+    int price,
+    int skill_points,
+    const char* name
+);
+
 }  // namespace openrac::mods::detail

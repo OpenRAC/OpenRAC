@@ -183,9 +183,11 @@ std::int32_t wrench_class(std::int32_t pack) {
 constexpr std::int32_t kShipClass = 3412;
 constexpr std::int32_t kShipBodyClasses = 6030;
 constexpr std::int32_t kShipBodies = 3;
-// And its picture, one of 18 paint jobs, by func_002926B8, which keeps its number at +0x30
-// (extractor/port.py's "ship_paints").
-constexpr std::int32_t kShipPaints = 18;
+// And its picture, one of the disc's 18 paint jobs, by func_002926B8, which keeps its number at
+// +0x30 (extractor/port.py's "ship_paints"). The port reads the number as 8 bits where the disc
+// reads 5 (games/rac2/decomp-patches): a mod draws paints 18-255 from its own pictures
+// (scene/level.cpp), and the port's func_002926B8 reads none of those from the disc.
+constexpr std::int32_t kShipPaints = 256;
 
 // A class's bangles: parts of its mesh past its LOD lists, which a moby draws by the bits of its
 // bangle word (+0x7C, an s16; MobyProc, func_002A4E68 at 0x2A5E78): bit 15 clear, the class's mesh
@@ -571,7 +573,7 @@ public:
 
     bool mobys_take_point_lights() const override { return true; }
 
-    // The paint job on his ship: func_002926B8 loads one of the 18 over the ship's picture (the
+    // The paint job on his ship: func_002926B8 loads one of the 256 over the ship's picture (the
     // level's load by 0x001A7AF2, the Ship Shack's preview by the one shown) and keeps its number.
     int texture_variant(std::span<const std::uint8_t> ram) const override {
         const auto paint = at<std::int32_t>(ram, release_.ship_paint);

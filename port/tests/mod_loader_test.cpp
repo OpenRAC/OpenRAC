@@ -1310,6 +1310,19 @@ void the_world_reaches_the_game(const fs::path& plugins, const fs::path& dir) {
         );
         return 6;
     };
+    // The Ship Shack's list (1.43): paint 18's colour and a row are taken, as the game's host says.
+    play.vendor_paint_color_set = [](int paint, std::uint32_t color) {
+        g_played.push_back("paint_color " + std::to_string(paint) + " " + std::to_string(color));
+        return paint == 18 ? 1 : 0;
+    };
+    play.vendor_row_add =
+        [](std::uint32_t mask, std::uint32_t value, int price, int skill_points, const char* name) {
+            g_played.push_back(
+                "row " + std::to_string(mask) + " " + std::to_string(value) + " "
+                + std::to_string(price) + " " + std::to_string(skill_points) + " " + name
+            );
+            return 1;
+        };
     h.play = &play;
     h.cards = dir / "cards";
     g_phase = OPENRAC_GAME_PHASE_PLAYING;
@@ -1545,6 +1558,25 @@ void the_world_reaches_the_game(const fs::path& plugins, const fs::path& dir) {
         g_scene = -1;
     }
     CHECK(mods::play_notice() == "Waiting for the other players to arrive");
+    // The Ship Shack's list goes to the game's host; no name, or no mod, is refused.
+    {
+        using mods::detail::api_vendor_paint_color_set;
+        using mods::detail::api_vendor_row_add;
+        openrac_mod shack;
+        shack.id = "shack";
+        g_played.clear();
+        CHECK(api_vendor_paint_color_set(&shack, 18, 0xFF) == OPENRAC_OK);
+        CHECK(api_vendor_paint_color_set(&shack, 19, 0xFF) == OPENRAC_E_UNKNOWN);
+        CHECK(api_vendor_row_add(&shack, 0x1F0000u, 18u << 16, 5, 0, "Nebula") == OPENRAC_OK);
+        CHECK(api_vendor_row_add(&shack, 0x1F0000u, 18u << 16, 5, 0, nullptr) == OPENRAC_E_UNKNOWN);
+        CHECK(
+            api_vendor_row_add(nullptr, 0x1F0000u, 18u << 16, 5, 0, "Nebula") == OPENRAC_E_UNKNOWN
+        );
+        const std::vector<std::string> routed =
+            {"paint_color 18 255", "paint_color 19 255", "row 2031616 1179648 5 0 Nebula"};
+        CHECK(g_played == routed);
+        g_played.clear();
+    }
     // A mod's cards: shown, updated in place (the overlay takes the latest), refused when it cannot
     // be read, and taken away.
     openrac_mod card_mod;
