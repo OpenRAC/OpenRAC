@@ -20,9 +20,9 @@ using namespace gl;
 namespace {
 namespace graph = renderer::graph;
 // The mask header contains one count followed by 128 selected region indices.
-constexpr std::uint64_t kPrefix = (ProbeSelection::selected_capacity + 1) * sizeof(unsigned);
+constexpr std::uint64_t kPrefix = (ProbeSelection::kSelectedCapacity + 1) * sizeof(unsigned);
 // Each opaque or translucent tile stores one bit per selected region.
-constexpr unsigned kWords = ProbeSelection::selected_capacity / 32;
+constexpr unsigned kWords = ProbeSelection::kSelectedCapacity / 32;
 // All shader stages may consume the completed mask allocation and its input metadata.
 constexpr graph::Stage kShaders =
     graph::Stage::VertexShader | graph::Stage::FragmentShader | graph::Stage::ComputeShader;

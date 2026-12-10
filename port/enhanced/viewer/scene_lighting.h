@@ -205,6 +205,29 @@ private:
     void bind_surface_material(
         const renderer::Shader& shader, std::uint32_t model, int slot, const scene::Material& source
     ) const;
+    // Sets the dielectric specular of `response` at the uniform `dielectric`, or turns it off.
+    void bind_dielectric(
+        const renderer::Shader& shader, int dielectric, const enhanced::MaterialResponse* response
+    ) const;
+    // Binds the wetness and fur of `response` for slot `slot` of `model`.
+    void bind_response_wetness(
+        const renderer::Shader& shader,
+        std::uint32_t model,
+        int slot,
+        const enhanced::MaterialResponse& response
+    ) const;
+    // Sets the reflection, and the glass of a glass surface, of `source` on `model`.
+    void bind_reflection_material(
+        const renderer::Shader& shader,
+        std::uint32_t model,
+        const scene::Material& source,
+        const enhanced::MaterialResponse* response
+    ) const;
+    // Lists the chrome moby classes of `level` for the material pane and remembers each model's
+    // class.
+    std::vector<enhanced::ReflectionSubject> reflection_subjects(const scene::LevelData& level);
+    // Loads the foliage and material overrides of `level`; a level without them still runs.
+    void load_materials(const scene::LevelData& level);
     std::map<std::uint32_t, int>
         m_reflection_classes;  // Authored object identity for chrome overrides.
 #ifdef OPENRAC_LIGHT_AUTHORING

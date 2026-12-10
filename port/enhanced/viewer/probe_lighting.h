@@ -191,6 +191,8 @@ public:
     bool all_volume_bounds = false;        // OPENRAC_PROBE_SPHERES=all: every resident region.
 
 private:
+    // The atlas being uploaded by upload_regions, and its scratch buffers.
+    struct AtlasUpload;
     // Returns 1 for static receivers, 2 for mobys and 0 for layers that keep the original lighting.
     int receiver_for_layer(scene::Layer layer, bool all_static_receivers) const;
     EnvironmentLighting m_environment;  // Reflection captures matching the active diffuse bake.
@@ -209,12 +211,69 @@ private:
     std::future<ProbeBakeRead> m_pending_read;
     std::shared_ptr<std::atomic<bool>> m_cancel_read;  // Set to stop the read.
     int m_pending_level = -1;                          // Level being read; -1 for none.
+    // Reads and uploads the bake at `path` for `level` now; a bad bake fails the load.
+    void read_now(const scene::LevelData& level, const std::string& path);
+    // Starts reading the bake at `path` for `level` on another thread; an empty `path` is looked
+    // for under `root` there.
+    void read_in_background(
+        const scene::LevelData& level, const std::string& path, const std::filesystem::path& root
+    );
     // Uploads a background read once it is ready; nothing while it is still running.
     void poll_load();
     // Stops a background read and waits for it to end.
     void cancel_load();
     // Uploads a verified bake and turns probe lighting on; throws when the upload fails.
     void finish_load(ProbeBakeRead read);
+    // Uploads the volume and regions of `read`, or the volume alone when the regions do not fit,
+    // and loads the reflections lit with them. Throws when the volume does not upload.
+    void upload_read(ProbeBakeRead& read);
+    // Loads the optional medial axis and area light reports beside the bake at `path`.
+    void load_overlays(const std::string& path);
+    // Packs the look `regions` into the uniform array.
+    void read_look_regions(const std::vector<ProbeLookRegion>& regions);
+    // Applies the starting view and sphere settings of OPENRAC_PROBE_VIEW, OPENRAC_PROBE_BACKLIGHT
+    // and OPENRAC_PROBE_SPHERES. Throws on an unknown view.
+    void apply_view_settings();
+    // Sets the probe controls of `shader` for receivers of `layer`; see bind.
+    void bind_controls(
+        const renderer::Shader& shader, scene::Layer layer, bool all_static_receivers
+    ) const;
+    // Sets the sparse and dense grids of `shader` and binds the atlas.
+    void bind_grids(const renderer::Shader& shader) const;
+    // Draws the environment, medial axis and area light overlays that are on.
+    void draw_overlays(const renderer::FrameInput& input, renderer::RenderState& state);
+    // Builds the sphere shader and geometry. False, with the spheres turned off, when it fails.
+    bool build_sphere_shader();
+    // Draws the prepared spheres, through the scene first when they are x-rayed.
+    void draw_sphere_passes(renderer::RenderState& state);
+    // Draws the prepared spheres once.
+    void draw_sphere_instances(renderer::RenderState& state) const;
+    // Frees the sphere geometry and turns the sphere views off; part of release.
+    void release_spheres();
+    // Frees the atlas and forgets the regions; part of release.
+    void release_atlas();
+    // Throws unless `volume` and every dense region carry GPU-ready data.
+    void require_gpu_data(const lighting::ProbeVolume& volume) const;
+    // Makes and fills the atlas texture of every probe map. Throws when an upload fails.
+    void upload_maps(const lighting::ProbeVolume& volume, AtlasUpload& atlas);
+    // Logs the atlas `atlas` made of `volume`, with `probe_bytes` per probe.
+    void report_upload(
+        const lighting::ProbeVolume& volume, const AtlasUpload& atlas, std::size_t probe_bytes
+    ) const;
+    // Binds the atlas texture of probe map `map` and sets its sampling.
+    void bind_map(unsigned map) const;
+    // Uploads the packed pixels of probe map `map`: blocks of side `block`, or texels at `scale`.
+    void store_map(
+        unsigned map,
+        const AtlasUpload& atlas,
+        unsigned block,
+        unsigned scale,
+        bool compressed_depth
+    ) const;
+    // Sets the sunlight scale and direction of `shader`, and the normal bias between them.
+    void bind_sunlight(const renderer::Shader& shader) const;
+    // Sets the grid, weight and atlas offset of each dense slot of `shader`.
+    void bind_dense_slots(const renderer::Shader& shader) const;
     // Releases the lighting and reports `why` as the load error.
     void fail_load(std::string why);
     bool m_volume_bounds_failed = false;  // Suppresses repeated shader errors until release.
@@ -245,6 +304,29 @@ private:
     std::vector<unsigned> m_region_offsets;                 // Atlas offset of each resident region.
     bool m_camera_started = false;                          // True once the camera has moved once.
     std::chrono::steady_clock::time_point m_region_time{};  // Time of the last region update.
+    // Picks how depth is read from the volume's depth format and the device.
+    void choose_depth_mode(const lighting::ProbeVolume& volume);
+    // Checks `regions` against `volume` and keeps them with their grids and atlas offsets.
+    // Returns their atlas tiles; throws when they do not match.
+    std::size_t adopt_regions(
+        const lighting::ProbeVolume& volume, std::vector<lighting::ProbeVolume> regions
+    );
+    // Keeps every region resident when they fit the budget and the GPU selection. Returns the
+    // bytes of one probe of `side` texels.
+    std::size_t choose_residency(
+        const lighting::ProbeVolume& volume, unsigned side, std::size_t total_regions
+    );
+    // Widens the atlas until it fits the device's `limit`. Returns its rows; throws when even
+    // streamed slots do not fit.
+    std::size_t size_atlas(
+        const lighting::ProbeVolume& volume, unsigned side, std::size_t total_regions, int limit
+    );
+    // Makes and fills the atlas texture of probe map `map`.
+    void upload_map(unsigned map, const lighting::ProbeVolume& volume, AtlasUpload& atlas);
+    // Finds the valid probe near the middle of `volume` that seeds missing early lighting.
+    void seed_early_ambient(const lighting::ProbeVolume& volume);
+    // Lists the spheres of `volume` and the dense regions, valid ones first.
+    void list_spheres(const lighting::ProbeVolume& volume);
     // Uploads `region` into dense `slot`.
     void upload_region(unsigned slot, int region);
     // Uploads complete canonical rows at `offset` without changing the packed probe bytes.

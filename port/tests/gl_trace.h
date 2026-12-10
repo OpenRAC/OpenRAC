@@ -10,21 +10,25 @@
 // Floats are written with four significant digits before they are hashed, so the C library's maths
 // cannot move them. Data that may hold floats is hashed one 32-bit word at a time: a normal float
 // word by its value at four digits, any other word by its bits. Only the thread that made the trace
-// is recorded.
+// is recorded. A test can leave out the values of a uniform that the wall clock sets.
 
 #pragma once
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
 #include <format>
 #include <memory>
+#include <set>
 #include <string>
 #include <string_view>
 #include <thread>
 #include <tuple>
 #include <type_traits>
+#include <utility>
+#include <vector>
 
 #include "renderer/gl/gl.h"
 #include "renderer/world/gl_world.h"
@@ -41,6 +45,10 @@ public:
     // Returns the number of calls so far.
     [[nodiscard]] std::uint64_t calls() const { return m_calls; }
 
+    // Leaves the values set to the uniform called `uniform` out of the hash, for a value the wall
+    // clock gives; the calls that set it are still counted. Holds for locations looked up after it.
+    void ignore_uniform(std::string uniform) { m_ignored.push_back(std::move(uniform)); }
+
     // Records one call of the function `name` with `args`.
     template <typename... A>
     void record(std::string_view name, const A&... args) {
@@ -51,12 +59,47 @@ public:
 
         ++m_calls;
         mix(name);
+
+        // The value of an ignored uniform is left out.
+        if (ignored_value(name, args...)) {
+            return;
+        }
+
         (add(args), ...);
         const auto [data, bytes] = upload(name, std::tuple<const A&...>(args...));
 
         // Only data with a known size is added.
         if (data != nullptr && bytes != 0) {
             mix_words(data, bytes);
+        }
+    }
+
+    // Notes the `result` of the call `name` with `args`, made after the call was recorded: the
+    // location of an ignored uniform.
+    template <typename R, typename... A>
+    void returned(std::string_view name, const R& result, const A&... args) {
+        // Only glGetUniformLocation(program, name) on the recorded thread is noted.
+        if constexpr (sizeof...(A) == 2 && std::is_integral_v<R>) {
+            const std::tuple<const A&...> list(args...);
+
+            using Program = std::remove_cvref_t<std::tuple_element_t<0, std::tuple<A...>>>;
+            using Name = std::remove_cvref_t<std::tuple_element_t<1, std::tuple<A...>>>;
+
+            // Other functions with two arguments are not.
+            if constexpr (std::is_integral_v<Program> && std::is_same_v<Name, const char*>) {
+                const char* uniform = std::get<1>(list);
+
+                // Another thread, another function or another uniform is not noted.
+                if (std::this_thread::get_id() != m_thread || name != "glGetUniformLocation"
+                    || uniform == nullptr
+                    || std::find(m_ignored.begin(), m_ignored.end(), uniform) == m_ignored.end()) {
+                    return;
+                }
+
+                m_ignored_locations.emplace(
+                    static_cast<std::int64_t>(std::get<0>(list)), static_cast<std::int64_t>(result)
+                );
+            }
         }
     }
 
@@ -70,6 +113,30 @@ private:
         const void* data = nullptr;
         std::size_t bytes = 0;
     };
+
+    // Returns whether the call `name` with `args` sets an ignored uniform of the program in use;
+    // notes the program glUseProgram puts in use.
+    template <typename... A>
+    bool ignored_value(std::string_view name, const A&... args) {
+        // Only calls whose first argument is a number name a program or a location.
+        if constexpr (sizeof...(A) == 0) {
+            return false;
+        } else if constexpr (!std::is_integral_v<
+                                 std::remove_cvref_t<std::tuple_element_t<0, std::tuple<A...>>>>) {
+            return false;
+        } else {
+            const auto first = static_cast<std::int64_t>(std::get<0>(std::tie(args...)));
+
+            // glUseProgram changes the program the locations belong to.
+            if (name == "glUseProgram") {
+                m_program = first;
+                return false;
+            }
+
+            return name.starts_with("glUniform")
+                   && m_ignored_locations.contains({m_program, first});
+        }
+    }
 
     // Adds `text` and a separator to the hash.
     void mix(std::string_view text) {
@@ -270,6 +337,10 @@ private:
     std::uint64_t m_hash = kFnvOffset;                      // FNV-1a hash of the calls so far.
     std::uint64_t m_calls = 0;                              // Calls recorded so far.
     std::thread::id m_thread = std::this_thread::get_id();  // The thread that is recorded.
+    std::vector<std::string> m_ignored;                     // Uniforms whose values are left out.
+    std::set<std::pair<std::int64_t, std::int64_t>>
+        m_ignored_locations;     // Their programs and locations.
+    std::int64_t m_program = 0;  // The program in use.
 };
 
 // Records the GL calls made while it lives, into a hash. One at a time.
@@ -289,6 +360,9 @@ public:
 
     // Returns the number of calls so far.
     [[nodiscard]] std::uint64_t calls() const { return m_calls->calls(); }
+
+    // Leaves the values set to the uniform called `uniform` out of the hash; see GlCallHash.
+    void ignore_uniform(std::string uniform) { m_calls->ignore_uniform(std::move(uniform)); }
 
 private:
     // The hash the hooks record into; apart from the trace, so a const trace can be recorded into.
@@ -321,7 +395,19 @@ struct Hook<Slot, R(OPENRAC_GLAPI*)(A...)> {
             g_trace->record(g_name, args...);
         }
 
-        return g_real(args...);
+        // A function without a result is only called.
+        if constexpr (std::is_void_v<R>) {
+            g_real(args...);
+        } else {
+            R result = g_real(args...);
+
+            // The result is noted while a trace lives.
+            if (g_trace != nullptr) {
+                g_trace->returned(g_name, result, args...);
+            }
+
+            return result;
+        }
     }
 
     // Puts the hook in front of a loaded function called `name`.

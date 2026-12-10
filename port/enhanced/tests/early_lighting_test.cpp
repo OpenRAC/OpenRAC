@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cmath>
 #include <numbers>
+#include <optional>
 #include <vector>
 
 #include "enhanced/tests/gpu_probe_fixture.h"
@@ -22,6 +23,7 @@
 #include "renderer/world/gl_world.h"
 #include "renderer_shaders.h"
 #include "tests/check.h"
+#include "tests/gl_trace.h"
 #include "tests/graph_fixture.h"
 #include "tests/renderer_gl_context.h"
 using namespace openrac;
@@ -782,10 +784,22 @@ int main() {
         return test::kSkip;
     }
 
+    // Only the Vulkan renderer's calls are pinned: OpenGL names its objects itself.
+    std::optional<test::GlTrace> trace;
+
+    // On Vulkan, record.
+    if (is_vulkan()) {
+        trace.emplace();
+    }
+
     check();
 #if defined(OPENRAC_VULKAN)
     CHECK(vkgl::submission_counters().validation_errors == 0);
 #endif
+    // Pinned before the refactor of enhanced/viewer: every GL call above, in order.
+    if (trace) {
+        test::check_trace(*trace, "early_lighting", "ca642cfc9e040aba");
+    }
 
     return test::result();
 }

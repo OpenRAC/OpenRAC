@@ -71,7 +71,7 @@ Triangle collision_triangle(const scene::LevelData& mesh, std::size_t first) {
         std::copy_n(vertex.position, 3, triangle[corner].begin());
 
         // Reject invalid positions before any projection or integer conversion.
-        for (double value : triangle[corner]) {
+        for (const double value : triangle[corner]) {
             // Malformed geometry must not reach raster arithmetic.
             if (!std::isfinite(value) || std::abs(value) >= 100'000) {
                 throw std::runtime_error("invalid water collision coordinate");
