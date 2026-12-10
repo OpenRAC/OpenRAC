@@ -51,6 +51,8 @@ ImU32 tone_colour(Tone tone) {
             return ui().err;
         case Tone::Live:
             return ui_colors::rgba(0xff, 0x5f, 0x5f);
+        case Tone::Bolt:
+            return ui_colors::rgba(0xb3, 0x8c, 0xff);
     }
     return ui().amber;
 }
@@ -97,6 +99,17 @@ void mark(ImDrawList* list, ImVec2 c, float r, Tone tone, ImU32 ink) {
             // Pulses like a camera's recording light.
             const float beat = 0.6f + 0.4f * std::sin(static_cast<float>(ImGui::GetTime()) * 4.0f);
             list->AddCircleFilled(c, k * 0.85f, ui_colors::fade(ink, beat));
+            break;
+        }
+        case Tone::Bolt: {
+            // A lightning bolt: down from the top right, a step left, down to the bottom left.
+            const ImVec2 bolt[] = {
+                ImVec2(c.x + k * 0.35f, c.y - k),
+                ImVec2(c.x - k * 0.45f, c.y + k * 0.1f),
+                ImVec2(c.x + k * 0.45f, c.y - k * 0.1f),
+                ImVec2(c.x - k * 0.35f, c.y + k),
+            };
+            list->AddPolyline(bolt, 4, ink, ImDrawFlags_None, w);
             break;
         }
     }
@@ -284,9 +297,11 @@ void draw_card(
             l.where.c_str()
         );
     }
-    // Time left, as a line along the bottom that shrinks.
-    if (n.seconds > 0.0) {
-        const float t = static_cast<float>(std::clamp(card.left / n.seconds, 0.0, 1.0));
+    // Time left, as a line along the bottom that shrinks: the caller's, else the card's own.
+    if (n.progress >= 0.0f || n.seconds > 0.0) {
+        const float t = n.progress >= 0.0f
+                            ? std::min(n.progress, 1.0f)
+                            : static_cast<float>(std::clamp(card.left / n.seconds, 0.0, 1.0));
         const float x0 = a.x + round + dp(4.0f);
         const float x1 = b.x - round - dp(4.0f);
         const float line_y = b.y - dp(4.0f);

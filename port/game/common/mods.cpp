@@ -1109,6 +1109,7 @@ void fill_api(const Host& host) {
     g_api.on_mods_loaded = api_on_mods_loaded;
     g_api.service_provide = api_service_provide;
     g_api.service_find = api_service_find;
+    g_api.play_card = api_play_card;
     g_api_without_native_vulkan = g_api;
     g_api_without_native_vulkan.graphics = api_graphics_without_native_vulkan;
 }
