@@ -13,6 +13,7 @@ namespace openrac::mods::detail {
 void api_log(openrac_mod* mod, int level, const char* text) {
     const std::string_view id = mod != nullptr ? std::string_view(mod->id) : std::string_view("?");
     const char* t = text != nullptr ? text : "";
+
     switch (level) {
         case OPENRAC_LOG_DEBUG:
             log::debug("[mod {}] {}", id, t);
@@ -41,10 +42,13 @@ int api_game_data_dir(openrac_mod* mod, const char* game, char* out, std::uint32
     if (mod == nullptr || game == nullptr || out == nullptr || size == 0 || g_host == nullptr) {
         return OPENRAC_HOOK_UNKNOWN;
     }
+
     const std::string_view id = game;
+
     if (!valid_game_id(id)) {
         return 0;
     }
+
     if (id != g_host->game
         && std::none_of(
             mod->manifest.reads_games.begin(),
@@ -53,20 +57,28 @@ int api_game_data_dir(openrac_mod* mod, const char* game, char* out, std::uint32
         )) {
         return OPENRAC_HOOK_REFUSED;
     }
+
     const fs::path data = game_data_folder(*g_host, id);
+
     if (data.empty()) {
         return OPENRAC_HOOK_UNKNOWN;
     }
+
     if (!holds_game_data(data)) {
         return 0;
     }
+
     const std::u8string text = data.u8string();
     std::string path;
+
     path.assign(text.begin(), text.end());
+
     if (path.size() + 1 > size) {
         return OPENRAC_HOOK_UNKNOWN;
     }
+
     std::memcpy(out, path.c_str(), path.size() + 1);
+
     return static_cast<int>(path.size());
 }
 
@@ -78,16 +90,22 @@ const char* api_data_dir(openrac_mod* mod) {
         || mod->id.find_first_of("/\\:") != std::string::npos) {
         return nullptr;
     }
+
     if (mod->data_dir.empty()) {
         const std::filesystem::path dir = g_host->mod_data / mod->id;
         std::error_code e;
+
         std::filesystem::create_directories(dir, e);
+
         if (e || !std::filesystem::is_directory(dir, e)) {
             return nullptr;
         }
+
         const std::u8string path = dir.u8string();
+
         mod->data_dir.assign(path.begin(), path.end());
     }
+
     return mod->data_dir.c_str();
 }
 
@@ -97,7 +115,9 @@ void* api_function(const char* name) {
     if (openrac_host_fn fn = openrac_guest_function_named(name)) {
         return reinterpret_cast<void*>(fn);
     }
+
     const HookPoint* p = find_hook_point(name);
+
     return p != nullptr && p->symbol != nullptr
                ? reinterpret_cast<void*>(openrac_guest_function_named(p->symbol))
                : nullptr;
@@ -123,6 +143,7 @@ openrac_gaddr api_stack_push(uint32_t size, openrac_gaddr* saved) {
     if (saved != nullptr) {
         *saved = openrac_guest_sp;
     }
+
     return openrac_guest_frame(size);
 }
 
@@ -134,12 +155,16 @@ int api_plugins_folder(char* out, std::uint32_t size) {
     if (out == nullptr || size == 0 || g_host == nullptr) {
         return 0;
     }
+
     const std::string folder = g_host->list.parent_path().string();
+
     // A path cut short is another path: none rather than that.
     if (folder.empty() || folder.size() >= size) {
         return 0;
     }
+
     std::memcpy(out, folder.c_str(), folder.size() + 1);
+
     return static_cast<int>(folder.size());
 }
 
@@ -151,14 +176,19 @@ const char* pack_folder() {
 // folders hold what the editor packed, cutscenes among them.
 int api_pack_folder(char* out, std::uint32_t size) {
     const char* pack = pack_folder();
+
     if (out == nullptr || size == 0 || pack == nullptr) {
         return 0;
     }
+
     const std::string folder = pack;
+
     if (folder.empty() || folder.size() >= size) {
         return 0;
     }
+
     std::memcpy(out, folder.c_str(), folder.size() + 1);
+
     return static_cast<int>(folder.size());
 }
 
@@ -166,18 +196,23 @@ int api_pack_folder(char* out, std::uint32_t size) {
 // disc's five), "ja" for a Japanese disc.
 int api_game_language(char* out, std::uint32_t size) {
     static constexpr const char* kCodes[] = {"en", "fr", "de", "es", "it"};
+
     if (out == nullptr || size < 3) {
         return 0;
     }
+
     const std::string_view version = g_host != nullptr ? std::string_view(g_host->version) : "";
     const int lang = g_host != nullptr && g_host->language != nullptr ? g_host->language() : 0;
     const char* code = "en";
+
     if (version.find("jp") != std::string_view::npos) {
         code = "ja";
     } else if (lang >= 0 && lang < 5) {
         code = kCodes[lang];
     }
+
     std::memcpy(out, code, 3);
+
     return 2;
 }
 
@@ -209,6 +244,7 @@ bool service_name_of(const openrac_mod& mod, std::string_view name) {
         || !name.starts_with(mod.id) || name[mod.id.size()] != '/') {
         return false;
     }
+
     return std::all_of(
         name.begin() + static_cast<std::ptrdiff_t>(mod.id.size()) + 1, name.end(), [](char c) {
             return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '_'
@@ -223,7 +259,9 @@ int api_on_mods_loaded(openrac_mod* mod, openrac_frame_fn fn, void* user) {
     if (mod == nullptr || mod != g_loading || fn == nullptr) {
         return OPENRAC_E_TOO_LATE;
     }
+
     g_mods_loaded.push_back({fn, user, mod});
+
     return OPENRAC_OK;
 }
 
@@ -233,6 +271,7 @@ int api_service_provide(
     if (mod == nullptr || mod != g_loading) {
         return OPENRAC_E_TOO_LATE;
     }
+
     if (name == nullptr || table == nullptr || size == 0 || version == 0
         || !service_name_of(*mod, name)) {
         log::warn(
@@ -243,14 +282,17 @@ int api_service_provide(
         );
         return OPENRAC_E_UNKNOWN;
     }
+
     if (std::any_of(g_services.begin(), g_services.end(), [&](const Service& s) {
             return s.name == name;
         })) {
         log::warn("mod {}: service {} is offered already: the first stays", mod->id, name);
         return OPENRAC_E_TAKEN;
     }
+
     g_services.push_back({name, version, table, size, mod});
     log::info("mod {} offers service {} {}", mod->id, name, version);
+
     return OPENRAC_OK;
 }
 
@@ -258,28 +300,38 @@ int api_service_find(
     openrac_mod* mod, const char* name, std::uint32_t min_version, openrac_service* out
 ) {
     static_cast<void>(mod);
+
     if (out == nullptr || out->size < sizeof(openrac_service)) {
         return OPENRAC_E_UNKNOWN;
     }
+
     const std::uint32_t size = out->size;
+
     *out = openrac_service{};
     out->size = size;
+
     if (name == nullptr) {
         return OPENRAC_E_UNKNOWN;
     }
+
     const auto found = std::find_if(g_services.begin(), g_services.end(), [&](const Service& s) {
         return s.name == name;
     });
+
     if (found == g_services.end()) {
         return OPENRAC_E_UNKNOWN;
     }
+
     out->version = found->version;
     out->provider = found->mod->id.c_str();
+
     if (found->version < min_version) {
         return OPENRAC_E_SIGNATURE;
     }
+
     out->table_size = found->size;
     out->table = found->table;
+
     return OPENRAC_OK;
 }
 

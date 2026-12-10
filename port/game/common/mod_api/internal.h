@@ -128,7 +128,7 @@ struct OverlayCallback {
     openrac_mod* mod;
     openrac_overlay_fn fn;
     void* user;
-    std::uint32_t phases;  // OPENRAC_OVERLAY_* bits
+    std::uint32_t phases;        // OPENRAC_OVERLAY_* bits
     bool (*active)() = nullptr;  // Optional activity check for a built-in overlay.
 
     bool wanted(std::uint32_t phase) const {
@@ -400,6 +400,7 @@ struct MobyClasses {
     MobyClasses() : states(kSlots) {
         if (g_play != nullptr && g_play->mobys != nullptr) {
             const int n = g_play->mobys(states.data(), static_cast<int>(states.size()));
+
             states.resize(static_cast<std::size_t>(std::clamp(n, 0, static_cast<int>(kSlots))));
         } else {
             states.clear();

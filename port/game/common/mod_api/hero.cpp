@@ -14,11 +14,15 @@ int api_hero_pose(openrac_pose* out) {
     if (out == nullptr || out->size < sizeof(openrac_pose) || g_play == nullptr) {
         return OPENRAC_HOOK_UNKNOWN;
     }
+
     openrac_game_pose pose{};
+
     if (g_play->hero_pose(&pose) == 0) {
         return OPENRAC_HOOK_UNKNOWN;
     }
+
     std::memcpy(&out->level, &pose, sizeof pose);
+
     return OPENRAC_HOOK_OK;
 }
 
@@ -27,8 +31,11 @@ int api_hero_stand_in(openrac_mod* mod, const float position[3], int figure) {
         || g_play == nullptr || g_play->stand_in == nullptr) {
         return OPENRAC_HOOK_UNKNOWN;
     }
+
     const Figure* f = figure >= 0 ? own_figure(mod, figure) : nullptr;
+
     g_play->stand_in(position, f != nullptr ? f->moby : 0);
+
     return OPENRAC_HOOK_OK;
 }
 
@@ -37,11 +44,15 @@ int api_hero_held(openrac_held* out) {
         || g_play->hero_held == nullptr) {
         return OPENRAC_HOOK_UNKNOWN;
     }
+
     openrac_game_held held{};
+
     if (g_play->hero_held(&held) == 0) {
         return OPENRAC_HOOK_UNKNOWN;
     }
+
     std::memcpy(&out->count, &held, sizeof held);
+
     return OPENRAC_HOOK_OK;
 }
 
@@ -49,12 +60,15 @@ int api_hero_shots(openrac_shot* out, int max) {
     if (out == nullptr || max <= 0 || g_play == nullptr || g_play->hero_shots == nullptr) {
         return 0;
     }
+
     std::array<openrac_game_shot, OPENRAC_SHOTS_MAX> shots{};
     const int n = g_play->hero_shots(shots.data(), std::min(max, OPENRAC_SHOTS_MAX));
+
     for (int i = 0; i < n; ++i) {
         out[i].size = sizeof(openrac_shot);
         std::memcpy(&out[i].item, &shots[static_cast<std::size_t>(i)], sizeof(openrac_game_shot));
     }
+
     return n;
 }
 
@@ -64,6 +78,7 @@ int api_hero_place(openrac_mod* mod, const float position[3], float yaw, std::ui
         || !std::isfinite(yaw)) {
         return OPENRAC_HOOK_UNKNOWN;
     }
+
     return g_play->hero_place(position, yaw, flags) != 0 ? OPENRAC_HOOK_OK : OPENRAC_HOOK_UNKNOWN;
 }
 
@@ -71,6 +86,7 @@ int api_hero_grab(openrac_mod* mod, int animation, std::uint32_t flags) {
     if (mod == nullptr || g_play == nullptr || g_play->hero_grab == nullptr) {
         return OPENRAC_HOOK_UNKNOWN;
     }
+
     return g_play->hero_grab(animation, flags) != 0 ? OPENRAC_HOOK_OK : OPENRAC_HOOK_UNKNOWN;
 }
 
@@ -78,6 +94,7 @@ int api_hero_release(openrac_mod* mod) {
     if (mod == nullptr || g_play == nullptr || g_play->hero_let_go == nullptr) {
         return OPENRAC_HOOK_UNKNOWN;
     }
+
     return g_play->hero_let_go() != 0 ? OPENRAC_HOOK_OK : OPENRAC_HOOK_UNKNOWN;
 }
 
@@ -87,6 +104,7 @@ int api_hero_hold_at(openrac_mod* mod, const float position[3], float yaw) {
         || !std::isfinite(position[1]) || !std::isfinite(position[2]) || !std::isfinite(yaw)) {
         return OPENRAC_HOOK_UNKNOWN;
     }
+
     return g_play->hero_hold_at(position, yaw) != 0 ? OPENRAC_HOOK_OK : OPENRAC_HOOK_UNKNOWN;
 }
 
@@ -95,8 +113,11 @@ int api_hero_stand_in_as(openrac_mod* mod, const openrac_stand_in* as, int figur
         || g_play == nullptr || g_play->stand_in_as == nullptr) {
         return OPENRAC_HOOK_UNKNOWN;
     }
+
     const Figure* f = figure >= 0 ? own_figure(mod, figure) : nullptr;
+
     g_play->stand_in_as(as->position, f != nullptr ? f->moby : 0, as->state, as->health, as->flags);
+
     return OPENRAC_HOOK_OK;
 }
 
@@ -107,6 +128,7 @@ int api_hero_stand_in_read(openrac_mod* mod, openrac_stand_in* out) {
                == 0) {
         return OPENRAC_HOOK_UNKNOWN;
     }
+
     return OPENRAC_HOOK_OK;
 }
 
@@ -117,6 +139,7 @@ int api_hero_revive(openrac_mod* mod, const float position[3], std::uint32_t fla
                 || !std::isfinite(position[2])))) {
         return OPENRAC_HOOK_UNKNOWN;
     }
+
     return g_play->hero_revive(position, flags) != 0 ? OPENRAC_HOOK_OK : OPENRAC_HOOK_UNKNOWN;
 }
 
@@ -124,12 +147,15 @@ int api_hero_shots2(openrac_shot2* out, int max) {
     if (out == nullptr || max <= 0 || g_play == nullptr || g_play->hero_shots2 == nullptr) {
         return 0;
     }
+
     std::array<openrac_game_shot2, OPENRAC_SHOTS_MAX> shots{};
     const int n = g_play->hero_shots2(shots.data(), std::min(max, OPENRAC_SHOTS_MAX));
+
     for (int i = 0; i < n; ++i) {
         out[i].size = sizeof(openrac_shot2);
         std::memcpy(&out[i].item, &shots[static_cast<std::size_t>(i)], sizeof(openrac_game_shot2));
     }
+
     return n;
 }
 
@@ -138,8 +164,11 @@ int api_hero_set_pose(openrac_mod* mod, const openrac_pose* pose) {
         || g_play->hero_set_pose == nullptr || !holds_hook(mod, g_play->hero_update_hook)) {
         return OPENRAC_HOOK_UNKNOWN;
     }
+
     openrac_game_pose p{};
+
     std::memcpy(&p, &pose->level, sizeof p);
+
     return g_play->hero_set_pose(&p) != 0 ? OPENRAC_HOOK_OK : OPENRAC_HOOK_UNKNOWN;
 }
 
@@ -151,10 +180,13 @@ int api_hero_set_joints(openrac_mod* mod, const openrac_joint_offset* joints, in
         || (count > 0 && joints == nullptr)) {
         return OPENRAC_HOOK_UNKNOWN;
     }
+
     const std::uint32_t moby = g_play->hero_moby();
+
     if (moby == 0) {
         return OPENRAC_HOOK_UNKNOWN;
     }
+
     return set_joint_set(mod, moby, joints, count);
 }
 
@@ -162,6 +194,7 @@ int api_hero_hurt(openrac_mod* mod, int damage) {
     if (mod == nullptr || g_play == nullptr || g_play->hero_hurt == nullptr) {
         return -1;
     }
+
     return g_play->hero_hurt(damage);
 }
 
@@ -198,21 +231,26 @@ constexpr std::int32_t kWeaponItems = 64;
 
 void game_weapon_fire(const openrac_game_weapon_shot* shot) {
     openrac_weapon_shot out{};
+
     out.size = sizeof out;
     std::memcpy(&out.item, shot, sizeof *shot);
+
     for (const auto& w : g_fire_watch) {
         g_fire_mod = w.mod;
         g_fire_serial = shot->serial;
         w.fn(w.user, &out);
     }
+
     g_fire_mod = nullptr;
     g_fire_serial = 0;
 }
 
 void game_shot_end(const openrac_game_shot_end* end) {
     openrac_shot_end out{};
+
     out.size = sizeof out;
     std::memcpy(&out.item, end, sizeof *end);
+
     for (const auto& w : g_end_watch) {
         w.fn(w.user, &out);
     }
@@ -225,6 +263,7 @@ const WeaponLook* weapon_look_of(std::int32_t item) {
             return &*l;
         }
     }
+
     return nullptr;
 }
 
@@ -232,32 +271,40 @@ int game_moby_look(gaddr moby, std::int32_t item) {
     const std::uint32_t loads = loads_now();
     const std::lock_guard<std::mutex> lock(g_props_lock);
     const WeaponLook* look = weapon_look_of(item);
+
     if (look == nullptr) {
         return 0;
     }
+
     std::erase_if(g_materials, [&](const MaterialEntry& e) {
         return e.loads != loads || (e.mod == look->mod && e.material.moby == moby);
     });
     const auto own = std::count_if(g_materials.begin(), g_materials.end(), [&](const auto& e) {
         return e.mod == look->mod;
     });
+
     if (own >= OPENRAC_MOBY_MATERIALS_MAX) {
         return 0;
     }
+
     g_materials.push_back({look->mod, loads, {moby, look->material, look->rgb}, -1});
+
     return 1;
 }
 
 void game_particle_look(gaddr record, std::int32_t item) {
     const std::lock_guard<std::mutex> lock(g_props_lock);
     const WeaponLook* look = item >= 0 ? weapon_look_of(item) : nullptr;
+
     if (look == nullptr) {
         g_particle_looks.erase(record);
         return;
     }
+
     if (g_particle_looks.size() >= kParticleLooksMax && !g_particle_looks.contains(record)) {
         return;
     }
+
     g_particle_looks.insert_or_assign(
         record, ParticleLook{loads_now(), MobyMaterial{record, look->material, look->rgb}}
     );
@@ -267,11 +314,14 @@ int api_on_weapon_fire(openrac_mod* mod, openrac_weapon_fire_fn fn, void* user) 
     if (mod == nullptr || fn == nullptr || mod != g_loading_mod) {
         return OPENRAC_HOOK_TOO_LATE;
     }
+
     if (g_play == nullptr || g_play->weapon_refire == nullptr) {
         return OPENRAC_HOOK_UNKNOWN;
     }
+
     g_fire_watch.push_back({mod, fn, user});
     openrac_game_weapon_fired = game_weapon_fire;
+
     return OPENRAC_HOOK_OK;
 }
 
@@ -281,7 +331,9 @@ int api_weapon_refire(openrac_mod* mod, std::uint32_t serial, float yaw, float p
         || g_play->weapon_refire == nullptr) {
         return OPENRAC_HOOK_UNKNOWN;
     }
+
     const std::int32_t slot = g_play->weapon_refire(serial, yaw, pitch);
+
     return slot >= 0 ? slot : OPENRAC_HOOK_UNKNOWN;
 }
 
@@ -289,11 +341,14 @@ int api_on_shot_end(openrac_mod* mod, openrac_shot_end_fn fn, void* user) {
     if (mod == nullptr || fn == nullptr || mod != g_loading_mod) {
         return OPENRAC_HOOK_TOO_LATE;
     }
+
     if (g_play == nullptr || g_play->weapon_refire == nullptr) {
         return OPENRAC_HOOK_UNKNOWN;
     }
+
     g_end_watch.push_back({mod, fn, user});
     openrac_game_shot_ended = game_shot_end;
+
     return OPENRAC_HOOK_OK;
 }
 
@@ -306,19 +361,26 @@ int api_weapon_look(
         || g_play == nullptr || g_play->weapon_refire == nullptr) {
         return OPENRAC_HOOK_UNKNOWN;
     }
+
     const std::lock_guard<std::mutex> lock(g_props_lock);
+
     std::erase_if(g_weapon_looks, [&](const WeaponLook& l) {
         return l.mod == mod && l.item == item;
     });
+
     if (material != OPENRAC_MOBY_MATERIAL_NONE) {
         g_weapon_looks.push_back({mod, item, material, rgb});
     }
+
     const bool any = !g_weapon_looks.empty();
+
     openrac_game_moby_look = any ? game_moby_look : nullptr;
     openrac_game_particle_look = any ? game_particle_look : nullptr;
+
     if (!any) {
         g_particle_looks.clear();
     }
+
     return OPENRAC_HOOK_OK;
 }
 
@@ -327,6 +389,7 @@ openrac_gaddr api_weapon_record(openrac_mod* mod, std::int32_t item) {
         || item >= kWeaponItems) {
         return 0;
     }
+
     return g_play->weapon_record(item);
 }
 
@@ -354,25 +417,33 @@ void drop_weapon_shots(const openrac_mod* mod) {
     std::erase_if(g_fire_watch, mine);
     std::erase_if(g_end_watch, mine);
     std::vector<std::int32_t> released;
+
     for (const CullingHold& h : g_culling_holds) {
         if (mine(h)) {
             released.push_back(h.item);
         }
     }
+
     std::erase_if(g_culling_holds, mine);
+
     for (const std::int32_t item : released) {
         if (!culling_held(item) && g_play != nullptr && g_play->weapon_ignore_culling != nullptr) {
             g_play->weapon_ignore_culling(item, 0);
         }
     }
+
     if (g_fire_watch.empty()) {
         openrac_game_weapon_fired = nullptr;
     }
+
     if (g_end_watch.empty()) {
         openrac_game_shot_ended = nullptr;
     }
+
     const std::lock_guard<std::mutex> lock(g_props_lock);
+
     std::erase_if(g_weapon_looks, mine);
+
     if (g_weapon_looks.empty()) {
         openrac_game_moby_look = nullptr;
         openrac_game_particle_look = nullptr;
@@ -386,16 +457,20 @@ int api_weapon_ignore_culling(openrac_mod* mod, std::int32_t item, std::int32_t 
         || g_play->weapon_ignore_culling == nullptr) {
         return OPENRAC_E_UNKNOWN;
     }
+
     std::erase_if(g_culling_holds, [&](const CullingHold& h) {
         return h.mod == mod && h.item == item;
     });
+
     if (enabled != 0) {
         g_culling_holds.push_back({mod, item});
     }
+
     if (g_play->weapon_ignore_culling(item, culling_held(item) ? 1 : 0) == 0) {
         std::erase_if(g_culling_holds, [&](const CullingHold& h) { return h.item == item; });
         return OPENRAC_E_UNKNOWN;
     }
+
     return OPENRAC_OK;
 }
 
@@ -404,28 +479,38 @@ int api_rac1_ammo_panel_offset(openrac_mod* mod, int handle, int x, int y) {
         || y > 512) {
         return OPENRAC_HOOK_UNKNOWN;
     }
+
     const auto loads = loads_now();
+
     std::erase_if(g_ammo_panel_offsets, [loads](const auto& entry) {
         return entry.second.loads != loads;
     });
     const auto found = g_ammo_panel_offsets.find(handle);
+
     if (found != g_ammo_panel_offsets.end() && found->second.mod != mod) {
         return OPENRAC_HOOK_REFUSED;
     }
+
     if (x == 0 && y == 0) {
         if (found != g_ammo_panel_offsets.end()) {
             g_ammo_panel_offsets.erase(found);
         }
+
         return OPENRAC_HOOK_OK;
     }
+
     std::int32_t level = -1;
+
     if (phase_now(&level) != OPENRAC_PLAY_PLAYING || level < 0) {
         return OPENRAC_HOOK_UNKNOWN;
     }
+
     if (found == g_ammo_panel_offsets.end() && g_ammo_panel_offsets.size() >= 13) {
         return OPENRAC_HOOK_FULL;
     }
+
     g_ammo_panel_offsets.insert_or_assign(handle, AmmoPanelOffset{mod, loads, x, y});
+
     return OPENRAC_HOOK_OK;
 }
 

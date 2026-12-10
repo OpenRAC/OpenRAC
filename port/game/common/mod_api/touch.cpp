@@ -12,25 +12,31 @@ namespace openrac::mods::detail {
 
 int api_touch_define(openrac_mod* mod, const char* json) {
     std::string error;
+
     if (mod == nullptr || json == nullptr) {
         return OPENRAC_HOOK_UNKNOWN;
     }
+
     if (!touch::define(mod_id(mod), json, error)) {
         log::warn("mods: {}", error);
         return OPENRAC_HOOK_UNKNOWN;
     }
+
     return OPENRAC_HOOK_OK;
 }
 
 int api_touch_icon(openrac_mod* mod, const char* name, const char* svg) {
     std::string error;
+
     if (mod == nullptr || name == nullptr || svg == nullptr) {
         return OPENRAC_HOOK_UNKNOWN;
     }
+
     if (!touch::icon(mod_id(mod), name, svg, error)) {
         log::warn("mods: {}", error);
         return OPENRAC_HOOK_UNKNOWN;
     }
+
     return OPENRAC_HOOK_OK;
 }
 

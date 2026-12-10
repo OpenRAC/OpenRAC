@@ -19,6 +19,7 @@ const openrac_input* api_input(void) {
     }();
     const openrac_input* in =
         g_host != nullptr && g_host->input != nullptr ? g_host->input() : nullptr;
+
     return in != nullptr ? in : &none;
 }
 
@@ -26,21 +27,26 @@ int api_take_input(openrac_mod* mod, uint32_t devices) {
     if (mod == nullptr || mod != g_loading) {
         return OPENRAC_HOOK_TOO_LATE;
     }
+
     devices &= OPENRAC_INPUT_KEYBOARD | OPENRAC_INPUT_MOUSE;
+
     if (devices != 0 && g_host != nullptr && g_host->take_input != nullptr) {
         g_host->take_input(devices);
     }
+
     if ((devices & OPENRAC_INPUT_KEYBOARD) != 0) {
         log::info(
             "mod {} takes the keyboard: the port's own keys no longer press pad 0's buttons",
             mod->id
         );
     }
+
     return OPENRAC_HOOK_OK;
 }
 
 void api_capture_mouse(openrac_mod* mod, int capture) {
     (void)mod;
+
     if (g_host != nullptr && g_host->capture_mouse != nullptr) {
         g_host->capture_mouse(capture != 0);
     }
@@ -56,18 +62,22 @@ int api_set_motors(openrac_mod* mod, int port, int small_motor, int large_motor)
     // The game's two pad ports (on_pad's), libvib's small motor off or on, its large 0 to 255.
     // The game's thread only: the window's input reads the values without a lock.
     constexpr int kPorts = 2;
+
     if (mod == nullptr || port < 0 || port >= kPorts || (small_motor != 0 && small_motor != 1)
         || large_motor < 0 || large_motor > 255 || g_host == nullptr || g_host->motors == nullptr) {
         return OPENRAC_HOOK_UNKNOWN;
     }
+
     {
         // From now on the mod drives motors: the menu shows the player's vibration settings.
         const std::lock_guard<std::mutex> lock(g_motor_mods_lock);
+
         if (std::find(g_motor_mods.begin(), g_motor_mods.end(), mod) == g_motor_mods.end()) {
             g_motor_mods.push_back(mod);
         }
     }
     g_host->motors(mod, port, small_motor != 0, static_cast<std::uint8_t>(large_motor));
+
     return OPENRAC_HOOK_OK;
 }
 
