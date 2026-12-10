@@ -28,7 +28,9 @@ namespace openrac::frontend::debug_overlay {
 
 namespace {
 
+// Shows `text` as the tooltip of the last widget, also while it is greyed out.
 void control_tip(const char* text) {
+    // Disabled widgets still explain themselves, so the tooltip also shows on them.
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
         ImGui::SetTooltip("%s", text);
     }
@@ -40,12 +42,14 @@ bool setting_row(const char* label, Draw draw) {
     ImGui::PushID(label);
     bool changed = false;
 
+    // Column 0 holds the label and column 1 the control, the label column 1.15 times as wide.
     if (ImGui::BeginTable("row", 2, ImGuiTableFlags_SizingStretchProp)) {
         ImGui::TableSetupColumn("Setting", ImGuiTableColumnFlags_WidthStretch, 1.15f);
         ImGui::TableSetupColumn("Value", ImGuiTableColumnFlags_WidthStretch, 1.f);
         ImGui::TableNextRow();
         ImGui::TableSetColumnIndex(0);
         ImGui::AlignTextToFramePadding();
+        // The text after ## is the ImGui id, so the label shows only what comes before it.
         const std::string_view visible(label);
         const auto count = visible.find("##");
 
@@ -63,10 +67,12 @@ bool setting_row(const char* label, Draw draw) {
     return changed;
 }
 
+// Draws a checkbox setting row. True when the user changed it.
 bool checkbox(const char* label, bool* value) {
     return setting_row(label, [&] { return ImGui::Checkbox("##value", value); });
 }
 
+// Draws a float slider setting row from `lo` to `hi`. True when the user changed it.
 bool slider_float(
     const char* label,
     float* value,
@@ -80,6 +86,7 @@ bool slider_float(
     });
 }
 
+// Draws an integer slider setting row from `lo` to `hi`. True when the user changed it.
 bool slider_int(
     const char* label,
     int* value,
@@ -93,23 +100,28 @@ bool slider_int(
     });
 }
 
+// Draws a combo setting row; `items` is ImGui's list of zero-terminated names. True on a change.
 bool combo(const char* label, int* value, const char* items) {
     return setting_row(label, [&] { return ImGui::Combo("##value", value, items); });
 }
 
+// Draws a combo setting row from an array of `count` names. True on a change.
 bool combo(const char* label, int* value, const char* const items[], int count) {
     return setting_row(label, [&] { return ImGui::Combo("##value", value, items, count); });
 }
 
+// Draws a linear RGB colour setting row. True when the user changed it.
 bool colour_edit(const char* label, float* value) {
     return setting_row(label, [&] { return ImGui::ColorEdit3("##value", value); });
 }
 
+// Draws a three-float input setting row. True when the user changed it.
 bool input_float3(const char* label, float* value) {
     return setting_row(label, [&] { return ImGui::InputFloat3("##value", value); });
 }
 
 // Persistent blur tuning lives in its own section, separate from lighting diagnostics.
+// Blur needs the FSR3 library's motion vectors, so the section is greyed without it.
 bool motion_blur_controls(settings::Settings& graphics) {
     ImGui::SeparatorText("Motion blur");
     ImGui::BeginDisabled(!enhanced::Fsr3::available());
@@ -120,6 +132,7 @@ bool motion_blur_controls(settings::Settings& graphics) {
     ImGui::PushItemWidth(dp(190.f));
     auto& blur = graphics.motion_blur_settings;
 
+    // The slider ranges below are tuning ranges: trails of 1 to 128 pixels from 8 to 64 samples.
     changed |= slider_float(
         "Strength", &graphics.motion_blur_strength, 0, 1, "%.2f", ImGuiSliderFlags_AlwaysClamp
     );
@@ -127,6 +140,7 @@ bool motion_blur_controls(settings::Settings& graphics) {
     changed |= checkbox("Quality##motion_blur", &blur.quality);
     control_tip("Finds trails at full resolution; off (Performance) searches a half-size grid.");
 
+    // The advanced tuning is folded away until opened.
     if (ImGui::TreeNode("Advanced##motion_blur")) {
         changed |= slider_float(
             "Cutscene multiplier",
@@ -175,6 +189,7 @@ bool motion_blur_controls(settings::Settings& graphics) {
     ImGui::PopItemWidth();
     ImGui::EndDisabled();
 
+    // Reset puts back the default strength of 0.5 and the default tuning.
     if (ImGui::Button("Reset blur tuning")) {
         graphics.motion_blur_strength = .5f;
         blur = renderer::MotionBlurSettings{};
@@ -252,15 +267,18 @@ void water_controls() {
     ImGui::BeginDisabled(!enhanced::water_available());
     bool changed = checkbox("Pause simulation", &options.paused);
 
+    // An ocean level has its own coastal response control in the Ocean section.
     if (!enhanced::ocean_replaces_horizon()) {
         changed |= checkbox("Pokitaru coastal correction", &options.coastal_correction);
     }
 
+    // The slider ranges below are tuning ranges in multiples of the default, or in world units.
     ImGui::PushItemWidth(dp(170.f));
     changed |= slider_float(
         "Current speed", &options.current_scale, 0, 2.5f, "%.2fx", ImGuiSliderFlags_AlwaysClamp
     );
 
+    // The tooltip warns that this slider restarts the simulation.
     if (ImGui::IsItemHovered()) {
         ImGui::SetTooltip("Changing current speed resets the water. The pond has no base current.");
     }
@@ -341,6 +359,7 @@ void water_controls() {
         ImGuiSliderFlags_AlwaysClamp
     );
 
+    // An ocean level has its own fine ripple control in the Ocean section.
     if (!enhanced::ocean_replaces_horizon()) {
         changed |= slider_float(
             "Fine ripples",
@@ -362,40 +381,48 @@ void water_controls() {
     );
     ImGui::PopItemWidth();
 
+    // Views 1 to 4 are Height, Velocity, Banks and Flow detail, the order of the list above.
     if (options.view == 1) {
         ImGui::TextDisabled("Red: raised  Blue: lowered  Gray: rest");
     }
 
+    // View 2 is Velocity.
     if (options.view == 2) {
         ImGui::TextDisabled("Red/green encode X/Y velocity.");
     }
 
+    // View 3 is Banks.
     if (options.view == 3) {
         ImGui::TextDisabled("Red: active water  Green: shore influence");
     }
 
+    // View 4 is Flow detail.
     if (options.view == 4) {
         ImGui::TextDisabled("Surface pattern carried by the simulated flow.");
     }
 
+    // Reset restarts the simulation and keeps the settings.
     if (ImGui::Button("Reset simulation")) {
         enhanced::reset_water_simulation();
     }
 
     ImGui::SameLine();
 
+    // Restore puts back the default settings and restarts the simulation.
     if (ImGui::Button("Restore water defaults")) {
         options = enhanced::WaterDebugSettings{};
         changed = true;
         enhanced::reset_water_simulation();
     }
 
+    // Only a change is sent to the render worker.
     if (changed) {
         enhanced::set_water_debug_settings(options);
     }
 
     ImGui::EndDisabled();
 
+    // Without a water bake the section is greyed, so the user is told why.
     if (!enhanced::water_available()) {
         ImGui::TextDisabled("A valid water bake is required.");
     }
@@ -407,6 +434,7 @@ void gtao_controls() {
     auto& options = settings::get().gtao_settings;
     bool changed = false;
 
+    // The slider ranges below are tuning ranges: 1 to 12 directions, 4 to 24 steps a side.
     ImGui::PushItemWidth(dp(170.0f));
     changed |= checkbox("Half resolution", &options.half_resolution);
     changed |= checkbox("Hierarchical depth (Hi-Z)", &options.hi_z);
@@ -420,11 +448,13 @@ void gtao_controls() {
     );
     ImGui::PopItemWidth();
 
+    // Reset puts back GTAO's default settings.
     if (ImGui::Button("Reset GTAO settings")) {
         options = renderer::GtaoSettings{};
         changed = true;
     }
 
+    // A change is saved at once and marked for the window to apply.
     if (changed) {
         settings::save();
         s.settings_changed = true;
@@ -438,6 +468,7 @@ void gtao_controls() {
 void change_setting(int row, int by) {
     options_menu::step(row, by);
 
+    // The aspect row skips Custom: the player's own picture shape lives only in the settings file.
     if (row == options_menu::kAspect && settings::get().aspect == settings::Aspect::Custom) {
         options_menu::step(row, by);
     }
@@ -460,7 +491,9 @@ void reset_enhanced() {
     enhanced::reset_water_simulation();
 }
 
+// Draws the Cloud shadows section: the level's cloud shadows or the session's override of them.
 void cloud_shadow_controls(settings::Settings& graphics) {
+    // The section is folded away until opened.
     if (!ImGui::CollapsingHeader("Cloud shadows")) {
         return;
     }
@@ -471,6 +504,7 @@ void cloud_shadow_controls(settings::Settings& graphics) {
     ImGui::BeginDisabled(!clouds.enabled);
     constexpr auto clamp = ImGuiSliderFlags_AlwaysClamp;
 
+    // Direction is in degrees; the scale slider is logarithmic since useful scales span 30 times.
     edited |= slider_float("Travel speed", &clouds.speed, 0.f, 4.f, "%.3f", clamp);
     edited |= slider_float("Travel direction", &clouds.direction, 0.f, 360.f, "%.0f deg", clamp);
     edited |= slider_float("Undulation speed", &clouds.undulation, 0.f, 1.f, "%.3f", clamp);
@@ -478,8 +512,10 @@ void cloud_shadow_controls(settings::Settings& graphics) {
         "Cloud scale", &clouds.scale, .005f, .15f, "%.3f", clamp | ImGuiSliderFlags_Logarithmic
     );
     edited |= slider_float("Minimum light", &clouds.minimum, 0.f, 1.f, "%.2f", clamp);
+    // The maximum light is never below the minimum.
     clouds.maximum = std::max(clouds.minimum, clouds.maximum);
 
+    // Lowering the maximum below the minimum pulls the minimum down with it.
     if (slider_float("Maximum light", &clouds.maximum, 0.f, 1.f, "%.2f", clamp)) {
         clouds.minimum = std::min(clouds.minimum, clouds.maximum);
         edited = true;
@@ -488,10 +524,12 @@ void cloud_shadow_controls(settings::Settings& graphics) {
     edited |= slider_float("Cloud shadow strength", &clouds.strength, 0.f, 1.f, "%.2f", clamp);
     ImGui::EndDisabled();
 
+    // Any edit makes the session's override, so the level's values stay untouched.
     if (edited) {
         graphics.cloud_shadow_override = clouds;
     }
 
+    // Reset drops the override, so the level's values come back.
     if (ImGui::Button("Reset cloud shadows")) {
         graphics.cloud_shadow_override.reset();
     }
@@ -499,6 +537,8 @@ void cloud_shadow_controls(settings::Settings& graphics) {
     control_tip("Restore this level's defaults. Cloud tuning applies live for this session.");
 }
 
+// Draws one directional light's tree node: its direction, colour, intensity and shadow distance,
+// each with an override of the level's value. True when a setting changed.
 static bool directional_light_controls(
     const char* name,
     settings::DirectionalLightSettings& light,
@@ -506,16 +546,20 @@ static bool directional_light_controls(
     const scene::DirectionalLightDefaults& level_light,
     float default_shadow_distance
 ) {
+    // The light's controls are folded away until opened.
     if (!ImGui::TreeNode(name)) {
         return false;
     }
 
     auto defaults = settings::DirectionalLightSettings{};
 
+    // A level light with a direction shows it as azimuth and elevation in degrees.
     if (default_direction) {
+        // Radians to degrees.
         constexpr float degrees = 180.f / 3.14159265358979323846f;
 
         const auto [x, y, z] = *default_direction;
+        // The light shines along its direction, so the angles are of the reversed vector.
         defaults.azimuth = std::atan2(-y, -x) * degrees;
         defaults.elevation = std::atan2(-z, std::hypot(x, y)) * degrees;
     }
@@ -523,6 +567,7 @@ static bool directional_light_controls(
     bool changed = checkbox("Override light direction", &light.direction_override);
 
     ImGui::BeginDisabled(!light.direction_override);
+    // Without the override, the sliders show the level's angles greyed out.
     auto& angles = light.direction_override ? light : defaults;
 
     changed |= slider_float(
@@ -533,6 +578,7 @@ static bool directional_light_controls(
     );
     ImGui::EndDisabled();
 
+    // Restore drops the override and shows the level's angles again.
     if (ImGui::Button("Restore level light direction")) {
         light.direction_override = false;
         light.azimuth = defaults.azimuth;
@@ -542,6 +588,7 @@ static bool directional_light_controls(
 
     changed |= checkbox("Override light colour", &light.colour_override);
     ImGui::BeginDisabled(!light.colour_override);
+    // Without the colour override, the editor shows the level's colour greyed out.
     auto default_colour = level_light.colour.value_or(light.colour);
 
     changed |= colour_edit(
@@ -559,6 +606,7 @@ static bool directional_light_controls(
     );
     control_tip("Applies to direct lighting. Bounce light still uses the bake.");
 
+    // A level light with its own intensity shows it, since the slider then scales on top of it.
     if (!light.colour_override && level_light.intensity != 1.f) {
         ImGui::TextDisabled("Level intensity %.2fx", level_light.intensity);
     }
@@ -566,6 +614,7 @@ static bool directional_light_controls(
     const float level_distance = level_light.shadow_distance.value_or(default_shadow_distance);
     bool override_distance = light.shadow_distance.has_value();
 
+    // Turning the override on starts it at the level's distance; off goes back to the level's.
     if (checkbox("Override shadow distance", &override_distance)) {
         light.shadow_distance = override_distance ? std::optional{level_distance} : std::nullopt;
         changed = true;
@@ -575,6 +624,7 @@ static bool directional_light_controls(
 
     ImGui::BeginDisabled(!override_distance);
 
+    // The distance is written only when the user moves the slider.
     if (slider_float(
             "Shadow distance",
             &distance,
@@ -594,12 +644,15 @@ static bool directional_light_controls(
 }
 
 void enhanced_settings_window(const Shown& shown) {
+    // The window is closed; nothing is drawn.
     if (!s.enhanced_settings) {
         return;
     }
 
+    // The window opens at 490 by 660 dp the first time.
     ImGui::SetNextWindowSize(ImVec2(dp(490), dp(660)), ImGuiCond_FirstUseEver);
 
+    // A collapsed window draws only its title bar.
     if (!ImGui::Begin("Enhanced Developer Settings###Enhanced Settings", &s.enhanced_settings)) {
         ImGui::End();
         return;
@@ -608,9 +661,11 @@ void enhanced_settings_window(const Shown& shown) {
     auto& graphics = settings::get();
     const bool available = enhanced_graphics_available();
 
+    // Without compatible probe data the settings are greyed, and the user is told why.
     if (!available) {
         const auto error = enhanced_graphics_error();
 
+        // The probe data exists but could not be read.
         if (!error.empty()) {
             ImGui::TextColored(ImVec4(1.f, .4f, .3f, 1.f), "Probe data could not be loaded");
             ImGui::TextWrapped("%s", error.c_str());
@@ -619,6 +674,7 @@ void enhanced_settings_window(const Shown& shown) {
                 "the game, then reload the level."
             );
         } else {
+            // No probe data at all: say where to prepare it.
             ImGui::TextWrapped(
                 "Compatible probe data is required for this level. Prepare its lighting in the "
                 "launcher's Enhanced graphics page."
@@ -629,11 +685,13 @@ void enhanced_settings_window(const Shown& shown) {
     ImGui::BeginDisabled(!available);
     bool changed = checkbox("Enhanced graphics (F4)", &graphics.enhanced_graphics);
 
+    // Reset puts back every Enhanced default; the render scale is not one of them.
     if (ImGui::Button("Reset to Defaults##enhanced")) {
         reset_enhanced();
         changed = true;
     }
 
+    // The tooltip says what the reset keeps.
     if (ImGui::IsItemHovered()) {
         ImGui::SetTooltip(
             "Restore enhanced graphics, post processing and session tuning defaults. "
@@ -641,15 +699,18 @@ void enhanced_settings_window(const Shown& shown) {
         );
     }
 
+    // Every section below needs enhanced graphics on.
     ImGui::BeginDisabled(!graphics.enhanced_graphics);
     ImGui::PushItemWidth(dp(190));
 
+    // Image quality: texture upscaling, effects detail, temporal upscaling and sharpening.
     if (ImGui::CollapsingHeader("Image quality", ImGuiTreeNodeFlags_DefaultOpen)) {
         const char* texture_filters[] =
             {settings::name(renderer::TextureFilter::Normal),
              settings::name(renderer::TextureFilter::EdgeAware)};
         int texture_filter = static_cast<int>(graphics.texture_filter);
 
+        // The combo's index is the TextureFilter value.
         if (combo(
                 "Texture upscaling",
                 &texture_filter,
@@ -662,15 +723,18 @@ void enhanced_settings_window(const Shown& shown) {
 
         int effects_detail = static_cast<int>(graphics.effects_detail);
 
+        // The combo's index is the EffectsDetail value.
         if (combo("Effects detail", &effects_detail, "Low\0Medium\0High\0")) {
             graphics.effects_detail =
                 static_cast<renderer::render_opt::EffectsDetail>(effects_detail);
             changed = true;
         }
 
+        // Temporal upscaling needs the FSR3 library.
         ImGui::BeginDisabled(!enhanced::Fsr3::available());
         int temporal_quality = static_cast<int>(graphics.temporal_quality);
 
+        // The combo's index is the TemporalQuality value.
         if (combo(
                 "Temporal upscaling",
                 &temporal_quality,
@@ -683,6 +747,7 @@ void enhanced_settings_window(const Shown& shown) {
 
         ImGui::EndDisabled();
 
+        // Sharpening applies only while temporal upscaling runs.
         ImGui::BeginDisabled(
             !enhanced::Fsr3::available()
             || graphics.temporal_quality == renderer::TemporalQuality::Off
@@ -697,6 +762,7 @@ void enhanced_settings_window(const Shown& shown) {
         );
         ImGui::EndDisabled();
 
+        // Reset puts back the section's four defaults.
         if (ImGui::Button("Reset image quality")) {
             const settings::Settings defaults;
 
@@ -708,9 +774,11 @@ void enhanced_settings_window(const Shown& shown) {
         }
     }
 
+    // Lighting and shadows: light cache, shadows, occlusion, bounce light and directional lights.
     if (ImGui::CollapsingHeader("Lighting & shadows", ImGuiTreeNodeFlags_DefaultOpen)) {
         int cache_quality = static_cast<int>(graphics.early_lighting_quality);
 
+        // The combo's index is the EarlyLightingQuality value.
         if (combo(
                 "Early Lit cache quality",
                 &cache_quality,
@@ -724,6 +792,7 @@ void enhanced_settings_window(const Shown& shown) {
 
         int shadow_quality = graphics.shadow_quality_choice();
 
+        // The settings map the shadow choice onto their own fields.
         if (combo("Shadow quality", &shadow_quality, "Off\0Low\0Medium\0High\0")) {
             graphics.set_shadow_quality_choice(shadow_quality);
             changed = true;
@@ -731,6 +800,7 @@ void enhanced_settings_window(const Shown& shown) {
 
         int shadow_filter = static_cast<int>(graphics.shadow_filter);
 
+        // The combo's index is the ShadowFilter value.
         if (combo(
                 "Shadow filtering",
                 &shadow_filter,
@@ -743,11 +813,13 @@ void enhanced_settings_window(const Shown& shown) {
 
         int quality = graphics.occlusion_quality_choice();
 
+        // The settings map the occlusion choice onto their own fields.
         if (combo("Occlusion quality", &quality, "Off\0Low\0Performance\0Quality\0")) {
             graphics.set_occlusion_quality_choice(quality);
             changed = true;
         }
 
+        // GTAO's tuning is folded away and greyed while GTAO is off.
         if (ImGui::TreeNode("Advanced##occlusion")) {
             ImGui::BeginDisabled(!graphics.gtao);
             gtao_controls();
@@ -763,6 +835,7 @@ void enhanced_settings_window(const Shown& shown) {
             "%.2fx",
             ImGuiSliderFlags_AlwaysClamp
         );
+        // With no level shown, both lights get empty level defaults.
         const std::array<scene::DirectionalLightDefaults, 2> empty_lights{};
 
         const auto& level_lights =
@@ -775,8 +848,10 @@ void enhanced_settings_window(const Shown& shown) {
             renderer::kSunShadowDistance
         );
         auto& fill_override = graphics.fill_light_override;
+        // The combo lists Level default, On and Off; no override is the level's default.
         int fill_mode = fill_override ? (*fill_override ? 1 : 2) : 0;
 
+        // The fill light override is for this session only, so it is not saved.
         if (combo("Fill light", &fill_mode, "Level default\0On\0Off\0")) {
             fill_override = fill_mode == 0 ? std::nullopt : std::optional{fill_mode == 1};
         }
@@ -786,14 +861,17 @@ void enhanced_settings_window(const Shown& shown) {
         auto& cascade_override = graphics.shadow_cascade_override;
         bool custom_cascades = cascade_override.has_value();
 
+        // Custom allocation starts from the cascades the current settings give.
         if (checkbox("Custom shadow cascade allocation", &custom_cascades)) {
             cascade_override = custom_cascades ? std::optional{graphics.shadow_cascades(level_fill)}
                                                : std::nullopt;
         }
 
+        // With custom allocation, the main and fill lights share the cascade slots.
         if (cascade_override) {
             auto& cascades = *cascade_override;
 
+            // More main cascades leave fewer for the fill light.
             if (slider_int(
                     "Main light cascades", &cascades.main, 1, renderer::kDirectionalCascadeSlots
                 )) {
@@ -820,12 +898,14 @@ void enhanced_settings_window(const Shown& shown) {
             renderer::kFillShadowDistance
         );
 
+        // The JSON of both lights goes to the clipboard, for writing a level's light profile.
         if (shown.picker_level && ImGui::Button("Copy directional lights JSON")) {
             const auto json = graphics.directional_lights_json(*shown.picker_level);
 
             ImGui::SetClipboardText(json.c_str());
         }
 
+        // The nanotech orb lights are folded away until opened.
         if (ImGui::TreeNode("Nanotech orb lights (Ratchet & Clank 1)")) {
             auto& light = graphics.nanotech_light;
 
@@ -842,6 +922,7 @@ void enhanced_settings_window(const Shown& shown) {
             ImGui::TreePop();
         }
 
+        // Reset puts back the section's defaults and drops the session's overrides.
         if (ImGui::Button("Reset lighting and shadows")) {
             const settings::Settings defaults;
 
@@ -860,6 +941,7 @@ void enhanced_settings_window(const Shown& shown) {
         }
     }
 
+    // Post processing: bloom, AgX and motion blur.
     if (ImGui::CollapsingHeader("Post processing")) {
         ImGui::SeparatorText("Bloom");
         auto& bloom = graphics.bloom;
@@ -882,6 +964,7 @@ void enhanced_settings_window(const Shown& shown) {
         );
         ImGui::EndDisabled();
 
+        // Reset puts back the bloom defaults.
         if (ImGui::Button("Reset bloom")) {
             bloom = {};
             changed = true;
@@ -902,6 +985,7 @@ void enhanced_settings_window(const Shown& shown) {
         );
         ImGui::EndDisabled();
 
+        // Reset puts back the colour treatment's defaults.
         if (ImGui::Button("Reset colour treatment")) {
             const settings::Settings defaults;
 
@@ -914,12 +998,15 @@ void enhanced_settings_window(const Shown& shown) {
         changed |= motion_blur_controls(graphics);
     }
 
+    // Materials and water: fur geometry, the ocean and the water simulation.
     if (ImGui::CollapsingHeader("Materials & water")) {
+        // The fur geometry is folded away until opened.
         if (ImGui::TreeNode("Ratchet fur geometry")) {
             fur_shell_controls();
             ImGui::TreePop();
         }
 
+        // Only a level whose ocean replaces the horizon has ocean tuning.
         if (enhanced::ocean_replaces_horizon() && ImGui::TreeNode("Ocean")) {
             auto options = enhanced::water_debug_settings();
 
@@ -963,6 +1050,7 @@ void enhanced_settings_window(const Shown& shown) {
                 ImGuiSliderFlags_AlwaysClamp
             );
 
+            // Reset puts back the ocean tuning's defaults; other water settings are kept.
             if (ImGui::Button("Reset ocean tuning")) {
                 const enhanced::WaterDebugSettings defaults;
 
@@ -975,6 +1063,7 @@ void enhanced_settings_window(const Shown& shown) {
                 changed = true;
             }
 
+            // Only a change is sent to the render worker.
             if (changed) {
                 enhanced::set_water_debug_settings(options);
             }
@@ -985,19 +1074,24 @@ void enhanced_settings_window(const Shown& shown) {
             ImGui::TreePop();
         }
 
+        // The water simulation is folded away until opened.
         if (ImGui::TreeNode("Water simulation")) {
             water_controls();
             ImGui::TreePop();
         }
     }
 
+    // Diagnostics: views that show what the renderer works with.
     if (ImGui::CollapsingHeader("Diagnostics")) {
+        // The combo's index is the FurDebug value.
         int fur_view = int(enhanced::fur_debug_view());
 
+        // The fur view is a session setting of the renderer, not saved.
         if (combo("Ratchet fur view", &fur_view, "Off\0Mask\0Direction\0Detail normals\0")) {
             enhanced::set_fur_debug_view(static_cast<enhanced::FurDebug>(fur_view));
         }
 
+        // Any fur view but Off gets a key to its colours.
         if (fur_view != 0) {
             ImGui::TextDisabled(
                 "Green: fur. Direction: UV growth arrows. Normals: strand surface detail."
@@ -1007,21 +1101,26 @@ void enhanced_settings_window(const Shown& shown) {
 
         bool wetness_view = enhanced::wetness_debug_view();
 
+        // The wetness view is a session setting of the renderer, not saved.
         if (checkbox("Ratchet wetness view (GPU)", &wetness_view)) {
             enhanced::set_wetness_debug_view(wetness_view);
         }
 
+        // The wetness view gets a key to its colours.
         if (wetness_view) {
             ImGui::TextDisabled("Blue: wet. Grey: dry. Session only; dries in 20 seconds.");
         }
 
+        // Without a saved choice, the probe view variable decides the starting value.
         bool coverage =
             graphics.probe_coverage.value_or(env::value(env::Var::ProbeView) == "coverage");
 
+        // A change is kept in the settings.
         if (checkbox("Probe coverage", &coverage)) {
             graphics.probe_coverage = coverage;
         }
 
+        // The coverage view gets a key to its colours.
         if (coverage) {
             ImGui::TextDisabled("Cyan: sparse. Green: dense. Magenta: uncovered.");
         }
@@ -1030,27 +1129,32 @@ void enhanced_settings_window(const Shown& shown) {
         changed |= checkbox("Ceiling area lights", &graphics.ceiling_area_lights);
         changed |= checkbox("Medial axis", &graphics.medial_axis_debug);
 
+        // The medial axis view gets a key to its colours.
         if (graphics.medial_axis_debug) {
             control_tip("Green: centre paths. Pink: junctions. White: component centres.");
         }
 
         changed |= checkbox("Environment probes", &graphics.environment_probe_debug);
 
+        // The environment probe view gets a key to what it draws.
         if (graphics.environment_probe_debug) {
             ImGui::TextDisabled("Mirror spheres: captured reflections. Cyan boxes: bounds.");
             ImGui::TextDisabled("All loaded probes; hidden edges remain faintly visible.");
         }
 
+        // The area light view gets a key to what it draws.
         if (graphics.ceiling_area_lights) {
             ImGui::TextDisabled("Source-coloured frames; cyan arrows point outward.");
             ImGui::TextDisabled("Hidden edges are faintly visible through geometry.");
         }
 
+        // The probe sphere view can also show invalid slots, and gets a key.
         if (graphics.probe_spheres) {
             checkbox("Show invalid probe slots", &graphics.invalid_probe_slots);
             ImGui::TextDisabled("Cyan: sparse   Green: dense");
             ImGui::TextDisabled("Gold: relocated");
 
+            // Invalid slots have their own colour.
             if (graphics.invalid_probe_slots) {
                 ImGui::TextDisabled("Magenta: unused or rejected slots");
             }
@@ -1058,6 +1162,7 @@ void enhanced_settings_window(const Shown& shown) {
             ImGui::TextDisabled("Boxes at player: yellow dense, cyan sparse");
         }
 
+        // The probe biases are folded away until opened.
         if (ImGui::TreeNode("Advanced##probe_bias")) {
             changed |= slider_float(
                 "Probe normal bias",
@@ -1078,6 +1183,7 @@ void enhanced_settings_window(const Shown& shown) {
             ImGui::TreePop();
         }
 
+        // Reset puts back the diagnostics' defaults and turns the session views off.
         if (ImGui::Button("Reset diagnostics")) {
             const settings::Settings defaults;
 
@@ -1097,6 +1203,7 @@ void enhanced_settings_window(const Shown& shown) {
 
     cloud_shadow_controls(graphics);
 
+    // Experimental: work in progress, off by default.
     if (ImGui::CollapsingHeader("Experimental")) {
         ImGui::TextDisabled("Work in progress. Disabled by default.");
         changed |= checkbox("Transparent back faces first", &graphics.transparent_back_faces_first);
@@ -1105,6 +1212,7 @@ void enhanced_settings_window(const Shown& shown) {
             "then draws transparent mesh backs before fronts."
         );
 
+        // Atmosphere and fog are folded away until opened.
         if (ImGui::TreeNode("Atmosphere and fog")) {
             const auto profile = shown.picker_level ? shown.picker_level->atmosphere : nullptr;
 
@@ -1119,13 +1227,16 @@ void enhanced_settings_window(const Shown& shown) {
                 static_cast<int>(atmosphere.quality.value_or(graphics.volumetric_quality));
             bool edited = false;
 
+            // The combo's index is the VolumetricQuality value.
             if (combo("Volumetrics", &quality, "Off\0Medium\0High\0")) {
                 const auto selected = static_cast<renderer::VolumetricQuality>(quality);
 
+                // A level with an atmosphere profile keeps the quality for the session only.
                 if (profile) {
                     atmosphere.quality = selected;
                     edited = true;
                 } else {
+                    // No profile: the quality is the saved setting.
                     graphics.volumetric_quality = selected;
                     changed = true;
                 }
@@ -1142,6 +1253,7 @@ void enhanced_settings_window(const Shown& shown) {
                 "Samples a blurred sky panorama in each direction for haze and height fog. "
                 "Levels without a panorama use their authored fog colour."
             );
+            // The slider ranges below are tuning ranges in world units or plain factors.
             edited |= slider_float("Authored haze", &atmosphere.haze, 0, 4);
             edited |= slider_float("Fog range", &atmosphere.distance, 10, 2000, "%.0f units");
             edited |= slider_float("Depth falloff", &atmosphere.depth_falloff, 0, 8, "%.2f");
@@ -1159,14 +1271,18 @@ void enhanced_settings_window(const Shown& shown) {
             control_tip("0 centres sun-shadow samples. 1 spreads them across the full froxel.");
             edited |= slider_float("Scattering directionality", &atmosphere.anisotropy, -.8f, .8f);
 
+            // The local fog volumes are folded away until opened.
             if (ImGui::TreeNode("Local fog volumes")) {
+                // One tree node per volume of the level's atmosphere.
                 for (std::size_t i = 0; i < atmosphere.volumes.size(); ++i) {
                     ImGui::PushID(static_cast<int>(i));
 
+                    // Volumes are numbered from 1 for the user.
                     if (ImGui::TreeNode("volume", "Volume %d", static_cast<int>(i + 1))) {
                         auto& volume = atmosphere.volumes[i];
 
                         edited |= input_float3("Centre", volume.centre_radius.data());
+                        // Element 3 of each four-float holds the radius or the density.
                         edited |= slider_float("Radius", &volume.centre_radius[3], .1f, 100);
                         edited |= colour_edit("Fog colour", volume.colour_density.data());
                         edited |=
@@ -1182,9 +1298,11 @@ void enhanced_settings_window(const Shown& shown) {
 
             ImGui::EndDisabled();
 
+            // Reset goes back to the level's profile, or to the defaults and saved quality.
             if (ImGui::Button("Reset atmosphere")) {
                 atmosphere = profile ? *profile : enhanced::AtmosphereSettings{};
 
+                // Without a profile, the saved quality is reset too.
                 if (!profile) {
                     graphics.volumetric_quality = settings::Settings{}.volumetric_quality;
                     changed = true;
@@ -1193,6 +1311,7 @@ void enhanced_settings_window(const Shown& shown) {
                 edited = true;
             }
 
+            // Only a change is sent to the renderer.
             if (edited) {
                 enhanced::set_atmosphere_settings(atmosphere, profile);
             }
@@ -1201,6 +1320,7 @@ void enhanced_settings_window(const Shown& shown) {
         }
     }
 
+    // Misc holds the lily pads' momentum.
     if (ImGui::CollapsingHeader("Misc")) {
         changed |= slider_float(
             "Lily momentum", &graphics.lily_momentum, 0, 1, "%.2f s", ImGuiSliderFlags_AlwaysClamp
@@ -1210,6 +1330,7 @@ void enhanced_settings_window(const Shown& shown) {
             "immediately. Requires enhanced water."
         );
 
+        // Reset puts back the default momentum.
         if (ImGui::Button("Reset lily momentum")) {
             graphics.lily_momentum = settings::Settings{}.lily_momentum;
             changed = true;
@@ -1220,6 +1341,7 @@ void enhanced_settings_window(const Shown& shown) {
     ImGui::EndDisabled();
     ImGui::EndDisabled();
 
+    // A change is saved at once and marked for the window to apply.
     if (changed) {
         settings::save();
         s.settings_changed = true;

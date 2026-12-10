@@ -29,6 +29,7 @@ bool on_edit_bar(const SDL_TouchFingerEvent& f) {
     int w = 0;
     int h = 0;
 
+    // The bar exists only while the layout is edited; placing a finger needs its window's size.
     if (!s.touch_editing || window == nullptr || !SDL_GetWindowSize(window, &w, &h)) {
         return false;
     }
@@ -39,13 +40,13 @@ bool on_edit_bar(const SDL_TouchFingerEvent& f) {
     return x >= s.bar_min.x && x <= s.bar_max.x && y >= s.bar_min.y && y <= s.bar_max.y;
 }
 
-// A finger, at its place in the window, as ImGui's pointer.
 // A finger's place in ImGui's coordinates (the window's), or none without its window.
 std::optional<ImVec2> finger_point(const SDL_TouchFingerEvent& f) {
     SDL_Window* window = SDL_GetWindowFromID(f.windowID);
     int w = 0;
     int h = 0;
 
+    // A finger whose window is gone, or whose size cannot be read, has no place.
     if (window == nullptr || !SDL_GetWindowSize(window, &w, &h)) {
         return std::nullopt;
     }
@@ -53,7 +54,9 @@ std::optional<ImVec2> finger_point(const SDL_TouchFingerEvent& f) {
     return ImVec2(f.x * static_cast<float>(w), f.y * static_cast<float>(h));
 }
 
+// A finger, at its place in the window, as ImGui's pointer.
 void pointer_at(const SDL_TouchFingerEvent& f) {
+    // A finger with no window moves nothing.
     if (const std::optional<ImVec2> at = finger_point(f)) {
         ImGuiIO& io = ImGui::GetIO();
 
@@ -87,15 +90,19 @@ bool drawer_possible() {
 // seen dragging), or that landed to stop the rows gliding, lets go of the row too.
 void drag_scroll(Scroll& scroll) {
     const ImGuiIO& io = ImGui::GetIO();
+    // How far a tap's finger may wander, in density-independent pixels.
     const float slop = dp(10.0f);
 
+    // A finger that lands starts a new touch: no drag yet, and a fast glide it stops.
     if (ImGui::IsMouseClicked(0)) {
+        // A glide faster than 60 dp a second counts as one the finger stopped.
         scroll.dragged = false;
         scroll.stopped = std::abs(scroll.velocity) > dp(60.0f);
         scroll.velocity = 0.0f;  // a finger that lands stops it
         s.slider_held = false;
     }
 
+    // A slider the finger holds keeps the rows where they are.
     if (s.slider_held) {
         return;  // the finger moves a slider (menu_percent_slider), not the rows
     }
@@ -107,9 +114,11 @@ void drag_scroll(Scroll& scroll) {
         scroll.stopped = false;
     }
 
+    // A finger held on this window, moved past the slop or already dragging, scrolls it.
     if (ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem)
         && ImGui::IsMouseDown(0)
         && (scroll.dragged || std::abs(ImGui::GetMouseDragDelta(0).y) > slop)) {
+        // The first frame of the drag lets go of the row the finger came down on.
         if (!scroll.dragged) {
             ImGui::ClearActiveID();
         }
@@ -118,6 +127,7 @@ void drag_scroll(Scroll& scroll) {
         ImGui::SetScrollY(ImGui::GetScrollY() - io.MouseDelta.y);
 
         // The finger's speed over the last few frames, which it leaves the rows with.
+        // Each frame moves the speed 0.4 of the way to this frame's, to smooth it.
         if (io.DeltaTime > 0.0f) {
             scroll.velocity += (-io.MouseDelta.y / io.DeltaTime - scroll.velocity) * 0.4f;
         }
@@ -135,8 +145,10 @@ void drag_scroll(Scroll& scroll) {
     ImGui::SetScrollY(
         std::clamp(before + scroll.velocity * io.DeltaTime, 0.0f, ImGui::GetScrollMaxY())
     );
+    // The glide loses speed at a rate of 4 a second, so it fades out in about a second.
     scroll.velocity *= std::exp(-io.DeltaTime * 4.0f);
 
+    // A glide under 20 dp a second, or one that reached the top or the bottom, stops.
     if (std::abs(scroll.velocity) < dp(20.0f) || (before <= 0.0f && scroll.velocity < 0.0f)
         || (before >= ImGui::GetScrollMaxY() && scroll.velocity > 0.0f)) {
         scroll.velocity = 0.0f;
@@ -148,10 +160,12 @@ void drag_scroll(Scroll& scroll) {
 // Starts or ends the editing of the on-screen pad's layout: the menu shuts, and the game stays
 // paused until it ends.
 void edit_touch(bool on) {
+    // Starting or ending twice in a row changes nothing.
     if (on == s.touch_editing) {
         return;
     }
 
+    // Editing pauses the game and keeps whether it was paused, which ending gives back.
     if (on) {
         set_menu(false);
         s.keep_paused = s.paused;
@@ -169,26 +183,34 @@ void edit_touch(bool on) {
 // mouse made from them follows only the first finger on the screen, perhaps a thumb on a stick),
 // and those that land while it is open are its own, not the on-screen pad's.
 bool drawer_event(const SDL_Event& e) {
+    // Each kind of event the drawer may take.
     switch (e.type) {
+        // Back, the Android key, opens and shuts the drawer.
         case SDL_EVENT_KEY_DOWN:
         case SDL_EVENT_KEY_UP:
+            // Keys other than Back go to the game.
             if (e.key.key != SDLK_AC_BACK) {
                 return false;
             }
 
+            // Back opens or shuts on its press, not its release or its repeats.
             if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat) {
                 // Back ends the layout's editing, as Done does.
                 s.touch_editing ? edit_touch(false) : set_menu(!s.menu_open);
             }
 
             return true;
+        // Guide opens and shuts it from a gamepad.
         case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
+            // Gamepad buttons other than Guide go to the game.
             if (e.gbutton.button != SDL_GAMEPAD_BUTTON_GUIDE) {
                 return false;
             }
 
+            // Guide ends the layout's editing, as Back does.
             s.touch_editing ? edit_touch(false) : set_menu(!s.menu_open);
             return true;
+        // The mouse SDL makes from fingers is dropped: the fingers themselves are ImGui's pointer.
         case SDL_EVENT_MOUSE_MOTION:
             return e.motion.which == SDL_TOUCH_MOUSEID;
         case SDL_EVENT_MOUSE_BUTTON_DOWN:
@@ -196,7 +218,9 @@ bool drawer_event(const SDL_Event& e) {
             return e.button.which == SDL_TOUCH_MOUSEID;
         case SDL_EVENT_MOUSE_WHEEL:
             return e.wheel.which == SDL_TOUCH_MOUSEID;
+        // A finger lands: the drawer, the overlay's windows or photo mode may take it.
         case SDL_EVENT_FINGER_DOWN: {
+            // SDL's mouse from a finger is not a finger; none is taken before the overlay starts.
             if (e.tfinger.touchID == SDL_MOUSE_TOUCHID || !s.initialised) {
                 return false;
             }
@@ -239,7 +263,9 @@ bool drawer_event(const SDL_Event& e) {
             s.taken.push_back(e.tfinger.fingerID);
             return true;
         }
+        // A finger moves: the drawer keeps the fingers it took.
         case SDL_EVENT_FINGER_MOTION:
+            // The finger that acts as the mouse moves ImGui's pointer.
             if (s.pointer_down && e.tfinger.fingerID == s.pointer && s.initialised) {
                 pointer_at(e.tfinger);
             }
@@ -250,8 +276,10 @@ bool drawer_event(const SDL_Event& e) {
             }
 
             return std::find(s.taken.begin(), s.taken.end(), e.tfinger.fingerID) != s.taken.end();
+        // A finger lifts: the drawer lets go of it.
         case SDL_EVENT_FINGER_UP:
         case SDL_EVENT_FINGER_CANCELED: {
+            // The finger that acts as the mouse lifts: ImGui's button goes up.
             if (s.pointer_down && e.tfinger.fingerID == s.pointer && s.initialised) {
                 pointer_at(e.tfinger);
                 ImGuiIO& io = ImGui::GetIO();
@@ -268,6 +296,7 @@ bool drawer_event(const SDL_Event& e) {
 
             const auto it = std::find(s.taken.begin(), s.taken.end(), e.tfinger.fingerID);
 
+            // A finger the drawer never took belongs to the game.
             if (it == s.taken.end()) {
                 return false;
             }
@@ -275,6 +304,7 @@ bool drawer_event(const SDL_Event& e) {
             s.taken.erase(it);
             return true;
         }
+        // Every other event goes to the game.
         default:
             return false;
     }

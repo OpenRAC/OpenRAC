@@ -43,8 +43,8 @@ using menu::Id;
 
 // What an entry shows now.
 struct Item {
-    bool shown = true;
-    bool enabled = true;
+    bool shown = true;      // false: the entry is left out
+    bool enabled = true;    // false: drawn greyed out, takes no press
     std::string label;      // empty: the catalog's
     bool on = false;        // a switch
     bool selected = false;  // an action whose settings match
@@ -53,12 +53,15 @@ struct Item {
     bool can_raise = true;
 };
 
+// Returns the preset of the Enhanced preset entry `id`: the three entries follow EnhancedLow in the
+// preset's order.
 settings::EnhancedPreset enhanced_preset(Id id) {
     return static_cast<settings::EnhancedPreset>(
         static_cast<int>(id) - static_cast<int>(Id::EnhancedLow)
     );
 }
 
+// True when the program was built with the enhanced renderer (OPENRAC_ENHANCED_RENDERING).
 constexpr bool kEnhancedBuilt =
 #if defined(OPENRAC_ENHANCED_RENDERING) && OPENRAC_ENHANCED_RENDERING
     true;
@@ -89,6 +92,7 @@ std::string percent(float v) {
     return std::format("{:.0f}%", v * 100.0f);
 }
 
+// Returns `v` moved `by` steps of `step`, rounded to a whole step and kept within [lo, hi].
 float stepped(float v, float step, int by, float lo, float hi) {
     return std::clamp(std::round((v + step * static_cast<float>(by)) / step) * step, lo, hi);
 }
@@ -96,10 +100,13 @@ float stepped(float v, float step, int by, float lo, float hi) {
 // The freecam's fly speeds, in the game's units a second (its slider's range, 1 to 200).
 constexpr std::array<float, 13> kFlySpeeds = {1, 2, 5, 10, 15, 20, 30, 40, 50, 75, 100, 150, 200};
 
+// Returns the index of the fly speed nearest `speed`.
 int fly_speed_index(float speed) {
     int best = 0;
 
+    // The nearest of the listed speeds; a tie keeps the slower one.
     for (int i = 1; i < static_cast<int>(kFlySpeeds.size()); ++i) {
+        // A speed nearer than the best so far takes its place.
         if (std::abs(kFlySpeeds[i] - speed) < std::abs(kFlySpeeds[best] - speed)) {
             best = i;
         }
@@ -113,6 +120,7 @@ constexpr float kReturnStep = .5f;
 constexpr float kFaceDistanceStep = .5f;
 constexpr float kFaceHeightStep = .25f;
 
+// The names of the culling inspection's targets: the main camera and the four shadow cascades.
 constexpr std::array<const char*, 5> kInspectNames =
     {"Main camera", "Shadow cascade 1", "Shadow cascade 2", "Shadow cascade 3", "Shadow cascade 4"};
 
@@ -128,6 +136,7 @@ template <std::size_t N>
 int step_index(const std::array<int, N>& steps, int value) {
     int at = 0;
 
+    // The first step at or above `value`, or the last one.
     while (at < static_cast<int>(N) - 1 && steps[at] < value) {
         ++at;
     }
@@ -137,18 +146,20 @@ int step_index(const std::array<int, N>& steps, int value) {
 
 // A slider's setting and its range in percent.
 struct Slider {
-    int* value;
-    int minimum;
-    int maximum;
-    int step;
+    int* value;   // the setting in settings::get()
+    int minimum;  // the lowest value, in percent
+    int maximum;  // the highest
+    int step;     // one step of an arrow or a key
 };
 
 // The HDR look's slider step. The settings file takes any percent.
 constexpr int kHdrLookStep = 5;
 
+// Returns the setting and range of the slider entry `id`; any other entry gets the field of view's.
 Slider slider_of(Id id) {
     settings::Settings& set = settings::get();
 
+    // The HDR look's sliders run 0 to 100 %; the field of view has its own range.
     switch (id) {
         case Id::HdrHighlights:
             return {&set.hdr_highlights, 0, 100, kHdrLookStep};
@@ -169,16 +180,20 @@ Slider slider_of(Id id) {
     }
 }
 
+// Returns the step of kWhites at the paper white set now.
 int white_index() {
     return step_index(kWhites, settings::get().hdr_paper_white);
 }
 
+// Returns the step of kPeaks at the peak set now.
 int peak_index() {
     return step_index(kPeaks, settings::get().hdr_peak);
 }
 
+// The menu sizes the Menu size choice steps through, in percent.
 constexpr auto kSizes = std::to_array(settings::kMenuSizes);
 
+// Returns the step of kSizes at the menu size set now.
 int size_index() {
     return step_index(kSizes, settings::get().menu_size);
 }
@@ -193,20 +208,24 @@ Item row_choice(int row) {
 
 // Why the enhanced graphics cannot be changed now, or nothing when they can.
 const char* enhanced_reason() {
+    // A build without the enhanced renderer has no reason to give: its rows are not shown at all.
     if (!kEnhancedBuilt) {
         return nullptr;
     }
 
+    // Switched off in the launcher's Mods page.
     if (!gl::enhanced_rendering_enabled()) {
         return "Off. Switch it on under Mods in the launcher: bounced light, modern shadows and "
                "ambient occlusion, from the game's next start.";
     }
 
+    // Started with OpenGL, which has no enhanced renderer.
     if (!gl::enhanced_rendering_available()) {
         return "It needs the Vulkan renderer, and this run draws with OpenGL. Vulkan 1.3 could not "
                "start on this device or driver.";
     }
 
+    // The level's lighting has not been baked by the launcher yet.
     if (!enhanced_graphics_available()) {
         return "This level's lighting is not prepared yet. In the launcher, Mods, Enhanced "
                "graphics "
@@ -216,15 +235,18 @@ const char* enhanced_reason() {
     return nullptr;
 }
 
+// Returns whether the game's window fills the screen now.
 bool window_full_screen() {
     return s.window != nullptr && (SDL_GetWindowFlags(s.window) & SDL_WINDOW_FULLSCREEN) != 0;
 }
 
+// Returns what entry `id` shows now on `where` (menu::Where), before the mods have their say.
 Item own_item(Id id, std::uint8_t where) {
     using namespace options_menu;
     settings::Settings& set = settings::get();
     Item it;
 
+    // One case an entry; an entry with nothing of its own to show returns the default Item.
     switch (id) {
         // ---- Graphics ----
         case Id::FullScreen:
@@ -236,6 +258,7 @@ Item own_item(Id id, std::uint8_t where) {
             return row_choice(kMonitor);
         case Id::MenuSize: {
             const int at = size_index();
+            // 100 % is Auto: the size follows the screen.
             it.value =
                 set.menu_size == 100 ? std::string("Auto") : std::format("{}%", set.menu_size);
             it.can_lower = at > 0;
@@ -245,6 +268,7 @@ Item own_item(Id id, std::uint8_t where) {
         case Id::Picture:
             it = row_choice(kAspect);
 
+            // A phone has no window, so the window's shape is named Fill screen there.
             if (where == menu::kTouch && set.aspect == settings::Aspect::Window) {
                 it.value = "Fill screen";  // a window's shape, said as a phone's
             }
@@ -389,6 +413,7 @@ Item own_item(Id id, std::uint8_t where) {
             const int detail = static_cast<int>(set.effects_detail);
             it.value = kNames[detail];
             it.can_lower = detail > 0;
+            // Effects detail has three steps: Low, Medium and High.
             it.can_raise = detail < 2;
             return it;
         }
@@ -404,6 +429,7 @@ Item own_item(Id id, std::uint8_t where) {
             it.shown = enhanced_on() && enhanced::Fsr3::available();
             const std::string_view upscaler = it.shown ? enhanced::Fsr3::active_upscaler() : "none";
 
+            // An upscaler that runs names itself in the label.
             if (upscaler != "none") {
                 it.label = std::format("Upscaling ({})", upscaler);
             }
@@ -419,6 +445,7 @@ Item own_item(Id id, std::uint8_t where) {
             it.shown = enhanced_on() && enhanced::Fsr3::available();
             it.enabled = set.temporal_quality != renderer::TemporalQuality::Off;
             it.value = percent(set.temporal_sharpness);
+            // Sharpening moves in 5 % steps between 0 and 100 %.
             it.can_lower = set.temporal_sharpness > 0.025f;
             it.can_raise = set.temporal_sharpness < 0.975f;
             return it;
@@ -442,12 +469,14 @@ Item own_item(Id id, std::uint8_t where) {
         case Id::Brightness:
             it.shown = enhanced_on() && set.agx_preview;
             it.value = percent(set.agx_brightness);
+            // Brightness moves in 5 % steps between 0 and 100 %.
             it.can_lower = set.agx_brightness > 0.025f;
             it.can_raise = set.agx_brightness < 0.975f;
             return it;
         case Id::EnhancedReset:
             it.shown = enhanced_ready();
 
+            // A reset asked for once waits for the second press.
             if (s.menu_confirm_reset) {
                 it.label = "Press again to reset";
             }
@@ -466,6 +495,7 @@ Item own_item(Id id, std::uint8_t where) {
         case Id::Volume:
             it.value = std::format("{}%", set.volume);
             it.can_lower = set.volume > 0;
+            // The volume runs 0 to 100 %.
             it.can_raise = set.volume < 100;
             return it;
         case Id::MuteInBackground:
@@ -581,12 +611,14 @@ Item own_item(Id id, std::uint8_t where) {
         case Id::Speed:
             // Back is slower, on is faster: full speed at the right end.
             it.value = s.stretch == 1.0 ? "Full" : std::format("1/{}", static_cast<int>(s.stretch));
+            // Up to 1/16 of full speed.
             it.can_lower = s.stretch < 16.0;
             it.can_raise = s.stretch > 1.0;
             return it;
         case Id::Screenshot:
             return it;
         case Id::RecordGameplay:
+            // A recording waiting to start can be called off; one running can be stopped.
             if (capture_pending()) {
                 it.label = "Cancel recording";
             } else if (capture_busy()) {
@@ -616,6 +648,7 @@ Item own_item(Id id, std::uint8_t where) {
             return it;
         case Id::FreecamInspect: {
             it.shown = s.camera_tools.mode == CameraDebugMode::CullingInspection;
+            // Target 0 is the main camera, 1 to 4 the shadow cascades.
             const int target = std::clamp(s.camera_tools.culling_target, 0, 4);
             it.value = kInspectNames[static_cast<std::size_t>(target)];
             it.can_lower = target > 0;
@@ -635,16 +668,19 @@ Item own_item(Id id, std::uint8_t where) {
         case Id::FreecamReturnTime:
             it.shown = s.camera_tools.return_mode == CameraReturn::Glide;
             it.value = std::format("{:.1f} s", s.camera_tools.return_seconds);
+            // The return glide takes 0.5 to 5 s.
             it.can_lower = s.camera_tools.return_seconds > .5f;
             it.can_raise = s.camera_tools.return_seconds < 5;
             return it;
         case Id::FreecamFaceDistance:
             it.value = std::format("{:.1f} units", s.camera_tools.face_distance);
+            // The face shot stands 1 to 10 units away (game units).
             it.can_lower = s.camera_tools.face_distance > 1;
             it.can_raise = s.camera_tools.face_distance < 10;
             return it;
         case Id::FreecamFaceHeight:
             it.value = std::format("{:.2f} units", s.camera_tools.face_height);
+            // The face shot looks from 0 to 3 units above the hero (game units).
             it.can_lower = s.camera_tools.face_height > 0;
             it.can_raise = s.camera_tools.face_height < 3;
             return it;
@@ -656,6 +692,7 @@ Item own_item(Id id, std::uint8_t where) {
             // The keys are drawn as a list (freecam_help); the words are only for culling.
             it.value = "";
 
+            // The words explain only the culling inspection's colours.
             if (s.camera_tools.mode == CameraDebugMode::CullingInspection) {
                 it.value = "Yellow: culling frustum. Shadow maps: red, green, blue, purple (near "
                            "to far). Objects not submitted by the game cannot be revealed here.";
@@ -700,6 +737,7 @@ mods::MenuOptionState mods_state(Id id) {
     const bool settable = e.kind == menu::Kind::Switch || e.kind == menu::Kind::Choice
                           || e.kind == menu::Kind::Slider || e.kind == menu::Kind::Action;
 
+    // A panel or a note has no state a mod could set.
     if (!settable) {
         return {};
     }
@@ -710,6 +748,7 @@ mods::MenuOptionState mods_state(Id id) {
                            || id == Id::DisplayMode || id == Id::Monitor || id == Id::MenuSize
                            || e.tab == menu::Tab::Controls;
 
+    // A mod may not turn off one of the player's essentials.
     if (state.state == OPENRAC_MENU_OPTION_OFF && essential) {
         return {};
     }
@@ -723,6 +762,7 @@ Item item(Id id, std::uint8_t where) {
     Item it = own_item(id, where);
     const mods::MenuOptionState state = mods_state(id);
 
+    // A mod turned the entry on, or greyed it out with its own name in the label.
     if (state.state == OPENRAC_MENU_OPTION_ON) {
         it.enabled = true;
     } else if (state.state == OPENRAC_MENU_OPTION_OFF) {
@@ -741,6 +781,7 @@ bool act(Id id, int by) {
     using namespace options_menu;
     settings::Settings& set = settings::get();
 
+    // One case an entry: true when the menu closes for it.
     switch (id) {
         // ---- Graphics ----
         case Id::FullScreen:
@@ -883,6 +924,7 @@ bool act(Id id, int by) {
             return false;
         case Id::EffectsDetail:
             set.effects_detail = static_cast<renderer::render_opt::EffectsDetail>(
+                // Effects detail has three steps: 0 Low to 2 High.
                 std::clamp(static_cast<int>(set.effects_detail) + by, 0, 2)
             );
             changed();
@@ -912,6 +954,7 @@ bool act(Id id, int by) {
             return false;
         }
         case Id::Sharpening:
+            // Sharpening moves in 5 % steps between 0 and 100 %.
             set.temporal_sharpness = stepped(set.temporal_sharpness, 0.05f, by, 0.0f, 1.0f);
             changed();
             return false;
@@ -928,6 +971,7 @@ bool act(Id id, int by) {
             changed();
             return false;
         case Id::Brightness:
+            // Brightness moves in 5 % steps between 0 and 100 %.
             set.agx_brightness = stepped(set.agx_brightness, 0.05f, by, 0.0f, 1.0f);
             changed();
             return false;
@@ -949,6 +993,7 @@ bool act(Id id, int by) {
 
         // ---- Game ----
         case Id::Volume:
+            // Volume moves in steps of 10 %.
             settings::set_volume(set.volume + by * 10);
             settings::save();
             return false;
@@ -1026,6 +1071,7 @@ bool act(Id id, int by) {
         case Id::ObjectViewer:
             s.object_viewer.open = !s.object_viewer.open;
 
+            // The object viewer needs the picker to choose what it shows.
             if (s.object_viewer.open) {
                 set_picker_enabled(true);
             }
@@ -1056,6 +1102,7 @@ bool act(Id id, int by) {
             s.step = true;
             return false;
         case Id::Speed:
+            // Back halves the speed, down to 1/16; on doubles it, up to full.
             s.stretch = by < 0 ? std::min(s.stretch * 2.0, 16.0) : std::max(s.stretch / 2.0, 1.0);
             return false;
         case Id::Screenshot:
@@ -1063,11 +1110,13 @@ bool act(Id id, int by) {
             s.shot_when_shut = true;
             return true;
         case Id::RecordGameplay:
+            // Pressed while waiting to start: the recording is called off.
             if (capture_pending()) {
                 toggle_capture(true);  // calls it off
                 return false;
             }
 
+            // Pressed while recording: it stops.
             if (capture_busy()) {
                 toggle_capture(false);
                 return false;
@@ -1093,6 +1142,7 @@ bool act(Id id, int by) {
                                       : CameraDebugMode::FreeLook;
             return false;
         case Id::FreecamInspect:
+            // Target 0 is the main camera, 1 to 4 the shadow cascades.
             s.camera_tools.culling_target = std::clamp(s.camera_tools.culling_target + by, 0, 4);
             return false;
         case Id::FreecamSpeed:
@@ -1109,6 +1159,7 @@ bool act(Id id, int by) {
             return false;
         case Id::FreecamReturnTime:
             s.camera_tools.return_seconds =
+                // The return glide takes 0.5 to 5 s.
                 stepped(s.camera_tools.return_seconds, kReturnStep, by, .5f, 5);
             return false;
         case Id::FreecamFace:
@@ -1116,10 +1167,12 @@ bool act(Id id, int by) {
             return true;  // closes the menu, so the shot is in view at once
         case Id::FreecamFaceDistance:
             s.camera_tools.face_distance =
+                // The face shot stands 1 to 10 units away (game units).
                 stepped(s.camera_tools.face_distance, kFaceDistanceStep, by, 1, 10);
             return false;
         case Id::FreecamFaceHeight:
             s.camera_tools.face_height =
+                // The face shot looks from 0 to 3 units above the hero (game units).
                 stepped(s.camera_tools.face_height, kFaceHeightStep, by, 0, 3);
             return false;
         case Id::FreecamReset:
@@ -1162,6 +1215,7 @@ void note_hover(int entry) {
     // The focus a controller or the keyboard moves wins over a pointer left over another row.
     const bool moved = ImGui::GetIO().NavVisible;
 
+    // The item drawn last is the one under the pointer or the focus: it owns the help now.
     if (moved ? ImGui::IsItemFocused() : ImGui::IsItemHovered() || ImGui::IsItemFocused()) {
         s.menu_hover = entry;
         s.menu_hover_section.clear();
@@ -1173,6 +1227,7 @@ void note_hover(int entry) {
 void note_hover_row(int entry, std::string section, std::string title, std::string help) {
     const bool moved = ImGui::GetIO().NavVisible;
 
+    // The row drawn last is the one under the pointer or the focus: its own help takes the place.
     if (moved ? ImGui::IsItemFocused() : ImGui::IsItemHovered() || ImGui::IsItemFocused()) {
         s.menu_hover = entry;
         s.menu_hover_section = std::move(section);
@@ -1202,7 +1257,9 @@ std::vector<Id> game_page_entries() {
     std::vector<Id> ids;
     const std::uint8_t where = game_screen();
 
+    // The entries the game's pages offer, in the catalog's order, that show now.
     for (const menu::Entry& e : menu::entries()) {
+        // An entry marked for the game's pages, offered on this screen and shown now.
         if ((e.where & menu::kGamePage) != 0 && menu::offered(e, where)
             && item(e.id, where).shown) {
             ids.push_back(e.id);
@@ -1218,7 +1275,7 @@ std::string game_page_label(Id id) {
         return "Enhanced graphics";
     }
 
-    // Without the menu's "(set by ...)": the game's page is narrow, and its row is just greyed.
+    // Without the menu's "(set by ...)": the game's page is narrow, and its row is only greyed.
     const Item it = own_item(id, game_screen());
 
     return it.label.empty() ? std::string(menu::entry(id).label) : it.label;
@@ -1228,6 +1285,7 @@ std::string game_page_value(Id id) {
     const menu::Entry& e = menu::entry(id);
     const Item it = item(id, game_screen());
 
+    // Each kind as the game's page writes it.
     switch (e.kind) {
         case menu::Kind::Switch:
             return it.on ? "On" : "Off";
@@ -1235,13 +1293,16 @@ std::string game_page_value(Id id) {
             // As a factor: the game's font draws a pad button for the percent sign.
             const int value = *slider_of(id).value;
 
+            // The field of view at its default is the game's own.
             if (id == Id::GameplayFov && value == settings::kDefaultGameplayFov) {
                 return "Original";
             }
 
+            // A whole factor without decimals; any other with two.
             return value % 100 == 0 ? std::format("{}x", value / 100)
                                     : std::format("{:.2f}x", static_cast<float>(value) / 100.0f);
         }
+        // A choice or a note: its value as the menu shows it.
         default:
             return it.value;
     }
@@ -1250,16 +1311,19 @@ std::string game_page_value(Id id) {
 void game_page_step(Id id, int by) {
     const menu::Entry& e = menu::entry(id);
 
+    // An entry greyed out takes no step.
     if (!item(id, game_screen()).enabled) {
         return;  // greyed out, as in the menus
     }
 
+    // A slider moves one step within its range.
     if (e.kind == menu::Kind::Slider) {
         const Slider slider = slider_of(id);
 
         const int next =
             std::clamp(*slider.value + by * slider.step, slider.minimum, slider.maximum);
 
+        // A step that changes the value is saved and applied.
         if (next != *slider.value) {
             *slider.value = next;
             changed();
@@ -1268,9 +1332,11 @@ void game_page_step(Id id, int by) {
         return;
     }
 
+    // A choice at an end takes no step past it.
     if (e.kind == menu::Kind::Choice) {
         const Item it = item(id, game_screen());
 
+        // The step would go past the choice's end.
         if ((by < 0 && !it.can_lower) || (by > 0 && !it.can_raise)) {
             return;
         }
@@ -1291,20 +1357,24 @@ void quit_game() {
 }
 
 void quit_confirm_rows(bool note) {
+    // Unless the caller says the question elsewhere.
     if (note) {
         menu_note("Quit the game? Progress since the last save is lost.", ui().amber);
     }
 
+    // A new page or a new question puts the focus on "Back to the game" first.
     if (s.quit_focus) {
         s.quit_focus = false;
         s.menu_focus_first = true;
     }
 
+    // Back to the game: no quit, and the menu closes.
     if (menu_row("Back to the game")) {
         s.quit_asked = false;
         set_menu(false);
     }
 
+    // Quit game: ends the game as the window's close button does.
     if (menu_row("Quit game", ui().err)) {
         quit_game();
     }
@@ -1319,6 +1389,7 @@ void freecam_help(std::uint8_t where) {
     // used last.
     const bool sub_tabs = where == menu::kDesktop && keyboard_mouse_shown();
 
+    // A touch screen, the Gamepad sub tab, or a controller used last: the controller's keys.
     if (where == menu::kTouch || (sub_tabs ? s.controls_sub_tab == 0 : s.menu_motion.pad)) {
         const SDL_GamepadType type = pad_type();
 
@@ -1326,6 +1397,7 @@ void freecam_help(std::uint8_t where) {
                           || type == SDL_GAMEPAD_TYPE_PS5;
         const bool nintendo = type == SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_PRO
                               || type == SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_PAIR;
+        // Each make's names for the triggers and stick presses: Sony, Nintendo, then Xbox.
         const std::string l2 = sony ? "L2" : nintendo ? "ZL" : "LT";
         const std::string r2 = sony ? "R2" : nintendo ? "ZR" : "RT";
         const std::string l3 = sony ? "L3" : "LS";
@@ -1417,10 +1489,12 @@ bool option_off(Id id) {
 void draw_entry(Id id, std::uint8_t where) {
     const menu::Entry& e = menu::entry(id);
 
+    // An entry this screen does not offer draws nothing.
     if (!menu::offered(e, where)) {
         return;
     }
 
+    // Quit asked for: its confirmation rows take its place.
     if (id == Id::Quit && s.quit_asked) {
         quit_confirm_rows();
         return;
@@ -1428,6 +1502,7 @@ void draw_entry(Id id, std::uint8_t where) {
 
     const Item it = item(id, where);
 
+    // An entry hidden now draws nothing.
     if (!it.shown) {
         return;
     }
@@ -1435,8 +1510,10 @@ void draw_entry(Id id, std::uint8_t where) {
     const std::string label = it.label.empty() ? std::string(e.label) : it.label;
     bool close = false;
 
+    // Each kind of entry as its row; a press does what the entry does.
     switch (e.kind) {
         case menu::Kind::Switch:
+            // A press turns the switch over.
             if (menu_switch(label.c_str(), it.on, it.enabled)) {
                 close = act(id, 1);
             }
@@ -1460,11 +1537,13 @@ void draw_entry(Id id, std::uint8_t where) {
             // Apply live and save once the mouse drag ends, or immediately for a discrete step.
             const bool edited = next != value;
 
+            // A move shows at once; the file is written below.
             if (edited) {
                 value = next;
                 s.settings_changed = true;
             }
 
+            // Saved when the drag ends, or at once for a step from a key or a tap.
             if (ImGui::IsItemDeactivated() || (edited && !ImGui::IsMouseDown(0))) {
                 settings::save();
             }
@@ -1472,12 +1551,15 @@ void draw_entry(Id id, std::uint8_t where) {
             break;
         }
         case menu::Kind::Action: {
+            // Greyed out, picked (an action whose settings match), Quit in red, else the plain
+            // text.
             const auto ink = !it.enabled      ? ui().dim
                              : it.selected    ? ui().gold
                              : id == Id::Quit ? ui().err
                                               : ui().text;
             ImGui::BeginDisabled(!it.enabled);
 
+            // A greyed-out row takes no press.
             if (menu_row(label.c_str(), ink) && it.enabled) {
                 close = act(id, 1);
             }
@@ -1486,9 +1568,11 @@ void draw_entry(Id id, std::uint8_t where) {
             break;
         }
         case menu::Kind::Note:
+            // The freecam's help draws its keys first, then its words if it has any.
             if (id == Id::FreecamHelp) {
                 freecam_help(where);
 
+                // No words: nothing more to draw, and no help to note.
                 if (it.value.empty()) {
                     return;
                 }
@@ -1503,6 +1587,7 @@ void draw_entry(Id id, std::uint8_t where) {
 
     note_hover(static_cast<int>(id));
 
+    // An entry that opens a window over the game, or waits for the menu to go, closes it.
     if (close) {
         set_menu(false);
     }
@@ -1510,6 +1595,7 @@ void draw_entry(Id id, std::uint8_t where) {
 
 namespace {
 
+// Returns whether entry `e` is offered on `where` and shown now.
 bool shown_now(const menu::Entry& e, std::uint8_t where) {
     return menu::offered(e, where) && item(e.id, where).shown;
 }
@@ -1517,7 +1603,9 @@ bool shown_now(const menu::Entry& e, std::uint8_t where) {
 }  // namespace
 
 bool tab_shown(menu::Tab tab, std::uint8_t where) {
+    // Any entry of the tab shown now.
     for (const menu::Entry& e : menu::entries()) {
+        // One shown entry is enough.
         if (e.tab == tab && shown_now(e, where)) {
             return true;
         }
@@ -1529,7 +1617,9 @@ bool tab_shown(menu::Tab tab, std::uint8_t where) {
 std::vector<std::string_view> shown_sections(menu::Tab tab, std::uint8_t where) {
     std::vector<std::string_view> sections;
 
+    // The sections in the catalog's order, each once.
     for (const menu::Entry& e : menu::entries()) {
+        // A shown entry whose section differs from the last one kept starts a new section.
         if (e.tab == tab && shown_now(e, where)
             && (sections.empty() || sections.back() != std::string_view(e.section))) {
             sections.emplace_back(e.section);
@@ -1547,27 +1637,33 @@ bool draw_tab(menu::Tab tab, std::uint8_t where, const SectionFilter& only) {
     const auto all = menu::entries();
     bool any = false;
 
+    // One section at a time: its entries run together in the catalog.
     for (std::size_t i = 0; i < all.size();) {
         const menu::Entry& first = all[i];
         // The section's entries: those after it with its tab and heading.
         std::size_t end = i + 1;
 
+        // The section ends at the first entry with another tab or heading.
         while (end < all.size() && all[end].tab == first.tab
                && std::string_view(all[end].section) == first.section) {
             ++end;
         }
 
+        // A section of this tab that the filter lets through.
         if (first.tab == tab && (!only || only(first.section))) {
             bool shown = false;
 
+            // The section shows if any of its entries does.
             for (std::size_t k = i; k < end && !shown; ++k) {
                 shown = shown_now(all[k], where);
             }
 
+            // A section with nothing shown gets no heading and no card.
             if (shown) {
                 menu_heading(first.section);
                 card_begin();
 
+                // Each entry of the section on its card.
                 for (std::size_t k = i; k < end; ++k) {
                     draw_entry(all[k].id, where);
                 }
@@ -1593,6 +1689,7 @@ constexpr std::string_view kMenu = "Menu";
 // controller's.
 constexpr std::string_view kFreecam = "Freecam";
 
+// Returns whether `section` is on the Hotkeys sub tab.
 bool hotkeys(std::string_view section) {
     return section == kPortKeys || section == kMenu;
 }
@@ -1615,16 +1712,18 @@ enum SubTab : int {
 }  // namespace
 
 bool draw_controls_tab(std::uint8_t where) {
+    // The touch screen's drawer shows the tab as one page.
     if (where != menu::kDesktop) {
         return draw_tab(menu::Tab::Controls, where);
     }
 
     const bool kbm_shown = keyboard_mouse_shown();
 
+    // One sub tab: which, its name, and its help.
     struct Sub {
-        SubTab id;
-        const char* name;
-        const char* help;
+        SubTab id;         // which sub tab
+        const char* name;  // its button's name
+        const char* help;  // the help pane's words for it
     };
 
     static constexpr const char* kGamepadHelp =
@@ -1639,12 +1738,15 @@ bool draw_controls_tab(std::uint8_t where) {
         {kKeyboardMouse, "Keyboard and mouse", kKeyboardMouseHelp},
         {kHotkeys, "Hotkeys", kHotkeysHelp},
     };
+    // The sub tabs shown now, at most three.
     const char* names[3];
     const char* helps[3];
     SubTab ids[3];
     int count = 0;
 
+    // The Keyboard and mouse sub tab only with the built-in keyboard and mouse.
     for (const Sub& sub : kAll) {
+        // No built-in keyboard and mouse: no sub tab for it.
         if (sub.id == kKeyboardMouse && !kbm_shown) {
             continue;
         }
@@ -1664,7 +1766,9 @@ bool draw_controls_tab(std::uint8_t where) {
 
     int current = 0;
 
+    // The place of the open sub tab among those shown.
     for (int i = 0; i < count; ++i) {
+        // This one is open.
         if (ids[i] == s.controls_sub_tab) {
             current = i;
         }
@@ -1673,16 +1777,19 @@ bool draw_controls_tab(std::uint8_t where) {
     const int picked =
         menu_sub_tabs(names, helps, count, current, static_cast<int>(menu::Id::KeyboardMouse));
 
+    // Another sub tab picked: it opens at its top.
     if (picked != current) {
         s.controls_sub_tab = ids[picked];
         s.menu_motion.scroll_target = 0.0f;  // the other page from its top
     }
 
+    // Hotkeys: OpenRAC's own keys and the menu's.
     if (s.controls_sub_tab == kHotkeys) {
         draw_tab(menu::Tab::Controls, where, hotkeys);
         return true;
     }
 
+    // Keyboard and mouse: its panel, then the freecam's keys.
     if (s.controls_sub_tab == kKeyboardMouse) {
         // Its panel's first card (the presets, the reset) right under the sub tabs, as the
         // launcher's page has them; its own sections follow with their headings.
@@ -1697,6 +1804,7 @@ bool draw_controls_tab(std::uint8_t where) {
         return true;
     }
 
+    // No sub tabs: everything but the hotkeys on one page.
     if (!kbm_shown) {
         draw_tab(menu::Tab::Controls, where, [](std::string_view section) {
             return !hotkeys(section);
@@ -1735,19 +1843,23 @@ std::string mod_menu_title(int index) {
 void draw_mod_menu(int index) {
     const auto& menus = mods::developer_menus();
 
+    // An index past the mods' menus draws nothing.
     if (index < 0 || index >= static_cast<int>(menus.size())) {
         return;
     }
 
     const mods::DeveloperMenu& menu = menus[static_cast<std::size_t>(index)];
     // The mods' icons (touch_icon), for the rows that show one (1.28), when they changed.
+    // The icons' generation last taken; ~0 until the first.
     static unsigned icons_known = ~0u;
 
+    // New or changed icons since the last frame go to the menu's atlas.
     if (mods::touch::Snapshot icons = mods::touch::snapshot(icons_known); icons.files) {
         renderer::ui::menu_icons::set(icons.icons);
         icons_known = icons.generation;
     }
 
+    // Draws one item as its row and handles its press, on the menu's thread.
     const auto row = [&](const mods::DeveloperMenuItem& item) {
         const std::string label =
             item.shortcut.empty() ? item.label : std::format("{}  ({})", item.label, item.shortcut);
@@ -1757,10 +1869,12 @@ void draw_mod_menu(int index) {
         extra.progress = item.progress;
         extra.dim = item.locked;
 
+        // An item with a known icon draws it before its label, white and its accent.
         if (const auto icon = renderer::ui::menu_icons::find(item.icon)) {
             const auto texture = static_cast<ImTextureID>(renderer::ui::menu_icons::texture());
             const ImU32 accent = item.locked ? ui().dim : ui().amber;
 
+            // menu_row calls this while drawing the row.
             extra.icon =
                 [icon = *icon, texture, ink, accent](ImDrawList* list, ImVec2 a, float size) {
                     const ImVec2 b(a.x + size, a.y + size);
@@ -1771,15 +1885,19 @@ void draw_mod_menu(int index) {
                 };
         }
 
+        // Only a row with an icon or a bar needs the extra.
         const RowExtra* more = extra.icon || extra.progress >= 0.0f ? &extra : nullptr;
         // A row the cursor still reaches, drawn dim, its value at the right: a locked one refuses
         // a press, a row to read takes none (a disabled switch or choice would be passed over).
+        // Draws a row the cursor reaches but that changes nothing; true when it was pressed.
         const auto still_row = [&](const std::string& value) {
             const float value_width = value.empty() ? 0.0f : ImGui::CalcTextSize(value.c_str()).x;
             const ImU32 value_ink = item.locked ? ui().dim : ui().gold;
             RowRight right;
 
+            // A value to show goes at the row's right.
             if (!value.empty()) {
+                // menu_row calls this while drawing the row.
                 right = [&value, value_width, value_ink](ImDrawList* list, ImVec2 at) {
                     list->AddText(
                         ImVec2(at.x - value_width, at.y - ImGui::GetFontSize() * 0.5f),
@@ -1792,6 +1910,7 @@ void draw_mod_menu(int index) {
             extra.quiet = true;
             const bool pressed = menu_row(label.c_str(), ink, right, value_width, nullptr, &extra);
 
+            // A locked row refuses a press with the Denied sound.
             if (pressed && item.locked) {
                 menu_sound(MenuSound::Denied);
             }
@@ -1800,9 +1919,11 @@ void draw_mod_menu(int index) {
         };
         ImGui::PushID(&item);
 
+        // A locked switch or choice is drawn as a press row that shows its value.
         switch (item.locked && item.kind != mods::MenuItemKind::Press ? mods::MenuItemKind::Press
                                                                       : item.kind) {
             case mods::MenuItemKind::Switch:
+                // A press turns the switch over for the mod.
                 if (menu_switch(label.c_str(), item.value != 0, true, more)) {
                     mods::set_developer_menu_value(menu.mod, item.action, item.value != 0 ? 0 : 1);
                 }
@@ -1812,6 +1933,7 @@ void draw_mod_menu(int index) {
                 const int last = static_cast<int>(item.values.size()) - 1;
                 const int at = std::clamp(item.value, 0, last);
 
+                // A move sends the new value to the mod.
                 if (const int by = menu_choice(
                         label.c_str(),
                         item.values[static_cast<std::size_t>(at)],
@@ -1831,6 +1953,7 @@ void draw_mod_menu(int index) {
                 // A locked switch or choice shows its state as text: "On", "Off", its value.
                 std::string value = item.look_value;
 
+                // A switch shows On or Off; a choice its value, kept in range.
                 if (item.kind == mods::MenuItemKind::Switch) {
                     value = item.value != 0 ? "On" : "Off";
                 } else if (item.kind == mods::MenuItemKind::Choice && !item.values.empty()) {
@@ -1839,6 +1962,7 @@ void draw_mod_menu(int index) {
                     )];
                 }
 
+                // A locked row or one to read is drawn still.
                 if (item.locked || item.info) {
                     still_row(value);
                     break;
@@ -1849,7 +1973,9 @@ void draw_mod_menu(int index) {
                     value.empty() ? 0.0f : ImGui::CalcTextSize(value.c_str()).x;
                 RowRight right;
 
+                // A value to show goes at the row's right.
                 if (!value.empty()) {
+                    // menu_row calls this while drawing the row.
                     right = [&value, value_width](ImDrawList* list, ImVec2 at) {
                         list->AddText(
                             ImVec2(at.x - value_width, at.y - ImGui::GetFontSize() * 0.5f),
@@ -1859,6 +1985,7 @@ void draw_mod_menu(int index) {
                     };
                 }
 
+                // A press queues the item's action for the mod.
                 if (menu_row(label.c_str(), ink, right, value_width, nullptr, &extra)) {
                     mods::queue_developer_menu_action(menu.mod, item.action);
                 }
@@ -1869,19 +1996,24 @@ void draw_mod_menu(int index) {
 
         ImGui::PopID();
 
+        // A mod's item has no help of the catalog's.
         if (ImGui::IsItemHovered() || ImGui::IsItemFocused()) {
             s.menu_hover = -1;
         }
     };
+    // Whether any item has no group: those go first, on a card under the menu's title.
     const bool loose = std::any_of(menu.items.begin(), menu.items.end(), [](const auto& item) {
         return item.group.empty();
     });
 
+    // The items with no group, under the menu's title.
     if (loose) {
         menu_heading(menu.title.c_str());
         card_begin();
 
+        // Only the items with no group.
         for (const auto& item : menu.items) {
+            // This item has no group.
             if (item.group.empty()) {
                 row(item);
             }
@@ -1890,9 +2022,11 @@ void draw_mod_menu(int index) {
         card_end();
     }
 
+    // Each group, in the order its first item comes.
     for (std::size_t i = 0; i < menu.items.size(); ++i) {
         const std::string& group = menu.items[i].group;
 
+        // The first item of a group not seen before.
         const bool first = !group.empty()
                            && std::none_of(
                                menu.items.begin(),
@@ -1900,6 +2034,7 @@ void draw_mod_menu(int index) {
                                [&](const auto& prior) { return prior.group == group; }
                            );
 
+        // A group already drawn.
         if (!first) {
             continue;
         }
@@ -1907,7 +2042,9 @@ void draw_mod_menu(int index) {
         menu_heading(group.c_str());
         card_begin();
 
+        // The group's items on its card.
         for (const auto& item : menu.items) {
+            // This item is in the group.
             if (item.group == group) {
                 row(item);
             }

@@ -50,9 +50,12 @@ float tween(ImGuiID id, float target, float seconds) {
     auto [at, made] = s.tweens.try_emplace(id, target);
     float& v = at->second;
 
+    // A new tween starts at its target; an old one eases towards it each frame.
     if (!made) {
+        // Three time constants in `seconds` take it about 95 % of the way, whatever the frame rate.
         v += (target - v) * (1.0f - std::exp(-ImGui::GetIO().DeltaTime * 3.0f / seconds));
 
+        // The last step, too small to see, is skipped so the value lands on its target.
         if (std::abs(target - v) < 0.002f) {
             v = target;
         }
@@ -73,6 +76,7 @@ bool g_quiet_row = false;
 // One typeface from its bytes, at `pixels`: ImGui copies nothing (the bytes stay the program's),
 // and Latin with its accents, as the subset holds.
 ImFont* add_font(const unsigned char* bytes, unsigned int size, float pixels) {
+    // An empty font file leaves no font to add.
     if (size == 0) {
         return nullptr;
     }
@@ -80,8 +84,11 @@ ImFont* add_font(const unsigned char* bytes, unsigned int size, float pixels) {
     ImFontConfig config;
 
     config.FontDataOwnedByAtlas = false;
+    // Oversampled twice across and once down, so letters stay sharp between whole pixels.
     config.OversampleH = 2;
     config.OversampleV = 1;
+    // Latin up to Latin Extended-A, the dashes to the ellipsis, and the four arrows U+2190 to
+    // U+2193.
     static const ImWchar kRanges[] = {0x0020, 0x017F, 0x2013, 0x2026, 0x2190, 0x2193, 0};
 
     return ImGui::GetIO().Fonts->AddFontFromMemoryTTF(
@@ -92,6 +99,7 @@ ImFont* add_font(const unsigned char* bytes, unsigned int size, float pixels) {
 }  // namespace
 
 void add_menu_fonts(bool touch) {
+    // Sizes in pixels at scale 1: text 15, headings 17, the open tab's title 30, kickers 12.
     const float body = std::round(15.0f * s.ui_scale);
 
     menu_fonts.body = add_font(openrac_font_inter, openrac_font_inter_size, body);
@@ -116,6 +124,7 @@ void add_menu_fonts(bool touch) {
     ImFont* fallback =
         ImGui::GetIO().Fonts->Fonts.empty() ? nullptr : ImGui::GetIO().Fonts->Fonts[0];
 
+    // A typeface whose file had no bytes takes the atlas's first font, the overlay's own.
     for (ImFont** font :
          {&menu_fonts.body,
           &menu_fonts.strong,
@@ -124,6 +133,7 @@ void add_menu_fonts(bool touch) {
           &menu_fonts.title,
           &menu_fonts.small,
           &menu_fonts.panel}) {
+        // Only a missing face takes the fallback.
         if (*font == nullptr) {
             *font = fallback;
         }
@@ -133,9 +143,11 @@ void add_menu_fonts(bool touch) {
 void draw_logo(ImDrawList* list, ImVec2 left_middle, ImU32 mark, ImU32 name) {
     ImFontAtlas* atlas = ImGui::GetIO().Fonts;
 
+    // A negative index means the logo was never added to the atlas.
     const ImFontAtlasCustomRect* at =
         s.logo_rect >= 0 ? atlas->GetCustomRectByIndex(s.logo_rect) : nullptr;
 
+    // Without the logo there is nothing to draw.
     if (at == nullptr) {
         return;
     }
@@ -165,9 +177,11 @@ void draw_logo(ImDrawList* list, ImVec2 left_middle, ImU32 mark, ImU32 name) {
 }
 
 void focus_ring(ImDrawList* list, ImVec2 a, ImVec2 b, float round) {
+    // The ring shows only while a gamepad or the keyboard moves the focus (ImGui's NavVisible).
     const bool focused = ImGui::IsItemFocused() && ImGui::GetIO().NavVisible;
     const float shown = tween(item_part("focus"), focused ? 1.0f : 0.0f, kFast);
 
+    // A ring faded out all the way is not drawn.
     if (shown > 0.0f) {
         list->AddRect(a, b, ui_colors::fade(ui().amber, shown), round, 0, dp(2.0f));
     }
@@ -177,6 +191,7 @@ void focus_ring(ImDrawList* list, ImVec2 a, ImVec2 b, float round) {
 // none down and to the right: stripes, barely there, in a corner (user decision: the
 // help pane's top left on a desktop, the drawer's top left on a phone).
 void faint_stripes(ImDrawList* list, ImVec2 a, ImVec2 b, ImU32 ink, float strength) {
+    // Bands 20 dp wide with gaps as wide, leaning 35 degrees from upright.
     const float band = dp(20.0f);
     const float lean = (b.y - a.y) * std::tan(35.0f * 3.14159265f / 180.0f);
     const ImU32 top = ui_colors::fade(ink, strength);
@@ -184,6 +199,8 @@ void faint_stripes(ImDrawList* list, ImVec2 a, ImVec2 b, ImU32 ink, float streng
 
     list->PushClipRect(a, b, true);
 
+    // One band every two band widths, from far enough left that a leaning band still covers the
+    // left edge.
     for (float x = a.x - lean; x < b.x + lean; x += band * 2.0f) {
         const int first = list->VtxBuffer.Size;
 
@@ -219,51 +236,65 @@ void panel_fill(
     float round,
     ImDrawFlags corners
 ) {
+    // A panel with no height has nothing to draw.
     if (b.y <= a.y) {
         return;
     }
 
+    // With no corner named, all four are rounded.
     if ((corners & ImDrawFlags_RoundCornersMask_) == 0) {
         corners |= ImDrawFlags_RoundCornersAll;
     }
 
     // Colours are set per vertex, so the panel is cut into bands down through the light; one
     // rect would fade the light over the whole height and not match a panel drawn over it.
+    // It holds the most cuts: the top, two round ends, ten light bands and the foot.
     float cuts[16];
     int count = 0;
 
     cuts[count++] = a.y;
+    // A rounded end takes a band of its own, a pixel past its radius.
     const float top_round = (corners & ImDrawFlags_RoundCornersTop) ? round + 1.0f : 0.0f;
     const float bottom_round = (corners & ImDrawFlags_RoundCornersBottom) ? round + 1.0f : 0.0f;
     const float lowest = b.y - bottom_round;
 
+    // The top's round corners get their own band when the panel is tall enough.
     if (a.y + top_round < lowest) {
         cuts[count++] = a.y + top_round;
     }
 
+    // The light along the top fades over this many bands.
     constexpr int kBands = 10;
 
+    // A cut at each step of the light, down to its depth.
     for (int i = 1; i <= kBands; ++i) {
         const float y = a.y + glow_depth * i / kBands;
 
+        // A step closer than half a pixel to the last cut, or into the foot's corners, makes no
+        // band.
         if (y > cuts[count - 1] + 0.5f && y < lowest) {
             cuts[count++] = y;
         }
     }
 
+    // The plain part between the light and the rounded foot is one band.
     if (lowest > cuts[count - 1]) {
         cuts[count++] = lowest;
     }
 
     cuts[count++] = b.y;
 
+    // Each band is drawn white with the panel's corners where it meets them, then coloured per
+    // vertex.
     for (int i = 0; i + 1 < count; ++i) {
         ImDrawFlags flags = ImDrawFlags_RoundCornersNone;
 
+        // The first band carries the top's round corners.
         if (i == 0) {
             flags |= corners & ImDrawFlags_RoundCornersTop;
         }
 
+        // The last band carries the foot's.
         if (i + 2 == count) {
             flags |= corners & ImDrawFlags_RoundCornersBottom;
         }
@@ -274,6 +305,8 @@ void panel_fill(
             ImVec2(a.x, cuts[i]), ImVec2(b.x, cuts[i + 1]), IM_COL32_WHITE, round, flags
         );
 
+        // Each vertex blends top to bottom by height, and the glow over it, squared so it falls off
+        // fast.
         for (int v = first; v < list->VtxBuffer.Size; ++v) {
             ImDrawVert& vert = list->VtxBuffer[v];
             const float t = std::clamp((vert.pos.y - a.y) / (b.y - a.y), 0.0f, 1.0f);
@@ -294,6 +327,7 @@ void primary_fill(ImDrawList* list, ImVec2 a, ImVec2 b, float round, float held)
 }
 
 void arrow(ImDrawList* list, ImVec2 tip, float dx, float dy, ImU32 ink) {
+    // An arm 5 dp long, drawn 2 dp wide.
     const float arm = dp(5.0f);
     const ImVec2 back(tip.x - dx * arm, tip.y - dy * arm);
 
@@ -310,18 +344,22 @@ namespace {
 // at the caps' small size it would be a speck, and ` sits at the top of the line.
 bool cap_sign(const std::string& key) {
     unsigned int c = 0;
+    // One character in all: ASCII punctuation (under 0x80), or one of the arrows U+2190 to U+2193.
     const int length = ImTextCharFromUtf8(&c, key.c_str(), nullptr);
 
     return length == static_cast<int>(key.size())
            && (c < 0x80 ? std::ispunct(static_cast<int>(c)) != 0 : c >= 0x2190 && c <= 0x2193);
 }
 
+// The font and size a key cap's text is drawn in.
 struct CapText {
     ImFont* font;
     float size;
 };
 
+// Returns the font and size for the text of the cap of `key`.
 CapText cap_text(const std::string& key) {
+    // Words and letters use the caps' small font at its own size.
     if (!cap_sign(key)) {
         return {menu_fonts.small, menu_fonts.small->FontSize};
     }
@@ -349,6 +387,7 @@ void soft_shadow(
 ) {
     const ImU32 ink = ui_colors::fade(ui_colors::rgba(0, 0, 0, 255), alpha);
 
+    // Largest layer first, so the smaller ones stack darker towards the box.
     for (int i = layers; i >= 1; --i) {
         const float grow = spread * static_cast<float>(i) / static_cast<float>(layers);
 
@@ -402,20 +441,25 @@ float slide(float at, bool open) {
 float key_caps(ImDrawList* list, float x, float middle, std::string_view keys, float alpha) {
     float w = 0.0f;
 
+    // One cap per key; the last key returns the width.
     while (true) {
         // "+" joins two keys, unless it ends the name ("Keypad +").
         const std::size_t plus = keys.find('+', 1);
         const bool joined = plus != std::string_view::npos && plus + 1 < keys.size();
         const std::string key(keys.substr(0, joined ? plus : keys.size()));
 
+        // With no list, the cap is measured, not drawn.
         w += list != nullptr ? key_cap(list, x + w, middle, key, alpha) : key_cap_width(key);
 
+        // The last key ends the row of caps.
         if (!joined) {
             return w;
         }
 
+        // The "+" sits in 4 dp of space on each side.
         ImFont* font = menu_fonts.small;
 
+        // A measure passes no list: nothing to draw.
         if (list != nullptr) {
             list->AddText(
                 font,
@@ -432,6 +476,7 @@ float key_caps(ImDrawList* list, float x, float middle, std::string_view keys, f
 }
 
 float key_cap_height() {
+    // A cap is 22 dp high.
     return dp(22.0f);
 }
 
@@ -439,6 +484,7 @@ float key_cap_width(const std::string& key) {
     const CapText t = cap_text(key);
     const float w = t.font->CalcTextSizeA(t.size, FLT_MAX, 0.0f, key.c_str()).x;
 
+    // 7 dp of room on each side of the text, and never narrower than it is high.
     return std::max(key_cap_height(), w + dp(14.0f));
 }
 
@@ -449,17 +495,21 @@ ImVec2 centred_text(ImFont* font, float size, std::string_view text, ImVec2 cent
     float ink_right = 0.0f;
     bool first = true;
 
+    // Measures the ink: from the first visible glyph's left edge to the last one's right.
     for (const char* at = text.data(); at < text.data() + text.size();) {
         unsigned int c = 0;
 
         at += ImTextCharFromUtf8(&c, at, text.data() + text.size());
         const ImFontGlyph* glyph = font->FindGlyph(static_cast<ImWchar>(c));
 
+        // A character the font lacks takes no room.
         if (glyph == nullptr) {
             continue;
         }
 
+        // A space moves the pen but has no ink.
         if (glyph->Visible) {
+            // Only the first glyph with ink sets the left edge.
             ink_left = first ? pen + glyph->X0 * scale : ink_left;
             ink_right = pen + glyph->X1 * scale;
             first = false;
@@ -499,12 +549,14 @@ float key_cap(ImDrawList* list, float x, float middle, const std::string& key, f
     const CapText t = cap_text(key);
     ImVec2 at = centred_text(t.font, t.size, key, centre);
 
+    // A single sign is set by its own ink's middle, not a capital's height.
     if (cap_sign(key)) {
         // A sign is centred by its own shape, not by a capital's.
         unsigned int c = 0;
 
         ImTextCharFromUtf8(&c, key.c_str(), nullptr);
 
+        // A font without the sign keeps the capital's place.
         if (const ImFontGlyph* glyph = t.font->FindGlyph(static_cast<ImWchar>(c))) {
             at.y =
                 std::round(centre.y - (glyph->Y0 + glyph->Y1) * 0.5f * (t.size / t.font->FontSize));
@@ -519,6 +571,7 @@ float key_cap(ImDrawList* list, float x, float middle, const std::string& key, f
 void card_begin() {
     ImDrawList* list = ImGui::GetWindowDrawList();
 
+    // Two layers: the rows on top, and under them the card's fill, drawn once its height is known.
     list->ChannelsSplit(2);
     list->ChannelsSetCurrent(1);
     s.card = {ImGui::GetCursorScreenPos(), ImGui::GetContentRegionAvail().x, 0};
@@ -535,9 +588,12 @@ void card_end() {
 }
 
 void menu_heading(const char* title) {
+    // 18 dp above a heading.
     ImGui::Dummy(ImVec2(0.0f, dp(18.0f)));
+    // Before the fonts are added, the current font stands in.
     ImFont* font = menu_fonts.head != nullptr ? menu_fonts.head : ImGui::GetFont();
 
+    // The heading font at its own size; a stand-in a little larger than the text.
     const float size =
         font == menu_fonts.head && font != nullptr ? font->FontSize : ImGui::GetFontSize() * 1.05f;
     const ImVec2 at = ImGui::GetCursorScreenPos();
@@ -550,7 +606,9 @@ void menu_heading(const char* title) {
     const float from =
         at.x + dp(4.0f) + font->CalcTextSizeA(size, FLT_MAX, 0.0f, title).x + dp(14.0f);
 
+    // A gap shorter than 24 dp would show a stray mark; no hairline then.
     if (end - from > dp(24.0f)) {
+        // Under the letters' middle, on a pixel's centre so the 1 px line stays sharp.
         const float y = std::round(at.y + size * 0.55f) + 0.5f;
         const ImU32 near = ui().line_strong;
         const ImU32 far = ui_colors::fade(ui().line, 0.0f);
@@ -576,32 +634,37 @@ bool menu_row(
     const float width = ImGui::GetContentRegionAvail().x;
     ImDrawList* list = ImGui::GetWindowDrawList();
 
+    // A hairline between rows, inset 16 dp: every row but the card's first.
     if (s.card.rows++ > 0) {
         list->AddLine(
             ImVec2(at.x + dp(16.0f), at.y), ImVec2(at.x + width - dp(16.0f), at.y), ui().line
         );
     }
 
+    // A row whose label changes keeps its id through `stable_id`.
     ImGui::PushID(stable_id ? stable_id : label);
     const bool pressed =
         ImGui::InvisibleButton("row", ImVec2(width, height), ImGuiButtonFlags_EnableNav);
     ImGui::PopID();
 
+    // A press sounds, unless the row makes its own sound or is quiet.
     if (pressed && !g_quiet_row && !(extra != nullptr && extra->quiet)) {
         menu_sound(MenuSound::Confirm);
     }
 
-    // The menu just opened or changed tab: its first row takes the focus, so that the arrows and a
+    // The menu has opened or changed tab: its first row takes the focus, so that the arrows and a
     // controller start there and the desktop's side says what it does.
     // On reopening a scrolled page, focus a row in view without scrolling back to the top.
     const auto& clip = ImGui::GetCurrentWindow()->ClipRect;
 
+    // Only a row fully in view and not disabled takes that focus.
     if (s.menu_focus_first && at.y >= clip.Min.y && at.y + height <= clip.Max.y
         && !(ImGui::GetCurrentContext()->CurrentItemFlags & ImGuiItemFlags_Disabled)) {
         s.menu_focus_first = false;
         ImGui::FocusItem();
     }
 
+    // The lit area is inset 3 dp, with 6 dp corners.
     const ImVec2 a(at.x + dp(3.0f), at.y + dp(3.0f));
     const ImVec2 b(at.x + width - dp(3.0f), at.y + height - dp(3.0f));
     const float held = tween(item_part("held"), ImGui::IsItemActive() ? 1.0f : 0.0f, kFast);
@@ -610,6 +673,7 @@ bool menu_row(
     const bool over = !drawer_possible() && ImGui::IsItemHovered();
     const float hover = tween(item_part("hover"), over ? 1.0f : 0.0f, kFast);
 
+    // A press or the pointer lights the row; the pointer at half strength.
     if (held > 0.0f || hover > 0.0f) {
         list->AddRectFilled(
             a, b, ui_colors::fade(pressed_fill(), std::max(held, hover * 0.5f)), dp(6.0f)
@@ -622,6 +686,7 @@ bool menu_row(
     const bool lit = over || (ImGui::IsItemFocused() && ImGui::GetIO().NavVisible);
     const float mark = tween(item_part("mark"), lit ? 1.0f : 0.0f, kFast);
 
+    // The bar grows from the row's middle to 44 % of its height, 3 dp wide and 7 dp in.
     if (mark > 0.0f) {
         const float half = height * 0.22f * mark;
 
@@ -638,6 +703,7 @@ bool menu_row(
     );
     const bool has_bar = extra != nullptr && extra->progress >= 0.0f;
 
+    // An icon goes first, and the label starts 10 dp after it.
     if (extra != nullptr && extra->icon) {
         // The icon a little larger than the letters, before them.
         const float size = std::round(ImGui::GetFontSize() * 1.4f);
@@ -646,6 +712,8 @@ bool menu_row(
         text_at.x += size + dp(10.0f);
     }
 
+    // The label ends 10 dp before what the right side draws; a bar runs to the right side or the
+    // inset.
     const float until = at.x + width - dp(16.0f) - right_width - dp(10.0f);
     const float bar_end = right_width > 0.0f ? until : at.x + width - dp(16.0f);
 
@@ -662,6 +730,7 @@ bool menu_row(
             ImVec2(text_at.x, top), ImVec2(end, top + h), ui().line_strong, h * 0.5f
         );
 
+        // An empty bar shows its track alone; a dim row's fill is grey.
         if (k > 0.0f) {
             list->AddRectFilled(
                 ImVec2(text_at.x, top),
@@ -672,6 +741,7 @@ bool menu_row(
         }
     }
 
+    // With something on the right, the label stops short of it.
     if (right_width > 0.0f) {
         // Up to what the right side draws: a longer label is cut short with "...".
         ImGui::PushStyleColor(ImGuiCol_Text, ink);
@@ -690,6 +760,7 @@ bool menu_row(
         list->AddText(text_at, ink, label);
     }
 
+    // What the row shows on its right is drawn from the right edge, 16 dp in.
     if (right) {
         right(list, ImVec2(at.x + width - dp(16.0f), at.y + height * 0.5f));
     }
@@ -703,6 +774,8 @@ bool menu_row(const char* label, ImU32 ink) {
 
 bool menu_switch(const char* label, bool on, bool enabled, const RowExtra* extra) {
     ImGui::BeginDisabled(!enabled);
+    // menu_row calls this lambda on the menu's thread to draw the switch: a 46 by 26 dp track and
+    // its knob.
     const bool pressed = menu_row(
         label,
         enabled ? ui().text : ui().dim,
@@ -723,6 +796,7 @@ bool menu_switch(const char* label, bool on, bool enabled, const RowExtra* extra
                 enabled ? ui_colors::mix(ui().dim, ui().text, k) : ui().dim
             );
         },
+        // A row with an extra keeps 46 dp for the switch, so its bar ends before it.
         extra != nullptr ? dp(46.0f) : 0.0f,
         nullptr,
         extra
@@ -745,8 +819,10 @@ int menu_choice(
     float column_left = 0.0f;  // a press that came down left of this (on the label) moves nothing
     // The values of every row in one column, centred between its arrows; a label too long for
     // what is left of the row ends in "..." (the drawer's "Anisotropic filtering").
+    // The column is 48 % of the card, at most 190 dp.
     const float column = std::min(s.card.width * 0.48f, dp(190.0f));
 
+    // menu_row calls this lambda while drawing the row; it also records where a press counts.
     const auto draw = [&](ImDrawList* list, ImVec2 right) {
         const float left = right.x - column;
         const ImU32 off = ui_colors::fade(ui().dim, 0.35f);
@@ -768,6 +844,7 @@ int menu_choice(
     ImGui::EndDisabled();
     g_quiet_row = false;
 
+    // A greyed-out row moves nothing.
     if (!enabled) {
         return 0;
     }
@@ -780,12 +857,14 @@ int menu_choice(
 
         // The press began on the value's column, so its left or right half picks the way.
         if (io.MouseClickedPos[0].x >= column_left) {
+            // Left of 35 % of the column moves the value back, the rest on.
             by = io.MousePos.x < back_until ? -1 : 1;
         }
     } else if (pressed) {
         by = 1;  // a controller's or a keyboard's press
     }
 
+    // While the row has the focus, the arrow keys move its value too.
     if (ImGui::IsItemFocused()) {
         // The arrow keys, which the d-pad also presses (feed_gamepads); not the sticks.
         if (ImGui::IsKeyPressed(ImGuiKey_LeftArrow)) {
@@ -797,19 +876,22 @@ int menu_choice(
 
     const bool blocked = (by < 0 && !can_lower) || (by > 0 && !can_raise);
 
+    // A move sounds, even one blocked at an end.
     if (by != 0) {
         // As the game's lists: the cursor's sound for a value moved, Confirm for one pressed, and
         // Denied past either end.
+        // Denied at an end, Confirm for a press, the cursor's sound for a move.
         menu_sound(blocked ? MenuSound::Denied : pressed ? MenuSound::Confirm : MenuSound::Cursor);
     }
 
     return blocked ? 0 : by;
 }
 
+namespace {
+
 // Draws a slider using the same focus and divider as the choice rows: its value between two arrows
 // (a tap on one moves it a step), and a track to drag between them. `text` is the value as shown;
 // `label_pressed`, when given, says whether the row's label (left of the slider) was pressed.
-namespace {
 int slider_row(
     const char* label,
     int value,
@@ -821,6 +903,7 @@ int slider_row(
     bool enabled = true
 ) {
     // The choice rows' column, so that the arrows line up with theirs.
+    // The column is 48 % of the card, at most 190 dp.
     const float column = std::min(s.card.width * 0.48f, dp(190.0f));
     const float arrow_room = dp(16.0f);  // each arrow's part of the column, which a tap on it hits
     const float text_room = dp(42.0f);   // the value's, "120%"
@@ -830,6 +913,8 @@ int slider_row(
     float track_right = 0.0f;
     float right_x = 0.0f;
 
+    // menu_row calls this lambda while drawing the row; it also records the track's ends for the
+    // press.
     const auto draw = [&](ImDrawList* list, ImVec2 right) {
         left = right.x - column;
         right_x = right.x;
@@ -864,6 +949,7 @@ int slider_row(
             text.c_str()
         );
     };
+    // The row's sound is the slider's (below).
     g_quiet_row = true;
     ImGui::BeginDisabled(!enabled);
     const bool pressed = menu_row(label, enabled ? ui().text : ui().dim, draw, column + dp(8.0f));
@@ -871,12 +957,14 @@ int slider_row(
     ImGui::EndDisabled();
     g_quiet_row = false;
 
+    // A greyed-out slider keeps its value.
     if (!enabled) {
         return value;
     }
 
     const ImGuiIO& io = ImGui::GetIO();
 
+    // Returns the step nearest the pointer along the track.
     const auto at_pointer = [&] {
         const float fraction =
             std::clamp((io.MousePos.x - track_left) / (track_right - track_left), 0.0f, 1.0f);
@@ -893,6 +981,7 @@ int slider_row(
     const bool on_track = start_x >= track_left - dp(4.0f) && start_x <= track_right + dp(8.0f);
     const bool active = ImGui::IsItemActive() && ImGui::IsMouseDown(0);
 
+    // The hold ends when the finger or the mouse button lets go.
     if (!ImGui::IsMouseDown(0)) {
         s.slider_held = false;
     }
@@ -900,11 +989,14 @@ int slider_row(
     int next = value;
     int by = 0;
 
+    // The label is the part of the row left of the slider's column, 12 dp from it.
     if (label_pressed != nullptr) {
         *label_pressed = pressed && start_x < left - dp(12.0f);
     }
 
+    // A press on an arrow moves one step.
     if (pressed && (on_lower || on_raise)) {
+        // The lower arrow steps down, the other up.
         by = on_lower ? -1 : 1;
     } else if (touch) {
         // A finger moved sideways first holds the slider, which then follows it until it lets go;
@@ -912,20 +1004,24 @@ int slider_row(
         // on the track puts the value there.
         const ImVec2 moved = ImGui::GetMouseDragDelta(0, 0.0f);
 
+        // More than 6 dp sideways, and more across than down, holds the slider.
         if (active && on_track && !s.slider_held && std::abs(moved.x) > dp(6.0f)
             && std::abs(moved.x) > std::abs(moved.y)) {
             s.slider_held = true;
         }
 
+        // A held slider follows the finger; a tap on the track jumps there.
         if ((active && s.slider_held) || (on_track && pressed)) {
             next = at_pointer();
         }
     } else if (on_track && (active || pressed)) {
+        // With a mouse, a press or drag on the track puts the value under it.
         next = at_pointer();
     }
 
     // The arrow keys, which the d-pad also presses (feed_gamepads): a step each, held to repeat.
     if (ImGui::IsItemFocused()) {
+        // Left steps down and right steps up.
         if (ImGui::IsKeyPressed(ImGuiKey_LeftArrow)) {
             by = -1;
         } else if (ImGui::IsKeyPressed(ImGuiKey_RightArrow)) {
@@ -933,6 +1029,7 @@ int slider_row(
         }
     }
 
+    // An arrow or key moved it a step.
     if (by != 0) {
         // Shift moves ten steps at a time.
         next = std::clamp(value + by * step * (io.KeyShift ? 10 : 1), minimum, maximum);
@@ -964,6 +1061,7 @@ int menu_number_slider(
 }
 
 bool menu_button(const char* label) {
+    // The button is 46 dp high, with 6 dp corners and a focus ring 3 dp outside it.
     const float height = dp(46.0f);
     const ImVec2 a = ImGui::GetCursorScreenPos();
     const ImVec2 b(a.x + ImGui::GetContentRegionAvail().x, a.y + height);
@@ -971,6 +1069,7 @@ bool menu_button(const char* label) {
     const bool pressed =
         ImGui::InvisibleButton(label, ImVec2(b.x - a.x, height), ImGuiButtonFlags_EnableNav);
 
+    // A press sounds.
     if (pressed) {
         menu_sound(MenuSound::Confirm);
     }
@@ -1013,7 +1112,9 @@ int menu_sub_tabs(
     const ImU32 on_fill = ui_colors::mix(ui().ink, ui().amber, 0.22f);
     int picked = current;
 
+    // Each name is a button of its own, sized to it with 18 dp on each side.
     for (int i = 0; i < count; ++i) {
+        // A gap of 6 dp after every button but the first.
         if (i > 0) {
             ImGui::SameLine(0.0f, dp(6.0f));  // each a button of its own, with room between
         }
@@ -1025,12 +1126,13 @@ int menu_sub_tabs(
         const bool pressed =
             ImGui::InvisibleButton(names[i], ImVec2(b.x - a.x, height), ImGuiButtonFlags_EnableNav);
 
+        // A press on another tab picks it and turns the page.
         if (pressed && i != current) {
             menu_sound(MenuSound::Page);
             picked = i;
         }
 
-        // The menu just opened or changed tab: the picked one takes the focus, as a first row
+        // The menu has opened or changed tab: the picked one takes the focus, as a first row
         // would.
         if (s.menu_focus_first && i == current) {
             s.menu_focus_first = false;
@@ -1086,15 +1188,18 @@ void menu_key_rows(const std::vector<KeyRow>& rows) {
     const float gap = dp(4.0f);
     ImFont* body = menu_fonts.body;
 
+    // The width of a row's caps, a gap after each.
     const auto caps_of = [&](const KeyRow& row) {
         float w = 0.0f;
 
+        // Each cap and its gap.
         for (const std::string& key : row.keys) {
             w += key_cap_width(key) + gap;
         }
 
         return w;
     };
+    // The width of a row's words.
     const auto words_of = [&](const KeyRow& row) {
         return body->CalcTextSizeA(body->FontSize, FLT_MAX, 0.0f, row.does.c_str()).x;
     };
@@ -1104,6 +1209,7 @@ void menu_key_rows(const std::vector<KeyRow>& rows) {
     float caps[2] = {};
     float words[2] = {};
 
+    // The widest caps and words of each column: even rows on the left, odd on the right.
     for (std::size_t i = 0; i < rows.size(); ++i) {
         caps[i % 2] = std::max(caps[i % 2], caps_of(rows[i]));
         words[i % 2] = std::max(words[i % 2], words_of(rows[i]));
@@ -1111,29 +1217,37 @@ void menu_key_rows(const std::vector<KeyRow>& rows) {
 
     const float between = dp(32.0f);
 
+    // Two columns fit when both, 16 dp of margin and 32 dp between them fit the card's inner width.
     const bool two =
         rows.size() > 1 && caps[0] + words[0] + caps[1] + words[1] + dp(16.0f) + between <= inner;
 
+    // One column lines its words up after the widest caps of all.
     if (!two) {
         caps[0] = std::max(caps[0], caps[1]);
     }
 
+    // The second column starts half way or after the first's widest row, whichever is further.
     const int columns = two ? 2 : 1;
     const float second = std::max(inner * 0.5f, caps[0] + dp(8.0f) + words[0] + between);
     ImDrawList* list = ImGui::GetWindowDrawList();
     const float line = dp(32.0f);
 
+    // 8 dp above the first item of a card, 4 dp above a later one.
     ImGui::Dummy(ImVec2(0.0f, dp(s.card.rows == 0 ? 8.0f : 4.0f)));
 
+    // One line of the card for each `columns` rows.
     for (std::size_t i = 0; i < rows.size(); i += static_cast<std::size_t>(columns)) {
         const ImVec2 at = ImGui::GetCursorScreenPos();
         const float middle = at.y + line * 0.5f;
 
+        // Each row of this line, left column first.
         for (int c = 0; c < columns && i + static_cast<std::size_t>(c) < rows.size(); ++c) {
             const KeyRow& row = rows[i + static_cast<std::size_t>(c)];
+            // The second column starts at `second`.
             const float left = at.x + dp(16.0f) + (c == 0 ? 0.0f : second);
             float x = left;
 
+            // The caps side by side, `gap` apart.
             for (const std::string& key : row.keys) {
                 x += key_cap(list, x, middle, key, 1.0f) + gap;
             }
@@ -1157,12 +1271,14 @@ void menu_key_rows(const std::vector<KeyRow>& rows) {
 // Opening pauses the game, as an emulator's menu does; closing leaves it as Keep paused says
 // (paused as before it opened, unless changed there).
 void set_menu(bool open) {
+    // Opening an open menu or closing a shut one changes nothing.
     if (open == s.menu_open) {
         return;
     }
 
     s.menu_open = open;
 
+    // Opening keeps the pause from before, pauses, and starts with the menu focused at rest.
     if (open) {
         s.menu_opened_ns = SDL_GetTicksNS();
         s.keep_paused = s.paused;
@@ -1172,6 +1288,7 @@ void set_menu(bool open) {
         s.menu_scroll.velocity = 0.0f;  // a flick from the last time does not glide on
         dismiss("menu.hint");           // the hint at the start has done its work
     } else {
+        // Closing stops a scroll on its target and restores the pause from before it opened.
         s.menu_motion.scroll_target = s.menu_motion.scroll_shown;
         s.paused = s.keep_paused;
     }
@@ -1190,6 +1307,7 @@ void menu_closed() {
     s.drawer_controller = false;  // the drawer opens again with its own rows alone
     s.drawer_controller_at = 0.0f;
 
+    // A screenshot asked for while the menu was open is taken now that it is gone.
     if (s.shot_when_shut) {
         s.shot_when_shut = false;
         s.shot_tick = s.tick;

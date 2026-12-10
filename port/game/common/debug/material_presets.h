@@ -35,6 +35,7 @@ inline materials::Properties material_control_properties(
     return properties;
 }
 
+// The kind of surface a preset finish is for; it picks the type and shading the preset writes.
 enum class PresetSurface {
     Opaque,
     Metal,
@@ -46,14 +47,17 @@ enum class PresetSurface {
     WetFur
 };
 
+// One reusable finish in the Studio's library: its surface kind, the text shown for it and the
+// optical values it writes.
 struct MaterialPreset {
-    PresetSurface surface;
-    const char* name;
-    const char* description;
-    double roughness = 0;
+    PresetSurface surface;    // The kind of surface the finish is for.
+    const char* name;         // The name shown in the library list.
+    const char* description;  // The tooltip text that says where the finish fits.
+    double roughness = 0;     // Surface roughness, 0 smooth to 1 rough.
+    // Reflectance at normal incidence; 0.04 is the usual value for a dielectric (assumed).
     double reflectivity = .04;
     std::array<double, 3> colour{1, 1, 1};  // Metal F0 or glass transmission tint, in linear RGB.
-    double transmission = 0;
+    double transmission = 0;                // Light let through, for glass and foliage, 0 to 1.
 };
 
 // Roughness is a suggested finish. Metal F0 uses Epic's measured-material reference values.
@@ -122,6 +126,7 @@ inline constexpr MaterialPreset kMaterialPresets[] = {
 inline materials::Properties preset_properties(const MaterialPreset& preset) {
     using Colour = std::array<double, 3>;
 
+    // The ocean has its own roughness and reflectivity keys, so it writes nothing else.
     if (preset.surface == PresetSurface::Ocean) {
         return {
             {"type", std::string("lit")},
@@ -131,6 +136,7 @@ inline materials::Properties preset_properties(const MaterialPreset& preset) {
         };
     }
 
+    // Dry fur takes the fur renderer's default settings as its finish.
     if (preset.surface == PresetSurface::DryFur) {
         const enhanced::FurMaterialSettings fur;
 
@@ -149,6 +155,7 @@ inline materials::Properties preset_properties(const MaterialPreset& preset) {
         };
     }
 
+    // Wet fur takes the wetness renderer's default settings as its finish.
     if (preset.surface == PresetSurface::WetFur) {
         const enhanced::WetnessMaterialSettings wet;
 
@@ -162,6 +169,7 @@ inline materials::Properties preset_properties(const MaterialPreset& preset) {
         };
     }
 
+    // Glass and foliage have their own material types; every other surface is plain lit.
     materials::Properties properties{
         {"type",
          std::string(
@@ -175,11 +183,14 @@ inline materials::Properties preset_properties(const MaterialPreset& preset) {
         {"reflection.tint", Colour{1, 1, 1}},
     };
 
+    // Each surface kind adds the keys of its shading model.
     switch (preset.surface) {
+        // An opaque finish is a dielectric, so a metallic value left from a metal is reset.
         case PresetSurface::Opaque:
             properties["surface.metallic"] = 0.;
             properties["shading"] = std::string("standard");
             break;
+        // A metal's colour is its F0: the brightest channel is the reflectivity, the rest a tint.
         case PresetSurface::Metal: {
             const auto& [r, g, b] = preset.colour;
             const double f0 = std::max({r, g, b});
@@ -189,22 +200,26 @@ inline materials::Properties preset_properties(const MaterialPreset& preset) {
             properties["reflection.tint"] = Colour{r / f0, g / f0, b / f0};
             break;
         }
+        // Glass reflects fully on top of the light it lets through.
         case PresetSurface::Glass:
             properties["shading"] = std::string("standard");
             properties["reflection.opacity"] = 1.;
             properties["glass.transmission"] = preset.transmission;
             properties["glass.tint"] = preset.colour;
             break;
+        // Water keeps the level's own waves and colour; only its shading is set.
         case PresetSurface::Water:
             properties["shading"] = std::string("water");
             break;
+        // Foliage lets light through the leaf; thickness and normal bend are fixed look values.
         case PresetSurface::Foliage:
             properties["surface.metallic"] = 0.;
             properties["shading"] = std::string("foliage");
             properties["foliage.transmission"] = preset.transmission;
-            properties["foliage.thickness"] = .7;
-            properties["foliage.normal_bend"] = .2;
+            properties["foliage.thickness"] = .7;    // Leaf thickness for backlighting.
+            properties["foliage.normal_bend"] = .2;  // How far the normal bends toward the light.
             break;
+        // Ocean and fur returned above; they add nothing here.
         default:
             break;
     }

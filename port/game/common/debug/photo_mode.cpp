@@ -48,7 +48,7 @@ constexpr float kChest = 1.0f;  // game units above the hero's feet the orbit tu
 constexpr std::uint32_t kCreatureFlag = 0x8u;  // openrac_game_moby_state: OPENRAC_MOBY_CREATURE
 constexpr float kNearLimit = 6.0f;             // game units: Limit "Near"
 constexpr float kMostPoses = 255.0f;           // Pose's slider end: no class has more sequences
-constexpr int kDepthBlur = 3;
+constexpr int kDepthBlur = 3;                  // Focus blur "Depth": the world blurred by distance
 constexpr int kShotWaitFrames = 90;  // frames a large photo may take before it is given up
 // The most pixels a large photo's frame may have: its targets and copies take about 30 bytes a
 // pixel, so a phone gets less.
@@ -56,7 +56,7 @@ constexpr int kShotWaitFrames = 90;  // frames a large photo may take before it 
 constexpr double kShotPixels = 16.0e6;
 #else
 constexpr double kShotPixels = 40.0e6;
-#endif                              // Focus blur "Depth": the world blurred by distance
+#endif
 constexpr float kFarLimit = 20.0f;  // game units: Limit "Far"
 constexpr float kSlowest = 1.0f;    // game units a second: Speed's ends and its start
 constexpr float kFastest = 200.0f;
@@ -155,19 +155,20 @@ enum class Kind : std::uint8_t {
 
 // A setting as the bar shows it.
 struct Spec {
-    int tab;           // its tab, by kTabs's order
-    const char* name;  // on its chip
-    const char* tip;   // the line above the bar while it is picked
-    Kind kind;
-    float low = 0.0f;  // a slider's ends and step; a choice's names
-    float high = 1.0f;
-    float step = 0.1f;
-    float start = 0.0f;  // its value at the start and after a reset
-    std::array<const char*, 16> names{};
-    int count = 0;          // a choice's names
+    int tab;                              // its tab, by kTabs's order
+    const char* name;                     // on its chip
+    const char* tip;                      // the line above the bar while it is picked
+    Kind kind;                            // a choice, a slider, an action or a row of slots
+    float low = 0.0f;                     // a slider's ends and step; a choice's names
+    float high = 1.0f;                    // a slider's top end
+    float step = 0.1f;                    // a slider's step for a key or a wheel notch
+    float start = 0.0f;                   // its value at the start and after a reset
+    std::array<const char*, 16> names{};  // a choice's names, `count` of them
+    int count = 0;                        // a choice's names
     const char* unit = "";  // after a slider's value: "°", " stops"; empty: a percentage
 };
 
+// The names of Look's Filter choice: None, then each filter.
 constexpr std::array<const char*, 16> kFilterNames = {
     "None",
     "Warm film",
@@ -186,6 +187,7 @@ constexpr std::array<const char*, 16> kFilterNames = {
     "Comic",
 };
 
+// The names of Colour pop's choice: the one hue it keeps, or Off.
 constexpr std::array<const char*, 16> kHueNames =
     {"Off", "Red", "Orange", "Yellow", "Green", "Cyan", "Blue", "Purple", "Pink"};
 
@@ -419,18 +421,22 @@ const std::array<Spec, kSettingCount> kSpecs = {{
     ),
 }};
 
+// Returns `radians` in degrees.
 float degrees(float radians) {
     return radians * 180.0f / std::numbers::pi_v<float>;
 }
 
+// Returns `degrees` in radians.
 float radians(float degrees) {
     return degrees * std::numbers::pi_v<float> / 180.0f;
 }
 
+// Returns setting `setting`'s value in s.photo.values, to read or change.
 float& value(int setting) {
     return s.photo.values[static_cast<std::size_t>(setting)];
 }
 
+// Returns the name picked of choice setting `setting`, by its number.
 int choice(int setting) {
     return static_cast<int>(std::lround(value(setting)));
 }
@@ -1293,6 +1299,7 @@ struct Motion {
     bool shoot_armed = false;                 // the photo is taken next frame, the lens settled
 };
 
+// Photo mode's motion as last drawn; only the window's thread touches it.
 Motion motion;
 
 constexpr float kUiRate = 16.0f;       // the panel's parts ease in about a fifth of a second
@@ -1403,6 +1410,7 @@ std::string key_for(const char* key, SDL_GamepadButton button) {
     return s.menu_motion.pad ? pad_name(pad_type(), button) : key;
 }
 
+// Returns how wide `text` is drawn in `font` at its own size, in pixels.
 float text_width(ImFont* font, const std::string& text) {
     return font->CalcTextSizeA(font->FontSize, FLT_MAX, 0.0f, text.c_str()).x;
 }
@@ -1567,12 +1575,12 @@ void follow_tip(int pick) {
 
 // The panel's place and state this frame.
 struct Panel {
-    ImVec2 a;            // its top left
-    float width = 0.0f;  // its size
-    float height = 0.0f;
-    float inner = 0.0f;  // its width inside the padding
-    float alpha = 1.0f;  // how far it has faded in
-    bool live = false;   // it takes presses
+    ImVec2 a;             // its top left
+    float width = 0.0f;   // its size
+    float height = 0.0f;  // and its height
+    float inner = 0.0f;   // its width inside the padding
+    float alpha = 1.0f;   // how far it has faded in
+    bool live = false;    // it takes presses
 };
 
 constexpr float kMargin = 12.0f;       // dp from the window's edges
@@ -1580,7 +1588,7 @@ constexpr float kPad = 10.0f;          // dp inside the panel's edge
 constexpr float kGap = 6.0f;           // dp between rows
 constexpr float kRound = 6.0f;         // dp: a row's corners
 constexpr float kPanelWidth = 320.0f;  // dp, at most 42% of the window (kPanelShare)
-constexpr float kPanelShare = 0.42f;
+constexpr float kPanelShare = 0.42f;   // the share of the window's width the panel may take
 constexpr float kRowHeight = 36.0f;    // dp: a row
 constexpr float kTrackHeight = 20.0f;  // dp: a slider's track under its row's name
 constexpr float kTrackInset = 14.0f;   // dp: the track's ends from the row's sides
@@ -1612,11 +1620,12 @@ float row_height(int setting) {
 
 // A slider's track in a row at `at`, `inner` wide: its left, its middle and its width.
 struct Track {
-    float x = 0.0f;
-    float middle = 0.0f;
-    float width = 0.0f;
+    float x = 0.0f;       // its left
+    float middle = 0.0f;  // its middle, down from the top
+    float width = 0.0f;   // its width
 };
 
+// Returns the track of a slider row at `at`, `inner` wide.
 Track track_of(ImVec2 at, float inner) {
     const float middle =
         at.y + line_height() + dp(kTrackHeight) * touch_scale() * 0.5f - dp(kTrackLift);

@@ -68,6 +68,7 @@ struct MenuFonts {
     ImFont* panel = nullptr;   // Inter, the debug panel's and the other overlay windows' text
 };
 
+// The menu's typefaces, set once by add_menu_fonts; only the overlay's thread reads them.
 extern MenuFonts menu_fonts;
 
 // Adds the menu's typefaces to the atlas at s.ui_scale (debug_overlay.cpp's style_and_font).
@@ -77,7 +78,7 @@ void add_menu_fonts(bool touch);
 // `name`. `left_middle` is its left edge at the height of its letters.
 void draw_logo(ImDrawList* list, ImVec2 left_middle, ImU32 mark, ImU32 name);
 
-// The focus ring a gamepad or the keyboard moves, around the item just drawn.
+// The focus ring a gamepad or the keyboard moves, around the item drawn last.
 void focus_ring(ImDrawList* list, ImVec2 a, ImVec2 b, float round);
 
 // The main button's fill: the accent, flat; darker as `held`.
@@ -120,7 +121,9 @@ void soft_shadow(
 // Draws a key or pad button as a rounded cap (menu footer, notifications), left edge at `x`,
 // vertical centre at `middle`. Returns its width.
 float key_cap(ImDrawList* list, float x, float middle, const std::string& key, float alpha);
+// The width key_cap gives `key`: its text with 7 dp each side, at least as wide as it is high.
 float key_cap_width(const std::string& key);
+// A cap's height, 22 dp.
 float key_cap_height();
 
 // Keys pressed together as caps with a "+" between them ("Ctrl+F3"). Returns their width;
@@ -162,12 +165,15 @@ using RowRight = std::function<void(ImDrawList* list, ImVec2 right)>;
 // drawn by `icon` into the square from `a`, `size` wide; a bar under it filled `progress` of the way
 // (0 to 1; negative: none), in the accent, or grey when `dim`.
 struct RowExtra {
+    // Draws the icon into its square; empty for a row with none.
     std::function<void(ImDrawList* list, ImVec2 a, float size)> icon;
-    float progress = -1.0f;
-    bool dim = false;
-    bool quiet = false;  // a press plays no sound (a row to read, a locked one: the caller's)
+
+    float progress = -1.0f;  // the bar's fill, 0 to 1; negative: no bar
+    bool dim = false;        // the bar's fill in grey, not the accent
+    bool quiet = false;      // a press plays no sound (a row to read, a locked one: the caller's)
 };
 
+// Draws a row as RowRight's comment says; `stable_id` keeps its id when its label changes.
 bool menu_row(
     const char* label,
     ImU32 ink,
@@ -176,6 +182,7 @@ bool menu_row(
     const char* stable_id = nullptr,
     const RowExtra* extra = nullptr
 );
+// A row with nothing on its right.
 bool menu_row(const char* label, ImU32 ink = ui().text);
 
 // A row that turns something on and off: true when pressed.
@@ -224,10 +231,11 @@ void menu_note(const char* line, ImU32 ink = ui().soft);
 // A list of keys or buttons and what each does, one per line in a card, the caps on the left
 // and the words lined up after them.
 struct KeyRow {
-    std::vector<std::string> keys;
-    std::string does;
+    std::vector<std::string> keys;  // the caps, pressed together
+    std::string does;               // what they do, after the caps
 };
 
+// Draws `rows` in the card open now, in two columns when they fit side by side.
 void menu_key_rows(const std::vector<KeyRow>& rows);
 
 // ---- The menu's entries ----
@@ -235,7 +243,7 @@ void menu_key_rows(const std::vector<KeyRow>& rows);
 // Draws the entries of `tab` offered on `where` (menu::Where), a heading and a card for each
 // section with anything to show. The entry under the pointer or the focus is kept in s.menu_hover
 // (for the desktop's help). False when nothing of the tab is shown.
-// With `only`, draws just the sections (by heading) it returns true for.
+// With `only`, draws only the sections (by heading) it returns true for.
 using SectionFilter = std::function<bool(std::string_view section)>;
 bool draw_tab(menu::Tab tab, std::uint8_t where, const SectionFilter& only = {});
 
@@ -274,7 +282,7 @@ std::string menu_key_label();
 // An entry's label now, and its help: what the catalog says, or what it says of itself now.
 std::string entry_label(menu::Id id, std::uint8_t where);
 
-// Remembers `entry` (a menu::Id) as the one under the pointer or the focus when the item just drawn
+// Remembers `entry` (a menu::Id) as the one under the pointer or the focus when the item drawn last
 // is, for the desktop's help: a focus moved by a controller or keys wins over the pointer.
 void note_hover(int entry);
 // The same for a row of the entry's panel with help of its own: its heading (in place of the
@@ -285,15 +293,16 @@ void note_hover_row(int entry, std::string section, std::string title, std::stri
 
 // What one of the Controls tab's plain entries shows now (its file, its player, a setting).
 struct ControlsRow {
-    bool shown = true;
-    bool enabled = true;  // false: drawn greyed out, takes no press
-    std::string label;    // empty: the catalog's
-    bool on = false;
-    std::string value;
-    bool can_lower = true;
-    bool can_raise = true;
+    bool shown = true;      // false: the entry is left out
+    bool enabled = true;    // false: drawn greyed out, takes no press
+    std::string label;      // empty: the catalog's
+    bool on = false;        // a switch's state
+    std::string value;      // a choice's value, between its arrows
+    bool can_lower = true;  // false: the back arrow is dim and a move back is denied
+    bool can_raise = true;  // the same for the arrow on
 };
 
+// Returns what Controls entry `id` shows now.
 ControlsRow controls_row(menu::Id id);
 
 // Does what a plain Controls entry does: `by` -1 or 1 for a choice moved, 1 for a press.
@@ -312,6 +321,7 @@ void keyboard_mouse_panel();
 void file_places_panel();
 // The built-in's gyro settings, a heading and a card of their own (the Gamepad sub tab).
 void keyboard_mouse_gyro();
+// The Keyboard and mouse panel's key capture: `e` taken as the new key; true when it is used up.
 bool keyboard_mouse_capture_event(const SDL_Event& e);
 
 // Each frame: a press awaited for a binding arrives, gives up after a while, or ends with the

@@ -21,6 +21,7 @@ Averages averages() {
     Averages a;
     const stats::Frame* newest = stats::history(0);
 
+    // No frame has been recorded yet: every average stays at its start.
     if (newest == nullptr) {
         return a;
     }
@@ -28,9 +29,11 @@ Averages averages() {
     double gpu = 0.0;
     double span = 0.0;
 
+    // From the newest frame back, until the history ends or a frame started over a second ago.
     for (std::size_t back = 0; back < stats::history_size(); ++back) {
         const stats::Frame* f = stats::history(back);
 
+        // The averages cover one second: 1.0 is that second.
         if (f == nullptr || newest->start_s - f->start_s > 1.0) {
             break;
         }
@@ -45,6 +48,7 @@ Averages averages() {
         a.overlay_ms += f->cpu_ms("overlay");
         a.swap_ms += f->cpu_ms("swap");
 
+        // The game's code and the scene read run only on a frame that ran a tick.
         if (f->kind == stats::FrameKind::Tick) {
             a.ticks++;
             a.game_ms += f->game_ms;
@@ -53,12 +57,14 @@ Averages averages() {
 
         a.wait_ms += f->cpu_ms("wait");
 
+        // A GPU time counts only once all of the frame's timer queries have answered.
         if (const double g = f->gpu_ms(); g >= 0.0 && f->pending_gpu == 0) {
             gpu += g;
             a.gpu_frames++;
         }
     }
 
+    // The sums become averages a frame; 1000 turns milliseconds into a rate a second.
     if (a.frames > 0 && span > 0.0) {
         a.fps = 1000.0 * a.frames / span;
         a.tps = 1000.0 * a.ticks / span;
@@ -70,12 +76,14 @@ Averages averages() {
         a.swap_ms /= a.frames;
     }
 
+    // The game's time, the scene read and the wait are averaged a tick, not a frame.
     if (a.ticks > 0) {
         a.game_ms /= a.ticks;
         a.scene_ms /= a.ticks;
         a.wait_ms /= a.ticks;
     }
 
+    // Only the frames with a GPU time count toward its average; it stays unset with none.
     if (a.gpu_frames > 0) {
         a.gpu_ms = gpu / a.gpu_frames;
     }
@@ -86,6 +94,7 @@ Averages averages() {
 void frame_section(const Shown& shown, const Averages& a) {
     const double tick_ms = shown.tick_period * 1000.0;
 
+    // The game's own rate is 1 over its tick period; a period of 0 shows 0.
     text(
         "{:.1f} ticks/s (the game's {:.0f})   {:.1f} frames/s shown",
         a.tps,
@@ -93,6 +102,7 @@ void frame_section(const Shown& shown, const Averages& a) {
         a.fps
     );
 
+    // A worst frame over one and a half ticks (or 1.5 ms) is a hitch, so it shows red.
     if (a.worst_ms > 1.5 * std::max(tick_ms, 1.0)) {
         text_coloured(
             kRed, "frame {:.2f} ms average, {:.2f} ms worst (last second)", a.frame_ms, a.worst_ms
@@ -102,25 +112,31 @@ void frame_section(const Shown& shown, const Averages& a) {
     }
 
     // The frame times, oldest left; and the game's own time of each tick.
+    // Each plot holds 240 values: four seconds at 60 frames a second.
     static std::array<float, 240> frame_ms{};
     static std::array<float, 240> game_ms{};
     const std::size_t n = std::min<std::size_t>(frame_ms.size(), stats::history_size());
     std::size_t ticks = 0;
 
+    // The plot reads left to right, so the oldest frame of the n goes first.
     for (std::size_t i = 0; i < n; ++i) {
         const stats::Frame* f = stats::history(n - 1 - i);
 
+        // A missing frame shows as 0 ms.
         frame_ms[i] = f != nullptr ? static_cast<float>(f->interval_ms) : 0.0f;
     }
 
+    // The newest ticks fill the plot from its right end, until it is full or the history ends.
     for (std::size_t back = 0; back < stats::history_size() && ticks < game_ms.size(); ++back) {
         const stats::Frame* f = stats::history(back);
 
+        // Only frames that ran a tick have a game time.
         if (f != nullptr && f->kind == stats::FrameKind::Tick) {
             game_ms[game_ms.size() - 1 - ticks++] = static_cast<float>(f->game_ms);
         }
     }
 
+    // The frame plot's top is two ticks, or 10 ms at least; plot size in unscaled pixels.
     const float top = static_cast<float>(std::max(2.0 * tick_ms, 10.0));
 
     ImGui::PlotLines(
@@ -136,6 +152,7 @@ void frame_section(const Shown& shown, const Averages& a) {
     // Scaled to its own worst: the game's code takes a small part of a tick on a PC.
     float game_top = 0.5f;
 
+    // A quarter of headroom over the worst tick, and at least 0.5 ms.
     for (std::size_t i = game_ms.size() - ticks; i < game_ms.size(); ++i) {
         game_top = std::max(game_top, game_ms[i] * 1.25f);
     }
@@ -151,15 +168,18 @@ void frame_section(const Shown& shown, const Averages& a) {
         ImVec2(dp(300.0f), dp(34.0f))
     );
 
+    // Where a frame's time goes, one row a part, name and time.
     if (ImGui::BeginTable("split", 2, ImGuiTableFlags_SizingFixedFit)) {
         row("game tick (the decompiled C)", std::format("{:6.2f} ms / tick", a.game_ms));
         row("scene read from memory", std::format("{:6.2f} ms / tick", a.scene_ms));
         row("blend between ticks", std::format("{:6.2f} ms / frame", a.prepare_ms));
         row("render submission (CPU)", std::format("{:6.2f} ms / frame", a.render_ms));
 
+        // The GPU time is negative until a timer query has answered.
         if (a.gpu_ms >= 0.0) {
             row("GPU (timer queries)", std::format("{:6.2f} ms / frame", a.gpu_ms));
         } else {
+            // A driver with no timer queries never measures the GPU.
             row("GPU",
                 renderer::gl_stats::info().timer_queries ? "no result yet"
                                                          : "not measured: no timer queries");
@@ -174,6 +194,7 @@ void frame_section(const Shown& shown, const Averages& a) {
 
     const stats::Frame* last = stats::history(0);
 
+    // With no tick or no frame yet, the ratio shows 0 and the last frame "-".
     text(
         "frames per tick {:.2f}   last: {} alpha {:.3f}",
         a.ticks > 0 ? static_cast<double>(a.frames) / a.ticks : 0.0,
@@ -184,6 +205,7 @@ void frame_section(const Shown& shown, const Averages& a) {
         "between-tick frames {}   vsync {}   refresh {}",
         shown.interpolating ? "on" : "off (one frame a tick)",
         shown.vsync ? "on" : "off",
+        // A refresh interval of 0 means the display did not say its rate.
         shown.refresh_interval > 0.0 ? std::format(
                                            "{:.2f} ms ({:.0f} Hz)",
                                            shown.refresh_interval * 1000.0,
@@ -193,6 +215,7 @@ void frame_section(const Shown& shown, const Averages& a) {
     );
     text(
         "frame cost before swap {:.2f} ms   process CPU {:.0f}% of a core",
+        // Seconds to milliseconds, and a fraction of a core to a percent.
         shown.cost * 1000.0,
         s.cpu_load * 100.0
     );

@@ -13,6 +13,7 @@
 
 namespace openrac::frontend::debug_overlay {
 
+// The laid-out row: each tab's place and width, and how much its labels shrink.
 struct TabStrip {
     std::vector<float> x;     // each tab's left edge, from the strip's left
     std::vector<float> w;     // each tab's width

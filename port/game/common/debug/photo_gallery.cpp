@@ -25,6 +25,7 @@
 namespace openrac::frontend::debug_overlay {
 namespace {
 
+// The prints' drawing (renderer/ui/photo_prints.h).
 namespace prints = renderer::ui::photo_prints;
 
 constexpr int kLastSlot = 0;           // the last photo's print
@@ -36,11 +37,12 @@ constexpr int kLargestPrint = 2048;    // a print's longest side in pixels: past
 
 // A print on the screen: its texture and its size in pixels.
 struct Print {
-    unsigned texture = 0;
-    int width = 0;
-    int height = 0;
+    unsigned texture = 0;  // its GL texture; 0 none
+    int width = 0;         // its width in pixels
+    int height = 0;        // its height in pixels
 };
 
+// The last photo's print and the gallery: what is shown, and how far each has come in or gone.
 struct Gallery {
     Print last;                                // the last photo
     std::string last_name;                     // its file's name
@@ -57,13 +59,16 @@ struct Gallery {
     ImVec2 at{}, to{};  // where the picture in view was drawn, for a click or a tap
 };
 
+// The last photo and the gallery; only the window's thread touches it.
 Gallery g;
 
+// Returns `t` (0 to 1, clamped) eased out: fast at the start, slow at the end.
 float out_cubic(float t) {
     t = 1.0f - std::clamp(t, 0.0f, 1.0f);
     return 1.0f - t * t * t;
 }
 
+// Returns how wide `text` is drawn in `font` at its own size, in pixels.
 float text_width(ImFont* font, const std::string& text) {
     return font->CalcTextSizeA(font->FontSize, FLT_MAX, 0.0f, text.c_str()).x;
 }

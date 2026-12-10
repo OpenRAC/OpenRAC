@@ -35,16 +35,19 @@ struct Projector {
         const float cy = m[1] * wx + m[5] * wy + m[9] * wz + m[13];
         const float cw = m[3] * wx + m[7] * wy + m[11] * wz + m[15];
 
+        // A point at or behind the camera's plane has no place in the picture (w near 0 or below).
         if (cw <= 0.001f) {
             return false;
         }
 
         const float nx = cx / cw, ny = cy / cw;
 
+        // Clip space runs from -1 to 1 on each axis; past that the point is off the picture.
         if (nx < -1.0f || nx > 1.0f || ny < -1.0f || ny > 1.0f) {
             return false;
         }
 
+        // From -1..1 to 0..1, with y turned over: clip space's y goes up, ImGui's goes down.
         out = ImVec2(x + (nx * 0.5f + 0.5f) * width, y + (1.0f - (ny * 0.5f + 0.5f)) * height);
 
         return true;
@@ -54,11 +57,13 @@ struct Projector {
 }  // namespace
 
 void picture_marks(const Shown& shown) {
+    // Nothing to mark without a picture, or with labels off and no moby selected.
     if (shown.camera == nullptr || shown.box_width <= 0 || (!s.labels && s.selected == 0)) {
         return;
     }
 
     const ImGuiIO& io = ImGui::GetIO();
+    // The box is in framebuffer pixels; a display that gives no scale counts as 1 to 1.
     const float scale = io.DisplayFramebufferScale.x > 0.0f ? io.DisplayFramebufferScale.x : 1.0f;
     Projector p;
 
@@ -71,28 +76,35 @@ void picture_marks(const Shown& shown) {
     ImDrawList* draw = ImGui::GetBackgroundDrawList();
     const host::LiveMoby* h = hero();
 
+    // Every live moby gets a mark when it is selected, or a label when labels are on.
     for (const host::LiveMoby& m : s.state.mobys) {
         ImVec2 at;
 
+        // A moby behind the camera or off the picture gets nothing.
         if (!p.project(m.matrix[12], m.matrix[13], m.matrix[14], at)) {
             continue;
         }
 
         const bool selected = m.address == s.selected;
 
+        // The selected moby gets a yellow ring: 14 pixels across, 24 segments, 2 pixels thick.
         if (selected) {
             draw->AddCircle(at, 14.0f, IM_COL32(255, 230, 80, 255), 24, 2.0f);
         }
 
+        // A label for the selected moby, and with labels on for each one near the hero (or all).
         if (selected || (s.labels && (h == nullptr || distance(m, *h) <= s.radius))) {
             const std::string name = class_name(m.class_id);
 
+            // A class with no known name shows its number alone.
             const std::string label = name.empty() ? std::format("{}", m.class_id)
                                                    : std::format("{} {}", m.class_id, name);
+            // A white dot, then the label over a black shadow one pixel right and one down.
             draw->AddCircleFilled(at, 2.5f, IM_COL32(255, 255, 255, 220));
             draw->AddText(ImVec2(at.x + 7.0f, at.y - 5.0f), IM_COL32(0, 0, 0, 255), label.c_str());
             draw->AddText(
                 ImVec2(at.x + 6.0f, at.y - 6.0f),
+                // The selected moby's label is yellow like its ring; the others white.
                 selected ? IM_COL32(255, 230, 80, 255) : IM_COL32(255, 255, 255, 255),
                 label.c_str()
             );
@@ -111,9 +123,11 @@ void status_notifications() {
     if (s.photo.on) {
         dismiss("status.speed");
     } else if (s.paused) {
+        // A paused game keeps its card until it runs again.
         notify({
             .id = "status.speed",
             .title = "Paused",
+            // With no keys, the drawer's rows say how to resume, so the card has no text.
             .text = keys ? std::format(
                                "{} resumes, {} runs one tick",
                                shortcuts::label(shortcuts::Id::Pause),
@@ -124,9 +138,11 @@ void status_notifications() {
             .seconds = 0.0,
         });
     } else if (s.stretch != 1.0) {
+        // A game slowed by the keys runs at 1 over the stretch.
         notify({
             .id = "status.speed",
             .title = std::format("Speed 1/{}", static_cast<int>(s.stretch)),
+            // With no keys, the drawer's rows change the speed, so the card has no text.
             .text = keys ? std::format(
                                "{} faster, {} slower",
                                shortcuts::label(shortcuts::Id::Faster),
@@ -137,9 +153,11 @@ void status_notifications() {
             .seconds = 0.0,
         });
     } else {
+        // Running at full speed: no card.
         dismiss("status.speed");
     }
 
+    // A recording or a capture in progress keeps its card while it runs.
     if (const std::string capture = capture_badge(); !capture.empty()) {
         notify({.id = "status.capture", .title = capture, .tone = Tone::Live, .seconds = 0.0});
     } else {
@@ -155,11 +173,13 @@ void status_notifications() {
 
     // The mods' cards (openrac_api.play_card) that changed.
     for (mods::ModCard& c : mods::take_mod_cards()) {
+        // A card with no title is the mod taking its card away.
         if (c.title.empty()) {
             dismiss(c.id);
             continue;
         }
 
+        // The tones in the order of the card's icon number; a number past the end is the last.
         static constexpr Tone kTones[] =
             {Tone::Info, Tone::Done, Tone::Warning, Tone::Error, Tone::Bolt};
         notify({

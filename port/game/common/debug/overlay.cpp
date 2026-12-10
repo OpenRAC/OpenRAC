@@ -20,12 +20,14 @@ extern const char* const openrac_moby_class_names;
 
 namespace openrac::frontend::debug_overlay {
 
+// The overlay's one state (overlay.h); only the window's thread touches it.
 State s;
 
 float dp(float v) {
     return v * s.ui_scale;
 }
 
+// Red, green, grey and yellow as RGBA from 0 to 1, for the panels' text.
 const ImVec4 kRed{1.0f, 0.35f, 0.3f, 1.0f};
 const ImVec4 kGreen{0.45f, 0.9f, 0.45f, 1.0f};
 const ImVec4 kDim{0.6f, 0.6f, 0.65f, 1.0f};
@@ -43,18 +45,22 @@ const std::unordered_map<int, std::string>& class_names() {
         std::unordered_map<int, std::string> map;
         const char* at = openrac_moby_class_names;
 
+        // One line a class, "<number>\t<name>"; the table ends at its last line or at its NUL.
         while (at != nullptr && *at != '\0') {
             const char* end = std::strchr(at, '\n');
 
+            // The last line has no newline after it, so it runs to the NUL.
             const std::string line(
                 at, end != nullptr ? static_cast<std::size_t>(end - at) : std::strlen(at)
             );
             const std::size_t tab = line.find('\t');
 
+            // A line starting with '#' is a remark, and one with no tab names no class.
             if (!line.empty() && line[0] != '#' && tab != std::string::npos) {
                 map[std::atoi(line.c_str())] = line.substr(tab + 1);
             }
 
+            // After the last line there is nothing more to read.
             at = end != nullptr ? end + 1 : nullptr;
         }
 
@@ -67,22 +73,27 @@ const std::unordered_map<int, std::string>& class_names() {
 std::string class_name(int id) {
     const auto found = class_names().find(id);
 
+    // A class the table does not name has the empty name.
     return found != class_names().end() ? found->second : std::string();
 }
 
 std::string function_name(std::uint32_t address) {
+    // Address 0 is no function at all.
     if (address == 0) {
         return "none";
     }
 
     const char* name = openrac_guest_function_name(address);
 
+    // A function with no C has no name, only its address.
     return name != nullptr ? std::format("{:#x} {}", address, name)
                            : std::format("{:#x} (no C)", address);
 }
 
 const host::LiveMoby* hero() {
+    // The hero is the first live moby the tick lists with his class.
     for (const host::LiveMoby& m : s.state.mobys) {
+        // Class 0 is the hero's class (assumed).
         if (m.class_id == 0) {
             return &m;
         }
@@ -92,7 +103,9 @@ const host::LiveMoby* hero() {
 }
 
 const host::LiveMoby* selected_moby() {
+    // The selection is kept by address, so it is looked up among this tick's mobys.
     for (const host::LiveMoby& m : s.state.mobys) {
+        // The selected moby is still alive this tick.
         if (m.address == s.selected) {
             return &m;
         }
@@ -102,12 +115,14 @@ const host::LiveMoby* selected_moby() {
 }
 
 float distance(const host::LiveMoby& a, const host::LiveMoby& b) {
+    // A moby's position is its matrix's translation, elements 12 to 14 (assumed).
     const float dx = a.matrix[12] - b.matrix[12], dy = a.matrix[13] - b.matrix[13],
                 dz = a.matrix[14] - b.matrix[14];
     return std::sqrt(dx * dx + dy * dy + dz * dz);
 }
 
 std::string megabytes(std::uint64_t bytes) {
+    // A megabyte here is 1024 times 1024 bytes.
     return std::format("{:.1f} MB", static_cast<double>(bytes) / (1024.0 * 1024.0));
 }
 

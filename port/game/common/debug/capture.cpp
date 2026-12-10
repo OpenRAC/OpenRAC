@@ -52,6 +52,7 @@ namespace openrac::frontend::debug_overlay {
 
 namespace {
 
+// The clock of the countdown before a capture starts.
 using Clock = std::chrono::steady_clock;
 
 // One frame in this many has its passes split out to time them on a tile-based GPU.
@@ -63,7 +64,7 @@ constexpr int kSlowFactors[] = {1, 2, 4, 6};
 
 // What the capture keeps between frames.
 struct Capture {
-    bool configured = false;
+    bool configured = false;                    // OPENRAC_PERF_CAPTURE has been read
     std::optional<Clock::time_point> start_at;  // a start asked for, after a countdown
     bool wait_for_drawer = false;               // and once the drawer is out of the picture
     std::string path;                           // the report's file; empty: one of its own
@@ -71,31 +72,33 @@ struct Capture {
     bool opened_dump = false;                   // the frame dump beside it is the capture's own
     // OPENRAC_PERF_CAPTURE=FRAME:SECONDS[:FILE]: a capture by script ("sweep" as the seconds:
     // the settings sweep).
-    std::uint64_t script_frame = 0;
-    double script_seconds = 0.0;
-    std::string script_path;
-    bool script_sweep = false;  // the settings sweep in place of a plain capture
-    bool scripted = false;
+    std::uint64_t script_frame = 0;  // the tick it starts at
+    double script_seconds = 0.0;     // its length; 0 for a sweep
+    std::string script_path;         // its report's file; empty: one of its own
+    bool script_sweep = false;       // the settings sweep in place of a plain capture
+    bool scripted = false;           // a scripted capture waits for its tick
     // What the device said when the capture started, said again at its end.
     std::string clocks_at_start, thermal_at_start;
-    int level_at_start = -1;
-    std::uint64_t tick_at_start = 0;
-    int pass_sampling = 0;  // one frame in this many split to time its passes; 0 none
+    int level_at_start = -1;          // the level the capture started in
+    std::uint64_t tick_at_start = 0;  // the game's tick it started at
+    int pass_sampling = 0;            // one frame in this many split to time its passes; 0 none
 };
 
+// The capture's state. Only the window thread, which draws the overlay, touches it.
 Capture c;
 
 // The settings sweep: one recording that changes the graphics settings every few seconds, with
 // VSync off so that each step's frame time is the device's own, not a multiple of the refresh.
 // Frames split to time their passes (pass sampling) are left out of a step's GPU time.
 struct SweepStep {
-    const char* name;
-    void (*apply)(settings::Settings&);
+    const char* name;                    // the step's name in the report
+    void (*apply)(settings::Settings&);  // changes the player's settings for the step
     // A drawing optimisation (renderer/render_opt.h) switched off for the step alone, to measure
     // what it saves; registry-selftest, which draws nothing, when the step switches none.
     renderer::render_opt::Opt opt_off = renderer::render_opt::Opt::RegistrySelftest;
 };
 
+// Switches off every Enhanced graphics effect a step can measure, and the temporal upscaler.
 void effects_off(settings::Settings& g) {
     g.temporal_quality = renderer::TemporalQuality::Off;
     g.motion_blur = false;
@@ -246,27 +249,30 @@ constexpr double kSweepCompiledS = 0.25;
 // pipelines, as in the first sweep of a build.
 constexpr double kSweepHoldS = 90.0;
 
+// The settings sweep's state: the steps it runs, the player's settings to give back, and the
+// frames each step drew.
 struct Sweep {
     bool asked = false;    // the next capture is a sweep
     bool running = false;  // settings changed and not yet given back
     // The running sweep's steps.
     std::span<const SweepStep> steps;
-    settings::Settings saved;
-    int step = -1;
+    settings::Settings saved;  // the player's settings, given back when the sweep ends
+    int step = -1;             // the step applied now; -1 before the first
 
+    // Where one step's frames begin.
     struct Boundary {
-        std::uint64_t serial;
-        double start_s;
-        int step;  // which of steps: a step a long frame ran over is left out
+        std::uint64_t serial;  // the first frame's serial in stats' history
+        double start_s;        // and its start, in stats' seconds
+        int step;              // which of steps: a step a long frame ran over is left out
     };
 
     std::vector<Boundary> starts;  // where each step's frames begin
     // When the pre-warm workers last had a pipeline to make (stats' seconds): a step's frames
     // count only after it, drawn with their own pipelines (shader variants).
     double compiled_s = 0.0;
-    double held_s = 0.0;  // how long the steps have waited for the workers (kSweepHoldS)
-    double seen_s = 0.0;  // the capture's time at the frame before
-    std::uint64_t done_serial = 0;
+    double held_s = 0.0;            // how long the steps have waited for the workers (kSweepHoldS)
+    double seen_s = 0.0;            // the capture's time at the frame before
+    std::uint64_t done_serial = 0;  // the newest frame sweep_collect has looked at
     // Each step's pictures: when each began, and its GPU time where measured. A tick the game
     // runs without drawing is a frame of its own in stats' history, and not counted.
     std::vector<std::vector<double>> picture_s, gpu_ms;
@@ -276,17 +282,21 @@ struct Sweep {
     bool opt_was_on = false;
 };
 
+// The settings sweep. Only the window thread touches it.
 Sweep sweep;
 
 // Gives back the optimisation the last step switched off. The switch is an atomic the render
 // thread reads per draw, so a frame may straddle the change; the step's settle time leaves it out.
 void sweep_restore_opt() {
+    // The registry self-test stands for "none switched off".
     if (sweep.opt_off != renderer::render_opt::Opt::RegistrySelftest) {
         renderer::render_opt::set(sweep.opt_off, sweep.opt_was_on);
         sweep.opt_off = renderer::render_opt::Opt::RegistrySelftest;
     }
 }
 
+// Applies step `step` on top of the player's settings, with VSync off and no frame cap, and marks
+// where its frames begin.
 void sweep_apply(int step) {
     settings::Settings next = sweep.saved;
 
@@ -297,6 +307,7 @@ void sweep_apply(int step) {
     sweep_restore_opt();
     const renderer::render_opt::Opt off = sweep.steps[step].opt_off;
 
+    // A step that measures an optimisation switches it off and keeps whether it was on.
     if (off != renderer::render_opt::Opt::RegistrySelftest) {
         sweep.opt_was_on = renderer::render_opt::enabled(off);
         sweep.opt_off = off;
@@ -318,9 +329,11 @@ void sweep_apply(int step) {
 void sweep_collect() {
     const std::size_t size = stats::history_size();
 
+    // The newest six frames may still wait for their GPU times; at most 96 back are read.
     for (std::size_t back = std::min<std::size_t>(size, 96); back-- > 6;) {
         const stats::Frame* f = stats::history(back);
 
+        // A frame gone from the history, or one already counted, is skipped.
         if (f == nullptr || f->serial <= sweep.done_serial) {
             continue;
         }
@@ -328,7 +341,9 @@ void sweep_collect() {
         sweep.done_serial = f->serial;
         int step = -1;
 
+        // The frame belongs to the last step that began at or before it.
         for (int i = 0; i < static_cast<int>(sweep.starts.size()); ++i) {
+            // This step began at or before the frame.
             if (f->serial >= sweep.starts[i].serial) {
                 step = i;
             }
@@ -336,6 +351,8 @@ void sweep_collect() {
 
         const bool picture = f->gpu_frame_ms >= 0.0 || f->cpu_ms("render") > 0.0;
 
+        // Not counted: frames before the first step or with no picture, in a settle time, or
+        // near a new pipeline.
         if (step < 0 || !picture || f->start_s < sweep.starts[step].start_s + kSweepSettleS
             || f->start_s < sweep.compiled_s + kSweepCompiledS) {
             continue;
@@ -343,13 +360,16 @@ void sweep_collect() {
 
         sweep.picture_s[step].push_back(f->start_s);
 
+        // A frame split to time its passes is slower on the GPU: left out of the GPU figures.
         if (f->gpu_frame_ms >= 0.0 && !f->passes_split) {
             sweep.gpu_ms[step].push_back(f->gpu_frame_ms);
         }
     }
 }
 
+// Returns the value a fraction `p` (0 to 1) of the way up the sorted `v`; 0 when it is empty.
 double percentile(std::vector<double> v, double p) {
+    // No samples: 0 rather than a read past the end.
     if (v.empty()) {
         return 0.0;
     }
@@ -361,6 +381,7 @@ double percentile(std::vector<double> v, double p) {
 
 // The settings given back, and each step's picture times written down for the report.
 void sweep_end() {
+    // Only a running sweep has settings to give back.
     if (!sweep.running) {
         return;
     }
@@ -371,15 +392,18 @@ void sweep_end() {
     s.settings_changed = true;
     sweep.results.clear();
 
+    // One line per step that ran.
     for (int i = 0; i < static_cast<int>(sweep.starts.size()); ++i) {
         const std::vector<double>& starts = sweep.picture_s[i];
 
+        // Fewer than three pictures give fewer than two intervals: too few to say anything.
         if (starts.size() < 3) {
             continue;
         }
 
         std::vector<double> frames;
 
+        // The intervals between pictures, in milliseconds.
         for (std::size_t n = 1; n < starts.size(); ++n) {
             frames.push_back((starts[n] - starts[n - 1]) * 1000.0);
         }
@@ -403,19 +427,23 @@ void sweep_end() {
     }
 }
 
+// Reads OPENRAC_PERF_CAPTURE (FRAME:SECONDS|sweep[:FILE]) once, for a capture by script.
 void configure_capture() {
+    // The variable is read once a run.
     if (c.configured) {
         return;
     }
 
     c.configured = true;
 
+    // A capture asked for by script: FRAME, then ":SECONDS" or ":sweep", then ":FILE".
     if (const std::optional<std::string_view> v = env::value(env::Var::PerfCapture)) {
         const std::string text(*v);
         char* end = nullptr;
 
         c.script_frame = std::strtoull(text.c_str(), &end, 10);
 
+        // A colon after the frame starts the seconds or "sweep".
         if (end != nullptr && *end == ':') {
             // "sweep" in place of the seconds: the graphics settings sweep, as long as it takes.
             if (std::string_view(end + 1).starts_with("sweep")) {
@@ -425,6 +453,7 @@ void configure_capture() {
                 c.script_seconds = std::strtod(end + 1, &end);
             }
 
+            // A colon after them starts the report's file.
             if (end != nullptr && *end == ':') {
                 c.script_path = end + 1;
             }
@@ -432,6 +461,7 @@ void configure_capture() {
 
         c.scripted = c.script_sweep || c.script_seconds > 0.0;
 
+        // Neither a length nor a sweep: the value was not understood, and nothing is captured.
         if (!c.scripted) {
             log::warn("OPENRAC_PERF_CAPTURE: expected FRAME:SECONDS|sweep[:FILE], got {}", text);
         }
@@ -443,6 +473,7 @@ std::filesystem::path capture_dir() {
     return program::recordings_dir();
 }
 
+// Returns a level's name and number for the report, or "the boot program" before a level.
 std::string level_name(int level) {
     return openrac_game_has_level(level)
                ? std::format("{} (level {})", openrac_game_level_name(level), level)
@@ -452,14 +483,20 @@ std::string level_name(int level) {
 // The frame time the run should keep: the game's tick, or the display's interval when frames are
 // drawn between ticks.
 double target_ms(const Shown& shown) {
+    // Frames drawn between ticks follow the display's refresh.
     if (shown.interpolating && shown.refresh_interval > 0.0) {
         return shown.refresh_interval * 1000.0;
     }
 
+    // With no tick known, 20 ms: a 50 Hz tick.
     return shown.tick_period > 0.0 ? shown.tick_period * 1000.0 : 20.0;
 }
 
+// Starts a capture of `seconds` (0: until stopped) that writes its report to `path` (empty: a zip
+// of its own), with the sampler, the frame dump and the effects snapshots. Does nothing when
+// perf_capture cannot start one.
 void begin_capture(const Shown& shown, double seconds, std::string path) {
+    // A capture already running, or one that cannot start, keeps the state as it is.
     if (!perf_capture::start(seconds, target_ms(shown))) {
         return;
     }
@@ -469,6 +506,7 @@ void begin_capture(const Shown& shown, double seconds, std::string path) {
     // which slows the frame: done in one frame of ten (stats::set_pass_sampling), the rest kept true.
     c.pass_sampling = 0;
 #if defined(OPENRAC_VULKAN)
+    // Pass sampling only where passes are not already split each frame.
     if (gl::is_vulkan() && vkgl::tile_based() && !vkgl::split_pass_timing()) {
         c.pass_sampling = kPassSampling;
     }
@@ -483,6 +521,7 @@ void begin_capture(const Shown& shown, double seconds, std::string path) {
     // The panel costs a frame time of its own: hidden while the capture runs (the badge stays).
     c.hid_panel = s.visible;
 
+    // The panel is shown again when the capture ends.
     if (s.visible) {
         set_visible(false);
     }
@@ -490,18 +529,21 @@ void begin_capture(const Shown& shown, double seconds, std::string path) {
     // The frames themselves as well, beside the report, unless a dump is open already.
     c.opened_dump = false;
 
+    // A frame dump already open is left alone and not zipped.
     if (!stats::dumping()) {
         std::string error;
         std::filesystem::path frames = c.path;
 
         frames.replace_extension(".jsonl");
 
+        // With no report file asked for, the frames go to the captures' folder.
         if (c.path.empty()) {
             frames = capture_dir() / "capture_frames.jsonl";  // zipped with the report
         }
 
         c.opened_dump = stats::open_dump(frames.string(), error);
 
+        // No frames beside the report; the capture still runs.
         if (!c.opened_dump) {
             log::warn("performance capture: {}", error);
         }
@@ -528,6 +570,7 @@ perf_capture::Context context(const Shown& shown) {
         s.tick
     );
     const auto add = [&ctx](const char* name, std::string value) {
+        // An empty value is a line the report leaves out.
         if (!value.empty()) {
             ctx.lines.emplace_back(name, std::move(value));
         }
@@ -537,12 +580,14 @@ perf_capture::Context context(const Shown& shown) {
     add("processor", std::format("{}, {} memory", system_info::cpu(), system_info::memory()));
     const std::string clocks = system_info::cpu_clocks();
 
+    // Not every system reports its processor's clocks.
     if (!clocks.empty()) {
         add("cpu clocks", std::format("start {}; end {}", c.clocks_at_start, clocks));
     }
 
     const std::string thermal = system_info::thermal();
 
+    // Not every system reports its temperatures.
     if (!thermal.empty()) {
         add("thermal", std::format("start {}; end {}", c.thermal_at_start, thermal));
     }
@@ -587,6 +632,7 @@ perf_capture::Context context(const Shown& shown) {
 
     using namespace options_menu;
 
+    // The display settings, by their rows in the options menu.
     for (const int row :
          {kAspect,
           kRenderScale,
@@ -604,6 +650,7 @@ perf_capture::Context context(const Shown& shown) {
 
     add("settings", settings_line);
 
+    // Times measured under a simulated slow processor are marked as such.
     if (slow_cpu::factor() > 1) {
         add("simulated slow cpu",
             std::format(
@@ -616,6 +663,7 @@ perf_capture::Context context(const Shown& shown) {
 
     const auto& graphics = settings::get();
 
+    // Only a build that can draw Enhanced graphics reports its parts.
     if (gl::enhanced_rendering_available()) {
         // What each costly part of it was set to, so that two recordings compare like for like.
         add("enhanced",
@@ -646,6 +694,7 @@ perf_capture::Context context(const Shown& shown) {
             ));
     }
 #if defined(OPENRAC_VULKAN)
+    // The Vulkan renderer says how its passes were timed.
     if (gl::is_vulkan()) {
         add("gpu passes",
             std::format(
@@ -666,6 +715,7 @@ perf_capture::Context context(const Shown& shown) {
             ));
     }
 #endif
+    // A sweep ran: its steps' lines follow.
     if (!sweep.results.empty()) {
         add("settings sweep",
             std::format(
@@ -675,6 +725,7 @@ perf_capture::Context context(const Shown& shown) {
                 kSweepSettleS
             ));
 
+        // Each step's line, moved into the report.
         for (std::string& line : sweep.results) {
             add("sweep", std::move(line));
         }
@@ -699,6 +750,7 @@ perf_capture::Context context(const Shown& shown) {
 std::vector<std::uint8_t> deflate(std::span<const std::uint8_t> data) {
     int length = 0;
 
+    // stbi_zlib_compress takes a non-const pointer and does not write it; 8 is its quality.
     const std::unique_ptr<unsigned char, decltype(&std::free)> packed(
         stbi_zlib_compress(
             const_cast<unsigned char*>(data.data()), static_cast<int>(data.size()), &length, 8
@@ -707,22 +759,28 @@ std::vector<std::uint8_t> deflate(std::span<const std::uint8_t> data) {
     );
     std::vector<std::uint8_t> raw;
 
+    // A stream shorter than its header and checksum has nothing to keep.
     if (packed != nullptr && length > 6) {
+        // The zlib header is 2 bytes, its checksum 4.
         raw.assign(packed.get() + 2, packed.get() + length - 4);
     }
 
     return raw;
 }
 
+// Returns the bytes of the file at `path`; empty when it cannot be read.
 std::vector<std::uint8_t> file_bytes(const std::filesystem::path& path) {
     std::ifstream in(path, std::ios::binary);
 
     return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
 }
 
+// Writes the finished capture's report (a zip with its frames, or the file asked for), copies it
+// to the clipboard, announces where it went and shows the panel again if the capture hid it.
 void finish_capture(const Shown& shown, const perf_capture::Recorder& recorder) {
     stats::set_pass_sampling(0);
 
+    // A running sweep ends with the capture: its last frames counted, its settings given back.
     if (sweep.running) {
         sweep_collect();
         sweep_end();
@@ -731,6 +789,7 @@ void finish_capture(const Shown& shown, const perf_capture::Recorder& recorder) 
     // The hot functions of the threads sampled while it ran, at the report's end.
     const std::string report = recorder.report(context(shown)) + sampler::stop();
 
+    // Only the capture's own frame dump is closed.
     if (c.opened_dump) {
         stats::close_dump();
     }
@@ -748,6 +807,7 @@ void finish_capture(const Shown& shown, const perf_capture::Recorder& recorder) 
     std::error_code ignored;
     bool written = false;
 
+    // No file asked for: the report and its frames go into one zip.
     if (c.path.empty()) {
         // One zip of the report and its frames, a tenth of their size (a minute of frames is tens
         // of megabytes as text), to be sent on whole.
@@ -756,10 +816,12 @@ void finish_capture(const Shown& shown, const perf_capture::Recorder& recorder) 
         entries.push_back({base + ".md", std::vector<std::uint8_t>(report.begin(), report.end())});
         const std::filesystem::path frames = dir / "capture_frames.jsonl";
 
+        // The frames go into the zip only when the capture wrote them.
         if (c.opened_dump) {
             entries.push_back({base + ".jsonl", file_bytes(frames)});
         }
 
+        // The effects snapshot, when one was taken.
         if (const std::string effects = effects_dump::latest(); !effects.empty()) {
             entries.push_back(
                 {base + "_effects.json", std::vector<std::uint8_t>(effects.begin(), effects.end())}
@@ -771,9 +833,11 @@ void finish_capture(const Shown& shown, const perf_capture::Recorder& recorder) 
 
         written = zip_writer::write(zip, entries, deflate, error);
 
+        // Zipped: the loose frames file is no longer needed.
         if (written) {
             path = zip;
 
+            // The capture's own frames file is removed.
             if (c.opened_dump) {
                 std::filesystem::remove(frames, ignored);
             }
@@ -781,6 +845,7 @@ void finish_capture(const Shown& shown, const perf_capture::Recorder& recorder) 
             log::warn("performance capture: {}", error);
 
             // The loose files, then.
+            // The frames file is moved beside where the report goes.
             if (c.opened_dump) {
                 std::filesystem::rename(frames, dir / (base + ".jsonl"), ignored);
             }
@@ -790,7 +855,9 @@ void finish_capture(const Shown& shown, const perf_capture::Recorder& recorder) 
     c.opened_dump = false;
     effects_dump::arm(false);
 
+    // No zip: the report is written as a file of its own.
     if (!written) {
+        // A file that cannot be opened leaves the report unwritten.
         if (std::ofstream out(path, std::ios::binary); out) {
             out << report;
             written = static_cast<bool>(out);
@@ -803,6 +870,7 @@ void finish_capture(const Shown& shown, const perf_capture::Recorder& recorder) 
     const std::u8string where8 = path.u8string();
     const std::string where(where8.begin(), where8.end());
 
+    // Written: the log says where; else a warning.
     if (written) {
         log::info(
             "performance capture: {} frames, report {}{}",
@@ -822,11 +890,12 @@ void finish_capture(const Shown& shown, const perf_capture::Recorder& recorder) 
         .text = (written ? "Saved to " : "Not written to ") + where,
         .where = written ? program::kFilesHint : std::string(),
         .tone = written ? Tone::Done : Tone::Error,
-        .seconds = written ? 8.0 : 15.0,
+        .seconds = written ? 8.0 : 15.0,  // a failure stays up longer
     };
     s.message = done.title + ": " + done.text;
     notify(std::move(done));
 
+    // The panel the capture hid comes back.
     if (c.hid_panel) {
         set_visible(true);
         c.hid_panel = false;
@@ -851,7 +920,9 @@ void step_slow_cpu(int by) {
     constexpr int n = static_cast<int>(std::size(kSlowFactors));
     int at = 0;
 
+    // The factor in use now, or the first (off) when it is not listed.
     for (int i = 0; i < n; ++i) {
+        // This is the factor in use.
         if (kSlowFactors[i] == slow_cpu::factor()) {
             at = i;
         }
@@ -864,7 +935,9 @@ void step_capture_length(int by) {
     constexpr int n = static_cast<int>(std::size(kLengths));
     int at = 0;
 
+    // The length in use now, or the first when it is not listed.
     for (int i = 0; i < n; ++i) {
+        // This is the length in use.
         if (kLengths[i] == s.capture_seconds) {
             at = i;
         }
@@ -874,11 +947,13 @@ void step_capture_length(int by) {
 }
 
 void toggle_capture(bool after_drawer) {
+    // A running capture stops; its report is written when it has finished.
     if (perf_capture::active()) {
         perf_capture::stop();
         return;
     }
 
+    // A second ask during the countdown cancels it.
     if (c.start_at) {
         c.start_at.reset();  // asked again during the countdown: not after all
         return;
@@ -886,6 +961,7 @@ void toggle_capture(bool after_drawer) {
 
     // From the drawer: a moment to put the thumbs back on the controls once it has gone.
     c.wait_for_drawer = after_drawer;
+    // Three seconds after the drawer, at once otherwise.
     c.start_at = Clock::now() + std::chrono::seconds(after_drawer ? 3 : 0);
     c.path.clear();
     sweep.asked = false;
@@ -914,6 +990,7 @@ bool capture_pending() {
 }
 
 std::string capture_badge() {
+    // Counting down to the start.
     if (c.start_at) {
         const double left = std::chrono::duration<double>(*c.start_at - Clock::now()).count();
 
@@ -922,6 +999,7 @@ std::string capture_badge() {
                    : std::format("Recording starts in {:.0f}", std::max(left, 0.0) + 0.5);
     }
 
+    // Nothing counting down or running: no badge.
     if (!perf_capture::active()) {
         return {};
     }
@@ -929,10 +1007,12 @@ std::string capture_badge() {
     const double length = perf_capture::length_s();
     const double elapsed = perf_capture::elapsed_s();
 
+    // A timed capture past its length is writing its report.
     if (length > 0.0 && elapsed >= length) {
         return "Recording finished, writing the report";
     }
 
+    // A sweep shows which step it is on.
     if (sweep.running && sweep.step >= 0) {
         return std::format(
             "REC {:.0f} s, step {} of {}: stand still", elapsed, sweep.step + 1, sweep.steps.size()
@@ -951,6 +1031,7 @@ void begin_sweep(const Shown& shown, const std::string& path) {
 
     begin_capture(shown, settings_sweep_seconds() + kSweepHoldS, path);
 
+    // A capture that did not start starts no sweep.
     if (!perf_capture::active()) {
         return;
     }
@@ -974,9 +1055,11 @@ void begin_sweep(const Shown& shown, const std::string& path) {
 void capture_frame(const Shown& shown) {
     configure_capture();
 
+    // The scripted capture starts at its tick, once.
     if (c.scripted && s.tick >= c.script_frame && !perf_capture::active()) {
         c.scripted = false;
 
+        // The script asked for a sweep, or for a plain capture.
         if (c.script_sweep) {
             begin_sweep(shown, c.script_path);
         } else {
@@ -984,15 +1067,19 @@ void capture_frame(const Shown& shown) {
         }
     }
 
+    // A start was asked for and is counting down.
     if (c.start_at) {
+        // The countdown waits until the drawer has gone; else it runs.
         if (c.wait_for_drawer && (s.menu_open || s.menu_at > 0.0f)) {
             c.start_at = Clock::now() + std::chrono::seconds(3);  // counted from when it is gone
         } else {
             c.wait_for_drawer = false;
 
+            // The countdown is over: the capture or the sweep starts.
             if (Clock::now() >= *c.start_at) {
                 c.start_at.reset();
 
+                // A sweep was asked for, or a plain capture.
                 if (sweep.asked) {
                     sweep.asked = false;
                     begin_sweep(shown, {});
@@ -1003,10 +1090,12 @@ void capture_frame(const Shown& shown) {
         }
     }
 
+    // A running sweep steps through its settings by the capture's clock.
     if (sweep.running && perf_capture::active()) {
         const double now = perf_capture::elapsed_s();
 
 #if defined(OPENRAC_VULKAN)
+        // The steps' clock stands still while the workers make pipelines.
         if (const stats::Frame* last = stats::history(0);
             last != nullptr && gl::is_vulkan() && vkgl::pipeline_prewarm_busy()) {
             sweep.compiled_s = last->start_s + last->interval_ms / 1000.0;
@@ -1026,6 +1115,7 @@ void capture_frame(const Shown& shown) {
         const int last_step = static_cast<int>(sweep.steps.size()) - 1;
         const int step = std::min(static_cast<int>(at / kSweepStepS), last_step);
 
+        // Time for the next step.
         if (step != sweep.step) {
             sweep_apply(step);
         }
@@ -1033,12 +1123,14 @@ void capture_frame(const Shown& shown) {
         stats::gauge("settings sweep step", sweep.step);
     }
 
+    // A capture is running, or has finished and waits to be written.
     if (perf_capture::active()) {
         // Opening the drawer pauses the game: the capture ends with what it has.
         if (s.menu_open) {
             perf_capture::stop();
         }
 
+        // A finished capture is written once.
         if (const std::unique_ptr<perf_capture::Recorder> done = perf_capture::take_finished()) {
             finish_capture(shown, *done);
         }
