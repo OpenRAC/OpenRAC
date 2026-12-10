@@ -50,14 +50,17 @@ enum Chip : int {
 // The tabs with something to show now: the catalog's in order, then the mods'.
 std::vector<BarTab> bar_tabs() {
     std::vector<BarTab> tabs;
+
     for (int t = 0; t < static_cast<int>(menu::Tab::Program); ++t) {
         if (tab_shown(static_cast<menu::Tab>(t), menu::kDesktop)) {
             tabs.push_back({menu::tab_name(static_cast<menu::Tab>(t)), t, -1});
         }
     }
+
     for (int i = 0; i < mod_menu_count(); ++i) {
         tabs.push_back({mod_menu_title(i), -1, i});
     }
+
     return tabs;
 }
 
@@ -68,16 +71,20 @@ std::vector<BarTab> bar_tabs() {
 // clicked.
 bool bar_tab(const char* name, bool open, float width, float height, float text_scale) {
     ImFont* font = menu_fonts.bar;
+
     ImGui::PushFont(font);
     const ImVec2 size(width, height);
     const ImVec2 a = ImGui::GetCursorScreenPos();
     const bool pressed = ImGui::InvisibleButton(name, size);
     ImDrawList* list = ImGui::GetWindowDrawList();
+
     const float hover =
         tween(item_part("hover"), ImGui::IsItemHovered() && !open ? 1.0f : 0.0f, kFast);
     const float on = tween(item_part("on"), open ? 1.0f : 0.0f, kMedium);
+
     if (on < 1.0f) {
         const ImVec2 b(a.x + size.x, a.y + size.y);
+
         list->AddRectFilled(
             a,
             b,
@@ -85,7 +92,9 @@ bool bar_tab(const char* name, bool open, float width, float height, float text_
             dp(6.0f)
         );
     }
+
     const float text = font->FontSize * text_scale;
+
     list->AddText(
         font,
         text,
@@ -94,6 +103,7 @@ bool bar_tab(const char* name, bool open, float width, float height, float text_
         name
     );
     ImGui::PopFont();
+
     return pressed;
 }
 
@@ -111,22 +121,27 @@ bool bar_chip(
     ImDrawList* list = ImGui::GetWindowDrawList();
     const float hover = tween(item_part("hover"), ImGui::IsItemHovered() ? 1.0f : 0.0f, kFast);
     const float round = dp(6.0f);
+
     if (light) {
         list->AddRectFilled(a, b, ui_colors::mix(IM_COL32_WHITE, ui().gold, 0.25f * hover), round);
     } else {
         // A bar button: the control fill, lighter under the pointer, no edge.
         list->AddRectFilled(a, b, ui_colors::mix(ui().panel, ui().control_card, hover), round);
     }
+
     if (held > 0.0f) {
         // Held on the controller: filling up to the moment it acts.
         list->PushClipRect(a, ImVec2(a.x + size.x * held, b.y), true);
         list->AddRectFilled(a, b, ui_colors::fade(ink, 0.35f), round);
         list->PopClipRect();
     }
+
     // Reached with L1/R1: a ring of the accent around it, as the open tab has its pill.
     const float ring = tween(item_part("picked"), picked ? 1.0f : 0.0f, kFast);
+
     if (ring > 0.0f) {
         const float out = dp(3.0f);
+
         list->AddRect(
             ImVec2(a.x - out, a.y - out),
             ImVec2(b.x + out, b.y + out),
@@ -136,6 +151,7 @@ bool bar_chip(
             dp(2.0f)
         );
     }
+
     list->AddText(
         centred_text(
             menu_fonts.bar,
@@ -147,6 +163,7 @@ bool bar_chip(
         label
     );
     ImGui::PopFont();
+
     return pressed;
 }
 
@@ -164,8 +181,10 @@ void kicker(ImDrawList* list, ImVec2 at, ImU32 ink, const std::string& text) {
     ImFont* font = menu_fonts.small;
     const float gap = dp(1.6f);
     float x = at.x;
+
     for (const char c : text) {
         const char up[2] = {static_cast<char>(std::toupper(static_cast<unsigned char>(c))), 0};
+
         list->AddText(font, font->FontSize, ImVec2(x, at.y), ink, up);
         x += font->CalcTextSizeA(font->FontSize, FLT_MAX, 0.0f, up).x + gap;
     }
@@ -176,6 +195,7 @@ void kicker(ImDrawList* list, ImVec2 at, ImU32 ink, const std::string& text) {
 void help_pane(ImVec2 a, ImVec2 b, bool mod_tab, int chip) {
     ImDrawList* list = ImGui::GetWindowDrawList();
     const float round = dp(12.0f);
+
     list->AddRectFilled(
         a, b, ui_colors::fade(ui().ink_deep, 0.55f), round, ImDrawFlags_RoundCornersRight
     );
@@ -190,18 +210,22 @@ void help_pane(ImVec2 a, ImVec2 b, bool mod_tab, int chip) {
     const float pad = dp(30.0f);
     // A new entry's help rises into place and fades in.
     MenuMotion& m = s.menu_motion;
+
     if (m.help_of != s.menu_hover || m.help_title != s.menu_hover_title) {
         m.help_of = s.menu_hover;
         m.help_title = s.menu_hover_title;
         m.help = 0.0f;
     }
+
     m.help = std::min(1.0f, m.help + ImGui::GetIO().DeltaTime / kMedium);
     const float in = 1.0f - std::pow(1.0f - m.help, 3.0f);
+
     const auto ink = [in](ImU32 c) {
         return ui_colors::fade(c, 0.2f + 0.8f * in);
     };
     float y = a.y + dp(34.0f) + dp(8.0f) * (1.0f - in);
     const float wrap = b.x - a.x - pad * 2.0f;
+
     if (chip == kQuitPage) {
         // The Quit page's question, where an option's details are.
         kicker(list, ImVec2(a.x + pad, y), ink(ui().amber), menu::entry(menu::Id::Quit).label);
@@ -228,6 +252,7 @@ void help_pane(ImVec2 a, ImVec2 b, bool mod_tab, int chip) {
     } else if (s.menu_hover >= 0 && s.menu_hover < menu::kIds) {
         const auto id = static_cast<menu::Id>(s.menu_hover);
         const menu::Entry& e = menu::entry(id);
+
         kicker(
             list,
             ImVec2(a.x + pad, y),
@@ -238,6 +263,7 @@ void help_pane(ImVec2 a, ImVec2 b, bool mod_tab, int chip) {
         y += menu_fonts.small->FontSize + dp(12.0f);
         const bool own = !s.menu_hover_title.empty();
         const std::string label = own ? s.menu_hover_title : entry_label(id, menu::kDesktop);
+
         y += text_block(
             list, menu_fonts.head, ImVec2(a.x + pad, y), ink(ui().gold), label.c_str(), wrap
         );
@@ -263,10 +289,12 @@ void help_pane(ImVec2 a, ImVec2 b, bool mod_tab, int chip) {
                                      "controller, to see what it does here.";
         text_block(list, menu_fonts.body, ImVec2(a.x + pad, y), ink(ui().dim), line, wrap);
     }
+
     // At its foot, over a hairline: what draws the picture.
     ImFont* body = menu_fonts.body;
     const float line = body->FontSize * 1.4f;
     const float foot = b.y - pad - line;
+
     list->AddLine(
         ImVec2(a.x + pad, foot - dp(14.0f)), ImVec2(b.x - pad, foot - dp(14.0f)), ui().line
     );
@@ -285,10 +313,13 @@ void help_pane(ImVec2 a, ImVec2 b, bool mod_tab, int chip) {
 void tab_title(const std::string& name, int index, int count) {
     ImDrawList* list = ImGui::GetWindowDrawList();
     const ImVec2 at = ImGui::GetCursorScreenPos();
+
     ImGui::Dummy(ImVec2(0.0f, dp(22.0f)));
     const std::string place = std::format("{:02} / {:02}", index + 1, count);
+
     kicker(list, ImVec2(at.x + dp(4.0f), at.y + dp(22.0f)), ui().amber, place);
     ImFont* title = menu_fonts.title;
+
     list->AddText(
         title,
         title->FontSize,
@@ -304,6 +335,7 @@ void tab_title(const std::string& name, int index, int count) {
 void version_corner(const ImGuiViewport* viewport, float shown) {
     ImDrawList* list = ImGui::GetForegroundDrawList();
     ImFont* font = menu_fonts.small;
+
     const std::string first =
         std::format("OpenRAC {}  ·  {}", build_info::version(), build_info::commit());
     const std::string second = std::format("{}  ·  {}", openrac_game.title, openrac_game.serial);
@@ -315,6 +347,7 @@ void version_corner(const ImGuiViewport* viewport, float shown) {
     const ImU32 quiet = ui_colors::fade(ui().dim, shown);
     const ImVec2 one = font->CalcTextSizeA(font->FontSize, FLT_MAX, 0.0f, first.c_str());
     const ImVec2 two = font->CalcTextSizeA(font->FontSize, FLT_MAX, 0.0f, second.c_str());
+
     list->AddText(font, font->FontSize, ImVec2(right - two.x, foot - line), strong, second.c_str());
     list->AddText(
         font, font->FontSize, ImVec2(right - one.x, foot - line * 2.0f), quiet, first.c_str()
@@ -327,12 +360,15 @@ void version_corner(const ImGuiViewport* viewport, float shown) {
 SDL_GamepadType pad_type() {
     SDL_GamepadType type = SDL_GAMEPAD_TYPE_STANDARD;
     int count = 0;
+
     if (SDL_JoystickID* pads = SDL_GetGamepads(&count)) {
         if (count > 0) {
             type = SDL_GetGamepadTypeForID(pads[0]);
         }
+
         SDL_free(pads);
     }
+
     return type;
 }
 
@@ -343,6 +379,7 @@ std::string pad_name(SDL_GamepadType type, SDL_GamepadButton button) {
                       || type == SDL_GAMEPAD_TYPE_PS5;
     const bool nintendo = type == SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_PRO
                           || type == SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_PAIR;
+
     switch (button) {
         case SDL_GAMEPAD_BUTTON_LEFT_SHOULDER:
             return sony ? "L1" : nintendo ? "L" : "LB";
@@ -351,6 +388,7 @@ std::string pad_name(SDL_GamepadType type, SDL_GamepadButton button) {
         default:
             break;
     }
+
     switch (SDL_GetGamepadButtonLabelForType(type, button)) {
         case SDL_GAMEPAD_BUTTON_LABEL_A:
             return "A";
@@ -385,8 +423,10 @@ void hints(const ImGuiViewport* viewport, float shown) {
 
     const bool pad = s.menu_motion.pad;
     std::vector<Hint> list;
+
     if (pad) {
         const SDL_GamepadType type = pad_type();
+
         list = {
             {{pad_name(type, SDL_GAMEPAD_BUTTON_LEFT_SHOULDER),
               pad_name(type, SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER)},
@@ -404,16 +444,20 @@ void hints(const ImGuiViewport* viewport, float shown) {
             {{"Esc"}, "Back to the game"},
         };
     }
+
     ImDrawList* draw = ImGui::GetForegroundDrawList();
     ImFont* body = menu_fonts.body;
     const float edge = dp(18.0f);
     float x = viewport->Pos.x + edge;
     const float middle = viewport->Pos.y + viewport->Size.y - edge - key_cap_height() * 0.5f;
+
     for (const Hint& hint : list) {
         for (const std::string& key : hint.keys) {
             x += key_cap(draw, x, middle, key, shown) + dp(4.0f);
         }
+
         const ImVec2 size = body->CalcTextSizeA(body->FontSize, FLT_MAX, 0.0f, hint.does);
+
         draw->AddText(
             body,
             body->FontSize,
@@ -433,6 +477,7 @@ void game_backdrop(const ImGuiViewport* viewport, const Shown& shown, float ease
     if (viewport->Size.y <= 0.0f || ease <= 0.0f) {
         return;
     }
+
     ImDrawList* back = ImGui::GetBackgroundDrawList();
     const ImVec2 a = viewport->Pos;
     const ImVec2 b(a.x + viewport->Size.x, a.y + viewport->Size.y);
@@ -441,6 +486,7 @@ void game_backdrop(const ImGuiViewport* viewport, const Shown& shown, float ease
     // own pass, with its noise: drawn here as gradients, they banded in stripes.
     const ImU32 ink = ui().ink_deep;
     renderer::ui::backdrop_blur::Shade shade;
+
     shade.r = static_cast<float>((ink >> IM_COL32_R_SHIFT) & 0xFF) / 255.0f;
     shade.g = static_cast<float>((ink >> IM_COL32_G_SHIFT) & 0xFF) / 255.0f;
     shade.b = static_cast<float>((ink >> IM_COL32_B_SHIFT) & 0xFF) / 255.0f;
@@ -451,6 +497,7 @@ void game_backdrop(const ImGuiViewport* viewport, const Shown& shown, float ease
     const renderer::ui::backdrop_blur::Picture picture = renderer::ui::backdrop_blur::blur(
         shown.window_width, shown.window_height, shown.window_height, dp(9.0f) * scale, shade
     );
+
     if (picture.texture != 0) {
         // The texture's first row is its bottom.
         back->AddImage(
@@ -463,13 +510,16 @@ void game_backdrop(const ImGuiViewport* viewport, const Shown& shown, float ease
         );
         return;
     }
+
     // No blur: the same darkening, drawn.
     const ImU32 light = ui_colors::fade(ink, shade.top * ease);
     const ImU32 heavy = ui_colors::fade(ink, shade.bottom * ease);
+
     back->AddRectFilledMultiColor(a, b, light, light, heavy, heavy);
     const float side = viewport->Size.x * shade.side_width;
     const ImU32 edge = ui_colors::fade(ink, shade.side * ease);
     const ImU32 none = ui_colors::fade(ink, 0.0f);
+
     back->AddRectFilledMultiColor(a, ImVec2(a.x + side, b.y), edge, none, none, edge);
     back->AddRectFilledMultiColor(ImVec2(b.x - side, a.y), b, none, edge, edge, none);
 }
@@ -477,41 +527,54 @@ void game_backdrop(const ImGuiViewport* viewport, const Shown& shown, float ease
 void menu_window(const Shown& shown) {
     const ImGuiIO& io = ImGui::GetIO();
     const bool was_out = s.menu_at > 0.0f;
+
     s.menu_at = slide(s.menu_at, s.menu_open);
+
     if (s.menu_at <= 0.0f) {
         // Once, as it shuts. The overlay also draws while the menu is shut (a notification is up),
         // and holding back every frame then ate the game's presses.
         if (was_out) {
             menu_closed();
         }
+
         return;
     }
+
     s.menu_row_height = 42.0f;
     const float ease = ease_out(s.menu_at);
     const ImGuiViewport* viewport = ImGui::GetMainViewport();
+
     game_backdrop(viewport, shown, ease);
     version_corner(viewport, ease);
     hints(viewport, ease);
 
     std::vector<BarTab> tabs = bar_tabs();
+
     if (tabs.empty()) {
         return;
     }
+
     const int tab_count = static_cast<int>(tabs.size());  // the bar's tabs, before its buttons
+
     tabs.push_back({menu::entry(menu::Id::Quit).label, -1, -1, kQuitPage});
     tabs.push_back({"Resume", -1, -1, kResumePage});
+
     if (!s.menu_want_mod_tab.empty() && s.menu_open) {
         for (std::size_t i = 0; i < tabs.size(); ++i) {
             std::string name = tabs[i].name;
+
             std::transform(name.begin(), name.end(), name.begin(), [](unsigned char c) {
                 return static_cast<char>(std::tolower(c));
             });
+
             if (tabs[i].mod >= 0 && name == s.menu_want_mod_tab) {
                 s.menu_tab = static_cast<int>(i);
             }
         }
+
         s.menu_want_mod_tab.clear();
     }
+
     if (s.menu_want_tab >= 0) {
         for (std::size_t i = 0; i < tabs.size(); ++i) {
             if (tabs[i].catalog == s.menu_want_tab) {
@@ -519,27 +582,36 @@ void menu_window(const Shown& shown) {
                 s.menu_focus = true;
             }
         }
+
         s.menu_want_tab = -1;
     }
+
     s.menu_tab = std::clamp(s.menu_tab, 0, static_cast<int>(tabs.size()) - 1);
+
     // The menu opens again at the tab it was on, not at a button's page.
     if (s.menu_tab < tab_count) {
         s.menu_motion.last_tab = s.menu_tab;
     } else if (!s.menu_open) {
         s.menu_tab = std::min(s.menu_motion.last_tab, tab_count - 1);
     }
+
     // Tabs back and on: the controller's shoulder buttons, Page Up and Page Down, held or pressed.
     int switch_by = 0;
+
     if (s.menu_open) {
         switch_by = tab_step();
+
         // B goes back to the game, as the menu's button does (debug_overlay.cpp); Start does not,
         // being the game's pause.
         if (ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false)) {
             set_menu(false);
         }
+
         MenuMotion& m = s.menu_motion;
+
         // Held for a second, Y is its own confirmation.
         m.quit_hold = ImGui::IsKeyDown(ImGuiKey_GamepadFaceUp) ? m.quit_hold + io.DeltaTime : 0.0f;
+
         if (m.quit_hold >= kQuitHold) {
             m.quit_hold = 0.0f;
             quit_game();
@@ -549,6 +621,7 @@ void menu_window(const Shown& shown) {
     // ---- The bar ----
     const float bar = dp(56.0f);
     const ImVec2 bar_a(viewport->Pos.x, viewport->Pos.y - bar * (1.0f - ease));
+
     ImGui::SetNextWindowPos(bar_a);
     ImGui::SetNextWindowSize(ImVec2(viewport->Size.x, bar));
     ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0.0f);
@@ -558,34 +631,41 @@ void menu_window(const Shown& shown) {
     ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0, 0, 0, 0));
     const ImGuiWindowFlags fixed = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove
                                    | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoSavedSettings;
+
     if (ImGui::Begin(
             "OpenRAC menu bar",
             nullptr,
             fixed | ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoFocusOnAppearing
         )) {
         ImDrawList* list = ImGui::GetWindowDrawList();
+
         const float logo_w = s.logo_rect >= 0
                                  ? ImGui::GetIO().Fonts->GetCustomRectByIndex(s.logo_rect)->Width
                                  : dp(120.0f);
         const float tab_h = dp(32.0f);
         const float tab_y = bar_a.y + (bar - tab_h) * 0.5f;
+
         // At the right: Quit and Resume, both bar buttons; the tabs take the room up to them.
         ImGui::PushFont(menu_fonts.bar);
         const float quit_w = ImGui::CalcTextSize(menu::entry(menu::Id::Quit).label).x + dp(28.0f);
         const float resume_w = ImGui::CalcTextSize("Resume").x + dp(28.0f);
         std::vector<float> labels;
+
         for (int i = 0; i < tab_count; ++i) {
             labels.push_back(ImGui::CalcTextSize(tabs[static_cast<std::size_t>(i)].name.c_str()).x);
         }
+
         ImGui::PopFont();
         const float right = bar_a.x + viewport->Size.x - dp(18.0f);
         const float quit_x = right - resume_w - dp(8.0f) - quit_w;
         // In a narrow window the logo gives its room to the tabs.
         const float gap = dp(6.0f);
         const float with_logo = bar_a.x + dp(18.0f) + logo_w + dp(22.0f);
+
         const TabStrip beside_logo =
             lay_out_tabs(labels, quit_x - dp(16.0f) - with_logo, gap, dp(16.0f), dp(28.0f), false);
         const bool logo = beside_logo.text_scale >= 1.0f;
+
         if (logo) {
             // The logo as on the launcher's desktop header: its mark in the accent, its name in
             // the text's colour.
@@ -593,18 +673,23 @@ void menu_window(const Shown& shown) {
                 list, ImVec2(bar_a.x + dp(18.0f), bar_a.y + bar * 0.5f), ui().amber, ui().text
             );
         }
+
         const float strip_x = logo ? with_logo : bar_a.x + dp(18.0f);
         const float room = std::max(quit_x - dp(16.0f) - strip_x, 1.0f);
         // Too many tabs for the room even without the logo: their labels shrink, so every tab
         // stays whole and readable before Quit game.
         const TabStrip strip = lay_out_tabs(labels, room, gap, dp(16.0f), dp(28.0f), false);
         const int pill_tab = s.menu_tab < tab_count ? s.menu_tab : s.menu_motion.last_tab;
+
         // The open tab's pill in the accent, sliding from tab to tab.
         list->ChannelsSplit(2);
         list->ChannelsSetCurrent(1);
+
         for (int i = 0; i < tab_count; ++i) {
             const std::size_t k = static_cast<std::size_t>(i);
+
             ImGui::SetCursorScreenPos(ImVec2(strip_x + strip.x[k], tab_y));
+
             if (bar_tab(
                     tabs[k].name.c_str(), i == s.menu_tab, strip.w[k], tab_h, strip.text_scale
                 )) {
@@ -613,12 +698,14 @@ void menu_window(const Shown& shown) {
                 s.menu_focus = true;
             }
         }
+
         list->ChannelsSetCurrent(0);
         // On Quit's or Resume's page the pill stays on the last tab and fades there, not sliding
         // off to the bar's start.
         const std::size_t lit = static_cast<std::size_t>(std::clamp(pill_tab, 0, tab_count - 1));
         const float px = tween(ImGui::GetID("pill x"), strip.x[lit], kMedium);
         const float pw = tween(ImGui::GetID("pill w"), strip.w[lit], kMedium);
+
         const float pill_alpha =
             tween(ImGui::GetID("pill alpha"), s.menu_tab < tab_count ? 1.0f : 0.0f, kFast);
         list->AddRectFilled(
@@ -632,6 +719,7 @@ void menu_window(const Shown& shown) {
         ImGui::SetCursorScreenPos(ImVec2(quit_x, tab_y));
         // Quit opens its page, which asks first.
         const int quit_at = tab_count;
+
         if (bar_chip(
                 menu::entry(menu::Id::Quit).label,
                 ui().err,
@@ -644,12 +732,15 @@ void menu_window(const Shown& shown) {
             s.menu_hover = -1;
             s.menu_focus = true;
         }
+
         ImGui::SameLine(0.0f, dp(8.0f));
+
         // A bar button with gold text, as Quit game beside it.
         if (bar_chip("Resume", ui().amber, false, tab_h, 0.0f, s.menu_tab == quit_at + 1)) {
             set_menu(false);
         }
     }
+
     ImGui::End();
     ImGui::PopStyleColor();
     ImGui::PopStyleVar(4);
@@ -660,21 +751,25 @@ void menu_window(const Shown& shown) {
         s.menu_hover = -1;
         s.menu_focus = true;
     }
+
     const BarTab& tab = tabs[static_cast<std::size_t>(s.menu_tab)];
 
     // ---- The window ----
     const float margin = dp(32.0f);
     const float width = std::min(viewport->Size.x - margin * 2.0f, dp(1060.0f));
     const float top = viewport->Pos.y + bar + dp(24.0f);
+
     // Its foot clear of the hints and the version in the corners below, with a gap.
     const float foot = dp(18.0f)
                        + std::max(key_cap_height(), menu_fonts.small->FontSize * 1.45f * 2.0f)
                        + dp(20.0f);
     const float height =
         std::min(viewport->Pos.y + viewport->Size.y - top - std::max(margin, foot), dp(700.0f));
+
     if (height < dp(120.0f)) {
         return;
     }
+
     // In from a little above, as the launcher's pages come.
     const ImVec2 at(
         viewport->Pos.x + (viewport->Size.x - width) * 0.5f, top - dp(12.0f) * (1.0f - ease)
@@ -682,9 +777,11 @@ void menu_window(const Shown& shown) {
     ImGui::SetNextWindowPos(at);
     ImGui::SetNextWindowSize(ImVec2(width, height));
     ImGui::SetNextWindowBgAlpha(0.0f);
+
     if (s.menu_focus) {
         ImGui::SetNextWindowFocus();
     }
+
     ImGui::PushStyleVar(ImGuiStyleVar_Alpha, ease);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, dp(12.0f));
     ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
@@ -696,6 +793,7 @@ void menu_window(const Shown& shown) {
     ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0, 0, 0, 0));
     ImGui::PushStyleColor(ImGuiCol_NavCursor, ImVec4(0, 0, 0, 0));  // the rows draw their own
     ImGui::PushFont(menu_fonts.body);
+
     if (ImGui::Begin(
             "OpenRAC menu",
             nullptr,
@@ -703,6 +801,7 @@ void menu_window(const Shown& shown) {
         )) {
         ImDrawList* list = ImGui::GetWindowDrawList();
         const ImVec2 b(at.x + width, at.y + height);
+
         // The launcher's panel, no border and no shadow (a shadow ringed it over the blur).
         // The launcher's panel, lit a little from above: the theme's coal with a glow of the
         // game's colour along its top (--glow), as the launcher's page under its bar.
@@ -718,6 +817,7 @@ void menu_window(const Shown& shown) {
         );
         const float rows_w = std::floor(width * 0.62f);
         MenuMotion& m = s.menu_motion;
+
         // A tab just picked: its page comes in from the side of the one before, as the launcher's
         // pages do, at the top of its rows.
         if (m.page_tab != s.menu_tab) {
@@ -727,6 +827,7 @@ void menu_window(const Shown& shown) {
             m.scroll_target = 0.0f;
             m.scroll_shown = 0.0f;
         }
+
         m.page = std::min(1.0f, m.page + io.DeltaTime / 0.38f);
         const float page = 1.0f - std::pow(1.0f - m.page, 3.0f);
         // The rows stop short of the window's top and foot, so none reach its rounded corners.
@@ -739,30 +840,39 @@ void menu_window(const Shown& shown) {
         if (ImGuiWindow* rows =
                 m.rows_window != 0 ? ImGui::FindWindowByID(m.rows_window) : nullptr) {
             const float most = rows->ScrollMax.y;
+
             if (s.menu_open && rows->ScrollTarget.y != FLT_MAX) {
                 // ImGui brings the focus just inside the edge; a little further, so it stands
                 // clear of the edge's fade.
                 const float to =
                     rows->ScrollTarget.y - rows->ScrollTargetCenterRatio.y * rows->SizeFull.y;
                 const float clear = to > m.scroll_shown ? dp(48.0f) : -dp(48.0f);
+
                 m.scroll_target = to + (std::abs(to - m.scroll_shown) > 0.5f ? clear : 0.0f);
             }
+
             const ImVec2 mouse = io.MousePos;
+
             if (s.menu_open && io.MouseWheel != 0.0f && mouse.x >= at.x && mouse.x < at.x + rows_w
                 && mouse.y >= at.y && mouse.y < b.y) {
                 m.scroll_target -= io.MouseWheel * dp(120.0f);
             }
+
             m.scroll_target = std::clamp(m.scroll_target, 0.0f, most);
             m.scroll_shown +=
                 (m.scroll_target - m.scroll_shown) * (1.0f - std::exp(-io.DeltaTime * 14.0f));
+
             if (std::abs(m.scroll_target - m.scroll_shown) < 0.5f) {
                 m.scroll_shown = m.scroll_target;
             }
+
             ImGui::SetNextWindowScroll(ImVec2(-1.0f, std::round(m.scroll_shown)));
         }
+
         ImGui::SetCursorScreenPos(rows_at);
         ImGui::PushStyleVar(ImGuiStyleVar_Alpha, ease * page);
         ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(dp(24.0f), dp(6.0f)));
+
         if (ImGui::BeginChild(
                 "rows",
                 ImVec2(rows_w, rows_h),
@@ -771,29 +881,36 @@ void menu_window(const Shown& shown) {
             )) {
             m.rows_window = ImGui::GetCurrentWindow()->ID;  // its scroll, eased next frame
             tab_title(tab.name, s.menu_tab, static_cast<int>(tabs.size()));
+
             if (tab.chip != 0 && s.menu_focus) {
                 s.quit_focus = true;  // "Back to the game" first
             }
+
             if (s.menu_focus) {
                 s.menu_focus_first = true;
             }
+
             if (tab.chip != 0) {
                 // The space a tab's first section heading leaves under the title.
                 ImGui::Dummy(ImVec2(0.0f, dp(14.0f)));
             }
+
             if (tab.chip == kQuitPage) {
                 card_begin();
                 quit_confirm_rows(false);  // the question is on the right
                 card_end();
             } else if (tab.chip == kResumePage) {
                 card_begin();
+
                 if (s.quit_focus) {
                     s.quit_focus = false;
                     s.menu_focus_first = true;
                 }
+
                 if (menu_row("Back to the game")) {
                     set_menu(false);
                 }
+
                 card_end();
             } else if (tab.catalog == static_cast<int>(menu::Tab::Controls)) {
                 draw_controls_tab(menu::kDesktop);
@@ -802,6 +919,7 @@ void menu_window(const Shown& shown) {
             } else {
                 draw_mod_menu(tab.mod);
             }
+
             ImGui::Dummy(ImVec2(0.0f, dp(20.0f)));
             s.menu_focus_first = false;
             s.menu_focus = false;
@@ -813,6 +931,7 @@ void menu_window(const Shown& shown) {
             const float x1 = rows_at.x + rows_w - dp(8.0f);
             const float top_y = rows_at.y;
             const float foot_y = rows_at.y + rows_h;
+
             const auto ground = [&](float y) {
                 const float t = std::clamp((y - at.y) / height, 0.0f, 1.0f);
                 const float lit = std::clamp(1.0f - (y - at.y) / dp(160.0f), 0.0f, 1.0f);
@@ -824,25 +943,31 @@ void menu_window(const Shown& shown) {
                     lit * lit
                 );
             };
+
             if (ImGui::GetScrollY() > 0.5f) {
                 const ImU32 c = ground(top_y);
                 const ImU32 none = ui_colors::fade(c, 0.0f);
+
                 rows_list->AddRectFilledMultiColor(
                     ImVec2(x0, top_y), ImVec2(x1, top_y + fade_h), c, c, none, none
                 );
             }
+
             if (ImGui::GetScrollY() < ImGui::GetScrollMaxY() - 0.5f) {
                 const ImU32 c = ground(foot_y);
                 const ImU32 none = ui_colors::fade(c, 0.0f);
+
                 rows_list->AddRectFilledMultiColor(
                     ImVec2(x0, foot_y - fade_h), ImVec2(x1, foot_y), none, none, c, c
                 );
             }
         }
+
         ImGui::EndChild();
         ImGui::PopStyleVar(2);
         help_pane(ImVec2(at.x + rows_w, at.y), b, tab.mod >= 0, tab.chip);
     }
+
     ImGui::End();
     ImGui::PopFont();
     ImGui::PopStyleColor(4);

@@ -30,7 +30,9 @@ void renderer_section(const Shown& shown) {
     if (ImGui::CollapsingHeader("Freecam")) {
         camera_tools_controls();
     }
+
     const renderer::gl_stats::Info& info = renderer::gl_stats::info();
+
     text("{}", info.renderer);
     text_coloured(kDim, "{} | OpenGL {} | GLSL {}", info.vendor, info.version, info.glsl);
 
@@ -98,6 +100,7 @@ void renderer_section(const Shown& shown) {
             }
 
             Pass& p = found->second;
+
             p.cpu += section.cpu_ms;
             p.draws += section.draw_calls;
             p.triangles += section.triangles;
@@ -122,11 +125,13 @@ void renderer_section(const Shown& shown) {
 
         for (const auto& r : shown.renderer->renderers()) {
             const std::string& name = r->name();
+
             ImGui::TableNextRow();
             ImGui::TableNextColumn();
             ImGui::TextUnformatted(name.c_str());
             ImGui::TableNextColumn();
             bool on = !s.hidden.contains(name);
+
             ImGui::PushID(name.c_str());
 
             if (ImGui::Checkbox("##on", &on)) {
@@ -149,6 +154,7 @@ void renderer_section(const Shown& shown) {
             }
 
             const Pass& p = found->second;
+
             ImGui::TableNextColumn();
             text("{}", p.draws / static_cast<std::uint64_t>(p.frames));
             ImGui::TableNextColumn();
@@ -209,6 +215,7 @@ void renderer_section(const Shown& shown) {
         shown.last_world_height
     );
     const renderer::gl_stats::Textures textures = renderer::gl_stats::textures();
+
     text(
         "GL textures {} ({})   texture pool {} entries",
         textures.count,

@@ -36,21 +36,26 @@ double read_at = -10.0;  // ImGui's time the rows were last read
 
 std::string utf8(const std::filesystem::path& path) {
     const std::u8string text = path.u8string();
+
     return std::string(text.begin(), text.end());
 }
 
 std::string count_of(const std::filesystem::path& folder) {
     std::error_code e;
     int files = 0;
+
     for (std::filesystem::directory_iterator it(folder, e), end; !e && it != end; it.increment(e)) {
         ++files;
+
         if (files > 999) {
             break;
         }
     }
+
     if (files == 0) {
         return "Empty";
     }
+
     return files > 999 ? std::string("1000+ files")
                        : std::format("{} {}", files, files == 1 ? "file" : "files");
 }
@@ -58,13 +63,17 @@ std::string count_of(const std::filesystem::path& folder) {
 // The places again, at most once a second: a screenshot taken meanwhile shows in its count.
 void refresh() {
     const double now = ImGui::GetTime();
+
     if (now - read_at < 1.0 && !rows.empty()) {
         return;
     }
+
     read_at = now;
     rows.clear();
+
     for (program::FilePlace& place : program::file_places()) {
         FileRow row{.path = utf8(place.folder), .count = count_of(place.folder)};
+
         row.place = std::move(place);
         rows.push_back(std::move(row));
     }
@@ -72,11 +81,15 @@ void refresh() {
 
 void open(const FileRow& row) {
     std::error_code ignored;
+
     std::filesystem::create_directories(row.place.folder, ignored);
+
     if (platform::show_folder(row.place.folder)) {
         return;
     }
+
     const bool copied = SDL_SetClipboardText(row.path.c_str());
+
     notify({
         .id = "files.open",
         .title = "This folder cannot be opened here",
@@ -93,6 +106,7 @@ void file_places_panel() {
     refresh();
     const int entry = static_cast<int>(menu::Id::FilePlaces);
     const char* section = menu::entry(menu::Id::FilePlaces).section;
+
     for (const FileRow& row : rows) {
         const bool pressed = menu_row(
             row.place.title.c_str(),
@@ -107,6 +121,7 @@ void file_places_panel() {
             row.place.id.c_str()
         );
         note_hover_row(entry, section, row.place.title, row.place.help + "\n\n" + row.path);
+
         if (pressed) {
             open(row);
         }

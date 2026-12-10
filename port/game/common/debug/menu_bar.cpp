@@ -30,6 +30,7 @@ bool menu_window_possible() {
 // key the player gave it (none too).
 void press(shortcuts::Id id) {
     SDL_Event event;
+
     SDL_zero(event);
     shortcuts::as_press(id, event.key);
     event.type = SDL_EVENT_KEY_DOWN;
@@ -42,28 +43,35 @@ void press(shortcuts::Id id) {
 
 SDL_Scancode menu_bar_scancode() {
     const std::string& name = settings::get().menu_bar_key;
+
     const SDL_Scancode key =
         name == "Alt" ? SDL_SCANCODE_LALT : SDL_GetScancodeFromName(name.c_str());
+
     if (key == SDL_SCANCODE_LALT || key == SDL_SCANCODE_RALT) {
         return SDL_SCANCODE_UNKNOWN;
     }
+
     // A name SDL does not know: the default, the key under Escape.
     return key == SDL_SCANCODE_UNKNOWN ? SDL_SCANCODE_GRAVE : key;
 }
 
 std::string menu_bar_key_label() {
     const SDL_Scancode key = menu_bar_scancode();
+
     if (key == SDL_SCANCODE_UNKNOWN) {
         return "Alt";
     }
+
     // What the key prints on the player's own layout, else its place's name.
     const char* name = SDL_GetKeyName(SDL_GetKeyFromScancode(key, SDL_KMOD_NONE, false));
+
     return name != nullptr && *name != '\0' ? std::string(name)
                                             : std::string(SDL_GetScancodeName(key));
 }
 
 SDL_GamepadButton menu_bar_button() {
     const std::string& name = settings::get().menu_bar_button;
+
     return name == "none" ? SDL_GAMEPAD_BUTTON_INVALID
                           : SDL_GetGamepadButtonFromString(name.c_str());
 }
@@ -78,6 +86,7 @@ std::string menu_bar_button_label() {
     if (menu_bar_chord()) {
         return "Start+Select";
     }
+
     switch (const SDL_GamepadButton button = menu_bar_button()) {
         case SDL_GAMEPAD_BUTTON_INVALID:
             return "none";
@@ -103,10 +112,12 @@ std::string menu_bar_button_label() {
 
 void toggle_texture_pack() {
     namespace pack = renderer::texture_pack;
+
     if (!pack::has_pictures()) {
         notify({.id = "texture_pack", .title = "No texture pack is in use"});
         return;
     }
+
     pack::set_shown(!pack::shown());
     notify({
         .id = "texture_pack",
@@ -127,10 +138,13 @@ void toggle_menu() {
 
 void menu_pad_chord() {
     platform::Input* input = frontend::input();
+
     if (input == nullptr) {
         return;
     }
+
     input->set_menu_chord(menu_bar_chord());
+
     if (input->take_menu_chord() && !s.menu_open && SDL_GetKeyboardFocus() != nullptr
         && !s.pad_locked && !controls_capturing()) {
         s.menu_motion.pad = true;

@@ -22,6 +22,7 @@ inline materials::Properties material_control_properties(
     properties.try_emplace("surface.tint", std::array<double, 3>{1, 1, 1});
     properties.try_emplace("surface.diffuse_scale", double(inherited.diffuse_scale));
     const auto emission = *std::max_element(inherited.emission.begin(), inherited.emission.end());
+
     properties.try_emplace("emission.runtime_intensity", double(emission));
     properties.try_emplace(
         "emission.bake_intensity", double(inherited.bake_intensity.value_or(emission))
@@ -30,6 +31,7 @@ inline materials::Properties material_control_properties(
     properties.try_emplace("emission.vertex_colour", inherited.emission_vertex_colour);
     properties
         .try_emplace("emission.use_base_texture", inherited.emission_image == inherited.image);
+
     return properties;
 }
 
@@ -119,6 +121,7 @@ inline constexpr MaterialPreset kMaterialPresets[] = {
 // Complete optical finishes reset metallic when switching back to a dielectric.
 inline materials::Properties preset_properties(const MaterialPreset& preset) {
     using Colour = std::array<double, 3>;
+
     if (preset.surface == PresetSurface::Ocean) {
         return {
             {"type", std::string("lit")},
@@ -127,8 +130,10 @@ inline materials::Properties preset_properties(const MaterialPreset& preset) {
             {"ocean.reflectivity", preset.reflectivity}
         };
     }
+
     if (preset.surface == PresetSurface::DryFur) {
         const enhanced::FurMaterialSettings fur;
+
         return {
             {"type", std::string("lit-fur")},
             {"fur.enabled", fur.enabled},
@@ -143,8 +148,10 @@ inline materials::Properties preset_properties(const MaterialPreset& preset) {
             {"fur.environment_strength", double(fur.environment_strength)}
         };
     }
+
     if (preset.surface == PresetSurface::WetFur) {
         const enhanced::WetnessMaterialSettings wet;
+
         return {
             {"type", std::string("lit-wet-fur")},
             {"wetness.diffuse_scale", double(wet.diffuse_scale)},
@@ -154,6 +161,7 @@ inline materials::Properties preset_properties(const MaterialPreset& preset) {
             {"wetness.reflectivity", double(wet.reflectivity)}
         };
     }
+
     materials::Properties properties{
         {"type",
          std::string(
@@ -166,6 +174,7 @@ inline materials::Properties preset_properties(const MaterialPreset& preset) {
         {"reflection.strength", 1.},
         {"reflection.tint", Colour{1, 1, 1}},
     };
+
     switch (preset.surface) {
         case PresetSurface::Opaque:
             properties["surface.metallic"] = 0.;
@@ -199,6 +208,7 @@ inline materials::Properties preset_properties(const MaterialPreset& preset) {
         default:
             break;
     }
+
     return properties;
 }
 

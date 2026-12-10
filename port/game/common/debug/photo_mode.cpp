@@ -737,6 +737,7 @@ bool face_ratchet() {
     }
 
     PhotoPose pose;
+
     pose.position = eye;
     pose.yaw = std::atan2(forward[1], forward[0]);
     pose.pitch = std::atan2(forward[2], std::hypot(forward[0], forward[1]));
@@ -2443,6 +2444,7 @@ void draw_output(ImDrawList* list, const Panel& p, float y, const photo_output::
     const float w = (p.inner - gap * 2.0f) / 3.0f;
     const float h = dp(kSaveHeight);
     const float x = p.a.x + dp(kPad);
+
     draw_output_chip(list, p, kSize, ImVec2(x, y), ImVec2(w, h), "Resolution", plan.limited);
     draw_output_chip(list, p, kCrop, ImVec2(x + w + gap, y), ImVec2(w, h), "Shape", false);
     draw_output_chip(
@@ -2678,6 +2680,7 @@ void enter_photo_mode() {
     // from Ratchet (a wide shot): free flight with no limit, from that camera, so the scene's own
     // framing is where the photo starts. Ratchet may be hidden or elsewhere in a scene.
     const bool scene = openrac_game_skip_buttons != nullptr && openrac_game_skip_buttons() != 0;
+
     const float reach =
         std::hypot(eye[0] - s.photo.pivot[0], eye[1] - s.photo.pivot[1], eye[2] - s.photo.pivot[2]);
 

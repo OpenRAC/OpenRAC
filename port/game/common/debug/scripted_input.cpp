@@ -40,9 +40,11 @@ SDL_Keymod modifier(SDL_Keycode key) {
 // SDL's event modifiers, rather than host keyboard state, keep synthetic Alt drags app-local.
 void push_key(const ScriptedInput& input, SDL_WindowID window, bool down) {
     const auto mask = modifier(input.key);
+
     s.script_modifiers =
         SDL_Keymod(down ? (s.script_modifiers | mask) : (s.script_modifiers & ~mask));
     SDL_Event event{};
+
     event.type = down ? SDL_EVENT_KEY_DOWN : SDL_EVENT_KEY_UP;
     event.key.windowID = window;
     event.key.key = input.key;
@@ -69,12 +71,15 @@ void push_pointer(const ScriptedInput& input, SDL_WindowID window) {
     static std::optional<ImVec2> last;
     const float xrel = last ? input.x - last->x : 0.0f;
     const float yrel = last ? input.y - last->y : 0.0f;
+
     last = ImVec2{input.x, input.y};
     s.script_pointer = ImVec2{input.x, input.y};
+
     // SDL's own cursor goes there too: a pushed event leaves SDL_GetMouseState where it was.
     if (SDL_Window* w = SDL_GetWindowFromID(window)) {
         SDL_WarpMouseInWindow(w, input.x, input.y);
     }
+
     event.type = SDL_EVENT_MOUSE_MOTION;
     event.motion.windowID = window;
     event.motion.which = kScriptMouse;
@@ -116,6 +121,7 @@ Result<std::vector<ScriptedInput>> parse_actions(std::string_view text) {
     while (cursor && *cursor) {
         ScriptedInput input;
         char* end = nullptr;
+
         input.frame = std::strtoull(cursor, &end, 10);
 
         if (end == cursor) {
@@ -177,11 +183,13 @@ void refresh_actions() {
     }
 
     std::ifstream file(s.script_file, std::ios::binary);
+
     // A present but unreadable command file is an I/O failure, not an empty replacement script.
     if (!file) {
         log::warn("scripted input: cannot read command file");
         return;
     }
+
     const std::string text{std::istreambuf_iterator<char>(file), {}};
     auto parsed = parse_actions(text);
 
@@ -238,6 +246,7 @@ Result<const char*> read_pointer_action(
 
         char* end = nullptr;
         const char* coordinates = text + split + 1;
+
         input.x = std::strtof(coordinates, &end);
 
         if (end == coordinates || *end != ',') {
@@ -245,6 +254,7 @@ Result<const char*> read_pointer_action(
         }
 
         const char* second = end + 1;
+
         input.y = std::strtof(second, &end);
 
         if (end == second || (*end && *end != ',') || !std::isfinite(input.x)
@@ -278,6 +288,7 @@ Result<const char*> read_scripted_action(const char* text, ScriptedInput& input)
 
     if (verb == "wheel" && split != std::string::npos) {
         char* end = nullptr;
+
         input.x = std::strtof(text + split + 1, &end);
         input.action = ScriptedAction::Wheel;
 
@@ -337,26 +348,31 @@ void release_scripted_pointer(const SDL_Event& event) {
     if (!s.script_pointer) {
         return;
     }
+
     switch (event.type) {
         case SDL_EVENT_MOUSE_MOTION:
             if (event.motion.which != kScriptMouse) {
                 s.script_pointer.reset();
             }
+
             break;
         case SDL_EVENT_MOUSE_BUTTON_DOWN:
         case SDL_EVENT_MOUSE_BUTTON_UP:
             if (event.button.which != kScriptMouse) {
                 s.script_pointer.reset();
+
                 // The SDL backend queues button state without updating its position.
                 if (ImGui::GetCurrentContext()) {
                     ImGui::GetIO().AddMousePosEvent(event.button.x, event.button.y);
                 }
             }
+
             break;
         case SDL_EVENT_MOUSE_WHEEL:
             if (event.wheel.which != kScriptMouse) {
                 s.script_pointer.reset();
             }
+
             break;
         default:
             break;

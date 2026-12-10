@@ -51,6 +51,7 @@ void save_lights(const Shown& shown) {
 void add_light(bool spot) {
     auto& p = s.object_viewer;
     enhanced::AttachedLight light;
+
     light.name = spot ? "Spot light" : "Point light";
     light.light.spot = spot;
     light.light.intensity = 2;
@@ -77,6 +78,7 @@ void attach_bone(enhanced::AttachedLight& light, int joint) {
     auto& p = s.object_viewer;
     const auto& mesh = p.renderer.mesh();
     const int old = enhanced::attached_light_joint(light, mesh.bones);
+
     const auto before = scene::preview_attachment(mesh, old),
                after = scene::preview_attachment(mesh, joint);
     const auto inverse = after ? renderer::inverse_affine(*after) : std::nullopt;
@@ -87,6 +89,7 @@ void attach_bone(enhanced::AttachedLight& light, int joint) {
     }
 
     const auto change = renderer::multiply(*inverse, *before);
+
     light.light.position = renderer::transform_point(change, light.light.position);
     light.light.direction =
         renderer::normalize(renderer::transform_vector(change, light.light.direction));
@@ -101,6 +104,7 @@ void bone_control(enhanced::AttachedLight& light) {
     const auto label = light.bone.empty() ? "Object root" : light.bone.c_str();
 
     const auto low = ImGui::GetCursorScreenPos();
+
     p.controls["bone"] = {low.x, low.y, ImGui::CalcItemWidth(), ImGui::GetFrameHeight()};
 
     if (ImGui::BeginCombo("Attach to", label)) {
@@ -134,6 +138,7 @@ bool spot_fields(enhanced::LocalLight& light) {
     );
     constexpr float kDegrees = 57.2957795f;
     float inner = light.inner_angle * kDegrees, outer = light.outer_angle * kDegrees;
+
     changed |= ImGui::SliderFloat(
         "Inner cone", &inner, 0, outer, "%.1f deg", ImGuiSliderFlags_AlwaysClamp
     );
@@ -141,6 +146,7 @@ bool spot_fields(enhanced::LocalLight& light) {
         ImGui::SliderFloat("Outer cone", &outer, .1f, 89, "%.1f deg", ImGuiSliderFlags_AlwaysClamp);
     light.inner_angle = std::min(inner, outer) / kDegrees;
     light.outer_angle = outer / kDegrees;
+
     return changed;
 }
 
@@ -156,6 +162,7 @@ void selected_light_controls() {
     auto& light = selected.light;
     bool changed = false;
     std::array<char, 129> name{};
+
     std::snprintf(name.data(), name.size(), "%s", selected.name.c_str());
 
     if (ImGui::InputText("Name", name.data(), name.size())) {
@@ -228,10 +235,12 @@ void light_list() {
     }
 
     const bool selected = p.selected_light >= 0 && std::size_t(p.selected_light) < p.lights.size();
+
     ImGui::BeginDisabled(!selected);
 
     if (object_viewer_button("Duplicate light", "duplicate")) {
         auto copy = p.lights[std::size_t(p.selected_light)];
+
         copy.name += " copy";
         p.lights.push_back(copy);
         p.selected_light = int(p.lights.size() - 1);
@@ -259,6 +268,7 @@ void light_list() {
 
 void object_lights_changed() {
     auto& p = s.object_viewer;
+
     p.drafts[p.profile_path].objects[p.key] = p.lights;
     p.status = "Unsaved light additions";
 }
@@ -288,6 +298,7 @@ void update_object_preview_lights() {
         }
 
         auto light = attached.light;
+
         light.position = renderer::transform_point(*frame, light.position);
         light.direction = renderer::normalize(renderer::transform_vector(*frame, light.direction));
         light.range /= mesh.radius;

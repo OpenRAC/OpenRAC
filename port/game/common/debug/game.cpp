@@ -43,6 +43,7 @@ void game_section(const Shown& shown) {
     if (const openrac_game_tools* tools = openrac_game_tools_host;
         tools != nullptr && tools->state_json != nullptr) {
         static char members[2048];
+
         ImGui::SetNextItemOpen(true, ImGuiCond_Once);
 
         if (tools->state_json(members, sizeof members) > 0 && ImGui::TreeNode("game state")) {
@@ -69,6 +70,7 @@ void game_section(const Shown& shown) {
     const auto forward = freecam ? camera_forward(*freecam) : g.forward;
     const float fov_x = freecam ? 1.0f / std::abs(freecam->projection[0]) : g.tan_half_fov_x;
     const float fov_y = freecam ? 1.0f / std::abs(freecam->projection[5]) : g.tan_half_fov_y;
+
     text(
         "{} {:.2f} {:.2f} {:.2f}",
         freecam ? "freecam" : "camera",
@@ -84,6 +86,7 @@ void game_section(const Shown& shown) {
         fov_x,
         fov_y
     );
+
     if (freecam && ImGui::Button("Copy freecam JSON")) {
         const auto json = std::format(
             "{{\"position\":[{},{},{}],\"forward\":[{},{},{}]}}",
@@ -96,6 +99,7 @@ void game_section(const Shown& shown) {
         );
         ImGui::SetClipboardText(json.c_str());
     }
+
     text(
         "  fog {:.0f} {:.0f} {:.0f} from {:.0f} to {:.0f}",
         g.fog_colour[0] * 255.0f,

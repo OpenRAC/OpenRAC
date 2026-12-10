@@ -39,6 +39,7 @@ template <class Draw>
 bool setting_row(const char* label, Draw draw) {
     ImGui::PushID(label);
     bool changed = false;
+
     if (ImGui::BeginTable("row", 2, ImGuiTableFlags_SizingStretchProp)) {
         ImGui::TableSetupColumn("Setting", ImGuiTableColumnFlags_WidthStretch, 1.15f);
         ImGui::TableSetupColumn("Value", ImGuiTableColumnFlags_WidthStretch, 1.f);
@@ -47,6 +48,7 @@ bool setting_row(const char* label, Draw draw) {
         ImGui::AlignTextToFramePadding();
         const std::string_view visible(label);
         const auto count = visible.find("##");
+
         ImGui::TextUnformatted(
             label, label + (count == std::string_view::npos ? visible.size() : count)
         );
@@ -55,7 +57,9 @@ bool setting_row(const char* label, Draw draw) {
         changed = draw();
         ImGui::EndTable();
     }
+
     ImGui::PopID();
+
     return changed;
 }
 
@@ -110,16 +114,19 @@ bool motion_blur_controls(settings::Settings& graphics) {
     ImGui::SeparatorText("Motion blur");
     ImGui::BeginDisabled(!enhanced::Fsr3::available());
     bool changed = checkbox("Enabled##motion_blur", &graphics.motion_blur);
+
     control_tip("Camera-target-relative during play; normal camera blur in cutscenes.");
     ImGui::BeginDisabled(!graphics.motion_blur);
     ImGui::PushItemWidth(dp(190.f));
     auto& blur = graphics.motion_blur_settings;
+
     changed |= slider_float(
         "Strength", &graphics.motion_blur_strength, 0, 1, "%.2f", ImGuiSliderFlags_AlwaysClamp
     );
     control_tip("Exposure strength. 0.5 is a 1/120-second exposure; 1 is 1/60 second.");
     changed |= checkbox("Quality##motion_blur", &blur.quality);
     control_tip("Finds trails at full resolution; off (Performance) searches a half-size grid.");
+
     if (ImGui::TreeNode("Advanced##motion_blur")) {
         changed |= slider_float(
             "Cutscene multiplier",
@@ -164,15 +171,19 @@ bool motion_blur_controls(settings::Settings& graphics) {
         );
         ImGui::TreePop();
     }
+
     ImGui::PopItemWidth();
     ImGui::EndDisabled();
+
     if (ImGui::Button("Reset blur tuning")) {
         graphics.motion_blur_strength = .5f;
         blur = renderer::MotionBlurSettings{};
         changed = true;
     }
+
     control_tip("Restores tuning defaults and keeps the Enabled switch unchanged.");
     ImGui::EndDisabled();
+
     return changed;
 }
 
@@ -180,6 +191,7 @@ bool motion_blur_controls(settings::Settings& graphics) {
 void ocean_material_controls() {
     auto material = enhanced::ocean_material();
     bool changed = colour_edit("Body colour (linear RGB)", material.colour.data());
+
     changed |= slider_float(
         "Red absorption", &material.absorption[0], 0, 4, "%.3f", ImGuiSliderFlags_AlwaysClamp
     );
@@ -203,11 +215,13 @@ void ocean_material_controls() {
         "%.2fx",
         ImGuiSliderFlags_AlwaysClamp
     );
+
     // Reset takes precedence if the user edited another control on the same frame.
     if (ImGui::Button("Reset ocean material to authored defaults")) {
         enhanced::reset_ocean_material();
         return;
     }
+
     // Avoid writing the live settings when the panel is only being read.
     if (changed) {
         enhanced::set_ocean_material(material);
@@ -218,10 +232,12 @@ void ocean_material_controls() {
 void fur_shell_controls() {
     auto fur = enhanced::fur_material_settings();
     bool changed = checkbox("Fluffy shell coat", &fur.shells_enabled);
+
     changed |= slider_float("Coat length (body fraction)", &fur.shell_length, 0, .08f, "%.3f");
     changed |= slider_int("Coat layers", &fur.shell_layers, 4, 16);
     changed |= slider_float("Strand density", &fur.shell_density, 32, 256, "%.0f");
     changed |= slider_float("Coat fade distance", &fur.shell_distance, 4, 64, "%.0f units");
+
     // Keep the current material settings when the shell controls are only being read.
     if (changed) {
         enhanced::set_fur_material_settings(fur);
@@ -231,19 +247,24 @@ void fur_shell_controls() {
 // Live, session-only water controls; the render worker consumes a locked copy.
 void water_controls() {
     auto options = enhanced::water_debug_settings();
+
     ImGui::TextDisabled("Session only; changes are not saved.");
     ImGui::BeginDisabled(!enhanced::water_available());
     bool changed = checkbox("Pause simulation", &options.paused);
+
     if (!enhanced::ocean_replaces_horizon()) {
         changed |= checkbox("Pokitaru coastal correction", &options.coastal_correction);
     }
+
     ImGui::PushItemWidth(dp(170.f));
     changed |= slider_float(
         "Current speed", &options.current_scale, 0, 2.5f, "%.2fx", ImGuiSliderFlags_AlwaysClamp
     );
+
     if (ImGui::IsItemHovered()) {
         ImGui::SetTooltip("Changing current speed resets the water. The pond has no base current.");
     }
+
     changed |=
         slider_float("Friction", &options.friction, 0, 4, "%.2f", ImGuiSliderFlags_AlwaysClamp);
     changed |= slider_float(
@@ -319,6 +340,7 @@ void water_controls() {
         "%.2f units",
         ImGuiSliderFlags_AlwaysClamp
     );
+
     if (!enhanced::ocean_replaces_horizon()) {
         changed |= slider_float(
             "Fine ripples",
@@ -329,6 +351,7 @@ void water_controls() {
             ImGuiSliderFlags_AlwaysClamp
         );
     }
+
     changed |= combo(
         "Water view",
         &options.view,
@@ -338,31 +361,41 @@ void water_controls() {
         "mask\0Reference shoreline blend\0"
     );
     ImGui::PopItemWidth();
+
     if (options.view == 1) {
         ImGui::TextDisabled("Red: raised  Blue: lowered  Gray: rest");
     }
+
     if (options.view == 2) {
         ImGui::TextDisabled("Red/green encode X/Y velocity.");
     }
+
     if (options.view == 3) {
         ImGui::TextDisabled("Red: active water  Green: shore influence");
     }
+
     if (options.view == 4) {
         ImGui::TextDisabled("Surface pattern carried by the simulated flow.");
     }
+
     if (ImGui::Button("Reset simulation")) {
         enhanced::reset_water_simulation();
     }
+
     ImGui::SameLine();
+
     if (ImGui::Button("Restore water defaults")) {
         options = enhanced::WaterDebugSettings{};
         changed = true;
         enhanced::reset_water_simulation();
     }
+
     if (changed) {
         enhanced::set_water_debug_settings(options);
     }
+
     ImGui::EndDisabled();
+
     if (!enhanced::water_available()) {
         ImGui::TextDisabled("A valid water bake is required.");
     }
@@ -373,6 +406,7 @@ void water_controls() {
 void gtao_controls() {
     auto& options = settings::get().gtao_settings;
     bool changed = false;
+
     ImGui::PushItemWidth(dp(170.0f));
     changed |= checkbox("Half resolution", &options.half_resolution);
     changed |= checkbox("Hierarchical depth (Hi-Z)", &options.hi_z);
@@ -385,10 +419,12 @@ void gtao_controls() {
         "Strength multiplier", &options.strength, 0.0f, 3.0f, "%.2fx", ImGuiSliderFlags_AlwaysClamp
     );
     ImGui::PopItemWidth();
+
     if (ImGui::Button("Reset GTAO settings")) {
         options = renderer::GtaoSettings{};
         changed = true;
     }
+
     if (changed) {
         settings::save();
         s.settings_changed = true;
@@ -401,9 +437,11 @@ void gtao_controls() {
 // (take_settings_changed). A picture shape of the player's own is the settings file's.
 void change_setting(int row, int by) {
     options_menu::step(row, by);
+
     if (row == options_menu::kAspect && settings::get().aspect == settings::Aspect::Custom) {
         options_menu::step(row, by);
     }
+
     settings::save();
     s.settings_changed = true;
 }
@@ -429,8 +467,10 @@ void cloud_shadow_controls(settings::Settings& graphics) {
 
     auto clouds = graphics.cloud_shadow_override.value_or(frontend::level_cloud_shadows());
     bool edited = checkbox("Cloud shadows enabled", &clouds.enabled);
+
     ImGui::BeginDisabled(!clouds.enabled);
     constexpr auto clamp = ImGuiSliderFlags_AlwaysClamp;
+
     edited |= slider_float("Travel speed", &clouds.speed, 0.f, 4.f, "%.3f", clamp);
     edited |= slider_float("Travel direction", &clouds.direction, 0.f, 360.f, "%.0f deg", clamp);
     edited |= slider_float("Undulation speed", &clouds.undulation, 0.f, 1.f, "%.3f", clamp);
@@ -469,17 +509,22 @@ static bool directional_light_controls(
     if (!ImGui::TreeNode(name)) {
         return false;
     }
+
     auto defaults = settings::DirectionalLightSettings{};
+
     if (default_direction) {
         constexpr float degrees = 180.f / 3.14159265358979323846f;
+
         const auto [x, y, z] = *default_direction;
         defaults.azimuth = std::atan2(-y, -x) * degrees;
         defaults.elevation = std::atan2(-z, std::hypot(x, y)) * degrees;
     }
 
     bool changed = checkbox("Override light direction", &light.direction_override);
+
     ImGui::BeginDisabled(!light.direction_override);
     auto& angles = light.direction_override ? light : defaults;
+
     changed |= slider_float(
         "Azimuth", &angles.azimuth, -180, 180, "%.1f degrees", ImGuiSliderFlags_AlwaysClamp
     );
@@ -487,15 +532,18 @@ static bool directional_light_controls(
         "Elevation", &angles.elevation, -90, 90, "%.1f degrees", ImGuiSliderFlags_AlwaysClamp
     );
     ImGui::EndDisabled();
+
     if (ImGui::Button("Restore level light direction")) {
         light.direction_override = false;
         light.azimuth = defaults.azimuth;
         light.elevation = defaults.elevation;
         changed = true;
     }
+
     changed |= checkbox("Override light colour", &light.colour_override);
     ImGui::BeginDisabled(!light.colour_override);
     auto default_colour = level_light.colour.value_or(light.colour);
+
     changed |= colour_edit(
         "Light colour (linear RGB)",
         light.colour_override ? light.colour.data() : default_colour.data()
@@ -510,17 +558,23 @@ static bool directional_light_controls(
         ImGuiSliderFlags_AlwaysClamp
     );
     control_tip("Applies to direct lighting. Bounce light still uses the bake.");
+
     if (!light.colour_override && level_light.intensity != 1.f) {
         ImGui::TextDisabled("Level intensity %.2fx", level_light.intensity);
     }
+
     const float level_distance = level_light.shadow_distance.value_or(default_shadow_distance);
     bool override_distance = light.shadow_distance.has_value();
+
     if (checkbox("Override shadow distance", &override_distance)) {
         light.shadow_distance = override_distance ? std::optional{level_distance} : std::nullopt;
         changed = true;
     }
+
     float distance = light.shadow_distance.value_or(level_distance);
+
     ImGui::BeginDisabled(!override_distance);
+
     if (slider_float(
             "Shadow distance",
             &distance,
@@ -532,8 +586,10 @@ static bool directional_light_controls(
         light.shadow_distance = distance;
         changed = true;
     }
+
     ImGui::EndDisabled();
     ImGui::TreePop();
+
     return changed;
 }
 
@@ -541,15 +597,20 @@ void enhanced_settings_window(const Shown& shown) {
     if (!s.enhanced_settings) {
         return;
     }
+
     ImGui::SetNextWindowSize(ImVec2(dp(490), dp(660)), ImGuiCond_FirstUseEver);
+
     if (!ImGui::Begin("Enhanced Developer Settings###Enhanced Settings", &s.enhanced_settings)) {
         ImGui::End();
         return;
     }
+
     auto& graphics = settings::get();
     const bool available = enhanced_graphics_available();
+
     if (!available) {
         const auto error = enhanced_graphics_error();
+
         if (!error.empty()) {
             ImGui::TextColored(ImVec4(1.f, .4f, .3f, 1.f), "Probe data could not be loaded");
             ImGui::TextWrapped("%s", error.c_str());
@@ -564,18 +625,22 @@ void enhanced_settings_window(const Shown& shown) {
             );
         }
     }
+
     ImGui::BeginDisabled(!available);
     bool changed = checkbox("Enhanced graphics (F4)", &graphics.enhanced_graphics);
+
     if (ImGui::Button("Reset to Defaults##enhanced")) {
         reset_enhanced();
         changed = true;
     }
+
     if (ImGui::IsItemHovered()) {
         ImGui::SetTooltip(
             "Restore enhanced graphics, post processing and session tuning defaults. "
             "Your render scale is kept."
         );
     }
+
     ImGui::BeginDisabled(!graphics.enhanced_graphics);
     ImGui::PushItemWidth(dp(190));
 
@@ -584,6 +649,7 @@ void enhanced_settings_window(const Shown& shown) {
             {settings::name(renderer::TextureFilter::Normal),
              settings::name(renderer::TextureFilter::EdgeAware)};
         int texture_filter = static_cast<int>(graphics.texture_filter);
+
         if (combo(
                 "Texture upscaling",
                 &texture_filter,
@@ -593,14 +659,18 @@ void enhanced_settings_window(const Shown& shown) {
             graphics.texture_filter = static_cast<renderer::TextureFilter>(texture_filter);
             changed = true;
         }
+
         int effects_detail = static_cast<int>(graphics.effects_detail);
+
         if (combo("Effects detail", &effects_detail, "Low\0Medium\0High\0")) {
             graphics.effects_detail =
                 static_cast<renderer::render_opt::EffectsDetail>(effects_detail);
             changed = true;
         }
+
         ImGui::BeginDisabled(!enhanced::Fsr3::available());
         int temporal_quality = static_cast<int>(graphics.temporal_quality);
+
         if (combo(
                 "Temporal upscaling",
                 &temporal_quality,
@@ -610,6 +680,7 @@ void enhanced_settings_window(const Shown& shown) {
             graphics.temporal_quality = static_cast<renderer::TemporalQuality>(temporal_quality);
             changed = true;
         }
+
         ImGui::EndDisabled();
 
         ImGui::BeginDisabled(
@@ -625,8 +696,10 @@ void enhanced_settings_window(const Shown& shown) {
             ImGuiSliderFlags_AlwaysClamp
         );
         ImGui::EndDisabled();
+
         if (ImGui::Button("Reset image quality")) {
             const settings::Settings defaults;
+
             graphics.texture_filter = defaults.texture_filter;
             graphics.effects_detail = defaults.effects_detail;
             graphics.temporal_quality = defaults.temporal_quality;
@@ -634,8 +707,10 @@ void enhanced_settings_window(const Shown& shown) {
             changed = true;
         }
     }
+
     if (ImGui::CollapsingHeader("Lighting & shadows", ImGuiTreeNodeFlags_DefaultOpen)) {
         int cache_quality = static_cast<int>(graphics.early_lighting_quality);
+
         if (combo(
                 "Early Lit cache quality",
                 &cache_quality,
@@ -646,12 +721,16 @@ void enhanced_settings_window(const Shown& shown) {
                 static_cast<renderer::EarlyLightingQuality>(cache_quality);
             changed = true;
         }
+
         int shadow_quality = graphics.shadow_quality_choice();
+
         if (combo("Shadow quality", &shadow_quality, "Off\0Low\0Medium\0High\0")) {
             graphics.set_shadow_quality_choice(shadow_quality);
             changed = true;
         }
+
         int shadow_filter = static_cast<int>(graphics.shadow_filter);
+
         if (combo(
                 "Shadow filtering",
                 &shadow_filter,
@@ -661,17 +740,21 @@ void enhanced_settings_window(const Shown& shown) {
             graphics.shadow_filter = static_cast<renderer::ShadowFilter>(shadow_filter);
             changed = true;
         }
+
         int quality = graphics.occlusion_quality_choice();
+
         if (combo("Occlusion quality", &quality, "Off\0Low\0Performance\0Quality\0")) {
             graphics.set_occlusion_quality_choice(quality);
             changed = true;
         }
+
         if (ImGui::TreeNode("Advanced##occlusion")) {
             ImGui::BeginDisabled(!graphics.gtao);
             gtao_controls();
             ImGui::EndDisabled();
             ImGui::TreePop();
         }
+
         changed |= slider_float(
             "Bounce light",
             &graphics.probe_gi_multiplier,
@@ -681,6 +764,7 @@ void enhanced_settings_window(const Shown& shown) {
             ImGuiSliderFlags_AlwaysClamp
         );
         const std::array<scene::DirectionalLightDefaults, 2> empty_lights{};
+
         const auto& level_lights =
             shown.picker_level ? shown.picker_level->directional_lights : empty_lights;
         changed |= directional_light_controls(
@@ -741,8 +825,10 @@ void enhanced_settings_window(const Shown& shown) {
 
             ImGui::SetClipboardText(json.c_str());
         }
+
         if (ImGui::TreeNode("Nanotech orb lights (Ratchet & Clank 1)")) {
             auto& light = graphics.nanotech_light;
+
             changed |= checkbox("Nanotech orb lights", &light.enabled);
             ImGui::BeginDisabled(!light.enabled);
             changed |= colour_edit("Colour (linear RGB)", light.colour.data());
@@ -755,8 +841,10 @@ void enhanced_settings_window(const Shown& shown) {
             ImGui::EndDisabled();
             ImGui::TreePop();
         }
+
         if (ImGui::Button("Reset lighting and shadows")) {
             const settings::Settings defaults;
+
             graphics.early_lighting_quality = defaults.early_lighting_quality;
             graphics.enhanced_shadows = defaults.enhanced_shadows;
             graphics.shadow_quality = defaults.shadow_quality;
@@ -771,9 +859,11 @@ void enhanced_settings_window(const Shown& shown) {
             changed = true;
         }
     }
+
     if (ImGui::CollapsingHeader("Post processing")) {
         ImGui::SeparatorText("Bloom");
         auto& bloom = graphics.bloom;
+
         changed |= checkbox("Bloom", &bloom.enabled);
         ImGui::BeginDisabled(!bloom.enabled);
         changed |= slider_float(
@@ -791,10 +881,12 @@ void enhanced_settings_window(const Shown& shown) {
             "Bloom spread", &bloom.scatter, 0, 1, "%.2f", ImGuiSliderFlags_AlwaysClamp
         );
         ImGui::EndDisabled();
+
         if (ImGui::Button("Reset bloom")) {
             bloom = {};
             changed = true;
         }
+
         ImGui::SeparatorText("AgX");
         changed |= checkbox("AgX", &graphics.agx_preview);
         control_tip(
@@ -809,25 +901,32 @@ void enhanced_settings_window(const Shown& shown) {
             "Brightness", &graphics.agx_brightness, 0, 1, "%.2f", ImGuiSliderFlags_AlwaysClamp
         );
         ImGui::EndDisabled();
+
         if (ImGui::Button("Reset colour treatment")) {
             const settings::Settings defaults;
+
             graphics.agx_preview = defaults.agx_preview;
             graphics.agx_exposure = defaults.agx_exposure;
             graphics.agx_brightness = defaults.agx_brightness;
             changed = true;
         }
+
         changed |= motion_blur_controls(graphics);
     }
+
     if (ImGui::CollapsingHeader("Materials & water")) {
         if (ImGui::TreeNode("Ratchet fur geometry")) {
             fur_shell_controls();
             ImGui::TreePop();
         }
+
         if (enhanced::ocean_replaces_horizon() && ImGui::TreeNode("Ocean")) {
             auto options = enhanced::water_debug_settings();
+
             ImGui::TextDisabled("Live session overrides of the level profile.");
             ImGui::PushItemWidth(dp(170.f));
             bool changed = checkbox("Baked coastal response", &options.coastal_correction);
+
             changed |= slider_float(
                 "Chop strength", &options.ocean_chop, 0, 4, "%.2fx", ImGuiSliderFlags_AlwaysClamp
             );
@@ -863,8 +962,10 @@ void enhanced_settings_window(const Shown& shown) {
                 "%.2fx",
                 ImGuiSliderFlags_AlwaysClamp
             );
+
             if (ImGui::Button("Reset ocean tuning")) {
                 const enhanced::WaterDebugSettings defaults;
+
                 options.coastal_correction = defaults.coastal_correction;
                 options.ocean_chop = defaults.ocean_chop;
                 options.ocean_ripples = defaults.ocean_ripples;
@@ -873,69 +974,90 @@ void enhanced_settings_window(const Shown& shown) {
                 options.ocean_horizon_scale = defaults.ocean_horizon_scale;
                 changed = true;
             }
+
             if (changed) {
                 enhanced::set_water_debug_settings(options);
             }
+
             ImGui::SeparatorText("Ocean material");
             ocean_material_controls();
             ImGui::PopItemWidth();
             ImGui::TreePop();
         }
+
         if (ImGui::TreeNode("Water simulation")) {
             water_controls();
             ImGui::TreePop();
         }
     }
+
     if (ImGui::CollapsingHeader("Diagnostics")) {
         int fur_view = int(enhanced::fur_debug_view());
+
         if (combo("Ratchet fur view", &fur_view, "Off\0Mask\0Direction\0Detail normals\0")) {
             enhanced::set_fur_debug_view(static_cast<enhanced::FurDebug>(fur_view));
         }
+
         if (fur_view != 0) {
             ImGui::TextDisabled(
                 "Green: fur. Direction: UV growth arrows. Normals: strand surface detail."
             );
             ImGui::TextDisabled("Original Ratchet atlas only. Material controls apply live.");
         }
+
         bool wetness_view = enhanced::wetness_debug_view();
+
         if (checkbox("Ratchet wetness view (GPU)", &wetness_view)) {
             enhanced::set_wetness_debug_view(wetness_view);
         }
+
         if (wetness_view) {
             ImGui::TextDisabled("Blue: wet. Grey: dry. Session only; dries in 20 seconds.");
         }
+
         bool coverage =
             graphics.probe_coverage.value_or(env::value(env::Var::ProbeView) == "coverage");
+
         if (checkbox("Probe coverage", &coverage)) {
             graphics.probe_coverage = coverage;
         }
+
         if (coverage) {
             ImGui::TextDisabled("Cyan: sparse. Green: dense. Magenta: uncovered.");
         }
+
         changed |= checkbox("Probe spheres", &graphics.probe_spheres);
         changed |= checkbox("Ceiling area lights", &graphics.ceiling_area_lights);
         changed |= checkbox("Medial axis", &graphics.medial_axis_debug);
+
         if (graphics.medial_axis_debug) {
             control_tip("Green: centre paths. Pink: junctions. White: component centres.");
         }
+
         changed |= checkbox("Environment probes", &graphics.environment_probe_debug);
+
         if (graphics.environment_probe_debug) {
             ImGui::TextDisabled("Mirror spheres: captured reflections. Cyan boxes: bounds.");
             ImGui::TextDisabled("All loaded probes; hidden edges remain faintly visible.");
         }
+
         if (graphics.ceiling_area_lights) {
             ImGui::TextDisabled("Source-coloured frames; cyan arrows point outward.");
             ImGui::TextDisabled("Hidden edges are faintly visible through geometry.");
         }
+
         if (graphics.probe_spheres) {
             checkbox("Show invalid probe slots", &graphics.invalid_probe_slots);
             ImGui::TextDisabled("Cyan: sparse   Green: dense");
             ImGui::TextDisabled("Gold: relocated");
+
             if (graphics.invalid_probe_slots) {
                 ImGui::TextDisabled("Magenta: unused or rejected slots");
             }
+
             ImGui::TextDisabled("Boxes at player: yellow dense, cyan sparse");
         }
+
         if (ImGui::TreeNode("Advanced##probe_bias")) {
             changed |= slider_float(
                 "Probe normal bias",
@@ -955,8 +1077,10 @@ void enhanced_settings_window(const Shown& shown) {
             );
             ImGui::TreePop();
         }
+
         if (ImGui::Button("Reset diagnostics")) {
             const settings::Settings defaults;
+
             graphics.probe_coverage = false;
             graphics.probe_spheres = defaults.probe_spheres;
             graphics.invalid_probe_slots = defaults.invalid_probe_slots;
@@ -970,7 +1094,9 @@ void enhanced_settings_window(const Shown& shown) {
             changed = true;
         }
     }
+
     cloud_shadow_controls(graphics);
+
     if (ImGui::CollapsingHeader("Experimental")) {
         ImGui::TextDisabled("Work in progress. Disabled by default.");
         changed |= checkbox("Transparent back faces first", &graphics.transparent_back_faces_first);
@@ -978,19 +1104,24 @@ void enhanced_settings_window(const Shown& shown) {
             "Repairs winding where topology or authored normals establish the face direction, "
             "then draws transparent mesh backs before fronts."
         );
+
         if (ImGui::TreeNode("Atmosphere and fog")) {
             const auto profile = shown.picker_level ? shown.picker_level->atmosphere : nullptr;
+
             ImGui::TextDisabled(
                 "%s",
                 profile ? "This level defines the defaults. Edits are session only."
                         : "Quality is saved; other controls are session only."
             );
             auto atmosphere = enhanced::atmosphere_settings(profile);
+
             int quality =
                 static_cast<int>(atmosphere.quality.value_or(graphics.volumetric_quality));
             bool edited = false;
+
             if (combo("Volumetrics", &quality, "Off\0Medium\0High\0")) {
                 const auto selected = static_cast<renderer::VolumetricQuality>(quality);
+
                 if (profile) {
                     atmosphere.quality = selected;
                     edited = true;
@@ -999,6 +1130,7 @@ void enhanced_settings_window(const Shown& shown) {
                     changed = true;
                 }
             }
+
             control_tip(
                 "Higher quality uses a denser volume grid. Fog thickness stays the same. "
                 "Shared haze and fog affect surfaces, water and particles; authored skies stay "
@@ -1026,11 +1158,14 @@ void enhanced_settings_window(const Shown& shown) {
             edited |= slider_float("Jitter size", &atmosphere.jitter_size, 0, 1);
             control_tip("0 centres sun-shadow samples. 1 spreads them across the full froxel.");
             edited |= slider_float("Scattering directionality", &atmosphere.anisotropy, -.8f, .8f);
+
             if (ImGui::TreeNode("Local fog volumes")) {
                 for (std::size_t i = 0; i < atmosphere.volumes.size(); ++i) {
                     ImGui::PushID(static_cast<int>(i));
+
                     if (ImGui::TreeNode("volume", "Volume %d", static_cast<int>(i + 1))) {
                         auto& volume = atmosphere.volumes[i];
+
                         edited |= input_float3("Centre", volume.centre_radius.data());
                         edited |= slider_float("Radius", &volume.centre_radius[3], .1f, 100);
                         edited |= colour_edit("Fog colour", volume.colour_density.data());
@@ -1038,25 +1173,34 @@ void enhanced_settings_window(const Shown& shown) {
                             slider_float("Density", &volume.colour_density[3], 0, .1f, "%.4f");
                         ImGui::TreePop();
                     }
+
                     ImGui::PopID();
                 }
+
                 ImGui::TreePop();
             }
+
             ImGui::EndDisabled();
+
             if (ImGui::Button("Reset atmosphere")) {
                 atmosphere = profile ? *profile : enhanced::AtmosphereSettings{};
+
                 if (!profile) {
                     graphics.volumetric_quality = settings::Settings{}.volumetric_quality;
                     changed = true;
                 }
+
                 edited = true;
             }
+
             if (edited) {
                 enhanced::set_atmosphere_settings(atmosphere, profile);
             }
+
             ImGui::TreePop();
         }
     }
+
     if (ImGui::CollapsingHeader("Misc")) {
         changed |= slider_float(
             "Lily momentum", &graphics.lily_momentum, 0, 1, "%.2f s", ImGuiSliderFlags_AlwaysClamp
@@ -1065,18 +1209,22 @@ void enhanced_settings_window(const Shown& shown) {
             "Higher values make lilies ease more slowly toward the waves. Zero follows waves "
             "immediately. Requires enhanced water."
         );
+
         if (ImGui::Button("Reset lily momentum")) {
             graphics.lily_momentum = settings::Settings{}.lily_momentum;
             changed = true;
         }
     }
+
     ImGui::PopItemWidth();
     ImGui::EndDisabled();
     ImGui::EndDisabled();
+
     if (changed) {
         settings::save();
         s.settings_changed = true;
     }
+
     ImGui::End();
 }
 

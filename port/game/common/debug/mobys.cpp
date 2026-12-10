@@ -25,6 +25,7 @@ void mobys_section() {
     const host::GameProfile& profile = host::game_profile(openrac_game.id);
     const std::uint32_t anim = profile.moby_anim_fields();
     const host::LiveMoby* h = hero();
+
     text("{} live mobys, {} drawn", s.state.mobys.size(), s.counts.mobys_drawn);
     ImGui::Checkbox("near the hero", &s.near_hero);
     ImGui::SameLine();
@@ -73,12 +74,14 @@ void mobys_section() {
 
         ImGui::TableHeadersRow();
         ImGuiListClipper clipper;
+
         clipper.Begin(static_cast<int>(rows.size()));
 
         while (clipper.Step()) {
             for (int i = clipper.DisplayStart; i < clipper.DisplayEnd; ++i) {
                 const host::LiveMoby& m = *rows[static_cast<std::size_t>(i)].moby;
                 const std::uint32_t a = m.address;
+
                 ImGui::TableNextRow();
                 ImGui::TableNextColumn();
 
@@ -94,6 +97,7 @@ void mobys_section() {
 
                 ImGui::TableNextColumn();
                 const std::string name = class_name(m.class_id);
+
                 text("{} {}", m.class_id, name);
                 ImGui::TableNextColumn();
                 text("{}", read<std::uint8_t>(a + 0x20));
@@ -108,6 +112,7 @@ void mobys_section() {
                 ImGui::TableNextColumn();
                 const std::uint32_t update = read<std::uint32_t>(a + profile.moby_update());
                 const char* fn = update != 0 ? openrac_guest_function_name(update) : nullptr;
+
                 ImGui::TextUnformatted(
                     update == 0     ? "-"
                     : fn != nullptr ? fn
@@ -134,6 +139,7 @@ void inspector_window() {
     const std::uint32_t glow_at = profile.moby_glow_word();
 
     const ImGuiViewport* viewport = ImGui::GetMainViewport();
+
     // Kept in the top right corner, whatever its size becomes.
     ImGui::SetNextWindowPos(
         ImVec2(viewport->WorkPos.x + viewport->WorkSize.x - 10.0f, viewport->WorkPos.y + 10.0f),
@@ -158,6 +164,7 @@ void inspector_window() {
         } else {
             const std::uint32_t a = m->address;
             const std::string name = class_name(m->class_id);
+
             text_coloured(
                 kYellow, "{:#010x}   class {} {}", a, m->class_id, name.empty() ? "(no name)" : name
             );
@@ -167,6 +174,7 @@ void inspector_window() {
                 )) {
                 // The sphere the game keeps at +0x00 is in 1/1024 units: the host divides it.
                 const auto& sphere = m->world_sphere;
+
                 row("+00 collision sphere",
                     sphere[3] > 0.0f ? std::format(
                                            "{:.2f} {:.2f} {:.2f} radius {:.2f}",
@@ -193,6 +201,7 @@ void inspector_window() {
                         read<std::uint16_t>(a + 0x32)
                     ));
                 const std::uint16_t mode = read<std::uint16_t>(a + 0x34);
+
                 row("+34 mode bits",
                     std::format(
                         "{:#06x}{}{}{}{}",
@@ -274,6 +283,7 @@ void inspector_window() {
 
                     for (std::uint32_t i = 0; i < 16; i += 4) {
                         const float f = read<float>(a + at + i);
+
                         out += std::isfinite(f) && std::fabs(f) < 1.0e6f
                                        && (std::fabs(f) > 1.0e-4f || f == 0.0f)
                                    ? std::format(" {:9.3f}", f)

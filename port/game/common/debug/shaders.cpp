@@ -20,6 +20,7 @@ namespace openrac::frontend::debug_overlay {
 
 std::string shader_root() {
     const std::optional<std::string_view> named = env::value(env::Var::ShaderDir);
+
     return named ? std::string(*named) : stats::shader_root();
 }
 
@@ -30,6 +31,7 @@ void shaders_section() {
     if (ImGui::Button("reload all from disk")) {
         std::string message;
         const int done = renderer::gl_stats::reload_all(root, message);
+
         s.message =
             std::format("{} programs reloaded{}", done, message.empty() ? "" : "\n" + message);
     }

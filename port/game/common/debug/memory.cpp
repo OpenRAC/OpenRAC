@@ -28,9 +28,11 @@ void scan_ram() {
     }
 
     const bool first = s.scanned_at == ~0ull;
+
     s.scanned_at = s.tick / 25;
     s.used_pages = 0;
     const std::size_t cells = s.ram.size() / kCellBytes;
+
     s.cells.resize(cells);
 
     for (std::size_t cell = 0; cell < cells; ++cell) {
@@ -43,6 +45,7 @@ void scan_ram() {
 
             for (std::uint32_t i = 0; i < 4096; i += 8) {
                 std::uint64_t word;
+
                 std::memcpy(&word, base + page * 4096 + i, 8);
                 any |= word;
                 sum = sum * 31 + word;
@@ -60,6 +63,7 @@ void scan_ram() {
 
 void memory_section() {
     const stats::ProcessMemory host = stats::process_memory();
+
     text(
         "host process: {} resident{}{}",
         megabytes(host.resident),
@@ -68,6 +72,7 @@ void memory_section() {
         host.peak != 0 ? std::format(", peak {}", megabytes(host.peak)) : std::string()
     );
     const renderer::gl_stats::Textures textures = renderer::gl_stats::textures();
+
     text("GL textures: {} in {} textures", megabytes(textures.bytes), textures.count);
     scan_ram();
     text(
@@ -90,11 +95,13 @@ void memory_section() {
 
     const std::size_t cells = s.cells.size();
     const std::size_t rows = (cells + 63) / 64;
+
     for (std::size_t cell = 0; cell < cells; ++cell) {
         const float x = origin.x + static_cast<float>(cell % 64) * cw;
         const float y = origin.y + static_cast<float>(cell / 64) * ch;
         const RamCell& c = s.cells[cell];
         const int level = c.used_pages == 0 ? 0 : 70 + c.used_pages * 185 / 32;
+
         const ImU32 colour = c.used_pages == 0 ? IM_COL32(40, 40, 48, 255)
                              : c.changed       ? IM_COL32(level, level * 6 / 10, 30, 255)
                                                : IM_COL32(40, level, 70, 255);
@@ -105,12 +112,14 @@ void memory_section() {
 
     if (cells != 0 && ImGui::IsItemHovered()) {
         const ImVec2 mouse = ImGui::GetMousePos();
+
         const std::size_t column =
             static_cast<std::size_t>(std::clamp((mouse.x - origin.x) / cw, 0.0f, 63.0f));
         const std::size_t line = static_cast<std::size_t>(
             std::clamp((mouse.y - origin.y) / ch, 0.0f, static_cast<float>(rows - 1))
         );
         const std::size_t cell = line * 64 + column;
+
         ImGui::SetTooltip(
             "%#010x - %#010x: %d of 32 pages in use%s\nclick: open in the memory viewer",
             static_cast<unsigned>(cell * kCellBytes),
@@ -149,6 +158,7 @@ void memory_viewer_window() {
     }
 
     const ImGuiViewport* viewport = ImGui::GetMainViewport();
+
     // Kept in the bottom right corner, whatever its size becomes.
     ImGui::SetNextWindowPos(
         ImVec2(
@@ -167,6 +177,7 @@ void memory_viewer_window() {
                 | ImGuiWindowFlags_NoSavedSettings
         )) {
         static char input[16] = "100000";
+
         ImGui::SetNextItemWidth(dp(90.0f));
 
         if (ImGui::InputText(
@@ -231,6 +242,7 @@ void memory_viewer_window() {
 
                 for (std::uint32_t i = 0; i < 16; i += 4) {
                     const float f = read<float>(at + i);
+
                     out += std::isfinite(f) && std::fabs(f) < 1.0e7f
                                    && (std::fabs(f) > 1.0e-4f || f == 0.0f)
                                ? std::format(" {:10.3f}", f)
@@ -245,6 +257,7 @@ void memory_viewer_window() {
 
                 for (std::uint32_t i = 0; i < 16; ++i) {
                     const char c = static_cast<char>(read<std::uint8_t>(at + i));
+
                     out += c >= 0x20 && c < 0x7F ? c : '.';
                 }
             }

@@ -48,12 +48,15 @@ const std::string& graphics_line() {
             reinterpret_cast<const char*>(openrac::gl::glGetString(openrac::gl::GL_RENDERER));
         const char* api = gl::is_vulkan() ? "Vulkan" : gl::is_es() ? "OpenGL ES" : "OpenGL";
         std::string gpu = name != nullptr ? name : "unknown GPU";
+
         // On Vulkan the renderer's GL names the GPU "<name> (Vulkan)": the API is said already.
         if (constexpr std::string_view vk = " (Vulkan)"; gpu.ends_with(vk)) {
             gpu.resize(gpu.size() - vk.size());
         }
+
         return std::format("{} · {}", api, gpu);
     }();
+
     return graphics;
 }
 
@@ -89,10 +92,13 @@ public:
 // too long for the drawer itself. `left` is the drawer's right edge, `right_inset` the notch's.
 void controller_panel(float left, float right_inset) {
     const bool out = s.drawer_controller && s.menu_open;
+
     s.drawer_controller_at = slide(s.drawer_controller_at, out);
+
     if (s.drawer_controller_at <= 0.0f) {
         return;
     }
+
     const float ease = ease_out(s.drawer_controller_at);
     const ImGuiViewport* viewport = ImGui::GetMainViewport();
     const float gap = dp(12.0f);
@@ -101,21 +107,27 @@ void controller_panel(float left, float right_inset) {
     const float width = viewport->Pos.x + viewport->Size.x - right_inset - gap - (left + gap);
     const ImVec2 a(x, viewport->Pos.y + gap);
     const ImVec2 size(width, viewport->Size.y - gap * 2.0f);
+
     ImGui::SetNextWindowPos(a);
     ImGui::SetNextWindowSize(size);
+
     if (s.drawer_controller_focus && out) {
         ImGui::SetNextWindowFocus();
     }
+
     const float header = dp(56.0f);
     const PanelStyle style(ImVec2(0.0f, 0.0f));
+
     ImGui::PushStyleVar(ImGuiStyleVar_Alpha, ease);
     const ImGuiWindowFlags flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove
                                    | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoSavedSettings
                                    | ImGuiWindowFlags_NoScrollbar
                                    | ImGuiWindowFlags_NoScrollWithMouse;
+
     if (ImGui::Begin("OpenRAC controller settings", nullptr, flags)) {
         ImDrawList* list = ImGui::GetWindowDrawList();
         const ImVec2 b(a.x + size.x, a.y + size.y);
+
         // The drawer's ground: its coal, lit along the top in the game's colour.
         panel_fill(
             list,
@@ -129,6 +141,7 @@ void controller_panel(float left, float right_inset) {
         );
         // Header: title and a close button (B also closes it).
         ImFont* head = menu_fonts.head;
+
         list->AddText(
             head,
             head->FontSize,
@@ -137,15 +150,20 @@ void controller_panel(float left, float right_inset) {
             "Controller settings"
         );
         const float close = dp(40.0f);
+
         ImGui::SetCursorScreenPos(ImVec2(b.x - close - dp(10.0f), a.y + (header - close) * 0.5f));
+
         if (ImGui::InvisibleButton("close", ImVec2(close, close))) {
             s.drawer_controller = false;
             s.menu_focus = true;  // the gamepad's focus goes back to the drawer
         }
+
         const ImVec2 c(b.x - close * 0.5f - dp(10.0f), a.y + header * 0.5f);
         const float held = tween(item_part("held"), ImGui::IsItemActive() ? 1.0f : 0.0f, kFast);
+
         list->AddCircleFilled(c, close * 0.5f, ui_colors::mix(ui().panel_hi, pressed_fill(), held));
         const float k = dp(6.0f);
+
         list->AddLine(ImVec2(c.x - k, c.y - k), ImVec2(c.x + k, c.y + k), ui().soft, dp(1.6f));
         list->AddLine(ImVec2(c.x + k, c.y - k), ImVec2(c.x - k, c.y + k), ui().soft, dp(1.6f));
         list->AddLine(
@@ -155,8 +173,10 @@ void controller_panel(float left, float right_inset) {
         // under the header. A little padding keeps the cards' outlines inside the child's clip,
         // and no scrollbar takes their right edge (a finger drags the rows).
         const float column = std::min(size.x - dp(28.0f), dp(720.0f));
+
         ImGui::SetCursorScreenPos(ImVec2(b.x - dp(14.0f) - column, a.y + header + dp(1.0f)));
         ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(dp(2.0f), dp(6.0f)));
+
         if (ImGui::BeginChild(
                 "rows",
                 ImVec2(column, size.y - header - dp(2.0f)),
@@ -164,15 +184,19 @@ void controller_panel(float left, float right_inset) {
                 ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoScrollbar
             )) {
             drag_scroll(s.drawer_controller_scroll);
+
             if (s.drawer_controller_focus && out) {
                 s.menu_focus_first = true;  // a gamepad starts at its first row
             }
+
             draw_tab(menu::Tab::Controls, menu::kTouch, controller_section);
             ImGui::Dummy(ImVec2(0.0f, dp(16.0f)));
         }
+
         ImGui::EndChild();
         ImGui::PopStyleVar();
     }
+
     s.drawer_controller_focus = false;
     ImGui::End();
     ImGui::PopStyleVar();
@@ -195,11 +219,14 @@ float pad_glyph(
     const float h = std::round(dp(22.0f));
     const float text = font->CalcTextSizeA(size, FLT_MAX, 0.0f, name.c_str()).x;
     const float w = name.size() > 1 ? std::round(std::max(h, text + dp(12.0f))) : h;
+
     if (list == nullptr) {
         return w;
     }
+
     const ImVec2 a(std::round(x), std::round(middle - h * 0.5f));
     const ImVec2 b(a.x + w, a.y + h);
+
     list->AddRectFilled(
         a,
         b,
@@ -211,6 +238,7 @@ float pad_glyph(
     list->AddText(
         font, size, at, ui_colors::fade(primary ? ui().bar_ink : ui().text, alpha), name.c_str()
     );
+
     return w;
 }
 
@@ -219,6 +247,7 @@ float pad_glyph(
 void pad_hints(const ImGuiViewport* viewport, const SDL_Rect& safe, float ease) {
     const float shown =
         ease * tween(ImGui::GetID("pad hints"), s.menu_motion.pad ? 1.0f : 0.0f, kFast);
+
     if (shown <= 0.0f) {
         return;
     }
@@ -230,6 +259,7 @@ void pad_hints(const ImGuiViewport* viewport, const SDL_Rect& safe, float ease) 
 
     const SDL_GamepadType type = pad_type();
     const std::string south = pad_name(type, SDL_GAMEPAD_BUTTON_SOUTH);
+
     const std::vector<Hint> list = {
         {{pad_name(type, SDL_GAMEPAD_BUTTON_LEFT_SHOULDER),
           pad_name(type, SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER)},
@@ -243,25 +273,32 @@ void pad_hints(const ImGuiViewport* viewport, const SDL_Rect& safe, float ease) 
     const float between = dp(16.0f);
     // Measured first (drawn nowhere), then drawn from the left so the last ends at the edge.
     float total = 0.0f;
+
     for (const Hint& hint : list) {
         for (const std::string& key : hint.keys) {
             total += pad_glyph(nullptr, 0.0f, 0.0f, key, false, 0.0f) + dp(4.0f);
         }
+
         total += gap - dp(4.0f) + body->CalcTextSizeA(body->FontSize, FLT_MAX, 0.0f, hint.does).x
                  + between;
     }
+
     total -= between;
     float right = viewport->Pos.x + viewport->Size.x;
+
     if (safe.w > 0) {
         right = std::min(right, viewport->Pos.x + static_cast<float>(safe.x + safe.w));
     }
+
     const float edge = dp(18.0f);
     float x = right - edge - total;
     const float middle = viewport->Pos.y + viewport->Size.y - edge - dp(11.0f);
+
     for (const Hint& hint : list) {
         for (const std::string& key : hint.keys) {
             x += pad_glyph(draw, x, middle, key, key == south, shown) + dp(4.0f);
         }
+
         x += gap - dp(4.0f);
         draw->AddText(
             body,
@@ -310,53 +347,68 @@ void drawer(const Shown& shown) {
     const ImGuiIO& io = ImGui::GetIO();
     // Out in the launcher's --medium, back in a little quicker, as its pages come and go.
     const bool was_out = s.menu_at > 0.0f;
+
     s.menu_at = slide(s.menu_at, s.menu_open);
+
     if (s.menu_at <= 0.0f) {
         // Once, as it shuts. The overlay also draws while the menu is shut (a notification is up),
         // and holding back every frame then ate the game's presses.
         if (was_out) {
             menu_closed();
         }
+
         return;
     }
+
     s.menu_row_height = 48.0f;
     const float ease = ease_out(s.menu_at);
     const ImGuiViewport* viewport = ImGui::GetMainViewport();
     // The left of the screen a camera's notch keeps.
     float inset = 0.0f;
     SDL_Rect safe{};
+
     if (shown.window != nullptr && SDL_GetWindowSafeArea(shown.window, &safe)) {
         inset = static_cast<float>(safe.x);
     }
+
     // 360 dp, or wider when the sections' labels need it to sit with room around them (a large menu
     // size); at most 60 % of the screen, so the game stays in sight, but on a narrow screen up to
     // 340 dp or 88 % of it, so the rows and sections are not squeezed.
     float labels = 0.0f;
+
     for (const char* label : kMainJumpLabels) {
         labels += menu_fonts.bar->CalcTextSizeA(menu_fonts.bar->FontSize, FLT_MAX, 0.0f, label).x;
     }
+
     const float wanted = std::max(dp(360.0f), labels + kMainJumps * dp(kJumpPadWanted) + dp(36.0f));
+
     const std::vector<std::string_view> developer_sections =
         shown_sections(menu::Tab::Developer, menu::kTouch);
     s_jumps.assign(std::begin(kMainJumpLabels), std::end(kMainJumpLabels));
     s_jumps.insert(s_jumps.end(), developer_sections.begin(), developer_sections.end());
     const int jump_count = static_cast<int>(s_jumps.size());
+
     s_jump_marks.resize(s_jumps.size(), 0.0f);
+
     if (s_jump_section >= jump_count) {
         s_jump_section = -1;
     }
+
     const float screen = viewport->Size.x - inset;
     const float most = std::max(screen * 0.6f, std::min(screen * 0.88f, dp(340.0f)));
     const float width = std::min(wanted, most) + inset;
     const float x = viewport->Pos.x - width * (1.0f - ease);
+
     // The game blurred and dimmed under it, as under the desktop's menu.
     game_backdrop(viewport, shown, ease);
+
     // A tap right of the drawer or B closes it. With the controller panel open, B closes the panel
     // first and taps go to the panel.
     if (s.menu_open && ImGui::IsMouseReleased(0) && !s.menu_scroll.dragged
         && io.MouseClickedPos[0].x > x + width && !s.drawer_controller) {
         set_menu(false);
     }
+
     if (s.menu_open && ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false)) {
         if (s.drawer_controller) {
             s.drawer_controller = false;
@@ -365,12 +417,15 @@ void drawer(const Shown& shown) {
             set_menu(false);
         }
     }
+
     ImGui::SetNextWindowPos(ImVec2(x, viewport->Pos.y));
     ImGui::SetNextWindowSize(ImVec2(width, viewport->Size.y));
+
     if (s.menu_focus) {
         ImGui::SetNextWindowFocus();
         s.menu_focus = false;
     }
+
     // The launcher's panel: its ink, a thin border, 16-pixel corners on the open side; a header
     // above the rows, which scroll under it.
     // The logo's row, then the sections' row: a tap jumps to one.
@@ -379,22 +434,29 @@ void drawer(const Shown& shown) {
     const float header = head + jumps_h;
     // ImGui pads both sides alike, so the notch's inset is an indent on the left only.
     std::optional<PanelStyle> style(std::in_place, ImVec2(dp(14.0f), header + dp(4.0f)));
+
     const ImGuiWindowFlags flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove
                                    | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoSavedSettings;
+
     if (ImGui::Begin("OpenRAC options", nullptr, flags)) {
         // Where the rows end (left of the scrollbar): the header's bar and pills end there too.
         const float right = ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x;
+
         if (inset > 0.0f) {
             ImGui::Indent(inset);
         }
+
         // A finger that lands on the header taps or drags the header, never the rows under it.
         const ImVec2 pressed = io.MouseClickedPos[0];
+
         const bool header_press = pressed.x >= x && pressed.x <= x + width
                                   && pressed.y >= viewport->Pos.y
                                   && pressed.y <= viewport->Pos.y + header;
+
         if (ImGui::IsMouseClicked(0) || !ImGui::IsMouseDown(0) || !header_press) {
             drag_scroll(s.menu_scroll);
         }
+
         if (s_jump_section >= 0 && s_jump_marks[s_jump_section] <= 0.0f) {
             // A section not laid out yet (the drawer's first frame): its heading is known from
             // the next.
@@ -405,26 +467,32 @@ void drawer(const Shown& shown) {
             // A jump glides there in a few frames, to where the section's heading is now (the
             // last frame's layout), and stays on it a moment after; a finger on the rows stops it.
             const int i = s_jump_section;
+
             s_jump_to = i == 0
                             ? 0.0f
                             : std::min(s_jump_marks[i] - header - dp(4.0f), ImGui::GetScrollMaxY());
             const float now = ImGui::GetScrollY();
             const float next = now + (s_jump_to - now) * std::min(1.0f, io.DeltaTime * 14.0f);
             const bool there = std::abs(s_jump_to - next) < 1.0f;
+
             ImGui::SetScrollY(there ? s_jump_to : next);
+
             if (there) {
                 s_jump_hold -= io.DeltaTime;
             }
+
             // Landed and held: the section stays lit from where the rows now rest.
             if (there && s_jump_hold <= 0.0f) {
                 s_jump_landed = i;
                 s_jump_landed_at = s_jump_to;
             }
+
             if ((there && s_jump_hold <= 0.0f) || ImGui::IsMouseDown(0)) {
                 s_jump_section = -1;
                 s_jump_to = -1.0f;
             }
         }
+
         {
             ImDrawList* back = ImGui::GetWindowDrawList();
             const ImVec2 top(x, viewport->Pos.y);
@@ -445,9 +513,11 @@ void drawer(const Shown& shown) {
             faint_stripes(front, top, stripes_end(top, width, header), ui().amber, 0.05f);
             // A hairline under it once rows have scrolled beneath, fading in as they do.
             const float under = std::min(ImGui::GetScrollY() / dp(24.0f), 1.0f);
+
             if (under > 0.0f) {
                 front->AddLine(ImVec2(top.x, bottom.y), bottom, ui_colors::fade(ui().line, under));
             }
+
             draw_logo(
                 front, ImVec2(top.x + inset + dp(18.0f), top.y + head * 0.5f), ui().amber, ui().text
             );
@@ -455,16 +525,20 @@ void drawer(const Shown& shown) {
             // stays one tap away however far down the rows are.
             const float resume =
                 std::clamp((ImGui::GetScrollY() - dp(30.0f)) / dp(24.0f), 0.0f, 1.0f);
+
             if (resume < 1.0f) {
                 const char* state = s.keep_paused ? "Paused" : "Paused while open";
+
                 // Where the logo ends: a long badge that would reach it says only "Paused".
                 const float logo_end =
                     top.x + inset + dp(18.0f)
                     + (s.logo_rect >= 0 ? io.Fonts->GetCustomRectByIndex(s.logo_rect)->Width
                                         : dp(120.0f));
+
                 if (right - ImGui::CalcTextSize(state).x - dp(20.0f) < logo_end + dp(12.0f)) {
                     state = "Paused";
                 }
+
                 const ImVec2 state_size = ImGui::CalcTextSize(state);
                 // As tall as the sections' bar under it, its right edge on the bar's.
                 const ImVec2 pill_b(right, top.y + head * 0.5f + dp(15.0f));
@@ -472,6 +546,7 @@ void drawer(const Shown& shown) {
                 // A badge on the launcher's control fill (as the sections under it), soft text.
                 // Gone before Resume shows, so the two never read over each other.
                 const float shown_badge = std::clamp(1.0f - resume * 2.0f, 0.0f, 1.0f);
+
                 front->AddRectFilled(
                     pill_a, pill_b, ui_colors::fade(ui().control_card, shown_badge), dp(6.0f)
                 );
@@ -484,6 +559,7 @@ void drawer(const Shown& shown) {
                     state
                 );
             }
+
             if (resume > 0.0f) {
                 ImFont* font = menu_fonts.bar;
                 const char* label = "Resume";
@@ -492,6 +568,7 @@ void drawer(const Shown& shown) {
                 const ImVec2 pill_b(right, top.y + head * 0.5f + dp(15.0f));
                 const ImVec2 pill_a(pill_b.x - size.x - dp(32.0f), pill_b.y - dp(30.0f));
                 const float shown_resume = std::clamp(resume * 2.0f - 1.0f, 0.0f, 1.0f);
+
                 front->AddRectFilled(
                     pill_a, pill_b, ui_colors::fade(ui().amber, shown_resume), dp(6.0f)
                 );
@@ -505,6 +582,7 @@ void drawer(const Shown& shown) {
                 // A tap on it (not the end of a drag) resumes; the pill is 30 dp tall, its tap
                 // area the header's full height.
                 const ImVec2 at = io.MouseClickedPos[0];
+
                 if (resume >= 1.0f && s.menu_open && ImGui::IsMouseReleased(0)
                     && !s.menu_scroll.dragged && at.x >= pill_a.x - dp(6.0f) && at.x <= bottom.x
                     && at.y >= top.y && at.y <= top.y + head) {
@@ -512,15 +590,18 @@ void drawer(const Shown& shown) {
                     set_menu(false);
                 }
             }
+
             // The sections, as a segmented control: the one in view in the accent; a tap scrolls
             // to its heading. Where each starts is from the last frame's layout (marks).
             const float scroll = ImGui::GetScrollY();
             int in_view = 0;
+
             for (int i = 0; i < jump_count; ++i) {
                 if (s_jump_marks[i] > 0.0f && scroll >= s_jump_marks[i] - header - dp(8.0f)) {
                     in_view = i;
                 }
             }
+
             // The rows still where a jump left them: its section stays lit.
             if (s_jump_landed >= 0 && s_jump_landed < jump_count
                 && std::abs(scroll - s_jump_landed_at) < 1.0f) {
@@ -528,10 +609,12 @@ void drawer(const Shown& shown) {
             } else {
                 s_jump_landed = -1;  // the rows moved on: the section under the top is lit
             }
+
             // A section tapped is lit at once, while the list still glides to it.
             if (s_jump_section >= 0) {
                 in_view = s_jump_section;
             }
+
             ImFont* font = menu_fonts.bar;
             const float left = top.x + inset + dp(14.0f);
             const float room = right - left;
@@ -542,8 +625,10 @@ void drawer(const Shown& shown) {
             // sideways, its edges fading where more cells lie past them.
             std::vector<float> sizes(s_jumps.size());
             float natural = 0.0f;
+
             for (int i = 0; i < jump_count; ++i) {
                 const std::string_view label = s_jumps[i];
+
                 sizes[i] =
                     font->CalcTextSizeA(
                             font->FontSize, FLT_MAX, 0.0f, label.data(), label.data() + label.size()
@@ -551,73 +636,94 @@ void drawer(const Shown& shown) {
                         .x;
                 natural += sizes[i] + dp(kJumpPad);
             }
+
             TabStrip strip;
+
             if (natural <= room) {
                 strip = lay_out_tabs(sizes, room, 0.0f, dp(kJumpPad), FLT_MAX, true);
             } else {
                 strip.x.resize(sizes.size());
                 strip.w.resize(sizes.size());
                 float at = 0.0f;
+
                 for (int i = 0; i < jump_count; ++i) {
                     strip.x[i] = at;
                     strip.w[i] = sizes[i] + dp(kJumpPad) * 2.0f;
                     at += strip.w[i];
                 }
+
                 strip.total = at;
             }
+
             const float most_scroll = std::max(0.0f, strip.total - room);
             const ImVec2 at = io.MouseClickedPos[0];
             const bool strip_press =
                 at.x >= left && at.x <= right && at.y >= top.y + head && at.y <= top.y + header;
+
             if (ImGui::IsMouseClicked(0)) {
                 s_strip_drag = false;
             }
+
             if (s.menu_open && most_scroll > 0.0f && strip_press && ImGui::IsMouseDown(0)) {
                 if (!s_strip_drag && std::abs(ImGui::GetMouseDragDelta(0).x) > dp(8.0f)) {
                     s_strip_drag = true;
                 }
+
                 if (s_strip_drag) {
                     s_strip_scroll -= io.MouseDelta.x;
                     s_strip_want = -1.0f;
                 }
             }
+
             // The section in view changed (a tap, LB or RB, the rows scrolled): the row glides
             // until its cell sits in the middle, so the lit one is never past an edge.
             const float fade = std::min(dp(36.0f), room * 0.2f);
+
             if (in_view != s_strip_shown) {
                 s_strip_shown = in_view;
                 s_strip_want = centred_scroll(strip, static_cast<std::size_t>(in_view), room);
             }
+
             if (s_strip_want >= 0.0f && !s_strip_drag) {
                 const float want = std::clamp(s_strip_want, 0.0f, most_scroll);
+
                 s_strip_scroll += (want - s_strip_scroll) * std::min(1.0f, io.DeltaTime * 14.0f);
+
                 if (std::abs(want - s_strip_scroll) < 0.5f) {
                     s_strip_scroll = want;
                     s_strip_want = -1.0f;
                 }
             }
+
             s_strip_scroll = std::clamp(s_strip_scroll, 0.0f, most_scroll);
             front->AddRectFilled(ImVec2(left, y0), ImVec2(right, y1), ui().control_card, dp(6.0f));
             front->PushClipRect(ImVec2(left, y0), ImVec2(right, y1), true);
             const int first_vertex = front->VtxBuffer.Size;
+
             for (int i = 0; i < jump_count; ++i) {
                 const std::string_view label = s_jumps[i];
                 const float cell_left = strip.x[i] - s_strip_scroll;
                 const float cell_right = cell_left + strip.w[i];
                 const ImVec2 ca(left + cell_left, y0);
                 const ImVec2 cb(left + cell_right, y1);
+
                 ImGui::PushID(i);
                 const float on = tween(ImGui::GetID("jump"), i == in_view ? 1.0f : 0.0f, kFast);
+
                 ImGui::PopID();
+
                 if (cb.x < left || ca.x > right) {
                     continue;
                 }
+
                 if (on > 0.0f) {
                     // The whole cell, as tall as Resume above it.
                     front->AddRectFilled(ca, cb, ui_colors::fade(ui().amber, on), dp(6.0f));
                 }
+
                 const std::string text_label(label);
                 const float text = font->FontSize * strip.text_scale;
+
                 front->AddText(
                     font,
                     text,
@@ -630,6 +736,7 @@ void drawer(const Shown& shown) {
                     ui_colors::mix(ui().soft, ui().bar_ink, on),
                     text_label.c_str()
                 );
+
                 // The tap area: the cell (within the row), the header's full height under Resume.
                 if (s.menu_open && ImGui::IsMouseReleased(0) && !s.menu_scroll.dragged
                     && !s_strip_drag && at.x >= std::max(ca.x, left) && at.x < std::min(cb.x, right)
@@ -640,18 +747,22 @@ void drawer(const Shown& shown) {
                     s.menu_scroll.velocity = 0.0f;
                 }
             }
+
             // The row's ends fade out where more sections lie past them, so it reads as one that
             // scrolls.
             if (most_scroll > 0.0f) {
                 for (int v = first_vertex; v < front->VtxBuffer.Size; ++v) {
                     ImDrawVert& vertex = front->VtxBuffer[v];
                     float k = 1.0f;
+
                     if (s_strip_scroll > 0.5f) {
                         k = std::min(k, (vertex.pos.x - left) / fade);
                     }
+
                     if (s_strip_scroll < most_scroll - 0.5f) {
                         k = std::min(k, (right - vertex.pos.x) / fade);
                     }
+
                     k = std::clamp(k, 0.0f, 1.0f);
                     const auto alpha = static_cast<ImU32>(
                         static_cast<float>((vertex.col >> IM_COL32_A_SHIFT) & 0xFF) * k + 0.5f
@@ -659,17 +770,22 @@ void drawer(const Shown& shown) {
                     vertex.col = (vertex.col & ~IM_COL32_A_MASK) | (alpha << IM_COL32_A_SHIFT);
                 }
             }
+
             front->PopClipRect();
+
             // A drag ends with the finger lifted (after its release was seen above, so the lift
             // is not a tap): the row may glide again when LB, RB or the rows pick a section.
             if (!ImGui::IsMouseDown(0)) {
                 s_strip_drag = false;
             }
+
             // LB and RB step through the sections as a tap would, held for one after another,
             // and the pad's focus goes along.
             const int step = tab_step();
+
             if (s.menu_open && !s.drawer_controller && step != 0) {
                 const int to = std::clamp(in_view + step, 0, jump_count - 1);
+
                 if (to != in_view && s_jump_marks[to] > 0.0f) {
                     menu_sound(MenuSound::Page);
                     s_jump_section = to;
@@ -678,6 +794,7 @@ void drawer(const Shown& shown) {
                     s.menu_scroll.velocity = 0.0f;
                 }
             }
+
             pad_hints(viewport, safe, ease);
         }
 
@@ -688,9 +805,11 @@ void drawer(const Shown& shown) {
             ImVec2(x + width, viewport->Pos.y + viewport->Size.y),
             true
         );
+
         if (menu_button("Resume")) {
             set_menu(false);
         }
+
         ImGui::SetItemDefaultFocus();  // where a gamepad starts
 
         // The menu's tabs one after another, a heading and a card for each of their sections,
@@ -699,6 +818,7 @@ void drawer(const Shown& shown) {
         // Where each section starts, for the jumps above (content's own y, as the scroll counts).
         const auto mark = [](int i) {
             s_jump_marks[i] = ImGui::GetCursorPosY();
+
             if (s_jump_focus == i) {
                 ImGui::SetKeyboardFocusHere();
                 s_jump_focus = -1;
@@ -715,6 +835,7 @@ void drawer(const Shown& shown) {
         menu_heading("Controls");
         card_begin();
         const bool controller = s.drawer_controller;
+
         if (menu_row(
                 "Controller settings", ui().text, [controller](ImDrawList* list, ImVec2 right) {
                     const float k = tween(item_part("open"), controller ? 1.0f : 0.0f, kMedium);
@@ -731,15 +852,18 @@ void drawer(const Shown& shown) {
             s.drawer_controller_focus = s.drawer_controller;
             s.menu_focus = !s.drawer_controller;
         }
+
         card_end();
         draw_tab(Tab::Controls, menu::kTouch, [](std::string_view section) {
             return !controller_section(section);
         });
+
         for (int i = 0; i < mod_menu_count(); ++i) {
             ImGui::PushID(i);
             draw_mod_menu(i);
             ImGui::PopID();
         }
+
         // The player's files, each folder opened in the Files app.
         mark(4);
         draw_tab(Tab::Files, menu::kTouch);
@@ -767,19 +891,24 @@ void drawer(const Shown& shown) {
         ImGui::PopStyleColor();
         ImGui::Dummy(ImVec2(0.0f, dp(12.0f)));
         ImGui::PopClipRect();
+
         if (inset > 0.0f) {
             ImGui::Unindent(inset);
         }
     }
+
     ImGui::End();
     style.reset();
     float right_inset = 0.0f;
+
     if (shown.window != nullptr && SDL_GetWindowSafeArea(shown.window, &safe)) {
         int w = 0;
         int h = 0;
+
         SDL_GetWindowSize(shown.window, &w, &h);
         right_inset = static_cast<float>(w - safe.x - safe.w);
     }
+
     controller_panel(x + width, right_inset);
 }
 
@@ -790,16 +919,19 @@ bool bar_button(const char* label, float width, bool primary = false) {
     const float height = dp(44.0f);
     const ImVec2 a = ImGui::GetCursorScreenPos();
     const ImVec2 b(a.x + width, a.y + height);
+
     const bool pressed =
         ImGui::InvisibleButton(label, ImVec2(width, height), ImGuiButtonFlags_EnableNav);
     ImDrawList* list = ImGui::GetWindowDrawList();
     const float round = dp(6.0f);
     const float held = tween(item_part("held"), ImGui::IsItemActive() ? 1.0f : 0.0f, kFast);
+
     if (primary) {
         primary_fill(list, a, b, round, held);
     } else {
         list->AddRectFilled(a, b, ui_colors::mix(control_fill(), pressed_fill(), held), round);
     }
+
     focus_ring(
         list,
         ImVec2(a.x - dp(3.0f), a.y - dp(3.0f)),
@@ -807,6 +939,7 @@ bool bar_button(const char* label, float width, bool primary = false) {
         round + dp(3.0f)
     );
     const char* end = ImGui::FindRenderedTextEnd(label);
+
     list->AddText(
         centred_text(
             ImGui::GetFont(),
@@ -818,6 +951,7 @@ bool bar_button(const char* label, float width, bool primary = false) {
         label,
         end
     );
+
     return pressed;
 }
 
@@ -831,6 +965,7 @@ void touch_edit_bar() {
     const float button = dp(52.0f);
     const float wide = dp(96.0f);
     const float width = button * 2.0f + wide * 3.0f + gap * 4.0f + dp(28.0f);
+
     ImGui::SetNextWindowPos(
         ImVec2(
             viewport->Pos.x + viewport->Size.x * 0.5f, viewport->Pos.y + viewport->Size.y * 0.42f
@@ -851,8 +986,10 @@ void touch_edit_bar() {
     // The lines the dragged group snapped to, in the accent, under the bar.
     ImDrawList* guides = ImGui::GetBackgroundDrawList();
     const ImU32 guide = ui_colors::fade(ui().amber, 0.7f);
+
     if (s.touch_guides.x >= 0.0f) {
         const float x = viewport->Pos.x + viewport->Size.x * s.touch_guides.x;
+
         guides->AddLine(
             ImVec2(x, viewport->Pos.y),
             ImVec2(x, viewport->Pos.y + viewport->Size.y),
@@ -860,8 +997,10 @@ void touch_edit_bar() {
             dp(1.5f)
         );
     }
+
     if (s.touch_guides.y >= 0.0f) {
         const float y = viewport->Pos.y + viewport->Size.y * s.touch_guides.y;
+
         guides->AddLine(
             ImVec2(viewport->Pos.x, y),
             ImVec2(viewport->Pos.x + viewport->Size.x, y),
@@ -869,35 +1008,47 @@ void touch_edit_bar() {
             dp(1.5f)
         );
     }
+
     if (ImGui::Begin("Move the controls", nullptr, flags)) {
         auto& set = settings::get();
+
         ImGui::PushStyleColor(ImGuiCol_Text, ImGui::ColorConvertU32ToFloat4(ui().soft));
         ImGui::TextUnformatted("Drag a control to move it. The game is paused.");
         ImGui::PopStyleColor();
         bool resized = false;
+
         if (bar_button("-##smaller", button)) {
             set.touch_scale = settings::step_listed(settings::kTouchScales, set.touch_scale, -1);
             resized = true;
         }
+
         ImGui::SameLine();
         const std::string size = std::format("{}%##size", set.touch_scale);
+
         bar_button(size.c_str(), wide);
         ImGui::SameLine();
+
         if (bar_button("+##larger", button)) {
             set.touch_scale = settings::step_listed(settings::kTouchScales, set.touch_scale, 1);
             resized = true;
         }
+
         ImGui::SameLine();
+
         if (bar_button("Reset", wide)) {
             s.touch_reset = true;
         }
+
         ImGui::SameLine();
+
         if (bar_button("Done", wide, true)) {
             edit_touch(false);
         }
+
         if (resized) {
             settings::save();
         }
+
         // The control a finger last took hold of: its own size, apart from the rest.
         if (s.touch_selected < 0.0f) {
             ImGui::PushStyleColor(ImGuiCol_Text, ImGui::ColorConvertU32ToFloat4(ui().dim));
@@ -907,6 +1058,7 @@ void touch_edit_bar() {
             if (bar_button("-##button_smaller", button)) {
                 --s.touch_size_steps;
             }
+
             ImGui::SameLine();
             const std::string own = std::format(
                 "This button {}%##button_size",
@@ -914,14 +1066,17 @@ void touch_edit_bar() {
             );
             bar_button(own.c_str(), wide * 2.0f + gap);
             ImGui::SameLine();
+
             if (bar_button("+##button_larger", button)) {
                 ++s.touch_size_steps;
             }
         }
+
         s.bar_min = ImGui::GetWindowPos();
         s.bar_max =
             ImVec2(s.bar_min.x + ImGui::GetWindowSize().x, s.bar_min.y + ImGui::GetWindowSize().y);
     }
+
     ImGui::End();
     ImGui::PopStyleColor(2);
     ImGui::PopStyleVar(4);

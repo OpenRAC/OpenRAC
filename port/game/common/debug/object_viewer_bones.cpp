@@ -17,6 +17,7 @@ std::optional<ImVec2> object_viewer_project(const renderer::Camera& camera, rend
     }
 
     const auto h = renderer::transform_point(clip, p);
+
     return ImVec2{
         view.image_low.x + (h[0] / w * .5f + .5f) * view.image_size.x,
         view.image_low.y + (.5f - h[1] / w * .5f) * view.image_size.y
@@ -53,6 +54,7 @@ void object_viewer_bones(const renderer::Camera& camera) {
 
         if (parent >= 0) {
             const auto bone = scene::preview_attachment(mesh, parent);
+
             const auto at =
                 bone ? object_viewer_project(camera, renderer::transform_point(*bone, {0, 0, 0}))
                      : std::nullopt;
@@ -64,6 +66,7 @@ void object_viewer_bones(const renderer::Camera& camera) {
 
         const auto mouse = ImGui::GetIO().MousePos;
         const float dx = mouse.x - point->x, dy = mouse.y - point->y;
+
         if (std::sqrt(dx * dx + dy * dy) < 6) {
             ImGui::SetTooltip("%s", mesh.bones[j].name.c_str());
         }

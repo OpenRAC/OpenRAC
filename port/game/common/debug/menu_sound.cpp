@@ -35,12 +35,14 @@ void menu_sound(MenuSound sound) {
     if (g_played) {
         return;
     }
+
     audio::ui_sounds::play(sound);
     g_played = true;
 }
 
 void menu_sounds_frame() {
     const Seen now{s.menu_open, s.menu_tab, s.drawer_controller, s.quit_asked};
+
     if (now.open != g_seen.open) {
         menu_sound(now.open ? MenuSound::Open : MenuSound::Close);
     } else if (now.open && now.controller != g_seen.controller) {
@@ -53,6 +55,7 @@ void menu_sounds_frame() {
         // The focus moved to another row: the arrows, the d-pad, a held one repeating.
         menu_sound(MenuSound::Cursor);
     }
+
     g_seen = now;
     g_played = false;
 }

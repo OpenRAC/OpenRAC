@@ -33,6 +33,7 @@ void camera_controls() {
             float(ImGui::IsKeyDown(ImGuiKey_S)) - float(ImGui::IsKeyDown(ImGuiKey_W))
         };
         const float factor = p.orbit.fly_speed * io.DeltaTime * (io.KeyShift ? 4.f : 1.f);
+
         move = renderer::normalize(move);
 
         for (float& c : move) {
@@ -44,6 +45,7 @@ void camera_controls() {
             std::clamp(p.orbit.fly_speed * std::exp(io.MouseWheel * .2f), .05f, 100.f);
     } else if (middle) {
         const float scale = p.orbit.distance / std::max(p.image_size.y, 64.f);
+
         p.orbit.travel({-io.MouseDelta.x * scale, io.MouseDelta.y * scale, 0});
     }
 
@@ -76,6 +78,7 @@ void camera_controls() {
 void object_viewer_picture(const Shown& shown) {
     auto& p = s.object_viewer;
     const auto& io = ImGui::GetIO();
+
     p.image_size.x = std::max(64.f, ImGui::GetContentRegionAvail().x);
     p.image_size.y = std::max(140.f, std::min(600.f, ImGui::GetContentRegionAvail().y - dp(55)));
     p.image_low = ImGui::GetCursorScreenPos();
@@ -106,6 +109,7 @@ void object_viewer_picture(const Shown& shown) {
     p.draw_error = result ? std::string{} : result.error().message;
     const ImVec2 high{p.image_low.x + p.image_size.x, p.image_low.y + p.image_size.y};
     auto* draw = ImGui::GetWindowDrawList();
+
     draw->AddImage(ImTextureID(p.renderer.texture()), p.image_low, high, {0, 1}, {1, 0});
     draw->PushClipRect(p.image_low, high, true);
     object_viewer_bones(p.orbit.camera(aspect));

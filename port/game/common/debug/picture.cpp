@@ -34,14 +34,19 @@ struct Projector {
         const float cx = m[0] * wx + m[4] * wy + m[8] * wz + m[12];
         const float cy = m[1] * wx + m[5] * wy + m[9] * wz + m[13];
         const float cw = m[3] * wx + m[7] * wy + m[11] * wz + m[15];
+
         if (cw <= 0.001f) {
             return false;
         }
+
         const float nx = cx / cw, ny = cy / cw;
+
         if (nx < -1.0f || nx > 1.0f || ny < -1.0f || ny > 1.0f) {
             return false;
         }
+
         out = ImVec2(x + (nx * 0.5f + 0.5f) * width, y + (1.0f - (ny * 0.5f + 0.5f)) * height);
+
         return true;
     }
 };
@@ -52,9 +57,11 @@ void picture_marks(const Shown& shown) {
     if (shown.camera == nullptr || shown.box_width <= 0 || (!s.labels && s.selected == 0)) {
         return;
     }
+
     const ImGuiIO& io = ImGui::GetIO();
     const float scale = io.DisplayFramebufferScale.x > 0.0f ? io.DisplayFramebufferScale.x : 1.0f;
     Projector p;
+
     p.clip_from_world = renderer::multiply(shown.camera->projection, shown.camera->view);
     p.x = static_cast<float>(shown.box_x) / scale;
     p.width = static_cast<float>(shown.box_width) / scale;
@@ -63,17 +70,23 @@ void picture_marks(const Shown& shown) {
     p.y = static_cast<float>(shown.window_height - shown.box_y - shown.box_height) / scale;
     ImDrawList* draw = ImGui::GetBackgroundDrawList();
     const host::LiveMoby* h = hero();
+
     for (const host::LiveMoby& m : s.state.mobys) {
         ImVec2 at;
+
         if (!p.project(m.matrix[12], m.matrix[13], m.matrix[14], at)) {
             continue;
         }
+
         const bool selected = m.address == s.selected;
+
         if (selected) {
             draw->AddCircle(at, 14.0f, IM_COL32(255, 230, 80, 255), 24, 2.0f);
         }
+
         if (selected || (s.labels && (h == nullptr || distance(m, *h) <= s.radius))) {
             const std::string name = class_name(m.class_id);
+
             const std::string label = name.empty() ? std::format("{}", m.class_id)
                                                    : std::format("{} {}", m.class_id, name);
             draw->AddCircleFilled(at, 2.5f, IM_COL32(255, 255, 255, 220));
@@ -93,6 +106,7 @@ void picture_marks(const Shown& shown) {
 void status_notifications() {
     // With the drawer, without the keys: its rows change them.
     const bool keys = !drawer_possible();
+
     // Photo mode holds the game on purpose and has its own bar: no card about it.
     if (s.photo.on) {
         dismiss("status.speed");
@@ -125,23 +139,27 @@ void status_notifications() {
     } else {
         dismiss("status.speed");
     }
+
     if (const std::string capture = capture_badge(); !capture.empty()) {
         notify({.id = "status.capture", .title = capture, .tone = Tone::Live, .seconds = 0.0});
     } else {
         dismiss("status.capture");
     }
+
     // A mod's line (openrac_api.play_notice): a party waiting for its players.
     if (const std::string line = mods::play_notice(); !line.empty()) {
         notify({.id = "status.mod", .title = line, .tone = Tone::Info, .seconds = 0.0});
     } else {
         dismiss("status.mod");
     }
+
     // The mods' cards (openrac_api.play_card) that changed.
     for (mods::ModCard& c : mods::take_mod_cards()) {
         if (c.title.empty()) {
             dismiss(c.id);
             continue;
         }
+
         static constexpr Tone kTones[] =
             {Tone::Info, Tone::Done, Tone::Warning, Tone::Error, Tone::Bolt};
         notify({

@@ -85,6 +85,7 @@ Averages averages() {
 
 void frame_section(const Shown& shown, const Averages& a) {
     const double tick_ms = shown.tick_period * 1000.0;
+
     text(
         "{:.1f} ticks/s (the game's {:.0f})   {:.1f} frames/s shown",
         a.tps,
@@ -108,6 +109,7 @@ void frame_section(const Shown& shown, const Averages& a) {
 
     for (std::size_t i = 0; i < n; ++i) {
         const stats::Frame* f = stats::history(n - 1 - i);
+
         frame_ms[i] = f != nullptr ? static_cast<float>(f->interval_ms) : 0.0f;
     }
 
@@ -120,6 +122,7 @@ void frame_section(const Shown& shown, const Averages& a) {
     }
 
     const float top = static_cast<float>(std::max(2.0 * tick_ms, 10.0));
+
     ImGui::PlotLines(
         "##frame",
         frame_ms.data(),
@@ -170,6 +173,7 @@ void frame_section(const Shown& shown, const Averages& a) {
     }
 
     const stats::Frame* last = stats::history(0);
+
     text(
         "frames per tick {:.2f}   last: {} alpha {:.3f}",
         a.ticks > 0 ? static_cast<double>(a.frames) / a.ticks : 0.0,

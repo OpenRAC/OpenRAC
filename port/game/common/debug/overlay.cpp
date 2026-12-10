@@ -45,6 +45,7 @@ const std::unordered_map<int, std::string>& class_names() {
 
         while (at != nullptr && *at != '\0') {
             const char* end = std::strchr(at, '\n');
+
             const std::string line(
                 at, end != nullptr ? static_cast<std::size_t>(end - at) : std::strlen(at)
             );
@@ -59,11 +60,13 @@ const std::unordered_map<int, std::string>& class_names() {
 
         return map;
     }();
+
     return names;
 }
 
 std::string class_name(int id) {
     const auto found = class_names().find(id);
+
     return found != class_names().end() ? found->second : std::string();
 }
 
@@ -73,6 +76,7 @@ std::string function_name(std::uint32_t address) {
     }
 
     const char* name = openrac_guest_function_name(address);
+
     return name != nullptr ? std::format("{:#x} {}", address, name)
                            : std::format("{:#x} (no C)", address);
 }

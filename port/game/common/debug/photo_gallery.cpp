@@ -74,24 +74,30 @@ std::vector<std::uint8_t> shrink(
     std::span<const std::uint8_t> rgba, int width, int height, int& out_width, int& out_height
 ) {
     const int step = std::max(1, (std::max(width, height) + kLargestPrint - 1) / kLargestPrint);
+
     out_width = std::max(1, width / step);
     out_height = std::max(1, height / step);
     std::vector<std::uint8_t> out(static_cast<std::size_t>(out_width) * out_height * 4);
+
     // Each row of the print.
     for (int y = 0; y < out_height; ++y) {
         // Each pixel of the row.
         for (int x = 0; x < out_width; ++x) {
             std::array<unsigned, 4> sum{};
+
             // The block's rows.
             for (int dy = 0; dy < step; ++dy) {
                 const std::uint8_t* row =
                     rgba.data() + (static_cast<std::size_t>(y * step + dy) * width + x * step) * 4;
+
                 // Each byte of the block's row.
                 for (int i = 0; i < step * 4; ++i) {
                     sum[static_cast<std::size_t>(i % 4)] += row[i];
                 }
             }
+
             const auto count = static_cast<unsigned>(step * step);
+
             // Each channel's mean.
             for (std::size_t c = 0; c < 4; ++c) {
                 out[(static_cast<std::size_t>(y) * out_width + x) * 4 + c] =
@@ -99,6 +105,7 @@ std::vector<std::uint8_t> shrink(
             }
         }
     }
+
     return out;
 }
 
@@ -109,16 +116,21 @@ Print put_print(int slot, int width, int height, std::span<const std::uint8_t> r
         || rgba.size() < static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * 4) {
         return {};
     }
+
     int w = width;
     int h = height;
     std::vector<std::uint8_t> small;
+
     // Large: shrunk, so it fits any GPU's textures and takes little memory.
     if (std::max(width, height) > kLargestPrint) {
         small = shrink(rgba, width, height, w, h);
         rgba = small;
     }
+
     unsigned texture = 0;
+
     run_graphics([&] { texture = prints::put(slot, w, h, rgba); });
+
     return {texture, w, h};
 }
 
@@ -143,6 +155,7 @@ bool is_picture(const std::filesystem::path& path) {
 std::vector<std::filesystem::path> list_pictures() {
     std::vector<std::pair<std::filesystem::file_time_type, std::filesystem::path>> found;
     std::error_code error;
+
     // Each picture in the folder.
     for (const auto& entry :
          std::filesystem::directory_iterator(program::screenshots_dir(), error)) {
@@ -151,15 +164,19 @@ std::vector<std::filesystem::path> list_pictures() {
             found.emplace_back(entry.last_write_time(error), entry.path());
         }
     }
+
     std::sort(found.begin(), found.end(), [](const auto& a, const auto& b) {
         return a.first > b.first;
     });
     std::vector<std::filesystem::path> out;
+
     out.reserve(found.size());
+
     // Their paths, in that order.
     for (auto& [when, path] : found) {
         out.push_back(std::move(path));
     }
+
     return out;
 }
 
@@ -169,17 +186,21 @@ void show(int index, int way) {
     if (g.files.empty()) {
         return;
     }
+
     g.index = std::clamp(index, 0, static_cast<int>(g.files.size()) - 1);
     int w = 0;
     int h = 0;
     int channels = 0;
     const std::u8string name = g.files[static_cast<std::size_t>(g.index)].u8string();
     stbi_uc* pixels = stbi_load(reinterpret_cast<const char*>(name.c_str()), &w, &h, &channels, 4);
+
     // An unreadable file shows as an empty frame.
     if (pixels == nullptr) {
         w = h = 0;
     }
+
     const int slot = 3 - g.slot;
+
     const Print print = put_print(
         slot, w, h, std::span<const std::uint8_t>(pixels, static_cast<std::size_t>(w) * h * 4)
     );
@@ -197,11 +218,13 @@ std::pair<ImVec2, ImVec2> fit(const Print& p, ImVec2 centre, ImVec2 room) {
         p.height > 0 ? static_cast<float>(p.width) / static_cast<float>(p.height) : 16.0f / 9.0f;
     float w = room.x;
     float h = w / aspect;
+
     // Too tall: the height decides.
     if (h > room.y) {
         h = room.y;
         w = h * aspect;
     }
+
     return {
         ImVec2(centre.x - w * 0.5f, centre.y - h * 0.5f),
         ImVec2(centre.x + w * 0.5f, centre.y + h * 0.5f)
@@ -211,9 +234,11 @@ std::pair<ImVec2, ImVec2> fit(const Print& p, ImVec2 centre, ImVec2 room) {
 // A print drawn in `a` to `b`, rounded, at `alpha`, on a soft shadow.
 void draw_print(ImDrawList* list, const Print& p, ImVec2 a, ImVec2 b, float alpha) {
     const float round = dp(10.0f);
+
     // Its shadow, a few soft layers under it.
     for (int i = 1; i <= 4; ++i) {
         const float grow = dp(3.0f) * static_cast<float>(i);
+
         list->AddRectFilled(
             ImVec2(a.x - grow, a.y - grow + dp(6.0f)),
             ImVec2(b.x + grow, b.y + grow + dp(6.0f)),
@@ -221,11 +246,13 @@ void draw_print(ImDrawList* list, const Print& p, ImVec2 a, ImVec2 b, float alph
             round + grow
         );
     }
+
     // An empty frame for a picture that did not load.
     if (p.texture == 0) {
         list->AddRectFilled(a, b, ui_colors::fade(ui().panel, alpha), round);
         return;
     }
+
     list->AddImageRounded(
         static_cast<ImTextureID>(p.texture),
         a,
@@ -240,20 +267,24 @@ void draw_print(ImDrawList* list, const Print& p, ImVec2 a, ImVec2 b, float alph
 // The last photo's print in the bottom right corner: it rises, stays a moment and sinks.
 void draw_last(const ImGuiViewport* viewport) {
     const float since = static_cast<float>(ImGui::GetTime() - g.last_at);
+
     // Gone, the gallery is over it, or a photo is being taken (it would be in it).
     if (g.last.texture == 0 || since > kLastSeconds + kRiseSeconds || g.open || shooting()) {
         return;
     }
+
     const float rise = since < kRiseSeconds
                            ? out_cubic(since / kRiseSeconds)
                            : 1.0f - out_cubic((since - kLastSeconds) / kRiseSeconds);
     const float alpha = std::clamp(rise, 0.0f, 1.0f);
     const float w = dp(220.0f);
+
     const float h = g.last.height > 0
                         ? w * static_cast<float>(g.last.height) / static_cast<float>(g.last.width)
                         : w * 9.0f / 16.0f;
     const float plate = dp(8.0f);
     const float line = menu_fonts.small->FontSize + dp(10.0f);
+
     // Bottom left, beside photo mode's panel on the right (photo_mode.cpp).
     const ImVec2 b(
         viewport->Pos.x + dp(24.0f) + w + plate * 2.0f,
@@ -261,6 +292,7 @@ void draw_last(const ImGuiViewport* viewport) {
     );
     const ImVec2 a(b.x - w - plate * 2.0f, b.y - h - plate * 2.0f - line);
     ImDrawList* list = ImGui::GetForegroundDrawList();
+
     list->AddRectFilled(a, b, ui_colors::fade(ui().panel, 0.96f * alpha), dp(14.0f));
     draw_print(
         list, g.last, ImVec2(a.x + plate, a.y + plate), ImVec2(b.x - plate, a.y + plate + h), alpha
@@ -271,10 +303,12 @@ void draw_last(const ImGuiViewport* viewport) {
     const char* text = open.empty() ? "Saved. Tap to see your photos" : "Saved. Your photos";
     float x = a.x + plate;
     const float middle = b.y - line * 0.5f - plate * 0.25f;
+
     // The key that opens it, where the device has keys.
     if (!open.empty()) {
         x += key_cap(list, x, middle, open, alpha) + dp(6.0f);
     }
+
     list->AddText(
         menu_fonts.small,
         menu_fonts.small->FontSize,
@@ -293,10 +327,12 @@ void draw_last(const ImGuiViewport* viewport) {
             | ImGuiWindowFlags_NoNav
     );
     ImGui::SetCursorScreenPos(a);
+
     // Pressed: the gallery, at the last photo.
     if (ImGui::InvisibleButton("##photo_last_open", ImVec2(b.x - a.x, b.y - a.y))) {
         photo_gallery_toggle();
     }
+
     ImGui::End();
 }
 
@@ -307,9 +343,12 @@ void draw_gallery(const ImGuiViewport* viewport, const Shown& shown) {
     if (g.appear <= 0.0f) {
         return;
     }
+
     const float alpha = out_cubic(g.appear);
+
     game_backdrop(viewport, shown, alpha);
     ImDrawList* list = ImGui::GetForegroundDrawList();
+
     const ImVec2 centre(
         viewport->Pos.x + viewport->Size.x * 0.5f, viewport->Pos.y + viewport->Size.y * 0.46f
     );
@@ -317,26 +356,32 @@ void draw_gallery(const ImGuiViewport* viewport, const Shown& shown) {
     const float shift = dp(70.0f);
     const float turn = out_cubic(g.turn);
     const float grow = 0.97f + 0.03f * alpha;
+
     // The one going out, toward the side it was left by.
     if (g.turn < 1.0f && g.before.width > 0) {
         auto [a, b] = fit(g.before, centre, ImVec2(room.x * grow, room.y * grow));
         const float dx = -static_cast<float>(g.way) * shift * turn;
+
         draw_print(
             list, g.before, ImVec2(a.x + dx, a.y), ImVec2(b.x + dx, b.y), alpha * (1.0f - turn)
         );
     }
+
     // The one in view, coming in from the other side.
     if (!g.files.empty()) {
         auto [a, b] = fit(g.now, centre, ImVec2(room.x * grow, room.y * grow));
         g.at = a;
         g.to = b;
         const float dx = static_cast<float>(g.way) * shift * (1.0f - turn);
+
         draw_print(list, g.now, ImVec2(a.x + dx, a.y), ImVec2(b.x + dx, b.y), alpha * turn);
     }
+
     // Under it: its name and place, then the keys.
     ImFont* body = menu_fonts.body;
     ImFont* small = menu_fonts.small;
     const float foot = viewport->Pos.y + viewport->Size.y - dp(36.0f);
+
     const std::string name = g.files.empty()
                                  ? std::string("No photos yet")
                                  : g.files[static_cast<std::size_t>(g.index)].filename().string();
@@ -345,6 +390,7 @@ void draw_gallery(const ImGuiViewport* viewport, const Shown& shown) {
     const float name_w = text_width(body, name);
     const float place_w = place.empty() ? 0.0f : dp(14.0f) + text_width(small, place);
     float x = centre.x - (name_w + place_w) * 0.5f;
+
     list->AddText(
         body,
         body->FontSize,
@@ -352,6 +398,7 @@ void draw_gallery(const ImGuiViewport* viewport, const Shown& shown) {
         ui_colors::fade(ui().text, alpha),
         name.c_str()
     );
+
     // Its place among them.
     if (!place.empty()) {
         list->AddText(
@@ -364,10 +411,13 @@ void draw_gallery(const ImGuiViewport* viewport, const Shown& shown) {
             place.c_str()
         );
     }
+
     const bool pad = s.menu_motion.pad;
+
     // A touch screen has no keys: a line on what a tap does.
     if (drawer_possible() && !pad) {
         const char* line = "Tap a side to browse, outside to close";
+
         list->AddText(
             small,
             small->FontSize,
@@ -377,14 +427,17 @@ void draw_gallery(const ImGuiViewport* viewport, const Shown& shown) {
         );
         return;
     }
+
     const std::string back = pad ? pad_name(pad_type(), SDL_GAMEPAD_BUTTON_DPAD_LEFT) : "Left";
     const std::string on = pad ? pad_name(pad_type(), SDL_GAMEPAD_BUTTON_DPAD_RIGHT) : "Right";
     const std::string shut = pad ? pad_name(pad_type(), SDL_GAMEPAD_BUTTON_EAST) : "G";
+
     const float caps = key_cap_width(back) + dp(4.0f) + key_cap_width(on) + dp(6.0f)
                        + text_width(small, "Browse") + dp(18.0f) + key_cap_width(shut) + dp(6.0f)
                        + text_width(small, "Close");
     x = centre.x - caps * 0.5f;
     const float middle = foot;
+
     x += key_cap(list, x, middle, back, alpha) + dp(4.0f);
     x += key_cap(list, x, middle, on, alpha) + dp(6.0f);
     list->AddText(
@@ -421,6 +474,7 @@ bool photo_gallery_open() {
 
 void photo_gallery_toggle() {
     g.open = !g.open;
+
     // Opening: the folder as it is now, from the newest.
     if (g.open) {
         g.files = list_pictures();
@@ -436,25 +490,30 @@ bool photo_gallery_event(const SDL_Event& e) {
     const bool button = e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN;
     const SDL_Keycode key = down ? e.key.key : SDLK_UNKNOWN;
     const int b = button ? e.gbutton.button : -1;
+
     // Shut: only G (or the pad's Back) opens it, and not while a photo is being taken.
     if (!g.open) {
         // A photo being taken keeps its keys.
         if (shooting()) {
             return false;
         }
+
         // G or Back.
         if ((down && !e.key.repeat && key == SDLK_G) || b == SDL_GAMEPAD_BUTTON_BACK) {
             photo_gallery_toggle();
             return true;
         }
+
         return false;
     }
+
     // Close: G, Esc, the pad's east button or Back.
     if ((down && !e.key.repeat && (key == SDLK_G || key == SDLK_ESCAPE))
         || b == SDL_GAMEPAD_BUTTON_EAST || b == SDL_GAMEPAD_BUTTON_BACK) {
         photo_gallery_toggle();
         return true;
     }
+
     const int way = key == SDLK_RIGHT || b == SDL_GAMEPAD_BUTTON_DPAD_RIGHT
                             || b == SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER
                         ? 1
@@ -462,42 +521,54 @@ bool photo_gallery_event(const SDL_Event& e) {
                             || b == SDL_GAMEPAD_BUTTON_LEFT_SHOULDER
                         ? -1
                         : 0;
+
     // Browse: to the next or the last, held at the ends.
     if (way != 0) {
         const int next = std::clamp(g.index + way, 0, static_cast<int>(g.files.size()) - 1);
+
         // Not past an end.
         if (next != g.index) {
             show(next, way);
         }
+
         return true;
     }
+
     // A click or a tap: on the picture's left or right half it browses, outside it closes.
     if (e.type == SDL_EVENT_MOUSE_BUTTON_UP && e.button.button == SDL_BUTTON_LEFT) {
         const float x = e.button.x;
         const float y = e.button.y;
+
         // Outside the picture: closed.
         if (x < g.at.x || x > g.to.x || y < g.at.y || y > g.to.y) {
             photo_gallery_toggle();
             return true;
         }
+
         const int step = x < (g.at.x + g.to.x) * 0.5f ? -1 : 1;
         const int next = std::clamp(g.index + step, 0, static_cast<int>(g.files.size()) - 1);
+
         // Not past an end.
         if (next != g.index) {
             show(next, step);
         }
+
         return true;
     }
+
     // The wheel browses too.
     if (e.type == SDL_EVENT_MOUSE_WHEEL && e.wheel.y != 0.0f) {
         const int step = e.wheel.y < 0.0f ? 1 : -1;
         const int next = std::clamp(g.index + step, 0, static_cast<int>(g.files.size()) - 1);
+
         // Not past an end.
         if (next != g.index) {
             show(next, step);
         }
+
         return true;
     }
+
     // While it is open nothing else takes the keys, the buttons or the pointer.
     return down || button || e.type == SDL_EVENT_MOUSE_BUTTON_DOWN
            || e.type == SDL_EVENT_MOUSE_MOTION || e.type == SDL_EVENT_KEY_UP
@@ -509,15 +580,20 @@ void photo_gallery_frame(const Shown& shown) {
     if (g.open && (s.menu_open || !s.photo.on)) {
         photo_gallery_toggle();
     }
+
     const float seconds = std::clamp(ImGui::GetIO().DeltaTime, 0.0f, 0.1f);
     const float target = g.open ? 1.0f : 0.0f;
+
     g.appear += (target - g.appear) * (1.0f - std::exp(-kOpenRate * seconds));
+
     // Near enough: it lands.
     if (std::abs(target - g.appear) < 1e-3f) {
         g.appear = target;
     }
+
     g.turn = std::min(1.0f, g.turn + seconds / kTurnSeconds);
     const ImGuiViewport* viewport = ImGui::GetMainViewport();
+
     draw_last(viewport);
     draw_gallery(viewport, shown);
 }

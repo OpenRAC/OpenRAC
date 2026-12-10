@@ -16,10 +16,12 @@ constexpr std::array<ImU32, 3> kAxes{
 // Distance to the exact visible segment; endpoint handling remains stable on short or foreshortened axes.
 float distance(ImVec2 p, ImVec2 a, ImVec2 b) {
     const float x = b.x - a.x, y = b.y - a.y, denominator = x * x + y * y;
+
     const float t = denominator > 1
                         ? std::clamp(((p.x - a.x) * x + (p.y - a.y) * y) / denominator, 0.f, 1.f)
                         : 0;
     const float dx = p.x - a.x - x * t, dy = p.y - a.y - y * t;
+
     return std::sqrt(dx * dx + dy * dy);
 }
 
@@ -47,6 +49,7 @@ std::optional<Shape> shape(const renderer::Camera& camera, const enhanced::Attac
     }
 
     Shape out;
+
     out.frame = *frame;
     out.position = renderer::transform_point(*frame, light.light.position);
     out.direction = renderer::normalize(renderer::transform_vector(*frame, light.light.direction));
@@ -55,12 +58,14 @@ std::optional<Shape> shape(const renderer::Camera& camera, const enhanced::Attac
 
     for (unsigned c = 0; c < 3; ++c) {
         renderer::Vec3 axis{};
+
         axis[c] = 1;
         out.axes[c] =
             p.local_axes ? renderer::normalize(renderer::transform_vector(*frame, axis)) : axis;
     }
 
     (void)camera;
+
     return out;
 }
 
@@ -89,6 +94,7 @@ Segments segments(const Shape& item, const renderer::Camera& camera) {
 
     if (p.gizmo_mode == 2) {
         const renderer::Vec3 right{camera.view[0], camera.view[4], camera.view[8]};
+
         out.lines[0] = {item.position, offset(item.position, right, item.range), 0};
         out.count = 1;
         return out;
@@ -107,6 +113,7 @@ Segments segments(const Shape& item, const renderer::Camera& camera) {
             const float a = float(i) * 6.2831853f / float(kRingSegments),
                         b = float(i + 1) * 6.2831853f / float(kRingSegments);
             const auto u = item.axes[(axis + 1) % 3], v = item.axes[(axis + 2) % 3];
+
             out.lines[out.count++] =
                 {offset(
                      offset(item.position, u, std::cos(a) * item.length),
@@ -173,6 +180,7 @@ void rotate_light(
 
     const float angle = std::atan2(io.MousePos.y - origin->y, io.MousePos.x - origin->x);
     float delta = std::remainder(angle - p.rotate_angle, 6.2831853f);
+
     p.rotate_angle = angle;
     auto axis = item.axes[std::size_t(std::clamp(p.drag_axis, 0, 2))];
     const renderer::Vec3 forward{-camera.view[2], -camera.view[6], -camera.view[10]};
@@ -276,6 +284,7 @@ void draw_range(ImDrawList& draw, const Shape& item, const renderer::Camera& cam
         const float a = float(i) * 6.2831853f / float(kSteps),
                     b = float(i + 1) * 6.2831853f / float(kSteps);
         const auto first = offset(offset(center, u, std::cos(a) * radius), v, std::sin(a) * radius);
+
         const auto second =
             offset(offset(center, u, std::cos(b) * radius), v, std::sin(b) * radius);
         const auto p = object_viewer_project(camera, first),
@@ -306,6 +315,7 @@ bool interact_lights(const renderer::Camera& camera) {
     }
 
     const bool valid = p.selected_light >= 0 && std::size_t(p.selected_light) < p.lights.size();
+
     const auto selected =
         valid ? shape(camera, p.lights[std::size_t(p.selected_light)]) : std::nullopt;
 
@@ -412,13 +422,17 @@ void draw_lights(const renderer::Camera& camera) {
 // Light handles consume pointer input before the general scene camera.
 bool object_light_gizmos(const renderer::Camera& camera, bool interact) {
     auto& p = s.object_viewer;
+
     if (!p.lighting || !p.light_gizmos) {
         return false;
     }
+
     if (interact) {
         return interact_lights(camera);
     }
+
     draw_lights(camera);
+
     return false;
 }
 }  // namespace openrac::frontend::debug_overlay

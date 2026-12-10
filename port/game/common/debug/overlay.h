@@ -398,10 +398,10 @@ struct State {
     std::optional<std::uint64_t> shot_tick;  // write the next frame under this tick's name
     // Only this part of it: left, top, width, height in pixels from the top left (a photo's crop).
     std::optional<std::array<int, 4>> shot_crop;
-    std::uint64_t shot_every = 0;            // OPENRAC_OVERLAY_SHOT=N:PREFIX
-    std::string shot_prefix;                 // the start of their file names
-    std::uint64_t shot_from = 0;             // OPENRAC_SHOT_FROM: the first tick written
-    int shots = 0;                           // written so far (at most 10,000)
+    std::uint64_t shot_every = 0;  // OPENRAC_OVERLAY_SHOT=N:PREFIX
+    std::string shot_prefix;       // the start of their file names
+    std::uint64_t shot_from = 0;   // OPENRAC_SHOT_FROM: the first tick written
+    int shots = 0;                 // written so far (at most 10,000)
 
     std::string message;     // what the last action said (a reload, a file written)
     bool alt_alone = false;  // Alt went down and no other key since: its release toggles the menu
@@ -767,6 +767,7 @@ void text_coloured(const ImVec4& colour, std::format_string<Args...> fmt, Args&&
 template <typename T>
 T read(std::uint32_t address) {
     T value{};
+
     address = openrac_guest_ram_address_for_size(address, static_cast<std::uint32_t>(s.ram.size()));
 
     if (static_cast<std::size_t>(address) + sizeof(T) <= s.ram.size()) {

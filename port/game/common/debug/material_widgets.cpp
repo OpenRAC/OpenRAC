@@ -18,16 +18,20 @@ namespace {
 // Field provenance distinguishes unsaved edits from inherited and saved values.
 bool unsaved_property(const std::map<std::string, std::string>& sources, const std::string& key) {
     const auto found = sources.find(key);
+
     return found != sources.end() && found->second == "Unsaved material edit";
 }
 
 // Edits the Lit surface option without enabling unsupported shader families.
 bool family_widget(std::string& value, const char* label) {
     int selected = value == "water" ? 1 : 0;
+
     if (!ImGui::Combo(label, &selected, "Regular\0Water\0")) {
         return false;
     }
+
     value = selected == 1 ? "water" : "standard";
+
     return true;
 }
 
@@ -37,6 +41,7 @@ materials::Field applicable_field(materials::Field field, const materials::Prope
         && materials::text_value(properties, "shading") == "foliage") {
         field.minimum = .35;
     }
+
     return field;
 }
 
@@ -45,6 +50,7 @@ bool number_widget(const materials::Field& field, materials::Value& value, const
     double number = std::get<double>(value);
     const bool hdr = field.maximum > std::numeric_limits<float>::max() / 2.0;
     bool changed = false;
+
     if (hdr) {
         changed = ImGui::InputDouble(label, &number);
         number = std::clamp(number, field.minimum, field.maximum);
@@ -59,15 +65,18 @@ bool number_widget(const materials::Field& field, materials::Value& value, const
             ImGuiSliderFlags_AlwaysClamp
         );
     }
+
     if (changed) {
         value = number;
     }
+
     return changed;
 }
 
 // Dispatches schema fields to typed controls; asset paths remain read-only.
 bool property_widget(const materials::Field& field, materials::Value& value, bool labelled = true) {
     const std::string label = labelled ? std::string(field.label) : "##value";
+
     switch (field.kind) {
         case materials::Kind::Boolean:
             return ImGui::Checkbox(label.c_str(), &std::get<bool>(value));
@@ -80,28 +89,35 @@ bool property_widget(const materials::Field& field, materials::Value& value, boo
                 static_cast<float>(colour[1]),
                 static_cast<float>(colour[2])
             };
+
             if (!ImGui::ColorEdit3(label.c_str(), edit.data())) {
                 return false;
             }
+
             colour = {edit[0], edit[1], edit[2]};
             return true;
         }
         case materials::Kind::Text: {
             auto& text = std::get<std::string>(value);
+
             if (field.path == "type") {
                 return type_widget(text, label.c_str());
             }
+
             if (field.path == "shading") {
                 return family_widget(text, label.c_str());
             }
+
             if (labelled) {
                 ImGui::Text("%s: %s", label.c_str(), text.c_str());
             } else {
                 ImGui::TextWrapped("%s", text.c_str());
             }
+
             return false;
         }
     }
+
     return false;
 }
 
@@ -123,12 +139,14 @@ const char* preset_group(PresetSurface surface) {
         case PresetSurface::WetFur:
             return "Fur";
     }
+
     return "";
 }
 
 // Reports why the current surface cannot use a library finish.
 const char* preset_requirement(PresetSurface surface, const materials::Identity& identity) {
     const bool water = identity.material_name == "@water";
+
     switch (surface) {
         case PresetSurface::Opaque:
         case PresetSurface::Foliage:
@@ -152,8 +170,10 @@ const char* preset_requirement(PresetSurface surface, const materials::Identity&
                     return nullptr;
                 }
             }
+
             return "Select Ratchet's fur material. The renderer verifies the coat coverage.";
     }
+
     return "Select a compatible material.";
 }
 
@@ -165,13 +185,17 @@ void revert_control(
 ) {
     ImGui::TableSetColumnIndex(2);
     ImGui::BeginDisabled(!unsaved_property(sources, key));
+
     if (ImGui::SmallButton("Revert")) {
         const bool restored = frontend::undo_material_preset(material, key, s.material_error);
+
         if (!restored) {
             ImGui::TextWrapped("%s", s.material_error.c_str());
         }
     }
+
     ImGui::EndDisabled();
+
     if (ImGui::IsItemHovered()) {
         ImGui::SetTooltip("Revert an unsaved edit to this property. Saved values are kept.");
     }
@@ -186,10 +210,13 @@ void property_row(
     const std::map<std::string, std::string>& sources
 ) {
     const auto* field = materials::field(key);
+
     if (!field) {
         return;
     }
+
     auto value = current;
+
     ImGui::PushID(key.c_str());
     ImGui::TableNextRow();
     ImGui::TableSetColumnIndex(0);
@@ -197,13 +224,16 @@ void property_row(
     ImGui::TextWrapped("%.*s", static_cast<int>(field->label.size()), field->label.data());
     ImGui::TableSetColumnIndex(1);
     ImGui::SetNextItemWidth(-1.f);
+
     if (property_widget(applicable_field(*field, properties), value, false)) {
         const bool applied =
             frontend::patch_material_preset(material, key, std::move(value), s.material_error);
+
         if (!applied) {
             ImGui::TextWrapped("%s", s.material_error.c_str());
         }
     }
+
     revert_control(material, key, sources);
     ImGui::PopID();
 }
@@ -219,6 +249,7 @@ void properties_table(
     const auto origin = origins.find(material);
     const std::map<std::string, std::string> empty;
     const auto& sources = origin == origins.end() ? empty : origin->second;
+
     if (!ImGui::BeginTable(
             "Shared material properties",
             3,
@@ -227,22 +258,27 @@ void properties_table(
         )) {
         return;
     }
+
     ImGui::TableSetupColumn("Property", ImGuiTableColumnFlags_WidthStretch, 1.f);
     ImGui::TableSetupColumn("Value", ImGuiTableColumnFlags_WidthStretch, 1.35f);
     ImGui::TableSetupColumn("Revert", ImGuiTableColumnFlags_WidthFixed, dp(48.f));
     scene::Material inherited;
+
     for (const auto& binding : editor.bindings->bindings) {
         if (binding.values.material == material) {
             inherited = binding.surface();
             break;
         }
     }
+
     const auto controls = material_control_properties(properties, inherited);
+
     for (const auto& [key, current] : controls) {
         if (type == "glass-lit" && !key.starts_with("glass.") && !key.starts_with("reflection.")
             && key != "surface.roughness" && key != "surface.reflectivity") {
             continue;
         }
+
         if (key == "type" || (key == "shading" && type != "lit")
             || ((key.starts_with("glass.") || key == "reflection.opacity") && type != "glass-lit")
             || (key.starts_with("foliage.") && type != "foliage")
@@ -252,8 +288,10 @@ void properties_table(
                 && materials::text_value(properties, "shading") != "water")) {
             continue;
         }
+
         property_row(material, key, current, properties, sources);
     }
+
     ImGui::EndTable();
 }
 
@@ -261,31 +299,38 @@ void properties_table(
 
 bool type_widget(std::string& value, const char* label) {
     bool changed = false;
+
     const auto current = std::ranges::find_if(materials::kMaterialTypes, [&](const auto& type) {
         return type.id == value;
     });
     const auto current_label = current == std::end(materials::kMaterialTypes)
                                    ? std::string("Lit")
                                    : std::string(current->label);
+
     if (ImGui::BeginCombo(label, current_label.c_str())) {
         for (const auto& type : materials::kMaterialTypes) {
             const std::string type_label(type.label);
+
             if (ImGui::Selectable(type_label.c_str(), type.id == value)) {
                 value = type.id;
                 changed = true;
             }
         }
+
         ImGui::EndCombo();
     }
+
     return changed;
 }
 
 void foliage_diagnostics() {
     auto controls = frontend::foliage_controls();
+
     if (ImGui::Combo(
             "Foliage view", &controls.debug, "Shaded\0Material mask\0Transmission\0Normals\0"
         )) {
         const bool applied = frontend::set_foliage_controls(controls, s.material_error);
+
         if (!applied) {
             ImGui::TextWrapped("%s", s.material_error.c_str());
         }
@@ -294,44 +339,59 @@ void foliage_diagnostics() {
 
 void library_controls(const scene::MaterialBindings& bindings, std::span<const std::size_t> slots) {
     auto& selection = s.material_library_preset;
+
     if (ImGui::BeginCombo(
             "Preset library", selection < 0 ? "Choose a finish" : kMaterialPresets[selection].name
         )) {
         std::string_view last_group;
+
         for (int i = 0; i < static_cast<int>(std::size(kMaterialPresets)); ++i) {
             const auto& preset = kMaterialPresets[i];
             const std::string_view group = preset_group(preset.surface);
+
             if (group != last_group) {
                 ImGui::TextDisabled("%.*s", static_cast<int>(group.size()), group.data());
                 last_group = group;
             }
+
             if (ImGui::Selectable(preset.name, i == selection)) {
                 selection = i;
             }
+
             if (ImGui::IsItemHovered()) {
                 ImGui::SetTooltip("%s", preset.description);
             }
         }
+
         ImGui::EndCombo();
     }
+
     if (selection < 0) {
         return;
     }
+
     const auto& preset = kMaterialPresets[selection];
+
     ImGui::TextWrapped("%s", preset.description);
     const char* requirement = nullptr;
+
     for (const auto slot : slots) {
         requirement = preset_requirement(preset.surface, bindings.assets->sources[slot].identity);
+
         if (requirement) {
             break;
         }
     }
+
     if (requirement) {
         ImGui::TextDisabled("%s", requirement);
     }
+
     ImGui::BeginDisabled(requirement != nullptr);
+
     if (ImGui::Button(slots.size() == 1 ? "Assign finish" : "Assign finish to selected surfaces")) {
         std::string name = "library.";
+
         for (const char c : std::string_view(preset.name)) {
             if (c >= 'A' && c <= 'Z') {
                 name += static_cast<char>(c + 'a' - 'A');
@@ -339,8 +399,10 @@ void library_controls(const scene::MaterialBindings& bindings, std::span<const s
                 name += c == ' ' ? '-' : c;
             }
         }
+
         frontend::assign_material(slots, name, preset_properties(preset), s.material_error);
     }
+
     ImGui::EndDisabled();
 }
 
@@ -348,27 +410,34 @@ void preset_controls(
     const std::string& material, const materials::Properties& properties, bool heading
 ) {
     const auto editor = frontend::material_editor();
+
     if (heading) {
         ImGui::TextWrapped("%s", material.c_str());
         ImGui::TextWrapped("Editing this material changes every surface using it.");
     }
+
     auto type = std::string(materials::text_value(properties, "type", "lit"));
+
     ImGui::TextUnformatted("Material type");
     ImGui::SetNextItemWidth(-1.f);
+
     if (type_widget(type, "##material_type")) {
         frontend::patch_material_preset(material, "type", type, s.material_error);
     }
+
     if (type == "original") {
         ImGui::TextWrapped(
             "Uses the original surface appearance without enhanced material lighting."
         );
         return;
     }
+
     if (type == "lit-fur" || type == "lit-wet-fur") {
         ImGui::TextWrapped(
             "Fur detail uses verified coat coverage. Wetness uses the existing contact simulation."
         );
     }
+
     properties_table(material, properties, *editor, type);
 }
 

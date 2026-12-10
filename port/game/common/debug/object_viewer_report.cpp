@@ -38,11 +38,13 @@ void vector(std::ostream& out, const renderer::Vec3& v) {
 // Local authored values and their current bone-resolved preview positions are both inspectable.
 void light_report(std::ostream& out) {
     const auto& p = s.object_viewer;
+
     out << "[";
 
     for (std::size_t i = 0; i < p.lights.size(); ++i) {
         const auto& attached = p.lights[i];
         const auto& light = attached.light;
+
         out << (i ? "," : "") << "{\"name\":" << quote(attached.name)
             << ",\"bone\":" << quote(attached.bone) << ",\"enabled\":" << attached.enabled
             << ",\"type\":" << quote(light.spot ? "spot" : "point") << ",\"position\":";
@@ -53,6 +55,7 @@ void light_report(std::ostream& out) {
         vector(out, light.colour);
         out << ",\"intensity\":" << light.intensity << ",\"range\":" << light.range;
         const int joint = enhanced::attached_light_joint(attached, p.renderer.mesh().bones);
+
         const auto frame = !p.selected || joint == -2
                                ? std::nullopt
                                : scene::preview_attachment(p.renderer.mesh(), joint);
@@ -91,17 +94,20 @@ void remember_object_control(std::string_view key) {
     }
 
     const auto low = ImGui::GetItemRectMin(), high = ImGui::GetItemRectMax();
+
     s.object_viewer.controls[std::string(key)] = {low.x, low.y, high.x - low.x, high.y - low.y};
 }
 
 bool object_viewer_button(const char* label, const char* key) {
     const bool pressed = ImGui::Button(label);
+
     remember_object_control(key);
     return pressed;
 }
 
 bool object_viewer_combo(const char* label, int* value, const char* options, const char* key) {
     const bool changed = ImGui::Combo(label, value, options);
+
     remember_object_control(key);
     return changed;
 }
@@ -144,6 +150,7 @@ void write_object_viewer_report() {
 
     out << "},\"error\":" << quote(viewer_error()) << "}\n";
     std::ofstream file("object-viewer.json", std::ios::trunc);
+
     file << out.str();
     file.flush();
 

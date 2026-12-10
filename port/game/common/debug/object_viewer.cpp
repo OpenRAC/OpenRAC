@@ -92,6 +92,7 @@ void viewer_panels(const Shown& shown) {
         ImGui::TableNextColumn();
         ImGui::BeginChild("Object properties", {0, height});
         const auto& mesh = p.renderer.mesh();
+
         ImGui::Text("%zu vertices | %zu materials", mesh.vertices.size(), mesh.parts.size());
         ImGui::Text("%zu bones | radius %.3f", mesh.bones.size(), mesh.radius);
 #ifdef OPENRAC_LIGHT_AUTHORING
@@ -105,6 +106,7 @@ void viewer_panels(const Shown& shown) {
 // General controls and optional properties share only the viewer's owned selection.
 void viewer_contents(const Shown& shown) {
     auto& p = s.object_viewer;
+
     p.controls.clear();
     ImGui::BeginDisabled(!s.picker_result.hit);
 
@@ -203,10 +205,12 @@ bool upload_selection(
 // Read enhancements only for an enhanced viewer; classic inspection has no profile dependency.
 void load_selection_lights(const scene::LevelData& level, const scene::PickHit& hit) {
     auto& p = s.object_viewer;
+
     if (!p.lighting) {
         p.lights.clear();
         return;
     }
+
     p.game = level.game;
     p.key = enhanced::object_light_key(level, hit.layer, hit.model);
     p.profile_path = enhanced::object_light_author_path(level);
@@ -284,6 +288,7 @@ void select_object_viewer(const Shown& shown) {
 
 void release_object_viewer() {
     auto& p = s.object_viewer;
+
     p.snapshot_needed = false;
 #ifdef OPENRAC_LIGHT_AUTHORING
     p.lighting = nullptr;
@@ -324,6 +329,7 @@ void object_viewer_window(const Shown& shown) {
     }
 
     const auto available = ImGui::GetMainViewport()->WorkSize;
+
     ImGui::SetNextWindowSizeConstraints(
         {dp(400), dp(100)},
         {std::max(dp(400), available.x - dp(20)), std::max(dp(100), available.y - dp(30))}

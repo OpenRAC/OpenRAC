@@ -28,11 +28,14 @@ bool on_edit_bar(const SDL_TouchFingerEvent& f) {
     SDL_Window* window = SDL_GetWindowFromID(f.windowID);
     int w = 0;
     int h = 0;
+
     if (!s.touch_editing || window == nullptr || !SDL_GetWindowSize(window, &w, &h)) {
         return false;
     }
+
     const float x = f.x * static_cast<float>(w);
     const float y = f.y * static_cast<float>(h);
+
     return x >= s.bar_min.x && x <= s.bar_max.x && y >= s.bar_min.y && y <= s.bar_max.y;
 }
 
@@ -42,15 +45,18 @@ std::optional<ImVec2> finger_point(const SDL_TouchFingerEvent& f) {
     SDL_Window* window = SDL_GetWindowFromID(f.windowID);
     int w = 0;
     int h = 0;
+
     if (window == nullptr || !SDL_GetWindowSize(window, &w, &h)) {
         return std::nullopt;
     }
+
     return ImVec2(f.x * static_cast<float>(w), f.y * static_cast<float>(h));
 }
 
 void pointer_at(const SDL_TouchFingerEvent& f) {
     if (const std::optional<ImVec2> at = finger_point(f)) {
         ImGuiIO& io = ImGui::GetIO();
+
         io.AddMouseSourceEvent(ImGuiMouseSource_TouchScreen);
         io.AddMousePosEvent(at->x, at->y);
     }
@@ -59,6 +65,7 @@ void pointer_at(const SDL_TouchFingerEvent& f) {
 // Whether one of the overlay's windows (the debug panel, an inspector) is under `at`.
 bool on_overlay_window(ImVec2 at) {
     ImGuiWindow* window = nullptr;
+
     ImGui::FindHoveredWindowEx(at, false, &window, nullptr);
     return window != nullptr;
 }
@@ -81,44 +88,55 @@ bool drawer_possible() {
 void drag_scroll(Scroll& scroll) {
     const ImGuiIO& io = ImGui::GetIO();
     const float slop = dp(10.0f);
+
     if (ImGui::IsMouseClicked(0)) {
         scroll.dragged = false;
         scroll.stopped = std::abs(scroll.velocity) > dp(60.0f);
         scroll.velocity = 0.0f;  // a finger that lands stops it
         s.slider_held = false;
     }
+
     if (s.slider_held) {
         return;  // the finger moves a slider (menu_percent_slider), not the rows
     }
+
     // A finger lifted after a drag, or after stopping a glide, scrolled: it presses nothing.
     if (ImGui::IsMouseReleased(0) && drawer_possible()
         && (scroll.stopped || scroll.dragged || io.MouseDragMaxDistanceSqr[0] > slop * slop)) {
         ImGui::ClearActiveID();  // the rows below see no press
         scroll.stopped = false;
     }
+
     if (ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem)
         && ImGui::IsMouseDown(0)
         && (scroll.dragged || std::abs(ImGui::GetMouseDragDelta(0).y) > slop)) {
         if (!scroll.dragged) {
             ImGui::ClearActiveID();
         }
+
         scroll.dragged = true;
         ImGui::SetScrollY(ImGui::GetScrollY() - io.MouseDelta.y);
+
         // The finger's speed over the last few frames, which it leaves the rows with.
         if (io.DeltaTime > 0.0f) {
             scroll.velocity += (-io.MouseDelta.y / io.DeltaTime - scroll.velocity) * 0.4f;
         }
+
         return;
     }
+
     // Let go: the rows glide on and slow down, as a phone's lists do, until an edge stops them.
     if (scroll.velocity == 0.0f || ImGui::IsMouseDown(0)) {
         return;
     }
+
     const float before = ImGui::GetScrollY();
+
     ImGui::SetScrollY(
         std::clamp(before + scroll.velocity * io.DeltaTime, 0.0f, ImGui::GetScrollMaxY())
     );
     scroll.velocity *= std::exp(-io.DeltaTime * 4.0f);
+
     if (std::abs(scroll.velocity) < dp(20.0f) || (before <= 0.0f && scroll.velocity < 0.0f)
         || (before >= ImGui::GetScrollMaxY() && scroll.velocity > 0.0f)) {
         scroll.velocity = 0.0f;
@@ -133,6 +151,7 @@ void edit_touch(bool on) {
     if (on == s.touch_editing) {
         return;
     }
+
     if (on) {
         set_menu(false);
         s.keep_paused = s.paused;
@@ -142,6 +161,7 @@ void edit_touch(bool on) {
     } else {
         s.paused = s.keep_paused;
     }
+
     s.touch_editing = on;
 }
 
@@ -155,15 +175,18 @@ bool drawer_event(const SDL_Event& e) {
             if (e.key.key != SDLK_AC_BACK) {
                 return false;
             }
+
             if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat) {
                 // Back ends the layout's editing, as Done does.
                 s.touch_editing ? edit_touch(false) : set_menu(!s.menu_open);
             }
+
             return true;
         case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
             if (e.gbutton.button != SDL_GAMEPAD_BUTTON_GUIDE) {
                 return false;
             }
+
             s.touch_editing ? edit_touch(false) : set_menu(!s.menu_open);
             return true;
         case SDL_EVENT_MOUSE_MOTION:
@@ -177,12 +200,15 @@ bool drawer_event(const SDL_Event& e) {
             if (e.tfinger.touchID == SDL_MOUSE_TOUCHID || !s.initialised) {
                 return false;
             }
+
             const ImVec2 at = finger_point(e.tfinger).value_or(ImVec2(-FLT_MAX, -FLT_MAX));
+
             // A notification takes a tap on it (debug/notifications.cpp).
             if (!s.menu_open && press_notification(at)) {
                 s.taken.push_back(e.tfinger.fingerID);
                 return true;
             }
+
             const bool on_bar = on_edit_bar(e.tfinger);
             // The picker's and the object viewer's windows stay with the overlay hidden: they
             // take taps as the overlay's do.
@@ -190,6 +216,7 @@ bool drawer_event(const SDL_Event& e) {
             // Photo mode's bar (debug/photo_mode.cpp) takes taps as the overlay's windows do.
             const bool photo = s.photo.on && !s.menu_open;
             const bool on_photo_bar = photo && on_overlay_window(at);
+
             // The first finger on one of them acts as the mouse.
             if (!s.pointer_down && (s.menu_open || windows || on_bar || on_photo_bar)) {
                 s.pointer = e.tfinger.fingerID;
@@ -197,15 +224,18 @@ bool drawer_event(const SDL_Event& e) {
                 pointer_at(e.tfinger);
                 ImGui::GetIO().AddMouseButtonEvent(0, true);
             }
+
             // In photo mode a finger on the picture moves the camera.
             if (photo && !on_photo_bar && !(windows && on_overlay_window(at))) {
                 return photo_mode_finger(e.tfinger, e.type);
             }
+
             // The game's on-screen pad has the finger unless the menu, the editor's bar or one of
             // the overlay's windows is under it.
             if (!s.menu_open && !on_bar && !(windows && on_overlay_window(at))) {
                 return false;
             }
+
             s.taken.push_back(e.tfinger.fingerID);
             return true;
         }
@@ -213,28 +243,35 @@ bool drawer_event(const SDL_Event& e) {
             if (s.pointer_down && e.tfinger.fingerID == s.pointer && s.initialised) {
                 pointer_at(e.tfinger);
             }
+
             // One of photo mode's fingers turns the view or pinches.
             if (s.photo.on && photo_mode_finger(e.tfinger, e.type)) {
                 return true;
             }
+
             return std::find(s.taken.begin(), s.taken.end(), e.tfinger.fingerID) != s.taken.end();
         case SDL_EVENT_FINGER_UP:
         case SDL_EVENT_FINGER_CANCELED: {
             if (s.pointer_down && e.tfinger.fingerID == s.pointer && s.initialised) {
                 pointer_at(e.tfinger);
                 ImGuiIO& io = ImGui::GetIO();
+
                 io.AddMouseButtonEvent(0, false);
                 io.AddMousePosEvent(-FLT_MAX, -FLT_MAX);  // a lifted finger hovers nothing
                 s.pointer_down = false;
             }
+
             // One of photo mode's fingers lifted.
             if (s.photo.on && photo_mode_finger(e.tfinger, e.type)) {
                 return true;
             }
+
             const auto it = std::find(s.taken.begin(), s.taken.end(), e.tfinger.fingerID);
+
             if (it == s.taken.end()) {
                 return false;
             }
+
             s.taken.erase(it);
             return true;
         }

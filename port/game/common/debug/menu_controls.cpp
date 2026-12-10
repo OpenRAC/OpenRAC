@@ -122,6 +122,7 @@ std::string label_of(const char* key, std::span<const Label> table) {
             return l.text;
         }
     }
+
     return key;
 }
 
@@ -137,6 +138,7 @@ std::string chord_label(const PadChord& chord) {
     if (chord.with.kind == Binding::Kind::None) {
         return input_label(chord.input);
     }
+
     return input_label(chord.with) + " + " + input_label(chord.input);
 }
 
@@ -148,6 +150,7 @@ platform::Layer scope_layer() {
     if (s.controls.player >= 0) {
         return s.controls.global ? platform::Layer::GlobalPlayer : platform::Layer::GamePlayer;
     }
+
     return s.controls.global ? platform::Layer::Global : platform::Layer::Game;
 }
 
@@ -166,6 +169,7 @@ bool writable(const controls::Store& store) {
 // from.
 std::vector<PadChord> pad_of(const controls::Store& store, int target) {
     const auto& slot = store.bindings(s.controls.player).slots[static_cast<std::size_t>(target)];
+
     return {slot.pad.begin(), slot.pad.begin() + slot.pad_count};
 }
 
@@ -174,19 +178,25 @@ std::vector<PadChord> pad_of(const controls::Store& store, int target) {
 void write_pad(controls::Store& store, int target, const std::vector<PadChord>& pad) {
     const std::string key = key_for(platform::key_of_target(target));
     platform::Bindings::Slot named;
+
     named.key_count = -1;
+
     if (const auto value = store.file(scope()).get(key)) {
         platform::read_binding(key, *value, target, named);
     }
+
     platform::Bindings::Slot slot;
+
     slot.key_count = std::max(named.key_count, 0);
     slot.keys = named.keys;
     slot.pad_count = static_cast<int>(std::min<std::size_t>(pad.size(), platform::kMostOfAKind));
     std::copy_n(pad.begin(), slot.pad_count, slot.pad.begin());
     std::string value = platform::binding_value(slot);
+
     if (slot.pad_count == 0 && slot.key_count == 0) {
         value = platform::kPadNone;  // no pad input, the keys as they were
     }
+
     if (!store.set(scope(), key, value)) {
         s.controls.message = "Could not write " + store.path(scope()).string();
     }
@@ -195,10 +205,12 @@ void write_pad(controls::Store& store, int target, const std::vector<PadChord>& 
 // The other targets a lone pad input presses.
 std::vector<int> also_bound(const controls::Store& store, int target, const Binding& input) {
     std::vector<int> out;
+
     for (int t = 0; t < platform::kTargetCount; ++t) {
         if (t == target) {
             continue;
         }
+
         for (const PadChord& chord : pad_of(store, t)) {
             if (chord.with.kind == Binding::Kind::None && chord.input == input) {
                 out.push_back(t);
@@ -206,6 +218,7 @@ std::vector<int> also_bound(const controls::Store& store, int target, const Bind
             }
         }
     }
+
     return out;
 }
 
@@ -222,6 +235,7 @@ void start_capture(platform::Input& input, int target, ControlsMenu::Mode mode) 
 // written as the target's.
 void captured(controls::Store& store, platform::Input& input, const Binding& got) {
     ControlsMenu& w = s.controls;
+
     if (w.mode == ControlsMenu::Mode::ChordFirst) {
         w.chord_with = got;
         w.mode = ControlsMenu::Mode::ChordSecond;
@@ -230,31 +244,41 @@ void captured(controls::Store& store, platform::Input& input, const Binding& got
         input.begin_capture();
         return;
     }
+
     input.end_capture();
     const int target = w.capture_target;
     const std::string what = target_label(target);
+
     w.capture_target = -1;
     PadChord chord{got, {}};
+
     if (w.mode == ControlsMenu::Mode::ChordSecond) {
         chord.with = w.chord_with;
     }
+
     std::vector<PadChord> pad;
+
     if (w.mode != ControlsMenu::Mode::Replace) {
         pad = pad_of(store, target);
     }
+
     if (std::find(pad.begin(), pad.end(), chord) == pad.end()) {
         if (pad.size() >= static_cast<std::size_t>(platform::kMostOfAKind)) {
             w.message =
                 std::format("{} has {} already, the most it holds", what, platform::kMostOfAKind);
             return;
         }
+
         pad.push_back(chord);
     }
+
     write_pad(store, target, pad);
     w.message = std::format("{}: {}", what, chord_label(chord));
+
     // The press alone on another control too: both would press. Offered to be taken from it.
     if (chord.with.kind == Binding::Kind::None) {
         const std::vector<int> others = also_bound(store, target, chord.input);
+
         if (!others.empty()) {
             w.clash_from = target;
             w.clash_target = others.front();
@@ -271,6 +295,7 @@ void line(const std::string& text, ImU32 ink) {
 // A row with a value at its right in the accent's gold (or `ink`): true when pressed.
 bool value_row(const std::string& label, const std::string& value, ImU32 ink = 0) {
     const ImU32 shown = ink != 0 ? ink : ui().gold;
+
     return menu_row(label.c_str(), ui().text, [&](ImDrawList* list, ImVec2 right) {
         const ImVec2 size = ImGui::CalcTextSize(value.c_str());
         list->AddText(ImVec2(right.x - size.x, right.y - size.y * 0.5f), shown, value.c_str());
@@ -287,8 +312,10 @@ bool sub_row(const std::string& label, ImU32 ink) {
 // Under the control being changed: the press awaited (with Cancel), or a clash to settle.
 void capture_rows(controls::Store& store, platform::Input& input) {
     ControlsMenu& w = s.controls;
+
     if (w.capture_target >= 0) {
         const std::string what = target_label(w.capture_target);
+
         const int left = std::max(
             0, static_cast<int>(kCaptureTimeout - (ImGui::GetTime() - w.capture_since) + 0.99)
         );
@@ -301,13 +328,16 @@ void capture_rows(controls::Store& store, platform::Input& input) {
             ui().amber
         );
         line(std::format("The controller is ignored until then. Stops in {} s.", left), ui().dim);
+
         if (menu_row("Cancel")) {
             input.end_capture();
             w.capture_target = -1;
         }
+
         note_hover(static_cast<int>(Id::ControlsStatus));
         return;
     }
+
     if (w.clash_target >= 0) {
         line(
             std::format(
@@ -315,16 +345,21 @@ void capture_rows(controls::Store& store, platform::Input& input) {
             ),
             ui().amber
         );
+
         if (menu_row(std::format("Take it from {}", target_label(w.clash_target)).c_str())) {
             std::vector<PadChord> pad = pad_of(store, w.clash_target);
+
             std::erase(pad, PadChord{w.clash_input, {}});
             write_pad(store, w.clash_target, pad);
             w.clash_target = -1;
         }
+
         note_hover(static_cast<int>(Id::ControlsStatus));
+
         if (menu_row("Keep both")) {
             w.clash_target = -1;
         }
+
         note_hover(static_cast<int>(Id::ControlsStatus));
     }
 }
@@ -340,7 +375,9 @@ void status_panel(controls::Store& store) {
             ui().err
         );
     }
+
     const std::string& said = s.controls.message;
+
     line(said.empty() ? "Changes are saved and used at once." : said, ui().soft);
 }
 
@@ -348,9 +385,11 @@ void status_panel(controls::Store& store) {
 void bindings_panel(controls::Store& store, platform::Input& input) {
     ControlsMenu& w = s.controls;
     const bool can = writable(store);
+
     for (const char* const* key = platform::binding_keys(); *key != nullptr; ++key) {
         const int target = platform::target_of_key(*key);
         const std::vector<PadChord> pad = pad_of(store, target);
+
         const bool here =
             store.origins(w.player).pad[static_cast<std::size_t>(target)] == scope_layer();
         ImGui::PushID(target);
@@ -359,11 +398,13 @@ void bindings_panel(controls::Store& store, platform::Input& input) {
                 // Right to left: each input, a lone one another control has too marked in amber;
                 // a dot when it is set in the file changed here.
                 float x = right.x;
+
                 if (pad.empty()) {
                     const ImVec2 size = ImGui::CalcTextSize("nothing");
                     list->AddText(ImVec2(x - size.x, right.y - size.y * 0.5f), ui().err, "nothing");
                     x -= size.x;
                 }
+
                 for (std::size_t i = pad.size(); i-- > 0;) {
                     const bool shared = pad[i].with.kind == Binding::Kind::None
                                         && !also_bound(store, target, pad[i].input).empty();
@@ -377,18 +418,22 @@ void bindings_panel(controls::Store& store, platform::Input& input) {
                     );
                     x -= size.x;
                 }
+
                 if (here) {
                     list->AddCircleFilled(ImVec2(x - dp(10.0f), right.y), dp(3.0f), ui().brand);
                 }
             });
         note_hover(static_cast<int>(Id::ControllerBindings));
+
         if (pressed) {
             w.open_target = w.open_target == target ? -1 : target;
         }
+
         // The press awaited for this control, or the clash it made, in place of its own rows.
         const int asking = w.capture_target >= 0 ? w.capture_target
                            : w.clash_target >= 0 ? w.clash_from
                                                  : -1;
+
         if (asking == target) {
             capture_rows(store, input);
         } else if (w.open_target == target) {
@@ -396,28 +441,36 @@ void bindings_panel(controls::Store& store, platform::Input& input) {
                 if (sub_row(label, ui().soft) && can) {
                     start_capture(input, target, mode);
                 }
+
                 note_hover(static_cast<int>(Id::ControllerBindings));
             };
             act("Replace", ControlsMenu::Mode::Replace);
             act("Add a button", ControlsMenu::Mode::Add);
             act("Add a 2-button combo", ControlsMenu::Mode::ChordFirst);
+
             for (std::size_t i = 0; i < pad.size(); ++i) {
                 ImGui::PushID(static_cast<int>(i));
+
                 if (sub_row("Remove " + chord_label(pad[i]), ui().soft) && can) {
                     std::vector<PadChord> rest = pad;
+
                     rest.erase(rest.begin() + static_cast<std::ptrdiff_t>(i));
                     write_pad(store, target, rest);
                 }
+
                 note_hover(static_cast<int>(Id::ControllerBindings));
                 ImGui::PopID();
             }
+
             if (store.file(scope()).get(key_for(*key))) {
                 if (sub_row("Reset to default", ui().soft) && can) {
                     store.erase(scope(), key_for(*key));
                 }
+
                 note_hover(static_cast<int>(Id::ControllerBindings));
             }
         }
+
         ImGui::PopID();
     }
 }
@@ -434,7 +487,9 @@ void tuning_choice(
     Id id
 ) {
     const int by = menu_choice(label, std::format("{}%", value), value > low, value < high);
+
     note_hover(static_cast<int>(id));
+
     if (by != 0 && writable(store)) {
         store.set(scope(), key, std::to_string(std::clamp(value + by * step, low, high)));
     }
@@ -450,12 +505,15 @@ void stick_picture(platform::Input& input, int stick, const platform::Bindings& 
     const ImVec2 at = ImGui::GetCursorScreenPos();
     const float width = ImGui::GetContentRegionAvail().x;
     ImDrawList* draw = ImGui::GetWindowDrawList();
+
     if (s.card.rows++ > 0) {
         draw->AddLine(
             ImVec2(at.x + dp(16.0f), at.y), ImVec2(at.x + width - dp(16.0f), at.y), ui().line
         );
     }
+
     ImGui::Dummy(ImVec2(width, height));
+
     // The chosen player's controller (the first player's for every player), else the first.
     if (devices.empty()) {
         draw->AddText(
@@ -465,13 +523,17 @@ void stick_picture(platform::Input& input, int stick, const platform::Bindings& 
         );
         return;
     }
+
     std::size_t shown = 0;
+
     for (std::size_t d = 0; d < devices.size(); ++d) {
         if (devices[d].player == std::max(s.controls.player, 0)) {
             shown = d;
         }
     }
+
     const platform::PadInputs live = input.read_device(shown);
+
     draw->AddText(
         ImVec2(at.x + dp(16.0f), at.y + height * 0.5f - ImGui::GetFontSize() * 0.5f),
         ui().soft,
@@ -479,6 +541,7 @@ void stick_picture(platform::Input& input, int stick, const platform::Bindings& 
     );
     const ImVec2 a(at.x + width - dp(16.0f) - size, at.y + (height - size) * 0.5f);
     const ImVec2 mid(a.x + size * 0.5f, a.y + size * 0.5f);
+
     draw->AddRect(a, ImVec2(a.x + size, a.y + size), ui().line_strong, dp(6.0f));
     draw->AddCircle(mid, size * 0.5f, ui().line, 48);
     const auto axis = [&](int k) {
@@ -486,12 +549,14 @@ void stick_picture(platform::Input& input, int stick, const platform::Bindings& 
     };
     float x = axis(0);
     float y = axis(1);
+
     const auto spot = [&](float px, float py) {
         return ImVec2(mid.x + px * size * 0.5f, mid.y + py * size * 0.5f);
     };
     draw->AddCircleFilled(spot(x, y), dp(4.0f), ui().dim);
     platform::tune_stick(x, y, bindings.tuning.sticks[static_cast<std::size_t>(stick)]);
     platform::StickGate gate;
+
     platform::shape_stick(x, y, gate);
     draw->AddCircleFilled(spot(x, y), dp(4.0f), kLit);
 }
@@ -500,6 +565,7 @@ void stick_picture(platform::Input& input, int stick, const platform::Bindings& 
 void stick_panel(controls::Store& store, platform::Input& input, int stick) {
     const Id id = stick == 0 ? Id::LeftStick : Id::RightStick;
     const char* side = stick == 0 ? "left" : "right";
+
     const platform::StickTuning& t =
         store.bindings(s.controls.player).tuning.sticks[static_cast<std::size_t>(stick)];
     ImGui::PushID(stick);
@@ -523,16 +589,19 @@ void stick_panel(controls::Store& store, platform::Input& input, int stick) {
         if (menu_switch(label, on) && writable(store)) {
             store.set(scope(), key_for(std::format("pad_{}_{}", side, name)), on ? "0" : "1");
         }
+
         note_hover(static_cast<int>(id));
     };
     invert("Invert horizontal", "invert_x", t.invert_x);
     invert("Invert vertical", "invert_y", t.invert_y);
     stick_picture(input, stick, store.bindings(s.controls.player));
+
     if (menu_row("Reset this stick") && writable(store)) {
         for (const char* name : {"deadzone", "outer", "sensitivity", "invert_x", "invert_y"}) {
             store.erase(scope(), key_for(std::format("pad_{}_{}", side, name)));
         }
     }
+
     note_hover(static_cast<int>(id));
     ImGui::PopID();
 }
@@ -540,16 +609,20 @@ void stick_panel(controls::Store& store, platform::Input& input, int stick) {
 // The controllers connected, each lit while a button is pressed on it, and the player it is.
 void connected_panel(platform::Input& input) {
     const auto& devices = input.devices();
+
     if (devices.empty()) {
         line("None. Connect one and it shows here.", ui().dim);
         return;
     }
+
     for (std::size_t d = 0; d < devices.size(); ++d) {
         const platform::PadInputs now = input.read_device(d);
         bool active = std::any_of(now.buttons.begin(), now.buttons.end(), [](bool b) { return b; });
+
         for (const std::int16_t a : now.axes) {
             active = active || a > 16000 || a < -16000;
         }
+
         const std::string who = devices[d].player >= 0
                                     ? std::format("Player {}", devices[d].player + 1)
                                     : std::string("No player");
@@ -576,68 +649,86 @@ void connected_panel(platform::Input& input) {
 void player_panel(controls::Store& store, platform::Input& input, int p) {
     const Id id = p == 0 ? Id::PlayerOne : Id::PlayerTwo;
     const std::vector<std::string> wants = store.players().wants[static_cast<std::size_t>(p)];
+
     const auto has = [&wants](std::string_view name) {
         return std::find(wants.begin(), wants.end(), name) != wants.end();
     };
     // The keyboard: 0 not this player's, 1 while they have no controller, 2 always.
     int keyboard = has(platform::kKeyboardFallback) ? 1 : 0;
+
     if (has(platform::kKeyboard)) {
         keyboard = 2;
     }
+
     // The controller chosen: the first name that is not the keyboard.
     std::string chosen = "none";
+
     for (const std::string& name : wants) {
         if (name != platform::kKeyboard && name != platform::kKeyboardFallback) {
             chosen = name;
             break;
         }
     }
+
     std::vector<std::pair<std::string, std::string>> choices = {
         {"auto", "Next free controller"},
         {"none", "No controller"},
     };
+
     for (const platform::Device& device : input.devices()) {
         choices.emplace_back(device.id, device.name);
     }
+
     if (std::none_of(choices.begin(), choices.end(), [&](const auto& c) {
             return c.first == chosen;
         })) {
         choices.emplace_back(chosen, "A controller not connected now");
     }
+
     int at = 0;
+
     for (std::size_t i = 0; i < choices.size(); ++i) {
         if (choices[i].first == chosen) {
             at = static_cast<int>(i);
         }
     }
+
     const bool can = !store.file(Scope::Global).read_only();
+
     const auto write = [&](int with_keyboard, const std::string& controller) {
         std::vector<std::string> names;
+
         if (controller != "none") {
             names.push_back(controller);
         }
+
         if (with_keyboard > 0) {
             names.emplace_back(
                 with_keyboard == 2 ? platform::kKeyboard : platform::kKeyboardFallback
             );
         }
+
         store.set(Scope::Global, platform::player_key(p), platform::player_value(names));
     };
     ImGui::PushID(p);
     const int count = static_cast<int>(choices.size());
+
     if (const int by = menu_choice(
             "Controller", choices[static_cast<std::size_t>(at)].second, count > 1, count > 1
         );
         by != 0 && can) {
         write(keyboard, choices[static_cast<std::size_t>((at + by + count) % count)].first);
     }
+
     note_hover(static_cast<int>(id));
     static constexpr const char* kKeyboardNames[] = {"No", "If no pad", "Always"};
+
     if (const int by =
             menu_choice("Keyboard", kKeyboardNames[keyboard], keyboard > 0, keyboard < 2);
         by != 0 && can) {
         write(std::clamp(keyboard + by, 0, 2), chosen);
     }
+
     note_hover(static_cast<int>(id));
     ImGui::PopID();
 }
@@ -646,6 +737,7 @@ void player_panel(controls::Store& store, platform::Input& input, int p) {
 // menu_bar_button, read in debug_overlay.cpp).
 void menu_open_panel() {
     const Id id = Id::MenuOpen;
+
     if (value_row(
             "Key",
             s.menu_key_capture ? std::format("press a key (Esc keeps {})", menu_bar_key_label())
@@ -654,14 +746,18 @@ void menu_open_panel() {
         )) {
         s.menu_key_capture = true;
     }
+
     note_hover(static_cast<int>(id));
+
     if (settings::get().menu_bar_key != settings::Settings{}.menu_bar_key) {
         if (sub_row("Key back to the default", ui().soft)) {
             settings::get().menu_bar_key = settings::Settings{}.menu_bar_key;
             settings::save();
         }
+
         note_hover(static_cast<int>(id));
     }
+
     if (value_row(
             "Controller button",
             s.menu_button_capture
@@ -671,19 +767,24 @@ void menu_open_panel() {
         )) {
         s.menu_button_capture = true;
     }
+
     note_hover(static_cast<int>(id));
+
     if (menu_bar_chord() || menu_bar_button() != SDL_GAMEPAD_BUTTON_INVALID) {
         if (sub_row("No button", ui().soft)) {
             settings::get().menu_bar_button = "none";
             settings::save();
         }
+
         note_hover(static_cast<int>(id));
     }
+
     if (settings::get().menu_bar_button != settings::Settings{}.menu_bar_button) {
         if (sub_row("Button back to the default", ui().soft)) {
             settings::get().menu_bar_button = settings::Settings{}.menu_bar_button;
             settings::save();
         }
+
         note_hover(static_cast<int>(id));
     }
 }
@@ -691,16 +792,19 @@ void menu_open_panel() {
 // Whether a key of `id` is another shortcut's too.
 bool shortcut_clash(shortcuts::Id id) {
     const std::vector<platform::ShortcutKey> mine = shortcuts::keys(id);
+
     for (const shortcuts::Shortcut& other : shortcuts::all()) {
         if (other.id == id) {
             continue;
         }
+
         for (const platform::ShortcutKey& k : shortcuts::keys(other.id)) {
             if (std::find(mine.begin(), mine.end(), k) != mine.end()) {
                 return true;
             }
         }
     }
+
     return false;
 }
 
@@ -710,29 +814,36 @@ void shortcuts_panel() {
     const Id id = Id::Shortcuts;
     std::string_view section;
     bool changed = false;
+
     for (const shortcuts::Shortcut& sc : shortcuts::all()) {
         if (section != sc.section) {
             section = sc.section;
             line(std::string(section), ui().dim);
         }
+
         const int index = static_cast<int>(sc.id);
         const bool waiting = s.shortcut_capture == index;
         const std::string label = shortcuts::label(sc.id);
+
         const std::string value =
             waiting ? std::format("press a key (Esc keeps {}, Delete: none)", label) : label;
+
         if (value_row(sc.name, value, waiting || shortcut_clash(sc.id) ? ui().amber : 0)) {
             s.shortcut_capture = waiting ? -1 : index;
         }
+
         note_hover(static_cast<int>(id));
         changed = changed
                   || platform::shortcut_text(shortcuts::keys(sc.id))
                          != platform::shortcut_text(platform::parse_shortcut(sc.defaults));
     }
+
     if (changed && sub_row("Hotkeys back to the defaults", ui().soft)) {
         for (const shortcuts::Shortcut& sc : shortcuts::all()) {
             shortcuts::reset(sc.id);
         }
     }
+
     note_hover(static_cast<int>(id));
 }
 
@@ -750,12 +861,15 @@ ControlsRow controls_row(Id id) {
     ControlsRow r;
     controls::Store* store = controls_store();
     platform::Input* input = frontend::input();
+
     if (store == nullptr || input == nullptr) {
         r.shown = false;
         return r;
     }
+
     const ControlsMenu& w = s.controls;
     const platform::PadTuning& tuning = store->bindings(w.player).tuning;
+
     switch (id) {
         case Id::ControlsFile:
             r.value =
@@ -811,17 +925,21 @@ ControlsRow controls_row(Id id) {
         default:
             break;
     }
+
     return r;
 }
 
 void controls_act(Id id, int by) {
     controls::Store* store = controls_store();
     platform::Input* input = frontend::input();
+
     if (store == nullptr || input == nullptr) {
         return;
     }
+
     ControlsMenu& w = s.controls;
     const platform::PadTuning& tuning = store->bindings(w.player).tuning;
+
     switch (id) {
         case Id::ControlsFile:
             w.global = !w.global;
@@ -837,16 +955,19 @@ void controls_act(Id id, int by) {
                 w.message =
                     std::format("Player {} reads every player's controls again", w.player + 1);
             }
+
             break;
         case Id::TriggerPoint:
             if (writable(*store)) {
                 const int percent = (static_cast<int>(tuning.trigger_threshold) * 100 + 127) / 255;
+
                 store->set(
                     scope(),
                     key_for("pad_trigger_threshold"),
                     std::to_string(std::clamp(percent + by, 1, 100))
                 );
             }
+
             break;
         case Id::FaceButtons:
             if (writable(*store)) {
@@ -854,18 +975,22 @@ void controls_act(Id id, int by) {
                     scope(), key_for("pad_face_buttons"), tuning.face_labels ? "position" : "labels"
                 );
             }
+
             break;
         case Id::PadBackground:
             if (writable(*store)) {
                 store->set(scope(), key_for("pad_background"), tuning.background ? "0" : "1");
             }
+
             break;
         case Id::RumbleStrength:
             if (writable(*store)) {
                 // In tens: off, 10% .. 200%.
                 const int strength = std::clamp(tuning.rumble.strength + 10 * by, 0, 200);
+
                 store->set(scope(), key_for("pad_rumble"), std::to_string(strength));
             }
+
             break;
         case Id::RumbleStyle:
             if (writable(*store)) {
@@ -875,6 +1000,7 @@ void controls_act(Id id, int by) {
                     tuning.rumble.style == platform::RumbleStyle::Classic ? "enhanced" : "classic"
                 );
             }
+
             break;
         case Id::RumbleTriggers:
             if (writable(*store)) {
@@ -882,27 +1008,32 @@ void controls_act(Id id, int by) {
                     scope(), key_for("pad_rumble_triggers"), tuning.rumble.triggers ? "0" : "1"
                 );
             }
+
             break;
         case Id::RumblePhone:
             if (writable(*store)) {
                 store->set(scope(), key_for("pad_rumble_phone"), tuning.rumble.phone ? "0" : "1");
             }
+
             break;
         case Id::PlayersReset:
             if (!store->file(Scope::Global).read_only()) {
                 store->erase(Scope::Global, platform::player_key(0));
                 store->erase(Scope::Global, platform::player_key(1));
             }
+
             break;
         case Id::ControlsReset:
             if (!writable(*store)) {
                 break;
             }
+
             if (w.confirm_reset) {
                 store->reset(scope());
                 w.message = w.global ? "Every game's controls are the defaults again"
                                      : "This game's controls are those of every game again";
             }
+
             w.confirm_reset = !w.confirm_reset;
             break;
         default:
@@ -915,11 +1046,14 @@ void draw_controls_panel(Id id) {
         file_places_panel();
         return;
     }
+
     controls::Store* store = controls_store();
     platform::Input* input = frontend::input();
+
     if (store == nullptr || input == nullptr) {
         return;
     }
+
     switch (id) {
         case Id::ControlsStatus:
             status_panel(*store);
@@ -960,25 +1094,31 @@ void controls_frame() {
     platform::Input* input = frontend::input();
     controls::Store* store = controls_store();
     ControlsMenu& w = s.controls;
+
     if (input == nullptr || store == nullptr) {
         return;
     }
+
     // The menu gone, a capture under way ends: the pads are the game's again.
     if (!s.menu_open) {
         if (w.capture_target >= 0 || input->capturing()) {
             input->end_capture();
             w.capture_target = -1;
         }
+
         w.confirm_reset = false;
         s.menu_key_capture = false;
         s.shortcut_capture = -1;
         s.menu_button_capture = false;
         return;
     }
+
     if (w.capture_target < 0) {
         return;
     }
+
     input->poll_capture();
+
     if (const std::optional<Binding> got = input->take_captured()) {
         captured(*store, *input, *got);
     } else if (ImGui::GetTime() - w.capture_since > kCaptureTimeout) {
@@ -995,6 +1135,7 @@ void controls_cancel_capture() {
     if (platform::Input* input = frontend::input()) {
         input->end_capture();
     }
+
     s.controls.capture_target = -1;
 }
 
