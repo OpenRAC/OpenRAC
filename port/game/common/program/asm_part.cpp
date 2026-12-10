@@ -33,6 +33,7 @@ fs::path default_part(const openrac::program::Options& o) {
 #else
     const char* suffix = ".so";
 #endif
+
     return o.data / "asm-part" / ("lib" + openrac::program::program_name() + "-part" + suffix);
 }
 
@@ -51,6 +52,7 @@ namespace openrac::program {
 
 void load_asm_part(const Options& o) {
     const bool named = !o.asm_part.empty();
+
     // Built with the disc, or with no assembly at all: nothing is called through a slot, and a
     // part left in the data folder (another build's) is not this one's.
     if (!kHasSlots) {
@@ -60,32 +62,42 @@ void load_asm_part(const Options& o) {
                 o.asm_part.string()
             );
         }
+
         return;
     }
+
     const fs::path path = named ? o.asm_part : default_part(o);
     std::error_code ec;
+
     if (!fs::is_regular_file(path, ec)) {
         if (named) {
             log::fatalf("--asm-part {}: no such file", path.string());
         }
+
         return;
     }
+
     std::string error;
     void* library = mods::library::open(path, error);
+
     if (library == nullptr) {
         log::fatalf(
             "the part of the game built from your disc ({}) does not load: {}", path.string(), error
         );
     }
+
     using Register = int (*)();
     auto entry = reinterpret_cast<Register>(mods::library::symbol(library, "openrac_asm_register"));
+
     if (entry == nullptr) {
         log::fatalf(
             "{} is not a part of the game built from a disc (no openrac_asm_register)",
             path.string()
         );
     }
+
     const int count = entry();
+
     if (count < 0) {
         log::fatalf(
             "{} does not fit this game (it asks for what the game does not have): set the "
@@ -93,6 +105,7 @@ void load_asm_part(const Options& o) {
             path.string()
         );
     }
+
     g_loaded = true;
     log::header(std::format("disc part {} ({} functions)", path.filename().string(), count));
 }
@@ -110,6 +123,7 @@ extern "C" void* openrac_asm_external(void* fn, const char* name) {
             g_loaded ? "too old for this game" : "not there"
         );
     }
+
     return fn;
 }
 
@@ -122,5 +136,6 @@ extern "C" void* openrac_asm_global(const char* name) {
     }
     OPENRAC_PART_GLOBALS(OPENRAC_PART_ADDRESS)
 #undef OPENRAC_PART_ADDRESS
+
     return nullptr;
 }

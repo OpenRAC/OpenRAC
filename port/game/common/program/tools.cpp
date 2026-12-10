@@ -47,6 +47,7 @@ constexpr int kTeleportHold = 10;
 // The value of a variable, as a string that ends in a NUL (sscanf and fopen want one).
 std::optional<std::string> env_string(env::Var var) {
     const std::optional<std::string_view> found = env::value(var);
+
     return found ? std::optional<std::string>(std::string(*found)) : std::nullopt;
 }
 
@@ -65,21 +66,26 @@ const openrac_game_tools* tools() {
 
 void apply_unlocks(std::int64_t since) {
     static bool done = false;
+
     if (done || (!g_options.unlock_all_weapons && !g_options.unlock_all_gadgets)) {
         return;
     }
+
     const auto* play = openrac_game_play_host;
     std::int32_t level = -1;
+
     if (since < 0
         && (g_window || !play || !play->phase
             || play->phase(&level) != OPENRAC_GAME_PHASE_PLAYING)) {
         return;
     }
+
     done = true;
     const char* what = g_options.unlock_all_weapons
                            ? (g_options.unlock_all_gadgets ? "all" : "weapons")
                            : "gadgets";
     const int changed = tools() && tools()->give ? tools()->give(what) : -1;
+
     if (changed < 0) {
         log::warn("This game cannot unlock {} from the command line", what);
     } else {
@@ -101,8 +107,10 @@ void apply_give(std::int64_t since) {
     for (unsigned entry = 0; !rest.empty() && entry < 64; ++entry) {
         const std::size_t comma = rest.find(',');
         std::string_view item = rest.substr(0, comma);
+
         rest = comma == std::string_view::npos ? std::string_view{} : rest.substr(comma + 1);
         const std::size_t at = item.find('@');
+
         const long frame = at == std::string_view::npos
                                ? 0
                                : std::strtol(std::string(item.substr(at + 1)).c_str(), nullptr, 10);
@@ -165,6 +173,7 @@ pthread_t g_game_thread;
 // On the game's thread, wherever it spins: the report's backtrace is the function that does.
 void on_stuck(int) {
     crash::Text reason;
+
     reason.str("stuck: no vertical blank for ").dec(g_stuck_seconds).str(" seconds");
     crash::report(reason.c_str(), crash::Kind::Fatal);
     std::_Exit(4);
@@ -227,6 +236,7 @@ void check_stuck(int level, std::int64_t since) {
     if (g_stuck_seconds == 0) {
         g_stuck_seconds = std::max(1l, std::strtol(script->c_str(), nullptr, 10));
         const std::size_t colon = script->find(':');
+
         frames =
             colon == std::string::npos ? 0 : std::strtol(script->c_str() + colon + 1, nullptr, 10);
         g_last_blank = now_ms();
@@ -242,6 +252,7 @@ void check_stuck(int level, std::int64_t since) {
 void run_tools() {
     const std::int64_t since = since_control();
     const int level = openrac_game_loaded_overlay();
+
     runtime::rearm_soft_faults();
     check_stuck(level, since);
     apply_unlocks(since);
@@ -272,6 +283,7 @@ void write_state_dump() {
     }
 
     const int level = openrac_game_loaded_overlay();
+
     std::string json = std::format(
         "{{\"game\":\"{}\",\"frame\":{},\"level\":{},\"level_name\":\"{}\",\"since_control\":{}",
         openrac_game.id,

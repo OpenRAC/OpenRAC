@@ -57,6 +57,7 @@ std::uint64_t g_dump_bytes = 0;
 // The canonical 44-byte header of 16-bit PCM at the output's rate, little-endian.
 std::array<std::uint8_t, 44> wav_header(std::uint32_t data_bytes) {
     std::array<std::uint8_t, 44> h{};
+
     const auto put = [&h](std::size_t at, std::uint32_t value, int bytes) {
         for (int i = 0; i < bytes; ++i) {
             h[at + static_cast<std::size_t>(i)] = static_cast<std::uint8_t>(value >> (i * 8));
@@ -66,6 +67,7 @@ std::array<std::uint8_t, 44> wav_header(std::uint32_t data_bytes) {
         std::copy_n(text, 4, h.begin() + static_cast<std::ptrdiff_t>(at));
     };
     const std::uint32_t frame = platform::kAudioChannels * sizeof(std::int16_t);
+
     tag(0, "RIFF");
     put(4, data_bytes + 36, 4);
     tag(8, "WAVE");
@@ -79,20 +81,26 @@ std::array<std::uint8_t, 44> wav_header(std::uint32_t data_bytes) {
     put(34, 16, 2);
     tag(36, "data");
     put(40, data_bytes, 4);
+
     return h;
 }
 
 void open_dump() {
     const std::optional<std::string_view> path = env::value(env::Var::AudioDump);
+
     if (!path || g_dump != nullptr) {
         return;
     }
+
     g_dump = std::fopen(std::string(*path).c_str(), "wb");
+
     if (g_dump == nullptr) {
         log::warn("OPENRAC_AUDIO_DUMP: {} cannot be written", *path);
         return;
     }
+
     const auto header = wav_header(0);
+
     std::fwrite(header.data(), 1, header.size(), g_dump);
 }
 
@@ -108,7 +116,9 @@ void close_dump() {
     if (g_dump == nullptr) {
         return;
     }
+
     const auto header = wav_header(static_cast<std::uint32_t>(g_dump_bytes));
+
     std::fseek(g_dump, 0, SEEK_SET);
     std::fwrite(header.data(), 1, header.size(), g_dump);
     std::fclose(g_dump);
@@ -125,6 +135,7 @@ int ahead_frames() {
 #endif
     const std::int64_t ms =
         std::clamp<std::int64_t>(env::integer(env::Var::AudioBufferMs, kDefaultMs), 0, 200);
+
     return static_cast<int>(ms * platform::kAudioRate / 1000);
 }
 
@@ -147,21 +158,26 @@ HealthWindow g_health;
 
 void report_health() {
     const platform::AudioOutput::Health h = g_sound->take_health();
+
     if (stats::enabled()) {
         stats::gauge("audio short frames", h.short_frames);
         stats::gauge("audio request gap ms", h.worst_gap_ms);
         stats::gauge("audio mix ms", h.worst_render_ms);
     }
+
     g_health.short_frames += h.short_frames;
     g_health.worst_gap_ms = std::max(g_health.worst_gap_ms, h.worst_gap_ms);
     g_health.worst_render_ms = std::max(g_health.worst_render_ms, h.worst_render_ms);
     const std::uint64_t now = SDL_GetTicks();
+
     if (g_health.since_ms == 0) {
         g_health.since_ms = now;
     }
+
     if (now - g_health.since_ms < kHealthSeconds * 1000) {
         return;
     }
+
     if (g_health.short_frames > 0) {
         log::warn(
             "audio: {:.1f} ms of silence in the last {} s, the mixer fell behind (longest mix "
@@ -172,6 +188,7 @@ void report_health() {
             g_health.worst_gap_ms
         );
     }
+
     g_health = {now, 0, 0.0, 0.0};
 }
 
@@ -209,6 +226,7 @@ void close_sound() {
 void open_sound(bool report) {
     std::string why;
     const int ahead = ahead_frames();
+
     open_dump();
     g_sound = platform::AudioOutput::open(
         why,
@@ -241,6 +259,7 @@ void open_sound(bool report) {
         if (report) {
             log::warn("no sound: {}", why);
         }
+
         return;
     }
 

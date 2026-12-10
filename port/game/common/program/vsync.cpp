@@ -68,8 +68,10 @@ std::optional<std::string> env_string(env::Var var) {
 // What a crash report says the game was doing (common/crash.h): sampled each frame.
 void sample_state() {
     crash::GameState s;
+
     s.frame = g_frame;
     const int level = openrac_game_loaded_overlay();
+
     s.level = level == OPENRAC_OVERLAY_EXE ? -1 : level;
 
     if (openrac_game_mode != nullptr) {
@@ -135,6 +137,7 @@ constexpr long kStallTicks = 1200;
 // which wait it was (on Windows as the module and its offset, for the build's PDB).
 void report_stall(bool sent) {
     static long undrawn = 0;
+
     undrawn = sent ? 0 : undrawn + 1;
 
     if (undrawn != kStallTicks) {
@@ -144,6 +147,7 @@ void report_stall(bool sent) {
     const int level = openrac_game_loaded_overlay();
     std::uint32_t mode = 0;
     const bool has_mode = openrac_game_mode != nullptr && openrac_game_mode(&mode) != 0;
+
     log::warn(
         "the game has sent no picture for {} ticks (level {}, game mode {}): it waits in",
         kStallTicks,
@@ -154,6 +158,7 @@ void report_stall(bool sent) {
     for (int depth = 0; depth < 14; ++depth) {
         // A C string: openrac_host_caller leaves "?" past the stack's end.
         char who[256] = "";
+
         openrac_host_caller(depth, who, sizeof(who));
 
         if (std::strcmp(who, "?") != 0 && who[0] != '\0') {
@@ -203,6 +208,7 @@ void apply_writes() {
             && now >= 0 && now >= static_cast<std::int64_t>(frame)
             && now < static_cast<std::int64_t>(frame + length)) {
             const std::uint32_t word = static_cast<std::uint32_t>(value);
+
             std::memcpy(G(static_cast<gaddr>(address)), &word, 4);
         }
 
@@ -219,11 +225,13 @@ std::chrono::steady_clock::time_point g_tick_resumed{};
 // [debug tools] (debug_overlay.h).
 std::chrono::microseconds tick_period() {
     auto period = std::chrono::microseconds(1000000 / tick_rate());
+
     if (openrac_game_tick_stretch > 1.0f) {
         period = std::chrono::microseconds(
             std::llround(static_cast<double>(period.count()) * openrac_game_tick_stretch)
         );
     }
+
     // A mod's slow motion (openrac_api.time_stretch): the same ticks, each lasting longer.
     if (const float stretch = mods::time_stretch(); stretch > 1.0f) {
         period =
@@ -238,6 +246,7 @@ std::chrono::microseconds tick_period() {
         );
     }
 #endif
+
     return period;
 }
 
@@ -273,6 +282,7 @@ void finish() {
     // the exit, its destructor freed the stream into SDL's freed state: the heap was corrupted
     // and the program faulted on its way out.
     close_sound();
+
     // Join rendering while the window, profiler and GPU owners still exist.
     if (g_window) {
         frontend::close();
@@ -298,6 +308,7 @@ void finish() {
 // replace, and counted its time in fiftieths.
 static void keep_sixty_hz() {
     const openrac_front_end* fe = openrac_game_front_end;
+
     if (fe != nullptr && fe->video_mode != 0 && GREF(std::uint8_t, fe->video_mode) != 0) {
         GREF(std::uint8_t, fe->video_mode) = 0;
     }
@@ -312,6 +323,7 @@ int end_game_tick() {
                   .count();
     const auto entered = std::chrono::steady_clock::now();
     double entered_late = 0.0, set_late = 0.0;  // after the tick's due time (OPENRAC_MOTION_LOG)
+
     crash::breadcrumb(
         crash::BreadcrumbThread::Main, "game tick yielded", g_frame, crash::BreadcrumbValue::Tick
     );
@@ -330,26 +342,32 @@ int end_game_tick() {
     static bool sent_once = false;
     const bool sent = !g_vsync_since_kick;
     const bool keep_unsent = !sent && sent_once;
+
     sent_once = sent_once || sent;
     // A blank a send makes inside a picture the game said spans its sends draws nothing; the one
     // that ends the picture draws the lists sent before its last too (program/picture_lists.h).
     const bool within_picture = g_send_within_picture;
     const std::uint32_t chain = g_chain;
+
     const std::vector<std::uint32_t> earlier =
         within_picture ? std::vector<std::uint32_t>{} : g_picture_lists.take(chain);
 #ifdef OPENRAC_FRONTEND
     const std::uint32_t draws = g_reports_draws ? g_draws : ~0u;
     bool keep = false;
+
     if (g_window) {
         const auto* ram = runtime::Memory::get().base();
         const std::span<const std::uint8_t> memory(ram, runtime::Memory::get().ram_size());
+
         // Imported moby classes live past RAM (rac1/host/foreign_class.c): poses read them there.
         scene::set_moby_class_region({ram + GUEST_PORT_LOW, GUEST_PORT_LOW_SIZE}, GUEST_PORT_LOW);
         // Undrawn ticks preserve the last picture, including ticks between a picture's lists.
         static UndrawnTicks undrawn;
         const bool in_level = openrac_game_loaded_overlay() != OPENRAC_OVERLAY_EXE;
+
         keep = !within_picture && undrawn.keep(g_reports_draws, draws, in_level);
         const bool capture = !within_picture && !keep_unsent && !keep;
+
         if (capture && !frontend::prepare_frame(memory, chain, earlier)) {
             leave();
         }
@@ -378,6 +396,7 @@ int end_game_tick() {
         // count from it).
         const auto period = tick_period();
         const auto now = std::chrono::steady_clock::now();
+
         // How late the tick is, for the window to leave a frame out rather than fall further behind
         // (not after a long stop, a level loading: the count below starts again from now).
         const bool counted = g_next_frame.time_since_epoch().count() != 0
@@ -396,6 +415,7 @@ int end_game_tick() {
                 : std::chrono::duration<double>(0.0)
         );
         const auto* ram = runtime::Memory::get().base();
+
         if (!within_picture) {
             g_draws = 0;
         }
@@ -475,6 +495,7 @@ int end_game_tick() {
 
     using namespace std::chrono;
     const auto now = steady_clock::now();
+
     // OPENRAC_FPS: the frames per second over each 300 frames, in the log. OPENRAC_UNCAPPED: no
     // wait for the next frame's time (the game then runs as fast as the machine allows: a measure,
     // not a way to play, since the game's tick is its frame).
@@ -495,6 +516,7 @@ int end_game_tick() {
         for (const char* at = watch->c_str(); at && *at;) {
             unsigned long address = 0, count = 1;
             char kind = 'f';
+
             std::sscanf(at, "%lx:%lu:%c", &address, &count, &kind);
 
             if (kind == 'h') {
@@ -506,6 +528,7 @@ int end_game_tick() {
 
                 for (; n >= 2; n -= 2, lane += 8) {
                     std::uint64_t v;
+
                     std::memcpy(&v, lane, 8);
                     hash = (hash ^ v) * 0x100000001b3ull;
                     hash ^= hash >> 29;
@@ -513,6 +536,7 @@ int end_game_tick() {
 
                 if (n != 0) {
                     std::uint32_t v;
+
                     std::memcpy(&v, lane, 4);
                     hash = (hash ^ v) * 0x100000001b3ull;
                 }
@@ -524,11 +548,13 @@ int end_game_tick() {
             for (unsigned long i = 0; i < count && i < 32; ++i) {
                 std::uint32_t w;
                 const gaddr at_word = static_cast<gaddr>(address + 4 * i);
+
                 const gaddr from = kind == 'd'   ? OPENRAC_DATA(at_word)
                                    : kind == 'l' ? OPENRAC_LDATA(0, at_word)
                                                  : at_word;
                 std::memcpy(&w, G(from), 4);
                 float f;
+
                 std::memcpy(&f, &w, 4);
                 line += kind != 'f' ? std::format(" {}", static_cast<std::int32_t>(w))
                                     : std::format(" {:.4f}", f);
@@ -549,6 +575,7 @@ int end_game_tick() {
 
     if (guard) {
         unsigned long from = 0, address = 0, bytes = 4, skip = 0;
+
         std::sscanf(guard->c_str(), "%lu:%lx:%lx:%lu", &from, &address, &bytes, &skip);
 
         // The guard is set from frame FROM on. g_frame counts up from 0, so the cast keeps its
@@ -596,21 +623,26 @@ int end_game_tick() {
     }
 
     const auto period = tick_period();
+
     g_next_frame += period;
 #ifdef OPENRAC_FRONTEND
     // Until the next tick is due, frames at the display's rate (each swap waits for a refresh),
     // the scene moved on from the last tick's to this one's by when each is shown.
     if (g_window) {
         int frames = 0;
+
         if (frontend::wants_between()) {
             g_next_frame += frontend::take_shot_time();
+
             for (int drawn; (drawn = frontend::between(g_next_frame)) != 0; ++frames) {
                 if (drawn < 0) {
                     leave();
                 }
+
                 g_next_frame += frontend::take_shot_time();
             }
         }
+
         frontend::note_between(frames, tick_work, entered_late, set_late);
     }
 #endif
@@ -624,6 +656,7 @@ int end_game_tick() {
         if (!render_pending) {
             wait.emplace("wait", profiling::ZoneColour::Idle);
         }
+
         precise_wait::until(g_next_frame);
     }
 #ifdef OPENRAC_FRONTEND
@@ -634,6 +667,7 @@ int end_game_tick() {
     if (g_window && !frontend::hold()) {
         leave();
     }
+
     // With responsive_controls, the tick about to run reads the pad as it is now: read at the last
     // tick's end, it was the wait (and the frames drawn between ticks) old, up to a tick.
     if (g_window) {
@@ -644,6 +678,7 @@ int end_game_tick() {
     crash::breadcrumb(
         crash::BreadcrumbThread::Main, "game tick resumed", g_frame, crash::BreadcrumbValue::Tick
     );
+
     return static_cast<int>(g_frame & 1);
 }
 

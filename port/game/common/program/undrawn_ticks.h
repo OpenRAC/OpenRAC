@@ -31,6 +31,7 @@ public:
 
         m_kept = kept ? m_kept + 1 : 0;
         m_last_drew = kept || draws != 0;
+
         return kept;
     }
 

@@ -79,6 +79,7 @@ int play_movie(
     }
 
     const media::VideoSequence& sequence = player->movie().sequence();
+
     log::info(
         "movie at sector {}: {}x{}, {}/{} fps, audio channel {}",
         lsn,
@@ -102,6 +103,7 @@ int play_movie(
     std::shared_ptr<const media::VideoFrame> shown;
     std::uint16_t previous = 0xFFFF;
     int skipped = 0;
+
     auto pace = [&] {
         using namespace std::chrono;
         const auto now = steady_clock::now();
@@ -148,6 +150,7 @@ int play_movie(
 
         const std::uint64_t handed = (blank + 1) * per_blank;
         const std::uint64_t held = output ? static_cast<std::uint64_t>(output->queued_frames()) : 0;
+
         const double heard =
             static_cast<double>(handed > held ? handed - held : 0) / platform::kAudioRate;
         auto frame = player->frame_at(heard);
@@ -183,6 +186,7 @@ int play_movie(
         // Start skips when pressed during the movie: what is held as it starts is not a press.
         std::uint16_t buttons = 0xFFFF;
         std::uint8_t analog[4];
+
         openrac_game_pad_through_mods(0, &buttons, analog);  // a mod's key bound to Start skips too
 
         if (blank == 0) {
@@ -191,6 +195,7 @@ int play_movie(
 
         const bool start_now = (buttons & 0x0008) == 0;
         const bool start_before = (previous & 0x0008) == 0;
+
         previous = buttons;
 
         if (start_skips && start_now && !start_before) {
@@ -210,6 +215,7 @@ int play_movie(
     if (shown) {
         crash::breadcrumb(crash::BreadcrumbThread::Main, "movie fade-out started");
     }
+
     for (int step = 0; step <= 4 && shown && overlay == nullptr; ++step) {
         frontend::show_picture(
             rgba.data(),

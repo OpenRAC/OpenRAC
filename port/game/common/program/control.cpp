@@ -99,6 +99,7 @@ struct Reader {
 
     std::string string() {
         std::string out;
+
         at++;  // the opening quote
 
         while (at < s.size() && s[at] != '"') {
@@ -126,11 +127,13 @@ struct Reader {
 
         ok = ok && at < s.size();
         at++;
+
         return out;
     }
 
     Value value(int depth = 0) {
         Value v;
+
         space();
 
         if (at >= s.size() || depth > 16) {
@@ -194,6 +197,7 @@ struct Reader {
             at += 4;
         } else {
             char* end = nullptr;
+
             v.number = std::strtod(s.c_str() + at, &end);
 
             if (end == s.c_str() + at) {
@@ -215,6 +219,7 @@ std::string num(double v) {
     }
 
     char text[32];
+
     std::snprintf(text, sizeof(text), "%.4f", v);
     std::string out = text;
 
@@ -298,11 +303,13 @@ void reader() {
         }
 
         std::lock_guard hold(g_lock);
+
         g_lines.push_back(line);
         g_more.notify_one();
     }
 
     std::lock_guard hold(g_lock);
+
     g_closed = true;
     g_more.notify_one();
 }
@@ -310,6 +317,7 @@ void reader() {
 // The answers are the control protocol on stdout, not log lines: one tagged line each.
 void send_line(const std::string& json) {
     const std::string line = "@openrac-control " + json + "\n";
+
     std::fwrite(line.data(), 1, line.size(), stdout);
     std::fflush(stdout);
 }
@@ -367,6 +375,7 @@ int32_t scene_playing(int32_t* frame) {
 std::string status() {
     int32_t level = -1;
     const int now = phase(&level);
+
     std::string out =
         "\"tick\": " + std::to_string(g_tick) + ", \"phase\": \"" + phase_name(now)
         + "\", \"level\": " + std::to_string(level) + ", \"level_name\": "
@@ -384,6 +393,7 @@ std::string status() {
 
     int32_t frame = 0;
     const int32_t scene = scene_playing(&frame);
+
     out += ", \"scene\": "
            + (scene >= 0 ? "{\"number\": " + std::to_string(scene)
                                + ", \"frame\": " + std::to_string(frame) + "}"
@@ -431,6 +441,7 @@ std::string mobys(const Value& c) {
     }
 
     std::vector<openrac_game_moby_state> all(4096);
+
     all.resize(static_cast<std::size_t>(play()->mobys(all.data(), 4096)));
     float near[3];
     const bool by_place = c["near"].vec3(near);
@@ -463,6 +474,7 @@ std::string mobys(const Value& c) {
         }
 
         const int32_t uid = play()->moby_uid != nullptr ? play()->moby_uid(m.slot) : -1;
+
         rows.push_back(
             {distance,
              "{\"slot\": " + std::to_string(m.slot) + ", \"spawn_id\": " + std::to_string(uid)
@@ -503,6 +515,7 @@ std::string ground(const Value& c) {
     }
 
     const float top = at[2] + static_cast<float>(c["above"].num(2.0));
+
     // A narrow box: the query fills at most its room, so a tall one could leave the floor out.
     const float lo[3] =
         {at[0] - 0.25f, at[1] - 0.25f, top - static_cast<float>(c["depth"].num(60.0))};
@@ -568,6 +581,7 @@ std::string ground(const Value& c) {
     const float point[3] = {at[0], at[1], best};
     const float sign = floor->normal[2] < 0.0f ? -1.0f : 1.0f;
     const float up[3] = {floor->normal[0] * sign, floor->normal[1] * sign, floor->normal[2] * sign};
+
     return "\"ok\": true, \"found\": true, \"position\": " + vec(point) + ", \"normal\": " + vec(up)
            + ", \"surface\": " + std::to_string(floor->type & 31u)
            + ", \"moby\": " + std::to_string(floor->moby);
@@ -617,6 +631,7 @@ std::string camera(const Value& c) {
     const float u[3] =
         {f[1] * l[2] - f[2] * l[1], f[2] * l[0] - f[0] * l[2], f[0] * l[1] - f[1] * l[0]};
     const float rows[9] = {f[0], f[1], f[2], l[0], l[1], l[2], u[0], u[1], u[2]};
+
     return play()->camera_set(eye, rows) != 0 ? "\"ok\": true"
                                               : "\"ok\": false, \"error\": \"not in a level\"";
 }
@@ -636,16 +651,20 @@ void stick(const Value& v, std::uint8_t& x, std::uint8_t& y) {
 std::string review_view(const Value& command) {
 #ifdef OPENRAC_FRONTEND
     namespace overlay = frontend::debug_overlay;
+
     const auto rejected = [](const char* reason) {
         return "\"ok\": false, \"error\": " + quoted(reason);
     };
     std::array<float, 3> eye{}, look{};
     int32_t level = -1;
+
     if (phase(&level) != OPENRAC_GAME_PHASE_PLAYING || !command["eye"].vec3(eye.data())
         || !command["look_at"].vec3(look.data())) {
         return rejected("review_view requires a playable level, eye and look_at");
     }
+
     std::array<float, 3> forward{look[0] - eye[0], look[1] - eye[1], look[2] - eye[2]};
+
     const float length =
         std::sqrt(forward[0] * forward[0] + forward[1] * forward[1] + forward[2] * forward[2]);
     const auto bounded_position = [](const std::array<float, 3>& position) {
@@ -653,21 +672,26 @@ std::string review_view(const Value& command) {
             return std::isfinite(value) && std::abs(value) <= 1e7f;
         });
     };
+
     if (!bounded_position(eye) || !std::isfinite(length) || length < 1e-4f) {
         return rejected("review_view requires finite positions and a nonzero direction");
     }
 
     const auto lighting = command["lighting"].str();
+
     const int lighting_mode = lighting == "original"   ? 0
                               : lighting == "combined" ? 1
                               : lighting == "coverage" ? 4
                                                        : -1;
+
     if (command.has("lighting") && lighting_mode < 0) {
         return rejected("review_view lighting must be original, combined or coverage");
     }
+
     if (command.has("hero_anchor")) {
         std::array<float, 3> anchor{};
         const auto* tools = openrac_game_tools_host;
+
         if (!command["hero_anchor"].vec3(anchor.data()) || !bounded_position(anchor) || !tools
             || !tools->teleport || !tools->teleport(anchor.data())) {
             return rejected("review_view could not place the hero at its explicit anchor");
@@ -677,6 +701,7 @@ std::string review_view(const Value& command) {
     for (float& value : forward) {
         value /= length;
     }
+
     overlay::place_review_camera(
         level, eye, forward, lighting_mode >= 0 ? std::optional(lighting_mode) : std::nullopt
     );
@@ -766,6 +791,7 @@ bool handle(const std::string& line) {
                 static_cast<float>(c["yaw"].num(0.0) * 3.14159265358979323846 / 180.0);
             const uint32_t flags = (c["ground"].boolean ? 0x2u : 0u) | 0x1u;
             const int asked = p->hero_place(at, yaw, flags);
+
             answer(
                 id,
                 asked ? "\"ok\": true, \"note\": \"the hero is there after the next tick (step)\""
@@ -878,11 +904,13 @@ void tick() {
             done = done || reached;
         } else if (g_run.kind == "shot") {
             const int state = g_shot_state;
+
             done = done || state >= 2;
 
             if (done) {
                 g_run.on = false;
                 std::string path;
+
                 {
                     std::lock_guard hold(g_shot_lock);
                     path = g_shot_path;
@@ -922,6 +950,7 @@ void tick() {
     // Held: the commands, until one runs ticks.
     for (;;) {
         std::unique_lock hold(g_lock);
+
         g_more.wait(hold, [] { return !g_lines.empty() || g_closed; });
 
         if (g_lines.empty()) {
@@ -930,6 +959,7 @@ void tick() {
         }
 
         const std::string line = g_lines.front();
+
         g_lines.pop_front();
         hold.unlock();
 
@@ -979,6 +1009,7 @@ std::string take_shot() {
     }
 
     std::lock_guard hold(g_shot_lock);
+
     return g_shot_path;
 }
 

@@ -97,6 +97,7 @@ bool read_map(
     }
 
     out = std::move(map);
+
     return true;
 }
 
@@ -110,6 +111,7 @@ bool parse_custom_map(
     std::string& error
 ) {
     json::Value root;
+
     return json::parse(text, root, error) && read_map(root, game, version, out, error);
 }
 
@@ -121,10 +123,13 @@ bool parse_destinations(
     std::string& error
 ) {
     json::Value root;
+
     if (!json::parse(text, root, error)) {
         return false;
     }
+
     const auto& entries = root["destinations"];
+
     if (root["format"].number() != 1 || root["game"].string() != game || game != "rac1"
         || root["version"].string() != version || !entries.is_array() || entries.items().empty()
         || entries.items().size() > 256) {
@@ -132,12 +137,16 @@ bool parse_destinations(
             "destinations.json must contain 1 to 256 Ratchet & Clank destinations for this disc";
         return false;
     }
+
     std::vector<CustomMap> maps;
+
     for (const auto& entry : entries.items()) {
         CustomMap map;
+
         if (!read_map(entry, game, version, map, error)) {
             return false;
         }
+
         // IDs also name the stack's private subdirectories: never accept paths here.
         if (map.id.empty() || map.id == "." || map.id == ".."
             || std::any_of(
@@ -156,9 +165,12 @@ bool parse_destinations(
                 "destination IDs must be unique folder IDs using lowercase letters, digits, - or _";
             return false;
         }
+
         maps.push_back(std::move(map));
     }
+
     out = std::move(maps);
+
     return true;
 }
 

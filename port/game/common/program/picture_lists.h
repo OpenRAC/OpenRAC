@@ -39,7 +39,9 @@ public:
         if (!m_spans || m_lists.size() >= kMostPictureLists) {
             return false;
         }
+
         m_lists.push_back(previous);
+
         return true;
     }
 
@@ -48,14 +50,17 @@ public:
     // again holds what it was last sent with). The game's word ends with the picture.
     [[nodiscard]] std::vector<std::uint32_t> take(std::uint32_t last) {
         std::vector<std::uint32_t> lists;
+
         for (auto at = m_lists.rbegin(); at != m_lists.rend(); ++at) {
             if (*at != last && std::find(lists.begin(), lists.end(), *at) == lists.end()) {
                 lists.push_back(*at);
             }
         }
+
         std::reverse(lists.begin(), lists.end());
         m_lists.clear();
         m_spans = false;
+
         return lists;
     }
 

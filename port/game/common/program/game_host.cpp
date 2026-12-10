@@ -78,6 +78,7 @@ int openrac_mod_pages_label(int, int, char* out, int size) {
     if (out != nullptr && size > 0) {
         out[0] = '\0';
     }
+
     return 0;
 }
 
@@ -217,6 +218,7 @@ void openrac_game_draw(unsigned layers) {
         if (g_window) {
             frontend::recorder::view_layers(layers);
         }
+
         // The world's terrain: the camera it is drawn with is the frame's world camera.
         if (g_window && (layers & OPENRAC_DRAW_TERRAIN) != 0) {
             const auto* ram = runtime::Memory::get().base();
@@ -421,6 +423,7 @@ void openrac_game_list_call(
         pairs.push_back(address);
         pairs.push_back(size);
         const auto* bytes = static_cast<const std::uint8_t*>(G(from));
+
         memory.insert(memory.end(), bytes, bytes + size);
     }
 
@@ -678,6 +681,7 @@ int openrac_game_hud_texts(openrac_game_hud_text* out, int max) {
     return c_boundary::call("openrac_game_hud_texts", 0, [&]() -> int {
         const std::vector<openrac_hud_text> lines = mods::hud_texts();
         const int n = static_cast<int>(lines.size());
+
         for (int i = 0; out != nullptr && i < n && i < max; ++i) {
             const openrac_hud_text& l = lines[static_cast<std::size_t>(i)];
             openrac_game_hud_text& o = out[i];
@@ -840,14 +844,17 @@ void openrac_game_moby_local_pose(gaddr moby) {
     c_boundary::call("openrac_game_moby_local_pose", [&] {
 #ifdef OPENRAC_FRONTEND
         const auto mods = scene::extra_joint_modifiers(moby);
+
         if (mods.empty()) {
             return;
         }
         const gaddr cls = *static_cast<const gaddr*>(G(moby + 0x24));
+
         if (cls == 0) {
             return;
         }
         const unsigned joints = *static_cast<const std::uint8_t*>(G(cls + 0x08));
+
         // As moby_animation.cpp's evaluate_keys applies a mode 0 modifier: q * rotation, the scale
         // multiplied, the translation added.
         for (const auto& m : mods) {
@@ -861,6 +868,7 @@ void openrac_game_moby_local_pose(gaddr moby) {
             rec[1] = q[3] * r[1] + r[3] * q[1] + (q[2] * r[0] - q[0] * r[2]);
             rec[2] = q[3] * r[2] + r[3] * q[2] + (q[0] * r[1] - q[1] * r[0]);
             rec[3] = q[3] * r[3] - (q[0] * r[0] + q[1] * r[1] + q[2] * r[2]);
+
             for (unsigned k = 0; k < 3; ++k) {
                 rec[4 + k] *= m.scale[k];
                 rec[8 + k] += m.trans[k];
@@ -983,6 +991,7 @@ void openrac_game_pad_after_mods(int port, uint8_t* report, int size) {
                 if (((before & ~skipped) >> kPressureBit[n]) & 1) {
                     report[6 + n] = 0xFF;
                 }
+
                 if (((buttons & ~skipped) >> kPressureBit[n]) & 1) {
                     report[6 + n] = 0;
                 }
@@ -1039,6 +1048,7 @@ int openrac_game_pad(int port, uint16_t* buttons, uint8_t analog[4]) {
 namespace {
 std::span<const std::uint8_t> game_ram() {
     const auto* ram = runtime::Memory::get().base();
+
     return {ram, runtime::Memory::get().ram_size()};
 }
 }  // namespace
@@ -1358,6 +1368,7 @@ void openrac_frame_view_begin(int view, const openrac_frame_viewport* rect) {
     c_boundary::call("openrac_frame_view_begin", [&] {
 #ifdef OPENRAC_FRONTEND
         static_assert(OPENRAC_FRAME_VIEWS == renderer::kFrameViews);
+
         if (g_window && rect != nullptr) {
             frontend::recorder::view_begin(view, *rect);
         }

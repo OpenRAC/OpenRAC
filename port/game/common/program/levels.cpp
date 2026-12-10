@@ -80,6 +80,7 @@ bool rac2_level_program(int level, std::vector<std::uint8_t>* bytes) {
 
         const std::uint64_t data = start + word(head, 0x10) * kSector;
         const std::vector<std::uint8_t> slot = iso->read_bytes(data, 8);
+
         *bytes = iso->read_bytes(data + word(slot, 0), word(slot, 4));
         return !bytes->empty();
     } catch (const std::exception& e) {
@@ -115,17 +116,21 @@ bool rac3_level_program(int level, std::vector<std::uint8_t>* bytes) {
             iso.emplace(assets::disc::IsoImage::open(image));
             const std::uint64_t sectors = iso->sector_count();
             const std::uint64_t size = sectors > kTocSector ? (sectors - kTocSector) * kSector : 0;
+
             toc = iso->read_bytes(kTocSector * kSector, std::min<std::uint64_t>(kTocLimit, size));
         }
+
         if (!iso || toc.empty()) {
             return false;
         }
 
         const auto word = [](const std::vector<std::uint8_t>& from, std::size_t at) {
             std::int32_t value = 0;
+
             if (at + 4 <= from.size()) {
                 std::memcpy(&value, from.data() + at, sizeof(value));
             }
+
             return value;
         };
         // The size of the header at sector `lba` of the table, 0 when it is not a header the
@@ -134,8 +139,10 @@ bool rac3_level_program(int level, std::vector<std::uint8_t>* bytes) {
             if (lba <= static_cast<std::int32_t>(kTocSector)) {
                 return 0;
             }
+
             const std::size_t at = (static_cast<std::size_t>(lba) - kTocSector) * kSector;
             const auto size = static_cast<std::uint32_t>(word(toc, at));
+
             switch (size) {
                 case 0x60:
                 case 0xC68:
@@ -153,24 +160,31 @@ bool rac3_level_program(int level, std::vector<std::uint8_t>* bytes) {
         // The level table: the first entry whose first two pairs point at headers and whose third
         // does too or is empty.
         std::size_t table = 0;
+
         for (;;) {
             if (table + kPair > toc.size()) {
                 return false;
             }
+
             const std::int32_t first = word(toc, table), second = word(toc, table + 8),
                                third = word(toc, table + 16);
+
             if (header_size(first) != 0 && header_size(second) != 0
                 && (third == 0 || header_size(third) != 0)) {
                 break;
             }
+
             const std::int32_t size = word(toc, table);
+
             if (size == 0) {
                 table += 4;
                 continue;
             }
+
             if (size < 8 || size > 0x10000 || size % 4 != 0) {
                 return false;
             }
+
             table += static_cast<std::size_t>(size);
         }
 
@@ -178,22 +192,29 @@ bool rac3_level_program(int level, std::vector<std::uint8_t>* bytes) {
              at += kPair) {  // wads.MAX_LEVELS
             for (std::size_t pair = 0; pair < 3; ++pair) {
                 const std::int32_t lba = word(toc, at + pair * 8);
+
                 if (header_size(lba) != kLevelHeader) {
                     continue;
                 }
+
                 const std::size_t header = (static_cast<std::size_t>(lba) - kTocSector) * kSector;
+
                 if (word(toc, header + 8) != level) {
                     continue;
                 }
+
                 const std::uint64_t data = (static_cast<std::uint64_t>(word(toc, header + 4))
                                             + static_cast<std::uint64_t>(word(toc, header + 0x10)))
                                            * kSector;
                 const std::vector<std::uint8_t> slot = iso->read_bytes(data, 8);
                 const std::int32_t offset = word(slot, 0), size = word(slot, 4);
+
                 if (size <= 0) {
                     return false;
                 }
+
                 std::vector<std::uint8_t> raw = iso->read_bytes(data + offset, size);
+
                 *bytes =
                     assets::disc::is_wad(raw) ? assets::disc::wad_decompress(raw) : std::move(raw);
                 return !bytes->empty();
@@ -202,6 +223,7 @@ bool rac3_level_program(int level, std::vector<std::uint8_t>* bytes) {
     } catch (const std::exception& e) {
         log::warn("level {}'s program cannot be read from {}: {}", level, image.string(), e.what());
     }
+
     return false;
 }
 #endif
@@ -213,6 +235,7 @@ bool level_program_from_disc(int level, std::vector<std::uint8_t>* bytes) {
     if (std::string(openrac_game.game) == "rac2") {
         return rac2_level_program(level, bytes);
     }
+
     if (std::string(openrac_game.game) == "rac3") {
         return rac3_level_program(level, bytes);
     }
@@ -254,6 +277,7 @@ bool level_program_from_disc(int level, std::vector<std::uint8_t>* bytes) {
     (void)level;
     (void)bytes;
 #endif
+
     return false;
 }
 
@@ -262,6 +286,7 @@ bool level_program_from_disc(int level, std::vector<std::uint8_t>* bytes) {
 void load_level_program(int level) {
     crash::level_breadcrumb("level program load", level);
     char name[8];
+
     std::snprintf(name, sizeof(name), "%02d", level);
     const fs::path path =
         g_options.data / "decompiler_out" / openrac_game.game / "levels" / name / "overlay.bin";
@@ -285,6 +310,7 @@ void load_level_program(int level) {
 
     for (std::size_t at = 0; at + 16 <= bytes.size();) {
         std::uint32_t head[4];
+
         std::memcpy(head, bytes.data() + at, sizeof(head));
 
         if (entry == 0) {
@@ -298,6 +324,7 @@ void load_level_program(int level) {
         openrac_guest_add_level_program(level, head[0], bytes.data() + at + 16, head[1]);
         at += 16 + head[1];
     }
+
     crash::level_breadcrumb("level program ready", level);
 }
 
@@ -309,16 +336,19 @@ extern "C" void openrac_game_clear_level_programs(void) {
 int check_levels(const fs::path& levels, const fs::path& mods) {
     const fs::path stamp = levels / std::format("verified-{}.json", scene::kManifestFormat);
     std::error_code ignored;
+
     if (mods.empty()) {
         fs::remove(stamp, ignored);
         fs::remove(levels / "verified.json", ignored);  // the stamp before formats were named
     }
+
     std::vector<int> ids;
 
     if (std::string(openrac_game.game) == "rac1") {
         for (int i = 0; i < 19; ++i) {
             ids.push_back(i);
         }
+
         ids.push_back(98);
         ids.push_back(99);
     } else {
@@ -327,18 +357,22 @@ int check_levels(const fs::path& levels, const fs::path& mods) {
         for (const auto& entry : fs::directory_iterator(levels, ignored)) {
             int id = 0;
             const std::string name = entry.path().filename().string();
+
             // level_NN exactly: not a copy left beside it (level_05-old) or a hidden one.
             if (entry.is_directory() && std::sscanf(name.c_str(), "level_%d", &id) == 1
                 && name == std::format("level_{:02d}", id)) {
                 ids.push_back(id);
             }
         }
+
         std::sort(ids.begin(), ids.end());
+
         if (ids.empty()) {
             log::error("{} has no levels: read them from the disc first", levels.string());
             return 1;
         }
     }
+
     int bad = 0;
     int newer = 0;  // levels of a newer format than this game reads: the game is out of date
 
@@ -349,6 +383,7 @@ int check_levels(const fs::path& levels, const fs::path& mods) {
 
         const fs::path edited =
             mods.empty() ? fs::path{} : mods / std::format("level_{:02d}", id) / "placements.json";
+
         if (!scene::load_level(dir, level, error, {.edited = edited})) {
             log::error("level {:02d}: {}", id, error);
             ++bad;
@@ -381,6 +416,7 @@ int check_levels(const fs::path& levels, const fs::path& mods) {
             level.vertices.size(),
             level.images.size()
         );
+
         if (level.overridden_models > 0 || level.overridden_images > 0) {
             log::info(
                 "level {:02d}: loaded {} modded model(s) and {} modded texture(s)",
@@ -422,6 +458,7 @@ int check_levels(const fs::path& levels, const fs::path& mods) {
                 mods.string()
             );
         }
+
         return 1;
     }
 
@@ -446,6 +483,7 @@ int check_levels(const fs::path& levels, const fs::path& mods) {
             "all {} levels can be drawn with mod overrides from {}", ids.size(), mods.string()
         );
     }
+
     return 0;
 }
 #endif

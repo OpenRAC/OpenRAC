@@ -61,6 +61,7 @@ fs::path data_home() {
     } else {
         // No LOCALAPPDATA (a stripped environment): the same folder under the user's profile.
         const std::optional<std::string> profile = env::system_variable("USERPROFILE");
+
         base = fs::path(profile.value_or(".")) / "AppData/Local/openrac";
     }
 #else
@@ -71,9 +72,11 @@ fs::path data_home() {
         base = fs::path(*xdg) / "openrac";
     } else {
         const std::optional<std::string> home = env::system_variable("HOME");
+
         base = fs::path(home.value_or(".")) / ".local/share/openrac";
     }
 #endif
+
     return base;
 }
 
@@ -110,6 +113,7 @@ void move_old_data_home(const fs::path& base) {
     }
 
     const fs::path moved = fs::path(old).concat(".moved");
+
     fs::rename(old, moved, error);
 
     // Kept under its name, the old folder is copied again next start, the new files left alone.
@@ -149,6 +153,7 @@ std::string program_name() {
 std::string game_version() {
     const std::string id = openrac_game.id;
     const auto dash = id.find('-');
+
     return dash == std::string::npos ? id : id.substr(dash + 1);
 }
 
@@ -174,13 +179,17 @@ fs::path levels_or_flat(const fs::path& own) {
 
 fs::path games_root_of(const fs::path& data) {
     fs::path own = data.lexically_normal();
+
     if (!own.has_filename()) {
         own = own.parent_path();
     }
+
     if (own.filename() != "data") {
         return {};
     }
+
     const fs::path active = own.parent_path().parent_path();
+
     return active.filename() == "active" ? active : fs::path{};
 }
 
@@ -195,6 +204,7 @@ Options parse(int argc, char** argv) {
 
     for (int i = 1; i < argc; i++) {
         const std::string a = argv[i];
+
         auto value = [&]() -> std::string {
             if (i + 1 >= argc) {
                 usage("missing value for " + a);
@@ -261,6 +271,7 @@ Options parse(int argc, char** argv) {
             o.interface_run = value();
         } else if (a == "--interface-export") {
             o.interface_export = value();
+
             if (o.interface_export.empty()) {
                 // An empty folder would start the game instead of exporting.
                 usage("--interface-export needs a folder");
@@ -284,6 +295,7 @@ Options parse(int argc, char** argv) {
         if (openrac_game_start_level >= 0) {
             openrac_game_direct_start = 1;
         }
+
         o.skip_movies = true;
     }
 
@@ -295,16 +307,19 @@ Options parse(int argc, char** argv) {
         if (openrac_game_start_level < 0) {
             usage("--moby-states needs --level");
         }
+
         moby_states::request(moby_states_out, moby_states_ticks);
         openrac_game_direct_start = 1;
         o.skip_movies = true;
         o.no_mods = o.no_mods || o.mods.empty();
         std::error_code e;
         const fs::path temp = fs::temp_directory_path(e) / "openrac-moby-states-card";
+
         if (o.cards.empty()) {
             o.cards = temp;
             fs::create_directories(o.cards, e);
         }
+
         o.plugins = temp / "no-plugins.json";
     }
 
@@ -349,6 +364,7 @@ Options parse(int argc, char** argv) {
     // OPENRAC_GAMES_ROOT (tests and development).
     if (o.games_root.empty()) {
         const std::optional<std::string_view> root = env::value(env::Var::GamesRoot);
+
         o.games_root = root ? fs::path(std::string(*root)) : games_root_of(o.data);
     }
 
@@ -375,34 +391,42 @@ Options parse(int argc, char** argv) {
     if (o.expect_map && !o.custom_map) {
         usage("--map requires an active map pack in --mods (with mods enabled)");
     }
+
     if (!o.no_mods && !o.mods.empty() && fs::exists(o.mods / "destinations.json")) {
         if (o.custom_map) {
             usage("Standalone maps cannot be mixed with ship destinations");
         }
+
         std::ifstream file(o.mods / "destinations.json", std::ios::binary);
         const std::string text((std::istreambuf_iterator<char>(file)), {});
         std::string error;
+
         if (!file
             || !parse_destinations(
                 text, openrac_game.game, game_version(), o.destinations, error
             )) {
             usage(error.empty() ? "Cannot read destinations.json" : error);
         }
+
         for (const auto& map : o.destinations) {
             if (!fs::is_regular_file(o.mods / "destinations" / map.id / "patches.tsv")) {
                 usage("Destination mount is missing: " + map.id + "; prepare the mods again");
             }
         }
     }
+
     if (o.expect_destinations && o.destinations.empty()) {
         usage("--destinations requires prepared destination packs with mods enabled");
     }
+
     if (o.ship_map && (!o.custom_map || std::string_view(openrac_game.game) != "rac1")) {
         usage("--ship-map requires a Ratchet & Clank map pack in --mods");
     }
+
     if (o.ship_map) {
         json::Value stack;
         std::string error;
+
         if (!json::parse_file((o.mods / "stack.json").string(), stack, error)
             || !stack["layers"].is_array() || stack["layers"].items().size() != 1
             || stack["layers"].items()[0]["id"].string() != o.custom_map->id) {
