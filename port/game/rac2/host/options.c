@@ -133,6 +133,8 @@ static gaddr page_buffers(void) {
 /* The pause Options list's description of the row under its cursor: the game reads it from a table
  * of eight, by the row (below). */
 static int video_text(int id);
+/* The same for the Specials list's mod row (below). */
+static int specials_text(int id);
 
 /* The mods' text slots (rac2.text.by_id, sdk/include/openrac/games/rac2.h): ids 0x7F10 to 0x7F17,
  * TEXT_BYTES each, in game memory the port owns. */
@@ -144,6 +146,7 @@ gaddr func_00288FB8(int id) {
     /* The pause list's descriptions move with its extra rows (video_text): the mods' rows' are
      * mod_pages.c's texts, as their labels are. */
     id = video_text(id);
+    id = specials_text(id);
     const uint32_t label = rac2_mod_pages_text(id);
     if (label != 0) {
         return (gaddr)label;
@@ -588,7 +591,12 @@ static int video_text(int id) {
     }
 }
 
-/* The mods' page the pause menu shows now (one of mod_pages[]), or -1. */
+/* The Specials list's mod row (below): its page, and the game's rows it follows (-1 none). */
+static gaddr specials_page;
+static int specials_rows = -1;
+
+/* The mods' page the pause menu shows now (one of mod_pages[], or OPENRAC_UI_PAUSE_ITEMS_MAX for
+ * the Specials item's), or -1. */
 static int mod_page_shown(void) {
     for (int i = 0; i < mod_rows; ++i) {
         if (mod_pages[i] != 0
@@ -596,6 +604,11 @@ static int mod_page_shown(void) {
                 || GREF(gaddr, MENU_SCREEN + 0x18u) == mod_pages[i])) {
             return i;
         }
+    }
+    if (specials_page != 0
+        && (GREF(gaddr, MENU_SCREEN + 0x14u) == specials_page
+            || GREF(gaddr, MENU_SCREEN + 0x18u) == specials_page)) {
+        return OPENRAC_UI_PAUSE_ITEMS_MAX;
     }
     return -1;
 }
@@ -653,8 +666,99 @@ static gaddr video_items_of(gaddr items) {
     return video_items;
 }
 
+/*
+ * The pause menu's Specials list (func_00341610's list 2, six rows) has a mod's item at its bottom
+ * (openrac_api.ui_specials_item, mod_pages.c): a copy of the game's items with a seventh row,
+ * opening a copy of the Camera page's description as the Options list's mod rows do. Seven rows
+ * are the Help list's (list 0): the panel is drawn with its art (the frame func_00341610 sets each
+ * list's three sprites to: 0 Help's, 1 Options', 2 Specials'), and the row has its Gadgets icon (its
+ * sixth row's picture of its sheet, which the Specials list's icon draw, func_00341A88, cannot name:
+ * drawn here). The description beside the list is the item's page's title.
+ */
+#define SPECIALS_LIST 2
+#define SPECIALS_GAME_ROWS 6 /* the Help list's art has a row more */
+#define GADGETS_ICON 5       /* the Help list's Gadgets row: its picture of the lists' sheet */
+#define SPRITE_FRAME 0x38u   /* the value object_set_value_float (func_003363C0) sets: the frame */
+#define HELP_FRAME 0.0f
+
+static gaddr specials_items, specials_icons;
+
+static gaddr specials_items_of(gaddr items, gaddr options) {
+    specials_rows = -1;
+    if (rac2_mod_specials_items() <= 0 || items == 0 || options == 0
+        || GREF(int32_t, options + ITEM_BYTES * VIDEO_ROW_AFTER + ITEM_TEXT) != TEXT_CAMERA_ROW
+        || GREF(int32_t, options + ITEM_BYTES * VIDEO_ROW_AFTER + ITEM_ACTION) != ACTION_PAGE) {
+        return items;
+    }
+    int rows = 0;
+    while (rows <= SPECIALS_GAME_ROWS && GREF(int32_t, items + ITEM_BYTES * (gaddr)rows + ITEM_TEXT) != 0) {
+        ++rows;
+    }
+    if (rows != SPECIALS_GAME_ROWS) {
+        return items;
+    }
+    if (specials_items == 0) {
+        specials_items = openrac_guest_static(ITEM_BYTES * (SPECIALS_GAME_ROWS + 2));
+        specials_page = openrac_guest_static(PAGE_BYTES);
+        rac2_mod_specials_page(specials_page);
+    }
+    const gaddr camera_page = GREF(gaddr, options + ITEM_BYTES * VIDEO_ROW_AFTER + ITEM_ARGUMENT);
+    memcpy(G(specials_page), G(camera_page), PAGE_BYTES);
+    memcpy(G(specials_items), G(items), ITEM_BYTES * (gaddr)rows);
+    /* The mod's row: the first row's scale, opening the page. */
+    const gaddr row = specials_items + ITEM_BYTES * (gaddr)rows;
+    memcpy(G(row), G(items), ITEM_BYTES);
+    GREF(int32_t, row + ITEM_TEXT) = rac2_mod_specials_label_text();
+    GREF(int32_t, row + ITEM_ACTION) = ACTION_PAGE;
+    GREF(gaddr, row + ITEM_ARGUMENT) = specials_page;
+    const gaddr label = (gaddr)rac2_mod_pages_text(rac2_mod_specials_label_text());
+    const int width = label != 0 ? func_0027F178(label, -1) : 0;
+    if (width > LIST_LABEL_WIDTH) {
+        GREF(float, row) = GREF(float, items) * (float)LIST_LABEL_WIDTH / (float)width;
+    }
+    memset(G(row + ITEM_BYTES), 0, ITEM_BYTES);
+    specials_rows = rows;
+    return specials_items;
+}
+
 void func_00341540(gaddr list, int main_items, int options_items, int third_items) {
-    func_00341540__game(list, main_items, (int)video_items_of((gaddr)options_items), third_items);
+    const gaddr specials = specials_items_of((gaddr)third_items, (gaddr)options_items);
+    func_00341540__game(list, main_items, (int)video_items_of((gaddr)options_items), (int)specials);
+}
+
+static int specials_text(int id) {
+    const gaddr gui = GREF(gaddr, GUI);
+    if (gui == 0 || specials_rows < 0) {
+        return id;
+    }
+    const gaddr list = gui + PAUSE_LIST_OFFSET;
+    if (GREF(int, list + PAUSE_LIST_WHICH) != SPECIALS_LIST
+        || GREF(int, list + PAUSE_LIST_COUNT) != specials_rows + 1
+        || GREF(int, list + PAUSE_LIST_CURSORS + 4u * SPECIALS_LIST) != specials_rows
+        || id != GREF(int32_t, HELP_TABLE + 0x20u + 4u * (gaddr)specials_rows)) {
+        return id;
+    }
+    return rac2_mod_specials_help_text();
+}
+
+/* The Specials list shown with the mod's row: seven rows, the Help list's panel art. */
+static void specials_list(gaddr list) {
+    if (specials_rows < 0 || GREF(int, list + PAUSE_LIST_COUNT) != specials_rows) {
+        return;
+    }
+    if (specials_icons == 0) {
+        specials_icons = openrac_guest_static(4u * (SPECIALS_GAME_ROWS + 1));
+    }
+    memcpy(G(specials_icons), G(GREF(gaddr, list + PAUSE_LIST_ICONS)), 4u * (gaddr)specials_rows);
+    GREF(int32_t, specials_icons + 4u * (gaddr)specials_rows) = GADGETS_ICON;
+    GREF(gaddr, list + PAUSE_LIST_ICONS) = specials_icons;
+    GREF(int, list + PAUSE_LIST_COUNT) = specials_rows + 1;
+    static const unsigned sprites[3] = {
+        0u, RAC2_K(LIST_SPRITE_1, 0x4Cu, func_00341C20), RAC2_K(LIST_SPRITE_2, 0xE4u, func_00341C20)
+    };
+    for (int i = 0; i < 3; ++i) {
+        GREF(float, GREF(gaddr, list + sprites[i] + SPRITE_FRAME)) = HELP_FRAME;
+    }
 }
 
 void func_00341610(gaddr list, int which) {
@@ -670,6 +774,9 @@ void func_00341610(gaddr list, int which) {
         GREF(float, LIST_ROW_STEP) = (float)list_rows_step();
     }
     func_00341610__game(list, which);
+    if (which == SPECIALS_LIST) {
+        specials_list(list);
+    }
     if (!video) {
         return;
     }
@@ -821,7 +928,37 @@ static void list_icons(gaddr list) {
     GREF(float, size + 4u) = height;
 }
 
+/* The Specials list's mod row's icon: the Help list's Gadgets, where func_00341A88 would draw it. */
+static void specials_icon(gaddr list) {
+    const gaddr icon = list + LIST_ICON;
+    const gaddr origin = GREF(gaddr, list + LIST_ORIGIN);
+    const int row = specials_rows;
+    func_00335E38(
+        icon,
+        GREF(float, origin) + GREF(float, LIST_ICON_LEFT),
+        GREF(float, origin + 4u) + GREF(float, LIST_ICON_FIRST) + GREF(float, LIST_ICON_STEP) * (float)row,
+        0.0f,
+        0.0f
+    );
+    func_00336920(icon, GREF(int, list + LIST_ICON_SHEET), GADGETS_ICON);
+    GREF(unsigned int, func_00335E20(icon)) =
+        GREF(int, list + PAUSE_LIST_CURSORS + 4u * SPECIALS_LIST) == row ? 0x70FFFEEDu : 0x60F0F0B0u;
+    func_00336828(icon);
+}
+
 void func_00341C20(gaddr list) {
+    /* The Specials list with the mod's row: the game draws it but for that row's icon (its draw
+     * would take the row's picture for a sheet), drawn after. */
+    if (GREF(int, list + PAUSE_LIST_WHICH) == SPECIALS_LIST && specials_rows >= 0
+        && GREF(int, list + PAUSE_LIST_COUNT) == specials_rows + 1) {
+        GREF(int, list + PAUSE_LIST_COUNT) = specials_rows;
+        func_00341C20__game(list);
+        GREF(int, list + PAUSE_LIST_COUNT) = specials_rows + 1;
+        if (GREF(int, list + LIST_ON) != 0) {
+            specials_icon(list);
+        }
+        return;
+    }
     if (GREF(int, list + PAUSE_LIST_WHICH) != PAUSE_OPTIONS_LIST
         || GREF(int, list + PAUSE_LIST_COUNT) != PAUSE_OPTIONS_ROWS + extra_rows()) {
         func_00341C20__game(list);

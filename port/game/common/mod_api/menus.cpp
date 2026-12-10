@@ -375,7 +375,7 @@ int api_ui_page(openrac_mod* mod, uint32_t flags, openrac_ui_fn fn, void* user) 
 
     UiPageCallback page{UiPage{}, fn, user, mod};
 
-    page.page.flags = flags & OPENRAC_UI_OWN_BACK;
+    page.page.flags = flags & (OPENRAC_UI_OWN_BACK | OPENRAC_UI_LIST);
     g_ui_pages.push_back(std::move(page));
 
     return static_cast<int>(g_ui_pages.size()) - 1;
@@ -420,6 +420,23 @@ int api_ui_pause_item(openrac_mod* mod, const char* label, int page) {
     return OPENRAC_HOOK_OK;
 }
 
+int api_ui_specials_item(openrac_mod* mod, const char* label, int page) {
+    // An item is made only while its mod loads.
+    if (mod == nullptr || mod != g_loading) {
+        return OPENRAC_HOOK_TOO_LATE;
+    }
+
+    // A name, a page of the mod's own, and room on the page.
+    if (label == nullptr || label[0] == '\0' || mod_page(mod, page) == nullptr
+        || g_ui_specials.size() >= OPENRAC_UI_SPECIALS_ITEMS_MAX) {
+        return OPENRAC_HOOK_UNKNOWN;
+    }
+
+    g_ui_specials.push_back({ui_text(label), page});
+
+    return OPENRAC_HOOK_OK;
+}
+
 int api_ui_set(openrac_mod* mod, int page, const openrac_ui_content* content) {
     UiPageCallback* p = mod_page(mod, page);
 
@@ -433,11 +450,12 @@ int api_ui_set(openrac_mod* mod, int page, const openrac_ui_content* content) {
 
     to.title = ui_text(content->title);
     to.items.clear();
-    // Items past OPENRAC_UI_ITEMS_MAX are dropped; a null list is none.
+    // Items past OPENRAC_UI_ITEMS_MAX (a list's: OPENRAC_UI_LIST_ITEMS_MAX) are dropped; a null
+    // list is none.
+    const std::uint32_t most =
+        (to.flags & OPENRAC_UI_LIST) != 0 ? OPENRAC_UI_LIST_ITEMS_MAX : OPENRAC_UI_ITEMS_MAX;
     const std::uint32_t items =
-        content->items != nullptr
-            ? std::min<std::uint32_t>(content->item_count, OPENRAC_UI_ITEMS_MAX)
-            : 0;
+        content->items != nullptr ? std::min<std::uint32_t>(content->item_count, most) : 0;
 
     // Each item is copied with its texts cut to size and its kind and flags to known values.
     for (std::uint32_t i = 0; i < items; ++i) {

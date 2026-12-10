@@ -493,6 +493,13 @@ typedef int (*openrac_menu_fn)(void* user, const openrac_menu_frame* frame);
  * Since 1.9. */
 #define OPENRAC_UI_PAUSE_ITEMS_MAX 2
 
+/* The most items the mods together add to the pause menu's Specials page
+ * (openrac_api.ui_specials_item). Since 1.43. */
+#define OPENRAC_UI_SPECIALS_ITEMS_MAX 1
+
+/* The most items a page made with OPENRAC_UI_LIST lists (openrac_api.ui_set). Since 1.43. */
+#define OPENRAC_UI_LIST_ITEMS_MAX 256
+
 /* The main menu's own items, for openrac_api.ui_main_item's `after`. Since 1.7. */
 #define OPENRAC_UI_NEW_GAME "new_game"
 #define OPENRAC_UI_LOAD_GAME "load_game"
@@ -546,6 +553,12 @@ typedef int (*openrac_menu_fn)(void* user, const openrac_menu_frame* frame);
 /* Triangle comes to the mod as OPENRAC_UI_BACK instead of going back: the mod goes back itself
  * (openrac_api.ui_open with OPENRAC_UI_GO_BACK), for one that asks first. */
 #define OPENRAC_UI_OWN_BACK 0x1u
+/* A list to read, such as a log: up to OPENRAC_UI_LIST_ITEMS_MAX items, each row its label on the
+ * left and, for a choice, its value on the right. Up and Down move the cursor over every row, Left
+ * and Right a screen of rows at a time; Cross does nothing, and the page has no events but SHOW,
+ * FRAME and HIDE (and BACK with OPENRAC_UI_OWN_BACK). Going Commando's pause pages draw it so;
+ * elsewhere it is an ordinary page of its first OPENRAC_UI_ITEMS_MAX items. Since 1.43. */
+#define OPENRAC_UI_LIST 0x2u
 
 /* One item of a page (openrac_ui_content.items). The mod's; read during openrac_api.ui_set.
  * Since 1.7. */
@@ -3464,6 +3477,15 @@ typedef struct openrac_api {
      * wait while the menu is out; they go with the mod when it unloads. Returns OPENRAC_OK, or OPENRAC_E_UNKNOWN for no key, an icon this port lacks or a card of a
      * size it cannot read. Since 1.43. */
     int (*play_card)(openrac_mod* mod, const char* key, const openrac_card* card);
+
+    /* Adds an item named `label` at the bottom of the pause menu's Specials page in a level, under
+     * the game's own items, which opens the mod's `page` (ui_page) as ui_pause_item's items do.
+     * Going Commando: the row has the Help page's Gadgets icon, and its page is drawn as a pause
+     * item's (OPENRAC_UI_LIST suits a log). Returns OPENRAC_HOOK_OK, OPENRAC_HOOK_UNKNOWN for no
+     * label, a page that is not the mod's, or past OPENRAC_UI_SPECIALS_ITEMS_MAX, or
+     * OPENRAC_HOOK_TOO_LATE after openrac_mod_load. A game without such a page shows none.
+     * Since 1.43. */
+    int (*ui_specials_item)(openrac_mod* mod, const char* label, int page);
 } openrac_api;
 
 /* ------------------------------------------------------------------------------------------ *

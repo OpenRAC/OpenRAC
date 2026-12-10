@@ -596,6 +596,9 @@ const UiMainItem* ui_main_item(int index);
 // The pause menu's Options items, in order.
 int ui_pause_item_count();
 const UiPauseItem* ui_pause_item(int index);
+// The pause menu's Specials items (openrac_api.ui_specials_item, since 1.44), in order.
+int ui_specials_item_count();
+const UiPauseItem* ui_specials_item(int index);
 
 // The front end's side: the page on the screen (-1 none; whose mod may then open, ask and play),
 // whether a question is open on it, where a page's cursor is now.

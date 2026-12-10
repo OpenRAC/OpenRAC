@@ -1616,13 +1616,13 @@ void game_ui_pages_reach_the_front_end(const fs::path& plugins) {
         {"id": "test-a", "enabled": true, "settings": {"behaviour": "game_ui"}}]})");
     g_records.clear();
     CHECK(mods::load(host(plugins)) == "test-a 1.0.0");
-    CHECK(mods::ui_page_count() == 2 && mods::ui_main_item_count() == 1);
+    CHECK(mods::ui_page_count() == 3 && mods::ui_main_item_count() == 1);
     const mods::UiMainItem* item = mods::ui_main_item(0);
     CHECK(
         item != nullptr && item->after == OPENRAC_UI_LOAD_GAME && item->label == "Multiplayer"
         && item->page == 0
     );
-    CHECK(mods::ui_main_item(1) == nullptr && mods::ui_page(2) == nullptr);
+    CHECK(mods::ui_main_item(1) == nullptr && mods::ui_page(3) == nullptr);
     // The pause menu's Options items (interface 1.9), in the order added.
     CHECK(mods::ui_pause_item_count() == 2);
     CHECK(
@@ -1634,6 +1634,15 @@ void game_ui_pages_reach_the_front_end(const fs::path& plugins) {
         && mods::ui_pause_item(1)->page == 1
     );
     CHECK(mods::ui_pause_item(2) == nullptr && mods::ui_pause_item(-1) == nullptr);
+    // The Specials item (interface 1.43), one, of a list page, which kept all twenty items of its
+    // content where another page kept OPENRAC_UI_ITEMS_MAX (and then its own four again).
+    CHECK(mods::ui_specials_item_count() == 1);
+    CHECK(
+        mods::ui_specials_item(0) != nullptr && mods::ui_specials_item(0)->label == "Found items"
+        && mods::ui_specials_item(0)->page == 2
+    );
+    CHECK(mods::ui_specials_item(1) == nullptr);
+    CHECK(mods::ui_page(2)->flags == OPENRAC_UI_LIST && mods::ui_page(2)->items.size() == 20);
     const mods::UiPage* home = mods::ui_page(0);
     CHECK(home != nullptr && home->title == "Multiplayer" && home->items.size() == 4);
     CHECK(
@@ -1708,10 +1717,11 @@ void game_ui_pages_reach_the_front_end(const fs::path& plugins) {
     CHECK(std::find(g_records.begin(), g_records.end(), 1400 + 3) != g_records.end());
     CHECK(std::find(g_records.begin(), g_records.end(), 1500 + 3) != g_records.end());
     CHECK(std::find(g_records.begin(), g_records.end(), 1600 + 3) != g_records.end());
+    CHECK(std::find(g_records.begin(), g_records.end(), 1700 + 3) != g_records.end());
     mods::ui_send(7, e);  // no such page: nothing
     mods::reset();
     CHECK(mods::ui_page_count() == 0 && mods::ui_main_item_count() == 0);
-    CHECK(mods::ui_pause_item_count() == 0);
+    CHECK(mods::ui_pause_item_count() == 0 && mods::ui_specials_item_count() == 0);
 }
 
 // RAC2 has no game hook catalogue or script binding yet, but a native mod that only uses

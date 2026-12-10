@@ -775,6 +775,7 @@ static void on_frame(void* user) {
                 s_record(1400 + -s_api->ui_page(s_mod, 0, ui_page, NULL));
                 s_record(1500 + -s_api->ui_main_item(s_mod, OPENRAC_UI_OPTIONS, "Late", 0));
                 s_record(1600 + -s_api->ui_pause_item(s_mod, "Late", 0));
+                s_record(1700 + -s_api->ui_specials_item(s_mod, "Late", 2));
             }
             /* Interface 1.6: the tick boundary after load is refused. */
             if (s_savestate) {
@@ -1339,6 +1340,29 @@ OPENRAC_MOD_EXPORT int openrac_mod_load(const openrac_api* api, openrac_mod* mod
                 || api->ui_pause_item(mod, "Party", s_ui_second) != OPENRAC_HOOK_OK
                 || api->ui_pause_item(mod, "Third", home) != OPENRAC_HOOK_UNKNOWN)) {
             return 13;
+        }
+        /* Interface 1.43: the pause menu's Specials item, one at most, of a list page, which keeps
+         * more items than another page. */
+        if (api->api_minor >= 43) {
+            openrac_ui_item many[20];
+            int list;
+            int i;
+            for (i = 0; i < 20; ++i) {
+                many[i] = items[0];
+            }
+            {
+                const openrac_ui_content long_list = {sizeof long_list, "Found", many, 20, NULL, 0};
+                list = api->ui_page(mod, OPENRAC_UI_LIST, ui_page, NULL);
+                if (list != 2 || api->ui_specials_item(mod, "", list) != OPENRAC_HOOK_UNKNOWN
+                    || api->ui_specials_item(mod, "X", 9) != OPENRAC_HOOK_UNKNOWN
+                    || api->ui_specials_item(mod, "Found items", list) != OPENRAC_HOOK_OK
+                    || api->ui_specials_item(mod, "Second", list) != OPENRAC_HOOK_UNKNOWN
+                    || api->ui_set(mod, list, &long_list) != OPENRAC_HOOK_OK
+                    || api->ui_set(mod, home, &long_list) != OPENRAC_HOOK_OK
+                    || api->ui_set(mod, home, &content) != OPENRAC_HOOK_OK) {
+                    return 19;
+                }
+            }
         }
     }
     if (api->hook(mod, "Test_Add", "i32(i32)", (void*)add, (void**)&s_add) != OPENRAC_HOOK_OK) {

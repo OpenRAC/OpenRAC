@@ -68,6 +68,13 @@ int rac2_mod_pause_label_text(int index);
 int rac2_mod_pause_help_text(int index);
 void rac2_mod_pause_page(int index, uint32_t page);
 uint32_t rac2_mod_pause_title(void);
+/* The pause menu's Specials list's (options.c, its last row): whether a mod's item is shown (at
+ * most OPENRAC_UI_SPECIALS_ITEMS_MAX, one), its label's and description's text ids, and its page (a
+ * copy of the Camera page's description) made known. */
+int rac2_mod_specials_items(void);
+int rac2_mod_specials_label_text(void);
+int rac2_mod_specials_help_text(void);
+void rac2_mod_specials_page(uint32_t page);
 
 /* A box of flat colour in the game's screen (512 by 416, fractions kept), ABGR with 0x80 opaque
  * (ui2d.c). */
@@ -90,6 +97,9 @@ void rac2_print_fit(int x, int y, uint32_t colour, uint32_t text, int max_width)
 int rac2_page_rows_window(int rows, int cursor, int* top);
 /* Row `slot` of the `shown` rows. */
 void rac2_page_row_draw(int slot, int shown, unsigned long long colour, const char* text);
+/* Row `slot` of the `shown` rows of a list (OPENRAC_UI_LIST): `left` from the left of the row's
+ * room, `right` to its right, each drawn smaller when they do not fit together. */
+void rac2_page_pair_draw(int slot, int shown, unsigned long long colour, const char* left, const char* right);
 /* The marks that say rows are hidden above or below the window. */
 void rac2_page_marks_draw(int top, int shown, int rows);
 /* A text in place of the rows (a question), broken into lines that fit the panel. */
