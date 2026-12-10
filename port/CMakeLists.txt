@@ -436,6 +436,8 @@ openrac_add_test(mod_boundary LIBS openrac_mods)
 openrac_add_test(mod_visuals LIBS openrac_mods)
 # A mod's material on one moby (interface 1.23): the call, the renderer's list and when it ends.
 openrac_add_test(mod_material LIBS openrac_mods)
+# The mods' interface functions the conventions pass splits (mod_api/internal.h), pinned before it.
+openrac_add_test(mod_api INCLUDES game/common LIBS openrac_mods)
 # The 2D layer's sharper cells of several owners (renderer/textures/sharp_cells.h): the built-ins'
 # and each mod's pages kept apart and drawn together.
 openrac_add_test(sharp_cells LIBS openrac_sharp_cells)
