@@ -108,6 +108,11 @@ void func_0022F4A0(int level) {
     requested = level;
 }
 
+// No mod gives a caption here: the flights' pictures stay the disc's.
+gaddr openrac_game_mod_text(uint32_t, uint32_t) {
+    return 0;
+}
+
 void openrac_game_select_destination(int index) {
     mount = index;
     openrac_game_active_destination = index;
@@ -117,6 +122,15 @@ void openrac_game_select_destination(int index) {
 [[noreturn]] void openrac_game_crash(const char*) {
     std::abort();
 }
+}
+
+// The large font of LEVEL, as the port copies it: once a level, after 120 frames of play (game
+// mode 0, the memory's own).
+static void capture_font(int level) {
+    GREF(int, 0x0015EE84) = level;
+    for (int frame = 0; frame < 120; ++frame) {
+        rac1_flight_font_capture();
+    }
 }
 
 int main() {
@@ -270,7 +284,7 @@ int main() {
     for (int c = 32; c < 128; ++c) {
         GREF(uint8_t, metrics + c * 4 + 3) = 12;
     }
-    rac1_flight_font_capture();
+    capture_font(1);
     caption_png = false;
     GREF(int, table + 2 * 4) = static_cast<int>(own_picture - table);  // the lump as it came
     for (int i = 0x14; i <= 133; i += 19) {
@@ -321,7 +335,7 @@ int main() {
             }
         }
     }
-    rac1_flight_font_capture();
+    capture_font(2);
     maps[0].name = "Hop gyq jo";
     GREF(int, table + 2 * 4) = static_cast<int>(own_picture - table);
     for (int i = 0x14; i <= 133; i += 19) {
