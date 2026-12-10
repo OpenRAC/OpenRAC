@@ -325,6 +325,7 @@ void bind_shadows(
     const Fixture& fixture, const renderer::Shader& shader, const renderer::Camera& camera
 ) {
     glUniform1i(shader.uniform("sun_shadow_enabled"), fixture.shadow_inputs ? 1 : 0);
+    glUniform1i(shader.uniform("sun_shadow_count"), 4);
     glUniform1i(shader.uniform("hero_shadow_enabled"), fixture.shadow_inputs ? 1 : 0);
     glUniform1i(shader.uniform("sun_shadow_separate_maps"), 1);
     glUniformMatrix4fv(shader.uniform("sun_shadow_view"), 1, GL_FALSE, camera.view.data());

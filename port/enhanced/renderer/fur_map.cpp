@@ -122,7 +122,7 @@ public:
     }
 
     // Encodes coverage and premultiplied flow, preserving a neutral direction outside fur.
-    renderer::Rgba8Image encode(const FurProfile& profile) const {
+    [[nodiscard]] renderer::Rgba8Image encode(const FurProfile& profile) const {
         renderer::Rgba8Image map(profile.width, profile.height);
 
         // Build the texture from the samples.
@@ -137,17 +137,18 @@ public:
     }
 
 private:
-    std::size_t index(int x, int y) const {
+    [[nodiscard]] std::size_t index(int x, int y) const {
         return std::size_t(y) * std::size_t(m_width) + std::size_t(x);
     }
 
     // Searches only the four adjacent subpixels, so padding cannot skip a gap in one step.
-    Sample neighbour(int x, int y) const {
+    [[nodiscard]] Sample neighbour(int x, int y) const {
         constexpr std::array<Point, 4> kNeighbours{{{-1, 0}, {1, 0}, {0, -1}, {0, 1}}};
 
         // The first neighbour with fur gives its sample.
         for (const auto delta : kNeighbours) {
-            const int nx = x + int(delta[0]), ny = y + int(delta[1]);
+            const int nx = x + int(delta[0]);
+            const int ny = y + int(delta[1]);
 
             // A neighbour inside the map with fur.
             if (nx >= 0 && ny >= 0 && nx < m_width && ny < m_height
@@ -202,9 +203,10 @@ private:
     }
 
     // Opposing directions fall back to a selected sample rather than encoding a zero-length groom.
-    std::uint32_t texel(const FurProfile& profile, int x, int y) const {
+    [[nodiscard]] std::uint32_t texel(const FurProfile& profile, int x, int y) const {
         float coverage = 0;
-        Point flow{}, fallback{};
+        Point flow{};
+        Point fallback{};
 
         // Four samples per texel average coverage and flow.
         for (int dy = 0; dy < 2; ++dy) {

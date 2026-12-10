@@ -31,9 +31,8 @@ std::optional<renderer::Mat4> LevelScene::inspection_clip(const renderer::FrameI
     }
 
     // A missing or invalid cascade cannot provide a matching visibility volume.
-    const unsigned sun_count = m_space_shadows ? kSpaceSunCascades : kSunCascades;
+    const auto sun_count = static_cast<unsigned>(m_shadow_cascades.main);
 
-    // Targets past 0 name a sun cascade, counted from 1; one past this level's count has none.
     if (!m_sun_ready || target > sun_count) {
         return std::nullopt;
     }

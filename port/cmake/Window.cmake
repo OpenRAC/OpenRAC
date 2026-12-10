@@ -1292,6 +1292,8 @@ if(WIN32)
 endif()
 
 openrac_add_test(water_mesh SOURCES enhanced/tests/water_mesh_test.cpp LIBS openrac_enhanced_viewer)
+openrac_add_test(enhanced_renderer_pin SOURCES enhanced/tests/renderer_pin_test.cpp
+  LIBS openrac_enhanced_viewer)
 
 if(OPENRAC_PROBE_BAKER)
   openrac_add_test(probe_depth_gpu SOURCES enhanced/tests/probe_depth_gpu_test.cpp
@@ -1362,7 +1364,8 @@ if(OPENRAC_VULKAN)
 endif()
 
 # Standard multi-resolution Gaussian bloom: compatibility bypass plus Vulkan spread test.
-openrac_add_test(bloom SOURCES enhanced/tests/bloom_test.cpp LIBS openrac_renderer openrac_platform)
+openrac_add_test(bloom SOURCES enhanced/tests/bloom_test.cpp
+  LIBS openrac_renderer openrac_renderer_world openrac_platform)
 set_tests_properties(bloom PROPERTIES SKIP_RETURN_CODE 77
   ENVIRONMENT "OPENRAC_GL_API=desktop;OPENRAC_ENHANCED=1")
 if(OPENRAC_VULKAN AND OPENRAC_ENHANCED_RENDERING)

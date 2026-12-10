@@ -131,11 +131,7 @@ struct DirectionalLightSettings {
     scene::DirectionalLightDefaults resolve(const scene::DirectionalLightDefaults& defaults) const;
 };
 
-std::string directional_lights_json(
-    const scene::LevelData& level,
-    const DirectionalLightSettings& main,
-    const DirectionalLightSettings& fill
-);
+scene::DirectionalLightDefaults fill_light_defaults(const scene::LevelData& level);
 
 struct Settings {
     DisplayMode display_mode = DisplayMode::Windowed;
@@ -210,6 +206,15 @@ struct Settings {
     float probe_normal_bias = 0.5f;  // receiver offsets in world units
     float probe_view_bias = 0.5f;
     DirectionalLightSettings sun_light, fill_light;
+    std::optional<bool> fill_light_override;  // Session override of the level profile.
+    std::optional<renderer::DirectionalShadowCascades> shadow_cascade_override;
+
+    bool fill_light_enabled(bool level_default) const {
+        return fill_light_override.value_or(level_default);
+    }
+
+    renderer::DirectionalShadowCascades shadow_cascades(bool level_fill) const;
+    std::string directional_lights_json(const scene::LevelData& level) const;
     // Restore this window's preferences without changing general graphics/audio or startup enablement.
     void reset_enhanced();
     // Sets the options a preset covers (upscaling, shadow quality and filtering, occlusion

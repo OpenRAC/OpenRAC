@@ -127,7 +127,19 @@ void WaterFloat::prepare(const renderer::FrameInput& input, const scene::LevelSc
         return;
     }
 
-    scene->floating_anchors(m_anchors);
+    collect_anchors(*scene);
+    add_records(reset);
+
+    // Records go to the filter when there are any.
+    if (!m_records.empty()) {
+        run_filter(momentum, dt);
+    }
+
+    remember_anchors();
+}
+
+void WaterFloat::collect_anchors(const scene::LevelScene& scene) {
+    scene.floating_anchors(m_anchors);
     std::sort(m_anchors.begin(), m_anchors.end());
     m_anchors.erase(
         std::unique(
@@ -137,105 +149,109 @@ void WaterFloat::prepare(const renderer::FrameInput& input, const scene::LevelSc
         ),
         m_anchors.end()
     );
+}
+
+float WaterFloat::previous_index(const std::pair<renderer::Vec3, std::uint64_t>& attachment) const {
+    const auto& [anchor, identity] = attachment;
+
+    // An identity is matched by its id within a short distance.
+    if (identity) {
+        // The identity was there last frame.
+        if (const auto previous = m_previous_ids.find(identity); previous != m_previous_ids.end()) {
+            const auto& old = m_previous[previous->second].first;
+            float distance_squared = 0;
+
+            // Squared distance moved since then.
+            for (unsigned axis = 0; axis < 3; ++axis) {
+                distance_squared += (anchor[axis] - old[axis]) * (anchor[axis] - old[axis]);
+            }
+
+            // Preserve native lily drift, but never drag a pose across a teleport.
+            if (distance_squared < 4) {
+                return float(previous->second);
+            }
+        }
+    } else {
+        const auto previous = std::lower_bound(m_previous.begin(), m_previous.end(), attachment);
+
+        // An anchor without an id is matched by its position.
+        if (previous != m_previous.end() && *previous == attachment) {
+            return float(previous - m_previous.begin());
+        }
+    }
+
+    return -1;
+}
+
+void WaterFloat::add_records(bool reset) {
     m_records.clear();
 
     // Find each anchor's pose from the last frame.
     for (const auto& attachment : m_anchors) {
-        const auto& [anchor, identity] = attachment;
-        float index = -1;
-
+        const auto& anchor = attachment.first;
         // After a reset every float starts afresh.
-        if (!reset) {
-            // An identity is matched by its id within a short distance.
-            if (identity) {
-                // The identity was there last frame.
-                if (const auto previous = m_previous_ids.find(identity);
-                    previous != m_previous_ids.end()) {
-                    const auto& old = m_previous[previous->second].first;
-                    float distance_squared = 0;
-
-                    // Squared distance moved since then.
-                    for (unsigned axis = 0; axis < 3; ++axis) {
-                        distance_squared += (anchor[axis] - old[axis]) * (anchor[axis] - old[axis]);
-                    }
-
-                    // Preserve native lily drift, but never drag a pose across a teleport.
-                    if (distance_squared < 4) {
-                        index = float(previous->second);
-                    }
-                }
-            } else {
-                const auto previous =
-                    std::lower_bound(m_previous.begin(), m_previous.end(), attachment);
-
-                // An anchor without an id is matched by its position.
-                if (previous != m_previous.end() && *previous == attachment) {
-                    index = float(previous - m_previous.begin());
-                }
-            }
-        }
+        const float index = reset ? -1 : previous_index(attachment);
 
         m_records.push_back({anchor[0], anchor[1], anchor[2], index});
     }
+}
 
-    // Records go to the filter when there are any.
-    if (!m_records.empty()) {
-        m_filter.use();
-        bind_maps(m_filter);
-        glUniform1i(m_filter.uniform("previous_poses"), kPoseUnit);
-        glActiveTexture(GL_TEXTURE0 + kPoseUnit);
-        glBindTexture(renderer::world::gl::GL_TEXTURE_BUFFER, m_pose_textures[m_current]);
-        glBindBuffer(GL_SHADER_STORAGE_BUFFER, m_anchor_buffer);
-        glBufferData(
-            GL_SHADER_STORAGE_BUFFER,
-            GLsizeiptr(m_records.size() * sizeof(m_records[0])),
-            m_records.data(),
-            GL_STREAM_DRAW
-        );
-        m_current = 1 - m_current;
-        glBindBuffer(GL_SHADER_STORAGE_BUFFER, m_pose_buffers[m_current]);
-        glBufferData(
-            GL_SHADER_STORAGE_BUFFER,
-            GLsizeiptr(m_records.size() * 8 * sizeof(float)),
-            nullptr,
-            GL_DYNAMIC_DRAW
-        );
-        m_pose_count = int(m_records.size());
-        glUniform1i(m_filter.uniform("attachment_count"), m_pose_count);
-        // Exponential lerp gives the same response at different display rates.
-        // Height catches up faster than tilt; rebuild the rotation from the unit normal.
-        glUniform2f(
-            m_filter.uniform("response"),
-            momentum > 0 ? float(-std::expm1(-1.5 * dt / momentum)) : 1.f,
-            momentum > 0 ? float(-std::expm1(-dt / momentum)) : 1.f
-        );
-        glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 4, m_anchor_buffer);
-        glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 5, m_pose_buffers[m_current]);
-        const std::array uses{
-            WaterBufferUse{
-                m_anchor_buffer,
-                m_records.size() * sizeof(m_records[0]),
-                renderer::graph::Access::Read
-            },
-            WaterBufferUse{
-                m_pose_buffers[m_current],
-                m_records.size() * 8 * sizeof(float),
-                renderer::graph::Access::Write
-            }
-        };
-        // Reflected reads retain the previous poses and the shared wave maps until the new poses are ready.
-        const auto result = water_compute_pass("water floating poses", uses, [&] {
-            glDispatchCompute(unsigned((m_records.size() + 63) / 64), 1, 1);
-        });
-
-        // A failed graph run is an error.
-        if (!result) {
-            throw std::runtime_error(result.error().message);
+void WaterFloat::run_filter(float momentum, double dt) {
+    m_filter.use();
+    bind_maps(m_filter);
+    glUniform1i(m_filter.uniform("previous_poses"), kPoseUnit);
+    glActiveTexture(GL_TEXTURE0 + kPoseUnit);
+    glBindTexture(renderer::world::gl::GL_TEXTURE_BUFFER, m_pose_textures[m_current]);
+    glBindBuffer(GL_SHADER_STORAGE_BUFFER, m_anchor_buffer);
+    glBufferData(
+        GL_SHADER_STORAGE_BUFFER,
+        GLsizeiptr(m_records.size() * sizeof(m_records[0])),
+        m_records.data(),
+        GL_STREAM_DRAW
+    );
+    m_current = 1 - m_current;
+    glBindBuffer(GL_SHADER_STORAGE_BUFFER, m_pose_buffers[m_current]);
+    glBufferData(
+        GL_SHADER_STORAGE_BUFFER,
+        GLsizeiptr(m_records.size() * 8 * sizeof(float)),
+        nullptr,
+        GL_DYNAMIC_DRAW
+    );
+    m_pose_count = int(m_records.size());
+    glUniform1i(m_filter.uniform("attachment_count"), m_pose_count);
+    // Exponential lerp gives the same response at different display rates.
+    // Height catches up faster than tilt; rebuild the rotation from the unit normal.
+    glUniform2f(
+        m_filter.uniform("response"),
+        momentum > 0 ? float(-std::expm1(-1.5 * dt / momentum)) : 1.f,
+        momentum > 0 ? float(-std::expm1(-dt / momentum)) : 1.f
+    );
+    glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 4, m_anchor_buffer);
+    glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 5, m_pose_buffers[m_current]);
+    const std::array uses{
+        WaterBufferUse{
+            m_anchor_buffer, m_records.size() * sizeof(m_records[0]), renderer::graph::Access::Read
+        },
+        WaterBufferUse{
+            m_pose_buffers[m_current],
+            m_records.size() * 8 * sizeof(float),
+            renderer::graph::Access::Write
         }
+    };
+    // Reflected reads retain the previous poses and the shared wave maps until the new poses are ready.
+    const auto result = water_compute_pass("water floating poses", uses, [&] {
+        glDispatchCompute(unsigned((m_records.size() + 63) / 64), 1, 1);
+    });
 
-        glActiveTexture(GL_TEXTURE0);
+    // A failed graph run is an error.
+    if (!result) {
+        throw std::runtime_error(result.error().message);
     }
 
+    glActiveTexture(GL_TEXTURE0);
+}
+
+void WaterFloat::remember_anchors() {
     m_previous = m_anchors;
     m_previous_ids.clear();
 
@@ -281,7 +297,7 @@ void WaterFloat::bind_maps(const renderer::Shader& shader) const {
     glBindTexture(renderer::world::gl::GL_TEXTURE_BUFFER, m_bodies);
 
     // Both map slots take the same map.
-    for (unsigned unit : {19u, 20u}) {
+    for (const unsigned unit : {19u, 20u}) {
         glActiveTexture(GL_TEXTURE0 + unit);
         glBindTexture(GL_TEXTURE_2D, m_map);
     }

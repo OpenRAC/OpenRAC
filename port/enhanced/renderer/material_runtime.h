@@ -74,7 +74,7 @@ public:
     // Applies one sparse object-type/slot property, rejecting the whole edit on validation errors.
     [[nodiscard]] Result<void> patch(std::size_t binding, std::string key, materials::Value value);
     // Applies several properties to one binding, as the single-property `patch` does.
-    [[nodiscard]] Result<void> patch(std::size_t binding, materials::Properties properties);
+    [[nodiscard]] Result<void> patch(std::size_t binding, const materials::Properties& properties);
     // Links slots to one named material; supplied properties create it only when absent.
     [[nodiscard]] Result<void> assign(
         std::span<const std::size_t> bindings,
@@ -90,7 +90,7 @@ public:
     );
     // Applies `properties` to every binding in `bindings`.
     [[nodiscard]] Result<void> patch(
-        std::span<const std::size_t> bindings, materials::Properties properties
+        std::span<const std::size_t> bindings, const materials::Properties& properties
     );
     // Deletes rule `id` from the current save file.
     [[nodiscard]] Result<void> delete_override(const std::string& id);
@@ -118,6 +118,21 @@ private:
     ) const;
     // Compiles typed responses and publishes an immutable inspector snapshot after successful resolution.
     void publish(std::shared_ptr<const scene::MaterialBindings> bindings);
+    // Marks as local the save file's rules that are not deleted, and the unsaved edits.
+    void add_local_rules(MaterialEditor& editor) const;
+    // Returns an error when the save file on disk changed since it was loaded.
+    [[nodiscard]] Result<void> check_disk_unchanged() const;
+    // Adds to `removed` the local rules that set the slot `source`: its own rule, and exact rules
+    // that still match it when resolved alone in `candidate`.
+    [[nodiscard]] Result<void> add_slot_rules(
+        const scene::MaterialSource& source,
+        materials::Catalog& candidate,
+        std::set<std::string>& removed
+    ) const;
+    // Sets the water's reflection and the ocean's optics from the `@water` material's response.
+    static void apply_water_material(
+        const scene::MaterialBindings& bindings, const std::vector<MaterialResponse>& responses
+    );
     std::shared_ptr<const scene::MaterialBindings> m_baseline;  // Last loaded/saved preview.
     std::shared_ptr<const MaterialEditor> m_editor;             // Current immutable UI snapshot.
     materials::Catalog m_author;                                // Existing local file plus edits.

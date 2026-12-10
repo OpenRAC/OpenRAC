@@ -29,6 +29,7 @@
 #include "renderer/gl/gl.h"
 #include "renderer/renderer.h"
 #include "tests/check.h"
+#include "tests/gl_trace.h"
 #include "tests/graph_fixture.h"
 #include "tests/renderer_gl_context.h"
 
@@ -553,6 +554,8 @@ int test_vulkan_marker_drawing() {
         return openrac::test::kSkip;
     }
 
+    // Every GL call below is recorded.
+    const openrac::test::GlTrace trace;
     openrac::renderer::FrameBuffer target;
 
     CHECK(target.create(64, 64, error));
@@ -609,6 +612,8 @@ int test_vulkan_marker_drawing() {
     test_gpu_box_updates(input, state, target);
     test_environment_previews(input, state, target);
     test_reflection_model_selection(target);
+    // Pinned before the refactor of enhanced/viewer: every GL call above, in order.
+    openrac::test::check_trace(trace, "area_light_overlay", "575628603ea1d219");
 
     return openrac::test::result();
 }
@@ -634,6 +639,44 @@ void test_medial_axis_jump_dashes() {
     CHECK(std::abs((*vertices)[3].position[0] - .45f) < .0001f);
     CHECK(std::abs((*vertices)[4].position[0] - .75f) < .0001f);
 }
+
+// Pinned before the refactor of enhanced/viewer: the vertices of a report with every kind of row,
+// and the errors of bad ones, hashed with four significant digits.
+void test_medial_axis_report_pin() {
+    openrac::test::GlCallHash hash;
+
+    // Each report, good or bad.
+    for (const char* report : {
+             R"({"version":1,"paths":[[0,0,1,4,0,1],[4,0,1,4,3,2]],"jump_paths":[[0,0,2,1.3,.7,2.5],[1.3,.7,2.5,2,2,2]],"junctions":[[4,0,1]],"centres":[[0,0,1],[-2.5,1,.25]]})",
+             R"({"version":1,"paths":[],"junctions":[],"centres":[]})",
+             R"({"version":1,"paths":[],"jump_paths":null,"junctions":[],"centres":[[1,2,3]]})",
+             R"({"version":1,"paths":[],"jump_paths":[[0,0,0,200,0,0]],"junctions":[],"centres":[]})",
+             R"({"version":1,"paths":[[0,0,0,1e8,0,0]],"junctions":[],"centres":[]})",
+             R"({"version":1,"paths":[[0,0,0,1,0,0]],"junctions":[[0,0]],"centres":[]})",
+             R"({"version":1,"paths":[],"junctions":[]})",
+             R"({"version":2,"paths":[],"junctions":[],"centres":[]})",
+         }) {
+        const auto vertices = openrac::lighting::medial_axis_debug_vertices(report);
+
+        // An error is pinned by its message.
+        if (!vertices) {
+            hash.record("error", vertices.error().message.c_str());
+            continue;
+        }
+
+        hash.record("count", vertices->size());
+
+        // Every vertex by its position and colour.
+        for (const auto& vertex : *vertices) {
+            const auto& [p, c] = vertex;
+
+            hash.record("vertex", p[0], p[1], p[2], c[0], c[1], c[2]);
+        }
+    }
+
+    std::printf("medial axis report pin: %s\n", hash.hash().c_str());
+    CHECK(hash.hash() == "42d640d1b5997402");
+}
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -657,6 +700,7 @@ int main(int argc, char** argv) {
         test_environment_capture_geometry();
         test_reflection_material_controls();
         test_medial_axis_jump_dashes();
+        test_medial_axis_report_pin();
 
         // The GPU mode.
         if (argc > 1 && std::string_view(argv[1]) == "--gpu") {

@@ -107,12 +107,12 @@ graph::Pass window_pass(const Imports& imports, bool reset) {
     graph::Pass pass{"water window preparation"};
 
     // Metadata preparation samples the immutable authored fields.
-    for (unsigned index : {kCoast, kBodies, kHydraulics}) {
+    for (const unsigned index : {kCoast, kBodies, kHydraulics}) {
         pass.buffers.push_back(storage(imports, index, graph::Access::Read));
     }
 
     // Both histories preserve retained torus slots while newly exposed slots are seeded.
-    for (unsigned index : {kStateA, kStateB}) {
+    for (const unsigned index : {kStateA, kStateB}) {
         pass.buffers.push_back(storage(imports, index, graph::Access::ReadWrite));
     }
 
@@ -129,7 +129,7 @@ graph::Pass step_pass(const Imports& imports, unsigned current, unsigned step) {
     graph::Pass pass{"water substep " + std::to_string(step)};
 
     // Solver geometry and hydraulic fields stay read-only across all substeps.
-    for (unsigned index : {kCoast, kBodies, kHydraulics, kWindowCoast, kWindowHydraulics}) {
+    for (const unsigned index : {kCoast, kBodies, kHydraulics, kWindowCoast, kWindowHydraulics}) {
         pass.buffers.push_back(storage(imports, index, graph::Access::Read));
     }
 
@@ -150,7 +150,7 @@ Result<void> declare_copy(vkgl::GraphExecution& execution, const Imports& import
     graph::CommandBuffer commands;
 
     commands.copy_buffer_to_image(pixels.buffer, pixels.range, imports.map);
-    const auto added = execution.add_pass(
+    auto added = execution.add_pass(
         {"water wave-map copy",
          {{imports.map,
            {},
@@ -172,7 +172,7 @@ Result<void> declare_copy(vkgl::GraphExecution& execution, const Imports& import
     };
 
     // The next update reads retained history and metadata before writing new values.
-    for (unsigned index : {kStateA, kStateB, kWindowCoast, kWindowHydraulics}) {
+    for (const unsigned index : {kStateA, kStateB, kWindowCoast, kWindowHydraulics}) {
         consumers.buffers.push_back(storage(imports, index, graph::Access::Read));
     }
 
@@ -205,7 +205,7 @@ Result<void> graph_simulation(
         execution.add_pass(step_pass(*imports, (plan.current + step) % 2, step));
     }
 
-    const auto copied = declare_copy(execution, *imports);
+    auto copied = declare_copy(execution, *imports);
 
     // A failed copy is passed on.
     if (!copied) {

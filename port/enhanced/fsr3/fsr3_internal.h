@@ -80,6 +80,12 @@ struct Fsr3::State {
 
     // Builds renderer-owned helper shaders lazily, before recording any temporal frame.
     [[nodiscard]] bool build_shaders(std::string& error);
+    // Makes the render-resolution targets at `size`; the history is no longer valid. False with
+    // `error` set when one cannot be made.
+    [[nodiscard]] bool resize_world(std::array<int, 2> size, std::string& error);
+    // Takes the next jitter sample of a `render_width` frame upscaled to `display_width`, or none
+    // without an upscaler.
+    void next_jitter(int render_width, int display_width);
     // Allocates render intermediates and SDK histories only when dimensions change.
     [[nodiscard]] bool configure(
         renderer::FrameBuffer& output, std::array<int, 2> size, std::string& error

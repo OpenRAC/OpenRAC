@@ -10,6 +10,7 @@
 #include <cstring>
 #include <exception>
 #include <numbers>
+#include <optional>
 #include <string_view>
 
 #include "common/stats.h"
@@ -26,6 +27,7 @@
 #include "renderer/renderer.h"
 #include "scene/level_renderer.h"
 #include "tests/check.h"
+#include "tests/gl_trace.h"
 #include "tests/gpu_draw_reference.h"
 #include "tests/graph_fixture.h"
 #include "tests/render_test_timing.h"
@@ -984,6 +986,14 @@ int main(int argc, char** argv) try {
         std::printf("SKIP: %s\n", error.c_str());
         return openrac::test::kSkip;
     }
+
+    // Only the Vulkan renderer's calls are pinned: OpenGL names its objects itself.
+    std::optional<openrac::test::GlTrace> trace;
+
+    // On Vulkan, record.
+    if (openrac::gl::is_vulkan()) {
+        trace.emplace();
+    }
 #if defined(OPENRAC_VULKAN)
     // Vulkan builds quality programs on demand.
     if (openrac::gl::is_vulkan()) {
@@ -1025,6 +1035,13 @@ int main(int argc, char** argv) try {
         openrac::vkgl::test_reuse_programs(false);
     }
 #endif
+    // Pinned before the refactor of enhanced/renderer: every GL call above, in order. The
+    // timestamps below depend on the clock, so the trace stops here.
+    if (trace) {
+        openrac::test::check_trace(*trace, "gtao", "364fc9dabf8786e4");
+        trace.reset();
+    }
+
     // Record timestamps when GPU timers exist.
     if (openrac::stats::gpu_timers()) {
         test_timestamp_recording(context, error);

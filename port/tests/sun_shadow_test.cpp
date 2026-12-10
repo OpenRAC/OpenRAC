@@ -611,8 +611,7 @@ void gpu() {
         }
         CHECK(false);
     };
-    // A receiver in each cascade: verify actual depth sampling and 0.1 floor
-    // independently for red primary and green fill, in linear light.
+    // The main light reaches its shadow floor in each cascade. The fill has no cascades.
     const auto cascade_ends =
         scene::sun_cascades(camera(12), {1, 0, -1}, {-300, -300, 0}, {300, 300, 8}).ends;
     // The first near interval is too small for the 8-unit-high fixture caster,
@@ -649,11 +648,31 @@ void gpu() {
         solid_reference(false);
         const int x = static_cast<int>(middle + 8 / height * middle);
         const auto at = static_cast<std::size_t>((middle * size + x) * 4);
-        for (unsigned channel = 0; channel < 2; ++channel) {
-            const float ratio = linear(shadow[at + channel]) / linear(lit[at + channel]);
-            CHECK(ratio > .08f && ratio < .13f);
-        }
+        const float main = linear(shadow[at]) / linear(lit[at]);
+
+        CHECK(main > .08f && main < .13f);
+        CHECK(shadow[at + 1] == lit[at + 1]);
     }
+
+    // Share all four slots, then restore the all-main allocation on the same scene.
+    input.camera = camera(12);
+    const auto shared_at = (middle * size + size * 106 / 128) * 4;
+
+    renderer.render(input, rt);
+    const auto main_only = target.read_rgba();
+
+    input.shadow_cascades = {1, 3};
+    renderer.render(input, rt);
+    const auto shared = target.read_rgba();
+
+    CHECK(std::abs(linear(shared[shared_at]) - linear(main_only[shared_at])) < .01f);
+    const float fill = linear(shared[shared_at + 1]) / linear(main_only[shared_at + 1]);
+
+    CHECK(fill > .08f && fill < .13f);
+    input.shadow_cascades = {};
+    renderer.render(input, rt);
+    CHECK(target.read_rgba() == main_only);
+
     // Blending at each split cannot introduce a dark/light seam on a fully
     // shadowed receiver. The final cascade fades smoothly toward unshadowed.
     const auto splits =

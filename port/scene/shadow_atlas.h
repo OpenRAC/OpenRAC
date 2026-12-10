@@ -13,10 +13,8 @@
 namespace openrac::scene {
 // The atlas's side in texels at full shadow quality.
 inline constexpr int kShadowAtlasSize = 3072;
-// Space uses the last two sun rectangles for the world fill and the ship's fill map.
-inline constexpr unsigned kSpaceSunCascades = 2;
-inline constexpr unsigned kSpaceFillCascade = 2;
-inline constexpr unsigned kSpaceShipFill = 3;
+// The ship's local fill map can use the last directional slot if it is free.
+inline constexpr unsigned kShipFillShadowSlot = renderer::kDirectionalCascadeSlots - 1;
 // x, y, width, height; four sun cascades followed by the hero view. The nearest cascade and the
 // hero's map, drawn every frame, share the top; cascades 1 to 3 sit in a row below, so that a frame
 // that keeps some of them (shadow-far-alternate) draws the others in a pass that covers only their

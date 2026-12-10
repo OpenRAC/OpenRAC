@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <iostream>
+#include <optional>
 #include <vector>
 
 #include "common/stats.h"
@@ -20,6 +21,7 @@
 #include "renderer/vulkan/vkgl.h"
 #include "scene/level_renderer.h"
 #include "tests/check.h"
+#include "tests/gl_trace.h"
 #include "tests/graph_fixture.h"
 #include "tests/renderer_gl_context.h"
 
@@ -562,6 +564,14 @@ int main() {
 
         // Count native draw submissions as well as comparing the complete output images.
         renderer::gl_stats::install(platform::Window::gl_loader());
+        // Only the Vulkan renderer's calls are pinned: OpenGL names its objects itself.
+        std::optional<test::GlTrace> trace;
+
+        // On Vulkan, record.
+        if (is_vulkan()) {
+            trace.emplace();
+        }
+
         test_static_camera_motion(CameraDistance::Near);
         test_static_camera_motion(CameraDistance::Distant);
         test_rigid_motion_and_new_object_rejection();
@@ -573,6 +583,11 @@ int main() {
         // Nested material reads must not change layouts behind the temporal graph's attachment declarations.
         if (vkgl::active()) {
             CHECK(vkgl::submission_counters().validation_errors == 0);
+        }
+
+        // Pinned before the refactor of enhanced/fsr3: every GL call above, in order.
+        if (trace) {
+            test::check_trace(*trace, "fsr3_motion", "6889088c7831f0e8");
         }
 
         return test::result();

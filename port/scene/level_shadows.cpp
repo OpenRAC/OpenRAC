@@ -164,7 +164,7 @@ void LevelScene::prepare_shadows(const renderer::FrameInput& input, renderer::Re
         // A rejected producer cannot lend shadow readiness to atmosphere or material lighting.
         if (!prepared) {
             m_sun_ready = m_hero_ready = false;
-            m_fill_shadow_end = 0;
+            m_fill_shadow_count = 0;
             m_ship_fill_ready = false;
             throw std::runtime_error(prepared.error().message);
         }
@@ -180,8 +180,20 @@ void LevelScene::prepare_shadow_passes(
 ) {
     crash::breadcrumb("shadow maps");
     m_shadow_geometry_indices = {};
+    const auto cascades = input.shadow_cascades.bounded();
+
+    // Different splits assign different cascades to the same atlas slots.
+    if (m_space_shadows != input.space_shadows || m_shadow_cascades != cascades) {
+        m_drawn_cascades.fresh = 0;
+
+        for (auto& scroll : m_scroll_shadows) {
+            scroll.grid.invalidate();
+        }
+    }
+
     m_space_shadows = input.space_shadows;
-    m_fill_shadow_end = 0;
+    m_shadow_cascades = cascades;
+    m_fill_shadow_count = 0;
     m_ship_fill_ready = false;
     set_shadow_quality(input.shadow_quality);
     m_shadow_atlas_active = false;
@@ -237,11 +249,14 @@ void LevelScene::report_shadow_maps() const {
     stats::gauge("shadow atlas size", m_shadow_layout.size);
     stats::gauge("sun shadow near size", m_shadow_layout.rects[0][2]);
     stats::gauge("hero shadow size", m_shadow_layout.rects[4][2]);
-    stats::gauge("space fill cascade", m_fill_shadow_end > 0 ? 1 : 0);
-    const auto far_cascade = (m_space_shadows ? kSpaceSunCascades : kSunCascades) - 1;
+    stats::gauge("space fill cascade", m_fill_shadow_count);
+    const auto far_cascade = static_cast<unsigned>(m_shadow_cascades.main - 1);
 
     stats::gauge("main shadow distance", m_sun_ready ? m_sun_cascades.ends[far_cascade] : 0);
-    stats::gauge("fill shadow distance", m_sun_ready ? m_fill_shadow_end : 0);
+    stats::gauge(
+        "fill shadow distance",
+        m_sun_ready && m_fill_shadow_count ? m_fill_shadow_ends[m_fill_shadow_count - 1] : 0
+    );
     stats::gauge("ship sun map", m_space_shadows && m_ship_shadow_sphere && m_hero_ready ? 1 : 0);
     stats::gauge("ship fill map", m_ship_fill_ready ? 1 : 0);
     stats::gauge("shadow geometry tested indices", double(m_shadow_geometry_indices[0]));
@@ -429,7 +444,7 @@ void LevelScene::prepare_sun_shadow(
     try {
         fit_sun_cascades(input, box);
     } catch (const std::exception&) {
-        m_fill_shadow_end = 0;
+        m_fill_shadow_count = 0;
         m_ship_fill_ready = false;
 
         // A partial grid update must not survive a frame that never rendered its dirty strips.
@@ -441,7 +456,7 @@ void LevelScene::prepare_sun_shadow(
     }  // invalid/transitional camera: leave surfaces lit
 
     // Outside space some far cascades may be kept from the last frame.
-    if (!m_space_shadows) {
+    if (standard_sun_cascades()) {
         m_drawn_cascades.fresh = fresh;
         keep_far_cascades(box[0][0] <= box[1][0]);
     }
@@ -489,7 +504,7 @@ void LevelScene::fit_sun_cascades(
     const renderer::FrameInput& input, const std::array<renderer::Vec3, 2>& box
 ) {
     const auto& [low, high] = box;
-    const unsigned sun_count = m_space_shadows ? kSpaceSunCascades : kSunCascades;
+    const auto sun_count = static_cast<unsigned>(m_shadow_cascades.main);
 
     const auto direction = m_lighting->sunlight_direction(
         authored_light_direction(false).value_or(renderer::Vec3{0, 0, -1})
@@ -503,16 +518,16 @@ void LevelScene::fit_sun_cascades(
         high,
         input.sun_shadow_distance,
         input.shadow_quality,
-        !m_space_shadows
+        standard_sun_cascades()
                 && renderer::render_opt::enabled(renderer::render_opt::Opt::ShadowFarAlternate)
             ? kFarCascadeSlack
             : 0.f,
         sun_count
     );
 
-    // In space a second light, the fill, gets a cascade of its own after the sun's two.
-    if (m_space_shadows) {
-        fit_fill_cascade(input, box);
+    // Fill cascades occupy the slots immediately after the main light.
+    if (m_shadow_cascades.fill && m_fill_light_enabled) {
+        fit_fill_cascades(input, box);
     }
 
     static const bool& receiver_culling_off =
@@ -529,13 +544,13 @@ void LevelScene::fit_sun_cascades(
     );
 
     // The scrolling caches are an experiment for the atlas on Vulkan, outside space.
-    if (!m_space_shadows && scrolling && gl::is_vulkan() && m_shadow_atlas_active) {
+    if (standard_sun_cascades() && scrolling && gl::is_vulkan() && m_shadow_atlas_active) {
         prepare_scrolling_shadows(direction, low, high);
     }
 #endif
 }
 
-void LevelScene::fit_fill_cascade(
+void LevelScene::fit_fill_cascades(
     const renderer::FrameInput& input, const std::array<renderer::Vec3, 2>& box
 ) {
     const auto fill_direction =
@@ -546,6 +561,9 @@ void LevelScene::fit_fill_cascade(
         return;
     }
 
+    const auto sun_count = static_cast<unsigned>(m_shadow_cascades.main);
+    const auto fill_count = static_cast<unsigned>(m_shadow_cascades.fill);
+
     const auto fill = sun_cascades(
         m_sun_camera,
         *fill_direction,
@@ -554,31 +572,39 @@ void LevelScene::fit_fill_cascade(
         input.fill_shadow_distance,
         input.shadow_quality,
         0.f,
-        1,
-        kSpaceFillCascade
+        fill_count,
+        sun_count
     );
     m_fill_direction = fill.travel_direction;
-    m_fill_shadow_end = fill.ends[0];
-    m_sun_cascades.matrices[kSpaceFillCascade] = fill.matrices[0];
-    m_sun_cascades.casters[kSpaceFillCascade] = fill.casters[0];
+    m_fill_shadow_near = fill.near_distance;
+    m_fill_shadow_ends = fill.ends;
+    m_fill_shadow_count = fill_count;
 
-    // The ship gets a fill map of its own when its sun map is ready.
-    if (m_hero_ready && m_ship_shadow_sphere) {
+    for (unsigned i = 0; i < fill_count; ++i) {
+        m_sun_cascades.matrices[sun_count + i] = fill.matrices[i];
+        m_sun_cascades.casters[sun_count + i] = fill.casters[i];
+    }
+
+    // The ship gets a local fill map when its sun map is ready and the last slot is free.
+    if (m_space_shadows && m_hero_ready && m_ship_shadow_sphere
+        && world_shadow_count() <= kShipFillShadowSlot) {
         const auto& hull = *m_ship_shadow_sphere;
 
-        m_sun_cascades.matrices[kSpaceShipFill] =
+        m_sun_cascades.matrices[kShipFillShadowSlot] =
             ship_shadow_projection({hull[0], hull[1], hull[2]}, hull[3], m_fill_direction);
         m_ship_fill_ready = true;
     }
 }
 
 bool LevelScene::draw_separate_sun_maps(renderer::RenderState& state) {
-    const unsigned sun_count = m_space_shadows ? kSpaceSunCascades : kSunCascades;
-    const unsigned world_count = sun_count + (m_fill_shadow_end > 0 ? 1 : 0);
+    const unsigned world_count = world_shadow_count();
     const unsigned map_count = world_count + (m_ship_fill_ready ? 1 : 0);
 
     // Each map in turn, nearest cascade first.
-    for (unsigned i = 0; i < map_count; ++i) {
+    for (unsigned map = 0; map < map_count; ++map) {
+        const bool ship_fill = map == world_count;
+        const unsigned i = ship_fill ? kShipFillShadowSlot : map;
+
         // The target object is made once and its images on first use.
         if (!m_sun_maps[i]) {
             m_sun_maps[i] = std::make_unique<renderer::FrameBuffer>();
@@ -592,41 +618,42 @@ bool LevelScene::draw_separate_sun_maps(renderer::RenderState& state) {
                 m_shadow_layout.rects[i][2], m_shadow_layout.rects[i][2], error, 1, true
             )) {
             log::warn("sun shadow target unavailable: {}", error);
-            m_fill_shadow_end = 0;
+            m_fill_shadow_count = 0;
             m_ship_fill_ready = false;
             return false;
         }
 
-        record_separate_sun_map(i, map_count, state);
+        record_separate_sun_map(i, ship_fill, map + 1 == map_count, state);
     }
 
     return true;
 }
 
 void LevelScene::record_separate_sun_map(
-    unsigned i, unsigned map_count, renderer::RenderState& state
+    unsigned i, bool ship_fill, bool last, renderer::RenderState& state
 ) {
     // Separate cascades remain full clears, then export depth for early/material lighting.
     const auto drawn = shadow_depth_pass(
         "sun cascade map",
         m_sun_maps[i]->id(),
         ShadowDepthContents::Clear,
-        [this, &state, i, map_count] {
-            const bool ship_fill = m_space_shadows && i == kSpaceShipFill;
-            const bool separate_ship =
-                i == kSpaceFillCascade && m_space_shadows ? m_ship_fill_ready : m_hero_ready;
+        [this, &state, i, ship_fill, last] {
+            const bool separate_hero =
+                !ship_fill
+                && (i < static_cast<unsigned>(m_shadow_cascades.main) ? m_hero_ready
+                                                                      : m_ship_fill_ready);
             draw_shadow_map(
                 {.target = m_sun_maps[i]->id(),
                  .resolution = m_shadow_layout.rects[i][2],
                  .matrix = m_sun_cascades.matrices[i],
                  .hero = ship_fill,
-                 .separate_hero = separate_ship,
+                 .separate_hero = separate_hero,
                  .cascade = i},
                 state
             );
 
             // Counts become available only after the last deferred cascade has recorded.
-            if (i + 1 == map_count) {
+            if (last) {
                 report_sun_culling();
             }
         }

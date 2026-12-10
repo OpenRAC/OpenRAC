@@ -690,19 +690,55 @@ void enhanced_settings_window(const Shown& shown) {
             level_lights[0],
             renderer::kSunShadowDistance
         );
-        if (shown.default_light_directions[1]) {
-            changed |= directional_light_controls(
-                "Fill directional light",
-                graphics.fill_light,
-                shown.default_light_directions[1],
-                level_lights[1],
-                renderer::kFillShadowDistance
-            );
+        auto& fill_override = graphics.fill_light_override;
+        int fill_mode = fill_override ? (*fill_override ? 1 : 2) : 0;
+
+        if (combo("Fill light", &fill_mode, "Level default\0On\0Off\0")) {
+            fill_override = fill_mode == 0 ? std::nullopt : std::optional{fill_mode == 1};
         }
+
+        control_tip("On and Off apply to all levels for this session.");
+        const bool level_fill = shown.picker_level && shown.picker_level->fill_light;
+        auto& cascade_override = graphics.shadow_cascade_override;
+        bool custom_cascades = cascade_override.has_value();
+
+        if (checkbox("Custom shadow cascade allocation", &custom_cascades)) {
+            cascade_override = custom_cascades ? std::optional{graphics.shadow_cascades(level_fill)}
+                                               : std::nullopt;
+        }
+
+        if (cascade_override) {
+            auto& cascades = *cascade_override;
+
+            if (slider_int(
+                    "Main light cascades", &cascades.main, 1, renderer::kDirectionalCascadeSlots
+                )) {
+                cascades.fill =
+                    std::min(cascades.fill, renderer::kDirectionalCascadeSlots - cascades.main);
+            }
+
+            const int fill_limit = renderer::kDirectionalCascadeSlots - cascades.main;
+
+            ImGui::BeginDisabled(!graphics.fill_light_enabled(level_fill) || fill_limit == 0);
+            slider_int("Fill light cascades", &cascades.fill, 0, fill_limit);
+            ImGui::EndDisabled();
+            control_tip("Zero keeps the fill light on without casting shadows.");
+        }
+
+        const auto fill_defaults = shown.picker_level
+                                       ? settings::fill_light_defaults(*shown.picker_level)
+                                       : level_lights[1];
+        changed |= directional_light_controls(
+            "Fill directional light",
+            graphics.fill_light,
+            shown.default_light_directions[1],
+            fill_defaults,
+            renderer::kFillShadowDistance
+        );
+
         if (shown.picker_level && ImGui::Button("Copy directional lights JSON")) {
-            const auto json = settings::directional_lights_json(
-                *shown.picker_level, graphics.sun_light, graphics.fill_light
-            );
+            const auto json = graphics.directional_lights_json(*shown.picker_level);
+
             ImGui::SetClipboardText(json.c_str());
         }
         if (ImGui::TreeNode("Nanotech orb lights (Ratchet & Clank 1)")) {
@@ -730,6 +766,8 @@ void enhanced_settings_window(const Shown& shown) {
             graphics.nanotech_light = defaults.nanotech_light;
             graphics.sun_light = defaults.sun_light;
             graphics.fill_light = defaults.fill_light;
+            graphics.fill_light_override.reset();
+            graphics.shadow_cascade_override.reset();
             changed = true;
         }
     }

@@ -138,7 +138,7 @@ bool early_surface(
 #ifdef OPENRAC_CLOUD_SHADOWS
         use_cloud = early_cloud_guides != 0 && cloud_shadow_shape.w > 0.0;
 #endif
-        if (use_cloud || fill_shadow_end > 0.0) {
+        if (use_cloud || fill_shadow_count > 0) {
             int extra_index = half_extent.x * half_extent.y * 2 + index;
             uint extra = texelFetch(early_guides, extra_index).r;
             cloudy_sun += (use_cloud ? float(extra & 255u) / 255.0 : sample_value.a) * weight;

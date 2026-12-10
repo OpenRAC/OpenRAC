@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cstdio>
 #include <exception>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -24,6 +25,7 @@
 #include "scene/level_renderer.h"
 #include "scene/screenshot.h"
 #include "scene_shaders.h"
+#include "tests/gl_trace.h"
 #include "tests/graph_fixture.h"
 #include "tests/texture_filter_reference.h"
 using namespace openrac;
@@ -550,6 +552,11 @@ int main(int argc, char** argv) try {
         std::puts(error.c_str());
         return test::kSkip;
     }
+    // Only the Vulkan renderer's calls are pinned: OpenGL names its objects itself.
+    std::optional<test::GlTrace> trace;
+    if (is_vulkan()) {
+        trace.emplace();
+    }
     FilterFixture fixture;
     if (!fixture.create()) {
         std::puts(fixture.error_message().c_str());
@@ -565,6 +572,15 @@ int main(int argc, char** argv) try {
     }
     if (enhanced_rendering_available()) {
         fixture.test_shared_scratch();
+    }
+    // Pinned before the refactor of enhanced/renderer: every GL call above, in order.
+    if (trace) {
+        const bool on = enhanced_rendering_available();
+        test::check_trace(
+            *trace,
+            on ? "upscaling on" : "upscaling off",
+            on ? "8c9a346239e0eba7" : "04ff1f7671b8c140"
+        );
     }
     return test::result();
 } catch (const std::exception& failure) {

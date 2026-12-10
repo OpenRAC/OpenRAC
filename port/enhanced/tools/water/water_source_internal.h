@@ -20,9 +20,9 @@ struct Image {
     // Rejects reads outside loaded sections, including otherwise zero-filled virtual gaps.
     void check(std::size_t address, std::size_t size) const;
     // Reads one little-endian table word from retained source bytes.
-    std::uint32_t word(std::size_t address) const;
+    [[nodiscard]] std::uint32_t word(std::size_t address) const;
     // Reads one finite float32 without relying on source alignment.
-    double scalar(std::size_t address) const;
+    [[nodiscard]] double scalar(std::size_t address) const;
 };
 
 // Rejects unknown profile keys and non-object records before operation-specific parsing.

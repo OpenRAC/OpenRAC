@@ -234,4 +234,5 @@
 232	on_mods_loaded	1840	int (*)(openrac_mod *, openrac_frame_fn, void *)
 233	service_provide	1848	int (*)(openrac_mod *, const char *, uint32_t, const void *, uint32_t)
 234	service_find	1856	int (*)(openrac_mod *, const char *, uint32_t, openrac_service *)
-235	text_table	1864	int (*)(openrac_mod *, const openrac_text *, int)
+235	play_card	1864	int (*)(openrac_mod *, const char *, const openrac_card *)
+236	text_table	1872	int (*)(openrac_mod *, const openrac_text *, int)

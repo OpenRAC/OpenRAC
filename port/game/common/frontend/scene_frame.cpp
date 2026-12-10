@@ -251,7 +251,9 @@ void set_lighting(SceneFrame& frame) {
     owner.scene.set_probe_bias(graphics.probe_normal_bias, graphics.probe_view_bias);
     const auto& level_lights = owner.level.directional_lights;
     const auto main = graphics.sun_light.resolve(level_lights[0]);
-    const auto fill = graphics.fill_light.resolve(level_lights[1]);
+    const auto fill_defaults = settings::fill_light_defaults(owner.level);
+    const auto fill = graphics.fill_light.resolve(fill_defaults);
+
     if (auto* lighting = owner.scene.level_lighting()) {
         auto level_sun = level_lights[0].direction;
         if (!level_sun) {
@@ -272,15 +274,19 @@ void set_lighting(SceneFrame& frame) {
         lighting->set_coverage_view(enhanced ? graphics.probe_coverage : std::nullopt);
         lighting->set_review_view(frame.output.camera_debug.review_lighting_for(scene.level));
     }
-    const bool level_fill = owner.level.fill_light;
-    if (level_fill) {
-        frame.output.default_light_directions[1] = level_lights[1].direction;
-        if (!frame.output.default_light_directions[1]) {
-            frame.output.default_light_directions[1] = owner.scene.authored_light_direction(true);
-        }
+
+    const bool fill_enabled = enhanced && graphics.fill_light_enabled(owner.level.fill_light);
+
+    auto& default_fill_direction = frame.output.default_light_directions[1];
+
+    default_fill_direction = fill_defaults.direction;
+
+    if (!default_fill_direction) {
+        default_fill_direction = owner.scene.authored_light_direction(true);
     }
+
     owner.scene.set_directional_light_controls(
-        enhanced && level_fill,
+        fill_enabled,
         enhanced ? fill.direction : std::nullopt,
         enhanced ? fill.colour : std::nullopt,
         enhanced ? std::array{main.intensity, fill.intensity} : std::array{1.f, 1.f}
@@ -298,7 +304,11 @@ void set_lighting(SceneFrame& frame) {
     input.sun_pixel_shadow = enhanced && graphics.enhanced_shadows
                              && owner.scene.sun_shadow_enabled() && scene.has_camera
                              && openrac_game_has_level(scene.level);
-    input.space_shadows = input.sun_pixel_shadow && level_fill;
+    input.shadow_cascades = input.sun_pixel_shadow
+                                ? graphics.shadow_cascades(owner.level.fill_light)
+                                : renderer::DirectionalShadowCascades{};
+    // Authored space levels retain the ship's main-light shadow when the fill is turned off.
+    input.space_shadows = input.sun_pixel_shadow && owner.level.fill_light;
     input.cloud_shadows =
         graphics.cloud_shadow_override.value_or(owner.profile->cloud_shadow_defaults(scene.level));
     static const bool& clouds_off =

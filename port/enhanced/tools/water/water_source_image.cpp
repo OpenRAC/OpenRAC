@@ -122,7 +122,7 @@ Image load_image(const std::filesystem::path& path, std::size_t size) {
         bytes = assets::disc::wad_decompress(bytes);
     }
 
-    assets::ByteView data(bytes);
+    const assets::ByteView data(bytes);
     const auto entry = data.read<std::uint32_t>(12);
 
     // An entry point identifies one complete sectioned image, never a collection of overlays.

@@ -2451,6 +2451,36 @@ public:
         return has_notice() && m_api->play_notice(m_handle, text.c_str()) == OPENRAC_HOOK_OK;
     }
 
+    // Since 1.43: whether the port offers cards (play_card()).
+    bool has_card() const {
+        return has_world() && m_api->size >= offsetof(openrac_api, play_card) + sizeof(void*);
+    }
+
+    // Since 1.43: shows the card `key` at the top of the screen, as the port's own messages, or
+    // updates it in place: `title`, a quieter `text` under it, an OPENRAC_CARD_* icon, `seconds` on
+    // screen (0: until changed or taken away) and a bar of `progress` (0 to 1; below 0, the time
+    // left). An empty title takes it away. False for a port without cards.
+    bool play_card(
+        const std::string& key,
+        const std::string& title,
+        const std::string& text = {},
+        std::uint32_t icon = OPENRAC_CARD_INFO,
+        float seconds = 0.0f,
+        float progress = -1.0f
+    ) const {
+        if (!has_card()) {
+            return false;
+        }
+        openrac_card card{};
+        card.size = sizeof card;
+        card.title = title.c_str();
+        card.text = text.c_str();
+        card.icon = icon;
+        card.seconds = seconds;
+        card.progress = progress;
+        return m_api->play_card(m_handle, key.c_str(), &card) == OPENRAC_OK;
+    }
+
     // Since 1.9: whether the port offers items of the pause menu's Options page (ui_pause_item()).
     bool has_pause_items() const {
         return has_ui() && m_api->api_minor >= 9

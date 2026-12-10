@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <optional>
 #include <string_view>
 
 #include "enhanced/lighting/probes.h"
@@ -31,6 +32,7 @@
 #include "scene/mesh_winding.h"
 #include "scene/object_preview.h"
 #include "tests/check.h"
+#include "tests/gl_trace.h"
 #include "tests/graph_fixture.h"
 #include "tests/render_test_timing.h"
 #include "tests/renderer_gl_context.h"
@@ -2158,6 +2160,25 @@ void main() {
     glDeleteTextures(1, &texture);
     glDeleteVertexArrays(1, &vao);
 }
+
+// Checks the calls `trace` recorded in the mode `argument` (empty for the full matrix) against
+// the hash of that mode, pinned before the refactor of enhanced/viewer.
+void check_mode_trace(const test::GlTrace& trace, std::string_view argument) {
+    // The hash of each mode.
+    for (const auto& [mode, expected] :
+         std::initializer_list<std::pair<std::string_view, std::string_view>>{
+             {"", "461cca83801eb345"},
+             {"--fresh-programs", "461cca83801eb345"},
+             {"--sphere-overlays", "baf65b8795ae0d68"},
+             {"--glass-cutouts", "4019b9c0729c4c30"},
+             {"--chrome-original", "9cfcf7f59e20ecaf"},
+         }) {
+        // Only the mode that ran is checked.
+        if (mode == argument) {
+            test::check_trace(trace, std::string("probe_gpu") + std::string(mode), expected);
+        }
+    }
+}
 }  // namespace
 
 // Checks distinct probe values across baked row boundaries and both halves of the wider GPU atlas.
@@ -2225,6 +2246,14 @@ int main(int argc, char** argv) {
         vkgl::test_reuse_programs(!fresh_programs);
     }
 #endif
+    const std::string_view mode = argc == 2 ? std::string_view(argv[1]) : std::string_view();
+    // Only the Vulkan renderer's calls are pinned: OpenGL names its objects itself.
+    std::optional<test::GlTrace> trace;
+
+    // On Vulkan, record.
+    if (gl::is_vulkan()) {
+        trace.emplace();
+    }
 
     // Optional overlay tests.
     if (sphere_overlays || glass_cutouts || chrome_original) {
@@ -2243,6 +2272,11 @@ int main(int argc, char** argv) {
             CHECK(vkgl::submission_counters().validation_errors == 0);
         }
 #endif
+        // Pinned before the refactor of enhanced/viewer: every GL call above, in order.
+        if (trace) {
+            check_mode_trace(*trace, mode);
+        }
+
         return test::result();
     }
 
@@ -2584,6 +2618,10 @@ void main() {
         vkgl::test_reuse_programs(false);
     }
 #endif
+    // Pinned before the refactor of enhanced/viewer: every GL call above, in order.
+    if (trace) {
+        check_mode_trace(*trace, mode);
+    }
 
     return test::result();
 }

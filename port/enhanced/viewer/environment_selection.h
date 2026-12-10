@@ -15,7 +15,7 @@ namespace openrac::lighting {
 class EnvironmentSelection {
 public:
     // Tile side in pixels.
-    static constexpr unsigned tile_size = 16;
+    static constexpr unsigned kTileSize = 16;
     // Uploads the capture `metadata`. False with `error` set when it fails.
     bool prepare(std::span<const std::array<float, 4>> metadata, std::string& error);
     // A missing camera deliberately selects the full-probe reference path.

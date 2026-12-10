@@ -70,6 +70,39 @@ bool ProbeLighting::prepare_gpu_spheres(const renderer::FrameInput& input, float
     return true;
 }
 
+#if defined(OPENRAC_VULKAN)
+namespace {
+// Adds the colour and depth of `framebuffer` to the sphere draw `pass`: colour drawn over, depth
+// tested. Throws when they cannot be imported.
+void add_target(vkgl::GraphExecution& execution, auto& pass, unsigned framebuffer) {
+    namespace graph = renderer::graph;
+
+    const auto colour =
+        execution.import_attachment("probe sphere colour", framebuffer, graph::Aspect::Colour);
+    const auto depth =
+        execution.import_attachment("probe sphere depth", framebuffer, graph::Aspect::Depth);
+
+    // The attachments must import.
+    if (!colour || !depth) {
+        throw std::runtime_error("cannot import probe sphere draw attachments");
+    }
+
+    pass.images.push_back(
+        {*colour,
+         {graph::Aspect::Colour},
+         {graph::Stage::ColourOutput, graph::Access::ReadWrite, graph::Layout::ColourAttachment},
+         graph::Load::Preserve}
+    );
+    pass.images.push_back(
+        {*depth,
+         {graph::Aspect::Depth},
+         {graph::Stage::DepthTests, graph::Access::Read, graph::Layout::DepthAttachment},
+         graph::Load::Preserve}
+    );
+}
+}  // namespace
+#endif
+
 bool ProbeLighting::draw_gpu_spheres(renderer::RenderState& state) const {
 #if defined(OPENRAC_VULKAN)
     namespace graph = renderer::graph;
@@ -102,30 +135,7 @@ bool ProbeLighting::draw_gpu_spheres(renderer::RenderState& state) const {
         pass.buffers.push_back(*buffer);
     }
 
-    const auto colour = execution.import_attachment(
-        "probe sphere colour", state.target.framebuffer, graph::Aspect::Colour
-    );
-    const auto depth = execution.import_attachment(
-        "probe sphere depth", state.target.framebuffer, graph::Aspect::Depth
-    );
-
-    // The attachments must import.
-    if (!colour || !depth) {
-        throw std::runtime_error("cannot import probe sphere draw attachments");
-    }
-
-    pass.images.push_back(
-        {*colour,
-         {graph::Aspect::Colour},
-         {graph::Stage::ColourOutput, graph::Access::ReadWrite, graph::Layout::ColourAttachment},
-         graph::Load::Preserve}
-    );
-    pass.images.push_back(
-        {*depth,
-         {graph::Aspect::Depth},
-         {graph::Stage::DepthTests, graph::Access::Read, graph::Layout::DepthAttachment},
-         graph::Load::Preserve}
-    );
+    add_target(execution, pass, state.target.framebuffer);
     execution.add_pass(std::move(pass));
     bool drawn = false;
 

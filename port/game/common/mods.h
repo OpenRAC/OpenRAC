@@ -490,6 +490,23 @@ bool play_skipping();
 // debug overlay draws it. From any thread.
 std::string play_notice();
 
+// A mod's card (openrac_api.play_card) as the debug overlay takes it.
+struct ModCard {
+    std::string id;     // "mod.<mod's id>.<key>": one card each
+    std::string title;  // empty: the card is taken away
+    std::string text;
+    std::uint32_t icon = OPENRAC_CARD_INFO;
+    double seconds = 0.0;    // 0: until changed or taken away
+    float progress = -1.0f;  // the bar, 0 to 1; below 0 the time left
+};
+
+// The mods' cards changed since the last call, in the order they changed; the debug overlay shows
+// them. From any thread.
+std::vector<ModCard> take_mod_cards();
+
+// Whether a mod's card changed and the overlay has not taken it yet. From any thread.
+bool mod_cards_pending();
+
 // The front-end menu entries the mods added (interface 1.5), in load order: how many, and an
 // entry's label ("" past the list).
 int menu_entry_count();

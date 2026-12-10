@@ -158,7 +158,7 @@ void write_triangle(std::ostream& output, unsigned source, const Triangle& trian
     // Original corner order is part of the rest-mesh format.
     for (const auto& point : triangle) {
         // Coordinates narrow only at the float32 boundary.
-        for (double value : point) {
+        for (const double value : point) {
             write_float(output, value);
         }
     }
@@ -220,7 +220,7 @@ void write_mesh(const std::filesystem::path& path, const Input& input) {
         // Dyadic barycentric maps stay associated with their owning shape.
         for (const auto& uv : item.vertices) {
             // Each template vertex stores two float32 barycentric coordinates.
-            for (double value : uv) {
+            for (const double value : uv) {
                 write_float(output, value);
             }
         }

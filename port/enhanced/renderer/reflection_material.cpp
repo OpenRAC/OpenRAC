@@ -14,8 +14,11 @@
 
 namespace openrac::enhanced {
 namespace {
-std::mutex material_mutex;
-std::array<ReflectionMaterialSettings, static_cast<unsigned>(ReflectionSurface::Count)> materials{
+// The reflection settings, subjects and overrides behind reflection_material.h's free functions,
+// which the viewer and the renderer call; set by those functions.
+// NOLINTBEGIN(cppcoreguidelines-avoid-non-const-global-variables): state of reflection_material.h's free functions
+std::mutex g_material_mutex;
+std::array<ReflectionMaterialSettings, static_cast<unsigned>(ReflectionSurface::Count)> g_materials{
     default_reflection_material(ReflectionSurface::Water),
     default_reflection_material(ReflectionSurface::Clank),
     default_reflection_material(ReflectionSurface::Wrench),
@@ -23,8 +26,10 @@ std::array<ReflectionMaterialSettings, static_cast<unsigned>(ReflectionSurface::
     default_reflection_material(ReflectionSurface::Glass),
     default_reflection_material(ReflectionSurface::Stylised)
 };
-std::vector<ReflectionSubject> subjects;
-std::map<int, ReflectionSurface> overrides;
+std::vector<ReflectionSubject> g_subjects;
+std::map<int, ReflectionSurface> g_overrides;
+
+// NOLINTEND(cppcoreguidelines-avoid-non-const-global-variables)
 
 // Authored glass wins over object defaults; unusual chrome effects require an explicit override.
 ReflectionSurface automatic_surface(std::string_view name, int class_id) {
@@ -65,15 +70,19 @@ ReflectionMaterialSettings default_reflection_material(ReflectionSurface surface
             return {.08f, .04f, 1};
         case ReflectionSurface::Stylised:
             return {.35f, .12f, .65f};
-        default:
-            return {};
+        // Water, and any value past the list, take the plain defaults.
+        case ReflectionSurface::Water:
+        case ReflectionSurface::Count:
+            break;
     }
+
+    return {};
 }
 
 ReflectionMaterialSettings reflection_material_settings(ReflectionSurface surface) {
-    const std::lock_guard lock(material_mutex);
+    const std::lock_guard lock(g_material_mutex);
 
-    return materials.at(static_cast<unsigned>(surface));
+    return g_materials.at(static_cast<unsigned>(surface));
 }
 
 void set_reflection_material_settings(
@@ -94,28 +103,28 @@ void set_reflection_material_settings(
         settings.tint[channel] = bounded(settings.tint[channel], 0, 1, defaults.tint[channel]);
     }
 
-    const std::lock_guard lock(material_mutex);
+    const std::lock_guard lock(g_material_mutex);
 
-    materials.at(static_cast<unsigned>(surface)) = settings;
+    g_materials.at(static_cast<unsigned>(surface)) = settings;
 }
 
 void set_reflection_subjects(std::vector<ReflectionSubject> available) {
     std::sort(available.begin(), available.end(), [](const auto& a, const auto& b) {
         return a.class_id < b.class_id;
     });
-    const std::lock_guard lock(material_mutex);
+    const std::lock_guard lock(g_material_mutex);
 
-    subjects = std::move(available);
+    g_subjects = std::move(available);
 }
 
 std::vector<ReflectionSubject> reflection_subjects() {
-    const std::lock_guard lock(material_mutex);
-    auto result = subjects;
+    const std::lock_guard lock(g_material_mutex);
+    auto result = g_subjects;
 
     // Apply each subject's override.
     for (auto& subject : result) {
         // A class with an override takes it.
-        if (auto found = overrides.find(subject.class_id); found != overrides.end()) {
+        if (auto found = g_overrides.find(subject.class_id); found != g_overrides.end()) {
             subject.override = found->second;
         }
     }
@@ -131,30 +140,30 @@ void set_reflection_override(int class_id, std::optional<ReflectionSurface> surf
         return;
     }
 
-    const std::lock_guard lock(material_mutex);
+    const std::lock_guard lock(g_material_mutex);
 
     // A surface sets the override; none removes it.
     if (surface) {
-        overrides[class_id] = *surface;
+        g_overrides[class_id] = *surface;
     } else {
-        overrides.erase(class_id);
+        g_overrides.erase(class_id);
     }
 }
 
 void clear_reflection_overrides() {
-    const std::lock_guard lock(material_mutex);
+    const std::lock_guard lock(g_material_mutex);
 
-    overrides.clear();
+    g_overrides.clear();
 }
 
 ReflectionMaterialSettings reflection_material_for(std::string_view name, int class_id) {
-    const std::lock_guard lock(material_mutex);
-    const auto found = overrides.find(class_id);
+    const std::lock_guard lock(g_material_mutex);
+    const auto found = g_overrides.find(class_id);
 
     const auto surface =
-        found != overrides.end() ? found->second : automatic_surface(name, class_id);
+        found != g_overrides.end() ? found->second : automatic_surface(name, class_id);
 
-    return materials.at(static_cast<unsigned>(surface));
+    return g_materials.at(static_cast<unsigned>(surface));
 }
 
 }  // namespace openrac::enhanced

@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <iostream>
 #include <memory>
+#include <optional>
 
 #include "enhanced/fsr3/fsr3.h"
 #include "enhanced/fsr3/object_history.h"
@@ -24,6 +25,7 @@
 #include "renderer/vulkan/vkgl.h"
 #include "scene/level_renderer.h"
 #include "tests/check.h"
+#include "tests/gl_trace.h"
 #include "tests/graph_fixture.h"
 #include "tests/renderer_gl_context.h"
 
@@ -690,6 +692,15 @@ int main() {
             return test::kSkip;
         }
 
+        // Only the Vulkan renderer's calls are pinned: OpenGL names its objects itself.
+        std::optional<test::GlTrace> trace;
+
+        // On Vulkan, record. Motion blur's exposure comes from the wall-clock time between frames.
+        if (is_vulkan()) {
+            trace.emplace();
+            trace->ignore_uniform("exposure");
+        }
+
         // Exercise complete frame histories and native HUD coverage through graph composition.
         {
             reference_frames.clear();
@@ -726,6 +737,12 @@ int main() {
             CHECK(compared_frames == reference_frames.size());
         }
         test_palette_history();
+
+        // Pinned before the refactor of enhanced/fsr3: every GL call above, in order.
+        if (trace) {
+            test::check_trace(*trace, "fsr3_frame", "424348f3c08dfc02");
+        }
+
         std::cout << "Compared " << compared_frames
                   << " complete FSR/HUD frames (plain exact, AgX RGB within one UNORM8 step)\n";
         renderer::render_opt::reset();
