@@ -76,6 +76,9 @@ static gaddr main_items; /* the game's items and the mods', ended by a zero item
 static gaddr pages[OPENRAC_UI_MAIN_ITEMS_MAX];
 static gaddr pause_pages[OPENRAC_UI_PAUSE_ITEMS_MAX];
 static gaddr specials_page;
+/* The pause menu's Specials page, which the item's page goes back to: the item's page is a copy of
+ * the Camera page, whose back is the Options page (the pause menu's three lists are three pages). */
+static gaddr specials_back;
 static gaddr labels;      /* each mod item's label, LABEL_BYTES apiece */
 static gaddr pause_texts; /* the pause items' labels, their descriptions, a page's title */
 static gaddr line;        /* a line being printed */
@@ -143,6 +146,21 @@ int rac2_mod_specials_help_text(void) {
 
 void rac2_mod_specials_page(gaddr page) {
     specials_page = page;
+}
+
+/* The page shown while the item's row is chosen, or as the item's page comes in, is the Specials
+ * page: none other is moving in, or the item's is. */
+static void specials_from_shown(void) {
+    const gaddr now = GREF(gaddr, MENU_SCREEN + 0x14u);
+    const gaddr next = GREF(gaddr, MENU_SCREEN + 0x18u);
+    if (specials_page != 0 && now != 0 && now != specials_page
+        && (next == 0 || next == now || next == specials_page)) {
+        specials_back = now;
+    }
+}
+
+void rac2_mod_specials_chosen(void) {
+    specials_from_shown();
 }
 
 /* The game's items with the mods' after the ones they name, once (the mods' items are made at
@@ -320,7 +338,9 @@ static void go_back(void) {
                            ? pause_pages[item - OPENRAC_MOD_PAGES_PAUSE]
                        : item >= 0 ? pages[item]
                                    : 0;
-    if (page != 0) {
+    if (page == specials_page && specials_back != 0) {
+        GREF(gaddr, MENU_SCREEN + 0x18u) = specials_back;
+    } else if (page != 0) {
         GREF(gaddr, MENU_SCREEN + 0x18u) = GREF(gaddr, page + PAGE_PARENT);
     }
 }
@@ -350,6 +370,9 @@ void rac2_install_mod_pages(void) {
 /* The 16:9 page object's (the title's) or the Camera page object's (a level's pause menu) update
  * while a mod's page is drawn: 1 when it is (the panel's move only, the buttons are the port's). */
 int rac2_mod_pages_tick(void) {
+    if (page_is(specials_page, 0x18u)) {
+        specials_from_shown();
+    }
     return drawn() >= 0;
 }
 

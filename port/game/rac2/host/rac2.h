@@ -69,12 +69,14 @@ int rac2_mod_pause_help_text(int index);
 void rac2_mod_pause_page(int index, uint32_t page);
 uint32_t rac2_mod_pause_title(void);
 /* The pause menu's Specials list's (options.c, its last row): whether a mod's item is shown (at
- * most OPENRAC_UI_SPECIALS_ITEMS_MAX, one), its label's and description's text ids, and its page (a
- * copy of the Camera page's description) made known. */
+ * most OPENRAC_UI_SPECIALS_ITEMS_MAX, one), its label's and description's text ids, its page (a
+ * copy of the Camera page's description) made known, and the row chosen: the page shown is then the
+ * Specials page, which Triangle on the item's page goes back to. */
 int rac2_mod_specials_items(void);
 int rac2_mod_specials_label_text(void);
 int rac2_mod_specials_help_text(void);
 void rac2_mod_specials_page(uint32_t page);
+void rac2_mod_specials_chosen(void);
 
 /* A box of flat colour in the game's screen (512 by 416, fractions kept), ABGR with 0x80 opaque
  * (ui2d.c). */

@@ -739,6 +739,7 @@ static int specials_text(int id) {
         || id != GREF(int32_t, HELP_TABLE + 0x20u + 4u * (gaddr)specials_rows)) {
         return id;
     }
+    rac2_mod_specials_chosen();
     return rac2_mod_specials_help_text();
 }
 
