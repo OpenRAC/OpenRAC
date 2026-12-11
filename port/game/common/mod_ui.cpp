@@ -1851,7 +1851,9 @@ void input(const openrac_mod_pages_host& host) {
         if (n > 0 && (pressed & (kUp | kDown)) != 0) {
             to = ((p->cursor + ((pressed & kUp) != 0 ? -1 : 1)) % n + n) % n;
         } else if (n > 0 && (pressed & (kLeft | kRight)) != 0) {
-            to = std::clamp(p->cursor + ((pressed & kLeft) != 0 ? -kListScreen : kListScreen), 0, n - 1);
+            to = std::clamp(
+                p->cursor + ((pressed & kLeft) != 0 ? -kListScreen : kListScreen), 0, n - 1
+            );
         }
         if (to != p->cursor) {
             mods::ui_set_cursor(page, to);

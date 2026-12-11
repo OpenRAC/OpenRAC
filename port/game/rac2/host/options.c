@@ -691,7 +691,8 @@ static gaddr specials_items_of(gaddr items, gaddr options) {
         return items;
     }
     int rows = 0;
-    while (rows <= SPECIALS_GAME_ROWS && GREF(int32_t, items + ITEM_BYTES * (gaddr)rows + ITEM_TEXT) != 0) {
+    while (rows <= SPECIALS_GAME_ROWS
+           && GREF(int32_t, items + ITEM_BYTES * (gaddr)rows + ITEM_TEXT) != 0) {
         ++rows;
     }
     if (rows != SPECIALS_GAME_ROWS) {
@@ -936,13 +937,15 @@ static void specials_icon(gaddr list) {
     func_00335E38(
         icon,
         GREF(float, origin) + GREF(float, LIST_ICON_LEFT),
-        GREF(float, origin + 4u) + GREF(float, LIST_ICON_FIRST) + GREF(float, LIST_ICON_STEP) * (float)row,
+        GREF(float, origin + 4u) + GREF(float, LIST_ICON_FIRST)
+            + GREF(float, LIST_ICON_STEP) * (float)row,
         0.0f,
         0.0f
     );
     func_00336920(icon, GREF(int, list + LIST_ICON_SHEET), GADGETS_ICON);
     GREF(unsigned int, func_00335E20(icon)) =
-        GREF(int, list + PAUSE_LIST_CURSORS + 4u * SPECIALS_LIST) == row ? 0x70FFFEEDu : 0x60F0F0B0u;
+        GREF(int, list + PAUSE_LIST_CURSORS + 4u * SPECIALS_LIST) == row ? 0x70FFFEEDu
+                                                                         : 0x60F0F0B0u;
     func_00336828(icon);
 }
 

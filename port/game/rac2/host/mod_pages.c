@@ -213,7 +213,9 @@ uint32_t rac2_mod_pages_text(int id) {
     /* The Specials item's label, and as its description its page's title (its label without). */
     if ((id == TEXT_SPECIALS || id == TEXT_SPECIALS_HELP) && rac2_mod_specials_items() > 0) {
         const gaddr text = pause_text(id);
-        return openrac_mod_pages_label(id == TEXT_SPECIALS ? 3 : 4, 0, (char*)G(text), (int)LABEL_BYTES)
+        return openrac_mod_pages_label(
+                   id == TEXT_SPECIALS ? 3 : 4, 0, (char*)G(text), (int)LABEL_BYTES
+               )
                    ? text
                    : 0;
     }
@@ -314,9 +316,10 @@ static void open_main(int index) {
 static void go_back(void) {
     const int item = shown();
     const gaddr page = item >= OPENRAC_MOD_PAGES_SPECIALS ? specials_page
-                       : item >= OPENRAC_MOD_PAGES_PAUSE  ? pause_pages[item - OPENRAC_MOD_PAGES_PAUSE]
-                       : item >= 0                        ? pages[item]
-                                                          : 0;
+                       : item >= OPENRAC_MOD_PAGES_PAUSE
+                           ? pause_pages[item - OPENRAC_MOD_PAGES_PAUSE]
+                       : item >= 0 ? pages[item]
+                                   : 0;
     if (page != 0) {
         GREF(gaddr, MENU_SCREEN + 0x18u) = GREF(gaddr, page + PAGE_PARENT);
     }
@@ -407,8 +410,11 @@ int rac2_mod_pages_draw(char* title, unsigned title_bytes) {
         if (view.list) {
             /* A list: the label on the left and the value on the right, the cursor's brighter. */
             rac2_page_pair_draw(
-                slot, shown, at == view.cursor ? RAC2_PAGE_ROW_CHOSEN : RAC2_PAGE_ROW_OTHER,
-                row->label, row->value
+                slot,
+                shown,
+                at == view.cursor ? RAC2_PAGE_ROW_CHOSEN : RAC2_PAGE_ROW_OTHER,
+                row->label,
+                row->value
             );
             continue;
         }

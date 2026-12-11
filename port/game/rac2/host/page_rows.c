@@ -114,7 +114,9 @@ static void print_left(float left, int y, unsigned long long colour, const char*
 /* The gap kept between a list row's two texts. */
 #define PAIR_GAP 12
 
-void rac2_page_pair_draw(int slot, int shown, unsigned long long colour, const char* left, const char* right) {
+void rac2_page_pair_draw(
+    int slot, int shown, unsigned long long colour, const char* left, const char* right
+) {
     const gaddr at = line_buffer();
     const int y = row_y(slot, shown);
     const float from = (float)(PAGE_MIDDLE - LINE_WIDTH / 2);

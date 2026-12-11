@@ -99,7 +99,9 @@ int rac2_page_rows_window(int rows, int cursor, int* top);
 void rac2_page_row_draw(int slot, int shown, unsigned long long colour, const char* text);
 /* Row `slot` of the `shown` rows of a list (OPENRAC_UI_LIST): `left` from the left of the row's
  * room, `right` to its right, each drawn smaller when they do not fit together. */
-void rac2_page_pair_draw(int slot, int shown, unsigned long long colour, const char* left, const char* right);
+void rac2_page_pair_draw(
+    int slot, int shown, unsigned long long colour, const char* left, const char* right
+);
 /* The marks that say rows are hidden above or below the window. */
 void rac2_page_marks_draw(int top, int shown, int rows);
 /* A text in place of the rows (a question), broken into lines that fit the panel. */
