@@ -10,6 +10,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <deque>
 #include <fstream>
 #include <iterator>
 
@@ -62,6 +63,21 @@ void push_key(const ScriptedInput& input, SDL_WindowID window, bool down) {
     event.key.scancode = SDL_GetScancodeFromKey(input.key, nullptr);
     event.key.down = down;
     event.key.mod = s.script_modifiers;
+    SDL_PushEvent(&event);
+}
+
+// Pushes `input`'s text to `window`'s queue as typed text (SDL_EVENT_TEXT_INPUT), as a keyboard
+// types it while text input is on. The event holds a pointer to the text, which must outlive the
+// event: each text pushed is kept for good (a script's are few).
+void push_text(const ScriptedInput& input, SDL_WindowID window) {
+    static std::deque<std::string> texts;
+
+    texts.push_back(input.text);
+    SDL_Event event{};
+
+    event.type = SDL_EVENT_TEXT_INPUT;
+    event.text.windowID = window;
+    event.text.text = texts.back().c_str();
     SDL_PushEvent(&event);
 }
 
@@ -184,7 +200,7 @@ Result<std::vector<ScriptedInput>> parse_actions(std::string_view text) {
 // saves.
 bool same_action(const ScriptedInput& a, const ScriptedInput& b) {
     return a.frame == b.frame && a.held == b.held && a.action == b.action && a.key == b.key
-           && a.button == b.button && a.x == b.x && a.y == b.y;
+           && a.button == b.button && a.x == b.x && a.y == b.y && a.text == b.text;
 }
 
 // No file polling occurs unless OPENRAC_KEYS explicitly selects a local command file.
@@ -316,6 +332,19 @@ Result<const char*> read_scripted_action(const char* text, ScriptedInput& input)
     const auto split = token.find('@');
     const auto verb = token.substr(0, split);
 
+    // `text@TEXT` types TEXT (to the comma), as the keyboard does while a game's text entry is up.
+    if (verb == "text" && split != std::string::npos) {
+        input.action = ScriptedAction::Text;
+        input.text = token.substr(split + 1);
+
+        // Nothing to type.
+        if (input.text.empty()) {
+            return unexpected(Error{"text action needs text: " + token});
+        }
+
+        return comma;
+    }
+
     // `keydown@KEY` and `keyup@KEY` press or let go of a key and leave it so.
     if (verb == "keydown" || verb == "keyup") {
         // The verb says which of the two.
@@ -392,6 +421,8 @@ void run_script(std::uint64_t frame, int held) {
             if (input.action != ScriptedAction::KeyDown) {
                 push_key(input, window, false);
             }
+        } else if (input.action == ScriptedAction::Text) {
+            push_text(input, window);
         } else {
             // The rest are pointer and wheel actions.
             push_pointer(input, window);
