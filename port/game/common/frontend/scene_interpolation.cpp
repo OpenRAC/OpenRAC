@@ -4,6 +4,7 @@
 // Interpolates owned camera, instance, joint and shadow values for one displayed frame.
 #include <algorithm>
 #include <array>
+#include <optional>
 #include <vector>
 
 #include "debug_overlay.h"
@@ -171,6 +172,105 @@ void hide_photo_mobys(const SceneFrame& frame, std::vector<scene::Instance>& liv
     }
 }
 
+// Draws photo mode's hidden hero at no size: his instances in `live` (and what he holds) get a
+// zero matrix.
+void hide_hero_instances(const SceneFrame& frame, std::vector<scene::Instance>& live) {
+    // Photo mode's hidden hero: his instances drawn at no size, so nothing of him shows.
+    if (hides_hero(frame)) {
+        // Each instance is checked for the hero's flag.
+        for (scene::Instance& instance : live) {
+            // Only the hero and what he holds.
+            if (instance.hero) {
+                instance.matrix = {};
+            }
+        }
+    }
+}
+
+// Returns where the moved scenery instance `i` of pass `k` is drawn, `alpha` of the way from its
+// matrix in `prev` (the last tick's, 3 by 4) to `now`: `now` at a tick, or with no last matrix.
+renderer::Mat4 moved_scenery_matrix(
+    const std::array<std::vector<std::array<float, 12>>, 2>& prev,
+    float alpha,
+    std::size_t k,
+    std::size_t i,
+    const renderer::Mat4& now
+) {
+    // At a tick, or for an instance the last tick did not move, the matrix is drawn as it is.
+    if (alpha >= 1.0f || i >= prev[k].size()) {
+        return now;
+    }
+
+    renderer::Mat4 from = now;
+
+    // The last tick kept a 3 by 4 matrix: four columns of three rows each, into the 4 by 4 one.
+    for (std::size_t c = 0; c < 4; ++c) {
+        // Each of the column's three rows.
+        for (std::size_t r = 0; r < 3; ++r) {
+            from[c * 4 + r] = prev[k][i][c * 3 + r];
+        }
+    }
+
+    bool zero = true;
+
+    // A last matrix whose 3 by 3 part is all zero was never set, so there is nothing to blend from.
+    for (std::size_t e = 0; e < 9; ++e) {
+        zero = zero && prev[k][i][e] == 0.0f;
+    }
+
+    // An unset last matrix draws the instance where it is now.
+    return zero ? now : blend_matrix(from, now, alpha);
+}
+
+// Moves the scenery the game moved this tick and returns the mobys `live` with the shrub effects
+// and moved ties and shrubs added; none when there is neither.
+std::optional<std::vector<scene::Instance>> scenery_with_mobys(
+    SceneFrame& frame, const std::vector<scene::Instance>& live
+) {
+    // The ties and shrubs the game moved this tick (a moby's group) or removed, with the mobys:
+    // only those of a pass the game ran this tick. The vendor's menu draws no tie or shrub pass
+    // (its world is a picture kept from when it opened) but draws its item's moby, after its
+    // panels: Maktar's moved ties (the arena's turning rings and lights) were drawn there, over
+    // the panels and the kept picture, with the vendor's camera.
+    frame.owner.scene.move_scenery(frame.scene.scenery);
+    // Whether the game ran the pass of `bucket` this tick: its bit in the tick's drawn layers.
+    const auto ran = [&](renderer::Bucket bucket) {
+        return (frame.scene.draws & (1u << static_cast<unsigned>(bucket))) != 0;
+    };
+    const std::array<bool, 2> scenery_ran{
+        ran(renderer::Bucket::Ties), ran(renderer::Bucket::Shrubs)
+    };
+    const bool shrub_effects = frame.graphics.original_draw_distance() && scenery_ran[1];
+    const bool more = shrub_effects || frame.owner.scene.has_moved_scenery();
+
+    // Shrub effects or moved scenery are drawn with a copy of the mobys, so `live` stays the mobys
+    // alone.
+    if (!more) {
+        return std::nullopt;
+    }
+
+    std::vector<scene::Instance> with_shrubs = live;
+
+    // The shrubs the game faded or drew as billboards join the mobys.
+    if (shrub_effects) {
+        frame.owner.scene.add_shrub_effects(with_shrubs);
+    }
+
+    // Between ticks, a moved instance part way from where the last tick had it, as the mobys.
+    const float alpha = frame.output.alpha;
+    const auto& prev = frame.scene.prev_scenery;
+
+    // add_moved_scenery calls this on this thread for each moved instance: pass `k`, instance
+    // `i`, its matrix now.
+    frame.owner.scene.add_moved_scenery(
+        with_shrubs, scenery_ran, [&](std::size_t k, std::size_t i, const renderer::Mat4& now) {
+            return moved_scenery_matrix(prev, alpha, k, i, now);
+        }
+    );
+
+    return with_shrubs;
+}
+
 }  // namespace
 
 host::GameState blend_camera(
@@ -210,17 +310,7 @@ void upload_instances(SceneFrame& frame) {
 
     auto live = blend_instances(frame.scene, frame.output.alpha);
 
-    // Photo mode's hidden hero: his instances drawn at no size, so nothing of him shows.
-    if (hides_hero(frame)) {
-        // Each instance is checked for the hero's flag.
-        for (scene::Instance& instance : live) {
-            // Only the hero and what he holds.
-            if (instance.hero) {
-                instance.matrix = {};
-            }
-        }
-    }
-
+    hide_hero_instances(frame, live);
     hide_photo_mobys(frame, live);
     std::vector<scene::LevelScene::JointColumns> blended;
     const bool blend = frame.output.alpha < 1.0f && !frame.scene.prev_poses.empty();
@@ -241,71 +331,11 @@ void upload_instances(SceneFrame& frame) {
         frame.graphics.original_draw_distance() ? frame.scene.shrubs
                                                 : std::vector<scene::ShrubDraw>{}
     );
-    // The ties and shrubs the game moved this tick (a moby's group) or removed, with the mobys:
-    // only those of a pass the game ran this tick. The vendor's menu draws no tie or shrub pass
-    // (its world is a picture kept from when it opened) but draws its item's moby, after its
-    // panels: Maktar's moved ties (the arena's turning rings and lights) were drawn there, over
-    // the panels and the kept picture, with the vendor's camera.
-    frame.owner.scene.move_scenery(frame.scene.scenery);
-    // Whether the game ran the pass of `bucket` this tick: its bit in the tick's drawn layers.
-    const auto ran = [&](renderer::Bucket bucket) {
-        return (frame.scene.draws & (1u << static_cast<unsigned>(bucket))) != 0;
-    };
-    const std::array<bool, 2> scenery_ran{
-        ran(renderer::Bucket::Ties), ran(renderer::Bucket::Shrubs)
-    };
-    const bool shrub_effects = frame.graphics.original_draw_distance() && scenery_ran[1];
-    const bool more = shrub_effects || frame.owner.scene.has_moved_scenery();
-    std::vector<scene::Instance> with_shrubs;
-
-    // Shrub effects or moved scenery are drawn with a copy of the mobys, so `live` stays the mobys
-    // alone.
-    if (more) {
-        with_shrubs = live;
-
-        // The shrubs the game faded or drew as billboards join the mobys.
-        if (shrub_effects) {
-            frame.owner.scene.add_shrub_effects(with_shrubs);
-        }
-
-        // Between ticks, a moved instance part way from where the last tick had it, as the mobys.
-        const float alpha = frame.output.alpha;
-        const auto& prev = frame.scene.prev_scenery;
-
-        // add_moved_scenery calls this on this thread for each moved instance: pass `k`, instance
-        // `i`, its matrix now.
-        frame.owner.scene.add_moved_scenery(
-            with_shrubs, scenery_ran, [&](std::size_t k, std::size_t i, const renderer::Mat4& now) {
-                // At a tick, or for an instance the last tick did not move, the matrix is drawn as
-                // it is.
-                if (alpha >= 1.0f || i >= prev[k].size()) {
-                    return now;
-                }
-                renderer::Mat4 from = now;
-
-                // The last tick kept a 3 by 4 matrix: four columns of three rows each, into the 4
-                // by 4 one.
-                for (std::size_t c = 0; c < 4; ++c) {
-                    // Each of the column's three rows.
-                    for (std::size_t r = 0; r < 3; ++r) {
-                        from[c * 4 + r] = prev[k][i][c * 3 + r];
-                    }
-                }
-                bool zero = true;
-
-                // A last matrix whose 3 by 3 part is all zero was never set, so there is nothing to
-                // blend from.
-                for (std::size_t e = 0; e < 9; ++e) {
-                    zero = zero && prev[k][i][e] == 0.0f;
-                }
-                // An unset last matrix draws the instance where it is now.
-                return zero ? now : blend_matrix(from, now, alpha);
-            }
-        );
-    }
+    const std::optional<std::vector<scene::Instance>> with_scenery =
+        scenery_with_mobys(frame, live);
 
     // The drawn list is the copy with scenery when one was made.
-    const auto& drawn = more ? with_shrubs : live;
+    const auto& drawn = with_scenery ? *with_scenery : live;
 
     // Include moved ties and shrubs: motion history must match every pose drawn into depth.
     if (frame.temporal) {
@@ -331,6 +361,45 @@ void upload_instances(SceneFrame& frame) {
 }
 
 namespace {
+
+// Blends one further caster `set` `alpha` of the way from the last tick's `before`, which holds
+// the same proxies: its capsules, the direction shadows are thrown in, and its vertical limits.
+void blend_shadow_set(renderer::ShadowSet& set, const renderer::ShadowSet& before, float alpha) {
+    const auto lerp = [alpha](float from, float to) {
+        return from + (to - from) * alpha;
+    };
+
+    // Each capsule's ends and radii move by the display fraction.
+    for (std::size_t n = 0; n < set.capsules.size(); ++n) {
+        auto& c = set.capsules[n];
+        const auto& p = before.capsules[n];
+
+        // Both ends' coordinates blend alike.
+        for (std::size_t component = 0; component < c.a.size(); ++component) {
+            c.a[component] = lerp(p.a[component], c.a[component]);
+            c.b[component] = lerp(p.b[component], c.b[component]);
+        }
+
+        c.radius_a = lerp(p.radius_a, c.radius_a);
+        c.radius_b = lerp(p.radius_b, c.radius_b);
+    }
+
+    // The direction shadows are thrown in blends as the capsules.
+    for (std::size_t component = 0; component < set.extrusion.size(); ++component) {
+        set.extrusion[component] = lerp(before.extrusion[component], set.extrusion[component]);
+    }
+
+    // A caster with vertical limits blends them too; one without has none to blend.
+    if (set.heights && before.heights) {
+        auto& heights = *set.heights;
+        const auto& from = *before.heights;
+
+        // Both limits blend alike.
+        for (std::size_t component = 0; component < heights.size(); ++component) {
+            heights[component] = lerp(from[component], heights[component]);
+        }
+    }
+}
 
 // Interpolates each further caster that both ticks hold for the same moby with the same proxies.
 void blend_shadow_sets(SceneFrame& frame, float alpha) {
@@ -358,38 +427,7 @@ void blend_shadow_sets(SceneFrame& frame, float alpha) {
             continue;
         }
 
-        const auto lerp = [alpha](float from, float to) {
-            return from + (to - from) * alpha;
-        };
-
-        // Each capsule's ends and radii move by the display fraction.
-        for (std::size_t n = 0; n < set.capsules.size(); ++n) {
-            auto& c = set.capsules[n];
-            const auto& p = before->capsules[n];
-
-            // Both ends' coordinates blend alike.
-            for (std::size_t component = 0; component < c.a.size(); ++component) {
-                c.a[component] = lerp(p.a[component], c.a[component]);
-                c.b[component] = lerp(p.b[component], c.b[component]);
-            }
-
-            c.radius_a = lerp(p.radius_a, c.radius_a);
-            c.radius_b = lerp(p.radius_b, c.radius_b);
-        }
-
-        // The direction shadows are thrown in blends as the capsules.
-        for (std::size_t component = 0; component < set.extrusion.size(); ++component) {
-            set.extrusion[component] = lerp(before->extrusion[component], set.extrusion[component]);
-        }
-
-        // A caster with vertical limits blends them too; one without has none to blend.
-        if (set.heights) {
-            // Both limits blend alike.
-            for (std::size_t component = 0; component < set.heights->size(); ++component) {
-                (*set.heights)[component] =
-                    lerp((*before->heights)[component], (*set.heights)[component]);
-            }
-        }
+        blend_shadow_set(set, *before, alpha);
     }
 }
 

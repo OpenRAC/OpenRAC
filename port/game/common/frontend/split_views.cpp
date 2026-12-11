@@ -38,10 +38,10 @@ struct ViewPixels {
     int x0 = 0, y0 = 0, x1 = 0, y1 = 0;
 
     // Returns the width in pixels.
-    int width() const { return x1 - x0; }
+    [[nodiscard]] int width() const { return x1 - x0; }
 
     // Returns the height in pixels.
-    int height() const { return y1 - y0; }
+    [[nodiscard]] int height() const { return y1 - y0; }
 };
 
 // Converts screen fractions to bounded pixels without rounding an unbounded floating-point value.
@@ -83,9 +83,11 @@ renderer::Camera view_camera(const SceneFrame& frame, const renderer::FrameView&
     return camera;
 }
 
-// Draws the world of view `v` into `picture` (`size` pixels) with its camera.
-void render_view(SceneFrame& frame, const renderer::FrameView& v, renderer::FrameBuffer& picture) {
-    SceneRenderState& owner = frame.owner;
+// Returns the frame's input for view `v` drawn at `aspect`: the frame's own hand-offs cleared, and
+// the view's camera.
+renderer::FrameInput view_input(
+    const SceneFrame& frame, const renderer::FrameView& v, float aspect
+) {
     renderer::FrameInput input = frame.input;
 
     // The frame's own hand-offs (its read-back copy, the temporal history, the probes' choice by
@@ -106,19 +108,16 @@ void render_view(SceneFrame& frame, const renderer::FrameView& v, renderer::Fram
     input.culling_camera.reset();
     // The views take turns: no view's visibility is the last view's.
     input.keep_pvs_history = false;
-    const float aspect = static_cast<float>(picture.width()) / static_cast<float>(picture.height());
-
     input.camera = view_camera(frame, v, aspect);
-    owner.scene.choose_scenery(
-        frame.graphics.draw_distance_scale(), input.camera.position, input.camera.projection
-    );
-    owner.scene.update_probe_regions(input.camera);
 
-    renderer::RenderTarget target{picture.id(), picture.width(), picture.height(), 1.0f};
+    return input;
+}
 
-    target.depth_texture = picture.depth_texture();
-
-    // The world alone, with only the layers this player recorded; the 2D bucket is the frame's.
+// Switches the buckets for view `v`: the 2D off, and the world's only on the layers this player
+// recorded. Returns each bucket's switch as it was, to be put back after the view.
+std::vector<std::pair<renderer::BucketRenderer*, bool>> switch_view_buckets(
+    SceneRenderState& owner, const renderer::FrameView& v
+) {
     std::vector<std::pair<renderer::BucketRenderer*, bool>> kept;
 
     // Each bucket's switch is kept, to be put back after this view.
@@ -134,6 +133,28 @@ void render_view(SceneFrame& frame, const renderer::FrameView& v, renderer::Fram
                               && (v.layers & (1u << static_cast<unsigned>(bucket->bucket()))) != 0;
         }
     }
+
+    return kept;
+}
+
+// Draws the world of view `v` into `picture` (`size` pixels) with its camera.
+void render_view(SceneFrame& frame, const renderer::FrameView& v, renderer::FrameBuffer& picture) {
+    SceneRenderState& owner = frame.owner;
+    const float aspect = static_cast<float>(picture.width()) / static_cast<float>(picture.height());
+    const renderer::FrameInput input = view_input(frame, v, aspect);
+
+    owner.scene.choose_scenery(
+        frame.graphics.draw_distance_scale(), input.camera.position, input.camera.projection
+    );
+    owner.scene.update_probe_regions(input.camera);
+
+    renderer::RenderTarget target{picture.id(), picture.width(), picture.height(), 1.0f};
+
+    target.depth_texture = picture.depth_texture();
+
+    // The world alone, with only the layers this player recorded; the 2D bucket is the frame's.
+    const std::vector<std::pair<renderer::BucketRenderer*, bool>> kept =
+        switch_view_buckets(owner, v);
 
     // A split screen drawn in one capture: the mobys this view's camera draws (view_mobys.h).
     if (frame.mobys) {
@@ -203,6 +224,40 @@ void require_effect_context(const SceneFrame& frame) {
     }
 }
 
+// Makes `picture` again for view `v` when its size or format is not the view's (`p`, with a depth
+// texture when `sampleable`). False when it cannot be made; the failure is logged a few times.
+bool fit_picture(
+    const SceneRenderState& owner,
+    renderer::FrameBuffer& picture,
+    const renderer::FrameView& v,
+    const ViewPixels& p,
+    bool sampleable
+) {
+    // A picture of the view's size and format is used as it is.
+    if (picture.width() == p.width() && picture.height() == p.height()
+        && (picture.depth_texture() != 0) == sampleable
+        && picture.float_colour() == owner.frame.float_colour()) {
+        return true;
+    }
+
+    std::string error;
+
+    // One sample a pixel, with a depth texture when it can be sampled.
+    if (!picture.create(p.width(), p.height(), error, 1, sampleable, owner.frame.float_colour())) {
+        // At most four warnings for the run.
+        static log::Capped told(4);
+
+        // Only the first few failures are logged.
+        if (told()) {
+            log::warn("split screen: view {}: {}", v.view, error);
+        }
+
+        return false;
+    }
+
+    return true;
+}
+
 }  // namespace
 
 bool split_screen(const Kept& scene) {
@@ -251,32 +306,13 @@ void draw_split_views(SceneFrame& frame) {
             continue;
         }
 
-        renderer::FrameBuffer& picture = kept.picture;
-
-        // A picture of another size or format is made again for this view.
-        if (picture.width() != p.width() || picture.height() != p.height()
-            || (picture.depth_texture() != 0) != sampleable
-            || picture.float_colour() != owner.frame.float_colour()) {
-            std::string error;
-
-            // One sample a pixel, with a depth texture when it can be sampled.
-            if (!picture.create(
-                    p.width(), p.height(), error, 1, sampleable, owner.frame.float_colour()
-                )) {
-                // At most four warnings for the run.
-                static log::Capped told(4);
-
-                // Only the first few failures are logged.
-                if (told()) {
-                    log::warn("split screen: view {}: {}", v.view, error);
-                }
-
-                kept.held = false;
-                continue;
-            }
+        // A picture that cannot be made for this view is not kept.
+        if (!fit_picture(owner, kept.picture, v, p, sampleable)) {
+            kept.held = false;
+            continue;
         }
 
-        render_view(frame, v, picture);
+        render_view(frame, v, kept.picture);
         kept.held = true;
     }
 
@@ -316,7 +352,7 @@ std::array<unsigned, renderer::kFrameViews> stream_view_pictures(
         }
 
         const renderer::FrameView& v = r.views[c.view];
-        SceneRenderState::SplitView& kept = owner.split_views[v.view];
+        const SceneRenderState::SplitView& kept = owner.split_views[v.view];
 
         // Only a picture of that rectangle: one of another layout is put whole, before the 2D.
         if (!kept.held || kept.layout.relative_rect() != v.relative_rect()) {
@@ -336,7 +372,7 @@ void put_split_views(
 ) {
     // Each player's held picture not already drawn by the 2D path goes on the frame whole.
     for (std::uint32_t n = 0; n < renderer::kFrameViews; ++n) {
-        SceneRenderState::SplitView& v = owner.split_views[n];
+        const SceneRenderState::SplitView& v = owner.split_views[n];
 
         // The 2D path draws those at their World (stream_view_pictures).
         if (!v.held || ((in_stream >> n) & 1u) != 0) {

@@ -108,6 +108,156 @@ struct Level {
     std::map<unsigned, ParticleCount> particles;
 };
 
+// Returns the name of the VIF command that started a program: 0x14 is MSCAL, 0x15 MSCALF,
+// anything else MSCNT (assumed).
+const char* command_name(std::uint32_t command) {
+    // MSCAL.
+    if (command == 0x14) {
+        return "MSCAL";
+    }
+
+    // MSCALF; any other command is MSCNT.
+    return command == 0x15 ? "MSCALF" : "MSCNT";
+}
+
+// Returns a level's programs as JSON array entries: undrawn first, the most called first.
+std::string programs_json(const Level& l) {
+    std::vector<std::pair<const Program*, const ProgramCount*>> rows;
+
+    rows.reserve(l.programs.size());
+
+    // The programs are listed through pointers, so they can be sorted without a copy.
+    for (const auto& [p, c] : l.programs) {
+        rows.emplace_back(&p, &c);
+    }
+
+    // Undrawn first, the most called first.
+    std::ranges::sort(rows, [](const auto& a, const auto& b) {
+        const auto left = [](const ProgramCount& c) {
+            return c.calls - c.drawn;
+        };
+        return std::tuple(left(*b.second), b.second->calls)
+               < std::tuple(left(*a.second), a.second->calls);
+    });
+    std::string out;
+    bool first = true;
+
+    // One entry per program signature, in the sorted order.
+    for (const auto& [p, c] : rows) {
+        out += std::format(
+            "{}\n  {{\"command\": \"{}\", \"entry\": \"{:#x}\", \"code\": \"{:016x}\", "
+            "\"layout\": \"{}\", \"calls\": {}, \"drawn\": {}, \"ticks\": {}, "
+            "\"ram\": \"{:#x}\", \"alpha\": \"{:#x}\", \"test\": \"{:#x}\", "
+            "\"tex0\": \"{:#x}\", \"sample\": \"{}\"}}",
+            first ? "" : ",",
+            command_name(p->command),
+            p->entry,
+            p->code,
+            p->layout,
+            c->calls,
+            c->drawn,
+            c->ticks,
+            c->ram,
+            c->alpha,
+            c->test,
+            c->tex0,
+            c->sample
+        );
+        first = false;
+    }
+
+    return out;
+}
+
+// Returns a level's GS states as JSON array entries, and how often each drew.
+std::string states_json(const Level& l) {
+    std::string out;
+    bool first = true;
+
+    // One entry per GS state the level drew with, and how often.
+    for (const auto& [st, c] : l.states) {
+        out += std::format(
+            "{}\n  {{\"entry\": \"{:#x}\", \"code\": \"{:016x}\", \"alpha\": \"{:#x}\", "
+            "\"test\": \"{:#x}\", \"tex\": \"{:#x}\", \"calls\": {}, \"drawn\": {}}}",
+            first ? "" : ",",
+            st.entry,
+            st.code,
+            st.alpha,
+            st.test,
+            st.tex,
+            c.calls,
+            c.drawn
+        );
+        first = false;
+    }
+
+    return out;
+}
+
+// Returns a level's particle types as JSON array entries, with the reasons each was left out.
+std::string particles_json(const Level& l) {
+    std::string out;
+    bool first = true;
+
+    // One entry per particle type, with the reasons it was left out.
+    for (const auto& [type, c] : l.particles) {
+        std::string left;
+
+        // Each reason a particle was left out, with its count.
+        for (const auto& [reason, n] : c.left_out) {
+            left += std::format("{}\"{}\": {}", left.empty() ? "" : ", ", reason, n);
+        }
+
+        out += std::format(
+            "{}\n  {{\"type\": {}, \"update\": \"{}\", \"drawn\": {}, "
+            "\"left_out\": {{{}}}}}",
+            first ? "" : ",",
+            type,
+            c.update,
+            c.drawn,
+            left
+        );
+        first = false;
+    }
+
+    return out;
+}
+
+// Returns level `number`'s object, `first` for the first level (no comma before it).
+std::string level_json(int number, const Level& l, bool first) {
+    std::string out = std::format(
+        "{}\n \"{}\": {{\"ticks\": {}, \"programs\": [", first ? "" : ",", number, l.ticks
+    );
+
+    out += programs_json(l);
+    out += "], \"states\": [";
+    out += states_json(l);
+    out += "], \"particles\": [";
+    out += particles_json(l);
+    out += "]}";
+
+    return out;
+}
+
+// Writes `text` to `path`, beside it first and moved in place: a run stopped half way leaves the
+// last whole file. A file that cannot be opened is skipped; the next write tries again.
+void replace_file(const std::string& path, const std::string& text) {
+    // Written beside and moved in place: a run stopped half way leaves the last whole file.
+    const std::string part = path + ".part";
+
+    // A file that cannot be opened is skipped; the next write tries again.
+    // NOLINTNEXTLINE(cppcoreguidelines-owning-memory): closed four lines down
+    if (std::FILE* f = std::fopen(part.c_str(), "wb")) {
+        const bool ok = std::fwrite(text.data(), 1, text.size(), f) == text.size();
+
+        // Only a whole file replaces the last one.
+        if (std::fclose(f) == 0 && ok) {  // NOLINT(cppcoreguidelines-owning-memory): opened above
+            std::remove(path.c_str());
+            std::rename(part.c_str(), path.c_str());
+        }
+    }
+}
+
 // The run's coverage: the counts per level, and what the tick read so far.
 struct Coverage {
     // The file the counts are written to.
@@ -128,6 +278,12 @@ struct Coverage {
     std::optional<std::uint32_t> ram;
     // The first 64 bytes of that data, in hex.
     std::string sample;
+
+    Coverage() = default;
+    Coverage(const Coverage&) = delete;
+    Coverage& operator=(const Coverage&) = delete;
+    Coverage(Coverage&&) = delete;
+    Coverage& operator=(Coverage&&) = delete;
 
     // Writes the file a last time when the program ends.
     ~Coverage() { write(); }
@@ -153,126 +309,37 @@ struct Coverage {
 
         // One object per level, with its programs, states and particles.
         for (const auto& [number, l] : levels) {
-            out += std::format(
-                "{}\n \"{}\": {{\"ticks\": {}, \"programs\": [",
-                first_level ? "" : ",",
-                number,
-                l.ticks
-            );
+            out += level_json(number, l, first_level);
             first_level = false;
-            std::vector<std::pair<const Program*, const ProgramCount*>> rows;
-
-            // The programs are listed through pointers, so they can be sorted without a copy.
-            for (const auto& [p, c] : l.programs) {
-                rows.emplace_back(&p, &c);
-            }
-
-            // Undrawn first, the most called first.
-            std::ranges::sort(rows, [](const auto& a, const auto& b) {
-                const auto left = [](const ProgramCount& c) {
-                    return c.calls - c.drawn;
-                };
-                return std::tuple(left(*b.second), b.second->calls)
-                       < std::tuple(left(*a.second), a.second->calls);
-            });
-            bool first = true;
-
-            // One entry per program signature, in the sorted order.
-            for (const auto& [p, c] : rows) {
-                out += std::format(
-                    "{}\n  {{\"command\": \"{}\", \"entry\": \"{:#x}\", \"code\": \"{:016x}\", "
-                    "\"layout\": \"{}\", \"calls\": {}, \"drawn\": {}, \"ticks\": {}, "
-                    "\"ram\": \"{:#x}\", \"alpha\": \"{:#x}\", \"test\": \"{:#x}\", "
-                    "\"tex0\": \"{:#x}\", \"sample\": \"{}\"}}",
-                    first ? "" : ",",
-                    // The VIF command's name: 0x14 is MSCAL, 0x15 MSCALF, anything else MSCNT
-                    // (assumed).
-                    p->command == 0x14   ? "MSCAL"
-                    : p->command == 0x15 ? "MSCALF"
-                                         : "MSCNT",
-                    p->entry,
-                    p->code,
-                    p->layout,
-                    c->calls,
-                    c->drawn,
-                    c->ticks,
-                    c->ram,
-                    c->alpha,
-                    c->test,
-                    c->tex0,
-                    c->sample
-                );
-                first = false;
-            }
-
-            out += "], \"states\": [";
-            first = true;
-
-            // One entry per GS state the level drew with, and how often.
-            for (const auto& [st, c] : l.states) {
-                out += std::format(
-                    "{}\n  {{\"entry\": \"{:#x}\", \"code\": \"{:016x}\", \"alpha\": \"{:#x}\", "
-                    "\"test\": \"{:#x}\", \"tex\": \"{:#x}\", \"calls\": {}, \"drawn\": {}}}",
-                    first ? "" : ",",
-                    st.entry,
-                    st.code,
-                    st.alpha,
-                    st.test,
-                    st.tex,
-                    c.calls,
-                    c.drawn
-                );
-                first = false;
-            }
-
-            out += "], \"particles\": [";
-            first = true;
-
-            // One entry per particle type, with the reasons it was left out.
-            for (const auto& [type, c] : l.particles) {
-                std::string left;
-
-                // Each reason a particle was left out, with its count.
-                for (const auto& [reason, n] : c.left_out) {
-                    left += std::format("{}\"{}\": {}", left.empty() ? "" : ", ", reason, n);
-                }
-
-                out += std::format(
-                    "{}\n  {{\"type\": {}, \"update\": \"{}\", \"drawn\": {}, "
-                    "\"left_out\": {{{}}}}}",
-                    first ? "" : ",",
-                    type,
-                    c.update,
-                    c.drawn,
-                    left
-                );
-                first = false;
-            }
-
-            out += "]}";
         }
 
         out += "\n}}\n";
-        // Written beside and moved in place: a run stopped half way leaves the last whole file.
-        const std::string part = path + ".part";
-
-        // A file that cannot be opened is skipped; the next write tries again.
-        if (std::FILE* f = std::fopen(part.c_str(), "wb")) {
-            const bool ok = std::fwrite(out.data(), 1, out.size(), f) == out.size();
-
-            // Only a whole file replaces the last one.
-            if (std::fclose(f) == 0 && ok) {
-                std::remove(path.c_str());
-                std::rename(part.c_str(), path.c_str());
-            }
-        }
+        replace_file(path, out);
     }
 };
+
+// Returns the bits of one field of an UNPACK of size `vl`: vl 0 to 3 are 32, 16, 8 and 5 bits a
+// field (assumed).
+unsigned field_bits(unsigned vl) {
+    // vl 0: 32 bits.
+    if (vl == 0) {
+        return 32;
+    }
+
+    // vl 1: 16 bits.
+    if (vl == 1) {
+        return 16;
+    }
+
+    // vl 2: 8 bits; vl 3, the only other value of the 2-bit field, 5 bits.
+    return vl == 2 ? 8 : 5;
+}
 
 // Returns the run's coverage, made on the first call; null when OPENRAC_DRAW_COVERAGE names no
 // file.
 Coverage* coverage() {
     // The coverage lives until the program ends, so the file is written from its destructor.
+    // NOLINTNEXTLINE(misc-const-correctness): the callers change the coverage it points to
     static Coverage* c = [] {
         const std::optional<std::string_view> path = env::value(env::Var::DrawCoverage);
 
@@ -323,6 +390,7 @@ void program(std::uint32_t at, std::span<const std::uint8_t> code) {
     }
 }
 
+// NOLINTNEXTLINE(readability-function-size): six parameters, the VIF walk's in frame.cpp
 void unpack(
     std::uint32_t address,
     unsigned vn,
@@ -351,8 +419,7 @@ void unpack(
     // Past kLayoutUnpacks the layout repeats, so the rest is not listed.
     if (c->unpacks++ < kLayoutUnpacks) {
         // V<n>-<bits>, with the count only for a single quadword (headers, GIF tags).
-        // vl 0 to 3 are 32, 16, 8 and 5 bits a field (assumed).
-        const unsigned bits = vl == 0 ? 32 : vl == 1 ? 16 : vl == 2 ? 8 : 5;
+        const unsigned bits = field_bits(vl);
 
         c->layout += std::format(
             "{}{:x}:V{}-{}{}",
@@ -366,6 +433,7 @@ void unpack(
     }
 }
 
+// NOLINTNEXTLINE(readability-function-size): six parameters, the VIF walk's in frame.cpp
 void start(
     std::uint32_t command,
     std::uint32_t entry,
@@ -420,7 +488,7 @@ void start(
 }
 
 void particle(unsigned type, std::string_view reason, std::string_view update) {
-    Coverage* c = coverage();
+    const Coverage* c = coverage();
 
     // Nothing is counted without a file, or before the first tick names its level.
     if (c == nullptr || c->level == nullptr) {

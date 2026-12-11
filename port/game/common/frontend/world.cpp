@@ -25,6 +25,8 @@
 #include <set>
 #include <span>
 #include <string>
+#include <string_view>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -93,6 +95,7 @@ namespace {
 
 // Gives the Portable Infobot preview `model` the screen's motion from the disc's Eudora scene, and
 // the Infobot sound its audio. False when the disc, the scene or the actor cannot be read.
+// NOLINTNEXTLINE(readability-function-size): rac1's scene, class and region branch, owned by P3-02
 bool infobot_screen_motion(scene::Model& model) {
     // A disc or scene the readers cannot parse throws; the model then stays still.
     try {
@@ -195,6 +198,7 @@ bool infobot_screen_motion(scene::Model& model) {
 
         rig.sequences.emplace_back(anim::parse_sequence(assets::ByteView(sequence), 0));
         model.preview_poses.clear();
+        // NOLINTNEXTLINE(bugprone-unchecked-optional-access): emplaced from a MobySequence above, so it holds one
         const auto frames = rig.sequences[0]->frames.size();
 
         // One preview pose for each frame of the sequence.
@@ -263,6 +267,7 @@ struct Preload {
 };
 
 // The level being read ahead. Only the game thread touches it; the read's thread has its own copy.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): preload_level and use_level carry no state pointer (11.4)
 Preload g_preload;
 
 // Where a level's files are read from: its folder, a mod's edited placements, the mods' assets.
@@ -519,6 +524,7 @@ gaddr occlusion_in_ram() {
 
 // Uploads a level's geometry; while the boot program runs (the title and the main menu), the title
 // world's, or level 0's when the title world was not extracted.
+// NOLINTNEXTLINE(readability-function-size): its steps hold rac1's game-id branches, owned by P3-02
 void use_level(int number) {
     // The mods' generations the loaded level was read with; only the game thread loads levels.
     static unsigned loaded_generation;
@@ -1011,27 +1017,10 @@ void use_level(int number) {
     log::info("drawing level {} natively ({} models)", wanted, g->render.level.models.size());
 }
 
-// Adds the meshes props have asked for since the last call (mods::prop_meshes) to the level and
-// the scene that are up, instead of reading the level again as a change of the list once did
-// (0.9 to 2 s a new mesh on a PAL level 1). Called by use_world after use_level, so with the
-// frame's render job finished (frame() starts with finish_render): nothing reads the scene or
-// the level while models are added to them, and no model changes its index, because models are
-// only ever added at the end (LevelScene::add_loaded_models). The instances and poses a frame
-// in flight kept name models by index, which stay what they were.
-void load_prop_meshes() {
-    // No program, or no scene up to add to.
-    if (!g || !g->prop_scene_ready) {
-        return;
-    }
+namespace {
 
-    const unsigned generation = mods::prop_meshes_generation();
-
-    // No mesh asked for since the last call.
-    if (generation == g->prop_generation) {
-        return;
-    }
-
-    g->prop_generation = generation;
+// Returns the meshes props asked for (mods::prop_meshes) that were never read and never failed.
+std::vector<std::filesystem::path> untried_prop_meshes() {
     // Whether `mesh` was read already, or failed already.
     const auto held = [](const std::filesystem::path& mesh) {
         return std::any_of(
@@ -1052,16 +1041,12 @@ void load_prop_meshes() {
         }
     }
 
-    // Every mesh asked for was tried already.
-    if (wanted.empty()) {
-        return;
-    }
+    return wanted;
+}
 
-    const auto started = std::chrono::steady_clock::now();
-    const std::size_t before = g->prop_models.size();
-
-    g->render.scene.align_models(g->render.level);
-
+// Reads each mesh of `wanted` into the level; a mesh that fails takes back what it appended and is
+// noted as failed.
+void read_prop_meshes(const std::vector<std::filesystem::path>& wanted) {
     // Each new mesh is read into the level; a failure takes back what it appended.
     for (const std::filesystem::path& mesh : wanted) {
         // A mesh that cannot be read leaves its props undrawn; what it appended before it failed
@@ -1086,6 +1071,44 @@ void load_prop_meshes() {
         g->prop_failed.push_back(mesh);
         log::warn("mods: prop mesh {}: {}", mesh.string(), why);
     }
+}
+
+}  // namespace
+
+// Adds the meshes props have asked for since the last call (mods::prop_meshes) to the level and
+// the scene that are up, instead of reading the level again as a change of the list once did
+// (0.9 to 2 s a new mesh on a PAL level 1). Called by use_world after use_level, so with the
+// frame's render job finished (frame() starts with finish_render): nothing reads the scene or
+// the level while models are added to them, and no model changes its index, because models are
+// only ever added at the end (LevelScene::add_loaded_models). The instances and poses a frame
+// in flight kept name models by index, which stay what they were.
+void load_prop_meshes() {
+    // No program, or no scene up to add to.
+    if (!g || !g->prop_scene_ready) {
+        return;
+    }
+
+    const unsigned generation = mods::prop_meshes_generation();
+
+    // No mesh asked for since the last call.
+    if (generation == g->prop_generation) {
+        return;
+    }
+
+    g->prop_generation = generation;
+    const std::vector<std::filesystem::path> wanted = untried_prop_meshes();
+
+    // Every mesh asked for was tried already.
+    if (wanted.empty()) {
+        return;
+    }
+
+    const auto started = std::chrono::steady_clock::now();
+    const std::size_t before = g->prop_models.size();
+
+    g->render.scene.align_models(g->render.level);
+
+    read_prop_meshes(wanted);
 
     std::string error;
     bool added = false;
@@ -1115,14 +1138,11 @@ void load_prop_meshes() {
     );
 }
 
-void savestate_restored(std::uint64_t tick) {
-    options_menu::savestate_restored();
+namespace {
 
-    // No frontend state yet: only the menu had anything to reset.
-    if (!g) {
-        return;
-    }
-
+// Joins the render in flight and drops the frames, images and renderers made from the game's
+// state before a savestate restore (savestate_restored).
+void forget_render_work() {
     // Join any in-flight render before discarding its view of future guest state. use_level() will
     // rebuild the scene and GPU renderers from the restored level on the next tick.
     g->render_worker.reset();
@@ -1140,7 +1160,11 @@ void savestate_restored(std::uint64_t tick) {
     if (g->render.temporal) {
         g->render.temporal->reset();
     }
+}
 
+// Drops the level, its scene and what the frames gathered from it, so use_level makes them again
+// from the restored level; `tick` is the restored tick (savestate_restored).
+void forget_level(std::uint64_t tick) {
     g->render.scene = scene::LevelScene();
     g->render.level = scene::LevelData();
     g->loaded = -2;
@@ -1167,6 +1191,11 @@ void savestate_restored(std::uint64_t tick) {
     g->ui_quads.clear();
     g->ui_kept = {};
     g->ui_generation = 0;
+}
+
+// Drops the kept frame, the pictures and targets the frame draws with, and the render failure
+// (savestate_restored).
+void forget_frame_pictures() {
     g->render.last_world_tick = 0;
     g->render.last_tick_menu = false;
     g->render.hold_last_world = false;
@@ -1189,6 +1218,21 @@ void savestate_restored(std::uint64_t tick) {
 
     g->render.view_targets.clear();
     g->render_failed = false;
+}
+
+}  // namespace
+
+void savestate_restored(std::uint64_t tick) {
+    options_menu::savestate_restored();
+
+    // No frontend state yet: only the menu had anything to reset.
+    if (!g) {
+        return;
+    }
+
+    forget_render_work();
+    forget_level(tick);
+    forget_frame_pictures();
     g_route = {};
     pacing.tick = std::chrono::steady_clock::now();
     pacing.due = {};
@@ -1203,7 +1247,7 @@ void water_explosion(const float* position, float radius, float strength) {
         return;
     }
 
-    renderer::WaterImpulse impulse{
+    const renderer::WaterImpulse impulse{
         {position[0], position[1], position[2]},
         {position[0], position[1], position[2]},
         radius,
@@ -1216,12 +1260,19 @@ void water_explosion(const float* position, float radius, float strength) {
     }
 }
 
-void effect_quad(std::span<const std::uint8_t> ram, const openrac_game_quad& quad) {
-    // A count per kind of texture source, for the stats; an unknown kind is not counted.
-    if (quad.source < g->effect_sources.size()) {
-        ++g->effect_sources[quad.source];
-    }
+namespace {
 
+// An effect quad's paging record: where its 8-bit texels and 256-colour CLUT lie in RAM, and the
+// texture's size.
+struct PagingRecord {
+    std::uint32_t pixels;  // The texels' address.
+    std::uint32_t clut;    // The CLUT's address.
+    std::uint32_t width;   // The texture's width in texels.
+    std::uint32_t height;  // The texture's height in texels.
+};
+
+// The effect quad the game describes in `quad`, its texture at TEX0's blocks.
+renderer::EffectQuad effect_quad_of(const openrac_game_quad& quad) {
     renderer::EffectQuad q;
 
     std::memcpy(q.corner, quad.corner, sizeof(q.corner));
@@ -1234,15 +1285,128 @@ void effect_quad(std::span<const std::uint8_t> ram, const openrac_game_quad& qua
     q.id = quad.id;
     q.parent = quad.parent;
     q.attachment = quad.attachment;
-    // The paging record's addresses in the 32 MB of RAM, and TEX0's TBP0 (bits 0-13) and CBP
-    // (bits 37-50) (documented).
+    // TEX0's TBP0 (bits 0-13) and CBP (bits 37-50) (documented).
+    q.tbp = static_cast<std::uint32_t>(quad.tex0 & 0x3FFF);
+    q.cbp = static_cast<std::uint32_t>((quad.tex0 >> 37) & 0x3FFF);
+
+    return q;
+}
+
+// The CLUT at `clut` in `ram` as an upload to block `cbp`: a 16 by 16 image of 32-bit colours,
+// one 64-pixel buffer wide.
+renderer::ImageUpload clut_upload(
+    std::span<const std::uint8_t> ram, std::uint32_t clut, std::uint32_t cbp
+) {
+    renderer::ImageUpload palette;
+
+    palette.dbp = cbp;
+    palette.dbw = 1;
+    palette.dpsm = 0x00;  // PSMCT32
+    palette.width = 16;
+    palette.height = 16;
+    palette.data.assign(ram.data() + clut, ram.data() + clut + 1024);
+
+    return palette;
+}
+
+// The 8-bit texels of `paging` in `ram` as an upload to block `tbp`.
+renderer::ImageUpload texel_upload(
+    std::span<const std::uint8_t> ram, const PagingRecord& paging, std::uint32_t tbp
+) {
+    renderer::ImageUpload image;
+
+    // The buffer width is in units of 64 pixels, at least one.
+    image.dbp = tbp;
+    image.dbw = std::max<std::uint32_t>(1, paging.width / 64);
+    image.dpsm = 0x13;  // PSMT8
+    image.width = paging.width;
+    image.height = paging.height;
+    image.data.assign(
+        ram.data() + paging.pixels,
+        ram.data() + paging.pixels + std::size_t{paging.width} * paging.height
+    );
+
+    return image;
+}
+
+// Adds quad `q`, whose texture the paging record `paging` holds in `ram`, with its uploads: an
+// earlier quad's of the same source this frame, or new copies of the CLUT and texels.
+void add_paged_effect_quad(
+    std::span<const std::uint8_t> ram, renderer::EffectQuad q, const PagingRecord& paging
+) {
+    const std::uint32_t tbp = q.tbp;
+    const std::uint32_t cbp = q.cbp;
+    const renderer::gs::Tex0 t = renderer::gs::Tex0::decode(q.tex0);
+    // PSMT8 (0x13) with a PSMCT32 (0) CLUT in CSM1 (documented).
+    const bool own_texture = t.psm == 0x13 && t.cpsm == 0x00 && !t.csm;
+
+    // The source's key: texels, CLUT, and the size with the width in the high 16 bits.
+    const std::array<std::uint32_t, 3> source{
+        paging.pixels, paging.clut, paging.width << 16 | paging.height
+    };
+    auto hashed = g->effect_hashed.end();
+
+    // Only a texture of its own is found by its source.
+    if (own_texture) {
+        hashed = std::find_if(g->effect_hashed.begin(), g->effect_hashed.end(), [&](const auto& h) {
+            return h.source == source;
+        });
+    }
+
+    // The same source again this frame (a field of quads with one texture): its uploads are
+    // the earlier quad's, already copied, rather than another copy of the same bytes (each
+    // ~5 KB; a thousand of them cost the game's tick milliseconds on a phone).
+    if (hashed != g->effect_hashed.end() && hashed->uploads >= 0
+        && static_cast<std::size_t>(hashed->uploads) + 1 < g->effect_uploads.size()
+        && g->effect_uploads[static_cast<std::size_t>(hashed->uploads)].dbp == cbp
+        && g->effect_uploads[static_cast<std::size_t>(hashed->uploads) + 1].dbp == tbp) {
+        q.uploads = hashed->uploads;
+        g->effect_texture_ids.push_back({g->effects.size(), hashed->pixels, hashed->clut});
+        g->effects.push_back(q);
+        return;
+    }
+
+    renderer::ImageUpload palette = clut_upload(ram, paging.clut, cbp);
+    renderer::ImageUpload image = texel_upload(ram, paging, tbp);
+
+    q.uploads = static_cast<int>(g->effect_uploads.size());
+
+    // An 8-bit texture with a 32-bit CLUT (the paging's own) is drawn from a texture of its own,
+    // by content (effect_textures): its GS blocks are shared with other effect textures in the
+    // frame, and the pool holds only the last upload at a block when the quads are drawn.
+    if (own_texture) {
+        // A source not seen this frame is hashed once, here.
+        if (hashed == g->effect_hashed.end()) {
+            g->effect_hashed.push_back(
+                {source,
+                 renderer::hash_bytes(image.data.data(), image.data.size()),
+                 renderer::hash_bytes(palette.data.data(), palette.data.size()),
+                 q.uploads}
+            );
+            hashed = std::prev(g->effect_hashed.end());
+        }
+
+        hashed->uploads = q.uploads;
+        g->effect_texture_ids.push_back({g->effects.size(), hashed->pixels, hashed->clut});
+    }
+
+    g->effect_uploads.push_back(std::move(palette));
+    g->effect_uploads.push_back(std::move(image));
+    g->effects.push_back(q);
+}
+
+}  // namespace
+
+void effect_quad(std::span<const std::uint8_t> ram, const openrac_game_quad& quad) {
+    // A count per kind of texture source, for the stats; an unknown kind is not counted.
+    if (quad.source < g->effect_sources.size()) {
+        ++g->effect_sources[quad.source];
+    }
+
+    renderer::EffectQuad q = effect_quad_of(quad);
+    // The paging record's addresses in the 32 MB of RAM (documented).
     const std::uint32_t pixels = quad.pixels & 0x01FFFFFF;
     const std::uint32_t clut = quad.clut & 0x01FFFFFF;
-    const std::uint32_t tbp = static_cast<std::uint32_t>(quad.tex0 & 0x3FFF);
-    const std::uint32_t cbp = static_cast<std::uint32_t>((quad.tex0 >> 37) & 0x3FFF);
-
-    q.tbp = tbp;
-    q.cbp = cbp;
     // TEX0's TW (bits 26-29) and TH (bits 30-33) are log2 of the size (documented).
     const std::uint32_t width = 1u << ((quad.tex0 >> 26) & 0xF);
     const std::uint32_t height = 1u << ((quad.tex0 >> 30) & 0xF);
@@ -1250,76 +1414,7 @@ void effect_quad(std::span<const std::uint8_t> ram, const openrac_game_quad& qua
     // A paging record whose 8-bit texels and 256-colour CLUT (1024 bytes) lie in RAM is copied.
     if (pixels != 0 && clut != 0 && pixels + width * height <= ram.size()
         && clut + 1024 <= ram.size()) {
-        const renderer::gs::Tex0 t = renderer::gs::Tex0::decode(quad.tex0);
-        // PSMT8 (0x13) with a PSMCT32 (0) CLUT in CSM1 (documented).
-        const bool own_texture = t.psm == 0x13 && t.cpsm == 0x00 && !t.csm;
-        // The source's key: texels, CLUT, and the size with the width in the high 16 bits.
-        const std::array<std::uint32_t, 3> source{pixels, clut, width << 16 | height};
-        auto hashed = g->effect_hashed.end();
-
-        // Only a texture of its own is found by its source.
-        if (own_texture) {
-            hashed =
-                std::find_if(g->effect_hashed.begin(), g->effect_hashed.end(), [&](const auto& h) {
-                    return h.source == source;
-                });
-        }
-
-        // The same source again this frame (a field of quads with one texture): its uploads are
-        // the earlier quad's, already copied, rather than another copy of the same bytes (each
-        // ~5 KB; a thousand of them cost the game's tick milliseconds on a phone).
-        if (hashed != g->effect_hashed.end() && hashed->uploads >= 0
-            && static_cast<std::size_t>(hashed->uploads) + 1 < g->effect_uploads.size()
-            && g->effect_uploads[static_cast<std::size_t>(hashed->uploads)].dbp == cbp
-            && g->effect_uploads[static_cast<std::size_t>(hashed->uploads) + 1].dbp == tbp) {
-            q.uploads = hashed->uploads;
-            g->effect_texture_ids.push_back({g->effects.size(), hashed->pixels, hashed->clut});
-            g->effects.push_back(q);
-            return;
-        }
-
-        renderer::ImageUpload palette;
-
-        // The CLUT as a 16 by 16 image of 32-bit colours, one 64-pixel buffer wide.
-        palette.dbp = cbp;
-        palette.dbw = 1;
-        palette.dpsm = 0x00;  // PSMCT32
-        palette.width = 16;
-        palette.height = 16;
-        palette.data.assign(ram.data() + clut, ram.data() + clut + 1024);
-        renderer::ImageUpload image;
-
-        // The buffer width is in units of 64 pixels, at least one.
-        image.dbp = tbp;
-        image.dbw = std::max<std::uint32_t>(1, width / 64);
-        image.dpsm = 0x13;  // PSMT8
-        image.width = width;
-        image.height = height;
-        image.data.assign(ram.data() + pixels, ram.data() + pixels + width * height);
-        q.uploads = static_cast<int>(g->effect_uploads.size());
-
-        // An 8-bit texture with a 32-bit CLUT (the paging's own) is drawn from a texture of its own,
-        // by content (effect_textures): its GS blocks are shared with other effect textures in the
-        // frame, and the pool holds only the last upload at a block when the quads are drawn.
-        if (own_texture) {
-            // A source not seen this frame is hashed once, here.
-            if (hashed == g->effect_hashed.end()) {
-                g->effect_hashed.push_back(
-                    {source,
-                     renderer::hash_bytes(image.data.data(), image.data.size()),
-                     renderer::hash_bytes(palette.data.data(), palette.data.size()),
-                     q.uploads}
-                );
-                hashed = std::prev(g->effect_hashed.end());
-            }
-
-            hashed->uploads = q.uploads;
-            g->effect_texture_ids.push_back({g->effects.size(), hashed->pixels, hashed->clut});
-        }
-
-        g->effect_uploads.push_back(std::move(palette));
-        g->effect_uploads.push_back(std::move(image));
-        g->effects.push_back(q);
+        add_paged_effect_quad(ram, q, PagingRecord{pixels, clut, width, height});
     } else {
         // No paging record: a texture the game put in the GS itself (the flight's planet picture,
         // loaded with the transition's data), resolved from the pool at TEX0's blocks; the
@@ -1354,7 +1449,11 @@ bool material_quad(std::span<const std::uint8_t> ram, const openrac_game_materia
     return g != nullptr && capture_material_quad(quad, lookup, g->effects, g->effect_images);
 }
 
-void effect_textures() {
+namespace {
+
+// Empties the effect textures' pool for a new renderer, and drops a few textures a frame that
+// were drawn as the original while a PCSX2 pack's picture of them was read (effect_textures).
+void refresh_effect_texture_pool() {
     // A new renderer (a level loaded): a new pool.
     if (g->effect_textures_for != g->render.renderer.get()) {
         g->effect_textures.clear();
@@ -1377,9 +1476,97 @@ void effect_textures() {
         g->effect_textures.erase(g->effect_textures_pending.front());
         g->effect_textures_pending.erase(g->effect_textures_pending.begin());
     }
+}
 
+// Makes the texture of quad `e`'s uploads `palette` (CLUT) and `image` (texels), content `id`,
+// with a texture pack's or PCSX2 pack's picture of it, and places it in the pool. Returns its key.
+std::uint32_t make_effect_texture(
+    const State::EffectTextureId& e,
+    std::uint64_t id,
+    const renderer::ImageUpload& palette,
+    const renderer::ImageUpload& image
+) {
     // TEXA: TA0 0, AEM off, TA1 0x80 (1.0 in the chip's alpha units); a 32-bit CLUT ignores it.
     const renderer::gs::Texa texa{0, false, 0x80};
+
+    // As the pool converts the two uploads (convert_upload): the pixels as they lie, the
+    // CLUT in CSM1, in the chip's alpha units.
+    // A PSMCT32 CLUT 16 wide, of 256 colours.
+    const std::vector<std::uint32_t> colours =
+        renderer::clut_csm1(palette.data, 0x00, 16, 256, texa);
+    renderer::Rgba8Image texture = renderer::convert_t8(
+        image.data,
+        static_cast<int>(image.width),
+        static_cast<int>(image.height),
+        colours,
+        renderer::AlphaScale::Gs
+    );
+    // An interface texture run notes how it was made (renderer/textures/interface_run.h).
+    renderer::interface_run::note_indexed8(
+        texture,
+        image.data,
+        palette.data,
+        static_cast<int>(image.width),
+        static_cast<int>(image.height),
+        texa
+    );
+    // A texture pack's picture of it (docs/port/TEXTURE_PACKS.md), animated or not.
+    renderer::texture_pack::Replacement replaced;
+    std::shared_ptr<const renderer::CompressedImage> drawn;
+
+    // A texture pack's picture wins; a PCSX2 pack is looked at only without one.
+    if (!renderer::texture_pack::replace(texture, {}, &replaced)) {
+        // Read in the background when it is not ready: the original is drawn, and the
+        // texture is made again once the picture is there.
+        bool pending = false;
+
+        // A picture still loading is listed to be made again.
+        if (!pcsx2_picture(texture, image.data, colours, drawn, &pending) && pending) {
+            g->effect_textures_pending.push_back(id);
+        }
+    }
+
+    const renderer::TextureHandle h = g->render.renderer->textures().add(
+        std::move(texture),
+        renderer::AlphaScale::Gs,
+        std::format("effect {:#x}/{:#x}", image.dbp, palette.dbp)
+    );
+    g->render.renderer->textures().set_replacement(h, std::move(replaced), e.pixels, e.clut);
+
+    // After set_replacement, which sets the pack's blocks and would clear these.
+    if (drawn != nullptr) {
+        g->render.renderer->textures().set_drawn_blocks(h, std::move(drawn));
+    }
+
+    const std::uint32_t key =
+        kEffectTextureKey + static_cast<std::uint32_t>(g->effect_textures.size() - 1);
+
+    g->render.renderer->textures().place(key, h);
+
+    return key;
+}
+
+// Reports, for a capture, the effect quads by where their texture's source was found.
+void report_effect_sources() {
+    // For a capture: the effect quads by where their texture's source was found (effect_quad).
+    if (stats::enabled()) {
+        stats::gauge("effect quads without texture source", g->effect_sources[0]);
+        stats::gauge("effect quads paged this frame", g->effect_sources[1]);
+        stats::gauge("effect quads paged before", g->effect_sources[2]);
+        // Those drawn with a native material (material_quad), whose state no marker gives.
+        const auto native = [](const renderer::EffectQuad& q) {
+            return q.native;
+        };
+        const auto drawn = std::count_if(g->effects.begin(), g->effects.end(), native);
+
+        stats::gauge("effect quads native", static_cast<double>(drawn));
+    }
+}
+
+}  // namespace
+
+void effect_textures() {
+    refresh_effect_texture_pool();
 
     // Each quad drawn from a texture of its own gets the texture's pool key.
     for (const State::EffectTextureId& e : g->effect_texture_ids) {
@@ -1408,58 +1595,7 @@ void effect_textures() {
 
         // Content not seen before (key 0) is made into a texture now.
         if (key == 0) {
-            // As the pool converts the two uploads (convert_upload): the pixels as they lie, the
-            // CLUT in CSM1, in the chip's alpha units.
-            // A PSMCT32 CLUT 16 wide, of 256 colours.
-            const std::vector<std::uint32_t> colours =
-                renderer::clut_csm1(palette.data, 0x00, 16, 256, texa);
-            renderer::Rgba8Image texture = renderer::convert_t8(
-                image.data,
-                static_cast<int>(image.width),
-                static_cast<int>(image.height),
-                colours,
-                renderer::AlphaScale::Gs
-            );
-            // An interface texture run notes how it was made (renderer/textures/interface_run.h).
-            renderer::interface_run::note_indexed8(
-                texture,
-                image.data,
-                palette.data,
-                static_cast<int>(image.width),
-                static_cast<int>(image.height),
-                texa
-            );
-            // A texture pack's picture of it (docs/port/TEXTURE_PACKS.md), animated or not.
-            renderer::texture_pack::Replacement replaced;
-            std::shared_ptr<const renderer::CompressedImage> drawn;
-
-            // A texture pack's picture wins; a PCSX2 pack is looked at only without one.
-            if (!renderer::texture_pack::replace(texture, {}, &replaced)) {
-                // Read in the background when it is not ready: the original is drawn, and the
-                // texture is made again once the picture is there.
-                bool pending = false;
-
-                // A picture still loading is listed to be made again.
-                if (!pcsx2_picture(texture, image.data, colours, drawn, &pending) && pending) {
-                    g->effect_textures_pending.push_back(id);
-                }
-            }
-
-            const renderer::TextureHandle h = g->render.renderer->textures().add(
-                std::move(texture),
-                renderer::AlphaScale::Gs,
-                std::format("effect {:#x}/{:#x}", image.dbp, palette.dbp)
-            );
-            g->render.renderer->textures()
-                .set_replacement(h, std::move(replaced), e.pixels, e.clut);
-
-            // After set_replacement, which sets the pack's blocks and would clear these.
-            if (drawn != nullptr) {
-                g->render.renderer->textures().set_drawn_blocks(h, std::move(drawn));
-            }
-
-            key = kEffectTextureKey + static_cast<std::uint32_t>(g->effect_textures.size() - 1);
-            g->render.renderer->textures().place(key, h);
+            key = make_effect_texture(e, id, palette, image);
         }
 
         // A pack maker's dump groups the textures an effect cycles through (by its quad's slot
@@ -1475,20 +1611,7 @@ void effect_textures() {
         q.cbp = 0;
     }
 
-    // For a capture: the effect quads by where their texture's source was found (effect_quad).
-    if (stats::enabled()) {
-        stats::gauge("effect quads without texture source", g->effect_sources[0]);
-        stats::gauge("effect quads paged this frame", g->effect_sources[1]);
-        stats::gauge("effect quads paged before", g->effect_sources[2]);
-        // Those drawn with a native material (material_quad), whose state no marker gives.
-        const auto native = [](const renderer::EffectQuad& q) {
-            return q.native;
-        };
-        const auto drawn = std::count_if(g->effects.begin(), g->effects.end(), native);
-
-        stats::gauge("effect quads native", static_cast<double>(drawn));
-    }
-
+    report_effect_sources();
     g->effect_texture_ids.clear();
     g->effect_hashed.clear();
     g->effect_sources = {};
@@ -1534,6 +1657,7 @@ int hud_side() {
 
 namespace {
 // How far the view is opened past the game's own (1: not at all), for view_opened.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): view_opened and set_view_opened carry no state pointer (11.4)
 std::atomic<float> g_view_opened{1.0f};  // the game's thread reads it, the frame's writes it
 }  // namespace
 
@@ -1578,89 +1702,124 @@ void sky_sprite(const std::uint8_t* record, std::uint64_t tex0) {
     g->sky_sprites.emplace_back(r, tex0);
 }
 
+namespace {
+
+// What a sky sprite is drawn against: the camera's position and axes, and the tangent of half
+// its vertical field of view.
+struct SkyView {
+    std::array<float, 3> cam;    // The camera's position.
+    std::array<float, 3> fwd;    // The view's forward axis.
+    std::array<float, 3> right;  // The view's right axis.
+    std::array<float, 3> down;   // The view's down axis.
+    float tan_y;                 // The tangent of half the vertical field of view.
+};
+
+// Sets sky sprite quad `q`'s colour `rgba` on every corner, its texture coordinates, and the sky
+// texture and blend record `r` names.
+void set_sky_sprite_look(
+    renderer::EffectQuad& q, const std::array<std::uint8_t, 0x20>& r, std::uint32_t rgba
+) {
+    // One colour on every corner.
+    for (std::uint32_t& col : q.rgba) {
+        col = rgba;
+    }
+
+    const float st[4][2] = {{0, 0}, {1, 0}, {0, 1}, {1, 1}};
+    std::memcpy(q.st, st, sizeof(st));
+    q.tex0 = 1ull << 34;  // TCC, MODULATE; the texture is the sky's own (kSkyTextureKey)
+    // The record's byte 2 names the sky texture, byte 3 the blend (assumed); CLAMP 5 and the
+    // TEX1 word are the particle program's (assumed).
+    q.tbp = kSkyTextureKey + r[2];
+    q.cbp = 0;
+    q.clamp = 5;
+    q.tex1 = 0xFF9000000120ull;
+    q.alpha = r[3];
+}
+
+// The quad of sky sprite record `r` as seen in `view`; none for a sprite with no direction,
+// behind the eye, or of no real size.
+std::optional<renderer::EffectQuad> sky_sprite_quad(
+    const SkyView& view, const std::array<std::uint8_t, 0x20>& r
+) {
+    // How far out the sprites are drawn, in game units, inside the far plane.
+    constexpr float kSkyDistance = 1900.0f;
+    float pos[3];
+    float theta = 0.0f;
+    float size = 0.0f;
+    std::uint32_t rgba = 0;
+
+    // The record: colour at +4, rotation at +8, direction at +0x10, size at +0x1C (ReRAC's
+    // sky_stars.rs).
+    std::memcpy(pos, r.data() + 0x10, 12);
+    std::memcpy(&theta, r.data() + 8, 4);
+    std::memcpy(&size, r.data() + 0x1C, 4);
+    std::memcpy(&rgba, r.data() + 4, 4);
+    const float len = std::sqrt(pos[0] * pos[0] + pos[1] * pos[1] + pos[2] * pos[2]);
+    const float z = pos[0] * view.fwd[0] + pos[1] * view.fwd[1] + pos[2] * view.fwd[2];
+
+    // A sprite with no direction, behind the eye, or of no real size is not drawn.
+    if (!(len > 0.0f) || !(z > 0.0f) || !std::isfinite(size)) {
+        return std::nullopt;
+    }
+
+    const float k = kSkyDistance / len;
+    // The half-diagonal in world units at that distance (ReRAC's sky_stars.rs).
+    const float h = 4.0f * size * view.tan_y * k;
+    const float c = std::cos(theta);
+    const float s = std::sin(theta);
+    renderer::EffectQuad q{};
+    float centre[3];
+    float a[3];
+    float b[3];
+
+    // The centre and the two half-diagonals; 1.0625 stretches the height as the game's pixels
+    // do (assumed).
+    for (int i = 0; i < 3; ++i) {
+        centre[i] = view.cam[i] + pos[i] * k;
+        a[i] = (c * view.right[i] + 1.0625f * s * view.down[i]) * h;
+        b[i] = (-s * view.right[i] + 1.0625f * c * view.down[i]) * h;
+    }
+
+    // The four corners, in the order the effect quads take them.
+    for (int i = 0; i < 3; ++i) {
+        q.corner[0][i] = centre[i] + a[i];
+        q.corner[1][i] = centre[i] + b[i];
+        q.corner[2][i] = centre[i] - b[i];
+        q.corner[3][i] = centre[i] - a[i];
+    }
+
+    set_sky_sprite_look(q, r, rgba);
+
+    return q;
+}
+
+}  // namespace
+
 // The sky sprites as effect quads, as SkySpriteProc draws them with the particle program (ReRAC's
 // sky_stars.rs; ISC License, Copyright (c) 2026 ReRAC contributors): around the eye, facing it,
 // the half-diagonal size * 832 / depth frame-buffer pixels, turned by the rotation, additive, behind
 // everything. Drawn far out along their direction (kSkyDistance, inside the far plane) and scaled to
 // match, so the world's depth hides them where it is in front of the sky.
 void sky_sprite_quads(const host::GameState& state) {
-    // How far out the sprites are drawn, in game units, inside the far plane.
-    constexpr float kSkyDistance = 1900.0f;
-    const std::array<float, 3> cam = state.camera_position;
-    const std::array<float, 3> fwd = state.forward;
-    const std::array<float, 3> right{-state.left[0], -state.left[1], -state.left[2]};
-    const std::array<float, 3> down{-state.up[0], -state.up[1], -state.up[2]};
     // A state with no field of view takes tan 0.476 (about 51 degrees in all) (assumed).
-    const float tan_y = state.tan_half_fov_y > 0.0f ? state.tan_half_fov_y : 0.476f;
+    const SkyView view{
+        state.camera_position,
+        state.forward,
+        {-state.left[0], -state.left[1], -state.left[2]},
+        {-state.up[0], -state.up[1], -state.up[2]},
+        state.tan_half_fov_y > 0.0f ? state.tan_half_fov_y : 0.476f
+    };
     std::vector<renderer::EffectQuad> quads;
 
     quads.reserve(g->sky_sprites.size());
 
-    // Each sprite the game drew this frame becomes one quad.
-    for (const auto& [r, tex0] : g->sky_sprites) {
-        float pos[3];
-        float theta;
-        float size;
-        std::uint32_t rgba;
-
-        // The record: colour at +4, rotation at +8, direction at +0x10, size at +0x1C (ReRAC's
-        // sky_stars.rs).
-        std::memcpy(pos, r.data() + 0x10, 12);
-        std::memcpy(&theta, r.data() + 8, 4);
-        std::memcpy(&size, r.data() + 0x1C, 4);
-        std::memcpy(&rgba, r.data() + 4, 4);
-        const float len = std::sqrt(pos[0] * pos[0] + pos[1] * pos[1] + pos[2] * pos[2]);
-        const float z = pos[0] * fwd[0] + pos[1] * fwd[1] + pos[2] * fwd[2];
-
-        // A sprite with no direction, behind the eye, or of no real size is not drawn.
-        if (!(len > 0.0f) || !(z > 0.0f) || !std::isfinite(size)) {
-            continue;
+    // Each sprite the game drew this frame becomes one quad; the game's TEX0 is not used, as the
+    // texture is the sky's own.
+    for (const auto& sprite : g->sky_sprites) {
+        // A sprite that is not drawn adds no quad.
+        if (const auto q = sky_sprite_quad(view, sprite.first)) {
+            quads.push_back(*q);
         }
-
-        const float k = kSkyDistance / len;
-        // The half-diagonal in world units at that distance (ReRAC's sky_stars.rs).
-        const float h = 4.0f * size * tan_y * k;
-        const float c = std::cos(theta);
-        const float s = std::sin(theta);
-        renderer::EffectQuad q{};
-        float centre[3];
-        float a[3];
-        float b[3];
-
-        // The centre and the two half-diagonals; 1.0625 stretches the height as the game's pixels
-        // do (assumed).
-        for (int i = 0; i < 3; ++i) {
-            centre[i] = cam[i] + pos[i] * k;
-            a[i] = (c * right[i] + 1.0625f * s * down[i]) * h;
-            b[i] = (-s * right[i] + 1.0625f * c * down[i]) * h;
-        }
-
-        // The four corners, in the order the effect quads take them.
-        for (int i = 0; i < 3; ++i) {
-            q.corner[0][i] = centre[i] + a[i];
-            q.corner[1][i] = centre[i] + b[i];
-            q.corner[2][i] = centre[i] - b[i];
-            q.corner[3][i] = centre[i] - a[i];
-        }
-
-        // One colour on every corner.
-        for (std::uint32_t& col : q.rgba) {
-            col = rgba;
-        }
-
-        const float st[4][2] = {{0, 0}, {1, 0}, {0, 1}, {1, 1}};
-        std::memcpy(q.st, st, sizeof(st));
-        // The game's TEX0 is not used: the texture is the sky's own.
-        (void)tex0;
-        q.tex0 = 1ull << 34;  // TCC, MODULATE; the texture is the sky's own (kSkyTextureKey)
-        // The record's byte 2 names the sky texture, byte 3 the blend (assumed); CLAMP 5 and the
-        // TEX1 word are the particle program's (assumed).
-        q.tbp = kSkyTextureKey + r[2];
-        q.cbp = 0;
-        q.clamp = 5;
-        q.tex1 = 0xFF9000000120ull;
-        q.alpha = r[3];
-        quads.push_back(q);
     }
 
     // The sprites go before every other effect, grouped by texture and blend.
@@ -1682,6 +1841,7 @@ void sky_sprite_quads(const host::GameState& state) {
     g->sky_sprites.clear();
 }
 
+// NOLINTNEXTLINE(readability-function-size): six parameters, declared in frontend.h for game_host.cpp
 void particle(
     std::span<const std::uint8_t> ram,
     const std::uint8_t* record,
@@ -1712,55 +1872,25 @@ void particle(
 
 namespace {
 
-// A particle texture's pool key: its PSMT8 pixels, 1 << log2_side a side and its 16 x 16 CSM1 palette (both in game
-// memory) decoded to RGBA once, in the chip's alpha units (0x80 = opaque), and placed at a key of its
-// own, kept while the renderer lives. Earlier the pixels and palette went through the pool as
-// uploads at keys handed out per frame in pool order: a key named one texture this frame and
-// another the next, and the conversions the pool kept mixed them up (the nanotech crates' orbs as
-// white squares). 0 when the addresses are not in memory.
-// Refactor note: effect textures without a source in game memory (effect_quad) still go through
-// the pool at their GS blocks.
-std::uint32_t particle_texture(
-    std::span<const std::uint8_t> ram, std::uint32_t pixels, std::uint32_t clut, int log2_side
+// Decodes particle texels `indices` (`side` a side, PSMT8) with the 256-colour CLUT `colours` into
+// the renderer's pool, with a texture pack's or a PCSX2 pack's picture of it; `pixels` and `clut`
+// are their game addresses, for its name. Returns its handle.
+renderer::TextureHandle make_particle_texture(
+    std::span<const std::uint8_t> indices,
+    std::span<const std::uint8_t> colours,
+    std::size_t side,
+    std::uint32_t pixels,
+    std::uint32_t clut
 ) {
-    constexpr std::uint32_t kParticleTextureKey = 0x30000;  // past the sky's (kSkyTextureKey)
-    const std::size_t kSide = std::size_t{1} << log2_side;
-
-    // No renderer, or texels or a 256-colour CLUT (1024 bytes) that are not in memory.
-    if (!g->render.renderer || pixels == 0 || clut == 0 || pixels + kSide * kSide > ram.size()
-        || clut + 1024 > ram.size()) {
-        return 0;
-    }
-
-    // The pool belongs to the renderer it was made for.
-    if (g->particle_textures_for
-        != g->render.renderer.get()) {  // a new renderer (a level loaded): a new pool
-        g->particle_textures.clear();
-        g->particle_textures_for = g->render.renderer.get();
-    }
-
-    const std::span<const std::uint8_t> indices = ram.subspan(pixels, kSide * kSide);
-    const std::span<const std::uint8_t> colours = ram.subspan(clut, 1024);
-
-    // The content's id: the texel hash, and the CLUT's mixed by the golden ratio constant.
-    const std::uint64_t id =
-        renderer::hash_bytes(indices.data(), indices.size())
-        ^ (renderer::hash_bytes(colours.data(), colours.size()) * 0x9E3779B97F4A7C15ull);
-
-    // Content made into a texture before keeps its key.
-    if (const auto found = g->particle_textures.find(id); found != g->particle_textures.end()) {
-        return found->second;
-    }
-
     // TEXA as in effect_textures; a PSMCT32 CLUT 16 wide, of 256 colours.
     const renderer::gs::Texa texa{0, false, 0x80};
     const std::vector<std::uint32_t> palette = renderer::clut_csm1(colours, 0x00, 16, 256, texa);
 
     renderer::Rgba8Image image =
-        renderer::convert_t8(indices, kSide, kSide, palette, renderer::AlphaScale::Gs);
+        renderer::convert_t8(indices, side, side, palette, renderer::AlphaScale::Gs);
     // An interface texture run notes how it was made (renderer/textures/interface_run.h).
     renderer::interface_run::note_indexed8(
-        image, indices, colours, static_cast<int>(kSide), static_cast<int>(kSide), texa
+        image, indices, colours, static_cast<int>(side), static_cast<int>(side), texa
     );
     // A texture pack's picture of it (docs/port/TEXTURE_PACKS.md), animated or not.
     renderer::texture_pack::Replacement replaced;
@@ -1782,6 +1912,51 @@ std::uint32_t particle_texture(
     if (drawn != nullptr) {
         g->render.renderer->textures().set_drawn_blocks(h, std::move(drawn));
     }
+
+    return h;
+}
+
+// A particle texture's pool key: its PSMT8 pixels, 1 << log2_side a side and its 16 x 16 CSM1 palette (both in game
+// memory) decoded to RGBA once, in the chip's alpha units (0x80 = opaque), and placed at a key of its
+// own, kept while the renderer lives. Earlier the pixels and palette went through the pool as
+// uploads at keys handed out per frame in pool order: a key named one texture this frame and
+// another the next, and the conversions the pool kept mixed them up (the nanotech crates' orbs as
+// white squares). 0 when the addresses are not in memory.
+// Refactor note: effect textures without a source in game memory (effect_quad) still go through
+// the pool at their GS blocks.
+std::uint32_t particle_texture(
+    std::span<const std::uint8_t> ram, std::uint32_t pixels, std::uint32_t clut, int log2_side
+) {
+    constexpr std::uint32_t kParticleTextureKey = 0x30000;  // past the sky's (kSkyTextureKey)
+    const std::size_t side = std::size_t{1} << log2_side;
+
+    // No renderer, or texels or a 256-colour CLUT (1024 bytes) that are not in memory.
+    if (!g->render.renderer || pixels == 0 || clut == 0 || pixels + side * side > ram.size()
+        || clut + 1024 > ram.size()) {
+        return 0;
+    }
+
+    // The pool belongs to the renderer it was made for.
+    if (g->particle_textures_for
+        != g->render.renderer.get()) {  // a new renderer (a level loaded): a new pool
+        g->particle_textures.clear();
+        g->particle_textures_for = g->render.renderer.get();
+    }
+
+    const std::span<const std::uint8_t> indices = ram.subspan(pixels, side * side);
+    const std::span<const std::uint8_t> colours = ram.subspan(clut, 1024);
+
+    // The content's id: the texel hash, and the CLUT's mixed by the golden ratio constant.
+    const std::uint64_t id =
+        renderer::hash_bytes(indices.data(), indices.size())
+        ^ (renderer::hash_bytes(colours.data(), colours.size()) * 0x9E3779B97F4A7C15ull);
+
+    // Content made into a texture before keeps its key.
+    if (const auto found = g->particle_textures.find(id); found != g->particle_textures.end()) {
+        return found->second;
+    }
+
+    const renderer::TextureHandle h = make_particle_texture(indices, colours, side, pixels, clut);
 
     const std::uint32_t key =
         kParticleTextureKey + static_cast<std::uint32_t>(g->particle_textures.size());
@@ -1809,7 +1984,7 @@ std::string particle_update(std::span<const std::uint8_t> ram, unsigned type) {
         return "?";
     }
 
-    std::uint32_t fn;
+    std::uint32_t fn = 0;
 
     std::memcpy(&fn, ram.data() + at, 4);
     const char* name = openrac_guest_function_name(fn);
@@ -1824,16 +1999,20 @@ std::string particle_update(std::span<const std::uint8_t> ram, unsigned type) {
 struct ParticleDepth {
     std::array<float, 3> centre;  // The point the depth is measured at.
     float z;                      // The depth along the view, in game units.
-    int z12, near12, far12;       // The depth, near and far in 1/4096 units.
+    int z12;                      // The depth in 1/4096 units.
+    int near12;                   // The near in 1/4096 units.
+    int far12;                    // The far in 1/4096 units.
 
     // Whether the record lies outside its near to far range.
-    bool beyond() const { return z12 <= near12 || z12 >= far12; }
+    [[nodiscard]] bool beyond() const { return z12 <= near12 || z12 >= far12; }
 };
 
 // Returns particle record `r`'s depth as seen from `state`'s camera.
 ParticleDepth particle_depth(const std::uint8_t* r, const host::GameState& state) {
     // The record's two points at +0x10 and +0x20 (assumed).
-    float p1[3], p2[3];
+    float p1[3];
+    float p2[3];
+
     std::memcpy(p1, r + 0x10, sizeof(p1));
     std::memcpy(p2, r + 0x20, sizeof(p2));
     std::array<float, 3> centre = {p1[0], p1[1], p1[2]};
@@ -1862,95 +2041,98 @@ ParticleDepth particle_depth(const std::uint8_t* r, const host::GameState& state
     };
 }
 
-// Developer tools, for a diagnostics recording: the frame's particles by type, each type with the
-// update its record's type byte picks (GameProfile::particle_updates) and how many of them are not
-// drawn, and the records within 6 units of Ratchet, whole, in hex.
-void note_particles(std::span<const std::uint8_t> ram, const host::GameState& state) {
-    const host::LiveMoby* hero = nullptr;
+// The frame's particles counted by the record's type byte, one count per value: all of them,
+// and those particle_quads leaves out.
+struct ParticleCounts {
+    std::array<int, 256> all{};  // Every particle of the type.
+    // Per type, those particle_quads leaves out: lines (kind 2) that are not drawn here, those
+    // without a texture, and those outside the record's near and far depth.
+    std::array<int, 256> lines{};
+    std::array<int, 256> untextured{};
+    std::array<int, 256> beyond{};
+};
 
+// Counts particle `p` for its type in `counts`, and why particle_quads would leave it out, as
+// seen from `state`'s camera.
+void count_particle(
+    ParticleCounts& counts, const State::Particle& p, const host::GameState& state
+) {
+    const std::uint8_t* r = p.record.data();
+
+    ++counts.all[r[0]];
+
+    // Byte 0 is the type, the low two bits of byte 1 the kind; kind 2 is a line.
+    if ((r[1] & 3) == 2) {
+        ++counts.lines[r[0]];
+    } else if (p.pixels == 0 || p.clut == 0) {
+        // A record with no texels or no CLUT has no texture to draw.
+        ++counts.untextured[r[0]];
+    } else if (particle_depth(r, state).beyond()) {
+        // Outside its own near and far it is culled.
+        ++counts.beyond[r[0]];
+    }
+}
+
+// Returns the first moby of class 0 in `state`, Ratchet (assumed), or null.
+const host::LiveMoby* first_hero(const host::GameState& state) {
     // The first moby of class 0 is Ratchet (assumed).
     for (const host::LiveMoby& m : state.mobys) {
         // Class 0 is the hero's.
         if (m.class_id == 0) {
-            hero = &m;
-            break;
+            return &m;
         }
     }
 
-    // Names the update of particle type `type`.
-    const auto callback = [&](unsigned type) {
-        return particle_update(ram, type);
-    };
+    return nullptr;
+}
+
+// Whether particle record `r`'s position lies within 6 units of `hero`.
+bool near_hero(const std::uint8_t* r, const host::LiveMoby& hero) {
     // How near Ratchet a record must be to be listed whole, in game units.
     constexpr float kNear = 6.0f;
-    // One count per value of the record's type byte.
-    std::array<int, 256> counts{};
-    // Per type, those particle_quads leaves out: lines (kind 2) that are not drawn here, those
-    // without a texture, and those outside the record's near and far depth.
-    std::array<int, 256> lines{}, untextured{}, beyond{};
-    std::string near;
-    int listed = 0;
+    float pos[3];
 
-    // Each particle counts for its type; the ones near Ratchet are listed.
-    for (const State::Particle& p : g->particles) {
-        const std::uint8_t* r = p.record.data();
+    // The record's position at +0x10, against the translation of Ratchet's matrix.
+    std::memcpy(pos, r + 0x10, sizeof(pos));
+    const float dx = pos[0] - hero.matrix[12];
+    const float dy = pos[1] - hero.matrix[13];
+    const float dz = pos[2] - hero.matrix[14];
 
-        ++counts[r[0]];
+    return dx * dx + dy * dy + dz * dz < kNear * kNear;
+}
 
-        // Byte 0 is the type, the low two bits of byte 1 the kind; kind 2 is a line.
-        if ((r[1] & 3) == 2) {
-            ++lines[r[0]];
-        } else if (p.pixels == 0 || p.clut == 0) {
-            // A record with no texels or no CLUT has no texture to draw.
-            ++untextured[r[0]];
-        } else if (particle_depth(r, state).beyond()) {
-            // Outside its own near and far it is culled.
-            ++beyond[r[0]];
-        }
+// Returns particle `p` as a JSON object, its record whole in hex, after a comma unless it is the
+// first one `listed`.
+std::string record_entry(const State::Particle& p, int listed) {
+    const std::uint8_t* r = p.record.data();
+    std::string hex;
 
-        // No Ratchet to be near, or 40 records listed already.
-        if (hero == nullptr || listed >= 40) {
-            continue;
-        }
-
-        float pos[3];
-
-        // The record's position at +0x10, against the translation of Ratchet's matrix.
-        std::memcpy(pos, r + 0x10, sizeof(pos));
-        const float dx = pos[0] - hero->matrix[12], dy = pos[1] - hero->matrix[13],
-                    dz = pos[2] - hero->matrix[14];
-
-        // Only records within kNear are listed.
-        if (!(dx * dx + dy * dy + dz * dz < kNear * kNear)) {
-            continue;
-        }
-
-        std::string hex;
-
-        // The whole record, two hex digits a byte.
-        for (std::size_t i = 0; i < p.record.size(); ++i) {
-            hex += std::format("{:02x}", r[i]);
-        }
-
-        // A comma before every entry but the first.
-        near += std::format(
-            "{}{{\"type\":{},\"pixels\":\"{:x}\",\"clut\":\"{:x}\",\"record\":\"{}\"}}",
-            listed ? "," : "",
-            r[0],
-            p.pixels,
-            p.clut,
-            hex
-        );
-        ++listed;
+    // The whole record, two hex digits a byte.
+    for (std::size_t i = 0; i < p.record.size(); ++i) {
+        hex += std::format("{:02x}", r[i]);
     }
 
-    std::string out = "{\"types\":[";
+    // A comma before every entry but the first.
+    return std::format(
+        "{}{{\"type\":{},\"pixels\":\"{:x}\",\"clut\":\"{:x}\",\"record\":\"{}\"}}",
+        listed ? "," : "",
+        r[0],
+        p.pixels,
+        p.clut,
+        hex
+    );
+}
+
+// Returns `counts` as JSON objects, one per type that has particles, each with the update its
+// type byte picks in `ram`.
+std::string type_entries(std::span<const std::uint8_t> ram, const ParticleCounts& counts) {
+    std::string out;
     bool first = true;
 
     // One entry per type that has particles this frame.
-    for (unsigned t = 0; t < counts.size(); ++t) {
+    for (unsigned t = 0; t < counts.all.size(); ++t) {
         // A type with no particles is left out.
-        if (counts[t] == 0) {
+        if (counts.all[t] == 0) {
             continue;
         }
 
@@ -1960,18 +2142,541 @@ void note_particles(std::span<const std::uint8_t> ram, const host::GameState& st
             "\"update\":\"{}\"}}",
             first ? "" : ",",
             t,
-            counts[t],
-            lines[t],
-            untextured[t],
-            beyond[t],
-            callback(t)
+            counts.all[t],
+            counts.lines[t],
+            counts.untextured[t],
+            counts.beyond[t],
+            particle_update(ram, t)
         );
         first = false;
     }
 
+    return out;
+}
+
+// Developer tools, for a diagnostics recording: the frame's particles by type, each type with the
+// update its record's type byte picks (GameProfile::particle_updates) and how many of them are not
+// drawn, and the records within 6 units of Ratchet, whole, in hex.
+void note_particles(std::span<const std::uint8_t> ram, const host::GameState& state) {
+    const host::LiveMoby* hero = first_hero(state);
+    ParticleCounts counts;
+    std::string near;
+    int listed = 0;
+
+    // Each particle counts for its type; the ones near Ratchet are listed.
+    for (const State::Particle& p : g->particles) {
+        count_particle(counts, p, state);
+
+        // No Ratchet to be near, or 40 records listed already.
+        if (hero == nullptr || listed >= 40) {
+            continue;
+        }
+
+        // Only records within 6 units are listed.
+        if (!near_hero(p.record.data(), *hero)) {
+            continue;
+        }
+
+        near += record_entry(p, listed);
+        ++listed;
+    }
+
+    std::string out = "{\"types\":[" + type_entries(ram, counts);
+
     out += "],\"near\":[" + near + "]}";
     effects_dump::particles(std::move(out));
 }
+
+// Reads the float at `b`, a particle record's field.
+float record_f32(const std::uint8_t* b) {
+    float v = 0.0f;
+
+    std::memcpy(&v, b, 4);
+    return v;
+}
+
+// Reads the 32-bit word at `b`, a particle record's field.
+std::uint32_t record_u32(const std::uint8_t* b) {
+    std::uint32_t v = 0;
+
+    std::memcpy(&v, b, 4);
+    return v;
+}
+
+// Colour `c` with its alpha (the top byte) scaled by `fade` (0x1000 is full).
+std::uint32_t faded_colour(std::uint32_t c, int fade) {
+    return (c & 0x00FFFFFFu) | (((c >> 24) * static_cast<std::uint32_t>(fade) >> 12) << 24);
+}
+
+// The texture coordinates of a particle quad's four corners.
+void set_particle_st(renderer::EffectQuad& q) {
+    const float st[4][2] = {{0, 0}, {1, 0}, {0, 1}, {1, 1}};
+    std::memcpy(q.st, st, sizeof(st));
+}
+
+// A particle quad to draw and the depth it is sorted by.
+struct ParticleItem {
+    float depth;                // Its depth along the view.
+    renderer::EffectQuad quad;  // The quad.
+};
+
+// Notes particle records as drawn or left out, for OPENRAC_DRAW_COVERAGE, naming each type's
+// update once a frame. Does nothing unless coverage is recorded.
+class ParticleCoverage {
+public:
+    // Reads whether coverage is recorded; `ram` is the game's memory the updates are named from.
+    explicit ParticleCoverage(std::span<const std::uint8_t> ram)
+        : m_ram(ram),
+          m_covering(draw_coverage::armed()),
+          // One per value of the type byte, kept only when coverage is recorded.
+          m_updates(m_covering ? 256 : 0) {}
+
+    // Notes record `r` as drawn (empty `reason`) or why not.
+    void note(const std::uint8_t* r, std::string_view reason) {
+        // Only a coverage run notes anything.
+        if (m_covering) {
+            // A type's update is named once a frame.
+            if (m_updates[r[0]].empty()) {
+                m_updates[r[0]] = particle_update(m_ram, r[0]);
+            }
+
+            draw_coverage::particle(r[0], reason, m_updates[r[0]]);
+        }
+    }
+
+private:
+    std::span<const std::uint8_t> m_ram;  // The game's memory; the caller's, for the frame.
+    bool m_covering = false;              // True when coverage is recorded.
+    std::vector<std::string> m_updates;   // particle_update's, by type.
+};
+
+// The energy looks particles take (interface 1.25 and 1.29): the mobys a mod draws as energy, and
+// the particles a weapon's shots made, detached ones too, in its look.
+class ParticleLooks {
+public:
+    // Reads both lists from the mods.
+    ParticleLooks() : m_energy_mobys(mods::energy_materials()), m_looks(mods::particle_looks()) {}
+
+    // The energy look particle `p` takes: its shot's weapon's first, else its owner moby's.
+    std::optional<energy::Look> of(const State::Particle& p) const {
+        // A particle whose record address is known may have its weapon's look.
+        if (!m_looks.empty() && p.address != 0) {
+            const auto found = m_looks.find(p.address);
+
+            // The look counts only when its material is energy.
+            if (found != m_looks.end()) {
+                // A material that is not energy gives no look; the owners are asked next.
+                if (const auto energy =
+                        energy::look_of(found->second.material, found->second.rgb)) {
+                    return energy;
+                }
+            }
+        }
+
+        // No moby is drawn as energy.
+        if (m_energy_mobys.empty()) {
+            return std::nullopt;
+        }
+
+        const auto owners = g->render.profile->particle_owners(p.record);
+
+        // The moby it is attached to, then the two owners its record names.
+        for (const std::uint32_t owner : {p.attachment, owners[0], owners[1]}) {
+            // Owner 0 is none.
+            const auto found = owner != 0 ? m_energy_mobys.find(owner) : m_energy_mobys.end();
+
+            // The first owner drawn as energy gives its look.
+            if (found != m_energy_mobys.end()) {
+                return energy::look_of(found->second.material, found->second.rgb);
+            }
+        }
+
+        return std::nullopt;
+    }
+
+private:
+    // The mobys a mod draws as energy, by address.
+    std::unordered_map<std::uint32_t, mods::MobyMaterial> m_energy_mobys;
+    // The weapons' looks, by particle record address.
+    std::unordered_map<std::uint32_t, mods::MobyMaterial> m_looks;
+};
+
+// Sets line quad `q`'s colours from line record `r`: colour 1 at end 1, colour 2's RGB with colour
+// 1's alpha at end 2, faded by the record's depth from `state`'s camera.
+void set_line_colours(
+    renderer::EffectQuad& q, const std::uint8_t* r, const host::GameState& state
+) {
+    // The fade of the record (pass 2), at the first end; never negative (a line at or
+    // inside its near is not drawn).
+    const ParticleDepth depth = particle_depth(r, state);
+
+    // 0x1000 is full; the far side fades over 16 times the near side's length.
+    const int fade =
+        std::max(0, std::min({(depth.far12 - depth.z12) >> 4, depth.z12 - depth.near12, 0x1000}));
+    const std::uint32_t c1 = faded_colour(record_u32(r + 4), fade);
+    const std::uint32_t c2 = (c1 & 0xFF000000u) | (record_u32(r + 0xC) & 0x00FFFFFFu);
+
+    q.rgba[0] = q.rgba[1] = c1;
+    q.rgba[2] = q.rgba[3] = c2;
+}
+
+// The unit normal of the line from `a` to `b` and the view ray from `cam` to its middle; none for
+// a line seen end on or of no length.
+std::optional<std::array<float, 3>> line_normal(
+    const std::array<float, 3>& a, const std::array<float, 3>& b, const std::array<float, 3>& cam
+) {
+    const std::array<float, 3> e{b[0] - a[0], b[1] - a[1], b[2] - a[2]};
+
+    const std::array<float, 3> m{
+        0.5f * (a[0] + b[0]) - cam[0], 0.5f * (a[1] + b[1]) - cam[1], 0.5f * (a[2] + b[2]) - cam[2]
+    };
+    std::array<float, 3> n{
+        e[1] * m[2] - e[2] * m[1], e[2] * m[0] - e[0] * m[2], e[0] * m[1] - e[1] * m[0]
+    };
+    const float len = std::sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
+
+    // A line seen end on, or of no length, has no width to draw.
+    if (len <= 0.0f) {
+        return std::nullopt;
+    }
+
+    // The normal to unit length.
+    for (float& v : n) {
+        v /= len;
+    }
+
+    return n;
+}
+
+// The quad of line particle `p` (kind 2), seen from `state`'s camera, noted in `coverage`; none
+// when it is culled or has no width to draw.
+std::optional<ParticleItem> line_particle(
+    const State::Particle& p, const host::GameState& state, ParticleCoverage& coverage
+) {
+    const std::uint8_t* r = p.record.data();
+    const std::array<float, 3> cam = state.camera_position;
+    // An untextured line (docs/engine/systems/PARTICLES.md section 5): colour 1 at end 1
+    // (+0x04, alpha included), colour 2 at end 2 (RGB at +0x0C; the spawner writes no alpha
+    // there, so end 2 takes colour 1's alpha), ends at +0x10 and +0x20, one pixel wide.
+    const std::array<float, 3> a{record_f32(r + 0x10), record_f32(r + 0x14), record_f32(r + 0x18)};
+    const std::array<float, 3> b{record_f32(r + 0x20), record_f32(r + 0x24), record_f32(r + 0x28)};
+    const std::array<float, 3>& fwd = state.forward;
+
+    // The depth of point `v` along the view.
+    const auto forward = [&](const std::array<float, 3>& v) {
+        return (v[0] - cam[0]) * fwd[0] + (v[1] - cam[1]) * fwd[1] + (v[2] - cam[2]) * fwd[2];
+    };
+    const float za = forward(a);
+    const float zb = forward(b);
+
+    // Culled by its two ends against the global far (500 units), not by the near and far
+    // nibbles of byte 0x09, which lines do not use.
+    if (za > 500.0f && zb > 500.0f) {
+        coverage.note(r, "beyond");
+        return std::nullopt;
+    }
+
+    coverage.note(r, "");
+    // One screen pixel is z / 406.35 world units at depth z (the scale of the sprites
+    // above: half-diagonal = 406.35 * size / 210000 / (z + 0.5) pixels); the half width is
+    // half a pixel at each end.
+    const float w1 = 0.5f * std::max(za, 0.0f) / 406.35f;
+    const float w2 = 0.5f * std::max(zb, 0.0f) / 406.35f;
+    // The line's width runs across the view: the normal of the line and the view ray.
+    const std::optional<std::array<float, 3>> normal = line_normal(a, b, cam);
+
+    // A line seen end on, or of no length, has no width to draw.
+    if (!normal) {
+        return std::nullopt;
+    }
+
+    const std::array<float, 3>& n = *normal;
+    renderer::EffectQuad q{};
+
+    // The four corners: each end, half a pixel to either side.
+    for (int i = 0; i < 3; ++i) {
+        q.corner[0][i] = a[i] + n[i] * w1;
+        q.corner[1][i] = a[i] - n[i] * w1;
+        q.corner[2][i] = b[i] + n[i] * w2;
+        q.corner[3][i] = b[i] - n[i] * w2;
+    }
+
+    set_line_colours(q, r, state);
+    set_particle_st(q);
+    // CLAMP and TEX1 as the sprites have them; byte 3 is the blend (assumed).
+    q.clamp = 5;
+    q.tex1 = 0xFF9000000120ull;
+    q.alpha = r[3];
+    q.id = p.id;
+    q.rigid = false;
+    q.untextured = true;
+
+    return ParticleItem{za, q};
+}
+
+// Sets `q`'s corners as sprite record `r` (kind 0) faces `state`'s camera at depth `z`, its
+// half-diagonals turned by its rotation.
+void sprite_corners(
+    renderer::EffectQuad& q, const std::uint8_t* r, float z, const host::GameState& state
+) {
+    const std::array<float, 3> right{-state.left[0], -state.left[1], -state.left[2]};
+    const std::array<float, 3> down{-state.up[0], -state.up[1], -state.up[2]};
+    // Byte 8 is the rotation, 256 steps to a turn of 2 pi.
+    const float theta = static_cast<float>(r[8]) * 6.2831853f / 256.0f;
+    const float c = std::cos(theta);
+    const float s = std::sin(theta);
+    const std::array<float, 3> p1{record_f32(r + 0x10), record_f32(r + 0x14), record_f32(r + 0x18)};
+    const float h = record_f32(r + 0xC) / 210000.0f * (z / (z + 0.5f));
+    float a[3];
+    float b[3];
+
+    // The two half-diagonals across the view, turned by the rotation.
+    for (int i = 0; i < 3; ++i) {
+        a[i] = (c * right[i] + 1.0625f * s * down[i]) * h;
+        b[i] = (-s * right[i] + 1.0625f * c * down[i]) * h;
+    }
+
+    // The four corners round the position.
+    for (int i = 0; i < 3; ++i) {
+        q.corner[0][i] = p1[i] + a[i];
+        q.corner[1][i] = p1[i] + b[i];
+        q.corner[2][i] = p1[i] - b[i];
+        q.corner[3][i] = p1[i] - a[i];
+    }
+}
+
+// Sets `q`'s corners as flat record `r` (kind 1) lies in the world's XY plane, at half the
+// sprite's scale, turned by its rotation.
+void flat_corners(renderer::EffectQuad& q, const std::uint8_t* r) {
+    // Byte 8 is the rotation, 256 steps to a turn of 2 pi.
+    const float theta = static_cast<float>(r[8]) * 6.2831853f / 256.0f;
+    const float c = std::cos(theta);
+    const float s = std::sin(theta);
+    const std::array<float, 3> p1{record_f32(r + 0x10), record_f32(r + 0x14), record_f32(r + 0x18)};
+    const float h = record_f32(r + 0xC) / 420000.0f;
+
+    const float d[4][2] = {{c, s}, {-s, c}, {s, -c}, {-c, -s}};
+
+    // Each corner, turned round the position at the position's height.
+    for (int k = 0; k < 4; ++k) {
+        q.corner[k][0] = p1[0] + d[k][0] * h;
+        q.corner[k][1] = p1[1] + d[k][1] * h;
+        q.corner[k][2] = p1[2];
+    }
+}
+
+// Sets `q`'s corners and far colour as ribbon record `r` (kind 3) joins its two ends across the
+// view from `state`'s camera, its colour faded by `fade`. False when it has no width to draw.
+bool ribbon_corners(
+    renderer::EffectQuad& q,
+    const std::uint8_t* r,
+    const ParticleDepth& depth,
+    const host::GameState& state,
+    int fade
+) {
+    const std::array<float, 3> cam = state.camera_position;
+    const std::array<float, 3> p1{record_f32(r + 0x10), record_f32(r + 0x14), record_f32(r + 0x18)};
+    const std::array<float, 3> p2{record_f32(r + 0x20), record_f32(r + 0x24), record_f32(r + 0x28)};
+    // Kind 3 is a ribbon: half its width at +0x1C, the far end's width scale at +0x2C.
+    const float w1 = record_f32(r + 0x1C);
+    const float k2 = record_f32(r + 0x2C);
+    const float e[3] = {p2[0] - p1[0], p2[1] - p1[1], p2[2] - p1[2]};
+
+    const float m[3] =
+        {depth.centre[0] - cam[0], depth.centre[1] - cam[1], depth.centre[2] - cam[2]};
+    float n[3] = {e[1] * m[2] - e[2] * m[1], e[2] * m[0] - e[0] * m[2], e[0] * m[1] - e[1] * m[0]};
+    const float len = std::sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
+
+    // A ribbon seen end on, or of no length, has no width to draw.
+    if (len <= 0.0f) {
+        return false;
+    }
+
+    // The normal to unit length.
+    for (float& v : n) {
+        v /= len;
+    }
+
+    // The four corners: each end, its own width to either side.
+    for (int i = 0; i < 3; ++i) {
+        q.corner[0][i] = p1[i] + n[i] * w1;
+        q.corner[1][i] = p1[i] - n[i] * w1;
+        q.corner[2][i] = p2[i] + n[i] * w1 * k2;
+        q.corner[3][i] = p2[i] - n[i] * w1 * k2;
+    }
+
+    // The far end takes the colour at +0xC (assumed).
+    const std::uint32_t c2 = faded_colour(record_u32(r + 0xC), fade);
+
+    q.rgba[2] = c2;
+    q.rgba[3] = c2;
+
+    return true;
+}
+
+// Sets `q`'s colours, texture coordinates and corners for record `r` of kind 0, 1 or 3 at
+// `depth` from `state`'s camera. False when it has no shape to draw.
+bool shape_particle(
+    renderer::EffectQuad& q,
+    const std::uint8_t* r,
+    const ParticleDepth& depth,
+    const host::GameState& state
+) {
+    const int kind = r[1] & 3;
+    // 0x1000 is full; the far side fades over 16 times the near side's length.
+    const int fade = std::min({(depth.far12 - depth.z12) >> 4, depth.z12 - depth.near12, 0x1000});
+    const std::uint32_t c1 = faded_colour(record_u32(r + 4), fade);
+
+    // The record's colour at +4 (assumed), on every corner.
+    for (std::uint32_t& c : q.rgba) {
+        c = c1;
+    }
+
+    set_particle_st(q);
+
+    // Kind 0 is a sprite that faces the camera, its size the float at +0xC.
+    if (kind == 0) {
+        sprite_corners(q, r, depth.z, state);
+        return true;
+    }
+
+    // Kind 1 is a flat quad in the world's XY plane, half the sprite's scale.
+    if (kind == 1) {
+        flat_corners(q, r);
+        return true;
+    }
+
+    return ribbon_corners(q, r, depth, state, fade);
+}
+
+// The frame's particles as effect quads, built one particle at a time (particle_quads): the
+// textures they resolve, the looks they take, and the items in the order they came.
+class ParticleQuads {
+public:
+    // Starts the frame's build over `ram` seen from `state`; `reuse_textures` resolves each
+    // texture once through a cache.
+    ParticleQuads(
+        std::span<const std::uint8_t> ram, const host::GameState& state, bool reuse_textures
+    )
+        : m_ram(ram),
+          m_state(state),
+          m_reuse_textures(reuse_textures),
+          m_coverage(ram) {}
+
+    // Adds particle `p` as a quad, or notes why it is left out.
+    void add(const State::Particle& p) {
+        const std::uint8_t* r = p.record.data();
+        // The kind is the low two bits of byte 1: 2 is a line, 3 a ribbon.
+        const int kind = r[1] & 3;
+
+        // Every kind but a line needs a texture.
+        if (kind != 2 && (p.pixels == 0 || p.clut == 0)) {
+            m_coverage.note(r, "untextured");
+            return;
+        }
+
+        // A line is drawn as a thin quad of its own; the other kinds go on below.
+        if (kind == 2) {
+            // A line with no width adds nothing.
+            if (auto item = line_particle(p, m_state, m_coverage)) {
+                m_items.push_back(*item);
+            }
+
+            return;
+        }
+
+        const ParticleDepth depth = particle_depth(r, m_state);
+
+        // Outside its own near and far it is not drawn.
+        if (depth.beyond()) {
+            m_coverage.note(r, "beyond");
+            return;
+        }
+
+        m_coverage.note(r, "");
+        renderer::EffectQuad q{};
+
+        // A ribbon with no width adds nothing.
+        if (!shape_particle(q, r, depth, m_state)) {
+            return;
+        }
+
+        // Key 0: the texture is not in memory, so the particle is not drawn.
+        if (!texture(q, p)) {
+            return;
+        }
+
+        // CLAMP and TEX1 as the sprites have them; byte 3 is the blend (assumed).
+        q.clamp = 5;
+        q.tex1 = 0xFF9000000120ull;
+        q.alpha = r[3];
+        q.id = p.id;
+        q.attachment = p.attachment;
+        q.rigid = kind != 3;
+
+        // Made by a moby a mod draws as energy: in its colour, a sprite or flat quad larger.
+        if (const auto look = m_looks.of(p)) {
+            energy::apply(q, *look, kind != 3);
+        }
+
+        m_items.push_back({depth.z, q});
+    }
+
+    // Reports the texture counts and adds the quads to the frame's effects, back to front.
+    void finish() {
+        stats::gauge("particle texture resolves", double(m_texture_resolves));
+        stats::gauge("particle texture reuse", m_reuse_textures ? 1 : 0);
+        // Back to front, as the game draws them.
+        std::stable_sort(
+            m_items.begin(), m_items.end(), [](const ParticleItem& a, const ParticleItem& b) {
+                return a.depth > b.depth;
+            }
+        );
+
+        // The sorted quads join the frame's effects.
+        for (const ParticleItem& it : m_items) {
+            g->effects.push_back(it.quad);
+        }
+    }
+
+private:
+    // Sets `q`'s texture to particle `p`'s. False when the texture is not in memory (key 0).
+    bool texture(renderer::EffectQuad& q, const State::Particle& p) {
+        // Makes or finds the texture of texels `pixels` and CLUT `palette`, counting each call.
+        const auto resolve_texture = [&](std::uint32_t pixels, std::uint32_t palette) {
+            ++m_texture_resolves;
+            return particle_texture(m_ram, pixels, palette, m_texture_side);
+        };
+
+        // Its texture: 32 x 32 PSMT8 with a 256-colour CSM1 palette, decoded here and kept in the pool
+        // at a key of its own (particle_texture).
+        m_texture_side = p.log2_side;
+        q.tbp = m_reuse_textures ? m_texture_cache.resolve(p.pixels, p.clut, resolve_texture)
+                                 : resolve_texture(p.pixels, p.clut);
+        q.cbp = 0;
+
+        // Key 0: the texture is not in memory.
+        if (q.tbp == 0) {
+            return false;
+        }
+
+        q.tex0 = 1ull << 34;  // TCC, MODULATE; the texture is the one placed at q.tbp
+
+        return true;
+    }
+
+    std::span<const std::uint8_t> m_ram;  // The game's memory; the caller's, for the frame.
+    const host::GameState& m_state;       // The tick's state; the caller's, for the frame.
+    bool m_reuse_textures = false;        // True when textures resolve through m_texture_cache.
+    // RAM cannot change during extraction. Resolve each visible address pair once,
+    // retaining the content cache in particle_texture across passes/animation.
+    game::ParticleTextureCache m_texture_cache;
+    std::uint64_t m_texture_resolves = 0;  // Textures resolved this frame.
+    int m_texture_side = 0;                // log2, of the particle being resolved
+    ParticleLooks m_looks;                 // The energy looks particles take.
+    ParticleCoverage m_coverage;           // The coverage notes.
+    std::vector<ParticleItem> m_items;     // The quads to draw, in the order they came.
+};
 
 }  // namespace
 
@@ -1983,360 +2688,26 @@ void note_particles(std::span<const std::uint8_t> ram, const host::GameState& st
 // ribbon joins its two ends across the view; a line (kind 2) is an untextured one-pixel strip
 // between its two ends, drawn with the colours of its records.
 void particle_quads(std::span<const std::uint8_t> ram, const host::GameState& state) {
-    // Reads the float at `b`.
-    const auto f32 = [](const std::uint8_t* b) {
-        float v;
-        std::memcpy(&v, b, 4);
-        return v;
-    };
-    // Reads the 32-bit word at `b`.
-    const auto u32 = [](const std::uint8_t* b) {
-        std::uint32_t v;
-        std::memcpy(&v, b, 4);
-        return v;
-    };
-    const std::array<float, 3> cam = state.camera_position;
-    const std::array<float, 3> right{-state.left[0], -state.left[1], -state.left[2]};
-    const std::array<float, 3> down{-state.up[0], -state.up[1], -state.up[2]};
-
-    // A quad to draw and the depth it is sorted by.
-    struct Item {
-        float depth;                // Its depth along the view.
-        renderer::EffectQuad quad;  // The quad.
-    };
-
-    std::vector<Item> items;
-    // RAM cannot change during extraction. Resolve each visible address pair once,
-    // retaining the content cache in particle_texture across passes/animation.
-    game::ParticleTextureCache texture_cache;
-
     // A stats switch, read once: hash every particle's texture, the reference for the reuse.
     static const bool& texture_reference = stats::probe(
         "OPENRAC_VK_PARTICLE_TEXTURE_REUSE_OFF",
         "Reference: hash the texture of every visible particle"
     );
     const bool reuse_textures = gl::is_vulkan() && !texture_reference;
-    std::uint64_t texture_resolves = 0;
-    int texture_side = 0;  // log2, of the particle being resolved
-
-    // Makes or finds the texture of texels `pixels` and CLUT `palette`, counting each call.
-    const auto resolve_texture = [&](std::uint32_t pixels, std::uint32_t palette) {
-        ++texture_resolves;
-        return particle_texture(ram, pixels, palette, texture_side);
-    };
 
     // A diagnostics recording lists the frame's particles first.
     if (effects_dump::armed()) {
         note_particles(ram, state);
     }
 
-    // The mobys a mod draws as energy (interface 1.25): the particles tied to them take its colour.
-    const auto energy_mobys = mods::energy_materials();
-    // The particles a weapon's shots made, detached ones too, in its look (interface 1.29).
-    const auto particle_looks = mods::particle_looks();
-
-    // The energy look particle `p` takes: its shot's weapon's first, else its owner moby's.
-    const auto energy_of = [&](const State::Particle& p) -> std::optional<energy::Look> {
-        // A particle whose record address is known may have its weapon's look.
-        if (!particle_looks.empty() && p.address != 0) {
-            const auto found = particle_looks.find(p.address);
-
-            // The look counts only when its material is energy.
-            if (found != particle_looks.end()) {
-                // A material that is not energy gives no look; the owners are asked next.
-                if (const auto energy =
-                        energy::look_of(found->second.material, found->second.rgb)) {
-                    return energy;
-                }
-            }
-        }
-
-        // No moby is drawn as energy.
-        if (energy_mobys.empty()) {
-            return std::nullopt;
-        }
-
-        const auto owners = g->render.profile->particle_owners(p.record);
-
-        // The moby it is attached to, then the two owners its record names.
-        for (const std::uint32_t owner : {p.attachment, owners[0], owners[1]}) {
-            // Owner 0 is none.
-            const auto found = owner != 0 ? energy_mobys.find(owner) : energy_mobys.end();
-
-            // The first owner drawn as energy gives its look.
-            if (found != energy_mobys.end()) {
-                return energy::look_of(found->second.material, found->second.rgb);
-            }
-        }
-
-        return std::nullopt;
-    };
-    const bool covering = draw_coverage::armed();
-    // particle_update's, by type, for OPENRAC_DRAW_COVERAGE.
-    // One per value of the type byte, kept only when coverage is recorded.
-    std::vector<std::string> updates(covering ? 256 : 0);
-
-    // Notes record `r` as drawn (empty `reason`) or why not, for OPENRAC_DRAW_COVERAGE.
-    const auto cover = [&](const std::uint8_t* r, std::string_view reason) {
-        // Only a coverage run notes anything.
-        if (covering) {
-            // A type's update is named once a frame.
-            if (updates[r[0]].empty()) {
-                updates[r[0]] = particle_update(ram, r[0]);
-            }
-
-            draw_coverage::particle(r[0], reason, updates[r[0]]);
-        }
-    };
+    ParticleQuads quads(ram, state, reuse_textures);
 
     // Each particle the game drew this frame becomes a quad, or is noted as left out.
     for (const State::Particle& p : g->particles) {
-        const std::uint8_t* r = p.record.data();
-        // The kind is the low two bits of byte 1: 2 is a line, 3 a ribbon.
-        const int kind = r[1] & 3;
-
-        // Every kind but a line needs a texture.
-        if (kind != 2 && (p.pixels == 0 || p.clut == 0)) {
-            cover(r, "untextured");
-            continue;
-        }
-
-        // A line is drawn as a thin quad of its own; the other kinds go on below.
-        if (kind == 2) {
-            // An untextured line (docs/engine/systems/PARTICLES.md section 5): colour 1 at end 1
-            // (+0x04, alpha included), colour 2 at end 2 (RGB at +0x0C; the spawner writes no alpha
-            // there, so end 2 takes colour 1's alpha), ends at +0x10 and +0x20, one pixel wide.
-            const std::array<float, 3> a{f32(r + 0x10), f32(r + 0x14), f32(r + 0x18)};
-            const std::array<float, 3> b{f32(r + 0x20), f32(r + 0x24), f32(r + 0x28)};
-            const std::array<float, 3>& fwd = state.forward;
-
-            // The depth of point `v` along the view.
-            const auto forward = [&](const std::array<float, 3>& v) {
-                return (v[0] - cam[0]) * fwd[0] + (v[1] - cam[1]) * fwd[1]
-                       + (v[2] - cam[2]) * fwd[2];
-            };
-            const float za = forward(a), zb = forward(b);
-
-            // Culled by its two ends against the global far (500 units), not by the near and far
-            // nibbles of byte 0x09, which lines do not use.
-            if (za > 500.0f && zb > 500.0f) {
-                cover(r, "beyond");
-                continue;
-            }
-
-            cover(r, "");
-            // The fade of the record (pass 2), at the first end; never negative (a line at or
-            // inside its near is not drawn).
-            const ParticleDepth depth = particle_depth(r, state);
-
-            // 0x1000 is full; the far side fades over 16 times the near side's length.
-            const int fade = std::max(
-                0, std::min({(depth.far12 - depth.z12) >> 4, depth.z12 - depth.near12, 0x1000})
-            );
-            // Colour `c` with its alpha (the top byte) scaled by the fade.
-            const auto faded = [fade](std::uint32_t c) {
-                return (c & 0x00FFFFFFu)
-                       | (((c >> 24) * static_cast<std::uint32_t>(fade) >> 12) << 24);
-            };
-            const std::uint32_t c1 = faded(u32(r + 4));
-            const std::uint32_t c2 = (c1 & 0xFF000000u) | (u32(r + 0xC) & 0x00FFFFFFu);
-            // One screen pixel is z / 406.35 world units at depth z (the scale of the sprites
-            // above: half-diagonal = 406.35 * size / 210000 / (z + 0.5) pixels); the half width is
-            // half a pixel at each end.
-            const float w1 = 0.5f * std::max(za, 0.0f) / 406.35f;
-            const float w2 = 0.5f * std::max(zb, 0.0f) / 406.35f;
-            // The line's width runs across the view: the normal of the line and the view ray.
-            const std::array<float, 3> e{b[0] - a[0], b[1] - a[1], b[2] - a[2]};
-
-            const std::array<float, 3> m{
-                0.5f * (a[0] + b[0]) - cam[0],
-                0.5f * (a[1] + b[1]) - cam[1],
-                0.5f * (a[2] + b[2]) - cam[2]
-            };
-            std::array<float, 3> n{
-                e[1] * m[2] - e[2] * m[1], e[2] * m[0] - e[0] * m[2], e[0] * m[1] - e[1] * m[0]
-            };
-            const float len = std::sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
-
-            // A line seen end on, or of no length, has no width to draw.
-            if (len <= 0.0f) {
-                continue;
-            }
-
-            // The normal to unit length.
-            for (float& v : n) {
-                v /= len;
-            }
-
-            renderer::EffectQuad q{};
-
-            // The four corners: each end, half a pixel to either side.
-            for (int i = 0; i < 3; ++i) {
-                q.corner[0][i] = a[i] + n[i] * w1;
-                q.corner[1][i] = a[i] - n[i] * w1;
-                q.corner[2][i] = b[i] + n[i] * w2;
-                q.corner[3][i] = b[i] - n[i] * w2;
-            }
-
-            q.rgba[0] = q.rgba[1] = c1;
-            q.rgba[2] = q.rgba[3] = c2;
-            const float st[4][2] = {{0, 0}, {1, 0}, {0, 1}, {1, 1}};
-            std::memcpy(q.st, st, sizeof(st));
-            // CLAMP and TEX1 as the sprites have them; byte 3 is the blend (assumed).
-            q.clamp = 5;
-            q.tex1 = 0xFF9000000120ull;
-            q.alpha = r[3];
-            q.id = p.id;
-            q.rigid = false;
-            q.untextured = true;
-            items.push_back({za, q});
-            continue;
-        }
-
-        std::array<float, 3> p1{f32(r + 0x10), f32(r + 0x14), f32(r + 0x18)};
-        std::array<float, 3> p2{f32(r + 0x20), f32(r + 0x24), f32(r + 0x28)};
-        const ParticleDepth depth = particle_depth(r, state);
-
-        // Outside its own near and far it is not drawn.
-        if (depth.beyond()) {
-            cover(r, "beyond");
-            continue;
-        }
-
-        cover(r, "");
-        const float z = depth.z;
-
-        // 0x1000 is full; the far side fades over 16 times the near side's length.
-        const int fade =
-            std::min({(depth.far12 - depth.z12) >> 4, depth.z12 - depth.near12, 0x1000});
-        // Colour `c` with its alpha (the top byte) scaled by the fade.
-        const auto faded = [fade](std::uint32_t c) {
-            return (c & 0x00FFFFFFu) | (((c >> 24) * static_cast<std::uint32_t>(fade) >> 12) << 24);
-        };
-        renderer::EffectQuad q{};
-        const std::uint32_t c1 = faded(u32(r + 4));
-
-        // The record's colour at +4 (assumed), on every corner.
-        for (std::uint32_t& c : q.rgba) {
-            c = c1;
-        }
-
-        const float st[4][2] = {{0, 0}, {1, 0}, {0, 1}, {1, 1}};
-        std::memcpy(q.st, st, sizeof(st));
-        // Byte 8 is the rotation, 256 steps to a turn of 2 pi.
-        const float theta = static_cast<float>(r[8]) * 6.2831853f / 256.0f;
-        const float c = std::cos(theta);
-        const float s = std::sin(theta);
-
-        // Kind 0 is a sprite that faces the camera, its size the float at +0xC.
-        if (kind == 0) {
-            const float h = f32(r + 0xC) / 210000.0f * (z / (z + 0.5f));
-            float a[3];
-            float b[3];
-
-            // The two half-diagonals across the view, turned by the rotation.
-            for (int i = 0; i < 3; ++i) {
-                a[i] = (c * right[i] + 1.0625f * s * down[i]) * h;
-                b[i] = (-s * right[i] + 1.0625f * c * down[i]) * h;
-            }
-
-            // The four corners round the position.
-            for (int i = 0; i < 3; ++i) {
-                q.corner[0][i] = p1[i] + a[i];
-                q.corner[1][i] = p1[i] + b[i];
-                q.corner[2][i] = p1[i] - b[i];
-                q.corner[3][i] = p1[i] - a[i];
-            }
-        } else if (kind == 1) {
-            // Kind 1 is a flat quad in the world's XY plane, half the sprite's scale.
-            const float h = f32(r + 0xC) / 420000.0f;
-
-            const float d[4][2] = {{c, s}, {-s, c}, {s, -c}, {-c, -s}};
-
-            // Each corner, turned round the position at the position's height.
-            for (int k = 0; k < 4; ++k) {
-                q.corner[k][0] = p1[0] + d[k][0] * h;
-                q.corner[k][1] = p1[1] + d[k][1] * h;
-                q.corner[k][2] = p1[2];
-            }
-        } else {
-            // Kind 3 is a ribbon: half its width at +0x1C, the far end's width scale at +0x2C.
-            const float w1 = f32(r + 0x1C);
-            const float k2 = f32(r + 0x2C);
-            const float e[3] = {p2[0] - p1[0], p2[1] - p1[1], p2[2] - p1[2]};
-
-            const float m[3] =
-                {depth.centre[0] - cam[0], depth.centre[1] - cam[1], depth.centre[2] - cam[2]};
-            float n[3] =
-                {e[1] * m[2] - e[2] * m[1], e[2] * m[0] - e[0] * m[2], e[0] * m[1] - e[1] * m[0]};
-            const float len = std::sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
-
-            // A ribbon seen end on, or of no length, has no width to draw.
-            if (len <= 0.0f) {
-                continue;
-            }
-
-            // The normal to unit length.
-            for (float& v : n) {
-                v /= len;
-            }
-
-            // The four corners: each end, its own width to either side.
-            for (int i = 0; i < 3; ++i) {
-                q.corner[0][i] = p1[i] + n[i] * w1;
-                q.corner[1][i] = p1[i] - n[i] * w1;
-                q.corner[2][i] = p2[i] + n[i] * w1 * k2;
-                q.corner[3][i] = p2[i] - n[i] * w1 * k2;
-            }
-
-            // The far end takes the colour at +0xC (assumed).
-            const std::uint32_t c2 = faded(u32(r + 0xC));
-
-            q.rgba[2] = c2;
-            q.rgba[3] = c2;
-        }
-
-        // Its texture: 32 x 32 PSMT8 with a 256-colour CSM1 palette, decoded here and kept in the pool
-        // at a key of its own (particle_texture).
-        texture_side = p.log2_side;
-        q.tbp = reuse_textures ? texture_cache.resolve(p.pixels, p.clut, resolve_texture)
-                               : resolve_texture(p.pixels, p.clut);
-        q.cbp = 0;
-
-        // Key 0: the texture is not in memory, so the particle is not drawn.
-        if (q.tbp == 0) {
-            continue;
-        }
-
-        q.tex0 = 1ull << 34;  // TCC, MODULATE; the texture is the one placed at q.tbp
-        // CLAMP and TEX1 as the sprites have them; byte 3 is the blend (assumed).
-        q.clamp = 5;
-        q.tex1 = 0xFF9000000120ull;
-        q.alpha = r[3];
-        q.id = p.id;
-        q.attachment = p.attachment;
-        q.rigid = kind != 3;
-
-        // Made by a moby a mod draws as energy: in its colour, a sprite or flat quad larger.
-        if (const auto look = energy_of(p)) {
-            energy::apply(q, *look, kind != 3);
-        }
-
-        items.push_back({z, q});
+        quads.add(p);
     }
 
-    stats::gauge("particle texture resolves", double(texture_resolves));
-    stats::gauge("particle texture reuse", reuse_textures ? 1 : 0);
-    // Back to front, as the game draws them.
-    std::stable_sort(items.begin(), items.end(), [](const Item& a, const Item& b) {
-        return a.depth > b.depth;
-    });
-
-    // The sorted quads join the frame's effects.
-    for (const Item& it : items) {
-        g->effects.push_back(it.quad);
-    }
-
+    quads.finish();
     g->particles.clear();
     g->sky_sprites.clear();
 }

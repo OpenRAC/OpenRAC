@@ -26,6 +26,23 @@ const Shape& shape_at(int shape) {
     )];
 }
 
+// Returns the plan for the window's own size: the picture of `box_width` x `box_height` (whose
+// aspect is `box_aspect`) cut to `aspect`.
+Plan window_plan(double aspect, double box_aspect, int box_width, int box_height) {
+    Plan out;
+
+    // Narrower than the picture: its full height; wider: its full width.
+    if (aspect < box_aspect) {
+        out.width = std::min(box_width, whole(box_height * aspect));
+        out.height = box_height;
+    } else {
+        out.width = box_width;
+        out.height = std::min(box_height, whole(box_width / aspect));
+    }
+
+    return out;
+}
+
 }  // namespace
 
 const Format& format_at(int format) {
@@ -63,16 +80,7 @@ Plan plan(int size, int shape, int box_width, int box_height, const Limits& limi
 
     // The window's size: the picture's own pixels, cut to the shape.
     if (side <= 0) {
-        // Narrower than the picture: its full height; wider: its full width.
-        if (aspect < box_aspect) {
-            out.width = std::min(box_width, whole(box_height * aspect));
-            out.height = box_height;
-        } else {
-            out.width = box_width;
-            out.height = std::min(box_height, whole(box_width / aspect));
-        }
-
-        return out;
+        return window_plan(aspect, box_aspect, box_width, box_height);
     }
 
     // The short side is the size's number: the height of a wide photo, the width of a tall one.

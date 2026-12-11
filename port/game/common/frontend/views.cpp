@@ -33,6 +33,8 @@ constexpr float kFar = 2000.0f;
 // The largest width or height of a view, in pixels, that the port draws.
 constexpr int kLargest = 8192;
 
+// NOLINTBEGIN(cppcoreguidelines-avoid-non-const-global-variables): the views' free functions carry no state pointer (11.4)
+
 // The mod's view source and this frame's views. Only the game thread touches them.
 std::optional<openrac_view_source> g_source;  // set_view_source's
 // The views the source's begin described this frame.
@@ -41,6 +43,8 @@ std::array<openrac_view, OPENRAC_VIEW_MAX> g_views{};
 int g_count = 0;
 bool g_pending = false;  // begin was called and end not yet
 bool g_warned = false;   // a view refused once, said once
+
+// NOLINTEND(cppcoreguidelines-avoid-non-const-global-variables)
 
 // The GL proc for openrac_graphics.gl_proc, in its C shape.
 void* gl_proc(const char* name) {
@@ -74,7 +78,8 @@ renderer::Camera view_camera(const renderer::Camera& game, const openrac_view& v
     const float aspect = static_cast<float>(v.width) / static_cast<float>(v.height);
     // Match the window camera's near plane when Normal depth moves it out.
     // For perspective_reversed it is [14] / ([10] + 1).
-    const float p10 = game.projection[10], p14 = game.projection[14];
+    const float p10 = game.projection[10];
+    const float p14 = game.projection[14];
     // A near plane is read from the game's projection only when it is a perspective one.
     const float game_near = p14 > 0.0f && p10 > 1.0f ? p14 / (p10 + 1.0f) : kNear;
     // A plane more than 1% past kNear is the window's moved out; else kNear stands.
@@ -231,6 +236,28 @@ bool copy_out(
     return true;
 }
 
+// Makes `picture` again for view `index` (`v`) when its size or format is not the view's, with a
+// depth texture when `sampleable`. False, with a warning, when it cannot be made.
+bool fit_picture(
+    renderer::FrameBuffer& picture, const openrac_view& v, int index, bool sampleable
+) {
+    // A picture of the view's size and format is used as it is.
+    if (picture.width() == v.width && picture.height() == v.height
+        && (picture.depth_texture() != 0) == sampleable) {
+        return true;
+    }
+
+    std::string error;
+
+    // One sample a pixel, with a depth texture when it can be sampled.
+    if (!picture.create(v.width, v.height, error, 1, sampleable)) {
+        log::warn("mod views: view {}: {}", index, error);
+        return false;
+    }
+
+    return true;
+}
+
 // Draws view `index` (anew when `world`) and gives it to the mod.
 void draw_view(SceneFrame& frame, int index, bool world) {
     SceneRenderState& owner = frame.owner;
@@ -262,16 +289,9 @@ void draw_view(SceneFrame& frame, int index, bool world) {
 
     // A view is drawn anew only on a frame that draws the world, and once the renderer exists.
     if (world && owner.renderer) {
-        // A picture of another size or format is made again for this view.
-        if (picture.width() != v.width || picture.height() != v.height
-            || (picture.depth_texture() != 0) != sampleable) {
-            std::string error;
-
-            // One sample a pixel, with a depth texture when it can be sampled.
-            if (!picture.create(v.width, v.height, error, 1, sampleable)) {
-                log::warn("mod views: view {}: {}", index, error);
-                return;
-            }
+        // A picture that cannot be made for this view leaves it undrawn.
+        if (!fit_picture(picture, v, index, sampleable)) {
+            return;
         }
 
         render_view(frame, v, picture);
@@ -353,9 +373,11 @@ void begin_views() {
     finish_views();
     g_views = {};
     // The source says how many views it wants; held to 0 to OPENRAC_VIEW_MAX.
+    // NOLINTBEGIN(bugprone-unchecked-optional-access): its callers check views_wanted() first
     g_count = std::clamp(
         g_source->begin(g_source->user, g_views.data(), OPENRAC_VIEW_MAX), 0, OPENRAC_VIEW_MAX
     );
+    // NOLINTEND(bugprone-unchecked-optional-access)
     g_pending = true;
 }
 

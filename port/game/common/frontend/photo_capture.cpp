@@ -17,6 +17,8 @@
 namespace openrac::frontend {
 namespace {
 
+// NOLINTBEGIN(cppcoreguidelines-avoid-non-const-global-variables): capture_photo and its takers are free functions that carry no state pointer (11.4)
+
 // Guards g_capture: the render worker fills it, the window thread takes it.
 std::mutex g_mutex;
 
@@ -25,6 +27,8 @@ std::optional<PhotoCapture> g_capture;
 
 // Render worker only, with the context current.
 renderer::FrameBuffer g_copy;  // the frame resolved to RGBA8, where the look is drawn
+
+// NOLINTEND(cppcoreguidelines-avoid-non-const-global-variables)
 
 }  // namespace
 

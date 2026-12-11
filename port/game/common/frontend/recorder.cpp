@@ -12,6 +12,7 @@
 #include <memory>
 #include <optional>
 #include <span>
+#include <vector>
 
 #include "common/env.h"
 #include "frontend.h"
@@ -25,6 +26,7 @@ namespace {
 
 // Decodes a game image for the recording; set by the window (set_image_resolver), read on the
 // game's thread.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): set_image_resolver and the recorder's free functions carry no state pointer (11.4)
 ImageResolver g_resolver;
 
 // Returns the blend the low byte of `blend` names, or Mix for a value past the last blend.
@@ -71,6 +73,61 @@ bool native() {
     static const bool on = !env::flag(env::Var::UiReplay);
 
     return g != nullptr && on;
+}
+
+// The strip record of `d`, drawn with `state`: its flags, fog and fog colour. Its image and its
+// place in the recording's vertices are the caller's to set.
+renderer::StripRecord strip_record(
+    const openrac_frame_strip_desc& d, const renderer::EffectState& state
+) {
+    renderer::StripRecord out;
+
+    out.state = state;
+    out.untextured = (d.material.flags & OPENRAC_MATERIAL_UNTEXTURED) != 0;
+    out.liquid = (d.flags & OPENRAC_STRIP_LIQUID) != 0;
+    out.fogged = (d.flags & OPENRAC_STRIP_FOG) != 0;
+    out.chain_depth = (d.flags & OPENRAC_STRIP_CHAIN_DEPTH) != 0;
+    out.game_cut = (d.flags & OPENRAC_STRIP_GAME_CUT) != 0;
+    std::copy(d.fog, d.fog + 4, out.fog.begin());
+    // The fog colour is its low three bytes, red, green, blue.
+    out.fog_colour = d.fog_colour & 0xFFFFFFu;
+
+    return out;
+}
+
+// Appends `d`'s vertices to `vertices`.
+void add_strip_vertices(
+    const openrac_frame_strip_desc& d, std::vector<renderer::StripVertex>& vertices
+) {
+    // Each vertex: its position's three floats, its texture's two, and its colour.
+    for (std::uint32_t k = 0; k < d.count; ++k) {
+        const std::size_t n = k;
+
+        vertices.push_back(
+            {d.position[3 * n],
+             d.position[3 * n + 1],
+             d.position[3 * n + 2],
+             d.st[2 * n],
+             d.st[2 * n + 1],
+             d.rgba[k]}
+        );
+    }
+}
+
+// The depth test the contract's `depth_test` names, or none for a value it does not name.
+std::optional<renderer::DepthCompare> depth_compare(int depth_test) {
+    // Only the tests the contract names; another value is refused, never guessed.
+    switch (depth_test) {
+        case OPENRAC_DEPTH_ALWAYS:  // the default, Always
+            return renderer::DepthCompare::Always;
+        case OPENRAC_DEPTH_GEQUAL:  // nearer or level with the buffer
+            return renderer::DepthCompare::GreaterEqual;
+        case OPENRAC_DEPTH_GREATER:  // nearer than the buffer
+            return renderer::DepthCompare::Greater;
+        // Any other value is not a test the contract names.
+        default:
+            return std::nullopt;
+    }
 }
 
 }  // namespace
@@ -264,17 +321,7 @@ bool strip(std::span<const std::uint8_t> ram, const openrac_frame_strip_desc& d)
         return false;
     }
 
-    renderer::StripRecord out;
-
-    out.state = *state;
-    out.untextured = untextured;
-    out.liquid = (d.flags & OPENRAC_STRIP_LIQUID) != 0;
-    out.fogged = fogged;
-    out.chain_depth = (d.flags & OPENRAC_STRIP_CHAIN_DEPTH) != 0;
-    out.game_cut = (d.flags & OPENRAC_STRIP_GAME_CUT) != 0;
-    std::copy(d.fog, d.fog + 4, out.fog.begin());
-    // The fog colour is its low three bytes, red, green, blue.
-    out.fog_colour = d.fog_colour & 0xFFFFFFu;
+    renderer::StripRecord out = strip_record(d, *state);
 
     // A textured strip needs its image decoded.
     if (!untextured) {
@@ -292,19 +339,7 @@ bool strip(std::span<const std::uint8_t> ram, const openrac_frame_strip_desc& d)
 
     out.first = static_cast<std::uint32_t>(recording.strip_vertices.size());
     out.count = d.count;
-
-    // Each vertex: its position's three floats, its texture's two, and its colour.
-    for (std::uint32_t k = 0; k < d.count; ++k) {
-        recording.strip_vertices.push_back(
-            {d.position[3 * k],
-             d.position[3 * k + 1],
-             d.position[3 * k + 2],
-             d.st[2 * k],
-             d.st[2 * k + 1],
-             d.rgba[k]}
-        );
-    }
-
+    add_strip_vertices(d, recording.strip_vertices);
     recording.strips.push_back(out);
     renderer::FrameCommand c;
 
@@ -342,6 +377,7 @@ static_assert(
     && OPENRAC_WRITE_COLOUR == renderer::kWriteColour
 );
 
+// NOLINTNEXTLINE(readability-function-size): seven parameters, frontend.h's signature, kept for game_host.cpp in this pass
 bool fill_depth(
     const float* rect,
     std::uint32_t rgba,
@@ -356,21 +392,11 @@ bool fill_depth(
         return false;
     }
 
-    renderer::DepthCompare compare = renderer::DepthCompare::Always;
+    const std::optional<renderer::DepthCompare> compare = depth_compare(depth_test);
 
-    // Only the tests the contract names; another value is refused, never guessed.
-    switch (depth_test) {
-        case OPENRAC_DEPTH_ALWAYS:  // the default, Always
-            break;
-        case OPENRAC_DEPTH_GEQUAL:  // nearer or level with the buffer
-            compare = renderer::DepthCompare::GreaterEqual;
-            break;
-        case OPENRAC_DEPTH_GREATER:  // nearer than the buffer
-            compare = renderer::DepthCompare::Greater;
-            break;
-        // Any other value is not a test the contract names.
-        default:
-            return false;
+    // A depth test the contract does not name is refused.
+    if (!compare) {
+        return false;
     }
 
     // The low byte names the blend; OPENRAC_PICTURE_WHOLE is above it.
@@ -389,7 +415,7 @@ bool fill_depth(
         (blend & OPENRAC_PICTURE_WHOLE) != 0 || rect == nullptr,
         depth,
         depth_bits,
-        compare,
+        *compare,
         (writes & OPENRAC_WRITE_DEPTH) != 0,
         static_cast<std::uint8_t>(writes & OPENRAC_WRITE_COLOUR)
     );

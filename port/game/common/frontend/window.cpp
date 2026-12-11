@@ -104,6 +104,65 @@ void window_event(const SDL_Event& event) {
     settings::set_muted(muted);
 }
 
+// The enhanced graphics key: turns them on or off, unless a mod greys the option out or the level
+// has no data for them.
+void toggle_enhanced_graphics() {
+    // A mod greys the option out: the key is taken and does nothing.
+    if (debug_overlay::option_off(menu::Id::EnhancedGraphics)) {
+        return;
+    }
+
+    // The level has no data for them: the player is told why nothing changes.
+    if (!enhanced_graphics_available()) {
+        debug_overlay::notify({
+            .id = "enhanced",
+            .title = "Enhanced lighting is not available here",
+            .text = "This level has no compatible probe data.",
+            .tone = debug_overlay::Tone::Warning,
+            .seconds = 6.0,
+        });
+        return;
+    }
+
+    auto& graphics = settings::get();
+
+    graphics.enhanced_graphics = !graphics.enhanced_graphics;
+    settings::save();
+    log::info("enhanced graphics {}", graphics.enhanced_graphics ? "on" : "off");
+}
+
+// The volume keys: the volume up (`louder`) or down a tenth (10 of 100), unless a mod greys the
+// option out.
+void step_volume(bool louder) {
+    // A mod greys the option out: the key is taken and does nothing.
+    if (debug_overlay::option_off(menu::Id::Volume)) {
+        return;
+    }
+
+    settings::set_volume(settings::get().volume + (louder ? 10 : -10));
+    settings::save();
+    log::info("volume {}", settings::get().volume);
+}
+
+// The full screen key: between the window and borderless full screen, unless a mod greys full
+// screen or the display mode out.
+void toggle_full_screen() {
+    // A mod greys full screen or the display mode out: the key is taken and does nothing.
+    if (debug_overlay::option_off(menu::Id::FullScreen)
+        || debug_overlay::option_off(menu::Id::DisplayMode)) {
+        return;
+    }
+
+    // Between the window and borderless full screen.
+    settings::Settings& s = settings::get();
+
+    s.display_mode = s.display_mode == settings::DisplayMode::Windowed
+                         ? settings::DisplayMode::Borderless
+                         : settings::DisplayMode::Windowed;
+    settings::save();
+    apply_settings();
+}
+
 }  // namespace
 
 // The window as the player's settings want it: its display mode and display, its
@@ -165,11 +224,11 @@ void apply_hdr() {
     g->hdr_display = display;
     // macOS's EDR is linear (scRGB); HDR10 elsewhere, where it costs half the bandwidth.
 #if defined(__APPLE__)
-    constexpr bool prefer_scrgb = true;
+    constexpr bool kPreferScrgb = true;
 #else
-    constexpr bool prefer_scrgb = false;
+    constexpr bool kPreferScrgb = false;
 #endif
-    const hdr::Output wanted = hdr::wanted_output(s.hdr, display, prefer_scrgb);
+    const hdr::Output wanted = hdr::wanted_output(s.hdr, display, kPreferScrgb);
     hdr::Levels levels = hdr::resolve_levels(s.hdr_paper_white, s.hdr_peak, display);
 
     levels.look =
@@ -281,28 +340,7 @@ bool window_key(const SDL_Event& event) {
 
     // Enhanced graphics on or off, where the renderer has them.
     if (hit(SId::EnhancedGraphics, event.key) && gl::enhanced_rendering_available()) {
-        // A mod greys the option out: the key is taken and does nothing.
-        if (option_off(menu::Id::EnhancedGraphics)) {
-            return true;
-        }
-
-        // The level has no data for them: the player is told why nothing changes.
-        if (!enhanced_graphics_available()) {
-            debug_overlay::notify({
-                .id = "enhanced",
-                .title = "Enhanced lighting is not available here",
-                .text = "This level has no compatible probe data.",
-                .tone = debug_overlay::Tone::Warning,
-                .seconds = 6.0,
-            });
-            return true;
-        }
-
-        auto& graphics = settings::get();
-
-        graphics.enhanced_graphics = !graphics.enhanced_graphics;
-        settings::save();
-        log::info("enhanced graphics {}", graphics.enhanced_graphics ? "on" : "off");
+        toggle_enhanced_graphics();
         return true;
     }
 
@@ -310,14 +348,7 @@ bool window_key(const SDL_Event& event) {
 
     // The volume up or down a tenth (10 of 100).
     if (louder || hit(SId::VolumeDown, event.key)) {
-        // A mod greys the option out: the key is taken and does nothing.
-        if (option_off(menu::Id::Volume)) {
-            return true;
-        }
-
-        settings::set_volume(settings::get().volume + (louder ? 10 : -10));
-        settings::save();
-        log::info("volume {}", settings::get().volume);
+        step_volume(louder);
         return true;
     }
 
@@ -326,19 +357,7 @@ bool window_key(const SDL_Event& event) {
         return false;
     }
 
-    // A mod greys full screen or the display mode out: the key is taken and does nothing.
-    if (option_off(menu::Id::FullScreen) || option_off(menu::Id::DisplayMode)) {
-        return true;
-    }
-
-    // Between the window and borderless full screen.
-    settings::Settings& s = settings::get();
-
-    s.display_mode = s.display_mode == settings::DisplayMode::Windowed
-                         ? settings::DisplayMode::Borderless
-                         : settings::DisplayMode::Windowed;
-    settings::save();
-    apply_settings();
+    toggle_full_screen();
 
     return true;
 }

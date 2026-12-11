@@ -99,6 +99,24 @@ bool hdr_frame() {
 #endif
 }
 
+// Clears a new `target` to opaque black and, for a half-float frame (`float_colour`), makes its
+// draws clamp their colour.
+void clear_new_target(renderer::FrameBuffer& target, bool float_colour) {
+    // A transition tick can retain its picture before any world draws into the new target.
+    gl::glBindFramebuffer(gl::GL_FRAMEBUFFER, target.id());
+    gl::glDisable(gl::GL_SCISSOR_TEST);
+    gl::glColorMask(gl::GL_TRUE, gl::GL_TRUE, gl::GL_TRUE, gl::GL_TRUE);
+    gl::glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+    gl::glClear(gl::GL_COLOR_BUFFER_BIT);
+
+#if defined(OPENRAC_VULKAN)
+    // A half-float frame clamps each draw's colour as the 8-bit frame does.
+    if (float_colour) {
+        vkgl::clamp_colour_writes(target.id());
+    }
+#endif
+}
+
 // Recreates the target when its dimensions, samples, depth-sampling requirement or colour
 // format changes.
 void resize_target(SceneFrame& frame) {
@@ -148,20 +166,7 @@ void resize_target(SceneFrame& frame) {
         throw std::runtime_error(error);
     }
 
-    // A transition tick can retain its picture before any world draws into the new target.
-    gl::glBindFramebuffer(gl::GL_FRAMEBUFFER, target.id());
-    gl::glDisable(gl::GL_SCISSOR_TEST);
-    gl::glColorMask(gl::GL_TRUE, gl::GL_TRUE, gl::GL_TRUE, gl::GL_TRUE);
-    gl::glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
-    gl::glClear(gl::GL_COLOR_BUFFER_BIT);
-
-#if defined(OPENRAC_VULKAN)
-    // A half-float frame clamps each draw's colour as the 8-bit frame does.
-    if (float_colour) {
-        vkgl::clamp_colour_writes(target.id());
-    }
-#endif
-
+    clear_new_target(target, float_colour);
     log::info(
         "frame {}x{} for a picture of {}x{} pixels, {} sample(s) a pixel{}",
         target.width(),
@@ -209,22 +214,11 @@ float prepare_target(SceneFrame& frame) {
     return 1.0f;
 }
 
-// Applies the submitted settings and authored shadow state.
-void set_lighting(SceneFrame& frame) {
-    SceneRenderState& owner = frame.owner;
+// Returns a point light at each nanotech orb, with the player's light (only with `enhanced`
+// graphics and the light turned on); none otherwise.
+std::vector<renderer::PointEmitter> nanotech_emitters(const SceneFrame& frame, bool enhanced) {
     const Kept& scene = frame.scene;
     const auto& graphics = frame.graphics;
-    auto& input = frame.input;
-
-    // Boot pictures can arrive before a world renderer exists.
-    if (owner.renderer) {
-        const int anisotropy = graphics.anisotropy_samples(
-            gl::enhanced_rendering_available() && graphics.enhanced_graphics
-        );
-        owner.renderer->textures().set_anisotropy(static_cast<float>(anisotropy));
-    }
-
-    const bool enhanced = owner.enhanced_graphics_available() && graphics.enhanced_graphics;
     std::vector<renderer::PointEmitter> emitters;
     const auto& orb_light = graphics.nanotech_light;
 
@@ -245,38 +239,16 @@ void set_lighting(SceneFrame& frame) {
         }
     }
 
-    owner.scene.set_point_emitters(std::move(emitters));
-    input.texture_filter = enhanced ? graphics.texture_filter : renderer::TextureFilter::Normal;
-    input.transparent_back_faces_first = enhanced && graphics.transparent_back_faces_first;
-    // The lossy render shortcuts follow the setting; High (and the base game) draws in full.
-    renderer::render_opt::set_effects_detail(
-        enhanced ? graphics.effects_detail : renderer::render_opt::EffectsDetail::High
-    );
+    return emitters;
+}
 
-    // Material overrides follow enhanced graphics.
-    if (auto* lighting = owner.scene.level_lighting()) {
-        lighting->set_material_overrides(enhanced);
-    }
-
-    owner.scene.set_probe_lighting(
-        enhanced && !graphics.sweep_probe_lighting_off, graphics.probe_gi_multiplier
-    );
-    owner.scene.set_sweep_translucent(
-        graphics.sweep_translucent_off,
-        graphics.sweep_translucent_unlit,
-        graphics.sweep_translucent_full
-    );
-    owner.scene.set_sweep_moby_blended_off(graphics.sweep_moby_blended_off);
-    owner.scene.set_sweep_one_triangle(graphics.sweep_one_triangle);
-    // The rim's strength and falloff (0.30, 6.46) and its lift's exponent and gain (0.09, 7.1) are
-    // tuned by eye (assumed).
-    owner.scene.set_gameplay_rim(enhanced && !graphics.sweep_rim_light_off, 0.30f, 6.46f);
-    owner.scene.set_gameplay_rim_lift(enhanced, 0.09f, 7.1f);
-    owner.scene.set_probe_bias(graphics.probe_normal_bias, graphics.probe_view_bias);
+// Sets the sun of the level's lighting: the level's direction (or the profile's default), the
+// player's `main` light with `enhanced` graphics, and the directions shown as defaults.
+void set_sun(SceneFrame& frame, bool enhanced, const scene::DirectionalLightDefaults& main) {
+    const SceneRenderState& owner = frame.owner;
+    const Kept& scene = frame.scene;
+    const auto& graphics = frame.graphics;
     const auto& level_lights = owner.level.directional_lights;
-    const auto main = graphics.sun_light.resolve(level_lights[0]);
-    const auto fill_defaults = settings::fill_light_defaults(owner.level);
-    const auto fill = graphics.fill_light.resolve(fill_defaults);
 
     // The sun needs the level's lighting to be set.
     if (auto* lighting = owner.scene.level_lighting()) {
@@ -310,28 +282,21 @@ void set_lighting(SceneFrame& frame) {
         lighting->set_coverage_view(enhanced ? graphics.probe_coverage : std::nullopt);
         lighting->set_review_view(frame.output.camera_debug.review_lighting_for(scene.level));
     }
+}
 
-    const bool fill_enabled = enhanced && graphics.fill_light_enabled(owner.level.fill_light);
+// Sets the frame's shadow inputs: quality, distances of the `main` and `fill` lights, cascades,
+// clouds, the hero's shadow and the authored shadow state; the pixel shadows need `enhanced`.
+void set_shadow_inputs(
+    SceneFrame& frame,
+    bool enhanced,
+    const scene::DirectionalLightDefaults& main,
+    const scene::DirectionalLightDefaults& fill
+) {
+    const SceneRenderState& owner = frame.owner;
+    const Kept& scene = frame.scene;
+    const auto& graphics = frame.graphics;
+    auto& input = frame.input;
 
-    auto& default_fill_direction = frame.output.default_light_directions[1];
-
-    default_fill_direction = fill_defaults.direction;
-
-    // A level with no fill default takes the authored fill light's direction.
-    if (!default_fill_direction) {
-        default_fill_direction = owner.scene.authored_light_direction(true);
-    }
-
-    owner.scene.set_directional_light_controls(
-        fill_enabled,
-        enhanced ? fill.direction : std::nullopt,
-        enhanced ? fill.colour : std::nullopt,
-        enhanced ? std::array{main.intensity, fill.intensity} : std::array{1.f, 1.f}
-    );
-    owner.scene.set_probe_spheres(graphics.probe_spheres, graphics.invalid_probe_slots);
-    owner.scene.set_area_lights(graphics.ceiling_area_lights);
-    owner.scene.set_medial_axis_debug(graphics.medial_axis_debug);
-    owner.scene.set_environment_probe_debug(graphics.environment_probe_debug);
     input.shadow_quality = graphics.shadow_quality;
     input.sun_shadow_distance = main.shadow_distance.value_or(renderer::kSunShadowDistance);
     input.fill_shadow_distance = fill.shadow_distance.value_or(renderer::kFillShadowDistance);
@@ -366,6 +331,87 @@ void set_lighting(SceneFrame& frame) {
     if (scene.shadow_state.enabled) {
         input.shadow_heights = scene.shadow_state.heights;
     }
+}
+
+// Sets the level scene's options from the player's `graphics`: probe lighting, the sweeps that
+// turn passes off, the gameplay rim and the probe bias; some need `enhanced` graphics.
+void set_scene_options(SceneRenderState& owner, const settings::Settings& graphics, bool enhanced) {
+    owner.scene.set_probe_lighting(
+        enhanced && !graphics.sweep_probe_lighting_off, graphics.probe_gi_multiplier
+    );
+    owner.scene.set_sweep_translucent(
+        graphics.sweep_translucent_off,
+        graphics.sweep_translucent_unlit,
+        graphics.sweep_translucent_full
+    );
+    owner.scene.set_sweep_moby_blended_off(graphics.sweep_moby_blended_off);
+    owner.scene.set_sweep_one_triangle(graphics.sweep_one_triangle);
+    // The rim's strength and falloff (0.30, 6.46) and its lift's exponent and gain (0.09, 7.1) are
+    // tuned by eye (assumed).
+    owner.scene.set_gameplay_rim(enhanced && !graphics.sweep_rim_light_off, 0.30f, 6.46f);
+    owner.scene.set_gameplay_rim_lift(enhanced, 0.09f, 7.1f);
+    owner.scene.set_probe_bias(graphics.probe_normal_bias, graphics.probe_view_bias);
+}
+
+// Applies the submitted settings and authored shadow state.
+void set_lighting(SceneFrame& frame) {
+    SceneRenderState& owner = frame.owner;
+    const auto& graphics = frame.graphics;
+    auto& input = frame.input;
+
+    // Boot pictures can arrive before a world renderer exists.
+    if (owner.renderer) {
+        const int anisotropy = graphics.anisotropy_samples(
+            gl::enhanced_rendering_available() && graphics.enhanced_graphics
+        );
+        owner.renderer->textures().set_anisotropy(static_cast<float>(anisotropy));
+    }
+
+    const bool enhanced = owner.enhanced_graphics_available() && graphics.enhanced_graphics;
+
+    owner.scene.set_point_emitters(nanotech_emitters(frame, enhanced));
+    input.texture_filter = enhanced ? graphics.texture_filter : renderer::TextureFilter::Normal;
+    input.transparent_back_faces_first = enhanced && graphics.transparent_back_faces_first;
+    // The lossy render shortcuts follow the setting; High (and the base game) draws in full.
+    renderer::render_opt::set_effects_detail(
+        enhanced ? graphics.effects_detail : renderer::render_opt::EffectsDetail::High
+    );
+
+    // Material overrides follow enhanced graphics.
+    if (auto* lighting = owner.scene.level_lighting()) {
+        lighting->set_material_overrides(enhanced);
+    }
+
+    set_scene_options(owner, graphics, enhanced);
+    const auto& level_lights = owner.level.directional_lights;
+    const auto main = graphics.sun_light.resolve(level_lights[0]);
+    const auto fill_defaults = settings::fill_light_defaults(owner.level);
+    const auto fill = graphics.fill_light.resolve(fill_defaults);
+
+    set_sun(frame, enhanced, main);
+
+    const bool fill_enabled = enhanced && graphics.fill_light_enabled(owner.level.fill_light);
+
+    auto& default_fill_direction = frame.output.default_light_directions[1];
+
+    default_fill_direction = fill_defaults.direction;
+
+    // A level with no fill default takes the authored fill light's direction.
+    if (!default_fill_direction) {
+        default_fill_direction = owner.scene.authored_light_direction(true);
+    }
+
+    owner.scene.set_directional_light_controls(
+        fill_enabled,
+        enhanced ? fill.direction : std::nullopt,
+        enhanced ? fill.colour : std::nullopt,
+        enhanced ? std::array{main.intensity, fill.intensity} : std::array{1.f, 1.f}
+    );
+    owner.scene.set_probe_spheres(graphics.probe_spheres, graphics.invalid_probe_slots);
+    owner.scene.set_area_lights(graphics.ceiling_area_lights);
+    owner.scene.set_medial_axis_debug(graphics.medial_axis_debug);
+    owner.scene.set_environment_probe_debug(graphics.environment_probe_debug);
+    set_shadow_inputs(frame, enhanced, main, fill);
 }
 
 // Enables submitted world buckets while retaining native HUD drawing during loading.
@@ -451,20 +497,13 @@ std::optional<renderer::Camera> guard_camera(
     return owner.good_camera;
 }
 
-// Configures visible buckets, the interpolated camera and probe selection.
-void set_camera(SceneFrame& frame) {
-    SceneRenderState& owner = frame.owner;
+// Returns the game's camera for the frame from the (blended, turned) camera `state`: its view, and
+// the game's frustum opened to the picture's shape and zoomed by the scene crop. Sets whether
+// depth is clamped.
+renderer::Camera game_camera(SceneFrame& frame, const host::GameState& state) {
     const Kept& scene = frame.scene;
     auto& input = frame.input;
     const float picture_scale = frame.picture_scale;
-
-    // Turned by the late camera latch (frontend/camera_latch.h) when it is on.
-    const auto state = turned_camera(
-        scene.has_prev_state && frame.output.alpha < 1.0f
-            ? blend_camera(scene.prev_state, scene.state, frame.output.alpha, camera_pace(scene))
-            : scene.state,
-        {frame.output.latch_yaw, frame.output.latch_pivot, frame.output.latch_pitch}
-    );
     renderer::Camera camera;
 
     camera.view = state.view();
@@ -494,17 +533,15 @@ void set_camera(SceneFrame& frame) {
         2000.0f
     );
     camera.position = state.camera_position;
-    // No camera yet (loading, fades between programs): a black frame, not the level's background.
-    // Nor one the guard refuses with no good one to draw instead, nor a tick that draws no world
-    // (a loading screen's or a new game's captions, whose view context holds the levels' colours
-    // as they come and go). With a world, the colour the game clears to (the level settings'
-    // background, which a mod can change), else the extracted level's. Mobys alone are no level:
-    // the game cleared to black under them (frontend/tick_picture.h, kLevelLayers).
-    const std::optional<renderer::Camera> drawn =
-        scene.has_camera ? guard_camera(owner, state, camera, scene.frame) : std::nullopt;
-    const bool has_camera = drawn.has_value();
 
-    frame.has_camera = has_camera;
+    return camera;
+}
+
+// Returns the colour the frame clears to: the game's background (with a mod's scene air) under a
+// level's world with a camera (`has_camera`), black otherwise or with OPENRAC_BLACK_CLEAR.
+std::array<float, 4> clear_colour(const SceneFrame& frame, bool has_camera) {
+    const SceneRenderState& owner = frame.owner;
+    const Kept& scene = frame.scene;
     auto background = scene.state.background_or(owner.level.background);
 
     // A mod's scene air (openrac_api.scene_air) over the game's background: in the picture only.
@@ -518,13 +555,17 @@ void set_camera(SceneFrame& frame) {
     // OPENRAC_BLACK_CLEAR: black under the world, as the PS2 model starts (regress.py oracle).
     static const bool black_clear = env::flag(env::Var::BlackClear);
 
-    input.clear_colour = !black_clear && has_camera && (scene.draws & kLevelLayers) != 0
-                             ? std::array<float, 4>{background[0], background[1], background[2], 1}
-                             : std::array<float, 4>{0, 0, 0, 1};
-    set_buckets(frame);
-    input.camera = drawn.value_or(camera);
-    input.pvs_bypass = mods::host_camera_overridden()
-                       || (scene.gameplay_camera && mods::camera_visibility_bypassed());
+    return !black_clear && has_camera && (scene.draws & kLevelLayers) != 0
+               ? std::array<float, 4>{background[0], background[1], background[2], 1}
+               : std::array<float, 4>{0, 0, 0, 1};
+}
+
+// Opens the camera's lens for a mod's field of view or the player's gameplay field of view, and
+// tells the game's view tests how far (`has_camera`: the frame has a camera).
+void open_lens(SceneFrame& frame, bool has_camera) {
+    const Kept& scene = frame.scene;
+    auto& input = frame.input;
+
     // Adjust the guarded gameplay lens before the debug camera can replace it. Scaling both
     // projection axes preserves the native aspect ratio and the picture's widescreen expansion.
     // The level's world under the pause menu keeps the lens it was paused with (keep_tick). A tick
@@ -562,21 +603,15 @@ void set_camera(SceneFrame& frame) {
 
     // The game's view tests of the next ticks open by as much (openrac_game_view_opened).
     set_view_opened(opened);
+}
 
-    // The debug camera can only take over a frame with a camera.
-    if (has_camera) {
-        owner.debug_camera.apply(input, frame.output.camera_debug, scene.level);
-        frame.output.freecam = owner.debug_camera.drawn();
-        frame.output.camera_level = scene.level;
-    }
+// Updates the probe regions for the frame's camera, sets the level's shadows up once a background
+// bake becomes usable, and selects the visible probes after the world's depth when asked.
+void select_probes(SceneFrame& frame) {
+    SceneRenderState& owner = frame.owner;
+    const Kept& scene = frame.scene;
+    auto& input = frame.input;
 
-    const auto& visibility_camera = input.culling_camera ? *input.culling_camera : input.camera;
-
-    owner.scene.choose_scenery(
-        frame.graphics.draw_distance_scale(),
-        visibility_camera.position,
-        visibility_camera.projection
-    );
     const bool had_probes = owner.scene.probe_data_available();
 
     owner.scene.update_probe_regions(input.camera);
@@ -597,7 +632,384 @@ void set_camera(SceneFrame& frame) {
             : std::function<void(renderer::WorldDepth)>{};
 }
 
+// Configures visible buckets, the interpolated camera and probe selection.
+void set_camera(SceneFrame& frame) {
+    SceneRenderState& owner = frame.owner;
+    const Kept& scene = frame.scene;
+    auto& input = frame.input;
+
+    // Turned by the late camera latch (frontend/camera_latch.h) when it is on.
+    const auto state = turned_camera(
+        scene.has_prev_state && frame.output.alpha < 1.0f
+            ? blend_camera(scene.prev_state, scene.state, frame.output.alpha, camera_pace(scene))
+            : scene.state,
+        {frame.output.latch_yaw, frame.output.latch_pivot, frame.output.latch_pitch}
+    );
+    const renderer::Camera camera = game_camera(frame, state);
+
+    // No camera yet (loading, fades between programs): a black frame, not the level's background.
+    // Nor one the guard refuses with no good one to draw instead, nor a tick that draws no world
+    // (a loading screen's or a new game's captions, whose view context holds the levels' colours
+    // as they come and go). With a world, the colour the game clears to (the level settings'
+    // background, which a mod can change), else the extracted level's. Mobys alone are no level:
+    // the game cleared to black under them (frontend/tick_picture.h, kLevelLayers).
+    const std::optional<renderer::Camera> drawn =
+        scene.has_camera ? guard_camera(owner, state, camera, scene.frame) : std::nullopt;
+    const bool has_camera = drawn.has_value();
+
+    frame.has_camera = has_camera;
+    input.clear_colour = clear_colour(frame, has_camera);
+    set_buckets(frame);
+    input.camera = drawn.value_or(camera);
+    input.pvs_bypass = mods::host_camera_overridden()
+                       || (scene.gameplay_camera && mods::camera_visibility_bypassed());
+    open_lens(frame, has_camera);
+
+    // The debug camera can only take over a frame with a camera.
+    if (has_camera) {
+        owner.debug_camera.apply(input, frame.output.camera_debug, scene.level);
+        frame.output.freecam = owner.debug_camera.drawn();
+        frame.output.camera_level = scene.level;
+    }
+
+    const auto& visibility_camera = input.culling_camera ? *input.culling_camera : input.camera;
+
+    owner.scene.choose_scenery(
+        frame.graphics.draw_distance_scale(),
+        visibility_camera.position,
+        visibility_camera.projection
+    );
+    select_probes(frame);
+}
+
 // ---- World recording ----
+
+// Restores the last frame's let-go samples for a frame drawn over it, or marks them written for
+// a fresh one.
+void restore_or_clear_samples(SceneRenderState& owner, const renderer::FrameInput& input) {
+    // The last frame's samples were let go as they were resolved: one drawn over it starts
+    // from its resolved colour, any other clears them.
+    if (owner.frame.samples_let_go()) {
+        // A frame drawn over the last one starts from its resolved colour.
+        if (input.keep_colour) {
+            owner.frame.restore_samples();
+        } else {
+            // A fresh frame clears them instead.
+            owner.frame.samples_written();
+        }
+    }
+}
+
+// Returns the frame's render target, with the single-sample depth `enhanced` passes read.
+renderer::RenderTarget world_target(const SceneFrame& frame, bool enhanced) {
+    const SceneRenderState& owner = frame.owner;
+    const auto& graphics = frame.graphics;
+    const int width = frame.output.width;
+    const int height = frame.output.height;
+    const float picture_scale = frame.picture_scale;
+    renderer::RenderTarget target{owner.frame.id(), width, height, picture_scale};
+
+    // Enhanced passes read the frame's single-sample depth.
+    if (enhanced) {
+        target.depth_texture = owner.frame.depth_texture();
+    }
+
+    target.resolve_framebuffer = owner.frame.resolve_target();
+    target.resolves_itself = owner.frame.resolves_itself();
+    target.wide_2d = picture_scale < 1.0f && graphics.hud == settings::Hud::Edges;
+
+    return target;
+}
+
+// The colour passes over a world drawn with enhanced graphics: whether any runs, and what runs
+// them.
+struct ColourFinish {
+    bool wanted = false;          // Bloom or the tone mapping preview is on.
+    std::function<void()> run{};  // Runs them on the frame; empty when none is wanted.
+};
+
+// Returns the colour passes the frame's world gets: bloom and the tone mapping preview, with
+// `enhanced` graphics over a world of its own.
+ColourFinish colour_finish(const SceneFrame& frame, bool enhanced) {
+    SceneRenderState& owner = frame.owner;
+    const Kept& scene = frame.scene;
+    const auto& graphics = frame.graphics;
+    const auto& input = frame.input;
+
+    // 0x1F is the world layers (kWorldLayers): the colour passes run only over a world.
+    const bool enhanced_world_colour =
+        enhanced && scene.has_camera && !input.keep_colour && (scene.draws & 0x1Fu) != 0;
+    const bool bloom_colour =
+        enhanced_world_colour && graphics.bloom.enabled && graphics.bloom.strength > 0.0f;
+    const bool grade_colour = enhanced_world_colour && graphics.agx_preview;
+    const bool finish_world_colour = bloom_colour || grade_colour;
+
+    ColourFinish finish{finish_world_colour, {}};
+
+    // Bloom and optional tone mapping are colour-only and run before late world/HUD work.
+    if (finish_world_colour) {
+        // The before-HUD chain calls this on the render thread, after the world's draw; `owner`
+        // outlives it.
+        finish.run = [&owner,
+                      bloom_colour,
+                      bloom = graphics.bloom,
+                      grade_colour,
+                      exposure = graphics.adjusted_agx_exposure()] {
+            // Bloom first, when on.
+            if (bloom_colour) {
+                crash::breadcrumb("bloom");
+                owner.bloom.apply(owner.frame, bloom);
+            }
+
+            // Then the tone mapping preview, when on.
+            if (grade_colour) {
+                crash::breadcrumb("tone mapping");
+                owner.agx.apply(owner.frame, exposure);
+            }
+        };
+    }
+
+    return finish;
+}
+
+// Begins the temporal pass on `target` when the frame wants it over a world of its own; it may
+// run `finish_colour` itself. Returns whether it does (`finish_world_colour`: one is wanted).
+bool begin_temporal(
+    SceneFrame& frame,
+    renderer::RenderTarget& target,
+    const std::function<void()>& finish_colour,
+    bool finish_world_colour
+) {
+    SceneRenderState& owner = frame.owner;
+    const Kept& scene = frame.scene;
+    const auto& graphics = frame.graphics;
+    auto& input = frame.input;
+    const bool temporal_wanted = frame.temporal;
+
+    bool colour_finished_by_temporal = false;
+
+    // Loading/menu snapshots bypass history; active world frames resolve before the final HUD bucket.
+    if (temporal_wanted && !input.keep_colour) {
+        std::string temporal_error;
+
+        const enhanced::TemporalFrame temporal{
+            input,
+            target,
+            owner.frame,
+            owner.scene,
+            owner.renderer->textures(),
+            scene.level,
+            graphics.motion_blur,
+            graphics.motion_blur_strength,
+            scene.cutscene,
+            graphics.motion_blur_settings,
+            finish_colour
+        };
+        const bool active = owner.temporal->begin(
+            temporal, graphics.temporal_quality, graphics.temporal_sharpness, temporal_error
+        );
+        colour_finished_by_temporal = active && finish_world_colour;
+
+        // The temporal module reports recoverable setup failures without throwing.
+        if (!active && !temporal_error.empty()) {
+            log::error("{}", temporal_error);
+        }
+    }
+
+    return colour_finished_by_temporal;
+}
+
+// Wraps the before-HUD work with the mods' drawing under the game's 2D, when they drew any.
+void wrap_under_hud(SceneFrame& frame) {
+    auto& input = frame.input;
+
+    // The mods' drawing under the game's 2D (interface 1.41): after what came before the HUD
+    // (the world kept for the menus is taken without it), and under the heat haze's wrap.
+    if (!frame.output.under_hud.vertices().empty()) {
+        auto before_hud = std::move(input.before_hud);
+
+        // The renderer calls this on the render thread before the HUD's 2D; `frame` outlives
+        // the render.
+        input.before_hud = [&frame,
+                            before_hud =
+                                std::move(before_hud)](const renderer::RenderTarget& hud_target) {
+            // The earlier before-HUD work runs first, then the mods' drawing.
+            if (before_hud) {
+                before_hud(hud_target);
+            }
+
+            mod_overlay::draw_under_hud(
+                frame.output.under_hud, hud_target.framebuffer, hud_target.width, hud_target.height
+            );
+        };
+    }
+}
+
+// Wraps the before-HUD work with the mods' heat haze, over a world of its own (`split`: split
+// screen, which has none); OPENRAC_HAZE_LOG logs the first frames with haze.
+void wrap_haze(SceneFrame& frame, bool split) {
+    SceneRenderState& owner = frame.owner;
+    const Kept& scene = frame.scene;
+    auto& input = frame.input;
+
+    // The mods' heat haze (interface 1.12), over the world and under the HUD.
+    static const bool& haze_log = stats::probe(
+        "OPENRAC_HAZE_LOG", "the frame-copy strips and their heat haze patches, in the log"
+    );
+    static int haze_logged = 0;
+
+    // With OPENRAC_HAZE_LOG, the first 24 frames with haze are logged.
+    if (haze_log && !scene.haze.empty() && haze_logged < 24) {
+        ++haze_logged;
+        log::info(
+            "haze drawn frame {}: {} patches, camera {}, keep colour {}, under menu {}, draws "
+            "{:#x}",
+            scene.frame,
+            scene.haze.size(),
+            scene.has_camera,
+            input.keep_colour,
+            scene.world_under_menu,
+            scene.draws
+        );
+    }
+
+    // The haze needs a world of its own: not a kept picture, a world under a menu or split
+    // screen (0x1F is kWorldLayers).
+    if (!scene.haze.empty() && scene.has_camera && !input.keep_colour && !scene.world_under_menu
+        && (scene.draws & 0x1Fu) != 0 && !split) {
+        auto before_hud = std::move(input.before_hud);
+
+        // The renderer calls this on the render thread before the HUD's 2D; `owner` and `scene`
+        // outlive the render.
+        input.before_hud =
+            [&owner,
+             &scene,
+             view_projection = renderer::multiply(input.camera.projection, input.camera.view),
+             before_hud = std::move(before_hud)](const renderer::RenderTarget& hud_target) {
+                owner.haze.apply(
+                    owner.frame,
+                    view_projection,
+                    scene.haze,
+                    static_cast<float>(static_cast<double>(scene.frame) / program::tick_rate())
+                );
+
+                // The earlier before-HUD work runs after the haze.
+                if (before_hud) {
+                    before_hud(hud_target);
+                }
+            };
+    }
+}
+
+// Wraps the before-HUD work with the colour passes `finish_colour`, run first, unless the
+// temporal pass ran them (`colour_finished_by_temporal`); `finish_world_colour`: one is wanted.
+void wrap_colour_finish(
+    renderer::FrameInput& input,
+    std::function<void()>& finish_colour,
+    bool finish_world_colour,
+    bool colour_finished_by_temporal
+) {
+    // Bloom and tone mapping the temporal pass did not run go before the rest of the before-HUD
+    // work.
+    if (finish_world_colour && !colour_finished_by_temporal) {
+        auto before_hud = std::move(input.before_hud);
+
+        // The renderer calls this on the render thread before the HUD's 2D.
+        input.before_hud = [finish_colour = std::move(finish_colour),
+                            before_hud =
+                                std::move(before_hud)](const renderer::RenderTarget& hud_target) {
+            finish_colour();
+
+            // The earlier before-HUD work runs after the colour finish.
+            if (before_hud) {
+                before_hud(hud_target);
+            }
+        };
+    }
+}
+
+// Wraps the before-HUD work with photo mode's depth blur, over a world of its own (`split`: split
+// screen, which has none).
+void wrap_depth_blur(SceneFrame& frame, bool split) {
+    SceneRenderState& owner = frame.owner;
+    const Kept& scene = frame.scene;
+    auto& input = frame.input;
+    const auto& photo = frame.output.camera_debug.photo;
+
+    // Photo mode's depth blur: over all of the world above, under the HUD.
+    if (photo && photo->depth_blur > 0.0f && scene.has_camera && !input.keep_colour
+        && !scene.world_under_menu && !split) {
+        auto before_hud = std::move(input.before_hud);
+
+        // The renderer calls this on the render thread before the HUD's 2D; `owner` outlives
+        // the render.
+        input.before_hud = [&owner,
+                            view = *photo,
+                            projection = input.camera.projection,
+                            seconds = frame.output.camera_debug.seconds,
+                            before_hud =
+                                std::move(before_hud)](const renderer::RenderTarget& hud_target) {
+            // The earlier before-HUD work runs before the blur.
+            if (before_hud) {
+                before_hud(hud_target);
+            }
+
+            owner.photo_dof.apply(
+                owner.frame, projection, view.depth_blur, view.depth_range, view.focus, seconds
+            );
+        };
+    }
+}
+
+// Draws a split screen frame into `target`: the views' pictures are its world, put on it before
+// the HUD's 2D, and the frame's own render draws only the HUD over them.
+void render_split(SceneFrame& frame, renderer::RenderTarget& target) {
+    SceneRenderState& owner = frame.owner;
+    const Kept& scene = frame.scene;
+    auto& input = frame.input;
+
+    // Split screen: the views' pictures are the frame's world. Each view whose World the 2D
+    // path reaches is drawn there, over what the game drew in it before (its viewport's clear)
+    // and under its HUD; the others are put on the frame before anything that reads the world
+    // drawn (the read-back copy, bloom) and under the 2D.
+    std::uint32_t in_stream = 0;
+
+    input.view_pictures = stream_view_pictures(owner, scene, in_stream);
+    auto before_hud = std::move(input.before_hud);
+
+    // The renderer calls this on the render thread before the HUD's 2D; `owner` outlives the
+    // render.
+    input.before_hud = [&owner, in_stream, before_hud = std::move(before_hud)](
+                           const renderer::RenderTarget& hud_target
+                       ) {
+        put_split_views(
+            owner, hud_target.framebuffer, hud_target.width, hud_target.height, in_stream
+        );
+
+        // The earlier before-HUD work runs after the views are put on the frame.
+        if (before_hud) {
+            before_hud(hud_target);
+        }
+    };
+    std::vector<std::pair<renderer::BucketRenderer*, bool>> world_buckets;
+
+    // The world buckets are turned off for the frame's own render, which draws only the HUD
+    // over the views.
+    for (const auto& bucket : owner.renderer->renderers()) {
+        // Every bucket but the HUD is kept, to be turned back on after.
+        if (bucket->bucket() != renderer::Bucket::Hud) {
+            world_buckets.emplace_back(bucket.get(), bucket->enabled);
+            bucket->enabled = false;
+        }
+    }
+
+    owner.renderer->render(input, target);
+
+    // The world buckets get back the state they had.
+    for (const auto& [bucket, enabled] : world_buckets) {
+        bucket->enabled = enabled;
+    }
+}
 
 // Records the submitted world and temporal resolve before native HUD drawing. Returns whether this
 // frame drew anew (a repeated frame keeps the picture drawn before).
@@ -606,284 +1018,93 @@ bool draw_world(SceneFrame& frame) {
     const Kept& scene = frame.scene;
     const auto& graphics = frame.graphics;
     auto& input = frame.input;
-    const int width = frame.output.width;
-    const int height = frame.output.height;
-    const float picture_scale = frame.picture_scale;
-    const bool temporal_wanted = frame.temporal;
 
     // Repeated pause-menu frames preserve the already completed world; a tick drawn over the last
     // picture draws its 2D once, on its first frame (drawn again, a fade's darkening would add up).
-    if (owner.renderer && !owner.repeat_frame && !(owner.overdraw && !frame.output.first)) {
-        // [debug tools] The passes hidden in the overlay; the render timed (common/stats.h).
-        debug_overlay::before_render(owner.renderer.get(), frame.input.frame);
-        const stats::Scope render_scope("render");
+    if (!owner.renderer || owner.repeat_frame || (owner.overdraw && !frame.output.first)) {
+        return false;
+    }
 
-        // The last frame's samples were let go as they were resolved: one drawn over it starts
-        // from its resolved colour, any other clears them.
-        if (owner.frame.samples_let_go()) {
-            // A frame drawn over the last one starts from its resolved colour.
-            if (input.keep_colour) {
-                owner.frame.restore_samples();
-            } else {
-                // A fresh frame clears them instead.
-                owner.frame.samples_written();
-            }
-        }
+    // [debug tools] The passes hidden in the overlay; the render timed (common/stats.h).
+    debug_overlay::before_render(owner.renderer.get(), frame.input.frame);
+    const stats::Scope render_scope("render");
 
-        // Split screen: each view's world into its own picture first (none: the views forgotten).
-        draw_split_views(frame);
-        const bool split = split_screen(scene) && frame.has_camera;
-        renderer::RenderTarget target{owner.frame.id(), width, height, picture_scale};
-        const bool enhanced = graphics.enhanced_graphics && owner.enhanced_graphics_available();
+    restore_or_clear_samples(owner, input);
 
-        // Enhanced passes read the frame's single-sample depth.
-        if (enhanced) {
-            target.depth_texture = owner.frame.depth_texture();
-        }
+    // Split screen: each view's world into its own picture first (none: the views forgotten).
+    draw_split_views(frame);
+    const bool split = split_screen(scene) && frame.has_camera;
+    const bool enhanced = graphics.enhanced_graphics && owner.enhanced_graphics_available();
+    renderer::RenderTarget target = world_target(frame, enhanced);
+    ColourFinish finish = colour_finish(frame, enhanced);
 
-        target.resolve_framebuffer = owner.frame.resolve_target();
-        target.resolves_itself = owner.frame.resolves_itself();
-        target.wide_2d = picture_scale < 1.0f && graphics.hud == settings::Hud::Edges;
+    const bool colour_finished_by_temporal =
+        begin_temporal(frame, target, finish.run, finish.wanted);
 
-        // 0x1F is the world layers (kWorldLayers): the colour passes run only over a world.
-        const bool enhanced_world_colour =
-            enhanced && scene.has_camera && !input.keep_colour && (scene.draws & 0x1Fu) != 0;
-        const bool bloom_colour =
-            enhanced_world_colour && graphics.bloom.enabled && graphics.bloom.strength > 0.0f;
-        const bool grade_colour = enhanced_world_colour && graphics.agx_preview;
-        const bool finish_world_colour = bloom_colour || grade_colour;
+    wrap_under_hud(frame);
+    wrap_haze(frame, split);
+    wrap_colour_finish(input, finish.run, finish.wanted, colour_finished_by_temporal);
+    wrap_depth_blur(frame, split);
 
-        std::function<void()> finish_colour;
+    const auto& photo = frame.output.camera_debug.photo;
 
-        // Bloom and optional tone mapping are colour-only and run before late world/HUD work.
-        if (finish_world_colour) {
-            // The before-HUD chain calls this on the render thread, after the world's draw; `owner`
-            // outlives it.
-            finish_colour = [&owner,
-                             bloom_colour,
-                             bloom = graphics.bloom,
-                             grade_colour,
-                             exposure = graphics.adjusted_agx_exposure()] {
-                // Bloom first, when on.
-                if (bloom_colour) {
-                    crash::breadcrumb("bloom");
-                    owner.bloom.apply(owner.frame, bloom);
-                }
-
-                // Then the tone mapping preview, when on.
-                if (grade_colour) {
-                    crash::breadcrumb("tone mapping");
-                    owner.agx.apply(owner.frame, exposure);
-                }
-            };
-        }
-
-        bool colour_finished_by_temporal = false;
-
-        // Loading/menu snapshots bypass history; active world frames resolve before the final HUD bucket.
-        if (temporal_wanted && !input.keep_colour) {
-            std::string temporal_error;
-
-            const enhanced::TemporalFrame temporal{
-                input,
-                target,
-                owner.frame,
-                owner.scene,
-                owner.renderer->textures(),
-                scene.level,
-                graphics.motion_blur,
-                graphics.motion_blur_strength,
-                scene.cutscene,
-                graphics.motion_blur_settings,
-                finish_colour
-            };
-            const bool active = owner.temporal->begin(
-                temporal, graphics.temporal_quality, graphics.temporal_sharpness, temporal_error
-            );
-            colour_finished_by_temporal = active && finish_world_colour;
-
-            // The temporal module reports recoverable setup failures without throwing.
-            if (!active && !temporal_error.empty()) {
-                log::error("{}", temporal_error);
-            }
-        }
-
-        // The mods' drawing under the game's 2D (interface 1.41): after what came before the HUD
-        // (the world kept for the menus is taken without it), and under the heat haze's wrap.
-        if (!frame.output.under_hud.vertices().empty()) {
-            auto before_hud = std::move(input.before_hud);
-
-            // The renderer calls this on the render thread before the HUD's 2D; `frame` outlives
-            // the render.
-            input.before_hud = [&frame, before_hud = std::move(before_hud)](
-                                   const renderer::RenderTarget& hud_target
-                               ) {
-                // The earlier before-HUD work runs first, then the mods' drawing.
-                if (before_hud) {
-                    before_hud(hud_target);
-                }
-
-                mod_overlay::draw_under_hud(
-                    frame.output.under_hud,
-                    hud_target.framebuffer,
-                    hud_target.width,
-                    hud_target.height
-                );
-            };
-        }
-
-        // The mods' heat haze (interface 1.12), over the world and under the HUD.
-        static const bool& haze_log = stats::probe(
-            "OPENRAC_HAZE_LOG", "the frame-copy strips and their heat haze patches, in the log"
-        );
-        static int haze_logged = 0;
-
-        // With OPENRAC_HAZE_LOG, the first 24 frames with haze are logged.
-        if (haze_log && !scene.haze.empty() && haze_logged < 24) {
-            ++haze_logged;
-            log::info(
-                "haze drawn frame {}: {} patches, camera {}, keep colour {}, under menu {}, draws "
-                "{:#x}",
-                scene.frame,
-                scene.haze.size(),
-                scene.has_camera,
-                input.keep_colour,
-                scene.world_under_menu,
-                scene.draws
-            );
-        }
-
-        // The haze needs a world of its own: not a kept picture, a world under a menu or split
-        // screen (0x1F is kWorldLayers).
-        if (!scene.haze.empty() && scene.has_camera && !input.keep_colour && !scene.world_under_menu
-            && (scene.draws & 0x1Fu) != 0 && !split) {
-            auto before_hud = std::move(input.before_hud);
-
-            // The renderer calls this on the render thread before the HUD's 2D; `owner` and `scene`
-            // outlive the render.
-            input.before_hud =
-                [&owner,
-                 &scene,
-                 view_projection = renderer::multiply(input.camera.projection, input.camera.view),
-                 before_hud = std::move(before_hud)](const renderer::RenderTarget& hud_target) {
-                    owner.haze.apply(
-                        owner.frame,
-                        view_projection,
-                        scene.haze,
-                        static_cast<float>(static_cast<double>(scene.frame) / program::tick_rate())
-                    );
-
-                    // The earlier before-HUD work runs after the haze.
-                    if (before_hud) {
-                        before_hud(hud_target);
-                    }
-                };
-        }
-
-        // Bloom and tone mapping the temporal pass did not run go before the rest of the before-HUD
-        // work.
-        if (finish_world_colour && !colour_finished_by_temporal) {
-            auto before_hud = std::move(input.before_hud);
-
-            // The renderer calls this on the render thread before the HUD's 2D.
-            input.before_hud =
-                [finish_colour = std::move(finish_colour),
-                 before_hud = std::move(before_hud)](const renderer::RenderTarget& hud_target) {
-                    finish_colour();
-
-                    // The earlier before-HUD work runs after the colour finish.
-                    if (before_hud) {
-                        before_hud(hud_target);
-                    }
-                };
-        }
-
-        const auto& photo = frame.output.camera_debug.photo;
-
-        // Photo mode's depth blur: over all of the world above, under the HUD.
-        if (photo && photo->depth_blur > 0.0f && scene.has_camera && !input.keep_colour
-            && !scene.world_under_menu && !split) {
-            auto before_hud = std::move(input.before_hud);
-
-            // The renderer calls this on the render thread before the HUD's 2D; `owner` outlives
-            // the render.
-            input.before_hud = [&owner,
-                                view = *photo,
-                                projection = input.camera.projection,
-                                seconds = frame.output.camera_debug.seconds,
-                                before_hud = std::move(before_hud)](
-                                   const renderer::RenderTarget& hud_target
-                               ) {
-                // The earlier before-HUD work runs before the blur.
-                if (before_hud) {
-                    before_hud(hud_target);
-                }
-
-                owner.photo_dof.apply(
-                    owner.frame, projection, view.depth_blur, view.depth_range, view.focus, seconds
-                );
-            };
-        }
-
-        // One picture: the whole world into the frame.
-        if (!split) {
-            owner.renderer->render(input, target);
-
-            // Photo mode's large photo, from the frame as drawn.
-            if (photo && photo->shot) {
-                capture_photo(owner.frame, *photo->shot);
-            }
-
-            return true;
-        }
-
-        // Split screen: the views' pictures are the frame's world. Each view whose World the 2D
-        // path reaches is drawn there, over what the game drew in it before (its viewport's clear)
-        // and under its HUD; the others are put on the frame before anything that reads the world
-        // drawn (the read-back copy, bloom) and under the 2D.
-        std::uint32_t in_stream = 0;
-
-        input.view_pictures = stream_view_pictures(owner, scene, in_stream);
-        auto before_hud = std::move(input.before_hud);
-
-        // The renderer calls this on the render thread before the HUD's 2D; `owner` outlives the
-        // render.
-        input.before_hud = [&owner, in_stream, before_hud = std::move(before_hud)](
-                               const renderer::RenderTarget& hud_target
-                           ) {
-            put_split_views(
-                owner, hud_target.framebuffer, hud_target.width, hud_target.height, in_stream
-            );
-
-            // The earlier before-HUD work runs after the views are put on the frame.
-            if (before_hud) {
-                before_hud(hud_target);
-            }
-        };
-        std::vector<std::pair<renderer::BucketRenderer*, bool>> world_buckets;
-
-        // The world buckets are turned off for the frame's own render, which draws only the HUD
-        // over the views.
-        for (const auto& bucket : owner.renderer->renderers()) {
-            // Every bucket but the HUD is kept, to be turned back on after.
-            if (bucket->bucket() != renderer::Bucket::Hud) {
-                world_buckets.emplace_back(bucket.get(), bucket->enabled);
-                bucket->enabled = false;
-            }
-        }
-
+    // One picture: the whole world into the frame.
+    if (!split) {
         owner.renderer->render(input, target);
 
-        // The world buckets get back the state they had.
-        for (const auto& [bucket, enabled] : world_buckets) {
-            bucket->enabled = enabled;
+        // Photo mode's large photo, from the frame as drawn.
+        if (photo && photo->shot) {
+            capture_photo(owner.frame, *photo->shot);
         }
 
         return true;
     }
 
-    return false;
+    render_split(frame, target);
+
+    return true;
 }
+
+// Waits for the GPU when the frame's cost is measured, lets the frame's samples go on Vulkan, and
+// publishes what the frame drew and its timings (`scene_done`, `recorded`: when each step ended).
+void finish_output(
+    SceneFrame& frame,
+    std::chrono::steady_clock::time_point scene_done,
+    std::chrono::steady_clock::time_point recorded
+) {
+    SceneRenderState& owner = frame.owner;
+    const auto& graphics = frame.graphics;
+    FramePresentation& output = frame.output;
+
+    // Frame-cost diagnostics deliberately stall the GPU, matching their synchronous reference behaviour.
+    if (output.measure_cost) {
+        const profiling::Zone trace("Diagnostic GPU wait", profiling::ZoneColour::Idle);
+
+        gl::glFinish();
+    }
+
+#if defined(OPENRAC_VULKAN)
+    // The frame's samples are let go as they are resolved: a tiled GPU (a phone's) then writes out
+    // only the resolved colour, not every sample (at 4x and 3120x1440, 72 MB a frame). Not in a
+    // run of ticks drawn over the last picture (a fade): the next one blends over every sample.
+    if (gl::is_vulkan() && owner.frame.samples() > 1 && !owner.frame.resolves_itself()
+        && !owner.frame.samples_let_go() && !owner.overdraw
+        && vkgl::resolve_dropping_samples(owner.frame.id(), owner.frame.resolve_target())) {
+        owner.frame.samples_dropped();
+    }
+#endif
+    output.shown = owner.frame.resolved();
+    output.camera = frame.input.camera;
+    output.has_camera = frame.has_camera;
+    output.world_under_menu = frame.scene.world_under_menu;
+    output.tick = frame.input.frame;
+    output.enhanced_graphics = graphics.enhanced_graphics && owner.enhanced_graphics_available();
+    output.finished = std::chrono::steady_clock::now();
+    output.scene_seconds = std::chrono::duration<double>(scene_done - output.started).count();
+    output.record_seconds = std::chrono::duration<double>(recorded - scene_done).count();
+    output.gpu_seconds = std::chrono::duration<double>(output.finished - recorded).count();
+}
+
 }  // namespace
 
 renderer::CloudShadowSettings level_cloud_shadows() {
@@ -944,33 +1165,7 @@ void render_scene(
 
     const auto recorded = std::chrono::steady_clock::now();
 
-    // Frame-cost diagnostics deliberately stall the GPU, matching their synchronous reference behaviour.
-    if (output.measure_cost) {
-        const profiling::Zone trace("Diagnostic GPU wait", profiling::ZoneColour::Idle);
-
-        gl::glFinish();
-    }
-
-#if defined(OPENRAC_VULKAN)
-    // The frame's samples are let go as they are resolved: a tiled GPU (a phone's) then writes out
-    // only the resolved colour, not every sample (at 4x and 3120x1440, 72 MB a frame). Not in a
-    // run of ticks drawn over the last picture (a fade): the next one blends over every sample.
-    if (gl::is_vulkan() && owner.frame.samples() > 1 && !owner.frame.resolves_itself()
-        && !owner.frame.samples_let_go() && !owner.overdraw
-        && vkgl::resolve_dropping_samples(owner.frame.id(), owner.frame.resolve_target())) {
-        owner.frame.samples_dropped();
-    }
-#endif
-    output.shown = owner.frame.resolved();
-    output.camera = frame.input.camera;
-    output.has_camera = frame.has_camera;
-    output.world_under_menu = snapshot.world_under_menu;
-    output.tick = frame.input.frame;
-    output.enhanced_graphics = graphics.enhanced_graphics && owner.enhanced_graphics_available();
-    output.finished = std::chrono::steady_clock::now();
-    output.scene_seconds = std::chrono::duration<double>(scene_done - output.started).count();
-    output.record_seconds = std::chrono::duration<double>(recorded - scene_done).count();
-    output.gpu_seconds = std::chrono::duration<double>(output.finished - recorded).count();
+    finish_output(frame, scene_done, recorded);
 }
 
 }  // namespace openrac::frontend

@@ -30,13 +30,13 @@ struct Capture {
 
     // A word of the game's, in the loaded program: from the executable's addresses, or from the
     // level's whose program the profile names them in.
-    gaddr relocate(std::uint32_t address) const {
+    [[nodiscard]] gaddr relocate(std::uint32_t address) const {
         return words_level >= 0 ? openrac_relocate_level_data(words_level, address)
                                 : openrac_relocate_data(address);
     }
 
     // Resolves a record table only when its aligned extent fits in the captured RAM.
-    gaddr table(std::uint32_t address, std::size_t count, std::size_t size) const {
+    [[nodiscard]] gaddr table(std::uint32_t address, std::size_t count, std::size_t size) const {
         // Missing globals and empty layers have no table to capture.
         if (address == 0 || count == 0) {
             return 0;
@@ -49,7 +49,7 @@ struct Capture {
             return 0;
         }
 
-        gaddr at;
+        gaddr at = 0;
 
         std::memcpy(&at, ram.data() + word, 4);
 
@@ -58,7 +58,7 @@ struct Capture {
     }
 
     // Reads a relocated pointer or cap from the captured RAM.
-    std::optional<std::uint32_t> word_at_address(std::uint32_t address) const {
+    [[nodiscard]] std::optional<std::uint32_t> word_at_address(std::uint32_t address) const {
         const gaddr at = relocate(address);
 
         // Unavailable or truncated globals leave their optional cap unset.
@@ -66,7 +66,7 @@ struct Capture {
             return std::nullopt;
         }
 
-        std::uint32_t v;
+        std::uint32_t v = 0;
 
         std::memcpy(&v, ram.data() + at, 4);
 
@@ -244,7 +244,7 @@ struct Capture {
 
                 std::memcpy(output.scenery.shrub_spheres[i].data(), r, 16);
                 std::memcpy(&output.scenery.shrub_lights[i], r + 0x1E, 2);
-                float own;
+                float own = 0.0f;
 
                 std::memcpy(&own, r + 0x10, 4);
                 const float reach = std::min(own, cap);
@@ -260,6 +260,7 @@ struct Capture {
 
 }  // namespace
 
+// NOLINTNEXTLINE(readability-function-size): seven parameters, kept for its callers (frame.cpp and its test)
 CapturedScenery capture_scenery(
     std::span<const std::uint8_t> ram,
     const std::array<std::uint32_t, 4>& words,

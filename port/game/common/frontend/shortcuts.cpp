@@ -66,7 +66,7 @@ std::string file_key(Id id) {
 
 // What the controls file says, or nothing (no file yet, no key).
 std::optional<std::string> stored(Id id) {
-    controls::Store* store = controls_store();
+    const controls::Store* store = controls_store();
 
     // No controls file is open yet, so nothing is stored.
     if (store == nullptr) {

@@ -59,6 +59,7 @@ constexpr std::uint64_t kTrxdir = 0x53;
 
 // Closes the stream's file when the stream goes.
 struct FileCloser {
+    // NOLINTNEXTLINE(cppcoreguidelines-owning-memory): the deleter of Stream::file, which owns it
     void operator()(std::FILE* file) const { std::fclose(file); }
 };
 
@@ -88,7 +89,8 @@ struct Stream {
 
 // The stream OPENRAC_LIST_STREAM names, opened on first use; null when unset or not writable.
 Stream* stream() {
-    static Stream* s = [] {
+    // NOLINTNEXTLINE(misc-const-correctness): the callers write through the pointer it returns
+    static Stream* const s = [] {
         const std::optional<std::string_view> path = env::value(env::Var::ListStream);
 
         // No file named: nothing is recorded.
@@ -97,6 +99,7 @@ Stream* stream() {
         }
 
         static Stream owned;
+        // NOLINTNEXTLINE(cppcoreguidelines-owning-memory): Stream::file owns it from here
         owned.file.reset(std::fopen(std::string(*path).c_str(), "wb"));
 
         // A path that cannot be written is reported once, and the run goes on without it.
@@ -177,12 +180,40 @@ bool pictured(const Stream* s) {
     return past <= kWalkLag && static_cast<std::int64_t>(later - past) >= from;
 }
 
+// Appends `pixels` (`qwords` quadwords, the last padded with zeros) to `vif` as IMAGE GIF tags of
+// at most kMostImageQuadwords each, each behind its VIF DIRECT code.
+void put_image_tags(
+    std::vector<std::uint8_t>& vif, std::span<const std::uint8_t> pixels, std::size_t qwords
+) {
+    // Each pass writes one IMAGE tag and its quadwords; the last tag carries EOP.
+    for (std::size_t at = 0; at < qwords;) {
+        const std::size_t n = std::min(kMostImageQuadwords, qwords - at);
+
+        put_direct(vif, 1 + n);
+        put_u64(vif, n | (std::uint64_t{at + n == qwords} << kGifEopBit) | kGifImage);
+        put_u64(vif, 0);
+
+        const std::size_t from = vif.size();
+        const std::size_t first = at * kQuadword;
+        const std::size_t last = std::min(pixels.size(), (at + n) * kQuadword);
+
+        vif.insert(
+            vif.end(),
+            pixels.begin() + static_cast<std::ptrdiff_t>(first),
+            pixels.begin() + static_cast<std::ptrdiff_t>(last)
+        );
+        vif.resize(from + n * kQuadword, 0);
+        at += n;
+    }
+}
+
 }  // namespace
 
 bool armed() {
     return stream() != nullptr;
 }
 
+// NOLINTNEXTLINE(readability-function-size): eight parameters, kept for game_host.cpp's call
 void write_image(
     std::uint32_t base,
     std::uint32_t width_units,
@@ -224,27 +255,7 @@ void write_image(
     put_u64(vif, 0);  // TRXDIR 0: host to GS
     put_u64(vif, kTrxdir);
 
-    // Each pass writes one IMAGE tag and its quadwords; the last tag carries EOP.
-    for (std::size_t at = 0; at < qwords;) {
-        const std::size_t n = std::min(kMostImageQuadwords, qwords - at);
-
-        put_direct(vif, 1 + n);
-        put_u64(vif, n | (std::uint64_t{at + n == qwords} << kGifEopBit) | kGifImage);
-        put_u64(vif, 0);
-
-        const std::size_t from = vif.size();
-        const std::size_t first = at * kQuadword;
-        const std::size_t last = std::min(pixels.size(), (at + n) * kQuadword);
-
-        vif.insert(
-            vif.end(),
-            pixels.begin() + static_cast<std::ptrdiff_t>(first),
-            pixels.begin() + static_cast<std::ptrdiff_t>(last)
-        );
-        vif.resize(from + n * kQuadword, 0);
-        at += n;
-    }
-
+    put_image_tags(vif, pixels, qwords);
     put(s, "ORLI", vif);
 }
 

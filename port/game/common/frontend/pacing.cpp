@@ -31,6 +31,7 @@ steady_clock::time_point shown_at(
     return last_swap + duration_cast<steady_clock::duration>(duration<double>(n * interval));
 }
 
+// NOLINTNEXTLINE(readability-function-size): seven parameters, as the pacing tests and between() call it
 steady_clock::time_point between_limit(
     steady_clock::time_point next_tick,
     duration<double> period,

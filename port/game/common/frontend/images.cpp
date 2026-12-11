@@ -26,6 +26,7 @@
 
 namespace openrac::frontend {
 
+// NOLINTNEXTLINE(readability-function-size): eight parameters, as frontend.h declares it for its callers outside this pass
 void upload_image(
     std::uint32_t base,
     std::uint32_t width_units,
@@ -122,10 +123,14 @@ namespace {
 
 // The draw buffer as the game left it: the last frame with its world in, or null.
 const renderer::FrameBuffer* world_source() {
-    const renderer::FrameBuffer* source = g && g->render.last_world.id() != 0
-                                              ? &g->render.last_world
-                                          : g ? &g->render.frame
-                                              : nullptr;
+    const renderer::FrameBuffer* source = nullptr;
+
+    // The last frame with its world in, else the frame as drawn; none without a frontend.
+    if (g && g->render.last_world.id() != 0) {
+        source = &g->render.last_world;
+    } else if (g) {
+        source = &g->render.frame;
+    }
 
     return source != nullptr && source->id() != 0 && source->width() > 0 ? source : nullptr;
 }
@@ -173,6 +178,46 @@ void keep_world(const renderer::FrameBuffer& source, std::vector<std::uint8_t>* 
     });
 }
 
+// The chip's width in pixels, which store_image answers reads at.
+constexpr int kChipWidth = 512;
+
+// Keeps `source` as the frame snapshot and scales it into `chip`: kChipWidth x `lines`, RGBA, top
+// row first. OPENRAC_DUMP_SNAPSHOT=FILE.png writes the chip's copy, as the game gets it.
+void keep_chip(const renderer::FrameBuffer& source, int lines, std::vector<std::uint8_t>& chip) {
+    std::vector<std::uint8_t> full;
+
+    keep_world(source, &full);
+    renderer::g_frame_snapshot.picture = 0;
+    const int fw = source.width();
+    const int fh = source.height();
+
+    chip.assign(static_cast<std::size_t>(kChipWidth) * lines * 4, 0);
+
+    // Each chip pixel (4 bytes, RGBA) takes the frame pixel at its centre: (2 * cy + 1) / 2.
+    for (int cy = 0; cy < lines; ++cy) {
+        const int sy = std::min(fh - 1, (2 * cy + 1) * fh / (2 * lines));
+
+        // The same along the row.
+        for (int cx = 0; cx < kChipWidth; ++cx) {
+            const int sx = std::min(fw - 1, (2 * cx + 1) * fw / (2 * kChipWidth));
+            const std::uint8_t* p = full.data() + (static_cast<std::size_t>(sy) * fw + sx) * 4;
+
+            std::uint8_t* q = chip.data() + (static_cast<std::size_t>(cy) * kChipWidth + cx) * 4;
+
+            q[0] = p[0];
+            q[1] = p[1];
+            q[2] = p[2];
+            q[3] = 0x80;  // the GS's full alpha (assumed)
+        }
+    }
+
+    // OPENRAC_DUMP_SNAPSHOT=FILE.png: the answer, as the game gets it.
+    if (const std::optional<std::string> dump = env_string(env::Var::DumpSnapshot)) {
+        scene::write_png(*dump, kChipWidth, lines, chip);
+        log::info("frame read back at window frame {}, written to {}", g->index, *dump);
+    }
+}
+
 }  // namespace
 
 namespace recorder {
@@ -196,6 +241,7 @@ void snapshot_world(std::uint32_t id) {
 
 }  // namespace recorder
 
+// NOLINTNEXTLINE(readability-function-size): eight parameters, as frontend.h declares it for its callers outside this pass
 bool store_image(
     std::uint32_t base,
     std::uint32_t width_units,
@@ -224,44 +270,12 @@ bool store_image(
     // resolution for drawing it back, and scaled to the chip's 512 x (the draw buffer's lines) for the answer.
     static std::uint64_t read_at = ~0ull;
     static std::vector<std::uint8_t> chip;  // 512 x the draw buffer's lines, RGBA, top row first
-    constexpr int kChipWidth = 512;
     const int lines = renderer::g_draw_buffer_lines;
 
     // A window frame's first read keeps the frame and makes the chip's copy; later strips reuse it.
     if (read_at != g->index) {
-        std::vector<std::uint8_t> full;
-
-        keep_world(*source, &full);
-        renderer::g_frame_snapshot.picture = 0;
+        keep_chip(*source, lines, chip);
         read_at = g->index;
-        const int fw = source->width();
-        const int fh = source->height();
-
-        chip.assign(static_cast<std::size_t>(kChipWidth) * lines * 4, 0);
-
-        // Each chip pixel (4 bytes, RGBA) takes the frame pixel at its centre: (2 * cy + 1) / 2.
-        for (int cy = 0; cy < lines; ++cy) {
-            const int sy = std::min(fh - 1, (2 * cy + 1) * fh / (2 * lines));
-
-            // The same along the row.
-            for (int cx = 0; cx < kChipWidth; ++cx) {
-                const int sx = std::min(fw - 1, (2 * cx + 1) * fw / (2 * kChipWidth));
-                const std::uint8_t* p = full.data() + (static_cast<std::size_t>(sy) * fw + sx) * 4;
-
-                std::uint8_t* q =
-                    chip.data() + (static_cast<std::size_t>(cy) * kChipWidth + cx) * 4;
-                q[0] = p[0];
-                q[1] = p[1];
-                q[2] = p[2];
-                q[3] = 0x80;  // the GS's full alpha (assumed)
-            }
-        }
-
-        // OPENRAC_DUMP_SNAPSHOT=FILE.png: the answer, as the game gets it.
-        if (const std::optional<std::string> dump = env_string(env::Var::DumpSnapshot)) {
-            scene::write_png(*dump, kChipWidth, lines, chip);
-            log::info("frame read back at window frame {}, written to {}", g->index, *dump);
-        }
     }
 
     // Each pixel asked for comes from the chip's copy, at the place frame_pixel maps it to.

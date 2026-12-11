@@ -133,6 +133,35 @@ void write_line(std::FILE* file, const std::string& line) {
     std::fwrite(line.data(), 1, line.size(), file);
 }
 
+// The recording's line for pad `now`: before control it counts window frames (f), after it,
+// frames since control (`since`, c).
+std::string pad_line(const PadState& now, std::int64_t since) {
+    return std::format(
+        "{} {} {:04x} {} {} {} {}\n",
+        since >= 0 ? 'c' : 'f',
+        since >= 0 ? since : static_cast<std::int64_t>(g->index),
+        static_cast<unsigned>(now.buttons),
+        static_cast<unsigned>(now.analog[0]),
+        static_cast<unsigned>(now.analog[1]),
+        static_cast<unsigned>(now.analog[2]),
+        static_cast<unsigned>(now.analog[3])
+    );
+}
+
+// Writes where the hero is to the recording, after control every kPointEvery frames (`since`
+// counts from control), when the game can say.
+void write_hero_point(std::FILE* file, std::int64_t since) {
+    float p[3]{};
+    float r[3]{};
+    std::int32_t state = 0;
+
+    // After control, every kPointEvery frames, where the hero is, when the game can say.
+    if (since >= 0 && since % kPointEvery == 0 && openrac_game_hero != nullptr
+        && openrac_game_hero(p, r, &state) != 0) {
+        write_line(file, std::format("p {} {:.2f} {:.2f} {:.2f}\n", since, p[0], p[1], p[2]));
+    }
+}
+
 // OPENRAC_RECORD: the pad's changes and the hero's path, as they happen.
 void record(const PadState& now) {
     static const std::optional<std::string> path = env_string(env::Var::Record);
@@ -149,6 +178,7 @@ void record(const PadState& now) {
     // The file is opened at the first pad read.
     if (first) {
         first = false;
+        // NOLINTNEXTLINE(cppcoreguidelines-owning-memory): never closed; flushed each frame, kept to exit
         file = std::fopen(path->c_str(), "w");
 
         // The file cannot be opened; nothing is recorded this run.
@@ -177,30 +207,10 @@ void record(const PadState& now) {
     // frames since control (c).
     if (!(now == last)) {
         last = now;
-        write_line(
-            file,
-            std::format(
-                "{} {} {:04x} {} {} {} {}\n",
-                since >= 0 ? 'c' : 'f',
-                since >= 0 ? since : static_cast<std::int64_t>(g->index),
-                static_cast<unsigned>(now.buttons),
-                static_cast<unsigned>(now.analog[0]),
-                static_cast<unsigned>(now.analog[1]),
-                static_cast<unsigned>(now.analog[2]),
-                static_cast<unsigned>(now.analog[3])
-            )
-        );
+        write_line(file, pad_line(now, since));
     }
 
-    float p[3]{}, r[3]{};
-    std::int32_t state = 0;
-
-    // After control, every kPointEvery frames, where the hero is, when the game can say.
-    if (since >= 0 && since % kPointEvery == 0 && openrac_game_hero != nullptr
-        && openrac_game_hero(p, r, &state) != 0) {
-        write_line(file, std::format("p {} {:.2f} {:.2f} {:.2f}\n", since, p[0], p[1], p[2]));
-    }
-
+    write_hero_point(file, since);
     std::fflush(file);  // a crash keeps every frame before it
 }
 
@@ -256,7 +266,8 @@ struct Walk {
     // The point the walk steers at.
     std::size_t next = 0;
     // The points reached and the points given up, for walk_state.
-    unsigned reached = 0, gave_up = 0;
+    unsigned reached = 0;
+    unsigned gave_up = 0;
     // The nearest the hero has come to the point, in game units.
     float nearest = 0.0f;
     // The frames the hero has come no nearer the point.
@@ -276,7 +287,101 @@ struct Walk {
 };
 
 // The walk of OPENRAC_WALK. Only the game thread touches it, in the pad read and scripted_view.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): scripted_pad and scripted_view are free functions with no state pointer (11.4)
 Walk g_walk;
+
+// Runs a point's wait: starts it once `target` (`distance` away) is reached, and while it runs
+// leaves the stick alone; when it ends the walk goes to the next point. True while a wait ran this
+// frame, so walk() steers nothing.
+bool waiting_at_point(const Point& target, float distance) {
+    // A point with a wait: once reached, the wait runs its window frames however far the hero is
+    // pushed (a fight), the stick left alone, and only then does the walk go on. Counted in window
+    // frames: a game may read its pad more than once a frame.
+    if (target.wait > 0 && g_walk.idle_until < 0 && distance < kArrived) {
+        g_walk.idle_until = since_control() + target.wait;
+    }
+
+    // A wait runs: the stick is left alone until it ends, then the walk goes to the next point.
+    if (g_walk.idle_until >= 0) {
+        // The wait has frames left.
+        if (since_control() < g_walk.idle_until) {
+            return true;
+        }
+
+        ++g_walk.reached;
+        ++g_walk.next;
+        g_walk.waited = 0;
+        g_walk.idle_until = -1;
+        return true;
+    }
+
+    return false;
+}
+
+// Gives `pad` this frame's stick and buttons again, when the walk steered this frame.
+void steer_again(PadState* pad) {
+    // This frame was steered: the same stick and buttons again.
+    if (g_walk.steered) {
+        pad->analog[2] = g_walk.stick[0];
+        pad->analog[3] = g_walk.stick[1];
+        pad->buttons = static_cast<std::uint16_t>(pad->buttons & g_walk.held);
+    }
+}
+
+// Counts `target` (`distance` away) as given up and logs it.
+void give_up_point(const Point& target, float distance) {
+    ++g_walk.gave_up;
+    log::info(
+        "walk: point {} ({:.1f} {:.1f} {:.1f}) given up, {:.1f} away, {} frames after control",
+        g_walk.next,
+        target.x,
+        target.y,
+        target.z,
+        distance,
+        since_control()
+    );
+}
+
+// Steers `pad`'s left stick at the point (`dx`, `dy` away, `distance` in all), counting the frames
+// the hero comes no nearer, and jumps when it is stuck.
+void steer_at_point(float dx, float dy, float distance, PadState* pad) {
+    // Nearer by more than 0.25 game units is progress, and the count of frames starts again.
+    if (g_walk.waited == 0 || distance < g_walk.nearest - 0.25f) {
+        g_walk.nearest = distance;
+        g_walk.waited = 1;
+    } else {
+        // No nearer this frame.
+        ++g_walk.waited;
+    }
+
+    // The left stick is relative to the camera: up its forward, right its right.
+    const float ux = dx / distance;
+    const float uy = dy / distance;
+    const float fx = g_walk.forward[0];
+    const float fy = g_walk.forward[1];
+    const float ahead = ux * fx + uy * fy;
+    const float across = ux * fy - uy * fx;
+
+    // The stick's centre is 128 and its reach 127 each way; up is the lower value.
+    pad->analog[2] = static_cast<std::uint8_t>(std::clamp(128.0f + across * 127.0f, 0.0f, 255.0f));
+    pad->analog[3] = static_cast<std::uint8_t>(std::clamp(128.0f - ahead * 127.0f, 0.0f, 255.0f));
+
+    // A full jump (Cross held, as a player holds it for the full height), then Cross again in
+    // the air: a double jump onto a step one jump does not reach.
+    const int phase = g_walk.waited % kJumpAfter;
+
+    g_walk.held = 0xFFFF;
+
+    // Stuck past kJumpAfter: Cross for frames 0 to 11 of each cycle, and again for 20 to 31.
+    if (g_walk.waited > kJumpAfter && (phase < 12 || (phase >= 20 && phase < 32))) {
+        g_walk.held = static_cast<std::uint16_t>(~kCross);
+        pad->buttons = static_cast<std::uint16_t>(pad->buttons & ~kCross);
+    }
+
+    g_walk.steered = true;
+    g_walk.stick[0] = pad->analog[2];
+    g_walk.stick[1] = pad->analog[3];
+}
 
 // Steers the left stick at the next point of OPENRAC_WALK.
 void walk(PadState* pad) {
@@ -296,20 +401,15 @@ void walk(PadState* pad) {
     // Steered once a window frame: a game that reads its pad again in the same frame (Up Your
     // Arsenal reads it several times) gets the same stick, and the counts below stay in frames.
     if (since_control() == g_walk.frame) {
-        // This frame was steered: the same stick and buttons again.
-        if (g_walk.steered) {
-            pad->analog[2] = g_walk.stick[0];
-            pad->analog[3] = g_walk.stick[1];
-            pad->buttons = static_cast<std::uint16_t>(pad->buttons & g_walk.held);
-        }
-
+        steer_again(pad);
         return;
     }
 
     g_walk.frame = since_control();
     g_walk.steered = false;
 
-    float hero[3]{}, rotation[3]{};
+    float hero[3]{};
+    float rotation[3]{};
     std::int32_t state = 0;
 
     // The walk is over, or the game cannot say where the hero is.
@@ -319,27 +419,12 @@ void walk(PadState* pad) {
     }
 
     const Point& target = g_walk.points[g_walk.next];
-    const float dx = target.x - hero[0], dy = target.y - hero[1];
+    const float dx = target.x - hero[0];
+    const float dy = target.y - hero[1];
     const float distance = std::sqrt(dx * dx + dy * dy);
 
-    // A point with a wait: once reached, the wait runs its window frames however far the hero is
-    // pushed (a fight), the stick left alone, and only then does the walk go on. Counted in window
-    // frames: a game may read its pad more than once a frame.
-    if (target.wait > 0 && g_walk.idle_until < 0 && distance < kArrived) {
-        g_walk.idle_until = since_control() + target.wait;
-    }
-
-    // A wait runs: the stick is left alone until it ends, then the walk goes to the next point.
-    if (g_walk.idle_until >= 0) {
-        // The wait has frames left.
-        if (since_control() < g_walk.idle_until) {
-            return;
-        }
-
-        ++g_walk.reached;
-        ++g_walk.next;
-        g_walk.waited = 0;
-        g_walk.idle_until = -1;
+    // A point's wait runs: the stick is left alone this frame.
+    if (waiting_at_point(target, distance)) {
         return;
     }
 
@@ -348,53 +433,10 @@ void walk(PadState* pad) {
         ++g_walk.reached;
     } else if (g_walk.waited >= kGiveUpAfter) {
         // The hero came no nearer for too long.
-        ++g_walk.gave_up;
-        log::info(
-            "walk: point {} ({:.1f} {:.1f} {:.1f}) given up, {:.1f} away, {} frames after control",
-            g_walk.next,
-            target.x,
-            target.y,
-            target.z,
-            distance,
-            since_control()
-        );
+        give_up_point(target, distance);
     } else {
-        // Nearer by more than 0.25 game units is progress, and the count of frames starts again.
-        if (g_walk.waited == 0 || distance < g_walk.nearest - 0.25f) {
-            g_walk.nearest = distance;
-            g_walk.waited = 1;
-        } else {
-            // No nearer this frame.
-            ++g_walk.waited;
-        }
-
-        // The left stick is relative to the camera: up its forward, right its right.
-        const float ux = dx / distance, uy = dy / distance;
-        const float fx = g_walk.forward[0], fy = g_walk.forward[1];
-        const float ahead = ux * fx + uy * fy, across = ux * fy - uy * fx;
-
-        // The stick's centre is 128 and its reach 127 each way; up is the lower value.
-        pad->analog[2] =
-            static_cast<std::uint8_t>(std::clamp(128.0f + across * 127.0f, 0.0f, 255.0f));
-        pad->analog[3] =
-            static_cast<std::uint8_t>(std::clamp(128.0f - ahead * 127.0f, 0.0f, 255.0f));
-
-        // A full jump (Cross held, as a player holds it for the full height), then Cross again in
-        // the air: a double jump onto a step one jump does not reach.
-        const int phase = g_walk.waited % kJumpAfter;
-
-        g_walk.held = 0xFFFF;
-
-        // Stuck past kJumpAfter: Cross for frames 0 to 11 of each cycle, and again for 20 to 31.
-        if (g_walk.waited > kJumpAfter && (phase < 12 || (phase >= 20 && phase < 32))) {
-            g_walk.held = static_cast<std::uint16_t>(~kCross);
-            pad->buttons = static_cast<std::uint16_t>(pad->buttons & ~kCross);
-        }
-
-        g_walk.steered = true;
-        g_walk.stick[0] = pad->analog[2];
-        g_walk.stick[1] = pad->analog[3];
-
+        // Still on the way: steered at.
+        steer_at_point(dx, dy, distance, pad);
         return;
     }
 

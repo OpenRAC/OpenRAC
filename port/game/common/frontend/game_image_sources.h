@@ -28,14 +28,14 @@ public:
     void keep(std::span<const std::uint8_t> ram, std::uint32_t address, std::size_t size);
 
     // The kept bytes starting at `address`, when at least `size` were kept there; else none.
-    std::span<const std::uint8_t> find(std::uint32_t address, std::size_t size) const;
+    [[nodiscard]] std::span<const std::uint8_t> find(std::uint32_t address, std::size_t size) const;
 
     // Changes each time something is kept or let go: a cache of what addresses hold must look
     // again.
-    std::uint64_t generation() const { return m_generation; }
+    [[nodiscard]] std::uint64_t generation() const { return m_generation; }
 
     // The bytes kept in all.
-    std::size_t bytes() const { return m_bytes; }
+    [[nodiscard]] std::size_t bytes() const { return m_bytes; }
 
     // Lets everything kept go.
     void clear();

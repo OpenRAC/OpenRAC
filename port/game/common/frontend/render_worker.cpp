@@ -51,7 +51,7 @@ std::string report_failure(
             type,
             *message == '\0' ? "exception provided no message" : message
         );
-    } catch (...) {
+    } catch (...) {  // NOLINT(bugprone-empty-catch): the fallback message below is reported instead
         // The crash reporter and caller can both use the fallback message.
     }
 
@@ -70,6 +70,40 @@ std::fenv_t capture_environment() {
     }
 
     return environment;
+}
+
+// Runs one render job with the producer's floating-point `environment` and the frame's `profile`
+// (none: an empty one). Returns the failure's diagnostic when the job threw, none when it ran.
+std::optional<std::string> run_job(
+    const std::function<void()>& job,
+    const std::fenv_t& environment,
+    stats::FrameContext* profile,
+    std::int64_t frame,
+    const std::source_location& submitted_at
+) {
+    std::optional<std::string> failure;
+
+    // Render failures return to the producer instead of escaping the thread entry point.
+    try {
+        // Every snapshot uses the same rounding and denormal handling as synchronous recording.
+        if (std::fesetenv(&environment) != 0) {
+            throw std::runtime_error("cannot restore render floating-point environment");
+        }
+
+        const profiling::Zone trace("Render snapshot");
+        stats::FrameContext empty_profile;
+        const stats::FrameBinding profiling_frame(profile ? *profile : empty_profile);
+
+        job();
+    } catch (const std::exception& exception) {
+        failure = report_failure(frame, submitted_at, typeid(exception).name(), exception.what());
+    } catch (...) {
+        failure = report_failure(
+            frame, submitted_at, "a non-standard exception", "no diagnostic message available"
+        );
+    }
+
+    return failure;
 }
 
 }  // namespace
@@ -168,31 +202,12 @@ void RenderWorker::run() {
         const auto submitted_at = m_submitted_at;
 
         lock.unlock();
-        std::optional<std::string> failure;
         const crash::BreadcrumbScope breadcrumbs(crash::BreadcrumbThread::Render, frame);
 
         crash::breadcrumb(crash::BreadcrumbThread::Render, "render job started", frame);
 
-        // Render failures return to the producer instead of escaping the thread entry point.
-        try {
-            // Every snapshot uses the same rounding and denormal handling as synchronous recording.
-            if (std::fesetenv(&m_environment) != 0) {
-                throw std::runtime_error("cannot restore render floating-point environment");
-            }
-
-            const profiling::Zone trace("Render snapshot");
-            stats::FrameContext empty_profile;
-            const stats::FrameBinding profiling_frame(profile ? *profile : empty_profile);
-
-            job();
-        } catch (const std::exception& exception) {
-            failure =
-                report_failure(frame, submitted_at, typeid(exception).name(), exception.what());
-        } catch (...) {
-            failure = report_failure(
-                frame, submitted_at, "a non-standard exception", "no diagnostic message available"
-            );
-        }
+        std::optional<std::string> failure =
+            run_job(job, m_environment, profile, frame, submitted_at);
 
         // Release captured owners before publishing completion.
         job = {};

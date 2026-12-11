@@ -39,11 +39,15 @@ struct PoseState {
     float t = 1.0f;                // 0 to 1: the blend, done at 1
 };
 
+// NOLINTBEGIN(cppcoreguidelines-avoid-non-const-global-variables): pose_hero and hero_pose_count are free functions that carry no state pointer (11.4)
+
 // The pose drawn last and its blend. Game thread only.
 PoseState g_pose;
 
 // Atomic; written by pose_hero, read from any thread.
 std::atomic<int> g_count{0};  // hero_pose_count
+
+// NOLINTEND(cppcoreguidelines-avoid-non-const-global-variables)
 
 // The game's memory as bytes, its addresses as offsets.
 std::span<const std::uint8_t> ram() {
@@ -203,13 +207,63 @@ bool same(const std::optional<PoseChoice>& a, const std::optional<PoseChoice>& b
 void write(std::vector<Columns>& palette, int start, int joints, const std::vector<Columns>& pose) {
     // Each joint both have.
     for (int j = 0; j < joints && static_cast<std::size_t>(j) < pose.size(); ++j) {
-        const auto at = static_cast<std::size_t>(start + j);
+        const std::size_t at = static_cast<std::size_t>(start) + static_cast<std::size_t>(j);
 
         // Inside the palette.
         if (at < palette.size()) {
             palette[at] = pose[static_cast<std::size_t>(j)];
         }
     }
+}
+
+// Keeps the new tick `kept`'s pose of the hero at `hero` (`joints` from `start` in its palette) as
+// the game's own, and starts the drawn pose there when none was drawn yet.
+void keep_game_pose(const Kept& kept, std::uint32_t hero, int start, int joints) {
+    g_pose.frame = kept.frame;
+    g_pose.hero = hero;
+    g_pose.game.assign(
+        kept.palette.begin() + start,
+        kept.palette.begin() + std::min<std::size_t>(start + joints, kept.palette.size())
+    );
+
+    // No pose drawn yet: the blend starts from the game's.
+    if (g_pose.drawn.size() != g_pose.game.size()) {
+        g_pose.drawn = g_pose.game;
+    }
+}
+
+// Returns the pose the blend goes to for the hero at `hero`: `choice`, or the game's own when none
+// is asked or it cannot be read.
+std::vector<Columns> target_pose(std::uint32_t hero, const std::optional<PoseChoice>& choice) {
+    // A pose asked for, or the game's own to go back to.
+    std::vector<Columns> target = choice ? posed(hero, *choice) : g_pose.game;
+
+    // Unreadable: the game's own.
+    if (target.size() != g_pose.game.size()) {
+        target = g_pose.game;
+    }
+
+    return target;
+}
+
+// Returns the pose the blend shows now on its way from g_pose.from to `target`.
+std::vector<Columns> blended(const std::vector<Columns>& target) {
+    // Smoothstep: no jump where the blend starts or stops.
+    const float t = g_pose.t * g_pose.t * (3.0f - 2.0f * g_pose.t);
+    std::vector<Columns> pose = target;
+
+    // Part way: each column between where it was and where it goes.
+    if (t < 1.0f && g_pose.from.size() == target.size()) {
+        // Each joint's sixteen numbers.
+        for (std::size_t j = 0; j < pose.size(); ++j) {
+            // Each number.
+            for (std::size_t k = 0; k < 16; ++k) {
+                pose[j][k] = g_pose.from[j][k] + (target[j][k] - g_pose.from[j][k]) * t;
+            }
+        }
+    }
+
+    return pose;
 }
 
 }  // namespace
@@ -245,17 +299,7 @@ void pose_hero(Kept& kept, std::optional<PoseChoice> choice, float seconds) {
 
     // A new tick: its own pose is the game's to give back.
     if (kept.frame != g_pose.frame || hero != g_pose.hero) {
-        g_pose.frame = kept.frame;
-        g_pose.hero = hero;
-        g_pose.game.assign(
-            kept.palette.begin() + start,
-            kept.palette.begin() + std::min<std::size_t>(start + joints, kept.palette.size())
-        );
-
-        // No pose drawn yet: the blend starts from the game's.
-        if (g_pose.drawn.size() != g_pose.game.size()) {
-            g_pose.drawn = g_pose.game;
-        }
+        keep_game_pose(kept, hero, start, joints);
     }
 
     // A new pose asked for: the blend starts from the one drawn.
@@ -266,28 +310,7 @@ void pose_hero(Kept& kept, std::optional<PoseChoice> choice, float seconds) {
     }
 
     g_pose.t = std::min(1.0f, g_pose.t + std::max(seconds, 0.0f) / kBlendSeconds);
-    // A pose asked for, or the game's own to go back to.
-    std::vector<Columns> target = choice ? posed(hero, *choice) : g_pose.game;
-
-    // Unreadable: the game's own.
-    if (target.size() != g_pose.game.size()) {
-        target = g_pose.game;
-    }
-
-    // Smoothstep: no jump where the blend starts or stops.
-    const float t = g_pose.t * g_pose.t * (3.0f - 2.0f * g_pose.t);
-    std::vector<Columns> pose = target;
-
-    // Part way: each column between where it was and where it goes.
-    if (t < 1.0f && g_pose.from.size() == target.size()) {
-        // Each joint's sixteen numbers.
-        for (std::size_t j = 0; j < pose.size(); ++j) {
-            // Each number.
-            for (std::size_t k = 0; k < 16; ++k) {
-                pose[j][k] = g_pose.from[j][k] + (target[j][k] - g_pose.from[j][k]) * t;
-            }
-        }
-    }
+    const std::vector<Columns> pose = blended(target_pose(hero, choice));
 
     g_pose.drawn = pose;
     write(kept.palette, start, joints, pose);

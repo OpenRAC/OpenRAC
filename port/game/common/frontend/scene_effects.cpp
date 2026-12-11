@@ -48,23 +48,12 @@ std::unordered_set<std::uint32_t> effect_attachment_addresses(const Kept& scene)
     return wanted;
 }
 
-// Resolves only explicitly attached effects against the same transforms as the visible mobys.
-EffectParents effect_parents(const SceneFrame& frame) {
-    const Kept& scene = frame.scene;
-
-    // Loading and camera cuts have no adjacent parent snapshot to interpolate.
-    if (!scene.has_prev_state) {
-        return {};
-    }
-
-    const auto wanted = effect_attachment_addresses(scene);
-
+// Returns the moves of the `wanted` parents drawn as meshes, blended `alpha` of the way from the
+// last tick's matrix to this tick's.
+EffectParents drawn_effect_parents(
+    const Kept& scene, const std::unordered_set<std::uint32_t>& wanted, float alpha
+) {
     EffectParents parents;
-
-    // Avoid scanning the mobys when the scene has no explicitly attached effects.
-    if (wanted.empty()) {
-        return parents;
-    }
 
     // Only parents retained across adjacent ticks have a usable source transform.
     for (std::size_t n = 0; n < scene.live.size() && n < scene.addresses.size(); ++n) {
@@ -89,12 +78,31 @@ EffectParents effect_parents(const SceneFrame& frame) {
         parents.emplace(
             address,
             EffectParent{
-                previous->second,
-                current,
-                blend_matrix(previous->second, current, frame.output.alpha, pace)
+                previous->second, current, blend_matrix(previous->second, current, alpha, pace)
             }
         );
     }
+
+    return parents;
+}
+
+// Resolves only explicitly attached effects against the same transforms as the visible mobys.
+EffectParents effect_parents(const SceneFrame& frame) {
+    const Kept& scene = frame.scene;
+
+    // Loading and camera cuts have no adjacent parent snapshot to interpolate.
+    if (!scene.has_prev_state) {
+        return {};
+    }
+
+    const auto wanted = effect_attachment_addresses(scene);
+
+    // Avoid scanning the mobys when the scene has no explicitly attached effects.
+    if (wanted.empty()) {
+        return {};
+    }
+
+    EffectParents parents = drawn_effect_parents(scene, wanted, frame.output.alpha);
 
     // Callback-only objects still have captured transforms even when no mesh was selected.
     for (const std::uint32_t address : wanted) {
@@ -175,7 +183,9 @@ CallbackParents owner_moves(const Kept& scene, float alpha) {
         return moves;
     }
 
-    std::unordered_set<std::uint32_t> drawn_here(scene.addresses.begin(), scene.addresses.end());
+    const std::unordered_set<std::uint32_t> drawn_here(
+        scene.addresses.begin(), scene.addresses.end()
+    );
     std::unordered_set<std::uint32_t> owners;
 
     // An owner is a quad's callback moby that is not drawn itself.
@@ -197,8 +207,9 @@ CallbackParents owner_moves(const Kept& scene, float alpha) {
         for (std::size_t n = 0; n < scene.live.size() && n < scene.addresses.size(); ++n) {
             const renderer::Mat4& now = scene.live[n].matrix;
 
-            const float dx = now[12] - m.matrix[12], dy = now[13] - m.matrix[13],
-                        dz = now[14] - m.matrix[14];
+            const float dx = now[12] - m.matrix[12];
+            const float dy = now[13] - m.matrix[13];
+            const float dz = now[14] - m.matrix[14];
             const auto last = scene.prev_matrices.find(scene.addresses[n]);
 
             // A drawn moby within a thousandth of a unit of the owner (squared distance under 1e-6)

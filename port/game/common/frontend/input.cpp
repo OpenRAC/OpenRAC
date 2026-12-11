@@ -39,10 +39,66 @@
 #include "settings.h"
 
 namespace openrac::frontend {
+namespace {
 
-// The on-screen pad, kept inside the screen's safe area (a camera's notch at a phone's side).
-void draw_touch_pad(int window_width, int window_height) {
-    platform::TouchPad& touch = g->input.touch_pad();
+// NOLINTBEGIN(cppcoreguidelines-avoid-non-const-global-variables): set_prompt_device and
+// set_mouse_with_gamepad are free functions with no state pointer (11.4).
+
+// The player's device for the labels of the pad's buttons (button_labels.h, interface 1.31): the
+// keyboard and mouse, or the make of the first controller connected (none: the game's own icons).
+// The device the labels show: -1 the one in use, 0 the gamepad's, 1 the keys (set_prompt_device).
+// Only the game's thread touches it.
+int g_prompt_device = -1;
+// True while the mouse may turn the camera beside a gamepad (set_mouse_with_gamepad). Only the
+// game's thread touches it.
+bool g_mouse_with_gamepad = true;
+
+// NOLINTEND(cppcoreguidelines-avoid-non-const-global-variables)
+
+// Tells the button labels which device to show: the keys or a pad, and the make of the first
+// controller connected. `keyboard_mouse` is true while the player is on the keyboard and mouse.
+void publish_button_device(bool keyboard_mouse) {
+    button_labels::Device device;
+
+    // The player's choice, or the device in use when it is -1.
+    device.keys = g_prompt_device < 0 ? keyboard_mouse : g_prompt_device == 1;
+    int count = 0;
+
+    // SDL's list of gamepads; none connected leaves the pad's labels as they are.
+    if (SDL_JoystickID* pads = SDL_GetGamepads(&count)) {
+        // The first controller connected decides the labels.
+        if (count > 0) {
+            // The make SDL reports picks the button names.
+            // NOLINTNEXTLINE(clang-diagnostic-switch-enum): the default is every other make
+            switch (SDL_GetGamepadTypeForID(pads[0])) {
+                // Sony's pads: the shapes.
+                case SDL_GAMEPAD_TYPE_PS3:
+                case SDL_GAMEPAD_TYPE_PS4:
+                case SDL_GAMEPAD_TYPE_PS5:
+                    device.pad = button_labels::Pad::PlayStation;
+                    break;
+                // Nintendo's pads: their letters.
+                case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_PRO:
+                case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_LEFT:
+                case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_RIGHT:
+                case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_PAIR:
+                    device.pad = button_labels::Pad::Nintendo;
+                    break;
+                // Any other make reads as Xbox's letters, SDL's own layout.
+                default:
+                    device.pad = button_labels::Pad::Xbox;
+                    break;
+            }
+        }
+
+        SDL_free(pads);
+    }
+
+    button_labels::set_device(device);
+}
+
+// Gives the pad the screen's safe area: its left and right margins, in screen heights.
+void place_touch_safe_area(platform::TouchPad& touch) {
     SDL_Rect safe{};
     int w = 0;
     int h = 0;
@@ -56,27 +112,17 @@ void draw_touch_pad(int window_width, int window_height) {
             static_cast<float>(safe.x) / height, static_cast<float>(w - safe.x - safe.w) / height
         );
     }
+}
 
-    // Mobile options are in a drawer (debug_overlay.h), opened with the pad's own button.
-    touch.set_menu_button(debug_overlay::drawer_available());
-
-    // The pad's menu button was pressed since the last frame.
-    if (touch.take_menu_press()) {
-        debug_overlay::toggle_drawer();
-    }
-
-    // The player's size, camera speed and layout (the drawer's Touch controls). The layout is the
-    // pad's own while it is edited, and written to the settings when that ends.
-    settings::Settings& set = settings::get();
-    static std::string applied_layout;
-    static bool was_editing = false;
-
-    // What the game is doing picks the buttons (the Arc style), unless the player keeps the
-    // DualShock's (touch_controls.h).
-    touch_controls::update(touch, set.touch_style);
-    // The size and camera speed settings are percents.
-    touch.set_scale(static_cast<float>(set.touch_scale) / 100.0f);
-    touch.set_look_speed(static_cast<float>(set.touch_camera) / 100.0f);
+// Follows the drawer's editing of the pad's layout: a reset, a layout the settings changed, and
+// the end of an edit, which writes the pad's layout to the settings. `applied_layout` and
+// `was_editing` are draw_touch_pad's, kept from frame to frame.
+void follow_touch_layout(
+    platform::TouchPad& touch,
+    settings::Settings& set,
+    std::string& applied_layout,
+    bool& was_editing
+) {
     const bool editing = debug_overlay::touch_editing();
 
     // The drawer's reset puts the default layout back, and the settings' is taken again below.
@@ -107,6 +153,262 @@ void draw_touch_pad(int window_width, int window_height) {
     }
 
     was_editing = editing;
+}
+
+// Sets `view`'s pointer: the cursor in window `w`'s points, then in its pixels, then over the
+// game's 4:3 picture. Leaves the pointer as it is when the window or the picture has no size.
+void point_at_picture(KeyboardMouseView& view, SDL_Window* w) {
+    // The cursor in the window's points, then in its pixels, then over the game's 4:3 picture: the
+    // picture's box for the aspect setting, and the 4:3 middle of it where it is wider (where the
+    // game's 2D screen, its menus, are drawn).
+    float mx = 0.0f;
+    float my = 0.0f;
+
+    SDL_GetMouseState(&mx, &my);
+    int points_w = 0;
+    int points_h = 0;
+
+    SDL_GetWindowSize(w, &points_w, &points_h);
+    int window_width = 0;
+    int window_height = 0;
+
+    g->window->drawable_size(window_width, window_height);
+
+    // A window with no size (minimised) has no cursor place.
+    if (points_w <= 0 || points_h <= 0 || window_width <= 0 || window_height <= 0) {
+        return;
+    }
+
+    const float px = mx * static_cast<float>(window_width) / static_cast<float>(points_w);
+    const float py = my * static_cast<float>(window_height) / static_cast<float>(points_h);
+
+    const Box box =
+        frame_box(window_width, window_height, picture_aspect(window_width, window_height));
+
+    // No picture drawn: nothing to point at.
+    if (box.width <= 0 || box.height <= 0) {
+        return;
+    }
+
+    const float tv_width =
+        std::min(static_cast<float>(box.width), static_cast<float>(box.height) * kTvAspect);
+    const float tv_x =
+        static_cast<float>(box.x) + (static_cast<float>(box.width) - tv_width) / 2.0f;
+    view.pointer_x = (px - tv_x) / tv_width;
+    view.pointer_y = (py - static_cast<float>(box.y)) / static_cast<float>(box.height);
+    // The menus follow the cursor only while the player is on the keyboard and mouse: a mouse left
+    // over the window does not move them under a gamepad.
+    view.pointer_inside = g->input.active_device() == platform::ActiveDevice::KeyboardMouse
+                          && SDL_GetMouseFocus() == w && view.pointer_x >= 0.0f
+                          && view.pointer_x <= 1.0f && view.pointer_y >= 0.0f
+                          && view.pointer_y <= 1.0f;
+}
+
+// Whether an OPENRAC_PRESS entry of `kind` (0 or its letter: c, k, s or S) holds at this window
+// frame, from `frame` for `length` frames (pad).
+bool press_holds(char kind, unsigned long frame, unsigned long length) {
+    // c: frames since control, once control has come.
+    if (kind == 'c') {
+        const std::int64_t since = static_cast<std::int64_t>(g->index) - g_route.control;
+
+        return g_route.control >= 0 && since >= static_cast<std::int64_t>(frame)
+               && since < static_cast<std::int64_t>(frame + length);
+    }
+
+    // k: the first FRAMES of each PERIOD window frames, before control, if skippable.
+    if (kind == 'k') {
+        return g_route.control < 0 && frame > 0 && skippable() && g->index % frame < length;
+    }
+
+    // s and S: as k, counted from the frame it became skippable; S after control too.
+    if (kind == 's' || kind == 'S') {
+        return (kind == 'S' || g_route.control < 0) && frame > 0 && skippable()
+               && g_route.skippable_from >= 0
+               && (static_cast<std::int64_t>(g->index) - g_route.skippable_from)
+                          % static_cast<std::int64_t>(frame)
+                      < static_cast<std::int64_t>(length);
+    }
+
+    // No letter: window frames from the start.
+    return g->index >= frame && g->index < frame + length;
+}
+
+// Presses what the OPENRAC_PRESS entry at `at` holds at this window frame: its buttons into
+// `buttons` (cleared, active low) and the sticks it names into `analog` (pad's order).
+void press_entry(const char* at, std::uint16_t* buttons, std::uint8_t analog[4]) {
+    // A press lasts 5 frames unless the entry says; the sticks rest at 128, the centre.
+    unsigned long frame = 0;
+    unsigned long mask = 0;
+    unsigned long length = 5;
+    unsigned int lx = 128;
+    unsigned int ly = 128;
+    unsigned int rx = 128;
+    unsigned int ry = 128;
+    // The entry's leading letter, if it has one, says what FRAME counts from.
+    const char kind = *at == 'c' || *at == 'k' || *at == 's' || *at == 'S' ? *at : 0;
+
+    // The number after a kind letter starts one character on.
+    const int read = std::sscanf(
+        at + (kind != 0 ? 1 : 0),
+        "%lu:%lx:%lu:%u:%u:%u:%u",
+        &frame,
+        &mask,
+        &length,
+        &lx,
+        &ly,
+        &rx,
+        &ry
+    );
+    const bool active = press_holds(kind, frame, length);
+
+    // An entry needs FRAME and MASK; its buttons are pressed (cleared, active low).
+    if (read >= 2 && active) {
+        *buttons = static_cast<std::uint16_t>(*buttons & ~mask);
+
+        // The entry names the left stick (fields 4 and 5).
+        if (read >= 5) {
+            analog[2] = static_cast<std::uint8_t>(lx);
+            analog[3] = static_cast<std::uint8_t>(ly);
+        }
+
+        // The entry names the right stick too (fields 6 and 7).
+        if (read >= 7) {
+            analog[0] = static_cast<std::uint8_t>(rx);
+            analog[1] = static_cast<std::uint8_t>(ry);
+        }
+    }
+}
+
+// Presses port 1's buttons by OPENRAC_PRESS2's entries `press2` (FRAME:MASK:FRAMES,...), counted
+// on the window's frames.
+void press_second_player(const std::string& press2, std::uint16_t* buttons) {
+    // One entry per pass, separated by commas; the loop ends after the last.
+    for (const char* at = press2.c_str(); at && *at;) {
+        // A press lasts 5 frames unless the entry says.
+        unsigned long frame = 0;
+        unsigned long mask = 0;
+        unsigned long length = 5;
+
+        // An entry with FRAME and MASK whose frames hold now presses its buttons.
+        if (std::sscanf(at, "%lu:%lx:%lu", &frame, &mask, &length) >= 2 && g->index >= frame
+            && g->index < frame + length) {
+            *buttons = static_cast<std::uint16_t>(*buttons & ~mask);
+        }
+
+        // The next entry starts after the comma; none left ends the loop.
+        at = std::strchr(at, ',');
+        at = at ? at + 1 : nullptr;
+    }
+}
+
+// Reads `port`'s pad into `buttons` and `analog` (right stick, then left), after the debug chords
+// on the first player's pad, and marks its taps read. Returns the pad as the input has it.
+const platform::Pad& read_pad(int port, std::uint16_t* buttons, std::uint8_t analog[4]) {
+    // The debug chords are on the first player's pad.
+    if (port == 0) {
+        debug_overlay::camera_pad_chord();  // before the read: its toggle holds the chord back
+        debug_overlay::menu_pad_chord();
+    }
+
+    const platform::Pad& p = g->input.pad(port);
+
+    *buttons = p.buttons;
+    analog[0] = p.right_x;
+    analog[1] = p.right_y;
+    analog[2] = p.left_x;
+    analog[3] = p.left_y;
+    g->input.taps_read(port);
+
+    // The latency probe watches the first player's pad.
+    if (port == 0) {
+        input_latency::pad_read(*buttons, g->index);  // [debug tools] OPENRAC_INPUT_LATENCY
+    }
+
+    return p;
+}
+
+// The menus, the scene skip, the free camera and the debug tools, which take `port`'s pad after
+// the scripts and the mods.
+void after_scripts(int port, std::uint16_t* buttons, std::uint8_t analog[4]) {
+    // Start skips an in-game scene the way the game itself skips it: a pressed Start also presses
+    // what the game's own skip of the scene playing reads (rac1: in a cutscene the four shoulders,
+    // since the game skips one on Start with L1, L2, R1 and R2 held, Start alone only once it is
+    // beaten, ReRAC cutscenes_transitions.md, "skip"; in the ship's landing and take-off Cross).
+    // Bits are active low: 0x8 Start, 0x4000 Cross, 0x0F00 L2 R2 L1 R1.
+    // With a mod on the pad's reports, after the mods (skip_after_mods), so a Start a mod presses
+    // (a key bound to it) skips as the pad's does.
+    // The menus over the game take the pad the same way, after the mods: a key a mod presses (the
+    // keyboard and mouse, a controller a mod reads itself) moves their cursor as the pad's does.
+    // With a mod on the pad's reports, the mods' hook calls these instead.
+    if (openrac_game_pad_report_hook == nullptr) {
+        skip_after_mods(port, *buttons);
+        menus_after_mods(port, *buttons);
+    }
+
+    // Keep the game at its own camera/player pose while the developer flies independently.
+    // Nothing pressed (0xffff, active low) and both sticks at the centre, 128.
+    if (debug_overlay::free_camera_enabled()) {
+        *buttons = 0xffff;
+        std::fill_n(analog, 4, std::uint8_t{128});
+    }
+
+    // The debug tools read the first player's pad.
+    if (port == 0) {
+        debug_overlay::pad(*buttons, analog);  // [debug tools]
+    }
+}
+
+// Logs `port`'s pad when OPENRAC_TRACE_INPUT is on, at most once every 25 window frames a port.
+void trace_input(int port, const std::uint16_t* buttons, const std::uint8_t analog[4]) {
+    // OPENRAC_TRACE_INPUT logs each port's pad.
+    if (env::flag(env::Var::TraceInput)) {
+        static std::uint64_t last_frame[platform::kPadPorts]{};
+
+        // At most once every 25 window frames a port, so the log stays readable.
+        if (g->index >= last_frame[port] + 25) {
+            last_frame[port] = g->index;
+            log::info(
+                "input frame {} port {}: buttons {:#x}, right {} {}, left {} {}",
+                g->index,
+                port,
+                *buttons,
+                analog[0],
+                analog[1],
+                analog[2],
+                analog[3]
+            );
+        }
+    }
+}
+
+}  // namespace
+
+// The on-screen pad, kept inside the screen's safe area (a camera's notch at a phone's side).
+void draw_touch_pad(int window_width, int window_height) {
+    platform::TouchPad& touch = g->input.touch_pad();
+
+    place_touch_safe_area(touch);
+    // Mobile options are in a drawer (debug_overlay.h), opened with the pad's own button.
+    touch.set_menu_button(debug_overlay::drawer_available());
+
+    // The pad's menu button was pressed since the last frame.
+    if (touch.take_menu_press()) {
+        debug_overlay::toggle_drawer();
+    }
+
+    // The player's size, camera speed and layout (the drawer's Touch controls). The layout is the
+    // pad's own while it is edited, and written to the settings when that ends.
+    settings::Settings& set = settings::get();
+    static std::string applied_layout;
+    static bool was_editing = false;
+
+    // What the game is doing picks the buttons (the Arc style), unless the player keeps the
+    // DualShock's (touch_controls.h).
+    touch_controls::update(touch, set.touch_style);
+    // The size and camera speed settings are percents.
+    touch.set_scale(static_cast<float>(set.touch_scale) / 100.0f);
+    touch.set_look_speed(static_cast<float>(set.touch_camera) / 100.0f);
+    follow_touch_layout(touch, set, applied_layout, was_editing);
 
     // A shown pad is drawn; a hidden one still learns the window's shape for when it shows.
     if (touch.visible()) {
@@ -118,17 +420,6 @@ void draw_touch_pad(int window_width, int window_height) {
         touch.set_aspect(static_cast<float>(window_width) / static_cast<float>(window_height));
     }
 }
-
-// The player's device for the labels of the pad's buttons (button_labels.h, interface 1.31): the
-// keyboard and mouse, or the make of the first controller connected (none: the game's own icons).
-namespace {
-// The device the labels show: -1 the one in use, 0 the gamepad's, 1 the keys (set_prompt_device).
-// Only the game's thread touches it.
-int g_prompt_device = -1;
-// True while the mouse may turn the camera beside a gamepad (set_mouse_with_gamepad). Only the
-// game's thread touches it.
-bool g_mouse_with_gamepad = true;
-}  // namespace
 
 void set_prompt_device(int device) {
     g_prompt_device = device;
@@ -166,47 +457,6 @@ void pending_gyro(float& yaw, float& pitch) {
     if (g) {
         g->input.pending_gyro(yaw, pitch);
     }
-}
-
-// Tells the button labels which device to show: the keys or a pad, and the make of the first
-// controller connected. `keyboard_mouse` is true while the player is on the keyboard and mouse.
-void publish_button_device(bool keyboard_mouse) {
-    button_labels::Device device;
-
-    // The player's choice, or the device in use when it is -1.
-    device.keys = g_prompt_device < 0 ? keyboard_mouse : g_prompt_device == 1;
-    int count = 0;
-
-    // SDL's list of gamepads; none connected leaves the pad's labels as they are.
-    if (SDL_JoystickID* pads = SDL_GetGamepads(&count)) {
-        // The first controller connected decides the labels.
-        if (count > 0) {
-            // The make SDL reports picks the button names.
-            switch (SDL_GetGamepadTypeForID(pads[0])) {
-                // Sony's pads: the shapes.
-                case SDL_GAMEPAD_TYPE_PS3:
-                case SDL_GAMEPAD_TYPE_PS4:
-                case SDL_GAMEPAD_TYPE_PS5:
-                    device.pad = button_labels::Pad::PlayStation;
-                    break;
-                // Nintendo's pads: their letters.
-                case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_PRO:
-                case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_LEFT:
-                case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_RIGHT:
-                case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_PAIR:
-                    device.pad = button_labels::Pad::Nintendo;
-                    break;
-                // Any other make reads as Xbox's letters, SDL's own layout.
-                default:
-                    device.pad = button_labels::Pad::Xbox;
-                    break;
-            }
-        }
-
-        SDL_free(pads);
-    }
-
-    button_labels::set_device(device);
 }
 
 // The cursor as the mods ask for it, while nothing else has the mouse: captured only with the
@@ -308,50 +558,7 @@ KeyboardMouseView keyboard_mouse() {
         return view;
     }
 
-    // The cursor in the window's points, then in its pixels, then over the game's 4:3 picture: the
-    // picture's box for the aspect setting, and the 4:3 middle of it where it is wider (where the
-    // game's 2D screen, its menus, are drawn).
-    float mx = 0.0f;
-    float my = 0.0f;
-
-    SDL_GetMouseState(&mx, &my);
-    int points_w = 0;
-    int points_h = 0;
-
-    SDL_GetWindowSize(w, &points_w, &points_h);
-    int window_width = 0;
-    int window_height = 0;
-
-    g->window->drawable_size(window_width, window_height);
-
-    // A window with no size (minimised) has no cursor place.
-    if (points_w <= 0 || points_h <= 0 || window_width <= 0 || window_height <= 0) {
-        return view;
-    }
-
-    const float px = mx * static_cast<float>(window_width) / static_cast<float>(points_w);
-    const float py = my * static_cast<float>(window_height) / static_cast<float>(points_h);
-
-    const Box box =
-        frame_box(window_width, window_height, picture_aspect(window_width, window_height));
-
-    // No picture drawn: nothing to point at.
-    if (box.width <= 0 || box.height <= 0) {
-        return view;
-    }
-
-    const float tv_width =
-        std::min(static_cast<float>(box.width), static_cast<float>(box.height) * kTvAspect);
-    const float tv_x =
-        static_cast<float>(box.x) + (static_cast<float>(box.width) - tv_width) / 2.0f;
-    view.pointer_x = (px - tv_x) / tv_width;
-    view.pointer_y = (py - static_cast<float>(box.y)) / static_cast<float>(box.height);
-    // The menus follow the cursor only while the player is on the keyboard and mouse: a mouse left
-    // over the window does not move them under a gamepad.
-    view.pointer_inside = g->input.active_device() == platform::ActiveDevice::KeyboardMouse
-                          && SDL_GetMouseFocus() == w && view.pointer_x >= 0.0f
-                          && view.pointer_x <= 1.0f && view.pointer_y >= 0.0f
-                          && view.pointer_y <= 1.0f;
+    point_at_picture(view, w);
 
     return view;
 }
@@ -514,25 +721,7 @@ bool pad(int port, std::uint16_t* buttons, std::uint8_t analog[4]) {
         return false;
     }
 
-    // The debug chords are on the first player's pad.
-    if (port == 0) {
-        debug_overlay::camera_pad_chord();  // before the read: its toggle holds the chord back
-        debug_overlay::menu_pad_chord();
-    }
-
-    const platform::Pad& p = g->input.pad(port);
-
-    *buttons = p.buttons;
-    analog[0] = p.right_x;
-    analog[1] = p.right_y;
-    analog[2] = p.left_x;
-    analog[3] = p.left_y;
-    g->input.taps_read(port);
-
-    // The latency probe watches the first player's pad.
-    if (port == 0) {
-        input_latency::pad_read(*buttons, g->index);  // [debug tools] OPENRAC_INPUT_LATENCY
-    }
+    const platform::Pad& p = read_pad(port, buttons, analog);
 
     // OPENRAC_PRESS=FRAME:MASK:FRAMES[:LX:LY[:RX:RY]],... holds buttons (mask bits as the pad reports
     // them, 0x4000 cross, 0x8 start) and optionally the left and right sticks (0-255, 128 centred; 0
@@ -549,64 +738,7 @@ bool pad(int port, std::uint16_t* buttons, std::uint8_t analog[4]) {
     if (port == 0 && press) {
         // One entry per pass, separated by commas; the loop ends after the last.
         for (const char* at = press->c_str(); at && *at;) {
-            // A press lasts 5 frames unless the entry says; the sticks rest at 128, the centre.
-            unsigned long frame = 0, mask = 0, length = 5;
-            unsigned int lx = 128, ly = 128, rx = 128, ry = 128;
-            // The entry's leading letter, if it has one, says what FRAME counts from.
-            const char kind = *at == 'c' || *at == 'k' || *at == 's' || *at == 'S' ? *at : 0;
-
-            // The number after a kind letter starts one character on.
-            const int read = std::sscanf(
-                at + (kind != 0 ? 1 : 0),
-                "%lu:%lx:%lu:%u:%u:%u:%u",
-                &frame,
-                &mask,
-                &length,
-                &lx,
-                &ly,
-                &rx,
-                &ry
-            );
-            bool active = false;
-
-            // c: frames since control, once control has come.
-            if (kind == 'c') {
-                const std::int64_t since = static_cast<std::int64_t>(g->index) - g_route.control;
-
-                active = g_route.control >= 0 && since >= static_cast<std::int64_t>(frame)
-                         && since < static_cast<std::int64_t>(frame + length);
-            } else if (kind == 'k') {
-                // k: the first FRAMES of each PERIOD window frames, before control, if skippable.
-                active =
-                    g_route.control < 0 && frame > 0 && skippable() && g->index % frame < length;
-            } else if (kind == 's' || kind == 'S') {
-                // s and S: as k, counted from the frame it became skippable; S after control too.
-                active = (kind == 'S' || g_route.control < 0) && frame > 0 && skippable()
-                         && g_route.skippable_from >= 0
-                         && (static_cast<std::int64_t>(g->index) - g_route.skippable_from)
-                                    % static_cast<std::int64_t>(frame)
-                                < static_cast<std::int64_t>(length);
-            } else {
-                // No letter: window frames from the start.
-                active = g->index >= frame && g->index < frame + length;
-            }
-
-            // An entry needs FRAME and MASK; its buttons are pressed (cleared, active low).
-            if (read >= 2 && active) {
-                *buttons = static_cast<std::uint16_t>(*buttons & ~mask);
-
-                // The entry names the left stick (fields 4 and 5).
-                if (read >= 5) {
-                    analog[2] = static_cast<std::uint8_t>(lx);
-                    analog[3] = static_cast<std::uint8_t>(ly);
-                }
-
-                // The entry names the right stick too (fields 6 and 7).
-                if (read >= 7) {
-                    analog[0] = static_cast<std::uint8_t>(rx);
-                    analog[1] = static_cast<std::uint8_t>(ry);
-                }
-            }
+            press_entry(at, buttons, analog);
 
             // The next entry starts after the comma; none left ends the loop.
             at = std::strchr(at, ',');
@@ -624,21 +756,7 @@ bool pad(int port, std::uint16_t* buttons, std::uint8_t analog[4]) {
 
     // The second player's pad, when OPENRAC_PRESS2 is set.
     if (port == 1 && press2) {
-        // One entry per pass, separated by commas; the loop ends after the last.
-        for (const char* at = press2->c_str(); at && *at;) {
-            // A press lasts 5 frames unless the entry says.
-            unsigned long frame = 0, mask = 0, length = 5;
-
-            // An entry with FRAME and MASK whose frames hold now presses its buttons.
-            if (std::sscanf(at, "%lu:%lx:%lu", &frame, &mask, &length) >= 2 && g->index >= frame
-                && g->index < frame + length) {
-                *buttons = static_cast<std::uint16_t>(*buttons & ~mask);
-            }
-
-            // The next entry starts after the comma; none left ends the loop.
-            at = std::strchr(at, ',');
-            at = at ? at + 1 : nullptr;
-        }
+        press_second_player(*press2, buttons);
     }
 
     // The scripts and the control protocol drive the first player's pad.
@@ -653,52 +771,8 @@ bool pad(int port, std::uint16_t* buttons, std::uint8_t analog[4]) {
         openrac_game_camera_speed = analog[0] == p.right_x ? p.camera_speed : 1.0f;
     }
 
-    // Start skips an in-game scene the way the game itself skips it: a pressed Start also presses
-    // what the game's own skip of the scene playing reads (rac1: in a cutscene the four shoulders,
-    // since the game skips one on Start with L1, L2, R1 and R2 held, Start alone only once it is
-    // beaten, ReRAC cutscenes_transitions.md, "skip"; in the ship's landing and take-off Cross).
-    // Bits are active low: 0x8 Start, 0x4000 Cross, 0x0F00 L2 R2 L1 R1.
-    // With a mod on the pad's reports, after the mods (skip_after_mods), so a Start a mod presses
-    // (a key bound to it) skips as the pad's does.
-    // The menus over the game take the pad the same way, after the mods: a key a mod presses (the
-    // keyboard and mouse, a controller a mod reads itself) moves their cursor as the pad's does.
-    // With a mod on the pad's reports, the mods' hook calls these instead.
-    if (openrac_game_pad_report_hook == nullptr) {
-        skip_after_mods(port, *buttons);
-        menus_after_mods(port, *buttons);
-    }
-
-    // Keep the game at its own camera/player pose while the developer flies independently.
-    // Nothing pressed (0xffff, active low) and both sticks at the centre, 128.
-    if (debug_overlay::free_camera_enabled()) {
-        *buttons = 0xffff;
-        std::fill_n(analog, 4, std::uint8_t{128});
-    }
-
-    // The debug tools read the first player's pad.
-    if (port == 0) {
-        debug_overlay::pad(*buttons, analog);  // [debug tools]
-    }
-
-    // OPENRAC_TRACE_INPUT logs each port's pad.
-    if (env::flag(env::Var::TraceInput)) {
-        static std::uint64_t last_frame[platform::kPadPorts]{};
-
-        // At most once every 25 window frames a port, so the log stays readable.
-        if (g->index >= last_frame[port] + 25) {
-            last_frame[port] = g->index;
-            log::info(
-                "input frame {} port {}: buttons {:#x}, right {} {}, left {} {}",
-                g->index,
-                port,
-                *buttons,
-                analog[0],
-                analog[1],
-                analog[2],
-                analog[3]
-            );
-        }
-    }
+    after_scripts(port, buttons, analog);
+    trace_input(port, buttons, analog);
 
     return true;
 }

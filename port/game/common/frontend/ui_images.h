@@ -72,6 +72,15 @@ private:
         std::uint32_t last_tick = 0;                         // The tick it was last asked for.
     };
 
+    // Decodes `pixels` and `palette` of `image` and keeps them under `hash`. False for a shape the
+    // decoder does not read, which keeps nothing.
+    bool keep_decoded(
+        std::uint64_t hash,
+        const openrac_game_ui_image& image,
+        std::span<const std::uint8_t> pixels,
+        std::span<const std::uint8_t> palette
+    );
+
     // The decoded images, by the hash of their content.
     std::unordered_map<std::uint64_t, Kept> m_by_hash;
     std::unordered_map<std::uint64_t, std::uint64_t> m_this_tick;  // description key -> hash

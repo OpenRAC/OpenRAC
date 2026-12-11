@@ -652,6 +652,7 @@ struct State {
 // only the render worker changes renderer, scene, temporal, frame and retained-world GPU state.
 // CPU preparation may read level models and shadow availability, immutable until a level change.
 // The producer drains the worker before resource changes, readbacks, UI drawing or destruction.
+// NOLINTNEXTLINE(readability-identifier-naming,cppcoreguidelines-avoid-non-const-global-variables): used across game/common outside this pass; renamed when the state becomes an object (11.4)
 extern std::unique_ptr<State> g;
 
 // When frames reach the display, for drawing between ticks (set_tick, between): the tick the kept
@@ -685,6 +686,7 @@ struct Pacing {
 
 // When frames reach the display, for the window's whole life. Only the thread that opened the
 // window touches it.
+// NOLINTNEXTLINE(readability-identifier-naming,cppcoreguidelines-avoid-non-const-global-variables): used by debug/ outside this pass; renamed when the state becomes an object (11.4)
 extern Pacing pacing;
 
 // Where a scripted run is (port/tools/regress): the game mode as frame() last read it, and the
@@ -710,6 +712,7 @@ struct Route {
 };
 
 // Where a scripted run is, as frame() last read it (frontend.cpp).
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): set by frontend.cpp outside this pass; moves into an object with the state (11.4)
 extern Route g_route;
 
 // The pad of a scripted run from a file, or written to one (OPENRAC_RECORD, OPENRAC_REPLAY and
@@ -798,6 +801,11 @@ void draw_touch_pad(int window_width, int window_height);
 // Captures the cursor as the mods ask for it, while nothing else has the mouse
 // (frontend/input.cpp).
 void apply_mouse_capture();
+
+// Hands each waiting window event to the window's own keys, the debug overlay, the debug menu or
+// the game's input, then applies the mouse capture. False once the window was closed, and then the
+// capture is left as it is (frontend/frame.cpp).
+bool route_window_events();
 
 // The directional light bank, in the executable's terms (relocated to the loaded program's copy);
 // 0 for a game without one (frontend/world.cpp).

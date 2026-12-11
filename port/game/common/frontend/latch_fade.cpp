@@ -23,6 +23,7 @@ float angle_between(float a, float b) {
     return d;
 }
 
+// NOLINTNEXTLINE(readability-function-size): six parameters, kept for its callers (camera_latch.cpp and its test)
 float LatchFade::frame(
     float target, bool on, bool new_tick, float tick_rate, double since, bool enabled
 ) {

@@ -34,6 +34,52 @@ constexpr float kSameTurnCosine = 0.7f;
 // Smaller determinants amplify numerical noise when an effect's parent axes are nearly singular.
 constexpr float kMinimumEffectDeterminant = 1e-12f;
 
+// Returns the cross product of `x` and `y`.
+std::array<double, 3> cross(const std::array<double, 3>& x, const std::array<double, 3>& y) {
+    return std::array<double, 3>{
+        x[1] * y[2] - x[2] * y[1], x[2] * y[0] - x[0] * y[2], x[0] * y[1] - x[1] * y[0]
+    };
+}
+
+// Returns the radius about the model origin of a sphere that holds `sphere` (world space, posed by
+// `matrix`) once mapped back to the model; -1 when it bounds nothing.
+double origin_radius(const std::array<float, 4>& sphere, const renderer::Mat4& matrix) {
+    // A bad radius, a non-finite number, or a matrix with a projective row bounds nothing.
+    if (!(sphere[3] > 0)
+        || !std::all_of(sphere.begin(), sphere.end(), [](float x) { return std::isfinite(x); })
+        || !std::all_of(matrix.begin(), matrix.end(), [](float x) { return std::isfinite(x); })
+        || matrix[3] != 0 || matrix[7] != 0 || matrix[11] != 0 || matrix[15] != 1) {
+        return -1.0;
+    }
+
+    const std::array<double, 3> a{matrix[0], matrix[1], matrix[2]};
+    const std::array<double, 3> b{matrix[4], matrix[5], matrix[6]};
+    const std::array<double, 3> c{matrix[8], matrix[9], matrix[10]};
+    const auto bc = cross(b, c);
+    const auto ca = cross(c, a);
+    const auto ab = cross(a, b);
+    const double determinant = a[0] * bc[0] + a[1] * bc[1] + a[2] * bc[2];
+
+    // Axes with no volume cannot be inverted.
+    if (determinant == 0) {
+        return -1.0;
+    }
+
+    double inverse_squared = 0;
+    double offset_squared = 0;
+
+    // The inverse's squared row lengths, and the sphere centre's offset from the origin.
+    for (unsigned k = 0; k < 3; ++k) {
+        inverse_squared += bc[k] * bc[k] + ca[k] * ca[k] + ab[k] * ab[k];
+        const double offset = double(sphere[k]) - matrix[12 + k];
+
+        offset_squared += offset * offset;
+    }
+
+    return std::sqrt(inverse_squared) / std::abs(determinant)
+           * (std::sqrt(offset_squared) + sphere[3]);
+}
+
 }  // namespace
 
 Box frame_box(int window_width, int window_height, float aspect) {
@@ -159,9 +205,15 @@ bool same_moby(const renderer::Mat4& from, const renderer::Mat4& to, const rende
 
 void follow_moby(const renderer::Mat4& now, const renderer::Mat4& drawn, float point[3]) {
     // The axes' inverse by cofactors: column c of `now` is axis c (elements c * 4 .. c * 4 + 2).
-    const float a = now[0], b = now[4], c = now[8];
-    const float d = now[1], e = now[5], f = now[9];
-    const float g = now[2], h = now[6], i = now[10];
+    const float a = now[0];
+    const float b = now[4];
+    const float c = now[8];
+    const float d = now[1];
+    const float e = now[5];
+    const float f = now[9];
+    const float g = now[2];
+    const float h = now[6];
+    const float i = now[10];
 
     const float co[9] = {
         e * i - f * h,
@@ -377,45 +429,8 @@ std::array<float, 4> moby_sphere_envelope(
     // back to a sphere about the model origin: inverse Frobenius norm bounds
     // inverse stretch. The convex blend of the two local poses stays within
     // the larger origin sphere, even while the model itself turns or scales.
-    const auto local_radius = [](const std::array<float, 4>& sphere, const renderer::Mat4& matrix) {
-        // A bad radius, a non-finite number, or a matrix with a projective row bounds nothing.
-        if (!(sphere[3] > 0)
-            || !std::all_of(sphere.begin(), sphere.end(), [](float x) { return std::isfinite(x); })
-            || !std::all_of(matrix.begin(), matrix.end(), [](float x) { return std::isfinite(x); })
-            || matrix[3] != 0 || matrix[7] != 0 || matrix[11] != 0 || matrix[15] != 1) {
-            return -1.0;
-        }
-
-        const std::array<double, 3> a{matrix[0], matrix[1], matrix[2]};
-        const std::array<double, 3> b{matrix[4], matrix[5], matrix[6]};
-        const std::array<double, 3> c{matrix[8], matrix[9], matrix[10]};
-        const auto cross = [](const auto& x, const auto& y) {
-            return std::array<double, 3>{
-                x[1] * y[2] - x[2] * y[1], x[2] * y[0] - x[0] * y[2], x[0] * y[1] - x[1] * y[0]
-            };
-        };
-        const auto bc = cross(b, c), ca = cross(c, a), ab = cross(a, b);
-        const double determinant = a[0] * bc[0] + a[1] * bc[1] + a[2] * bc[2];
-
-        // Axes with no volume cannot be inverted.
-        if (determinant == 0) {
-            return -1.0;
-        }
-
-        double inverse_squared = 0, offset_squared = 0;
-
-        // The inverse's squared row lengths, and the sphere centre's offset from the origin.
-        for (unsigned k = 0; k < 3; ++k) {
-            inverse_squared += bc[k] * bc[k] + ca[k] * ca[k] + ab[k] * ab[k];
-            const double offset = double(sphere[k]) - matrix[12 + k];
-
-            offset_squared += offset * offset;
-        }
-
-        return std::sqrt(inverse_squared) / std::abs(determinant)
-               * (std::sqrt(offset_squared) + sphere[3]);
-    };
-    const double r0 = local_radius(from_sphere, from), r1 = local_radius(to_sphere, to);
+    const double r0 = origin_radius(from_sphere, from);
+    const double r1 = origin_radius(to_sphere, to);
 
     // Either endpoint unbounded, or a drawn matrix that is not affine: no bound.
     if (r0 < 0 || r1 < 0 || drawn[3] != 0 || drawn[7] != 0 || drawn[11] != 0 || drawn[15] != 1

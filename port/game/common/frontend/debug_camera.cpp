@@ -21,10 +21,14 @@ constexpr float kFastFactor = 4.0f;     // Shift or R1, as in free flight
 constexpr float kSlowFactor = 0.25f;    // Ctrl or L1, as in free flight
 constexpr float kGoSeconds = 0.9f;      // the glide to a saved view
 
+// NOLINTBEGIN(cppcoreguidelines-avoid-non-const-global-variables): DebugCamera's static readers carry no state pointer (11.4)
+
 // Photo mode's camera as last drawn (DebugCamera::drawn_photo_pose).
 std::mutex g_pose_mutex;
 PhotoPose g_pose;
 std::optional<scene::Vec3> g_game_eye;  // The game's own camera, last drawn (g_pose_mutex).
+
+// NOLINTEND(cppcoreguidelines-avoid-non-const-global-variables)
 
 // The turn from `a` to `b` the short way round, in radians.
 float turn_between(float a, float b) {
@@ -104,8 +108,284 @@ renderer::Mat4 rolled(const renderer::Mat4& view, float roll) {
 float push(bool more, bool less, float stick) {
     return std::clamp(static_cast<float>(more) - static_cast<float>(less) + stick, -1.0f, 1.0f);
 }
+
+// A DebugCamera's photo-mode members, by reference, for the steps of DebugCamera::apply_photo.
+struct PhotoState {
+    scene::FlyCamera& fly;        // The fly pose (DebugCamera::m_fly).
+    float& orbit_distance;        // The eye's distance from the pivot.
+    float& orbit_height;          // How far the orbit's centre is raised above the pivot.
+    bool& photo_orbit;            // The last photo frame orbited.
+    std::uint64_t& photo_serial;  // The photo start the pose was aimed for.
+    PhotoPose& go_from;           // Where the glide to a saved view began.
+    PhotoPose& go_to;             // The saved view the glide goes to.
+    float& go_t;                  // How far the glide has gone, 0 to 1.
+    std::uint64_t& go_serial;     // The saved-view request the glide is for.
+};
+
+// The first frame of free flight starts where the game's camera is, looking where it looks.
+void seed_flight(scene::FlyCamera& fly, const renderer::FrameInput& input) {
+    fly.position = input.camera.position;
+    const auto& view = input.camera.view;
+
+    // Elements 2, 6 and 10 (column-major) are the view's third row: the camera's back axis.
+    fly.yaw = std::atan2(-view[6], -view[2]);
+    fly.pitch = std::asin(std::clamp(-view[10], -1.0f, 1.0f));
+}
+
+// A placement for this level, not yet applied (`serial` is the last one applied), moves the
+// camera there once.
+void place_flight(
+    scene::FlyCamera& fly, const CameraDebugFrame& frame, int level, std::uint64_t& serial
+) {
+    // A placement for this level, not yet applied, moves the camera there once.
+    if (frame.placement && frame.placement->level == level && frame.placement->serial != serial) {
+        const auto& pose = *frame.placement;
+
+        fly.position = pose.position;
+        fly.yaw = std::atan2(pose.forward[1], pose.forward[0]);
+        fly.pitch = std::atan2(pose.forward[2], std::hypot(pose.forward[0], pose.forward[1]));
+        serial = pose.serial;
+    }
+}
+
+// The freecam flies `seconds` on the frame's controls and replaces `input`'s camera.
+void fly_freecam(
+    scene::FlyCamera& fly, renderer::FrameInput& input, const CameraDebugFrame& frame, float seconds
+) {
+    // A suspended window must not jump the free camera on resuming.
+    auto controls = frame.controls;
+
+    controls.normalise_movement = true;
+    fly.update(controls, seconds);
+    input.camera.view = fly.view();
+    input.camera.position = fly.position;
+}
+
+// Sets what culling sees after the camera is chosen: no PVS history while `gliding`, everything
+// visible while `drawn` (the freecam or its glide) outside inspection, the cascade inspected.
+void set_culling(
+    renderer::FrameInput& input, const CameraDebugSettings& settings, bool gliding, bool drawn
+) {
+    const bool inspection = settings.enabled && settings.mode == CameraDebugMode::CullingInspection;
+
+    // While the camera glides back, the PVS history of the game's camera is not kept.
+    if (gliding) {
+        input.keep_pvs_history = false;
+    }
+
+    // The baked visibility is the game camera's: a freecam or its glide back sees everything, so
+    // nothing pops as it crosses the grid's cells (inspection shows the game camera's mask).
+    if (drawn && !inspection) {
+        input.pvs_bypass = true;
+    }
+
+    input.culling_inspection.reset();
+
+    // The UI has five choices: the main view followed by four shadow cascades.
+    if (inspection) {
+        input.culling_inspection = static_cast<unsigned>(std::clamp(settings.culling_target, 0, 4));
+    }
+}
+
+// Keeps what culling needs of the game's own camera before the drawn camera may be replaced: the
+// PVS history, the camera inspection culls from, and the eye photo mode starts from.
+void keep_game_camera(renderer::FrameInput& input, const CameraDebugSettings& settings) {
+    const bool inspection = settings.enabled && settings.mode == CameraDebugMode::CullingInspection;
+
+    input.keep_pvs_history = !settings.enabled || inspection;
+    input.culling_camera.reset();
+
+    // The game's own camera drawn: noted for photo mode's start.
+    if (!settings.enabled) {
+        const std::scoped_lock lock(g_pose_mutex);
+
+        g_game_eye = input.camera.position;
+    }
+
+    // Preserve the live gameplay or cutscene camera before replacing the displayed view.
+    if (inspection) {
+        input.culling_camera = input.camera;
+    }
+}
+
+// A saved view asked for: the glide there begins where the camera is, and a switch to orbit that
+// comes with it does not re-aim.
+void begin_go_to(PhotoState& st, const PhotoView& photo) {
+    st.go_serial = photo.go_serial;
+    st.go_from =
+        {st.fly.position,
+         st.fly.yaw,
+         st.fly.pitch,
+         st.orbit_distance,
+         st.orbit_height,
+         st.photo_orbit};
+    // NOLINTNEXTLINE(bugprone-unchecked-optional-access): apply_photo calls it only with go_to set
+    st.go_to = *photo.go_to;
+    st.go_t = 0;
+
+    // Held to this start's limit, so the glide does not end in a jump.
+    if (photo.limit > 0) {
+        st.go_to.orbit_distance = std::clamp(st.go_to.orbit_distance, kNearestOrbit, photo.limit);
+        st.go_to.orbit_height = std::clamp(st.go_to.orbit_height, -photo.limit, photo.limit);
+        const scene::Vec3 out = minus(st.go_to.position, photo.pivot);
+        const float reach = length(out);
+
+        // Past the limit's sphere: on it.
+        if (reach > photo.limit) {
+            st.go_to.position = along(photo.pivot, st.go_to.position, photo.limit / reach);
+        }
+    }
+
+    st.photo_orbit = photo.orbit;
+}
+
+// Aims an orbit at `centre` from where the eye is, for a new start or a switch to orbit; free
+// flight keeps its view and only takes the distance.
+void aim_orbit(PhotoState& st, const PhotoView& photo, const scene::Vec3& centre) {
+    const scene::Vec3 to = minus(centre, st.fly.position);
+
+    st.orbit_distance = std::max(kNearestOrbit, length(to));
+
+    // Only an orbit turns to its centre.
+    if (photo.orbit) {
+        st.fly.yaw = std::atan2(to[1], to[0]);
+        st.fly.pitch = std::asin(std::clamp(to[2] / st.orbit_distance, -1.0f, 1.0f));
+    }
+
+    st.photo_serial = photo.serial;
+}
+
+// Gliding to a saved view, `seconds` further: the controls wait. Orbiting, the eye swings round
+// the centre; flying, it goes straight.
+void glide_to_view(
+    PhotoState& st, const PhotoView& photo, const scene::CameraWalls* walls, float seconds
+) {
+    st.go_t = std::min(1.0f, st.go_t + seconds / kGoSeconds);
+    const float t = smoother(st.go_t);
+
+    st.fly.yaw = st.go_from.yaw + turn_between(st.go_from.yaw, st.go_to.yaw) * t;
+    st.fly.pitch = st.go_from.pitch + (st.go_to.pitch - st.go_from.pitch) * t;
+    st.orbit_distance =
+        st.go_from.orbit_distance + (st.go_to.orbit_distance - st.go_from.orbit_distance) * t;
+    st.orbit_height =
+        st.go_from.orbit_height + (st.go_to.orbit_height - st.go_from.orbit_height) * t;
+
+    // Orbit: the eye from the swing's angles; flight: on the line between the places.
+    if (photo.orbit) {
+        const scene::Vec3 centre{photo.pivot[0], photo.pivot[1], photo.pivot[2] + st.orbit_height};
+
+        st.fly.position = orbit_eye(walls, centre, st.fly.forward(), st.orbit_distance);
+    } else {
+        st.fly.position = along(st.go_from.position, st.go_to.position, t);
+    }
+}
+
+// Orbit: the look and a sideways push turn the eye round the centre, ahead brings it nearer, up
+// and down raise the centre. Returns whether the limit held the eye back.
+bool orbit_step(
+    PhotoState& st,
+    const PhotoView& photo,
+    const scene::FlyControls& c,
+    const scene::CameraWalls* walls,
+    float seconds
+) {
+    bool limited = false;
+    float factor = c.fast ? kFastFactor : 1.0f;
+
+    // Precision wins when both speed modifiers are held, as in free flight.
+    if (c.slow) {
+        factor = kSlowFactor;
+    }
+
+    const float step = st.fly.speed * factor * seconds;
+
+    st.fly.yaw += push(c.right, c.left, c.sideways) * kOrbitTurnRate * seconds;
+    st.fly.yaw -= c.look_x * kLookRadiansPerPixel;
+    st.fly.pitch =
+        std::clamp(st.fly.pitch - c.look_y * kLookRadiansPerPixel, -kMaxPitch, kMaxPitch);
+    st.orbit_distance = std::max(
+        kNearestOrbit, st.orbit_distance - push(c.forward, c.back, c.ahead) * step - photo.nearer
+    );
+    st.orbit_height += push(c.up, c.down, c.vertical) * step;
+
+    // The limit holds both the distance and the centre's rise.
+    if (photo.limit > 0) {
+        limited = st.orbit_distance > photo.limit || std::abs(st.orbit_height) > photo.limit;
+        st.orbit_distance = std::min(st.orbit_distance, photo.limit);
+        st.orbit_height = std::clamp(st.orbit_height, -photo.limit, photo.limit);
+    }
+
+    const scene::Vec3 centre{photo.pivot[0], photo.pivot[1], photo.pivot[2] + st.orbit_height};
+
+    st.fly.position = orbit_eye(walls, centre, st.fly.forward(), st.orbit_distance);
+
+    return limited;
+}
+
+// Free flight: the eye flies as the freecam does, a pinch moves it along its view, and the limit
+// and the walls hold it back. Returns whether the limit held the eye back.
+bool flight_step(
+    PhotoState& st,
+    const PhotoView& photo,
+    const scene::FlyControls& c,
+    const scene::CameraWalls* walls,
+    float seconds
+) {
+    bool limited = false;
+    const scene::Vec3 before = st.fly.position;
+    auto controls = c;
+
+    controls.normalise_movement = true;
+    st.fly.update(controls, seconds);
+    const scene::Vec3 ahead = st.fly.forward();
+
+    // A pinch moves the eye along its view.
+    for (int i = 0; i < 3; ++i) {
+        st.fly.position[i] += ahead[i] * photo.nearer;
+    }
+
+    const scene::Vec3 out = minus(st.fly.position, photo.pivot);
+    const float reach = length(out);
+
+    // The limit is a sphere round the pivot: a step past it ends on its surface.
+    if (photo.limit > 0 && reach > photo.limit) {
+        st.fly.position = along(photo.pivot, st.fly.position, photo.limit / reach);
+        limited = true;
+    }
+
+    st.fly.position = stop_at_wall(walls, before, st.fly.position);
+
+    return limited;
+}
+
+// Puts the photo pose on `input`'s camera, with its tilt and lens, and keeps it as the pose last
+// drawn; `limited` says the limit held the eye back this frame.
+void put_photo_camera(
+    renderer::FrameInput& input, const PhotoState& st, const PhotoView& photo, bool limited
+) {
+    input.camera.view = rolled(st.fly.view(), photo.roll);
+    input.camera.position = st.fly.position;
+    {
+        const std::scoped_lock lock(g_pose_mutex);
+        g_pose = {
+            st.fly.position,
+            st.fly.yaw,
+            st.fly.pitch,
+            st.orbit_distance,
+            st.orbit_height,
+            photo.orbit,
+            photo.serial,
+            limited,
+        };
+    }
+    // The lens is the game's, its focal length scaled (math.h: a diagonal projection).
+    input.camera.projection[0] *= photo.zoom;
+    input.camera.projection[5] *= photo.zoom;
+}
+
 }  // namespace
 
+// NOLINTNEXTLINE(readability-function-size): six parameters, declared in game/common/debug_camera.h outside this pass
 void face_hero(
     const scene::Vec3& hero,
     float yaw,
@@ -141,59 +421,23 @@ void DebugCamera::apply(renderer::FrameInput& input, const CameraDebugFrame& fra
         m_glide.start(m_fly.view(), m_fly.position, settings.return_seconds);
     }
 
-    const bool inspection = settings.enabled && settings.mode == CameraDebugMode::CullingInspection;
-
-    input.keep_pvs_history = !settings.enabled || inspection;
-    input.culling_camera.reset();
-
-    // The game's own camera drawn: noted for photo mode's start.
-    if (!settings.enabled) {
-        const std::scoped_lock lock(g_pose_mutex);
-
-        g_game_eye = input.camera.position;
-    }
-
-    // Preserve the live gameplay or cutscene camera before replacing the displayed view.
-    if (inspection) {
-        input.culling_camera = input.camera;
-    }
+    keep_game_camera(input, settings);
 
     // The freecam or photo mode replaces the drawn camera.
     if (settings.enabled) {
         // The first frame of free flight starts where the game's camera is, looking where it looks.
         if (!m_active) {
-            m_fly.position = input.camera.position;
-            const auto& view = input.camera.view;
-
-            // Elements 2, 6 and 10 (column-major) are the view's third row: the camera's back axis.
-            m_fly.yaw = std::atan2(-view[6], -view[2]);
-            m_fly.pitch = std::asin(std::clamp(-view[10], -1.0f, 1.0f));
+            seed_flight(m_fly, input);
         }
 
-        // A placement for this level, not yet applied, moves the camera there once.
-        if (frame.placement && frame.placement->level == level
-            && frame.placement->serial != m_placement_serial) {
-            const auto& pose = *frame.placement;
-
-            m_fly.position = pose.position;
-            m_fly.yaw = std::atan2(pose.forward[1], pose.forward[0]);
-            m_fly.pitch = std::atan2(pose.forward[2], std::hypot(pose.forward[0], pose.forward[1]));
-            m_placement_serial = pose.serial;
-        }
-
+        place_flight(m_fly, frame, level, m_placement_serial);
         m_fly.speed = settings.speed;
 
         // Photo mode moves the pose its own way and changes the lens; the freecam only flies.
         if (frame.photo) {
             apply_photo(input, frame, seconds);
         } else {
-            // A suspended window must not jump the free camera on resuming.
-            auto controls = frame.controls;
-
-            controls.normalise_movement = true;
-            m_fly.update(controls, seconds);
-            input.camera.view = m_fly.view();
-            input.camera.position = m_fly.position;
+            fly_freecam(m_fly, input, frame, seconds);
         }
 
         input.camera.target.reset();
@@ -207,24 +451,7 @@ void DebugCamera::apply(renderer::FrameInput& input, const CameraDebugFrame& fra
         input.camera.position,
         {.elapsed = frame.since_off, .pivot = frame.pivot, .walls = frame.walls.get()}
     );
-
-    // While the camera glides back, the PVS history of the game's camera is not kept.
-    if (m_glide.active()) {
-        input.keep_pvs_history = false;
-    }
-
-    // The baked visibility is the game camera's: a freecam or its glide back sees everything, so
-    // nothing pops as it crosses the grid's cells (inspection shows the game camera's mask).
-    if (drawn() && !inspection) {
-        input.pvs_bypass = true;
-    }
-
-    input.culling_inspection.reset();
-
-    // The UI has five choices: the main view followed by four shadow cascades.
-    if (inspection) {
-        input.culling_inspection = static_cast<unsigned>(std::clamp(settings.culling_target, 0, 4));
-    }
+    set_culling(input, settings, m_glide.active(), drawn());
 }
 
 // Orbit turns the eye round the hero's chest and pulls it nearer or further; free flight flies as
@@ -232,6 +459,7 @@ void DebugCamera::apply(renderer::FrameInput& input, const CameraDebugFrame& fra
 void DebugCamera::apply_photo(
     renderer::FrameInput& input, const CameraDebugFrame& frame, float seconds
 ) {
+    // NOLINTNEXTLINE(bugprone-unchecked-optional-access): apply calls it only with a photo view
     const PhotoView& photo = *frame.photo;
     const scene::FlyControls& c = frame.controls;
     const scene::CameraWalls* walls = photo.walls ? frame.walls.get() : nullptr;
@@ -242,48 +470,30 @@ void DebugCamera::apply_photo(
         m_go_t = 1;
     }
 
-    scene::Vec3 centre{photo.pivot[0], photo.pivot[1], photo.pivot[2] + m_orbit_height};
+    const scene::Vec3 centre{photo.pivot[0], photo.pivot[1], photo.pivot[2] + m_orbit_height};
+
+    PhotoState st{
+        m_fly,
+        m_orbit_distance,
+        m_orbit_height,
+        m_photo_orbit,
+        m_photo_serial,
+        m_go_from,
+        m_go_to,
+        m_go_t,
+        m_go_serial,
+    };
 
     // A saved view asked for: the glide there begins where the camera is, and a switch to orbit
     // that comes with it does not re-aim.
     if (photo.go_to && photo.go_serial != m_go_serial) {
-        m_go_serial = photo.go_serial;
-        m_go_from = {
-            m_fly.position, m_fly.yaw, m_fly.pitch, m_orbit_distance, m_orbit_height, m_photo_orbit
-        };
-        m_go_to = *photo.go_to;
-        m_go_t = 0;
-
-        // Held to this start's limit, so the glide does not end in a jump.
-        if (photo.limit > 0) {
-            m_go_to.orbit_distance = std::clamp(m_go_to.orbit_distance, kNearestOrbit, photo.limit);
-            m_go_to.orbit_height = std::clamp(m_go_to.orbit_height, -photo.limit, photo.limit);
-            const scene::Vec3 out = minus(m_go_to.position, photo.pivot);
-            const float reach = length(out);
-
-            // Past the limit's sphere: on it.
-            if (reach > photo.limit) {
-                m_go_to.position = along(photo.pivot, m_go_to.position, photo.limit / reach);
-            }
-        }
-
-        m_photo_orbit = photo.orbit;
+        begin_go_to(st, photo);
     }
 
     // A new start, or a switch to orbit, aims an orbit at the centre from where it is. Free flight
     // keeps the view it starts from: a cutscene's own framing, wherever the hero is.
     if (photo.serial != m_photo_serial || (photo.orbit && !m_photo_orbit)) {
-        const scene::Vec3 to = minus(centre, m_fly.position);
-
-        m_orbit_distance = std::max(kNearestOrbit, length(to));
-
-        // Only an orbit turns to its centre.
-        if (photo.orbit) {
-            m_fly.yaw = std::atan2(to[1], to[0]);
-            m_fly.pitch = std::asin(std::clamp(to[2] / m_orbit_distance, -1.0f, 1.0f));
-        }
-
-        m_photo_serial = photo.serial;
+        aim_orbit(st, photo, centre);
     }
 
     m_photo_orbit = photo.orbit;
@@ -292,96 +502,16 @@ void DebugCamera::apply_photo(
     // Gliding to a saved view: the controls wait. Orbiting, the eye swings round the centre;
     // flying, it goes straight.
     if (m_go_t < 1) {
-        m_go_t = std::min(1.0f, m_go_t + seconds / kGoSeconds);
-        const float t = smoother(m_go_t);
-
-        m_fly.yaw = m_go_from.yaw + turn_between(m_go_from.yaw, m_go_to.yaw) * t;
-        m_fly.pitch = m_go_from.pitch + (m_go_to.pitch - m_go_from.pitch) * t;
-        m_orbit_distance =
-            m_go_from.orbit_distance + (m_go_to.orbit_distance - m_go_from.orbit_distance) * t;
-        m_orbit_height =
-            m_go_from.orbit_height + (m_go_to.orbit_height - m_go_from.orbit_height) * t;
-
-        // Orbit: the eye from the swing's angles; flight: on the line between the places.
-        if (photo.orbit) {
-            centre = {photo.pivot[0], photo.pivot[1], photo.pivot[2] + m_orbit_height};
-            m_fly.position = orbit_eye(walls, centre, m_fly.forward(), m_orbit_distance);
-        } else {
-            m_fly.position = along(m_go_from.position, m_go_to.position, t);
-        }
+        glide_to_view(st, photo, walls, seconds);
     } else if (photo.orbit) {
         // Orbit: the look and a sideways push turn the eye round the centre, ahead brings it
         // nearer, up and down raise the centre.
-        float factor = c.fast ? kFastFactor : 1.0f;
-
-        // Precision wins when both speed modifiers are held, as in free flight.
-        if (c.slow) {
-            factor = kSlowFactor;
-        }
-
-        const float step = m_fly.speed * factor * seconds;
-
-        m_fly.yaw += push(c.right, c.left, c.sideways) * kOrbitTurnRate * seconds;
-        m_fly.yaw -= c.look_x * kLookRadiansPerPixel;
-        m_fly.pitch =
-            std::clamp(m_fly.pitch - c.look_y * kLookRadiansPerPixel, -kMaxPitch, kMaxPitch);
-        m_orbit_distance = std::max(
-            kNearestOrbit, m_orbit_distance - push(c.forward, c.back, c.ahead) * step - photo.nearer
-        );
-        m_orbit_height += push(c.up, c.down, c.vertical) * step;
-
-        // The limit holds both the distance and the centre's rise.
-        if (photo.limit > 0) {
-            limited = m_orbit_distance > photo.limit || std::abs(m_orbit_height) > photo.limit;
-            m_orbit_distance = std::min(m_orbit_distance, photo.limit);
-            m_orbit_height = std::clamp(m_orbit_height, -photo.limit, photo.limit);
-        }
-
-        centre = {photo.pivot[0], photo.pivot[1], photo.pivot[2] + m_orbit_height};
-        m_fly.position = orbit_eye(walls, centre, m_fly.forward(), m_orbit_distance);
+        limited = orbit_step(st, photo, c, walls, seconds);
     } else {
-        const scene::Vec3 before = m_fly.position;
-        auto controls = c;
-
-        controls.normalise_movement = true;
-        m_fly.update(controls, seconds);
-        const scene::Vec3 ahead = m_fly.forward();
-
-        // A pinch moves the eye along its view.
-        for (int i = 0; i < 3; ++i) {
-            m_fly.position[i] += ahead[i] * photo.nearer;
-        }
-
-        const scene::Vec3 out = minus(m_fly.position, photo.pivot);
-        const float reach = length(out);
-
-        // The limit is a sphere round the pivot: a step past it ends on its surface.
-        if (photo.limit > 0 && reach > photo.limit) {
-            m_fly.position = along(photo.pivot, m_fly.position, photo.limit / reach);
-            limited = true;
-        }
-
-        m_fly.position = stop_at_wall(walls, before, m_fly.position);
+        limited = flight_step(st, photo, c, walls, seconds);
     }
 
-    input.camera.view = rolled(m_fly.view(), photo.roll);
-    input.camera.position = m_fly.position;
-    {
-        const std::scoped_lock lock(g_pose_mutex);
-        g_pose = {
-            m_fly.position,
-            m_fly.yaw,
-            m_fly.pitch,
-            m_orbit_distance,
-            m_orbit_height,
-            photo.orbit,
-            photo.serial,
-            limited,
-        };
-    }
-    // The lens is the game's, its focal length scaled (math.h: a diagonal projection).
-    input.camera.projection[0] *= photo.zoom;
-    input.camera.projection[5] *= photo.zoom;
+    put_photo_camera(input, st, photo, limited);
 }
 
 PhotoPose DebugCamera::drawn_photo_pose() {

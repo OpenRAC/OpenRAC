@@ -58,17 +58,18 @@ public:
     );
 
     // Makes the clocks, with `gap` to measure how far apart two frames pose a class.
-    explicit SleepingMobys(KeyGapFn gap = scene::key_gap) : gap_(gap) {}
+    explicit SleepingMobys(KeyGapFn gap = scene::key_gap) : m_gap(gap) {}
 
     // Forgets every clock and every sequence (a new level).
     void reset() {
-        clocks_.clear();
-        loops_.clear();
+        m_clocks.clear();
+        m_loops.clear();
     }
 
     // One tick: `mobys` the live mobys' addresses, `eye` the camera's eye (game units), `fields`
     // where the animation fields start, `world_ran` whether the world ran this tick.
     // `update`: the offset of the moby's update pointer (0: not known, so no moby counts as plain).
+    // NOLINTNEXTLINE(readability-function-size): six parameters, kept for frame.cpp and its test
     void tick(
         std::span<const std::uint8_t> ram,
         const std::vector<std::uint32_t>& mobys,
@@ -77,22 +78,7 @@ public:
         bool world_ran,
         std::uint32_t update = 0
     ) {
-        // The groups an active moby wakes.
-        std::unordered_set<int> awake_groups;
-
-        // Every moby the loop runs by its own test wakes its group (+0x21, see the top).
-        for (const std::uint32_t m : mobys) {
-            // A moby record read here is 0x100 bytes (assumed); one past the memory is skipped.
-            if (inside(ram, m, 0x100) && runs_itself(ram.data() + m, eye)) {
-                const auto group = static_cast<std::int8_t>(ram[m + 0x21]);
-
-                // A negative group is none (assumed).
-                if (group >= 0) {
-                    awake_groups.insert(group);
-                }
-            }
-        }
-
+        const std::unordered_set<int> awake_groups = groups_awake(ram, mobys, eye);
         std::unordered_map<std::uint32_t, Clock> next;
 
         next.reserve(mobys.size());
@@ -106,14 +92,7 @@ public:
             }
 
             const std::uint8_t* b = ram.data() + m;
-            Clock clock;
-
-            // The class pointer is at +0x24, the mode at +0x34 (assumed); the fields as at the top.
-            std::memcpy(clock.seen.data(), b + fields, clock.seen.size());
-            clock.cls = read<std::uint32_t>(ram, m + 0x24);
-            clock.frame = clock.seen[0];
-            clock.t = read<float>(ram, m + fields + 4);
-            clock.rate = read<float>(ram, m + fields + 0xC);
+            Clock clock = read_clock(ram, m, fields);
             const auto group = static_cast<std::int8_t>(b[0x21]);
             const std::uint16_t mode = read<std::uint16_t>(ram, m + 0x34);
 
@@ -126,36 +105,10 @@ public:
             // game held while it slept, and each sleep starts again from the game's.
             const bool plain =
                 update != 0 && (mode & 0x42) == 0 && read<std::uint32_t>(ram, m + update) == 0;
-            const auto last = clocks_.find(m);
-            // The same moby, still of the same class, as last tick.
-            const bool same = last != clocks_.end() && last->second.cls == clock.cls;
 
-            // Keys A and B still name the sequences they named (fields +2 and +3).
-            const bool same_sequence = same && last->second.seen[2] == clock.seen[2]
-                                       && last->second.seen[3] == clock.seen[3];
-
-            // The game held this moby's keys since the last tick, so the port's clock goes on.
-            if (same && last->second.seen == clock.seen) {
-                clock.frame = last->second.frame;
-                clock.t = last->second.t;
-                clock.rate = last->second.rate;
-                clock.playable = last->second.playable;
-                clock.asleep = (asleep || (plain && last->second.asleep)) && clock.playable
-                               && loops(ram, clock);
-            } else {
-                // A known moby the game moved while awake means the world ran this tick.
-                if (last != clocks_.end() && !asleep) {
-                    world_moved = true;
-                }
-
-                // A plain loop that slept keeps the port's clock, so its wake does not jump.
-                if (plain && same_sequence && last->second.asleep) {
-                    clock.frame = last->second.frame;
-                    clock.t = last->second.t;
-                    clock.rate = last->second.rate;
-                    clock.playable = last->second.playable;
-                    clock.asleep = clock.playable && loops(ram, clock);
-                }
+            // A known moby the game moved while awake means the world ran this tick.
+            if (carry_on(ram, m, asleep, plain, clock)) {
+                world_moved = true;
             }
 
             next.emplace(m, clock);
@@ -172,17 +125,17 @@ public:
             }
         }
 
-        clocks_ = std::move(next);
+        m_clocks = std::move(next);
     }
 
     // The keys to pose `moby` with: none for a moby that is not asleep or does not loop.
     std::optional<scene::AnimKeys> keys(
         std::span<const std::uint8_t> ram, std::uint32_t moby
     ) const {
-        const auto it = clocks_.find(moby);
+        const auto it = m_clocks.find(moby);
 
         // A moby with no clock, or one the game runs, keeps the game's pose.
-        if (it == clocks_.end() || !it->second.asleep) {
+        if (it == m_clocks.end() || !it->second.asleep) {
             return std::nullopt;
         }
 
@@ -224,7 +177,9 @@ public:
         float p[3];
 
         std::memcpy(p, moby + 0x10, sizeof p);
-        const float dx = p[0] - eye[0], dy = p[1] - eye[1], dz = p[2] - eye[2];
+        const float dx = p[0] - eye[0];
+        const float dy = p[1] - eye[1];
+        const float dz = p[2] - eye[2];
         const float r = static_cast<float>(range);
 
         // Within range when the squared distance is not past the squared range.
@@ -249,6 +204,86 @@ private:
         std::uint32_t count = 0;  // The frames in the table.
         float rate = 0.0f;        // the sequence's frame rate; 0: each frame's own
     };
+
+    // The groups the mobys in `mobys` that the loop runs by their own test wake (+0x21, see the
+    // top), seen from `eye`.
+    static std::unordered_set<int> groups_awake(
+        std::span<const std::uint8_t> ram,
+        const std::vector<std::uint32_t>& mobys,
+        const std::array<float, 3>& eye
+    ) {
+        // The groups an active moby wakes.
+        std::unordered_set<int> awake_groups;
+
+        // Every moby the loop runs by its own test wakes its group (+0x21, see the top).
+        for (const std::uint32_t m : mobys) {
+            // A moby record read here is 0x100 bytes (assumed); one past the memory is skipped.
+            if (inside(ram, m, 0x100) && runs_itself(ram.data() + m, eye)) {
+                const auto group = static_cast<std::int8_t>(ram[m + 0x21]);
+
+                // A negative group is none (assumed).
+                if (group >= 0) {
+                    awake_groups.insert(group);
+                }
+            }
+        }
+
+        return awake_groups;
+    }
+
+    // The clock of the moby at `m` as the game holds it now, its animation fields at `fields`.
+    static Clock read_clock(
+        std::span<const std::uint8_t> ram, std::uint32_t m, std::uint32_t fields
+    ) {
+        const std::uint8_t* b = ram.data() + m;
+        Clock clock;
+
+        // The class pointer is at +0x24, the mode at +0x34 (assumed); the fields as at the top.
+        std::memcpy(clock.seen.data(), b + fields, clock.seen.size());
+        clock.cls = read<std::uint32_t>(ram, m + 0x24);
+        clock.frame = clock.seen[0];
+        clock.t = read<float>(ram, m + fields + 4);
+        clock.rate = read<float>(ram, m + fields + 0xC);
+
+        return clock;
+    }
+
+    // Carries the last tick's clock of the moby at `m` on into `clock` where the game held its
+    // keys, or where a plain loop slept. True when a known moby the game moved was awake.
+    bool carry_on(
+        std::span<const std::uint8_t> ram, std::uint32_t m, bool asleep, bool plain, Clock& clock
+    ) {
+        const auto last = m_clocks.find(m);
+        // The same moby, still of the same class, as last tick.
+        const bool same = last != m_clocks.end() && last->second.cls == clock.cls;
+
+        // Keys A and B still name the sequences they named (fields +2 and +3).
+        const bool same_sequence =
+            same && last->second.seen[2] == clock.seen[2] && last->second.seen[3] == clock.seen[3];
+
+        // The game held this moby's keys since the last tick, so the port's clock goes on.
+        if (same && last->second.seen == clock.seen) {
+            clock.frame = last->second.frame;
+            clock.t = last->second.t;
+            clock.rate = last->second.rate;
+            clock.playable = last->second.playable;
+            clock.asleep =
+                (asleep || (plain && last->second.asleep)) && clock.playable && loops(ram, clock);
+            return false;
+        }
+
+        // A plain loop that slept keeps the port's clock, so its wake does not jump.
+        if (plain && same_sequence && last->second.asleep) {
+            clock.frame = last->second.frame;
+            clock.t = last->second.t;
+            clock.rate = last->second.rate;
+            clock.playable = last->second.playable;
+            clock.asleep = clock.playable && loops(ram, clock);
+        }
+
+        // A known moby the game moved while awake means the world ran this tick.
+        return last != m_clocks.end() && !asleep;
+    }
 
     // A loop's step back to its first frame against its largest own step (see the top), and what
     // any step may add to that: a slight turn (radians) or move (packed model units).
@@ -309,7 +344,7 @@ private:
         };
 
         // One frame does not move, and every frame pointer (4 bytes) must be readable.
-        if (f.count < 2 || !inside(ram, f.table, 4u * f.count)) {
+        if (f.count < 2 || !inside(ram, f.table, std::size_t{4} * f.count)) {
             return std::nullopt;
         }
 
@@ -342,7 +377,7 @@ private:
         const std::uint64_t key = (std::uint64_t{clock.cls} << 8) | clock.seen[2];
 
         // A sequence measured before keeps its answer.
-        if (const auto found = loops_.find(key); found != loops_.end()) {
+        if (const auto found = m_loops.find(key); found != m_loops.end()) {
             return found->second;
         }
 
@@ -356,7 +391,7 @@ private:
                 return std::nullopt;
             }
 
-            return gap_(ram, clock.cls, a, b);
+            return m_gap(ram, clock.cls, a, b);
         };
         // Two frames would only swing between them, so a loop has three or more.
         bool loop = frames->count >= 3;
@@ -383,7 +418,7 @@ private:
                    && wrap->move <= kLoopStep * largest.move + kLoopMove;
         }
 
-        loops_.emplace(key, loop);
+        m_loops.emplace(key, loop);
 
         return loop;
     }
@@ -451,9 +486,9 @@ private:
         clock.asleep = clock.playable = false;
     }
 
-    KeyGapFn gap_;                                     // Measures how far apart two frames pose.
-    std::unordered_map<std::uint32_t, Clock> clocks_;  // Each live moby's clock, by its address.
-    std::unordered_map<std::uint64_t, bool> loops_;    // Whether each class's sequence loops.
+    KeyGapFn m_gap;                                     // Measures how far apart two frames pose.
+    std::unordered_map<std::uint32_t, Clock> m_clocks;  // Each live moby's clock, by its address.
+    std::unordered_map<std::uint64_t, bool> m_loops;    // Whether each class's sequence loops.
 };
 
 }  // namespace openrac::frontend

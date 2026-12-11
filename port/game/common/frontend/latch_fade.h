@@ -42,9 +42,9 @@ public:
     float frame_known(float target, float expected, bool continues, double since);
 
     // The offset the picture shows off its target now, in radians.
-    float carry() const { return m_carry; }
+    [[nodiscard]] float carry() const { return m_carry; }
 
-    bool was_on() const { return m_was_on; }  // `on` of the last frame
+    [[nodiscard]] bool was_on() const { return m_was_on; }  // `on` of the last frame
 
 private:
     float m_heading = 0.0f;  // the last frame's target

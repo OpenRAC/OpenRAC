@@ -40,8 +40,14 @@ struct Press {
 // The probe: the virtual gamepad, the press being measured and the thread that presses.
 //
 // `press` and `stop` are guarded by `mutex`. The destructor stops the pressing thread, and
-// `presser`'s own destructor then joins it.
+// `presser`'s own destructor then joins it. Neither copyable nor movable: the thread holds it.
 struct Probe {
+    Probe() = default;
+    Probe(const Probe&) = delete;
+    Probe& operator=(const Probe&) = delete;
+    Probe(Probe&&) = delete;
+    Probe& operator=(Probe&&) = delete;
+
     std::mutex mutex;                  // Guards `press` and `stop`.
     std::condition_variable wake;      // Wakes the pressing thread to stop.
     Press press;                       // The press being measured.
@@ -111,6 +117,7 @@ void press_loop(Probe& probe) {
 
 // The probe, made on the first pad read when the variable is set; nullptr otherwise.
 Probe* probe() {
+    // NOLINTNEXTLINE(misc-const-correctness): the callers change the probe through it
     static Probe* const made = []() -> Probe* {
         const std::optional<std::string_view> value = env::value(env::Var::InputLatency);
 
