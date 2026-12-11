@@ -217,8 +217,13 @@ light left lit, a remote sniper shot stopped by a thin wall the shooter's client
 Metropolis's base flag, and the net clock's stalls (turrets waiting on a remote state, a late
 player dropped, the local player stalled on a silent host, a remote shot run at the sender's
 time). The Horizon Private Server project fixed the same bugs for the console; we read its work
-for reference only (CREDITS.md). `OPENRAC_RAC3_MP_STOCK=1` runs the stock code,
-`OPENRAC_RAC3_MP_FIXES_LOG=1` logs each fix as it acts.
+for reference only (CREDITS.md). Two more are the player's game fixes (`differences.json`, on by
+default): `fix_mp_input_delay` (the console's own players' pads read 5 ticks late, 2 with three or
+four players on the console: the pad's reader keeps seven samples and the player's constructor
+sets the delay; in Bakisi Isles a right-stick turn started 7 ticks after the press, 2 with the
+fix, the scripted-press path's own) and `fix_mp_camera_ease` (the right-stick turn's steps three
+times as large: 5 ticks to full tilt's speed, 15 before). `OPENRAC_RAC3_MP_STOCK=1` runs the
+stock code, `OPENRAC_RAC3_MP_FIXES_LOG=1` logs each fix as it acts.
 
 ### Online play
 
