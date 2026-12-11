@@ -164,7 +164,7 @@ void pending_gyro(float& yaw, float& pitch) {
 namespace {
 
 // Returns the disc table (src/discs.h) for the version under test: PAL or the other one.
-const kbm_disc& disc() {
+const KbmDisc& disc() {
     return g_host->version == "pal" ? k_kbm_discs[0] : k_kbm_discs[1];
 }
 
@@ -389,7 +389,7 @@ int host_on_pad(openrac_mod*, openrac_pad_fn fn, void* user) {
 // does not have, and notes every name asked for.
 void* host_function(const char* name) {
     g_host->functions.emplace_back(name);
-    const kbm_disc& d = disc();
+    const KbmDisc& d = disc();
 
     // Each of the disc's names gives its stand-in, so a wrong name for the disc finds nothing.
     if (std::strcmp(name, d.fast_cos) == 0) {
@@ -595,9 +595,9 @@ constexpr std::uint32_t kCameraState = 0x00181000u;
 
 // Makes `camera` the camera in use, with the id `id` and its state block.
 void use_camera(std::uint32_t camera, int id) {
-    at<std::uint32_t>(disc().cameras + KBM_CAMERAS_CURRENT) = camera;
-    at<std::int16_t>(kCamera + KBM_CAMERA_ID) = static_cast<std::int16_t>(id);
-    at<std::uint32_t>(kCamera + KBM_CAMERA_STATE) = kCameraState;
+    at<std::uint32_t>(disc().cameras + OPENRAC_KBM_CAMERAS_CURRENT) = camera;
+    at<std::int16_t>(kCamera + OPENRAC_KBM_CAMERA_ID) = static_cast<std::int16_t>(id);
+    at<std::uint32_t>(kCamera + OPENRAC_KBM_CAMERA_STATE) = kCameraState;
 }
 
 // The turret's moby and its pvars in the test's memory.
@@ -750,12 +750,12 @@ constexpr kbm::Vec3 kFollowOrbit{-4.0f, 0.0f, 1.0f};
 // Makes the follow camera the camera in use, at rest at its target and orbit, with no lock.
 void follow_camera_at_rest() {
     use_camera(kCamera, 0);
-    set_vec(disc().cameras + KBM_CAMERAS_UP, {0.0f, 0.0f, 1.0f});
-    set_vec(kCameraState + KBM_FOLLOW_TARGET, kFollowTarget);
-    set_vec(kCameraState + KBM_FOLLOW_ORBIT, kFollowOrbit);
-    set_vec(kCameraState + KBM_FOLLOW_ORBIT_SMOOTH, kFollowOrbit);
-    set_vec(kCameraState + KBM_FOLLOW_EYE, kbm::plus(kFollowTarget, kFollowOrbit));
-    at<std::int32_t>(kCameraState + KBM_FOLLOW_LOCKS) = 0;
+    set_vec(disc().cameras + OPENRAC_KBM_CAMERAS_UP, {0.0f, 0.0f, 1.0f});
+    set_vec(kCameraState + OPENRAC_KBM_FOLLOW_TARGET, kFollowTarget);
+    set_vec(kCameraState + OPENRAC_KBM_FOLLOW_ORBIT, kFollowOrbit);
+    set_vec(kCameraState + OPENRAC_KBM_FOLLOW_ORBIT_SMOOTH, kFollowOrbit);
+    set_vec(kCameraState + OPENRAC_KBM_FOLLOW_EYE, kbm::plus(kFollowTarget, kFollowOrbit));
+    at<std::int32_t>(kCameraState + OPENRAC_KBM_FOLLOW_LOCKS) = 0;
 }
 
 // Returns the orbit turned by 30 pixels of mouse to the right at the default tuning.
@@ -768,7 +768,7 @@ kbm::Vec3 turned_orbit() {
 // Mouse right turns the follow camera's orbit, its smoothed copy and the eye about up, by the
 // tick's motion only, with no stick.
 void test_follow_camera_turns() {
-    const kbm_disc& d = disc();
+    const KbmDisc& d = disc();
     const HookedUpdate camera = hooked_update(g_host->camera_hook);
 
     follow_camera_at_rest();
@@ -784,16 +784,16 @@ void test_follow_camera_turns() {
     CHECK(r.bytes[2] == 0x80 && r.bytes[3] == 0x80);
     camera(kCamera);
     const kbm::Vec3 turned = turned_orbit();
-    const kbm::Vec3 o = vec_at(kCameraState + KBM_FOLLOW_ORBIT);
+    const kbm::Vec3 o = vec_at(kCameraState + OPENRAC_KBM_FOLLOW_ORBIT);
 
     CHECK(close_to(o.x, turned.x) && close_to(o.y, turned.y) && close_to(o.z, turned.z));
     CHECK(-o.y < -0.1f);  // the view (eye to Ratchet) turned south: right
-    CHECK(close_to(vec_at(kCameraState + KBM_FOLLOW_ORBIT_SMOOTH).y, turned.y));
-    CHECK(close_to(vec_at(kCameraState + KBM_FOLLOW_EYE).y, kFollowTarget.y + turned.y));
+    CHECK(close_to(vec_at(kCameraState + OPENRAC_KBM_FOLLOW_ORBIT_SMOOTH).y, turned.y));
+    CHECK(close_to(vec_at(kCameraState + OPENRAC_KBM_FOLLOW_EYE).y, kFollowTarget.y + turned.y));
     CHECK(at<float>(d.pad_sticks + 4u) == 0.0f);  // no tilt asked for: the stick's y untouched
     // The motion is the tick's: the next call has none.
     camera(kCamera);
-    CHECK(close_to(vec_at(kCameraState + KBM_FOLLOW_ORBIT).y, turned.y));
+    CHECK(close_to(vec_at(kCameraState + OPENRAC_KBM_FOLLOW_ORBIT).y, turned.y));
 }
 
 // The frames before the next tick show its turn already (frontend/mouse_turn.h): exactly the
@@ -809,13 +809,13 @@ void test_frame_mouse_turn() {
     CHECK(close_to(t.pitch, kbm::DirectLook::pitch(30.0f, -40.0f, tuning)) && t.pitch < 0.0f);
     CHECK(!t.first_person && t.up[2] == 1.0f && t.pitch_limit > 0.9f);
     // A lock of the game's on the turn stops it here too.
-    at<std::int32_t>(kCameraState + KBM_FOLLOW_LOCKS) = 1;
+    at<std::int32_t>(kCameraState + OPENRAC_KBM_FOLLOW_LOCKS) = 1;
     camera(kCamera);
     CHECK(g_host->mouse_turn(30.0f, 0.0f, &t) && t.yaw == 0.0f);
-    at<std::int32_t>(kCameraState + KBM_FOLLOW_LOCKS) = 0;
-    set_vec(kCameraState + KBM_FOLLOW_ORBIT, turned);
-    set_vec(kCameraState + KBM_FOLLOW_ORBIT_SMOOTH, turned);
-    set_vec(kCameraState + KBM_FOLLOW_EYE, kbm::plus(kFollowTarget, turned));
+    at<std::int32_t>(kCameraState + OPENRAC_KBM_FOLLOW_LOCKS) = 0;
+    set_vec(kCameraState + OPENRAC_KBM_FOLLOW_ORBIT, turned);
+    set_vec(kCameraState + OPENRAC_KBM_FOLLOW_ORBIT_SMOOTH, turned);
+    set_vec(kCameraState + OPENRAC_KBM_FOLLOW_EYE, kbm::plus(kFollowTarget, turned));
     camera(kCamera);
     // The gamepad's stick has the camera: no turn of the mouse's.
     tick();
@@ -845,12 +845,12 @@ void test_frame_mouse_turn() {
 // Mouse up tilts the follow camera and asks the game to hold it, the same way with the game's
 // invert on, and the tilt stays at rest.
 void test_follow_camera_tilts() {
-    const kbm_disc& d = disc();
+    const KbmDisc& d = disc();
     const HookedUpdate camera = hooked_update(g_host->camera_hook);
     const kbm::LookTuning tuning{};
 
     // Mouse up: the eye goes down (the view looks up), and the game is asked to hold it there.
-    const float before = kbm::elevation(vec_at(kCameraState + KBM_FOLLOW_ORBIT), kbm::kWorldUp);
+    const float before = kbm::elevation(vec_at(kCameraState + OPENRAC_KBM_FOLLOW_ORBIT), kbm::kWorldUp);
 
     tick();
     g_host->input.mouse_dy = -40.0f;
@@ -858,14 +858,14 @@ void test_follow_camera_tilts() {
 
     CHECK(r.bytes[3] == 0x80);
     camera(kCamera);
-    const float after = kbm::elevation(vec_at(kCameraState + KBM_FOLLOW_ORBIT), kbm::kWorldUp);
+    const float after = kbm::elevation(vec_at(kCameraState + OPENRAC_KBM_FOLLOW_ORBIT), kbm::kWorldUp);
 
     CHECK(close_to(after, before + kbm::DirectLook::pitch(0.0f, -40.0f, tuning)) && after < before);
-    const float w = at<float>(kCameraState + KBM_FOLLOW_TILT);
+    const float w = at<float>(kCameraState + OPENRAC_KBM_FOLLOW_TILT);
 
     CHECK(
         close_to(w, kbm::follow_target_of(after))
-        && at<float>(kCameraState + KBM_FOLLOW_TILT_RATE) == 0.0f
+        && at<float>(kCameraState + OPENRAC_KBM_FOLLOW_TILT_RATE) == 0.0f
     );
     CHECK(close_to(at<float>(d.pad_sticks + 4u), kbm::follow_stick_for(w, false)));
     // The game's vertical invert on: the same mouse, the same way; only the stick's y written flips.
@@ -874,7 +874,7 @@ void test_follow_camera_tilts() {
     g_host->input.mouse_dy = -40.0f;
     read_pad();
     camera(kCamera);
-    const float again = kbm::elevation(vec_at(kCameraState + KBM_FOLLOW_ORBIT), kbm::kWorldUp);
+    const float again = kbm::elevation(vec_at(kCameraState + OPENRAC_KBM_FOLLOW_ORBIT), kbm::kWorldUp);
 
     CHECK(again < after - 0.01f);
     CHECK(close_to(
@@ -888,17 +888,17 @@ void test_follow_camera_tilts() {
     CHECK(close_to(
         at<float>(d.pad_sticks + 4u), kbm::follow_stick_for(kbm::follow_target_of(again), true)
     ));
-    CHECK(close_to(kbm::elevation(vec_at(kCameraState + KBM_FOLLOW_ORBIT), kbm::kWorldUp), again));
+    CHECK(close_to(kbm::elevation(vec_at(kCameraState + OPENRAC_KBM_FOLLOW_ORBIT), kbm::kWorldUp), again));
     at<std::int32_t>(d.tilt_invert) = 0;
 }
 
 // The pad's right stick off centre, or the game's lock on turning, leaves the mouse no turn.
 void test_follow_camera_gives_way() {
-    const kbm_disc& d = disc();
+    const KbmDisc& d = disc();
     const HookedUpdate camera = hooked_update(g_host->camera_hook);
 
     // The pad's right stick off centre: the camera is the pad's; the mouse's hold lets go.
-    const kbm::Vec3 still = vec_at(kCameraState + KBM_FOLLOW_ORBIT);
+    const kbm::Vec3 still = vec_at(kCameraState + OPENRAC_KBM_FOLLOW_ORBIT);
 
     at<float>(d.pad_sticks + 4u) = 0.25f;
     tick();
@@ -908,7 +908,7 @@ void test_follow_camera_gives_way() {
     CHECK(r.bytes[2] == 0xF0);
     camera(kCamera);
     CHECK(
-        vec_at(kCameraState + KBM_FOLLOW_ORBIT).y == still.y
+        vec_at(kCameraState + OPENRAC_KBM_FOLLOW_ORBIT).y == still.y
         && at<float>(d.pad_sticks + 4u) == 0.25f
     );
     tick();
@@ -916,27 +916,27 @@ void test_follow_camera_gives_way() {
     camera(kCamera);
     CHECK(at<float>(d.pad_sticks + 4u) == 0.25f);  // not held any more
     // The game's lock on turning (a camera volume's) stops the mouse's turn too.
-    at<std::int32_t>(kCameraState + KBM_FOLLOW_LOCKS) = 1;
+    at<std::int32_t>(kCameraState + OPENRAC_KBM_FOLLOW_LOCKS) = 1;
     tick();
     g_host->input.mouse_dx = 30.0f;
     read_pad();
     camera(kCamera);
-    CHECK(vec_at(kCameraState + KBM_FOLLOW_ORBIT).y == still.y);
-    at<std::int32_t>(kCameraState + KBM_FOLLOW_LOCKS) = 0;
+    CHECK(vec_at(kCameraState + OPENRAC_KBM_FOLLOW_ORBIT).y == still.y);
+    at<std::int32_t>(kCameraState + OPENRAC_KBM_FOLLOW_LOCKS) = 0;
 }
 
 // In first person the mouse turns and tilts the view before the game's update, up to the game's
 // 64 degrees.
 void test_first_person_turn() {
-    const kbm_disc& d = disc();
+    const KbmDisc& d = disc();
     const kbm::LookTuning tuning{};
 
     // First person (camera 4): the way it looks turned and tilted before the game's update, its
     // tilt kept where the game keeps it; no stick.
-    use_camera(kCamera, KBM_CAMERA_FIRST_PERSON);
+    use_camera(kCamera, OPENRAC_KBM_CAMERA_FIRST_PERSON);
     set_vec(kCamera, {1.0f, 0.0f, 0.0f});  // looking east
-    at<float>(kCameraState + KBM_FIRST_PERSON_TILT) = 0.0f;
-    at<std::uint32_t>(d.hero + KBM_HERO_MOBY) = 0;  // no moby: up is the world's
+    at<float>(kCameraState + OPENRAC_KBM_FIRST_PERSON_TILT) = 0.0f;
+    at<std::uint32_t>(d.hero + OPENRAC_KBM_HERO_MOBY) = 0;  // no moby: up is the world's
     tick();
     g_host->input.mouse_dx = 30.0f;
     g_host->input.mouse_dy = -30.0f;
@@ -947,7 +947,7 @@ void test_first_person_turn() {
 
     CHECK(look.y < -0.01f && look.z > 0.01f);  // right, and up
     CHECK(close_to(kbm::length(look), 1.0f));
-    const float tilt = at<float>(kCameraState + KBM_FIRST_PERSON_TILT);
+    const float tilt = at<float>(kCameraState + OPENRAC_KBM_FIRST_PERSON_TILT);
 
     CHECK(close_to(tilt, kbm::DirectLook::pitch(30.0f, -30.0f, tuning)) && tilt < 0.0f);
     CHECK(close_to(kbm::elevation(look, kbm::kWorldUp), -tilt));
@@ -959,7 +959,7 @@ void test_first_person_turn() {
         read_pad();
     }
 
-    CHECK(close_to(at<float>(kCameraState + KBM_FIRST_PERSON_TILT), -kbm::kFirstPersonTiltLimit));
+    CHECK(close_to(at<float>(kCameraState + OPENRAC_KBM_FIRST_PERSON_TILT), -kbm::kFirstPersonTiltLimit));
     CHECK(
         close_to(kbm::elevation(vec_at(kCamera), kbm::kWorldUp), kbm::kFirstPersonTiltLimit, 1e-3f)
     );
@@ -1022,7 +1022,7 @@ void test_gyro_always() {
     CHECK(r.bytes[2] == 0x80);
     camera(kCamera);
     const kbm::Vec3 turned = kbm::rotate(kFollowOrbit, kbm::kWorldUp, -0.05f);
-    const kbm::Vec3 o = vec_at(kCameraState + KBM_FOLLOW_ORBIT);
+    const kbm::Vec3 o = vec_at(kCameraState + OPENRAC_KBM_FOLLOW_ORBIT);
 
     CHECK(close_to(o.x, turned.x) && close_to(o.y, turned.y));
     // The cursor free: the mouse's motion beside it is not counted.
@@ -1033,13 +1033,13 @@ void test_gyro_always() {
     g_host->gyro_yaw = 0.0f;
     read_pad();
     camera(kCamera);
-    CHECK(close_to(vec_at(kCameraState + KBM_FOLLOW_ORBIT).y, kFollowOrbit.y));
+    CHECK(close_to(vec_at(kCameraState + OPENRAC_KBM_FOLLOW_ORBIT).y, kFollowOrbit.y));
 }
 
 // Only while aiming, the gyro turns the first-person view but not the follow camera; off, it
 // turns nothing.
 void test_gyro_while_aiming() {
-    const kbm_disc& d = disc();
+    const KbmDisc& d = disc();
     const HookedUpdate camera = hooked_update(g_host->camera_hook);
 
     // Only while aiming: the follow camera without L1 or L2 does not turn.
@@ -1050,12 +1050,12 @@ void test_gyro_while_aiming() {
     g_host->gyro_yaw = -0.05f;
     read_pad();
     camera(kCamera);
-    CHECK(close_to(vec_at(kCameraState + KBM_FOLLOW_ORBIT).y, kFollowOrbit.y));
+    CHECK(close_to(vec_at(kCameraState + OPENRAC_KBM_FOLLOW_ORBIT).y, kFollowOrbit.y));
     // First person counts as aiming: the view turns right and looks up.
-    use_camera(kCamera, KBM_CAMERA_FIRST_PERSON);
+    use_camera(kCamera, OPENRAC_KBM_CAMERA_FIRST_PERSON);
     set_vec(kCamera, {1.0f, 0.0f, 0.0f});
-    at<float>(kCameraState + KBM_FIRST_PERSON_TILT) = 0.0f;
-    at<std::uint32_t>(d.hero + KBM_HERO_MOBY) = 0;
+    at<float>(kCameraState + OPENRAC_KBM_FIRST_PERSON_TILT) = 0.0f;
+    at<std::uint32_t>(d.hero + OPENRAC_KBM_HERO_MOBY) = 0;
     tick();
     g_host->input.captured = 0;
     g_host->gyro_yaw = -0.05f;
@@ -1064,12 +1064,12 @@ void test_gyro_while_aiming() {
     const kbm::Vec3 look = vec_at(kCamera);
 
     CHECK(look.y < -0.01f && look.z > 0.01f);
-    CHECK(close_to(at<float>(kCameraState + KBM_FIRST_PERSON_TILT), -0.05f));
+    CHECK(close_to(at<float>(kCameraState + OPENRAC_KBM_FIRST_PERSON_TILT), -0.05f));
 
     // Off: nothing, whatever the gyro says.
     set_gyro_when("off");
     set_vec(kCamera, {1.0f, 0.0f, 0.0f});
-    at<float>(kCameraState + KBM_FIRST_PERSON_TILT) = 0.0f;
+    at<float>(kCameraState + OPENRAC_KBM_FIRST_PERSON_TILT) = 0.0f;
     tick();
     read_pad();
     CHECK(vec_at(kCamera).y == 0.0f);
@@ -1093,7 +1093,7 @@ constexpr std::uint32_t kPromptBank = 0x001A0000u;
 // Puts the game's three fonts and their palette in the test's memory, with the tab pictures the
 // game draws in.
 void set_up_prompt_fonts() {
-    const kbm_disc& d = disc();
+    const KbmDisc& d = disc();
 
     std::memcpy(g_host->memory.data() + d.font_bank, &kPromptBank, 4);
 
@@ -1136,7 +1136,7 @@ void set_up_prompt_fonts() {
 // The game's fonts (key_prompts.h) in the test's memory: the Cross cell shows Space while the
 // keyboard and mouse are in use, the game's own again on the gamepad or with the setting off.
 void prompts() {
-    const kbm_disc& d = disc();
+    const KbmDisc& d = disc();
 
     set_up_prompt_fonts();
     const std::vector<std::uint8_t> game(
@@ -1240,7 +1240,7 @@ void test_another_game_is_refused() {
 // In play, keys and the mouse give the pad's stick and buttons, and the mouse acts only when
 // captured.
 void test_keys_and_mouse_in_play() {
-    const kbm_disc& d = disc();
+    const KbmDisc& d = disc();
 
     at<std::int32_t>(d.level_mode) = 0;  // in play
 
@@ -1304,7 +1304,7 @@ void test_quick_select_ring() {
 // A number key puts its Quick Select slot's item in hand and the wheel goes on from it, but not
 // in a vehicle.
 void test_number_keys_and_wheel() {
-    const kbm_disc& d = disc();
+    const KbmDisc& d = disc();
     const std::uint32_t hero = d.hero;
 
     // 3: the item in the Quick Select's third slot, put in hand; the wheel goes on from it.
@@ -1315,30 +1315,30 @@ void test_number_keys_and_wheel() {
     at<std::int32_t>(d.quick_select + 4u * 2u) = 0x0B;
     at<std::int32_t>(d.quick_select + 4u * 5u) = 0x15;
 
-    at<std::int32_t>(hero + KBM_HERO_ITEM) = 0x08;
-    at<std::int32_t>(hero + KBM_HERO_PENDING) = 0;
+    at<std::int32_t>(hero + OPENRAC_KBM_HERO_ITEM) = 0x08;
+    at<std::int32_t>(hero + OPENRAC_KBM_HERO_PENDING) = 0;
     tick();
     press(32);
     read_pad();
-    CHECK(at<std::int32_t>(hero + KBM_HERO_PENDING) == 0x0B);
+    CHECK(at<std::int32_t>(hero + OPENRAC_KBM_HERO_PENDING) == 0x0B);
     tick();
     g_host->input.wheel_y = -1.0f;  // down: the next
     read_pad();
-    CHECK(at<std::int32_t>(hero + KBM_HERO_PENDING) == 0x15);
+    CHECK(at<std::int32_t>(hero + OPENRAC_KBM_HERO_PENDING) == 0x15);
     // In a vehicle the number keys do nothing.
-    at<std::int32_t>(hero + KBM_HERO_PENDING) = 0;
-    at<std::uint8_t>(hero + KBM_HERO_VEHICLE) = 1;
+    at<std::int32_t>(hero + OPENRAC_KBM_HERO_PENDING) = 0;
+    at<std::uint8_t>(hero + OPENRAC_KBM_HERO_VEHICLE) = 1;
     tick();
     press(32);
     read_pad();
-    CHECK(at<std::int32_t>(hero + KBM_HERO_PENDING) == 0);
-    at<std::uint8_t>(hero + KBM_HERO_VEHICLE) = 0;
+    CHECK(at<std::int32_t>(hero + OPENRAC_KBM_HERO_PENDING) == 0);
+    at<std::uint8_t>(hero + OPENRAC_KBM_HERO_VEHICLE) = 0;
 }
 
 // Escape pauses and goes back, and on the pause screen the menu keys and a click over the game
 // are the menu's buttons.
 void test_pause_keys() {
-    const kbm_disc& d = disc();
+    const KbmDisc& d = disc();
 
     // Escape pauses (Start). Still held as the pause menu opens, it does not also go back there;
     // let go and pressed again, it does (Triangle). On the pause screen the cursor goes, Enter and
@@ -1451,29 +1451,29 @@ void point_pause_page(float gx, float gy) {
 
 // Puts the pause menu's page in the test's memory: two text lists, the second below the first.
 void set_up_pause_page() {
-    const kbm_disc& d = disc();
+    const KbmDisc& d = disc();
 
     at<std::uint32_t>(d.page_menu + 4u) = kPausePage;
-    at<std::uint32_t>(kPausePage + KBM_PAGE_FOCUS) = kPauseList0;
-    at<std::uint32_t>(kPausePage + KBM_PAGE_WIDGETS) = kPauseList0;
-    at<std::uint32_t>(kPausePage + KBM_PAGE_WIDGETS + 4u) = kPauseList1;
-    at<std::uint32_t>(kPausePage + KBM_PAGE_PENDING) = 0;
+    at<std::uint32_t>(kPausePage + OPENRAC_KBM_PAGE_FOCUS) = kPauseList0;
+    at<std::uint32_t>(kPausePage + OPENRAC_KBM_PAGE_WIDGETS) = kPauseList0;
+    at<std::uint32_t>(kPausePage + OPENRAC_KBM_PAGE_WIDGETS + 4u) = kPauseList1;
+    at<std::uint32_t>(kPausePage + OPENRAC_KBM_PAGE_PENDING) = 0;
     const std::int32_t r0[4] = {100, 100, 200, 100};  // a list of three rows: 25 apart from y 125
     const std::int32_t r1[4] = {100, 250, 200, 40};
 
-    std::memcpy(g_host->memory.data() + kPauseList0 + KBM_WIDGET_RECT, r0, 16);
-    std::memcpy(g_host->memory.data() + kPauseList1 + KBM_WIDGET_RECT, r1, 16);
-    at<std::uint32_t>(kPauseList0 + KBM_LIST_ITEMS) = kPauseItems;
-    at<std::int32_t>(kPauseList0 + KBM_LIST_SELECTED) = 0;
+    std::memcpy(g_host->memory.data() + kPauseList0 + OPENRAC_KBM_WIDGET_RECT, r0, 16);
+    std::memcpy(g_host->memory.data() + kPauseList1 + OPENRAC_KBM_WIDGET_RECT, r1, 16);
+    at<std::uint32_t>(kPauseList0 + OPENRAC_KBM_LIST_ITEMS) = kPauseItems;
+    at<std::int32_t>(kPauseList0 + OPENRAC_KBM_LIST_SELECTED) = 0;
     // Two text lists, the second below the first (the first's down link).
     at<std::uint32_t>(kPauseList0) = kListCode;
-    at<std::uint32_t>(kPauseList0 + KBM_LIST_DOWN) = kPauseList1;
+    at<std::uint32_t>(kPauseList0 + OPENRAC_KBM_LIST_DOWN) = kPauseList1;
     at<std::uint32_t>(kPauseList1) = kListCode;
-    at<std::uint32_t>(kPauseList1 + KBM_LIST_UP) = kPauseList0;
+    at<std::uint32_t>(kPauseList1 + OPENRAC_KBM_LIST_UP) = kPauseList0;
 
     // The list's three items, with the ids 10, 11 and 12.
     for (int i = 0; i < 3; ++i) {
-        at<std::int16_t>(kPauseItems + KBM_LIST_ITEM_SIZE * static_cast<std::uint32_t>(i)) =
+        at<std::int16_t>(kPauseItems + OPENRAC_KBM_LIST_ITEM_SIZE * static_cast<std::uint32_t>(i)) =
             static_cast<std::int16_t>(10 + i);
     }
 }
@@ -1484,20 +1484,20 @@ void set_up_pause_page() {
 void test_pause_page_mouse() {
     point_pause_page(150.0f, 270.0f);  // over the second item
     read_pad();
-    CHECK(at<std::uint32_t>(kPausePage + KBM_PAGE_PENDING) == kPauseList1);
-    at<std::uint32_t>(kPausePage + KBM_PAGE_PENDING) = 0;
+    CHECK(at<std::uint32_t>(kPausePage + OPENRAC_KBM_PAGE_PENDING) == kPauseList1);
+    at<std::uint32_t>(kPausePage + OPENRAC_KBM_PAGE_PENDING) = 0;
     point_pause_page(150.0f, 176.0f);  // over the list's third row
     Report r = read_pad();
 
     CHECK(r.held(kbm::kDown));
-    at<std::int32_t>(kPauseList0 + KBM_LIST_SELECTED) = 1;
+    at<std::int32_t>(kPauseList0 + OPENRAC_KBM_LIST_SELECTED) = 1;
     tick();
     g_host->input.captured = 0;
     r = read_pad();  // let go
     point_pause_page(150.0f, 176.0f);
     r = read_pad();
     CHECK(r.held(kbm::kDown));
-    at<std::int32_t>(kPauseList0 + KBM_LIST_SELECTED) = 2;
+    at<std::int32_t>(kPauseList0 + OPENRAC_KBM_LIST_SELECTED) = 2;
     tick();
     r = read_pad();
     point_pause_page(150.0f, 177.0f);  // on it: nothing more
@@ -1507,9 +1507,9 @@ void test_pause_page_mouse() {
     point_pause_page(150.0f, 270.0f);
     g_host->input.mouse_held = g_host->input.mouse_pressed = OPENRAC_MOUSE_LEFT;
     r = read_pad();
-    CHECK(!r.held(kbm::kCross) && at<std::uint32_t>(kPausePage + KBM_PAGE_PENDING) == kPauseList1);
-    at<std::uint32_t>(kPausePage + KBM_PAGE_FOCUS) = kPauseList1;
-    at<std::uint32_t>(kPausePage + KBM_PAGE_PENDING) = 0;
+    CHECK(!r.held(kbm::kCross) && at<std::uint32_t>(kPausePage + OPENRAC_KBM_PAGE_PENDING) == kPauseList1);
+    at<std::uint32_t>(kPausePage + OPENRAC_KBM_PAGE_FOCUS) = kPauseList1;
+    at<std::uint32_t>(kPausePage + OPENRAC_KBM_PAGE_PENDING) = 0;
     bool crossed = false;
 
     // The click turns into Cross within a few ticks; the loop ends when it does.
@@ -1526,7 +1526,7 @@ void test_pause_page_mouse() {
 // page (Cross), Escape goes back, a click drags the map (no button); E is Circle on any
 // page.
 void test_pause_page_map() {
-    const kbm_disc& d = disc();
+    const KbmDisc& d = disc();
 
     at<std::uint32_t>(kPauseList1 + 4u) = kMapCode;
     tick();
@@ -1598,19 +1598,19 @@ void point_quick_select(float gx, float gy, bool click) {
 
 // Puts the Quick Select page in the test's memory: two linked item grids, a label and a preview.
 void set_up_quick_select_page() {
-    const kbm_disc& d = disc();
+    const KbmDisc& d = disc();
 
     at<std::uint32_t>(d.page_menu + 4u) = kQuickPage;
-    at<std::uint32_t>(kQuickPage + KBM_PAGE_FOCUS) = kQuickGrid0;
-    at<std::uint32_t>(kQuickPage + KBM_PAGE_WIDGETS) = kQuickLabel;
-    at<std::uint32_t>(kQuickPage + KBM_PAGE_WIDGETS + 4u) = kQuickPreview;
-    at<std::uint32_t>(kQuickPage + KBM_PAGE_WIDGETS + 8u) = kQuickGrid0;
-    at<std::uint32_t>(kQuickPage + KBM_PAGE_WIDGETS + 12u) = kQuickGrid1;
-    at<std::uint32_t>(kQuickPage + KBM_PAGE_PENDING) = 0;
+    at<std::uint32_t>(kQuickPage + OPENRAC_KBM_PAGE_FOCUS) = kQuickGrid0;
+    at<std::uint32_t>(kQuickPage + OPENRAC_KBM_PAGE_WIDGETS) = kQuickLabel;
+    at<std::uint32_t>(kQuickPage + OPENRAC_KBM_PAGE_WIDGETS + 4u) = kQuickPreview;
+    at<std::uint32_t>(kQuickPage + OPENRAC_KBM_PAGE_WIDGETS + 8u) = kQuickGrid0;
+    at<std::uint32_t>(kQuickPage + OPENRAC_KBM_PAGE_WIDGETS + 12u) = kQuickGrid1;
+    at<std::uint32_t>(kQuickPage + OPENRAC_KBM_PAGE_PENDING) = 0;
     at<std::uint32_t>(kQuickGrid0) = kGridCode;
-    at<std::uint32_t>(kQuickGrid0 + KBM_GRID_LINKS + 4u) = kQuickGrid1;  // down
+    at<std::uint32_t>(kQuickGrid0 + OPENRAC_KBM_GRID_LINKS + 4u) = kQuickGrid1;  // down
     at<std::uint32_t>(kQuickGrid1) = kGridCode;
-    at<std::uint32_t>(kQuickGrid1 + KBM_GRID_LINKS) = kQuickGrid0;  // up
+    at<std::uint32_t>(kQuickGrid1 + OPENRAC_KBM_GRID_LINKS) = kQuickGrid0;  // up
     at<std::uint32_t>(kQuickLabel) = kLabelCode;
     at<std::uint32_t>(kQuickPreview) = 0x00200300u;  // a function the port does not know
     const std::int32_t rg0[4] = {50, 50, 200, 100};
@@ -1618,10 +1618,10 @@ void set_up_quick_select_page() {
     const std::int32_t rlabel[4] = {50, 200, 400, 150};
     const std::int32_t rpreview[4] = {300, 50, 150, 100};
 
-    std::memcpy(g_host->memory.data() + kQuickGrid0 + KBM_WIDGET_RECT, rg0, 16);
-    std::memcpy(g_host->memory.data() + kQuickGrid1 + KBM_WIDGET_RECT, rg1, 16);
-    std::memcpy(g_host->memory.data() + kQuickLabel + KBM_WIDGET_RECT, rlabel, 16);
-    std::memcpy(g_host->memory.data() + kQuickPreview + KBM_WIDGET_RECT, rpreview, 16);
+    std::memcpy(g_host->memory.data() + kQuickGrid0 + OPENRAC_KBM_WIDGET_RECT, rg0, 16);
+    std::memcpy(g_host->memory.data() + kQuickGrid1 + OPENRAC_KBM_WIDGET_RECT, rg1, 16);
+    std::memcpy(g_host->memory.data() + kQuickLabel + OPENRAC_KBM_WIDGET_RECT, rlabel, 16);
+    std::memcpy(g_host->memory.data() + kQuickPreview + OPENRAC_KBM_WIDGET_RECT, rpreview, 16);
 }
 
 // The Quick Select page: two item grids (the second below the first), a label and the item
@@ -1629,27 +1629,27 @@ void set_up_quick_select_page() {
 // preview, which the d-pad cannot reach (focusing one handed the preview a garbage item and
 // the game crashed); over the label where it lies on the second grid, the grid is focused.
 void test_quick_select_page_focus() {
-    const kbm_disc& d = disc();
+    const KbmDisc& d = disc();
 
     point_quick_select(375.0f, 100.0f, false);  // over the preview
     read_pad();
-    CHECK(at<std::uint32_t>(kQuickPage + KBM_PAGE_PENDING) == 0);
+    CHECK(at<std::uint32_t>(kQuickPage + OPENRAC_KBM_PAGE_PENDING) == 0);
     point_quick_select(375.0f, 100.0f, true);
     read_pad();
-    CHECK(at<std::uint32_t>(kQuickPage + KBM_PAGE_PENDING) == 0);
+    CHECK(at<std::uint32_t>(kQuickPage + OPENRAC_KBM_PAGE_PENDING) == 0);
     point_quick_select(350.0f, 300.0f, true);  // over the label alone
     read_pad();
-    CHECK(at<std::uint32_t>(kQuickPage + KBM_PAGE_PENDING) == 0);
+    CHECK(at<std::uint32_t>(kQuickPage + OPENRAC_KBM_PAGE_PENDING) == 0);
     // Over the label where it lies on the second grid.
     point_quick_select(100.0f, 220.0f, false);
     read_pad();
-    CHECK(at<std::uint32_t>(kQuickPage + KBM_PAGE_PENDING) == kQuickGrid1);
-    at<std::uint32_t>(kQuickPage + KBM_PAGE_PENDING) = 0;
+    CHECK(at<std::uint32_t>(kQuickPage + OPENRAC_KBM_PAGE_PENDING) == kQuickGrid1);
+    at<std::uint32_t>(kQuickPage + OPENRAC_KBM_PAGE_PENDING) = 0;
     // Without the link the second grid is out of reach too.
-    at<std::uint32_t>(kQuickGrid0 + KBM_GRID_LINKS + 4u) = 0;
+    at<std::uint32_t>(kQuickGrid0 + OPENRAC_KBM_GRID_LINKS + 4u) = 0;
     point_quick_select(100.0f, 220.0f, false);
     read_pad();
-    CHECK(at<std::uint32_t>(kQuickPage + KBM_PAGE_PENDING) == 0);
+    CHECK(at<std::uint32_t>(kQuickPage + OPENRAC_KBM_PAGE_PENDING) == 0);
     tick();
     g_host->input.mouse_held = g_host->input.mouse_pressed = 0;
     read_pad();
@@ -1694,28 +1694,28 @@ std::vector<std::uint16_t> grid_presses(float gx, float gy, bool moved, bool cli
 // Puts a focused item grid of two rows of three in the test's memory, laid out as the test's
 // comment below says.
 void set_up_item_grid() {
-    const kbm_disc& d = disc();
+    const KbmDisc& d = disc();
 
     at<std::uint32_t>(d.page_menu + 4u) = kGridPage;
-    at<std::uint32_t>(kGridPage + KBM_PAGE_FOCUS) = kGrid;
-    at<std::uint32_t>(kGridPage + KBM_PAGE_WIDGETS) = kGrid;
-    at<std::uint32_t>(kGridPage + KBM_PAGE_PENDING) = 0;
+    at<std::uint32_t>(kGridPage + OPENRAC_KBM_PAGE_FOCUS) = kGrid;
+    at<std::uint32_t>(kGridPage + OPENRAC_KBM_PAGE_WIDGETS) = kGrid;
+    at<std::uint32_t>(kGridPage + OPENRAC_KBM_PAGE_PENDING) = 0;
     at<std::uint32_t>(kGrid) = kGridCode;
     const std::int32_t rect[4] = {60, 120, 240, 160};
 
-    std::memcpy(g_host->memory.data() + kGrid + KBM_WIDGET_RECT, rect, 16);
-    at<std::uint32_t>(kGrid + KBM_WIDGET_MOBY) = kGridMoby;
-    at<std::uint32_t>(kGridMoby + KBM_MENU_MOBY_FRAME) = kGridFrame;
-    at<float>(kGridFrame + KBM_FRAME_SIZE) = 3.0f;
-    at<float>(kGridFrame + KBM_FRAME_SIZE + 4u) = 2.0f;
+    std::memcpy(g_host->memory.data() + kGrid + OPENRAC_KBM_WIDGET_RECT, rect, 16);
+    at<std::uint32_t>(kGrid + OPENRAC_KBM_WIDGET_MOBY) = kGridMoby;
+    at<std::uint32_t>(kGridMoby + OPENRAC_KBM_MENU_MOBY_FRAME) = kGridFrame;
+    at<float>(kGridFrame + OPENRAC_KBM_FRAME_SIZE) = 3.0f;
+    at<float>(kGridFrame + OPENRAC_KBM_FRAME_SIZE + 4u) = 2.0f;
     at<float>(d.grid_icon_size) = 0.8f;
     at<float>(d.grid_icon_size + 4u) = 0.8f;
-    at<std::uint32_t>(kGrid + KBM_GRID_FLAGS) = 0;
-    at<float>(kGrid + KBM_GRID_MARGINS) = 0.1f;
-    at<float>(kGrid + KBM_GRID_MARGINS + 4u) = 0.1f;
-    at<std::int32_t>(kGrid + KBM_GRID_SELECTED) = 0;
-    at<std::int32_t>(kGrid + KBM_GRID_ROWS) = 2;
-    at<std::int32_t>(kGrid + KBM_GRID_COLS) = 3;
+    at<std::uint32_t>(kGrid + OPENRAC_KBM_GRID_FLAGS) = 0;
+    at<float>(kGrid + OPENRAC_KBM_GRID_MARGINS) = 0.1f;
+    at<float>(kGrid + OPENRAC_KBM_GRID_MARGINS + 4u) = 0.1f;
+    at<std::int32_t>(kGrid + OPENRAC_KBM_GRID_SELECTED) = 0;
+    at<std::int32_t>(kGrid + OPENRAC_KBM_GRID_ROWS) = 2;
+    at<std::int32_t>(kGrid + OPENRAC_KBM_GRID_COLS) = 3;
 }
 
 // An item grid focused (the Quick Select's two rows of three): the selection goes to the cell
@@ -1724,22 +1724,22 @@ void set_up_item_grid() {
 // (60, 120), its frame 3 by 2 units (80 pixels a unit), the icons 0.8 units, the margins 0.1:
 // the cells' icons are 64 pixels, 80 apart, from (68, 128).
 void test_item_grid_steps_to_the_cell() {
-    const kbm_disc& d = disc();
+    const KbmDisc& d = disc();
 
     // Over the last cell (the second row's third, its icon from (228, 208)): down, right, right.
     std::vector<std::uint16_t> want = {kbm::kDown, kbm::kRight, kbm::kRight};
 
     CHECK(grid_presses(260.0f, 240.0f, true, false, 8) == want);
     // There (the game moved the selection): nothing more, however far the mouse moves on it.
-    at<std::int32_t>(kGrid + KBM_GRID_SELECTED) = 5;
+    at<std::int32_t>(kGrid + OPENRAC_KBM_GRID_SELECTED) = 5;
     CHECK(grid_presses(290.0f, 210.0f, true, false, 6).empty());
     // In the gap between the first row's first two cells, nearer the second: one step there
     // from the first.
-    at<std::int32_t>(kGrid + KBM_GRID_SELECTED) = 0;
+    at<std::int32_t>(kGrid + OPENRAC_KBM_GRID_SELECTED) = 0;
     want = {kbm::kRight};
     CHECK(grid_presses(145.0f, 160.0f, true, false, 6) == want);
     // A click on the first cell from the last: up, left, left, then Cross.
-    at<std::int32_t>(kGrid + KBM_GRID_SELECTED) = 5;
+    at<std::int32_t>(kGrid + OPENRAC_KBM_GRID_SELECTED) = 5;
     want = {kbm::kUp, kbm::kLeft, kbm::kLeft, kbm::kCross};
     CHECK(grid_presses(90.0f, 150.0f, true, true, 12) == want);
     at<std::uint32_t>(d.page_menu + 4u) = 0;
@@ -1766,7 +1766,7 @@ void check_start_keys(int mode) {
 // In a cutscene, a movie, a slideshow, the ship and a "Quit?" dialog the keys are those screens'
 // buttons.
 void test_screens_keys() {
-    const kbm_disc& d = disc();
+    const KbmDisc& d = disc();
 
     // A cutscene (mode 2), a movie (1), a slideshow (7): Space, Enter, Escape and a click are Start.
     for (const int mode : {2, 1, 7}) {
@@ -1800,7 +1800,7 @@ void test_screens_keys() {
 // On the title the keys are Start and the menu's, in play the menu's arrows do nothing, and the
 // port's overlay takes the keys.
 void test_title_and_overlay_keys() {
-    const kbm_disc& d = disc();
+    const KbmDisc& d = disc();
 
     // The title, with no level (the boot program's mode word): Space, Enter or Escape is Start;
     // its main menu (mode 3 there) has the menu's keys; WASD is the left stick everywhere.
@@ -1837,11 +1837,11 @@ void test_title_and_overlay_keys() {
 
 // Q swings the camera behind Ratchet through the follow camera's hook, for a while.
 void test_camera_reset() {
-    const kbm_disc& d = disc();
+    const KbmDisc& d = disc();
     const std::uint32_t hero = d.hero;
 
     // Q: the camera swings behind Ratchet, through the follow camera's hook, for a while.
-    at<float>(hero + KBM_HERO_FACING) = 0.0f;
+    at<float>(hero + OPENRAC_KBM_HERO_FACING) = 0.0f;
     tick();
     press(20);
     read_pad();
@@ -1863,7 +1863,7 @@ void test_camera_reset() {
 // Shift is L2 (strafe) only with the lock-strafe mod loaded.
 void test_lock_strafe_shift() {
     const auto load = openrac::keyboard_mouse::load;
-    const kbm_disc& d = disc();
+    const KbmDisc& d = disc();
 
     // Shift strafes (L2) only with the lock-strafe mod; else the game's L2 is the first-person view,
     // which has V.

@@ -4,8 +4,8 @@
 // Ratchet & Clank's own menus under the mouse, apart from the game so they are tested alone: the
 // map screen and the vendor's monitors. The parts every game shares are in
 // game/common/keyboard_mouse/kbm.hpp.
-#ifndef KBM_RAC1_MENUS_HPP
-#define KBM_RAC1_MENUS_HPP
+
+#pragma once
 
 #include <algorithm>
 #include <array>
@@ -25,6 +25,7 @@ namespace kbm {
 // follows the mouse).
 inline constexpr float kMapPanPerPixelX = 522000.0f;
 inline constexpr float kMapPanPerPixelY = 436000.0f;
+// The game's bounds on the map's zoom, and the zoom one wheel notch multiplies it by.
 inline constexpr float kMapZoomMin = 0.65f;
 inline constexpr float kMapZoomMax = 4.0f;
 inline constexpr float kMapZoomPerNotch = 1.15f;
@@ -33,12 +34,14 @@ inline constexpr float kMapZoomPerNotch = 1.15f;
 // (y keeps 1280 / zoom of its range at each end, x none).
 inline std::int32_t map_pan(std::int32_t pan, float pixels, float zoom, bool y_axis) {
     const float z = std::clamp(zoom, kMapZoomMin, kMapZoomMax);
+
     const std::int64_t moved =
         static_cast<std::int64_t>(pan)
         - static_cast<std::int64_t>(pixels * (y_axis ? kMapPanPerPixelY : kMapPanPerPixelX) / z);
     const std::int64_t lo =
         static_cast<std::int64_t>(static_cast<int>((y_axis ? 1280.0f : 0.0f) / z)) << 15;
     const std::int64_t hi = 0x10000000 - lo;
+
     return static_cast<std::int32_t>(std::clamp(moved, lo, std::max(lo, hi)));
 }
 
@@ -53,12 +56,17 @@ inline float map_zoom(float zoom, float notches) {
 // (render_vendor_capture_pass_sequence); the camera there is the vendor's own, so the monitors are
 // always at the same place in the picture. Places are fractions of the 4:3 picture (pointer_x/y),
 // measured in a run (assumed the same on every vendor and disc).
+// A rectangle of the picture, its corners as fractions of the 4:3 picture's width and height.
 struct FracRect {
     float x0, y0, x1, y1;
 
-    bool contains(float x, float y) const { return x >= x0 && x <= x1 && y >= y0 && y <= y1; }
+    // Whether the point (x, y), in the same fractions, is inside or on the edge.
+    [[nodiscard]] bool contains(float x, float y) const {
+        return x >= x0 && x <= x1 && y >= y0 && y <= y1;
+    }
 };
 
+// The left monitor (Buy) and the right one (Exit).
 inline constexpr FracRect kVendorBuy{47.0f / 640, 270.0f / 480, 183.0f / 640, 352.0f / 480};
 inline constexpr FracRect kVendorExit{457.0f / 640, 268.0f / 480, 597.0f / 640, 350.0f / 480};
 // The icon strip's monitor: its height, and its width, which the vendor narrows for fewer than 7
@@ -78,16 +86,18 @@ inline float vendor_strip_width(int count) {
     return 16.0f + kVendorStripStep * static_cast<float>(std::min(count, kVendorStripMostShown));
 }
 
+// What the pointer is on, on the vendor's screen.
 enum class VendorSpot {
-    None,
+    None,  // nothing the mouse can use
     Buy,   // the left monitor: Cross
     Exit,  // the right monitor: Triangle
     Item,  // an icon of the strip
 };
 
+// What vendor_hit() finds under the pointer.
 struct VendorHit {
-    VendorSpot spot = VendorSpot::None;
-    int steps = 0;  // for an icon: the d-pad's steps to it, right for more
+    VendorSpot spot = VendorSpot::None;  // None when nothing usable is there
+    int steps = 0;                       // for an icon: the d-pad's steps to it, right for more
 };
 
 // What is under the pointer (x, y, fractions of the picture) on the vendor's screen, with `count`
@@ -101,6 +111,7 @@ inline VendorHit vendor_hit(float x, float y, int count, int cursor, int scroll)
         return h;
     }
 
+    // The exit monitor, on the other side.
     if (kVendorExit.contains(x, y)) {
         h.spot = VendorSpot::Exit;
         return h;
@@ -159,10 +170,10 @@ inline std::uint16_t vendor_step(int cursor, int target, int count) {
         return target > cursor ? kRight : kLeft;
     }
 
+    // The steps to the right, wrapped into 0..count - 1; the shorter way wins, right on a tie.
     const int right = ((target - cursor) % count + count) % count;
+
     return right <= count - right ? kRight : kLeft;
 }
 
 }  // namespace kbm
-
-#endif  // KBM_RAC1_MENUS_HPP

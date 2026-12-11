@@ -8,28 +8,27 @@
  * renderers (port/renderer, game/common/frontend.cpp) from the extracted level, so here they do
  * nothing. Each is where a native renderer takes over.
  */
-#include "rac1.h"
-#include "moby_view.h"
-
 #include <math.h>
 #include <stdint.h>
 #include <string.h>
 
-/* a quad renderer */
-void func_001F8B6C(void) {
-}
+#include "moby_view.h"
+#include "rac1.h"
 
 /* a quad renderer */
-void func_001F91B8(void) {
-}
+void func_001F8B6C(void) {}
+
+/* a quad renderer */
+void func_001F91B8(void) {}
 
 #if !RAC1_OMIT(func_00204340)
 /*
- * shrub_class_init: registers a shrub class (a0) under its class number (a4) and slot. What the level
- * loader reads afterwards is kept: the slot tables (class number to slot, slot to class number and to
- * class), the class's draw distance, its offsets made pointers, and its 16-byte block (a2). What is
- * left out is the GS texture registers it writes into the class's packets (a1, a3), which only the
- * game's shrub renderer reads. In a level, its tables are the level program's copies.
+ * shrub_class_init: registers a shrub class (a0) under its class number (a4) and slot. What the
+ * level loader reads afterwards is kept: the slot tables (class number to slot, slot to class
+ * number and to class), the class's draw distance, its offsets made pointers, and its 16-byte block
+ * (a2). What is left out is the GS texture registers it writes into the class's packets (a1, a3),
+ * which only the game's shrub renderer reads. In a level, its tables are the level program's
+ * copies.
  */
 void func_00204340(gaddr a0, gaddr a1, gaddr a2, gaddr a3, int a4) {
     (void)a1;
@@ -43,19 +42,27 @@ void func_00204340(gaddr a0, gaddr a1, gaddr a2, gaddr a3, int a4) {
     *(uint16_t*)(cls + 0x26) = (uint16_t)slot;
 
     float distance;
+
     memcpy(&distance, cls + 0x10, 4);
     GREF(int, OPENRAC_DATA(RAC1_ADDR(0x001D9040u)) + slot * 4) = func_001FA898(distance * 1024.0f);
     GREF(uint32_t, OPENRAC_DATA(RAC1_ADDR(0x001604CCu))) = slot + 1;
 
     *(uint32_t*)(cls + 0x18) = 0;
     *(uint16_t*)(cls + 0x16) = 0;
+
+    /* The class's offsets become pointers; an offset of 0 means none and stays 0. */
     if (*(uint32_t*)(cls + 0x2C) != 0) {
         *(uint32_t*)(cls + 0x2C) += a0;
     }
+
     const int16_t packets = *(int16_t*)(cls + 0x28);
+
+    /* Each packet's entry (8 bytes from +0x40) holds an offset the loader reads as a pointer. */
     for (int i = 0; i < packets; ++i) {
         *(uint32_t*)(cls + 0x40 + i * 8) += a0;
     }
+
+    /* The same for the offset at +0x1C: 0 stays none. */
     if (*(uint32_t*)(cls + 0x1C) != 0) {
         *(uint32_t*)(cls + 0x1C) += a0;
     }
@@ -79,8 +86,7 @@ void func_00212258(int a0) {
 }
 
 /* a moby renderer step */
-void func_00212508(void) {
-}
+void func_00212508(void) {}
 
 /* MobyAnimProc (the draw side) */
 void func_00212578(int a0, int a1) {
@@ -116,60 +122,90 @@ static void mark_drawn_mobys(gaddr first, int count) {
      * from the camera's angles, column by column: forward is column 2, side and up columns 0 and 1
      * negated. Read back so, they are those rows bit for bit, whichever way the frame made them. */
     memcpy(view, G(OPENRAC_DATA(RAC1_ADDR(0x00187040u))), sizeof(view));
+
+    /* Column c of the view's rotation gives entry c of the forward, side and up rows. */
     for (int c = 0; c < 3; ++c) {
         rows[c] = view[c * 4 + 2];
         rows[4 + c] = -view[c * 4 + 0];
         rows[8 + c] = -view[c * 4 + 1];
     }
+
     rows[3] = rows[7] = rows[11] = 0.0f;
     float tx, ty;
     memcpy(&tx, G(OPENRAC_DATA(RAC1_ADDR(0x0018CE00u)) + 0xB0), 4);
     memcpy(&ty, G(OPENRAC_DATA(RAC1_ADDR(0x0018CE00u)) + 0xB4), 4);
+
+    /* A tangent no view could have (not yet set, or garbage) falls back to the game's usual one
+     * (assumed). */
     if (!(tx > 0.05f && tx < 10.0f)) {
         tx = 0.63f;
     }
+
+    /* The same for the vertical tangent, taken from the horizontal one at about 3:4 (assumed). */
     if (!(ty > 0.05f && ty < 10.0f)) {
         ty = tx * 0.756f;
     }
+
     static const unsigned char* fix;
+
+    /* The fix's switch is looked up once; its value is read each frame. */
     if (!fix) {
         fix = openrac_game_fix("fix_wide_moby_effects");
     }
+
+    /* Without the fix the game's own 4:3 view decides. */
     const float opened = *fix ? openrac_game_view_opened() : 1.0f;
     const float wider = *fix ? openrac_game_picture_wider() * opened : 1.0f;
+
     ty *= opened;
     const gaddr end = first + (gaddr)count * 0x100u;
     const int max_distance = GREF(int, OPENRAC_DATA(RAC1_ADDR(0x00160030u)));
     const uint8_t* groups = G(OPENRAC_DATA(RAC1_ADDR(0x001940C0u)));
+
+    /* A negative count runs on to the end marker; otherwise COUNT mobys. */
     for (gaddr m = first; count < 0 || m != end; m += 0x100) {
         /* At most 4096 mobys in the console's arena, as before; an expanded one holds more. */
         if (m - first >= 0x100u * (openrac_guest_ram_size > GUEST_RAM_SIZE ? 32768u : 4096u)) {
             break;
         }
+
         uint8_t* b = G(m);
         const int8_t state = (int8_t)b[0x20];
+
+        /* The list's end marker ends the pass. */
         if (state == -1) {
             break;  // the end marker
         }
+
+        /* A moby being removed keeps its +0x31 as it was. */
         if (state < 0) {
             continue;
         }
+
         const uint16_t mode = *(uint16_t*)(b + 0x34);
         int drawn = (b[0x36] & groups[b[0x37]]) != 0 && (mode & 0x81) == 0;
+
+        /* Only a moby in a shown group and not hidden goes on to the culls. */
         if (drawn) {
             float sphere[4];
+
             memcpy(sphere, b, sizeof(sphere));
             const float r = sphere[3] / 1024.0f;
+
             const float d[3] =
                 {sphere[0] / 1024.0f - cam[0],
                  sphere[1] / 1024.0f - cam[1],
                  sphere[2] / 1024.0f - cam[2]};
             int distance = *(int16_t*)(b + 0x32);
+
+            /* A moby's own draw distance never goes past the global one. */
             if (distance > max_distance) {
                 distance = max_distance;  // pminw with the global draw distance
             }
+
             drawn = moby_in_view(d, rows, r, (float)distance, tx, ty, wider);
         }
+
         b[0x31] = (uint8_t)(drawn ? 1 : 0);
     }
 }
@@ -186,6 +222,7 @@ int func_00212658(int a0, int a1, int a2, int a3) {
     (void)a1;
     (void)a2;
     (void)a3;
+
     return 0;
 }
 
@@ -202,6 +239,7 @@ int func_00212658(int a0, int a1, int a2, int a3) {
  * squares, and the nanotech crates' orbs as nothing.
  */
 void func_00218B10(void) {
+    /* Only a level program has a particle pool. */
     if (openrac_guest_overlay() < 0) {
         return;  // the boot program (title, menus, the flight) keeps no particle pool there
     }
@@ -228,32 +266,42 @@ void func_00218B10(void) {
     const gaddr pool = GREF(gaddr, OPENRAC_LDATA(0, RAC1_LADDR(00, 0x0016022Cu)));
     const int high = GREF(int, OPENRAC_LDATA(0, RAC1_LADDR(00, 0x00160234u)));
     const gaddr table = OPENRAC_LDATA(0, RAC1_LADDR(00, 0x001B1C00u)) + 0x200;
+
     // Under the top of game memory: 32 MiB, or more for a level mounted in expanded memory, whose
     // pool then lies past the console's 32 MiB.
     if (pool == 0 || pool + 2048u * 0x40u > openrac_guest_ram_size) {
         return;
     }
+
+    /* Up to the highest live index, never past the pool's 2048 records. */
     for (int i = 0; i <= high && i < 2048; ++i) {
         const uint8_t* r = G(pool + (gaddr)i * 0x40);
+
+        /* Byte 1 bit 7 marks a free record: nothing to draw. */
         if ((r[1] & 0x80) != 0) {
             continue;
         }
+
+        /* A texture id past the game's table is one a mod registered. */
         if (r[2] >= RAC1_PARTICLE_TEXTURE_FIRST) {
-            // A mod's texture (particle_texture_register, 1.33): an id past the table's 128 entries.
+            // A mod's texture (particle_texture_register, 1.33): an id past the table's 128
+            // entries.
             uint32_t pixels = 0, clut = 0;
+
             rac1_particle_texture_at(r[2], &pixels, &clut);
             openrac_game_particle(r, pixels, clut, 5, 0);
             continue;
         }
+
         uint64_t entry;
+
         memcpy(&entry, G(table + (gaddr)r[2] * 8), 8);
         openrac_game_particle(r, (uint32_t)(entry >> 32) >> 4, (uint32_t)entry >> 4, 5, 0);
     }
 }
 
 /* a shadow renderer */
-void func_00228A58(void) {
-}
+void func_00228A58(void) {}
 
 /* a shadow renderer */
 void func_00228D20(unsigned int a0, int a1, int a2) {
@@ -298,9 +346,9 @@ int func_0022B648(int a0) {
     return 0;
 }
 
-/* LightShrubs(list): lights the instances of the 0xFFFF-ended index list at `list` (the scratchpad
- * at level load, the frame's buffer after). One argument: the retail code writes $a1 before it reads
- * it, so callers pass only the list. */
+/* LightShrubs(list): lights the instances of the 0xFFFF-ended index list at `list` (the
+ * scratchpad at level load, the frame's buffer after). One argument: the retail code writes $a1
+ * before it reads it, so callers pass only the list. */
 void func_0022B8F8(gaddr a0) {
     (void)a0;
 }
@@ -312,6 +360,7 @@ void func_0022B8F8(gaddr a0) {
  */
 void func_0022C9A8(int shell) {
     float m[16];
+
     memcpy(m, G(OPENRAC_DATA(RAC1_ADDR(0x001D9A70u))), sizeof(m));
     openrac_game_sky_shell(shell, m);
     func_0022C9A8__game(shell);
@@ -336,49 +385,66 @@ static int sky_ram_span(gaddr at, uint32_t bytes) {
 }
 
 /*
- * SkySpriteProc: the sky's sprites (stars, glows), from the sky header (+0x08 their count, +0x10 the
- * texture table, 16 bytes an entry with the TEX0 first, +0x1C the 0x20-byte records; a negative
+ * SkySpriteProc: the sky's sprites (stars, glows), from the sky header (+0x08 their count, +0x10
+ * the texture table, 16 bytes an entry with the TEX0 first, +0x1C the 0x20-byte records; a negative
  * texture byte +0x02 is not drawn), each to the window (openrac_game_sky_sprite).
  */
 void func_0022CEB8(void) {
     openrac_game_draw(OPENRAC_DRAW_SKY);
     const gaddr sky = GREF(gaddr, OPENRAC_DATA(RAC1_ADDR(0x0016055Cu)));
+
+    /* No sky, or a header outside game memory: no sprites. */
     if (sky == 0 || !sky_ram_span(sky, 0x20u)) {
         return;
     }
+
     const gaddr records = GREF(gaddr, sky + 0x1C);
     const unsigned count = GREF(uint16_t, sky + 0x08);
     const gaddr textures = GREF(gaddr, sky + 0x10);
+
+    /* The records and texture table must be there, and the records inside game memory. */
     if (records == 0 || textures == 0 || !sky_ram_span(records, count * 0x20u)) {
         return;
     }
+
+    /* Each record is one sprite. */
     for (unsigned i = 0; i < count; ++i) {
         const uint8_t* r = G(records + (gaddr)i * 0x20);
+
+        /* A negative texture byte marks a sprite not drawn. */
         if ((int8_t)r[2] < 0) {
             continue;
         }
+
         const uint32_t texture_offset = (uint32_t)r[2] * 16u;
+
+        /* A table address that would wrap past 4 GiB is not a real one: stop the pass. */
         if (textures > UINT32_MAX - texture_offset) {
             return;
         }
+
         const gaddr texture = textures + texture_offset;
+
+        /* An entry outside game memory stops the pass. */
         if (!sky_ram_span(texture, sizeof(uint64_t))) {
             return;
         }
+
         uint64_t tex0;
+
         memcpy(&tex0, G(texture), sizeof(tex0));
         openrac_game_sky_sprite(r, tex0);
     }
 }
 
 /*
- * TfragProc, the terrain renderer. The world goes to the frame recorder here
- * (openrac_frame_world): DrawWorld's first native pass after the sky, where the window draws
- * the world. The 2D path before it (the frame's clear and blur, the sky's setup) is drawn before the
- * world, the rest (the draw callbacks' effects, the HUD, the fades) after it. The first VU1 program
- * a frame started stood for it before, but the port's world renderers send none, and the first is
- * the world text's sprite pass (func_001F7B70), which runs only while there is any: on Kerwan in
- * play there was none and the HUD went under the world; on Rilgar the split came and went.
+ * TfragProc, the terrain renderer. The world goes to the frame recorder here (openrac_frame_world):
+ * DrawWorld's first native pass after the sky, where the window draws the world. The 2D path before
+ * it (the frame's clear and blur, the sky's setup) is drawn before the world, the rest (the draw
+ * callbacks' effects, the HUD, the fades) after it. The first VU1 program a frame started stood for
+ * it before, but the port's world renderers send none, and the first is the world text's sprite
+ * pass (func_001F7B70), which runs only while there is any: on Kerwan in play there was none and
+ * the HUD went under the world; on Rilgar the split came and went.
  */
 void func_002352C8(void) {
     openrac_game_draw(OPENRAC_DRAW_TERRAIN);
@@ -387,8 +453,7 @@ void func_002352C8(void) {
 }
 
 /* ComputeTfragTextureUsage */
-void func_00235EF0(void) {
-}
+void func_00235EF0(void) {}
 
 /* the tfrag texture DMA */
 int func_00236060(int a0) {
@@ -413,26 +478,24 @@ int func_002383D8(int a0) {
 }
 
 /* LightTies(list): lights the instances of the 0xFFFF-ended index list at `list` (the scratchpad
- * at level load, the frame's buffer after). One argument: the retail code writes $a1 before it reads
- * it, so callers pass only the list. */
+ * at level load, the frame's buffer after). One argument: the retail code writes $a1 before it
+ * reads it, so callers pass only the list. */
 void func_00238688(gaddr a0) {
     (void)a0;
 }
+
 /* PatchMobyGifs: texture addresses into the GS packets of the console's renderer */
-void func_0020DD48(void) {
-}
+void func_0020DD48(void) {}
 
 /* PatchShrubGifs: texture addresses into the GS packets of the console's renderer */
-void func_00229D48(void) {
-}
+void func_00229D48(void) {}
 
 /* PatchTfragGifs: texture addresses into the GS packets of the console's renderer */
-void func_00234620(void) {
-}
+void func_00234620(void) {}
 
 /* PatchTieGifs: texture addresses into the GS packets of the console's renderer */
-void func_00236A98(void) {
-}
+void func_00236A98(void) {}
+
 /* drawquad.c: a renderer of the console's (the port draws natively) */
 int func_001F7C60(void) {
     return 0;
@@ -469,6 +532,7 @@ int func_0022D2AC(int a0, int a1, int a2, int a3) {
     (void)a1;
     (void)a2;
     (void)a3;
+
     return 0;
 }
 
@@ -542,29 +606,43 @@ void func_L00_00255B90(gaddr s) {
  * the moby's +0x24. */
 void func_L00_00254218(gaddr a0, short a1, int a2) {
     static gaddr marks;
+
     static unsigned char rows[0x7F][16];
     const gaddr spr = GUEST_SCRATCHPAD;
     int count = a1 > 0x7F ? 0x7F : a1;
     int j;
+
+    /* No joints asked for: nothing to pose. */
     if (count <= 0) {
         return;
     }
+
+    /* The joint marks live in guest memory, made on the first call. */
     if (marks == 0) {
         marks = openrac_guest_static(0x80);
     }
+
     memset(G(marks), 0, 0x80);
     memset(G(marks), 1, (size_t)count);
     *(uint8_t*)G(marks + 0x7F) = (uint8_t)count;
     memset(G(spr), 0, (size_t)count * 0x40);
     openrac_game_moby_chain(a0, marks);
+
+    /* Each joint's translation row, kept before the packing below writes over the matrices. */
     for (j = 0; j < count; ++j) {
         memcpy(rows[j], G(spr + (gaddr)j * 0x40 + 0x30), 16);
     }
+
+    /* A negative a2 asks for the matrices alone. */
     if (a2 < 0) {
         return;
     }
+
+    /* The positions packed 16 bytes a joint, where the callers read them. */
     for (j = 0; j < count; ++j) {
         memcpy(G(spr + (gaddr)j * 0x10), rows[j], 16);
+
+        /* A buffer at a2 (the collision kernels' pose cache) takes a copy too. */
         if (a2 > 0) {
             memcpy(G((gaddr)a2 + (gaddr)j * 0x10), rows[j], 16);
         }

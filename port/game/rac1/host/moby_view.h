@@ -27,16 +27,21 @@
  * least 1). In view: within the draw distance, not wholly behind the near plane, not wholly
  * outside a side plane.
  */
-static inline int moby_in_view(const float d[3], const float rows[12], float r, float distance, float tx,
-                               float ty, float wider) {
+static inline int moby_in_view(
+    const float d[3], const float rows[12], float r, float distance, float tx, float ty, float wider
+) {
+    /* The side planes open as far as the picture is wider than 4:3; at 4:3 they stay. */
     if (wider > 1.0f) {
         tx *= wider;
     }
+
     const float kx = sqrtf(1.0f + tx * tx), ky = sqrtf(1.0f + ty * ty);
     const float z = d[0] * rows[0] + d[1] * rows[1] + d[2] * rows[2];
     const float x = d[0] * rows[4] + d[1] * rows[5] + d[2] * rows[6];
     const float y = d[0] * rows[8] + d[1] * rows[9] + d[2] * rows[10];
-    return z <= distance && z + r > 32.0f / 1024.0f && fabsf(x) - r * kx <= tx * z && fabsf(y) - r * ky <= ty * z;
+
+    return z <= distance && z + r > 32.0f / 1024.0f && fabsf(x) - r * kx <= tx * z
+           && fabsf(y) - r * ky <= ty * z;
 }
 
 #endif

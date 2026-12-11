@@ -4,9 +4,10 @@
 /* The game's own particle effects for a mod (openrac_api.particle_spawn_ex, interface 1.33): each
  * kind calls the game's routine that makes its particle record, and the game's per-tick update and
  * renderer take the record from there. The game's routines take their pointers as game addresses
- * (gaddr), so the position and velocity are copied into guest statics first. The argument orders follow the shared overlay's definitions
- * (games/rac1 effect_particle_updates.c, alpha_fade_particle_updates.c) and the stack slots the PAL
- * build reads. The addresses are checked for PAL only (rac1_version.h); other versions answer -1. */
+ * (gaddr), so the position and velocity are copied into guest statics first. The argument orders
+ * follow the shared overlay's definitions (games/rac1 effect_particle_updates.c,
+ * alpha_fade_particle_updates.c) and the stack slots the PAL build reads. The addresses are checked
+ * for PAL only (rac1_version.h); other versions answer -1. */
 #include <stddef.h>
 #include <string.h>
 
@@ -43,6 +44,7 @@ typedef gaddr (*PartType44SpawnFn)(
     float rot,
     float w
 );
+/* The burst routine, spawn_burst. */
 typedef gaddr (*SpawnBurstFn)(gaddr pos, gaddr dir, int c, int d, int n, int k, float f);
 /* spawn_shrinking_effect_particle_with_gravity_and_secondary_spawns: the flag is the secondary
  * spawns (0 none); texture and blend -1 take the game's defaults. */
@@ -50,6 +52,7 @@ typedef gaddr (*SpawnShrinkFn)(
     gaddr pos, gaddr vel, int c, int d, int life, int flag, int texture, int blend, float size
 );
 
+/* The three routines' places in the level's shared code. */
 #define PARTICLE_PART_TYPE44 OPENRAC_LCODE(0, RAC1_LADDR(00, 0x00272158u))
 #define PARTICLE_SPAWN_BURST OPENRAC_LCODE(0, RAC1_LADDR(00, 0x0026DA50u))
 #define PARTICLE_SPAWN_SHRINK OPENRAC_LCODE(0, RAC1_LADDR(00, 0x0026CA10u))
@@ -68,12 +71,15 @@ static gaddr particle_stage(uint64_t site, const float v[3], float w) {
     int fresh = 0;
     const gaddr at = openrac_guest_static_site(16, site, &fresh);
     const float words[4] = {v[0], v[1], v[2], w};
+
     memcpy(G(at), words, sizeof words);
+
     return at;
 }
 
 /* The game's own effect with its options (the checks are the port's, mod_play.cpp). */
 int rac1_particle_spawn_ex(const openrac_game_particle_spawn* spawn) {
+    /* No level: the game's routines and pool are not there. */
     if (!rac1_level_running()) {
         return -1;
     }
@@ -83,6 +89,8 @@ int rac1_particle_spawn_ex(const openrac_game_particle_spawn* spawn) {
     const int life = particle_scale_ticks((int)spawn->life_ticks);
     const int children = (spawn->flags & PARTICLE_FLAG_CHILDREN) != 0 ? 1 : 0;
     gaddr made = 0;
+
+    /* Each kind calls its own routine of the game's. */
     switch (spawn->kind) {
         case PARTICLE_KIND_SMOKE: {
             /* The smoke call of the game's own (alpha_fade_particle_updates.c, PartType44Spawn):
@@ -103,15 +111,22 @@ int rac1_particle_spawn_ex(const openrac_game_particle_spawn* spawn) {
                 spawn->rot,
                 0.0f
             );
+
+            /* The pool had room: the record takes the texture and blend asked for. */
             if (made != 0) {
                 uint8_t* record = (uint8_t*)G(made);
+
+                /* A negative texture keeps the game's own. */
                 if (spawn->texture >= 0) {
                     record[PARTICLE_RECORD_TEXTURE] = (uint8_t)spawn->texture;
                 }
+
+                /* A negative blend keeps the game's own. */
                 if (spawn->blend >= 0) {
                     record[PARTICLE_RECORD_BLEND] = (uint8_t)spawn->blend;
                 }
             }
+
             break;
         }
         case PARTICLE_KIND_BURST: {
@@ -123,7 +138,8 @@ int rac1_particle_spawn_ex(const openrac_game_particle_spawn* spawn) {
             break;
         }
         case PARTICLE_KIND_SPARK: {
-            /* spawn_shrinking...(pos, vel, colour, colour end, life, flag, texture, blend, size). */
+            /* spawn_shrinking...(pos, vel, colour, colour end, life, flag, texture, blend,
+             * size). */
             const SpawnShrinkFn spark = GFN(SpawnShrinkFn, PARTICLE_SPAWN_SHRINK);
             made = spark(
                 at,
@@ -138,9 +154,11 @@ int rac1_particle_spawn_ex(const openrac_game_particle_spawn* spawn) {
             );
             break;
         }
+        /* A kind the SDK does not have. */
         default:
             return -1;
     }
+
     /* Every routine answers 0 when the particle pool has no room (create_part). */
     return made != 0 ? 1 : 0;
 }
@@ -156,48 +174,64 @@ int rac1_particle_spawn_ex(const openrac_game_particle_spawn* spawn) {
 
 /* Particle textures for a mod (openrac_api.particle_texture_register, 1.33). A texture is staged in
  * the guest's statics: its 1024 indices, then its 1024-byte palette, one block per id, kept for the
- * process. The record's texture byte is then the id, and the renderer (render_native.c) draws it from
- * here: the level's own table holds 128 entries and an id past them is not in it. The same content
- * gets the same id. */
+ * process. The record's texture byte is then the id, and the renderer (render_native.c) draws it
+ * from here: the level's own table holds 128 entries and an id past them is not in it. The same
+ * content gets the same id. */
 #define PARTICLE_TEXTURE_BYTES 1024u
 #define PARTICLE_TEXTURE_SITE 0x4F50454E52545800ULL /* "OPENRTX" + the id */
+/* The block of each id registered, and how many; the game's thread only. */
 static gaddr g_particle_texture_at[RAC1_PARTICLE_TEXTURE_COUNT];
 static int g_particle_texture_count = 0;
 
 int rac1_particle_texture_register(const uint8_t* indices, const uint8_t* clut) {
+    /* No level: nothing to draw a particle in. */
     if (!rac1_level_running()) {
         return -1;
     }
+
+    /* The same content gets the id it had. */
     for (int i = 0; i < g_particle_texture_count; ++i) {
         const uint8_t* at = (const uint8_t*)G(g_particle_texture_at[i]);
+
+        /* Both the indices and the palette must match. */
         if (memcmp(at, indices, PARTICLE_TEXTURE_BYTES) == 0
             && memcmp(at + PARTICLE_TEXTURE_BYTES, clut, PARTICLE_TEXTURE_BYTES) == 0) {
             return RAC1_PARTICLE_TEXTURE_FIRST + i;
         }
     }
+
+    /* Every id is taken. */
     if (g_particle_texture_count >= RAC1_PARTICLE_TEXTURE_COUNT) {
         return 0;
     }
+
     int fresh = 0;
+
     const gaddr at = openrac_guest_static_site(
         2 * PARTICLE_TEXTURE_BYTES,
         PARTICLE_TEXTURE_SITE + (uint64_t)g_particle_texture_count,
         &fresh
     );
     uint8_t* block = (uint8_t*)G(at);
+
     memcpy(block, indices, PARTICLE_TEXTURE_BYTES);
     memcpy(block + PARTICLE_TEXTURE_BYTES, clut, PARTICLE_TEXTURE_BYTES);
     g_particle_texture_at[g_particle_texture_count] = at;
+
     return RAC1_PARTICLE_TEXTURE_FIRST + g_particle_texture_count++;
 }
 
 int rac1_particle_texture_at(uint8_t texture, uint32_t* pixels, uint32_t* clut) {
+    /* An id that is not one of these blocks (the level's own textures, or not registered). */
     if (texture < RAC1_PARTICLE_TEXTURE_FIRST
         || texture - RAC1_PARTICLE_TEXTURE_FIRST >= g_particle_texture_count) {
         return 0;
     }
+
     const gaddr at = g_particle_texture_at[texture - RAC1_PARTICLE_TEXTURE_FIRST];
+
     *pixels = at;
     *clut = at + PARTICLE_TEXTURE_BYTES;
+
     return 1;
 }

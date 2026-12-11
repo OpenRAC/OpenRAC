@@ -27,6 +27,8 @@
 
 #if !RAC1_OMIT(func_L12_002E8530)
 
+/* The effect texture table, its pixels' base, the view context, the scratchpad's two work areas,
+ * and the most vertices a strip holds (assumed). */
 #define EFFECT_TABLE OPENRAC_DATA(RAC1_ADDR(0x0018D540u))
 #define EFFECT_BASE OPENRAC_DATA(RAC1_ADDR(0x0015F560u))
 #define VIEW_CONTEXT OPENRAC_DATA(RAC1_ADDR(0x0018CE00u))
@@ -38,15 +40,21 @@
  * of 16 at +8 and +0xA, the log2 sides as halfwords at +0xC and +0xE; always 8 bits, swizzled). */
 static int effect_image(int n, openrac_game_ui_image* out) {
     const gaddr base = GREF(gaddr, EFFECT_BASE);
+
+    /* An index past the table, or no base yet: no texture. */
     if (n < 0 || n > 4095 || base == 0) {
         return 0;
     }
+
     const gaddr e = EFFECT_TABLE + 16u * (gaddr)n;
     const unsigned log2_width = GREF(uint16_t, e + 0xCu);
     const unsigned log2_height = GREF(uint16_t, e + 0xEu);
+
+    /* Sides past 1024 pixels are no effect texture; the table entry is not one. */
     if (log2_width > 10 || log2_height > 10) {
         return 0;
     }
+
     out->pixels = base + 16u * (gaddr)GREF(uint16_t, e + 8u);
     out->palette = base + 16u * (gaddr)GREF(uint16_t, e + 0xAu);
     out->width = (uint16_t)(1u << log2_width);
@@ -54,6 +62,7 @@ static int effect_image(int n, openrac_game_ui_image* out) {
     out->bits = 8;
     out->swizzled = 1;
     out->reserved[0] = out->reserved[1] = 0;
+
     return 1;
 }
 
@@ -83,6 +92,7 @@ static void pass_material(openrac_material* m, uint8_t fix) {
  * colour (+0x23C, +0x240, +0x244 as the background's 0..255). */
 static void fog_line(openrac_frame_strip_desc* d) {
     float f[4];
+
     memcpy(&f[0], G(VIEW_CONTEXT + 0x210u), 4);
     memcpy(&f[1], G(VIEW_CONTEXT + 0x1ACu), 4);
     memcpy(&f[2], G(VIEW_CONTEXT + 0x22Cu), 4);
@@ -100,27 +110,42 @@ static int draw_effect_list(
     gaddr list, int count, int first_texture, int second_texture, gaddr cursor
 ) {
     openrac_game_ui_image first, second;
+
+    /* No window, no entries, or a texture not found: the game's routine runs. */
     if (!openrac_frame_native() || count <= 0 || !effect_image(first_texture, &first)
         || !effect_image(second_texture, &second)) {
         return 0;
     }
+
     uint32_t* white = (uint32_t*)G(SCRATCH_COLOURS);
+
+    /* A white vertex colour of 0x80, the GS's 1.0, for every vertex. */
     for (unsigned i = 0; i < MOST_VERTICES; ++i) {
         white[i] = 0x80808080u;
     }
+
     openrac_frame_strip_desc d;
+
     memset(&d, 0, sizeof d);
     fog_line(&d);
     d.rgba = white;
     openrac_frame_anchor_at(cursor);
+
+    /* Each entry of 0x20 bytes, in the list's order. */
     for (int i = 0; i < count; ++i, list += 0x20u) {
+        /* An entry whose bounding sphere is off screen is skipped, as the game's cull says
+         * (assumed). */
         if (func_L00_00200290(list, 256.0f) == -1) {
             continue;
         }
+
         const int n = GREF(int, list + 0x1Cu);
+
+        /* An empty strip, or one longer than the scratch holds, is skipped. */
         if (n <= 0 || (unsigned)n > MOST_VERTICES) {
             continue;
         }
+
         func_L12_002677B4(
             n, (int)GREF(gaddr, list + 0x10u), (int)GREF(gaddr, list + 0x18u), (int)SCRATCH_ST
         );
@@ -135,11 +160,13 @@ static int draw_effect_list(
         d.image = second;
         (void)openrac_frame_strip(&d);
     }
+
     return 1;
 }
 
 /* draw_level_12_effects (Hoven): 0x2F entries, textures 0x2C and 0x2D. */
 void func_L12_002E8530(void) {
+    /* The window took the list, or the game's routine draws it. */
     if (!draw_effect_list(
             OPENRAC_LDATA(12, RAC1_LADDR(12, 0x001F5740u)),
             0x2F,
@@ -151,10 +178,11 @@ void func_L12_002E8530(void) {
     }
 }
 
-/* draw_level14_textured_effect_list (Oltanis): 0x13 entries, textures 0x2E and 0x2F. The effect list
- * routine is one function with a place in each level, so its render packet cursor is level 12's
- * address, relocated to the level that runs. */
+/* draw_level14_textured_effect_list (Oltanis): 0x13 entries, textures 0x2E and 0x2F. The effect
+ * list routine is one function with a place in each level, so its render packet cursor is level
+ * 12's address, relocated to the level that runs. */
 void func_L14_00308EB0(void) {
+    /* The window took the list, or the game's routine draws it. */
     if (!draw_effect_list(
             OPENRAC_LDATA(14, RAC1_LADDR(14, 0x001F62C0u)),
             0x13,

@@ -91,3 +91,68 @@ are the disc's own functions.
 [parity.py](../../tools/versionmap/README.md) compares every rac1 program: what each binds per
 function, each row's C type, and every carried data address (against `release_names.json` and
 `data_moves.tsv`, each on its own). A difference not in `parity.tsv` fails the build and CI.
+
+## Interface
+
+- `host/rac1.h`: what every file of the shared host C includes (the disc's translation, then its
+  table). The other headers of `host/` declare one file's functions to the files beside it.
+- `game_state.h`: the profile's address tables and the reads of the running game.
+- `shrub_proc.h`: ShrubProc's culls, alphas and billboards, replayed from the game's memory.
+- `ship_visor.h`: the glass fitted to the canopy frames of the ships it knows.
+- `gameplay_lighting.h`: the classes the enhanced renderer gives its coloured rim.
+- `keyboard_mouse/keyboard_mouse.h`: the built-in keyboard and mouse mod's two entries.
+- `editor_runtime/editor_runtime.h`: the built-in player of what OpenRAC Editor packs with a map.
+
+## Depends on
+
+game/common (its profile, host interface, built-in mods and `lib/`), runtime, scene, the
+renderer's scene layer and enhanced, through their headers (section 18 of
+[CODING_CONVENTIONS.md](../../../docs/CODING_CONVENTIONS.md)). The host C reaches hostgen's
+output for each disc (`game_protos.h`) through `host/rac1.h`. No third-party library of its own.
+
+## State and threads
+
+The host C keeps its state in file-global C variables and runs on the game's thread, inside the
+calls the game's code makes. The profile's reads hold no state of their own; they read game
+memory for whoever asks through `host::GameProfile`. The keyboard and mouse mod and the editor
+runtime keep file-global state, called from the game's thread through the mod interface.
+Moving that state into objects is restructure work (section 11.4), not done yet.
+
+## Errors
+
+The host C has no failure to report to a caller: it answers the game's own calls. Its trace and
+debug messages go to stdout and stderr with `printf`, under the switches below; moving them to
+the log is restructure work. The editor runtime leaves a level as the game has it when the map's
+pack has no cutscene or behaviour file; a file that does not parse, or an entry it cannot use,
+is logged through the mod interface's `log` and left out.
+
+## Configuration
+
+Trace and debug switches read through `openrac/host_env.h`: `OPENRAC_UI_LOG`, `OPENRAC_UI_SKIP`,
+`OPENRAC_DIRECT`, `OPENRAC_CAMERA`, `OPENRAC_COLL_CHECK`, `OPENRAC_COLL_CHECK_PRINT`,
+`OPENRAC_COLL_TRACE`, `OPENRAC_HIT_LOG`, `OPENRAC_ITEMS_DEBUG`, `OPENRAC_SOUND_LOG`,
+`OPENRAC_ANIM_TRACE` and `OPENRAC_TRACE_WAD`; see [DEBUGGING.md](../../../docs/port/DEBUGGING.md).
+The keyboard and mouse mod reads the controls file
+([KEYBOARD_MOUSE.md](../../../docs/port/KEYBOARD_MOUSE.md)).
+
+## Tests
+
+- `rac1-*_host_table`, `rac1-*_call_abi`, `rac1-*_stub_calls`: each disc's table against the
+  shared C, and the calls between the C and hostgen's output.
+- `rac1_shared`, `rac1_hud_panels`, `rac1_letterbox`, `rac1_screen_cover`, `water_host`,
+  `water_interactions`: host C helpers.
+- `camera_script`, `effect_quad`, `figure_tracks`, `figure_shots`, `hero_grab`, `hero_place`,
+  `hero_guard`, `hero_killed`, `hero_attachments`, `moby_pool`, `moby_view`, `expanded_moby_grid`,
+  `scene_actors`, `sim_digest`, `play_card`, `world_menu`, `frame_list_owner`,
+  `ship_destination`: the host C that runs without the game.
+- `shrub_proc`, `camera_target`, `game_fixes`, `viewer`: the profile and its reads.
+- `keyboard_mouse_logic`, `keyboard_mouse_load`: the keyboard and mouse mod.
+- `editor_runtime_timeline`, `editor_runtime_presets`: the editor runtime's timeline and presets.
+
+## Further reading
+
+[RAC1_PAL_CAMPAIGN.md](../../../docs/port/RAC1_PAL_CAMPAIGN.md),
+[RAC1_COVERS.md](../../../docs/port/RAC1_COVERS.md),
+[KEYBOARD_MOUSE.md](../../../docs/port/KEYBOARD_MOUSE.md),
+[DEBUGGING.md](../../../docs/port/DEBUGGING.md), and [LAYOUT.md](../../../docs/LAYOUT.md) for
+how a disc's folder relates to this one.
