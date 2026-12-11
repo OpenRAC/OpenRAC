@@ -74,11 +74,13 @@ struct RunSetup {
 // The benchmark smoke test covers the larger instance and upload workload.
 render::SceneSize test_size() {
     render::SceneSize size;
+
     size.static_instances = 120;
     size.triangles = 30'000;
     size.materials = 30;
     size.textures = 60;
     size.mobys = 18;
+
     return size;
 }
 
@@ -92,22 +94,27 @@ Frames draw_run(const RunSetup& setup, const render::Scenario& scenario, std::st
     // Baselines use fresh scenes; registry runs can share setup across their scenarios.
     if (!setup.reusable) {
         fresh.emplace();
+
         if (!fresh->open(level, {kWidth, kHeight, 1, enhanced}, error)) {
             return {};
         }
     }
+
     auto& scene = setup.reusable ? *setup.reusable : *fresh;
 
     openrac::test::RenderFrameBatch local_batch;
     auto& batch = setup.snapshots ? *setup.snapshots : local_batch;
+
     if (setup.batched && !batch.create(kWidth, kHeight, static_cast<int>(kFrames), error)) {
         return {};
     }
+
     const render::Walk walk = render::walk_over(level);
     const auto aspect = static_cast<float>(kWidth) / static_cast<float>(kHeight);
     const double ticks = static_cast<double>(kFrames) / static_cast<double>(scenario.between + 1);
     Frames frames;
     const bool check_scroll = enhanced && openrac::env::flag(openrac::env::Var::ScrollingShadows);
+
     if (check_scroll) {
         openrac::stats::set_enabled(openrac::stats::Client::Dump, true);
     }
@@ -121,12 +128,14 @@ Frames draw_run(const RunSetup& setup, const render::Scenario& scenario, std::st
 
         const render::Picture shown = render::picture(index, scenario.between);
         const double tick = static_cast<double>(shown.tick - 1) + shown.alpha;
+
         const auto scenario_index = static_cast<std::size_t>(
             render::find_scenario(scenario.name) - render::kScenarios.data()
         );
         const openrac::test::FixtureFrame* prepared =
             setup.inputs ? &(*setup.inputs)[scenario_index][index] : nullptr;
         render::MobyFrame generated;
+
         if (!prepared) {
             generated = render::mobys_at(level, size, shown);
         }
@@ -135,11 +144,13 @@ Frames draw_run(const RunSetup& setup, const render::Scenario& scenario, std::st
         if (!prepared && scenario.churn) {
             generated = render::churned(std::move(generated), shown.tick);
         }
+
         const auto& mobys = prepared ? prepared->mobys : generated;
 
         if (check_scroll) {
             openrac::stats::begin_frame(openrac::stats::FrameKind::Tick, index);
         }
+
         // The scrolling fixture checks full-size maps and both resize directions.
         using openrac::renderer::ShadowQuality;
         const auto shadow_quality = check_scroll && (index == 0 || index == kFrames - 1)
@@ -148,25 +159,32 @@ Frames draw_run(const RunSetup& setup, const render::Scenario& scenario, std::st
         const auto camera = prepared
                                 ? prepared->camera
                                 : render::camera_at(walk, scenario.camera, tick, ticks, aspect);
+
         // Another view in the same recording must not lend its visibility to this camera.
         if (index == 4) {
             auto other = camera;
+
             other.position[0] += 4000.0f;  // Outside the fixture's populated area.
             other.view = openrac::renderer::look_along(other.position, {0, 0, -1}, {0, 1, 0});
             scene.draw(other, mobys, index, shadow_quality);
         }
 
         scene.draw(camera, mobys, index, shadow_quality, enhanced && index == 3);
+
         if (setup.batched) {
             CHECK(batch.capture(scene.framebuffer(), static_cast<int>(index)));
         } else {
             frames.push_back(scene.read_rgba());
         }
+
         openrac::vkgl::present();
+
         if (check_scroll) {
             openrac::stats::begin_frame(openrac::stats::FrameKind::Tick, index);
             const auto* measured = openrac::stats::history(0);
+
             CHECK(measured != nullptr);
+
             if (measured) {
                 const auto active = std::find_if(
                     measured->gauges.begin(), measured->gauges.end(), [](const auto& gauge) {
@@ -179,9 +197,11 @@ Frames draw_run(const RunSetup& setup, const render::Scenario& scenario, std::st
                     }
                 );
                 CHECK(atlas != measured->gauges.end());
+
                 for (const auto& gauge : measured->gauges) {
                     const int divisor =
                         openrac::renderer::shadow_resolution_divisor(shadow_quality);
+
                     if (gauge.first == "shadow atlas size") {
                         CHECK(gauge.second == 3072 / divisor);
                     } else if (gauge.first == "sun shadow near size") {
@@ -193,6 +213,7 @@ Frames draw_run(const RunSetup& setup, const render::Scenario& scenario, std::st
                         );
                     }
                 }
+
                 // The separate-target/CPU fallback deliberately bypasses the experiment.
                 if (atlas != measured->gauges.end() && atlas->second == 1) {
                     CHECK(active != measured->gauges.end() && active->second == 1);
@@ -208,6 +229,7 @@ Frames draw_run(const RunSetup& setup, const render::Scenario& scenario, std::st
             }
         }
     }
+
     if (check_scroll) {
         openrac::stats::set_enabled(openrac::stats::Client::Dump, false);
     }
@@ -226,6 +248,7 @@ struct Difference {
 // Returns how `a` and `b` differ.
 Difference compare(const Frames& a, const Frames& b) {
     Difference difference;
+
     difference.same_shape = a.size() == b.size();
 
     // Frame by frame, as far as both go.
@@ -261,6 +284,7 @@ Difference compare(const Frames& a, const Frames& b) {
         }
 
         const double pixels = static_cast<double>(std::max<std::size_t>(left.size() / 4, 1));
+
         difference.worst_fraction =
             std::max(difference.worst_fraction, static_cast<double>(differing) / pixels);
     }
@@ -307,11 +331,14 @@ void test_the_scene_is_drawn(
     const auto before = openrac::vkgl::submission_counters();
     const Frames frames = draw_run({level, size, false}, render::kScenarios[0], error);
     const auto after = openrac::vkgl::submission_counters();
+
     CHECK(!frames.empty());
     const double share = frames.empty() ? 0.0 : drawn_share(frames.front());
+
     std::printf("walk: %.3f of the first frame's pixels drawn over the clear colour\n", share);
     CHECK(share > kLeast);
     CHECK(after.texture_upload_bytes > before.texture_upload_bytes);
+
     if (openrac::vkgl::gpu_driven_active()) {
         CHECK(after.gpu_payload_bytes > before.gpu_payload_bytes);
     }
@@ -323,21 +350,27 @@ bool test_the_driver_draws_alike_twice(
     const RunSetup& setup, const render::Scenario& scenario, Frames& baseline, bool fresh_programs
 ) {
     std::string error;
+
     // The first scenario in each mode creates fresh native objects. Later scenarios
     // keep independent scenes while borrowing only matching immutable programs.
     openrac::vkgl::test_reuse_programs(true, !fresh_programs);
     const auto before = openrac::vkgl::submission_counters().test_program_reuses;
     Frames first = draw_run(setup, scenario, error);
+
     if (fresh_programs) {
         CHECK(openrac::vkgl::submission_counters().test_program_reuses == before);
     }
+
     openrac::vkgl::test_reuse_programs(true);
     auto batched = setup;
+
     batched.batched = true;
     const Frames second = draw_run(batched, scenario, error);
+
     CHECK(!first.empty());
     const Difference noise = compare(first, second);
     const bool alike = !first.empty() && within(noise, render_opt::Tolerance{});
+
     std::printf(
         "%s%s: drawn twice, %s (worst frame %.6f of its pixels, channel by %d)%s%s\n",
         std::string(scenario.name).c_str(),
@@ -350,6 +383,7 @@ bool test_the_driver_draws_alike_twice(
     );
     CHECK(alike);
     baseline = std::move(first);
+
     return alike;
 }
 
@@ -362,21 +396,27 @@ void test_an_entry_changes_no_frame(
     openrac::test::RenderTestTiming timing(entry.name);
     std::string error;
     const bool baseline_on = render_opt::enabled(entry.opt);
+
     render_opt::set(entry.opt, !baseline_on);
     const auto before = openrac::vkgl::submission_counters();
     render::SceneRenderer scene;
     const bool opened = scene.open(setup.level, {kWidth, kHeight, 1, setup.enhanced}, error);
+
     CHECK(opened);
+
     if (!opened) {
         std::fprintf(stderr, "%s\n", error.c_str());
         render_opt::reset();
         return;
     }
+
     openrac::test::RenderFrameBatch snapshots;
+
     const RunSetup reused{
         setup.level, setup.size, setup.enhanced, &scene, true, &snapshots, setup.inputs
     };
     timing.lap(setup.enhanced ? "enhanced setup" : "compatibility setup");
+
     for (std::size_t index = 0; index < render::kScenarios.size(); ++index) {
         const auto& scenario = render::kScenarios[index];
         const auto& baseline = baselines[index];
@@ -386,6 +426,7 @@ void test_an_entry_changes_no_frame(
         const Frames& off = baseline_on ? changed : baseline;
         const Difference difference = compare(on, off);
         const bool equivalent = !on.empty() && within(difference, entry.tolerance);
+
         std::printf(
             "%s%s: %s on against off, %s (worst frame %.6f of its pixels, channel by %d)\n",
             std::string(scenario.name).c_str(),
@@ -397,14 +438,18 @@ void test_an_entry_changes_no_frame(
         );
         CHECK(equivalent);
     }
+
     timing.lap(setup.enhanced ? "enhanced draw/readback" : "compatibility draw/readback");
+
     // Packaged variants bypass the writable SPIR-V cache in either option state.
     if (entry.opt == render_opt::Opt::SpirvDiskCache && baseline_on) {
         const auto after = openrac::vkgl::submission_counters();
+
         CHECK(after.shader_package_hits > before.shader_package_hits);
         CHECK(after.shader_package_misses == before.shader_package_misses);
         CHECK(after.shader_compiles == before.shader_compiles);
     }
+
     scene.release();
     render_opt::reset();
 }
@@ -412,18 +457,24 @@ void test_an_entry_changes_no_frame(
 // Draws every scenario with one fixed configuration, preserving the explicit reupload case.
 std::vector<Frames> draw_scenarios(const RunSetup& setup, std::string& error) {
     render::SceneRenderer scene;
+
     if (!scene.open(setup.level, {kWidth, kHeight, 1, setup.enhanced}, error)) {
         return {};
     }
+
     openrac::test::RenderFrameBatch snapshots;
+
     const RunSetup reused{
         setup.level, setup.size, setup.enhanced, &scene, true, &snapshots, setup.inputs
     };
     std::vector<Frames> frames;
+
     frames.reserve(render::kScenarios.size());
+
     for (const auto& scenario : render::kScenarios) {
         frames.push_back(draw_run(reused, scenario, error));
     }
+
     return frames;
 }
 
@@ -433,24 +484,29 @@ void test_no_pass_reads_what_it_discards(
 ) {
     openrac::test::RenderTestTiming timing("discard comparisons");
     std::string error;
+
     CHECK(openrac::vkgl::test_poison_discards(true));
     openrac::vkgl::test_reuse_programs(true, false);
     const auto poisoned_frames = draw_scenarios(setup, error);
+
     openrac::vkgl::test_poison_discards(false);
     timing.lap(setup.enhanced ? "enhanced draw/readback" : "compatibility draw/readback");
     render_opt::reset();
     openrac::vkgl::test_reuse_programs(false);
     CHECK(poisoned_frames.size() == render::kScenarios.size());
+
     if (poisoned_frames.size() != render::kScenarios.size()) {
         std::fprintf(stderr, "%s\n", error.c_str());
         return;
     }
+
     for (std::size_t index = 0; index < render::kScenarios.size(); ++index) {
         const auto& scenario = render::kScenarios[index];
         const auto& poisoned = poisoned_frames[index];
         const auto& kept = baselines[index];
         const Difference difference = compare(poisoned, kept);
         const bool equivalent = !poisoned.empty() && within(difference, render_opt::Tolerance{});
+
         std::printf(
             "%s%s: discarded attachments poisoned against verified defaults, %s (worst frame %.6f "
             "of its "
@@ -474,7 +530,7 @@ void use_enhanced(bool on) {
 struct Selection {
     const render_opt::Entry* entry = nullptr;
     std::size_t shard = 0, shards = 1;
-    std::filesystem::path baselines;  // Ephemeral fixture output consumed only by this build.
+    std::filesystem::path baselines;       // Ephemeral fixture output consumed only by this build.
     bool compatibility_baselines = false;  // Only compatibility pixels ignore scrolling shadows.
     bool prepare = false;  // Verifies defaults and discarded attachments once for all shards.
 };
@@ -495,37 +551,46 @@ std::string baseline_identity(std::uint64_t executable, bool compatibility_only 
         kFrames,
         !compatibility_only && openrac::env::flag(openrac::env::Var::ScrollingShadows)
     );
+
     // This separate file contains no enhanced snapshots or scrolling-shadow reference pixels.
     if (compatibility_only) {
         identity += "/compatibility-only";
     }
+
     identity += openrac::vkgl::tile_based() ? "/tiled" : "/immediate";
+
     for (const auto& entry : render_opt::entries()) {
         identity += std::format("/{}/{}", entry.name, render_opt::enabled(entry.opt));
     }
+
     for (const auto& variable : openrac::env::all()) {
         // Each process deliberately owns a different pipeline cache; rendering overrides must match.
         if (variable.var == openrac::env::Var::VulkanPipelineCache) {
             continue;
         }
+
         // Compatibility rendering cannot use enhanced scrolling shadows.
         if (compatibility_only && variable.var == openrac::env::Var::ScrollingShadows) {
             continue;
         }
+
         const auto value = openrac::env::value(variable.var);
         const auto text = value.value_or("");
+
         const auto bytes =
             std::span(reinterpret_cast<const std::uint8_t*>(text.data()), text.size());
         identity += std::format(
             "/{}/{}/{}", variable.name, bool(value), openrac::test::baseline_checksum(bytes)
         );
     }
+
     return identity;
 }
 
 // Flattens only available modes in the deterministic mode/scenario/frame order.
 std::vector<std::uint8_t> flatten(const Baselines& baselines, const std::vector<bool>& modes) {
     std::vector<std::uint8_t> bytes;
+
     for (bool enhanced : modes) {
         for (const auto& frames : baselines[enhanced ? 1 : 0]) {
             for (const auto& frame : frames) {
@@ -533,6 +598,7 @@ std::vector<std::uint8_t> flatten(const Baselines& baselines, const std::vector<
             }
         }
     }
+
     return bytes;
 }
 
@@ -547,13 +613,17 @@ bool load_baselines(
     constexpr std::size_t kFrameBytes =
         static_cast<std::size_t>(kWidth) * static_cast<std::size_t>(kHeight) * 4;
     const auto expected = modes.size() * render::kScenarios.size() * kFrames * kFrameBytes;
+
     const auto bytes = openrac::test::read_render_baseline(
         path, baseline_identity(executable, compatibility_only), expected
     );
+
     if (bytes.size() != expected) {
         return false;
     }
+
     auto at = bytes.begin();
+
     for (bool enhanced : modes) {
         for (auto& frames : out[enhanced ? 1 : 0]) {
             for (std::uint64_t frame = 0; frame < kFrames; ++frame) {
@@ -562,6 +632,7 @@ bool load_baselines(
             }
         }
     }
+
     return true;
 }
 
@@ -570,14 +641,17 @@ void prepare_baselines(
     const RunSetup& setup, const std::vector<bool>& modes, Baselines& baselines, bool witness = true
 ) {
     openrac::test::RenderTestTiming timing("equivalence baselines");
+
     // The fixture already checked the scene witness when lending compatibility snapshots.
     if (witness) {
         use_enhanced(false);
         test_the_scene_is_drawn(setup.level, setup.size);
         timing.lap("scene witness");
     }
+
     for (bool enhanced : modes) {
         use_enhanced(enhanced);
+
         for (std::size_t index = 0; index < render::kScenarios.size(); ++index) {
             test_the_driver_draws_alike_twice(
                 {setup.level, setup.size, enhanced, nullptr, false, nullptr, setup.inputs},
@@ -586,12 +660,14 @@ void prepare_baselines(
                 index == 0
             );
         }
+
         timing.lap(enhanced ? "enhanced determinism" : "compatibility determinism");
         test_no_pass_reads_what_it_discards(
             {setup.level, setup.size, enhanced, nullptr, false, nullptr, setup.inputs},
             baselines[enhanced ? 1 : 0]
         );
     }
+
     openrac::vkgl::test_reuse_programs(false);
     CHECK(openrac::vkgl::submission_counters().validation_errors == 0);
 }
@@ -599,12 +675,14 @@ void prepare_baselines(
 // Balances only scene-owned work; focused comparisons already ran as required fixtures.
 auto world_shard_assignments(std::size_t count) {
     auto costs = openrac::test::equivalence_entry_costs();
+
     for (const auto& entry : render_opt::entries()) {
         // Focused owners do not contribute world rendering cost to either shard.
         if (!openrac::test::focused_equivalence_test(entry.opt).empty()) {
             costs[static_cast<std::size_t>(entry.opt)] = 0;
         }
     }
+
     return openrac::test::balanced_test_shards(costs, count);
 }
 
@@ -625,11 +703,14 @@ void compare_registry(
         // Each entry keeps its own initialisation and shader configuration.
         for (std::size_t entry_index = 0; entry_index < entries.size(); ++entry_index) {
             const auto& entry = entries[entry_index];
+
             if ((chosen.entry && entry.opt != chosen.entry->opt)
                 || assignments[entry_index] != chosen.shard) {
                 continue;
             }
+
             const auto owner = openrac::test::focused_equivalence_test(entry.opt);
+
             // Feature-specific fixtures compare actual outputs and assert their path was exercised.
             if (!owner.empty()
                 && !(chosen.entry && entry.opt == render_opt::Opt::ShadowScrollReuse)) {
@@ -641,6 +722,7 @@ void compare_registry(
                 );
                 continue;
             }
+
             // Cache and lifecycle switches retain their original fresh-program behaviour.
             openrac::vkgl::test_reuse_programs(openrac::test::may_reuse_test_programs(entry.opt));
             test_an_entry_changes_no_frame(
@@ -655,19 +737,23 @@ void compare_registry(
 // Returns the requested registry subset, or nothing for invalid arguments.
 std::optional<Selection> selection(int argc, char** argv) {
     Selection chosen;
+
     if (argc == 1) {
         return chosen;
     }
+
     if (argc == 3 && std::string_view(argv[1]) == "--prepare") {
         chosen.prepare = true;
         chosen.baselines = argv[2];
         return chosen;
     }
+
     if (argc == 6 && std::string_view(argv[1]) == "--baseline") {
         chosen.baselines = argv[2];
         argv += 2;
         argc -= 2;
     }
+
     // Scrolling shadows retain their own enhanced oracles; only compatibility setup is shared.
     if (argc == 5 && std::string_view(argv[1]) == "--compatibility-baseline") {
         chosen.baselines = argv[2];
@@ -675,8 +761,10 @@ std::optional<Selection> selection(int argc, char** argv) {
         argv += 2;
         argc -= 2;
     }
+
     if (argc == 3 && std::string_view(argv[1]) == "--opt") {
         chosen.entry = render_opt::find(argv[2]);
+
         if (chosen.entry) {
             return chosen;
         }
@@ -685,11 +773,13 @@ std::optional<Selection> selection(int argc, char** argv) {
             const auto result = std::from_chars(text.data(), text.data() + text.size(), value);
             return result.ec == std::errc{} && result.ptr == text.data() + text.size();
         };
+
         if (integer(argv[2], chosen.shard) && integer(argv[3], chosen.shards) && chosen.shards > 0
             && chosen.shards <= render_opt::entries().size() && chosen.shard < chosen.shards) {
             return chosen;
         }
     }
+
     return std::nullopt;
 }
 
@@ -706,18 +796,23 @@ bool acquire_baselines(
         if (!load_baselines(chosen.baselines, {false}, baselines, executable, true)) {
             return false;
         }
+
         // Every enhanced determinism, batched capture and discard check still runs with scrolling.
         if (std::find(modes.begin(), modes.end(), true) != modes.end()) {
             prepare_baselines(setup, {true}, baselines, false);
         }
+
         return openrac::test::failures() == 0;
     }
+
     if (chosen.prepare || chosen.baselines.empty()) {
         prepare_baselines(setup, modes, baselines);
+
         // A failed comparison must not publish a new shared reference.
         if (openrac::test::failures() != 0) {
             return false;
         }
+
         if (chosen.prepare) {
             const bool full = openrac::test::write_render_baseline(
                 chosen.baselines, baseline_identity(executable), flatten(baselines, modes)
@@ -729,14 +824,17 @@ bool acquire_baselines(
                        flatten(baselines, {false})
                    );
         }
+
         return true;
     }
+
     if (!load_baselines(chosen.baselines, modes, baselines, executable)) {
         std::fprintf(
             stderr, "missing, stale or corrupt equivalence baselines; run the CTest setup fixture\n"
         );
         return false;
     }
+
     return true;
 }
 
@@ -753,10 +851,12 @@ int run_selection(const Selection& chosen, const char* executable_path) {
 
     const render::SceneSize size = test_size();
     const openrac::scene::LevelData level = render::make_level(size);
+
     const auto fixture_inputs =
         openrac::test::prepare_inputs(level, size, kWidth, kHeight, kFrames);
     const RunSetup setup{level, size, false, nullptr, false, nullptr, &fixture_inputs};
     std::vector<bool> modes{false};
+
     openrac::gl::set_enhanced_rendering(true);
 
     // Enhanced as well where this build and its renderer have it.
@@ -767,15 +867,19 @@ int run_selection(const Selection& chosen, const char* executable_path) {
     const auto executable = chosen.baselines.empty()
                                 ? std::optional<std::uint64_t>(0)
                                 : openrac::test::baseline_executable_checksum(executable_path);
+
     if (!executable) {
         std::fprintf(stderr, "cannot identify the equivalence executable for shared baselines\n");
         return 1;
     }
+
     Baselines baselines;
+
     if (!acquire_baselines(chosen, setup, modes, *executable, baselines)) {
         std::fprintf(stderr, "cannot obtain verified equivalence baselines\n");
         return 1;
     }
+
     if (chosen.prepare) {
         return openrac::test::result();
     }
@@ -793,17 +897,23 @@ int run_selection(const Selection& chosen, const char* executable_path) {
 // The most pixels of a frame that differ from OpenGL's by more than `channel`.
 std::size_t worst_pixels_beyond(const Frames& a, const Frames& b, int channel) {
     std::size_t worst = 0;
+
     for (std::size_t frame = 0; frame < std::min(a.size(), b.size()); ++frame) {
         std::size_t beyond = 0;
+
         for (std::size_t at = 0; at + 4 <= std::min(a[frame].size(), b[frame].size()); at += 4) {
             bool over = false;
+
             for (std::size_t c = 0; c < 4; ++c) {
                 over |= std::abs(int{a[frame][at + c]} - int{b[frame][at + c]}) > channel;
             }
+
             beyond += over ? 1 : 0;
         }
+
         worst = std::max(worst, beyond);
     }
+
     return worst;
 }
 
@@ -813,57 +923,74 @@ std::size_t worst_pixels_beyond(const Frames& a, const Frames& b, int channel) {
 int run_against_opengl(const std::filesystem::path& path, bool save, const char* executable_path) {
     openrac::test::GlContext context;
     std::string error;
+
     if (!context.open(error, kWidth, kHeight)) {
         std::printf("SKIP: no window: %s\n", error.c_str());
         return openrac::test::kSkip;
     }
+
     const auto executable = openrac::test::baseline_executable_checksum(executable_path);
+
     if (!executable) {
         std::fprintf(stderr, "cannot identify the equivalence executable\n");
         return 1;
     }
+
     const std::string identity =
         std::format("opengl-frames/{}/{}/{}/{}", *executable, kWidth, kHeight, kFrames);
     const render::SceneSize size = test_size();
     const openrac::scene::LevelData level = render::make_level(size);
+
     use_enhanced(false);
 
     Baselines drawn;
+
     for (std::size_t index = 0; index < render::kScenarios.size(); ++index) {
         drawn[0][index] = draw_run({level, size, false}, render::kScenarios[index], error);
         CHECK(drawn[0][index].size() == kFrames);
     }
+
     // A frame of the clear colour alone would match any API's.
     CHECK(!drawn[0][0].empty() && drawn_share(drawn[0][0].front()) > 0.05);
+
     if (save) {
         CHECK(openrac::test::write_render_baseline(path, identity, flatten(drawn, {false})));
         return openrac::test::result();
     }
+
     // Where OpenGL drew nothing (no window for it), there is nothing to compare with.
     if (!std::filesystem::exists(path)) {
         std::printf("SKIP: no OpenGL frames\n");
         return openrac::test::kSkip;
     }
+
     const auto expected = flatten(drawn, {false});
     const auto opengl = openrac::test::read_render_baseline(path, identity, expected.size());
+
     if (opengl.empty()) {
         std::fprintf(stderr, "missing or stale OpenGL frames; run render_equivalence_opengl\n");
         return 1;
     }
+
     constexpr std::size_t kFrameBytes = std::size_t{kWidth} * kHeight * 4;
+
     // Compare exactly on Apple GPUs. The AMD R9 M370X OpenGL reference differed by up to
     // 5 channel values near filtering boundaries, and by more at up to 2 pixels per frame.
     const std::string_view renderer =
         reinterpret_cast<const char*>(openrac::gl::glGetString(openrac::gl::GL_RENDERER));
     const bool apple = renderer.starts_with("Apple");
+
     for (std::size_t index = 0; index < render::kScenarios.size(); ++index) {
         Frames theirs;
+
         for (std::size_t frame = 0; frame < kFrames; ++frame) {
             const auto at = opengl.begin()
                             + static_cast<std::ptrdiff_t>((index * kFrames + frame) * kFrameBytes);
             theirs.emplace_back(at, at + static_cast<std::ptrdiff_t>(kFrameBytes));
         }
+
         const Difference difference = compare(drawn[0][index], theirs);
+
         std::printf(
             "%s: %.4f of a frame's pixels differ from OpenGL's, by up to %d\n",
             std::string(render::kScenarios[index].name).c_str(),
@@ -876,6 +1003,7 @@ int run_against_opengl(const std::filesystem::path& path, bool save, const char*
                   : worst_pixels_beyond(drawn[0][index], theirs, 5) <= 2
         );
     }
+
     return openrac::test::result();
 }
 
@@ -887,7 +1015,9 @@ int main(int argc, char** argv) {
             || std::string_view(argv[1]) == "--against-opengl")) {
         return run_against_opengl(argv[2], std::string_view(argv[1]) == "--opengl-frames", argv[0]);
     }
+
     const auto chosen = selection(argc, argv);
+
     if (!chosen) {
         std::fprintf(
             stderr,
@@ -896,13 +1026,16 @@ int main(int argc, char** argv) {
         );
         return 1;
     }
+
     if (chosen->entry) {
         const auto owner = openrac::test::focused_equivalence_test(chosen->entry->opt);
+
         if (chosen->entry->opt == render_opt::Opt::ShadowScrollReuse
             && !openrac::env::flag(openrac::env::Var::ScrollingShadows)) {
             std::fprintf(stderr, "shadow-scroll-reuse requires OPENRAC_SCROLLING_SHADOWS=1\n");
             return 1;
         }
+
         if (!owner.empty() && chosen->entry->opt != render_opt::Opt::ShadowScrollReuse) {
             std::fprintf(
                 stderr,
@@ -914,10 +1047,13 @@ int main(int argc, char** argv) {
             return 1;
         }
     }
+
     if (chosen->prepare) {
         std::error_code error;
+
         std::filesystem::remove(chosen->baselines, error);
         std::filesystem::remove(chosen->baselines.string() + ".compatibility", error);
     }
+
     return run_selection(*chosen, argv[0]);
 }

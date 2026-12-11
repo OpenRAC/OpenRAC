@@ -120,15 +120,20 @@ void cpu_bound() {
 // A split frame's counted fragments show per pass, with the overdraw over the frame buffer.
 void pass_fragments() {
     capture::Recorder r(20.0);
+
     for (std::uint64_t i = 0; i < 10; ++i) {
         stats::Frame f = frame(i, 20.0, 5.0, 10.0, 8.0);
+
         f.passes_split = true;
         f.sections[2].gpu_fragments = 1500.0;  // terrain
         r.add(f);
     }
+
     capture::Context context;
+
     context.frame_pixels = 1000.0;
     const std::string report = r.report(context);
+
     CHECK(has(report, "frags"));
     CHECK(has(report, "1.50\n"));
 }

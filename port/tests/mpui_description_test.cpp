@@ -46,6 +46,7 @@ bool refused(const std::string& json) {
 // Every block of a full description is read as written.
 void test_a_full_description_is_read() {
     auto description = parse_description(FULL);
+
     CHECK(description.has_value());
 
     // The rest of the checks need the value.
@@ -64,11 +65,13 @@ void test_a_full_description_is_read() {
     CHECK(description->options[0].scope == openrac::mpui::OptionScope::GAME);
     CHECK(description->options[1].scope == openrac::mpui::OptionScope::SERVER);
     const auto* list = description->screen("game_list");
+
     CHECK(list != nullptr && list->rows == 10 && list->columns.size() == 2);
     CHECK(list != nullptr && list->items[0].kind == ItemKind::TABLE);
     CHECK(list != nullptr && list->items[0].action.kind == ActionKind::GAME);
     CHECK(list != nullptr && list->items[0].action.target == "join");
     const auto* rules = description->screen("rules");
+
     CHECK(rules != nullptr && rules->items.size() == 3);
     CHECK(rules != nullptr && rules->items[2].action.kind == ActionKind::BACK);
     CHECK(description->screen("staging") == nullptr);
@@ -130,5 +133,6 @@ int main() {
     test_other_schemas_and_bad_json_are_refused();
     test_unknown_keys_are_refused();
     test_limits_are_enforced();
+
     return openrac::test::result();
 }

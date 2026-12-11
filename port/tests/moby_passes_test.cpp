@@ -22,6 +22,7 @@ void test_glow_writes_depth_before_the_blended_passes() {
     int effect_draws = 0;
     bool depth_written_after_blended = false;
     bool blended_seen = false;
+
     for (const MobyPassStep& step : kMobyPassSteps) {
         if (step.pass == kMobyGlow) {
             ++glow_draws;
@@ -36,9 +37,11 @@ void test_glow_writes_depth_before_the_blended_passes() {
         } else {
             CHECK(!step.depth_write);
         }
+
         blended_seen |= !step.depth_write;
         depth_written_after_blended |= blended_seen && step.depth_write;
     }
+
     CHECK(glow_draws == 2);
     CHECK(effect_draws == 2);
     CHECK(!depth_written_after_blended);
@@ -61,9 +64,11 @@ void test_the_reference_is_the_moby_test() {
 
 void test_opaque_fragments_precede_blended_fragments() {
     CHECK(kMobyOpaqueSplitSteps[0].pass == kMobySolid);
+
     for (const auto [opaque, blended] : {std::pair{1, 3}, std::pair{2, 4}}) {
         const auto& early = kMobyOpaqueSplitSteps[opaque];
         const auto& late = kMobyOpaqueSplitSteps[blended];
+
         CHECK(early.pass == late.pass);
         CHECK(early.depth_write && late.depth_write);
         CHECK(early.glow_split == late.glow_split);

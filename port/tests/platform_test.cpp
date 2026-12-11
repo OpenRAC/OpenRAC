@@ -42,6 +42,7 @@ void pad_bits() {
     CHECK(static_cast<std::uint16_t>(Button::Square) == 0x8000);
 
     Pad pad;
+
     CHECK(pad.buttons == 0xFFFF);  // active low: nothing held
     pad.set(Button::Cross, true, 0xC0);
     pad.set(Button::Start, true);
@@ -60,6 +61,7 @@ void pad_bits() {
 void read_buffer() {
     Pad pad;
     std::array<std::uint8_t, kPadBufferSize> out{};
+
     pad.write_read_buffer(out);
     CHECK(out[0] == 0xFF);  // disconnected: a failed read
 
@@ -128,11 +130,13 @@ void squared_sticks() {
     StickGate round;
     float rx = 0.7071f;
     float ry = 0.7071f;
+
     shape_stick(rx, ry, round);
     CHECK(!round.square && near(rx, 1.0f) && near(ry, 1.0f));
     StickGate square;
     float sx = 1.0f;
     float sy = 1.0f;
+
     shape_stick(sx, sy, square);
     CHECK(square.square && near(sx, 1.0f) && near(sy, 1.0f));
     sx = 0.7f;
@@ -143,6 +147,7 @@ void squared_sticks() {
     StickGate gate;
     std::uint8_t bx = 0;
     std::uint8_t by = 0;
+
     stick_bytes(0, 0, gate, bx, by);
     CHECK(bx == 0x80 && by == 0x80);
     stick_bytes(23170, 23170, gate, bx, by);  // a round stick at 45 degrees, down and right
@@ -157,11 +162,13 @@ void squared_sticks() {
 
 void keyboard() {
     std::unique_ptr<bool[]> keys(new bool[SDL_SCANCODE_COUNT]());
+
     keys[SDL_SCANCODE_SPACE] = true;
     keys[SDL_SCANCODE_W] = true;
     keys[SDL_SCANCODE_L] = true;
     keys[SDL_SCANCODE_RETURN] = true;
     Pad pad;
+
     pad.connected = true;
     apply_keyboard(pad, std::span<const bool>(keys.get(), SDL_SCANCODE_COUNT));
     CHECK(pad.held(Button::Cross));
@@ -177,6 +184,7 @@ void pacer() {
     // A fake clock that sleeps exactly as asked.
     Nanoseconds now = 1'000'000;
     std::vector<Nanoseconds> sleeps;
+
     FramePacer::Clock clock{
         [&] { return now; },
         [&](Nanoseconds d) {
@@ -188,6 +196,7 @@ void pacer() {
     CHECK(field_rate(VideoStandard::Ntsc).numerator == 60000);
 
     FramePacer pal(field_rate(VideoStandard::Pal), clock);
+
     CHECK(pal.wait() == 1);
     CHECK(sleeps.size() == 1 && sleeps[0] == 20'000'000);  // a 50 Hz field
     now += 5'000'000;                                      // a short frame
@@ -204,6 +213,7 @@ void pacer() {
 
     // NTSC stays exact over a long run: 60000 fields are 1001 seconds.
     FramePacer ntsc(field_rate(VideoStandard::Ntsc), clock);
+
     CHECK(ntsc.deadline(60000) - ntsc.deadline(0) == 1001ull * 1'000'000'000ull);
     CHECK(ntsc.deadline(1) - ntsc.deadline(0) == 16'683'333ull);
 }
@@ -212,23 +222,29 @@ void audio() {
     // The dummy driver (CTest sets SDL_AUDIO_DRIVER=dummy) plays nothing but
     // takes the stream like a device.
     Platform sdl(kAudio);
+
     if (!sdl.ok()) {
         std::printf("audio skipped: %s\n", sdl.error().c_str());
         return;
     }
+
     std::string error;
     auto out = AudioOutput::open(error);
+
     if (!out) {
         std::printf("audio skipped: %s\n", error.c_str());
         return;
     }
+
     out->pause(true);
     std::vector<std::int16_t> samples(960 * 2, 1000);  // 20 ms of stereo
+
     CHECK(out->queue(samples));
     CHECK(out->queued_frames() == 960);
     out->set_gain(0.5f);
 
     int calls = 0;
+
     auto pulled = AudioOutput::open(error, [&](std::span<std::int16_t> buffer) {
         ++calls;
         CHECK(buffer.size() % 2 == 0);
@@ -240,26 +256,34 @@ void audio() {
 // last one is silence for the rest.
 void audio_ring() {
     AudioRing ring(5);
+
     CHECK(ring.capacity() == 5 && ring.ready() == 0 && ring.room() == 5);
     std::int16_t next = 1;
     std::int16_t expect = 1;
+
     for (int round = 0; round < 7; ++round) {
         std::vector<std::int16_t> in(3 * 2);
+
         for (auto& v : in) {
             v = next++;
         }
+
         CHECK(ring.write(in));
         CHECK(!ring.write(in));  // 3 more do not fit beside 3
         std::vector<std::int16_t> out(2 * 2, -1);
+
         CHECK(ring.read(out) == 2);
+
         for (const std::int16_t v : out) {
             CHECK(v == expect++);
         }
+
         out.assign(2 * 2, -1);
         CHECK(ring.read(out) == 1);
         CHECK(out[0] == expect++ && out[1] == expect++);
         CHECK(out[2] == 0 && out[3] == 0);
     }
+
     CHECK(ring.read_count() == 7 * 3);
 }
 
@@ -267,13 +291,16 @@ void audio_ring() {
 // device, which the output counts as not heard; closing stops the mixer.
 void audio_ahead() {
     Platform sdl(kAudio);
+
     if (!sdl.ok()) {
         std::printf("audio ahead skipped: %s\n", sdl.error().c_str());
         return;
     }
+
     std::string error;
     std::atomic<int> calls{0};
     std::atomic<bool> chunks{true};
+
     auto out = AudioOutput::open(
         error,
         [&](std::span<std::int16_t> buffer) {
@@ -282,18 +309,22 @@ void audio_ahead() {
         },
         960
     );
+
     if (!out) {
         std::printf("audio ahead skipped: %s\n", error.c_str());
         return;
     }
+
     // Ready before the device's first request.
     CHECK(calls >= 960 / AudioOutput::kChunkFrames);
     CHECK(out->unheard_frames() >= 960);
     std::uint32_t requests = 0;
+
     for (int i = 0; i < 100 && requests == 0; ++i) {
         SDL_Delay(10);
         requests += out->take_health().requests;
     }
+
     CHECK(requests > 0);
     CHECK(chunks);
     out.reset();
@@ -303,39 +334,49 @@ void audio_ahead() {
 // closing it takes (here for as long as the callback hangs).
 void audio_stall() {
     Platform sdl(kAudio);
+
     if (!sdl.ok()) {
         std::printf("audio stall skipped: %s\n", sdl.error().c_str());
         return;
     }
+
     std::string error;
     std::atomic<bool> hang{true};
+
     auto out = AudioOutput::open(error, [&](std::span<std::int16_t>) {
         while (hang) {
             SDL_Delay(2);
         }
     });
+
     if (!out) {
         std::printf("audio stall skipped: %s\n", error.c_str());
         return;
     }
+
     std::uint64_t longest = 0;
     const std::uint64_t from = SDL_GetTicks();
+
     // Past the first wait: by then the output is opening the device again.
     while (SDL_GetTicks() - from < AudioOutput::kStallMs + 700) {
         const std::uint64_t began = SDL_GetTicks();
+
         CHECK(out->watch(error));
         longest = std::max(longest, SDL_GetTicks() - began);
         SDL_Delay(10);
     }
+
     CHECK(longest < 100);
     CHECK(out->take_health().reopens == 0);  // still closing: the callback has not returned
     hang = false;
     std::uint32_t reopens = 0;
+
     for (int i = 0; i < 200 && reopens == 0; ++i) {
         SDL_Delay(10);
         CHECK(out->watch(error));
         reopens += out->take_health().reopens;
     }
+
     CHECK(reopens == 1);
 }
 
@@ -343,14 +384,18 @@ void audio_outlives_sdl() {
     // An output destroyed after SDL quit (a static or an exit handler outliving the Platform)
     // must not destroy its stream into SDL's freed state.
     std::unique_ptr<AudioOutput> out;
+
     {
         Platform sdl(kAudio);
+
         if (!sdl.ok()) {
             std::printf("audio teardown skipped: %s\n", sdl.error().c_str());
             return;
         }
+
         std::string error;
         out = AudioOutput::open(error);
+
         if (!out) {
             std::printf("audio teardown skipped: %s\n", error.c_str());
             return;
@@ -366,6 +411,7 @@ void audio_outlives_sdl() {
 // without a dead zone, and where the game reads nothing, the bytes are stick_byte()'s.
 void sticks_past_the_dead_zone() {
     const StickDeadZone rac1{0x30, 0x4C};
+
     const auto game = [](std::uint8_t byte) {
         const int d = std::abs(static_cast<int>(byte) - 0x7F);
         const float f = d >= 0x30 ? std::min(static_cast<float>(d - 0x30) / 76.0f, 1.0f) : 0.0f;
@@ -377,12 +423,15 @@ void sticks_past_the_dead_zone() {
         stick_pair_bytes(x, y, zone, bx, by);
         return std::pair(game(bx), game(by));
     };
+
     for (float length = 0.45f; length <= 1.0f; length += 0.05f) {
         const auto [ax, ay] = read(length, 0.0f, rac1);
         const float straight = std::hypot(ax, ay);
+
         for (const float angle : {0.3f, 0.7854f, 1.2f, 2.5f, -2.0f}) {
             const float x = length * std::cos(angle);
             const float y = length * std::sin(angle);
+
             const auto [gx, gy] = read(x, y, rac1);
             CHECK(std::abs(std::hypot(gx, gy) - straight) < 0.03f);
             // The direction within the game's steps of 1/76 an axis.
@@ -392,6 +441,7 @@ void sticks_past_the_dead_zone() {
             CHECK(std::hypot(gx, gy) + 1e-4f >= std::hypot(ox, oy));
         }
     }
+
     // A diagonal at 0.7: was a crawl (each axis 0.49, just past the dead zone), now a walk.
     const auto [ox, oy] = read(0.495f, 0.495f, StickDeadZone{});
     const auto [nx, ny] = read(0.495f, 0.495f, rac1);
@@ -429,5 +479,6 @@ int main() {
     audio_ahead();
     audio_stall();
     audio_outlives_sdl();
+
     return openrac::test::result();
 }

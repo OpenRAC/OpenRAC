@@ -36,16 +36,19 @@ namespace {
 std::string read(const fs::path& p) {
     std::ifstream in(p, std::ios::binary);
     std::stringstream s;
+
     s << in.rdbuf();
     return s.str();
 }
 
 void ring_keeps_the_last_lines() {
     log::LineRing<3, 8> ring;
+
     CHECK(ring.size() == 0);
     ring.push("one");
     ring.push("two");
     std::vector<std::string> seen;
+
     ring.each([&](const char* t, std::size_t n) { seen.emplace_back(t, n); });
     CHECK(seen.size() == 2 && seen[0] == "one" && seen[1] == "two");
     ring.push("three");
@@ -65,6 +68,7 @@ void sessions_rotate(const fs::path& dir) {
         log::header(std::string("session ") + std::to_string(run));
         log::info("run {}", run);
     }
+
     log::set_file(nullptr);
     CHECK(read(log::session_file(dir, "openrac-test", 0)).find("run 7") != std::string::npos);
     CHECK(read(log::session_file(dir, "openrac-test", 0)).find("run 6") == std::string::npos);
@@ -75,9 +79,11 @@ void sessions_rotate(const fs::path& dir) {
 
 void home_reads_tilde() {
     const std::string& h = log::home();
+
     if (h.empty()) {
         return;
     }
+
     CHECK(log::tidy(h + "/Library/x.log") == "~/Library/x.log");
     CHECK(log::tidy("--data " + h) == "--data ~");
     CHECK(log::tidy(h + "extra/y") == h + "extra/y");  // someone else's folder
@@ -85,13 +91,16 @@ void home_reads_tilde() {
 
 void times_and_names() {
     char name[64];
+
     // 2026-10-17 12:03:22 UTC, shown two hours ahead.
     crash::file_name(1792238602LL, 7200, name, sizeof(name));
     CHECK(std::string(name) == "crash-2026-10-17_14-03-22.txt");
     char when[64];
+
     crash::format_time(1792238602LL, -18000, when, sizeof(when));
     CHECK(std::string(when) == "2026-10-17 07:03:22 -0500");
     crash::Text t;
+
     t.str("at ").hex(0x15F6A8, 8).str(" frame ").dec(-42);
     CHECK(std::string(t.c_str()) == "at 0x0015F6A8 frame -42");
 }
@@ -100,14 +109,18 @@ void report_has_every_section(const fs::path& dir) {
     CHECK(log::open_session(dir, "openrac-report", 5));
     log::header("==== OpenRAC session ====");
     log::header("game     rac1-pal");
+
     for (int i = 0; i < 250; ++i) {
         log::info("line {}", i);
     }
+
     crash::configure(dir / "crashes", "openrac-test", "2026-10-17 14:00:00 +0200");
     // Large timestamps and frame IDs exercise the report's byte cap, not only short test values.
     constexpr auto kLargestFrame = std::numeric_limits<std::int64_t>::max();
+
     constexpr auto kClockStep =
         static_cast<std::uint64_t>(kLargestFrame) / crash::Breadcrumbs::kPerThread;
+
     for (std::size_t i = 0; i < crash::Breadcrumbs::kPerThread; ++i) {
         for (const auto thread : {crash::BreadcrumbThread::Main, crash::BreadcrumbThread::Render}) {
             crash::breadcrumbs().record(
@@ -118,6 +131,7 @@ void report_has_every_section(const fs::path& dir) {
             );
         }
     }
+
     crash::breadcrumbs().record(crash::BreadcrumbThread::Main, "test queued", 1234, 100);
     crash::breadcrumbs().record(crash::BreadcrumbThread::Render, "test started", 1234, 200);
     crash::breadcrumbs().record(crash::BreadcrumbThread::Main, "test resumed", 1235, 300);
@@ -128,6 +142,7 @@ void report_has_every_section(const fs::path& dir) {
         crash::BreadcrumbThread::Main, "test game tick", 1236, 500, crash::BreadcrumbValue::Tick
     );
     crash::GameState s;
+
     s.frame = 1234;
     s.level = 3;
     s.has_mode = true;
@@ -155,13 +170,18 @@ void report_has_every_section(const fs::path& dir) {
     const auto written_report = [&dir](const char* name) {
         const fs::path out = dir / name;
 #if defined(_WIN32)
-        const int fd = _open(out.string().c_str(), _O_WRONLY | _O_CREAT | _O_TRUNC | _O_BINARY, 0644);
+        const int fd =
+            _open(out.string().c_str(), _O_WRONLY | _O_CREAT | _O_TRUNC | _O_BINARY, 0644);
 #else
         const int fd = ::open(out.string().c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0644);
 #endif
         CHECK(fd >= 0);
-        crash::write_report(fd, "access at game address 0x7FFF0000, which is not mapped", crash::Kind::Signal,
-                            1792238602LL);
+        crash::write_report(
+            fd,
+            "access at game address 0x7FFF0000, which is not mapped",
+            crash::Kind::Signal,
+            1792238602LL
+        );
 #if defined(_WIN32)
         _close(fd);
 #else
@@ -170,16 +190,23 @@ void report_has_every_section(const fs::path& dir) {
         return read(out);
     };
     const std::string text = written_report("report.txt");
+
     CHECK(text.find("Reason:   access at game address 0x7FFF0000") != std::string::npos);
     CHECK(text.find("Kind:     fault") != std::string::npos);
-    CHECK(text.find("Game:     level 3, game mode 2, frame 1234, hero at 101.25 -7.50 33.00, updating moby class 340 "
-                    "uid 57 at 12.30 45.60 7.80 (0x00A1B200), camera at 95.50 -12.00 40.25\n")
-          != std::string::npos);
+    CHECK(
+        text.find(
+            "Game:     level 3, game mode 2, frame 1234, hero at 101.25 -7.50 33.00, updating moby "
+            "class 340 "
+            "uid 57 at 12.30 45.60 7.80 (0x00A1B200), camera at 95.50 -12.00 40.25\n"
+        )
+        != std::string::npos
+    );
     CHECK(text.find("Backtrace") != std::string::npos);
     const auto trail = text.find("Recent activity");
     const auto queued = text.find("us [main] test queued frame=1234");
     const auto started = text.find("us [render] test started frame=1234");
     const auto resumed = text.find("us [main] test resumed frame=1235");
+
     CHECK(trail != std::string::npos);
     CHECK(queued < started && started < resumed && resumed != std::string::npos);
     CHECK(text.find("us [main] test level load level=9") != std::string::npos);
@@ -189,22 +216,27 @@ void report_has_every_section(const fs::path& dir) {
     // Measure the two 64-entry trails separately from any Vulkan diagnostics.
     const auto tail = text.find("The log's last lines", trail);
     const auto vulkan = text.find("Vulkan diagnostics", trail);
+
     CHECK(tail != std::string::npos);
     CHECK(std::min(tail, vulkan) - trail < 16 * 1024);
 #if defined(_WIN32)
     CHECK(text.find("Symbols:  ") != std::string::npos);
+
     if (text.find("function and source-line lookup verified") != std::string::npos) {
         CHECK(text.find("log_test.cpp:") != std::string::npos);
     }
 #endif
     CHECK(text.find("[info] line 249") != std::string::npos);
     const auto level = log::level();
+
     log::set_level(log::Level::Info);
     const auto detail = std::string("test Vulkan failure ") + std::string(400, 'x') + " end";
+
     crash::note_vulkan(detail);
     const auto report = written_report("report_vulkan.txt");
     const auto diagnostics = report.find("Vulkan diagnostics");
     const auto recent = report.find("The log's last lines");
+
     CHECK(diagnostics != std::string::npos && diagnostics < report.find(detail));
     CHECK(report.find(detail) < recent);
     CHECK(report.find(detail, recent) == std::string::npos);
@@ -215,13 +247,19 @@ void report_has_every_section(const fs::path& dir) {
         m.oclass = 7;
         return true;
     });
-    CHECK(written_report("report_no_uid.txt").find("33.00, updating moby class 7 at 0.00 0.00 0.00 (0x00A1B300), camera")
-          != std::string::npos);
+    CHECK(
+        written_report("report_no_uid.txt")
+            .find("33.00, updating moby class 7 at 0.00 0.00 0.00 (0x00A1B300), camera")
+        != std::string::npos
+    );
     crash::set_moby_source([](crash::Moby&) { return false; });
     s.has_camera = false;
     crash::set_state(s);
-    CHECK(written_report("report_plain.txt").find("Game:     level 3, game mode 2, frame 1234, hero at 101.25 -7.50 33.00\n")
-          != std::string::npos);
+    CHECK(
+        written_report("report_plain.txt")
+            .find("Game:     level 3, game mode 2, frame 1234, hero at 101.25 -7.50 33.00\n")
+        != std::string::npos
+    );
     crash::set_moby_source(nullptr);
     CHECK(text.find("[info] line 49\n") == std::string::npos);  // 200 lines kept: 50..249
     CHECK(text.find("game     rac1-pal") != std::string::npos);
@@ -230,14 +268,20 @@ void report_has_every_section(const fs::path& dir) {
 
     // The real thing: a file in crashes/, once.
     const char* written = crash::report("a test", crash::Kind::Trap);
+
     CHECK(written != nullptr);
+
     if (written != nullptr) {
         CHECK(fs::path(written).parent_path() == dir / "crashes");
         CHECK(read(written).find("Kind:     game trap") != std::string::npos);
     }
+
     CHECK(crash::report("again", crash::Kind::Trap) == nullptr);
     log::set_file(nullptr);
-    CHECK(read(log::session_file(dir, "openrac-report", 0)).find("Crash report: ") != std::string::npos);
+    CHECK(
+        read(log::session_file(dir, "openrac-report", 0)).find("Crash report: ")
+        != std::string::npos
+    );
     CHECK(
         read(log::session_file(dir, "openrac-report", 0))
             .find("us [render] test started frame=1234")
@@ -247,18 +291,21 @@ void report_has_every_section(const fs::path& dir) {
 
 void capped_says_it_so_many_times() {
     log::Capped told(2);
+
     CHECK(told());
     CHECK(told());
     CHECK(!told());
     CHECK(!told());
     log::Capped never(0);
+
     CHECK(!never());
 }
 
 }  // namespace
 
 int main() {
-    const fs::path dir = fs::temp_directory_path() / ("openrac_log_test_" + std::to_string(std::rand()));
+    const fs::path dir =
+        fs::temp_directory_path() / ("openrac_log_test_" + std::to_string(std::rand()));
     fs::remove_all(dir);
     fs::create_directories(dir);
     ring_keeps_the_last_lines();
@@ -268,5 +315,6 @@ int main() {
     times_and_names();
     report_has_every_section(dir);
     fs::remove_all(dir);
+
     return test::result();
 }

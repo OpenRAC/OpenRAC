@@ -151,6 +151,7 @@ void read_report(Copy copy, gaddr pad, gaddr report, int bytes) {
 // A ready update samples once and passes each edit through mods, callback, decoder and motors.
 void test_ready_update_samples_and_modifies_once() {
     Context context;
+
     ready_pad(context);
     GREF(gaddr, kPads + kCallback) = kCallbackAddress;
     GREF(std::uint32_t, kPads + kCallbackArgument) = kCallbackArgumentValue;
@@ -178,6 +179,7 @@ void test_ready_update_samples_and_modifies_once() {
 // The connection/setup frame is quiet: no mod report, game callback, decoder or motor write.
 void test_connection_setup_does_not_consume_a_mod_report() {
     Context context;
+
     use(context);
     openrac_game_pad_report_hook = modify_report;
     func_003A2FC0();
@@ -200,6 +202,7 @@ void test_connection_setup_does_not_consume_a_mod_report() {
 // Disconnect uses the game's empty report and readiness flag, without invoking report mods.
 void test_disconnect_delivers_the_empty_report() {
     Context context;
+
     ready_pad(context);
     context.connected = false;
     GREF(gaddr, kPads + kCallback) = kCallbackAddress;
@@ -218,6 +221,7 @@ void test_disconnect_delivers_the_empty_report() {
 // A slot the port never opened does not poll platform input or consume mod state.
 void test_unopened_slot_never_polls() {
     Context context;
+
     use(context);
     openrac_game_pad_report_hook = modify_report;
     func_003A2FC0();
@@ -232,6 +236,7 @@ void test_unopened_slot_never_polls() {
 // A reconnect repeats the quiet setup frame before resuming one report per ready update.
 void test_reconnect_keeps_the_quiet_frame() {
     Context context;
+
     ready_pad(context);
     context.connected = false;
     func_003A3B40(kPads);
@@ -252,6 +257,7 @@ void test_reconnect_keeps_the_quiet_frame() {
 // Omitting report mods and the game callback does not omit or alter the game reader's input.
 void test_ready_without_hooks_keeps_the_reader() {
     Context context;
+
     ready_pad(context);
     openrac_game_pad_report_hook = nullptr;
     context.first_axis = 0x80;  // The platform mock supplies centered axes.
@@ -269,6 +275,7 @@ void test_ready_without_hooks_keeps_the_reader() {
 // The PAL frontbin and level startups retain their own decoders and clear operations.
 void test_program_copies_keep_their_readers() {
     Context context;
+
     use(context);
     openrac_game_pad_report_hook = modify_report;
     func_003A2BC0__frontbin();
@@ -295,6 +302,7 @@ void replace_overlay(Context& context) {
     // All NTSC SP records begin here, above the pad records and core pointers (disc record layout).
     constexpr gaddr kOverlayLow = 0x001D5680u;
     constexpr gaddr kPadEnd = kPads + 8 * kPadBytes;
+
     static_assert(kPadEnd <= kOverlayLow && kActive < kOverlayLow);
     const std::vector<std::uint8_t> saved(
         context.ram.begin() + kPads, context.ram.begin() + kPadEnd
@@ -303,6 +311,7 @@ void replace_overlay(Context& context) {
         GREF(gaddr, kActive), GREF(gaddr, kPortOne), GREF(gaddr, kPortOneToo)
     };
     const std::uint8_t not_ready = GREF(std::uint8_t, kNotReady);
+
     std::fill(
         context.ram.begin() + kOverlayLow, context.ram.end(), 0xA5
     );  // Synthetic program data.
@@ -315,6 +324,7 @@ void replace_overlay(Context& context) {
 // NTSC initializes once at the real boot entry, then uses new readers on retained core records.
 void test_ntsc_overlays_keep_boot_initialized_pads() {
     Context context;
+
     ready_pad(context);
     GREF(gaddr, kPads + kCallback) = kCallbackAddress;
     GREF(std::uint32_t, kPads + kCallbackArgument) = kCallbackArgumentValue;
@@ -337,10 +347,12 @@ void test_ntsc_overlays_keep_boot_initialized_pads() {
 // Existing shared callers keep one mod pipeline even for a disconnected neutral report.
 void test_shared_report_preserves_existing_mod_policy() {
     Context context;
+
     use(context);
     context.connected = false;
     openrac_game_pad_report_hook = modify_report;
     std::array<std::uint8_t, OPENRAC_PAD_REPORT> report{};
+
     CHECK(openrac_pad_report(0, report.data()) == 0);
     CHECK(context.polls == 1 && context.mods == 1 && context.after_mods == 1);
     CHECK(report[0] == 0xFF && report[1] == 0xFF);  // Active-low, no buttons pressed.
@@ -397,6 +409,7 @@ std::uint64_t openrac_guest_call_regs(
     // The game callback may edit a ready report before the decoder consumes it.
     if (ints[2] == kReadyBytes) {
         const gaddr report = static_cast<gaddr>(ints[1]);
+
         CHECK(GREF(std::uint8_t, report + 4) == kModAxis);
         GREF(std::uint8_t, report + 4) = kCallbackAxis;
     }
@@ -448,5 +461,6 @@ int main() {
     test_ntsc_overlays_keep_boot_initialized_pads();
 #endif
     test_shared_report_preserves_existing_mod_policy();
+
     return openrac::test::result();
 }

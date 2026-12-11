@@ -23,12 +23,14 @@ int at(const Mask& m, double x, double y) {
 
 void test_sizes() {
     const Mask mark = draw(120, false);
+
     CHECK(mark.height == 120);
     CHECK(mark.alpha.size() == static_cast<std::size_t>(mark.width) * mark.height);
     // The mark is a little wider than high (410 by 329 points).
     CHECK(mark.width > 140 && mark.width < 160);
     CHECK(mark.name_x == mark.width);
     const Mask full = draw(60, true);
+
     CHECK(full.height == 60);
     // The name makes the logo about three times as wide as the mark.
     CHECK(full.width > 3 * full.height && full.width < 4 * full.height);
@@ -38,6 +40,7 @@ void test_sizes() {
 
 void test_coverage() {
     const Mask mark = draw(200, false);
+
     // The margin is empty, the "O"'s ring is solid and its middle is a hole.
     CHECK(mark.alpha[0] == 0);
     CHECK(at(mark, 0.97, 0.62) == 255);

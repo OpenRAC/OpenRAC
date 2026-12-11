@@ -30,9 +30,11 @@ struct Read {
 Read read_lights(int packed) {
     const float lights = static_cast<float>(packed);
     const float code = lights < -0.5f ? -lights - 1.0f : 0.0f;
+
     const float material =
         std::floor(code / static_cast<float>(scene::kMobyMaterialLightsStep) + 0.001f);
     const float distance = code - static_cast<float>(scene::kMobyMaterialLightsStep) * material;
+
     return {static_cast<int>(material + 0.5f), static_cast<int>(distance + 0.5f)};
 }
 
@@ -76,6 +78,7 @@ int main() {
         // The distances 0 (none) to 255.
         for (int distance = 0; distance < kDistances; ++distance) {
             const Read r = read_lights(scene::pack_moby_lights(-1 - distance, material));
+
             CHECK(r.material == material && r.distance == distance);
         }
     }
@@ -88,5 +91,6 @@ int main() {
     // An instance carries none unless the frontend gives it one.
     CHECK(scene::Instance{}.mod_material == 0);
     CHECK(sizeof(scene::Instance{}.mod_material) >= 2);
+
     return test::result();
 }

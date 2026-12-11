@@ -27,6 +27,7 @@ void put(std::vector<std::uint8_t>& ram, std::uint32_t at, T value) {
 template <typename T>
 T get(const std::vector<std::uint8_t>& bytes, std::size_t at) {
     T value{};
+
     std::memcpy(&value, bytes.data() + at, sizeof value);
     return value;
 }
@@ -34,11 +35,14 @@ T get(const std::vector<std::uint8_t>& bytes, std::size_t at) {
 // The w the game gives a joint: the rest of the unit length in 1.15.
 int rest_of(int x, int y, int z) {
     float rest = 1.0f;
+
     // Less each square.
     for (int c : {x, y, z}) {
         const float f = static_cast<float>(c) / 32768.0f;
+
         rest -= f * f;
     }
+
     return std::min(static_cast<int>(std::sqrt(std::max(rest, 0.0f)) * 32768.0f), 0x7FFF);
 }
 
@@ -46,6 +50,7 @@ int rest_of(int x, int y, int z) {
 
 int main() {
     std::vector<std::uint8_t> ram(0x4000, 0);
+
     ram[kSequence + 0x10] = 1;  // one frame
     ram[kSequence + 0x13] = 0;  // packed, its table right after the frame words
     put<std::uint32_t>(ram, kSequence + 0x1C, 0x10000000u | kFrame);
@@ -54,10 +59,12 @@ int main() {
     // each joint's x, y, z with their modes in the low bits, the record counts and one record.
     put<std::uint32_t>(ram, kTable, 6u | (4u << 10) | (8u << 21));
     const std::int16_t base[6] = {0x1000, 0x0001, 0x0002, 0x0003, 0x0000, 0x0002};
+
     // Each value.
     for (std::uint32_t i = 0; i < 6; ++i) {
         put<std::int16_t>(ram, kTable + 4 + 2 * i, base[i]);
     }
+
     ram[kTable + 12 + 4] = 0;  // scale records
     ram[kTable + 12 + 5] = 1;  // translation records
     put<std::int16_t>(ram, kTable + 18, 100);
@@ -77,6 +84,7 @@ int main() {
     ram[kFrame + 4 + 12] = 0x12;
 
     const auto out = openrac::scene::sequence_frame(ram, kSequence, 0, 2);
+
     CHECK(out.size() == 0x30);
     // Its header, as a plain key's.
     CHECK(get<float>(out, 0) == 0.125f);
@@ -103,5 +111,6 @@ int main() {
     CHECK(get<std::int16_t>(out, 0x26) == 1);
     // Past its frames: none.
     CHECK(openrac::scene::sequence_frame(ram, kSequence, 1, 2).empty());
+
     return openrac::test::result();
 }

@@ -31,6 +31,7 @@ void put_bits(std::vector<std::uint8_t>& ram, std::uint32_t at, std::uint32_t bi
 // Ratchet standing at z 127.88 with his slab 0.12 above his position and 0.12 either side.
 std::vector<std::uint8_t> level3_hero() {
     std::vector<std::uint8_t> ram(0x3000);
+
     put(ram, kMoby + 0x00, 240.0f * 1024);  // bounding sphere, x1024
     put(ram, kMoby + 0x04, 190.0f * 1024);
     put(ram, kMoby + 0x08, 128.5f * 1024);
@@ -39,6 +40,7 @@ std::vector<std::uint8_t> level3_hero() {
     put(ram, kMoby + 0x14, 190.0f);
     put(ram, kMoby + 0x18, 127.88f);
     const std::uint16_t mode = 0x4416;
+
     std::memcpy(ram.data() + kMoby + 0x34, &mode, 2);
     ram[kMoby + 0x6f] = 64;  // fade distance, units
     put(ram, kMoby + 0x70, 0.12f);
@@ -49,12 +51,14 @@ std::vector<std::uint8_t> level3_hero() {
     put_bits(ram, kDirections + 0x10, 0xbecca905u);
     put_bits(ram, kDirections + 0x14, 0x3ecca901u);
     put_bits(ram, kDirections + 0x18, 0xbf532bb6u);
+
     return ram;
 }
 
 // A camera at the origin looking down -z: identity.
 renderer::Mat4 view_at(float depth) {
     renderer::Mat4 view{};
+
     view[0] = view[5] = view[10] = view[15] = 1;
     view[14] = -depth;
     return view;
@@ -64,6 +68,7 @@ void test_retail_slab() {
     auto ram = level3_hero();
     const auto view = view_at(0);
     const auto s = scene::moby_shadow_state_on_axis(ram, kMoby, kDirections, view);
+
     CHECK(s.enabled);
     CHECK(s.direction_index == 1);
     CHECK(std::fabs(s.heights[0] - 127.88f) < 1e-3f);
@@ -76,6 +81,7 @@ void test_retail_slab() {
 // The fade: (byte +0x6F * 1024 - view depth * 1024) / 2, at most 0x1000.
 void test_fade() {
     auto ram = level3_hero();
+
     // The cast centre lies on z 128.0; a camera on +z looking down sees it 128 - depth away.
     CHECK(
         scene::moby_shadow_state_on_axis(ram, kMoby, kDirections, view_at(128.0f + 10)).scale == 1
@@ -89,8 +95,10 @@ void test_fade() {
 // A negative slot casts along the up axis reversed; no slab or no 0x400 casts nothing.
 void test_gates() {
     auto ram = level3_hero();
+
     ram[kMoby + 0xbd] = 0xff;
     const auto down = scene::moby_shadow_state_on_axis(ram, kMoby, kDirections, view_at(0));
+
     CHECK(down.enabled);
     CHECK(std::fabs(down.extrusion[2] + 1000.0f) < 1e-3f);
     ram = level3_hero();

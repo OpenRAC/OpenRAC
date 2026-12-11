@@ -23,6 +23,7 @@ using namespace openrac;
 std::string base64(const std::vector<unsigned char>& bytes) {
     static const char* table = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     std::string out;
+
     for (std::size_t i = 0; i < bytes.size(); i += 3) {
         const unsigned v = (bytes[i] << 16) | ((i + 1 < bytes.size() ? bytes[i + 1] : 0) << 8)
                            | (i + 2 < bytes.size() ? bytes[i + 2] : 0);
@@ -31,12 +32,14 @@ std::string base64(const std::vector<unsigned char>& bytes) {
         out += i + 1 < bytes.size() ? table[(v >> 6) & 63] : '=';
         out += i + 2 < bytes.size() ? table[v & 63] : '=';
     }
+
     return out;
 }
 
 void put(std::vector<unsigned char>& bytes, std::initializer_list<float> values) {
     for (float v : values) {
         unsigned char b[4];
+
         std::memcpy(b, &v, 4);
         bytes.insert(bytes.end(), b, b + 4);
     }
@@ -44,10 +47,12 @@ void put(std::vector<unsigned char>& bytes, std::initializer_list<float> values)
 
 std::filesystem::path write_gltf(bool broken = false) {
     std::vector<unsigned char> buffer;
+
     put(buffer, {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1});   // root: no bind offset
     put(buffer, {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, -1, 1});  // child, bound one up
     put(buffer, {0.0f, 1.0f});                                       // times
     const float h = std::sqrt(0.5f);
+
     put(buffer, {0, 0, 0, 1, 0, 0, h, h});     // none, a quarter about z
     put(buffer, {0, 0, 0, 1, 0, 0, 0, 1, 0});  // a triangle
     const std::string json = R"({
@@ -78,6 +83,7 @@ std::filesystem::path write_gltf(bool broken = false) {
     const auto path = std::filesystem::temp_directory_path()
                       / (broken ? "openrac_prop_rig_broken.gltf" : "openrac_prop_rig_test.gltf");
     std::ofstream(path) << json;
+
     return path;
 }
 
@@ -91,15 +97,19 @@ bool near(const renderer::Vec3& a, const renderer::Vec3& b) {
 int main() {
     std::string error;
     const auto rig = scene::load_prop_rig(write_gltf(), error);
+
     CHECK(rig.has_value());
+
     if (!rig) {
         std::fprintf(stderr, "%s\n", error.c_str());
         return openrac::test::result();
     }
+
     CHECK(rig->palette_size == 2 && rig->animations.size() == 1);
     CHECK(rig->animations[0].name == "turn" && rig->animations[0].duration == 1.0f);
     // A point on the tip, bound one up: turned with it about the tip's joint.
     const renderer::Vec3 point{1.0f, 0.0f, 1.0f};
+
     auto at = [&](float seconds, bool loop) {
         const auto palette = scene::prop_rig_palette(*rig, 0, seconds, loop);
         return palette.size() == 2 ? renderer::transform_point(palette[1], point)
@@ -109,15 +119,19 @@ int main() {
     CHECK(near(at(1.0f, false), {0.0f, 1.0f, 1.0f}));
     CHECK(near(at(5.0f, false), {0.0f, 1.0f, 1.0f}));  // held at its end
     const float h = std::sqrt(0.5f);
+
     CHECK(near(at(2.5f, true), {h, h, 1.0f}));  // looped: half way
     // The root does not move; an animation the rig has not: nothing.
     const auto palette = scene::prop_rig_palette(*rig, 0, 0.5f, false);
+
     CHECK(palette.size() == 2 && near(renderer::transform_point(palette[0], point), point));
     CHECK(scene::prop_rig_palette(*rig, 1, 0.0f, false).empty());
     // An accessor longer than its buffer: no rig, nothing read past it.
     std::string broken_error;
+
     CHECK(
         !scene::load_prop_rig(write_gltf(true), broken_error).has_value() && !broken_error.empty()
     );
+
     return openrac::test::result();
 }

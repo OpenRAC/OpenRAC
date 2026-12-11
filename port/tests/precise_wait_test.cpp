@@ -34,24 +34,32 @@ double seconds(Clock::duration d) {
 
 void test_margin() {
     Margin m;
+
     CHECK(m.seconds() == Margin::kStart);
+
     // A timer that is always on time: the smallest margin.
     for (int i = 0; i < 100; ++i) {
         m.woke(0.0);
     }
+
     CHECK(m.seconds() == Margin::kMin);
+
     // A steady 300 us late: the margin settles on it (its spread dies away).
     for (int i = 0; i < 200; ++i) {
         m.woke(0.0003);
     }
+
     CHECK(m.seconds() > 0.00029 && m.seconds() < 0.00035);
+
     // A timer with a whole Windows tick of lateness: the spin is held to its most.
     for (int i = 0; i < 100; ++i) {
         m.woke(0.0156);
     }
+
     CHECK(m.seconds() == Margin::kMax);
     // An early wake counts as on time.
     Margin early;
+
     early.woke(-0.001);
     CHECK(early.seconds() == Margin::kMin);
 }
@@ -80,6 +88,7 @@ struct Simulated {
                 ++relaxes;
             }
         );
+
         return seconds(t - deadline);
     }
 };
@@ -92,6 +101,7 @@ void test_hybrid_wait() {
         CHECK(sim.wait(sim.t - microseconds(5), m) == seconds(microseconds(5)));
         CHECK(sim.relaxes == 0);
     }
+
     // Linux-like (up to 100 us late) and Windows-like timers (up to 1 ms late): once the margin is
     // learned, nearly every wait ends within one spin step of its deadline, the rest a fraction of
     // the timer's lateness after it, and none before it.
@@ -100,13 +110,17 @@ void test_hybrid_wait() {
         Margin m;
         std::vector<double> lates;
         bool early = false;
+
         for (int i = 0; i < 1000; ++i) {
             const double late = sim.wait(sim.t + span(0.004), m);
+
             early = early || late < 0.0;
+
             if (i >= 50) {
                 lates.push_back(late);
             }
         }
+
         std::sort(lates.begin(), lates.end());
         CHECK(!early);
         CHECK(lates[lates.size() * 99 / 100] <= seconds(sim.step));
@@ -114,13 +128,16 @@ void test_hybrid_wait() {
         // The spin stays short: the margin covers the timer's lateness, not much more.
         CHECK(m.seconds() <= late_most * 2.0 + Margin::kMin);
     }
+
     // A timer later than the most the margin spins: the wait is late, but by no more than the
     // timer's lateness beyond that.
     {
         Simulated sim(0.010);
         Margin m;
+
         for (int i = 0; i < 200; ++i) {
             const double late = sim.wait(sim.t + span(0.020), m);
+
             CHECK(late >= 0.0 && late <= 0.010 - Margin::kMax + seconds(sim.step) + 1e-9);
         }
     }
@@ -130,18 +147,24 @@ void test_hybrid_wait() {
 template <class Wait>
 void measure(const char* name, Wait wait, int count, bool& early) {
     std::vector<double> lates;
+
     for (int i = 0; i < count; ++i) {
         const auto deadline = Clock::now() + microseconds(2000);
+
         wait(deadline);
         const double late = seconds(Clock::now() - deadline) * 1e6;
+
         early = early || late < 0.0;
         lates.push_back(late);
     }
+
     std::sort(lates.begin(), lates.end());
     double mean = 0.0;
+
     for (const double l : lates) {
         mean += l / static_cast<double>(lates.size());
     }
+
     std::printf(
         "%-28s late by: mean %7.1f us, p99 %7.1f us, most %7.1f us\n",
         name,
@@ -154,6 +177,7 @@ void measure(const char* name, Wait wait, int count, bool& early) {
 void test_real_wait() {
     bool early = false;
     bool std_early = false;
+
     measure(
         "std::this_thread::sleep_until",
         [](Clock::time_point d) { std::this_thread::sleep_until(d); },

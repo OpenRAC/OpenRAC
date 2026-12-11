@@ -93,16 +93,19 @@ void prepare(int level, gaddr entry) {
     GREF(gaddr, kBufferWord) = kBuffer;
     GREF(std::uint32_t, kBuffer) = kRecord - kBuffer;
     const std::array<std::uint32_t, 5> record{kDestination, sizeof(kValue), 1, entry, kValue};
+
     std::memcpy(G(kRecord), record.data(), sizeof(record));
 }
 
 // A returned frontbin record selects its own table, including NTSC's distinct program entry.
 void test_frontbin_return_selects_frontbin() {
     Context context;
+
     use(context);
     prepare(-1, kFrontbinEntry);
     GREF(std::uint32_t, kPadState) = 99;  // Synthetic ready pad in retained core memory.
     const std::uint32_t before = rac3_program_loads();
+
     CHECK(func_0013AFF8() == kFrontbinEntry);
     CHECK(openrac_game_loaded_overlay() == kFrontbin);
     CHECK(context.before_overlay == OPENRAC_OVERLAY_EXE);
@@ -121,6 +124,7 @@ void test_frontbin_return_selects_frontbin() {
 // The real boot front-end function remains executable-owned, not NTSC frontbin's identity.
 void test_boot_frontend_identity_stays_separate() {
     Context context;
+
     use(context);
     CHECK(openrac_game_loaded_overlay() == OPENRAC_OVERLAY_EXE && context.order.empty());
 
@@ -138,10 +142,12 @@ void test_boot_frontend_identity_stays_separate() {
 // Captures the pre-load level and its bytes before the simulated loader changes the source.
 void test_level_capture_precedes_load_and_uses_caller_state() {
     Context context;
+
     use(context);
     prepare(1, kLevelEntry);
     context.change_level = true;
     const std::uint32_t before = rac3_program_loads();
+
     CHECK(func_0013AFF8() == kLevelEntry);
     CHECK(context.order == "rgkl");
     CHECK(context.kept == 1 && context.kept_level == 1 && context.kept_value == kValue);
@@ -156,6 +162,7 @@ void test_level_capture_precedes_load_and_uses_caller_state() {
 // Returning from a level changes table only after copying, without reconfiguring SP relocation.
 void test_level_to_frontbin_keeps_handoff_order() {
     Context context;
+
     use(context);
     prepare(1, kLevelEntry);
     CHECK(func_0013AFF8() == kLevelEntry);
@@ -170,6 +177,7 @@ void test_level_to_frontbin_keeps_handoff_order() {
 // Executable switches may forget cached programs/ranges before explicitly selecting the new table.
 void test_forget_and_explicit_overlay_selection_are_independent() {
     Context context;
+
     use(context);
     prepare(1, kLevelEntry);
     CHECK(func_0013AFF8() == kLevelEntry);
@@ -194,11 +202,13 @@ void test_forget_and_explicit_overlay_selection_are_independent() {
 // An executable's explicit range remains installed until its owner forgets that program context.
 void test_explicit_range_is_kept_until_forget() {
     Context context;
+
     use(context);
     // Synthetic alternate-executable values exercise the same boundary MP uses, not MP game data.
     constexpr gaddr kOtherGp = 0x00200000u;
     constexpr gaddr kOtherLow = 0x00400000u;
     constexpr gaddr kOtherHigh = 0x00600000u;
+
     rac3_program_set_overlay(39);
     rac3_program_set_range(kOtherGp, kOtherLow, kOtherHigh);
     rac3_program_set_range(kGp, kProgramLow, kProgramHigh);
@@ -214,6 +224,7 @@ void test_explicit_range_is_kept_until_forget() {
 // The entry correction does not change the existing fallback for unsupported negative-level input.
 void test_unknown_entry_keeps_existing_fallback() {
     Context context;
+
     use(context);
     prepare(-1, kUnsupportedEntry);
     CHECK(func_0013AFF8() == kUnsupportedEntry);
@@ -232,6 +243,7 @@ gaddr func_0013AFF8__game(void) {
     g_context->order += 'l';
     g_context->before_overlay = openrac_game_loaded_overlay();
     const gaddr entry = GREF(gaddr, kRecord + 12u);  // Entry tag in the synthetic record contract.
+
     GREF(std::uint32_t, kDestination) = GREF(std::uint32_t, kPayload);
     GREF(std::uint32_t, kPayload) = 0;
 
@@ -287,5 +299,6 @@ int main() {
     test_forget_and_explicit_overlay_selection_are_independent();
     test_explicit_range_is_kept_until_forget();
     test_unknown_entry_keeps_existing_fallback();
+
     return openrac::test::result();
 }

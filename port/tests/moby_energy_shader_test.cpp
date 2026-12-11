@@ -168,6 +168,7 @@ public:
         test::graph_draw(glDrawArrays, GL_TRIANGLES, 0, 3);
         const auto out = m_frame.read_rgba();
         const std::size_t at = (std::size_t{kSize / 2} * kSize + kSize / 2) * 4;
+
         return {out[at] / 255.0f, out[at + 1] / 255.0f, out[at + 2] / 255.0f};
     }
 
@@ -185,6 +186,7 @@ private:
 bool gold(const Colour& c) {
     const float t = kGrey / 255.0f;
     const float step = 1.5f / 255.0f;
+
     return std::fabs(c.r - t * kGold[0]) <= step && std::fabs(c.g - t * kGold[1]) <= step
            && std::fabs(c.b - t * kGold[2]) <= step;
 }
@@ -229,6 +231,7 @@ int main() {
     const Colour glow = fixture.draw(kMaterialNone, 1);
     const Colour charged = fixture.draw(kMaterialEnergy, 0, energy_tint(emerald));
     const Colour charged_glow = fixture.draw(kMaterialEnergy, 1, energy_tint(emerald));
+
     print("gold", surface);
     print("gold glow", glow);
     print("energy", charged);
@@ -252,6 +255,7 @@ int main() {
     const std::array<float, 3> azure = {64.0f / 255.0f, 160.0f / 255.0f, 1.0f};
     const Colour painted = fixture.draw(kMaterialPaint, 0, azure);
     const Colour painted_glow = fixture.draw(kMaterialPaint, 1, emerald);
+
     print("paint", painted);
     print("paint glow", painted_glow);
     CHECK(painted.g / std::max(painted.r, 1e-3f) > surface.g / std::max(surface.r, 1e-3f));
@@ -264,6 +268,7 @@ int main() {
     const std::array<float, 3> body = {224.0f / 255.0f, 64.0f / 255.0f, 192.0f / 255.0f};
     const int plain = scene::paint_material(8);
     const int accent = scene::paint_material(8, true, 0x40F0FF);
+
     CHECK(accent > plain && accent < 8224);
     const Colour grey_plain = fixture.draw(plain, 0, body, kTexelGrey);
     const Colour red_plain = fixture.draw(plain, 0, body, kTexelRed);
@@ -275,6 +280,7 @@ int main() {
     const Colour black_accent = fixture.draw(accent, 0, body, kTexelBlack);
     const Colour accent_glow = fixture.draw(accent, 1, body, kTexelGrey);
     const Colour plain_glow = fixture.draw(plain, 1, body, kTexelGrey);
+
     print("body grey", grey_accent);
     print("accent red", red_accent);
     print("accent dark red", dark_accent);
@@ -310,5 +316,6 @@ int main() {
     // A glow packet is the body's colour as ever.
     CHECK(std::fabs(accent_glow.r - plain_glow.r) < 1.5f / 255.0f);
     CHECK(std::fabs(accent_glow.b - plain_glow.b) < 1.5f / 255.0f);
+
     return test::result();
 }

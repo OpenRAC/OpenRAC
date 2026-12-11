@@ -79,6 +79,7 @@ void check_rect(const openrac::renderer::FrameCommand& command, const float (&ex
 // Preserves all byte-valued colour/alpha limits without clamping game full alpha to a byte maximum.
 void test_colour_limits() {
     std::uint32_t rgba = 0;
+
     CHECK(rac1_cover_colour(0, 0, 0, 0, &rgba) && rgba == 0);
     // Alpha 128 means full; 255 remains a distinct over-full game value.
     CHECK(rac1_cover_colour(255, 128, 1, 128, &rgba) && rgba == 0x800180FFu);
@@ -86,6 +87,7 @@ void test_colour_limits() {
 
     // Out-of-byte inputs require the retail path, rather than a new clamp or field-spill policy.
     constexpr std::uint32_t kUnchanged = 0x12345678;
+
     rgba = kUnchanged;
     CHECK(!rac1_cover_colour(-1, 0, 0, 0, &rgba));
     CHECK(!rac1_cover_colour(0, 256, 0, 0, &rgba));
@@ -99,17 +101,20 @@ void test_colour_limits() {
 void test_whole_target_and_picture_scope() {
     Capture capture;
     rac1_cover_view view = screen();
+
     CHECK(rac1_cover_fill(&view, nullptr, 0, OPENRAC_BLEND_MIX));
     view.whole_target = 0;
     CHECK(rac1_cover_fill(&view, nullptr, UINT32_MAX, OPENRAC_BLEND_OPAQUE));
     CHECK(capture.commands().size() == 2);
     const auto& whole = capture.commands().at(0);
     const auto& picture = capture.commands().at(1);
+
     CHECK(whole.whole && whole.wide && whole.rgba == 0);
     CHECK(whole.blend == openrac::renderer::BlendMode::Mix);
     CHECK(!picture.wide && picture.rgba == UINT32_MAX);
     CHECK(picture.blend == openrac::renderer::BlendMode::Opaque);
     const float expected[]{0, 0, static_cast<float>(kWidth), static_cast<float>(kHeight)};
+
     check_rect(picture, expected);
     CHECK(whole.anchor == kCursor && picture.anchor == kCursor);
 }
@@ -122,8 +127,10 @@ void test_mix_alpha_limits() {
     // Game alpha is stored unchanged: 0 transparent, 128 full, 255 above full.
     for (const std::uint32_t alpha : {0u, 128u, 255u}) {
         const std::uint32_t rgba = alpha << 24;
+
         CHECK(rac1_cover_fill(&view, nullptr, rgba, OPENRAC_BLEND_MIX));
         const auto& command = capture.commands().back();
+
         CHECK(command.rgba == rgba);
         CHECK(command.blend == openrac::renderer::BlendMode::Mix);
         CHECK(command.whole && command.wide);
@@ -137,11 +144,13 @@ void test_clipped_fill() {
     // The native clip removes all four requested edges, including its negative screen coordinates.
     const int clip[]{10, 20, 70, 90};
     const int rectangle[]{-20, -4, 80, 100};
+
     view.clip = clip;
     CHECK(rac1_cover_fill(&view, rectangle, 0x7F302010, OPENRAC_BLEND_MIX));
     CHECK(capture.commands().size() == 1);
     const auto& command = capture.commands().at(0);
     const float expected[]{10, 20, 70, 90};
+
     check_rect(command, expected);
     CHECK(command.wide);
     CHECK(command.rgba == 0x7F302010);
@@ -155,6 +164,7 @@ void test_empty_fill() {
     const int outside[]{kWidth, 0, kWidth + 1, kHeight};
     const int zero_width[]{1, 0, 1, kHeight};
     const int inverted[]{10, 20, 5, 15};
+
     CHECK(rac1_cover_fill(&view, outside, UINT32_MAX, OPENRAC_BLEND_OPAQUE));
     CHECK(rac1_cover_fill(&view, zero_width, UINT32_MAX, OPENRAC_BLEND_OPAQUE));
     CHECK(rac1_cover_fill(&view, inverted, UINT32_MAX, OPENRAC_BLEND_OPAQUE));
@@ -169,12 +179,14 @@ void test_letterbox_rectangles() {
     const rac1_cover_view view = screen();
     // The retail PAL bar stops at 24 pixels; 0 is retracted.
     constexpr int kBarHeight = 24;
+
     CHECK(rac1_cover_letterbox(&view, 0));
     CHECK(capture.commands().empty());
     CHECK(rac1_cover_letterbox(&view, kBarHeight));
     CHECK(capture.commands().size() == 2);
     const float top[]{0, 0, kWidth, kBarHeight};
     const float bottom[]{0, kHeight - kBarHeight, kWidth, kHeight};
+
     check_rect(capture.commands().at(0), top);
     check_rect(capture.commands().at(1), bottom);
 
@@ -190,13 +202,16 @@ void test_letterbox_rectangles() {
 void test_letterbox_video_height_and_clip() {
     Capture capture;
     rac1_cover_view view = screen();
+
     // PAL 60 Hz uses 416 game lines; a clip keeps only the lower half of the top bar.
     view.height = 416;
     const int clip[]{0, 12, kWidth, 24};
+
     view.clip = clip;
     CHECK(rac1_cover_letterbox(&view, 24));
     CHECK(capture.commands().size() == 1);
     const float expected[]{0, 12.0f * kHeight / 416.0f, kWidth, 24.0f * kHeight / 416.0f};
+
     check_rect(capture.commands().at(0), expected);
 }
 
@@ -204,14 +219,17 @@ void test_letterbox_video_height_and_clip() {
 void test_depth_only_clear_and_order() {
     Capture capture;
     rac1_cover_view view = screen();
+
     CHECK(rac1_cover_fill(&view, nullptr, UINT32_MAX, OPENRAC_BLEND_MIX));
     openrac::renderer::FrameCommand world;
+
     world.op = openrac::renderer::FrameOp::World;
     capture.recorder.push(world);
     // Invented later cursor: the clear is after the world, not attached to its earlier fill.
     view.anchor += 16;
     CHECK(rac1_cover_clear_depth(&view));
     const auto& command = capture.commands().at(2);
+
     CHECK(command.op == openrac::renderer::FrameOp::Clear);
     CHECK(command.clear == OPENRAC_CLEAR_DEPTH);
     CHECK((command.clear & OPENRAC_CLEAR_COLOUR) == 0);
@@ -219,6 +237,7 @@ void test_depth_only_clear_and_order() {
     CHECK(command.anchor == view.anchor);
     const std::uint32_t tags[]{kCursor, view.anchor};
     const std::vector<std::size_t> expected{0, 0, 1};
+
     CHECK(openrac::renderer::place_commands(capture.recorder.open(), tags) == expected);
 }
 
@@ -227,12 +246,14 @@ void test_depth_clear_scope_fallback() {
     Capture capture;
     rac1_cover_view view = screen();
     const int partial[]{1, 0, kWidth, kHeight};
+
     view.clip = partial;
     CHECK(!rac1_cover_clear_depth(&view));
     view.clip = nullptr;
     view.whole_target = 0;
     CHECK(!rac1_cover_clear_depth(&view));
     const int empty[]{0, 0, 0, kHeight};
+
     view.clip = empty;
     CHECK(rac1_cover_clear_depth(&view));
     CHECK(capture.commands().empty());
@@ -245,12 +266,14 @@ void test_letterbox_depth() {
     constexpr int kBarHeight = 24;
     Capture capture;
     const rac1_cover_view view = screen();
+
     CHECK(
         rac1_cover_letterbox_depth(&view, kBarHeight, kBarDepth, kDepthBits, OPENRAC_DEPTH_GEQUAL)
     );
     CHECK(capture.commands().size() == 2);
     const float top[]{0, 0, kWidth, kBarHeight};
     const float bottom[]{0, kHeight - kBarHeight, kWidth, kHeight};
+
     check_rect(capture.commands().at(0), top);
     check_rect(capture.commands().at(1), bottom);
 
@@ -281,6 +304,7 @@ void test_letterbox_depth() {
 void test_invalid_inputs_fall_back() {
     Capture capture;
     rac1_cover_view view = screen();
+
     CHECK(!rac1_cover_fill(nullptr, nullptr, 0, OPENRAC_BLEND_MIX));
     CHECK(!rac1_cover_fill(&view, nullptr, 0, OPENRAC_BLEND_ADD));
     CHECK(!rac1_cover_letterbox(&view, -1));
@@ -309,6 +333,7 @@ void openrac_frame_anchor(gaddr cursor) {
 // Captures the Fill contract's values without a graphics device or game memory.
 void openrac_frame_fill(const float* rect, std::uint32_t rgba, int blend) {
     openrac::renderer::FrameCommand command;
+
     command.op = openrac::renderer::FrameOp::Fill;
     command.whole = rect == nullptr;
 
@@ -340,6 +365,7 @@ int openrac_frame_fill_depth(
     CHECK(depth_test == OPENRAC_DEPTH_GEQUAL);
     const auto mode = static_cast<openrac::renderer::BlendMode>(blend & UINT8_MAX);
     const bool wide = rect == nullptr || (blend & OPENRAC_PICTURE_WHOLE) != 0;
+
     const auto command = openrac::renderer::depth_fill_command(
         rect,
         rgba,
@@ -358,12 +384,14 @@ int openrac_frame_fill_depth(
     }
 
     g_recorder->push(*command);
+
     return 1;
 }
 
 // Captures the clear mask so tests can reject accidental colour/alpha clearing.
 void openrac_frame_clear(std::uint32_t rgba, int what) {
     openrac::renderer::FrameCommand command;
+
     command.op = openrac::renderer::FrameOp::Clear;
     command.rgba = rgba;
     command.clear = static_cast<std::uint8_t>(what);
@@ -386,5 +414,6 @@ int main() {
     test_depth_clear_scope_fallback();
     test_invalid_inputs_fall_back();
     test_letterbox_depth();
+
     return openrac::test::result();
 }

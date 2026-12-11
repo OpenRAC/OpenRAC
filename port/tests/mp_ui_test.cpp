@@ -88,11 +88,13 @@ openrac_mp_ui_skin skin_of(Record& record) {
 // Returns a context with the description above and the game list open over the game's screen.
 openrac_mp_ui* open_list() {
     openrac_mp_ui* ui = openrac_mp_ui_create();
+
     CHECK(openrac_mp_ui_describe(ui, DESCRIPTION, std::string(DESCRIPTION).size()) == 1);
     CHECK(
         openrac_mp_ui_open(ui, "game_list", 0.0f, 0.0f, 400.0f, 300.0f, OPENRAC_MP_UI_OVERLAY) == 1
     );
     openrac_mp_ui_set_modal_area(ui, 50.0f, 50.0f, 300.0f, 200.0f);
+
     return ui;
 }
 
@@ -102,6 +104,7 @@ void test_open_shows_a_modal_screen_until_back() {
     const openrac_mp_ui_skin skin = skin_of(record);
     openrac_mp_ui* ui = open_list();
     openrac_mp_ui_outcome out;
+
     openrac_mp_ui_event(ui, &skin, OPENRAC_MP_UI_CROSS, &out);
     CHECK(out.consumed == 1 && out.action == OPENRAC_MP_UI_ACTION_NONE);
     CHECK(openrac_mp_ui_modal(ui) == 1);
@@ -119,12 +122,14 @@ void test_a_notice_is_a_modal_layer() {
     Record record;
     const openrac_mp_ui_skin skin = skin_of(record);
     openrac_mp_ui* ui = open_list();
+
     openrac_mp_ui_notice(ui, "Vote counted");
     openrac_mp_ui_draw(ui, &skin);
     CHECK(record.layers.size() == 2 && record.layers[0] == 0 && record.layers[1] == 1);
     CHECK(record.panels == 1);
     CHECK(!record.texts.empty() && record.texts.back() == "\x10 OK");
     openrac_mp_ui_outcome out;
+
     openrac_mp_ui_event(ui, &skin, OPENRAC_MP_UI_CROSS, &out);
     CHECK(openrac_mp_ui_modal(ui) == 0);
     openrac_mp_ui_destroy(ui);
@@ -134,6 +139,7 @@ void test_a_notice_is_a_modal_layer() {
 void test_a_refused_description_keeps_the_last() {
     openrac_mp_ui* ui = open_list();
     const std::string bad = R"({"schema": 1, "screens": [{"id": "x", "onload": 1}]})";
+
     CHECK(openrac_mp_ui_describe(ui, bad.c_str(), bad.size()) == 0);
     CHECK(openrac_mp_ui_open(ui, "rules", 0.0f, 0.0f, 10.0f, 10.0f, OPENRAC_MP_UI_MODAL) == 1);
     openrac_mp_ui_destroy(ui);

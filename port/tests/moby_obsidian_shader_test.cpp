@@ -108,6 +108,7 @@ public:
         m_source =
             m_pool.add(std::move(image), renderer::AlphaScale::Full, "coin grey", false, true);
         m_texture = m_pool.gl_texture(m_source);
+
         return m_frame.create(kSize, kSize, m_error);
     }
 
@@ -135,6 +136,7 @@ public:
         test::graph_draw(glDrawArrays, GL_TRIANGLES, 0, 3);
         const auto out = m_frame.read_rgba();
         const std::size_t at = (std::size_t{kSize / 2} * kSize + kSize / 2) * 4;
+
         return {out[at] / 255.0f, out[at + 1] / 255.0f, out[at + 2] / 255.0f};
     }
 
@@ -151,6 +153,7 @@ private:
 bool gold(const Colour& c) {
     const float t = kGrey / 255.0f;
     const float step = 1.5f / 255.0f;
+
     return std::fabs(c.r - t * kGold[0]) <= step && std::fabs(c.g - t * kGold[1]) <= step
            && std::fabs(c.b - t * kGold[2]) <= step;
 }
@@ -195,6 +198,7 @@ int main() {
     const Colour obsidian_glow = fixture.draw(kMaterialObsidian, 1);
     const Colour ember_surface = fixture.draw(kMaterialObsidian, 0, ember);
     const Colour ember_glow = fixture.draw(kMaterialObsidian, 1, ember);
+
     print("gold", surface);
     print("obsidian", obsidian);
     print("gold glow", glow);
@@ -217,5 +221,6 @@ int main() {
     CHECK(red(ember_glow));
     CHECK(ember_surface.r > ember_surface.b);
     CHECK(std::fabs(ember_surface.luminance() - obsidian.luminance()) <= 0.05f);
+
     return test::result();
 }

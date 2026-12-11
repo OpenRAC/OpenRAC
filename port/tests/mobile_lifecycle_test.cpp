@@ -22,12 +22,14 @@ int main() {
     CHECK(SDL_Init(SDL_INIT_EVENTS));
     openrac::platform::set_background_handler(drain);
     SDL_Event event{};
+
     event.type = SDL_EVENT_WILL_ENTER_BACKGROUND;
     CHECK(SDL_PushEvent(&event));
     CHECK(drains == 1);  // UIKit's notification must not return before the GPU is drained.
     CHECK(SDL_PushEvent(&event));
     CHECK(drains == 1);  // Duplicate app/scene notifications must not submit more GPU work.
     std::atomic_bool resumed = false;
+
     std::thread foreground([&] {
         std::this_thread::sleep_for(std::chrono::milliseconds(40));
         SDL_Event active{};
@@ -59,5 +61,6 @@ int main() {
     CHECK(drains == 2);
     openrac::platform::poll_event(event);
     SDL_Quit();
+
     return openrac::test::result();
 }

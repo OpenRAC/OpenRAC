@@ -53,14 +53,18 @@ std::vector<std::uint8_t> fresh_draw(
     renderer::FrameBuffer frame;
     renderer::Shader shader;
     std::string error;
+
     CHECK(frame.create(16, 12, error));
     std::string source(kFragment);
+
     if (different_source) {
         source.replace(source.find("tint.rgb"), 8, "(tint.rgb * 0.5)");
     }
+
     if (own_stripes) {
         source.replace(source.find("5.0"), 3, "7.0");
     }
+
     CHECK(shader.build("retained program regression", kVertex, source, error));
     gl::glBindFramebuffer(gl::GL_FRAMEBUFFER, frame.id());
     gl::glViewport(0, 0, 16, 12);
@@ -69,17 +73,22 @@ std::vector<std::uint8_t> fresh_draw(
     gl::glDisable(gl::GL_BLEND);
     gl::glDisable(gl::GL_SCISSOR_TEST);
     shader.use();
+
     if (set_tint) {
         gl::glUniform4f(shader.uniform("tint"), .1f, .2f, .3f, 1);
     }
+
     gl::GLuint vao = 0;
+
     gl::glGenVertexArrays(1, &vao);
     gl::glBindVertexArray(vao);
     openrac::test::graph_draw(gl::glDrawArrays, gl::GL_TRIANGLES, 0, 3);
     const auto pixels = frame.read_rgba();
+
     gl::glDeleteVertexArrays(1, &vao);
     shader.release();
     frame.release();
+
     return pixels;
 }
 
@@ -89,27 +98,33 @@ void test_fresh_uniforms_and_pipeline_reuse() {
     const auto tinted = fresh_draw(true);
     const auto zero = fresh_draw(false);
     const auto changed = fresh_draw(true, true);
+
     CHECK(changed != tinted);
     CHECK(tinted != zero);
     vk::test_reuse_programs(true);
     CHECK(fresh_draw(true) == tinted);
     vk::test_reuse_programs(true, false);
     const auto oracle = vk::submission_counters();
+
     CHECK(fresh_draw(true) == tinted);
     CHECK(vk::submission_counters().test_program_reuses == oracle.test_program_reuses);
     CHECK(vk::submission_counters().pipeline_creation_calls > oracle.pipeline_creation_calls);
     vk::test_reuse_programs(true);
     const auto before = vk::submission_counters();
+
     CHECK(fresh_draw(false) == zero);
     const auto after = vk::submission_counters();
+
     CHECK(after.test_program_reuses == before.test_program_reuses + 1);
     CHECK(after.pipeline_creation_calls == before.pipeline_creation_calls);
     const auto other = vk::submission_counters();
+
     CHECK(fresh_draw(true, true) == changed);
     CHECK(vk::submission_counters().test_program_reuses == other.test_program_reuses);
     CHECK(vk::submission_counters().pipeline_creation_calls > other.pipeline_creation_calls);
     vk::test_reuse_programs(false);
     const auto cold = vk::submission_counters();
+
     CHECK(fresh_draw(false) == zero);
     CHECK(vk::submission_counters().test_program_reuses == cold.test_program_reuses);
     CHECK(vk::submission_counters().pipeline_creation_calls > cold.pipeline_creation_calls);
@@ -118,22 +133,29 @@ void test_fresh_uniforms_and_pipeline_reuse() {
 // Identical bytecode cannot reuse a layout with different dynamic-uniform descriptor types.
 void test_descriptor_mode_isolation() {
     auto& probes = openrac::stats::probes();
+
     const auto found = std::find_if(probes.begin(), probes.end(), [](const auto* probe) {
         return std::string_view(probe->variable) == "OPENRAC_VK_UNIFORM_REUSE_OFF";
     });
     CHECK(found != probes.end());
+
     if (found == probes.end()) {
         return;
     }
+
     auto& off = (*found)->on;
     const bool previous = off;
+
     off = false;
     vk::test_reuse_programs(true);
     const auto expected = fresh_draw(true);
+
     off = true;
     const auto before = vk::submission_counters();
+
     CHECK(fresh_draw(true) == expected);
     const auto changed = vk::submission_counters();
+
     CHECK(changed.test_program_reuses == before.test_program_reuses);
     CHECK(changed.pipeline_creation_calls > before.pipeline_creation_calls);
     off = false;
@@ -153,14 +175,18 @@ void test_kept_programs() {
     const auto tinted = fresh_draw(true, false, true);
     const auto zero = fresh_draw(false, false, true);
     const auto changed = fresh_draw(true, true, true);
+
     vk::keep_programs(true);
     // Nothing is kept yet: this program is the first one deleted while keeping is on.
     const auto first = vk::submission_counters();
+
     CHECK(fresh_draw(true, false, true) == tinted);
     CHECK(vk::submission_counters().program_reuses == first.program_reuses);
     const auto before = vk::submission_counters();
+
     CHECK(fresh_draw(false, false, true) == zero);
     const auto after = vk::submission_counters();
+
     CHECK(after.program_reuses == before.program_reuses + 1);
     CHECK(after.pipeline_creation_calls == before.pipeline_creation_calls);
     CHECK(after.test_program_reuses == before.test_program_reuses);
@@ -170,6 +196,7 @@ void test_kept_programs() {
     // Switched off, a link is fresh and what is kept waits.
     renderer::render_opt::set(Opt::VkProgramKeep, false);
     const auto off = vk::submission_counters();
+
     CHECK(fresh_draw(true, false, true) == tinted);
     CHECK(vk::submission_counters().program_reuses == off.program_reuses);
     CHECK(vk::submission_counters().pipeline_creation_calls > off.pipeline_creation_calls);
@@ -180,6 +207,7 @@ void test_kept_programs() {
     renderer::render_opt::set(Opt::VkPipelineLibrary, true);
     CHECK(fresh_draw(true, true, true) == changed);
     const auto linked = vk::submission_counters();
+
     CHECK(fresh_draw(true, true, true) == changed);
     CHECK(vk::submission_counters().program_reuses == linked.program_reuses + 1);
     CHECK(vk::submission_counters().pipelines_linked == linked.pipelines_linked);
@@ -187,6 +215,7 @@ void test_kept_programs() {
     CHECK(fresh_draw(true, true, true) == changed);
     vk::keep_programs(false);
     const auto cold = vk::submission_counters();
+
     CHECK(fresh_draw(false, false, true) == zero);
     CHECK(vk::submission_counters().program_reuses == cold.program_reuses);
     renderer::render_opt::reset();
@@ -198,11 +227,13 @@ void test_batch_matches_synchronous() {
     test::RenderFrameBatch batch;
     std::string error;
     constexpr int kFrames = 8;
+
     CHECK(batch.create(16, 12, kFrames, error));
     CHECK(!batch.create(16, 0, kFrames, error));
     CHECK(!batch.capture(0, -1));
     CHECK(!batch.capture(0, kFrames));
     std::vector<std::vector<std::uint8_t>> reference;
+
     for (int index = 0; index < kFrames; ++index) {
         CHECK(frame.create(16, 12, error));
         gl::glBindFramebuffer(gl::GL_FRAMEBUFFER, frame.id());
@@ -218,10 +249,12 @@ void test_batch_matches_synchronous() {
         CHECK(batch.capture(frame.id(), index));
         vk::present();
     }
+
     CHECK(batch.read() == reference);
     // Reusing storage must replace every previous scenario's pixels.
     CHECK(batch.create(16, 12, kFrames, error));
     reference.clear();
+
     for (int index = 0; index < kFrames; ++index) {
         gl::glBindFramebuffer(gl::GL_FRAMEBUFFER, frame.id());
         gl::glDisable(gl::GL_SCISSOR_TEST);
@@ -231,6 +264,7 @@ void test_batch_matches_synchronous() {
         CHECK(batch.capture(frame.id(), index));
         vk::present();
     }
+
     CHECK(batch.read() == reference);
     frame.release();
 }
@@ -239,11 +273,13 @@ void test_batch_matches_synchronous() {
 void test_multisample_resolve() {
     using renderer::render_opt::Opt;
     std::vector<std::uint8_t> reference;
+
     for (bool in_pass : {false, true}) {
         renderer::render_opt::set(Opt::MsaaPassResolve, in_pass);
         renderer::FrameBuffer frame;
         renderer::Shader shader;
         std::string error;
+
         CHECK(shader.build("MSAA equivalence edges", kMsaaVertex, kFragment, error));
         CHECK(frame.create(16, 12, error, 4));
         CHECK(frame.samples() == 4);
@@ -258,25 +294,30 @@ void test_multisample_resolve() {
         gl::glDisable(gl::GL_CULL_FACE);
         gl::glDisable(gl::GL_BLEND);
         gl::GLuint vao = 0;
+
         gl::glGenVertexArrays(1, &vao);
         gl::glBindVertexArray(vao);
         shader.use();
         gl::glUniform4f(shader.uniform("tint"), 1, 1, 1, 1);
         openrac::test::graph_draw(gl::glDrawArrays, gl::GL_TRIANGLES, 0, 3);
         const auto pixels = frame.read_rgba();
+
         // Black/white geometry must contain genuinely resolved fractional coverage.
         CHECK(std::any_of(pixels.begin(), pixels.end(), [](auto value) {
             return value > 0 && value < 255;
         }));
         CHECK(!in_pass || pixels == reference);
+
         // Keep the independently resolved image for the following in-pass comparison.
         if (!in_pass) {
             reference = pixels;
         }
+
         gl::glDeleteVertexArrays(1, &vao);
         shader.release();
         frame.release();
     }
+
     renderer::render_opt::reset();
 }
 
@@ -286,9 +327,11 @@ void test_multisample_resolve() {
 int main() {
     test::GlContext context;
     std::string error;
+
     if (!context.open(error) || !vk::active()) {
         return test::kSkip;
     }
+
     test_fresh_uniforms_and_pipeline_reuse();
     test_descriptor_mode_isolation();
     test_kept_programs();
@@ -296,5 +339,6 @@ int main() {
     test_multisample_resolve();
     CHECK(vk::submission_counters().validation_errors == 0);
     CHECK(gl::glGetError() == gl::GL_NO_ERROR);
+
     return test::result();
 }

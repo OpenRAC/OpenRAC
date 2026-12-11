@@ -106,6 +106,7 @@ public:
         m_source =
             m_pool.add(std::move(image), renderer::AlphaScale::Full, "coin grey", false, true);
         m_texture = m_pool.gl_texture(m_source);
+
         return m_frame.create(kSize, kSize, m_error);
     }
 
@@ -131,6 +132,7 @@ public:
         openrac::test::graph_draw(glDrawArrays, GL_TRIANGLES, 0, 3);
         const auto out = m_frame.read_rgba();
         const std::size_t at = (std::size_t{kSize / 2} * kSize + kSize / 2) * 4;
+
         return {out[at] / 255.0f, out[at + 1] / 255.0f, out[at + 2] / 255.0f};
     }
 
@@ -147,6 +149,7 @@ private:
 bool gold(const Colour& c) {
     const float t = kGrey / 255.0f;
     const float step = 1.5f / 255.0f;
+
     return std::fabs(c.r - t * kGold[0]) <= step && std::fabs(c.g - t * kGold[1]) <= step
            && std::fabs(c.b - t * kGold[2]) <= step;
 }
@@ -183,6 +186,7 @@ int main() {
     const Colour platinum = fixture.draw(kMaterialPlatinum, 0);
     const Colour glow = fixture.draw(kMaterialNone, 1);
     const Colour platinum_glow = fixture.draw(kMaterialPlatinum, 1);
+
     print("gold", surface);
     print("platinum", platinum);
     print("gold glow", glow);
@@ -199,5 +203,6 @@ int main() {
     CHECK(cool_white(platinum_glow));
     CHECK(platinum_glow.luminance() >= glow.luminance());
     CHECK(platinum_glow.luminance() <= 1.5f * glow.luminance());
+
     return test::result();
 }

@@ -49,11 +49,14 @@ void main() {
 std::vector<std::uint8_t> draw(const Shader& shader) {
     openrac::renderer::FrameBuffer frame;
     std::string error;
+
     if (!frame.create(16, 16, error)) {
         std::fprintf(stderr, "%s\n", error.c_str());
         return {};
     }
+
     GLuint vao = 0;
+
     glGenVertexArrays(1, &vao);
     glBindVertexArray(vao);
     glBindFramebuffer(GL_FRAMEBUFFER, frame.id());
@@ -62,8 +65,10 @@ std::vector<std::uint8_t> draw(const Shader& shader) {
     glUniform4f(shader.uniform("tint"), 0.0f, 0.0f, 0.25f, 0.75f);
     openrac::test::graph_draw(glDrawArrays, GL_TRIANGLES, 0, 3);
     std::vector<std::uint8_t> pixels = frame.read_rgba();
+
     glDeleteVertexArrays(1, &vao);
     frame.release();
+
     return pixels;
 }
 
@@ -72,12 +77,16 @@ std::vector<std::uint8_t> build_and_draw(const char* fragment = kFragment) {
     Shader shader;
     std::string error;
     const bool ok = shader.build("cache test", kVertex, fragment, error);
+
     if (!ok) {
         std::fprintf(stderr, "%s\n", error.c_str());
     }
+
     CHECK(ok);
     std::vector<std::uint8_t> pixels = ok ? draw(shader) : std::vector<std::uint8_t>{};
+
     shader.release();
+
     return pixels;
 }
 
@@ -101,10 +110,12 @@ int main() {
 
     openrac::test::GlContext context;
     std::string why;
+
     if (!context.open(why)) {
         std::printf("SKIP: no OpenGL context: %s\n", why.c_str());
         return openrac::test::kSkip;
     }
+
     if (!program_cache::enabled()) {
         std::printf("SKIP: this context keeps no program binaries\n");
         return openrac::test::kSkip;
@@ -112,6 +123,7 @@ int main() {
 
     // Compiled, and kept.
     const std::vector<std::uint8_t> compiled = build_and_draw();
+
     CHECK(compiled.size() == 16u * 16u * 4u);
     CHECK(program_cache::counts().compiled == 1 && program_cache::counts().loaded == 0);
 
@@ -126,21 +138,26 @@ int main() {
 
     // Other sources are another program: compiled.
     std::string other(kFragment);
+
     other.replace(other.find("7.0"), 3, "5.0");
     const std::vector<std::uint8_t> different = build_and_draw(other.c_str());
+
     CHECK(different.size() == compiled.size() && different != compiled);
     CHECK(program_cache::counts().compiled == 1);
 
     // A damaged file is not taken: compiled again, and the file kept over it is whole.
     int damaged = 0;
+
     for (const auto& file : std::filesystem::recursive_directory_iterator(folder)) {
         if (file.is_regular_file()) {
             std::fstream f(file.path(), std::ios::in | std::ios::out | std::ios::binary);
+
             f.seekp(-1, std::ios::end);
             f.put('\x5A');
             ++damaged;
         }
     }
+
     CHECK(damaged == 2);
     program_cache::reset();
     CHECK(build_and_draw() == compiled);
@@ -151,6 +168,8 @@ int main() {
     CHECK(glGetError() == GL_NO_ERROR);
 
     std::error_code ignored;
+
     std::filesystem::remove_all(folder, ignored);
+
     return openrac::test::result();
 }

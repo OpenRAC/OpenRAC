@@ -26,6 +26,7 @@ const fs::path kData = PACK_PICTURES_DATA;
 
 std::vector<std::uint8_t> read(const fs::path& file) {
     std::ifstream in(file, std::ios::binary);
+
     return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
 }
 
@@ -33,6 +34,7 @@ using Rgba = std::array<int, 4>;
 
 Rgba at(const Rgba8Image& image, int x, int y) {
     const auto i = (static_cast<std::size_t>(y) * image.width + x) * 4;
+
     return {image.pixels[i], image.pixels[i + 1], image.pixels[i + 2], image.pixels[i + 3]};
 }
 
@@ -42,6 +44,7 @@ bool near(const Rgba& a, const Rgba& b, int tolerance) {
             return false;
         }
     }
+
     return true;
 }
 
@@ -68,6 +71,7 @@ std::vector<std::uint8_t> ktx2(
     std::uint32_t faces = 1
 ) {
     std::vector<std::uint8_t> out(104, 0);
+
     const std::array<std::uint8_t, 12> id{
         0xAB, 'K', 'T', 'X', ' ', '2', '0', 0xBB, '\r', '\n', 0x1A, '\n'
     };
@@ -82,11 +86,13 @@ std::vector<std::uint8_t> ktx2(
     put32(out, 88, data.size(), 8);
     put32(out, 96, data.size(), 8);
     out.insert(out.end(), data.begin(), data.end());
+
     return out;
 }
 
 void check_ktx2() {
     std::string why;
+
     // Basis Universal, both kinds: UASTC is close to the source, ETC1S rougher.
     const auto uastc =
         pack_pictures::decode_ktx2(read(kData / "quadrants-uastc.ktx2"), BlockFormat::None, why);
@@ -105,6 +111,7 @@ void check_ktx2() {
     CHECK(packed && quadrants(packed->image, 0));
     const std::vector<std::uint8_t> texels{1, 2, 3, 4, 5, 6, 7, 8};
     const auto plain = pack_pictures::decode_ktx2(ktx2(37, 2, 1, texels), BlockFormat::None, why);
+
     CHECK(plain && plain->image.width == 2 && plain->image.pixels == texels);
     // No blocks unless asked for.
     CHECK(uastc && !uastc->blocks && etc1s && !etc1s->blocks);
@@ -113,12 +120,14 @@ void check_ktx2() {
     for (const BlockFormat format : {BlockFormat::Bc7, BlockFormat::Astc4x4}) {
         for (const char* name : {"quadrants-uastc.ktx2", "quadrants-etc1s.ktx2"}) {
             const auto picture = pack_pictures::decode_ktx2(read(kData / name), format, why);
+
             CHECK(
                 picture && quadrants(picture->image, 40) && picture->blocks
                 && picture->blocks->format == format && picture->blocks->width == 8
                 && picture->blocks->levels.size() == 1 && picture->blocks->bytes() == 64
             );
         }
+
         // A chain made by basisu -mipmap: 8x8, 4x4, 2x2 and 1x1, a block each below 8x8.
         const auto mips =
             pack_pictures::decode_ktx2(read(kData / "quadrants-uastc-mips.ktx2"), format, why);
@@ -128,6 +137,7 @@ void check_ktx2() {
         );
         // Plain texels are never blocks, nor a picture whose sides are not whole blocks.
         const auto texels_only = pack_pictures::decode_ktx2(ktx2(37, 2, 1, texels), format, why);
+
         CHECK(texels_only && !texels_only->blocks);
     }
 
@@ -144,6 +154,7 @@ void check_ktx2() {
     CHECK(!pack_pictures::decode_ktx2(ktx2(37, 4096, 4097, texels), BlockFormat::None, why));
     CHECK(!pack_pictures::decode_ktx2(read(kData / "quadrants.png"), BlockFormat::None, why));
     auto damaged = read(kData / "quadrants-uastc-zstd.ktx2");
+
     damaged.resize(damaged.size() - 8);
     CHECK(!pack_pictures::decode_ktx2(damaged, BlockFormat::None, why));
 }
@@ -160,6 +171,7 @@ void check_svg() {
         R"(<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="5" height="10" fill="#ff0000"/></svg>)";
     std::string why;
     const auto image = pack_pictures::rasterize_svg(half, 40, 20, why);
+
     CHECK(image && image->width == 40 && image->height == 20);
     CHECK(image && near(at(*image, 5, 10), {255, 0, 0, 128}, 0) && at(*image, 30, 10)[3] == 0);
 
@@ -215,6 +227,7 @@ void check_svg() {
 
     // Text is drawn with the fonts added (the game adds its own); an unknown family uses the first.
     std::ifstream font_file(PACK_PICTURES_FONT, std::ios::binary);
+
     static const std::vector<std::uint8_t> font{
         std::istreambuf_iterator<char>(font_file), std::istreambuf_iterator<char>()
     };
@@ -227,13 +240,16 @@ void check_svg() {
         why
     );
     int inked = 0;
+
     for (std::size_t a = 3; text && a < text->pixels.size(); a += 4) {
         inked += text->pixels[a] != 0 ? 1 : 0;
     }
+
     CHECK(text && inked > 100);
 
     // A pack's own font, named by its file: Orbitron, given as fonts/Wide.ttf, draws other texels.
     const fs::path fonts = fs::temp_directory_path() / "openrac_pack_pictures_fonts";
+
     fs::create_directories(fonts);
     fs::copy_file(
         fs::path(PACK_PICTURES_FONT).parent_path() / "Orbitron.ttf",
@@ -262,13 +278,16 @@ void check_svg() {
         R"(<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="8" height="8"><image xlink:href=")"
         + (kData / "quadrants.png").generic_string() + R"(" width="8" height="8"/></svg>)";
     const auto linked_image = pack_pictures::rasterize_svg(linked, 8, 8, why);
+
     CHECK(!linked_image || at(*linked_image, 4, 4)[3] == 0);
 
     // From a file, at svg_size() of the texture; a file past the cap is not read.
     const fs::path folder = fs::temp_directory_path() / "openrac_pack_pictures_test";
+
     fs::create_directories(folder);
     std::ofstream(folder / "half.svg") << half;
     const auto loaded = pack_pictures::load_svg(folder / "half.svg", 8, 4);
+
     CHECK(loaded && loaded->width == 32 && loaded->height == 16);
     // An editor's file with a large hidden picture (Inkscape keeps them) still draws its shapes.
     std::ofstream(
@@ -277,6 +296,7 @@ void check_svg() {
       << std::string(std::size_t{5} << 20, 'A')
       << R"("/><rect width="5" height="10" fill="#ff0000"/></svg>)";
     const auto editor = pack_pictures::load_svg(folder / "editor.svg", 8, 4);
+
     CHECK(editor && near(at(*editor, 4, 8), {255, 0, 0, 128}, 0));
     std::ofstream(folder / "big.svg") << half << std::string(pack_pictures::kMaxSvgBytes, ' ');
     CHECK(!pack_pictures::load_svg(folder / "big.svg", 8, 4));

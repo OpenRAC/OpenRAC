@@ -32,22 +32,26 @@ bool down(std::uint16_t buttons, std::uint16_t bit) {
 void test_pair() {
     MenuChord c;
     std::uint64_t t = 0;
+
     // Start first, Select two frames later: neither reaches the game, the menu opens once.
     CHECK(!down(c.filter(pad(kStart), t), kStart));
     t += kFrame;
     CHECK(!down(c.filter(pad(kStart), t), kStart));
     t += kFrame;
     std::uint16_t out = c.filter(pad(kStart | kSelect | kCross), t);
+
     CHECK(!down(out, kStart) && !down(out, kSelect));
     CHECK(down(out, kCross));  // the other buttons are the game's as ever
     CHECK(c.take_fired());
     CHECK(!c.take_fired());
+
     // Held long, then let go one after the other: still nothing for the game, no second menu.
     for (int i = 0; i < 20; ++i) {
         t += kFrame;
         out = c.filter(pad(kStart | kSelect), t);
         CHECK(!down(out, kStart) && !down(out, kSelect));
     }
+
     t += kFrame;
     CHECK(!down(c.filter(pad(kSelect), t), kSelect));
     t += kFrame;
@@ -65,13 +69,17 @@ void test_lone_held() {
     std::uint64_t t = 0;
     std::uint16_t out = 0;
     int waited = 0;
+
     for (; waited < 20; ++waited) {
         out = c.filter(pad(kStart), t);
+
         if (down(out, kStart)) {
             break;
         }
+
         t += kFrame;
     }
+
     CHECK(waited == 6);  // MenuChord::kWindowNs, 100 ms
     // Held past the wait it is the game's: Select now is the game's too (its map), no menu.
     t += kFrame;
@@ -86,6 +94,7 @@ void test_lone_held() {
 void test_tap() {
     MenuChord c;
     std::uint64_t t = 0;
+
     CHECK(!down(c.filter(pad(kSelect), t), kSelect));
     t += kFrame;
     // Let go before the wait ends: the game still gets the press, until it reads the pad.
@@ -100,10 +109,12 @@ void test_tap() {
     CHECK(!down(c.filter(pad(kStart), t), kStart));
     t += kFrame;
     c.filter(pad(0), t);
+
     for (int i = 0; i < MenuChord::kTapReads; ++i) {
         t += kFrame;
         c.filter(pad(0), t);
     }
+
     CHECK(!down(c.filter(pad(0), t), kStart));
 }
 

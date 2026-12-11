@@ -180,6 +180,7 @@ std::optional<std::string_view> value_of(int argc, char** argv, int& n) {
     }
 
     ++n;
+
     return std::string_view(argv[n]);
 }
 
@@ -188,6 +189,7 @@ bool read_size(std::string_view value, Options& options, std::string& error) {
     constexpr std::uint64_t kLeast = 16;
     const std::size_t x = value.find('x');
     const auto width = read_count(value.substr(0, x), kLeast);
+
     const auto height =
         x == std::string_view::npos ? std::nullopt : read_count(value.substr(x + 1), kLeast);
 
@@ -199,6 +201,7 @@ bool read_size(std::string_view value, Options& options, std::string& error) {
 
     options.width = static_cast<int>(*width);
     options.height = static_cast<int>(*height);
+
     return true;
 }
 
@@ -242,6 +245,7 @@ bool read_on_off(
                    : name == "--gpu-driven" ? options.gpu_driven
                                             : options.materials;
     error = std::string(name) + " takes on or off";
+
     return read_switch(value, target);
 }
 
@@ -283,6 +287,7 @@ bool read_word(
     }
 
     options.level = fs::path(value);
+
     return true;
 }
 
@@ -293,6 +298,7 @@ bool read_option(
     constexpr std::string_view kNumbers[] =
         {"--frames", "--warmup", "--between", "--msaa", "--tris", "--seed"};
     constexpr std::string_view kSwitches[] = {"--enhanced", "--gpu-driven", "--materials"};
+
     constexpr std::string_view kWords[] =
         {"--cache", "--camera", "--scenario", "--opt-off", "--opt-on", "--level"};
 
@@ -317,6 +323,7 @@ bool read_option(
     }
 
     error = "unknown option " + std::string(name);
+
     return false;
 }
 
@@ -363,6 +370,7 @@ public:
     // Makes the folder under the system's temporary folder, named after this process.
     CacheFolder() {
         std::error_code error;
+
         m_path = fs::temp_directory_path(error)
                  / ("openrac-render-bench-"
                     + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
@@ -375,6 +383,7 @@ public:
     // Removes the folder and the cache file in it.
     ~CacheFolder() {
         std::error_code error;
+
         fs::remove_all(m_path, error);
     }
 
@@ -416,7 +425,9 @@ std::string json_number(double value) {
     }
 
     char text[32];
+
     std::snprintf(text, sizeof text, "%.6g", value);
+
     return text;
 }
 
@@ -430,6 +441,7 @@ void print_frame(const openrac::stats::Frame& frame, std::uint64_t index, double
     // Each timed section, in the order it was opened.
     for (std::size_t n = 0; n < frame.sections.size(); ++n) {
         const auto& section = frame.sections[n];
+
         line += (n == 0 ? "" : ",") + std::string("{\"name\":") + json_string(section.name)
                 + ",\"depth\":" + std::to_string(section.depth) + ",\"cpu_ms\":"
                 + json_number(section.cpu_ms) + ",\"gpu_ms\":" + json_number(section.gpu_ms) + "}";
@@ -440,6 +452,7 @@ void print_frame(const openrac::stats::Frame& frame, std::uint64_t index, double
     // The frame's counters of common/stats.h (draw calls, triangles, uploads), by name.
     for (std::size_t n = 0; n < openrac::stats::kCounterCount; ++n) {
         const auto counter = static_cast<openrac::stats::Counter>(n);
+
         line += (n == 0 ? "" : ",") + json_string(openrac::stats::counter_name(counter)) + ":"
                 + std::to_string(frame.counters[n]);
     }
@@ -515,6 +528,7 @@ std::string counters_json(
 
     out += ",\"vk_cpu_mirror_bytes\":" + std::to_string(after.cpu_mirror_bytes);
     out += ",\"shader_compile_s\":" + json_number(after.shader_compile_s - before.shader_compile_s);
+
     return out + "}";
 }
 
@@ -528,6 +542,7 @@ double quantile(std::vector<double> values, double share) {
     std::sort(values.begin(), values.end());
     const auto rank =
         static_cast<std::size_t>(share * static_cast<double>(values.size() - 1) + 0.5);
+
     return values[std::min(rank, values.size() - 1)];
 }
 
@@ -592,6 +607,7 @@ bool run(
     // Every picture, then kLag more so that the last measured one's GPU times are back.
     for (std::uint64_t index = 0; index < pictures + kLag; ++index) {
         const render::Picture shown = render::picture(index, between);
+
         openrac::stats::begin_frame(
             shown.between ? FrameKind::Between : FrameKind::Tick, shown.tick, shown.alpha
         );
@@ -600,6 +616,7 @@ bool run(
         if (print && index >= options.warmup + kLag) {
             const std::uint64_t measured = index - kLag - options.warmup;
             const openrac::stats::Frame& closed = *openrac::stats::history(kLag - 1);
+
             print_frame(closed, measured, times[index - kLag]);
         }
 
@@ -618,9 +635,11 @@ bool run(
         const auto camera = render::camera_at(walk, path, tick, ticks, aspect);
         const render::MobyFrame mobys = render::mobys_at(level, size, shown);
         const auto start = std::chrono::steady_clock::now();
+
         tls_heap = HeapCount{true, 0, 0};
         scene.draw(camera, mobys, index);
         const HeapCount heap = tls_heap;
+
         tls_heap.counting = false;
         context.window().swap();
         times[index] = ms_since(start);
@@ -653,6 +672,7 @@ bool run(
 // Prints the summary line of `measured`, a run of `options`.
 void print_summary(const Options& options, const Measured& measured) {
     const double frames = static_cast<double>(std::max<std::size_t>(measured.picture_ms.size(), 1));
+
     std::string line = "{\"summary\":{\"device\":" + json_string(vkgl::device_name())
                        + ",\"driver\":" + json_string(vkgl::driver_version()) + ",\"size\":\""
                        + std::to_string(options.width) + "x" + std::to_string(options.height)
@@ -737,6 +757,7 @@ int main(int argc, char** argv) {
 
     const Options& options = *read;
     const CacheFolder cache;
+
     // The benchmark measures the Vulkan renderer, with a pipeline cache of its own.
     set_variable("OPENRAC_GL_API", "vulkan");
     set_variable("OPENRAC_VULKAN_PIPELINE_CACHE", cache.file().string());
@@ -761,6 +782,7 @@ int main(int argc, char** argv) {
     }
 
     render::SceneSize size;
+
     size.seed = options.seed;
     size.triangles = options.triangles.value_or(size.triangles);
     const std::optional<openrac::scene::LevelData> level = level_for(options, size, error);
@@ -789,5 +811,6 @@ int main(int argc, char** argv) {
     }
 
     print_summary(options, measured);
+
     return measured.at_end.validation_errors == 0 ? 0 : 1;
 }

@@ -50,13 +50,16 @@ void upload_wall(GLuint buffer, float distance) {
     const renderer::Vec3 right = renderer::normalize(renderer::cross(kForward, kUp));
     const renderer::Vec3 up = renderer::cross(right, kForward);
     float corners[12];
+
     const float s[4][2] = {{-2, -2}, {2, -2}, {-2, 2}, {2, 2}};
+
     for (int i = 0; i < 4; ++i) {
         for (int k = 0; k < 3; ++k) {
             corners[i * 3 + k] = kEye[k] + kForward[k] * distance
                                  + (right[k] * s[i][0] + up[k] * s[i][1]) * distance;
         }
     }
+
     glBindBuffer(GL_ARRAY_BUFFER, buffer);
     glBufferData(GL_ARRAY_BUFFER, sizeof corners, corners, GL_DYNAMIC_DRAW);
 }
@@ -86,9 +89,11 @@ double lost(
     glEnable(GL_DEPTH_TEST);
     glDepthFunc(GL_GEQUAL);
     glDepthMask(GL_TRUE);
+
     if (precise) {
         glClipControl(GL_LOWER_LEFT, GL_ZERO_TO_ONE);
     }
+
     shader.use();
     const renderer::Mat4 drawn = renderer::multiply(
         precise ? renderer::zero_to_one(projection) : projection,
@@ -102,29 +107,37 @@ double lost(
     upload_wall(buffer, distance);
     glUniform4f(shader.uniform("colour"), 1, 0, 0, 1);
     openrac::test::graph_draw(glDrawArrays, GL_TRIANGLE_STRIP, 0, 4);
+
     if (precise) {
         glClipControl(GL_LOWER_LEFT, GL_NEGATIVE_ONE_TO_ONE);
     }
+
     std::vector<std::uint8_t> pixels(static_cast<std::size_t>(kSize * kSize * 4));
+
     glBindFramebuffer(GL_READ_FRAMEBUFFER, frame.id());
     glReadPixels(0, 0, kSize, kSize, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
     int red = 0;
     int drawn_pixels = 0;
+
     for (std::size_t i = 0; i < pixels.size(); i += 4) {
         red += pixels[i] > 128 ? 1 : 0;
         drawn_pixels += pixels[i] > 128 || pixels[i + 1] > 128 ? 1 : 0;
     }
+
     // Every pixel is one wall or the other.
     CHECK(drawn_pixels == kSize * kSize);
+
     return static_cast<double>(red) / (kSize * kSize);
 }
 
 bool create_depth_target(renderer::FrameBuffer& frame, GLint expected_depth_bits) {
     std::string error;
+
     if (!frame.create(kSize, kSize, error, 1, true)) {
         std::fprintf(stderr, "%s\n", error.c_str());
         return false;
     }
+
     if (is_vulkan()) {
         return true;
     }
@@ -133,6 +146,7 @@ bool create_depth_target(renderer::FrameBuffer& frame, GLint expected_depth_bits
     const auto get_attachment = reinterpret_cast<GetAttachment>(
         platform::Window::gl_loader()("glGetFramebufferAttachmentParameteriv")
     );
+
     if (get_attachment == nullptr) {
         std::fprintf(stderr, "Cannot query framebuffer attachment sizes\n");
         return false;
@@ -140,13 +154,16 @@ bool create_depth_target(renderer::FrameBuffer& frame, GLint expected_depth_bits
 
     constexpr GLenum kDepthSize = 0x8216;    // GL_FRAMEBUFFER_ATTACHMENT_DEPTH_SIZE
     constexpr GLenum kStencilSize = 0x8217;  // GL_FRAMEBUFFER_ATTACHMENT_STENCIL_SIZE
+
     glBindFramebuffer(GL_FRAMEBUFFER, frame.id());
     GLint depth_bits = 0, stencil_bits = 0;
+
     get_attachment(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, kDepthSize, &depth_bits);
     get_attachment(GL_FRAMEBUFFER, GL_STENCIL_ATTACHMENT, kStencilSize, &stencil_bits);
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
     CHECK(depth_bits == expected_depth_bits);
     CHECK(stencil_bits == 8);
+
     return true;
 }
 
@@ -155,16 +172,21 @@ bool create_depth_target(renderer::FrameBuffer& frame, GLint expected_depth_bits
 int main() {
     test::GlContext context;
     std::string why;
+
     if (!context.open(why, kSize, kSize)) {
         std::printf("SKIP: no OpenGL 4.1 core context: %s\n", why.c_str());
         return test::kSkip;
     }
+
     renderer::FrameBuffer plain;
     const auto clip_control = glClipControl;
+
     glClipControl = nullptr;
     CHECK(!renderer::precise_depth());
     const bool normal_created = create_depth_target(plain, 24);
+
     glClipControl = clip_control;
+
     if (!normal_created) {
         return 1;
     }
@@ -175,17 +197,21 @@ int main() {
     }
 
     renderer::FrameBuffer precise;
+
     if (!create_depth_target(precise, 32)) {
         return 1;
     }
 
     renderer::Shader shader;
     std::string error;
+
     if (!shader.build("precise depth test", kVertex, kFragment, error)) {
         std::fprintf(stderr, "%s\n", error.c_str());
         return 1;
     }
+
     GLuint vao = 0, vbo = 0;
+
     glGenVertexArrays(1, &vao);
     glBindVertexArray(vao);
     glGenBuffers(1, &vbo);
@@ -198,9 +224,11 @@ int main() {
     const renderer::Mat4 projection =
         renderer::perspective_reversed(1.5707964f, 1.0f, 0.05f, 2000.0f);
     double gl_lost_far = 0.0;
+
     for (const float distance : {10.0f, 50.0f, 150.0f, 300.0f, 600.0f, 1500.0f}) {
         const double gl_form = lost(vbo, shader, plain, projection, false, distance);
         const double precise_form = lost(vbo, shader, precise, projection, true, distance);
+
         std::printf(
             "walls 1 cm apart at %5.0f units: the far wall shows over %5.1f%% (GL's form), %5.1f%% "
             "(precise)\n",
@@ -213,16 +241,19 @@ int main() {
         // up to 8e-8: whether they part there is the driver's rounding (llvmpipe in Mesa 26.0
         // loses 87.7%, in 26.2 none).
         CHECK(precise_form == 0.0);
+
         if (distance <= 10.0f) {
             CHECK(gl_form == 0.0);
         } else {
             gl_lost_far += gl_form;
         }
     }
+
     // GL's form loses somewhere far: what the test is for (when it stops, it shows nothing).
     CHECK(gl_lost_far > 0.0);
 
     glDeleteBuffers(1, &vbo);
     glDeleteVertexArrays(1, &vao);
+
     return test::result();
 }

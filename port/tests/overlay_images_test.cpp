@@ -24,20 +24,24 @@ std::vector<std::uint8_t> pixels(int width, int height, std::uint8_t value) {
 void a_picture_is_a_copy_and_its_owners() {
     auto rgba = pixels(2, 3, 7);
     const int id = overlay_images::create(&kA, 2, 3, rgba, true);
+
     CHECK(id > 0);
     rgba[0] = 99;  // the store keeps its own copy
     const auto picture = overlay_images::find(id);
+
     CHECK(picture != nullptr && picture->width == 2 && picture->height == 3 && picture->smooth);
     CHECK(picture->rgba.size() == 24 && picture->rgba[0] == 7);
     CHECK(overlay_images::owns(&kA, id) && !overlay_images::owns(&kB, id));
     // Another owner cannot let it go.
     CHECK(!overlay_images::destroy(&kB, id) && overlay_images::find(id) != nullptr);
     const std::uint64_t changes = overlay_images::changes();
+
     CHECK(overlay_images::destroy(&kA, id) && overlay_images::find(id) == nullptr);
     CHECK(overlay_images::changes() == changes + 1);
     // The picture held stays valid; the id is not given again.
     CHECK(picture->rgba[0] == 7);
     const int next = overlay_images::create(&kA, 1, 1, pixels(1, 1, 0), false);
+
     CHECK(next > id);
     CHECK(overlay_images::destroy(&kA, next));
 }
@@ -45,6 +49,7 @@ void a_picture_is_a_copy_and_its_owners() {
 void bad_pictures_are_refused() {
     overlay_images::Refusal why = overlay_images::Refusal::None;
     const auto one = pixels(1, 1, 0);
+
     CHECK(
         overlay_images::create(nullptr, 1, 1, one, true, &why) == 0
         && why == overlay_images::Refusal::Bad
@@ -75,6 +80,7 @@ void an_owner_has_a_limit_and_an_unload() {
     );
     // Another owner's count is its own.
     const int other = overlay_images::create(&kB, 1, 1, one, false);
+
     CHECK(other > 0);
     overlay_images::drop(&kA);
 
@@ -94,6 +100,7 @@ void an_owner_has_a_byte_limit() {
     const auto big = pixels(side, side, 1);
     const int a = overlay_images::create(&kA, side, side, big, true);
     const int b = overlay_images::create(&kA, side, side, big, true);
+
     CHECK(a > 0 && b > 0);
     CHECK(
         overlay_images::create(&kA, side, side, big, true, &why) == 0
@@ -109,5 +116,6 @@ int main() {
     bad_pictures_are_refused();
     an_owner_has_a_limit_and_an_unload();
     an_owner_has_a_byte_limit();
+
     return openrac::test::result();
 }

@@ -42,6 +42,7 @@ void modifier(std::vector<std::uint8_t>& memory, std::uint32_t at, float w) {
     put<float>(memory, at + 0xC, 1.0f);
     put<float>(memory, at + 0x18, 1.0f);  // the quaternion: z
     put<float>(memory, at + 0x1C, w);
+
     for (std::uint32_t k = 0; k < 3; ++k) {
         put<float>(memory, at + 0x20 + 4 * k, 1.0f);
     }
@@ -51,20 +52,24 @@ void modifier(std::vector<std::uint8_t>& memory, std::uint32_t at, float w) {
 
 int main() {
     namespace scene = openrac::scene;
+
     scene::set_moby_anim_fields(kFields);
 
     std::vector<std::uint8_t> ram(0x4000, 0);
     std::vector<std::uint8_t> port(0x1000, 0);
+
     // A class of two joints at rest, identity bind matrices.
     put<std::uint32_t>(ram, kMoby + 0x24, kClass);
     ram[kClass + 0x08] = 2;
     put<std::uint32_t>(ram, kClass + 0x14, kSkeleton);
     put<std::uint32_t>(ram, kClass + 0x18, kRest);
+
     for (std::uint32_t j = 0; j < 2; ++j) {
         for (std::uint32_t i = 0; i < 4; ++i) {
             put<float>(ram, kSkeleton + 0x40 * j + 0x14 * i, 1.0f);
         }
     }
+
     put<float>(ram, kRest + 0x10, 64.0f);  // joint 1 stands 64 units along x
     // One key, both joints unturned.
     put<float>(ram, kKey, 0.25f);
@@ -76,12 +81,14 @@ int main() {
     put<std::uint32_t>(ram, kMoby + kFields + 0x18, kKey);
 
     const auto plain = scene::moby_palette(ram, kMoby);
+
     CHECK(plain.size() == 2);
 
     // The modifier in RAM: the reference pose.
     modifier(ram, kRamNode, 0.0f);
     put<std::uint32_t>(ram, kMoby + kFields + 0x14, kRamNode);
     const auto in_ram = scene::moby_palette(ram, kMoby);
+
     CHECK(in_ram.size() == 2 && in_ram != plain);
 
     // The same node in the port's memory: the same pose once the port's memory is known.
@@ -94,5 +101,6 @@ int main() {
     // A pose that comes out NaN is not drawn posed (the moby is drawn as stored).
     put<float>(port, kPortNode + 0x10, std::numeric_limits<float>::quiet_NaN());
     CHECK(scene::moby_palette(ram, kMoby).empty());
+
     return openrac::test::result();
 }

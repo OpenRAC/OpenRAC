@@ -38,6 +38,7 @@ struct Program {
 std::vector<std::uint8_t> memory(const Program& p, std::int32_t cap) {
     std::vector<std::uint8_t> ram(32u << 20);
     const std::uint32_t block = p.camera_rows - 0x370;
+
     put_float(ram, block + 0x08, 1.0f);  // the view matrix's third column: the depth axis
     put_float(ram, p.camera_rows - 0x230, 100.0f);
     put_float(ram, p.camera_rows, 1.0f);
@@ -45,6 +46,7 @@ std::vector<std::uint8_t> memory(const Program& p, std::int32_t cap) {
     put_float(ram, p.camera_rows + 0x28, 1.0f);
     put_float(ram, p.view_context + 0xA0, 0.1f * 1024.0f);
     put_word(ram, p.moby_end + 0x10, cap);
+
     return ram;
 }
 
@@ -54,23 +56,29 @@ std::optional<std::uint8_t> fade_at(
 ) {
     std::uint8_t moby[0x100] = {};
     const float sphere[4] = {(100.0f + depth) * 1024.0f, 0.0f, 0.0f, 0.0f};
+
     std::memcpy(moby, sphere, sizeof(sphere));
     std::memcpy(moby + 0x32, &dd, sizeof(dd));
+
     return profile.moby_distance_fade(moby, state);
 }
 
 void reads_each_programs_view() {
     const host::GameProfile& profile = host::game_profile("rac2-ntsc");
+
     for (const Program& p :
          {Program{-1, 0x001B5570, 0x001B9040, 0x001B1B64},
           Program{1, 0x001B96F0, 0x001BD9C0, 0x001B2564},
           Program{24, 0x001B88F0, 0x001BCBC0, 0x001B17A4}}) {
         const auto ram = memory(p, 960);
         const host::GameState state = profile.read_state(ram, p.level);
+
         CHECK(state.moby_view.has_value());
+
         if (!state.moby_view) {
             continue;
         }
+
         CHECK(state.moby_view->draw_cap == 960);
         CHECK(state.moby_view->near_plane == 0.1f * 1024.0f);
         CHECK(state.moby_view->depth_axis[0] == 1.0f);
@@ -84,6 +92,7 @@ void culls_past_the_distance_and_the_cap() {
     const Program boot{-1, 0x001B5570, 0x001B9040, 0x001B1B64};
     auto ram = memory(boot, 960);
     host::GameState state = profile.read_state(ram, -1);
+
     CHECK(fade_at(profile, state, 40.0f, 64) == std::uint8_t{0x80});
     CHECK(fade_at(profile, state, 56.0f, 64) == std::uint8_t{0x40});  // the last 16 units fade
     CHECK(!fade_at(profile, state, 65.0f, 64));                       // past +0x32
@@ -102,15 +111,19 @@ void test_nanotech_keeps_its_position_without_a_mesh() {
     std::array<std::uint8_t, 0x200> ram{};
     constexpr std::uint32_t kMoby = 0x100;
     constexpr std::uint16_t kNanotechClass = 806;
+
     std::memcpy(ram.data() + kMoby + 0xAA, &kNanotechClass, sizeof(kNanotechClass));
     ram[kMoby + 0x20] = 2;
     const renderer::Vec3 position{10, 20, 30};
+
     std::memcpy(ram.data() + kMoby + 0x10, position.data(), sizeof(position));
 
     // All releases share the callback-only nanotech layout.
     for (const std::string_view game : {"rac2-ntsc", "rac2-ntsc2", "rac2-pal"}) {
         const auto anchor = host::game_profile(game).read_moby(ram, kMoby);
+
         CHECK(anchor.has_value());
+
         if (!anchor) {
             continue;
         }
@@ -124,9 +137,11 @@ void test_nanotech_keeps_its_position_without_a_mesh() {
 // Identifies position-attached nanotech sparks without attaching free-moving or warped particles.
 void test_nanotech_sparks_name_their_position_anchor() {
     std::array<std::uint8_t, 0x40> record{};
+
     record[0] = 62;
     record[0x22] = 2;
     std::uint32_t owner = 0x100;
+
     std::memcpy(record.data() + 0x24, &owner, sizeof(owner));
 
     // The particle update's layout is shared by all three releases.
@@ -135,6 +150,7 @@ void test_nanotech_sparks_name_their_position_anchor() {
     }
 
     const host::GameProfile& profile = host::game_profile("rac2-ntsc");
+
     record[0x22] = 1;
     CHECK(profile.particle_attachment(record) == 0);
     record[0x22] = 0;
@@ -158,6 +174,7 @@ void test_extra_moby_keeps_its_bangles() {
     std::vector<std::uint8_t> ram(0x200);
     constexpr std::uint32_t kMoby = 0x100;
     constexpr std::int16_t kAmmoPreview = 3291;
+
     std::memcpy(ram.data() + kMoby + 0xAA, &kAmmoPreview, sizeof(kAmmoPreview));
     put_float(ram, kMoby + 0x2C, 1.0f);
     put_float(ram, kMoby + 0xC0, 1.0f);
@@ -166,16 +183,21 @@ void test_extra_moby_keeps_its_bangles() {
 
     for (const std::string_view game : {"rac2-ntsc", "rac2-ntsc2", "rac2-pal"}) {
         const host::GameProfile& profile = host::game_profile(game);
+
         for (const std::int16_t word : {std::int16_t{1}, std::int16_t(0x8001)}) {
             std::memcpy(ram.data() + kMoby + 0x7C, &word, sizeof(word));
             std::vector<host::LiveMoby> mobys;
+
             profile.add_moby(ram, kMoby, mobys);
             // Bit 15 clear: the mesh and bangle 0; set: bangle 0 alone.
             CHECK(mobys.size() == (word > 0 ? 2u : 1u));
+
             if (mobys.empty()) {
                 continue;
             }
+
             const host::LiveMoby& bangle = mobys.back();
+
             CHECK(bangle.address == kMoby);
             CHECK(bangle.model_only);
             CHECK(bangle.model_class == 100000 + kAmmoPreview * 16);
@@ -189,6 +211,7 @@ void test_wrench_takes_its_loaded_form() {
     std::vector<std::uint8_t> ram(0x001A7300);
     constexpr std::uint32_t kMoby = 0x100;
     constexpr std::int16_t kWrench = 71;
+
     std::memcpy(ram.data() + kMoby + 0xAA, &kWrench, sizeof(kWrench));
     put_float(ram, kMoby + 0x2C, 1.0f);
     put_float(ram, kMoby + 0xC0, 1.0f);
@@ -196,12 +219,16 @@ void test_wrench_takes_its_loaded_form() {
     put_float(ram, kMoby + 0xE8, 1.0f);
 
     const host::GameProfile& profile = host::game_profile("rac2-ntsc");
+
     const std::pair<std::int32_t, int> forms[] =
         {{-1, -1}, {0, -1}, {1, 6021}, {2, 6022}, {3, -1}, {4, 6021}, {5, 6022}, {6, -1}};
+
     for (const auto& [pack, drawn] : forms) {
         put_word(ram, 0x001A72C0, pack);
         const auto wrench = profile.read_moby(ram, kMoby);
+
         CHECK(wrench.has_value());
+
         if (wrench) {
             CHECK(wrench->model_class == drawn);
         }
@@ -217,5 +244,6 @@ int main() {
     test_nanotech_sparks_name_their_position_anchor();
     reads_each_programs_view();
     culls_past_the_distance_and_the_cap();
+
     return openrac::test::result();
 }

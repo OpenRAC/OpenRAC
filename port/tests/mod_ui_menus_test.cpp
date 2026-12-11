@@ -26,6 +26,7 @@ int main() {
     using openrac::frontend::mod_ui::pause_scroll;
     // A choice: the label and its value (the last when past the end); a button or a line: no value.
     const std::vector<std::string> ping = {"38 ms, UDP"};
+
     CHECK(pause_row(true, "Flavy (host)", ping, 0).value == "38 ms, UDP");
     CHECK(pause_row(true, "Flavy (host)", ping, 4).value == "38 ms, UDP");
     CHECK(pause_row(true, "Code", {}, 0).value.empty());
@@ -35,6 +36,7 @@ int main() {
     // Five rows over seven items: the cursor down to the last row moves the window by one.
     int top = 0;
     std::int32_t cursor = 4;
+
     pause_scroll(top, cursor, 7, 5);
     CHECK(top == 1 && cursor == 3);
     cursor = 4;
@@ -59,6 +61,7 @@ int main() {
     using openrac::frontend::options_menu::row_press;
     using openrac::frontend::options_menu::RowPress;
     constexpr std::uint32_t kCross = 0x0040, kRight = 0x2000, kLeft = 0x8000, kDown = 0x4000;
+
     // Cross, whatever the stick does; the d-pad's Left and Right.
     CHECK(row_press(kCross, kCross | kDown | kRight, 0.4f, 1.0f) == RowPress::Cross);
     CHECK(row_press(kRight, kRight, 0.0f, 0.0f) == RowPress::Right);
@@ -72,5 +75,6 @@ int main() {
     // Nothing pressed, or only Down.
     CHECK(row_press(0, 0, 0.0f, 0.0f) == RowPress::None);
     CHECK(row_press(0, kDown, 0.0f, 1.0f) == RowPress::None);
+
     return openrac::test::result();
 }

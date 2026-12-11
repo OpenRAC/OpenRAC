@@ -57,27 +57,30 @@ public:
 
     void sound(Sound sound) override { sounds.push_back(sound); }
 
-    std::vector<std::string> texts;  // Every text drawn, in order.
-    std::vector<TextStyle> styles;   // Each text's style.
-    std::vector<float> text_y;       // Each text's top.
-    std::vector<Rect> highlights;    // Every highlight bar drawn.
-    std::vector<Sound> sounds;       // Every sound played.
+    std::vector<std::string> texts;           // Every text drawn, in order.
+    std::vector<TextStyle> styles;            // Each text's style.
+    std::vector<float> text_y;                // Each text's top.
+    std::vector<Rect> highlights;             // Every highlight bar drawn.
+    std::vector<Sound> sounds;                // Every sound played.
     std::vector<std::uint32_t> rect_colours;  // The colour of every rectangle drawn, in order.
-    int panels = 0;                  // Panels drawn.
+    int panels = 0;                           // Panels drawn.
 };
 
 // A screen of one table of `players`, titled, `rows` rows a page (0: what fits).
 ScreenSpec player_screen(int rows) {
     ScreenSpec spec;
+
     spec.id = "staging";
     spec.title = "STAGING";
     spec.rows = rows;
     spec.columns = {Column{"name", "PLAYER", 70}, Column{"ready", "READY", 30}};
     Item table;
+
     table.kind = ItemKind::TABLE;
     table.key = "players";
     table.action = Action{ActionKind::GAME, "team"};
     spec.items = {table};
+
     return spec;
 }
 
@@ -88,6 +91,7 @@ void fill_players(Model& model, int count) {
     // One row a player, numbered from 0.
     for (int n = 0; n < count; ++n) {
         Row row;
+
         row.key = static_cast<std::uint32_t>(100 + n);
         row.cells["name"] = "PLAYER" + std::to_string(n);
         rows.push_back(row);
@@ -101,9 +105,11 @@ void fill_players(Model& model, int count) {
 void test_a_table_shows_the_rows_that_fit() {
     RecordingSkin skin;
     Model model;
+
     fill_players(model, 24);
     const ScreenView view(player_screen(0), Rect{0.0f, 0.0f, 400.0f, 200.0f}, Mode::OVERLAY);
     const std::vector<Placed> placed = view.layout(skin, model);
+
     CHECK(placed.size() == 1);
     CHECK(placed[0].shown_rows == 10);
     CHECK(placed[0].rect.y == LINE * 1.5f);
@@ -113,8 +119,10 @@ void test_a_table_shows_the_rows_that_fit() {
 void test_the_spec_rows_cap_a_table() {
     RecordingSkin skin;
     Model model;
+
     fill_players(model, 24);
     const ScreenView view(player_screen(8), Rect{0.0f, 0.0f, 400.0f, 400.0f}, Mode::OVERLAY);
+
     CHECK(view.layout(skin, model)[0].shown_rows == 8);
 }
 
@@ -122,6 +130,7 @@ void test_the_spec_rows_cap_a_table() {
 void test_down_scrolls_past_the_page() {
     RecordingSkin skin;
     Model model;
+
     fill_players(model, 24);
     ScreenView view(player_screen(8), Rect{0.0f, 0.0f, 400.0f, 400.0f}, Mode::OVERLAY);
 
@@ -139,8 +148,10 @@ void test_down_scrolls_past_the_page() {
 void test_l1_and_r1_page_a_table() {
     RecordingSkin skin;
     Model model;
+
     fill_players(model, 20);
     ScreenView view(player_screen(8), Rect{0.0f, 0.0f, 400.0f, 400.0f}, Mode::OVERLAY);
+
     view.handle(Event::R1, model, skin);
     CHECK(view.cursor() == 8);
     view.handle(Event::R1, model, skin);
@@ -155,8 +166,10 @@ void test_l1_and_r1_page_a_table() {
 void test_up_from_the_first_row_wraps() {
     RecordingSkin skin;
     Model model;
+
     fill_players(model, 12);
     ScreenView view(player_screen(8), Rect{0.0f, 0.0f, 400.0f, 400.0f}, Mode::OVERLAY);
+
     view.handle(Event::UP, model, skin);
     CHECK(view.cursor() == 11);
     CHECK(view.first_row() == 4);
@@ -166,14 +179,18 @@ void test_up_from_the_first_row_wraps() {
 void test_the_cursor_follows_its_row_by_key() {
     RecordingSkin skin;
     Model model;
+
     fill_players(model, 6);
     ScreenView view(player_screen(8), Rect{0.0f, 0.0f, 400.0f, 400.0f}, Mode::OVERLAY);
+
     view.handle(Event::DOWN, model, skin);
     view.handle(Event::DOWN, model, skin);
     std::vector<Row> rows = model.table("players").rows();
+
     rows.erase(rows.begin());
     model.table("players").set_rows(rows);
     const Outcome outcome = view.handle(Event::CROSS, model, skin);
+
     CHECK(outcome.row_key == 102);
     CHECK(outcome.row == 1);
     CHECK(outcome.action.kind == ActionKind::GAME && outcome.action.target == "team");
@@ -183,12 +200,15 @@ void test_the_cursor_follows_its_row_by_key() {
 void test_a_disabled_row_refuses_cross() {
     RecordingSkin skin;
     Model model;
+
     fill_players(model, 3);
     std::vector<Row> rows = model.table("players").rows();
+
     rows[0].enabled = false;
     model.table("players").set_rows(rows);
     ScreenView view(player_screen(8), Rect{0.0f, 0.0f, 400.0f, 400.0f}, Mode::OVERLAY);
     const Outcome outcome = view.handle(Event::CROSS, model, skin);
+
     CHECK(outcome.consumed);
     CHECK(outcome.action.kind == ActionKind::NONE);
     CHECK(skin.sounds.back() == Sound::DENIED);
@@ -198,12 +218,15 @@ void test_a_disabled_row_refuses_cross() {
 void test_an_overlay_passes_unused_events_on() {
     RecordingSkin skin;
     Model model;
+
     fill_players(model, 3);
     ScreenView overlay(player_screen(8), Rect{0.0f, 0.0f, 400.0f, 400.0f}, Mode::OVERLAY);
+
     CHECK(!overlay.handle(Event::TRIANGLE, model, skin).consumed);
     CHECK(!overlay.handle(Event::SQUARE, model, skin).consumed);
     ScreenView modal(player_screen(8), Rect{0.0f, 0.0f, 400.0f, 400.0f}, Mode::MODAL);
     const Outcome back = modal.handle(Event::TRIANGLE, model, skin);
+
     CHECK(back.consumed && back.action.kind == ActionKind::BACK);
     CHECK(modal.handle(Event::SQUARE, model, skin).consumed);
 }
@@ -213,17 +236,21 @@ void test_a_choice_steps_around() {
     RecordingSkin skin;
     Model model;
     ScreenSpec spec;
+
     spec.id = "rules";
     Item choice;
+
     choice.kind = ItemKind::CHOICE;
     choice.key = "vote";
     choice.choices = {"A", "B", "C"};
     choice.action = Action{ActionKind::SERVER, "vote"};
     spec.items = {choice};
     ScreenView view(spec, Rect{0.0f, 0.0f, 400.0f, 100.0f}, Mode::MODAL);
+
     CHECK(view.handle(Event::LEFT, model, skin).value == 2);
     CHECK(view.handle(Event::RIGHT, model, skin).value == 0);
     const Outcome cross = view.handle(Event::CROSS, model, skin);
+
     CHECK(
         cross.value == 1 && cross.action.kind == ActionKind::SERVER && cross.action.target == "vote"
     );
@@ -234,17 +261,21 @@ void test_the_binding_sets_values_and_texts() {
     RecordingSkin skin;
     Model model;
     ScreenSpec spec;
+
     spec.id = "player";
     Item status;
+
     status.kind = ItemKind::TEXT;
     status.key = "status";
     status.label = "-";
     Item choice;
+
     choice.kind = ItemKind::CHOICE;
     choice.key = "team";
     choice.choices = {"1", "2", "3"};
     spec.items = {status, choice};
     ScreenView view(spec, Rect{0.0f, 0.0f, 400.0f, 100.0f}, Mode::MODAL);
+
     CHECK(view.set_value("team", 2) && view.value(1) == 2);
     CHECK(view.set_value("team", 9) && view.value(1) == 2);
     CHECK(!view.set_value("skin", 1));
@@ -258,8 +289,10 @@ void test_the_binding_sets_values_and_texts() {
 void test_drawing_a_long_list() {
     RecordingSkin skin;
     Model model;
+
     fill_players(model, 24);
     ScreenView view(player_screen(8), Rect{0.0f, 0.0f, 400.0f, 400.0f}, Mode::OVERLAY);
+
     view.draw(skin, model);
 
     // An overlay has no panel; the only fill-coloured rectangle is the scroll bar's track, and its
@@ -288,12 +321,15 @@ void test_long_cells_are_cut_to_their_column() {
     RecordingSkin skin;
     Model model;
     Row row;
+
     row.key = 1;
     row.cells["name"] = "AVERYLONGPLAYERNAME";
     model.table("players").set_rows({row});
     ScreenSpec spec = player_screen(8);
+
     spec.title.clear();
     ScreenView view(spec, Rect{0.0f, 0.0f, 100.0f, 400.0f}, Mode::OVERLAY);
+
     view.draw(skin, model);
     bool cut = false;
 
@@ -311,11 +347,13 @@ void test_a_notice_wraps_and_goes_back() {
     RecordingSkin skin;
     Model model;
     ScreenView view(notice_screen("aaaa bbbb cccc"), Rect{0.0f, 0.0f, 96.0f, 200.0f}, Mode::MODAL);
+
     view.draw(skin, model);
     CHECK(skin.panels == 1);
     CHECK(skin.texts.size() >= 3 && skin.texts[0] == "aaaa bbbb" && skin.texts[1] == "cccc");
     CHECK(skin.text_y.size() >= 2 && skin.text_y[1] - skin.text_y[0] == LINE);
     const Outcome ok = view.handle(Event::CROSS, model, skin);
+
     CHECK(ok.consumed && ok.action.kind == ActionKind::BACK);
 }
 
@@ -324,11 +362,14 @@ void test_a_notice_wraps_and_goes_back() {
 void test_the_page_count_takes_a_row_without_headings() {
     RecordingSkin skin;
     Model model;
+
     fill_players(model, 24);
     ScreenSpec spec = player_screen(8);
+
     spec.title.clear();
     spec.columns = {Column{"name", "", 100}};
     ScreenView view(spec, Rect{0.0f, 0.0f, 400.0f, 400.0f}, Mode::OVERLAY);
+
     CHECK(view.layout(skin, model)[0].shown_rows == 7);
     view.draw(skin, model);
     CHECK(!skin.texts.empty() && skin.texts[0] == "1-7 / 24");
@@ -340,13 +381,16 @@ void test_the_page_count_takes_a_row_without_headings() {
 void test_up_leaves_a_table_with_neighbours() {
     RecordingSkin skin;
     Model model;
+
     fill_players(model, 3);
     ScreenSpec spec = player_screen(8);
     Item button;
+
     button.kind = ItemKind::BUTTON;
     button.label = "RULES";
     spec.items.push_back(button);
     ScreenView view(spec, Rect{0.0f, 0.0f, 400.0f, 400.0f}, Mode::OVERLAY);
+
     CHECK(!view.handle(Event::UP, model, skin).consumed);
     view.enter(false, model);
     CHECK(view.focus() == 1);
@@ -358,10 +402,13 @@ void test_up_leaves_a_table_with_neighbours() {
 void test_a_table_without_action_leaves_cross_to_the_game() {
     RecordingSkin skin;
     Model model;
+
     fill_players(model, 20);
     ScreenSpec spec = player_screen(8);
+
     spec.items[0].action = Action{};
     ScreenView view(spec, Rect{0.0f, 0.0f, 400.0f, 400.0f}, Mode::OVERLAY);
+
     CHECK(!view.handle(Event::CROSS, model, skin).consumed);
     CHECK(view.handle(Event::R1, model, skin).consumed);
     CHECK(view.cursor() == 8);
@@ -388,5 +435,6 @@ int main() {
     test_the_page_count_takes_a_row_without_headings();
     test_up_leaves_a_table_with_neighbours();
     test_a_table_without_action_leaves_cross_to_the_game();
+
     return openrac::test::result();
 }

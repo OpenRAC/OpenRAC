@@ -33,9 +33,11 @@ constexpr int kHeight = 448;
 // The pixel at (x, y) of the picture, y down.
 std::array<std::uint8_t, 4> pixel(unsigned framebuffer, int x, int y) {
     std::array<std::uint8_t, 4> out{};
+
     glBindFramebuffer(GL_READ_FRAMEBUFFER, framebuffer);
     glReadPixels(x, kHeight - 1 - y, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, out.data());
     glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+
     return out;
 }
 
@@ -56,12 +58,14 @@ void test_picture_transfers(unsigned framebuffer) {
     constexpr int kSide = 2;
     constexpr int kCopySize = 16;
     constexpr int kOffset = 32;
+
     // Red on the top row, green on the bottom. The target starts blue.
     constexpr std::array<std::uint8_t, 16> kRows{
         255, 0, 0, 255, 255, 0, 0, 255, 0, 255, 0, 255, 0, 255, 0, 255
     };
     clear_to(framebuffer, 0, 0, 1);
     renderer::ui::PictureBlit picture;
+
     picture.draw(framebuffer, {kRows, kSide, kSide}, {0, 0, kCopySize, kCopySize});
     CHECK(pixel(framebuffer, 1, kHeight - kCopySize)[0] == 255);
     CHECK(pixel(framebuffer, 1, kHeight - 2)[1] == 255);
@@ -126,6 +130,7 @@ void blends(renderer::ui::OverlayDraw& draw, unsigned frame) {
     list.rect(100, 100, 40, 40, 0x00FFFF80u);
     draw_over(100, 150, 200, 255);
     Pixel p = pixel(frame, 120, 120);
+
     CHECK(is(p, 100, 150 - 128, 200 - 128));
     CHECK(p[3] == 255);
     CHECK(is(pixel(frame, 99, 120), 100, 150, 200));  // outside: as it was
@@ -189,13 +194,16 @@ void blends(renderer::ui::OverlayDraw& draw, unsigned frame) {
     // between them the frame is as it was.
     bool stroked = false;
     bool bare = false;
+
     for (int y = 110; y < 126; ++y) {
         for (int x = 150; x < 170; ++x) {
             const Pixel t = pixel(frame, x, y);
+
             stroked = stroked || is(t, 0, 0, 0);
             bare = bare || is(t, 0, 0, 255);
         }
     }
+
     CHECK(stroked && bare);
 
     // Draw after a subtract frame: an alpha rectangle is drawn by alpha, not by what was left.
@@ -211,6 +219,7 @@ void pictures(renderer::ui::OverlayDraw& draw, unsigned frame) {
     using renderer::ui::OverlayList;
     namespace images = renderer::ui::overlay_images;
     static const int owner = 0;
+
     const std::array<std::uint8_t, 16> rgba{
         255,
         0,
@@ -230,14 +239,17 @@ void pictures(renderer::ui::OverlayDraw& draw, unsigned frame) {
         255  // blue, white: the bottom
     };
     const int id = images::create(&owner, 2, 2, rgba, false);
+
     CHECK(id > 0);
     OverlayList list;
+
     auto draw_list = [&] {
         clear_to_bytes(frame, 0, 0, 0, 255);
         draw.draw(frame, kWidth, kHeight, list.vertices(), list.batches());
     };
     // 1:1 aspect is 448/512 of a unit down across: 100 down is 100 * 512 / 448 across.
     const float aspect = 512.0f / 448.0f;
+
     list.begin(aspect);
     list.image(id, 256, 224, 100, 100, 0, 0xFFFFFFFFu);
     list.rect(0, 0, 10, 10, 0xFFFF00FFu);  // a rectangle after it samples white, not the picture
@@ -281,9 +293,11 @@ void shared_pictures(
     static const int owner = 0;
     constexpr std::array<std::uint8_t, 4> kRed{255, 0, 0, 255};
     const int id = images::create(&owner, 1, 1, kRed, false);
+
     CHECK(id > 0);
     renderer::ui::OverlayDraw under_hud(textures);
     OverlayList list;
+
     list.begin(static_cast<float>(kWidth) / static_cast<float>(kHeight));
     list.image(id, 256, 224, 100, 100, 0, 0xFFFFFFFFu);
     const auto drawn_by = [&](renderer::ui::OverlayDraw& draw) {
@@ -314,11 +328,14 @@ void shared_pictures(
 int main() {
     test::GlContext context;
     std::string why;
+
     if (!context.open(why, kWidth, kHeight)) {
         std::printf("SKIP: no OpenGL context: %s\n", why.c_str());
         return test::kSkip;
     }
+
     renderer::FrameBuffer frame;
+
     CHECK(frame.create(kWidth, kHeight, why));
     renderer::ui::OverlayTextures textures;
     renderer::ui::OverlayDraw draw(textures);
@@ -336,16 +353,19 @@ int main() {
     list.rect(300, 300, 50, 50, 0xFFFFFF80u);
     draw.draw(frame.id(), kWidth, kHeight, list.vertices());
     const auto red = pixel(frame.id(), 120, 50);
+
     CHECK(red[0] == 255 && red[1] == 0 && red[2] == 0);
     CHECK(pixel(frame.id(), 120, kHeight - 50)[0] == 0);  // the picture is the right way up
     CHECK(pixel(frame.id(), 99, 50)[0] == 0);
     CHECK(pixel(frame.id(), 151, 50)[0] == 0);
     const auto half = pixel(frame.id(), 320, 320);
+
     CHECK(near(half[0], 128) && near(half[1], 128) && near(half[2], 192));
     CHECK(half[3] == 255);  // the frame's own alpha stays, under a see-through colour too
 
     // A frame larger than the picture: it stretches, as the game's own picture does.
     renderer::FrameBuffer large;
+
     CHECK(large.create(kWidth * 2, kHeight * 2, why));
     glBindFramebuffer(GL_FRAMEBUFFER, large.id());
     glViewport(0, 0, kWidth * 2, kHeight * 2);
@@ -356,6 +376,7 @@ int main() {
     list.rect(100, 40, 50, 20, 0x00FF00FFu);
     draw.draw(large.id(), kWidth * 2, kHeight * 2, list.vertices());
     std::array<std::uint8_t, 4> green{};
+
     glBindFramebuffer(GL_READ_FRAMEBUFFER, large.id());
     glReadPixels(240, kHeight * 2 - 1 - 100, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, green.data());
     glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
@@ -365,6 +386,7 @@ int main() {
     for (int i = 0; i < 8; ++i) {
         draw.draw(frame.id(), kWidth, kHeight, list.vertices());
     }
+
     CHECK(glGetError() == GL_NO_ERROR);
 
     test_picture_transfers(frame.id());
@@ -383,5 +405,6 @@ int main() {
     textures.release();
     frame.release();
     large.release();
+
     return test::result();
 }

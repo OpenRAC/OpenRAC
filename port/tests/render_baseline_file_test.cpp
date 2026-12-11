@@ -16,8 +16,10 @@ namespace {
 void test_checked_baselines(const std::filesystem::path& path) {
     namespace test = openrac::test;
     const std::vector<std::uint8_t> pixels{0, 127, 255, 255, 1, 2, 3, 4};
+
     CHECK(test::write_render_baseline(path, "build/device/settings", pixels));
     const auto executable = test::baseline_executable_checksum(path);
+
     CHECK(executable.has_value());
     CHECK(test::read_render_baseline(path, "build/device/settings", pixels.size()) == pixels);
     CHECK(test::read_render_baseline(path, "other build/device/settings", pixels.size()).empty());
@@ -48,9 +50,11 @@ void test_streamed_identity(const std::filesystem::path& path) {
     namespace test = openrac::test;
     constexpr std::size_t kPayload = 2 * 64 * 1024 + 3;  // Two stream buffers and a short tail.
     std::vector<std::uint8_t> bytes(kPayload);
+
     for (std::size_t index = 0; index < bytes.size(); ++index) {
         bytes[index] = static_cast<std::uint8_t>(index);
     }
+
     {
         std::ofstream out(path, std::ios::binary);
         out.write(

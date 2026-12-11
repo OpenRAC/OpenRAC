@@ -55,6 +55,7 @@ int main() {
     runtime::Memory::create();
     openrac_api api{};
     openrac_game_play play{};
+
     play.loads = loads;
     mods::fill_play_api(api, &play, {});
     mods::fill_motion_api(api, mods::Host{});
@@ -88,6 +89,7 @@ int main() {
     // Render-only: setting one writes nothing into the moby's record (0x100 bytes) in game memory.
     const auto* record = static_cast<const std::uint8_t*>(G(kCoin));
     std::vector<std::uint8_t> before(record, record + 0x100);
+
     CHECK(
         api.moby_material(first, kCoin, OPENRAC_MOBY_MATERIAL_PLATINUM, 0xFFFFFF) == OPENRAC_HOOK_OK
     );
@@ -96,6 +98,7 @@ int main() {
     // A frame from before the game listed the moby keeps it; the first that lists it draws it.
     CHECK(mods::moby_materials({}).empty());
     auto list = mods::moby_materials({{kCoin, kBolt}, {kOther, kBolt}});
+
     CHECK(list.size() == 1 && material_of(list, kCoin).material == OPENRAC_MOBY_MATERIAL_PLATINUM);
     CHECK(material_of(list, kCoin).rgb == 0xFFFFFF);
     // The game's own effects of the moby ask the same (openrac_moby_platinum); another has none.
@@ -128,6 +131,7 @@ int main() {
     list = mods::moby_materials({{kCoin, kBolt}});
     CHECK(list.size() == 1 && material_of(list, kCoin).material == OPENRAC_MOBY_MATERIAL_OBSIDIAN);
     std::uint32_t glow = 0;
+
     CHECK(openrac_moby_obsidian(kCoin, &glow) == 1 && glow == 0x9020FF);
     CHECK(openrac_moby_obsidian(kCoin, nullptr) == 1);
     CHECK(openrac_moby_obsidian(kOther, &glow) == 0 && glow == 0x9020FF);
@@ -145,6 +149,7 @@ int main() {
     list = mods::moby_materials({{kCoin, kBolt}, {kOther, kBolt}});
     CHECK(material_of(list, kOther).material == OPENRAC_MOBY_MATERIAL_ENERGY_AT(7));
     auto energy = mods::energy_materials();
+
     CHECK(energy.size() == 1 && energy.contains(kOther));
     CHECK(energy[kOther].rgb == 0x20FF40);
     CHECK(OPENRAC_MOBY_MATERIAL_KIND(energy[kOther].material) == OPENRAC_MOBY_MATERIAL_ENERGY);
@@ -176,6 +181,7 @@ int main() {
     // Paint with an accent (1.38): the macro keeps the accent's top 3+ bits a channel, the port
     // takes it, and refuses a colour without the flag, bits past it, and an accent on other kinds.
     constexpr std::uint32_t kAccent = OPENRAC_MOBY_MATERIAL_PAINT_ACCENT_AT(9, 0xFF2010);
+
     CHECK((kAccent & 0xFFu) == OPENRAC_MOBY_MATERIAL_PAINT && (kAccent >> 8 & 0xFu) == 9);
     CHECK((kAccent & OPENRAC_MOBY_MATERIAL_PAINT_ACCENT) != 0);
     CHECK(
@@ -227,6 +233,7 @@ int main() {
         == OPENRAC_HOOK_OK
     );
     CHECK(mods::energy_materials().empty());
+
     for (const std::uint32_t other :
          {OPENRAC_MOBY_MATERIAL_ENERGY_AT(3),
           static_cast<std::uint32_t>(OPENRAC_MOBY_MATERIAL_TINT),
@@ -236,6 +243,7 @@ int main() {
             == OPENRAC_HOOK_UNKNOWN
         );
     }
+
     CHECK(api.moby_material(first, kCoin, OPENRAC_MOBY_MATERIAL_NONE, 0) == OPENRAC_HOOK_OK);
 
     // A class's material (1.34): what it refuses, one a class and scope, the last set wins,
@@ -246,9 +254,11 @@ int main() {
                 return d.material;
             }
         }
+
         return mods::MobyMaterial{};
     };
     constexpr std::uint32_t kBoth = OPENRAC_MODEL_WORLD | OPENRAC_MODEL_MENU;
+
     CHECK(
         api.moby_material_class(nullptr, 0, kBoth, OPENRAC_MOBY_MATERIAL_TINT, 0)
         == OPENRAC_HOOK_UNKNOWN
@@ -339,5 +349,6 @@ int main() {
     // The play's reset forgets them all.
     mods::reset_play();
     CHECK(mods::moby_materials({{kCoin, kBolt}, {0x400000, kBolt}}).empty());
+
     return test::result();
 }

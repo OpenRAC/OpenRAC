@@ -23,6 +23,7 @@ using namespace openrac;
 std::string base64(const std::vector<unsigned char>& bytes) {
     static const char* table = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     std::string out;
+
     for (std::size_t i = 0; i < bytes.size(); i += 3) {
         const unsigned v = (bytes[i] << 16) | ((i + 1 < bytes.size() ? bytes[i + 1] : 0) << 8)
                            | (i + 2 < bytes.size() ? bytes[i + 2] : 0);
@@ -31,12 +32,14 @@ std::string base64(const std::vector<unsigned char>& bytes) {
         out += i + 1 < bytes.size() ? table[(v >> 6) & 63] : '=';
         out += i + 2 < bytes.size() ? table[v & 63] : '=';
     }
+
     return out;
 }
 
 void put(std::vector<unsigned char>& bytes, std::initializer_list<float> values) {
     for (float v : values) {
         unsigned char b[4];
+
         std::memcpy(b, &v, 4);
         bytes.insert(bytes.end(), b, b + 4);
     }
@@ -45,15 +48,19 @@ void put(std::vector<unsigned char>& bytes, std::initializer_list<float> values)
 // A triangle on two joints with two animations, "a" and "b", in DIR/skins/model.gltf.
 void write_model(const std::filesystem::path& dir) {
     std::vector<unsigned char> buffer;
+
     put(buffer, {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1});
     put(buffer, {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, -1, 1});
     put(buffer, {0.0f, 1.0f});
     const float h = std::sqrt(0.5f);
+
     put(buffer, {0, 0, 0, 1, 0, 0, h, h});
     put(buffer, {0, 0, 0, 1, 0, 0, 0, 1, 0});
+
     for (int i = 0; i < 3; ++i) {
         buffer.insert(buffer.end(), {1, 0, 0, 0});
     }
+
     for (int i = 0; i < 3; ++i) {
         put(buffer, {1, 0, 0, 0});
     }
@@ -102,9 +109,11 @@ bool load(
     scene::LevelData level;
     std::vector<std::string> warnings;
     const bool read = scene::load_moby_skins(dir / "skins.json", level, out, error, warnings);
+
     for (const auto& warning : warnings) {
         std::fprintf(stderr, "warning: %s\n", warning.c_str());
     }
+
     return read;
 }
 
@@ -112,11 +121,13 @@ bool load(
 
 int main() {
     const auto dir = std::filesystem::temp_directory_path() / "openrac_moby_skin_test";
+
     std::filesystem::remove_all(dir);
     write_model(dir);
 
     std::string error;
     scene::MobySkins skins;
+
     CHECK(load(
         dir,
         R"({"format": 1, "skins": [
@@ -125,11 +136,14 @@ int main() {
         skins,
         error
     ));
+
     if (!error.empty()) {
         std::fprintf(stderr, "%s\n", error.c_str());
     }
+
     CHECK(skins.by_spawn_id.size() == 2);
     const auto& skin = skins.by_spawn_id[7];
+
     CHECK(skin.scale == 2.0f && skin.rig.animations.size() == 2);
     CHECK(skins.by_spawn_id[9].model == skin.model);  // one model for both
     // Sequence 0 plays the chosen 1; 1 (-1) its own number; 2 (5, not in the rig) and 3 (none,
@@ -149,10 +163,12 @@ int main() {
 
     // A model outside the pack, a broken entry, a model that is not there: refused or left out.
     scene::MobySkins outside;
+
     CHECK(!load(
         dir, R"({"format": 1, "skins": [{"spawn_id": 1, "model": "../x.glb"}]})", outside, error
     ));
     scene::MobySkins bad;
+
     CHECK(!load(
         dir,
         R"({"format": 1, "skins": [{"spawn_id": -3, "model": "skins/model.gltf"}]})",
@@ -160,6 +176,7 @@ int main() {
         error
     ));
     scene::MobySkins missing;
+
     error.clear();
     CHECK(load(
         dir,
@@ -169,5 +186,6 @@ int main() {
     ));
     CHECK(missing.empty());
     std::filesystem::remove_all(dir);
+
     return openrac::test::result();
 }

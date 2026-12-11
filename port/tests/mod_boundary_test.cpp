@@ -113,11 +113,13 @@ const char* const kDiscs[] = {"one"};
 // The binding of the test's game: one disc, one hook point, no aliases, fields or mobys.
 openrac_script_binding binding() {
     openrac_script_binding b{};
+
     b.game = "test";
     b.disc_count = 1;
     b.discs = kDiscs;
     b.point_count = 1;
     b.points = kPoints;
+
     return b;
 }
 
@@ -156,6 +158,7 @@ int lines_with(std::string_view text) {
         },
         &search
     );
+
     return search.found;
 }
 
@@ -165,6 +168,7 @@ void test_a_throwing_call_is_reported(const fs::path& plugins) {
     install(plugins);
     const openrac_script_binding b = binding();
     mods::Host host;
+
     host.game = "test";
     host.version = "one";
     host.openrac_version = "0.0.0";
@@ -180,6 +184,7 @@ void test_a_throwing_call_is_reported(const fs::path& plugins) {
     // The entry point itself: the failure value, and one report.
     const openrac_script_value args[1] = {{4, 0.0}};
     openrac_script_value result{0, 0.0};
+
     CHECK(openrac_script_dispatch(&point(), &g_links[0], args, &result) == 0);
     CHECK(lines_with(kReport) == 1);
 
@@ -202,6 +207,8 @@ int main() {
     fs::remove_all(dir);
     test_a_throwing_call_is_reported(dir / "plugins");
     std::error_code ignored;
+
     fs::remove_all(dir, ignored);
+
     return test::result();
 }

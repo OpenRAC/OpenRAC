@@ -15,6 +15,7 @@
 int main(int argc, char** argv) {
     using namespace openrac;
     int failures = 0;
+
     const auto check = [&](bool ok, const char* what) {
         if (!ok) {
             std::printf("FAIL: %s\n", what);
@@ -31,13 +32,17 @@ int main(int argc, char** argv) {
                        != preview::defaults(1134).size,
             "other-game vendor reward shares the Bolt mesh with independent framing profiles"
         );
+
         for (float angle : {0.0f, 0.5f, 1.5f, 3.0f}) {
             preview::Adjustment native;
+
             native.pitch = 30;
             native.roll = angle * 180.0f / 3.14159265359f;
             auto source = preview::orient(renderer::identity(), native, {0, 0, 0}, false);
             preview::Adjustment upright;
+
             upright.yaw = -90;
+
             for (int id : {645, 1433}) {
                 const auto result = preview::orient(
                     preview::can_hologram_basis(source, id), upright, {0, 0, 0}, false
@@ -48,6 +53,7 @@ int main(int argc, char** argv) {
                     "Nanotech can remains upright through hologram spin"
                 );
             }
+
             check(
                 preview::can_hologram_basis(source, 168) == source,
                 "retail weapon hologram basis is unchanged"
@@ -173,11 +179,13 @@ int main(int argc, char** argv) {
         {
             const renderer::Vec3 offset{.571f, .967f, -.105f};
             const float reference_horizontal = renderer::dot(offset, preview::reference_right);
+
             for (const renderer::Vec3 right :
                  {preview::reference_right,
                   renderer::Vec3{-.707456648f, -.706756830f, 0},
                   renderer::Vec3{.540597796f, .841281294f, 0}}) {
                 const auto adjusted = preview::pivot_anchor(offset, right);
+
                 check(
                     std::abs(renderer::dot(adjusted, right) - reference_horizontal) < .0001f
                         && adjusted[2] == offset[2],
@@ -287,18 +295,22 @@ int main(int argc, char** argv) {
         scene::preview_replaces_class(157, -1, 157, false),
         "centre hologram keeps its previously tested behavior"
     );
+
     for (const renderer::Vec3 eye :
          {renderer::Vec3{10, 0, 3}, {-10, 0, 3}, {0, 10, 3}, {0, -10, 3}}) {
         auto source = renderer::identity();
+
         source[5] = 0;
         source[6] = 1;
         source[9] = -1;
         source[10] = 0;  // tilted source item
         const auto facing = scene::facing_preview(source, eye, {-1, 0, 0}, {0, 0, 1});
         const renderer::Vec3 front{facing[0], facing[1], facing[2]};
+
         check(renderer::dot(front, eye) > 9.9f, "faces cameras on all four sides");
         check(facing[8] == 0 && facing[9] == 0 && facing[10] == 1, "ignores source item tilt");
     }
+
     const auto stem =
         std::filesystem::temp_directory_path()
         / ("reward-animation-"
@@ -306,6 +318,7 @@ int main(int argc, char** argv) {
     const auto bin = stem.string() + ".bin";
     const auto gltf = stem.string() + ".gltf";
     const float keys[] = {0, 1, 0, 0, 0, 2, 0, 0};
+
     {
         std::ofstream out(bin, std::ios::binary);
         out.write(reinterpret_cast<const char*>(keys), sizeof keys);
@@ -322,9 +335,11 @@ int main(int argc, char** argv) {
         "channels":[{"sampler":0,"target":{"node":0,"path":"translation"}}]}]})";
     }
     scene::Model model;
+
     model.bones.resize(1);
     check(scene::load_preview_animation(gltf, model, "idle"), "load exported animation");
     check(model.preview_poses.size() == 60, "sample one-second loop at 60 Hz");
+
     if (model.preview_poses.size() == 60) {
         check(std::abs(model.preview_poses[0][0][12]) < 0.0001f, "initial pose");
         check(
@@ -332,19 +347,24 @@ int main(int argc, char** argv) {
             "interpolate translation in model units"
         );
     }
+
     check(
         !scene::load_preview_animation(gltf, model, "missing"), "missing clip preserves fallback"
     );
     std::filesystem::remove(gltf);
     std::filesystem::remove(bin);
+
     if (argc > 1) {
         scene::LevelData level;
         std::string error;
         const auto loaded = scene::load_model(argv[1], level, error);
+
         check(loaded.has_value(), "load real Kerwan Infobot mesh");
+
         if (loaded) {
             auto& bot = level.models[*loaded];
             const char* clip = argc > 2 ? argv[2] : "seq_00_loop";
+
             check(
                 scene::load_preview_animation(argv[1], bot, clip, &level),
                 "load authored display pose"
@@ -354,16 +374,19 @@ int main(int argc, char** argv) {
                 "frame full animated bounds"
             );
             bool changed = false;
+
             for (const auto& pose : bot.preview_poses) {
                 if (pose != bot.preview_poses.front()) {
                     changed = true;
                 }
+
                 for (const auto& matrix : pose) {
                     for (float value : matrix) {
                         check(std::isfinite(value), "finite real animation pose");
                     }
                 }
             }
+
             if (argc <= 2) {
                 check(changed, "real idle loop animates its joints");
             } else {
@@ -371,5 +394,6 @@ int main(int argc, char** argv) {
             }
         }
     }
+
     return failures ? 1 : 0;
 }

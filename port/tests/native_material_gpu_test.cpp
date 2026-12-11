@@ -66,9 +66,11 @@ std::vector<std::uint8_t> draw(
 ) {
     FrameBuffer target;
     std::string error;
+
     CHECK(target.create(kSide, kSide, error));
     RenderState state{textures, {target.id(), kSide, kSide}, {}};
     EffectRenderer effects("native material effects", EffectPart::All);
+
     CHECK(effects.init(state, error));
     glBindFramebuffer(GL_FRAMEBUFFER, target.id());
     glViewport(0, 0, kSide, kSide);
@@ -79,12 +81,15 @@ std::vector<std::uint8_t> draw(
     glClearDepth(0);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
     FrameInput input;
+
     input.effects = quads;
     input.effect_images = images;
     effects.render(input, state);
     std::vector<std::uint8_t> pixels = target.read_rgba();
+
     effects.release();
     target.release();
+
     return pixels;
 }
 
@@ -92,6 +97,7 @@ std::vector<std::uint8_t> draw(
 // for its twin.
 UiImage texel_image(TexturePool& textures) {
     auto image = std::make_shared<Rgba8Image>(1, 1);
+
     image->set_texel(0, 0, kTexel);
     textures.place(kBlock, textures.add(*image, AlphaScale::Gs, "native material twin"));
     return {0x6E617469766531ull, image, nullptr};  // any hash names the content once
@@ -103,9 +109,11 @@ void test_a_native_quad_draws_as_its_gs_twin() {
     TexturePool textures;
     const std::array<UiImage, 1> images{texel_image(textures)};
     EffectQuad twin = whole_quad();
+
     twin.tex0 = openrac::test::tex0(kBlock, 1, gs::kPsmct32, 0, 0, true);
     twin.alpha = openrac::test::alpha_reg(0, 1, 0, 1);
     EffectQuad native = whole_quad();
+
     native.native = true;
     native.image = 1;
     native.state.blend = Blend::of(BlendMode::Mix);
@@ -113,6 +121,7 @@ void test_a_native_quad_draws_as_its_gs_twin() {
     const std::vector<std::uint8_t> clear = draw(textures, {}, images, grey);
     const std::vector<std::uint8_t> from_words = draw(textures, {&twin, 1}, images, grey);
     const std::vector<std::uint8_t> from_material = draw(textures, {&native, 1}, images, grey);
+
     CHECK(from_words != clear);
     CHECK(from_material == from_words);
 }
@@ -124,6 +133,7 @@ void test_destination_alpha_weighs_a_native_blend() {
     TexturePool textures;
     const std::array<UiImage, 1> images{texel_image(textures)};
     EffectQuad add = whole_quad();
+
     add.native = true;
     add.image = 1;
     add.state.blend = Blend::of(BlendMode::Add);
@@ -131,9 +141,11 @@ void test_destination_alpha_weighs_a_native_blend() {
     add.state.colour_writes = kWriteRed | kWriteGreen | kWriteBlue;
     const std::array<float, 4> unweighted{0.25f, 0.25f, 0.25f, 0.0f};
     const std::array<float, 4> weighted{0.25f, 0.25f, 0.25f, 1.0f};
+
     CHECK(draw(textures, {&add, 1}, images, unweighted) == draw(textures, {}, images, unweighted));
     CHECK(draw(textures, {&add, 1}, images, weighted) != draw(textures, {}, images, weighted));
     EffectQuad mask = add;
+
     mask.state.blend.source_k = 0;
     mask.state.blend.dest_k = 0;
     mask.state.colour_writes = kWriteAlpha;
@@ -166,5 +178,6 @@ int main() {
 
     test_a_native_quad_draws_as_its_gs_twin();
     test_destination_alpha_weighs_a_native_blend();
+
     return openrac::test::result();
 }
