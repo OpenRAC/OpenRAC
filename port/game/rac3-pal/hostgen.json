@@ -44,6 +44,9 @@
     "func_0013B330",
     "func_00381250"
   ],
+  "host_functions": [
+    "openrac_rac3_bolt_pickup_limit"
+  ],
   "groups": [
     {
       "path": "src/frontbin",
