@@ -153,7 +153,11 @@ The menus' level is the multiplayer program's own copy of the front end's routin
 (the catalogue's frontbin rows at level 39's places, frontbin's font print `func_0038E7E8` at
 `0x00592238`) is wrapped in `host/ui2d.c` (list cursor `0x0024CAD0`), its KickVif0Chain and WAD decompressor are the
 boot program's host C (`host/mp.c`), and the window draws its picture as the 2D path alone
-(`profile.cpp` `level_is_menus`). The menus run and take the pad: the network notice, LOCAL PLAY's
+(`profile.cpp` `level_is_menus`). The few mobys the menus draw (the profile editor's skin
+preview, `func_L39_006B7EB0`: the skin and the gun in its hand) go through level 39's MobyProc,
+which is the maps' (`host/mp_maps.c`, `mp/libraries.tsv`): drawn natively with the camera the menu
+set. Run as the game's, it built VU1 packets the port does not draw, and the preview's box stayed
+empty. The menus run and take the pad: the network notice, LOCAL PLAY's
 CREATE GAME page and its options, and EXIT MULTIPLAYER, which starts `SCES_524.56` again through
 its boot screens to the main menu (`menus.py`'s `multiplayer` route).
 

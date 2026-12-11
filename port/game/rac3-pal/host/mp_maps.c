@@ -110,6 +110,17 @@ int mp_func_L39_005B2238(int a0) {
     return 0;
 }
 
+/* Level 39's own MobyProc (the menu's): the maps' (render.c's), so its mobys are drawn natively with
+ * the camera the menu set. The profile editor's skin preview (func_L39_006B7EB0) draws its two
+ * mobys with it, through func_L39_005ABFE8. Run as the game's, it built VU1 packets the port does
+ * not draw, and the preview's box stayed empty. Its caller keeps what it returns as the job list's
+ * end (0x0024BF58) and steps it back 0x10: the end as it came, no job queued (the draw side above
+ * runs none), as the boot program's copy hands it back (render.c's func_003CB798). */
+int mp_func_L39_005B25C8(int a0, int a1, int a2, int a3) {
+    func_L39_005B25C8(a0, a1, a2, a3);
+    return a1;
+}
+
 static inline int sky_draw_shell(int shell) {
     return rac3_sky_draw_shell(shell, L39(MAP_SKY_MATRIX));
 }
