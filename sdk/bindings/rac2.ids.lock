@@ -1,6 +1,8 @@
 # The hook points' ids of rac2, by sdk/tools/gen_binding.py: id, anchor (the function's place
 # on the first disc) and every alias it has had. It only grows: an id is never removed or reused,
 # and an alias once given stays (docs/port/MODS.md, section 4). Regenerated, never edited.
+rac2.arena.joba_win	ntsc:L11:004427B8	Arena_JobaWin,func_L11_004427B8,func_L11_00444008,func_L11_00448010
+rac2.arena.maktar_win	ntsc:L02:003FCCA0	Arena_MaktarWin,func_L02_003FCCA0,func_L02_003FE240,func_L02_004013F8
 rac2.arena.prize	ntsc:L02:003FCDF8	Arena_Prize,func_L02_003FCDF8,func_L02_003FE398,func_L02_00401550
 rac2.armor_vendor.build_list	ntsc:002F71B8	ArmorVendor_BuildList,func_002F71B8,func_002F8038,func_002F8128
 rac2.armor_vendor.buy	ntsc:L00:00373D40	ArmorVendor_Buy,func_L00_00373D40,func_L00_00375068,func_L00_00376810
@@ -24,6 +26,7 @@ rac2.moby.boldan_clock.update	ntsc:L13:004067F8	Moby_BoldanClock_Update,func_L13
 rac2.moby.boldan_cutscene.update	ntsc:L13:0041CD18	Moby_BoldanCutscene_Update,func_L13_0041CD18,func_L13_0041E1E0,func_L13_0041E1E8,func_L13_00421C70
 rac2.moby.box_breaker_pickup.update	ntsc:L01:00416440	Moby_BoxBreakerPickup_Update,func_L01_00416440,func_L01_004179C0,func_L01_0041B900
 rac2.moby.charge_boots_rider.update	ntsc:L11:003F8510	Moby_ChargeBootsRider_Update,func_L11_003F8510,func_L11_003F9A50,func_L11_003FCA30
+rac2.moby.crystal_pickup.update	ntsc:L08:003D4190	Moby_CrystalPickup_Update,func_L08_003D4190,func_L08_003D55E8,func_L08_003D81E8
 rac2.moby.dynamo_pickup.update	ntsc:L01:003CEDA0	Moby_DynamoPickup_Update,func_L01_003CEDA0,func_L01_003D01F8,func_L01_003D2EF0
 rac2.moby.endako_rescue.update	ntsc:L03:003D20F8	Moby_EndakoRescue_Update,func_L03_003D20F8,func_L03_003D3700,func_L03_003D6298
 rac2.moby.glider_pickup.update	ntsc:L08:0040E9B8	Moby_GliderPickup_Update,func_L08_0040E9B8,func_L08_0040FF80,func_L08_004137E8
@@ -45,13 +48,16 @@ rac2.moby.thermanator_area.update	ntsc:L04:00456628	Moby_ThermanatorArea_Update,
 rac2.moby.thermanator_seller.update	ntsc:L04:00434BB0	Moby_ThermanatorSeller_Update,func_L04_00434BB0,func_L04_004362F0,func_L04_00439C28
 rac2.moby.todano_trader.update	ntsc:L12:003B5240	Moby_TodanoTrader_Update,func_L12_003B5240,func_L12_003B6518,func_L12_003B8918
 rac2.moby.tractor_beam_seller.update	ntsc:L01:003D2E50	Moby_TractorBeamSeller_Update,func_L01_003D2E50,func_L01_003D42B0,func_L01_003D7098
+rac2.mod_vendor.buy	ntsc:L00:00373F48	ModVendor_Buy,func_L00_00373F48,func_L00_00375270,func_L00_00376A18
 rac2.planet.unlock	ntsc:002AD7B8	Planet_Unlock,func_002AD7B8,func_002AE318,func_002AE620
 rac2.player.approach_speed	ntsc:L00:002B41B8	Hero_ApproachSpeed,func_L00_002B40E0,func_L00_002B41B8,func_L00_002B42C0
 rac2.player.nanotech_steps	ntsc:L00:002D5E30	Hero_NanotechSteps,func_L00_002D5E30,func_L00_002D61D0,func_L00_002D6380
 rac2.player.take_damage	ntsc:L00:002A4EF8	Hero_TakeDamage,func_L00_002A4D58,func_L00_002A4EF8
 rac2.player.update	ntsc:L00:002A6DD0	Hero_Update,func_L00_002A6CB8,func_L00_002A6DD0,func_L01_002A8B30,func_L01_002A8C48,func_L01_002A8D48,func_L03_002AD428,func_L03_002AD540,func_L03_002AD640
+rac2.race.win	ntsc:L04:0040A220	Race_Win,func_L04_0040A220,func_L04_0040B710,func_L04_0040E7A8
 rac2.save.new_game	ntsc:00298E08	Save_NewGame,func_00298E08,func_002997A0,func_00299BF8
 rac2.save.serialize	ntsc:0029ADA0	Save_Serialize,func_0029ADA0,func_0029B738,func_0029BB90
+rac2.ship_vendor.buy	ntsc:L00:00374348	ShipVendor_Buy,func_L00_00374348,func_L00_00375670,func_L00_00376E18
 rac2.text.by_id	ntsc:00288FB8	Text_ById,func_00288FB8,func_002898E8,func_002899F8
 rac2.vendor.build_list	ntsc:002F6608	Vendor_BuildList,func_002F6608,func_002F7488,func_002F7578
 rac2.vendor.draw_list	ntsc:002F9C80	Vendor_DrawList,func_002F9C80,func_002FAB0C,func_002FACD0,func_L00_00376D40

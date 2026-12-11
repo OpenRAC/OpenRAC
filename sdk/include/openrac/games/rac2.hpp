@@ -475,8 +475,58 @@ struct Moby_ItemRewardTrigger_Update {
     using fn = void (*)(uint32_t);
 };
 
+// Counts a hoverbike race won (race_increment_course_win_count; Barlow's and Joba's race controllers share it): adds one to course's win count, the byte g_game_flag_table[0x4D + course] on Barlow (level 4) or [0x57 + course] on Joba (level 11), courses 0 to 4. The controller calls it as the hero crosses the line first, then pays the course's prize for that count (its third at most) and saves. A replacement sees each race won; one that does not call the original leaves the win uncounted, and no prize is paid for a first win.
+struct Race_Win {
+    static constexpr const char* id = "rac2.race.win";
+    static constexpr const char* name = "Race_Win";
+    static constexpr const char* signature = "void(i32)";
+    using fn = void (*)(int32_t);
+};
+
+// Counts a Megacorp Games challenge won on Maktar Nebula (scene_start_count_views): moby is the arena controller, challenge its number (0 to 13). The first win of challenge 0 plays its scene (the Electrolyzer's); any other win pays its prize (Arena_Prize) and plays a cheer. Then it adds one to the challenge's win count, the byte of g_game_flag_table that arena_get_challenge_save_index gives (0x31 to 0x3B and 0x91 to 0x93), and saves. A replacement sees each challenge won.
+struct Arena_MaktarWin {
+    static constexpr const char* id = "rac2.arena.maktar_win";
+    static constexpr const char* name = "Arena_MaktarWin";
+    static constexpr const char* signature = "void(u32,i32)";
+    using fn = void (*)(uint32_t, int32_t);
+};
+
+// Counts a challenge won in Joba's arena (arena_start_challenge_result_scene): moby is the arena controller, challenge its number. The first win of challenge 0 or 1 plays its scene (the Gravity Boots', the Infiltrator's); any other win pays its prize (Arena_Prize). Challenge 10's win also sets a once-only flag and plays a jingle. Then it adds one to the challenge's win count, the byte of g_game_flag_table that arena_get_challenge_flag_index gives (61 to 72, and 75), and saves. A replacement sees each challenge won.
+struct Arena_JobaWin {
+    static constexpr const char* id = "rac2.arena.joba_win";
+    static constexpr const char* name = "Arena_JobaWin";
+    static constexpr const char* signature = "void(u32,i32)";
+    using fn = void (*)(uint32_t, int32_t);
+};
+
+// Updates a crystal (class 2458, raritanium_pickup_update): Tabora's crystals and Grelbin's moon crystals, one function in both levels. It waits for the hero's harvester, is pulled in and drains; as it runs out it adds one to the crystal count (the word after the bolts, 0x1A79FC on NTSC-U v1.01, which Slim Cognito's ship upgrades spend: ShipVendor_Buy) and marks itself taken (its nibble of g_moby_nibble_table, by its id at +0xB2, for the level), then deletes itself. A taken crystal deletes itself as it loads. A replacement can call the original and see the count rise.
+struct Moby_CrystalPickup_Update {
+    static constexpr const char* id = "rac2.moby.crystal_pickup.update";
+    static constexpr const char* name = "Moby_CrystalPickup_Update";
+    static constexpr const char* signature = "void(u32)";
+    using fn = void (*)(uint32_t);
+};
+
+// Slim Cognito's weapon-mod purchase dialog, once a frame while it is up (UpdateItemPurchaseConfirmation: shop_dispatch_purchase_confirm's mode 1; every level's copy). answer: the address of its i32 answer. Its state is g_vendorUi +0x84 and its row the one under the cursor (+0x80), whose kind (0 to 2), weapon (an item id) and price in platinum bolts are the words at +0x140, +0x144 and +0x148 of g_vendorUi plus 16 a row. 1 opens it, 2 waits for Cross or Triangle, 3 sets the answer: 1 when the platinum bolts pay the price and the weapon has not that mod. At 4 with answer 1 it buys: takes the price, sets the mod's bit (1 << kind * 2) and then its next bit in the weapon's mod byte (the byte at 0x1A7A80 + weapon, NTSC-U v1.01) and rebuilds the list. A replacement can buy a mod of its own at state 4 (and set the answer to 0, so that the original closes the dialog as a refusal does).
+struct ModVendor_Buy {
+    static constexpr const char* id = "rac2.mod_vendor.buy";
+    static constexpr const char* name = "ModVendor_Buy";
+    static constexpr const char* signature = "void(u32)";
+    using fn = void (*)(uint32_t);
+};
+
+// Slim Cognito's ship-upgrade purchase dialog, once a frame while it is up (UpdatePurchaseConfirmationDialog: shop_dispatch_purchase_confirm's mode 2; every level's copy). answer: the address of its i32 answer; the second word is not read. Its state is g_vendorUi +0x84 and its row the one under the cursor (+0x80). 1 opens it, 2 waits for Cross (answer 1) or Triangle (answer 0), then 3 buys with answer 1 and enough crystals (the word after the bolts, which Moby_CrystalPickup_Update counts): takes the row's price, marks its upgrade owned (word 6 of its row, one of 15, of the table the list is built from) and rebuilds the list. A replacement can buy an upgrade of its own at state 3 (and set the answer to 0, so that the original closes the dialog as a refusal does).
+struct ShipVendor_Buy {
+    static constexpr const char* id = "rac2.ship_vendor.buy";
+    static constexpr const char* name = "ShipVendor_Buy";
+    static constexpr const char* signature = "void(u32,u32)";
+    using fn = void (*)(uint32_t, uint32_t);
+};
+
 namespace hooks {
     namespace arena {
+        using joba_win = rac2::Arena_JobaWin;
+        using maktar_win = rac2::Arena_MaktarWin;
         using prize = rac2::Arena_Prize;
     }  // namespace arena
     namespace armor_vendor {
@@ -530,6 +580,9 @@ namespace hooks {
         namespace charge_boots_rider {
             using update = rac2::Moby_ChargeBootsRider_Update;
         }  // namespace charge_boots_rider
+        namespace crystal_pickup {
+            using update = rac2::Moby_CrystalPickup_Update;
+        }  // namespace crystal_pickup
         namespace dynamo_pickup {
             using update = rac2::Moby_DynamoPickup_Update;
         }  // namespace dynamo_pickup
@@ -592,6 +645,9 @@ namespace hooks {
             using update = rac2::Moby_TractorBeamSeller_Update;
         }  // namespace tractor_beam_seller
     }  // namespace moby
+    namespace mod_vendor {
+        using buy = rac2::ModVendor_Buy;
+    }  // namespace mod_vendor
     namespace planet {
         using unlock = rac2::Planet_Unlock;
     }  // namespace planet
@@ -601,10 +657,16 @@ namespace hooks {
         using take_damage = rac2::Hero_TakeDamage;
         using update = rac2::Hero_Update;
     }  // namespace player
+    namespace race {
+        using win = rac2::Race_Win;
+    }  // namespace race
     namespace save {
         using new_game = rac2::Save_NewGame;
         using serialize = rac2::Save_Serialize;
     }  // namespace save
+    namespace ship_vendor {
+        using buy = rac2::ShipVendor_Buy;
+    }  // namespace ship_vendor
     namespace text {
         using by_id = rac2::Text_ById;
     }  // namespace text
