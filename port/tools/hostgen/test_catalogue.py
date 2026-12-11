@@ -178,6 +178,30 @@ class CatalogueTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             asmc.parse_wide({'address': 'a', 'bound': 'b', 'tables': [], 'sites': {'40': {'0': 'what'}}})
 
+    def test_a_rowptr_site_maps_the_pointer_the_code_walks_the_rows_from(self):
+        # asm.wide "rowptr": a slot's first entry of a [row][slot] table (base + slot * 4), mapped
+        # once where it is formed; the row steps after it (+0x20) are the code's own.
+        with tempfile.TemporaryDirectory() as temp:
+            folder = Path(temp)
+            name = 'func_00100000'
+            (folder / 'f.s').write_text(assembler.assemble(name, 0x100000,
+                'addu $8, $2, $5\n'                                   # 0x100000: rowptr r8
+                'addiu $8, $8, 0x20\n'
+                'jr $31\nnop\n', {}))
+            p = Program()
+            f = Function(name, Signature(ctype.Base('int'), (), False, False), asm=True)
+            p.functions[name] = f
+            tr = asmc.Translator(p, asm.read_index([folder], lambda _: -1))
+            tr.wide = asmc.parse_wide({
+                'address': 'wide_address', 'bound': 'wide_bound', 'rowptr': 'wide_rowptr', 'tables': [],
+                'sites': {'core': {'00100000': 'rowptr r8'}}})
+            tr.prepare_signature(f, tr.find(f))
+            text = tr.translate(f).text
+            self.assertLess(text.index('r8 = OPENRAC_EE_S32((openrac_u32)r2 + (openrac_u32)r5)'),
+                            text.index('r8 = OPENRAC_EE_S32((openrac_u32)wide_rowptr((openrac_u32)r8));'))
+            self.assertEqual(text.count('wide_rowptr((openrac_u32)r8)'), 1)
+            self.assertIn('extern openrac_u32 wide_rowptr(openrac_u32);', text)
+
     @unittest.skipUnless(shutil.which('clang'), 'needs Clang')
     def test_unprototyped_call_compiles_after_same_unit_definition(self):
         with tempfile.TemporaryDirectory() as temp:

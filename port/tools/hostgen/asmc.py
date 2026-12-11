@@ -1162,6 +1162,14 @@ class Translator:
                 + lines
                 + [f"r{ins.rd} = {S32(f'(openrac_u32){self.wide['rowoff']}(slot4_, row32_)')}; }}"]
             )
+        site = self._wide_site(ins.addr, "rowptr")
+        if site is not None and self.wide.get("rowptr"):
+            # a slot's first entry of a [row][slot] table (the table's base + slot * 4), from which
+            # the code walks the rows: a slot past 8 goes to the port's table, which keeps the rows'
+            # step.
+            reg = site["register"]
+            fn = self.wide["rowptr"]
+            return lines + ([] if reg == 0 else [f"r{reg} = {S32(f'(openrac_u32){fn}((openrac_u32)r{reg})')};"])
         return lines
 
     def _wide_map(self, site: dict) -> list[str]:
@@ -2413,6 +2421,8 @@ class Translator:
             decl.append(f"    extern openrac_u32 {self.wide['scratch']}(openrac_u32, openrac_u32);")
         if self.wide and self.wide.get("rowoff") and self.wide["rowoff"] in called:
             decl.append(f"    extern openrac_u32 {self.wide['rowoff']}(openrac_u32, openrac_u32);")
+        if self.wide and self.wide.get("rowptr") and self.wide["rowptr"] in called:
+            decl.append(f"    extern openrac_u32 {self.wide['rowptr']}(openrac_u32);")
         if self.wide and self.wide["bound"] in called:
             decl.append(f"    extern int {self.wide['bound']}(int);")
         if self.wide and self.wide["span"] in called:
@@ -2612,7 +2622,7 @@ def parse_wide(table: dict | None) -> dict | None:
     """asm.wide's table (Translator.wide), as hostgen's load_config read it from its file:
     {"address": fn, "bound": fn, "tables": [names], "sites": {program: {address: what}}}, where a
     program is "core" (the executable) or a level's number and what is "ea TABLE", "value TABLE
-    rN", "arg TABLE rN", "rowoff rSLOT rROW", "scratch rSLOT", "bound" or "span" (several at one instruction joined by "; "). The table's
+    rN", "arg TABLE rN", "rowoff rSLOT rROW", "rowptr rN", "scratch rSLOT", "bound" or "span" (several at one instruction joined by "; "). The table's
     id is its place in "tables"."""
     if not table:
         return None
@@ -2628,7 +2638,7 @@ def parse_wide(table: dict | None) -> dict | None:
                     site["table"] = ids[words[1]]
                 if site["kind"] in ("value", "arg"):
                     site["register"] = int(words[2].lstrip("r"))
-                elif site["kind"] == "scratch":
+                elif site["kind"] in ("scratch", "rowptr"):
                     site["register"] = int(words[1].lstrip("r"))
                 elif site["kind"] == "rowoff":
                     site["slot"] = int(words[1].lstrip("r"))
@@ -2637,7 +2647,8 @@ def parse_wide(table: dict | None) -> dict | None:
                     raise ValueError(f"asm.wide: {program} {address}: {what!r} is no site")
                 sites.setdefault((home, int(address, 16)), []).append(site)
     return {"address": table["address"], "bound": table["bound"], "span": table.get("span", ""),
-            "rowoff": table.get("rowoff", ""), "scratch": table.get("scratch", ""), "sites": sites}
+            "rowoff": table.get("rowoff", ""), "rowptr": table.get("rowptr", ""), "scratch": table.get("scratch", ""),
+            "sites": sites}
 
 
 def asm_config(cfg: dict) -> dict | None:

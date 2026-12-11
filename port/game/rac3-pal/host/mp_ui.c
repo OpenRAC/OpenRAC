@@ -193,6 +193,7 @@ void rac3_mp_net_ui_action(const char* key, int value); /* mp_net.c: a server ac
 static openrac_mp_ui* g_ui;  /* the native screens' context, made at the first lobby frame */
 static int g_described;      /* 1 once a description (the vanilla one at least) is in force */
 static int g_vanilla = 1;    /* 1 while the vanilla description is the one in force */
+static int g_server_scores;  /* 1 while a server's description has a scoreboard of its own */
 static int g_bound = -1;     /* the game screen id the open native screen sits on, -1 none */
 static gaddr g_screen;       /* that game screen's object */
 static int g_hidden;         /* 1 while a popup covers the screen: the native one steps aside */
@@ -207,7 +208,8 @@ static int g_modal_layer;    /* 1 while the modal layer draws */
  * (and the room's count against its limit, and a status line: READY n/m, the START countdown), the
  * scores with a scroll bar past a page, and the player's own dialog (team, skin, READY) that Cross
  * on the player's row opens. Its skin names are the game's own texts, so it is built when the lobby
- * is up (build_vanilla). A server's description, or OPENRAC_RAC3_MP_UI, replaces all of it. */
+ * is up (build_vanilla). OPENRAC_RAC3_MP_UI replaces all of it; a server's description goes over it
+ * (rac3_mp_ui_describe): the screens the server names are its own, the others stay these. */
 static const char VANILLA_HEAD[] =
     "{\"schema\": 1, \"name\": \"Up Your Arsenal\", \"screens\": ["
     "{\"id\": \"game_list\", \"columns\": [{\"field\": \"name\", \"width\": 100}],"
@@ -696,8 +698,11 @@ static void open_for(int id, gaddr screen) {
         return;
     }
     /* The staging room and the scoreboard are the port's room's (mp_room.c): without one (offline,
-     * a disc whose tables stay 8) the vanilla description keeps the game's. */
-    if (g_vanilla && (id == SCREEN_STAGING || id == SCREEN_RESULTS) && !rac3_room_active()) {
+     * a disc whose tables stay 8) the game's own stay, as the staging rows come from the room alone
+     * (a native staging screen with no room would hide the game's rows and show none). A server's
+     * own scoreboard reads the results the map left, room or not. */
+    if ((id == SCREEN_STAGING || (id == SCREEN_RESULTS && !g_server_scores))
+        && !rac3_room_active()) {
         return;
     }
     float area[4];
@@ -1096,12 +1101,37 @@ int mp_func_L39_005D69C0(int a0) {
     return mp_func_L39_005D69C0__game(a0);
 }
 
-/* A server's description (the online layer hands it on): the screens open again with it. */
+/* A server's description (the online layer hands it on): the screens open again with it. It goes
+ * over the vanilla one: the screens it names are the server's, and the ones it leaves out stay the
+ * vanilla's, so the staging room, the player's dialog and the scoreboard stay the room's under a
+ * server that describes only its lists (the OpenRAC server's built-in rac3.json names only the game
+ * list; with it, the staging room went back to the game's eight rows, without READY's status line
+ * or the player's dialog). */
 int rac3_mp_ui_describe(const char* json, size_t size) {
-    /* A refused description keeps the one in force. */
-    if (!make_ui() || !openrac_mp_ui_describe(g_ui, json, size)) {
+    if (!make_ui()) {
         return 0;
     }
+    /* Read alone first: a refused description keeps the one in force, and whether the server has
+     * a scoreboard of its own is the server's description's alone. */
+    openrac_mp_ui* alone = openrac_mp_ui_create();
+    if (alone == NULL || !openrac_mp_ui_describe(alone, json, size)) {
+        openrac_mp_ui_destroy(alone);
+        return 0;
+    }
+    const int scores =
+        openrac_mp_ui_open(alone, "scoreboard", 0.0f, 0.0f, 1.0f, 1.0f, OPENRAC_MP_UI_OVERLAY);
+    openrac_mp_ui_destroy(alone);
+    /* A new server's description replaces the last server's whole: the vanilla one comes back
+     * under it. */
+    if (!g_vanilla) {
+        static char vanilla[VANILLA_BYTES];
+        const size_t length = build_vanilla(vanilla, sizeof vanilla);
+        g_vanilla = openrac_mp_ui_describe(g_ui, vanilla, length);
+    }
+    if (!openrac_mp_ui_describe_over(g_ui, json, size)) {
+        return 0;
+    }
+    g_server_scores = scores;
     g_bound = -1;
     g_vanilla = 0;
     return 1;
@@ -1112,10 +1142,50 @@ int rac3_mp_ui_max_players(int fallback) {
     return g_ui != NULL ? openrac_mp_ui_max_players(g_ui, fallback) : fallback;
 }
 
+/* The ASCII letter of each of U+00C0 to U+00FF (the Latin-1 letters), for the game's font. */
+static const char LATIN1_LETTERS[] = "AAAAAAACEEEEIIIIDNOOOOOxOUUUUYTsaaaaaaaceeeeiiiidnooooo/ouuuuyty";
+
+/* `text` (a server's, UTF-8) in what the game's font prints: ASCII and the button tokens (0x10 to
+ * 0x1F) as they are, a Latin-1 letter as its plain one (an accent the font has no glyph for would
+ * print as two wrong ones), anything else as '?', a control character as a space. */
+static void printable_text(const char* text, char* out, size_t size) {
+    size_t n = 0;
+    const unsigned char* p = (const unsigned char*)text;
+    while (*p != 0 && n + 1 < size) {
+        const unsigned c = *p++;
+        if (c < 0x80) {
+            out[n++] = (c >= 0x10 && c != 0x7F) ? (char)c : ' ';
+            continue;
+        }
+        /* A sequence's lead byte: the character it starts. Its continuation bytes go with it. */
+        if (c < 0xC0) {
+            continue;
+        }
+        out[n++] = c == 0xC3 && (*p & 0xC0) == 0x80 ? LATIN1_LETTERS[*p & 0x3F] : '?';
+        while ((*p & 0xC0) == 0x80) {
+            p++;
+        }
+    }
+    out[n] = 0;
+}
+
+/* The server's lobby text `n` (its description's message of the day, then its announcements) in
+ * what the game's font prints, into `out`. Returns 0 past the last; an empty one is "". */
+int rac3_mp_ui_news(int n, char* out, size_t size) {
+    const char* text = g_ui != NULL && !g_vanilla ? openrac_mp_ui_text(g_ui, n) : NULL;
+    if (text == NULL) {
+        return 0;
+    }
+    printable_text(text, out, size);
+    return 1;
+}
+
 /* A server's notice (the online layer hands it on): shown in a modal notice over the lobby. */
 void rac3_mp_ui_notice(const char* text) {
     /* Without the context there are no native screens to show it on; the log has it. */
     if (make_ui()) {
-        openrac_mp_ui_notice(g_ui, text);
+        char printable[512];
+        printable_text(text, printable, sizeof printable);
+        openrac_mp_ui_notice(g_ui, printable);
     }
 }

@@ -139,11 +139,30 @@ void test_a_refused_description_keeps_the_last() {
     openrac_mp_ui_destroy(ui);
 }
 
+// A description over the one in force keeps the screens it leaves out, and takes the ones it names.
+void test_a_description_over_keeps_the_screens_it_leaves_out() {
+    Record record;
+    const openrac_mp_ui_skin skin = skin_of(record);
+    openrac_mp_ui* ui = open_list();
+    const std::string over = R"({"schema": 1, "screens": [
+      {"id": "game_list", "title": "SERVER GAMES",
+       "items": [{"kind": "table", "key": "games", "action": "game:join"}]}]})";
+    CHECK(openrac_mp_ui_describe_over(ui, over.c_str(), over.size()) == 1);
+    CHECK(openrac_mp_ui_open(ui, "rules", 0.0f, 0.0f, 10.0f, 10.0f, OPENRAC_MP_UI_MODAL) == 1);
+    CHECK(
+        openrac_mp_ui_open(ui, "game_list", 0.0f, 0.0f, 400.0f, 300.0f, OPENRAC_MP_UI_OVERLAY) == 1
+    );
+    openrac_mp_ui_draw(ui, &skin);
+    CHECK(!record.texts.empty() && record.texts.front() == "SERVER GAMES");
+    openrac_mp_ui_destroy(ui);
+}
+
 }  // namespace
 
 int main() {
     test_open_shows_a_modal_screen_until_back();
     test_a_notice_is_a_modal_layer();
     test_a_refused_description_keeps_the_last();
+    test_a_description_over_keeps_the_screens_it_leaves_out();
     return openrac::test::result();
 }
