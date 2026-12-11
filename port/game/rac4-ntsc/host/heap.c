@@ -12,6 +12,9 @@
 /* The end of the heap: SetupHeap's start plus its size, from the startup above. */
 #define RAC4_HEAP_END (0x01F38000u + 0x000C6500u)
 
+/* The word that holds the current program break (assumed). */
+static const gaddr kProgramBreak = 0x0016468Cu;
+
 /* Returns the heap's end, the program break's limit. */
 gaddr func_00126B80(void) {
     return RAC4_HEAP_END;
@@ -21,8 +24,7 @@ gaddr func_00126B80(void) {
  * all ones with errno set to ENOMEM when the new break would pass the heap's end. It does not
  * check a negative `increment` against the heap's start. */
 gaddr func_00127298(int increment) {
-    /* 0x0016468C holds the current program break (assumed). */
-    const uint32_t previous = GREF(uint32_t, 0x0016468Cu);
+    const uint32_t previous = GREF(uint32_t, kProgramBreak);
     const uint32_t next = previous + (uint32_t)increment;
 
     /* A break past the heap's end fails, as the retail sbrk does (assumed). */
@@ -34,7 +36,7 @@ gaddr func_00127298(int increment) {
         return UINT32_MAX;
     }
 
-    GREF(uint32_t, 0x0016468Cu) = next;
+    GREF(uint32_t, kProgramBreak) = next;
 
     return previous;
 }
