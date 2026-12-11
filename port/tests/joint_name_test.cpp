@@ -3,6 +3,7 @@
 //
 // Joint names (scene/joint_name.h): joint_ and digits give the number (what follows the digits is
 // ignored); any other name gives the fallback, the joint's place in its skin.
+// The expected values are the naming rule above, applied by hand to each name.
 
 #include <climits>
 #include <string>

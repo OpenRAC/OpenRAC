@@ -64,6 +64,7 @@ bool near(float a, float b) {
 // With no refresh interval, or no swap that waited, a frame is shown when it is drawn.
 void test_a_frame_without_a_refresh_is_shown_when_drawn() {
     const auto now = start();
+
     CHECK(shown_at(now, kCost, 0.0, now - milliseconds(5)) == now + span(kCost));
     CHECK(shown_at(now, kCost, kRefresh, steady_clock::time_point{}) == now + span(kCost));
 }
@@ -73,9 +74,11 @@ void test_a_frame_is_shown_at_the_next_refresh() {
     const auto now = start();
     // Drawn 5 + 4 = 9 ms after the last swap: the first refresh, 16.7 ms after it.
     const auto swap = now - milliseconds(5);
+
     CHECK(shown_at(now, kCost, kRefresh, swap) == swap + span(1 * kRefresh));
     // Drawn 40 + 4 = 44 ms after it: the third refresh (44 / 16.7 = 2.64, rounded up).
     const auto old_swap = now - milliseconds(40);
+
     CHECK(shown_at(now, kCost, kRefresh, old_swap) == old_swap + span(3 * kRefresh));
 }
 
@@ -83,6 +86,7 @@ void test_a_frame_is_shown_at_the_next_refresh() {
 void test_a_frame_is_shown_one_refresh_after_the_swap_at_least() {
     const auto now = start();
     const auto swap = now + milliseconds(10);
+
     CHECK(shown_at(now, kCost, kRefresh, swap) == swap + span(1 * kRefresh));
 }
 
@@ -92,6 +96,7 @@ void test_the_alpha_is_held_at_the_edges_of_a_tick() {
     for (const int rate : kTickRates) {
         const duration<double> period{1.0 / rate};
         const auto tick = start();
+
         // Before the tick and up to the lag, 0.
         CHECK(tick_alpha(tick - milliseconds(1), tick, period) == 0.0f);
         CHECK(tick_alpha(tick, tick, period) == 0.0f);
@@ -108,6 +113,7 @@ void test_the_alpha_runs_over_a_tick() {
     for (const int rate : kTickRates) {
         const duration<double> period{1.0 / rate};
         const auto tick = start();
+
         // One tick on is half a tick past the lag: 0.5.
         CHECK(near(tick_alpha(tick + span(1.0 / rate), tick, period), 0.5f));
         // A quarter of a tick past the lag: 0.25.
@@ -122,6 +128,7 @@ void test_the_alpha_without_a_lag_reaches_the_kept_tick() {
     for (const int rate : kTickRates) {
         const duration<double> period{1.0 / rate};
         const auto tick = start();
+
         CHECK(tick_alpha(tick, tick, period, kLowLatencyLagTicks) == 0.0f);
         CHECK(near(tick_alpha(tick + span(0.5 / rate), tick, period, kLowLatencyLagTicks), 0.5f));
         CHECK(near(tick_alpha(tick + span(1.0 / rate), tick, period, kLowLatencyLagTicks), 1.0f));
@@ -153,6 +160,7 @@ void test_a_cap_holds_a_frame_until_it_is_due() {
 
         const auto step = span(1.0 / cap);
         const auto started = start();
+
         // The first capped frame drew in 1 ms: the next is due a step after it started.
         const auto due =
             openrac::frontend::frame_pacing::next_due({}, started, started + milliseconds(1), step);
@@ -166,10 +174,12 @@ void test_a_cap_holds_a_frame_until_it_is_due() {
 
 // With the lag, frames between ticks stop at the refresh the next tick is shown at that much later.
 void test_frames_between_ticks_stop_a_lag_after_the_next_tick() {
+    // PAL's tick and NTSC's.
     for (const int rate : kTickRates) {
         const duration<double> period(1.0 / rate);
         const auto next_tick = start() + span(period.count());
         const auto lagged = next_tick + duration_cast<steady_clock::duration>(period * kLagTicks);
+
         CHECK(between_limit(next_tick, period, kLagTicks, kCost, kRefresh, start()) == lagged);
         CHECK(between_limit(next_tick, period, kLagTicks, kCost, 0.0, {}) == lagged);
     }
@@ -187,9 +197,11 @@ void test_low_latency_frames_reach_the_refresh_before_the_next_tick_frame() {
     const auto next_tick = tick + span(period.count());
     const auto swap = tick + span(0.009);
     const auto display = shown_at(tick + span(kFast), kCost, kFast, swap);
+
     CHECK(display == swap + span(kFast));
     CHECK(display > next_tick);
     const auto limit = between_limit(next_tick, period, kLowLatencyLagTicks, kCost, kFast, swap);
+
     CHECK(display < limit);
     // The next tick's own frame's refresh is the limit: a frame for it would be shown with it.
     CHECK(limit == shown_at(next_tick, kCost, kFast, swap));
@@ -200,6 +212,7 @@ void test_low_latency_frames_reach_the_refresh_before_the_next_tick_frame() {
 void test_low_latency_frames_without_refreshes_stop_at_the_next_tick() {
     const duration<double> period(1.0 / 60.0);
     const auto next_tick = start() + span(period.count());
+
     CHECK(between_limit(next_tick, period, kLowLatencyLagTicks, kCost, 0.0, start()) == next_tick);
     CHECK(between_limit(next_tick, period, kLowLatencyLagTicks, kCost, kRefresh, {}) == next_tick);
 }
@@ -215,6 +228,7 @@ void test_render_thread_frames_reach_the_refresh_before_the_next_tick_frame() {
     const auto next_tick = start() + span(period.count());
     const double first_shown = 0.0092;
     const auto display = start() + span(first_shown + kFast);
+
     CHECK(display > next_tick);
     const auto limit =
         between_limit(next_tick, period, kLowLatencyLagTicks, kCost, kFast, {}, first_shown);
@@ -232,6 +246,7 @@ void test_render_thread_frames_reach_the_refresh_before_the_next_tick_frame() {
 // being its cost, three times its spread and half a millisecond, no more than the cap's frame.
 void test_a_frame_held_by_its_showing_starts_its_lead_early() {
     const auto due = start();
+
     CHECK(cap_start(CapEdge::Start, due, 0.003) == due);
     CHECK(cap_start(CapEdge::Present, due, 0.003) == due - span(0.003));
     CHECK(cap_start(CapEdge::Present, {}, 0.003) == steady_clock::time_point{});
@@ -243,6 +258,7 @@ void test_a_frame_held_by_its_showing_starts_its_lead_early() {
 // tick, or what leaves the tick's work done by half a tick after its time, the least of them.
 void test_the_tick_waits_for_a_frame_no_longer_than_its_work_allows() {
     const double period = 1.0 / 60.0;
+
     CHECK(tick_slip(1.0 / 144.0, period, kLagTicks, 0.001) == 1.0 / 144.0);
     CHECK(tick_slip(1.0 / 60.0, period, kLagTicks, 0.0) == 0.5 * period);
     CHECK(
@@ -269,5 +285,6 @@ int main() {
     test_render_thread_frames_reach_the_refresh_before_the_next_tick_frame();
     test_a_frame_held_by_its_showing_starts_its_lead_early();
     test_the_tick_waits_for_a_frame_no_longer_than_its_work_allows();
+
     return openrac::test::result();
 }
