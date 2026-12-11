@@ -1041,9 +1041,16 @@ class Translator:
             return True
         # The slot's address taken (`addiu rX, $sp, k` with the slot in the 16 bytes from k): the
         # argument is read through it, as libgcc's dp-bit routines hand their doubles, saved to the
-        # frame, to unpack_d by address (func_00128F90's dpmul).
-        return any(i is not None and i.op in ("addiu", "daddiu") and i.rs == 29 and i.rt != 29
-                   and i.imm <= save.imm < i.imm + 16 for i in map(self.at, self.reach))
+        # frame, to unpack_d by address (func_00128F90's dpmul). A move from $sp (`addu`, `daddu`
+        # or `or rX, $sp, $zero`) takes the address of the slots at 0 so: Up Your Arsenal's profile
+        # editor (level 39's 0x006B7DB0) saves its event, $a1, at 0($sp) and hands its handler
+        # $sp as the event's address, and the hero's rotate (0x006331D0) its three angles so.
+        return any(i is not None and (
+                   (i.op in ("addiu", "daddiu") and i.rs == 29 and i.rt != 29
+                    and i.imm <= save.imm < i.imm + 16)
+                   or (i.op in ("addu", "daddu", "or") and {i.rs, i.rt} == {29, 0}
+                       and i.rd not in (0, 29) and 0 <= save.imm < 16))
+                   for i in map(self.at, self.reach))
 
     def _entry_reads(self, frame_saves: bool = False):
         """The argument registers read before they are written, along the code from the entry up
