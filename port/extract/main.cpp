@@ -33,6 +33,8 @@ int usage(const char* problem) {
 
 }  // namespace
 
+// Reads tools/extractor.py's command line and runs the steps it names. Exits 2 with the help text
+// for a command line it cannot use, 0 for --help, otherwise with run()'s status.
 int main(int argc, char** argv) {
     openrac::extract::Options options;
     bool json = false;

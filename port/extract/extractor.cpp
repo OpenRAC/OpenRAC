@@ -161,7 +161,7 @@ void check_space(const fs::path& dir, std::uint64_t bytes) {
 
     // A file system that cannot say how much room it has is not an error: the writes will tell.
     if (ec) {
-        return;  // a file system that cannot say: let the writes tell
+        return;
     }
 
     // Stop before copying anything when the disc's files plus the margin do not fit.
@@ -253,10 +253,10 @@ void link_or_copy(const fs::path& source, const fs::path& dest, Reporter& report
     report.info(std::format("  disc.iso: copied from {}", source.string()));
 }
 
-// The buildinfo.json that records what was extracted: the serial, the version, the boot
-// executable's SHA-1, the number of files and the hash of their contents.
 // ---- Build information ----
 
+// The buildinfo.json that records what was extracted: the serial, the version, the boot
+// executable's SHA-1, the number of files and the hash of their contents.
 std::string build_info_json(const BuildInfo& b) {
     return std::format(
         "[\n  {{\n    \"serial\": {},\n    \"version\": {},\n    \"elf_sha1\": {},\n"
@@ -695,6 +695,7 @@ void decompile_disc(const Options& options, Reporter& report) {
         // Sort the disc's archive files into the ones written out and the ones that stay in
         // disc.iso.
         for (const DiscFile& f : disc.archive_files()) {
+            // A level's own file is "levels/NN/name": no slash after "levels/NN/", ten characters.
             const bool level_file =
                 f.path.starts_with("levels/") && f.path.find('/', 10) == std::string::npos;
             (f.path == "toc.bin" || level_file ? written : indexed).push_back(f);
