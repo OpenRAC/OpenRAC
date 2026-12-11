@@ -42,7 +42,7 @@ as lumps (`lumps/`), `sectors.tsv` (the map the game reads its sectors by), the 
 I5BOOTN.ELF's records unpacked (`programs/*.records`, which LoadExecPS2 copies in: `host/exec.c`),
 `buildinfo.json`, and the image, which only the level tools read;
 *Build the game* runs `tools/build_port.py rac3-pal --disc {disc}`; *Get the levels ready* reads
-the levels into `assets/port/rac3/pal` (`levels-17.json`), and *Play* runs
+the levels into `assets/port/rac3/pal` (`levels-19.json`), and *Play* runs
 `openrac-rac3-pal --data {data} --window --levels {root}/assets/port/rac3/pal` after a warning that
 the port is early. The game draws a level's world from them ([Drawing the levels](#drawing-the-levels)).
 
@@ -671,7 +671,14 @@ stars and galaxy (below). (18) marks the tie materials the game blends opaque wh
 alpha (ALPHA_1 0x20, Cs; glTF extras `"opaque"`, `extractor/ties.py`), which the window draws solid
 where a picture below full alpha would make a material part-transparent: the Galactic Rangers'
 dropship on Veldin is three ties (6759, 6760 and 6762, moved with it by the game and drawn with the
-mobys) whose hull pictures are at alpha 0x0B to 0x1E, and it was see-through.
+mobys) whose hull pictures are at alpha 0x0B to 0x1E, and it was see-through. (19) adds the moby
+classes' other palettes (manifest `"moby_palettes"`, `extractor/moby_class.py` `class_palettes`):
+a class's header byte 0xB counts its textures and the palettes of each, and a moby with +0x7E bit 7
+set is drawn with palette (+0x7E >> 4) & 7, which MobyProc uploads over the textures' CLUTs. The
+multiplayer troopers (class 4255 and its part 4254) pick their team's each frame: 0 blue, 1 red,
+2 grey (unclaimed). The window draws such a moby with a copy of its class's model wearing that
+palette's pictures (`scene/level.cpp` `read_moby_palettes`, `profile.cpp` `moby_palette`); the
+export had palette 0 alone, and every trooper was blue.
 
 ## The loading screen
 
