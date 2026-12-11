@@ -955,6 +955,12 @@ openrac_add_test(frontend_photo_output SOURCES tests/frontend_photo_output_test.
 # The menu's tab rows (debug/tab_strip.cpp), pure arithmetic.
 openrac_add_test(tab_strip SOURCES tests/tab_strip_test.cpp game/common/debug/tab_strip.cpp
                  INCLUDES .)
+# Material Studio's presets (debug/material_presets.h): the keys each kind of finish writes.
+openrac_add_test(material_presets INCLUDES . LIBS openrac_common)
+# The review queue's camera save (debug/review_queue.cpp): the file it writes and what it refuses.
+openrac_add_test(review_queue SOURCES tests/review_queue_test.cpp game/common/debug/review_queue.cpp
+                 INCLUDES . game/common game/common/include runtime/include
+                 LIBS openrac_common)
   openrac_add_test(effect_attachment SOURCES tests/effect_attachment_test.cpp
                    game/common/frontend/effect_attachment.cpp game/common/frontend/geometry.cpp
                    INCLUDES . runtime/include)

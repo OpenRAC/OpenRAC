@@ -61,6 +61,7 @@ enum Section : std::size_t {
     kSectionCount
 };
 
+// Each section's name in OPENRAC_OVERLAY, by Section.
 constexpr std::array<const char*, kSectionCount> kSectionNames =
     {"frame", "renderer", "memory", "mobys", "game", "shaders"};
 
@@ -125,8 +126,11 @@ const frontend::photo_output::Format& photo_format();
 // photo mode's.
 bool photo_mode_finger(const SDL_TouchFingerEvent& f, Uint32 type);
 
+// Draws the Meat Proxy Review window while s.meat_proxy_review is set (the developer's
+// meat-proxy-review switch). Defined in debug/meat_proxy_review.cpp.
 void meat_proxy_review_window(const Shown& shown);
 
+// Returns the way `camera` looks, in world space: the view matrix's third row, negated.
 inline renderer::Vec3 camera_forward(const renderer::Camera& camera) {
     return {-camera.view[2], -camera.view[6], -camera.view[10]};
 }
@@ -173,14 +177,15 @@ enum class ScriptedAction {
     KeyUp
 };
 
+// One action of the OPENRAC_KEYS script: what it does, at which frame, and whether it was sent.
 struct ScriptedInput {
     std::uint64_t frame = 0;  // the window frame it happens at
     int held = 0;             // and that many held pictures later, while paused there
-    ScriptedAction action = ScriptedAction::Stroke;
-    std::uint8_t button = SDL_BUTTON_LEFT;
-    SDL_Keycode key = 0;  // 0: a pointer or wheel action
-    float x = 0.0f;       // a click's place in the window, in ImGui's coordinates
-    float y = 0.0f;
+    ScriptedAction action = ScriptedAction::Stroke;  // what it does
+    std::uint8_t button = SDL_BUTTON_LEFT;           // the mouse button of a click or button action
+    SDL_Keycode key = 0;                             // 0: a pointer or wheel action
+    float x = 0.0f;     // a click's place in the window, in ImGui's coordinates
+    float y = 0.0f;     // the same, down from the top
     bool done = false;  // put in the event queue already
 };
 
@@ -194,9 +199,9 @@ struct Card {
 // A window a finger scrolls (drag_scroll): whether the finger down now has dragged it, so that it
 // presses nothing, and how fast it goes on moving once the finger has let go, in pixels a second.
 struct Scroll {
-    bool dragged = false;
-    float velocity = 0.0f;
-    bool stopped = false;  // the finger now down stopped the rows gliding: it presses nothing
+    bool dragged = false;   // the finger now down has dragged the rows
+    float velocity = 0.0f;  // the glide's speed after the finger let go, pixels a second
+    bool stopped = false;   // the finger now down stopped the rows gliding: it presses nothing
 };
 
 // How the desktop's menu window moves (debug/menu_window.cpp): its rows' scroll easing to where
@@ -237,9 +242,9 @@ struct ControlsMenu {
     std::string message;           // what the last change said
     // A press just bound that another control also has alone: offered to be taken from it.
     int clash_target = -1;
-    int clash_from = -1;  // the control just changed, under which the choice is shown
-    platform::Binding clash_input;
-    bool confirm_reset = false;  // "Reset" asked once; asked again, it resets
+    int clash_from = -1;            // the control changed last, under which the choice is shown
+    platform::Binding clash_input;  // the press both controls have
+    bool confirm_reset = false;     // "Reset" asked once; asked again, it resets
 };
 
 // A finger on the picture in photo mode: where it came down and where it is now, in pixels.
@@ -255,8 +260,8 @@ constexpr std::size_t kPhotoSettings = 64;
 
 // A camera view kept in photo mode: the camera, its lens and its tilt.
 struct SavedPhotoView {
-    PhotoPose pose;
-    float zoom = 1.0f;
+    PhotoPose pose;     // where the camera is and the way it looks
+    float zoom = 1.0f;  // the lens: the game lens's focal length times this
     float roll = 0.0f;  // degrees
 };
 
@@ -309,10 +314,11 @@ struct PhotoMode {
 struct State {
     CameraDebugSettings
         camera_tools;  // Window-thread developer settings, never shared with worker.
+    // The view a review placed the freecam at (camera.cpp), dropped when the level changes.
     std::optional<CameraDebugPlacement> review_placement;
-    std::uint64_t review_placement_serial = 0;
-    bool camera_reset = false;  // Pending reseed from the game camera.
-    unsigned camera_alt = 0;    // Left/right Alt bits; releasing one must not release the other.
+    std::uint64_t review_placement_serial = 0;  // counts the placements made
+    bool camera_reset = false;                  // Pending reseed from the game camera.
+    unsigned camera_alt = 0;  // Left/right Alt bits; releasing one must not release the other.
     bool camera_right_mouse = false;  // Right-click is an alternative mouse-look hold.
     float camera_look_x = 0,
           camera_look_y = 0;        // Mouse deltas consumed once per displayed snapshot.
@@ -323,30 +329,31 @@ struct State {
     std::uint64_t camera_off_time = 0;
     // The view is gliding back to the game's camera.
     std::atomic<bool> camera_gliding{false};
-    std::vector<ScriptedInput> script;
+    std::vector<ScriptedInput> script;     // the OPENRAC_KEYS actions, in order
     std::optional<ImVec2> script_pointer;  // App-local pointer held by explicit input scripts.
-    SDL_Keymod script_modifiers = SDL_KMOD_NONE;
-    std::filesystem::path script_file;
-    std::filesystem::file_time_type script_file_time{};
-    std::uint64_t script_poll_at = 0;  // OPENRAC_KEYS, in order
-    SDL_Window* window = nullptr;      // as last drawn into
-    int held_pictures = 0;             // pictures of the tick held now
-    bool wanted = false;               // shown from the start
-    bool configured = false;           // the environment was read
-    bool visible = false;              // the panel is shown (F3)
-    bool initialised = false;          // the ImGui context exists
+    SDL_Keymod script_modifiers = SDL_KMOD_NONE;  // the modifier keys the script holds down
+    std::filesystem::path script_file;            // the @file the script is polled from; empty none
+    std::filesystem::file_time_type script_file_time{};  // its write time when last read
+    std::uint64_t script_poll_at = 0;                    // OPENRAC_KEYS, in order
+    SDL_Window* window = nullptr;                        // as last drawn into
+    int held_pictures = 0;                               // pictures of the tick held now
+    bool wanted = false;                                 // shown from the start
+    bool configured = false;                             // the environment was read
+    bool visible = false;                                // the panel is shown (F3)
+    bool initialised = false;                            // the ImGui context exists
+    // The sections open when the panel first shows (OPENRAC_OVERLAY); the frame section by default.
     std::array<bool, kSectionCount> open_at_start = {true, false, false, false, false, false};
 
     // The last tick, as the window gave it.
-    std::string game;
-    std::span<const std::uint8_t> ram;
-    int level = -1;
-    host::GameState state;
-    std::uint32_t draws = 0;
-    std::uint64_t tick = 0;
-    Tick counts;
-    std::uint16_t buttons = 0xFFFF;
-    std::uint8_t analog[4] = {128, 128, 128, 128};
+    std::string game;                               // the running game, as the window names it
+    std::span<const std::uint8_t> ram;              // the game's main memory, owned by the game
+    int level = -1;                                 // the level loaded; -1 none
+    host::GameState state;                          // the game's state the profile read
+    std::uint32_t draws = 0;                        // the renderer's draws in the picture
+    std::uint64_t tick = 0;                         // the tick's number
+    Tick counts;                                    // the tick's counters
+    std::uint16_t buttons = 0xFFFF;                 // the pad's buttons, active low: none pressed
+    std::uint8_t analog[4] = {128, 128, 128, 128};  // the pad's sticks, 128 the middle
 
     // Pause, step, slow motion.
     bool paused = false;       // the game is held: no tick runs
@@ -367,22 +374,23 @@ struct State {
     bool follow_hero = false;        // "inspect": the hero is selected, whichever moby he is now
     bool material_settings = false;  // Unified authoring window, independent of Enhanced Settings.
     std::string material_preset;     // Stable preset id, revalidated after level changes.
-    int material_library_preset = -1;
+    int material_library_preset = -1;  // the preset library's pick (kMaterialPresets); -1 none
     std::optional<std::size_t> material_selection;  // Active slot for the preview.
-    std::vector<std::size_t> material_extra_slots;
+    std::vector<std::size_t> material_extra_slots;  // more slots edited with the selected one
+    // The level's materials the selection was made in; when they change, the extra slots go.
     std::weak_ptr<const scene::MaterialAssets> material_selection_assets;
     bool material_pick_pending = false;  // Resolve the latest picker result in the editor.
     std::string material_error;          // Persistent edit/save diagnostics.
     bool enhanced_settings = false;      // Independent Enhanced Settings window.
-    bool meat_proxy_review = false;
-    ControlsMenu controls;   // the menu's Controls tab
-    bool inspector = false;  // the moby inspector window is open
-    bool labels = false;     // the mobys' classes written in the picture
-    bool near_hero = true;   // the list holds only the mobys within `radius` of the hero
-    float radius = 30.0f;    // in the game's units
-    scene::PickResult picker_result;
-    double picker_export_at = -1;
-    std::string picker_error;
+    bool meat_proxy_review = false;      // the Meat Proxy Review window is open
+    ControlsMenu controls;               // the menu's Controls tab
+    bool inspector = false;              // the moby inspector window is open
+    bool labels = false;                 // the mobys' classes written in the picture
+    bool near_hero = true;            // the list holds only the mobys within `radius` of the hero
+    float radius = 30.0f;             // in the game's units
+    scene::PickResult picker_result;  // what the click picker last hit
+    double picker_export_at = -1;     // ImGui's time moby-picker.json was last written; -1 never
+    std::string picker_error;         // why the last write of it did not happen; empty when it did
 
     // Memory.
     bool memory_viewer = false;               // the memory viewer window is open
@@ -398,10 +406,10 @@ struct State {
     std::optional<std::uint64_t> shot_tick;  // write the next frame under this tick's name
     // Only this part of it: left, top, width, height in pixels from the top left (a photo's crop).
     std::optional<std::array<int, 4>> shot_crop;
-    std::uint64_t shot_every = 0;            // OPENRAC_OVERLAY_SHOT=N:PREFIX
-    std::string shot_prefix;                 // the start of their file names
-    std::uint64_t shot_from = 0;             // OPENRAC_SHOT_FROM: the first tick written
-    int shots = 0;                           // written so far (at most 10,000)
+    std::uint64_t shot_every = 0;  // OPENRAC_OVERLAY_SHOT=N:PREFIX
+    std::string shot_prefix;       // the start of their file names
+    std::uint64_t shot_from = 0;   // OPENRAC_SHOT_FROM: the first tick written
+    int shots = 0;                 // written so far (at most 10,000)
 
     std::string message;     // what the last action said (a reload, a file written)
     bool alt_alone = false;  // Alt went down and no other key since: its release toggles the menu
@@ -485,6 +493,7 @@ struct State {
 
 // The overlay's state: what the last tick gave it and what its panels and windows were set to.
 // Defined in debug/overlay.cpp; only the window's thread touches it.
+// NOLINTNEXTLINE(readability-identifier-naming,cppcoreguidelines-avoid-non-const-global-variables): used by debug_overlay.cpp and program/game_host.cpp outside this pass; renamed when the overlay's state becomes an object (11.4)
 extern State s;
 
 // The last second of frames, averaged (averages()): how many there were, their rates, and where
@@ -680,6 +689,7 @@ void toggle_capture(bool after_drawer);
 // gives them back at its end, its report listing each step's frame time. Started like
 // toggle_capture(true). Defined in debug/capture.cpp.
 void toggle_settings_sweep();
+// Returns how long a settings sweep runs, in seconds: its steps times each step's length.
 double settings_sweep_seconds();
 
 // Whether Enhanced graphics are drawn now: built, started with Vulkan, the level's lighting
@@ -715,13 +725,17 @@ void capture_frame(const Shown& shown);
 void picture_marks(const Shown& shown);
 // Draws unified material authoring controls after the window-thread handoff.
 void material_settings_window(const Shown& shown);
+// Frees the material preview's texture and what it holds of the level, with the context current.
 void release_material_preview();
+// Draws the click picker over the picture and writes what it hits (debug/picker.cpp), when it is on.
 void picker_overlay(const Shown& shown);
 // Reads one native input action; the returned comma begins the next frame/action pair.
 Result<const char*> read_scripted_action(const char*, ScriptedInput&);
 // Delivers due held/drag actions only inside the game, without moving the operating system cursor.
 void refresh_scripted_pointer();
+// Puts the script's actions due at window frame `frame`, `held` held pictures in, into SDL's queue.
 void run_script(std::uint64_t frame, int held);
+// Drops the script's pointer when `event` comes from a real mouse, which then has the pointer.
 void release_scripted_pointer(const SDL_Event& event);
 // Initial inline actions, or an explicit @file whose append-only actions are polled only in diagnostics.
 void configure_scripted_input(std::string_view text);
@@ -742,6 +756,7 @@ void status_notifications();
 void draw_notifications();
 // A press (click or tap) at `at`, in ImGui's coordinates: true when a card took it.
 bool press_notification(ImVec2 at);
+// Says whether any notification card is up or going.
 bool notifications_pending();
 
 // The hint at the start: what opens the menu. Defined in
@@ -767,8 +782,10 @@ void text_coloured(const ImVec4& colour, std::format_string<Args...> fmt, Args&&
 template <typename T>
 T read(std::uint32_t address) {
     T value{};
+
     address = openrac_guest_ram_address_for_size(address, static_cast<std::uint32_t>(s.ram.size()));
 
+    // A read that runs past the end of main memory gives zeros, not bytes from beyond it.
     if (static_cast<std::size_t>(address) + sizeof(T) <= s.ram.size()) {
         std::memcpy(&value, s.ram.data() + address, sizeof(T));
     }
