@@ -2,9 +2,10 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // The port's settings (settings.h) in the game's own options: the rows of the front end's Video
-// options page, drawn and navigated by the game's widgets in the game's font, in place of the game's
-// own rows (PAL's "Video mode", 50 or 60 Hz, which means nothing to a window). For a game whose
-// program describes its front end (game_host.h, openrac_front_end): Ratchet & Clank, every disc.
+// options page, drawn and navigated by the game's widgets in the game's font, in place of the
+// game's own rows (PAL's "Video mode", 50 or 60 Hz, which means nothing to a window). For a game
+// whose program describes its front end (game_host.h, openrac_front_end): Ratchet & Clank, every
+// disc.
 #pragma once
 
 #include <cmath>
@@ -63,14 +64,17 @@ bool update(int loaded_overlay);
 
 // The pause menu's pages of the mods' items (openrac_api.ui_pause_item), made with the Options
 // page's items in each level program, as the Video page: item `index`'s page, its list widget, its
-// kPauseRowsShown rows (0x18 bytes each: the label's text id, the address of an int the widget keeps at
-// 1 and steps on Cross, three value text ids; a 0 label ends them), their ints, its title box (+0x34
-// the title's text id). All 0 before the Options page was seen. mod_ui.cpp fills them.
+// kPauseRowsShown rows (0x18 bytes each: the label's text id, the address of an int the widget
+// keeps at 1 and steps on Cross, three value text ids; a 0 label ends them), their ints, its title
+// box (+0x34 the title's text id). All 0 before the Options page was seen. mod_ui.cpp fills them.
 struct PauseRows {
+    // The addresses in game memory the comment above lists, in its order.
     std::uint32_t page = 0, list = 0, rows = 0, values = 0, title = 0;
 };
 
+// The rows a mod's pause page shows at once.
 constexpr int kPauseRowsShown = 5;
+// Returns the pages of mod item `index`; all 0 before the Options page was seen.
 PauseRows pause_rows(int index);
 
 // What a row of the options pages is pressed with this tick: Cross, Left or Right, or nothing.
@@ -89,16 +93,28 @@ enum class RowPress {
 // without the stick's directions (+0x1B4), `all` with them (+0x1C4), `x` and `y` the left stick
 // (+0x108, +0x10C).
 inline RowPress row_press(std::uint32_t raw, std::uint32_t all, float x, float y) {
-    constexpr std::uint32_t kCross = 0x0040, kRight = 0x2000, kLeft = 0x8000;
+    // The game's pad bits for Cross, Right and Left (seen in game code: PAD_CROSS in pad.h).
+    constexpr std::uint32_t kCross = 0x0040;
+    constexpr std::uint32_t kRight = 0x2000;
+    constexpr std::uint32_t kLeft = 0x8000;
+
+    // Cross wins over a direction pressed in the same tick.
     if (((raw | all) & kCross) != 0) {
         return RowPress::Cross;
     }
+
+    // The d-pad's Left or Right counts however the stick leans.
     if ((raw & (kLeft | kRight)) != 0) {
+        // Right wins when both are down.
         return (raw & kRight) != 0 ? RowPress::Right : RowPress::Left;
     }
+
+    // The stick counts only while it leans more sideways than up or down.
     if ((all & (kLeft | kRight)) != 0 && std::fabs(x) > std::fabs(y)) {
+        // Right wins when both are down.
         return (all & kRight) != 0 ? RowPress::Right : RowPress::Left;
     }
+
     return RowPress::None;
 }
 
@@ -108,8 +124,8 @@ RowPress row_press(std::uint32_t pad);
 // the guest allocations and level program those addresses referred to.
 void savestate_restored();
 
-// The items the Options list is given in place of the game's own (with the Video page's added), or 0
-// while it has the game's.
+// The items the Options list is given in place of the game's own (with the Video page's added), or
+// 0 while it has the game's.
 std::uint32_t options_items();
 
 // The game's language as an index into the port's texts: 0 English, 1 French, 2 German, 3 Spanish,

@@ -32,6 +32,7 @@ void update(int loaded_overlay, std::uint64_t frame);
 // and the game sees none pressed (active low: 0xFFFF).
 void filter_pad(std::uint16_t& buttons, int loaded_overlay);
 
+// Returns whether the menu is open.
 bool is_open();
 
 // Draws the menu over the finished frame (`framebuffer`, `width` x `height` pixels: the game's

@@ -4,6 +4,8 @@
 // The in-game menu's entries (game/common/menu_catalog.h): every option the old menus had is still
 // offered where it was, and the list is whole (a tab, a section, a name and a line of help each).
 
+#include <array>
+#include <cstdint>
 #include <set>
 #include <string>
 #include <string_view>
@@ -155,8 +157,11 @@ constexpr Old kOld[] = {
 
 // Every option of the old menus is offered on the screens it was offered on.
 void keeps_every_old_option() {
+    // Each option of the old menus.
     for (const Old& old : kOld) {
         const Entry& e = entry(old.now);
+
+        // An option no longer offered where it was is named.
         if (!offered(e, old.where)) {
             std::fprintf(
                 stderr,
@@ -165,6 +170,7 @@ void keeps_every_old_option() {
                 old.where == kDesktop ? "desktop" : "touch"
             );
         }
+
         CHECK(offered(e, old.where));
     }
 }
@@ -173,12 +179,16 @@ void keeps_every_old_option() {
 // their order, so a menu drawing them in turn shows each section once.
 void lists_each_entry_once_in_order() {
     const auto all = entries();
+
     CHECK(all.size() == static_cast<std::size_t>(kIds));
     std::set<std::string> sections_seen;
     std::string section;
     int tab = 0;
+
+    // Each entry, in Id's order.
     for (std::size_t i = 0; i < all.size(); ++i) {
         const Entry& e = all[i];
+
         CHECK(static_cast<std::size_t>(e.id) == i);
         CHECK(&entry(e.id) == &e);
         CHECK(e.label != nullptr && *e.label != '\0');
@@ -187,23 +197,32 @@ void lists_each_entry_once_in_order() {
         CHECK(static_cast<int>(e.tab) >= tab);
         tab = static_cast<int>(e.tab);
         const std::string here = std::string(tab_name(e.tab)) + "/" + e.section;
+
+        // A new section is one not seen before.
         if (here != section) {
             CHECK(!sections_seen.contains(here));
             sections_seen.insert(here);
             section = here;
         }
+
+        // Every tab but Program names its section.
         if (e.tab != Tab::Program) {
             CHECK(*e.section != '\0');
         }
     }
+
     // Every tab but Program has something on both kinds of screen, so neither menu has an empty
     // tab (Controls: the bindings; Developer: the overlay).
     for (int t = 0; t < static_cast<int>(Tab::Program); ++t) {
+        // Both kinds of screen.
         for (const std::uint8_t where : {kDesktop, kTouch}) {
             bool any = false;
+
+            // Any entry of this tab on this screen.
             for (const Entry& e : all) {
                 any = any || (static_cast<int>(e.tab) == t && offered(e, where));
             }
+
             CHECK(any);
         }
     }
@@ -212,8 +231,10 @@ void lists_each_entry_once_in_order() {
 // HDR's look sliders are on both kinds of screen (desktop menu and Android drawer), in HDR's
 // section, as sliders.
 void offers_hdr_look_everywhere() {
+    // Each of the HDR look's sliders.
     for (const Id id : {Id::HdrHighlights, Id::HdrSdrHue, Id::HdrSdrChroma, Id::HdrBlowout}) {
         const Entry& e = entry(id);
+
         CHECK(offered(e, kDesktop) && offered(e, kTouch));
         CHECK(e.kind == Kind::Slider && std::string_view(e.section) == "HDR");
     }
@@ -238,13 +259,50 @@ void keeps_game_pages_short() {
         Id::EnhancedGraphics,
     };
     std::set<Id> marked;
+
+    // Each entry of the game's own Video pages.
     for (const Entry& e : entries()) {
+        // Only the entries marked for the game page.
         if ((e.where & kGamePage) != 0) {
             marked.insert(e.id);
             CHECK(e.kind == Kind::Switch || e.kind == Kind::Choice || e.kind == Kind::Slider);
         }
     }
+
     CHECK(marked == wanted);
+}
+
+// Characterisation, pinned before the table's short names (D, T, A, DG, AG) are renamed: how many
+// entries each set of screens has, and an FNV-1a 32 hash of every entry's Id, tab, kind and
+// screens in order, so a renamed short name that changes one entry's screens fails. The numbers
+// are today's, copied from a run.
+void test_each_entry_keeps_its_screens() {
+    // Entries by their screens' bits: desktop 1, touch 2, both 3, with the game page 4 added.
+    std::array<int, 8> per_where{};
+    // FNV-1a 32's offset basis.
+    std::uint32_t h = 2166136261u;
+
+    // Each entry's four small fields, mixed in as bytes.
+    for (const Entry& e : entries()) {
+        ++per_where[e.where & 7u];
+
+        // FNV-1a 32: xor the byte, multiply by the prime.
+        for (const std::uint8_t b :
+             {static_cast<std::uint8_t>(e.id),
+              static_cast<std::uint8_t>(e.tab),
+              static_cast<std::uint8_t>(e.kind),
+              e.where}) {
+            h = (h ^ b) * 16777619u;
+        }
+    }
+
+    CHECK(per_where[1] == 13);
+    CHECK(per_where[2] == 5);
+    CHECK(per_where[3] == 78);
+    CHECK(per_where[5] == 1);
+    CHECK(per_where[7] == 12);
+    CHECK(per_where[0] == 0 && per_where[4] == 0 && per_where[6] == 0);
+    CHECK(h == 0x67ee34f1u);
 }
 
 }  // namespace
@@ -253,15 +311,22 @@ void keeps_game_pages_short() {
 // again by it; the names mods already use stay.
 void names_each_option_once() {
     std::set<std::string> seen;
+
+    // Each entry's mod name.
     for (const Entry& e : entries()) {
         const std::string name = option_name(e.id);
+
         CHECK(!name.empty() && !seen.contains(name));
         seen.insert(name);
+
+        // Each character of the name.
         for (const char c : name) {
             CHECK((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_');
         }
+
         CHECK(option_named(name) == e.id);
     }
+
     CHECK(option_named("rumble_strength") == Id::RumbleStrength);
     CHECK(option_named("vsync") == Id::VSync);
     CHECK(option_named("early_lighting_quality") == Id::EarlyLightingQuality);
@@ -274,5 +339,7 @@ int main() {
     offers_hdr_look_everywhere();
     lists_each_entry_once_in_order();
     names_each_option_once();
+    test_each_entry_keeps_its_screens();
+
     return openrac::test::result();
 }

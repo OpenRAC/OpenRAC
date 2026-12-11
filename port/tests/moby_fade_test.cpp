@@ -20,12 +20,14 @@ using namespace openrac;
 
 std::uint32_t bits_of(float f) {
     std::uint32_t u;
+
     std::memcpy(&u, &f, sizeof(u));
     return u;
 }
 
 float float_of(std::uint32_t u) {
     float f;
+
     std::memcpy(&f, &u, sizeof(f));
     return f;
 }
@@ -37,25 +39,34 @@ std::optional<std::uint8_t> asmc_moby_proc(
 ) {
     float vf1[4], vf2[3], vf3[2], vf24[3], vf19[2];
     std::memcpy(vf1, moby, sizeof(vf1));
+
+    // The eye times 1024, lane by lane (vmul).
     for (int i = 0; i < 3; ++i) {
         vf24[i] = openrac_ps2_mul(eye[i], 1024.0f);
     }
+
     std::int16_t lh;
+
     std::memcpy(&lh, moby + 0x32, sizeof(lh));
     // pminw with the cap, dsll32 by 10 (r2 << 42), qmtc2: the y lane is the low word of r2 << 10.
     const std::int32_t lane = std::min<std::int32_t>(lh, view.draw_cap);
     const auto r2 = static_cast<std::uint64_t>(static_cast<std::int64_t>(lane)) << 42;
     const auto vf4y = static_cast<std::uint32_t>(r2 >> 32);
+
+    // The sphere less the eye, lane by lane (vsub).
     for (int i = 0; i < 3; ++i) {
         vf2[i] = openrac_ps2_sub(vf1[i], vf24[i]);
     }
+
     vf3[0] = openrac_ps2_mul(1.0f, vf1[3]);
     vf3[1] = openrac_ps2_mul(-1.0f, vf1[3]);
     vf19[1] = openrac_ps2_itof(static_cast<std::int32_t>(vf4y));
     const auto& a = view.depth_axis;
     float acc = openrac_ps2_mul(a[0], vf2[0]);
+
     acc = openrac_ps2_add(acc, openrac_ps2_mul(a[1], vf2[1]));
     const float z = openrac_ps2_add(acc, openrac_ps2_mul(a[2], vf2[2]));
+
     vf19[1] = openrac_ps2_sub(vf19[1], vf1[3]);
     vf19[0] = view.near_plane;
     vf1[0] = openrac_ps2_add(vf3[0], z);
@@ -63,15 +74,21 @@ std::optional<std::uint8_t> asmc_moby_proc(
     vf3[0] = openrac_ps2_sub(vf19[0], vf1[0]);
     vf3[1] = openrac_ps2_sub(vf19[1], vf1[1]);
     const std::uint64_t r1 = bits_of(vf3[0]) | (std::uint64_t{bits_of(vf3[1])} << 32);
+
+    // bltz on the far lane's sign: culled.
     if (static_cast<std::int64_t>(r1) < 0) {
         return std::nullopt;
     }
+
+    // bgez on the near lane's sign: culled.
     if (static_cast<std::int64_t>(r1 << 32) >= 0) {
         return std::nullopt;
     }
+
     vf3[1] = float_of(static_cast<std::uint32_t>(openrac_ps2_ftoi(vf3[1])));
     const std::uint64_t r = (bits_of(vf3[0]) | (std::uint64_t{bits_of(vf3[1])} << 32)) >> 39;
     const auto fade = std::min<std::int32_t>(static_cast<std::int32_t>(r), 0x80);
+
     return static_cast<std::uint8_t>(fade);
 }
 
@@ -89,24 +106,33 @@ void matches_the_asm() {
     std::uniform_real_distribution<float> deep(-40.0f, 300.0f);
     std::uniform_int_distribution<int> distance(-8, 400);
     int culled = 0, fading = 0, whole = 0;
+
+    // Each random case: a camera, a view and a moby.
     for (int n = 0; n < 200000; ++n) {
         host::GameState state;
         renderer::Vec3 axis{unit(rng), unit(rng), unit(rng)};
         const float length = std::sqrt(axis[0] * axis[0] + axis[1] * axis[1] + axis[2] * axis[2]);
+
+        // An axis too short to normalise is skipped.
         if (length < 0.1f) {
             continue;
         }
+
+        // The axis made one unit long.
         for (auto& c : axis) {
             c /= length;
         }
+
         state.camera_position = {spot(rng), spot(rng), spot(rng) * 0.2f};
         state.forward = axis;
         host::GameState::MobyView view;
+
         view.depth_axis = {axis[0], axis[1], axis[2]};
         view.draw_cap = n % 7 == 0 ? std::uniform_int_distribution<int>(0, 200)(rng) : 0x7FFF;
         view.near_plane = n % 3 == 0 ? 0.0f : 0.1f * 1024.0f;
         state.moby_view = view;
         const auto dd = static_cast<std::int16_t>(distance(rng));
+
         // Near the fade's edge often: the sphere's far side within the last 16 units.
         const float depth =
             n % 2 == 0 ? deep(rng)
@@ -114,16 +140,24 @@ void matches_the_asm() {
         const float side = unit(rng) * depth * 0.5f;
         const float radius = std::fabs(unit(rng)) * 6.0f;
         float sphere[4];
+
+        // Each of the sphere's three coordinates: along the axis, then across it.
         for (int i = 0; i < 3; ++i) {
             const float across = i == 2 ? axis[0] : (i == 0 ? -axis[1] : axis[2]);
+
             sphere[i] = (state.camera_position[i] + axis[i] * depth + across * side) * 1024.0f;
         }
+
         sphere[3] = radius * 1024.0f;
         std::uint8_t moby[0x100] = {};
+
         place(moby, sphere, dd);
         const auto expect = asmc_moby_proc(moby, state.camera_position, view);
         const auto got = game::rac1::moby_distance_fade(moby, state);
+
         CHECK(expect == got);
+
+        // Counted by the branch it took.
         if (!expect) {
             ++culled;
         } else if (*expect < 0x80) {
@@ -132,6 +166,7 @@ void matches_the_asm() {
             ++whole;
         }
     }
+
     // Every branch was taken many times.
     CHECK(culled > 1000 && fading > 1000 && whole > 1000);
 }
@@ -139,10 +174,12 @@ void matches_the_asm() {
 // Hand-picked cases: the fade over the last 16 units, the cap, the eye inside the sphere.
 void the_last_16_units() {
     host::GameState state;
+
     state.camera_position = {100.0f, 0.0f, 0.0f};
     state.forward = {1.0f, 0.0f, 0.0f};
     state.moby_view = host::GameState::MobyView{{1.0f, 0.0f, 0.0f}, 0x7FFF, 0.1f * 1024.0f};
     std::uint8_t moby[0x100] = {};
+
     const auto at = [&](float depth, float r, std::int16_t dd) {
         const float sphere[4] = {(100.0f + depth) * 1024.0f, 0.0f, 0.0f, r * 1024.0f};
         place(moby, sphere, dd);
@@ -172,6 +209,7 @@ void the_last_16_units() {
     state.forward = {1.0f, 0.0f, 0.0f};
     state.moby_view = host::GameState::MobyView{{1.0f, 0.0f, 0.0f}, 960, 0.1f * 1024.0f};
     const float none[4] = {};
+
     place(moby, none, 0x1FF);
     CHECK(!asmc_moby_proc(moby, state.camera_position, *state.moby_view));
     CHECK(!game::rac1::moby_distance_fade(moby, state));
@@ -185,11 +223,13 @@ void the_last_16_units() {
 // Captures exactly one bobbing emitter for the glow-only pickup while it is active.
 void test_nanotech_orb_without_mesh(const game::rac1::GameAddresses& addresses) {
     std::vector<std::uint8_t> ram(0x200000);
+
     const auto write = [&](std::uint32_t address, auto value) {
         std::memcpy(ram.data() + address, &value, sizeof(value));
     };
     constexpr std::uint32_t orb = 0x1000;
     constexpr std::uint32_t vars = 0x1100;
+
     write(addresses.moby_first, orb);
     write(addresses.moby_end, orb + 0x100);
     write(orb + 0x10, renderer::Vec3{10.0f, 20.0f, 30.0f});
@@ -197,16 +237,21 @@ void test_nanotech_orb_without_mesh(const game::rac1::GameAddresses& addresses) 
     write(orb + 0xA6, std::uint16_t{806});
     write(vars, 0.25f);
 
+    // Each orb state, active (1, 2) or not.
     for (const auto state : std::array<std::uint8_t, 5>{0, 1, 2, 3, 0xFE}) {
         write(orb + 0x20, state);
         const auto captured = game::rac1::read_game_state(ram, addresses);
+
         CHECK(captured.mobys.empty());
+
+        // Only the active states show the orb.
         if (state == 1 || state == 2) {
             CHECK(captured.nanotech_orbs == (std::vector<renderer::Vec3>{{10, 20, 30.75f}}));
         } else {
             CHECK(captured.nanotech_orbs.empty());
         }
     }
+
     write(orb + 0x20, std::uint8_t{1});
     write(vars, -0.25f);
     CHECK(
@@ -214,16 +259,154 @@ void test_nanotech_orb_without_mesh(const game::rac1::GameAddresses& addresses) 
         == (std::vector<renderer::Vec3>{{10, 20, 30.25f}})
     );
 }
+
+// A camera at x 100 looking down +x, with the view block known and Draw distance's `scale`.
+host::GameState scaled_view(float scale) {
+    host::GameState state;
+
+    state.camera_position = {100.0f, 0.0f, 0.0f};
+    state.forward = {1.0f, 0.0f, 0.0f};
+    // 0x7FFF: no cap; the near plane 0.1 units in the game's 1/1024 units.
+    state.moby_view = host::GameState::MobyView{{1.0f, 0.0f, 0.0f}, 0x7FFF, 0.1f * 1024.0f};
+    state.moby_view->scale = scale;
+
+    return state;
+}
+
+// The fade of a moby `depth` units ahead of `state`'s camera, radius `r`, draw distance `dd`.
+std::optional<std::uint8_t> ahead(
+    const host::GameState& state, float depth, float r, std::int16_t dd
+) {
+    std::uint8_t moby[0x100] = {};
+    const float sphere[4] = {(100.0f + depth) * 1024.0f, 0.0f, 0.0f, r * 1024.0f};
+
+    place(moby, sphere, dd);
+    return host::moby_proc_distance_fade(moby, state);
+}
+
+// Draw distance scaled by 2: the reach is twice +0x32 and the fade runs over its last 16 units
+// (fade = (reach - depth) * 1024 >> 7, at most 0x80).
+void test_a_scaled_reach_fades_over_its_last_16_units() {
+    const host::GameState state = scaled_view(2.0f);
+
+    // 64 * 2 = 128 units of reach: 28 short of it, whole.
+    CHECK(ahead(state, 100.0f, 1.0f, 64) == std::uint8_t{0x80});
+    // 8 units short: 8 * 1024 >> 7 = 0x40.
+    CHECK(ahead(state, 120.0f, 1.0f, 64) == std::uint8_t{0x40});
+    // 1 unit short: 1024 >> 7 = 8.
+    CHECK(ahead(state, 127.0f, 1.0f, 64) == std::uint8_t{0x08});
+    // Past it.
+    CHECK(!ahead(state, 129.0f, 1.0f, 64));
+    // The radius does not reach farther: the far test is reach less the centre's depth, as the
+    // game's (reach - r) - (z - r) (pinned as found).
+    CHECK(!ahead(state, 129.0f, 10.0f, 64));
+}
+
+// Scaled or Unlimited, a moby wholly nearer than the near plane, or with no draw distance, is culled.
+void test_a_scaled_reach_keeps_the_near_plane_and_the_zero_distance() {
+    // 2: twice the reach; 0: Unlimited.
+    for (const float scale : {2.0f, 0.0f}) {
+        const host::GameState state = scaled_view(scale);
+
+        // 5 units behind the eye, radius 1: its near side is behind the near plane.
+        CHECK(!ahead(state, -5.0f, 1.0f, 64));
+        CHECK(!ahead(state, 10.0f, 1.0f, 0));
+        CHECK(!ahead(state, 10.0f, 1.0f, -3));
+    }
+
+    // The cap below 1 culls too.
+    host::GameState capped = scaled_view(2.0f);
+
+    capped.moby_view->draw_cap = 0;
+    CHECK(!ahead(capped, 10.0f, 1.0f, 64));
+}
+
+// Unlimited (a scale of 0 or less) draws whole up to 4096 units, the nearest point of the sphere.
+void test_unlimited_reaches_4096_units_whole() {
+    // 0 and -1 both stand for Unlimited.
+    for (const float scale : {0.0f, -1.0f}) {
+        const host::GameState state = scaled_view(scale);
+
+        // 4000 units out, far past its 64: whole.
+        CHECK(ahead(state, 4000.0f, 1.0f, 64) == std::uint8_t{0x80});
+        // Its centre 4097 units out, its nearest point 4095: still whole.
+        CHECK(ahead(state, 4097.0f, 2.0f, 64) == std::uint8_t{0x80});
+        // Its nearest point 4199 units out: past the reach.
+        CHECK(!ahead(state, 4200.0f, 1.0f, 64));
+    }
+}
+
+// Without the view block the host's floats decide: whole or culled, never a fade, the radius
+// counted only on the near side.
+void test_without_the_view_block_the_host_decides() {
+    host::GameState state = scaled_view(1.0f);
+
+    state.moby_view.reset();
+    // 40 of its 64 units: whole; 63 and exactly 64: still whole, with no fade (pinned as found).
+    CHECK(ahead(state, 40.0f, 1.0f, 64) == std::uint8_t{0x80});
+    CHECK(ahead(state, 63.0f, 1.0f, 64) == std::uint8_t{0x80});
+    CHECK(ahead(state, 64.0f, 1.0f, 64) == std::uint8_t{0x80});
+    // Its centre past 64: culled, however far its radius reaches back (pinned as found).
+    CHECK(!ahead(state, 64.5f, 10.0f, 64));
+    // Near side at the eye or behind it (depth + radius <= 32 / 1024): culled; 0.5 ahead: whole.
+    CHECK(!ahead(state, -1.0f, 1.0f, 64));
+    CHECK(ahead(state, -1.0f, 1.5f, 64) == std::uint8_t{0x80});
+    // A sphere that is not a number.
+    CHECK(!ahead(state, std::numeric_limits<float>::quiet_NaN(), 1.0f, 64));
+}
+
+// Without the view block the side cull still applies: 1000 units to the side at a depth of 10 is
+// past the cone of tangent 8 ((10 + 1) * 8 + 1 = 89 units wide there).
+void test_without_the_view_block_the_sides_cull() {
+    host::GameState state = scaled_view(1.0f);
+
+    state.moby_view.reset();
+    std::uint8_t moby[0x100] = {};
+    const float side[4] = {110.0f * 1024.0f, 1000.0f * 1024.0f, 0.0f, 1024.0f};
+
+    // 2000: a draw distance past the side's reach, so only the side cull can cull it.
+    place(moby, side, 2000);
+    CHECK(!host::moby_proc_distance_fade(moby, state));
+    // 80 units to the side: within 89, drawn.
+    const float near_side[4] = {110.0f * 1024.0f, 80.0f * 1024.0f, 0.0f, 1024.0f};
+
+    place(moby, near_side, 2000);
+    CHECK(host::moby_proc_distance_fade(moby, state) == std::uint8_t{0x80});
+}
+
+// The freecam's reach: the draw distance alone without the view block (no cap), scaled with it.
+void test_the_free_camera_reach_follows_the_scale() {
+    std::uint8_t moby[0x100] = {};
+
+    // A moby `behind` units behind the camera at x 100, radius 1, draw distance 64.
+    const auto behind = [&](const host::GameState& state, float back) {
+        const float sphere[4] = {(100.0f - back) * 1024.0f, 0.0f, 0.0f, 1024.0f};
+        place(moby, sphere, 64);
+        return host::moby_free_camera_reach(moby, state);
+    };
+    host::GameState state = scaled_view(2.0f);
+
+    // 2 * 64 = 128: 119 units away is kept, 139 is not.
+    CHECK(behind(state, 120.0f) == std::uint8_t{0x80});
+    CHECK(!behind(state, 140.0f));
+    // Without the view block: 64 units, no cap; 63 away is kept, 69 is not.
+    state.moby_view.reset();
+    CHECK(behind(state, 64.0f) == std::uint8_t{0x80});
+    CHECK(!behind(state, 70.0f));
+}
+
 }  // namespace
 
 // The freecam: a moby behind the game's camera is kept by its draw distance in any
 // direction; past it, with no draw distance, or with a sphere that is not a number, it is not.
 void the_free_camera_reaches_behind() {
     host::GameState state;
+
     state.camera_position = {100.0f, 0.0f, 0.0f};
     state.forward = {1.0f, 0.0f, 0.0f};
     state.moby_view = host::GameState::MobyView{{1.0f, 0.0f, 0.0f}, 0x7FFF, 0.1f * 1024.0f};
     std::uint8_t moby[0x100] = {};
+
     const auto at = [&](float x, float r, std::int16_t dd) {
         const float sphere[4] = {x * 1024.0f, 0.0f, 0.0f, r * 1024.0f};
         place(moby, sphere, dd);
@@ -239,6 +422,7 @@ void the_free_camera_reaches_behind() {
     CHECK(at(-2000.0f, 1.0f, 64) == std::uint8_t{0x80});
     CHECK(!at(-9000.0f, 1.0f, 64));  // Pokitaru's class 1161, far out
     const float nan = std::numeric_limits<float>::quiet_NaN();
+
     CHECK(!at(nan, 1.0f, 64));
 }
 
@@ -246,7 +430,14 @@ int main() {
     matches_the_asm();
     the_last_16_units();
     the_free_camera_reaches_behind();
+    test_a_scaled_reach_fades_over_its_last_16_units();
+    test_a_scaled_reach_keeps_the_near_plane_and_the_zero_distance();
+    test_unlimited_reaches_4096_units_whole();
+    test_without_the_view_block_the_host_decides();
+    test_without_the_view_block_the_sides_cull();
+    test_the_free_camera_reach_follows_the_scale();
     test_nanotech_orb_without_mesh(game::rac1::kRac1PalLevels[0]);
     test_nanotech_orb_without_mesh(game::rac1::kRac1NtscLevels[0]);
+
     return openrac::test::result();
 }

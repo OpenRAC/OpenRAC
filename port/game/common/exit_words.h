@@ -11,15 +11,18 @@
 
 namespace openrac::frontend::exit_menu {
 
+// The port's texts for the Exit item, as indexes into kWords and kLongest.
 enum Text {
     kExit,  // the main menu's row
     kAsk,   // the question page's title
-    kYes,
-    kNo,
+    kYes,   // the question's first answer
+    kNo,    // its second
     kTextCount
 };
 
+// One text in each of the game's languages.
 struct Words {
+    // The text in the five languages, in the order the file comment gives.
     const char* text[5];
 };
 

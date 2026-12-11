@@ -2,10 +2,10 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // The game fixes: what the port changes from the console's behaviour that a player may switch back.
-// Each is an entry of kind "fix" in the game's list of differences (port/game/<game>/differences.json),
-// a setting of its own in the settings file (`fix_... = 1`, settings.cpp) and a switch on the
-// launcher's page for the game. The game's own menus do not list them.
-// docs/port/SETTINGS.md section 8 says how one is added.
+// Each is an entry of kind "fix" in the game's list of differences
+// (port/game/<game>/differences.json), a setting of its own in the settings file (`fix_... = 1`,
+// settings.cpp) and a switch on the launcher's page for the game. The game's own menus do not list
+// them. docs/port/SETTINGS.md section 8 says how one is added.
 //
 // The table is the program's disc's fixes, written at configure time from that file
 // (cmake/Differences.cmake). The code a fix changes asks for its flag once
@@ -14,6 +14,7 @@
 
 namespace openrac::fixes {
 
+// One fix of the program's table, a row of the game's differences file.
 struct Fix {
     const char* key;   // the setting's key: fix_wide_moby_effects
     const char* name;  // the launcher's label: Glows and particles

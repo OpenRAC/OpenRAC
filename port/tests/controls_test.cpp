@@ -348,6 +348,25 @@ void test_store_players(const fs::path& dir) {
     CHECK(devices.find("pad-y = Pad Y") != std::string::npos);
 }
 
+// The global file is global.ini and the game's is named for the game, both in the store's folder;
+// a folder with no files reads as empty files, each binding from the defaults.
+void test_store_paths_and_an_empty_folder(const fs::path& dir) {
+    fs::create_directories(dir);
+    Store store;
+
+    store.open(dir, "rac2", {});
+    CHECK(store.game() == "rac2");
+    CHECK(store.path(Scope::Global) == dir / "global.ini");
+    CHECK(store.path(Scope::Game) == dir / "rac2.ini");
+    CHECK(!store.file(Scope::Global).get("bind_cross"));
+    CHECK(!store.file(Scope::Game).get("bind_cross"));
+    const int cross = openrac::platform::target_of(Button::Cross);
+
+    CHECK(store.origins().pad[static_cast<std::size_t>(cross)] == Layer::Default);
+    CHECK(store.origins(1).keys[static_cast<std::size_t>(cross)] == Layer::Default);
+    CHECK(store.players() == openrac::platform::default_players());
+}
+
 }  // namespace
 
 int main() {
@@ -367,6 +386,7 @@ int main() {
     test_controller_ids();
     test_store_players(dir / "players");
     test_players_own_controls(dir / "own");
+    test_store_paths_and_an_empty_folder(dir / "empty");
     fs::remove_all(dir, error);
 
     return openrac::test::result();
