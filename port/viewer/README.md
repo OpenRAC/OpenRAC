@@ -89,8 +89,9 @@ lighting and the texture upscaler; rac1's profile (`game/rac1/game_state.h`) for
 
 ## State and threads
 
-One thread. `main` reads the options and `run` owns everything else on its stack: the level, the
-window, the renderer, the scene, the camera and the frame buffer, released at the end of the run.
+One thread. `main` reads the options; `run` and the functions it calls own everything else on
+their stacks: the level, the window, the renderer, the scene, the camera and the frame buffer,
+released at the end of the run.
 
 ## Errors
 
