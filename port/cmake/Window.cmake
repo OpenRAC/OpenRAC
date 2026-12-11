@@ -968,6 +968,18 @@ openrac_add_test(scenery_capture SOURCES tests/scenery_capture_test.cpp
                  game/common/frontend/scenery_capture.cpp INCLUDES . runtime/include)
 openrac_add_test(ui_images SOURCES tests/ui_images_test.cpp
                  game/common/frontend/ui_images.cpp game/common/frontend/game_image_sources.cpp INCLUDES . game/common/include runtime/include)
+# A mod's sound files (frontend/mod_media.cpp): the WAV forms it decodes and the files it refuses.
+openrac_add_test(mod_media SOURCES tests/mod_media_test.cpp game/common/frontend/mod_media.cpp
+                 INCLUDES . game/common/include runtime/include LIBS openrac_viewer_third_party)
+# The display list stream (frontend/list_stream.cpp): the image and tick records it writes.
+openrac_add_test(list_stream SOURCES tests/list_stream_test.cpp
+                 game/common/frontend/list_stream.cpp INCLUDES . LIBS openrac_common)
+# The draw coverage counts (frontend/draw_coverage.cpp): the JSON file they are written to.
+openrac_add_test(draw_coverage SOURCES tests/draw_coverage_test.cpp
+                 game/common/frontend/draw_coverage.cpp INCLUDES . LIBS openrac_common)
+# The effects recording (frontend/effects_dump.cpp): the frames it takes and what a snapshot holds.
+openrac_add_test(effects_dump SOURCES tests/effects_dump_test.cpp
+                 game/common/frontend/effects_dump.cpp INCLUDES . LIBS openrac_renderer)
 openrac_add_test(frontend_pacing SOURCES tests/frontend_pacing_test.cpp
                  game/common/frontend/pacing.cpp INCLUDES .)
 openrac_add_test(frame_limiter SOURCES tests/frame_limiter_test.cpp

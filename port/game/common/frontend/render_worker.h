@@ -52,14 +52,14 @@ public:
 private:
     // Executes jobs without holding the handoff lock; exceptions are returned to the producer.
     void run();
-    std::mutex m_mutex;                 // Guards every handoff field below.
-    std::condition_variable m_changed;  // Job arrival, completion or shutdown.
-    std::function<void()> m_job;        // The queued job owns its snapshot.
+    std::mutex m_mutex;                        // Guards every handoff field below.
+    std::condition_variable m_changed;         // Job arrival, completion or shutdown.
+    std::function<void()> m_job;               // The queued job owns its snapshot.
     stats::FrameContext* m_profile = nullptr;  // The producer keeps it alive until completion.
-    std::int64_t m_frame = -1;          // Frame of the queued job, guarded by m_mutex.
-    std::source_location m_submitted_at;
-    bool m_busy = false;                // Includes queued and executing work.
-    bool m_stopping = false;            // Set only after the final job completes.
+    std::int64_t m_frame = -1;                 // Frame of the queued job, guarded by m_mutex.
+    std::source_location m_submitted_at;  // Where the queued job was submitted, guarded by m_mutex.
+    bool m_busy = false;                  // Includes queued and executing work.
+    bool m_stopping = false;              // Set only after the final job completes.
     std::optional<std::string> m_failure;  // A worker failure, reported by finish/submit.
     const std::fenv_t
         m_environment;       // Producer's rounding and denormal mode, fixed before thread startup.

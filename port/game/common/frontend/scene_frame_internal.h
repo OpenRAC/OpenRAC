@@ -45,6 +45,7 @@ host::GameState blend_camera(
 // The move the moby at `address` made the tick before the last, when known (Kept::prev_paces).
 inline const renderer::Vec3* moby_pace(const Kept& scene, std::uint32_t address) {
     const auto it = scene.prev_paces.find(address);
+
     return it == scene.prev_paces.end() ? nullptr : &it->second;
 }
 

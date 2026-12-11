@@ -161,19 +161,17 @@ port/game/common/frontend.cpp	port/game/common/frontend/world.cpp	047f0b31fd78ad
 port/game/common/frontend.cpp	port/game/common/frontend/world.cpp	54fc688eacb9b30694670ae3
 port/game/common/frontend.cpp	port/game/common/main.cpp	177e51e8ee778e9b1af16f91
 port/game/common/frontend.cpp	port/scene/level_renderer.cpp	0371650529b86c39c9fb8299	was here before the gate (#1108); its module's conventions pass removes it or gives its reason
-port/game/common/frontend/camera_latch.cpp	port/game/common/frontend/camera_latch.cpp	99f140dad13e68c2305134a1
 port/game/common/frontend/camera_latch.cpp	port/game/rac2/host/weapon_shots.c	a3f4d26f32b345a8df18703b
 port/game/common/frontend/frame.cpp	port/game/common/frontend/frame.cpp	0a98f3b090c5c4ba0be3117d
 port/game/common/frontend/frame.cpp	port/game/common/frontend/frame.cpp	485c58ded0464f15974dd9fd
-port/game/common/frontend/frame.cpp	port/game/common/frontend/frame.cpp	88240a31c4b1654f1f784572
 port/game/common/frontend/frame.cpp	port/game/common/frontend/frame.cpp	b09d9e0e8313cae52e3482a6
 port/game/common/frontend/frame.cpp	port/game/common/frontend/frame.cpp	ed139c273e50955cec7b82a2
-port/game/common/frontend/frame.cpp	port/game/common/frontend/input.cpp	a106f80233a98e9d45b20b11
+port/game/common/frontend/frame.cpp	port/game/common/frontend/input.cpp	c326056088904e57072ba393	include lists: files of one module include the same headers
 port/game/common/frontend/frame.cpp	port/game/common/frontend/interpolation.cpp	55d8f4082ca10a7964e5f2d8
 port/game/common/frontend/frame.cpp	port/game/common/frontend/scene_frame.cpp	697384ad0db0c69769bf96bf
 port/game/common/frontend/geometry.cpp	port/game/common/frontend/geometry.cpp	91268aacb35f897e0fc259e3
 port/game/common/frontend/geometry.cpp	port/game/common/frontend/geometry.cpp	e199e921d7a7300ec96fb226
-port/game/common/frontend/input.cpp	port/game/common/frontend/interpolation.cpp	a106f80233a98e9d45b20b11
+port/game/common/frontend/input.cpp	port/game/common/frontend/interpolation.cpp	c326056088904e57072ba393	include lists: files of one module include the same headers
 port/game/common/frontend/input.cpp	port/game/common/frontend/interpolation.cpp	fcbb9f97f3aa3ac05190e255
 port/game/common/frontend/input.cpp	port/game/common/frontend/world.cpp	5b315e909d64ff7b81cf216c
 port/game/common/frontend/input.cpp	port/game/common/main.cpp	5b315e909d64ff7b81cf216c
@@ -189,16 +187,13 @@ port/game/common/frontend/scene_frame.cpp	port/game/common/frontend/world.cpp	04
 port/game/common/frontend/scene_frame.cpp	port/game/common/main.cpp	076a3a126e877eb6fe0595b9
 port/game/common/frontend/scene_frame.cpp	port/scene/level_renderer.cpp	0371650529b86c39c9fb8299	was here before the gate (#1108); its module's conventions pass removes it or gives its reason
 port/game/common/frontend/scene_frame.cpp	port/scene/level_renderer.h	e92f4478e7a23f52ca37ffaf
-port/game/common/frontend/split_views.cpp	port/game/common/frontend/views.cpp	458269602b183dc6fe1af84f	was here before the gate (#1108); its module's conventions pass removes it or gives its reason
 port/game/common/frontend/state.h	port/game/common/frontend/world.cpp	0319e1fe43159ed6a16572d9
 port/game/common/frontend/state.h	port/game/common/main.cpp	076a3a126e877eb6fe0595b9
 port/game/common/frontend/state.h	port/game/common/mod_api/internal.h	8539b4ca142a4f5b9f7677b0
 port/game/common/frontend/state.h	port/scene/level_renderer.h	e513f90ee61e93d414fc54de
-port/game/common/frontend/world.cpp	port/game/common/frontend/world.cpp	023870267b881913a7dfab8a
-port/game/common/frontend/world.cpp	port/game/common/frontend/world.cpp	79261e6323b50f5ed65328f7
+port/game/common/frontend/world.cpp	port/game/common/frontend/world.cpp	4c8d5e2f19a93d1ea3c3a26f	the same known copy (the particle corners); the split of its functions changed the hash
+port/game/common/frontend/world.cpp	port/game/common/frontend/world.cpp	50f5f18fcaa08dfa4f1e83a9	the same known copy (the particle corners); the split of its functions changed the hash
 port/game/common/frontend/world.cpp	port/game/common/frontend/world.cpp	d28a8e8b2b950017b54be94c
-port/game/common/frontend/world.cpp	port/game/common/frontend/world.cpp	e6ee9ee57e47c14d400b74f8
-port/game/common/frontend/world.cpp	port/game/common/frontend/world.cpp	ed77b95583c51b6844c2f742
 port/game/common/frontend/world.cpp	port/game/common/main.cpp	177e51e8ee778e9b1af16f91
 port/game/common/frontend/world.cpp	port/scene/level_renderer.cpp	76d04a3ea8e821633d48a20c	was here before the gate (#1108); its module's conventions pass removes it or gives its reason
 port/game/common/include/openrac/game_host.h	sdk/include/openrac/openrac_mod.h	3b6e791344930210f43e348e

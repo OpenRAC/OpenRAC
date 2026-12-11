@@ -20,8 +20,8 @@ namespace openrac::frontend::energy {
 
 // What energy draws an effect with: the mod's colour (0xRRGGBB) and the material's level.
 struct Look {
-    std::uint32_t rgb = 0xFFFFFF;
-    int level = 0;
+    std::uint32_t rgb = 0xFFFFFF;  // The mod's colour, white unless the mod gives one.
+    int level = 0;                 // The material's level, 0 to OPENRAC_MOBY_MATERIAL_ENERGY_TOP.
 };
 
 // The effects' brightening at level 0, and what each level adds: about half again at the top.
@@ -37,6 +37,7 @@ inline constexpr float kSizePerLevel = 1.0f / 45.0f;
 // level.
 inline std::optional<Look> look_of(std::uint32_t material, std::uint32_t rgb) {
     const std::uint32_t kind = OPENRAC_MOBY_MATERIAL_KIND(material);
+
     const bool painted = kind == OPENRAC_MOBY_MATERIAL_PAINT
                          && (material & OPENRAC_MOBY_MATERIAL_PAINT_EFFECTS) != 0;
 
@@ -45,6 +46,7 @@ inline std::optional<Look> look_of(std::uint32_t material, std::uint32_t rgb) {
         return std::nullopt;
     }
 
+    // The level is bits 8 to 11 of the material word (openrac_mod.h).
     return Look{rgb & 0xFFFFFFu, static_cast<int>((material >> 8) & 0xFu)};
 }
 
@@ -69,7 +71,10 @@ inline std::uint32_t colour(std::uint32_t abgr, const Look& look) {
     const float red = static_cast<float>(abgr & 0xFFu);
     const float green = static_cast<float>((abgr >> 8) & 0xFFu);
     const float blue = static_cast<float>((abgr >> 16) & 0xFFu);
+    // The luminance by the Rec. 601 weights of red, green and blue.
     const float grey = (0.299f * red + 0.587f * green + 0.114f * blue) * gain(look.level);
+
+    // One channel of the mod's colour (255 is full) scaled to the luminance, rounded and capped.
     const auto channel = [grey](std::uint32_t mod) {
         const float value = grey * static_cast<float>(mod & 0xFFu) / 255.0f + 0.5f;
         return static_cast<std::uint32_t>(std::min(value, 255.0f));
@@ -82,6 +87,7 @@ inline std::uint32_t colour(std::uint32_t abgr, const Look& look) {
 // and, for a particle (`grow`), its corners spread from its centre by the level's size.
 template <class Quad>
 void apply(Quad& quad, const Look& look, bool grow) {
+    // Each corner's colour takes the look.
     for (std::uint32_t& c : quad.rgba) {
         c = colour(c, look);
     }
@@ -92,10 +98,14 @@ void apply(Quad& quad, const Look& look, bool grow) {
     }
 
     const float scale = size(look.level);
+
+    // Each axis: the centre is the mean of the four corners, and each corner moves away from it.
     for (int axis = 0; axis < 3; ++axis) {
         const float centre = (quad.corner[0][axis] + quad.corner[1][axis] + quad.corner[2][axis]
                               + quad.corner[3][axis])
                              / 4.0f;
+
+        // Every corner spreads from the centre by the same scale.
         for (auto& corner : quad.corner) {
             corner[axis] = centre + (corner[axis] - centre) * scale;
         }
