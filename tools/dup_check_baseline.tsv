@@ -1043,7 +1043,6 @@ port/game/rac1/host/callback_lists.c	port/game/rac2/host/callback_lists.c	c4e186
 port/game/rac1/host/camera_latch.c	port/game/rac2/host/camera_latch.c	8a02155a60bdcef0da8d2153
 port/game/rac1/host/camera_latch.c	port/game/rac2/host/camera_latch.c	983d2e30326657c14ae80f0b
 port/game/rac1/host/camera_latch.c	port/game/rac2/host/camera_latch.c	b5a146e85aa4f2b3de9a367a
-port/game/rac1/host/camera_latch.c	port/game/rac3-pal/host/camera_latch.c	8e8f8a7dd3e94a45a41b2fe4
 port/game/rac1/host/camera_latch.c	port/game/rac3-pal/host/camera_latch.c	f3220b17c1fa00cf13c6c4c8
 port/game/rac1/host/collision.c	port/game/rac1/host/collision.c	09c5d6994e10ff28459e40a5
 port/game/rac1/host/collision.c	port/game/rac1/host/collision.c	1d1aedbcf0211eef75ef4c20
@@ -1088,7 +1087,6 @@ port/game/rac1/host/strips.c	port/game/rac3-pal/host/textures.c	4bab03559cb24bab
 port/game/rac1/host/strips.c	port/game/rac3-pal/host/textures.c	69ec483cef3d71e26777fc8a
 port/game/rac1/host/ui2d.c	port/game/rac1/host/ui2d.c	82422120fd012aaba6a32a27
 port/game/rac1/host/ui2d.c	port/game/rac1/host/ui2d.c	de6febef25ea351a8acd69ae
-port/game/rac1/host/ui2d.c	port/game/rac2/host/ui2d.c	026ef30ca7d57d30b7d5b9ea
 port/game/rac1/host/ui2d.c	port/game/rac2/host/ui2d.c	3f37afe784b3bfb87cf78e31
 port/game/rac1/host/ui2d.c	port/game/rac2/host/ui2d.c	92ed5a01bda4759bf101be72
 port/game/rac1/host/variants.c	port/game/rac1/host/variants.c	c1b6536a24fa5c769ee5973c
@@ -1406,10 +1404,8 @@ port/game/rac2-pal/hand/mpeg.c	port/game/rac2-pal/hand/mpeg.c	c151f0f526bcc78043
 port/game/rac2-pal/hand/mpeg.c	port/game/rac2-pal/hand/mpeg.c	ce47cff9f579305012e7f28e
 port/game/rac2-pal/hand/mpeg.c	port/game/rac2-pal/hand/mpeg.c	e7eaa0011d4347f945c73e6b
 port/game/rac2-pal/hand/mpeg.c	port/game/rac2-pal/hand/mpeg.c	edb2509421a9f86ac9c11897
-port/game/rac2/host/camera_latch.c	port/game/rac3-pal/host/camera_latch.c	0e67bf4aa802174ae2082fb8
-port/game/rac2/host/camera_latch.c	port/game/rac3-pal/host/camera_latch.c	80b57f4fd660b474ab35c700
 port/game/rac2/host/camera_latch.c	port/game/rac3-pal/host/camera_latch.c	ec5e30e644142baebbe7ee78
-port/game/rac2/host/coll_line.c	port/game/rac3-pal/host/coll_line.c	6e6604db0b0ff1f1f8a02131
+port/game/rac2/host/coll_line.c	port/game/rac3-pal/host/coll_line.c	788cd45c77876e5a2493b86f	each game's own query wrapped the same way (cut a long line into cells); the line-cutting is per game, as rac2's and rac3's queries differ
 port/game/rac2/host/coll_line.c	port/game/rac3-pal/host/coll_line.c	88e52591e2aefe3da23b0233
 port/game/rac2/host/dma.c	port/game/rac3-pal/host/dma.c	6b34b78d8fca48b5694cd67e
 port/game/rac2/host/enemy_copies.c	port/game/rac2/host/enemy_copies.c	410d359963f3ab85e474782a
@@ -1485,15 +1481,15 @@ port/game/rac3-pal/host/picture.c	port/game/rac3-pal/host/ui2d.c	c594e04588d7606
 port/game/rac3-pal/host/program.c	sdk/include/openrac/games/rac1_save.h	bd4076bf188aa6f401f0ae28
 port/game/rac3-pal/host/program.c	sdk/include/openrac/games/rac1_save.h	eae625835f2041f78dc94232
 port/game/rac3-pal/host/ui2d.c	port/game/rac3-pal/host/ui2d.c	011e68e308d495fb1b775d98
+port/game/rac3-pal/host/ui2d.c	port/game/rac3-pal/host/ui2d.c	01c2f00e120ab024c5c3f4c3	the boot program's and frontbin's copies of the same glyph function, each wrapping its own program's function
 port/game/rac3-pal/host/ui2d.c	port/game/rac3-pal/host/ui2d.c	299f7e545fedabb281c45c29
 port/game/rac3-pal/host/ui2d.c	port/game/rac3-pal/host/ui2d.c	29eb04f8d2b7660d9e5efa37
-port/game/rac3-pal/host/ui2d.c	port/game/rac3-pal/host/ui2d.c	2d178a461745cd9216382cd5
 port/game/rac3-pal/host/ui2d.c	port/game/rac3-pal/host/ui2d.c	2eaf5f7227101d220e0a746e
 port/game/rac3-pal/host/ui2d.c	port/game/rac3-pal/host/ui2d.c	3944d5065d2f2e7c9706c420
 port/game/rac3-pal/host/ui2d.c	port/game/rac3-pal/host/ui2d.c	650aacc4e1ba57899c76fb1c
 port/game/rac3-pal/host/ui2d.c	port/game/rac3-pal/host/ui2d.c	6cab9aafcdb64a3ccaf9ac1e
 port/game/rac3-pal/host/ui2d.c	port/game/rac3-pal/host/ui2d.c	91bb3844781721f5b2631901
-port/game/rac3-pal/host/ui2d.c	port/game/rac3-pal/host/ui2d.c	ceb393a8909a2c8cbf04cd40
+port/game/rac3-pal/host/ui2d.c	port/game/rac3-pal/host/ui2d.c	e2a7117f9e7eff19abafd6a9	the boot program's and frontbin's copies of the same glyph function, each wrapping its own program's function
 port/game/rac3-pal/profile.cpp	port/game/rac3-pal/profile.cpp	0cf21464438468ca11ec2d9c
 port/game/rac3-pal/profile.cpp	port/game/rac3-pal/profile.cpp	2b7d261b03062d75e6c44f95
 port/game/rac3-pal/profile.cpp	port/game/rac3-pal/profile.cpp	611205aa0aaf6b98c4c2c0aa
