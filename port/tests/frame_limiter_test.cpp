@@ -101,52 +101,67 @@ public:
         // One pass per tick: the tick, its frame, then the frames until the next tick.
         for (int tick = 0; tick < m_ticks; ++tick) {
             m_measuring = tick >= m_ticks / 2;
-            // The game's tick (the wait in program::end_game_tick, then simulation), due whenever
-            // it runs (set_tick).
-            wait(next_tick);
+            run_tick(next_tick, period);
+            draw_between(next_tick, period);
+        }
 
-            // Only the second half counts, after the estimates have settled.
-            if (m_measuring) {
-                m_tick_late_most = std::max(m_tick_late_most, seconds(m_now - next_tick));
-            }
+        return result();
+    }
 
-            m_tick = next_tick;
-            const double work = m_tick_work_dist(m_random);
+private:
+    // Runs the game's tick due at `next_tick`, moves `next_tick` one `period` on and draws the
+    // tick's own frame when the cap lets it start.
+    void run_tick(Clock::time_point& next_tick, double period) {
+        // The game's tick (the wait in program::end_game_tick, then simulation), due whenever
+        // it runs (set_tick).
+        wait(next_tick);
 
-            m_now += span(work);
-            m_tick_work = std::max(work, 0.9 * m_tick_work);
-            next_tick += span(period);
+        // Only the second half counts, after the estimates have settled.
+        if (m_measuring) {
+            m_tick_late_most = std::max(m_tick_late_most, seconds(m_now - next_tick));
+        }
 
-            // The tick's own frame (draw_tick_frame), when the cap lets it start.
-            // The cap may hold this frame back; the frames between ticks catch up then.
-            if (frontend::frame_may_start(1.0 / m_step, start_time(), m_now)) {
-                draw(period);
-            }
+        m_tick = next_tick;
+        const double work = m_tick_work_dist(m_random);
 
-            // The frames between ticks (between).
-            // Ends when the next frame would start or show at or after the next tick.
-            for (;;) {
-                const Clock::time_point start = start_time();
+        m_now += span(work);
+        m_tick_work = std::max(work, 0.9 * m_tick_work);
+        next_tick += span(period);
 
-                // The cap holds the frame until its start.
-                if (m_now < start) {
-                    // A start at or past the next tick belongs to that tick.
-                    if (start >= next_tick) {
-                        break;
-                    }
+        // The tick's own frame (draw_tick_frame), when the cap lets it start.
+        // The cap may hold this frame back; the frames between ticks catch up then.
+        if (frontend::frame_may_start(1.0 / m_step, start_time(), m_now)) {
+            draw(period);
+        }
+    }
 
-                    wait(start);
-                }
+    // Draws the frames between the tick that ran and the one due at `next_tick` (between).
+    void draw_between(Clock::time_point next_tick, double period) {
+        // Ends when the next frame would start or show at or after the next tick.
+        for (;;) {
+            const Clock::time_point start = start_time();
 
-                // A frame that would show past the next tick, plus its slip, waits for that tick.
-                if (shown_at() >= next_tick + slip(period)) {
+            // The cap holds the frame until its start.
+            if (m_now < start) {
+                // A start at or past the next tick belongs to that tick.
+                if (start >= next_tick) {
                     break;
                 }
 
-                draw(period);
+                wait(start);
             }
-        }
 
+            // A frame that would show past the next tick, plus its slip, waits for that tick.
+            if (shown_at() >= next_tick + slip(period)) {
+                break;
+            }
+
+            draw(period);
+        }
+    }
+
+    // Returns what the measured second half gave.
+    [[nodiscard]] Result result() const {
         Result r;
 
         r.interval_spread_ms = spread(m_intervals) * 1000.0;
@@ -167,7 +182,6 @@ public:
         return r;
     }
 
-private:
     // The system's sleep (late by up to the timer's most), or the precise wait over it.
     void wait(Clock::time_point until) {
         const auto sleep = [this](Clock::time_point to) {
@@ -195,21 +209,21 @@ private:
     }
 
     // Returns how far past the next tick a frame may still show; none when frames are held by their start.
-    Clock::duration slip(double period) const {
+    [[nodiscard]] Clock::duration slip(double period) const {
         return m_edge == CapEdge::Present
                    ? span(frontend::tick_slip(m_step, period, frontend::kLagTicks, m_tick_work))
                    : Clock::duration{};
     }
 
     // Returns when the cap lets the next frame start.
-    Clock::time_point start_time() const {
+    [[nodiscard]] Clock::time_point start_time() const {
         return frontend::cap_start(
             m_edge, m_due, frontend::present_lead(m_cost, m_cost_spread, m_step)
         );
     }
 
     // When a frame begun now is shown, by the frontend's estimate (next_display, VSync off).
-    Clock::time_point shown_at() const {
+    [[nodiscard]] Clock::time_point shown_at() const {
         const auto drawn = frontend::shown_at(m_now, m_cost, 0.0, {});
 
         return m_edge == CapEdge::Present && m_due.time_since_epoch().count() != 0
@@ -287,9 +301,52 @@ private:
     std::vector<double> m_after_tick;  // Each frame's time after its tick.
 };
 
-}  // namespace
+// Runs one `timer` at one `cap` paced the three ways, prints the measures and checks that the
+// frontend's choice is never worse than the system's sleep.
+void check_cap(Timer timer, double cap) {
+    // The edge the frontend picks (interpolation.cpp, cap_edge).
+    const CapEdge edge = cap > 60.0 ? CapEdge::Present : CapEdge::Start;
+    const Result system_sleep = Simulation(CapEdge::Start, false, timer, cap).run();
+    const Result precise = Simulation(CapEdge::Start, true, timer, cap).run();
+    const Result chosen = Simulation(edge, true, timer, cap).run();
 
-int main() {
+    std::printf(
+        "%-19s cap %3.0f: frame time spread %.3f -> %.3f -> %.3f ms, judder %.3f -> "
+        "%.3f -> %.3f ms, frames %d -> %d -> %d, tick late by %.2f -> %.2f -> %.2f ms, "
+        "held %.2f ms\n",
+        timer.name,
+        cap,
+        system_sleep.interval_spread_ms,
+        precise.interval_spread_ms,
+        chosen.interval_spread_ms,
+        system_sleep.judder_ms,
+        precise.judder_ms,
+        chosen.judder_ms,
+        system_sleep.frames,
+        precise.frames,
+        chosen.frames,
+        system_sleep.tick_late_most_ms,
+        precise.tick_late_most_ms,
+        chosen.tick_late_most_ms,
+        chosen.held_ms
+    );
+    // Never worse; for more frames than ticks, evener frames and motion at the same frame
+    // rate, the tick never more than half a tick after its time.
+    CHECK(chosen.interval_spread_ms <= system_sleep.interval_spread_ms * 1.05);
+    CHECK(chosen.frames >= system_sleep.frames - 1);
+    CHECK(chosen.tick_late_most_ms < 1000.0 / 60.0 / 2.0);
+
+    // Above the tick rate, the showing holds frames, so they come evener than with the sleep.
+    if (edge == CapEdge::Present) {
+        CHECK(chosen.interval_spread_ms < 0.5 * system_sleep.interval_spread_ms);
+        CHECK(chosen.judder_ms < 0.6 * system_sleep.judder_ms);
+        // The latency it costs: a frame waits for its swap only its margin, a few ms.
+        CHECK(chosen.held_ms < 3.0);
+    }
+}
+
+// Checks that at every cap and timer the frontend's pacing is at least as even as the sleep's.
+void test_the_chosen_pacing_is_never_worse() {
     std::printf(
         "VSync off, 60 ticks a second of 1-2 ms, frames of 1.75-3.25 ms (2%% +3 ms spikes);\n"
         "the system sleep -> the precise wait only (low-latency frames, caps up to the tick rate)\n"
@@ -300,48 +357,13 @@ int main() {
     for (const Timer timer : {kLinux, kWindows}) {
         // Caps below, at and above the 60 ticks a second.
         for (const double cap : {30.0, 60.0, 120.0, 144.0, 240.0}) {
-            // The edge the frontend picks (interpolation.cpp, cap_edge).
-            const CapEdge edge = cap > 60.0 ? CapEdge::Present : CapEdge::Start;
-            const Result system_sleep = Simulation(CapEdge::Start, false, timer, cap).run();
-            const Result precise = Simulation(CapEdge::Start, true, timer, cap).run();
-            const Result chosen = Simulation(edge, true, timer, cap).run();
-
-            std::printf(
-                "%-19s cap %3.0f: frame time spread %.3f -> %.3f -> %.3f ms, judder %.3f -> "
-                "%.3f -> %.3f ms, frames %d -> %d -> %d, tick late by %.2f -> %.2f -> %.2f ms, "
-                "held %.2f ms\n",
-                timer.name,
-                cap,
-                system_sleep.interval_spread_ms,
-                precise.interval_spread_ms,
-                chosen.interval_spread_ms,
-                system_sleep.judder_ms,
-                precise.judder_ms,
-                chosen.judder_ms,
-                system_sleep.frames,
-                precise.frames,
-                chosen.frames,
-                system_sleep.tick_late_most_ms,
-                precise.tick_late_most_ms,
-                chosen.tick_late_most_ms,
-                chosen.held_ms
-            );
-            // Never worse; for more frames than ticks, evener frames and motion at the same frame
-            // rate, the tick never more than half a tick after its time.
-            CHECK(chosen.interval_spread_ms <= system_sleep.interval_spread_ms * 1.05);
-            CHECK(chosen.frames >= system_sleep.frames - 1);
-            CHECK(chosen.tick_late_most_ms < 1000.0 / 60.0 / 2.0);
-
-            // Above the tick rate, the showing holds frames, so they come evener than with the sleep.
-            if (edge == CapEdge::Present) {
-                CHECK(chosen.interval_spread_ms < 0.5 * system_sleep.interval_spread_ms);
-                CHECK(chosen.judder_ms < 0.6 * system_sleep.judder_ms);
-                // The latency it costs: a frame waits for its swap only its margin, a few ms.
-                CHECK(chosen.held_ms < 3.0);
-            }
+            check_cap(timer, cap);
         }
     }
+}
 
+// Checks that over a minute the schedule does not drift away from the ticks.
+void test_a_minute_does_not_drift() {
     // A minute: the schedule does not drift, and the frames stay as soon after their ticks.
     // Two caps above the tick rate, where frames are held by their showing.
     for (const double cap : {120.0, 144.0}) {
@@ -362,6 +384,13 @@ int main() {
         CHECK(minute.held_ms < 3.0);
         CHECK(minute.tick_late_most_ms < 1000.0 / 60.0 / 2.0);
     }
+}
+
+}  // namespace
+
+int main() {
+    test_the_chosen_pacing_is_never_worse();
+    test_a_minute_does_not_drift();
 
     return openrac::test::result();
 }

@@ -18,7 +18,7 @@
 
 // Returns `value` plus one; a function whose address the lookup must find by name, file and line.
 __declspec(noinline) int symbol_test_anchor(int value) {
-    volatile int result = value + 1;
+    const volatile int result = value + 1;
 
     return result;
 }

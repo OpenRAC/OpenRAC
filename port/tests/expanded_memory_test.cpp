@@ -8,9 +8,18 @@
 #include "openrac/guest.h"
 #include "openrac/memory.h"
 
+namespace {
+
+// Returns the guest word at `address`, as GREF reads and writes it.
+std::uint32_t& guest_word(gaddr address) {
+    return *reinterpret_cast<std::uint32_t*>(openrac_guest_base + address);
+}
+
+}  // namespace
+
 int main() {
     using openrac::runtime::Memory;
-    Memory& memory = Memory::create(GUEST_RAM_EXPANDED_SIZE);
+    const Memory& memory = Memory::create(GUEST_RAM_EXPANDED_SIZE);
 
     CHECK(memory.ram_size() == GUEST_RAM_EXPANDED_SIZE);
     CHECK(openrac_guest_ram_size == GUEST_RAM_EXPANDED_SIZE);
@@ -39,13 +48,13 @@ int main() {
         OPENRAC_RAM_TOP(0x01FF8000u)
         == GUEST_RAM_EXPANDED_SIZE - OPENRAC_EXPANDED_RAC1_RESERVE - (GUEST_RAM_SIZE - 0x01FF8000u)
     );
-    GREF(std::uint32_t, 0x03FFFFFCu) = 0xC0DEC0DEu;
-    CHECK(GREF(std::uint32_t, 0x03FFFFFCu) == 0xC0DEC0DEu);
+    guest_word(0x03FFFFFCu) = 0xC0DEC0DEu;
+    CHECK(guest_word(0x03FFFFFCu) == 0xC0DEC0DEu);
 
     // The uncached views of RAM exist only where the platform maps aliases of the arena.
     if (memory.has_aliases()) {
-        CHECK(GREF(std::uint32_t, GUEST_RAM_UNCACHED + 0x03FFFFFCu) == 0xC0DEC0DEu);
-        CHECK(GREF(std::uint32_t, GUEST_RAM_UNCACHED_ACCEL + 0x03FFFFFCu) == 0xC0DEC0DEu);
+        CHECK(guest_word(GUEST_RAM_UNCACHED + 0x03FFFFFCu) == 0xC0DEC0DEu);
+        CHECK(guest_word(GUEST_RAM_UNCACHED_ACCEL + 0x03FFFFFCu) == 0xC0DEC0DEu);
     }
 
     return openrac::test::result();

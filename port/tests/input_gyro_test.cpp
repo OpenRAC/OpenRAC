@@ -62,6 +62,7 @@ void pump(Input& input) {
 }
 
 // The sensor clock of the samples sent, in nanoseconds; each sample moves it on.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): one clock for all tests.
 std::uint64_t g_sensor_ns = 1'000'000'000;
 
 // `n` gyro samples of `rate` (rad/s) 4 ms apart, then the tick's read.

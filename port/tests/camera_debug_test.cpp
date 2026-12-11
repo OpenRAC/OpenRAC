@@ -45,6 +45,12 @@ void test_camera_lifecycle() {
     tools.apply(input, frame, 1);
     CHECK(input.culling_camera.has_value());
     CHECK(input.keep_pvs_history);
+
+    // Without a culling camera the rest of this test has nothing to compare.
+    if (!input.culling_camera) {
+        return;
+    }
+
     const auto held = *input.culling_camera;
 
     frame.controls.forward = true;
@@ -54,7 +60,7 @@ void test_camera_lifecycle() {
     CHECK(input.camera.position[0] > game.position[0]);
     CHECK(input.camera.view != held.view);
     CHECK(input.camera.projection == game.projection);
-    CHECK(input.culling_camera->view == held.view);
+    CHECK(input.culling_camera && input.culling_camera->view == held.view);
     CHECK(input.culling_inspection == 0);
     // A paused game still supplies new displayed-frame controls.
     const auto before = input.camera.position;
@@ -66,7 +72,7 @@ void test_camera_lifecycle() {
     input.camera = game;
     tools.apply(input, frame, 2);
     CHECK(input.camera.position == game.position);
-    CHECK(input.culling_camera->position == game.position);
+    CHECK(input.culling_camera && input.culling_camera->position == game.position);
     frame.settings = {};
     input.camera = game;
     tools.apply(input, frame, 2);
@@ -150,15 +156,15 @@ void test_live_game_culling() {
     game.view = renderer::look_along(game.position, {0, 1, 0}, {0, 0, 1});
     input.camera = game;
     tools.apply(input, frame, 1);
-    CHECK(input.culling_camera->position == game.position);
-    CHECK(input.culling_camera->view == game.view);
+    CHECK(input.culling_camera && input.culling_camera->position == game.position);
+    CHECK(input.culling_camera && input.culling_camera->view == game.view);
     CHECK(input.camera.position != game.position);
     game.position[0] += 5;
     game.view = renderer::look_along(game.position, {0, -1, 0}, {0, 0, 1});
     input.camera = game;
     tools.apply(input, frame, 1);
-    CHECK(input.culling_camera->position == game.position);
-    CHECK(input.culling_camera->view == game.view);
+    CHECK(input.culling_camera && input.culling_camera->position == game.position);
+    CHECK(input.culling_camera && input.culling_camera->view == game.view);
 }
 
 // Each inspection target selects only its bounds while retaining the live game culling camera.
@@ -175,7 +181,7 @@ void test_culling_targets() {
         frame.settings.culling_target = target;
         input.camera = camera();
         tools.apply(input, frame, 1);
-        CHECK(input.culling_camera->view == camera().view);
+        CHECK(input.culling_camera && input.culling_camera->view == camera().view);
         CHECK(input.culling_inspection == static_cast<unsigned>(target));
     }
 }
@@ -308,6 +314,19 @@ void test_stick_dead_zone() {
     CHECK(std::abs(x - y) < 1e-6f && std::abs(x * x + y * y - 1) < 1e-5f);
 }
 
+// Checks that `position` projects through `clip` onto a clip-space corner.
+void check_on_corner(const renderer::Mat4& clip, const renderer::Vec3& position) {
+    const auto point = renderer::transform_point(clip, position);
+
+    const float w =
+        clip[3] * position[0] + clip[7] * position[1] + clip[11] * position[2] + clip[15];
+
+    // A corner has every coordinate at plus or minus w.
+    for (const float coordinate : point) {
+        CHECK(std::abs(std::abs(coordinate / w) - 1) < .002f);
+    }
+}
+
 // Every finite endpoint projects onto a true clip-space corner, including asymmetric lenses.
 void check_clip(const renderer::Mat4& clip) {
     std::vector<renderer::DebugLineVertex> lines;
@@ -317,15 +336,7 @@ void check_clip(const renderer::Mat4& clip) {
 
     // Each endpoint of the frustum's twelve edges must lie on a clip-space corner.
     for (const auto& vertex : lines) {
-        const auto point = renderer::transform_point(clip, vertex.position);
-
-        const float w = clip[3] * vertex.position[0] + clip[7] * vertex.position[1]
-                        + clip[11] * vertex.position[2] + clip[15];
-
-        // A corner has every coordinate at plus or minus w.
-        for (float coordinate : point) {
-            CHECK(std::abs(std::abs(coordinate / w) - 1) < .002f);
-        }
+        check_on_corner(clip, vertex.position);
     }
 }
 
@@ -350,7 +361,9 @@ void test_clip_geometry() {
 
 // Returns the distance between two points.
 float distance(const renderer::Vec3& a, const renderer::Vec3& b) {
-    const float x = a[0] - b[0], y = a[1] - b[1], z = a[2] - b[2];
+    const float x = a[0] - b[0];
+    const float y = a[1] - b[1];
+    const float z = a[2] - b[2];
 
     return std::sqrt(x * x + y * y + z * z);
 }
@@ -559,6 +572,26 @@ void test_glide_cancelled() {
     }
 }
 
+// Checks that a one-second glide from `from` to `target` gives finite views and places all the
+// way, and is over after 1.2 s.
+void check_glide_stays_finite(const renderer::Mat4& from, const renderer::Mat4& target) {
+    scene::CameraGlide glide;
+
+    glide.start(from, {0, 0, 0}, 1);
+
+    // Twelve steps of 0.1 s run past the one-second glide.
+    for (int i = 0; i < 12; ++i) {
+        renderer::Mat4 view = target;
+        renderer::Vec3 position{1, 2, 3};
+
+        glide.step(view, position, {.elapsed = .1f * static_cast<float>(i + 1)});
+        CHECK(finite(view));
+        CHECK(std::isfinite(position[0]) && std::isfinite(position[1]));
+    }
+
+    CHECK(!glide.active());
+}
+
 // Opposite views, and views a hair apart, blend with no NaN; the rotation survives a round trip.
 void test_glide_rotations() {
     const renderer::Mat4 ahead = renderer::look_along({0, 0, 0}, {1, 0, 0}, {0, 0, 1});
@@ -580,21 +613,7 @@ void test_glide_rotations() {
 
     // A glide to the opposite view and to the same view.
     for (const auto& target : {behind, ahead}) {
-        scene::CameraGlide glide;
-
-        glide.start(ahead, {0, 0, 0}, 1);
-
-        // Twelve steps of 0.1 s run past the one-second glide.
-        for (int i = 0; i < 12; ++i) {
-            renderer::Mat4 view = target;
-            renderer::Vec3 position{1, 2, 3};
-
-            glide.step(view, position, {.elapsed = .1f * static_cast<float>(i + 1)});
-            CHECK(finite(view));
-            CHECK(std::isfinite(position[0]) && std::isfinite(position[1]));
-        }
-
-        CHECK(!glide.active());
+        check_glide_stays_finite(ahead, target);
     }
 
     CHECK(scene::smootherstep(0) == 0);
@@ -648,6 +667,21 @@ void test_glide_arc() {
     CHECK(input.camera.view == game.view);
 }
 
+// A camera's view and the eye's place.
+struct Pose {
+    renderer::Mat4 view{};      // The view matrix.
+    renderer::Vec3 position{};  // The eye's place.
+};
+
+// Checks that once `glide` is over, the pose it gave is exactly `target`.
+void check_landed_when_over(const scene::CameraGlide& glide, const Pose& got, const Pose& target) {
+    // Once the glide is over, the eye is exactly on the target.
+    if (!glide.active()) {
+        CHECK(got.position == target.position);
+        CHECK(got.view == target.view);
+    }
+}
+
 // A wall between the hero and the plain swing: the glide takes a path that keeps him in sight and
 // never puts the eye past the wall, and still ends on the target.
 void test_glide_walls() {
@@ -681,11 +715,7 @@ void test_glide_walls() {
         CHECK(position[0] < 2);  // never past the wall
         CHECK(walls.clear(hero, position) == 1);
 
-        // Once the glide is over, the eye is exactly on the target.
-        if (!glide.active()) {
-            CHECK(position == end);
-            CHECK(view == target);
-        }
+        check_landed_when_over(glide, {view, position}, {target, end});
     }
 
     CHECK(!glide.active());

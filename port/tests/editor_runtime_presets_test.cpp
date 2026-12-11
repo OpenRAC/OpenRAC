@@ -15,7 +15,9 @@ using namespace behaviour;
 namespace {
 
 // The checks that failed, and all checks made; main prints both and fails on any failure.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): own check counter.
 int g_failures = 0;
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): own check counter.
 int g_checks = 0;
 
 // Counts one check, and prints `what` and its `line` to stderr when `ok` is false.
@@ -199,7 +201,8 @@ void test_wander() {
     State again = start({10, 20, 3}, {}, 7);
     const double dt = 1.0 / 60;
     double farthest = 0;
-    int still = 0, moving = 0;
+    int still = 0;
+    int moving = 0;
 
     // Thirty seconds of ticks, the same twin beside it, counting the ticks that moved.
     for (int i = 0; i < 60 * 30; ++i) {

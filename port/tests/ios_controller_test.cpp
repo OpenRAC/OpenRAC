@@ -9,27 +9,28 @@
 
 int main() {
     openrac::ios::ControllerInput input;
-    constexpr uint32_t accept = 1u << 4;
-    constexpr uint32_t right = 1u << 3;
+    // The launcher's button bits, by their place in ios/controller.mm's list: accept and right.
+    constexpr uint32_t kAccept = 1u << 4;
+    constexpr uint32_t kRight = 1u << 3;
 
     // Opening the launcher with Cross held must not start a game.
-    CHECK(input.update(accept, true).down == 0);
-    CHECK(input.update(accept, true).down == 0);
+    CHECK(input.update(kAccept, true).down == 0);
+    CHECK(input.update(kAccept, true).down == 0);
     input.update(0, true);
-    CHECK(input.update(accept, true).down == accept);
-    CHECK(input.update(accept, true).down == 0);
-    CHECK(input.update(0, true).up == accept);
+    CHECK(input.update(kAccept, true).down == kAccept);
+    CHECK(input.update(kAccept, true).down == 0);
+    CHECK(input.update(0, true).up == kAccept);
     // D-pad, stick and multiple controllers are merged before edge detection.
-    CHECK(input.update(right, true).down == right);
-    CHECK(input.update(right, true).up == 0);
-    CHECK(input.update(0, true).up == right);  // Includes controller disconnection.
+    CHECK(input.update(kRight, true).down == kRight);
+    CHECK(input.update(kRight, true).up == 0);
+    CHECK(input.update(0, true).up == kRight);  // Includes controller disconnection.
     // A system dialog/background transition releases the JavaScript repeat immediately.
-    input.update(right, true);
-    CHECK(input.update(right | accept, false).up == right);
-    CHECK(input.update(right | accept, true).down == 0);
-    CHECK(input.update(right | accept, true).down == 0);
+    input.update(kRight, true);
+    CHECK(input.update(kRight | kAccept, false).up == kRight);
+    CHECK(input.update(kRight | kAccept, true).down == 0);
+    CHECK(input.update(kRight | kAccept, true).down == 0);
     input.update(0, true);
-    CHECK(input.update(accept, true).down == accept);
+    CHECK(input.update(kAccept, true).down == kAccept);
 
     return openrac::test::result();
 }

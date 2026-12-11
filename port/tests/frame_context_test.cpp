@@ -156,7 +156,7 @@ void test_nested_completion() {
 
 // Recycled allocations require distinct generations, and normal plans retain no diagnostic copies.
 void test_retention_and_generations() {
-    graph::Graph empty;
+    const graph::Graph empty;
 
     CHECK(empty.compile()->declarations.empty());
     graph::FrameContext frame;

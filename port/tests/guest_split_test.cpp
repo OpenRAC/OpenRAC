@@ -13,6 +13,7 @@
 // once per process, so on POSIX the suite runs a second time in a child with them on, and a third
 // child stops on an unknown code address.
 
+#include <array>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -39,12 +40,24 @@
 #include "openrac/memory.h"
 
 #if !defined(_WIN32)
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): POSIX's own environment
 extern char** environ;
 #endif
 
 namespace {
 
 using openrac::runtime::Memory;
+
+// Returns the host pointer for the game address `address`: guest.h's G, without its C casts.
+void* guest_pointer(gaddr address) {
+    return openrac_guest_base + address;
+}
+
+// Returns the game memory at `address` as a `T`: guest.h's GREF, without its C casts.
+template <typename T>
+T& guest_ref(gaddr address) {
+    return *static_cast<T*>(guest_pointer(address));
+}
 
 // ---- Encoding the R5900's instructions ----
 
@@ -117,7 +130,7 @@ constexpr std::uint32_t place(int overlay, gaddr address) {
 
 // Writes `words` into game memory from `at` on.
 void put(gaddr at, const std::vector<std::uint32_t>& words) {
-    std::memcpy(G(at), words.data(), words.size() * 4);
+    std::memcpy(guest_pointer(at), words.data(), words.size() * 4);
 }
 
 // A host function of its own for each `N`, so each test registers functions no other test has.
@@ -206,7 +219,7 @@ struct Map {
     }
 
     // Returns the whole map, its header's size written.
-    std::vector<std::uint8_t> bytes() const {
+    [[nodiscard]] std::vector<std::uint8_t> bytes() const {
         Header h = header;
 
         h.used = static_cast<std::uint32_t>(sizeof(h) + body.size());
@@ -219,7 +232,7 @@ struct Map {
     }
 
     // Returns what openrac_guest_snapshot_metadata_load gives the map, against its own state.
-    int load() const {
+    [[nodiscard]] int load() const {
         const std::vector<std::uint8_t> b = bytes();
 
         return openrac_guest_snapshot_metadata_load(b.data(), b.size(), &header.allocations);
@@ -229,7 +242,7 @@ struct Map {
 // The process's map, saved so a test that loads others can put it back.
 struct SavedMap {
     // The map as saved, cut to its size; 64 KiB is room for any map the tests make.
-    std::vector<std::uint8_t> bytes = std::vector<std::uint8_t>(64 * 1024);
+    std::vector<std::uint8_t> bytes = std::vector<std::uint8_t>(std::size_t{64} * 1024);
     // Where each region was filled to.
     openrac_guest_allocation_state state{};
 
@@ -445,11 +458,11 @@ void test_metadata_save_refuses_a_map_past_four_mib() {
     }
 
     const std::string text(3'000, 'x');
-    std::vector<std::uint8_t> buffer(5 * 1'024 * 1'024);
+    std::vector<std::uint8_t> buffer(std::size_t{5} * 1'024 * 1'024);
     std::size_t used = 0;
 
     openrac_guest_string(text.data(), text.size());
-    CHECK(openrac_guest_snapshot_metadata_size() > 4 * 1'024 * 1'024);
+    CHECK(openrac_guest_snapshot_metadata_size() > std::size_t{4} * 1'024 * 1'024);
     CHECK(openrac_guest_snapshot_metadata_save(buffer.data(), buffer.size(), &used) == -1);
     saved.restore();
 }
@@ -593,11 +606,13 @@ std::uint64_t call(gaddr at) {
 // addiu or ori v0 it returns their constant; anything else is the unknown function.
 void test_a_leaf_that_only_returns() {
     const gaddr base = 0x0021'0000u;
-    const std::uint32_t daddu = 0x0000'102Du, or_ = 0x0000'1025u, addu = 0x0000'1021u;
+    const std::uint32_t daddu = 0x0000'102Du;
+    const std::uint32_t or_word = 0x0000'1025u;
+    const std::uint32_t addu = 0x0000'1021u;
 
     put(base, {kJrRa, kNop});
     put(base + 0x10, {kJrRa, daddu});
-    put(base + 0x20, {kJrRa, or_});
+    put(base + 0x20, {kJrRa, or_word});
     put(base + 0x30, {kJrRa, addu});
     put(base + 0x40, {kJrRa, addiu(kV0, kZero, -2)});
     put(base + 0x50, {kJrRa, ori(kV0, kZero, 0x8001)});
@@ -627,7 +642,10 @@ void test_a_leaf_that_only_returns() {
 // there; past the calls, the one place they all go to, else the nearest; no code, the nearest.
 void test_a_folded_call_follows_the_callers_code() {
     const gaddr caller = 0x0022'0000u;
-    const gaddr a = 0x0022'1000u, b = 0x0022'2000u, e = 0x0022'3000u, other = 0x0022'4000u;
+    const gaddr a = 0x0022'1000u;
+    const gaddr b = 0x0022'2000u;
+    const gaddr e = 0x0022'3000u;
+    const gaddr other = 0x0022'4000u;
     // Overlay 44's places a and b, the executable's e, and overlay 50's other.
     const std::uint32_t places[] = {place(44, a), place(44, b), place(-1, e), place(50, other)};
 
@@ -665,7 +683,9 @@ void test_a_folded_call_follows_the_callers_code() {
 // it calls one of them or takes another function's address.
 void test_a_folded_address_follows_the_callers_code() {
     const gaddr caller = 0x0023'0000u;
-    const gaddr a = 0x0023'1000u, other_fn = 0x0023'2000u, foreign = 0x0023'3000u;
+    const gaddr a = 0x0023'1000u;
+    const gaddr other_fn = 0x0023'2000u;
+    const gaddr foreign = 0x0023'3000u;
     const std::uint32_t places[] = {place(45, a), place(46, foreign), place(-1, 0x0023'4000u)};
     const openrac_fn_entry entries[] = {{other_fn, fn<12>(), "other"}};
 
@@ -850,7 +870,7 @@ void install(const std::vector<Twin>& code, gaddr exe, gaddr level) {
     // Each instruction, at its place in both.
     for (std::size_t i = 0; i < code.size(); ++i) {
         std::memcpy(exe_image().data() + (exe - kExeBase) + i * 4, &code[i].exe, 4);
-        std::memcpy(G(level + static_cast<gaddr>(i) * 4), &code[i].level, 4);
+        std::memcpy(guest_pointer(level + static_cast<gaddr>(i) * 4), &code[i].level, 4);
     }
 }
 
@@ -859,8 +879,8 @@ void relocate(gaddr low, gaddr high, gaddr gp) {
     openrac_guest_set_relocation(low, high, gp, exe_image().data(), kExeBase, kExeSize);
 }
 
-// The kitchen sink's globals: A(k) formed from a lui and k * 0x400, G(k) from $gp (0x480000) and
-// k * 0x400 - 0x8000; the copy's low halves are 0x10 * k higher, so each pairs to its own move.
+// The kitchen sink's globals: lui_global(k) formed from a lui and k * 0x400, gp_global(k) from $gp
+// (0x480000) and k * 0x400 - 0x8000; the copy's low halves are 0x10 * k higher, so each pairs to its own move.
 constexpr int lo(int k) {
     return k * 0x400;
 }
@@ -871,7 +891,7 @@ constexpr gaddr d(int k) {
 }
 
 // Returns the kitchen sink's global k formed from a lui.
-constexpr gaddr A(int k) {
+constexpr gaddr lui_global(int k) {
     return 0x0040'0000u + static_cast<gaddr>(lo(k));
 }
 
@@ -884,7 +904,7 @@ constexpr int go(int k) {
 constexpr gaddr kGpValue = 0x0048'0000u;
 
 // Returns the kitchen sink's global k formed from $gp.
-constexpr gaddr GA(int k) {
+constexpr gaddr gp_global(int k) {
     return kGpValue + static_cast<gaddr>(go(k));
 }
 
@@ -998,7 +1018,8 @@ void test_the_kitchen_sink_pairs_what_its_code_forms() {
         code.insert(code.end(), part.begin(), part.end());
     }
 
-    const gaddr exe = kExeBase, level = 0x0032'0000u;
+    const gaddr exe = kExeBase;
+    const gaddr level = 0x0032'0000u;
     const auto end = exe + static_cast<gaddr>(code.size()) * 4;
     const openrac_fn_entry exe_fns[] = {{exe, fn<20>(), "sink"}, {end, fn<21>(), "after"}};
     const openrac_fn_entry level_fns[] = {{level, fn<20>(), "sink"}};
@@ -1011,27 +1032,28 @@ void test_the_kitchen_sink_pairs_what_its_code_forms() {
     CHECK(OPENRAC_CODE(exe) == level);
 
     // Paired, each by its own move.
-    for (const gaddr a : {A(1), A(1) + 0x10, A(1) + 0x20, A(1) + 0x30}) {
+    for (const gaddr a :
+         {lui_global(1), lui_global(1) + 0x10, lui_global(1) + 0x20, lui_global(1) + 0x30}) {
         CHECK(OPENRAC_DATA(a) == a + d(1));
     }
 
     // Formed with no known register: kept.
-    for (const gaddr a : {A(2), A(7), GA(17)}) {
+    for (const gaddr a : {lui_global(2), lui_global(7), gp_global(17)}) {
         CHECK(OPENRAC_DATA(a) == a);
     }
 
     // The others, from a lui or from $gp.
     for (const int k : {3, 4, 5, 6}) {
-        CHECK(OPENRAC_DATA(A(k)) == A(k) + d(k));
+        CHECK(OPENRAC_DATA(lui_global(k)) == lui_global(k) + d(k));
     }
 
     // Each of $gp's.
     for (const int k : {8, 9, 10, 11, 12, 13, 14, 15, 16}) {
-        CHECK(OPENRAC_DATA(GA(k)) == GA(k) + d(k));
+        CHECK(OPENRAC_DATA(gp_global(k)) == gp_global(k) + d(k));
     }
 
-    CHECK(OPENRAC_DATA(GA(11) + 0x10) == GA(11) + 0x10 + d(11));
-    CHECK(OPENRAC_DATA(GA(11) + 0x20) == GA(11) + 0x20 + d(11));
+    CHECK(OPENRAC_DATA(gp_global(11) + 0x10) == gp_global(11) + 0x10 + d(11));
+    CHECK(OPENRAC_DATA(gp_global(11) + 0x20) == gp_global(11) + 0x20 + d(11));
     openrac_guest_set_overlay(OPENRAC_OVERLAY_EXE);
 }
 
@@ -1073,7 +1095,8 @@ std::vector<std::uint32_t> pieces_code(int up) {
 // with a copy; a copy at the function's own place is no move; a function at two places pairs the
 // k-th with the k-th copy.
 void test_pieces_run_on_and_copies_pair_in_order() {
-    const gaddr x = 0x0030'1000u, y = 0x0033'1000u;
+    const gaddr x = 0x0030'1000u;
+    const gaddr y = 0x0033'1000u;
 
     const openrac_fn_entry exe_fns[] = {
         {x, fn<22>(), "head"},
@@ -1122,7 +1145,8 @@ void test_pieces_run_on_and_copies_pair_in_order() {
 // forms none of them ends the comparison; the code address goes to the lowest copy, or nowhere
 // when that is the function's own place.
 void test_folded_copies_keep_what_they_agree_on() {
-    const gaddr x = 0x0030'2000u, y = 0x0033'2000u;
+    const gaddr x = 0x0030'2000u;
+    const gaddr y = 0x0033'2000u;
     const openrac_fn_entry exe_fns[] =
         {{x, fn<32>(), "agree"}, {x + 0x100, fn<33>(), "own"}, {x + 0x200, fn<34>(), "end"}};
     const openrac_fn_entry level_fns[] = {
@@ -1184,7 +1208,8 @@ void test_folded_copies_keep_what_they_agree_on() {
 
 // The executable's last function, with no copy, is the run of the one before it to its end.
 void test_the_last_piece_runs_to_the_end() {
-    const gaddr x = 0x0030'FF00u, y = 0x0033'FF00u;
+    const gaddr x = 0x0030'FF00u;
+    const gaddr y = 0x0033'FF00u;
     const openrac_fn_entry exe_fns[] = {{x, fn<35>(), "runs"}, {x + 8, fn<36>(), "last"}};
     const openrac_fn_entry level_fns[] = {{y, fn<35>(), "runs"}};
 
@@ -1563,7 +1588,8 @@ void put_odd_copy() {
 // calls its own; a place folded into the target's function counts; else OPENRAC_LCODE's.
 void test_code_in_copy_reads_the_copys_address() {
     const std::uint32_t size = taker_size();
-    const gaddr copy = kL71 + 0x800, odd = kL71 + 0xA00;
+    const gaddr copy = kL71 + 0x800;
+    const gaddr odd = kL71 + 0xA00;
 
     set_up_levels();
     put_odd_copy();
@@ -1612,7 +1638,9 @@ void test_code_formed_finds_the_place_it_forms() {
 // relocated (OPENRAC_CODE from the executable, OPENRAC_LCODE from a level).
 void test_call_in_copy_reads_the_copys_call() {
     const std::uint32_t size = taker_size();
-    const gaddr copy = kL71 + 0x800, twice = kL70 + 0x40, exe = kExeBase + 0x4000;
+    const gaddr copy = kL71 + 0x800;
+    const gaddr twice = kL70 + 0x40;
+    const gaddr exe = kExeBase + 0x4000;
     const std::vector<std::uint32_t> taker = taker_code(false);
 
     set_up_levels();
@@ -1638,7 +1666,8 @@ void test_call_in_copy_reads_the_copys_call() {
 // the same instruction; past the calls, the first; where the copy calls nothing, or there is no
 // copy or level, the stub.
 void test_hook_in_copy_reads_the_copys_call() {
-    const gaddr exe = kExeBase + 0x5000, stub = 0x0030'6000u;
+    const gaddr exe = kExeBase + 0x5000;
+    const gaddr stub = 0x0030'6000u;
     const gaddr copy = kL71 + 0xC00;
     const std::uint32_t size = 44;
 
@@ -1690,6 +1719,8 @@ std::vector<std::uint32_t> search_code(bool level) {
     const int up = level ? 1 : 0;
     std::vector<std::uint32_t> code;
 
+    code.reserve(6);
+
     // The six words before the lui.
     for (int i = 0; i < 6; ++i) {
         code.push_back(addiu(kT0, kT0, i + 1));
@@ -1735,7 +1766,9 @@ void program_code(gaddr base, const std::vector<std::uint32_t>& code) {
 // the lui, addresses aside, found once in the level's program and paired there. Found twice,
 // nowhere, or not paired there, it stays.
 void test_a_search_finds_the_code_that_forms_an_address() {
-    const gaddr s = kExeBase + 0x6000, t = kExeBase + 0x6100, end = kExeBase + kExeSize;
+    const gaddr s = kExeBase + 0x6000;
+    const gaddr t = kExeBase + 0x6100;
+    const gaddr end = kExeBase + kExeSize;
     const std::vector<std::uint32_t> exe = search_code(false);
     // Six adds, then 0x450300 formed: in the level twice, with the image's zeros after it.
     std::vector<std::uint32_t> twice(6, r_type(kT1, kT1, kT1, 0x21));
@@ -1771,7 +1804,7 @@ void test_a_search_finds_the_code_that_forms_an_address() {
     CHECK(OPENRAC_DATA(0x0045'0200u) == 0x0045'0200u);  // formed in a call's slot
     CHECK(OPENRAC_DATA(0x0045'0300u) == 0x0045'0300u);  // two matches
     CHECK(OPENRAC_DATA(0x0045'0400u) == 0x0046'0400u);
-    CHECK(OPENRAC_DATA(A(1)) == A(1));  // the image's first word: no match
+    CHECK(OPENRAC_DATA(lui_global(1)) == lui_global(1));  // the image's first word: no match
     openrac_guest_set_overlay(OPENRAC_OVERLAY_EXE);
 }
 
@@ -1780,7 +1813,8 @@ void test_a_search_finds_the_code_that_forms_an_address() {
 // With the level range set, a pair formed from a global's own halves replaces one formed by an
 // offset from a whole address that disagrees; two from their own halves keep the first.
 void test_a_globals_own_halves_win() {
-    const gaddr e0 = kExeBase + 0x7000, c0 = 0x0037'7000u;
+    const gaddr e0 = kExeBase + 0x7000;
+    const gaddr c0 = 0x0037'7000u;
     const openrac_fn_entry exe_fns[] = {{e0, fn<60>(), "anchor"}};
     const openrac_fn_entry level_fns[] = {{c0, fn<60>(), "anchor"}};
 
@@ -1839,7 +1873,8 @@ void write_former(gaddr exe, gaddr level, std::uint32_t reg, int low) {
 // copy, when its code is that place's: not when it is too small, too large, other code or past
 // memory; the copy at its own place is no move to note.
 void test_left_out_functions_pair_through_their_neighbours() {
-    const gaddr e = kExeBase + 0x7200, c = 0x0037'8200u;
+    const gaddr e = kExeBase + 0x7200;
+    const gaddr c = 0x0037'8200u;
     const openrac_fn_entry exe_fns[] = {
         {e, fn<62>(), "anchor"},
         {e + 0x40, fn<63>(), "next"},
@@ -2039,7 +2074,7 @@ void set_up_foreign() {
 // program is not all in memory or its data would pass the loaded program's end; with no call
 // running, leaving does nothing.
 void test_a_foreign_program_is_refused_where_it_cannot_run() {
-    std::vector<std::uint32_t> big(0x800, 0);
+    const std::vector<std::uint32_t> big(0x800, 0);
 
     set_up_foreign();
     program(83, 0x01FF'F000u, big);
@@ -2067,25 +2102,25 @@ void test_a_foreign_call_carries_the_engines_globals_in() {
     openrac_guest_set_overlay(81);
     CHECK(openrac_guest_foreign_enter(80, 81) == 0);
     CHECK(openrac_guest_overlay() == 80);
-    CHECK(GREF(std::uint32_t, kData + 0x10) == 0x1234u);
-    CHECK(GREF(std::uint32_t, kData + 0x14) == 0x99u);
-    CHECK(GREF(std::uint32_t, kData + 0x18) == 5u);
-    CHECK(GREF(std::uint32_t, kData + 0x1C) == 6u);            // 80's own
-    CHECK(GREF(std::uint32_t, kData + 0x20) == kCode80);       // 81's engine, moved to 80's
-    CHECK(GREF(std::uint32_t, kData + 0x24) == kData + 0x10);  // 0x400050 moved by its pair
-    CHECK(GREF(std::uint32_t, kData + 0x28) == 9u);
-    CHECK(GREF(std::uint32_t, kData + 0x2C) == 1u);
-    CHECK(GREF(std::uint32_t, kData + 0xF0) == 0xAAAA'0001u);   // whole, from 0x400130
-    CHECK(GREF(std::uint32_t, kData + 0x100) == 0xAAAA'0003u);  // whole, from 0x400140
-    CHECK(GREF(std::uint32_t, kData + 0x310) == 0xCCCC'0001u);  // whole, from 0x409310
-    CHECK(GREF(std::uint32_t, kData + 0x210) == 0xF0F0'0001u);  // whole, from 0x3FF210
+    CHECK(guest_ref<std::uint32_t>(kData + 0x10) == 0x1234u);
+    CHECK(guest_ref<std::uint32_t>(kData + 0x14) == 0x99u);
+    CHECK(guest_ref<std::uint32_t>(kData + 0x18) == 5u);
+    CHECK(guest_ref<std::uint32_t>(kData + 0x1C) == 6u);            // 80's own
+    CHECK(guest_ref<std::uint32_t>(kData + 0x20) == kCode80);       // 81's engine, moved to 80's
+    CHECK(guest_ref<std::uint32_t>(kData + 0x24) == kData + 0x10);  // 0x400050 moved by its pair
+    CHECK(guest_ref<std::uint32_t>(kData + 0x28) == 9u);
+    CHECK(guest_ref<std::uint32_t>(kData + 0x2C) == 1u);
+    CHECK(guest_ref<std::uint32_t>(kData + 0xF0) == 0xAAAA'0001u);   // whole, from 0x400130
+    CHECK(guest_ref<std::uint32_t>(kData + 0x100) == 0xAAAA'0003u);  // whole, from 0x400140
+    CHECK(guest_ref<std::uint32_t>(kData + 0x310) == 0xCCCC'0001u);  // whole, from 0x409310
+    CHECK(guest_ref<std::uint32_t>(kData + 0x210) == 0xF0F0'0001u);  // whole, from 0x3FF210
     CHECK(openrac_guest_function(kCode81 + 0x100) == fn<82>());
     // Copies of 81's that are no function of 80: the code in memory (jr ra) does nothing.
     CHECK(openrac_guest_function(kCode81 + 0x200) == openrac_guest_function(kCode81 + 0x400));
     CHECK(call(kCode81 + 0x400) == 0);
     openrac_guest_foreign_leave();
     CHECK(openrac_guest_overlay() == 81);
-    CHECK(GREF(std::uint32_t, kData + 0x10) == 0u);  // 81's own again
+    CHECK(guest_ref<std::uint32_t>(kData + 0x10) == 0u);  // 81's own again
     openrac_guest_set_overlay(OPENRAC_OVERLAY_EXE);
 }
 
@@ -2096,28 +2131,28 @@ void test_a_foreign_call_carries_what_changed_back() {
     set_up_foreign();
     openrac_guest_set_overlay(81);
     CHECK(openrac_guest_foreign_enter(80, 81) == 0);
-    GREF(std::uint32_t, kData + 0x10) = 0x2222u;
-    GREF(std::uint32_t, kData + 0x24) = kData + 0x14;  // 80's 0x400014: 81's 0x400058
-    GREF(std::uint32_t, kData + 0x300) = 0x3333u;
-    GREF(std::uint32_t, kData + 0xF0) = 0xDDDD'0001u;
-    GREF(std::uint32_t, kData + 0x310) = 0xEEEE'0001u;
-    GREF(std::uint32_t, kData + 0x1C) = 0x66u;  // 80's own: kept in its image
-    GREF(std::uint32_t, kData + 0x200) = 0x4444u;
-    GREF(std::uint32_t, kData + 0x210) = 0xF0F0'0002u;
+    guest_ref<std::uint32_t>(kData + 0x10) = 0x2222u;
+    guest_ref<std::uint32_t>(kData + 0x24) = kData + 0x14;  // 80's 0x400014: 81's 0x400058
+    guest_ref<std::uint32_t>(kData + 0x300) = 0x3333u;
+    guest_ref<std::uint32_t>(kData + 0xF0) = 0xDDDD'0001u;
+    guest_ref<std::uint32_t>(kData + 0x310) = 0xEEEE'0001u;
+    guest_ref<std::uint32_t>(kData + 0x1C) = 0x66u;  // 80's own: kept in its image
+    guest_ref<std::uint32_t>(kData + 0x200) = 0x4444u;
+    guest_ref<std::uint32_t>(kData + 0x210) = 0xF0F0'0002u;
     openrac_guest_foreign_leave();
-    CHECK(GREF(std::uint32_t, kData + 0x50) == 0x2222u);
-    CHECK(GREF(std::uint32_t, kData + 0x68) == kData + 0x58);
-    CHECK(GREF(std::uint32_t, 0x0040'9300u) == 0x3333u);
-    CHECK(GREF(std::uint32_t, kData + 0x130) == 0xDDDD'0001u);
-    CHECK(GREF(std::uint32_t, 0x0040'9310u) == 0xEEEE'0001u);
-    CHECK(GREF(std::uint32_t, 0x003F'F200u) == 0x4444u);
-    CHECK(GREF(std::uint32_t, 0x003F'F210u) == 0xF0F0'0002u);
-    CHECK(GREF(std::uint32_t, kData + 0x58) == 0x99u);
-    GREF(std::uint32_t, kData + 0x58) = 0x77u;
+    CHECK(guest_ref<std::uint32_t>(kData + 0x50) == 0x2222u);
+    CHECK(guest_ref<std::uint32_t>(kData + 0x68) == kData + 0x58);
+    CHECK(guest_ref<std::uint32_t>(0x0040'9300u) == 0x3333u);
+    CHECK(guest_ref<std::uint32_t>(kData + 0x130) == 0xDDDD'0001u);
+    CHECK(guest_ref<std::uint32_t>(0x0040'9310u) == 0xEEEE'0001u);
+    CHECK(guest_ref<std::uint32_t>(0x003F'F200u) == 0x4444u);
+    CHECK(guest_ref<std::uint32_t>(0x003F'F210u) == 0xF0F0'0002u);
+    CHECK(guest_ref<std::uint32_t>(kData + 0x58) == 0x99u);
+    guest_ref<std::uint32_t>(kData + 0x58) = 0x77u;
     CHECK(openrac_guest_foreign_enter(80, 81) == 0);
-    CHECK(GREF(std::uint32_t, kData + 0x14) == 0x77u);
-    CHECK(GREF(std::uint32_t, kData + 0x10) == 0x2222u);
-    CHECK(GREF(std::uint32_t, kData + 0x1C) == 0x66u);
+    CHECK(guest_ref<std::uint32_t>(kData + 0x14) == 0x77u);
+    CHECK(guest_ref<std::uint32_t>(kData + 0x10) == 0x2222u);
+    CHECK(guest_ref<std::uint32_t>(kData + 0x1C) == 0x66u);
     openrac_guest_foreign_leave();
     openrac_guest_set_overlay(OPENRAC_OVERLAY_EXE);
 }
@@ -2136,7 +2171,7 @@ void test_a_program_with_data_over_its_code_swaps_whole() {
     openrac_guest_set_overlay(81);
     CHECK(openrac_guest_foreign_enter(85, 81) == 0);
     CHECK(
-        GREF(std::uint32_t, kData + 0x10) == 0x2222u
+        guest_ref<std::uint32_t>(kData + 0x10) == 0x2222u
     );  // 81's 0x400050, as the test before left it
     openrac_guest_foreign_leave();
     openrac_guest_set_overlay(OPENRAC_OVERLAY_EXE);
@@ -2158,22 +2193,22 @@ void test_globals_added_during_a_call_wait_for_the_next() {
     program(81, kCode81 + 0x600, {lui(kA0, 0x40), addiu(kA1, kA0, 0x440), kJrRa, kNop});
     openrac_guest_register(80, level80, std::size(level80));
     openrac_guest_set_overlay(81);
-    GREF(std::uint32_t, kData + 0x440) = 0x1234u;
+    guest_ref<std::uint32_t>(kData + 0x440) = 0x1234u;
     CHECK(openrac_guest_foreign_enter(80, 81) == 0);
     openrac_guest_add_level_copies(copies, std::size(copies));
     openrac_guest_foreign_carry_whole(80, 0x0030'0010u, 4);
     CHECK(openrac_guest_foreign_enter(80, 81) == 0);
-    GREF(std::uint32_t, kData + 0x400) = 0x5555u;
+    guest_ref<std::uint32_t>(kData + 0x400) = 0x5555u;
     openrac_guest_foreign_leave();
     openrac_guest_foreign_leave();
     CHECK(openrac_guest_overlay() == 81);
-    CHECK(GREF(std::uint32_t, kData + 0x440) == 0x1234u);
+    CHECK(guest_ref<std::uint32_t>(kData + 0x440) == 0x1234u);
     // The next call carries the new global in and its change back.
     CHECK(openrac_guest_foreign_enter(80, 81) == 0);
-    CHECK(GREF(std::uint32_t, kData + 0x400) == 0x1234u);
-    GREF(std::uint32_t, kData + 0x400) = 0x5555u;
+    CHECK(guest_ref<std::uint32_t>(kData + 0x400) == 0x1234u);
+    guest_ref<std::uint32_t>(kData + 0x400) = 0x5555u;
     openrac_guest_foreign_leave();
-    CHECK(GREF(std::uint32_t, kData + 0x440) == 0x5555u);
+    CHECK(guest_ref<std::uint32_t>(kData + 0x440) == 0x5555u);
     openrac_guest_set_overlay(OPENRAC_OVERLAY_EXE);
 }
 
@@ -2228,13 +2263,16 @@ void run_all() {
 // Runs this program again as `mode` and returns its exit status, -1 when it did not exit. A new
 // program rather than a fork, so each reads the environment and writes its own coverage.
 int in_child(const char* self, const char* mode) {
-    char* args[] = {const_cast<char*>(self), const_cast<char*>(mode), nullptr};
+    // posix_spawn takes writable arguments, so it gets copies of the two names.
+    std::string self_arg(self);
+    std::string mode_arg(mode);
+    const std::array<char*, 3> args{self_arg.data(), mode_arg.data(), nullptr};
     pid_t pid = 0;
 
     std::fflush(nullptr);
 
     // The program could not be started.
-    if (::posix_spawn(&pid, self, nullptr, nullptr, args, environ) != 0) {
+    if (::posix_spawn(&pid, self, nullptr, nullptr, args.data(), environ) != 0) {
         return -1;
     }
 
@@ -2254,9 +2292,9 @@ int traced() {
     Memory::create();
     openrac::runtime::install_crash_handler();
     // A read and a write of RAM's first missing page (0x02000000): two soft faults.
-    const std::uint32_t read = *static_cast<volatile std::uint32_t*>(G(GUEST_RAM_SIZE));
+    const std::uint32_t read = *static_cast<volatile std::uint32_t*>(guest_pointer(GUEST_RAM_SIZE));
 
-    *static_cast<volatile std::uint32_t*>(G(GUEST_RAM_SIZE + 0x1'0000u)) = read;
+    *static_cast<volatile std::uint32_t*>(guest_pointer(GUEST_RAM_SIZE + 0x1'0000u)) = read;
     run_all();
     const std::filesystem::path path =
         std::filesystem::temp_directory_path() / ("openrac-split-faults-" + unique());

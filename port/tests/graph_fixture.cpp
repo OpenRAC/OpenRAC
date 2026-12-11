@@ -27,6 +27,13 @@ public:
     static void draw(const std::function<void()>& record);
     // Records the dispatch `record` makes as a compute pass over the bound storage buffers.
     static void dispatch(const std::function<void()>& record);
+
+private:
+    // Declares the vertex buffers bound to `program`'s attributes, and the bound index buffer, as
+    // vertex-input reads of `pass`.
+    static void capture_vertex_reads(
+        GraphExecution& execution, graph::Pass& pass, const Program& program
+    );
 };
 
 namespace {
@@ -82,6 +89,16 @@ void GraphFixture::draw(const std::function<void()>& record) {
         );
     }
 
+    capture_vertex_reads(execution, pass, *program);
+    execution.add_pass(std::move(pass));
+    checked(execution.run([&](unsigned) { record(); }));
+}
+
+// Declares the vertex buffers bound to `program`'s attributes, and the bound index buffer, as
+// vertex-input reads of `pass`.
+void GraphFixture::capture_vertex_reads(
+    GraphExecution& execution, graph::Pass& pass, const Program& program
+) {
     auto& recording = *execution.m_recording;
 
     const auto input = [&](std::string_view name, BufferRef region, graph::Stage stage) {
@@ -95,7 +112,7 @@ void GraphFixture::draw(const std::function<void()>& record) {
     const auto& array = vertex_array();
 
     // Each of the program's attributes reads its bound vertex buffer.
-    for (const auto& attribute : program->compiled.attributes) {
+    for (const auto& attribute : program.compiled.attributes) {
         // An attribute past the vertex array's slots reads no buffer.
         if (attribute.location < 0 || attribute.location >= kAttributes) {
             continue;
@@ -120,9 +137,6 @@ void GraphFixture::draw(const std::function<void()>& record) {
     if (auto* elements = g->buffers.find(array.elements); elements && elements->size) {
         input("raster indices", resolve(*elements), graph::Stage::VertexInput);
     }
-
-    execution.add_pass(std::move(pass));
-    checked(execution.run([&](unsigned) { record(); }));
 }
 
 void GraphFixture::dispatch(const std::function<void()>& record) {

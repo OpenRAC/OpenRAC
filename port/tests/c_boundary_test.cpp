@@ -43,6 +43,7 @@ using Reports = std::vector<std::string>;
 
 // Where record_report keeps what it hears: the reporter is a plain function pointer with no user
 // pointer. Each test that passes record_report points it at its own list first.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): no user pointer.
 Reports* g_reports = nullptr;
 
 // Keeps `message` in the current test's list: the reporter the tests pass.

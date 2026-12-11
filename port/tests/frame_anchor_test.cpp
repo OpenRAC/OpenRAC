@@ -13,6 +13,7 @@
 namespace {
 
 // The anchor callback has no user pointer; each synchronous test lends it its output word.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): no user pointer
 std::uint32_t* g_anchor = nullptr;
 
 // Captures the anchor produced for a readable cursor word without allocating its destination RAM.

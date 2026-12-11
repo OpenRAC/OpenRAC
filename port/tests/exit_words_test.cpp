@@ -72,15 +72,36 @@ int game_letters(const char* utf8) {
     return count;
 }
 
+// Checks that text `t` has words in every language.
+void check_text_is_there(int t) {
+    // Every language of this text.
+    for (int lang = 0; lang < kLanguages; ++lang) {
+        const char* text = kWords[t].text[lang];
+
+        CHECK(text != nullptr && text[0] != 0);
+    }
+}
+
 // Every text has words in every language.
 void test_every_language_has_each_text() {
     // Each text in each language must be there and not empty.
     for (int t = 0; t < kTextCount; ++t) {
-        // Every language of this text.
-        for (int lang = 0; lang < kLanguages; ++lang) {
-            const char* text = kWords[t].text[lang];
+        check_text_is_there(t);
+    }
+}
 
-            CHECK(text != nullptr && text[0] != 0);
+// Checks that text `t` is in the game's letters and fits its box in every language.
+void check_text_fits(int t) {
+    // Every language of this text.
+    for (int lang = 0; lang < kLanguages; ++lang) {
+        const int letters = game_letters(kWords[t].text[lang]);
+        const bool fits = letters > 0 && letters <= static_cast<int>(kLongest[t]);
+
+        CHECK(fits);
+
+        // Says which one, for the log of a failed run.
+        if (!fits) {
+            std::fprintf(stderr, "text %d, language %d: \"%s\"\n", t, lang, kWords[t].text[lang]);
         }
     }
 }
@@ -89,36 +110,29 @@ void test_every_language_has_each_text() {
 void test_each_text_fits_the_game() {
     // Each text in each language must be the game's letters and fit its box.
     for (int t = 0; t < kTextCount; ++t) {
-        // Every language of this text.
-        for (int lang = 0; lang < kLanguages; ++lang) {
-            const int letters = game_letters(kWords[t].text[lang]);
-            const bool fits = letters > 0 && letters <= static_cast<int>(kLongest[t]);
+        check_text_fits(t);
+    }
+}
 
-            CHECK(fits);
+// The languages that keep English's "No" (kWords' order).
+constexpr int kSpanish = 3;
+constexpr int kItalian = 4;
 
-            // Says which one, for the log of a failed run.
-            if (!fits) {
-                std::fprintf(
-                    stderr, "text %d, language %d: \"%s\"\n", t, lang, kWords[t].text[lang]
-                );
-            }
-        }
+// Checks that text `t` differs from its English words in every other language, but for "No".
+void check_text_is_translated(int t) {
+    // From French on: English is the one compared against.
+    for (int lang = 1; lang < kLanguages; ++lang) {
+        const bool same = std::strcmp(kWords[t].text[lang], kWords[t].text[0]) == 0;
+
+        CHECK(!same || (t == kNo && (lang == kSpanish || lang == kItalian)));
     }
 }
 
 // Each language has its own words: only "No" is English's in Spanish and Italian.
 void test_each_text_is_translated() {
-    constexpr int kSpanish = 3;
-    constexpr int kItalian = 4;
-
     // Each text in each language but English is compared with the English one.
     for (int t = 0; t < kTextCount; ++t) {
-        // From French on: English is the one compared against.
-        for (int lang = 1; lang < kLanguages; ++lang) {
-            const bool same = std::strcmp(kWords[t].text[lang], kWords[t].text[0]) == 0;
-
-            CHECK(!same || (t == kNo && (lang == kSpanish || lang == kItalian)));
-        }
+        check_text_is_translated(t);
     }
 }
 

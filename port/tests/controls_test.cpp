@@ -27,7 +27,7 @@ using openrac::platform::Layer;
 
 // Returns the whole text of the file at `path`, or an empty text when it cannot be read.
 std::string read_file(const fs::path& path) {
-    std::ifstream in(path);
+    const std::ifstream in(path);
     std::ostringstream text;
 
     text << in.rdbuf();

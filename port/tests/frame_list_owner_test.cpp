@@ -27,6 +27,7 @@ constexpr std::uint32_t kSwapEffect = 0x34;
 
 // The C callbacks carry no context pointer; each synchronous fixture lends them its owned state.
 struct Fixture;
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): C callbacks get no context
 Fixture* g_fixture = nullptr;
 
 // Owns the invented game word and recorder without a runtime memory reservation or a game program.

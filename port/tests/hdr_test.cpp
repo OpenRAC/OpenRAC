@@ -55,14 +55,14 @@ void test_white_at_paper_white() {
     const hdr::Rgb pq = hdr::encode(white, Output::Hdr10, levels);
 
     // Each HDR10 channel of white decodes to the paper white.
-    for (float c : pq) {
+    for (const float c : pq) {
         CHECK(near(hdr::pq_decode(c), 250.0f, 0.1f));
     }
 
     const hdr::Rgb sc = hdr::encode(white, Output::ScRgb, levels);
 
     // Each scRGB channel of white is the paper white in scRGB's units.
-    for (float c : sc) {
+    for (const float c : sc) {
         CHECK(near(c * hdr::kScRgbUnitNits, 250.0f, 1e-3f));
     }
 
@@ -335,6 +335,56 @@ void test_look_on_fire() {
     }
 }
 
+// Checks one colour of the grid through the look of `levels`: the SDR range only linearised,
+// the plain look the plain roll-off, no channel below black or past the peak, grey kept grey.
+void check_colour(const hdr::Levels& levels, const hdr::Rgb& rgb) {
+    const float top = 1.0f + hdr::headroom(levels);
+    const hdr::Rgb out = hdr::to_light(rgb, levels);
+
+    const hdr::Rgb linear{
+        hdr::sdr_to_linear(rgb[0]), hdr::sdr_to_linear(rgb[1]), hdr::sdr_to_linear(rgb[2])
+    };
+
+    // The SDR range is only linearised, whatever the look.
+    if (rgb[0] <= 1.0f && rgb[1] <= 1.0f && rgb[2] <= 1.0f) {
+        CHECK(out == linear);
+        return;
+    }
+
+    // The default look is the plain roll-off.
+    if (levels.look.plain()) {
+        CHECK(out == hdr::roll_off_above_white(linear, levels));
+    }
+
+    // No channel goes below black or past the peak.
+    for (int c = 0; c < 3; ++c) {
+        CHECK(std::isfinite(out[c]) && out[c] >= 0.0f);
+        CHECK(out[c] <= top * 1.0001f);
+    }
+
+    // Grey input stays grey.
+    if (rgb[0] == rgb[1] && rgb[1] == rgb[2]) {
+        CHECK(near(out[0], out[1], 1e-3f * out[0] + 1e-6f));
+        CHECK(near(out[1], out[2], 1e-3f * out[1] + 1e-6f));
+    }
+}
+
+// Checks every colour of the grid, each channel from black to far above white, at `levels`.
+void check_grid(const hdr::Levels& levels) {
+    const float values[] = {0.0f, 0.2f, 0.7f, 1.0f, 1.3f, 2.0f, 4.0f, 9.0f};
+
+    // Every red of the grid.
+    for (const float r : values) {
+        // The green channel takes every value for each red.
+        for (const float g : values) {
+            // The blue channel takes every value for each red and green.
+            for (const float b : values) {
+                check_colour(levels, {r, g, b});
+            }
+        }
+    }
+}
+
 // Whatever the look: the SDR range is never changed, nothing goes below 0 or past the peak, grey
 // stays grey, and the defaults are exactly the plain roll-off.
 void test_look_bounds() {
@@ -347,57 +397,18 @@ void test_look_bounds() {
         {0.0f, 1.0f, 1.0f, 1.0f},
         {1.0f, 0.0f, 0.0f, 1.0f},
     };
-    const float values[] = {0.0f, 0.2f, 0.7f, 1.0f, 1.3f, 2.0f, 4.0f, 9.0f};
 
     // Every look runs at no headroom, a usual display and the PQ maximum.
     for (const float peak : {203.0f, 1000.0f, 10000.0f}) {
         // Each look from the plain one to every control at full.
         for (const hdr::Look& look : looks) {
-            hdr::Levels levels{203.0f, peak, look};
-            const float top = 1.0f + hdr::headroom(levels);
-
-            // Every colour of the grid, from black to far above white.
-            for (const float r : values) {
-                // The green channel takes every value for each red.
-                for (const float g : values) {
-                    // The blue channel takes every value for each red and green.
-                    for (const float b : values) {
-                        const hdr::Rgb rgb{r, g, b};
-                        const hdr::Rgb out = hdr::to_light(rgb, levels);
-
-                        const hdr::Rgb linear{
-                            hdr::sdr_to_linear(r), hdr::sdr_to_linear(g), hdr::sdr_to_linear(b)
-                        };
-
-                        // The SDR range is only linearised, whatever the look.
-                        if (r <= 1.0f && g <= 1.0f && b <= 1.0f) {
-                            CHECK(out == linear);
-                            continue;
-                        }
-
-                        // The default look is the plain roll-off.
-                        if (look.plain()) {
-                            CHECK(out == hdr::roll_off_above_white(linear, levels));
-                        }
-
-                        // No channel goes below black or past the peak.
-                        for (int c = 0; c < 3; ++c) {
-                            CHECK(std::isfinite(out[c]) && out[c] >= 0.0f);
-                            CHECK(out[c] <= top * 1.0001f);
-                        }
-
-                        // Grey input stays grey.
-                        if (r == g && g == b) {
-                            CHECK(near(out[0], out[1], 1e-3f * out[0] + 1e-6f));
-                            CHECK(near(out[1], out[2], 1e-3f * out[1] + 1e-6f));
-                        }
-                    }
-                }
-            }
+            check_grid(hdr::Levels{203.0f, peak, look});
         }
     }
+}
 
-    // The settings' percents, clamped.
+// The settings' percents, clamped.
+void test_look_from_percent_clamps() {
     const hdr::Look l = hdr::look_from_percent(150, -5, 50, 100);
 
     CHECK(l.highlights == 1.0f && l.sdr_hue == 0.0f && l.sdr_chroma == 0.5f && l.blowout == 1.0f);
@@ -420,6 +431,7 @@ int main() {
     test_sdr_hue_into_white();
     test_sdr_hue_no_bands();
     test_look_bounds();
+    test_look_from_percent_clamps();
 
     return openrac::test::result();
 }

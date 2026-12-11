@@ -52,6 +52,7 @@ void test_recording_scope() {
         }
         CHECK(graph::recording_active());
         throw std::runtime_error("recording failed");
+        // NOLINTNEXTLINE(bugprone-empty-catch): the throw is only there to unwind the scopes
     } catch (const std::runtime_error&) {
     }
 
@@ -134,56 +135,63 @@ void test_submission_validation() {
     CHECK(signalled.compile()->batches.size() == 2);
 }
 
+// Compares the fixed frame plan with the general scheduler's plan for one frame shape: a
+// presentation pass when `present` is not 0, an acquired image's semaphore when `acquired` is not 0.
+void check_frame_shape(
+    std::uint64_t present, std::uint64_t acquired, const graph::PresentImage& image
+) {
+    graph::SubmissionGraph scheduler;
+    graph::CommandStream upload{"upload", 1};
+    graph::CommandStream draw{"draw", 2, {0}};
+    graph::CommandStream screen{"present", 3, {1}};
+
+    // An acquired image is waited on by the first pass that uses it.
+    if (acquired) {
+        auto& first_consumer = present ? screen : upload;
+
+        first_consumer.waits.push_back(
+            {acquired, present ? graph::Stage::Transfer : graph::Stage::All}
+        );
+    }
+
+    (present ? screen : draw).signals.push_back(image.ready);
+    scheduler.add_stream(std::move(upload));
+    scheduler.add_stream(std::move(draw));
+
+    // Without a presentation pass, the draw signals the image as ready.
+    if (present) {
+        scheduler.add_stream(std::move(screen));
+    }
+
+    scheduler.present(image);
+    const auto expected = scheduler.compile().value();
+
+    const auto actual =
+        graph::FrameSubmissionPlan::compile(1, 2, present, acquired, image.ready, image).value();
+    CHECK(actual.batch_count() == expected.batches.size());
+
+    // Each batch matches the general plan's batch at its place.
+    for (std::size_t i = 0; i < actual.batch_count(); ++i) {
+        const auto batch = actual.batch(i);
+        const auto& reference = expected.batches.at(i);
+
+        CHECK(std::ranges::equal(batch.commands, reference.commands));
+        CHECK(std::ranges::equal(batch.signals, reference.signals));
+        CHECK(std::ranges::equal(batch.waits, reference.waits, [](auto left, auto right) {
+            return left.semaphore == right.semaphore && left.stages == right.stages;
+        }));
+    }
+}
+
 // The fixed frame plan gives the same batches as the general scheduler for every frame shape.
 void test_frame_submission() {
-    constexpr graph::PresentImage image{20, 2, 11};
+    constexpr graph::PresentImage kImage{20, 2, 11};
 
     // Frames with and without a presentation pass, and with and without an acquired image.
     for (const std::uint64_t present : {0, 3}) {
         // Semaphore 10 stands for an acquired image; 0 for none.
         for (const std::uint64_t acquired : {0, 10}) {
-            graph::SubmissionGraph scheduler;
-            graph::CommandStream upload{"upload", 1};
-            graph::CommandStream draw{"draw", 2, {0}};
-            graph::CommandStream screen{"present", 3, {1}};
-
-            // An acquired image is waited on by the first pass that uses it.
-            if (acquired) {
-                auto& first_consumer = present ? screen : upload;
-
-                first_consumer.waits.push_back(
-                    {acquired, present ? graph::Stage::Transfer : graph::Stage::All}
-                );
-            }
-
-            (present ? screen : draw).signals.push_back(image.ready);
-            scheduler.add_stream(std::move(upload));
-            scheduler.add_stream(std::move(draw));
-
-            // Without a presentation pass, the draw signals the image as ready.
-            if (present) {
-                scheduler.add_stream(std::move(screen));
-            }
-
-            scheduler.present(image);
-            const auto expected = scheduler.compile().value();
-
-            const auto actual =
-                graph::FrameSubmissionPlan::compile(1, 2, present, acquired, image.ready, image)
-                    .value();
-            CHECK(actual.batch_count() == expected.batches.size());
-
-            // Each batch matches the general plan's batch at its place.
-            for (std::size_t i = 0; i < actual.batch_count(); ++i) {
-                const auto batch = actual.batch(i);
-                const auto& reference = expected.batches.at(i);
-
-                CHECK(std::ranges::equal(batch.commands, reference.commands));
-                CHECK(std::ranges::equal(batch.signals, reference.signals));
-                CHECK(std::ranges::equal(batch.waits, reference.waits, [](auto left, auto right) {
-                    return left.semaphore == right.semaphore && left.stages == right.stages;
-                }));
-            }
+            check_frame_shape(present, acquired, kImage);
         }
     }
 
@@ -195,24 +203,29 @@ void test_frame_submission() {
     CHECK(!graph::FrameSubmissionPlan::compile(0, 2, 0, 0, 0, {}));
     CHECK(!graph::FrameSubmissionPlan::compile(1, 2, 1, 0, 0, {}));
     CHECK(!graph::FrameSubmissionPlan::compile(1, 2, 0, 10, 10, {}));
-    CHECK(!graph::FrameSubmissionPlan::compile(1, 2, 3, 10, 12, image));
+    CHECK(!graph::FrameSubmissionPlan::compile(1, 2, 3, 10, 12, kImage));
 }
+
+// A resource that counts its own destruction.
+struct Resource {
+    unsigned& destroyed;  // The count, owned by the test.
+
+    // Makes a resource that counts into `count`.
+    explicit Resource(unsigned& count) : destroyed(count) {}
+
+    Resource(const Resource&) = delete;
+    Resource& operator=(const Resource&) = delete;
+    Resource(Resource&&) = delete;
+    Resource& operator=(Resource&&) = delete;
+
+    // Counts the destruction.
+    ~Resource() { ++destroyed; }
+};
 
 // Owners and retirement callbacks survive until completion, including reentrant retirement.
 void test_submission_lifetime() {
     graph::SubmissionLifetime lifetime;
     unsigned destroyed = 0;
-
-    // A resource that counts its own destruction.
-    struct Resource {
-        unsigned& destroyed;  // The count, owned by the test.
-
-        // Makes a resource that counts into `count`.
-        explicit Resource(unsigned& count) : destroyed(count) {}
-
-        // Counts the destruction.
-        ~Resource() { ++destroyed; }
-    };
 
     auto resource = std::make_shared<Resource>(destroyed);
 

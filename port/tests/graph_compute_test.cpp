@@ -144,99 +144,86 @@ void test_dispatch_rejects_rebound_output(Fixture& fixture) {
     glDeleteBuffers(1, &other);
 }
 
-// Checks that a dispatch runs only when its sampler and whole writable storage are declared.
-void test_dispatch_resource_contract() {
-    unsigned storage = 0, texture = 0;
+// The colour the contract test's one-texel texture holds.
+constexpr std::array<std::uint8_t, 4> kRed{255, 0, 0, 255};
 
-    glGenBuffers(1, &storage);
-    glGenTextures(1, &texture);
-    glBindBuffer(GL_SHADER_STORAGE_BUFFER, storage);
-    glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 11, storage);
-    glActiveTexture(GL_TEXTURE0);
-    glBindTexture(GL_TEXTURE_2D, texture);
-    constexpr std::array<std::uint8_t, 4> red{255, 0, 0, 255};
-
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, red.data());
-    renderer::Shader shader;
-    renderer::FrameBuffer output;
-    std::string error;
-
-    CHECK(output.create_colour(4, 1, error));
-    CHECK(shader.build_compute(
-        "storage contract",
-        R"(#version 430 core
+// The contract kernel: samples tex_T0 and packs the texel into the fourth storage word.
+constexpr auto kContractKernel = R"(#version 430 core
 layout(local_size_x=1) in;
 uniform sampler2D tex_T0;
 layout(std430,binding=11) writeonly buffer Output { uint colour[4]; };
 void main(){colour[3]=packUnorm4x8(texelFetch(tex_T0,ivec2(0),0));}
-)",
-        error
-    ));
-    shader.use();
-    // The ways a dispatch's declared resources can be complete or fall short.
-    enum class Contract {
-        Complete,
-        MissingSampler,
-        ReadOnlyStorage,
-        ShortStorage
-    };
+)";
 
-    // Each contract runs one dispatch; only the complete one may write its colour.
-    for (const auto contract :
-         {Contract::Complete,
-          Contract::MissingSampler,
-          Contract::ReadOnlyStorage,
-          Contract::ShortStorage}) {
-        glBindTexture(GL_TEXTURE_2D, texture);
-        glBindBuffer(GL_SHADER_STORAGE_BUFFER, storage);
-        constexpr std::array<unsigned, 4> empty{};
-
-        glBufferData(GL_SHADER_STORAGE_BUFFER, sizeof(empty), empty.data(), GL_DYNAMIC_DRAW);
-        vkgl::GraphExecution execution;
-        graph::Pass pass{"dispatch contract"};
-
-        pass.execution = graph::Stage::ComputeShader;
-
-        // The missing sampler case leaves the reflected reads out of the pass.
-        if (contract != Contract::MissingSampler) {
-            CHECK(execution.capture_compute_reads(pass));
-        }
-
-        const auto buffer = execution.import_buffer("output", storage).value();
-
-        pass.buffers.push_back(
-            {buffer,
-             {0, contract == Contract::ShortStorage ? sizeof(unsigned) : sizeof(empty)},
-             {graph::Stage::ComputeShader,
-              contract == Contract::ReadOnlyStorage ? graph::Access::Read : graph::Access::Write,
-              graph::Layout::Buffer}}
-        );
-        execution.add_pass(std::move(pass));
-        const auto result = execution.run([](unsigned) { glDispatchCompute(1, 1, 1); });
-
-        CHECK(static_cast<bool>(result) == (contract == Contract::Complete));
-        CHECK(vkgl::copy_buffer_to_texture(storage, output.colour_texture(), 4, 1));
-        const auto pixels = output.read_rgba();
-
-        CHECK(pixels.size() == 16);
-
-        // A short read is already a failed check; its last word cannot be compared.
-        if (pixels.size() == 16) {
-            const auto expected =
-                contract == Contract::Complete ? red : std::array<std::uint8_t, 4>{};
-            CHECK(std::equal(expected.begin(), expected.end(), pixels.begin() + 12));
-        }
-    }
-
-    CHECK(shader.build_compute(
-        "storage descriptor range",
-        R"(#version 430 core
+// The descriptor range kernel: writes the length the storage buffer's descriptor gives it.
+constexpr auto kRangeKernel = R"(#version 430 core
 layout(local_size_x=1) in;
 layout(std430,binding=11) writeonly buffer Output { uint words[]; };
 void main(){words[0]=uint(words.length());}
-)",
-        error
-    ));
+)";
+
+// The ways a dispatch's declared resources can be complete or fall short.
+enum class Contract {
+    Complete,
+    MissingSampler,
+    ReadOnlyStorage,
+    ShortStorage
+};
+
+// Runs one contract kernel dispatch with the resources `contract` declares and checks that only
+// the complete one runs and writes the texture's colour. `storage` is the output buffer, `texture`
+// the sampled texture and `output` the texture the storage is copied to for reading.
+void check_contract(
+    Contract contract, unsigned storage, unsigned texture, const renderer::FrameBuffer& output
+) {
+    glBindTexture(GL_TEXTURE_2D, texture);
+    glBindBuffer(GL_SHADER_STORAGE_BUFFER, storage);
+    constexpr std::array<unsigned, 4> kEmpty{};
+
+    glBufferData(GL_SHADER_STORAGE_BUFFER, sizeof(kEmpty), kEmpty.data(), GL_DYNAMIC_DRAW);
+    vkgl::GraphExecution execution;
+    graph::Pass pass{"dispatch contract"};
+
+    pass.execution = graph::Stage::ComputeShader;
+
+    // The missing sampler case leaves the reflected reads out of the pass.
+    if (contract != Contract::MissingSampler) {
+        CHECK(execution.capture_compute_reads(pass));
+    }
+
+    const auto buffer = execution.import_buffer("output", storage).value();
+
+    pass.buffers.push_back(
+        {buffer,
+         {0, contract == Contract::ShortStorage ? sizeof(unsigned) : sizeof(kEmpty)},
+         {graph::Stage::ComputeShader,
+          contract == Contract::ReadOnlyStorage ? graph::Access::Read : graph::Access::Write,
+          graph::Layout::Buffer}}
+    );
+    execution.add_pass(std::move(pass));
+    const auto result = execution.run([](unsigned) { glDispatchCompute(1, 1, 1); });
+
+    CHECK(static_cast<bool>(result) == (contract == Contract::Complete));
+    CHECK(vkgl::copy_buffer_to_texture(storage, output.colour_texture(), 4, 1));
+    const auto pixels = output.read_rgba();
+
+    CHECK(pixels.size() == 16);
+
+    // A short read is already a failed check; its last word cannot be compared.
+    if (pixels.size() == 16) {
+        const auto expected = contract == Contract::Complete ? kRed : std::array<std::uint8_t, 4>{};
+
+        CHECK(std::equal(expected.begin(), expected.end(), pixels.begin() + 12));
+    }
+}
+
+// Checks that a declared one-word storage range is the length the kernel's descriptor sees.
+void check_descriptor_range(
+    renderer::Shader& shader, unsigned storage, const renderer::FrameBuffer& output
+) {
+    std::string error;
+
+    CHECK(shader.build_compute("storage descriptor range", kRangeKernel, error));
     shader.use();
     vkgl::GraphExecution execution;
     const auto buffer = execution.import_buffer("output", storage).value();
@@ -253,6 +240,38 @@ void main(){words[0]=uint(words.length());}
     const auto pixels = output.read_rgba();
 
     CHECK(pixels.size() == 16 && pixels[0] == 1);
+}
+
+// Checks that a dispatch runs only when its sampler and whole writable storage are declared.
+void test_dispatch_resource_contract() {
+    unsigned storage = 0;
+    unsigned texture = 0;
+
+    glGenBuffers(1, &storage);
+    glGenTextures(1, &texture);
+    glBindBuffer(GL_SHADER_STORAGE_BUFFER, storage);
+    glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 11, storage);
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, texture);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, kRed.data());
+    renderer::Shader shader;
+    renderer::FrameBuffer output;
+    std::string error;
+
+    CHECK(output.create_colour(4, 1, error));
+    CHECK(shader.build_compute("storage contract", kContractKernel, error));
+    shader.use();
+
+    // Each contract runs one dispatch; only the complete one may write its colour.
+    for (const auto contract :
+         {Contract::Complete,
+          Contract::MissingSampler,
+          Contract::ReadOnlyStorage,
+          Contract::ShortStorage}) {
+        check_contract(contract, storage, texture, output);
+    }
+
+    check_descriptor_range(shader, storage, output);
     glDeleteBuffers(1, &storage);
     glDeleteTextures(1, &texture);
 }
@@ -377,6 +396,30 @@ void test_storage_promotion(Fixture& fixture) {
     CHECK(promoted.import_buffer("promoted storage", fixture.buffers[0]));
 }
 
+// Checks that a copy one byte short of `pass`'s declared word, a declaration one byte short of
+// the copy, and a copy one byte off are each refused. `source` is the declared word.
+void check_wrong_copies_are_refused(
+    vkgl::GraphExecution& execution,
+    const graph::Pass& pass,
+    const graph::BufferUse& source,
+    graph::ImageHandle image
+) {
+    graph::CommandBuffer invalid;
+
+    invalid
+        .copy_buffer_to_image(source.buffer, {source.range.offset, source.range.size - 1}, image);
+    CHECK(!execution.add_pass(pass, invalid));  // Wrong declaration.
+    auto short_pass = pass;
+
+    --short_pass.buffers.front().range.size;
+    CHECK(!execution.add_pass(short_pass, std::move(invalid)));  // Declared but too small.
+    graph::CommandBuffer misaligned;
+
+    misaligned
+        .copy_buffer_to_image(source.buffer, {source.range.offset + 1, source.range.size}, image);
+    CHECK(!execution.add_pass(pass, std::move(misaligned)));
+}
+
 // Typed graph copies retain a ring view's byte offset and may run only inside a declared transfer callback.
 void test_graph_copy_range() {
     constexpr std::array<std::uint32_t, 2> kSource{0xDEADBEEFu, 0xF0C08040u};
@@ -396,6 +439,12 @@ void test_graph_copy_range() {
         "copy target", target.colour_texture(), vkgl::InitialContents::Discard
     );
     CHECK(source && image);
+
+    // A failed import is already a failed check; there is nothing to copy.
+    if (!source || !image) {
+        return;
+    }
+
     source->range.offset += sizeof(std::uint32_t);
     source->range.size = sizeof(std::uint32_t);
     graph::CommandBuffer commands;
@@ -408,22 +457,7 @@ void test_graph_copy_range() {
           {graph::Stage::Transfer, graph::Access::Write, graph::Layout::TransferDestination}}},
         {*source}
     };
-    graph::CommandBuffer invalid;
-
-    invalid.copy_buffer_to_image(
-        source->buffer, {source->range.offset, source->range.size - 1}, *image
-    );
-    CHECK(!execution.add_pass(pass, invalid));  // Wrong declaration.
-    auto short_pass = pass;
-
-    --short_pass.buffers.front().range.size;
-    CHECK(!execution.add_pass(short_pass, std::move(invalid)));  // Declared but too small.
-    graph::CommandBuffer misaligned;
-
-    misaligned.copy_buffer_to_image(
-        source->buffer, {source->range.offset + 1, source->range.size}, *image
-    );
-    CHECK(!execution.add_pass(pass, std::move(misaligned)));
+    check_wrong_copies_are_refused(execution, pass, *source, *image);
     CHECK(execution.add_pass(pass, std::move(commands)));
     execution.add_pass(
         {"sample copied word",
@@ -444,91 +478,115 @@ void test_graph_copy_range() {
     glDeleteBuffers(1, &buffer);
 }
 
+// The visibility kernel: each of three invocations writes 1 to its own storage word.
+constexpr auto kVisibilityKernel = R"(#version 430 core
+layout(local_size_x=1) in;
+layout(std430,binding=11) writeonly buffer Output { uint words[3]; };
+void main(){words[gl_GlobalInvocationID.x]=1u;}
+)";
+
+// Records a compute write of `bytes` of the buffer `name`, tracked for later shader reads. With
+// `dispatch` the kernel runs and the bytes are exported to the fragment stage in the same graph;
+// without it the callback records no work.
+void record_visibility_write(unsigned name, graph::BufferRange bytes, bool dispatch) {
+    vkgl::GraphExecution execution;
+
+    const auto target = execution.import_buffer(
+        "visibility destination",
+        name,
+        vkgl::InitialContents::Discard,
+        vkgl::BufferVisibility::TrackShaderReads
+    );
+    CHECK(target);
+
+    // A failed import is already a failed check; there is nothing to write.
+    if (!target) {
+        return;
+    }
+
+    execution.add_pass(
+        {"write visibility bytes",
+         {},
+         {{*target,
+           bytes,
+           {graph::Stage::ComputeShader, graph::Access::Write, graph::Layout::Buffer}}}}
+    );
+
+    // Only a dispatched write is exported to the fragment stage in the same graph.
+    if (dispatch) {
+        execution.add_pass(
+            {"publish visibility bytes",
+             {},
+             {{*target,
+               bytes,
+               {graph::Stage::FragmentShader, graph::Access::Read, graph::Layout::Buffer}}},
+             graph::PassKind::Export}
+        );
+    }
+
+    // Called by the run on this thread while it records the write pass.
+    const auto work = [dispatch](unsigned) {
+        // Without a dispatch the callback records no work for the declared write.
+        if (dispatch) {
+            glDispatchCompute(3, 1, 1);
+        }
+    };
+    CHECK(execution.run(work));
+}
+
+// Returns the barriers a later graph needs before `stages` read `bytes` of the buffer `name`.
+std::uint64_t visibility_barriers(unsigned name, graph::BufferRange bytes, graph::Stage stages) {
+    vkgl::GraphExecution execution;
+    const auto target = execution.import_buffer("visibility read", name);
+
+    CHECK(target);
+
+    // A failed import is already a failed check; there is nothing to read.
+    if (!target) {
+        return 0;
+    }
+
+    execution.add_pass(
+        {"read visibility bytes",
+         {},
+         {{*target, bytes, {stages, graph::Access::Read, graph::Layout::Buffer}}},
+         graph::PassKind::Export}
+    );
+    const auto before = vkgl::submission_counters().barriers;
+
+    CHECK(execution.run());
+
+    return vkgl::submission_counters().barriers - before;
+}
+
 // Checks that a buffer write is made visible once to each later reading stage, per byte range.
 void test_buffer_visibility_across_scopes() {
-    constexpr auto fragment = graph::Stage::FragmentShader;
-    constexpr auto compute = graph::Stage::ComputeShader;
-    constexpr auto read = graph::Access::Read;
-    constexpr auto write = graph::Access::Write;
-    constexpr auto layout = graph::Layout::Buffer;
-    constexpr graph::BufferRange whole{0, 12};
-    constexpr graph::BufferRange middle{4, 4};
+    constexpr auto kFragment = graph::Stage::FragmentShader;
+    constexpr auto kCompute = graph::Stage::ComputeShader;
+    constexpr graph::BufferRange kWhole{0, 12};
+    constexpr graph::BufferRange kMiddle{4, 4};
     unsigned name = 0;
 
     glGenBuffers(1, &name);
     glBindBuffer(GL_SHADER_STORAGE_BUFFER, name);
-    glBufferData(GL_SHADER_STORAGE_BUFFER, whole.size, nullptr, GL_DYNAMIC_DRAW);
+    glBufferData(GL_SHADER_STORAGE_BUFFER, kWhole.size, nullptr, GL_DYNAMIC_DRAW);
     glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 11, name);
     renderer::Shader shader;
     std::string error;
 
-    CHECK(shader.build_compute(
-        "visibility writer",
-        R"(#version 430 core
-layout(local_size_x=1) in;
-layout(std430,binding=11) writeonly buffer Output { uint words[3]; };
-void main(){words[gl_GlobalInvocationID.x]=1u;}
-)",
-        error
-    ));
+    CHECK(shader.build_compute("visibility writer", kVisibilityKernel, error));
     shader.use();
-
-    const auto record_write = [&](graph::BufferRange bytes, bool dispatch) {
-        vkgl::GraphExecution execution;
-        const auto target = execution.import_buffer(
-            "visibility destination",
-            name,
-            vkgl::InitialContents::Discard,
-            vkgl::BufferVisibility::TrackShaderReads
-        );
-        CHECK(target);
-        execution.add_pass(
-            {"write visibility bytes", {}, {{*target, bytes, {compute, write, layout}}}}
-        );
-
-        // Only a dispatched write is exported to the fragment stage in the same graph.
-        if (dispatch) {
-            execution.add_pass(
-                {"publish visibility bytes",
-                 {},
-                 {{*target, bytes, {fragment, read, layout}}},
-                 graph::PassKind::Export}
-            );
-        }
-
-        CHECK(execution.run([&](unsigned) {
-            // Without a dispatch the callback records no work for the declared write.
-            if (dispatch) {
-                glDispatchCompute(3, 1, 1);
-            }
-        }));
-    };
-    const auto barriers_for = [&](graph::BufferRange bytes, graph::Stage stages) {
-        vkgl::GraphExecution execution;
-        const auto target = execution.import_buffer("visibility read", name);
-        CHECK(target);
-        execution.add_pass(
-            {"read visibility bytes",
-             {},
-             {{*target, bytes, {stages, read, layout}}},
-             graph::PassKind::Export}
-        );
-        const auto before = vkgl::submission_counters().barriers;
-        CHECK(execution.run());
-        return vkgl::submission_counters().barriers - before;
-    };
-
-    record_write(whole, true);
-    CHECK(barriers_for(whole, fragment) == 0);
-    CHECK(barriers_for(whole, compute) == 1);
-    CHECK(barriers_for(whole, compute | fragment) == 0);
+    record_visibility_write(name, kWhole, true);
+    CHECK(visibility_barriers(name, kWhole, kFragment) == 0);
+    CHECK(visibility_barriers(name, kWhole, kCompute) == 1);
+    CHECK(visibility_barriers(name, kWhole, kCompute | kFragment) == 0);
 
     // Even a callback that records no work invalidates its declared write range conservatively.
-    record_write(middle, false);
-    CHECK(barriers_for({0, 4}, fragment) == 0);
-    CHECK(barriers_for({8, 4}, fragment) == 0);
-    CHECK(barriers_for(middle, fragment) == 1);
-    CHECK(barriers_for(middle, fragment) == 0);
+    record_visibility_write(name, kMiddle, false);
+    CHECK(visibility_barriers(name, {0, 4}, kFragment) == 0);
+    CHECK(visibility_barriers(name, {8, 4}, kFragment) == 0);
+    CHECK(visibility_barriers(name, kMiddle, kFragment) == 1);
+    CHECK(visibility_barriers(name, kMiddle, kFragment) == 0);
     glDeleteBuffers(1, &name);
 }
 

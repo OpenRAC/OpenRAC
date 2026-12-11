@@ -98,11 +98,19 @@ std::vector<std::uint8_t> clut() {
     return out;
 }
 
-// A font texture the pool converts is noted with its uploads' keys and rebuilt as the same picture.
-void pool_round_trip() {
+// What the pool's font texture left: the run's notes, the 8-bit pixels uploaded and the picture's
+// name.
+struct PoolRun {
+    interface_run::Noted noted;        // The recipes and blob keys the run took.
+    std::vector<std::uint8_t> pixels;  // The 8-bit pixels of the texture.
+    std::uint64_t name = 0;            // The converted picture's pack name.
+};
+
+// Converts an 8-bit font texture through the pool and checks the one recipe the run notes for it.
+PoolRun pool_font_noted() {
     interface_run::start();
     TexturePool pool;
-    std::vector<std::uint8_t> pixels(16 * 16);
+    std::vector<std::uint8_t> pixels(std::size_t{16} * 16);
 
     // Indices that step by 7, so most palette entries are used.
     for (std::size_t i = 0; i < pixels.size(); ++i) {
@@ -137,7 +145,8 @@ void pool_round_trip() {
     );
 
     interface_run::mark_font(name);
-    interface_run::Noted noted = interface_run::take();
+    PoolRun run{interface_run::take(), {}, name};
+    interface_run::Noted& noted = run.noted;
 
     CHECK(noted.recipes.size() == 1);
     CHECK(noted.recipes.contains(name));
@@ -146,6 +155,18 @@ void pool_round_trip() {
     CHECK(recipe.category == interface_run::Category::Font);
     CHECK(recipe.kind == interface_run::Kind::Pool);
     CHECK(recipe.uploads.size() == 2);
+    run.pixels = pixels;
+
+    return run;
+}
+
+// Checks that the noted recipe rebuilds the same picture from its blobs, and none or another from
+// missing or changed ones.
+void check_rebuild_from_blobs(PoolRun& run) {
+    interface_run::Noted& noted = run.noted;
+    const std::vector<std::uint8_t>& pixels = run.pixels;
+    const std::uint64_t name = run.name;
+    const interface_run::Recipe& recipe = noted.recipes[name];
 
     // The run keeps no bytes, only each blob's key; an export reads them back (here, the uploads').
     std::map<std::uint64_t, std::vector<std::uint8_t>> bytes;
@@ -189,13 +210,20 @@ void pool_round_trip() {
     CHECK(other && texture_pack::image_hash(*other) != name);
 }
 
+// A font texture the pool converts is noted with its uploads' keys and rebuilt as the same picture.
+void pool_round_trip() {
+    PoolRun run = pool_font_noted();
+
+    check_rebuild_from_blobs(run);
+}
+
 // A texture based past the GS's 14-bit block address keeps its whole base in the recipe.
 void past_fourteen_bits() {
     // The 2D layer keys a transfer drawn as itself past the chip's blocks (direct.cpp): the recipe
     // keeps the whole base.
     interface_run::start();
     TexturePool pool;
-    std::vector<std::uint8_t> pixels(16 * 4 * 4, 0x40);
+    std::vector<std::uint8_t> pixels(std::size_t{16} * 4 * 4, 0x40);
 
     pool.upload({0x10000u + 0x1a00, 1, gs::kPsmct32, 0, 0, 16, 4, pixels});
     gs::Tex0 tex0{};
@@ -222,7 +250,7 @@ void past_fourteen_bits() {
 
 // An 8-bit texture noted by hand is kept once and rebuilt from its indices and palette.
 void indexed8_round_trip() {
-    std::vector<std::uint8_t> indices(8 * 8);
+    std::vector<std::uint8_t> indices(std::size_t{8} * 8);
 
     // Indices that step by 3, wrapping past 255.
     for (std::size_t i = 0; i < indices.size(); ++i) {

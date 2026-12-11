@@ -139,9 +139,9 @@ void test_partial_image_contents() {
 // Checks that each imported mip range keeps its own state, and that an undefined or overlapping
 // range is refused.
 void test_imported_subresource_states() {
-    constexpr graph::ImageRange base{graph::Aspect::Colour, 0, 1};
-    constexpr graph::ImageRange written{graph::Aspect::Colour, 1, 1, 1};
-    constexpr graph::ImageRange undefined{graph::Aspect::Colour, 2, 1, 1};
+    constexpr graph::ImageRange kBase{graph::Aspect::Colour, 0, 1};
+    constexpr graph::ImageRange kWritten{graph::Aspect::Colour, 1, 1, 1};
+    constexpr graph::ImageRange kUndefined{graph::Aspect::Colour, 2, 1, 1};
 
     graph::ImageDesc desc{
         {1, 0},
@@ -150,7 +150,7 @@ void test_imported_subresource_states() {
         graph::Aspect::Colour,
         {},
         false,
-        {{base, {kSample, true}}, {written, {kWrite, true}}}
+        {{kBase, {kSample, true}}, {kWritten, {kWrite, true}}}
     };
     graph::PlanCache cache;
 
@@ -160,27 +160,27 @@ void test_imported_subresource_states() {
         builder.add_pass({"sample", {{handle, read, kSample}}});
         return cache.compile(builder);
     };
-    CHECK(compile(desc, base).value()->passes.front().barriers.empty());
-    const auto plan = compile(desc, written).value();
+    CHECK(compile(desc, kBase).value()->passes.front().barriers.empty());
+    const auto plan = compile(desc, kWritten).value();
     const auto& barrier = plan->passes.front().barriers.at(0);
 
-    CHECK(std::get<graph::ImageRange>(barrier.range) == written && barrier.before == kWrite);
-    CHECK(!compile(desc, undefined));
+    CHECK(std::get<graph::ImageRange>(barrier.range) == kWritten && barrier.before == kWrite);
+    CHECK(!compile(desc, kUndefined));
     auto discarded = desc;
 
     discarded.initial_ranges.back().contents.defined = false;
-    CHECK(!compile(discarded, written));
+    CHECK(!compile(discarded, kWritten));
 
     graph::Graph builder;
     const auto handle = builder.import_image("partial mip", desc).value();
 
     builder.add_pass(
-        {"patch", {{handle, undefined, kWrite, graph::Load::None, graph::Store::Preserve, true}}}
+        {"patch", {{handle, kUndefined, kWrite, graph::Load::None, graph::Store::Preserve, true}}}
     );
-    builder.add_pass({"sample incomplete mip", {{handle, undefined, kSample}}});
+    builder.add_pass({"sample incomplete mip", {{handle, kUndefined, kSample}}});
     CHECK(!builder.compile());
-    desc.initial_ranges.push_back({written, {kSample, true}});
-    CHECK(!builder.import_image("overlapping ranges", std::move(desc)));
+    desc.initial_ranges.push_back({kWritten, {kSample, true}});
+    CHECK(!builder.import_image("overlapping ranges", desc));
 }
 
 // Partial buffer writes define no bytes outside their union, and overlap barriers retain exact bounds.
@@ -552,7 +552,8 @@ void test_export_and_dump() {
 // Independent work retains insertion order and creates no false resource dependencies.
 void test_fixed_order() {
     graph::Graph builder;
-    const auto a = image(builder, 1), b = image(builder, 2);
+    const auto a = image(builder, 1);
+    const auto b = image(builder, 2);
 
     builder.add_pass({"first", {{a, {}, kWrite}}});
     builder.add_pass({"second", {{b, {}, kWrite}}});
@@ -588,13 +589,17 @@ void test_separate_pass() {
     CHECK(!cache.compile(builder).value()->passes[1].separate);
 }
 
-// Prints an entirely synthetic shadow-combination graph when explicitly requested by the developer.
+// Checks that a blit's declared images must match its commands, including after a remap.
 void test_transfer_command_contract() {
-    constexpr graph::State source{Stage::Transfer, Access::Read, Layout::TransferSource};
-    constexpr graph::State destination{Stage::Transfer, Access::Write, Layout::TransferDestination};
+    constexpr graph::State kSource{Stage::Transfer, Access::Read, Layout::TransferSource};
+
+    constexpr graph::State kDestination{
+        Stage::Transfer, Access::Write, Layout::TransferDestination
+    };
     graph::Graph builder;
-    const auto from = image(builder, 1), to = image(builder, 2);
-    const graph::Pass pass{"blit", {{from, {}, source}, {to, {}, destination}}};
+    const auto from = image(builder, 1);
+    const auto to = image(builder, 2);
+    const graph::Pass pass{"blit", {{from, {}, kSource}, {to, {}, kDestination}}};
     graph::CommandBuffer commands;
 
     commands.blit(from, to, {{0, 0}, {8, 8}, {0, 8}, {8, 0}});
@@ -602,7 +607,7 @@ void test_transfer_command_contract() {
 
     auto missing_write = pass;
 
-    missing_write.images.push_back({{2}, {}, destination});
+    missing_write.images.push_back({{2}, {}, kDestination});
     CHECK(!commands.validate(missing_write));
     auto wrong_read = pass;
 
@@ -610,13 +615,14 @@ void test_transfer_command_contract() {
     CHECK(!commands.validate(wrong_read));
 
     graph::Graph target;
-    const auto target_to = image(target, 2), target_from = image(target, 1);
+    const auto target_to = image(target, 2);
+    const auto target_from = image(target, 1);
     const unsigned mapping[]{target_from.index, target_to.index};
     const auto remapped = commands.remap({mapping, builder.owner(), target.owner()});
 
     CHECK(remapped);
     const graph::Pass other{
-        "remapped blit", {{target_from, {}, source}, {target_to, {}, destination}}
+        "remapped blit", {{target_from, {}, kSource}, {target_to, {}, kDestination}}
     };
     CHECK(remapped->validate(other));
     CHECK(!commands.remap({std::span{mapping}.first(1), builder.owner(), target.owner()}));
@@ -834,11 +840,11 @@ void test_rebound_plan() {
             return builder;
         };
     graph::PlanCache cache;
-    constexpr auto rebind = graph::PlanCache::Imports::Rebind;
+    constexpr auto kRebind = graph::PlanCache::Imports::Rebind;
     const auto first = make_graph(1, 0);
     const auto next = make_graph(2, 16);
     const auto* initial = cache.compile_borrowed(first).value();
-    const auto* rebound = cache.compile_borrowed(next, rebind).value();
+    const auto* rebound = cache.compile_borrowed(next, kRebind).value();
 
     CHECK(initial == rebound);
     CHECK(rebound->owner == next.owner());
@@ -847,20 +853,20 @@ void test_rebound_plan() {
     const auto key = std::get<graph::BufferDesc>(rebound->resources.front().description).key;
 
     CHECK(key.identity == 2 && key.generation == 2);
-    CHECK(!cache.compile_borrowed(make_graph(3, 0, false), rebind));
-    CHECK(!cache.compile_borrowed(make_graph(3, 49), rebind));
+    CHECK(!cache.compile_borrowed(make_graph(3, 0, false), kRebind));
+    CHECK(!cache.compile_borrowed(make_graph(3, 49), kRebind));
 
     const auto published = cache.compile(next).value();
 
-    CHECK(cache.compile_borrowed(first, rebind).value() != published.get());
+    CHECK(cache.compile_borrowed(first, kRebind).value() != published.get());
     CHECK(std::get<graph::BufferDesc>(published->resources.front().description).key.identity == 2);
     CHECK(published->owner == next.owner());
 
     // Moving a read into a preceding write introduces a barrier and requires compilation.
-    const auto* disjoint = cache.compile_borrowed(make_graph(3, 16, true, true), rebind).value();
+    const auto* disjoint = cache.compile_borrowed(make_graph(3, 16, true, true), kRebind).value();
 
     CHECK(disjoint->dependencies.empty());
-    const auto* overlapping = cache.compile_borrowed(make_graph(3, 0, true, true), rebind).value();
+    const auto* overlapping = cache.compile_borrowed(make_graph(3, 0, true, true), kRebind).value();
 
     CHECK(overlapping->dependencies.size() == 1);
     CHECK(overlapping->passes.back().barriers.size() == 1);

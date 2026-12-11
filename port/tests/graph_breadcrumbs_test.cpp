@@ -128,7 +128,8 @@ void test_owned_exception_label() {
 
 // Successful standalone planning is silent; a failure remains useful without any frame context.
 void test_standalone_failures() {
-    crash::Breadcrumbs::Snapshot before{}, after{};
+    crash::Breadcrumbs::Snapshot before{};
+    crash::Breadcrumbs::Snapshot after{};
     const auto previous = crash::breadcrumbs().snapshot(before);
     graph::Graph valid;
 

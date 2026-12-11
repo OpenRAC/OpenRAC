@@ -18,7 +18,9 @@ using namespace cutscene;
 namespace {
 
 // The checks that failed, and all checks made; main prints both and fails on any failure.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): own check counter.
 int g_failures = 0;
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): own check counter.
 int g_checks = 0;
 
 // Counts one check, and prints `what` and its `line` to stderr when `ok` is false.
@@ -60,7 +62,7 @@ Value parse(const std::string& text) {
 // Returns whether reading `text` gives an error and a null value.
 bool fails(const std::string& text) {
     std::string error;
-    Value v = Value::parse(text, error);
+    const Value v = Value::parse(text, error);
 
     return !error.empty() && v.is_null();
 }
@@ -203,7 +205,10 @@ void maths() {
     CHECK(near3(direction({0, 0, kPi / 2}), {0, 1, 0}));
     CHECK(near3(direction({0, kPi / 2, 0}), {0, 0, -1}));  // pitch above 0 looks down
     // The curves go through their ends.
-    const V3 a{0, 0, 0}, b{1, 2, 3}, c{4, 4, 4}, d{9, 0, 1};
+    const V3 a{0, 0, 0};
+    const V3 b{1, 2, 3};
+    const V3 c{4, 4, 4};
+    const V3 d{9, 0, 1};
 
     CHECK(near3(catmull(a, b, c, d, 0), b) && near3(catmull(a, b, c, d, 1), c));
     CHECK(near3(bezier(a, b, c, d, 0), a) && near3(bezier(a, b, c, d, 1), d));
@@ -221,14 +226,15 @@ void maths() {
 // ---- Tracks ----
 
 // Checks that a track's keys blend position, turn and scale between their ticks.
-void tracks() {
+void test_tracks_blend_their_keys() {
     const Value track = parse(R"([
         {"t": 0, "position": [0, 0, 0], "rotation": [0, 0, 0], "scale": 1},
         {"t": 60, "position": [6, 0, 0], "scale": 3},
         {"t": 120, "position": [6, 6, 0], "rotation": [0, 0, 3], "cut": true},
         {"t": 180, "rotation": [0, 0, -3]}
     ])");
-    V3 pos, rot;
+    V3 pos;
+    V3 rot;
     float scale = 1;
 
     track_at(track, -10, pos, rot, scale);
@@ -248,8 +254,14 @@ void tracks() {
     CHECK(near(rot.z, 3 + (2 * kPi - 6) * 0.5f));
     track_at(track, 1000, pos, rot, scale);
     CHECK(near(rot.z, -3));
+}
 
-    // Keys out of order are read in time; keys at the same tick: the later in the file wins after.
+// Keys out of order are read in time; keys at the same tick: the later in the file wins after.
+void test_tracks_read_keys_in_time() {
+    V3 pos;
+    V3 rot;
+    float scale = 1;
+
     const Value shuffled =
         parse(R"([{"t": 60, "position": [6, 0, 0]}, {"t": 0, "position": [0, 0, 0]}])");
     track_at(shuffled, 30, pos, rot, scale);
@@ -260,8 +272,14 @@ void tracks() {
     CHECK(near3(pos, {0, 0, 0}));
     track_at(same, 1, pos, rot, scale);
     CHECK(near3(pos, {5, 0, 0}));
+}
 
-    // No keys: nothing changes. One key: always it.
+// No keys: nothing changes. One key: always it.
+void test_tracks_with_few_keys() {
+    V3 pos;
+    V3 rot;
+    float scale = 1;
+
     pos = {1, 1, 1};
     track_at(parse("[]"), 10, pos, rot, scale);
     CHECK(near3(pos, {1, 1, 1}));
@@ -273,8 +291,14 @@ void tracks() {
     rot = {0, 0, 1}, scale = 4;
     track_at(parse(R"([{"t": 0, "position": [0, 0, 0]}])"), 0, pos, rot, scale);
     CHECK(near(rot.z, 1) && near(scale, 4));
+}
 
-    // Smooth keys pass through every key.
+// Smooth keys pass through every key.
+void test_smooth_tracks_pass_through_their_keys() {
+    V3 pos;
+    V3 rot;
+    float scale = 1;
+
     const Value smooth = parse(R"([
         {"t": 0, "position": [0, 0, 0], "ease": "smooth"},
         {"t": 10, "position": [10, 5, 0], "ease": "smooth"},
@@ -288,7 +312,9 @@ void tracks() {
 
 // Checks that a path is walked at its speed through its points.
 void paths() {
-    V3 pos, rot;
+    V3 pos;
+    V3 rot;
+
     const Value path =
         parse(R"({"t": 60, "speed": 6, "points": [[0, 0, 0], [6, 0, 0], [6, 6, 0]]})");
     CHECK(!path_at(path, 59, pos, rot));
@@ -344,7 +370,7 @@ std::vector<CamKey> keys_of(const std::string& text) {
     std::vector<CamKey> keys;
 
     // A key with look_at aims at that point; the others keep their own turn.
-    for (std::size_t i : by_time(v.items())) {
+    for (const std::size_t i : by_time(v.items())) {
         const Value& k = v[i];
         V3 target = vec(k["look_at"]);
 
@@ -606,7 +632,7 @@ void layers() {
     std::string bytes;
 
     const auto put = [&](float f) {
-        std::uint32_t u;
+        std::uint32_t u = 0;
         std::memcpy(&u, &f, 4);
 
         // The float's four bytes, lowest first, as a pose file stores them.
@@ -617,7 +643,8 @@ void layers() {
     const float h = std::sqrt(0.5f);
 
     // Four turns of one joint, a frame each.
-    for (float f : {0.f, 0.f, h, h, 0.f, 0.f, 0.f, 1.f, 0.f, 0.f, 0.f, -1.f, 1.f, 0.f, 0.f, 0.f}) {
+    for (const float f :
+         {0.f, 0.f, h, h, 0.f, 0.f, 0.f, 1.f, 0.f, 0.f, 0.f, -1.f, 1.f, 0.f, 0.f, 0.f}) {
         put(f);
     }
 
@@ -703,8 +730,8 @@ void subtitle_pictures() {
     );
 }
 
-// Checks where a walk is at each tick, and a face's envelopes, blinks and moods.
-void walks_and_faces() {
+// Checks where a walk is at each tick, and the gait picked for its speed.
+void test_walks_and_gaits() {
     // A walk of 6 units at 3 a second from tick 30: walking for two seconds, then arrived.
     const Value path = parse(R"({"t": 30, "speed": 3, "points": [[0, 0, 0], [6, 0, 0]]})");
     CHECK(walk_state(path, 29) == 0);
@@ -728,7 +755,10 @@ void walks_and_faces() {
         gait_at(parse(R"([{"seq": 5, "speed": 4}])"), 1, 1) == 5
     );                                                       // slower than any: the slowest
     CHECK(gait_at(parse(R"([{"speed": 4}])"), 1, 5) == -1);  // no sequence
+}
 
+// Checks the turns made from an axis and angle, and their products.
+void test_quaternion_sums() {
     float q[4];
     axis_angle({1, 0, 0}, 90, q);
     CHECK(
@@ -740,7 +770,9 @@ void walks_and_faces() {
     CHECK(q[3] == 1 && q[0] == 0);
     axis_angle({1, 0, 0}, NAN, q);
     CHECK(q[3] == 1);
-    float a[4], b[4], r[4];
+    float a[4];
+    float b[4];
+    float r[4];
     axis_angle({0, 0, 1}, 30, a);
     axis_angle({0, 0, 1}, 60, b);
     quat_mul(a, b, r);
@@ -749,8 +781,10 @@ void walks_and_faces() {
     const float id[4] = {0, 0, 0, 1};
     quat_mul(id, a, r);
     CHECK(near(r[2], a[2]) && near(r[3], a[3]));
+}
 
-    // The envelope: a byte each two ticks, straight between, shut outside.
+// The envelope: a byte each two ticks, straight between, shut outside.
+void test_the_face_envelope() {
     const std::string env = std::string("\x00\xff\x80", 3);
     CHECK(envelope_at(env, 10, 9) == 0);
     CHECK(near(envelope_at(env, 10, 10), 0));
@@ -760,9 +794,12 @@ void walks_and_faces() {
     CHECK(near(envelope_at(env, 10, 15), 64 / 255.0f));  // towards shut after the last
     CHECK(envelope_at(env, 10, 16) == 0);
     CHECK(envelope_at("", 0, 0) == 0);
+}
 
-    // Blinks: the same each time, apart, each one whole.
-    int blinks = 0, shut = 0;
+// Blinks: the same each time, apart, each one whole.
+void test_blinks() {
+    int blinks = 0;
+    int shut = 0;
     float before = 0;
 
     // A minute of ticks, counting the blinks and the ticks the eyes are shut.
@@ -792,8 +829,10 @@ void walks_and_faces() {
         differ = blink_at(7, t) != blink_at(8, t);
     }
     CHECK(differ);
+}
 
-    // Moods: in over the blend, the one before out, none back to the face's own.
+// Moods: in over the blend, the one before out, none back to the face's own.
+void test_moods() {
     const Value moods = parse(R"([{"t": 100, "mood": "angry", "blend": 0},
                                   {"t": 0, "mood": "happy", "weight": 0.8},
                                   {"t": 200}])");
@@ -809,9 +848,12 @@ void walks_and_faces() {
     CHECK(moods_at(moods, 210).empty());
     m = moods_at(parse(R"([{"t": 0, "mood": "sad"}, {"t": 10, "mood": "sad", "blend": 10}])"), 15);
     CHECK(m.size() == 1 && near(m[0].second, 1));  // the same mood again stays whole
+}
 
-    // The head takes its share of a look, the body the rest, the short way round.
-    float head, body;
+// The head takes its share of a look, the body the rest, the short way round.
+void test_head_share() {
+    float head = 0;
+    float body = 0;
     head_share(0.5f, 1.0f, head, body);
     CHECK(near(head, 0.5f) && near(body, 0));
     head_share(1.5f, 1.0f, head, body);
@@ -882,10 +924,16 @@ V3 turn_by(const float q[4], V3 v) {
     return v + cross(u, cross(u, v) + v * q[3]) * 2.0f;
 }
 
-// Checks that the leg solver puts an ankle on a raised step and keeps the foot's tilt.
-void feet() {
-    // A leg standing a little bent (identity axes: its joints' turns are the level's), the ankle
-    // raised 0.2 onto a step.
+// A leg standing a little bent (identity axes: its joints' turns are the level's).
+struct StandingLeg {
+    JointFrame hip;     // The hip, 1 above the ground.
+    JointFrame knee;    // The knee, 0.1 off the line from hip to ankle.
+    JointFrame ankle;   // The ankle, on the ground.
+    JointFrame pelvis;  // The pelvis, 0.1 above the hip.
+};
+
+// Returns the standing leg the foot tests solve.
+StandingLeg standing_leg() {
     const float id[12] = {1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0};
     float f[12];
     std::copy(id, id + 12, f);
@@ -895,8 +943,20 @@ void feet() {
     const JointFrame knee = joint_frame(f);
     f[9] = 0, f[10] = 0, f[11] = 0;
     const JointFrame ankle = joint_frame(f);
-    const V3 target{0, 0, 0.2f};
     const JointFrame pelvis{{1, 0, 0}, {0, 1, 0}, {0, 0, 1}, {0, 0, 1.1f}};
+
+    return {hip, knee, ankle, pelvis};
+}
+
+// A leg standing a little bent (identity axes: its joints' turns are the level's), the ankle
+// raised 0.2 onto a step.
+void test_feet_reach_a_raised_step() {
+    const StandingLeg leg = standing_leg();
+    const JointFrame& hip = leg.hip;
+    const JointFrame& knee = leg.knee;
+    const JointFrame& ankle = leg.ankle;
+    const JointFrame& pelvis = leg.pelvis;
+    const V3 target{0, 0, 0.2f};
     const LegTurns t = leg_ik(pelvis, hip, knee, ankle, target);
     const V3 k2 = hip.at + turn_by(t.hip, knee.at - hip.at);
     float hk[4];
@@ -910,7 +970,15 @@ void feet() {
     float all[4];
     quat_mul(hk, t.ankle, all);
     CHECK(std::fabs(all[3]) > 0.9999f);  // the foot keeps its tilt
-    // Already there: no turns.
+}
+
+// Already there: no turns. Too far: the leg straightens toward it, no further.
+void test_feet_already_there_or_too_far() {
+    const StandingLeg leg = standing_leg();
+    const JointFrame& hip = leg.hip;
+    const JointFrame& knee = leg.knee;
+    const JointFrame& ankle = leg.ankle;
+    const JointFrame& pelvis = leg.pelvis;
     const LegTurns none = leg_ik(pelvis, hip, knee, ankle, ankle.at);
     CHECK(std::fabs(none.hip[3]) > 0.9999f && std::fabs(none.knee[3]) > 0.9999f);
     // Too far: the leg straightens toward it, no further.
@@ -920,13 +988,29 @@ void feet() {
     quat_mul(far.hip, far.knee, hk3);
     const V3 a3 = k3 + turn_by(hk3, ankle.at - knee.at);
     CHECK(a3.z < -0.015f && a3.z > -0.03f);
-    // The leg drawn with those turns, taken back to its animation.
+}
+
+// The leg drawn with the turns of a raised step, taken back to its animation.
+void test_a_solved_leg_is_taken_back() {
+    const StandingLeg leg = standing_leg();
+    const JointFrame& hip = leg.hip;
+    const JointFrame& knee = leg.knee;
+    const JointFrame& ankle = leg.ankle;
+    const JointFrame& pelvis = leg.pelvis;
+    const V3 target{0, 0, 0.2f};
+    const LegTurns t = leg_ik(pelvis, hip, knee, ankle, target);
+    const V3 k2 = hip.at + turn_by(t.hip, knee.at - hip.at);
+    float hk[4];
+    quat_mul(t.hip, t.knee, hk);
+    const V3 a2 = k2 + turn_by(hk, ankle.at - knee.at);
     std::array<JointFrame, 3> drawn{hip, knee, ankle};
     const Axes3 rh = quat_axes(t.hip);
-    float hk2[4], hka[4];
+    float hk2[4];
+    float hka[4];
     quat_mul(t.hip, t.knee, hk2);
     quat_mul(hk2, t.ankle, hka);
-    const Axes3 rk = quat_axes(hk2), ra = quat_axes(hka);
+    const Axes3 rk = quat_axes(hk2);
+    const Axes3 ra = quat_axes(hka);
     drawn[0].x = rh.x, drawn[0].y = rh.y, drawn[0].z = rh.z;
     drawn[1].x = rk.x, drawn[1].y = rk.y, drawn[1].z = rk.z, drawn[1].at = k2;
     drawn[2].x = ra.x, drawn[2].y = ra.y, drawn[2].z = ra.z, drawn[2].at = a2;
@@ -943,10 +1027,14 @@ void feet() {
     const auto back = leg_unturned(pelvis, drawn, given, -0.1f);
     CHECK(length(back[1].at - knee.at) < 1e-4f && length(back[2].at - ankle.at) < 1e-4f);
     CHECK(length(back[2].x - V3{1, 0, 0}) < 1e-4f && length(back[1].z - V3{0, 0, 1}) < 1e-4f);
-    // A joint's own axes: a turn about the level's z is about the joint's y when its y is the
-    // level's z.
+}
+
+// A joint's own axes: a turn about the level's z is about the joint's y when its y is the
+// level's z.
+void test_turns_in_a_joints_own_axes() {
     float g[12] = {1, 0, 0, 0, 0, 1, 0, -1, 0, 0, 0, 0};
-    float q[4], local[4];
+    float q[4];
+    float local[4];
     axis_radians({0, 0, 1}, 1.0f, q);
     to_joint(joint_frame(g), q, local);
     CHECK(
@@ -962,7 +1050,10 @@ void feet() {
 Axes3 port_axes(const float q[4], const float r[4]) {
     float qr[4];
     quat_mul(q, r, qr);
-    const float x = qr[0], y = qr[1], z = qr[2], w = qr[3];
+    const float x = qr[0];
+    const float y = qr[1];
+    const float z = qr[2];
+    const float w = qr[3];
     // quat_rows: rows of the standard matrix, each the image of an axis.
     return {
         {1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)},
@@ -971,80 +1062,123 @@ Axes3 port_axes(const float q[4], const float r[4]) {
     };
 }
 
-// Checks the leg solver over ticks as the port draws a leg: the turns given back, the ankle placed.
-void feet_in_port() {
-    // The pelvis turned, each joint's own turn from its parent, each bone along its parent's axes.
-    float pq[4], q[3][4];
+// The leg the port-composition test draws: the pelvis turned, each joint's own turn from its
+// parent, each bone along its parent's axes.
+struct PortLeg {
+    float q[3][4] = {};  // The hip's, knee's and ankle's own turns.
+    V3 bones[3];         // Each bone, along its parent's axes.
+    Axes3 pelvis_axes;   // The pelvis's turned axes.
+    JointFrame pelvis;   // The pelvis: its axes and where it is.
+};
+
+// Returns the leg the port-composition test draws.
+PortLeg port_leg() {
+    PortLeg leg;
+    float pq[4];
     axis_radians(normal(V3{0.3f, -0.2f, 1}, {0, 0, 1}), 2.3f, pq);
-    axis_radians(normal(V3{1, 0.4f, 0.1f}, {1, 0, 0}), 2.9f, q[0]);    // the hip, pointing down
-    axis_radians(normal(V3{0.2f, 1, -0.3f}, {0, 1, 0}), -0.5f, q[1]);  // the knee, bent
-    axis_radians(normal(V3{-0.4f, 0.1f, 1}, {0, 0, 1}), 0.7f, q[2]);   // the ankle
-    const V3 bones[3] = {{0.08f, 0.02f, -0.1f}, {0.01f, 0.02f, 0.2f}, {-0.02f, 0.01f, 0.18f}};
+    axis_radians(normal(V3{1, 0.4f, 0.1f}, {1, 0, 0}), 2.9f, leg.q[0]);    // the hip, pointing down
+    axis_radians(normal(V3{0.2f, 1, -0.3f}, {0, 1, 0}), -0.5f, leg.q[1]);  // the knee, bent
+    axis_radians(normal(V3{-0.4f, 0.1f, 1}, {0, 0, 1}), 0.7f, leg.q[2]);   // the ankle
+    leg.bones[0] = {0.08f, 0.02f, -0.1f};
+    leg.bones[1] = {0.01f, 0.02f, 0.2f};
+    leg.bones[2] = {-0.02f, 0.01f, 0.18f};
     const float none[4] = {0, 0, 0, 1};
-    const Axes3 pelvis_axes = port_axes(pq, none);
-    const JointFrame pelvis{pelvis_axes.x, pelvis_axes.y, pelvis_axes.z, {5, 6, 1}};
-    // The leg drawn with the given offsets (as the port gets them) and the body lowered by `low`.
-    auto draw = [&](const float offs[3][4], float low) {
-        std::array<JointFrame, 3> out;
-        Axes3 parent = pelvis_axes;
-        V3 at = pelvis.at + V3{0, 0, low};
+    leg.pelvis_axes = port_axes(pq, none);
+    leg.pelvis = {leg.pelvis_axes.x, leg.pelvis_axes.y, leg.pelvis_axes.z, {5, 6, 1}};
 
-        // Hip, knee and ankle, each from its parent.
-        for (int i = 0; i < 3; ++i) {
-            at = at + apply(parent, bones[i]);
-            const Axes3 local = port_axes(q[i], offs[i]);
-            parent = mul(parent, local);
-            out[static_cast<std::size_t>(i)] = {parent.x, parent.y, parent.z, at};
-        }
-        return out;
-    };
-    float zero[3][4] = {{0, 0, 0, 1}, {0, 0, 0, 1}, {0, 0, 0, 1}};
-    const std::array<JointFrame, 3> animated = draw(zero, 0);
-    const V3 target = animated[2].at + V3{0, 0, 0.12f};
-    const float low = -0.1f;
-    std::array<std::array<float, 4>, 3> turns{{{0, 0, 0, 1}, {0, 0, 0, 1}, {0, 0, 0, 1}}};
-    float lowered = 0;
+    return leg;
+}
 
-    // Forty ticks, each solving the leg from the turns the tick before gave.
-    for (int tick = 0; tick < 40; ++tick) {
-        float offs[3][4];
+// Returns `leg` drawn with the given offsets (as the port gets them) and the body lowered by `low`.
+std::array<JointFrame, 3> draw_leg(const PortLeg& leg, const float offs[3][4], float low) {
+    std::array<JointFrame, 3> out;
+    Axes3 parent = leg.pelvis_axes;
+    V3 at = leg.pelvis.at + V3{0, 0, low};
 
-        // The offsets the port draws with, from the turns so far.
-        for (int i = 0; i < 3; ++i) {
-            offset_of(turns[static_cast<std::size_t>(i)].data(), offs[i]);
-        }
-        const std::array<JointFrame, 3> drawn = draw(offs, lowered);
-        std::array<JointFrame, 3> f = leg_unturned(pelvis, drawn, turns, lowered);
-
-        // The first tick has no turns yet to take back.
-        if (tick > 0) {
-            // Read back: the animation, wherever the turns are.
-            CHECK(
-                length(f[1].at - animated[1].at) < 1e-3f && length(f[2].at - animated[2].at) < 1e-3f
-            );
-            CHECK(length(normal(f[2].x, {}) - normal(animated[2].x, {})) < 1e-3f);
-        }
-
-        // The body lowered, as the solver is given it.
-        for (JointFrame& j : f) {
-            j.at.z += low;
-        }
-        const LegTurns t = leg_ik(pelvis, f[0], f[1], f[2], target);
-        const float* fresh[3] = {t.hip, t.knee, t.ankle};
-
-        // The solver's turns are the next tick's.
-        for (std::size_t i = 0; i < 3; ++i) {
-            std::copy(fresh[i], fresh[i] + 4, turns[i].data());
-        }
-        lowered = low;
+    // Hip, knee and ankle, each from its parent.
+    for (int i = 0; i < 3; ++i) {
+        at = at + apply(parent, leg.bones[i]);
+        const Axes3 local = port_axes(leg.q[i], offs[i]);
+        parent = mul(parent, local);
+        out[static_cast<std::size_t>(i)] = {parent.x, parent.y, parent.z, at};
     }
-    float offs[3][4];
+    return out;
+}
 
-    // The offsets of the final turns, for the leg as drawn.
+// The turns of hip, knee and ankle, as quaternions.
+using LegQuats = std::array<std::array<float, 4>, 3>;
+
+// Writes the offsets the port draws with, from the joint `turns`, into `offs`.
+void offsets_of(const LegQuats& turns, float offs[3][4]) {
+    // Hip, knee and ankle.
     for (int i = 0; i < 3; ++i) {
         offset_of(turns[static_cast<std::size_t>(i)].data(), offs[i]);
     }
-    const std::array<JointFrame, 3> drawn = draw(offs, low);
+}
+
+// How far the body is lowered once the solver runs.
+constexpr float kLow = -0.1f;
+
+// The solver's state from one tick to the next.
+struct LegSolve {
+    LegQuats turns{{{0, 0, 0, 1}, {0, 0, 0, 1}, {0, 0, 0, 1}}};  // The turns the last tick gave.
+    float lowered = 0;  // The lowering the leg was last drawn with.
+};
+
+// Runs tick `tick` of the solver on `leg`, reaching for `target`: the leg as drawn is read back to
+// `animated`, then solved again into `solve`.
+void solve_tick(
+    const PortLeg& leg,
+    const std::array<JointFrame, 3>& animated,
+    const V3& target,
+    int tick,
+    LegSolve& solve
+) {
+    float offs[3][4];
+
+    offsets_of(solve.turns, offs);
+    const std::array<JointFrame, 3> drawn = draw_leg(leg, offs, solve.lowered);
+    std::array<JointFrame, 3> f = leg_unturned(leg.pelvis, drawn, solve.turns, solve.lowered);
+
+    // The first tick has no turns yet to take back.
+    if (tick > 0) {
+        // Read back: the animation, wherever the turns are.
+        CHECK(length(f[1].at - animated[1].at) < 1e-3f && length(f[2].at - animated[2].at) < 1e-3f);
+        CHECK(length(normal(f[2].x, {}) - normal(animated[2].x, {})) < 1e-3f);
+    }
+
+    // The body lowered, as the solver is given it.
+    for (JointFrame& j : f) {
+        j.at.z += kLow;
+    }
+    const LegTurns t = leg_ik(leg.pelvis, f[0], f[1], f[2], target);
+    const float* const fresh[3] = {t.hip, t.knee, t.ankle};
+
+    // The solver's turns are the next tick's.
+    for (std::size_t i = 0; i < 3; ++i) {
+        std::copy(fresh[i], fresh[i] + 4, solve.turns[i].data());
+    }
+    solve.lowered = kLow;
+}
+
+// Checks the leg solver over ticks as the port draws a leg: the turns given back, the ankle placed.
+void test_feet_in_port() {
+    const PortLeg leg = port_leg();
+    float zero[3][4] = {{0, 0, 0, 1}, {0, 0, 0, 1}, {0, 0, 0, 1}};
+    const std::array<JointFrame, 3> animated = draw_leg(leg, zero, 0);
+    const V3 target = animated[2].at + V3{0, 0, 0.12f};
+    LegSolve solve;
+
+    // Forty ticks, each solving the leg from the turns the tick before gave.
+    for (int tick = 0; tick < 40; ++tick) {
+        solve_tick(leg, animated, target, tick, solve);
+    }
+
+    float offs[3][4];
+
+    // The offsets of the final turns, for the leg as drawn.
+    offsets_of(solve.turns, offs);
+    const std::array<JointFrame, 3> drawn = draw_leg(leg, offs, kLow);
     CHECK(length(drawn[2].at - target) < 2e-3f);  // the ankle on the step
     CHECK(
         length(normal(drawn[2].x, {}) - normal(animated[2].x, {})) < 2e-3f
@@ -1054,7 +1188,7 @@ void feet_in_port() {
 
 // A pose file's frames: tick 2f is frame f, an odd tick halfway, the ends held.
 void pose_frames_at() {
-    std::string bytes(2 * 2 * kPoseRecord, '\0');
+    std::string bytes(kPoseRecord * 2 * 2, '\0');
     auto put = [&](std::size_t frame, std::size_t j, std::int16_t w, std::int16_t x) {
         unsigned char* b =
             reinterpret_cast<unsigned char*>(bytes.data()) + (frame * 2 + j) * kPoseRecord;
@@ -1087,7 +1221,8 @@ void extreme_ticks() {
     const Value keys = parse(
         R"([{"t": -2147483648, "position": [0, 0, 0]}, {"t": 2147483647, "position": [8, 0, 0]}])"
     );
-    V3 pos, rot;
+    V3 pos;
+    V3 rot;
     float scale = 1;
     track_at(keys, 60, pos, rot, scale);
     CHECK(pos.x >= 0 && pos.x <= 8);
@@ -1151,7 +1286,10 @@ int main() {
     json_broken();
     maths();
     face_on_a_pose();
-    tracks();
+    test_tracks_blend_their_keys();
+    test_tracks_read_keys_in_time();
+    test_tracks_with_few_keys();
+    test_smooth_tracks_pass_through_their_keys();
     paths();
     visibility_and_anims();
     camera();
@@ -1165,11 +1303,19 @@ int main() {
     layers();
     music();
     subtitle_pictures();
-    walks_and_faces();
+    test_walks_and_gaits();
+    test_quaternion_sums();
+    test_the_face_envelope();
+    test_blinks();
+    test_moods();
+    test_head_share();
     rides_and_eyes();
     air_and_slow();
-    feet();
-    feet_in_port();
+    test_feet_reach_a_raised_step();
+    test_feet_already_there_or_too_far();
+    test_a_solved_leg_is_taken_back();
+    test_turns_in_a_joints_own_axes();
+    test_feet_in_port();
     pose_frames_at();
     extreme_ticks();
     std::printf("timeline: %d check(s), %d failed\n", g_checks, g_failures);

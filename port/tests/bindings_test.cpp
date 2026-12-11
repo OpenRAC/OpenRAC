@@ -24,17 +24,22 @@ using openrac::platform::PadChord;
 using openrac::platform::PadInputs;
 using openrac::platform::StickGate;
 
-// The bindings the tests below read: what the last compile_bindings gave.
-Bindings g_bindings = openrac::platform::default_bindings();
+// Returns the bindings the tests below read: what the last compile_bindings gave, the defaults
+// before the first.
+Bindings& current_bindings() {
+    static Bindings bindings = openrac::platform::default_bindings();
+
+    return bindings;
+}
 
 // Compiles `bindings`, a settings file's binding keys and values, into the bindings the tests read.
 void set_bindings(const std::map<std::string, std::string, std::less<>>& bindings) {
-    g_bindings = openrac::platform::compile_bindings(bindings);
+    current_bindings() = openrac::platform::compile_bindings(bindings);
 }
 
 // Returns whether `key` presses `button` in the bindings the tests read.
 bool has_key(Button button, SDL_Scancode key) {
-    const Bindings::Slot& slot = g_bindings.of(button);
+    const Bindings::Slot& slot = current_bindings().of(button);
 
     // A button holds a few keys; any of them is a match.
     for (int i = 0; i < slot.key_count; ++i) {
@@ -49,7 +54,7 @@ bool has_key(Button button, SDL_Scancode key) {
 
 // Returns whether the pad input of `kind` and `value` presses `button` in the bindings the tests read.
 bool has_pad_input(Button button, Binding::Kind kind, int value) {
-    const Bindings::Slot& slot = g_bindings.of(button);
+    const Bindings::Slot& slot = current_bindings().of(button);
 
     // A button holds a few pad inputs; any of them is a match.
     for (int i = 0; i < slot.pad_count; ++i) {
@@ -209,8 +214,9 @@ void test_two_of_a_kind_and_a_trigger() {
 
 // The defaults are the tables the port had before any binding could be set: every key and pad
 // button of them presses the button it always did, the triggers press L2 and R2 from an eighth of
-// their travel with their pressure, and the sticks are the gamepad's, squared.
-void test_defaults_press_as_before() {
+// their travel with their pressure, and the sticks are the gamepad's, squared. This part: each
+// default key presses its button alone.
+void test_default_keys_press_as_before() {
     const Bindings defaults = openrac::platform::default_bindings();
 
     // A key and the button it presses by default.
@@ -252,6 +258,11 @@ void test_defaults_press_as_before() {
         CHECK(pad.held(c.button));
         CHECK(pad.buttons == static_cast<std::uint16_t>(~static_cast<std::uint16_t>(c.button)));
     }
+}
+
+// Each default pad button presses its button alone, and the spare buttons press nothing.
+void test_default_pad_buttons_press_as_before() {
+    const Bindings defaults = openrac::platform::default_bindings();
 
     // A gamepad button and the button it presses by default.
     struct PadCase {
@@ -294,7 +305,11 @@ void test_defaults_press_as_before() {
         inputs.buttons[spare] = true;
         CHECK(pad_from(defaults, inputs).buttons == 0xFFFF);
     }
+}
 
+// The default triggers press L2 and R2 from an eighth of their travel, with their pressure.
+void test_default_triggers_press_as_before() {
+    const Bindings defaults = openrac::platform::default_bindings();
     PadInputs triggers;
 
     triggers.axes[SDL_GAMEPAD_AXIS_LEFT_TRIGGER] = 3000;  // below an eighth: not held
@@ -308,14 +323,19 @@ void test_defaults_press_as_before() {
     pad = pad_from(defaults, triggers);
     CHECK(pad.held(Button::L2));
     CHECK(pad.pressure[static_cast<std::size_t>(openrac::platform::Pressure::L2)] == 0x80);
+}
 
+// The default sticks are the gamepad's, squared, and the game's dead zone reaches further out.
+void test_default_sticks_as_before() {
+    const Bindings defaults = openrac::platform::default_bindings();
     // The sticks as stick_bytes gives them: half way stays, a diagonal on the rim reaches out.
     PadInputs sticks;
 
     sticks.axes[SDL_GAMEPAD_AXIS_LEFTX] = 11585;
     sticks.axes[SDL_GAMEPAD_AXIS_LEFTY] = 11585;
     sticks.axes[SDL_GAMEPAD_AXIS_RIGHTX] = -32768;
-    pad = pad_from(defaults, sticks);
+    const Pad pad = pad_from(defaults, sticks);
+
     CHECK(pad.left_x == 0xAD && pad.left_y == 0xAD);
     CHECK(pad.right_x == 0x00 && pad.right_y == 0x80);
     CHECK(pad.buttons == 0xFFFF);
@@ -335,7 +355,7 @@ void test_a_rebound_pad_button_presses() {
     PadInputs inputs;
 
     inputs.buttons[SDL_GAMEPAD_BUTTON_SOUTH] = true;
-    const Pad pad = pad_from(g_bindings, inputs);
+    const Pad pad = pad_from(current_bindings(), inputs);
 
     CHECK(pad.held(Button::Circle));
     CHECK(!pad.held(Button::Cross));
@@ -377,7 +397,7 @@ void test_sticks_rebound() {
 
     inputs.axes[SDL_GAMEPAD_AXIS_RIGHTX] = 32767;  // right stick fully right
     inputs.axes[SDL_GAMEPAD_AXIS_LEFTY] = -32768;  // left stick fully up
-    Pad pad = pad_from(g_bindings, inputs);
+    Pad pad = pad_from(current_bindings(), inputs);
 
     CHECK(pad.left_x == 0xFF && pad.left_y == 0x80);
     CHECK(pad.right_x == 0x80 && pad.right_y == 0xFF);  // turned over: down
@@ -390,7 +410,7 @@ void test_sticks_rebound() {
 
     dpad.buttons[SDL_GAMEPAD_BUTTON_DPAD_UP] = true;
     dpad.buttons[SDL_GAMEPAD_BUTTON_DPAD_LEFT] = true;
-    pad = pad_from(g_bindings, dpad);
+    pad = pad_from(current_bindings(), dpad);
     CHECK(pad.left_x == 0x00 && pad.left_y == 0x00);        // a digital push is a full one
     CHECK(pad.held(Button::Up) && pad.held(Button::Left));  // the d-pad's own bindings stay
     // Both ways at once cancel, as two opposite keys do.
@@ -399,12 +419,12 @@ void test_sticks_rebound() {
 
     both.buttons[SDL_GAMEPAD_BUTTON_WEST] = true;
     both.buttons[SDL_GAMEPAD_BUTTON_EAST] = true;
-    CHECK(pad_from(g_bindings, both).left_x == 0x80);
+    CHECK(pad_from(current_bindings(), both).left_x == 0x80);
 
     // A key on a stick's direction is left out: the pad's default stays.
     set_bindings({{"bind_lstick_up", "KeyW"}});
-    CHECK(g_bindings.slots[static_cast<std::size_t>(Target::LeftStickUp)].key_count == 0);
-    CHECK(g_bindings.slots[static_cast<std::size_t>(Target::LeftStickUp)].pad_count == 1);
+    CHECK(current_bindings().slots[static_cast<std::size_t>(Target::LeftStickUp)].key_count == 0);
+    CHECK(current_bindings().slots[static_cast<std::size_t>(Target::LeftStickUp)].pad_count == 1);
 }
 
 // A stick's direction or a trigger presses a button from half way or an eighth, with its pressure.
@@ -413,12 +433,12 @@ void test_a_stick_presses_a_button() {
     PadInputs inputs;
 
     inputs.axes[SDL_GAMEPAD_AXIS_RIGHTY] = 8000;  // a quarter: not yet
-    Pad pad = pad_from(g_bindings, inputs);
+    Pad pad = pad_from(current_bindings(), inputs);
 
     CHECK(!pad.held(Button::Select));
     inputs.axes[SDL_GAMEPAD_AXIS_RIGHTY] = 32767;
     inputs.axes[SDL_GAMEPAD_AXIS_LEFT_TRIGGER] = 16384;
-    pad = pad_from(g_bindings, inputs);
+    pad = pad_from(current_bindings(), inputs);
     CHECK(pad.held(Button::Select));
     CHECK(pad.held(Button::Cross));
     CHECK(pad.pressure[static_cast<std::size_t>(openrac::platform::Pressure::Cross)] == 0x80);
@@ -433,49 +453,51 @@ void test_chords() {
     PadInputs inputs;
 
     inputs.buttons[SDL_GAMEPAD_BUTTON_SOUTH] = true;
-    Pad pad = pad_from(g_bindings, inputs);
+    Pad pad = pad_from(current_bindings(), inputs);
 
     CHECK(pad.held(Button::Cross));  // alone, South is Cross
     CHECK(!pad.held(Button::Select));
     inputs.buttons[SDL_GAMEPAD_BUTTON_LEFT_SHOULDER] = true;
-    pad = pad_from(g_bindings, inputs);
+    pad = pad_from(current_bindings(), inputs);
     CHECK(pad.held(Button::Select));
     CHECK(pad.held(Button::L1));      // the first input keeps its own binding
     CHECK(!pad.held(Button::Cross));  // the second does not press twice
     // A chord of a key, or of one input with itself, is no chord.
     set_bindings({{"bind_select", "KeyA+PadSouth,PadSouth+PadSouth"}});
-    CHECK(g_bindings.of(Button::Select).pad_count == 1);  // the default stays
-    CHECK(g_bindings.of(Button::Select).pad[0].input.value == SDL_GAMEPAD_BUTTON_BACK);
+    CHECK(current_bindings().of(Button::Select).pad_count == 1);  // the default stays
+    CHECK(current_bindings().of(Button::Select).pad[0].input.value == SDL_GAMEPAD_BUTTON_BACK);
 }
 
 // "none" binds nothing, of either kind; a slot reads back as the file would write it.
 void test_none_and_values() {
     set_bindings({{"bind_l3", "none"}, {"bind_r3", "KeyV,PadMisc1,PadLeftShoulder+PadNorth"}});
-    CHECK(g_bindings.of(Button::L3).key_count == 0);
-    CHECK(g_bindings.of(Button::L3).pad_count == 0);
+    CHECK(current_bindings().of(Button::L3).key_count == 0);
+    CHECK(current_bindings().of(Button::L3).pad_count == 0);
     PadInputs inputs;
 
     inputs.buttons[SDL_GAMEPAD_BUTTON_LEFT_STICK] = true;
-    CHECK(!pad_from(g_bindings, inputs).held(Button::L3));
-    CHECK(openrac::platform::binding_value(g_bindings.of(Button::L3)) == "none");
+    CHECK(!pad_from(current_bindings(), inputs).held(Button::L3));
+    CHECK(openrac::platform::binding_value(current_bindings().of(Button::L3)) == "none");
     CHECK(
-        openrac::platform::binding_value(g_bindings.of(Button::R3))
+        openrac::platform::binding_value(current_bindings().of(Button::R3))
         == "KeyV,PadMisc1,PadLeftShoulder+PadNorth"
     );
     // PadNone: the keys stay, no pad input presses.
     set_bindings({{"bind_cross", "Space,PadNone"}});
-    CHECK(g_bindings.of(Button::Cross).key_count == 1);
-    CHECK(g_bindings.of(Button::Cross).pad_count == 0);
-    CHECK(openrac::platform::binding_value(g_bindings.of(Button::Cross)) == "Space,PadNone");
+    CHECK(current_bindings().of(Button::Cross).key_count == 1);
+    CHECK(current_bindings().of(Button::Cross).pad_count == 0);
+    CHECK(
+        openrac::platform::binding_value(current_bindings().of(Button::Cross)) == "Space,PadNone"
+    );
     // PadNone alone names the pad's kind only: the default keys stay.
     set_bindings({{"bind_cross", "PadNone"}});
     CHECK(has_key(Button::Cross, SDL_SCANCODE_SPACE));
-    CHECK(g_bindings.of(Button::Cross).pad_count == 0);
+    CHECK(current_bindings().of(Button::Cross).pad_count == 0);
     // Four of a kind at most, and a name twice is once.
     set_bindings({{"bind_cross", "PadSouth,PadSouth,PadEast,PadWest,PadNorth,PadBack"}});
-    CHECK(g_bindings.of(Button::Cross).pad_count == 4);
+    CHECK(current_bindings().of(Button::Cross).pad_count == 4);
     CHECK(
-        openrac::platform::binding_value(g_bindings.of(Button::Cross))
+        openrac::platform::binding_value(current_bindings().of(Button::Cross))
         == "Space,PadSouth,PadEast,PadWest,PadNorth"
     );
 }
@@ -511,7 +533,7 @@ void test_tuning_reads() {
 
     CHECK(again == tuning);
     // The defaults write the threshold the port always had, and read it back exactly.
-    PadTuning defaults;
+    const PadTuning defaults;
     PadTuning back;
 
     back.trigger_threshold = 0;
@@ -561,13 +583,17 @@ void test_tuned_sticks() {
     y = 0.5f;
     openrac::platform::tune_stick(x, y, slow);
     CHECK(x == -0.5f && y == 0.25f);
+}
 
+// The same tuning read from the bindings: an inverted stick, and a sensitivity above 100% that turns
+// the camera faster when the right stick's x is its own and pushed fully.
+void test_tuned_sticks_through_the_bindings() {
     // Through the bindings: the right stick turned over vertically.
     set_bindings({{"pad_right_invert_y", "1"}});
     PadInputs inputs;
 
     inputs.axes[SDL_GAMEPAD_AXIS_RIGHTY] = -32768;
-    const Pad pad = pad_from(g_bindings, inputs);
+    const Pad pad = pad_from(current_bindings(), inputs);
 
     CHECK(pad.right_y == 0xFF);
     CHECK(pad.left_y == 0x80);
@@ -577,8 +603,9 @@ void test_tuned_sticks() {
     StickTuning fast;
 
     fast.sensitivity = 300;
-    x = 0.2f;
-    y = 0.0f;
+    float x = 0.2f;
+    float y = 0.0f;
+
     CHECK(openrac::platform::tune_stick(x, y, fast) == 1.0f);
     CHECK(x > 0.59f && x < 0.61f);
     x = -1.0f;
@@ -587,25 +614,25 @@ void test_tuned_sticks() {
     set_bindings({{"pad_right_sensitivity", "200"}});
     inputs = {};
     inputs.axes[SDL_GAMEPAD_AXIS_RIGHTX] = 32767;
-    const Pad turned = pad_from(g_bindings, inputs);
+    const Pad turned = pad_from(current_bindings(), inputs);
 
     CHECK(turned.right_x == 0xFF);
     CHECK(turned.camera_speed > 1.99f && turned.camera_speed <= 2.0f);
     // Not when something else is bound to the right stick's x.
     set_bindings({{"pad_right_sensitivity", "200"}, {"bind_rstick_right", "PadLeftStickRight"}});
-    CHECK(pad_from(g_bindings, inputs).camera_speed == 1.0f);
+    CHECK(pad_from(current_bindings(), inputs).camera_speed == 1.0f);
     // Not at 100%, nor below a full push.
     set_bindings({});
-    CHECK(pad_from(g_bindings, inputs).camera_speed == 1.0f);
+    CHECK(pad_from(current_bindings(), inputs).camera_speed == 1.0f);
     set_bindings({{"pad_right_sensitivity", "200"}});
     inputs.axes[SDL_GAMEPAD_AXIS_RIGHTX] = 8192;
-    CHECK(pad_from(g_bindings, inputs).camera_speed == 1.0f);
+    CHECK(pad_from(current_bindings(), inputs).camera_speed == 1.0f);
     inputs.axes[SDL_GAMEPAD_AXIS_RIGHTX] = -32768;
-    CHECK(pad_from(g_bindings, inputs).camera_speed > 1.99f);
+    CHECK(pad_from(current_bindings(), inputs).camera_speed > 1.99f);
     set_bindings({{"pad_left_sensitivity", "200"}});
     inputs.axes[SDL_GAMEPAD_AXIS_LEFTX] = 32767;
     inputs.axes[SDL_GAMEPAD_AXIS_RIGHTX] = 0;
-    CHECK(pad_from(g_bindings, inputs).camera_speed == 1.0f);
+    CHECK(pad_from(current_bindings(), inputs).camera_speed == 1.0f);
 }
 
 // The trigger threshold moves where L2 holds; labels swap a Nintendo pad's face buttons.
@@ -614,9 +641,9 @@ void test_trigger_threshold_and_labels() {
     PadInputs inputs;
 
     inputs.axes[SDL_GAMEPAD_AXIS_LEFT_TRIGGER] = 12000;  // past an eighth, short of half
-    CHECK(!pad_from(g_bindings, inputs).held(Button::L2));
+    CHECK(!pad_from(current_bindings(), inputs).held(Button::L2));
     inputs.axes[SDL_GAMEPAD_AXIS_LEFT_TRIGGER] = 20000;
-    CHECK(pad_from(g_bindings, inputs).held(Button::L2));
+    CHECK(pad_from(current_bindings(), inputs).held(Button::L2));
 
     PadInputs nintendo;
 
@@ -644,7 +671,7 @@ void test_held_back_until_let_go() {
 
     now.buttons[SDL_GAMEPAD_BUTTON_WEST] = true;  // pressed after the change: it counts
     openrac::platform::hold_back(now, 0x20, latch);
-    Pad pad = pad_from(g_bindings, now);
+    Pad pad = pad_from(current_bindings(), now);
 
     CHECK(!pad.held(Button::Start));
     CHECK(!pad.held(Button::R2));
@@ -657,7 +684,7 @@ void test_held_back_until_let_go() {
     CHECK(latch == openrac::platform::Latch{});
     now = held;
     openrac::platform::hold_back(now, 0x20, latch);
-    pad = pad_from(g_bindings, now);
+    pad = pad_from(current_bindings(), now);
     CHECK(pad.held(Button::Start));
     CHECK(pad.held(Button::R2));
 
@@ -680,28 +707,28 @@ void test_held_back_until_let_go() {
     CHECK(read[3]);
 }
 
-// Exercise both contiguous-search types: MSVC STL 14.51/14.52 with Clang used to reject them.
+// Exercises both contiguous-search types, which MSVC STL 14.51/14.52 with Clang rejects.
 void test_binding_searches() {
-    constexpr Binding left{Binding::Kind::PadAxis, SDL_GAMEPAD_AXIS_LEFTX, -1};
-    constexpr Binding right{Binding::Kind::PadAxis, SDL_GAMEPAD_AXIS_LEFTX, 1};
+    constexpr Binding kLeft{Binding::Kind::PadAxis, SDL_GAMEPAD_AXIS_LEFTX, -1};
+    constexpr Binding kRight{Binding::Kind::PadAxis, SDL_GAMEPAD_AXIS_LEFTX, 1};
 
-    static_assert(left == left && left != right && noexcept(left == right));
+    static_assert(kLeft == kLeft && kLeft != kRight && noexcept(kLeft == kRight));
     const Binding up{Binding::Kind::PadAxis, SDL_GAMEPAD_AXIS_LEFTY, -1};
     const Binding button{Binding::Kind::PadButton, SDL_GAMEPAD_AXIS_LEFTX, -1};
-    const std::vector<Binding> inputs{left, right, up, button};
+    const std::vector<Binding> inputs{kLeft, kRight, up, button};
 
-    CHECK(std::find(inputs.begin(), inputs.end(), left) == inputs.begin());
-    CHECK(std::find(inputs.begin(), inputs.end(), right) == inputs.begin() + 1);
+    CHECK(std::find(inputs.begin(), inputs.end(), kLeft) == inputs.begin());
+    CHECK(std::find(inputs.begin(), inputs.end(), kRight) == inputs.begin() + 1);
     CHECK(std::find(inputs.begin(), inputs.end(), up) == inputs.begin() + 2);
     CHECK(std::find(inputs.begin(), inputs.end(), button) == inputs.begin() + 3);
     CHECK(std::find(inputs.begin(), inputs.end(), Binding{}) == inputs.end());
 
-    std::array<PadChord, 3> chords{{{left, {}}, {left, button}, {right, button}}};
+    std::array<PadChord, 3> chords{{{kLeft, {}}, {kLeft, button}, {kRight, button}}};
 
-    CHECK(std::find(chords.begin(), chords.end(), PadChord{left, {}}) == chords.begin());
-    CHECK(std::find(chords.begin(), chords.end(), PadChord{left, button}) == chords.begin() + 1);
-    CHECK(std::find(chords.begin(), chords.end(), PadChord{right, button}) == chords.begin() + 2);
-    CHECK(std::find(chords.begin(), chords.end(), PadChord{left, right}) == chords.end());
+    CHECK(std::find(chords.begin(), chords.end(), PadChord{kLeft, {}}) == chords.begin());
+    CHECK(std::find(chords.begin(), chords.end(), PadChord{kLeft, button}) == chords.begin() + 1);
+    CHECK(std::find(chords.begin(), chords.end(), PadChord{kRight, button}) == chords.begin() + 2);
+    CHECK(std::find(chords.begin(), chords.end(), PadChord{kLeft, kRight}) == chords.end());
 }
 
 // Bindings that press alike are the same; a slot or a setting apart is a change.
@@ -732,10 +759,10 @@ void test_a_threshold_out_of_range_keeps_the_old_one() {
 // A key named twice is kept once, and past four keys the rest are left out.
 void test_a_key_named_twice_is_kept_once_and_four_at_most() {
     set_bindings({{"bind_cross", "KeyA,KeyA"}});
-    CHECK(g_bindings.of(Button::Cross).key_count == 1);
+    CHECK(current_bindings().of(Button::Cross).key_count == 1);
     CHECK(has_key(Button::Cross, SDL_SCANCODE_A));
     set_bindings({{"bind_cross", "KeyA,KeyB,KeyC,KeyD,KeyE"}});
-    CHECK(g_bindings.of(Button::Cross).key_count == 4);
+    CHECK(current_bindings().of(Button::Cross).key_count == 4);
     CHECK(!has_key(Button::Cross, SDL_SCANCODE_E));
     CHECK(has_pad(Button::Cross, SDL_GAMEPAD_BUTTON_SOUTH));  // no pad input named: the default
 }
@@ -743,10 +770,10 @@ void test_a_key_named_twice_is_kept_once_and_four_at_most() {
 // PadNone among pad inputs, before or after them, leaves the named inputs in place.
 void test_pad_none_beside_a_pad_input_keeps_the_input() {
     set_bindings({{"bind_cross", "PadNone,PadEast"}});
-    CHECK(g_bindings.of(Button::Cross).pad_count == 1);
+    CHECK(current_bindings().of(Button::Cross).pad_count == 1);
     CHECK(has_pad(Button::Cross, SDL_GAMEPAD_BUTTON_EAST));
     set_bindings({{"bind_cross", "PadEast,PadNone"}});
-    CHECK(g_bindings.of(Button::Cross).pad_count == 1);
+    CHECK(current_bindings().of(Button::Cross).pad_count == 1);
     CHECK(has_pad(Button::Cross, SDL_GAMEPAD_BUTTON_EAST));
 }
 
@@ -771,7 +798,7 @@ void test_half_a_chord_presses_only_its_own_button() {
     PadInputs inputs;
 
     inputs.buttons[SDL_GAMEPAD_BUTTON_LEFT_SHOULDER] = true;
-    const Pad pad = pad_from(g_bindings, inputs);
+    const Pad pad = pad_from(current_bindings(), inputs);
 
     CHECK(pad.held(Button::L1));
     CHECK(!pad.held(Button::Select));
@@ -788,16 +815,16 @@ void test_the_faster_camera_needs_the_stick_alone() {
     set_bindings(
         {{"pad_right_sensitivity", "200"}, {"bind_rstick_right", "PadRightStickRight,PadEast"}}
     );
-    CHECK(pad_from(g_bindings, inputs).camera_speed > 1.99f);
+    CHECK(pad_from(current_bindings(), inputs).camera_speed > 1.99f);
     // The own axis only as a chord's second input: not bound alone, so not faster.
     set_bindings(
         {{"pad_right_sensitivity", "200"}, {"bind_rstick_right", "PadSouth+PadRightStickRight"}}
     );
-    CHECK(pad_from(g_bindings, inputs).camera_speed == 1.0f);
+    CHECK(pad_from(current_bindings(), inputs).camera_speed == 1.0f);
     // A button held that pushes the other way: not faster, and the two pushes cancel.
     set_bindings({{"pad_right_sensitivity", "200"}, {"bind_rstick_left", "PadSouth"}});
     inputs.buttons[SDL_GAMEPAD_BUTTON_SOUTH] = true;
-    const Pad cancelled = pad_from(g_bindings, inputs);
+    const Pad cancelled = pad_from(current_bindings(), inputs);
 
     CHECK(cancelled.camera_speed == 1.0f);
     CHECK(cancelled.right_x == 0x80);
@@ -806,7 +833,7 @@ void test_the_faster_camera_needs_the_stick_alone() {
     inputs = {};
     inputs.axes[SDL_GAMEPAD_AXIS_RIGHTX] = 16384;
     inputs.axes[SDL_GAMEPAD_AXIS_RIGHTY] = 32767;
-    CHECK(pad_from(g_bindings, inputs).camera_speed == 1.0f);
+    CHECK(pad_from(current_bindings(), inputs).camera_speed == 1.0f);
 }
 
 }  // namespace
@@ -817,7 +844,10 @@ int main() {
     test_defaults();
     test_a_binding_replaces_its_own_kind();
     test_two_of_a_kind_and_a_trigger();
-    test_defaults_press_as_before();
+    test_default_keys_press_as_before();
+    test_default_pad_buttons_press_as_before();
+    test_default_triggers_press_as_before();
+    test_default_sticks_as_before();
     test_a_rebound_pad_button_presses();
     test_stick_names();
     test_sticks_rebound();
@@ -826,6 +856,7 @@ int main() {
     test_none_and_values();
     test_tuning_reads();
     test_tuned_sticks();
+    test_tuned_sticks_through_the_bindings();
     test_trigger_threshold_and_labels();
     test_held_back_until_let_go();
     test_binding_searches();

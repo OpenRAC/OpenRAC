@@ -514,11 +514,13 @@ void test_owned_empty_build_blocks_standalone_fallback() {
     CHECK(recorder.latest_unanchored() != nullptr);
 }
 
+// The depth fills' values: the letterbox bars' 24-bit depth, and the 24 bits of a Z24 buffer.
+constexpr std::uint32_t kBar = 0xFFFFF3;
+constexpr int kDepth24 = 24;
+
 // A depth rectangle (openrac_frame_fill_depth) keeps its producer's depth, test and writes in native
 // values; values its buffer or the contract cannot hold leave it to the caller.
 void test_depth_fill_command() {
-    constexpr std::uint32_t kBar = 0xFFFFF3;  // the letterbox bars' 24-bit depth
-    constexpr int kDepth24 = 24;
     const float rect[]{0.0f, 0.0f, 512.0f, 24.0f};
 
     const auto bar = depth_fill_command(
@@ -542,8 +544,10 @@ void test_depth_fill_command() {
         CHECK(bar->depth_write && bar->depth_bits == kDepth24 && bar->depth_value == kBar);
         CHECK(bar->writes == kWriteColour);
     }
+}
 
-    // Written without a test is still a depth pass; neither tested nor written is none.
+// Written without a test is still a depth pass; neither tested nor written is none.
+void test_a_depth_fill_without_a_test() {
     const auto stamp = depth_fill_command(
         nullptr, 0, BlendMode::Mix, true, 0, kDepth24, DepthCompare::Always, true, kWriteAlpha
     );
@@ -552,8 +556,11 @@ void test_depth_fill_command() {
     );
     CHECK(stamp && stamp->whole && stamp->depth.enabled && stamp->writes == kWriteAlpha);
     CHECK(tint && !tint->depth.enabled && !tint->depth_write);
+}
 
-    // Another bit count, a depth past the buffer, Never and a channel past the colour's.
+// Another bit count, a depth past the buffer, Never and a channel past the colour's.
+void test_a_depth_fill_past_its_limits_is_refused() {
+    const float rect[]{0.0f, 0.0f, 512.0f, 24.0f};
     constexpr int kOddBits = 20;
     constexpr std::uint32_t kPastZ24 = 0x1000000;
     constexpr std::uint8_t kPastColour = 0x10;
@@ -594,8 +601,10 @@ void test_depth_fill_command() {
         true,
         kPastColour
     ));
+}
 
-    // A plain fill command keeps no depth of its own.
+// A plain fill command keeps no depth of its own.
+void test_a_plain_fill_keeps_no_depth() {
     const FrameCommand plain = op(FrameOp::Fill);
 
     CHECK(plain.depth_bits == 0 && !plain.depth.enabled && !plain.depth_write);
@@ -617,6 +626,27 @@ void screen_size() {
     CHECK(r != nullptr && r->commands.size() == 1 && r->commands[0].screen_height == 416.0f);
     recorder.reset();
     CHECK(recorder.screen()[1] == 448.0f);
+}
+
+// Checks that the recording of views() holds each view's begin, its world and its end, in the
+// order the views were drawn.
+void check_three_views_commands(const FrameRecording& r) {
+    const FrameOp expected[] = {
+        FrameOp::ViewBegin,
+        FrameOp::World,
+        FrameOp::ViewEnd,
+        FrameOp::ViewBegin,
+        FrameOp::World,
+        FrameOp::ViewEnd,
+        FrameOp::ViewBegin,
+        FrameOp::ViewEnd,
+    };
+    CHECK(r.commands.size() == 8);
+
+    // Each command is in the order the views were drawn.
+    for (std::size_t i = 0; i < 8 && i < r.commands.size(); ++i) {
+        CHECK(r.commands[i].op == expected[i]);
+    }
 }
 
 // Split-screen views: in the recording in the order they begin, each with its rectangle, the
@@ -664,22 +694,7 @@ void views() {
         CHECK(r->views[2].view == 2 && !r->views[2].has_camera);
     }
 
-    const FrameOp expected[] = {
-        FrameOp::ViewBegin,
-        FrameOp::World,
-        FrameOp::ViewEnd,
-        FrameOp::ViewBegin,
-        FrameOp::World,
-        FrameOp::ViewEnd,
-        FrameOp::ViewBegin,
-        FrameOp::ViewEnd,
-    };
-    CHECK(r->commands.size() == 8);
-
-    // Each command is in the order the views were drawn.
-    for (std::size_t i = 0; i < 8 && i < r->commands.size(); ++i) {
-        CHECK(r->commands[i].op == expected[i]);
-    }
+    check_three_views_commands(*r);
 
     CHECK(!recorder.view_open());
     // The next recording has none: a full-screen frame.
@@ -1155,6 +1170,9 @@ int main() {
     test_owned_identical_tag_layout_is_a_new_generation();
     test_owned_empty_build_blocks_standalone_fallback();
     test_depth_fill_command();
+    test_a_depth_fill_without_a_test();
+    test_a_depth_fill_past_its_limits_is_refused();
+    test_a_plain_fill_keeps_no_depth();
     screen_size();
     views();
     test_invalid_view_rectangles();

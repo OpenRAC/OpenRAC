@@ -24,7 +24,7 @@ constexpr int kTall = 7;                         // 9:16
 constexpr int kUltra = 8;                        // 21:9
 
 // Checks that a size names the photo's short side, whatever the shape.
-void sizes_name_the_short_side() {
+void test_sizes_name_the_short_side() {
     const out::Plan uhd = out::plan(k4K, kWide, 1920, 1080, kDesktop);
 
     CHECK(uhd.width == 3840 && uhd.height == 2160);
@@ -48,7 +48,7 @@ void sizes_name_the_short_side() {
 }
 
 // Checks that a size below the window's draws a frame of that size, not the window's.
-void a_smaller_size_draws_a_smaller_frame() {
+void test_a_smaller_size_draws_a_smaller_frame() {
     const out::Plan hd = out::plan(kFullHd, kPicture, 3840, 2160, kDesktop);
 
     CHECK(hd.width == 1920 && hd.height == 1080);
@@ -56,7 +56,7 @@ void a_smaller_size_draws_a_smaller_frame() {
 }
 
 // Checks that the window's size takes the window's pixels, cut to the shape, with no frame of its own.
-void the_window_size_reads_the_window() {
+void test_the_window_size_reads_the_window() {
     const out::Plan own = out::plan(kWindow, kPicture, 1600, 900, kDesktop);
 
     CHECK(own.width == 1600 && own.height == 900);
@@ -68,7 +68,7 @@ void the_window_size_reads_the_window() {
 }
 
 // Checks that a device's pixel budget or largest texture shrinks the photo and keeps its shape.
-void limits_shrink_the_photo() {
+void test_limits_shrink_the_photo() {
     const out::Plan phone = out::plan(k8K, kWide, 1920, 1080, {8192, 16.0e6});
 
     CHECK(phone.limited);
@@ -82,14 +82,14 @@ void limits_shrink_the_photo() {
 }
 
 // Checks that an empty picture gives no photo.
-void no_picture_no_photo() {
+void test_no_picture_no_photo() {
     const out::Plan none = out::plan(k4K, kWide, 0, 0, kDesktop);
 
     CHECK(none.width == 0 && none.frame_width == 0);
 }
 
 // Checks that a shape narrower than the picture puts bars at its sides, and the picture's own none.
-void bars_cut_to_the_shape() {
+void test_bars_cut_to_the_shape() {
     const auto sides = out::bars(kSquare, 16.0f / 9.0f);
 
     CHECK(sides[0] > 0.2f && sides[0] == sides[1] && sides[2] == 0.0f);
@@ -99,12 +99,12 @@ void bars_cut_to_the_shape() {
 }  // namespace
 
 int main() {
-    sizes_name_the_short_side();
-    a_smaller_size_draws_a_smaller_frame();
-    the_window_size_reads_the_window();
-    limits_shrink_the_photo();
-    no_picture_no_photo();
-    bars_cut_to_the_shape();
+    test_sizes_name_the_short_side();
+    test_a_smaller_size_draws_a_smaller_frame();
+    test_the_window_size_reads_the_window();
+    test_limits_shrink_the_photo();
+    test_no_picture_no_photo();
+    test_bars_cut_to_the_shape();
 
     return openrac::test::result();
 }

@@ -155,46 +155,52 @@ void test_a_missed_guess_fades() {
     }
 }
 
+// Lets the stick go halfway through a second of frames at `rate`, and checks that no frame
+// jumps and the carried step is gone at the end.
+void check_letting_go_at(double rate) {
+    LatchFade fade;
+    const float lead = 0.04f;  // the latch's turn ahead of the interpolated camera
+    const double frame = 1.0 / rate;
+    float last = 0.0f;
+    bool first = true;
+    long last_tick = -1;
+
+    // One second of frames, the stick held for the first half.
+    for (double t = 0.0; t < 1.0; t += frame) {
+        const long tick = static_cast<long>(std::floor(t / kTick));
+        const bool on = t < 0.5;
+        // The interpolated camera stops turning as the latch's heading does.
+        const float camera = static_cast<float>(std::min(t, 0.5) / kTick) * kTurn;
+        const float target = camera + (on ? lead : 0.0f);
+
+        const float shown = fade.frame(
+            target,
+            on,
+            tick != last_tick,
+            on ? kTurn / static_cast<float>(kTick) : 0.0f,
+            first ? 0.0 : frame,
+            true
+        );
+
+        // The first frame has no frame before it to compare with.
+        CHECK(
+            first || std::abs(shown - last) <= kTurn * static_cast<float>(frame / kTick) + 0.001f
+        );
+
+        last = shown;
+        first = false;
+        last_tick = tick;
+    }
+
+    CHECK(std::abs(fade.carry()) < 0.001f);
+}
+
 // The stick let go: the latch goes off and its heading falls back to the interpolated camera's,
 // which is behind it by the latch's lead. The picture comes back to it without a jump.
 void test_letting_go_fades_back() {
     // A frame a tick, and two frames a tick.
     for (const double rate : {60.0, 120.0}) {
-        LatchFade fade;
-        const float lead = 0.04f;  // the latch's turn ahead of the interpolated camera
-        const double frame = 1.0 / rate;
-        float last = 0.0f;
-        bool first = true;
-        long last_tick = -1;
-
-        // One second of frames, the stick held for the first half.
-        for (double t = 0.0; t < 1.0; t += frame) {
-            const long tick = static_cast<long>(std::floor(t / kTick));
-            const bool on = t < 0.5;
-            // The interpolated camera stops turning as the latch's heading does.
-            const float camera = static_cast<float>(std::min(t, 0.5) / kTick) * kTurn;
-            const float target = camera + (on ? lead : 0.0f);
-
-            const float shown = fade.frame(
-                target,
-                on,
-                tick != last_tick,
-                on ? kTurn / static_cast<float>(kTick) : 0.0f,
-                first ? 0.0 : frame,
-                true
-            );
-
-            // The first frame has no frame before it to compare with.
-            if (!first) {
-                CHECK(std::abs(shown - last) <= kTurn * static_cast<float>(frame / kTick) + 0.001f);
-            }
-
-            last = shown;
-            first = false;
-            last_tick = tick;
-        }
-
-        CHECK(std::abs(fade.carry()) < 0.001f);
+        check_letting_go_at(rate);
     }
 }
 
@@ -256,17 +262,23 @@ std::vector<float> mouse_run(double frame, float game_step, std::vector<float>* 
     return shown;
 }
 
+// Runs the mouse's flick with a frame every `frame` seconds and checks that every frame shows the
+// whole motion at once.
+void check_mouse_not_eased_at(double frame) {
+    std::vector<float> targets;
+    const std::vector<float> shown = mouse_run(frame, 0.0f, &targets);
+
+    // Every frame shows the whole motion at once.
+    for (std::size_t i = 0; i < shown.size(); ++i) {
+        CHECK(std::abs(shown[i] - targets[i]) < 1e-5f);
+    }
+}
+
 // Checks that the mouse's motion is shown at once, with no easing, at 60 and 144 frames a second.
 void test_the_mouse_is_not_eased() {
     // Each frame rate in turn.
     for (const double frame : {kTick, 1.0 / 144.0}) {
-        std::vector<float> targets;
-        const std::vector<float> shown = mouse_run(frame, 0.0f, &targets);
-
-        // Every frame shows the whole motion at once.
-        for (std::size_t i = 0; i < shown.size(); ++i) {
-            CHECK(std::abs(shown[i] - targets[i]) < 1e-5f);
-        }
+        check_mouse_not_eased_at(frame);
     }
 }
 

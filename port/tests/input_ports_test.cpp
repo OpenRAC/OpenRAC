@@ -20,8 +20,12 @@ using openrac::platform::Button;
 using openrac::platform::Input;
 using openrac::platform::kPadPorts;
 
-// The events' clock, in milliseconds, which the test moves itself.
-std::uint64_t g_now_ms = 1000;
+// Returns the events' clock, in milliseconds, which the test moves itself.
+std::uint64_t& now_ms() {
+    static std::uint64_t ms = 1000;
+
+    return ms;
+}
 
 // Plugs in a virtual gamepad called `name` and returns its id.
 SDL_JoystickID attach(const char* name) {
@@ -44,14 +48,14 @@ void pump(Input& input) {
 
     // Every queued event is handed over; the loop ends when SDL has none left.
     while (SDL_PollEvent(&event)) {
-        event.common.timestamp = g_now_ms * 1'000'000;
+        event.common.timestamp = now_ms() * 1'000'000;
         input.handle_event(event);
     }
 }
 
 // Moves the test's clock on by `ms` and hands over the events.
 void later(Input& input, std::uint64_t ms) {
-    g_now_ms += ms;
+    now_ms() += ms;
     pump(input);
 }
 
@@ -420,10 +424,14 @@ struct Felt {
     int calls = 0;    // How many times the motors were told.
 };
 
-// What the virtual gamepads' main motors were last told; written by their rumble callback.
-Felt g_felt;
+// Returns what the virtual gamepads' main motors were last told; written by their rumble callback.
+Felt& felt() {
+    static Felt motors;
 
-// Plugs in a virtual gamepad called `name` whose motors write into `g_felt`, and returns its id.
+    return motors;
+}
+
+// Plugs in a virtual gamepad called `name` whose motors write into `felt()`, and returns its id.
 SDL_JoystickID attach_rumble(const char* name) {
     SDL_VirtualJoystickDesc desc;
 
@@ -434,9 +442,9 @@ SDL_JoystickID attach_rumble(const char* name) {
     desc.name = name;
     // SDL calls it on the test's thread when the input sets the motors.
     desc.Rumble = [](void*, Uint16 low, Uint16 high) {
-        g_felt.low = low;
-        g_felt.high = high;
-        ++g_felt.calls;
+        felt().low = low;
+        felt().high = high;
+        ++felt().calls;
         return true;
     };
 
@@ -452,23 +460,23 @@ void test_rumble() {
     const SDL_JoystickID a = attach_rumble("Rumble pad");
 
     pump(input);
-    g_felt = {};
+    felt() = {};
     input.set_motors(0, {true, 255});
     input.update();
-    CHECK(g_felt.calls >= 1);
-    CHECK(g_felt.low > 0xC000);
-    CHECK(g_felt.high > 0x8000);
+    CHECK(felt().calls >= 1);
+    CHECK(felt().low > 0xC000);
+    CHECK(felt().high > 0x8000);
     CHECK(input.motors(0) == (openrac::platform::MotorCommand{true, 255}));
     // Held: the pad is not told again every frame, only when it changes or to renew it.
     input.set_motors(0, {true, 255});
     input.update();
     input.set_motors(0, {true, 255});
     input.update();
-    const int steady = g_felt.calls;
+    const int steady = felt().calls;
 
     input.set_motors(0, {true, 255});
     input.update();
-    CHECK(g_felt.calls <= steady + 1);
+    CHECK(felt().calls <= steady + 1);
     // The game stops asking: within a few frames past the hold, the motors are at rest.
     SDL_Delay(250);
 
@@ -478,7 +486,7 @@ void test_rumble() {
         SDL_Delay(16);
     }
 
-    CHECK(g_felt.low == 0 && g_felt.high == 0);
+    CHECK(felt().low == 0 && felt().high == 0);
     CHECK(input.rumble_output(0).silent());
     // Off: nothing reaches the pad.
     Bindings bindings = input.bindings(0);
@@ -487,13 +495,13 @@ void test_rumble() {
     input.set_bindings({bindings, input.bindings(1)});
     input.set_motors(0, {true, 255});
     input.update();
-    CHECK(g_felt.low == 0 && g_felt.high == 0);
+    CHECK(felt().low == 0 && felt().high == 0);
     bindings.tuning.rumble.strength = 100;
     input.set_bindings({bindings, input.bindings(1)});
     // Unplugged while it shakes: nothing is sent to it, and the port starts afresh.
     input.set_motors(0, {false, 200});
     input.update();
-    CHECK(g_felt.low > 0);
+    CHECK(felt().low > 0);
     SDL_DetachVirtualJoystick(a);
     pump(input);
     input.set_motors(0, {false, 200});
@@ -512,14 +520,15 @@ void test_extra_rumble() {
     const SDL_JoystickID a = attach_rumble("Rumble pad");
 
     pump(input);
-    int mod = 0, other = 0;
+    int mod = 0;
+    int other = 0;
 
     // A mod's alone reaches the pad.
-    g_felt = {};
+    felt() = {};
     input.set_extra_motors(&mod, 0, {false, 200});
     CHECK(input.motors_now(0) == (MotorCommand{false, 200}));
     input.update();
-    CHECK(g_felt.calls >= 1 && g_felt.low > 0);
+    CHECK(felt().calls >= 1 && felt().low > 0);
     // With the game's: each motor the stronger, per port; the game's own values are kept as given.
     input.set_motors(0, {true, 100});
     CHECK(input.motors_now(0) == (MotorCommand{true, 200}));
@@ -549,7 +558,7 @@ void test_extra_rumble() {
         SDL_Delay(16);
     }
 
-    CHECK(g_felt.low == 0 && g_felt.high == 0);
+    CHECK(felt().low == 0 && felt().high == 0);
     // The player's rumble off: a mod's reach the pad no more than the game's.
     Bindings bindings = input.bindings(0);
 
@@ -557,7 +566,7 @@ void test_extra_rumble() {
     input.set_bindings({bindings, input.bindings(1)});
     input.set_extra_motors(&mod, 0, {true, 255});
     input.update();
-    CHECK(g_felt.low == 0 && g_felt.high == 0);
+    CHECK(felt().low == 0 && felt().high == 0);
     input.stop_rumble();
     CHECK(input.motors_now(0) == MotorCommand{});
     SDL_DetachVirtualJoystick(a);
@@ -572,7 +581,7 @@ SDL_Event event_of(Uint32 type) {
     SDL_Event event{};
 
     event.type = type;
-    event.common.timestamp = g_now_ms * 1'000'000;
+    event.common.timestamp = now_ms() * 1'000'000;
     return event;
 }
 
@@ -759,10 +768,14 @@ void test_sensor_samples_without_a_gyro_are_dropped() {
     CHECK(input.gyro_yaw() == 0.0f && input.gyro_pitch() == 0.0f);
 }
 
-// What a virtual gamepad's trigger motors were last told.
-Felt g_felt_triggers;
+// Returns what a virtual gamepad's trigger motors were last told.
+Felt& felt_triggers() {
+    static Felt motors;
 
-// Plugs in a virtual gamepad with trigger motors as well, which write into `g_felt_triggers`.
+    return motors;
+}
+
+// Plugs in a virtual gamepad with trigger motors as well, which write into `felt_triggers()`.
 SDL_JoystickID attach_trigger_rumble(const char* name) {
     SDL_VirtualJoystickDesc desc;
 
@@ -773,16 +786,16 @@ SDL_JoystickID attach_trigger_rumble(const char* name) {
     desc.name = name;
     // SDL calls it on the test's thread when the input sets the motors.
     desc.Rumble = [](void*, Uint16 low, Uint16 high) {
-        g_felt.low = low;
-        g_felt.high = high;
-        ++g_felt.calls;
+        felt().low = low;
+        felt().high = high;
+        ++felt().calls;
         return true;
     };
     // SDL calls it on the test's thread when the input sets the trigger motors.
     desc.RumbleTriggers = [](void*, Uint16 left, Uint16 right) {
-        g_felt_triggers.low = left;
-        g_felt_triggers.high = right;
-        ++g_felt_triggers.calls;
+        felt_triggers().low = left;
+        felt_triggers().high = right;
+        ++felt_triggers().calls;
         return true;
     };
 
@@ -803,7 +816,7 @@ void test_trigger_rumble_plays_and_stops() {
 
     bindings.tuning.rumble.triggers = true;
     input.set_bindings({bindings, input.bindings(1)});
-    g_felt_triggers = {};
+    felt_triggers() = {};
 
     // A few frames, as the first only starts the envelopes' clock.
     for (int i = 0; i < 4; ++i) {
@@ -813,13 +826,13 @@ void test_trigger_rumble_plays_and_stops() {
     }
 
     CHECK(input.rumble_output(0).left_trigger > 0.0f);
-    CHECK(g_felt_triggers.calls >= 1 && g_felt_triggers.low > 0 && g_felt_triggers.high > 0);
+    CHECK(felt_triggers().calls >= 1 && felt_triggers().low > 0 && felt_triggers().high > 0);
     bindings.tuning.rumble.triggers = false;
     input.set_bindings({bindings, input.bindings(1)});
     input.set_motors(0, {true, 0});
     input.update();
     CHECK(input.rumble_output(0).left_trigger == 0.0f);
-    CHECK(g_felt_triggers.low == 0 && g_felt_triggers.high == 0);
+    CHECK(felt_triggers().low == 0 && felt_triggers().high == 0);
     input.stop_rumble();
     SDL_DetachVirtualJoystick(a);
     pump(input);
@@ -836,7 +849,7 @@ void test_a_pad_no_port_plays_on_is_stopped() {
     tap(input, a);
     input.set_motors(0, {true, 255});
     input.update();
-    CHECK(g_felt.low > 0);
+    CHECK(felt().low > 0);
     openrac::platform::Players nobody;
 
     nobody.wants[0] = openrac::platform::read_player("none");
@@ -844,7 +857,7 @@ void test_a_pad_no_port_plays_on_is_stopped() {
     input.set_players(nobody);
     input.set_motors(0, {true, 255});
     input.update();
-    CHECK(g_felt.low == 0 && g_felt.high == 0);
+    CHECK(felt().low == 0 && felt().high == 0);
     input.stop_rumble();
     SDL_DetachVirtualJoystick(a);
     pump(input);

@@ -73,6 +73,64 @@ void draw_states(
     glDisable(GL_BLEND);
 }
 
+// The program and frame the tests draw with.
+using openrac::renderer::FrameBuffer;
+using openrac::renderer::Shader;
+
+// Two states drawn: two noted; drawn again: none more.
+void test_two_states_are_noted_once(const Shader& shader, const FrameBuffer& frame) {
+    draw_states(shader, frame);
+    CHECK(gl_warmup::counts().noted == 2);
+    draw_states(shader, frame);
+    CHECK(gl_warmup::counts().noted == 2);
+}
+
+// Model the driver returning the same program name for different shader sources.
+void test_a_new_source_under_the_same_program_is_noted(
+    const Shader& shader, const FrameBuffer& frame
+) {
+    const auto new_key = openrac::renderer::program_cache::key(kVertex, "replacement fragment");
+
+    gl_warmup::note_program(shader.id(), new_key);
+    draw_states(shader, frame);
+    CHECK(gl_warmup::counts().noted == 4);
+}
+
+// The warm-up draws both, and leaves the frame and the bound state as they were.
+void test_the_warm_up_leaves_the_frame_and_state(const Shader& shader, const FrameBuffer& frame) {
+    const std::vector<std::uint8_t> before = frame.read_rgba();
+
+    glBindFramebuffer(GL_FRAMEBUFFER, frame.id());
+    shader.use();
+    gl_warmup::warm();
+    CHECK(gl_warmup::counts().warmed == 2);
+    GLint program = 0;
+    GLint framebuffer = 0;
+
+    glGetIntegerv(kCurrentProgram, &program);
+    glGetIntegerv(kDrawFramebufferBinding, &framebuffer);
+    CHECK(static_cast<GLuint>(program) == shader.id());
+    CHECK(static_cast<GLuint>(framebuffer) == frame.id());
+    CHECK(frame.read_rgba() == before);
+}
+
+// A warm-up draw is not noted as a state of its own.
+void test_a_warm_up_draw_is_not_noted(const Shader& shader, const FrameBuffer& frame) {
+    draw_states(shader, frame);
+    CHECK(gl_warmup::counts().noted == 4);
+}
+
+// Joining the optional writer makes the saved-file check independent of scheduler timing.
+void test_the_states_file_is_saved() {
+    const std::filesystem::path states = openrac::cache_folder() / "gl_states";
+
+    gl_warmup::finish_cache_save();
+    std::error_code saved_error;
+
+    CHECK(std::filesystem::exists(states, saved_error));
+    CHECK(!std::filesystem::is_empty(states, saved_error));
+}
+
 }  // namespace
 
 int main() {
@@ -107,46 +165,11 @@ int main() {
     glGenVertexArrays(1, &vao);
     glBindVertexArray(vao);
 
-    // Two states drawn: two noted; drawn again: none more.
-    draw_states(shader, frame);
-    CHECK(gl_warmup::counts().noted == 2);
-    draw_states(shader, frame);
-    CHECK(gl_warmup::counts().noted == 2);
-
-    // Model the driver returning the same program name for different shader sources.
-    const auto new_key = openrac::renderer::program_cache::key(kVertex, "replacement fragment");
-
-    gl_warmup::note_program(shader.id(), new_key);
-    draw_states(shader, frame);
-    CHECK(gl_warmup::counts().noted == 4);
-
-    // The warm-up draws both, and leaves the frame and the bound state as they were.
-    const std::vector<std::uint8_t> before = frame.read_rgba();
-
-    glBindFramebuffer(GL_FRAMEBUFFER, frame.id());
-    shader.use();
-    gl_warmup::warm();
-    CHECK(gl_warmup::counts().warmed == 2);
-    GLint program = 0, framebuffer = 0;
-
-    glGetIntegerv(kCurrentProgram, &program);
-    glGetIntegerv(kDrawFramebufferBinding, &framebuffer);
-    CHECK(static_cast<GLuint>(program) == shader.id());
-    CHECK(static_cast<GLuint>(framebuffer) == frame.id());
-    CHECK(frame.read_rgba() == before);
-
-    // A warm-up draw is not noted as a state of its own.
-    draw_states(shader, frame);
-    CHECK(gl_warmup::counts().noted == 4);
-
-    // Joining the optional writer makes the saved-file check independent of scheduler timing.
-    const std::filesystem::path states = openrac::cache_folder() / "gl_states";
-
-    gl_warmup::finish_cache_save();
-    std::error_code saved_error;
-
-    CHECK(std::filesystem::exists(states, saved_error));
-    CHECK(!std::filesystem::is_empty(states, saved_error));
+    test_two_states_are_noted_once(shader, frame);
+    test_a_new_source_under_the_same_program_is_noted(shader, frame);
+    test_the_warm_up_leaves_the_frame_and_state(shader, frame);
+    test_a_warm_up_draw_is_not_noted(shader, frame);
+    test_the_states_file_is_saved();
 
     glDeleteVertexArrays(1, &vao);
     frame.release();

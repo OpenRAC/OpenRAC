@@ -117,35 +117,35 @@ void test_scratch_and_alias_roles() {
 
 // A read of an imported buffer waits only for the earlier stages that may have written it.
 void test_buffer_read_waits_for_writers() {
-    constexpr auto writers =
+    constexpr auto kWriters =
         graph::Stage::Host | graph::Stage::Transfer | graph::Stage::ComputeShader;
-    constexpr auto prior = writers | graph::Stage::VertexInput | graph::Stage::DrawIndirect;
-    constexpr auto layout = graph::Layout::Buffer;
+    constexpr auto kPrior = kWriters | graph::Stage::VertexInput | graph::Stage::DrawIndirect;
+    constexpr auto kLayout = graph::Layout::Buffer;
     graph::Graph builder;
 
     const auto buffer =
         builder
             .import_buffer(
-                "owned buffer", {{1, 0}, 64, {prior, graph::Access::ReadWrite, layout}, true}
+                "owned buffer", {{1, 0}, 64, {kPrior, graph::Access::ReadWrite, kLayout}, true}
             )
             .value();
     builder.add_pass(
         {"read owned buffer",
          {},
-         {{buffer, {0, 64}, {graph::Stage::VertexShader, graph::Access::Read, layout}}}}
+         {{buffer, {0, 64}, {graph::Stage::VertexShader, graph::Access::Read, kLayout}}}}
     );
     const auto plan = builder.compile().value();
     auto barrier = plan.passes.front().barriers.at(0);
 
-    CHECK(native::graph_buffer_source_stages(barrier) == native::stages_of(writers));
+    CHECK(native::graph_buffer_source_stages(barrier) == native::stages_of(kWriters));
     const auto handle = std::bit_cast<VkBuffer>(std::uint64_t{1});
 
     CHECK(
         native::graph_buffer_barrier(barrier, handle).srcAccessMask
         == (VK_ACCESS_HOST_WRITE_BIT | VK_ACCESS_TRANSFER_WRITE_BIT | VK_ACCESS_SHADER_WRITE_BIT)
     );
-    barrier.after = {graph::Stage::ComputeShader, graph::Access::Write, layout};
-    CHECK(native::graph_buffer_source_stages(barrier) == native::stages_of(prior));
+    barrier.after = {graph::Stage::ComputeShader, graph::Access::Write, kLayout};
+    CHECK(native::graph_buffer_source_stages(barrier) == native::stages_of(kPrior));
     CHECK(
         native::graph_buffer_barrier(barrier, handle).srcAccessMask
         & VK_ACCESS_INDIRECT_COMMAND_READ_BIT

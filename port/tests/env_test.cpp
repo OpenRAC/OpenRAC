@@ -102,7 +102,14 @@ void test_the_values_are_read_once_at_the_first_read() {
     CHECK(env::integer(Var::DumpTexture, -1) == 0x1A);
     CHECK(env::number(Var::ScriptBudgetMs, kNumberFallback) == 2.5);
     CHECK(env::value(Var::GlApi) == "vulkan");
-    CHECK(std::strcmp(env::value(Var::GlApi)->data(), "vulkan") == 0);  // ends in a NUL, for C
+    const std::optional<std::string_view> gl_api = env::value(Var::GlApi);
+
+    // A value that is missing has failed the check above and has no end to read.
+    if (gl_api) {
+        // NOLINTNEXTLINE(bugprone-suspicious-stringview-data-usage): checks the NUL C reads
+        CHECK(std::strcmp(gl_api->data(), "vulkan") == 0);  // ends in a NUL, for C
+    }
+
     CHECK(!env::flag(Var::TraceMissing));
     CHECK(!env::value(Var::TraceMissing).has_value());
     CHECK(env::integer(Var::ShotFrom, kIntegerFallback) == kIntegerFallback);

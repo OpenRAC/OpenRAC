@@ -31,12 +31,18 @@ std::vector<std::uint8_t> tiny_jpeg() {
 
 // Checks that an entry is one comment segment right after the JFIF header, its text the keyword,
 // a new line and the value.
-void comments_after_the_header() {
+void test_comments_after_the_header() {
     const std::vector<std::uint8_t> jpeg = tiny_jpeg();
     const std::vector<openrac::png_text::Entry> entries = {{"OpenRAC photo", "a = 1"}};
     const auto out = text::add(jpeg, entries);
 
     CHECK(out.has_value());
+
+    // With no file there is nothing more to read; the check above has failed already.
+    if (!out) {
+        return;
+    }
+
     const std::vector<std::uint8_t>& b = *out;
 
     CHECK(b[kJfifEnd] == 0xFF && b[kJfifEnd + 1] == 0xFE);
@@ -52,11 +58,17 @@ void comments_after_the_header() {
 }
 
 // Checks that a text longer than one segment holds is split into full segments.
-void long_text_splits() {
+void test_long_text_splits() {
     const std::vector<openrac::png_text::Entry> entries = {{"k", std::string(70'000, 'x')}};
     const auto out = text::add(tiny_jpeg(), entries);
 
     CHECK(out.has_value());
+
+    // With no file there is nothing more to read; the check above has failed already.
+    if (!out) {
+        return;
+    }
+
     const std::vector<std::uint8_t>& b = *out;
     const std::size_t second = kJfifEnd + 2 + 65'535;
 
@@ -65,7 +77,7 @@ void long_text_splits() {
 }
 
 // Checks that a file that is not a JPEG, or is empty, gives no file.
-void not_a_jpeg() {
+void test_not_a_jpeg() {
     const std::vector<openrac::png_text::Entry> entries = {{"k", "x"}};
 
     CHECK(!text::add(std::vector<std::uint8_t>{0x89, 'P'}, entries).has_value());
@@ -75,8 +87,8 @@ void not_a_jpeg() {
 }  // namespace
 
 int main() {
-    comments_after_the_header();
-    long_text_splits();
-    not_a_jpeg();
+    test_comments_after_the_header();
+    test_long_text_splits();
+    test_not_a_jpeg();
     return openrac::test::result();
 }

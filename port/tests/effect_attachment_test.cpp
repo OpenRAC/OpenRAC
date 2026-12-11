@@ -97,7 +97,7 @@ void test_position_only_strips_keep_their_offset() {
 
 // Places a newborn sprite with its displayed anchor without requiring previous particle corners.
 void test_newborn_sprites_follow_the_anchor_position() {
-    openrac::frontend::EffectParent parent{
+    const openrac::frontend::EffectParent parent{
         openrac::renderer::identity(),
         openrac::renderer::translation({2, 0, 0}),
         openrac::renderer::translation({0.5f, 0, 0})
