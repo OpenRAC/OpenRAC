@@ -448,7 +448,7 @@
     },
     "L01:001E7580": {
       "is": "001E7600",
-      "why": "the same instruction of the same code: func_L01_00403168 (NTSC-U func_L01_00400DF8) +0xB4, 9 of 9 places agree"
+      "why": "the same instruction of the same code: func_L01_00403168 (NTSC-U func_L01_00400DF8) +0xB4, 10 of 10 places agree"
     },
     "L01:001E7880": {
       "is": "001E7900",
@@ -472,7 +472,7 @@
     },
     "L39:0024CAD0": {
       "is": "0024CBD0",
-      "why": "the same instruction of the same code: func_L01_003F8820 (NTSC-U func_L01_003F6678) +0x6C, 95 of 95 places agree"
+      "why": "the same instruction of the same code: func_L01_003F8820 (NTSC-U func_L01_003F6678) +0x6C, 122 of 122 places agree"
     },
     "L39:0024DE20": {
       "is": "0024DF20",
@@ -480,7 +480,7 @@
     },
     "L39:0025D6C0": {
       "is": "0025D7C0",
-      "why": "the same instruction of the same code: func_L01_00403168 (NTSC-U func_L01_00400DF8) +0xB4, 10 of 10 places agree"
+      "why": "the same instruction of the same code: func_L01_00403168 (NTSC-U func_L01_00400DF8) +0xB4, 11 of 11 places agree"
     },
     "L39:0025F580": {
       "is": "0025F680",
@@ -628,7 +628,7 @@
     },
     "L02:001E1140": {
       "is": "001E11C0",
-      "why": "the same instruction of the same code: func_L01_00305D30 (NTSC-U func_L01_00305AD0) +0x68, 21 of 21 places agree"
+      "why": "the same instruction of the same code: func_L01_00305D30 (NTSC-U func_L01_00305AD0) +0x68, 22 of 22 places agree"
     },
     "L02:0026EB80": {
       "is": "0026EC00",
@@ -684,7 +684,7 @@
     },
     "L39:0024C940": {
       "is": "0024CA40",
-      "why": "between the same code's 0x0024C920 and 0x0024C9A0, both moved by +0x100 (NTSC-U 0x0024CA20, 0x0024CAA0)"
+      "why": "between the same code's 0x0024C910 and 0x0024C9A0, both moved by +0x100 (NTSC-U 0x0024CA10, 0x0024CAA0)"
     },
     "L39:0025D9C0": {
       "is": "0025DAC0",
@@ -724,19 +724,19 @@
     },
     "L39:0024C8A0": {
       "is": "0024C9A0",
-      "why": "between the same code's 0x0024C890 and 0x0024C8F0, both moved by +0x100 (NTSC-U 0x0024C990, 0x0024C9F0)"
+      "why": "between the same code's 0x0024C890 and 0x0024C8D0, both moved by +0x100 (NTSC-U 0x0024C990, 0x0024C9D0)"
     },
     "L39:0024C8B0": {
       "is": "0024C9B0",
-      "why": "between the same code's 0x0024C890 and 0x0024C8F0, both moved by +0x100 (NTSC-U 0x0024C990, 0x0024C9F0)"
+      "why": "between the same code's 0x0024C890 and 0x0024C8D0, both moved by +0x100 (NTSC-U 0x0024C990, 0x0024C9D0)"
     },
     "L39:0024C8C0": {
       "is": "0024C9C0",
-      "why": "between the same code's 0x0024C890 and 0x0024C8F0, both moved by +0x100 (NTSC-U 0x0024C990, 0x0024C9F0)"
+      "why": "between the same code's 0x0024C890 and 0x0024C8D0, both moved by +0x100 (NTSC-U 0x0024C990, 0x0024C9D0)"
     },
     "L39:0024C8E0": {
       "is": "0024C9E0",
-      "why": "between the same code's 0x0024C890 and 0x0024C8F0, both moved by +0x100 (NTSC-U 0x0024C990, 0x0024C9F0)"
+      "why": "the same instruction of the same code: func_L39_005EC4C0 (NTSC-U func_L39_005E9F50) +0x1F0, 1 of 1 places agree"
     },
     "L39:00271500": {
       "is": "00271600",
@@ -744,7 +744,7 @@
     },
     "L02:001E5E40": {
       "is": "001E5EC0",
-      "why": "the same instruction of the same code: func_L01_00403168 (NTSC-U func_L01_00400DF8) +0xB4, 13 of 13 places agree"
+      "why": "the same instruction of the same code: func_L01_00403168 (NTSC-U func_L01_00400DF8) +0xB4, 15 of 15 places agree"
     },
     "L02:001D5477": {
       "is": "001D5477",
@@ -784,7 +784,7 @@
     },
     "L39:00352940": {
       "is": "00352A40",
-      "why": "the same instruction of the same code: func_L39_0055E2E0 (NTSC-U func_L39_0055D868) +0x138, 23 of 23 places agree"
+      "why": "the same instruction of the same code: func_L39_0055E2E0 (NTSC-U func_L39_0055D868) +0x138, 24 of 24 places agree"
     },
     "L40:00249330": {
       "is": "002494B0",
@@ -792,7 +792,7 @@
     },
     "L40:00357260": {
       "is": "003573E0",
-      "why": "the same instruction of the same code: func_L39_0055E2E0 (NTSC-U func_L39_0055D868) +0x138, 28 of 28 places agree"
+      "why": "the same instruction of the same code: func_L39_0055E2E0 (NTSC-U func_L39_0055D868) +0x138, 31 of 31 places agree"
     },
     "L41:00249530": {
       "is": "002496B0",
@@ -800,7 +800,7 @@
     },
     "L41:003573A0": {
       "is": "00357520",
-      "why": "the same instruction of the same code: func_L39_0055E2E0 (NTSC-U func_L39_0055D868) +0x138, 28 of 28 places agree"
+      "why": "the same instruction of the same code: func_L39_0055E2E0 (NTSC-U func_L39_0055D868) +0x138, 31 of 31 places agree"
     },
     "L42:00249420": {
       "is": "002495A0",
@@ -808,7 +808,7 @@
     },
     "L42:0034F2A0": {
       "is": "0034F420",
-      "why": "the same instruction of the same code: func_L39_0055E2E0 (NTSC-U func_L39_0055D868) +0x138, 28 of 28 places agree"
+      "why": "the same instruction of the same code: func_L39_0055E2E0 (NTSC-U func_L39_0055D868) +0x138, 31 of 31 places agree"
     },
     "L43:002492A0": {
       "is": "00249420",
@@ -816,7 +816,7 @@
     },
     "L43:0034F120": {
       "is": "0034F2A0",
-      "why": "the same instruction of the same code: func_L39_0055E2E0 (NTSC-U func_L39_0055D868) +0x138, 28 of 28 places agree"
+      "why": "the same instruction of the same code: func_L39_0055E2E0 (NTSC-U func_L39_0055D868) +0x138, 31 of 31 places agree"
     },
     "L44:00249320": {
       "is": "002494A0",
@@ -824,7 +824,7 @@
     },
     "L44:0034F160": {
       "is": "0034F2E0",
-      "why": "the same instruction of the same code: func_L39_0055E2E0 (NTSC-U func_L39_0055D868) +0x138, 28 of 28 places agree"
+      "why": "the same instruction of the same code: func_L39_0055E2E0 (NTSC-U func_L39_0055D868) +0x138, 31 of 31 places agree"
     },
     "L45:002492A0": {
       "is": "00249420",
@@ -832,7 +832,7 @@
     },
     "L45:0034F120": {
       "is": "0034F2A0",
-      "why": "the same instruction of the same code: func_L39_0055E2E0 (NTSC-U func_L39_0055D868) +0x138, 28 of 28 places agree"
+      "why": "the same instruction of the same code: func_L39_0055E2E0 (NTSC-U func_L39_0055D868) +0x138, 31 of 31 places agree"
     },
     "L46:00248EA0": {
       "is": "00249020",
@@ -840,7 +840,7 @@
     },
     "L46:0035FCE0": {
       "is": "0035FE60",
-      "why": "the same instruction of the same code: func_L39_0055E2E0 (NTSC-U func_L39_0055D868) +0x138, 24 of 24 places agree"
+      "why": "the same instruction of the same code: func_L39_0055E2E0 (NTSC-U func_L39_0055D868) +0x138, 25 of 25 places agree"
     },
     "L47:00248FA0": {
       "is": "00249120",
@@ -848,7 +848,7 @@
     },
     "L47:0035FE20": {
       "is": "0035FFA0",
-      "why": "the same instruction of the same code: func_L39_0055E2E0 (NTSC-U func_L39_0055D868) +0x138, 24 of 24 places agree"
+      "why": "the same instruction of the same code: func_L39_0055E2E0 (NTSC-U func_L39_0055D868) +0x138, 25 of 25 places agree"
     },
     "L48:00248FA0": {
       "is": "00249120",
@@ -856,7 +856,7 @@
     },
     "L48:0035FE60": {
       "is": "0035FFE0",
-      "why": "the same instruction of the same code: func_L39_0055E2E0 (NTSC-U func_L39_0055D868) +0x138, 24 of 24 places agree"
+      "why": "the same instruction of the same code: func_L39_0055E2E0 (NTSC-U func_L39_0055D868) +0x138, 25 of 25 places agree"
     },
     "L49:00248FA0": {
       "is": "00249120",
@@ -864,7 +864,7 @@
     },
     "L49:0035FDE0": {
       "is": "0035FF60",
-      "why": "the same instruction of the same code: func_L39_0055E2E0 (NTSC-U func_L39_0055D868) +0x138, 24 of 24 places agree"
+      "why": "the same instruction of the same code: func_L39_0055E2E0 (NTSC-U func_L39_0055D868) +0x138, 25 of 25 places agree"
     },
     "L50:00249330": {
       "is": "002494B0",
@@ -872,7 +872,7 @@
     },
     "L50:00368260": {
       "is": "003683E0",
-      "why": "the same instruction of the same code: func_L39_0055E2E0 (NTSC-U func_L39_0055D868) +0x138, 28 of 28 places agree"
+      "why": "the same instruction of the same code: func_L39_0055E2E0 (NTSC-U func_L39_0055D868) +0x138, 31 of 31 places agree"
     },
     "L51:00249530": {
       "is": "002496B0",
@@ -880,7 +880,7 @@
     },
     "L51:003683A0": {
       "is": "00368520",
-      "why": "the same instruction of the same code: func_L39_0055E2E0 (NTSC-U func_L39_0055D868) +0x138, 28 of 28 places agree"
+      "why": "the same instruction of the same code: func_L39_0055E2E0 (NTSC-U func_L39_0055D868) +0x138, 31 of 31 places agree"
     },
     "L52:00249420": {
       "is": "002495A0",
@@ -888,7 +888,7 @@
     },
     "L52:003602A0": {
       "is": "00360420",
-      "why": "the same instruction of the same code: func_L39_0055E2E0 (NTSC-U func_L39_0055D868) +0x138, 28 of 28 places agree"
+      "why": "the same instruction of the same code: func_L39_0055E2E0 (NTSC-U func_L39_0055D868) +0x138, 31 of 31 places agree"
     },
     "L53:002492A0": {
       "is": "00249420",
@@ -896,7 +896,371 @@
     },
     "L53:00360120": {
       "is": "003602A0",
-      "why": "the same instruction of the same code: func_L39_0055E2E0 (NTSC-U func_L39_0055D868) +0x138, 28 of 28 places agree"
+      "why": "the same instruction of the same code: func_L39_0055E2E0 (NTSC-U func_L39_0055D868) +0x138, 31 of 31 places agree"
+    },
+    "L01:001EAA00": {
+      "is": "001EAA80",
+      "why": "the same instruction of the same code: func_L01_0031DFD8 (NTSC-U func_L01_0031DB28) +0x4C, 42 of 42 places agree"
+    },
+    "L39:002410F8": {
+      "is": "00241278",
+      "why": "the same instruction of the same code: func_L39_005EAE70 (NTSC-U func_L39_005E8900) +0x80, 1 of 1 places agree"
+    },
+    "L39:0024CF40": {
+      "is": "0024D040",
+      "why": "the same instruction of the same code: func_L39_0066B7C8 (NTSC-U func_L39_00668EC0) +0x10, 1 of 1 places agree"
+    },
+    "L39:0024D528": {
+      "is": "0024D628",
+      "why": "between the same code's 0x0024D510 and 0x0024D548, both moved by +0x100 (NTSC-U 0x0024D610, 0x0024D648)"
+    },
+    "L39:00268F00": {
+      "is": "00269000",
+      "why": "the same instruction of the same code: func_L39_005AAD08 (NTSC-U func_L39_005A8E28) +0x10, 1 of 1 places agree"
+    },
+    "L39:00293F38": {
+      "is": "00294038",
+      "why": "the same instruction of the same code: func_L39_00537738 (NTSC-U func_L39_00536FB0) +0x8C, 4 of 4 places agree"
+    },
+    "L39:004840A0": {
+      "is": "00484160",
+      "why": "the same instruction of the same code: func_L39_005BD300 (NTSC-U func_L39_005BB350) +0x8, 4 of 4 places agree"
+    },
+    "L40:002410F8": {
+      "is": "00241278",
+      "why": "the same instruction of the same code: func_L39_005EAE70 (NTSC-U func_L39_005E8900) +0x80, 1 of 1 places agree"
+    },
+    "L40:00249450": {
+      "is": "002495D0",
+      "why": "the same instruction of the same code: func_L39_0066B7C8 (NTSC-U func_L39_00668EC0) +0x10, 6 of 6 places agree"
+    },
+    "L40:00249790": {
+      "is": "00249910",
+      "why": "between the same code's 0x00249784 and 0x002497B0, both moved by +0x180 (NTSC-U 0x00249904, 0x00249930)"
+    },
+    "L40:00265140": {
+      "is": "002652C0",
+      "why": "the same instruction of the same code: func_L39_005AAD08 (NTSC-U func_L39_005A8E28) +0x10, 1 of 1 places agree"
+    },
+    "L40:00290178": {
+      "is": "002902F8",
+      "why": "the same instruction of the same code: func_L39_00537738 (NTSC-U func_L39_00536FB0) +0x8C, 4 of 4 places agree"
+    },
+    "L40:003AA6E0": {
+      "is": "003AA820",
+      "why": "the same instruction of the same code: func_L39_005BD300 (NTSC-U func_L39_005BB350) +0x8, 4 of 4 places agree"
+    },
+    "L41:002410F8": {
+      "is": "00241278",
+      "why": "the same instruction of the same code: func_L39_005EAE70 (NTSC-U func_L39_005E8900) +0x80, 1 of 1 places agree"
+    },
+    "L41:00249650": {
+      "is": "002497D0",
+      "why": "the same instruction of the same code: func_L39_0066B7C8 (NTSC-U func_L39_00668EC0) +0x10, 6 of 6 places agree"
+    },
+    "L41:00249900": {
+      "is": "00249A80",
+      "why": "between the same code's 0x002498D0 and 0x00249920, both moved by +0x180 (NTSC-U 0x00249A50, 0x00249AA0)"
+    },
+    "L41:00265280": {
+      "is": "00265400",
+      "why": "the same instruction of the same code: func_L39_005AAD08 (NTSC-U func_L39_005A8E28) +0x10, 1 of 1 places agree"
+    },
+    "L41:002902B8": {
+      "is": "00290438",
+      "why": "the same instruction of the same code: func_L39_00537738 (NTSC-U func_L39_00536FB0) +0x8C, 4 of 4 places agree"
+    },
+    "L41:003A9D20": {
+      "is": "003A9E60",
+      "why": "the same instruction of the same code: func_L39_005BD300 (NTSC-U func_L39_005BB350) +0x8, 4 of 4 places agree"
+    },
+    "L42:002410F8": {
+      "is": "00241278",
+      "why": "the same instruction of the same code: func_L39_005EAE70 (NTSC-U func_L39_005E8900) +0x80, 1 of 1 places agree"
+    },
+    "L42:00249540": {
+      "is": "002496C0",
+      "why": "the same instruction of the same code: func_L39_0066B7C8 (NTSC-U func_L39_00668EC0) +0x10, 6 of 6 places agree"
+    },
+    "L42:002497F0": {
+      "is": "00249970",
+      "why": "between the same code's 0x002497C0 and 0x00249810, both moved by +0x180 (NTSC-U 0x00249940, 0x00249990)"
+    },
+    "L42:00265180": {
+      "is": "00265300",
+      "why": "the same instruction of the same code: func_L39_005AAD08 (NTSC-U func_L39_005A8E28) +0x10, 1 of 1 places agree"
+    },
+    "L42:002901B8": {
+      "is": "00290338",
+      "why": "the same instruction of the same code: func_L39_00537738 (NTSC-U func_L39_00536FB0) +0x8C, 4 of 4 places agree"
+    },
+    "L42:003A1C20": {
+      "is": "003A1D60",
+      "why": "the same instruction of the same code: func_L39_005BD300 (NTSC-U func_L39_005BB350) +0x8, 4 of 4 places agree"
+    },
+    "L43:002410F8": {
+      "is": "00241278",
+      "why": "the same instruction of the same code: func_L39_005EAE70 (NTSC-U func_L39_005E8900) +0x80, 1 of 1 places agree"
+    },
+    "L43:002493C0": {
+      "is": "00249540",
+      "why": "the same instruction of the same code: func_L39_0066B7C8 (NTSC-U func_L39_00668EC0) +0x10, 6 of 6 places agree"
+    },
+    "L43:00249670": {
+      "is": "002497F0",
+      "why": "between the same code's 0x00249640 and 0x00249690, both moved by +0x180 (NTSC-U 0x002497C0, 0x00249810)"
+    },
+    "L43:00265000": {
+      "is": "00265180",
+      "why": "the same instruction of the same code: func_L39_005AAD08 (NTSC-U func_L39_005A8E28) +0x10, 1 of 1 places agree"
+    },
+    "L43:00290038": {
+      "is": "002901B8",
+      "why": "the same instruction of the same code: func_L39_00537738 (NTSC-U func_L39_00536FB0) +0x8C, 4 of 4 places agree"
+    },
+    "L43:003A19E0": {
+      "is": "003A1B20",
+      "why": "the same instruction of the same code: func_L39_005BD300 (NTSC-U func_L39_005BB350) +0x8, 4 of 4 places agree"
+    },
+    "L44:002410F8": {
+      "is": "00241278",
+      "why": "the same instruction of the same code: func_L39_005EAE70 (NTSC-U func_L39_005E8900) +0x80, 1 of 1 places agree"
+    },
+    "L44:00249440": {
+      "is": "002495C0",
+      "why": "the same instruction of the same code: func_L39_0066B7C8 (NTSC-U func_L39_00668EC0) +0x10, 6 of 6 places agree"
+    },
+    "L44:002496C0": {
+      "is": "00249840",
+      "why": "between the same code's 0x00249690 and 0x002496E0, both moved by +0x180 (NTSC-U 0x00249810, 0x00249860)"
+    },
+    "L44:00265040": {
+      "is": "002651C0",
+      "why": "the same instruction of the same code: func_L39_005AAD08 (NTSC-U func_L39_005A8E28) +0x10, 1 of 1 places agree"
+    },
+    "L44:00290078": {
+      "is": "002901F8",
+      "why": "the same instruction of the same code: func_L39_00537738 (NTSC-U func_L39_00536FB0) +0x8C, 4 of 4 places agree"
+    },
+    "L44:003A1760": {
+      "is": "003A18A0",
+      "why": "the same instruction of the same code: func_L39_005BD300 (NTSC-U func_L39_005BB350) +0x8, 4 of 4 places agree"
+    },
+    "L45:002410F8": {
+      "is": "00241278",
+      "why": "the same instruction of the same code: func_L39_005EAE70 (NTSC-U func_L39_005E8900) +0x80, 1 of 1 places agree"
+    },
+    "L45:002493C0": {
+      "is": "00249540",
+      "why": "the same instruction of the same code: func_L39_0066B7C8 (NTSC-U func_L39_00668EC0) +0x10, 1 of 1 places agree"
+    },
+    "L45:00249658": {
+      "is": "002497D8",
+      "why": "between the same code's 0x00249640 and 0x00249678, both moved by +0x180 (NTSC-U 0x002497C0, 0x002497F8)"
+    },
+    "L45:00265000": {
+      "is": "00265180",
+      "why": "the same instruction of the same code: func_L39_005AAD08 (NTSC-U func_L39_005A8E28) +0x10, 1 of 1 places agree"
+    },
+    "L45:00290038": {
+      "is": "002901B8",
+      "why": "the same instruction of the same code: func_L39_00537738 (NTSC-U func_L39_00536FB0) +0x8C, 4 of 4 places agree"
+    },
+    "L45:003A19A0": {
+      "is": "003A1AE0",
+      "why": "the same instruction of the same code: func_L39_005BD300 (NTSC-U func_L39_005BB350) +0x8, 4 of 4 places agree"
+    },
+    "L46:002410F8": {
+      "is": "00241278",
+      "why": "the same instruction of the same code: func_L39_005EAE70 (NTSC-U func_L39_005E8900) +0x80, 1 of 1 places agree"
+    },
+    "L46:00248FC0": {
+      "is": "00249140",
+      "why": "the same instruction of the same code: func_L39_0066B7C8 (NTSC-U func_L39_00668EC0) +0x10, 6 of 6 places agree"
+    },
+    "L46:00249240": {
+      "is": "002493C0",
+      "why": "between the same code's 0x00249210 and 0x00249260, both moved by +0x180 (NTSC-U 0x00249390, 0x002493E0)"
+    },
+    "L46:00275BC0": {
+      "is": "00275D40",
+      "why": "the same instruction of the same code: func_L39_005AAD08 (NTSC-U func_L39_005A8E28) +0x10, 1 of 1 places agree"
+    },
+    "L46:002A0BF8": {
+      "is": "002A0D78",
+      "why": "the same instruction of the same code: func_L39_00537738 (NTSC-U func_L39_00536FB0) +0x8C, 4 of 4 places agree"
+    },
+    "L46:003B1F20": {
+      "is": "003B2060",
+      "why": "the same instruction of the same code: func_L39_005BD300 (NTSC-U func_L39_005BB350) +0x8, 4 of 4 places agree"
+    },
+    "L47:002410F8": {
+      "is": "00241278",
+      "why": "the same instruction of the same code: func_L39_005EAE70 (NTSC-U func_L39_005E8900) +0x80, 1 of 1 places agree"
+    },
+    "L47:002490C0": {
+      "is": "00249240",
+      "why": "the same instruction of the same code: func_L39_0066B7C8 (NTSC-U func_L39_00668EC0) +0x10, 6 of 6 places agree"
+    },
+    "L47:00249370": {
+      "is": "002494F0",
+      "why": "between the same code's 0x00249340 and 0x00249390, both moved by +0x180 (NTSC-U 0x002494C0, 0x00249510)"
+    },
+    "L47:00275D00": {
+      "is": "00275E80",
+      "why": "the same instruction of the same code: func_L39_005AAD08 (NTSC-U func_L39_005A8E28) +0x10, 1 of 1 places agree"
+    },
+    "L47:002A0D38": {
+      "is": "002A0EB8",
+      "why": "the same instruction of the same code: func_L39_00537738 (NTSC-U func_L39_00536FB0) +0x8C, 4 of 4 places agree"
+    },
+    "L47:003B2320": {
+      "is": "003B2460",
+      "why": "the same instruction of the same code: func_L39_005BD300 (NTSC-U func_L39_005BB350) +0x8, 4 of 4 places agree"
+    },
+    "L48:002410F8": {
+      "is": "00241278",
+      "why": "the same instruction of the same code: func_L39_005EAE70 (NTSC-U func_L39_005E8900) +0x80, 1 of 1 places agree"
+    },
+    "L48:002490C0": {
+      "is": "00249240",
+      "why": "the same instruction of the same code: func_L39_0066B7C8 (NTSC-U func_L39_00668EC0) +0x10, 6 of 6 places agree"
+    },
+    "L48:002493A0": {
+      "is": "00249520",
+      "why": "between the same code's 0x00249370 and 0x002493C0, both moved by +0x180 (NTSC-U 0x002494F0, 0x00249540)"
+    },
+    "L48:00275D40": {
+      "is": "00275EC0",
+      "why": "the same instruction of the same code: func_L39_005AAD08 (NTSC-U func_L39_005A8E28) +0x10, 1 of 1 places agree"
+    },
+    "L48:002A0D78": {
+      "is": "002A0EF8",
+      "why": "the same instruction of the same code: func_L39_00537738 (NTSC-U func_L39_00536FB0) +0x8C, 4 of 4 places agree"
+    },
+    "L48:003B2AA0": {
+      "is": "003B2BE0",
+      "why": "the same instruction of the same code: func_L39_005BD300 (NTSC-U func_L39_005BB350) +0x8, 4 of 4 places agree"
+    },
+    "L49:002410F8": {
+      "is": "00241278",
+      "why": "the same instruction of the same code: func_L39_005EAE70 (NTSC-U func_L39_005E8900) +0x80, 1 of 1 places agree"
+    },
+    "L49:002490C0": {
+      "is": "00249240",
+      "why": "the same instruction of the same code: func_L39_0066B7C8 (NTSC-U func_L39_00668EC0) +0x10, 6 of 6 places agree"
+    },
+    "L49:00249340": {
+      "is": "002494C0",
+      "why": "between the same code's 0x00249310 and 0x00249360, both moved by +0x180 (NTSC-U 0x00249490, 0x002494E0)"
+    },
+    "L49:00275CC0": {
+      "is": "00275E40",
+      "why": "the same instruction of the same code: func_L39_005AAD08 (NTSC-U func_L39_005A8E28) +0x10, 1 of 1 places agree"
+    },
+    "L49:002A0CF8": {
+      "is": "002A0E78",
+      "why": "the same instruction of the same code: func_L39_00537738 (NTSC-U func_L39_00536FB0) +0x8C, 4 of 4 places agree"
+    },
+    "L49:003B2020": {
+      "is": "003B2160",
+      "why": "the same instruction of the same code: func_L39_005BD300 (NTSC-U func_L39_005BB350) +0x8, 4 of 4 places agree"
+    },
+    "L50:002410F8": {
+      "is": "00241278",
+      "why": "the same instruction of the same code: func_L39_005EAE70 (NTSC-U func_L39_005E8900) +0x80, 1 of 1 places agree"
+    },
+    "L50:00249450": {
+      "is": "002495D0",
+      "why": "the same instruction of the same code: func_L39_0066B7C8 (NTSC-U func_L39_00668EC0) +0x10, 6 of 6 places agree"
+    },
+    "L50:00249790": {
+      "is": "00249910",
+      "why": "between the same code's 0x00249784 and 0x002497B0, both moved by +0x180 (NTSC-U 0x00249904, 0x00249930)"
+    },
+    "L50:00276140": {
+      "is": "002762C0",
+      "why": "the same instruction of the same code: func_L39_005AAD08 (NTSC-U func_L39_005A8E28) +0x10, 1 of 1 places agree"
+    },
+    "L50:002A1178": {
+      "is": "002A12F8",
+      "why": "the same instruction of the same code: func_L39_00537738 (NTSC-U func_L39_00536FB0) +0x8C, 4 of 4 places agree"
+    },
+    "L50:003BB6E0": {
+      "is": "003BB820",
+      "why": "the same instruction of the same code: func_L39_005BD300 (NTSC-U func_L39_005BB350) +0x8, 4 of 4 places agree"
+    },
+    "L51:002410F8": {
+      "is": "00241278",
+      "why": "the same instruction of the same code: func_L39_005EAE70 (NTSC-U func_L39_005E8900) +0x80, 1 of 1 places agree"
+    },
+    "L51:00249650": {
+      "is": "002497D0",
+      "why": "the same instruction of the same code: func_L39_0066B7C8 (NTSC-U func_L39_00668EC0) +0x10, 6 of 6 places agree"
+    },
+    "L51:00249900": {
+      "is": "00249A80",
+      "why": "between the same code's 0x002498D0 and 0x00249920, both moved by +0x180 (NTSC-U 0x00249A50, 0x00249AA0)"
+    },
+    "L51:00276280": {
+      "is": "00276400",
+      "why": "the same instruction of the same code: func_L39_005AAD08 (NTSC-U func_L39_005A8E28) +0x10, 1 of 1 places agree"
+    },
+    "L51:002A12B8": {
+      "is": "002A1438",
+      "why": "the same instruction of the same code: func_L39_00537738 (NTSC-U func_L39_00536FB0) +0x8C, 4 of 4 places agree"
+    },
+    "L51:003BAD20": {
+      "is": "003BAE60",
+      "why": "the same instruction of the same code: func_L39_005BD300 (NTSC-U func_L39_005BB350) +0x8, 4 of 4 places agree"
+    },
+    "L52:002410F8": {
+      "is": "00241278",
+      "why": "the same instruction of the same code: func_L39_005EAE70 (NTSC-U func_L39_005E8900) +0x80, 1 of 1 places agree"
+    },
+    "L52:00249540": {
+      "is": "002496C0",
+      "why": "the same instruction of the same code: func_L39_0066B7C8 (NTSC-U func_L39_00668EC0) +0x10, 6 of 6 places agree"
+    },
+    "L52:002497F0": {
+      "is": "00249970",
+      "why": "between the same code's 0x002497C0 and 0x00249810, both moved by +0x180 (NTSC-U 0x00249940, 0x00249990)"
+    },
+    "L52:00276180": {
+      "is": "00276300",
+      "why": "the same instruction of the same code: func_L39_005AAD08 (NTSC-U func_L39_005A8E28) +0x10, 1 of 1 places agree"
+    },
+    "L52:002A11B8": {
+      "is": "002A1338",
+      "why": "the same instruction of the same code: func_L39_00537738 (NTSC-U func_L39_00536FB0) +0x8C, 4 of 4 places agree"
+    },
+    "L52:003B2C20": {
+      "is": "003B2D60",
+      "why": "the same instruction of the same code: func_L39_005BD300 (NTSC-U func_L39_005BB350) +0x8, 4 of 4 places agree"
+    },
+    "L53:002410F8": {
+      "is": "00241278",
+      "why": "the same instruction of the same code: func_L39_005EAE70 (NTSC-U func_L39_005E8900) +0x80, 1 of 1 places agree"
+    },
+    "L53:002493C0": {
+      "is": "00249540",
+      "why": "the same instruction of the same code: func_L39_0066B7C8 (NTSC-U func_L39_00668EC0) +0x10, 6 of 6 places agree"
+    },
+    "L53:00249670": {
+      "is": "002497F0",
+      "why": "between the same code's 0x00249640 and 0x00249690, both moved by +0x180 (NTSC-U 0x002497C0, 0x00249810)"
+    },
+    "L53:00276000": {
+      "is": "00276180",
+      "why": "the same instruction of the same code: func_L39_005AAD08 (NTSC-U func_L39_005A8E28) +0x10, 1 of 1 places agree"
+    },
+    "L53:002A1038": {
+      "is": "002A11B8",
+      "why": "the same instruction of the same code: func_L39_00537738 (NTSC-U func_L39_00536FB0) +0x8C, 4 of 4 places agree"
+    },
+    "L53:003B29E0": {
+      "is": "003B2B20",
+      "why": "the same instruction of the same code: func_L39_005BD300 (NTSC-U func_L39_005BB350) +0x8, 4 of 4 places agree"
     }
   },
   "mp_hostgen": {

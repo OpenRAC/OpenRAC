@@ -382,7 +382,7 @@
 #define RAC3_LADDR_1_0x001E2B90u 0x001E2C10u
 /* the same instruction of the same code: func_L01_00423DF0 (NTSC-U func_L01_004210C0) +0x8, 2 of 2 places agree */
 #define RAC3_LADDR_1_0x001E6DB4u 0x001E6E34u
-/* the same instruction of the same code: func_L01_00403168 (NTSC-U func_L01_00400DF8) +0xB4, 9 of 9 places agree */
+/* the same instruction of the same code: func_L01_00403168 (NTSC-U func_L01_00400DF8) +0xB4, 10 of 10 places agree */
 #define RAC3_LADDR_1_0x001E7580u 0x001E7600u
 /* the same instruction of the same code: func_L01_0042D9C0 (NTSC-U func_L01_0042ABB0) +0x88, 1 of 1 places agree */
 #define RAC3_LADDR_1_0x001E7880u 0x001E7900u
@@ -392,6 +392,8 @@
 #define RAC3_LADDR_1_0x001EA7C0u 0x001EA840u
 /* between the same code's 0x001EA7C0 and 0x001EA940, both moved by +0x80 (NTSC-U 0x001EA840, 0x001EA9C0) */
 #define RAC3_LADDR_1_0x001EA840u 0x001EA8C0u
+/* the same instruction of the same code: func_L01_0031DFD8 (NTSC-U func_L01_0031DB28) +0x4C, 42 of 42 places agree */
+#define RAC3_LADDR_1_0x001EAA00u 0x001EAA80u
 /* the same instruction of the same code: func_L01_00444F38 (NTSC-U func_L01_00441E00) +0xEC, 2 of 2 places agree */
 #define RAC3_LADDR_1_0x001FCB40u 0x001FCBC0u
 /* between the same code's 0x00220840 and 0x00220E40, both moved by +0x80 (NTSC-U 0x002208C0, 0x00220EC0) */
@@ -432,14 +434,14 @@
 #define RAC3_LADDR_2_0x001E00E8u 0x001E0168u
 /* the same instruction of the same code: func_L02_00310368 (NTSC-U func_L02_00310030) +0xAC, 1 of 1 places agree */
 #define RAC3_LADDR_2_0x001E00ECu 0x001E016Cu
-/* the same instruction of the same code: func_L01_00305D30 (NTSC-U func_L01_00305AD0) +0x68, 21 of 21 places agree */
+/* the same instruction of the same code: func_L01_00305D30 (NTSC-U func_L01_00305AD0) +0x68, 22 of 22 places agree */
 #define RAC3_LADDR_2_0x001E1140u 0x001E11C0u
-/* the same instruction of the same code: func_L01_00403168 (NTSC-U func_L01_00400DF8) +0xB4, 13 of 13 places agree */
+/* the same instruction of the same code: func_L01_00403168 (NTSC-U func_L01_00400DF8) +0xB4, 15 of 15 places agree */
 #define RAC3_LADDR_2_0x001E5E40u 0x001E5EC0u
 /* the same instruction of the same code: func_L02_0030FC68 (NTSC-U func_L02_0030F930) +0x1C, 3 of 3 places agree */
 #define RAC3_LADDR_2_0x0026EB80u 0x0026EC00u
-/* not paired (rac3_level_pairs.py) */
-#define RAC3_LADDR_39_0x002410F8u 0u
+/* the same instruction of the same code: func_L39_005EAE70 (NTSC-U func_L39_005E8900) +0x80, 1 of 1 places agree */
+#define RAC3_LADDR_39_0x002410F8u 0x00241278u
 /* between the same code's 0x00245BB0 and 0x00245BCC, both moved by +0x180 (NTSC-U 0x00245D30, 0x00245D4C) */
 #define RAC3_LADDR_39_0x00245BB4u 0x00245D34u
 /* the glow builder's lbu of the blur byte: PAL level 39 func_L39_0060D7F0 reads 0x00245BD8, NTSC-U's builder (and every map's copy, e.g. func_L51_004F0918) reads 0x00245D58 at the same two places; the glow block moved by +0x180 */
@@ -458,299 +460,299 @@
 #define RAC3_LADDR_39_0x0024C188u 0x0024C288u
 /* the same instruction of the same code: func_L01_004C97C8 (NTSC-U func_L01_004C5C08) +0x8, 6 of 6 places agree */
 #define RAC3_LADDR_39_0x0024C190u 0x0024C290u
-/* between the same code's 0x0024C890 and 0x0024C8F0, both moved by +0x100 (NTSC-U 0x0024C990, 0x0024C9F0) */
+/* between the same code's 0x0024C890 and 0x0024C8D0, both moved by +0x100 (NTSC-U 0x0024C990, 0x0024C9D0) */
 #define RAC3_LADDR_39_0x0024C8A0u 0x0024C9A0u
-/* between the same code's 0x0024C890 and 0x0024C8F0, both moved by +0x100 (NTSC-U 0x0024C990, 0x0024C9F0) */
+/* between the same code's 0x0024C890 and 0x0024C8D0, both moved by +0x100 (NTSC-U 0x0024C990, 0x0024C9D0) */
 #define RAC3_LADDR_39_0x0024C8B0u 0x0024C9B0u
-/* between the same code's 0x0024C890 and 0x0024C8F0, both moved by +0x100 (NTSC-U 0x0024C990, 0x0024C9F0) */
+/* between the same code's 0x0024C890 and 0x0024C8D0, both moved by +0x100 (NTSC-U 0x0024C990, 0x0024C9D0) */
 #define RAC3_LADDR_39_0x0024C8C0u 0x0024C9C0u
-/* between the same code's 0x0024C890 and 0x0024C8F0, both moved by +0x100 (NTSC-U 0x0024C990, 0x0024C9F0) */
+/* the same instruction of the same code: func_L39_005EC4C0 (NTSC-U func_L39_005E9F50) +0x1F0, 1 of 1 places agree */
 #define RAC3_LADDR_39_0x0024C8E0u 0x0024C9E0u
-/* between the same code's 0x0024C920 and 0x0024C9A0, both moved by +0x100 (NTSC-U 0x0024CA20, 0x0024CAA0) */
+/* between the same code's 0x0024C910 and 0x0024C9A0, both moved by +0x100 (NTSC-U 0x0024CA10, 0x0024CAA0) */
 #define RAC3_LADDR_39_0x0024C940u 0x0024CA40u
-/* the same instruction of the same code: func_L01_003F8820 (NTSC-U func_L01_003F6678) +0x6C, 95 of 95 places agree */
+/* the same instruction of the same code: func_L01_003F8820 (NTSC-U func_L01_003F6678) +0x6C, 122 of 122 places agree */
 #define RAC3_LADDR_39_0x0024CAD0u 0x0024CBD0u
 /* the same instruction of the same code: func_L39_0053BA68 (NTSC-U func_L39_0053B2D0) +0x48, 30 of 30 places agree */
 #define RAC3_LADDR_39_0x0024CE20u 0x0024CF20u
-/* not paired (rac3_level_pairs.py) */
-#define RAC3_LADDR_39_0x0024CF40u 0u
-/* not paired (rac3_level_pairs.py) */
-#define RAC3_LADDR_39_0x0024D528u 0u
+/* the same instruction of the same code: func_L39_0066B7C8 (NTSC-U func_L39_00668EC0) +0x10, 1 of 1 places agree */
+#define RAC3_LADDR_39_0x0024CF40u 0x0024D040u
+/* between the same code's 0x0024D510 and 0x0024D548, both moved by +0x100 (NTSC-U 0x0024D610, 0x0024D648) */
+#define RAC3_LADDR_39_0x0024D528u 0x0024D628u
 /* the same instruction of the same code: func_L39_0067A4E0 (NTSC-U func_L39_00677AE8) +0x18, 1 of 1 places agree */
 #define RAC3_LADDR_39_0x0024DE20u 0x0024DF20u
-/* the same instruction of the same code: func_L01_00403168 (NTSC-U func_L01_00400DF8) +0xB4, 10 of 10 places agree */
+/* the same instruction of the same code: func_L01_00403168 (NTSC-U func_L01_00400DF8) +0xB4, 11 of 11 places agree */
 #define RAC3_LADDR_39_0x0025D6C0u 0x0025D7C0u
 /* the same instruction of the same code: func_L39_0059C910 (NTSC-U func_L39_0059B580) +0x60, 3 of 3 places agree */
 #define RAC3_LADDR_39_0x0025D9C0u 0x0025DAC0u
 /* the same instruction of the same code: func_L39_005B25C8 (NTSC-U func_L39_005B06C8) +0xE8, 1 of 1 places agree */
 #define RAC3_LADDR_39_0x0025F580u 0x0025F680u
-/* not paired (rac3_level_pairs.py) */
-#define RAC3_LADDR_39_0x00268F00u 0u
+/* the same instruction of the same code: func_L39_005AAD08 (NTSC-U func_L39_005A8E28) +0x10, 1 of 1 places agree */
+#define RAC3_LADDR_39_0x00268F00u 0x00269000u
 /* the same instruction of the same code: func_L01_00444F38 (NTSC-U func_L01_00441E00) +0xEC, 2 of 2 places agree */
 #define RAC3_LADDR_39_0x00271500u 0x00271600u
-/* not paired (rac3_level_pairs.py) */
-#define RAC3_LADDR_39_0x00293F38u 0u
+/* the same instruction of the same code: func_L39_00537738 (NTSC-U func_L39_00536FB0) +0x8C, 4 of 4 places agree */
+#define RAC3_LADDR_39_0x00293F38u 0x00294038u
 /* between the same code's 0x00294FC0 and 0x002965C0, both moved by +0x100 (NTSC-U 0x002950C0, 0x002966C0) */
 #define RAC3_LADDR_39_0x002961C0u 0x002962C0u
 /* not paired (rac3_level_pairs.py) */
 #define RAC3_LADDR_39_0x00310900u 0u
-/* the same instruction of the same code: func_L39_0055E2E0 (NTSC-U func_L39_0055D868) +0x138, 23 of 23 places agree */
+/* the same instruction of the same code: func_L39_0055E2E0 (NTSC-U func_L39_0055D868) +0x138, 24 of 24 places agree */
 #define RAC3_LADDR_39_0x00352940u 0x00352A40u
-/* not paired (rac3_level_pairs.py) */
-#define RAC3_LADDR_39_0x004840A0u 0u
+/* the same instruction of the same code: func_L39_005BD300 (NTSC-U func_L39_005BB350) +0x8, 4 of 4 places agree */
+#define RAC3_LADDR_39_0x004840A0u 0x00484160u
 /* the level program's entry (its ELF header: PAL 0x00575CC8, NTSC-U 0x00574F88) */
 #define RAC3_LADDR_39_0x00575CC8u 0x00574F88u
-/* not paired (rac3_level_pairs.py) */
-#define RAC3_LADDR_40_0x002410F8u 0u
+/* the same instruction of the same code: func_L39_005EAE70 (NTSC-U func_L39_005E8900) +0x80, 1 of 1 places agree */
+#define RAC3_LADDR_40_0x002410F8u 0x00241278u
 /* the same instruction of the same code: func_L39_0053BA68 (NTSC-U func_L39_0053B2D0) +0x48, 36 of 36 places agree */
 #define RAC3_LADDR_40_0x00249330u 0x002494B0u
-/* not paired (rac3_level_pairs.py) */
-#define RAC3_LADDR_40_0x00249450u 0u
-/* not paired (rac3_level_pairs.py) */
-#define RAC3_LADDR_40_0x00249790u 0u
-/* not paired (rac3_level_pairs.py) */
-#define RAC3_LADDR_40_0x00265140u 0u
-/* not paired (rac3_level_pairs.py) */
-#define RAC3_LADDR_40_0x00290178u 0u
+/* the same instruction of the same code: func_L39_0066B7C8 (NTSC-U func_L39_00668EC0) +0x10, 6 of 6 places agree */
+#define RAC3_LADDR_40_0x00249450u 0x002495D0u
+/* between the same code's 0x00249784 and 0x002497B0, both moved by +0x180 (NTSC-U 0x00249904, 0x00249930) */
+#define RAC3_LADDR_40_0x00249790u 0x00249910u
+/* the same instruction of the same code: func_L39_005AAD08 (NTSC-U func_L39_005A8E28) +0x10, 1 of 1 places agree */
+#define RAC3_LADDR_40_0x00265140u 0x002652C0u
+/* the same instruction of the same code: func_L39_00537738 (NTSC-U func_L39_00536FB0) +0x8C, 4 of 4 places agree */
+#define RAC3_LADDR_40_0x00290178u 0x002902F8u
 /* not paired (rac3_level_pairs.py) */
 #define RAC3_LADDR_40_0x00315040u 0u
-/* the same instruction of the same code: func_L39_0055E2E0 (NTSC-U func_L39_0055D868) +0x138, 28 of 28 places agree */
+/* the same instruction of the same code: func_L39_0055E2E0 (NTSC-U func_L39_0055D868) +0x138, 31 of 31 places agree */
 #define RAC3_LADDR_40_0x00357260u 0x003573E0u
-/* not paired (rac3_level_pairs.py) */
-#define RAC3_LADDR_40_0x003AA6E0u 0u
-/* not paired (rac3_level_pairs.py) */
-#define RAC3_LADDR_41_0x002410F8u 0u
+/* the same instruction of the same code: func_L39_005BD300 (NTSC-U func_L39_005BB350) +0x8, 4 of 4 places agree */
+#define RAC3_LADDR_40_0x003AA6E0u 0x003AA820u
+/* the same instruction of the same code: func_L39_005EAE70 (NTSC-U func_L39_005E8900) +0x80, 1 of 1 places agree */
+#define RAC3_LADDR_41_0x002410F8u 0x00241278u
 /* the same instruction of the same code: func_L39_0053BA68 (NTSC-U func_L39_0053B2D0) +0x48, 36 of 36 places agree */
 #define RAC3_LADDR_41_0x00249530u 0x002496B0u
-/* not paired (rac3_level_pairs.py) */
-#define RAC3_LADDR_41_0x00249650u 0u
-/* not paired (rac3_level_pairs.py) */
-#define RAC3_LADDR_41_0x00249900u 0u
-/* not paired (rac3_level_pairs.py) */
-#define RAC3_LADDR_41_0x00265280u 0u
-/* not paired (rac3_level_pairs.py) */
-#define RAC3_LADDR_41_0x002902B8u 0u
+/* the same instruction of the same code: func_L39_0066B7C8 (NTSC-U func_L39_00668EC0) +0x10, 6 of 6 places agree */
+#define RAC3_LADDR_41_0x00249650u 0x002497D0u
+/* between the same code's 0x002498D0 and 0x00249920, both moved by +0x180 (NTSC-U 0x00249A50, 0x00249AA0) */
+#define RAC3_LADDR_41_0x00249900u 0x00249A80u
+/* the same instruction of the same code: func_L39_005AAD08 (NTSC-U func_L39_005A8E28) +0x10, 1 of 1 places agree */
+#define RAC3_LADDR_41_0x00265280u 0x00265400u
+/* the same instruction of the same code: func_L39_00537738 (NTSC-U func_L39_00536FB0) +0x8C, 4 of 4 places agree */
+#define RAC3_LADDR_41_0x002902B8u 0x00290438u
 /* not paired (rac3_level_pairs.py) */
 #define RAC3_LADDR_41_0x00315180u 0u
-/* the same instruction of the same code: func_L39_0055E2E0 (NTSC-U func_L39_0055D868) +0x138, 28 of 28 places agree */
+/* the same instruction of the same code: func_L39_0055E2E0 (NTSC-U func_L39_0055D868) +0x138, 31 of 31 places agree */
 #define RAC3_LADDR_41_0x003573A0u 0x00357520u
-/* not paired (rac3_level_pairs.py) */
-#define RAC3_LADDR_41_0x003A9D20u 0u
-/* not paired (rac3_level_pairs.py) */
-#define RAC3_LADDR_42_0x002410F8u 0u
+/* the same instruction of the same code: func_L39_005BD300 (NTSC-U func_L39_005BB350) +0x8, 4 of 4 places agree */
+#define RAC3_LADDR_41_0x003A9D20u 0x003A9E60u
+/* the same instruction of the same code: func_L39_005EAE70 (NTSC-U func_L39_005E8900) +0x80, 1 of 1 places agree */
+#define RAC3_LADDR_42_0x002410F8u 0x00241278u
 /* the same instruction of the same code: func_L39_0053BA68 (NTSC-U func_L39_0053B2D0) +0x48, 36 of 36 places agree */
 #define RAC3_LADDR_42_0x00249420u 0x002495A0u
-/* not paired (rac3_level_pairs.py) */
-#define RAC3_LADDR_42_0x00249540u 0u
-/* not paired (rac3_level_pairs.py) */
-#define RAC3_LADDR_42_0x002497F0u 0u
-/* not paired (rac3_level_pairs.py) */
-#define RAC3_LADDR_42_0x00265180u 0u
-/* not paired (rac3_level_pairs.py) */
-#define RAC3_LADDR_42_0x002901B8u 0u
+/* the same instruction of the same code: func_L39_0066B7C8 (NTSC-U func_L39_00668EC0) +0x10, 6 of 6 places agree */
+#define RAC3_LADDR_42_0x00249540u 0x002496C0u
+/* between the same code's 0x002497C0 and 0x00249810, both moved by +0x180 (NTSC-U 0x00249940, 0x00249990) */
+#define RAC3_LADDR_42_0x002497F0u 0x00249970u
+/* the same instruction of the same code: func_L39_005AAD08 (NTSC-U func_L39_005A8E28) +0x10, 1 of 1 places agree */
+#define RAC3_LADDR_42_0x00265180u 0x00265300u
+/* the same instruction of the same code: func_L39_00537738 (NTSC-U func_L39_00536FB0) +0x8C, 4 of 4 places agree */
+#define RAC3_LADDR_42_0x002901B8u 0x00290338u
 /* not paired (rac3_level_pairs.py) */
 #define RAC3_LADDR_42_0x0030D080u 0u
-/* the same instruction of the same code: func_L39_0055E2E0 (NTSC-U func_L39_0055D868) +0x138, 28 of 28 places agree */
+/* the same instruction of the same code: func_L39_0055E2E0 (NTSC-U func_L39_0055D868) +0x138, 31 of 31 places agree */
 #define RAC3_LADDR_42_0x0034F2A0u 0x0034F420u
-/* not paired (rac3_level_pairs.py) */
-#define RAC3_LADDR_42_0x003A1C20u 0u
-/* not paired (rac3_level_pairs.py) */
-#define RAC3_LADDR_43_0x002410F8u 0u
+/* the same instruction of the same code: func_L39_005BD300 (NTSC-U func_L39_005BB350) +0x8, 4 of 4 places agree */
+#define RAC3_LADDR_42_0x003A1C20u 0x003A1D60u
+/* the same instruction of the same code: func_L39_005EAE70 (NTSC-U func_L39_005E8900) +0x80, 1 of 1 places agree */
+#define RAC3_LADDR_43_0x002410F8u 0x00241278u
 /* the same instruction of the same code: func_L39_0053BA68 (NTSC-U func_L39_0053B2D0) +0x48, 36 of 36 places agree */
 #define RAC3_LADDR_43_0x002492A0u 0x00249420u
-/* not paired (rac3_level_pairs.py) */
-#define RAC3_LADDR_43_0x002493C0u 0u
-/* not paired (rac3_level_pairs.py) */
-#define RAC3_LADDR_43_0x00249670u 0u
-/* not paired (rac3_level_pairs.py) */
-#define RAC3_LADDR_43_0x00265000u 0u
-/* not paired (rac3_level_pairs.py) */
-#define RAC3_LADDR_43_0x00290038u 0u
+/* the same instruction of the same code: func_L39_0066B7C8 (NTSC-U func_L39_00668EC0) +0x10, 6 of 6 places agree */
+#define RAC3_LADDR_43_0x002493C0u 0x00249540u
+/* between the same code's 0x00249640 and 0x00249690, both moved by +0x180 (NTSC-U 0x002497C0, 0x00249810) */
+#define RAC3_LADDR_43_0x00249670u 0x002497F0u
+/* the same instruction of the same code: func_L39_005AAD08 (NTSC-U func_L39_005A8E28) +0x10, 1 of 1 places agree */
+#define RAC3_LADDR_43_0x00265000u 0x00265180u
+/* the same instruction of the same code: func_L39_00537738 (NTSC-U func_L39_00536FB0) +0x8C, 4 of 4 places agree */
+#define RAC3_LADDR_43_0x00290038u 0x002901B8u
 /* not paired (rac3_level_pairs.py) */
 #define RAC3_LADDR_43_0x0030CF00u 0u
-/* the same instruction of the same code: func_L39_0055E2E0 (NTSC-U func_L39_0055D868) +0x138, 28 of 28 places agree */
+/* the same instruction of the same code: func_L39_0055E2E0 (NTSC-U func_L39_0055D868) +0x138, 31 of 31 places agree */
 #define RAC3_LADDR_43_0x0034F120u 0x0034F2A0u
-/* not paired (rac3_level_pairs.py) */
-#define RAC3_LADDR_43_0x003A19E0u 0u
-/* not paired (rac3_level_pairs.py) */
-#define RAC3_LADDR_44_0x002410F8u 0u
+/* the same instruction of the same code: func_L39_005BD300 (NTSC-U func_L39_005BB350) +0x8, 4 of 4 places agree */
+#define RAC3_LADDR_43_0x003A19E0u 0x003A1B20u
+/* the same instruction of the same code: func_L39_005EAE70 (NTSC-U func_L39_005E8900) +0x80, 1 of 1 places agree */
+#define RAC3_LADDR_44_0x002410F8u 0x00241278u
 /* the same instruction of the same code: func_L39_0053BA68 (NTSC-U func_L39_0053B2D0) +0x48, 36 of 36 places agree */
 #define RAC3_LADDR_44_0x00249320u 0x002494A0u
-/* not paired (rac3_level_pairs.py) */
-#define RAC3_LADDR_44_0x00249440u 0u
-/* not paired (rac3_level_pairs.py) */
-#define RAC3_LADDR_44_0x002496C0u 0u
-/* not paired (rac3_level_pairs.py) */
-#define RAC3_LADDR_44_0x00265040u 0u
-/* not paired (rac3_level_pairs.py) */
-#define RAC3_LADDR_44_0x00290078u 0u
+/* the same instruction of the same code: func_L39_0066B7C8 (NTSC-U func_L39_00668EC0) +0x10, 6 of 6 places agree */
+#define RAC3_LADDR_44_0x00249440u 0x002495C0u
+/* between the same code's 0x00249690 and 0x002496E0, both moved by +0x180 (NTSC-U 0x00249810, 0x00249860) */
+#define RAC3_LADDR_44_0x002496C0u 0x00249840u
+/* the same instruction of the same code: func_L39_005AAD08 (NTSC-U func_L39_005A8E28) +0x10, 1 of 1 places agree */
+#define RAC3_LADDR_44_0x00265040u 0x002651C0u
+/* the same instruction of the same code: func_L39_00537738 (NTSC-U func_L39_00536FB0) +0x8C, 4 of 4 places agree */
+#define RAC3_LADDR_44_0x00290078u 0x002901F8u
 /* not paired (rac3_level_pairs.py) */
 #define RAC3_LADDR_44_0x0030CF40u 0u
-/* the same instruction of the same code: func_L39_0055E2E0 (NTSC-U func_L39_0055D868) +0x138, 28 of 28 places agree */
+/* the same instruction of the same code: func_L39_0055E2E0 (NTSC-U func_L39_0055D868) +0x138, 31 of 31 places agree */
 #define RAC3_LADDR_44_0x0034F160u 0x0034F2E0u
-/* not paired (rac3_level_pairs.py) */
-#define RAC3_LADDR_44_0x003A1760u 0u
-/* not paired (rac3_level_pairs.py) */
-#define RAC3_LADDR_45_0x002410F8u 0u
+/* the same instruction of the same code: func_L39_005BD300 (NTSC-U func_L39_005BB350) +0x8, 4 of 4 places agree */
+#define RAC3_LADDR_44_0x003A1760u 0x003A18A0u
+/* the same instruction of the same code: func_L39_005EAE70 (NTSC-U func_L39_005E8900) +0x80, 1 of 1 places agree */
+#define RAC3_LADDR_45_0x002410F8u 0x00241278u
 /* the same instruction of the same code: func_L39_0053BA68 (NTSC-U func_L39_0053B2D0) +0x48, 36 of 36 places agree */
 #define RAC3_LADDR_45_0x002492A0u 0x00249420u
-/* not paired (rac3_level_pairs.py) */
-#define RAC3_LADDR_45_0x002493C0u 0u
-/* not paired (rac3_level_pairs.py) */
-#define RAC3_LADDR_45_0x00249658u 0u
-/* not paired (rac3_level_pairs.py) */
-#define RAC3_LADDR_45_0x00265000u 0u
-/* not paired (rac3_level_pairs.py) */
-#define RAC3_LADDR_45_0x00290038u 0u
+/* the same instruction of the same code: func_L39_0066B7C8 (NTSC-U func_L39_00668EC0) +0x10, 1 of 1 places agree */
+#define RAC3_LADDR_45_0x002493C0u 0x00249540u
+/* between the same code's 0x00249640 and 0x00249678, both moved by +0x180 (NTSC-U 0x002497C0, 0x002497F8) */
+#define RAC3_LADDR_45_0x00249658u 0x002497D8u
+/* the same instruction of the same code: func_L39_005AAD08 (NTSC-U func_L39_005A8E28) +0x10, 1 of 1 places agree */
+#define RAC3_LADDR_45_0x00265000u 0x00265180u
+/* the same instruction of the same code: func_L39_00537738 (NTSC-U func_L39_00536FB0) +0x8C, 4 of 4 places agree */
+#define RAC3_LADDR_45_0x00290038u 0x002901B8u
 /* not paired (rac3_level_pairs.py) */
 #define RAC3_LADDR_45_0x0030CF00u 0u
-/* the same instruction of the same code: func_L39_0055E2E0 (NTSC-U func_L39_0055D868) +0x138, 28 of 28 places agree */
+/* the same instruction of the same code: func_L39_0055E2E0 (NTSC-U func_L39_0055D868) +0x138, 31 of 31 places agree */
 #define RAC3_LADDR_45_0x0034F120u 0x0034F2A0u
-/* not paired (rac3_level_pairs.py) */
-#define RAC3_LADDR_45_0x003A19A0u 0u
-/* not paired (rac3_level_pairs.py) */
-#define RAC3_LADDR_46_0x002410F8u 0u
+/* the same instruction of the same code: func_L39_005BD300 (NTSC-U func_L39_005BB350) +0x8, 4 of 4 places agree */
+#define RAC3_LADDR_45_0x003A19A0u 0x003A1AE0u
+/* the same instruction of the same code: func_L39_005EAE70 (NTSC-U func_L39_005E8900) +0x80, 1 of 1 places agree */
+#define RAC3_LADDR_46_0x002410F8u 0x00241278u
 /* the same instruction of the same code: func_L39_0053BA68 (NTSC-U func_L39_0053B2D0) +0x48, 34 of 34 places agree */
 #define RAC3_LADDR_46_0x00248EA0u 0x00249020u
-/* not paired (rac3_level_pairs.py) */
-#define RAC3_LADDR_46_0x00248FC0u 0u
-/* not paired (rac3_level_pairs.py) */
-#define RAC3_LADDR_46_0x00249240u 0u
-/* not paired (rac3_level_pairs.py) */
-#define RAC3_LADDR_46_0x00275BC0u 0u
-/* not paired (rac3_level_pairs.py) */
-#define RAC3_LADDR_46_0x002A0BF8u 0u
+/* the same instruction of the same code: func_L39_0066B7C8 (NTSC-U func_L39_00668EC0) +0x10, 6 of 6 places agree */
+#define RAC3_LADDR_46_0x00248FC0u 0x00249140u
+/* between the same code's 0x00249210 and 0x00249260, both moved by +0x180 (NTSC-U 0x00249390, 0x002493E0) */
+#define RAC3_LADDR_46_0x00249240u 0x002493C0u
+/* the same instruction of the same code: func_L39_005AAD08 (NTSC-U func_L39_005A8E28) +0x10, 1 of 1 places agree */
+#define RAC3_LADDR_46_0x00275BC0u 0x00275D40u
+/* the same instruction of the same code: func_L39_00537738 (NTSC-U func_L39_00536FB0) +0x8C, 4 of 4 places agree */
+#define RAC3_LADDR_46_0x002A0BF8u 0x002A0D78u
 /* not paired (rac3_level_pairs.py) */
 #define RAC3_LADDR_46_0x0031DAC0u 0u
-/* the same instruction of the same code: func_L39_0055E2E0 (NTSC-U func_L39_0055D868) +0x138, 24 of 24 places agree */
+/* the same instruction of the same code: func_L39_0055E2E0 (NTSC-U func_L39_0055D868) +0x138, 25 of 25 places agree */
 #define RAC3_LADDR_46_0x0035FCE0u 0x0035FE60u
-/* not paired (rac3_level_pairs.py) */
-#define RAC3_LADDR_46_0x003B1F20u 0u
-/* not paired (rac3_level_pairs.py) */
-#define RAC3_LADDR_47_0x002410F8u 0u
+/* the same instruction of the same code: func_L39_005BD300 (NTSC-U func_L39_005BB350) +0x8, 4 of 4 places agree */
+#define RAC3_LADDR_46_0x003B1F20u 0x003B2060u
+/* the same instruction of the same code: func_L39_005EAE70 (NTSC-U func_L39_005E8900) +0x80, 1 of 1 places agree */
+#define RAC3_LADDR_47_0x002410F8u 0x00241278u
 /* the same instruction of the same code: func_L39_0053BA68 (NTSC-U func_L39_0053B2D0) +0x48, 34 of 34 places agree */
 #define RAC3_LADDR_47_0x00248FA0u 0x00249120u
-/* not paired (rac3_level_pairs.py) */
-#define RAC3_LADDR_47_0x002490C0u 0u
-/* not paired (rac3_level_pairs.py) */
-#define RAC3_LADDR_47_0x00249370u 0u
-/* not paired (rac3_level_pairs.py) */
-#define RAC3_LADDR_47_0x00275D00u 0u
-/* not paired (rac3_level_pairs.py) */
-#define RAC3_LADDR_47_0x002A0D38u 0u
+/* the same instruction of the same code: func_L39_0066B7C8 (NTSC-U func_L39_00668EC0) +0x10, 6 of 6 places agree */
+#define RAC3_LADDR_47_0x002490C0u 0x00249240u
+/* between the same code's 0x00249340 and 0x00249390, both moved by +0x180 (NTSC-U 0x002494C0, 0x00249510) */
+#define RAC3_LADDR_47_0x00249370u 0x002494F0u
+/* the same instruction of the same code: func_L39_005AAD08 (NTSC-U func_L39_005A8E28) +0x10, 1 of 1 places agree */
+#define RAC3_LADDR_47_0x00275D00u 0x00275E80u
+/* the same instruction of the same code: func_L39_00537738 (NTSC-U func_L39_00536FB0) +0x8C, 4 of 4 places agree */
+#define RAC3_LADDR_47_0x002A0D38u 0x002A0EB8u
 /* not paired (rac3_level_pairs.py) */
 #define RAC3_LADDR_47_0x0031DC00u 0u
-/* the same instruction of the same code: func_L39_0055E2E0 (NTSC-U func_L39_0055D868) +0x138, 24 of 24 places agree */
+/* the same instruction of the same code: func_L39_0055E2E0 (NTSC-U func_L39_0055D868) +0x138, 25 of 25 places agree */
 #define RAC3_LADDR_47_0x0035FE20u 0x0035FFA0u
-/* not paired (rac3_level_pairs.py) */
-#define RAC3_LADDR_47_0x003B2320u 0u
-/* not paired (rac3_level_pairs.py) */
-#define RAC3_LADDR_48_0x002410F8u 0u
+/* the same instruction of the same code: func_L39_005BD300 (NTSC-U func_L39_005BB350) +0x8, 4 of 4 places agree */
+#define RAC3_LADDR_47_0x003B2320u 0x003B2460u
+/* the same instruction of the same code: func_L39_005EAE70 (NTSC-U func_L39_005E8900) +0x80, 1 of 1 places agree */
+#define RAC3_LADDR_48_0x002410F8u 0x00241278u
 /* the same instruction of the same code: func_L39_0053BA68 (NTSC-U func_L39_0053B2D0) +0x48, 34 of 34 places agree */
 #define RAC3_LADDR_48_0x00248FA0u 0x00249120u
-/* not paired (rac3_level_pairs.py) */
-#define RAC3_LADDR_48_0x002490C0u 0u
-/* not paired (rac3_level_pairs.py) */
-#define RAC3_LADDR_48_0x002493A0u 0u
-/* not paired (rac3_level_pairs.py) */
-#define RAC3_LADDR_48_0x00275D40u 0u
-/* not paired (rac3_level_pairs.py) */
-#define RAC3_LADDR_48_0x002A0D78u 0u
+/* the same instruction of the same code: func_L39_0066B7C8 (NTSC-U func_L39_00668EC0) +0x10, 6 of 6 places agree */
+#define RAC3_LADDR_48_0x002490C0u 0x00249240u
+/* between the same code's 0x00249370 and 0x002493C0, both moved by +0x180 (NTSC-U 0x002494F0, 0x00249540) */
+#define RAC3_LADDR_48_0x002493A0u 0x00249520u
+/* the same instruction of the same code: func_L39_005AAD08 (NTSC-U func_L39_005A8E28) +0x10, 1 of 1 places agree */
+#define RAC3_LADDR_48_0x00275D40u 0x00275EC0u
+/* the same instruction of the same code: func_L39_00537738 (NTSC-U func_L39_00536FB0) +0x8C, 4 of 4 places agree */
+#define RAC3_LADDR_48_0x002A0D78u 0x002A0EF8u
 /* not paired (rac3_level_pairs.py) */
 #define RAC3_LADDR_48_0x0031DC40u 0u
-/* the same instruction of the same code: func_L39_0055E2E0 (NTSC-U func_L39_0055D868) +0x138, 24 of 24 places agree */
+/* the same instruction of the same code: func_L39_0055E2E0 (NTSC-U func_L39_0055D868) +0x138, 25 of 25 places agree */
 #define RAC3_LADDR_48_0x0035FE60u 0x0035FFE0u
-/* not paired (rac3_level_pairs.py) */
-#define RAC3_LADDR_48_0x003B2AA0u 0u
-/* not paired (rac3_level_pairs.py) */
-#define RAC3_LADDR_49_0x002410F8u 0u
+/* the same instruction of the same code: func_L39_005BD300 (NTSC-U func_L39_005BB350) +0x8, 4 of 4 places agree */
+#define RAC3_LADDR_48_0x003B2AA0u 0x003B2BE0u
+/* the same instruction of the same code: func_L39_005EAE70 (NTSC-U func_L39_005E8900) +0x80, 1 of 1 places agree */
+#define RAC3_LADDR_49_0x002410F8u 0x00241278u
 /* the same instruction of the same code: func_L39_0053BA68 (NTSC-U func_L39_0053B2D0) +0x48, 34 of 34 places agree */
 #define RAC3_LADDR_49_0x00248FA0u 0x00249120u
-/* not paired (rac3_level_pairs.py) */
-#define RAC3_LADDR_49_0x002490C0u 0u
-/* not paired (rac3_level_pairs.py) */
-#define RAC3_LADDR_49_0x00249340u 0u
-/* not paired (rac3_level_pairs.py) */
-#define RAC3_LADDR_49_0x00275CC0u 0u
-/* not paired (rac3_level_pairs.py) */
-#define RAC3_LADDR_49_0x002A0CF8u 0u
+/* the same instruction of the same code: func_L39_0066B7C8 (NTSC-U func_L39_00668EC0) +0x10, 6 of 6 places agree */
+#define RAC3_LADDR_49_0x002490C0u 0x00249240u
+/* between the same code's 0x00249310 and 0x00249360, both moved by +0x180 (NTSC-U 0x00249490, 0x002494E0) */
+#define RAC3_LADDR_49_0x00249340u 0x002494C0u
+/* the same instruction of the same code: func_L39_005AAD08 (NTSC-U func_L39_005A8E28) +0x10, 1 of 1 places agree */
+#define RAC3_LADDR_49_0x00275CC0u 0x00275E40u
+/* the same instruction of the same code: func_L39_00537738 (NTSC-U func_L39_00536FB0) +0x8C, 4 of 4 places agree */
+#define RAC3_LADDR_49_0x002A0CF8u 0x002A0E78u
 /* not paired (rac3_level_pairs.py) */
 #define RAC3_LADDR_49_0x0031DBC0u 0u
-/* the same instruction of the same code: func_L39_0055E2E0 (NTSC-U func_L39_0055D868) +0x138, 24 of 24 places agree */
+/* the same instruction of the same code: func_L39_0055E2E0 (NTSC-U func_L39_0055D868) +0x138, 25 of 25 places agree */
 #define RAC3_LADDR_49_0x0035FDE0u 0x0035FF60u
-/* not paired (rac3_level_pairs.py) */
-#define RAC3_LADDR_49_0x003B2020u 0u
-/* not paired (rac3_level_pairs.py) */
-#define RAC3_LADDR_50_0x002410F8u 0u
+/* the same instruction of the same code: func_L39_005BD300 (NTSC-U func_L39_005BB350) +0x8, 4 of 4 places agree */
+#define RAC3_LADDR_49_0x003B2020u 0x003B2160u
+/* the same instruction of the same code: func_L39_005EAE70 (NTSC-U func_L39_005E8900) +0x80, 1 of 1 places agree */
+#define RAC3_LADDR_50_0x002410F8u 0x00241278u
 /* the same instruction of the same code: func_L39_0053BA68 (NTSC-U func_L39_0053B2D0) +0x48, 36 of 36 places agree */
 #define RAC3_LADDR_50_0x00249330u 0x002494B0u
-/* not paired (rac3_level_pairs.py) */
-#define RAC3_LADDR_50_0x00249450u 0u
-/* not paired (rac3_level_pairs.py) */
-#define RAC3_LADDR_50_0x00249790u 0u
-/* not paired (rac3_level_pairs.py) */
-#define RAC3_LADDR_50_0x00276140u 0u
-/* not paired (rac3_level_pairs.py) */
-#define RAC3_LADDR_50_0x002A1178u 0u
+/* the same instruction of the same code: func_L39_0066B7C8 (NTSC-U func_L39_00668EC0) +0x10, 6 of 6 places agree */
+#define RAC3_LADDR_50_0x00249450u 0x002495D0u
+/* between the same code's 0x00249784 and 0x002497B0, both moved by +0x180 (NTSC-U 0x00249904, 0x00249930) */
+#define RAC3_LADDR_50_0x00249790u 0x00249910u
+/* the same instruction of the same code: func_L39_005AAD08 (NTSC-U func_L39_005A8E28) +0x10, 1 of 1 places agree */
+#define RAC3_LADDR_50_0x00276140u 0x002762C0u
+/* the same instruction of the same code: func_L39_00537738 (NTSC-U func_L39_00536FB0) +0x8C, 4 of 4 places agree */
+#define RAC3_LADDR_50_0x002A1178u 0x002A12F8u
 /* not paired (rac3_level_pairs.py) */
 #define RAC3_LADDR_50_0x00326040u 0u
-/* the same instruction of the same code: func_L39_0055E2E0 (NTSC-U func_L39_0055D868) +0x138, 28 of 28 places agree */
+/* the same instruction of the same code: func_L39_0055E2E0 (NTSC-U func_L39_0055D868) +0x138, 31 of 31 places agree */
 #define RAC3_LADDR_50_0x00368260u 0x003683E0u
-/* not paired (rac3_level_pairs.py) */
-#define RAC3_LADDR_50_0x003BB6E0u 0u
-/* not paired (rac3_level_pairs.py) */
-#define RAC3_LADDR_51_0x002410F8u 0u
+/* the same instruction of the same code: func_L39_005BD300 (NTSC-U func_L39_005BB350) +0x8, 4 of 4 places agree */
+#define RAC3_LADDR_50_0x003BB6E0u 0x003BB820u
+/* the same instruction of the same code: func_L39_005EAE70 (NTSC-U func_L39_005E8900) +0x80, 1 of 1 places agree */
+#define RAC3_LADDR_51_0x002410F8u 0x00241278u
 /* the same instruction of the same code: func_L39_0053BA68 (NTSC-U func_L39_0053B2D0) +0x48, 36 of 36 places agree */
 #define RAC3_LADDR_51_0x00249530u 0x002496B0u
-/* not paired (rac3_level_pairs.py) */
-#define RAC3_LADDR_51_0x00249650u 0u
-/* not paired (rac3_level_pairs.py) */
-#define RAC3_LADDR_51_0x00249900u 0u
-/* not paired (rac3_level_pairs.py) */
-#define RAC3_LADDR_51_0x00276280u 0u
-/* not paired (rac3_level_pairs.py) */
-#define RAC3_LADDR_51_0x002A12B8u 0u
+/* the same instruction of the same code: func_L39_0066B7C8 (NTSC-U func_L39_00668EC0) +0x10, 6 of 6 places agree */
+#define RAC3_LADDR_51_0x00249650u 0x002497D0u
+/* between the same code's 0x002498D0 and 0x00249920, both moved by +0x180 (NTSC-U 0x00249A50, 0x00249AA0) */
+#define RAC3_LADDR_51_0x00249900u 0x00249A80u
+/* the same instruction of the same code: func_L39_005AAD08 (NTSC-U func_L39_005A8E28) +0x10, 1 of 1 places agree */
+#define RAC3_LADDR_51_0x00276280u 0x00276400u
+/* the same instruction of the same code: func_L39_00537738 (NTSC-U func_L39_00536FB0) +0x8C, 4 of 4 places agree */
+#define RAC3_LADDR_51_0x002A12B8u 0x002A1438u
 /* not paired (rac3_level_pairs.py) */
 #define RAC3_LADDR_51_0x00326180u 0u
-/* the same instruction of the same code: func_L39_0055E2E0 (NTSC-U func_L39_0055D868) +0x138, 28 of 28 places agree */
+/* the same instruction of the same code: func_L39_0055E2E0 (NTSC-U func_L39_0055D868) +0x138, 31 of 31 places agree */
 #define RAC3_LADDR_51_0x003683A0u 0x00368520u
-/* not paired (rac3_level_pairs.py) */
-#define RAC3_LADDR_51_0x003BAD20u 0u
-/* not paired (rac3_level_pairs.py) */
-#define RAC3_LADDR_52_0x002410F8u 0u
+/* the same instruction of the same code: func_L39_005BD300 (NTSC-U func_L39_005BB350) +0x8, 4 of 4 places agree */
+#define RAC3_LADDR_51_0x003BAD20u 0x003BAE60u
+/* the same instruction of the same code: func_L39_005EAE70 (NTSC-U func_L39_005E8900) +0x80, 1 of 1 places agree */
+#define RAC3_LADDR_52_0x002410F8u 0x00241278u
 /* the same instruction of the same code: func_L39_0053BA68 (NTSC-U func_L39_0053B2D0) +0x48, 36 of 36 places agree */
 #define RAC3_LADDR_52_0x00249420u 0x002495A0u
-/* not paired (rac3_level_pairs.py) */
-#define RAC3_LADDR_52_0x00249540u 0u
-/* not paired (rac3_level_pairs.py) */
-#define RAC3_LADDR_52_0x002497F0u 0u
-/* not paired (rac3_level_pairs.py) */
-#define RAC3_LADDR_52_0x00276180u 0u
-/* not paired (rac3_level_pairs.py) */
-#define RAC3_LADDR_52_0x002A11B8u 0u
+/* the same instruction of the same code: func_L39_0066B7C8 (NTSC-U func_L39_00668EC0) +0x10, 6 of 6 places agree */
+#define RAC3_LADDR_52_0x00249540u 0x002496C0u
+/* between the same code's 0x002497C0 and 0x00249810, both moved by +0x180 (NTSC-U 0x00249940, 0x00249990) */
+#define RAC3_LADDR_52_0x002497F0u 0x00249970u
+/* the same instruction of the same code: func_L39_005AAD08 (NTSC-U func_L39_005A8E28) +0x10, 1 of 1 places agree */
+#define RAC3_LADDR_52_0x00276180u 0x00276300u
+/* the same instruction of the same code: func_L39_00537738 (NTSC-U func_L39_00536FB0) +0x8C, 4 of 4 places agree */
+#define RAC3_LADDR_52_0x002A11B8u 0x002A1338u
 /* not paired (rac3_level_pairs.py) */
 #define RAC3_LADDR_52_0x0031E080u 0u
-/* the same instruction of the same code: func_L39_0055E2E0 (NTSC-U func_L39_0055D868) +0x138, 28 of 28 places agree */
+/* the same instruction of the same code: func_L39_0055E2E0 (NTSC-U func_L39_0055D868) +0x138, 31 of 31 places agree */
 #define RAC3_LADDR_52_0x003602A0u 0x00360420u
-/* not paired (rac3_level_pairs.py) */
-#define RAC3_LADDR_52_0x003B2C20u 0u
-/* not paired (rac3_level_pairs.py) */
-#define RAC3_LADDR_53_0x002410F8u 0u
+/* the same instruction of the same code: func_L39_005BD300 (NTSC-U func_L39_005BB350) +0x8, 4 of 4 places agree */
+#define RAC3_LADDR_52_0x003B2C20u 0x003B2D60u
+/* the same instruction of the same code: func_L39_005EAE70 (NTSC-U func_L39_005E8900) +0x80, 1 of 1 places agree */
+#define RAC3_LADDR_53_0x002410F8u 0x00241278u
 /* the same instruction of the same code: func_L39_0053BA68 (NTSC-U func_L39_0053B2D0) +0x48, 36 of 36 places agree */
 #define RAC3_LADDR_53_0x002492A0u 0x00249420u
-/* not paired (rac3_level_pairs.py) */
-#define RAC3_LADDR_53_0x002493C0u 0u
-/* not paired (rac3_level_pairs.py) */
-#define RAC3_LADDR_53_0x00249670u 0u
-/* not paired (rac3_level_pairs.py) */
-#define RAC3_LADDR_53_0x00276000u 0u
-/* not paired (rac3_level_pairs.py) */
-#define RAC3_LADDR_53_0x002A1038u 0u
+/* the same instruction of the same code: func_L39_0066B7C8 (NTSC-U func_L39_00668EC0) +0x10, 6 of 6 places agree */
+#define RAC3_LADDR_53_0x002493C0u 0x00249540u
+/* between the same code's 0x00249640 and 0x00249690, both moved by +0x180 (NTSC-U 0x002497C0, 0x00249810) */
+#define RAC3_LADDR_53_0x00249670u 0x002497F0u
+/* the same instruction of the same code: func_L39_005AAD08 (NTSC-U func_L39_005A8E28) +0x10, 1 of 1 places agree */
+#define RAC3_LADDR_53_0x00276000u 0x00276180u
+/* the same instruction of the same code: func_L39_00537738 (NTSC-U func_L39_00536FB0) +0x8C, 4 of 4 places agree */
+#define RAC3_LADDR_53_0x002A1038u 0x002A11B8u
 /* not paired (rac3_level_pairs.py) */
 #define RAC3_LADDR_53_0x0031DF00u 0u
-/* the same instruction of the same code: func_L39_0055E2E0 (NTSC-U func_L39_0055D868) +0x138, 28 of 28 places agree */
+/* the same instruction of the same code: func_L39_0055E2E0 (NTSC-U func_L39_0055D868) +0x138, 31 of 31 places agree */
 #define RAC3_LADDR_53_0x00360120u 0x003602A0u
-/* not paired (rac3_level_pairs.py) */
-#define RAC3_LADDR_53_0x003B29E0u 0u
+/* the same instruction of the same code: func_L39_005BD300 (NTSC-U func_L39_005BB350) +0x8, 4 of 4 places agree */
+#define RAC3_LADDR_53_0x003B29E0u 0x003B2B20u
 
 #endif /* OPENRAC_RAC3_ADDRESSES_H */

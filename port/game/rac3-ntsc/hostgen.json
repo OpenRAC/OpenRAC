@@ -106,6 +106,7 @@
     "func_003982E0",
     "func_00399708__frontbin",
     "func_0039CEA8__frontbin",
+    "func_0039EE68__frontbin",
     "func_003A04A0__frontbin",
     "func_003A0EB0__frontbin",
     "func_003A1438__frontbin",
@@ -116,6 +117,7 @@
     "func_003A2C18__frontbin",
     "func_003A3088",
     "func_003A30D8__frontbin",
+    "func_003A4548",
     "func_003A4A78__frontbin",
     "func_003A4E70__frontbin",
     "func_003A5B80",
@@ -264,6 +266,7 @@
   ],
   "call_copies": "tables/call_copies.tsv",
   "call_copies_same_shape": true,
+  "data_copies": "tables/level_values.tsv",
   "place_kinds_as_levels": [
     "frontbin"
   ],
