@@ -86,32 +86,40 @@ bool parse_floats(std::string_view text, float* out, int count) {
         const std::size_t comma = text.find(',');
         const std::string part(text.substr(0, comma));
         char* end = nullptr;
+
         out[i] = std::strtof(part.c_str(), &end);
+
         if (part.empty() || end != part.c_str() + part.size()) {
             return false;
         }
+
         if (i + 1 < count) {
             if (comma == std::string_view::npos) {
                 return false;
             }
+
             text.remove_prefix(comma + 1);
         } else if (comma != std::string_view::npos) {
             return false;
         }
     }
+
     return true;
 }
 
 bool parse(int argc, char** argv, Options& o) {
     for (int i = 1; i < argc; ++i) {
         const std::string_view arg = argv[i];
+
         auto next = [&]() -> std::string_view {
             return i + 1 < argc ? std::string_view(argv[++i]) : std::string_view();
         };
+
         if (arg == "--screenshot") {
             o.screenshot = std::string(next());
         } else if (arg == "--frames") {
             const std::string_view v = next();
+
             if (std::from_chars(v.data(), v.data() + v.size(), o.frames).ec != std::errc()
                 || o.frames < 1) {
                 return false;
@@ -119,6 +127,7 @@ bool parse(int argc, char** argv, Options& o) {
         } else if (arg == "--size") {
             const std::string_view v = next();
             const std::size_t x = v.find('x');
+
             if (x == std::string_view::npos
                 || std::from_chars(v.data(), v.data() + x, o.width).ec != std::errc()
                 || std::from_chars(v.data() + x + 1, v.data() + v.size(), o.height).ec
@@ -128,6 +137,7 @@ bool parse(int argc, char** argv, Options& o) {
             }
         } else if (arg == "--texture-filter") {
             const auto value = next();
+
             if (value == "normal") {
                 o.texture_filter = renderer::TextureFilter::Normal;
             } else if (value == "edge-aware") {
@@ -139,6 +149,7 @@ bool parse(int argc, char** argv, Options& o) {
             if (!parse_floats(next(), o.camera, 5)) {
                 return false;
             }
+
             o.camera_given = true;
         } else if (arg == "--fullscreen" || arg == "--borderless") {
             o.mode = platform::DisplayMode::Borderless;
@@ -158,22 +169,27 @@ bool parse(int argc, char** argv, Options& o) {
             return false;
         }
     }
+
     return !o.level.empty();
 }
 
 int run(const Options& options) {
     const bool headless = !options.screenshot.empty();
+
     if (headless && !platform::Platform::display_available()) {
         platform::Platform::use_offscreen_video();
     }
 
     scene::LevelData level;
     std::string error;
+
     if (!scene::load_level(options.level, level, error)) {
         log::error("{}", error);
         return 1;
     }
+
     std::size_t placed = 0;
+
     for (std::size_t layer = 0; layer < scene::kLayerCount; ++layer) {
         log::info(
             "{}: {} placed",
@@ -182,6 +198,7 @@ int run(const Options& options) {
         );
         placed += level.instances[layer].size();
     }
+
     log::info(
         "level {}: {} models, {} vertices, {} triangles, {} textures ({} missing), {} placed",
         level.level,
@@ -194,11 +211,14 @@ int run(const Options& options) {
     );
 
     platform::Platform sdl(platform::kVideo);
+
     if (!sdl.ok()) {
         log::error("{}", sdl.error());
         return 1;
     }
+
     platform::WindowConfig config;
+
     config.title = std::format("OpenRAC level viewer: level {}", level.level);
     config.width = options.width;
     config.height = options.height;
@@ -206,11 +226,14 @@ int run(const Options& options) {
     config.vsync = options.vsync && !headless;
     config.hidden = headless;
     auto window = platform::Window::open(config, error);
+
     if (!window) {
         log::error("{}", error);
         return 1;
     }
+
     std::string missing;
+
     if (!gl::load(platform::Window::gl_loader(), missing)) {
         log::error("OpenGL functions missing: {}", missing);
         return 1;
@@ -218,20 +241,25 @@ int run(const Options& options) {
 
     renderer::Renderer renderer;
     scene::LevelScene scene;
+
     lighting::use_scene_lighting(scene);
     scene.lighting = options.lighting;
     enhanced::install_texture_upscaler(renderer.textures());
+
     if (!scene.upload(level, renderer.textures(), error)) {
         log::error("{}", error);
         return 1;
     }
+
     scene.set_medial_axis_debug(options.medial_axis);
     scene.set_environment_probe_debug(options.reflection_probes);
+
     for (std::size_t layer = 0; layer < scene::kLayerCount; ++layer) {
         renderer.add(
             std::make_unique<scene::LayerRenderer>(scene, static_cast<scene::Layer>(layer)), error
         );
     }
+
     if (!renderer.init(error)) {
         log::error("{}", error);
         return 1;
@@ -239,26 +267,34 @@ int run(const Options& options) {
 
     // The running game's camera and mobys, from its memory.
     std::optional<host::GameState> game;
+
     if (!options.state.empty()) {
         std::vector<std::uint8_t> ram;
+
         if (!game::rac1::load_memory(options.state, ram, error)) {
             log::error("{}", error);
             return 1;
         }
+
         game = game::rac1::read_game_state(ram, game::rac1::rac1_pal_addresses(ram));
         std::vector<scene::Instance> live;
         int unknown = 0;
+
         for (const host::LiveMoby& m : game->mobys) {
             auto cls = level.moby_classes.find(m.class_id);
+
             if (cls == level.moby_classes.end()) {
                 ++unknown;
                 continue;
             }
+
             scene::Instance instance;
+
             instance.model = cls->second.first;
             instance.matrix = m.matrix;
             live.push_back(instance);
         }
+
         scene.set_instances(scene::Layer::Mobys, live);
         log::info(
             "game state: camera at {:.1f} {:.1f} {:.1f}, {} live mobys ({} of classes the level "
@@ -272,7 +308,9 @@ int run(const Options& options) {
     }
 
     viewer::FlyCamera camera;
+
     camera.frame(level.bounds_min, level.bounds_max);
+
     if (options.camera_given) {
         camera.position = {options.camera[0], options.camera[1], options.camera[2]};
         camera.yaw = options.camera[3] * 3.14159265f / 180.0f;
@@ -281,6 +319,7 @@ int run(const Options& options) {
 
     renderer::FrameBuffer frame;
     renderer::FrameInput input;
+
     input.texture_filter = gl::enhanced_rendering_available() ? options.texture_filter
                                                               : renderer::TextureFilter::Normal;
     input.clear_colour = {level.background[0], level.background[1], level.background[2], 1.0f};
@@ -295,6 +334,7 @@ int run(const Options& options) {
         controls.look_x = 0.0f;
         controls.look_y = 0.0f;
         SDL_Event event;
+
         while (SDL_PollEvent(&event)) {
             switch (event.type) {
                 case SDL_EVENT_QUIT:
@@ -306,22 +346,26 @@ int run(const Options& options) {
                         looking = event.type == SDL_EVENT_MOUSE_BUTTON_DOWN;
                         SDL_SetWindowRelativeMouseMode(window->sdl(), looking);
                     }
+
                     break;
                 case SDL_EVENT_MOUSE_MOTION:
                     if (looking) {
                         controls.look_x += event.motion.xrel;
                         controls.look_y += event.motion.yrel;
                     }
+
                     break;
                 case SDL_EVENT_MOUSE_WHEEL:
                     camera.speed = std::max(1.0f, camera.speed * std::pow(1.25f, event.wheel.y));
                     break;
                 case SDL_EVENT_KEY_DOWN: {
                     const SDL_Keycode key = event.key.key;
+
                     if (key == SDLK_ESCAPE) {
                         running = false;
                     } else if (key >= SDLK_1 && key <= SDLK_5) {
                         auto& r = renderer.renderers()[static_cast<std::size_t>(key - SDLK_1)];
+
                         r->enabled = !r->enabled;
                         log::info("{}: {}", r->name(), r->enabled ? "shown" : "hidden");
                     } else if (key == SDLK_L) {
@@ -334,14 +378,17 @@ int run(const Options& options) {
                                      : platform::DisplayMode::Windowed
                         );
                     }
+
                     break;
                 }
                 default:
                     break;
             }
         }
+
         if (!headless) {
             const bool* keys = SDL_GetKeyboardState(nullptr);
+
             controls.forward = keys[SDL_SCANCODE_W];
             controls.back = keys[SDL_SCANCODE_S];
             controls.left = keys[SDL_SCANCODE_A];
@@ -350,18 +397,23 @@ int run(const Options& options) {
             controls.up = keys[SDL_SCANCODE_E];
             controls.fast = keys[SDL_SCANCODE_LSHIFT] || keys[SDL_SCANCODE_RSHIFT];
         }
+
         const platform::Nanoseconds now = platform::now_ns();
         const float seconds = static_cast<float>(now - last) / 1e9f;
+
         last = now;
         camera.update(controls, std::min(seconds, 0.1f));
 
         int width = 0;
         int height = 0;
+
         window->drawable_size(width, height);
+
         if (width <= 0 || height <= 0) {
             width = options.width;
             height = options.height;
         }
+
         if (frame.width() != width || frame.height() != height) {
             if (!frame.create(width, height, error)) {
                 log::error("{}", error);
@@ -369,10 +421,12 @@ int run(const Options& options) {
                 break;
             }
         }
+
         input.camera.view = camera.view();
         input.camera.projection =
             camera.projection(static_cast<float>(width) / static_cast<float>(height));
         input.camera.position = camera.position;
+
         if (game) {
             input.camera.view = game->view();
             input.camera.projection = game->projection(
@@ -380,6 +434,7 @@ int run(const Options& options) {
             );
             input.camera.position = game->camera_position;
         }
+
         input.frame = index;
         scene.update_probe_regions(input.camera, seconds);
         // This hook only prepares declared probe/light selection kernels and stable uploads.
@@ -397,6 +452,7 @@ int run(const Options& options) {
 
         if (headless && index + 1 >= static_cast<std::uint64_t>(options.frames)) {
             const auto& stats = renderer.last_stats();
+
             if (!scene::write_png(options.screenshot, width, height, frame.read_rgba())) {
                 log::error("could not write {}", options.screenshot);
                 status = 1;
@@ -408,12 +464,15 @@ int run(const Options& options) {
                     stats.triangles
                 );
             }
+
             running = false;
         }
     }
+
     frame.release();
     scene.release();
     renderer.release();
+
     return status;
 }
 
@@ -421,9 +480,11 @@ int run(const Options& options) {
 
 int main(int argc, char** argv) {
     Options options;
+
     if (!parse(argc, argv, options)) {
         std::fputs(kUsage, stderr);
         return 2;
     }
+
     return run(options);
 }
