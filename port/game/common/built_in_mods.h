@@ -12,6 +12,7 @@
 
 namespace openrac::mods {
 
+// Returns the mods built into this game's program, each with its manifest; empty for none.
 std::vector<BuiltIn> built_in_mods();
 
 }  // namespace openrac::mods

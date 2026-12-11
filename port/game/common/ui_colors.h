@@ -17,6 +17,7 @@ namespace openrac::ui_colors {
 // A colour as Dear ImGui's IM_COL32 packs it: red in the low byte, alpha in the high one.
 using Color = std::uint32_t;
 
+// Packs the four channels the way IM_COL32 does; alpha defaults to opaque.
 constexpr Color rgba(std::uint8_t r, std::uint8_t g, std::uint8_t b, std::uint8_t a = 255) {
     return static_cast<Color>(r) | static_cast<Color>(g) << 8 | static_cast<Color>(b) << 16
            | static_cast<Color>(a) << 24;

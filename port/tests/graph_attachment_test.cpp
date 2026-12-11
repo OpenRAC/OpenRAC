@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Checks attachment contracts before native draws, rendering load operations and clears.
+// The expected colours are the ones the fixture's clear, the shader and the red clear write.
 #include <algorithm>
 #include <array>
 #include <cstdint>
@@ -26,12 +27,17 @@ namespace graph = renderer::graph;
 
 // Blue contents make rejected writes visible; valid draws and clears produce green and red.
 struct Fixture {
+    // The 4 by 4 target every test writes into.
     renderer::FrameBuffer target;
+    // The shader that draws a full-target green triangle.
     renderer::Shader shader;
+    // The empty vertex array the draw needs; the shader makes its own vertices.
     unsigned array = 0;
 
+    // Builds the target, the shader and the vertex array, binds them and clears the target to blue.
     Fixture() {
         std::string error;
+
         CHECK(target.create(4, 4, error));
         CHECK(shader.build(
             "attachment contract",
@@ -61,15 +67,19 @@ void main(){result=vec4(0,1,0,1);}
     Fixture(const Fixture&) = delete;
     Fixture& operator=(const Fixture&) = delete;
 
+    // Deletes the vertex array; the target and the shader free themselves.
     ~Fixture() { glDeleteVertexArrays(1, &array); }
 
     // Rejected recording must preserve every destination pixel.
     void check_pixels(std::array<std::uint8_t, 4> colour) const {
         const auto pixels = target.read_rgba();
+
         CHECK(
             pixels.size()
             == static_cast<std::size_t>(target.width() * target.height()) * colour.size()
         );
+
+        // Every pixel of the target must be `colour`.
         for (std::size_t offset = 0; offset + colour.size() <= pixels.size();
              offset += colour.size()) {
             CHECK(std::equal(colour.begin(), colour.end(), pixels.begin() + offset));
@@ -85,27 +95,33 @@ enum class Operation {
 
 // Executes one known full-target writer.
 void record(Operation operation) {
+    // A draw writes green through the shader; anything else is a red clear.
     if (operation == Operation::Draw) {
         glDrawArrays(GL_TRIANGLES, 0, 3);
         return;
     }
+
     glClearColor(1, 0, 0, 1);
     glClear(GL_COLOR_BUFFER_BIT);
 }
 
 // Both directions of the contract require an actual writable attachment, not just a work scope.
 void test_undeclared_and_readonly(Fixture& fixture) {
+    // Both writers are refused, with no attachment and with a read-only one.
     for (const auto operation : {Operation::Draw, Operation::Clear}) {
         vkgl::GraphExecution missing;
         graph::Pass pass{"missing attachment"};
+
         pass.execution = operation == Operation::Clear ? graph::Stage::ComputeShader
                                                        : graph::Stage::FragmentShader;
         missing.add_pass(std::move(pass));
         const auto result = missing.run([operation](unsigned) { record(operation); });
+
         CHECK(!result && result.error().message.find("attachment access") != std::string::npos);
         fixture.check_pixels({0, 0, 255, 255});
 
         vkgl::GraphExecution read_only;
+
         const auto image = read_only.import_attachment(
             "read-only target", fixture.target.id(), graph::Aspect::Colour
         );
@@ -124,8 +140,10 @@ void test_undeclared_and_readonly(Fixture& fixture) {
 
 // A valid declaration still permits the same GL draw and clear, with their expected output.
 void test_declared_writes(Fixture& fixture) {
+    // Both writers run when the target is declared writable.
     for (const auto operation : {Operation::Draw, Operation::Clear}) {
         vkgl::GraphExecution execution;
+
         const auto image = execution.import_attachment(
             "declared target", fixture.target.id(), graph::Aspect::Colour
         );
@@ -151,6 +169,7 @@ void test_declared_writes(Fixture& fixture) {
 void test_masked_clear(Fixture& fixture) {
     glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
     vkgl::GraphExecution execution;
+
     execution.add_pass({"masked clear"});
     CHECK(execution.run([](unsigned) { record(Operation::Clear); }));
     fixture.check_pixels({255, 0, 0, 255});
@@ -164,9 +183,12 @@ void test_readonly_depth(Fixture& fixture) {
     glClear(GL_DEPTH_BUFFER_BIT);
     glEnable(GL_DEPTH_TEST);
     glDepthFunc(GL_LESS);
+
+    // Depth writes off pass with read-only depth; depth writes on are refused.
     for (const bool write : {false, true}) {
         glDepthMask(write ? GL_TRUE : GL_FALSE);
         vkgl::GraphExecution execution;
+
         const auto colour =
             execution.import_attachment("colour", fixture.target.id(), graph::Aspect::Colour);
         const auto depth =
@@ -186,9 +208,11 @@ void test_readonly_depth(Fixture& fixture) {
                graph::Load::Preserve}}}
         );
         const auto result = execution.run([](unsigned) { record(Operation::Draw); });
+
         CHECK(static_cast<bool>(result) == !write);
         fixture.check_pixels({0, 255, 0, 255});
     }
+
     glDisable(GL_DEPTH_TEST);
     glDepthMask(GL_TRUE);
 }
@@ -197,6 +221,7 @@ void test_readonly_depth(Fixture& fixture) {
 void test_clear_aspect_declarations() {
     renderer::FrameBuffer target;
     std::string error;
+
     CHECK(target.create(4, 4, error));
     glBindFramebuffer(GL_FRAMEBUFFER, target.id());
     glDepthMask(GL_TRUE);
@@ -204,6 +229,7 @@ void test_clear_aspect_declarations() {
     glClear(GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
     vkgl::GraphExecution execution;
     const auto image = execution.import_attachment("depth only", target.id(), graph::Aspect::Depth);
+
     CHECK(image);
     execution.add_pass(
         {"depth-only clear",
@@ -213,10 +239,15 @@ void test_clear_aspect_declarations() {
            graph::Load::Discard}}}
     );
     const auto result = execution.run([](unsigned) { glClear(GL_STENCIL_BUFFER_BIT); });
+
     CHECK(!result);
+
+    // The refusal names the attachment access, as for colour.
     if (!result) {
         CHECK(result.error().message.find("attachment access") != std::string::npos);
-    }  // The legacy shadow volume pass explicitly owns stencil as well as depth and colour.
+    }
+
+    // The legacy shadow volume pass explicitly owns stencil as well as depth and colour.
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
     CHECK(
         renderer::colour_pass(
@@ -230,13 +261,18 @@ void test_clear_aspect_declarations() {
 }  // namespace
 
 int main() {
+    // A GL or graph failure throws; it ends the test as a failure with its message.
     try {
         test::GlContext context;
         std::string error;
+
+        // The test needs a GL context with the Vulkan layer; without one it is skipped.
         if (!context.open(error) || !vkgl::active()) {
             return test::kSkip;
         }
+
         Fixture fixture;
+
         test_undeclared_and_readonly(fixture);
         test_declared_writes(fixture);
         test_masked_clear(fixture);

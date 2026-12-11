@@ -438,6 +438,9 @@ openrac_add_test(mod_visuals LIBS openrac_mods)
 openrac_add_test(mod_material LIBS openrac_mods)
 # The mods' interface functions the conventions pass splits (mod_api/internal.h), pinned before it.
 openrac_add_test(mod_api INCLUDES game/common LIBS openrac_mods)
+# The mods' play state (mod_play.h): figures, reset_play, drop_figures and play_update, pinned
+# before the conventions pass splits them.
+openrac_add_test(mod_play INCLUDES game/common LIBS openrac_mods)
 # The 2D layer's sharper cells of several owners (renderer/textures/sharp_cells.h): the built-ins'
 # and each mod's pages kept apart and drawn together.
 openrac_add_test(sharp_cells LIBS openrac_sharp_cells)
@@ -459,6 +462,12 @@ openrac_add_c_test(rac4_io
   SOURCES tests/rac4_io_test.c game/rac4-ntsc/host/pad.c game/rac4-ntsc/host/sound.c
           game/common/lib/pad.c
   INCLUDES runtime/include game/common/include)
+# Deadlocked's DMA sends, program break, startup and VU0 sine, pinned before their refactor.
+openrac_add_c_test(rac4_host NO_FP_CONTRACT MATH
+  SOURCES tests/rac4_host_test.c game/rac4-ntsc/host/dma.c game/rac4-ntsc/host/entry.c
+          game/rac4-ntsc/host/heap.c game/rac4-ntsc/host/trig.c game/common/lib/vu0_sine.c
+  INCLUDES . runtime/include game/common/include
+  LIBS openrac_ps2float)
 openrac_add_c_test(graph_dma INCLUDES runtime/include game/common/include)
 # Program-table selection at the real rac3 loader boundary, using synthetic records.
 openrac_add_test(rac3_program

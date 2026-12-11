@@ -31,6 +31,7 @@ graph::ImageHandle image(graph::Graph& builder, std::uint64_t key = 1, bool defi
         {{key, 0}, 3, 2, graph::Aspect::Colour, defined ? kSample : graph::State{}, defined}
     );
     CHECK(imported.has_value());
+
     return imported.value();
 }
 
@@ -50,12 +51,15 @@ bool edge(const graph::Plan& plan, unsigned from, unsigned to, unsigned resource
 void test_unwritten_reads() {
     graph::Graph builder;
     const auto texture = image(builder);
+
     builder.add_pass({"unwritten", {{texture, {}, kRead}}});
     const auto failed = builder.compile();
+
     CHECK(!failed);
     CHECK(failed.error().message.find("unwritten: read of unwritten") != std::string::npos);
     graph::Graph buffers;
     const auto buffer = buffers.import_buffer("buffer", {{2, 0}, 32});
+
     CHECK(buffer.has_value());
     buffers.add_pass({"buffer read", {}, {{*buffer, {0, 16}, kBufferRead}}});
     CHECK(!buffers.compile());
@@ -64,10 +68,12 @@ void test_unwritten_reads() {
 // Default-constructed handles must never alias the first valid allocation of either resource type.
 void test_unbound_handles() {
     graph::Graph images;
+
     (void)image(images);
     images.add_pass({"unbound image", {{graph::ImageHandle{}, {}, kWrite}}});
     CHECK(!images.compile());
     graph::Graph buffers;
+
     CHECK(buffers.import_buffer("valid", {{2, 0}, 16}));
     buffers.add_pass({"unbound buffer", {}, {{graph::BufferHandle{}, {0, 16}, kBufferWrite}}});
     CHECK(!buffers.compile());
@@ -78,9 +84,11 @@ void test_shader_read_export() {
     graph::Graph builder;
     const auto texture = image(builder);
     const auto buffer = builder.import_buffer("partial output", {{2, 0}, 32});
+
     CHECK(buffer);
     const graph::ImageRange whole{graph::Aspect::Colour, 0, 3, 0, 2};
     const graph::State attachment{Stage::ColourOutput, Access::Write, Layout::ColourAttachment};
+
     const graph::Pass producer{
         "produce",
         {{texture, whole, attachment, graph::Load::Clear}},
@@ -88,6 +96,7 @@ void test_shader_read_export() {
     };
     const auto stages = Stage::FragmentShader | Stage::ComputeShader;
     const auto exported = graph::shader_read_export("shader consumers", producer, stages);
+
     CHECK(exported.name == "shader consumers" && exported.kind == graph::PassKind::Export);
     CHECK(exported.images[0].range == whole);
     CHECK(exported.images[0].state == (graph::State{stages, Access::Read, Layout::Sampled}));
@@ -100,6 +109,7 @@ void test_shader_read_export() {
     builder.add_pass(producer);
     builder.add_pass(exported);
     const auto plan = builder.compile();
+
     CHECK(plan);
     CHECK(plan->dependencies.size() == 2);
 }
@@ -108,9 +118,11 @@ void test_shader_read_export() {
 void test_partial_image_contents() {
     graph::Graph builder;
     const auto texture = image(builder);
+
     builder.add_pass({"write mip", {{texture, {}, kWrite}}});
     builder.add_pass({"read mip", {{texture, {}, kRead}}});
     auto plan = builder.compile();
+
     CHECK(plan.has_value());
     CHECK(edge(*plan, 0, 1, texture.index));
     CHECK(std::get<graph::ImageRange>(plan->passes[1].barriers[0].range) == graph::ImageRange{});
@@ -118,15 +130,19 @@ void test_partial_image_contents() {
     CHECK(!builder.compile());
     graph::Graph layers;
     const auto array = image(layers);
+
     layers.add_pass({"first layer", {{array, {}, kWrite}}});
     layers.add_pass({"second layer", {{array, {graph::Aspect::Colour, 0, 1, 1, 1}, kRead}}});
     CHECK(!layers.compile());
 }
 
+// Checks that each imported mip range keeps its own state, and that an undefined or overlapping
+// range is refused.
 void test_imported_subresource_states() {
-    constexpr graph::ImageRange base{graph::Aspect::Colour, 0, 1};
-    constexpr graph::ImageRange written{graph::Aspect::Colour, 1, 1, 1};
-    constexpr graph::ImageRange undefined{graph::Aspect::Colour, 2, 1, 1};
+    constexpr graph::ImageRange kBase{graph::Aspect::Colour, 0, 1};
+    constexpr graph::ImageRange kWritten{graph::Aspect::Colour, 1, 1, 1};
+    constexpr graph::ImageRange kUndefined{graph::Aspect::Colour, 2, 1, 1};
+
     graph::ImageDesc desc{
         {1, 0},
         3,
@@ -134,44 +150,50 @@ void test_imported_subresource_states() {
         graph::Aspect::Colour,
         {},
         false,
-        {{base, {kSample, true}}, {written, {kWrite, true}}}
+        {{kBase, {kSample, true}}, {kWritten, {kWrite, true}}}
     };
     graph::PlanCache cache;
+
     const auto compile = [&](const graph::ImageDesc& entry, graph::ImageRange read) {
         graph::Graph builder;
         const auto handle = builder.import_image("mip array", entry).value();
         builder.add_pass({"sample", {{handle, read, kSample}}});
         return cache.compile(builder);
     };
-    CHECK(compile(desc, base).value()->passes.front().barriers.empty());
-    const auto plan = compile(desc, written).value();
+    CHECK(compile(desc, kBase).value()->passes.front().barriers.empty());
+    const auto plan = compile(desc, kWritten).value();
     const auto& barrier = plan->passes.front().barriers.at(0);
-    CHECK(std::get<graph::ImageRange>(barrier.range) == written && barrier.before == kWrite);
-    CHECK(!compile(desc, undefined));
+
+    CHECK(std::get<graph::ImageRange>(barrier.range) == kWritten && barrier.before == kWrite);
+    CHECK(!compile(desc, kUndefined));
     auto discarded = desc;
+
     discarded.initial_ranges.back().contents.defined = false;
-    CHECK(!compile(discarded, written));
+    CHECK(!compile(discarded, kWritten));
 
     graph::Graph builder;
     const auto handle = builder.import_image("partial mip", desc).value();
+
     builder.add_pass(
-        {"patch", {{handle, undefined, kWrite, graph::Load::None, graph::Store::Preserve, true}}}
+        {"patch", {{handle, kUndefined, kWrite, graph::Load::None, graph::Store::Preserve, true}}}
     );
-    builder.add_pass({"sample incomplete mip", {{handle, undefined, kSample}}});
+    builder.add_pass({"sample incomplete mip", {{handle, kUndefined, kSample}}});
     CHECK(!builder.compile());
-    desc.initial_ranges.push_back({written, {kSample, true}});
-    CHECK(!builder.import_image("overlapping ranges", std::move(desc)));
+    desc.initial_ranges.push_back({kWritten, {kSample, true}});
+    CHECK(!builder.import_image("overlapping ranges", desc));
 }
 
 // Partial buffer writes define no bytes outside their union, and overlap barriers retain exact bounds.
 void test_buffer_intervals() {
     graph::Graph builder;
     const auto buffer = builder.import_buffer("buffer", {{3, 0}, 64});
+
     CHECK(buffer.has_value());
     builder.add_pass({"first", {}, {{*buffer, {0, 16}, kBufferWrite}}});
     builder.add_pass({"second", {}, {{*buffer, {16, 16}, kBufferWrite}}});
     builder.add_pass({"joined read", {}, {{*buffer, {8, 16}, kBufferRead}}});
     const auto plan = builder.compile();
+
     CHECK(plan.has_value());
     CHECK(plan->passes[2].barriers.size() == 2);
     CHECK((
@@ -190,17 +212,22 @@ void test_buffer_intervals() {
 void test_read_write_hazards() {
     graph::Graph builder;
     const auto texture = image(builder);
+
     builder.add_pass({"write", {{texture, {}, kWrite}}});
     builder.add_pass({"read", {{texture, {}, kRead}}});
     builder.add_pass({"overwrite", {{texture, {}, kWrite}}});
     builder.add_pass({"overwrite again", {{texture, {}, kWrite}}});
     const auto plan = builder.compile();
+
     CHECK(plan.has_value());
+
+    // Every pass after the first waits on the one before, in the general layout.
     for (unsigned pass = 1; pass < 4; ++pass) {
         CHECK(plan->passes[pass].barriers.size() == 1);
         CHECK(plan->passes[pass].barriers[0].before.layout == Layout::General);
         CHECK(plan->passes[pass].barriers[0].after.layout == Layout::General);
     }
+
     CHECK(edge(*plan, 0, 1, texture.index));
     CHECK(edge(*plan, 1, 2, texture.index));
     CHECK(edge(*plan, 2, 3, texture.index));
@@ -210,6 +237,7 @@ void test_read_write_hazards() {
 void test_all_readers_before_writer() {
     graph::Graph builder;
     const auto texture = image(builder, 1, true);
+
     builder.add_pass(
         {"compute", {{texture, {}, {Stage::ComputeShader, Access::Read, Layout::General}}}}
     );
@@ -218,6 +246,7 @@ void test_all_readers_before_writer() {
     );
     builder.add_pass({"writer", {{texture, {}, kWrite}}});
     const auto plan = builder.compile();
+
     CHECK(plan.has_value());
     CHECK(plan->passes[1].barriers.empty());
     CHECK(
@@ -231,6 +260,7 @@ void test_all_readers_before_writer() {
 void test_all_readers_after_writer() {
     graph::Graph builder;
     const auto buffer = builder.import_buffer("shared AO", {{1, 0}, 64});
+
     CHECK(buffer.has_value());
     builder.add_pass({"horizons", {}, {{*buffer, {0, 64}, kBufferWrite}}});
     builder.add_pass({"compute reader", {}, {{*buffer, {0, 64}, kBufferRead}}});
@@ -240,6 +270,7 @@ void test_all_readers_after_writer() {
          {{*buffer, {0, 64}, {Stage::FragmentShader, Access::Read, Layout::Buffer}}}}
     );
     const auto plan = builder.compile();
+
     CHECK(plan.has_value());
     CHECK(plan->passes[1].barriers[0].before == kBufferWrite);
     CHECK(
@@ -249,16 +280,20 @@ void test_all_readers_after_writer() {
     CHECK(edge(*plan, 0, 2, buffer->index));
 }
 
+// Checks that a barrier before a write waits only for readers of the bytes it overwrites.
 void test_writer_scope_excludes_disjoint_reader() {
     graph::Graph builder;
     const auto buffer = builder.import_buffer("buffer", {{1, 0}, 32});
+
     CHECK(buffer);
     const graph::State fragment{Stage::FragmentShader, Access::Read, Layout::Buffer};
+
     builder.add_pass({"initialise", {}, {{*buffer, {0, 32}, kBufferWrite}}});
     builder.add_pass({"read prefix", {}, {{*buffer, {0, 16}, kBufferRead}}});
     builder.add_pass({"overwrite prefix", {}, {{*buffer, {0, 16}, kBufferWrite}}});
     builder.add_pass({"read suffix", {}, {{*buffer, {16, 16}, fragment}}});
     const auto plan = builder.compile();
+
     CHECK(plan);
     CHECK(
         plan->passes[1].barriers[0].after.stages == (Stage::ComputeShader | Stage::FragmentShader)
@@ -273,12 +308,16 @@ void test_alias_identity() {
     const graph::ImageDesc desc{{7, 1}, 1, 1, graph::Aspect::Colour, kSample, true};
     const auto a = builder.import_image("first view", desc);
     const auto b = builder.import_image("second view", desc);
+
     CHECK(a->index == b->index);
     auto next = desc;
+
     next.key.generation++;
     const auto c = builder.import_image("new allocation", next);
+
     CHECK(c->index != a->index);
     auto bad = desc;
+
     bad.mips = 2;
     CHECK(!builder.import_image("inconsistent view", bad));
     builder.add_pass({"conflict", {{*a, {}, kWrite}, {*b, {}, kRead}}});
@@ -289,6 +328,7 @@ void test_alias_identity() {
 void test_pass_feedback() {
     graph::Graph builder;
     const auto texture = image(builder, 1, true);
+
     builder.add_pass({"two reads", {{texture, {}, kRead}, {texture, {}, kRead}}});
     CHECK(builder.compile().has_value());
     builder.add_pass(
@@ -303,6 +343,7 @@ void test_pass_feedback() {
 void test_nested_range_conflict() {
     graph::Graph builder;
     const auto buffer = builder.import_buffer("buffer", {{1, 0}, 64});
+
     CHECK(buffer);
     builder.add_pass(
         {"nested read and conflicting write",
@@ -312,6 +353,7 @@ void test_nested_range_conflict() {
           {*buffer, {0, 64}, kBufferRead}}}
     );
     const auto plan = builder.compile();
+
     CHECK(!plan);
     CHECK(plan.error().message.find("overlapping writes") != std::string::npos);
 }
@@ -320,6 +362,7 @@ void test_nested_range_conflict() {
 void test_invalid_ranges() {
     graph::Graph builder;
     const auto texture = image(builder);
+
     builder.add_pass(
         {"overflow mip",
          {{texture,
@@ -329,6 +372,7 @@ void test_invalid_ranges() {
     CHECK(!builder.compile());
     graph::Graph buffers;
     const auto buffer = buffers.import_buffer("buffer", {{2, 0}, 64});
+
     buffers.add_pass(
         {"overflow bytes",
          {},
@@ -337,6 +381,7 @@ void test_invalid_ranges() {
     CHECK(!buffers.compile());
     graph::Graph typed;
     const auto wrong = typed.import_buffer("not an image", {{3, 0}, 64});
+
     typed.add_pass({"wrong handle", {{{wrong->index, wrong->owner}, {}, kWrite}}});
     CHECK(!typed.compile());
     CHECK(!typed.import_image("empty", {{4, 0}, 0}));
@@ -347,6 +392,7 @@ void test_attachment_contents() {
     graph::Graph builder;
     const auto texture = image(builder);
     const graph::State blend{Stage::ColourOutput, Access::ReadWrite, Layout::ColourAttachment};
+
     builder.add_pass({"clear", {{texture, {}, blend, graph::Load::Clear}}});
     builder.add_pass({"load", {{texture, {}, blend, graph::Load::Preserve}}});
     CHECK(builder.compile().has_value());
@@ -357,6 +403,7 @@ void test_attachment_contents() {
     CHECK(!builder.compile());
     graph::Graph fresh;
     const auto uninitialised = image(fresh);
+
     fresh.add_pass({"invalid load", {{uninitialised, {}, blend, graph::Load::Preserve}}});
     CHECK(!fresh.compile());
 }
@@ -364,6 +411,7 @@ void test_attachment_contents() {
 // Depth writes never initialise stencil, even when both aspects share an allocation.
 void test_depth_stencil_aspects() {
     graph::Graph builder;
+
     const auto texture = builder.import_image(
         "depth stencil", {{1, 0}, 1, 1, graph::Aspect::Depth | graph::Aspect::Stencil}
     );
@@ -388,12 +436,14 @@ void test_depth_stencil_aspects() {
 void test_incompatible_access() {
     graph::Graph sampled;
     const auto texture = image(sampled, 1, true);
+
     sampled.add_pass(
         {"sampled write", {{texture, {}, {Stage::ComputeShader, Access::Write, Layout::Sampled}}}}
     );
     CHECK(!sampled.compile());
     graph::Graph stages;
     const auto storage = image(stages);
+
     stages.add_pass(
         {"transfer as compute",
          {{storage, {}, {Stage::ComputeShader, Access::Write, Layout::TransferDestination}}}}
@@ -401,6 +451,7 @@ void test_incompatible_access() {
     CHECK(!stages.compile());
     graph::Graph aspects;
     const auto colour = image(aspects);
+
     aspects.add_pass(
         {"colour as depth",
          {{colour,
@@ -411,6 +462,7 @@ void test_incompatible_access() {
     CHECK(!aspects.compile());
     graph::Graph buffers;
     const auto buffer = buffers.import_buffer("buffer", {{5, 0}, 16});
+
     buffers.add_pass(
         {"attachment buffer",
          {},
@@ -423,9 +475,11 @@ void test_incompatible_access() {
 void test_read_layout_change() {
     graph::Graph builder;
     const auto texture = image(builder, 1, true);
+
     builder.add_pass({"sampled", {{texture, {}, kSample}}});
     builder.add_pass({"general read", {{texture, {}, kRead}}});
     const auto plan = builder.compile();
+
     CHECK(plan.has_value());
     CHECK(edge(*plan, 0, 1, texture.index));
     CHECK(plan->passes[1].barriers[0].before.layout == Layout::Sampled);
@@ -436,6 +490,7 @@ void test_read_layout_change() {
 void test_invalid_imports() {
     graph::Graph builder;
     graph::ImageDesc description{{1, 0}};
+
     description.initial = {Stage::DepthTests, Access::Write, Layout::DepthAttachment};
     CHECK(!builder.import_image("colour in depth layout", description));
     description.initial = {Stage::ComputeShader, Access::Write, Layout::Sampled};
@@ -448,6 +503,7 @@ void test_invalid_imports() {
     CHECK(!builder.import_buffer("image layout on buffer", {{2, 0}, 16, kSample, true}));
 
     graph::ImageDesc depth{{3, 0}, 1, 1, graph::Aspect::Depth};
+
     depth.initial = {Stage::ColourOutput, Access::Read, Layout::DepthAttachment};
     CHECK(!builder.import_image("depth read without depth tests", depth));
     depth.initial = {Stage::All, Access::Read, Layout::Present};
@@ -461,6 +517,7 @@ void test_unused_and_owned_plan() {
     graph::Graph builder;
     const auto unused = image(builder);
     auto plan = builder.compile();
+
     CHECK(plan.has_value());
     CHECK(!plan->resources[unused.index].first && !plan->resources[unused.index].last);
     builder = graph::Graph{};
@@ -472,9 +529,11 @@ void test_unused_and_owned_plan() {
 void test_export_and_dump() {
     graph::Graph builder;
     const auto texture = image(builder);
+
     builder.add_pass({"combine", {{texture, {}, kWrite}}});
     builder.add_pass({"lighting", {{texture, {}, kSample}}, {}, graph::PassKind::Export});
     const auto plan = builder.compile();
+
     CHECK(plan.has_value());
     CHECK(plan->resources[texture.index].first == 0);
     CHECK(plan->resources[texture.index].last == 1);
@@ -482,6 +541,7 @@ void test_export_and_dump() {
     CHECK(plan->passes[1].barriers[0].before == kWrite);
     CHECK(plan->passes[1].barriers[0].after == kSample);
     const auto text = plan->describe();
+
     CHECK(text == builder.compile()->describe());
     CHECK(text.find("pass 0 work combine") != std::string::npos);
     CHECK(text.find("dependency 0 -> 1 via image") != std::string::npos);
@@ -492,10 +552,13 @@ void test_export_and_dump() {
 // Independent work retains insertion order and creates no false resource dependencies.
 void test_fixed_order() {
     graph::Graph builder;
-    const auto a = image(builder, 1), b = image(builder, 2);
+    const auto a = image(builder, 1);
+    const auto b = image(builder, 2);
+
     builder.add_pass({"first", {{a, {}, kWrite}}});
     builder.add_pass({"second", {{b, {}, kWrite}}});
     const auto plan = builder.compile();
+
     CHECK(plan.has_value());
     CHECK(plan->passes[0].name == "first" && plan->passes[1].name == "second");
     CHECK(plan->dependencies.empty());
@@ -506,52 +569,66 @@ void test_separate_pass() {
     graph::Graph builder;
     const auto target = image(builder);
     graph::Pass second{"second", {{target, {}, kWrite}}};
+
     second.separate = true;
     builder.add_pass({"first", {{target, {}, kWrite}}});
     builder.add_pass(std::move(second));
     const auto plan = builder.compile();
+
     CHECK(plan.has_value());
     CHECK(!plan->passes[0].separate && plan->passes[1].separate);
 
     graph::PlanCache cache(1);
+
     CHECK(cache.compile(builder).value()->passes[1].separate);
     builder.clear();
     const auto reused = image(builder);
+
     builder.add_pass({"first", {{reused, {}, kWrite}}});
     builder.add_pass({"second", {{reused, {}, kWrite}}});
     CHECK(!cache.compile(builder).value()->passes[1].separate);
 }
 
-// Prints an entirely synthetic shadow-combination graph when explicitly requested by the developer.
+// Checks that a blit's declared images must match its commands, including after a remap.
 void test_transfer_command_contract() {
-    constexpr graph::State source{Stage::Transfer, Access::Read, Layout::TransferSource};
-    constexpr graph::State destination{Stage::Transfer, Access::Write, Layout::TransferDestination};
+    constexpr graph::State kSource{Stage::Transfer, Access::Read, Layout::TransferSource};
+
+    constexpr graph::State kDestination{
+        Stage::Transfer, Access::Write, Layout::TransferDestination
+    };
     graph::Graph builder;
-    const auto from = image(builder, 1), to = image(builder, 2);
-    const graph::Pass pass{"blit", {{from, {}, source}, {to, {}, destination}}};
+    const auto from = image(builder, 1);
+    const auto to = image(builder, 2);
+    const graph::Pass pass{"blit", {{from, {}, kSource}, {to, {}, kDestination}}};
     graph::CommandBuffer commands;
+
     commands.blit(from, to, {{0, 0}, {8, 8}, {0, 8}, {8, 0}});
     CHECK(commands.validate(pass));
 
     auto missing_write = pass;
-    missing_write.images.push_back({{2}, {}, destination});
+
+    missing_write.images.push_back({{2}, {}, kDestination});
     CHECK(!commands.validate(missing_write));
     auto wrong_read = pass;
+
     wrong_read.images[0].state = kSample;
     CHECK(!commands.validate(wrong_read));
 
     graph::Graph target;
-    const auto target_to = image(target, 2), target_from = image(target, 1);
+    const auto target_to = image(target, 2);
+    const auto target_from = image(target, 1);
     const unsigned mapping[]{target_from.index, target_to.index};
     const auto remapped = commands.remap({mapping, builder.owner(), target.owner()});
+
     CHECK(remapped);
     const graph::Pass other{
-        "remapped blit", {{target_from, {}, source}, {target_to, {}, destination}}
+        "remapped blit", {{target_from, {}, kSource}, {target_to, {}, kDestination}}
     };
     CHECK(remapped->validate(other));
     CHECK(!commands.remap({std::span{mapping}.first(1), builder.owner(), target.owner()}));
     CHECK(!commands.remap({mapping, target.owner(), builder.owner()}));
     auto foreign_read = pass;
+
     foreign_read.images.front().image = target_to;
     CHECK(!commands.validate(foreign_read));
 
@@ -559,10 +636,12 @@ void test_transfer_command_contract() {
     CHECK(!commands.validate(pass));
 }
 
+// Checks that a compute pass takes only dispatches and a raster pass only draws.
 void test_pipeline_command_contract() {
     const graph::Dispatch dispatch{{2, 1, 1}};
     const graph::Draw draw{3, 1, 0, 0};
     graph::Pass compute{"compute", {}, {{{0}, {0, 4}, kBufferWrite}}};
+
     const graph::Pass raster{
         "raster", {{{0}, {}, {Stage::ColourOutput, Access::Write, Layout::ColourAttachment}}}
     };
@@ -573,23 +652,29 @@ void test_pipeline_command_contract() {
     compute.kind = graph::PassKind::Export;
     CHECK(!graph::validate_pipeline_command(compute, dispatch));
     graph::Pass resource_free{"resource-free compute"};
+
     resource_free.execution = Stage::ComputeShader;
     CHECK(graph::validate_pipeline_command(resource_free, dispatch));
     CHECK(!graph::validate_pipeline_command(resource_free, draw));
 }
 
+// Checks that a buffer copy's declared ranges must match its commands, including after a remap.
 void test_buffer_copy_contract() {
     graph::Graph builder;
     const auto from = builder.import_buffer("from", {{1, 0}, 64}).value();
     const auto to = builder.import_buffer("to", {{2, 0}, 64}).value();
     graph::CommandBuffer commands;
+
     commands.copy_buffer(from, {8, 16}, to, 32);
     const auto pass = commands.declarations("buffer upload");
+
     CHECK(commands.validate(pass));
     auto wrong_range = pass;
+
     wrong_range.buffers[1].range.offset = 0;
     CHECK(!commands.validate(wrong_range));
     auto unwritten = pass;
+
     unwritten.buffers.push_back({{2}, {0, 16}, {Stage::Transfer, Access::Write, Layout::Buffer}});
     CHECK(!commands.validate(unwritten));
     graph::Graph target;
@@ -597,29 +682,37 @@ void test_buffer_copy_contract() {
     const auto target_to = target.import_buffer("to", {{2, 0}, 64}).value();
     const unsigned mapping[]{target_from.index, target_to.index};
     const auto remapped = commands.remap({mapping, builder.owner(), target.owner()});
+
     CHECK(remapped);
     graph::CommandBuffer expected;
+
     expected.copy_buffer(target_from, {8, 16}, target_to, 32);
     CHECK(remapped->validate(expected.declarations("remapped upload")));
     CHECK(!commands.remap({std::span{mapping}.first(1), builder.owner(), target.owner()}));
     commands.copy_buffer(from, {32, 16}, to, 40);
     CHECK(!commands.validate(commands.declarations("overlapping destination")));
     graph::CommandBuffer empty;
+
     empty.copy_buffer({0}, {0, 0}, {1}, 0);
     CHECK(!empty.validate(empty.declarations("zero-byte copy")));
     graph::CommandBuffer alias;
+
     alias.copy_buffer({0}, {0, 16}, {0}, 8);
     CHECK(!alias.validate(alias.declarations("overlapping alias")));
     graph::CommandBuffer disjoint;
+
     disjoint.copy_buffer({0}, {0, 16}, {0}, 16);
     CHECK(disjoint.validate(disjoint.declarations("disjoint alias")));
 }
 
+// Checks that a handle from another or a cleared builder is refused, and a moved builder keeps
+// its plan.
 void test_handle_ownership() {
     graph::Graph builder;
     const auto texture = image(builder, 1);
     const auto buffer = builder.import_buffer("buffer", {{2, 0}, 64}).value();
     const graph::Pass pass{"write", {{texture, {}, kWrite}}, {{buffer, {0, 64}, kBufferWrite}}};
+
     builder.add_pass(pass);
     graph::PlanCache cache;
     const auto plan = cache.compile(builder).value();
@@ -627,21 +720,26 @@ void test_handle_ownership() {
     graph::Graph foreign;
     const auto foreign_image = image(foreign, 1);
     const auto foreign_buffer = foreign.import_buffer("buffer", {{2, 0}, 64}).value();
+
     CHECK(foreign_image.index == texture.index && foreign_buffer.index == buffer.index);
     auto invalid = pass;
+
     invalid.buffers.front().buffer = foreign_buffer;
     foreign.add_pass(std::move(invalid));
     CHECK(!foreign.compile());
     CHECK(!cache.compile(foreign));
 
     graph::Graph moved(std::move(builder));
+
     CHECK(cache.compile(moved).value() == plan);
     const auto replacement = image(builder, 1);
+
     CHECK(replacement.index == texture.index && replacement != texture);
 
     moved.clear();
     const auto current_image = image(moved, 1);
     const auto current_buffer = moved.import_buffer("buffer", {{2, 0}, 64}).value();
+
     invalid = pass;
     invalid.images.front().image = current_image;
     moved.add_pass(std::move(invalid));
@@ -650,6 +748,7 @@ void test_handle_ownership() {
 
     graph::Graph assigned;
     const auto displaced = image(assigned, 1);
+
     assigned = std::move(moved);
     CHECK(!assigned.validate_handles({"displaced", {{displaced, {}, kWrite}}}));
     CHECK(assigned.validate_handles(
@@ -657,8 +756,10 @@ void test_handle_ownership() {
     ));
 }
 
+// Checks that the plan cache hits only on equal imports and still validates every miss.
 void test_cached_validation() {
     graph::PlanCache cache;
+
     const auto compile = [](graph::PlanCache& target,
                             bool defined,
                             std::uint64_t size,
@@ -666,34 +767,44 @@ void test_cached_validation() {
                             graph::State initial = {Stage::None, Access::None, Layout::Buffer}) {
         graph::Graph builder;
         const auto buffer = builder.import_buffer("input", {{1, 0}, size, initial, defined});
+
         builder.add_pass({"read", {}, {{buffer.value(), range, kBufferRead}}});
         return target.compile(builder);
     };
     const auto first = compile(cache, true, 64, {0, 32});
     const auto& original = first.value();
     const auto hit = compile(cache, true, 64, {0, 32});
+
     CHECK(hit && *hit == original);
     CHECK(!compile(cache, false, 64, {0, 32}));
     CHECK(!compile(cache, true, 16, {0, 32}));
     CHECK(!compile(cache, true, 64, {40, 32}));
     const auto written = compile(cache, true, 64, {0, 32}, kBufferWrite);
+
     CHECK(written && *written != original);
     CHECK(written.value()->passes[0].barriers.at(0).before == kBufferWrite);
+
+    // Each offset is a new key, so the cache fills past its size and evicts the original.
     for (unsigned index = 1; index <= 32; ++index) {
         CHECK(compile(cache, true, 64, {index, 32}));
     }
+
     const auto recompiled = compile(cache, true, 64, {0, 32});
+
     CHECK(recompiled && *recompiled != original);
     CHECK(original->describe() == recompiled.value()->describe());
 
     graph::PlanCache single_entry(1);
     auto retained = compile(single_entry, true, 64, {0, 32}).value();
+
     CHECK(!compile(single_entry, false, 64, {0, 32}));
     CHECK(compile(single_entry, true, 64, {0, 32}).value() == retained);
 
     const std::weak_ptr<const graph::Plan> published = retained;
+
     retained.reset();
     graph::Graph replacement;
+
     const auto buffer =
         replacement
             .import_buffer(
@@ -702,10 +813,12 @@ void test_cached_validation() {
             .value();
     replacement.add_pass({"read", {}, {{buffer, {0, 64}, kBufferRead}}});
     const auto borrowed = single_entry.compile_borrowed(replacement);
+
     CHECK(borrowed && (*borrowed)->resources.front().name == "other input");
     CHECK(published.expired());
 }
 
+// Checks that a cached plan can be rebound to new imports only where its barriers stay the same.
 void test_rebound_plan() {
     const auto make_graph =
         [](std::uint64_t identity, std::uint64_t offset, bool defined = true, bool writes = false) {
@@ -717,51 +830,63 @@ void test_rebound_plan() {
                         {{identity, 2}, 64, {Stage::None, Access::None, Layout::Buffer}, defined}
                     )
                     .value();
+
+            // A write before the read gives the plan a dependency for the rebind check.
             if (writes) {
                 builder.add_pass({"write", {}, {{buffer, {0, 16}, kBufferWrite}}});
             }
+
             builder.add_pass({"read", {}, {{buffer, {offset, 16}, kBufferRead}}});
             return builder;
         };
     graph::PlanCache cache;
-    constexpr auto rebind = graph::PlanCache::Imports::Rebind;
+    constexpr auto kRebind = graph::PlanCache::Imports::Rebind;
     const auto first = make_graph(1, 0);
     const auto next = make_graph(2, 16);
     const auto* initial = cache.compile_borrowed(first).value();
-    const auto* rebound = cache.compile_borrowed(next, rebind).value();
+    const auto* rebound = cache.compile_borrowed(next, kRebind).value();
+
     CHECK(initial == rebound);
     CHECK(rebound->owner == next.owner());
     CHECK(rebound->declarations.front().buffers.front().buffer.owner == next.owner());
     CHECK(rebound->declarations.front().buffers.front().range.offset == 16);
     const auto key = std::get<graph::BufferDesc>(rebound->resources.front().description).key;
+
     CHECK(key.identity == 2 && key.generation == 2);
-    CHECK(!cache.compile_borrowed(make_graph(3, 0, false), rebind));
-    CHECK(!cache.compile_borrowed(make_graph(3, 49), rebind));
+    CHECK(!cache.compile_borrowed(make_graph(3, 0, false), kRebind));
+    CHECK(!cache.compile_borrowed(make_graph(3, 49), kRebind));
 
     const auto published = cache.compile(next).value();
-    CHECK(cache.compile_borrowed(first, rebind).value() != published.get());
+
+    CHECK(cache.compile_borrowed(first, kRebind).value() != published.get());
     CHECK(std::get<graph::BufferDesc>(published->resources.front().description).key.identity == 2);
     CHECK(published->owner == next.owner());
 
     // Moving a read into a preceding write introduces a barrier and requires compilation.
-    const auto* disjoint = cache.compile_borrowed(make_graph(3, 16, true, true), rebind).value();
+    const auto* disjoint = cache.compile_borrowed(make_graph(3, 16, true, true), kRebind).value();
+
     CHECK(disjoint->dependencies.empty());
-    const auto* overlapping = cache.compile_borrowed(make_graph(3, 0, true, true), rebind).value();
+    const auto* overlapping = cache.compile_borrowed(make_graph(3, 0, true, true), kRebind).value();
+
     CHECK(overlapping->dependencies.size() == 1);
     CHECK(overlapping->passes.back().barriers.size() == 1);
 }
 
+// Checks that a cleared builder keeps no label, pass or resource of the graph before it.
 void test_reused_builder() {
     graph::Graph builder;
     const auto original = builder.import_image("previous image label", {{1, 0}}).value();
     auto write = builder.make_pass("previous pass label");
+
     write.images.push_back({original, {}, kWrite});
     auto export_pass = builder.make_pass("previous consumers");
+
     graph::shader_read_export(export_pass, write, Stage::FragmentShader);
     builder.add_pass(std::move(write));
     builder.add_pass(std::move(export_pass));
     const auto old_plan = builder.compile().value();
     graph::Plan reused;
+
     CHECK(builder.compile_into(reused, graph::DeclarationRetention::Retain));
     CHECK(reused.declarations.size() == 2);
     CHECK(reused.passes.back().barriers.size() == 1);
@@ -770,14 +895,17 @@ void test_reused_builder() {
     CHECK(builder.resources().empty() && builder.passes().empty());
     const auto next = builder.import_buffer("current buffer label", {{1, 0}, 64}).value();
     auto pass = builder.make_pass("current pass label");
+
     CHECK(pass.images.empty() && pass.buffers.empty());
     pass.buffers.push_back({next, {0, 64}, kBufferWrite});
     builder.add_pass(std::move(pass));
     const auto second = builder.make_pass("current second pass");
+
     CHECK(second.kind == graph::PassKind::Work);
     CHECK(second.images.empty() && second.buffers.empty());
 
     const auto plan = builder.compile().value();
+
     CHECK(builder.compile_into(reused, graph::DeclarationRetention::Discard));
     CHECK(reused.declarations.empty() && reused.dependencies.empty());
     CHECK(reused.passes.size() == 1 && reused.passes.front().barriers.empty());
@@ -786,20 +914,26 @@ void test_reused_builder() {
     CHECK(old_plan.resources.front().name == "previous image label");
 }
 
+// Checks that an import may borrow the name of a resource already in the same builder.
 void test_borrowed_import_name() {
     graph::Graph builder;
+
     CHECK(builder.import_image("depth", {{1, 0}}));
+
+    // Each import grows the resource list, which must not move the borrowed name.
     for (unsigned identity = 2; identity <= 32; ++identity) {
         CHECK(builder.import_image(builder.resources().front().name, {{identity, 0}}));
         CHECK(builder.resources().back().name == "depth");
     }
 }
 
+// Checks that optional passes whose output nobody reads are culled, with their edges and barriers.
 void test_cull_unused_passes() {
     graph::Graph builder;
     const auto scratch = builder.import_buffer("scratch", {{1, 0}, 64}).value();
     const auto output = builder.import_image("output", {{2, 0}}).value();
     const auto unused = builder.import_image("unused", {{3, 0}}).value();
+
     const auto optional = [&](graph::Pass pass) {
         pass.cull_if_unused = true;
         builder.add_pass(std::move(pass));
@@ -813,6 +947,7 @@ void test_cull_unused_passes() {
     builder.add_pass({"present output", {{output, {}, kSample}}, {}, graph::PassKind::Export});
 
     const auto plan = builder.compile().value();
+
     CHECK(plan.culled_passes == 3);
     CHECK(plan.passes[0].culled && plan.passes[1].culled && plan.passes[3].culled);
     CHECK(!plan.passes[2].culled && !plan.passes[4].culled && !plan.passes[5].culled);
@@ -826,10 +961,12 @@ void test_cull_unused_passes() {
     CHECK(plan.describe().find("pass 0 culled overwritten") != std::string::npos);
 }
 
+// Checks that a producer under a partial write is kept, and a culled pass is still validated.
 void test_cull_partial_writes_and_validation() {
     graph::Graph builder;
     const auto image = builder.import_image("image", {{1, 0}}).value();
     graph::Pass producer{"producer", {{image, {}, kWrite}}};
+
     producer.cull_if_unused = true;
     builder.add_pass(std::move(producer));
     builder.add_pass(
@@ -840,13 +977,16 @@ void test_cull_partial_writes_and_validation() {
 
     const auto undefined = builder.import_image("unwritten", {{2, 0}}).value();
     graph::Pass dead_read{"invalid optional pass", {{undefined, {}, kSample}}};
+
     dead_read.cull_if_unused = true;
     builder.add_pass(std::move(dead_read));
     CHECK(!builder.compile());
 }
 
+// Checks that the plan cache keys on whether a pass may be culled.
 void test_cached_cull_policy() {
     graph::PlanCache cache;
+
     const auto compile = [&](bool cull_if_unused) {
         graph::Graph builder;
         graph::Pass pass{"optional work"};
@@ -856,25 +996,32 @@ void test_cached_cull_policy() {
     };
     const auto kept = compile(false);
     const auto culled = compile(true);
+
     CHECK(kept->culled_passes == 0 && culled->culled_passes == 1);
     CHECK(compile(true) == culled);
 }
 
+// Prints the plan of a small shadow combine and lighting graph, for the `--dump` option.
 void dump_shadow_example() {
     graph::Graph builder;
+
     const auto cached =
         builder.import_image("static shadow", {{1, 0}, 1, 1, graph::Aspect::Colour, kSample, true});
     const auto moving = builder.import_image(
         "dynamic shadow", {{2, 0}, 1, 1, graph::Aspect::Colour, kSample, true}
     );
     const auto combined = builder.import_image("combined shadow", {{3, 0}});
+
     builder.add_pass(
         {"shadow depth combine",
          {{*cached, {}, kSample}, {*moving, {}, kSample}, {*combined, {}, kWrite}}}
     );
     builder.add_pass({"lighting", {{*combined, {}, kSample}}, {}, graph::PassKind::Export});
     const auto plan = builder.compile();
+
     CHECK(plan.has_value());
+
+    // A failed compile is already a failed check; there is no plan to print.
     if (plan) {
         std::printf("%s", plan->describe().c_str());
     }
@@ -919,9 +1066,12 @@ int main(int argc, char** argv) {
         test_cull_unused_passes();
         test_cull_partial_writes_and_validation();
         test_cached_cull_policy();
+
+        // The example is printed only when asked for, so a normal run stays quiet.
         if (argc == 2 && std::string_view(argv[1]) == "--dump") {
             dump_shadow_example();
         }
+
         return openrac::test::result();
     } catch (const std::exception& failure) {
         std::fprintf(stderr, "frame graph test exception: %s\n", failure.what());

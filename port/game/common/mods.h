@@ -30,27 +30,29 @@
 
 namespace openrac::mods {
 
+// Returns the HUD icon key to draw for the ammo panel's icon `native_icon` when it names a mod's
+// rac1 weapon slot (60001 to 60036); 0 when it is no such weapon or has unlimited ammo.
 int rac1_weapon_hud_icon(int native_icon);
 
 // One hook point as hostgen's hooks.c lists it (openrac_game_hook_points): the same layout.
 struct HookPoint {
-    const char* name;
-    const char* symbol;
-    const char* signature;
-    void** slot;
-    void* original;
+    const char* name;       // The hook point's id.
+    const char* symbol;     // The game function's symbol (func_00100000).
+    const char* signature;  // Its types as a mod asks for them ("i32(i32,f32)").
+    void** slot;            // Where the game looks for a replacement; null while none is bound.
+    void* original;         // The game's own function.
 };
 
 // The game's tick and display-list state needed by a snapshot. The executable supplies these
 // callbacks through Host so the mod loader stays usable without linking the game program (tests,
 // manifest tools). `overlay` is the game's host-side mirror of the guest level.
 struct SavestateRuntime {
-    std::uint64_t frame = 0;
-    gaddr display_chain = 0;
-    unsigned draws = 0;
-    bool reports_draws = false;
-    bool vsync_since_kick = false;
-    int overlay = -1;
+    std::uint64_t frame = 0;        // The program's frame count.
+    gaddr display_chain = 0;        // The game address of this frame's first DMA tag.
+    unsigned draws = 0;             // OPENRAC_DRAW_* bits drawn since the last vertical blank.
+    bool reports_draws = false;     // True once the game has called openrac_game_draw.
+    bool vsync_since_kick = false;  // True when a vertical blank was waited for since the send.
+    int overlay = -1;               // The level overlay loaded; -1 for none.
 };
 
 // What a developer menu item is: a press (1.10), or since 1.19 a switch or a choice the menu turns
@@ -61,14 +63,15 @@ enum class MenuItemKind {
     Choice
 };
 
+// One item of a mod's tab in the developer menu, as the mod declared it.
 struct DeveloperMenuItem {
-    std::string label;
-    std::string shortcut;
-    std::string group;
-    std::uint32_t action = 0;
-    MenuItemKind kind = MenuItemKind::Press;
-    int value = 0;                    // a switch's 0 or 1, a choice's index
-    std::vector<std::string> values;  // a choice's values
+    std::string label;                        // The text shown.
+    std::string shortcut;                     // The shortcut shown beside it; empty for none.
+    std::string group;                        // The heading it sits under; empty for none.
+    std::uint32_t action = 0;                 // The number the mod gets back when it is used.
+    MenuItemKind kind = MenuItemKind::Press;  // How the menu uses it.
+    int value = 0;                            // a switch's 0 or 1, a choice's index
+    std::vector<std::string> values;          // a choice's values
     // Its look (1.28, developer_menu_look): a row to read, a locked one, text at its right, a
     // progress bar (negative: none), an icon of the mods' (touch_icon).
     bool info = false;
@@ -78,11 +81,12 @@ struct DeveloperMenuItem {
     std::string icon;
 };
 
+// A mod's tab in the developer menu and the actions it has not taken yet.
 struct DeveloperMenu {
-    openrac_mod* mod = nullptr;
-    std::string title;
-    std::vector<DeveloperMenuItem> items;
-    std::deque<std::uint32_t> actions;
+    openrac_mod* mod = nullptr;            // The mod it belongs to; the loader owns it.
+    std::string title;                     // The tab's name.
+    std::vector<DeveloperMenuItem> items;  // Its items, in the mod's order.
+    std::deque<std::uint32_t> actions;     // Actions the mod has not taken yet, oldest first.
 };
 
 // A mod built into the port (docs/port/MODS.md, "Built-in mods"): its manifest and its two entries,
@@ -91,26 +95,26 @@ struct DeveloperMenu {
 // settings come from the program (Host::built_in_settings). A mod of the launcher's list with the
 // same id is not loaded.
 struct BuiltIn {
-    std::string_view manifest;  // its openrac-mod.json
-    openrac_mod_query_fn query = nullptr;
-    openrac_mod_load_fn load = nullptr;
+    std::string_view manifest;             // its openrac-mod.json
+    openrac_mod_query_fn query = nullptr;  // Its openrac_mod_query.
+    openrac_mod_load_fn load = nullptr;    // Its openrac_mod_load.
 };
 
-// What the loader needs of the program.
 // The flag on a joint offset's number that sets the joint's pose (openrac_api.moby_set_joint_poses)
 // rather than composing with it.
 constexpr std::uint32_t kJointPoseSet = 0x80000000u;
 
+// What the loader needs of the program.
 struct Host {
-    std::string game;             // "rac1"
-    std::string version;          // "pal"
-    std::string openrac_version;  // build_info::version()
-    const HookPoint* hooks = nullptr;
-    int hook_count = 0;
-    std::filesystem::path list;   // plugins.json; the mods' folders are beside it
+    std::string game;                  // "rac1"
+    std::string version;               // "pal"
+    std::string openrac_version;       // build_info::version()
+    const HookPoint* hooks = nullptr;  // The game's hook points; hostgen's table owns them.
+    int hook_count = 0;                // How many `hooks` holds.
+    std::filesystem::path list;        // plugins.json; the mods' folders are beside it
     std::filesystem::path stack;  // the stacked data packs' stack.json; empty: none in this run
     bool purist = false;          // --no-mods: nothing is read or loaded
-    int (*loaded_level)(void) = nullptr;
+    int (*loaded_level)(void) = nullptr;  // The level loaded now (openrac_api.loaded_level).
     // Where the pad library looks for a callback on each report (game_host.h,
     // openrac_game_pad_report_hook): set when a mod asks for one.
     void (**pad_hook)(int port, unsigned char* report, int size) = nullptr;
@@ -143,6 +147,9 @@ struct Host {
     // The running game's essential host-side tick state and post-restore audio/renderer rebuild.
     bool (*capture_savestate_runtime)(SavestateRuntime* state) = nullptr;
     void (*restore_savestate_runtime)(const SavestateRuntime* state) = nullptr;
+    // The game's own state a snapshot carries past guest memory: its size, and its save and load
+    // (0 when done). Then the level programs set up for `overlay` before a snapshot of another run
+    // is loaded. Any of them null: no snapshots in this program.
     std::size_t (*savestate_extra_size)(void) = nullptr;
     int (*savestate_extra_save)(void* out, std::size_t size) = nullptr;
     int (*savestate_extra_load)(const void* in, std::size_t size) = nullptr;
@@ -154,9 +161,10 @@ struct Host {
     // Where each mod's own folder goes (interface 1.11, openrac_api.data_dir): <this>/<mod id>.
     // Empty: none, and data_dir gives null.
     std::filesystem::path mod_data;
-    // The installed games' data folders (interface 1.33, openrac_api.game_data_dir): the running game's
-    // own data folder (`data`), and the folder the installed games sit in (games_root: <games_root>/<game>/data
-    // each, the launcher's <install>/active). Empty games_root: the port cannot say for another game.
+    // The installed games' data folders (interface 1.33, openrac_api.game_data_dir): the running
+    // game's own data folder (`data`), and the folder the installed games sit in (games_root:
+    // <games_root>/<game>/data each, the launcher's <install>/active). Empty games_root: the port
+    // cannot say for another game.
     std::filesystem::path data;
     std::filesystem::path games_root;
     // The mods' sounds (interface 1.12, openrac_api.sound_*): a file decoded and kept (its id, -1
@@ -209,10 +217,11 @@ struct Host {
 // A built-in mod's setting (BuiltIn), for the port's own menu: its manifest entry and value, or
 // null when no built-in of that id is loaded or it has no such setting for this game.
 struct BuiltInSetting {
-    const Setting* spec = nullptr;
-    SettingValue value;
+    const Setting* spec = nullptr;  // Its manifest entry, valid while the program runs.
+    SettingValue value;             // Its value now.
 };
 
+// Returns setting `key` of the loaded built-in `id`, with a null spec when there is none.
 BuiltInSetting built_in_setting(std::string_view id, std::string_view key);
 // The settings a loaded built-in declares for this game, in its manifest's order (valid while the
 // program runs); empty when none is loaded.
@@ -229,9 +238,10 @@ bool set_built_in_setting(std::string_view id, std::string_view key, const std::
 // after the window opens, or before it when a mod creates the Vulkan device.
 std::string load(const Host& host);
 
+// What the enabled mods ask of Vulkan before the window opens.
 struct VulkanStartup {
-    bool creates_device = false;
-    bool uses_queue = false;
+    bool creates_device = false;  // True when a mod makes the Vulkan device with the port.
+    bool uses_queue = false;      // True when a mod uses the queue, so the game thread renders.
 };
 
 // Reads enabled manifests before opening the window. Device setup needs early mod loading;
@@ -248,10 +258,16 @@ bool view_source_can_use_vulkan();
 void unload();
 
 // The mods' frame callbacks, after each game tick.
+// True while a loaded mod has a frame, settings or weapon menu callback. Written by load and reset,
+// read on the game's thread.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): the mods' free functions carry no state pointer (11.4)
 extern bool g_frame_callbacks;
+// Runs them.
 void run_frame_callbacks();
 
+// Runs the mods' frame callbacks when there are any. Hot path: one flag test with no mod loaded.
 inline void frame() {
+    // With no mod callback this is the whole cost of the mods per tick.
     if (g_frame_callbacks) {
         run_frame_callbacks();
     }
@@ -263,6 +279,7 @@ void tick_boundary(std::uint32_t tick);
 
 // The mods' tabs in OpenRAC's menu (developer_menu).
 const std::vector<DeveloperMenu>& developer_menus();
+// Queues `action` of `mod`'s tab for the mod to take, as the menu does on a press.
 void queue_developer_menu_action(openrac_mod* mod, std::uint32_t action);
 // The menu turned a switch over or moved a choice (1.19): its new state, and its action queued as
 // for a press. A value the item cannot have is ignored.
@@ -301,11 +318,11 @@ std::filesystem::path mod_file(const openrac_mod* mod, const char* path);
 // A prop to draw this frame: its mesh (a file of a mod's) and the matrix that places it,
 // column-major, in the game's world.
 struct PropDraw {
-    int id = 0;  // its id (openrac_api.prop_create's)
-    std::filesystem::path mesh;
-    std::array<float, 16> matrix{};
-    std::array<float, 4> tint{1.0f, 1.0f, 1.0f, 1.0f};
-    int blend = 0;  // OPENRAC_PROP_OPAQUE, _ALPHA or _ADD
+    int id = 0;                                         // its id (openrac_api.prop_create's)
+    std::filesystem::path mesh;                         // The mesh file.
+    std::array<float, 16> matrix{};                     // Places it in the world.
+    std::array<float, 4> tint{1.0f, 1.0f, 1.0f, 1.0f};  // RGBA multiplied into its colour.
+    int blend = 0;                                      // OPENRAC_PROP_OPAQUE, _ALPHA or _ADD
     // Fixed to a moby's joint (interface 1.18, prop_attach): the moby (a game address, 0 for
     // none), its joint, and `matrix` is then the offset in the joint's frame.
     std::uint32_t attached_moby = 0;
@@ -328,17 +345,22 @@ std::vector<PropDraw> props_drawn();
 void prop_placed(int id, const std::array<float, 16>& matrix);
 
 // Render-only appearances, kept separately from game memory and scoped to one level load.
+// Returns the classes the mods' moby looks (openrac_api.moby_visuals) ask the renderer to import.
 std::vector<int> visual_classes();
+// Returns a count that grows whenever visual_classes changes.
 unsigned visual_classes_generation();
+// Returns the RGB a mod puts on the game's UI sprites now (openrac_api.sprite_tint); UINT32_MAX
+// for none.
 std::uint32_t sprite_tint();
+// Returns every mod's moby looks for this level load.
 std::vector<openrac_moby_visual> moby_visuals();
 
 // ---- Moby materials (interface 1.23, mod_play.cpp) ----
 
 // A live moby as the renderer lists it this frame: its address and class.
 struct LiveMobyId {
-    openrac_gaddr moby = 0;
-    int oclass = 0;
+    openrac_gaddr moby = 0;  // Its game address.
+    int oclass = 0;          // Its class.
 };
 
 // A mod's material on one live moby (openrac_api.moby_material), as the renderer draws it.
@@ -350,8 +372,8 @@ struct MobyMaterial {
 
 // The mods' materials on the frame's live mobys `live` (the level's whole list, not only the ones
 // drawn): one per moby, the last set where two mods set one. A material whose moby is missing from
-// `live` after it was seen there, or holds another class than when first seen, is the game's removal
-// of that moby, and is dropped. From the render thread.
+// `live` after it was seen there, or holds another class than when first seen, is the game's
+// removal of that moby, and is dropped. From the render thread.
 std::vector<MobyMaterial> moby_materials(const std::vector<LiveMobyId>& live);
 
 // Whether the material drawn on `moby` this level load is OPENRAC_MOBY_MATERIAL_PLATINUM (the last
@@ -367,9 +389,9 @@ MobyMaterial moby_material_drawn(std::uint32_t moby);
 // A mod's material on every moby of class `oclass` in `scope` (one bit: OPENRAC_MODEL_WORLD or
 // OPENRAC_MODEL_MENU; openrac_api.moby_material_class, interface 1.34); `material.moby` is 0.
 struct ClassMaterialDraw {
-    int oclass = -1;
-    std::uint32_t scope = 0;
-    MobyMaterial material;
+    int oclass = -1;          // The class.
+    std::uint32_t scope = 0;  // OPENRAC_MODEL_WORLD or OPENRAC_MODEL_MENU.
+    MobyMaterial material;    // The material drawn.
 };
 
 // The mods' materials on classes this level load, one for each class and scope (the last set).
@@ -387,24 +409,25 @@ std::unordered_map<std::uint32_t, MobyMaterial> energy_materials();
 // grown (no new read of the level); a level it reads reads the list's meshes with it. From any
 // thread.
 std::vector<std::filesystem::path> prop_meshes();
+// Returns the count that grows whenever prop_meshes changes.
 unsigned prop_meshes_generation();
 
 // ---- Moby models (interface 1.33, mod_play.cpp) ----
 
 // A moby a mod draws with a mesh of its own (openrac_api.moby_model_slot): the moby by its address
-// and class (an override is for the moby that was in the slot when it was set), the mesh (a model of
-// the level's scene by its path, as a prop's is), the matrix from the mesh's coordinates to the
+// and class (an override is for the moby that was in the slot when it was set), the mesh (a model
+// of the level's scene by its path, as a prop's is), the matrix from the mesh's coordinates to the
 // coordinates of the moby's own model, column-major, and whether the game's joint matrices pose it.
 //
-// A moby override by class (interface 1.33, openrac_api.moby_model_class) is the same with `address`
-// 0 and `scope` the one scope (OPENRAC_MODEL_WORLD or _MENU) it is for; a slot's, and an address's
-// (interface 1.33, moby_model_at: a moby the level's list may not hold), has `scope` 0.
+// A moby override by class (interface 1.33, openrac_api.moby_model_class) is the same with
+// `address` 0 and `scope` the one scope (OPENRAC_MODEL_WORLD or _MENU) it is for; a slot's, and an
+// address's (interface 1.33, moby_model_at: a moby the level's list may not hold), has `scope` 0.
 struct MobyModelDraw {
-    std::uint32_t address = 0;
-    int oclass = -1;
-    std::uint32_t scope = 0;
-    std::filesystem::path mesh;
-    std::array<float, 16> matrix{};
+    std::uint32_t address = 0;       // The moby's game address; 0 for a class override.
+    int oclass = -1;                 // The moby's class.
+    std::uint32_t scope = 0;         // A class override's scope; 0 otherwise.
+    std::filesystem::path mesh;      // The mesh, a model of the level's scene.
+    std::array<float, 16> matrix{};  // Mesh to model coordinates, column-major.
     // Suppress this moby, including its native model, for this frame.
     bool hidden = false;
 };
@@ -422,9 +445,9 @@ std::unordered_map<std::uint32_t, MobyMaterial> particle_looks();
 
 // A patch of heat haze to draw this frame (openrac_haze), in the game's world.
 struct HazeDraw {
-    std::array<float, 3> position{};
-    float radius = 0.0f;
-    float strength = 0.0f;
+    std::array<float, 3> position{};  // Its centre in the world.
+    float radius = 0.0f;              // Its size, in world units.
+    float strength = 0.0f;            // Its wobble, a share of its size on the screen.
 };
 
 // The heat haze patches of this level load, every mod's. From any thread.
@@ -452,10 +475,11 @@ int menu_option(std::string_view name);
 
 // The same, with the name of the mod that set it (empty for DEFAULT).
 struct MenuOptionState {
-    int state = OPENRAC_MENU_OPTION_DEFAULT;
-    std::string by;
+    int state = OPENRAC_MENU_OPTION_DEFAULT;  // An OPENRAC_MENU_OPTION_* state.
+    std::string by;                           // The id of the mod that set it.
 };
 
+// Returns the state of the menu's option `name` and who set it.
 MenuOptionState menu_option_state(std::string_view name);
 
 // The air a mod draws this level load with (openrac_api.scene_air), none for the game's own. From
@@ -485,12 +509,12 @@ std::string play_notice();
 
 // A mod's card (openrac_api.play_card) as the debug overlay takes it.
 struct ModCard {
-    std::string id;     // "mod.<mod's id>.<key>": one card each
-    std::string title;  // empty: the card is taken away
-    std::string text;
-    std::uint32_t icon = OPENRAC_CARD_INFO;
-    double seconds = 0.0;    // 0: until changed or taken away
-    float progress = -1.0f;  // the bar, 0 to 1; below 0 the time left
+    std::string id;                          // "mod.<mod's id>.<key>": one card each
+    std::string title;                       // empty: the card is taken away
+    std::string text;                        // The card's body.
+    std::uint32_t icon = OPENRAC_CARD_INFO;  // An OPENRAC_CARD_* icon.
+    double seconds = 0.0;                    // 0: until changed or taken away
+    float progress = -1.0f;                  // the bar, 0 to 1; below 0 the time left
 };
 
 // The mods' cards changed since the last call, in the order they changed; the debug overlay shows
@@ -521,6 +545,7 @@ void set_builtin_overlay_activity(openrac_mod* mod, bool (*active)());
 // interface 1.41); run_overlays with `overlay.layer` OPENRAC_OVERLAY_LAYER_UNDER_HUD runs only
 // those.
 bool overlay_wanted_under_hud(std::uint32_t phase);
+// Runs each mod's overlay callback that draws over a frame of `overlay.phase` and layer.
 void run_overlays(const openrac_overlay& overlay);
 
 // The OPENRAC_OVERLAY_* bit of a frame of the game's phase `phase` (OPENRAC_PLAY_*); 0 for a phase
@@ -543,11 +568,11 @@ bool run_menu_page(int index, const openrac_menu_frame& frame);
 // One item of a page, as its mod last set it (openrac_ui_item), its texts cut to
 // OPENRAC_UI_TEXT_MAX.
 struct UiItem {
-    std::uint32_t kind = OPENRAC_UI_BUTTON;
-    std::uint32_t flags = 0;
-    std::string label;
-    std::vector<std::string> choices;  // OPENRAC_UI_CHOICE's values
-    std::uint32_t choice = 0;          // the one shown
+    std::uint32_t kind = OPENRAC_UI_BUTTON;  // OPENRAC_UI_BUTTON, _CHOICE or _TEXT.
+    std::uint32_t flags = 0;                 // OPENRAC_UI_DISABLED, or 0.
+    std::string label;                       // The text shown.
+    std::vector<std::string> choices;        // OPENRAC_UI_CHOICE's values
+    std::uint32_t choice = 0;                // the one shown
 };
 
 // Whether the cursor stops on an item: any but a line of text or a disabled one.
@@ -555,9 +580,9 @@ bool takes_cursor(const UiItem& item);
 
 // A page (openrac_api.ui_page) and what is on it.
 struct UiPage {
-    std::uint32_t flags = 0;  // OPENRAC_UI_OWN_BACK
-    std::string title;
-    std::vector<UiItem> items;
+    std::uint32_t flags = 0;          // OPENRAC_UI_OWN_BACK
+    std::string title;                // The page's heading.
+    std::vector<UiItem> items;        // Its items, top first.
     std::vector<std::string> footer;  // none: the game's hints
     std::uint64_t revision = 0;       // grows with each ui_set
     int cursor = 0;                   // the item under the cursor
@@ -565,26 +590,26 @@ struct UiPage {
 
 // A main-menu item (openrac_api.ui_main_item): after which of the game's, its label, its page.
 struct UiMainItem {
-    std::string after;
-    std::string label;
-    int page = 0;
+    std::string after;  // The game's item it follows.
+    std::string label;  // The text shown.
+    int page = 0;       // The page it opens.
 };
 
 // An item of the pause menu's Options page (openrac_api.ui_pause_item, since 1.9): its label,
 // its page.
 struct UiPauseItem {
-    std::string label;
-    int page = 0;
+    std::string label;  // The text shown.
+    int page = 0;       // The page it opens.
 };
 
 // What the mods asked of the screen during their events since the last take, for the front end.
 struct UiRequests {
-    bool open = false;  // ui_open: `page`, or OPENRAC_UI_GO_BACK
-    int page = 0;
-    bool confirm = false;  // ui_confirm: a question on `confirm_page`
-    int confirm_page = 0;
-    std::string question;
-    std::uint32_t tag = 0;
+    bool open = false;        // ui_open: `page`, or OPENRAC_UI_GO_BACK
+    int page = 0;             // The page to open.
+    bool confirm = false;     // ui_confirm: a question on `confirm_page`
+    int confirm_page = 0;     // The page the question is asked on.
+    std::string question;     // The question's text.
+    std::uint32_t tag = 0;    // The mod's number, sent back with the answer.
     std::vector<int> sounds;  // ui_sound, in order
 };
 
@@ -603,6 +628,7 @@ void ui_set_shown(int page, bool question_open);
 // Whether the title's main menu is on the screen, settled (a mod may open its main-menu item's
 // page from it, since 1.9).
 void ui_set_main_menu(bool up);
+// Records that `page`'s cursor is on `item` now.
 void ui_set_cursor(int page, int item);
 // A choice the player stepped: shown so until the mod sets the page again.
 void ui_set_choice(int page, int item, std::uint32_t choice);

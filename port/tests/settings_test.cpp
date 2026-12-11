@@ -1,13 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <sstream>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include "common/json.h"
+#include "game/common/fixes.h"
 #include "game/common/settings.h"
 #include "scene/level.h"
 #include "tests/check.h"
@@ -33,6 +37,7 @@ void test_temporal_settings(const std::filesystem::path& file) {
         CHECK(settings::get().motion_blur);
         CHECK(settings::get().motion_blur_strength == .8f);
     }
+
     std::ofstream(file) << "temporal_quality = unsupported\ntemporal_sharpness = nan\nmotion_blur "
                            "= invalid\nmotion_blur_strength = nan\n";
     settings::load(file);
@@ -41,6 +46,8 @@ void test_temporal_settings(const std::filesystem::path& file) {
     CHECK(settings::get().motion_blur);
     CHECK(settings::get().motion_blur_strength == .5f);
     CHECK(!settings::get().motion_blur_settings.quality);
+
+    // Each blur quality survives a save and a load.
     for (const bool quality : {true, false}) {
         std::ofstream(file) << "motion_blur_quality = " << (quality ? "quality" : "performance")
                             << "\n";
@@ -55,6 +62,8 @@ void test_temporal_settings(const std::filesystem::path& file) {
 // Every Draw distance step survives a save and a load, Unlimited (0) too.
 void test_draw_distance(const std::filesystem::path& file) {
     using namespace openrac;
+
+    // Each step of the list survives a save and a load.
     for (const int value : settings::kDrawDistances) {
         std::ofstream(file) << "draw_distance = " << value << "\n";
         settings::load(file);
@@ -67,6 +76,8 @@ void test_draw_distance(const std::filesystem::path& file) {
 
 void test_lily_momentum(const std::filesystem::path& file) {
     using namespace openrac;
+
+    // Each value from 0 to 1 survives a save and a load.
     for (const float value : {0.f, .25f, .65f, 1.f}) {
         std::ofstream(file) << "lily_momentum = " << value << "\n";
         settings::load(file);
@@ -75,6 +86,8 @@ void test_lily_momentum(const std::filesystem::path& file) {
         settings::load(file);
         CHECK(settings::get().lily_momentum == value);
     }
+
+    // Each unreadable or out-of-range value keeps the default.
     for (const char* invalid : {"nan", "inf", "-0.1", "1.1", "bad"}) {
         std::ofstream(file) << "lily_momentum = " << invalid << "\n";
         settings::load(file);
@@ -90,6 +103,8 @@ void test_hdr_settings(const std::filesystem::path& file) {
     settings::load(file);
     CHECK(settings::get().hdr == hdr::Mode::Off);
     CHECK(settings::get().hdr_paper_white == 0 && settings::get().hdr_peak == 0);
+
+    // Each HDR mode survives a save and a load.
     for (std::size_t n = 0; n < std::size(hdr::kModeKeys); ++n) {
         std::ofstream(file) << "hdr = " << hdr::kModeKeys[n]
                             << "\nhdr_paper_white = 250\nhdr_peak = 1400\n";
@@ -100,6 +115,7 @@ void test_hdr_settings(const std::filesystem::path& file) {
         CHECK(settings::get().hdr == static_cast<hdr::Mode>(n));
         CHECK(settings::get().hdr_paper_white == 250 && settings::get().hdr_peak == 1400);
     }
+
     // OPENRAC_HDR's word over the file's, and another word changes nothing.
     CHECK(settings::set_hdr_mode("off") && settings::get().hdr == hdr::Mode::Off);
     CHECK(settings::set_hdr_mode("on") && settings::get().hdr == hdr::Mode::On);
@@ -143,6 +159,7 @@ void test_hdr_settings(const std::filesystem::path& file) {
 void test_reset_enhanced() {
     using namespace openrac;
     settings::Settings s;
+
     s.enhanced_rendering = true;
     s.enhanced_graphics = false;
     s.volume = 37;
@@ -188,6 +205,7 @@ void test_reset_enhanced() {
 void test_enhanced_presets() {
     using namespace openrac;
     settings::Settings s;
+
     s.render_scale = 50;
     s.gtao_settings.half_resolution = false;
     s.volumetric_quality = renderer::VolumetricQuality::High;
@@ -262,12 +280,17 @@ void test_agx_preview(const std::filesystem::path& file) {
     CHECK(settings::Settings{}.agx_preview);
     CHECK(settings::Settings{}.agx_exposure == .25f);
     CHECK(settings::Settings{}.agx_brightness == .5f);
+
+    // The brightness's ends and middle survive a save and a load.
     for (float brightness : {0.f, .5f, 1.f}) {
         std::ofstream(file) << "agx_preview = 1\nagx_exposure = 1.5\nagx_brightness = "
                             << brightness << "\n";
         settings::load(file);
+
+        // Two saves in a row keep the value.
         for (int n = 0; n < 2; ++n) {
             const auto& s = settings::get();
+
             CHECK(s.agx_exposure == 1.5f);
             CHECK(s.agx_brightness == brightness);
             CHECK(std::abs(s.adjusted_agx_exposure() - (1.5f + brightness * 1.6f - .8f)) < 1e-6f);
@@ -275,12 +298,15 @@ void test_agx_preview(const std::filesystem::path& file) {
             settings::load(file);
         }
     }
+
+    // Each value outside 0 to 1 keeps the default.
     for (const char* invalid : {"nan", "-0.01", "1.01"}) {
         std::ofstream(file) << "agx_exposure = 0.25\nagx_brightness = " << invalid << "\n";
         settings::load(file);
         CHECK(settings::get().agx_brightness == .5f);
         CHECK(settings::get().adjusted_agx_exposure() == .25f);
     }
+
     std::ofstream(file) << "agx_preview = invalid\nagx_exposure = nan\n";
     settings::load(file);
     CHECK(settings::get().agx_preview);
@@ -303,14 +329,18 @@ void test_motion_blur_tuning(const std::filesystem::path& file) {
       << "motion_blur_min_motion = 1.25\nmotion_blur_spread = 0.75\n"
       << "motion_blur_depth_tolerance = 0.025\nmotion_blur_cutscene_multiplier = 1.5\n";
     settings::load(file);
+
+    // Two round trips in a row keep the values.
     for (int roundtrip = 0; roundtrip < 2; ++roundtrip) {
         const auto& blur = settings::get().motion_blur_settings;
+
         CHECK(blur.max_radius == 96 && blur.samples == 48);
         CHECK(blur.min_motion == 1.25f && blur.spread == .75f);
         CHECK(blur.depth_tolerance == .025f && blur.cutscene_multiplier == 1.5f);
         settings::save();
         settings::load(file);
     }
+
     std::ofstream(
         file
     ) << "motion_blur_radius = 129\nmotion_blur_samples = 7\n"
@@ -318,6 +348,7 @@ void test_motion_blur_tuning(const std::filesystem::path& file) {
       << "motion_blur_depth_tolerance = -1\nmotion_blur_cutscene_multiplier = inf\n";
     settings::load(file);
     const auto& blur = settings::get().motion_blur_settings;
+
     CHECK(blur.max_radius == 64 && blur.samples == 16);
     CHECK(blur.min_motion == 1.f && blur.spread == .5f);
     CHECK(blur.depth_tolerance == .009f && blur.cutscene_multiplier == 1.f);
@@ -326,6 +357,8 @@ void test_motion_blur_tuning(const std::filesystem::path& file) {
 // Missing/invalid keys leave experimental volumetrics off; every tier survives save/load.
 void test_volumetric_quality(const std::filesystem::path& file) {
     using namespace openrac;
+
+    // Each volumetric tier survives a save and a load.
     for (std::size_t n = 0; n < std::size(renderer::kVolumetricQualityKeys); ++n) {
         std::ofstream(file) << "volumetric_quality = " << renderer::kVolumetricQualityKeys[n]
                             << "\n";
@@ -335,6 +368,7 @@ void test_volumetric_quality(const std::filesystem::path& file) {
         settings::load(file);
         CHECK(settings::get().volumetric_quality == static_cast<renderer::VolumetricQuality>(n));
     }
+
     std::ofstream(file) << "volumetric_quality = low\n";
     settings::load(file);
     CHECK(settings::get().volumetric_quality == renderer::VolumetricQuality::Medium);
@@ -360,6 +394,8 @@ void test_shadow_quality(const std::filesystem::path& file) {
         == (settings::kHandheldDefaults ? renderer::ShadowQuality::Medium
                                         : renderer::ShadowQuality::High)
     );
+
+    // Each shadow filter survives a save and a load.
     for (const auto filter : {renderer::ShadowFilter::Fast, renderer::ShadowFilter::Soft}) {
         std::ofstream(file) << "shadow_filter = "
                             << renderer::kShadowFilterKeys[static_cast<int>(filter)] << "\n";
@@ -369,7 +405,10 @@ void test_shadow_quality(const std::filesystem::path& file) {
         settings::load(file);
         CHECK(settings::get().shadow_filter == filter);
     }
+
     settings::get().shadow_filter = renderer::ShadowFilter::Soft;
+
+    // Each shadow quality survives a save and a load.
     for (std::size_t n = 0; n < std::size(renderer::kShadowQualityKeys); ++n) {
         std::ofstream(file) << "shadow_quality = " << renderer::kShadowQualityKeys[n] << "\n";
         settings::load(file);
@@ -378,6 +417,7 @@ void test_shadow_quality(const std::filesystem::path& file) {
         settings::load(file);
         CHECK(settings::get().shadow_quality == static_cast<renderer::ShadowQuality>(n));
     }
+
     std::ofstream(file) << "shadow_quality = invalid\n";
     settings::load(file);
     CHECK(settings::get().shadow_quality == settings::Settings{}.shadow_quality);
@@ -385,6 +425,7 @@ void test_shadow_quality(const std::filesystem::path& file) {
 
 void test_sunlight_settings(const std::filesystem::path& file) {
     namespace settings = openrac::settings;
+
     CHECK(!settings::Settings{}.sun_light.travel_direction());
     CHECK(!settings::Settings{}.sun_light.direct_colour());
     std::ofstream(file) << "sun_direction_override = 1\nsun_azimuth = 90\nsun_elevation = 0\n"
@@ -395,6 +436,7 @@ void test_sunlight_settings(const std::filesystem::path& file) {
                            "fill_colour_b = 1\nfill_intensity = 0.5\nfill_shadow_distance = 320\n";
     settings::load(file);
     auto direction = settings::get().sun_light.travel_direction();
+
     CHECK(direction.has_value());
     CHECK(std::abs((*direction)[0]) < 1e-6f);
     CHECK(std::abs((*direction)[1] + 1.f) < 1e-6f);
@@ -408,10 +450,12 @@ void test_sunlight_settings(const std::filesystem::path& file) {
     CHECK(settings::get().sun_light.intensity == 2.25f);
     CHECK(settings::get().sun_light.shadow_distance == 420.f);
     const auto& fill = settings::get().fill_light;
+
     CHECK(fill.intensity == .5f);
     CHECK(fill.shadow_distance == 320.f);
     CHECK((fill.direct_colour() == std::array{.125f, .25f, 1.f}));
     const auto fill_direction = fill.travel_direction();
+
     CHECK(fill_direction.has_value());
     CHECK(std::abs((*fill_direction)[2] - 1.f) < 1e-6f);
     direction = settings::get().sun_light.travel_direction();
@@ -436,6 +480,7 @@ void test_sunlight_settings(const std::filesystem::path& file) {
 void test_directional_light_profile_copy() {
     using namespace openrac;
     scene::LevelData level;
+
     level.fill_light = true;
     level.directional_lights[0].colour = renderer::Vec3{.5f, 0.f, 1.f};
     level.directional_lights[0].intensity = 8.f;
@@ -492,8 +537,11 @@ void test_directional_light_profile_copy() {
 // Persists all counter modes, wraps both directions and accepts existing boolean settings.
 void test_frame_counter_modes(const std::filesystem::path& file) {
     namespace settings = openrac::settings;
+
     using settings::FrameCounter;
     settings::get().show_fps = FrameCounter::Off;
+
+    // Each step forward wraps through the three modes.
     for (const auto expected : {FrameCounter::Basic, FrameCounter::Timings, FrameCounter::Off}) {
         settings::step_frame_counter(1);
         CHECK(settings::get().show_fps == expected);
@@ -501,14 +549,19 @@ void test_frame_counter_modes(const std::filesystem::path& file) {
         settings::load(file);
         CHECK(settings::get().show_fps == expected);
     }
+
     settings::step_frame_counter(-1);
     CHECK(settings::get().show_fps == FrameCounter::Timings);
     CHECK(std::string(settings::name(FrameCounter::Timings)) == "CPU / GPU");
+
+    // Each word for yes is the basic counter.
     for (const char* value : {"1", "on", "true", "yes"}) {
         std::ofstream(file) << "show_fps = " << value << "\n";
         settings::load(file);
         CHECK(settings::get().show_fps == FrameCounter::Basic);
     }
+
+    // Each word for no, and each unknown value, is no counter.
     for (const char* value : {"0", "off", "3", "-1", "invalid"}) {
         std::ofstream(file) << "show_fps = " << value << "\n";
         settings::load(file);
@@ -518,6 +571,7 @@ void test_frame_counter_modes(const std::filesystem::path& file) {
 
 void test_gpu_breadcrumbs_setting(const std::filesystem::path& file) {
     namespace settings = openrac::settings;
+
     std::ofstream(file) << "show_fps = 0\n";
     settings::load(file);
     CHECK(settings::get().gpu_breadcrumbs);
@@ -530,6 +584,7 @@ void test_gpu_breadcrumbs_setting(const std::filesystem::path& file) {
 // Returns the whole of `file` as text.
 std::string read_file(const std::filesystem::path& file) {
     std::ifstream in(file);
+
     return std::string(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
 }
 
@@ -537,6 +592,7 @@ std::string read_file(const std::filesystem::path& file) {
 // the file's range, or not a number, is no option and the caller's fallback answers.
 void test_game_options_load_from_the_file(const std::filesystem::path& file) {
     namespace settings = openrac::settings;
+
     std::ofstream(file) << "game_language = 3\ngame_music_volume = 1024\n"
                            "game_sound_volume = 2000000\ngame_playback = loud\n";
     settings::load(file);
@@ -551,6 +607,7 @@ void test_game_options_load_from_the_file(const std::filesystem::path& file) {
 // has leaves the file as it is (the game sets its options every frame).
 void test_game_options_are_saved_when_they_change(const std::filesystem::path& file) {
     namespace settings = openrac::settings;
+
     std::ofstream(file) << "";
     settings::load(file);
     settings::set_game_option("game_language", 2);
@@ -569,10 +626,12 @@ void test_game_options_are_saved_when_they_change(const std::filesystem::path& f
 // setting: save() rewrites the whole file, so a key it did not write back would be lost.
 void test_bindings_survive_a_save(const std::filesystem::path& file) {
     namespace settings = openrac::settings;
+
     std::ofstream(file) << "bind_cross = KeyF,PadWest\nbind_l2 = Digit1,PadLeftTrigger\n"
                            "bind_square =\ngame_language = 1\n";
     settings::load(file);
     const auto& binds = settings::get().bindings;
+
     CHECK(binds.size() == 3);
     CHECK(binds.at("bind_cross") == "KeyF,PadWest");
     CHECK(binds.at("bind_l2") == "Digit1,PadLeftTrigger");
@@ -582,6 +641,7 @@ void test_bindings_survive_a_save(const std::filesystem::path& file) {
     // The game sets one of its own options, which rewrites the file.
     settings::set_game_option("game_language", 4);
     const std::string written = read_file(file);
+
     CHECK(written.find("bind_cross = KeyF,PadWest\n") != std::string::npos);
     CHECK(written.find("bind_l2 = Digit1,PadLeftTrigger\n") != std::string::npos);
     settings::load(file);
@@ -594,9 +654,12 @@ void test_first_start_display(const std::filesystem::path& file) {
     using settings::DisplayMode;
     const auto mode_after = [&](const char* text, bool scripted) {
         std::filesystem::remove(file);
+
+        // No text means no file at all.
         if (text != nullptr) {
             std::ofstream(file) << text;
         }
+
         settings::load(file);
         settings::first_start_display(scripted);
         return settings::get().display_mode;
@@ -658,15 +721,19 @@ void test_first_start_graphics(const std::filesystem::path& file) {
     using namespace openrac;
     const auto after = [&](const char* text, const char* gpu, bool scripted) {
         std::filesystem::remove(file);
+
+        // No text means no file at all.
         if (text != nullptr) {
             std::ofstream(file) << text;
         }
+
         settings::load(file);
         settings::first_start_graphics(gpu, scripted);
         return std::pair{settings::get().msaa, settings::get().draw_distance};
     };
     const int msaa = settings::Settings{}.msaa;
     const int distance = settings::Settings{}.draw_distance;
+
     CHECK((after(nullptr, "Adreno (TM) 610", false) == std::pair{1, 100}));
     CHECK((after(nullptr, "Adreno (TM) 830", false) == std::pair{msaa, distance}));
     CHECK((after(nullptr, "Adreno (TM) 610", true) == std::pair{msaa, distance}));
@@ -720,17 +787,743 @@ void test_menu_bar_key(const std::filesystem::path& file) {
     std::filesystem::remove(file);
 }
 
+// Returns the keys of `text`'s setting lines in their order, comment lines left out.
+std::vector<std::string> keys_of(const std::string& text) {
+    std::vector<std::string> keys;
+    std::istringstream lines(text);
+    std::string line;
+
+    // Each line with a key and a value gives its key; comment lines give none.
+    while (std::getline(lines, line)) {
+        const auto eq = line.find(" = ");
+
+        // A heading comment holds no setting.
+        if (!line.starts_with('#') && eq != std::string::npos) {
+            keys.push_back(line.substr(0, eq));
+        }
+    }
+
+    return keys;
+}
+
+// The keys write_picture writes, in its order (settings.cpp, write_picture and
+// write_directional_light).
+std::vector<std::string> picture_keys() {
+    std::vector<std::string> keys = {
+        "aspect",
+        "aspect_custom",
+        "hud",
+        "gameplay_fov",
+        "render_scale",
+        "msaa",
+        "enhanced_rendering",
+        "enhanced_graphics",
+        "volumetric_quality",
+        "shadow_quality",
+        "shadow_filter",
+        "enhanced_shadows",
+        "texture_pack",
+        "own_texture_pack",
+        "pcsx2_pack_background",
+        "pcsx2_pack_precache",
+        "probe_spheres",
+        "medial_axis_debug",
+        "ceiling_area_lights",
+        "environment_probe_debug",
+        "probe_gi_multiplier",
+        "nanotech_light",
+        "nanotech_light_red",
+        "nanotech_light_green",
+        "nanotech_light_blue",
+        "nanotech_light_brightness",
+        "nanotech_light_range",
+        "probe_normal_bias",
+        "probe_view_bias",
+    };
+
+    // The sun's nine keys, then the fill's.
+    for (const char* light : {"sun", "fill"}) {
+        // Each key of write_directional_light, behind the light's name.
+        for (const char* part :
+             {"direction_override",
+              "azimuth",
+              "elevation",
+              "colour_override",
+              "colour_r",
+              "colour_g",
+              "colour_b",
+              "intensity",
+              "shadow_distance"}) {
+            keys.push_back(std::string(light) + "_" + part);
+        }
+    }
+
+    keys.insert(
+        keys.end(),
+        {"gtao",
+         "gtao_quality",
+         "gtao_slices",
+         "gtao_steps",
+         "gtao_half_resolution",
+         "gtao_hi_z",
+         "gtao_radius",
+         "gtao_strength",
+         "texture_filter",
+         "effects_detail",
+         "transparent_back_faces_first",
+         "early_lighting_quality",
+         "temporal_quality",
+         "bloom_enabled",
+         "bloom_strength",
+         "bloom_threshold",
+         "bloom_knee",
+         "bloom_scatter",
+         "agx_preview",
+         "agx_exposure",
+         "agx_brightness",
+         "motion_blur",
+         "lily_momentum",
+         "motion_blur_strength",
+         "motion_blur_quality",
+         "motion_blur_radius",
+         "motion_blur_samples",
+         "motion_blur_min_motion",
+         "motion_blur_spread",
+         "motion_blur_depth_tolerance",
+         "motion_blur_cutscene_multiplier",
+         "temporal_sharpness",
+         "anisotropy",
+         "hdr",
+         "hdr_paper_white",
+         "hdr_peak",
+         "hdr_highlights",
+         "hdr_sdr_hue",
+         "hdr_sdr_chroma",
+         "hdr_blowout"}
+    );
+
+    return keys;
+}
+
+// A default save writes its keys in a fixed order: the window's, the picture's, the rest, then
+// every game fix (pinned as found before the save() split; the order is save()'s).
+void test_a_default_save_writes_its_keys_in_order(const std::filesystem::path& file) {
+    using namespace openrac;
+    std::filesystem::remove(file);
+    settings::load(file);
+    settings::save();
+    std::vector<std::string> want = {"display_mode", "monitor"};
+    const std::vector<std::string> picture = picture_keys();
+
+    want.insert(want.end(), picture.begin(), picture.end());
+    want.insert(
+        want.end(),
+        {"menu_size",
+         "vsync",
+         "frame_rate",
+         "show_fps",
+         "fps_place",
+         "gpu_breadcrumbs",
+         "menu_bar_key",
+         "texture_pack_key",
+         "menu_button",
+         "mute_unfocused",
+         "photo_metadata",
+         "photo_size",
+         "photo_shape",
+         "photo_file",
+         "draw_distance",
+         "active_distance",
+         "responsive_controls",
+         "low_latency_frames",
+         "skip_cutscenes",
+         "cutscene_widescreen",
+         "volume",
+         "touch_scale",
+         "touch_camera",
+         "touch_style"}
+    );
+
+    // Every fix of the table, in the table's order, after the settings.
+    for (int i = 0; i < fixes::count(); ++i) {
+        want.emplace_back(fixes::fix(i).key);
+    }
+
+    CHECK(keys_of(read_file(file)) == want);
+    std::filesystem::remove(file);
+}
+
+// A default save writes the words that read back as the defaults: "auto", "level", "display",
+// "match" and the enums' first names (pinned as found).
+void test_a_default_save_writes_the_default_words(const std::filesystem::path& file) {
+    using namespace openrac;
+    std::filesystem::remove(file);
+    settings::load(file);
+    settings::save();
+    const std::string text = read_file(file);
+
+    // Each line as save() writes the default (settings.cpp's name tables, first entries).
+    for (const char* line :
+         {"\ndisplay_mode = windowed\n",
+          "\naspect = 4:3\n",
+          "\naspect_custom = 16:9\n",
+          "\nhud = centre\n",
+          "\nanisotropy = auto\n",
+          "\nsun_shadow_distance = level\n",
+          "\nfill_shadow_distance = level\n",
+          "\nframe_rate = display\n",
+          "\nshow_fps = 0\n",
+          "\nfps_place = top_left\n",
+          "\nactive_distance = match\n",
+          "\nmotion_blur_quality = performance\n",
+          "\ngtao_quality = performance\n",
+          "\nmenu_button = start+back\n",
+          "\nvsync = on\n",
+          "\nhdr = off\n"}) {
+        CHECK(text.find(line) != std::string::npos);
+    }
+
+    // A 0 x 0 window, an empty pad layout and the detailed log off are left out.
+    for (const char* key : {"window_size", "touch_layout", "verbose_log", "kbm_"}) {
+        CHECK(text.find(key) == std::string::npos);
+    }
+
+    std::filesystem::remove(file);
+}
+
+// picture_lines is write_picture's lines and then the draw and active distance's, in that order.
+void test_picture_lines_are_the_picture_keys_and_the_distances(const std::filesystem::path& file) {
+    using namespace openrac;
+    std::filesystem::remove(file);
+    settings::load(file);
+    std::vector<std::string> want = picture_keys();
+
+    want.emplace_back("draw_distance");
+    want.emplace_back("active_distance");
+    CHECK(keys_of(settings::picture_lines()) == want);
+    settings::get().original_active_distance = true;
+    CHECK(settings::picture_lines().ends_with("draw_distance = 400\nactive_distance = original\n"));
+}
+
+// The summary line of the defaults, from summary()'s format and the Settings defaults.
+void test_the_summary_of_the_defaults(const std::filesystem::path& file) {
+    using namespace openrac;
+    std::filesystem::remove(file);
+    settings::load(file);
+    CHECK(
+        settings::summary()
+        == "windowed (default size, display 0), picture 4:3, 100% scale, 4 sample(s), anisotropy "
+           "auto, frames display, vsync on, volume 100"
+    );
+    // A window size, a cap, a count of anisotropy and the detailed log each show.
+    auto& s = settings::get();
+
+    s.window_width = 1280;
+    s.window_height = 720;
+    s.frame_rate = settings::FrameRate::Capped;
+    s.frame_cap = 144;
+    s.anisotropy = 8;
+    s.verbose_log = true;
+    CHECK(
+        settings::summary()
+        == "windowed (1280x720, display 0), picture 4:3, 100% scale, 4 sample(s), anisotropy 8, "
+           "frames 144, vsync on, volume 100, detailed log"
+    );
+}
+
+// Saves `want` as the settings, reads the file back and returns what load() made of it.
+openrac::settings::Settings saved_and_loaded(
+    const std::filesystem::path& file, const openrac::settings::Settings& want
+) {
+    using namespace openrac;
+    std::filesystem::remove(file);
+    settings::load(file);
+    settings::get() = want;
+    settings::save();
+    settings::load(file);
+
+    return settings::get();
+}
+
+// The window's and picture's keys each come back from a save as they were set.
+void test_window_and_picture_keys_round_trip(const std::filesystem::path& file) {
+    using namespace openrac;
+    settings::Settings want;
+
+    want.display_mode = settings::DisplayMode::Borderless;
+    want.monitor = 3;
+    want.window_width = 1280;
+    want.window_height = 720;
+    want.aspect = settings::Aspect::Custom;
+    want.aspect_custom_x = 21;
+    want.aspect_custom_y = 9;
+    want.hud = settings::Hud::Edges;
+    want.gameplay_fov = 115;  // a five-point step between 80 and 120
+    want.render_scale = 75;
+    want.msaa = 8;
+    want.enhanced_rendering = true;
+    want.enhanced_graphics = false;
+    want.volumetric_quality = renderer::VolumetricQuality::High;
+    want.shadow_quality = renderer::ShadowQuality::Low;
+    want.shadow_filter = renderer::ShadowFilter::Fast;
+    want.enhanced_shadows = false;
+    want.texture_pack = false;
+    want.own_texture_pack = false;
+    want.pcsx2_pack_background = false;
+    want.pcsx2_pack_precache = true;
+    want.transparent_back_faces_first = true;
+    want.early_lighting_quality = renderer::EarlyLightingQuality::High;
+    want.temporal_quality = renderer::TemporalQuality::NativeAA;
+    want.texture_filter = renderer::TextureFilter::Normal;
+    want.effects_detail = renderer::render_opt::EffectsDetail::Low;
+    want.anisotropy = 16;
+    const settings::Settings got = saved_and_loaded(file, want);
+
+    CHECK(got.display_mode == want.display_mode && got.monitor == want.monitor);
+    CHECK(got.window_width == want.window_width && got.window_height == want.window_height);
+    CHECK(got.aspect == want.aspect && got.hud == want.hud);
+    CHECK(got.aspect_custom_x == want.aspect_custom_x);
+    CHECK(got.aspect_custom_y == want.aspect_custom_y);
+    CHECK(got.gameplay_fov == want.gameplay_fov && got.render_scale == want.render_scale);
+    CHECK(got.msaa == want.msaa && got.anisotropy == want.anisotropy);
+    CHECK(got.enhanced_rendering && !got.enhanced_graphics && !got.enhanced_shadows);
+    CHECK(got.volumetric_quality == want.volumetric_quality);
+    CHECK(got.shadow_quality == want.shadow_quality && got.shadow_filter == want.shadow_filter);
+    CHECK(!got.texture_pack && !got.own_texture_pack);
+    CHECK(!got.pcsx2_pack_background && got.pcsx2_pack_precache);
+    CHECK(got.transparent_back_faces_first);
+    CHECK(got.early_lighting_quality == want.early_lighting_quality);
+    CHECK(got.temporal_quality == want.temporal_quality);
+    CHECK(got.texture_filter == want.texture_filter);
+    CHECK(got.effects_detail == want.effects_detail);
+}
+
+// The effects' tuning (nanotech light, occlusion, bloom, AgX, motion blur) comes back from a save as
+// it was set; the numbers are halves, quarters and eighths, which print and read exactly.
+void test_effects_tuning_round_trips(const std::filesystem::path& file) {
+    using namespace openrac;
+    settings::Settings want;
+
+    want.nanotech_light = {false, {0.25f, 0.5f, 0.75f}, 4.5f, 6.25f};
+    want.gtao = false;
+    want.gtao_settings = {renderer::GtaoQuality::Low, 8, 12, false, true, 2.5f, 1.5f};
+    want.bloom = {true, 0.5f, 2.5f, 0.25f, 0.75f};
+    want.agx_preview = false;
+    want.agx_exposure = -1.5f;
+    want.agx_brightness = 0.75f;
+    want.motion_blur = false;
+    want.lily_momentum = 0.5f;
+    want.motion_blur_strength = 0.75f;
+    want.motion_blur_settings = {32, 24, 2.5f, 0.25f, 0.03125f, 1.5f, true};
+    want.temporal_sharpness = 0.75f;
+    const settings::Settings got = saved_and_loaded(file, want);
+
+    CHECK(!got.nanotech_light.enabled && got.nanotech_light.colour == want.nanotech_light.colour);
+    CHECK(got.nanotech_light.brightness == 4.5f && got.nanotech_light.range == 6.25f);
+    CHECK(!got.gtao && got.gtao_settings.quality == renderer::GtaoQuality::Low);
+    CHECK(got.gtao_settings.slices == 8 && got.gtao_settings.steps == 12);
+    CHECK(!got.gtao_settings.half_resolution && got.gtao_settings.hi_z);
+    CHECK(got.gtao_settings.radius == 2.5f && got.gtao_settings.strength == 1.5f);
+    CHECK(got.bloom.enabled && got.bloom.strength == 0.5f && got.bloom.threshold == 2.5f);
+    CHECK(got.bloom.knee == 0.25f && got.bloom.scatter == 0.75f);
+    CHECK(!got.agx_preview && got.agx_exposure == -1.5f && got.agx_brightness == 0.75f);
+    CHECK(!got.motion_blur && got.lily_momentum == 0.5f && got.motion_blur_strength == 0.75f);
+    const auto& blur = got.motion_blur_settings;
+
+    CHECK(blur.max_radius == 32 && blur.samples == 24 && blur.quality);
+    CHECK(blur.min_motion == 2.5f && blur.spread == 0.25f);
+    CHECK(blur.depth_tolerance == 0.03125f && blur.cutscene_multiplier == 1.5f);
+    CHECK(got.temporal_sharpness == 0.75f);
+}
+
+// The HDR levels, the frames, the counter, the photo, the distances, the controls' switches, the
+// volume, the pad style, the detailed log and the keyboard and mouse's keys come back from a save.
+void test_the_other_keys_round_trip(const std::filesystem::path& file) {
+    using namespace openrac;
+    settings::Settings want;
+
+    want.hdr = hdr::Mode::On;
+    want.hdr_paper_white = 300;
+    want.hdr_peak = 1000;
+    want.hdr_highlights = 50;
+    want.hdr_sdr_hue = 25;
+    want.hdr_sdr_chroma = 75;
+    want.hdr_blowout = 10;
+    want.menu_size = 125;
+    want.vsync = settings::VSync::Adaptive;
+    want.frame_rate = settings::FrameRate::Capped;
+    want.frame_cap = 144;
+    want.fps_place = settings::FrameCounterPlace::BottomRight;
+    want.gpu_breadcrumbs = false;
+    want.mute_unfocused = true;
+    want.photo_metadata = false;
+    want.photo_size = "4K";
+    want.photo_shape = "16:9";
+    want.photo_file = "JPEG";
+    want.draw_distance = 150;
+    want.original_active_distance = true;
+    want.responsive_controls = true;
+    want.low_latency_frames = true;
+    want.skip_cutscenes = false;
+    want.cutscene_widescreen = true;
+    want.volume = 40;
+    want.touch_style = 1;
+    want.verbose_log = true;
+    want.keyboard_mouse = {{"look_speed", "3"}, {"invert", "1"}};
+    const settings::Settings got = saved_and_loaded(file, want);
+
+    CHECK(got.hdr == want.hdr && got.hdr_paper_white == 300 && got.hdr_peak == 1000);
+    CHECK(got.hdr_highlights == 50 && got.hdr_sdr_hue == 25);
+    CHECK(got.hdr_sdr_chroma == 75 && got.hdr_blowout == 10);
+    CHECK(got.menu_size == 125 && got.vsync == want.vsync);
+    CHECK(got.frame_rate == want.frame_rate && got.frame_cap == 144);
+    CHECK(got.fps_place == want.fps_place && !got.gpu_breadcrumbs && got.mute_unfocused);
+    CHECK(!got.photo_metadata && got.photo_size == "4K");
+    CHECK(got.photo_shape == "16:9" && got.photo_file == "JPEG");
+    CHECK(got.draw_distance == 150 && got.original_active_distance);
+    CHECK(got.responsive_controls && got.low_latency_frames);
+    CHECK(!got.skip_cutscenes && got.cutscene_widescreen);
+    CHECK(got.volume == 40 && got.touch_style == 1 && got.verbose_log);
+    CHECK(got.keyboard_mouse == want.keyboard_mouse);
+    CHECK(read_file(file).find("kbm_look_speed = 3\n") != std::string::npos);
+}
+
+// Each named frame rate, and a cap at either end of the file's range, comes back from a save.
+void test_frame_rates_round_trip(const std::filesystem::path& file) {
+    using namespace openrac;
+    using settings::FrameRate;
+
+    // The three named rates, by their word.
+    for (FrameRate rate : {FrameRate::Original, FrameRate::Display, FrameRate::Unlimited}) {
+        settings::Settings want;
+
+        want.frame_rate = rate;
+        CHECK(saved_and_loaded(file, want).frame_rate == rate);
+    }
+
+    // A cap at the file's least and most (kFrameCapMin, kFrameCapMax).
+    for (int cap : {settings::kFrameCapMin, settings::kFrameCapMax}) {
+        settings::Settings want;
+
+        want.frame_rate = FrameRate::Capped;
+        want.frame_cap = cap;
+        const settings::Settings got = saved_and_loaded(file, want);
+
+        CHECK(got.frame_rate == FrameRate::Capped && got.frame_cap == cap);
+    }
+}
+
+// Writes `text` as the file and loads it.
+openrac::settings::Settings& loaded(const std::filesystem::path& file, const char* text) {
+    std::ofstream(file, std::ios::trunc) << text;
+    openrac::settings::load(file);
+    return openrac::settings::get();
+}
+
+// White space around a key and a value (a carriage return too) is trimmed, a comment line and a
+// line without "=" hold no setting, and the last line of a key wins.
+void test_lines_are_trimmed_and_comments_skipped(const std::filesystem::path& file) {
+    CHECK(loaded(file, "  monitor =  2  \r\n").monitor == 2);
+    CHECK(loaded(file, "# monitor = 5\n").monitor == 0);
+    CHECK(loaded(file, "   # monitor = 5\n").monitor == 0);
+    CHECK(loaded(file, "monitor 5\n").monitor == 0);
+    CHECK(loaded(file, "monitor = 2\nmonitor = 3\n").monitor == 3);
+    // A value the port cannot read keeps the line before it.
+    CHECK(loaded(file, "monitor = 2\nmonitor = 3x\n").monitor == 2);
+}
+
+// A number outside the range a key holds, or with text after it, keeps the default (the ranges
+// are load()'s parse_int calls and the header's limits).
+void test_numbers_out_of_range_keep_the_default(const std::filesystem::path& file) {
+    const openrac::settings::Settings defaults;
+
+    CHECK(loaded(file, "monitor = 65\n").monitor == 0);  // 64 the most
+    CHECK(loaded(file, "render_scale = 24\nrender_scale = 401\n").render_scale == 100);
+    CHECK(loaded(file, "render_scale = 25\n").render_scale == 25);    // the least
+    CHECK(loaded(file, "render_scale = 400\n").render_scale == 400);  // the most
+    CHECK(loaded(file, "volume = 101\n").volume == 100);
+    CHECK(loaded(file, "volume = -1\n").volume == 100);
+    CHECK(loaded(file, "menu_size = 251\nmenu_size = 49\n").menu_size == 100);
+    CHECK(loaded(file, "touch_style = 2\n").touch_style == 0);
+    CHECK(loaded(file, "hdr_highlights = 101\n").hdr_highlights == 100);
+    CHECK(loaded(file, "gtao_slices = 13\n").gtao_settings.slices == defaults.gtao_settings.slices);
+    CHECK(loaded(file, "gtao_steps = 3\n").gtao_settings.steps == defaults.gtao_settings.steps);
+    const auto& blur = defaults.motion_blur_settings;
+
+    CHECK(
+        loaded(file, "motion_blur_radius = 0\n").motion_blur_settings.max_radius == blur.max_radius
+    );
+    CHECK(loaded(file, "motion_blur_samples = 65\n").motion_blur_settings.samples == blur.samples);
+    CHECK(
+        loaded(file, "motion_blur_depth_tolerance = 0.06\n").motion_blur_settings.depth_tolerance
+        == blur.depth_tolerance
+    );
+    CHECK(
+        loaded(file, "nanotech_light_range = 0.05\n").nanotech_light.range
+        == defaults.nanotech_light.range
+    );
+    CHECK(loaded(file, "agx_exposure = 4.5\n").agx_exposure == defaults.agx_exposure);
+}
+
+// A window size and a custom shape need two numbers from 1 to 100000 with their own separator.
+void test_pairs_need_their_separator_and_range(const std::filesystem::path& file) {
+    // Each bad size keeps the default 0 x 0.
+    for (const char* text :
+         {"window_size = 0x720\n",
+          "window_size = 1920*1080\n",
+          "window_size = 1920x1080x\n",
+          "window_size = 100001x720\n",
+          "window_size = 1920\n"}) {
+        const auto& s = loaded(file, text);
+
+        CHECK(s.window_width == 0 && s.window_height == 0);
+    }
+
+    const auto& s = loaded(file, "aspect_custom = 21:9\naspect_custom = 64x27\n");
+
+    CHECK(s.aspect_custom_x == 21 && s.aspect_custom_y == 9);
+}
+
+// A sample count is one of the list's: "off" and 0 read as 1, another number keeps the default.
+void test_listed_counts(const std::filesystem::path& file) {
+    CHECK(loaded(file, "msaa = off\n").msaa == 1);
+    CHECK(loaded(file, "msaa = 0\n").msaa == 1);
+    CHECK(loaded(file, "msaa = 3\n").msaa == 4);
+    CHECK(loaded(file, "msaa = 16\n").msaa == 16);
+    // Pinned as found: "anisotropy = 0" is the list's "off" (1), not "auto" (0), though the file
+    // writes the default as "auto" and the header calls 0 the mode's default.
+    CHECK(loaded(file, "anisotropy = 0\n").anisotropy == 1);
+    CHECK(loaded(file, "anisotropy = off\n").anisotropy == 1);
+    // Draw distance's list has 0 (Unlimited), so "off" is 1, which its list does not have.
+    CHECK(loaded(file, "draw_distance = 0\n").draw_distance == 0);
+    CHECK(loaded(file, "draw_distance = off\n").draw_distance == 400);
+    CHECK(loaded(file, "draw_distance = 300\n").draw_distance == 400);
+}
+
+// A frame rate word or a cap within 20 to 1000; another keeps Display.
+void test_frame_rate_words_and_caps(const std::filesystem::path& file) {
+    using openrac::settings::FrameRate;
+    CHECK(loaded(file, "frame_rate = 19\n").frame_rate == FrameRate::Display);
+    CHECK(loaded(file, "frame_rate = 1001\n").frame_rate == FrameRate::Display);
+    CHECK(loaded(file, "frame_rate = fast\n").frame_rate == FrameRate::Display);
+    const auto& s = loaded(file, "frame_rate = 75\n");
+
+    CHECK(s.frame_rate == FrameRate::Capped && s.frame_cap == 75);
+    CHECK(loaded(file, "frame_rate = original\n").frame_rate == FrameRate::Original);
+    CHECK(loaded(file, "frame_rate = unlimited\n").frame_rate == FrameRate::Unlimited);
+}
+
+// A file from before vsync waits for the display only at the Display rate; a vsync line, before or
+// after, wins; a frame_rate line the port cannot read is no frame rate.
+void test_an_old_file_takes_vsync_from_its_frame_rate(const std::filesystem::path& file) {
+    using openrac::settings::VSync;
+    CHECK(loaded(file, "frame_rate = display\n").vsync == VSync::On);
+    CHECK(loaded(file, "frame_rate = 144\n").vsync == VSync::Off);
+    CHECK(loaded(file, "frame_rate = unlimited\n").vsync == VSync::Off);
+    CHECK(loaded(file, "frame_rate = 144\nvsync = adaptive\n").vsync == VSync::Adaptive);
+    CHECK(loaded(file, "vsync = off\nframe_rate = display\n").vsync == VSync::Off);
+    CHECK(loaded(file, "frame_rate = fast\n").vsync == VSync::On);
+    // Pinned as found: an unreadable vsync line does not count as one, so the rate decides.
+    CHECK(loaded(file, "vsync = sometimes\nframe_rate = 144\n").vsync == VSync::Off);
+}
+
+// An old file's keys: "low" volumetrics read as medium, a field of view snaps to the nearest
+// five-point step (a half step rounds up), and the fullscreen switch turns a window borderless.
+void test_old_values_are_migrated(const std::filesystem::path& file) {
+    using namespace openrac;
+    CHECK(
+        loaded(file, "volumetric_quality = low\n").volumetric_quality
+        == renderer::VolumetricQuality::Medium
+    );
+    // (87 + 2) / 5 * 5 is 85 and (88 + 2) / 5 * 5 is 90, in whole numbers.
+    CHECK(loaded(file, "gameplay_fov = 87\n").gameplay_fov == 85);
+    CHECK(loaded(file, "gameplay_fov = 88\n").gameplay_fov == 90);
+    CHECK(loaded(file, "gameplay_fov = 121\n").gameplay_fov == settings::kDefaultGameplayFov);
+    using settings::DisplayMode;
+    CHECK(loaded(file, "fullscreen = yes\n").display_mode == DisplayMode::Borderless);
+    CHECK(loaded(file, "fullscreen = maybe\n").display_mode == DisplayMode::Windowed);
+    CHECK(
+        loaded(file, "display_mode = borderless\nfullscreen = 0\n").display_mode
+        == DisplayMode::Borderless
+    );
+    // Pinned as found: the fullscreen line after display_mode = windowed still turns the window
+    // borderless, though load()'s comment says a file with both keys is display_mode's.
+    CHECK(
+        loaded(file, "display_mode = windowed\nfullscreen = 1\n").display_mode
+        == DisplayMode::Borderless
+    );
+    CHECK(
+        loaded(file, "fullscreen = 1\ndisplay_mode = windowed\n").display_mode
+        == DisplayMode::Windowed
+    );
+}
+
+// The keys the port no longer has (the strafe, the merged switches, the rim light's, the old
+// resolution) are read without changing a setting, and a save leaves them out.
+void test_dropped_keys_are_left_out_of_a_save(const std::filesystem::path& file) {
+    using namespace openrac;
+    const settings::Settings defaults;
+
+    const auto& s = loaded(
+        file,
+        "strafe = 1\nlock_strafe = 1\nfresh_input = 1\ncamera_latch = 1\nresolution = 640x480\n"
+        "movie_standard_aspect = 1\noriginal_lod = 1\nmenu_bar = 0\nrim_light = 1\n"
+        "rim_light_strength = 9\nprobe_lighting = 0\n"
+    );
+    CHECK(!s.responsive_controls);
+    CHECK(s.draw_distance == defaults.draw_distance && s.aspect == defaults.aspect);
+    CHECK(s.enhanced_graphics == defaults.enhanced_graphics);
+    settings::save();
+    const std::vector<std::string> keys = keys_of(read_file(file));
+
+    // None of the dropped keys is written back.
+    for (const char* dropped :
+         {"strafe",
+          "lock_strafe",
+          "fresh_input",
+          "camera_latch",
+          "resolution",
+          "movie_standard_aspect",
+          "original_lod",
+          "menu_bar",
+          "rim_light",
+          "rim_light_strength",
+          "probe_lighting"}) {
+        CHECK(std::find(keys.begin(), keys.end(), dropped) == keys.end());
+    }
+}
+
+// Words with a fixed list: an active distance other than its two words, an empty key name, and a
+// photo's names kept as written.
+void test_words_and_names(const std::filesystem::path& file) {
+    CHECK(!loaded(file, "active_distance = far\n").original_active_distance);
+    CHECK(loaded(file, "active_distance = original\n").original_active_distance);
+    CHECK(loaded(file, "texture_pack_key = \n").texture_pack_key == "Ctrl+F2");
+    CHECK(loaded(file, "menu_button = \n").menu_bar_button == "start+back");
+    CHECK(loaded(file, "photo_size = \n").photo_size.empty());  // kept as written, empty too
+    CHECK(loaded(file, "kbm_look = 2 3\n").keyboard_mouse.at("look") == "2 3");
+    // A game option's value past the file's range (1000000) is not remembered.
+    CHECK(loaded(file, "game_x = 1000001\n").game_options.empty());
+    CHECK(loaded(file, "game_x = -1000000\n").game_options.at("game_x") == -1000000);
+}
+
+// A directional light key the light does not have changes nothing; the angles, intensity and
+// shadow reach take their ends (settings.cpp parse_directional_light, shadow_settings.h).
+void test_directional_light_keys_and_ends(const std::filesystem::path& file) {
+    using namespace openrac;
+    const settings::DirectionalLightSettings defaults;
+    const auto& bad = loaded(file, "sun_bogus = 1\nfill_colour_a = 0\nsun_colour_r = 0.5x\n");
+
+    CHECK(bad.sun_light.colour == defaults.colour && bad.fill_light.colour == defaults.colour);
+    const auto& s = loaded(
+        file,
+        "sun_azimuth = -180\nsun_elevation = -90\nsun_intensity = 8\nsun_shadow_distance = 16\n"
+        "fill_azimuth = 180\nfill_elevation = 90\nfill_intensity = 0\n"
+        "fill_shadow_distance = 1024\n"
+    );
+    CHECK(s.sun_light.azimuth == -180.f && s.sun_light.elevation == -90.f);
+    CHECK(s.sun_light.intensity == settings::DirectionalLightSettings::kMaxIntensity);
+    CHECK(s.sun_light.shadow_distance == renderer::kMinDirectionalShadowDistance);
+    CHECK(s.fill_light.azimuth == 180.f && s.fill_light.elevation == 90.f);
+    CHECK(s.fill_light.intensity == 0.f);
+    CHECK(s.fill_light.shadow_distance == renderer::kMaxDirectionalShadowDistance);
+    const auto& past =
+        loaded(file, "sun_azimuth = 181\nsun_shadow_distance = 15\nfill_shadow_distance = 1025\n");
+    CHECK(past.sun_light.azimuth == defaults.azimuth);
+    CHECK(!past.sun_light.shadow_distance && !past.fill_light.shadow_distance);
+    // "level" after a reach clears it.
+    CHECK(!loaded(file, "sun_shadow_distance = 64\nsun_shadow_distance = level\n")
+               .sun_light.shadow_distance);
+}
+
+// The output gain is the volume over 100, held to 0 to 100, and 0 while muted or quiet; load()
+// takes the file's volume.
+void test_the_output_gain(const std::filesystem::path& file) {
+    using namespace openrac;
+    CHECK(loaded(file, "volume = 40\n").volume == 40);
+    CHECK(settings::output_gain() == 40.0f / 100.0f);
+    settings::set_volume(25);
+    CHECK(settings::output_gain() == 0.25f);
+    settings::set_volume(150);
+    CHECK(settings::get().volume == 100 && settings::output_gain() == 1.0f);
+    settings::set_volume(-5);
+    CHECK(settings::get().volume == 0 && settings::output_gain() == 0.0f);
+    settings::set_volume(50);
+    settings::set_muted(true);
+    CHECK(settings::output_gain() == 0.0f);
+    settings::set_muted(false);
+    CHECK(settings::output_gain() == 0.5f);
+    settings::set_quiet(true);
+    CHECK(settings::output_gain() == 0.0f);
+    settings::set_quiet(false);
+    CHECK(settings::output_gain() == 0.5f);
+}
+
+// The menu's choices put Off before the quality levels; the draw distance's factor is the percent
+// over 100; the fill light follows the session's override over the level's.
+void test_the_header_helpers() {
+    using namespace openrac;
+    settings::Settings s;
+
+    s.enhanced_shadows = false;
+    CHECK(s.shadow_quality_choice() == 0);
+    s.set_shadow_quality_choice(1);
+    CHECK(s.enhanced_shadows && s.shadow_quality == renderer::ShadowQuality::Low);
+    CHECK(s.shadow_quality_choice() == 1);
+    s.gtao = false;
+    CHECK(s.occlusion_quality_choice() == 0);
+    s.set_occlusion_quality_choice(3);  // Quality, the third level, plus one
+    CHECK(s.gtao && s.gtao_settings.quality == renderer::GtaoQuality::Quality);
+    CHECK(s.occlusion_quality_choice() == 3);
+    s.draw_distance = 150;
+    CHECK(s.draw_distance_scale() == 1.5f && !s.original_draw_distance());
+    s.draw_distance = 100;
+    CHECK(s.draw_distance_scale() == 1.0f && s.original_draw_distance());
+    s.draw_distance = 0;
+    CHECK(s.draw_distance_scale() == 0.0f);
+    CHECK(s.fill_light_enabled(true) && !s.fill_light_enabled(false));
+    s.fill_light_override = false;
+    CHECK(!s.fill_light_enabled(true));
+    // 0.25 + (0.75 - 0.5) * 1.6 is 0.65, within a float's rounding.
+    s.agx_brightness = 0.75f;
+    CHECK(std::abs(s.adjusted_agx_exposure() - 0.65f) < 1e-6f);
+}
+
+// The model numbers' ends: Adreno below 640, Mali-G below 70, Vega up to 11, Radeon R up to 7 with
+// " Graphics" after it (settings.cpp low_end_gpu's limits).
+void test_low_end_gpu_ends() {
+    using openrac::settings::low_end_gpu;
+    CHECK(low_end_gpu("Adreno (TM) 630"));
+    CHECK(!low_end_gpu("Adreno (TM) 640"));
+    CHECK(low_end_gpu("Mali-G68 MC4"));
+    CHECK(!low_end_gpu("Mali-G71 MP2"));
+    CHECK(low_end_gpu("Mali-400 MP"));
+    CHECK(low_end_gpu("AMD Radeon(TM) Vega 11 Graphics"));
+    CHECK(!low_end_gpu("AMD Radeon(TM) Vega 12 Graphics"));
+    CHECK(!low_end_gpu("AMD Radeon R9 200 Series"));
+    CHECK(!low_end_gpu("AMD Radeon R7 M260"));  // no " Graphics": a laptop's own card
+    CHECK(!low_end_gpu("NVIDIA GeForce GTX 750"));
+    CHECK(!low_end_gpu(""));
+    // Pinned as found: the Mali-G310 (a 2022 entry GPU) reads as model 310, past 70, so not weak.
+    CHECK(!low_end_gpu("Mali-G310"));
+}
+
 }  // namespace
 
 int main() {
     using namespace openrac;
     const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
+
     const auto folder =
         std::filesystem::temp_directory_path() / ("openrac-settings-" + std::to_string(stamp));
+
+    // A folder that cannot be made leaves nothing to test in.
     if (!std::filesystem::create_directory(folder)) {
         return 1;
     }
+
     const auto file = folder / "settings.ini";
+
     settings::load(file);
     CHECK(settings::get().gtao);
     CHECK(!settings::get().ceiling_area_lights);
@@ -765,6 +1558,30 @@ int main() {
     test_first_start_graphics(file);
     test_menu_bar_key(file);
     test_draw_distance(file);
+    test_a_default_save_writes_its_keys_in_order(file);
+    test_a_default_save_writes_the_default_words(file);
+    test_picture_lines_are_the_picture_keys_and_the_distances(file);
+    test_the_summary_of_the_defaults(file);
+    test_window_and_picture_keys_round_trip(file);
+    test_effects_tuning_round_trips(file);
+    test_the_other_keys_round_trip(file);
+    test_frame_rates_round_trip(file);
+    test_lines_are_trimmed_and_comments_skipped(file);
+    test_numbers_out_of_range_keep_the_default(file);
+    test_pairs_need_their_separator_and_range(file);
+    test_listed_counts(file);
+    test_frame_rate_words_and_caps(file);
+    test_an_old_file_takes_vsync_from_its_frame_rate(file);
+    test_old_values_are_migrated(file);
+    test_dropped_keys_are_left_out_of_a_save(file);
+    test_words_and_names(file);
+    test_directional_light_keys_and_ends(file);
+    test_the_output_gain(file);
+    test_the_header_helpers();
+    test_low_end_gpu_ends();
+    // The tests above leave their own values; the checks below start from a file without keys.
+    std::filesystem::remove(file);
+    settings::load(file);
     CHECK(settings::get().texture_filter == renderer::TextureFilter::EdgeAware);
     CHECK(settings::get().anisotropy == 0);
     CHECK(settings::get().anisotropy_samples(true) == 4);
@@ -773,6 +1590,8 @@ int main() {
     settings::save();
     settings::load(file);
     CHECK(settings::get().anisotropy == 0);
+
+    // Each anisotropy count reads, applies to both modes and survives a save.
     for (int samples : settings::kAnisotropies) {
         std::ofstream(file) << "anisotropy = " << samples << "\n";
         settings::load(file);
@@ -782,6 +1601,8 @@ int main() {
         settings::load(file);
         CHECK(settings::get().anisotropy == samples);
     }
+
+    // "auto" and an unknown word keep the mode's default.
     for (const char* value : {"auto", "invalid"}) {
         std::ofstream(file) << "anisotropy = " << value << "\n";
         settings::load(file);
@@ -789,6 +1610,7 @@ int main() {
         CHECK(settings::get().anisotropy_samples(false) == 1);
     }
 
+    // Each filter survives a save and a load.
     for (auto filter : {renderer::TextureFilter::Normal, renderer::TextureFilter::EdgeAware}) {
         settings::get().texture_filter = filter;
         settings::save();
@@ -796,6 +1618,7 @@ int main() {
         settings::load(file);
         CHECK(settings::get().texture_filter == filter);
     }
+
     CHECK(std::string(settings::name(renderer::TextureFilter::EdgeAware)) == "Edge-aware (2x)");
     CHECK(std::string(settings::name(renderer::TextureFilter::Count)) == "Edge-aware (2x)");
     std::ofstream(file) << "texture_filter = bspline\n";
@@ -822,6 +1645,7 @@ int main() {
     settings::load(file);
     CHECK(settings::get().texture_filter == renderer::TextureFilter::EdgeAware);
     auto& options = settings::get();
+
     CHECK(options.enhanced_graphics && options.gtao);
     CHECK(!options.enhanced_rendering);
     CHECK(options.gtao_settings.quality == renderer::GtaoQuality::Performance);
@@ -832,6 +1656,7 @@ int main() {
     CHECK(options.enhanced_graphics);
     settings::save();
     const std::string migrated{std::istreambuf_iterator<char>(std::ifstream(file).rdbuf()), {}};
+
     CHECK(migrated.find("probe_lighting =") == std::string::npos);
     options.gtao_settings.strength = .7f;
     options.enhanced_rendering = true;
@@ -869,17 +1694,22 @@ int main() {
                            "probe_gi_multiplier = -1\n";
     settings::load(file);
     CHECK(options.probe_gi_multiplier == 1.0f);
+
+    // The multiplier's ends survive a save and a load.
     for (float multiplier : {0.0f, 5.0f}) {
         options.probe_gi_multiplier = multiplier;
         settings::save();
         settings::load(file);
         CHECK(options.probe_gi_multiplier == multiplier);
     }
+
     std::ofstream(file) << "probe_normal_bias = nan\nprobe_normal_bias = 3\n"
                            "probe_normal_bias = -1\nprobe_view_bias = inf\n"
                            "probe_view_bias = 3\nprobe_view_bias = -1\n";
     settings::load(file);
     CHECK(options.probe_normal_bias == 0.5f && options.probe_view_bias == 0.5f);
+
+    // The biases' ends survive a save and a load.
     for (float bias : {0.0f, 2.0f}) {
         options.probe_normal_bias = bias;
         options.probe_view_bias = 2.0f - bias;
@@ -888,6 +1718,8 @@ int main() {
         CHECK(options.probe_normal_bias == bias);
         CHECK(options.probe_view_bias == 2.0f - bias);
     }
+
+    // Each occlusion quality survives a save and a load.
     for (auto quality :
          {renderer::GtaoQuality::Quality,
           renderer::GtaoQuality::Low,
@@ -897,6 +1729,7 @@ int main() {
         settings::load(file);
         CHECK(options.gtao_settings.quality == quality);
     }
+
     // The depth hierarchy remains independently switchable and survives a save/load cycle.
     for (bool enabled : {false, true}) {
         options.gtao_settings.hi_z = enabled;
@@ -904,6 +1737,7 @@ int main() {
         settings::load(file);
         CHECK(options.gtao_settings.hi_z == enabled);
     }
+
     std::ofstream(file) << "gtao_quality = quality\n";
     settings::load(file);
     CHECK(options.gtao_settings.quality == renderer::GtaoQuality::Quality);
@@ -936,5 +1770,6 @@ int main() {
     // Only this test's file and newly created empty folder are removed.
     std::filesystem::remove(file);
     std::filesystem::remove(folder);
+
     return test::result();
 }
