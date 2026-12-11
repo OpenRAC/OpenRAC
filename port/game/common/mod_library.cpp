@@ -198,7 +198,7 @@ std::string writable_by_others(const std::filesystem::path& path) {
 void* open(const std::filesystem::path& path, std::string& error) {
 #if !defined(__ANDROID__)
     // A library another user could swap is refused before it runs.
-    if (std::string why = writable_by_others(path); !why.empty()) {
+    if (const std::string why = writable_by_others(path); !why.empty()) {
         error = why;
         return nullptr;
     }
@@ -209,6 +209,7 @@ void* open(const std::filesystem::path& path, std::string& error) {
     // 0500: read and run for the owner only.
     chmod(path.c_str(), 0500);
 #endif
+    // NOLINTNEXTLINE(misc-const-correctness): the handle is returned as void*, which a const pointee cannot become
     void* library = dlopen(path.c_str(), RTLD_NOW | RTLD_LOCAL);
 
     // dlerror says why; it can be null, so a plain reason stands in.

@@ -115,6 +115,8 @@ namespace openrac::mods {
 
 using namespace detail;
 
+// NOLINTBEGIN(cppcoreguidelines-avoid-non-const-global-variables): the mods' free functions carry no state pointer (11.4)
+
 bool g_frame_callbacks = false;
 
 namespace detail {
@@ -181,9 +183,11 @@ std::vector<crash::ModImage> g_images;
 openrac_api g_api;
 // The same table for a mod not allowed native Vulkan: its graphics call hides the Vulkan handles.
 openrac_api g_api_without_native_vulkan;
+
+// NOLINTEND(cppcoreguidelines-avoid-non-const-global-variables)
 // A number for this run of the program, so a snapshot of another run is loaded cold. Set once at
 // start.
-const std::uint64_t g_snapshot_session = [] {
+const std::uint64_t kSnapshotSession = [] {
     const auto clock =
         static_cast<std::uint64_t>(std::chrono::steady_clock::now().time_since_epoch().count());
     const auto address = static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(&g_api));
@@ -197,7 +201,7 @@ struct SnapshotHeader {
     std::uint32_t version;                       // kSnapshotVersion.
     std::uint32_t header_size;                   // The size of this header.
     std::uint64_t frame;                         // The program's frame count.
-    std::uint64_t session;                       // g_snapshot_session of the run that saved it.
+    std::uint64_t session;                       // kSnapshotSession of the run that saved it.
     std::uint32_t metadata_size;                 // The bytes of allocation records used.
     openrac_guest_allocation_state allocations;  // The guest allocator's state.
     gaddr stack_pointer;                         // The guest stack pointer.
@@ -255,7 +259,7 @@ int snapshot_save(void* output, std::size_t size) {
     header.version = kSnapshotVersion;
     header.header_size = sizeof(header);
     header.frame = state.frame;
-    header.session = g_snapshot_session;
+    header.session = kSnapshotSession;
     openrac_guest_get_allocation_state(&header.allocations);
     header.stack_pointer = openrac_guest_sp;
     header.display_chain = state.display_chain;
@@ -294,9 +298,9 @@ int snapshot_save(void* output, std::size_t size) {
     return 0;
 }
 
-// Loads the snapshot `input` of `size` bytes into the running game. 0 when done, -1 when refused;
-// a cold load of another run may fail after it has changed the level programs.
-int snapshot_load(const void* input, std::size_t size) {
+// True when a snapshot may be loaded now: from a tick boundary callback, with every host call, and
+// `input` of a `size` a snapshot has.
+bool can_load_snapshot(const void* input, std::size_t size) {
     // Loaded only from a tick boundary callback, with every host call, and a size a snapshot has.
     if (!g_in_tick_boundary || g_tick_mod == nullptr || input == nullptr || snapshot_size() == 0
         || g_host == nullptr || g_host->loaded_level == nullptr
@@ -306,13 +310,15 @@ int snapshot_load(const void* input, std::size_t size) {
         || size > sizeof(SnapshotHeader) + runtime::Memory::snapshot_size()
                       + openrac_guest_snapshot_metadata_capacity() + g_host->savestate_extra_size()
         || g_host->restore_savestate_runtime == nullptr) {
-        return -1;
+        return false;
     }
 
-    SnapshotHeader header{};
+    return true;
+}
 
-    std::memcpy(&header, input, sizeof(header));
-
+// True when `header` is of this layout, game, disc and build, its values can be restored, and the
+// snapshot's `size` is the one it says.
+bool snapshot_header_fits(const SnapshotHeader& header, std::size_t size) {
     // Refuse another layout, game, disc or build, and a header whose values cannot be restored.
     if (std::memcmp(header.magic, kSnapshotMagic, sizeof(kSnapshotMagic)) != 0
         || header.version != kSnapshotVersion || header.header_size != sizeof(header)
@@ -326,11 +332,59 @@ int snapshot_load(const void* input, std::size_t size) {
                       + openrac_guest_snapshot_metadata_capacity() + g_host->savestate_extra_size()
         || header.frame > static_cast<std::uint64_t>(std::numeric_limits<long>::max())
         || header.stack_pointer < GUEST_STACK_BOTTOM || header.stack_pointer > GUEST_STACK_TOP) {
+        return false;
+    }
+
+    return true;
+}
+
+// Sets up the level programs of the overlay of `header`, a snapshot of another run, from its
+// allocation records at `allocation_metadata`; fills `header.allocations`. False when refused.
+bool prepare_cold_load(SnapshotHeader& header, const std::uint8_t* allocation_metadata) {
+    // Validate and install the target allocation maps before changing the
+    // current overlay or guest memory. The loader rejects malformed
+    // metadata without leaving the running game half-switched.
+    if (openrac_guest_snapshot_metadata_load(
+            allocation_metadata, header.metadata_size, &header.allocations
+        )
+        != 0) {
+        return false;
+    }
+
+    g_host->prepare_cold_savestate(header.overlay);
+
+    // A snapshot taken in a level needs that level's program loaded and restored.
+    if (header.overlay >= 0 && !openrac_guest_prepare_level_program(header.overlay)) {
+        return false;
+    }
+
+    // The level program would not restore to the snapshot's state.
+    if (header.overlay >= 0 && openrac_guest_restore_level_program(header.overlay) != 0) {
+        return false;
+    }
+
+    return true;
+}
+
+// Loads the snapshot `input` of `size` bytes into the running game. 0 when done, -1 when refused;
+// a cold load of another run may fail after it has changed the level programs.
+int snapshot_load(const void* input, std::size_t size) {
+    // Loaded only from a tick boundary callback, with every host call, and a size a snapshot has.
+    if (!can_load_snapshot(input, size)) {
+        return -1;
+    }
+
+    SnapshotHeader header{};
+
+    std::memcpy(&header, input, sizeof(header));
+
+    // Refuse another layout, game, disc or build, and a header whose values cannot be restored.
+    if (!snapshot_header_fits(header, size)) {
         return -1;
     }
 
     const auto* bytes = static_cast<const std::uint8_t*>(input);
-    const bool cold = header.session != g_snapshot_session;
+    const bool cold = header.session != kSnapshotSession;
     const std::size_t memory_size = runtime::Memory::snapshot_size();
     const auto* allocation_metadata = bytes + sizeof(header) + memory_size;
     const std::size_t allocation_capacity = openrac_guest_snapshot_metadata_capacity();
@@ -338,25 +392,8 @@ int snapshot_load(const void* input, std::size_t size) {
 
     // A snapshot of another run needs the level programs of its overlay set up first.
     if (cold) {
-        // Validate and install the target allocation maps before changing the
-        // current overlay or guest memory. The loader rejects malformed
-        // metadata without leaving the running game half-switched.
-        if (openrac_guest_snapshot_metadata_load(
-                allocation_metadata, header.metadata_size, &header.allocations
-            )
-            != 0) {
-            return -1;
-        }
-
-        g_host->prepare_cold_savestate(header.overlay);
-
-        // A snapshot taken in a level needs that level's program loaded and restored.
-        if (header.overlay >= 0 && !openrac_guest_prepare_level_program(header.overlay)) {
-            return -1;
-        }
-
-        // The level program would not restore to the snapshot's state.
-        if (header.overlay >= 0 && openrac_guest_restore_level_program(header.overlay) != 0) {
+        // The overlay's level programs would not be set up or restored.
+        if (!prepare_cold_load(header, allocation_metadata)) {
             return -1;
         }
     }
@@ -503,7 +540,7 @@ int settle_cursor(const UiPage& page, int cursor) {
 
 // ---- The mods a party has to agree on (interface 1.14) ----
 
-// While on, what the mods make the game do is another player's doing passed on.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): the mods' free functions carry no state pointer (11.4)
 bool g_party_replay = false;
 
 // A setting's value as text: the same value, the same text in every game. A float by the shortest
@@ -517,7 +554,10 @@ std::string setting_text(const SettingValue& v) {
             return std::to_string(v.i);
         case SettingType::Float:  // shortest round trip
             return std::format("{}", v.f);
-        default:  // a choice, a string or keys
+        case SettingType::Choice:  // a choice, a string or keys
+        case SettingType::String:
+        case SettingType::Keybind:
+        default:
             return v.s;
     }
 }
@@ -526,6 +566,8 @@ std::string setting_text(const SettingValue& v) {
 // "unknown" until its package fills it in. ----
 
 // ---- A mod's settings set from the game, and the launcher's changes (interface 1.15) ----
+
+// NOLINTBEGIN(cppcoreguidelines-avoid-non-const-global-variables): the mods' free functions carry no state pointer (11.4)
 
 // The mods' settings callbacks (openrac_api.on_settings), in load order. The game's thread only.
 std::vector<SettingsCallback> g_settings_callbacks;
@@ -536,6 +578,8 @@ int g_list_wait = 0;
 constexpr int kListTicks = 60;
 // True once the log has said the list could not be written, so it says so once.
 bool g_list_unwritten_said = false;
+
+// NOLINTEND(cppcoreguidelines-avoid-non-const-global-variables)
 
 std::string quoted(std::string_view s);
 // Reads the file `path` whole into `out`. False when it cannot be read.
@@ -559,15 +603,79 @@ void write_json(
     int depth,
     const json::Value* replace,
     const std::string& replacement
+);
+
+// Writes the array `v` as write_json does, at `depth`: one item a line, a level deeper.
+void write_json_array(
+    std::string& out,
+    const json::Value& v,
+    int depth,
+    const json::Value* replace,
+    const std::string& replacement
+) {
+    // An empty array stays on one line, as the launcher writes it.
+    if (v.items().empty()) {
+        out += "[]";
+        return;
+    }
+
+    const std::string in(static_cast<std::size_t>(2 * (depth + 1)), ' ');
+    const std::string at(static_cast<std::size_t>(2 * depth), ' ');
+
+    out += "[\n";
+
+    // A comma after each item but the last.
+    for (std::size_t i = 0; i < v.items().size(); ++i) {
+        out += in;
+        write_json(out, v.items()[i], depth + 1, replace, replacement);
+        out += i + 1 < v.items().size() ? ",\n" : "\n";
+    }
+
+    out += at + "]";
+}
+
+// Writes the object `v` as write_json does, at `depth`: one member a line, a level deeper.
+void write_json_object(
+    std::string& out,
+    const json::Value& v,
+    int depth,
+    const json::Value* replace,
+    const std::string& replacement
+) {
+    // An empty object stays on one line, as the launcher writes it.
+    if (v.members().empty()) {
+        out += "{}";
+        return;
+    }
+
+    const std::string in(static_cast<std::size_t>(2 * (depth + 1)), ' ');
+    const std::string at(static_cast<std::size_t>(2 * depth), ' ');
+
+    out += "{\n";
+    std::size_t i = 0;
+
+    // A comma after each member but the last.
+    for (const auto& [key, member] : v.members()) {
+        out += in + mods::quoted(key) + ": ";
+        write_json(out, member, depth + 1, replace, replacement);
+        out += ++i < v.members().size() ? ",\n" : "\n";
+    }
+
+    out += at + "}";
+}
+
+void write_json(
+    std::string& out,
+    const json::Value& v,
+    int depth,
+    const json::Value* replace,
+    const std::string& replacement
 ) {
     // The value being changed is written as its new text, not as stored.
     if (&v == replace) {
         out += replacement;
         return;
     }
-
-    const std::string in(static_cast<std::size_t>(2 * (depth + 1)), ' ');
-    const std::string at(static_cast<std::size_t>(2 * depth), ' ');
 
     // Each type in its JSON form; arrays and objects one item a line, indented a level deeper.
     switch (v.type()) {
@@ -583,76 +691,38 @@ void write_json(
         case json::Value::Type::String:  // a string
             out += mods::quoted(v.string());
             break;
-        case json::Value::Type::Array: {  // an array
-            // An empty array stays on one line, as the launcher writes it.
-            if (v.items().empty()) {
-                out += "[]";
-                break;
-            }
-
-            out += "[\n";
-
-            // A comma after each item but the last.
-            for (std::size_t i = 0; i < v.items().size(); ++i) {
-                out += in;
-                write_json(out, v.items()[i], depth + 1, replace, replacement);
-                out += i + 1 < v.items().size() ? ",\n" : "\n";
-            }
-
-            out += at + "]";
+        case json::Value::Type::Array:  // an array
+            write_json_array(out, v, depth, replace, replacement);
             break;
-        }
-        case json::Value::Type::Object: {  // an object
-            // An empty object stays on one line, as the launcher writes it.
-            if (v.members().empty()) {
-                out += "{}";
-                break;
-            }
-
-            out += "{\n";
-            std::size_t i = 0;
-
-            // A comma after each member but the last.
-            for (const auto& [key, member] : v.members()) {
-                out += in + mods::quoted(key) + ": ";
-                write_json(out, member, depth + 1, replace, replacement);
-                out += ++i < v.members().size() ? ",\n" : "\n";
-            }
-
-            out += at + "}";
+        case json::Value::Type::Object:  // an object
+            write_json_object(out, v, depth, replace, replacement);
             break;
-        }
     }
 }
 
-// The list's text with mod `id`'s setting `key` set to `literal` (JSON text), every other mod,
-// setting and member as it was (an object's members in the order the reader keeps them); empty
-// when the list has no entry for the mod.
-std::string list_with(
-    const json::Value& list, std::string_view id, const std::string& key, const std::string& literal
-) {
-    const json::Value* entry = nullptr;
-
+// Returns mod `id`'s entry in the list, the first with that id (as parse_list has it); null when
+// there is none.
+const json::Value* list_entry(const json::Value& list, std::string_view id) {
     // The mod's entry, by its id.
     for (const json::Value& m : list["mods"].items()) {
         // An entry with no id string is not this mod's.
         if (m["id"].is_string() && m["id"].string() == id) {
-            entry = &m;  // the first place counts, as parse_list has it
-            break;
+            return &m;  // the first place counts, as parse_list has it
         }
     }
 
-    // An entry that is not an object has no members to write.
-    if (entry == nullptr || !entry->is_object()) {
-        return {};
-    }
+    return nullptr;
+}
 
-    // The entry written again at its place (two levels down: the list, "mods"), its settings with
-    // the key set, added when it has none.
+// Returns the settings object of the list entry `entry` as text at its place (four levels down),
+// its settings as they were with `key` set to `literal` (JSON text), added when it has none.
+std::string entry_settings_text(
+    const json::Value& entry, const std::string& key, const std::string& literal
+) {
     std::map<std::string, std::string, std::less<>> settings;
 
     // The settings it had are kept, each at the depth of an entry's settings (4).
-    if (const json::Value& had = (*entry)["settings"]; had.is_object()) {
+    if (const json::Value& had = entry["settings"]; had.is_object()) {
         // Each in the order the reader keeps them.
         for (const auto& [name, member] : had.members()) {
             std::string value;
@@ -663,40 +733,61 @@ std::string list_with(
     }
 
     settings[key] = literal;
+    std::string text = "{\n";
+    std::size_t i = 0;
+
+    // Settings are indented eight spaces, four levels; a comma after each but the last.
+    for (const auto& [name, value] : settings) {
+        text +=
+            "        " + mods::quoted(name) + ": " + value + (++i < settings.size() ? ",\n" : "\n");
+    }
+
+    return text + "      }";
+}
+
+// Returns the list entry `entry` written again at its place (two levels down: the list, "mods"),
+// its other members as they were and `settings` (the text of its settings object) as its
+// settings.
+std::string entry_text(const json::Value& entry, std::string settings) {
     std::map<std::string, std::string, std::less<>> members;
 
     // The entry's other members, each at the depth of an entry's member (3).
-    for (const auto& [name, member] : entry->members()) {
+    for (const auto& [name, member] : entry.members()) {
         std::string value;
 
         write_json(value, member, 3, nullptr, {});
         members[name] = value;
     }
 
-    std::string settings_text = "{\n";
+    members["settings"] = std::move(settings);
+    std::string text = "{\n";
     std::size_t i = 0;
-
-    // Settings are indented eight spaces, four levels; a comma after each but the last.
-    for (const auto& [name, value] : settings) {
-        settings_text +=
-            "        " + mods::quoted(name) + ": " + value + (++i < settings.size() ? ",\n" : "\n");
-    }
-
-    members["settings"] = settings_text + "      }";
-    std::string entry_text = "{\n";
-
-    i = 0;
 
     // Members are indented six spaces, three levels; a comma after each but the last.
     for (const auto& [name, value] : members) {
-        entry_text +=
+        text +=
             "      " + mods::quoted(name) + ": " + value + (++i < members.size() ? ",\n" : "\n");
     }
 
-    entry_text += "    }";
+    return text + "    }";
+}
+
+// The list's text with mod `id`'s setting `key` set to `literal` (JSON text), every other mod,
+// setting and member as it was (an object's members in the order the reader keeps them); empty
+// when the list has no entry for the mod.
+std::string list_with(
+    const json::Value& list, std::string_view id, const std::string& key, const std::string& literal
+) {
+    const json::Value* entry = list_entry(list, id);
+
+    // An entry that is not an object has no members to write.
+    if (entry == nullptr || !entry->is_object()) {
+        return {};
+    }
+
     std::string out;
 
-    write_json(out, list, 0, entry, entry_text);
+    write_json(out, list, 0, entry, entry_text(*entry, entry_settings_text(*entry, key, literal)));
 
     return out + "\n";
 }
@@ -966,6 +1057,8 @@ void follow_list() {
 //
 // The file: {"format": 1, "mods": {"<id>": {"version": "<version>", "data": "<base64>"}}}.
 
+// NOLINTBEGIN(cppcoreguidelines-avoid-non-const-global-variables): the mods' free functions carry no state pointer (11.4)
+
 // The mods' save data callbacks (openrac_api.on_save_data), in load order. The game's thread only.
 std::vector<SaveDataCallback> g_save_data_callbacks;
 // The game in progress's data, by mod id; the data of the save the game read whole last, its slot,
@@ -979,6 +1072,8 @@ std::uint32_t g_save_taken = 0;
 int g_save_playing = -1;
 // A new game started (the host said so): the mods are told at the next tick.
 bool g_save_new_game = false;
+
+// NOLINTEND(cppcoreguidelines-avoid-non-const-global-variables)
 
 // The 64 letters of base64 (RFC 4648), by value.
 constexpr std::string_view kBase64 =
@@ -1295,9 +1390,13 @@ int api_rac1_reserve_item_ids(openrac_mod* mod, const std::uint32_t* ids, std::u
 // clang-format on
 
 // Fills g_api, the table every mod is given, from `host`. Once per load, before any mod loads.
+// NOLINTNEXTLINE(readability-function-size): a C API's fill of one struct, one field a line
 void fill_api(const Host& host) {
     // The table points at these, so they outlive every mod.
-    static std::string game, version, openrac_version;
+    static std::string game;
+    static std::string version;
+    static std::string openrac_version;
+
     game = host.game;
     version = host.version;
     openrac_version = host.openrac_version;
@@ -1458,6 +1557,7 @@ struct Outcome {
 /* The loaded mods as the JSON array lib/mc.c writes beside each save, so a save says what it was
  * played with (openrac_game_loaded_mods, game_host.h). Built once, after loading, and kept for the
  * run: the save path reads the pointer and never builds anything. */
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): the mods' free functions carry no state pointer (11.4)
 std::string g_loaded_mods_json = "[]";
 
 // Builds g_loaded_mods_json from the loaded mods and hands it, and the save data calls, to mc.c.
@@ -1479,6 +1579,64 @@ void set_loaded_mods_json() {
     openrac_game_save_written = save_written;
     openrac_game_save_read = save_read;
     openrac_game_new_game = new_game;
+}
+
+// Writes the status.json member of one mod, `m`: the members it has nothing for are left out.
+void write_status_mod(std::ostringstream& o, const Outcome& m) {
+    o << "    {\"id\": " << quoted(m.id);
+
+    // A manifest that did not read has no version.
+    if (!m.version.empty()) {
+        o << ", \"version\": " << quoted(m.version);
+    }
+
+    o << ", \"state\": " << quoted(m.state);
+
+    // A loaded mod has no reason.
+    if (!m.reason.empty()) {
+        o << ", \"reason\": " << quoted(m.reason);
+    }
+
+    // Only a loaded mod has taken hook points.
+    if (!m.hooks.empty()) {
+        o << ", \"hooks\": [";
+
+        // A comma before each hook point but the first.
+        for (std::size_t h = 0; h < m.hooks.size(); ++h) {
+            o << (h == 0 ? "" : ", ") << quoted(m.hooks[h]);
+        }
+
+        o << "]";
+    }
+
+    o << "}";
+}
+
+// Writes `text` as status.json in `folder`: beside it first and moved into place. A write that
+// fails is logged.
+void write_status_file(const fs::path& folder, const std::string& text) {
+    // Written beside and moved into place, so the launcher never reads half a file.
+    const fs::path path = folder / "status.json";
+    const fs::path temporary = folder / "status.json.tmp";
+
+    {
+        std::ofstream f(temporary, std::ios::binary | std::ios::trunc);
+        f << text;
+
+        // The disc is full or the folder cannot be written.
+        if (!f) {
+            log::warn("mods: {} cannot be written", log::tidy(path.string()));
+            return;
+        }
+    }
+    std::error_code e;
+
+    fs::rename(temporary, path, e);
+
+    // The status.json before stays; the launcher shows that one.
+    if (e) {
+        log::warn("mods: {} cannot be written ({})", log::tidy(path.string()), e.message());
+    }
 }
 
 // Writes `outcomes` and the game's hook points to status.json beside the launcher's list, for the
@@ -1505,35 +1663,8 @@ void write_status(const Host& host, const std::vector<Outcome>& outcomes) {
 
     // One line a mod; the members it has nothing for are left out.
     for (std::size_t i = 0; i < outcomes.size(); ++i) {
-        const Outcome& m = outcomes[i];
-
-        o << (i == 0 ? "\n" : ",\n") << "    {\"id\": " << quoted(m.id);
-
-        // A manifest that did not read has no version.
-        if (!m.version.empty()) {
-            o << ", \"version\": " << quoted(m.version);
-        }
-
-        o << ", \"state\": " << quoted(m.state);
-
-        // A loaded mod has no reason.
-        if (!m.reason.empty()) {
-            o << ", \"reason\": " << quoted(m.reason);
-        }
-
-        // Only a loaded mod has taken hook points.
-        if (!m.hooks.empty()) {
-            o << ", \"hooks\": [";
-
-            // A comma before each hook point but the first.
-            for (std::size_t h = 0; h < m.hooks.size(); ++h) {
-                o << (h == 0 ? "" : ", ") << quoted(m.hooks[h]);
-            }
-
-            o << "]";
-        }
-
-        o << "}";
+        o << (i == 0 ? "\n" : ",\n");
+        write_status_mod(o, outcomes[i]);
     }
 
     o << (outcomes.empty() ? "],\n" : "\n  ],\n");
@@ -1545,30 +1676,11 @@ void write_status(const Host& host, const std::vector<Outcome>& outcomes) {
     }
 
     o << "]\n}\n";
-    // Written beside and moved into place, so the launcher never reads half a file.
-    const fs::path path = folder / "status.json";
-    const fs::path temporary = folder / "status.json.tmp";
-
-    {
-        std::ofstream f(temporary, std::ios::binary | std::ios::trunc);
-        f << o.str();
-
-        // The disc is full or the folder cannot be written.
-        if (!f) {
-            log::warn("mods: {} cannot be written", log::tidy(path.string()));
-            return;
-        }
-    }
-    fs::rename(temporary, path, e);
-
-    // The status.json before stays; the launcher shows that one.
-    if (e) {
-        log::warn("mods: {} cannot be written ({})", log::tidy(path.string()), e.message());
-    }
+    write_status_file(folder, o.str());
 }
 
 bool read_text(const fs::path& path, std::string& out) {
-    std::ifstream f(path, std::ios::binary);
+    const std::ifstream f(path, std::ios::binary);
 
     // The file is missing or cannot be opened.
     if (!f) {
@@ -1584,6 +1696,7 @@ bool read_text(const fs::path& path, std::string& out) {
 }
 
 // What status.json says of each mod of the list, kept for a script mod that stops later.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): the mods' free functions carry no state pointer (11.4)
 std::vector<Outcome> g_outcomes;
 
 // A script mod stopped while the game ran (an error, its budget): status.json says so from now on.
@@ -1670,6 +1783,184 @@ void undo(openrac_mod* mod) {
     }
 }
 
+// Runs the script mod `mod` of `manifest` in the port's interpreter. False when it does not load:
+// its hooks undone, `state` failed and `reason` why.
+bool load_script_mod(
+    openrac_mod& mod, const Manifest& manifest, std::string& state, std::string& reason
+) {
+    mod.script = true;
+    mod.file = manifest.scripts.front();
+    scripts::Mod s;
+
+    s.handle = &mod;
+    s.id = mod.id;
+    s.folder = mod.dir;
+    s.scripts = manifest.scripts;
+    s.settings = mod.settings;
+    s.game = g_host->game;
+    s.version = g_host->version;
+    s.platform = platform_key();
+    s.api = std::format("{}.{}", OPENRAC_MOD_API_MAJOR, OPENRAC_MOD_API_MINOR);
+    const scripts::Services services{
+        api_hook,
+        api_on_frame,
+        api_on_pad,
+        api_log,
+        script_stopped,
+        api_input,
+        api_take_input,
+        api_capture_mouse,
+        api_setting_set_bool,
+        api_setting_set_int,
+        api_setting_set_float,
+        api_setting_set_string,
+        api_on_settings,
+        settings_of,
+        api_set_motors,
+        api_menu_option_set,
+        loaded_version
+    };
+    std::string why;
+
+    g_loading = &mod;
+    const bool loaded = scripts::load(s, g_host->scripts, services, why);
+
+    g_loading = nullptr;
+
+    // A refused hook point fails a script mod too, as it does a library.
+    if (!loaded || mod.hook_refused) {
+        undo(&mod);
+        scripts::close(&mod);
+        state = "failed";
+        reason = !mod.failure.empty() ? mod.failure : why;
+        return false;
+    }
+
+    return true;
+}
+
+// Opens the library of `mod` that `manifest` names for this platform. False when it cannot be
+// opened: `state` failed and `reason` why.
+bool open_mod_library(
+    openrac_mod& mod, const Manifest& manifest, std::string& state, std::string& reason
+) {
+    const fs::path path = mod.dir / fs::path(manifest.plugin.at(platform_key()));
+
+    mod.file = path.filename().string();
+    std::string error;
+
+    mod.library = library::open(path, error);
+
+    // The file is missing or the system will not load it; `error` says which.
+    if (mod.library == nullptr) {
+        state = "failed";
+        reason = "its library cannot be opened: " + error;
+        return false;
+    }
+
+    return true;
+}
+
+// Closes the library of `mod` and fails its load with `why` (`state` failed, `reason` why), before
+// the load runs.
+void give_up_library(openrac_mod& mod, std::string why, std::string& state, std::string& reason) {
+    library::close(mod.library);
+    state = "failed";
+    reason = std::move(why);
+}
+
+// Finds the entries of the opened library of `mod` (its unload kept in `mod`) and checks that it is
+// the mod `manifest` names, for the same interface. Returns its load entry, or null when it is not
+// that mod: the library closed, `state` failed and `reason` why.
+openrac_mod_load_fn library_load_entry(
+    openrac_mod& mod, const Manifest& manifest, std::string& state, std::string& reason
+) {
+    auto query =
+        reinterpret_cast<openrac_mod_query_fn>(library::symbol(mod.library, OPENRAC_MOD_QUERY));
+    auto load =
+        reinterpret_cast<openrac_mod_load_fn>(library::symbol(mod.library, OPENRAC_MOD_LOAD));
+    mod.unload =
+        reinterpret_cast<openrac_mod_unload_fn>(library::symbol(mod.library, OPENRAC_MOD_UNLOAD));
+
+    // A library without both entries is not a mod.
+    if (query == nullptr || load == nullptr) {
+        give_up_library(
+            mod, "its library does not export openrac_mod_query and openrac_mod_load", state, reason
+        );
+        return nullptr;
+    }
+
+    openrac_mod_info info{};
+
+    info.size = sizeof(info);
+    query(&info);
+
+    // The library and its manifest must agree on the interface, or the table would be misread.
+    if (info.api_major != static_cast<uint32_t>(manifest.api_major)
+        || info.api_minor != static_cast<uint32_t>(manifest.api_minor)) {
+        give_up_library(
+            mod,
+            std::format(
+                "its library was built for interface {}.{}, its manifest says {}.{}",
+                info.api_major,
+                info.api_minor,
+                manifest.api_major,
+                manifest.api_minor
+            ),
+            state,
+            reason
+        );
+        return nullptr;
+    }
+
+    // The library must be the mod its manifest names.
+    if (info.id == nullptr || mod.id != info.id) {
+        give_up_library(
+            mod,
+            std::format(
+                "its library is mod \"{}\", its manifest {}",
+                info.id != nullptr ? info.id : "",
+                mod.id
+            ),
+            state,
+            reason
+        );
+        return nullptr;
+    }
+
+    return load;
+}
+
+// Runs the library entry `load` of `mod` with the table it is allowed. False when it fails or a
+// hook point it asked for was refused: its hooks undone, its library closed, `state` failed and
+// `reason` why.
+bool run_mod_load(
+    openrac_mod& mod, openrac_mod_load_fn load, std::string& state, std::string& reason
+) {
+    mod.base = library::base_of(reinterpret_cast<const void*>(load));
+    g_loading = &mod;
+    play_loading(&mod);
+    // A mod not allowed native Vulkan gets the table that hides the Vulkan handles.
+    const openrac_api& api =
+        native_vulkan_allowed(mod.manifest) ? g_api : g_api_without_native_vulkan;
+    const int result = load(&api, &mod);
+
+    g_loading = nullptr;
+    play_loading(nullptr);
+
+    // A hook point asked for and not there (or of another signature) fails the load even when the
+    // mod carries on: it would run with part of itself missing.
+    if (result != 0 || mod.hook_refused) {
+        undo(&mod);
+        state = "failed";
+        reason = !mod.failure.empty() ? mod.failure : std::format("its load returned {}", result);
+        library::close(mod.library);
+        return false;
+    }
+
+    return true;
+}
+
 // Opens and loads one mod that passed the checks; false and why when it does not load.
 bool load_one(
     const fs::path& folder,
@@ -1695,51 +1986,8 @@ bool load_one(
 
     // A script mod runs in the port's interpreter: no library to open.
     if (c.manifest.script) {
-        mod->script = true;
-        mod->file = c.manifest.scripts.front();
-        scripts::Mod s;
-
-        s.handle = mod.get();
-        s.id = mod->id;
-        s.folder = folder / c.manifest.id;
-        s.scripts = c.manifest.scripts;
-        s.settings = mod->settings;
-        s.game = g_host->game;
-        s.version = g_host->version;
-        s.platform = platform_key();
-        s.api = std::format("{}.{}", OPENRAC_MOD_API_MAJOR, OPENRAC_MOD_API_MINOR);
-        const scripts::Services services{
-            api_hook,
-            api_on_frame,
-            api_on_pad,
-            api_log,
-            script_stopped,
-            api_input,
-            api_take_input,
-            api_capture_mouse,
-            api_setting_set_bool,
-            api_setting_set_int,
-            api_setting_set_float,
-            api_setting_set_string,
-            api_on_settings,
-            settings_of,
-            api_set_motors,
-            api_menu_option_set,
-            loaded_version
-        };
-        std::string why;
-
-        g_loading = mod.get();
-        const bool loaded = scripts::load(s, g_host->scripts, services, why);
-
-        g_loading = nullptr;
-
-        // A refused hook point fails a script mod too, as it does a library.
-        if (!loaded || mod->hook_refused) {
-            undo(mod.get());
-            scripts::close(mod.get());
-            state = "failed";
-            reason = !mod->failure.empty() ? mod->failure : why;
+        // The script did not load; `reason` says why.
+        if (!load_script_mod(*mod, c.manifest, state, reason)) {
             return false;
         }
 
@@ -1747,93 +1995,37 @@ bool load_one(
         return true;
     }
 
-    const fs::path path = folder / c.manifest.id / fs::path(c.manifest.plugin.at(platform_key()));
-
-    mod->file = path.filename().string();
-    std::string error;
-
-    mod->library = library::open(path, error);
-
-    // The file is missing or the system will not load it; `error` says which.
-    if (mod->library == nullptr) {
-        state = "failed";
-        reason = "its library cannot be opened: " + error;
+    // The library cannot be opened.
+    if (!open_mod_library(*mod, c.manifest, state, reason)) {
         return false;
     }
 
-    auto query =
-        reinterpret_cast<openrac_mod_query_fn>(library::symbol(mod->library, OPENRAC_MOD_QUERY));
-    auto load =
-        reinterpret_cast<openrac_mod_load_fn>(library::symbol(mod->library, OPENRAC_MOD_LOAD));
-    mod->unload =
-        reinterpret_cast<openrac_mod_unload_fn>(library::symbol(mod->library, OPENRAC_MOD_UNLOAD));
-    // Closes the library and fails the load with `why`; called on this thread before the load runs.
-    auto give_up = [&](std::string why) {
-        library::close(mod->library);
-        state = "failed";
-        reason = std::move(why);
-        return false;
-    };
+    const openrac_mod_load_fn load = library_load_entry(*mod, c.manifest, state, reason);
 
-    // A library without both entries is not a mod.
-    if (query == nullptr || load == nullptr) {
-        return give_up("its library does not export openrac_mod_query and openrac_mod_load");
-    }
-
-    openrac_mod_info info{};
-
-    info.size = sizeof(info);
-    query(&info);
-
-    // The library and its manifest must agree on the interface, or the table would be misread.
-    if (info.api_major != static_cast<uint32_t>(c.manifest.api_major)
-        || info.api_minor != static_cast<uint32_t>(c.manifest.api_minor)) {
-        return give_up(
-            std::format(
-                "its library was built for interface {}.{}, its manifest says {}.{}",
-                info.api_major,
-                info.api_minor,
-                c.manifest.api_major,
-                c.manifest.api_minor
-            )
-        );
-    }
-
-    // The library must be the mod its manifest names.
-    if (info.id == nullptr || mod->id != info.id) {
-        return give_up(
-            std::format(
-                "its library is mod \"{}\", its manifest {}",
-                info.id != nullptr ? info.id : "",
-                mod->id
-            )
-        );
-    }
-
-    mod->base = library::base_of(reinterpret_cast<const void*>(load));
-    g_loading = mod.get();
-    play_loading(mod.get());
-    // A mod not allowed native Vulkan gets the table that hides the Vulkan handles.
-    const openrac_api& api =
-        native_vulkan_allowed(mod->manifest) ? g_api : g_api_without_native_vulkan;
-    const int result = load(&api, mod.get());
-
-    g_loading = nullptr;
-    play_loading(nullptr);
-
-    // A hook point asked for and not there (or of another signature) fails the load even when the
-    // mod carries on: it would run with part of itself missing.
-    if (result != 0 || mod->hook_refused) {
-        undo(mod.get());
-        state = "failed";
-        reason = !mod->failure.empty() ? mod->failure : std::format("its load returned {}", result);
-        library::close(mod->library);
+    // The library is not the mod its manifest names, or the load did not take.
+    if (load == nullptr || !run_mod_load(*mod, load, state, reason)) {
         return false;
     }
 
     out = std::move(mod);
 
     return true;
+}
+
+// Returns a switch's kept text as JSON: 1 or true as true, 0 or false as false, anything else empty
+// (left out).
+std::string bool_literal(const std::string& text) {
+    // 1 or true, 0 or false; anything else is left out.
+    if (text == "1" || text == "true") {
+        return "true";
+    }
+
+    // The two spellings of off.
+    if (text == "0" || text == "false") {
+        return "false";
+    }
+
+    return "";
 }
 
 // A built-in's settings, as text (Host::built_in_settings), in the JSON a list entry would hold:
@@ -1858,16 +2050,16 @@ std::map<std::string, json::Value> built_in_values(
         // The text turned into the JSON a list entry would hold for this type.
         switch (s.type) {
             case SettingType::Bool:  // a switch
-                // 1 or true, 0 or false; anything else is left out.
-                literal = it->second == "1" || it->second == "true"    ? "true"
-                          : it->second == "0" || it->second == "false" ? "false"
-                                                                       : "";
+                literal = bool_literal(it->second);
                 break;
             case SettingType::Int:  // numbers
             case SettingType::Float:
                 literal = it->second;
                 break;
-            default:  // a choice, a string or keys
+            case SettingType::Choice:  // a choice, a string or keys
+            case SettingType::String:
+            case SettingType::Keybind:
+            default:
                 literal = mods::quoted(it->second);
                 break;
         }
@@ -1882,6 +2074,48 @@ std::map<std::string, json::Value> built_in_values(
     }
 
     return out;
+}
+
+// Sets the settings of the built-in `mod` of `manifest` from the values the host kept for it; a
+// value kept wrong is logged and replaced by its default.
+void set_built_in_settings(openrac_mod& mod, const Manifest& manifest) {
+    std::vector<std::string> notes;
+    const auto text = g_host->built_in_settings.find(manifest.id);
+
+    // With no values kept for it, every setting is its default.
+    mod.settings = resolve_settings(
+        manifest,
+        text != g_host->built_in_settings.end() ? built_in_values(manifest, text->second)
+                                                : std::map<std::string, json::Value>{},
+        notes,
+        g_host->game
+    );
+
+    // Each value kept wrong, and so replaced by its default.
+    for (const std::string& n : notes) {
+        log::warn("{}: {}", mod.id, n);
+    }
+}
+
+// Runs the load entry of the built-in `b` for `mod`. False when it fails or a hook point it asked
+// for was refused: its hooks undone and `why` says which.
+bool run_built_in_load(openrac_mod& mod, const BuiltIn& b, std::string& why) {
+    mod.base = reinterpret_cast<const void*>(b.load);
+    g_loading = &mod;
+    play_loading(&mod);
+    const int result = b.load(&g_api, &mod);
+
+    g_loading = nullptr;
+    play_loading(nullptr);
+
+    // A refused hook point fails the load, as for a mod of the list.
+    if (result != 0 || mod.hook_refused) {
+        undo(&mod);
+        why = !mod.failure.empty() ? mod.failure : std::format("its load returned {}", result);
+        return false;
+    }
+
+    return true;
 }
 
 // Loads one mod built into the program (BuiltIn): true when it is for this game and disc and
@@ -1912,23 +2146,7 @@ bool load_built_in(const BuiltIn& b, std::unique_ptr<openrac_mod>& out, std::str
     mod->file = "built in";
     mod->built_in = true;
     mod->manifest = manifest;
-    std::vector<std::string> notes;
-    const auto text = g_host->built_in_settings.find(manifest.id);
-
-    // With no values kept for it, every setting is its default.
-    mod->settings = resolve_settings(
-        manifest,
-        text != g_host->built_in_settings.end() ? built_in_values(manifest, text->second)
-                                                : std::map<std::string, json::Value>{},
-        notes,
-        g_host->game
-    );
-
-    // Each value kept wrong, and so replaced by its default.
-    for (const std::string& n : notes) {
-        log::warn("{}: {}", mod->id, n);
-    }
-
+    set_built_in_settings(*mod, manifest);
     openrac_mod_info info{};
 
     info.size = sizeof(info);
@@ -1940,18 +2158,8 @@ bool load_built_in(const BuiltIn& b, std::unique_ptr<openrac_mod>& out, std::str
         return false;
     }
 
-    mod->base = reinterpret_cast<const void*>(b.load);
-    g_loading = mod.get();
-    play_loading(mod.get());
-    const int result = b.load(&g_api, mod.get());
-
-    g_loading = nullptr;
-    play_loading(nullptr);
-
-    // A refused hook point fails the load, as for a mod of the list.
-    if (result != 0 || mod->hook_refused) {
-        undo(mod.get());
-        why = !mod->failure.empty() ? mod->failure : std::format("its load returned {}", result);
+    // The load failed, or refused a hook point; `why` says which.
+    if (!run_built_in_load(*mod, b, why)) {
         return false;
     }
 
@@ -2004,6 +2212,19 @@ openrac_mod* loaded_built_in(std::string_view id) {
     return nullptr;
 }
 
+// True when a preset of `mod` keeps its value for `key`: a setting the manifest declares for this
+// game.
+bool preset_key_kept(const openrac_mod& mod, const std::string& key) {
+    const auto s = std::find_if(
+        mod.manifest.settings.begin(), mod.manifest.settings.end(), [&](const Setting& x) {
+            return x.key == key;
+        }
+    );
+
+    return s != mod.manifest.settings.end()
+           && (g_host == nullptr || setting_for_game(*s, g_host->game));
+}
+
 }  // namespace detail
 
 std::vector<const Setting*> built_in_settings(std::string_view id) {
@@ -2030,15 +2251,7 @@ std::vector<Preset> built_in_presets(std::string_view id) {
     if (const openrac_mod* mod = loaded_built_in(id)) {
         // Each preset keeps only values of declared settings for this game.
         for (Preset p : mod->manifest.presets) {
-            std::erase_if(p.values, [&](const auto& v) {
-                const auto s = std::find_if(
-                    mod->manifest.settings.begin(),
-                    mod->manifest.settings.end(),
-                    [&](const Setting& x) { return x.key == v.first; }
-                );
-                return s == mod->manifest.settings.end()
-                       || (g_host != nullptr && !setting_for_game(*s, g_host->game));
-            });
+            std::erase_if(p.values, [&](const auto& v) { return !preset_key_kept(*mod, v.first); });
             out.push_back(std::move(p));
         }
     }
@@ -2097,38 +2310,36 @@ bool set_built_in_setting(std::string_view id, std::string_view key, const std::
     return true;
 }
 
-std::string load(const Host& host) {
-    // The mods and the table keep pointers into the host for the whole run.
-    static Host kept;
+namespace {
 
-    kept = host;
-    g_host = &kept;
-    fill_api(kept);
-    // The mods built into the program first, whatever the list says (BuiltIn).
+// Loads the mods built into the program for this game and disc, in the program's order, even in
+// purist mode (a built-in is part of the port). Returns their ids; one that failed is logged.
+std::vector<std::string> load_built_ins(const Host& host) {
     std::vector<std::string> built_in;
 
-    // Even in purist mode: a built-in is part of the port.
-    if (!host.built_ins.empty()) {
-        // In the program's order.
-        for (const BuiltIn& b : host.built_ins) {
-            std::unique_ptr<openrac_mod> mod;
-            std::string why;
+    // In the program's order.
+    for (const BuiltIn& b : host.built_ins) {
+        std::unique_ptr<openrac_mod> mod;
+        std::string why;
 
-            // One not for this disc says nothing; one that failed is logged.
-            if (load_built_in(b, mod, why)) {
-                log::info("{} {} built in", mod->id, mod->version);
-                built_in.push_back(mod->id);
-                g_loaded.push_back(std::move(mod));
-            } else if (!why.empty()) {
-                log::warn("a built-in mod did not load: {}", why);
-            }
+        // One not for this disc says nothing; one that failed is logged.
+        if (load_built_in(b, mod, why)) {
+            log::info("{} {} built in", mod->id, mod->version);
+            built_in.push_back(mod->id);
+            g_loaded.push_back(std::move(mod));
+        } else if (!why.empty()) {
+            log::warn("a built-in mod did not load: {}", why);
         }
     }
 
-    std::vector<ListEntry> list;
-    std::string text;
-    std::string error;
+    return built_in;
+}
 
+// Reads the launcher's list into `list`, its `text` and the `error` that kept it from parsing.
+// Purist mode reads none; a list that does not parse is logged and gives no mods.
+void read_list(
+    const Host& host, std::vector<ListEntry>& list, std::string& text, std::string& error
+) {
     // Purist mode reads no list.
     if (host.purist) {
         log::info("mods: purist mode (--no-mods), none loaded but the built-in ones");
@@ -2139,22 +2350,40 @@ std::string load(const Host& host) {
         );
         list.clear();
     }
+}
 
-    // Nothing to load: the loader stays off.
-    if (list.empty() && built_in.empty()) {
-        // A list that read, with no mods, still gets its status.json.
-        if (!host.purist && !text.empty() && error.empty()) {
-            write_status(kept, {});
+// Returns the list's entry `e` as a candidate for the plan, with its manifest from its folder in
+// `folder` read, or the error that kept it from reading.
+Candidate candidate_of(const ListEntry& e, const fs::path& folder) {
+    Candidate c;
+
+    c.entry = e;
+    std::string manifest;
+
+    // The plan refuses a mod with a manifest error and says why.
+    if (!read_text(folder / e.id / "openrac-mod.json", manifest)) {
+        c.manifest_error = "it is not installed (no openrac-mod.json in its folder)";
+    } else {
+        c.has_manifest = parse_manifest(manifest, c.manifest, c.manifest_error);
+
+        // The error names the file it came from.
+        if (!c.has_manifest) {
+            c.manifest_error = "its openrac-mod.json: " + c.manifest_error;
         }
-
-        g_host = nullptr;
-        // The session header says why none.
-        return host.purist ? "none (purist mode)" : "none";
     }
 
-    const fs::path folder = host.list.parent_path();
+    return c;
+}
+
+// Returns the mods of `list` that are on, in its order, with their manifests read from `folder`.
+// One the port carries as a built-in (`built_in`) is refused in `outcomes` instead.
+std::vector<Candidate> enabled_candidates(
+    const std::vector<ListEntry>& list,
+    const std::vector<std::string>& built_in,
+    const fs::path& folder,
+    std::vector<Outcome>& outcomes
+) {
     std::vector<Candidate> enabled;
-    std::vector<Outcome> outcomes;
 
     // The list's mods that are on, in its order, with their manifests read.
     for (const ListEntry& e : list) {
@@ -2170,144 +2399,128 @@ std::string load(const Host& host) {
             continue;
         }
 
-        Candidate c;
-
-        c.entry = e;
-        std::string manifest;
-
-        // The plan refuses a mod with a manifest error and says why.
-        if (!read_text(folder / e.id / "openrac-mod.json", manifest)) {
-            c.manifest_error = "it is not installed (no openrac-mod.json in its folder)";
-        } else {
-            c.has_manifest = parse_manifest(manifest, c.manifest, c.manifest_error);
-
-            // The error names the file it came from.
-            if (!c.has_manifest) {
-                c.manifest_error = "its openrac-mod.json: " + c.manifest_error;
-            }
-        }
-
-        enabled.push_back(std::move(c));
+        enabled.push_back(candidate_of(e, folder));
     }
 
-    // Every mod was off or built in: the status says so, and nothing more runs.
-    if (enabled.empty() && built_in.empty()) {
-        write_status(kept, outcomes);
-        g_outcomes = outcomes;
-        return "none";
+    return enabled;
+}
+
+// Returns the log's ", hooks a b" for the hook points `hooks`; empty when there are none.
+std::string hooks_suffix(const std::vector<std::string>& hooks) {
+    // No hook points: nothing to add.
+    if (hooks.empty()) {
+        return {};
     }
 
-    const Target target{
-        host.game,
-        host.version,
-        platform_key(),
-        OPENRAC_MOD_API_MAJOR,
-        OPENRAC_MOD_API_MINOR,
-        host.scripts != nullptr
-    };
-    // The plan asks whether a mod's file is there; called here, during the plan only.
-    const auto decisions =
-        plan(enabled, target, [&](const std::string& id, const std::string& path) {
-            std::error_code e;
-            return fs::is_regular_file(folder / id / fs::path(path), e);
-        });
-    std::vector<std::string> not_loaded;  // refused or failed here: what requires them goes too
+    std::string s;
 
-    // In the list's order, where a mod's requirements come before it.
-    for (std::size_t i = 0; i < enabled.size(); ++i) {
-        const Candidate& c = enabled[i];
-        const Decision& d = decisions[i];
-        // A manifest that did not read has no version to report.
-        Outcome o{c.entry.id, c.has_manifest ? c.manifest.version_text : "", "loaded", "", {}};
+    // The hook points, a space between each.
+    for (const std::string& h : hooks) {
+        s += (s.empty() ? "" : " ") + h;
+    }
 
-        // What the plan noticed and let pass.
-        for (const std::string& w : d.warnings) {
-            log::warn("mod {}: {}", d.id, w);
-        }
+    return ", hooks " + s;
+}
 
-        // The plan refused it; otherwise its requirements must have loaded.
-        if (!d.load) {
+// Adds the assets folder of the loaded mod `c` in `folder` (MODS.md, section 3) to the asset
+// roots, first, so it is searched before the levels' own files and earlier mods'. A missing
+// folder is logged.
+void add_asset_root(const Candidate& c, const fs::path& folder) {
+    // A mod with no assets has nothing to add.
+    if (c.manifest.assets.empty()) {
+        return;
+    }
+
+    std::error_code e;
+
+    const fs::path assets = folder / c.manifest.id / fs::path(c.manifest.assets);
+
+    // The last loaded goes first, so it takes the place of earlier ones.
+    if (fs::is_directory(assets, e)) {
+        g_asset_roots.insert(g_asset_roots.begin(), assets);
+    } else {
+        log::warn("mod {}: its assets folder {} is missing", c.manifest.id, c.manifest.assets);
+    }
+}
+
+// Loads the on-screen pad's buttons of the loaded mod `c` in `folder` (MODS.md, "Touch
+// controls"). A file that failed, or loaded with notes, is logged.
+void load_touch(const Candidate& c, const fs::path& folder) {
+    // A mod with no touch file has no buttons.
+    if (c.manifest.touch.empty()) {
+        return;
+    }
+
+    std::string why;
+
+    // A file that failed, or loaded with notes, is logged.
+    if (!touch::load_file(c.manifest.id, folder / c.manifest.id, c.manifest.touch, why)
+        || !why.empty()) {
+        log::warn("mod {}", why);
+    }
+}
+
+// Loads the mod `c` of `folder` whose requirements loaded, with its assets and touch buttons.
+// A failed load leaves `o`'s state and reason set by load_one; a loaded one sets its hooks.
+void load_listed(const Candidate& c, const fs::path& folder, Outcome& o) {
+    std::unique_ptr<openrac_mod> mod;
+
+    // A failed load leaves o's state and reason set by load_one.
+    if (!load_one(folder, c, mod, o.state, o.reason)) {
+        return;
+    }
+
+    o.hooks = mod->hooks;
+    log::info(
+        "mod {} {} loaded ({}{})", mod->id, mod->version, mod->file, hooks_suffix(mod->hooks)
+    );
+    g_loaded.push_back(std::move(mod));
+    add_asset_root(c, folder);
+    load_touch(c, folder);
+}
+
+// Returns what came of the candidate `c` with the plan's decision `d`: refused by the plan or by a
+// requirement in `not_loaded`, else loaded from `folder` or failed.
+Outcome load_candidate(
+    const Candidate& c,
+    const Decision& d,
+    const fs::path& folder,
+    const std::vector<std::string>& not_loaded
+) {
+    // A manifest that did not read has no version to report.
+    Outcome o{c.entry.id, c.has_manifest ? c.manifest.version_text : "", "loaded", "", {}};
+
+    // What the plan noticed and let pass.
+    for (const std::string& w : d.warnings) {
+        log::warn("mod {}: {}", d.id, w);
+    }
+
+    // The plan refused it; otherwise its requirements must have loaded.
+    if (!d.load) {
+        o.state = "refused";
+        o.reason = d.reason;
+        return o;
+    }
+
+    // A mod it requires that did not load refuses it too.
+    for (const Requirement& r : c.manifest.requirements) {
+        // The first missing requirement is the reason given.
+        if (std::find(not_loaded.begin(), not_loaded.end(), r.id) != not_loaded.end()) {
             o.state = "refused";
-            o.reason = d.reason;
-        } else {
-            // A mod it requires that did not load refuses it too.
-            for (const Requirement& r : c.manifest.requirements) {
-                // The first missing requirement is the reason given.
-                if (std::find(not_loaded.begin(), not_loaded.end(), r.id) != not_loaded.end()) {
-                    o.state = "refused";
-                    o.reason = std::format("needs mod {}, which did not load", r.id);
-                    break;
-                }
-            }
-
-            // Every requirement loaded.
-            if (o.state == "loaded") {
-                std::unique_ptr<openrac_mod> mod;
-
-                // A failed load leaves o's state and reason set by load_one.
-                if (load_one(folder, c, mod, o.state, o.reason)) {
-                    o.hooks = mod->hooks;
-                    log::info(
-                        "mod {} {} loaded ({}{})",
-                        mod->id,
-                        mod->version,
-                        mod->file,
-                        mod->hooks.empty() ? std::string() : ", hooks " + [&] {
-                            std::string s;
-
-                            // The hook points, a space between each.
-                            for (const std::string& h : mod->hooks) {
-                                s += (s.empty() ? "" : " ") + h;
-                            }
-                            return s;
-                        }()
-                    );
-                    g_loaded.push_back(std::move(mod));
-
-                    // Its assets (MODS.md, section 3): searched before the levels' own files.
-                    if (!c.manifest.assets.empty()) {
-                        std::error_code e;
-
-                        const fs::path assets =
-                            folder / c.manifest.id / fs::path(c.manifest.assets);
-
-                        // The last loaded goes first, so it takes the place of earlier ones.
-                        if (fs::is_directory(assets, e)) {
-                            g_asset_roots.insert(g_asset_roots.begin(), assets);
-                        } else {
-                            log::warn(
-                                "mod {}: its assets folder {} is missing",
-                                c.manifest.id,
-                                c.manifest.assets
-                            );
-                        }
-                    }
-
-                    // Its on-screen pad's buttons (MODS.md, "Touch controls").
-                    if (!c.manifest.touch.empty()) {
-                        std::string why;
-
-                        // A file that failed, or loaded with notes, is logged.
-                        if (!touch::load_file(
-                                c.manifest.id, folder / c.manifest.id, c.manifest.touch, why
-                            )
-                            || !why.empty()) {
-                            log::warn("mod {}", why);
-                        }
-                    }
-                }
-            }
+            o.reason = std::format("needs mod {}, which did not load", r.id);
+            return o;
         }
-
-        // A mod that did not load refuses the mods that require it, later in the order.
-        if (o.state != "loaded") {
-            not_loaded.push_back(o.id);
-            log::warn("mod {} not loaded: {}", o.id, o.reason);
-        }
-
-        outcomes.push_back(std::move(o));
     }
 
+    // Every requirement loaded.
+    load_listed(c, folder, o);
+
+    return o;
+}
+
+// Hands the program what the loaded mods asked of it: the frame flag, the pad hook, the views,
+// the Vulkan setup, and Vulkan on the game's thread when a mod uses the queue.
+void hand_mods_to_host(const Host& host) {
     g_frame_callbacks = !g_frames.empty() || !g_settings_callbacks.empty() || !g_weapon_ui.empty();
 
     // The pad library calls run_pads only when a mod or a mod weapon reads the pads.
@@ -2337,7 +2550,12 @@ std::string load(const Host& host) {
             );
         }
     }
+}
 
+// Finishes a load once every mod has loaded: the weapon hooks, the status (written to status.json
+// for `kept`, the host the mods keep, when `host` has a launcher list), the crash report's mods,
+// the saves' mod list, and each mod told of the others.
+void finish_load(const Host& host, const Host& kept, const std::vector<Outcome>& outcomes) {
     install_weapon_wheel_hooks();
     install_native_weapon_hooks();
     g_outcomes = outcomes;
@@ -2359,6 +2577,11 @@ std::string load(const Host& host) {
     // Every mod that loads has, and the crash report knows them: each one that asked looks at the
     // others (interface 1.42).
     run_mods_loaded();
+}
+
+// Returns the session header's line for the loaded mods, `outcomes` of the list and `built_ins`
+// of them built in: "id version" for each, and how many of the list did not load.
+std::string session_line(const std::vector<Outcome>& outcomes, std::size_t built_ins) {
     std::string line;
 
     // "id version" for each, the built-ins marked: a mod with no library that is not a script.
@@ -2367,7 +2590,7 @@ std::string load(const Host& host) {
                 + (m->library == nullptr && !m->script ? " (built in)" : "");
     }
 
-    const std::size_t refused = outcomes.size() - (g_loaded.size() - built_in.size());
+    const std::size_t refused = outcomes.size() - (g_loaded.size() - built_ins);
 
     // Every mod of the list was refused or failed.
     if (line.empty()) {
@@ -2380,6 +2603,91 @@ std::string load(const Host& host) {
     }
 
     return line;
+}
+
+// Plans the `enabled` mods of `folder` for `host`'s game and loads those the plan lets through, in
+// the list's order. Adds what came of each to `outcomes`.
+void load_enabled(
+    const Host& host,
+    const std::vector<Candidate>& enabled,
+    const fs::path& folder,
+    std::vector<Outcome>& outcomes
+) {
+    const Target target{
+        host.game,
+        host.version,
+        platform_key(),
+        OPENRAC_MOD_API_MAJOR,
+        OPENRAC_MOD_API_MINOR,
+        host.scripts != nullptr
+    };
+    // The plan asks whether a mod's file is there; called here, during the plan only.
+    const auto decisions =
+        plan(enabled, target, [&](const std::string& id, const std::string& path) {
+            std::error_code e;
+            return fs::is_regular_file(folder / id / fs::path(path), e);
+        });
+    std::vector<std::string> not_loaded;  // refused or failed here: what requires them goes too
+
+    // In the list's order, where a mod's requirements come before it.
+    for (std::size_t i = 0; i < enabled.size(); ++i) {
+        Outcome o = load_candidate(enabled[i], decisions[i], folder, not_loaded);
+
+        // A mod that did not load refuses the mods that require it, later in the order.
+        if (o.state != "loaded") {
+            not_loaded.push_back(o.id);
+            log::warn("mod {} not loaded: {}", o.id, o.reason);
+        }
+
+        outcomes.push_back(std::move(o));
+    }
+}
+
+}  // namespace
+
+std::string load(const Host& host) {
+    // The mods and the table keep pointers into the host for the whole run.
+    static Host kept;
+
+    kept = host;
+    g_host = &kept;
+    fill_api(kept);
+    // The mods built into the program first, whatever the list says (BuiltIn).
+    const std::vector<std::string> built_in = load_built_ins(host);
+    std::vector<ListEntry> list;
+    std::string text;
+    std::string error;
+
+    read_list(host, list, text, error);
+
+    // Nothing to load: the loader stays off.
+    if (list.empty() && built_in.empty()) {
+        // A list that read, with no mods, still gets its status.json.
+        if (!host.purist && !text.empty() && error.empty()) {
+            write_status(kept, {});
+        }
+
+        g_host = nullptr;
+        // The session header says why none.
+        return host.purist ? "none (purist mode)" : "none";
+    }
+
+    const fs::path folder = host.list.parent_path();
+    std::vector<Outcome> outcomes;
+    const std::vector<Candidate> enabled = enabled_candidates(list, built_in, folder, outcomes);
+
+    // Every mod was off or built in: the status says so, and nothing more runs.
+    if (enabled.empty() && built_in.empty()) {
+        write_status(kept, outcomes);
+        g_outcomes = outcomes;
+        return "none";
+    }
+
+    load_enabled(host, enabled, folder, outcomes);
+    hand_mods_to_host(host);
+    finish_load(host, kept, outcomes);
+
+    return session_line(outcomes, built_in.size());
 }
 
 VulkanStartup vulkan_startup(const fs::path& list_path, bool purist) {
@@ -2433,14 +2741,14 @@ void unload() {
 
 int rac1_weapon_hud_icon(int native_icon) {
     // A mod weapon's stand-in icon key is this plus its item id (assumed).
-    constexpr int base = 60000;
+    constexpr int kBase = 60000;
 
     // Any other key is the game's own icon.
-    if (native_icon <= base || native_icon > base + 36) {
+    if (native_icon <= kBase || native_icon > kBase + 36) {
         return 0;
     }
 
-    auto* weapon = installed_weapon(native_icon - base);
+    auto* weapon = installed_weapon(native_icon - kBase);
 
     // A weapon with unlimited ammo has no ammo box to draw.
     if (weapon == nullptr || weapon->def.capacity == 0) {
@@ -2454,7 +2762,7 @@ int rac1_weapon_hud_icon(int native_icon) {
 
     // With no icon of its own, the key of the stock weapon it borrows its art from.
     return weapon->def.icon != 0 ? static_cast<int>(weapon->def.icon)
-                                 : base + static_cast<int>(weapon->def.presentation);
+                                 : kBase + static_cast<int>(weapon->def.presentation);
 }
 
 void run_frame_callbacks() {
@@ -2488,7 +2796,7 @@ std::string menu_entry_label(int index) {
 bool is_mod_code_link(std::string_view url) {
     constexpr std::string_view kPrefix = "openrac://modset/";
     // A long code in a link: what the launcher's own limit on a set makes of it, and some room.
-    constexpr std::size_t kLinkMax = 16 * 1024;
+    constexpr std::size_t kLinkMax = std::size_t{16} * 1024;
 
     // The prefix, then a code of some length, within the limit.
     if (!url.starts_with(kPrefix) || url.size() == kPrefix.size() || url.size() > kLinkMax) {
@@ -2813,7 +3121,10 @@ fs::path mod_file(const openrac_mod* mod, const char* path) {
     return fs::is_regular_file(file, e) ? file : fs::path();
 }
 
-void reset() {
+namespace {
+
+// Unloads every mod and takes back its hooks, last loaded first, and closes its library.
+void unload_all() {
     remove_weapon_wheel_hooks();
     // No service may outlive its library: forgotten before the mods unload.
     drop_services(nullptr);
@@ -2828,7 +3139,10 @@ void reset() {
             library::close((*it)->library);
         }
     }
+}
 
+// Forgets everything the mods registered and the state that follows them.
+void clear_registrations() {
     scripts::reset();
     g_outcomes.clear();
     g_loaded.clear();
@@ -2859,7 +3173,10 @@ void reset() {
     g_in_tick_boundary = false;
     g_state_restored = false;
     g_frame_callbacks = false;
+}
 
+// Takes back what the program gave the mods: the pad hook, the views and the Vulkan setup.
+void take_back_host_hooks() {
     // The program's hooks into the mods are taken back, where it gave them.
     if (g_host != nullptr && g_host->pad_hook != nullptr) {
         *g_host->pad_hook = nullptr;
@@ -2874,7 +3191,14 @@ void reset() {
     if (g_host != nullptr && g_host->set_vulkan_setup != nullptr) {
         g_host->set_vulkan_setup(nullptr);
     }
+}
 
+}  // namespace
+
+void reset() {
+    unload_all();
+    clear_registrations();
+    take_back_host_hooks();
     crash::set_mods(nullptr, 0);
     g_images.clear();
     g_host = nullptr;

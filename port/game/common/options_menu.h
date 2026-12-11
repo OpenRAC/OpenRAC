@@ -94,7 +94,9 @@ enum class RowPress {
 // (+0x108, +0x10C).
 inline RowPress row_press(std::uint32_t raw, std::uint32_t all, float x, float y) {
     // The game's pad bits for Cross, Right and Left (seen in game code: PAD_CROSS in pad.h).
-    constexpr std::uint32_t kCross = 0x0040, kRight = 0x2000, kLeft = 0x8000;
+    constexpr std::uint32_t kCross = 0x0040;
+    constexpr std::uint32_t kRight = 0x2000;
+    constexpr std::uint32_t kLeft = 0x8000;
 
     // Cross wins over a direction pressed in the same tick.
     if (((raw | all) & kCross) != 0) {

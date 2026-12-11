@@ -9,22 +9,25 @@
 // RAC1's weapon tables, PAL v2.00, which rac1_select_weapon_addresses() switches to NTSC-U 1.00:
 // the ammo counts, owned flags, hero's hand, prices in level and boot data, and the vendor's item
 // info (assumed).
-openrac_gaddr kRac1AmmoCounts = 0x13D530;
-openrac_gaddr kRac1ItemAcquired = 0x13D5F0;
-openrac_gaddr kRac1HeroHand = 0x1404E0;
-openrac_gaddr kRac1ItemPrices = 0x1C43B0;
-openrac_gaddr kRac1ExePrices = 0x1E02B0;
-openrac_gaddr kRac1VendorInfo = 0x1C2488;
-openrac_gaddr kRac1VendorDialogue = 0x1CA7C0;  // the vendor menu's state (level-0 data)
-openrac_gaddr kRac1PreviewPoses = 0x1E0708;    // pause item preview anchor, per native item (exe)
+// NOLINTBEGIN(cppcoreguidelines-avoid-non-const-global-variables): RAC1's addresses, switched to the NTSC-U set once at load; the free functions carry no state pointer (11.4)
+openrac_gaddr g_rac1_ammo_counts = 0x13D530;
+openrac_gaddr g_rac1_item_acquired = 0x13D5F0;
+openrac_gaddr g_rac1_hero_hand = 0x1404E0;
+openrac_gaddr g_rac1_item_prices = 0x1C43B0;
+openrac_gaddr g_rac1_exe_prices = 0x1E02B0;
+openrac_gaddr g_rac1_vendor_info = 0x1C2488;
+openrac_gaddr g_rac1_vendor_dialogue = 0x1CA7C0;  // the vendor menu's state (level-0 data)
+openrac_gaddr g_rac1_preview_poses = 0x1E0708;  // pause item preview anchor, per native item (exe)
 // weapon_hud_item and its animation handle (level-0 data).
-openrac_gaddr kRac1WeaponHudPair = 0x15FA44;
+openrac_gaddr g_rac1_weapon_hud_pair = 0x15FA44;
 // The game's call that shows the weapon HUD, and how long it stays up: 125 ticks at 50 a second on
 // PAL (assumed).
-const char* kRac1HudShowFunction = "func_L00_002367A8";
-int kRac1HudShowTicks = 125;  // 2.5 seconds
+const char* g_rac1_hud_show_function = "func_L00_002367A8";
+int g_rac1_hud_show_ticks = 125;  // 2.5 seconds
 
-// NTSC-U 1.00 set of every address above and in mod_weapon_wheel.inc / kRac1VendorDialogue.
+// NOLINTEND(cppcoreguidelines-avoid-non-const-global-variables)
+
+// NTSC-U 1.00 set of every address above and in mod_weapon_wheel.inc / g_rac1_vendor_dialogue.
 // Evidence per value: the NTSC-U boot executable and the NTSC decomp. (boot-exe MIPS signature
 // pairing, the NTSC decomp's names_ntsc.tsv and sources, hero_layout_check.c). Selected once; PAL
 // stays the default.
@@ -44,28 +47,28 @@ void rac1_select_weapon_addresses() {
         return;
     }
 
-    kRac1AmmoCounts = 0x13D428;
-    kRac1ItemAcquired = 0x13D4E8;
-    kRac1HeroHand = 0x1403E0;
-    kRac1ItemPrices = 0x1C40B0;
-    kRac1ExePrices = 0x1DFFB0;
-    kRac1VendorInfo = 0x1C2108;
-    kRac1PreviewPoses = 0x1E0408;
-    kRac1WeaponHudPair = 0x15F96C;
-    kRac1HudShowFunction = "FUN_L00_00235e18";
-    kRac1HudShowTicks = 150;  // 2.5 s at 60 ticks a second
-    kWheelTable = 0x15FAC0;
-    kWheelIndex = 0x15F72C;
-    kWheelItemDefs = 0x179AC0;
-    kWheelSlotIds = 0x141EA0;
-    kRac1ItemOwned = 0x13D4C0;
-    kRac1HeldButtons = 0x13CB00;
+    g_rac1_ammo_counts = 0x13D428;
+    g_rac1_item_acquired = 0x13D4E8;
+    g_rac1_hero_hand = 0x1403E0;
+    g_rac1_item_prices = 0x1C40B0;
+    g_rac1_exe_prices = 0x1DFFB0;
+    g_rac1_vendor_info = 0x1C2108;
+    g_rac1_preview_poses = 0x1E0408;
+    g_rac1_weapon_hud_pair = 0x15F96C;
+    g_rac1_hud_show_function = "FUN_L00_00235e18";
+    g_rac1_hud_show_ticks = 150;  // 2.5 s at 60 ticks a second
+    g_wheel_table = 0x15FAC0;
+    g_wheel_index = 0x15F72C;
+    g_wheel_item_defs = 0x179AC0;
+    g_wheel_slot_ids = 0x141EA0;
+    g_rac1_item_owned = 0x13D4C0;
+    g_rac1_held_buttons = 0x13CB00;
     // controller_state 0x13C940 + 0x1C0 / 0x1C4 (pad_state.h; NTSC src refers to D_0013CB04).
-    kRac1PressedButtons = 0x13CB04;
-    kPauseMenuSystem = 0x1D5BF0;
-    kPauseWeaponCells = 0x1CF120;
-    kPauseItemInfo = 0x1863D0;
-    kRac1VendorDialogue = 0x1CA4C0;
+    g_rac1_pressed_buttons = 0x13CB04;
+    g_pause_menu_system = 0x1D5BF0;
+    g_pause_weapon_cells = 0x1CF120;
+    g_pause_item_info = 0x1863D0;
+    g_rac1_vendor_dialogue = 0x1CA4C0;
 }
 
 // The definition's size in interface 1.33 and 1.34, which lacked the fields from the preview
@@ -111,9 +114,12 @@ struct NativeWeapon {
 
 // One entry per item id the game has, 0 to 36 (assumed); only ids 1 and 36 take mod weapons. The
 // game's thread touches them, with the fire button's state below.
+// NOLINTBEGIN(cppcoreguidelines-avoid-non-const-global-variables): the mod weapons' free functions carry no state pointer (11.4)
 std::array<NativeWeapon, 37> g_native_weapons{};
 bool g_native_fire_held = false;
 bool g_native_fire_edge = false;
+
+// NOLINTEND(cppcoreguidelines-avoid-non-const-global-variables)
 
 // Whether a mod registered a weapon on either spare id.
 bool native_weapons_enabled() {
@@ -123,6 +129,7 @@ bool native_weapons_enabled() {
 // Registers a mod weapon on its item id after checking the whole definition, and enrols it in the
 // two weapon menus (openrac_api.rac1_weapon_register). Returns OPENRAC_HOOK_OK or the refusal of
 // the first check that fails. Called at mod load on the game's thread.
+// NOLINTNEXTLINE(readability-function-size): api_rac1_weapon_register holds RAC1's game-id branches; that logic is P3-02's
 int api_rac1_weapon_register(openrac_mod* mod, const openrac_rac1_weapon* def) {
     rac1_select_weapon_addresses();
 
@@ -225,6 +232,8 @@ int api_rac1_weapon_register(openrac_mod* mod, const openrac_rac1_weapon* def) {
     return OPENRAC_HOOK_OK;
 }
 
+// NOLINTBEGIN(bugprone-casting-through-void, cppcoreguidelines-pro-type-cstyle-cast): GREF and G, guest.h's C macros, cast through void*
+
 // The item's own level and menu records still hold what was written: the name, the class (hand
 // animation, model) and the icon. (The game writes runtime fields into them while the weapon is
 // held, such as +0x20: not compared.) Another writer (a mod that borrows the record, a stale
@@ -233,7 +242,7 @@ int api_rac1_weapon_register(openrac_mod* mod, const openrac_rac1_weapon* def) {
 bool native_item_records_intact(const NativeWeapon& weapon) {
     // The fields compared: the name at +0 and the class at +0x10, 4 bytes each, and the 2-byte icon
     // at +0x38 (assumed).
-    constexpr std::array<std::pair<unsigned, unsigned>, 3> fields{
+    constexpr std::array<std::pair<unsigned, unsigned>, 3> kFields{
         {{0x00, 4}, {0x10, 4}, {0x38, 2}}
     };
 
@@ -247,7 +256,7 @@ bool native_item_records_intact(const NativeWeapon& weapon) {
         }
 
         // Each field the weapon depends on is compared to what was written.
-        for (const auto& [offset, size] : fields) {
+        for (const auto& [offset, size] : kFields) {
             // One field changed means the record was put back by someone else.
             if (std::memcmp(G(patch.address + offset), patch.written.data() + offset, size) != 0) {
                 return false;
@@ -261,6 +270,7 @@ bool native_item_records_intact(const NativeWeapon& weapon) {
 // Writes the weapon's six records over its item id's, copied from the stock weapon it presents as
 // with its own icon and prices, or rewrites the two item records when they were overwritten in this
 // level load.
+// NOLINTNEXTLINE(readability-function-size): install_native_weapon holds RAC1's addresses; that logic is P3-02's
 void install_native_weapon(NativeWeapon& weapon, std::uint32_t loads) {
     const bool current = weapon.installed && weapon.loads == loads;
 
@@ -295,14 +305,14 @@ void install_native_weapon(NativeWeapon& weapon, std::uint32_t loads) {
     }
 
     const auto& def = weapon.def;
-    const auto defs = openrac_relocate_level_data(0, kWheelItemDefs);
-    const auto info = OPENRAC_DATA(kPauseItemInfo);
-    const auto vendor = openrac_relocate_level_data(0, kRac1VendorInfo);
-    const auto prices = openrac_relocate_level_data(0, kRac1ItemPrices);
-    const auto boot_prices = OPENRAC_DATA(kRac1ExePrices);
+    const auto defs = openrac_relocate_level_data(0, g_wheel_item_defs);
+    const auto info = OPENRAC_DATA(g_pause_item_info);
+    const auto vendor = openrac_relocate_level_data(0, g_rac1_vendor_info);
+    const auto prices = openrac_relocate_level_data(0, g_rac1_item_prices);
+    const auto boot_prices = OPENRAC_DATA(g_rac1_exe_prices);
 
     // Pause item preview anchor, per native item.
-    const auto preview_poses = OPENRAC_DATA(kRac1PreviewPoses);
+    const auto preview_poses = OPENRAC_DATA(g_rac1_preview_poses);
     const openrac_gaddr bases[] = {defs, info, vendor, prices, boot_prices, preview_poses};
     // The records' strides: item definition and pause info 0x4C, vendor 0x14, prices 24 each,
     // preview pose 0x20 bytes (assumed).
@@ -366,6 +376,8 @@ void install_native_weapon(NativeWeapon& weapon, std::uint32_t loads) {
     weapon.models = {-1, -1};
 }
 
+// NOLINTEND(bugprone-casting-through-void, cppcoreguidelines-pro-type-cstyle-cast)
+
 // A mod weapon's model placed on a moby of the game.
 struct WeaponModelPlacement {
     // The mod whose weapon it is.
@@ -382,9 +394,12 @@ struct WeaponModelPlacement {
 
 // The models placed on the hero's hand, the vendor's three slots and the pause menu's two previews.
 // Only the game's thread touches them.
+// NOLINTBEGIN(cppcoreguidelines-avoid-non-const-global-variables): the mod weapons' free functions carry no state pointer (11.4)
 WeaponModelPlacement g_held_weapon_model;
 std::array<WeaponModelPlacement, 3> g_vendor_weapon_models{};
 std::array<WeaponModelPlacement, 2> g_pause_weapon_models{};
+
+// NOLINTEND(cppcoreguidelines-avoid-non-const-global-variables)
 
 // Takes the mod's model off the moby the placement names, and forgets the placement.
 void clear_weapon_model(WeaponModelPlacement& placement) {
@@ -400,16 +415,11 @@ void clear_weapon_model(WeaponModelPlacement& placement) {
     placement = {};
 }
 
-// Places the weapon's model (or its ammo's, when `ammo`) on the moby at `address`, or hides the
-// moby's own model when `hide`; `pause` uses the weapon's pause preview scale, offset and rotation.
-// Takes the old model off first; does nothing when the same one is already there.
-void place_weapon_model(
-    WeaponModelPlacement& placement,
-    NativeWeapon* weapon,
-    openrac_gaddr address,
-    bool ammo,
-    bool pause = false,
-    bool hide = false
+// Hides the moby's own model at `address` for `weapon`, which has no held model, or clears the
+// placement when there is no weapon or the moby record is not wholly in guest RAM. Does nothing
+// when the same moby is already hidden for this weapon in this level load.
+void place_hidden_weapon_model(
+    WeaponModelPlacement& placement, NativeWeapon* weapon, openrac_gaddr address
 ) {
     // No weapon, or a moby record not wholly in guest RAM (0x100 bytes, assumed), clears the
     // placement.
@@ -418,27 +428,99 @@ void place_weapon_model(
         return;
     }
 
-    // A weapon with no held model hides the game's own model in the hand.
-    if (hide) {
-        // The same moby already hidden for this weapon in this level load needs nothing.
-        if (placement.owner == weapon->owner && placement.address == address
-            && placement.loads == weapon->loads && placement.hidden) {
-            return;
+    // The same moby already hidden for this weapon in this level load needs nothing.
+    if (placement.owner == weapon->owner && placement.address == address
+        && placement.loads == weapon->loads && placement.hidden) {
+        return;
+    }
+
+    clear_weapon_model(placement);
+    openrac_moby_model value{};
+
+    value.size = sizeof value;
+    value.flags = OPENRAC_MODEL_HIDE_NATIVE;
+    value.model = -1;
+    value.matrix[0] = value.matrix[5] = value.matrix[10] = value.matrix[15] = 1;
+
+    // The placement is kept only when the model call took it.
+    if (g_api.moby_model_at(weapon->owner, address, &value) == OPENRAC_HOOK_OK) {
+        placement = {weapon->owner, address, -1, weapon->loads, true};
+    }
+}
+
+// Returns the weapon's model for its weapon mesh (or its ammo mesh, when `ammo`), made from the
+// mesh on first use in a level load; negative when it could not be made.
+int native_weapon_model(NativeWeapon& weapon, bool ammo) {
+    int& model = weapon.models[ammo];
+
+    // The model is made from its mesh on first use in a level load.
+    if (model == -1) {
+        model = g_api.model_create(weapon.owner, weapon.meshes[ammo].c_str());
+
+        // A mesh that failed to load is not tried again until the next level.
+        if (model < 0) {
+            model = -2;  // retry only on a new level
+        }
+    }
+
+    return model;
+}
+
+// Fills the scale and, for the pause menu's weapon preview (`pause` and not `ammo`), the depth and
+// rotation of `value`'s matrix from the weapon's definition.
+void fill_weapon_model_matrix(
+    openrac_moby_model& value, const NativeWeapon& weapon, bool ammo, bool pause
+) {
+    // The weapon's own scale applies to the weapon model only; 1 keeps the mesh's size.
+    float scale = !ammo && weapon.def.weapon_mesh_scale > 0 ? weapon.def.weapon_mesh_scale : 1;
+
+    // The pause menu's weapon preview has its own scale, depth and rotation.
+    if (pause && !ammo) {
+        // A preview scale of 0 keeps the weapon's scale.
+        if (weapon.def.weapon_preview_scale > 0) {
+            scale = weapon.def.weapon_preview_scale;
         }
 
+        value.matrix[14] = weapon.def.weapon_preview_z;
+        const auto* r = weapon.def.weapon_preview_rotation;
+        const float cx = std::cos(r[0]);
+        const float sx = std::sin(r[0]);
+        const float cy = std::cos(r[1]);
+        const float sy = std::sin(r[1]);
+        const float cz = std::cos(r[2]);
+        const float sz = std::sin(r[2]);
+
+        // Column-major Rz * Ry * Rx: local X, then Y, then Z.
+        value.matrix[0] = (cz * cy) * scale;
+        value.matrix[4] = (cz * sy * sx - sz * cx) * scale;
+        value.matrix[8] = (cz * sy * cx + sz * sx) * scale;
+        value.matrix[1] = (sz * cy) * scale;
+        value.matrix[5] = (sz * sy * sx + cz * cx) * scale;
+        value.matrix[9] = (sz * sy * cx - cz * sx) * scale;
+        value.matrix[2] = (-sy) * scale;
+        value.matrix[6] = (cy * sx) * scale;
+        value.matrix[10] = (cy * cx) * scale;
+    } else {
+        value.matrix[0] = value.matrix[5] = value.matrix[10] = scale;
+    }
+
+    value.matrix[15] = 1;
+}
+
+// Places the weapon's model (or its ammo's, when `ammo`) on the moby at `address`; `pause` uses the
+// weapon's pause preview scale, offset and rotation. Takes the old model off first; does nothing
+// when the same one is already there.
+void place_weapon_model(
+    WeaponModelPlacement& placement,
+    NativeWeapon* weapon,
+    openrac_gaddr address,
+    bool ammo,
+    bool pause = false
+) {
+    // No weapon, or a moby record not wholly in guest RAM (0x100 bytes, assumed), clears the
+    // placement.
+    if (weapon == nullptr || !guest_range(address, 0x100)) {
         clear_weapon_model(placement);
-        openrac_moby_model value{};
-
-        value.size = sizeof value;
-        value.flags = OPENRAC_MODEL_HIDE_NATIVE;
-        value.model = -1;
-        value.matrix[0] = value.matrix[5] = value.matrix[10] = value.matrix[15] = 1;
-
-        // The placement is kept only when the model call took it.
-        if (g_api.moby_model_at(weapon->owner, address, &value) == OPENRAC_HOOK_OK) {
-            placement = {weapon->owner, address, -1, weapon->loads, true};
-        }
-
         return;
     }
 
@@ -448,17 +530,7 @@ void place_weapon_model(
         return;
     }
 
-    int& model = weapon->models[ammo];
-
-    // The model is made from its mesh on first use in a level load.
-    if (model == -1) {
-        model = g_api.model_create(weapon->owner, weapon->meshes[ammo].c_str());
-
-        // A mesh that failed to load is not tried again until the next level.
-        if (model < 0) {
-            model = -2;  // retry only on a new level
-        }
-    }
+    const int model = native_weapon_model(*weapon, ammo);
 
     // A model that could not be made leaves the moby as the game has it.
     if (model < 0) {
@@ -477,43 +549,29 @@ void place_weapon_model(
 
     value.size = sizeof value;
     value.model = model;
-    // The weapon's own scale applies to the weapon model only; 1 keeps the mesh's size.
-    float scale = !ammo && weapon->def.weapon_mesh_scale > 0 ? weapon->def.weapon_mesh_scale : 1;
-
-    // The pause menu's weapon preview has its own scale, depth and rotation.
-    if (pause && !ammo) {
-        // A preview scale of 0 keeps the weapon's scale.
-        if (weapon->def.weapon_preview_scale > 0) {
-            scale = weapon->def.weapon_preview_scale;
-        }
-
-        value.matrix[14] = weapon->def.weapon_preview_z;
-        const auto* r = weapon->def.weapon_preview_rotation;
-        const float cx = std::cos(r[0]), sx = std::sin(r[0]);
-        const float cy = std::cos(r[1]), sy = std::sin(r[1]);
-        const float cz = std::cos(r[2]), sz = std::sin(r[2]);
-
-        // Column-major Rz * Ry * Rx: local X, then Y, then Z.
-        value.matrix[0] = (cz * cy) * scale;
-        value.matrix[4] = (cz * sy * sx - sz * cx) * scale;
-        value.matrix[8] = (cz * sy * cx + sz * sx) * scale;
-        value.matrix[1] = (sz * cy) * scale;
-        value.matrix[5] = (sz * sy * sx + cz * cx) * scale;
-        value.matrix[9] = (sz * sy * cx - cz * sx) * scale;
-        value.matrix[2] = (-sy) * scale;
-        value.matrix[6] = (cy * sx) * scale;
-        value.matrix[10] = (cy * cx) * scale;
-    } else {
-        value.matrix[0] = value.matrix[5] = value.matrix[10] = scale;
-    }
-
-    value.matrix[15] = 1;
+    fill_weapon_model_matrix(value, *weapon, ammo, pause);
 
     // The placement is kept only when the model call took it.
     if (g_api.moby_model_at(weapon->owner, address, &value) == OPENRAC_HOOK_OK) {
         placement = {weapon->owner, address, model, weapon->loads, false};
     }
 }
+
+// Places the held weapon's model on the hero's hand moby at `address`, or hides the hand's own
+// model when `hide` (a weapon with no held model).
+void place_held_weapon_model(
+    WeaponModelPlacement& placement, NativeWeapon* weapon, openrac_gaddr address, bool hide
+) {
+    // A weapon with no held model hides the game's own model in the hand.
+    if (hide) {
+        place_hidden_weapon_model(placement, weapon, address);
+        return;
+    }
+
+    place_weapon_model(placement, weapon, address, false);
+}
+
+// NOLINTBEGIN(bugprone-casting-through-void, cppcoreguidelines-pro-type-cstyle-cast): GREF and G, guest.h's C macros, cast through void*
 
 // Puts back the disc's bytes in each record still holding what was written, and marks the weapon
 // not installed.
@@ -530,6 +588,8 @@ void restore_native_weapon_records(NativeWeapon& weapon) {
     weapon.installed = false;
 }
 
+// NOLINTEND(bugprone-casting-through-void, cppcoreguidelines-pro-type-cstyle-cast)
+
 // Whether a mod's own shop sells the weapon (OPENRAC_RAC1_WEAPON_EXTERNAL_SHOP), so the game's
 // vendor leaves it out.
 bool external_weapon_shop(const NativeWeapon& weapon) {
@@ -539,9 +599,12 @@ bool external_weapon_shop(const NativeWeapon& weapon) {
 // The vendor state the frame update shares: ticks left before an outside shop's weapon is written
 // after its menu closes, whether that menu is up, and whether the game's vendor menu ran this
 // frame. Only the game's thread touches them.
+// NOLINTBEGIN(cppcoreguidelines-avoid-non-const-global-variables): the mod weapons' free functions carry no state pointer (11.4)
 unsigned g_external_vendor_grace = 0;
 bool g_external_vendor_menu = false;
 bool g_native_vendor_menu = false;
+
+// NOLINTEND(cppcoreguidelines-avoid-non-const-global-variables)
 
 // Takes `mod`'s weapons off: their models, then their records put back and their ids freed.
 void release_native_weapons(const openrac_mod* mod) {
@@ -594,6 +657,8 @@ bool playing_status(openrac_play_status& status) {
            && status.phase == OPENRAC_PLAY_PLAYING;
 }
 
+// NOLINTBEGIN(bugprone-casting-through-void, cppcoreguidelines-pro-type-cstyle-cast): GREF and G, guest.h's C macros, cast through void*
+
 // Gives the player the mod's weapon `id` (openrac_api.rac1_weapon_grant), installed now, with its
 // starting ammo the first time. OPENRAC_HOOK_REFUSED for a weapon not the mod's;
 // OPENRAC_HOOK_UNKNOWN outside play.
@@ -613,13 +678,13 @@ int api_rac1_weapon_grant(openrac_mod* mod, std::uint32_t id) {
     auto& weapon = g_native_weapons[id];
 
     install_native_weapon(weapon, status.loads);
-    auto& owned = GREF(std::uint8_t, kRac1ItemOwned + id);
+    auto& owned = GREF(std::uint8_t, g_rac1_item_owned + id);
 
     // The starting ammo is set only the first time the player owns the weapon.
     if (owned == 0) {
         // The ammo counts are one 4-byte word per item id (assumed).
-        GREF(std::int32_t, kRac1AmmoCounts + id * 4) = static_cast<int>(weapon.def.initial_ammo);
-        GREF(std::uint8_t, kRac1ItemAcquired + id) = 1;
+        GREF(std::int32_t, g_rac1_ammo_counts + id * 4) = static_cast<int>(weapon.def.initial_ammo);
+        GREF(std::uint8_t, g_rac1_item_acquired + id) = 1;
         owned = 1;
     }
 
@@ -630,13 +695,13 @@ int api_rac1_weapon_grant(openrac_mod* mod, std::uint32_t id) {
 // moby.
 NativeWeapon* held_native_weapon() {
     // The hand's item id sits at +0x28 of its record (assumed).
-    const auto id = GREF(std::uint32_t, kRac1HeroHand + 0x28);
+    const auto id = GREF(std::uint32_t, g_rac1_hero_hand + 0x28);
 
     // An id past the table, a weapon not installed or not owned, or an empty hand holds no mod
     // weapon.
     if (id >= g_native_weapons.size() || !g_native_weapons[id].installed
-        || GREF(std::uint8_t, kRac1ItemOwned + id) == 0
-        || GREF(openrac_gaddr, kRac1HeroHand) == 0) {
+        || GREF(std::uint8_t, g_rac1_item_owned + id) == 0
+        || GREF(openrac_gaddr, g_rac1_hero_hand) == 0) {
         return nullptr;
     }
 
@@ -660,16 +725,17 @@ void native_weapon_pad(int port, unsigned char* report, int size) {
     }
 
     // Circle is in the report's second byte, pressed when its bit is clear (assumed).
-    constexpr auto circle = static_cast<unsigned char>(OPENRAC_PAD_CIRCLE >> 8);
-    const bool down = (report[1] & circle) == 0;
+    constexpr auto kCircle = static_cast<unsigned char>(OPENRAC_PAD_CIRCLE >> 8);
+    const bool down = (report[1] & kCircle) == 0;
 
     g_native_fire_edge |= down && !g_native_fire_held;
     g_native_fire_held = down;
-    report[1] |= circle;
+    report[1] |= kCircle;
 }
 
 // Runs each game frame: writes or puts back the mod weapons' records as the menus and play need,
 // places their models, and fires the held one.
+// NOLINTNEXTLINE(readability-function-size): update_native_weapons holds RAC1's addresses; that logic is P3-02's
 void update_native_weapons() {
     // With no mod weapon registered, nothing runs.
     if (!native_weapons_enabled()) {
@@ -695,17 +761,18 @@ void update_native_weapons() {
             }
 
             // An item definition is 0x4C bytes; +0x10 holds the class and +0x38 the icon (assumed).
-            const auto defs = openrac_relocate_level_data(0, kWheelItemDefs) + w.def.item_id * 0x4C;
+            const auto defs =
+                openrac_relocate_level_data(0, g_wheel_item_defs) + w.def.item_id * 0x4C;
 
             const std::array<std::int64_t, 10> now{
                 status.phase,
                 status.loads,
                 w.installed,
                 w.loads,
-                GREF(std::uint8_t, kRac1ItemOwned + w.def.item_id),
+                GREF(std::uint8_t, g_rac1_item_owned + w.def.item_id),
                 GREF(std::int32_t, defs + 0x10),
                 GREF(std::uint16_t, defs + 0x38),
-                GREF(std::uint32_t, kRac1HeroHand + 0x28),
+                GREF(std::uint32_t, g_rac1_hero_hand + 0x28),
                 g_external_vendor_grace,
                 g_external_vendor_menu
             };
@@ -822,7 +889,7 @@ void update_native_weapons() {
         if (external_weapon_shop(weapon)
             && (g_external_vendor_grace != 0
                 || (!weapon.installed
-                    && GREF(std::uint8_t, kRac1ItemOwned + weapon.def.item_id) == 0))) {
+                    && GREF(std::uint8_t, g_rac1_item_owned + weapon.def.item_id) == 0))) {
             continue;
         }
 
@@ -847,12 +914,10 @@ void update_native_weapons() {
     const bool edge = std::exchange(g_native_fire_edge, false);
     auto* weapon = held_native_weapon();
 
-    place_weapon_model(
+    place_held_weapon_model(
         g_held_weapon_model,
         weapon,
-        GREF(openrac_gaddr, kRac1HeroHand),
-        false,
-        false,
+        GREF(openrac_gaddr, g_rac1_hero_hand),
         weapon != nullptr && (weapon->def.flags & OPENRAC_RAC1_WEAPON_NO_HELD_MODEL)
     );
 
@@ -864,7 +929,7 @@ void update_native_weapons() {
     }
 
     const auto& def = weapon->def;
-    auto& ammo = GREF(std::int32_t, kRac1AmmoCounts + def.item_id * 4);
+    auto& ammo = GREF(std::int32_t, g_rac1_ammo_counts + def.item_id * 4);
     const int cost = static_cast<int>(def.ammo_per_shot);
     const bool consume = def.capacity != 0 && !(def.flags & OPENRAC_RAC1_WEAPON_EXTERNAL_AMMO);
 
@@ -887,18 +952,18 @@ void update_native_weapons() {
 
     // A weapon with ammo shows the game's ammo HUD after a shot.
     if (def.capacity != 0) {
-        const auto pair = openrac_relocate_level_data(0, kRac1WeaponHudPair);
+        const auto pair = openrac_relocate_level_data(0, g_rac1_weapon_hud_pair);
         // The HUD pair holds the shown item id, then its animation handle at +4 (assumed).
         const int handle = GREF(int, pair + 4);
 
         // The HUD is shown only when it already shows this weapon and has a handle.
         if (GREF(std::uint32_t, pair) == def.item_id && handle >= 0) {
             const auto show =
-                reinterpret_cast<void (*)(int, int)>(g_api.function(kRac1HudShowFunction));
+                reinterpret_cast<void (*)(int, int)>(g_api.function(g_rac1_hud_show_function));
 
             // A level without the game's show function leaves the HUD as it is.
             if (show != nullptr) {
-                show(handle, kRac1HudShowTicks);  // 2.5 seconds
+                show(handle, g_rac1_hud_show_ticks);  // 2.5 seconds
             }
         }
     }
@@ -906,30 +971,33 @@ void update_native_weapons() {
 
 // The game's vendor list builder the hook chains to.
 using NativeVendorBuild = void (*)(int);
+// NOLINTBEGIN(cppcoreguidelines-avoid-non-const-global-variables): the mod weapons' free functions carry no state pointer (11.4)
 NativeVendorBuild g_native_vendor_build = nullptr;
+// NOLINTEND(cppcoreguidelines-avoid-non-const-global-variables)
 // The vendor menu holds at most 16 rows (assumed).
 constexpr int kRac1VendorRows = 16;
 
 // Builds the vendor's list with the game's builder, then adds rows for the mod weapons the game
 // cannot list itself. `skip_unflagged` is the game's own argument, passed through. Called by the
 // game in place of its builder.
+// NOLINTNEXTLINE(readability-function-size): native_weapon_vendor_build holds RAC1's addresses; that logic is P3-02's
 void native_weapon_vendor_build(int skip_unflagged) {
     // The retail loop writes owned ammunition rows without a capacity check.
     // Keep the custom IDs out of it, then add their rows within the native limit.
-    constexpr std::array<std::uint32_t, 2> ids{1, 36};
+    constexpr std::array<std::uint32_t, 2> kIds{1, 36};
 
-    std::array<std::uint8_t, ids.size()> owned{};
+    std::array<std::uint8_t, kIds.size()> owned{};
 
     // The mod weapons the game's vendor sells are hidden as not owned while the game builds its
     // list.
-    for (std::size_t i = 0; i < ids.size(); ++i) {
+    for (std::size_t i = 0; i < kIds.size(); ++i) {
         // A weapon not installed, or one an outside shop sells, is left as it is.
-        if (!g_native_weapons[ids[i]].installed
-            || (g_native_weapons[ids[i]].def.flags & OPENRAC_RAC1_WEAPON_EXTERNAL_SHOP)) {
+        if (!g_native_weapons[kIds[i]].installed
+            || (g_native_weapons[kIds[i]].def.flags & OPENRAC_RAC1_WEAPON_EXTERNAL_SHOP)) {
             continue;
         }
 
-        auto& flag = GREF(std::uint8_t, kRac1ItemOwned + ids[i]);
+        auto& flag = GREF(std::uint8_t, g_rac1_item_owned + kIds[i]);
 
         owned[i] = std::exchange(flag, 0);
     }
@@ -937,16 +1005,16 @@ void native_weapon_vendor_build(int skip_unflagged) {
     g_native_vendor_build(skip_unflagged);
 
     // The owned flags hidden above come back.
-    for (std::size_t i = 0; i < ids.size(); ++i) {
+    for (std::size_t i = 0; i < kIds.size(); ++i) {
         // Only the weapons whose flags were hidden get them back.
-        if (g_native_weapons[ids[i]].installed
-            && !(g_native_weapons[ids[i]].def.flags & OPENRAC_RAC1_WEAPON_EXTERNAL_SHOP)) {
-            GREF(std::uint8_t, kRac1ItemOwned + ids[i]) = owned[i];
+        if (g_native_weapons[kIds[i]].installed
+            && !(g_native_weapons[kIds[i]].def.flags & OPENRAC_RAC1_WEAPON_EXTERNAL_SHOP)) {
+            GREF(std::uint8_t, g_rac1_item_owned + kIds[i]) = owned[i];
         }
     }
 
-    const auto menu = openrac_relocate_level_data(0, kRac1VendorDialogue);
-    const auto vendor = openrac_relocate_level_data(0, kRac1VendorInfo);
+    const auto menu = openrac_relocate_level_data(0, g_rac1_vendor_dialogue);
+    const auto vendor = openrac_relocate_level_data(0, g_rac1_vendor_info);
     // The vendor menu's row count is at +0x210 of its state, and its rows of 20 bytes at +0xD0
     // (assumed).
     auto& count = GREF(int, menu + 0x210);
@@ -957,8 +1025,8 @@ void native_weapon_vendor_build(int skip_unflagged) {
     }
 
     // Each mod weapon the game's vendor sells gets a row while rows are left.
-    for (std::size_t i = 0; i < ids.size() && count < kRac1VendorRows; ++i) {
-        const auto id = ids[i];
+    for (std::size_t i = 0; i < kIds.size() && count < kRac1VendorRows; ++i) {
+        const auto id = kIds[i];
         const auto& weapon = g_native_weapons[id];
 
         // A weapon not installed, or one an outside shop sells, gets no row.
@@ -997,6 +1065,8 @@ void native_weapon_vendor_build(int skip_unflagged) {
     }
 }
 
+// NOLINTEND(bugprone-casting-through-void, cppcoreguidelines-pro-type-cstyle-cast)
+
 // Returns the mod weapon on item `id` when it is installed; null otherwise.
 NativeWeapon* installed_weapon(int id) {
     // An id outside the table names no weapon.
@@ -1011,15 +1081,20 @@ NativeWeapon* installed_weapon(int id) {
 
 // The game's vendor preview set-up and pause menu preview draws the hooks chain to.
 using NativeVendorPreview = void (*)();
+// NOLINTBEGIN(cppcoreguidelines-avoid-non-const-global-variables): the mod weapons' free functions carry no state pointer (11.4)
 NativeVendorPreview g_native_vendor_preview = nullptr;
 WheelDraw g_native_pause_weapon = nullptr;
 WheelDraw g_native_pause_ammo = nullptr;
+
+// NOLINTEND(cppcoreguidelines-avoid-non-const-global-variables)
+
+// NOLINTBEGIN(bugprone-casting-through-void, cppcoreguidelines-pro-type-cstyle-cast): GREF and G, guest.h's C macros, cast through void*
 
 // Runs the game's vendor preview set-up, then places the mod weapon's models on the preview mobys
 // when the selected row is one. Called by the game in place of its set-up.
 void native_vendor_preview() {
     g_native_vendor_preview();
-    const auto menu = openrac_relocate_level_data(0, kRac1VendorDialogue);
+    const auto menu = openrac_relocate_level_data(0, g_rac1_vendor_dialogue);
     // The selected row is at +0x58 of the vendor state (assumed).
     const int index = GREF(int, menu + 0x58);
     const int count = GREF(int, menu + 0x210);
@@ -1076,6 +1151,8 @@ int native_pause_preview(openrac_gaddr screen, bool ammo, WheelDraw draw) {
     return draw(screen);
 }
 
+// NOLINTEND(bugprone-casting-through-void, cppcoreguidelines-pro-type-cstyle-cast)
+
 // Draws the pause menu's weapon preview, with a mod weapon's model. Called by the game in place of
 // its draw.
 int native_pause_draw_weapon(openrac_gaddr screen) {
@@ -1089,9 +1166,12 @@ int native_pause_draw_ammo(openrac_gaddr screen) {
 }
 
 // The game's vendor open and menu update the hooks chain to.
+// NOLINTBEGIN(cppcoreguidelines-avoid-non-const-global-variables): the mod weapons' free functions carry no state pointer (11.4)
 WheelTick g_native_vendor_open = nullptr;
 using NativeVendorUpdate = void (*)();
 NativeVendorUpdate g_native_vendor_update = nullptr;
+
+// NOLINTEND(cppcoreguidelines-avoid-non-const-global-variables)
 
 // Opens the game's vendor; an outside shop's weapons are put back to the disc's records first, and
 // stay so for a grace after the menu. Called by the game in place of its open.
@@ -1143,9 +1223,14 @@ std::string_view registered_weapon_name(int item) {
 }
 
 // The game's pause item name draw and text lookup the hooks chain to.
+// NOLINTBEGIN(cppcoreguidelines-avoid-non-const-global-variables): the mod weapons' free functions carry no state pointer (11.4)
 WheelDraw g_native_pause_name = nullptr;
 using NativeMessage = int (*)(int);
 NativeMessage g_native_weapon_message = nullptr;
+
+// NOLINTEND(cppcoreguidelines-avoid-non-const-global-variables)
+
+// NOLINTBEGIN(bugprone-casting-through-void, cppcoreguidelines-pro-type-cstyle-cast): GREF and G, guest.h's C macros, cast through void*
 
 // Returns the game's text for message `id`, or the mod weapon's name while one is active and `id`
 // is one of that item's name messages. Called by the game in place of its lookup.
@@ -1153,8 +1238,8 @@ int native_weapon_message(int id) {
     // Only while a mod weapon's name is pushed (ScopedWeaponName) is any text replaced.
     if (g_active_weapon_name.text != 0) {
         const auto item = static_cast<unsigned>(g_active_weapon_name.item);
-        const auto defs = openrac_relocate_level_data(0, kWheelItemDefs) + item * 0x4C;
-        const auto info = OPENRAC_DATA(kPauseItemInfo) + item * 0x4C;
+        const auto defs = openrac_relocate_level_data(0, g_wheel_item_defs) + item * 0x4C;
+        const auto info = OPENRAC_DATA(g_pause_item_info) + item * 0x4C;
 
         // The item's name messages: +0x46 and +0x48 of its definition, +0x40, +0x42 and +0 of its
         // pause info (assumed).
@@ -1167,6 +1252,8 @@ int native_weapon_message(int id) {
 
     return g_native_weapon_message(id);
 }
+
+// NOLINTEND(bugprone-casting-through-void, cppcoreguidelines-pro-type-cstyle-cast)
 
 // Draws the pause menu's item name, with the focused mod weapon's name. Called by the game in place
 // of its draw.
@@ -1212,6 +1299,7 @@ void restore_native_weapon_runtime() {
 
 // The game's level change, save load and new game calls the hooks chain to.
 using NativeShipTransition = void (*)(int);
+// NOLINTBEGIN(cppcoreguidelines-avoid-non-const-global-variables): the mod weapons' free functions carry no state pointer (11.4)
 NativeShipTransition g_native_ship_transition = nullptr;
 NativeShipTransition g_native_ship_travel = nullptr;
 using NativeSaveRestore = void (*)(std::uint32_t);
@@ -1219,6 +1307,8 @@ NativeSaveRestore g_native_save_restore = nullptr;
 using NativeNewGame = void (*)();
 NativeNewGame g_native_new_game = nullptr;
 NativeShipTransition g_native_new_game_plus = nullptr;
+
+// NOLINTEND(cppcoreguidelines-avoid-non-const-global-variables)
 
 // Puts back the game's records, then runs the game's ship transition to `level`.
 void native_ship_transition(int level) {

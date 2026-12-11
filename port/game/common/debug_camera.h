@@ -132,7 +132,7 @@ struct CameraDebugFrame {
     std::optional<PhotoView> photo;  // Photo mode's camera while it is on (settings.enabled too).
 
     // Returns the lighting mode the review view asks for on `level`, or none.
-    std::optional<int> review_lighting_for(int level) const {
+    [[nodiscard]] std::optional<int> review_lighting_for(int level) const {
         // A review's lighting holds only while the freecam shows that review on this level.
         return settings.enabled && placement && placement->level == level ? placement->lighting
                                                                           : std::nullopt;
@@ -148,7 +148,7 @@ public:
     void apply(renderer::FrameInput& input, const CameraDebugFrame& frame, int level);
 
     // The last applied view was the freecam's or part of a glide, not the game's own.
-    bool drawn() const { return m_active || m_glide.active(); }
+    [[nodiscard]] bool drawn() const { return m_active || m_glide.active(); }
 
     // Photo mode's camera as last drawn, for a saved view (any thread).
     static PhotoPose drawn_photo_pose();

@@ -34,16 +34,16 @@ inline constexpr std::uint32_t kPaletteBytes = 1024;
 
 // The cells, by their place along row 96: the eight buttons, then the left and right sticks.
 enum Cell {
-    Cross,
-    Square,
-    Triangle,
-    Circle,
+    kCross,
+    kSquare,
+    kTriangle,
+    kCircle,
     L1,
     L2,
     R1,
     R2,
-    LeftStick,
-    RightStick,
+    kLeftStick,
+    kRightStick,
     kCells
 };
 
@@ -104,7 +104,7 @@ public:
     void forget() { m_painted = false; }
 
     // Returns whether the cells show keys now.
-    bool painted() const { return m_painted; }
+    [[nodiscard]] bool painted() const { return m_painted; }
 
 private:
     // Puts the game's cells saved in `m_cells` back into `f`.

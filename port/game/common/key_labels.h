@@ -106,6 +106,7 @@ inline std::string upper(std::string_view s) {
 // (platform/key_layout.h, which the window sets as it opens); null without a window.
 using LayoutChar = char (*)(int usage);
 // The layout's lookup. Set by the window's thread, read by any thread that names a key.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): the key labels' free functions carry no state pointer (11.4)
 inline std::atomic<LayoutChar> g_layout{nullptr};
 
 // The keys named by what the layout prints: the letters and the signs. Not the digits: some layouts
@@ -134,7 +135,7 @@ inline bool named_by_layout(std::string_view name) {
     }
 
     // The table is short, so a scan is enough.
-    for (std::string_view s : kSigns) {
+    for (const std::string_view s : kSigns) {
         // A sign key is named by the layout too.
         if (s == name) {
             return true;
@@ -290,7 +291,7 @@ inline std::string move_label(const std::array<std::string_view, 4>& names) {
     std::string out;
 
     // The label is the four letters only when every key has a one-letter icon.
-    for (std::string_view n : names) {
+    for (const std::string_view n : names) {
         const std::string one = icon_label(n);
 
         // A longer name does not fit four to an icon.

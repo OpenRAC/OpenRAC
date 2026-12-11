@@ -21,13 +21,13 @@ public:
     explicit DrawDistanceList(std::string_view tsv);
 
     // Whether the class keeps the game's draw distance.
-    bool has(int class_id) const;
+    [[nodiscard]] bool has(int class_id) const;
 
     // The listed classes, sorted.
-    const std::vector<int>& classes() const { return m_classes; }
+    [[nodiscard]] const std::vector<int>& classes() const { return m_classes; }
 
     // One line for each row left out, with its line number.
-    const std::vector<std::string>& errors() const { return m_errors; }
+    [[nodiscard]] const std::vector<std::string>& errors() const { return m_errors; }
 
 private:
     // The listed class numbers, sorted, each once.

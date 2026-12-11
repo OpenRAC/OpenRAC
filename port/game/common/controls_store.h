@@ -62,33 +62,33 @@ public:
 
     // What a player's pad is pressed from now (`player` 0 or 1), or what every player's is before
     // any key of one player's own (-1), and where each of it came from.
-    const platform::Bindings& bindings(int player = -1) const {
+    [[nodiscard]] const platform::Bindings& bindings(int player = -1) const {
         return player < 0 ? m_shared : m_player[static_cast<std::size_t>(player)];
     }
 
     // Where each binding of bindings(`player`) came from: a file or the defaults.
-    const platform::Origins& origins(int player = -1) const {
+    [[nodiscard]] const platform::Origins& origins(int player = -1) const {
         return player < 0 ? m_shared_origins : m_player_origins[static_cast<std::size_t>(player)];
     }
 
     // Which controller each player reads: the global file's player1 and player2, the defaults
     // where it has none. A game's file does not choose them.
-    const platform::Players& players() const { return m_players; }
+    [[nodiscard]] const platform::Players& players() const { return m_players; }
 
     // Remembers the controllers connected now in devices.ini beside the controls, by id and name,
     // with those seen before: the launcher offers them to the players by name.
     void remember(const std::vector<platform::Device>& devices);
 
     // Returns `scope`'s file as last read or written.
-    const platform::ControlsFile& file(Scope scope) const {
+    [[nodiscard]] const platform::ControlsFile& file(Scope scope) const {
         return scope == Scope::Global ? m_global : m_game;
     }
 
     // Returns where `scope`'s file is on disk.
-    std::filesystem::path path(Scope scope) const;
+    [[nodiscard]] std::filesystem::path path(Scope scope) const;
 
     // Returns the running game's id ("rac1").
-    const std::string& game() const { return m_game_id; }
+    [[nodiscard]] const std::string& game() const { return m_game_id; }
 
     // Sets `key` in `scope`'s file to `value`, writes it and applies. False when the file is a
     // newer build's (read only) or cannot be written.

@@ -131,16 +131,18 @@ struct DirectionalLightSettings {
 
     // Returns the direction the light travels along (away from its source); none without an
     // override of the direction.
-    std::optional<std::array<float, 3>> travel_direction() const;
+    [[nodiscard]] std::optional<std::array<float, 3>> travel_direction() const;
 
     // Returns the player's colour; none without an override of it.
-    std::optional<std::array<float, 3>> direct_colour() const {
+    [[nodiscard]] std::optional<std::array<float, 3>> direct_colour() const {
         // Without an override the level's colour stands.
         return colour_override ? std::optional{colour} : std::nullopt;
     }
 
     // Returns the level's light `defaults` with the player's changes laid over them.
-    scene::DirectionalLightDefaults resolve(const scene::DirectionalLightDefaults& defaults) const;
+    [[nodiscard]] scene::DirectionalLightDefaults resolve(
+        const scene::DirectionalLightDefaults& defaults
+    ) const;
 };
 
 // Returns the level's fill light, with a soft grey light from above for a level that has none.
@@ -191,7 +193,7 @@ struct Settings {
     } nanotech_light;
 
     // The menu puts Off before the renderer's quality levels.
-    int shadow_quality_choice() const {
+    [[nodiscard]] int shadow_quality_choice() const {
         return enhanced_shadows ? static_cast<int>(shadow_quality) + 1 : 0;
     }
 
@@ -242,14 +244,14 @@ struct Settings {
     std::optional<renderer::DirectionalShadowCascades> shadow_cascade_override;
 
     // Returns whether the fill light is on: the session's override, else `level_default`.
-    bool fill_light_enabled(bool level_default) const {
+    [[nodiscard]] bool fill_light_enabled(bool level_default) const {
         return fill_light_override.value_or(level_default);
     }
 
     // Returns the shadow cascades to draw; `level_fill` is whether the level has a fill light.
-    renderer::DirectionalShadowCascades shadow_cascades(bool level_fill) const;
+    [[nodiscard]] renderer::DirectionalShadowCascades shadow_cascades(bool level_fill) const;
     // Returns the sun and fill lights as drawn in `level`, as JSON a level profile can hold.
-    std::string directional_lights_json(const scene::LevelData& level) const;
+    [[nodiscard]] std::string directional_lights_json(const scene::LevelData& level) const;
     // Restore this window's preferences without changing general graphics/audio or startup
     // enablement.
     void reset_enhanced();
@@ -258,11 +260,11 @@ struct Settings {
     // changes nothing.
     void apply_enhanced_preset(EnhancedPreset preset);
     // The preset those options match now, or Custom.
-    EnhancedPreset enhanced_preset() const;
+    [[nodiscard]] EnhancedPreset enhanced_preset() const;
     bool gtao = true;  // ground-truth ambient occlusion when enhanced rendering is enabled
 
     // Returns the menu's choice for ambient occlusion: Off first, then the quality levels.
-    int occlusion_quality_choice() const {
+    [[nodiscard]] int occlusion_quality_choice() const {
         return gtao ? static_cast<int>(gtao_settings.quality) + 1 : 0;
     }
 
@@ -286,7 +288,9 @@ struct Settings {
     float agx_brightness = 0.5f;  // 0..1 adds -0.8..+0.8 EV; midpoint is neutral.
 
     // Returns the exposure in stops with the brightness added: 0.5 adds nothing, each end 0.8.
-    float adjusted_agx_exposure() const { return agx_exposure + (agx_brightness - .5f) * 1.6f; }
+    [[nodiscard]] float adjusted_agx_exposure() const {
+        return agx_exposure + (agx_brightness - .5f) * 1.6f;
+    }
 
     bool motion_blur = true;  // Motion relative to the tracking focus.
     // Motion blur's tuning.
@@ -309,10 +313,12 @@ struct Settings {
     int draw_distance = 400;
 
     // The draw distance's factor: 1 at Original, 0 Unlimited.
-    float draw_distance_scale() const { return static_cast<float>(draw_distance) / 100.0f; }
+    [[nodiscard]] float draw_distance_scale() const {
+        return static_cast<float>(draw_distance) / 100.0f;
+    }
 
     // Original: the game's own distances, with its fades and billboards.
-    bool original_draw_distance() const { return draw_distance == 100; }
+    [[nodiscard]] bool original_draw_distance() const { return draw_distance == 100; }
 
     // Active distance: what the far mobys the game leaves asleep do in the picture. The game runs
     // a moby only near the camera, as on the console, at any setting (its drawn flag +0x31 is game
@@ -322,9 +328,14 @@ struct Settings {
 
     // Returns the anisotropic samples to use: the player's, else 4 with `enhanced` rendering, 1
     // without.
-    int anisotropy_samples(bool enhanced) const {
+    [[nodiscard]] int anisotropy_samples(bool enhanced) const {
         // 0 means the mode's default.
-        return anisotropy ? anisotropy : enhanced ? 4 : 1;
+        if (anisotropy != 0) {
+            return anisotropy;
+        }
+
+        // The mode's default: 4 with enhanced rendering, 1 without.
+        return enhanced ? 4 : 1;
     }
 
     // HDR output (common/hdr.h, docs/port/HDR.md), off by default: the picture goes to the screen

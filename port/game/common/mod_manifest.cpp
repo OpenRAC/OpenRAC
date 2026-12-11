@@ -39,7 +39,7 @@ bool digits(std::string_view s, int& out) {
     int v = 0;
 
     // Each character adds one decimal digit to the value.
-    for (char c : s) {
+    for (const char c : s) {
         // A sign, a space or a letter makes the text no number.
         if (c < '0' || c > '9') {
             return false;
@@ -184,8 +184,9 @@ bool value_of(const Setting& s, const json::Value& v, SettingValue& out) {
     return false;
 }
 
-// Reads one entry of the manifest's "settings" into `s`. False, and why, when it is broken.
-bool parse_setting(const json::Value& v, Setting& s, std::string& error) {
+// Reads a setting's key, name, description, section, step and group into `s`. False, and why,
+// when `v` is not an object or one of them is broken.
+bool parse_setting_names(const json::Value& v, Setting& s, std::string& error) {
     // A setting must be an object of named members.
     if (!v.is_object()) {
         error = "each setting must be an object";
@@ -211,7 +212,7 @@ bool parse_setting(const json::Value& v, Setting& s, std::string& error) {
     }
 
     // A key holds only a-z, 0-9 and _ (MODS.md, section 3).
-    for (char c : s.key) {
+    for (const char c : s.key) {
         // The first character outside that set refuses the manifest.
         if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_')) {
             error = std::format("setting key \"{}\" may hold only a-z, 0-9 and _", s.key);
@@ -219,6 +220,11 @@ bool parse_setting(const json::Value& v, Setting& s, std::string& error) {
         }
     }
 
+    return true;
+}
+
+// Reads a setting's "multiplayer" and "games" into `s`. False, and why, when one is broken.
+bool parse_setting_party(const json::Value& v, Setting& s, std::string& error) {
     // Interface 1.11: own (each player's) or host (the host's rules bring it); else the party's.
     if (const json::Value& party = v["multiplayer"]; !party.is_null()) {
         const std::string word = party.is_string() ? party.string() : "";
@@ -244,8 +250,12 @@ bool parse_setting(const json::Value& v, Setting& s, std::string& error) {
         }
     }
 
-    std::string type;
+    return true;
+}
 
+// Reads a setting's "type" into `type` and `s.type`, and makes a key or a player name the
+// player's own. False, and why, when the type is missing or unknown.
+bool parse_setting_type(const json::Value& v, Setting& s, std::string& type, std::string& error) {
     // The type decides how "default", "min" and the rest are read, so it is required.
     if (!text(v, "type", true, type, error)) {
         return false;
@@ -278,6 +288,12 @@ bool parse_setting(const json::Value& v, Setting& s, std::string& error) {
         return false;
     }
 
+    return true;
+}
+
+// Reads a number setting's "min" and "max" into `s`. False, and why, when one is broken or they
+// are the wrong way round.
+bool parse_setting_limits(const json::Value& v, Setting& s, std::string& error) {
     // Limits are for numbers only, and each is optional.
     for (std::string_view bound : {"min", "max"}) {
         const json::Value& b = v[bound];
@@ -303,33 +319,44 @@ bool parse_setting(const json::Value& v, Setting& s, std::string& error) {
         return false;
     }
 
-    // A choice lists its values, each with a name to show.
-    if (s.type == SettingType::Choice) {
-        const json::Value& choices = v["choices"];
+    return true;
+}
 
-        // One value alone is no choice to make.
-        if (!choices.is_array() || choices.items().size() < 2) {
-            error = std::format("setting \"{}\": a choice needs two or more \"choices\"", s.key);
+// Reads a choice setting's "choices" into `s`. False, and why, when they are broken; a setting
+// of another type reads none.
+bool parse_setting_choices(const json::Value& v, Setting& s, std::string& error) {
+    // Only a choice lists values.
+    if (s.type != SettingType::Choice) {
+        return true;
+    }
+
+    const json::Value& choices = v["choices"];
+
+    // One value alone is no choice to make.
+    if (!choices.is_array() || choices.items().size() < 2) {
+        error = std::format("setting \"{}\": a choice needs two or more \"choices\"", s.key);
+        return false;
+    }
+
+    // Each choice is {"value", "name"}.
+    for (const json::Value& c : choices.items()) {
+        // A choice without a value or a name cannot be stored or shown.
+        if (!c.is_object() || !c["value"].is_string() || !c["name"].is_string()) {
+            error = std::format("setting \"{}\": each choice is {{\"value\", \"name\"}}", s.key);
             return false;
         }
 
-        // Each choice is {"value", "name"}.
-        for (const json::Value& c : choices.items()) {
-            // A choice without a value or a name cannot be stored or shown.
-            if (!c.is_object() || !c["value"].is_string() || !c["name"].is_string()) {
-                error =
-                    std::format("setting \"{}\": each choice is {{\"value\", \"name\"}}", s.key);
-                return false;
-            }
-
-            s.choices.push_back(c["value"].string());
-            // The check above makes the name a string, so the value never stands in for it here.
-            s.choice_names.push_back(
-                c["name"].is_string() ? c["name"].string() : c["value"].string()
-            );
-        }
+        s.choices.push_back(c["value"].string());
+        // The check above makes the name a string, so the value never stands in for it here.
+        s.choice_names.push_back(c["name"].is_string() ? c["name"].string() : c["value"].string());
     }
 
+    return true;
+}
+
+// Reads a string's "max_length" and a keybind's "binds" into `s`. False, and why, when one is
+// broken or given for another type.
+bool parse_setting_caps(const json::Value& v, Setting& s, std::string& error) {
     // A string may cap its length; other types may not give one.
     if (const json::Value& m = v["max_length"]; !m.is_null()) {
         // The length is a count: whole and not negative.
@@ -353,6 +380,21 @@ bool parse_setting(const json::Value& v, Setting& s, std::string& error) {
         s.binds = static_cast<int>(n.number());
     }
 
+    return true;
+}
+
+// Reads one entry of the manifest's "settings" into `s`. False, and why, when it is broken.
+bool parse_setting(const json::Value& v, Setting& s, std::string& error) {
+    std::string type;
+
+    // Each step reads its members in the order the manifest's checks run; the first broken one
+    // refuses the setting.
+    if (!parse_setting_names(v, s, error) || !parse_setting_party(v, s, error)
+        || !parse_setting_type(v, s, type, error) || !parse_setting_limits(v, s, error)
+        || !parse_setting_choices(v, s, error) || !parse_setting_caps(v, s, error)) {
+        return false;
+    }
+
     // The default must pass the setting's own checks, so every setting starts valid.
     if (!value_of(s, v["default"], s.fallback)) {
         error = std::format(
@@ -360,6 +402,89 @@ bool parse_setting(const json::Value& v, Setting& s, std::string& error) {
         );
         return false;
     }
+
+    return true;
+}
+
+// Reads one preset's "values" into `preset`, each a value of one of `settings`. False, and why,
+// when one names no setting of the mod or is not a value of it.
+bool parse_preset_values(
+    const json::Value& values,
+    const std::vector<Setting>& settings,
+    Preset& preset,
+    std::string& error
+) {
+    // Each value names one of the mod's settings and is a value of it.
+    for (const auto& [key, value] : values.members()) {
+        const auto s = std::find_if(settings.begin(), settings.end(), [&](const Setting& x) {
+            return x.key == key;
+        });
+        SettingValue got;
+
+        // A preset may set only the mod's own settings.
+        if (s == settings.end()) {
+            error =
+                std::format("preset \"{}\": \"{}\" is not a setting of the mod", preset.id, key);
+            return false;
+        }
+
+        // The value must pass the same checks as the setting's own default.
+        if (!value_of(*s, value, got)) {
+            error = std::format(
+                "preset \"{}\": its {} is not a value of setting \"{}\"", preset.id, key, key
+            );
+            return false;
+        }
+
+        preset.values.emplace_back(key, got);
+    }
+
+    return true;
+}
+
+// Reads one entry of "presets" and appends it to `out`; `ids` holds the ids read so far. False,
+// and why, when it is broken.
+bool parse_preset(
+    const json::Value& p,
+    const std::vector<Setting>& settings,
+    std::set<std::string>& ids,
+    std::vector<Preset>& out,
+    std::string& error
+) {
+    std::string id;
+    std::string name;
+
+    // A preset needs an id, a name and an object of values.
+    if (!p.is_object() || !text(p, "id", true, id, error) || !text(p, "name", true, name, error)
+        || !p["values"].is_object()) {
+        // text() has already said what was wrong with the id or name; keep its message.
+        if (error.empty()) {
+            error = "each preset is {\"id\", \"name\", \"values\": {...}}";
+        }
+
+        return false;
+    }
+
+    const bool key_like = !id.empty() && std::all_of(id.begin(), id.end(), [](char c) {
+        return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_';
+    });
+
+    // A preset's id has a setting key's form and appears once; it needs a name to show.
+    if (!key_like || name.empty() || !ids.insert(id).second) {
+        error = std::format(
+            "preset \"{}\": its id is not a-z, 0-9 and _, is there twice, or it has no name", id
+        );
+        return false;
+    }
+
+    Preset preset{id, name, {}};
+
+    // A broken value refuses the preset.
+    if (!parse_preset_values(p["values"], settings, preset, error)) {
+        return false;
+    }
+
+    out.push_back(std::move(preset));
 
     return true;
 }
@@ -388,58 +513,10 @@ bool parse_presets(
 
     // Each preset is checked on its own; the first broken one refuses the manifest.
     for (const json::Value& p : v.items()) {
-        std::string id, name;
-
-        // A preset needs an id, a name and an object of values.
-        if (!p.is_object() || !text(p, "id", true, id, error) || !text(p, "name", true, name, error)
-            || !p["values"].is_object()) {
-            // text() has already said what was wrong with the id or name; keep its message.
-            if (error.empty()) {
-                error = "each preset is {\"id\", \"name\", \"values\": {...}}";
-            }
-
+        // A broken preset refuses the manifest.
+        if (!parse_preset(p, settings, ids, out, error)) {
             return false;
         }
-
-        const bool key_like = !id.empty() && std::all_of(id.begin(), id.end(), [](char c) {
-            return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_';
-        });
-
-        // A preset's id has a setting key's form and appears once; it needs a name to show.
-        if (!key_like || name.empty() || !ids.insert(id).second) {
-            error = std::format(
-                "preset \"{}\": its id is not a-z, 0-9 and _, is there twice, or it has no name", id
-            );
-            return false;
-        }
-
-        Preset preset{id, name, {}};
-
-        // Each value names one of the mod's settings and is a value of it.
-        for (const auto& [key, value] : p["values"].members()) {
-            const auto s = std::find_if(settings.begin(), settings.end(), [&](const Setting& x) {
-                return x.key == key;
-            });
-            SettingValue got;
-
-            // A preset may set only the mod's own settings.
-            if (s == settings.end()) {
-                error = std::format("preset \"{}\": \"{}\" is not a setting of the mod", id, key);
-                return false;
-            }
-
-            // The value must pass the same checks as the setting's own default.
-            if (!value_of(*s, value, got)) {
-                error = std::format(
-                    "preset \"{}\": its {} is not a value of setting \"{}\"", id, key, key
-                );
-                return false;
-            }
-
-            preset.values.emplace_back(key, got);
-        }
-
-        out.push_back(std::move(preset));
     }
 
     return true;
@@ -659,7 +736,7 @@ bool valid_id(std::string_view id) {
     char last = 0;
 
     // Lower-case letters, digits and single dashes: `[a-z0-9]+(-[a-z0-9]+)*` (MODS.md, section 3).
-    for (char c : id) {
+    for (const char c : id) {
         const bool ok = (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-';
 
         // A character outside that set, or a second dash in a row, refuses the id.
@@ -673,15 +750,11 @@ bool valid_id(std::string_view id) {
     return true;
 }
 
-bool parse_manifest(std::string_view source, Manifest& m, std::string& error) {
-    m = Manifest{};
-    json::Value v;
+namespace {
 
-    // Text that is no JSON at all; json::parse has said why in `error`.
-    if (!json::parse(source, v, error)) {
-        return false;
-    }
-
+// Reads the manifest's "format" into `m`. False, and why, when `v` is no object or the format is
+// not a native mod's.
+bool read_format(const json::Value& v, Manifest& m, std::string& error) {
     // A manifest is one JSON object.
     if (!v.is_object()) {
         error = "the manifest is not a JSON object";
@@ -710,6 +783,12 @@ bool parse_manifest(std::string_view source, Manifest& m, std::string& error) {
         return false;
     }
 
+    return true;
+}
+
+// Reads the manifest's id, name, version and other strings into `m`. False, and why, when one is
+// missing or broken.
+bool read_identity(const json::Value& v, Manifest& m, std::string& error) {
     // The required strings, then the optional ones.
     if (!text(v, "id", true, m.id, error) || !text(v, "name", true, m.name, error)
         || !text(v, "version", true, m.version_text, error)
@@ -742,6 +821,12 @@ bool parse_manifest(std::string_view source, Manifest& m, std::string& error) {
         return false;
     }
 
+    return true;
+}
+
+// Reads the manifest's "games" into `m`. False, and why, when it names no game or a game lists
+// no disc.
+bool read_games(const json::Value& v, Manifest& m, std::string& error) {
     const json::Value& games = v["games"];
 
     // A mod is for at least one game.
@@ -763,6 +848,12 @@ bool parse_manifest(std::string_view source, Manifest& m, std::string& error) {
         m.games[game] = list;
     }
 
+    return true;
+}
+
+// Reads the manifest's "plugin" (a library for each platform) into `m`. False, and why, when it
+// is broken.
+bool read_plugin(const json::Value& v, Manifest& m, std::string& error) {
     const json::Value& plugin = v["plugin"];
 
     // A native mod names its library for each platform; a script mod has none.
@@ -774,7 +865,7 @@ bool parse_manifest(std::string_view source, Manifest& m, std::string& error) {
         }
 
         // The platform keys a mod may name, as platform_key returns them on each build.
-        static const std::set<std::string, std::less<>> kPlatforms =
+        static const std::set<std::string, std::less<>> known_platforms =
             {"macos-arm64",
              "macos-x86_64",
              "linux-x86_64",
@@ -786,7 +877,7 @@ bool parse_manifest(std::string_view source, Manifest& m, std::string& error) {
         // Each platform is a known key, with a path inside the mod.
         for (const auto& [platform, path] : plugin.members()) {
             // A misspelt platform would never load, so it is refused.
-            if (!kPlatforms.contains(platform)) {
+            if (!known_platforms.contains(platform)) {
                 error = std::format("\"plugin\": unknown platform \"{}\"", platform);
                 return false;
             }
@@ -805,6 +896,12 @@ bool parse_manifest(std::string_view source, Manifest& m, std::string& error) {
         }
     }
 
+    return true;
+}
+
+// Reads the manifest's "api" into `m`. False, and why, when it is broken, or missing on a mod
+// with a library.
+bool read_api(const json::Value& v, Manifest& m, std::string& error) {
     const json::Value& api = v["api"];
 
     // "api" is MAJOR.MINOR, the interface the mod was built for.
@@ -831,6 +928,12 @@ bool parse_manifest(std::string_view source, Manifest& m, std::string& error) {
         return false;
     }
 
+    return true;
+}
+
+// Reads the manifest's "type" into `m`. False, and why, when it is broken, or a native mod lists
+// "scripts".
+bool read_type(const json::Value& v, Manifest& m, std::string& error) {
     // A script mod (MODS.md, section 11): .luau files run by the port's Luau, no library.
     const json::Value& type = v["type"];
 
@@ -852,6 +955,14 @@ bool parse_manifest(std::string_view source, Manifest& m, std::string& error) {
         error = "\"scripts\" are for a mod of \"type\": \"script\"";
         return false;
     }
+
+    return true;
+}
+
+// Reads a script mod's "scripts" into `m`. False, and why, when a script mod has a library, an
+// interface without scripts, or broken scripts; a native mod reads none.
+bool read_scripts(const json::Value& v, Manifest& m, std::string& error) {
+    const json::Value& scripts = v["scripts"];
 
     // A script mod: Luau files and no library, on an interface that has scripts.
     if (m.script) {
@@ -896,6 +1007,11 @@ bool parse_manifest(std::string_view source, Manifest& m, std::string& error) {
         }
     }
 
+    return true;
+}
+
+// Reads the manifest's "hooks" and "reads_games" into `m`. False, and why, when one is broken.
+bool read_hooks(const json::Value& v, Manifest& m, std::string& error) {
     // "hooks" lists the hook points the mod takes (MODS.md, section 3).
     if (!id_list(v["hooks"], "hooks", m.hooks, error)) {
         return false;
@@ -921,6 +1037,12 @@ bool parse_manifest(std::string_view source, Manifest& m, std::string& error) {
         }
     }
 
+    return true;
+}
+
+// Reads the manifest's "assets" and "touch" paths into `m`. False, and why, when one is not a
+// path inside the mod.
+bool read_files(const json::Value& v, Manifest& m, std::string& error) {
     const json::Value& assets = v["assets"];
 
     // "assets" is optional; when given it is a folder inside the mod.
@@ -948,6 +1070,12 @@ bool parse_manifest(std::string_view source, Manifest& m, std::string& error) {
         m.touch = touch.string();
     }
 
+    return true;
+}
+
+// Reads the manifest's "vulkan_device" and "vulkan_queue" into `m`. False, and why, when the
+// queue is broken or missing where it is required.
+bool read_vulkan(const json::Value& v, Manifest& m, std::string& error) {
     // Interface 1.4: a native mod can request loading before the window to make the Vulkan device.
     m.vulkan_device = v["vulkan_device"].boolean(false) && !m.script && m.has_api
                       && (m.api_major > 1 || m.api_minor >= 4);
@@ -972,23 +1100,72 @@ bool parse_manifest(std::string_view source, Manifest& m, std::string& error) {
         return false;
     }
 
+    return true;
+}
+
+// Reads the manifest's "multiplayer" into `m`. False, and why, when it is not a known word.
+bool read_party(const json::Value& v, Manifest& m, std::string& error) {
     // Interface 1.11: what the mod is to a party; a word the port does not know refuses the
     // manifest, as the packager's and the launcher's checks do.
     if (const json::Value& party = v["multiplayer"]; !party.is_null()) {
         const std::string word = party.is_string() ? party.string() : "";
+
         // The words in OPENRAC_PARTY_MOD_* order, so a word's index is its value (openrac_mod.h).
-        constexpr std::array<std::string_view, 4> kinds = {"gameplay", "input", "cosmetic", "solo"};
-        const auto at = std::find(kinds.begin(), kinds.end(), word);
+        constexpr std::array<std::string_view, 4> kKinds =
+            {"gameplay", "input", "cosmetic", "solo"};
+        const auto at = std::find(kKinds.begin(), kKinds.end(), word);
 
         // A word outside the four refuses the manifest.
-        if (at == kinds.end()) {
+        if (at == kKinds.end()) {
             error = "\"multiplayer\" must be gameplay, input, cosmetic or solo";
             return false;
         }
 
-        m.party = static_cast<int>(at - kinds.begin());
+        m.party = static_cast<int>(at - kKinds.begin());
     }
 
+    return true;
+}
+
+// Reads one entry of the manifest's "settings" and appends it to `m`'s; `keys` holds the keys read
+// so far. False, and why, when it is broken, its key is taken, or it names a game the mod is not
+// for.
+bool read_setting_entry(
+    const json::Value& item, std::set<std::string>& keys, Manifest& m, std::string& error
+) {
+    Setting s;
+
+    // The first broken setting refuses the manifest; parse_setting has said why.
+    if (!parse_setting(item, s, error)) {
+        return false;
+    }
+
+    // Two settings with one key would share one stored value.
+    if (!keys.insert(s.key).second) {
+        error = std::format("setting \"{}\" is declared twice", s.key);
+        return false;
+    }
+
+    // A setting's "games" are some of the mod's.
+    for (const std::string& game : s.games) {
+        // A game the mod is not for would never show the setting.
+        if (!m.games.contains(game)) {
+            error = std::format(
+                "setting \"{}\": \"games\" names {}, which \"games\" of the mod does not",
+                s.key,
+                game
+            );
+            return false;
+        }
+    }
+
+    m.settings.push_back(std::move(s));
+
+    return true;
+}
+
+// Reads the manifest's "settings" and "presets" into `m`. False, and why, when one is broken.
+bool read_settings(const json::Value& v, Manifest& m, std::string& error) {
     const json::Value& settings = v["settings"];
 
     // "settings" is optional.
@@ -1003,33 +1180,10 @@ bool parse_manifest(std::string_view source, Manifest& m, std::string& error) {
 
         // Each setting is read, then checked against the others and the mod's games.
         for (const json::Value& item : settings.items()) {
-            Setting s;
-
-            // The first broken setting refuses the manifest; parse_setting has said why.
-            if (!parse_setting(item, s, error)) {
+            // The first broken setting refuses the manifest.
+            if (!read_setting_entry(item, keys, m, error)) {
                 return false;
             }
-
-            // Two settings with one key would share one stored value.
-            if (!keys.insert(s.key).second) {
-                error = std::format("setting \"{}\" is declared twice", s.key);
-                return false;
-            }
-
-            // A setting's "games" are some of the mod's.
-            for (const std::string& game : s.games) {
-                // A game the mod is not for would never show the setting.
-                if (!m.games.contains(game)) {
-                    error = std::format(
-                        "setting \"{}\": \"games\" names {}, which \"games\" of the mod does not",
-                        s.key,
-                        game
-                    );
-                    return false;
-                }
-            }
-
-            m.settings.push_back(std::move(s));
         }
     }
 
@@ -1038,6 +1192,12 @@ bool parse_manifest(std::string_view source, Manifest& m, std::string& error) {
         return false;
     }
 
+    return true;
+}
+
+// Reads the manifest's "requires" and "conflicts" into `m`. False, and why, when one is
+// broken.
+bool read_relations(const json::Value& v, Manifest& m, std::string& error) {
     // "requires" is optional.
     if (const json::Value& r = v["requires"]; !r.is_null()) {
         // A list, even of one requirement.
@@ -1082,6 +1242,11 @@ bool parse_manifest(std::string_view source, Manifest& m, std::string& error) {
         }
     }
 
+    return true;
+}
+
+// Reads the manifest's "load" order into `m`. False, and why, when it is broken.
+bool read_load(const json::Value& v, Manifest& m, std::string& error) {
     // "load" is optional: ids to load after or before.
     if (const json::Value& load = v["load"]; !load.is_null()) {
         // An object of two id lists; either may be left out.
@@ -1098,6 +1263,90 @@ bool parse_manifest(std::string_view source, Manifest& m, std::string& error) {
 
     return true;
 }
+
+}  // namespace
+
+bool parse_manifest(std::string_view source, Manifest& m, std::string& error) {
+    m = Manifest{};
+    json::Value v;
+
+    // Text that is no JSON at all; json::parse has said why in `error`.
+    if (!json::parse(source, v, error)) {
+        return false;
+    }
+
+    // Each step reads its members in the order the checks run; the first broken one refuses the
+    // manifest and has said why in `error`.
+    return read_format(v, m, error) && read_identity(v, m, error) && read_games(v, m, error)
+           && read_plugin(v, m, error) && read_api(v, m, error) && read_type(v, m, error)
+           && read_scripts(v, m, error) && read_hooks(v, m, error) && read_files(v, m, error)
+           && read_vulkan(v, m, error) && read_party(v, m, error) && read_settings(v, m, error)
+           && read_relations(v, m, error) && read_load(v, m, error);
+}
+
+namespace {
+
+// Reads one entry of the list's "mods" and appends it to `out`, unless `seen` already holds its
+// id. False, and why, when it names no mod by a valid id.
+bool read_list_entry(
+    const json::Value& item,
+    std::set<std::string>& seen,
+    std::vector<ListEntry>& out,
+    std::string& error
+) {
+    // An entry without a valid id cannot be matched to a folder.
+    if (!item.is_object() || !item["id"].is_string() || !valid_id(item["id"].string())) {
+        error = "each of \"mods\" is {\"id\", \"enabled\", \"settings\"} with a mod's id";
+        return false;
+    }
+
+    ListEntry e;
+
+    e.id = item["id"].string();
+
+    // A mod listed twice keeps its first place.
+    if (!seen.insert(e.id).second) {
+        return true;  // the first place counts
+    }
+
+    e.enabled = item["enabled"].is_null() || item["enabled"].boolean(false);
+
+    // Settings are kept as written; resolve_settings checks them against the manifest.
+    if (const json::Value& s = item["settings"]; s.is_object()) {
+        // Every key is kept, even unknown ones, so resolve_settings can note them.
+        for (const auto& [key, value] : s.members()) {
+            e.settings[key] = value;
+        }
+    }
+
+    out.push_back(std::move(e));
+
+    return true;
+}
+
+// Returns `text` as a JSON string literal, quoted, with the characters JSON does not allow bare
+// escaped.
+std::string json_string(const std::string& text) {
+    std::string out = "\"";
+
+    // Characters JSON does not allow bare in a string are escaped.
+    for (const unsigned char c : text) {
+        // A quote or a backslash takes a backslash before it.
+        if (c == '"' || c == '\\') {
+            out += '\\';
+            out += static_cast<char>(c);
+        } else if (c < 0x20) {
+            // Control characters below 0x20 are written as \u00XX.
+            out += std::format("\\u{:04x}", c);
+        } else {
+            out += static_cast<char>(c);
+        }
+    }
+
+    return out + "\"";
+}
+
+}  // namespace
 
 bool parse_list(std::string_view source, std::vector<ListEntry>& out, std::string& error) {
     out.clear();
@@ -1134,32 +1383,10 @@ bool parse_list(std::string_view source, std::vector<ListEntry>& out, std::strin
 
     // Each entry names a mod by a valid id.
     for (const json::Value& item : mods.items()) {
-        // An entry without a valid id cannot be matched to a folder.
-        if (!item.is_object() || !item["id"].is_string() || !valid_id(item["id"].string())) {
-            error = "each of \"mods\" is {\"id\", \"enabled\", \"settings\"} with a mod's id";
+        // The first broken entry refuses the list.
+        if (!read_list_entry(item, seen, out, error)) {
             return false;
         }
-
-        ListEntry e;
-
-        e.id = item["id"].string();
-
-        // A mod listed twice keeps its first place.
-        if (!seen.insert(e.id).second) {
-            continue;  // the first place counts
-        }
-
-        e.enabled = item["enabled"].is_null() || item["enabled"].boolean(false);
-
-        // Settings are kept as written; resolve_settings checks them against the manifest.
-        if (const json::Value& s = item["settings"]; s.is_object()) {
-            // Every key is kept, even unknown ones, so resolve_settings can note them.
-            for (const auto& [key, value] : s.members()) {
-                e.settings[key] = value;
-            }
-        }
-
-        out.push_back(std::move(e));
     }
 
     return true;
@@ -1214,15 +1441,20 @@ bool same_value(const Setting& s, const SettingValue& a, const SettingValue& b) 
             return a.f == b.f;
         // Keybinds compare their normalized names, so "KeyW, ArrowUp" matches "KeyW,ArrowUp".
         case SettingType::Keybind: {
-            std::string x, y;
+            std::string x;
+            std::string y;
             // Text that is no keybind compares as written.
             return parse_binds(a.s, s.binds, x) && parse_binds(b.s, s.binds, y) ? x == y
                                                                                 : a.s == b.s;
         }
         // A choice or a string compares its text.
-        default:
+        case SettingType::Choice:
+        case SettingType::String:
             return a.s == b.s;
     }
+
+    // A value outside the enum compares its text, as a string does.
+    return a.s == b.s;
 }
 
 std::string setting_literal(const Setting& s, const SettingValue& v) {
@@ -1236,26 +1468,14 @@ std::string setting_literal(const Setting& s, const SettingValue& v) {
             // JSON has no NaN or infinity, so 0 stands in.
             return std::isfinite(v.f) ? std::format("{}", v.f) : "0";
         // A choice, a string or a keybind is a JSON string.
-        default: {
-            std::string out = "\"";
-
-            // Characters JSON does not allow bare in a string are escaped.
-            for (const unsigned char c : v.s) {
-                // A quote or a backslash takes a backslash before it.
-                if (c == '"' || c == '\\') {
-                    out += '\\';
-                    out += static_cast<char>(c);
-                } else if (c < 0x20) {
-                    // Control characters below 0x20 are written as \u00XX.
-                    out += std::format("\\u{:04x}", c);
-                } else {
-                    out += static_cast<char>(c);
-                }
-            }
-
-            return out + "\"";
-        }
+        case SettingType::Choice:
+        case SettingType::String:
+        case SettingType::Keybind:
+            return json_string(v.s);
     }
+
+    // A value outside the enum is written as a string, as a choice is.
+    return json_string(v.s);
 }
 
 std::map<std::string, SettingValue> resolve_settings(
@@ -1329,6 +1549,227 @@ const char* platform_key() {
 #endif
 }
 
+namespace {
+
+// Whether mod `id` has the file at `path` inside its folder, as plan's caller answers it.
+using HasFile = std::function<bool(const std::string& id, const std::string& path)>;
+
+// Marks `d` refused for `reason`; called by the checks below, on the caller's thread.
+void refuse(Decision& d, std::string reason) {
+    d.load = false;
+    d.reason = std::move(reason);
+}
+
+// Refuses `d` when candidate `c`'s manifest cannot be read, names another id, or is not for the
+// target's game and disc. Returns whether it refused.
+bool refuse_for_target(const Candidate& c, const Target& target, Decision& d) {
+    const Manifest& m = c.manifest;
+
+    // The first failed check refuses the mod: manifest, game, disc.
+    if (!c.has_manifest) {
+        refuse(
+            d, c.manifest_error.empty() ? "its openrac-mod.json cannot be read" : c.manifest_error
+        );
+    } else if (m.id != c.entry.id) {
+        // The list and other mods know a mod by its folder's name.
+        refuse(d, std::format("its manifest's id is \"{}\", not its folder's", m.id));
+    } else if (!m.games.contains(target.game)) {
+        refuse(d, std::format("it is not for this game ({})", target.game));
+    } else if (const auto& discs = m.games.at(target.game);
+               std::find(discs.begin(), discs.end(), target.version) == discs.end()) {
+        refuse(d, std::format("it is not for this disc ({}/{})", target.game, target.version));
+    }
+
+    return !d.load;
+}
+
+// Refuses `d` when mod `m` is of a kind the target cannot run, needs another interface, or misses
+// a script or its library.
+void refuse_for_build(
+    const Manifest& m, const Target& target, const HasFile& has_file, Decision& d
+) {
+    // The first failed check refuses the mod: kind, interface, files.
+    if (!m.script && m.plugin.empty()) {
+        // A format-2 mod with no library and no script is a data mod in the wrong place.
+        refuse(d, "it has no library: data mods are packs (extractor/MODDING.md)");
+    } else if (m.script && !target.scripts) {
+        refuse(d, std::format("this OpenRAC runs no scripts for {}", target.game));
+    } else if (m.api_major != target.api_major) {
+        // A different major interface breaks mods built for the other.
+        refuse(
+            d,
+            std::format(
+                "needs interface {}.{}; this OpenRAC has {}.{}",
+                m.api_major,
+                m.api_minor,
+                target.api_major,
+                target.api_minor
+            )
+        );
+    } else if (m.api_minor > target.api_minor) {
+        // A newer minor interface needs functions this OpenRAC does not have.
+        refuse(
+            d,
+            std::format(
+                "needs interface {}.{}; this OpenRAC has {}.{}: update OpenRAC",
+                m.api_major,
+                m.api_minor,
+                target.api_major,
+                target.api_minor
+            )
+        );
+    } else if (m.script) {
+        // A script mod needs each of its scripts on disk.
+        for (const std::string& s : m.scripts) {
+            // The first missing script refuses the mod.
+            if (!has_file(m.id, s)) {
+                refuse(d, std::format("its script {} is missing", s));
+                break;
+            }
+        }
+    } else if (!m.plugin.contains(target.platform)) {
+        refuse(d, std::format("it has no library for this system ({})", target.platform));
+    } else if (!has_file(m.id, m.plugin.at(target.platform))) {
+        refuse(d, std::format("its library {} is missing", m.plugin.at(target.platform)));
+    }
+}
+
+// Refuses `d` for requirement `r`, whose mod does not load: it is below this one, off, missing or
+// refused. `position` holds each listed mod's place.
+void refuse_unloaded(
+    const Requirement& r, std::map<std::string, std::size_t>& position, Decision& d
+) {
+    // A needed mod below this one would load too late; say to move it.
+    if (position.contains(r.id) && position[r.id] > position[d.id]) {
+        refuse(d, std::format("needs mod {} to load before it: move it below {}", r.id, r.id));
+    } else {
+        // The needed mod is off, missing or refused.
+        refuse(
+            d,
+            std::format(
+                "needs mod {}{}",
+                r.id,
+                // Name the version only when the requirement has one.
+                r.op.empty()
+                    ? ""
+                    : std::format(
+                          " {}{}.{}.{}", r.op, r.version.major, r.version.minor, r.version.patch
+                      )
+            )
+        );
+    }
+}
+
+// Requirements: refuses `d` unless each mod `m` needs loads, above it, at a version it accepts.
+// `loading` holds the mods that load so far, with their versions; `position` each listed mod's
+// place.
+void check_requirements(
+    const Manifest& m,
+    const std::map<std::string, Version>& loading,
+    std::map<std::string, std::size_t>& position,
+    Decision& d
+) {
+    // The first unmet requirement refuses the mod.
+    for (const Requirement& r : m.requirements) {
+        const auto it = loading.find(r.id);
+
+        // The needed mod does not load: it is below this one, off, or refused.
+        if (it == loading.end()) {
+            refuse_unloaded(r, position, d);
+            break;
+        }
+
+        // A loading mod whose version does not satisfy the requirement.
+        if (!satisfies(it->second, r)) {
+            refuse(
+                d,
+                std::format(
+                    "needs mod {} {}{}.{}.{}",
+                    r.id,
+                    r.op,
+                    r.version.major,
+                    r.version.minor,
+                    r.version.patch
+                )
+            );
+            break;
+        }
+    }
+}
+
+// Returns the conflict manifest `a` declares with mod `id`, or null.
+const Conflict* conflict_in(const Manifest& a, const std::string& id) {
+    // A manifest's conflicts are searched in order.
+    for (const Conflict& x : a.conflicts) {
+        // The first entry naming `id` is the one reported.
+        if (x.id == id) {
+            return &x;
+        }
+    }
+
+    return nullptr;
+}
+
+// Conflicts: refuses `d` when mod `m`'s own list names a mod that loads, or that mod's names it.
+// `loading` holds the mods that load so far.
+void check_conflicts(
+    const std::vector<Candidate>& enabled,
+    const std::map<std::string, Version>& loading,
+    const Manifest& m,
+    Decision& d
+) {
+    // This mod's own list against every mod that loads, and theirs against it.
+    for (const Candidate& other : enabled) {
+        // Only mods above this one that load can conflict; later ones check against it.
+        if (other.entry.id == d.id || !loading.contains(other.entry.id)) {
+            continue;
+        }
+
+        const Conflict* x = conflict_in(m, other.entry.id);
+
+        // Either side's list counts; this mod's own entry comes first.
+        if (x == nullptr && other.has_manifest) {
+            x = conflict_in(other.manifest, d.id);
+        }
+
+        // A conflict refuses this mod, the later one, and keeps the earlier.
+        if (x != nullptr) {
+            refuse(
+                d,
+                std::format(
+                    "conflicts with mod {}{}",
+                    other.entry.id,
+                    // The reason, when the conflict gives one, follows a colon.
+                    x->reason.empty() ? "" : ": " + x->reason
+                )
+            );
+            break;
+        }
+    }
+}
+
+// Adds to `d` a warning for each load hint of mod `m` the list order breaks. `position` holds each
+// listed mod's place.
+void warn_load_order(const Manifest& m, std::map<std::string, std::size_t>& position, Decision& d) {
+    // "load_after": each named mod should sit above this one.
+    for (const std::string& a : m.load_after) {
+        // A named mod below breaks the hint; it is a warning, not a refusal.
+        if (position.contains(a) && position[a] > position[d.id]) {
+            d.warnings.push_back(std::format("asks to load after {}, which is below it", a));
+        }
+    }
+
+    // "load_before": each named mod should sit below this one.
+    for (const std::string& b : m.load_before) {
+        // A named mod above breaks the hint.
+        if (position.contains(b) && position[b] < position[d.id]) {
+            d.warnings.push_back(std::format("asks to load before {}, which is above it", b));
+        }
+    }
+}
+
+}  // namespace
+
 std::vector<Decision> plan(
     const std::vector<Candidate>& enabled,
     const Target& target,
@@ -1344,12 +1785,6 @@ std::vector<Decision> plan(
         position[enabled[i].entry.id] = i;
     }
 
-    // Marks `d` refused for `reason`; called by the checks below, on the caller's thread.
-    auto refuse = [&](Decision& d, std::string reason) {
-        d.load = false;
-        d.reason = std::move(reason);
-    };
-
     // Each mod in list order; a mod may need only mods above it.
     for (const Candidate& c : enabled) {
         Decision d;
@@ -1359,187 +1794,23 @@ std::vector<Decision> plan(
         const Manifest& m = c.manifest;
 
         // The first failed check refuses the mod: manifest, game, disc, kind, interface, files.
-        if (!c.has_manifest) {
-            refuse(
-                d,
-                c.manifest_error.empty() ? "its openrac-mod.json cannot be read" : c.manifest_error
-            );
-        } else if (m.id != c.entry.id) {
-            // The list and other mods know a mod by its folder's name.
-            refuse(d, std::format("its manifest's id is \"{}\", not its folder's", m.id));
-        } else if (!m.games.contains(target.game)) {
-            refuse(d, std::format("it is not for this game ({})", target.game));
-        } else if (const auto& discs = m.games.at(target.game);
-                   std::find(discs.begin(), discs.end(), target.version) == discs.end()) {
-            refuse(d, std::format("it is not for this disc ({}/{})", target.game, target.version));
-        } else if (!m.script && m.plugin.empty()) {
-            // A format-2 mod with no library and no script is a data mod in the wrong place.
-            refuse(d, "it has no library: data mods are packs (extractor/MODDING.md)");
-        } else if (m.script && !target.scripts) {
-            refuse(d, std::format("this OpenRAC runs no scripts for {}", target.game));
-        } else if (m.api_major != target.api_major) {
-            // A different major interface breaks mods built for the other.
-            refuse(
-                d,
-                std::format(
-                    "needs interface {}.{}; this OpenRAC has {}.{}",
-                    m.api_major,
-                    m.api_minor,
-                    target.api_major,
-                    target.api_minor
-                )
-            );
-        } else if (m.api_minor > target.api_minor) {
-            // A newer minor interface needs functions this OpenRAC does not have.
-            refuse(
-                d,
-                std::format(
-                    "needs interface {}.{}; this OpenRAC has {}.{}: update OpenRAC",
-                    m.api_major,
-                    m.api_minor,
-                    target.api_major,
-                    target.api_minor
-                )
-            );
-        } else if (m.script) {
-            // A script mod needs each of its scripts on disk.
-            for (const std::string& s : m.scripts) {
-                // The first missing script refuses the mod.
-                if (!has_file(m.id, s)) {
-                    refuse(d, std::format("its script {} is missing", s));
-                    break;
-                }
-            }
-        } else if (!m.plugin.contains(target.platform)) {
-            refuse(d, std::format("it has no library for this system ({})", target.platform));
-        } else if (!has_file(m.id, m.plugin.at(target.platform))) {
-            refuse(d, std::format("its library {} is missing", m.plugin.at(target.platform)));
+        if (!refuse_for_target(c, target, d)) {
+            refuse_for_build(m, target, has_file, d);
         }
 
         // Requirements: each needed mod loads, above this one, at a version it accepts.
         if (d.load) {
-            // The first unmet requirement refuses the mod.
-            for (const Requirement& r : m.requirements) {
-                const auto it = loading.find(r.id);
-
-                // The needed mod does not load: it is below this one, off, or refused.
-                if (it == loading.end()) {
-                    // A needed mod below this one would load too late; say to move it.
-                    if (position.contains(r.id) && position[r.id] > position[d.id]) {
-                        refuse(
-                            d,
-                            std::format(
-                                "needs mod {} to load before it: move it below {}", r.id, r.id
-                            )
-                        );
-                    } else {
-                        // The needed mod is off, missing or refused.
-                        refuse(
-                            d,
-                            std::format(
-                                "needs mod {}{}",
-                                r.id,
-                                // Name the version only when the requirement has one.
-                                r.op.empty() ? ""
-                                             : std::format(
-                                                   " {}{}.{}.{}",
-                                                   r.op,
-                                                   r.version.major,
-                                                   r.version.minor,
-                                                   r.version.patch
-                                               )
-                            )
-                        );
-                    }
-
-                    break;
-                }
-
-                // A loading mod whose version does not satisfy the requirement.
-                if (!satisfies(it->second, r)) {
-                    refuse(
-                        d,
-                        std::format(
-                            "needs mod {} {}{}.{}.{}",
-                            r.id,
-                            r.op,
-                            r.version.major,
-                            r.version.minor,
-                            r.version.patch
-                        )
-                    );
-                    break;
-                }
-            }
+            check_requirements(m, loading, position, d);
         }
 
         // Only a mod that passed the checks above is checked for conflicts.
         if (d.load) {
-            // Conflicts: this mod's own list against every mod that loads, and theirs against it.
-            for (const Candidate& other : enabled) {
-                // Only mods above this one that load can conflict; later ones check against it.
-                if (other.entry.id == d.id || !loading.contains(other.entry.id)) {
-                    continue;
-                }
-
-                // Finds the conflict manifest `a` declares with mod `id`, or null; called below, on
-                // the caller's thread.
-                auto lists = [](const Manifest& a, const std::string& id) -> const Conflict* {
-                    // A manifest's conflicts are searched in order.
-                    for (const Conflict& x : a.conflicts) {
-                        // The first entry naming `id` is the one reported.
-                        if (x.id == id) {
-                            return &x;
-                        }
-                    }
-
-                    return nullptr;
-                };
-                const Conflict* x = lists(m, other.entry.id);
-
-                // Either side's list counts; this mod's own entry comes first.
-                if (x == nullptr && other.has_manifest) {
-                    x = lists(other.manifest, d.id);
-                }
-
-                // A conflict refuses this mod, the later one, and keeps the earlier.
-                if (x != nullptr) {
-                    refuse(
-                        d,
-                        std::format(
-                            "conflicts with mod {}{}",
-                            other.entry.id,
-                            // The reason, when the conflict gives one, follows a colon.
-                            x->reason.empty() ? "" : ": " + x->reason
-                        )
-                    );
-                    break;
-                }
-            }
+            check_conflicts(enabled, loading, m, d);
         }
 
         // A mod that loads: warn about load hints the list order breaks, then record its version.
         if (d.load) {
-            // "load_after": each named mod should sit above this one.
-            for (const std::string& a : m.load_after) {
-                // A named mod below breaks the hint; it is a warning, not a refusal.
-                if (position.contains(a) && position[a] > position[d.id]) {
-                    d.warnings.push_back(
-                        std::format("asks to load after {}, which is below it", a)
-                    );
-                }
-            }
-
-            // "load_before": each named mod should sit below this one.
-            for (const std::string& b : m.load_before) {
-                // A named mod above breaks the hint.
-                if (position.contains(b) && position[b] < position[d.id]) {
-                    d.warnings.push_back(
-                        std::format("asks to load before {}, which is above it", b)
-                    );
-                }
-            }
-
+            warn_load_order(m, position, d);
             loading[d.id] = m.version;
         }
 

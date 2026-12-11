@@ -6,8 +6,8 @@
 // the pad report each tick, the key prompts and the turn the frames between ticks show. A game's
 // keyboard_mouse.cpp adds only what is its own: where the game is, its menus under the mouse and
 // where its camera keeps what the mouse turns (docs/port/KEYBOARD_MOUSE.md, "Adding a game").
-#ifndef KBM_CORE_HPP
-#define KBM_CORE_HPP
+
+#pragma once
 
 #include <array>
 #include <cstddef>
@@ -136,15 +136,28 @@ inline int gyro_button_of(const std::string& name) {
     return -1;
 }
 
+// Returns when the gyro turns the camera, from the "gyro" setting's text.
+inline GyroWhen gyro_when_of(const std::string& when) {
+    // "always" keeps it on.
+    if (when == "always") {
+        return GyroWhen::Always;
+    }
+
+    // "aiming" turns it on while aiming.
+    if (when == "aiming") {
+        return GyroWhen::Aiming;
+    }
+
+    return GyroWhen::Off;
+}
+
 // The gyro's settings (the "Gyro" section), its sensitivities as the camera's turn for the
 // controller's.
 inline void read_gyro(openrac::Mod& mod, Settings& s) {
     const std::string when = text_setting(mod, "gyro");
 
     // Any text but "always" or "aiming" leaves the gyro off.
-    s.gyro_when = when == "always"   ? GyroWhen::Always
-                  : when == "aiming" ? GyroWhen::Aiming
-                                     : GyroWhen::Off;
+    s.gyro_when = gyro_when_of(when);
     openrac::platform::GyroOptions& g = s.gyro;
 
     g.enabled = s.gyro_when != GyroWhen::Off;
@@ -163,6 +176,22 @@ inline void read_gyro(openrac::Mod& mod, Settings& s) {
     g.button = gyro_button_of(text_setting(mod, "gyro_button"));
     g.button_action =
         openrac::platform::gyro_button_action_from(text_setting(mod, "gyro_button_action").c_str());
+}
+
+// Returns the prompts' icons from the "prompt_device" setting's text: 1 the keys', 0 the
+// gamepad's, -1 the device in use.
+inline int prompt_device_of(const std::string& icons) {
+    // "keyboard" always shows the keys.
+    if (icons == "keyboard") {
+        return 1;
+    }
+
+    // "gamepad" always shows the gamepad's buttons.
+    if (icons == "gamepad") {
+        return 0;
+    }
+
+    return -1;
 }
 
 // The settings as they are now, warning of any two actions that share a bind. `ticks_per_second`
@@ -196,7 +225,7 @@ inline Settings read_settings(openrac::Mod& mod, float ticks_per_second) {
     const std::string icons = text_setting(mod, "prompt_device");
 
     // Any text but "keyboard" or "gamepad" follows the device in use.
-    s.prompt_device = icons == "keyboard" ? 1 : icons == "gamepad" ? 0 : -1;
+    s.prompt_device = prompt_device_of(icons);
     s.mouse_with_gamepad = bool_setting(mod, "mouse_with_gamepad", true);
     s.low_latency = bool_setting(mod, "mouse_low_latency", false);
     read_gyro(mod, s);
@@ -257,7 +286,7 @@ inline bool bind_counts(const TickInput& t, Action a, int b, bool wheel_too) {
 // tick still presses for one).
 inline bool active(const Bindings& binds, const TickInput& t, Action a) {
     // Either of the action's binds is enough.
-    for (int b : binds.of(a)) {
+    for (const int b : binds.of(a)) {
         // A press counts too, so a tap shorter than a tick is not lost.
         if (bind_counts(t, a, b, true)
             && (openrac_bind_held(t.in, b) || openrac_bind_pressed(t.in, b))) {
@@ -272,7 +301,7 @@ inline bool active(const Bindings& binds, const TickInput& t, Action a) {
 // act once, such as taking an item or clicking.
 inline bool pressed_now(const Bindings& binds, const TickInput& t, Action a) {
     // Either of the action's binds is enough.
-    for (int b : binds.of(a)) {
+    for (const int b : binds.of(a)) {
         // Only a press this tick counts, not a hold.
         if (bind_counts(t, a, b, true) && openrac_bind_pressed(t.in, b)) {
             return true;
@@ -286,7 +315,7 @@ inline bool pressed_now(const Bindings& binds, const TickInput& t, Action a) {
 // repeat, a wheel notch is only one step.
 inline bool held_not_wheel(const Bindings& binds, const TickInput& t, Action a) {
     // Either of the action's binds is enough.
-    for (int b : binds.of(a)) {
+    for (const int b : binds.of(a)) {
         // The wheel is left out: it has no hold to repeat.
         if (bind_counts(t, a, b, false)
             && (openrac_bind_held(t.in, b) || openrac_bind_pressed(t.in, b))) {
@@ -300,7 +329,7 @@ inline bool held_not_wheel(const Bindings& binds, const TickInput& t, Action a) 
 // Whether one of an action's wheel binds turned this tick (a notch is one press).
 inline bool wheel_notch(const Bindings& binds, const TickInput& t, Action a) {
     // Either of the action's binds is enough.
-    for (int b : binds.of(a)) {
+    for (const int b : binds.of(a)) {
         // Only the wheel's binds count, and a notch shows as a press.
         if (b >= OPENRAC_BIND_WHEEL_UP && bind_counts(t, a, b, true)
             && openrac_bind_pressed(t.in, b)) {
@@ -315,7 +344,7 @@ inline bool wheel_notch(const Bindings& binds, const TickInput& t, Action a) {
 // counts: a click, not the same action from a key.
 inline bool mouse_bind(const Bindings& binds, const TickInput& t, Action a, bool now) {
     // Either of the action's binds is enough.
-    for (int b : binds.of(a)) {
+    for (const int b : binds.of(a)) {
         // Keys and the wheel are left out; `now` picks a press over a hold.
         if (b != 0 && is_mouse(b) && bind_counts(t, a, b, false)
             && (now ? openrac_bind_pressed(t.in, b)
@@ -355,6 +384,7 @@ struct MenuDirections {
 
     // Adds this tick's menu directions to `v`'s d-pad: a wheel notch queues one press in `pulses`,
     // a held key repeats. `held` is the actions held this tick.
+    // NOLINTNEXTLINE(readability-function-size): 6 parameters; its callers are in the games' keyboard_mouse.cpp, outside this pass
     void step(
         const Bindings& binds,
         const TickInput& t,
@@ -364,21 +394,21 @@ struct MenuDirections {
         Virtual& v
     ) {
         // The four directions' actions and the d-pad buttons they press, in the order of `repeat`.
-        constexpr std::array<Action, 4> dirs =
+        constexpr std::array<Action, 4> kDirs =
             {Action::MenuUp, Action::MenuDown, Action::MenuLeft, Action::MenuRight};
-        constexpr std::array<std::uint16_t, 4> pads = {kUp, kDown, kLeft, kRight};
+        constexpr std::array<std::uint16_t, 4> kPads = {kUp, kDown, kLeft, kRight};
 
         // Each direction is either a wheel notch or a key's hold, never both in one tick.
-        for (std::size_t i = 0; i < dirs.size(); ++i) {
-            const bool on = (held & bit(dirs[i])) != 0 && held_not_wheel(binds, t, dirs[i]);
+        for (std::size_t i = 0; i < kDirs.size(); ++i) {
+            const bool on = (held & bit(kDirs[i])) != 0 && held_not_wheel(binds, t, kDirs[i]);
 
             // Held only by the wheel: one queued press, when the wheel steps here.
-            if ((held & bit(dirs[i])) != 0 && !on && wheel_steps
-                && wheel_notch(binds, t, dirs[i])) {
-                pulses.push(pads[i]);
+            if ((held & bit(kDirs[i])) != 0 && !on && wheel_steps
+                && wheel_notch(binds, t, kDirs[i])) {
+                pulses.push(kPads[i]);
             } else if (repeat[i].step(on)) {
                 // A key's hold presses on the ticks its repeat says.
-                v.held = static_cast<std::uint16_t>(v.held | pads[i]);
+                v.held = static_cast<std::uint16_t>(v.held | kPads[i]);
             }
         }
 
@@ -391,6 +421,7 @@ struct MenuDirections {
 // The left stick into v: while the Quick Select is held open (`ring`), Triangle held and the mouse
 // pointing the stick at a slot (its motion counts only with the cursor captured in play); else the
 // movement keys, everywhere (in a menu the game reads the stick as the d-pad).
+// NOLINTNEXTLINE(readability-function-size): 7 parameters; its callers are in the games' keyboard_mouse.cpp, outside this pass
 inline void left_stick(
     const TickInput& t,
     ActionSet held,
@@ -539,6 +570,7 @@ struct PadState {
 // read the input anew (however often the game reads the pad), then the tick's pad from the keys
 // and the mouse merged on top of the gamepad's. `tick` is the caller's last stepped tick.
 template <class Step>
+// NOLINTNEXTLINE(readability-function-size): 7 parameters; its callers are in the games' keyboard_mouse.cpp, outside this pass
 void on_pad(
     openrac::Mod& mod,
     int port,
@@ -577,6 +609,7 @@ void on_pad(
 // icon cell where the game is now. Only the fonts' pictures change, never logic. The game's fonts
 // are at `font_bank` (the effect bank's word) and `font_table` (the effect texture table), already
 // relocated.
+// NOLINTNEXTLINE(readability-function-size): 6 parameters; its callers are in the games' keyboard_mouse.cpp, outside this pass
 inline void paint_prompts(
     openrac::Mod& mod,
     openrac::key_prompts::Painter& painter,
@@ -618,8 +651,8 @@ inline void paint_prompts(
         }
 
         // The sticks: the movement keys and the mouse.
-        labels[kp::LeftStick] = move_label(settings.binds);
-        labels[kp::RightStick] = "Mouse";
+        labels[kp::kLeftStick] = move_label(settings.binds);
+        labels[kp::kRightStick] = "Mouse";
     }
 
     // The same keys for the mods' button labels (interface 1.31).
@@ -632,6 +665,7 @@ inline void paint_prompts(
 // The turn the next tick makes for mouse motion (dx, dy) it has not read yet, while the mouse
 // turns a camera itself (frontend/mouse_turn.h): about `up`, the turn and the tilt only where the
 // game lets the mouse make them, the view's elevation within `pitch_limit`.
+// NOLINTNEXTLINE(readability-function-size): 8 parameters; its callers are in the games' keyboard_mouse.cpp, outside this pass
 inline void direct_turn(
     float dx,
     float dy,
@@ -662,5 +696,3 @@ inline void direct_turn(
 }
 
 }  // namespace kbm
-
-#endif  // KBM_CORE_HPP

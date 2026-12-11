@@ -177,6 +177,8 @@ constexpr Words kNotConnected = {
 
 }  // namespace
 
+// NOLINTBEGIN(bugprone-casting-through-void, cppcoreguidelines-pro-type-cstyle-cast): GREF and G, guest.h's C macros, cast through void*
+
 // The game's language as an index into Words (its word: 0 or 1 English, 2 French, 3 German,
 // 4 Spanish, 5 Italian); English for a game without one.
 int language() {
@@ -206,6 +208,8 @@ int language() {
             return 0;
     }
 }
+
+// NOLINTEND(bugprone-casting-through-void, cppcoreguidelines-pro-type-cstyle-cast)
 
 namespace {
 
@@ -341,6 +345,70 @@ std::size_t offered(const int (&list)[N], int most) {
     return count;
 }
 
+// Returns the Monitor row's value: the display the setting names, or the window's own.
+std::string monitor_value(const settings::Settings& s) {
+    // 0 means the display the window is on.
+    if (s.monitor == 0) {
+        return "Window's own";
+    }
+
+    const auto all = platform::displays();
+
+    // The setting names a display that is unplugged now.
+    if (static_cast<std::size_t>(s.monitor) > all.size()) {
+        return std::format("{} (not connected)", s.monitor);
+    }
+
+    const platform::DisplayInfo& d = all[static_cast<std::size_t>(s.monitor - 1)];
+
+    return std::format("{}: {}x{} {:.0f} Hz", s.monitor, d.width, d.height, d.refresh_rate);
+}
+
+// Returns the Aspect row's value: a custom aspect shows its numbers; the others have names.
+std::string aspect_value(const settings::Settings& s) {
+    // A custom aspect shows its numbers; the others have names.
+    return s.aspect == settings::Aspect::Custom
+               ? std::format("Custom {}:{}", s.aspect_custom_x, s.aspect_custom_y)
+               : std::string(settings::name(s.aspect));
+}
+
+// Returns the Render scale row's value as a factor: the game's font draws a pad button for the
+// percent sign.
+std::string render_scale_value(const settings::Settings& s) {
+    // The setting is a percent; whole factors drop the decimals.
+    return s.render_scale % 100 == 0
+               ? std::format("{}x", s.render_scale / 100)
+               : std::format("{:.2f}x", static_cast<float>(s.render_scale) / 100.0f);
+}
+
+// Returns the Anisotropic filtering row's value: Auto, Trilinear or the anisotropic level.
+std::string anisotropy_value(const settings::Settings& s) {
+    // 0 lets the port pick.
+    if (s.anisotropy == 0) {
+        return "Auto";
+    }
+
+    // 1 is plain trilinear filtering; more is anisotropic.
+    return s.anisotropy > 1 ? std::format("Anisotropic {}x", s.anisotropy)
+                            : std::string("Trilinear");
+}
+
+// Returns the Draw distance row's value: a percent of the game's distance, 100 the game's, 0 no
+// limit.
+std::string draw_distance_value(const settings::Settings& s) {
+    // The game's own distance.
+    if (s.draw_distance == 100) {
+        return "Original";
+    }
+
+    // No limit.
+    if (s.draw_distance == 0) {
+        return "Unlimited";
+    }
+
+    return std::format("{:g}x", static_cast<float>(s.draw_distance) / 100.0f);
+}
+
 // Returns row `row`'s value as the player reads it, in English; empty for a row out of range.
 std::string value_of(int row) {
     const settings::Settings& s = settings::get();
@@ -349,54 +417,21 @@ std::string value_of(int row) {
     switch (row) {
         case kDisplayMode:
             return settings::name(s.display_mode);
-        case kMonitor: {
-            // 0 means the display the window is on.
-            if (s.monitor == 0) {
-                return "Window's own";
-            }
-
-            const auto all = platform::displays();
-
-            // The setting names a display that is unplugged now.
-            if (static_cast<std::size_t>(s.monitor) > all.size()) {
-                return std::format("{} (not connected)", s.monitor);
-            }
-
-            const platform::DisplayInfo& d = all[static_cast<std::size_t>(s.monitor - 1)];
-            return std::format("{}: {}x{} {:.0f} Hz", s.monitor, d.width, d.height, d.refresh_rate);
-        }
+        case kMonitor:
+            return monitor_value(s);
         case kAspect:
-            // A custom aspect shows its numbers; the others have names.
-            return s.aspect == settings::Aspect::Custom
-                       ? std::format("Custom {}:{}", s.aspect_custom_x, s.aspect_custom_y)
-                       : std::string(settings::name(s.aspect));
+            return aspect_value(s);
         case kHud:
             return settings::name(s.hud);
         case kRenderScale:
-            // As a factor: the game's font draws a pad button for the percent sign.
-            // The setting is a percent; whole factors drop the decimals.
-            return s.render_scale % 100 == 0
-                       ? std::format("{}x", s.render_scale / 100)
-                       : std::format("{:.2f}x", static_cast<float>(s.render_scale) / 100.0f);
+            return render_scale_value(s);
         case kMsaa:
             // One sample is no anti-aliasing.
             return s.msaa > 1 ? std::format("{}x", s.msaa) : std::string("Off");
-        case kAnisotropy: {
-            // 0 lets the port pick.
-            if (s.anisotropy == 0) {
-                return "Auto";
-            }
-
-            // 1 is plain trilinear filtering; more is anisotropic.
-            return s.anisotropy > 1 ? std::format("Anisotropic {}x", s.anisotropy)
-                                    : std::string("Trilinear");
-        }
+        case kAnisotropy:
+            return anisotropy_value(s);
         case kDrawDistance:
-            // A percent of the game's distance: 100 is the game's, 0 no limit.
-            return s.draw_distance == 100 ? std::string("Original")
-                   : s.draw_distance == 0
-                       ? std::string("Unlimited")
-                       : std::format("{:g}x", static_cast<float>(s.draw_distance) / 100.0f);
+            return draw_distance_value(s);
         case kActiveDistance:
             // Original leaves the far sleeping mobys in their spawn pose; Match animates them.
             return s.original_active_distance ? "Original" : "Match";
@@ -430,7 +465,106 @@ std::string value_of(int row) {
     }
 }
 
+// Steps the Monitor row: 0 (the display the window is on), then each display connected.
+void step_monitor(settings::Settings& s, int by) {
+    // 0 (the display the window is on), then each display connected.
+    const int count = static_cast<int>(platform::displays().size()) + 1;
+
+    // A display unplugged since counts as 0.
+    s.monitor = ((s.monitor < count ? s.monitor : 0) + by + count) % count;
+}
+
+// Steps the Anti-aliasing row among the sample counts the graphics card can render.
+void step_msaa(settings::Settings& s, int by) {
+    // Only the sample counts the graphics card can render.
+    s.msaa = stepped(
+        settings::kSampleCounts,
+        s.msaa,
+        by,
+        offered(settings::kSampleCounts, renderer::FrameBuffer::max_samples())
+    );
+}
+
+// Steps the Anisotropic filtering row: Auto (0) first, then what the graphics card offers.
+void step_anisotropy(settings::Settings& s, int by) {
+    // Auto (0) first, then what the graphics card offers.
+    constexpr int kChoices[] = {0, 1, 2, 4, 8, 16};
+
+    // Auto plus the levels up to the card's most.
+    s.anisotropy = stepped(
+        kChoices,
+        s.anisotropy,
+        by,
+        1
+            + offered(
+                settings::kAnisotropies, static_cast<int>(renderer::TexturePool::max_anisotropy())
+            )
+    );
+}
+
+// Steps the Frame rate row: Original, Display, the caps, Unlimited, one list, the cap's number its
+// place in it.
+void step_frame_rate(settings::Settings& s, int by) {
+    // Original, Display, the caps, Unlimited: one list, the cap's number its place in it.
+    constexpr int kCaps = static_cast<int>(std::size(settings::kFrameCaps));
+    // The caps plus Original, Display and Unlimited.
+    const int count = kCaps + 3;
+    int at = 1;
+
+    // Find the current choice's place: Display (1) unless one of these matches.
+    if (s.frame_rate == settings::FrameRate::Original) {
+        at = 0;
+    } else if (s.frame_rate == settings::FrameRate::Unlimited) {
+        // Unlimited is last.
+        at = count - 1;
+    } else if (s.frame_rate == settings::FrameRate::Capped) {
+        // A cap of the player's own between two of the list's: from the one below it.
+        // The caps start at place 2, after Original and Display.
+        at = 2;
+
+        // Moves up while the next listed cap is still no more than the player's.
+        while (at - 2 + 1 < kCaps && settings::kFrameCaps[at - 2 + 1] <= s.frame_cap) {
+            ++at;
+        }
+
+        // Stepping down from a cap between two must land on the lower one.
+        if (by < 0 && settings::kFrameCaps[at - 2] != s.frame_cap
+            && s.frame_cap > settings::kFrameCaps[0]) {
+            ++at;  // going down from between two: to the one below, not past it
+        }
+    }
+
+    at = (at + by + count) % count;
+
+    // The new place back to a choice, in the same order as above.
+    if (at == 0) {
+        s.frame_rate = settings::FrameRate::Original;
+    } else if (at == 1) {
+        s.frame_rate = settings::FrameRate::Display;
+    } else if (at == count - 1) {
+        s.frame_rate = settings::FrameRate::Unlimited;
+    } else {
+        // Every place between is one of the listed caps.
+        s.frame_rate = settings::FrameRate::Capped;
+        s.frame_cap = settings::kFrameCaps[at - 2];
+    }
+}
+
+// Steps the Frame cap row: a cap of the player's own, five frames a second at a time (Cross: one).
+void step_frame_cap(settings::Settings& s, int by) {
+    // A cap of the player's own, five frames a second at a time (Cross: one).
+    // The first press turns the cap on; later ones move it.
+    if (s.frame_rate != settings::FrameRate::Capped) {
+        s.frame_rate = settings::FrameRate::Capped;
+    } else {
+        // Five frames a second per step, kept within the cap's range.
+        s.frame_cap =
+            std::clamp(s.frame_cap + by * 5, settings::kFrameCapMin, settings::kFrameCapMax);
+    }
+}
+
 // A row moved to its next value (by = 1: Cross or Right) or its last one (by = -1: Left).
+// NOLINTNEXTLINE(readability-function-size): a flat switch over the rows enum, a case per row
 void step_value(int row, int by) {
     settings::Settings& s = settings::get();
 
@@ -439,13 +573,9 @@ void step_value(int row, int by) {
         case kDisplayMode:
             s.display_mode = stepped_enum(s.display_mode, by);
             break;
-        case kMonitor: {
-            // 0 (the display the window is on), then each display connected.
-            const int count = static_cast<int>(platform::displays().size()) + 1;
-            // A display unplugged since counts as 0.
-            s.monitor = ((s.monitor < count ? s.monitor : 0) + by + count) % count;
+        case kMonitor:
+            step_monitor(s, by);
             break;
-        }
         case kAspect:
             s.aspect = stepped_enum(s.aspect, by);
             break;
@@ -456,30 +586,11 @@ void step_value(int row, int by) {
             s.render_scale = stepped(settings::kRenderScales, s.render_scale, by);
             break;
         case kMsaa:
-            // Only the sample counts the graphics card can render.
-            s.msaa = stepped(
-                settings::kSampleCounts,
-                s.msaa,
-                by,
-                offered(settings::kSampleCounts, renderer::FrameBuffer::max_samples())
-            );
+            step_msaa(s, by);
             break;
-        case kAnisotropy: {
-            // Auto (0) first, then what the graphics card offers.
-            constexpr int kChoices[] = {0, 1, 2, 4, 8, 16};
-            // Auto plus the levels up to the card's most.
-            s.anisotropy = stepped(
-                kChoices,
-                s.anisotropy,
-                by,
-                1
-                    + offered(
-                        settings::kAnisotropies,
-                        static_cast<int>(renderer::TexturePool::max_anisotropy())
-                    )
-            );
+        case kAnisotropy:
+            step_anisotropy(s, by);
             break;
-        }
         case kDrawDistance:
             s.draw_distance = stepped(settings::kDrawDistances, s.draw_distance, by);
             break;
@@ -493,65 +604,11 @@ void step_value(int row, int by) {
             // From Off, it counts from the next start (frontend/window.cpp, apply_hdr).
             s.hdr = stepped_enum(s.hdr, by);
             break;
-        case kFrameRate: {
-            // Original, Display, the caps, Unlimited: one list, the cap's number its place in it.
-            constexpr int kCaps = static_cast<int>(std::size(settings::kFrameCaps));
-            // The caps plus Original, Display and Unlimited.
-            const int count = kCaps + 3;
-            int at = 1;
-
-            // Find the current choice's place: Display (1) unless one of these matches.
-            if (s.frame_rate == settings::FrameRate::Original) {
-                at = 0;
-            } else if (s.frame_rate == settings::FrameRate::Unlimited) {
-                // Unlimited is last.
-                at = count - 1;
-            } else if (s.frame_rate == settings::FrameRate::Capped) {
-                // A cap of the player's own between two of the list's: from the one below it.
-                // The caps start at place 2, after Original and Display.
-                at = 2;
-
-                // Moves up while the next listed cap is still no more than the player's.
-                while (at - 2 + 1 < kCaps && settings::kFrameCaps[at - 2 + 1] <= s.frame_cap) {
-                    ++at;
-                }
-
-                // Stepping down from a cap between two must land on the lower one.
-                if (by < 0 && settings::kFrameCaps[at - 2] != s.frame_cap
-                    && s.frame_cap > settings::kFrameCaps[0]) {
-                    ++at;  // going down from between two: to the one below, not past it
-                }
-            }
-
-            at = (at + by + count) % count;
-
-            // The new place back to a choice, in the same order as above.
-            if (at == 0) {
-                s.frame_rate = settings::FrameRate::Original;
-            } else if (at == 1) {
-                s.frame_rate = settings::FrameRate::Display;
-            } else if (at == count - 1) {
-                s.frame_rate = settings::FrameRate::Unlimited;
-            } else {
-                // Every place between is one of the listed caps.
-                s.frame_rate = settings::FrameRate::Capped;
-                s.frame_cap = settings::kFrameCaps[at - 2];
-            }
-
+        case kFrameRate:
+            step_frame_rate(s, by);
             break;
-        }
         case kFrameCap:
-            // A cap of the player's own, five frames a second at a time (Cross: one).
-            // The first press turns the cap on; later ones move it.
-            if (s.frame_rate != settings::FrameRate::Capped) {
-                s.frame_rate = settings::FrameRate::Capped;
-            } else {
-                // Five frames a second per step, kept within the cap's range.
-                s.frame_cap = std::clamp(
-                    s.frame_cap + by * 5, settings::kFrameCapMin, settings::kFrameCapMax
-                );
-            }
-
+            step_frame_cap(s, by);
             break;
         case kLowLatency:
             s.low_latency_frames = !s.low_latency_frames;
@@ -635,8 +692,14 @@ struct Native {
     int top = 0;          // the first row shown
 };
 
+// NOLINTBEGIN(cppcoreguidelines-avoid-non-const-global-variables): the Video page's free functions carry no state pointer (11.4)
+
 // The Video page's state; only the game thread touches it.
-Native n;
+Native g_native;
+
+// NOLINTEND(cppcoreguidelines-avoid-non-const-global-variables)
+
+// NOLINTBEGIN(bugprone-casting-through-void, cppcoreguidelines-pro-type-cstyle-cast): GREF and G, guest.h's C macros, cast through void*
 
 // Writes `text`, in the game's language and font codes, as a string at `at` of kTextBytes.
 void put_text(gaddr at, const std::string& text) {
@@ -648,24 +711,24 @@ void put_text(gaddr at, const std::string& text) {
 // Makes the rows, their flags and their texts' room in game memory, once.
 void build() {
     // Made once: the room stays the page's for the whole run.
-    if (n.rows != 0) {
+    if (g_native.rows != 0) {
         return;
     }
 
     // kShown rows and the zeroed one that ends the list; 8 flag bytes cover the kShown rows.
-    n.rows = openrac_guest_static(kRowBytes * (kShown + 1));
-    n.flags = openrac_guest_static(8);
-    n.labels = openrac_guest_static(kTextBytes * kShown);
-    n.values = openrac_guest_static(kTextBytes * kShown);
-    std::memset(G(n.rows), 0, kRowBytes * (kShown + 1));
-    std::memset(G(n.flags), 0, 8);
+    g_native.rows = openrac_guest_static(kRowBytes * (kShown + 1));
+    g_native.flags = openrac_guest_static(8);
+    g_native.labels = openrac_guest_static(kTextBytes * kShown);
+    g_native.values = openrac_guest_static(kTextBytes * kShown);
+    std::memset(G(g_native.rows), 0, std::size_t{kRowBytes} * (kShown + 1));
+    std::memset(G(g_native.flags), 0, 8);
 
     // Each row: its label's text id, its flag byte, and the same value text id while set or clear.
     for (int i = 0; i < kShown; ++i) {
-        const gaddr row = n.rows + kRowBytes * static_cast<gaddr>(i);
+        const gaddr row = g_native.rows + kRowBytes * static_cast<gaddr>(i);
 
         GREF(std::int32_t, row + 0x00) = kTextFirst + i;
-        GREF(std::uint32_t, row + 0x04) = n.flags + static_cast<gaddr>(i);
+        GREF(std::uint32_t, row + 0x04) = g_native.flags + static_cast<gaddr>(i);
         GREF(std::int32_t, row + 0x08) = kTextFirst + kShown + i;
         GREF(std::int32_t, row + 0x0C) = kTextFirst + kShown + i;
     }
@@ -681,13 +744,13 @@ void list_video_page(const openrac_front_end& fe) {
     }
 
     // Items made for another program's list point at that program's memory.
-    if (n.items != 0 && n.items_for != fe.options_items) {
-        n.items = 0;  // another program's list: the boot program's, or another level's
+    if (g_native.items != 0 && g_native.items_for != fe.options_items) {
+        g_native.items = 0;  // another program's list: the boot program's, or another level's
     }
 
     // Made once per program's list, then reused each time the game resets its items.
-    if (n.items == 0) {
-        n.items_for = fe.options_items;
+    if (g_native.items == 0) {
+        g_native.items_for = fe.options_items;
         int count = 0;
         bool has_video = false;
 
@@ -704,33 +767,38 @@ void list_video_page(const openrac_front_end& fe) {
 
         // A list that has the Video page already (PAL's) is left as the game made it.
         if (has_video) {
-            n.items = fe.options_items;
+            g_native.items = fe.options_items;
             return;
         }
 
         // Language, Video, Sound: the Video page's item second, where PAL's list has it.
         // The game's items, Video's, and the zeroed item that ends the list.
-        n.items = openrac_guest_static(kItemBytes * static_cast<gaddr>(count + 2));
+        g_native.items = openrac_guest_static(kItemBytes * static_cast<gaddr>(count + 2));
         const gaddr own = fe.options_items;
         // An empty list gets Video first; otherwise it goes after the first item.
         const int before = count > 0 ? 1 : 0;
 
-        std::memcpy(G(n.items), G(own), kItemBytes * static_cast<gaddr>(before));
         std::memcpy(
-            G(n.items + kItemBytes * static_cast<gaddr>(before)), G(fe.video_item), kItemBytes
+            G(g_native.items), G(own), std::size_t{kItemBytes} * static_cast<gaddr>(before)
         );
         std::memcpy(
-            G(n.items + kItemBytes * static_cast<gaddr>(before + 1)),
+            G(g_native.items + kItemBytes * static_cast<gaddr>(before)),
+            G(fe.video_item),
+            kItemBytes
+        );
+        std::memcpy(
+            G(g_native.items + kItemBytes * static_cast<gaddr>(before + 1)),
             G(own + kItemBytes * static_cast<gaddr>(before)),
-            kItemBytes * static_cast<gaddr>(count - before)
+            std::size_t{kItemBytes} * static_cast<gaddr>(count - before)
         );
     }
 
-    GREF(std::uint32_t, fe.options_list + 0x34) = n.items;
+    GREF(std::uint32_t, fe.options_list + 0x34) = g_native.items;
 }
 
 // Does update() for a game with a front end: the rows, the cursor's window, Cross, Left and Right.
 // True when a setting changed.
+// NOLINTNEXTLINE(readability-function-size): update holds the games' menu offsets in game memory; that logic is P3-02's
 bool update(const openrac_front_end& fe) {
     build();
     list_video_page(fe);
@@ -738,9 +806,9 @@ bool update(const openrac_front_end& fe) {
     // The game put its own rows in the list (it does on entering the page): swap in the port's,
     // the cursor at the top, and the Sound page's frame seqs (3, 4) and hint widget (screen 4).
     if (GREF(std::uint32_t, fe.video_list + 0x34) == fe.video_rows) {
-        GREF(std::uint32_t, fe.video_list + 0x34) = n.rows;
+        GREF(std::uint32_t, fe.video_list + 0x34) = g_native.rows;
         GREF(std::int32_t, fe.video_list + 0x38) = 0;
-        n.top = 0;
+        g_native.top = 0;
         GREF(std::int32_t, fe.video_page + 4 * 3) = fe.sound_list_seq;
         GREF(std::int32_t, fe.video_page + 4 * 4) = fe.sound_hint_seq;
         GREF(std::uint32_t, fe.video_page + 0x44 + 4 * 4) = fe.sound_hint;
@@ -754,12 +822,12 @@ bool update(const openrac_front_end& fe) {
 
     // The game sets a row's byte when Cross is pressed on it.
     for (int i = 0; i < kShown; ++i) {
-        std::uint8_t& pressed = GREF(std::uint8_t, n.flags + static_cast<gaddr>(i));
+        std::uint8_t& pressed = GREF(std::uint8_t, g_native.flags + static_cast<gaddr>(i));
 
         // Cross steps the row on and the byte is cleared for the next press.
         if (pressed != 0) {
             pressed = 0;
-            page_step(n.top + i, 1);
+            page_step(g_native.top + i, 1);
             changed = true;
         }
     }
@@ -776,27 +844,31 @@ bool update(const openrac_front_end& fe) {
 
         // Cross was handled through the row's byte above.
         if (press == RowPress::Left || press == RowPress::Right) {
-            page_step(n.top + cursor, press == RowPress::Right ? 1 : -1);
+            page_step(g_native.top + cursor, press == RowPress::Right ? 1 : -1);
             changed = true;
         }
     }
 
     // Fewer rows than before (a row that does nothing now is left out): the window back in them.
-    n.top = std::max(0, std::min(n.top, page_rows() - kShown));
+    g_native.top = std::max(0, std::min(g_native.top, page_rows() - kShown));
 
     // The window follows the cursor: a row short of each end while there are more that way.
-    if (cursor == kShown - 1 && n.top + kShown < page_rows()) {
-        ++n.top;
+    if (cursor == kShown - 1 && g_native.top + kShown < page_rows()) {
+        ++g_native.top;
         --cursor;
-    } else if (cursor == 0 && n.top > 0) {
-        --n.top;
+    } else if (cursor == 0 && g_native.top > 0) {
+        --g_native.top;
         ++cursor;
     }
 
     // The rows' texts are rewritten each tick: values change, and the window may have moved.
     for (int i = 0; i < kShown; ++i) {
-        put_text(n.labels + kTextBytes * static_cast<gaddr>(i), page_label(n.top + i));
-        put_text(n.values + kTextBytes * static_cast<gaddr>(i), page_value(n.top + i));
+        put_text(
+            g_native.labels + kTextBytes * static_cast<gaddr>(i), page_label(g_native.top + i)
+        );
+        put_text(
+            g_native.values + kTextBytes * static_cast<gaddr>(i), page_value(g_native.top + i)
+        );
     }
 
     // A step is saved at once, as the page's comment in the header promises.
@@ -810,37 +882,46 @@ bool update(const openrac_front_end& fe) {
 // The pause menu's Video item, its page's title and its hint (pause_page below).
 constexpr int kTextVideo = kTextFirst + 2 * kShown;
 constexpr int kPauseTexts = 3;
+// NOLINTBEGIN(cppcoreguidelines-avoid-non-const-global-variables): the Video page's free functions carry no state pointer (11.4)
+
 // Room for the kPauseTexts texts in game memory, made with the pause page; game thread only.
-gaddr pause_texts = 0;
+gaddr g_pause_texts = 0;
+
+// NOLINTEND(cppcoreguidelines-avoid-non-const-global-variables)
+
 // The pause menu's Video page's rows: kPauseRows labels, then as many values.
 constexpr int kPauseRows = 5;
 constexpr int kPauseRowText = kTextVideo + kPauseTexts;
+// NOLINTBEGIN(cppcoreguidelines-avoid-non-const-global-variables): the Video page's free functions carry no state pointer (11.4)
+
 // Room for the pause rows' labels and values in game memory; game thread only.
-gaddr pause_rows_text = 0;
+gaddr g_pause_rows_text = 0;
+
+// NOLINTEND(cppcoreguidelines-avoid-non-const-global-variables)
 
 // Returns the address of the port's text `id` in game memory, or 0 for an id that is not one of
 // this page's.
 std::uint32_t text(int id) {
     // The pause page's Video item, title and hint.
-    if (id >= kTextVideo && id < kTextVideo + kPauseTexts && pause_texts != 0) {
-        return pause_texts + kTextBytes * static_cast<gaddr>(id - kTextVideo);
+    if (id >= kTextVideo && id < kTextVideo + kPauseTexts && g_pause_texts != 0) {
+        return g_pause_texts + kTextBytes * static_cast<gaddr>(id - kTextVideo);
     }
 
     // The pause page's row labels and values, two texts per row.
-    if (id >= kPauseRowText && id < kPauseRowText + 2 * kPauseRows && pause_rows_text != 0) {
-        return pause_rows_text + kTextBytes * static_cast<gaddr>(id - kPauseRowText);
+    if (id >= kPauseRowText && id < kPauseRowText + 2 * kPauseRows && g_pause_rows_text != 0) {
+        return g_pause_rows_text + kTextBytes * static_cast<gaddr>(id - kPauseRowText);
     }
 
     // The Video page's labels and values, two texts per row shown.
-    if (n.rows == 0 || id < kTextFirst || id >= kTextFirst + 2 * kShown) {
+    if (g_native.rows == 0 || id < kTextFirst || id >= kTextFirst + 2 * kShown) {
         return 0;
     }
 
     const int i = id - kTextFirst;
 
     // The first kShown ids are the labels, the next kShown the values.
-    return i < kShown ? n.labels + kTextBytes * static_cast<gaddr>(i)
-                      : n.values + kTextBytes * static_cast<gaddr>(i - kShown);
+    return i < kShown ? g_native.labels + kTextBytes * static_cast<gaddr>(i)
+                      : g_native.values + kTextBytes * static_cast<gaddr>(i - kShown);
 }
 
 }  // namespace page
@@ -888,8 +969,12 @@ struct Made {
     int top = 0;         // the first row shown
 };
 
+// NOLINTBEGIN(cppcoreguidelines-avoid-non-const-global-variables): the pause pages' free functions carry no state pointer (11.4)
+
 // The pause pages' state; only the game thread touches it.
-Made m;
+Made g_made;
+
+// NOLINTEND(cppcoreguidelines-avoid-non-const-global-variables)
 
 // ---- Menu item mapping ----
 
@@ -959,6 +1044,7 @@ gaddr hint_screen(gaddr options_page, int count) {
 
 // A page of rows as the Camera page (with the Sound page's frames when there is one), titled
 // `title_text`, its rows' labels `row_text` + i and their values `row_text` + kShownHere + i.
+// NOLINTNEXTLINE(readability-function-size): make_rows holds the games' menu offsets in game memory; that logic is P3-02's
 Rows make_rows(gaddr camera, gaddr sound, int title_text, int row_text) {
     // An item's page is its word at +4; a page's focus, here its list, is at +0x40.
     const gaddr camera_page = GREF(std::uint32_t, camera + 4);
@@ -980,7 +1066,7 @@ Rows make_rows(gaddr camera, gaddr sound, int title_text, int row_text) {
         const gaddr sound_page = GREF(std::uint32_t, sound + 4);
 
         // seq[1] to seq[4], four words from +4.
-        std::memcpy(G(r.page + 4), G(sound_page + 4), 4 * 4);
+        std::memcpy(G(r.page + 4), G(sound_page + 4), std::size_t{4} * 4);
     }
 
     // The title box, the screen after the page in the level's data, with the page's title.
@@ -1006,7 +1092,7 @@ Rows make_rows(gaddr camera, gaddr sound, int title_text, int row_text) {
         }
     }
 
-    std::memset(G(r.rows), 0, kChoiceBytes * (kShownHere + 1));
+    std::memset(G(r.rows), 0, std::size_t{kChoiceBytes} * (kShownHere + 1));
 
     // Each row: its label, its int, and its value as all three names (the file's comment above).
     for (int i = 0; i < kShownHere; ++i) {
@@ -1033,60 +1119,65 @@ Rows make_rows(gaddr camera, gaddr sound, int title_text, int row_text) {
 
 // Makes the pause Video page, the mods' pages and the Options items that open them, from the
 // game's Options items `items` of this level program.
+// NOLINTNEXTLINE(readability-function-size): make holds the games' menu offsets in game memory; that logic is P3-02's
 void make(gaddr items) {
-    gaddr camera = 0, sound = 0;
+    gaddr camera = 0;
+    gaddr sound = 0;
     const int count = count_items(items, &camera, &sound);
 
-    m = Made{};
-    m.items_for = items;
+    g_made = Made{};
+    g_made.items_for = items;
 
     // The texts' room is made once and kept across levels: a label and a value per row.
-    if (page::pause_rows_text == 0) {
-        page::pause_rows_text = openrac_guest_static(page::kTextBytes * 2 * kShownHere);
+    if (page::g_pause_rows_text == 0) {
+        page::g_pause_rows_text = openrac_guest_static(page::kTextBytes * 2 * kShownHere);
     }
 
     // The same for the item's, title's and hint's texts.
-    if (page::pause_texts == 0) {
-        page::pause_texts = openrac_guest_static(page::kTextBytes * page::kPauseTexts);
+    if (page::g_pause_texts == 0) {
+        page::g_pause_texts = openrac_guest_static(page::kTextBytes * page::kPauseTexts);
     }
 
     // Each time: in the language the game has now.
-    page::put_text(page::pause_texts, "Video");
+    page::put_text(page::g_pause_texts, "Video");
     // The item's text, then the title's, then the hint's.
-    page::put_text(page::pause_texts + page::kTextBytes, "Video Options");
+    page::put_text(page::g_pause_texts + page::kTextBytes, "Video Options");
     page::put_text(
-        page::pause_texts + 2 * page::kTextBytes, "Change the display, picture and frame rate"
+        page::g_pause_texts + 2 * page::kTextBytes, "Change the display, picture and frame rate"
     );
     const Rows video = make_rows(camera, sound, page::kTextVideo + 1, page::kPauseRowText);
 
-    m.page = video.page;
-    m.list = video.list;
-    m.rows = video.rows;
-    m.values = video.values;
+    g_made.page = video.page;
+    g_made.list = video.list;
+    g_made.rows = video.rows;
+    g_made.values = video.values;
     // The mods' items' pages: their texts are mod_ui's.
     const int mods_count = std::min(mods::ui_pause_item_count(), OPENRAC_UI_PAUSE_ITEMS_MAX);
 
     // One page per mod item, all sharing mod_ui's title and row texts.
     for (int i = 0; i < mods_count; ++i) {
-        m.mods.push_back(
+        g_made.mods.push_back(
             make_rows(camera, sound, mod_ui::pause_title_text(), mod_ui::pause_row_text())
         );
     }
 
     // Video's item and one per mod.
-    m.extra = 1 + mods_count;
+    g_made.extra = 1 + mods_count;
     // The items: the game's, and Video after Sound (before Camera when there is no Sound), then the
     // mods'.
     const gaddr after = sound != 0 ? sound : camera - page::kItemBytes;
     const int before = static_cast<int>((after - items) / page::kItemBytes) + 1;
 
     // The game's items, the extra ones, and the end item.
-    m.items = openrac_guest_static(page::kItemBytes * static_cast<gaddr>(count + 1 + m.extra));
-    std::memcpy(G(m.items), G(items), page::kItemBytes * static_cast<gaddr>(before));
+    g_made.items =
+        openrac_guest_static(page::kItemBytes * static_cast<gaddr>(count + 1 + g_made.extra));
+    std::memcpy(
+        G(g_made.items), G(items), std::size_t{page::kItemBytes} * static_cast<gaddr>(before)
+    );
 
     // Each extra item is a copy of Camera's with its own label (+0) and page (+4).
-    for (int e = 0; e < m.extra; ++e) {
-        const gaddr item = m.items + page::kItemBytes * static_cast<gaddr>(before + e);
+    for (int e = 0; e < g_made.extra; ++e) {
+        const gaddr item = g_made.items + page::kItemBytes * static_cast<gaddr>(before + e);
 
         std::memcpy(G(item), G(camera), page::kItemBytes);
         // The first extra is Video; the rest are the mods', in order.
@@ -1094,15 +1185,15 @@ void make(gaddr items) {
             static_cast<std::int16_t>(e == 0 ? page::kTextVideo : mod_ui::pause_item_text(e - 1));
         // Video's page, or the mod's.
         GREF(std::uint32_t, item + 4) =
-            e == 0 ? m.page : m.mods[static_cast<std::size_t>(e - 1)].page;
+            e == 0 ? g_made.page : g_made.mods[static_cast<std::size_t>(e - 1)].page;
     }
 
     std::memcpy(
-        G(m.items + page::kItemBytes * static_cast<gaddr>(before + m.extra)),
+        G(g_made.items + page::kItemBytes * static_cast<gaddr>(before + g_made.extra)),
         G(items + page::kItemBytes * static_cast<gaddr>(before)),
-        page::kItemBytes * static_cast<gaddr>(count - before + 1)
+        std::size_t{page::kItemBytes} * static_cast<gaddr>(count - before + 1)
     );  // with the end item
-    m.top = 0;
+    g_made.top = 0;
 }
 
 // ---- Menu navigation ----
@@ -1110,7 +1201,8 @@ void make(gaddr items) {
 // The hint box's list with Video's hint at Video's place (and the mods' items' after it), in place
 // of the game's while the port's is shown.
 void hints(gaddr options_page, gaddr game_items) {
-    gaddr camera = 0, sound = 0;
+    gaddr camera = 0;
+    gaddr sound = 0;
     const int count = count_items(game_items, &camera, &sound);
     const gaddr screen = hint_screen(options_page, count);
 
@@ -1122,37 +1214,38 @@ void hints(gaddr options_page, gaddr game_items) {
     const gaddr list = GREF(std::uint32_t, screen + 0x34);
 
     // Made again only when the game's list is another one (a new level program).
-    if (m.hints_for != list) {
+    if (g_made.hints_for != list) {
         const gaddr after = sound != 0 ? sound : camera - page::kItemBytes;
         const int before = static_cast<int>((after - game_items) / page::kItemBytes) + 1;
 
-        m.hints_for = list;
+        g_made.hints_for = list;
         // One 4-byte text id per item and the 0 that ends them; Video's hint is the third text.
-        m.hints = openrac_guest_static(4 * static_cast<gaddr>(count + 1 + m.extra));
-        std::memcpy(G(m.hints), G(list), 4 * static_cast<gaddr>(before));
-        GREF(std::int32_t, m.hints + 4 * static_cast<gaddr>(before)) = page::kTextVideo + 2;
+        g_made.hints = openrac_guest_static(4 * static_cast<gaddr>(count + 1 + g_made.extra));
+        std::memcpy(G(g_made.hints), G(list), std::size_t{4} * static_cast<gaddr>(before));
+        GREF(std::int32_t, g_made.hints + 4 * static_cast<gaddr>(before)) = page::kTextVideo + 2;
 
         // A mod's item: its label.
-        for (int e = 1; e < m.extra; ++e) {
-            GREF(std::int32_t, m.hints + 4 * static_cast<gaddr>(before + e)) =
+        for (int e = 1; e < g_made.extra; ++e) {
+            GREF(std::int32_t, g_made.hints + 4 * static_cast<gaddr>(before + e)) =
                 mod_ui::pause_item_text(e - 1);
         }
 
         std::memcpy(
-            G(m.hints + 4 * static_cast<gaddr>(before + m.extra)),
+            G(g_made.hints + 4 * static_cast<gaddr>(before + g_made.extra)),
             G(list + 4 * static_cast<gaddr>(before)),
-            4 * static_cast<gaddr>(count - before + 1)
+            std::size_t{4} * static_cast<gaddr>(count - before + 1)
         );
     }
 
-    GREF(std::uint32_t, screen + 0x34) = m.hints;
+    GREF(std::uint32_t, screen + 0x34) = g_made.hints;
 }
 
 // The picture box's entries with an empty one at Video's place (and the mods' items'), in place of
 // the game's while the port's is shown: the stream reads entries[selected] of the list
 // (pause_options.h, options_stream).
 void pictures(gaddr options_page, gaddr list, gaddr game_items) {
-    gaddr camera = 0, sound = 0;
+    gaddr camera = 0;
+    gaddr sound = 0;
     const int count = count_items(game_items, &camera, &sound);
 
     // The reader is called at once, on this thread, for each word options_stream looks at.
@@ -1168,24 +1261,24 @@ void pictures(gaddr options_page, gaddr list, gaddr game_items) {
     const gaddr entries = GREF(std::uint32_t, screen + pause_options::kStreamEntries);
 
     // Made again only when the game's table is another one (a new level program).
-    if (m.pictures_for != entries) {
+    if (g_made.pictures_for != entries) {
         const gaddr after = sound != 0 ? sound : camera - page::kItemBytes;
         const int before = static_cast<int>((after - game_items) / page::kItemBytes) + 1;
 
-        m.pictures_for = entries;
-        m.pictures = openrac_guest_static(
-            pause_options::kStreamEntryBytes * static_cast<gaddr>(count + m.extra)
+        g_made.pictures_for = entries;
+        g_made.pictures = openrac_guest_static(
+            pause_options::kStreamEntryBytes * static_cast<gaddr>(count + g_made.extra)
         );
         pause_options::entries_with_extra(
             static_cast<const std::uint32_t*>(G(entries)),
             count,
             before,
-            m.extra,
-            static_cast<std::uint32_t*>(G(m.pictures))
+            g_made.extra,
+            static_cast<std::uint32_t*>(G(g_made.pictures))
         );
     }
 
-    GREF(std::uint32_t, screen + pause_options::kStreamEntries) = m.pictures;
+    GREF(std::uint32_t, screen + pause_options::kStreamEntries) = g_made.pictures;
 }
 
 // The Options page (pause_options.h): its list's items are the game's with Camera in them; they
@@ -1202,33 +1295,35 @@ void options_items(gaddr page) {
     }
 
     const gaddr items = GREF(std::uint32_t, list + 0x34);
-    gaddr camera = 0, sound = 0;
+    gaddr camera = 0;
+    gaddr sound = 0;
 
     // The list already holds the port's items.
-    if (items != 0 && items == m.items) {
+    if (items != 0 && items == g_made.items) {
         // Ours already, given before the game entered the page: the picture box gets its buffer
         // only then, so its entries are taken now.
-        hints(page, m.items_for);
-        pictures(page, list, m.items_for);
+        hints(page, g_made.items_for);
+        pictures(page, list, g_made.items_for);
         return;
     }
 
     // The game's own items, which have a Camera item to copy: give the list the port's.
     if (items != 0 && count_items(items, &camera, &sound) > 0 && camera != 0) {
         // A new level program's items: make the pages again for them.
-        if (m.items_for != items) {
+        if (g_made.items_for != items) {
             make(items);
-            m.hints_for = 0;
+            g_made.hints_for = 0;
         }
 
         hints(page, items);
         pictures(page, list, items);
-        GREF(std::uint32_t, list + 0x34) = m.items;
+        GREF(std::uint32_t, list + 0x34) = g_made.items;
     }
 }
 
 // Does update() for a level's pause menu: the Options items, then the Video page's rows. True when
 // a setting changed.
+// NOLINTNEXTLINE(readability-function-size): update holds the games' menu offsets in game memory; that logic is P3-02's
 bool update(gaddr page_menu, gaddr pad) {
     // menu_system.current at +4, .next at +8 (file comment of pause_options.h).
     const gaddr shown = GREF(std::uint32_t, page_menu + 4);
@@ -1241,7 +1336,7 @@ bool update(gaddr page_menu, gaddr pad) {
         const gaddr next = GREF(std::uint32_t, page_menu + 8);
 
         // The Video page coming needs no items; any other may be the Options page.
-        if (next != 0 && next != m.page) {
+        if (next != 0 && next != g_made.page) {
             options_items(next);
         }
 
@@ -1249,12 +1344,14 @@ bool update(gaddr page_menu, gaddr pad) {
     }
 
     // The mods' pages are mod_ui.cpp's to run.
-    if (std::any_of(m.mods.begin(), m.mods.end(), [&](const Rows& r) { return r.page == shown; })) {
+    if (std::any_of(g_made.mods.begin(), g_made.mods.end(), [&](const Rows& r) {
+            return r.page == shown;
+        })) {
         return false;  // a mod's page: mod_ui.cpp's
     }
 
     // Any other page may be the Options page, whose items the port extends.
-    if (shown != m.page || m.page == 0) {
+    if (shown != g_made.page || g_made.page == 0) {
         options_items(shown);
         return false;
     }
@@ -1269,17 +1366,19 @@ bool update(gaddr page_menu, gaddr pad) {
 
     // A row's int left 1 means the widget did not step it this tick.
     for (int i = 0; i < kShownHere; ++i) {
-        std::int32_t& v = GREF(std::int32_t, m.values + 4 * static_cast<gaddr>(i));
+        std::int32_t& v = GREF(std::int32_t, g_made.values + 4 * static_cast<gaddr>(i));
 
         // The widget moved this row's int; it goes back to 1 in either case.
         if (v != 1) {
             // Only a press the player made steps the setting (the comment above).
             if (press != RowPress::None) {
                 // Left and Right say the way; Cross follows the int (2 forward, 0 back).
+                // NOLINTBEGIN(readability-avoid-nested-conditional-operator): update holds the games' menu offsets in game memory; that logic is P3-02's
                 const int by = press == RowPress::Left    ? -1
                                : press == RowPress::Right ? 1
                                                           : (v > 1 ? 1 : -1);
-                page_step(m.top + i, by);
+                // NOLINTEND(readability-avoid-nested-conditional-operator)
+                page_step(g_made.top + i, by);
                 changed = true;
                 stepped = true;
             }
@@ -1288,36 +1387,37 @@ bool update(gaddr page_menu, gaddr pad) {
         }
     }
 
-    std::int32_t& cursor = GREF(std::int32_t, m.list + 0x38);
+    std::int32_t& cursor = GREF(std::int32_t, g_made.list + 0x38);
 
     cursor = std::clamp(cursor, 0, kShownHere - 1);
 
     // Left and Right step the setting too, when the widget did not.
     if (!stepped && (press == RowPress::Left || press == RowPress::Right)) {
-        page_step(m.top + cursor, press == RowPress::Right ? 1 : -1);
+        page_step(g_made.top + cursor, press == RowPress::Right ? 1 : -1);
         changed = true;
     }
 
     // Fewer rows than before: the window back in them.
-    m.top = std::max(0, std::min(m.top, page_rows() - kShownHere));
+    g_made.top = std::max(0, std::min(g_made.top, page_rows() - kShownHere));
 
     // The window follows the cursor: a row short of each end while there are more that way.
-    if (cursor == kShownHere - 1 && m.top + kShownHere < page_rows()) {
-        ++m.top;
+    if (cursor == kShownHere - 1 && g_made.top + kShownHere < page_rows()) {
+        ++g_made.top;
         --cursor;
-    } else if (cursor == 0 && m.top > 0) {
-        --m.top;
+    } else if (cursor == 0 && g_made.top > 0) {
+        --g_made.top;
         ++cursor;
     }
 
     // The rows' texts each tick: the labels first, then the values.
     for (int i = 0; i < kShownHere; ++i) {
         page::put_text(
-            page::pause_rows_text + page::kTextBytes * static_cast<gaddr>(i), page_label(m.top + i)
+            page::g_pause_rows_text + page::kTextBytes * static_cast<gaddr>(i),
+            page_label(g_made.top + i)
         );
         page::put_text(
-            page::pause_rows_text + page::kTextBytes * static_cast<gaddr>(kShownHere + i),
-            page_value(m.top + i)
+            page::g_pause_rows_text + page::kTextBytes * static_cast<gaddr>(kShownHere + i),
+            page_value(g_made.top + i)
         );
     }
 
@@ -1330,6 +1430,8 @@ bool update(gaddr page_menu, gaddr pad) {
 }
 
 }  // namespace pause_page
+
+// NOLINTEND(bugprone-casting-through-void, cppcoreguidelines-pro-type-cstyle-cast)
 
 // The game's front end, when its program describes one with a Video options page.
 const openrac_front_end* front_end() {
@@ -1344,10 +1446,10 @@ const openrac_front_end* front_end() {
 void savestate_restored() {
     // These are port-side caches of guest addresses. The restored RAM and overlay can come from
     // another process, so none of them may be reused by the next menu update.
-    page::n = {};
-    page::pause_texts = 0;
-    page::pause_rows_text = 0;
-    pause_page::m = {};
+    page::g_native = {};
+    page::g_pause_texts = 0;
+    page::g_pause_rows_text = 0;
+    pause_page::g_made = {};
 }
 
 const char* label(int row) {
@@ -1404,6 +1506,8 @@ void page_step(int row, int by) {
     }
 }
 
+// NOLINTBEGIN(bugprone-casting-through-void, cppcoreguidelines-pro-type-cstyle-cast): GREF and G, guest.h's C macros, cast through void*
+
 bool update(int loaded_overlay) {
     const openrac_front_end* fe = front_end();
 
@@ -1447,13 +1551,15 @@ RowPress row_press(std::uint32_t pad) {
     );
 }
 
+// NOLINTEND(bugprone-casting-through-void, cppcoreguidelines-pro-type-cstyle-cast)
+
 PauseRows pause_rows(int index) {
     // An index past the mods' pages made, or any before the Options page was seen.
-    if (index < 0 || index >= static_cast<int>(pause_page::m.mods.size())) {
+    if (index < 0 || index >= static_cast<int>(pause_page::g_made.mods.size())) {
         return {};
     }
 
-    const pause_page::Rows& r = pause_page::m.mods[static_cast<std::size_t>(index)];
+    const pause_page::Rows& r = pause_page::g_made.mods[static_cast<std::size_t>(index)];
 
     return {r.page, r.list, r.rows, r.values, r.title};
 }
@@ -1462,7 +1568,7 @@ std::uint32_t options_items() {
     const openrac_front_end* fe = front_end();
 
     // A list that already had Video keeps the game's own items, which count as none.
-    return fe != nullptr && page::n.items != fe->options_items ? page::n.items : 0;
+    return fe != nullptr && page::g_native.items != fe->options_items ? page::g_native.items : 0;
 }
 
 }  // namespace openrac::frontend::options_menu

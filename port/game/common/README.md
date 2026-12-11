@@ -79,7 +79,8 @@ and `OPENRAC_UI_COLORS`; see [DEBUGGING.md](../../../docs/port/DEBUGGING.md).
 - `menu_catalog`, `menu_fit`, `pause_options`, `exit_words`,
   `ui_colors`: the port's menu rows and colours.
 - `mod_manifest`, `mod_loader`, `mod_scripts`, `mod_touch`,
-  `mod_play_queries`, `mod_ui_menus`, `mod_api`, `mod_boundary`: the mod loader and interface.
+  `mod_play`, `mod_play_queries`, `mod_ui_menus`, `mod_api`, `mod_boundary`: the mod loader and
+  interface.
 - `moby_fade`, `draw_distance_list`, `frame_pacing`: render helpers and pacing.
 
 ## Further reading

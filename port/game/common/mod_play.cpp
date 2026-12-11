@@ -37,6 +37,8 @@
 #include "renderer/textures/sharp_cells.h"
 #include "renderer/ui/overlay_images.h"
 
+// NOLINTBEGIN(cppcoreguidelines-avoid-non-const-global-variables): the game's calls into the mods' world are C function pointers game_host.h declares
+
 // The game's calls into the mods' world (game_host.h), set while mods are loaded.
 int (*openrac_game_moby_update)(std::int32_t slot, int phase) = nullptr;
 int (*openrac_game_metal_detect)(std::int32_t slot, std::int32_t key) = nullptr;
@@ -52,6 +54,8 @@ int (*openrac_game_moby_hit)(
     const float position[3],
     const float velocity[3]
 ) = nullptr;
+
+// NOLINTEND(cppcoreguidelines-avoid-non-const-global-variables)
 
 namespace openrac::mods {
 
@@ -111,6 +115,8 @@ static_assert(sizeof(openrac_collision_triangle) == 14 * sizeof(float));
 
 namespace detail {
 
+// NOLINTBEGIN(cppcoreguidelines-avoid-non-const-global-variables): the mods' play state's free functions carry no state pointer (11.4)
+
 const openrac_game_play* g_play = nullptr;
 std::filesystem::path g_cards;
 std::array<Figure, OPENRAC_FIGURES_MAX> g_figures;
@@ -125,6 +131,8 @@ int g_before_slot = -1;
 
 int g_card_mode = OPENRAC_CARD_PASS;
 const openrac_mod* g_loading_mod = nullptr;
+
+// NOLINTEND(cppcoreguidelines-avoid-non-const-global-variables)
 
 int phase_now(std::int32_t* level) {
     *level = -1;
@@ -173,7 +181,10 @@ bool save_info(const std::uint8_t* save, std::size_t size, openrac_save_info* ou
         return false;
     }
 
-    std::int32_t level = 0, bolts = 0, gold = 0, seconds = 0;
+    std::int32_t level = 0;
+    std::int32_t bolts = 0;
+    std::int32_t gold = 0;
+    std::int32_t seconds = 0;
 
     // The game's own reader decides whether it would load these bytes.
     if (g_play->save_info(save, static_cast<std::uint32_t>(size), &level, &bolts, &gold, &seconds)
@@ -216,9 +227,13 @@ gaddr moby_address(int slot) {
     return g_play != nullptr && g_play->moby_at != nullptr ? g_play->moby_at(slot) : 0;
 }
 
+// NOLINTBEGIN(cppcoreguidelines-avoid-non-const-global-variables): the mods' play state's free functions carry no state pointer (11.4)
+
 int g_skip_ticks = 0;
 int g_skip_phase = OPENRAC_PLAY_NONE;
 std::int32_t g_skip_scene = -1;
+
+// NOLINTEND(cppcoreguidelines-avoid-non-const-global-variables)
 
 std::int32_t scene_now() {
     std::int32_t played = 0;
@@ -226,6 +241,8 @@ std::int32_t scene_now() {
     return g_play != nullptr && g_play->scene_playing != nullptr ? g_play->scene_playing(&played)
                                                                  : -1;
 }
+
+// NOLINTBEGIN(cppcoreguidelines-avoid-non-const-global-variables): the mods' play state's free functions carry no state pointer (11.4)
 
 // One line over the game's picture, the last mod's to set it: set on the game's thread, drawn on
 // the window's.
@@ -239,6 +256,8 @@ std::set<std::string> g_cards_up;
 
 CameraScriptWatch g_camera_scripts;
 const openrac_mod* g_camera_shower = nullptr;
+
+// NOLINTEND(cppcoreguidelines-avoid-non-const-global-variables)
 
 bool has_camera_scripts() {
     return g_play != nullptr && g_play->camera_script_next != nullptr
@@ -273,6 +292,7 @@ int game_moby_update(std::int32_t slot, int phase) {
 }
 
 // Hands a hit the game posts to the mod's hit watcher; 1 when the mod takes it.
+// NOLINTNEXTLINE(readability-function-size): its six parameters are those of openrac_game_moby_hit, the game's C call
 int game_moby_hit(
     std::int32_t victim,
     std::int32_t attacker,
@@ -300,6 +320,8 @@ int game_moby_hit(
 }
 
 // ---- Interface 1.12: the hero moved by a mod, the collision triangles, props and sounds ----
+
+// NOLINTBEGIN(cppcoreguidelines-avoid-non-const-global-variables): the mods' play state's free functions carry no state pointer (11.4)
 
 // The props, the meshes asked for (and their count's generation), behind a lock: the front end
 // reads them on its own thread.
@@ -343,6 +365,8 @@ void (*g_sound_stop)(std::uint32_t) = nullptr;
 void (*g_joint_offsets)(std::uint32_t, const openrac_joint_offset*, int) = nullptr;
 
 std::vector<JointSet> g_joint_sets;
+
+// NOLINTEND(cppcoreguidelines-avoid-non-const-global-variables)
 
 // Hands every mod's joint offsets to the moby at `moby` (none: its own animation alone).
 void apply_joint_sets(std::uint32_t moby) {
@@ -445,10 +469,14 @@ int set_joint_set(
     return OPENRAC_HOOK_OK;
 }
 
+// NOLINTBEGIN(cppcoreguidelines-avoid-non-const-global-variables): the mods' play state's free functions carry no state pointer (11.4)
+
 // A mod's camera's field of view (camera_fov): degrees (0 the game's) and the level load it was
 // set in, read by the window's thread.
 std::atomic<float> g_camera_fov{0.0f};
 std::atomic<std::uint32_t> g_camera_fov_loads{0};
+
+// NOLINTEND(cppcoreguidelines-avoid-non-const-global-variables)
 
 void release_camera_fov() {
     g_camera_fov.store(0.0f, std::memory_order_relaxed);
@@ -459,6 +487,8 @@ void set_camera_fov(float degrees) {
     g_camera_fov.store(degrees, std::memory_order_relaxed);
 }
 
+// NOLINTBEGIN(cppcoreguidelines-avoid-non-const-global-variables): the mods' play state's free functions carry no state pointer (11.4)
+
 // The mods that hide the game's HUD (hud_hide), each with its level load, behind g_hud_lock.
 std::vector<std::pair<const openrac_mod*, std::uint32_t>> g_hud_hidden;
 
@@ -467,6 +497,8 @@ std::mutex g_motor_mods_lock;
 std::vector<const openrac_mod*> g_motor_mods;
 void (*g_music_gain)(int, float) = nullptr;
 int (*g_joint_frame)(std::uint32_t, int, float*) = nullptr;
+
+// NOLINTEND(cppcoreguidelines-avoid-non-const-global-variables)
 
 void apply_music_gain() {
     // The music's gain needs the host's call and the game's music group.
@@ -491,10 +523,14 @@ void apply_music_gain() {
     g_music_gain(group, gain);
 }
 
+// NOLINTBEGIN(cppcoreguidelines-avoid-non-const-global-variables): the mods' play state's free functions carry no state pointer (11.4)
+
 std::mutex g_air_lock;
 std::optional<AirSet> g_air;
 std::vector<Stretch> g_stretches;
 std::vector<TieHidden> g_ties_hidden;
+
+// NOLINTEND(cppcoreguidelines-avoid-non-const-global-variables)
 
 // The air, slow motion and hidden ties of one mod (all: null) taken off.
 void drop_air(const openrac_mod* mod) {
@@ -511,6 +547,8 @@ void drop_air(const openrac_mod* mod) {
     std::erase_if(g_stretches, [&](const Stretch& s) { return mod == nullptr || s.mod == mod; });
 }
 
+// NOLINTBEGIN(cppcoreguidelines-avoid-non-const-global-variables): the mods' play state's free functions carry no state pointer (11.4)
+
 // The mod holding the game's camera (camera_set), and the heat haze patches each mod drew, of a
 // level load, behind a lock: the front end reads them on its own thread.
 const openrac_mod* g_camera_mod = nullptr;
@@ -520,6 +558,8 @@ std::vector<Haze> g_haze;
 
 std::mutex g_hud_lock;
 std::vector<HudTexts> g_hud;
+
+// NOLINTEND(cppcoreguidelines-avoid-non-const-global-variables)
 
 std::uint32_t loads_now() {
     return g_play != nullptr ? g_play->loads() : 0;
@@ -532,7 +572,11 @@ bool unit(const float v[3]) {
     return std::isfinite(n) && std::fabs(n - 1.0f) < 0.01f;
 }
 
+// NOLINTBEGIN(cppcoreguidelines-avoid-non-const-global-variables): the mods' play state's free functions carry no state pointer (11.4)
+
 std::vector<HeroVoice> g_hero_voices;
+
+// NOLINTEND(cppcoreguidelines-avoid-non-const-global-variables)
 
 // The looping hero sounds of one mod (all: null) stopped, those of this level load still playing.
 void stop_hero_voices(const openrac_mod* mod) {
@@ -556,6 +600,7 @@ void stop_hero_voices(const openrac_mod* mod) {
 
 }  // namespace detail
 
+// NOLINTNEXTLINE(readability-function-size): a flat fill of the C API's openrac_api, one line a call
 void fill_play_api(
     openrac_api& api, const openrac_game_play* play, const std::filesystem::path& cards
 ) {
@@ -636,6 +681,7 @@ void fill_play_api(
     api.hero_stand_in_read = api_hero_stand_in_read;
 }
 
+// NOLINTNEXTLINE(readability-function-size): a flat fill of the C API's openrac_api, one line a call
 void fill_motion_api(openrac_api& api, const Host& host) {
     g_sound_load = host.sound_load;
     g_sound_play = host.sound_play;
@@ -1117,11 +1163,15 @@ unsigned prop_meshes_generation() {
 // world; a built-in one's run only on a level its pack holds files for (follow_built_in_level).
 namespace {
 
+// NOLINTBEGIN(cppcoreguidelines-avoid-non-const-global-variables): the mods' play state's free functions carry no state pointer (11.4)
+
 bool g_listed_play = false;
 bool g_built_in_play = false;
 bool g_built_in_awake = false;
 std::uint32_t g_awake_loads = 0;
 std::int32_t g_awake_level = -1;
+
+// NOLINTEND(cppcoreguidelines-avoid-non-const-global-variables)
 
 // Sets or clears the game's calls into the mods' world: on for a listed mod, or for a built-in mod
 // in a level its pack holds files for.
@@ -1247,46 +1297,27 @@ void drop_gone_address_models() {
     }
 }
 
-void play_update() {
-    drop_gone_slot_models();
-    drop_gone_address_models();
-    drop_stale_joint_sets();
-    // The music's gains went with their level: back at full.
-    const std::uint32_t loads = loads_now();
+namespace {
 
-    // The quietest gain may have gone with the old level, so the music's gain is worked out again.
-    if (std::erase_if(g_music_gains, [&](const MusicGain& g) { return g.loads != loads; }) != 0) {
-        apply_music_gain();
-    }
+// Hands each camera script the game started or ended since the last frame to the mod watching
+// them.
+void pass_camera_scripts() {
+    std::int32_t id = 0;
+    std::int32_t started = 0;
 
-    // The game's camera scripts, as they went.
-    if (has_camera_scripts()) {
-        std::int32_t id = 0;
-        std::int32_t started = 0;
-
-        // Hands each script the game started or ended since the last frame to the mod watching
-        // them.
-        while (g_play->camera_script_next(&id, &started) != 0) {
-            // With no mod watching, the scripts are read off and dropped.
-            if (g_camera_scripts.fn != nullptr) {
-                g_camera_scripts.fn(g_camera_scripts.user, id, started);
-            }
+    // Hands each script the game started or ended since the last frame to the mod watching
+    // them.
+    while (g_play->camera_script_next(&id, &started) != 0) {
+        // With no mod watching, the scripts are read off and dropped.
+        if (g_camera_scripts.fn != nullptr) {
+            g_camera_scripts.fn(g_camera_scripts.user, id, started);
         }
     }
+}
 
-    // The game's card words, kept as a party's game needs them whatever its menus did.
-    if (g_card_mode != OPENRAC_CARD_PASS && g_play != nullptr) {
-        g_play->card_session(1);
-    }
-
-    // No start or travel was asked, or there is no game to do it.
-    if (g_request.kind == Request::Kind::None || g_play == nullptr) {
-        return;
-    }
-
-    Request r = std::move(g_request);
-
-    g_request = Request{};
+// Does the start or travel `r` asks for, when the game is still in the phase it needs, and logs
+// it.
+void run_request(const Request& r) {
     std::int32_t level = -1;
     const int phase = phase_now(&level);
 
@@ -1315,6 +1346,41 @@ void play_update() {
             r.level >= 0 ? "level " + std::to_string(r.level) : std::string("the title")
         );
     }
+}
+
+}  // namespace
+
+void play_update() {
+    drop_gone_slot_models();
+    drop_gone_address_models();
+    drop_stale_joint_sets();
+    // The music's gains went with their level: back at full.
+    const std::uint32_t loads = loads_now();
+
+    // The quietest gain may have gone with the old level, so the music's gain is worked out again.
+    if (std::erase_if(g_music_gains, [&](const MusicGain& g) { return g.loads != loads; }) != 0) {
+        apply_music_gain();
+    }
+
+    // The game's camera scripts, as they went.
+    if (has_camera_scripts()) {
+        pass_camera_scripts();
+    }
+
+    // The game's card words, kept as a party's game needs them whatever its menus did.
+    if (g_card_mode != OPENRAC_CARD_PASS && g_play != nullptr) {
+        g_play->card_session(1);
+    }
+
+    // No start or travel was asked, or there is no game to do it.
+    if (g_request.kind == Request::Kind::None || g_play == nullptr) {
+        return;
+    }
+
+    const Request r = std::move(g_request);
+
+    g_request = Request{};
+    run_request(r);
 }
 
 bool play_skipping() {
@@ -1361,7 +1427,11 @@ std::uint32_t overlay_phase_now() {
     }
 }
 
-void reset_play() {
+namespace {
+
+// Clears what the mods put over the game's picture: the air, the ammo panel offsets, the camera
+// visibility, the notice and the cards, a skip, and a scene asked for and not started.
+void reset_screen() {
     drop_air(nullptr);
     g_ammo_panel_offsets.clear();
     {
@@ -1388,7 +1458,10 @@ void reset_play() {
     if (g_play != nullptr && g_play->scene_start != nullptr) {
         g_play->scene_start(-1);
     }
+}
 
+// Clears the mods' figures, props, models, visuals, materials, haze and HUD texts.
+void reset_drawn() {
     g_figures.fill(Figure{});
     {
         const std::lock_guard<std::mutex> lock(g_props_lock);
@@ -1417,7 +1490,11 @@ void reset_play() {
         g_hud.clear();
         g_hud_hidden.clear();
     }
+}
 
+// Puts back the music's gain, stops the mods' motors, joint offsets, touch controls and sounds,
+// and hands the game's camera back.
+void reset_sound_and_motion() {
     // The music goes back to full once no mod holds a gain on it.
     if (!g_music_gains.empty()) {
         g_music_gains.clear();
@@ -1465,6 +1542,10 @@ void reset_play() {
 
     g_voices.clear();
     g_sounds.clear();
+}
+
+// Clears the mods' requests, drives, watchers and the game's calls into the mods' world.
+void reset_watchers() {
     g_request = Request{};
     std::fill(g_drives.begin(), g_drives.end(), Drive{});
     g_gate = Gate{};
@@ -1489,10 +1570,20 @@ void reset_play() {
     drop_weapon_shots(nullptr);
 }
 
-void drop_figures(const openrac_mod* mod) {
-    drop_weapon_shots(mod);
-    drop_air(mod);
+}  // namespace
 
+void reset_play() {
+    reset_screen();
+    reset_drawn();
+    reset_sound_and_motion();
+    reset_watchers();
+}
+
+namespace {
+
+// Drops `mod`'s sharper cells, overlay pictures, motors, visuals, materials, ammo panel offsets
+// and camera visibility.
+void drop_mod_outputs(const openrac_mod* mod) {
     // Its sharper cells (openrac_api.sharp_cells); null is the built-ins', which stay.
     if (mod != nullptr) {
         renderer::sharp_cells::set(mod, {});
@@ -1525,7 +1616,11 @@ void drop_figures(const openrac_mod* mod) {
         const std::lock_guard<std::mutex> lock(g_camera_visibility_lock);
         g_camera_visibility.erase(mod);
     }
+}
 
+// Drops `mod`'s figures (and the game's mobys behind them), its start or travel asked for, its
+// props and its models.
+void drop_mod_figures(const openrac_mod* mod) {
     // The game's mobys behind the mod's figures go with them.
     for (Figure& f : g_figures) {
         // Only the figures this mod made are taken back.
@@ -1566,6 +1661,10 @@ void drop_figures(const openrac_mod* mod) {
         std::erase_if(g_slot_models, [&](const auto& s) { return s.second.mod == mod; });
         std::erase_if(g_class_models, [&](const auto& c) { return c.second.mod == mod; });
     }
+}
+
+// Drops `mod`'s haze, HUD texts, music gain and joint offsets.
+void drop_mod_scene(const openrac_mod* mod) {
     {
         const std::lock_guard<std::mutex> lock(g_haze_lock);
         std::erase_if(g_haze, [&](const Haze& h) { return h.mod == mod; });
@@ -1600,7 +1699,10 @@ void drop_figures(const openrac_mod* mod) {
             apply_joint_sets(moby);
         }
     }
+}
 
+// Stops `mod`'s hero sounds and voices, and hands the game's camera back when it held it.
+void drop_mod_sounds(const openrac_mod* mod) {
     stop_hero_voices(mod);
 
     // The game's camera goes back to the game when this mod held it.
@@ -1621,7 +1723,10 @@ void drop_figures(const openrac_mod* mod) {
         }
         return v.first == mod;
     });
+}
 
+// Drops `mod`'s drives, gate, hit watcher, metal detector, camera script watcher and showing.
+void drop_mod_watchers(const openrac_mod* mod) {
     // The mobys the mod drove run as the game would again.
     for (Drive& d : g_drives) {
         // Only the slots this mod drove are let go.
@@ -1656,6 +1761,19 @@ void drop_figures(const openrac_mod* mod) {
     if (g_camera_shower == mod) {
         g_camera_shower = nullptr;
     }
+}
+
+}  // namespace
+
+void drop_figures(const openrac_mod* mod) {
+    drop_weapon_shots(mod);
+    drop_air(mod);
+
+    drop_mod_outputs(mod);
+    drop_mod_figures(mod);
+    drop_mod_scene(mod);
+    drop_mod_sounds(mod);
+    drop_mod_watchers(mod);
 }
 
 }  // namespace openrac::mods

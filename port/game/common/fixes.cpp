@@ -20,11 +20,15 @@ extern const int kTableCount;
 
 namespace {
 
+// NOLINTBEGIN(cppcoreguidelines-avoid-non-const-global-variables): the fixes' free functions carry no state pointer (11.4)
+
 // Each fix's flag, 1 for on; written by settings and read by the game's code through flag(). Not
 // guarded: the threads that touch it are not checked here (assumed one thread at a time).
 unsigned char g_on[kMax];
 // True once the flags hold their defaults or the settings file's values; same threads as g_on.
 bool g_ready = false;
+
+// NOLINTEND(cppcoreguidelines-avoid-non-const-global-variables)
 
 // The defaults, the first time anything asks (before settings::load, or without settings at all:
 // a program without a window).

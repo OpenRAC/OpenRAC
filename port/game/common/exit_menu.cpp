@@ -85,10 +85,14 @@ constexpr std::int32_t kNoRow = 1;
 // middle of the pair, from the list's top before its scroll.
 constexpr std::int32_t kRowsMiddle = (15 - 12 / 2) + (14 + 8 + 14) / 2;
 
+// NOLINTBEGIN(bugprone-casting-through-void, cppcoreguidelines-pro-type-cstyle-cast): GREF and G, guest.h's C macros, cast through void*
+
 // Returns the 32-bit word of game memory at `at`.
 gaddr word(gaddr at) {
     return GREF(std::uint32_t, at);
 }
+
+// NOLINTEND(bugprone-casting-through-void, cppcoreguidelines-pro-type-cstyle-cast)
 
 // A Cross press on the question page. A press counts once Cross was let go while the page was
 // ready, so the press that opened the page is not taken, nor one a later frame reads again.
@@ -130,16 +134,22 @@ struct State {
     CrossPress cross;
 };
 
+// NOLINTBEGIN(cppcoreguidelines-avoid-non-const-global-variables): the exit menu's free functions carry no state pointer (11.4)
+
 // The module's state; only the game thread touches it.
-State s;
+State g_state;
+
+// NOLINTEND(cppcoreguidelines-avoid-non-const-global-variables)
 
 // Makes the texts' room in game memory, outside the game's text lookup (which then only fills it).
 void prepare() {
     // Made once: the room stays the texts' for the whole run.
-    if (s.texts == 0) {
-        s.texts = openrac_guest_static(kTextBytes * kTextCount);
+    if (g_state.texts == 0) {
+        g_state.texts = openrac_guest_static(kTextBytes * kTextCount);
     }
 }
+
+// NOLINTBEGIN(bugprone-casting-through-void, cppcoreguidelines-pro-type-cstyle-cast): GREF and G, guest.h's C macros, cast through void*
 
 // Writes at `at` a text list item labelled `label` with an action the game ignores (0x7F, drawn as
 // any item): the port answers Cross on it.
@@ -151,6 +161,8 @@ void put_item(gaddr at, Text label) {
     GREF(std::int16_t, at + 8) = 0;
     GREF(std::int16_t, at + 10) = 0;
 }
+
+// NOLINTEND(bugprone-casting-through-void, cppcoreguidelines-pro-type-cstyle-cast)
 
 // Plays the menus' confirm sound on the moby of text list `widget`.
 void cue(const openrac_front_end& fe, gaddr widget) {
@@ -177,6 +189,8 @@ int text_id(Text text) {
     return kTextFirst + static_cast<int>(text);
 }
 
+// NOLINTBEGIN(bugprone-casting-through-void, cppcoreguidelines-pro-type-cstyle-cast): GREF and G, guest.h's C macros, cast through void*
+
 std::uint32_t text(int id) {
     // Another module's id, or the game's.
     if (id < kTextFirst || id >= kTextFirst + kTextCount) {
@@ -185,7 +199,7 @@ std::uint32_t text(int id) {
 
     prepare();
     const int index = id - kTextFirst;
-    const gaddr at = s.texts + kTextBytes * static_cast<gaddr>(index);
+    const gaddr at = g_state.texts + kTextBytes * static_cast<gaddr>(index);
     // Written at each lookup: the player may have changed the language since.
     const std::string shown = options_menu::game_text(kWords[index].text[options_menu::language()]);
 
@@ -196,82 +210,84 @@ std::uint32_t text(int id) {
 
 gaddr title_page(const openrac_front_end& fe) {
     // Made once, in the boot program's memory, which stays loaded with the title.
-    if (s.page != 0) {
-        return s.page;
+    if (g_state.page != 0) {
+        return g_state.page;
     }
 
     prepare();
-    s.page = openrac_guest_static(kPageCopy);
-    s.title = openrac_guest_static(kWidgetCopy);
-    s.list = openrac_guest_static(kWidgetCopy);
+    g_state.page = openrac_guest_static(kPageCopy);
+    g_state.title = openrac_guest_static(kWidgetCopy);
+    g_state.list = openrac_guest_static(kWidgetCopy);
     // Yes, No and a zeroed item after them, which ends the list (assumed).
-    s.items = openrac_guest_static(kItemBytes * 3);
-    std::memcpy(G(s.page), G(fe.options_page), kPageCopy);
-    std::memcpy(G(s.title), G(fe.language_title), kWidgetCopy);
-    std::memcpy(G(s.list), G(fe.language_list), kWidgetCopy);
-    std::memset(G(s.items), 0, kItemBytes * 3);
-    put_item(s.items, kYes);
-    put_item(s.items + kItemBytes, kNo);
-    GREF(std::int32_t, s.title + kLabelText) = text_id(kAsk);
+    g_state.items = openrac_guest_static(kItemBytes * 3);
+    std::memcpy(G(g_state.page), G(fe.options_page), kPageCopy);
+    std::memcpy(G(g_state.title), G(fe.language_title), kWidgetCopy);
+    std::memcpy(G(g_state.list), G(fe.language_list), kWidgetCopy);
+    std::memset(G(g_state.items), 0, static_cast<std::size_t>(kItemBytes) * 3);
+    put_item(g_state.items, kYes);
+    put_item(g_state.items + kItemBytes, kNo);
+    GREF(std::int32_t, g_state.title + kLabelText) = text_id(kAsk);
     // The list keeps the game's update (cursor, Triangle back) but not its enter, which would put
     // the cursor on the language's row.
-    GREF(std::uint32_t, s.list + kListFlags) = kListLayout;
-    GREF(std::uint32_t, s.list + kListItems) = s.items;
-    GREF(std::uint32_t, s.list + kListUp) = 0;
-    GREF(std::uint32_t, s.list + kListDown) = 0;
-    GREF(std::int32_t, s.list + kListCursor) = kNoRow;
-    GREF(std::int32_t, s.list + kListScroll) = 0;
-    GREF(std::uint32_t, s.list + kEnter) = 0;
-    GREF(std::uint32_t, s.list + kLeave) = 0;
+    GREF(std::uint32_t, g_state.list + kListFlags) = kListLayout;
+    GREF(std::uint32_t, g_state.list + kListItems) = g_state.items;
+    GREF(std::uint32_t, g_state.list + kListUp) = 0;
+    GREF(std::uint32_t, g_state.list + kListDown) = 0;
+    GREF(std::int32_t, g_state.list + kListCursor) = kNoRow;
+    GREF(std::int32_t, g_state.list + kListScroll) = 0;
+    GREF(std::uint32_t, g_state.list + kEnter) = 0;
+    GREF(std::uint32_t, g_state.list + kLeave) = 0;
     // The page's screens are 4-byte pointers, one per slot.
-    GREF(std::uint32_t, s.page + kScreens + 4 * kTitleSlot) = s.title;
-    GREF(std::uint32_t, s.page + kScreens + 4 * kListSlot) = s.list;
-    GREF(std::uint32_t, s.page + kFocus) = s.list;
-    GREF(std::uint32_t, s.page + kPending) = 0;
-    GREF(std::uint32_t, s.page + kBack) = fe.main_page;
+    GREF(std::uint32_t, g_state.page + kScreens + 4 * kTitleSlot) = g_state.title;
+    GREF(std::uint32_t, g_state.page + kScreens + 4 * kListSlot) = g_state.list;
+    GREF(std::uint32_t, g_state.page + kFocus) = g_state.list;
+    GREF(std::uint32_t, g_state.page + kPending) = 0;
+    GREF(std::uint32_t, g_state.page + kBack) = fe.main_page;
 
-    return s.page;
+    return g_state.page;
 }
 
 void update_title(const openrac_front_end& fe) {
     // No Exit row in the main menu: nothing to answer.
-    if (s.page == 0) {
+    if (g_state.page == 0) {
         return;
     }
 
     const gaddr menu = fe.page_menu;
 
     // Another page: the question opens on No next time.
-    if (word(menu + kCurrent) != s.page) {
-        GREF(std::int32_t, s.list + kListCursor) = kNoRow;
-        s.cross.take(fe, false);
+    if (word(menu + kCurrent) != g_state.page) {
+        GREF(std::int32_t, g_state.list + kListCursor) = kNoRow;
+        g_state.cross.take(fe, false);
         return;
     }
 
     // Yes and No in the middle of the panel, whose height the drawing set last frame.
-    const std::int32_t height = GREF(std::int32_t, s.list + kHeight);
+    const std::int32_t height = GREF(std::int32_t, g_state.list + kHeight);
 
     // Before the first frame draws the panel its height is unknown; leave the scroll.
     if (height > 0) {
-        GREF(std::int32_t, s.list + kListScroll) = kRowsMiddle - height / 2;
+        GREF(std::int32_t, g_state.list + kListScroll) = kRowsMiddle - height / 2;
     }
 
-    const bool ready =
-        GREF(std::int32_t, menu + kState) != kSwitching && word(s.page + kFocus) == s.list;
+    const bool ready = GREF(std::int32_t, menu + kState) != kSwitching
+                       && word(g_state.page + kFocus) == g_state.list;
 
     // No new Cross on a settled page.
-    if (!s.cross.take(fe, ready)) {
+    if (!g_state.cross.take(fe, ready)) {
         return;
     }
 
-    cue(fe, s.list);
+    cue(fe, g_state.list);
 
     // Yes closes the game; No goes back to the main menu, as Triangle does.
-    if (GREF(std::int32_t, s.list + kListCursor) == kYesRow) {
+    if (GREF(std::int32_t, g_state.list + kListCursor) == kYesRow) {
         quit();
     } else {
         GREF(std::uint32_t, menu + kNext) = fe.main_page;
     }
 }
+
+// NOLINTEND(bugprone-casting-through-void, cppcoreguidelines-pro-type-cstyle-cast)
 
 }  // namespace openrac::frontend::exit_menu

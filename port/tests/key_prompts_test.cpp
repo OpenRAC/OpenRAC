@@ -190,8 +190,8 @@ void paint_and_restore() {
 
     kp::Labels l{};
 
-    l[kp::Cross] = "Space";
-    l[kp::Circle] = "MouseLeft";
+    l[kp::kCross] = "Space";
+    l[kp::kCircle] = "MouseLeft";
     kp::Painter p;
 
     p.update(f, l);
@@ -226,8 +226,8 @@ void paint_and_restore() {
     CHECK(kp::hash(f) == after);
 
     // New labels: the game's cells first, then the new ones.
-    l[kp::Circle] = "";
-    l[kp::Square] = "F";
+    l[kp::kCircle] = "";
+    l[kp::kSquare] = "F";
     p.update(f, l);
 
     // Each row of the Square cell.
@@ -250,7 +250,7 @@ void game_reloads() {
     CHECK(kp::find_fonts(m.data(), kRam, kBankWord, kTable, f));
     kp::Labels l{};
 
-    l[kp::Cross] = "W";
+    l[kp::kCross] = "W";
     kp::Painter p;
 
     p.update(f, l);
@@ -283,7 +283,7 @@ void no_tabs() {
     CHECK(kp::find_fonts(m.data(), kRam, kBankWord, kTable, f));
     kp::Labels l{};
 
-    l[kp::Cross] = "KeyW";
+    l[kp::kCross] = "KeyW";
     CHECK(!kp::paint(f, l));
     kp::Painter p;
 
@@ -305,11 +305,11 @@ void blank_keys_and_mice() {
     // A label with nothing to draw: the tab with its letters taken out, none of their white left.
     kp::Labels l{};
 
-    l[kp::Cross] = "~";
-    l[kp::Square] = "MouseLeft";
-    l[kp::Triangle] = "MouseRight";
-    l[kp::LeftStick] = "WASD";
-    l[kp::RightStick] = "Mouse";
+    l[kp::kCross] = "~";
+    l[kp::kSquare] = "MouseLeft";
+    l[kp::kTriangle] = "MouseRight";
+    l[kp::kLeftStick] = "WASD";
+    l[kp::kRightStick] = "Mouse";
     CHECK(kp::paint(f, l));
 
     // Each row of the Cross cell's face.
@@ -385,7 +385,7 @@ std::vector<std::uint8_t> cell_at(const std::vector<std::uint8_t>& m, std::uint3
 // narrow key (Cross, lines of at most 4): each of its letters and signs has a glyph, and no two keys
 // look alike unless they read the same (left and right Shift).
 void every_key_on(kp::Cell at, std::size_t most) {
-    const bool narrow = at == kp::Cross;
+    const bool narrow = at == kp::kCross;
     const std::uint32_t u = narrow ? 0u : 96u;
     std::set<std::vector<std::uint8_t>> pictures;
     std::set<std::string> texts;
@@ -451,7 +451,7 @@ void every_key_on(kp::Cell at, std::size_t most) {
 
 void every_key() {
     every_key_on(kp::L1, 5);
-    every_key_on(kp::Cross, 4);
+    every_key_on(kp::kCross, 4);
 }
 
 void narrow_keys() {
@@ -464,8 +464,8 @@ void narrow_keys() {
     CHECK(kp::find_fonts(m.data(), kRam, kBankWord, kTable, f));
     kp::Labels l{};
 
-    l[kp::Cross] = "KeyE";
-    l[kp::RightStick] = "Mouse";
+    l[kp::kCross] = "KeyE";
+    l[kp::kRightStick] = "Mouse";
     l[kp::L1] = "KeyE";
     CHECK(kp::paint(f, l));
 
@@ -526,7 +526,7 @@ void sharp_pictures() {
 
     kp::Labels l{};
 
-    l[kp::Cross] = "KeyW";
+    l[kp::kCross] = "KeyW";
     l[kp::R2] = "MouseLeft";
     kp::Painter p;
 
@@ -670,7 +670,7 @@ void glyph_atlas() {
     CHECK(kp::find_fonts(m.data(), kRam, kBankWord, kTable, f));
     kp::Labels l{};
 
-    l[kp::Cross] = "KeyW";
+    l[kp::kCross] = "KeyW";
     l[kp::L1] = "Space";
     l[kp::R2] = "MouseLeft";
     l[kp::R1] = "WheelUp";
@@ -963,7 +963,7 @@ void glyphs_centred() {
         kp::Labels l{};
 
         l[kp::L1] = key;
-        l[kp::Cross] = key;
+        l[kp::kCross] = key;
         CHECK(kp::paint(f, l));
         sharp::Picture big;
 
@@ -1174,16 +1174,16 @@ bool pinned(const char* what, std::uint64_t got, std::uint64_t want) {
 kp::Labels own_letter_labels() {
     kp::Labels l{};
 
-    l[kp::Cross] = "KeyW";
-    l[kp::Square] = "MouseLeft";
-    l[kp::Triangle] = "WheelUp";
-    l[kp::Circle] = "Numpad4";
+    l[kp::kCross] = "KeyW";
+    l[kp::kSquare] = "MouseLeft";
+    l[kp::kTriangle] = "WheelUp";
+    l[kp::kCircle] = "Numpad4";
     l[kp::L1] = "Space";
     l[kp::L2] = "Minus";
     l[kp::R1] = "ABCDEFGHIJ";
     l[kp::R2] = "MouseRight";
-    l[kp::LeftStick] = "WASD";
-    l[kp::RightStick] = "Mouse";
+    l[kp::kLeftStick] = "WASD";
+    l[kp::kRightStick] = "Mouse";
 
     return l;
 }
@@ -1192,16 +1192,16 @@ kp::Labels own_letter_labels() {
 kp::Labels game_letter_labels() {
     kp::Labels l{};
 
-    l[kp::Cross] = "KeyQ";
-    l[kp::Square] = "Digit7";
-    l[kp::Triangle] = "~";
-    l[kp::Circle] = "Enter";
+    l[kp::kCross] = "KeyQ";
+    l[kp::kSquare] = "Digit7";
+    l[kp::kTriangle] = "~";
+    l[kp::kCircle] = "Enter";
     l[kp::L1] = "KeyE";
     l[kp::L2] = "Slash";
     l[kp::R1] = "CapsLock";
     l[kp::R2] = "MouseMiddle";
-    l[kp::LeftStick] = "ArrowUp";
-    l[kp::RightStick] = "MouseBack";
+    l[kp::kLeftStick] = "ArrowUp";
+    l[kp::kRightStick] = "MouseBack";
 
     return l;
 }

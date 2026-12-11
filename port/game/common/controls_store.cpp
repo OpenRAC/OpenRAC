@@ -19,7 +19,7 @@ namespace fs = std::filesystem;
 
 // The file's text, or empty for one that is missing or cannot be read.
 std::string read_text(const fs::path& path) {
-    std::ifstream in(path, std::ios::binary);
+    const std::ifstream in(path, std::ios::binary);
     std::ostringstream text;
 
     text << in.rdbuf();

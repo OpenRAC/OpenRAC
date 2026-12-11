@@ -13,28 +13,32 @@ using WheelDraw = int (*)(openrac_gaddr);
 
 // The game's hooks the wheel chains to, the hook slots it replaced with their old values (put back
 // on removal), and the ring's page shown. Only the game's thread touches them.
+// NOLINTBEGIN(cppcoreguidelines-avoid-non-const-global-variables): the mod weapons' free functions carry no state pointer (11.4)
 WheelTick g_wheel_init = nullptr;
 WheelTick g_wheel_update = nullptr;
 WheelDraw g_wheel_draw = nullptr;
 std::vector<std::pair<void**, void*>> g_wheel_hooks;
 int g_weapon_wheel_page = 0;
+// NOLINTEND(cppcoreguidelines-avoid-non-const-global-variables)
 
 // PAL v2.00 addresses; rac1_select_weapon_addresses() (mod_weapon_native.inc) switches them to the
 // NTSC-U 1.00 set once, when the host is NTSC-U.
 // The pointer to the ring's slot table (assumed).
-openrac_gaddr kWheelTable = 0x15FB78;
+// NOLINTBEGIN(cppcoreguidelines-avoid-non-const-global-variables): RAC1's addresses, switched to the NTSC-U set once at load; the free functions carry no state pointer (11.4)
+openrac_gaddr g_wheel_table = 0x15FB78;
 // The ring's page index, which the game's code reads (assumed).
-openrac_gaddr kWheelIndex = 0x15F80C;
+openrac_gaddr g_wheel_index = 0x15F80C;
 // The item definitions, 0x4C bytes each (assumed).
-openrac_gaddr kWheelItemDefs = 0x179BC0;
+openrac_gaddr g_wheel_item_defs = 0x179BC0;
 // The player's eight Quick Select item ids (help_stats_base + 0x885): the ring's ammo counter reads
 // them by slot, whatever page is shown.
-openrac_gaddr kWheelSlotIds = 0x141FA0;
+openrac_gaddr g_wheel_slot_ids = 0x141FA0;
 // One byte per item id, non-zero once the player owns it (assumed).
-openrac_gaddr kRac1ItemOwned = 0x13D5C8;
+openrac_gaddr g_rac1_item_owned = 0x13D5C8;
 // The pad's held and newly pressed button masks (assumed).
-openrac_gaddr kRac1HeldButtons = 0x13CC00;
-openrac_gaddr kRac1PressedButtons = 0x13CC04;
+openrac_gaddr g_rac1_held_buttons = 0x13CC00;
+openrac_gaddr g_rac1_pressed_buttons = 0x13CC04;
+// NOLINTEND(cppcoreguidelines-avoid-non-const-global-variables)
 // Triangle, which holds the Quick Select ring open (assumed).
 constexpr unsigned kRac1WheelButton = 0x10;
 // R2: pages the pause menu's weapon grid (the start menus already use R1).
@@ -63,10 +67,13 @@ bool guest_range(openrac_gaddr address, std::size_t size) {
 // One page of the ring: the slots the game draws at once.
 using WeaponWheelPage = std::array<WeaponWheelSlot, kWheelSlots>;
 
+// NOLINTBEGIN(bugprone-casting-through-void, cppcoreguidelines-pro-type-cstyle-cast): GREF and G, guest.h's C macros, cast through void*
+
 // Returns the ring's pages: the game's own first, then pages of owned weapons the game's page does
 // not list (stock ring weapons first, then the mods'). Empty when the game's table cannot be read.
+// NOLINTNEXTLINE(readability-function-size): weapon_wheel_pages holds RAC1's addresses; that logic is P3-02's
 std::vector<WeaponWheelPage> weapon_wheel_pages() {
-    const auto table = GREF(openrac_gaddr, openrac_relocate_level_data(0, kWheelTable));
+    const auto table = GREF(openrac_gaddr, openrac_relocate_level_data(0, g_wheel_table));
 
     // The level's table pointer can be unset while a level loads.
     if (!guest_range(table, sizeof(openrac_gaddr))) {
@@ -95,13 +102,13 @@ std::vector<WeaponWheelPage> weapon_wheel_pages() {
         }
     }
 
-    const auto defs = openrac_relocate_level_data(0, kWheelItemDefs);
+    const auto defs = openrac_relocate_level_data(0, g_wheel_item_defs);
 
     // Adds owned weapon `id` to the last page when no page lists it, opening a page when that one
     // is full. Called below on the game's thread.
     const auto add = [&](std::uint32_t id) {
         // A weapon already shown, or one the player does not own, is not added.
-        if (listed[id] || GREF(std::uint8_t, kRac1ItemOwned + id) == 0) {
+        if (listed[id] || GREF(std::uint8_t, g_rac1_item_owned + id) == 0) {
             return;
         }
 
@@ -152,30 +159,30 @@ class ScopedWeaponWheelPage {
 public:
     // Points the game's table at a copy of `page` on the guest stack, its index at 0.
     explicit ScopedWeaponWheelPage(const WeaponWheelPage& page)
-        : table_(openrac_relocate_level_data(0, kWheelTable)),
-          index_(openrac_relocate_level_data(0, kWheelIndex)),
-          previous_table_(GREF(openrac_gaddr, table_)),
-          previous_index_(GREF(int, index_)),
-          frame_before_(openrac_guest_sp) {
+        : m_table(openrac_relocate_level_data(0, g_wheel_table)),
+          m_index(openrac_relocate_level_data(0, g_wheel_index)),
+          m_previous_table(GREF(openrac_gaddr, m_table)),
+          m_previous_index(GREF(int, m_index)),
+          m_frame_before(openrac_guest_sp) {
         // The selector uses negative focus sentinels before a direction is picked.
         // The slots sit past 64 zeroed bytes, the first word holding the table's pointer to them
         // (assumed).
-        constexpr std::uint32_t prefix = 64;
-        const auto frame = openrac_guest_frame(prefix + sizeof page);
-        const auto slots = frame + prefix;
+        constexpr std::uint32_t kPrefix = 64;
+        const auto frame = openrac_guest_frame(kPrefix + sizeof page);
+        const auto slots = frame + kPrefix;
 
-        std::memset(G(frame), 0, prefix);
+        std::memset(G(frame), 0, kPrefix);
         GREF(openrac_gaddr, frame) = slots;
         std::memcpy(G(slots), page.data(), sizeof page);
-        GREF(openrac_gaddr, table_) = frame;
-        GREF(int, index_) = 0;
+        GREF(openrac_gaddr, m_table) = frame;
+        GREF(int, m_index) = 0;
     }
 
     // Puts back the game's table pointer, its index and the guest stack.
     ~ScopedWeaponWheelPage() {
-        GREF(openrac_gaddr, table_) = previous_table_;
-        GREF(int, index_) = previous_index_;
-        openrac_guest_sp = frame_before_;
+        GREF(openrac_gaddr, m_table) = m_previous_table;
+        GREF(int, m_index) = m_previous_index;
+        openrac_guest_sp = m_frame_before;
     }
 
     ScopedWeaponWheelPage(const ScopedWeaponWheelPage&) = delete;
@@ -183,11 +190,11 @@ public:
 
 private:
     // The addresses of the game's table pointer and index, and the pointer it held before.
-    openrac_gaddr table_, index_, previous_table_;
+    openrac_gaddr m_table, m_index, m_previous_table;
     // The index the game held before.
-    int previous_index_;
+    int m_previous_index;
     // The guest stack pointer before the copy was pushed.
-    openrac_gaddr frame_before_;
+    openrac_gaddr m_frame_before;
 };
 
 // Starts the ring on its first page, then runs the game's init.
@@ -198,6 +205,7 @@ void weapon_wheel_init(openrac_gaddr obj) {
 
 // Runs the game's update on the page shown, and turns the page when R1 is pressed with the ring
 // held.
+// NOLINTNEXTLINE(readability-function-size): weapon_wheel_update holds RAC1's addresses; that logic is P3-02's
 void weapon_wheel_update(openrac_gaddr obj) {
     const auto pages = weapon_wheel_pages();
 
@@ -240,8 +248,8 @@ void weapon_wheel_update(openrac_gaddr obj) {
     }
 
     // R1 pressed with the ring held turns the page; one page has nothing to turn.
-    if (count > 1 && (GREF(unsigned, kRac1HeldButtons) & kRac1WheelButton) != 0
-        && (GREF(unsigned, kRac1PressedButtons) & kRac1WheelPageButton) != 0) {
+    if (count > 1 && (GREF(unsigned, g_rac1_held_buttons) & kRac1WheelButton) != 0
+        && (GREF(unsigned, g_rac1_pressed_buttons) & kRac1WheelPageButton) != 0) {
         g_weapon_wheel_page = (g_weapon_wheel_page + 1) % count;
 
         // The flip is logged only when OPENRAC_WHEEL_LOG is set.
@@ -256,7 +264,7 @@ void weapon_wheel_update(openrac_gaddr obj) {
         // weapon.
         GREF(int, obj + 0x74) = static_cast<int>(first - page.begin());
         // The same R1 press would otherwise turn the ring one slot as well.
-        GREF(unsigned, kRac1PressedButtons) &= ~kRac1WheelPageButton;
+        GREF(unsigned, g_rac1_pressed_buttons) &= ~kRac1WheelPageButton;
     }
 
     // The game's update reads the page shown in place of its own table.
@@ -270,6 +278,7 @@ std::string_view registered_weapon_name(int item);
 
 // The guest copy of the focused mod weapon's name, which the text lookup hook returns while the
 // ring draws. Only the game's thread touches it.
+// NOLINTBEGIN(cppcoreguidelines-avoid-non-const-global-variables): the mod weapons' free functions carry no state pointer (11.4)
 struct ActiveWeaponName {
     // The name's guest address; 0 for none.
     openrac_gaddr text = 0;
@@ -277,13 +286,15 @@ struct ActiveWeaponName {
     int item = -1;
 } g_active_weapon_name;
 
+// NOLINTEND(cppcoreguidelines-avoid-non-const-global-variables)
+
 // The focused weapon's name, pushed on the guest stack while the ring draws and taken off after.
 class ScopedWeaponName {
 public:
     // Pushes the name a mod gave `item`; a weapon with no mod name leaves the game's text.
     explicit ScopedWeaponName(int item)
-        : previous_(g_active_weapon_name),
-          stack_(openrac_guest_sp) {
+        : m_previous(g_active_weapon_name),
+          m_stack(openrac_guest_sp) {
         const auto name = registered_weapon_name(item);
 
         g_active_weapon_name = {};
@@ -303,8 +314,8 @@ public:
 
     // Puts back the name before and the guest stack.
     ~ScopedWeaponName() {
-        g_active_weapon_name = previous_;
-        openrac_guest_sp = stack_;
+        g_active_weapon_name = m_previous;
+        openrac_guest_sp = m_stack;
     }
 
     ScopedWeaponName(const ScopedWeaponName&) = delete;
@@ -312,9 +323,9 @@ public:
 
 private:
     // The name active before this one.
-    ActiveWeaponName previous_;
+    ActiveWeaponName m_previous;
     // The guest stack pointer before the name was pushed.
-    openrac_gaddr stack_;
+    openrac_gaddr m_stack;
 };
 
 // The ring's centre ammo counter is looked up through the player's own slot-id array (page 0's
@@ -327,25 +338,25 @@ public:
     // back.
     explicit ScopedWheelSlotIds(const WeaponWheelPage& page) {
         // With the array outside guest RAM there is nothing to swap.
-        if (!guest_range(kWheelSlotIds, sizeof saved_)) {
+        if (!guest_range(g_wheel_slot_ids, sizeof m_saved)) {
             return;
         }
 
-        std::memcpy(saved_.data(), G(kWheelSlotIds), sizeof saved_);
+        std::memcpy(m_saved.data(), G(g_wheel_slot_ids), sizeof m_saved);
 
         // Slot i's id is the i-th 4-byte word of the array.
         for (int i = 0; i < kWheelSlots; ++i) {
-            GREF(std::int32_t, kWheelSlotIds + i * 4) = static_cast<std::int32_t>(page[i].item);
+            GREF(std::int32_t, g_wheel_slot_ids + i * 4) = static_cast<std::int32_t>(page[i].item);
         }
 
-        active_ = true;
+        m_active = true;
     }
 
     // Puts back the player's own slot ids.
     ~ScopedWheelSlotIds() {
         // Only an array that was swapped is put back.
-        if (active_) {
-            std::memcpy(G(kWheelSlotIds), saved_.data(), sizeof saved_);
+        if (m_active) {
+            std::memcpy(G(g_wheel_slot_ids), m_saved.data(), sizeof m_saved);
         }
     }
 
@@ -354,9 +365,9 @@ public:
 
 private:
     // The player's own slot ids.
-    std::array<std::int32_t, kWheelSlots> saved_{};
+    std::array<std::int32_t, kWheelSlots> m_saved{};
     // True once the array was swapped.
-    bool active_ = false;
+    bool m_active = false;
 };
 
 // Runs the game's draw on the page shown, with that page's items in the slot-id array and the
@@ -391,11 +402,15 @@ int weapon_wheel_draw(openrac_gaddr obj) {
     return g_wheel_draw(obj);
 }
 
+// NOLINTEND(bugprone-casting-through-void, cppcoreguidelines-pro-type-cstyle-cast)
+
 // The pause menu's addresses, PAL v2.00, switched like the ring's: its menu system, the weapon
 // grid's cells, and the item info table (assumed).
-openrac_gaddr kPauseMenuSystem = 0x1D5F70;
-openrac_gaddr kPauseWeaponCells = 0x1CF4A0;
-openrac_gaddr kPauseItemInfo = 0x1864D0;
+// NOLINTBEGIN(cppcoreguidelines-avoid-non-const-global-variables): RAC1's addresses, switched to the NTSC-U set once at load; the free functions carry no state pointer (11.4)
+openrac_gaddr g_pause_menu_system = 0x1D5F70;
+openrac_gaddr g_pause_weapon_cells = 0x1CF4A0;
+openrac_gaddr g_pause_item_info = 0x1864D0;
+// NOLINTEND(cppcoreguidelines-avoid-non-const-global-variables)
 // The pause menu's weapon grid holds 15 cells: three columns of five rows (assumed).
 constexpr int kPauseWeaponSlots = 15;
 
@@ -411,15 +426,23 @@ static_assert(sizeof(WeaponGridCell) == 10);
 // One page of the grid: the cells the game draws at once.
 using WeaponGridPage = std::array<WeaponGridCell, kPauseWeaponSlots>;
 // The game's grid update the hook chains to.
+// NOLINTBEGIN(cppcoreguidelines-avoid-non-const-global-variables): the mod weapons' free functions carry no state pointer (11.4)
 WheelDraw g_weapon_grid_update = nullptr;
+
+// NOLINTEND(cppcoreguidelines-avoid-non-const-global-variables)
 
 // The weapon grid being paged: its object and cells, the page shown, the game's own cells and the
 // cells last written over them. Only the game's thread touches it.
+// NOLINTBEGIN(cppcoreguidelines-avoid-non-const-global-variables): the mod weapons' free functions carry no state pointer (11.4)
 struct WeaponGridState {
     openrac_gaddr grid = 0, cells = 0;
     int page = 0;
     WeaponGridPage original{}, published{};
 } g_weapon_grid;
+
+// NOLINTEND(cppcoreguidelines-avoid-non-const-global-variables)
+
+// NOLINTBEGIN(bugprone-casting-through-void, cppcoreguidelines-pro-type-cstyle-cast): GREF and G, guest.h's C macros, cast through void*
 
 // Puts back the game's cells where the grid still shows what the hook wrote, and forgets the grid.
 void restore_weapon_grid() {
@@ -441,7 +464,7 @@ void restore_weapon_grid() {
 
 // Returns the pause menu's focused item; 0 when no menu is up.
 openrac_gaddr weapon_grid_focus() {
-    const auto menu = OPENRAC_DATA(kPauseMenuSystem);
+    const auto menu = OPENRAC_DATA(g_pause_menu_system);
     // The menu system holds its current screen at +4, and the screen its focused item at +0x40
     // (assumed).
     const auto current = GREF(openrac_gaddr, menu + 4);
@@ -462,7 +485,7 @@ bool weapon_grid_is_active() {
     // The grid's cells sit at +0x48, its columns at +0x40 and rows at +0x44; 0x50 bytes cover them
     // (assumed).
     return phase_now(&level) == OPENRAC_PLAY_MENU && guest_range(grid, 0x50)
-           && GREF(openrac_gaddr, grid + 0x48) == OPENRAC_DATA(kPauseWeaponCells)
+           && GREF(openrac_gaddr, grid + 0x48) == OPENRAC_DATA(g_pause_weapon_cells)
            && GREF(int, grid + 0x40) == 3 && GREF(int, grid + 0x44) == 5;
 }
 
@@ -490,14 +513,14 @@ std::vector<WeaponGridPage> weapon_grid_pages() {
         }
     }
 
-    const auto defs = OPENRAC_DATA(kPauseItemInfo);
+    const auto defs = OPENRAC_DATA(g_pause_item_info);
 
     // Only the mods' weapons get added pages.
     for (const auto& entry : g_weapon_ui) {
         const auto id = entry.id;
 
         // A weapon already shown, or one the player does not own, is not added.
-        if (listed[id] || GREF(std::uint8_t, kRac1ItemOwned + id) == 0) {
+        if (listed[id] || GREF(std::uint8_t, g_rac1_item_owned + id) == 0) {
             continue;
         }
 
@@ -536,7 +559,7 @@ int weapon_grid_update(openrac_gaddr grid) {
     const auto cells = GREF(openrac_gaddr, grid + 0x48);
 
     // Another grid, or one not shaped like the weapon grid, gets the game's update unchanged.
-    if (grid != weapon_grid_focus() || cells != OPENRAC_DATA(kPauseWeaponCells)
+    if (grid != weapon_grid_focus() || cells != OPENRAC_DATA(g_pause_weapon_cells)
         || GREF(int, grid + 0x40) != 3 || GREF(int, grid + 0x44) != 5
         || !guest_range(cells, sizeof(WeaponGridPage))) {
         return g_weapon_grid_update(grid);
@@ -560,7 +583,7 @@ int weapon_grid_update(openrac_gaddr grid) {
     }
 
     // R2 turns to the next page; one page has nothing to turn.
-    if (count > 1 && (GREF(unsigned, kRac1PressedButtons) & kRac1PageButton) != 0) {
+    if (count > 1 && (GREF(unsigned, g_rac1_pressed_buttons) & kRac1PageButton) != 0) {
         g_weapon_grid.page = (g_weapon_grid.page + 1) % count;
         // The grid's focus at +0x3C goes back to the first cell (assumed).
         GREF(int, grid + 0x3C) = 0;
@@ -573,6 +596,8 @@ int weapon_grid_update(openrac_gaddr grid) {
 
     return g_weapon_grid_update(grid);
 }
+
+// NOLINTEND(bugprone-casting-through-void, cppcoreguidelines-pro-type-cstyle-cast)
 
 // Points the host's hook `name` at `replacement`, keeping the function it replaced in `previous`
 // and its slot's old value in g_wheel_hooks. A name the host lacks leaves `previous` unset.

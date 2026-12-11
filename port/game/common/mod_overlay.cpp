@@ -70,11 +70,13 @@ int project(void* context, const float world[3], float* sx, float* sy) {
 }
 
 // Adds a filled rectangle for the calling mod (the mods' rect call).
+// NOLINTNEXTLINE(readability-function-size): six parameters, the mod ABI's openrac_overlay rect call
 void rect(void* context, float x, float y, float w, float h, std::uint32_t rgba) {
     list_for_caller(*static_cast<Frame*>(context)).rect(x, y, w, h, rgba);
 }
 
 // The button tokens (interface 1.31) as the player's device has them: button_labels.h.
+// NOLINTNEXTLINE(readability-function-size): six parameters, the mod ABI's openrac_overlay text call
 void text(void* context, float x, float y, float height, std::uint32_t rgba, const char* line) {
     // A null line from a mod draws nothing.
     if (line != nullptr) {
@@ -94,6 +96,7 @@ float fade(void*, float distance, float near_distance, float far_distance) {
 }
 
 // The mod's own pictures (interface 1.41): another's id draws nothing.
+// NOLINTNEXTLINE(readability-function-size): eight parameters, the mod ABI's openrac_overlay image call
 void image(
     void* context, int id, float x, float y, float w, float h, float angle, std::uint32_t rgba
 ) {
@@ -162,12 +165,17 @@ struct State {
     renderer::ui::OverlayDraw under_hud{textures};
 };
 
+// NOLINTBEGIN(cppcoreguidelines-avoid-non-const-global-variables): the overlay's free functions carry no state pointer (11.4)
+
 // The one state. draw fills `list` on the window thread; the GL members are used on the thread
 // holding the graphics.
-State s;
+State g_state;
+
+// NOLINTEND(cppcoreguidelines-avoid-non-const-global-variables)
 
 }  // namespace
 
+// NOLINTNEXTLINE(readability-function-size): eight parameters, kept for interpolation.cpp's call
 void draw(
     const renderer::Camera& camera,
     bool has_camera,
@@ -194,15 +202,18 @@ void draw(
     const bool projects = has_camera && (phase != OPENRAC_OVERLAY_MENU || world_under_menu);
 
     // A frame given no aspect takes the shape of its pixels.
-    s.list.begin(aspect > 0.0f ? aspect : static_cast<float>(width) / static_cast<float>(height));
-    Frame frame{projects ? &camera : nullptr, &s.list};
+    g_state.list.begin(
+        aspect > 0.0f ? aspect : static_cast<float>(width) / static_cast<float>(height)
+    );
+    Frame frame{projects ? &camera : nullptr, &g_state.list};
 
     const openrac_overlay overlay =
-        table_for(frame, phase, OPENRAC_OVERLAY_LAYER_TOP, s.list.aspect());
+        table_for(frame, phase, OPENRAC_OVERLAY_LAYER_TOP, g_state.list.aspect());
     mods::run_overlays(overlay);
     // The lambda runs on the thread holding the graphics (the render thread when there is one).
     run_graphics([&] {
-        s.draw.draw(framebuffer, width, height, s.list.vertices(), s.list.batches());
+        g_state.draw
+            .draw(framebuffer, width, height, g_state.list.vertices(), g_state.list.batches());
     });
 }
 
@@ -226,14 +237,14 @@ void draw_under_hud(
 ) {
     // An empty list costs no draw.
     if (!list.vertices().empty()) {
-        s.under_hud.draw(framebuffer, width, height, list.vertices(), list.batches());
+        g_state.under_hud.draw(framebuffer, width, height, list.vertices(), list.batches());
     }
 }
 
 void release() {
-    s.draw.release();
-    s.under_hud.release();
-    s.textures.release();
+    g_state.draw.release();
+    g_state.under_hud.release();
+    g_state.textures.release();
 }
 
 }  // namespace openrac::frontend::mod_overlay

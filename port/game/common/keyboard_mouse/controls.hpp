@@ -263,7 +263,7 @@ inline std::string binds_text(const Binds& b) {
     std::string out;
 
     // An empty slot writes nothing; commas go between the binds only.
-    for (int bind : b) {
+    for (const int bind : b) {
         // A free slot has no name to write.
         if (bind != OPENRAC_BIND_NONE) {
             out += out.empty() ? "" : ",";
@@ -345,7 +345,7 @@ inline std::string binds_label(const Binds& b) {
     std::string out;
 
     // An empty slot shows nothing; commas go between the binds only.
-    for (int bind : b) {
+    for (const int bind : b) {
         // A free slot has no name to show.
         if (bind != OPENRAC_BIND_NONE) {
             out += out.empty() ? "" : ", ";

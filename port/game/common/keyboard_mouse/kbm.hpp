@@ -5,8 +5,8 @@
 // the actions and their binds, conflicts between them, the keys to the left stick, the mouse to
 // the right stick and to the camera itself, the mouse to the Quick Select ring's direction, and
 // the DualShock report the game reads. keyboard_mouse.cpp joins it to the game.
-#ifndef KBM_HPP
-#define KBM_HPP
+
+#pragma once
 
 #include <algorithm>
 #include <array>
@@ -182,7 +182,7 @@ struct Bindings {
     std::array<Binds, kActionCount> binds{};
 
     // Returns action `a`'s binds.
-    const Binds& of(Action a) const { return binds[static_cast<std::size_t>(a)]; }
+    [[nodiscard]] const Binds& of(Action a) const { return binds[static_cast<std::size_t>(a)]; }
 };
 
 // The bindings from each action's setting text (`text(key)`), the default where a text is not one.
@@ -215,6 +215,20 @@ struct Conflict {
     int bind;
 };
 
+// Adds to `out` each input that actions `x` and `y` (x before y) both have in `b`.
+inline void add_shared_binds(const Bindings& b, int x, int y, std::vector<Conflict>& out) {
+    // Compare each bind of the first action...
+    for (const int bx : b.binds[static_cast<std::size_t>(x)]) {
+        // ...with each bind of the second.
+        for (const int by : b.binds[static_cast<std::size_t>(y)]) {
+            // An empty slot (0) conflicts with nothing; the same input twice does.
+            if (bx != 0 && bx == by) {
+                out.push_back({static_cast<Action>(x), static_cast<Action>(y), bx});
+            }
+        }
+    }
+}
+
 // Inputs bound to two actions of the same group: each pair once, a before b.
 inline std::vector<Conflict> conflicts(const Bindings& b) {
     std::vector<Conflict> out;
@@ -230,16 +244,7 @@ inline std::vector<Conflict> conflicts(const Bindings& b) {
                 continue;
             }
 
-            // Compare each bind of the first action...
-            for (int bx : b.binds[static_cast<std::size_t>(x)]) {
-                // ...with each bind of the second.
-                for (int by : b.binds[static_cast<std::size_t>(y)]) {
-                    // An empty slot (0) conflicts with nothing; the same input twice does.
-                    if (bx != 0 && bx == by) {
-                        out.push_back({static_cast<Action>(x), static_cast<Action>(y), bx});
-                    }
-                }
-            }
+            add_shared_binds(b, x, y, out);
         }
     }
 
@@ -271,6 +276,7 @@ struct KeyStick {
     float y = 0.0f;
 
     // One tick of the keys: moves x and y toward what the keys held ask for.
+    // NOLINTNEXTLINE(readability-function-size): 6 parameters; its callers are in the games' keyboard_mouse.cpp and the logic test, outside this pass
     void step(bool forward, bool back, bool left, bool right, bool walk, const MoveTuning& t) {
         float tx = (right ? 1.0f : 0.0f) - (left ? 1.0f : 0.0f);
         float ty = (back ? 1.0f : 0.0f) - (forward ? 1.0f : 0.0f);
@@ -602,6 +608,7 @@ struct OrbitTilt {
 // mouse rests and the player chose Levels out, or while the game holds the tilt. The same in every
 // game whose follow camera orbits the hero; only where the offsets and the target live differs.
 // Returns whether the mouse moved, so that the offsets are to be written back.
+// NOLINTNEXTLINE(readability-function-size): 9 parameters; its callers are in the games' keyboard_mouse.cpp, outside this pass
 inline bool turn_orbit(
     Vec3* offsets,
     int count,
@@ -623,9 +630,9 @@ inline bool turn_orbit(
         }
     }
 
-    // The game holds the tilt: the mouse leaves it be. Else a mouse that moved up or down tilts
-    // it. Else, if the player chose Levels out, the mouse does not hold it.
-    if (locks.tilt) {
+    // The game holds the tilt, or the mouse rests and the player chose Levels out: the mouse does
+    // not hold it. Else a mouse that moved up or down tilts it.
+    if (locks.tilt || (dy == 0.0f && !t.pitch_holds)) {
         tilt.held = false;
     } else if (dy != 0.0f && count > 0) {
         // A tilt not held yet (or one that is not kept) starts from where the eye now is.
@@ -650,8 +657,6 @@ inline bool turn_orbit(
             );
             offsets[i] = with_elevation(offsets[i], up, e);
         }
-    } else if (dy == 0.0f && !t.pitch_holds) {
-        tilt.held = false;
     }
 
     return dx != 0.0f || dy != 0.0f;
@@ -697,7 +702,7 @@ struct RingPointer {
     }
 
     // The stick (x right, y down), unit length or (0, 0).
-    std::pair<float, float> stick(float dead_zone) const {
+    [[nodiscard]] std::pair<float, float> stick(float dead_zone) const {
         const float length = std::sqrt(x * x + y * y);
 
         // Within the dead zone the stick rests.
@@ -964,6 +969,91 @@ inline constexpr ActionSet bit(Action a) {
 // create save data), which take Circle for yes and Triangle for no.
 inline constexpr int kDialogQuitRace = 0;  // (seen in game code)
 
+// Whether action `a` is in the set `held`.
+inline bool holds(ActionSet held, Action a) {
+    return (held & bit(a)) != 0;
+}
+
+// Returns `button` when `when` holds, else no button.
+inline std::uint16_t press_if(bool when, std::uint16_t button) {
+    // A button is pressed only when its condition holds.
+    if (when) {
+        return button;
+    }
+
+    return 0;
+}
+
+// The buttons the held actions press in play: the console's layout. The strafe key presses L2
+// only when `strafe`.
+inline std::uint16_t play_buttons(ActionSet held, bool strafe) {
+    return static_cast<std::uint16_t>(
+        press_if(holds(held, Action::Jump), kCross) | press_if(holds(held, Action::Fire), kCircle)
+        | press_if(holds(held, Action::Wrench), kSquare)
+        | press_if(holds(held, Action::Crouch), kR1)
+        | press_if(holds(held, Action::Strafe) && strafe, kL2)
+        | press_if(holds(held, Action::FirstPerson) || holds(held, Action::Aim), kL1)
+        | press_if(holds(held, Action::R2), kR2) | press_if(holds(held, Action::Map), kSelect)
+        | press_if(holds(held, Action::Pause), kStart)
+    );
+}
+
+// The buttons the held actions press in a menu or the vendor: confirm and back, with the map's own
+// keys when `map_screen`.
+inline std::uint16_t menu_buttons(ActionSet held, bool map_screen) {
+    const bool confirm = holds(held, Action::Jump) || holds(held, Action::MenuConfirm);
+    const bool back = holds(held, Action::MenuBack);
+    const bool escape = holds(held, Action::Pause);
+    std::uint16_t b = 0;
+
+    // On the map confirm travels (Circle) and Space turns the page (Cross).
+    if (map_screen) {
+        // The map (the ship's and the pause menu's): Circle goes to the planet shown,
+        // Cross turns the page; so confirm (Enter, a click) travels and Space turns.
+        b |= press_if(holds(held, Action::MenuConfirm), kCircle);
+        b |= press_if(holds(held, Action::Jump), kCross);
+    } else {
+        b |= press_if(confirm, kCross);
+    }
+
+    b |= press_if(
+        holds(held, Action::MenuCircle), kCircle
+    );  // Circle where a page reads it (quit, a value back)
+    b |= press_if(back || escape, kTriangle);
+    b |= press_if(holds(held, Action::Fire), kCircle);  // the map's Circle: go to the planet
+    b |= press_if(holds(held, Action::Wrench), kSquare);
+    b |= press_if(holds(held, Action::Crouch), kR1);  // next slot, next planet
+    b |= press_if(holds(held, Action::FirstPerson), kL1);
+    b |= press_if(holds(held, Action::Map), kSelect);  // closes the pause menu
+
+    return b;
+}
+
+// The buttons the held actions press in a freeze dialog of kind `dialog_kind`: confirm is Cross;
+// Escape and back depend on what quitting looks like.
+inline std::uint16_t dialog_buttons(ActionSet held, int dialog_kind) {
+    const bool confirm = holds(held, Action::Jump) || holds(held, Action::MenuConfirm);
+    const bool back = holds(held, Action::MenuBack);
+    const bool escape = holds(held, Action::Pause);
+    std::uint16_t b = 0;
+
+    b |= press_if(confirm, kCross);
+    b |= press_if(
+        holds(held, Action::MenuCircle), kCircle
+    );  // the memory card's yes (create, format)
+
+    // The race dialog goes on with Start and quits with Circle; the others go on with Cross.
+    if (dialog_kind == kDialogQuitRace) {
+        b |= press_if(escape, kStart);  // goes on racing
+        b |= press_if(back, kCircle);
+    } else {
+        b |= press_if(escape, kCross);  // goes on
+        b |= press_if(back, kTriangle);
+    }
+
+    return b;
+}
+
 // The pad's buttons the held actions press where the game is. In play, the console's layout; in
 // the title, menus and dialogs, confirm (Space, Enter, left click) is Cross and back (Escape,
 // Backspace, right click) Triangle, except where that would quit: in a "Quit?" dialog, Escape goes
@@ -976,92 +1066,36 @@ inline constexpr int kDialogQuitRace = 0;  // (seen in game code)
 inline std::uint16_t buttons_for(
     Context c, ActionSet held, int dialog_kind, bool map_screen = false, bool strafe = true
 ) {
-    // Says whether action `a` is held; only this function calls it, on the caller's thread.
-    const auto on = [&](Action a) {
-        return (held & bit(a)) != 0;
-    };
-    const bool confirm = on(Action::Jump) || on(Action::MenuConfirm);
-    const bool back = on(Action::MenuBack);
-    const bool escape = on(Action::Pause);
-    std::uint16_t b = 0;
-
-    // Adds `button` to the pressed set when `when` holds; only this function calls it.
-    const auto set = [&](bool when, std::uint16_t button) {
-        // A button is added only when its condition holds.
-        if (when) {
-            b = static_cast<std::uint16_t>(b | button);
-        }
-    };
+    const bool confirm = holds(held, Action::Jump) || holds(held, Action::MenuConfirm);
+    const bool back = holds(held, Action::MenuBack);
+    const bool escape = holds(held, Action::Pause);
 
     // Each context presses its own set of buttons.
     switch (c) {
         // In play the actions press the console's layout.
         case Context::Play:
-            set(on(Action::Jump), kCross);
-            set(on(Action::Fire), kCircle);
-            set(on(Action::Wrench), kSquare);
-            set(on(Action::Crouch), kR1);
-            set(on(Action::Strafe) && strafe, kL2);
-            set(on(Action::FirstPerson) || on(Action::Aim), kL1);
-            set(on(Action::R2), kR2);
-            set(on(Action::Map), kSelect);
-            set(on(Action::Pause), kStart);
-            break;
+            return play_buttons(held, strafe);
         // The title starts on confirm or Escape.
         case Context::Title:
-            set(confirm || escape, kStart);
-            break;
+            return press_if(confirm || escape, kStart);
         // Menus and the vendor: confirm and back, with the map's own keys.
         case Context::Menu:
         case Context::Vendor:
-            // On the map confirm travels (Circle) and Space turns the page (Cross).
-            if (map_screen) {
-                // The map (the ship's and the pause menu's): Circle goes to the planet shown,
-                // Cross turns the page; so confirm (Enter, a click) travels and Space turns.
-                set(on(Action::MenuConfirm), kCircle);
-                set(on(Action::Jump), kCross);
-            } else {
-                set(confirm, kCross);
-            }
-
-            set(on(Action::MenuCircle),
-                kCircle);  // Circle where a page reads it (quit, a value back)
-            set(back || escape, kTriangle);
-            set(on(Action::Fire), kCircle);  // the map's Circle: go to the planet
-            set(on(Action::Wrench), kSquare);
-            set(on(Action::Crouch), kR1);  // next slot, next planet
-            set(on(Action::FirstPerson), kL1);
-            set(on(Action::Map), kSelect);  // closes the pause menu
-            break;
+            return menu_buttons(held, map_screen);
         // A dialog: confirm is Cross; Escape and back depend on what quitting looks like.
         case Context::Dialog:
-            set(confirm, kCross);
-            set(on(Action::MenuCircle), kCircle);  // the memory card's yes (create, format)
-
-            // The race dialog goes on with Start and quits with Circle; the others go on with
-            // Cross.
-            if (dialog_kind == kDialogQuitRace) {
-                set(escape, kStart);  // goes on racing
-                set(back, kCircle);
-            } else {
-                set(escape, kCross);  // goes on
-                set(back, kTriangle);
-            }
-
-            break;
+            return dialog_buttons(held, dialog_kind);
         // Every key that skips is Start.
         case Context::Cutscene:
         case Context::Movie:
         case Context::Slideshow:
-            set(confirm || back || escape, kStart);
-            break;
+            return press_if(confirm || back || escape, kStart);
         // The ship's landing and take-off skip on Cross, the rest on Start, so both are pressed.
         case Context::Flight:
-            set(confirm || back || escape, static_cast<std::uint16_t>(kStart | kCross));
-            break;
+            return press_if(confirm || back || escape, static_cast<std::uint16_t>(kStart | kCross));
     }
 
-    return b;
+    return 0;
 }
 
 // The game's button icons in the order of its fonts' cells (key_prompts.h Cell).
@@ -1093,7 +1127,7 @@ inline std::array<Action, 8> prompt_actions(
     const bool play = c == Context::Play;
 
     // The menu's actions go first, so out of play they win the cells.
-    for (Group g : {Group::Menu, Group::Play}) {
+    for (const Group g : {Group::Menu, Group::Play}) {
         // Each action of the group in Action's order.
         for (int a = 0; a < kActionCount; ++a) {
             // In play only the play actions count; out of play both groups do.
@@ -1181,7 +1215,7 @@ struct Pulser {
     }
 
     // Whether nothing is waiting or resting, so that a new pulse goes out at once.
-    bool idle() const { return count == 0 && !resting; }
+    [[nodiscard]] bool idle() const { return count == 0 && !resting; }
 
     // Drops every waiting press and the rest.
     void clear() {
@@ -1313,7 +1347,7 @@ struct Rect {
 
     // Whether the point is within the rectangle, with a margin round it (assumed: the pointer's
     // hot spot is not exact).
-    bool contains(float px, float py, float margin = 2.0f) const {
+    [[nodiscard]] bool contains(float px, float py, float margin = 2.0f) const {
         const float left = static_cast<float>(x);
         const float top = static_cast<float>(y);
 
@@ -1343,6 +1377,42 @@ inline constexpr int kMaxPageWidgets = 14;
 // down, left and right).
 inline constexpr int kMaxWidgetLinks = 4;
 
+// A walk along a page's widget links (reachable_widgets).
+struct WidgetWalk {
+    // The page's widgets.
+    const std::uint32_t* widgets = nullptr;
+
+    // How many widgets the page has, at most kMaxPageWidgets.
+    int count = 0;
+
+    // The widgets reached, as bits by index.
+    std::uint32_t found = 0;
+
+    // The widgets left to follow: the first, then each page widget once at most.
+    std::uint32_t queue[kMaxPageWidgets + 1] = {};
+
+    // The next widget to follow in `queue`.
+    int head = 0;
+
+    // Where the next widget reached goes in `queue`.
+    int tail = 0;
+};
+
+// Marks the page's widget that link `target` leads to as reached and queues it, unless it was
+// reached already.
+inline void follow_link(WidgetWalk& w, std::uint32_t target) {
+    // Look the link up among the page's widgets; links elsewhere count for nothing.
+    for (int i = 0; i < w.count; ++i) {
+        // Not this widget, or reached already.
+        if (w.widgets[i] != target || (w.found & (1u << i)) != 0) {
+            continue;
+        }
+
+        w.found |= 1u << i;
+        w.queue[w.tail++] = w.widgets[i];
+    }
+}
+
 // The page's widgets (`widgets`, `count` of them) the d-pad can take the focus to from widget
 // `from`, one link after another, as bits by index (bit i: widgets[i]); `from` itself is not one
 // unless a link comes back to it. `links(w, out)` puts widget w's links into out (at most
@@ -1358,36 +1428,40 @@ template <class Links>
 std::uint32_t reachable_widgets(
     std::uint32_t from, const std::uint32_t* widgets, int count, Links links
 ) {
-    count = std::min(count, kMaxPageWidgets);
-    std::uint32_t found = 0;
-    // The widgets left to follow: `from`, then each page widget once at most.
-    std::uint32_t queue[kMaxPageWidgets + 1];
-    int head = 0;
-    int tail = 0;
+    WidgetWalk w;
 
-    queue[tail++] = from;
+    w.widgets = widgets;
+    w.count = std::min(count, kMaxPageWidgets);
+    w.queue[w.tail++] = from;
 
     // Follow the links from each widget reached, once each.
-    while (head < tail) {
+    while (w.head < w.tail) {
         std::uint32_t out[kMaxWidgetLinks] = {};
-        const int n = std::min(links(queue[head++], out), kMaxWidgetLinks);
+        const int n = std::min(links(w.queue[w.head++], out), kMaxWidgetLinks);
 
         // Each link that leads to one of the page's widgets not reached yet.
         for (int l = 0; l < n; ++l) {
-            // Look the link up among the page's widgets; links elsewhere count for nothing.
-            for (int i = 0; i < count; ++i) {
-                // Not this widget, or reached already.
-                if (widgets[i] != out[l] || (found & (1u << i)) != 0) {
-                    continue;
-                }
-
-                found |= 1u << i;
-                queue[tail++] = widgets[i];
-            }
+            follow_link(w, out[l]);
         }
     }
 
-    return found;
+    return w.found;
+}
+
+// The height of a text list's font from the list's flags: 14 with flag 4, else 10 with flag 8,
+// else 12.
+inline float list_font_height(std::uint32_t flags) {
+    // Flag 4 is the tall font; it wins over flag 8.
+    if ((flags & 4u) != 0) {
+        return 14.0f;
+    }
+
+    // Flag 8 is the short font.
+    if ((flags & 8u) != 0) {
+        return 10.0f;
+    }
+
+    return 12.0f;
 }
 
 // The row of a text list under a point (DrawMenuItemList, games/rac1 pause.c): `count` rows. Spread
@@ -1401,11 +1475,11 @@ inline int list_row(const Rect& r, int count, std::uint32_t flags, float py) {
         return -1;
     }
 
-    float row;
+    float row = 0.0f;
 
     // Packed rows are as high as the font and 3 apart from the top; flags 4 and 8 pick the font.
     if ((flags & 0x10u) != 0) {
-        const float font = (flags & 4u) != 0 ? 14.0f : (flags & 8u) != 0 ? 10.0f : 12.0f;
+        const float font = list_font_height(flags);
 
         row = std::floor((py - static_cast<float>(r.y)) / (font + 3.0f));
     } else {
@@ -1473,6 +1547,43 @@ inline bool grid_layout_valid(const GridLayout& g) {
            && std::isfinite(g.margin_y);
 }
 
+// Where a grid's first icon starts along one side and the step to the next, in the game's units.
+struct GridAxis {
+    // The first icon's start.
+    float start = 0.0f;
+
+    // From one icon's start to the next one's.
+    float step = 0.0f;
+};
+
+// One side of a grid: `n` icons `icon` long spread across `frame` between the margins `margin`,
+// or one in the middle.
+inline GridAxis spread_axis(int n, float frame, float icon, float margin) {
+    // Two or more icons spread between the margins.
+    if (n >= 2) {
+        const float start = margin;
+
+        return {
+            start,
+            icon
+                + (frame - (start + start) - icon * static_cast<float>(n))
+                      / static_cast<float>(n - 1)
+        };
+    }
+
+    return {(frame - icon) * 0.5f, 0.0f};
+}
+
+// A grid's rows: a fixed step (flag 2), spread between the margins, or one in the middle.
+inline GridAxis grid_rows(const GridLayout& g) {
+    // Flag 2 steps by the icon's height and a fixed gap.
+    if ((g.flags & 2u) != 0) {
+        return {g.margin_y, g.icon_h + kGridFixedRowGap};
+    }
+
+    return spread_axis(g.rows, g.frame_h, g.icon_h, g.margin_y);
+}
+
 // The cell under a point in the game's screen, as an index (row * cols + column); -1 for none.
 // The cells are where the game draws their icons: the columns spread across the frame between the
 // margins (one column centred), the rows the same (or a fixed step with flag 2), all scaled so the
@@ -1485,35 +1596,12 @@ inline int grid_cell_at(const GridLayout& g, float px, float py) {
         return -1;
     }
 
-    float start_x;
-    float column_step;
-    float start_y;
-    float row_step;
-
-    // The columns: spread between the margins, or one in the middle.
-    if (g.cols >= 2) {
-        start_x = g.margin_x;
-        column_step = g.icon_w
-                      + (g.frame_w - (start_x + start_x) - g.icon_w * static_cast<float>(g.cols))
-                            / static_cast<float>(g.cols - 1);
-    } else {
-        column_step = 0.0f;
-        start_x = (g.frame_w - g.icon_w) * 0.5f;
-    }
-
-    // The rows: a fixed step, spread between the margins, or one in the middle.
-    if ((g.flags & 2u) != 0) {
-        row_step = g.icon_h + kGridFixedRowGap;
-        start_y = g.margin_y;
-    } else if (g.rows >= 2) {
-        start_y = g.margin_y;
-        row_step = g.icon_h
-                   + (g.frame_h - (start_y + start_y) - g.icon_h * static_cast<float>(g.rows))
-                         / static_cast<float>(g.rows - 1);
-    } else {
-        row_step = 0.0f;
-        start_y = (g.frame_h - g.icon_h) * 0.5f;
-    }
+    const GridAxis columns = spread_axis(g.cols, g.frame_w, g.icon_w, g.margin_x);
+    const GridAxis rows = grid_rows(g);
+    const float start_x = columns.start;
+    const float column_step = columns.step;
+    const float start_y = rows.start;
+    const float row_step = rows.step;
 
     // The game's scale is in sixteenths of a pixel per unit; this is pixels per unit.
     const float scale =
@@ -1605,5 +1693,3 @@ inline std::uint16_t prompt_button_at(const PromptSpot* spots, int count, float 
 }
 
 }  // namespace kbm
-
-#endif  // KBM_HPP

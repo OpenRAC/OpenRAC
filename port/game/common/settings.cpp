@@ -163,8 +163,9 @@ std::optional<std::array<float, 3>> DirectionalLightSettings::travel_direction()
         return std::nullopt;
     }
 
-    constexpr float radians = 3.14159265358979323846f / 180.f;
-    const float az = azimuth * radians, el = elevation * radians;
+    constexpr float kRadiansPerDegree = 3.14159265358979323846f / 180.f;
+    const float az = azimuth * kRadiansPerDegree;
+    const float el = elevation * kRadiansPerDegree;
 
     // The shader and shadow renderer use ray travel, opposite the source direction.
     return std::array<float, 3>{
@@ -264,6 +265,8 @@ std::string Settings::directional_lights_json(const scene::LevelData& level) con
 
 namespace {
 
+// NOLINTBEGIN(cppcoreguidelines-avoid-non-const-global-variables): the settings' free functions carry no state pointer (11.4)
+
 // The settings in use (get()). Not guarded: the sound's thread reads only the atomics below.
 Settings g_settings;
 std::atomic<float> g_gain{1.0f};  // g_settings.volume, read by the sound's thread
@@ -274,6 +277,8 @@ std::filesystem::path g_file;
 // The file's time when the port last read or wrote it (reread_keyboard_mouse).
 std::optional<std::filesystem::file_time_type> g_file_seen;
 
+// NOLINTEND(cppcoreguidelines-avoid-non-const-global-variables)
+
 // Returns the settings file's last write time; none when it cannot be read.
 std::optional<std::filesystem::file_time_type> file_time() {
     std::error_code e;
@@ -283,9 +288,13 @@ std::optional<std::filesystem::file_time_type> file_time() {
     return e ? std::nullopt : std::optional(t);
 }
 
+// NOLINTBEGIN(cppcoreguidelines-avoid-non-const-global-variables): the settings' free functions carry no state pointer (11.4)
+
 bool g_display_mode_in_file = false;   // the file load() read said display_mode or fullscreen
 bool g_msaa_in_file = false;           // the file load() read said msaa
 bool g_draw_distance_in_file = false;  // the file load() read said draw_distance
+
+// NOLINTEND(cppcoreguidelines-avoid-non-const-global-variables)
 
 // How far from 0 a game's option in the file may be (game_option): no option a game keeps comes
 // near it (rac1's volumes go to 0x400), and a hand-edited number past it is reported.
@@ -378,6 +387,32 @@ bool parse_float(const std::string& value, float low, float high, float& out) {
     return true;
 }
 
+// Reads a directional light's shadow_distance, a distance or "level" for the level's own, into
+// `light`. False for a value out of the renderer's range.
+bool parse_shadow_distance(const std::string& value, DirectionalLightSettings& light) {
+    // "level" clears the player's reach.
+    if (value == "level") {
+        light.shadow_distance.reset();
+        return true;
+    }
+
+    float distance = 0.0f;
+
+    // A reach outside the renderer's range is wrong.
+    if (!parse_float(
+            value,
+            renderer::kMinDirectionalShadowDistance,
+            renderer::kMaxDirectionalShadowDistance,
+            distance
+        )) {
+        return false;
+    }
+
+    light.shadow_distance = distance;
+
+    return true;
+}
+
 // Reads one key of a directional light (`key` without its sun_ or fill_ prefix) into `light`.
 // False for a key it does not know or a value out of range.
 bool parse_directional_light(
@@ -410,34 +445,15 @@ bool parse_directional_light(
 
     // The shadow reach is a distance, or "level" for the level's own.
     if (key == "shadow_distance") {
-        // "level" clears the player's reach.
-        if (value == "level") {
-            light.shadow_distance.reset();
-            return true;
-        }
-
-        float distance;
-
-        // A reach outside the renderer's range is wrong.
-        if (!parse_float(
-                value,
-                renderer::kMinDirectionalShadowDistance,
-                renderer::kMaxDirectionalShadowDistance,
-                distance
-            )) {
-            return false;
-        }
-
-        light.shadow_distance = distance;
-        return true;
+        return parse_shadow_distance(value, light);
     }
 
-    constexpr std::array channels{"colour_r", "colour_g", "colour_b"};
+    constexpr std::array kChannels{"colour_r", "colour_g", "colour_b"};
 
     // The colour's three channels, each 0 to 1.
-    for (std::size_t i = 0; i < channels.size(); ++i) {
+    for (std::size_t i = 0; i < kChannels.size(); ++i) {
         // The channel's place in the list is its index in the colour.
-        if (key == channels[i]) {
+        if (key == kChannels[i]) {
             return parse_float(value, 0.f, 1.f, light.colour[i]);
         }
     }
@@ -579,6 +595,417 @@ float gain_now() {
     return g_muted || g_quiet ? 0.0f : static_cast<float>(g_settings.volume) / 100.0f;
 }
 
+// What load() saw of the keys an older file lacks or has, for the steps after the last line.
+struct FileKeys {
+    // A file from before `vsync` was a key of its own: a frame waited for the display only at the
+    // "display" frame rate, and so it does until the player says otherwise.
+    bool has_vsync = false;
+    bool has_menu_button = false;  // menu_button read: an older menu_bar_button does not count
+    bool has_frame_rate = false;
+    bool has_effects_detail = false;  // a file from before it follows the preset it matches
+    // A file from before the strafe was a mod: its `strafe` or `lock_strafe` is left out, and said
+    // once.
+    bool old_strafe = false;
+};
+
+// Reads one line's `key` and `value` into `s`, and notes in `seen` the keys an older file lacks or
+// has. Returns false when the value is not one the port can read; an unknown key is skipped.
+// NOLINTNEXTLINE(readability-function-size): a flat table of the file's keys, one branch each
+bool read_key(const std::string& key, const std::string& value, Settings& s, FileKeys& seen) {
+    bool known = true;
+
+    // Each key sets its member; a range is what a file may hold, and a value outside it is
+    // reported below.
+    if (key == "display_mode") {
+        known = parse(value, kDisplayMode, s.display_mode);
+
+        // The exclusive full screen the port had once: borderless now.
+        if (value == "fullscreen") {
+            s.display_mode = DisplayMode::Borderless;
+            known = true;
+        }
+    } else if (key == "fullscreen") {
+        // The key display_mode replaced: a window covering the desktop, or not. A file that
+        // has both is the newer one's.
+        bool on = false;
+
+        known = parse_bool(value, on);
+
+        // Only a window turns borderless; a mode display_mode already set stays.
+        if (known && on && s.display_mode == DisplayMode::Windowed) {
+            s.display_mode = DisplayMode::Borderless;
+        }
+    } else if (key == "monitor") {
+        known = parse_int(value, 0, 64, s.monitor);
+        // NOLINTNEXTLINE(bugprone-branch-clone): each key read and dropped keeps its own empty branch and the comment that says why
+    } else if (key == "resolution") {
+        // Exclusive full screen's display mode, which the port no longer has: read, unused.
+    } else if (key == "movie_standard_aspect") {
+        // Movies in 4:3, which the port no longer has (movies fill the picture): read, unused.
+    } else if (key == "window_size") {
+        known = parse_pair(value, 'x', s.window_width, s.window_height);
+    } else if (key == "aspect") {
+        known = parse(value, kAspect, s.aspect);
+    } else if (key == "aspect_custom") {
+        known = parse_pair(value, ':', s.aspect_custom_x, s.aspect_custom_y);
+    } else if (key == "hud") {
+        known = parse(value, kHud, s.hud);
+    } else if (key == "gameplay_fov") {
+        known = parse_int(value, kMinGameplayFov, kMaxGameplayFov, s.gameplay_fov);
+        // Snap preferences saved before the slider used five-point steps.
+        s.gameplay_fov =
+            (s.gameplay_fov + kGameplayFovStep / 2) / kGameplayFovStep * kGameplayFovStep;
+    } else if (key == "render_scale") {
+        known = parse_int(value, 25, 400, s.render_scale);
+    } else if (key == "msaa") {
+        g_msaa_in_file = true;
+        known = parse_listed(value, kSampleCounts, s.msaa);
+    } else if (key == "enhanced_rendering") {
+        known = parse_bool(value, s.enhanced_rendering);
+    } else if (key == "enhanced_graphics") {
+        known = parse_bool(value, s.enhanced_graphics);
+    } else if (key == "volumetric_quality") {
+        known = parse(
+            value == "low" ? "medium" : value,
+            renderer::kVolumetricQualityKeys,
+            s.volumetric_quality
+        );
+    } else if (key == "shadow_quality") {
+        known = parse(value, renderer::kShadowQualityKeys, s.shadow_quality);
+    } else if (key == "shadow_filter") {
+        known = parse(value, renderer::kShadowFilterKeys, s.shadow_filter);
+    } else if (key == "enhanced_shadows") {
+        known = parse_bool(value, s.enhanced_shadows);
+    } else if (key == "texture_pack") {
+        known = parse_bool(value, s.texture_pack);
+    } else if (key == "own_texture_pack") {
+        known = parse_bool(value, s.own_texture_pack);
+    } else if (key == "pcsx2_pack_background") {
+        known = parse_bool(value, s.pcsx2_pack_background);
+    } else if (key == "pcsx2_pack_precache") {
+        known = parse_bool(value, s.pcsx2_pack_precache);
+    } else if (key == "rim_light" || key == "rim_shadow_lift" || key == "rim_lift_exponent"
+               || key == "rim_lift_max_gain" || key == "rim_light_strength"
+               || key == "rim_light_falloff") {
+        // Read and ignored: enhanced mode uses the built-in rim lighting.
+        known = true;
+    } else if (key == "probe_lighting") {
+        // Read and ignored: probe lighting follows enhanced graphics.
+        bool ignored = true;
+
+        known = parse_bool(value, ignored);
+    } else if (key == "probe_spheres") {
+        known = parse_bool(value, s.probe_spheres);
+    } else if (key == "medial_axis_debug") {
+        known = parse_bool(value, s.medial_axis_debug);
+    } else if (key == "ceiling_area_lights") {
+        known = parse_bool(value, s.ceiling_area_lights);
+    } else if (key == "environment_probe_debug") {
+        known = parse_bool(value, s.environment_probe_debug);
+    } else if (key == "probe_normal_bias") {
+        known = parse_float(value, 0.0f, 2.0f, s.probe_normal_bias);
+    } else if (key == "probe_view_bias") {
+        known = parse_float(value, 0.0f, 2.0f, s.probe_view_bias);
+    } else if (key == "nanotech_light") {
+        known = parse_bool(value, s.nanotech_light.enabled);
+    } else if (key == "nanotech_light_red") {
+        known = parse_float(value, 0.0f, 1.0f, s.nanotech_light.colour[0]);
+    } else if (key == "nanotech_light_green") {
+        known = parse_float(value, 0.0f, 1.0f, s.nanotech_light.colour[1]);
+    } else if (key == "nanotech_light_blue") {
+        known = parse_float(value, 0.0f, 1.0f, s.nanotech_light.colour[2]);
+    } else if (key == "nanotech_light_brightness") {
+        known = parse_float(value, 0.0f, 8.0f, s.nanotech_light.brightness);
+    } else if (key == "nanotech_light_range") {
+        known = parse_float(value, 0.1f, 12.0f, s.nanotech_light.range);
+    } else if (key == "probe_gi_multiplier") {
+        known = parse_float(value, 0.0f, 5.0f, s.probe_gi_multiplier);
+    } else if (key.starts_with("sun_") || key.starts_with("fill_")) {
+        const bool sun = key.starts_with("sun_");
+
+        // 4 and 5 are the lengths of "sun_" and "fill_", left off the light's key.
+        known = parse_directional_light(
+            std::string_view(key).substr(sun ? 4 : 5), value, sun ? s.sun_light : s.fill_light
+        );
+    } else if (key == "gtao") {
+        known = parse_bool(value, s.gtao);
+    } else if (key == "gtao_quality") {
+        known = parse(value, kGtaoQuality, s.gtao_settings.quality);
+    } else if (key == "gtao_slices") {
+        known = parse_int(value, 1, 12, s.gtao_settings.slices);
+    } else if (key == "gtao_steps") {
+        known = parse_int(value, 4, 24, s.gtao_settings.steps);
+    } else if (key == "gtao_half_resolution") {
+        known = parse_bool(value, s.gtao_settings.half_resolution);
+    } else if (key == "gtao_hi_z") {
+        known = parse_bool(value, s.gtao_settings.hi_z);
+    } else if (key == "gtao_radius") {
+        known = parse_float(value, 0.05f, 8.0f, s.gtao_settings.radius);
+    } else if (key == "gtao_strength") {
+        known = parse_float(value, 0.0f, 3.0f, s.gtao_settings.strength);
+    } else if (key == "temporal_quality") {
+        known = parse(value, renderer::kTemporalKeys, s.temporal_quality);
+    } else if (key == "bloom_enabled") {
+        known = parse_bool(value, s.bloom.enabled);
+    } else if (key == "bloom_strength") {
+        known = parse_float(value, 0.0f, 1.0f, s.bloom.strength);
+    } else if (key == "bloom_threshold") {
+        known = parse_float(value, 0.0f, 4.0f, s.bloom.threshold);
+    } else if (key == "bloom_knee") {
+        known = parse_float(value, 0.0f, 1.0f, s.bloom.knee);
+    } else if (key == "bloom_scatter") {
+        known = parse_float(value, 0.0f, 1.0f, s.bloom.scatter);
+    } else if (key == "agx_preview") {
+        known = parse_bool(value, s.agx_preview);
+    } else if (key == "agx_exposure") {
+        known = parse_float(value, -4.0f, 4.0f, s.agx_exposure);
+    } else if (key == "agx_brightness") {
+        known = parse_float(value, 0.0f, 1.0f, s.agx_brightness);
+    } else if (key == "motion_blur") {
+        known = parse_bool(value, s.motion_blur);
+    } else if (key == "lily_momentum") {
+        known = parse_float(value, 0.0f, 1.0f, s.lily_momentum);
+    } else if (key == "motion_blur_strength") {
+        known = parse_float(value, 0.0f, 1.0f, s.motion_blur_strength);
+    } else if (key == "motion_blur_quality") {
+        known = parse(value, kBlurQuality, s.motion_blur_settings.quality);
+    } else if (key == "motion_blur_radius") {
+        known = parse_int(value, 1, 128, s.motion_blur_settings.max_radius);
+    } else if (key == "motion_blur_samples") {
+        known = parse_int(value, 8, 64, s.motion_blur_settings.samples);
+    } else if (key == "motion_blur_min_motion") {
+        known = parse_float(value, 0.1f, 4.0f, s.motion_blur_settings.min_motion);
+    } else if (key == "motion_blur_spread") {
+        known = parse_float(value, 0.0f, 1.0f, s.motion_blur_settings.spread);
+    } else if (key == "motion_blur_depth_tolerance") {
+        known = parse_float(value, 0.001f, 0.05f, s.motion_blur_settings.depth_tolerance);
+    } else if (key == "motion_blur_cutscene_multiplier") {
+        known = parse_float(value, 0.0f, 2.0f, s.motion_blur_settings.cutscene_multiplier);
+    } else if (key == "temporal_sharpness") {
+        known = parse_float(value, 0.0f, 1.0f, s.temporal_sharpness);
+    } else if (key == "texture_filter") {
+        known = parse(value, kTextureFilter, s.texture_filter);
+    } else if (key == "effects_detail") {
+        seen.has_effects_detail = true;
+        known = parse(value, kEffectsDetail, s.effects_detail);
+    } else if (key == "transparent_back_faces_first") {
+        known = parse_bool(value, s.transparent_back_faces_first);
+    } else if (key == "early_lighting_quality") {
+        known = parse(value, renderer::kEarlyLightingQualityKeys, s.early_lighting_quality);
+    } else if (key == "anisotropy") {
+        // "auto" is 0, the mode's own default.
+        if (value == "auto") {
+            s.anisotropy = 0;
+        } else {
+            known = parse_listed(value, kAnisotropies, s.anisotropy);
+        }
+    } else if (key == "hdr") {
+        known = parse(value, hdr::kModeKeys, s.hdr);
+    } else if (key == "hdr_paper_white") {
+        known = parse_int(value, 0, hdr::kPaperWhiteMax, s.hdr_paper_white);
+    } else if (key == "hdr_peak") {
+        known = parse_int(value, 0, hdr::kPeakMax, s.hdr_peak);
+    } else if (key == "hdr_highlights") {
+        known = parse_int(value, 0, 100, s.hdr_highlights);
+    } else if (key == "hdr_sdr_hue") {
+        known = parse_int(value, 0, 100, s.hdr_sdr_hue);
+    } else if (key == "hdr_sdr_chroma") {
+        known = parse_int(value, 0, 100, s.hdr_sdr_chroma);
+    } else if (key == "hdr_blowout") {
+        known = parse_int(value, 0, 100, s.hdr_blowout);
+    } else if (key == "menu_size") {
+        known = parse_int(value, kMenuSizeMin, kMenuSizeMax, s.menu_size);
+    } else if (key == "vsync") {
+        known = parse(value, kVSync, s.vsync);
+        seen.has_vsync = seen.has_vsync || known;
+    } else if (key == "frame_rate") {
+        known = parse_frame_rate(value, s);
+        seen.has_frame_rate = seen.has_frame_rate || known;
+    } else if (key == "gpu_breadcrumbs") {
+        known = parse_bool(value, s.gpu_breadcrumbs);
+    } else if (key == "show_fps") {
+        bool enabled = false;
+
+        // Existing files also accept boolean words for the original counter.
+        if (value == "2") {
+            s.show_fps = FrameCounter::Timings;
+        } else if (parse_bool(value, enabled)) {
+            s.show_fps = enabled ? FrameCounter::Basic : FrameCounter::Off;
+        } else {
+            known = false;
+        }
+    } else if (key == "fps_place") {
+        known = parse(value, kFpsPlaces, s.fps_place);
+    } else if (key == "menu_bar") {
+        // An older port's switch for the menu bar, which is always there now: read and dropped.
+    } else if (key == "menu_bar_key") {
+        // Any key name SDL knows; the overlay uses the default for one it does not.
+        known = !value.empty();
+
+        // An empty name keeps the default.
+        if (known) {
+            s.menu_bar_key = value;
+        }
+    } else if (key == "texture_pack_key") {
+        known = !value.empty();
+
+        // An empty name keeps the default.
+        if (known) {
+            s.texture_pack_key = value;
+        }
+    } else if (key == "menu_button") {
+        // Any button name SDL knows, or "none"; the overlay uses the default for another.
+        known = !value.empty();
+
+        // An empty name keeps the default, and lets an older menu_bar_button count.
+        if (known) {
+            s.menu_bar_button = value;
+            seen.has_menu_button = true;
+        }
+    } else if (key == "menu_bar_button") {
+        // An older port's key, whose default was L3 (the game's own button): a player's other
+        // pick carries over, L3 becomes Start+Select. menu_button wins over it.
+        if (!seen.has_menu_button && !value.empty() && value != "leftstick") {
+            s.menu_bar_button = value;
+        }
+    } else if (key == "mute_unfocused") {
+        known = parse_bool(value, s.mute_unfocused);
+    } else if (key == "photo_metadata") {
+        known = parse_bool(value, s.photo_metadata);
+    } else if (key == "photo_size") {
+        s.photo_size = value;
+    } else if (key == "photo_shape") {
+        s.photo_shape = value;
+    } else if (key == "photo_file") {
+        s.photo_file = value;
+    } else if (key == "original_lod") {
+        // Old "Scenery detail", merged into draw_distance: dropped.
+    } else if (key == "draw_distance") {
+        g_draw_distance_in_file = true;
+        known = parse_listed(value, kDrawDistances, s.draw_distance);
+    } else if (key == "active_distance") {
+        known = value == "match" || value == "original";
+
+        // A word other than the two keeps the default.
+        if (known) {
+            s.original_active_distance = value == "original";
+        }
+    } else if (key == "responsive_controls") {
+        known = parse_bool(value, s.responsive_controls);
+    } else if (key == "low_latency_frames") {
+        known = parse_bool(value, s.low_latency_frames);
+    } else if (key == "fresh_input" || key == "camera_latch") {
+        // Old switches merged into responsive_controls: dropped, so it starts off.
+    } else if (key == "skip_cutscenes") {
+        known = parse_bool(value, s.skip_cutscenes);
+    } else if (key == "cutscene_widescreen") {
+        known = parse_bool(value, s.cutscene_widescreen);
+    } else if (key == "strafe" || key == "lock_strafe") {
+        seen.old_strafe = true;
+    } else if (key == "volume") {
+        known = parse_int(value, 0, 100, s.volume);
+    } else if (key == "touch_scale") {
+        known = parse_within(value, kTouchScales, s.touch_scale);
+    } else if (key == "touch_camera") {
+        known = parse_within(value, kTouchCameraSpeeds, s.touch_camera);
+    } else if (key == "touch_style") {
+        known = parse_int(value, 0, 1, s.touch_style);
+    } else if (key == "touch_layout") {
+        s.touch_layout = value;  // TouchPad::set_layout leaves out what it does not know
+    } else if (key == "verbose_log") {
+        known = parse_bool(value, s.verbose_log);
+    } else if (key.starts_with(kBindPrefix)) {
+        // What the player bound a pad button to. The names are read where the pad is
+        // (platform/bindings.h), not here: this file knows nothing of SDL. An empty value is
+        // kept as it is, and means the port's default.
+        s.bindings[key] = value;
+    } else if (key.starts_with(kKeyboardMousePrefix)) {
+        // The built-in keyboard and mouse's setting: checked by the mod loader against the
+        // mod's manifest, which this file does not read.
+        s.keyboard_mouse[key.substr(kKeyboardMousePrefix.size())] = value;
+    } else if (key.starts_with(kGameOptionPrefix)) {
+        // An option the game keeps itself (game_option): any whole number in the file's range.
+        int number = 0;
+
+        known = parse_int(value, -kGameOptionLimit, kGameOptionLimit, number);
+
+        // A number out of range is reported and not remembered.
+        if (known) {
+            s.game_options[key] = number;
+        }
+    } else if (const int fix = fixes::find(key.c_str()); fix >= 0) {
+        // A game fix (fixes.h): on is the port's, off the console's behaviour.
+        bool on = true;
+
+        known = parse_bool(value, on);
+
+        // A word that is not yes or no leaves the fix at its default.
+        if (known) {
+            fixes::set(fix, on);
+        }
+    }
+
+    return known;
+}
+
+// Fills in for an older file, after its last line: the effects detail of the preset it matches,
+// the vsync its frame rate meant, and a note when it had the strafe. `file` names it in the log.
+void settle_older_file(Settings& s, const FileKeys& seen, const std::filesystem::path& file) {
+    // A file from before effects_detail takes the detail of the preset its other options match.
+    if (!seen.has_effects_detail) {
+        // The first matching preset wins.
+        for (const auto& preset : kPresets) {
+            // Only a full match of the preset's options says which preset the file meant.
+            if (matches_preset_quality(s, preset)) {
+                s.effects_detail = preset.detail;
+                break;
+            }
+        }
+    }
+
+    // An older file waited for the display only at the display frame rate.
+    if (seen.has_frame_rate && !seen.has_vsync) {
+        s.vsync = s.frame_rate == FrameRate::Display ? VSync::On : VSync::Off;
+    }
+
+    // Tells the player where the strafe went, once per load.
+    if (seen.old_strafe) {
+        log::info(
+            "{}: the strafe is a mod now, lock-strafe (OpenRAC/openrac-mods): add it in the "
+            "launcher's "
+            "Mods tab. This file's strafe setting is left out.",
+            file.string()
+        );
+    }
+}
+
+// Returns the model number after a family's name in `renderer`, "Adreno (TM) 610" or
+// "Mali-G52 MC2"; 0 when none.
+int model_number(std::string_view renderer, std::string_view family) {
+    const std::size_t at = renderer.find(family);
+
+    // A renderer of another family has no such number.
+    if (at == std::string_view::npos) {
+        return 0;
+    }
+
+    int number = 0;
+
+    // Reads the digits after the family's name, up to the first other character after them.
+    for (std::size_t i = at + family.size(); i < renderer.size(); ++i) {
+        const char c = renderer[i];
+
+        // The digits end the number; text before them ("(TM) ") is skipped.
+        if (c >= '0' && c <= '9') {
+            number = number * 10 + (c - '0');
+        } else if (number != 0) {
+            break;
+        }
+    }
+
+    return number;
+}
+
 }  // namespace
 
 Settings& get() {
@@ -595,15 +1022,7 @@ void load(const std::filesystem::path& file) {
     fixes::reset();
     Settings& s = g_settings;
     std::ifstream in(file);
-    // A file from before `vsync` was a key of its own: a frame waited for the display only at the
-    // "display" frame rate, and so it does until the player says otherwise.
-    bool has_vsync = false;
-    bool has_menu_button = false;  // menu_button read: an older menu_bar_button does not count
-    bool has_frame_rate = false;
-    bool has_effects_detail = false;  // a file from before it follows the preset it matches
-    // A file from before the strafe was a mod: its `strafe` or `lock_strafe` is left out, and said
-    // once.
-    bool old_strafe = false;
+    FileKeys seen;
     std::string line;
 
     // Reads the file a line at a time; a missing file has none, so the defaults stand.
@@ -617,8 +1036,6 @@ void load(const std::filesystem::path& file) {
 
         const std::string key = trimmed(line.substr(0, eq));
         const std::string value = trimmed(line.substr(eq + 1));
-        // False once the value turns out unreadable, for the warning below.
-        bool known = true;
 
         // Either key means the file chose a window mode, which first_start_display then keeps.
         if (key == "display_mode" || key == "fullscreen") {
@@ -626,335 +1043,8 @@ void load(const std::filesystem::path& file) {
             g_display_mode_in_file = true;
         }
 
-        // Each key sets its member; a range is what a file may hold, and a value outside it is
-        // reported below.
-        if (key == "display_mode") {
-            known = parse(value, kDisplayMode, s.display_mode);
-
-            // The exclusive full screen the port had once: borderless now.
-            if (value == "fullscreen") {
-                s.display_mode = DisplayMode::Borderless;
-                known = true;
-            }
-        } else if (key == "fullscreen") {
-            // The key display_mode replaced: a window covering the desktop, or not. A file that
-            // has both is the newer one's.
-            bool on = false;
-
-            known = parse_bool(value, on);
-
-            // Only a window turns borderless; a mode display_mode already set stays.
-            if (known && on && s.display_mode == DisplayMode::Windowed) {
-                s.display_mode = DisplayMode::Borderless;
-            }
-        } else if (key == "monitor") {
-            known = parse_int(value, 0, 64, s.monitor);
-        } else if (key == "resolution") {
-            // Exclusive full screen's display mode, which the port no longer has: read, unused.
-        } else if (key == "movie_standard_aspect") {
-            // Movies in 4:3, which the port no longer has (movies fill the picture): read, unused.
-        } else if (key == "window_size") {
-            known = parse_pair(value, 'x', s.window_width, s.window_height);
-        } else if (key == "aspect") {
-            known = parse(value, kAspect, s.aspect);
-        } else if (key == "aspect_custom") {
-            known = parse_pair(value, ':', s.aspect_custom_x, s.aspect_custom_y);
-        } else if (key == "hud") {
-            known = parse(value, kHud, s.hud);
-        } else if (key == "gameplay_fov") {
-            known = parse_int(value, kMinGameplayFov, kMaxGameplayFov, s.gameplay_fov);
-            // Snap preferences saved before the slider used five-point steps.
-            s.gameplay_fov =
-                (s.gameplay_fov + kGameplayFovStep / 2) / kGameplayFovStep * kGameplayFovStep;
-        } else if (key == "render_scale") {
-            known = parse_int(value, 25, 400, s.render_scale);
-        } else if (key == "msaa") {
-            g_msaa_in_file = true;
-            known = parse_listed(value, kSampleCounts, s.msaa);
-        } else if (key == "enhanced_rendering") {
-            known = parse_bool(value, s.enhanced_rendering);
-        } else if (key == "enhanced_graphics") {
-            known = parse_bool(value, s.enhanced_graphics);
-        } else if (key == "volumetric_quality") {
-            known = parse(
-                value == "low" ? "medium" : value,
-                renderer::kVolumetricQualityKeys,
-                s.volumetric_quality
-            );
-        } else if (key == "shadow_quality") {
-            known = parse(value, renderer::kShadowQualityKeys, s.shadow_quality);
-        } else if (key == "shadow_filter") {
-            known = parse(value, renderer::kShadowFilterKeys, s.shadow_filter);
-        } else if (key == "enhanced_shadows") {
-            known = parse_bool(value, s.enhanced_shadows);
-        } else if (key == "texture_pack") {
-            known = parse_bool(value, s.texture_pack);
-        } else if (key == "own_texture_pack") {
-            known = parse_bool(value, s.own_texture_pack);
-        } else if (key == "pcsx2_pack_background") {
-            known = parse_bool(value, s.pcsx2_pack_background);
-        } else if (key == "pcsx2_pack_precache") {
-            known = parse_bool(value, s.pcsx2_pack_precache);
-        } else if (key == "rim_light" || key == "rim_shadow_lift" || key == "rim_lift_exponent"
-                   || key == "rim_lift_max_gain" || key == "rim_light_strength"
-                   || key == "rim_light_falloff") {
-            // Read and ignored: enhanced mode uses the built-in rim lighting.
-            known = true;
-        } else if (key == "probe_lighting") {
-            // Read and ignored: probe lighting follows enhanced graphics.
-            bool ignored = true;
-
-            known = parse_bool(value, ignored);
-        } else if (key == "probe_spheres") {
-            known = parse_bool(value, s.probe_spheres);
-        } else if (key == "medial_axis_debug") {
-            known = parse_bool(value, s.medial_axis_debug);
-        } else if (key == "ceiling_area_lights") {
-            known = parse_bool(value, s.ceiling_area_lights);
-        } else if (key == "environment_probe_debug") {
-            known = parse_bool(value, s.environment_probe_debug);
-        } else if (key == "probe_normal_bias") {
-            known = parse_float(value, 0.0f, 2.0f, s.probe_normal_bias);
-        } else if (key == "probe_view_bias") {
-            known = parse_float(value, 0.0f, 2.0f, s.probe_view_bias);
-        } else if (key == "nanotech_light") {
-            known = parse_bool(value, s.nanotech_light.enabled);
-        } else if (key == "nanotech_light_red") {
-            known = parse_float(value, 0.0f, 1.0f, s.nanotech_light.colour[0]);
-        } else if (key == "nanotech_light_green") {
-            known = parse_float(value, 0.0f, 1.0f, s.nanotech_light.colour[1]);
-        } else if (key == "nanotech_light_blue") {
-            known = parse_float(value, 0.0f, 1.0f, s.nanotech_light.colour[2]);
-        } else if (key == "nanotech_light_brightness") {
-            known = parse_float(value, 0.0f, 8.0f, s.nanotech_light.brightness);
-        } else if (key == "nanotech_light_range") {
-            known = parse_float(value, 0.1f, 12.0f, s.nanotech_light.range);
-        } else if (key == "probe_gi_multiplier") {
-            known = parse_float(value, 0.0f, 5.0f, s.probe_gi_multiplier);
-        } else if (key.starts_with("sun_") || key.starts_with("fill_")) {
-            const bool sun = key.starts_with("sun_");
-
-            // 4 and 5 are the lengths of "sun_" and "fill_", left off the light's key.
-            known = parse_directional_light(
-                std::string_view(key).substr(sun ? 4 : 5), value, sun ? s.sun_light : s.fill_light
-            );
-        } else if (key == "gtao") {
-            known = parse_bool(value, s.gtao);
-        } else if (key == "gtao_quality") {
-            known = parse(value, kGtaoQuality, s.gtao_settings.quality);
-        } else if (key == "gtao_slices") {
-            known = parse_int(value, 1, 12, s.gtao_settings.slices);
-        } else if (key == "gtao_steps") {
-            known = parse_int(value, 4, 24, s.gtao_settings.steps);
-        } else if (key == "gtao_half_resolution") {
-            known = parse_bool(value, s.gtao_settings.half_resolution);
-        } else if (key == "gtao_hi_z") {
-            known = parse_bool(value, s.gtao_settings.hi_z);
-        } else if (key == "gtao_radius") {
-            known = parse_float(value, 0.05f, 8.0f, s.gtao_settings.radius);
-        } else if (key == "gtao_strength") {
-            known = parse_float(value, 0.0f, 3.0f, s.gtao_settings.strength);
-        } else if (key == "temporal_quality") {
-            known = parse(value, renderer::kTemporalKeys, s.temporal_quality);
-        } else if (key == "bloom_enabled") {
-            known = parse_bool(value, s.bloom.enabled);
-        } else if (key == "bloom_strength") {
-            known = parse_float(value, 0.0f, 1.0f, s.bloom.strength);
-        } else if (key == "bloom_threshold") {
-            known = parse_float(value, 0.0f, 4.0f, s.bloom.threshold);
-        } else if (key == "bloom_knee") {
-            known = parse_float(value, 0.0f, 1.0f, s.bloom.knee);
-        } else if (key == "bloom_scatter") {
-            known = parse_float(value, 0.0f, 1.0f, s.bloom.scatter);
-        } else if (key == "agx_preview") {
-            known = parse_bool(value, s.agx_preview);
-        } else if (key == "agx_exposure") {
-            known = parse_float(value, -4.0f, 4.0f, s.agx_exposure);
-        } else if (key == "agx_brightness") {
-            known = parse_float(value, 0.0f, 1.0f, s.agx_brightness);
-        } else if (key == "motion_blur") {
-            known = parse_bool(value, s.motion_blur);
-        } else if (key == "lily_momentum") {
-            known = parse_float(value, 0.0f, 1.0f, s.lily_momentum);
-        } else if (key == "motion_blur_strength") {
-            known = parse_float(value, 0.0f, 1.0f, s.motion_blur_strength);
-        } else if (key == "motion_blur_quality") {
-            known = parse(value, kBlurQuality, s.motion_blur_settings.quality);
-        } else if (key == "motion_blur_radius") {
-            known = parse_int(value, 1, 128, s.motion_blur_settings.max_radius);
-        } else if (key == "motion_blur_samples") {
-            known = parse_int(value, 8, 64, s.motion_blur_settings.samples);
-        } else if (key == "motion_blur_min_motion") {
-            known = parse_float(value, 0.1f, 4.0f, s.motion_blur_settings.min_motion);
-        } else if (key == "motion_blur_spread") {
-            known = parse_float(value, 0.0f, 1.0f, s.motion_blur_settings.spread);
-        } else if (key == "motion_blur_depth_tolerance") {
-            known = parse_float(value, 0.001f, 0.05f, s.motion_blur_settings.depth_tolerance);
-        } else if (key == "motion_blur_cutscene_multiplier") {
-            known = parse_float(value, 0.0f, 2.0f, s.motion_blur_settings.cutscene_multiplier);
-        } else if (key == "temporal_sharpness") {
-            known = parse_float(value, 0.0f, 1.0f, s.temporal_sharpness);
-        } else if (key == "texture_filter") {
-            known = parse(value, kTextureFilter, s.texture_filter);
-        } else if (key == "effects_detail") {
-            has_effects_detail = true;
-            known = parse(value, kEffectsDetail, s.effects_detail);
-        } else if (key == "transparent_back_faces_first") {
-            known = parse_bool(value, s.transparent_back_faces_first);
-        } else if (key == "early_lighting_quality") {
-            known = parse(value, renderer::kEarlyLightingQualityKeys, s.early_lighting_quality);
-        } else if (key == "anisotropy") {
-            // "auto" is 0, the mode's own default.
-            if (value == "auto") {
-                s.anisotropy = 0;
-            } else {
-                known = parse_listed(value, kAnisotropies, s.anisotropy);
-            }
-        } else if (key == "hdr") {
-            known = parse(value, hdr::kModeKeys, s.hdr);
-        } else if (key == "hdr_paper_white") {
-            known = parse_int(value, 0, hdr::kPaperWhiteMax, s.hdr_paper_white);
-        } else if (key == "hdr_peak") {
-            known = parse_int(value, 0, hdr::kPeakMax, s.hdr_peak);
-        } else if (key == "hdr_highlights") {
-            known = parse_int(value, 0, 100, s.hdr_highlights);
-        } else if (key == "hdr_sdr_hue") {
-            known = parse_int(value, 0, 100, s.hdr_sdr_hue);
-        } else if (key == "hdr_sdr_chroma") {
-            known = parse_int(value, 0, 100, s.hdr_sdr_chroma);
-        } else if (key == "hdr_blowout") {
-            known = parse_int(value, 0, 100, s.hdr_blowout);
-        } else if (key == "menu_size") {
-            known = parse_int(value, kMenuSizeMin, kMenuSizeMax, s.menu_size);
-        } else if (key == "vsync") {
-            known = parse(value, kVSync, s.vsync);
-            has_vsync = has_vsync || known;
-        } else if (key == "frame_rate") {
-            known = parse_frame_rate(value, s);
-            has_frame_rate = has_frame_rate || known;
-        } else if (key == "gpu_breadcrumbs") {
-            known = parse_bool(value, s.gpu_breadcrumbs);
-        } else if (key == "show_fps") {
-            bool enabled = false;
-
-            // Existing files also accept boolean words for the original counter.
-            if (value == "2") {
-                s.show_fps = FrameCounter::Timings;
-            } else if (parse_bool(value, enabled)) {
-                s.show_fps = enabled ? FrameCounter::Basic : FrameCounter::Off;
-            } else {
-                known = false;
-            }
-        } else if (key == "fps_place") {
-            known = parse(value, kFpsPlaces, s.fps_place);
-        } else if (key == "menu_bar") {
-            // An older port's switch for the menu bar, which is always there now: read and dropped.
-        } else if (key == "menu_bar_key") {
-            // Any key name SDL knows; the overlay uses the default for one it does not.
-            known = !value.empty();
-
-            // An empty name keeps the default.
-            if (known) {
-                s.menu_bar_key = value;
-            }
-        } else if (key == "texture_pack_key") {
-            known = !value.empty();
-
-            // An empty name keeps the default.
-            if (known) {
-                s.texture_pack_key = value;
-            }
-        } else if (key == "menu_button") {
-            // Any button name SDL knows, or "none"; the overlay uses the default for another.
-            known = !value.empty();
-
-            // An empty name keeps the default, and lets an older menu_bar_button count.
-            if (known) {
-                s.menu_bar_button = value;
-                has_menu_button = true;
-            }
-        } else if (key == "menu_bar_button") {
-            // An older port's key, whose default was L3 (the game's own button): a player's other
-            // pick carries over, L3 becomes Start+Select. menu_button wins over it.
-            if (!has_menu_button && !value.empty() && value != "leftstick") {
-                s.menu_bar_button = value;
-            }
-        } else if (key == "mute_unfocused") {
-            known = parse_bool(value, s.mute_unfocused);
-        } else if (key == "photo_metadata") {
-            known = parse_bool(value, s.photo_metadata);
-        } else if (key == "photo_size") {
-            s.photo_size = value;
-        } else if (key == "photo_shape") {
-            s.photo_shape = value;
-        } else if (key == "photo_file") {
-            s.photo_file = value;
-        } else if (key == "original_lod") {
-            // Old "Scenery detail", merged into draw_distance: dropped.
-        } else if (key == "draw_distance") {
-            g_draw_distance_in_file = true;
-            known = parse_listed(value, kDrawDistances, s.draw_distance);
-        } else if (key == "active_distance") {
-            known = value == "match" || value == "original";
-
-            // A word other than the two keeps the default.
-            if (known) {
-                s.original_active_distance = value == "original";
-            }
-        } else if (key == "responsive_controls") {
-            known = parse_bool(value, s.responsive_controls);
-        } else if (key == "low_latency_frames") {
-            known = parse_bool(value, s.low_latency_frames);
-        } else if (key == "fresh_input" || key == "camera_latch") {
-            // Old switches merged into responsive_controls: dropped, so it starts off.
-        } else if (key == "skip_cutscenes") {
-            known = parse_bool(value, s.skip_cutscenes);
-        } else if (key == "cutscene_widescreen") {
-            known = parse_bool(value, s.cutscene_widescreen);
-        } else if (key == "strafe" || key == "lock_strafe") {
-            old_strafe = true;
-        } else if (key == "volume") {
-            known = parse_int(value, 0, 100, s.volume);
-        } else if (key == "touch_scale") {
-            known = parse_within(value, kTouchScales, s.touch_scale);
-        } else if (key == "touch_camera") {
-            known = parse_within(value, kTouchCameraSpeeds, s.touch_camera);
-        } else if (key == "touch_style") {
-            known = parse_int(value, 0, 1, s.touch_style);
-        } else if (key == "touch_layout") {
-            s.touch_layout = value;  // TouchPad::set_layout leaves out what it does not know
-        } else if (key == "verbose_log") {
-            known = parse_bool(value, s.verbose_log);
-        } else if (key.starts_with(kBindPrefix)) {
-            // What the player bound a pad button to. The names are read where the pad is
-            // (platform/bindings.h), not here: this file knows nothing of SDL. An empty value is
-            // kept as it is, and means the port's default.
-            s.bindings[key] = value;
-        } else if (key.starts_with(kKeyboardMousePrefix)) {
-            // The built-in keyboard and mouse's setting: checked by the mod loader against the
-            // mod's manifest, which this file does not read.
-            s.keyboard_mouse[key.substr(kKeyboardMousePrefix.size())] = value;
-        } else if (key.starts_with(kGameOptionPrefix)) {
-            // An option the game keeps itself (game_option): any whole number in the file's range.
-            int number = 0;
-
-            known = parse_int(value, -kGameOptionLimit, kGameOptionLimit, number);
-
-            // A number out of range is reported and not remembered.
-            if (known) {
-                s.game_options[key] = number;
-            }
-        } else if (const int fix = fixes::find(key.c_str()); fix >= 0) {
-            // A game fix (fixes.h): on is the port's, off the console's behaviour.
-            bool on = true;
-
-            known = parse_bool(value, on);
-
-            // A word that is not yes or no leaves the fix at its default.
-            if (known) {
-                fixes::set(fix, on);
-            }
-        }
+        // False once the value turns out unreadable, for the warning below.
+        const bool known = read_key(key, value, s, seen);
 
         // A value the port cannot read is logged, so a hand-edited mistake is found.
         if (!known) {
@@ -967,32 +1057,7 @@ void load(const std::filesystem::path& file) {
         }
     }
 
-    // A file from before effects_detail takes the detail of the preset its other options match.
-    if (!has_effects_detail) {
-        // The first matching preset wins.
-        for (const auto& preset : kPresets) {
-            // Only a full match of the preset's options says which preset the file meant.
-            if (matches_preset_quality(s, preset)) {
-                s.effects_detail = preset.detail;
-                break;
-            }
-        }
-    }
-
-    // An older file waited for the display only at the display frame rate.
-    if (has_frame_rate && !has_vsync) {
-        s.vsync = s.frame_rate == FrameRate::Display ? VSync::On : VSync::Off;
-    }
-
-    // Tells the player where the strafe went, once per load.
-    if (old_strafe) {
-        log::info(
-            "{}: the strafe is a mod now, lock-strafe (OpenRAC/openrac-mods): add it in the "
-            "launcher's "
-            "Mods tab. This file's strafe setting is left out.",
-            file.string()
-        );
-    }
+    settle_older_file(s, seen, file);
 
     g_gain = gain_now();
     log::info("settings from {}: {}", file.string(), summary());
@@ -1010,30 +1075,9 @@ bool first_start_display(bool scripted) {
 }
 
 bool low_end_gpu(std::string_view renderer) {
-    // The model number after a family's name, "Adreno (TM) 610" or "Mali-G52 MC2"; 0 when none.
+    // The model number after a family's name; 0 when none.
     const auto model = [&](std::string_view family) {
-        const std::size_t at = renderer.find(family);
-
-        // A renderer of another family has no such number.
-        if (at == std::string_view::npos) {
-            return 0;
-        }
-
-        int number = 0;
-
-        // Reads the digits after the family's name, up to the first other character after them.
-        for (std::size_t i = at + family.size(); i < renderer.size(); ++i) {
-            const char c = renderer[i];
-
-            // The digits end the number; text before them ("(TM) ") is skipped.
-            if (c >= '0' && c <= '9') {
-                number = number * 10 + (c - '0');
-            } else if (number != 0) {
-                break;
-            }
-        }
-
-        return number;
+        return model_number(renderer, family);
     };
 
     // Whether the renderer string holds `text`; called right here, on this thread.
@@ -1098,9 +1142,10 @@ bool first_start_graphics(std::string_view renderer, bool scripted) {
     return changed;
 }
 
-// Writes the lines of the settings that change the picture, in the settings file's own form:
-// save() writes them in its run, and picture_lines() gives them to photo mode's notes.
-void write_picture(std::ostream& out, const Settings& s) {
+namespace {
+
+// Writes the picture's first lines, from the aspect to the probe lighting, for write_picture.
+void write_picture_lighting(std::ostream& out, const Settings& s) {
     out << "aspect = " << kAspect[static_cast<int>(s.aspect)] << "\n"
         << "aspect_custom = " << s.aspect_custom_x << ":" << s.aspect_custom_y << "\n"
         << "hud = " << kHud[static_cast<int>(s.hud)] << "\n"
@@ -1133,8 +1178,11 @@ void write_picture(std::ostream& out, const Settings& s) {
         << "nanotech_light_range = " << s.nanotech_light.range << "\n"
         << "probe_normal_bias = " << s.probe_normal_bias << "\n"
         << "probe_view_bias = " << s.probe_view_bias << "\n";
-    write_directional_light(out, "sun", s.sun_light);
-    write_directional_light(out, "fill", s.fill_light);
+}
+
+// Writes the picture's lines after the directional lights, from the ambient occlusion to HDR, for
+// write_picture.
+void write_picture_effects(std::ostream& out, const Settings& s) {
     out << "gtao = " << (s.gtao ? 1 : 0) << "\n"
         << "gtao_quality = " << kGtaoQuality[static_cast<int>(s.gtao_settings.quality)] << "\n"
         << "gtao_slices = " << s.gtao_settings.slices << "\n"
@@ -1180,6 +1228,17 @@ void write_picture(std::ostream& out, const Settings& s) {
         << "hdr_blowout = " << s.hdr_blowout << "\n";
 }
 
+}  // namespace
+
+// Writes the lines of the settings that change the picture, in the settings file's own form:
+// save() writes them in its run, and picture_lines() gives them to photo mode's notes.
+void write_picture(std::ostream& out, const Settings& s) {
+    write_picture_lighting(out, s);
+    write_directional_light(out, "sun", s.sun_light);
+    write_directional_light(out, "fill", s.fill_light);
+    write_picture_effects(out, s);
+}
+
 std::string summary() {
     const Settings& s = g_settings;
 
@@ -1217,30 +1276,11 @@ std::string picture_lines() {
     return out.str();
 }
 
-void save() {
-    // A program run without a settings file keeps its settings in memory only.
-    if (g_file.empty()) {
-        return;
-    }
+namespace {
 
-    std::error_code made;
-
-    std::filesystem::create_directories(g_file.parent_path(), made);
-    // Through a file beside it, then over the old one: a stop mid-write (Android ends a game in
-    // the background) leaves the settings as they were, not an empty file.
-    std::filesystem::path written = g_file;
-
-    written += ".new";
-    std::ofstream out(written, std::ios::trunc);
-
-    // A folder that cannot be written leaves the old file as it was.
-    if (!out) {
-        log::warn("the settings could not be written to {}", g_file.string());
-        return;
-    }
-
-    const Settings& s = g_settings;
-
+// Writes the settings file's heading and the port's own settings, the picture's among them, for
+// save().
+void write_settings(std::ostream& out, const Settings& s) {
     out << "# OpenRAC: the port's settings (the Video options page of the game's menu changes "
            "them;\n"
         << "# docs/port/SETTINGS.md says what each is)\n"
@@ -1277,7 +1317,11 @@ void save() {
         << "touch_scale = " << s.touch_scale << "\n"
         << "touch_camera = " << s.touch_camera << "\n"
         << "touch_style = " << s.touch_style << "\n";
+}
 
+// Writes the settings file's last lines for save(): the ones written only when set, the game's
+// options, and the bindings, keyboard and mouse and fixes kept as they were read.
+void write_kept_lines(std::ostream& out, const Settings& s) {
     // A pad the player never moved has no layout to write.
     if (!s.touch_layout.empty()) {
         out << "touch_layout = " << s.touch_layout << "\n";
@@ -1323,6 +1367,36 @@ void save() {
             out << fixes::fix(i).key << " = " << (fixes::on(i) ? 1 : 0) << "\n";
         }
     }
+}
+
+}  // namespace
+
+void save() {
+    // A program run without a settings file keeps its settings in memory only.
+    if (g_file.empty()) {
+        return;
+    }
+
+    std::error_code made;
+
+    std::filesystem::create_directories(g_file.parent_path(), made);
+    // Through a file beside it, then over the old one: a stop mid-write (Android ends a game in
+    // the background) leaves the settings as they were, not an empty file.
+    std::filesystem::path written = g_file;
+
+    written += ".new";
+    std::ofstream out(written, std::ios::trunc);
+
+    // A folder that cannot be written leaves the old file as it was.
+    if (!out) {
+        log::warn("the settings could not be written to {}", g_file.string());
+        return;
+    }
+
+    const Settings& s = g_settings;
+
+    write_settings(out, s);
+    write_kept_lines(out, s);
 
     out.close();
     std::error_code moved;
@@ -1480,37 +1554,37 @@ const char* name(FrameCounterPlace place) {
 }
 
 const char* name(DisplayMode mode) {
-    constexpr const char* names[] = {"Window", "Borderless"};
+    constexpr const char* kNames[] = {"Window", "Borderless"};
 
     // 1 is the last name; a value past it reads as that.
-    return names[std::min<int>(static_cast<int>(mode), 1)];
+    return kNames[std::min<int>(static_cast<int>(mode), 1)];
 }
 
 const char* name(Aspect aspect) {
-    constexpr const char* names[] = {"4:3", "16:10", "16:9", "21:9", "32:9", "Window", "Custom"};
+    constexpr const char* kNames[] = {"4:3", "16:10", "16:9", "21:9", "32:9", "Window", "Custom"};
 
     // 6 is the last name; a value past it reads as that.
-    return names[std::min<int>(static_cast<int>(aspect), 6)];
+    return kNames[std::min<int>(static_cast<int>(aspect), 6)];
 }
 
 const char* name(Hud hud) {
-    constexpr const char* names[] = {"Centre", "Edges"};
+    constexpr const char* kNames[] = {"Centre", "Edges"};
 
     // 1 is the last name; a value past it reads as that.
-    return names[std::min<int>(static_cast<int>(hud), 1)];
+    return kNames[std::min<int>(static_cast<int>(hud), 1)];
 }
 
 const char* name(VSync vsync) {
-    constexpr const char* names[] = {"Off", "On", "Adaptive"};
+    constexpr const char* kNames[] = {"Off", "On", "Adaptive"};
 
     // 2 is the last name; a value past it reads as that.
-    return names[std::min<int>(static_cast<int>(vsync), 2)];
+    return kNames[std::min<int>(static_cast<int>(vsync), 2)];
 }
 
 const char* name(renderer::TextureFilter filter) {
-    constexpr const char* names[] = {"Normal", "Edge-aware (2x)"};
+    constexpr const char* kNames[] = {"Normal", "Edge-aware (2x)"};
 
-    return names[std::clamp(static_cast<int>(filter), 0, static_cast<int>(std::size(names)) - 1)];
+    return kNames[std::clamp(static_cast<int>(filter), 0, static_cast<int>(std::size(kNames)) - 1)];
 }
 
 std::string frame_rate_name(const Settings& settings) {

@@ -25,7 +25,7 @@ public:
         const std::uint64_t address = (std::uint64_t(palette) << 32) | pixels;
 
         // A texture already made this pass is reused rather than made again.
-        for (const Entry& entry : entries_) {
+        for (const Entry& entry : m_entries) {
             // The pair was made earlier in this pass.
             if (entry.address == address) {
                 return entry.texture;
@@ -34,7 +34,7 @@ public:
 
         const std::uint32_t texture = uncached(pixels, palette);
 
-        entries_.push_back({address, texture});
+        m_entries.push_back({address, texture});
 
         return texture;
     }
@@ -49,7 +49,7 @@ private:
     };
 
     // The textures made so far in this pass, in the order they were made.
-    std::vector<Entry> entries_;
+    std::vector<Entry> m_entries;
 };
 
 }  // namespace openrac::game

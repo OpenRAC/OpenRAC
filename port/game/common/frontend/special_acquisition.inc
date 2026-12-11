@@ -6,7 +6,8 @@
 // the Persuader's swirl, made from its own texture.
 
 // Original receiving motions, read from the player's disc and posed over the current world.
-static void load_special_pickup_clips() {
+// NOLINTNEXTLINE(readability-function-size): load_special_pickup_clips holds rac1's scenes, classes and region branch; that logic is P3-02's
+void load_special_pickup_clips() {
     g->special_pickup_clips.clear();
 
     // Without the disc's files there is nothing to read the motions from.
@@ -260,13 +261,17 @@ static void load_special_pickup_clips() {
                     const auto& prop = g->render.level.models[clip.actors[1].model];
                     auto material = g->render.level.materials[prop.primitives.front().material];
                     auto image = g->render.level.images[material.image];
-                    int left = image.width, right = 0, top = image.height, bottom = 0;
+                    int left = image.width;
+                    int right = 0;
+                    int top = image.height;
+                    int bottom = 0;
 
                     // Finds the green part of the texture and turns the whole texture blue.
                     for (int y = 0; y < image.height; ++y) {
                         // Each pixel of the row, four bytes, RGBA.
                         for (int x = 0; x < image.width; ++x) {
-                            auto* p = &image.pixels[(y * image.width + x) * 4];
+                            auto* p =
+                                &image.pixels[(static_cast<std::size_t>(y) * image.width + x) * 4];
 
                             // A clearly green pixel (green above 50 and a quarter above red) widens
                             // the swirl's box.
@@ -301,10 +306,11 @@ static void load_special_pickup_clips() {
                     const auto& texture = g->render.level.images[material.image];
 
                     // The swirl's box in texture coordinates: its centre and half-size.
-                    const float u = (left + right + 1) * .5f / texture.width,
-                                v = (top + bottom + 1) * .5f / texture.height;
-                    const float ur = (right - left + 1) * .5f / texture.width,
-                                vr = (bottom - top + 1) * .5f / texture.height;
+                    const float u = (left + right + 1) * .5f / texture.width;
+                    const float v = (top + bottom + 1) * .5f / texture.height;
+                    const float ur = (right - left + 1) * .5f / texture.width;
+                    const float vr = (bottom - top + 1) * .5f / texture.height;
+
                     const renderer::Vec3 center{
                         (prop.min[0] + prop.max[0]) * .5f, 0, (prop.min[2] + prop.max[2]) * .5f
                     };
@@ -333,7 +339,8 @@ static void load_special_pickup_clips() {
                         // pi).
                         for (int i = 0; i <= 32; ++i) {
                             const float angle = i ? float(i - 1) * 6.2831853f / 32 : 0;
-                            const float y = i ? std::cos(angle) : 0, z = i ? std::sin(angle) : 0;
+                            const float y = i ? std::cos(angle) : 0;
+                            const float z = i ? std::sin(angle) : 0;
                             auto vertex = prototype;
 
                             // 0.005 off the prop's faces, so the swirl draws over them.
@@ -354,7 +361,8 @@ static void load_special_pickup_clips() {
                         // One triangle per step round the circle.
                         for (unsigned i = 0; i < 32; ++i) {
                             const auto start = first + side * 33;
-                            const std::uint32_t a = start + 1 + i, b = start + 1 + (i + 1) % 32;
+                            const std::uint32_t a = start + 1 + i;
+                            const std::uint32_t b = start + 1 + (i + 1) % 32;
 
                             // The triangle in both windings.
                             for (auto index : {start, a, b, start, b, a}) {
@@ -412,14 +420,14 @@ static void load_special_pickup_clips() {
 
                     // Each axis of the root's 3x3, made unit length (0.0001 guards a zero-length
                     // axis).
-                    for (int col = 0; col < 3; ++col) {
+                    for (std::size_t col = 0; col < 3; ++col) {
                         const float length = std::sqrt(
                             root[col * 4] * root[col * 4] + root[col * 4 + 1] * root[col * 4 + 1]
                             + root[col * 4 + 2] * root[col * 4 + 2]
                         );
 
                         // Each row of the axis.
-                        for (int row = 0; row < 3; ++row) {
+                        for (std::size_t row = 0; row < 3; ++row) {
                             orientation[col * 4 + row] =
                                 root[col * 4 + row] / std::max(length, .0001f);
                         }

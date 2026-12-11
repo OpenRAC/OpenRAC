@@ -260,6 +260,7 @@ void unload();
 // The mods' frame callbacks, after each game tick.
 // True while a loaded mod has a frame, settings or weapon menu callback. Written by load and reset,
 // read on the game's thread.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): the mods' free functions carry no state pointer (11.4)
 extern bool g_frame_callbacks;
 // Runs them.
 void run_frame_callbacks();

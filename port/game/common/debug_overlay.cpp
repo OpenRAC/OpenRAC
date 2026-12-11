@@ -80,16 +80,29 @@ std::optional<std::string> env_string(env::Var var) {
     return std::string(*found);
 }
 
-// Reads the overlay's environment variables into its state, once.
-void configure() {
-    // The environment is read once; later calls find it done.
-    if (s.configured) {
-        return;
+// Returns whether `word` is one of `list`'s comma-separated names.
+bool listed(const std::string& list, const char* word) {
+    std::size_t at = 0;
+    const std::size_t n = std::strlen(word);
+
+    // A hit counts only as a whole name between commas or the list's ends.
+    while ((at = list.find(word, at)) != std::string::npos) {
+        const bool starts = at == 0 || list[at - 1] == ',';
+        const bool ends = at + n == list.size() || list[at + n] == ',';
+
+        // A part of a longer name is passed over.
+        if (starts && ends) {
+            return true;
+        }
+
+        at += n;
     }
 
-    s.configured = true;
-    s.developer = env::flag(env::Var::Developer);
+    return false;
+}
 
+// Reads OPENRAC_MENU into the menu's tab and the tick it opens at.
+void read_menu_env() {
     // OPENRAC_MENU=TAB[@TICK]: the menu's tab when it opens, and the tick of the game it opens at
     // (screenshots, checks of it); without a tick, its key opens it. A name none of the port's
     // tabs has is a mod's tab's title (menu_window.cpp finds it when the menu opens).
@@ -126,7 +139,10 @@ void configure() {
     } else {
         notify_menu_hint();  // what opens the menu, at the start
     }
+}
 
+// Reads OPENRAC_OVERLAY into the sections and tools open from the start.
+void read_overlay_env() {
     // OPENRAC_OVERLAY: shown from the start; a list of names opens those sections ("all": every
     // one), "inspect" selects the hero and opens the inspector, "labels" names the mobys in view,
     // "memview" opens the memory viewer.
@@ -136,23 +152,7 @@ void configure() {
         s.wanted = list != "meat-proxy-review";
         // Returns whether `word` is one of the list's comma-separated names; called only below.
         const auto has = [&](const char* word) {
-            std::size_t at = 0;
-            const std::size_t n = std::strlen(word);
-
-            // A hit counts only as a whole name between commas or the list's ends.
-            while ((at = list.find(word, at)) != std::string::npos) {
-                const bool starts = at == 0 || list[at - 1] == ',';
-                const bool ends = at + n == list.size() || list[at + n] == ',';
-
-                // A part of a longer name is passed over.
-                if (starts && ends) {
-                    return true;
-                }
-
-                at += n;
-            }
-
-            return false;
+            return listed(list, word);
         };
         bool any = false;
         std::array<bool, kSectionCount> open{};
@@ -181,42 +181,44 @@ void configure() {
             s.follow_hero = true;
         }
     }
+}
 
+// Reads OPENRAC_HIDE_PASSES into the renderer's passes not drawn.
+void read_hidden_passes() {
     // OPENRAC_HIDE_PASSES=NAME,...: the renderer's passes of those names are not drawn (the names
     // of the Renderer section's rows: sky, terrain, ties, shrubs, mobys, effects, hud).
-    if (const std::optional<std::string> v = env_string(env::Var::HidePasses)) {
-        std::string name;
+    const std::optional<std::string> v = env_string(env::Var::HidePasses);
 
-        // The names are read a character at a time; the loop ends at the value's NUL.
-        for (const char* at = v->c_str();; ++at) {
-            // A comma or the end closes a name; other characters add to it.
-            if (*at == ',' || *at == '\0') {
-                // Two commas in a row leave an empty name, which hides nothing.
-                if (!name.empty()) {
-                    s.hidden.insert(name);
-                }
+    // Unset, no pass is hidden.
+    if (!v) {
+        return;
+    }
 
-                name.clear();
+    std::string name;
 
-                // The end of the value ends the list.
-                if (*at == '\0') {
-                    break;
-                }
-            } else {
-                name += *at;
+    // The names are read a character at a time; the loop ends at the value's NUL.
+    for (const char* at = v->c_str();; ++at) {
+        // A comma or the end closes a name; other characters add to it.
+        if (*at == ',' || *at == '\0') {
+            // Two commas in a row leave an empty name, which hides nothing.
+            if (!name.empty()) {
+                s.hidden.insert(name);
             }
+
+            name.clear();
+
+            // The end of the value ends the list.
+            if (*at == '\0') {
+                break;
+            }
+        } else {
+            name += *at;
         }
     }
+}
 
-    // OPENRAC_KEYS=FRAME[+HELD]:KEY,...: keys pressed by script at those window frames, as
-    // OPENRAC_PRESS presses pad buttons: KEY is SDL's name of a key (F3, F5, Return, ...), or
-    // click@X,Y for a left click at that place of the window (in its own units, not pixels).
-    // +HELD: that many pictures later while the game is paused at FRAME, where frames do not count.
-    // The scripted keys are parsed once, here.
-    if (const auto value = env::value(env::Var::Keys)) {
-        configure_scripted_input(*value);
-    }
-
+// Reads OPENRAC_OVERLAY_SHOT and OPENRAC_SHOT_FROM into the scripted shots of the window.
+void read_overlay_shot() {
     // OPENRAC_OVERLAY_SHOT=N:PREFIX: every N ticks the window, overlay included, to
     // PREFIX<tick>.png (from OPENRAC_SHOT_FROM on, as OPENRAC_SHOT's).
     if (const std::optional<std::string> v = env_string(env::Var::OverlayShot)) {
@@ -231,6 +233,32 @@ void configure() {
             s.shot_from = std::strtoull(from->c_str(), nullptr, 10);
         }
     }
+}
+
+// Reads the overlay's environment variables into its state, once.
+void configure() {
+    // The environment is read once; later calls find it done.
+    if (s.configured) {
+        return;
+    }
+
+    s.configured = true;
+    s.developer = env::flag(env::Var::Developer);
+
+    read_menu_env();
+    read_overlay_env();
+    read_hidden_passes();
+
+    // OPENRAC_KEYS=FRAME[+HELD]:KEY,...: keys pressed by script at those window frames, as
+    // OPENRAC_PRESS presses pad buttons: KEY is SDL's name of a key (F3, F5, Return, ...), or
+    // click@X,Y for a left click at that place of the window (in its own units, not pixels).
+    // +HELD: that many pictures later while the game is paused at FRAME, where frames do not count.
+    // The scripted keys are parsed once, here.
+    if (const auto value = env::value(env::Var::Keys)) {
+        configure_scripted_input(*value);
+    }
+
+    read_overlay_shot();
 
     // OPENRAC_PAUSE_AT=TICK[:FRAMES]: the game pauses at that tick, and goes on by itself after
     // FRAMES pictures of it when given (for scripted checks of the pause).
@@ -266,21 +294,22 @@ float window_ui_scale(SDL_Window* window) {
         height = mode->h;
     }
 
-    constexpr bool desktop = true;
+    constexpr bool kDesktop = true;
 #else
-    constexpr bool desktop = false;
+    constexpr bool kDesktop = false;
 #endif
     return ui_scale(
         SDL_GetWindowDisplayScale(window),
         SDL_GetWindowPixelDensity(window),
         height,
-        desktop,
+        kDesktop,
         settings::get().menu_size
     );
 }
 
 // The overlay's windows (the panel, Enhanced Settings, the inspectors) in the
 // launcher's colours, as the menu wears them (debug/menu_ui.h): its panels, hairlines and accent.
+// NOLINTNEXTLINE(readability-function-size): a flat table of ImGui's colours, one row each
 void launcher_style(ImGuiStyle& style) {
     // Converts a colour for ImGui, its alpha times `alpha`; used by the rows below. The numbers
     // below are mix shares and alphas, 0 to 1, chosen by eye.
@@ -444,47 +473,43 @@ void add_logo() {
     s.logo_name_x = mask.name_x;
 }
 
-// The controllers as ImGui's gamepad: buttons and d-pad only. The sticks move Ratchet and the
-// camera and are too easy to nudge, so they do not move through the menus. While a button is
-// being bound, and until every button is let go after it, ImGui gets nothing: the press that was
-// bound must not also press a row or close the menu.
-//
-// The d-pad reaches ImGui as the arrow keys: a gamepad's move starts again from the window's
-// visible area whenever the row in focus is outside it (ImGui's NavUpdateCreateMoveRequest), and
-// then a held Down past the last row, while the rows still scroll, jumped back to the top. The
-// keyboard's moves do not do that. Arrows are sent only as the d-pad changes, so the keyboard's
-// own arrows still work.
-void feed_gamepads() {
-    // A controller button and the ImGui key it presses.
-    struct Button {
-        ImGuiKey key;
-        SDL_GamepadButton button;
-        bool arrow = false;                          // sent as a key of the keyboard
-        SDL_Scancode key_of = SDL_SCANCODE_UNKNOWN;  // that key's, on a real keyboard
-    };
+// A controller button and the ImGui key it presses.
+struct PadButton {
+    ImGuiKey key;
+    SDL_GamepadButton button;
+    bool arrow = false;                          // sent as a key of the keyboard
+    SDL_Scancode key_of = SDL_SCANCODE_UNKNOWN;  // that key's, on a real keyboard
+};
 
-    // The buttons passed on; the d-pad goes as the keyboard's arrows.
-    static constexpr Button kButtons[] = {
-        {ImGuiKey_GamepadStart, SDL_GAMEPAD_BUTTON_START},
-        {ImGuiKey_GamepadBack, SDL_GAMEPAD_BUTTON_BACK},
-        {ImGuiKey_GamepadFaceDown, SDL_GAMEPAD_BUTTON_SOUTH},
-        {ImGuiKey_GamepadFaceRight, SDL_GAMEPAD_BUTTON_EAST},
-        {ImGuiKey_GamepadFaceLeft, SDL_GAMEPAD_BUTTON_WEST},
-        {ImGuiKey_GamepadFaceUp, SDL_GAMEPAD_BUTTON_NORTH},
-        {ImGuiKey_UpArrow, SDL_GAMEPAD_BUTTON_DPAD_UP, true, SDL_SCANCODE_UP},
-        {ImGuiKey_DownArrow, SDL_GAMEPAD_BUTTON_DPAD_DOWN, true, SDL_SCANCODE_DOWN},
-        {ImGuiKey_LeftArrow, SDL_GAMEPAD_BUTTON_DPAD_LEFT, true, SDL_SCANCODE_LEFT},
-        {ImGuiKey_RightArrow, SDL_GAMEPAD_BUTTON_DPAD_RIGHT, true, SDL_SCANCODE_RIGHT},
-        {ImGuiKey_GamepadL1, SDL_GAMEPAD_BUTTON_LEFT_SHOULDER},
-        {ImGuiKey_GamepadR1, SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER},
-    };
-    // A trigger counts as pressed past this, of SDL's axis range 0 to 32767.
-    constexpr Sint16 kTriggerDown = 8000;
+// The buttons passed on; the d-pad goes as the keyboard's arrows.
+constexpr PadButton kButtons[] = {
+    {ImGuiKey_GamepadStart, SDL_GAMEPAD_BUTTON_START},
+    {ImGuiKey_GamepadBack, SDL_GAMEPAD_BUTTON_BACK},
+    {ImGuiKey_GamepadFaceDown, SDL_GAMEPAD_BUTTON_SOUTH},
+    {ImGuiKey_GamepadFaceRight, SDL_GAMEPAD_BUTTON_EAST},
+    {ImGuiKey_GamepadFaceLeft, SDL_GAMEPAD_BUTTON_WEST},
+    {ImGuiKey_GamepadFaceUp, SDL_GAMEPAD_BUTTON_NORTH},
+    {ImGuiKey_UpArrow, SDL_GAMEPAD_BUTTON_DPAD_UP, true, SDL_SCANCODE_UP},
+    {ImGuiKey_DownArrow, SDL_GAMEPAD_BUTTON_DPAD_DOWN, true, SDL_SCANCODE_DOWN},
+    {ImGuiKey_LeftArrow, SDL_GAMEPAD_BUTTON_DPAD_LEFT, true, SDL_SCANCODE_LEFT},
+    {ImGuiKey_RightArrow, SDL_GAMEPAD_BUTTON_DPAD_RIGHT, true, SDL_SCANCODE_RIGHT},
+    {ImGuiKey_GamepadL1, SDL_GAMEPAD_BUTTON_LEFT_SHOULDER},
+    {ImGuiKey_GamepadR1, SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER},
+};
+// A trigger counts as pressed past this, of SDL's axis range 0 to 32767.
+constexpr Sint16 kTriggerDown = 8000;
 
-    std::array<bool, std::size(kButtons)> down{};
-    bool l2 = false;
-    bool r2 = false;
-    bool any = false;
+// What the controllers hold, or-ed over all of them.
+struct PadsHeld {
+    std::array<bool, std::size(kButtons)> down{};  // each of kButtons
+    bool l2 = false;                               // the left trigger, past kTriggerDown
+    bool r2 = false;                               // the right trigger, past kTriggerDown
+    bool any = false;                              // a controller is open
+};
+
+// Returns what the open controllers hold now.
+PadsHeld read_pads() {
+    PadsHeld pads;
     int count = 0;
 
     // A list SDL cannot make counts as no controllers.
@@ -498,36 +523,34 @@ void feed_gamepads() {
                 continue;
             }
 
-            any = true;
+            pads.any = true;
 
             // Each button is or-ed over the controllers.
             for (std::size_t b = 0; b < std::size(kButtons); ++b) {
-                down[b] = down[b] || SDL_GetGamepadButton(pad, kButtons[b].button);
+                pads.down[b] = pads.down[b] || SDL_GetGamepadButton(pad, kButtons[b].button);
             }
 
-            l2 = l2 || SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFT_TRIGGER) > kTriggerDown;
-            r2 = r2 || SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) > kTriggerDown;
+            pads.l2 =
+                pads.l2 || SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFT_TRIGGER) > kTriggerDown;
+            pads.r2 =
+                pads.r2 || SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) > kTriggerDown;
         }
 
         SDL_free(ids);
     }
 
-    const bool held = l2 || r2 || std::find(down.begin(), down.end(), true) != down.end();
+    return pads;
+}
 
-    // A press awaited for a binding or for the menu's button belongs to the capture: the menu
-    // ignores the controller until every button is let go after it.
-    if (controls_capturing() || s.menu_button_capture) {
-        s.pad_locked = true;
-    } else if (!held) {
-        s.pad_locked = false;
-    }
-
+// Sends the buttons `pads` holds to ImGui, all as let go while the pad is locked; the d-pad as the
+// arrows.
+void send_pad_buttons(const PadsHeld& pads) {
     ImGuiIO& io = ImGui::GetIO();
     const bool* keyboard = SDL_GetKeyboardState(nullptr);
 
     // A locked pad sends every button as let go.
     for (std::size_t b = 0; b < std::size(kButtons); ++b) {
-        const bool on = !s.pad_locked && down[b];
+        const bool on = !s.pad_locked && pads.down[b];
 
         // Buttons other than the d-pad go to ImGui as they are.
         if (!kButtons[b].arrow) {
@@ -548,12 +571,41 @@ void feed_gamepads() {
             io.AddKeyEvent(kButtons[b].key, want);
         }
     }
+}
 
-    io.AddKeyEvent(ImGuiKey_GamepadL2, !s.pad_locked && l2);
-    io.AddKeyEvent(ImGuiKey_GamepadR2, !s.pad_locked && r2);
+// The controllers as ImGui's gamepad: buttons and d-pad only. The sticks move Ratchet and the
+// camera and are too easy to nudge, so they do not move through the menus. While a button is
+// being bound, and until every button is let go after it, ImGui gets nothing: the press that was
+// bound must not also press a row or close the menu.
+//
+// The d-pad reaches ImGui as the arrow keys: a gamepad's move starts again from the window's
+// visible area whenever the row in focus is outside it (ImGui's NavUpdateCreateMoveRequest), and
+// then a held Down past the last row, while the rows still scroll, jumped back to the top. The
+// keyboard's moves do not do that. Arrows are sent only as the d-pad changes, so the keyboard's
+// own arrows still work.
+void feed_gamepads() {
+    const PadsHeld pads = read_pads();
+
+    const bool held = pads.l2 || pads.r2
+                      || std::find(pads.down.begin(), pads.down.end(), true) != pads.down.end();
+
+    // A press awaited for a binding or for the menu's button belongs to the capture: the menu
+    // ignores the controller until every button is let go after it.
+    if (controls_capturing() || s.menu_button_capture) {
+        s.pad_locked = true;
+    } else if (!held) {
+        s.pad_locked = false;
+    }
+
+    send_pad_buttons(pads);
+
+    ImGuiIO& io = ImGui::GetIO();
+
+    io.AddKeyEvent(ImGuiKey_GamepadL2, !s.pad_locked && pads.l2);
+    io.AddKeyEvent(ImGuiKey_GamepadR2, !s.pad_locked && pads.r2);
     // ImGui moves by gamepad only while one is connected.
-    io.BackendFlags = any ? io.BackendFlags | ImGuiBackendFlags_HasGamepad
-                          : io.BackendFlags & ~ImGuiBackendFlags_HasGamepad;
+    io.BackendFlags = pads.any ? io.BackendFlags | ImGuiBackendFlags_HasGamepad
+                               : io.BackendFlags & ~ImGuiBackendFlags_HasGamepad;
 }
 
 // Makes the ImGui context, its style, fonts and logo, and starts its SDL and graphics sides. False
@@ -626,12 +678,150 @@ void follow_scale(SDL_Window* window) {
 
 // ---- The panel ----
 
-// Draws the debug panel: the summary line, the sections and the window's buttons.
-void panel(const Shown& shown) {
-    const ImGuiViewport* viewport = ImGui::GetMainViewport();
+// The speed box's entries, the stretches 1 to 16.
+constexpr const char* kSpeeds[] = {"1x", "1/2", "1/4", "1/8", "1/16"};
 
-    // 10 pixels in from the corner, no larger than the work area less that margin, and a little
-    // see-through.
+// Returns the pause button's label: resume while paused, pause otherwise, naming its key where
+// there are `keys`.
+const char* pause_label(bool keys) {
+    // A paused game resumes.
+    if (s.paused) {
+        return keys ? "resume (F5)" : "resume";
+    }
+
+    return keys ? "pause (F5)" : "pause";
+}
+
+// Draws the panel's pause, step and speed controls and the paused mark, naming their keys where
+// there are `keys`.
+void pace_controls(bool keys) {
+    // Pause or resume, naming its key where there are keys; a scripted hold ends with it.
+    if (ImGui::Button(pause_label(keys))) {
+        s.paused = !s.paused;
+        s.held_frames = 0;
+    }
+
+    ImGui::SameLine();
+
+    // A step pauses the game and lets one tick through.
+    if (ImGui::Button(keys ? "step (F6)" : "step")) {
+        s.paused = true;
+        s.step = true;
+    }
+
+    ImGui::SameLine();
+    // The speeds are the stretches 1 to 16, powers of two: the stretch's log2 is the entry, 0
+    // to 4, of 5. The box is 70 units wide.
+    ImGui::SetNextItemWidth(dp(70.0f));
+    int speed = std::clamp(static_cast<int>(std::lround(std::log2(s.stretch))), 0, 4);
+
+    // A choice sets the stretch to its power of two.
+    if (ImGui::Combo("speed", &speed, kSpeeds, 5)) {
+        s.stretch = static_cast<double>(1 << speed);
+    }
+
+    // A paused game is marked beside the speed.
+    if (s.paused) {
+        ImGui::SameLine();
+        text_coloured(kRed, "PAUSED");
+    }
+}
+
+// Draws the panel's screenshot, frame dump and recording controls, naming their keys where there
+// are `keys`.
+void capture_controls(bool keys) {
+    // The window is written once this frame is drawn (finish_prepared_screenshot).
+    if (ImGui::Button(keys ? "screenshot (F12)" : "screenshot")) {
+        s.shot_tick = s.tick;
+    }
+
+    ImGui::SameLine();
+    bool dumping = stats::dumping();
+
+    // Ticking the box opens the frame dump; clearing it closes the dump.
+    if (ImGui::Checkbox("dump frames", &dumping)) {
+        // The box's new state says which.
+        if (dumping) {
+            std::string error;
+
+            // The message says where the frames go, or why they cannot.
+            s.message = stats::open_dump(s.dump_path, error)
+                            ? "frames are written to " + s.dump_path
+                            : error;
+        } else {
+            stats::close_dump();
+            s.message = "frame dump closed";
+        }
+    }
+
+    ImGui::SameLine();
+
+    // Starts or stops a diagnostics recording.
+    if (ImGui::Button(keys ? "record diagnostics (Ctrl+F3)" : "record diagnostics")) {
+        toggle_capture(false);
+    }
+}
+
+// Draws the panel's sections, each under its header; `a`: the frame's averages.
+void panel_sections(const Shown& shown, const Averages& a) {
+    // Draws a section's header, open at first when the environment asked; returns whether it is
+    // open. Each section is drawn only while its header is open.
+    const auto header = [](Section section, const char* label) {
+        ImGui::SetNextItemOpen(s.open_at_start[section], ImGuiCond_Once);
+        return ImGui::CollapsingHeader(label);
+    };
+
+    // The frame's times and its plot.
+    if (header(kFrame, "Frame")) {
+        frame_section(shown, a);
+    }
+
+    // The renderer's passes and buffers.
+    if (header(kRenderer, "Renderer")) {
+        renderer_section(shown);
+    }
+
+    // The game's memory.
+    if (header(kMemory, "Memory")) {
+        memory_section();
+    }
+
+    // The mobys and their inspector.
+    if (header(kMobys, "Mobys")) {
+        mobys_section();
+    }
+
+    // The game's state.
+    if (header(kGame, "Game")) {
+        game_section(shown);
+    }
+
+    // The shader programs and their reload.
+    if (header(kShaders, "Shaders")) {
+        shaders_section();
+    }
+}
+
+// Draws the panel's line of keys.
+void panel_keys_line() {
+    using shortcuts::label;
+    using SId = shortcuts::Id;
+    text_coloured(
+        kDim,
+        "{} hide  {} pause  {} step  {}/{} slower/faster  {} screenshot",
+        label(SId::StatsPanel),
+        label(SId::Pause),
+        label(SId::StepTick),
+        label(SId::Slower),
+        label(SId::Faster),
+        label(SId::Screenshot)
+    );
+}
+
+// Places the panel's window: 10 pixels in from the corner, no larger than the work area less that
+// margin, and a little see-through.
+void place_panel() {
+    const ImGuiViewport* viewport = ImGui::GetMainViewport();
 
     ImGui::SetNextWindowPos(
         ImVec2(viewport->WorkPos.x + 10.0f, viewport->WorkPos.y + 10.0f), ImGuiCond_Always
@@ -640,6 +830,11 @@ void panel(const Shown& shown) {
         ImVec2(0.0f, 0.0f), ImVec2(viewport->WorkSize.x - 20.0f, viewport->WorkSize.y - 20.0f)
     );
     ImGui::SetNextWindowBgAlpha(0.82f);
+}
+
+// Draws the debug panel: the summary line, the sections and the window's buttons.
+void panel(const Shown& shown) {
+    place_panel();
     // On a touch screen it has no keys to name, and a gamepad moves through it while the game is
     // paused (draw); a finger scrolls it.
     const bool keys = !drawer_possible();
@@ -670,70 +865,8 @@ void panel(const Shown& shown) {
             a.fps
         );
 
-        // Pause or resume, naming its key where there are keys; a scripted hold ends with it.
-        if (ImGui::Button(
-                keys ? (s.paused ? "resume (F5)" : "pause (F5)") : (s.paused ? "resume" : "pause")
-            )) {
-            s.paused = !s.paused;
-            s.held_frames = 0;
-        }
-
-        ImGui::SameLine();
-
-        // A step pauses the game and lets one tick through.
-        if (ImGui::Button(keys ? "step (F6)" : "step")) {
-            s.paused = true;
-            s.step = true;
-        }
-
-        ImGui::SameLine();
-        // The speeds are the stretches 1 to 16, powers of two: the stretch's log2 is the entry, 0
-        // to 4, of 5. The box is 70 units wide.
-        ImGui::SetNextItemWidth(dp(70.0f));
-        static const char* const kSpeeds[] = {"1x", "1/2", "1/4", "1/8", "1/16"};
-        int speed = std::clamp(static_cast<int>(std::lround(std::log2(s.stretch))), 0, 4);
-
-        // A choice sets the stretch to its power of two.
-        if (ImGui::Combo("speed", &speed, kSpeeds, 5)) {
-            s.stretch = static_cast<double>(1 << speed);
-        }
-
-        // A paused game is marked beside the speed.
-        if (s.paused) {
-            ImGui::SameLine();
-            text_coloured(kRed, "PAUSED");
-        }
-
-        // The window is written once this frame is drawn (finish_prepared_screenshot).
-        if (ImGui::Button(keys ? "screenshot (F12)" : "screenshot")) {
-            s.shot_tick = s.tick;
-        }
-
-        ImGui::SameLine();
-        bool dumping = stats::dumping();
-
-        // Ticking the box opens the frame dump; clearing it closes the dump.
-        if (ImGui::Checkbox("dump frames", &dumping)) {
-            // The box's new state says which.
-            if (dumping) {
-                std::string error;
-
-                // The message says where the frames go, or why they cannot.
-                s.message = stats::open_dump(s.dump_path, error)
-                                ? "frames are written to " + s.dump_path
-                                : error;
-            } else {
-                stats::close_dump();
-                s.message = "frame dump closed";
-            }
-        }
-
-        ImGui::SameLine();
-
-        // Starts or stops a diagnostics recording.
-        if (ImGui::Button(keys ? "record diagnostics (Ctrl+F3)" : "record diagnostics")) {
-            toggle_capture(false);
-        }
+        pace_controls(keys);
+        capture_controls(keys);
 
         // The last message stays under the buttons, wrapped at 420 units.
         if (!s.message.empty()) {
@@ -742,57 +875,11 @@ void panel(const Shown& shown) {
             ImGui::PopTextWrapPos();
         }
 
-        // Draws a section's header, open at first when the environment asked; returns whether it is
-        // open. Each section is drawn only while its header is open.
-        const auto header = [](Section section, const char* label) {
-            ImGui::SetNextItemOpen(s.open_at_start[section], ImGuiCond_Once);
-            return ImGui::CollapsingHeader(label);
-        };
-
-        // The frame's times and its plot.
-        if (header(kFrame, "Frame")) {
-            frame_section(shown, a);
-        }
-
-        // The renderer's passes and buffers.
-        if (header(kRenderer, "Renderer")) {
-            renderer_section(shown);
-        }
-
-        // The game's memory.
-        if (header(kMemory, "Memory")) {
-            memory_section();
-        }
-
-        // The mobys and their inspector.
-        if (header(kMobys, "Mobys")) {
-            mobys_section();
-        }
-
-        // The game's state.
-        if (header(kGame, "Game")) {
-            game_section(shown);
-        }
-
-        // The shader programs and their reload.
-        if (header(kShaders, "Shaders")) {
-            shaders_section();
-        }
+        panel_sections(shown, a);
 
         // The line of keys, where there are keys.
         if (keys) {
-            using shortcuts::label;
-            using SId = shortcuts::Id;
-            text_coloured(
-                kDim,
-                "{} hide  {} pause  {} step  {}/{} slower/faster  {} screenshot",
-                label(SId::StatsPanel),
-                label(SId::Pause),
-                label(SId::StepTick),
-                label(SId::Slower),
-                label(SId::Faster),
-                label(SId::Screenshot)
-            );
+            panel_keys_line();
         }
     }
 
@@ -824,9 +911,13 @@ std::string shot_name(std::uint64_t tick, bool enhanced, const char* extension =
     return std::string(text.begin(), text.end());
 }
 
+// NOLINTBEGIN(cppcoreguidelines-avoid-non-const-global-variables): the overlay's free functions carry no state pointer (11.4)
+
 // Photos written on the writer's thread that could not be: told on the next frame.
 // Atomic: the writer's thread adds to it and the window thread's draw takes it.
 std::atomic<int> g_photo_write_failures{0};
+
+// NOLINTEND(cppcoreguidelines-avoid-non-const-global-variables)
 
 // Writes a photo on a thread of its own, in photo mode's file type, with its details
 // (photo_details), and shows it as the last photo; a failure is told later.
@@ -883,6 +974,53 @@ std::vector<std::uint8_t> read_window(int width, int height) {
     return flipped;
 }
 
+// Adds the window's frame, crop `left`, `top`, `w` by `h` of it, to the long exposure's sum.
+void add_exposure_frame(const Shown& shown, int left, int top, int w, int h) {
+    const std::vector<std::uint8_t> pixels = read_window(shown.window_width, shown.window_height);
+    std::vector<float>& sum = s.photo.exposure_sum;
+
+    // Three floats a pixel, RGB; the window's pixels are four bytes, RGBA.
+    sum.resize(static_cast<std::size_t>(w) * h * 3, 0.0f);
+
+    // Each pixel of the crop, in linear light, so bright lights leave bright trails.
+    for (int y = 0; y < h; ++y) {
+        const std::uint8_t* row =
+            pixels.data() + (static_cast<std::size_t>(top + y) * shown.window_width + left) * 4;
+        float* into = sum.data() + static_cast<std::size_t>(y) * w * 3;
+
+        // Each pixel's three channels.
+        for (int x = 0; x < w * 3; ++x) {
+            // Byte to 0..1, then squared as an approximate linear light; the channel's byte is in
+            // pixel x / 3, at x % 3.
+            const int at = x / 3 * 4 + x % 3;
+            const float v = static_cast<float>(row[at]) / 255.0f;
+
+            into[x] += v * v;
+        }
+    }
+}
+
+// Returns the long exposure's average, `w` by `h` RGBA pixels, back in display values.
+std::vector<std::uint8_t> exposure_average(int w, int h) {
+    const std::vector<float>& sum = s.photo.exposure_sum;
+    std::vector<std::uint8_t> out(static_cast<std::size_t>(w) * h * 4, 0xFF);
+    const float share = 1.0f / static_cast<float>(s.photo.exposure_frames);
+
+    // The average, back to display values.
+    for (std::size_t i = 0, n = static_cast<std::size_t>(w) * h; i < n; ++i) {
+        // Each channel.
+        for (std::size_t c = 0; c < 3; ++c) {
+            const float v = std::sqrt(sum[i * 3 + c] * share);
+
+            // Back to a byte, 0 to 255, in an RGBA pixel whose alpha stays opaque.
+            out[i * 4 + c] =
+                static_cast<std::uint8_t>(std::lround(std::clamp(v, 0.0f, 1.0f) * 255.0f));
+        }
+    }
+
+    return out;
+}
+
 // Adds the window's frame to the long exposure, and ends it once the game has run its ticks:
 // the frames' average is written as the photo.
 void gather_exposure(const Shown& shown) {
@@ -902,27 +1040,7 @@ void gather_exposure(const Shown& shown) {
         return;
     }
 
-    const std::vector<std::uint8_t> pixels = read_window(shown.window_width, shown.window_height);
-    std::vector<float>& sum = s.photo.exposure_sum;
-
-    // Three floats a pixel, RGB; the window's pixels are four bytes, RGBA.
-    sum.resize(static_cast<std::size_t>(w) * h * 3, 0.0f);
-
-    // Each pixel of the crop, in linear light, so bright lights leave bright trails.
-    for (int y = 0; y < h; ++y) {
-        const std::uint8_t* row =
-            pixels.data() + (static_cast<std::size_t>(top + y) * shown.window_width + left) * 4;
-        float* into = sum.data() + static_cast<std::size_t>(y) * w * 3;
-
-        // Each pixel's three channels.
-        for (int x = 0; x < w * 3; ++x) {
-            // Byte to 0..1, then squared as an approximate linear light.
-            const float v = static_cast<float>(row[x / 3 * 4 + x % 3]) / 255.0f;
-
-            into[x] += v * v;
-        }
-    }
-
+    add_exposure_frame(shown, left, top, w, h);
     ++s.photo.exposure_frames;
 
     // Still running: more frames to come.
@@ -931,36 +1049,53 @@ void gather_exposure(const Shown& shown) {
     }
 
     s.photo.exposing = false;
-    std::vector<std::uint8_t> out(static_cast<std::size_t>(w) * h * 4, 0xFF);
-    const float share = 1.0f / static_cast<float>(s.photo.exposure_frames);
-
-    // The average, back to display values.
-    for (std::size_t i = 0, n = static_cast<std::size_t>(w) * h; i < n; ++i) {
-        // Each channel.
-        for (std::size_t c = 0; c < 3; ++c) {
-            const float v = std::sqrt(sum[i * 3 + c] * share);
-
-            // Back to a byte, 0 to 255, in an RGBA pixel whose alpha stays opaque.
-            out[i * 4 + c] =
-                static_cast<std::uint8_t>(std::lround(std::clamp(v, 0.0f, 1.0f) * 255.0f));
-        }
-    }
+    std::vector<std::uint8_t> out = exposure_average(w, h);
 
     stop_exposure();
     write_photo_later(s.tick, shown.enhanced_graphics, w, h, std::move(out));
 }
 
-// The window to a picture file (a PNG unless `file` says), or only `crop` of it (left, top,
-// width, height in pixels, top row first). False when it could not be written.
-bool write_window(
-    const std::string& path,
-    int width,
-    int height,
-    std::optional<std::array<int, 4>> crop = {},
-    const std::function<void(int, int, std::span<const std::uint8_t>)>& written = {},
-    std::span<const png_text::Entry> text = {},
-    scene::ImageFile file = scene::ImageFile::Png
+// What goes with a picture of the window that write_window writes.
+struct WindowShot {
+    std::optional<std::array<int, 4>> crop;  // left, top, width, height in pixels, top row first
+    std::function<void(int, int, std::span<const std::uint8_t>)> written;  // told the pixels
+    std::span<const png_text::Entry> text;          // the file's text entries
+    scene::ImageFile file = scene::ImageFile::Png;  // the file's type
+};
+
+// Keeps only `crop`'s rows and columns of `pixels` (`width` by `height`, RGBA), when the crop is
+// inside the window; `width` and `height` become the crop's.
+void crop_pixels(
+    std::vector<std::uint8_t>& pixels, int& width, int& height, const std::array<int, 4>& crop
 ) {
+    // A crop with no size keeps the whole window.
+    if (crop[2] <= 0 || crop[3] <= 0) {
+        return;
+    }
+
+    const int left = std::clamp(crop[0], 0, width - 1);
+    const int top = std::clamp(crop[1], 0, height - 1);
+    const int w = std::min(crop[2], width - left);
+    const int h = std::min(crop[3], height - top);
+    std::vector<std::uint8_t> cut(static_cast<std::size_t>(w) * h * 4);
+
+    // Each kept row, from its first kept column.
+    for (int y = 0; y < h; ++y) {
+        std::memcpy(
+            cut.data() + static_cast<std::size_t>(y) * w * 4,
+            pixels.data() + (static_cast<std::size_t>(top + y) * width + left) * 4,
+            static_cast<std::size_t>(w) * 4
+        );
+    }
+
+    pixels = std::move(cut);
+    width = w;
+    height = h;
+}
+
+// The window to a picture file (a PNG unless `shot.file` says), or only `shot.crop` of it. False
+// when it could not be written.
+bool write_window(const std::string& path, int width, int height, const WindowShot& shot = {}) {
     // A window with no size has no picture to write.
     if (width <= 0 || height <= 0) {
         return false;
@@ -968,33 +1103,16 @@ bool write_window(
 
     std::vector<std::uint8_t> pixels = read_window(width, height);
 
-    // A crop inside the window: only its rows and columns are kept.
-    if (crop && (*crop)[2] > 0 && (*crop)[3] > 0) {
-        const int left = std::clamp((*crop)[0], 0, width - 1);
-        const int top = std::clamp((*crop)[1], 0, height - 1);
-        const int w = std::min((*crop)[2], width - left);
-        const int h = std::min((*crop)[3], height - top);
-        std::vector<std::uint8_t> cut(static_cast<std::size_t>(w) * h * 4);
-
-        // Each kept row, from its first kept column.
-        for (int y = 0; y < h; ++y) {
-            std::memcpy(
-                cut.data() + static_cast<std::size_t>(y) * w * 4,
-                pixels.data() + (static_cast<std::size_t>(top + y) * width + left) * 4,
-                static_cast<std::size_t>(w) * 4
-            );
-        }
-
-        pixels = std::move(cut);
-        width = w;
-        height = h;
+    // A crop: only its rows and columns are kept.
+    if (shot.crop) {
+        crop_pixels(pixels, width, height, *shot.crop);
     }
 
     // A file written is told in the panel and the log; a failure too, as a warning.
-    if (scene::write_image(path, file, width, height, pixels, text)) {
+    if (scene::write_image(path, shot.file, width, height, pixels, shot.text)) {
         // Its pixels for whoever asked (photo mode's last photo).
-        if (written) {
-            written(width, height, pixels);
+        if (shot.written) {
+            shot.written(width, height, pixels);
         }
 
         s.message = "window written to " + path;
@@ -1066,156 +1184,184 @@ bool wants_cursor() {
            || s.touch_editing || (s.photo.on && !s.photo.hidden);
 }
 
-bool event(const SDL_Event& e) {
-    configure();
-    release_scripted_pointer(e);
+namespace {
 
-    // A press awaited for a binding (the Controls tab): the controllers' presses are the capture's,
-    // not the menu's. The keyboard does nothing either (no menu key, no Enter on another row, no
-    // Android Back, which a controller's B may be), but Esc gives the capture up. Key releases
-    // still reach the menu, so a key held when the capture began is let go there; the mouse stays
-    // free for the Cancel row.
-    if (controls_capturing()) {
-        // The controllers' input and typed text belong to the capture.
-        if (e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN || e.type == SDL_EVENT_GAMEPAD_BUTTON_UP
-            || e.type == SDL_EVENT_GAMEPAD_AXIS_MOTION || e.type == SDL_EVENT_TEXT_INPUT) {
-            return true;
-        }
-
-        // A key press belongs to the capture too, and Esc gives the capture up.
-        if (e.type == SDL_EVENT_KEY_DOWN) {
-            // A held Esc's repeats do not count.
-            if (e.key.key == SDLK_ESCAPE && !e.key.repeat) {
-                controls_cancel_capture();
-            }
-
-            s.alt_alone = false;
-            return true;
-        }
+// Returns whether a press awaited for a binding (the Controls tab) takes `e`: the controllers'
+// presses are the capture's, not the menu's. The keyboard does nothing either (no menu key, no
+// Enter on another row, no Android Back, which a controller's B may be), but Esc gives the capture
+// up. Key releases still reach the menu, so a key held when the capture began is let go there; the
+// mouse stays free for the Cancel row.
+bool binding_capture_event(const SDL_Event& e) {
+    // Nothing is awaited: the event goes on.
+    if (!controls_capturing()) {
+        return false;
     }
 
-    // A click on a notification is the card's (a finger's tap: drawer_event).
-    if (e.type == SDL_EVENT_MOUSE_BUTTON_DOWN && e.button.button == SDL_BUTTON_LEFT
-        && e.button.which != SDL_TOUCH_MOUSEID && s.initialised && !s.menu_open
-        && press_notification(ImVec2(e.button.x, e.button.y))) {
+    // The controllers' input and typed text belong to the capture.
+    if (e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN || e.type == SDL_EVENT_GAMEPAD_BUTTON_UP
+        || e.type == SDL_EVENT_GAMEPAD_AXIS_MOTION || e.type == SDL_EVENT_TEXT_INPUT) {
         return true;
     }
 
-    // Where there is a drawer, it sees the events before the menus.
-    if (drawer_possible() && drawer_event(e)) {
+    // A key press belongs to the capture too, and Esc gives the capture up.
+    if (e.type == SDL_EVENT_KEY_DOWN) {
+        // A held Esc's repeats do not count.
+        if (e.key.key == SDLK_ESCAPE && !e.key.repeat) {
+            controls_cancel_capture();
+        }
+
+        s.alt_alone = false;
         return true;
     }
 
-    // The menu's keys and captures exist only where the window's menu does.
-    if (menu_window_possible()) {
-        // The controls window waits for the menu's new controller button or key: the next one
-        // pressed (Escape keeps the old one).
-        if (s.menu_button_capture) {
-            // The first controller button pressed becomes the menu's, saved at once.
-            if (e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN) {
-                s.menu_button_capture = false;
-                settings::get().menu_bar_button =
-                    SDL_GetGamepadStringForButton(static_cast<SDL_GamepadButton>(e.gbutton.button));
-                settings::save();
-                return true;
-            }
+    return false;
+}
 
-            // Escape gives the capture up.
-            if (e.type == SDL_EVENT_KEY_DOWN && e.key.key == SDLK_ESCAPE) {
-                s.menu_button_capture = false;
-                return true;
-            }
-        }
-
-        // The Keyboard and mouse panel waits for a key's new key, button or wheel.
-        if (keyboard_mouse_capture_event(e)) {
-            return true;
-        }
-
-        // A shortcut being rebound takes the next key pressed.
-        if (s.shortcut_capture >= 0 && e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat) {
-            // A modifier alone waits for the key it goes with.
-            if (platform::shortcut_modifier(e.key.scancode)) {
-                return true;
-            }
-
-            const auto id = static_cast<shortcuts::Id>(s.shortcut_capture);
-
-            s.shortcut_capture = -1;
-
-            // Delete or Backspace clears the shortcut, Escape keeps it, any other key becomes it.
-            if (e.key.scancode == SDL_SCANCODE_DELETE || e.key.scancode == SDL_SCANCODE_BACKSPACE) {
-                shortcuts::set(id, {});
-            } else if (e.key.scancode != SDL_SCANCODE_ESCAPE) {
-                shortcuts::set(id, {platform::shortcut_of(e.key)});
-            }
-
-            return true;
-        }
-
-        // The menu's key being rebound takes the next key pressed.
-        if (s.menu_key_capture && e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat) {
-            s.menu_key_capture = false;
-
-            // Escape keeps the old key.
-            if (e.key.key != SDLK_ESCAPE) {
-                // Either Alt is saved as "Alt", the name the setting reads.
-                const bool alt = e.key.key == SDLK_LALT || e.key.key == SDLK_RALT;
-
-                settings::get().menu_bar_key = alt ? "Alt" : SDL_GetScancodeName(e.key.scancode);
-                settings::save();
-            }
-
-            return true;
-        }
-
-        // Alt+Tab: the system takes the Tab, and SDL reports the Alt still held when the window
-        // has the focus again. An Alt that comes with the focus is not one by itself.
-        if (e.type == SDL_EVENT_WINDOW_FOCUS_GAINED || e.type == SDL_EVENT_WINDOW_FOCUS_LOST) {
-            s.alt_alone = false;
-            s.focus_ns = e.window.timestamp;
-        }
-
-        const SDL_Scancode key = menu_bar_scancode();
-
-        // Freecam owns Alt for mouse look instead of opening the menu.
-        if (s.camera_tools.enabled) {
-            s.alt_alone = false;
-        }
-
-        // With no menu key set, Alt alone works the menu; otherwise the menu's key does.
-        if (key == SDL_SCANCODE_UNKNOWN && !s.camera_tools.enabled) {
-            // Alt by itself opens and closes the menu (Alt+Return is fullscreen: another key in
-            // between makes it not by itself).
-            const bool alt = e.type == SDL_EVENT_KEY_DOWN || e.type == SDL_EVENT_KEY_UP
-                                 ? e.key.key == SDLK_LALT || e.key.key == SDLK_RALT
-                                 : false;
-            // An Alt pressed within 300 ms of the focus coming back came with the focus.
-            constexpr Uint64 kFocusSettleNs = 300'000'000;
-
-            // A click ends an Alt alone, a press starts one, its release opens or closes the menu.
-            if (e.type == SDL_EVENT_MOUSE_BUTTON_DOWN) {
-                s.alt_alone = false;  // Alt-drag navigation is not an Alt-only menu toggle.
-            } else if (e.type == SDL_EVENT_KEY_DOWN) {
-                s.alt_alone = alt && e.key.timestamp - s.focus_ns > kFocusSettleNs;
-            } else if (e.type == SDL_EVENT_KEY_UP && alt && s.alt_alone) {
-                s.alt_alone = false;
-                toggle_menu();
-            }
-        } else if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && e.key.scancode == key
-                   && (e.key.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT)) == 0) {
-            // The menu's own key, without Ctrl or Alt, which other shortcuts use.
-            toggle_menu();
-            return true;
-        }
+// Returns whether the controls window, waiting for the menu's new controller button (the next one
+// pressed; Escape keeps the old one), takes `e`.
+bool menu_button_capture_event(const SDL_Event& e) {
+    // Nothing is awaited: the event goes on.
+    if (!s.menu_button_capture) {
+        return false;
     }
 
-    // The menu's controller button (menu_bar_button), on a desktop and a touch screen alike, while
-    // the game's window has the focus. Not "...": a running Steam client opens its own panel on it.
-    // Start+Select, the default, opens the menu from the game's pad (menu_pad_chord) and closes
-    // it here: the second of the pair pressed while the first is held, on one controller. A press
-    // from before the menu opened is the one that opened it: the pad can be read before its event
-    // comes (responsive_controls reads it again right before a tick).
+    // The first controller button pressed becomes the menu's, saved at once.
+    if (e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN) {
+        s.menu_button_capture = false;
+        settings::get().menu_bar_button =
+            SDL_GetGamepadStringForButton(static_cast<SDL_GamepadButton>(e.gbutton.button));
+        settings::save();
+        return true;
+    }
+
+    // Escape gives the capture up.
+    if (e.type == SDL_EVENT_KEY_DOWN && e.key.key == SDLK_ESCAPE) {
+        s.menu_button_capture = false;
+        return true;
+    }
+
+    return false;
+}
+
+// Returns whether a shortcut being rebound takes `e`, the next key pressed.
+bool shortcut_capture_event(const SDL_Event& e) {
+    // No shortcut is being rebound, or `e` is no fresh key press.
+    if (s.shortcut_capture < 0 || e.type != SDL_EVENT_KEY_DOWN || e.key.repeat) {
+        return false;
+    }
+
+    // A modifier alone waits for the key it goes with.
+    if (platform::shortcut_modifier(e.key.scancode)) {
+        return true;
+    }
+
+    const auto id = static_cast<shortcuts::Id>(s.shortcut_capture);
+
+    s.shortcut_capture = -1;
+
+    // Delete or Backspace clears the shortcut, Escape keeps it, any other key becomes it.
+    if (e.key.scancode == SDL_SCANCODE_DELETE || e.key.scancode == SDL_SCANCODE_BACKSPACE) {
+        shortcuts::set(id, {});
+    } else if (e.key.scancode != SDL_SCANCODE_ESCAPE) {
+        shortcuts::set(id, {platform::shortcut_of(e.key)});
+    }
+
+    return true;
+}
+
+// Returns whether the menu's key being rebound takes `e`, the next key pressed.
+bool menu_key_capture_event(const SDL_Event& e) {
+    // The menu's key is not being rebound, or `e` is no fresh key press.
+    if (!s.menu_key_capture || e.type != SDL_EVENT_KEY_DOWN || e.key.repeat) {
+        return false;
+    }
+
+    s.menu_key_capture = false;
+
+    // Escape keeps the old key.
+    if (e.key.key != SDLK_ESCAPE) {
+        // Either Alt is saved as "Alt", the name the setting reads.
+        const bool alt = e.key.key == SDLK_LALT || e.key.key == SDLK_RALT;
+
+        settings::get().menu_bar_key = alt ? "Alt" : SDL_GetScancodeName(e.key.scancode);
+        settings::save();
+    }
+
+    return true;
+}
+
+// Watches `e` for Alt by itself, which opens and closes the menu when no menu key is set (Alt+Return
+// is fullscreen: another key in between makes it not by itself).
+void alt_alone_event(const SDL_Event& e) {
+    const bool alt = e.type == SDL_EVENT_KEY_DOWN || e.type == SDL_EVENT_KEY_UP
+                         ? e.key.key == SDLK_LALT || e.key.key == SDLK_RALT
+                         : false;
+    // An Alt pressed within 300 ms of the focus coming back came with the focus.
+    constexpr Uint64 kFocusSettleNs = 300'000'000;
+
+    // A click ends an Alt alone, a press starts one, its release opens or closes the menu.
+    if (e.type == SDL_EVENT_MOUSE_BUTTON_DOWN) {
+        s.alt_alone = false;  // Alt-drag navigation is not an Alt-only menu toggle.
+    } else if (e.type == SDL_EVENT_KEY_DOWN) {
+        s.alt_alone = alt && e.key.timestamp - s.focus_ns > kFocusSettleNs;
+    } else if (e.type == SDL_EVENT_KEY_UP && alt && s.alt_alone) {
+        s.alt_alone = false;
+        toggle_menu();
+    }
+}
+
+// Returns whether the menu's key (or Alt alone, with no key set) takes `e`, opening or closing the
+// menu.
+bool menu_toggle_key_event(const SDL_Event& e) {
+    // Alt+Tab: the system takes the Tab, and SDL reports the Alt still held when the window has
+    // the focus again. An Alt that comes with the focus is not one by itself.
+    if (e.type == SDL_EVENT_WINDOW_FOCUS_GAINED || e.type == SDL_EVENT_WINDOW_FOCUS_LOST) {
+        s.alt_alone = false;
+        s.focus_ns = e.window.timestamp;
+    }
+
+    const SDL_Scancode key = menu_bar_scancode();
+
+    // Freecam owns Alt for mouse look instead of opening the menu.
+    if (s.camera_tools.enabled) {
+        s.alt_alone = false;
+    }
+
+    // With no menu key set, Alt alone works the menu; otherwise the menu's key does.
+    if (key == SDL_SCANCODE_UNKNOWN && !s.camera_tools.enabled) {
+        alt_alone_event(e);
+    } else if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && e.key.scancode == key
+               && (e.key.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT)) == 0) {
+        // The menu's own key, without Ctrl or Alt, which other shortcuts use.
+        toggle_menu();
+        return true;
+    }
+
+    return false;
+}
+
+// Returns whether the menu's keys and captures take `e`; they exist only where the window's menu
+// does.
+bool menu_keys_event(const SDL_Event& e) {
+    // No window menu: no menu keys.
+    if (!menu_window_possible()) {
+        return false;
+    }
+
+    // The captures first (the menu's button, the Keyboard and mouse panel's key, button or wheel,
+    // a shortcut, the menu's key), then the menu's key itself.
+    return menu_button_capture_event(e) || keyboard_mouse_capture_event(e)
+           || shortcut_capture_event(e) || menu_key_capture_event(e) || menu_toggle_key_event(e);
+}
+
+// Returns whether the menu's controller button takes `e`, and notes whose buttons the menu names.
+// The menu's controller button (menu_bar_button), on a desktop and a touch screen alike, while the
+// game's window has the focus. Not "...": a running Steam client opens its own panel on it.
+// Start+Select, the default, opens the menu from the game's pad (menu_pad_chord) and closes it
+// here: the second of the pair pressed while the first is held, on one controller. A press from
+// before the menu opened is the one that opened it: the pad can be read before its event comes
+// (responsive_controls reads it again right before a tick).
+bool menu_pad_event(const SDL_Event& e) {
     MenuMotion& m = s.menu_motion;
 
     // Start or Select pressed while the menu is open, with nothing capturing the pad.
@@ -1258,133 +1404,136 @@ bool event(const SDL_Event& e) {
         m.pad = false;
     }
 
-    // Escape closes the desktop's menu, as B does (menu_window).
-    if (menu_window_possible() && s.menu_open && e.type == SDL_EVENT_KEY_DOWN
-        && e.key.key == SDLK_ESCAPE) {
-        set_menu(false);
+    return false;
+}
+
+// Returns whether the shortcuts for a diagnostics recording or the panel take the fresh press
+// `key`.
+bool panel_shortcut_event(const SDL_KeyboardEvent& key) {
+    using shortcuts::hit;
+    using SId = shortcuts::Id;
+
+    // hidden: Photo mode waits for a later release; the freecam is back until then.
+    // if (hit(SId::PhotoMode, e.key)) {
+    //     if (s.photo.on) {
+    //         leave_photo_mode();
+    //     } else if (!option_off(menu::Id::PhotoMode)) {
+    //         enter_photo_mode();
+    //     }
+    //     return true;
+    // }
+    // hidden end
+
+    // Starts or stops a diagnostics recording.
+    if (hit(SId::RecordDiagnostics, key)) {
+        // A mod may have turned the entry off; the key is taken either way.
+        if (!option_off(menu::Id::RecordGameplay)) {
+            toggle_capture(false);
+        }
+
         return true;
     }
 
-    // Photo mode's keys, buttons and mouse while the menu is shut (debug/photo_mode.cpp).
-    if (s.photo.on && !s.menu_open && (photo_gallery_event(e) || photo_mode_event(e))) {
+    // Shows or hides the panel; a show asked for at the start is then done with.
+    if (hit(SId::StatsPanel, key)) {
+        // A mod may have turned the entry off; the key is taken either way.
+        if (option_off(menu::Id::DebugOverlay)) {
+            return true;
+        }
+
+        set_visible(!s.visible);
+        s.wanted = false;
         return true;
     }
 
-    // The port's shortcuts, on a fresh press; a held key's repeats do not count.
-    if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat) {
-        using shortcuts::hit;
-        using SId = shortcuts::Id;
+    return false;
+}
 
-        // hidden: Photo mode waits for a later release; the freecam is back until then.
-        // if (hit(SId::PhotoMode, e.key)) {
-        //     if (s.photo.on) {
-        //         leave_photo_mode();
-        //     } else if (!option_off(menu::Id::PhotoMode)) {
-        //         enter_photo_mode();
-        //     }
-        //     return true;
-        // }
-        // hidden end
+// Returns whether the shortcuts for pause, step and speed take the fresh press `key`. They work
+// with the panel hidden, and say so in the picture (status_badge). Their keys are the player's
+// (Controls, Shortcuts).
+bool pace_shortcut_event(const SDL_KeyboardEvent& key) {
+    using shortcuts::hit;
+    using SId = shortcuts::Id;
 
-        // Starts or stops a diagnostics recording.
-        if (hit(SId::RecordDiagnostics, e.key)) {
-            // A mod may have turned the entry off; the key is taken either way.
-            if (!option_off(menu::Id::RecordGameplay)) {
-                toggle_capture(false);
-            }
-
-            return true;
+    // Pause keeps the game paused, or lets it run again.
+    if (hit(SId::Pause, key)) {
+        // A mod may have turned the entry off; the key is taken either way.
+        if (!option_off(menu::Id::KeepPaused)) {
+            s.paused = !s.paused;
+            s.held_frames = 0;
         }
 
-        // Shows or hides the panel; a show asked for at the start is then done with.
-        if (hit(SId::StatsPanel, e.key)) {
-            // A mod may have turned the entry off; the key is taken either way.
-            if (option_off(menu::Id::DebugOverlay)) {
-                return true;
-            }
-
-            set_visible(!s.visible);
-            s.wanted = false;
-            return true;
-        }
-
-        // Pause, step, speed and the screenshot are their own: they work with the panel hidden,
-        // and say so in the picture (status_badge). Their keys are the player's (Controls,
-        // Shortcuts).
-        if (hit(SId::Pause, e.key)) {
-            // A mod may have turned the entry off; the key is taken either way.
-            if (!option_off(menu::Id::KeepPaused)) {
-                s.paused = !s.paused;
-                s.held_frames = 0;
-            }
-
-            return true;
-        }
-
-        // A step pauses the game and lets one tick through.
-        if (hit(SId::StepTick, e.key)) {
-            // A mod may have turned the entry off; the key is taken either way.
-            if (!option_off(menu::Id::StepTick)) {
-                s.paused = true;
-                s.step = true;
-            }
-
-            return true;
-        }
-
-        // Slower doubles the stretch, to 16 at most (a sixteenth of the speed).
-        if (hit(SId::Slower, e.key)) {
-            // A mod may have turned the entry off; the key is taken either way.
-            if (!option_off(menu::Id::Speed)) {
-                s.stretch = std::min(s.stretch * 2.0, 16.0);
-            }
-
-            return true;
-        }
-
-        // Faster halves the stretch, back to full speed at most.
-        if (hit(SId::Faster, e.key)) {
-            // A mod may have turned the entry off; the key is taken either way.
-            if (!option_off(menu::Id::Speed)) {
-                s.stretch = std::max(s.stretch / 2.0, 1.0);
-            }
-
-            return true;
-        }
-
-        // The window is written once this frame is drawn.
-        if (hit(SId::Screenshot, e.key)) {
-            // A mod may have turned the entry off; the key is taken either way.
-            if (!option_off(menu::Id::Screenshot)) {
-                s.shot_tick = s.tick;
-            }
-
-            return true;
-        }
-
-        // Keys the port sends itself, not the player's shortcuts.
-        switch (e.key.key) {
-            // The menu, open at its Controls tab (debug/menu_controls.cpp).
-            case SDLK_F13:
-                // Where there is no window menu the key is taken and does nothing.
-                if (menu_window_possible()) {
-                    s.menu_want_tab = static_cast<int>(menu::Tab::Controls);
-                    set_menu(true);
-                }
-
-                return true;
-            // Any other key goes on.
-            default:
-                break;
-        }
+        return true;
     }
 
-    // With nothing of the overlay out, or no ImGui yet, the event is the game's.
-    if (!(visible() || s.object_viewer.open || picker_enabled() || s.menu_open || s.photo.on)
-        || !s.initialised) {
-        return false;
+    // A step pauses the game and lets one tick through.
+    if (hit(SId::StepTick, key)) {
+        // A mod may have turned the entry off; the key is taken either way.
+        if (!option_off(menu::Id::StepTick)) {
+            s.paused = true;
+            s.step = true;
+        }
+
+        return true;
     }
 
+    // Slower doubles the stretch, to 16 at most (a sixteenth of the speed).
+    if (hit(SId::Slower, key)) {
+        // A mod may have turned the entry off; the key is taken either way.
+        if (!option_off(menu::Id::Speed)) {
+            s.stretch = std::min(s.stretch * 2.0, 16.0);
+        }
+
+        return true;
+    }
+
+    // Faster halves the stretch, back to full speed at most.
+    if (hit(SId::Faster, key)) {
+        // A mod may have turned the entry off; the key is taken either way.
+        if (!option_off(menu::Id::Speed)) {
+            s.stretch = std::max(s.stretch / 2.0, 1.0);
+        }
+
+        return true;
+    }
+
+    return false;
+}
+
+// Returns whether the screenshot shortcut or a key the port sends itself takes the fresh press
+// `key`.
+bool port_key_event(const SDL_KeyboardEvent& key) {
+    // The window is written once this frame is drawn.
+    if (shortcuts::hit(shortcuts::Id::Screenshot, key)) {
+        // A mod may have turned the entry off; the key is taken either way.
+        if (!option_off(menu::Id::Screenshot)) {
+            s.shot_tick = s.tick;
+        }
+
+        return true;
+    }
+
+    // Keys the port sends itself, not the player's shortcuts.
+    switch (key.key) {
+        // The menu, open at its Controls tab (debug/menu_controls.cpp).
+        case SDLK_F13:
+            // Where there is no window menu the key is taken and does nothing.
+            if (menu_window_possible()) {
+                s.menu_want_tab = static_cast<int>(menu::Tab::Controls);
+                set_menu(true);
+            }
+
+            return true;
+        // Any other key goes on.
+        default:
+            return false;
+    }
+}
+
+// Returns whether the overlay keeps `e`, passed to ImGui, from the game: what ImGui wants, and
+// what an open tool keeps.
+bool overlay_keeps(const SDL_Event& e) {
     ImGui_ImplSDL3_ProcessEvent(&e);
     const ImGuiIO& io = ImGui::GetIO();
 
@@ -1445,9 +1594,66 @@ bool event(const SDL_Event& e) {
     }
 }
 
-void tick(const Tick& t) {
-    configure();
+}  // namespace
 
+bool event(const SDL_Event& e) {
+    configure();
+    release_scripted_pointer(e);
+
+    // A press awaited for a binding (the Controls tab) takes the controllers and the keyboard.
+    if (binding_capture_event(e)) {
+        return true;
+    }
+
+    // A click on a notification is the card's (a finger's tap: drawer_event).
+    if (e.type == SDL_EVENT_MOUSE_BUTTON_DOWN && e.button.button == SDL_BUTTON_LEFT
+        && e.button.which != SDL_TOUCH_MOUSEID && s.initialised && !s.menu_open
+        && press_notification(ImVec2(e.button.x, e.button.y))) {
+        return true;
+    }
+
+    // Where there is a drawer, it sees the events before the menus.
+    if (drawer_possible() && drawer_event(e)) {
+        return true;
+    }
+
+    // The menu's keys and captures, then its controller button.
+    if (menu_keys_event(e) || menu_pad_event(e)) {
+        return true;
+    }
+
+    // Escape closes the desktop's menu, as B does (menu_window).
+    if (menu_window_possible() && s.menu_open && e.type == SDL_EVENT_KEY_DOWN
+        && e.key.key == SDLK_ESCAPE) {
+        set_menu(false);
+        return true;
+    }
+
+    // Photo mode's keys, buttons and mouse while the menu is shut (debug/photo_mode.cpp).
+    if (s.photo.on && !s.menu_open && (photo_gallery_event(e) || photo_mode_event(e))) {
+        return true;
+    }
+
+    // The port's shortcuts, on a fresh press; a held key's repeats do not count.
+    if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat
+        && (panel_shortcut_event(e.key) || pace_shortcut_event(e.key) || port_key_event(e.key))) {
+        return true;
+    }
+
+    // With nothing of the overlay out, or no ImGui yet, the event is the game's.
+    if (!(visible() || s.object_viewer.open || picker_enabled() || s.menu_open || s.photo.on)
+        || !s.initialised) {
+        return false;
+    }
+
+    return overlay_keeps(e);
+}
+
+namespace {
+
+// Does what the environment asked for at tick `tick_number`, each once: the panel shown at the start,
+// the menu opened (OPENRAC_MENU), the game paused, the shaders read again.
+void scripted_at(std::uint64_t tick_number) {
     // A show asked for at the start happens at the first tick.
     if (s.wanted && !s.visible) {
         s.wanted = false;
@@ -1455,20 +1661,20 @@ void tick(const Tick& t) {
     }
 
     // OPENRAC_MENU's tick opens the menu, once.
-    if (s.menu_open_at >= 0 && t.tick >= static_cast<std::uint64_t>(s.menu_open_at)) {
+    if (s.menu_open_at >= 0 && tick_number >= static_cast<std::uint64_t>(s.menu_open_at)) {
         s.menu_open_at = -1;
         set_menu(true);
     }
 
     // OPENRAC_PAUSE_AT pauses the game at its tick, once.
-    if (s.pause_at >= 0 && t.tick == static_cast<std::uint64_t>(s.pause_at)) {
+    if (s.pause_at >= 0 && tick_number == static_cast<std::uint64_t>(s.pause_at)) {
         s.paused = true;
         s.pause_at = -1;
-        log::info("debug overlay: paused at tick {}", t.tick);
+        log::info("debug overlay: paused at tick {}", tick_number);
     }
 
     // OPENRAC_SHADER_RELOAD reads the shaders again at its tick, once.
-    if (s.reload_at >= 0 && t.tick == static_cast<std::uint64_t>(s.reload_at)) {
+    if (s.reload_at >= 0 && tick_number == static_cast<std::uint64_t>(s.reload_at)) {
         s.reload_at = -1;
         std::string message;
         const int done = renderer::gl_stats::reload_all(shader_root(), message);
@@ -1478,7 +1684,11 @@ void tick(const Tick& t) {
             std::format("{} programs reloaded{}", done, message.empty() ? "" : "\n" + message);
         log::info("debug overlay: {}", s.message);
     }
+}
 
+// Sends tick `t`'s counts to the stats, and keeps what a screenshot, a capture and photo mode
+// read of it.
+void gauge_tick(const Tick& t) {
     // A tick with no game state counts no mobys.
     stats::gauge("mobys", t.state != nullptr ? static_cast<double>(t.state->mobys.size()) : 0.0);
     stats::gauge("mobys_drawn", static_cast<double>(t.mobys_drawn));
@@ -1490,6 +1700,14 @@ void tick(const Tick& t) {
     s.game = t.game;  // and a performance capture's report says where it was
     s.level = t.level;
     s.draws = t.draws;  // and photo mode whether the tick drew a level's world
+}
+
+}  // namespace
+
+void tick(const Tick& t) {
+    configure();
+    scripted_at(t.tick);
+    gauge_tick(t);
 
     // The panel's copies are kept only while it shows.
     if (!s.visible) {
@@ -1727,16 +1945,19 @@ void finish_prepared_screenshot(const Shown& shown) {
             path,
             shown.window_width,
             shown.window_height,
-            std::exchange(s.shot_crop, {}),
-            // write_window calls this with the written pixels, on this thread.
-            [&](int w, int h, std::span<const std::uint8_t> rgba) {
-                // Photo mode shows it as its last photo.
-                if (photo) {
-                    photo_gallery_taken(path, w, h, rgba);
-                }
-            },
-            details,
-            format.file
+            {
+                .crop = std::exchange(s.shot_crop, {}),
+                // write_window calls this with the written pixels, on this thread.
+                .written =
+                    [&](int w, int h, std::span<const std::uint8_t> rgba) {
+                        // Photo mode shows it as its last photo.
+                        if (photo) {
+                            photo_gallery_taken(path, w, h, rgba);
+                        }
+                    },
+                .text = details,
+                .file = format.file,
+            }
         );
 
         // Photo mode's own print says a photo was saved; a failure is still told.
@@ -1782,32 +2003,11 @@ bool needs_present(SDL_Window* window, const ImDrawData* prepared) {
     return wanted;
 }
 
-void draw(const Shown& shown) {
-    using namespace openrac::gl;
+namespace {
 
-    // The game's wireframe is undone, on the graphics owner, before the overlay draws.
-    if (s.wireframe_set) {
-        run_graphics([] { glPolygonMode(GL_FRONT_AND_BACK, GL_FILL); });
-        s.wireframe_set = false;
-    }
-
-    stats::lap("present");
-
-    // Nothing to draw, no window, or no ImGui: the next drawn frame restarts ImGui's clock.
-    if (!needs_present(shown.window, nullptr) || shown.window == nullptr
-        || !initialise(shown.window)) {
-        s.drew_last_frame = false;
-        return;
-    }
-
-    const stats::Scope scope("overlay");
-
-    capture_frame(shown);
-    // run_graphics binds the window's frame buffer on the graphics owner before it returns.
-    run_graphics([&] {
-        glBindFramebuffer(GL_FRAMEBUFFER, 0);
-        glViewport(0, 0, shown.window_width, shown.window_height);
-    });
+// Draws the overlay's windows and tools into ImGui's frame: photo mode's look under them, the
+// settings windows, the panel and its marks, the menus, photo mode and the notifications.
+void draw_windows(const Shown& shown) {
     // Photo mode's look goes on the game's picture, under everything the port draws.
     photo_mode_look(shown);
     begin_ui_frame(shown);
@@ -1841,10 +2041,12 @@ void draw(const Shown& shown) {
     photo_mode_frame(shown);
     photo_gallery_frame(shown);
     status_notifications();
+}
 
-    std::string scripted_shot;
-    const stats::Frame* last = stats::history(0);
-    const bool tick_frame = last == nullptr || last->kind != stats::FrameKind::Between;
+// Returns the name of the window's picture OPENRAC_OVERLAY_SHOT asks for this frame, or an empty
+// name when it asks for none; `tick_frame`: the frame shows a tick of its own.
+std::string overlay_shot_name(const Shown& shown, bool tick_frame) {
+    std::string name;
 
     // OPENRAC_OVERLAY_SHOT writes the window every N ticks, 10000 shots at most.
     if (s.shot_every > 0 && tick_frame && s.tick % s.shot_every == 0 && s.tick >= s.shot_from
@@ -1859,7 +2061,7 @@ void draw(const Shown& shown) {
         // The held shot is the fifth picture of a pause; its name and an enhanced one's say so.
         if (written != s.tick || held == 5) {
             written = s.tick;
-            scripted_shot = std::format(
+            name = std::format(
                 "{}{}{}{}.png",
                 s.shot_prefix,
                 s.tick,
@@ -1870,30 +2072,17 @@ void draw(const Shown& shown) {
         }
     }
 
-    // --control's picture (program/control.h): the window as the player sees it, subtitles and
-    // the mods' drawing included, once.
-    bool control_shot = false;
+    return name;
+}
 
-    // It waits for a tick's frame with no scripted shot of its own.
-    if (scripted_shot.empty() && tick_frame) {
-        scripted_shot = program::control::take_shot();
-        control_shot = !scripted_shot.empty();
-    }
-
-    // Nothing over a photo or a long exposure's frames.
-    if (!s.shot_tick && !s.photo.exposing && scripted_shot.empty()) {
-        draw_notifications();
-    }
-
-    ImGui::Render();
-    // run_graphics draws ImGui's frame on the graphics owner before it returns.
-    run_graphics([] { render_ui(ImGui::GetDrawData()); });
-
+// Writes the window to `shot` on a thread of its own, and tells the control when the shot is its
+// picture (`control_shot`).
+void write_shot(const Shown& shown, const std::string& shot, bool control_shot) {
     // A shot asked for this frame is written on a thread of its own.
-    if (!scripted_shot.empty()) {
-        s.message = "window written to " + scripted_shot;
+    if (!shot.empty()) {
+        s.message = "window written to " + shot;
         scene::write_png_later(
-            scripted_shot,
+            shot,
             shown.window_width,
             shown.window_height,
             read_window(shown.window_width, shown.window_height),
@@ -1905,7 +2094,11 @@ void draw(const Shown& shown) {
             program::control::shot_taken(shown.window_width > 0 && shown.window_height > 0);
         }
     }
+}
 
+// Finishes photo mode's work of the frame: a long exposure's frame gathered, a large photo
+// written, a failed write told.
+void finish_photos(const Shown& shown) {
     // A long exposure: each frame added up; once its ticks are run and the last has glided in,
     // the average is the photo.
     if (s.photo.exposing) {
@@ -1934,7 +2127,63 @@ void draw(const Shown& shown) {
             .seconds = 8.0,
         });
     }
+}
 
+}  // namespace
+
+void draw(const Shown& shown) {
+    using namespace openrac::gl;
+
+    // The game's wireframe is undone, on the graphics owner, before the overlay draws.
+    if (s.wireframe_set) {
+        run_graphics([] { glPolygonMode(GL_FRONT_AND_BACK, GL_FILL); });
+        s.wireframe_set = false;
+    }
+
+    stats::lap("present");
+
+    // Nothing to draw, no window, or no ImGui: the next drawn frame restarts ImGui's clock.
+    if (!needs_present(shown.window, nullptr) || shown.window == nullptr
+        || !initialise(shown.window)) {
+        s.drew_last_frame = false;
+        return;
+    }
+
+    const stats::Scope scope("overlay");
+
+    capture_frame(shown);
+    // run_graphics binds the window's frame buffer on the graphics owner before it returns.
+    run_graphics([&] {
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        glViewport(0, 0, shown.window_width, shown.window_height);
+    });
+    draw_windows(shown);
+
+    const stats::Frame* last = stats::history(0);
+    const bool tick_frame = last == nullptr || last->kind != stats::FrameKind::Between;
+    std::string scripted_shot = overlay_shot_name(shown, tick_frame);
+
+    // --control's picture (program/control.h): the window as the player sees it, subtitles and
+    // the mods' drawing included, once.
+    bool control_shot = false;
+
+    // It waits for a tick's frame with no scripted shot of its own.
+    if (scripted_shot.empty() && tick_frame) {
+        scripted_shot = program::control::take_shot();
+        control_shot = !scripted_shot.empty();
+    }
+
+    // Nothing over a photo or a long exposure's frames.
+    if (!s.shot_tick && !s.photo.exposing && scripted_shot.empty()) {
+        draw_notifications();
+    }
+
+    ImGui::Render();
+    // run_graphics draws ImGui's frame on the graphics owner before it returns.
+    run_graphics([] { render_ui(ImGui::GetDrawData()); });
+
+    write_shot(shown, scripted_shot, control_shot);
+    finish_photos(shown);
     finish_prepared_screenshot(shown);
 }
 
@@ -1944,47 +2193,58 @@ void pad(std::uint16_t buttons, const std::uint8_t analog[4]) {
     std::memcpy(s.analog, analog, 4);
 }
 
+namespace {
+
+// Returns whether photo mode holds the game this frame: as long as it is on, no scripted resume;
+// only Live, its Next tick and its slow motion let ticks through, a step or a slow tick shown as a
+// glide.
+bool photo_holding() {
+    // The last tick still gliding: the next waits.
+    if (step_gliding()) {
+        return true;
+    }
+
+    // A long exposure: its ticks one after another, each a quarter of the game's pace.
+    if (photo_exposure_tick()) {
+        // Four frames of a 60 a second game for each tick (assumed: the game's pace is 60).
+        start_step_glide(4.0 / 60.0, true);
+        return false;
+    }
+
+    // Its ticks all run: the game waits while its last frame is gathered (draw()).
+    if (s.photo.exposing) {
+        return true;
+    }
+
+    // Live: the game runs as it does without photo mode, each tick at its pace.
+    if (photo_live()) {
+        stop_step_glide();
+        return false;
+    }
+
+    // Next tick: one smooth step.
+    if (s.step) {
+        s.step = false;
+        start_step_glide(step_glide::kStepSeconds, false);
+        return false;
+    }
+
+    // Slow motion: tick after tick, each glide joining the next.
+    if (const std::optional<double> seconds = photo_slow_seconds()) {
+        start_step_glide(*seconds, true);
+        return false;
+    }
+
+    return true;
+}
+
+}  // namespace
+
 bool holding() {
     // Photo mode holds the game for as long as it is on, no scripted resume; only Live, its Next
     // tick and its slow motion let ticks through, a step or a slow tick shown as a glide.
     if (s.photo.on) {
-        // The last tick still gliding: the next waits.
-        if (step_gliding()) {
-            return true;
-        }
-
-        // A long exposure: its ticks one after another, each a quarter of the game's pace.
-        if (photo_exposure_tick()) {
-            // Four frames of a 60 a second game for each tick (assumed: the game's pace is 60).
-            start_step_glide(4.0 / 60.0, true);
-            return false;
-        }
-
-        // Its ticks all run: the game waits while its last frame is gathered (draw()).
-        if (s.photo.exposing) {
-            return true;
-        }
-
-        // Live: the game runs as it does without photo mode, each tick at its pace.
-        if (photo_live()) {
-            stop_step_glide();
-            return false;
-        }
-
-        // Next tick: one smooth step.
-        if (s.step) {
-            s.step = false;
-            start_step_glide(step_glide::kStepSeconds, false);
-            return false;
-        }
-
-        // Slow motion: tick after tick, each glide joining the next.
-        if (const std::optional<double> seconds = photo_slow_seconds()) {
-            start_step_glide(*seconds, true);
-            return false;
-        }
-
-        return true;
+        return photo_holding();
     }
 
     // Running: a glide left from a step or from photo mode ends, and ticks show at their pace.
@@ -2006,10 +2266,15 @@ bool holding() {
     }
 
     // OPENRAC_PAUSE_AT's FRAMES: the pause ends by itself after that many pictures.
-    if (s.held_frames > 0 && --s.held_frames == 0) {
-        s.paused = false;
-        log::info("debug overlay: resumed");
-        return false;
+    if (s.held_frames > 0) {
+        --s.held_frames;
+
+        // The last of those pictures resumes the game.
+        if (s.held_frames == 0) {
+            s.paused = false;
+            log::info("debug overlay: resumed");
+            return false;
+        }
     }
 
     return true;

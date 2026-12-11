@@ -100,9 +100,11 @@ std::string key_text(std::string_view name) {
 
 // The device and key names now, guarded by `g_lock`. Set from the window's and game's threads, read
 // by any thread.
+// NOLINTBEGIN(cppcoreguidelines-avoid-non-const-global-variables): the labels' free functions carry no state pointer (11.4)
 std::mutex g_lock;
 Device g_device;
 KeyNames g_keys;
+// NOLINTEND(cppcoreguidelines-avoid-non-const-global-variables)
 
 }  // namespace
 

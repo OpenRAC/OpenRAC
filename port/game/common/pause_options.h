@@ -18,6 +18,7 @@
 // (update_menu_grid_selection: state 3).
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 
 namespace openrac::frontend::pause_options {
@@ -115,8 +116,13 @@ inline void entries_with_extra(
     const std::uint32_t* game, int count, int before, int extra, std::uint32_t* out
 ) {
     // A position outside the game's entries is clamped to the nearer end.
-    before = before < 0 ? 0 : before > count ? count : before;
-    int o = 0;
+    if (before < 0) {
+        before = 0;
+    } else if (before > count) {
+        before = count;
+    }
+
+    std::ptrdiff_t o = 0;
 
     // One pass past the last entry, so empties placed at the end are written too.
     for (int i = 0; i <= count; ++i) {
@@ -131,8 +137,10 @@ inline void entries_with_extra(
 
         // Past the last entry there is no game entry to copy.
         if (i < count) {
-            out[2 * o] = game[2 * i];
-            out[2 * o + 1] = game[2 * i + 1];
+            const std::ptrdiff_t from = 2 * static_cast<std::ptrdiff_t>(i);
+
+            out[2 * o] = game[from];
+            out[2 * o + 1] = game[from + 1];
             ++o;
         }
     }

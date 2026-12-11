@@ -41,6 +41,7 @@ constexpr float kUnlimitedReach = 4096.0f;
 // So the fade runs over the last 16 units of the draw distance (0x80 << 7 = 16384 = 16 << 10).
 // The moby's vertex alpha is fade * alpha (+0x23) >> 7, and below 0x80 it is drawn with the fading
 // TEST_1 (slti 0x80; sll 3 into the mode bits).
+// NOLINTNEXTLINE(readability-function-size): moby_proc_distance holds the games' moby offsets (+0x32); that logic is P3-02's
 std::optional<std::uint8_t> moby_proc_distance(
     const std::uint8_t* moby, const renderer::Vec3& eye, const GameState::MobyView& view
 ) {
@@ -54,7 +55,7 @@ std::optional<std::uint8_t> moby_proc_distance(
         float s[4];
 
         std::memcpy(s, moby, sizeof(s));
-        std::int16_t dd;
+        std::int16_t dd = 0;
 
         std::memcpy(&dd, moby + 0x32, sizeof(dd));
         const float z = view.depth_axis[0] * (s[0] - eye[0] * 1024.0f)
@@ -95,7 +96,7 @@ std::optional<std::uint8_t> moby_proc_distance(
     u32 sphere[4];
 
     std::memcpy(sphere, moby, sizeof(sphere));
-    std::int16_t distance;
+    std::int16_t distance = 0;
 
     std::memcpy(&distance, moby + 0x32, sizeof(distance));
     const u32 units = bits(1024.0f);
@@ -157,7 +158,7 @@ std::optional<std::uint8_t> moby_free_camera_reach(
     float s[4];
 
     std::memcpy(s, moby, sizeof(s));
-    std::int16_t dd;
+    std::int16_t dd = 0;
 
     std::memcpy(&dd, moby + 0x32, sizeof(dd));
 
@@ -198,7 +199,7 @@ std::optional<std::uint8_t> moby_proc_distance_fade(
     float sphere[4];
 
     std::memcpy(sphere, moby, sizeof(sphere));
-    std::int16_t distance;
+    std::int16_t distance = 0;
 
     std::memcpy(&distance, moby + 0x32, sizeof(distance));
 
