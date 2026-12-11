@@ -10,6 +10,8 @@
 #include "openrac/game_host.h"
 #include "openrac/guest.h"
 
+/* Defines the entry `name`, a fragment of the routine `parent`, as a body that reports its
+ * reach. */
 #define FRAGMENT(name, parent)                                                                     \
     void name(void) {                                                                              \
         static openrac_reach_site site = {                                                         \
@@ -18,6 +20,7 @@
         openrac_guest_reach(&site);                                                                \
     }
 
+/* The fragments and the routines they live in. */
 FRAGMENT(func_002F1E60, "func_002F1010")
 FRAGMENT(func_002F29E4, "func_002F1E88")
 FRAGMENT(func_002F2A0C, "func_002F1E88 and func_002F2A38")

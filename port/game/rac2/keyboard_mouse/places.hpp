@@ -22,19 +22,28 @@ namespace kbm2 {
 // Cutscene.
 inline kbm::Context context_of(const char* touch) {
     const std::string_view c = touch != nullptr ? touch : "";
+
+    // The levels' play contexts and the free camera all move Ratchet or the view: play keys.
     if (c == "foot" || c == "grind" || c == "swim" || c == "giant_clank" || c == "default"
         || c == "ship" || c == "look_around") {
         return kbm::Context::Play;
     }
+
+    // The title, its menus, the pause menu, the map and a minigame take the menu keys.
     if (c == "front_end" || c == "menu" || c == "map" || c == "minigame") {
         return kbm::Context::Menu;
     }
+
+    // The vendor's screen keeps the vendor's own key set (kbm.hpp's Context::Vendor).
     if (c == "vendor") {
         return kbm::Context::Vendor;
     }
+
+    // A frozen game asking a question (quit?, a memory card message) is a dialog.
     if (c == "dialog") {
         return kbm::Context::Dialog;
     }
+
     return kbm::Context::Cutscene;
 }
 
@@ -51,9 +60,11 @@ inline bool is_ship(const char* touch) {
     return touch != nullptr && std::string_view(touch) == "ship";
 }
 
+// Returns the buttons `b` with Square and Circle swapped, for the ship (is_ship).
 inline std::uint16_t ship_swap(std::uint16_t b) {
     const bool square = (b & kbm::kSquare) != 0;
     const bool circle = (b & kbm::kCircle) != 0;
+
     b = static_cast<std::uint16_t>(b & ~(kbm::kSquare | kbm::kCircle));
     return static_cast<std::uint16_t>(
         b | (square ? kbm::kCircle : 0) | (circle ? kbm::kSquare : 0)
@@ -64,9 +75,12 @@ inline std::uint16_t ship_swap(std::uint16_t b) {
 // and Circle.
 inline std::array<kbm::Action, 8> prompt_actions(const char* touch) {
     auto a = kbm::prompt_actions(context_of(touch), -1);
+
+    // The ship swaps Square and Circle, so its icons swap too.
     if (is_ship(touch)) {
         std::swap(a[1], a[3]);
     }
+
     return a;
 }
 

@@ -30,6 +30,7 @@
  * next packet goes, and so the frame recorder's place for what host C hands the window next
  * (openrac/frame.h, openrac_frame_anchor_at). Nothing is written into the list. */
 #define RAC2_LIST_CURSOR OPENRAC_DATA(RAC2_ADDR(0x001B22A8u))
+/* Marks the list's place for what host C hands the window next. */
 #define rac2_anchor() openrac_frame_anchor_at(RAC2_LIST_CURSOR)
 
 /* The levels, by the game's own numbers (tools.c's names; NULL for a number with no program). */
@@ -51,12 +52,17 @@ void rac2_install_play(void);
  * 16:9 page's object now (its update then only moves the panel), and its draw, the page's title put
  * in `title` (options.c's wraps). */
 void rac2_install_mod_pages(void);
+/* Returns the label of a mods' page text id `id`, or 0 when the id is not theirs. */
 uint32_t rac2_mod_pages_text(int id);
+/* Runs the page object's update while a mods' page is drawn: 1 when one is (only the panel
+ * moves). */
 int rac2_mod_pages_tick(void);
 
 /* Cutscenes in 16:9 (cutscene_wide.c), each frame (tools.c's on_frame): tells the frame whether to
  * zoom the game's view to the picture's width, from the game's bar flag. */
 void rac2_cutscene_widescreen_frame(void);
+/* Draws the mods' page shown, its title put in `title` (`title_bytes` long): 1 when one is
+ * drawn. */
 int rac2_mod_pages_draw(char* title, unsigned title_bytes);
 /* The two hint lines (0: Cross's, 1: Triangle's) a mod's page shows in the panel's hint box. */
 uint32_t rac2_mod_pages_hint(int which);
@@ -64,9 +70,13 @@ uint32_t rac2_mod_pages_hint(int which);
  * OPENRAC_UI_PAUSE_ITEMS_MAX), item `index`'s label's and description's text ids, its page (a copy
  * of the Camera page's description) made known, and the text a pause page's title is drawn from. */
 int rac2_mod_pause_items(void);
+/* Returns the text id of mod item `index`'s label. */
 int rac2_mod_pause_label_text(int index);
+/* Returns the text id of mod item `index`'s description. */
 int rac2_mod_pause_help_text(int index);
+/* Makes `page`, a copy of the Camera page's description, known as mod item `index`'s page. */
 void rac2_mod_pause_page(int index, uint32_t page);
+/* Returns the text a pause page's title is drawn from. */
 uint32_t rac2_mod_pause_title(void);
 
 /* A box of flat colour in the game's screen (512 by 416, fractions kept), ABGR with 0x80 opaque
@@ -83,9 +93,9 @@ void rac2_print_fit(int x, int y, uint32_t colour, uint32_t text, int max_width)
  * its own, its colours, and at most RAC2_PAGE_SHOWN at a time. */
 #define RAC2_PAGE_SHOWN 7
 #define RAC2_PAGE_ROW_CHOSEN 0x80D0D0D0ull /* the cursor's row (func_0033C738's) */
-#define RAC2_PAGE_ROW_OTHER 0x70808080ull
-#define RAC2_PAGE_ROW_DIM 0x40505050ull
-#define RAC2_PAGE_ROW_TEXT 0x70B0B0A0ull
+#define RAC2_PAGE_ROW_OTHER 0x70808080ull  /* the other rows */
+#define RAC2_PAGE_ROW_DIM 0x40505050ull    /* a row that cannot be chosen (assumed) */
+#define RAC2_PAGE_ROW_TEXT 0x70B0B0A0ull   /* the rows' text */
 /* How many of `rows` show now, the first shown in `*top`, moved so that the cursor's row shows. */
 int rac2_page_rows_window(int rows, int cursor, int* top);
 /* Row `slot` of the `shown` rows. */

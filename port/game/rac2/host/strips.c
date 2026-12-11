@@ -59,6 +59,7 @@ enum {
     kZbuf = 0x4E,
 };
 
+/* Bits in `known` for the registers set since the last unseen append. */
 enum {
     kKnownTex0 = 1u,
     kKnownTex1 = 2u,
@@ -72,42 +73,51 @@ enum {
  * func_0027CF58, which render.c's MobyProc follows). */
 #define LIST_BEFORE_MOBYS(list) ((list) == 3u || (list) == 4u)
 
+/* The strip capture: the GS state the current callback set, and whether all of it was seen. */
 static struct {
     gaddr end;      /* where the last append the capture saw ended */
     uint32_t known; /* kKnown*: the registers set since the last append it did not see */
     int fog_known;  /* the view's fog was put into VU1 memory since then */
-    uint64_t tex0, tex1, clamp, alpha, test;
+    uint64_t tex0, tex1, clamp, alpha, test; /* the registers' values as last set */
     int z_masked; /* ZBUF_1's ZMSK as the callback last set it; the world's ZBUF writes Z */
     uint32_t pixels, clut; /* tex0's effect texture, 0 when it has none */
-    float fog[4];
-    uint32_t fog_colour;
+    float fog[4];          /* the fog line: slope, offset, far F, near F */
+    uint32_t fog_colour;   /* the fog colour, 0xBBGGRR */
 } s;
 
 void rac2_strips_forget(void) {
     memset(&s, 0, sizeof s);
 }
 
+/* Returns the display list's write pointer now. */
 static gaddr cursor(void) {
     return GREF(gaddr, RAC2_LIST_CURSOR);
 }
 
 /* An append that starts where the last one ended is the capture's own; any other is unseen. */
 static void saw(gaddr before) {
+    /* An append the capture did not see may have changed any register, so nothing is known. */
     if (before != s.end) {
         s.known = 0;
         s.fog_known = 0;
     }
 }
 
+/* Appends a GS register write (the game's VU1_addGSregister) and keeps its value for the strips. */
 void func_002FC560(unsigned int reg, unsigned long long value) {
     const gaddr before = cursor();
+
     func_002FC560__game(reg, value);
     saw(before);
     s.end = cursor();
+
+    /* Keep the value of each register a strip's material is made from. */
     switch (reg) {
         case kTex0:
             s.tex0 = value;
             s.pixels = s.clut = 0;
+
+            /* A TEX0 that names no effect texture this frame leaves the image unknown. */
             if (openrac_effect_texture(
                     value,
                     GREF(int, OPENRAC_DATA(TEXTURE_UPLOADS)),
@@ -118,6 +128,7 @@ void func_002FC560(unsigned int reg, unsigned long long value) {
                 == 0) {
                 s.pixels = s.clut = 0;
             }
+
             s.known |= kKnownTex0;
             break;
         case kTex1:
@@ -139,6 +150,7 @@ void func_002FC560(unsigned int reg, unsigned long long value) {
         case kZbuf:
             s.z_masked = ((value >> 32) & 1u) != 0;
             break;
+        /* Other registers are not part of a strip's state. */
         default:
             break;
     }
@@ -147,10 +159,12 @@ void func_002FC560(unsigned int reg, unsigned long long value) {
 /* font_queue_vu_state: the view's matrices and its fog line go into VU1 memory. */
 void func_00280328(void) {
     const gaddr before = cursor();
+
     func_00280328__game();
     saw(before);
     s.end = cursor();
     const gaddr view = OPENRAC_DATA(VIEW_CONTEXT);
+
     s.fog[0] = GREF(float, view + VIEW_FOG_SLOPE);
     s.fog[1] = GREF(float, view + VIEW_FOG_OFFSET);
     s.fog[2] = GREF(float, view + VIEW_FOG_FAR);
@@ -172,18 +186,21 @@ static const uint8_t kAlphaTests[8] = {
     OPENRAC_MATERIAL_TEST_GREATER,
     OPENRAC_MATERIAL_TEST_NOT_EQUAL,
 };
+/* TEST_1's AFAIL modes, in order. */
 static const uint8_t kAlphaFails[4] = {
     OPENRAC_MATERIAL_FAIL_NOTHING,
     OPENRAC_MATERIAL_FAIL_COLOUR,
     OPENRAC_MATERIAL_FAIL_DEPTH,
     OPENRAC_MATERIAL_FAIL_RGB,
 };
+/* TEST_1's ZTST modes, in order. */
 static const uint8_t kDepthTests[4] = {
     OPENRAC_MATERIAL_DEPTH_NEVER,
     OPENRAC_MATERIAL_DEPTH_ALWAYS,
     OPENRAC_MATERIAL_DEPTH_NEARER_OR_EQUAL,
     OPENRAC_MATERIAL_DEPTH_NEARER,
 };
+/* TEX0_1's TFX modes, in order. */
 static const uint8_t kCombines[4] = {
     OPENRAC_MATERIAL_MODULATE,
     OPENRAC_MATERIAL_DECAL,
@@ -196,9 +213,12 @@ static const uint8_t kCombines[4] = {
 static int blend_terms(uint64_t v, openrac_material* m) {
     const unsigned a = (unsigned)(v & 3u), b = (unsigned)((v >> 2) & 3u);
     const unsigned c = (unsigned)((v >> 4) & 3u), d = (unsigned)((v >> 6) & 3u);
+
+    /* Operand 3 is reserved on the GS. */
     if (a == 3 || b == 3 || c == 3 || d == 3) {
         return 0;
     }
+
     m->source_k = (int8_t)((a == 0) - (b == 0));
     m->dest_k = (int8_t)((a == 1) - (b == 1));
     m->source_m = d == 0;
@@ -207,6 +227,7 @@ static int blend_terms(uint64_t v, openrac_material* m) {
                 : c == 1 ? OPENRAC_MATERIAL_WEIGHT_DEST_ALPHA
                          : OPENRAC_MATERIAL_WEIGHT_CONSTANT;
     m->constant = c == 2 ? (uint8_t)(v >> 32) : 0;
+
     return 1;
 }
 
@@ -217,18 +238,28 @@ static int blend_terms(uint64_t v, openrac_material* m) {
  * water stay hidden). */
 static int material_of_state(openrac_material* m) {
     memset(m, 0, sizeof *m);
+
+    /* A blend with a reserved operand has no native form. */
     if (!blend_terms(s.alpha, m)) {
         return 0;
     }
+
     const uint64_t test = s.test;
     const int ate = (int)(test & 1u);
+
+    /* DATE, the destination alpha test, has no native form. */
     if (((test >> 14) & 1u) != 0) {
         return 0; /* the destination alpha test has no native form */
     }
+
     const unsigned wms = (unsigned)(s.clamp & 3u), wmt = (unsigned)((s.clamp >> 2) & 3u);
+
+    /* Only REPEAT and CLAMP wrap modes have a native form; the region modes do not. */
     if (wms > 1 || wmt > 1) {
         return 0;
     }
+
+    /* Without ATE the alpha test always passes; without ZTE the depth test does too. */
     m->alpha_test = ate ? kAlphaTests[(test >> 1) & 7u] : OPENRAC_MATERIAL_TEST_ALWAYS;
     m->alpha_reference = ate ? (uint8_t)(test >> 4) : 0;
     m->alpha_fail = ate ? kAlphaFails[(test >> 12) & 3u] : OPENRAC_MATERIAL_FAIL_NOTHING;
@@ -238,6 +269,8 @@ static int material_of_state(openrac_material* m) {
     m->writes = OPENRAC_MATERIAL_WRITE_COLOUR;
     const unsigned mmin = (unsigned)((s.tex1 >> 6) & 7u);
     const unsigned mxl = (unsigned)((s.tex1 >> 2) & 7u);
+
+    /* The flags from TEX0's TCC, TEX1's filters and CLAMP's wrap modes. */
     m->flags = OPENRAC_MATERIAL_BLEND;
     m->flags |= ((s.tex0 >> 34) & 1u) != 0 ? OPENRAC_MATERIAL_TEXTURE_ALPHA : 0u;
     m->flags |= ((s.tex1 >> 5) & 1u) != 0 ? OPENRAC_MATERIAL_LINEAR_MAG : 0u;
@@ -247,12 +280,16 @@ static int material_of_state(openrac_material* m) {
     m->flags |= wmt == 0 ? OPENRAC_MATERIAL_REPEAT_T : 0u;
 
     const int never = m->alpha_test == OPENRAC_MATERIAL_TEST_NEVER;
+
     const int fails_keep_colour =
         m->alpha_fail == OPENRAC_MATERIAL_FAIL_COLOUR || m->alpha_fail == OPENRAC_MATERIAL_FAIL_RGB;
     const int writes_z = !(ate && never && fails_keep_colour);
+
+    /* The depth is written unless ZBUF masks it or the test keeps only the colour. */
     if (writes_z && !s.z_masked) {
         m->flags |= OPENRAC_MATERIAL_DEPTH_WRITE;
     }
+
     return 1;
 }
 
@@ -263,10 +300,14 @@ static int image_of_state(openrac_game_ui_image* image) {
     const unsigned log2_width = (unsigned)((tex0 >> 26) & 0xFu);
     const unsigned log2_height = (unsigned)((tex0 >> 30) & 0xFu);
     const unsigned clut_psm = (unsigned)((tex0 >> 51) & 0xFu);
+
+    /* Only 8-bit and 4-bit textures with a 32-bit CLUT, at most 1024 texels a side, have a native
+     * image. */
     if (s.pixels == 0 || s.clut == 0 || (psm != 0x13 && psm != 0x14) || clut_psm != 0
         || log2_width > 10 || log2_height > 10) {
         return 0;
     }
+
     memset(image, 0, sizeof *image);
     image->pixels = s.pixels;
     image->palette = s.clut;
@@ -274,6 +315,7 @@ static int image_of_state(openrac_game_ui_image* image) {
     image->height = (uint16_t)(1u << log2_height);
     image->bits = psm == 0x14 ? 4 : 8;
     image->swizzled = psm == 0x14 ? 0 : 1;
+
     return 1;
 }
 
@@ -290,25 +332,39 @@ enum {
     kWhyCount
 };
 
-static unsigned s_native, s_why[kWhyCount];
+static unsigned s_native,
+    s_why[kWhyCount]; /* The strips drawn natively, and those that went the game's way by reason. */
 
+/* Counts one strip, natively drawn when `why` is negative, else by reason; prints the counts every
+ * 500. */
 static void trace(int why) {
     static int on = -1;
+
+    /* The setting is read once, on the first strip. */
     if (on < 0) {
         on = openrac_env_string("OPENRAC_STRIP_TRACE") != NULL;
     }
+
+    /* Without OPENRAC_STRIP_TRACE nothing is counted. */
     if (!on) {
         return;
     }
+
+    /* A negative `why` counts a strip drawn natively. */
     if (why < 0) {
         ++s_native;
     } else {
         ++s_why[why];
     }
+
     unsigned total = s_native;
+
+    /* Sum the strips that went the game's way. */
     for (int i = 0; i < kWhyCount; ++i) {
         total += s_why[i];
     }
+
+    /* Print once every 500 strips. */
     if (total % 500 == 0) {
         fprintf(
             stderr,
@@ -329,11 +385,15 @@ static void trace(int why) {
 /* part_draw_glint_effect: the strip's vertices, drawn with the state the callback set. */
 void func_00281810(int count, int positions, int colours, gaddr uvs, int flag) {
     const gaddr before = cursor();
+
     saw(before);
     openrac_material material;
     openrac_game_ui_image image;
     int why = kWhyList;
+
+    /* Only the lists run before the mobys (the level's water) are drawn natively. */
     if (LIST_BEFORE_MOBYS(rac2_draw_list)) {
+        /* The first thing missing is counted; -1 when nothing is. */
         why = s.known != kKnownAll ? kWhyState
               : !s.fog_known       ? kWhyFog
               : count < 3 || count > (int)OPENRAC_STRIP_MOST_VERTICES || !openrac_frame_native()
@@ -342,8 +402,11 @@ void func_00281810(int count, int positions, int colours, gaddr uvs, int flag) {
               : !image_of_state(&image)       ? kWhyImage
                                               : -1;
     }
+
+    /* Everything is known: the strip goes to the window. */
     if (why < 0) {
         openrac_frame_strip_desc desc;
+
         memset(&desc, 0, sizeof desc);
         desc.count = (uint32_t)count;
         desc.position = (const float*)G((gaddr)positions);
@@ -357,12 +420,16 @@ void func_00281810(int count, int positions, int colours, gaddr uvs, int flag) {
         memcpy(desc.fog, s.fog, sizeof desc.fog);
         desc.fog_colour = s.fog_colour;
         rac2_anchor();
+
+        /* A strip the window took replaces the game's packet. */
         if (openrac_frame_strip(&desc) != 0) {
             trace(-1);
             return; /* nothing was appended to the list: the capture's end stays */
         }
+
         why = kWhyRefused;
     }
+
     trace(why);
     func_00281810__game(count, positions, colours, uvs, flag);
     s.end = cursor();

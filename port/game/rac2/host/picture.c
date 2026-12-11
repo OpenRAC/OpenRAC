@@ -34,11 +34,13 @@
 #include "ui_quads.h"
 
 enum {
+    /* The kept picture's size in pixels: the screen's width, and room for its tallest frame
+     * (assumed). */
     PICTURE_WIDTH = 512,
     PICTURE_HEIGHT = 448,
     /* A block of the texture pool no game upload uses. */
     PICTURE_BLOCK = 0x3000,
-    PICTURE_WIDTH_UNITS = PICTURE_WIDTH / 64,
+    PICTURE_WIDTH_UNITS = PICTURE_WIDTH / 64, /* The width in the chip's 64-texel units. */
     /* The backdrop: the picture an eighth the size each way, blurred, in the blocks after it. Only its
      * edges are drawn (draw_sides). */
     BACKDROP_SHRINK = 8,
@@ -63,76 +65,110 @@ enum {
 #define WHOLE_MARKER (0x5754ull << 48)
 #define WORLD_MARKER (0x574Cull << 48) /* kWorldMarker */
 
-static gaddr picture;
-static gaddr backdrop;
-static int backdrop_lines;
-static int picture_lines;
-static int picture_new;
-static int picture_in_frame;
+static gaddr picture;        /* The picture's RGBA in guest memory, made on first use. */
+static gaddr backdrop;       /* The backdrop's RGBA in guest memory, made on first use. */
+static int backdrop_lines;   /* The backdrop's rows made. */
+static int picture_lines;    /* The picture's rows held; 0 for none. */
+static int picture_new;      /* 1 when the picture changed since it went to the texture pool. */
+static int picture_in_frame; /* 1 when the frame buffer was written this frame. */
 static int picture_of_frame; /* the picture is the frame read back, not the title's */
 
+/* Returns the picture's pixels, made in guest memory on the first call. */
 static uint8_t* picture_pixels(void) {
+    /* The picture's memory is made on first use and kept for the run. */
     if (picture == 0) {
         picture = openrac_guest_static(PICTURE_WIDTH * PICTURE_HEIGHT * 4);
     }
+
     return (uint8_t*)G(picture);
 }
 
 /* The backdrop from the picture's `lines` rows: each 8 x 8 square averaged, then three passes of a
  * 3-tap box blur each way (about a Gaussian over the picture's 50 pixels), darkened. */
 static void make_backdrop(int lines) {
+    /* The backdrop's memory is made on first use and kept for the run. */
     if (backdrop == 0) {
         backdrop = openrac_guest_static(BACKDROP_WIDTH * BACKDROP_HEIGHT * 4);
     }
+
     const uint8_t* from = picture_pixels();
     uint8_t* to = (uint8_t*)G(backdrop);
     const int rows = (lines + BACKDROP_SHRINK - 1) / BACKDROP_SHRINK;
+
     static int sums[BACKDROP_HEIGHT][BACKDROP_WIDTH][3];
+
+    /* Shrink: each backdrop texel is the average of its 8 x 8 square of the picture. */
     for (int y = 0; y < rows; ++y) {
+        /* Every texel across the backdrop's row. */
         for (int x = 0; x < BACKDROP_WIDTH; ++x) {
             int r = 0, g = 0, b = 0, n = 0;
+
+            /* The square's rows, stopping at the picture's last row. */
             for (int py = y * BACKDROP_SHRINK; py < (y + 1) * BACKDROP_SHRINK && py < lines; ++py) {
                 const uint8_t* p =
                     from + ((size_t)py * PICTURE_WIDTH + (size_t)x * BACKDROP_SHRINK) * 4;
+
+                /* The square's pixels along the row, each counted for the average. */
                 for (int px = 0; px < BACKDROP_SHRINK; ++px, p += 4, ++n) {
                     r += p[0];
                     g += p[1];
                     b += p[2];
                 }
             }
+
             sums[y][x][0] = r / n;
             sums[y][x][1] = g / n;
             sums[y][x][2] = b / n;
         }
     }
+
     static int pass[BACKDROP_HEIGHT][BACKDROP_WIDTH][3];
+
+    /* Three rounds of the box blur come close to a Gaussian. */
     for (int round = 0; round < 3; ++round) {
+        /* The pass across, into `pass`. */
         for (int y = 0; y < rows; ++y) {
+            /* Each texel takes half itself and a quarter of each neighbour; the end texels repeat
+             * at the edges. */
             for (int x = 0; x < BACKDROP_WIDTH; ++x) {
                 const int l = x > 0 ? x - 1 : x, r = x + 1 < BACKDROP_WIDTH ? x + 1 : x;
+
+                /* The red, green and blue channels; alpha is not blurred. */
                 for (int c = 0; c < 3; ++c) {
                     pass[y][x][c] = (sums[y][l][c] + sums[y][x][c] * 2 + sums[y][r][c]) / 4;
                 }
             }
         }
+
+        /* The pass down, back into `sums`; the top and bottom rows repeat at the edges. */
         for (int y = 0; y < rows; ++y) {
             const int u = y > 0 ? y - 1 : y, d = y + 1 < rows ? y + 1 : y;
+
+            /* Every texel across the row. */
             for (int x = 0; x < BACKDROP_WIDTH; ++x) {
+                /* The red, green and blue channels; alpha is not blurred. */
                 for (int c = 0; c < 3; ++c) {
                     sums[y][x][c] = (pass[u][x][c] + pass[y][x][c] * 2 + pass[d][x][c]) / 4;
                 }
             }
         }
     }
+
+    /* Darken the backdrop and write it out opaque. */
     for (int y = 0; y < rows; ++y) {
+        /* Every texel across the row. */
         for (int x = 0; x < BACKDROP_WIDTH; ++x) {
             uint8_t* p = to + ((size_t)y * BACKDROP_WIDTH + (size_t)x) * 4;
+
+            /* The red, green and blue channels; alpha is set opaque below. */
             for (int c = 0; c < 3; ++c) {
                 p[c] = (uint8_t)(sums[y][x][c] * BACKDROP_LIGHT / 256);
             }
+
             p[3] = 0x80;
         }
     }
+
     backdrop_lines = rows;
 }
 
@@ -143,6 +179,7 @@ enum {
     PORT_PICTURE = 0x52320001,
     PORT_SIDE_LEFT = 0x52320002,
     PORT_SIDE_RIGHT = 0x52320003,
+    /* Each side's width in pixels, from the seam out. */
     SIDE_COLUMNS = 32,
     /* The backdrop's texels a side draws out over: from the picture's edge (half a texel in) two out. */
     SIDE_TEXELS = 2,
@@ -157,7 +194,10 @@ static void make_sides(void) {
     static uint8_t left[SIDE_COLUMNS * BACKDROP_HEIGHT * 4];
     static uint8_t right[SIDE_COLUMNS * BACKDROP_HEIGHT * 4];
     const uint8_t* from = (const uint8_t*)G(backdrop);
+
+    /* Each backdrop row gives one row of both sides. */
     for (int y = 0; y < backdrop_lines; ++y) {
+        /* Each column from the seam out to the window's side. */
         for (int x = 0; x < SIDE_COLUMNS; ++x) {
             /* t: 0 at the seam, 1 at the window's side. */
             const float t = (float)x / (float)(SIDE_COLUMNS - 1);
@@ -165,23 +205,30 @@ static void make_sides(void) {
             const int i0 = (int)tx, i1 = i0 + 1;
             const float f = tx - (float)i0;
             const int light = (int)((float)SIDE_LIT + ((float)SIDE_DIM - (float)SIDE_LIT) * t);
+
+            /* The left side mirrors the right, so its texels count in from the other edge. */
             for (int side = 0; side < 2; ++side) {
                 const int a = side == 0 ? i0 : BACKDROP_WIDTH - 1 - i0;
                 const int b = side == 0 ? i1 : BACKDROP_WIDTH - 1 - i1;
+
                 uint8_t* to =
                     (side == 0 ? left : right)
                     + ((size_t)y * SIDE_COLUMNS + (size_t)(side == 0 ? SIDE_COLUMNS - 1 - x : x))
                           * 4;
+
+                /* The red, green and blue channels; alpha is set opaque below. */
                 for (int c = 0; c < 3; ++c) {
                     const float v =
                         (float)from[((size_t)y * BACKDROP_WIDTH + (size_t)a) * 4 + c] * (1.0f - f)
                         + (float)from[((size_t)y * BACKDROP_WIDTH + (size_t)b) * 4 + c] * f;
                     to[c] = (uint8_t)(v * (float)light / (float)SIDE_LIT);
                 }
+
                 to[3] = 0x80;
             }
         }
     }
+
     openrac_frame_picture_set(PORT_SIDE_LEFT, left, SIDE_COLUMNS, backdrop_lines);
     openrac_frame_picture_set(PORT_SIDE_RIGHT, right, SIDE_COLUMNS, backdrop_lines);
 }
@@ -193,6 +240,7 @@ static void draw_sides_native(float wider) {
     const float top = (float)RAC2_K(PICTURE_TOP, 0, func_002FC990), bottom = PICTURE_HEIGHT - top;
     const float left[4] = {0.0f, top, band, bottom};
     const float right[4] = {(float)PICTURE_WIDTH - band, top, (float)PICTURE_WIDTH, bottom};
+
     rac2_anchor();
     openrac_frame_picture(
         PORT_SIDE_LEFT, left, 0x80808080u, OPENRAC_BLEND_OPAQUE | OPENRAC_PICTURE_WHOLE
@@ -206,11 +254,14 @@ static void draw_sides_native(float wider) {
 static void draw_picture_native(void) {
     const float top = (float)RAC2_K(PICTURE_TOP, 0, func_002FC990);
     const float rect[4] = {0.0f, top, (float)PICTURE_WIDTH, PICTURE_HEIGHT - top};
+
     rac2_anchor();
     openrac_frame_picture(PORT_PICTURE, rect, 0x80808080u, OPENRAC_BLEND_OPAQUE);
 }
 
+/* Writes the saved frame back (defined below). */
 void func_002FC990(int a0, int a1, int a2);
+/* Draws the credits' picture where the console's transfer is (defined below). */
 static void draw_now(void);
 
 /* The picture to the frame buffer's pages, 32 lines at a time on the console. Nothing draws it there:
@@ -218,11 +269,14 @@ static void draw_now(void);
  * no frame buffer to write into, so the picture is kept and drawn as a sprite once the frame's set-up
  * has gone out (func_0027B858); the credits' picture, in a level's program, at once (draw_now). */
 long long func_002FCB00(int data, int destination, int width, int height) {
+    /* Only a picture as wide as the screen that fits is kept; other uploads are not the menus'
+     * picture. */
     if (width == PICTURE_WIDTH && height > 0 && height <= PICTURE_HEIGHT) {
         /* The splash and the no-card notice write the same picture every frame (func_0026EA00's
          * fade): it goes to the texture pool once and is drawn from the next frame on. A picture
          * new every frame would never be drawn (func_002FC990 only sends a new one). */
         const size_t bytes = (size_t)width * (size_t)height * 4;
+
         const int same = !picture_of_frame && picture_lines == height
                          && memcmp(picture_pixels(), G((gaddr)data), bytes) == 0;
         memcpy(picture_pixels(), G((gaddr)data), bytes);
@@ -231,12 +285,16 @@ long long func_002FCB00(int data, int destination, int width, int height) {
         picture_in_frame = 1;
         picture_of_frame = 0;
     }
+
     const openrac_game_image image =
         {destination >> 8, width >> 6, 0, 0, 0, width, height, (gaddr)data};
     openrac_game_load_image(&image);
+
+    /* In a level's program the credits' picture is drawn where the transfer is. */
     if (picture_in_frame && openrac_guest_overlay() >= 0) {
         draw_now();
     }
+
     return 0;
 }
 
@@ -244,9 +302,12 @@ long long func_002FCB00(int data, int destination, int width, int height) {
 void func_002FC8D0(gaddr a0, int a1, int a2) {
     (void)a0;
     (void)a2;
+
+    /* The front end keeps the title's picture; only a level saves the frame. */
     if (openrac_guest_overlay() < 0) {
         return;
     }
+
     const openrac_game_image image =
         {a1 >> 8,
          PICTURE_WIDTH_UNITS,
@@ -270,6 +331,7 @@ static void draw_side(
 ) {
     const uint64_t rows = (uint64_t)backdrop_lines << 4;
     const uint64_t dim = 0x80383838u, lit = 0x80808080u;
+
     func_002FC560(REG_RGBAQ, dim);
     func_002FC560(REG_UV, far | 8ull << 16);
     func_002FC560(REG_XYZ2, outer | top << 16);
@@ -292,6 +354,7 @@ static void draw_sides(float wider, uint64_t top, uint64_t bottom) {
     /* The picture's sides in the whole window, in 16ths of the chip's pixels. */
     const uint64_t band = (uint64_t)((float)(PICTURE_WIDTH << 3) * (1.0f - 1.0f / wider));
     const uint64_t texels = (uint64_t)BACKDROP_WIDTH << 4;
+
     const uint64_t tex0 =
         (uint64_t)(BACKDROP_BLOCK) | (uint64_t)(BACKDROP_WIDTH / 64) << 14 | 6ull << 26
         | 6ull << 30; /* modulated (TFX 0): the vertex colours darken it outwards */
@@ -310,14 +373,19 @@ void func_002FC990(int a0, int a1, int a2) {
     (void)a0;
     (void)a1;
     (void)a2;
+
+    /* Nothing was saved or uploaded yet, so there is no picture to write back. */
     if (picture_lines == 0) {
         return;
     }
+
+    /* A changed picture goes to the texture pool first and shows from the next frame. */
     if (picture_new) {
         picture_new = 0;
         const openrac_game_image image =
             {PICTURE_BLOCK, PICTURE_WIDTH_UNITS, 0, 0, 0, PICTURE_WIDTH, picture_lines, picture};
         openrac_game_load_image(&image);
+
         /* A frame read back already covers the whole window (the marker). */
         if (!picture_of_frame) {
             openrac_frame_picture_set(PORT_PICTURE, picture_pixels(), PICTURE_WIDTH, picture_lines);
@@ -334,37 +402,52 @@ void func_002FC990(int a0, int a1, int a2) {
                  backdrop};
             openrac_game_load_image(&under);
         }
+
         /* It reaches the texture pool after this frame's list: drawn now, the frame shows the pool's
          * missing-texture checkers for a tick, at the client's first picture. */
         if (picture_of_frame && openrac_frame_native()) {
             rac2_anchor();
             openrac_frame_last_frame();
         } else if (picture_of_frame) {
+            /* Without native 2D the marker in the list stands for the frame read back. */
             func_002FC560(REG_NOP, FRAME_MARKER);
         }
+
         return;
     }
+
+    /* The window's native 2D draws the picture itself; the chip's path below writes sprites
+     * instead. */
     if (openrac_frame_native()) {
+        /* A frame read back is the window's last frame, at its own size and shape. */
         if (picture_of_frame) {
             rac2_anchor();
             openrac_frame_last_frame();
             return;
         }
+
         const float wider = openrac_game_picture_wider();
+
+        /* The sides are drawn only once a backdrop exists and the window is wider than 4:3. */
         if (backdrop_lines > 0 && wider > 1.001f) {
             draw_sides_native(wider);
         }
+
         draw_picture_native();
         return;
     }
+
     const uint64_t tex0 = (uint64_t)(PICTURE_BLOCK) | (uint64_t)PICTURE_WIDTH_UNITS << 14
                           | 9ull << 26 | 9ull << 30 | 1ull << 35;
     const uint64_t left = 0x7000, top = 0x7300, right = left + (PICTURE_WIDTH << 4),
                    bottom = top + (416 << 4);
     const float wider = openrac_game_picture_wider();
+
+    /* Sides only for a still picture with a backdrop, in a window wider than 4:3. */
     if (!picture_of_frame && backdrop_lines > 0 && wider > 1.001f) {
         draw_sides(wider, top, bottom);
     }
+
     func_002FC560(REG_TEX0_1, tex0);
     func_002FC560(REG_TEX1_1, 0x60);
     func_002FC560(REG_PRIM, 0x116);
@@ -373,6 +456,8 @@ void func_002FC990(int a0, int a1, int a2) {
     func_002FC560(REG_XYZ2, left | top << 16);
     func_002FC560(REG_UV, (uint64_t)(PICTURE_WIDTH << 4) | (uint64_t)(picture_lines << 4) << 16);
     func_002FC560(REG_XYZ2, right | bottom << 16);
+
+    /* A frame read back is marked, so the window draws its own copy over the chip's. */
     if (picture_of_frame) {
         func_002FC560(REG_NOP, FRAME_MARKER);
     }
@@ -389,9 +474,14 @@ void func_002FC990(int a0, int a1, int a2) {
  * fade from black). */
 static void draw_now(void) {
     picture_in_frame = 0;
+
+    /* A new picture goes to the texture pool before it can be drawn. */
     if (picture_new) {
         func_002FC990(0, 0, 0); /* to the texture pool */
     }
+
+    /* The native path has its own world marker; the chip's needs the marker and the depth test
+     * set. */
     if (openrac_frame_native()) {
         /* The world's place in the list with nothing drawn: what is recorded after it goes over the
          * picture shown last. The native quad has no depth test to set. */
@@ -401,15 +491,19 @@ static void draw_now(void) {
         func_002FC560(REG_NOP, WORLD_MARKER);
         func_002FC560(REG_TEST_1, 0x30000); /* ZTE on, ZTST ALWAYS */
     }
+
     func_002FC990(0, 0, 0);
 }
 
+/* Sends the frame's set-up (the game's). */
 void func_0027B858__game(void);
 
 /* The frame's set-up; then the picture the frame buffer holds, if one was just written. */
 void func_0027B858(void) {
     openrac_rac2_ui_quads_frame();
     func_0027B858__game();
+
+    /* A picture written this frame is drawn once the set-up has gone out, as on the console. */
     if (picture_in_frame) {
         picture_in_frame = 0;
         func_002FC990(0, 0, 0);

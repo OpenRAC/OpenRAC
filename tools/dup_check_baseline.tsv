@@ -1021,11 +1021,10 @@ port/game/rac1/game_state.cpp	port/game/rac1/game_state.cpp	49b1d40ed181c20b15e6
 port/game/rac1/game_state.cpp	port/game/rac1/game_state.cpp	9bc1a4f4aad9b131f84bcb16
 port/game/rac1/game_state.cpp	port/game/rac1/game_state.cpp	b7709ef3d92408ba4f7abf9b
 port/game/rac1/game_state.cpp	port/game/rac1/shrub_proc.cpp	f8a31fb388f01902a1cd109e
-port/game/rac1/game_state.cpp	port/game/rac2/profile.cpp	249a4fe0cf1737b9501a8c38
+port/game/rac1/game_state.cpp	port/game/rac2/profile.cpp	10b6b5ee3de8fa9ab91ee480	each game's profile reads its own memory the same way; merging the games' profiles is P3-02's (22.5); a hash moved by the split of read_live_moby and read_game_state
 port/game/rac1/game_state.cpp	port/game/rac2/profile.cpp	5a8c7951c36e8de862c708fb
 port/game/rac1/game_state.cpp	port/game/rac2/profile.cpp	5aa12c458c0261363573340d
-port/game/rac1/game_state.cpp	port/game/rac2/profile.cpp	90b8551b38d4cd84a8c07d52
-port/game/rac1/game_state.cpp	port/game/rac2/profile.cpp	b37b74f65b1436368873fa97
+port/game/rac1/game_state.cpp	port/game/rac2/profile.cpp	634c1049009c0ac04bdf3bba	each game's profile reads its own memory the same way; merging the games' profiles is P3-02's (22.5); a hash moved by the split of read_live_moby and read_game_state
 port/game/rac1/game_state.cpp	port/game/rac2/profile.cpp	c8716cf14c18125c883f4199
 port/game/rac1/game_state.cpp	port/game/rac3-pal/profile.cpp	249a4fe0cf1737b9501a8c38
 port/game/rac1/game_state.cpp	port/game/rac3-pal/profile.cpp	7ceed84099fcb2039968500f
@@ -1093,9 +1092,7 @@ port/game/rac1/host/water_surfaces.c	port/game/rac3-pal/host/ui2d.c	b92139a4cf4b
 port/game/rac1/host/world.c	port/game/rac2/host/play.c	179df857650c281c949fcad4
 port/game/rac1/host/world.c	port/game/rac3-pal/host/play.c	179df857650c281c949fcad4
 port/game/rac1/keyboard_mouse/discs.h	port/game/rac1/keyboard_mouse/discs.h	ec2b85c33a8b4688649bb659
-port/game/rac1/keyboard_mouse/keyboard_mouse.cpp	port/game/rac2/keyboard_mouse/keyboard_mouse.cpp	71e4bca24bc2fe01b008a898
 port/game/rac1/keyboard_mouse/keyboard_mouse.cpp	port/game/rac2/keyboard_mouse/keyboard_mouse.cpp	b5c692d5809258c7d0affbb0	was here before the gate (#1108); its module's conventions pass removes it or gives its reason
-port/game/rac1/keyboard_mouse/keyboard_mouse.cpp	port/game/rac2/keyboard_mouse/keyboard_mouse.cpp	c297f794adafc8dd611411ee
 port/game/rac1/shrub_proc.cpp	port/game/rac2/profile.cpp	f8a31fb388f01902a1cd109e
 port/game/rac1/shrub_proc.cpp	port/game/rac3-pal/profile.cpp	36e5b7e6872b2ba5d728ade2
 port/game/rac2-ntsc/hand/core_misc.c	port/game/rac2-ntsc2/hand/core_misc.c	b79c1244cebb58995a0af4d9
@@ -1445,16 +1442,14 @@ port/game/rac2/host/ui2d.c	port/game/rac3-pal/host/ui2d.c	2ff410cb7a2fdf6b598209
 port/game/rac2/host/ui2d.c	port/game/rac3-pal/host/ui2d.c	4da7352f4718035da91ef4a2
 port/game/rac2/profile.cpp	port/game/rac3-pal/host/mp_wide.c	a1b3cb8e6ae312b05055b9f5
 port/game/rac2/profile.cpp	port/game/rac3-pal/profile.cpp	07015f25a78f5adfeb0906e8
+port/game/rac2/profile.cpp	port/game/rac3-pal/profile.cpp	10b6b5ee3de8fa9ab91ee480	each game's profile reads its own memory the same way; merging the games' profiles is P3-02's (22.5); a hash moved by the split of read_live_moby and read_game_state
 port/game/rac2/profile.cpp	port/game/rac3-pal/profile.cpp	19ccdea79e9c78e65247d040
-port/game/rac2/profile.cpp	port/game/rac3-pal/profile.cpp	2ed07749f94396b07e7e8ced
-port/game/rac2/profile.cpp	port/game/rac3-pal/profile.cpp	3dbeff1e514ae42542b3015e
+port/game/rac2/profile.cpp	port/game/rac3-pal/profile.cpp	6e94c88d8098bc51c0687d69	each game's profile reads its own memory the same way; merging the games' profiles is P3-02's (22.5); a hash moved by the split of read_live_moby and read_game_state
 port/game/rac2/profile.cpp	port/game/rac3-pal/profile.cpp	74cc059ab605ff1aeec89948
-port/game/rac2/profile.cpp	port/game/rac3-pal/profile.cpp	77e1feefffdad4bb7245444a
-port/game/rac2/profile.cpp	port/game/rac3-pal/profile.cpp	883ad8320c4e3da7b57ad808
 port/game/rac2/profile.cpp	port/game/rac3-pal/profile.cpp	9b44ebbfe8f3ed3d746352f4
 port/game/rac2/profile.cpp	port/game/rac3-pal/profile.cpp	9b8b2bf0dfb0796b4212c771
 port/game/rac2/profile.cpp	port/game/rac3-pal/profile.cpp	ba6148b90e2f08bbb23ec1a7
-port/game/rac2/profile.cpp	port/game/rac3-pal/profile.cpp	ee64ba63b070e2b872184fad
+port/game/rac2/profile.cpp	port/game/rac3-pal/profile.cpp	e5b58e56cf9f0573c5fd2a0b	each game's profile reads its own memory the same way; merging the games' profiles is P3-02's (22.5); a hash moved by the split of read_live_moby and read_game_state
 port/game/rac2/profile.cpp	port/renderer/textures/texture.cpp	a1b3cb8e6ae312b05055b9f5
 port/game/rac3-pal/host/effect_state.c	port/game/rac3-pal/host/effect_state.c	1bf3c29856a6a16f4b45257f
 port/game/rac3-pal/host/hud.c	port/game/rac3-pal/host/ui2d.c	3068855639a15beda0def3bd

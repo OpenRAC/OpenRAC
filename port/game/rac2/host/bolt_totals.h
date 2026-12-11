@@ -11,6 +11,7 @@
 #include <stdint.h>
 #include <stdio.h>
 
+/* The largest total the stock HUD counter and Load page show as it is. */
 #define RAC2_BOLTS_STOCK_MAX 9999999
 
 /* The longest text: "2147.4M" and its terminator. */
@@ -19,11 +20,15 @@
 /* Writes the compact form of `bolts` and returns 1 when it is past what the stock display holds,
  * else writes nothing and returns 0. Truncates to the tenth, as a counter would. */
 static inline int rac2_bolts_compact(char* out, size_t size, int32_t bolts) {
+    /* A total the stock display holds keeps its text, and a buffer too small for any is left alone. */
     if (bolts <= RAC2_BOLTS_STOCK_MAX || size < RAC2_BOLTS_COMPACT_SIZE) {
         return 0;
     }
+
     const int32_t tenths = bolts / 100000;
+
     snprintf(out, size, "%d.%dM", (int)(tenths / 10), (int)(tenths % 10));
+
     return 1;
 }
 
@@ -34,6 +39,8 @@ static inline float rac2_bolts_scale(int digits) {
     if (digits >= 9) {
         return 0.64f;
     }
+
+    /* Eight digits take one 80% step; seven or fewer fit at full size. */
     return digits == 8 ? 0.8f : 1.0f;
 }
 

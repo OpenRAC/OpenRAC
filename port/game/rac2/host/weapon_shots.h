@@ -18,9 +18,17 @@
 void rac2_shots_frame(void);
 
 /* The play table's calls (play.c). */
+/* Fires shot `serial` again, turned by `yaw` and `pitch` radians; it works only inside the mods'
+ * fire callback for that shot. Returns the new shot's slot, or -1. */
 int32_t rac2_shot_refire(uint32_t serial, float yaw, float pitch);
+/* Makes a shot of the kind of `spawn->oclass` for a mod, owned by its gun (the hand when none).
+ * Returns its slot, or -1 for an unknown kind, outside play, or with no room left. */
 int32_t rac2_shot_spawn_live(const openrac_game_spawn_live* spawn);
+/* Puts `status` on the moby in `slot` for `ticks` ticks (no status or no ticks takes it off).
+ * Returns 1 when done, 0 for no live moby, the hero, or an unknown status. */
 int rac2_moby_status(int32_t slot, uint32_t status, int32_t ticks);
+/* Returns weapon `item`'s record in the level's weapon table, 0 outside a level or for an item
+ * out of range. */
 gaddr rac2_weapon_record(int32_t item);
 /* A hit posted to `victim` as the game posts its own (QueueMobyImpact through a request as
  * make_hit_descriptor fills one); the velocity is not a field of the game's request. */

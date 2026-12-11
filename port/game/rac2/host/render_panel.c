@@ -16,7 +16,7 @@
  * native render target (its id says which block it stood for), and the quad that shows the panel
  * (g_quad_texture, a texture at that block) samples it.
  *
- * Measured in hidden runs on box1 (2026-11-26, NTSC-U): the Ship Shack vendor (level 24), the seven
+ * Measured in hidden runs on box1 (NTSC-U): the Ship Shack vendor (level 24), the seven
  * pause pages (level 4) and space flight (level 5) never reach func_00285030, so these wrappers did
  * not run there: the pause pages' panels carry flag bit 1 (drawn directly, not through func_00280510;
  * the Weapons page's panel has flags 9) and the vendor does not use the pause panels at all
@@ -38,21 +38,29 @@
 /* A panel's port id: this base and the page its memory starts at (tbp >> 13). */
 #define PANEL_BASE 0x52330000u
 
-static int s_panel_open;
+static int s_panel_open; /* 1 while a panel is open, until the draw-list header closes it. */
 
+/* Points the draw environment at a panel of frame memory and clears it (the game's). */
 void func_00285030__game(int tw, int th, int tbp, int mode);
 
+/* Opens a native panel at the list's cursor, then runs the game's gfx_build_screen_sprite_packet.
+ * `tw` and `th` are the size's log2, `tbp` the panel's block. */
 void func_00285030(int tw, int th, int tbp, int mode) {
+    /* Only a window draws panels, and only of a size a texture can have (2 to 1024 texels a
+     * side). */
     if (openrac_frame_native() && tw > 0 && tw <= 10 && th > 0 && th <= 10) {
         rac2_anchor();
         openrac_frame_target_begin(
             PANEL_BASE | (((unsigned)tbp >> 13) & 0xFFFFu), 1 << tw, 1 << th
         );
         s_panel_open = 1;
+
         /* OPENRAC_UI_LOG: each panel that opens (mode 0 gfx_setup_screen_copy_draw_state, 1 the
          * cutscene object's target gfx_setup_offscreen_target), the first few of each mode. */
         if (openrac_env_string("OPENRAC_UI_LOG") != NULL) {
             static int logged[2];
+
+            /* Two modes are known; each logs its first 8 panels, to keep the log short. */
             if (mode >= 0 && mode < 2 && logged[mode]++ < 8) {
                 fprintf(
                     stderr,
@@ -65,24 +73,33 @@ void func_00285030(int tw, int th, int tbp, int mode) {
             }
         }
     }
+
     func_00285030__game(tw, th, tbp, mode);
 }
 
+/* Puts the screen's draw environment back (the game's). */
 void func_00284EA8__game(void);
 
 /* gfx_append_draw_list_header: the packet that puts the screen's draw environment back (after a
  * panel, gfx_run_screen_effect_setup and gfx_call_sync_helper run it). */
 void func_00284EA8(void) {
+    /* Only a panel opened above is closed here; the header runs at other times too. */
     if (s_panel_open) {
         s_panel_open = 0;
+
+        /* OPENRAC_UI_LOG logs the panels that close too. */
         if (openrac_env_string("OPENRAC_UI_LOG") != NULL) {
             static int logged;
+
+            /* Only the first 8, to keep the log short. */
             if (logged++ < 8) {
                 fprintf(stderr, "render_panel: closed by the draw-list header\n");
             }
         }
+
         rac2_anchor();
         openrac_frame_target_end();
     }
+
     func_00284EA8__game();
 }

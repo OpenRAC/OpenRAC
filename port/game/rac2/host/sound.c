@@ -1,4 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
+ * Copyright (c) 2026 the OpenRAC contributors
+ *
  * Going Commando's 989snd, replaced at its API.
  *
  * The game's sound client turns each call into a request for the IOP's sound driver, sent by RPC:
@@ -22,6 +24,8 @@
  * that reached them is replaced, so nothing should call them. A call is said once and answered 0. */
 static void unreachable(const char* what, int command) {
     static int said;
+
+    /* The warning is printed once; later calls stay quiet. */
     if (!said) {
         fprintf(
             stderr,
@@ -33,15 +37,18 @@ static void unreachable(const char* what, int command) {
     }
 }
 
+/* Warns once that snd_SendIOPCommandNoWait was reached, and returns 0. */
 int func_00132DF0(int command_arg, int bytes, int data_arg, int callback, long long callback_data) {
     (void)bytes;
     (void)data_arg;
     (void)callback;
     (void)callback_data;
     unreachable("snd_SendIOPCommandNoWait", command_arg);
+
     return 0;
 }
 
+/* Warns once that snd_SendCommandSync was reached, and returns 0. */
 int func_00132C48(int command_arg, int bytes, int data_arg) {
     (void)bytes;
     (void)data_arg;
@@ -54,6 +61,7 @@ int func_00132C48(int command_arg, int bytes, int data_arg) {
  * reverb (0x00133710) goes to the native reverb. */
 void func_00132978(int a, int b) {
     const int32_t args[2] = {a, b};
+
     openrac_snd_request(NULL, args, 2, 0, 0);
 }
 
@@ -64,18 +72,24 @@ static int answer_reverb(const int32_t* a) {
     return 0;
 }
 
+/* Queues the reverb settings as a request; the native reverb takes them when it is sent. */
 void func_00133710(int core, int type, int depth, int delay, int feedback) {
     const int32_t args[5] = {core, type, depth, delay, feedback};
+
     openrac_snd_request(answer_reverb, args, 5, 0, 0);
 }
 
+/* Queues the effect settings block as a request with nothing to do. */
 void func_001328C0(int value, gaddr settings) {
     const int32_t args[2] = {value, (int32_t)settings};
+
     openrac_snd_request(NULL, args, 2, 0, 0);
 }
 
+/* Queues the voice ranges as a request with nothing to do. */
 void func_001329B0(int a, int b, int c) {
     const int32_t args[3] = {a, b, c};
+
     openrac_snd_request(NULL, args, 3, 0, 0);
 }
 
@@ -86,10 +100,12 @@ int func_001337F0(void) {
     return openrac_snd_request_sync(NULL, NULL);
 }
 
+/* Answers the second of the movie's sound requests at once. */
 int func_00133820(void) {
     return openrac_snd_request_sync(NULL, NULL);
 }
 
+/* Answers the third of the movie's sound requests at once; its arguments are not used. */
 int func_00133850(int a, int b, int c, int d, int e, int f) {
     (void)a;
     (void)b;
@@ -97,13 +113,16 @@ int func_00133850(int a, int b, int c, int d, int e, int f) {
     (void)d;
     (void)e;
     (void)f;
+
     return openrac_snd_request_sync(NULL, NULL);
 }
 
+/* Answers the last of the movie's sound requests at once. */
 void func_001338C8(void) {
     (void)openrac_snd_request_sync(NULL, NULL);
 }
 
+/* Starts the native sound system when the start request is answered. */
 static int answer_start(const int32_t* args) {
     (void)args;
     return openrac_lib_snd_StartSoundSystem();
@@ -121,6 +140,8 @@ int func_00131DE8(int options) {
  * (func_00293A60, stages 3 and 5). */
 void func_00132498(int sector, int offset, int callback, long long argument) {
     const unsigned int handle = openrac_lib_snd_BankLoadByLoc(sector, offset);
+
+    /* A load with no callback has no one to tell the handle. */
     if (callback != 0) {
         GFN(void (*)(int, long long), (gaddr)callback)((int)handle, argument);
     }
