@@ -682,7 +682,8 @@ def main(argv: list[str] | None = None) -> int:
                 for key in ("level_copies", "inner_extents"):
                     if key in mp_cfg:
                         mp_cfg[key]["levels"] = sorted({*mp_cfg[key]["levels"], us_level})
-                for key in ("roots", "inner_entries"):
+                # ps2_float too: the map's copies of the functions computed with the EE's floats.
+                for key in ("roots", "inner_entries", "ps2_float"):
                     own = [mp.own_map(n, us_level) for n in pal_mp.get(key, [])
                            if n.startswith(f"func_L{pal_level}_")]
                     mp_cfg[key] = [*mp_cfg.get(key, []), *[n for n in own if n]]
