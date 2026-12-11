@@ -107,6 +107,8 @@ such as `OPENRAC_GL_API` ([DEBUGGING.md](../../docs/port/DEBUGGING.md)).
 
 - `viewer`, `viewer_es`, `viewer_vulkan`: `tests/viewer_test.cpp` writes a small level, loads it
   and draws it on OpenGL, OpenGL ES and Vulkan.
+- `viewer_cli` (`tests/test_viewer_cli.py`): the program itself, on that level: the command lines
+  it accepts and refuses, its exit statuses, and a headless screenshot.
 
 ## Further reading
 
