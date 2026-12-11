@@ -47,6 +47,7 @@ void operator delete[](void*, std::size_t, std::align_val_t) noexcept {}
 int main() {
     using namespace openrac::crash;
     Breadcrumbs::Snapshot entries{};
+
     CHECK(breadcrumbs().snapshot(entries) == 0);
     // First TLS access, nested contexts and level metadata must also avoid the allocator.
     {
@@ -60,11 +61,14 @@ int main() {
     }
     level_breadcrumb("level data read", 1);
     breadcrumb(BreadcrumbThread::Main, "game tick resumed", 42, BreadcrumbValue::Tick);
+
     for (std::size_t i = 0; i < Breadcrumbs::kPerThread * 4; ++i) {
         breadcrumb(BreadcrumbThread::Main, "main event", static_cast<std::int64_t>(i));
         breadcrumb(BreadcrumbThread::Render, "render event", static_cast<std::int64_t>(i));
         CHECK(breadcrumbs().snapshot(entries) != 0);
     }
+
     CHECK(breadcrumbs().snapshot(entries) == entries.size());
+
     return openrac::test::result();
 }

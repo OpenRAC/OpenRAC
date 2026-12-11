@@ -27,6 +27,7 @@ void test_whole_frame_time_agrees_with_fps() {
 // Several simulation ticks before one presentation remain one displayed-frame CPU sample.
 void test_skipped_ticks_do_not_dilute_cpu_time() {
     counter::FrameSample sample;
+
     // Three intervening ticks and rendering take 30 ms, followed by a 10 ms swap.
     sample.add(.030 + .010, .010);
     CHECK(sample.frames == 1);
@@ -38,6 +39,7 @@ void test_skipped_ticks_do_not_dilute_cpu_time() {
 // Uneven frames use total elapsed time rather than averaging instantaneous FPS values.
 void test_uneven_intervals_use_one_displayed_frame_denominator() {
     counter::FrameSample sample;
+
     sample.add(.010, .004);
     sample.add(.020, .007);
     sample.add(.030, .006);
@@ -49,6 +51,7 @@ void test_uneven_intervals_use_one_displayed_frame_denominator() {
 // Warm-up has no interval, and swap is bounded to avoid negative CPU time.
 void test_warm_up_and_swap_bounds() {
     counter::FrameSample sample;
+
     sample.add(0, .010);
     CHECK(sample.frames == 0);
     CHECK(sample.fps() == 0 && sample.frame_ms() == 0 && sample.cpu_ms() == 0);
@@ -65,5 +68,6 @@ int main() {
     test_skipped_ticks_do_not_dilute_cpu_time();
     test_uneven_intervals_use_one_displayed_frame_denominator();
     test_warm_up_and_swap_bounds();
+
     return openrac::test::result();
 }

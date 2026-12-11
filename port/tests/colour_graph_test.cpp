@@ -80,6 +80,7 @@ struct Fixture {
 
 Fixture::Fixture() {
     std::string error;
+
     CHECK(depth.build("snapshot depth bits", kVertex, kDepth, error));
     CHECK(blend.build("partial colour", kPartialVertex, kBlend, error));
     glGenVertexArrays(1, &vao);
@@ -91,6 +92,7 @@ Fixture::~Fixture() {
 
 void Fixture::resize(int side, int samples) {
     std::string error;
+
     CHECK(source.create(side, side, error, samples, samples == 1));
     CHECK(snapshot.create(side, side, error, 1, true));
     CHECK(output.create(side, side, error));
@@ -100,6 +102,7 @@ std::vector<std::uint8_t> Fixture::render() {
     CHECK(renderer::colour_graph_enabled());
     const int side = source.width();
     const renderer::RenderTarget target{source.id(), side, side};
+
     glBindFramebuffer(GL_FRAMEBUFFER, source.id());
     glViewport(0, 0, side, side);
     glDisable(GL_SCISSOR_TEST);
@@ -122,6 +125,7 @@ std::vector<std::uint8_t> Fixture::render() {
     }));
     glDisable(GL_SCISSOR_TEST);
     glDisable(GL_BLEND);
+
     return read_snapshot(target);
 }
 
@@ -129,10 +133,12 @@ std::vector<std::uint8_t> Fixture::read_snapshot(
     const renderer::RenderTarget& target, renderer::SnapshotAttachments attachments
 ) {
     const int side = source.width();
+
     glBindFramebuffer(GL_READ_FRAMEBUFFER, source.id());
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, snapshot.id());
     // The graph keeps native colour resolve and sample-zero depth resolve as separate work phases.
     std::array<unsigned, 2> copies{};
+
     const auto copied = renderer::colour_snapshot(
         target,
         snapshot.id(),
@@ -158,6 +164,7 @@ std::vector<std::uint8_t> Fixture::read_snapshot(
     CHECK(copies[0] == unsigned(attachments != renderer::SnapshotAttachments::Depth));
     CHECK(copies[1] == unsigned(attachments != renderer::SnapshotAttachments::Colour));
     const auto colour = snapshot.read_rgba();
+
     CHECK(colour == source.read_rgba());
     glBindFramebuffer(GL_FRAMEBUFFER, output.id());
     depth.use();
@@ -168,8 +175,10 @@ std::vector<std::uint8_t> Fixture::read_snapshot(
     openrac::test::graph_draw(glDrawArrays, GL_TRIANGLES, 0, 3);
     auto result = output.read_rgba();
     const std::array<std::uint8_t, 4> packed{result[0], result[1], result[2], result[3]};
+
     CHECK(std::abs(std::bit_cast<float>(packed) - .25f) < 0.000001f);
     result.insert(result.end(), colour.begin(), colour.end());
+
     return result;
 }
 
@@ -179,8 +188,10 @@ void check_sample_count(Fixture& fixture, int samples) {
     for (int side : {7, 11}) {
         fixture.resize(side, samples);
         const auto reference = fixture.render();
+
         CHECK(reference == fixture.render());
         const renderer::RenderTarget target{fixture.source.id(), side, side};
+
         CHECK(reference == fixture.read_snapshot(target, renderer::SnapshotAttachments::Depth));
         CHECK(reference == fixture.read_snapshot(target, renderer::SnapshotAttachments::Colour));
     }
@@ -190,6 +201,7 @@ void check_sample_count(Fixture& fixture, int samples) {
 // depth.
 void test_snapshots(Fixture& fixture) {
     const int multisample = std::min(4, renderer::FrameBuffer::max_samples());
+
     // Returning to single-sample targets checks resource recreation after an MSAA tier.
     for (int samples : {1, multisample, 1}) {
         check_sample_count(fixture, samples);
@@ -200,6 +212,7 @@ void test_snapshots(Fixture& fixture) {
 // callback.
 void test_snapshot_alias(Fixture& fixture) {
     bool called = false;
+
     const renderer::RenderTarget source{
         fixture.source.id(), fixture.source.width(), fixture.source.height()
     };
@@ -217,19 +230,23 @@ void main(){colour=textureLod(image,vec2(.55,.5),1.);}
 )";
     renderer::Shader shader;
     std::string error;
+
     CHECK(shader.build("graphics mip capture", kVertex, kFragment, error));
     unsigned texture = 0;
+
     glGenTextures(1, &texture);
     glBindTexture(GL_TEXTURE_2D, texture);
     // Contrasting base and mip-one colours detect accidental base-level sampling.
     const std::array<std::uint32_t, 4> pixels{};
     constexpr std::uint32_t kWhite = 0xFFFFFFFFu;
+
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, 2, 2, 0, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
     glTexImage2D(GL_TEXTURE_2D, 1, GL_RGBA8, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, &kWhite);
     shader.use();
     glUniform1i(shader.uniform("image"), 0);
     vkgl::GraphExecution execution;
     graph::Pass pass{"graphics mips"};
+
     const auto explicit_read = execution.read_image(
         "explicit mip input", texture, graph::Stage::VertexShader | graph::Stage::FragmentShader
     );
@@ -264,6 +281,7 @@ void main(){colour=textureLod(image,vec2(.55,.5),1.);}
     // The executor invokes the sampling draw synchronously after all mip-chain read barriers.
     CHECK(execution.run([](unsigned) { glDrawArrays(GL_TRIANGLES, 0, 3); }));
     const auto result = fixture.output.read_rgba();
+
     CHECK(std::all_of(result.begin(), result.end(), [](std::uint8_t channel) {
         return channel == 255;
     }));
@@ -286,21 +304,26 @@ void main(){colour=textureLod(image,vec2(.55,.5),1.);}
     // Keep the texture name and unit fixed while changing the resolved mip view.
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
     const auto base_only = sample_again();
+
     CHECK(std::ranges::all_of(base_only, [](std::uint8_t channel) { return channel == 0; }));
 
     // Replace the image behind the same texture name, then edit the bound sampler in place.
     constexpr std::array<std::uint32_t, 4> kEdge{0, 0, kWhite, kWhite};
+
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, 4, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, kEdge.data());
     unsigned sampler = 0;
+
     glGenSamplers(1, &sampler);
     glBindSampler(0, sampler);
     glSamplerParameteri(sampler, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
     glSamplerParameteri(sampler, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
     const auto nearest = sample_again();
+
     CHECK(std::ranges::all_of(nearest, [](std::uint8_t channel) { return channel == 255; }));
     glSamplerParameteri(sampler, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
     glSamplerParameteri(sampler, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
     const auto linear = sample_again();
+
     CHECK(std::ranges::all_of(linear, [](std::uint8_t channel) {
         return channel >= 177 && channel <= 180;
     }));
@@ -319,30 +342,38 @@ void main(){colour=tint+sample_colour;}
 )";
     renderer::Shader shader;
     std::string error;
+
     CHECK(shader.build("graphics buffer ranges", kVertex, kFragment, error));
     constexpr std::array<float, 4> kValues{.25f, .25f, .25f, .25f};
     std::array<unsigned, 2> buffers{};
+
     glGenBuffers(2, buffers.data());
+
     // The uniform block uses a small ring upload; storage owns a stable allocation.
     for (unsigned index = 0; index < buffers.size(); ++index) {
         glBindBuffer(GL_ARRAY_BUFFER, buffers[index]);
         glBufferData(GL_ARRAY_BUFFER, sizeof(kValues), kValues.data(), GL_STREAM_DRAW);
     }
+
     shader.use();
     constexpr unsigned kUniformBuffer = 0x8A11;
+
     glUniformBlockBinding(shader.id(), glGetUniformBlockIndex(shader.id(), "Inputs"), 3);
     glBindBufferBase(kUniformBuffer, 3, buffers[0]);
     glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 2, buffers[1]);
     vkgl::GraphExecution execution;
     graph::Pass pass{"graphics buffers"};
+
     CHECK(execution.capture_graphics_reads(pass));
     CHECK(pass.buffers.size() == 2);
+
     // Reflected UBO size and complete SSBO size are each one vec4.
     for (const auto& input : pass.buffers) {
         CHECK(input.range.size == sizeof(kValues));
         CHECK(input.state.access == graph::Access::Read);
         CHECK(input.state.stages == (graph::Stage::VertexShader | graph::Stage::FragmentShader));
     }
+
     execution.add_pass(std::move(pass));
     CHECK(execution.run([](unsigned) {}));
     glDeleteBuffers(2, buffers.data());
@@ -352,6 +383,7 @@ void main(){colour=tint+sample_colour;}
 std::vector<std::uint8_t> snapshot_chain(Fixture& fixture, bool pooled = false) {
     const int side = fixture.source.width();
     const renderer::RenderTarget source{fixture.source.id(), side, side};
+
     glBindFramebuffer(GL_FRAMEBUFFER, fixture.output.id());
     glClearColor(0, 0, 0, 0);
     glClear(GL_COLOR_BUFFER_BIT);
@@ -418,6 +450,7 @@ std::vector<std::uint8_t> snapshot_chain(Fixture& fixture, bool pooled = false) 
         );
     });
     CHECK(recorded);
+
     return fixture.output.read_rgba();
 }
 
@@ -427,22 +460,28 @@ void test_snapshot_chain(Fixture& fixture, test::GlContext& context) {
     for (int samples : {1, std::min(4, renderer::FrameBuffer::max_samples())}) {
         fixture.resize(samples == 1 ? 7 : 11, samples);
         const auto reference = snapshot_chain(fixture);
+
         CHECK(vkgl::capture_frame_graph());
         const auto before = vkgl::submission_counters();
+
         CHECK(snapshot_chain(fixture, true) == reference);
         CHECK(vkgl::submission_counters().surface_chains == before.surface_chains + 1);
         fixture.output.blit_to(0, 64, 64);
         context.window().swap();
         const auto description = vkgl::frame_graph_description();
+
         CHECK(description);
+
         // Missing captures must not hide a producer or export ordering failure.
         if (!description) {
             continue;
         }
+
         const auto colour = description->find(" work refraction colour snapshot\n");
         const auto depth = description->find(" work refraction depth snapshot\n");
         const auto draw = description->find(" work shared refraction colour\n");
         const auto exported = description->find(" export refraction snapshot consumers\n");
+
         CHECK(colour != std::string::npos && depth != std::string::npos);
         CHECK(draw != std::string::npos && exported != std::string::npos);
         CHECK(colour < depth && depth < draw && draw < exported);
@@ -463,8 +502,10 @@ void test_colour_feedback(Fixture& fixture) {
         fixture.source.id(), fixture.source.width(), fixture.source.height()
     };
     const std::array feedback{fixture.source.colour_texture()};
+
     CHECK(feedback[0] != 0);
     bool called = false;
+
     const auto result = renderer::colour_pass(
         "invalid colour feedback",
         target,
@@ -474,6 +515,7 @@ void test_colour_feedback(Fixture& fixture) {
     );
     CHECK(!result && !called);
     const std::array missing{0u};
+
     const auto invalid = renderer::colour_pass(
         "missing sampled input",
         target,
@@ -488,6 +530,7 @@ void test_colour_feedback(Fixture& fixture) {
 std::vector<std::uint8_t> ordered_blending(Fixture& fixture) {
     const int side = fixture.output.width();
     const renderer::RenderTarget target{fixture.output.id(), side, side};
+
     glBindFramebuffer(GL_FRAMEBUFFER, target.framebuffer);
     glViewport(0, 0, side, side);
     glDisable(GL_DEPTH_TEST);
@@ -499,6 +542,7 @@ std::vector<std::uint8_t> ordered_blending(Fixture& fixture) {
     fixture.blend.use();
     glBindVertexArray(fixture.vao);
     const renderer::ColourInputs inputs{{}, {}, renderer::ColourRecording::Ordered};
+
     // The synchronous graph keeps frame-owned state alive across both ordered draw callbacks.
     CHECK(renderer::run_surface_chain([target, side, inputs] {
         CHECK(
@@ -534,9 +578,11 @@ std::vector<std::uint8_t> ordered_blending(Fixture& fixture) {
     glScissor(0, 0, side, side);
     openrac::test::graph_draw(glDrawArrays, GL_TRIANGLES, 0, 3);
     const auto pixels = fixture.output.read_rgba();
+
     glDisable(GL_SCISSOR_TEST);
     glDisable(GL_BLEND);
     glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+
     return pixels;
 }
 
@@ -544,6 +590,7 @@ std::vector<std::uint8_t> ordered_blending(Fixture& fixture) {
 void test_ordered_blending(Fixture& fixture) {
     fixture.resize(11, 1);
     const auto reference = ordered_blending(fixture);
+
     CHECK(ordered_blending(fixture) == reference);
 }
 
@@ -574,6 +621,7 @@ int main() {
         }
 
         Fixture fixture;
+
         test_snapshots(fixture);
         test_snapshot_alias(fixture);
         test_graphics_mips(fixture);

@@ -73,6 +73,7 @@ Fixture::Fixture() {
     glBindTexture(wgl::GL_TEXTURE_BUFFER, texture);
     glTexBuffer(wgl::GL_TEXTURE_BUFFER, wgl::GL_RGBA32F, buffers[1]);
     std::string error;
+
     CHECK(shader.build_compute("graph input ranges", kKernel, error));
     shader.use();
     glUniformBlockBinding(shader.id(), glGetUniformBlockIndex(shader.id(), "Inputs"), 3);
@@ -91,6 +92,7 @@ void test_graph_rejects_invalid_output(Fixture& fixture) {
     const std::array outputs{enhanced::ComputeOutput{fixture.buffers[2], 2 * sizeof(unsigned)}};
     std::string error;
     bool called = false;
+
     CHECK(!enhanced::run_compute_graph("invalid output", outputs, [&] { called = true; }, error));
     CHECK(!called);
     CHECK(!error.empty());
@@ -101,11 +103,14 @@ void test_dispatch_rejects_undeclared_output(Fixture& fixture) {
     fixture.shader.use();
     vkgl::GraphExecution execution;
     graph::Pass pass{"undeclared dispatch output"};
+
     pass.execution = graph::Stage::ComputeShader;
     CHECK(execution.capture_compute_reads(pass));
     execution.add_pass(std::move(pass));
     const auto result = execution.run([](unsigned) { glDispatchCompute(1, 1, 1); });
+
     CHECK(!result);
+
     if (!result) {
         CHECK(result.error().message.find("undeclared storage buffer") != std::string::npos);
     }
@@ -114,6 +119,7 @@ void test_dispatch_rejects_undeclared_output(Fixture& fixture) {
 // Rebinding a declared output must fail before the dispatch is encoded.
 void test_dispatch_rejects_rebound_output(Fixture& fixture) {
     unsigned other = 0;
+
     glGenBuffers(1, &other);
     glBindBuffer(GL_SHADER_STORAGE_BUFFER, other);
     glBufferData(GL_SHADER_STORAGE_BUFFER, sizeof(unsigned), nullptr, GL_DYNAMIC_DRAW);
@@ -121,6 +127,7 @@ void test_dispatch_rejects_rebound_output(Fixture& fixture) {
     fixture.shader.use();
     const std::array outputs{enhanced::ComputeOutput{fixture.buffers[2], sizeof(unsigned)}};
     std::string error;
+
     CHECK(!enhanced::run_compute_graph(
         "changed output binding",
         outputs,
@@ -137,6 +144,7 @@ void test_dispatch_rejects_rebound_output(Fixture& fixture) {
 
 void test_dispatch_resource_contract() {
     unsigned storage = 0, texture = 0;
+
     glGenBuffers(1, &storage);
     glGenTextures(1, &texture);
     glBindBuffer(GL_SHADER_STORAGE_BUFFER, storage);
@@ -144,10 +152,12 @@ void test_dispatch_resource_contract() {
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, texture);
     constexpr std::array<std::uint8_t, 4> red{255, 0, 0, 255};
+
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, red.data());
     renderer::Shader shader;
     renderer::FrameBuffer output;
     std::string error;
+
     CHECK(output.create_colour(4, 1, error));
     CHECK(shader.build_compute(
         "storage contract",
@@ -166,6 +176,7 @@ void main(){colour[3]=packUnorm4x8(texelFetch(tex_T0,ivec2(0),0));}
         ReadOnlyStorage,
         ShortStorage
     };
+
     for (const auto contract :
          {Contract::Complete,
           Contract::MissingSampler,
@@ -174,14 +185,19 @@ void main(){colour[3]=packUnorm4x8(texelFetch(tex_T0,ivec2(0),0));}
         glBindTexture(GL_TEXTURE_2D, texture);
         glBindBuffer(GL_SHADER_STORAGE_BUFFER, storage);
         constexpr std::array<unsigned, 4> empty{};
+
         glBufferData(GL_SHADER_STORAGE_BUFFER, sizeof(empty), empty.data(), GL_DYNAMIC_DRAW);
         vkgl::GraphExecution execution;
         graph::Pass pass{"dispatch contract"};
+
         pass.execution = graph::Stage::ComputeShader;
+
         if (contract != Contract::MissingSampler) {
             CHECK(execution.capture_compute_reads(pass));
         }
+
         const auto buffer = execution.import_buffer("output", storage).value();
+
         pass.buffers.push_back(
             {buffer,
              {0, contract == Contract::ShortStorage ? sizeof(unsigned) : sizeof(empty)},
@@ -191,10 +207,13 @@ void main(){colour[3]=packUnorm4x8(texelFetch(tex_T0,ivec2(0),0));}
         );
         execution.add_pass(std::move(pass));
         const auto result = execution.run([](unsigned) { glDispatchCompute(1, 1, 1); });
+
         CHECK(static_cast<bool>(result) == (contract == Contract::Complete));
         CHECK(vkgl::copy_buffer_to_texture(storage, output.colour_texture(), 4, 1));
         const auto pixels = output.read_rgba();
+
         CHECK(pixels.size() == 16);
+
         if (pixels.size() == 16) {
             const auto expected =
                 contract == Contract::Complete ? red : std::array<std::uint8_t, 4>{};
@@ -214,6 +233,7 @@ void main(){words[0]=uint(words.length());}
     shader.use();
     vkgl::GraphExecution execution;
     const auto buffer = execution.import_buffer("output", storage).value();
+
     execution.add_pass(
         {"one-word descriptor",
          {},
@@ -224,6 +244,7 @@ void main(){words[0]=uint(words.length());}
     CHECK(execution.run([](unsigned) { glDispatchCompute(1, 1, 1); }));
     CHECK(vkgl::copy_buffer_to_texture(storage, output.colour_texture(), 4, 1));
     const auto pixels = output.read_rgba();
+
     CHECK(pixels.size() == 16 && pixels[0] == 1);
     glDeleteBuffers(1, &storage);
     glDeleteTextures(1, &texture);
@@ -240,23 +261,28 @@ void main(){colour=packUnorm4x8(parameters+texelFetch(tex_T0,ivec2(0),0));}
 )";
     renderer::Shader shader;
     std::string error;
+
     CHECK(shader.build_compute("capture transaction", kImageKernel, error));
     shader.use();
     glUniformBlockBinding(shader.id(), glGetUniformBlockIndex(shader.id(), "Inputs"), 3);
     unsigned texture = 0;
+
     glGenTextures(1, &texture);
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, texture);
     // A preserving sampler import conflicts with this graph's discarded entry contract.
     const std::array<float, 16> pixels{};
+
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, 2, 2, 0, GL_RGBA, GL_FLOAT, pixels.data());
     vkgl::GraphExecution execution;
+
     CHECK(execution.import_image("discarded sampler", texture, vkgl::InitialContents::Discard));
     const auto existing =
         execution.read_buffer("existing", fixture.buffers[0], graph::Stage::ComputeShader);
     CHECK(existing);
     graph::Pass pass{"unchanged", {}, {*existing}};
     const auto failed = execution.capture_compute_reads(pass);
+
     CHECK(!failed);
     CHECK(failed.error().message.find("inconsistent alias import") != std::string::npos);
     CHECK(pass.name == "unchanged" && pass.images.empty() && pass.buffers.size() == 1);
@@ -272,8 +298,10 @@ void main(){colour=packUnorm4x8(parameters+texelFetch(tex_T0,ivec2(0),0));}
 void test_attachment_aspects() {
     renderer::FrameBuffer target;
     std::string error;
+
     CHECK(target.create(1, 1, error));
     vkgl::GraphExecution execution;
+
     CHECK(!execution.import_attachment("stencil", target.id(), graph::Aspect::Stencil));
     CHECK(!execution.import_attachment(
         "both", target.id(), graph::Aspect::Colour | graph::Aspect::Depth
@@ -287,8 +315,10 @@ void test_callback_failure() {
     constexpr std::int64_t kFrame = 4;  // Isolates the callback failure's captured history.
     const crash::BreadcrumbScope context{crash::BreadcrumbThread::Render, kFrame};
     vkgl::GraphExecution execution;
+
     execution.add_pass({"throwing callback"});
     unsigned calls = 0;
+
     // The synchronous executor must contain even exceptions that do not derive from std::exception.
     const auto failed = execution.run([&](unsigned) {
         ++calls;
@@ -301,6 +331,7 @@ void test_callback_failure() {
     CHECK(calls == 1);
     crash::Breadcrumbs::Snapshot history{};
     const auto count = crash::breadcrumbs().snapshot(history);
+
     CHECK(std::any_of(history.begin(), history.begin() + count, [](const auto& entry) {
         return entry.value == kFrame
                && std::string_view(entry.message) == "failed graph pass: throwing callback";
@@ -315,6 +346,7 @@ void test_callback_failure() {
 void check_colour(unsigned buffer) {
     renderer::FrameBuffer target;
     std::string error;
+
     CHECK(target.create(1, 1, error));
     CHECK(vkgl::copy_buffer_to_texture(buffer, target.colour_texture(), 1, 1));
     const auto pixels = target.read_rgba();
@@ -330,9 +362,11 @@ void check_colour(unsigned buffer) {
 // Sampling first must not prevent a later same-frame SSBO binding from acquiring stable storage.
 void test_storage_promotion(Fixture& fixture) {
     vkgl::GraphExecution sampled;
+
     CHECK(sampled.read_buffer("sampled first", fixture.buffers[0], graph::Stage::ComputeShader));
     glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 11, fixture.buffers[0]);
     vkgl::GraphExecution promoted;
+
     CHECK(promoted.import_buffer("promoted storage", fixture.buffers[0]));
 }
 
@@ -340,14 +374,17 @@ void test_storage_promotion(Fixture& fixture) {
 void test_graph_copy_range() {
     constexpr std::array<std::uint32_t, 2> kSource{0xDEADBEEFu, 0xF0C08040u};
     unsigned buffer = 0;
+
     glGenBuffers(1, &buffer);
     glBindBuffer(wgl::GL_UNIFORM_BUFFER, buffer);
     glBufferData(wgl::GL_UNIFORM_BUFFER, sizeof(kSource), kSource.data(), GL_STREAM_DRAW);
     renderer::FrameBuffer target;
     std::string error;
+
     CHECK(target.create(1, 1, error));
     vkgl::GraphExecution execution;
     auto source = execution.read_buffer("copy view", buffer, graph::Stage::Transfer);
+
     const auto image = execution.import_image(
         "copy target", target.colour_texture(), vkgl::InitialContents::Discard
     );
@@ -355,6 +392,7 @@ void test_graph_copy_range() {
     source->range.offset += sizeof(std::uint32_t);
     source->range.size = sizeof(std::uint32_t);
     graph::CommandBuffer commands;
+
     commands.copy_buffer_to_image(source->buffer, source->range, *image);
     const graph::Pass pass{
         "copy exact word",
@@ -364,14 +402,17 @@ void test_graph_copy_range() {
         {*source}
     };
     graph::CommandBuffer invalid;
+
     invalid.copy_buffer_to_image(
         source->buffer, {source->range.offset, source->range.size - 1}, *image
     );
     CHECK(!execution.add_pass(pass, invalid));  // Wrong declaration.
     auto short_pass = pass;
+
     --short_pass.buffers.front().range.size;
     CHECK(!execution.add_pass(short_pass, std::move(invalid)));  // Declared but too small.
     graph::CommandBuffer misaligned;
+
     misaligned.copy_buffer_to_image(
         source->buffer, {source->range.offset + 1, source->range.size}, *image
     );
@@ -386,9 +427,11 @@ void test_graph_copy_range() {
          graph::PassKind::Export}
     );
     const auto copied = execution.run();
+
     CHECK(copied);
     const auto pixels = target.read_rgba();
     const auto expected = std::bit_cast<std::array<std::uint8_t, 4>>(kSource[1]);
+
     CHECK(std::equal(pixels.begin(), pixels.end(), expected.begin(), expected.end()));
     target.release();
     glDeleteBuffers(1, &buffer);
@@ -403,12 +446,14 @@ void test_buffer_visibility_across_scopes() {
     constexpr graph::BufferRange whole{0, 12};
     constexpr graph::BufferRange middle{4, 4};
     unsigned name = 0;
+
     glGenBuffers(1, &name);
     glBindBuffer(GL_SHADER_STORAGE_BUFFER, name);
     glBufferData(GL_SHADER_STORAGE_BUFFER, whole.size, nullptr, GL_DYNAMIC_DRAW);
     glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 11, name);
     renderer::Shader shader;
     std::string error;
+
     CHECK(shader.build_compute(
         "visibility writer",
         R"(#version 430 core
@@ -432,6 +477,7 @@ void main(){words[gl_GlobalInvocationID.x]=1u;}
         execution.add_pass(
             {"write visibility bytes", {}, {{*target, bytes, {compute, write, layout}}}}
         );
+
         if (dispatch) {
             execution.add_pass(
                 {"publish visibility bytes",
@@ -440,6 +486,7 @@ void main(){words[gl_GlobalInvocationID.x]=1u;}
                  graph::PassKind::Export}
             );
         }
+
         CHECK(execution.run([&](unsigned) {
             if (dispatch) {
                 glDispatchCompute(3, 1, 1);
@@ -480,9 +527,11 @@ void test_reflected_reads(Fixture& fixture) {
     const auto& buffers = fixture.buffers;
     auto& shader = fixture.shader;
     vkgl::GraphExecution execution;
+
     const auto uniforms =
         execution.read_buffer("uniforms", buffers[0], graph::Stage::ComputeShader);
     const auto texels = execution.read_buffer("texels", buffers[1], graph::Stage::ComputeShader);
+
     CHECK(uniforms && texels);
     CHECK(uniforms->buffer.index == texels->buffer.index);
     CHECK(uniforms->range.offset != texels->range.offset);
@@ -529,6 +578,7 @@ int main() {
         }
 
         Fixture fixture;
+
         test_graph_rejects_invalid_output(fixture);
         test_dispatch_rejects_undeclared_output(fixture);
         test_dispatch_rejects_rebound_output(fixture);

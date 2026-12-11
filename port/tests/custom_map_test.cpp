@@ -14,6 +14,7 @@ int main() {
         R"({"format":1,"id":"arena","name":"New arena","game":"rac1","version":"pal",)";
     CustomMap map;
     std::string error;
+
     CHECK(parse_custom_map(prefix + R"("level":0,"spawn":[20,30,4]})", "rac1", "pal", map, error));
     CHECK(map.id == "arena" && map.name == "New arena" && map.level == 0);
     CHECK(map.spawn[0] == 20 && map.spawn[1] == 30 && map.spawn[2] == 4);
@@ -48,6 +49,7 @@ int main() {
     CHECK(!parse_custom_map(prefix + R"("level":0,"spawn":[1,2,3]})", "rac1", "ntsc", map, error));
     CHECK(!parse_custom_map(prefix + R"("level":0,"spawn":[1,2,3]})", "rac2", "pal", map, error));
     std::vector<CustomMap> destinations;
+
     const std::string harbor =
         R"({"format":1,"game":"rac1","version":"pal","id":"harbor","name":"Harbor","level":2,"spawn":[1,2,3]})";
     const std::string arena =
@@ -76,6 +78,7 @@ int main() {
         for (auto at = text.find("\"pal\""); at != std::string::npos; at = text.find("\"pal\"")) {
             text.replace(at, 5, "\"ntsc\"");
         }
+
         return text;
     };
     CHECK(
@@ -88,9 +91,11 @@ int main() {
     ));
 
     std::string traversal = harbor;
+
     traversal.replace(traversal.find("harbor"), 6, "../escape");
     CHECK(!openrac::program::parse_destinations(
         registry(traversal), "rac1", "pal", destinations, error
     ));
+
     return openrac::test::result();
 }

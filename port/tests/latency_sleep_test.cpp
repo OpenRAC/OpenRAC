@@ -27,11 +27,13 @@ struct Run {
 Run run(LatencySleep& sleep, double cpu, double gpu, double between, int frames) {
     Run r;
     double now = 0.0, free = 0.0, last_start = 0.0;
+
     for (int i = 0; i < frames; ++i) {
         const double slept = sleep.delay();
         const double start = now + slept;
         const double queued = start + cpu;
         const double wait = std::max(0.0, free - queued);
+
         free = queued + wait + gpu;
         sleep.gpu_frame(gpu);
         sleep.cpu_frame(cpu, slept, wait);
@@ -39,6 +41,7 @@ Run run(LatencySleep& sleep, double cpu, double gpu, double between, int frames)
         last_start = start;
         now = queued + wait + between;
     }
+
     return r;
 }
 
@@ -109,5 +112,6 @@ int main() {
         run(sleep, 0.001, 0.2, 0.0, 100);
         CHECK(sleep.delay() <= LatencySleep::kMaxDelay);
     }
+
     return openrac::test::result();
 }

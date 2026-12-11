@@ -35,12 +35,14 @@ void test_keys() {
 
 void test_starts_on_gamepad() {
     DeviceSwitch d;
+
     CHECK(d.active() == ActiveDevice::Gamepad);
     CHECK(!d.take_changed());
 }
 
 void test_keyboard_and_back() {
     DeviceSwitch d;
+
     d.key(58, 10 * kMs);  // F1: the port's key
     CHECK(d.active() == ActiveDevice::Gamepad);
     d.key(26, 20 * kMs);  // W
@@ -60,6 +62,7 @@ void test_keyboard_and_back() {
 
 void test_motion() {
     DeviceSwitch d;
+
     // A nudge: three pixels, then three more long after.
     d.mouse_motion(3.0f, 0.0f, 100 * kMs);
     d.mouse_motion(0.0f, 3.0f, 600 * kMs);
@@ -86,5 +89,6 @@ int main() {
     test_starts_on_gamepad();
     test_keyboard_and_back();
     test_motion();
+
     return openrac::test::result();
 }

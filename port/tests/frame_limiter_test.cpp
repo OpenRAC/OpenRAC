@@ -59,13 +59,17 @@ struct Result {
 
 double spread(const std::vector<double>& v) {
     double mean = 0.0;
+
     for (const double x : v) {
         mean += x / static_cast<double>(v.size());
     }
+
     double var = 0.0;
+
     for (const double x : v) {
         var += (x - mean) * (x - mean) / static_cast<double>(v.size());
     }
+
     return std::sqrt(var);
 }
 
@@ -82,49 +86,64 @@ public:
     Result run() {
         const double period = 1.0 / 60.0;
         Clock::time_point next_tick = m_now;
+
         for (int tick = 0; tick < m_ticks; ++tick) {
             m_measuring = tick >= m_ticks / 2;
             // The game's tick (the wait in program::end_game_tick, then simulation), due whenever
             // it runs (set_tick).
             wait(next_tick);
+
             if (m_measuring) {
                 m_tick_late_most = std::max(m_tick_late_most, seconds(m_now - next_tick));
             }
+
             m_tick = next_tick;
             const double work = m_tick_work_dist(m_random);
+
             m_now += span(work);
             m_tick_work = std::max(work, 0.9 * m_tick_work);
             next_tick += span(period);
+
             // The tick's own frame (draw_tick_frame), when the cap lets it start.
             if (frontend::frame_may_start(1.0 / m_step, start_time(), m_now)) {
                 draw(period);
             }
+
             // The frames between ticks (between).
             for (;;) {
                 const Clock::time_point start = start_time();
+
                 if (m_now < start) {
                     if (start >= next_tick) {
                         break;
                     }
+
                     wait(start);
                 }
+
                 if (shown_at() >= next_tick + slip(period)) {
                     break;
                 }
+
                 draw(period);
             }
         }
+
         Result r;
+
         r.interval_spread_ms = spread(m_intervals) * 1000.0;
         r.judder_ms = spread(m_judder) * 1000.0;
         r.frames = static_cast<int>(m_intervals.size());
         r.tick_late_most_ms = m_tick_late_most * 1000.0;
+
         for (const double h : m_held) {
             r.held_ms += h * 1000.0 / static_cast<double>(m_held.size());
         }
+
         for (const double a : m_after_tick) {
             r.after_tick_ms += a * 1000.0 / static_cast<double>(m_after_tick.size());
         }
+
         return r;
     }
 
@@ -135,12 +154,15 @@ private:
             std::uniform_real_distribution<double> late(0.0, m_timer.late_most);
             m_now = std::max(m_now, to + span(late(m_random)));
         };
+
         if (!m_precise) {
             if (m_now < until) {
                 sleep(until);
             }
+
             return;
         }
+
         precise_wait::hybrid_wait(
             until,
             m_margin,
@@ -165,6 +187,7 @@ private:
     // When a frame begun now is shown, by the frontend's estimate (next_display, VSync off).
     Clock::time_point shown_at() const {
         const auto drawn = frontend::shown_at(m_now, m_cost, 0.0, {});
+
         return m_edge == CapEdge::Present && m_due.time_since_epoch().count() != 0
                    ? std::max(drawn, m_due)
                    : drawn;
@@ -177,26 +200,34 @@ private:
         const Clock::time_point drawn_for = shown_at();
         // Most frames cost about the same; one in fifty is a spike.
         double cost = m_cost_dist(m_random);
+
         if (m_spike(m_random) < 0.02) {
             cost += 0.003;
         }
+
         m_now += span(cost);
         const Clock::time_point ready = m_now;  // drawn, before any wait for its swap
+
         m_cost_spread = 0.8 * m_cost_spread + 0.2 * std::abs(cost - m_cost);
         m_cost = 0.8 * m_cost + 0.2 * cost;
+
         if (m_edge == CapEdge::Present && m_due.time_since_epoch().count() != 0 && m_due > m_now) {
             wait(std::min(m_due, m_tick + span(period) + slip(period)));
         }
+
         const Clock::time_point shown = m_now;
+
         m_due = frontend::frame_pacing::next_due(
             m_due, m_edge == CapEdge::Present ? shown : started, m_now, span(m_step)
         );
+
         if (m_measuring && m_last_shown.time_since_epoch().count() != 0) {
             m_intervals.push_back(seconds(shown - m_last_shown));
             m_judder.push_back(seconds(shown - drawn_for));
             m_held.push_back(seconds(shown - ready));
             m_after_tick.push_back(seconds(shown - m_tick));
         }
+
         m_last_shown = shown;
     }
 
@@ -233,6 +264,7 @@ int main() {
         "the system sleep -> the precise wait only (low-latency frames, caps up to the tick rate)\n"
         "-> held by the showing (caps above the tick rate):\n"
     );
+
     for (const Timer timer : {kLinux, kWindows}) {
         for (const double cap : {30.0, 60.0, 120.0, 144.0, 240.0}) {
             // The edge the frontend picks (interpolation.cpp, cap_edge).
@@ -240,6 +272,7 @@ int main() {
             const Result system_sleep = Simulation(CapEdge::Start, false, timer, cap).run();
             const Result precise = Simulation(CapEdge::Start, true, timer, cap).run();
             const Result chosen = Simulation(edge, true, timer, cap).run();
+
             std::printf(
                 "%-19s cap %3.0f: frame time spread %.3f -> %.3f -> %.3f ms, judder %.3f -> "
                 "%.3f -> %.3f ms, frames %d -> %d -> %d, tick late by %.2f -> %.2f -> %.2f ms, "
@@ -265,6 +298,7 @@ int main() {
             CHECK(chosen.interval_spread_ms <= system_sleep.interval_spread_ms * 1.05);
             CHECK(chosen.frames >= system_sleep.frames - 1);
             CHECK(chosen.tick_late_most_ms < 1000.0 / 60.0 / 2.0);
+
             if (edge == CapEdge::Present) {
                 CHECK(chosen.interval_spread_ms < 0.5 * system_sleep.interval_spread_ms);
                 CHECK(chosen.judder_ms < 0.6 * system_sleep.judder_ms);
@@ -273,10 +307,12 @@ int main() {
             }
         }
     }
+
     // A minute: the schedule does not drift, and the frames stay as soon after their ticks.
     for (const double cap : {120.0, 144.0}) {
         const Result short_run = Simulation(CapEdge::Present, true, kLinux, cap).run();
         const Result minute = Simulation(CapEdge::Present, true, kLinux, cap, 7200).run();
+
         std::printf(
             "a minute at cap %3.0f: frame time spread %.3f ms, held %.2f ms, shown %.2f ms after "
             "the tick (%.2f in the first seconds), tick late by %.2f ms at most\n",
@@ -291,5 +327,6 @@ int main() {
         CHECK(minute.held_ms < 3.0);
         CHECK(minute.tick_late_most_ms < 1000.0 / 60.0 / 2.0);
     }
+
     return openrac::test::result();
 }

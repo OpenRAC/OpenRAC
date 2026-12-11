@@ -39,9 +39,11 @@ int main() {
     );
     GREF(std::uint32_t, 0x03FFFFFCu) = 0xC0DEC0DEu;
     CHECK(GREF(std::uint32_t, 0x03FFFFFCu) == 0xC0DEC0DEu);
+
     if (memory.has_aliases()) {
         CHECK(GREF(std::uint32_t, GUEST_RAM_UNCACHED + 0x03FFFFFCu) == 0xC0DEC0DEu);
         CHECK(GREF(std::uint32_t, GUEST_RAM_UNCACHED_ACCEL + 0x03FFFFFCu) == 0xC0DEC0DEu);
     }
+
     return openrac::test::result();
 }

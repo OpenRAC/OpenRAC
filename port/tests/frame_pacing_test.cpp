@@ -31,26 +31,47 @@ int main() {
         const auto start = now;
         steady_clock::time_point due{};
         int frames = 0;
+
         for (int tick = 0; tick < 60; ++tick) {
-            const auto tick_time = start + duration_cast<steady_clock::duration>(duration<double>(tick / 60.0));
-            const auto next_tick = start + duration_cast<steady_clock::duration>(duration<double>((tick + 1) / 60.0));
+            const auto tick_time =
+                start + duration_cast<steady_clock::duration>(duration<double>(tick / 60.0));
+            const auto next_tick =
+                start + duration_cast<steady_clock::duration>(duration<double>((tick + 1) / 60.0));
             now = std::max(now, tick_time) + milliseconds(1);
+
             while (now < next_tick) {
-                if (due > now) now = due;
-                if (now >= next_tick) break;
+                if (due > now) {
+                    now = due;
+                }
+
+                if (now >= next_tick) {
+                    break;
+                }
+
                 const auto frame_start = now;
+
                 now += milliseconds(2);  // draw, submit and return without waiting for vblank
                 due = next_due(due, frame_start, now, step);
                 ++frames;
             }
         }
+
         CHECK(std::abs(frames - static_cast<int>(cap)) <= 1);
     }
+
     const auto start = steady_clock::time_point{} + seconds(1);
-    CHECK(next_due({}, start, start + milliseconds(2), milliseconds(10)) == start + milliseconds(10));
-    CHECK(next_due(start, start + milliseconds(3), start + milliseconds(5), milliseconds(10))
-          == start + milliseconds(10));
-    CHECK(next_due(start, start + seconds(1), start + seconds(1) + milliseconds(2), milliseconds(10))
-          == start + seconds(1) + milliseconds(10));
+
+    CHECK(
+        next_due({}, start, start + milliseconds(2), milliseconds(10)) == start + milliseconds(10)
+    );
+    CHECK(
+        next_due(start, start + milliseconds(3), start + milliseconds(5), milliseconds(10))
+        == start + milliseconds(10)
+    );
+    CHECK(
+        next_due(start, start + seconds(1), start + seconds(1) + milliseconds(2), milliseconds(10))
+        == start + seconds(1) + milliseconds(10)
+    );
+
     return test::result();
 }

@@ -7,6 +7,7 @@ int main() {
     openrac::ios::ControllerInput input;
     constexpr uint32_t accept = 1u << 4;
     constexpr uint32_t right = 1u << 3;
+
     // Opening the launcher with Cross held must not start a game.
     CHECK(input.update(accept, true).down == 0);
     CHECK(input.update(accept, true).down == 0);
@@ -25,5 +26,6 @@ int main() {
     CHECK(input.update(right | accept, true).down == 0);
     input.update(0, true);
     CHECK(input.update(accept, true).down == accept);
+
     return openrac::test::result();
 }

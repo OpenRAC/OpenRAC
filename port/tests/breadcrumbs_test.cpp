@@ -18,8 +18,10 @@ using openrac::crash::BreadcrumbThread;
 void test_order_and_owned_text() {
     Breadcrumbs history;
     Breadcrumbs::Snapshot entries{};
+
     CHECK(history.snapshot(entries) == 0);
     char message[] = "queued";
+
     history.record(BreadcrumbThread::Main, message, 7, 20);
     message[0] = 'X';
     history.record(BreadcrumbThread::Render, "earlier", 6, 10);
@@ -33,6 +35,7 @@ void test_order_and_owned_text() {
     CHECK(entries[2].thread == BreadcrumbThread::Render);
     CHECK(entries[1].sequence < entries[2].sequence);
     char long_message[Breadcrumbs::kMessageSize * 2];
+
     std::memset(long_message, 'x', sizeof(long_message));
     history.record(BreadcrumbThread::Main, {long_message, sizeof(long_message)}, -1, 30);
     history.record(BreadcrumbThread::Render, "a\nb\tc\rd\x7f", -1, 40);
@@ -48,18 +51,23 @@ void test_order_and_owned_text() {
 void test_independent_wraparound() {
     Breadcrumbs history;
     Breadcrumbs::Snapshot entries{};
+
     history.record(BreadcrumbThread::Main, "main retained", 0, 0);
     constexpr std::size_t kWrites = Breadcrumbs::kPerThread * 4;
+
     for (std::size_t i = 1; i <= kWrites; ++i) {
         history.record(BreadcrumbThread::Render, "render", static_cast<std::int64_t>(i), i);
     }
+
     CHECK(history.snapshot(entries) == Breadcrumbs::kPerThread + 1);
     CHECK(std::string_view(entries[0].message) == "main retained");
     CHECK(entries[1].value == static_cast<std::int64_t>(kWrites - Breadcrumbs::kPerThread + 1));
     CHECK(entries[Breadcrumbs::kPerThread].value == static_cast<std::int64_t>(kWrites));
+
     for (std::size_t i = 1; i <= kWrites; ++i) {
         history.record(BreadcrumbThread::Main, "main", static_cast<std::int64_t>(i), kWrites + i);
     }
+
     CHECK(history.snapshot(entries) == entries.size());
     CHECK(entries.back().value == static_cast<std::int64_t>(kWrites));
     CHECK(entries.back().thread == BreadcrumbThread::Main);
@@ -68,6 +76,7 @@ void test_independent_wraparound() {
 // Checks that concurrent snapshots contain intact payloads and are chronologically sorted.
 void check_concurrent_snapshot(const Breadcrumbs::Snapshot& entries, std::size_t count) {
     CHECK(count <= entries.size());
+
     for (std::size_t i = 0; i < count; ++i) {
         CHECK(entries[i].tick == static_cast<std::uint64_t>(entries[i].value));
         CHECK(
@@ -88,6 +97,7 @@ void test_pass_context() {
     using namespace openrac::crash;
     Breadcrumbs::Snapshot entries{};
     const auto before = breadcrumbs().snapshot(entries);
+
     breadcrumb("inactive pass");
     CHECK(breadcrumbs().snapshot(entries) == before);
     {
@@ -127,20 +137,25 @@ void test_pass_context() {
 void test_concurrent_snapshots() {
     Breadcrumbs history;
     std::atomic<unsigned> done{0};
+
     const auto writer = [&](BreadcrumbThread thread, std::string_view message) {
         // Repeated wraps make readers contend with writes to every slot.
         for (std::uint64_t i = 1; i <= 20000; ++i) {
             history.record(thread, message, static_cast<std::int64_t>(i), i);
         }
+
         done.fetch_add(1, std::memory_order_release);
     };
     openrac::JoiningThread main(writer, BreadcrumbThread::Main, "main complete event");
     openrac::JoiningThread render(writer, BreadcrumbThread::Render, "render complete event");
+
     do {
         Breadcrumbs::Snapshot entries{};
         const auto count = history.snapshot(entries);
+
         check_concurrent_snapshot(entries, count);
     } while (done.load(std::memory_order_acquire) != 2);
+
     main.join();
     render.join();
 }
@@ -152,5 +167,6 @@ int main() {
     test_independent_wraparound();
     test_pass_context();
     test_concurrent_snapshots();
+
     return openrac::test::result();
 }

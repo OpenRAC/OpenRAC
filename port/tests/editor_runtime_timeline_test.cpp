@@ -51,6 +51,7 @@ Value parse(const std::string& text) {
 bool fails(const std::string& text) {
     std::string error;
     Value v = Value::parse(text, error);
+
     return !error.empty() && v.is_null();
 }
 
@@ -163,9 +164,11 @@ void json_broken() {
     CHECK(fails("truex"));
     CHECK(fails("{} {}"));
     std::string deep(100, '[');
+
     deep += std::string(100, ']');
     CHECK(fails(deep));
     std::string fine(60, '[');
+
     fine += std::string(60, ']');
     CHECK(!fails(fine));
 }
@@ -184,9 +187,11 @@ void maths() {
     CHECK(near3(direction({0, kPi / 2, 0}), {0, 0, -1}));  // pitch above 0 looks down
     // The curves go through their ends.
     const V3 a{0, 0, 0}, b{1, 2, 3}, c{4, 4, 4}, d{9, 0, 1};
+
     CHECK(near3(catmull(a, b, c, d, 0), b) && near3(catmull(a, b, c, d, 1), c));
     CHECK(near3(bezier(a, b, c, d, 0), a) && near3(bezier(a, b, c, d, 1), d));
     float q[4];
+
     quaternion({0, 0, 0}, q);
     CHECK(near(q[3], 1) && near(q[0], 0) && near(q[1], 0) && near(q[2], 0));
     quaternion({0, 0, kPi}, q);
@@ -207,6 +212,7 @@ void tracks() {
     ])");
     V3 pos, rot;
     float scale = 1;
+
     track_at(track, -10, pos, rot, scale);
     CHECK(near3(pos, {0, 0, 0}) && near(scale, 1));
     track_at(track, 30, pos, rot, scale);
@@ -274,6 +280,7 @@ void paths() {
     CHECK(path_at(path, 6000, pos, rot) && near3(pos, {6, 6, 0}));
     // A point twice keeps the yaw of the stretch before it.
     const Value twice = parse(R"({"speed": 60, "points": [[0, 0, 0], [0, 5, 0], [0, 5, 0]]})");
+
     CHECK(path_at(twice, 600, pos, rot) && near3(pos, {0, 5, 0}) && near(rot.z, kPi / 2));
     // No speed is 8; a speed below 0 stands still; one point is no path.
     CHECK(
@@ -290,6 +297,7 @@ void paths() {
 
 void visibility_and_anims() {
     const Value keys = parse(R"([{"t": 30, "on": false}, {"t": 90, "on": true}])");
+
     CHECK(
         visible_at(keys, 0) && !visible_at(keys, 30) && !visible_at(keys, 89)
         && visible_at(keys, 90)
@@ -297,8 +305,10 @@ void visibility_and_anims() {
     CHECK(visible_at(parse("null"), 5));
     // Out of order: still the latest at or before t.
     const Value shuffled = parse(R"([{"t": 90, "on": true}, {"t": 30, "on": false}])");
+
     CHECK(!visible_at(shuffled, 60) && visible_at(shuffled, 100));
     const Value anims = parse(R"([{"t": 0, "seq": 3}, {"t": 60, "seq": 5}])");
+
     CHECK(
         anim_at(anims, -1) == -1 && anim_at(anims, 0) == 0 && anim_at(anims, 59) == 0
         && anim_at(anims, 60) == 1
@@ -315,6 +325,7 @@ std::vector<CamKey> keys_of(const std::string& text) {
     for (std::size_t i : by_time(v.items())) {
         const Value& k = v[i];
         V3 target = vec(k["look_at"]);
+
         keys.push_back(camera_key(
             k, keys.empty() ? nullptr : &keys.back(), k["look_at"].is_array() ? &target : nullptr
         ));
@@ -325,6 +336,7 @@ std::vector<CamKey> keys_of(const std::string& text) {
 
 void camera() {
     CameraPose pose;
+
     CHECK(!camera_pose({}, 0, pose));
     const auto keys = keys_of(R"([
         {"t": 0, "eye": [0, 0, 10], "rotation": [0, 0, 0], "ease": "linear"},
@@ -378,6 +390,7 @@ void camera() {
 
 void camera_axes_and_shake() {
     CameraAxes a = camera_axes({1, 0, 0}, 0);
+
     CHECK(near3(a.left, {0, 1, 0}) && near3(a.up, {0, 0, 1}));
     a = camera_axes({0, 0, -1}, 0);  // straight down: no NaN
     CHECK(near(length(a.left), 1) && near(length(a.up), 1) && near(dot(a.left, a.forward), 0));
@@ -386,6 +399,7 @@ void camera_axes_and_shake() {
     a = camera_axes({0, 0, 0}, 0);
     CHECK(near3(a.forward, {1, 0, 0}));
     const Value shake = parse(R"([{"t": 10, "length": 20, "strength": 1}])");
+
     CHECK(near3(shake_at(shake, 9), {}) && near3(shake_at(shake, 30), {}));
     CHECK(length(shake_at(shake, 12)) > 0);
     CHECK(length(shake_at(parse(R"([{"t": 0, "length": 0}])"), 0)) >= 0);  // a length 0 is 1
@@ -410,6 +424,7 @@ void text() {
     );
     CHECK(ascii("caf\xC3\xA9 ok\x01") == "cafe ok");
     auto rows = wrap("one two three", 40, 3);
+
     CHECK(rows.size() == 1 && rows[0] == "one two three");
     rows = wrap("aaaa bbbb cccc", 9, 3);
     CHECK(rows.size() == 2 && rows[0] == "aaaa bbbb" && rows[1] == "cccc");
@@ -427,6 +442,7 @@ void text() {
     CHECK(wrap("x", 0, 3).empty() && wrap("x", 3, 0).empty());
 
     const Value text = parse(R"({"en": "Hi", "fr": "Salut"})");
+
     CHECK(pick_language(text, parse(R"(["fr", "en"])"), "fr") == "fr");
     CHECK(pick_language(text, parse(R"(["fr", "en"])"), "de") == "fr");
     CHECK(pick_language(text, parse(R"(["de"])"), "it") == "en");
@@ -449,14 +465,18 @@ void fades() {
 
 void volumes() {
     const Value box = parse(R"({"box": {"min": [0, 0, 0], "max": [2, 2, 2]}})");
+
     CHECK(inside(box, {1, 1, 1}) && inside(box, {0, 0, 0}) && inside(box, {2, 2, 2}));
     CHECK(!inside(box, {3, 1, 1}) && !inside(box, {1, 1, -0.1f}));
     // min and max the wrong way round still make the box.
     const Value flipped = parse(R"({"box": {"min": [2, 2, 2], "max": [0, 0, 0]}})");
+
     CHECK(inside(flipped, {1, 1, 1}));
     const Value sphere = parse(R"({"sphere": {"position": [0, 0, 0], "radius": 2}})");
+
     CHECK(inside(sphere, {0, 2, 0}) && !inside(sphere, {0, 2.01f, 0}));
     const Value plain = parse(R"({"sphere": {"position": [0, 0, 0]}})");  // radius 4
+
     CHECK(inside(plain, {0, 0, 3.9f}) && !inside(plain, {0, 0, 4.1f}));
     CHECK(!inside(parse("{}"), {0, 0, 0}) && !inside(parse("null"), {0, 0, 0}));
 }
@@ -480,9 +500,11 @@ void picture() {
     CHECK(near(fade_at(events, 200).a, 0));
     // A colour with its own alpha, no length (30), and length 0 (at once); parts held to 0 to 1.
     const Value white = parse(R"([{"t": 0, "do": "fade", "to": [1, 1, 1, 0.5]}])");
+
     CHECK(near(fade_at(white, 15).a, 0.25f) && near(fade_at(white, 15).r, 0.5f));
     const Value now = parse(R"([{"t": 10, "do": "fade", "to": [2, -1, 0.5], "length": 0}])");
     const Rgba c = fade_at(now, 10);
+
     CHECK(near(c.a, 1) && near(c.r, 1) && near(c.g, 0) && near(c.b, 0.5f));
     CHECK(near(fade_at(parse("null"), 10).a, 0));
     CHECK(pack_rgba({1, 0, 0, 1}) == 0xFF0000FFu);
@@ -506,6 +528,7 @@ void field_of_view() {
     CHECK(near(fov_at(parse(R"([{"t": 0, "fov": 0}])"), 0), 1));
     // A cut jumps.
     const Value cut = parse(R"([{"t": 0, "fov": 60}, {"t": 100, "fov": 20, "cut": true}])");
+
     CHECK(near(fov_at(cut, 99), 60));
     CHECK(near(fov_at(cut, 100), 20));
     // A field of view that is not a number is not one.
@@ -544,11 +567,13 @@ void looking() {
 void layers() {
     CHECK(near(weight_at(parse("null"), 5), 1));
     const Value w = parse(R"([{"t": 10, "w": 0}, {"t": 20, "w": 1}, {"t": 30, "w": 3}])");
+
     CHECK(near(weight_at(w, 0), 0));
     CHECK(near(weight_at(w, 15), 0.5f));
     CHECK(near(weight_at(w, 40), 1));
     // Two joints, two ticks.
     std::string bytes;
+
     const auto put = [&](float f) {
         std::uint32_t u;
         std::memcpy(&u, &f, 4);
@@ -564,6 +589,7 @@ void layers() {
     }
 
     LayerFrames frames;
+
     CHECK(layer_frames(bytes, 2, frames) && frames.ticks() == 2);
     CHECK(!layer_frames(bytes, 3, frames) && frames.ticks() == 0);
     CHECK(!layer_frames("", 2, frames));
@@ -571,10 +597,12 @@ void layers() {
     CHECK(!layer_frames(bytes.substr(0, 20), 1, frames));
     std::string bad = bytes;
     const float nan = NAN;
+
     std::memcpy(&bad[4], &nan, 4);
     CHECK(!layer_frames(bad, 2, frames));
     CHECK(layer_frames(bytes, 2, frames));
     float q[4];
+
     layer_rotation(frames, 0, 0, 1, q);
     CHECK(near(q[2], h) && near(q[3], h));
     // Half the weight: half the turn (45 degrees about z of a 90 one).
@@ -607,6 +635,7 @@ void music() {
 
 void subtitle_pictures() {
     std::string out;
+
     CHECK(base64_decode("TWFu", out) && out == "Man");
     CHECK(base64_decode("TWE=", out) && out == "Ma");
     CHECK(base64_decode("TQ", out) && out == "M");
@@ -617,6 +646,7 @@ void subtitle_pictures() {
     // 10 x 2: row 0 lit at 0-2 and 9, row 1 lit at 4-9 (two bytes a row).
     // Row 0: 11100000 01000000 -> 0xE0 0x40; row 1: 00001111 11000000 -> 0x0F 0xC0.
     std::vector<BitmapRun> runs;
+
     CHECK(bitmap_runs(parse(R"({"width": 10, "height": 2, "bits": "4EAPwA=="})"), runs));
     CHECK(runs.size() == 3);
     CHECK(runs.size() == 3 && runs[0].x == 0 && runs[0].y == 0 && runs[0].length == 3);

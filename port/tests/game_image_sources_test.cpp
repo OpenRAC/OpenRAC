@@ -17,11 +17,13 @@ using openrac::frontend::GameImageSources;
 void test_kept_as_handed_over() {
     GameImageSources sources;
     std::vector<std::uint8_t> ram(0x1000, 0);
+
     ram[0x100] = 3;
     sources.keep(ram, 0x100, 4);
     CHECK(sources.bytes() == 4);
     ram[0x100] = 9;  // the game reuses its buffer
     const auto kept = sources.find(0x100, 4);
+
     CHECK(kept.size() == 4 && kept[0] == 3);
     CHECK(sources.find(0x100, 2).size() == 2);  // a shorter claim is answered
     CHECK(sources.find(0x100, 8).empty());      // a longer one is not
@@ -34,9 +36,11 @@ void test_kept_as_handed_over() {
 void test_kept_over() {
     GameImageSources sources;
     std::vector<std::uint8_t> ram(0x1000, 0);
+
     ram[0x100] = 1;
     sources.keep(ram, 0x100, 4);
     const std::uint64_t first = sources.generation();
+
     ram[0x100] = 2;
     sources.keep(ram, 0x100, 4);
     CHECK(sources.generation() != first);
@@ -58,6 +62,7 @@ void test_kept_over() {
 void test_outside_memory() {
     GameImageSources sources;
     std::vector<std::uint8_t> ram(0x1000, 0);
+
     sources.keep(ram, 0x2000, 4);
     sources.keep(ram, 0xFFE, 4);
     sources.keep(ram, 0x100, 0);

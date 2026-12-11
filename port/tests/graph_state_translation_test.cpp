@@ -21,6 +21,7 @@ void check_dependency(
     const auto barrier = native::graph_buffer_barrier(
         transition, std::bit_cast<VkBuffer>(desc.key.identity), 0, desc.kind
     );
+
     if (geometry) {
         CHECK(barrier.srcAccessMask == VK_ACCESS_HOST_WRITE_BIT);
         CHECK(barrier.dstAccessMask == VK_ACCESS_SHADER_READ_BIT);
@@ -34,6 +35,7 @@ void check_dependency(
 void test_build_to_query_dependencies() {
     constexpr std::uint64_t kBytes = 64;
     graph::Graph builder;
+
     const auto geometry = builder.import_buffer(
         "geometry",
         {{1, 0}, kBytes, {graph::Stage::Host, graph::Access::Write, graph::Layout::Buffer}, true}
@@ -65,9 +67,11 @@ void test_build_to_query_dependencies() {
            {graph::Stage::ComputeShader, graph::Access::Read, graph::Layout::Buffer}}}}
     );
     const auto plan = builder.compile();
+
     CHECK(plan);
     CHECK(plan->passes[0].barriers.size() == 1);
     CHECK(plan->passes[1].barriers.size() == 1);
+
     for (const auto& pass : plan->passes) {
         for (const auto& transition : pass.barriers) {
             const auto& desc =
@@ -75,6 +79,7 @@ void test_build_to_query_dependencies() {
             check_dependency(transition, desc, transition.resource == geometry->index);
         }
     }
+
     const graph::State sampled{
         graph::Stage::ComputeShader, graph::Access::Read, graph::Layout::Buffer
     };
@@ -93,6 +98,7 @@ void test_scratch_and_alias_roles() {
             | VK_ACCESS_ACCELERATION_STRUCTURE_WRITE_BIT_KHR)
     );
     graph::Graph builder;
+
     graph::BufferDesc desc{
         {1, 0},
         1,
@@ -111,6 +117,7 @@ void test_buffer_read_waits_for_writers() {
     constexpr auto prior = writers | graph::Stage::VertexInput | graph::Stage::DrawIndirect;
     constexpr auto layout = graph::Layout::Buffer;
     graph::Graph builder;
+
     const auto buffer =
         builder
             .import_buffer(
@@ -124,8 +131,10 @@ void test_buffer_read_waits_for_writers() {
     );
     const auto plan = builder.compile().value();
     auto barrier = plan.passes.front().barriers.at(0);
+
     CHECK(native::graph_buffer_source_stages(barrier) == native::stages_of(writers));
     const auto handle = std::bit_cast<VkBuffer>(std::uint64_t{1});
+
     CHECK(
         native::graph_buffer_barrier(barrier, handle).srcAccessMask
         == (VK_ACCESS_HOST_WRITE_BIT | VK_ACCESS_TRANSFER_WRITE_BIT | VK_ACCESS_SHADER_WRITE_BIT)

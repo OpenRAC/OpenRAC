@@ -67,6 +67,7 @@ std::array<std::string, 10> g_prompt_keys;
 
 void set_prompt_keys(const std::string* names, int count) {
     g_prompt_keys = {};
+
     for (int i = 0; names != nullptr && i < count && i < 10; ++i) {
         g_prompt_keys[static_cast<std::size_t>(i)] = names[i];
     }
@@ -107,6 +108,7 @@ int openrac_rac2_take_gui_texts(openrac_rac2_gui_text* out) {
     for (int i = 0; i < g_texts; ++i) {
         // The first is the selected one: a colour of its own.
         const std::uint32_t colour = i == 0 ? 0x80F0F0F0u : 0x80808080u;
+
         out[i] = openrac_rac2_gui_text{
             1u,
             colour,
@@ -117,6 +119,7 @@ int openrac_rac2_take_gui_texts(openrac_rac2_gui_text* out) {
             -1
         };
     }
+
     return g_texts;
 }
 
@@ -209,6 +212,7 @@ std::map<std::string, std::string> g_written;
 
 const std::string* written(const char* key) {
     const auto it = g_written.find(key);
+
     return it != g_written.end() ? &it->second : nullptr;
 }
 
@@ -220,6 +224,7 @@ int setting_bool(openrac_mod*, const char* key) {
     if (std::strcmp(key, "key_prompts") == 0) {
         return g_prompts ? 1 : 0;
     }
+
     if (std::strcmp(key, "mouse_low_latency") == 0) {
         return g_low_latency ? 1 : 0;
     }
@@ -227,6 +232,7 @@ int setting_bool(openrac_mod*, const char* key) {
     if (std::strcmp(key, "aim_vignette") == 0) {
         return 1;
     }
+
     return std::strcmp(key, "capture_cursor") == 0 || std::strcmp(key, "menu_mouse") == 0 ? 1 : 0;
 }
 
@@ -243,12 +249,15 @@ double setting_float(openrac_mod*, const char* key) {
         || std::strcmp(key, "mouse_sensitivity_y") == 0) {
         return 1.0;
     }
+
     if (std::strcmp(key, "walk_speed") == 0) {
         return 0.5;
     }
+
     if (std::strcmp(key, "quick_select_dead_zone") == 0) {
         return 30.0;
     }
+
     return 0.0;  // stick_ramp_ms: at once
 }
 
@@ -269,9 +278,11 @@ const char* setting_string(openrac_mod*, const char* key) {
             return a.fallback;
         }
     }
+
     if (std::strcmp(key, "gyro") == 0) {
         return g_gyro;
     }
+
     if (std::strcmp(key, "prompt_device") == 0) {
         return g_prompt_device;
     }
@@ -334,6 +345,7 @@ int host_ui_pause_item(openrac_mod*, const char* label, int page) {
 
 int host_ui_set(openrac_mod*, int page, const openrac_ui_content* c) {
     Page& p = g_pages.at(static_cast<std::size_t>(page));
+
     p.title = c->title;
     p.labels.clear();
     p.choices.clear();
@@ -375,6 +387,7 @@ int host_ui_sound(openrac_mod*, int) {
 // An event of page `page`: its kind, item, value and tag.
 void page_event(int page, std::uint32_t kind, int item = -1, int value = 0, std::uint32_t tag = 0) {
     openrac_ui_event e{};
+
     e.size = sizeof e;
     e.kind = kind;
     e.item = item;
@@ -382,6 +395,7 @@ void page_event(int page, std::uint32_t kind, int item = -1, int value = 0, std:
     e.tag = tag;
     e.cursor = item;
     const Page& p = g_pages.at(static_cast<std::size_t>(page));
+
     p.fn(p.user, page, &e);
 }
 
@@ -452,6 +466,7 @@ void draw_overlay(float near_x, float near_y) {
     g_near_x = near_x;
     g_near_y = near_y;
     openrac_overlay o{};
+
     o.size = sizeof o;
     o.rect = [](void*, float x, float y, float w, float h, std::uint32_t) {
         ++g_rects;
@@ -463,6 +478,7 @@ void draw_overlay(float near_x, float near_y) {
 
 openrac_api make_api() {
     openrac_api api{};
+
     api.size = sizeof api;
     api.api_major = OPENRAC_MOD_API_MAJOR;
     api.api_minor = OPENRAC_MOD_API_MINOR;
@@ -497,11 +513,13 @@ openrac_api make_api() {
     api.ui_cursor = host_ui_cursor;
     api.ui_sound = host_ui_sound;
     api.play_status = host_play_status;
+
     return api;
 }
 
 void tick() {
     const std::uint32_t t = g_input.tick + 1;
+
     g_input = openrac_input{};
     g_input.size = sizeof g_input;
     g_input.tick = t;
@@ -523,9 +541,11 @@ struct Report {
 
 Report read_pad() {
     Report r{};
+
     r.bytes[0] = r.bytes[1] = 0xFF;
     r.bytes[2] = r.bytes[3] = r.bytes[4] = r.bytes[5] = 0x80;
     g_pad(g_pad_user, 0, r.bytes, 18);
+
     return r;
 }
 
@@ -561,6 +581,7 @@ void contexts() {
     CHECK(kbm2::ship_swap(kbm::kCircle) == kbm::kSquare);
     CHECK(kbm2::ship_swap(kbm::kSquare | kbm::kCross) == (kbm::kCircle | kbm::kCross));
     const auto ship = kbm2::prompt_actions("ship");
+
     CHECK(ship[1] == kbm::Action::Fire);    // Square
     CHECK(ship[3] == kbm::Action::Wrench);  // Circle
 }
@@ -574,6 +595,7 @@ void play() {
     hold(kKeySpace);
     hold(kShiftLeft);
     Report r = read_pad();
+
     CHECK(r.bytes[5] < 0x40);
     CHECK(r.held(kbm::kCross));
     CHECK(r.held(kbm::kL2));
@@ -606,6 +628,7 @@ void menus() {
     g_input.mouse_dx = 20.0f;
     hold(kKeyEnter);
     Report r = read_pad();
+
     CHECK(g_capture == 0);
     CHECK(r.bytes[2] == 0x80);
     CHECK(r.held(kbm::kCross) && !r.held(kbm::kStart));
@@ -637,10 +660,12 @@ void menus() {
         point();
         g_input.mouse_held = g_input.mouse_pressed = OPENRAC_MOUSE_LEFT;
         bool cross = read_pad().held(kbm::kCross);
+
         for (int i = 0; i < 3; ++i) {
             point();
             cross = read_pad().held(kbm::kCross) || cross;
         }
+
         return cross;
     };
     g_context = "menu";
@@ -673,26 +698,35 @@ void menus() {
 
 void prompts() {
     namespace kp = openrac::key_prompts;
+
     g_context = "foot";
     constexpr std::uint32_t kBank = 0x00100000u, kBankWord = 0x001B1604u, kTable = 0x001B9740u;
+
     std::memcpy(g_memory.data() + kBankWord, &kBank, 4);
+
     for (std::uint32_t f = 0; f < 3; ++f) {
         const auto texels = static_cast<std::uint16_t>(f * kp::kFontBytes / 16);
         const auto clut = static_cast<std::uint16_t>(3 * kp::kFontBytes / 16);
+
         std::memcpy(g_memory.data() + kTable + 16 * (f + 1) + 8, &texels, 2);
         std::memcpy(g_memory.data() + kTable + 16 * (f + 1) + 0xA, &clut, 2);
     }
+
     for (std::uint32_t i = 0; i < 3 * kp::kFontBytes; ++i) {
         g_memory[kBank + i] = static_cast<std::uint8_t>(i % 32);
     }
+
     for (std::uint32_t f = 0; f < 3; ++f) {
         draw_tabs(g_memory.data() + kBank + f * openrac::key_prompts::kFontBytes);
     }
+
     for (std::uint32_t i = 1; i < 256; ++i) {
         std::uint8_t* e = g_memory.data() + kBank + 3 * kp::kFontBytes + 4 * i;
+
         e[0] = e[1] = e[2] = static_cast<std::uint8_t>(i);
         e[3] = 0x80;
     }
+
     const std::vector<std::uint8_t> game(
         g_memory.begin() + kBank, g_memory.begin() + kBank + 3 * kp::kFontBytes
     );
@@ -746,6 +780,7 @@ void other_games() {
 
 float mem_float(std::uint32_t a) {
     float f = 0.0f;
+
     std::memcpy(&f, g_memory.data() + a, 4);
     return f;
 }
@@ -759,15 +794,18 @@ void set_float(std::uint32_t a, float f) {
 void follow_camera() {
     constexpr std::uint32_t kCamera = 0x00150000u, kData = 0x00160000u, kTilt = 0x00170000u;
     constexpr std::uint32_t kTurn = 0x00170010u;
+
     g_context = "foot";
     load_ok();
     CHECK(g_follow_mouse != nullptr);
     std::memcpy(g_memory.data() + kCamera + 0x70u, &kData, 4);
+
     for (std::uint32_t off : {0x160u, 0x170u}) {
         set_float(kData + off, -5.0f);
         set_float(kData + off + 4u, 0.0f);
         set_float(kData + off + 8u, 0.0f);
     }
+
     set_float(kTilt, 0.0f);
 
     // The first tick the camera is not known yet: the mouse is the right stick.
@@ -782,6 +820,7 @@ void follow_camera() {
     CHECK(read_pad().bytes[2] == 0x80);
     g_follow_mouse(kCamera, kTurn, kTilt);
     const float yaw = -100.0f * kbm::kRadiansPerPixel;
+
     CHECK(std::abs(mem_float(kData + 0x160u) - (-5.0f * std::cos(yaw))) < 1e-4f);
     CHECK(std::abs(mem_float(kData + 0x164u) - (-5.0f * std::sin(yaw))) < 1e-4f);
     CHECK(std::abs(mem_float(kData + 0x174u) - mem_float(kData + 0x164u)) < 1e-6f);
@@ -794,6 +833,7 @@ void follow_camera() {
     g_follow_mouse(kCamera, kTurn, kTilt);
     CHECK(mem_float(kData + 0x168u) > 0.5f && mem_float(kData + 0x178u) > 0.5f);
     const float w = mem_float(kData + 0x1C8u);
+
     CHECK(w > 0.0f && mem_float(kTilt) > 0.3f);
     tick();
     read_pad();
@@ -803,8 +843,10 @@ void follow_camera() {
 
     // The game locks the turn: the mouse leaves it be.
     std::int32_t lock = 1;
+
     std::memcpy(g_memory.data() + kData + 0x1D0u, &lock, 4);
     const float x = mem_float(kData + 0x160u);
+
     tick();
     g_input.mouse_dx = 100.0f;
     read_pad();
@@ -827,6 +869,7 @@ void follow_camera() {
 void first_person_rows() {
     constexpr std::uint32_t kView = 0x00158000u, kViewState = 0x00159000u;
     const float world_up[3] = {0.0f, 0.0f, 1.0f};
+
     g_context = "foot";
     load_ok();
     CHECK(g_aligned_mouse != nullptr);
@@ -842,10 +885,12 @@ void first_person_rows() {
     read_pad();
     g_aligned_mouse(kView, kViewState, world_up, 0, 0);
     const kbm::Vec3 view{mem_float(kView), mem_float(kView + 4u), mem_float(kView + 8u)};
+
     const kbm::Vec3 side{
         mem_float(kView + 0x10u), mem_float(kView + 0x14u), mem_float(kView + 0x18u)
     };
     const kbm::Vec3 game_side = kbm::cross(kbm::kWorldUp, view);
+
     CHECK(std::abs(view.y) > 0.01f);
     CHECK(std::abs(side.x - game_side.x) < 1e-5f && std::abs(side.y - game_side.y) < 1e-5f);
     CHECK(std::abs(mem_float(kView + 0x28u) - 1.0f) < 1e-5f);
@@ -856,6 +901,7 @@ void first_person_rows() {
 void gyro_follow() {
     constexpr std::uint32_t kCamera = 0x00150000u, kData = 0x00160000u, kTilt = 0x00170000u;
     constexpr std::uint32_t kTurn = 0x00170010u;
+
     using openrac::frontend::g_gyro_available;
     using openrac::frontend::g_gyro_yaw;
     g_context = "foot";
@@ -963,6 +1009,7 @@ void gyro_follow() {
     read_pad();
     g_follow_mouse(kCamera, kTurn, kTilt);
     openrac::frontend::MouseTurn turn;
+
     CHECK(openrac::frontend::g_mouse_turn != nullptr);
     CHECK(openrac::frontend::g_mouse_turn(200.0f, 0.0f, &turn));
     CHECK(turn.yaw == 0.0f);
@@ -974,6 +1021,7 @@ void gyro_follow() {
 
     // The gyro button's names: each choice of the manifest is a button, "none" none.
     CHECK(kbm::gyro_button_of("none") == -1 && kbm::gyro_button_of("") == -1);
+
     for (const char* name :
          {"touchpad",
           "rightstick",
@@ -1001,6 +1049,7 @@ void camera_reset_and_aim() {
     constexpr std::uint32_t kTurn = 0x00170010u;
     constexpr std::uint32_t kHeroYaw = 0x00189E20u + 0x98u;
     constexpr int kKeyQ = 20, kKeyG = 10;
+
     g_version = "ntsc";
     g_context = "foot";
     g_aim_bind = "KeyG";
@@ -1042,6 +1091,7 @@ void camera_reset_and_aim() {
     run(3, none);
     run(1, [] { g_input.mouse_dx = 1.0f; });
     const float stopped = mem_float(kData + 0x164u);
+
     run(40, none);
     CHECK(stopped < 0.0f && mem_float(kData + 0x164u) == stopped);
 
@@ -1051,9 +1101,11 @@ void camera_reset_and_aim() {
         g_input.keys[kKeyG] = OPENRAC_KEY_HELD;
     };
     const float before = mem_float(kData + 0x164u);
+
     tick();
     aim();
     Report r = read_pad();
+
     CHECK(r.held(kbm::kL1) && !r.held(kbm::kL2));
     run(10, aim);
     CHECK(mem_float(kData + 0x164u) == before);
@@ -1109,6 +1161,7 @@ void weapons() {
         std::fill(g_memory.begin(), g_memory.end(), 0);
         // Slots 1, 2 and 4 hold items (30, 42, 12); 3 and the rest are empty. 30 is in hand.
         const std::int32_t slots[8] = {30, 42, 0, 12, 0, 0, 0, 0};
+
         std::memcpy(&g_memory[w.slots], slots, sizeof slots);
         const auto set_held = [&](std::int32_t item) {
             std::memcpy(&g_memory[w.hero + kHeld], &item, sizeof item);
@@ -1190,13 +1243,16 @@ void weapons() {
 // and takes it from any other action of the group; Escape keeps the key; the reset asks first.
 void controls_page() {
     constexpr int kKeyJ = 13;
+
     g_context = "menu";
     g_written.clear();
     load_ok();
     CHECK(g_pause_item == "Keyb. and Mouse" && g_pause_page >= 0);
     const int main_page = g_pause_page;
+
     page_event(main_page, OPENRAC_UI_SHOW);
     const Page& m = g_pages[static_cast<std::size_t>(main_page)];
+
     CHECK(m.title == "Keyboard and mouse" && m.labels.size() == 10);
     CHECK(m.labels[0] == "Device" && m.chosen[0] == 0);
     CHECK(m.labels[5] == "Key icons" && m.chosen[5] == 1);
@@ -1222,8 +1278,10 @@ void controls_page() {
     // Aim and combat: the aim's toggle and sensitivity, the vignette, the strafe while firing.
     page_event(main_page, OPENRAC_UI_CHOOSE, 7);
     const int combat = g_opened;
+
     page_event(combat, OPENRAC_UI_SHOW);
     const Page& a = g_pages[static_cast<std::size_t>(combat)];
+
     CHECK(a.title == "Aim and combat" && a.labels.size() == 4 && a.chosen[3] == 1);
     page_event(combat, OPENRAC_UI_CHANGE, 0, 1);
     CHECK(g_written["aim_toggle"] == "true" && a.chosen[0] == 1);
@@ -1235,11 +1293,14 @@ void controls_page() {
     // Change keys opens the keys' page; its first row the page of moving keys.
     page_event(main_page, OPENRAC_UI_CHOOSE, 8);
     const int keys_page = g_opened;
+
     page_event(keys_page, OPENRAC_UI_SHOW);
     page_event(keys_page, OPENRAC_UI_CHOOSE, 0);
     const int moving = g_opened;
+
     page_event(moving, OPENRAC_UI_SHOW);
     const Page& k = g_pages[static_cast<std::size_t>(moving)];
+
     CHECK(k.title == "Moving" && k.labels[5] == "Jump: Space");
 
     // Jump chosen with Enter: Enter still down is not taken; once all is up, J is.
@@ -1296,6 +1357,7 @@ void controls_page() {
 // second), or always; not when off, nor while aiming (L1) or swimming.
 void strafe_while_firing() {
     constexpr int kKeyG = 10;
+
     g_context = "foot";
     g_aim_bind = "KeyG";
     const auto with = [](const char* mode) {
@@ -1349,6 +1411,7 @@ void modern_comforts() {
     constexpr std::uint32_t kCamera = 0x00150000u, kData = 0x00160000u, kTilt = 0x00170000u;
     constexpr std::uint32_t kTurn = 0x00170010u;
     constexpr int kKeyG = 10, kKeyH = 11, kKeyD = 7;
+
     g_version = "ntsc";
     g_context = "foot";
     g_aim_bind = "KeyG";
@@ -1381,6 +1444,7 @@ void modern_comforts() {
     press(kKeyH);
     g_input.keys[kKeyD] = OPENRAC_KEY_HELD;
     Report r = read_pad();
+
     CHECK(r.held(kbm::kL2) && !r.held(kbm::kCross) && r.bytes[4] > 0xC0);
     tick();
     r = read_pad();
@@ -1417,6 +1481,7 @@ void modern_comforts() {
     read_pad();
     g_follow_mouse(kCamera, kTurn, kTilt);
     const float yaw = -50.0f * kbm::kRadiansPerPixel;
+
     CHECK(std::abs(mem_float(kData + 0x164u) - (-5.0f * std::sin(yaw))) < 1e-4f);
 
     for (int i = 0; i < 8; ++i) {
@@ -1441,6 +1506,7 @@ int main() {
         play();
         menus();
     }
+
     g_version = "ntsc";
     prompts();
     follow_camera();
@@ -1452,5 +1518,6 @@ int main() {
     strafe_while_firing();
     modern_comforts();
     std::puts("keyboard-mouse rac2: all passed");
+
     return 0;
 }

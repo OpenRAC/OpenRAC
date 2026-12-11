@@ -43,6 +43,7 @@ using kbm::Action;
 
 void parsing() {
     kbm::Binds b;
+
     CHECK(kbm::parse_binds("KeyW", b) && b[0] == 26 && b[1] == 0);
     CHECK(kbm::parse_binds("KeyW,ArrowUp", b) && b[0] == 26 && b[1] == 82);
     CHECK(kbm::parse_binds(" KeyW , ArrowUp ", b) && b[0] == 26 && b[1] == 82);
@@ -72,11 +73,14 @@ void parsing() {
 void conflicts() {
     // The defaults conflict nowhere.
     const kbm::Bindings defaults = kbm::read_bindings([](const char*) { return std::string("?"); });
+
     CHECK(kbm::conflicts(defaults).empty());
     // The same key on two play actions is a conflict; on a play and a menu action it is not.
     kbm::Bindings b = defaults;
+
     b.binds[static_cast<std::size_t>(Action::CameraReset)] = {9, 0};  // F, the wrench's too
     const auto found = kbm::conflicts(b);
+
     CHECK(
         found.size() == 1 && found[0].a == Action::Wrench && found[0].b == Action::CameraReset
         && found[0].bind == 9
@@ -102,8 +106,10 @@ void conflicts() {
 
 void key_stick() {
     kbm::MoveTuning t;
+
     t.rise_ticks = 4.0f;
     kbm::KeyStick s;
+
     // W held: up (y < 0), a quarter more each tick, full after four.
     s.step(true, false, false, false, false, t);
     CHECK(near(s.y, -0.25f) && s.x == 0.0f);
@@ -142,6 +148,7 @@ void key_stick() {
 void mouse_stick() {
     kbm::LookTuning t;
     kbm::MouseLook m;
+
     // A tick's motion at sensitivity 1: eased over two ticks, then proportional.
     m.step(12.0f, 0.0f, false, t);
     CHECK(near(m.x, 0.25f));
@@ -205,6 +212,7 @@ void mouse_stick() {
 // eased tilt target w: the option's invert, the resting fallback, the dead zone.
 float game_follow_target(float stick_y, bool game_inverts, bool* fallback) {
     float b = game_inverts ? -stick_y : stick_y;
+
     *fallback = b == 0.0f;
 
     if (b < -0.3f) {
@@ -230,6 +238,7 @@ void direct_look() {
 
     // In proportion to the motion, at once: no easing over ticks, no ramp, the same each tick.
     const float one = kbm::DirectLook::yaw(10.0f, 0.0f, t);
+
     CHECK(near(one, -10.0f * kbm::kRadiansPerPixel, 1e-6f));
     CHECK(near(kbm::DirectLook::yaw(20.0f, 0.0f, t), 2.0f * one, 1e-6f));
     CHECK(
@@ -248,6 +257,7 @@ void direct_look() {
     t.sensitivity = 1.0f;
     // Each sensitivity scales its own axis only.
     const float tilt = kbm::DirectLook::pitch(0.0f, 10.0f, t);
+
     t.sensitivity_y = 0.5f;
     CHECK(near(kbm::DirectLook::pitch(0.0f, 10.0f, t), 0.5f * tilt, 1e-6f));
     CHECK(near(kbm::DirectLook::yaw(10.0f, 0.0f, t), one, 1e-6f));
@@ -263,6 +273,7 @@ void direct_look() {
     // that is south (-y), with z up. The game's turn is about up, right-handed (rotate).
     const Vec3 orbit{-4.0f, 0.0f, 1.0f};
     Vec3 turned = kbm::rotate(orbit, up, kbm::DirectLook::yaw(30.0f, 0.0f, t));
+
     CHECK(view_of(turned).y < -0.1f && near(view_of(turned).x, 4.0f, 0.1f));
     CHECK(near(kbm::length(turned), kbm::length(orbit), 1e-4f) && near(turned.z, orbit.z, 1e-5f));
     turned = kbm::rotate(orbit, up, kbm::DirectLook::yaw(-30.0f, 0.0f, t));
@@ -280,6 +291,7 @@ void direct_look() {
     );
     CHECK(near(kbm::DirectLook::pitch(0.0f, -10.0f, t), -10.0f * kbm::kRadiansPerPixel, 1e-6f));
     const float e0 = kbm::elevation(orbit, up);
+
     const Vec3 lowered =
         kbm::with_elevation(orbit, up, e0 + kbm::DirectLook::pitch(0.0f, -40.0f, t));
     CHECK(kbm::elevation(lowered, up) < e0 && view_of(lowered).z > view_of(orbit).z);
@@ -298,6 +310,7 @@ void direct_look() {
         kbm::elevation(kbm::with_elevation(Vec3{3.0f, 4.0f, 0.0f}, up, -0.5f), up), -0.5f, 1e-5f
     ));
     const Vec3 straight{0.0f, 0.0f, 2.0f};
+
     CHECK(kbm::with_elevation(straight, up, 0.0f).z == 2.0f);  // no way round: left alone
     CHECK(
         kbm::unit_or(Vec3{}, up).z == 1.0f
@@ -315,6 +328,7 @@ void direct_look() {
     // can reach, the stick's y written reads back, through the game's code, as the target that
     // holds it, whichever way the game's invert option is set; never the resting fallback.
     const float limit = kbm::follow_max_elevation();
+
     CHECK(near(limit, 0.99563f, 1e-4f));
     CHECK(
         near(kbm::follow_target_of(limit), 1.0f, 1e-4f)
@@ -323,18 +337,21 @@ void direct_look() {
 
     for (float e = -limit; e <= limit; e += 0.05f) {
         const float w = kbm::follow_target_of(e);
+
         // The game aims the eye at atan(sin(elevation)) = w * 40 degrees.
         CHECK(near(std::atan(std::sin(e)), w * kbm::kFollowTiltRange, 1e-4f));
 
         for (bool inverts : {false, true}) {
             bool fallback = true;
             const float stick = kbm::follow_stick_for(w, inverts);
+
             CHECK(std::fabs(stick) <= 1.0f);
             CHECK(near(game_follow_target(stick, inverts, &fallback), w, 1e-5f) && !fallback);
         }
     }
 
     bool fallback = true;
+
     CHECK(
         game_follow_target(kbm::follow_stick_for(0.0f, true), true, &fallback) == 0.0f && !fallback
     );
@@ -375,6 +392,7 @@ void quick_select() {
 
     for (const Case& c : cases) {
         kbm::RingPointer p;
+
         p.add(c.dx, c.dy, dead);
         const auto [x, y] = p.stick(dead);
         CHECK(kbm::ring_slot(x, y) == c.slot);
@@ -427,10 +445,12 @@ void report() {
     r[4] = 0x10;  // the gamepad's left stick, pushed left
     r[5] = 0x80;
     kbm::Virtual v;
+
     v.held = kbm::kCross | kbm::kStart;
     v.right_x = 0.5f;
     kbm::merge(v, r, 18);
     const std::uint16_t buttons = static_cast<std::uint16_t>(r[0] | (r[1] << 8));
+
     CHECK(
         (buttons & kbm::kCross) == 0 && (buttons & kbm::kStart) == 0
         && (buttons & kbm::kSquare) == 0
@@ -448,14 +468,17 @@ void report() {
 
 void weapon_wheel() {
     const std::array<std::int32_t, 8> slots = {0x0F, 0, 0x0A, 0x10, 0, 0, 0, 0x17};
+
     CHECK(kbm::cycle_item(slots, 0x0F, 1) == 0x0A);  // skips the empty slot
     CHECK(kbm::cycle_item(slots, 0x17, 1) == 0x0F);  // wraps
     CHECK(kbm::cycle_item(slots, 0x0F, -1) == 0x17);
     CHECK(kbm::cycle_item(slots, 0x08, 1) == 0x0F);   // the wrench, not in the ring: the first
     CHECK(kbm::cycle_item(slots, 0x08, -1) == 0x17);  // or the last
     const std::array<std::int32_t, 8> one = {0, 0, 0x0F, 0, 0, 0, 0, 0};
+
     CHECK(kbm::cycle_item(one, 0x0F, 1) == 0x0F);
     const std::array<std::int32_t, 8> none = {};
+
     CHECK(kbm::cycle_item(none, 0x08, 1) == 0x08);
 }
 
@@ -568,16 +591,19 @@ void press_edges() {
     // Held across a change of where the game is: out until let go. Pressed just then: in.
     kbm::Latch latch;
     const kbm::ActionSet esc = kbm::bit(Action::Pause);
+
     CHECK(latch.filter(Context::Play, esc) == esc);
     CHECK(latch.filter(Context::Menu, esc) == 0);
     CHECK(latch.filter(Context::Menu, esc) == 0);
     CHECK(latch.filter(Context::Menu, 0) == 0);
     CHECK(latch.filter(Context::Menu, esc) == esc);
     const kbm::ActionSet enter = kbm::bit(Action::MenuConfirm);
+
     CHECK(latch.filter(Context::Menu, 0) == 0);
     CHECK(latch.filter(Context::Cutscene, enter) == enter);  // down this very tick
     // Pulses: each one a tick down and a tick up, in order.
     kbm::Pulser p;
+
     p.push(kbm::kDown);
     p.push(kbm::kDown);
     p.push(kbm::kCross);
@@ -596,6 +622,7 @@ void press_edges() {
 
     for (int t = 1; t <= 60; ++t) {
         const bool now = r.step(true);
+
         edges += now && !was ? 1 : 0;
         was = now;
 
@@ -611,6 +638,7 @@ void press_edges() {
 void menu_mouse() {
     // The widget under the point.
     const kbm::Rect rects[3] = {{100, 100, 200, 30}, {100, 140, 200, 30}, {0, 0, 0, 0}};
+
     CHECK(kbm::hit_widget(rects, 3, 150.0f, 110.0f) == 0);
     CHECK(kbm::hit_widget(rects, 3, 150.0f, 155.0f) == 1);
     CHECK(kbm::hit_widget(rects, 3, 50.0f, 155.0f) == -1);
@@ -696,6 +724,7 @@ void menu_mouse() {
     CHECK(kbm::grid_step(0, 6, 2, 3) == 0 && kbm::grid_step(-1, 2, 2, 3) == 0);
     // A list's rows: spread (row i's text at y + h / (n + 1) * (i + 1)).
     const kbm::Rect list{100, 100, 200, 100};
+
     CHECK(kbm::list_row(list, 3, 0, 110.0f) == 0);
     CHECK(kbm::list_row(list, 3, 0, 125.0f) == 0);
     CHECK(kbm::list_row(list, 3, 0, 150.0f) == 1);
@@ -711,6 +740,7 @@ void menu_mouse() {
     CHECK(kbm::kScreenWidth == 512.0f && kbm::kScreenHeight == 416.0f);
     // Stepping: 48 pixels along the way it mostly goes.
     kbm::Stepper s;
+
     CHECK(s.step(30.0f, 0.0f) == 0);
     CHECK(s.step(30.0f, 5.0f) == kbm::kRight);
     CHECK(s.step(0.0f, -60.0f) == kbm::kUp);
@@ -727,6 +757,7 @@ void map_drag() {
     // Dragged right, the pan goes back (the map follows the mouse), less at a closer zoom.
     const std::int32_t far = kbm::map_pan(0x08000000, 10.0f, 1.0f, false);
     const std::int32_t near = kbm::map_pan(0x08000000, 10.0f, 2.0f, false);
+
     CHECK(far < near && near < 0x08000000);
     CHECK(kbm::map_pan(0x00000100, 100.0f, 1.0f, false) == 0);
     CHECK(kbm::map_pan(0x0FFFFF00, -100.0f, 1.0f, false) == 0x10000000);
@@ -773,6 +804,7 @@ void text_nav() {
     t[4].cell = 2;
 
     kbm::TextNav nav = kbm::text_nav(t, 5, 240.0f, 195.0f);
+
     CHECK(nav.hit == 3 && nav.selected == 1 && nav.step == kbm::kDown);
     nav = kbm::text_nav(t, 5, 240.0f, 105.0f);
     CHECK(nav.hit == 0 && nav.selected == 1 && nav.step == kbm::kUp);
@@ -813,8 +845,10 @@ void text_nav() {
 void grid_seek() {
     std::vector<kbm::GuiSprite> s;
     float hx = 56.0f, hy = 88.0f;
+
     const auto frame = [&] {
         s.clear();
+
         for (int r = 0; r < 6; ++r) {
             for (int c = 0; c < 4; ++c) {
                 s.push_back(
@@ -824,17 +858,20 @@ void grid_seek() {
                 );
             }
         }
+
         s.push_back({0x259c, hx, hy});
         s.push_back({0x2388, 250.0f, 200.0f});
     };
     frame();
     kbm::GridSeek g;
+
     CHECK(!g.seek(s.data(), static_cast<int>(s.size()), 400.0f, 400.0f, true));
     CHECK(g.seek(s.data(), static_cast<int>(s.size()), 162.7f, 177.6f, true));
 
     int pending = 0;
     std::uint16_t pressed = 0;
     std::uint16_t last = 0;
+
     for (int t = 0; t < 200 && g.active(); ++t) {
         if (pending > 0 && --pending == 0) {
             if (pressed == kbm::kLeft) {
@@ -847,14 +884,17 @@ void grid_seek() {
                 hy = hy > 320.0f ? 88.0f : hy + 48.0f;
             }
         }
+
         frame();
         const std::uint16_t step = g.update(s.data(), static_cast<int>(s.size()), pending == 0);
+
         if (step != 0) {
             pressed = step;
             last = step;
             pending = 3;
         }
     }
+
     CHECK(!g.active() && g.known() && last == kbm::kCross);
     CHECK(hx == 163.0f && hy == 184.0f);
 }
@@ -878,15 +918,19 @@ void gc_vendor() {
 void ring_seek() {
     std::vector<kbm::GuiSprite> s;
     float frame = 1.0f;
+
     const auto draw = [&] {
         s.clear();
+
         for (int i = 0; i < 9; ++i) {
             s.push_back({0x1000u + static_cast<std::uint32_t>(i) * 0x10, 363.0f, 128.0f, 0.0f});
         }
+
         s.push_back({0x2928, 363.0f, 128.0f, frame});
     };
     draw();
     const int n = 10;
+
     // Slots count clockwise from the top right one, 80 pixels out.
     CHECK(kbm::RingSeek::slot_at(s.data(), n, 363.0f + 57.0f, 128.0f - 57.0f) == 0);
     CHECK(kbm::RingSeek::slot_at(s.data(), n, 363.0f, 208.0f) == 3);
@@ -894,24 +938,29 @@ void ring_seek() {
     CHECK(kbm::RingSeek::slot_at(s.data(), n, 363.0f, 128.0f) < 0);
 
     kbm::RingSeek r;
+
     r.seek(6);
     std::vector<std::uint16_t> presses;
     int pending = 0;
     std::uint16_t pressed = 0;
+
     for (int t = 0; t < 300 && r.active(); ++t) {
         if (pending > 0 && --pending == 0) {
             frame = pressed == kbm::kR1   ? std::fmod(frame + 1.0f, 8.0f)
                     : pressed == kbm::kL1 ? std::fmod(frame + 7.0f, 8.0f)
                                           : frame;
         }
+
         draw();
         const std::uint16_t b = r.update(s.data(), n, pending == 0);
+
         if (b != 0) {
             presses.push_back(b);
             pressed = b;
             pending = 3;
         }
     }
+
     // Picked up, then the short way round: 1 to 6 is three back.
     CHECK(!presses.empty() && presses.front() == kbm::kCross && presses.back() == kbm::kCross);
     CHECK(frame == 6.0f);
@@ -950,6 +999,7 @@ void prompts() {
     using kbm::Action;
     using kbm::Context;
     const auto play = kbm::prompt_actions(Context::Play, -1);
+
     CHECK(play[0] == Action::Jump);         // Cross
     CHECK(play[1] == Action::Wrench);       // Square
     CHECK(play[2] == Action::QuickSelect);  // Triangle
@@ -962,15 +1012,18 @@ void prompts() {
     CHECK(kbm::prompt_actions(Context::Play, -1, false, false)[5] == Action::Count);
 
     const auto menu = kbm::prompt_actions(Context::Menu, -1);
+
     CHECK(menu[0] == Action::MenuConfirm);
     CHECK(menu[2] == Action::MenuBack);
     CHECK(menu[3] == Action::MenuCircle);
     // On the map confirm travels (Circle) and Space turns the page (Cross).
     const auto map = kbm::prompt_actions(Context::Menu, -1, true);
+
     CHECK(map[3] == Action::MenuConfirm);
     CHECK(map[0] == Action::Jump);
     // The race's quit dialog: back is Circle.
     CHECK(kbm::prompt_actions(Context::Dialog, kbm::kDialogQuitRace)[3] == Action::MenuBack);
+
     // Where only Start counts, no icon changes.
     for (Action a : kbm::prompt_actions(Context::Cutscene, -1)) {
         CHECK(a == Action::Count);
@@ -979,13 +1032,16 @@ void prompts() {
 
 void manifest(const char* path) {
     std::ifstream f(path);
+
     CHECK(f.good());
     std::stringstream s;
+
     s << f.rdbuf();
     const std::string text = s.str();
 
     for (const kbm::ActionInfo& a : kbm::kActions) {
         const std::size_t at = text.find(std::string("\"key\": \"") + a.key + "\"");
+
         CHECK(at != std::string::npos);
 
         if (at == std::string::npos) {
@@ -994,6 +1050,7 @@ void manifest(const char* path) {
 
         const std::size_t end = text.find('}', at);
         const std::string object = text.substr(at, end - at);
+
         CHECK(object.find("\"type\": \"keybind\"") != std::string::npos);
         CHECK(object.find(std::string("\"default\": \"") + a.fallback + "\"") != std::string::npos);
         CHECK(
@@ -1029,6 +1086,7 @@ void manifest(const char* path) {
         }
 
         const std::size_t at = text.find(std::string("\"id\": \"") + p.id + "\"");
+
         CHECK(at != std::string::npos);
 
         if (at == std::string::npos) {
@@ -1038,6 +1096,7 @@ void manifest(const char* path) {
         const std::size_t open = text.find("\"values\": {", at);
         const std::size_t close = text.find('}', open);
         const std::string values = text.substr(open, close - open);
+
         CHECK(
             text.substr(at, open - at).find(std::string("\"name\": \"") + p.name + "\"")
             != std::string::npos
@@ -1067,6 +1126,7 @@ void manifest(const char* path) {
     // The page's own defaults are the manifest's.
     for (const kbm::controls::PresetValue& v : kbm::controls::kPageDefaults) {
         const std::size_t at = text.find(std::string("\"key\": \"") + v.key + "\"");
+
         CHECK(at != std::string::npos);
 
         if (at == std::string::npos) {
@@ -1077,6 +1137,7 @@ void manifest(const char* path) {
         const std::string_view value = v.value;
         const bool plain = value == "true" || value == "false" || value.find('.') != value.npos;
         const std::string want = plain ? std::string(value) : "\"" + std::string(value) + "\"";
+
         CHECK(object.find("\"default\": " + want) != std::string::npos);
     }
 }
@@ -1099,9 +1160,11 @@ void key_pages() {
 
     // A key given to an action leaves the others of its group; a menu's key may stay in play.
     kbm::Bindings b;
+
     b.binds[static_cast<std::size_t>(Action::MoveForward)] = {26, 82};  // W, Up
     b.binds[static_cast<std::size_t>(Action::MenuUp)] = {82, 0};        // Up
     const auto changed = kbm::controls::give(b, Action::Jump, 26);
+
     CHECK(changed.size() == 2 && changed[0] == Action::Jump && changed[1] == Action::MoveForward);
     CHECK((b.of(Action::MoveForward) == kbm::Binds{82, 0}));
     CHECK((b.of(Action::MenuUp) == kbm::Binds{82, 0}));
@@ -1121,30 +1184,36 @@ void key_pages() {
     // The sensitivity's steps, 0.1 to 3.0 by tenths.
     const kbm::controls::Steps& look = kbm::controls::kSensitivitySteps;
     const auto looks = kbm::controls::step_choices(look, 1.0f);
+
     CHECK(
         looks.labels.size() == 30 && looks.labels.front() == "0.1" && looks.labels.back() == "3.0"
     );
     CHECK(looks.chosen == 9 && kbm::controls::step_value(look, 1.0f, 9) == 1.0);
     // A value the launcher set off the steps is a choice of its own, in its place.
     const auto high = kbm::controls::step_choices(look, 9.8f);
+
     CHECK(high.labels.size() == 31 && high.chosen == 30 && high.labels.back() == "9.8");
     CHECK(kbm::controls::step_value(look, 9.8f, 30) == static_cast<double>(9.8f));
     const auto between = kbm::controls::step_choices(look, 1.25f);
+
     CHECK(between.labels.size() == 31 && between.chosen == 12 && between.labels[12] == "1.25");
     CHECK(between.labels[11] == "1.2" && between.labels[13] == "1.3");
     const auto low = kbm::controls::step_choices(look, 0.05f);
+
     CHECK(low.chosen == 0 && low.labels.front() == "0.05" && low.labels[1] == "0.1");
     CHECK(kbm::controls::step_value(look, 1.0f, 99) == 1.0);
 
     // The aim's sensitivity by twentieths from 0.10 to 2.00.
     const kbm::controls::Steps& aim = kbm::controls::kAimSensitivitySteps;
     const auto aims = kbm::controls::step_choices(aim, 1.0f);
+
     CHECK(
         aims.labels.size() == 39 && aims.labels.front() == "0.10" && aims.labels[8] == "0.50"
         && aims.labels.back() == "2.00"
     );
     CHECK(aims.chosen == 18 && kbm::controls::step_value(aim, 1.0f, 18) == 1.0);
     const auto wide = kbm::controls::step_choices(aim, 3.0f);
+
     CHECK(wide.chosen == 39 && wide.labels.back() == "3.00");
 }
 
@@ -1156,23 +1225,28 @@ void test_gyro_pixels() {
     for (const float sens : {0.1f, 1.0f, 3.7f, 10.0f}) {
         for (const bool invert : {false, true}) {
             kbm::LookTuning t;
+
             t.sensitivity = sens;
             t.sensitivity_y = sens * 0.5f;
             t.invert_y = invert;
             float dx = 0.0f;
             float dy = 0.0f;
+
             kbm::gyro_pixels(0.05f, 0.02f, t, dx, dy);
             // 0.05 rad left; 0.02 rad up, which is a pitch below zero (> 0 looks down).
             CHECK(near(kbm::DirectLook::yaw(dx, dy, t), 0.05f, 1e-5f));
             CHECK(near(kbm::DirectLook::pitch(dx, dy, t), -0.02f, 1e-5f));
         }
     }
+
     // A sensitivity of 0 (a hand-edited file): no division by zero.
     kbm::LookTuning zero;
+
     zero.sensitivity = 0.0f;
     zero.sensitivity_y = 0.0f;
     float dx = 0.0f;
     float dy = 0.0f;
+
     kbm::gyro_pixels(0.05f, 0.02f, zero, dx, dy);
     CHECK(std::isfinite(dx) && std::isfinite(dy));
 }
@@ -1180,6 +1254,7 @@ void test_gyro_pixels() {
 // The edges of each piece: what an odd setting, an odd report or the end of a range does.
 void edges() {
     kbm::Binds b;
+
     // Separators alone, or around a name, hold no bind; a comma at the end is no third bind.
     CHECK(kbm::parse_binds(",, ,", b) && b[0] == 0 && b[1] == 0);
     CHECK(kbm::parse_binds("KeyW,", b) && b[0] == 26 && b[1] == 0);
@@ -1188,20 +1263,26 @@ void edges() {
 
     // The keys' stick: a ramp below zero is no ramp, a walk past 1 is held at the stick's reach.
     kbm::MoveTuning move;
+
     move.rise_ticks = -5.0f;
     kbm::KeyStick keys;
+
     keys.step(false, false, false, true, false, move);
     CHECK(keys.x == 1.0f);
+
     // All four keys: they cancel out, and the stick comes back to rest.
     for (int i = 0; i < 3; ++i) {
         keys.step(true, true, true, true, false, move);
     }
+
     CHECK(keys.x == 0.0f && keys.y == 0.0f);
 
     // The mouse's stick: no up and down sensitivity, no tilt; a huge flick stops at the stick's end.
     kbm::LookTuning look;
+
     look.sensitivity_y = 0.0f;
     kbm::MouseLook m;
+
     m.step(1e6f, 500.0f, false, look);
     CHECK(m.x == 1.0f && m.y == 0.0f);
     m.step(-1e6f, 0.0f, true, look);
@@ -1214,20 +1295,25 @@ void edges() {
     m.reset();
     m.step(0.0f, 80.0f, false, look);
     CHECK(m.y > 0.0f);
+
     for (int i = 0; i < 200; ++i) {
         m.step(0.0f, 0.0f, false, look);
     }
+
     CHECK(m.y == 0.0f);
 
     // The report: a short one (no pressure bytes) takes the buttons and sticks only; one too short
     // for the sticks is left alone.
     kbm::Virtual v;
+
     v.held = kbm::kCross;
     v.left_x = 1.0f;
     std::uint8_t six[6] = {0xFF, 0xFF, 0x80, 0x80, 0x80, 0x80};
+
     kbm::merge(v, six, 6);
     CHECK(six[1] == static_cast<std::uint8_t>(~(kbm::kCross >> 8)) && six[4] != 0x80);
     std::uint8_t five[5] = {0xFF, 0xFF, 0x80, 0x80, 0x80};
+
     kbm::merge(v, five, 5);
     CHECK(five[0] == 0xFF && five[1] == 0xFF && five[4] == 0x80);
     // A stick value past its reach is full travel, and the game reads it back so.
@@ -1245,6 +1331,7 @@ void edges() {
     // The Quick Select: a pointer exactly on the dead zone rests; a dead zone of 0 still caps the
     // pointer (at twice 1 pixel), so turning back answers.
     kbm::RingPointer r;
+
     r.add(30.0f, 0.0f, 30.0f);
     CHECK(r.stick(30.0f).first == 0.0f);
     r.reset();
@@ -1252,16 +1339,20 @@ void edges() {
     CHECK(r.x == 2.0f && r.stick(0.0f).first == 1.0f);
     r.add(-4.0f, 0.0f, 0.0f);
     CHECK(r.stick(0.0f).first == -1.0f);
+
     // The ring's slots at their exact borders, and every way round.
     for (int s = 0; s < 8; ++s) {
         const float a = static_cast<float>(s) * 3.14159265f / 4.0f - 3.14159265f / 2.0f;
+
         CHECK(kbm::ring_slot(std::cos(a), std::sin(a)) == s);
     }
 
     // The weapon wheel: an empty ring keeps what is in hand; nothing in hand starts at the first.
     const std::array<std::int32_t, 8> empty{};
+
     CHECK(kbm::cycle_item(empty, 7, 1) == 7 && kbm::cycle_item(empty, 0, -1) == 0);
     const std::array<std::int32_t, 8> one = {0, 0, 5, 0, 0, 0, 0, 0};
+
     CHECK(kbm::cycle_item(one, 5, 1) == 5 && kbm::cycle_item(one, 0, 1) == 5);
     CHECK(kbm::cycle_item(one, 0, -1) == 5);
 
@@ -1271,33 +1362,43 @@ void edges() {
 
     // The pulses: a fifth waiting one is dropped, the rest go one a tick with a rest between.
     kbm::Pulser p;
+
     for (int i = 0; i < 5; ++i) {
         p.push(static_cast<std::uint16_t>(1u << i));
     }
+
     int sent = 0;
+
     for (int i = 0; i < 12; ++i) {
         sent += p.step() != 0 ? 1 : 0;
     }
+
     CHECK(sent == 4 && p.idle());
     // A held key in a menu repeats: let go one tick in six after the first 24.
     kbm::Repeat rep;
     int released = 0;
+
     for (int i = 0; i < 24 + 12; ++i) {
         released += rep.step(true) ? 0 : 1;
     }
+
     CHECK(released == 2 && !rep.step(false) && rep.ticks == 0);
     // The mouse's steps in a menu: the way it mostly goes wins, a diagonal is not two steps.
     kbm::Stepper st;
+
     CHECK(st.step(47.0f, 46.0f) == 0);
     CHECK(st.step(1.0f, 0.0f) == kbm::kRight);
 
     // The menus' rows and cells off the edges.
     const kbm::Rect list{10, 10, 100, 0};
+
     CHECK(kbm::list_row(list, 3, 0u, 10.0f) == -1);  // no height: no rows
     const kbm::Rect rows{10, 10, 100, 40};
+
     CHECK(kbm::list_row(rows, 0, 0u, 20.0f) == -1 && kbm::list_row(rows, 3, 0u, 50.0f) == -1);
     CHECK(kbm::list_row(rows, 3, 0u, 49.9f) == 2 && kbm::list_row(rows, 3, 0u, 10.0f) == 0);
     kbm::GridLayout grid;
+
     CHECK(kbm::grid_cell_at(grid, 0.0f, 0.0f) == -1);  // no layout read
     grid.rect = {0, 0, 100, 100};
     grid.frame_w = grid.frame_h = 10.0f;
@@ -1313,15 +1414,18 @@ void edges() {
     // Without the lock-strafe mod the strafe key presses nothing, and no icon is drawn for L2's
     // strafe (the first-person key keeps L1).
     const kbm::ActionSet strafe = kbm::bit(Action::Strafe);
+
     CHECK(kbm::buttons_for(kbm::Context::Play, strafe, -1, false, false) == 0);
     CHECK(kbm::buttons_for(kbm::Context::Play, strafe, -1, false, true) == kbm::kL2);
     const auto icons = kbm::prompt_actions(kbm::Context::Play, -1, false, false);
+
     CHECK(icons[5] == Action::Count && icons[4] == Action::FirstPerson);
 
     // The latch: a key held into a new place stays out until let go; one pressed there counts.
     kbm::Latch latch;
     const kbm::ActionSet esc = kbm::bit(Action::Pause);
     const kbm::ActionSet space = kbm::bit(Action::Jump);
+
     CHECK(latch.filter(kbm::Context::Play, esc) == esc);
     CHECK(latch.filter(kbm::Context::Menu, esc | space) == space);
     CHECK(latch.filter(kbm::Context::Menu, esc) == 0);

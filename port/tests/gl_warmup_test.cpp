@@ -83,6 +83,7 @@ int main() {
 
     openrac::test::GlContext context;
     std::string why;
+
     if (!context.open(why) || is_vulkan()) {
         std::printf("SKIP: no OpenGL context: %s\n", why.c_str());
         return openrac::test::kSkip;
@@ -91,10 +92,13 @@ int main() {
     gl_warmup::install(openrac::platform::Window::gl_loader());
     openrac::renderer::Shader shader;
     std::string error;
+
     CHECK(shader.build("warm-up test", kVertex, kFragment, error));
     openrac::renderer::FrameBuffer frame;
+
     CHECK(frame.create(8, 8, error));
     GLuint vao = 0;
+
     glGenVertexArrays(1, &vao);
     glBindVertexArray(vao);
 
@@ -106,17 +110,20 @@ int main() {
 
     // Model the driver returning the same program name for different shader sources.
     const auto new_key = openrac::renderer::program_cache::key(kVertex, "replacement fragment");
+
     gl_warmup::note_program(shader.id(), new_key);
     draw_states(shader, frame);
     CHECK(gl_warmup::counts().noted == 4);
 
     // The warm-up draws both, and leaves the frame and the bound state as they were.
     const std::vector<std::uint8_t> before = frame.read_rgba();
+
     glBindFramebuffer(GL_FRAMEBUFFER, frame.id());
     shader.use();
     gl_warmup::warm();
     CHECK(gl_warmup::counts().warmed == 2);
     GLint program = 0, framebuffer = 0;
+
     glGetIntegerv(kCurrentProgram, &program);
     glGetIntegerv(kDrawFramebufferBinding, &framebuffer);
     CHECK(static_cast<GLuint>(program) == shader.id());
@@ -129,8 +136,10 @@ int main() {
 
     // Joining the optional writer makes the saved-file check independent of scheduler timing.
     const std::filesystem::path states = openrac::cache_folder() / "gl_states";
+
     gl_warmup::finish_cache_save();
     std::error_code saved_error;
+
     CHECK(std::filesystem::exists(states, saved_error));
     CHECK(!std::filesystem::is_empty(states, saved_error));
 
@@ -138,6 +147,8 @@ int main() {
     frame.release();
     shader.release();
     std::error_code ec;
+
     std::filesystem::remove_all(folder, ec);
+
     return openrac::test::result();
 }

@@ -67,6 +67,7 @@ std::array<std::string, 10> g_prompt_keys;
 
 void set_prompt_keys(const std::string* names, int count) {
     g_prompt_keys = {};
+
     for (int i = 0; names != nullptr && i < count && i < 10; ++i) {
         g_prompt_keys[static_cast<std::size_t>(i)] = names[i];
     }
@@ -149,6 +150,7 @@ void game_turret(std::uint32_t moby) {
 
 void game_hoven(std::uint32_t moby) {
     game_turret(moby);
+
     if (g_hoven_aims) {
         at<float>(g_turret_vars + 0x10u) = 0.0f;
         at<float>(g_turret_vars + 0x1Cu) = 1.0f;
@@ -209,9 +211,11 @@ int setting_bool(openrac_mod*, const char* key) {
     if (std::strcmp(key, "key_prompts") == 0) {
         return g_prompts ? 1 : 0;
     }
+
     if (std::strcmp(key, "mouse_low_latency") == 0) {
         return g_low_latency ? 1 : 0;
     }
+
     return std::strcmp(key, "capture_cursor") == 0 || std::strcmp(key, "menu_mouse") == 0 ? 1 : 0;
 }
 
@@ -308,9 +312,11 @@ int host_mod_entry(int index, openrac_mod_entry* out) {
     if (index < 0 || index >= host_mod_count()) {
         return OPENRAC_HOOK_UNKNOWN;
     }
+
     out->id = g_mods[static_cast<std::size_t>(index)];
     out->name = out->id;
     out->version = "1.0.0";
+
     return OPENRAC_HOOK_OK;
 }
 
@@ -404,6 +410,7 @@ void host_capture_mouse(openrac_mod*, int capture) {
 
 openrac_api make_api() {
     openrac_api api{};
+
     api.size = sizeof api;
     api.api_major = OPENRAC_MOD_API_MAJOR;
     api.api_minor = OPENRAC_MOD_API_MINOR;
@@ -434,12 +441,14 @@ openrac_api make_api() {
     api.on_settings = host_on_settings;
     api.mod_count = host_mod_count;
     api.mod_entry = host_mod_entry;
+
     return api;
 }
 
 // A new tick: nothing held, nothing pressed, no motion; then the test's keys.
 void tick() {
     const std::uint32_t t = g_input.tick + 1;
+
     g_input = openrac_input{};
     g_input.size = sizeof g_input;
     g_input.tick = t;
@@ -467,10 +476,12 @@ struct Report {
 // through the mod's callback.
 Report read_pad(std::uint8_t right_x = 0x80) {
     Report r{};
+
     r.bytes[0] = r.bytes[1] = 0xFF;
     r.bytes[2] = r.bytes[3] = r.bytes[4] = r.bytes[5] = 0x80;
     r.bytes[2] = right_x;
     g_pad(g_pad_user, 0, r.bytes, 18);
+
     return r;
 }
 
@@ -505,12 +516,15 @@ void use_camera(std::uint32_t camera, int id) {
 void turrets() {
     constexpr std::uint32_t kMoby = 0x001E8000u;
     constexpr std::uint32_t kVars = 0x001E9000u;
+
     g_turret_vars = kVars;
     auto cannon = reinterpret_cast<void (*)(std::uint32_t)>(g_cannon_hook);
     auto gaspar = reinterpret_cast<void (*)(std::uint32_t)>(g_turret_hook);
     auto hoven = reinterpret_cast<void (*)(std::uint32_t)>(g_hoven_hook);
+
     CHECK(cannon != nullptr && gaspar != nullptr && hoven != nullptr);
     kbm::LookTuning tuning;
+
     const auto manned = [](std::uint8_t state) {
         std::memset(&at<std::uint8_t>(kMoby), 0, 0x100);
         std::memset(&at<std::uint8_t>(kVars), 0, 0x100);
@@ -542,6 +556,7 @@ void turrets() {
     mouse(0.0f, -5000.0f, cannon);
     CHECK(at<float>(kMoby + 0x44u) == -0.7853982f);
     const float yaw = at<float>(kMoby + 0x48u);
+
     mouse(0.0f, 0.0f, cannon);
     CHECK(at<float>(kMoby + 0x48u) == yaw && at<float>(kMoby + 0x44u) == -0.7853982f);
 
@@ -563,12 +578,15 @@ void turrets() {
     // A pause (the turret's update does not run) leaves the hero seated: the first tick after it
     // turns the turret, not the camera.
     at<std::int32_t>(disc().level_mode) = 3;
+
     for (int i = 0; i < 6; ++i) {
         tick();
         read_pad();
     }
+
     at<std::int32_t>(disc().level_mode) = 0;
     const float paused_yaw = at<float>(kMoby + 0x48u);
+
     mouse(30.0f, 0.0f, gaspar);
     CHECK(at<float>(kMoby + 0x48u) < paused_yaw);
 
@@ -579,6 +597,7 @@ void turrets() {
     mouse(30.0f, -20.0f, hoven);
     const float hoven_yaw = at<float>(kMoby + 0x48u);
     const float hoven_pitch = at<float>(kVars + 0x74u);
+
     CHECK(hoven_yaw < 0.0f && hoven_pitch > 0.0f && at<float>(kVars + 0x1Cu) == 1.0f);
     g_hoven_aims = false;
     at<float>(kVars + 0x1Cu) = 0.5f;
@@ -602,6 +621,7 @@ void direct_camera() {
     const kbm_disc& d = disc();
     auto camera = reinterpret_cast<void (*)(std::uint32_t)>(g_camera_hook);
     const kbm::Vec3 target{10.0f, 20.0f, 5.0f};
+
     const kbm::Vec3 orbit{
         -4.0f, 0.0f, 1.0f
     };  // the eye west of Ratchet and above him: it looks east
@@ -620,12 +640,15 @@ void direct_camera() {
     tick();
     g_input.mouse_dx = 30.0f;
     Report r = read_pad();
+
     CHECK(r.bytes[2] == 0x80 && r.bytes[3] == 0x80);
     camera(kCamera);
     kbm::LookTuning tuning;
+
     const kbm::Vec3 turned =
         kbm::rotate(orbit, kbm::kWorldUp, kbm::DirectLook::yaw(30.0f, 0.0f, tuning));
     const kbm::Vec3 o = vec_at(kCameraState + KBM_FOLLOW_ORBIT);
+
     CHECK(close_to(o.x, turned.x) && close_to(o.y, turned.y) && close_to(o.z, turned.z));
     CHECK(-o.y < -0.1f);  // the view (eye to Ratchet) turned south: right
     CHECK(close_to(vec_at(kCameraState + KBM_FOLLOW_ORBIT_SMOOTH).y, turned.y));
@@ -678,14 +701,17 @@ void direct_camera() {
 
     // Mouse up: the eye goes down (the view looks up), and the game is asked to hold it there.
     const float before = kbm::elevation(vec_at(kCameraState + KBM_FOLLOW_ORBIT), kbm::kWorldUp);
+
     tick();
     g_input.mouse_dy = -40.0f;
     r = read_pad();
     CHECK(r.bytes[3] == 0x80);
     camera(kCamera);
     const float after = kbm::elevation(vec_at(kCameraState + KBM_FOLLOW_ORBIT), kbm::kWorldUp);
+
     CHECK(close_to(after, before + kbm::DirectLook::pitch(0.0f, -40.0f, tuning)) && after < before);
     const float w = at<float>(kCameraState + KBM_FOLLOW_TILT);
+
     CHECK(
         close_to(w, kbm::follow_target_of(after))
         && at<float>(kCameraState + KBM_FOLLOW_TILT_RATE) == 0.0f
@@ -698,6 +724,7 @@ void direct_camera() {
     read_pad();
     camera(kCamera);
     const float again = kbm::elevation(vec_at(kCameraState + KBM_FOLLOW_ORBIT), kbm::kWorldUp);
+
     CHECK(again < after - 0.01f);
     CHECK(close_to(
         at<float>(d.pad_sticks + 4u), kbm::follow_stick_for(kbm::follow_target_of(again), true)
@@ -715,6 +742,7 @@ void direct_camera() {
 
     // The pad's right stick off centre: the camera is the pad's; the mouse's hold lets go.
     const kbm::Vec3 still = vec_at(kCameraState + KBM_FOLLOW_ORBIT);
+
     at<float>(d.pad_sticks + 4u) = 0.25f;
     tick();
     g_input.mouse_dx = 30.0f;
@@ -750,9 +778,11 @@ void direct_camera() {
     r = read_pad();
     CHECK(r.bytes[2] == 0x80 && r.bytes[3] == 0x80);
     const kbm::Vec3 look = vec_at(kCamera);
+
     CHECK(look.y < -0.01f && look.z > 0.01f);  // right, and up
     CHECK(close_to(kbm::length(look), 1.0f));
     const float tilt = at<float>(kCameraState + KBM_FIRST_PERSON_TILT);
+
     CHECK(close_to(tilt, kbm::DirectLook::pitch(30.0f, -30.0f, tuning)) && tilt < 0.0f);
     CHECK(close_to(kbm::elevation(look, kbm::kWorldUp), -tilt));
 
@@ -796,6 +826,7 @@ void gyro_camera() {
     auto camera = reinterpret_cast<void (*)(std::uint32_t)>(g_camera_hook);
     const kbm::Vec3 target{10.0f, 20.0f, 5.0f};
     const kbm::Vec3 orbit{-4.0f, 0.0f, 1.0f};
+
     const auto follow = [&] {
         use_camera(kCamera, 0);
         set_vec(d.cameras + KBM_CAMERAS_UP, {0.0f, 0.0f, 1.0f});
@@ -818,10 +849,12 @@ void gyro_camera() {
     g_input.captured = 0;
     g_gyro_yaw = -0.05f;
     Report r = read_pad();
+
     CHECK(r.bytes[2] == 0x80);
     camera(kCamera);
     const kbm::Vec3 turned = kbm::rotate(orbit, kbm::kWorldUp, -0.05f);
     const kbm::Vec3 o = vec_at(kCameraState + KBM_FOLLOW_ORBIT);
+
     CHECK(close_to(o.x, turned.x) && close_to(o.y, turned.y));
     // The cursor free: the mouse's motion beside it is not counted.
     follow();
@@ -853,6 +886,7 @@ void gyro_camera() {
     g_gyro_pitch = 0.05f;
     read_pad();
     const kbm::Vec3 look = vec_at(kCamera);
+
     CHECK(look.y < -0.01f && look.z > 0.01f);
     CHECK(close_to(at<float>(kCameraState + KBM_FIRST_PERSON_TILT), -0.05f));
 
@@ -875,7 +909,9 @@ void gyro_camera() {
 void prompts() {
     const kbm_disc& d = disc();
     constexpr std::uint32_t kBank = 0x001A0000u;
+
     std::memcpy(g_memory.data() + d.font_bank, &kBank, 4);
+
     for (std::uint32_t f = 0; f < 3; ++f) {
         const std::uint16_t texels =
             static_cast<std::uint16_t>(f * openrac::key_prompts::kFontBytes / 16);
@@ -884,18 +920,23 @@ void prompts() {
         std::memcpy(g_memory.data() + d.font_table + 16 * (f + 1) + 8, &texels, 2);
         std::memcpy(g_memory.data() + d.font_table + 16 * (f + 1) + 0xA, &clut, 2);
     }
+
     for (std::uint32_t i = 0; i < 3 * openrac::key_prompts::kFontBytes; ++i) {
         g_memory[kBank + i] = static_cast<std::uint8_t>(i % 32);
     }
+
     for (std::uint32_t f = 0; f < 3; ++f) {
         draw_tabs(g_memory.data() + kBank + f * openrac::key_prompts::kFontBytes);
     }
+
     // The palette: grey levels, entry 0 clear.
     for (std::uint32_t i = 1; i < 256; ++i) {
         std::uint8_t* e = g_memory.data() + kBank + 3 * openrac::key_prompts::kFontBytes + 4 * i;
+
         e[0] = e[1] = e[2] = static_cast<std::uint8_t>(i);
         e[3] = 0x80;
     }
+
     const std::vector<std::uint8_t> game(
         g_memory.begin() + kBank, g_memory.begin() + kBank + 0x18400
     );
@@ -907,6 +948,7 @@ void prompts() {
     };
 
     const openrac_api api = make_api();
+
     CHECK(openrac::keyboard_mouse::load(&api, reinterpret_cast<openrac_mod*>(1)) == 0);
     at<std::int32_t>(d.level_mode) = 0;
 
@@ -946,6 +988,7 @@ void run() {
     const auto query = openrac::keyboard_mouse::query;
     const auto load = openrac::keyboard_mouse::load;
     openrac_mod_info info{};
+
     info.size = sizeof info;
     query(&info);
     CHECK(
@@ -958,6 +1001,7 @@ void run() {
         g_functions.clear();
         g_taken = 0;
         const openrac_api api = make_api();
+
         CHECK(load(&api, reinterpret_cast<openrac_mod*>(1)) == 0);
         CHECK(g_failed.empty());
         CHECK(g_taken == (OPENRAC_INPUT_KEYBOARD | OPENRAC_INPUT_MOUSE));
@@ -979,6 +1023,7 @@ void run() {
     }
 
     const kbm_disc& d = disc();
+
     at<std::int32_t>(d.level_mode) = 0;  // in play
     const std::uint32_t hero = d.hero;
 
@@ -987,11 +1032,13 @@ void run() {
     hold(26);
     hold(44);
     Report r = read_pad();
+
     CHECK(kbm::game_axis(r.bytes[5]) == -1.0f && r.bytes[4] == 0x80);
     CHECK(r.held(kbm::kCross) && !r.held(kbm::kCircle));
     CHECK(g_capture == 1);
     // The same tick read again (the second port, a second read): the same report.
     Report again = read_pad();
+
     CHECK(std::memcmp(again.bytes, r.bytes, 18) == 0);
 
     // Left click fires; the mouse moving right turns the camera right.
@@ -1478,6 +1525,7 @@ void run() {
     press(20);
     read_pad();
     auto camera = reinterpret_cast<void (*)(std::uint32_t)>(g_camera_hook);
+
     g_camera_calls = g_look_calls = 0;
     camera(0x1000);
     CHECK(g_camera_calls == 1 && g_look_calls == 1 && g_look_x == 1.0f);
@@ -1493,16 +1541,20 @@ void run() {
     // which has V.
     for (const bool with : {false, true}) {
         g_mods.clear();
+
         if (with) {
             g_mods.push_back("lock-strafe");
         }
+
         const openrac_api api = make_api();
+
         CHECK(load(&api, reinterpret_cast<openrac_mod*>(1)) == 0);
         at<std::int32_t>(d.level_mode) = 0;
         tick();
         hold(225);
         CHECK(read_pad().held(kbm::kL2) == with);
     }
+
     g_mods.clear();
 
     prompts();

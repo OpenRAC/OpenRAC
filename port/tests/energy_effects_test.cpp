@@ -34,6 +34,7 @@ int main() {
     CHECK(!energy::look_of(OPENRAC_MOBY_MATERIAL_TINT, 0x20FF40));
     CHECK(!energy::look_of(OPENRAC_MOBY_MATERIAL_OBSIDIAN, 0x20FF40));
     const auto look = energy::look_of(OPENRAC_MOBY_MATERIAL_ENERGY_AT(8), 0x20FF40);
+
     CHECK(look && look->level == 8 && look->rgb == 0x20FF40);
     CHECK(energy::look_of(OPENRAC_MOBY_MATERIAL_ENERGY, 0xFF0000)->level == 0);
 
@@ -57,13 +58,16 @@ int main() {
     // alpha as it was.
     const std::uint32_t blue = 0x60FF4010u;
     const std::uint32_t green = energy::colour(blue, *look);
+
     CHECK(channel(green, 24) == 0x60);
     CHECK(channel(green, 8) > 2 * channel(green, 0) && channel(green, 8) > 2 * channel(green, 16));
     // White at the top level saturates the colour's own channel, never past 0xFF.
     const energy::Look top{0x20FF40, OPENRAC_MOBY_MATERIAL_ENERGY_TOP};
+
     CHECK(channel(energy::colour(0x80FFFFFFu, top), 8) == 0xFF);
     // A higher level is brighter; black stays black.
     const energy::Look low{0x20FF40, 0};
+
     CHECK(
         channel(energy::colour(0x80404040u, top), 8) > channel(energy::colour(0x80404040u, low), 8)
     );
@@ -77,6 +81,7 @@ int main() {
         {{-1, -1, 2, 1}, {1, -1, 2, 1}, {-1, 1, 2, 1}, {1, 1, 2, 1}}, {blue, blue, blue, blue}
     };
     Quad ribbon = quad;
+
     energy::apply(quad, top, true);
     energy::apply(ribbon, top, false);
     CHECK(std::fabs(quad.corner[3][0] - 4.0f / 3.0f) < 1e-4f);
@@ -84,5 +89,6 @@ int main() {
     CHECK(quad.corner[2][2] == 2.0f);
     CHECK(ribbon.corner[3][0] == 1.0f);
     CHECK(quad.rgba[0] == energy::colour(blue, top) && ribbon.rgba[3] == quad.rgba[3]);
+
     return openrac::test::result();
 }

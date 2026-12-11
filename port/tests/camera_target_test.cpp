@@ -19,6 +19,7 @@ void test_focus(const openrac::game::rac1::GameAddresses& addresses) {
     using namespace openrac;
     std::vector<std::uint8_t> ram(32u * 1024 * 1024);
     constexpr std::uint32_t record = 0x200000, saved = 0x201000;
+
     const auto read = [&] {
         return game::rac1::read_game_state(ram, addresses);
     };
@@ -29,6 +30,7 @@ void test_focus(const openrac::game::rac1::GameAddresses& addresses) {
     put(ram, saved + 0x44, 2.f);
     put(ram, saved + 0x48, 3.f);
     const auto focus = read();
+
     CHECK(focus.camera_target && *focus.camera_target == renderer::Vec3({1, 2, 3}));
     CHECK(focus.camera_target_id == (std::uint64_t(record) << 32 | saved));
     // Moving/orbiting the eye must not be mistaken for movement of its tracking target.
@@ -52,11 +54,14 @@ void test_focus(const openrac::game::rac1::GameAddresses& addresses) {
 int main() {
     for (const auto version : {"rac1-pal", "rac1-ntsc"}) {
         const auto& profile = openrac::host::game_profile(version);
+
         CHECK(
             bool(profile.level_geometry_preparer()) == (std::string_view(version) == "rac1-ntsc")
         );
+
         if (const auto prepare = profile.level_geometry_preparer()) {
             openrac::scene::LevelData level;
+
             level.game = "rac1";
             // Missing and truncated replacement meshes retain their original geometry.
             prepare(level);
@@ -67,16 +72,20 @@ int main() {
             prepare(level);
             CHECK(level.vertices.empty() && level.indices.empty() && level.materials.empty());
         }
+
         CHECK(profile.floats_on_water(695));
         CHECK(!profile.floats_on_water(0));
         CHECK(!profile.floats_on_water(694));
         CHECK(!profile.floats_on_water(696));
     }
+
     test_focus(openrac::game::rac1::kRac1Ntsc);
     test_focus(openrac::game::rac1::kRac1Pal);
+
     for (int level = 0; level < 19; ++level) {
         test_focus(openrac::game::rac1::kRac1NtscLevels[level]);
         test_focus(openrac::game::rac1::kRac1PalLevels[level]);
     }
+
     return openrac::test::result();
 }

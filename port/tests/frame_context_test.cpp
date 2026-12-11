@@ -24,6 +24,7 @@ constexpr graph::State kRead{
 // writer.
 graph::Plan image_plan(bool writer, bool discard = false, std::uint64_t generation = 0) {
     graph::Graph builder;
+
     const auto image = builder.import_image(
         "shared colour",
         {{1, generation}, 1, 1, graph::Aspect::Colour, writer ? graph::State{} : kRead, !writer}
@@ -31,10 +32,12 @@ graph::Plan image_plan(bool writer, bool discard = false, std::uint64_t generati
     CHECK(image);
     // A discarded attachment invalidates contents without changing the storage writer case.
     auto state = kRead;
+
     // Discard invalidation requires an attachment write in the synthetic contract.
     if (writer) {
         state = discard ? kDiscard : kWrite;
     }
+
     builder.add_pass(
         {writer ? "producer" : "consumer",
          {{*image,
@@ -50,11 +53,14 @@ graph::Plan image_plan(bool writer, bool discard = false, std::uint64_t generati
     }
 
     const auto plan = builder.compile(graph::DeclarationRetention::Retain);
+
     // Print the rejected synthetic contract before the assertion reports failure.
     if (!plan) {
         std::fprintf(stderr, "%s\n", plan.error().message.c_str());
     }
+
     CHECK(plan);
+
     return *plan;
 }
 
@@ -76,9 +82,11 @@ void record_all(
 // Joins aliases and tracks a producer through its export into another graph's consumer.
 void test_cross_graph_dependencies() {
     graph::FrameContext frame;
+
     record_all(frame, image_plan(true));
     record_all(frame, image_plan(false));
     const auto plan = frame.compile();
+
     CHECK(plan);
     CHECK(plan->resources.size() == 1);
     CHECK(plan->resources[0].first == 0);
@@ -100,6 +108,7 @@ void test_cross_graph_dependencies() {
 // A later local import cannot silently revive contents discarded by a preceding declared writer.
 void test_discard_across_graphs() {
     graph::FrameContext frame;
+
     record_all(frame, image_plan(true, true));
     record_all(frame, image_plan(false));
     CHECK(!frame.compile());
@@ -109,9 +118,11 @@ void test_discard_across_graphs() {
 // producer.
 void test_opaque_boundary() {
     graph::FrameContext frame;
+
     record_all(frame, image_plan(true, true));
     record_all(frame, image_plan(false), graph::FrameEntry::Opaque);
     const auto plan = frame.compile();
+
     CHECK(plan);
     CHECK(plan->passes[1].name.find("opaque") != std::string::npos);
     CHECK(plan->resources[0].last == 2);
@@ -124,13 +135,16 @@ void test_nested_completion() {
     const auto parent = image_plan(true);
     const auto child = image_plan(false);
     const auto event = frame.record(parent, 0, graph::FrameEntry::Declared);
+
     CHECK(event);
     record_all(frame, child);
     CHECK(frame.complete(parent, 0, *event));
     const auto exported = frame.record(parent, 1, graph::FrameEntry::Declared);
+
     CHECK(exported);
     CHECK(frame.complete(parent, 1, *exported));
     const auto plan = frame.compile();
+
     CHECK(plan);
     CHECK(plan->passes.size() == 4);
     CHECK(plan->passes[2].name == "producer (callback completion)");
@@ -140,8 +154,10 @@ void test_nested_completion() {
 // Recycled allocations require distinct generations, and normal plans retain no diagnostic copies.
 void test_retention_and_generations() {
     graph::Graph empty;
+
     CHECK(empty.compile()->declarations.empty());
     graph::FrameContext frame;
+
     record_all(frame, image_plan(true));
     record_all(frame, image_plan(false, false, 1));
     CHECK(frame.compile()->resources.size() == 2);
@@ -151,6 +167,7 @@ void test_retention_and_generations() {
 // Separate buffer byte intervals retain their initialization and dependencies across subgraphs.
 void test_partial_buffers() {
     graph::Graph writer;
+
     const auto buffer = writer.import_buffer(
         "shared buffer",
         {{2, 1}, 16, {graph::Stage::None, graph::Access::None, graph::Layout::Buffer}, false}
@@ -164,6 +181,7 @@ void test_partial_buffers() {
            {graph::Stage::ComputeShader, graph::Access::Write, graph::Layout::Buffer}}}}
     );
     graph::Graph reader;
+
     const auto alias = reader.import_buffer(
         "same buffer",
         {{2, 1}, 16, {graph::Stage::All, graph::Access::ReadWrite, graph::Layout::Buffer}, true}
@@ -177,6 +195,7 @@ void test_partial_buffers() {
            {graph::Stage::ComputeShader, graph::Access::Read, graph::Layout::Buffer}}}}
     );
     graph::FrameContext frame;
+
     record_all(frame, *writer.compile(graph::DeclarationRetention::Retain));
     record_all(frame, *reader.compile(graph::DeclarationRetention::Retain));
     CHECK(frame.compile());
@@ -197,24 +216,29 @@ void test_invalid_capture() {
     const auto source = image_plan(true);
     graph::FrameContext frame;
     const auto event = frame.record(source, 0, graph::FrameEntry::Declared);
+
     CHECK(event);
     CHECK(!frame.compile());
     CHECK(frame.complete(source, 0, *event));
     auto changed = source;
+
     std::get<graph::ImageDesc>(changed.resources[0].description).mips = 2;
     CHECK(!frame.record(changed, 0, graph::FrameEntry::Declared));
     CHECK(!frame.compile());
     graph::FrameContext duplicate;
     const auto second = duplicate.record(source, 0, graph::FrameEntry::Declared);
+
     CHECK(second);
     CHECK(duplicate.complete(source, 0, *second));
     CHECK(!duplicate.complete(source, 0, *second));
     CHECK(!duplicate.compile());
 
     auto foreign = image_plan(true);
+
     foreign.declarations.front().images.front().image =
         source.declarations.front().images.front().image;
     graph::FrameContext invalid_owner;
+
     CHECK(!invalid_owner.record(foreign, 0, graph::FrameEntry::Declared));
     CHECK(!invalid_owner.compile());
 }

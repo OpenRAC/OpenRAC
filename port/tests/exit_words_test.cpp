@@ -74,6 +74,7 @@ void test_every_language_has_each_text() {
     for (int t = 0; t < kTextCount; ++t) {
         for (int lang = 0; lang < kLanguages; ++lang) {
             const char* text = kWords[t].text[lang];
+
             CHECK(text != nullptr && text[0] != 0);
         }
     }
@@ -85,6 +86,7 @@ void test_each_text_fits_the_game() {
         for (int lang = 0; lang < kLanguages; ++lang) {
             const int letters = game_letters(kWords[t].text[lang]);
             const bool fits = letters > 0 && letters <= static_cast<int>(kLongest[t]);
+
             CHECK(fits);
 
             // Says which one, for the log of a failed run.
@@ -105,6 +107,7 @@ void test_each_text_is_translated() {
     for (int t = 0; t < kTextCount; ++t) {
         for (int lang = 1; lang < kLanguages; ++lang) {
             const bool same = std::strcmp(kWords[t].text[lang], kWords[t].text[0]) == 0;
+
             CHECK(!same || (t == kNo && (lang == kSpanish || lang == kItalian)));
         }
     }

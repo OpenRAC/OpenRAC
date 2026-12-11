@@ -33,12 +33,15 @@ GpuCullView camera_view() {
     constexpr float kNear = 0.05f;
     constexpr float kFar = 4000.0f;
     GpuCullView view;
+
     const auto projection =
         openrac::renderer::perspective_reversed(kFovY, kWidth / kHeight, kNear, kFar);
     const auto eye = openrac::renderer::look_along({0, 0, 0}, {0, 0, -1}, {0, 1, 0});
+
     view.clip = openrac::renderer::multiply(projection, eye);
     view.viewport = {0.0f, 0.0f, kWidth, kHeight};
     view.coverage = true;
+
     return view;
 }
 
@@ -51,10 +54,12 @@ public:
     float unit() {
         m_state += 0x9e3779b97f4a7c15ull;
         std::uint64_t z = m_state;
+
         z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9ull;
         z = (z ^ (z >> 27)) * 0x94d049bb133111ebull;
         z ^= z >> 31;
         constexpr double kTwoTo53 = 9007199254740992.0;  // the double's mantissa range
+
         return static_cast<float>(static_cast<double>(z >> 11) / kTwoTo53);
     }
 
@@ -68,6 +73,7 @@ std::array<float, 2> to_pixels(const GpuCullView& view, const Box& point) {
     const float x = ((m[0] * point[0] + m[4] * point[1]) + m[8] * point[2]) + m[12];
     const float y = ((m[1] * point[0] + m[5] * point[1]) + m[9] * point[2]) + m[13];
     const float w = ((m[3] * point[0] + m[7] * point[1]) + m[11] * point[2]) + m[15];
+
     return {
         view.viewport[0] + (x / w * 0.5f + 0.5f) * view.viewport[2],
         view.viewport[1] + (y / w * 0.5f + 0.5f) * view.viewport[3]
@@ -113,8 +119,10 @@ void test_bounds_over_a_centre_are_kept() {
     constexpr float kHalf = 0.005f;
     const Box low{-kHalf, -kHalf, -100.0f - kHalf};
     const Box high{kHalf, kHalf, -100.0f + kHalf};
+
     CHECK(openrac::renderer::covers_a_sample(view, {-1.0f, -1.0f, -11.0f}, {1.0f, 1.0f, -9.0f}));
     const float half_pixel = 100.0f * std::tan(std::numbers::pi_v<float> / 6.0f) / kHeight;
+
     CHECK(
         openrac::renderer::covers_a_sample(
             view,
@@ -128,6 +136,7 @@ void test_bounds_over_a_centre_are_kept() {
 void test_bounds_between_centres_are_dropped() {
     const GpuCullView view = camera_view();
     constexpr float kHalf = 0.001f;  // a fiftieth of a pixel at 100 units
+
     CHECK(!openrac::renderer::covers_a_sample(
         view, {-kHalf, -kHalf, -100.0f - kHalf}, {kHalf, kHalf, -100.0f + kHalf}
     ));
@@ -139,10 +148,12 @@ void test_what_cannot_be_tested_is_kept() {
     GpuCullView view = camera_view();
     const Box low{-0.001f, -0.001f, -0.01f};
     const Box high{0.001f, 0.001f, 0.01f};
+
     CHECK(openrac::renderer::covers_a_sample(view, low, high));
     constexpr float kHalf = 0.001f;
     const Box far_low{-kHalf, -kHalf, -100.0f - kHalf};
     const Box far_high{kHalf, kHalf, -100.0f + kHalf};
+
     view.samples = 4;
     CHECK(openrac::renderer::covers_a_sample(view, far_low, far_high));
     view.samples = 1;
@@ -165,6 +176,7 @@ void test_no_dropped_bounds_lights_a_centre() {
         const float distance = 50.0f + 1950.0f * random.unit();
         const float pixel = distance * 2.0f * std::tan(std::numbers::pi_v<float> / 6.0f) / kHeight;
         const float size = pixel * (0.01f + 2.0f * random.unit());
+
         const Box centre{
             (random.unit() - 0.5f) * distance, (random.unit() - 0.5f) * distance * 0.5f, -distance
         };
@@ -213,5 +225,6 @@ int main() {
     test_bounds_between_centres_are_dropped();
     test_what_cannot_be_tested_is_kept();
     test_no_dropped_bounds_lights_a_centre();
+
     return openrac::test::result();
 }

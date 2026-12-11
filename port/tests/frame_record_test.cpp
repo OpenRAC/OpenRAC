@@ -20,6 +20,7 @@ namespace {
 
 FrameCommand op(FrameOp kind, std::uint32_t index = 0) {
     FrameCommand c;
+
     c.op = kind;
     c.index = index;
     return c;
@@ -28,6 +29,7 @@ FrameCommand op(FrameOp kind, std::uint32_t index = 0) {
 // A frame with no display list: its commands, in call order, are the frame.
 void order_without_dma() {
     FrameRecorder recorder;
+
     recorder.push(op(FrameOp::Clear));
     recorder.push(op(FrameOp::World, 0x0F));
     recorder.push(op(FrameOp::WorldMobys));
@@ -36,24 +38,32 @@ void order_without_dma() {
     recorder.push(op(FrameOp::Fill));
     recorder.close();
     const FrameRecording* r = recorder.latest_unanchored();
+
     CHECK(r != nullptr);
+
     if (r == nullptr) {
         return;
     }
+
     CHECK(r->serial == recorder.latest_serial());
     CHECK(r->commands.size() == 5);
     const FrameOp expected[] =
         {FrameOp::Clear, FrameOp::World, FrameOp::WorldMobys, FrameOp::UiItem, FrameOp::Fill};
+
     for (std::size_t i = 0; i < 5 && i < r->commands.size(); ++i) {
         CHECK(r->commands[i].op == expected[i]);
         CHECK(r->commands[i].anchor == 0);
     }
+
     // No list: placed at its start, in order.
     const auto places = place_commands(*r, {});
+
     CHECK(places.size() == 5);
+
     for (const std::size_t p : places) {
         CHECK(p == 0);
     }
+
     CHECK(recorder.match(std::vector<std::uint32_t>{0x1000}) == nullptr);
 }
 
@@ -61,6 +71,7 @@ void order_without_dma() {
 // anchor follow the one before; an anchor the list never reached drops its command.
 void anchors_place_commands() {
     FrameRecorder recorder;
+
     recorder.push(op(FrameOp::Fill));  // before any anchor: the list's start
     recorder.set_anchor(0x2000);
     recorder.push(op(FrameOp::World));
@@ -75,11 +86,15 @@ void anchors_place_commands() {
     // The list: tags at 0x2000 (after a tag elsewhere, a called packet), 0x2020, 0x2040, 0x2080.
     const std::vector<std::uint32_t> tags{0x00500000, 0x2000, 0x2020, 0x2040, 0x00600000, 0x2080};
     const FrameRecording* r = recorder.match(tags);
+
     CHECK(r != nullptr);
+
     if (r == nullptr) {
         return;
     }
+
     const auto places = place_commands(*r, tags);
+
     CHECK(places.size() == 6);
     CHECK(places[0] == 0);
     CHECK(places[1] == 1 && places[2] == 1);
@@ -89,6 +104,7 @@ void anchors_place_commands() {
     // A tag whose address repeats later (a subroutine called twice) is found from the last place.
     const std::vector<std::uint32_t> again{0x2040, 0x2000, 0x2040, 0x2080};
     const auto later = place_commands(*r, again);
+
     CHECK(later[1] == 1 && later[3] == 2 && later[5] == 3);
 }
 
@@ -97,6 +113,7 @@ void anchors_place_commands() {
 // and an empty recording (a fade's ticks, which send the last list again) does not hide it.
 void late_and_resent_lists() {
     FrameRecorder recorder;
+
     // Tick 1 builds in buffer A, tick 2 in buffer B.
     recorder.set_anchor(0xA000);
     recorder.push(op(FrameOp::World, 1));
@@ -108,6 +125,7 @@ void late_and_resent_lists() {
     const std::vector<std::uint32_t> list_b{0xB000};
     const FrameRecording* a = recorder.match(list_a);
     const FrameRecording* b = recorder.match(list_b);
+
     CHECK(a != nullptr && a->commands[0].index == 1);
     CHECK(b != nullptr && b->commands[0].index == 2);
     // A fade: nothing recorded for two ticks, list A sent again.
@@ -121,12 +139,14 @@ void late_and_resent_lists() {
     recorder.close();
     a = recorder.match(list_a);
     CHECK(a != nullptr && a->commands[0].index == 3);
+
     // Only kKept recordings are kept: after four more, tick 2's is gone.
     for (int i = 0; i < 4; ++i) {
         recorder.set_anchor(0xC000);
         recorder.push(op(FrameOp::World, 10));
         recorder.close();
     }
+
     CHECK(recorder.match(list_b) == nullptr);
     // close() forgets the anchor.
     CHECK(recorder.anchor() == 0);
@@ -139,19 +159,24 @@ void late_and_resent_lists() {
 void screen_effects_kept() {
     FrameRecorder recorder;
     ScreenEffect soften;
+
     soften.kind = ScreenEffectKind::Soften;
     soften.strength = 0x80;
     recorder.push_screen_effect(soften);
     recorder.close();
     const FrameRecording* r = recorder.latest_unanchored();
+
     CHECK(r != nullptr);
+
     if (r != nullptr) {
         CHECK(r->commands.size() == 1 && r->commands[0].op == FrameOp::ScreenEffect);
         CHECK(r->screen_effects.size() == 1 && r->screen_effects[0] == soften);
         FrameRecording copy = *r;
+
         copy.clear();
         CHECK(copy.screen_effects.empty() && copy.empty());
     }
+
     CHECK(recorder.open().screen_effects.empty());
 }
 
@@ -162,6 +187,7 @@ void test_dropped_anchor_keeps_its_unanchored_followers_dropped() {
     constexpr std::uint32_t kMissing = 0x2000;
     constexpr std::uint32_t kResumed = 0x3000;
     FrameRecorder recorder;
+
     recorder.set_anchor(kReached);
     recorder.push(op(FrameOp::World));
     recorder.set_anchor(kMissing);
@@ -175,6 +201,7 @@ void test_dropped_anchor_keeps_its_unanchored_followers_dropped() {
     const std::uint32_t tags[]{kReached, kResumed};
     const std::vector<std::size_t> places = place_commands(recorder.open(), tags);
     const std::vector<std::size_t> expected{0, kDropped, kDropped, kDropped, 1};
+
     CHECK(places == expected);
 }
 
@@ -185,6 +212,7 @@ void test_texture_paging_preserves_walk_order() {
     constexpr std::uint32_t kDraw = 0x2000;
     constexpr std::uint32_t kExit = 0x4000;
     FrameRecorder recorder;
+
     recorder.set_anchor(kUpload);
     recorder.push(op(FrameOp::Picture));
     recorder.set_anchor(kDraw);
@@ -199,6 +227,7 @@ void test_texture_paging_preserves_walk_order() {
     const std::uint32_t tags[]{kUpload, kDraw, kExit};
     const std::vector<std::size_t> places = place_commands(recorder.open(), tags);
     const std::vector<std::size_t> expected{0, 1, 2, kDropped, kDropped};
+
     CHECK(places == expected);
 }
 
@@ -207,6 +236,7 @@ void test_unchanged_cursor_and_terminal_tag() {
     // Native draws append no packet, so both draws can precede the same eventual END tag.
     constexpr std::uint32_t kEnd = 0x2000;
     FrameRecorder recorder;
+
     recorder.set_anchor(kEnd);
     recorder.push(op(FrameOp::UiQuad));
     recorder.push(op(FrameOp::UiQuad));
@@ -214,6 +244,7 @@ void test_unchanged_cursor_and_terminal_tag() {
 
     const std::uint32_t tags[]{kEnd};
     const FrameRecording* recording = recorder.match(tags);
+
     CHECK(recording != nullptr);
 
     // A failed match has no placement to inspect.
@@ -222,6 +253,7 @@ void test_unchanged_cursor_and_terminal_tag() {
     }
 
     const std::vector<std::size_t> expected{0, 0};
+
     CHECK(place_commands(*recording, tags) == expected);
 }
 
@@ -246,6 +278,7 @@ void test_rebuilt_list_does_not_revive_stale_ui() {
     constexpr std::uint32_t kShrubs = kRoot + 0x80;
     constexpr std::uint32_t kUi = kRoot + 0xC0;
     FrameRecorder recorder;
+
     recorder.begin_list(kRoot);
     recorder.set_anchor(kWorld);
     recorder.push(op(FrameOp::World));
@@ -260,11 +293,13 @@ void test_rebuilt_list_does_not_revive_stale_ui() {
     recorder.close();
     const std::uint32_t rewritten_tags[]{kRoot, kRoot + 0x20, kUi};
     const FrameRecording* selected = recorder.match(kRoot, rewritten_tags);
+
     CHECK(selected == nullptr);
 
     // An incorrectly selected recording must not make its old UI a valid draw at the shared cursor.
     if (selected != nullptr) {
         const std::vector<std::size_t> places = place_commands(*selected, rewritten_tags);
+
         CHECK(places.back() == kDropped);
     }
 }
@@ -278,11 +313,13 @@ void test_owned_title_and_valid_resend_keep_payloads() {
     constexpr std::uint32_t kUi = kA + 0x40;
     constexpr std::uint32_t kColour = 0x80402010;
     FrameRecorder recorder;
+
     recorder.begin_list(kA);
     recorder.set_anchor(kA);
     recorder.push(op(FrameOp::World));
     recorder.close();
     UiQuad quad;
+
     quad.rgba = kColour;
     recorder.open().ui_quads.push_back(quad);
     recorder.set_anchor(kUi);
@@ -290,6 +327,7 @@ void test_owned_title_and_valid_resend_keep_payloads() {
     recorder.close();
     const std::uint32_t tags[]{kA, kUi};
     const FrameRecording* title = recorder.match(kA, tags);
+
     CHECK(title != nullptr);
 
     // Do not dereference a failed ownership match after recording the test failure.
@@ -299,6 +337,7 @@ void test_owned_title_and_valid_resend_keep_payloads() {
 
     const std::uint64_t generation = title->list_generation;
     const std::uint64_t serial = title->serial;
+
     CHECK(title->commands.size() == 2);
     CHECK(title->ui_quads.size() == 1 && title->ui_quads[0].rgba == kColour);
     CHECK(title->list_root == kA && generation != 0);
@@ -308,10 +347,12 @@ void test_owned_title_and_valid_resend_keep_payloads() {
     for (std::size_t n = 0; n < FrameRecorder::kKept * 2; ++n) {
         recorder.close();
         const FrameRecording* again = recorder.match(kA, tags);
+
         CHECK(again != nullptr && again->list_generation == generation && again->serial == serial);
     }
 
     const FrameRecording* again = recorder.match(kA, tags);
+
     CHECK(again != nullptr && again->commands.size() == 2 && again->ui_quads[0].rgba == kColour);
 }
 
@@ -319,22 +360,26 @@ void test_owned_title_and_valid_resend_keep_payloads() {
 void test_owned_build_spans_capture_boundaries() {
     constexpr std::uint32_t kRoot = 0xC000;
     FrameRecorder recorder;
+
     recorder.begin_list(kRoot);
     recorder.set_anchor(kRoot);
     recorder.push(op(FrameOp::World));
     recorder.close();
     UiQuad first;
+
     first.rgba = 1;
     recorder.open().ui_quads.push_back(first);
     recorder.push(op(FrameOp::UiQuad, 0));
     recorder.close();
     UiQuad second;
+
     second.rgba = 2;
     recorder.open().ui_quads.push_back(second);
     recorder.push(op(FrameOp::UiQuad, 1));
     recorder.close();
     const std::uint32_t tags[]{kRoot};
     const FrameRecording* recording = recorder.match(kRoot, tags);
+
     CHECK(recording != nullptr);
 
     // The snapshot owns both payloads; neither was reconstructed from a tag or a frame counter.
@@ -346,6 +391,7 @@ void test_owned_build_spans_capture_boundaries() {
     CHECK(recording->commands[1].index == 0 && recording->ui_quads[0].rgba == 1);
     CHECK(recording->commands[2].index == 1 && recording->ui_quads[1].rgba == 2);
     const std::vector<std::size_t> expected{0, 0, 0};
+
     CHECK(place_commands(*recording, tags) == expected);
 }
 
@@ -355,6 +401,7 @@ void test_owned_roots_disambiguate_shared_anchors() {
     constexpr std::uint32_t kB = 0xE000;
     constexpr std::uint32_t kShared = 0xF000;
     FrameRecorder recorder;
+
     recorder.begin_list(kA);
     recorder.set_anchor(kShared);
     recorder.push(op(FrameOp::Picture, 1));
@@ -366,6 +413,7 @@ void test_owned_roots_disambiguate_shared_anchors() {
     const std::uint32_t b_tags[]{kB, kShared};
     const FrameRecording* a = recorder.match(kA, a_tags);
     const FrameRecording* b = recorder.match(kB, b_tags);
+
     CHECK(a != nullptr && a->commands[0].index == 1);
     CHECK(b != nullptr && b->commands[0].index == 2);
     CHECK(recorder.match(a_tags) == nullptr);
@@ -377,6 +425,7 @@ void test_owned_partial_and_truncated_resends() {
     constexpr std::uint32_t kWorld = kRoot + 0x40;
     constexpr std::uint32_t kUi = kRoot + 0x80;
     FrameRecorder recorder;
+
     recorder.begin_list(kRoot);
     recorder.set_anchor(kWorld);
     recorder.push(op(FrameOp::World));
@@ -386,6 +435,7 @@ void test_owned_partial_and_truncated_resends() {
     const std::uint32_t ui_only[]{kRoot, kUi};
     const std::uint32_t truncated[]{kRoot, kWorld};
     const FrameRecording* recording = recorder.match(kRoot, ui_only);
+
     CHECK(recording != nullptr);
 
     // A partial UI pass is legitimate when its build owns the submitted root.
@@ -395,6 +445,7 @@ void test_owned_partial_and_truncated_resends() {
 
     const std::vector<std::size_t> ui_places{kDropped, 1};
     const std::vector<std::size_t> cut_places{1, kDropped};
+
     CHECK(place_commands(*recording, ui_only) == ui_places);
     CHECK(recorder.match(kRoot, truncated) == recording);
     CHECK(place_commands(*recording, truncated) == cut_places);
@@ -407,14 +458,17 @@ void test_owned_identical_tag_layout_is_a_new_generation() {
     constexpr std::uint32_t kRoot = 0x12000;
     constexpr std::uint32_t kUi = kRoot + 0x20;
     FrameRecorder recorder;
+
     recorder.begin_list(kRoot);
     recorder.set_anchor(kUi);
     recorder.push(op(FrameOp::UiQuad, 1));
     recorder.close();
     const std::uint32_t identical_tags[]{kRoot, kUi};
     const FrameRecording* old = recorder.match(kRoot, identical_tags);
+
     CHECK(old != nullptr);
     const std::uint64_t old_generation = recorder.open().list_generation;
+
     recorder.begin_list(kRoot);
     recorder.close();
     CHECK(recorder.match(kRoot, identical_tags) == nullptr);
@@ -422,6 +476,7 @@ void test_owned_identical_tag_layout_is_a_new_generation() {
     recorder.push(op(FrameOp::UiQuad, 2));
     recorder.close();
     const FrameRecording* next = recorder.match(kRoot, identical_tags);
+
     CHECK(
         next != nullptr && next->list_generation != old_generation && next->commands[0].index == 2
     );
@@ -431,12 +486,14 @@ void test_owned_identical_tag_layout_is_a_new_generation() {
 void test_owned_empty_build_blocks_standalone_fallback() {
     constexpr std::uint32_t kRoot = 0x13000;
     FrameRecorder recorder;
+
     recorder.push(op(FrameOp::Fill));
     recorder.close();
     CHECK(recorder.latest_unanchored() != nullptr);
     recorder.begin_list(kRoot);
     recorder.close();
     const std::uint32_t tags[]{kRoot};
+
     CHECK(recorder.latest_unanchored() == nullptr);
     CHECK(recorder.match(kRoot, tags) == nullptr);
     recorder.push(op(FrameOp::Fill));
@@ -455,6 +512,7 @@ void test_depth_fill_command() {
     constexpr std::uint32_t kBar = 0xFFFFF3;  // the letterbox bars' 24-bit depth
     constexpr int kDepth24 = 24;
     const float rect[]{0.0f, 0.0f, 512.0f, 24.0f};
+
     const auto bar = depth_fill_command(
         rect,
         0x80000000u,
@@ -491,6 +549,7 @@ void test_depth_fill_command() {
     constexpr int kOddBits = 20;
     constexpr std::uint32_t kPastZ24 = 0x1000000;
     constexpr std::uint8_t kPastColour = 0x10;
+
     CHECK(!depth_fill_command(
         rect,
         0,
@@ -530,12 +589,14 @@ void test_depth_fill_command() {
 
     // A plain fill command keeps no depth of its own.
     const FrameCommand plain = op(FrameOp::Fill);
+
     CHECK(plain.depth_bits == 0 && !plain.depth.enabled && !plain.depth_write);
 }
 
 // The game's 2D screen goes with each command recorded after it is given, across recordings.
 void screen_size() {
     FrameRecorder recorder;
+
     recorder.push(op(FrameOp::Fill));
     recorder.set_screen(512.0f, 416.0f);
     recorder.push(op(FrameOp::Scissor));
@@ -544,6 +605,7 @@ void screen_size() {
     recorder.push(op(FrameOp::Fill));
     recorder.close();
     const FrameRecording* r = recorder.latest_unanchored();
+
     CHECK(r != nullptr && r->commands.size() == 1 && r->commands[0].screen_height == 416.0f);
     recorder.reset();
     CHECK(recorder.screen()[1] == 448.0f);
@@ -554,8 +616,10 @@ void screen_size() {
 // one; a view still open when the recording closes ends with it.
 void views() {
     FrameRecorder recorder;
+
     recorder.set_screen(512.0f, 448.0f);
     FrameViewCamera camera;
+
     camera.position = {1.0f, 2.0f, 3.0f};
     camera.tan_half_fov_y = 0.25f;
     recorder.view_camera(camera);  // no view open: nobody's
@@ -563,6 +627,7 @@ void views() {
     recorder.push(op(FrameOp::World, 0x0F));
     recorder.view_camera(camera);
     FrameViewCamera later = camera;
+
     later.position = {9.0f, 9.0f, 9.0f};
     recorder.view_camera(later);  // the first is kept
     recorder.view_end();
@@ -572,11 +637,15 @@ void views() {
     recorder.view_begin(2, {0.0f, 0.0f, 256.0f, 224.0f});
     recorder.close();
     const FrameRecording* r = recorder.latest_unanchored();
+
     CHECK(r != nullptr);
+
     if (r == nullptr) {
         return;
     }
+
     CHECK(r->views.size() == 3);
+
     if (r->views.size() == 3) {
         CHECK(r->views[0].view == 0 && r->views[0].has_camera);
         CHECK(r->views[0].camera == camera);
@@ -584,6 +653,7 @@ void views() {
         CHECK(r->views[1].view == 1 && !r->views[1].has_camera);
         CHECK(r->views[2].view == 2 && !r->views[2].has_camera);
     }
+
     const FrameOp expected[] = {
         FrameOp::ViewBegin,
         FrameOp::World,
@@ -595,9 +665,11 @@ void views() {
         FrameOp::ViewEnd,
     };
     CHECK(r->commands.size() == 8);
+
     for (std::size_t i = 0; i < 8 && i < r->commands.size(); ++i) {
         CHECK(r->commands[i].op == expected[i]);
     }
+
     CHECK(!recorder.view_open());
     // The next recording has none: a full-screen frame.
     recorder.push(op(FrameOp::World, 0x0F));
@@ -611,6 +683,7 @@ void test_invalid_view_rectangles() {
     FrameRecorder recorder;
     const float infinity = std::numeric_limits<float>::infinity();
     const float nan = std::numeric_limits<float>::quiet_NaN();
+
     recorder.view_begin(0, {0.0f, 0.0f, infinity, 1.0f});
     recorder.view_begin(0, {nan, 0.0f, 1.0f, 1.0f});
     recorder.view_begin(0, {1.0f, 0.0f, 0.0f, 1.0f});
@@ -624,8 +697,10 @@ void test_invalid_view_rectangles() {
 // Keeps alternating players' pictures only while their rectangles belong to the same layout.
 void test_retained_view_layouts() {
     FrameView upper;
+
     upper.rect = {0.0f, 0.0f, 512.0f, 224.0f};  // Upper half of the default screen.
     FrameView lower = upper;
+
     lower.view = 1;
     lower.rect = {0.0f, 224.0f, 512.0f, 448.0f};  // Lower half, sharing only an edge.
     CHECK(upper.compatible_with(upper));
@@ -633,6 +708,7 @@ void test_retained_view_layouts() {
     CHECK(lower.compatible_with(upper));
 
     FrameView quarter = lower;
+
     quarter.view = 2;  // A former four-player layout's lower-left quarter overlaps the new half.
     quarter.rect[2] = 256.0f;
     CHECK(!lower.compatible_with(quarter));
@@ -640,6 +716,7 @@ void test_retained_view_layouts() {
     CHECK(!lower.compatible_with(quarter));
 
     FrameView resized = upper;
+
     resized.screen_height *= 2.0f;  // Doubled source pixels, unchanged screen fractions.
     resized.rect[3] *= 2.0f;
     CHECK(upper.compatible_with(resized));
@@ -648,6 +725,7 @@ void test_retained_view_layouts() {
 // Keeps each view's World layer union separate and distinguishes layout-only calls from drawing.
 void test_view_world_layers() {
     FrameRecorder recorder;
+
     recorder.push(op(FrameOp::World, 1));  // The unscoped world belongs to no split-screen view.
     recorder.view_begin(0, {0.0f, 0.0f, 512.0f, 224.0f});
     recorder.push(op(FrameOp::World, 1));
@@ -656,6 +734,7 @@ void test_view_world_layers() {
     recorder.push(op(FrameOp::World, 4));  // The other player's layer is not part of view zero.
     recorder.view_begin(2, {0.0f, 0.0f, 256.0f, 224.0f});
     const auto& views = recorder.open().views;
+
     CHECK(views.size() == 3);
 
     // The last layout has not drawn anything and must not replace a retained picture.
@@ -671,6 +750,7 @@ void test_view_world_layers() {
 // open view's layers too, or the player's picture would hold terrain alone (no sky, no player).
 void test_view_drawn_layers() {
     FrameRecorder recorder;
+
     recorder.view_layers(16);  // No view open: nobody's.
     recorder.view_begin(0, {0.0f, 0.0f, 341.0f, 224.0f});
     recorder.view_layers(1);
@@ -681,7 +761,9 @@ void test_view_drawn_layers() {
     recorder.view_end();
     recorder.view_layers(4);  // After the views: the screen's, nobody's.
     const auto& views = recorder.open().views;
+
     CHECK(views.size() == 2);
+
     if (views.size() == 2) {
         CHECK(views[0].has_world && views[0].layers == 0x1Fu);
         CHECK(!views[1].has_world && views[1].layers == 16u);
@@ -693,9 +775,11 @@ void test_view_drawn_layers() {
 // 416-line screen) without overlapping, so both players' pictures stay in one layout.
 void test_staggered_views() {
     FrameView upper;
+
     upper.view = 0;
     upper.rect = {0.0f, 0.0f, 341.0f, 224.0f};
     FrameView lower;
+
     lower.view = 1;
     lower.rect = {170.0f, 224.0f, 512.0f, 448.0f};
     CHECK(upper.compatible_with(lower) && lower.compatible_with(upper));
@@ -711,6 +795,7 @@ void test_staggered_views() {
 // nothing recorded keeps the latest.
 void test_latest_views() {
     FrameRecorder recorder;
+
     CHECK(recorder.latest() == nullptr);
     recorder.view_begin(0, {0.0f, 0.0f, 341.0f, 224.0f});
     recorder.set_anchor(0x0068F1A0u);
@@ -723,13 +808,16 @@ void test_latest_views() {
     const std::vector<std::uint32_t> list_b = {0x0068F000u, 0x0068F1A0u};
     const FrameRecording* matched = recorder.match(list_b);
     const FrameRecording* latest = recorder.latest();
+
     CHECK(matched != nullptr && latest != nullptr && matched != latest);
+
     if (matched != nullptr && latest != nullptr && matched->views.size() == 1
         && latest->views.size() == 1) {
         CHECK(matched->views[0].view == 0);
         CHECK(latest->views[0].view == 1 && latest->views[0].has_world);
         CHECK(latest->serial == recorder.latest_serial());
     }
+
     recorder.close();  // Nothing recorded since.
     CHECK(recorder.latest() == latest);
     recorder.reset();
@@ -739,8 +827,10 @@ void test_latest_views() {
 // Keeps the payload with its command when appending an effect closes a full recording.
 void test_screen_effect_rollover() {
     FrameRecorder recorder;
+
     recorder.open().commands.resize(FrameRecorder::kMostCommands);
     ScreenEffect glow;
+
     glow.kind = ScreenEffectKind::Glow;
     recorder.push_screen_effect(glow);
 
@@ -755,6 +845,7 @@ void test_screen_effect_rollover() {
     CHECK(recorder.open().commands.front().index == 0);
     CHECK(recorder.open().screen_effects.front() == glow);
     const FrameRecording* previous = recorder.latest_unanchored();
+
     CHECK(previous != nullptr);
 
     // The full recording contains no command for the newly appended effect.
@@ -784,6 +875,7 @@ std::vector<FrameSplice> submitted_commands(
 // A cut list selects only reachable views and layers, even when later explicit anchors resume.
 void test_submitted_views_exclude_unreachable_worlds() {
     FrameRecorder recorder;
+
     recorder.set_anchor(0x1000);  // First reachable view and layer.
     recorder.view_begin(0, {0, 0, 512, 224});
     recorder.push(op(FrameOp::World, 1));
@@ -796,6 +888,7 @@ void test_submitted_views_exclude_unreachable_worlds() {
     recorder.push(op(FrameOp::World, 8));
     FrameRecording recording = recorder.open();
     const std::uint32_t tags[]{0x1000, 0x3000};
+
     CHECK(recording.resolve_views(submitted_commands(recording, tags)));
     CHECK(recording.views[0].has_world && recording.views[0].layers == 1);
     CHECK(!recording.views[1].has_world && recording.views[1].layers == 0);
@@ -809,16 +902,19 @@ void test_submitted_views_exclude_unreachable_worlds() {
 // A reachable World retains its captured camera and viewport even if the begin marker was truncated.
 void test_world_owner_does_not_depend_on_begin_reachability() {
     FrameRecorder recorder;
+
     // The transitional begin marker is absent from the submitted list.
     recorder.set_anchor(0x2000);
     recorder.view_begin(1, {0, 224, 512, 448});
     FrameViewCamera camera;
+
     camera.position = {1, 2, 3};  // Synthetic camera, owned by the recording rather than game RAM.
     recorder.view_camera(camera);
     recorder.set_anchor(0x3000);  // A later explicit world anchor is reached.
     recorder.push(op(FrameOp::World, 8));
     FrameRecording recording = recorder.open();
     const std::uint32_t tags[]{0x3000};
+
     CHECK(recording.resolve_views(submitted_commands(recording, tags)));
     CHECK(recording.views[0].has_world && recording.views[0].layers == 8);
     CHECK(recording.views[0].view == 1 && recording.views[0].camera == camera);
@@ -828,17 +924,20 @@ void test_world_owner_does_not_depend_on_begin_reachability() {
 // A post-effect payload remains diagnostic evidence but is not scheduled when its anchor is absent.
 void test_unreachable_view_effect_is_not_scheduled() {
     FrameRecorder recorder;
+
     recorder.set_anchor(0x1000);  // Only the world reaches the submitted list.
     recorder.view_begin(0, {0, 0, 512, 224});
     recorder.push(op(FrameOp::World, 1));
     recorder.set_anchor(0x2000);  // Neither this effect nor its unanchored followers may execute.
     ScreenEffect glow;
+
     glow.kind = ScreenEffectKind::Glow;
     recorder.push_screen_effect(glow);
     recorder.set_anchor(0);
     recorder.view_end();
     FrameRecording recording = recorder.open();
     const std::uint32_t tags[]{0x1000};
+
     CHECK(recording.resolve_views(submitted_commands(recording, tags)));
     CHECK(recording.views[0].has_world);
     CHECK(recording.views[0].screen_effects.empty());
@@ -850,8 +949,10 @@ void test_unreachable_view_effect_is_not_scheduled() {
 void test_view_effect_submission_owns_payloads() {
     FrameRecorder recorder;
     ScreenEffect glow;
+
     glow.kind = ScreenEffectKind::Glow;
     ScreenEffect soften;
+
     soften.kind = ScreenEffectKind::Soften;
     recorder.view_begin(0, {0, 0, 512, 224});
     recorder.push(op(FrameOp::World, 1));
@@ -864,6 +965,7 @@ void test_view_effect_submission_owns_payloads() {
     recorder.push_screen_effect(glow);
     FrameRecording recording = recorder.open();
     const std::vector<FrameSplice> submitted = submitted_commands(recording, {});
+
     CHECK(recording.resolve_views(submitted));
     CHECK(recording.commands[2].view == 0 && recording.commands[2].view_effect_prepared);
     CHECK(recording.commands[6].view == 1 && recording.commands[6].view_effect_prepared);
@@ -880,15 +982,18 @@ void test_view_effect_submission_owns_payloads() {
 // Explicit panel effects keep their recorded target rather than being routed to the player's world.
 void test_view_panel_effect_keeps_its_target_scope() {
     FrameRecorder recorder;
+
     recorder.view_begin(0, {0, 0, 512, 224});
     recorder.push(op(FrameOp::World, 1));
     recorder.push(op(FrameOp::TargetBegin, kRecordedTargets));
     ScreenEffect glow;
+
     glow.kind = ScreenEffectKind::Glow;
     recorder.push_screen_effect(glow);
     recorder.push(op(FrameOp::TargetEnd));
     recorder.push_screen_effect(glow);
     FrameRecording recording = recorder.open();
+
     CHECK(recording.resolve_views(submitted_commands(recording, {})));
     CHECK(!recording.commands[3].view_effect_prepared);
     CHECK(recording.commands[5].view_effect_prepared);
@@ -898,17 +1003,21 @@ void test_view_panel_effect_keeps_its_target_scope() {
 // Unsupported ordering fails before publishing a partial schedule or inferring a global effect.
 void test_view_effect_rejects_orphans_and_interleaved_drawing() {
     FrameRecorder recorder;
+
     recorder.view_begin(0, {0, 0, 512, 224});
     recorder.push(op(FrameOp::World, 1));
     ScreenEffect glow;
+
     glow.kind = ScreenEffectKind::Glow;
     recorder.push_screen_effect(glow);
     FrameRecording orphan = recorder.open();
     const FrameSplice effect_only{0, 2};  // The effect is reachable, but its world was truncated.
+
     CHECK(!orphan.resolve_views({&effect_only, 1}));
     CHECK(!orphan.commands[2].view_effect_prepared);
     recorder.push(op(FrameOp::World, 2));  // Later drawing cannot move ahead of the first effect.
     FrameRecording interleaved = recorder.open();
+
     CHECK(!interleaved.resolve_views(submitted_commands(interleaved, {})));
     CHECK(!interleaved.commands[2].view_effect_prepared);
     recorder.reset();
@@ -918,17 +1027,20 @@ void test_view_effect_rejects_orphans_and_interleaved_drawing() {
     recorder.push(op(FrameOp::Fill));
     recorder.push_screen_effect(glow);
     FrameRecording ui_before = recorder.open();
+
     CHECK(!ui_before.resolve_views(submitted_commands(ui_before, {})));
 }
 
 // Rollover keeps a post effect's view identity and payload instead of promoting it to the whole frame.
 void test_view_effect_rollover_preserves_owner() {
     FrameRecorder recorder;
+
     recorder.set_anchor(0x1000);  // The owner and its resumed effect still belong to this list tag.
     recorder.view_begin(1, {0, 224, 512, 448});
     recorder.push(op(FrameOp::World, 1));
     recorder.open().commands.resize(FrameRecorder::kMostCommands);
     ScreenEffect glow;
+
     glow.kind = ScreenEffectKind::Glow;
     recorder.push_screen_effect(glow);
     CHECK(recorder.open().commands.size() == 1);
@@ -939,6 +1051,7 @@ void test_view_effect_rollover_preserves_owner() {
     CHECK(recorder.open().screen_effects[0] == glow);
     FrameRecording orphan = recorder.open();
     const std::uint32_t tags[]{0x1000};
+
     CHECK(!orphan.resolve_views(submitted_commands(orphan, tags)));
     recorder.close();  // Closing a full open view must not recurse through push() indefinitely.
 }
@@ -946,12 +1059,15 @@ void test_view_effect_rollover_preserves_owner() {
 // Unproved colour ordering fails explicitly; global effects retain their existing context policy.
 void test_view_effect_context_contract() {
     FrameRecorder recorder;
+
     recorder.view_begin(0, {0, 0, 512, 224});
     recorder.push(op(FrameOp::World, 1));
     ScreenEffect glow;
+
     glow.kind = ScreenEffectKind::Glow;
     recorder.push_screen_effect(glow);
     FrameRecording recording = recorder.open();
+
     CHECK(recording.resolve_views(submitted_commands(recording, {})));
     CHECK(recording.validate_view_effect_context({true, false, false}));
     CHECK(!recording.validate_view_effect_context({false, false, false}));
@@ -965,23 +1081,28 @@ void test_view_effect_context_contract() {
 
 void test_early_capture_preserves_recorder_boundaries() {
     FrameRecorder recorder;
+
     recorder.set_anchor(0x1000);
     recorder.push(op(FrameOp::Fill));
     CHECK(recorder.prepare_capture());
     CHECK(recorder.latest() == nullptr);
     const std::uint32_t tags[] = {0x1000};
     const auto preview = recorder.capture(0x1000, tags, true);
+
     CHECK(preview.matched != nullptr && preview.matched == preview.pending);
     CHECK(preview.serial == recorder.latest_serial() + 1);
     const auto revision = recorder.capture_revision();
+
     recorder.set_anchor(0x1000);
     recorder.push(op(FrameOp::Fill));
     CHECK(recorder.capture_revision() != revision);
     recorder.close();
     const auto* committed = recorder.match(0x1000, tags);
+
     CHECK(committed != nullptr && committed->commands.size() == 2);
     CHECK(recorder.latest_serial() == preview.serial);
     const auto legacy_serial = recorder.latest_serial();
+
     CHECK(recorder.prepare_capture());
     CHECK(recorder.latest_serial() == legacy_serial);
 
@@ -993,6 +1114,7 @@ void test_early_capture_preserves_recorder_boundaries() {
     CHECK(recorder.prepare_capture());
     const auto serial = recorder.latest_serial();
     const auto owned_revision = recorder.capture_revision();
+
     recorder.close();
     CHECK(recorder.latest_serial() == serial);
     recorder.reset();
@@ -1036,5 +1158,6 @@ int main() {
     test_view_effect_rollover_preserves_owner();
     test_view_effect_context_contract();
     test_early_capture_preserves_recorder_boundaries();
+
     return openrac::test::result();
 }

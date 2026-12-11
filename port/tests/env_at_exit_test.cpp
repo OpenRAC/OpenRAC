@@ -45,7 +45,9 @@ void set_variable(const char* name, std::string_view value) {
 // same. A failure ends the program with 1, which is what CTest sees from a handler.
 void check_at_exit() {
     std::vector<std::string> churn;
+
     churn.reserve(kChurnBlocks);
+
     for (int i = 0; i < kChurnBlocks; ++i) {
         churn.emplace_back(kPath.size(), '#');
     }
@@ -70,5 +72,6 @@ int main() {
     CHECK(std::atexit(check_at_exit) == 0);
     g_read = env::value(env::Var::StateDump);
     CHECK(g_read && *g_read == kPath);
+
     return openrac::test::result();
 }

@@ -35,17 +35,21 @@ Run run(double frame, double seconds, double push, float miss = 0.0f, bool enabl
     Run r;
     long last_tick = -1;
     float omega = 0.0f;  // the camera's turn in the kept tick
+
     for (double t = 0.0; t < seconds; t += frame) {
         const long tick = static_cast<long>(std::floor(t / kTick));
         const bool turning = t >= push;
         const bool new_tick = tick != last_tick;
+
         if (new_tick) {
             // Turned all through the kept tick: pushed by the tick before it began.
             omega = static_cast<double>(tick - 1) * kTick >= push ? kTurn : 0.0f;
         }
+
         // Where the game's camera is at t, and the latch's guess of it.
         const float camera = turning ? static_cast<float>((t - push) / kTick) * kTurn : 0.0f;
         const float target = camera + (turning ? miss * static_cast<float>(tick % 2) : 0.0f);
+
         r.shown.push_back(fade.frame(
             target,
             turning,
@@ -58,6 +62,7 @@ Run run(double frame, double seconds, double push, float miss = 0.0f, bool enabl
         r.turning.push_back(turning);
         last_tick = tick;
     }
+
     return r;
 }
 
@@ -65,24 +70,30 @@ Run run(double frame, double seconds, double push, float miss = 0.0f, bool enabl
 // one's, by no more than `most` radians.
 bool moves_on(const Run& r, std::size_t settle, float most) {
     std::size_t first = 0;
+
     while (first < r.turning.size() && !r.turning[first]) {
         ++first;
     }
+
     for (std::size_t i = first + settle + 1; i < r.shown.size(); ++i) {
         const float step = r.shown[i] - r.shown[i - 1];
+
         if (step <= 0.0f || step > most) {
             return false;
         }
     }
+
     return true;
 }
 
 // The largest difference between the picture and the latch's heading over the last `frames`.
 float off_at_end(const Run& r, std::size_t frames) {
     float most = 0.0f;
+
     for (std::size_t i = r.shown.size() - frames; i < r.shown.size(); ++i) {
         most = std::max(most, std::abs(r.shown[i] - r.target[i]));
     }
+
     return most;
 }
 
@@ -92,6 +103,7 @@ float off_at_end(const Run& r, std::size_t frames) {
 void test_one_frame_a_tick_follows_the_camera() {
     for (const double phase : {0.0, 0.3, 0.7}) {
         const Run r = run(kTick, 2.0, kTick * (10.0 + phase));
+
         CHECK(moves_on(r, 1, 2.0f * kTurn));
         CHECK(off_at_end(r, 30) < 0.002f);
     }
@@ -101,6 +113,7 @@ void test_one_frame_a_tick_follows_the_camera() {
 void test_more_frames_than_ticks_follow_the_camera() {
     for (const double rate : {120.0, 144.0, 90.0, 75.0}) {
         const Run r = run(1.0 / rate, 2.0, 0.2);
+
         CHECK(moves_on(r, 1, 2.0f * kTurn));
         CHECK(off_at_end(r, 30) < 0.002f);
     }
@@ -110,6 +123,7 @@ void test_more_frames_than_ticks_follow_the_camera() {
 void test_ticks_without_a_frame_follow_the_camera() {
     for (const double rate : {50.0, 45.0, 30.0}) {
         const Run r = run(1.0 / rate, 2.0, 0.2);
+
         CHECK(moves_on(r, 1, 3.0f * kTurn * static_cast<float>(60.0 / rate)));
         CHECK(off_at_end(r, 20) < 0.002f);
     }
@@ -121,6 +135,7 @@ void test_a_missed_guess_fades() {
     for (const double rate : {60.0, 120.0}) {
         const float miss = 0.01f;
         const Run r = run(1.0 / rate, 2.0, 0.2, miss);
+
         CHECK(moves_on(r, 3, kTurn + miss));
         CHECK(off_at_end(r, 30) <= miss + 0.002f);
     }
@@ -136,12 +151,14 @@ void test_letting_go_fades_back() {
         float last = 0.0f;
         bool first = true;
         long last_tick = -1;
+
         for (double t = 0.0; t < 1.0; t += frame) {
             const long tick = static_cast<long>(std::floor(t / kTick));
             const bool on = t < 0.5;
             // The interpolated camera stops turning as the latch's heading does.
             const float camera = static_cast<float>(std::min(t, 0.5) / kTick) * kTurn;
             const float target = camera + (on ? lead : 0.0f);
+
             const float shown = fade.frame(
                 target,
                 on,
@@ -150,13 +167,16 @@ void test_letting_go_fades_back() {
                 first ? 0.0 : frame,
                 true
             );
+
             if (!first) {
                 CHECK(std::abs(shown - last) <= kTurn * static_cast<float>(frame / kTick) + 0.001f);
             }
+
             last = shown;
             first = false;
             last_tick = tick;
         }
+
         CHECK(std::abs(fade.carry()) < 0.001f);
     }
 }
@@ -164,6 +184,7 @@ void test_letting_go_fades_back() {
 // A cut (another camera): shown at once.
 void test_a_cut_is_not_carried() {
     LatchFade fade;
+
     fade.frame(0.0f, true, true, 0.0f, 0.0, true);
     CHECK(fade.frame(2.0f, true, true, 0.0f, kTick, true) == 2.0f);
     CHECK(fade.carry() == 0.0f);
@@ -172,6 +193,7 @@ void test_a_cut_is_not_carried() {
 // The setting off: the latch's heading as it is.
 void test_off_shows_the_target() {
     const Run r = run(kTick, 1.0, 0.2, 0.01f, false);
+
     for (std::size_t i = 0; i < r.shown.size(); ++i) {
         CHECK(r.shown[i] == r.target[i]);
     }
@@ -188,23 +210,29 @@ std::vector<float> mouse_run(double frame, float game_step, std::vector<float>* 
     float kept = 0.0f;       // the kept tick's camera heading
     float pending = 0.0f;    // the motion's turn the ticks have not read
     float last_kept = 0.0f;  // the kept heading the last frame showed
+
     for (int i = 0; i * frame < 0.5; ++i) {
         const double t = i * frame + 1e-9;
+
         // A flick: still, then fast for 60 ms, then still.
         pending += t > 0.1 && t < 0.16 ? 0.02f : 0.0f;
         const long tick = static_cast<long>(std::floor(t / kTick));
         float tick_yaw = 0.0f;
+
         if (tick != last_tick && last_tick >= 0) {
             tick_yaw = pending;
             kept += pending + (tick == 15 ? game_step : 0.0f);
             pending = 0.0f;
         }
+
         last_tick = tick;
         const float target = kept + pending;
+
         targets->push_back(target);
         shown.push_back(fade.frame_known(target, last_kept + tick_yaw + pending, i > 0, frame));
         last_kept = kept;
     }
+
     return shown;
 }
 
@@ -212,6 +240,7 @@ void test_the_mouse_is_not_eased() {
     for (const double frame : {kTick, 1.0 / 144.0}) {
         std::vector<float> targets;
         const std::vector<float> shown = mouse_run(frame, 0.0f, &targets);
+
         for (std::size_t i = 0; i < shown.size(); ++i) {
             CHECK(std::abs(shown[i] - targets[i]) < 1e-5f);
         }
@@ -222,6 +251,7 @@ void test_the_game_turning_under_the_mouse_fades() {
     std::vector<float> targets;
     const std::vector<float> shown = mouse_run(kTick, 0.05f, &targets);
     const std::size_t at = 15;
+
     CHECK(std::abs(shown[at] - (targets[at] - 0.05f)) < 1e-5f);   // the game's step held back
     CHECK(std::abs(shown[at + 10] - targets[at + 10]) < 0.005f);  // then faded in
 }
@@ -230,6 +260,7 @@ void test_the_game_turning_under_the_mouse_fades() {
 // is not known, so the step to the mouse's picture fades as any other.
 void test_the_mouse_taking_over_fades() {
     LatchFade fade;
+
     fade.frame(0.0f, true, true, 0.0f, 0.0, true);
     CHECK(std::abs(fade.frame_known(0.3f, 0.3f, false, kTick)) < 1e-5f);
     CHECK(std::abs(fade.carry() + 0.3f) < 1e-5f);
@@ -240,16 +271,21 @@ void test_the_mouse_taking_over_fades() {
 void test_a_still_mouse_leaves_the_picture() {
     using openrac::frontend::MouseHold;
     MouseHold hold;
+
     for (int i = 0; i < 120; ++i) {
         CHECK(!hold.frame(true, false, kTick));
     }
+
     CHECK(hold.frame(true, true, kTick));
+
     for (double t = kTick; t < MouseHold::kRestSeconds - 0.01; t += kTick) {
         CHECK(hold.frame(true, false, kTick));
     }
+
     for (int i = 0; i < 3; ++i) {
         hold.frame(true, false, kTick);
     }
+
     CHECK(!hold.frame(true, false, kTick));
     // The mouse may not turn the camera (a swing, another camera): let go at once.
     CHECK(hold.frame(true, true, kTick));
@@ -271,5 +307,6 @@ int main() {
     test_letting_go_fades_back();
     test_a_cut_is_not_carried();
     test_off_shows_the_target();
+
     return openrac::test::result();
 }

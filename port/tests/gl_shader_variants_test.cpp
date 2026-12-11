@@ -89,6 +89,7 @@ void set_runtime_values(const renderer::Shader& shader) {
     constexpr std::array<float, 12> kColours = {0, 0, 0, 1, 0.25f, 0, 0, 1, 1, 0, 0, 1};
     const int transform = shader.uniform("transform");
     const int colours = shader.uniform("colours");
+
     glUniformMatrix4fv(transform, 2, GL_FALSE, kTransforms.data());
     glUniformMatrix4fv(transform, 1, GL_FALSE, kZeroMatrix.data());
     glUniform4fv(colours, 3, kColours.data());
@@ -100,6 +101,7 @@ void set_runtime_values(const renderer::Shader& shader) {
 // Tests exact combinations, including values beyond four choices and both signed extremes.
 void test_exact_variants(renderer::Shader& shader, renderer::FrameBuffer& target) {
     constexpr GLenum kCurrentProgram = 0x8B8D;
+
     const auto native_location = reinterpret_cast<PFN_glGetUniformLocation>(
         openrac::platform::Window::gl_loader()("glGetUniformLocation")
     );
@@ -107,6 +109,7 @@ void test_exact_variants(renderer::Shader& shader, renderer::FrameBuffer& target
     const auto before = variants::counts();
     const int side = shader.uniform("side");
     const int tint = shader.uniform("tint");
+
     CHECK(side >= 0 && tint >= 0);
     CHECK(shader.uniform("missing_uniform") == -1);
     CHECK(native_location(shader.id(), "side") == -1);
@@ -118,16 +121,19 @@ void test_exact_variants(renderer::Shader& shader, renderer::FrameBuffer& target
             glUniform1i(tint, value);
             renderer::world::gl::glDrawArraysInstanced(GL_TRIANGLES, 0, 3, 1);
             const auto pixels = target.read_rgba();
+
             // A readback failure must report a failed check rather than index an empty result.
             if (pixels.size() != 4) {
                 CHECK(pixels.size() == 4);
                 return;
             }
+
             CHECK(pixels[0] == (value == 0 ? 0 : 128));
             CHECK(pixels[1] == (value == 0 ? 0 : 64));
             CHECK(pixels[2] == (value == 0 ? 255 : ((value & 7) * 255 + 3) / 7));
             CHECK(pixels[3] == 255);
             GLint native = 0;
+
             glGetIntegerv(kCurrentProgram, &native);
             CHECK(native_location(static_cast<GLuint>(native), "tint") == -1);
             CHECK(shader.uniform("side") == side && shader.uniform("tint") == tint);
@@ -142,6 +148,7 @@ void test_exact_variants(renderer::Shader& shader, renderer::FrameBuffer& target
 // Tests warm-up's native program replay without changing the logical feature or uniform state.
 void test_driver_state_replay(renderer::Shader& shader, renderer::FrameBuffer& target) {
     const auto pixels = target.read_rgba();
+
     renderer::gl_warmup::warm();
     shader.use();
     glDrawArrays(GL_TRIANGLES, 0, 3);
@@ -153,8 +160,10 @@ void test_driver_state_replay(renderer::Shader& shader, renderer::FrameBuffer& t
 void test_observed_variants_are_prewarmed(renderer::Shader& shader) {
     const auto before = variants::counts();
     const auto binaries = renderer::program_cache::counts();
+
     shader.release();
     std::string error;
+
     CHECK(shader.build("exact feature fixture", kVertex, kFragment, error));
 
     // Drivers without program binaries still select exact variants synchronously.
@@ -178,6 +187,7 @@ struct WarmupObservation {
 // The GL callback has no user pointer; the fixture owns this single-threaded observation.
 WarmupObservation& warmup_observation() {
     static WarmupObservation observation;
+
     return observation;
 }
 
@@ -185,6 +195,7 @@ WarmupObservation& warmup_observation() {
 std::array<GLint, 2> native_warmup_bindings(GLuint program) {
     constexpr GLenum kUniformBlockBinding = 0x8A3F;
     const auto get = openrac::platform::Window::gl_loader();
+
     using UniformQuery = void(OPENRAC_GLAPI*)(GLuint, GLint, GLint*);
     using BlockQuery = void(OPENRAC_GLAPI*)(GLuint, GLuint, GLenum, GLint*);
     const auto location = reinterpret_cast<PFN_glGetUniformLocation>(get("glGetUniformLocation"));
@@ -198,6 +209,7 @@ std::array<GLint, 2> native_warmup_bindings(GLuint program) {
     if (sampler >= 0) {
         uniform(program, sampler, &bindings[0]);
         const GLuint native = index(program, "WarmupTuning");
+
         CHECK(native != renderer::world::gl::GL_INVALID_INDEX);
 
         if (native != renderer::world::gl::GL_INVALID_INDEX) {
@@ -215,8 +227,10 @@ void OPENRAC_GLAPI observe_warmup_draw(GLenum mode, GLint first, GLsizei count) 
     if (observation.inspect) {
         constexpr GLenum kCurrentProgram = 0x8B8D;
         GLint current = 0;
+
         glGetIntegerv(kCurrentProgram, &current);
         const auto program = static_cast<GLuint>(current);
+
         const auto [unit, binding] = native_warmup_bindings(program);
 
         if (unit >= 0) {
@@ -243,6 +257,7 @@ void main() {
                                       + texture(warmup_sampler[1], vec2(0.5)) + tuning;
 }
 )";
+
     // Without a binary cache there are no rebuilt variants to warm before the first draw.
     if (!renderer::program_cache::enabled()) {
         return;
@@ -264,9 +279,11 @@ void main() {
         if (!rebuilt) {
             // GL aliases the base name and [0]. The newer write uses the name queried first.
             const GLint first_element = fixture.uniform("warmup_sampler[0]");
+
             glUniform1i(fixture.uniform("warmup_sampler"), 2);
             glUniform1i(first_element, 3);
             const auto block = glGetUniformBlockIndex(fixture.id(), "WarmupTuning");
+
             glUniformBlockBinding(fixture.id(), block, 7);
             glBindFramebuffer(GL_FRAMEBUFFER, target.id());
             glBindVertexArray(vao);
@@ -276,6 +293,7 @@ void main() {
     }
 
     auto& observation = warmup_observation();
+
     observation.inspect = true;
     renderer::gl_warmup::warm();
     observation.inspect = false;
@@ -374,6 +392,7 @@ void test_compute_variants() {
     constexpr GLenum kMinorVersion = 0x821C;
     GLint major = 0;
     GLint minor = 0;
+
     glGetIntegerv(kMajorVersion, &major);
     glGetIntegerv(kMinorVersion, &minor);
 
@@ -387,9 +406,11 @@ void test_compute_variants() {
     const auto get = openrac::platform::Window::gl_loader();
     const auto map = reinterpret_cast<Map>(get("glMapBufferRange"));
     const auto unmap = reinterpret_cast<Unmap>(get("glUnmapBuffer"));
+
     CHECK(map && unmap);
     renderer::Shader shader;
     std::string error;
+
     CHECK(shader.build_compute(
         "compute feature fixture",
         R"(#version 430 core
@@ -406,6 +427,7 @@ void main() { result = seed + uint(choice); }
     constexpr GLbitfield kCpuReadBarrier = 0x2200;  // Shader storage and buffer-update visibility.
     constexpr GLbitfield kMapRead = 1;
     GLuint buffer = 0;
+
     glGenBuffers(1, &buffer);
     glBindBuffer(kStorageBuffer, buffer);
     glBufferData(kStorageBuffer, sizeof(unsigned), nullptr, GL_DYNAMIC_DRAW);
@@ -455,24 +477,31 @@ int main() {
     warmup_observation().next = glDrawArrays;
     glDrawArrays = observe_warmup_draw;
     renderer::Shader shader;
+
     CHECK(shader.build("exact feature fixture", kVertex, kFragment, error));
     renderer::FrameBuffer target;
+
     CHECK(target.create(1, 1, error));
     glBindFramebuffer(GL_FRAMEBUFFER, target.id());
     glViewport(0, 0, 1, 1);
     GLuint vao = 0;
+
     glGenVertexArrays(1, &vao);
     glBindVertexArray(vao);
     shader.use();
     set_runtime_values(shader);
     const auto block = glGetUniformBlockIndex(shader.id(), "Tuning");
+
     CHECK(block != renderer::world::gl::GL_INVALID_INDEX);
     constexpr GLuint kBinding = 7;  // Deliberately differs from the driver's default binding zero.
+
     glUniformBlockBinding(shader.id(), block, kBinding);
     GLuint buffer = 0;
+
     glGenBuffers(1, &buffer);
     glBindBuffer(GL_UNIFORM_BUFFER, buffer);
     constexpr std::array<float, 4> kTuning = {0, 64.0f / 255.0f, 0, 0};
+
     glBufferData(GL_UNIFORM_BUFFER, sizeof kTuning, kTuning.data(), GL_STATIC_DRAW);
     glBindBufferBase(GL_UNIFORM_BUFFER, kBinding, buffer);
     test_exact_variants(shader, target);
@@ -487,6 +516,8 @@ int main() {
     glDeleteVertexArrays(1, &vao);
     renderer::gl_warmup::finish_cache_save();
     std::error_code cleanup;
+
     std::filesystem::remove_all(folder, cleanup);
+
     return openrac::test::result();
 }
