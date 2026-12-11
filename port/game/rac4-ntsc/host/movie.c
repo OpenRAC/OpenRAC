@@ -5,6 +5,7 @@
  * state transitions. Its result is 1 when skipped and 0 at normal completion.
  */
 #include <stdint.h>
+
 #include "openrac/game_host.h"
 
 int func_004EEEB0(int sector, int bytes, int allocator, int channel, int display_mode) {

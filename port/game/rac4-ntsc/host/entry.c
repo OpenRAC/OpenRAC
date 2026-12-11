@@ -16,7 +16,7 @@ void func_00126E20(int cache);
 int func_0011EAD0(int callback);
 int func_00157C58(int count, int entries);
 
-static void trace_boot(const char *step) {
+static void trace_boot(const char* step) {
     fprintf(stderr, "BOOT: %s\n", step);
     fflush(stderr);
 }
@@ -58,5 +58,6 @@ int func_001574E8(void) {
     func_0011EAD0(0x00131960);
 
     memcpy(&argc, G(0x001CD300u), sizeof argc);
+
     return func_00157C58((int)argc, 0x001CD304);
 }

@@ -43,14 +43,17 @@ static unsigned int rac4_callback_count;
 static void rac4_warn_once_key(uint32_t key, const char* fmt, unsigned int val) {
     static uint32_t warned[64];
     static unsigned int warned_count;
+
     for (unsigned int i = 0; i < warned_count; ++i) {
         if (warned[i] == key) {
             return;
         }
     }
+
     if (warned_count < (sizeof warned / sizeof warned[0])) {
         warned[warned_count++] = key;
     }
+
     fprintf(stderr, fmt, val);
 }
 
@@ -59,8 +62,10 @@ static void rac4_drain_callbacks(void) {
     while (rac4_callback_count != 0) {
         Rac4PendingCallback batch[RAC4_CALLBACK_CAPACITY];
         const unsigned int count = rac4_callback_count;
+
         memcpy(batch, rac4_callbacks, count * sizeof batch[0]);
         rac4_callback_count = 0;
+
         for (unsigned int i = 0; i < count; ++i) {
             if (batch[i].callback != 0) {
                 GFN(void (*)(int, long long), batch[i].callback)(batch[i].reply, batch[i].userdata);
@@ -74,11 +79,13 @@ static void rac4_queue_callback(gaddr callback, int reply, long long userdata) {
     if (callback == 0) {
         return;
     }
+
     if (rac4_callback_count >= RAC4_CALLBACK_CAPACITY) {
         /* Retail can flush a full command ring during submission. Only drain
          * previous requests here, so the new request still completes later. */
         rac4_drain_callbacks();
     }
+
     rac4_callbacks[rac4_callback_count++] = (Rac4PendingCallback){
         .callback = callback,
         .reply = reply,
@@ -89,19 +96,25 @@ static void rac4_queue_callback(gaddr callback, int reply, long long userdata) {
 /* Handles Insomniac's Astrm custom IOP plugin (handler ID 0xBFE87362) via 989snd cmd 0x4c. */
 static int rac4_handle_astrm(int bytes, const void* host_data, int is_sync, uint32_t* reply_out) {
     uint32_t words[7];
+
     if (bytes < (int)(sizeof words) || host_data == NULL) {
         return 0;
     }
+
     memcpy(words, host_data, sizeof words);
+
     if (words[0] != RAC4_ASTRM_HANDLER_ID) {
         return 0;
     }
+
     const unsigned int subcmd = (unsigned int)words[1];
+
     if (is_sync) {
         if (subcmd == 5u || subcmd == 0xBu) { /* poll idle (0) or teardown */
             *reply_out = 0;
             return 1;
         }
+
         rac4_warn_once_key(
             RAC4_WARN_SYNC_ASTRM_REJECTED | (subcmd & RAC4_WARN_COMMAND_MASK),
             "[warning] RAC4 synchronous Astrm subcommand %#x is unsupported; rejected without "
@@ -110,6 +123,7 @@ static int rac4_handle_astrm(int bytes, const void* host_data, int is_sync, uint
         );
         return 0;
     }
+
     switch (subcmd) {
         case 7u: /* stop/reset streams */
         case 9u: /* per-frame dual-channel poll -> 0 (idle) */
@@ -141,19 +155,24 @@ static int rac4_dispatch_command(
     if (bytes < 0 || bytes > 0xFFC || (bytes != 0 && data == 0)) {
         return 0;
     }
+
     const void* host_data = data != 0 ? G(data) : NULL;
+
     if (is_sync && command == 0u) { /* sound-system startup; host audio owns the device */
         *reply_out = (uint32_t)openrac_lib_snd_StartSoundSystem();
         return 1;
     }
+
     switch (command) {
         case RAC4_SND_SET_MASTER_VOLUME: {
             /* Deadlocked sends two signed words: the group index and its volume. */
             int32_t volume[2];
+
             if (bytes >= (int)sizeof volume) {
                 memcpy(volume, host_data, sizeof volume);
                 openrac_sound_set_master_volume(volume[0], volume[1]);
             }
+
             *reply_out = 0;
             return 1;
         }
@@ -172,12 +191,14 @@ static int rac4_dispatch_command(
             if (bytes < 4) {
                 return 0;
             }
+
             *reply_out = 0;
             return 1;
         case RAC4_SND_SET_GROUP_VOICE_RANGE:
             if (bytes < 12) {
                 return 0;
             }
+
             *reply_out = 0;
             return 1;
         case RAC4_SND_CUSTOM_USER_CMD:
@@ -193,9 +214,11 @@ static int rac4_dispatch_command(
  * own header determines its size, as in the shared BankLoadFromEE_CB path. */
 int func_00158400(int bank_arg) {
     const gaddr bank = (gaddr)bank_arg;
+
     if (bank == 0) {
         return 0;
     }
+
     return (int)openrac_sound_load_bank(G(bank), 0x02000000u - (bank & 0x01FFFFFFu));
 }
 
@@ -206,14 +229,17 @@ int func_00158A30(int command_arg, int bytes, int data_arg) {
     const unsigned int command = (unsigned int)command_arg;
     const gaddr data = (gaddr)data_arg;
     uint32_t reply = 0;
+
     if (rac4_dispatch_command(command, bytes, data, 1, &reply)) {
         return (int)reply;
     }
+
     rac4_warn_once_key(
         RAC4_WARN_SYNC_COMMAND_REJECTED | (command & RAC4_WARN_COMMAND_MASK),
         "[warning] RAC4 synchronous sound command %#x is unsupported; rejected without IOP\n",
         command
     );
+
     return 0;
 }
 
@@ -225,15 +251,18 @@ int func_00158C60(
     const gaddr data = (gaddr)data_arg;
     const gaddr callback = (gaddr)callback_arg;
     uint32_t reply = 0;
+
     if (rac4_dispatch_command(command, bytes, data, 0, &reply)) {
         rac4_queue_callback(callback, (int)reply, callback_userdata);
         return 1;
     }
+
     rac4_warn_once_key(
         RAC4_WARN_ASYNC_COMMAND_REJECTED | (command & RAC4_WARN_COMMAND_MASK),
         "[warning] RAC4 sound command %#x is unsupported; rejected without IOP\n",
         command
     );
+
     return 0;
 }
 

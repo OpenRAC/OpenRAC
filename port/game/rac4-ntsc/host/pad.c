@@ -32,6 +32,7 @@ static int opened(int port, int slot) {
 static int connected(int port, int slot) {
     uint16_t buttons;
     uint8_t analog[4];
+
     return opened(port, slot) && openrac_game_pad(port, &buttons, analog);
 }
 
@@ -48,9 +49,11 @@ int func_0013B460(void) { /* scePadEnd */
 
 int func_0013B628(int port, int slot, int work) { /* scePadPortOpen */
     (void)work; /* DMA work storage belongs to the console's driver. */
+
     if (port < 0 || port >= 2 || slot != 0) {
         return 0;
     }
+
     pads[port].open = 1;
     pads[port].analog = 0;
     pads[port].pressure = 0;
@@ -59,44 +62,54 @@ int func_0013B628(int port, int slot, int work) { /* scePadPortOpen */
 }
 
 int func_0013B810(int port, int slot) { /* scePadPortClose */
+
     if (!opened(port, slot)) {
         return 0;
     }
+
     memset(&pads[port], 0, sizeof pads[port]);
     return 1;
 }
 
 int func_0013BA20(int port, int slot, int data) { /* scePadRead */
+
     if (data == 0 || !connected(port, slot)) {
         return 0;
     }
-    unsigned char *out = G((gaddr)data);
+
+    unsigned char* out = G((gaddr)data);
     memset(out, 0, 32);
     out[1] = pads[port].analog ? (pads[port].pressure ? 0x79 : 0x73) : 0x41;
     openrac_lib_scePad2Read(port, (gaddr)data + 2u);
+
     if (!pads[port].analog) {
         memset(out + 4, 0, 16);
     } else if (!pads[port].pressure) {
         memset(out + 8, 0, 12);
     }
+
     return 32;
 }
 
 int func_0013BA98(int port, int slot) { /* scePadGetState */
+
     if (!opened(port, slot)) {
         return 99; /* same unopened-port result as the retail library */
     }
+
     return connected(port, slot) ? 6 : 0; /* stable / disconnected */
 }
 
-int func_0013BBD0(int port, int slot) { /* scePadGetReqState */
+int func_0013BBD0(int port, int slot) {   /* scePadGetReqState */
     return connected(port, slot) ? 0 : 1; /* completed / failed */
 }
 
 int func_0013BC30(int port, int slot, int actuator, int term) { /* scePadInfoAct */
+
     if (!connected(port, slot) || !pads[port].analog) {
         return 0;
     }
+
     if (actuator == -1) {
         return ACT_COUNT; /* how many motors */
     }
@@ -106,40 +119,49 @@ int func_0013BC30(int port, int slot, int actuator, int term) { /* scePadInfoAct
 }
 
 int func_0013BD50(int port, int slot, int info, int index) { /* scePadInfoMode */
+
     if (!connected(port, slot)) {
         return 0;
     }
+
     switch (info) {
-    case 1: /* current id */
-    case 2: /* current extended id */
-        return pads[port].analog ? 7 : 4;
-    case 3: /* current mode-table index */
-        return pads[port].analog ? 1 : 0;
-    case 4: /* mode count, or entry */
-        return index == -1 ? 2 : index == 0 ? 4 : index == 1 ? 7 : 0;
-    default:
-        return 0;
+        case 1: /* current id */
+        case 2: /* current extended id */
+            return pads[port].analog ? 7 : 4;
+        case 3: /* current mode-table index */
+            return pads[port].analog ? 1 : 0;
+        case 4: /* mode count, or entry */
+            return index == -1 ? 2 : index == 0 ? 4 : index == 1 ? 7 : 0;
+        default:
+            return 0;
     }
 }
 
 int func_0013BE88(int port, int slot, int mode, int lock) { /* scePadSetMainMode */
     (void)lock;
+
     if (!connected(port, slot) || (mode != 0 && mode != 1)) {
         return 0;
     }
+
     pads[port].analog = (unsigned char)mode;
+
     if (!mode) {
         pads[port].pressure = 0;
     }
+
     return 1;
 }
 
 int func_0013BF40(int port, int slot, int values) { /* scePadSetActDirect */
+
     if (values == 0 || !connected(port, slot)) {
         return 0;
     }
+
     const unsigned char* data = G((gaddr)values);
     int small = 0, large = 0;
+
     for (int i = 0; i < 6; i++) {
         if (pads[port].align[i] == ACT_SMALL) {
             small = data[i] != 0;
@@ -147,22 +169,27 @@ int func_0013BF40(int port, int slot, int values) { /* scePadSetActDirect */
             large = data[i];
         }
     }
+
     openrac_game_set_motors(port, small, large);
     return 1;
 }
 
 int func_0013C008(int port, int slot, int alignment) { /* scePadSetActAlign */
+
     if (alignment == 0 || !connected(port, slot)) {
         return 0;
     }
+
     memcpy(pads[port].align, G((gaddr)alignment), sizeof pads[port].align);
     return 1;
 }
 
 int func_0013C0E0(int port, int slot, int mask) { /* scePadSetButtonInfo */
+
     if (!connected(port, slot) || !pads[port].analog) {
         return 0;
     }
+
     pads[port].pressure = mask != 0;
     return 1;
 }
