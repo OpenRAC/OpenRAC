@@ -59,6 +59,7 @@ void main() {
 
 std::vector<std::uint8_t> read(const fs::path& file) {
     std::ifstream in(file, std::ios::binary);
+
     return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
 }
 
@@ -88,12 +89,14 @@ bool draws_quadrants(const Shader& shader, unsigned texture, float lod) {
     glClear(GL_COLOR_BUFFER_BIT);
     openrac::test::graph_draw(glDrawArrays, GL_TRIANGLES, 0, 3);
     std::array<std::uint8_t, kSide * kSide * 4> pixels{};
+
     glReadPixels(0, 0, kSide, kSide, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
     const auto at = [&](int x, int y) {
         const std::size_t i = (static_cast<std::size_t>(y) * kSide + x) * 4;
         return Rgba{pixels[i], pixels[i + 1], pixels[i + 2], pixels[i + 3]};
     };
     constexpr int kTolerance = 40;
+
     const bool ok = near(at(0, 0), {255, 0, 0, 255}, kTolerance)
                     && near(at(7, 0), {0, 255, 0, 255}, kTolerance)
                     && near(at(0, 7), {0, 0, 255, 255}, kTolerance) && at(7, 7)[3] <= kTolerance;
@@ -135,9 +138,11 @@ bool draws_colour(const Shader& shader, unsigned texture, float lod, const Rgba&
     glClear(GL_COLOR_BUFFER_BIT);
     openrac::test::graph_draw(glDrawArrays, GL_TRIANGLES, 0, 3);
     std::array<std::uint8_t, kSide * kSide * 4> pixels{};
+
     glReadPixels(0, 0, kSide, kSide, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
     constexpr int kTolerance = 8;
     const Rgba seen{pixels[0], pixels[1], pixels[2], pixels[3]};
+
     if (!near(seen, colour, kTolerance)) {
         std::printf(
             "level %.0f: %d,%d,%d,%d\n",
@@ -149,6 +154,7 @@ bool draws_colour(const Shader& shader, unsigned texture, float lod, const Rgba&
         );
         return false;
     }
+
     return true;
 }
 
@@ -158,13 +164,16 @@ CompressedImage solid_chain(
     BlockFormat format, const std::array<std::uint16_t, 4>& colours, int alpha
 ) {
     CompressedImage blocks;
+
     blocks.format = format;
     blocks.width = kSide;
     blocks.height = kSide;
+
     for (std::size_t level = 0; level < colours.size(); ++level) {
         const int side = std::max(kSide >> level, 1);
         const std::size_t count = static_cast<std::size_t>((side + 3) / 4) * ((side + 3) / 4);
         std::vector<std::uint8_t> bytes;
+
         for (std::size_t n = 0; n < count; ++n) {
             // BC3's alpha half: both end values `alpha`, every index 0.
             if (format == BlockFormat::Bc3) {
@@ -173,14 +182,18 @@ CompressedImage solid_chain(
                 };
                 bytes.insert(bytes.end(), alphas.begin(), alphas.end());
             }
+
             // The colour half: both end colours the level's, every index 0.
             const auto low = static_cast<std::uint8_t>(colours[level] & 0xff);
             const auto high = static_cast<std::uint8_t>(colours[level] >> 8);
             const std::array<std::uint8_t, 8> colour{low, high, low, high, 0, 0, 0, 0};
+
             bytes.insert(bytes.end(), colour.begin(), colour.end());
         }
+
         blocks.levels.push_back(std::move(bytes));
     }
+
     return blocks;
 }
 
@@ -189,30 +202,37 @@ CompressedImage solid_chain(
 // first level.
 void drawn_blocks(const Shader& shader) {
     const bool s3tc = TexturePool::takes_blocks(BlockFormat::Bc1);
+
     std::printf("S3TC blocks: %s\n", s3tc ? "yes" : "no (RGBA8)");
     constexpr std::uint16_t kRed = 0xf800;
     constexpr std::uint16_t kGreen = 0x07e0;
     constexpr std::uint16_t kBlue = 0x001f;
     constexpr std::uint16_t kWhite = 0xffff;
     const std::array<std::uint16_t, 4> colours{kRed, kGreen, kBlue, kWhite};
+
     const std::array<Rgba, 4> drawn{
         Rgba{255, 0, 0, 255}, Rgba{0, 255, 0, 255}, Rgba{0, 0, 255, 255}, Rgba{255, 255, 255, 255}
     };
     TexturePool pool;
     const TextureHandle bc1 = pool.add(Rgba8Image(2, 2), AlphaScale::Full, "bc1", true);
+
     pool.set_drawn_blocks(
         bc1, std::make_shared<const CompressedImage>(solid_chain(BlockFormat::Bc1, colours, 255))
     );
     const unsigned bc1_gl = pool.gl_texture(bc1);
+
     CHECK(bc1_gl != 0 && pool.has_blocks(bc1) == s3tc);
+
     // Each level is the file's own with blocks; decoded, every level is the first's colour.
     for (std::size_t level = 0; level < drawn.size(); ++level) {
         CHECK(
             draws_colour(shader, bc1_gl, static_cast<float>(level), s3tc ? drawn[level] : drawn[0])
         );
     }
+
     const TextureHandle bc3 = pool.add(Rgba8Image(2, 2), AlphaScale::Full, "bc3", true);
     constexpr int kHalf = 128;
+
     pool.set_drawn_blocks(
         bc3, std::make_shared<const CompressedImage>(solid_chain(BlockFormat::Bc3, colours, kHalf))
     );
@@ -237,6 +257,7 @@ int main(int argc, char** argv) {
 
     const BlockFormat format = TexturePool::gpu_block_format();
     const bool blocks = format != BlockFormat::None;
+
     std::printf(
         "blocks: %s\n",
         format == BlockFormat::Bc7       ? "BC7"
@@ -248,6 +269,7 @@ int main(int argc, char** argv) {
     // that loses one is noticed; without one, whatever the context has is tried.
     if (argc > 1) {
         const std::string wanted = argv[1];
+
         CHECK(
             (wanted == "bc7" && format == BlockFormat::Bc7)
             || (wanted == "astc" && format == BlockFormat::Astc4x4)
@@ -257,6 +279,7 @@ int main(int argc, char** argv) {
 
     std::string error;
     Shader shader;
+
     CHECK(shader.build("texture blocks", kVertex, kFragment, error));
 
     if (!error.empty()) {
@@ -264,12 +287,14 @@ int main(int argc, char** argv) {
     }
 
     FrameBuffer target;
+
     CHECK(target.create_colour(kSide, kSide, error));
     glBindFramebuffer(GL_FRAMEBUFFER, target.id());
     glViewport(0, 0, kSide, kSide);
     glDisable(GL_BLEND);
     glDisable(GL_DEPTH_TEST);
     unsigned vao = 0;
+
     glGenVertexArrays(1, &vao);
     glBindVertexArray(vao);
 
@@ -285,11 +310,14 @@ int main(int argc, char** argv) {
 
     TexturePool pool;
     const TextureHandle world = pool.add(mips->image, AlphaScale::Full, "world", true);
+
     pool.set_blocks(world, mips->blocks);
     const TextureHandle flat = pool.add(mips->image, AlphaScale::Gs, "flat");
+
     pool.set_blocks(flat, mips->blocks);
     const std::array handles{world, flat};
     const PreparedTextures made = pool.prepare(handles);
+
     CHECK(pool.has_blocks(world) == blocks && pool.has_blocks(flat) == blocks);
     // Blocks: every level of the file for the world's (64 + 3 x 16 bytes), the first for the
     // 2D layer's; else RGBA8 (8x8 with its chain, 8x8 alone).
@@ -308,6 +336,7 @@ int main(int argc, char** argv) {
     // Refused, RGBA8 instead: blocks of another size than the texture, and a world texture
     // whose file has one level (the GPU cannot make a chain from blocks).
     const TextureHandle other = pool.add(Rgba8Image(4, 4), AlphaScale::Full, "other", true);
+
     pool.set_blocks(other, mips->blocks);
     CHECK(pool.gl_texture(other) != 0 && !pool.has_blocks(other));
     const auto single =
@@ -316,11 +345,13 @@ int main(int argc, char** argv) {
 
     if (single) {
         const TextureHandle lone = pool.add(single->image, AlphaScale::Full, "lone", true);
+
         pool.set_blocks(lone, single->blocks);
         CHECK(!pool.has_blocks(lone));
         CHECK(draws_quadrants(shader, pool.gl_texture(lone), 0.0f));
         // A 2D layer's texture takes them: one level is all it draws.
         const TextureHandle hud = pool.add(single->image, AlphaScale::Gs, "hud");
+
         pool.set_blocks(hud, single->blocks);
         CHECK(
             draws_quadrants(shader, pool.gl_texture(hud), 0.0f) && pool.has_blocks(hud) == blocks
@@ -329,8 +360,10 @@ int main(int argc, char** argv) {
 
     // A movie's picture (set_picture) keeps its one GL texture: the next frame's texels go into it.
     std::vector<std::uint8_t> picture(static_cast<std::size_t>(kSide) * kSide * 4, 0);
+
     pool.set_picture(0x700, 1, kSide, kSide, picture);
     gs::Tex0 tex0{};
+
     tex0.tbp0 = 0x700;
     tex0.tbw = 1;
     tex0.psm = gs::kPsmct32;
@@ -338,18 +371,22 @@ int main(int argc, char** argv) {
     tex0.th = 3;
     const TextureHandle movie = pool.resolve(tex0, {0, false, 0x80});
     const unsigned movie_gl = pool.gl_texture(movie);
+
     CHECK(movie_gl != 0 && !draws_quadrants(shader, movie_gl, 0.0f));
+
     for (int y = 0; y < kSide; ++y) {
         for (int x = 0; x < kSide; ++x) {
             const std::size_t i = (static_cast<std::size_t>(y) * kSide + x) * 4;
             const bool right = x >= kSide / 2;
             const bool down = y >= kSide / 2;
+
             picture[i] = !right && !down ? 255 : 0;
             picture[i + 1] = right && !down ? 255 : 0;
             picture[i + 2] = !right && down ? 255 : 0;
             picture[i + 3] = right && down ? 0 : 255;
         }
     }
+
     pool.set_picture(0x700, 1, kSide, kSide, picture);
     CHECK(pool.resolve(tex0, {0, false, 0x80}) == movie);
     CHECK(pool.gl_texture(movie) == movie_gl);
@@ -367,5 +404,6 @@ int main(int argc, char** argv) {
     CHECK(glGetError() == GL_NO_ERROR);
     pool.release_gl();
     glDeleteVertexArrays(1, &vao);
+
     return test::result();
 }

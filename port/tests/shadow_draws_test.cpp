@@ -26,14 +26,19 @@ void test_opaque_ranges() {
     const std::array<Primitive, 4> primitives{{{0, 3, 0}, {3, 6, 1}, {15, 3, 0}, {18, 3, 1}}};
     const std::vector<bool> eligible{true, true, true, false};
     const auto solid = prepare_shadow_draws(primitives, materials, eligible, true);
+
     CHECK(solid.size() == 3);
+
     if (solid.size() == 3) {
         check_range(solid[0], 0, 9, -1, true);
         check_range(solid[1], 15, 3, -1, true);
         check_range(solid[2], 18, 3, -1, false);
     }
+
     const auto alpha = prepare_shadow_draws(primitives, materials, eligible, false);
+
     CHECK(alpha.size() == 2);
+
     if (alpha.size() == 2) {
         check_range(alpha[0], 0, 9, -1, false);
         check_range(alpha[1], 15, 6, -1, false);
@@ -43,6 +48,7 @@ void test_opaque_ranges() {
 // Cutouts and partial opacity keep their materials; blended, metal and invisible faces do not cast.
 void test_material_coverage() {
     std::array<Material, 6> materials{};
+
     materials[1].cutout = true;
     materials[2].colour[3] = .5f;
     materials[3].blend = true;
@@ -54,36 +60,43 @@ void test_material_coverage() {
     const auto ranges =
         prepare_shadow_draws(primitives, materials, std::vector<bool>(7, true), true);
     CHECK(ranges.size() == 4);
+
     if (ranges.size() == 4) {
         check_range(ranges[0], 0, 3, -1, true);
         check_range(ranges[1], 3, 3, 1, false);
         check_range(ranges[2], 6, 3, 2, false);
         check_range(ranges[3], 18, 3, -1, true);
     }
+
     // A new upload's material changes must produce fresh classification, even for the same geometry.
     materials[1].cutout = false;
     materials[2].colour[3] = 1;
     const auto rebuilt =
         prepare_shadow_draws(primitives, materials, std::vector<bool>(7, true), true);
     CHECK(rebuilt.size() == 2);
+
     if (rebuilt.size() == 2) {
         check_range(rebuilt[0], 0, 9, -1, true);
         check_range(rebuilt[1], 18, 3, -1, true);
     }
+
     CHECK(prepare_shadow_draws({}, materials, {}, true).empty());
 }
 
 // Bounds cover every referenced position; malformed and exceptional ranges survive.
 void test_shadow_geometry() {
     std::vector<Vertex> vertices(4);
+
     vertices[0].position[0] = -2;
     vertices[1].position[0] = 3;
     vertices[2].position[1] = 4;
     vertices[3].position[2] = std::numeric_limits<float>::quiet_NaN();
     std::vector<std::uint32_t> indices;
+
     for (unsigned i = 0; i < 129; ++i) {
         indices.insert(indices.end(), {0, 1, 2});
     }
+
     indices.insert(indices.end(), {0, 1, 3});
     const std::array<ShadowDrawRange, 7> draws{
         {{0, 387, -1, true},
@@ -95,10 +108,13 @@ void test_shadow_geometry() {
          {0, 2, 2, false}}
     };
     const auto geometry = prepare_shadow_geometry(draws, vertices, indices);
+
     CHECK(geometry.size() == 8);
+
     if (geometry.size() != 8) {
         return;
     }
+
     check_range(geometry[0].draw, 0, 384, -1, true);
     check_range(geometry[1].draw, 384, 3, -1, true);
     CHECK(geometry[0].bounded && geometry[1].bounded);

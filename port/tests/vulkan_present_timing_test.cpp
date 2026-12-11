@@ -53,6 +53,7 @@ constexpr std::array<Allowed, 5> kOpenings = {{
 // time it cannot know; returns false when Vulkan does not open at all.
 bool test_opens_and_presents(const Allowed& allowed) {
     vkgl::Config config;
+
     config.width = kSide;
     config.height = kSide;
     config.present_id = allowed.present_id;
@@ -72,6 +73,7 @@ bool test_opens_and_presents(const Allowed& allowed) {
     for (int frame = 0; frame < kFrames; ++frame) {
         vkgl::present();
         const vkgl::PresentTiming timing = vkgl::present_timing();
+
         CHECK(!timing.supported);
         CHECK(!timing.known);
     }
@@ -81,6 +83,7 @@ bool test_opens_and_presents(const Allowed& allowed) {
     CHECK(vkgl::submission_counters().validation_errors == 0);
     vkgl::close();
     std::printf("%s: opened and presented %d frames\n", allowed.name, kFrames);
+
     return true;
 }
 

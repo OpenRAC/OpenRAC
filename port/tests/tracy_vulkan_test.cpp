@@ -36,30 +36,41 @@ constexpr unsigned kFrames = 12;
 int main(int argc, char**) {
     using namespace openrac;
     profiling::thread_name("Tracy test");
+
     if (argc > 1 && !profiling::wait_for_connection(std::chrono::seconds(15))) {
         return 1;
     }
+
     test::GlContext context;
     std::string error;
+
     if (!context.open(error) || !gl::is_vulkan()) {
         return test::kSkip;
     }
+
     CHECK(!stats::enabled());
     renderer::FrameBuffer target;
     const bool made = target.create(16, 16, error);
+
     CHECK(made);
+
     // A failed setup must not lead to empty pixel reads.
     if (!made) {
         return test::result();
     }
+
     renderer::Shader shader;
     const bool built = shader.build("Tracy draw", kVertex, kFragment, error);
+
     CHECK(built);
+
     // Keep shader failures separate from command-buffer lifetime checks.
     if (!built) {
         return test::result();
     }
+
     unsigned vao = 0;
+
     gl::glGenVertexArrays(1, &vao);
     gl::glBindVertexArray(vao);
     gl::glViewport(0, 0, 16, 16);
@@ -67,6 +78,7 @@ int main(int argc, char**) {
     gl::glUniform4f(shader.uniform("colour"), .25f, .5f, .75f, 1);
     {
         const stats::Scope outer("Tracy readback span", stats::kGpu);
+
         for (unsigned i = 0; i < kFrames; ++i) {
             {
                 const stats::Scope gpu("Tracy draw", stats::kGpu);
@@ -82,19 +94,23 @@ int main(int argc, char**) {
                 openrac::test::graph_draw(gl::glDrawArrays, gl::GL_TRIANGLES, 0, 3);
             }
             const auto pixels = target.read_rgba();
+
             CHECK(pixels.size() == 16 * 16 * 4);
+
             // Avoid indexing an empty readback after a failed render.
             if (pixels.size() >= 4) {
                 CHECK(pixels[0] >= 63 && pixels[0] <= 64);
                 CHECK(pixels[1] >= 127 && pixels[1] <= 128);
                 CHECK(pixels[2] >= 191 && pixels[2] <= 192);
             }
+
             {
                 const profiling::Zone wait("Tracy idle", profiling::ZoneColour::Idle);
                 std::this_thread::sleep_for(std::chrono::milliseconds(5));
             }
             profiling::frame();
         }
+
         // Rotate to another frame slot before the outer scope ends.
         context.window().swap();
     }
@@ -104,5 +120,6 @@ int main(int argc, char**) {
     CHECK(gl::glGetError() == gl::GL_NO_ERROR);
     gl::glDeleteVertexArrays(1, &vao);
     target.release();
+
     return test::result();
 }

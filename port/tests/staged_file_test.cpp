@@ -15,6 +15,7 @@ namespace {
 // Writes complete synthetic contents and checks both write and close status.
 void write(const std::filesystem::path& path, const std::string& text) {
     std::ofstream file(path, std::ios::binary);
+
     file << text;
     file.close();
     CHECK(!file.fail());
@@ -23,6 +24,7 @@ void write(const std::filesystem::path& path, const std::string& text) {
 // Reads synthetic fixture contents, independent of host newline conventions.
 std::string read(const std::filesystem::path& path) {
     std::ifstream file(path, std::ios::binary);
+
     CHECK(file);
     return {std::istreambuf_iterator<char>(file), {}};
 }
@@ -33,16 +35,21 @@ void test_publication_and_failure_retention() {
         std::filesystem::temp_directory_path() / std::filesystem::path(u8"openrac-staged-\u6c34")
     );
     CHECK(fixture);
+
     if (!fixture) {
         return;
     }
+
     const auto target = fixture->path();
     auto first = openrac::StagedFile::create(target);
     auto second = openrac::StagedFile::create(target);
+
     CHECK(first && second);
+
     if (!first || !second) {
         return;
     }
+
     CHECK(first->path() != second->path());
     write(first->path(), "old complete profile");
     CHECK(first->publish());

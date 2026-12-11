@@ -39,6 +39,7 @@ struct Pixels {
 
     std::uint32_t at(int x, int y) const {
         const auto i = static_cast<std::size_t>((y * kWidth + x) * 4);
+
         return rgba[i] | (rgba[i + 1] << 8) | (rgba[i + 2] << 16);
     }
 };
@@ -51,6 +52,7 @@ bool close(
     };
     const bool ok =
         near(got & 0xFF, r) && near((got >> 8) & 0xFF, g) && near((got >> 16) & 0xFF, b);
+
     if (!ok) {
         std::fprintf(
             stderr,
@@ -63,12 +65,14 @@ bool close(
             r
         );
     }
+
     return ok;
 }
 
 std::vector<std::uint8_t> packets() {
     GifBuilder p;
     const std::uint64_t sprite = prim(gs::PrimKind::Sprite, false, false, false);
+
     // The draw environment: depth on, always passing.
     p.ad(
         {{gs::kTest1,
@@ -97,12 +101,14 @@ std::vector<std::uint8_t> packets() {
 
     // 3. A 4 x 4 32-bit texture sent by IMAGE transfer, drawn 40 x 40 with UV.
     std::vector<std::uint8_t> texels;
+
     for (int i = 0; i < 16; ++i) {
         texels.insert(
             texels.end(),
             {static_cast<std::uint8_t>(i * 16), static_cast<std::uint8_t>(255 - i * 16), 0x30, 0x80}
         );
     }
+
     p.image(0x1000, 1, gs::kPsmct32, 4, 4, texels);
     p.ad(
         {{gs::kTex0_1, openrac::test::tex0(0x1000, 1, gs::kPsmct32, 2, 2, true)},
@@ -117,18 +123,21 @@ std::vector<std::uint8_t> packets() {
 
     // 4. An 8-bit texture with a 256-entry CLUT in CSM1 order.
     std::vector<std::uint8_t> clut(256 * 4);
+
     for (std::uint32_t i = 0; i < 256; ++i) {
         const std::uint32_t at = csm1_position(i) * 4;
+
         clut[at] = static_cast<std::uint8_t>(i);
         clut[at + 1] = 0x20;
         clut[at + 2] = static_cast<std::uint8_t>(255 - i);
         clut[at + 3] = 0x80;
     }
+
     p.image(0x2000, 1, gs::kPsmct32, 16, 16, clut);
     p.image(0x2100, 1, gs::kPsmt8, 2, 2, {0x08, 0x10, 0x00, 0xFF});
     p.ad(
-        {{gs::kTex0_1, openrac::test::tex0(0x2100, 1, gs::kPsmt8, 1, 1, true, 0x2000, gs::kPsmct32)
-         },
+        {{gs::kTex0_1,
+          openrac::test::tex0(0x2100, 1, gs::kPsmt8, 1, 1, true, 0x2000, gs::kPsmct32)},
          {gs::kPrim, prim(gs::PrimKind::Sprite, false, true, false, true)},
          {gs::kUv, openrac::test::uv(0, 0)},
          {gs::kXyz2, xyz2(160, 100, 0)},
@@ -216,6 +225,7 @@ std::vector<std::uint8_t> packets() {
 
     // A rejected first draw leaves the panel unallocated until a later sprite samples it.
     constexpr std::uint64_t kPanelPage = 0x180;
+
     p.ad(
         {{gs::kFrame1, kPanelPage | (4u << 16)},
          {gs::kTest1,
@@ -243,6 +253,7 @@ std::vector<std::uint8_t> packets() {
              {gs::kUv, openrac::test::uv(256, 256)},
              {gs::kXyz2, xyz2(25, 45, 0)}},
             true);
+
     return p.bytes;
 }
 
@@ -254,15 +265,18 @@ void skipped_tick_uploads() {
     auto hud = std::make_unique<DirectRenderer>("hud", Bucket::Hud);
     auto* direct = hud.get();
     std::string error;
+
     CHECK(renderer.add(std::move(hud), error));
     CHECK(renderer.init(error));
     // Gameplay can skip only after an initial frame has populated the GPU's fallback texture.
     renderer.textures().gl_texture(renderer.textures().placeholder());
     GifBuilder skipped;
     std::vector<std::uint8_t> green;
+
     for (int i = 0; i < 16; ++i) {
         green.insert(green.end(), {0, 255, 0, 128});
     }
+
     skipped.image(0x1000, 1, gs::kPsmct32, 4, 4, green);
     skipped.ad(
         {{gs::kPrim, prim(gs::PrimKind::Sprite, false, false, false)},
@@ -278,6 +292,7 @@ void skipped_tick_uploads() {
     );
     CHECK(retained != renderer.textures().placeholder());
     GifBuilder shown;
+
     shown.ad(
         {{gs::kTest1,
           openrac::test::test_reg(
@@ -294,19 +309,24 @@ void skipped_tick_uploads() {
          {gs::kXyz2, xyz2(40, 40, 0)}}
     );
     FrameBuffer frame;
+
     CHECK(frame.create(kWidth, kHeight, error));
     FrameInput input;
+
     input.packets[static_cast<std::size_t>(Bucket::Hud)] = shown.bytes;
     // The window can discard world depth before a HUD whose depth tests always pass.
     input.before_hud = [](const auto&) {
         using namespace openrac::gl;
+
         if (glInvalidateFramebuffer != nullptr) {
             constexpr GLenum discarded[] = {GL_DEPTH_ATTACHMENT, GL_STENCIL_ATTACHMENT};
+
             glInvalidateFramebuffer(GL_FRAMEBUFFER, 2, discarded);
         }
     };
     renderer.render(input, {frame.id(), kWidth, kHeight});
     const Pixels pixels{frame.read_rgba()};
+
     CHECK(close(pixels.at(15, 15), 0, 0, 0, 15, 15));
     CHECK(close(pixels.at(35, 35), 0, 255, 0, 35, 35));
     // One representative HUD draw fits on the bounded trail with its Vulkan graph scopes.
@@ -317,12 +337,15 @@ void skipped_tick_uploads() {
 void test_pass_breadcrumbs(Renderer& renderer, const FrameInput& input, FrameBuffer& frame) {
     using namespace openrac::crash;
     const auto baseline = frame.read_rgba();
+
     for (const auto thread : {BreadcrumbThread::Main, BreadcrumbThread::Render}) {
         const std::int64_t frame_id = thread == BreadcrumbThread::Main ? 9001 : 9002;
         bool clear = false, hud = false, correct_thread = true;
+
         const auto inspect = [&] {
             Breadcrumbs::Snapshot entries{};
             const auto count = breadcrumbs().snapshot(entries);
+
             for (std::size_t i = 0; i < count; ++i) {
                 if (entries[i].value == frame_id) {
                     correct_thread &= entries[i].thread == thread;
@@ -346,6 +369,7 @@ void test_pass_breadcrumbs(Renderer& renderer, const FrameInput& input, FrameBuf
 int main() {
     openrac::test::GlContext context;
     std::string why;
+
     if (!context.open(why)) {
         std::printf("SKIP: no OpenGL 4.1 core context: %s\n", why.c_str());
         return openrac::test::kSkip;
@@ -355,13 +379,17 @@ int main() {
 
     Renderer renderer;
     std::string error;
+
     CHECK(renderer.add_game_renderers(error));
     CHECK(renderer.init(error));
+
     if (!error.empty()) {
         std::fprintf(stderr, "%s\n", error.c_str());
         return 1;
     }
+
     FrameBuffer frame;
+
     if (!frame.create(kWidth, kHeight, error)) {
         std::fprintf(stderr, "%s\n", error.c_str());
         return 1;
@@ -369,6 +397,7 @@ int main() {
 
     const std::vector<std::uint8_t> hud = packets();
     FrameInput input;
+
     input.packets[static_cast<std::size_t>(Bucket::Hud)] = hud;
     renderer.render(input, {frame.id(), kWidth, kHeight});
     const Pixels px{frame.read_rgba()};
@@ -390,11 +419,12 @@ int main() {
     CHECK(close(px.at(310, 310), 0xFF, 0xFF, 0xFF, 310, 310));
     CHECK(close(px.at(290, 310), 0, 0, 0, 290, 310));  // scissored out
     CHECK(close(px.at(330, 330), 0, 0, 0, 330, 330));
-    CHECK(close(px.at(420, 30), 0, 0, 0, 420, 30));        // failed, KEEP
-    CHECK(close(px.at(470, 30), 0xFF, 0xFF, 0, 470, 30));  // failed, FB_ONLY: colour written
+    CHECK(close(px.at(420, 30), 0, 0, 0, 420, 30));          // failed, KEEP
+    CHECK(close(px.at(470, 30), 0xFF, 0xFF, 0, 470, 30));    // failed, FB_ONLY: colour written
     CHECK(close(px.at(380, 420), 0x7F, 0x3F, 0, 380, 420));  // As 0xFF: twice Cs, nearly
     CHECK(close(px.at(440, 420), 0x60, 0x30, 0, 440, 420));  // FIX 0xC0: Cs and a half
     const std::uint32_t mixed = px.at(50, 370);
+
     CHECK((mixed & 0xFF) > 0x20 && ((mixed >> 8) & 0xFF) > 0x20 && ((mixed >> 16) & 0xFF) > 0x20);
 
     // A second frame from the same packets draws the same (the uploads are
@@ -411,21 +441,20 @@ int main() {
         FrameBuffer big;
         CHECK(big.create(kWidth * kScale, kHeight * kScale, error));
         GifBuilder p;
-        p.ad(
-            {{gs::kTest1,
-              openrac::test::test_reg(
-                  false, gs::AlphaTest::Always, 0, gs::AlphaFail::Keep, gs::DepthTest::Always
-              )},
-             {gs::kScissor1, openrac::test::scissor(0, 511, 0, 447)},
-             {gs::kPrim, prim(gs::PrimKind::Sprite, false, false, false)},
-             {gs::kRgbaq, rgbaq(0xFF, 0, 0, 0x80)},
-             {gs::kXyz2, xyz2(511.5, 100, 0)},
-             {gs::kXyz2, xyz2(553.5, 200, 0)},
-             {gs::kRgbaq, rgbaq(0, 0xFF, 0, 0x80)},
-             {gs::kXyz2, xyz2(510.5, 300, 0)},
-             {gs::kXyz2, xyz2(552.5, 400, 0)}},
-            true
-        );
+        p
+            .ad({{gs::kTest1,
+                  openrac::test::test_reg(
+                      false, gs::AlphaTest::Always, 0, gs::AlphaFail::Keep, gs::DepthTest::Always
+                  )},
+                 {gs::kScissor1, openrac::test::scissor(0, 511, 0, 447)},
+                 {gs::kPrim, prim(gs::PrimKind::Sprite, false, false, false)},
+                 {gs::kRgbaq, rgbaq(0xFF, 0, 0, 0x80)},
+                 {gs::kXyz2, xyz2(511.5, 100, 0)},
+                 {gs::kXyz2, xyz2(553.5, 200, 0)},
+                 {gs::kRgbaq, rgbaq(0, 0xFF, 0, 0x80)},
+                 {gs::kXyz2, xyz2(510.5, 300, 0)},
+                 {gs::kXyz2, xyz2(552.5, 400, 0)}},
+                true);
         FrameInput scaled;
         scaled.packets[static_cast<std::size_t>(Bucket::Hud)] = p.bytes;
         renderer.render(scaled, {big.id(), kWidth * kScale, kHeight * kScale});
@@ -434,11 +463,15 @@ int main() {
             const auto i = static_cast<std::size_t>((y * kWidth * kScale + x) * 4);
             return static_cast<std::uint32_t>(rgba[i] | (rgba[i + 1] << 8) | (rgba[i + 2] << 16));
         };
+
         for (int x = kWidth * kScale - 4; x < kWidth * kScale; ++x) {
             CHECK(close(at(x, 150 * kScale), 0, 0, 0, x, 150 * kScale));
             CHECK(close(at(x, 350 * kScale), 0, 0xFF, 0, x, 350 * kScale));
         }
-        CHECK(close(at(kWidth * kScale - 7, 350 * kScale), 0, 0, 0, kWidth * kScale - 7, 350 * kScale));
+
+        CHECK(
+            close(at(kWidth * kScale - 7, 350 * kScale), 0, 0, 0, kWidth * kScale - 7, 350 * kScale)
+        );
         big.release();
     }
 
@@ -448,8 +481,10 @@ int main() {
         for (bool whole : {false, true}) {
             FrameBuffer wide;
             constexpr int width = 768;
+
             CHECK(wide.create(width, kHeight, error));
             GifBuilder tiles;
+
             tiles.image(0x1000, 1, gs::kPsmct32, 1, 1, {0xFF, 0, 0, 0x80});
             tiles.ad(
                 {{gs::kTest1,
@@ -461,6 +496,7 @@ int main() {
                  {gs::kTex1_1, 0},
                  {0x7F, (GifInterpreter::kWholeMarker << 48) | (whole ? 1u : 0u)}}
             );
+
             for (int y = 0; y < kHeight; y += 32) {
                 for (int x = 0; x < kWidth; x += 32) {
                     tiles.ad(
@@ -473,11 +509,14 @@ int main() {
                     );
                 }
             }
+
             tiles.ad({{0x7F, GifInterpreter::kWholeMarker << 48}}, true);
             FrameInput tiled;
+
             tiled.packets[static_cast<std::size_t>(Bucket::Hud)] = tiles.bytes;
             renderer.render(tiled, {wide.id(), width, kHeight, picture});
             const auto pixels = wide.read_rgba();
+
             auto red = [&](int x) {
                 return pixels[static_cast<std::size_t>((200 * width + x) * 4)];
             };
@@ -489,5 +528,6 @@ int main() {
 
     frame.release();
     renderer.release();
+
     return openrac::test::result();
 }

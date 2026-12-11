@@ -26,6 +26,7 @@ void check_clears(renderer::ShadowQuality quality, unsigned kept, bool hero) {
         for (unsigned i = 0; i < layout.rects.size(); ++i) {
             if (views & (1u << i)) {
                 const auto& r = layout.rects[i];
+
                 low_x = std::min(low_x, r[0]);
                 low_y = std::min(low_y, r[1]);
                 high_x = std::max(high_x, r[0] + r[2]);
@@ -36,6 +37,7 @@ void check_clears(renderer::ShadowQuality quality, unsigned kept, bool hero) {
         for (unsigned i = 1; i < 4; ++i) {
             if (kept & (1u << i)) {
                 const auto& r = layout.rects[i];
+
                 CHECK(
                     high_x <= r[0] || low_x >= r[0] + r[2] || high_y <= r[1] || low_y >= r[1] + r[3]
                 );
@@ -49,9 +51,11 @@ void check_clears(renderer::ShadowQuality quality, unsigned kept, bool hero) {
 int main() {
     // Redrawing cascades 1 and 3 must leave the retained middle cascade untouched.
     constexpr std::array<unsigned, 4> separated{17u, 2u, 8u, 0u};
+
     CHECK(scene::shadow_atlas_redraw_groups(4u, true) == separated);
     // Adjacent far cascades still share a pass.
     constexpr std::array<unsigned, 4> adjacent{17u, 12u, 0u, 0u};
+
     CHECK(scene::shadow_atlas_redraw_groups(2u, true) == adjacent);
 
     for (const auto quality :

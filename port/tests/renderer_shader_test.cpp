@@ -49,6 +49,7 @@ void translation() {
         "#version 410 core\nnoperspective out vec4 v;\nvoid main() { gl_ClipDistance[0] = 1.0; }\n";
 
     const std::string with = es_source(source, true, true);
+
     CHECK(with.rfind("#version 320 es\n", 0) == 0);
     CHECK(contains(with, "#extension GL_NV_shader_noperspective_interpolation : require"));
     CHECK(contains(with, "#extension GL_EXT_clip_cull_distance : require"));
@@ -59,6 +60,7 @@ void translation() {
     CHECK(!contains(with, "410"));
 
     const std::string without = es_source(source, false, false);
+
     CHECK(!contains(without, "#extension"));
     CHECK(!contains(without, "noperspective"));
     CHECK(contains(without, "out vec4 v;"));
@@ -68,6 +70,7 @@ void translation() {
 
     // A source that is not GLSL 4.10 is left alone.
     const std::string other = "#version 300 es\nvoid main() {}\n";
+
     CHECK(es_source(other, false, false) == other);
 }
 
@@ -75,9 +78,11 @@ void build(const char* name, const char* vertex, const char* fragment) {
     Shader shader;
     std::string error;
     const bool ok = shader.build(name, vertex, fragment, error);
+
     if (!ok) {
         std::fprintf(stderr, "%s\n", error.c_str());
     }
+
     CHECK(ok);
     shader.release();
 }
@@ -88,13 +93,17 @@ void multisampled() {
     openrac::renderer::FrameBuffer frame;
     std::string error;
     const bool made = frame.create(16, 8, error, 4);
+
     if (!made) {
         std::fprintf(stderr, "%s\n", error.c_str());
     }
+
     CHECK(made);
+
     if (!made) {
         return;
     }
+
     std::printf(
         "multisampled frame: %d samples, %s\n",
         frame.samples(),
@@ -105,6 +114,7 @@ void multisampled() {
     glClearColor(1.0f, 0.0f, 0.0f, 1.0f);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
     const std::vector<std::uint8_t> pixels = frame.read_rgba();
+
     CHECK(pixels.size() == 16u * 8u * 4u);
     CHECK(
         pixels.size() >= 4 && pixels[0] == 255 && pixels[1] == 0 && pixels[2] == 0
@@ -135,11 +145,13 @@ int main() {
                            std::string_view definitions) {
         openrac::vkgl::CompiledProgram reference, variant;
         std::string error;
+
         CHECK(openrac::vkgl::compile_program(vertex, fragment, reference, error, compute));
         const auto specialise = [&](std::string source) {
             if (!source.empty()) {
                 source.insert(source.find('\n') + 1, definitions);
             }
+
             return openrac::renderer::shader_constants(std::move(source), controls);
         };
         CHECK(
@@ -149,16 +161,21 @@ int main() {
         );
         const auto& a = compute.empty() ? reference.fragment : reference.compute;
         const auto& b = compute.empty() ? variant.fragment : variant.compute;
+
         const auto branches = [](const auto& code) {
             unsigned count = 0;
+
             for (std::size_t at = 5; at < code.size();) {
                 const auto words = code[at] >> 16;
+
                 if (!words || words > code.size() - at) {
                     break;
                 }
+
                 count += (code[at] & 0xffffu) == 250u;  // OpBranchConditional
                 at += words;
             }
+
             return count;
         };
         std::printf(
@@ -170,6 +187,7 @@ int main() {
             branches(b)
         );
         CHECK(branches(b) < branches(a));
+
         for (const auto& control : controls) {
             CHECK(
                 std::none_of(
@@ -179,9 +197,11 @@ int main() {
                 )
             );
         }
+
         if (!error.empty()) {
             std::fprintf(stderr, "%s\n", error.c_str());
         }
+
         CHECK(!b.empty() && b.size() < a.size());
     };
     report(
@@ -193,6 +213,7 @@ int main() {
         "#define OPENRAC_EFFECT_FIXED 1\n"
     );
     std::string horizons(openrac::renderer::shaders::gtao_evaluate_comp);
+
     horizons.insert(horizons.find('\n') + 1, openrac::renderer::shaders::surface_normal_glsl);
     horizons.insert(horizons.find('\n') + 1, openrac::renderer::shaders::gtao_common_glsl);
     report(
@@ -213,6 +234,7 @@ int main() {
     );
     std::string world_fragment(openrac::scene::shaders::mesh_frag);
     constexpr std::string_view marker = "// OPENRAC_UPSCALED_TEXTURE_COLOURS_SOURCE";
+
     world_fragment.replace(
         world_fragment.find(marker),
         marker.size(),
@@ -252,48 +274,64 @@ bool valid=sample_probe_grid(receiver_position,receiver_normal,vec3(0,0,.02),
 sample_result[0]=vec4(light,valid?confidence:0.);})";
     const auto calls = [](const std::vector<std::uint32_t>& code) {
         std::unordered_map<unsigned, std::string> names;
+
         for (std::size_t at = 5; at < code.size();) {
             const auto count = code[at] >> 16, op = code[at] & 65535u;
+
             if (!count || at + count > code.size()) {
                 break;
             }
+
             if (op == 5 && count > 2) {
                 names[code[at + 1]] = reinterpret_cast<const char*>(&code[at + 2]);
             }
+
             at += count;
         }
+
         std::array<unsigned, 3> result{};
         unsigned function = 0, merge = 0;
+
         for (std::size_t at = 5; at < code.size();) {
             const auto count = code[at] >> 16, op = code[at] & 65535u;
+
             if (!count || at + count > code.size()) {
                 break;
             }
+
             if (op == 54) {
                 function = code[at + 2];
                 merge = 0;
             }
+
             // Depth helpers execute per corner even though their calls are in a separate function.
             const bool depth_sample = names[function].starts_with("probe_depth_sample(");
+
             if (names[function].starts_with("sample_probe_grid(") || depth_sample) {
                 if (op == 246) {
                     merge = code[at + 1];
                 }
+
                 if (op == 248 && code[at + 1] == merge) {
                     merge = 0;
                 }
+
                 if (op == 57) {
                     const auto& target = names[code[at + 3]];
+
                     if (merge && target.starts_with("probe_map_uv(")) {
                         ++result[0];
                     }
+
                     if (target.starts_with("probe_oct(")) {
                         ++result[depth_sample || merge ? 1 : 2];
                     }
                 }
             }
+
             at += count;
         }
+
         return result;
     };
     openrac::vkgl::CompiledProgram original_probe, prepared_probe;
@@ -326,6 +364,7 @@ sample_result[0]=vec4(light,valid?confidence:0.);})";
     // The depth helper computes its octahedral direction once; only irradiance uses the map helper.
     CHECK(original_calls[0] == 1 && prepared_calls[0] == 0);
     CHECK(prepared_calls[1] == 1 && prepared_calls[2] == 1);
+
     if (!probe_error.empty()) {
         std::fprintf(stderr, "%s\n", probe_error.c_str());
     }
@@ -333,6 +372,7 @@ sample_result[0]=vec4(light,valid?confidence:0.);})";
 #endif
     openrac::test::GlContext context;
     std::string why;
+
     if (!context.open(why)) {
         std::printf("SKIP: no OpenGL context: %s\n", why.c_str());
         return openrac::test::failures() == 0 ? openrac::test::kSkip : openrac::test::result();
@@ -340,11 +380,13 @@ sample_result[0]=vec4(light,valid?confidence:0.);})";
 #ifdef OPENRAC_VULKAN
     if (openrac::gl::is_vulkan()) {
         openrac::vkgl::NativeDevice device;
+
         CHECK(openrac::vkgl::native_device(device));
         VkPhysicalDeviceVulkan12Features features{
             VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES
         };
         VkPhysicalDeviceFeatures2 available{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2};
+
         available.pNext = &features;
         vkGetPhysicalDeviceFeatures2(device.physical, &available);
         CHECK(
@@ -357,6 +399,7 @@ sample_result[0]=vec4(light,valid?confidence:0.);})";
             )
         );
         const auto before = openrac::vkgl::submission_counters().shader_fp16_ops;
+
         build(
             "precision capability",
             "#version 410 core\nvoid main(){gl_Position=vec4(0,0,0,1);}",
@@ -365,6 +408,7 @@ sample_result[0]=vec4(light,valid?confidence:0.);})";
             "result=vec4(vec3(clamp(c,mp_vec3(0),mp_vec3(1))),colour.a);}"
         );
         const auto after = openrac::vkgl::submission_counters().shader_fp16_ops;
+
         CHECK(device.float16 ? after > before : after == before);
         std::printf(
             "Enabled FP16 arithmetic: %d; typed SPIR-V operations: %llu\n",
@@ -376,6 +420,7 @@ sample_result[0]=vec4(light,valid?confidence:0.);})";
     namespace renderer_src = openrac::renderer::shaders;
     namespace viewer_src = openrac::scene::shaders;
     Shader invalid;
+
     CHECK(!invalid.build(
         "invalid vertex",
         "#version 410 core\nvoid main() { gl_Position = missing_position; }\n",
@@ -387,7 +432,9 @@ sample_result[0]=vec4(light,valid?confidence:0.);})";
     build("direct", renderer_src::direct_vert, renderer_src::direct_frag);
     build("effect", renderer_src::effect_vert, renderer_src::direct_frag);
     const std::string mesh_fragment = openrac::lighting::probe_mesh_fragment(viewer_src::mesh_frag);
+
     build("mesh", viewer_src::mesh_vert, mesh_fragment.c_str());
+
     if (openrac::gl::enhanced_rendering_available()) {
         build("shadow depth", viewer_src::shadow_depth_vert, viewer_src::hero_shadow_frag);
         std::string shadow_vertex(viewer_src::shadow_depth_vert),
@@ -395,6 +442,7 @@ sample_result[0]=vec4(light,valid?confidence:0.);})";
         shadow_vertex.insert(shadow_vertex.find('\n') + 1, "#define OPENRAC_SHADOW_SOLID 1\n");
         shadow_fragment.insert(shadow_fragment.find('\n') + 1, "#define OPENRAC_SHADOW_SOLID 1\n");
         Shader shadow_solid;
+
         CHECK(shadow_solid.build("opaque shadow depth", shadow_vertex, shadow_fragment, why));
         CHECK(shadow_solid.uniform("view_projection") >= 0);
         CHECK(shadow_solid.uniform("tex_T0") == -1);
@@ -403,11 +451,14 @@ sample_result[0]=vec4(light,valid?confidence:0.);})";
         CHECK(shadow_solid.uniform("material_colour") == -1);
         shadow_solid.release();
     }
+
     // The static layers' opaque pass (scene/level_renderer.cpp, m_solid).
     std::string solid(mesh_fragment);
+
     solid.insert(solid.find('\n') + 1, "#define OPENRAC_SOLID 1\n");
     build("mesh (solid)", viewer_src::mesh_vert, solid.c_str());
     build("sky", viewer_src::sky_vert, viewer_src::sky_frag);
     multisampled();
+
     return openrac::test::result();
 }

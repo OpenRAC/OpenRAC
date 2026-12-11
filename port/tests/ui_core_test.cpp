@@ -42,6 +42,7 @@ void wide_screen(float* width, float* height) {
 // A flat synthetic quad avoids all image decoding and GPU state in these core tests.
 openrac_ui_quad flat_quad() {
     openrac_ui_quad quad{};
+
     quad.flags = OPENRAC_UI_FLAT;
     return quad;
 }
@@ -51,6 +52,7 @@ void test_default_screen() {
     openrac_ui_set_adapter(nullptr);
     float width = 0.0f;
     float height = 0.0f;
+
     openrac_ui_screen(&width, &height);
     CHECK(width == kDefaultWidth);
     CHECK(height == kDefaultHeight);
@@ -59,13 +61,16 @@ void test_default_screen() {
 // Invalid adapter dimensions cannot reach scissor scaling or become non-finite item data.
 void test_invalid_adapter_screen() {
     const openrac_ui_adapter adapter{invalid_screen, nullptr, nullptr};
+
     openrac_ui_set_adapter(&adapter);
     float width = 1.0f;
     float height = 1.0f;
+
     openrac_ui_screen(&width, &height);
     CHECK(width == kDefaultWidth);
     CHECK(height == kDefaultHeight);
     const openrac_ui_quad quad = flat_quad();
+
     CHECK(openrac_ui_draw_quad(&quad) == 1);
     CHECK(std::isfinite(g_items.back().screen_width));
     CHECK(std::isfinite(g_items.back().screen_height));
@@ -75,8 +80,10 @@ void test_invalid_adapter_screen() {
 // Texture wrapping and per-corner colour are native item fields, not graphics-register words.
 void test_quad_flags_and_screen() {
     const openrac_ui_adapter adapter{wide_screen, nullptr, nullptr};
+
     openrac_ui_set_adapter(&adapter);
     openrac_ui_quad quad{};
+
     quad.flags = OPENRAC_UI_SHADED | OPENRAC_UI_REPEAT | OPENRAC_UI_NEAREST;
     quad.image.pixels = 1;
     quad.image.width = 1;
@@ -84,6 +91,7 @@ void test_quad_flags_and_screen() {
     quad.rgba[0] = 0x80402010u;
     CHECK(openrac_ui_draw_quad(&quad) == 1);
     const openrac_game_ui_item& item = g_items.back();
+
     CHECK(item.flags == quad.flags);
     CHECK(item.image.pixels == quad.image.pixels);
     CHECK(item.rgba[0] == quad.rgba[0]);
@@ -95,8 +103,10 @@ void test_quad_flags_and_screen() {
 void test_rect_without_image_is_flat() {
     const float rect[4] = {0.0f, 0.0f, 1.0f, 1.0f};
     const std::uint32_t colours[4] = {1, 1, 1, 1};
+
     CHECK(openrac_ui_draw_rect(nullptr, rect, nullptr, colours, OPENRAC_UI_REPEAT) == 1);
     const openrac_game_ui_item& item = g_items.back();
+
     CHECK((item.flags & OPENRAC_UI_FLAT) != 0);
     CHECK((item.flags & OPENRAC_UI_REPEAT) != 0);
     CHECK(item.image.pixels == 0);
@@ -106,9 +116,11 @@ void test_rect_without_image_is_flat() {
 // Nested placement belongs to the outer HUD element and ends only with its matching outer end.
 void test_nested_placement() {
     const openrac_ui_quad quad = flat_quad();
+
     openrac_ui_place_begin(24);  // A synthetic HUD side shift in adapter pixels.
     CHECK(openrac_ui_draw_quad(&quad) == 1);
     const std::uint32_t outer = g_items.back().place;
+
     CHECK(outer != 0);
     CHECK(g_items.back().side == 24.0f);
     openrac_ui_place_begin(48);  // The nested shift must not replace its outer placement.
@@ -131,6 +143,7 @@ void test_nested_placement() {
 // A renderer refusing a native item remains visible to the caller's transition policy.
 void test_recorder_failure_is_returned() {
     const openrac_ui_quad quad = flat_quad();
+
     g_record_result = 0;
     CHECK(openrac_ui_draw_quad(&quad) == 0);
     g_record_result = 1;
@@ -145,8 +158,10 @@ void test_full_scissor() {
 // A scissor uses the guarded adapter dimensions and keeps its unscaled coordinates.
 void test_scissor_screen() {
     const openrac_ui_adapter adapter{invalid_screen, nullptr, nullptr};
+
     openrac_ui_set_adapter(&adapter);
     const float rect[]{1.0f, 1.0f, 2.0f, 2.0f};  // Synthetic exclusive clip bounds.
+
     openrac_ui_scissor(rect);
     CHECK(g_screen[0] == kDefaultWidth && g_screen[1] == kDefaultHeight);
     CHECK(!g_full_scissor);
@@ -172,6 +187,7 @@ int openrac_frame_ui_item(const openrac_game_ui_item* item) {
 // A null scissor is distinct from any zero-sized clipping rectangle.
 void openrac_frame_scissor(const float* rect) {
     g_full_scissor = rect == nullptr;
+
     if (rect != nullptr) {
         for (std::size_t i = 0; i < g_scissor.size(); ++i) {
             g_scissor[i] = rect[i];
@@ -191,5 +207,6 @@ int main() {
     test_recorder_failure_is_returned();
     test_full_scissor();
     test_scissor_screen();
+
     return openrac::test::result();
 }

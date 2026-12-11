@@ -20,6 +20,7 @@ constexpr std::uint32_t kWhite = rgba(255, 255, 255);
 
 void fills_inside_the_picture_only() {
     Canvas c(8, 4, kBlack);
+
     CHECK(c.pixels().size() == 8u * 4u * 4u);
     c.fill(6, 2, 10, 10, kWhite);  // runs off the right and the bottom
     CHECK(c.pixel(6, 2) == kWhite && c.pixel(7, 3) == kWhite);
@@ -31,6 +32,7 @@ void fills_inside_the_picture_only() {
 
 void blends_by_alpha() {
     Canvas c(2, 1, kBlack);
+
     c.fill(0, 0, 1, 1, rgba(255, 255, 255, 0));  // no alpha: nothing
     CHECK(c.pixel(0, 0) == kBlack);
     c.fill(0, 0, 2, 1, rgba(255, 0, 100, 128));
@@ -43,6 +45,7 @@ void blends_by_alpha() {
 void draws_the_font() {
     Canvas c(20, 10, kBlack);
     const int after = c.draw_text(0, 0, "Ii", kWhite);
+
     CHECK(after == 2 * kGlyphCellWidth);
     CHECK(c.pixel(0, 0) == kBlack && c.pixel(1, 0) == kWhite && c.pixel(3, 0) == kWhite);
     CHECK(c.pixel(2, 3) == kWhite && c.pixel(1, 3) == kBlack);
@@ -54,12 +57,14 @@ void draws_the_font() {
 
 void scales_and_breaks_lines() {
     Canvas c(40, 40, kBlack);
+
     c.draw_text(0, 0, "_\n_", kWhite, 2);
     // "_" lights its last row: at size 2, rows 12 and 13 of each line.
     CHECK(c.pixel(0, 12) == kWhite && c.pixel(9, 13) == kWhite && c.pixel(0, 11) == kBlack);
     CHECK(c.pixel(0, kGlyphCellHeight * 2 + 12) == kWhite);
     // A character the font lacks is a blank cell.
     Canvas d(12, 8, kBlack);
+
     CHECK(d.draw_text(0, 0, "~~", kWhite) == 2 * kGlyphCellWidth);
 
     for (int y = 0; y < d.height(); ++y) {
@@ -76,5 +81,6 @@ int main() {
     blends_by_alpha();
     draws_the_font();
     scales_and_breaks_lines();
+
     return openrac::test::result();
 }

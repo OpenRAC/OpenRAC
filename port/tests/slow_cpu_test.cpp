@@ -25,6 +25,7 @@ using Clock = std::chrono::steady_clock;
 // This thread's processor time in milliseconds.
 double thread_ms() {
     timespec now{};
+
     clock_gettime(CLOCK_THREAD_CPUTIME_ID, &now);
     return static_cast<double>(now.tv_sec) * 1e3 + static_cast<double>(now.tv_nsec) * 1e-6;
 }
@@ -33,6 +34,7 @@ double thread_ms() {
 void work(double ms) {
     const double start = thread_ms();
     volatile unsigned sink = 0;
+
     while (thread_ms() - start < ms) {
         sink = sink + 1;
     }
@@ -59,8 +61,10 @@ int main() {
     slow_cpu::pad();  // the first call only starts counting
     work(20.0);
     auto start = Clock::now();
+
     slow_cpu::pad();
     const double padded = ms_since(start);
+
     CHECK(padded > 38.0 && padded < 400.0);  // 40 ms of wall time, however loaded
 
     // The spin is not padded again: a call right after pads almost nothing.
@@ -75,5 +79,6 @@ int main() {
     slow_cpu::pad();
     CHECK(ms_since(start) < 5.0);
 #endif
+
     return openrac::test::result();
 }

@@ -24,6 +24,7 @@ EffectVertex at(float x, float y, float z, std::uint32_t rgba = 0x80808080) {
 
 std::vector<EffectVertex> cut(const std::array<EffectVertex, 3>& triangle) {
     std::vector<EffectVertex> out;
+
     clip_strip_triangle(kClip, triangle, out);
     return out;
 }
@@ -48,18 +49,22 @@ int main() {
         const auto out = cut({at(0, 0, 0), at(2, 0, 0, 0x80FF0000), at(0, 0.5f, 0)});
         CHECK(out.size() == 6);
         bool inside = true;
+
         for (const EffectVertex& v : out) {
             inside = inside && v.x <= 1.0001f;
         }
+
         CHECK(inside);
         // The cut on the edge from (0,0) to (2,0) is halfway: 0x80 mixed with 0xFF is 191.5,
         // cut to 191 (0xBF).
         bool half = false;
+
         for (const EffectVertex& v : out) {
             half = half
                    || (v.x > 0.999f && v.y == 0.0f && (v.rgba & 0xFF) == 0x40
                        && ((v.rgba >> 16) & 0xFF) == 0xBF);
         }
+
         CHECK(half);
     }
     // One vertex past the near plane z = -w: cut there.
@@ -67,10 +72,13 @@ int main() {
         const auto out = cut({at(0, 0, -3), at(0.5f, 0, 0), at(0, 0.5f, 0)});
         CHECK(out.size() == 6);
         bool near = true;
+
         for (const EffectVertex& v : out) {
             near = near && v.z >= -1.0001f;
         }
+
         CHECK(near);
     }
+
     return openrac::test::result();
 }

@@ -94,6 +94,7 @@ constexpr GLuint kTintBinding = 3;
 // The vertex buffer's bytes with `colour` on each vertex.
 std::vector<std::uint8_t> vertex_bytes(const std::array<float, 4>& colour) {
     std::vector<std::uint8_t> bytes(kBufferBytes, 0);
+
     std::memcpy(bytes.data() + kTintOffset, kTint.data(), sizeof(kTint));
     std::memcpy(bytes.data() + kPositionOffset, kTriangle.data(), sizeof(kTriangle));
 
@@ -112,8 +113,10 @@ std::vector<std::uint8_t> index_bytes() {
     std::vector<std::uint8_t> bytes(kBufferBytes, 0);
     constexpr std::array<std::uint32_t, 3> kWide = {0, 1, 2};
     constexpr std::array<std::uint8_t, 3> kNarrow = {0, 1, 2};
+
     std::memcpy(bytes.data(), kWide.data(), sizeof(kWide));
     std::memcpy(bytes.data() + kByteIndexOffset, kNarrow.data(), sizeof(kNarrow));
+
     return bytes;
 }
 
@@ -142,6 +145,7 @@ struct Scene {
 void make_buffers(Scene& scene) {
     const std::vector<std::uint8_t> vertices = vertex_bytes(kColour);
     const std::vector<std::uint8_t> indices = index_bytes();
+
     glGenVertexArrays(1, &scene.vao);
     glBindVertexArray(scene.vao);
     glGenBuffers(1, &scene.vertices);
@@ -189,8 +193,10 @@ std::array<std::uint8_t, 4> draw_frame(
     }
 
     std::array<std::uint8_t, 4> pixel{};
+
     glReadPixels(kMiddle, kMiddle, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, pixel.data());
     context.window().swap();
+
     return pixel;
 }
 
@@ -222,6 +228,7 @@ void test_a_part_written_later_is_drawn(openrac::test::GlContext& context, Scene
     make_buffers(scene);
     CHECK(settle(context, scene.coloured, kColour));
     const std::vector<std::uint8_t> rewritten = vertex_bytes(kRewritten);
+
     glBindBuffer(GL_ARRAY_BUFFER, scene.vertices);
     glBufferSubData(
         GL_ARRAY_BUFFER,
@@ -238,6 +245,7 @@ void test_buffer_data_again_replaces_it(openrac::test::GlContext& context, Scene
     make_buffers(scene);
     CHECK(settle(context, scene.coloured, kColour));
     const std::vector<std::uint8_t> refilled = vertex_bytes(kRefilled);
+
     glBindBuffer(GL_ARRAY_BUFFER, scene.vertices);
     glBufferData(GL_ARRAY_BUFFER, kBufferBytes, refilled.data(), GL_STATIC_DRAW);
     CHECK(settle(context, scene.coloured, kRefilled));
@@ -248,14 +256,17 @@ void test_buffer_data_again_replaces_it(openrac::test::GlContext& context, Scene
 void test_full_subdata_replaces_it(openrac::test::GlContext& context, Scene& scene, bool resident) {
     namespace vkgl = openrac::vkgl;
     namespace render_opt = openrac::renderer::render_opt;
+
     make_buffers(scene);
     CHECK(settle(context, scene.coloured, kColour));
     const auto before = vkgl::submission_counters();
     const auto rewritten = vertex_bytes(kRewritten);
+
     glBindBuffer(GL_ARRAY_BUFFER, scene.vertices);
     glBufferSubData(GL_ARRAY_BUFFER, 0, kBufferBytes, rewritten.data());
     const auto after = vkgl::submission_counters();
     const bool direct = render_opt::enabled(render_opt::Opt::VkBufferDirectFill);
+
     CHECK(
         after.buffer_mirror_restore_bytes - before.buffer_mirror_restore_bytes
         == (resident && !direct ? kBufferBytes : 0)
@@ -276,6 +287,7 @@ void test_full_subdata_replaces_it(openrac::test::GlContext& context, Scene& sce
 void test_null_buffer_initialisation(openrac::test::GlContext& context, Scene& scene) {
     make_buffers(scene);
     GLuint zero = 0;
+
     glGenBuffers(1, &zero);
     glBindBuffer(GL_UNIFORM_BUFFER, zero);
     glBufferData(GL_UNIFORM_BUFFER, 4 * sizeof(float), nullptr, GL_STREAM_DRAW);
@@ -319,6 +331,7 @@ void test_a_part_written_in_its_first_frame_is_drawn(
     scene.coloured.use();
     openrac::test::graph_draw(glDrawElements, GL_TRIANGLES, 3, GL_UNSIGNED_INT, nullptr);
     const std::vector<std::uint8_t> rewritten = vertex_bytes(kRewritten);
+
     glBindBuffer(GL_ARRAY_BUFFER, scene.vertices);
     glBufferSubData(
         GL_ARRAY_BUFFER,
@@ -355,8 +368,10 @@ void test_where_the_first_frame_keeps_them(
 ) {
     namespace vkgl = openrac::vkgl;
     const vkgl::SubmissionCounters before = vkgl::submission_counters();
+
     make_buffers(scene);
     const vkgl::SubmissionCounters filled = vkgl::submission_counters();
+
     CHECK(filled.cpu_mirror_bytes - before.cpu_mirror_bytes == 2 * kBufferBytes);
     const bool direct = openrac::renderer::render_opt::enabled(
         openrac::renderer::render_opt::Opt::VkBufferDirectFill
@@ -376,6 +391,7 @@ void test_where_the_first_frame_keeps_them(
     const vkgl::SubmissionCounters drawn = vkgl::submission_counters();
     const std::uint64_t ring = drawn.ring_bytes - filled.ring_bytes;
     const std::uint64_t mirror = drawn.cpu_mirror_bytes - before.cpu_mirror_bytes;
+
     const std::uint64_t visible =
         drawn.buffer_static_bytes_host_visible - before.buffer_static_bytes_host_visible;
 
@@ -406,7 +422,9 @@ bool build_shaders(Scene& scene, std::string& error) {
     }
 
     const GLuint block = glGetUniformBlockIndex(scene.tinted.id(), "Tint");
+
     glUniformBlockBinding(scene.tinted.id(), block, kTintBinding);
+
     return true;
 }
 
@@ -424,6 +442,7 @@ int main() {
     }
 
     Scene scene;
+
     CHECK(build_shaders(scene, error));
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
     glViewport(0, 0, kSide, kSide);
@@ -434,6 +453,7 @@ int main() {
     // Every check under each setting, so that each path is drawn and compared with GL's result.
     for (bool direct : {false, true}) {
         render_opt::set(render_opt::Opt::VkBufferDirectFill, direct);
+
         for (const Setting& setting : kSettings) {
             std::printf("setting: %s\n", setting.name);
             render_opt::set(render_opt::Opt::StaticBuffersDeviceLocal, setting.device_local);
@@ -452,5 +472,6 @@ int main() {
 
     render_opt::reset();
     CHECK(vkgl::submission_counters().validation_errors == 0);
+
     return openrac::test::result();
 }

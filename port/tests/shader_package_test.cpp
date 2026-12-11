@@ -47,6 +47,7 @@ CompiledProgram chunking_program() {
     // The encoded count makes this fragment occupy three full 16 KiB blocks and one partial block.
     constexpr std::size_t kFragmentBytes = std::size_t{48} * 1024;
     CompiledProgram program;
+
     program.vertex.assign(kHeader.begin(), kHeader.end());
     program.fragment.resize(kFragmentBytes / sizeof(std::uint32_t));
     // Fixed xorshift32 seed and 13/17/5 shifts make the fixture repeatable and hard to compress.
@@ -60,6 +61,7 @@ CompiledProgram chunking_program() {
     }
 
     std::copy(kHeader.begin(), kHeader.end(), program.fragment.begin());
+
     return program;
 }
 
@@ -67,6 +69,7 @@ CompiledProgram chunking_program() {
 void test_stage_block_sharing() {
     const auto first = chunking_program();
     auto second = first;
+
     second.vertex.push_back(0);
     const auto a = encode_program(first), b = encode_program(second);
     const auto ka = shader_key("test", {"vertex a"}), kb = shader_key("test", {"vertex b"});
@@ -77,12 +80,14 @@ void test_stage_block_sharing() {
     constexpr std::size_t kChunkCountWord = 3;
     // Two vertices, four shared fragment blocks, shared empty compute and shared reflection.
     constexpr std::uint64_t kExpectedChunks = 2 + 4 + 1 + 1;
+
     CHECK(
         archive_word(bytes, kChunkCountWord * sizeof(std::uint64_t) + fingerprint_size)
         == kExpectedChunks
     );
     ShaderPackage package;
     std::string error;
+
     CHECK(package.load(bytes, "chunks", error));
     CHECK(package.find(ka) == a);
     CHECK(package.find(kb) == b);
@@ -97,6 +102,7 @@ void test_stage_block_validation() {
     const auto bytes = encode_shader_package("chunks", {&entry, 1});
     // Four header words surround the fingerprint; each index starts with three key words.
     constexpr std::size_t kHeaderWords = 4, kSizeWord = 3, kPartsWord = 4;
+
     const auto index =
         kHeaderWords * sizeof(std::uint64_t) + archive_word(bytes, sizeof(std::uint64_t));
     const auto parts_at = index + kPartsWord * sizeof(std::uint64_t);
@@ -107,17 +113,20 @@ void test_stage_block_validation() {
     // The fixture uses the maximum permitted partial blocks, so one more reference is invalid.
     for (const auto invalid : {std::uint64_t{0}, parts + 1}) {
         auto corrupt = bytes;
+
         overwrite_archive_word(corrupt, parts_at, invalid);
         CHECK(!package.load(corrupt, "chunks", error));
         CHECK(package.find(key).empty());
     }
 
     auto corrupt = bytes;
+
     overwrite_archive_word(corrupt, index + kSizeWord * sizeof(std::uint64_t), value.size() + 1);
     CHECK(!package.load(corrupt, "chunks", error));
     corrupt = bytes;
     // The last of eight magic bytes selects the layout version.
     constexpr std::size_t kFormatByte = 7;
+
     corrupt[kFormatByte] = '1';
     CHECK(!package.load(corrupt, "chunks", error));
 }
@@ -133,6 +142,7 @@ void test_opaque_entries() {
     const auto bytes = encode_shader_package("opaque", entries);
     ShaderPackage package;
     std::string error;
+
     CHECK(package.load(bytes, "opaque", error));
     CHECK(package.find(data_key) == opaque);
     CHECK(package.find(marker_key) == marker);
@@ -159,6 +169,7 @@ void test_performance_optimization() {
     // SPIR-V's OpFunctionCall and OpSpecConstant instruction numbers.
     constexpr std::uint32_t kFunctionCall = 57, kSpecConstant = 50;
     constexpr bool kOptimized = OPENRAC_SHADER_OPTIMIZE != 0;
+
     const std::string vertex = "#version 410 core\nlayout(location=0) in vec3 position; "
                                "vec4 transform(vec3 p){return vec4(p,1);} "
                                "void main(){gl_Position=transform(position);}";
@@ -168,6 +179,7 @@ void test_performance_optimization() {
         "void main(){colour=vec4(shade(gain));}";
     CompiledProgram compiled;
     std::string error;
+
     CHECK(compiler_detail::compile_program_fresh(vertex, fragment, compiled, error));
     CHECK((instruction_count(compiled.vertex, kFunctionCall) == 0) == kOptimized);
     CHECK((instruction_count(compiled.fragment, kFunctionCall) == 0) == kOptimized);
@@ -180,9 +192,11 @@ void test_performance_optimization() {
         "void "
         "main(){imageStore(output_image,ivec2(0),vec4(shade(float(gl_GlobalInvocationID.x))));}";
     std::vector<std::uint32_t> unoptimized;
+
     CHECK(compiler_detail::compile_compute_for_analysis(compute, unoptimized, error));
     CHECK(instruction_count(unoptimized, kFunctionCall) > 0);
     NativeComputeShader native;
+
     CHECK(compiler_detail::compile_native_fresh(compute, {}, {}, native, error));
     CHECK(!native.code.empty());
     CHECK((instruction_count(native.code, kFunctionCall) == 0) == kOptimized);
@@ -198,6 +212,7 @@ void test_archive() {
         "colour; void main(){colour=texture(tex,vec2(0))*tint;}";
     CompiledProgram compiled;
     std::string error;
+
     CHECK(compiler_detail::compile_program_fresh(vertex, fragment, compiled, error));
     CHECK(!compiled.vertex.empty() && !compiled.fragment.empty());
     CHECK(!compiled.uniforms.empty() && !compiled.attributes.empty());
@@ -206,11 +221,14 @@ void test_archive() {
     const ShaderPackageEntry entry{key, value};
     const auto bytes = encode_shader_package("test compiler", {&entry, 1});
     ShaderPackage package;
+
     CHECK(package.load(bytes, "test compiler", error));
     CompiledProgram restored;
+
     CHECK(decode_program(package.find(key), restored));
     CHECK(encode_program(restored) == value);
     auto wrong = key;
+
     ++wrong.check;
     CHECK(package.find(wrong).empty());
     CHECK(shader_key("program", {"ab", "c"}) != shader_key("program", {"a", "bc"}));
@@ -218,6 +236,7 @@ void test_archive() {
     CHECK(package.find(key).empty());
 
     auto corrupt = bytes;
+
     corrupt.back() ^= 1;
     CHECK(!package.load(corrupt, "test compiler", error));
 
@@ -229,6 +248,7 @@ void test_archive() {
     corrupt.push_back(0);
     CHECK(!package.load(corrupt, "test compiler", error));
     const ShaderPackageEntry duplicates[] = {entry, entry};
+
     CHECK(
         !package.load(encode_shader_package("test compiler", duplicates), "test compiler", error)
     );
@@ -238,6 +258,7 @@ void test_archive() {
 void test_native_reflection() {
     std::string error;
     NativeComputeShader native;
+
     CHECK(
         compiler_detail::compile_native_fresh(
             "#version 450\nlayout(local_size_x=1) in; layout(binding=0,rgba16f) uniform image2D "
@@ -251,6 +272,7 @@ void test_native_reflection() {
     );
     CHECK(native.bindings.size() == 2);
     NativeComputeShader native_restored;
+
     CHECK(decode_native_shader(encode_native_shader(native), native_restored));
     CHECK(encode_native_shader(native_restored) == encode_native_shader(native));
 }
@@ -260,6 +282,7 @@ void test_embedded_package() {
     std::string error;
     // The shipped package can be loaded without creating a window, Vulkan instance or GPU device.
     ShaderPackage builtin;
+
     CHECK(builtin.load(embedded_shader_package(), shader_package_fingerprint(), error));
 }
 
@@ -272,6 +295,7 @@ int run_tests() {
     test_archive();
     test_native_reflection();
     test_embedded_package();
+
     return openrac::test::result();
 }
 }  // namespace

@@ -31,12 +31,14 @@ constexpr std::size_t kFadeBytes = 1440;
 // A level's tick with a camera, a picture already drawn, and the given layers and list.
 TickFacts level_tick(std::uint32_t draws, std::size_t packets, std::size_t before_world) {
     TickFacts tick;
+
     tick.draws = draws;
     tick.has_camera = true;
     tick.in_level = true;
     tick.packets = packets;
     tick.before_world = before_world;
     tick.has_picture = true;
+
     return tick;
 }
 
@@ -44,6 +46,7 @@ TickFacts level_tick(std::uint32_t draws, std::size_t packets, std::size_t befor
 // world tick has no list. None of them starts from a cleared frame (the cyan flash).
 void test_vendor_opening_keeps_the_picture() {
     TickPictures pictures;
+
     CHECK(
         pictures.choose(level_tick(kAllLayers, kPlayBytes, kPlayBeforeWorld)) == TickPicture::Draw
     );
@@ -62,6 +65,7 @@ void test_vendor_opening_keeps_the_picture() {
 // clears before it. That tick stands for the last; the next, with its list, is drawn.
 void test_take_off_world_without_its_list_stands() {
     TickPictures pictures;
+
     CHECK(pictures.choose(level_tick(0, kFadeBytes, kFadeBytes)) == TickPicture::Overdraw);
     CHECK(pictures.choose(level_tick(0, kFadeBytes, kFadeBytes)) == TickPicture::Overdraw);
     CHECK(pictures.choose(level_tick(kAllLayers, kFadeBytes, kFadeBytes)) == TickPicture::Repeat);
@@ -76,6 +80,7 @@ void test_take_off_world_without_its_list_stands() {
 // kMostMenuGapTicks ticks, and a page menu's list is never drawn over the last picture.
 void test_menu_gap_stands_a_few_ticks() {
     TickPictures pictures;
+
     CHECK(
         pictures.choose(level_tick(kAllLayers, kPlayBytes, kPlayBeforeWorld)) == TickPicture::Draw
     );
@@ -97,14 +102,17 @@ void test_menu_gap_stands_a_few_ticks() {
 void test_outside_a_level_ticks_are_drawn() {
     TickPictures pictures;
     TickFacts boot = level_tick(0, kFadeBytes, kFadeBytes);
+
     boot.in_level = false;
     CHECK(pictures.choose(boot) == TickPicture::Draw);
 
     TickFacts loading = level_tick(0, kFadeBytes, kFadeBytes);
+
     loading.has_camera = false;
     CHECK(pictures.choose(loading) == TickPicture::Draw);
 
     TickFacts first = level_tick(kAllLayers, 0, 0);
+
     first.has_picture = false;
     CHECK(pictures.choose(first) == TickPicture::Draw);
 }
@@ -115,20 +123,24 @@ void test_outside_a_level_ticks_are_drawn() {
 void test_another_level_forgets_the_picture() {
     TickPictures pictures;
     TickFacts play = level_tick(kAllLayers, kPlayBytes, kPlayBeforeWorld);
+
     play.level = 4;
     CHECK(pictures.choose(play) == TickPicture::Draw);
 
     TickFacts loading = level_tick(0, kFadeBytes, kFadeBytes);
+
     loading.in_level = false;
     loading.level = -1;
     CHECK(pictures.choose(loading) == TickPicture::Draw);
 
     TickFacts scene = level_tick(0, kFadeBytes, kFadeBytes);
+
     scene.level = 3;
     CHECK(pictures.choose(scene) == TickPicture::Draw);
     CHECK(pictures.choose(scene) == TickPicture::Draw);
 
     TickFacts world = level_tick(kAllLayers, kPlayBytes, kPlayBeforeWorld);
+
     world.level = 3;
     CHECK(pictures.choose(world) == TickPicture::Draw);
     CHECK(pictures.choose(scene) == TickPicture::Overdraw);
@@ -140,17 +152,22 @@ void test_another_level_forgets_the_picture() {
 void test_story_card_after_a_page_menu_is_drawn() {
     TickPictures pictures;
     TickFacts play = level_tick(kAllLayers, kPlayBytes, kPlayBeforeWorld);
+
     play.level = 4;
     CHECK(pictures.choose(play) == TickPicture::Draw);
 
     TickFacts menu = level_tick(0, kMenuSnapshotBytes + 1, kMenuSnapshotBytes + 1);
+
     menu.level = 4;
+
     for (int tick = 0; tick < kMostMenuGapTicks; ++tick) {
         CHECK(pictures.choose(menu) == TickPicture::Repeat);
     }
+
     CHECK(pictures.choose(menu) == TickPicture::Draw);
 
     TickFacts card = level_tick(0, kFadeBytes, kFadeBytes);
+
     card.level = 4;
     CHECK(pictures.choose(card) == TickPicture::Draw);
     CHECK(pictures.choose(card) == TickPicture::Draw);
@@ -169,5 +186,6 @@ int main() {
     test_outside_a_level_ticks_are_drawn();
     test_another_level_forgets_the_picture();
     test_story_card_after_a_page_menu_is_drawn();
+
     return openrac::test::result();
 }

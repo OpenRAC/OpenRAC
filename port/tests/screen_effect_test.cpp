@@ -102,15 +102,18 @@ void ignore(Args...) {}
 // Applies both effect kinds consecutively, including after resizing and at a one-pixel extent.
 void test_consecutive_effects_do_not_sample_the_output() {
     Context context;
+
     g_context = &context;
     openrac::renderer::ScreenEffects effects;
     openrac::renderer::ScreenEffect effect;
+
     effect.kind = openrac::renderer::ScreenEffectKind::Glow;
     effect.blur = 1;
     constexpr unsigned kTarget = 10'000;
     constexpr int kWidth = 64;
     constexpr int kHeight = 32;
     const openrac::renderer::RenderTarget target{kTarget, kWidth, kHeight};
+
     effects.apply(effect, target, kTarget);
     effect.kind = openrac::renderer::ScreenEffectKind::Soften;
     effects.apply(effect, target, kTarget);
@@ -129,10 +132,12 @@ void test_consecutive_effects_do_not_sample_the_output() {
 // Does no work for empty targets or no effect, and retries a failed shader only after release.
 void test_disabled_and_failed_effects_do_not_draw() {
     Context context;
+
     g_context = &context;
     openrac::renderer::ScreenEffects effects;
     openrac::renderer::ScreenEffect effect;
     const openrac::renderer::RenderTarget target{10'000, 16, 16};  // Synthetic square target.
+
     effects.apply(effect, target, target.framebuffer);
     effect.kind = openrac::renderer::ScreenEffectKind::Glow;
     effects.apply(effect, {target.framebuffer, 0, 16}, target.framebuffer);
@@ -153,13 +158,16 @@ void test_disabled_and_failed_effects_do_not_draw() {
 // Two view post passes copy distinct sources and write each view target once, never the composite.
 void test_independent_view_targets() {
     Context context;
+
     g_context = &context;
     context.unit = 1;  // A preceding world pass need not leave texture unit zero active.
     openrac::renderer::ScreenEffects effects;
     openrac::renderer::ScreenEffect effect;
+
     effect.kind = openrac::renderer::ScreenEffectKind::Glow;
     const openrac::renderer::RenderTarget upper{10'000, 64, 32};  // Synthetic half-screen targets.
     const openrac::renderer::RenderTarget lower{20'000, 64, 32};
+
     effects.apply(effect, upper, upper.framebuffer);
     effect.kind = openrac::renderer::ScreenEffectKind::Soften;
     effects.apply(effect, lower, lower.framebuffer);
@@ -222,6 +230,7 @@ bool FrameBuffer::create_colour(int width, int height, std::string&) {
     m_height = height;
     g_context->colours[m_framebuffer] = m_colour;
     g_context->sizes.push_back({width, height});
+
     return true;
 }
 
@@ -245,6 +254,7 @@ bool Shader::build(std::string_view, std::string_view, std::string_view, std::st
     }
 
     m_program = g_context->next++;
+
     return true;
 }
 

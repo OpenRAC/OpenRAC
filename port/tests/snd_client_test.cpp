@@ -40,6 +40,7 @@ std::vector<Event> g_events;
 
 int answer(const std::int32_t* args) {
     const int value = args != nullptr ? args[0] : 7;
+
     g_events.push_back({false, value, 0});
     return value;
 }
@@ -56,6 +57,7 @@ void begin() {
 void callbacks_wait_one_pump() {
     begin();
     std::int32_t args[] = {17};
+
     openrac_snd_request(answer, args, 1, kCallback, kArgument);
     args[0] = 99;
     CHECK((g_events == std::vector<Event>{{false, 17, 0}}));
@@ -69,6 +71,7 @@ void taking_a_request_pumps_the_previous_one() {
     begin();
     const std::int32_t first[] = {11};
     const std::int32_t second[] = {22};
+
     openrac_snd_request(answer, first, 1, kCallback, 1);
     openrac_snd_request(answer, second, 1, kCallback, 2);
     CHECK((g_events == std::vector<Event>{{false, 11, 0}, {true, 11, 1}, {false, 22, 0}}));
@@ -80,6 +83,7 @@ void taking_a_request_pumps_the_previous_one() {
 void synchronous_requests_wait_for_callbacks() {
     begin();
     const std::int32_t args[] = {31};
+
     openrac_snd_request(answer, args, 1, kCallback, kArgument);
     CHECK(openrac_snd_request_sync(answer, nullptr) == 7);
     CHECK((g_events == std::vector<Event>{{false, 31, 0}, {true, 31, kArgument}, {false, 7, 0}}));
@@ -97,9 +101,11 @@ void empty_requests_and_reset() {
     openrac_lib_snd_Pump();
     CHECK((g_events.back() == Event{true, 0, kArgument}));
     const std::int32_t args[] = {41};
+
     openrac_snd_request(answer, args, 1, kCallback, kArgument);
     openrac_snd_client_reset();
     const std::size_t before = g_events.size();
+
     CHECK(openrac_lib_snd_Pump() == 0);
     CHECK(g_events.size() == before);
 
@@ -124,5 +130,6 @@ int main() {
     CHECK(snd_test_rac2_movie_results() == 0);
     openrac_snd_client_reset();
     openrac_guest_unregister_all();
+
     return openrac::test::result();
 }

@@ -54,14 +54,17 @@ lose_surface(VkDevice, VkSwapchainKHR, std::uint64_t, VkSemaphore, VkFence, std:
 
 void work_on_worker(std::function<void()> work) {
     auto submitted = std::async(std::launch::async, std::move(work));
+
     while (submitted.wait_for(std::chrono::milliseconds(10)) == std::future_status::timeout) {
         openrac::platform::pump_events();
     }
+
     submitted.get();
 }
 
 void swap_on_worker(openrac::platform::Window& window) {
     int width = 0, height = 0;
+
     window.drawable_size(width, height);
     CHECK(width > 0 && height > 0);
     work_on_worker([&] { window.swap(width, height); });
@@ -69,15 +72,19 @@ void swap_on_worker(openrac::platform::Window& window) {
 
 void test_surface_renewal(openrac::platform::Window& window) {
     const auto acquire = vkAcquireNextImageKHR;
+
     vkAcquireNextImageKHR = lose_surface;
+
     try {
         swap_on_worker(window);
     } catch (...) {
         vkAcquireNextImageKHR = acquire;
         throw;
     }
+
     vkAcquireNextImageKHR = acquire;
     const auto before = openrac::vkgl::submission_counters().fullscreen_copies;
+
     swap_on_worker(window);
     CHECK(openrac::vkgl::submission_counters().fullscreen_copies > before);
 }
@@ -85,9 +92,11 @@ void test_surface_renewal(openrac::platform::Window& window) {
 // An acquire failure must reach the caller without submitting the frame offscreen.
 void test_fatal_acquire() {
     const auto acquire = vkAcquireNextImageKHR;
+
     vkAcquireNextImageKHR = fail_acquire;
     const auto before = openrac::vkgl::submission_counters().submits;
     bool rejected = false;
+
     try {
         openrac::vkgl::present();
     } catch (const openrac::vkgl::RecordingFailure& failure) {
@@ -97,6 +106,7 @@ void test_fatal_acquire() {
         vkAcquireNextImageKHR = acquire;
         throw;
     }
+
     vkAcquireNextImageKHR = acquire;
     CHECK(rejected);
     CHECK(openrac::vkgl::submission_counters().submits == before);
@@ -123,6 +133,7 @@ struct Picture {
 // Makes the picture and paints it four flat colours, a quarter each, red at the bottom left.
 Picture make_picture() {
     Picture p;
+
     glGenTextures(1, &p.texture);
     glBindTexture(GL_TEXTURE_2D, p.texture);
     glTexImage2D(
@@ -153,12 +164,14 @@ Picture make_picture() {
     for (std::size_t n = 0; n < kQuarters.size(); ++n) {
         const int x = static_cast<int>(n % 2) * kPictureWidth / 2;
         const int y = static_cast<int>(n / 2) * kPictureHeight / 2;
+
         glScissor(x, y, kPictureWidth / 2, kPictureHeight / 2);
         glClearColor(kQuarters[n][0], kQuarters[n][1], kQuarters[n][2], kQuarters[n][3]);
         glClear(GL_COLOR_BUFFER_BIT);
     }
 
     glDisable(GL_SCISSOR_TEST);
+
     return p;
 }
 
@@ -172,6 +185,7 @@ void blit_to_window(const Picture& p, bool flip, GLenum filter) {
     glBindFramebuffer(GL_READ_FRAMEBUFFER, p.framebuffer);
     const int y0 = flip ? kBoxTop : kBoxBottom;
     const int y1 = flip ? kBoxBottom : kBoxTop;
+
     glBlitFramebuffer(
         0,
         0,
@@ -206,6 +220,7 @@ void test_one_copy_is_the_two_copies(const Picture& p, bool flip, GLenum filter)
     blit_to_window(p, flip, filter);
     std::vector<std::uint8_t> single;
     std::vector<std::uint8_t> two_step;
+
     CHECK(openrac::vkgl::test_present_paths(single, two_step));
     CHECK(!single.empty() && single.size() == two_step.size());
     CHECK(single == two_step);
@@ -224,7 +239,9 @@ std::vector<std::uint8_t> window_with_overlay(const Picture& p) {
     glClear(GL_COLOR_BUFFER_BIT);
     glDisable(GL_SCISSOR_TEST);
     std::vector<std::uint8_t> pixels(static_cast<std::size_t>(kWindowWidth * kWindowHeight * 4));
+
     glReadPixels(0, 0, kWindowWidth, kWindowHeight, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
+
     return pixels;
 }
 
@@ -233,9 +250,11 @@ std::vector<std::uint8_t> window_with_overlay(const Picture& p) {
 void test_a_draw_after_the_blit_makes_the_copy(const Picture& p) {
     const std::vector<std::uint8_t> on = window_with_overlay(p);
     std::vector<std::uint8_t> unused;
+
     CHECK(!openrac::vkgl::test_present_paths(unused, unused));
     render_opt::set(render_opt::Opt::PresentSingleCopy, false);
     const std::vector<std::uint8_t> off = window_with_overlay(p);
+
     render_opt::set(render_opt::Opt::PresentSingleCopy, true);
     CHECK(on == off);
     CHECK(shows_picture(on));
@@ -245,6 +264,7 @@ void test_a_draw_after_the_blit_makes_the_copy(const Picture& p) {
 // window, then the window shown (the copy to the screen where the window has a swapchain).
 std::uint64_t copies_of_a_frame(openrac::test::GlContext& context, const Picture& p) {
     const std::uint64_t before = openrac::vkgl::submission_counters().fullscreen_copies;
+
     blit_to_window(p, true, GL_LINEAR);
     context.window().swap();
     return openrac::vkgl::submission_counters().fullscreen_copies - before;
@@ -254,8 +274,10 @@ std::uint64_t copies_of_a_frame(openrac::test::GlContext& context, const Picture
 // and prints both counts for the report (one fewer where the window has a swapchain).
 void test_a_frame_copies_less(openrac::test::GlContext& context, const Picture& p) {
     const std::uint64_t on = copies_of_a_frame(context, p);
+
     render_opt::set(render_opt::Opt::PresentSingleCopy, false);
     const std::uint64_t off = copies_of_a_frame(context, p);
+
     render_opt::set(render_opt::Opt::PresentSingleCopy, true);
     std::printf(
         "vk_fullscreen_copies a frame: %llu on, %llu off\n",
@@ -270,8 +292,10 @@ void test_temporal_read_after_deferred_copy(const Picture& picture) {
     namespace vkgl = openrac::vkgl;
     openrac::renderer::FrameBuffer copy;
     std::string error;
+
     CHECK(copy.create(kWindowWidth, kWindowHeight, error));
     std::vector<std::uint8_t> reference;
+
     // Each recording queues complete window composition, then explicitly reads that colour.
     for (bool repeated : {false, true}) {
         const auto queued = vkgl::temporal_blit(
@@ -304,6 +328,7 @@ void test_temporal_read_after_deferred_copy(const Picture& picture) {
         );
         CHECK(copied);
         const auto pixels = copy.read_rgba();
+
         if (!repeated) {
             reference = pixels;
         } else {
@@ -317,12 +342,14 @@ void test_temporal_read_after_deferred_copy(const Picture& picture) {
 int main(int argc, char** argv) {
     const bool swapchain = argc == 2 && std::string_view{argv[1]} == "--swapchain";
     const char* driver = std::getenv("SDL_VIDEO_DRIVER");
+
     if (swapchain
         && (!openrac::platform::Platform::display_available()
             || (driver && std::string_view{driver} == "offscreen"))) {
         std::puts("SKIP: a windowing display is required for swapchain acquisition");
         return openrac::test::kSkip;
     }
+
     openrac::test::GlContext context;
     std::string error;
 
@@ -339,27 +366,33 @@ int main(int argc, char** argv) {
     // Attachment discard always uses deferred passes when available.
     render_opt::set(render_opt::Opt::PresentSingleCopy, true);
     const Picture picture = make_picture();
+
     if (swapchain) {
         // Exercise both submission paths against images acquired from a real surface.
         for (bool tight : {true, false}) {
             render_opt::set(render_opt::Opt::VkTightSync, tight);
             const auto before = openrac::vkgl::submission_counters().fullscreen_copies;
+
             glBindFramebuffer(GL_FRAMEBUFFER, 0);
             glClearColor(0.25f, 0.5f, 0.75f, 1.0f);
             glClear(GL_COLOR_BUFFER_BIT);
+
             if (tight) {
                 swap_on_worker(context.window());
             } else {
                 context.window().swap();
             }
+
             CHECK(openrac::vkgl::submission_counters().fullscreen_copies > before);
         }
+
         test_surface_renewal(context.window());
         CHECK(openrac::vkgl::submission_counters().validation_errors == 0);
         test_fatal_acquire();
         work_on_worker([&] { context.window().close_vulkan(); });
         return openrac::test::result();
     }
+
     // Stand-in screen images exercise graph transfer boundaries without a visible swapchain.
     {
         test_one_copy_is_the_two_copies(picture, true, GL_LINEAR);
@@ -369,5 +402,6 @@ int main(int argc, char** argv) {
     }
     test_temporal_read_after_deferred_copy(picture);
     CHECK(openrac::vkgl::submission_counters().validation_errors == 0);
+
     return openrac::test::result();
 }

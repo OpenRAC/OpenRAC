@@ -22,12 +22,15 @@ void test_recipe(const openrac::renderer::ShaderRecipe& recipe, std::string& err
 
     if (recipe.native) {
         vkgl::NativeComputeShader shader;
+
         ok = vkgl::compile_native_compute(recipe.compute, recipe.definitions, {}, shader, error);
     } else if (recipe.raw) {
         vkgl::CompiledProgram program;
+
         ok = vkgl::compile_program(recipe.vertex, recipe.fragment, program, error, recipe.compute);
     } else {
         renderer::Shader shader;
+
         ok = recipe.compute.empty()
                  ? shader.build(recipe.name, recipe.vertex, recipe.fragment, error)
                  : shader.build_compute(recipe.name, recipe.compute, error);
@@ -58,6 +61,7 @@ int run_tests() {
 
     renderer::ShaderRecipes recipes;
     const bool enhanced = gl::enhanced_rendering_available();
+
     renderer::renderer_shader_recipes(recipes, enhanced);
     renderer::scene_shader_recipes(recipes, enhanced);
 
@@ -82,6 +86,7 @@ int run_tests() {
     CHECK(vkgl::submission_counters().shader_compiles == before);
     CHECK(vkgl::submission_counters().shader_package_misses == misses_before);
     std::printf("Checked %zu production recipes\n", recipes.entries.size());
+
     return test::result();
 }
 }  // namespace

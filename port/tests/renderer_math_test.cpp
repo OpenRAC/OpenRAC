@@ -32,6 +32,7 @@ bool near(const Mat4& a, const Mat4& b) {
             return false;
         }
     }
+
     return true;
 }
 
@@ -49,6 +50,7 @@ void identity_is_the_camera() {
 // An eye moved right by 0.5 sees the camera's own position 0.5 to its left.
 void a_moved_eye() {
     const Mat4 eye = eye_view(kCamera, {0.5f, 0, 0}, {0, 0, 0, 1});
+
     CHECK(near(transform_point(eye, {10, 20, 5}), {-0.5f, 0, 0}));
 }
 
@@ -56,6 +58,7 @@ void a_moved_eye() {
 void a_turned_eye() {
     const float h = std::sqrt(0.5f);
     const Mat4 eye = eye_view(kCamera, {0, 0, 0}, {0, h, 0, h});
+
     // The camera looks along +Y with Z up, so its left is -X.
     CHECK(near(transform_point(eye, {10 - 3, 20, 5}), {0, 0, -3}));
 }
@@ -64,6 +67,7 @@ void a_turned_eye() {
 void an_off_centre_frustum() {
     const float half = 0.6f;
     const float aspect = std::tan(0.8f) / std::tan(half);
+
     CHECK(near(
         perspective_off_centre_reversed(-0.8f, 0.8f, half, -half, 0.05f, 2000.0f),
         perspective_reversed(2 * half, aspect, 0.05f, 2000.0f)
@@ -73,6 +77,7 @@ void an_off_centre_frustum() {
     // -(r + l) / (r - l) of the half-width.
     const Mat4 projected = multiply(p, Mat4{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, -1, 1});
     const float l = std::tan(-0.9f), r = std::tan(0.7f);
+
     CHECK(projected[12] / projected[15] > 0.0f);
     CHECK(near(projected[12] / projected[15], -(r + l) / (r - l)));
 }
@@ -84,5 +89,6 @@ int main() {
     a_moved_eye();
     a_turned_eye();
     an_off_centre_frustum();
+
     return openrac::test::result();
 }

@@ -16,10 +16,12 @@ namespace {
 // (0, 0, 1024) (one unit at scale 1), each a vertex of its own, then their average.
 TieRelightClass two_slots() {
     TieRelightClass c;
+
     c.normals = {0x4000, 0x4000};
     c.positions = {0, 0, 0, 0, 0, 1024};
     c.scale = 1.0f;
     c.vertices = {1, 0, 0, 0, 0, 1, 1, 0, 0, 0, 2, 0, 1, 0, 0};
+
     return c;
 }
 
@@ -34,6 +36,7 @@ void directional() {
     const float set[16] = {1, 1, 1, 0, 0, 0, -1, 0, 0, 0, 0, 0, 0, 0, 1, 0};
     std::vector<std::uint32_t> out;
     const std::uint32_t slots[2] = {kGrey, kGrey};
+
     relight_tie(two_slots(), slots, identity(), std::span<const float, 16>(set, 16), out);
     CHECK(out.size() == 3);
     CHECK(out[0] == 0x80C0C0C0u);
@@ -46,10 +49,12 @@ void point_light() {
     const float set[16] = {};
     const std::uint32_t slots[2] = {kGrey, kGrey};
     TiePointLight p;
+
     p.colour = {1, 0, 0};
     p.position = {0, 0, 2};
     p.reach = 4;
     std::vector<std::uint32_t> out;
+
     relight_tie(
         two_slots(),
         slots,
@@ -68,6 +73,7 @@ void point_light() {
     CHECK((out[2] & 0xFF) == (0x60 + 0xE8) / 2);
     p.colour = {4, 0, 0};
     std::vector<std::uint32_t> bright;
+
     relight_tie(
         two_slots(),
         slots,
@@ -81,6 +87,7 @@ void point_light() {
     p.colour = {1, 0, 0};
     // Out of the sphere's reach: nothing added.
     std::vector<std::uint32_t> far;
+
     relight_tie(
         two_slots(),
         slots,

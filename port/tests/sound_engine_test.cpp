@@ -46,6 +46,7 @@ void put_be32(std::vector<std::uint8_t>& v, std::size_t at, std::uint32_t x) {
 // A VAG header at `sector` announcing kFrames frames, with `body_frames` of them written (silence).
 void put_vag(std::vector<std::uint8_t>& disc, std::uint32_t sector, std::uint32_t body_frames) {
     const std::size_t at = static_cast<std::size_t>(sector) * 2048;
+
     disc.resize(std::max(disc.size(), at + 0x30 + body_frames * 16), 0);
     disc[at] = 'V';
     disc[at + 1] = 'A';
@@ -65,6 +66,7 @@ std::size_t test_unheard(void*) {
 
 void render_ms(int ms) {
     std::vector<std::int16_t> out(static_cast<std::size_t>(kRate / 1000 * ms) * 2);
+
     openrac_sound_render(out.data(), out.size() / 2);
 }
 
@@ -76,6 +78,7 @@ std::vector<std::uint8_t> make_test_bank(
     const std::vector<std::uint8_t>& samples = std::vector<std::uint8_t>(16)
 ) {
     openrac::assets::ByteWriter block;
+
     block.put_bytes(std::vector<std::uint8_t>{'S', 'B', 'l', 'k'});
     block.put<std::uint32_t>(1);
     block.put_at<std::int16_t>(0x16, 1);
@@ -106,6 +109,7 @@ std::vector<std::uint8_t> make_test_bank(
 
     file.put_bytes(block.bytes());
     file.put_bytes(samples);
+
     return file.bytes();
 }
 
@@ -114,6 +118,7 @@ std::vector<std::uint8_t> make_reverb_test_bank() {
     constexpr std::uint32_t kToneGrain = 1;
     constexpr std::size_t kToneFrames = 200;  // 5,600 samples, about 117 ms
     std::vector<std::uint8_t> tone(32);
+
     tone[1] = 127;                              // volume
     tone[2] = static_cast<std::uint8_t>(-60);   // a sample at the console's rate
     tone[7] = 127;                              // the highest note it maps
@@ -134,6 +139,7 @@ std::vector<std::uint8_t> make_reverb_test_bank() {
 // The sum of the absolute samples of `ms` milliseconds of output.
 std::uint64_t render_energy_ms(int ms) {
     std::vector<std::int16_t> out(static_cast<std::size_t>(kRate / 1000 * ms) * 2);
+
     openrac_sound_render(out.data(), out.size() / 2);
     std::uint64_t sum = 0;
 
@@ -148,6 +154,7 @@ std::uint64_t render_energy_ms(int ms) {
 // snd_SetReverbEx as the game's batch carries it (core, type, depth, delay, feedback).
 void send_reverb(std::int32_t type, std::int32_t depth) {
     const std::int32_t words[5] = {2, type, depth, 0, 0};  // core 2: both cores
+
     openrac_sound_command(OPENRAC_SND_SET_REVERB_EX, words, sizeof words);
 }
 
@@ -155,6 +162,7 @@ void send_reverb(std::int32_t type, std::int32_t depth) {
 
 int main() {
     std::vector<std::uint8_t> disc;
+
     put_vag(disc, 4, kFrames);  // a whole track
     put_vag(disc, 200, 0);      // a header whose body is past the image's end
     disc.resize(200 * 2048 + 0x30);
@@ -168,6 +176,7 @@ int main() {
     // which a test below writes (until then a read there fails, as past the end of an image).
     const std::size_t first_run = (disc.size() + 2047) / 2048;
     constexpr std::size_t kSectors = 320;
+
     std::ofstream(disc_folder / "sectors.tsv") << std::format(
         "# openrac sector map 1: first sector, sectors, bytes, file\n0\t{}\t{}\tdisc.bin\n"
         "{}\t{}\t{}\tlater.bin\n",
@@ -189,14 +198,17 @@ int main() {
         std::fclose(f);
     }
     const std::string files = disc_folder.string();
+
     openrac_game_disc_files = files.c_str();
 
     // Read on its own thread, as in play: the answer the frame it starts is the whole track,
     // decoded or not (it was a made-up minute while the decode ran).
     openrac_stream_read_at_once(0);
     const std::uint32_t h = openrac_stream_play(4, 0x400, 1, 0, 0x20);
+
     CHECK(h != 0);
     const std::int32_t first = openrac_stream_remaining_ms(h);
+
     CHECK(first == kWholeMs);
 
     for (int i = 0; i < 500 && !openrac_stream_buffered(h); ++i) {
@@ -209,10 +221,13 @@ int main() {
     // The game's crossfade (music_Update, case 2): the old music at vol * (interval - played) /
     // interval, interval a quarter of the first answer. An eighth in, it is at half, not cut.
     const std::int32_t interval = first / 4;
+
     render_ms(first / 8);
     const std::int32_t now = openrac_stream_remaining_ms(h);
+
     CHECK(now <= first - first / 8 + 1 && now >= first - first / 8 - 1);
     const std::int32_t fade = 0x400 * (interval - (first - now)) / interval;
+
     CHECK(fade > 0x400 / 2 - 0x20 && fade < 0x400 / 2 + 0x20);
     openrac_stream_stop(h);
     CHECK(!openrac_stream_live(h));
@@ -220,14 +235,17 @@ int main() {
     // Not decoded (here never: its body is not on the image): still the header's length.
     openrac_stream_read_at_once(1);
     const std::uint32_t broken = openrac_stream_play(200, 0x400, 1, 0, 0x20);
+
     CHECK(openrac_stream_remaining_ms(broken) == kWholeMs);
     openrac_stream_stop(0);
 
     std::vector<std::uint8_t> audio_snapshot(openrac_sound_snapshot_size());
     const auto bank_file = make_test_bank();
     const std::uint32_t bank = openrac_sound_load_bank(bank_file.data(), bank_file.size());
+
     CHECK(bank != 0);
     const std::uint32_t sound = openrac_sound_play(bank, 0, 0x400, -1, 0, 0);
+
     CHECK(sound != 0);
     CHECK(openrac_sound_snapshot_save(audio_snapshot.data(), audio_snapshot.size()) == 0);
     openrac_sound_unload_bank(bank);
@@ -413,6 +431,7 @@ int main() {
     // The test bank's sound ends by itself within half a second.
     openrac_sound_stop_all();
     const std::uint32_t heard_at_once = openrac_sound_play(bank, 0, 0x400, -1, 0, 0);
+
     CHECK(heard_at_once != 0);
     render_ms(500);
     CHECK(!openrac_sound_playing(heard_at_once));
@@ -421,6 +440,7 @@ int main() {
     // takes its parameters, until those frames are heard.
     openrac_sound_set_unheard(&test_unheard, nullptr);
     const std::uint32_t ahead = openrac_sound_play(bank, 0, 0x400, -1, 0, 0);
+
     CHECK(ahead != 0);
     g_unheard = kRate;  // a second: everything rendered below
     render_ms(500);
@@ -432,6 +452,7 @@ int main() {
 
     // A sound the game stops ends for it at once, heard or not.
     const std::uint32_t stopped = openrac_sound_play(bank, 0, 0x400, -1, 0, 0);
+
     g_unheard = kRate;
     render_ms(500);
     CHECK(openrac_sound_playing(stopped));
@@ -442,12 +463,14 @@ int main() {
     // them, so it is the whole track still; and once they are heard, what is left after them.
     openrac_stream_read_at_once(1);
     const std::uint32_t music = openrac_stream_play(4, 0x400, 1, 0, 0x20);
+
     CHECK(openrac_stream_buffered(music));
     g_unheard = kRate;
     render_ms(200);
     CHECK(openrac_stream_remaining_ms(music) == kWholeMs);
     g_unheard = 0;
     const std::int32_t heard = openrac_stream_remaining_ms(music);
+
     CHECK(heard <= kWholeMs - 199 && heard >= kWholeMs - 201);
     // Ended in frames not heard yet: still live, with what is left of them.
     g_unheard = kRate;
@@ -462,11 +485,13 @@ int main() {
     // after that (a reader that is still working when the program exits is a crash at quit).
     openrac_stream_read_at_once(0);
     const std::uint32_t late = openrac_stream_play(4, 0x400, 1, 0, 0x20);
+
     CHECK(late != 0);
     openrac_sound_stop_readers();
     // Stopping again is harmless, and the track is not read after the stop.
     openrac_sound_stop_readers();
     const std::uint32_t after = openrac_stream_play(4, 0x400, 1, 0, 0x20);
+
     CHECK(after != 0);
     CHECK(!openrac_stream_buffered(after));
     openrac_stream_stop(0);
@@ -500,6 +525,8 @@ int main() {
     }
 
     std::error_code ignored;
+
     std::filesystem::remove_all(disc_folder, ignored);
+
     return openrac::test::result();
 }

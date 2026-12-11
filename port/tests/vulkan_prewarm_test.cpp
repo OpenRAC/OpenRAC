@@ -109,12 +109,14 @@ RunCounts run(std::string_view colour, bool finish_level_load = false, bool vari
     }
 
     openrac::renderer::Shader shader;
+
     std::string fragment = std::string(
                                "#version 410 core\n"
                                "layout(location = 0) out vec4 result;\n"
                                "void main() { result = "
                            )
                            + std::string(colour) + "; }\n";
+
     // Feature variants must keep observable conditional shader work.
     if (variant) {
         fragment
@@ -136,18 +138,23 @@ RunCounts run(std::string_view colour, bool finish_level_load = false, bool vari
         error
     ));
     openrac::renderer::FrameBuffer target;
+
     CHECK(target.create(kSide, kSide, error));
     unsigned vao = 0;
+
     glGenVertexArrays(1, &vao);
     glBindVertexArray(vao);
     shader.use();
     glUniform1i(shader.uniform("feature"), 1);
     counts.made_ahead = vkgl::wait_for_pipeline_prewarm();
+
     if (finish_level_load) {
         vkgl::finish_pipelines();
     }
+
     const std::uint64_t before = vkgl::submission_counters().pipelines_created;
     const std::uint64_t linked_before = vkgl::submission_counters().pipelines_linked;
+
     draw_states(target);
     counts.made_by_draws = vkgl::submission_counters().pipelines_created - before;
     counts.linked = vkgl::submission_counters().pipelines_linked - linked_before;
@@ -157,6 +164,7 @@ RunCounts run(std::string_view colour, bool finish_level_load = false, bool vari
     CHECK(vkgl::submission_counters().validation_errors == 0);
     glDeleteVertexArrays(1, &vao);
     counts.ran = true;
+
     return counts;
 }
 
@@ -171,10 +179,12 @@ bool test_a_run_s_pipelines_are_made_ahead_in_the_next() {
     }
 
     const RunCounts second = run(kFirstColour);
+
     CHECK(first.made_ahead == 0);
     CHECK(first.made_by_draws >= static_cast<std::uint64_t>(kStates));
     CHECK(second.made_ahead >= static_cast<std::uint64_t>(kStates));
     CHECK(second.made_by_draws == 0);
+
     return true;
 }
 
@@ -189,6 +199,7 @@ void test_only_exact_variants_are_prewarmed() {
         const auto colour = libraries ? kLinkedColour : kDeferredColour;
         const RunCounts cold = run(colour, false, true);
         const RunCounts warm = run(colour, false, true);
+
         CHECK(cold.made_ahead == 0);
         CHECK(warm.made_ahead >= static_cast<std::uint64_t>(kStates));
         CHECK(warm.made_by_draws == 0);
@@ -202,6 +213,7 @@ void test_only_exact_variants_are_prewarmed() {
 // Tests that a run that builds another program finds nothing of it in the manifest.
 void test_a_manifest_of_a_program_no_longer_built_is_ignored() {
     const RunCounts other = run(kOtherColour);
+
     CHECK(other.made_ahead == 0);
     CHECK(other.made_by_draws >= static_cast<std::uint64_t>(kStates));
 }
@@ -219,6 +231,7 @@ void test_a_damaged_manifest_is_ignored(const fs::path& manifest) {
     }
 
     const RunCounts damaged = run(kFirstColour);
+
     CHECK(damaged.made_ahead == 0);
     CHECK(damaged.made_by_draws >= static_cast<std::uint64_t>(kStates));
 }
@@ -227,6 +240,7 @@ void test_a_damaged_manifest_is_ignored(const fs::path& manifest) {
 void test_nothing_is_made_ahead_with_the_entry_off() {
     render_opt::set(render_opt::Opt::PipelinePrewarm, false);
     const RunCounts off = run(kFirstColour);
+
     render_opt::set(render_opt::Opt::PipelinePrewarm, true);
     CHECK(off.made_ahead == 0);
     CHECK(off.made_by_draws >= static_cast<std::uint64_t>(kStates));
@@ -241,8 +255,10 @@ void test_new_pipelines_are_linked_from_parts() {
     render_opt::set(render_opt::Opt::PipelinePrewarm, false);
     render_opt::set(render_opt::Opt::VkPipelineLibrary, false);
     const RunCounts whole = run(kLinkedColour);
+
     render_opt::set(render_opt::Opt::VkPipelineLibrary, true);
     const RunCounts linked = run(kLinkedColour);
+
     render_opt::set(render_opt::Opt::VkPipelineLibrary, false);
     render_opt::set(render_opt::Opt::PipelinePrewarm, true);
     CHECK(whole.linked == 0);
@@ -280,6 +296,7 @@ std::vector<std::uint8_t> draw_layouts(std::uint64_t& linked) {
     }
 
     openrac::renderer::Shader shader;
+
     CHECK(shader.build(
         "vertex layout fixture",
         "#version 410 core\n"
@@ -291,9 +308,11 @@ std::vector<std::uint8_t> draw_layouts(std::uint64_t& linked) {
         error
     ));
     openrac::renderer::FrameBuffer target;
+
     CHECK(target.create(kSide, kSide, error));
     std::array<unsigned, 2> vaos{};
     std::array<unsigned, 2> buffers{};
+
     glGenVertexArrays(2, vaos.data());
     glGenBuffers(2, buffers.data());
     glBindVertexArray(vaos[0]);
@@ -308,6 +327,7 @@ std::vector<std::uint8_t> draw_layouts(std::uint64_t& linked) {
     glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 4 * sizeof(float), nullptr);
     shader.use();
     const std::uint64_t linked_before = vkgl::submission_counters().pipelines_linked;
+
     glBindFramebuffer(GL_FRAMEBUFFER, target.id());
     glViewport(0, 0, kSide, kSide);
     glDisable(GL_BLEND);
@@ -320,6 +340,7 @@ std::vector<std::uint8_t> draw_layouts(std::uint64_t& linked) {
         glBindVertexArray(vao);
         openrac::test::graph_draw(glDrawArrays, GL_TRIANGLES, 0, 3);
         const std::vector<std::uint8_t> picture = target.read_rgba();
+
         pixels.insert(pixels.end(), picture.begin(), picture.end());
     }
 
@@ -327,6 +348,7 @@ std::vector<std::uint8_t> draw_layouts(std::uint64_t& linked) {
     CHECK(vkgl::submission_counters().validation_errors == 0);
     glDeleteBuffers(2, buffers.data());
     glDeleteVertexArrays(2, vaos.data());
+
     return pixels;
 }
 
@@ -336,13 +358,16 @@ std::vector<std::uint8_t> draw_layouts(std::uint64_t& linked) {
 void test_a_shared_part_keeps_only_its_own_state() {
     std::uint64_t none = 0;
     std::uint64_t linked = 0;
+
     // Nothing made whole ahead or in place of a linked one: every pipeline of the second run is
     // linked, as it is until a worker's whole one replaces it.
     render_opt::set(render_opt::Opt::PipelinePrewarm, false);
     render_opt::set(render_opt::Opt::VkPipelineLibrary, false);
     const std::vector<std::uint8_t> whole = draw_layouts(none);
+
     render_opt::set(render_opt::Opt::VkPipelineLibrary, true);
     const std::vector<std::uint8_t> parts = draw_layouts(linked);
+
     render_opt::set(render_opt::Opt::VkPipelineLibrary, false);
     render_opt::set(render_opt::Opt::PipelinePrewarm, true);
     CHECK(none == 0);
@@ -365,6 +390,7 @@ int main() {
         fs::temp_directory_path() / ("openrac_vulkan_prewarm_test_" + std::to_string(std::rand()));
     const fs::path cache = folder / "pipelines.bin";
     std::error_code ec;
+
     fs::remove_all(folder, ec);
     fs::create_directories(folder, ec);
     set_variable("OPENRAC_VULKAN_PIPELINE_CACHE", cache.string());
@@ -389,6 +415,7 @@ int main() {
     render_opt::set(render_opt::Opt::VkPipelineLibrary, true);
     const RunCounts gameplay = run(kDeferredColour, true);
     const RunCounts next_load = run(kDeferredColour, true);
+
     CHECK(gameplay.made_during_draws == 0);
     CHECK(next_load.made_ahead >= static_cast<std::uint64_t>(kStates));
     CHECK(next_load.linked == 0);
@@ -396,5 +423,6 @@ int main() {
     CHECK(gameplay.pixels == next_load.pixels);
     test_only_exact_variants_are_prewarmed();
     fs::remove_all(folder, ec);
+
     return openrac::test::result();
 }

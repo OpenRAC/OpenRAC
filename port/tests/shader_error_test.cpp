@@ -46,6 +46,7 @@ void test_removed_fragment_resources(
 ) {
     const std::string vertex = shader_sources::renderer_ui_backdrop_blur::kVertex;
     vkgl::CompiledProgram fallback;
+
     CHECK(vkgl::load_error_shader(vertex, fallback));
     CHECK(fallback.fallback == vkgl::GraphicsFallback::Vertex);
     // This vertex declares no resources; the packaged blur fragment owns all of them.
@@ -58,6 +59,7 @@ void test_removed_fragment_resources(
 
     renderer::Shader shader;
     std::string error;
+
     CHECK(shader.build("removed fragment resources", vertex, fragment, error));
     shader.use();
     glActiveTexture(GL_TEXTURE0);
@@ -65,6 +67,7 @@ void test_removed_fragment_resources(
     glBindTexture(GL_TEXTURE_2D, target.colour_texture());
     test::graph_draw(glDrawArrays, GL_TRIANGLES, 0, 3);
     const auto pixels = target.read_rgba();
+
     pixel(pixels, 4, 4, {255, 0, 255, 255});
     pixel(pixels, 12, 4, {0, 0, 0, 255});
     glBindTexture(GL_TEXTURE_2D, 0);
@@ -72,6 +75,7 @@ void test_removed_fragment_resources(
 
 void test_depth_prepass(const renderer::FrameBuffer& target) {
     const auto colour = target.read_rgba();
+
     glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
     glEnable(GL_DEPTH_TEST);
     // The combined framebuffer has colour, but the production prepass declares only depth.
@@ -101,6 +105,7 @@ public:
         glGenBuffers(1, &m_buffer);
         glBindBuffer(GL_ARRAY_BUFFER, m_buffer);
         const std::array<float, 9> triangle{-1, -1, 0, 0, -1, 0, -1, 0, 0};
+
         glBufferData(GL_ARRAY_BUFFER, sizeof(triangle), triangle.data(), GL_STATIC_DRAW);
         glEnableVertexAttribArray(0);
         glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 0, nullptr);
@@ -127,6 +132,7 @@ void test_vertex_interface() {
     // A known vertex keeps its module and uniform offsets.
     const std::string vertex = renderer::shaders::debug_lines_vert;
     const std::string fragment = renderer::shaders::debug_lines_frag;
+
     vkgl::CompiledProgram original, fallback;
     CHECK(
         vkgl::decode_program(
@@ -148,13 +154,16 @@ void test_geometry(const renderer::FrameBuffer& target, const std::string& unkno
     const std::string vertex = renderer::shaders::debug_lines_vert;
     std::string error;
     renderer::Shader geometry;
+
     CHECK(geometry.build("missing fragment variant", vertex, unknown, error));
     geometry.use();
     const auto camera = geometry.uniform("view_projection");
+
     CHECK(camera >= 0);
     glUniformMatrix4fv(camera, 1, GL_FALSE, kTranslated.data());
     test::graph_draw(glDrawArrays, GL_TRIANGLES, 0, 3);
     auto pixels = target.read_rgba();
+
     pixel(pixels, 4, 4, {0, 255, 0, 255});
     pixel(pixels, 20, 4, {255, 0, 255, 255});
     pixel(pixels, 28, 1, {0, 0, 0, 255});
@@ -174,6 +183,7 @@ void test_viewport_fallback(const renderer::FrameBuffer& target) {
     // No element buffer exists. A fallback must not try to read these indices.
     test::graph_draw(glDrawElements, GL_TRIANGLE_STRIP, 6, GL_UNSIGNED_SHORT, nullptr);
     const auto pixels = target.read_rgba();
+
     pixel(pixels, 4, 4, {255, 0, 255, 255});
     pixel(pixels, 12, 4, {0, 0, 0, 255});
     pixel(pixels, 28, 28, {255, 0, 255, 255});
@@ -187,6 +197,7 @@ void test_restored_mask(const renderer::FrameBuffer& target) {
     std::string error;
     // Ordinary rendering must still respect the caller's disabled colour writes after substitution.
     renderer::Shader ordinary;
+
     CHECK(ordinary.build("packaged debug lines", vertex, fragment, error));
     ordinary.use();
     glUniformMatrix4fv(ordinary.uniform("view_projection"), 1, GL_FALSE, kTranslated.data());
@@ -204,6 +215,7 @@ void test_fallback_rendering(renderer::Shader& fullscreen, const std::string& un
     test_vertex_interface();
     std::string error;
     renderer::FrameBuffer target;
+
     CHECK(target.create(32, 32, error));
     glBindFramebuffer(GL_FRAMEBUFFER, target.id());
     glViewport(0, 0, 32, 32);
@@ -215,6 +227,7 @@ void test_fallback_rendering(renderer::Shader& fullscreen, const std::string& un
     glClearColor(0, 1, 0, 1);
     glClear(GL_COLOR_BUFFER_BIT);
     const Triangle triangle;
+
     test_geometry(target, unknown);
     test_removed_fragment_resources(target, unknown);
     fullscreen.use();
@@ -226,6 +239,7 @@ void test_fallback_rendering(renderer::Shader& fullscreen, const std::string& un
 // Runs the invocation while the executable boundary retains exception reporting.
 int run_tests(int argc) {
     test::GlContext context;
+
     context.require_packaged_shaders();
     std::string error;
 
@@ -237,6 +251,7 @@ int run_tests(int argc) {
     const auto before = vkgl::submission_counters();
     // Deliberately invalid sources must reach substitution without invoking a compiler.
     const std::string unknown = "#version 410 core\nmissing_shader_for_error_test";
+
     CHECK(vkgl::check_stage(true, unknown, error) == (argc == 1));
     CHECK(vkgl::check_stage(false, unknown, error) == (argc == 1));
     renderer::Shader fullscreen;
@@ -260,6 +275,7 @@ int run_tests(int argc) {
     CHECK(vkgl::submission_counters().shader_compiles == before.shader_compiles);
     CHECK(vkgl::submission_counters().shader_package_misses > before.shader_package_misses);
     CHECK(vkgl::submission_counters().validation_errors == before.validation_errors);
+
     return test::result();
 }
 }  // namespace

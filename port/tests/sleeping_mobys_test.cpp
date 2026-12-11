@@ -32,6 +32,7 @@ std::optional<openrac::scene::KeyGap> fake_gap(
     std::span<const std::uint8_t> ram, std::uint32_t, std::uint32_t a, std::uint32_t b
 ) {
     float ta = 0.0f, tb = 0.0f;
+
     std::memcpy(&ta, ram.data() + a + 4, 4);
     std::memcpy(&tb, ram.data() + b + 4, 4);
     return openrac::scene::KeyGap{std::fabs(ta - tb), 0.0f};
@@ -45,6 +46,7 @@ void put(std::vector<std::uint8_t>& ram, std::uint32_t at, T value) {
 template <typename T>
 T get(const std::vector<std::uint8_t>& ram, std::uint32_t at) {
     T value{};
+
     std::memcpy(&value, ram.data() + at, sizeof value);
     return value;
 }
@@ -66,17 +68,20 @@ void place(std::vector<std::uint8_t>& ram, std::uint32_t m, float x) {
 
 std::vector<std::uint8_t> level() {
     std::vector<std::uint8_t> ram(0x10000, 0);
+
     ram[kClass + 0x0C] = 1;
     put<std::uint32_t>(ram, kClass + 0x48, kSeq);
     ram[kSeq + 0x10] = 4;
     put<float>(ram, kSeq + 0x18, 0.5f);  // the sequence's rate
     // A loop: turns 0, 1, 2, 1, and back to 0.
     constexpr float kTurns[4] = {0.0f, 1.0f, 2.0f, 1.0f};
+
     for (std::uint32_t i = 0; i < 4; ++i) {
         put<std::uint32_t>(ram, kSeq + 0x1C + 4 * i, kFrames[i]);
         put<float>(ram, kFrames[i], 0.25f);
         put<float>(ram, kFrames[i] + 4, kTurns[i]);
     }
+
     place(ram, kAsleep, 100.0f);
     place(ram, kAwake, 0.0f);
     ram[kAwake + 0x31] = 1;
@@ -85,6 +90,7 @@ std::vector<std::uint8_t> level() {
     place(ram, kGroupDrawn, 300.0f);
     ram[kGroupDrawn + 0x21] = 3;
     ram[kGroupDrawn + 0x31] = 1;
+
     return ram;
 }
 
@@ -116,11 +122,13 @@ int main() {
         auto ram = level();
         SleepingMobys sleeping(fake_gap);
         sleeping.tick(ram, mobys, kEye, kFields, true, kUpdate);
+
         // The game runs three ticks with the moby awake.
         for (int i = 0; i < 3; ++i) {
             run_awake(ram);
             sleeping.tick(ram, mobys, kEye, kFields, true, kUpdate);
         }
+
         auto k = sleeping.keys(ram, kAsleep);
         CHECK(k && k->a == kFrames[1]);
         // It wakes (drawn) and the game moves its blend a little from frame 0.
@@ -153,11 +161,13 @@ int main() {
         sleeping.tick(ram, mobys, kEye, kFields, true);
         k = sleeping.keys(ram, kAsleep);
         CHECK(k && k->a == kFrames[1] && k->b == kFrames[2] && k->t == 0.0f);
+
         // On to the last frame: its next key is the first again.
         for (int i = 0; i < 4; ++i) {
             run_awake(ram);
             sleeping.tick(ram, mobys, kEye, kFields, true);
         }
+
         k = sleeping.keys(ram, kAsleep);
         CHECK(k && k->a == kFrames[3] && k->b == kFrames[0] && !k->plain);
         CHECK(std::memcmp(ram.data() + kAsleep, before.data() + kAsleep, 0x100) == 0);
@@ -264,5 +274,6 @@ int main() {
         k = near.keys(snap, kAsleep);
         CHECK(k && k->a == kFrames[1] && k->t == 0.0f);
     }
+
     return openrac::test::result();
 }

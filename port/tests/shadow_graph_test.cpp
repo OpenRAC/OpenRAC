@@ -66,6 +66,7 @@ struct Fixture {
 
 Fixture::Fixture() {
     std::string error;
+
     CHECK(cache.create_depth(kSize, kSize, error));
     CHECK(atlas.create_depth(kSize, kSize, error));
     CHECK(output.create(kSize, kSize, error));
@@ -88,6 +89,7 @@ Fixture::~Fixture() {
 void Fixture::recreate_cache() {
     cache.release();
     std::string error;
+
     CHECK(cache.create_depth(kSize, kSize, error));
 }
 
@@ -104,6 +106,7 @@ std::vector<std::uint8_t> Fixture::read(unsigned texture) {
     glUniform1i(sample.uniform("tex_T0"), 0);
     glBindVertexArray(vao);
     openrac::test::graph_draw(glDrawArrays, GL_TRIANGLES, 0, 3);
+
     return output.read_rgba();
 }
 
@@ -130,6 +133,7 @@ void require(Result<void> result) {
 float cached_depth(unsigned frame, int x) {
     // A complete refresh and a later recreated cache exercise both ways of replacing old contents.
     const float base = frame == 3 ? .125f : .25f;
+
     return (frame == 1 || frame == 2) && x < 2 ? .5f : base;
 }
 
@@ -152,6 +156,7 @@ void check_composed(const std::vector<std::uint8_t>& pixels, unsigned frame) {
             // Composition uses a toroidal static offset of (+2,-1), and max for reversed-Z depth.
             const float fixed = cached_depth(frame, (x + 2) % kSize);
             const auto bits = std::bit_cast<std::uint32_t>(std::max(fixed, moving));
+
             check_bits(pixels, static_cast<std::size_t>(y * kSize + x) * 4, bits);
         }
     }
@@ -167,6 +172,7 @@ void update_cache(Fixture& fixture, unsigned frame) {
     }
 
     const bool partial = frame == 1;
+
     // The callback runs synchronously between the cache's attachment and copy-source transitions.
     require(
         scene::shadow_depth_pass(
@@ -229,14 +235,18 @@ void prepare_chain(Fixture& fixture, unsigned frame) {
 // Executes the prepared chain before reading any output, including standalone and joined plans.
 std::vector<std::uint8_t> render(Fixture& fixture, unsigned frame) {
     const auto before = vkgl::submission_counters();
+
     require(renderer::run_surface_chain([&fixture, frame] { prepare_chain(fixture, frame); }));
     const auto after = vkgl::submission_counters();
+
     CHECK(
         after.surface_chains - before.surface_chains
         == (renderer::surface_chain_enabled() ? 1u : 0u)
     );
     auto pixels = fixture.read(fixture.combined);
+
     check_composed(pixels, frame);
+
     return pixels;
 }
 
@@ -245,6 +255,7 @@ std::vector<std::uint8_t> render(Fixture& fixture, unsigned frame) {
 // Graph mode must validate attachment imports before allowing a draw callback to execute.
 void test_rejects_invalid_target() {
     bool called = false;
+
     const auto result =
         scene::shadow_depth_pass("invalid", ~0u, scene::ShadowDepthContents::Clear, [&] {
             called = true;
@@ -258,9 +269,11 @@ void test_rejects_incomplete_chain() {
     Fixture fixture;
     renderer::FrameBuffer undefined;
     std::string error;
+
     CHECK(undefined.create_depth(kSize, kSize, error));
     bool published = false;
     const auto before = vkgl::submission_counters();
+
     const auto rejected = renderer::run_surface_chain([&fixture, &undefined, &published] {
         prepare_chain(fixture, 0);
         require(scene::shadow_depth_ready(fixture.atlas.id(), [&published] { published = true; }));
@@ -273,6 +286,7 @@ void test_rejects_incomplete_chain() {
     CHECK(!rejected);
     CHECK(!published);
     const auto after = vkgl::submission_counters();
+
     CHECK(
         after.commands[static_cast<unsigned>(vkgl::Command::Dispatch)]
         == before.commands[static_cast<unsigned>(vkgl::Command::Dispatch)]
@@ -317,6 +331,7 @@ void test_complete_chain() {
 // pass of its own that covers only its rectangle, so nothing is loaded and the rest is kept.
 void test_separate_partial_passes() {
     Fixture fixture;
+
     require(
         scene::shadow_depth_pass(
             "test atlas", fixture.atlas.id(), scene::ShadowDepthContents::Clear, [&fixture] {
@@ -327,6 +342,7 @@ void test_separate_partial_passes() {
         )
     );
     const auto before = vkgl::submission_counters();
+
     require(renderer::run_surface_chain([&fixture] {
         // The left columns, then the last two; the two between keep the first clear.
         for (const int part : {0, 1}) {
@@ -348,6 +364,7 @@ void test_separate_partial_passes() {
         }
     }));
     const auto after = vkgl::submission_counters();
+
     CHECK(after.render_passes - before.render_passes == 2);
     CHECK(after.attachment_load_bytes == before.attachment_load_bytes);
     const auto pixels = fixture.read(fixture.atlas.depth_texture());
@@ -355,6 +372,7 @@ void test_separate_partial_passes() {
     for (int y = 0; y < kSize; ++y) {
         for (int x = 0; x < kSize; ++x) {
             const float depth = x < 4 ? .5f : x < 6 ? .25f : .75f;
+
             check_bits(
                 pixels,
                 static_cast<std::size_t>(y * kSize + x) * 4,

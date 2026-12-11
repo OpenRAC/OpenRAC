@@ -50,12 +50,15 @@ bool store_floats_only(void*, VkFormat f) {
 void test_sdr_as_before() {
     const std::vector<VkSurfaceFormatKHR> desktop{kBgraSrgb, kBgra, kRgb10Sdr};
     auto c = choose_surface_format(desktop, Output::Sdr, store_all, nullptr);
+
     CHECK(same(c.format, kBgra) && c.output == Output::Sdr);
     const std::vector<VkSurfaceFormatKHR> only_srgb{kBgraSrgb};
+
     c = choose_surface_format(only_srgb, Output::Sdr, store_all, nullptr);
     CHECK(same(c.format, kBgraSrgb));
     // HDR colour spaces listed first never become the SDR choice.
     const std::vector<VkSurfaceFormatKHR> hdr_first{kHdr10, kScRgb, kBgraSrgb, kBgra};
+
     c = choose_surface_format(hdr_first, Output::Sdr, store_all, nullptr);
     CHECK(same(c.format, kBgra) && c.output == Output::Sdr);
 }
@@ -63,6 +66,7 @@ void test_sdr_as_before() {
 void test_hdr_kinds() {
     const std::vector<VkSurfaceFormatKHR> windows{kBgra, kRgb10Sdr, kHdr10, kScRgb};
     auto c = choose_surface_format(windows, Output::Hdr10, store_all, nullptr);
+
     CHECK(same(c.format, kHdr10) && c.output == Output::Hdr10);
     c = choose_surface_format(windows, Output::ScRgb, store_all, nullptr);
     CHECK(same(c.format, kScRgb) && c.output == Output::ScRgb);
@@ -76,6 +80,7 @@ void test_hdr_kinds() {
     CHECK(c.output == Output::Sdr);
     // A2R10G10B10 HDR10 is taken when the pass can write it (through a blit), else SDR.
     const std::vector<VkSurfaceFormatKHR> bgr_only{kBgra, kHdr10Bgr};
+
     c = choose_surface_format(bgr_only, Output::Hdr10, store_all, nullptr);
     CHECK(same(c.format, kHdr10Bgr) && c.output == Output::Hdr10);
     c = choose_surface_format(bgr_only, Output::Hdr10, store_none, nullptr);

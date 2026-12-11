@@ -13,6 +13,7 @@ namespace {
 int run_tests() {
     using namespace openrac::shader_compiler;
     BuildReport report;
+
     report.families["Renderer"].recipes = 4;
     report.families["Renderer"].reused_requests = 2;
     report.program("Renderer", ProgramKind::Graphics, true);
@@ -23,19 +24,23 @@ int run_tests() {
     report.vertex_fallback_records = 2;
     report.package_bytes = 1024;
     const auto counts = report.total();
+
     CHECK(counts.variants() == 3);
     CHECK(counts.recipes == 5);
     CHECK(counts.cache_hits == 2 && counts.fresh_compiles == 1);
     CHECK(counts.reused_requests == 2);
     const auto success = report.format(true);
+
     CHECK(success.find("SUCCEEDED") != std::string::npos);
     CHECK(success.find("Unique program variants: 3") != std::string::npos);
     CHECK(success.find("12 entries, 1024 bytes") != std::string::npos);
     CHECK(success.find("Elapsed:") != std::string::npos);
     const auto failure = report.format(false, "mesh variant failed");
+
     CHECK(failure.find("FAILED") != std::string::npos);
     CHECK(failure.find("mesh variant failed") != std::string::npos);
     CHECK(failure.find("Package:") == std::string::npos);
+
     return openrac::test::result();
 }
 }  // namespace

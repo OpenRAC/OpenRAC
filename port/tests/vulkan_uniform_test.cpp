@@ -30,6 +30,7 @@ namespace {
 // Checks a rendered RGBA8 pixel's red channel within one quantisation step.
 void check_red_pixel(const renderer::FrameBuffer& target, int expected) {
     const auto pixels = target.read_rgba();
+
     CHECK(pixels.size() == 4);
 
     // A missing RGBA pixel has already failed the size check.
@@ -43,6 +44,7 @@ void check_red_pixel(const renderer::FrameBuffer& target, int expected) {
 // Builds a mesh-material shader whose cached colour and original alpha have independent sources.
 bool build_upscaled_material_shader(renderer::Shader& shader) {
     std::string error;
+
     return shader.build(
         "bindless upscaled colour snapshots",
         R"(#version 410 core
@@ -78,9 +80,11 @@ void test_bindless_upscaled_colours(unsigned vertex_array, bool reference) {
     }
 
     renderer::Shader shader;
+
     CHECK(build_upscaled_material_shader(shader));
     renderer::FrameBuffer target;
     std::string error;
+
     // Four pixels retain four draws until the single readback completes the recording.
     CHECK(target.create(4, 1, error));
     glBindFramebuffer(GL_FRAMEBUFFER, target.id());
@@ -89,6 +93,7 @@ void test_bindless_upscaled_colours(unsigned vertex_array, bool reference) {
     glDisable(GL_DEPTH_TEST);
     glDisable(GL_SCISSOR_TEST);
     std::array<unsigned, 2> textures{};
+
     glGenTextures(static_cast<int>(textures.size()), textures.data());
     // Different alpha values reveal accidental replacement of original texture coverage.
     const std::array<std::array<unsigned char, 4>, 2> colours = {
@@ -120,9 +125,11 @@ void test_bindless_upscaled_colours(unsigned vertex_array, bool reference) {
     }
 
     const auto after = vkgl::submission_counters();
+
     // Dynamic uniform offsets retain one set; the reference allocates a new uniform snapshot for every draw.
     CHECK(after.descriptor_sets - before.descriptor_sets == (reference ? 4u : 1u));
     const auto pixels = target.read_rgba();
+
     // Only the last draw reads green cached colour; every draw keeps the red source's alpha.
     const std::vector<unsigned char> expected =
         {255, 0, 0, 64, 255, 0, 0, 64, 255, 0, 0, 64, 0, 255, 0, 64};
@@ -135,9 +142,11 @@ void test_material_optical_records(unsigned vertex_array, bool reference) {
     if (!vkgl::gpu_materials_active()) {
         return;
     }
+
     renderer::Shader shader;
     renderer::FrameBuffer target;
     std::string error;
+
     CHECK(target.create(4, 1, error));
     CHECK(shader.build(
         "material optical records",
@@ -175,8 +184,10 @@ void main() {
     glUniform4f(shader.uniform("material_colour"), 1, 1, 1, 1);
     const auto before = vkgl::submission_counters();
     const auto records_before = vkgl::gpu_material_counters().records;
+
     for (int draw = 0; draw < 4; ++draw) {
         const float value = float(draw % 3 + 1) / 4;
+
         glUniform3f(shader.uniform("material_dielectric"), value, value, value);
         glUniform3f(shader.uniform("material_dielectric_tint"), 1, value, 1);
         glUniform1f(shader.uniform("material_metallic"), value);
@@ -184,16 +195,22 @@ void main() {
         glUniform1i(shader.uniform("material_fallback"), draw % 3 + 1);
         openrac::test::graph_draw(glDrawArrays, GL_TRIANGLES, draw * 6, 6);
     }
+
     const auto after = vkgl::submission_counters();
+
     if (!reference) {
         CHECK(after.uniform_uploads - before.uniform_uploads <= 1);
     }
+
     CHECK(vkgl::gpu_material_counters().records - records_before == 3);
     const auto pixels = target.read_rgba();
+
     CHECK(pixels.size() == 16);
+
     for (unsigned draw = 0; draw < 4 && pixels.size() == 16; ++draw) {
         const float value = float(draw % 3 + 1) / 4;
         const std::array expected{.75f * value, value, .35f * value, value};
+
         for (unsigned channel = 0; channel < 4; ++channel) {
             CHECK(std::abs(float(pixels[draw * 4 + channel]) / 255 - expected[channel]) < .006f);
         }
@@ -214,6 +231,7 @@ void test_pipeline_depth_state(const renderer::FrameBuffer& target) {
         openrac::test::graph_draw(glDrawArrays, GL_TRIANGLES, 0, 3);
         // A failed depth comparison must leave the black clear colour untouched.
         const int expected = comparison == GL_GREATER ? 255 : 0;
+
         check_red_pixel(target, expected);
     }
 
@@ -237,6 +255,7 @@ void test_pipeline_blend_state(const renderer::FrameBuffer& target) {
         openrac::test::graph_draw(glDrawArrays, GL_TRIANGLES, 0, 3);
         // RGBA8 rounds half intensity to its nearest integer.
         const int expected = blend ? 128 : 255;
+
         check_red_pixel(target, expected);
     }
 
@@ -248,6 +267,7 @@ void test_pipeline_blend_state(const renderer::FrameBuffer& target) {
 void test_pipeline_state_changes(unsigned vertex_array) {
     renderer::Shader shader;
     std::string error;
+
     CHECK(shader.build(
         "pipeline state changes",
         R"(#version 410 core
@@ -263,6 +283,7 @@ void main() { result = vec4(1, 0, 0, 0.5); }
         error
     ));
     renderer::FrameBuffer target;
+
     CHECK(target.create(1, 1, error));
     glBindVertexArray(vertex_array);
     glBindFramebuffer(GL_FRAMEBUFFER, target.id());
@@ -283,6 +304,7 @@ void main() { result = vec4(1, 0, 0, 0.5); }
 void texel_buffer_fallbacks() {
     renderer::Shader shader;
     std::string error;
+
     CHECK(shader.build(
         "typed incomplete texel buffers",
         R"(#version 410 core
@@ -304,43 +326,51 @@ void main() {
         error
     ));
     renderer::FrameBuffer target;
+
     CHECK(target.create(1, 1, error));
     unsigned vao = 0, buffer = 0;
     std::array<unsigned, 3> textures{};
+
     glGenVertexArrays(1, &vao);
     glGenTextures(3, textures.data());
     glGenBuffers(1, &buffer);
     const char* names[] = {"floats", "integers", "unsigned_integers"};
     const GLenum formats[] = {wgl::GL_RGBA32F, 0x8D82 /* GL_RGBA32I */, wgl::GL_RGBA32UI};
+
     glBindFramebuffer(GL_FRAMEBUFFER, target.id());
     glBindVertexArray(vao);
     glViewport(0, 0, 1, 1);
     glDisable(GL_DEPTH_TEST);
     glDisable(GL_BLEND);
     shader.use();
+
     for (unsigned mode = 0; mode < 4; ++mode) {
         for (unsigned unit = 0; unit < textures.size(); ++unit) {
             glActiveTexture(GL_TEXTURE0 + unit);
             glUniform1i(shader.uniform(names[unit]), static_cast<int>(unit));
             // Unbound, texture with no storage, empty buffer, undersized buffer.
             glBindTexture(wgl::GL_TEXTURE_BUFFER, mode == 0 ? 0 : textures[unit]);
+
             if (mode >= 2) {
                 glBindBuffer(wgl::GL_TEXTURE_BUFFER, buffer);
                 const unsigned zero = 0;
-                glBufferData(
-                    wgl::GL_TEXTURE_BUFFER, mode == 2 ? 0 : 1, &zero, GL_STATIC_DRAW
-                );
+
+                glBufferData(wgl::GL_TEXTURE_BUFFER, mode == 2 ? 0 : 1, &zero, GL_STATIC_DRAW);
                 glTexBuffer(wgl::GL_TEXTURE_BUFFER, formats[unit], buffer);
             }
         }
+
         openrac::test::graph_draw(glDrawArrays, GL_TRIANGLES, 0, 3);
         const auto pixels = target.read_rgba();
+
         CHECK((pixels == std::vector<std::uint8_t>{0, 0, 0, 255}));
     }
+
     for (unsigned unit = 0; unit < textures.size(); ++unit) {
         glActiveTexture(GL_TEXTURE0 + unit);
         glBindTexture(wgl::GL_TEXTURE_BUFFER, 0);
     }
+
     glActiveTexture(GL_TEXTURE0);
     glBindBuffer(wgl::GL_TEXTURE_BUFFER, 0);
     glDeleteBuffers(1, &buffer);
@@ -456,6 +486,7 @@ void main() {
     constexpr std::array<unsigned char, 12> kByteTints =
         {255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255};
     constexpr std::array<float, 12> kFloatTints = {0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1};
+
     glGenBuffers(1, &fixture.byte_tints);
     glBindBuffer(GL_ARRAY_BUFFER, fixture.byte_tints);
     glBufferData(GL_ARRAY_BUFFER, sizeof kByteTints, kByteTints.data(), GL_STATIC_DRAW);
@@ -465,6 +496,7 @@ void main() {
     glGenVertexArrays(1, &fixture.vao);
     glBindVertexArray(fixture.vao);
     glEnableVertexAttribArray(1);
+
     return true;
 }
 
@@ -500,6 +532,7 @@ void test_a_state_bounce_draws_the_first_state_again(BounceFixture& fixture, Bou
     set_bounce_state(fixture, which, true);
     set_bounce_state(fixture, which, false);
     const auto before = vkgl::submission_counters();
+
     draw_bounce_pixel(2);
     const auto after = vkgl::submission_counters();
     const std::vector<std::uint8_t> pixels = fixture.target.read_rgba();
@@ -527,6 +560,7 @@ void test_a_state_bounce_draws_the_first_state_again(BounceFixture& fixture, Bou
 // is made before the fixture's, and returns the program.
 renderer::Shader draw_with_an_earlier_program(const BounceFixture& fixture, std::string& error) {
     renderer::Shader earlier;
+
     CHECK(earlier.build(
         "a program deleted while others' pipelines stay",
         R"(#version 410 core
@@ -549,6 +583,7 @@ void main() {
     glDisable(GL_BLEND);
     earlier.use();
     draw_bounce_pixel(0);
+
     return earlier;
 }
 
@@ -559,6 +594,7 @@ void test_state_bounces() {
     BounceFixture fixture;
     std::string error;
     const bool made = make_bounce_fixture(fixture, error);
+
     CHECK(made);
 
     // Without the fixture there is nothing to draw.
@@ -568,6 +604,7 @@ void test_state_bounces() {
     }
 
     renderer::Shader earlier = draw_with_an_earlier_program(fixture, error);
+
     constexpr std::array<Bounce, 4> kBounces =
         {Bounce::BlendFactor, Bounce::DepthFunc, Bounce::AttributeFormat, Bounce::BoundTexture};
 
@@ -651,6 +688,7 @@ std::vector<std::uint8_t> draw_cull_cases(
 
     glDisable(GL_CULL_FACE);
     glFrontFace(GL_CCW);
+
     return target.read_rgba();
 }
 
@@ -704,6 +742,7 @@ std::vector<std::uint8_t> draw_depth_stencil_cases(
     glDepthMask(GL_TRUE);
     glDepthFunc(GL_LESS);
     glDisable(GL_DEPTH_TEST);
+
     return target.read_rgba();
 }
 
@@ -714,7 +753,9 @@ void check_fixed_state_pixels(
 ) {
     CHECK(dynamic == baked);
     constexpr std::size_t kChannels = 4;
+
     CHECK(dynamic.size() == drawn.size() * kChannels);
+
     for (std::size_t n = 0; n < drawn.size() && dynamic.size() == drawn.size() * kChannels; ++n) {
         CHECK((dynamic[n * kChannels] == 255) == drawn[n]);
     }
@@ -724,6 +765,7 @@ void check_fixed_state_pixels(
 void test_fixed_state_toggled_in_one_pass() {
     renderer::Shader shader;
     std::string error;
+
     CHECK(shader.build(
         "fixed-state fixture",
         R"(#version 410 core
@@ -741,27 +783,34 @@ void main() {
         error
     ));
     renderer::FrameBuffer target;
+
     CHECK(target.create(5, 1, error));
     unsigned vao = 0;
+
     glGenVertexArrays(1, &vao);
     namespace render_opt = renderer::render_opt;
     const bool began = render_opt::enabled(render_opt::Opt::VkExtendedDynamicState);
     const bool libraries = render_opt::enabled(render_opt::Opt::VkPipelineLibrary);
+
     render_opt::set(render_opt::Opt::VkPipelineLibrary, false);
     const auto before = vkgl::submission_counters().pipelines_created;
+
     render_opt::set(render_opt::Opt::VkExtendedDynamicState, true);
     const std::vector<std::uint8_t> dynamic = draw_cull_cases(target, shader, vao);
     const auto dynamic_depth = draw_depth_stencil_cases(target, shader, vao);
     const auto middle = vkgl::submission_counters().pipelines_created;
+
     render_opt::set(render_opt::Opt::VkExtendedDynamicState, false);
     const std::vector<std::uint8_t> baked = draw_cull_cases(target, shader, vao);
     const auto baked_depth = draw_depth_stencil_cases(target, shader, vao);
     const auto after = vkgl::submission_counters().pipelines_created;
+
     render_opt::set(render_opt::Opt::VkExtendedDynamicState, began);
     render_opt::set(render_opt::Opt::VkPipelineLibrary, libraries);
     check_fixed_state_pixels(dynamic, baked, {true, true, false, false, true});
     check_fixed_state_pixels(dynamic_depth, baked_depth, {true, false, false, true, false});
     CHECK(middle > before);
+
     if (vkgl::extended_dynamic_state_supported()) {
         // The baked path creates distinct pipelines for state that the dynamic draws share.
         CHECK(after - middle > middle - before);
@@ -776,11 +825,13 @@ void main() {
 // Makes a 1 by 1 texture of `texel` and returns its name.
 unsigned one_texel_texture(const std::array<unsigned char, 4>& texel) {
     unsigned texture = 0;
+
     glGenTextures(1, &texture);
     glBindTexture(GL_TEXTURE_2D, texture);
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, texel.data());
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+
     return texture;
 }
 
@@ -802,6 +853,7 @@ std::vector<std::uint8_t> draw_texture(
     glBindTexture(GL_TEXTURE_2D, texture);
     glUniform1i(shader.uniform("picture"), 0);
     openrac::test::graph_draw(glDrawArrays, GL_TRIANGLES, 0, 3);
+
     return target.read_rgba();
 }
 
@@ -812,6 +864,7 @@ std::vector<std::uint8_t> draw_texture(
 void test_a_deleted_texture_s_set_is_never_drawn_again() {
     renderer::Shader shader;
     std::string error;
+
     CHECK(shader.build(
         "deleted texture fixture",
         R"(#version 410 core
@@ -830,8 +883,10 @@ void main() {
         error
     ));
     renderer::FrameBuffer target;
+
     CHECK(target.create(1, 1, error));
     unsigned vao = 0;
+
     glGenVertexArrays(1, &vao);
     constexpr std::array<unsigned char, 4> kRed = {255, 0, 0, 255};
     constexpr std::array<unsigned char, 4> kBlue = {0, 0, 255, 255};
@@ -847,6 +902,7 @@ void main() {
     for (int round = 0; round < kRounds; ++round) {
         const unsigned first = one_texel_texture(kRed);
         const std::vector<std::uint8_t> red = draw_texture(target, shader, vao, first);
+
         CHECK(red.size() == 4 && red[0] == 255 && red[2] == 0);
         vkgl::present();
         glDeleteTextures(1, &first);
@@ -858,6 +914,7 @@ void main() {
 
         const unsigned second = one_texel_texture(kBlue);
         const std::vector<std::uint8_t> blue = draw_texture(target, shader, vao, second);
+
         CHECK(blue.size() == 4 && blue[0] == 0 && blue[2] == 255);
         vkgl::present();
         glDeleteTextures(1, &second);
@@ -870,10 +927,12 @@ void main() {
 // Many draw integers share a large UBO snapshot; later writes and frames cannot alter earlier draws.
 void test_separate_draw_uniform(unsigned vao) {
     std::vector<std::uint8_t> reference_pixels;
+
     for (const bool separate : {false, true}) {
         renderer::render_opt::set(renderer::render_opt::Opt::VkDrawUniform, separate);
         renderer::Shader shader;
         std::string error;
+
         CHECK(shader.build(
             "separate vertex draw integer",
             R"(#version 410 core
@@ -895,42 +954,53 @@ void main() { result = colour; }
             error
         ));
         renderer::FrameBuffer target;
+
         CHECK(target.create(8, 1, error));
         glBindVertexArray(vao);
         glDisable(GL_BLEND);
         glDisable(GL_DEPTH_TEST);
         glDisable(GL_SCISSOR_TEST);
         const std::array<int, 8> selections = {0, 1, 2, 3, -1, 0, 0x40000002, 1};
+
         for (unsigned frame = 0; frame < 2; ++frame) {
             glBindFramebuffer(GL_FRAMEBUFFER, target.id());
             shader.use();
             const std::array<float, 16> palette = {1, 0, 0, 1, 0, 1, 0, 1, 0, 0, 1, 1, 1, 1, 1, 1};
+
             glUniform4fv(shader.uniform("palette"), 4, palette.data());
             const auto before = vkgl::submission_counters();
+
             for (unsigned i = 0; i < selections.size(); ++i) {
                 if (i == 4) {
                     glUniform4f(shader.uniform("palette[0]"), 0, 1, 1, 1);
                 }
+
                 glViewport(static_cast<int>(i), 0, 1, 1);
                 glUniform1i(shader.uniform("selected"), selections[i]);
                 openrac::test::graph_draw(glDrawArrays, GL_TRIANGLES, 0, 3);
             }
+
             const auto after = vkgl::submission_counters();
+
             CHECK(after.uniform_uploads - before.uniform_uploads == (separate ? 2u : 8u));
             const auto pixels = target.read_rgba();
+
             const std::vector<std::uint8_t> expected = {255, 0,   0,   255, 0,   255, 0,   255,
                                                         0,   0,   255, 255, 255, 255, 255, 255,
                                                         255, 255, 255, 255, 0,   255, 255, 255,
                                                         0,   0,   255, 255, 0,   255, 0,   255};
             CHECK(pixels == expected);
+
             if (!separate) {
                 reference_pixels = pixels;
             } else {
                 CHECK(pixels == reference_pixels);
             }
+
             vkgl::present();
         }
     }
+
     renderer::render_opt::reset();
     CHECK(vkgl::submission_counters().validation_errors == 0);
 }
@@ -939,51 +1009,64 @@ void main() { result = colour; }
 void test_draw_uniform_layouts(unsigned vao) {
     for (unsigned kind = 0; kind < 3; ++kind) {
         std::vector<std::uint8_t> reference;
+
         for (const bool separate : {false, true}) {
             renderer::render_opt::set(renderer::render_opt::Opt::VkDrawUniform, separate);
             std::string vertex = "#version 410 core\n#define OPENRAC_DRAW_INT selected\n";
+
             vertex += kind == 2 ? "uniform int selected[2];\n" : "uniform int selected;\n";
             vertex += "flat out int value;\nvoid main() {\n"
                       "vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2);\n"
                       "gl_Position=vec4(p*2.0-1.0,0,1);\nvalue=";
             vertex += kind == 2 ? "selected[0];}\n" : "selected;}\n";
             std::string fragment = "#version 410 core\nflat in int value;\n";
+
             if (kind == 1) {
                 fragment += "uniform int selected;\n";
             }
+
             fragment += "layout(location=0) out vec4 result;\nvoid main(){result=vec4(float((value";
             fragment += kind == 1 ? "+selected)&3)/3.0,0,0,1);}" : ")&3)/3.0,0,0,1);}";
             renderer::Shader shader;
             std::string error;
+
             CHECK(shader.build("draw uniform layouts", vertex, fragment, error));
             renderer::FrameBuffer target;
+
             CHECK(target.create(4, 1, error));
             glBindFramebuffer(GL_FRAMEBUFFER, target.id());
             glBindVertexArray(vao);
             shader.use();
             const auto before = vkgl::submission_counters();
+
             for (int i = 0; i < 4; ++i) {
                 glViewport(i, 0, 1, 1);
                 glUniform1i(shader.uniform("selected"), i);
                 openrac::test::graph_draw(glDrawArrays, GL_TRIANGLES, 0, 3);
             }
+
             const auto after = vkgl::submission_counters();
+
             CHECK(
                 after.uniform_uploads - before.uniform_uploads == (separate && kind == 0 ? 0u : 4u)
             );
             const auto pixels = target.read_rgba();
+
             for (unsigned i = 0; i < 4; ++i) {
                 CHECK(pixels[i * 4] == ((kind == 1 ? i * 2 : i) & 3) * 85);
                 CHECK(pixels[i * 4 + 3] == 255);
             }
+
             if (!separate) {
                 reference = pixels;
             } else {
                 CHECK(pixels == reference);
             }
+
             vkgl::present();
         }
     }
+
     renderer::render_opt::reset();
     CHECK(vkgl::submission_counters().validation_errors == 0);
 }
@@ -992,9 +1075,11 @@ void test_draw_uniform_layouts(unsigned vao) {
 void test_mode_constants(unsigned vao) {
     using renderer::render_opt::Opt;
     const bool libraries = renderer::render_opt::enabled(Opt::VkPipelineLibrary);
+
     renderer::render_opt::set(Opt::VkPipelineLibrary, false);
     renderer::Shader shader;
     std::string error;
+
     CHECK(shader.build(
         "mode constants",
         R"(#version 410 core
@@ -1032,6 +1117,7 @@ void main() {
     CHECK(shader.uniform("side") >= 0 && shader.uniform("tint") >= 0);
     CHECK(shader.uniform("many") >= 0);
     renderer::FrameBuffer target;
+
     CHECK(target.create(8, 1, error));
     glBindVertexArray(vao);
     glDisable(GL_BLEND);
@@ -1063,6 +1149,7 @@ void main() {
         glBindFramebuffer(GL_FRAMEBUFFER, target.id());
         shader.use();
         glUniform1f(shader.uniform("shade"), 128.0f / 255.0f);
+
         for (unsigned i = 0; i < draws.size(); ++i) {
             glViewport(static_cast<int>(i), 0, 1, 1);
             glUniform1i(shader.uniform("side"), draws[i].side);
@@ -1070,9 +1157,12 @@ void main() {
             glUniform1i(shader.uniform("many"), draws[i].many);
             openrac::test::graph_draw(glDrawArrays, GL_TRIANGLES, 0, 3);
         }
+
         const auto pixels = target.read_rgba();
+
         CHECK(pixels == expected);
         const auto current = vkgl::submission_counters();
+
         CHECK(current.mode_pipelines - before.mode_pipelines == draws.size());
         CHECK(current.pipelines_created - before.pipelines_created == draws.size());
         vkgl::present();
@@ -1080,6 +1170,7 @@ void main() {
     }
 
     const auto after = vkgl::submission_counters();
+
     CHECK(after.mode_pipelines - before.mode_pipelines == draws.size());
     renderer::render_opt::set(Opt::VkPipelineLibrary, libraries);
     CHECK(vkgl::submission_counters().validation_errors == 0);
@@ -1088,14 +1179,17 @@ void main() {
 int main() {
     test::GlContext context;
     std::string error;
+
     if (!context.open(error) || !vkgl::active()) {
         std::printf("SKIP: Vulkan unavailable: %s\n", error.c_str());
         return test::kSkip;
     }
+
     const auto uniform_ui =
         reinterpret_cast<void(OPENRAC_GLAPI*)(GLint, GLuint)>(vkgl::get_proc("glUniform1ui"));
     CHECK(uniform_ui != nullptr);
     renderer::Shader shader;
+
     if (!shader.build(
             "uniform snapshot fixture",
             R"(#version 410 core
@@ -1129,15 +1223,21 @@ void main() {
         std::printf("%s\n", error.c_str());
         return 1;
     }
+
     renderer::FrameBuffer frame;
+
     if (!frame.create(5, 1, error)) {
         std::printf("%s\n", error.c_str());
         return 1;
     }
+
     unsigned vao = 0;
+
     glGenVertexArrays(1, &vao);
     std::array<unsigned, 2> textures{};
+
     glGenTextures(2, textures.data());
+
     for (unsigned i = 0; i < 2; ++i) {
         const std::array<unsigned char, 4> texel{
             static_cast<unsigned char>(i ? 0 : 255),
@@ -1150,17 +1250,21 @@ void main() {
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
     }
+
     const auto* off = std::getenv("OPENRAC_VK_UNIFORM_REUSE_OFF");
     const bool reference = off != nullptr;
     std::array<float, 32> matrices{};
+
     for (unsigned i = 0; i < 2; ++i) {
         for (unsigned j = 0; j < 4; ++j) {
             matrices[i * 16 + j * 5] = 1;
         }
     }
+
     matrices[4] = 11;
     matrices[17] = 12;
     std::array<float, 32> transposed{};
+
     for (unsigned i = 0; i < 2; ++i) {
         for (unsigned r = 0; r < 4; ++r) {
             for (unsigned c = 0; c < 4; ++c) {
@@ -1168,7 +1272,9 @@ void main() {
             }
         }
     }
+
     const float values[]{9, 0, 0, 0, 10, 0, 0, 0};
+
     auto constants = [&](float red, bool transpose) {
         shader.use();
         glUniform1i(shader.uniform("tex_T0"), 0);
@@ -1198,34 +1304,43 @@ void main() {
         glDisable(GL_SCISSOR_TEST);
         glActiveTexture(GL_TEXTURE0);
     };
+
     // Read back only after recording every value/texture change: earlier draws
     // must retain immutable constants and bindings. Repeat through frame-slot reuse.
     for (unsigned round = 0; round < 4; ++round) {
         setup();
         const auto before = vkgl::submission_counters();
+
         for (unsigned i = 0; i < 5; ++i) {
             constants(i == 2 || i == 3 ? 0.25f : 0.5f, i % 2 != 0);
             glBindTexture(GL_TEXTURE_2D, textures[i == 3 ? 1 : 0]);
             glViewport(static_cast<int>(i), 0, 1, 1);
             openrac::test::graph_draw(glDrawArrays, GL_TRIANGLES, 0, 3);
         }
+
         const auto after = vkgl::submission_counters();
+
         CHECK(after.uniform_uploads - before.uniform_uploads == (reference ? 5u : 3u));
         // Two sets for the two textures; with vk-persistent-descriptors (R-14) a later round may
         // find them kept from an earlier one and make none.
         const auto made = after.descriptor_sets - before.descriptor_sets;
+
         const bool kept =
             renderer::render_opt::enabled(renderer::render_opt::Opt::VkPersistentDescriptors);
         CHECK(reference ? made == 5u : (kept ? made <= 2u : made == 2u));
         const auto pixels = frame.read_rgba();
+
         CHECK(pixels.size() == 20);
+
         for (unsigned i = 0; i < 5 && pixels.size() == 20; ++i) {
             const float red = i == 3 ? 0.078f : (i == 2 ? 0.328f : 0.578f);
             const float blue = i == 3 ? 0.078f : 0.203f;
+
             CHECK(std::abs(float(pixels[i * 4]) / 255 - red) < 0.006f);
             CHECK(std::abs(float(pixels[i * 4 + 1]) / 255 - 0.328f) < 0.006f);
             CHECK(std::abs(float(pixels[i * 4 + 2]) / 255 - blue) < 0.006f);
         }
+
         // Readback flushes and restarts command recording in the same frame.
         // Rebinding a cached descriptor must still work afterwards.
         setup();
@@ -1236,24 +1351,29 @@ void main() {
         CHECK(frame.read_rgba() == pixels);
         context.window().swap();
     }
+
     // Warmed CPU recording fixture. This measures submission, not game FPS.
     std::uint64_t uploads = 0, sets = 0, bytes = 0, skipped = 0;
     double milliseconds = 0;
     constexpr unsigned rounds = 12, draws = 1024;
+
     for (unsigned round = 0; round < rounds; ++round) {
         setup();
         glViewport(0, 0, 5, 1);
         const auto before = vkgl::submission_counters();
         const auto start = std::chrono::steady_clock::now();
+
         for (unsigned i = 0; i < draws; ++i) {
             constants((i / 8) % 2 ? 0.25f : 0.5f, false);
             glBindTexture(GL_TEXTURE_2D, textures[(i / 16) % 2]);
             openrac::test::graph_draw(glDrawArrays, GL_TRIANGLES, 0, 3);
         }
+
         const auto elapsed =
             std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start)
                 .count();
         const auto after = vkgl::submission_counters();
+
         if (round >= 2) {
             milliseconds += elapsed;
             uploads += after.uniform_uploads - before.uniform_uploads;
@@ -1261,8 +1381,10 @@ void main() {
             bytes += after.uniform_upload_bytes - before.uniform_upload_bytes;
             skipped += after.uniform_writes_skipped - before.uniform_writes_skipped;
         }
+
         context.window().swap();
     }
+
     std::printf(
         "submission reference=%d draws=%u cpu_ms=%.3f uploads=%llu upload_bytes=%llu "
         "descriptor_sets=%llu skipped_writes=%llu\n",
@@ -1277,6 +1399,7 @@ void main() {
     // Force the default-uniform ring across its 8 MiB chunk boundary. A new
     // backing buffer needs a new descriptor; old draws must keep the old one.
     renderer::Shader rollover;
+
     CHECK(rollover.build(
         "uniform ring rollover",
         R"(#version 410 core
@@ -1298,34 +1421,44 @@ void main() {
         error
     ));
     std::array<float, 512 * 4> payload{};
+
     for (unsigned i = 0; i < 512; ++i) {
         payload[i * 4] = float(i % 7) / 8;
         payload[i * 4 + 1] = float(i % 5) / 8;
         payload[i * 4 + 2] = float(i % 3) / 4;
         payload[i * 4 + 3] = 1;
     }
+
     setup();
     rollover.use();
     glUniform4fv(rollover.uniform("payload"), 512, payload.data());
     const auto before_rollover = vkgl::submission_counters();
+
     for (unsigned i = 0; i < 1200; ++i) {
         glUniform1i(rollover.uniform("selected"), static_cast<int>(i % 512));
         glViewport(static_cast<int>(i % 5), 0, 1, 1);
         openrac::test::graph_draw(glDrawArrays, GL_TRIANGLES, 0, 3);
     }
+
     const auto after_rollover = vkgl::submission_counters();
+
     if (!reference) {
         CHECK(after_rollover.descriptor_sets - before_rollover.descriptor_sets >= 2);
         CHECK(after_rollover.descriptor_sets - before_rollover.descriptor_sets <= 4);
     }
+
     const auto rolled_pixels = frame.read_rgba();
+
     CHECK(rolled_pixels.size() == 20);
+
     for (unsigned x = 0; x < 5 && rolled_pixels.size() == 20; ++x) {
         const auto at = (1195 + x) % 512;
+
         for (unsigned c = 0; c < 4; ++c) {
             CHECK(std::abs(float(rolled_pixels[x * 4 + c]) / 255 - payload[at * 4 + c]) < 0.006f);
         }
     }
+
     CHECK(glGetError() == GL_NO_ERROR);
     test_pipeline_state_changes(vao);
     test_bindless_upscaled_colours(vao, reference);
@@ -1339,5 +1472,6 @@ void main() {
     test_state_bounces();
     test_fixed_state_toggled_in_one_pass();
     test_a_deleted_texture_s_set_is_never_drawn_again();
+
     return test::result();
 }

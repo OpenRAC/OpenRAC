@@ -91,35 +91,43 @@ const PathCase kCases[] =
 // Produces coloured texels with an independent checkerboard alpha mask.
 std::vector<unsigned char> fixture_pixels() {
     std::vector<unsigned char> pixels(std::size_t{8} * 8 * 4);
+
     for (int y = 0; y < 8; ++y) {
         for (int x = 0; x < 8; ++x) {
             const auto offset = (static_cast<std::size_t>(y) * 8 + x) * 4;
+
             for (int channel = 0; channel < 3; ++channel) {
                 pixels[offset + channel] =
                     static_cast<unsigned char>((x * 37 + y * 53 + channel * 71) % 256);
             }
+
             pixels[offset + 3] = ((x / 2 + y / 2) % 2) ? 255 : 0;
         }
     }
+
     return pixels;
 }
 
 // Produces 4/255 bands above a larger colour discontinuity, with alternating alpha.
 std::vector<unsigned char> ramp_pixels(int n) {
     std::vector<unsigned char> ramp(static_cast<std::size_t>(n) * n * 4);
+
     for (int y = 0; y < n; ++y) {
         for (int x = 0; x < n; ++x) {
             const auto i = (static_cast<std::size_t>(y) * n + x) * 4;
+
             if (y < 16) {
                 ramp[i] = static_cast<unsigned char>(96 + (x / 8) * 4);
             } else {
                 ramp[i] = x < 16 ? 32 : 224;
             }
+
             ramp[i + 1] = static_cast<unsigned char>(y < 16 ? ramp[i] + 12 : 64);
             ramp[i + 2] = static_cast<unsigned char>(y < 16 ? ramp[i] + 24 : 128);
             ramp[i + 3] = (x + y) % 2 ? 255 : 0;
         }
     }
+
     return ramp;
 }
 
@@ -131,20 +139,24 @@ int sampled_error(
     bool reconstructed
 ) {
     int maximum = 0;
+
     // Output rows are read top-down while the source sampling coordinates increase upward.
     for (int y = 0; y < 64; ++y) {
         for (int x = 0; x < 64; ++x) {
             for (int channel = 0; channel < 4; ++channel) {
                 // Reconstruction changes RGB only, preserving the source's alpha coverage.
                 const auto& image = reconstructed && channel != 3 ? edge : source;
+
                 const int expected = static_cast<int>(
                     std::lround(255 * reference(image, (x + .5) / 64, 1 - (y + .5) / 64, channel))
                 );
                 const auto offset = (static_cast<std::size_t>(y) * 64 + x) * 4 + channel;
+
                 maximum = std::max(maximum, std::abs(expected - int(output[offset])));
             }
         }
     }
+
     return maximum;
 }
 
@@ -169,15 +181,19 @@ public:
         if (!m_shader.build("live texture filtering", vertex, fragment(), m_error)) {
             return false;
         }
+
         CHECK(
             (m_shader.uniform("upscaled_texture_colours_ready") >= 0)
             == enhanced_rendering_available()
         );
+
         if (enhanced_rendering_available()) {
             auto provider = std::make_unique<enhanced::TextureUpscaler>();
+
             m_upscaler = provider.get();
             m_pool.set_upscaled_texture_colours(std::move(provider));
         }
+
         CHECK(m_pool.has_upscaled_texture_colours() == enhanced_rendering_available());
         glGenVertexArrays(1, &m_vao);
         glBindVertexArray(m_vao);
@@ -186,12 +202,14 @@ public:
         glDisable(GL_CULL_FACE);
         m_pixels = fixture_pixels();
         renderer::Rgba8Image image(8, 8);
+
         image.pixels = m_pixels;
         m_source = m_pool.add(std::move(image), renderer::AlphaScale::Full, "fixture", false, true);
         m_texture = m_pool.gl_texture(m_source);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
         m_edge_pixels = edge_reference({m_pixels, 8});
+
         return m_frame.create(64, 64, m_error);
     }
 
@@ -200,6 +218,7 @@ public:
         for (int m = 0; m < 2; ++m) {
             draw(m, 64, 64);
             auto out = m_frame.read_rgba();
+
             const int maximum = sampled_error(
                 out, {m_pixels, 8}, {m_edge_pixels, 16}, m == 1 && enhanced_rendering_available()
             );
@@ -212,10 +231,13 @@ public:
     // Record all copies before readback so a later dispatch can overwrite the same scratch buffer.
     void test_shared_scratch() {
         const std::array<int, 4> sizes{8, 8, 16, 8};
+
         std::array<unsigned, sizes.size()> outputs{};
+
         for (std::size_t i = 0; i < sizes.size(); ++i) {
             const int side = sizes[i];
             renderer::Rgba8Image image(side, side);
+
             std::fill(image.pixels.begin(), image.pixels.end(), static_cast<unsigned char>(64 * i));
             const auto source =
                 m_pool.add(std::move(image), renderer::AlphaScale::Full, "scratch", false, true);
@@ -224,14 +246,18 @@ public:
         }
 
         unsigned framebuffer = 0;
+
         glGenFramebuffers(1, &framebuffer);
+
         for (std::size_t i = 0; i < sizes.size(); ++i) {
             glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
             glFramebufferTexture2D(
                 GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, outputs[i], 0
             );
             const auto pixels = renderer::read_rgba(framebuffer, sizes[i] * 2, sizes[i] * 2);
+
             CHECK(!pixels.empty());
+
             for (std::size_t p = 0; p + 3 < pixels.size(); p += 4) {
                 CHECK(pixels[p] == 64 * i);
                 CHECK(pixels[p + 1] == 64 * i);
@@ -239,6 +265,7 @@ public:
                 CHECK(pixels[p + 3] == 255);
             }
         }
+
         glDeleteFramebuffers(1, &framebuffer);
     }
 
@@ -247,6 +274,7 @@ public:
         // A missing/full cache must fall back to original sampling, with no cubic path.
         draw(0, 64, 64);
         const auto fallback_normal = m_frame.read_rgba();
+
         draw(1, 64, 64);
         glUniform1i(m_shader.uniform("upscaled_texture_colours_ready"), 0);
         openrac::test::graph_draw(glDrawArrays, GL_TRIANGLES, 0, 3);
@@ -263,6 +291,7 @@ public:
         CHECK(m_frame.create(4, 4, m_error));
         draw(0, 4, 4);
         const auto base = m_frame.read_rgba();
+
         draw(1, 4, 4);
         CHECK(m_frame.read_rgba() == base);
     }
@@ -271,6 +300,7 @@ public:
     void test_materials() {
         m_frame.release();
         CHECK(m_frame.create(64, 64, m_error));
+
         for (const auto& path : kCases) {
             test_material_path(path);
         }
@@ -291,8 +321,10 @@ public:
                 GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, m_repeat_t ? GL_REPEAT : GL_CLAMP_TO_EDGE
             );
             const auto expected_edge = edge_reference({m_pixels, 8, m_repeat_s, m_repeat_t});
+
             draw(1, 64, 64);
             const auto out = m_frame.read_rgba();
+
             const int maximum = sampled_error(
                 out,
                 {m_pixels, 8, m_repeat_s, m_repeat_t},
@@ -321,15 +353,18 @@ public:
             CHECK(m_upscaler->cache_builds() == 5);
             const auto persistent_bytes = m_upscaler->cache_bytes();
             renderer::ImageUpload upload;
+
             upload.dbp = 64;
             upload.width = upload.height = 8;
             upload.data = m_pixels;
             m_pool.upload(std::move(upload));
             renderer::gs::Tex0 tex0{};
+
             tex0.tbp0 = 64;
             tex0.tbw = 1;
             tex0.tw = tex0.th = 3;
             const auto streamed = m_pool.resolve(tex0, {});
+
             m_shader.use();
             m_pool.bind_upscaled_texture_colours(
                 streamed, m_shader, renderer::TextureFilter::EdgeAware
@@ -344,6 +379,7 @@ public:
 
             draw(1, 64, 64);
             const auto expected = m_frame.read_rgba();
+
             m_pool.clear_upscaled_texture_colours();
             CHECK(m_upscaler->cache_bytes() == 0);
             CHECK(m_pool.gl_texture(m_source) == m_texture);
@@ -362,9 +398,11 @@ public:
         constexpr int kRampSize = 32;
         const auto ramp = ramp_pixels(kRampSize);
         const auto output = draw_debanding(ramp, kRampSize);
+
         if (!output_directory.empty()) {
             CHECK(scene::write_png(output_directory + "/gradient.png", 64, 64, output));
         }
+
         check_debanding(output, ramp, kRampSize);
     }
 
@@ -408,6 +446,7 @@ private:
         glUniform1i(material.uniform("tcc"), 1);
         glUniform1f(material.uniform("tex_alpha_scale"), 0.5f);
         openrac::test::graph_draw(glDrawArrays, GL_TRIANGLES, 0, 3);
+
         return m_frame.read_rgba();
     }
 
@@ -415,6 +454,7 @@ private:
     void test_material_path(const PathCase& path) {
         renderer::Shader material;
         std::string vs = kMaterialVertex;
+
         std::string fs = path.kind == 1 ? scene::shaders::sky_frag
                                         : lighting::probe_mesh_fragment(scene::shaders::mesh_frag);
 
@@ -423,6 +463,7 @@ private:
             fs.insert(fs.find('\n') + 1, "#define OPENRAC_UPSCALED_TEXTURE_COLOURS 1\n");
             // direct.frag takes F itself, not mesh.frag's F and w.
             const std::string fog_out = "out vec2 v_fog_w;", fog_set = "v_fog_w=vec2(0,1);";
+
             vs.replace(vs.find(fog_out), fog_out.size(), "out float v_fog;out float v_colour_w;");
             vs.replace(vs.find(fog_set), fog_set.size(), "v_fog=0;v_colour_w=1;");
             vs.replace(
@@ -441,12 +482,14 @@ private:
         const auto normal = material_sample(material, path, 0);
         const auto image = material_sample(material, path, 1);
         int changed = 0;
+
         // Alpha remains exact even where the enhanced colour reconstruction changes RGB.
         for (std::size_t i = 0; i < image.size(); i += 4) {
             CHECK(image[i + 3] == normal[i + 3]);
             changed += image[i] != normal[i] || image[i + 1] != normal[i + 1]
                        || image[i + 2] != normal[i + 2];
         }
+
         CHECK(enhanced_rendering_available() ? changed > 0 : changed == 0);
         std::printf("material %s edge-aware RGB_changed %d alpha_exact\n", path.name, changed);
     }
@@ -454,8 +497,10 @@ private:
     // Produces the debanded image while the temporary source and cache remain alive.
     std::vector<unsigned char> draw_debanding(const std::vector<unsigned char>& ramp, int n) {
         renderer::TexturePool candidate;
+
         candidate.set_upscaled_texture_colours(std::make_unique<enhanced::TextureUpscaler>());
         renderer::Rgba8Image image(n, n);
+
         image.pixels = ramp;
         const auto handle = candidate.add(
             std::move(image), renderer::AlphaScale::Full, "deband fixture", false, true
@@ -482,7 +527,9 @@ private:
             )
         );
         const auto output = m_frame.read_rgba();
+
         candidate.release_gl();
+
         return output;
     }
 
@@ -492,6 +539,7 @@ private:
     ) {
         const auto expected = edge_reference({ramp, n, false, false});
         int maximum = 0, alpha_error = 0;
+
         for (int y = 0; y < 64; ++y) {
             for (int x = 0; x < 64; ++x) {
                 for (int c = 0; c < 3; ++c) {
@@ -503,6 +551,7 @@ private:
                         )
                     );
                 }
+
                 const int alpha = static_cast<int>(std::lround(
                     255 * reference({ramp, n, false, false}, (x + .5) / 64, 1 - (y + .5) / 64, 3)
                 ));
@@ -512,6 +561,7 @@ private:
                 );
             }
         }
+
         std::printf("deband maximum_error %d/255 alpha_error %d/255\n", maximum, alpha_error);
         CHECK(maximum <= 3);
         CHECK(alpha_error <= 1);
@@ -520,6 +570,7 @@ private:
         CHECK(output[(std::size_t{8} * 64 + 56) * 4] == 224);
         // The selected ramp row crossed 4/255 bands before debanding.
         int maximum_step = 0;
+
         for (int x = 5; x < 60; ++x) {
             maximum_step = std::max(
                 maximum_step,
@@ -529,6 +580,7 @@ private:
                 )
             );
         }
+
         CHECK(maximum_step <= 2);
     }
 
@@ -548,31 +600,40 @@ private:
 int main(int argc, char** argv) try {
     test::GlContext context;
     std::string error;
+
     if (!context.open(error, 1280, 720)) {
         std::puts(error.c_str());
         return test::kSkip;
     }
+
     // Only the Vulkan renderer's calls are pinned: OpenGL names its objects itself.
     std::optional<test::GlTrace> trace;
+
     if (is_vulkan()) {
         trace.emplace();
     }
+
     FilterFixture fixture;
+
     if (!fixture.create()) {
         std::puts(fixture.error_message().c_str());
         return 1;
     }
+
     fixture.test_reference_sampling();
     fixture.test_fallback_and_minification();
     fixture.test_materials();
     fixture.test_wrapping();
     fixture.test_cache_retirement();
+
     if (enhanced_rendering_available()) {
         fixture.test_debanding(argc == 2 ? argv[1] : "");
     }
+
     if (enhanced_rendering_available()) {
         fixture.test_shared_scratch();
     }
+
     // Pinned before the refactor of enhanced/renderer: every GL call above, in order.
     if (trace) {
         const bool on = enhanced_rendering_available();
@@ -582,6 +643,7 @@ int main(int argc, char** argv) try {
             on ? "8c9a346239e0eba7" : "04ff1f7671b8c140"
         );
     }
+
     return test::result();
 } catch (const std::exception& failure) {
     std::fprintf(stderr, "%s\n", failure.what());
