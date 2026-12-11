@@ -63,9 +63,11 @@ static unsigned exponent_of(float value) {
 /* rows = rows . m, row by row: each row r becomes r.x m0 + r.y m1 + r.z m2, w included (the
  * program's subroutine at 0xE50). */
 static void times_rows(float rows[3][4], const float m[3][4]) {
+    /* Each output row is one input row times m. */
     for (int i = 0; i < 3; ++i) {
         float out[4];
 
+        /* All four lanes, w included, as the subroutine at 0xE50 does. */
         for (int j = 0; j < 4; ++j) {
             out[j] = m[0][j] * rows[i][0] + m[1][j] * rows[i][1] + m[2][j] * rows[i][2];
         }
@@ -80,6 +82,8 @@ void rac3_euler_rows(float rows[3][4], const float angles[3]) {
     static const float kIdentity[3][4] = {{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}};
     memcpy(rows, kIdentity, sizeof kIdentity);
 
+    /* The turn about x is written straight into the identity, skipped when its angle reads as zero.
+     */
     if (exponent_of(angles[0]) != 0) {
         const float c = rac3_cos(angles[0]), s = rac3_sin(angles[0]);
 
@@ -89,6 +93,7 @@ void rac3_euler_rows(float rows[3][4], const float angles[3]) {
         rows[2][2] = c;
     }
 
+    /* The turn about y is skipped when its angle reads as zero on VU0. */
     if (exponent_of(angles[1]) != 0) {
         const float c = rac3_cos(angles[1]), s = rac3_sin(angles[1]);
 
@@ -96,6 +101,7 @@ void rac3_euler_rows(float rows[3][4], const float angles[3]) {
         times_rows(rows, turn);
     }
 
+    /* The turn about z is skipped when its angle reads as zero on VU0. */
     if (exponent_of(angles[2]) != 0) {
         const float c = rac3_cos(angles[2]), s = rac3_sin(angles[2]);
 
@@ -126,6 +132,7 @@ void rac3_quaternion_rows(float rows[3][4], const float q[4]) {
 /* The quaternion (axis sin(a/2) / |axis|, cos(a/2)) as rows, applied to v, as func_0038DC70 does it
  * with VU0's macro instructions around the program's sine and cosine. */
 void rac3_turn_about_axis(float out[4], const float v[4], const float axis[3], float angle) {
+    /* An angle below 2^-14 (exponent 0x71 or less) leaves v as it is. */
     if ((int)exponent_of(angle) - 0x71 <= 0) {
         memcpy(out, v, 4 * sizeof *out);
         return;
@@ -145,6 +152,7 @@ void rac3_turn_about_axis(float out[4], const float v[4], const float axis[3], f
     const float r2[3] = {dx[2] + dw[1], dy2 - dw[0], (1.0f - dx[0]) - dy1};
     float turned[4];
 
+    /* Each lane of v is the sum of the three rows' lanes, as the console sums them. */
     for (int j = 0; j < 3; ++j) {
         turned[j] = (r0[j] * v[0] + r1[j] * v[1]) + r2[j] * v[2];
     }
@@ -160,7 +168,9 @@ void rac3_axis_angle_rows(float rows[3][3], const float axis[3], float angle) {
     const float t = 1.0f - c;
     const float as[3] = {axis[0] * s, axis[1] * s, axis[2] * s};
 
+    /* Every element starts as its part of a a^T (1 - cos t). */
     for (int i = 0; i < 3; ++i) {
+        /* One row, one column at a time. */
         for (int j = 0; j < 3; ++j) {
             rows[i][j] = axis[j] * axis[i] * t;
         }
@@ -179,15 +189,19 @@ void rac3_axis_angle_rows(float rows[3][3], const float axis[3], float angle) {
 
 /* ---- Game memory: VU0's quadword loads and stores (lqc2, sqc2) ignore the low four bits. ---- */
 
+/* Reads the quadword at `address` into `v`, its low four bits dropped as lqc2 does. */
 static void load_quad(float v[4], gaddr address) {
     memcpy(v, G(address & ~15u), 4 * sizeof *v);
 }
 
+/* Writes `v` to the quadword at `address`, its low four bits dropped as sqc2 does. */
 static void store_quad(gaddr address, const float v[4]) {
     memcpy(G(address & ~15u), v, 4 * sizeof *v);
 }
 
+/* Writes three rows to the three quadwords from `address`. */
 static void store_rows(gaddr address, const float rows[3][4]) {
+    /* One quadword per row. */
     for (int i = 0; i < 3; ++i) {
         store_quad(address + 16u * (unsigned)i, rows[i]);
     }
@@ -200,6 +214,7 @@ static float cos_routine(float angle) {
     return rac3_cos(angle);
 }
 
+/* Returns the sine of `angle` (func_0038D490). */
 static float sin_routine(float angle) {
     return rac3_sin(angle);
 }
@@ -224,6 +239,7 @@ static void quaternion_routine(gaddr q, gaddr out, int fourth_row) {
     rac3_quaternion_rows(rows, in);
     store_rows(out, rows);
 
+    /* func_0038DC10 ends the matrix with the row (0, 0, 0, 1). */
     if (fourth_row) {
         store_quad(out + 0x30u, kW);
     }
@@ -256,6 +272,7 @@ static void ring_routine(
     load_quad(axis, axis_at);
     load_quad(point, start_at);
 
+    /* The routine turns about the axis negated and starts from the radius along the vector. */
     for (int j = 0; j < 3; ++j) {
         axis[j] = 0.0f - axis[j];
         point[j] *= centre[3];
@@ -267,9 +284,11 @@ static void ring_routine(
     rac3_axis_angle_rows(rows, axis, openrac_ps2_div(0x1.91eb86p+2f, openrac_ps2_itof(steps)));
     gaddr to = 0x70000000u;
 
+    /* One pair per point, each point turned one step from the last. */
     for (int32_t k = 0; k < steps; ++k, to += 0x20u) {
         float turned[3];
 
+        /* The next point: the last one times the turn's rows. */
         for (int j = 0; j < 3; ++j) {
             turned[j] = (rows[0][j] * point[0] + rows[1][j] * point[1]) + rows[2][j] * point[2];
         }
@@ -277,6 +296,7 @@ static void ring_routine(
         memcpy(point, turned, sizeof turned);
         float pair[2][4] = {{0}, {0}};
 
+        /* The pair is the point moved to the centre, then that plus the offset. */
         for (int j = 0; j < 3; ++j) {
             pair[0][j] = point[j] + centre[j];
             pair[1][j] = pair[0][j] + offset[j];
@@ -328,7 +348,9 @@ static void arc_rows(float rows[3][3], const float a[3], float angle) {
         {0.0f - as[1], as[0], c},
     };
 
+    /* Every element gains its share of the axis term. */
     for (int i = 0; i < 3; ++i) {
+        /* One row, one column at a time. */
         for (int j = 0; j < 3; ++j) {
             rows[i][j] = turn[i][j] + f[j] * a[i];
         }
@@ -346,10 +368,12 @@ static gaddr arc_points(
     const float centre[4],
     const float offset[4]
 ) {
+    /* One pair per point, each point turned one step from the last. */
     for (int32_t k = 0; k < count; ++k, to += 0x20u) {
         float pair[2][4] = {{0}, {0}};
         float turned[3];
 
+        /* Lane by lane: the pair for this point, and the point turned for the next. */
         for (int j = 0; j < 3; ++j) {
             pair[0][j] = v[j] + centre[j];
             pair[1][j] = pair[0][j] + offset[j];
@@ -370,6 +394,7 @@ static gaddr arc_ends(
 ) {
     float quads[4][4] = {{0}, {0}, {0}, {0}};
 
+    /* The ends sit on either side of the centre, in the order `sign` gives. */
     for (int j = 0; j < 3; ++j) {
         quads[0][j] = sign < 0 ? centre[j] - r[j] : centre[j] + r[j];
         quads[1][j] = quads[0][j] + offset[j];
@@ -412,6 +437,7 @@ static void arc_routine(
          axis[2] * d[0] - d[2] * axis[0],
          axis[0] * d[1] - d[0] * axis[1]};
 
+    /* The arcs turn about the axis negated, as the ring does. */
     for (int j = 0; j < 3; ++j) {
         axis[j] = 0.0f - axis[j];
     }
@@ -424,7 +450,9 @@ static void arc_routine(
     gaddr to = 0x70000000u;
     int32_t pairs = 0;
 
+    /* B's circle lies within A's, so the outline is A's ring alone. */
     if (!(d[3] - length < 0.0f)) {
+        /* A ring of no points writes nothing. */
         if (n_a != 0) {
             /* 6.28 (0x40C8F5C3) over the count, as the EE's div.s. */
             arc_rows(rows, axis, openrac_ps2_div(0x1.91eb86p+2f, openrac_ps2_itof(n_a)));
@@ -432,6 +460,7 @@ static void arc_routine(
 
             load_quad(start, start_at);
 
+            /* The first point is the start vector at A's radius. */
             for (int j = 0; j < 3; ++j) {
                 v[j] = start[j] * a[3];
             }
@@ -440,6 +469,7 @@ static void arc_routine(
             pairs += n_a;
         }
     } else {
+        /* The circles stand apart: two arcs joined at the tangents; first n is made unit length. */
         for (int j = 0; j < 3; ++j) {
             n[j] *= inverse;
         }
@@ -462,7 +492,9 @@ static void arc_routine(
             {n_b, end_a - 0x1.2d97c6p+2f, sweep_b, b, rb, 1},
         };
 
+        /* A's arc first, then B's. */
         for (int i = 0; i < 2; ++i) {
+            /* A side with no points gives only its two ends. */
             if (sides[i].count == 0) {
                 to = arc_ends(to, sides[i].centre, sides[i].r, offset, sides[i].sign);
                 pairs += 2;
@@ -473,6 +505,7 @@ static void arc_routine(
 
             arc_rows(rows, axis, sides[i].start);
 
+            /* The side's first point: its radius along n, turned to the arc's start. */
             for (int j = 0; j < 3; ++j) {
                 v[j] = (rows[2][j] * sides[i].r[2] + rows[1][j] * sides[i].r[1])
                        + rows[0][j] * sides[i].r[0];
@@ -503,6 +536,7 @@ typedef struct MobyCopy {
  * pose's offset is the class's frame +0x42 (+0x48 of the class at +0x24, by index), blended towards
  * frame +0x43 by +0x44 while they differ, the default pose +0x40 in place of frame 0xFF. */
 static void moby_routine(gaddr moby, int kept, const MobyCopy* copy) {
+    /* A moby whose byte at +0x20 is negative is skipped (assumed). */
     if (GREF(int8_t, moby + 0x20u) < 0) {
         return;
     }
@@ -515,12 +549,15 @@ static void moby_routine(gaddr moby, int kept, const MobyCopy* copy) {
 
     float rows[3][4];
 
+    /* Flag 0x100 asks for the kept rows, and then no mirror. */
     if (!kept && (flags & 0x100u) != 0) {
         kept = 1;
         mirror = 0;
     }
 
+    /* Kept rows are read back from the moby; else they come from its Euler angles. */
     if (kept) {
+        /* One quadword per row. */
         for (int i = 0; i < 3; ++i) {
             load_quad(rows[i], moby + 0xC0u + 16u * (unsigned)i);
         }
@@ -533,6 +570,7 @@ static void moby_routine(gaddr moby, int kept, const MobyCopy* copy) {
 
     float pose[4];
 
+    /* Between two frames, the pose's offset is blended from one to the next by +0x44. */
     if (from != to) {
         float next[4];
 
@@ -544,18 +582,23 @@ static void moby_routine(gaddr moby, int kept, const MobyCopy* copy) {
         load_quad(next, GREF(uint32_t, frames + 4u * to));
         const float t = GREF(float, moby + 0x44u);
 
+        /* Blend each lane as the console does: next t + pose - pose t. */
         for (int j = 0; j < 4; ++j) {
             pose[j] = (next[j] * t + pose[j]) - pose[j] * t;
         }
     } else if (from != GREF(uint8_t, moby + 0x61u)) {
+        /* A new frame's offset is read once and cached at +0x80, with the frame at +0x61. */
         GREF(uint8_t, moby + 0x61u) = (uint8_t)from;
         load_quad(pose, GREF(uint32_t, frames + 4u * from));
         store_quad(moby + 0x80u, pose);
     } else {
+        /* The same frame as last time: its cached offset. */
         load_quad(pose, moby + 0x80u);
     }
 
+    /* A mirrored moby has its y row negated. */
     if (mirror) {
+        /* Lanes x, y and z; w stays 0. */
         for (int j = 0; j < 3; ++j) {
             rows[1][j] = 0.0f - rows[1][j];
         }
@@ -564,18 +607,21 @@ static void moby_routine(gaddr moby, int kept, const MobyCopy* copy) {
     store_rows(moby + 0xC0u, rows);
     float sphere[4], position[4];
 
+    /* The sphere is the pose's offset at the moby's scale, the radius in w. */
     for (int j = 0; j < 4; ++j) {
         sphere[j] = pose[j] * scale;
     }
 
     load_quad(position, moby + 0x10u);
 
+    /* The position at +0x10 is in units 1024 times larger than the sphere's. */
     for (int j = 0; j < 3; ++j) {
         position[j] *= 1024.0f;
     }
 
     const float offset[3] = {sphere[0], sphere[1], sphere[2]};
 
+    /* The sphere's centre is the offset turned by the rows, plus the position. */
     for (int j = 0; j < 3; ++j) {
         sphere[j] = ((rows[0][j] * offset[0] + rows[1][j] * offset[1]) + rows[2][j] * offset[2])
                     + position[j];
@@ -584,6 +630,7 @@ static void moby_routine(gaddr moby, int kept, const MobyCopy* copy) {
     store_quad(moby, sphere);
     GREF(uint16_t, moby + 0xACu) = (uint16_t)(GREF(uint16_t, moby + 0xACu) + 1u);
 
+    /* A moby with nothing at +0x98 is not in the grid, so it has no cells to relink. */
     if (GREF(uint32_t, moby + 0x98u) == 0) {
         return;
     }
@@ -598,6 +645,7 @@ static void moby_routine(gaddr moby, int kept, const MobyCopy* copy) {
          (int32_t)((uint32_t)y + (uint32_t)radius) >> 14};
     uint32_t cells = 0;
 
+    /* Each end's low byte goes into its own byte of the packed word. */
     for (int k = 0; k < 4; ++k) {
         cells |= ((uint32_t)ends[k] & 0xFFu) << (8 * k);
     }
@@ -605,6 +653,7 @@ static void moby_routine(gaddr moby, int kept, const MobyCopy* copy) {
      * never equals it. */
     const uint32_t old = GREF(uint32_t, moby + 0xA4u);
 
+    /* No relink when the cells are unchanged, or when a low end is off the grid (assumed). */
     if ((cells == old && (cells & 0x80000000u) == 0) || (cells & 0xC0C0u) != 0) {
         return;
     }
@@ -614,86 +663,107 @@ static void moby_routine(gaddr moby, int kept, const MobyCopy* copy) {
 
 /* ---- Every copy of the routines: the boot program's, frontbin's and the levels' ---- */
 
+/* Returns the cosine of `angle`: the boot program's copy. */
 float func_0038D478(float angle) {
     return cos_routine(angle);
 }
 
+/* Returns the sine of `angle`: the boot program's copy. */
 float func_0038D490(float angle) {
     return sin_routine(angle);
 }
 
+/* Returns the cosine of `angle`: frontbin's copy. */
 float func_0038D098__frontbin(float angle) {
     return cos_routine(angle);
 }
 
+/* Returns the sine of `angle`: frontbin's copy. */
 float func_0038D0B0__frontbin(float angle) {
     return sin_routine(angle);
 }
 
+/* Returns the cosine of `angle`: the levels' copy. */
 float func_L01_0040E8F8(float angle) {
     return cos_routine(angle);
 }
 
+/* Returns the sine of `angle`: the levels' copy. */
 float func_L01_0040E910(float angle) {
     return sin_routine(angle);
 }
 
+/* Writes the rows of the Euler angles at `angles` to `out`: the boot program's first copy. */
 void func_0038D6E8(gaddr out, gaddr angles) {
     euler_routine(out, angles);
 }
 
+/* Writes the rows of the Euler angles at `angles` to `out`: the boot program's second copy. */
 void func_0038D708(gaddr out, gaddr angles) {
     euler_routine(out, angles);
 }
 
+/* Writes the rows of the Euler angles at `angles` to `out`: frontbin's first copy. */
 void func_0038D308__frontbin(gaddr out, gaddr angles) {
     euler_routine(out, angles);
 }
 
+/* Writes the rows of the Euler angles at `angles` to `out`: frontbin's second copy. */
 void func_0038D328__frontbin(gaddr out, gaddr angles) {
     euler_routine(out, angles);
 }
 
+/* Writes the rows of the Euler angles at `angles` to `out`: the levels' first copy. */
 void func_L01_0040EB68(gaddr out, gaddr angles) {
     euler_routine(out, angles);
 }
 
+/* Writes the rows of the Euler angles at `angles` to `out`: the levels' second copy. */
 void func_L01_0040EB88(gaddr out, gaddr angles) {
     euler_routine(out, angles);
 }
 
+/* Writes the rows of the quaternion at `q` to `out`: the boot program's copy. */
 void func_0038DBF0(gaddr q, gaddr out) {
     quaternion_routine(q, out, 0);
 }
 
+/* Writes the quaternion at `q` to `out` as a 4x4 matrix: the boot program's copy. */
 void func_0038DC10(gaddr q, gaddr out) {
     quaternion_routine(q, out, 1);
 }
 
+/* Writes the rows of the quaternion at `q` to `out`: frontbin's copy. */
 void func_0038D810__frontbin(gaddr q, gaddr out) {
     quaternion_routine(q, out, 0);
 }
 
+/* Writes the quaternion at `q` to `out` as a 4x4 matrix: frontbin's copy. */
 void func_0038D830__frontbin(gaddr q, gaddr out) {
     quaternion_routine(q, out, 1);
 }
 
+/* Writes the rows of the quaternion at `q` to `out`: the levels' copy. */
 void func_L01_0040F0B0(gaddr q, gaddr out) {
     quaternion_routine(q, out, 0);
 }
 
+/* Writes the quaternion at `q` to `out` as a 4x4 matrix: the levels' copy. */
 void func_L01_0040F0D0(gaddr q, gaddr out) {
     quaternion_routine(q, out, 1);
 }
 
+/* Writes `v` turned about `axis` by `angle` to `out`: the boot program's copy. */
 void func_0038DC70(gaddr out, gaddr v, gaddr axis, float angle) {
     turn_routine(out, v, axis, angle);
 }
 
+/* Writes `v` turned about `axis` by `angle` to `out`: frontbin's copy. */
 void func_0038D890__frontbin(gaddr out, gaddr v, gaddr axis, float angle) {
     turn_routine(out, v, axis, angle);
 }
 
+/* Writes `v` turned about `axis` by `angle` to `out`: the levels' copy. */
 void func_L01_0040F1D0(gaddr out, gaddr v, gaddr axis, float angle) {
     turn_routine(out, v, axis, angle);
 }
@@ -710,6 +780,7 @@ void func_003D1DD8(gaddr ring) {
     );
 }
 
+/* Writes the ring's points to the scratchpad: frontbin's copy, on the boot program's globals. */
 void func_003D1A20__frontbin(gaddr ring) {
     ring_routine(
         ring,
@@ -722,6 +793,7 @@ void func_003D1A20__frontbin(gaddr ring) {
 
 #define VELDIN(a) OPENRAC_LDATA(1, (gaddr)(a))
 
+/* Writes the ring's points to the scratchpad: the levels' copy, on Veldin's globals. */
 void func_L01_004A4700(gaddr ring) {
     ring_routine(
         ring,
@@ -743,6 +815,7 @@ void func_003D1F20(gaddr arc) {
     );
 }
 
+/* Writes the outline about two circles to the scratchpad: frontbin's copy. */
 void func_003D1B68__frontbin(gaddr arc) {
     arc_routine(
         arc,
@@ -753,6 +826,7 @@ void func_003D1B68__frontbin(gaddr arc) {
     );
 }
 
+/* Writes the outline about two circles to the scratchpad: the levels' copy. */
 void func_L01_004A4848(gaddr arc) {
     arc_routine(
         arc,
@@ -763,48 +837,57 @@ void func_L01_004A4848(gaddr arc) {
     );
 }
 
+/* Moves a moby to the grid `cells` packs, with the boot program's func_003C7D10. */
 static void relink_boot(gaddr moby, int cells) {
     func_003C7D10((int)moby, cells);
 }
 
+/* Moves a moby to the grid `cells` packs, with frontbin's copy of the relink. */
 static void relink_frontbin(gaddr moby, int cells) {
     func_003C7958__frontbin((int)moby, cells);
 }
 
+/* Moves a moby to the grid `cells` packs, with the levels' copy of the relink. */
 static void relink_levels(gaddr moby, int cells) {
     func_L01_0043C430((int)moby, cells);
 }
 
+/* Sets a moby's rows and bounding sphere from its Euler angles: the boot program's copy. */
 void func_003C7FF0(gaddr moby) {
     const MobyCopy copy = {RAC3_ADDR(0x002DA100u), relink_boot};
 
     moby_routine(moby, 0, &copy);
 }
 
+/* Sets a moby's bounding sphere from its kept rows: the boot program's copy. */
 void func_003C8190(gaddr moby) {
     const MobyCopy copy = {RAC3_ADDR(0x002DA100u), relink_boot};
 
     moby_routine(moby, 1, &copy);
 }
 
+/* Sets a moby's rows and bounding sphere from its Euler angles: frontbin's copy. */
 void func_003C7C38__frontbin(gaddr moby) {
     const MobyCopy copy = {RAC3_ADDR(0x002DA100u), relink_frontbin};
 
     moby_routine(moby, 0, &copy);
 }
 
+/* Sets a moby's bounding sphere from its kept rows: frontbin's copy. */
 void func_003C7DD8__frontbin(gaddr moby) {
     const MobyCopy copy = {RAC3_ADDR(0x002DA100u), relink_frontbin};
 
     moby_routine(moby, 1, &copy);
 }
 
+/* Sets a moby's rows and bounding sphere from its Euler angles: the levels' copy. */
 void func_L01_0043C710(gaddr moby) {
     const MobyCopy copy = {VELDIN(RAC3_LADDR(1, 0x001FCB40u)), relink_levels};
 
     moby_routine(moby, 0, &copy);
 }
 
+/* Sets a moby's bounding sphere from its kept rows: the levels' copy. */
 void func_L01_0043C8B0(gaddr moby) {
     const MobyCopy copy = {VELDIN(RAC3_LADDR(1, 0x001FCB40u)), relink_levels};
 
@@ -815,12 +898,14 @@ void func_L01_0043C8B0(gaddr moby) {
  * rows, level 39's (the menus) and each map's, whose globals are level 39's relocated to the map
  * loaded (OPENRAC_LDATA(39, ...)). ---- */
 
+/* Writes the rows of the Euler angles at `angles` to `out`: the multiplayer engine's copy. */
 void mp_func_00280670(gaddr out, gaddr angles) {
     euler_routine(out, angles);
 }
 
 #define MENUS(a) OPENRAC_LDATA(39, (gaddr)(a))
 
+/* Writes the ring's points to the scratchpad, on level 39's globals relocated to the map loaded. */
 static void ring_multiplayer(gaddr ring) {
     ring_routine(
         ring,
@@ -892,50 +977,61 @@ float mp_func_L39_00590A68(float angle) {
     return cos_routine(angle);
 }
 
+/* Returns the sine of `angle`: level 39's copy. */
 float mp_func_L39_00590A80(float angle) {
     return sin_routine(angle);
 }
 
+/* Writes the rows of the Euler angles at `angles` to `out`: level 39's first copy. */
 void mp_func_L39_00590CD8(gaddr out, gaddr angles) {
     euler_routine(out, angles);
 }
 
+/* Writes the rows of the Euler angles at `angles` to `out`: level 39's second copy. */
 void mp_func_L39_00590CF8(gaddr out, gaddr angles) {
     euler_routine(out, angles);
 }
 
+/* Writes the rows of the quaternion at `q` to `out`: level 39's copy. */
 void mp_func_L39_00591220(gaddr q, gaddr out) {
     quaternion_routine(q, out, 0);
 }
 
+/* Writes the quaternion at `q` to `out` as a 4x4 matrix: level 39's copy. */
 void mp_func_L39_00591240(gaddr q, gaddr out) {
     quaternion_routine(q, out, 1);
 }
 
+/* Writes `v` turned about `axis` by `angle` to `out`: level 39's copy. */
 void mp_func_L39_005912A0(gaddr out, gaddr v, gaddr axis, float angle) {
     turn_routine(out, v, axis, angle);
 }
 
+/* Moves a moby to the grid `cells` packs, with level 39's copy of the relink. */
 static void relink_menus(gaddr moby, int cells) {
     mp_func_L39_005ACFD0((int)moby, cells);
 }
 
+/* Sets a moby's rows and bounding sphere from its Euler angles: level 39's copy. */
 void mp_func_L39_005AD2B0(gaddr moby) {
     const MobyCopy copy = {MENUS(RAC3_LADDR(39, 0x00271500u)), relink_menus};
 
     moby_routine(moby, 0, &copy);
 }
 
+/* Sets a moby's bounding sphere from its kept rows: level 39's copy. */
 void mp_func_L39_005AD450(gaddr moby) {
     const MobyCopy copy = {MENUS(RAC3_LADDR(39, 0x00271500u)), relink_menus};
 
     moby_routine(moby, 1, &copy);
 }
 
+/* Writes the ring's points to the scratchpad: level 39's copy. */
 void mp_func_L39_005ECB30(gaddr points) {
     ring_multiplayer(points);
 }
 
+/* Writes the outline about two circles to the scratchpad: level 39's copy. */
 void mp_func_L39_005ECC78(gaddr arc) {
     arc_multiplayer(arc);
 }

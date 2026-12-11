@@ -13,12 +13,15 @@
 #ifndef VU0_H
 #define VU0_H
 
+/* A 128-bit quadword, as the console's general registers and VU0's hold one. */
 typedef int vu0_q __attribute__((mode(TI)));
 
+/* A VU0 vector: x, y, z and w, aligned as a quadword. */
 typedef struct {
     float x, y, z, w;
 } __attribute__((aligned(16))) vu0_v4;
 
+/* Writes a - b to `d` in x, y and z, with a's w (vsub.xyz). */
 static __inline__ void vec_sub_ab(void* d, void* a, void* b) {
     vu0_v4 *pa = (vu0_v4*)a, *pb = (vu0_v4*)b, r;
 
@@ -29,10 +32,13 @@ static __inline__ void vec_sub_ab(void* d, void* a, void* b) {
     *(vu0_v4*)d = r;
 }
 
+/* Writes a - b as vec_sub_ab does; retail loads b first, which changes only the order of its
+ * loads. */
 static __inline__ void vec_sub_ba(void* d, void* a, void* b) {
     vec_sub_ab(d, a, b);
 }
 
+/* Writes a + b to `d` in x, y and z, with a's w (vadd.xyz). */
 static __inline__ void vec_add_ab(void* d, void* a, void* b) {
     vu0_v4 *pa = (vu0_v4*)a, *pb = (vu0_v4*)b, r;
 
@@ -43,6 +49,8 @@ static __inline__ void vec_add_ab(void* d, void* a, void* b) {
     *(vu0_v4*)d = r;
 }
 
+/* Writes a + b as vec_add_ab does; retail loads b first, which changes only the order of its
+ * loads. */
 static __inline__ void vec_add_ba(void* d, void* a, void* b) {
     vec_add_ab(d, a, b);
 }
@@ -58,10 +66,12 @@ static __inline__ void vec_neg(void* d, void* a) {
     *(vu0_v4*)d = r;
 }
 
+/* Copies the 16-byte vector at `s` to `d` (lqc2, sqc2). */
 static __inline__ void vec_copy(void* d, void* s) {
     *(vu0_v4*)d = *(vu0_v4*)s;
 }
 
+/* Stores a zero quadword at `d` (sq $0). */
 #define qzero(d) (*(vu0_q*)(d) = 0)
 
 /* abs.s: x with its sign bit clear, as the translated assembly's abs.s (openrac_ee_fabs): -0 is +0,
@@ -77,10 +87,12 @@ static __inline__ float sqrt_asm(float x) {
     return __builtin_sqrtf(__builtin_fabsf(x));
 }
 
+/* Returns the larger of `a` and `b` (max.s). */
 static __inline__ float fmax_asm(float a, float b) {
     return a > b ? a : b;
 }
 
+/* Returns the smaller of `a` and `b` (min.s). */
 static __inline__ float fmin_asm(float a, float b) {
     return a < b ? a : b;
 }
@@ -95,6 +107,7 @@ static __inline__ int plzcw_asm(int x) {
     unsigned int v = x < 0 ? ~(unsigned int)x : (unsigned int)x;
     int n = 0;
 
+    /* The count stops at the first bit that differs from the sign, or at 31. */
     while (n < 31 && !(v & (0x40000000u >> n))) {
         n++;
     }
@@ -125,6 +138,7 @@ static __inline__ float cvtws_asm(float x) {
     return u.f;
 }
 
+/* Reads the integer carried in `x`'s bits back as a float (cvt.s.w). */
 static __inline__ float cvtsw_asm(float x) {
     union {
         float f;
@@ -141,6 +155,7 @@ static __inline__ vu0_q vu0_pextlh(vu0_q a, vu0_q b) {
     vu0_q r = 0;
     int k;
 
+    /* Each of the four low halfwords of b and a goes into one word, b's in its low half. */
     for (k = 0; k < 4; k++) {
         r |= ((b >> (16 * k)) & 0xFFFF) << (32 * k);
         r |= ((a >> (16 * k)) & 0xFFFF) << (32 * k + 16);
@@ -154,6 +169,7 @@ static __inline__ vu0_q vu0_psraw(vu0_q a, int sa) {
     vu0_q r = 0;
     int k;
 
+    /* Each of the four words is shifted on its own. */
     for (k = 0; k < 4; k++) {
         int w = (int)(a >> (32 * k));
 
@@ -163,6 +179,7 @@ static __inline__ vu0_q vu0_psraw(vu0_q a, int sa) {
     return r;
 }
 
+/* The decompilation's names for the two quadword helpers. */
 #define pextlh_asm(a, b) vu0_pextlh((vu0_q)(a), (vu0_q)(b))
 #define psraw_asm(a, sa) vu0_psraw((vu0_q)(a), (sa))
 
@@ -192,6 +209,7 @@ static __inline__ void mat_scale(void* dst, void* src, float scale) {
     float *d = (float*)dst, *s = (float*)src;
     int k;
 
+    /* All 16 floats of the matrix are scaled. */
     for (k = 0; k < 16; k++) {
         d[k] = vu0_times(s[k], scale);
     }

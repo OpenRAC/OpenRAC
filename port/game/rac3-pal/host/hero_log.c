@@ -39,6 +39,7 @@
 #include "openrac/host_env.h"
 #include "rac3_version.h"
 
+/* Opens the hero log when OPENRAC_RAC3_HERO names a file, and chains its frame hook. */
 void rac3_hero_log_install(void);
 
 #define HERO RAC3_ADDR(0x001A4BE0u)
@@ -64,6 +65,7 @@ static FILE* g_log;
 static void (*g_previous)(unsigned frame);
 static char g_last[768];
 
+/* Reads the 32-bit word at `at` in game memory. */
 static uint32_t u32_at(gaddr at) {
     uint32_t v;
 
@@ -71,6 +73,7 @@ static uint32_t u32_at(gaddr at) {
     return v;
 }
 
+/* Reads the signed 16-bit value at `at` in game memory. */
 static int16_t s16_at(gaddr at) {
     int16_t v;
 
@@ -78,6 +81,7 @@ static int16_t s16_at(gaddr at) {
     return v;
 }
 
+/* Reads the float at `at` in game memory. */
 static float f32_at(gaddr at) {
     float v;
 
@@ -93,6 +97,7 @@ static float f32_at(gaddr at) {
 
 static char g_scene_last[160];
 
+/* Writes a scene line when the flight scene picker's words changed since the last one. */
 static void log_scene(unsigned frame) {
     char line[160];
     char* at = line;
@@ -107,16 +112,19 @@ static void log_scene(unsigned frame) {
         (int)u32_at(SCENE_PLAYING)
     );
 
+    /* The picker's table holds ten scenes, cut short if the line fills. */
     for (unsigned i = 0; i < 10u && at < end; ++i) {
         at += snprintf(at, (size_t)(end - at), i ? ",%d" : "%d", (int)u32_at(SCENE_TABLE + 4u * i));
     }
 
     at += snprintf(at, (size_t)(end - at), "\tused=");
 
+    /* One used flag a scene, written as a digit each. */
     for (unsigned i = 0; i < 10u && at < end; ++i) {
         at += snprintf(at, (size_t)(end - at), "%d", (int)*(const uint8_t*)G(SCENE_USED + i));
     }
 
+    /* A line is written only when the picker's words changed. */
     if (strcmp(line, g_scene_last) != 0) {
         memcpy(g_scene_last, line, sizeof g_scene_last);
         fprintf(g_log, "%u\tscene\t%s\n", frame, line);
@@ -124,10 +132,13 @@ static void log_scene(unsigned frame) {
     }
 }
 
+/* Returns 1 when `frame` is one of those OPENRAC_RAC3_MOBYS lists. */
 static int moby_frame(unsigned frame) {
     const char* list = openrac_env_string("OPENRAC_RAC3_MOBYS");
 
+    /* The list is frame numbers split by commas; the walk ends after the last one. */
     for (const char* at = list; at != NULL && *at != '\0';) {
+        /* This frame is one the list asks for. */
         if ((unsigned)strtoul(at, NULL, 10) == frame) {
             return 1;
         }
@@ -139,15 +150,18 @@ static int moby_frame(unsigned frame) {
     return 0;
 }
 
+/* Writes a line for each live moby within 500 units of the hero. */
 static void log_mobys(unsigned frame) {
     const float hx = f32_at(HERO + 0x80u), hy = f32_at(HERO + 0x84u), hz = f32_at(HERO + 0x88u);
     const gaddr first = u32_at(MOBY_FIRST), end = u32_at(MOBY_END);
 
+    /* The walk stops at the table's end, or after 4096 mobys if the end pointer is stale. */
     for (gaddr m = first; first != 0 && m <= end && m - first < 0x100u * 4096u; m += 0x100u) {
         const int8_t state = *(const int8_t*)G(m + 0x20u);
         const float x = f32_at(m + 0x10u), y = f32_at(m + 0x14u), z = f32_at(m + 0x18u);
         const float dx = x - hx, dy = y - hy, dz = z - hz;
 
+        /* A moby with a negative state is not live (assumed); one past 500 units is too far. */
         if (state < 0 || dx * dx + dy * dy + dz * dz > 250000.0f) {
             continue;
         }
@@ -172,6 +186,7 @@ static void log_mobys(unsigned frame) {
 static void log_spawns(unsigned frame) {
     const gaddr spawns = u32_at(OPENRAC_LDATA(1, (gaddr)RAC3_LADDR(1, 0x001E0100u)));
 
+    /* Up to 24 spawn points are printed; a null table means the level has none. */
     for (unsigned i = 0; spawns != 0 && i < 24u; ++i) {
         const gaddr at = spawns + 0x80u * i + 0x30u;
 
@@ -187,7 +202,10 @@ static void log_spawns(unsigned frame) {
     }
 }
 
+/* Writes the frame's hero line when his words changed, or every 60th frame, after the hook
+ * before. */
 static void on_frame(unsigned frame) {
+    /* The hook installed before runs first. */
     if (g_previous != NULL) {
         g_previous(frame);
     }
@@ -195,6 +213,7 @@ static void on_frame(unsigned frame) {
     log_scene(frame);
     const int overlay = openrac_game_loaded_overlay();
 
+    /* Only a level is logged, not the boot program, frontbin or another program. */
     if (overlay <= 0 || overlay >= 100) {
         return;
     }
@@ -202,6 +221,7 @@ static void on_frame(unsigned frame) {
     const int level = (int)u32_at(LEVEL_CURRENT);
     uint32_t mode = 0;
 
+    /* Without a game mode to read, the mode is logged as all ones. */
     if (openrac_game_mode == NULL || !openrac_game_mode(&mode)) {
         mode = 0xFFFFFFFFu;
     }
@@ -216,7 +236,9 @@ static void on_frame(unsigned frame) {
 
     owned[0] = '\0';
 
+    /* Item 0 is none; the list stops before it would overflow its buffer. */
     for (unsigned item = 1; item < 0x9Cu && used + 8 < sizeof owned; ++item) {
+        /* Only the items the player owns are listed. */
         if (*(const uint8_t*)G(ITEM_OWNED + item) != 0) {
             used += (size_t)snprintf(owned + used, sizeof owned - used, used ? ",%u" : "%u", item);
         }
@@ -224,6 +246,7 @@ static void on_frame(unsigned frame) {
 
     char flag_hex[33];
 
+    /* The level's 16 progress bytes are written as 32 hex digits. */
     for (int i = 0; i < 16; ++i) {
         snprintf(flag_hex + 2 * i, 3, "%02x", flags[i]);
     }
@@ -257,11 +280,13 @@ static void on_frame(unsigned frame) {
         (int)*(const uint8_t*)G(LEDGE + 0x28u)
     );
 
+    /* The frames OPENRAC_RAC3_MOBYS lists also get the mobys and the spawn points. */
     if (moby_frame(frame)) {
         log_mobys(frame);
         log_spawns(frame);
     }
 
+    /* An unchanged line is skipped, but every 60th frame is written all the same. */
     if (strcmp(key, g_last) == 0 && frame % 60u != 0u) {
         return;
     }
@@ -290,12 +315,14 @@ static void on_frame(unsigned frame) {
 void rac3_hero_log_install(void) {
     const char* path = openrac_env_string("OPENRAC_RAC3_HERO");
 
+    /* Without OPENRAC_RAC3_HERO the log stays off. */
     if (path == NULL || *path == '\0') {
         return;
     }
 
     g_log = strcmp(path, "-") == 0 ? stderr : fopen(path, "w");
 
+    /* A file that cannot be opened leaves the log off. */
     if (g_log == NULL) {
         return;
     }

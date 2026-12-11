@@ -13,6 +13,8 @@
 
 #include "openrac/frame.h"
 
+/* The A+D addresses of the graphics chip's registers the capture keeps, as named in the file
+ * comment. */
 enum {
     kTex0 = 0x06,
     kClamp1 = 0x08,
@@ -74,6 +76,7 @@ static int blend_terms(uint64_t v, openrac_material* m) {
     const unsigned a = (unsigned)(v & 3u), b = (unsigned)((v >> 2) & 3u);
     const unsigned c = (unsigned)((v >> 4) & 3u), d = (unsigned)((v >> 6) & 3u);
 
+    /* A reserved operand (3) has no meaning in the blend, so no material can stand for it. */
     if (a == 3 || b == 3 || c == 3 || d == 3) {
         return 0;
     }
@@ -91,6 +94,7 @@ static int blend_terms(uint64_t v, openrac_material* m) {
 }
 
 static void take_alpha(rac3_effect_state* s, uint64_t v) {
+    /* Keeps ALPHA_1's blend in the state's terms; blend_valid is 0 for a reserved operand. */
     openrac_material m;
 
     memset(&m, 0, sizeof(m));
@@ -107,6 +111,7 @@ static void take_alpha(rac3_effect_state* s, uint64_t v) {
  * each byte of the mask is a channel, R first: a channel is written when its byte is clear, kept
  * when set; part of a byte, or another format, has no native form. */
 static void take_frame(rac3_effect_state* s, uint64_t v) {
+    /* Another pixel format has no per-channel write mask that maps to the material's. */
     if (((v >> 24) & 0x3Fu) != 0) {
         s->writes = RAC3_EFFECT_WRITES_PARTIAL;
         return;
@@ -114,9 +119,12 @@ static void take_frame(rac3_effect_state* s, uint64_t v) {
 
     uint8_t writes = 0;
 
+    /* Each of the four bytes of FBMSK is one channel, R first. */
     for (unsigned k = 0; k < 4; ++k) {
         const unsigned mask = (unsigned)((v >> (32 + 8 * k)) & 0xFFu);
 
+        /* A byte that keeps only some of its bits masks part of a channel, which has no native
+         * form. */
         if (mask != 0 && mask != 0xFFu) {
             s->writes = RAC3_EFFECT_WRITES_PARTIAL;
             return;
@@ -141,16 +149,20 @@ void rac3_effect_state_close(rac3_effect_state* s) {
 void rac3_effect_state_set(
     rac3_effect_state* s, uint32_t list, uint32_t before, uint32_t after, int reg, uint64_t value
 ) {
+    /* A set outside the open DrawFrame's list is not part of the frame the capture follows. */
     if (s->list == 0 || list != s->list) {
         return;
     }
 
+    /* A packet that starts past the last seen end follows something unseen, so every register is
+     * unknown again. */
     if (before != s->end) {
         s->known = 0;
     }
 
     s->end = after;
 
+    /* Each register the capture keeps is decoded into its native value and marked known. */
     switch (reg) {
         case kTest1:
             take_test(s, value);
@@ -207,6 +219,8 @@ int rac3_effect_mask_material(
         return 0;
     }
 
+    /* Only a TEST that fails every pixel and keeps its colour, with no destination test, is a
+     * mask. */
     if (s->alpha_test != OPENRAC_MATERIAL_TEST_NEVER
         || s->alpha_fail != OPENRAC_MATERIAL_FAIL_COLOUR || s->dest_alpha_test != 0) {
         return 0;
@@ -223,6 +237,7 @@ int rac3_effect_mask_material(
 
     memset(&m, 0, sizeof(m));
 
+    /* A blend with a reserved operand has no native form, so the caller draws the old way. */
     if (!blend_terms(words->alpha, &m)) {
         return 0;
     }
@@ -230,6 +245,7 @@ int rac3_effect_mask_material(
     const unsigned wms = (unsigned)(words->clamp & 3u);
     const unsigned wmt = (unsigned)((words->clamp >> 2) & 3u);
 
+    /* The region clamp modes (2 and 3) have no native wrap. */
     if (wms > 1 || wmt > 1) {
         return 0;
     }
@@ -258,6 +274,7 @@ int rac3_effect_mask_material(
 void rac3_effect_state_advance(
     rac3_effect_state* s, uint32_t list, uint32_t before, uint32_t after
 ) {
+    /* An append that starts where the last seen one ended keeps the registers known. */
     if (s->list != 0 && list == s->list && before == s->end) {
         s->end = after;
     }
@@ -269,11 +286,14 @@ int rac3_effect_strip_material(
     const uint32_t need = RAC3_EFFECT_TEST | RAC3_EFFECT_ALPHA | RAC3_EFFECT_CLAMP
                           | RAC3_EFFECT_TEX0 | RAC3_EFFECT_TEX1;
 
+    /* The strip needs every register it draws with known, set last, and a native blend. */
     if (s->list == 0 || list != s->list || at != s->end || (s->known & need) != need
         || !s->blend_valid || s->dest_alpha_test != 0) {
         return 0;
     }
 
+    /* A known FBA_1 that forces the alpha's top bit, or a FRAME_1 that masks part of a channel,
+     * has no native form. */
     if (((s->known & RAC3_EFFECT_FBA) != 0 && s->alpha_top != 0)
         || ((s->known & RAC3_EFFECT_FRAME) != 0 && s->writes == RAC3_EFFECT_WRITES_PARTIAL)) {
         return 0;
@@ -282,6 +302,7 @@ int rac3_effect_strip_material(
     const unsigned wms = (unsigned)(s->clamp & 3u);
     const unsigned wmt = (unsigned)((s->clamp >> 2) & 3u);
 
+    /* The region clamp modes (2 and 3) have no native wrap. */
     if (wms > 1 || wmt > 1) {
         return 0;
     }
@@ -327,6 +348,8 @@ int rac3_effect_strip_material(
     const int kept_test = s->alpha_test != OPENRAC_MATERIAL_TEST_NEVER
                           && s->alpha_test != OPENRAC_MATERIAL_TEST_ALWAYS;
 
+    /* Not a strip whose ZBUF_1 masks Z nor a mask layer; a liquid, a strip whose ZBUF_1 writes Z or
+     * a partial alpha test writes depth (the rule above). */
     if (!z_masked && !layer_only && (liquid || z_written || kept_test)) {
         m.flags |= OPENRAC_MATERIAL_DEPTH_WRITE;
     }
@@ -348,20 +371,25 @@ int rac3_effect_fill_blend(const rac3_effect_state* s, uint32_t list, uint32_t a
     const uint8_t rgb =
         OPENRAC_MATERIAL_WRITE_RED | OPENRAC_MATERIAL_WRITE_GREEN | OPENRAC_MATERIAL_WRITE_BLUE;
 
+    /* Writes that skip a colour channel, or force the alpha's top bit, change what the fill
+     * shows. */
     if (((s->known & RAC3_EFFECT_FRAME) != 0
          && (s->writes == RAC3_EFFECT_WRITES_PARTIAL || (s->writes & rgb) != rgb))
         || ((s->known & RAC3_EFFECT_FBA) != 0 && s->alpha_top != 0)) {
         return -1;
     }
 
+    /* The source weighted by its alpha and added to the destination is the additive blend. */
     if (s->source_k == 1 && s->dest_k == 0) {
         return OPENRAC_BLEND_ADD;
     }
 
+    /* The destination minus the source weighted by its alpha is the subtractive blend. */
     if (s->source_k == -1 && s->dest_k == 0) {
         return OPENRAC_BLEND_SUBTRACT;
     }
 
+    /* The destination scaled by one minus the source's alpha is the multiplying blend. */
     if (s->source_k == 0 && s->dest_k == -1) {
         return OPENRAC_BLEND_MULTIPLY;
     }

@@ -107,6 +107,7 @@ struct Release {
     std::uint32_t veldin_class_numbers;
 };
 
+// frontbin's overlay number (hostgen's overlay 100), past every level's number.
 constexpr int kFrontbinOverlay = 100;
 
 // The multiplayer maps (39 to 53) carry MobyProc's copy of their own, written with level 39's
@@ -188,12 +189,15 @@ constexpr Release kPal{
 };
 // clang-format on
 
+// Returns the `T` at guest `address`, mapped into `ram`'s size; a zero value when it runs past the
+// end.
 template <typename T>
 T at(std::span<const std::uint8_t> ram, std::uint32_t address) {
     T value{};
 
     address = openrac_guest_ram_address_for_size(address, static_cast<std::uint32_t>(ram.size()));
 
+    // An address past the end of the memory read reads as zero, not out of bounds.
     if (address + sizeof(T) <= ram.size()) {
         std::memcpy(&value, ram.data() + address, sizeof(T));
     }
@@ -201,6 +205,7 @@ T at(std::span<const std::uint8_t> ram, std::uint32_t address) {
     return value;
 }
 
+// Returns the three floats at guest `address` as a vector.
 renderer::Vec3 vec3(std::span<const std::uint8_t> ram, std::uint32_t address) {
     return {at<float>(ram, address), at<float>(ram, address + 4), at<float>(ram, address + 8)};
 }
@@ -226,12 +231,14 @@ std::array<float, 4> moby_sphere(std::span<const std::uint8_t> ram, std::uint32_
 
     std::memcpy(sphere.data(), ram.data() + address, sizeof(sphere));
 
+    // A sphere with no radius or a value that is not finite is a record not built yet.
     if (!(sphere[3] > 0) || !std::all_of(sphere.begin(), sphere.end(), [](float value) {
             return std::isfinite(value);
         })) {
         return {};
     }
 
+    // The record keeps the sphere in 1/1024 units; the window takes world units.
     for (float& component : sphere) {
         component /= 1024.0f;
     }
@@ -260,6 +267,7 @@ constexpr std::uint32_t kClassSlots = 0xF0;
 int drawn_class(
     std::span<const std::uint8_t> ram, std::uint32_t m, int class_id, const ClassTables& tables
 ) {
+    // Without the level's class tables every moby is drawn as its own class.
     if (tables.data == 0 || tables.numbers == 0) {
         return -1;
     }
@@ -267,6 +275,8 @@ int drawn_class(
     const std::uint32_t slot = at<std::uint8_t>(ram, m + kMobyClassSlot);
     const std::uint32_t data = at<std::uint32_t>(ram, m + kMobyClassData);
 
+    // The data at +0x24 must be the slot's own, or the moby's class number already says how it is
+    // drawn.
     if (slot >= kClassSlots || data == 0
         || at<std::uint32_t>(ram, tables.data + 4 * slot) != data) {
         return -1;
@@ -288,7 +298,9 @@ int drawn_class(
 constexpr std::int16_t kInfernoClass = 0x1F3A;
 constexpr std::uint32_t kClassSlotsByClass = 0xA50;
 
+// Returns true while Inferno Mode's swap holds: Infernox's packet table copied over Ratchet's slot.
 bool inferno_look(std::span<const std::uint8_t> ram, const ClassTables& tables) {
+    // Without the level's class tables there is no swap to see.
     if (tables.data == 0 || tables.numbers == 0) {
         return false;
     }
@@ -296,6 +308,7 @@ bool inferno_look(std::span<const std::uint8_t> ram, const ClassTables& tables) 
     const std::uint32_t slot =
         at<std::uint8_t>(ram, tables.data + kClassSlotsByClass + kInfernoClass);
 
+    // A level without Infernox in its slots has no Inferno look.
     if (slot == 0 || slot >= kClassSlots
         || at<std::int16_t>(ram, tables.numbers + 2 * slot) != kInfernoClass) {
         return false;
@@ -304,6 +317,7 @@ bool inferno_look(std::span<const std::uint8_t> ram, const ClassTables& tables) 
     const std::uint32_t hero = at<std::uint32_t>(ram, tables.data);
     const std::uint32_t inferno = at<std::uint32_t>(ram, tables.data + 4 * slot);
 
+    // With no class data in either slot, or the same in both, nothing was swapped.
     if (hero == 0 || inferno == 0 || hero == inferno) {
         return false;
     }
@@ -316,6 +330,7 @@ bool inferno_look(std::span<const std::uint8_t> ram, const ClassTables& tables) 
 // The class Ratchet (class 0) is drawn as: Infernox in Inferno Mode, else his skin's or his
 // armour's pack, as LoadPlayerDisplayTextures picks it; -1 for pack 0, the level's class 0.
 std::int32_t hero_class(std::span<const std::uint8_t> ram, const ClassTables& tables) {
+    // Inferno Mode's swap wins over the pack the armour and skin name.
     if (inferno_look(ram, tables)) {
         return kInfernoClass;
     }
@@ -347,6 +362,7 @@ int moby_palette(std::span<const std::uint8_t> ram, std::uint32_t m) {
 std::optional<host::LiveMoby> read_live_moby(
     std::span<const std::uint8_t> ram, std::uint32_t m, const ClassTables& tables
 ) {
+    // A record that is null or runs past main memory is no moby.
     if (m == 0 || m + 0x100 > ram.size()) {
         return std::nullopt;
     }
@@ -354,6 +370,7 @@ std::optional<host::LiveMoby> read_live_moby(
     const renderer::Vec3 pos = vec3(ram, m + 0x10);
     const float scale = at<float>(ram, m + 0x2C);
 
+    // A position or scale that is not sane is a record not built yet.
     if (!std::isfinite(pos[0]) || !std::isfinite(scale) || scale <= 0.0f || scale > 1000.0f) {
         return std::nullopt;
     }
@@ -363,6 +380,7 @@ std::optional<host::LiveMoby> read_live_moby(
     live.address = m;
     live.class_id = at<std::int16_t>(ram, m + kMobyClass);
 
+    // Ratchet (class 0) is drawn by his look's class; any other moby by the class its slot names.
     if (live.class_id == 0) {
         live.model_class = hero_class(ram, tables);
     } else {
@@ -380,6 +398,7 @@ std::optional<host::LiveMoby> read_live_moby(
                && r[0] * r[0] + r[1] * r[1] + r[2] * r[2] > 1.0e-6f;
     };
 
+    // A rotation row of zero length is a moby not built yet.
     if (!usable(r0) || !usable(r1) || !usable(r2)) {
         return std::nullopt;  // Not built since it was made: nothing to place it by.
     }
@@ -422,6 +441,7 @@ void add_drawn_parts(
 ) {
     const auto word = at<std::int16_t>(ram, live.address + kMobyBangles);
 
+    // A moby with no bangle word, or a class number that is not a real class, draws as itself.
     if (word == 0 || live.class_id <= 0) {
         mobys.push_back(live);
         return;
@@ -431,13 +451,16 @@ void add_drawn_parts(
     const int owner = live.model_class > 0 ? live.model_class : live.class_id;
     unsigned mask = static_cast<std::uint16_t>(word) & 0x7FFFu;
 
+    // With bit 15 set only the bangles draw (bangle 0 for none); clear, the mesh draws too.
     if (word < 0) {
         mask = std::max(mask, 1u);
     } else {
         mobys.push_back(live);
     }
 
+    // Each bangle bit set adds that bangle as a part of its own.
     for (int bangle = 0; bangle < kBangles; ++bangle) {
+        // Only the bangles the word's bits name are drawn.
         if ((mask & (1u << bangle)) != 0) {
             host::LiveMoby part = live;
 
@@ -448,10 +471,12 @@ void add_drawn_parts(
     }
 }
 
+// Returns the low byte of the word at `address` as a colour channel from 0 to 1.
 float colour_byte(std::span<const std::uint8_t> ram, std::uint32_t address) {
     return static_cast<float>(at<std::uint32_t>(ram, address) & 0xFF) / 255.0f;
 }
 
+// Reads the camera, the view, the fog and the live mobys of the program at `a`.
 host::GameState read_game_state(
     std::span<const std::uint8_t> ram, const Addresses& a, const ClassTables& tables
 ) {
@@ -468,6 +493,7 @@ host::GameState read_game_state(
         host::GameState::MobyView moby_view;
         const std::uint32_t view = a.camera_rows - kViewBeforeRows;
 
+        // The view matrix's third column, one row at a time.
         for (int i = 0; i < 3; ++i) {
             moby_view.depth_axis[static_cast<std::size_t>(i)] =
                 at<float>(ram, view + 0x08 + 0x10 * i);
@@ -481,6 +507,7 @@ host::GameState read_game_state(
     const float tx = at<float>(ram, a.view_context + kTanX);
     const float ty = at<float>(ram, a.view_context + kTanY);
 
+    // Tangents outside a sane range are a view context not set yet; the window keeps its default.
     if (tx > 0.05f && tx < 10.0f && ty > 0.05f && ty < 10.0f) {
         s.tan_half_fov_x = tx;
         s.tan_half_fov_y = ty;
@@ -489,11 +516,14 @@ host::GameState read_game_state(
     const float fx = at<float>(ram, a.view_context + kFocalX) * 32.0f;
     const float fy = at<float>(ram, a.view_context + kFocalY) * 32.0f;
 
+    // Focal lengths outside a sane range are a view context not set yet; the window keeps its
+    // default.
     if (fx > 16.0f && fx < 4096.0f && fy > 16.0f && fy < 4096.0f) {
         s.focal_x = fx;
         s.focal_y = fy;
     }
 
+    // The fog colour's three channels, one word each.
     for (std::uint32_t c = 0; c < 3; ++c) {
         s.fog_colour[c] = colour_byte(ram, a.view_context + kFogColour + 4 * c);
     }
@@ -504,6 +534,7 @@ host::GameState read_game_state(
     s.fog_far_f = at<float>(ram, a.view_context + kFogFarF);
     std::array<float, 3> background{};
 
+    // The background colour's three channels, one word each.
     for (std::uint32_t c = 0; c < 3; ++c) {
         background[c] = colour_byte(ram, a.view_context + kBackground + 4 * c);
     }
@@ -520,20 +551,24 @@ host::GameState read_game_state(
     const auto start =
         openrac_guest_ram_address_for_size(at<std::uint32_t>(ram, a.moby_first - 4), ram_size);
 
+    // The table's start is used when it lines up with moby_first on whole records.
     if (start != 0 && start < first && (first - start) % 0x100 == 0) {
         first = start;
     }
 
+    // A table that is empty, out of memory or not whole records has no mobys to read.
     if (first == 0 || end <= first || end > ram.size() || (end - first) % 0x100 != 0) {
         return s;
     }
 
+    // Each 0x100-byte record of the table.
     for (std::uint32_t m = first; m < end; m += 0x100) {
         // A state with its sign bit set is no moby any more (deleted, or the end of the used part).
         if (at<std::uint8_t>(ram, m + 0x20) >= 0x80) {
             continue;
         }
 
+        // A record not built yet is left out.
         if (const auto live = read_live_moby(ram, m, tables)) {
             add_drawn_parts(ram, *live, s.mobys);
         }
@@ -560,6 +595,7 @@ constexpr std::int32_t kShipPaints = 32;
 // The game's profile: its memory read by program, and the display list it sends.
 class Profile final : public host::GameProfile {
 public:
+    // Builds the profile over `release`'s addresses, kept by reference.
     explicit constexpr Profile(const Release& release) : release_(release) {}
 
     host::GameState read_state(std::span<const std::uint8_t> ram, int level) const override {
@@ -576,6 +612,7 @@ public:
     void add_moby(
         std::span<const std::uint8_t> ram, std::uint32_t moby, std::vector<host::LiveMoby>& mobys
     ) const override {
+        // A record not built yet adds nothing.
         if (const auto live = read_live_moby(ram, moby, class_tables())) {
             add_drawn_parts(ram, *live, mobys);
         }
@@ -681,12 +718,14 @@ public:
     std::uint32_t shadow_directions() const override {
         const int program = openrac_guest_overlay();
 
+        // The multiplayer maps read level 39's copy, relocated to the map loaded.
         if (program >= kFirstMultiplayer && program < static_cast<int>(std::size(kPal.levels))) {
             return openrac_relocate_level_data(
                 kFirstMultiplayer, release_.multiplayer_shadow_directions
             );
         }
 
+        // The single-player levels read Veldin's copy, relocated to the level loaded.
         if (program >= 1 && program < kFirstMultiplayer) {
             return openrac_relocate_level_data(1, release_.veldin_shadow_directions);
         }
@@ -705,10 +744,12 @@ public:
     std::uint32_t light_bank() const override {
         const int program = openrac_guest_overlay();
 
+        // The multiplayer maps read level 39's copy, relocated to the map loaded.
         if (program >= kFirstMultiplayer && program < static_cast<int>(std::size(kPal.levels))) {
             return openrac_relocate_level_data(kFirstMultiplayer, release_.multiplayer_light_bank);
         }
 
+        // The single-player levels read Veldin's copy, relocated to the level loaded.
         if (program >= 1 && program < kFirstMultiplayer) {
             return openrac_relocate_level_data(1, release_.veldin_light_bank);
         }
@@ -725,11 +766,14 @@ public:
     std::uint32_t occlusion_mask() const override {
         const int program = openrac_guest_overlay();
 
+        // The multiplayer maps test against level 39's mask, relocated to the map loaded.
         if (multiplayer()) {
             // A map's: level 39's mask (MobyProc's group masks, 0x0025F580), relocated.
             return openrac_relocate_level_data(kFirstMultiplayer, release_.multiplayer_occlusion);
         }
 
+        // A single-player level's mask is the front end's own relocated copy, so none is named
+        // here.
         if (program >= 1 && program < static_cast<int>(std::size(kPal.levels))) {
             return 0;  // a level's, the front end's relocated
         }
@@ -744,6 +788,8 @@ public:
     ClassTables class_tables() const {
         const int program = openrac_guest_overlay();
 
+        // Only the single-player levels' class tables are read; the boot program and the maps have
+        // none here.
         if (program < 1 || program >= kFirstMultiplayer) {
             return {};
         }
@@ -811,12 +857,15 @@ public:
 
 private:
     // A multiplayer map (40 and up) is loaded: level 39's copies of the engine, relocated.
+    // True while a multiplayer map is loaded: the levels past 39, which is the menus.
     static bool multiplayer() {
         const int program = openrac_guest_overlay();
 
         return program > kFirstMultiplayer && program < static_cast<int>(std::size(kPal.levels));
     }
 
+    // Returns the addresses of program `level`, or the boot program's for frontbin and a level with
+    // none.
     const Addresses& addresses(int level) const {
         return level >= 0 && static_cast<std::size_t>(level) < std::size(release_.levels)
                        && release_.levels[level].camera_rows != 0
@@ -824,6 +873,7 @@ private:
                    : release_.boot;  // the boot program, and frontbin (kFrontbinOverlay)
     }
 
+    // The release's addresses, a constant that outlives the profile.
     const Release& release_;
 };
 
@@ -913,6 +963,7 @@ constexpr Release kUs{
 // clang-format on
 
 // The one instance per disc, a constant for the program's life.
+// The two releases' profiles, which game_profile picks between.
 const Profile kPalProfile{kPal};
 const Profile kUsProfile{kUs};
 

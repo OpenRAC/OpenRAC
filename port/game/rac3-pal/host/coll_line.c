@@ -83,6 +83,8 @@ static void skip_unbounded_mobys(void) {
     }
 }
 
+/* Runs `query` on the line from `from` to `to`, cut first to the length the scratchpad's cells
+ * hold. */
 int rac3_coll_line(rac3_coll_line_fn query, int from, int to, int flags, int moby, int x) {
     const float* a = (const float*)G((gaddr)from);
     const float* b = (const float*)G((gaddr)to);
@@ -118,14 +120,17 @@ int func_003D4068__game(int from, int to, int flags, int moby, int x);
 int func_003D3CB0__frontbin__game(int from, int to, int flags, int moby, int x);
 int func_L01_003FA5F0__game(int from, int to, int flags, int moby, int x);
 
+/* Runs the boot program's coll_line on a line the scratchpad can hold. */
 int func_003D4068(int from, int to, int flags, int moby, int x) {
     return rac3_coll_line(func_003D4068__game, from, to, flags, moby, x);
 }
 
+/* Runs frontbin's coll_line on a line the scratchpad can hold. */
 int func_003D3CB0__frontbin(int from, int to, int flags, int moby, int x) {
     return rac3_coll_line(func_003D3CB0__frontbin__game, from, to, flags, moby, x);
 }
 
+/* Runs the single-player levels' coll_line on a line the scratchpad can hold. */
 int func_L01_003FA5F0(int from, int to, int flags, int moby, int x) {
     skip_unbounded_mobys();
     return rac3_coll_line(func_L01_003FA5F0__game, from, to, flags, moby, x);

@@ -43,6 +43,8 @@ typedef struct MovieList {
     void (*press_start)(void);
 } MovieList;
 
+/* The game's routines the movie list calls: the DMA send, the 2D frame start, the subtitles and
+ * "Press START". */
 void func_0012D938(gaddr channel, gaddr tag);
 void func_003A9AF8(void);
 void func_0038A8F8(void);
@@ -55,26 +57,33 @@ int func_L01_004C5E90(void);
 int func_L01_004050C0(void);
 int func_L01_00404F60(void);
 
+/* Starts frontbin's 2D frame, dropping the $v0 its translated copy returns. */
 static void fb_frame_start(void) {
     func_003A9740__frontbin();
 }
 
+/* Prints frontbin's subtitles, dropping the $v0 its translated copy returns. */
 static void fb_subtitles(void) {
     func_0038A518__frontbin();
 }
 
+/* Starts a level's 2D frame, dropping the $v0 its translated copy returns. */
 static void level_frame_start(void) {
     func_L01_004C5E90();
 }
 
+/* Prints a level's subtitles, dropping the $v0 its translated copy returns. */
 static void level_subtitles(void) {
     func_L01_004050C0();
 }
 
+/* Prints a level's "Press START", dropping the $v0 its translated copy returns. */
 static void level_press_start(void) {
     func_L01_00404F60();
 }
 
+/* Returns the boot program's movie list: its own addresses and routines, with no font upload to
+ * force. */
 static MovieList boot_list(void) {
     const MovieList m =
         {RAC3_ADDR(0x001DA050u),
@@ -91,6 +100,8 @@ static MovieList boot_list(void) {
     return m;
 }
 
+/* Returns frontbin's movie list: the boot program's addresses, with frontbin's copies of the
+ * routines. */
 static MovieList frontbin_list(void) {
     MovieList m = boot_list();
 
@@ -135,6 +146,7 @@ static MovieList level_list(void) {
 #define BACKDROP_HEIGHT (448 / BACKDROP_SHRINK)
 #define BACKDROP_LIGHT 224
 
+/* The backdrop make_backdrop builds and the window's sides show, in RGBA rows of BACKDROP_WIDTH. */
 static uint8_t s_backdrop[BACKDROP_WIDTH * BACKDROP_HEIGHT * 4];
 
 /* The backdrop of a 512-wide frame of `lines` rows: each 8 x 8 square averaged, then three passes
@@ -144,39 +156,51 @@ static int make_backdrop(const uint8_t* from, int lines) {
     static int pass[BACKDROP_HEIGHT][BACKDROP_WIDTH][3];
     const int rows = (lines + BACKDROP_SHRINK - 1) / BACKDROP_SHRINK;
 
+    /* Each row of backdrop squares, as far as the frame's lines reach. */
     for (int y = 0; y < rows; ++y) {
+        /* Each square across the frame's 512 columns. */
         for (int x = 0; x < BACKDROP_WIDTH; ++x) {
             int c[3] = {0, 0, 0}, n = 0;
 
+            /* Each line of the frame inside this square. */
             for (int py = y * BACKDROP_SHRINK; py < (y + 1) * BACKDROP_SHRINK && py < lines; ++py) {
                 const uint8_t* p = from + ((size_t)py * 512u + (size_t)x * BACKDROP_SHRINK) * 4u;
 
+                /* Each pixel of the line inside this square, summed per channel. */
                 for (int px = 0; px < BACKDROP_SHRINK; ++px, p += 4, ++n) {
                     c[0] += p[0], c[1] += p[1], c[2] += p[2];
                 }
             }
 
+            /* The square's average colour, per channel. */
             for (int k = 0; k < 3; ++k) {
                 sums[y][x][k] = c[k] / n;
             }
         }
     }
 
+    /* Three passes of the small blur soften the squares into a smooth backdrop. */
     for (int round = 0; round < 3; ++round) {
+        /* The horizontal pass over every row. */
         for (int y = 0; y < rows; ++y) {
+            /* Each square, mixed with its left and right neighbours, edges repeated. */
             for (int x = 0; x < BACKDROP_WIDTH; ++x) {
                 const int l = x > 0 ? x - 1 : x, r = x + 1 < BACKDROP_WIDTH ? x + 1 : x;
 
+                /* Each colour channel, weighted 1, 2, 1. */
                 for (int k = 0; k < 3; ++k) {
                     pass[y][x][k] = (sums[y][l][k] + sums[y][x][k] * 2 + sums[y][r][k]) / 4;
                 }
             }
         }
 
+        /* The vertical pass over every row, edges repeated. */
         for (int y = 0; y < rows; ++y) {
             const int u = y > 0 ? y - 1 : y, d = y + 1 < rows ? y + 1 : y;
 
+            /* Each square of the row. */
             for (int x = 0; x < BACKDROP_WIDTH; ++x) {
+                /* Each colour channel, weighted 1, 2, 1, mixed with the rows above and below. */
                 for (int k = 0; k < 3; ++k) {
                     sums[y][x][k] = (pass[u][x][k] + pass[y][x][k] * 2 + pass[d][x][k]) / 4;
                 }
@@ -184,10 +208,13 @@ static int make_backdrop(const uint8_t* from, int lines) {
         }
     }
 
+    /* The blurred squares are darkened into the backdrop's pixels. */
     for (int y = 0; y < rows; ++y) {
+        /* Each square of the row. */
         for (int x = 0; x < BACKDROP_WIDTH; ++x) {
             uint8_t* p = s_backdrop + ((size_t)y * BACKDROP_WIDTH + (size_t)x) * 4u;
 
+            /* Each colour channel, scaled by BACKDROP_LIGHT out of 256. */
             for (int k = 0; k < 3; ++k) {
                 p[k] = (uint8_t)(sums[y][x][k] * BACKDROP_LIGHT / 256);
             }
@@ -205,6 +232,7 @@ static int make_backdrop(const uint8_t* from, int lines) {
 static void record_frame(gaddr cursor, const uint8_t* rgba, int width, int height) {
     openrac_frame_anchor(GREF(gaddr, cursor));
 
+    /* Only a full-width frame on a window wider than the game's picture has sides to fill. */
     if (width == 512 && openrac_game_picture_wider() > 1.001f) {
         const int rows = make_backdrop(rgba, height < 448 ? height : 448);
 
@@ -218,13 +246,18 @@ static void record_frame(gaddr cursor, const uint8_t* rgba, int width, int heigh
     openrac_frame_picture(MOVIE_PICTURE, NULL, 0x80808080u, OPENRAC_BLEND_OPAQUE);
 }
 
+/* The list of the program whose movie plays, and the 2D layer's allocator when it started. */
 static MovieList s_list;
 static uint32_t s_allocator;
+/* The allocator of the 2D layer's GS area, which a level's font upload takes its pages from. */
 #define GS_ALLOCATOR RAC3_ADDR(0x001D4BB0u)
 
+/* Builds and sends one blank's list over the native player's frame: the picture, then the
+ * subtitles or "Press START". The native player calls it for each frame it shows. */
 static void movie_overlay(const uint8_t* rgba, int width, int height) {
     const MovieList* m = &s_list;
 
+    /* A frame larger than the game's 512 x 448 picture does not fit the list's sprites. */
     if (width <= 0 || height <= 0 || width > 512 || height > 448) {
         return;
     }
@@ -234,6 +267,8 @@ static void movie_overlay(const uint8_t* rgba, int width, int height) {
 
     GREF(gaddr, m->cursor) = list;
 
+    /* A level's font pages are uploaded again each blank, from where the allocator stood at the
+     * start. */
     if (m->font_uploaded != 0) {
         GREF(uint32_t, GS_ALLOCATOR) = s_allocator;
         GREF(int32_t, m->font_uploaded) = GREF(int32_t, m->font_frame) + 1;
@@ -243,6 +278,8 @@ static void movie_overlay(const uint8_t* rgba, int width, int height) {
     record_frame(m->cursor, rgba, width, height);
     GREF(int32_t, m->blanks) += 1;
 
+    /* The title's loop shows "Press START" over the movie; every other movie shows its
+     * subtitles. */
     if (GREF(int32_t, m->title_loop) != 0) {
         m->press_start();
     } else {
@@ -258,12 +295,15 @@ static void movie_overlay(const uint8_t* rgba, int width, int height) {
     func_0012D938(0x10009000u, list & 0x0FFFFFFFu);
 }
 
+/* Plays the movie through the native player with `m`'s list drawn over each frame. */
 static int play(const MovieList* m, int a, int b, int channel) {
     s_list = *m;
     s_allocator = GREF(uint32_t, GS_ALLOCATOR);
     return openrac_game_play_movie_over((uint32_t)a, (uint32_t)b, channel, 1, movie_overlay);
 }
 
+/* The boot program's movie entry (0x003AFC48), described in the file comment; `alloc` and `flag`
+ * are not used. */
 int func_003AFC48(int a, int b, gaddr alloc, int channel, int flag) {
     (void)alloc;
     (void)flag;

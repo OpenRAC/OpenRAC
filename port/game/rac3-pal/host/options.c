@@ -46,6 +46,8 @@
 #include "openrac/guest.h"
 #include "rac3_version.h"
 
+/* The options block and the fields of it this file reads and keeps, as the file comment lays
+ * them out. */
 #define OPTIONS RAC3_ADDR(0x00143950u)
 #define OPTION_SUBTITLES (OPTIONS + 0x06u) /* a byte */
 #define OPTION_SOUND (OPTIONS + 0x08u)     /* a word: 0 mono, else stereo */
@@ -54,6 +56,7 @@
 #define OPTION_LANGUAGE (OPTIONS + 0xB7u)
 
 #define LIST RAC3_ADDR(0x00280CF0u) /* the Options page's list (func_003B9F88(0)) */
+/* The list widget's fields and its cells' layout, as the file comment gives them. */
 #define LIST_TOP 0x04u
 #define LIST_CURSOR 0x08u
 #define LIST_ROWS 0x0Cu
@@ -79,6 +82,7 @@
 
 #define LIST_SHOWN 0x10u /* how many rows the list shows at once */
 
+/* True while the port's Video page shows in the Options list. */
 static int video_open;
 static int video_count;       /* the Video page's rows */
 static int game_rows;         /* the list's rows while the Video page shows its own */
@@ -86,6 +90,7 @@ static int option_count;      /* the port's option rows of the Video page, the m
 static int mod_item = -1;     /* the mod's main-menu item whose page shows, -1 none */
 static unsigned rows_written; /* frames on_frame counted since the Options rows were last written */
 
+/* Returns the address of the list's cell at `column` and `row`. */
 static gaddr cell(int column, int row) {
     const gaddr cells = GREF(gaddr, LIST + LIST_CELLS);
     const int columns = GREF(int32_t, LIST + LIST_COLUMNS);
@@ -93,6 +98,7 @@ static gaddr cell(int column, int row) {
     return cells + (gaddr)((columns * row + column) * (int)CELL_BYTES);
 }
 
+/* Returns the row under the cursor, counted from the list's first row. */
 static int list_row(void) {
     return GREF(int32_t, LIST + LIST_TOP) + GREF(int32_t, LIST + LIST_CURSOR);
 }
@@ -118,6 +124,8 @@ static void list_reset(int rows) {
 static int accented(unsigned code, char* plain) {
     static const char vowels[] = "AEIOU";
 
+    /* Codes 0x80 to 0xA7 are the five vowels, eight each: four accents in capitals, then in
+     * small letters. */
     if (code >= 0x80 && code < 0xA8) {
         const unsigned vowel = (code - 0x80) / 8;
 
@@ -128,6 +136,7 @@ static int accented(unsigned code, char* plain) {
         return numbers[vowel][accent];
     }
 
+    /* The letters after the vowels: Ñ, Ç and ß, capital and small. */
     switch (code) {
         case 0xA8:
         case 0xA9:
@@ -155,9 +164,11 @@ static void capitals(gaddr text, int room) {
     char* out = (char*)G(text);
     int at = 0;
 
+    /* Each byte of the text, while the cell has room for it and the closing zero. */
     for (const char* c = in; *c != 0 && at < room - 1; ++c) {
         const unsigned code = (unsigned char)*c;
 
+        /* A plain ASCII byte only needs its small letter made a capital. */
         if (code < 0x80) {
             out[at++] = code >= 'a' && code <= 'z' ? (char)(code - 'a' + 'A') : (char)code;
             continue;
@@ -166,6 +177,8 @@ static void capitals(gaddr text, int room) {
         char plain = '?';
         const int number = accented(code, &plain);
 
+        /* A known accent takes two bytes (0x80, then the letter's number); otherwise the plain
+         * letter stands. */
         if (number != 0 && at < room - 2) {
             out[at++] = (char)0x80;
             out[at++] = (char)number;
@@ -177,17 +190,22 @@ static void capitals(gaddr text, int room) {
     out[at] = 0;
 }
 
+/* Returns how many rows the list's cell buffer holds at its column count, 0 when it has no
+ * columns. */
 static int list_room(void) {
     const int columns = GREF(int32_t, LIST + LIST_COLUMNS);
 
     return columns > 0 ? (int)(LIST_CAPACITY / CELL_BYTES) / columns : 0;
 }
 
+/* Returns the Video page's row count: the port's options, then the mods' items, cut to the
+ * list's room. Sets option_count. */
 static int video_rows(void) {
     option_count = openrac_game_option_rows();
     const int rows = option_count + openrac_mod_pages_items(0);
     const int room = list_room();
 
+    /* The port's own rows come first, so they alone may fill the list. */
     if (option_count > room) {
         option_count = room;
     }
@@ -195,14 +213,19 @@ static int video_rows(void) {
     return rows < room ? rows : room;
 }
 
+/* Shows the port's Video page in the list when `open` is true, or puts the game's rows back. */
 static void video_show(int open) {
+    /* Opening fills the list with the port's rows; closing restores the game's row count. */
     if (open) {
         const int rows = video_rows();
 
+        /* With no rows to show, the game's page stays as it is. */
         if (rows <= 0) {
             return;
         }
 
+        /* The game's row count is kept only on the first open, not when a mod's page returns
+         * here. */
         if (!video_open) {
             game_rows = GREF(int32_t, LIST + LIST_ROWS);
         }
@@ -223,6 +246,7 @@ static void video_show(int open) {
 
 /* ---- The mods' pages in the list ---- */
 
+/* Writes `text` into the list's cell, cut to the cell's text room. */
 static void put_text(int column, int row, const char* text) {
     char* out = (char*)G(cell(column, row));
 
@@ -235,6 +259,7 @@ static void put_text(int column, int row, const char* text) {
 static void mod_page_text(void) {
     static openrac_mod_pages_view v;
 
+    /* With no mod page to show, the cells keep what they have. */
     if (!openrac_mod_pages_view_of(&v)) {
         return;
     }
@@ -247,25 +272,31 @@ static void mod_page_text(void) {
     memset(G(cell(0, 0)), 0, (size_t)(room * columns) * CELL_BYTES);
     put_text(0, row++, v.title);
 
+    /* A question shows alone with the answer buttons; otherwise the page's rows and its footer
+     * show. */
     if (v.asking) {
         put_text(0, row, v.question);
         put_text(1, row++, "X / ^");
         cursor = 1;
     } else {
+        /* Each of the page's rows that fits, with the cursor's row noted. */
         for (int i = 0; i < v.rows && row < room; ++i, ++row) {
             put_text(0, row, v.row[i].label);
             put_text(1, row, v.row[i].value);
 
+            /* The page's cursor becomes the list's cursor row. */
             if (i == v.cursor) {
                 cursor = row;
             }
         }
 
+        /* The footer lines go under the rows, as far as the list has room. */
         for (int i = 0; i < v.footer_lines && row < room; ++i) {
             put_text(0, row++, v.footer[i]);
         }
     }
 
+    /* The game's font prints only capitals, so every written cell is turned into them. */
     for (int r = 0; r < row; ++r) {
         capitals(cell(0, r), (int)CELL_TEXT);
         capitals(cell(1, r), (int)CELL_TEXT);
@@ -285,20 +316,24 @@ static void mod_page_open(int item) {
     mod_item = item;
 }
 
+/* Returns the mod item whose page shows, -1 for none. */
 static int mod_shown(void) {
     return mod_item;
 }
 
+/* Returns 0: no mod item opens from this game's main menu. */
 static int mod_main_menu(void) {
     return 0; /* the items open from the Options page only */
 }
 
+/* Does nothing: mod items open from the Options page only. */
 static void mod_open_main(int index) {
     (void)index;
 }
 
 /* Back to the Video page's rows. */
 static void mod_go_back(void) {
+    /* With no mod page open there is nothing to go back from. */
     if (mod_item < 0) {
         return;
     }
@@ -307,11 +342,13 @@ static void mod_go_back(void) {
     video_show(1);
 }
 
+/* Plays the menus' choose sound for every cue of a mod page. */
 static void mod_sound(int cue) {
     (void)cue;
     func_003A5748(SOUND_CHOOSE, 0, 0);
 }
 
+/* The mod pages' hooks for this game, handed to the port in func_003983C8. */
 static const openrac_mod_pages_host mod_pages = {
     .shown = mod_shown,
     .main_menu = mod_main_menu,
@@ -331,6 +368,7 @@ void func_003B63D0(void) {
         video_open = 0;
     }
 
+    /* Without the Video page the game writes its own rows, with the 16:9 row renamed Video. */
     if (!video_open) {
         func_003B63D0__game();
         openrac_game_option_word("Video", (char*)G(cell(0, ROW_VIDEO)), (int)CELL_TEXT);
@@ -339,6 +377,7 @@ void func_003B63D0(void) {
         return;
     }
 
+    /* A mod's page writes its own cells. */
     if (mod_item >= 0) {
         mod_page_text();
         return;
@@ -346,7 +385,10 @@ void func_003B63D0(void) {
 
     const int rows = GREF(int32_t, LIST + LIST_ROWS);
 
+    /* Each of the Video page's rows. */
     for (int row = 0; row < rows; ++row) {
+        /* Rows past the port's options are the mods' items, with no value; the rest are the
+         * port's options. */
         if (row >= option_count) {
             openrac_mod_pages_label(0, row - option_count, (char*)G(cell(0, row)), (int)CELL_TEXT);
             GREF(char, cell(1, row)) = 0;
@@ -364,6 +406,7 @@ void func_003B63D0(void) {
 /* The preview follows the cursor among the game's rows, the Video row's the 16:9 row's own; the
  * Video page keeps it (its rows are the port's, which the game's items do not describe). */
 void func_003B6090(void) {
+    /* The Video page keeps the 16:9 row's preview, so the game's cursor follow is skipped. */
     if (video_open) {
         return;
     }
@@ -374,7 +417,9 @@ void func_003B6090(void) {
 /* The menus' buttons on the Options page: Cross on the Video row opens the port's page; on it,
  * Cross, Right and Left step the row under the cursor and Triangle goes back. */
 void func_003B5F78(int screen, int buttons) {
+    /* On the game's rows only Cross on the Video row is the port's; the game handles the rest. */
     if (!video_open) {
+        /* Cross on the Video row opens the port's page in the list. */
         if ((buttons & MENU_CROSS) != 0 && GREF(int32_t, CURSOR_ROW) == ROW_VIDEO) {
             func_003A5748(SOUND_CHOOSE, 0, 0);
             video_show(1);
@@ -385,16 +430,19 @@ void func_003B5F78(int screen, int buttons) {
         return;
     }
 
+    /* While a mod's page shows, the port reads the pad itself. */
     if (mod_item >= 0) {
         return; /* the port has the pad (mod_ui.cpp) */
     }
 
+    /* Triangle leaves the Video page for the game's rows. */
     if ((buttons & MENU_TRIANGLE) != 0) {
         func_003A5748(SOUND_CHOOSE, 0, 0);
         video_show(0);
         return;
     }
 
+    /* Cross on a mod's item opens that mod's page. */
     if ((buttons & MENU_CROSS) != 0 && list_row() >= option_count) {
         func_003A5748(SOUND_CHOOSE, 0, 0);
         mod_page_open(list_row() - option_count);
@@ -405,6 +453,7 @@ void func_003B5F78(int screen, int buttons) {
                    : (buttons & MENU_LEFT) != 0               ? -1
                                                               : 0;
 
+    /* A step on one of the port's rows changes that option, with the menus' sound. */
     if (by != 0 && list_row() < option_count) {
         openrac_game_option_step(list_row(), by);
         func_003A5748(SOUND_CHOOSE, 0, 0);
@@ -424,6 +473,7 @@ static int console_language(int game) {
     return game >= 0 && game < 6 ? codes[game] : 0;
 }
 
+/* The frame hook below, and the one another part set before it, which this one calls first. */
 static void on_frame(unsigned frame);
 static void (*g_previous_on_frame)(unsigned frame);
 
@@ -432,9 +482,13 @@ static void (*g_previous_on_frame)(unsigned frame);
  * the game keeps it in a byte between others, so the port keeps a copy of it, each frame. */
 static gaddr language_word;
 
+/* Returns the address of the port's copy of the language as a word, made on first use with
+ * English. */
 gaddr rac3_language_word(void);
 
 gaddr rac3_language_word(void) {
+    /* The word is made on first use, starting at English until the first frame copies the game's
+     * byte. */
     if (language_word == 0) {
         language_word = openrac_guest_static(4);
         GREF(int32_t, language_word) = 1;
@@ -449,12 +503,14 @@ void func_003983C8(void) {
     func_003983C8__game();
     const int subtitles = openrac_game_option("game_subtitles", -1);
 
+    /* Only a remembered on or off is put back; -1 means none was kept. */
     if (subtitles == 0 || subtitles == 1) {
         GREF(uint8_t, OPTION_SUBTITLES) = (uint8_t)subtitles;
     }
 
     const int sound = openrac_game_option("game_playback", -1);
 
+    /* Only a remembered sound mode is put back; -1 means none was kept. */
     if (sound >= 0) {
         GREF(int32_t, OPTION_SOUND) = sound;
     }
@@ -470,6 +526,7 @@ void func_003983C8(void) {
 
 /* Each frame: the 16:9 off, and the options as the player left them, for the next run. */
 static void on_frame(unsigned frame) {
+    /* The hook another part set runs before this one. */
     if (g_previous_on_frame != NULL) {
         g_previous_on_frame(frame);
     }
@@ -488,6 +545,7 @@ static void on_frame(unsigned frame) {
     GREF(int32_t, rac3_language_word()) = index >= 1 && index <= 5 ? index : 1;
     const int language = console_language(index);
 
+    /* A language the console knows is remembered for the next run and the front end's texts. */
     if (language > 0) {
         openrac_game_set_option("game_language", language);
         openrac_game_language = language;

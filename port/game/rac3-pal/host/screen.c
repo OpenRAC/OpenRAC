@@ -94,6 +94,7 @@ int rac3_screen_soften(gaddr list) {
 static const Rac3Glow kLevels =
     {RAC3_LADDR(1, 0x001DBCA4u), RAC3_LADDR(1, 0x001DBCC8u), RAC3_LADDR(1, 0x001E1068u)};
 
+/* Returns the single-player levels' glow globals, relocated to the level loaded now. */
 static Rac3Glow levels_glow(void) {
     const Rac3Glow g =
         {OPENRAC_LDATA(1, kLevels.word),
@@ -103,18 +104,21 @@ static Rac3Glow levels_glow(void) {
     return g;
 }
 
+/* Starts the levels' screen glow for the frame. */
 int func_L01_004DE670(void) {
     const Rac3Glow g = levels_glow();
 
     return rac3_screen_glow(&g);
 }
 
+/* Ends the levels' screen glow for the frame. */
 int func_L01_004DE6F0(void) {
     const Rac3Glow g = levels_glow();
 
     return rac3_screen_glow_end(&g);
 }
 
+/* Draws the levels' second screen effect. */
 int func_L01_004DF310(void) {
     return rac3_screen_soften(OPENRAC_LDATA(1, kLevels.list));
 }
@@ -128,26 +132,32 @@ int func_L01_004DF310(void) {
 static const Rac3Glow kBoot =
     {RAC3_ADDR(0x001D934Cu), RAC3_ADDR(0x001D936Cu), RAC3_ADDR(0x001DA050u)};
 
+/* Starts the boot program's screen glow for the frame. */
 int func_003D8978(void) {
     return rac3_screen_glow(&kBoot);
 }
 
+/* Ends the boot program's screen glow for the frame. */
 int func_003D89F8(void) {
     return rac3_screen_glow_end(&kBoot);
 }
 
+/* Draws the boot program's second screen effect. */
 int func_003D9618(void) {
     return rac3_screen_soften(kBoot.list);
 }
 
+/* Starts frontbin's screen glow for the frame. */
 int func_003D85C0__frontbin(void) {
     return rac3_screen_glow(&kBoot);
 }
 
+/* Ends frontbin's screen glow for the frame. */
 int func_003D8640__frontbin(void) {
     return rac3_screen_glow_end(&kBoot);
 }
 
+/* Draws frontbin's second screen effect. */
 int func_003D9260__frontbin(void) {
     return rac3_screen_soften(kBoot.list);
 }

@@ -30,27 +30,34 @@
 #define MODE_UPGRADE 8
 
 int rac3_level_mode(uint32_t* mode); /* tools.c */
+/* Sets `context` to the on-screen pad's context this frame and gives no hints. Returns 0. */
 int rac3_touch(const char** context, const char* hints[OPENRAC_TOUCH_HINTS_MAX]);
 
+/* Returns whether hero state `state` is one of the swimming states. */
 static int swimming(int state) {
     return state == 0x12 || (state >= 0x32 && state <= 0x35);
 }
 
+/* Returns whether hero state `state` is one of the grinding states. */
 static int grinding(int state) {
     return (state >= 0x27 && state <= 0x2A) || state == 0x3E;
 }
 
+/* Returns the context in play, from the hero's state and health. */
 static const char* play_context(void) {
     const int state = GREF(int32_t, HERO_STATE);
 
+    /* Swimming has its own buttons. */
     if (swimming(state)) {
         return "swim";
     }
 
+    /* Grinding has its own buttons. */
     if (grinding(state)) {
         return "grind";
     }
 
+    /* A hero with no health is dying. */
     if (GREF(int32_t, HERO_HEALTH) <= 0) {
         return "default"; /* dying: no strafe button, so its toggle lets go */
     }
@@ -63,11 +70,13 @@ int rac3_touch(const char** context, const char* hints[OPENRAC_TOUCH_HINTS_MAX])
     const int level = openrac_game_loaded_overlay();
     uint32_t mode = 0;
 
+    /* Outside a story level, or with no mode to read, the pad shows the menus. */
     if (level <= 0 || level >= STORY_LEVELS || !rac3_level_mode(&mode)) {
         *context = "front_end";
         return 0;
     }
 
+    /* The level's mode word picks the context; any mode not listed is a movie or a scene. */
     switch (mode) {
         case MODE_PLAY:
             *context = play_context();

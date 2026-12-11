@@ -60,10 +60,12 @@
 static int load_passes(void) {
     static int passes = -1;
 
+    /* The first call reads the setting; later calls reuse it. */
     if (passes < 0) {
         double seconds = LOAD_SECONDS;
         const char* v = openrac_env_string("OPENRAC_RAC3_LOAD_SECONDS");
 
+        /* An empty setting keeps the default. */
         if (v != NULL && *v != 0) {
             seconds = atof(v);
         }
@@ -74,6 +76,7 @@ static int load_passes(void) {
     return passes;
 }
 
+/* The game's own flight update, translated, which func_003BCE00 wraps. */
 int func_003BCE00__game(int loaded);
 int rac3_level_flight(void); /* tools.c */
 
@@ -94,12 +97,14 @@ static int s_active;
 static void flight_log(int loaded, int over) {
     static int on = -1;
 
+    /* The first call reads the setting; later calls reuse it. */
     if (on < 0) {
         const char* v = openrac_env_string("OPENRAC_RAC3_FLIGHT_LOG");
 
         on = v != NULL && *v != 0 && *v != '0';
     }
 
+    /* With the log off there is nothing to print. */
     if (!on) {
         return;
     }
@@ -127,24 +132,28 @@ static void flight_log(int loaded, int over) {
  * above) sees them unread too. That look, at the end of each lap, frees the sound banks of the
  * scenes it no longer needs (0x003BBD20: all but the approach's) and lets the loader go on; the
  * next lap is the approach only when `loaded` says so. With the two disagreeing, the port's held
- * stars went on with a random scene whose sound bank had just been freed: its sound did not play,
+ * stars went on with a random scene whose sound bank had been freed: its sound did not play,
  * and the loading screen was silent from about 5 s in until the approach. */
 static int flight_pass(int loaded) {
     const int32_t state = GREF(int32_t, LOADER_STATE);
     const int hide = !loaded && state >= LOADER_READ;
 
+    /* While the files count as unread, the loader's state is held below read so the flight
+     * agrees. */
     if (hide) {
         GREF(int32_t, LOADER_STATE) = LOADER_READ - 1;
     }
 
     const int over = func_003BCE00__game(loaded);
 
+    /* The state goes back unless the game moved the loader on itself during the pass. */
     if (hide && GREF(int32_t, LOADER_STATE) == LOADER_READ - 1) {
         GREF(int32_t, LOADER_STATE) = state;
     }
 
     flight_log(loaded, over);
 
+    /* The flight's last pass ends the flight. */
     if (over) {
         s_active = 0;
     }
@@ -157,7 +166,10 @@ static void end_lap(gaddr scene) {
     GREF(int32_t, scene + 0x34u) = GREF(int16_t, scene + 0x40u);
 }
 
+/* Runs one pass of the boot program's flight, the files held unread for the first LOAD_SECONDS.
+ * Returns 1 on its last pass. */
 int func_003BCE00(int loaded) {
+    /* A pass with the files unread after one with them read is the start of a new load. */
     if (!loaded && s_was_loaded) {
         /* A new load: the files are not read yet. */
         s_passes = 0;
@@ -168,10 +180,13 @@ int func_003BCE00(int loaded) {
     s_active = 1;
     ++s_passes;
 
+    /* A skip ends the lap playing once the files are read, so the approach comes at once. */
     if (s_skipping && loaded) {
         end_lap(FLIGHT_SCENE);
     }
 
+    /* Skipping, or once the approach has begun, the hold is over and the files' real state goes
+     * on. */
     if (s_skipping || GREF(uint8_t, FLIGHT_STATE + FLIGHT_APPROACH) != 0) {
         return flight_pass(loaded);
     }
@@ -182,12 +197,14 @@ int func_003BCE00(int loaded) {
 /* The address the first lui and the first addiu from its register form in the loaded level's copy
  * of a function at Veldin's place, 0 when its code has no such pair there. */
 static gaddr level_formed(gaddr veldin_place) {
+    /* A release with no paired place has no code to read. */
     if (veldin_place == 0) {
         return 0; /* a release whose levels' copy is not paired (NTSC-U's rac3_addresses.h) */
     }
 
     const gaddr code = OPENRAC_LCODE(1, veldin_place);
 
+    /* Code not loaded, or too near the end of memory to read, gives no address. */
     if (code == 0 || code + 64u > openrac_guest_ram_size) {
         return 0;
     }
@@ -195,10 +212,12 @@ static gaddr level_formed(gaddr veldin_place) {
     uint32_t hi = 0;
     unsigned reg = 32;
 
+    /* The pair is looked for in the copy's first 12 instructions. */
     for (unsigned i = 0; i < 12; ++i) {
         const uint32_t w = GREF(uint32_t, code + 4u * i);
         const unsigned op = w >> 26, rs = (w >> 21) & 31u, rt = (w >> 16) & 31u;
 
+        /* The first lui gives the high half and the register the addiu must read. */
         if (op == 0x0Fu && reg == 32) { /* lui */
             hi = w << 16;
             reg = rt;
@@ -355,6 +374,7 @@ int func_003BDD38__frontbin(void) {
 
 /* The flight's state (render.c: the planet's picture), 0 outside a flight. */
 gaddr rac3_loading_state(void) {
+    /* During a level's own flight, its copy's state is the one the planet's picture reads. */
     if (rac3_level_flight() == 0) {
         return level_formed(LEVEL_LAP_END);
     }
@@ -367,6 +387,7 @@ static int s_level_skipping;
 
 /* Start with Skip cutscenes on (openrac_game_skip): the flight ends as soon as the game lets it. */
 void rac3_loading_skip(void) {
+    /* A level's own flight is skipped from the frame hook; the boot program's from its update. */
     if (rac3_level_flight() == 0) {
         s_level_skipping = 1;
     } else if (s_active) {
@@ -379,15 +400,20 @@ void rac3_loading_skip(void) {
  * approach, which ends in its turn). */
 static void (*s_previous_frame)(unsigned frame);
 
+/* Ends the laps of a skipped level flight once the files are read, after the frame hook installed
+ * before. */
 static void loading_frame(unsigned frame) {
+    /* The hook installed before runs first. */
     if (s_previous_frame != NULL) {
         s_previous_frame(frame);
     }
 
+    /* Only a skipped level flight needs work. */
     if (!s_level_skipping) {
         return;
     }
 
+    /* Once the level's own flight is over, the skip is done. */
     if (rac3_level_flight() != 0) {
         s_level_skipping = 0;
         return;
@@ -395,11 +421,13 @@ static void loading_frame(unsigned frame) {
 
     const gaddr scene = level_formed(LEVEL_LAP);
 
+    /* The lap ends only once its code is found and the loader has the files read. */
     if (scene != 0 && GREF(int32_t, LOADER_STATE) >= LOADER_READ) {
         end_lap(scene);
     }
 }
 
+/* Installs the loading screen's frame hook in front of the one installed before. */
 void rac3_loading_install(void) {
     s_previous_frame = openrac_game_on_frame;
     openrac_game_on_frame = loading_frame;

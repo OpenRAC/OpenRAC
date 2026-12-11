@@ -27,6 +27,7 @@
 #include "rac3_version.h"
 #include "ui2d.h"
 
+/* The game's own routines, run when the port does not draw the picture. */
 long long func_003A9BE8__game(int pixels, int frame, int width, int height);
 long long func_L01_004C61A0__game(int pixels, int frame, int width, int height);
 long long func_003A9830__frontbin__game(int pixels, int frame, int width, int height);
@@ -67,9 +68,12 @@ static int s_backdrop_rows;
 static uint32_t s_backdrop_hash;
 static uint8_t s_backdrop[BACKDROP_WIDTH * BACKDROP_HEIGHT * 4];
 
+/* Returns an FNV-1a hash of every 61st word of `bytes` bytes at `p`, enough to tell pictures
+ * apart. */
 static uint32_t picture_hash(const uint8_t* p, uint32_t bytes) {
     uint32_t h = 2166136261u;
 
+    /* Every 61st word stands for the picture, so the hash stays cheap each frame. */
     for (uint32_t k = 0; k < bytes; k += 4u * 61u) {
         uint32_t w;
 
@@ -85,10 +89,12 @@ static uint32_t picture_hash(const uint8_t* p, uint32_t bytes) {
 static uint64_t picture_tex0(uint32_t frame, int width, int height) {
     uint64_t tw = 0, th = 0;
 
+    /* The smallest power of two that holds the width, as TEX0's TW field asks. */
     while ((1 << tw) < width) {
         tw++;
     }
 
+    /* The smallest power of two that holds the height, as TEX0's TH field asks. */
     while ((1 << th) < height) {
         th++;
     }
@@ -105,13 +111,17 @@ static int make_backdrop(const uint8_t* from, int lines) {
     static int pass[BACKDROP_HEIGHT][BACKDROP_WIDTH][3];
     const int rows = (lines + BACKDROP_SHRINK - 1) / BACKDROP_SHRINK;
 
+    /* Each row of backdrop squares, as far as the picture's lines reach. */
     for (int y = 0; y < rows; ++y) {
+        /* Each square across the picture's 512 columns. */
         for (int x = 0; x < BACKDROP_WIDTH; ++x) {
             int r = 0, g = 0, b = 0, n = 0;
 
+            /* Each line of the picture inside this square. */
             for (int py = y * BACKDROP_SHRINK; py < (y + 1) * BACKDROP_SHRINK && py < lines; ++py) {
                 const uint8_t* p = from + ((size_t)py * 512u + (size_t)x * BACKDROP_SHRINK) * 4u;
 
+                /* Each pixel of the line inside this square, summed per channel. */
                 for (int px = 0; px < BACKDROP_SHRINK; ++px, p += 4, ++n) {
                     r += p[0];
                     g += p[1];
@@ -125,21 +135,28 @@ static int make_backdrop(const uint8_t* from, int lines) {
         }
     }
 
+    /* Three passes of the small blur soften the squares into a smooth backdrop. */
     for (int round = 0; round < 3; ++round) {
+        /* The horizontal pass over every row. */
         for (int y = 0; y < rows; ++y) {
+            /* Each square, mixed with its left and right neighbours, edges repeated. */
             for (int x = 0; x < BACKDROP_WIDTH; ++x) {
                 const int l = x > 0 ? x - 1 : x, r = x + 1 < BACKDROP_WIDTH ? x + 1 : x;
 
+                /* Each colour channel, weighted 1, 2, 1. */
                 for (int c = 0; c < 3; ++c) {
                     pass[y][x][c] = (sums[y][l][c] + sums[y][x][c] * 2 + sums[y][r][c]) / 4;
                 }
             }
         }
 
+        /* The vertical pass over every row, edges repeated. */
         for (int y = 0; y < rows; ++y) {
             const int u = y > 0 ? y - 1 : y, d = y + 1 < rows ? y + 1 : y;
 
+            /* Each square of the row. */
             for (int x = 0; x < BACKDROP_WIDTH; ++x) {
+                /* Each colour channel, weighted 1, 2, 1, mixed with the rows above and below. */
                 for (int c = 0; c < 3; ++c) {
                     sums[y][x][c] = (pass[u][x][c] + pass[y][x][c] * 2 + pass[d][x][c]) / 4;
                 }
@@ -147,10 +164,13 @@ static int make_backdrop(const uint8_t* from, int lines) {
         }
     }
 
+    /* The blurred squares are darkened into the backdrop's pixels. */
     for (int y = 0; y < rows; ++y) {
+        /* Each square of the row. */
         for (int x = 0; x < BACKDROP_WIDTH; ++x) {
             uint8_t* p = s_backdrop + ((size_t)y * BACKDROP_WIDTH + (size_t)x) * 4u;
 
+            /* Each colour channel, scaled by BACKDROP_LIGHT out of 256. */
             for (int c = 0; c < 3; ++c) {
                 p[c] = (uint8_t)(sums[y][x][c] * BACKDROP_LIGHT / 256);
             }
@@ -228,6 +248,7 @@ static int draw_picture_rgba(
 static int draw_picture(
     gaddr cursor, int pixels, int frame, int width, int height, uint64_t* tex0_out
 ) {
+    /* A picture larger than the GS's 1024 x 1024 texture limit is left to the game's routine. */
     if (width <= 0 || height <= 0 || width > 1024 || height > 1024) {
         return 0;
     }
@@ -237,10 +258,12 @@ static int draw_picture(
     openrac_frame_anchor(at < 0x02000000u ? at : 0);
     const float wider = openrac_game_picture_wider();
 
+    /* Only a full-width picture in a window wider than 4:3 has sides for a backdrop. */
     if (wider > 1.001f && width == 512 && height <= BACKDROP_HEIGHT * BACKDROP_SHRINK) {
         const uint8_t* rgba = (const uint8_t*)G((gaddr)pixels & 0x01FFFFFFu);
         const uint32_t hash = picture_hash(rgba, (uint32_t)width * (uint32_t)height * 4u);
 
+        /* The backdrop is made again only when the picture's pixels change. */
         if (s_backdrop_rows == 0 || s_backdrop_hash != hash) {
             s_backdrop_rows = make_backdrop(rgba, height);
             s_backdrop_hash = hash;
@@ -264,6 +287,7 @@ static int draw_picture(
 static int draw_picture_rgba(
     gaddr cursor, const uint8_t* rgba, int frame, int width, int height, uint64_t* tex0_out
 ) {
+    /* A picture larger than the GS's 1024 x 1024 texture limit is left to the game's routine. */
     if (width <= 0 || height <= 0 || width > 1024 || height > 1024) {
         return 0;
     }
@@ -297,6 +321,7 @@ static int draw_picture_rgba(
     q.flags = 2u | 16u;       /* a sprite, clamped */
     q.clamp = 1u | (1u << 2); /* CLAMP_1: clamp both ways */
 
+    /* With no room in the list, the game's routine draws the picture. */
     if (!openrac_ui_send(&q, cursor)) {
         return 0;
     }
@@ -305,9 +330,11 @@ static int draw_picture_rgba(
     const uint32_t hash = picture_hash(rgba, bytes);
     const int block = PICTURE_BLOCK;
 
+    /* The window's copy of the picture is loaded again only when its pixels or its block change. */
     if (block != s_block || hash != s_hash) {
         const openrac_game_image image = {block, width >> 6, 0, 0, 0, width, height, 0};
 
+        /* A picture at another block is dropped from the window before the new one loads. */
         if (s_block >= 0 && s_block != block) {
             openrac_game_forget_picture(s_block);
         }
@@ -321,7 +348,9 @@ static int draw_picture_rgba(
 
     const float wider = openrac_game_picture_wider();
 
+    /* Only a full-width picture in a window wider than 4:3 has sides for a backdrop. */
     if (wider > 1.001f && width == 512 && height <= BACKDROP_HEIGHT * BACKDROP_SHRINK) {
+        /* The backdrop is made and loaded again only when the picture's pixels change. */
         if (s_backdrop_rows == 0 || s_backdrop_hash != hash) {
             s_backdrop_rows = make_backdrop(rgba, height);
             s_backdrop_hash = hash;
@@ -338,9 +367,12 @@ static int draw_picture_rgba(
     return 1;
 }
 
+/* The boot program's picture routine (described in the file comment): the port draws it, or the
+ * game's routine runs. Returns its TEX0. */
 uint64_t func_003A9BE8(int pixels, int frame, int width, int height) {
     uint64_t tex0;
 
+    /* A picture the port does not draw goes through the game's own transfers. */
     if (!draw_picture(LIST_CURSOR, pixels, frame, width, height, &tex0)) {
         return (uint64_t)func_003A9BE8__game(pixels, frame, width, height);
     }
@@ -354,6 +386,7 @@ uint64_t func_003A9BE8(int pixels, int frame, int width, int height) {
 long long func_L01_004C61A0(int pixels, int frame, int width, int height) {
     uint64_t tex0;
 
+    /* A picture the port does not draw goes through the game's own transfers. */
     if (!draw_picture(rac3_ui2d_level().cursor, pixels, frame, width, height, &tex0)) {
         return func_L01_004C61A0__game(pixels, frame, width, height);
     }
@@ -366,6 +399,7 @@ long long func_L01_004C61A0(int pixels, int frame, int width, int height) {
 long long func_003A9830__frontbin(int pixels, int frame, int width, int height) {
     uint64_t tex0;
 
+    /* A picture the port does not draw goes through the game's own transfers. */
     if (!draw_picture(LIST_CURSOR, pixels, frame, width, height, &tex0)) {
         return func_003A9830__frontbin__game(pixels, frame, width, height);
     }
@@ -384,10 +418,13 @@ int rac3_picture_record(gaddr cursor, const uint8_t* rgba, int width, int height
 /* Each frame's display list as it is sent (host/dma.c): a picture no draw of this frame asked for
  * is forgotten, so that the GS memory at its block is what the game puts there again. */
 void rac3_picture_frame_sent(void) {
+    /* A picture no draw used this frame frees its GS block, so the game's own data shows there
+     * again. */
     if (s_block >= 0 && !s_used) {
         openrac_game_forget_picture(s_block);
         s_block = -1;
 
+        /* The backdrop goes with its picture. */
         if (s_backdrop_rows != 0) {
             openrac_game_forget_picture(BACKDROP_BLOCK);
             s_backdrop_rows = 0;
@@ -410,6 +447,8 @@ void rac3_picture_frame_sent(void) {
  * menu is as sharp and as wide as it was. No frame-buffer address is read or written. */
 #define PAUSE_PICTURE 0x52330003u
 
+/* Keeps the last frame drawn with the world in as the pause picture, in place of the game's
+ * frame read. */
 void func_L01_004C5F70(int to, int frame, int bytes) {
     (void)to;
     (void)frame;
@@ -417,6 +456,8 @@ void func_L01_004C5F70(int to, int frame, int bytes) {
     openrac_frame_snapshot_world(PAUSE_PICTURE);
 }
 
+/* Draws the kept pause picture over the whole window, where the game's tile transfers would have
+ * landed. */
 void func_L01_004C6030(int from, int frame, int bytes) {
     (void)from;
     (void)frame;

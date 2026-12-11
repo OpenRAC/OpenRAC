@@ -97,10 +97,12 @@ Rac3Ui2d rac3_ui2d_level(void) {
 /* Inside a font print: the quads drawn are glyphs of text. */
 static int g_glyphs = 0;
 
+/* Returns 12.4 x `sixteenths` on the chip's screen: the game's offset added, half a pixel taken. */
 static int to_screen_x(int sixteenths) {
     return sixteenths + SCREEN_OFX - 8;
 }
 
+/* Returns 12.4 y `sixteenths` as the chip's screen place, as to_screen_x does for x. */
 static int to_screen_y(int sixteenths) {
     return sixteenths + SCREEN_OFY - 8;
 }
@@ -140,10 +142,12 @@ static int glyph_corners(float x, float y, float w, float h, int snap, int out[4
     int y0 = (int)(y * 16.0f) + SCREEN_OFY - 8;
     int y1 = (int)((y + h) * 16.0f) + SCREEN_OFY - 9;
 
+    /* A glyph off the chip's used window is left out, as the game does. */
     if (x0 > 0x9000 || x1 < 0x7000 || y0 > 0x9000 || y1 < 0x7000) {
         return 0;
     }
 
+    /* Snapped corners sit on pixel centres. */
     if (snap) {
         x0 = (x0 & 0xFFF0) + 8;
         x1 = (x1 & 0xFFF0) + 8;
@@ -171,6 +175,7 @@ static const FontTables kBootFonts = {RAC3_ADDR(0x001D5B38u), RAC3_ADDR(0x001D5B
 static const FontTables kMpCoreFonts = {RAC3_MADDR(0x00241CE8u), RAC3_MADDR(0x00241CECu)};
 static const FontTables kMpMenuFonts = {RAC3_MADDR(0x00242820u), RAC3_MADDR(0x00242824u)};
 
+/* Returns the loaded level's font handle tables, at Veldin's places relocated to the level's. */
 static FontTables level_fonts(void) {
     const FontTables f = {
         OPENRAC_LDATA(1, RAC3_LADDR(1, 0x001D64F0u)),
@@ -211,6 +216,7 @@ static int send_flat(const openrac_game_ui_rect* q, gaddr cursor) {
     float ofx, ofy;
     origin(&ofx, &ofy);
 
+    /* Each corner goes from the chip's 12.4 to the game's 2D pixels, from the screen's origin. */
     for (int i = 0; i < 4; ++i) {
         quad.x[i] = ((float)(int)q->x[i] - ofx) / 16.0f;
         quad.y[i] = ((float)(int)q->y[i] - ofy) / 16.0f;
@@ -240,6 +246,7 @@ static int send_textured(const openrac_game_ui_rect* q, gaddr cursor) {
 
     memset(&quad, 0, sizeof(quad));
 
+    /* The multiplayer executable's getters are not wrapped, and an unnamed handle has no image. */
     if (rac3_exec_program() == RAC3_EXEC_MULTIPLAYER
         || !rac3_texture_image(q->tex0, hud_tables_of(cursor), &quad.image)) {
         return 0;
@@ -248,6 +255,7 @@ static int send_textured(const openrac_game_ui_rect* q, gaddr cursor) {
     float ofx, ofy;
     origin(&ofx, &ofy);
 
+    /* Each corner's place and texel go from 12.4 to pixels and texels. */
     for (int i = 0; i < 4; ++i) {
         quad.x[i] = ((float)(int)q->x[i] - ofx) / 16.0f;
         quad.y[i] = ((float)(int)q->y[i] - ofy) / 16.0f;
@@ -275,6 +283,7 @@ static int send_quad(const openrac_game_ui_rect* q, gaddr cursor) {
         return send_flat(q, cursor);
     }
 
+    /* A record with a texture the game's tables name draws through the 2D layer. */
     if ((q->flags & 8u) == 0 && q->tex0 != 0 && send_textured(q, cursor)) {
         return 1;
     }
@@ -289,10 +298,12 @@ static int send_quad(const openrac_game_ui_rect* q, gaddr cursor) {
  * a print whose getter is not wrapped (the multiplayer executable's), the page whose table words
  * hold the handle's TBP and CBP fields, from the current font's header. */
 static int glyph_page(unsigned long long tex0, openrac_game_ui_image* out) {
+    /* A wrapped getter kept the page against the handle; the multiplayer one is not wrapped. */
     if (rac3_exec_program() != RAC3_EXEC_MULTIPLAYER && rac3_texture_image(tex0, 0, out)) {
         return 1;
     }
 
+    /* A copy whose font tables are not known has no page to find. */
     if (!g_print.fonts_known) {
         return 0;
     }
@@ -300,6 +311,7 @@ static int glyph_page(unsigned long long tex0, openrac_game_ui_image* out) {
     const gaddr pages = GREF(gaddr, g_print.fonts.pages);
     const gaddr palettes = GREF(gaddr, g_print.fonts.palettes);
 
+    /* No font selected yet means no page tables to search. */
     if (pages == 0 || palettes == 0) {
         return 0;
     }
@@ -330,6 +342,7 @@ static unsigned long long font_tex0_kept(
     const gaddr palettes = GREF(gaddr, fonts->palettes);
     openrac_game_ui_image image;
 
+    /* Without a selected font's tables there is no page to keep. */
     if (pages != 0 && palettes != 0) {
         const int font = rac3_ui_font_index();
 
@@ -337,6 +350,7 @@ static unsigned long long font_tex0_kept(
             font, (uint32_t)page_word, (uint32_t)palette_word, 0xFFFFFFFFu, pages, palettes
         );
 
+        /* Only a page found in the font's header is kept against the handle. */
         if (page >= 0 && rac3_ui_font_page(font, page, &image)) {
             rac3_texture_keep_font(handle, &image);
         }
@@ -349,14 +363,17 @@ unsigned long long func_0038A0E0__game(int a, int b, int c, int d, int e);
 unsigned long long func_00389D00__frontbin__game(int a, int b, int c, int d, int e);
 unsigned long long func_L01_004047A8__game(int a, int b, int c, int d, int e);
 
+/* Runs the boot program's FontTex0 and keeps the page it names against the handle. */
 unsigned long long func_0038A0E0(int a, int b, int c, int d, int e) {
     return font_tex0_kept(func_0038A0E0__game(a, b, c, d, e), &kBootFonts, a, b);
 }
 
+/* Runs frontbin's FontTex0 and keeps the page it names against the handle. */
 unsigned long long func_00389D00__frontbin(int a, int b, int c, int d, int e) {
     return font_tex0_kept(func_00389D00__frontbin__game(a, b, c, d, e), &kBootFonts, a, b);
 }
 
+/* Runs the level's FontTex0 and keeps the page it names against the handle. */
 unsigned long long func_L01_004047A8(int a, int b, int c, int d, int e) {
     const FontTables fonts = level_fonts();
 
@@ -384,16 +401,19 @@ static void record_scissor(gaddr cursor, int x0, int x1, int y0, int y1) {
     openrac_ui_scissor(rect);
 }
 
+/* Records the boot program's scissor, then sets the game's. */
 void func_003A98B8(int x0, int x1, int y0, int y1) {
     record_scissor(kBoot.cursor, x0, x1, y0, y1);
     func_003A98B8__game(x0, x1, y0, y1);
 }
 
+/* Records frontbin's scissor, then sets the game's. */
 void func_003A9500__frontbin(int x0, int x1, int y0, int y1) {
     record_scissor(kBoot.cursor, x0, x1, y0, y1);
     func_003A9500__frontbin__game(x0, x1, y0, y1);
 }
 
+/* Records the level's scissor, then sets the game's; returns the game's result. */
 int func_L01_004C5C50(int x0, int x1, int y0, int y1) {
     record_scissor(rac3_ui2d_level().cursor, x0, x1, y0, y1);
     return func_L01_004C5C50__game(x0, x1, y0, y1);
@@ -404,16 +424,19 @@ static void note_glyph(int from_page) {
     static int log = -1;
     static unsigned pages = 0, older = 0;
 
+    /* The setting is read on the first call only. */
     if (log < 0) {
         log = openrac_env_string("OPENRAC_UI_LOG") != NULL;
     }
 
+    /* Without OPENRAC_UI_LOG nothing is counted or logged. */
     if (!log) {
         return;
     }
 
     from_page ? ++pages : ++older;
 
+    /* One line every 2000 glyphs keeps the log short. */
     if ((pages + older) % 2000 == 1) {
         fprintf(
             stderr, "ui2d: glyphs from their font page %u, as older records %u\n", pages, older
@@ -441,6 +464,7 @@ static int record_glyph_corners(
 
     note_glyph(from_page);
 
+    /* A glyph of a known page draws from the page's distance field. */
     if (from_page) {
         float ofx, ofy;
         origin(&ofx, &ofy);
@@ -453,12 +477,14 @@ static int record_glyph_corners(
         glyph.rect[2] = ((float)c[2] - ofx) / 16.0f;
         glyph.rect[3] = ((float)c[3] - ofy) / 16.0f;
 
+        /* A colour a corner when the print gave four, else the one colour. */
         for (int i = 0; i < 4; ++i) {
             glyph.rgba[i] = corners != NULL ? corners[i] : rgba;
         }
 
         anchor_at(0);
 
+        /* A glyph the window does not draw is counted, and the caller sends the game's packet. */
         if (!openrac_ui_draw_glyph(&glyph)) {
             ++g_print.sent;
             return 0;
@@ -476,6 +502,7 @@ static int record_glyph_corners(
     q.tex0 = tex0;
     q.flags = 1u;
 
+    /* Corner colours go with the record's corner flag. */
     if (corners != NULL) {
         memcpy(q.corners, corners, sizeof(q.corners));
         q.flags |= 4u;
@@ -483,6 +510,7 @@ static int record_glyph_corners(
 
     anchor_at(0);
 
+    /* A record the window does not take is counted as the game's. */
     if (!openrac_frame_ui_quad(&q)) {
         ++g_print.sent;
         return 0;
@@ -493,6 +521,7 @@ static int record_glyph_corners(
     return 1;
 }
 
+/* Records a glyph in one colour: record_glyph_corners with no corner colours. */
 static int record_glyph(
     const int c[4], int u, int v, int w, int h, uint32_t rgba, unsigned long long tex0
 ) {
@@ -523,10 +552,12 @@ static void drop_print_header(gaddr cursor, gaddr start) {
     const gaddr end = GREF(gaddr, cursor);
     gaddr h = start;
 
+    /* Search the list from the print's start for its packet's header. */
     while (h + 32 <= end) {
         const uint32_t tag = GREF(uint32_t, h), direct = GREF(uint32_t, h + 12);
         const uint32_t qwc = tag & 0xFFFFu;
 
+        /* A cnt tag with a VIF DIRECT of 6n + 1 quadwords is the print's header. */
         if ((tag & 0xFFFF0000u) == 0x10000000u && direct == (0x50000000u | qwc) && qwc % 6 == 1) {
             break;
         }
@@ -534,6 +565,7 @@ static void drop_print_header(gaddr cursor, gaddr start) {
         h += 16;
     }
 
+    /* No header found, or too much after it, means the list is not the print's packet. */
     if (h + 32 > end || end - (h + 32) > 256) {
         return; /* not the packet the print writes */
     }
@@ -550,12 +582,14 @@ typedef struct Print {
     gaddr start;
 } Print;
 
+/* Starts recording a print at the list's cursor; returns where its packet starts. */
 static Print print_begin(gaddr cursor, const FontTables* fonts) {
     const Print p = {GREF(gaddr, cursor)};
 
     g_print.anchor = p.start;
     g_print.fonts_known = fonts != NULL;
 
+    /* A print without known tables keeps the last tables, which it does not read. */
     if (fonts != NULL) {
         g_print.fonts = *fonts;
     }
@@ -568,9 +602,11 @@ static Print print_begin(gaddr cursor, const FontTables* fonts) {
     return p;
 }
 
+/* Ends a print, taking its unused header out when every glyph was drawn natively. */
 static void print_end(gaddr cursor, Print p) {
     --g_glyphs;
 
+    /* Only a print drawn wholly natively has its unused header taken out. */
     if (g_print.native > 0 && g_print.sent == 0) {
         drop_print_header(cursor, p.start);
     }
@@ -650,6 +686,7 @@ void func_L01_00410208(
     print_end(cursor, p);
 }
 
+/* Wraps the level's shaded print, recording its glyphs as func_0038F458 does. */
 void func_L01_00410A98(
     float a0,
     float a1,
@@ -692,10 +729,12 @@ static int glyph(
 ) {
     int c[4];
 
+    /* Outside a print the game's packet keeps the texels to the cell, so the game draws it. */
     if (g_glyphs <= 0) {
         return -1;
     }
 
+    /* A glyph off the chip's used window is left out, as the game does. */
     if (!glyph_corners(x, y, fw, fh, flag, c)) {
         return 0;
     }
@@ -703,6 +742,7 @@ static int glyph(
     return record_glyph(c, u, v, w, h, (uint32_t)t0, (unsigned long long)t1) ? 1 : -1;
 }
 
+/* Wraps the boot program's one-colour glyph: natively inside a print, else the game's. */
 int func_0038BA50(
     int u,
     int v,
@@ -721,6 +761,7 @@ int func_0038BA50(
     return r >= 0 ? r : func_0038BA50__game(u, v, w, h, t0, t1, flag, x, y, fw, fh);
 }
 
+/* Wraps the level's one-colour glyph, as func_0038BA50. */
 int func_L01_004064A8(
     int u,
     int v,
@@ -756,6 +797,7 @@ static int glyph_shaded(
 ) {
     int c[4];
 
+    /* Outside a print the game's packet keeps the texels to the cell, so the game draws it. */
     if (g_glyphs <= 0) {
         return -1;
     }
@@ -769,6 +811,7 @@ static int glyph_shaded(
     const int same =
         corners[1] == corners[0] && corners[2] == corners[0] && corners[3] == corners[0];
 
+    /* A glyph off the chip's used window is left out, as the game does. */
     if (!glyph_corners(x, y, fw, fh, flag, c)) {
         return 0;
     }
@@ -780,6 +823,7 @@ static int glyph_shaded(
                : -1;
 }
 
+/* Wraps the boot program's glyph with a colour a corner: natively in a print, else the game's. */
 int func_0038BC30(
     float x,
     float y,
@@ -798,6 +842,7 @@ int func_0038BC30(
     return r >= 0 ? r : func_0038BC30__game(x, y, fw, fh, u, v, w, h, colours, t1, flag);
 }
 
+/* Wraps the level's glyph with a colour a corner, as func_0038BC30. */
 int func_L01_00406688(
     int u,
     int v,
@@ -836,6 +881,7 @@ static int glyph_shadowed(
 ) {
     int c[4];
 
+    /* Outside a print the game's packet keeps the texels to the cell, so the game draws it. */
     if (g_glyphs <= 0) {
         return -1;
     }
@@ -845,6 +891,7 @@ static int glyph_shadowed(
     int y0 = (int)(sy * 16.0f) + SCREEN_OFY - 8;
     int y1 = (int)((sy + sh) * 16.0f) + SCREEN_OFY - 8;
 
+    /* A glyph off the chip's used window is left out with its shadow, as the game does. */
     if (x0 > 0x9000 || x1 < 0x7000 || y0 > 0x9000 || y1 < 0x7000) {
         return 0;
     }
@@ -852,7 +899,9 @@ static int glyph_shadowed(
     const int ddx = (int)(dx * 16.0f), ddy = (int)(dy * 16.0f);
     int shadow[4] = {x0 + ddx, y0 + ddy, x1 + ddx, y1 + ddy};
 
+    /* Snapped corners sit on pixel centres, the shadow's too. */
     if (snap) {
+        /* Snap each of the shadow's corners. */
         for (int i = 0; i < 4; ++i) {
             shadow[i] = (shadow[i] & 0xFFF0) + 8;
         }
@@ -863,6 +912,7 @@ static int glyph_shadowed(
 
     c[0] = x0, c[1] = y0, c[2] = x1, c[3] = y1;
 
+    /* A shadow the window does not draw leaves the whole glyph to the game. */
     if (!record_glyph(shadow, x, y, w, h, (uint32_t)t1, (unsigned long long)t2)) {
         return -1;
     }
@@ -872,6 +922,7 @@ static int glyph_shadowed(
     return 1;
 }
 
+/* Wraps the boot program's glyph with its drop shadow: natively inside a print, else the game's. */
 int func_0038BE10(
     float sx,
     float sy,
@@ -893,6 +944,7 @@ int func_0038BE10(
     return r >= 0 ? r : func_0038BE10__game(sx, sy, sw, sh, dx, dy, x, y, w, h, t0, t1, t2, snap);
 }
 
+/* Wraps the level's shadowed glyph, as func_0038BE10. */
 int func_L01_00406868(
     int x,
     int y,
@@ -933,6 +985,7 @@ static int glyph_quad(
     /* Inside a print, a glyph of the font's page (the button icons in a text): from the page. */
     openrac_ui_glyph glyph;
 
+    /* A glyph of a print whose page is known draws from the page. */
     if (g_glyphs > 0 && glyph_page((unsigned long long)a9, &glyph.page)) {
         float vx, vy;
         rac3_ui_view_corner(&vx, &vy);
@@ -945,6 +998,7 @@ static int glyph_quad(
         glyph.rect[2] = (float)(x + w) - 0.5f + vx;
         glyph.rect[3] = (float)(y + h) - 0.5f + vy;
 
+        /* The glyph quad has one colour for every corner. */
         for (int i = 0; i < 4; ++i) {
             glyph.rgba[i] = (uint32_t)a8;
         }
@@ -975,17 +1029,21 @@ static int glyph_quad(
     return send_quad(&q, cursor);
 }
 
+/* Wraps the boot program's glyph quad: through the window, else the game's packet. */
 void func_0038B8B0(
     int x, int y, int w, int h, int u, int v, int uw, int vh, long long a8, long long a9
 ) {
+    /* A quad the window does not draw goes out as the game's packet. */
     if (!glyph_quad(kBoot.cursor, x, y, w, h, u, v, uw, vh, a8, a9)) {
         func_0038B8B0__game(x, y, w, h, u, v, uw, vh, a8, a9);
     }
 }
 
+/* Wraps the level's glyph quad, as func_0038B8B0. */
 void func_L01_00406078(
     int x, int y, int w, int h, int u, int v, int uw, int vh, long long a8, long long a9
 ) {
+    /* A quad the window does not draw goes out as the game's packet. */
     if (!glyph_quad(rac3_ui2d_level().cursor, x, y, w, h, u, v, uw, vh, a8, a9)) {
         func_L01_00406078__game(x, y, w, h, u, v, uw, vh, a8, a9);
     }
@@ -1020,6 +1078,7 @@ static int turned_glyph_quad(
 
     memset(&q, 0, sizeof(q));
 
+    /* Each corner goes to the chip's 12.4 with the game's offset, cut to 16 bits. */
     for (int i = 0; i < 4; ++i) {
         q.x[i] = (uint32_t)to_screen_x((int)px[i] << 4) & 0xFFFFu;
         q.y[i] = (uint32_t)to_screen_y((int)py[i] << 4) & 0xFFFFu;
@@ -1035,6 +1094,7 @@ static int turned_glyph_quad(
     return send_quad(&q, cursor);
 }
 
+/* Wraps the boot program's turned glyph quad, turned by the program's own sine and cosine. */
 void func_0038B500(
     int x,
     int y,
@@ -1050,11 +1110,13 @@ void func_0038B500(
 ) {
     const float s = func_0038D490(ang), c = func_0038D478(ang);
 
+    /* A quad the window does not draw goes out as the game's packet. */
     if (!turned_glyph_quad(kBoot.cursor, x, y, w, h, u, v, du, dv, s, c, col, tex)) {
         func_0038B500__game(x, y, w, h, u, v, du, dv, ang, col, tex);
     }
 }
 
+/* Wraps the level's turned glyph quad, as func_0038B500. */
 void func_L01_00405CC8(
     int x,
     int y,
@@ -1070,6 +1132,7 @@ void func_L01_00405CC8(
 ) {
     const float s = func_L01_0040E910(ang), c = func_L01_0040E8F8(ang);
 
+    /* A quad the window does not draw goes out as the game's packet. */
     if (!turned_glyph_quad(rac3_ui2d_level().cursor, x, y, w, h, u, v, du, dv, s, c, col, tex)) {
         func_L01_00405CC8__game(x, y, w, h, u, v, du, dv, ang, col, tex);
     }
@@ -1117,6 +1180,7 @@ static int rotated_sprite(
 
     memset(&q, 0, sizeof(q));
 
+    /* Each corner goes to the chip's 12.4 with the game's offset, cut to 16 bits. */
     for (int i = 0; i < 4; ++i) {
         q.x[i] = (uint32_t)to_screen_x((int)(cx[i] * 16.0f)) & 0xFFFFu;
         q.y[i] = (uint32_t)to_screen_y((int)(cy[i] * 16.0f)) & 0xFFFFu;
@@ -1131,6 +1195,7 @@ static int rotated_sprite(
     return send_quad(&q, cursor);
 }
 
+/* Wraps the boot program's turned sprite: through the window, else the game's packet. */
 void func_0038C0B8(
     float px,
     float py,
@@ -1149,11 +1214,13 @@ void func_0038C0B8(
 ) {
     const float s = func_0038D490(ang), c = func_0038D478(ang);
 
+    /* A sprite the window does not draw goes out as the game's packet. */
     if (!rotated_sprite(kBoot.cursor, px, py, sx, sy, s, c, w, h, tex, z, rgba, fx, fy, ax, ay)) {
         func_0038C0B8__game(px, py, sx, sy, ang, w, h, tex, z, rgba, fx, fy, ax, ay);
     }
 }
 
+/* Wraps the level's turned sprite, as func_0038C0B8. */
 void func_L01_00406B10(
     float px,
     float py,
@@ -1172,6 +1239,7 @@ void func_L01_00406B10(
 ) {
     const float s = func_L01_0040E910(ang), c = func_L01_0040E8F8(ang);
 
+    /* A sprite the window does not draw goes out as the game's packet. */
     if (!rotated_sprite(
             rac3_ui2d_level().cursor, px, py, sx, sy, s, c, w, h, tex, z, rgba, fx, fy, ax, ay
         )) {
@@ -1189,6 +1257,7 @@ static int ring_segment(
 
     memset(&q, 0, sizeof(q));
 
+    /* Each corner's XYZ2, UV word and colour unpack into the record. */
     for (int i = 0; i < 4; ++i) {
         const uint64_t w = GREF(uint64_t, xyz + 8u * (gaddr)i);
         const uint32_t t = GREF(uint32_t, uv + 4u * (gaddr)i);
@@ -1208,13 +1277,17 @@ static int ring_segment(
     return send_quad(&q, cursor);
 }
 
+/* Wraps the boot program's ring segment: through the window, else the game's packet. */
 void func_0038C518(gaddr xyz, gaddr uv, gaddr colours, long long tex0, int clamped) {
+    /* A segment the window does not draw goes out as the game's packet. */
     if (!ring_segment(kBoot.cursor, xyz, uv, colours, tex0, clamped)) {
         func_0038C518__game(xyz, uv, colours, tex0, clamped);
     }
 }
 
+/* Wraps the level's ring segment, as func_0038C518. */
 void func_L01_00406F70(gaddr xyz, gaddr uv, gaddr colours, long long tex0, int clamped) {
+    /* A segment the window does not draw goes out as the game's packet. */
     if (!ring_segment(rac3_ui2d_level().cursor, xyz, uv, colours, tex0, clamped)) {
         func_L01_00406F70__game(xyz, uv, colours, tex0, clamped);
     }
@@ -1229,6 +1302,7 @@ static int shaded_box(gaddr cursor, gaddr xyz, gaddr colours) {
 
     memset(&q, 0, sizeof(q));
 
+    /* Corners go in strip order; the first two take the left colour. */
     for (int i = 0; i < 4; ++i) {
         const uint64_t w = GREF(uint64_t, xyz + 8u * (gaddr)order[i]);
 
@@ -1243,13 +1317,17 @@ static int shaded_box(gaddr cursor, gaddr xyz, gaddr colours) {
     return send_quad(&q, cursor);
 }
 
+/* Wraps the boot program's shaded box: through the window, else the game's packet. */
 void func_0038C628(gaddr xyz, gaddr colours) {
+    /* A box the window does not draw goes out as the game's packet. */
     if (!shaded_box(kBoot.cursor, xyz, colours)) {
         func_0038C628__game(xyz, colours);
     }
 }
 
+/* Wraps the level's shaded box, as func_0038C628. */
 void func_L01_00407080(gaddr xyz, gaddr colours) {
+    /* A box the window does not draw goes out as the game's packet. */
     if (!shaded_box(rac3_ui2d_level().cursor, xyz, colours)) {
         func_L01_00407080__game(xyz, colours);
     }
@@ -1279,7 +1357,9 @@ static int flat_box(gaddr cursor, int y0, int y1, int x0, int x1, unsigned long 
     return send_quad(&q, cursor);
 }
 
+/* Wraps the boot program's flat box: through the window, else the game's packet. */
 void func_0038B310(int y0, int y1, int x0, int x1, unsigned long long c) {
+    /* A box the window does not draw goes out as the game's packet. */
     if (!flat_box(kBoot.cursor, y0, y1, x0, x1, c)) {
         func_0038B310__game(y0, y1, x0, x1, c);
     }
@@ -1292,6 +1372,7 @@ void func_0038B310(int y0, int y1, int x0, int x1, unsigned long long c) {
 static int blended_box(gaddr cursor, int y0, int y1, int x0, int x1, unsigned long long c) {
     const int blend = rac3_flat_box_blend();
 
+    /* Only a box drawn after a blend change, in a native frame, is a blended fill. */
     if (blend < 0 || !openrac_frame_native()) {
         return 0;
     }
@@ -1299,6 +1380,7 @@ static int blended_box(gaddr cursor, int y0, int y1, int x0, int x1, unsigned lo
     const int w = GREF(int16_t, rac3_ui_frame() + 0x150u);
     const int h = GREF(int16_t, rac3_ui_frame() + 0x152u);
 
+    /* Only a box over the whole screen is a fill. */
     if (x0 > 0 || y0 > 0 || x1 < w || y1 < h) {
         return 0;
     }
@@ -1309,11 +1391,14 @@ static int blended_box(gaddr cursor, int y0, int y1, int x0, int x1, unsigned lo
     return 1;
 }
 
+/* Wraps the level's flat box: a blended fill over the whole screen, else as func_0038B310. */
 void func_L01_00405AD8(int y0, int y1, int x0, int x1, unsigned long long c) {
+    /* A whole-screen blended box is the fill alone. */
     if (blended_box(rac3_ui2d_level().cursor, y0, y1, x0, x1, c)) {
         return;
     }
 
+    /* A box the window does not draw goes out as the game's packet. */
     if (!flat_box(rac3_ui2d_level().cursor, y0, y1, x0, x1, c)) {
         func_L01_00405AD8__game(y0, y1, x0, x1, c);
     }
@@ -1334,6 +1419,7 @@ void func_L01_00405AD8(int y0, int y1, int x0, int x1, unsigned long long c) {
 static int darken(gaddr cursor, gaddr packet, int r, int g, int b, int a) {
     (void)packet;
 
+    /* Without native frames the game's packet draws the darkening. */
     if (!openrac_frame_native()) {
         return 0;
     }
@@ -1346,7 +1432,9 @@ static int darken(gaddr cursor, gaddr packet, int r, int g, int b, int a) {
     return 1;
 }
 
+/* Wraps the boot program's darkening: a fill of the window, else the game's packet. */
 void func_0038B200(int r, int g, int b, int a) {
+    /* A darkening the window does not draw goes out as the game's packet. */
     if (!darken(kBoot.cursor, DARKEN_PACKET, r, g, b, a)) {
         func_0038B200__game(r, g, b, a);
     }
@@ -1406,12 +1494,14 @@ void func_L20_003D7220(gaddr position, int tex, int alpha, float a, float b, flo
 /* Set while the weapon upgrade's frame routine runs (func_L01_004CA8C8, below). */
 static int g_upgrade_frame;
 
+/* Wraps the level's darkening, as func_0038B200, leaving out the weapon upgrade's clear. */
 void func_L01_004059C8(int r, int g, int b, int a) {
     /* The upgrade's black at full strength is its frame's clear, not a fill (below). */
     if (g_upgrade_frame && a >= 0x80) {
         return;
     }
 
+    /* A darkening the window does not draw goes out as the game's packet. */
     if (!darken(rac3_ui2d_level().cursor, DARKEN_PACKET, r, g, b, a)) {
         func_L01_004059C8__game(r, g, b, a);
     }
@@ -1439,7 +1529,7 @@ void func_L01_004CA8C8(void) {
  * frontbin's func_0038A238, the levels' func_L01_00404D80, each given the number of frames): a loop
  * that, a frame at a time, sends the draw environment without a clear and then a fixed packet of
  * sixteen 32-pixel sprites (0x00141990, the darkening's packet: black, z writes masked, blended by
- * the RGBAQ alpha it set just before) with an alpha that climbs from 0x80 - (n - 1) * 128 / n to 0x80,
+ * the RGBAQ alpha it set before) with an alpha that climbs from 0x80 - (n - 1) * 128 / n to 0x80,
  * and waits for the frame. The loop is the game's instructions; the packet is a flat black fill of
  * the whole picture at that alpha, recorded at the list's place as the darkening is, and no
  * packet of the game's is sent (the draw environment and the register writes stay). When the window
@@ -1449,7 +1539,9 @@ void func_L01_004CA8C8(void) {
 #define FADE_TAG 0x30000014u
 #define FADE_CODE 0x50000014u
 
+/* Draws one step of the fade at `alpha`, else writes the game's ref tag to its fixed packet. */
 static void fade_black(gaddr cursor, int alpha) {
+    /* A fade step the window draws sends nothing of the game's. */
     if (darken(cursor, FADE_PACKET, 0, 0, 0, alpha)) {
         return;
     }
@@ -1470,6 +1562,7 @@ static int fade_alpha(int i) {
 
 #define FADE_COUNTER_BOOT RAC3_ADDR(0x001D9BC8u)
 
+/* Runs the boot program's fade to black over `frames` frames, each step's packet as a fill. */
 void func_0038A618(int frames) {
     int i = frames - 1;
 
@@ -1478,6 +1571,7 @@ void func_0038A618(int frames) {
     GREF(int32_t, FADE_COUNTER_BOOT) += 1;
     func_003A94C0();
 
+    /* Count `i` down to 0, one frame of the fade each pass. */
     while (i >= 0) {
         func_00392698();
         func_00392730(1);
@@ -1512,6 +1606,7 @@ void func_0038A238__frontbin(int frames) {
     GREF(int32_t, FADE_COUNTER_BOOT) += 1;
     func_003A9108__frontbin();
 
+    /* Count `i` down to 0, one frame of the fade each pass. */
     while (i >= 0) {
         func_003922B8__frontbin();
         func_00392350__frontbin(1);
@@ -1541,6 +1636,7 @@ void func_0038A238__frontbin(int frames) {
  * places; each level has the copy at its own). */
 #define FADE_COUNTER_LEVEL OPENRAC_LDATA(1, RAC3_LADDR(1, 0x001DF948u))
 
+/* Runs the levels' fade to black, as func_0038A618, on the level's counter and list. */
 int func_L01_00404D80(int frames) {
     int i = frames - 1;
 
@@ -1549,6 +1645,7 @@ int func_L01_00404D80(int frames) {
     GREF(int32_t, FADE_COUNTER_LEVEL) += 1;
     func_L01_004C5810();
 
+    /* Count `i` down to 0, one frame of the fade each pass. */
     while (i >= 0) {
         func_L01_004152F8();
         func_L01_00415390(1);
@@ -1586,18 +1683,23 @@ int func_L01_00404D80(int frames) {
  * (no recording, OPENRAC_UI_REPLAY) the game's routine runs.
  */
 void func_00392AC8(void) {
+    /* While the window draws from records the copy has nothing to hand over. */
     if (!openrac_frame_native()) {
         func_00392AC8__game();
     }
 }
 
+/* Wraps frontbin's copy of the frame, as func_00392AC8. */
 void func_003926E8__frontbin(void) {
+    /* While the window draws from records the copy has nothing to hand over. */
     if (!openrac_frame_native()) {
         func_003926E8__frontbin__game();
     }
 }
 
+/* Wraps the levels' copy of the frame, as func_00392AC8. */
 void func_L01_00415728(void) {
+    /* While the window draws from records the copy has nothing to hand over. */
     if (!openrac_frame_native()) {
         func_L01_00415728__game();
     }
@@ -1613,10 +1715,12 @@ void func_L01_00415728(void) {
 #define LETTERBOX_BYTES 0x80u
 #define SCREEN_EDGES RAC3_ADDR(0x001D4BD0u)
 
+/* Takes the letterbox's packet back out of the list and draws its two bars through the window. */
 static void letterbox_bars(gaddr cursor, gaddr start, gaddr height) {
     const gaddr end = GREF(gaddr, cursor);
     const int n = GREF(int32_t, height);
 
+    /* No bars sent, or a packet of another size, leaves the list as it is. */
     if (end - start != LETTERBOX_BYTES || n <= 0) {
         return; /* nothing sent (no bars, or the cutscene setting's off) */
     }
@@ -1635,9 +1739,11 @@ static void letterbox_bars(gaddr cursor, gaddr start, gaddr height) {
     GREF(gaddr, cursor) = start;
     rac3_ui_adapter_install();
 
+    /* Draw the top bar, then the bottom one. */
     for (int i = 0; i < 2; ++i) {
         anchor_at(cursor);
 
+        /* When replaying, the game's packet stays in the list. */
         if (!openrac_ui_draw_rect(NULL, bars[i], NULL, black, OPENRAC_UI_FLAT)) {
             GREF(gaddr, cursor) = end; /* replaying: the game's packet is still there */
             return;
@@ -1645,6 +1751,7 @@ static void letterbox_bars(gaddr cursor, gaddr start, gaddr height) {
     }
 }
 
+/* Wraps the boot program's letterbox: the game keeps the height, the window draws the bars. */
 void func_0038AD28(void) {
     const gaddr start = GREF(gaddr, kBoot.cursor);
 
@@ -1652,6 +1759,7 @@ void func_0038AD28(void) {
     letterbox_bars(kBoot.cursor, start, RAC3_ADDR(0x001D9BE0u));
 }
 
+/* Wraps the levels' letterbox, as func_0038AD28; returns the game's result. */
 int func_L01_004054F0(void) {
     const gaddr cursor = rac3_ui2d_level().cursor;
     const gaddr start = GREF(gaddr, cursor);
@@ -1680,6 +1788,7 @@ int func_L01_004054F0(void) {
  */
 #define WIDGET_VERTICES 0x70000000u
 
+/* Sets corner `i` of `quad` from a posed vertex: its place, texels and colour. Returns 1. */
 static int widget_corner(
     gaddr mesh_vertex, float tw, float th, float ofx, float ofy, openrac_ui_quad* quad, int i
 ) {
@@ -1697,9 +1806,11 @@ static int widget_corner(
     return 1;
 }
 
+/* Takes what a Widget3D sprite sent out of the list and draws its quads from the posed mesh. */
 static void widget_sprite(gaddr cursor, gaddr start, gaddr mesh) {
     const gaddr end = GREF(gaddr, cursor);
 
+    /* Nothing sent, no mesh, or replayed packets leave the list as it is. */
     if (end == start || mesh == 0 || !openrac_frame_native()) {
         return; /* nothing drawn (no colour), or the game's packets are replayed */
     }
@@ -1711,10 +1822,12 @@ static void widget_sprite(gaddr cursor, gaddr start, gaddr mesh) {
     const gaddr table = GREF(gaddr, mesh + 0x18u);
     const gaddr data = GREF(gaddr, mesh + 0x1Cu);
 
+    /* A mesh whose counts look wrong is not read, and the game's packets stay. */
     if (list == 0 || vertices <= 0 || vertices > 256 || quads <= 0 || quads > 4096) {
         return;
     }
 
+    /* A mesh of no textures starts its list one entry later. */
     if (textures == 0) {
         list += 4u;
     }
@@ -1731,19 +1844,23 @@ static void widget_sprite(gaddr cursor, gaddr start, gaddr mesh) {
     float tw = 1.0f, th = 1.0f;
     static const int order[4] = {0, 1, 3, 2};
 
+    /* Read the list until `quads` quads are drawn; texture choices do not count. */
     for (int n = 0; n < quads; list += 4u) {
         const uint32_t w = GREF(uint32_t, list);
 
+        /* An entry with its top 24 bits set chooses a texture by its low byte. */
         if (textures != 0 && ((int32_t)w >> 8) == -1) {
             const int index = (int)(w & 0xFFu);
 
             texture = index < textures ? index : -1;
 
+            /* A valid index sets the image the next quads read. */
             if (texture >= 0) {
                 const gaddr e = table + 16u * (gaddr)texture;
                 const int log2_width = GREF(int16_t, e + 0xCu);
                 const int log2_height = GREF(int16_t, e + 0xEu);
 
+                /* A log2 size past 10 is not a texture, so the next quads are skipped. */
                 if (log2_width < 0 || log2_width > 10 || log2_height < 0 || log2_height > 10) {
                     texture = -1;
                     continue;
@@ -1764,10 +1881,12 @@ static void widget_sprite(gaddr cursor, gaddr start, gaddr mesh) {
 
         ++n;
 
+        /* Quads before a texture is chosen are the game's placeholder. */
         if (textures != 0 && texture < 0) {
             continue; /* no texture chosen yet: the game's placeholder, nothing of the mesh's */
         }
 
+        /* The corners are drawn in the order 0, 1, 3, 2 of the quad's vertex bytes. */
         for (int i = 0; i < 4; ++i) {
             const unsigned v = (w >> (8 * order[i])) & 0xFFu;
 
@@ -1788,6 +1907,7 @@ void func_003AA780(gaddr a0, float a1, float a2, int a3, float a4, gaddr a5) {
     widget_sprite(kBoot.cursor, start, a0);
 }
 
+/* Wraps the levels' Widget3D sprite, as func_003AA780. */
 void func_L01_004CBC60(gaddr a0, float a1, float a2, int a3, float a4, gaddr a5) {
     const gaddr cursor = rac3_ui2d_level().cursor;
     const gaddr start = GREF(gaddr, cursor);
@@ -1825,6 +1945,7 @@ static int hud_sprite_turned(
      * SendImage keeps it, textures.c): no TEX0. Its corners in the whole screen's pixels. */
     openrac_game_ui_image image;
 
+    /* A HUD image its bank names draws through the 2D layer with no TEX0. */
     if (rac3_hud_image(u->hud_entries, tex, &image)) {
         float vx, vy;
         rac3_ui_view_corner(&vx, &vy);
@@ -1833,6 +1954,7 @@ static int hud_sprite_turned(
         memset(&quad, 0, sizeof(quad));
         quad.image = image;
 
+        /* Corners cut to whole pixels in the whole screen's place; texels span the image. */
         for (int i = 0; i < 4; ++i) {
             quad.x[i] = (float)(int)px[i] - 0.5f + vx;
             quad.y[i] = (float)(int)py[i] - 0.5f + vy;
@@ -1845,6 +1967,7 @@ static int hud_sprite_turned(
         rac3_ui_adapter_install();
         anchor_at(u->cursor);
 
+        /* A quad the window does not draw falls back to a record with the TEX0. */
         if (openrac_ui_draw_quad(&quad)) {
             return 1;
         }
@@ -1854,6 +1977,7 @@ static int hud_sprite_turned(
 
     memset(&q, 0, sizeof(q));
 
+    /* Each corner goes to the chip's 12.4 with the game's offset, cut to 16 bits. */
     for (int i = 0; i < 4; ++i) {
         q.x[i] = (uint32_t)to_screen_x((int)px[i] << 4) & 0xFFFFu;
         q.y[i] = (uint32_t)to_screen_y((int)py[i] << 4) & 0xFFFFu;
@@ -1870,22 +1994,26 @@ static int hud_sprite_turned(
     return send_quad(&q, u->cursor);
 }
 
+/* Wraps the boot program's turned HUD sprite with a colour a corner. */
 void func_00397680(int tex, float x, float y, float w, float h, gaddr colours, float ang) {
     const float s = func_0038D490(ang), c = func_0038D478(ang);
 
     const unsigned long long tex0 = (unsigned long long)func_00396E18(tex);
 
+    /* A sprite the window does not draw goes out as the game's packet. */
     if (!hud_sprite_turned(&kBoot, tex, tex0, colours, x, y, w, h, s, c)) {
         func_00397680__game(tex, x, y, w, h, colours, ang);
     }
 }
 
+/* Wraps the level's turned HUD sprite, as func_00397680. */
 void func_L01_00420AE8(int tex, gaddr colours, float x, float y, float w, float h, float ang) {
     const Rac3Ui2d u = rac3_ui2d_level();
     const float s = func_L01_0040E910(ang), c = func_L01_0040E8F8(ang);
 
     const unsigned long long tex0 = (unsigned long long)func_L01_00420080(tex);
 
+    /* A sprite the window does not draw goes out as the game's packet. */
     if (!hud_sprite_turned(&u, tex, tex0, colours, x, y, w, h, s, c)) {
         func_L01_00420AE8__game(tex, colours, x, y, w, h, ang);
     }
@@ -1920,6 +2048,7 @@ static int hud_quad_turned(
 
     memset(&q, 0, sizeof(q));
 
+    /* Each corner is 12.4 already, so it only takes the game's offset. */
     for (int i = 0; i < 4; ++i) {
         q.x[i] = (uint32_t)to_screen_x((int)px[i]) & 0xFFFFu;
         q.y[i] = (uint32_t)to_screen_y((int)py[i]) & 0xFFFFu;
@@ -1934,10 +2063,12 @@ static int hud_quad_turned(
     return send_quad(&q, cursor);
 }
 
+/* Wraps the boot program's turned HUD quad, at the boot program's HUD depth. */
 void func_00397A18(float x, float y, float w, float h, float ang, int tw, int th, long long tex0) {
     const float s = func_0038D490(ang), c = func_0038D478(ang);
     const uint32_t z = GREF(uint32_t, RAC3_ADDR(0x001D9E94u));
 
+    /* A quad the window does not draw goes out as the game's packet. */
     if (!hud_quad_turned(kBoot.cursor, x, y, w, h, s, c, tw, th, (unsigned long long)tex0, z)) {
         func_00397A18__game(x, y, w, h, ang, tw, th, tex0);
     }
@@ -1955,6 +2086,7 @@ float func_L01_00421278(
     const float s = func_L01_0040E910(ang), c = func_L01_0040E8F8(ang);
     const uint32_t z = GREF(uint32_t, u.hud_depth);
 
+    /* A quad the window does not draw goes out as the game's packet. */
     if (!hud_quad_turned(u.cursor, x, y, w, h, s, c, tw, th, (unsigned long long)tex0, z)) {
         return func_L01_00421278__game(tw, th, tex0, x, y, w, h, ang);
     }
@@ -1979,11 +2111,13 @@ int mp_func_00299218(int x0, int x1, int y0, int y1) {
     return mp_func_00299218__game(x0, x1, y0, y1);
 }
 
+/* Records level 39's scissor, then sets the game's; returns the game's result. */
 int mp_func_L39_005FD128(int x0, int x1, int y0, int y1) {
     record_scissor(MP_MENUS_CURSOR, x0, x1, y0, y1);
     return mp_func_L39_005FD128__game(x0, x1, y0, y1);
 }
 
+/* Wraps the multiplayer core's print, recording its glyphs with the core's font tables. */
 void mp_func_00281240(
     float a0,
     float a1,
@@ -2005,6 +2139,7 @@ void mp_func_00281240(
     print_end(MP_CURSOR, p);
 }
 
+/* Wraps level 39's print, recording its glyphs with the menus' font tables. */
 void mp_func_L39_00592238(
     float a0,
     float a1,
@@ -2045,6 +2180,7 @@ void mp_func_L39_00592238(
     }
 MP_GLYPH(mp_func_0027F7A0)
 
+/* Wraps the multiplayer core's glyph with a colour a corner, as func_0038BC30. */
 int mp_func_0027F980(
     int u,
     int v,
@@ -2063,6 +2199,7 @@ int mp_func_0027F980(
     return r >= 0 ? r : mp_func_0027F980__game(u, v, w, h, colours, t1, flag, x, y, fw, fh);
 }
 
+/* Wraps level 39's glyph with a colour a corner, as func_0038BC30. */
 int mp_func_L39_0058BD90(
     int u,
     int v,
@@ -2081,6 +2218,7 @@ int mp_func_L39_0058BD90(
     return r >= 0 ? r : mp_func_L39_0058BD90__game(u, v, w, h, colours, t1, flag, x, y, fw, fh);
 }
 
+/* Wraps level 39's shaded print, recording its glyphs with the menus' font tables. */
 void mp_func_L39_00592AC8(
     float a0,
     float a1,
@@ -2201,37 +2339,49 @@ MP_TURNED_GLYPH_QUAD(
     mp_func_L39_0058B4B8, MP_MENUS_CURSOR, mp_func_L39_00590A80, mp_func_L39_00590A68
 )
 
+/* Wraps the multiplayer core's shaded box, as func_0038C628. */
 void mp_func_0027FE08(gaddr xyz, gaddr colours) {
+    /* A box the window does not draw goes out as the game's packet. */
     if (!shaded_box(MP_CURSOR, xyz, colours)) {
         mp_func_0027FE08__game(xyz, colours);
     }
 }
 
+/* Wraps level 39's shaded box, as func_0038C628. */
 void mp_func_L39_0058C678(gaddr xyz, gaddr colours) {
+    /* A box the window does not draw goes out as the game's packet. */
     if (!shaded_box(MP_MENUS_CURSOR, xyz, colours)) {
         mp_func_L39_0058C678__game(xyz, colours);
     }
 }
 
+/* Wraps the multiplayer core's flat box, as func_0038B310. */
 void mp_func_0027EEB8(int y0, int y1, int x0, int x1, unsigned long long c) {
+    /* A box the window does not draw goes out as the game's packet. */
     if (!flat_box(MP_CURSOR, y0, y1, x0, x1, c)) {
         mp_func_0027EEB8__game(y0, y1, x0, x1, c);
     }
 }
 
+/* Wraps level 39's flat box, as func_0038B310. */
 void mp_func_L39_0058B2C8(int y0, int y1, int x0, int x1, unsigned long long c) {
+    /* A box the window does not draw goes out as the game's packet. */
     if (!flat_box(MP_MENUS_CURSOR, y0, y1, x0, x1, c)) {
         mp_func_L39_0058B2C8__game(y0, y1, x0, x1, c);
     }
 }
 
+/* Wraps the multiplayer core's darkening, as func_0038B200. */
 void mp_func_0027EDA8(int r, int g, int b, int a) {
+    /* A darkening the window does not draw goes out as the game's packet. */
     if (!darken(MP_CURSOR, MP_DARKEN_PACKET, r, g, b, a)) {
         mp_func_0027EDA8__game(r, g, b, a);
     }
 }
 
+/* Wraps level 39's darkening, as func_0038B200. */
 void mp_func_L39_0058B1B8(int r, int g, int b, int a) {
+    /* A darkening the window does not draw goes out as the game's packet. */
     if (!darken(MP_MENUS_CURSOR, MP_DARKEN_PACKET, r, g, b, a)) {
         mp_func_L39_0058B1B8__game(r, g, b, a);
     }
@@ -2245,21 +2395,25 @@ static const Rac3Ui2d kMpCore = {MP_CURSOR, RAC3_MADDR(0x00244428u), RAC3_MADDR(
 static const Rac3Ui2d kMpMenus =
     {MP_MENUS_CURSOR, RAC3_LADDR(39, 0x0024BD00u), RAC3_LADDR(39, 0x0024BD04u), 0};
 
+/* Wraps the multiplayer core's turned HUD sprite, as func_00397680. */
 void mp_func_00284F80(int tex, gaddr colours, float x, float y, float w, float h, float ang) {
     const float s = mp_func_002804B0(ang), c = mp_func_00280498(ang);
 
     const unsigned long long tex0 = mp_func_00284D30(tex);
 
+    /* A sprite the window does not draw goes out as the game's packet. */
     if (!hud_sprite_turned(&kMpCore, tex, tex0, colours, x, y, w, h, s, c)) {
         mp_func_00284F80__game(tex, colours, x, y, w, h, ang);
     }
 }
 
+/* Wraps level 39's turned HUD sprite, as func_00397680. */
 void mp_func_L39_0059CFD0(int tex, gaddr colours, float x, float y, float w, float h, float ang) {
     const float s = mp_func_L39_00590A80(ang), c = mp_func_L39_00590A68(ang);
 
     const unsigned long long tex0 = mp_func_L39_0059C910(tex);
 
+    /* A sprite the window does not draw goes out as the game's packet. */
     if (!hud_sprite_turned(&kMpMenus, tex, tex0, colours, x, y, w, h, s, c)) {
         mp_func_L39_0059CFD0__game(tex, colours, x, y, w, h, ang);
     }
@@ -2274,6 +2428,7 @@ void mp_func_00285318(
     const float s = mp_func_002804B0(ang), c = mp_func_00280498(ang);
     const uint32_t z = GREF(uint32_t, RAC3_MADDR(0x00244414u));
 
+    /* A quad the window does not draw goes out as the game's packet. */
     if (!hud_quad_turned(MP_CURSOR, x, y, w, h, s, c, tw, th, (unsigned long long)tex0, z)) {
         mp_func_00285318__game(x, y, w, h, ang, tw, th, tex0);
     }
@@ -2482,17 +2637,21 @@ MP_HUD_QUAD_TURNED(mp_func_L39_0059D368, mp_func_L39_00590A80, mp_func_L39_00590
  * routines are at its own addresses, the catalogue's frontbin rows of the levels' copies. Unwrapped,
  * the menus after Quit Game drew their frames and boxes from the game's packets and no text. */
 void func_0038AE20__frontbin(int r, int g, int b, int a) {
+    /* A darkening the window does not draw goes out as the game's packet. */
     if (!darken(kBoot.cursor, DARKEN_PACKET, r, g, b, a)) {
         func_0038AE20__frontbin__game(r, g, b, a);
     }
 }
 
+/* Wraps frontbin's flat box, as func_0038B310. */
 void func_0038AF30__frontbin(int y0, int y1, int x0, int x1, unsigned long long c) {
+    /* A box the window does not draw goes out as the game's packet. */
     if (!flat_box(kBoot.cursor, y0, y1, x0, x1, c)) {
         func_0038AF30__frontbin__game(y0, y1, x0, x1, c);
     }
 }
 
+/* Wraps frontbin's turned glyph quad, as func_0038B500. */
 void func_0038B120__frontbin(
     int x,
     int y,
@@ -2508,19 +2667,23 @@ void func_0038B120__frontbin(
 ) {
     const float s = func_0038D0B0__frontbin(ang), c = func_0038D098__frontbin(ang);
 
+    /* A quad the window does not draw goes out as the game's packet. */
     if (!turned_glyph_quad(kBoot.cursor, x, y, w, h, u, v, du, dv, s, c, col, tex)) {
         func_0038B120__frontbin__game(x, y, w, h, u, v, du, dv, ang, col, tex);
     }
 }
 
+/* Wraps frontbin's glyph quad, as func_0038B8B0. */
 void func_0038B4D0__frontbin(
     int x, int y, int w, int h, int u, int v, int uw, int vh, long long a8, long long a9
 ) {
+    /* A quad the window does not draw goes out as the game's packet. */
     if (!glyph_quad(kBoot.cursor, x, y, w, h, u, v, uw, vh, a8, a9)) {
         func_0038B4D0__frontbin__game(x, y, w, h, u, v, uw, vh, a8, a9);
     }
 }
 
+/* Wraps frontbin's one-colour glyph, as func_0038BA50. */
 int func_0038B670__frontbin(
     int u,
     int v,
@@ -2539,6 +2702,7 @@ int func_0038B670__frontbin(
     return r >= 0 ? r : func_0038B670__frontbin__game(u, v, w, h, t0, t1, flag, x, y, fw, fh);
 }
 
+/* Wraps frontbin's glyph with a colour a corner, as func_0038BC30. */
 int func_0038B850__frontbin(
     float x,
     float y,
@@ -2557,6 +2721,7 @@ int func_0038B850__frontbin(
     return r >= 0 ? r : func_0038B850__frontbin__game(x, y, fw, fh, u, v, w, h, colours, t1, flag);
 }
 
+/* Wraps frontbin's shadowed glyph, as func_0038BE10. */
 int func_0038BA30__frontbin(
     float sx,
     float sy,
@@ -2581,6 +2746,7 @@ int func_0038BA30__frontbin(
                     );
 }
 
+/* Wraps frontbin's turned sprite, as func_0038C0B8. */
 void func_0038BCD8__frontbin(
     float px,
     float py,
@@ -2599,23 +2765,29 @@ void func_0038BCD8__frontbin(
 ) {
     const float s = func_0038D0B0__frontbin(ang), c = func_0038D098__frontbin(ang);
 
+    /* A sprite the window does not draw goes out as the game's packet. */
     if (!rotated_sprite(kBoot.cursor, px, py, sx, sy, s, c, w, h, tex, z, rgba, fx, fy, ax, ay)) {
         func_0038BCD8__frontbin__game(px, py, sx, sy, ang, w, h, tex, z, rgba, fx, fy, ax, ay);
     }
 }
 
+/* Wraps frontbin's ring segment, as func_0038C518. */
 void func_0038C138__frontbin(gaddr xyz, gaddr uv, gaddr colours, long long tex0, int clamped) {
+    /* A segment the window does not draw goes out as the game's packet. */
     if (!ring_segment(kBoot.cursor, xyz, uv, colours, tex0, clamped)) {
         func_0038C138__frontbin__game(xyz, uv, colours, tex0, clamped);
     }
 }
 
+/* Wraps frontbin's shaded box, as func_0038C628. */
 void func_0038C248__frontbin(gaddr xyz, gaddr colours) {
+    /* A box the window does not draw goes out as the game's packet. */
     if (!shaded_box(kBoot.cursor, xyz, colours)) {
         func_0038C248__frontbin__game(xyz, colours);
     }
 }
 
+/* Wraps frontbin's print, as func_0038EBC8. */
 void func_0038E7E8__frontbin(
     float a0,
     float a1,
@@ -2639,6 +2811,7 @@ void func_0038E7E8__frontbin(
     print_end(cursor, p);
 }
 
+/* Wraps frontbin's shaded print, as func_0038F458. */
 void func_0038F078__frontbin(
     gaddr colours,
     gaddr a5,
@@ -2662,6 +2835,7 @@ void func_0038F078__frontbin(
     print_end(cursor, p);
 }
 
+/* Wraps frontbin's turned HUD sprite, as func_00397680. */
 void func_003972A0__frontbin(
     int tex, float x, float y, float w, float h, gaddr colours, float ang
 ) {
@@ -2670,6 +2844,7 @@ void func_003972A0__frontbin(
 
     const unsigned long long tex0 = (unsigned long long)func_00396A38__frontbin(tex);
 
+    /* A sprite the window does not draw goes out as the game's packet. */
     if (!hud_sprite_turned(&u, tex, tex0, colours, x, y, w, h, s, c)) {
         func_003972A0__frontbin__game(tex, x, y, w, h, colours, ang);
     }

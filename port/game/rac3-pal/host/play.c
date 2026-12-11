@@ -117,9 +117,12 @@ static const char* const rac3_level_names[LEVELS] = {
 
 int rac3_level_mode(uint32_t* mode); /* tools.c */
 
+/* Returns the game's phase and writes the level played or loading to `level` (may be NULL), -1 for
+ * none. */
 static int phase(int32_t* level) {
     int32_t ignored;
 
+    /* A caller that wants only the phase passes no level. */
     if (level == NULL) {
         level = &ignored;
     }
@@ -127,10 +130,12 @@ static int phase(int32_t* level) {
     const int loaded = openrac_game_loaded_overlay();
     uint32_t mode = 0;
 
+    /* A level the disc names, with a mode word: the mode says play, scene or menu. */
     if (loaded > 0 && loaded < LEVELS && rac3_level_names[loaded] != NULL
         && rac3_level_mode(&mode)) {
         *level = loaded;
 
+        /* Mode 0 is play once the hero's moby exists; 1, 2 and 6 are scenes; the rest are menus. */
         switch (mode) {
             case 0:
                 return GREF(gaddr, HERO_MOBY) != 0 ? OPENRAC_GAME_PHASE_PLAYING
@@ -144,6 +149,7 @@ static int phase(int32_t* level) {
         }
     }
 
+    /* No level program the disc names is loaded: the front end, or the way out of it. */
     if (loaded < 0 || loaded >= LEVELS || rac3_level_names[loaded] == NULL) {
         /* The boot program or frontbin. */
         if (GREF(int32_t, FRONT_END_MODE) == FRONT_END_LOADING) {
@@ -164,6 +170,7 @@ static int phase(int32_t* level) {
 
 uint32_t rac3_program_loads(void); /* program.c */
 
+/* Returns the count of level programs loaded since the start (program.c). */
 static uint32_t loads(void) {
     return rac3_program_loads();
 }
@@ -202,11 +209,15 @@ static int in_level(void) {
     return loaded >= 1 && loaded <= 36 && rac3_level_names[loaded] != NULL;
 }
 
+/* Returns the hero's moby, 0 outside a story level or before the level makes it. */
 static gaddr hero_moby(void) {
     return in_level() ? GREF(gaddr, HERO_MOBY) : 0;
 }
 
+/* Reads the level's moby table: its start, the first moby the game made, and its end. 0 when there
+ * is none or it reads as junk. */
 static int moby_table(gaddr* base, gaddr* dynamic, gaddr* end) {
+    /* The moby table is only known in the story levels. */
     if (!in_level()) {
         return 0;
     }
@@ -218,9 +229,11 @@ static int moby_table(gaddr* base, gaddr* dynamic, gaddr* end) {
            && (*end - *base) % MOBY_SIZE == 0 && *dynamic >= *base && *dynamic <= *end;
 }
 
+/* Returns the moby in `slot`, 0 for a slot past the table or a dead or free moby. */
 static gaddr moby_at(int32_t slot) {
     gaddr base, dynamic, end;
 
+    /* A negative slot, or no table, names no moby. */
     if (slot < 0 || !moby_table(&base, &dynamic, &end)) {
         return 0;
     }
@@ -230,9 +243,11 @@ static gaddr moby_at(int32_t slot) {
     return m < end && GREF(uint8_t, m + MOBY_STATE) < 0x80 ? m : 0;
 }
 
+/* Returns the slot of `moby` in the table, -1 when it is not a moby there. */
 static int32_t slot_of(gaddr moby) {
     gaddr base, dynamic, end;
 
+    /* Only an address at the start of a moby record within the table has a slot. */
     if (moby == 0 || !moby_table(&base, &dynamic, &end) || moby < base || moby >= end
         || (moby - base) % MOBY_SIZE != 0) {
         return -1;
@@ -246,20 +261,25 @@ static int32_t moby_key(gaddr moby, gaddr dynamic) {
     return moby < dynamic ? GREF(int16_t, moby + MOBY_UID) : -1;
 }
 
+/* Writes up to `max` live mobys to `out` (may be NULL) and returns how many are live. */
 static int mobys(openrac_game_moby_state* out, int max) {
     gaddr base, dynamic, end;
 
+    /* With no table there are no mobys. */
     if (!moby_table(&base, &dynamic, &end)) {
         return 0;
     }
 
     int n = 0;
 
+    /* Every slot of the table, placed and made mobys alike. */
     for (gaddr m = base; m < end; m += MOBY_SIZE) {
+        /* A state of 0x80 or over is a dead or free moby. */
         if (GREF(uint8_t, m + MOBY_STATE) >= 0x80) {
             continue;
         }
 
+        /* Every live moby is counted, but only as many as `out` holds are written. */
         if (out != NULL && n < max) {
             openrac_game_moby_state* s = &out[n];
 
@@ -269,6 +289,7 @@ static int mobys(openrac_game_moby_state* out, int max) {
             s->flags = GREF(uint16_t, m + MOBY_FLAGS);
             s->state = GREF(uint8_t, m + MOBY_STATE);
 
+            /* The place's and the rotation's x, y and z. */
             for (unsigned i = 0; i < 3; ++i) {
                 s->position[i] = GREF(float, m + MOBY_POS + 4u * i);
                 s->rotation[i] = GREF(float, m + MOBY_ROT + 4u * i);
@@ -288,14 +309,18 @@ static int mobys(openrac_game_moby_state* out, int max) {
     return n;
 }
 
+/* Returns the slot of the live placed moby whose id is `key`, -1 when there is none. */
 static int32_t moby_slot(int32_t key) {
     gaddr base, dynamic, end;
 
+    /* A moby the game made has no key, and with no table there is nothing to find. */
     if (key < 0 || !moby_table(&base, &dynamic, &end)) {
         return -1;
     }
 
+    /* Only the placed mobys, before the first the game made, have ids. */
     for (gaddr m = base; m < dynamic; m += MOBY_SIZE) {
+        /* A live moby with that id. */
         if (GREF(uint8_t, m + MOBY_STATE) < 0x80 && GREF(int16_t, m + MOBY_UID) == key) {
             return (int32_t)((m - base) / MOBY_SIZE);
         }
@@ -306,26 +331,32 @@ static int32_t moby_slot(int32_t key) {
 
 /* A moby put in a pose: its place, rotation and scale. */
 static void moby_pose(gaddr moby, const openrac_game_pose* pose) {
+    /* Only a moby in the table is posed. */
     if (slot_of(moby) < 0) {
         return;
     }
 
+    /* The place's and the rotation's x, y and z. */
     for (unsigned i = 0; i < 3; ++i) {
         GREF(float, moby + MOBY_POS + 4u * i) = pose->position[i];
         GREF(float, moby + MOBY_ROT + 4u * i) = pose->rotation[i];
     }
 
+    /* A scale of 0 or less leaves the moby's own. */
     if (pose->scale > 0.0f) {
         GREF(float, moby + MOBY_SCALE) = pose->scale;
     }
 }
 
+/* Deletes `moby` with the level's moby_remove, unless it is the hero's or not a live moby. */
 static void moby_kill(gaddr moby) {
+    /* Only a live moby in the table is deleted, and never the hero's. */
     if (slot_of(moby) >= 0 && GREF(uint8_t, moby + MOBY_STATE) < 0x80 && moby != hero_moby()) {
         func_L01_00439300(moby);
     }
 }
 
+/* Returns the hero's moby's slot, -1 when he has none. */
 static int32_t hero_slot(void) {
     return slot_of(hero_moby());
 }
@@ -338,9 +369,12 @@ static struct {
     float velocity[3];
 } motion;
 
+/* Works out the hero's velocity from his place now and last frame's; play_frame calls it each
+ * frame. */
 static void follow_motion(void) {
     const gaddr moby = hero_moby();
 
+    /* With no hero there is no motion, and the next one starts afresh. */
     if (moby == 0) {
         motion.valid = 0;
         return;
@@ -348,7 +382,9 @@ static void follow_motion(void) {
 
     const float* now = (const float*)G(moby + MOBY_POS);
 
+    /* A velocity needs a last place from the same level program; after a load it starts at 0. */
     if (motion.valid && motion.loads == rac3_program_loads()) {
+        /* The move in one frame times the frames in a second. */
         for (unsigned i = 0; i < 3; ++i) {
             motion.velocity[i] = (now[i] - motion.last[i]) * (float)openrac_game.frame_rate;
         }
@@ -361,15 +397,18 @@ static void follow_motion(void) {
     motion.valid = 1;
 }
 
+/* Writes the hero's pose, state, health and held item to `out`. 0 when he has no moby. */
 static int hero_pose(openrac_game_pose* out) {
     const gaddr moby = hero_moby();
 
+    /* With no hero's moby there is no pose. */
     if (moby == 0) {
         return 0;
     }
 
     out->level = openrac_game_loaded_overlay();
 
+    /* The place's, the rotation's and the velocity's x, y and z. */
     for (unsigned i = 0; i < 3; ++i) {
         out->position[i] = GREF(float, moby + MOBY_POS + 4u * i);
         out->rotation[i] = GREF(float, moby + MOBY_ROT + 4u * i);
@@ -389,6 +428,8 @@ static int hero_pose(openrac_game_pose* out) {
     out->seq = target;
     out->next_frame = GREF(uint8_t, moby + MOBY_NEXT_FRAME);
 
+    /* While the seq and its target differ the moby is blending, so the pose shows the next frame.
+     */
     if (seq != target) {
         out->frame = out->next_frame;
         out->anim_time = 0.0f;
@@ -404,6 +445,7 @@ static int hero_pose(openrac_game_pose* out) {
     return 1;
 }
 
+/* Adds `add` to the hero's bolts and returns the new count. */
 static int32_t bolts(int32_t add) {
     GREF(int32_t, BOLTS) += add;
     return GREF(int32_t, BOLTS);
@@ -413,6 +455,7 @@ static int32_t bolts(int32_t add) {
 
 int rac3_start_level(int level); /* program.c */
 
+/* Returns nonzero for a story level (1 to 36) the disc has a program for. */
 static int known_level(int level) {
     return level >= 1 && level <= 36 && rac3_level_names[level] != NULL;
 }
@@ -423,6 +466,7 @@ static int start(int level, const uint8_t* save, uint32_t size) {
     (void)size;
     int32_t ignored;
 
+    /* Starting from a save is refused, and a new game starts only from the front end. */
     if (save != NULL || phase(&ignored) != OPENRAC_GAME_PHASE_FRONT_END) {
         return 0;
     }
@@ -434,6 +478,7 @@ static int start(int level, const uint8_t* save, uint32_t size) {
 
 /* In a level: the level's own request_level_change, as its exits ask. */
 static int travel(int level) {
+    /* Travel is from a story level to a story level. */
     if (!in_level() || !known_level(level)) {
         return 0;
     }
@@ -441,6 +486,8 @@ static int travel(int level) {
     return rac3_start_level(level);
 }
 
+/* Reads the level, the bolts and the play time of `save`; this game's saves give no gold bolts
+ * count, so 0. */
 static int save_info(
     const uint8_t* save,
     uint32_t size,
@@ -453,27 +500,34 @@ static int save_info(
     return rac3_save_info(save, size, level, bolts, seconds);
 }
 
+/* Returns nonzero when `save` is whole and its level is one the disc has a program for. */
 static int save_check(const uint8_t* save, uint32_t size) {
     int32_t level, bolts, seconds;
     return rac3_save_whole(save, size) && rac3_save_info(save, size, &level, &bolts, &seconds)
            && rac3_level_names[level] != NULL;
 }
 
+/* The card folder's name, filled in by rac3_install_play_host. */
 static char save_folder[32];
+/* The world this game's disc belongs to, filled in by rac3_install_play_host. */
 static char world_family[32];
 
 static void play_trace(unsigned frame);
+/* The frame hook installed before play_frame, which play_frame runs after its own work. */
 static void (*g_previous_frame)(unsigned frame);
 
+/* Runs each frame: follows the hero's motion, traces, then runs the hook that was there before. */
 static void play_frame(unsigned frame) {
     follow_motion();
     play_trace(frame);
 
+    /* The hook that was there before keeps running. */
     if (g_previous_frame != NULL) {
         g_previous_frame(frame);
     }
 }
 
+/* The play calls this game gives the mods and the window (game_host.h). */
 static openrac_game_play play = {
     .levels = LEVELS,
     .level_names = rac3_level_names,
@@ -534,6 +588,7 @@ static void play_trace(unsigned frame) {
     static uint32_t last_loads = 0xFFFFFFFFu;
     static unsigned played;
 
+    /* The setting is read once, on the first frame. */
     if (on < 0) {
         const char* v = openrac_env_string("OPENRAC_PLAY_TRACE");
 
@@ -546,6 +601,7 @@ static void play_trace(unsigned frame) {
         travel_after = at != NULL ? (unsigned)atoi(at + 1) : 600u;
     }
 
+    /* With the trace off nothing is printed. */
     if (!on) {
         return;
     }
@@ -553,6 +609,8 @@ static void play_trace(unsigned frame) {
     int32_t level = -1;
     const int p = phase(&level);
 
+    /* Any change of phase, level or loads is printed, and the count of frames played starts again.
+     */
     if (p != last_phase || level != last_level || loads() != last_loads) {
         fprintf(stderr, "PTRACE %u phase %d level %d loads %u\n", frame, p, (int)level, loads());
         last_phase = p;
@@ -561,15 +619,18 @@ static void play_trace(unsigned frame) {
         played = 0;
     }
 
+    /* Poses and mobys are traced only during play. */
     if (p != OPENRAC_GAME_PHASE_PLAYING) {
         return;
     }
 
     ++played;
 
+    /* Every 120 frames of play, the first one included. */
     if (played % 120u == 1u) {
         openrac_game_pose pose;
 
+        /* The hero's pose, when he has a moby. */
         if (hero_pose(&pose)) {
             fprintf(
                 stderr,
@@ -612,6 +673,7 @@ static void play_trace(unsigned frame) {
         );
     }
 
+    /* The travel asked for runs once, `travel_after` frames into play. */
     if (travel_to > 0 && played == travel_after) {
         fprintf(stderr, "PTRACE %u travel %d: %d\n", frame, travel_to, travel(travel_to));
         travel_to = -1;
