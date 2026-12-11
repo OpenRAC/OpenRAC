@@ -185,7 +185,7 @@ class CatalogueTests(unittest.TestCase):
             folder = Path(temp)
             name = 'func_00100000'
             (folder / 'f.s').write_text(assembler.assemble(name, 0x100000,
-                'addu $8, $2, $5\n'                                   # 0x100000: rowptr r8
+                'addu $8, $4, $5\n'                                   # 0x100000: rowptr r8
                 'addiu $8, $8, 0x20\n'
                 'jr $31\nnop\n', {}))
             p = Program()
@@ -197,7 +197,7 @@ class CatalogueTests(unittest.TestCase):
                 'sites': {'core': {'00100000': 'rowptr r8'}}})
             tr.prepare_signature(f, tr.find(f))
             text = tr.translate(f).text
-            self.assertLess(text.index('r8 = OPENRAC_EE_S32((openrac_u32)r2 + (openrac_u32)r5)'),
+            self.assertLess(text.index('r8 = OPENRAC_EE_S32((openrac_u32)r4 + (openrac_u32)r5)'),
                             text.index('r8 = OPENRAC_EE_S32((openrac_u32)wide_rowptr((openrac_u32)r8));'))
             self.assertEqual(text.count('wide_rowptr((openrac_u32)r8)'), 1)
             self.assertIn('extern openrac_u32 wide_rowptr(openrac_u32);', text)
