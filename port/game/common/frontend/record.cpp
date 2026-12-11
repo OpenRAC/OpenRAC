@@ -86,12 +86,14 @@ void read_play(const std::string& path, std::vector<Held>* pad, std::vector<Poin
     while (std::getline(in, line)) {
         std::istringstream row(line);
         std::string kind;
+
         row >> kind;
 
         if ((kind == "f" || kind == "c") && pad != nullptr) {
             Held held;
             std::string buttons;
             unsigned a[4]{};
+
             row >> held.frame >> buttons >> a[0] >> a[1] >> a[2] >> a[3];
             held.from_control = kind == "c";
             held.pad.buttons =
@@ -105,6 +107,7 @@ void read_play(const std::string& path, std::vector<Held>* pad, std::vector<Poin
         } else if (kind == "p" && points != nullptr) {
             std::int64_t frame = 0;
             Point p{};
+
             row >> frame >> p.x >> p.y >> p.z;
             points->push_back(p);
         } else if (kind == "w" && points != nullptr && !points->empty()) {
@@ -205,6 +208,7 @@ bool replay(PadState* pad) {
 
     while (next < held.size()) {
         const Held& h = held[next];
+
         const bool due =
             h.from_control ? since >= h.frame : static_cast<std::int64_t>(g->index) >= h.frame;
 
@@ -217,6 +221,7 @@ bool replay(PadState* pad) {
     }
 
     *pad = now;
+
     return true;
 }
 
@@ -259,8 +264,10 @@ void walk(PadState* pad) {
             pad->analog[3] = g_walk.stick[1];
             pad->buttons = static_cast<std::uint16_t>(pad->buttons & g_walk.held);
         }
+
         return;
     }
+
     g_walk.frame = since_control();
     g_walk.steered = false;
 
@@ -287,6 +294,7 @@ void walk(PadState* pad) {
         if (since_control() < g_walk.idle_until) {
             return;
         }
+
         ++g_walk.reached;
         ++g_walk.next;
         g_walk.waited = 0;
@@ -319,6 +327,7 @@ void walk(PadState* pad) {
         const float ux = dx / distance, uy = dy / distance;
         const float fx = g_walk.forward[0], fy = g_walk.forward[1];
         const float ahead = ux * fx + uy * fy, across = ux * fy - uy * fx;
+
         pad->analog[2] =
             static_cast<std::uint8_t>(std::clamp(128.0f + across * 127.0f, 0.0f, 255.0f));
         pad->analog[3] =
@@ -327,11 +336,14 @@ void walk(PadState* pad) {
         // A full jump (Cross held, as a player holds it for the full height), then Cross again in
         // the air: a double jump onto a step one jump does not reach.
         const int phase = g_walk.waited % kJumpAfter;
+
         g_walk.held = 0xFFFF;
+
         if (g_walk.waited > kJumpAfter && (phase < 12 || (phase >= 20 && phase < 32))) {
             g_walk.held = static_cast<std::uint16_t>(~kCross);
             pad->buttons = static_cast<std::uint16_t>(pad->buttons & ~kCross);
         }
+
         g_walk.steered = true;
         g_walk.stick[0] = pad->analog[2];
         g_walk.stick[1] = pad->analog[3];
@@ -348,6 +360,7 @@ void walk(PadState* pad) {
 
 void scripted_pad(std::uint16_t& buttons, std::uint8_t analog[4]) {
     PadState now;
+
     now.buttons = buttons;
     std::memcpy(now.analog, analog, sizeof now.analog);
     replay(&now);

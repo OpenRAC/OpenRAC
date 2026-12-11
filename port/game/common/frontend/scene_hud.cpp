@@ -39,9 +39,11 @@ struct MobyTarget {
 void refresh_frame_snapshot(const renderer::FrameBuffer& world) {
     using namespace gl;
     renderer::FrameSnapshot& snap = renderer::g_frame_snapshot;
+
     if (snap.texture == 0 || snap.width != world.width() || snap.height != world.height()) {
         return;
     }
+
     glBindTexture(GL_TEXTURE_2D, snap.texture);
     glBindFramebuffer(GL_READ_FRAMEBUFFER, world.resolved());
     glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 0, 0, snap.width, snap.height);
@@ -63,6 +65,7 @@ void draw_target_mobys(SceneRenderState& owner, const Kept& scene, const MobyTar
             if (moby.preview_item_class < 0) {
                 instances.push_back(moby.instance);
             }
+
             camera = &moby.camera;
         }
     }
@@ -85,14 +88,17 @@ void draw_target_mobys(SceneRenderState& owner, const Kept& scene, const MobyTar
     const float half = 0.5f * static_cast<float>(renderer::kOffscreenPixels);
     const float tan_x = half / camera->focal_x;
     const float tan_y = half / camera->focal_y;
+
     // Match the world camera's near/far range in the offscreen panel.
     const renderer::Mat4 projection =
         renderer::perspective_reversed(2.0f * std::atan(tan_y), tan_x / tan_y, 0.05f, 2000.0f);
     renderer::Mat4 offset = renderer::identity();
+
     // Matrix translation moves the axis from the square centre to the native HUD projection centre.
     offset[12] = (target.centre_x - half) / half;
     offset[13] = -(target.centre_y - half) / half;
     renderer::FrameInput panel;
+
     panel.camera.view = camera->view();
     panel.camera.projection = renderer::multiply(offset, projection);
     panel.camera.position = camera->camera_position;
@@ -102,17 +108,21 @@ void draw_target_mobys(SceneRenderState& owner, const Kept& scene, const MobyTar
         {}
     };
     owner.scene.draw_mobys(instances, panel, state);
+
     for (const Kept::TargetMoby& moby : scene.target_mobys) {
         if (moby.on_screen || moby.preview_item_class < 0 || moby.address < first
             || moby.address >= first + count * 0x100u) {
             continue;
         }
+
         auto inset = panel;
         const auto& adjustment = scene::vendor_preview::get(moby.preview_item_class);
+
         inset.camera.projection =
             scene::vendor_preview::projection(panel.camera.projection, adjustment);
         auto instance = moby.instance;
         const auto& shape = owner.level.models[instance.model];
+
         instance.matrix = scene::vendor_preview::orient(
             instance.matrix,
             adjustment,
@@ -140,6 +150,7 @@ void draw_screen_mobys(
     const std::uint32_t count = static_cast<std::uint32_t>(marker >> 32) & 0xFFFFu;
     std::vector<scene::Instance> instances;
     const host::GameState* camera = nullptr;
+
     for (const Kept::TargetMoby& moby : scene.target_mobys) {
         if (moby.on_screen && moby.address >= first && moby.address < first + count * 0x100u) {
             instances.push_back(moby.instance);
@@ -163,10 +174,12 @@ void draw_screen_mobys(
                              ? camera->tan_half_fov_x / camera->tan_half_fov_y
                              : 4.0f / 3.0f;
     renderer::FrameInput menu;
+
     menu.camera.view = camera->view();
     menu.camera.projection = camera->projection(aspect / target.picture_scale_x, 0.05f, 2000.0f);
     menu.camera.position = camera->camera_position;
     renderer::RenderState state{owner.renderer->textures(), target, {}};
+
     owner.scene.draw_mobys(instances, menu, state);
 }
 
@@ -179,6 +192,7 @@ void set_packets(SceneFrame& frame) {
     const bool enhanced = enhanced_graphics_available() && graphics.enhanced_graphics;
     const bool has_camera = frame.has_camera;
     const auto started = frame.output.started;
+
     input.gtao_settings = graphics.gtao_settings;
     // Honor the user's GTAO setting alongside probe GI and modern shadows.
     // Mesh shaders apply AO to indirect lighting before direct light is added.
@@ -189,19 +203,23 @@ void set_packets(SceneFrame& frame) {
     input.lily_momentum = graphics.lily_momentum;
     input.water_hands = scene.water_hands;
     input.water_impulses = scene.water_impulses;
+
     for (const auto& instance : scene.live) {
         if (instance.hero_shadow_anchor) {
             const renderer::Vec3 point{
                 instance.matrix[12], instance.matrix[13], instance.matrix[14]
             };
+
             if (std::all_of(point.begin(), point.end(), [](float value) {
                     return std::isfinite(value);
                 })) {
                 input.water_interactor = point;
             }
+
             break;
         }
     }
+
     // Shadow direction easing follows display time rather than the number of rendered frames.
     input.seconds = std::chrono::duration<double>(started.time_since_epoch()).count();
     input.direct_before_world =
@@ -212,6 +230,7 @@ void set_packets(SceneFrame& frame) {
     set_effects(frame);
     input.sky_shells = scene.sky_shells;
     input.sky_shell_mask = scene.sky_shell_mask;
+
     // A frame between ticks turns each shell part way from the tick before's (Kept's
     // prev_sky_shells): taken whole, a shell that turns each tick (the loading screen's stars and
     // galaxy) stood still between ticks and stepped at each.
@@ -224,6 +243,7 @@ void set_packets(SceneFrame& frame) {
             }
         }
     }
+
     input.effect_uploads = scene.effect_uploads;
     input.effect_images = scene.effect_images;
     input.ui_quads = scene.ui_quads;
@@ -237,6 +257,7 @@ void set_packets(SceneFrame& frame) {
 void set_target_mobys(SceneFrame& frame) {
     SceneRenderState& owner = frame.owner;
     const Kept& scene = frame.scene;
+
     frame.input.target_mobys = [&owner, &scene](
                                    std::uint64_t marker,
                                    unsigned framebuffer,
@@ -249,6 +270,7 @@ void set_target_mobys(SceneFrame& frame) {
             owner, scene, {marker, framebuffer, size, centre_x, centre_y, clear_depth}
         );
     };
+
     // Over a world drawn under a menu, the menu's mobys go on the screen at their markers.
     if (scene.world_under_menu) {
         frame.input.screen_mobys =
@@ -310,11 +332,13 @@ void retain_background(SceneFrame& frame) {
     // its whole length: every pose it had shown stayed on the screen, over the level's last frame.
     if (first && has_camera && (scene.draws & kLevelLayers) != 0 && width > 0 && height > 0) {
         const bool temporal = frame.temporal;
+
         input.before_hud = [&owner, &scene, temporal](const renderer::RenderTarget& target) {
             // Size changes invalidate the retained world attachment.
             if (owner.last_world.width() != target.width
                 || owner.last_world.height() != target.height) {
                 std::string error;
+
                 if (!owner.last_world.create_colour(target.width, target.height, error)) {
                     log::warn("world snapshot unavailable: {}", error);
                     return;
@@ -327,6 +351,7 @@ void retain_background(SceneFrame& frame) {
             if (!temporal && !owner.renderer->hud_reads_depth()
                 && gl::glInvalidateFramebuffer != nullptr) {
                 const gl::GLenum dropped[] = {gl::GL_DEPTH_ATTACHMENT, gl::GL_STENCIL_ATTACHMENT};
+
                 gl::glBindFramebuffer(gl::GL_FRAMEBUFFER, target.framebuffer);
                 gl::glInvalidateFramebuffer(gl::GL_FRAMEBUFFER, 2, dropped);
             }
@@ -342,6 +367,7 @@ void retain_background(SceneFrame& frame) {
 #endif
             owner.frame.blit_to(owner.last_world.id(), target.width, target.height);
             owner.last_world_tick = scene.frame;
+
             // A world under a menu: the menu's picture of the frame (read back once as it opened)
             // is drawn from this one, so the world goes on behind it.
             if (scene.world_under_menu) {

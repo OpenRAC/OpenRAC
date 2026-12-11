@@ -102,6 +102,7 @@ struct FrameCost {
     // The seconds since the last call, added to `part`.
     void lap(double& part) {
         const auto now = std::chrono::steady_clock::now();
+
         part += std::chrono::duration<double>(now - mark).count();
         mark = now;
     }
@@ -124,12 +125,15 @@ std::optional<float> glide_alpha(std::chrono::steady_clock::time_point now) {
     if (g_glide_seconds <= 0.0) {
         return std::nullopt;
     }
+
     const double since = std::chrono::duration<double>(now - g_glide_start).count();
+
     // Past its end: the new tick as it is, and the glide is over.
     if (since >= g_glide_seconds) {
         g_glide_seconds = 0.0;
         return std::nullopt;
     }
+
     return step_glide::alpha(since, g_glide_seconds, g_glide_ease);
 }
 
@@ -139,6 +143,7 @@ double g_latency_slept = 0.0;
 
 bool separate_vulkan_thread() {
     static const bool requested = env::flag(env::Var::RenderThread);
+
     return requested && !mods::vulkan_needs_game_thread();
 }
 
@@ -155,7 +160,9 @@ double frame_cap() {
     if (!interpolating()) {
         return 0.0;
     }
+
     const settings::Settings& s = settings::get();
+
     const double requested =
         s.frame_rate == settings::FrameRate::Capped
             ? static_cast<double>(
@@ -187,6 +194,7 @@ CapEdge cap_edge() {
 std::chrono::steady_clock::time_point cap_start_time() {
     const double cap = frame_cap();
     const double step = cap > 0.0 ? 1.0 / cap : 0.0;
+
     return cap_start(cap_edge(), pacing.due, present_lead(pacing.cost, pacing.cost_spread, step));
 }
 
@@ -194,9 +202,11 @@ std::chrono::steady_clock::time_point cap_start_time() {
 // than its time when the cap holds it to its showing.
 std::chrono::steady_clock::time_point next_display(std::chrono::steady_clock::time_point now) {
     const auto shown = shown_at(now, pacing.cost, pacing.interval, pacing.last_swap);
+
     if (cap_edge() == CapEdge::Present && pacing.due.time_since_epoch().count() != 0) {
         return std::max(shown, pacing.due);
     }
+
     return shown;
 }
 
@@ -215,9 +225,11 @@ double lag_ticks() {
 // tick_slip): none for a frame held by its start.
 std::chrono::steady_clock::duration slip() {
     const double cap = frame_cap();
+
     if (cap_edge() != CapEdge::Present || cap <= 0.0) {
         return {};
     }
+
     return std::chrono::duration_cast<std::chrono::steady_clock::duration>(
         std::chrono::duration<double>(
             tick_slip(1.0 / cap, pacing.period.count(), lag_ticks(), pacing.tick_work)
@@ -232,6 +244,7 @@ float alpha_at(std::chrono::steady_clock::time_point display) {
 
 void swap_with_overlay(std::int64_t frame, const ImDrawData* overlay) {
     int width = 0, height = 0;
+
     g->window->drawable_size(width, height);
 #if defined(OPENRAC_IOS)
     if (width > 0 && height > 0 && threaded_rendering()) {
@@ -254,6 +267,7 @@ void measure_frame_work(
 ) {
     platform::frame_work_done();
     const double cost = std::chrono::duration<double>(before - started).count();
+
     pacing.cost_spread = 0.8 * pacing.cost_spread + 0.2 * std::abs(cost - pacing.cost);
     pacing.cost = 0.8 * pacing.cost + 0.2 * cost;
 }
@@ -266,6 +280,7 @@ void complete_swap(
 ) {
     using namespace std::chrono;
     auto after = swap.finished;
+
     // In the background (another window has the focus, or the game is minimised), Windows'
     // compositor stops pacing the swap: it returns at once, the frames run unbounded and take the
     // whole machine's GPU and CPU with them. There the frames are held to the game's tick by a real
@@ -274,12 +289,15 @@ void complete_swap(
         static steady_clock::time_point last_background;
         // OPENRAC_FOCUSED_PACING: not for a hidden run measuring the frame rate a player gets.
         static const bool focused_pacing = env::flag(env::Var::FocusedPacing);
+
         if (!focused_pacing && !g->window->focused() && pacing.period.count() > 0.0) {
             const auto due = last_background + duration_cast<steady_clock::duration>(pacing.period);
+
             if (due > steady_clock::now()) {
                 std::this_thread::sleep_until(due);
                 after = steady_clock::now();
             }
+
             last_background = steady_clock::now();
         } else {
             last_background = {};
@@ -290,17 +308,22 @@ void complete_swap(
     renderer::ui::fps_counter::frame_drawn(
         after, duration<double>(after - swap.started).count(), settings::get().show_fps
     );
+
     if (pacing.interval_stale) {
         const float rate = g->window->refresh_rate();
+
         pacing.interval = rate > 20.0f ? 1.0 / rate : 0.0;
         pacing.interval_stale = false;
     }
+
     // What a frame may take, for the system's CPU clocks (performance_hint.h), as the diagnostics
     // recording sets its target: with frames between ticks a refresh, or the player's frame cap
     // when it is lower; with a frame a tick (or a refresh not known), the game's tick.
     const double cap = frame_cap();
     const double display = cap > 0.0 ? std::max(1.0 / cap, pacing.interval) : pacing.interval;
+
     platform::set_frame_target(interpolating() && display > 0.0 ? display : pacing.period.count());
+
     if (g->swap == platform::SwapInterval::Immediate || gl::is_vulkan()
         || duration<double>(after - before).count() < 0.0005) {
         // Vulkan's return is not a vblank timestamp, and an immediate GL return
@@ -310,6 +333,7 @@ void complete_swap(
     } else {
         pacing.last_swap = after;
     }
+
     // A frame rate of the player's own (and the display's, when no swap waits): the next frame is
     // due that long after this one was, so a frame held up by the game's tick is made up for by the
     // next ones; one more than a frame late starts the count again. It holds beside the swap's
@@ -319,11 +343,13 @@ void complete_swap(
     if (cap > 0.0) {
         const auto step = duration_cast<steady_clock::duration>(duration<double>(1.0 / cap));
         const auto now = steady_clock::now();
+
         pacing.due =
             frame_pacing::next_due(pacing.due, held_to_show ? swap.started : started, now, step);
     } else {
         pacing.due = {};
     }
+
     // The next frame's work counts from here: the swap, and any wait in it, is the display's.
     platform::work_resumed();
 }
@@ -336,18 +362,23 @@ void swapped(
 ) {
     using namespace std::chrono;
     const auto before = steady_clock::now();
+
     measure_frame_work(started, before);
     // Held by its showing, the frame waits here for its time (never longer than the next tick may
     // wait for it, tick_slip): drawn early, it is shown on time all the same.
     const bool held_to_show = cap_edge() == CapEdge::Present;
+
     if (held_to_show && pacing.due > before) {
         const stats::Scope wait("frame cap wait");
+
         const auto next_tick =
             pacing.tick + duration_cast<steady_clock::duration>(pacing.period) + slip();
         precise_wait::until(std::min(pacing.due, next_tick));
         platform::work_waited(duration<double>(steady_clock::now() - before).count());
     }
+
     const auto swap_started = steady_clock::now();
+
     swap_with_overlay(frame, overlay);
     complete_swap(started, before, {swap_started, steady_clock::now()}, held_to_show);
 }
@@ -356,6 +387,7 @@ void swapped(
 // for the settings, for checking that the game's time does not slow with it.
 void slow_frame() {
     static const double ms = env::number(env::Var::SlowFrame, 0.0);
+
     if (ms > 0.0) {
         std::this_thread::sleep_for(std::chrono::duration<double, std::milli>(ms));
     }
@@ -372,6 +404,7 @@ bool frame_due(std::chrono::steady_clock::time_point now) {
 
 std::string enhanced_graphics_error() {
     const auto* lighting = g ? g->render.scene.level_lighting() : nullptr;
+
     return lighting ? std::string(lighting->load_error()) : std::string{};
 }
 
@@ -390,15 +423,18 @@ void capture_frame(const FramePresentation& output) {
     const unsigned shown = output.shown;
     const int width = output.width;
     const int height = output.height;
+
     // OPENRAC_SHOT=FRAME:FILE.png writes that frame (for checking without looking at the screen);
     // OPENRAC_SHOT_BETWEEN also writes the frames drawn between ticks (FILE<frame>_b<n>.png).
     static const bool& shot_between =
         stats::probe("OPENRAC_SHOT_BETWEEN", "OPENRAC_SHOT also writes the frames between ticks");
     static int between_index = 0;
+
     between_index = first ? 0 : between_index + 1;
     // With one frame a tick (OPENRAC_UNCAPPED, OPENRAC_NO_BLEND, which scripted runs often set) no
     // frame is drawn between ticks, so there is none to write: said once, not left to guess.
     static bool told_none_between = false;
+
     if (shot_between && !told_none_between && one_frame_a_tick()) {
         told_none_between = true;
         log::warn(
@@ -407,22 +443,28 @@ void capture_frame(const FramePresentation& output) {
             "Original"
         );
     }
+
     // OPENRAC_SHOT_FROM=FRAME: no shots before that frame.
     static const std::uint64_t shot_from = env_frame(env::Var::ShotFrom).value_or(0);
+
     if ((first || shot_between) && shots().due(output.tick) && output.tick >= shot_from) {
         const auto writing = std::chrono::steady_clock::now();
+
         const std::string path = shots().prefix + std::to_string(output.tick)
                                  + (first ? std::string() : "_b" + std::to_string(between_index))
                                  + (output.enhanced_graphics ? "_enhanced" : "") + ".png";
         // As the screen shows it: the frame's alpha is what the GS blends wrote, not a picture's
         // coverage, and a viewer that shows it draws the sky full of the effects' blotches.
         std::vector<std::uint8_t> pixels;
+
         run_graphics(
             [&] { pixels = renderer::read_rgba(shown, width, height); }, output.source_frame
         );
+
         for (std::size_t i = 3; i < pixels.size(); i += 4) {
             pixels[i] = 0xFF;
         }
+
         scene::write_png_later(
             path,
             width,
@@ -438,10 +480,13 @@ void capture_frame(const FramePresentation& output) {
 void report_frame_cost(const FramePresentation& output) {
     const int width = output.width;
     const int height = output.height;
+
     if (frame_cost.on) {
         frame_cost.lap(frame_cost.show);
+
         if (++frame_cost.frames >= frame_cost.every) {
             const double n = frame_cost.frames * 0.001;
+
             const renderer::FrameStats stats =
                 g->render.renderer ? g->render.renderer->last_stats() : renderer::FrameStats{};
             log::info(
@@ -473,14 +518,19 @@ const char* motion_reason(
     const renderer::Vec3& step, float limit_squared, const renderer::Vec3* pace, float& miss
 ) {
     miss = 0.0f;
+
     if (renderer::dot(step, step) <= limit_squared) {
         return "near";
     }
+
     if (pace == nullptr) {
         return "no-pace";
     }
+
     const renderer::Vec3 off{step[0] - (*pace)[0], step[1] - (*pace)[1], step[2] - (*pace)[2]};
+
     miss = std::sqrt(renderer::dot(off, off));
+
     return miss * miss <= limit_squared ? "pace" : "off-pace";
 }
 
@@ -491,6 +541,7 @@ bool motion_log_on() {
         "each frame drawn: tick, alpha, frame time, and whether the eye and the fastest moby were "
         "drawn part way or snapped (and why), in the log"
     );
+
     return on;
 }
 
@@ -506,8 +557,10 @@ void log_motion(const FramePresentation& output) {
     if (!motion_log_on() || !g || !g->kept) {
         return;
     }
+
     const Kept& k = *g->kept;
     static std::chrono::steady_clock::time_point last{};
+
     const double since =
         last.time_since_epoch().count() == 0
             ? 0.0
@@ -517,8 +570,10 @@ void log_motion(const FramePresentation& output) {
 
     // The eye.
     std::string eye = "eye none";
+
     if (k.has_state) {
         const auto& p1 = k.state.camera_position;
+
         if (!k.has_prev_state || t >= 1.0f) {
             eye = std::format(
                 "eye snap {} at ({:.2f} {:.2f} {:.2f})",
@@ -535,9 +590,11 @@ void log_motion(const FramePresentation& output) {
             const char* why = motion_reason(step, 64.0f, pace, miss);
             const float turn = renderer::dot(k.prev_state.forward, k.state.forward);
             const bool cut = turn < 0.7f;
+
             const bool blended =
                 !cut && (std::string_view(why) == "near" || std::string_view(why) == "pace");
             const host::GameState drawn = blend_camera(k.prev_state, k.state, t, pace);
+
             eye = std::format(
                 "eye {} {} step {:.2f} miss {:.2f} at ({:.2f} {:.2f} {:.2f})",
                 blended ? "blend" : "snap",
@@ -556,36 +613,46 @@ void log_motion(const FramePresentation& output) {
     float farthest = -1.0f;
     std::size_t which = 0;
     bool known = false;
+
     for (std::size_t i = 0; i < k.live.size() && i < k.addresses.size(); ++i) {
         const auto before = k.prev_matrices.find(k.addresses[i]);
+
         if (before == k.prev_matrices.end()) {
             continue;
         }
+
         const auto& m0 = before->second;
         const auto& m1 = k.live[i].matrix;
         const renderer::Vec3 step{m1[12] - m0[12], m1[13] - m0[13], m1[14] - m0[14]};
         const float d = renderer::dot(step, step);
+
         if (d > farthest) {
             farthest = d;
             which = i;
             known = true;
         }
     }
+
     // Every moby: how many were drawn where the tick left them (moved off their pace, or no pace).
     int snapped = 0, fresh = 0;
+
     for (std::size_t i = 0; i < k.live.size() && i < k.addresses.size(); ++i) {
         const auto before = k.prev_matrices.find(k.addresses[i]);
+
         if (before == k.prev_matrices.end()) {
             ++fresh;
             continue;
         }
+
         const auto& m0 = before->second;
         const auto& m1 = k.live[i].matrix;
         const renderer::Vec3 step{m1[12] - m0[12], m1[13] - m0[13], m1[14] - m0[14]};
         float miss = 0.0f;
         const std::string_view why = motion_reason(step, 16.0f, moby_pace(k, k.addresses[i]), miss);
+
         snapped += why != "near" && why != "pace" ? 1 : 0;
     }
+
     if (known) {
         const std::uint32_t address = k.addresses[which];
         const auto& m0 = k.prev_matrices.at(address);
@@ -594,9 +661,11 @@ void log_motion(const FramePresentation& output) {
         const renderer::Vec3* pace = moby_pace(k, address);
         float miss = 0.0f;
         const char* why = motion_reason(step, 16.0f, pace, miss);
+
         const bool blended =
             t < 1.0f && (std::string_view(why) == "near" || std::string_view(why) == "pace");
         const renderer::Mat4 drawn = t < 1.0f ? blend_matrix(m0, m1, t, pace) : m1;
+
         moby = std::format(
             "moby {:#x} of {} ({} snapped, {} new) {} {} step {:.2f} miss {:.2f} at ({:.2f} {:.2f} "
             "{:.2f})",
@@ -615,64 +684,80 @@ void log_motion(const FramePresentation& output) {
     } else if (!k.live.empty()) {
         moby = std::format("moby new ({} live, none with a last place)", k.live.size());
     }
+
     // The largest effect quad (the flight's planet, its world quad): its id, owner, whether the last
     // tick had it (drawn part way) and where its middle is drawn.
     std::string quad = "quad none";
+
     {
         float biggest = -1.0f;
         const renderer::EffectQuad* q = nullptr;
+
         for (const renderer::EffectQuad& e : k.effects) {
             const float dx = e.corner[0][0] - e.corner[3][0], dy = e.corner[0][1] - e.corner[3][1],
                         dz = e.corner[0][2] - e.corner[3][2];
             const float d = dx * dx + dy * dy + dz * dz;
+
             if (d > biggest) {
                 biggest = d;
                 q = &e;
             }
         }
+
         if (q != nullptr) {
             const auto before =
                 q->id != 0 ? k.prev_effect_corners.find(q->id) : k.prev_effect_corners.end();
             const bool known = before != k.prev_effect_corners.end();
             float mid[3] = {0, 0, 0}, was[3] = {0, 0, 0};
+
             for (int c = 0; c < 4; ++c) {
                 for (int i = 0; i < 3; ++i) {
                     mid[i] += q->corner[c][i] / 4.0f;
                     was[i] += known ? before->second[c][i] / 4.0f : q->corner[c][i] / 4.0f;
                 }
             }
+
             const float tt = known && t < 1.0f ? t : 1.0f;
             int with_id = 0, with_prev = 0, owned = 0;
+
             for (const renderer::EffectQuad& e : k.effects) {
                 with_id += e.id != 0 ? 1 : 0;
                 with_prev += e.id != 0 && k.prev_effect_corners.contains(e.id) ? 1 : 0;
                 owned += e.parent != 0 || e.attachment != 0 ? 1 : 0;
             }
+
             // A puff of a trail or a particle (an id of its own, no owner) that moved farthest in
             // the tick and is still drawn part way, drawn as set_effect_quads draws it (blend_effect_quad): where its middle is.
             std::string puff = "puff none";
             float farthest_puff = -1.0f;
+
             for (const renderer::EffectQuad& e : k.effects) {
                 const auto last = e.id != 0 && e.parent == 0 && e.attachment == 0
                                       ? k.prev_effect_corners.find(e.id)
                                       : k.prev_effect_corners.end();
+
                 if (last == k.prev_effect_corners.end()) {
                     continue;
                 }
+
                 float d = 0.0f;
+
                 for (int i = 0; i < 3; ++i) {
                     const float m =
                         (e.corner[0][i] + e.corner[3][i] - last->second[0][i] - last->second[3][i])
                         * 0.5f;
                     d += m * m;
                 }
+
                 // A slot used again by a new puff is drawn whole (kMaximumEffectStep, 4 units).
                 if (d > farthest_puff && d < 16.0f) {
                     farthest_puff = d;
                     renderer::EffectQuad drawn = e;
+
                     if (t < 1.0f) {
                         blend_effect_quad(drawn, last->second, t);
                     }
+
                     puff = std::format(
                         "puff {:#x} step {:.2f} at ({:.2f} {:.2f} {:.2f})",
                         e.id,
@@ -683,6 +768,7 @@ void log_motion(const FramePresentation& output) {
                     );
                 }
             }
+
             quad = std::format(
                 "{}; quads {} ({} with an id, {} of them in the last tick, {} owned); biggest id "
                 "{:#x} parent {:#x} {} size {:.1f} step {:.2f} at ({:.2f} {:.2f} "
@@ -709,21 +795,27 @@ void log_motion(const FramePresentation& output) {
     // The sky's shells: the most any turned in the tick (degrees, its X axis), and whether this
     // frame turns them part way (blend_turning) or shows the tick's.
     std::string sky = "sky none";
+
     if (k.sky_shell_mask != 0) {
         float most = -1.0f;
+
         for (std::size_t i = 0; i < k.sky_shells.size(); ++i) {
             if ((k.sky_shell_mask & k.prev_sky_shell_mask & (1u << i)) == 0) {
                 continue;
             }
+
             const auto& a = k.prev_sky_shells[i];
             const auto& b = k.sky_shells[i];
             const float la = std::sqrt(a[0] * a[0] + a[1] * a[1] + a[2] * a[2]);
             const float lb = std::sqrt(b[0] * b[0] + b[1] * b[1] + b[2] * b[2]);
+
             if (la > 0.0f && lb > 0.0f) {
                 const float c = (a[0] * b[0] + a[1] * b[1] + a[2] * b[2]) / (la * lb);
+
                 most = std::max(most, std::acos(std::clamp(c, -1.0f, 1.0f)) * 57.29578f);
             }
         }
+
         sky = most < 0.0f ? std::format("sky {:#x} snap no-prev", k.sky_shell_mask)
                           : std::format(
                                 "sky {:#x} {} turn {:.3f} deg",
@@ -732,6 +824,7 @@ void log_motion(const FramePresentation& output) {
                                 most
                             );
     }
+
     log::info(
         "motion tick {} alpha {:.3f} {} dt {:.2f} ms cost {:.2f} ms period {:.2f} ms level {} | {} "
         "| "
@@ -755,8 +848,10 @@ void log_pacing(const FramePresentation& output) {
     // OPENRAC_PACING: each frame shown, when (ms), how far between ticks, the refresh interval.
     static const bool& pacing_log =
         stats::probe("OPENRAC_PACING", "each frame shown and when, in the log");
+
     if (pacing_log) {
         static const auto t0 = output.started;
+
         log::info(
             "pace {} {:.2f} ms alpha {:.3f} {} refresh {:.2f} ms cost {:.2f} ms",
             g->kept->frame,
@@ -776,6 +871,7 @@ RenderWorker& graphics_worker() {
             "Vulkan rendering and presentation on a dedicated thread; one snapshot in flight"
         );
     }
+
     return *g->render_worker;
 }
 
@@ -787,6 +883,7 @@ void wait_for_graphics(RenderWorker& worker) {
 
 debug_overlay::Shown overlay_shown(const FramePresentation& output) {
     const Box box = output.box;
+
     return {
         .window = g->window->sdl(),
         .window_width = output.window_width,
@@ -843,6 +940,7 @@ void draw_frame_counter(
 ) {
     if (mode != settings::FrameCounter::Off) {
         const ui_colors::Colors& colors = ui_colors::launcher();
+
         renderer::ui::fps_counter::draw(
             output.shown, output.width, output.height, colors.amber, colors.ink_deep, place
         );
@@ -856,6 +954,7 @@ void present_on_worker(
     settings::FrameCounterPlace frame_counter_place
 ) {
     const stats::Scope scope("worker presentation");
+
     draw_frame_counter(output, frame_counter, frame_counter_place);
     slow_frame();
     present(
@@ -867,10 +966,13 @@ void present_on_worker(
         false,
         output.aspect
     );
+
     if (output.debug_draw_data) {
         debug_overlay::draw_prepared(output.debug_draw_data.get());
     }
+
     const auto started = std::chrono::steady_clock::now();
+
     window.swap(output.window_width, output.window_height);
     output.worker_swap = FramePresentation::SwapTimes{started, std::chrono::steady_clock::now()};
 }
@@ -878,13 +980,17 @@ void present_on_worker(
 // Pins the immutable captured scene and transfers graphics ownership to its persistent worker.
 void queue_frame(const std::shared_ptr<FramePresentation>& output, bool views_begun) {
     auto& worker = graphics_worker();
+
     if (!views_begun) {
         auto overlay = overlay_shown(*output);
+
         overlay.camera = g->presented_free_camera ? &*g->presented_free_camera : nullptr;
         overlay.freecam = g->presented_free_camera.has_value();
         output->debug_draw_data = debug_overlay::prepare(overlay);
     }
+
     const bool worker_presents = can_present_on_worker(*output, views_begun);
+
     if (worker_presents) {
         // Update the hidden pad's input and layout on the window thread. A visible pad uses
         // the presentation path that can draw it over the completed scene.
@@ -892,6 +998,7 @@ void queue_frame(const std::shared_ptr<FramePresentation>& output, bool views_be
     }
 
     const auto snapshot_started = std::chrono::steady_clock::now();
+
     std::function<void()> job = [owner = &g->render,
                                  window = g->window.get(),
                                  scene = std::shared_ptr<const Kept>(g->kept),
@@ -909,9 +1016,11 @@ void queue_frame(const std::shared_ptr<FramePresentation>& output, bool views_be
             const stats::Scope slow("simulated slow cpu");
             slow_cpu::pad();
         }
+
         if (worker_presents) {
             present_on_worker(*output, *window, graphics.show_fps, graphics.fps_place);
         }
+
         const auto work_finished =
             output->worker_swap ? output->worker_swap->started : std::chrono::steady_clock::now();
         platform::render_work_done(
@@ -928,6 +1037,7 @@ void queue_frame(const std::shared_ptr<FramePresentation>& output, bool views_be
     g->pending_frame = output;
     output->profile = stats::take_frame();
     std::string error;
+
     if (!worker.submit(
             std::move(job),
             error,
@@ -964,6 +1074,7 @@ void present_frame(FramePresentation& output) {
     const float aspect = output.aspect;
     const auto resumed = std::chrono::steady_clock::now();
     const auto started = output.started + (resumed - output.finished);
+
     frame_cost.scene += output.scene_seconds;
     frame_cost.submit += output.record_seconds;
     frame_cost.gpu += output.gpu_seconds;
@@ -1003,25 +1114,32 @@ void present_frame(FramePresentation& output) {
         [=] { present(shown, width, height, window_width, window_height, false, aspect); },
         output.source_frame
     );
+
     // Photo mode's picture has no on-screen pad over it.
     if (!debug_overlay::photo_mode_on()) {
         const stats::Scope touch("touch pad");
+
         draw_touch_pad(window_width, window_height);
     }
+
     const auto overlay_state = overlay_shown(output);
     const ImDrawData* overlay = output.debug_draw_data.get();
+
     if (!overlay) {
         debug_overlay::draw(overlay_state);
     } else {
         stats::lap("present");
+
         if (debug_overlay::prepared_screenshot_pending()) {
             run_graphics([overlay] { debug_overlay::draw_prepared(overlay); }, output.source_frame);
             debug_overlay::finish_prepared_screenshot(overlay_state);
             overlay = nullptr;
         }
     }
+
     g->presented_free_camera = output.freecam ? std::optional(output.camera) : std::nullopt;
     const stats::Scope swap_scope("swap");
+
     swapped(started, output.source_frame, overlay);
     input_latency::shown(output.tick);  // [debug tools] OPENRAC_INPUT_LATENCY
     // A mod's views were submitted with the frame: the mod may hand them on (nothing without one).
@@ -1048,20 +1166,25 @@ void run_vulkan_graphics(
         job();
         return;
     }
+
     auto& worker = graphics_worker();
     std::string error;
     auto profile = stats::take_frame();
+
     if (worker.submit(std::move(job), error, frame, submitted_at, &profile)) {
         wait_for_graphics(worker);
         const bool finished = worker.finish(error);
+
         stats::restore_frame(profile);
         stats::collect_gpu_results();
+
         if (finished) {
             return;
         }
     } else {
         stats::restore_frame(profile);
     }
+
     // Movie and image callbacks can catch this before finish_render sees it.
     g->render_failed = true;
     throw std::runtime_error(error);
@@ -1076,6 +1199,7 @@ void drain_graphics_for_background() try {
     if (!g || g->render_failed || gl::glFinish == nullptr) {
         return;
     }
+
     if (!gl::is_vulkan() || !separate_vulkan_thread()) {
         gl::glFinish();
         return;
@@ -1085,6 +1209,7 @@ void drain_graphics_for_background() try {
     // job first. Surface recovery on iOS runs on the game thread, so this wait needs no SDL pump.
     auto& worker = graphics_worker();
     std::string error;
+
     if (!worker.submit([] { gl::glFinish(); }, error) || !worker.finish(error)) {
         g->render_failed = true;
         log::error("cannot drain graphics for iOS backgrounding: {}", error);
@@ -1110,15 +1235,19 @@ bool finish_render() try {
     // there is no pending frame whose completion we are about to collect.
     {
         std::optional<stats::Scope> slow;
+
         if (!render_pending()) {
             slow.emplace("simulated slow cpu");
         }
+
         slow_cpu::pad();
     }
+
     // Synchronous frames and initialisation have no handoff to drain.
     if (!render_pending()) {
         return !g || !g->render_failed;
     }
+
     const auto started = std::chrono::steady_clock::now();
     wait_for_graphics(*g->render_worker);
     std::string error;
@@ -1126,6 +1255,7 @@ bool finish_render() try {
     auto output = std::move(g->pending_frame);
     stats::FrameBinding profile(output->profile);
     stats::collect_gpu_results();
+
     // A worker failure has already relinquished all graphics resources.
     if (!complete) {
         log::error("render thread: {}", error);
@@ -1133,9 +1263,11 @@ bool finish_render() try {
         profile.complete();
         return false;
     }
+
     const std::chrono::duration<double> waited = std::chrono::steady_clock::now() - started;
     stats::gauge("render thread wait ms", waited.count() * 1000.0);
     platform::work_waited(waited.count());  // the render thread's work, reported as its own
+
     if (output->worker_swap) {
         const auto& swap = *output->worker_swap;
         g->presented_free_camera = output->freecam ? std::optional(output->camera) : std::nullopt;
@@ -1145,6 +1277,7 @@ bool finish_render() try {
     } else {
         present_frame(*output);
     }
+
     profile.complete();
     return true;
 } catch (const std::exception& failure) {
@@ -1162,15 +1295,19 @@ bool finish_render() try {
 void draw_kept(bool first, bool held) try {
     // OPENRAC_NO_RENDER: the game ticks, but no frame is built, drawn or presented.
     static const bool no_render = env::flag(env::Var::NoRender);
+
     if (no_render) {
         return;
     }
+
     sampler::note_thread("window");  // [debug tools] sampled while a capture runs
+
     // One in-flight snapshot bounds both latency and ownership of the current scene (and the
     // simulated slow processor's share of the window thread is spent there).
     if (!finish_render()) {
         return;
     }
+
     // The frame's beginning, for the low-latency frames' sleep: a tick's frame, drawn as soon as
     // the tick's time and input are read, is not slept (between() sleeps the others). With the
     // render thread too: the window thread holds the graphics here (finish_render), and the job it
@@ -1178,6 +1315,7 @@ void draw_kept(bool first, bool held) try {
     if (settings::get().low_latency_frames) {
         g->window->latency_begin(std::exchange(g_latency_slept, 0.0));
     }
+
     auto output = std::make_shared<FramePresentation>();
     output->source_frame = static_cast<std::int64_t>(g->kept->frame);
     output->started = std::chrono::steady_clock::now();
@@ -1186,24 +1324,30 @@ void draw_kept(bool first, bool held) try {
     // shown after the game opened a menu); none for a picture left standing over a load.
     output->overlay_phase = held ? 0u : g->kept->overlay_phase;
     output->camera_debug = debug_overlay::camera_debug_frame();
+
     // Photo mode's pose for Ratchet, over the kept scene's (only what is drawn).
     if (g->kept) {
         const auto& photo = output->camera_debug.photo;
         pose_hero(*g->kept, photo ? photo->pose : std::nullopt, output->camera_debug.seconds);
     }
+
     output->dump_draws = renderer::g_dump_draws;
     const auto display = next_display(output->started);
     output->alpha = interpolating() ? alpha_at(display) : 1.0f;
+
     // The step tick's frame: its glide begins now, at the last tick's picture.
     if (first && g_glide_pending) {
         g_glide_pending = false;
         g_glide_start = output->started;
     }
+
     const std::optional<float> glide = glide_alpha(output->started);
+
     // A step's glide: the frames move from the last tick to the new one at its pace.
     if (glide) {
         output->alpha = *glide;
     }
+
     // Not while the debug overlay holds the game or a step glides: no tick comes to correct the
     // guess.
     const CameraTurn turn =
@@ -1219,15 +1363,18 @@ void draw_kept(bool first, bool held) try {
     mod_overlay::record_under_hud(output->overlay_phase, output->aspect, output->under_hud);
     debug_overlay::begin(first, g_held, output->alpha, g->kept->frame);
     pacing.last_alpha = output->alpha;
+
     if (first) {
         pacing.first_shown = std::clamp(
             std::chrono::duration<double>(display - pacing.tick).count(), 0.0, pacing.period.count()
         );
     }
+
     frame_cost.mark = output->started;
     output->measure_cost = frame_cost.on;
     log_pacing(*output);
     log_motion(*output);
+
     // OpenGL contexts retain the original window-thread path.
     if (!threaded_rendering()) {
         crash::breadcrumb(
@@ -1240,11 +1387,15 @@ void draw_kept(bool first, bool held) try {
         present_frame(*output);
         return;
     }
+
     const bool mod_views = views_wanted();
+
     if (mod_views) {
         begin_views();
     }
+
     queue_frame(output, mod_views);
+
     if (mod_views) {
         // Complete the view callbacks before the next game tick can run mod code.
         [[maybe_unused]] const bool presented = finish_render();
@@ -1298,18 +1449,23 @@ int between(std::chrono::steady_clock::time_point next_tick) {
         g_between_stop = "no frontend";
         return 0;
     }
+
     const bool asynchronous = threaded_rendering();
+
     // Present completed work while waiting for the tick; unfinished jobs may cross its boundary.
     if (render_pending()) {
         if (!g->render_worker->ready_until(next_tick)) {
             g_between_stop = "render pending past the tick";
             return 0;
         }
+
         if (!finish_render()) {
             return -1;
         }
     }
+
     auto now = std::chrono::steady_clock::now();
+
     // The frame cap: a frame not due before the next tick is left to after it; one due sooner is
     // waited for here, to its time.
     if (const auto start = cap_start_time(); now < start) {
@@ -1317,29 +1473,35 @@ int between(std::chrono::steady_clock::time_point next_tick) {
             g_between_stop = "frame cap past the tick";
             return 0;
         }
+
         precise_wait::until(start);
         platform::work_resumed();
         now = std::chrono::steady_clock::now();
     }
+
     // Low-latency frames: the frame begins as late as lets it be queued just as the graphics card
     // is free for it, so that what it draws for and the input it reads are as fresh as they can
     // be, and never after the next tick is due (Window::latency_sleep). With the render thread as
     // well: the job before it is finished (above), and the window thread reads the time and the
     // input for the next one below. The sleep is a wait, not work, for the system's CPU clocks.
     double slept = 0.0;
+
     if (settings::get().low_latency_frames) {
         slept = g->window->latency_sleep(next_tick);
         platform::work_waited(slept);
         now = std::chrono::steady_clock::now();
     }
+
     // Do not queue another interpolation job once simulation is due to resume.
     if (asynchronous && now >= next_tick) {
         g_between_stop = "render thread past the tick";
         return 0;
     }
+
     // A frame only for a refresh the kept tick is still shown at (the next tick's, with the lag;
     // without it, any before the next tick's own frame).
     const auto display = next_display(now);
+
     const auto limit = between_limit(
         next_tick,
         pacing.period,
@@ -1349,6 +1511,7 @@ int between(std::chrono::steady_clock::time_point next_tick) {
         pacing.last_swap,
         pacing.first_shown
     );
+
     if (display >= limit) {
         if (motion_log_on()) {
             const auto ms = [](std::chrono::steady_clock::duration d) {
@@ -1366,8 +1529,10 @@ int between(std::chrono::steady_clock::time_point next_tick) {
                 pacing.interval * 1000.0
             );
         }
+
         return 0;
     }
+
     // Synchronous rendering must finish before the tick (without a swap that waits, or with the
     // low-latency frames, whose next tick starts on time); a frame held by its showing must be
     // shown before it, or no later than it may wait for one (tick_slip). Owned Vulkan jobs may
@@ -1378,37 +1543,47 @@ int between(std::chrono::steady_clock::time_point next_tick) {
                                  + std::chrono::duration_cast<std::chrono::steady_clock::duration>(
                                      std::chrono::duration<double>(pacing.cost)
                                  );
+
     if (!asynchronous
         && (g->swap == platform::SwapInterval::Immediate || lag_ticks() == kLowLatencyLagTicks)
         && ready >= next_tick + slip()) {
         g_between_stop = "would be late";
         return 0;
     }
+
     // The scene has arrived at the kept tick's: another frame would be the same picture again.
     if (!pacing.first_pending && pacing.last_alpha >= 1.0f && alpha_at(display) >= 1.0f) {
         g_between_stop = "already at the tick";
         return 0;
     }
+
     {
         const stats::Scope events("events");
         SDL_Event event;
+
         while (platform::poll_event(event)) {
             if (event.type == SDL_EVENT_QUIT) {
                 return -1;
             }
+
             const bool consumed = window_key(event) || debug_overlay::event(event)
                                   || debug_menu::event(event, openrac_game_loaded_overlay());
             debug_overlay::camera_debug_event(event);
+
             if (consumed) {
                 continue;
             }
+
             g->input.handle_event(event);
         }
+
         apply_mouse_capture();
     }
     const bool dump = renderer::g_dump_draws;
+
     renderer::g_dump_draws = false;
     const bool first = pacing.first_pending;
+
     pacing.first_pending = false;
     {
         const profiling::Zone trace("Queue interpolated frame");
@@ -1416,6 +1591,7 @@ int between(std::chrono::steady_clock::time_point next_tick) {
         draw_kept(first);
     }
     renderer::g_dump_draws = dump;
+
     // The caller can wait up to the tick deadline on its next iteration, then resume simulation.
     return g->render_failed ? -1 : 1;
 }
@@ -1427,7 +1603,9 @@ void note_between(int frames, double work, double entered_late, double set_late)
     if (!motion_log_on() || !g || !g->kept) {
         return;
     }
+
     const bool wanted = wants_between();
+
     log::info(
         "motion tick {} work {:.2f} ms, late {:.2f} ms at the blank, {:.2f} ms at the tick's time, "
         "{} "
@@ -1452,6 +1630,7 @@ bool hold() {
     if (!debug_overlay::holding()) {
         return true;
     }
+
     // Pausing requires a complete presented frame before the debug UI reads it.
     if (!finish_render()) {
         return false;
@@ -1476,47 +1655,62 @@ bool hold() {
             sound_held.held = true;
             openrac_sound_hold(1);
         }
+
         SDL_Event event;
+
         while (platform::poll_event(event)) {
             if (event.type == SDL_EVENT_QUIT) {
                 return false;
             }
+
             const bool consumed = window_key(event) || debug_overlay::event(event);
+
             debug_overlay::camera_debug_event(event);
+
             if (consumed) {
                 continue;
             }
+
             g->input.handle_event(event);
         }
+
         apply_mouse_capture();  // the pointer as the menu, now open or shut, wants it
+
         if (debug_overlay::take_settings_changed()) {
             apply_settings();  // the drawer is open over the paused game
         }
+
         const auto started = std::chrono::steady_clock::now();
         const bool dump = renderer::g_dump_draws;
+
         renderer::g_dump_draws = false;
         g_held = true;
         draw_kept(false);
         const bool displayed = finish_render();
+
         if (!displayed) {
             return false;
         }
+
         g_held = false;
         renderer::g_dump_draws = dump;
         // No faster than the display shows them (a 120 Hz screen's drawer moves at 120), and no
         // faster than 60 a second where its rate is not known.
         const double interval = pacing.interval > 0.0 ? pacing.interval : 1.0 / 60.0;
+
         std::this_thread::sleep_until(
             started
             + std::chrono::duration_cast<std::chrono::steady_clock::duration>(
                 std::chrono::duration<double>(interval * 0.9)
             )
         );
+
         // Let go (resumed, or a step): the next tick runs.
         if (!debug_overlay::holding()) {
             break;
         }
     }
+
     return true;
 }
 

@@ -76,6 +76,7 @@ EffectParents effect_parents(const SceneFrame& frame) {
         const renderer::Mat4& current = scene.live[n].matrix;
 
         const renderer::Vec3* pace = moby_pace(scene, address);
+
         if (previous == scene.prev_matrices.end() || !same_moby(previous->second, current, pace)) {
             continue;
         }
@@ -137,6 +138,7 @@ void set_attached_strips(SceneFrame& frame, const EffectParents& parents) {
 
         for (auto& vertex : std::span(frame.strip_vertices).subspan(first, count)) {
             float point[3] = {vertex.x, vertex.y, vertex.z};
+
             follow_strip_parent(point, parent->second, strip.previous_parent_position_only);
             vertex.x = point[0];
             vertex.y = point[1];
@@ -180,6 +182,7 @@ CallbackParents owner_moves(const Kept& scene, float alpha) {
         // The drawn moby at its place this tick, drawn the tick before too.
         for (std::size_t n = 0; n < scene.live.size() && n < scene.addresses.size(); ++n) {
             const renderer::Mat4& now = scene.live[n].matrix;
+
             const float dx = now[12] - m.matrix[12], dy = now[13] - m.matrix[13],
                         dz = now[14] - m.matrix[14];
             const auto last = scene.prev_matrices.find(scene.addresses[n]);
@@ -242,6 +245,7 @@ void set_effect_quads(SceneFrame& frame, const EffectParents& attachments) {
             return quad.parent != 0 && !attachments.contains(quad.attachment);
         });
     const auto parents = owner_moves(scene, callback_owned ? alpha : 1.0f);
+
     frame.effects = scene.effects;
 
     for (auto& quad : frame.effects) {
@@ -276,6 +280,7 @@ void set_effects(SceneFrame& frame) {
     frame.input.strips = frame.scene.strips;
     frame.input.effects = frame.scene.effects;
     const auto attachments = effect_parents(frame);
+
     set_attached_strips(frame, attachments);
     set_effect_quads(frame, attachments);
     // OPENRAC_EFFECT_QUADS_OFF: the quads are not in the display list, so the PS2 model check

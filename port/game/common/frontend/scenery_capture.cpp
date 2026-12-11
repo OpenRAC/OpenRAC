@@ -50,7 +50,9 @@ struct Capture {
         }
 
         gaddr at;
+
         std::memcpy(&at, ram.data() + word, 4);
+
         return at != 0 && at % 16 == 0 && at + count * size <= ram.size() ? at : 0;
     }
 
@@ -64,7 +66,9 @@ struct Capture {
         }
 
         std::uint32_t v;
+
         std::memcpy(&v, ram.data() + at, 4);
+
         return v;
     }
 
@@ -77,6 +81,7 @@ struct Capture {
 
         const auto& a = state.moby_view->depth_axis;
         const auto& eye = state.camera_position;
+
         return a[0] * (centre[0] - eye[0]) + a[1] * (centre[1] - eye[1])
                + a[2] * (centre[2] - eye[2]);
     }
@@ -84,6 +89,7 @@ struct Capture {
     // Retains behind-camera casters while applying the configured far draw distance.
     bool beyond(const float* sphere, float reach) const {
         const auto z = depth(sphere);
+
         return z && scale > 0.0f && *z > reach * scale;
     }
 
@@ -100,6 +106,7 @@ struct Capture {
             }
 
             auto& out = output.scenery.matrices[k];
+
             out.resize(count);
 
             // Each record stores four padded columns; capture only their three affine lanes.
@@ -126,14 +133,17 @@ struct Capture {
             const auto cap =
                 words[2] != 0 ? word_at_address(words[2] + tie_cap_after) : std::nullopt;
             const std::uint32_t cap_steps = cap ? *cap >> 4 : 0;
+
             output.tie_cap = cap_steps << 4;
 
             // Persistent hiding and far distance apply to both visible geometry and shadow casters.
             for (std::size_t i = 0; i < counts[0]; ++i) {
                 const std::uint8_t* r = ram.data() + at + i * 0x20;
+
                 std::memcpy(output.scenery.tie_spheres[i].data(), r, 16);
                 std::memcpy(&output.scenery.tie_lights[i], r + 0x1A, 2);
                 const std::uint32_t steps = std::min<std::uint32_t>(r[0x1C], cap_steps);
+
                 const bool far =
                     cap_steps != 0
                     && beyond(output.scenery.tie_spheres[i].data(), static_cast<float>(steps << 4));
@@ -179,9 +189,11 @@ struct Capture {
         // Copy the occlusion word and compare each sphere's near side with the scaled far cap.
         for (std::size_t i = 0; i < *count; ++i) {
             const std::uint8_t* r = ram.data() + at + i * 0x40;
+
             output.scenery.terrain_occlusion[i] =
                 static_cast<std::uint16_t>(r[0x3B] << 8 | r[0x3A]);
             float sphere_units[4];
+
             std::memcpy(sphere_units, r, sizeof(sphere_units));
             const float sphere[4] =
                 {sphere_units[0] / 1024.0f,
@@ -189,6 +201,7 @@ struct Capture {
                  sphere_units[2] / 1024.0f,
                  sphere_units[3] / 1024.0f};
             const auto z = depth(sphere);
+
             output.scenery.terrain_far[i] =
                 far_cull > 0.0f && scale > 0.0f && z && *z - sphere[3] > far_cull / 1024.0f * scale;
         }
@@ -214,11 +227,14 @@ struct Capture {
             // Keep offscreen shrubs resident while respecting authored hiding and far distance.
             for (std::size_t i = 0; i < counts[1]; ++i) {
                 const std::uint8_t* r = ram.data() + at + i * 0x20;
+
                 std::memcpy(output.scenery.shrub_spheres[i].data(), r, 16);
                 std::memcpy(&output.scenery.shrub_lights[i], r + 0x1E, 2);
                 float own;
+
                 std::memcpy(&own, r + 0x10, 4);
                 const float reach = std::min(own, cap);
+
                 const bool far =
                     cap > 0.0f && beyond(output.scenery.shrub_spheres[i].data(), reach);
                 output.scenery.shrub_hidden[i] = (r[0x16] & 1) || far;
@@ -239,10 +255,12 @@ CapturedScenery capture_scenery(
     std::uint32_t tie_cap_after
 ) {
     Capture capture{ram, words, state, scale, counts, words_level, tie_cap_after, {}};
+
     capture.matrices();
     capture.read_ties();
     capture.read_terrain();
     capture.read_shrubs();
+
     return std::move(capture.output);
 }
 

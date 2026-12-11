@@ -27,9 +27,11 @@ namespace {
 
 std::uint32_t le(const std::uint8_t* p, int bytes) {
     std::uint32_t v = 0;
+
     for (int i = bytes - 1; i >= 0; --i) {
         v = v << 8 | p[i];
     }
+
     return v;
 }
 
@@ -45,35 +47,46 @@ bool decode_wav(
         || std::memcmp(b.data() + 8, "WAVE", 4) != 0) {
         return false;
     }
+
     std::uint32_t format = 0, bits = 0;
+
     channels = 0;
+
     for (std::size_t at = 12; at + 8 <= b.size();) {
         const std::uint8_t* chunk = b.data() + at;
         const std::size_t size = le(chunk + 4, 4);
         const std::size_t body = at + 8;
+
         if (size > b.size() - body) {
             return false;
         }
+
         if (std::memcmp(chunk, "fmt ", 4) == 0 && size >= 16) {
             format = le(chunk + 8, 2);
             channels = static_cast<int>(le(chunk + 10, 2));
             rate = le(chunk + 12, 4);
             bits = le(chunk + 22, 2);
+
             if (format == 0xFFFE && size >= 26) {
                 format = le(chunk + 32, 2);
             }
         } else if (std::memcmp(chunk, "data", 4) == 0) {
             const bool pcm = format == 1 && (bits == 8 || bits == 16 || bits == 24 || bits == 32);
             const bool flt = format == 3 && bits == 32;
+
             if ((!pcm && !flt) || channels < 1 || channels > 2 || rate == 0) {
                 return false;
             }
+
             const std::size_t width = bits / 8;
             const std::size_t count = size / width;
+
             out.resize(count);
+
             for (std::size_t i = 0; i < count; ++i) {
                 const std::uint8_t* s = chunk + 8 + i * width;
                 float v = 0.0f;
+
                 if (flt) {
                     std::memcpy(&v, s, 4);
                 } else if (bits == 8) {
@@ -83,13 +96,17 @@ bool decode_wav(
                         static_cast<std::int32_t>(le(s, static_cast<int>(width)) << (32 - bits));
                     v = static_cast<float>(raw) / 2147483648.0f;
                 }
+
                 v = v > 1.0f ? 1.0f : (v < -1.0f ? -1.0f : v);
                 out[i] = static_cast<std::int16_t>(v * 32767.0f);
             }
+
             return !out.empty();
         }
+
         at = body + size + (size & 1);
     }
+
     return false;
 }
 
@@ -98,28 +115,35 @@ bool decode_wav(
 int mod_sound_load(const std::filesystem::path& file) {
     std::ifstream in(file, std::ios::binary);
     const std::vector<std::uint8_t> bytes{std::istreambuf_iterator<char>(in), {}};
+
     if (!in.good() && !in.eof()) {
         return -1;
     }
+
     std::vector<std::int16_t> samples;
     int channels = 0;
     std::uint32_t rate = 0;
+
     if (file.extension() == ".ogg") {
         short* decoded = nullptr;
         int r = 0;
+
         const int frames = stb_vorbis_decode_memory(
             bytes.data(), static_cast<int>(bytes.size()), &channels, &r, &decoded
         );
         // stb_vorbis's buffer, malloc'd: given back as it goes.
         const std::unique_ptr<short, decltype(&std::free)> owned(decoded, &std::free);
+
         if (frames <= 0 || decoded == nullptr || channels < 1 || channels > 2) {
             return -1;
         }
+
         samples.assign(decoded, decoded + static_cast<std::size_t>(frames) * channels);
         rate = static_cast<std::uint32_t>(r);
     } else if (!decode_wav(bytes, samples, channels, rate)) {
         return -1;
     }
+
     return openrac_sound_mod_add(
         samples.data(), samples.size() / static_cast<std::size_t>(channels), channels, rate
     );

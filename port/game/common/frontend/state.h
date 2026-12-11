@@ -256,12 +256,12 @@ struct DecodedDisplayList {
 // The producer's next scene while the worker owns the previous rendered snapshot.
 // Only the game thread touches this single optional slot; frame() consumes it after finish_render().
 struct PreparedTick {
-    host::GameState state;  // Owned camera, visibility and game-object values.
+    host::GameState state;           // Owned camera, visibility and game-object values.
     std::optional<TickMobys> mobys;  // Owned instances and poses for that camera.
     TickDisplayList display_list;
     std::optional<DecodedDisplayList> decoded;
-    int level = -1;         // Pins the interpretation to the loaded level's immutable models.
-    double seconds = 0;     // CPU capture wall time, measured before the graphics handoff.
+    int level = -1;      // Pins the interpretation to the loaded level's immutable models.
+    double seconds = 0;  // CPU capture wall time, measured before the graphics handoff.
 };
 
 // Presentation metadata produced with a snapshot and consumed on the window thread after finish().
@@ -296,8 +296,8 @@ struct FramePresentation {
     std::vector<renderer::Mat4> picker_palette;
     int picker_level = -1;
     unsigned picker_layers = 0;
-    bool freecam = false;    // Set by the renderer when it applies freecam to this frame.
-    int camera_level = -1;   // Level that supplied the rendered camera.
+    bool freecam = false;   // Set by the renderer when it applies freecam to this frame.
+    int camera_level = -1;  // Level that supplied the rendered camera.
     std::array<std::optional<renderer::Vec3>, 2> default_light_directions;
     std::uint64_t tick = 0;  // Submitted window-frame number, including interpolation metadata.
 
@@ -407,7 +407,7 @@ struct State {
     // Whether `level` is uploaded into `scene` and models can be added to both.
     bool prop_scene_ready = false;
     scene::ObjectPicker picker;
-    int loaded = -2;           // the level whose geometry is uploaded; -2 none
+    int loaded = -2;  // the level whose geometry is uploaded; -2 none
     std::uint64_t index = 0;
     // Every image the game sent outside the display list, oldest first, the latest per
     // rectangle: given again to each renderer made (use_level makes a new one per level).
@@ -510,7 +510,7 @@ struct State {
     // ticks after the pause menu closes, a list the game has not finished), or under the tick's 2D
     // (a level's tick without a world: the vendor's darkening), else a cleared frame.
     TickPictures tick_pictures;
-    bool movie_playing = false;  // set_movie_playing
+    bool movie_playing = false;      // set_movie_playing
     bool scene_crop_wanted = false;  // set_scene_crop
     SceneCrop scene_crop;            // The scene crop, tick by tick (geometry.h)
     // What the window is in now of the player's settings (apply_settings): the display mode, the

@@ -43,6 +43,7 @@ constexpr bool in_order() {
             return false;
         }
     }
+
     return true;
 }
 
@@ -58,9 +59,11 @@ std::string file_key(Id id) {
 // What the controls file says, or nothing (no file yet, no key).
 std::optional<std::string> stored(Id id) {
     controls::Store* store = controls_store();
+
     if (store == nullptr) {
         return std::nullopt;
     }
+
     return store->file(controls::Scope::Global).get(file_key(id));
 }
 
@@ -78,11 +81,13 @@ std::vector<platform::ShortcutKey> keys(Id id) {
     if (const std::optional<std::string> text = stored(id)) {
         return platform::parse_shortcut(*text);
     }
+
     // The texture pack's key was a setting of each version's settings file before shortcuts had a
     // place of their own: one changed there stays until the shortcut is set.
     if (id == Id::TexturePack) {
         return platform::parse_shortcut(settings::get().texture_pack_key);
     }
+
     return platform::parse_shortcut(of(id).defaults);
 }
 
@@ -94,6 +99,7 @@ bool hit(Id id, const SDL_KeyboardEvent& key) {
     if (key.which == kMenuPress) {
         return key.raw == static_cast<Uint16>(id);
     }
+
     return platform::shortcut_hit(keys(id), key);
 }
 
@@ -105,19 +111,23 @@ void as_press(Id id, SDL_KeyboardEvent& key) {
 
 bool set(Id id, const std::vector<platform::ShortcutKey>& keys) {
     controls::Store* store = controls_store();
+
     return store != nullptr
            && store->set(controls::Scope::Global, file_key(id), platform::shortcut_text(keys));
 }
 
 bool reset(Id id) {
     controls::Store* store = controls_store();
+
     if (store == nullptr) {
         return false;
     }
+
     if (id == Id::TexturePack) {
         settings::get().texture_pack_key = settings::Settings{}.texture_pack_key;
         settings::save();
     }
+
     return !store->file(controls::Scope::Global).get(file_key(id))
            || store->erase(controls::Scope::Global, file_key(id));
 }

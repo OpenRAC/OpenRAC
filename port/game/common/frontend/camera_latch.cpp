@@ -95,6 +95,7 @@ float heading(const renderer::Vec3& forward) {
 // How far a direction points above level, in radians.
 float elevation(const renderer::Vec3& v) {
     const float n = std::sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+
     return n > 1e-6f ? std::asin(std::clamp(v[2] / n, -1.0f, 1.0f)) : 0.0f;
 }
 
@@ -103,6 +104,7 @@ renderer::Vec3 rotated(const renderer::Vec3& v, const renderer::Vec3& axis, floa
     const float c = std::cos(angle);
     const float s = std::sin(angle);
     const float d = (axis[0] * v[0] + axis[1] * v[1] + axis[2] * v[2]) * (1.0f - c);
+
     const renderer::Vec3 cross{
         axis[1] * v[2] - axis[2] * v[1],
         axis[2] * v[0] - axis[0] * v[2],
@@ -125,18 +127,23 @@ float ahead(float omega, float prev_omega, float target, float ticks) {
     constexpr float kEase = 0.1f;
     float total = 0.0f;
     float change = omega - prev_omega;
+
     for (float left = ticks; left > 0.0f; left -= 1.0f) {
         const float gap = target - omega;
         const float least = gap * kEase;
+
         if (change * gap <= 0.0f || std::abs(change) < std::abs(least)) {
             change = least;
         }
+
         if (std::abs(change) > std::abs(gap)) {
             change = gap;
         }
+
         omega += change;
         total += omega * std::min(left, 1.0f);
     }
+
     return total;
 }
 
@@ -164,18 +171,22 @@ CameraTurn latch_camera(
     float radians = 0.0f;
     float axis[3] = {0.0f, 0.0f, 1.0f};
     std::uint8_t stick = g && g->window ? g->input.pad(0).right_x : platform::kStickCentre;
+
     if (stick == platform::kStickCentre && latch.scripted) {
         stick = *latch.scripted;
     }
+
     const float ticks = static_cast<float>(
         std::chrono::duration<double>(display - pacing.tick).count() / pacing.period.count()
     );
     const bool turning = openrac_game_camera_turn != nullptr
                          && openrac_game_camera_turn(stick, 1.0f, &radians, axis, &reads) != 0;
+
     if (new_tick) {
         const bool next = scene.frame == latch.tick + 1;
         // One tick on, or a few when some had no frame: carry on from the last frame.
         const bool later = scene.frame > latch.tick && scene.frame - latch.tick <= kSkippedTicks;
+
         latch.steered = later && reads != latch.reads;
         latch.reads = reads;
         latch.prev_hero = latch.hero;
@@ -187,6 +198,7 @@ CameraTurn latch_camera(
             scene.has_prev_state
                 ? angle_between(heading(scene.state.forward), heading(scene.prev_state.forward))
                 : 0.0f;
+
         if (log_on && latch.has_guess && scene.has_prev_state) {
             log::info(
                 "camera latch: tick {} turned {:.4f}, guessed {:.4f}",
@@ -195,6 +207,7 @@ CameraTurn latch_camera(
                 latch.guessed_tick
             );
         }
+
         latch.has_guess = false;
         // After skipped ticks, the last turn seen stands in for the tick before.
         latch.prev_omega = later ? latch.omega : 0.0f;
@@ -208,6 +221,7 @@ CameraTurn latch_camera(
     MouseTurn mouse;
     float pending_x = 0.0f;
     float pending_y = 0.0f;
+
     if (g_mouse_turn != nullptr && g && g->window) {
         g->input.pending_mouse(pending_x, pending_y);
         // And on to when the frame is shown, at the rate the mouse moves now. Frames are drawn at
@@ -215,6 +229,7 @@ CameraTurn latch_camera(
         // drawing alone turned the picture unevenly, a fast turn looked doubled at 90 Hz.
         float rate_x = 0.0f;
         float rate_y = 0.0f;
+
         g->input.mouse_rate(rate_x, rate_y);
         const float lead = static_cast<float>(std::clamp(
             std::chrono::duration<double>(display - std::chrono::steady_clock::now()).count(),
@@ -224,20 +239,24 @@ CameraTurn latch_camera(
         pending_x += rate_x * lead;
         pending_y += rate_y * lead;
     }
+
     // Asked every frame, so that the ticks' turn it reports is only theirs since the last frame.
     const bool mouse_turns =
         g_mouse_turn != nullptr && g && g->window && g_mouse_turn(pending_x, pending_y, &mouse);
     const float kept_heading = heading(scene.state.forward);
     const float last_kept = latch.mouse_kept;
+
     latch.mouse_kept = kept_heading;
     // Only while the mouse moves, or did just now: a still mouse beside a gamepad must not take the
     // picture from the stick's latch when the stick comes back to rest.
     const bool moved = mouse.yaw != 0.0f || mouse.pitch != 0.0f || mouse.tick_yaw != 0.0f;
+
     const double since_shown =
         latch.has_shown
             ? std::max(std::chrono::duration<double>(display - latch.shown).count(), 0.0)
             : 0.0;
     const bool held = latch.mouse_hold.frame(mouse_turns, moved, since_shown);
+
     const bool mouse_on = interpolating() && held && std::abs(mouse.up[2]) > 0.9f
                           && (mouse.first_person || latch.has_hero);
     // The last frame was the mouse's too, at most a few ticks ago: the move since is known.
@@ -245,9 +264,11 @@ CameraTurn latch_camera(
                            && scene.frame - latch.mouse_tick <= kSkippedTicks;
     latch.mouse_last = mouse_on;
     latch.mouse_tick = scene.frame;
+
     if (mouse_on) {
         const float up = mouse.up[2] > 0.0f ? 1.0f : -1.0f;
         const float yaw = angle_between(kept_heading, base) + up * mouse.yaw;
+
         const double since =
             latch.has_shown
                 ? std::max(std::chrono::duration<double>(display - latch.shown).count(), 0.0)
@@ -256,28 +277,34 @@ CameraTurn latch_camera(
         // the ticks since read from the mouse and by what is still unread. Only the rest (the game
         // turning the camera itself) fades; the mouse's motion shows at once.
         const float expected = last_kept + up * (mouse.tick_yaw + mouse.yaw);
+
         latch.fade.frame_known(base + yaw, expected, continues && since < 0.1, since);
         latch.shown = display;
         latch.has_shown = true;
         latch.coast = kCoastTicks + 1;  // the stick's coasting does not follow on
         CameraTurn result;
+
         result.yaw = yaw + latch.fade.carry();
         // The tilt: the kept tick's, then down by the motion's, within the game's limit.
         const float limit = mouse.pitch_limit > 0.0f ? mouse.pitch_limit : 1.5f;
         const float now = elevation(shown.forward);
         const float kept = elevation(scene.state.forward);
         const float wanted = std::clamp(kept - mouse.pitch, -limit, limit);
+
         result.pitch = std::abs(kept) <= limit ? wanted - now : kept - now;
+
         if (mouse.first_person) {
             result.pivot = shown.camera_position;
         } else {
             const auto& hero = latch.hero;
             const auto& from = latch.has_prev_hero ? latch.prev_hero : latch.hero;
             const float t = scene.has_prev_state ? alpha : 1.0f;
+
             for (int i = 0; i < 3; ++i) {
                 result.pivot[i] = from[i] + (hero[i] - from[i]) * t;
             }
         }
+
         return result;
     }
 
@@ -285,21 +312,26 @@ CameraTurn latch_camera(
     // from there. The game turns its camera's offset about the camera block's axis, the world's up.
     float wanted = 0.0f;
     const bool pushed = turning && std::abs(axis[2]) > 0.9f;
+
     if (pushed) {
         latch.up = axis[2] > 0.0f ? 1.0f : -1.0f;
         latch.coast = 0;
     } else if (new_tick && latch.fade.was_on()) {
         ++latch.coast;
     }
+
     const bool coasting = !pushed && latch.fade.was_on() && latch.coast <= kCoastTicks
                           && std::abs(latch.omega) >= kStillRadians;
     const bool on = settings::get().responsive_controls && interpolating() && (pushed || coasting)
                     && latch.steered && latch.has_hero;
+
     if (on) {
         const float target = pushed ? latch.up * radians : 0.0f;
+
         wanted = angle_between(heading(scene.state.forward), base)
                  + ahead(latch.omega, latch.prev_omega, target, std::clamp(ticks, 0.0f, 2.0f));
     }
+
     // The guess for one tick, whether the frames are latched or not (a run with one frame a tick
     // has none between ticks), to compare with the turn the tick makes.
     if (log_on && turning && latch.steered && !latch.has_guess) {
@@ -315,6 +347,7 @@ CameraTurn latch_camera(
             ? std::max(std::chrono::duration<double>(display - latch.shown).count(), 0.0)
             : 0.0;
     const double period = pacing.period.count();
+
     latch.fade.frame(
         base + wanted,
         on,
@@ -327,7 +360,9 @@ CameraTurn latch_camera(
     latch.has_shown = true;
 
     CameraTurn result;
+
     result.yaw = wanted + latch.fade.carry();
+
     if (log_on && !new_tick) {
         // A frame between ticks: how far the latch turns it from the interpolated camera.
         log::info(
@@ -337,16 +372,20 @@ CameraTurn latch_camera(
             result.yaw
         );
     }
+
     if (result.yaw == 0.0f) {
         return result;
     }
+
     // About the hero as the frame places him.
     const auto& hero = latch.hero;
     const auto& from = latch.has_prev_hero ? latch.prev_hero : latch.hero;
     const float t = scene.has_prev_state ? alpha : 1.0f;
+
     for (int i = 0; i < 3; ++i) {
         result.pivot[i] = from[i] + (hero[i] - from[i]) * t;
     }
+
     return result;
 }
 
@@ -362,42 +401,54 @@ host::GameState turned_camera(const host::GameState& state, const CameraTurn& tu
     if (turn.yaw == 0.0f && turn.pitch == 0.0f) {
         return state;
     }
+
     host::GameState c = state;
     const float cs = std::cos(turn.yaw);
     const float sn = std::sin(turn.yaw);
+
     const renderer::Vec3 offset{
         state.camera_position[0] - turn.pivot[0],
         state.camera_position[1] - turn.pivot[1],
         state.camera_position[2] - turn.pivot[2]
     };
     const renderer::Vec3 moved = turned(offset, cs, sn);
+
     for (int i = 0; i < 3; ++i) {
         c.camera_position[i] = turn.pivot[i] + moved[i];
     }
+
     c.forward = turned(state.forward, cs, sn);
     c.left = turned(state.left, cs, sn);
     c.up = turned(state.up, cs, sn);
+
     if (turn.pitch == 0.0f) {
         return c;
     }
+
     // Up about the side axis: a turn about `left` by a negative angle lifts `forward`.
     const float n =
         std::sqrt(c.left[0] * c.left[0] + c.left[1] * c.left[1] + c.left[2] * c.left[2]);
+
     if (!(n > 1e-6f)) {
         return c;
     }
+
     const renderer::Vec3 axis{c.left[0] / n, c.left[1] / n, c.left[2] / n};
+
     const renderer::Vec3 offset2{
         c.camera_position[0] - turn.pivot[0],
         c.camera_position[1] - turn.pivot[1],
         c.camera_position[2] - turn.pivot[2]
     };
     const renderer::Vec3 moved2 = rotated(offset2, axis, -turn.pitch);
+
     for (int i = 0; i < 3; ++i) {
         c.camera_position[i] = turn.pivot[i] + moved2[i];
     }
+
     c.forward = rotated(c.forward, axis, -turn.pitch);
     c.up = rotated(c.up, axis, -turn.pitch);
+
     return c;
 }
 

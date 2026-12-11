@@ -27,6 +27,7 @@ ImageResolver g_resolver;
 
 renderer::BlendMode blend_mode(int blend) {
     const int mode = blend & 0xFF;
+
     return mode >= 0 && mode <= static_cast<int>(renderer::BlendMode::Multiply)
                ? static_cast<renderer::BlendMode>(mode)
                : renderer::BlendMode::Mix;
@@ -34,6 +35,7 @@ renderer::BlendMode blend_mode(int blend) {
 
 void set_rect(renderer::FrameCommand& c, const float* rect) {
     c.whole = rect == nullptr;
+
     if (rect != nullptr) {
         std::copy(rect, rect + 4, c.rect.begin());
     }
@@ -42,18 +44,22 @@ void set_rect(renderer::FrameCommand& c, const float* rect) {
 // The image `found` in the open recording's images, added once by its hash.
 std::uint32_t keep_image(const renderer::UiImage& found) {
     auto& images = g->recorder.open().images;
+
     for (std::size_t i = 0; i < images.size(); ++i) {
         if (images[i].hash == found.hash && images[i].image == found.image) {
             return static_cast<std::uint32_t>(i);
         }
     }
+
     images.push_back(found);
+
     return static_cast<std::uint32_t>(images.size() - 1);
 }
 
 bool native() {
     // OPENRAC_UI_REPLAY draws the game's own packets instead, for comparing.
     static const bool on = !env::flag(env::Var::UiReplay);
+
     return g != nullptr && on;
 }
 
@@ -102,6 +108,7 @@ void anchor(gaddr list_cursor) {
 void world(unsigned layers) {
     if (g) {
         renderer::FrameCommand c;
+
         c.op = renderer::FrameOp::World;
         c.index = layers;
         g->recorder.push(c);
@@ -111,6 +118,7 @@ void world(unsigned layers) {
 void world_mobys() {
     if (g) {
         renderer::FrameCommand c;
+
         c.op = renderer::FrameOp::WorldMobys;
         g->recorder.push(c);
     }
@@ -120,11 +128,14 @@ bool mobys(std::span<const std::uint8_t> ram, gaddr list, int count) {
     if (!g || count <= 0 || count > 0xFFFF) {
         return false;
     }
+
     mobys_drawn(ram, list, count);
     renderer::FrameCommand c;
+
     c.op = renderer::FrameOp::Mobys;
     c.value = (static_cast<std::uint64_t>(count) & 0xFFFFu) << 32 | list;
     g->recorder.push(c);
+
     return true;
 }
 
@@ -132,7 +143,9 @@ bool ui_item(std::span<const std::uint8_t> ram, const openrac_game_ui_item& item
     if (!native()) {
         return false;
     }
+
     renderer::UiItem out;
+
     std::memcpy(out.x, item.x, sizeof(out.x));
     std::memcpy(out.y, item.y, sizeof(out.y));
     std::memcpy(out.u, item.u, sizeof(out.u));
@@ -144,22 +157,30 @@ bool ui_item(std::span<const std::uint8_t> ram, const openrac_game_ui_item& item
     out.flags = item.flags;
     out.side = item.side;
     out.place = item.side != 0.0f ? item.place : 0u;
+
     if ((item.flags & OPENRAC_UI_FLAT) == 0) {
         if (!g_resolver) {
             return false;
         }
+
         const renderer::UiImage found = g_resolver(ram, item.image);
+
         if (!found.image) {
             return false;
         }
+
         out.image = keep_image(found);
     }
+
     auto& items = g->recorder.open().ui_items;
+
     items.push_back(out);
     renderer::FrameCommand c;
+
     c.op = renderer::FrameOp::UiItem;
     c.index = static_cast<std::uint32_t>(items.size() - 1);
     g->recorder.push(c);
+
     return true;
 }
 
@@ -167,18 +188,23 @@ bool ui_quad(const openrac_game_ui_rect& quad) {
     if (!native()) {
         return false;
     }
+
     auto& quads = g->recorder.open().ui_quads;
+
     quads.push_back(ui_quad_record(quad));
     renderer::FrameCommand c;
+
     c.op = renderer::FrameOp::UiQuad;
     c.index = static_cast<std::uint32_t>(quads.size() - 1);
     g->recorder.push(c);
+
     return true;
 }
 
 void effect_quad(std::uint32_t marker) {
     if (g && marker != 0) {
         renderer::FrameCommand c;
+
         c.op = renderer::FrameOp::EffectQuad;
         c.index = marker;
         g->recorder.push(c);
@@ -190,8 +216,10 @@ bool strip(std::span<const std::uint8_t> ram, const openrac_frame_strip_desc& d)
         || d.position == nullptr || d.st == nullptr || d.rgba == nullptr) {
         return false;
     }
+
     const bool untextured = (d.material.flags & OPENRAC_MATERIAL_UNTEXTURED) != 0;
     const bool fogged = (d.flags & OPENRAC_STRIP_FOG) != 0;
+
     // The untextured shader has no fog line.
     if ((d.flags
          & ~(OPENRAC_STRIP_LIQUID | OPENRAC_STRIP_FOG | OPENRAC_STRIP_CHAIN_DEPTH
@@ -200,11 +228,15 @@ bool strip(std::span<const std::uint8_t> ram, const openrac_frame_strip_desc& d)
         || (untextured && fogged)) {
         return false;
     }
+
     const std::optional<renderer::EffectState> state = effect_state(d.material);
+
     if (!state) {
         return false;
     }
+
     renderer::StripRecord out;
+
     out.state = *state;
     out.untextured = untextured;
     out.liquid = (d.flags & OPENRAC_STRIP_LIQUID) != 0;
@@ -213,16 +245,22 @@ bool strip(std::span<const std::uint8_t> ram, const openrac_frame_strip_desc& d)
     out.game_cut = (d.flags & OPENRAC_STRIP_GAME_CUT) != 0;
     std::copy(d.fog, d.fog + 4, out.fog.begin());
     out.fog_colour = d.fog_colour & 0xFFFFFFu;
+
     if (!untextured) {
         const renderer::UiImage found = g_resolver(ram, d.image);
+
         if (!found.image) {
             return false;
         }
+
         out.image = keep_image(found);
     }
+
     auto& recording = g->recorder.open();
+
     out.first = static_cast<std::uint32_t>(recording.strip_vertices.size());
     out.count = d.count;
+
     for (std::uint32_t k = 0; k < d.count; ++k) {
         recording.strip_vertices.push_back(
             {d.position[3 * k],
@@ -233,11 +271,14 @@ bool strip(std::span<const std::uint8_t> ram, const openrac_frame_strip_desc& d)
              d.rgba[k]}
         );
     }
+
     recording.strips.push_back(out);
     renderer::FrameCommand c;
+
     c.op = renderer::FrameOp::Strip;
     c.index = static_cast<std::uint32_t>(recording.strips.size() - 1);
     g->recorder.push(c);
+
     return true;
 }
 
@@ -249,7 +290,9 @@ void fill(const float* rect, std::uint32_t rgba, int blend) {
     if (!g) {
         return;
     }
+
     renderer::FrameCommand c;
+
     c.op = renderer::FrameOp::Fill;
     set_rect(c, rect);
     c.rgba = rgba;
@@ -322,6 +365,7 @@ bool fill_depth(
     }
 
     g->recorder.push(*c);
+
     return true;
 }
 
@@ -329,7 +373,9 @@ void clear(std::uint32_t rgba, int what) {
     if (!g || (what & (OPENRAC_CLEAR_COLOUR | OPENRAC_CLEAR_DEPTH)) == 0) {
         return;
     }
+
     renderer::FrameCommand c;
+
     c.op = renderer::FrameOp::Clear;
     c.rgba = rgba;
     c.clear = static_cast<std::uint8_t>(what & 3);
@@ -341,14 +387,18 @@ void picture(std::uint32_t id, const float* rect, std::uint32_t rgba, int blend)
     if (!g) {
         return;
     }
+
     renderer::FrameCommand c;
+
     c.op = renderer::FrameOp::Picture;
     c.index = id;
+
     // Pixels the host gave the picture go with the recording; otherwise it is a snapshot the back
     // end holds by id.
     if (const auto found = g->pictures.find(id); found != g->pictures.end()) {
         c.value = keep_image(found->second) + 1ull;
     }
+
     set_rect(c, rect);
     c.rgba = rgba;
     c.blend = blend_mode(blend);
@@ -366,11 +416,15 @@ void picture_image(
     if (!g || !g_resolver) {
         return;
     }
+
     const renderer::UiImage found = g_resolver(ram, image);
+
     if (!found.image) {
         return;
     }
+
     renderer::FrameCommand c;
+
     c.op = renderer::FrameOp::Picture;
     c.index = renderer::kImagePicture;
     c.value = keep_image(found) + 1ull;
@@ -385,19 +439,24 @@ void picture_set(std::uint32_t id, const std::uint8_t* rgba, int width, int heig
     if (!g || rgba == nullptr || width <= 0 || height <= 0) {
         return;
     }
+
     auto pixels = std::make_shared<renderer::Rgba8Image>(width, height);
+
     std::memcpy(pixels->pixels.data(), rgba, pixels->pixels.size());
     // The content names it, so that the pool's texture follows the pixels.
     std::uint64_t hash = 1469598103934665603ull ^ (static_cast<std::uint64_t>(id) << 32);
+
     for (const std::uint8_t b : pixels->pixels) {
         hash = (hash ^ b) * 1099511628211ull;
     }
+
     g->pictures[id] = {hash, std::move(pixels), {}};
 }
 
 void snapshot(std::uint32_t id) {
     if (g) {
         renderer::FrameCommand c;
+
         c.op = renderer::FrameOp::Snapshot;
         c.index = id;
         g->pictures.erase(id);
@@ -408,6 +467,7 @@ void snapshot(std::uint32_t id) {
 void target_begin(std::uint32_t id, int width, int height) {
     if (g && id >= renderer::kRecordedTargets) {
         renderer::FrameCommand c;
+
         c.op = renderer::FrameOp::TargetBegin;
         c.index = id;
         c.width = static_cast<std::uint16_t>(std::clamp(width, 1, 0xFFFF));
@@ -419,6 +479,7 @@ void target_begin(std::uint32_t id, int width, int height) {
 void target_end() {
     if (g) {
         renderer::FrameCommand c;
+
         c.op = renderer::FrameOp::TargetEnd;
         g->recorder.push(c);
     }
@@ -427,6 +488,7 @@ void target_end() {
 void placement(renderer::FrameOp op, std::uint32_t index, std::uint64_t value) {
     if (g) {
         renderer::FrameCommand c;
+
         c.op = op;
         c.index = index;
         c.value = value;
@@ -445,6 +507,7 @@ void view_begin(int view, const openrac_frame_viewport& rect) {
         || !(rect.y1 > rect.y0)) {
         return;
     }
+
     g->recorder.view_begin(static_cast<std::uint32_t>(view), {rect.x0, rect.y0, rect.x1, rect.y1});
 }
 
@@ -452,9 +515,11 @@ void view_camera(std::span<const std::uint8_t> ram) {
     if (!g || !g->recorder.view_open() || g->render.profile == nullptr) {
         return;
     }
+
     // The world of the open view is drawn now: the camera the game holds is the view's.
     const host::GameState state = g->render.profile->read_state(ram, openrac_game_loaded_overlay());
     renderer::FrameViewCamera camera;
+
     camera.position = state.camera_position;
     camera.forward = state.forward;
     camera.left = state.left;
@@ -464,6 +529,7 @@ void view_camera(std::span<const std::uint8_t> ram) {
     g->recorder.view_camera(camera);
     // The state MobyProc tests this view's mobys from (pose_mobys): the first, as the camera.
     const auto& views = g->recorder.open().views;
+
     if (!views.empty() && views.back().view < renderer::kFrameViews
         && !g->view_states[views.back().view]) {
         g->view_states[views.back().view] = state;
@@ -485,6 +551,7 @@ void view_end() {
 void scissor(const float* rect) {
     if (g) {
         renderer::FrameCommand c;
+
         c.op = renderer::FrameOp::Scissor;
         set_rect(c, rect);
         g->recorder.push(c);
@@ -499,6 +566,7 @@ void screen_effect(const openrac_screen_effect& effect) {
     }
 
     renderer::ScreenEffect e;
+
     e.kind = effect.kind == OPENRAC_SCREEN_GLOW ? renderer::ScreenEffectKind::Glow
                                                 : renderer::ScreenEffectKind::Soften;
     e.tint = effect.tint;

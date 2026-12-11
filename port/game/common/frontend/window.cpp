@@ -61,9 +61,11 @@ void window_event(const SDL_Event& event) {
         case SDL_EVENT_WINDOW_ENTER_FULLSCREEN:
         case SDL_EVENT_WINDOW_LEAVE_FULLSCREEN:
             pacing.interval_stale = true;
+
             if (event.type == SDL_EVENT_WINDOW_DISPLAY_CHANGED) {
                 apply_hdr();
             }
+
             break;
         case SDL_EVENT_WINDOW_RESIZED:
             // Remembered in memory; written with the next setting saved and when the window closes.
@@ -71,6 +73,7 @@ void window_event(const SDL_Event& event) {
                 settings::get().window_width = event.window.data1;
                 settings::get().window_height = event.window.data2;
             }
+
             break;
         case SDL_EVENT_WINDOW_FOCUS_LOST:
         case SDL_EVENT_WINDOW_FOCUS_GAINED:
@@ -87,7 +90,9 @@ void window_event(const SDL_Event& event) {
         default:
             break;
     }
+
     const bool muted = g->muted && settings::get().mute_unfocused;
+
     settings::set_muted(muted);
 }
 
@@ -99,6 +104,7 @@ void window_event(const SDL_Event& event) {
 // settings by themselves, in draw_kept).
 void apply_settings() {
     const settings::Settings& s = settings::get();
+
     if (s.display_mode != g->display_mode || s.monitor != g->monitor) {
         g->window->set_display_mode(window_mode(s.display_mode), s.monitor);
         g->display_mode = s.display_mode;
@@ -109,6 +115,7 @@ void apply_settings() {
                             ? platform::SwapInterval::VSync
                             : platform::SwapInterval::Immediate;
     }
+
     if (s.aspect != g->aspect || s.aspect_custom_x != g->aspect_custom_x
         || s.aspect_custom_y != g->aspect_custom_y) {
         g->aspect = s.aspect;
@@ -117,6 +124,7 @@ void apply_settings() {
         // A window takes the picture's new shape, at the height it has.
         int w = 0;
         int h = 0;
+
         if (windowed() && s.aspect != settings::Aspect::Window
             && SDL_GetWindowSize(g->window->sdl(), &w, &h) && h > 0) {
             SDL_SetWindowSize(
@@ -126,11 +134,13 @@ void apply_settings() {
             );
         }
     }
+
     if (wanted_swap() != g->swap_asked) {
         g->swap_asked = wanted_swap();
         run_graphics([] { g->swap = g->window->set_swap_interval(g->swap_asked); });
         pacing.last_swap = {};
     }
+
     g->window->set_low_latency(s.low_latency_frames);
     apply_hdr();
 }
@@ -138,6 +148,7 @@ void apply_settings() {
 void apply_hdr() {
     const settings::Settings& s = settings::get();
     const hdr::Display display = g->window->hdr_display();
+
     g->hdr_display = display;
     // macOS's EDR is linear (scRGB); HDR10 elsewhere, where it costs half the bandwidth.
 #if defined(__APPLE__)
@@ -147,10 +158,12 @@ void apply_hdr() {
 #endif
     const hdr::Output wanted = hdr::wanted_output(s.hdr, display, prefer_scrgb);
     hdr::Levels levels = hdr::resolve_levels(s.hdr_paper_white, s.hdr_peak, display);
+
     levels.look =
         hdr::look_from_percent(s.hdr_highlights, s.hdr_sdr_hue, s.hdr_sdr_chroma, s.hdr_blowout);
     // Said once: HDR asked for where it cannot be had.
     static bool said = false;
+
     if (s.hdr != hdr::Mode::Off && !said) {
         if (!renderer_has_hdr()) {
             log::info("HDR output needs {}; the picture stays SDR", kHdrRenderer);
@@ -160,9 +173,11 @@ void apply_hdr() {
             said = true;
         }
     }
+
     g->window->set_hdr(wanted, levels);
     // In the log when it changes (settings are put into effect again on every change).
     static std::string last;
+
     if (std::string status = hdr_status(); s.hdr != hdr::Mode::Off && status != last) {
         log::info("HDR: {}", status);
         last = std::move(status);
@@ -172,6 +187,7 @@ void apply_hdr() {
 std::string hdr_status() {
     const hdr::Display& d = g->hdr_display;
     std::string screen;
+
     if (!d.known) {
         screen = "the system does not say whether the display shows HDR";
     } else if (d.relative) {
@@ -183,9 +199,12 @@ std::string hdr_status() {
     } else {
         screen = "the display shows no HDR";
     }
+
     const hdr::Output shown = g->window->hdr_output();
+
     std::string sent = shown == hdr::Output::Sdr ? std::string("Sending SDR")
                                                  : std::format("Sending {}", hdr::name(shown));
+
     if (settings::get().hdr != hdr::Mode::Off) {
         if (!renderer_has_hdr()) {
             sent += std::format(" (HDR needs {})", kHdrRenderer);
@@ -195,6 +214,7 @@ std::string hdr_status() {
             sent += " (the screen offers no HDR format)";
         }
     }
+
     return sent + "; " + screen + ".";
 }
 
@@ -205,28 +225,35 @@ std::string hdr_status() {
 // True when the event was one of them.
 bool window_key(const SDL_Event& event) {
     window_event(event);
+
     if (event.type != SDL_EVENT_KEY_DOWN || event.key.repeat) {
         return false;
     }
+
     using debug_overlay::option_off;
     using shortcuts::hit;
     using SId = shortcuts::Id;
+
     if (hit(SId::TexturePack, event.key)) {
         debug_overlay::toggle_texture_pack();
         return true;
     }
+
     if (hit(SId::FrameCounter, event.key)) {  // the frame counter, as the Video options' row
         if (option_off(menu::Id::FrameCounter)) {
             return true;
         }
+
         settings::step_frame_counter(1);
         settings::save();
         return true;
     }
+
     if (hit(SId::EnhancedGraphics, event.key) && gl::enhanced_rendering_available()) {
         if (option_off(menu::Id::EnhancedGraphics)) {
             return true;
         }
+
         if (!enhanced_graphics_available()) {
             debug_overlay::notify({
                 .id = "enhanced",
@@ -237,35 +264,45 @@ bool window_key(const SDL_Event& event) {
             });
             return true;
         }
+
         auto& graphics = settings::get();
+
         graphics.enhanced_graphics = !graphics.enhanced_graphics;
         settings::save();
         log::info("enhanced graphics {}", graphics.enhanced_graphics ? "on" : "off");
         return true;
     }
+
     const bool louder = hit(SId::VolumeUp, event.key);
+
     if (louder || hit(SId::VolumeDown, event.key)) {
         if (option_off(menu::Id::Volume)) {
             return true;
         }
+
         settings::set_volume(settings::get().volume + (louder ? 10 : -10));
         settings::save();
         log::info("volume {}", settings::get().volume);
         return true;
     }
+
     if (!hit(SId::FullScreen, event.key)) {
         return false;
     }
+
     if (option_off(menu::Id::FullScreen) || option_off(menu::Id::DisplayMode)) {
         return true;
     }
+
     // Between the window and borderless full screen.
     settings::Settings& s = settings::get();
+
     s.display_mode = s.display_mode == settings::DisplayMode::Windowed
                          ? settings::DisplayMode::Borderless
                          : settings::DisplayMode::Windowed;
     settings::save();
     apply_settings();
+
     return true;
 }
 

@@ -123,6 +123,7 @@ void put_u32(std::array<std::uint8_t, kHeadBytes>& out, std::size_t at, std::uin
 // Appends a record of `kind` (four letters) with `data` to the file.
 void put(Stream* s, const char* kind, std::span<const std::uint8_t> data) {
     std::array<std::uint8_t, kHeadBytes> head{};
+
     std::memcpy(head.data(), kind, 4);
     put_u32(head, 4, s->tick);
     put_u32(head, 8, static_cast<std::uint32_t>(s->level));
@@ -170,6 +171,7 @@ bool pictured(const Stream* s) {
     }
 
     const std::uint32_t past = later % static_cast<std::uint32_t>(every);
+
     return past <= kWalkLag && static_cast<std::int64_t>(later - past) >= from;
 }
 
@@ -200,6 +202,7 @@ void write_image(
     // most kMostImageQuadwords (TRXPOS is left as the game's own transfer leaves it).
     const std::size_t qwords = (pixels.size() + kQuadword - 1) / kQuadword;
     std::vector<std::uint8_t> vif;
+
     put_direct(vif, kRegisterQuadwords);
     put_u64(vif, kGifRegisters | kGifNregOne);
     put_u64(vif, kGifAplusD);
@@ -222,6 +225,7 @@ void write_image(
     // Each pass writes one IMAGE tag and its quadwords; the last tag carries EOP.
     for (std::size_t at = 0; at < qwords;) {
         const std::size_t n = std::min(kMostImageQuadwords, qwords - at);
+
         put_direct(vif, 1 + n);
         put_u64(vif, n | (std::uint64_t{at + n == qwords} << kGifEopBit) | kGifImage);
         put_u64(vif, 0);
@@ -229,6 +233,7 @@ void write_image(
         const std::size_t from = vif.size();
         const std::size_t first = at * kQuadword;
         const std::size_t last = std::min(pixels.size(), (at + n) * kQuadword);
+
         vif.insert(
             vif.end(),
             pixels.begin() + static_cast<std::ptrdiff_t>(first),
@@ -304,6 +309,7 @@ void write_call(
     // Each range: its address in the model, its size, its bytes padded to a word.
     for (std::size_t i = 0; i + 1 < ranges.size(); i += 2) {
         const std::uint32_t size = ranges[i + 1];
+
         put_word(out, ranges[i]);
         put_word(out, size);
         out.insert(
@@ -360,6 +366,7 @@ void write(std::uint64_t tick, int level, std::span<const std::uint8_t> vif) {
     // The calls this list holds (its walk reached their place); a call no list reached within
     // kListsToWait goes at the end of the last one.
     std::vector<std::uint8_t> out;
+
     std::erase_if(s->pending, [&](Stream::Pending& call) {
         // Still waiting: no tag matched, and a later list may yet hold it.
         if (call.offset == kEnd && ++call.lists < kListsToWait) {

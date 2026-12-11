@@ -63,6 +63,7 @@ renderer::Camera view_camera(const renderer::Camera& game, const openrac_view& v
     }
 
     renderer::Camera camera = game;
+
     camera.view =
         renderer::eye_view(game.view, {v.position[0], v.position[1], v.position[2]}, turn);
     camera.position = eye_position(camera.view);
@@ -77,6 +78,7 @@ renderer::Camera view_camera(const renderer::Camera& game, const openrac_view& v
     if (v.angle_left == 0.0f && v.angle_right == 0.0f && v.angle_up == 0.0f
         && v.angle_down == 0.0f) {
         const float focal = game.projection[5] > 0.0f ? game.projection[5] : 1.0f;
+
         camera.projection =
             renderer::perspective_reversed(2.0f * std::atan(1.0f / focal), aspect, near_z, kFar);
     } else {
@@ -92,6 +94,7 @@ renderer::Camera view_camera(const renderer::Camera& game, const openrac_view& v
 void render_view(SceneFrame& frame, const openrac_view& v, renderer::FrameBuffer& picture) {
     SceneRenderState& owner = frame.owner;
     renderer::FrameInput input = frame.input;
+
     // The window's own hand-offs (its read-back copy, the temporal history, the probes' choice by
     // its depth) are the window's picture's, not a view's.
     input.before_hud = {};
@@ -114,6 +117,7 @@ void render_view(SceneFrame& frame, const openrac_view& v, renderer::FrameBuffer
     }
 
     const float aspect = static_cast<float>(v.width) / static_cast<float>(v.height);
+
     renderer::RenderTarget target{
         picture.id(), v.width, v.height, std::min(1.0f, kTvAspect / aspect)
     };
@@ -121,10 +125,13 @@ void render_view(SceneFrame& frame, const openrac_view& v, renderer::FrameBuffer
 
     // The buckets the kind leaves out, given back as the frame had them.
     std::vector<std::pair<renderer::BucketRenderer*, bool>> kept;
+
     for (const auto& bucket : owner.renderer->renderers()) {
         const bool hud = bucket->bucket() == renderer::Bucket::Hud;
+
         const bool drop =
             (v.kind == OPENRAC_VIEW_WORLD && hud) || (v.kind == OPENRAC_VIEW_2D && !hud);
+
         if (drop) {
             kept.emplace_back(bucket.get(), bucket->enabled);
             bucket->enabled = false;
@@ -147,6 +154,7 @@ unsigned target_of(SceneRenderState& owner, unsigned texture) {
     }
 
     unsigned framebuffer = 0;
+
     gl::glGenFramebuffers(1, &framebuffer);
     gl::glBindFramebuffer(gl::GL_FRAMEBUFFER, framebuffer);
     gl::glFramebufferTexture2D(
@@ -163,6 +171,7 @@ unsigned target_of(SceneRenderState& owner, unsigned texture) {
     }
 
     owner.view_targets.emplace_back(texture, framebuffer);
+
     return framebuffer;
 }
 
@@ -176,8 +185,10 @@ bool copy_out(
                 log::warn("mod views: a native Vulkan image requires \"vulkan_queue\": true");
                 g_warned = true;
             }
+
             return false;
         }
+
         return v.image == nullptr
                || platform::copy_to_vulkan_image(
                    picture.colour_texture(), v.image, v.image_layout, v.width, v.height
@@ -189,11 +200,13 @@ bool copy_out(
     }
 
     const unsigned framebuffer = target_of(owner, v.texture);
+
     if (framebuffer == 0) {
         return false;
     }
 
     picture.blit_to(framebuffer, v.width, v.height);
+
     return true;
 }
 
@@ -201,6 +214,7 @@ bool copy_out(
 void draw_view(SceneFrame& frame, int index, bool world) {
     SceneRenderState& owner = frame.owner;
     openrac_view& v = g_views[index];
+
     v.drawn = 0;
     v.picture = 0;
 
@@ -217,6 +231,7 @@ void draw_view(SceneFrame& frame, int index, bool world) {
             );
             g_warned = true;
         }
+
         return;
     }
 
@@ -227,11 +242,13 @@ void draw_view(SceneFrame& frame, int index, bool world) {
         if (picture.width() != v.width || picture.height() != v.height
             || (picture.depth_texture() != 0) != sampleable) {
             std::string error;
+
             if (!picture.create(v.width, v.height, error, 1, sampleable)) {
                 log::warn("mod views: view {}: {}", index, error);
                 return;
             }
         }
+
         render_view(frame, v, picture);
         v.drawn = 1;
     }
@@ -242,6 +259,7 @@ void draw_view(SceneFrame& frame, int index, bool world) {
     }
 
     v.picture = picture.colour_texture();
+
     if (!copy_out(owner, v, picture) && !g_warned) {
         log::warn(
             "mod views: view {} cannot be copied where the mod said (openrac_view's texture or "
@@ -256,6 +274,7 @@ void draw_view(SceneFrame& frame, int index, bool world) {
 
 const openrac_graphics* mod_graphics() {
     static openrac_graphics graphics{};
+
     graphics = openrac_graphics{};
     graphics.size = sizeof graphics;
 
@@ -266,6 +285,7 @@ const openrac_graphics* mod_graphics() {
 
     if (gl::is_vulkan()) {
         const platform::VulkanNative native = platform::vulkan_native();
+
         graphics.backend = OPENRAC_GRAPHICS_VULKAN;
         graphics.vk_instance = native.instance;
         graphics.vk_physical_device = native.physical_device;
@@ -288,6 +308,7 @@ void set_view_source(const openrac_view_source* source) {
     } else {
         g_source.reset();
     }
+
     g_pending = false;
     g_count = 0;
 }
@@ -326,6 +347,7 @@ void release_views(SceneRenderState& owner) {
     if (g_source && g_source->closing != nullptr) {
         g_source->closing(g_source->user);
     }
+
     g_source.reset();
 
     for (const auto& [texture, framebuffer] : owner.view_targets) {
@@ -335,6 +357,7 @@ void release_views(SceneRenderState& owner) {
     }
 
     owner.view_targets.clear();
+
     for (renderer::FrameBuffer& picture : owner.views) {
         picture.release();
     }

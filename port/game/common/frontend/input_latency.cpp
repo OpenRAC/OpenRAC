@@ -64,13 +64,16 @@ void press_loop(Probe& probe) {
     std::mt19937 random(12345);
     std::uniform_int_distribution<int> gap(250, 650);
     std::unique_lock lock(probe.mutex);
+
     // Waits `time` unless the probe goes first; true when it went.
     const auto stopped = [&](auto time) {
         return probe.wake.wait_for(lock, time, [&] { return probe.stop; });
     };
+
     if (stopped(std::chrono::seconds(3))) {
         return;
     }
+
     while (!stopped(std::chrono::milliseconds(gap(random)))) {
         // An unfinished press (a load that read no pad) is reported and dropped.
         if (probe.press.open) {
@@ -80,10 +83,13 @@ void press_loop(Probe& probe) {
                 probe.press.shown
             );
         }
+
         probe.press = Press{Clock::now(), false, std::nullopt, 0, true};
         SDL_SetJoystickVirtualButton(probe.joystick, probe.button, true);
         const bool done = stopped(std::chrono::milliseconds(120));
+
         SDL_SetJoystickVirtualButton(probe.joystick, probe.button, false);
+
         if (done) {
             return;
         }
@@ -94,18 +100,23 @@ void press_loop(Probe& probe) {
 Probe* probe() {
     static Probe* const made = []() -> Probe* {
         const std::optional<std::string_view> value = env::value(env::Var::InputLatency);
+
         if (!value || value->empty() || *value == "0") {
             return nullptr;
         }
+
         static Probe p;
+
         // A button by SDL's name (a, b, x, y, back, start, leftstick, dpdown, ...); 1: L3.
         if (*value != "1") {
             const SDL_GamepadButton named =
                 SDL_GetGamepadButtonFromString(std::string(*value).c_str());
+
             if (named != SDL_GAMEPAD_BUTTON_INVALID) {
                 p.button = named;
             }
         }
+
         SDL_VirtualJoystickDesc desc;
         SDL_INIT_INTERFACE(&desc);
         desc.type = SDL_JOYSTICK_TYPE_GAMEPAD;
@@ -114,16 +125,19 @@ Probe* probe() {
         desc.name = "OpenRAC input latency probe";
         const SDL_JoystickID id = SDL_AttachVirtualJoystick(&desc);
         p.joystick = id != 0 ? SDL_OpenJoystick(id) : nullptr;
+
         if (p.joystick == nullptr) {
             log::warn("OPENRAC_INPUT_LATENCY: no virtual gamepad ({})", SDL_GetError());
             return nullptr;
         }
+
         log::info(
             "input latency: virtual gamepad pressing {}", SDL_GetGamepadStringForButton(p.button)
         );
         p.presser = JoiningThread([] { press_loop(p); });
         return &p;
     }();
+
     return made;
 }
 
@@ -131,28 +145,36 @@ Probe* probe() {
 
 void sampled(std::uint16_t buttons) {
     Probe* p = probe();
+
     if (p == nullptr) {
         return;
     }
+
     const auto now = Clock::now();
     const std::scoped_lock lock(p->mutex);
+
     if (!p->press.open || p->press.sampled || buttons == 0xFFFF) {
         return;
     }
+
     p->press.sampled = true;
     log::info("input latency: sampled {:.2f} ms after the press", ms_since(p->press.at, now));
 }
 
 void pad_read(std::uint16_t buttons, std::uint64_t index) {
     Probe* p = probe();
+
     if (p == nullptr) {
         return;
     }
+
     const auto now = Clock::now();
     const std::scoped_lock lock(p->mutex);
+
     if (!p->press.open || p->press.read || buttons == 0xFFFF) {
         return;
     }
+
     p->press.read = index;
     log::info(
         "input latency: pad read {:.2f} ms after the press (frame {})",
@@ -163,13 +185,17 @@ void pad_read(std::uint16_t buttons, std::uint64_t index) {
 
 void shown(std::uint64_t tick, Clock::time_point now) {
     Probe* p = probe();
+
     if (p == nullptr) {
         return;
     }
+
     const std::scoped_lock lock(p->mutex);
+
     if (!p->press.open || !p->press.read || tick < *p->press.read) {
         return;
     }
+
     ++p->press.shown;
     log::info(
         "input latency: frame {} shown {:.2f} ms after the press ({} of its tick or later)",
@@ -177,6 +203,7 @@ void shown(std::uint64_t tick, Clock::time_point now) {
         ms_since(p->press.at, now),
         p->press.shown
     );
+
     if (p->press.shown >= 2) {
         p->press.open = false;
     }

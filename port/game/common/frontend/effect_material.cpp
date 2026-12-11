@@ -89,6 +89,7 @@ std::uint32_t keep_image(std::vector<renderer::UiImage>& images, const renderer:
     }
 
     images.push_back(image);
+
     return static_cast<std::uint32_t>(images.size());
 }
 
@@ -102,6 +103,7 @@ std::optional<renderer::EffectState> effect_state(const openrac_material& materi
 
     const std::uint32_t flags = material.flags;
     renderer::EffectState state;
+
     state.blend = blend_of(material);
 
     // ALWAYS is no test: every pixel passes, so no reference and no fail mode apply.
@@ -121,6 +123,7 @@ std::optional<renderer::EffectState> effect_state(const openrac_material& materi
     state.repeat_s = (flags & OPENRAC_MATERIAL_REPEAT_S) != 0;
     state.repeat_t = (flags & OPENRAC_MATERIAL_REPEAT_T) != 0;
     state.mipmap = (flags & OPENRAC_MATERIAL_MIPMAP) != 0;
+
     return state;
 }
 
@@ -138,6 +141,7 @@ bool capture_material_quad(
     }
 
     renderer::EffectQuad out{};
+
     std::memcpy(out.corner, quad.corner, sizeof(out.corner));
     std::memcpy(out.rgba, quad.rgba, sizeof(out.rgba));
     std::memcpy(out.st, quad.st, sizeof(out.st));
@@ -161,6 +165,7 @@ bool capture_material_quad(
     }
 
     quads.push_back(out);
+
     return true;
 }
 

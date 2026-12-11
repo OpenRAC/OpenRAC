@@ -24,6 +24,7 @@ void capture_photo(const renderer::FrameBuffer& frame, const PhotoShot& shot) {
     const int width = frame.width();
     const int height = frame.height();
     std::string error;
+
     // No picture, or no copy to draw it in.
     if (width <= 0 || height <= 0
         || ((g_copy.width() != width || g_copy.height() != height)
@@ -31,38 +32,48 @@ void capture_photo(const renderer::FrameBuffer& frame, const PhotoShot& shot) {
         log::error("photo mode: the large photo could not be taken: {}", error);
         return;
     }
+
     frame.blit_to(g_copy.id(), width, height);
     renderer::ui::photo_look::apply_to(g_copy.id(), width, height, 0, 0, width, height, shot.look);
     std::vector<std::uint8_t> pixels(static_cast<std::size_t>(width) * height * 4);
+
     renderer::read_colour(g_copy.id(), width, height, pixels);
     // The photo: its size from the frame's middle (never more than the frame), OpenGL's rows
     // turned top first.
     PhotoCapture capture;
+
     capture.serial = shot.serial;
     capture.width = std::clamp(shot.size[0], 1, width);
     capture.height = std::clamp(shot.size[1], 1, height);
     const int left = (width - capture.width) / 2;
     const int top = (height - capture.height) / 2;
+
     capture.rgba.resize(static_cast<std::size_t>(capture.width) * capture.height * 4);
+
     // Each kept row, from the top: GL's row `height - 1 - y`.
     for (int y = 0; y < capture.height; ++y) {
         const int from = height - 1 - (top + y);
+
         std::memcpy(
             capture.rgba.data() + static_cast<std::size_t>(y) * capture.width * 4,
             pixels.data() + (static_cast<std::size_t>(from) * width + left) * 4,
             static_cast<std::size_t>(capture.width) * 4
         );
     }
+
     // Opaque, as the window's photos are.
     for (std::size_t i = 3; i < capture.rgba.size(); i += 4) {
         capture.rgba[i] = 0xFF;
     }
+
     const std::scoped_lock lock(g_mutex);
+
     g_capture = std::move(capture);
 }
 
 std::optional<PhotoCapture> take_photo_capture() {
     const std::scoped_lock lock(g_mutex);
+
     return std::exchange(g_capture, std::nullopt);
 }
 

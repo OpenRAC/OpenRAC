@@ -17,6 +17,7 @@ namespace {
 // Photo mode is on and leaves the hero out of the picture.
 bool hides_hero(const SceneFrame& frame) {
     const auto& photo = frame.output.camera_debug.photo;
+
     return photo && photo->hide_hero;
 }
 
@@ -41,6 +42,7 @@ std::vector<scene::Instance> blend_instances(const Kept& scene, float alpha) {
                     it->second, live[n].matrix, alpha, moby_pace(scene, scene.addresses[n])
                 );
                 const auto sphere = scene.prev_spheres.find(scene.addresses[n]);
+
                 live[n].world_sphere = sphere == scene.prev_spheres.end()
                                            ? std::array<float, 4>{}
                                            : moby_sphere_envelope(
@@ -175,6 +177,7 @@ host::GameState blend_camera(
     const host::GameState& from, const host::GameState& to, float t, const renderer::Vec3* pace
 ) {
     host::GameState c = to;
+
     const CameraPose pose = blend_pose(
         {from.camera_position, from.forward, from.left, from.up},
         {to.camera_position, to.forward, to.left, to.up},
@@ -182,15 +185,18 @@ host::GameState blend_camera(
         pace
     );
     c.camera_position = pose.position;
+
     if (from.camera_target && to.camera_target && from.camera_target_id == to.camera_target_id) {
         for (std::size_t i = 0; i < 3; ++i) {
             (*c.camera_target)[i] =
                 (*from.camera_target)[i] + ((*to.camera_target)[i] - (*from.camera_target)[i]) * t;
         }
     }
+
     c.forward = pose.forward;
     c.left = pose.left;
     c.up = pose.up;
+
     return c;
 }
 
@@ -201,6 +207,7 @@ void upload_instances(SceneFrame& frame) {
     }
 
     auto live = blend_instances(frame.scene, frame.output.alpha);
+
     // Photo mode's hidden hero: his instances drawn at no size, so nothing of him shows.
     if (hides_hero(frame)) {
         for (scene::Instance& instance : live) {
@@ -210,6 +217,7 @@ void upload_instances(SceneFrame& frame) {
             }
         }
     }
+
     hide_photo_mobys(frame, live);
     std::vector<scene::LevelScene::JointColumns> blended;
     const bool blend = frame.output.alpha < 1.0f && !frame.scene.prev_poses.empty();
@@ -220,6 +228,7 @@ void upload_instances(SceneFrame& frame) {
     }
 
     const auto& palette = blend ? blended : frame.scene.palette;
+
     frame.owner.scene.set_palette(palette);
 
     // "Draw distance: Original": the shrubs ShrubProc fades or draws as billboards, with the
@@ -243,26 +252,32 @@ void upload_instances(SceneFrame& frame) {
     const bool shrub_effects = frame.graphics.original_draw_distance() && scenery_ran[1];
     const bool more = shrub_effects || frame.owner.scene.has_moved_scenery();
     std::vector<scene::Instance> with_shrubs;
+
     if (more) {
         with_shrubs = live;
+
         if (shrub_effects) {
             frame.owner.scene.add_shrub_effects(with_shrubs);
         }
+
         // Between ticks, a moved instance part way from where the last tick had it, as the mobys.
         const float alpha = frame.output.alpha;
         const auto& prev = frame.scene.prev_scenery;
+
         frame.owner.scene.add_moved_scenery(
             with_shrubs, scenery_ran, [&](std::size_t k, std::size_t i, const renderer::Mat4& now) {
                 if (alpha >= 1.0f || i >= prev[k].size()) {
                     return now;
                 }
                 renderer::Mat4 from = now;
+
                 for (std::size_t c = 0; c < 4; ++c) {
                     for (std::size_t r = 0; r < 3; ++r) {
                         from[c * 4 + r] = prev[k][i][c * 3 + r];
                     }
                 }
                 bool zero = true;
+
                 for (std::size_t e = 0; e < 9; ++e) {
                     zero = zero && prev[k][i][e] == 0.0f;
                 }
@@ -270,7 +285,9 @@ void upload_instances(SceneFrame& frame) {
             }
         );
     }
+
     const auto& drawn = more ? with_shrubs : live;
+
     // Include moved ties and shrubs: motion history must match every pose drawn into depth.
     if (frame.temporal) {
         frame.owner.temporal->set_scene(drawn, palette);
@@ -278,10 +295,13 @@ void upload_instances(SceneFrame& frame) {
 
     frame.owner.scene.set_variant(frame.scene.texture_variant);
     frame.owner.scene.set_instances(scene::Layer::Mobys, drawn);
+
     if (!frame.scene.live_views.empty()) {
         frame.mobys = drawn;
     }
+
     frame.output.picker_level = frame.scene.level;
+
     if (debug_overlay::picker_snapshot_needed()) {
         frame.output.picker_live = live;
         frame.output.picker_palette = palette;
@@ -294,6 +314,7 @@ namespace {
 // Interpolates each further caster that both ticks hold for the same moby with the same proxies.
 void blend_shadow_sets(SceneFrame& frame, float alpha) {
     const Kept& scene = frame.scene;
+
     for (auto& set : frame.shadow_sets) {
         const auto before = std::find_if(
             scene.prev_shadow_sets.begin(),
@@ -302,6 +323,7 @@ void blend_shadow_sets(SceneFrame& frame, float alpha) {
         );
         const auto previous = scene.prev_matrices.find(set.moby);
         const auto now = std::find(scene.addresses.begin(), scene.addresses.end(), set.moby);
+
         // A reused slot or a changed proxy list has no endpoint to blend from.
         if (before == scene.prev_shadow_sets.end() || before->capsules.size() != set.capsules.size()
             || before->heights.has_value() != set.heights.has_value()
@@ -313,22 +335,28 @@ void blend_shadow_sets(SceneFrame& frame, float alpha) {
             )) {
             continue;
         }
+
         const auto lerp = [alpha](float from, float to) {
             return from + (to - from) * alpha;
         };
+
         for (std::size_t n = 0; n < set.capsules.size(); ++n) {
             auto& c = set.capsules[n];
             const auto& p = before->capsules[n];
+
             for (std::size_t component = 0; component < c.a.size(); ++component) {
                 c.a[component] = lerp(p.a[component], c.a[component]);
                 c.b[component] = lerp(p.b[component], c.b[component]);
             }
+
             c.radius_a = lerp(p.radius_a, c.radius_a);
             c.radius_b = lerp(p.radius_b, c.radius_b);
         }
+
         for (std::size_t component = 0; component < set.extrusion.size(); ++component) {
             set.extrusion[component] = lerp(before->extrusion[component], set.extrusion[component]);
         }
+
         if (set.heights) {
             for (std::size_t component = 0; component < set.heights->size(); ++component) {
                 (*set.heights)[component] =
@@ -342,15 +370,20 @@ void blend_shadow_sets(SceneFrame& frame, float alpha) {
 
 void blend_shadows(SceneFrame& frame) {
     const Kept& scene = frame.scene;
+
     frame.shadows = scene.shadows;
+
     // Photo mode's hidden hero casts no shadow either.
     if (hides_hero(frame)) {
         frame.shadows.clear();
     }
+
     frame.input.shadow_capsules = frame.shadows;
     const float alpha = frame.output.alpha;
+
     frame.shadow_sets = scene.shadow_sets;
     frame.input.shadow_sets = frame.shadow_sets;
+
     if (alpha < 1.0f) {
         blend_shadow_sets(frame, alpha);
     }

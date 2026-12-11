@@ -26,6 +26,7 @@ steady_clock::time_point shown_at(
 
     const double since = duration<double>(ready - last_swap).count();
     const double n = std::max(1.0, std::ceil(since / interval));
+
     return last_swap + duration_cast<steady_clock::duration>(duration<double>(n * interval));
 }
 
@@ -41,10 +42,13 @@ steady_clock::time_point between_limit(
     if (lag > 0.0) {
         return next_tick + duration_cast<steady_clock::duration>(period * lag);
     }
+
     if (interval <= 0.0 || last_swap.time_since_epoch().count() == 0) {
         const double after = std::max(0.0, first_shown - std::max(interval, 0.0) / 2.0);
+
         return next_tick + duration_cast<steady_clock::duration>(duration<double>(after));
     }
+
     return std::max(next_tick, shown_at(next_tick, cost, interval, last_swap));
 }
 
@@ -55,6 +59,7 @@ float tick_alpha(
     double lag
 ) {
     const double t = duration<double>(display - tick).count() / period.count() - lag;
+
     return static_cast<float>(std::clamp(t, 0.0, 1.0));
 }
 
@@ -66,6 +71,7 @@ bool frame_may_start(double cap, steady_clock::time_point due, steady_clock::tim
 double present_lead(double cost, double spread, double step) {
     // What a frame begun this much early still covers: the wake of a wait and the swap's own call.
     constexpr double kMargin = 0.0005;
+
     return std::clamp(cost + 3.0 * spread + kMargin, 0.0, std::max(step, 0.0));
 }
 
@@ -77,6 +83,7 @@ steady_clock::time_point cap_start(CapEdge edge, steady_clock::time_point due, d
     if (edge == CapEdge::Start || due.time_since_epoch().count() == 0) {
         return due;
     }
+
     return due - duration_cast<steady_clock::duration>(duration<double>(lead));
 }
 

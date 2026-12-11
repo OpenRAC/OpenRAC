@@ -32,19 +32,25 @@ struct ViewFade {
 template <class FadeIn>
 ViewFade fade_in_views(std::uint8_t tested, FadeIn&& fade_in) {
     ViewFade drawn;
+
     for (std::uint32_t n = 0; n < 8; ++n) {
         if (((tested >> n) & 1u) == 0) {
             continue;
         }
+
         const std::optional<std::uint8_t> fade = fade_in(n);
+
         if (!fade) {
             continue;
         }
+
         drawn.views = static_cast<std::uint8_t>(drawn.views | (1u << n));
+
         if (!drawn.fade || *fade > *drawn.fade) {
             drawn.fade = fade;
         }
     }
+
     return drawn;
 }
 
@@ -55,13 +61,17 @@ std::vector<T> drawn_in_view(
     const std::vector<T>& items, std::span<const std::uint8_t> views, std::uint32_t view
 ) {
     std::vector<T> drawn;
+
     drawn.reserve(items.size());
+
     for (std::size_t i = 0; i < items.size(); ++i) {
         if (i < views.size() && (view >= 8 || ((views[i] >> view) & 1u) == 0)) {
             continue;
         }
+
         drawn.push_back(items[i]);
     }
+
     return drawn;
 }
 

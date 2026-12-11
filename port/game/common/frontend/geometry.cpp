@@ -38,6 +38,7 @@ constexpr float kMinimumEffectDeterminant = 1e-12f;
 
 Box frame_box(int window_width, int window_height, float aspect) {
     int width = window_width;
+
     // The TV's shape in integers, as the game's 4:3 frame divides; any other shape rounded.
     int height = aspect == kTvAspect
                      ? width * 3 / 4
@@ -77,9 +78,12 @@ SceneCrop scene_crop_step(SceneCrop crop, bool wanted, bool cut) {
         ++crop.waited;
         return crop;
     }
+
     const float step = 1.0f / static_cast<float>(kSceneCropTicks);
+
     // Toward the target by one step, never past it.
     crop.value = wanted ? std::min(1.0f, crop.value + step) : std::max(0.0f, crop.value - step);
+
     return crop;
 }
 
@@ -88,9 +92,11 @@ float scene_crop_zoom(float crop, float picture_scale) {
     if (!(picture_scale < 1.0f) || !(crop > 0.0f)) {
         return 1.0f;
     }
+
     // Smoothstep: no jump where the zoom starts or stops.
     const float t = std::min(crop, 1.0f);
     const float eased = t * t * (3.0f - 2.0f * t);
+
     return 1.0f + (picture_scale - 1.0f) * eased;
 }
 
@@ -112,14 +118,17 @@ bool kept_pace(const renderer::Vec3& step, float limit_squared, const renderer::
     if (step[0] * step[0] + step[1] * step[1] + step[2] * step[2] <= limit_squared) {
         return true;
     }
+
     if (pace == nullptr) {
         return false;
     }
+
     // Far, but as far and the same way as the tick before: the same thing at speed. A jump after a
     // steady move differs from that move by about the jump.
     const float ex = step[0] - (*pace)[0];
     const float ey = step[1] - (*pace)[1];
     const float ez = step[2] - (*pace)[2];
+
     return ex * ex + ey * ey + ez * ez <= limit_squared;
 }
 
@@ -151,6 +160,7 @@ void follow_moby(const renderer::Mat4& now, const renderer::Mat4& drawn, float p
     const float a = now[0], b = now[4], c = now[8];
     const float d = now[1], e = now[5], f = now[9];
     const float g = now[2], h = now[6], i = now[10];
+
     const float co[9] = {
         e * i - f * h,
         c * h - b * i,
@@ -163,11 +173,13 @@ void follow_moby(const renderer::Mat4& now, const renderer::Mat4& drawn, float p
         a * e - b * d,
     };
     const float det = a * co[0] + b * co[3] + c * co[6];
+
     // Degenerate axes can still supply the parent's translation.
     if (!(std::fabs(det) > kMinimumEffectDeterminant)) {
         for (std::size_t k = 0; k < 3; ++k) {
             point[k] += drawn[12 + k] - now[12 + k];
         }
+
         return;
     }
 
@@ -221,20 +233,25 @@ renderer::Mat4 blend_turning(const renderer::Mat4& from, const renderer::Mat4& t
     float dot = 0.0f;
     float la = 0.0f;
     float lb = 0.0f;
+
     // The X axes' turn (elements 0 to 2, the first column), as same_moby's.
     for (int i = 0; i < 3; ++i) {
         dot += from[i] * to[i];
         la += from[i] * from[i];
         lb += to[i] * to[i];
     }
+
     if (!(la > 0.0f && lb > 0.0f && dot >= kSameTurnCosine * std::sqrt(la * lb))) {
         return to;  // turned too far in a tick: another one, or a cut
     }
+
     renderer::Mat4 m = to;
+
     // The axes and the translation, part way (elements 0 to 14; 15 stays this tick's).
     for (int i = 0; i < 15; ++i) {
         m[i] = from[i] + (to[i] - from[i]) * t;
     }
+
     return m;
 }
 
@@ -242,8 +259,10 @@ bool camera_cut(const CameraPose& from, const CameraPose& to, const renderer::Ve
     const renderer::Vec3& p0 = from.position;
     const renderer::Vec3& p1 = to.position;
     const renderer::Vec3 step{p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]};
+
     const float turn = from.forward[0] * to.forward[0] + from.forward[1] * to.forward[1]
                        + from.forward[2] * to.forward[2];
+
     return !kept_pace(step, kCameraStepSquared, pace) || turn < kSameTurnCosine;
 }
 
@@ -276,10 +295,12 @@ CameraPose blend_pose(
     c.forward = renderer::normalize(f);
     c.left = renderer::normalize(renderer::cross(u, c.forward));
     c.up = renderer::cross(c.forward, c.left);
+
     // A mirrored camera (the Mirrored Levels cheat) keeps its reversed left row between ticks.
     if (renderer::dot(to.left, renderer::cross(to.up, to.forward)) < 0.0f) {
         c.left = {-c.left[0], -c.left[1], -c.left[2]};
     }
+
     return c;
 }
 
@@ -357,6 +378,7 @@ std::array<float, 4> moby_sphere_envelope(
             || matrix[3] != 0 || matrix[7] != 0 || matrix[11] != 0 || matrix[15] != 1) {
             return -1.0;
         }
+
         const std::array<double, 3> a{matrix[0], matrix[1], matrix[2]};
         const std::array<double, 3> b{matrix[4], matrix[5], matrix[6]};
         const std::array<double, 3> c{matrix[8], matrix[9], matrix[10]};
@@ -367,33 +389,44 @@ std::array<float, 4> moby_sphere_envelope(
         };
         const auto bc = cross(b, c), ca = cross(c, a), ab = cross(a, b);
         const double determinant = a[0] * bc[0] + a[1] * bc[1] + a[2] * bc[2];
+
         if (determinant == 0) {
             return -1.0;
         }
+
         double inverse_squared = 0, offset_squared = 0;
+
         for (unsigned k = 0; k < 3; ++k) {
             inverse_squared += bc[k] * bc[k] + ca[k] * ca[k] + ab[k] * ab[k];
             const double offset = double(sphere[k]) - matrix[12 + k];
+
             offset_squared += offset * offset;
         }
+
         return std::sqrt(inverse_squared) / std::abs(determinant)
                * (std::sqrt(offset_squared) + sphere[3]);
     };
     const double r0 = local_radius(from_sphere, from), r1 = local_radius(to_sphere, to);
+
     if (r0 < 0 || r1 < 0 || drawn[3] != 0 || drawn[7] != 0 || drawn[11] != 0 || drawn[15] != 1
         || !std::all_of(drawn.begin(), drawn.end(), [](float x) { return std::isfinite(x); })) {
         return {};
     }
+
     double stretch_squared = 0;
+
     for (unsigned column = 0; column < 3; ++column) {
         for (unsigned row = 0; row < 3; ++row) {
             stretch_squared += double(drawn[4 * column + row]) * drawn[4 * column + row];
         }
     }
+
     const float radius = static_cast<float>(std::max(r0, r1) * std::sqrt(stretch_squared));
+
     if (!(radius > 0) || !std::isfinite(radius)) {
         return {};
     }
+
     return {drawn[12], drawn[13], drawn[14], radius};
 }
 

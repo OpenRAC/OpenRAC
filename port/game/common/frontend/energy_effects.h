@@ -37,6 +37,7 @@ inline constexpr float kSizePerLevel = 1.0f / 45.0f;
 // level.
 inline std::optional<Look> look_of(std::uint32_t material, std::uint32_t rgb) {
     const std::uint32_t kind = OPENRAC_MOBY_MATERIAL_KIND(material);
+
     const bool painted = kind == OPENRAC_MOBY_MATERIAL_PAINT
                          && (material & OPENRAC_MOBY_MATERIAL_PAINT_EFFECTS) != 0;
 
@@ -70,6 +71,7 @@ inline std::uint32_t colour(std::uint32_t abgr, const Look& look) {
     const float green = static_cast<float>((abgr >> 8) & 0xFFu);
     const float blue = static_cast<float>((abgr >> 16) & 0xFFu);
     const float grey = (0.299f * red + 0.587f * green + 0.114f * blue) * gain(look.level);
+
     const auto channel = [grey](std::uint32_t mod) {
         const float value = grey * static_cast<float>(mod & 0xFFu) / 255.0f + 0.5f;
         return static_cast<std::uint32_t>(std::min(value, 255.0f));
@@ -92,10 +94,12 @@ void apply(Quad& quad, const Look& look, bool grow) {
     }
 
     const float scale = size(look.level);
+
     for (int axis = 0; axis < 3; ++axis) {
         const float centre = (quad.corner[0][axis] + quad.corner[1][axis] + quad.corner[2][axis]
                               + quad.corner[3][axis])
                              / 4.0f;
+
         for (auto& corner : quad.corner) {
             corner[axis] = centre + (corner[axis] - centre) * scale;
         }

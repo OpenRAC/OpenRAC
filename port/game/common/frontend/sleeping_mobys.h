@@ -73,23 +73,30 @@ public:
     ) {
         // The groups an active moby wakes.
         std::unordered_set<int> awake_groups;
+
         for (const std::uint32_t m : mobys) {
             if (inside(ram, m, 0x100) && runs_itself(ram.data() + m, eye)) {
                 const auto group = static_cast<std::int8_t>(ram[m + 0x21]);
+
                 if (group >= 0) {
                     awake_groups.insert(group);
                 }
             }
         }
+
         std::unordered_map<std::uint32_t, Clock> next;
+
         next.reserve(mobys.size());
         bool world_moved = false;
+
         for (const std::uint32_t m : mobys) {
             if (!inside(ram, m, 0x100) || !inside(ram, m + fields, 0x20)) {
                 continue;
             }
+
             const std::uint8_t* b = ram.data() + m;
             Clock clock;
+
             std::memcpy(clock.seen.data(), b + fields, clock.seen.size());
             clock.cls = read<std::uint32_t>(ram, m + 0x24);
             clock.frame = clock.seen[0];
@@ -97,6 +104,7 @@ public:
             clock.rate = read<float>(ram, m + fields + 0xC);
             const auto group = static_cast<std::int8_t>(b[0x21]);
             const std::uint16_t mode = read<std::uint16_t>(ram, m + 0x34);
+
             // Mode 2: not run by the moby loop (the hero, his items, figures); 0x40: animation
             // not advanced. Their poses are someone else's.
             const bool asleep = (mode & 0x42) == 0 && !runs_itself(b, eye)
@@ -108,8 +116,10 @@ public:
                 update != 0 && (mode & 0x42) == 0 && read<std::uint32_t>(ram, m + update) == 0;
             const auto last = clocks_.find(m);
             const bool same = last != clocks_.end() && last->second.cls == clock.cls;
+
             const bool same_sequence = same && last->second.seen[2] == clock.seen[2]
                                        && last->second.seen[3] == clock.seen[3];
+
             // The game held this moby's keys since the last tick, so the port's clock goes on.
             if (same && last->second.seen == clock.seen) {
                 clock.frame = last->second.frame;
@@ -123,6 +133,7 @@ public:
                 if (last != clocks_.end() && !asleep) {
                     world_moved = true;
                 }
+
                 // A plain loop that slept keeps the port's clock, so its wake does not jump.
                 if (plain && same_sequence && last->second.asleep) {
                     clock.frame = last->second.frame;
@@ -132,8 +143,10 @@ public:
                     clock.asleep = clock.playable && loops(ram, clock);
                 }
             }
+
             next.emplace(m, clock);
         }
+
         if (world_ran && world_moved) {
             for (auto& entry : next) {
                 if (entry.second.asleep) {
@@ -141,6 +154,7 @@ public:
                 }
             }
         }
+
         clocks_ = std::move(next);
     }
 
@@ -149,23 +163,30 @@ public:
         std::span<const std::uint8_t> ram, std::uint32_t moby
     ) const {
         const auto it = clocks_.find(moby);
+
         if (it == clocks_.end() || !it->second.asleep) {
             return std::nullopt;
         }
+
         const Clock& clock = it->second;
         const auto frames = sequence(ram, clock);
+
         if (!frames || clock.frame >= frames->count) {
             return std::nullopt;
         }
+
         const std::uint32_t next = (clock.frame + 1u) % frames->count;
         scene::AnimKeys k;
+
         k.a = frame_at(ram, *frames, clock.frame);
         k.b = frame_at(ram, *frames, next);
         k.t = clock.t;
         k.plain = next == clock.frame + 1u;
+
         if (k.a == 0 || k.b == 0) {
             return std::nullopt;
         }
+
         return k;
     }
 
@@ -173,13 +194,17 @@ public:
     // (+0x31), its range (+0x30) 255, or the eye within that range of its position (+0x10).
     static bool runs_itself(const std::uint8_t* moby, const std::array<float, 3>& eye) {
         const std::uint8_t range = moby[0x30];
+
         if (moby[0x31] != 0 || range == 0xFF) {
             return true;
         }
+
         float p[3];
+
         std::memcpy(p, moby + 0x10, sizeof p);
         const float dx = p[0] - eye[0], dy = p[1] - eye[1], dz = p[2] - eye[2];
         const float r = static_cast<float>(range);
+
         return !(r * r - dx * dx - dy * dy - dz * dz < 0.0f);
     }
 
@@ -215,10 +240,13 @@ private:
     template <typename T>
     static T read(std::span<const std::uint8_t> ram, std::uint32_t address) {
         T value{};
+
         address &= 0x1FFFFFFFu;
+
         if (address + sizeof(T) <= ram.size()) {
             std::memcpy(&value, ram.data() + address, sizeof(T));
         }
+
         return value;
     }
 
@@ -226,23 +254,31 @@ private:
     // frames.
     static std::optional<Frames> sequence(std::span<const std::uint8_t> ram, const Clock& clock) {
         const std::uint8_t seq = clock.seen[2];
+
         if (seq != clock.seen[3] || clock.cls == 0) {
             return std::nullopt;
         }
+
         const std::uint32_t cls = clock.cls & 0x1FFFFFFFu;
+
         if (!inside(ram, cls, 0x4C) || seq >= read<std::uint8_t>(ram, cls + 0x0C)) {
             return std::nullopt;
         }
+
         const std::uint32_t entry = read<std::uint32_t>(ram, cls + 0x48 + 4u * seq) & 0x1FFFFFFFu;
+
         if (!inside(ram, entry, 0x20)) {
             return std::nullopt;
         }
+
         Frames f{
             entry + 0x1C, read<std::uint8_t>(ram, entry + 0x10), read<float>(ram, entry + 0x18)
         };
+
         if (f.count < 2 || !inside(ram, f.table, 4u * f.count)) {
             return std::nullopt;
         }
+
         return f;
     }
 
@@ -252,6 +288,7 @@ private:
         std::span<const std::uint8_t> ram, const Frames& frames, std::uint32_t i
     ) {
         const auto frame = read<std::uint32_t>(ram, frames.table + 4u * i);
+
         return (frame >> 28) == 0 ? frame : 0;
     }
 
@@ -260,37 +297,50 @@ private:
     // first. Kept per class and sequence until reset().
     bool loops(std::span<const std::uint8_t> ram, const Clock& clock) {
         const auto frames = sequence(ram, clock);
+
         if (!frames) {
             return false;
         }
+
         const std::uint64_t key = (std::uint64_t{clock.cls} << 8) | clock.seen[2];
+
         if (const auto found = loops_.find(key); found != loops_.end()) {
             return found->second;
         }
+
         const auto gap = [&](std::uint32_t from, std::uint32_t to) -> std::optional<scene::KeyGap> {
             const std::uint32_t a = frame_at(ram, *frames, from);
             const std::uint32_t b = frame_at(ram, *frames, to);
+
             if (a == 0 || b == 0) {
                 return std::nullopt;
             }
+
             return gap_(ram, clock.cls, a, b);
         };
         bool loop = frames->count >= 3;
         scene::KeyGap largest;
+
         for (std::uint32_t i = 0; loop && i + 1 < frames->count; ++i) {
             const auto own = gap(i, i + 1);
+
             loop = own.has_value();
+
             if (own) {
                 largest.turn = std::max(largest.turn, own->turn);
                 largest.move = std::max(largest.move, own->move);
             }
         }
+
         if (loop) {
             const auto wrap = gap(frames->count - 1, 0);
+
             loop = wrap && wrap->turn <= kLoopStep * largest.turn + kLoopTurn
                    && wrap->move <= kLoopStep * largest.move + kLoopMove;
         }
+
         loops_.emplace(key, loop);
+
         return loop;
     }
 
@@ -300,41 +350,52 @@ private:
     // sequence's or else the frame's own. A clock that would not move forward stops.
     static void step(std::span<const std::uint8_t> ram, Clock& clock) {
         float speed = 0.0f;
+
         std::memcpy(&speed, clock.seen.data() + 8, 4);
         const auto frames = sequence(ram, clock);
         const float by = speed * clock.rate;
+
         if (!frames || !(speed > 0.0f) || !(clock.rate > 0.0f)
             || !(by <= static_cast<float>(frames->count)) || !std::isfinite(clock.t)
             || clock.t < 0.0f) {
             clock.asleep = clock.playable = false;
             return;
         }
+
         clock.frame %= frames->count;
         float t = clock.t + by;
+
         if (t >= 0.99609375f && t <= 1.00390625f) {  // 0x3F7F0000 and 0x3F808000
             t = 1.0f;
         } else if (!(t > 1.0f)) {
             clock.t = t;
             return;
         }
+
         // One frame on a pass. A rate of 1/256 or more ends them in time; a smaller one stops.
         for (std::uint32_t pass = 0; pass <= 256u * frames->count; ++pass) {
             clock.frame = (clock.frame + 1u) % frames->count;
             float rate = frames->rate;
+
             if (rate == 0.0f) {
                 const std::uint32_t frame = frame_at(ram, *frames, clock.frame);
+
                 rate = frame != 0 ? read<float>(ram, frame) : 0.0f;
             }
+
             if (!(rate > 0.0f) || !std::isfinite(rate)) {
                 break;
             }
+
             t = (t - 1.0f) / clock.rate * rate;
             clock.rate = rate;
+
             if (!(t > 1.0f)) {
                 clock.t = t;
                 return;
             }
         }
+
         clock.asleep = clock.playable = false;
     }
 

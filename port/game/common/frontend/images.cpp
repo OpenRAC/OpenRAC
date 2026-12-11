@@ -39,6 +39,7 @@ void upload_image(
     if (!g) {
         return;
     }
+
     log::debug(
         "library image to block {:#x} width {} psm {:#x} at {},{} size {}x{}",
         base,
@@ -50,6 +51,7 @@ void upload_image(
         height
     );
     renderer::ImageUpload image;
+
     image.dbp = base;
     image.dbw = width_units;
     image.dpsm = psm;
@@ -63,14 +65,17 @@ void upload_image(
         return old.dbp == base && old.dpsm == psm && old.x == x && old.y == y && old.width == width
                && old.height == height;
     });
+
     if (render_pending()) {
         g->pending_images.push_back(image);
     } else if (g->render.renderer) {
         run_graphics([&] { g->render.renderer->textures().upload(image); });
     }
+
     if (g->render.profile->images_outlast_list()) {
         g->images_after_list.push_back(image);
     }
+
     g->images.push_back(std::move(image));
 }
 
@@ -86,6 +91,7 @@ void upload_picture(
     if (!g || !finish_render()) {
         return;
     }
+
     if (g->render.renderer) {
         run_graphics([&] {
             g->render.renderer->textures().set_picture(
@@ -99,6 +105,7 @@ void forget_picture(std::uint32_t base) {
     if (!g || !finish_render()) {
         return;
     }
+
     if (g->render.renderer) {
         run_graphics([=] { g->render.renderer->textures().forget_picture(base); });
     }
@@ -112,6 +119,7 @@ const renderer::FrameBuffer* world_source() {
                                               ? &g->render.last_world
                                           : g ? &g->render.frame
                                               : nullptr;
+
     return source != nullptr && source->id() != 0 && source->width() > 0 ? source : nullptr;
 }
 
@@ -122,11 +130,13 @@ void keep_world(const renderer::FrameBuffer& source, std::vector<std::uint8_t>* 
         using namespace openrac::gl;
         renderer::FrameSnapshot& snap = renderer::g_frame_snapshot;
         snap.answered.clear();
+
         if (snap.texture == 0) {
             glGenTextures(1, &snap.texture);
         }
         glBindTexture(GL_TEXTURE_2D, snap.texture);
         glBindFramebuffer(GL_READ_FRAMEBUFFER, source.resolved());
+
         if (snap.width != source.width() || snap.height != source.height()) {
             snap.width = source.width();
             snap.height = source.height();
@@ -146,6 +156,7 @@ void keep_world(const renderer::FrameBuffer& source, std::vector<std::uint8_t>* 
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
         glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+
         if (rgba != nullptr) {
             *rgba = source.read_rgba();
         }
@@ -161,10 +172,13 @@ void snapshot_world(std::uint32_t id) {
     if (!g || id == 0 || !finish_render()) {
         return;
     }
+
     const renderer::FrameBuffer* source = world_source();
+
     if (source == nullptr) {
         return;
     }
+
     keep_world(*source, nullptr);
     renderer::g_frame_snapshot.picture = id;
 }
@@ -185,31 +199,40 @@ bool store_image(
     if (!finish_render()) {
         return false;
     }
+
     int fx = 0;
     int fy = 0;
     const renderer::FrameBuffer* source = world_source();
+
     if (source == nullptr || psm != 0 || !renderer::frame_pixel(base, width_units, x, y, fx, fy)) {
         return false;
     }
+
     // The last frame drawn, read once per frame however many strips the game reads: kept at full
     // resolution for drawing it back, and scaled to the chip's 512 x (the draw buffer's lines) for the answer.
     static std::uint64_t read_at = ~0ull;
     static std::vector<std::uint8_t> chip;  // 512 x the draw buffer's lines, RGBA, top row first
     constexpr int kChipWidth = 512;
     const int lines = renderer::g_draw_buffer_lines;
+
     if (read_at != g->index) {
         std::vector<std::uint8_t> full;
+
         keep_world(*source, &full);
         renderer::g_frame_snapshot.picture = 0;
         read_at = g->index;
         const int fw = source->width();
         const int fh = source->height();
+
         chip.assign(static_cast<std::size_t>(kChipWidth) * lines * 4, 0);
+
         for (int cy = 0; cy < lines; ++cy) {
             const int sy = std::min(fh - 1, (2 * cy + 1) * fh / (2 * lines));
+
             for (int cx = 0; cx < kChipWidth; ++cx) {
                 const int sx = std::min(fw - 1, (2 * cx + 1) * fw / (2 * kChipWidth));
                 const std::uint8_t* p = full.data() + (static_cast<std::size_t>(sy) * fw + sx) * 4;
+
                 std::uint8_t* q =
                     chip.data() + (static_cast<std::size_t>(cy) * kChipWidth + cx) * 4;
                 q[0] = p[0];
@@ -218,15 +241,18 @@ bool store_image(
                 q[3] = 0x80;
             }
         }
+
         // OPENRAC_DUMP_SNAPSHOT=FILE.png: the answer, as the game gets it.
         if (const std::optional<std::string> dump = env_string(env::Var::DumpSnapshot)) {
             scene::write_png(*dump, kChipWidth, lines, chip);
             log::info("frame read back at window frame {}, written to {}", g->index, *dump);
         }
     }
+
     for (int r = 0; r < height; ++r) {
         for (int c = 0; c < width; ++c) {
             std::uint8_t* q = out.data() + (static_cast<std::size_t>(r) * width + c) * 4;
+
             if (renderer::frame_pixel(base, width_units, x + c, y + r, fx, fy)) {
                 std::memcpy(
                     q, chip.data() + (static_cast<std::size_t>(fy) * kChipWidth + fx) * 4, 4
@@ -236,7 +262,9 @@ bool store_image(
             }
         }
     }
+
     renderer::g_frame_snapshot.answered.push_back(renderer::hash_bytes(out.data(), out.size()));
+
     return true;
 }
 

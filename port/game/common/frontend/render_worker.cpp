@@ -31,12 +31,15 @@ std::string report_failure(
 ) {
     crash::breadcrumb(crash::BreadcrumbThread::Render, "render job failed", frame);
     std::string diagnostic;
+
     try {
         std::string_view source = submitted_at.file_name();
+
         if (const auto separator = source.find_last_of("/\\");
             separator != std::string_view::npos) {
             source.remove_prefix(separator + 1);
         }
+
         diagnostic = std::format(
             "render job for frame {} submitted from {} ({}:{}) threw {}: {}",
             frame < 0 ? "unspecified" : std::to_string(frame),
@@ -49,7 +52,9 @@ std::string report_failure(
     } catch (...) {
         // The crash reporter and caller can both use the fallback message.
     }
+
     crash::report(failure_message(diagnostic), crash::Kind::Exception);
+
     return diagnostic;
 }
 
@@ -87,6 +92,7 @@ bool RenderWorker::submit(
     stats::FrameContext* profile
 ) {
     const profiling::Zone trace("Render handoff");
+
     // An empty function cannot wake a consumer waiting for an owned job.
     if (!job) {
         error = "empty render job";
@@ -94,6 +100,7 @@ bool RenderWorker::submit(
     }
 
     std::unique_lock lock(m_mutex);
+
     m_changed.wait(lock, [this] { return !m_busy; });
 
     // A failed renderer cannot accept another snapshot.
@@ -110,20 +117,24 @@ bool RenderWorker::submit(
     crash::breadcrumb(crash::BreadcrumbThread::Main, "render job queued", frame);
     lock.unlock();
     m_changed.notify_all();
+
     return true;
 }
 
 bool RenderWorker::finish(std::string& error) {
     const profiling::Zone trace("Render completion wait", profiling::ZoneColour::Idle);
     std::unique_lock lock(m_mutex);
+
     m_changed.wait(lock, [this] { return !m_busy; });
     error = m_failure ? failure_message(*m_failure) : "";
+
     return !m_failure;
 }
 
 bool RenderWorker::ready_until(std::chrono::steady_clock::time_point deadline) {
     const profiling::Zone trace("Render readiness wait", profiling::ZoneColour::Idle);
     std::unique_lock lock(m_mutex);
+
     return m_changed.wait_until(lock, deadline, [this] { return !m_busy; });
 }
 
@@ -136,6 +147,7 @@ void RenderWorker::run() {
     // Destruction ends the loop after the final accepted snapshot has completed.
     for (;;) {
         std::unique_lock lock(m_mutex);
+
         {
             const profiling::Zone trace("Render worker idle", profiling::ZoneColour::Idle);
             m_changed.wait(lock, [this] { return m_stopping || static_cast<bool>(m_job); });
@@ -150,9 +162,11 @@ void RenderWorker::run() {
         auto* profile = std::exchange(m_profile, nullptr);
         const auto frame = m_frame;
         const auto submitted_at = m_submitted_at;
+
         lock.unlock();
         std::optional<std::string> failure;
         const crash::BreadcrumbScope breadcrumbs(crash::BreadcrumbThread::Render, frame);
+
         crash::breadcrumb(crash::BreadcrumbThread::Render, "render job started", frame);
 
         // Render failures return to the producer instead of escaping the thread entry point.
@@ -165,6 +179,7 @@ void RenderWorker::run() {
             const profiling::Zone trace("Render snapshot");
             stats::FrameContext empty_profile;
             const stats::FrameBinding profiling_frame(profile ? *profile : empty_profile);
+
             job();
         } catch (const std::exception& exception) {
             failure =

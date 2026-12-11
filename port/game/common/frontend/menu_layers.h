@@ -39,16 +39,19 @@ struct FrameZoom {
     bool world_counts, float world_tan, std::span<const float> own_tans
 ) {
     FrameZoom zoom;
+
     if (world_counts) {
         zoom.tan = world_tan;
         zoom.camera = FrameZoom::kWorld;
     }
+
     for (std::size_t i = 0; i < own_tans.size(); ++i) {
         if (zoom.tan == 0.0f || own_tans[i] < zoom.tan) {
             zoom.tan = own_tans[i];
             zoom.camera = static_cast<int>(i);
         }
     }
+
     return zoom;
 }
 
@@ -61,6 +64,7 @@ struct FrameZoom {
     if (tan > zoom.tan + 1.0e-3f && focal_known) {
         return OwnCameraLayer::Texture;
     }
+
     return world_under_menu ? OwnCameraLayer::Screen : OwnCameraLayer::World;
 }
 

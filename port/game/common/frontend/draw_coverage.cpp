@@ -27,9 +27,11 @@ constexpr std::size_t kLayoutUnpacks = 12;
 
 std::uint64_t fnv(std::span<const std::uint8_t> bytes) {
     std::uint64_t h = 0xCBF29CE484222325ull;
+
     for (const std::uint8_t b : bytes) {
         h = (h ^ b) * 0x100000001B3ull;
     }
+
     return h;
 }
 
@@ -102,8 +104,10 @@ struct Coverage {
         if (path.empty() || levels.empty()) {
             return;
         }
+
         std::string out = "{\"levels\": {";
         bool first_level = true;
+
         for (const auto& [number, l] : levels) {
             out += std::format(
                 "{}\n \"{}\": {{\"ticks\": {}, \"programs\": [",
@@ -113,9 +117,11 @@ struct Coverage {
             );
             first_level = false;
             std::vector<std::pair<const Program*, const ProgramCount*>> rows;
+
             for (const auto& [p, c] : l.programs) {
                 rows.emplace_back(&p, &c);
             }
+
             // Undrawn first, the most called first.
             std::ranges::sort(rows, [](const auto& a, const auto& b) {
                 const auto left = [](const ProgramCount& c) {
@@ -125,6 +131,7 @@ struct Coverage {
                        < std::tuple(left(*a.second), a.second->calls);
             });
             bool first = true;
+
             for (const auto& [p, c] : rows) {
                 out += std::format(
                     "{}\n  {{\"command\": \"{}\", \"entry\": \"{:#x}\", \"code\": \"{:016x}\", "
@@ -172,11 +179,14 @@ struct Coverage {
 
             out += "], \"particles\": [";
             first = true;
+
             for (const auto& [type, c] : l.particles) {
                 std::string left;
+
                 for (const auto& [reason, n] : c.left_out) {
                     left += std::format("{}\"{}\": {}", left.empty() ? "" : ", ", reason, n);
                 }
+
                 out += std::format(
                     "{}\n  {{\"type\": {}, \"update\": \"{}\", \"drawn\": {}, "
                     "\"left_out\": {{{}}}}}",
@@ -188,13 +198,17 @@ struct Coverage {
                 );
                 first = false;
             }
+
             out += "]}";
         }
+
         out += "\n}}\n";
         // Written beside and moved in place: a run stopped half way leaves the last whole file.
         const std::string part = path + ".part";
+
         if (std::FILE* f = std::fopen(part.c_str(), "wb")) {
             const bool ok = std::fwrite(out.data(), 1, out.size(), f) == out.size();
+
             if (std::fclose(f) == 0 && ok) {
                 std::remove(path.c_str());
                 std::rename(part.c_str(), path.c_str());
@@ -206,13 +220,16 @@ struct Coverage {
 Coverage* coverage() {
     static Coverage* c = [] {
         const std::optional<std::string_view> path = env::value(env::Var::DrawCoverage);
+
         if (!path || path->empty()) {
             return static_cast<Coverage*>(nullptr);
         }
+
         static Coverage owned;
         owned.path = std::string(*path);
         return &owned;
     }();
+
     return c;
 }
 
@@ -224,12 +241,15 @@ bool armed() {
 
 void begin_tick(int level, std::uint64_t tick) {
     Coverage* c = coverage();
+
     if (c == nullptr) {
         return;
     }
+
     if (++c->ticks % kWriteEvery == 0) {
         c->write();
     }
+
     c->level = &c->levels[level];
     c->level->ticks++;
     c->tick = tick;
@@ -253,18 +273,23 @@ void unpack(
     std::span<const std::uint8_t> data
 ) {
     Coverage* c = coverage();
+
     if (c == nullptr || c->level == nullptr) {
         return;
     }
+
     if (!c->ram) {
         c->ram = ram;
+
         for (std::size_t i = 0; i < std::min<std::size_t>(data.size(), 64); ++i) {
             c->sample += std::format("{:02x}", data[i]);
         }
     }
+
     if (c->unpacks++ < kLayoutUnpacks) {
         // V<n>-<bits>, with the count only for a single quadword (headers, GIF tags).
         const unsigned bits = vl == 0 ? 32 : vl == 1 ? 16 : vl == 2 ? 8 : 5;
+
         c->layout += std::format(
             "{}{:x}:V{}-{}{}",
             c->layout.empty() ? "" : " ",
@@ -285,15 +310,20 @@ void start(
     std::uint64_t tex0
 ) {
     Coverage* c = coverage();
+
     if (c == nullptr || c->level == nullptr) {
         return;
     }
+
     std::uint64_t code = 0;
+
     if (auto it = c->code.upper_bound(entry); it != c->code.begin()) {
         code = std::prev(it)->second;
     }
+
     ProgramCount& n =
         c->level->programs[Program{command, command == 0x17 ? 0 : entry, code, c->layout}];
+
     if (n.calls == 0) {
         n.ram = c->ram.value_or(0);
         n.alpha = alpha;
@@ -301,6 +331,7 @@ void start(
         n.tex0 = tex0;
         n.sample = c->sample;
     }
+
     n.calls++;
     n.drawn += drawn ? 1 : 0;
     StateCount& state =
@@ -313,18 +344,23 @@ void start(
         n.last_tick = c->tick;
         n.ticks++;
     }
+
     c->new_batch();
 }
 
 void particle(unsigned type, std::string_view reason, std::string_view update) {
     Coverage* c = coverage();
+
     if (c == nullptr || c->level == nullptr) {
         return;
     }
+
     ParticleCount& n = c->level->particles[type];
+
     if (n.update.empty()) {
         n.update = std::string(update);
     }
+
     if (reason.empty()) {
         n.drawn++;
     } else if (auto it = n.left_out.find(reason); it != n.left_out.end()) {
