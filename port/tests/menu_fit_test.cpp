@@ -8,6 +8,7 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <limits>
 #include <vector>
 
 #include "check.h"
@@ -24,18 +25,22 @@ bool near(float a, float b) {
 // A glyph table as the game's: 4 bytes a character, the width in byte 3.
 std::vector<std::uint8_t> glyphs() {
     std::vector<std::uint8_t> table(256 * 4, 0);
+
     const auto set = [&](unsigned char c, int width) {
         table[c * 4 + 3] = static_cast<std::uint8_t>(static_cast<std::int8_t>(width));
     };
 
+    // Small letters 8 wide.
     for (unsigned char c = 'a'; c <= 'z'; ++c) {
         set(c, 8);
     }
 
+    // Capitals 14 wide.
     for (unsigned char c = 'A'; c <= 'Z'; ++c) {
         set(c, 14);
     }
 
+    // Digits 9 wide.
     for (unsigned char c = '0'; c <= '9'; ++c) {
         set(c, 9);
     }
@@ -45,7 +50,39 @@ std::vector<std::uint8_t> glyphs() {
     set(':', 4);
     set(0x10, 16);  // a pad glyph (Cross)
     set(0x7F, -2);  // a negative width counts as the game counts it
+
     return table;
+}
+
+// The safe area the stretch tests use: 26 to 486 pixels across the screen.
+constexpr float kSafeLeft = 26.0f, kSafeRight = 486.0f;
+
+// A frame whose centre is off the safe area gives a negative room, which counts as no limit yet:
+// alone, or after a frame that set one, the texts' wish wins; before one, the later frame's limit
+// takes its place (pinned as found: the result hangs on the frames' order).
+void test_an_off_screen_frame_lifts_the_limit() {
+    // Centre 10, 16 left of the safe area: room 2 * -16 / 100 = -0.32; its text asks for 3.
+    const fit::Frame off{100, 10, 300};
+    // Centred at 256: room 2 * 230 / 200 = 2.3.
+    const fit::Frame centred{200, 256, 0};
+    const std::array<fit::Frame, 1> alone = {off};
+
+    CHECK(near(fit::stretch(alone, kSafeLeft, kSafeRight), 3.0f));
+    const std::array<fit::Frame, 2> off_first = {off, centred};
+
+    CHECK(near(fit::stretch(off_first, kSafeLeft, kSafeRight), 2.3f));
+    const std::array<fit::Frame, 2> off_last = {centred, off};
+
+    CHECK(near(fit::stretch(off_last, kSafeLeft, kSafeRight), 3.0f));
+}
+
+// A frame whose width is not a number counts for nothing, as one not measured yet.
+void test_a_frame_of_no_number_width_counts_for_nothing() {
+    const float nan = std::numeric_limits<float>::quiet_NaN();
+    // The other frame's 260 in 200 decides: 1.3.
+    const std::array<fit::Frame, 2> frames = {{{nan, 256, 900}, {200, 256, 260}}};
+
+    CHECK(near(fit::stretch(frames, kSafeLeft, kSafeRight), 1.3f));
 }
 
 }  // namespace
@@ -64,6 +101,7 @@ int main() {
 
     // A widget's need: its widest line, its padding, the rounding and the margin; none for no line.
     const std::array<int, 3> lines = {120, 300, 0};
+
     CHECK(near(
         fit::needed_width(lines, fit::kFooterPadding), 300.0f + 6 + fit::kRounding + fit::kMargin
     ));
@@ -73,29 +111,39 @@ int main() {
 
     // Frames that fit their texts are left as the game made them.
     const std::array<fit::Frame, 3> fits = {{{200, 256, 150}, {240, 256, 180}, {220, 256, 0}}};
+
     CHECK(near(fit::stretch(fits, kLeft, kRight), 1.0f));
 
     // The frame that needs most decides for all of the page: the footer's 330 in 220.
     const std::array<fit::Frame, 3> footer = {{{200, 256, 150}, {240, 256, 300}, {220, 256, 330}}};
+
     CHECK(near(fit::stretch(footer, kLeft, kRight), 1.5f));
 
     // Capped where the widest frame reaches the safe area: 460 wide about 256 for a 240 frame.
     const std::array<fit::Frame, 3> long_text = {{{200, 256, 0}, {240, 256, 700}, {220, 256, 0}}};
+
     CHECK(near(fit::stretch(long_text, kLeft, kRight), 460.0f / 240.0f));
 
     // An off-centre frame is capped by its nearer side: centre 200, 174 to the left edge.
     const std::array<fit::Frame, 1> off = {{{100, 200, 1000}}};
+
     CHECK(near(fit::stretch(off, kLeft, kRight), 2.0f * 174.0f / 100.0f));
 
     // A frame not measured yet counts for nothing; with none, the game's width.
     const std::array<fit::Frame, 2> unknown = {{{0, 256, 900}, {200, 256, 260}}};
+
     CHECK(near(fit::stretch(unknown, kLeft, kRight), 1.3f));
     const std::array<fit::Frame, 1> none = {{{0, 0, 900}}};
+
     CHECK(near(fit::stretch(none, kLeft, kRight), 1.0f));
 
     // A frame already wider than the safe area is never narrowed.
     const std::array<fit::Frame, 1> wide = {{{500, 256, 600}}};
+
     CHECK(near(fit::stretch(wide, kLeft, kRight), 1.0f));
+
+    test_an_off_screen_frame_lifts_the_limit();
+    test_a_frame_of_no_number_width_counts_for_nothing();
 
     return openrac::test::result();
 }
