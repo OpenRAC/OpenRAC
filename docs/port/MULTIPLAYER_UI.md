@@ -138,7 +138,8 @@ each case ends in an answer the game already handles, never a wait without end:
 | The hub or a server never answers a login | the game's login failure after 15 s |
 | The game server's link closes, resets, stops reading (half the send queue waiting) or sends nothing for 20 s while the game keeps reading it (the clock is asked every 2 s) | the party ends as on the server's `END` (the game sees its players leave), every waiting request is answered, the games listed are forgotten, and a notice says the connection was lost; the next request connects again after 10 s (a server named directly too) |
 | A server address that never answers a connect | at most 3 s an address, then the game's own failure |
-| Server notices in UTF-8 | Latin-1 letters print as their plain letters, other characters as `?` (the game's font has no glyph for them) |
+| Server notices and lobby texts in UTF-8 | Latin-1 letters print as their plain letters, other characters as `?` (the game's font has no glyph for them) |
+| The game asks for its announcements (`LOBBY_NEWS_REQUEST`) | the description's `text.motd`, then each of `text.announcements`, as the game's own announcement records (waiting up to 2 s for the game server's description); none without them. A text starting with `{RATCHET3_LOBBY_SETTINGS}` is the game's lobby settings, read and not shown |
 
 The room's clock (DME's time, the server's clock) moves by a twentieth of each `TIME` answer's
 difference after the first, and never steps back by less than a second, as the rac1/rac2

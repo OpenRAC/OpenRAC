@@ -200,6 +200,7 @@ enum {
 #define FEATURE_UI 32      /* the UDP offer's bit: the server answers PACKET_UI */
 int rac3_mp_ui_describe(const char* json, size_t size); /* mp_ui.c */
 void rac3_mp_ui_notice(const char* text);               /* mp_ui.c */
+int rac3_mp_ui_news(int n, char* out, size_t size);     /* mp_ui.c */
 #define FEATURE_SERVERS 64 /* the UDP offer's bit: a hub (log in, the game servers' list) */
 #define HUB_DEFAULT_HOST "hub.openrac.dev"
 #define HUB_DEFAULT_PORT "7177"
@@ -217,6 +218,7 @@ void rac3_mp_ui_notice(const char* text);               /* mp_ui.c */
 #define LOGIN_GIVE_UP_MS 15000
 #define CITIES_WATCH_MS 2000
 #define CITIES_GIVE_UP_MS 5000
+#define NEWS_WAIT_MS 2000 /* the announcements wait this long for the server's lobby text */
 #define LADDER_VALUES 100     /* a ladder row's values (LOBBY_LADDER_STATS_WRITE_REQUEST's Stats) */
 #define CAREER_BYTES 256      /* the career stats (LOBBY_CAREER_STATS_UPLOAD_REQUEST's Stats) */
 #define LADDER_PAGE_MAX 32    /* the hub's longest ladder page */
@@ -384,6 +386,7 @@ typedef struct {
     int tokens;        /* frames that may go now */
     int64_t tokens_ms; /* when the last token was added */
     size_t head;       /* bytes at the front of out: the rest of frames that went out in part */
+    int ui_answered;   /* the server answered UI_GET (its lobby screens, or none) */
     int64_t heard_ms;  /* when the server last sent anything, while the game kept pumping */
     int64_t pumped_ms; /* when the game last read the link */
 } net_link;
@@ -690,6 +693,7 @@ static int link_open(net_link* l, const char* host, const char* port, const char
     setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, (const char*)&one, sizeof one);
     l->fd = fd;
     l->head = 0;
+    l->ui_answered = 0;
     l->heard_ms = l->pumped_ms = host_ms();
     l->in_len = 0;
     l->out_len = 0;
@@ -943,6 +947,9 @@ static struct {
      * its list (LIST_MIN_MS). */
     int64_t login_ms, list_ms, create_ms, join_ms, locations_ms, listed_ms;
     int no_cities_told; /* the player was told that the hub lists no game server */
+    uint8_t news_req[0x2C]; /* LOBBY_NEWS_REQUEST (or ALL_NEWS), waiting for the server's text */
+    int news_type, news_waiting;
+    int64_t news_ms;
 } lobby;
 
 /* ---- What the city list shows: the game server's name and its region ---- */
@@ -1732,6 +1739,32 @@ static void lobby_reply_create_failed(void) {
     lobby.create_waiting = 0;
 }
 
+/* LOBBY_NEWS_ENTRY (0x40C bytes: +0x1C the announcement's id, +0x20 its text, 1000 bytes, +0x408
+ * EndOfList), one a text of the server's description: its message of the day, then its
+ * announcements; none (NoResult) without a description or text. A text starting with
+ * "{RATCHET3_LOBBY_SETTINGS}" is the game's lobby settings, which it reads and does not show. */
+static void lobby_reply_news(void) {
+    const lobby_reply* r = lobby_reply_of(1, lobby.news_type);
+    uint8_t reply[0x40C];
+    char texts[1 + 8][1000];
+    int count = 0;
+    for (int n = 0; count < 9 && rac3_mp_ui_news(n, texts[count], sizeof texts[0]); n++) {
+        count += texts[count][0] != 0;
+    }
+    for (int i = 0; i < count; i++) {
+        lobby_start(reply, r, lobby.news_req, M_SUCCESS);
+        put32(reply + 0x1C, i + 1);
+        put_text(reply + 0x20, texts[i], 1000);
+        put32(reply + 0x408, i == count - 1);
+        lobby_push(r->reply_cls, r->reply_type, reply, r->size);
+    }
+    if (count == 0) {
+        lobby_start(reply, r, lobby.news_req, M_NO_RESULT);
+        lobby_push(r->reply_cls, r->reply_type, reply, r->size);
+    }
+    lobby.news_waiting = 0;
+}
+
 /* Answers the lobby's requests that waited too long for the server, or, with `server_gone`, every
  * one that waited for the game server, whose link went: the list last known, a game not found, a
  * create that failed, and (a game server named directly being the login's link) a failed login. */
@@ -1745,6 +1778,9 @@ static void lobby_give_up(int server_gone) {
     }
     if (lobby.create_waiting && (server_gone || now - lobby.create_ms >= PARTY_GIVE_UP_MS)) {
         lobby_reply_create_failed();
+    }
+    if (lobby.news_waiting && (server_gone || now - lobby.news_ms >= NEWS_WAIT_MS)) {
+        lobby_reply_news();
     }
     if (lobby.login_waiting
         && ((server_gone && net_login.direct) || now - lobby.login_ms >= LOGIN_GIVE_UP_MS)) {
@@ -2253,10 +2289,20 @@ static void lobby_request(int cls, int type, const uint8_t* req, size_t size) {
                 put_text(reply + 0x1C, "Online play on an OpenRAC server.", 256);
             }
             break;
-        case LOBBY_NEWS_REQUEST: /* none */
+        case LOBBY_NEWS_REQUEST: /* the server's message of the day and announcements */
         case LOBBY_ALL_NEWS_REQUEST:
-            put32(reply + M_STATUS, M_NO_RESULT);
-            break;
+            memcpy(lobby.news_req, req, sizeof lobby.news_req);
+            lobby.news_type = type;
+            /* The game server's description (its lobby text) may still be on the way: the answer
+             * waits for it a little (lobby_give_up), as the lobby's own requests wait. */
+            if (srv.fd != NET_INVALID && !srv.ui_answered
+                && (srv.state != 1 || (srv.features & FEATURE_UI))) {
+                lobby.news_waiting = 1;
+                lobby.news_ms = host_ms();
+                return;
+            }
+            lobby_reply_news();
+            return;
         case LOBBY_CITY_LIST_REQUEST: { /* the hub's regions, the game's city list */
             memcpy(lobby.locations_req, req, sizeof lobby.locations_req);
             /* The hub's list; a game server named directly that lists regions (one from before
@@ -3242,6 +3288,10 @@ static void on_frame(int id, reader* r) {
                 /* None keeps the game's own screens; a refused one keeps the screens in force. */
                 if (r->n > 0 && rac3_mp_ui_describe((const char*)r->p, r->n)) {
                     fprintf(stderr, "[info] rac3: online: lobby screens, revision %d\n", revision);
+                }
+                srv.ui_answered = 1;
+                if (lobby.news_waiting) {
+                    lobby_reply_news();
                 }
             } else if (opcode == UI_NOTICE) {
                 char text[257];

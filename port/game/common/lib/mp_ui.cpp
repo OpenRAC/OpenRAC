@@ -180,6 +180,18 @@ extern "C" int openrac_mp_ui_describe_over(openrac_mp_ui* ui, const char* json, 
     });
 }
 
+extern "C" const char* openrac_mp_ui_text(openrac_mp_ui* ui, int n) {
+    // The message of the day first, then the announcements; nothing past them.
+    if (n == 0) {
+        return ui->description.motd.c_str();
+    }
+
+    const std::vector<std::string>& lines = ui->description.announcements;
+    return n > 0 && static_cast<std::size_t>(n) <= lines.size()
+               ? lines[static_cast<std::size_t>(n) - 1].c_str()
+               : nullptr;
+}
+
 extern "C" int openrac_mp_ui_max_players(openrac_mp_ui* ui, int fallback) {
     return ui->description.max_players > 0 ? ui->description.max_players : fallback;
 }

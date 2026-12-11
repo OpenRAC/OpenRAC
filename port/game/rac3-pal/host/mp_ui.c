@@ -1169,6 +1169,17 @@ static void printable_text(const char* text, char* out, size_t size) {
     out[n] = 0;
 }
 
+/* The server's lobby text `n` (its description's message of the day, then its announcements) in
+ * what the game's font prints, into `out`. Returns 0 past the last; an empty one is "". */
+int rac3_mp_ui_news(int n, char* out, size_t size) {
+    const char* text = g_ui != NULL && !g_vanilla ? openrac_mp_ui_text(g_ui, n) : NULL;
+    if (text == NULL) {
+        return 0;
+    }
+    printable_text(text, out, size);
+    return 1;
+}
+
 /* A server's notice (the online layer hands it on): shown in a modal notice over the lobby. */
 void rac3_mp_ui_notice(const char* text) {
     /* Without the context there are no native screens to show it on; the log has it. */
