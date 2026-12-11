@@ -3,6 +3,8 @@
 //
 // JPEG text (common/jpeg_text.h): comment segments after the JFIF header with the right marker,
 // length and text, a long text split, the rest of the file kept, and no file for a non-JPEG.
+// The expected bytes follow the JPEG segment layout: a comment is FF FE, then a two-byte length
+// that counts itself.
 
 #include <cstdint>
 #include <string>
@@ -27,12 +29,20 @@ std::vector<std::uint8_t> tiny_jpeg() {
     return jpeg;
 }
 
-void comments_after_the_header() {
+// Checks that an entry is one comment segment right after the JFIF header, its text the keyword,
+// a new line and the value.
+void test_comments_after_the_header() {
     const std::vector<std::uint8_t> jpeg = tiny_jpeg();
     const std::vector<openrac::png_text::Entry> entries = {{"OpenRAC photo", "a = 1"}};
     const auto out = text::add(jpeg, entries);
 
     CHECK(out.has_value());
+
+    // With no file there is nothing more to read; the check above has failed already.
+    if (!out) {
+        return;
+    }
+
     const std::vector<std::uint8_t>& b = *out;
 
     CHECK(b[kJfifEnd] == 0xFF && b[kJfifEnd + 1] == 0xFE);
@@ -47,11 +57,18 @@ void comments_after_the_header() {
     CHECK(b[b.size() - 2] == 0xFF && b.back() == 0xD9);
 }
 
-void long_text_splits() {
+// Checks that a text longer than one segment holds is split into full segments.
+void test_long_text_splits() {
     const std::vector<openrac::png_text::Entry> entries = {{"k", std::string(70'000, 'x')}};
     const auto out = text::add(tiny_jpeg(), entries);
 
     CHECK(out.has_value());
+
+    // With no file there is nothing more to read; the check above has failed already.
+    if (!out) {
+        return;
+    }
+
     const std::vector<std::uint8_t>& b = *out;
     const std::size_t second = kJfifEnd + 2 + 65'535;
 
@@ -59,7 +76,8 @@ void long_text_splits() {
     CHECK(b[second] == 0xFF && b[second + 1] == 0xFE);
 }
 
-void not_a_jpeg() {
+// Checks that a file that is not a JPEG, or is empty, gives no file.
+void test_not_a_jpeg() {
     const std::vector<openrac::png_text::Entry> entries = {{"k", "x"}};
 
     CHECK(!text::add(std::vector<std::uint8_t>{0x89, 'P'}, entries).has_value());
@@ -69,8 +87,8 @@ void not_a_jpeg() {
 }  // namespace
 
 int main() {
-    comments_after_the_header();
-    long_text_splits();
-    not_a_jpeg();
+    test_comments_after_the_header();
+    test_long_text_splits();
+    test_not_a_jpeg();
     return openrac::test::result();
 }
