@@ -12,9 +12,9 @@
     "repo": "https://github.com/OpenRAC/rac3-decomp",
     "branch": "master",
     "license": "GPL-3.0",
-    "commit": "6ea1aaa9b7c80a0a511309c523fa03aaa4d051a2",
-    "date": "2026-11-28",
-    "imported": "2026-11-28"
+    "commit": "0c3664f0bb93fb1dd7c350fb0287ec3b3d2154b5",
+    "date": "2026-12-10",
+    "imported": "2026-12-11"
   },
   "versions": {
     "ntsc": {
@@ -48,9 +48,9 @@
         "repo": "https://github.com/OpenRAC/rac3-decomp",
         "branch": "master",
         "license": "GPL-3.0",
-        "commit": "6ea1aaa9b7c80a0a511309c523fa03aaa4d051a2",
-        "date": "2026-11-28",
-        "imported": "2026-11-28"
+        "commit": "0c3664f0bb93fb1dd7c350fb0287ec3b3d2154b5",
+        "date": "2026-12-10",
+        "imported": "2026-12-11"
       },
       "build": {
         "host": "Linux natively (wibo, binutils 2.10-ee); macOS through wibo-macos; the NTSC-U programs with tools/asm_build.py --version us (docs/versions.md)",
@@ -125,9 +125,9 @@
         "repo": "https://github.com/OpenRAC/rac3-decomp",
         "branch": "master",
         "license": "GPL-3.0",
-        "commit": "6ea1aaa9b7c80a0a511309c523fa03aaa4d051a2",
-        "date": "2026-11-28",
-        "imported": "2026-11-28"
+        "commit": "0c3664f0bb93fb1dd7c350fb0287ec3b3d2154b5",
+        "date": "2026-12-10",
+        "imported": "2026-12-11"
       },
       "build": {
         "host": "Linux natively (wibo, binutils 2.10-ee); macOS through wibo-macos; tools/build.py for the core programs and tools/build_levels.py for the levels (README.md)",
