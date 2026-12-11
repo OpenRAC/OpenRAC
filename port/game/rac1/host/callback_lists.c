@@ -15,6 +15,7 @@
 
 static void register_callback(gaddr count_at, gaddr fns, gaddr args, gaddr fn, gaddr arg) {
     const int count = GREF(int, count_at);
+
     if (count < 0x40) {
         GREF(gaddr, fns + (gaddr)count * 4u) = fn;
         GREF(gaddr, args + (gaddr)count * 4u) = arg;
@@ -24,10 +25,22 @@ static void register_callback(gaddr count_at, gaddr fns, gaddr args, gaddr fn, g
 
 /* List 3: count D_0015F56C, pairs in D_0018E040 / D_0018E140. */
 void func_L02_0020A690(gaddr fn, gaddr arg) {
-    register_callback(OPENRAC_DATA(RAC1_ADDR(0x0015F56Cu)), OPENRAC_DATA(RAC1_ADDR(0x0018E040u)), OPENRAC_DATA(RAC1_ADDR(0x0018E140u)), fn, arg);
+    register_callback(
+        OPENRAC_DATA(RAC1_ADDR(0x0015F56Cu)),
+        OPENRAC_DATA(RAC1_ADDR(0x0018E040u)),
+        OPENRAC_DATA(RAC1_ADDR(0x0018E140u)),
+        fn,
+        arg
+    );
 }
 
 /* List 4: count D_0015F570, pairs in D_0018E240 / D_0018E340. */
 void func_L14_0020CAE0(gaddr fn, gaddr arg) {
-    register_callback(OPENRAC_DATA(RAC1_ADDR(0x0015F570u)), OPENRAC_DATA(RAC1_ADDR(0x0018E240u)), OPENRAC_DATA(RAC1_ADDR(0x0018E340u)), fn, arg);
+    register_callback(
+        OPENRAC_DATA(RAC1_ADDR(0x0015F570u)),
+        OPENRAC_DATA(RAC1_ADDR(0x0018E240u)),
+        OPENRAC_DATA(RAC1_ADDR(0x0018E340u)),
+        fn,
+        arg
+    );
 }

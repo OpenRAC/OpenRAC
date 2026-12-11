@@ -53,37 +53,49 @@ static volatile gaddr g_updating;
  * flag 0x40), its own update when it has one, its post-update step (unless flag 0x4). */
 void func_00213C78(void) {
     const gaddr outer = g_updating; /* an update that ran the loop itself (none known) */
+
     if (outer == 0) {
         rac1_scenes_loop_begin();
     }
+
     gaddr m = func_0020E6B8();
+
     GREF(gaddr, OPENRAC_DATA(MOBY_HEAD)) = m;
+
     while (m != 0) {
         if (GREF(signed char, m + MOBY_STATE) >= 0) {
             g_updating = m;
+
             if (!(GREF(unsigned short, m + MOBY_FLAGS) & 0x40)) {
                 func_0020E3D0(m);
             }
+
             const gaddr update = GREF(gaddr, m + MOBY_UPDATE);
+
             /* The mods' gate (world.c, interface 1.9): an update a mod skips (a moby it drives
              * from another game), or runs with the hero standing in elsewhere, undone after. */
             if (update != 0 && !rac1_moby_gate(m, 0)) {
                 const int water_bomb = rac1_water_bomb_pending(m);
                 /* A moby an imported one brought along: its own level's tables (foreign_class.c). */
                 const int world = rac1_foreign_host_world_enter(m);
+
                 GFN(void (*)(gaddr), update)(m);
                 rac1_foreign_host_world_leave(world);
                 rac1_water_bomb_after(m, water_bomb);
                 rac1_moby_gate(m, 1);
                 rac1_stand_in_end(m);
             }
+
             if (!(GREF(unsigned short, m + MOBY_FLAGS) & 0x4)) {
                 func_0020ED48(m);
             }
+
             g_updating = outer;
         }
+
         m = GREF(gaddr, m + MOBY_NEXT);
     }
+
     /* The figures' pieces on their joints, now that the figures are posed (figure_items.c); a
      * scene the loop's mobys started noted, and one a mod asked for started where a trigger's
      * update would start it (scenes.c); the hero put where a mod asked (hero_place.c), and
@@ -104,30 +116,40 @@ gaddr rac1_updating_moby(void) {
     return g_updating;
 }
 
-static int updating_moby(openrac_game_moby *out) {
+static int updating_moby(openrac_game_moby* out) {
     const gaddr m = g_updating;
+
     if (m == 0 || m > GUEST_RAM + openrac_guest_ram_size - MOBY_SIZE) {
         return 0;
     }
+
     out->address = m;
     out->oclass = GREF(int16_t, m + MOBY_OCLASS);
+
     for (int i = 0; i < 3; ++i) {
         out->position[i] = GREF(float, m + MOBY_POS + 4u * (unsigned)i);
     }
+
     const uint16_t uid = GREF(uint16_t, m + MOBY_UID);
+
     out->uid = uid == 0xFFFFu ? -1 : (int32_t)uid;
+
     return 1;
 }
 
 static int camera_position(float xyz[3]) {
     const int level = openrac_game_loaded_overlay();
+
     if (level == OPENRAC_OVERLAY_EXE) {
         return 0;
     }
+
     const gaddr at = OPENRAC_DATA(CAMERA) + CAMERA_POSITION;
+
     for (int i = 0; i < 3; ++i) {
         xyz[i] = GREF(float, at + 4u * (unsigned)i);
     }
+
     return 1;
 }
 

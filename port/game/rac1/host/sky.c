@@ -21,10 +21,12 @@ void func_001E9E70(void) {
     const gaddr exe = RAC1_ADDR(0x001E9E70u);
     const gaddr own = openrac_level_call(RAC1_ADDR(0x001F3D78u), 0x200u, exe);
     openrac_host_fn fn = own != exe ? openrac_guest_function(own) : 0;
+
     if (fn != 0 && fn != (openrac_host_fn)func_001E9E70) {
         fn();
         return;
     }
+
     func_001E9E70__game();
 }
 #endif

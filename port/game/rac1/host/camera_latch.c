@@ -42,6 +42,7 @@ void func_L00_002E9E60(gaddr camera, gaddr yaw, gaddr pitch) {
     func_L00_002E9E60__game(camera, yaw, pitch);
     s_camera = GREF(gaddr, camera + 0x70u);
     ++s_reads;
+
     /* Sensitivity above 100%: scale the stick's turn. Locked and scripted turns stay as they are. */
     if (openrac_game_camera_speed != 1.0f && (GREF(int32_t, s_camera + 0x1B8u) & 1) == 0
         && GREF(float, ANALOG_X) != 0.0f) {
@@ -52,18 +53,25 @@ void func_L00_002E9E60(gaddr camera, gaddr yaw, gaddr pitch) {
 /* The pad's analog[0] for a report byte (Pad_ProcessReport), then as the camera reads it. */
 static float stick_turn(uint8_t x) {
     const int d = x < 0x7F ? 0x7F - x : x - 0x7F;
+
     if (d < 0x30) {
         return 0.0f;
     }
+
     float f = (float)(d - 0x30) / (float)0x4C;
+
     f = f > 1.0f ? 1.0f : f;
+
     if (x < 0x7F) {
         f = -f;
     }
+
     if (GREF(uint8_t, PAD_MIRROR) != 0) {
         f = -f;
     }
+
     f *= openrac_game_camera_speed;
+
     return GREF(int32_t, CAM_INVERT) == 0 ? -f : f;
 }
 
@@ -72,16 +80,21 @@ static int camera_turn(
 ) {
     *reads = s_reads;
     *radians = 0.0f;
+
     if (openrac_game_loaded_overlay() < 0 || GREF(int32_t, LEVEL_MODE) != 0 || s_camera == 0
         || openrac_guest_ram_size < 0x1BCu || s_camera > openrac_guest_ram_size - 0x1BCu
         || (GREF(int32_t, s_camera + 0x1B8u) & 1) != 0) {
         return 0;
     }
+
     const float target = stick_turn(right_x);
+
     if (target == 0.0f) {
         return 0;
     }
+
     const gaddr block = CAMERA_BLOCK;
+
     for (int i = 0; i < 3; ++i) {
         axis[i] = GREF(float, block + 0x20u + 4u * (unsigned)i);
     }
@@ -92,18 +105,24 @@ static int camera_turn(
     float r = GREF(float, s_camera + 0x1A8u);
     float v = GREF(float, s_camera + 0x1ACu);
     float turned = 0.0f;
+
     for (float left = ticks; left > 0.0f; left -= 1.0f) {
         const float diff = target - r;
+
         v = v + (stiffness * diff - damping * v);
+
         if (fabsf(diff) < v) {
             v = fabsf(diff);
         } else if (v < -fabsf(diff)) {
             v = -fabsf(diff);
         }
+
         r += v;
         turned += speed * r * (left < 1.0f ? left : 1.0f);
     }
+
     *radians = turned;
+
     return isfinite(turned) ? 1 : 0;
 }
 

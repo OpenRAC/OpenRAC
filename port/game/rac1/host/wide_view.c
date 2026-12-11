@@ -102,6 +102,7 @@ static const unsigned char* g_fix_barriers;
 static void run_list(void (*run)(void)) {
     float taller;
     const float wider = wide_wider_for(&g_fix_liquids, "fix_wide_liquids", &taller);
+
     wide_run_list(run, wider, taller);
 }
 
@@ -127,19 +128,24 @@ static void run_callbacks(void) {
     const gaddr count = OPENRAC_DATA(k_lists[g_list][0]);
     const gaddr funcs = OPENRAC_DATA(k_lists[g_list][1]);
     const gaddr args = OPENRAC_DATA(k_lists[g_list][2]);
+
     for (int i = 0; i < GREF(int, count); i++) {
         const gaddr fn = GREF(gaddr, funcs + 4u * (gaddr)i);
         const gaddr arg = GREF(gaddr, args + 4u * (gaddr)i);
+
         rac1_effect_quad_id = arg != 0 && (arg & 0xFF) == 0 ? arg + 1 : 0;
+
         if (fn != 0) {
             openrac_guest_call_a0(fn, arg);
         }
     }
+
     rac1_effect_quad_id = 0;
 }
 
 static void run_numbered(int list) {
     const int outer = g_list;
+
     g_list = list;
     run_list(run_callbacks);
     g_list = outer;
@@ -168,13 +174,17 @@ void func_001F4AF0(void) {
 /* The liquid grid's cull: a flag per block into the scratchpad (0: not drawn). */
 void func_L02_00250720(gaddr grid) {
     float taller = g_taller;
+
     const float wider =
         g_lists > 0 ? g_wider : wide_wider_for(&g_fix_liquids, "fix_wide_liquids", &taller);
+
     if (!(wider > 1.0f) || (g_lists > 0 && wide_still_open(&g_list_matrix))) {
         func_L02_00250720__game(grid);
         return;
     }
+
     wide_opened o;
+
     wide_open_matrix(&o, wider, taller);
     func_L02_00250720__game(grid);
     wide_close_view(&o);
@@ -195,6 +205,7 @@ void func_L00_002D9EA0(gaddr moby) {
     if (g_effects++ == 0) {
         g_effect_wider = wide_wider_for(&g_fix_orbs, "fix_wide_nanotech_orbs", &g_effect_taller);
     }
+
     func_L00_002D9EA0__hooked(moby);
     g_effects--;
 }
@@ -206,6 +217,7 @@ void func_L03_0029ED60(gaddr moby) {
     if (g_effects++ == 0) {
         g_effect_wider = wide_wider_for(&g_fix_traffic, "fix_wide_air_traffic", &g_effect_taller);
     }
+
     func_L03_0029ED60__hooked(moby);
     g_effects--;
 }
@@ -218,6 +230,7 @@ void func_L00_002D83D8(gaddr moby) {
     if (g_effects++ == 0) {
         g_effect_wider = wide_wider_for(&g_fix_fires, "fix_wide_fires", &g_effect_taller);
     }
+
     func_L00_002D83D8__hooked(moby);
     g_effects--;
 }
@@ -229,6 +242,7 @@ static void water_grid_update(void (*update)(gaddr), gaddr moby) {
     if (g_effects++ == 0) {
         g_effect_wider = wide_wider_for(&g_fix_liquids, "fix_wide_liquids", &g_effect_taller);
     }
+
     update(moby);
     g_effects--;
 }
@@ -266,6 +280,7 @@ void func_L10_002DB688(gaddr moby) {
     if (g_effects++ == 0) {
         g_effect_wider = wide_wider_for(&g_fix_barriers, "fix_wide_barriers", &g_effect_taller);
     }
+
     func_L10_002DB688__hooked(moby);
     g_effects--;
 }

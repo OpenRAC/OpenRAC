@@ -27,6 +27,7 @@
 
 static int skipped(const char* name) {
     const char* list = openrac_env_string("OPENRAC_UI_SKIP");
+
     return list != NULL && strstr(list, name) != NULL;
 }
 
@@ -47,39 +48,50 @@ static int s_tint_frame __attribute__((unused)) = -1;
 void func_001F55C0(int r, int g, int b, int a) {
     const gaddr cursor = OPENRAC_DATA(LIST_CURSOR);
     const gaddr before = GREF(gaddr, cursor);
+
     func_001F55C0__game(r, g, b, a);
     s_tint_end = GREF(gaddr, cursor);
     s_tint_frame = GREF(int, OPENRAC_DATA(FRAME_COUNTER));
+
     if (!openrac_frame_native() || skipped(RAC1_NAME(func_001F55C0))) {
         return;
     }
+
     const gaddr anchor = openrac_frame_ram_cursor(before);
     const gaddr after = GREF(gaddr, cursor);
+
     if (anchor == UINT32_MAX || after <= before || after - before > TINT_PACKET_MAX) {
         return;
     }
+
     uint32_t rgba;
+
     if (!rac1_cover_colour(r, g, b, a, &rgba)) {
         return;
     }
+
     const gaddr extent = OPENRAC_DATA(SCREEN_EXTENT);
     const rac1_cover_view view = {GREF(int, extent), GREF(int, extent + 4u), NULL, anchor, 1};
     /* Source-over; the console's depth write of the sprite (Z 0, test always) is not kept: the
      * 2D layer after a tint tests with GEQUAL at depths of its own. */
     const int taken = rac1_cover_fill(&view, NULL, rgba, OPENRAC_BLEND_MIX);
+
     if (taken) {
         GREF(gaddr, cursor) = before;
         s_tint_end = before;
     }
+
     /* OPENRAC_UI_LOG: each tint, once per colour, in the log. */
     if (openrac_env_string("OPENRAC_UI_LOG") != NULL) {
         static uint32_t seen[16];
         static int count;
+
         for (int i = 0; i < count; ++i) {
             if (seen[i] == (rgba & 0xFFFFFF00u) + (uint32_t)(a >> 4)) {
                 return;
             }
         }
+
         if (count < 16) {
             seen[count++] = (rgba & 0xFFFFFF00u) + (uint32_t)(a >> 4);
             fprintf(
@@ -105,6 +117,7 @@ void func_001FB848(void) {
     if (openrac_frame_native() && !skipped(RAC1_NAME(func_001FB848))) {
         return;
     }
+
     func_001FB848__game();
 }
 #endif
@@ -122,6 +135,7 @@ void func_001FB8A8(void) {
     if (openrac_frame_native() && !skipped(RAC1_NAME(func_001FB8A8))) {
         return;
     }
+
     func_001FB8A8__game();
 }
 #endif
@@ -156,12 +170,15 @@ enum {
 static int stripe_blend(uint64_t word) {
     const unsigned mode = (unsigned)(word & 0xFFu);
     const unsigned fix = (unsigned)(word >> 32) & 0xFFu;
+
     if (mode == ALPHA_MIX) {
         return OPENRAC_BLEND_MIX;
     }
+
     if (mode == ALPHA_COPY && fix == 0x80u) {
         return OPENRAC_BLEND_OPAQUE;
     }
+
     return -1;
 }
 
@@ -184,11 +201,14 @@ static int stripe_fill(
 void func_001F5368(void) {
     const gaddr cursor = OPENRAC_DATA(LIST_CURSOR);
     const gaddr before = GREF(gaddr, cursor);
+
     const int tinted =
         s_tint_frame == GREF(int, OPENRAC_DATA(FRAME_COUNTER)) && s_tint_end == before;
     func_001F5368__game();
+
     if (openrac_env_string("OPENRAC_UI_LOG") != NULL) {
         static int logged;
+
         if (logged++ < 3) {
             fprintf(
                 stderr,
@@ -199,18 +219,23 @@ void func_001F5368(void) {
             );
         }
     }
+
     if (!openrac_frame_native() || skipped(RAC1_NAME(func_001F5368))) {
         return;
     }
+
     const gaddr anchor = openrac_frame_ram_cursor(before);
     const gaddr after = GREF(gaddr, cursor);
     const gaddr table = GREF(gaddr, OPENRAC_DATA(STRIPES_POINTER));
+
     if (anchor == UINT32_MAX || after < before || table == 0) {
         return;
     }
+
     if (after == before) {
         return; /* it drew nothing */
     }
+
     const gaddr extent = OPENRAC_DATA(SCREEN_EXTENT);
     const int w = GREF(int, extent), h = GREF(int, extent + 4u);
     const int test = tinted ? OPENRAC_DEPTH_ALWAYS : OPENRAC_DEPTH_GEQUAL;
@@ -223,6 +248,7 @@ void func_001F5368(void) {
     const int step0 = GREF(int, table + 0x10u), step1 = GREF(int, table + 0x20u);
     const uint32_t colour0 = GREF(uint32_t, table + 0x14u), colour1 = GREF(uint32_t, table + 0x24u);
     const uint64_t enable0 = GREF(uint64_t, table + 0x18u), enable1 = GREF(uint64_t, table + 0x28u);
+
     if (w <= 0 || h <= 0 || step0 < 0 || step1 < 0 || step0 + step1 <= 0) {
         return;
     }
@@ -230,6 +256,7 @@ void func_001F5368(void) {
     /* First every word, so that nothing is recorded for a table the helper cannot draw. */
     int blend = OPENRAC_BLEND_MIX;
     const uint64_t words[3] = {enable, enable0, enable1};
+
     for (int i = 0; i < 3; ++i) {
         if (words[i] != 0 && stripe_blend(words[i]) < 0) {
             return;
@@ -240,26 +267,33 @@ void func_001F5368(void) {
     if (enable != 0) {
         blend = stripe_blend(enable);
     }
+
     if ((colour & 0xFF000000u) != 0 && !stripe_fill(&whole, NULL, colour, blend, test)) {
         return;
     }
+
     for (int x = 0; x < w;) {
         const int widths[2] = {step0, step1};
         const uint32_t colours[2] = {colour0, colour1};
         const uint64_t enables[2] = {enable0, enable1};
+
         for (int k = 0; k < 2; ++k) {
             if (enables[k] != 0) {
                 blend = stripe_blend(enables[k]);
             }
+
             const int x1 = x + widths[k] < w - 1 ? x + widths[k] : w - 1;
             const int rect[4] = {x, 0, x1, h};
+
             if ((colours[k] & 0xFF000000u) != 0
                 && !stripe_fill(&picture, rect, colours[k], blend, test)) {
                 return;
             }
+
             x += widths[k];
         }
     }
+
     GREF(gaddr, cursor) = before;
 }
 
@@ -286,6 +320,7 @@ void func_001F4E08(int frames) {
         func_001F4E08__game(frames);
         return;
     }
+
     const gaddr cursor = OPENRAC_DATA(LIST_CURSOR);
     const gaddr counter = OPENRAC_DATA(FRAME_COUNTER);
     const gaddr extent = OPENRAC_DATA(SCREEN_EXTENT);
@@ -294,20 +329,24 @@ void func_001F4E08(int frames) {
     func_00122598(0);
     GREF(int, counter) += 1;
     func_002348E8();
+
     for (int n = frames - 1; n >= 0; --n) {
         const gaddr anchor = openrac_frame_ram_cursor(GREF(gaddr, cursor));
         const rac1_cover_view view = {GREF(int, extent), GREF(int, extent + 4u), NULL, anchor, 1};
         const int alpha = (frames - n) * 0x80 / frames;
         uint32_t rgba;
+
         if (anchor != UINT32_MAX && rac1_cover_colour(0, 0, 0, alpha, &rgba)) {
             rac1_cover_fill(&view, NULL, rgba, OPENRAC_BLEND_MIX);
         }
+
         func_00234AC8(1);
         func_00122598(0);
         GREF(int, counter) += 1;
         func_002349B8();
         func_00234948();
     }
+
     func_00234AC8(1);
     func_00122598(0);
     GREF(int, counter) += 1;

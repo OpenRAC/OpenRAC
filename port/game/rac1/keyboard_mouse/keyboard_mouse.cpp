@@ -243,6 +243,7 @@ gaddr hero() {
 // port adds, such as Exit and the mods' rows, live there), aligned.
 bool plausible(gaddr address) {
     const bool console = address >= kGameMemoryStart && address < kGameMemoryEnd;
+
     const bool port =
         address >= kPortStaticsStart && address - kPortStaticsStart < kPortStaticsSize;
     return (console || port) && (address & 3u) == 0;
@@ -278,6 +279,7 @@ gaddr current_camera(int* id) {
     }
 
     *id = read<std::int16_t>(camera + KBM_CAMERA_ID);
+
     return camera;
 }
 
@@ -286,11 +288,14 @@ gaddr current_camera(int* id) {
 // the game is in no dialog.
 Context context_now(int* dialog_kind) {
     const int level = s_mod->loaded_level();
+
     const int level_mode =
         level >= 0 ? read<std::int32_t>(s_mod->relocate_level(0, s_disc->level_mode)) : -1;
     const int boot_mode = level < 0 ? read<std::int32_t>(s_disc->boot_mode) : -1;
     const Context c = kbm::context_of(level, level_mode, boot_mode);
+
     *dialog_kind = c == Context::Dialog ? read<std::int32_t>(s_mod->relocate(s_disc->dialog)) : -1;
+
     return c;
 }
 
@@ -347,6 +352,7 @@ void weapons(const Tick& t) {
     if (step != 0) {
         // From the item asked for and not yet in hand, so turning the wheel twice goes two on.
         const std::int32_t pending = ref<std::int32_t>(hero() + KBM_HERO_PENDING);
+
         const std::int32_t current =
             pending != 0 ? pending : ref<std::int32_t>(hero() + KBM_HERO_ITEM);
         take_item(kbm::cycle_item(slots, current, step));
@@ -388,6 +394,7 @@ bool text_list(gaddr widget, int* count, int* selected) {
 
     *count = n;
     *selected = sel;
+
     return true;
 }
 
@@ -426,16 +433,19 @@ int focus_links(gaddr widget, std::uint32_t* out) {
 // A widget's rectangle on the screen, as the game wrote it this frame.
 kbm::Rect rect_of(gaddr widget) {
     kbm::Rect r;
+
     r.x = read<std::int32_t>(widget + KBM_WIDGET_RECT);
     r.y = read<std::int32_t>(widget + KBM_WIDGET_RECT + 4u);
     r.w = read<std::int32_t>(widget + KBM_WIDGET_RECT + 8u);
     r.h = read<std::int32_t>(widget + KBM_WIDGET_RECT + 12u);
+
     return r;
 }
 
 // Whether a widget is an item grid: its update is the grid's (discs.h).
 bool is_grid(gaddr widget) {
     const gaddr update = read<std::uint32_t>(widget);
+
     return s_grid_update != nullptr && plausible(update)
            && reinterpret_cast<void*>(s_mod->function_at<void (*)()>(update)) == s_grid_update;
 }
@@ -457,6 +467,7 @@ bool grid_layout(gaddr widget, kbm::GridLayout* g) {
     }
 
     const gaddr icon = s_mod->relocate(s_disc->grid_icon_size);
+
     g->rect = rect_of(widget);
     g->frame_w = read<float>(frame + KBM_FRAME_SIZE);
     g->frame_h = read<float>(frame + KBM_FRAME_SIZE + 4u);
@@ -467,6 +478,7 @@ bool grid_layout(gaddr widget, kbm::GridLayout* g) {
     g->rows = read<std::int32_t>(widget + KBM_GRID_ROWS);
     g->cols = read<std::int32_t>(widget + KBM_GRID_COLS);
     g->flags = read<std::uint32_t>(widget + KBM_GRID_FLAGS);
+
     return kbm::grid_layout_valid(*g);
 }
 
@@ -478,6 +490,7 @@ bool mouse_on_grid(
 ) {
     const int cell = kbm::grid_cell_at(g, px, py);
     int at = read<std::int32_t>(widget + KBM_GRID_SELECTED);
+
     s_stepper.reset();
 
     // Between the cells, or already on the one under the mouse: nothing to step.
@@ -529,6 +542,7 @@ int page_items(
     }
 
     const gaddr focused = read<std::uint32_t>(page + KBM_PAGE_FOCUS);
+
     const std::uint32_t reachable = kbm::reachable_widgets(
         focused, present.data(), present_count, [](std::uint32_t w, std::uint32_t* out) {
             return plausible(w) ? focus_links(w, out) : 0;
@@ -752,6 +766,7 @@ void take_prompt_spots() {
     for (int i = 0; i < n; ++i) {
         const openrac_rac1_prompt_spot& d = drawn[static_cast<std::size_t>(i)];
         kbm::PromptSpot& p = s_spots[static_cast<std::size_t>(i)];
+
         p.cell = d.cell;
         p.rect = kbm::Rect{d.x0, d.y0, d.x1 - d.x0, d.y1 - d.y0};
     }
@@ -793,6 +808,7 @@ bool beside_items(const Tick& t) {
     const int count = page_items(page, widgets, rects);
     const float px = t.in->pointer_x * kbm::kScreenWidth;
     const float py = t.in->pointer_y * kbm::kScreenHeight;
+
     return count > 0 && kbm::hit_widget(rects.data(), count, px, py) < 0;
 }
 
@@ -853,6 +869,7 @@ std::uint16_t vendor_mouse(const Tick& t, bool click) {
                 s_vendor_target = ((cursor + hit.steps) % count + count) % count;
                 s_vendor_tries = 2 * count + 8;
             }
+
             return 0;
         case kbm::VendorSpot::None:
             break;
@@ -869,6 +886,7 @@ std::uint16_t vendor_mouse(const Tick& t, bool click) {
 void first_person_look(gaddr camera, float dx, float dy) {
     const gaddr state = read<std::uint32_t>(camera + KBM_CAMERA_STATE);
     const gaddr moby = read<std::uint32_t>(hero() + KBM_HERO_MOBY);
+
     const kbm::Vec3 up = plausible(moby)
                              ? kbm::unit_or(read_vec(moby + kMobyUpOffset), kbm::kWorldUp)
                              : kbm::kWorldUp;
@@ -882,6 +900,7 @@ void first_person_look(gaddr camera, float dx, float dy) {
 
     kbm::Vec3 look = read_vec(camera);
     const float yaw = kbm::DirectLook::yaw(dx, dy, s_set.look);
+
     look = kbm::rotate(look, up, yaw);
     s_tick_yaw += yaw;
     const float tilt = read<float>(state + KBM_FIRST_PERSON_TILT);
@@ -892,6 +911,7 @@ void first_person_look(gaddr camera, float dx, float dy) {
         const float limit = kbm::kFirstPersonTiltLimit;
         const float now = kbm::clamp(wanted, -limit, limit);
         const float moved = kbm::clamp(tilt, -limit, limit);
+
         // Looking down lowers the view's elevation.
         look = kbm::with_elevation(look, up, kbm::elevation(look, up) - (now - moved));
         s_mod->memory().write<float>(state + KBM_FIRST_PERSON_TILT, now);
@@ -904,10 +924,12 @@ void first_person_look(gaddr camera, float dx, float dy) {
 // and at rest, and the stick's y it reads this tick asking for the same.
 void hold_tilt(gaddr state) {
     const float w = kbm::follow_target_of(s_tilt.elevation);
+
     s_mod->memory().write<float>(state + KBM_FOLLOW_TILT, w);
     s_mod->memory().write<float>(state + KBM_FOLLOW_TILT_RATE, 0.0f);
     const bool inverts = read<std::int32_t>(s_mod->relocate(s_disc->tilt_invert)) != 0;
     const gaddr stick_y = s_mod->relocate(s_disc->pad_sticks) + kPadRightYOffset;
+
     s_mod->memory().write<float>(stick_y, kbm::follow_stick_for(w, inverts));
 }
 
@@ -920,9 +942,11 @@ void turn_follow_camera(gaddr state, float dx, float dy, std::int32_t locks) {
     const gaddr orbit = state + KBM_FOLLOW_ORBIT;
     const gaddr smooth = state + KBM_FOLLOW_ORBIT_SMOOTH;
     const kbm::Vec3 target = read_vec(state + KBM_FOLLOW_TARGET);
+
     std::array<kbm::Vec3, 3> v =
         {read_vec(orbit), read_vec(smooth), kbm::minus(read_vec(state + KBM_FOLLOW_EYE), target)};
     const kbm::OrbitLocks lock{(locks & kFollowLockTurn) != 0, (locks & kFollowLockTilt) != 0};
+
     kbm::turn_orbit(v.data(), 3, up, kbm::kFollowTiltRange, lock, dx, dy, s_set.look, s_tilt);
     s_tick_yaw += lock.turn ? 0.0f : kbm::DirectLook::yaw(dx, dy, s_set.look);
 
@@ -946,6 +970,7 @@ void follow_look(gaddr camera) {
     s_follow_tick = s_tick;
     const float dx = s_follow_dx;
     const float dy = s_follow_dy;
+
     s_follow_dx = 0.0f;
     s_follow_dy = 0.0f;
     const gaddr state = read<std::uint32_t>(camera + KBM_CAMERA_STATE);
@@ -957,6 +982,7 @@ void follow_look(gaddr camera) {
     }
 
     const std::int32_t locks = read<std::int32_t>(state + KBM_FOLLOW_LOCKS);
+
     s_follow_locks = locks;
     s_looks_up = kbm::unit_or(
         read_vec(s_mod->relocate_level(0, s_disc->cameras) + KBM_CAMERAS_UP), kbm::kWorldUp
@@ -999,6 +1025,7 @@ bool map_focused(const Tick& t) {
 
     const gaddr page = menu_page();
     const gaddr focused = page != 0 ? read<std::uint32_t>(page + KBM_PAGE_FOCUS) : 0;
+
     return plausible(focused)
            && (is_map_screen(read<std::uint32_t>(focused))
                || is_map_screen(read<std::uint32_t>(focused + 4u)));
@@ -1016,6 +1043,7 @@ void mouse_camera(const Tick& t, bool play, bool ring, std::uint16_t pad_buttons
     const bool aiming = (camera != 0 && id == KBM_CAMERA_FIRST_PERSON)
                         || ((v.held | pad_buttons) & (kbm::kL1 | kbm::kL2)) != 0;
     const kbm::GyroLook gyro = ring ? kbm::GyroLook{} : kbm::gyro_look(t, s_set, aiming);
+
     s_gyro_on = gyro.on;
     s_mouse_counts = t.play;
 
@@ -1024,6 +1052,7 @@ void mouse_camera(const Tick& t, bool play, bool ring, std::uint16_t pad_buttons
     if ((t.play || gyro.on) && !ring) {
         const float dx = (t.play ? t.in->mouse_dx : 0.0f) + gyro.dx;
         const float dy = (t.play ? t.in->mouse_dy : 0.0f) + gyro.dy;
+
         const bool follow =
             id == 0 || (s_follow_tick != kNoTick && s_tick - s_follow_tick <= kFollowSeenTicks);
 
@@ -1047,6 +1076,7 @@ void mouse_camera(const Tick& t, bool play, bool ring, std::uint16_t pad_buttons
             s_look.reset();
         } else {
             const bool first_person = ((v.held | pad_buttons) & kbm::kL1) != 0;
+
             s_look.step(dx, dy, first_person, s_set.look);
             v.right_x = s_look.x;
             v.right_y = s_look.y;
@@ -1067,10 +1097,13 @@ void mouse_camera(const Tick& t, bool play, bool ring, std::uint16_t pad_buttons
 // The tick's pad from the keyboard and mouse: once a tick, when the port has read them anew.
 void step(const openrac_input* in, std::uint16_t pad_buttons, bool pad_look) {
     Tick t;
+
     t.in = in;
     int dialog_kind = -1;
+
     t.where = context_now(&dialog_kind);
     const bool play = t.where == Context::Play;
+
     kbm::where_mouse_counts(t);
     s_pad_look = pad_look;
     s_follow_dx = 0.0f;
@@ -1084,6 +1117,7 @@ void step(const openrac_input* in, std::uint16_t pad_buttons, bool pad_look) {
 
     kbm::ActionSet held = kbm::actions_held(s_set.binds, t);
     const kbm::Context before = s_latch.last;
+
     held = s_latch.filter(t.where, held);
 
     // The game changed where it is: what was queued or half done in the old place is dropped.
@@ -1096,8 +1130,10 @@ void step(const openrac_input* in, std::uint16_t pad_buttons, bool pad_look) {
     }
 
     const bool map = map_focused(t);
+
     s_map_shown = map && t.pointer && s_set.menu_mouse;
     kbm::Virtual v;
+
     // A click on a menu item not yet focused waits for the focus; then it confirms.
     const bool click = t.pointer && (held & kbm::bit(Action::MenuConfirm)) != 0
                        && kbm::pressed_now(s_set.binds, t, Action::MenuConfirm);
@@ -1151,10 +1187,12 @@ void step(const openrac_input* in, std::uint16_t pad_buttons, bool pad_look) {
 
     if (s_strafe_mod < 0) {
         s_strafe_mod = 0;
+
         for (const openrac::ModEntry& m : s_mod->mods()) {
             s_strafe_mod |= m.id == std::string_view("lock-strafe") ? 1 : 0;
         }
     }
+
     v.held = kbm::buttons_for(t.where, held, dialog_kind, map, s_strafe_mod == 1);
 
     // Going back meanwhile: the click that waited, and the steps queued, press nothing on the
@@ -1224,6 +1262,7 @@ void look_behind_ratchet() {
     const float facing = s_mod->memory().read<float>(hero() + KBM_HERO_FACING);
     openrac::StackFrame frame(*s_mod, kHeadingFrameBytes);
     const gaddr dir = frame.address();
+
     s_mod->memory().write<float>(dir, s_fast_cos(facing));
     s_mod->memory().write<float>(dir + 4u, s_fast_sin(facing));
     s_mod->memory().write<float>(dir + 8u, 0.0f);
@@ -1292,6 +1331,7 @@ const TurretAim kHovenTurret{4, true, 0x74u, true, 1.0f, 0.0f, 0x10u};
 // An angle brought back to -pi..pi, as the game's FastAddRots keeps its headings.
 float wrap_angle(float a) {
     constexpr float kTwoPi = 6.2831855f;
+
     return std::remainder(a, kTwoPi);
 }
 
@@ -1309,6 +1349,7 @@ void aim_turret(Original original, gaddr moby, const TurretAim& aim) {
     s_turret_tick = s_play_ticks;
     const float dx = s_turret_dx;
     const float dy = s_turret_dy;
+
     s_turret_dx = 0.0f;
     s_turret_dy = 0.0f;
     const gaddr vars = read<std::uint32_t>(moby + kMobyVarsOffset);
@@ -1348,6 +1389,7 @@ void aim_turret(Original original, gaddr moby, const TurretAim& aim) {
     constexpr gaddr kWords = 4u;
     const gaddr quat = vars + *aim.built_aim;
     std::array<std::uint32_t, kWords> saved{};
+
     for (gaddr i = 0; i < kWords; ++i) {
         saved[i] = read<std::uint32_t>(quat + 4u * i);
         s_mod->memory().write<std::uint32_t>(quat + 4u * i, kUnbuilt);
@@ -1355,6 +1397,7 @@ void aim_turret(Original original, gaddr moby, const TurretAim& aim) {
 
     original(moby);
     bool built = false;
+
     for (gaddr i = 0; i < kWords; ++i) {
         built = built || read<std::uint32_t>(quat + 4u * i) != kUnbuilt;
     }
@@ -1387,7 +1430,9 @@ void aim_turret(Original original, gaddr moby, const TurretAim& aim) {
 // interpolated camera.
 bool picture_turn(float dx, float dy, openrac::frontend::MouseTurn* out) {
     const float tick_yaw = s_tick_yaw;
+
     s_tick_yaw = 0.0f;
+
     if (s_mod == nullptr || !s_set.low_latency || s_looks == Looks::None || s_pad_look
         || s_reset_ticks > 0) {
         return false;
@@ -1398,8 +1443,10 @@ bool picture_turn(float dx, float dy, openrac::frontend::MouseTurn* out) {
     const std::int32_t locks = first_person ? 0 : s_follow_locks;
     const kbm::OrbitLocks lock{(locks & kFollowLockTurn) != 0, (locks & kFollowLockTilt) != 0};
     const float limit = first_person ? kbm::kFirstPersonTiltLimit : kbm::follow_max_elevation();
+
     kbm::direct_turn(dx, dy, s_set.look, s_looks_up, lock, limit, first_person, out);
     out->tick_yaw = tick_yaw;
+
     return true;
 }
 

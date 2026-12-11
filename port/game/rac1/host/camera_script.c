@@ -25,9 +25,10 @@
  * only the camera moves. The game taking the camera away ends it, and a script of this game's that
  * starts meanwhile wins.
  */
+#include "camera_script.h"
+
 #include <string.h>
 
-#include "camera_script.h"
 #include "rac1.h"
 
 #define LEVEL_MODE OPENRAC_LDATA(0, RAC1_LADDR(00, 0x0015F6A8u))
@@ -75,9 +76,11 @@ static struct {
 
 static gaddr room_for_vectors(void) {
     static gaddr room;
+
     if (room == 0) {
         room = openrac_guest_static(64);
     }
+
     return room;
 }
 
@@ -96,6 +99,7 @@ static void take_vector(float out[3], gaddr at) {
 
 static int current_camera_id(void) {
     const gaddr camera = GREF(gaddr, CURRENT_CAMERA);
+
     return camera != 0 ? GREF(int16_t, camera + CAMERA_ID) : -1;
 }
 
@@ -107,6 +111,7 @@ static int32_t class_of(gaddr moby) {
 void func_L00_002EBF50(gaddr eye, gaddr rotation, int mode, int w, int x) {
     const gaddr moby = rac1_updating_moby();
     const int standing = rac1_stand_in_on();
+
     if (rac1_camera_note_start(&note, moby, class_of(moby), standing)) {
         note_load = rac1_moby_generation();
         lost_ticks = 0;
@@ -131,6 +136,7 @@ void func_L00_002EC0C8(int mode) {
 /* set_camera_position. */
 void func_L00_002EBE88(gaddr from) {
     const int what = rac1_camera_note_view(&note, rac1_updating_moby(), rac1_stand_in_on());
+
     if (what == RAC1_CAMERA_VIEW_RUN) {
         func_L00_002EBE88__game(from);
     } else if (what == RAC1_CAMERA_VIEW_KEEP) {
@@ -141,6 +147,7 @@ void func_L00_002EBE88(gaddr from) {
 /* set_camera_rotation. */
 void func_L00_002EBEE0(gaddr from) {
     const int what = rac1_camera_note_view(&note, rac1_updating_moby(), rac1_stand_in_on());
+
     if (what == RAC1_CAMERA_VIEW_RUN) {
         func_L00_002EBEE0__game(from);
     } else if (what == RAC1_CAMERA_VIEW_KEEP) {
@@ -164,15 +171,21 @@ static void note_over(void) {
         lost_ticks = 0;
         return;
     }
+
     const int gone = !rac1_level_running() || note_load != rac1_moby_generation();
+
     if (note.stand_in) {
         const gaddr m = note.moby;
+
         if (gone || m == 0 || GREF(signed char, m + MOBY_STATE) < 0 || class_of(m) != note.id) {
             rac1_camera_note_end(&note);
         }
+
         return;
     }
+
     lost_ticks = current_camera_id() == CAMERA_SCRIPT ? 0 : lost_ticks + 1;
+
     if (gone || lost_ticks > LOST_TICKS) {
         rac1_camera_note_end(&note);
     }
@@ -182,38 +195,48 @@ static void shown_tick(void) {
     if (!shown.wanted && !shown.up) {
         return;
     }
+
     const int running = rac1_level_running() && shown.load == rac1_moby_generation();
+
     if (!running) {
         shown.wanted = shown.up = 0;
         shown.end = -1;
         return;
     }
+
     if (shown.up && shown.end >= 0) {
         func_L00_002EC0C8__game(shown.end);
         shown.up = shown.wanted = 0;
         shown.end = -1;
         return;
     }
+
     const gaddr room = room_for_vectors();
+
     put_vector(room, shown.eye);
     put_vector(room + 16u, shown.rotation);
+
     if (!shown.up) {
         const int camera = current_camera_id();
+
         if (shown.end >= 0 || GREF(int, LEVEL_MODE) != MODE_PLAY || GREF(gaddr, HERO_MOBY) == 0
-            || GREF(int32_t, HERO_HEALTH) <= 0 || (note.on && !note.stand_in) || camera < 0 || camera == CAMERA_SCRIPT
-            || camera == CAMERA_FIRST_PERSON) {
+            || GREF(int32_t, HERO_HEALTH) <= 0 || (note.on && !note.stand_in) || camera < 0
+            || camera == CAMERA_SCRIPT || camera == CAMERA_FIRST_PERSON) {
             shown.wanted = 0;
             shown.end = -1;
             return;
         }
+
         func_L00_002EBF50__game(room, room + 16u, 1, 0, 0);
         shown.up = 1;
         return;
     }
+
     if (current_camera_id() != CAMERA_SCRIPT || GREF(int, LEVEL_MODE) != MODE_PLAY) {
         shown.up = shown.wanted = 0;
         return;
     }
+
     func_L00_002EBE88__game(room);
     func_L00_002EBEE0__game(room + 16u);
 }
@@ -227,10 +250,12 @@ int rac1_camera_script_next(int32_t* id, int32_t* started) {
     if (note.count == 0) {
         return 0;
     }
+
     *id = note.events[note.first].id;
     *started = note.events[note.first].started;
     note.first = (note.first + 1u) % RAC1_CAMERA_EVENTS;
     --note.count;
+
     return 1;
 }
 
@@ -238,23 +263,30 @@ int rac1_camera_script_view(float eye[3], float rotation[3], float where[3], int
     if (!note.on || !rac1_level_running()) {
         return 0;
     }
+
     *stand_in = note.stand_in;
+
     if (note.moby != 0) {
         take_vector(where, note.moby + MOBY_POSITION);
     } else {
         take_vector(where, HERO + HERO_POSITION);
     }
+
     if (note.stand_in) {
         memcpy(eye, kept_eye, sizeof kept_eye);
         memcpy(rotation, kept_rotation, sizeof kept_rotation);
         return 1;
     }
+
     if (current_camera_id() != CAMERA_SCRIPT) {
         return 0;
     }
+
     const gaddr camera = GREF(gaddr, CURRENT_CAMERA);
+
     take_vector(eye, camera + CAMERA_EYE);
     take_vector(rotation, camera + CAMERA_ROTATION);
+
     return 1;
 }
 
@@ -265,23 +297,29 @@ int rac1_camera_script_play(int32_t id) {
         } else {
             shown.wanted = 0;
         }
+
         return 1;
     }
+
     if (!rac1_level_running() || shown.wanted) {
         return 0;
     }
+
     shown.wanted = 1;
     shown.end = -1;
     shown.id = id;
     shown.load = rac1_moby_generation();
     /* Until a view comes: where the camera is. */
     const gaddr camera = GREF(gaddr, CURRENT_CAMERA);
+
     if (camera == 0) {
         shown.wanted = 0;
         return 0;
     }
+
     take_vector(shown.eye, camera + CAMERA_EYE);
     take_vector(shown.rotation, camera + CAMERA_ROTATION);
+
     return 1;
 }
 
@@ -289,7 +327,9 @@ int rac1_camera_script_show(const float eye[3], const float rotation[3]) {
     if (!shown.wanted) {
         return 0;
     }
+
     memcpy(shown.eye, eye, sizeof shown.eye);
     memcpy(shown.rotation, rotation, sizeof shown.rotation);
+
     return 1;
 }

@@ -33,12 +33,14 @@ inline constexpr float kMapZoomPerNotch = 1.15f;
 // (y keeps 1280 / zoom of its range at each end, x none).
 inline std::int32_t map_pan(std::int32_t pan, float pixels, float zoom, bool y_axis) {
     const float z = std::clamp(zoom, kMapZoomMin, kMapZoomMax);
+
     const std::int64_t moved =
         static_cast<std::int64_t>(pan)
         - static_cast<std::int64_t>(pixels * (y_axis ? kMapPanPerPixelY : kMapPanPerPixelX) / z);
     const std::int64_t lo =
         static_cast<std::int64_t>(static_cast<int>((y_axis ? 1280.0f : 0.0f) / z)) << 15;
     const std::int64_t hi = 0x10000000 - lo;
+
     return static_cast<std::int32_t>(std::clamp(moved, lo, std::max(lo, hi)));
 }
 
@@ -160,6 +162,7 @@ inline std::uint16_t vendor_step(int cursor, int target, int count) {
     }
 
     const int right = ((target - cursor) % count + count) % count;
+
     return right <= count - right ? kRight : kLeft;
 }
 

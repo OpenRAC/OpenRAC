@@ -22,11 +22,13 @@ typedef struct rac1_camera_note {
     int stand_in; /* the script is a stand-in's: this game's camera is not in it */
     uint32_t moby;
     int32_t id;
+
     /* Starts and ends the mods are still to hear of, oldest at `first`. */
     struct {
         int32_t id;
         int started;
     } events[RAC1_CAMERA_EVENTS];
+
     unsigned first;
     unsigned count;
 } rac1_camera_note;
@@ -44,7 +46,9 @@ static inline void rac1_camera_note_event(rac1_camera_note* n, int32_t id, int s
         n->first = (n->first + 1u) % RAC1_CAMERA_EVENTS;
         --n->count;
     }
+
     const unsigned at = (n->first + n->count) % RAC1_CAMERA_EVENTS;
+
     n->events[at].id = id;
     n->events[at].started = started;
     ++n->count;
@@ -54,6 +58,7 @@ static inline void rac1_camera_note_end(rac1_camera_note* n) {
     if (n->on) {
         rac1_camera_note_event(n, n->id, 0);
     }
+
     n->on = 0;
     n->stand_in = 0;
     n->moby = 0;
@@ -78,16 +83,20 @@ static inline int rac1_camera_note_start(
         /* Asked again by the moby that runs it (several do so whenever the camera is not theirs). */
         return !n->stand_in;
     }
+
     if (standing) {
         if (n->on && !n->stand_in) {
             return 0; /* this game's own goes on */
         }
+
         rac1_camera_note_end(n);
         rac1_camera_note_begin(n, moby, id, 1);
         return 0;
     }
+
     rac1_camera_note_end(n);
     rac1_camera_note_begin(n, moby, id, 0);
+
     return 1;
 }
 
@@ -96,18 +105,24 @@ static inline int rac1_camera_note_stop(rac1_camera_note* n, uint32_t moby, int 
     if (!n->on) {
         return !standing;
     }
+
     const int theirs = n->moby == moby;
+
     if (n->stand_in) {
         if (!theirs && !standing) {
             return 1;
         }
+
         rac1_camera_note_end(n);
         return 0;
     }
+
     if (standing && !theirs) {
         return 0;
     }
+
     rac1_camera_note_end(n);
+
     return 1;
 }
 
@@ -116,9 +131,11 @@ static inline int rac1_camera_note_view(const rac1_camera_note* n, uint32_t moby
     if (n->on && n->stand_in && (n->moby == moby || standing)) {
         return RAC1_CAMERA_VIEW_KEEP;
     }
+
     if (n->on && !n->stand_in && standing && n->moby != moby) {
         return RAC1_CAMERA_VIEW_DROP;
     }
+
     return RAC1_CAMERA_VIEW_RUN;
 }
 
@@ -132,9 +149,11 @@ static inline int rac1_camera_note_reset(
     if (n->on && n->stand_in && n->moby == moby) {
         return 0;
     }
+
     if (!standing) {
         return 1;
     }
+
     return state == 0 && n->on && n->moby == moby;
 }
 

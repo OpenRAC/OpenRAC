@@ -46,6 +46,7 @@
 
 static int panel_skipped(void) {
     const char* list = openrac_env_string("OPENRAC_UI_SKIP");
+
     return list != NULL
            && (strstr(list, RAC1_NAME(func_001FB608)) != NULL
                || strstr(list, RAC1_NAME(func_001FB498)) != NULL);
@@ -54,6 +55,7 @@ static int panel_skipped(void) {
 /* OPENRAC_UI_SKIP naming draw_centered_capture_background keeps the packets of both clears. */
 static int skip_names(const char* name) {
     const char* list = openrac_env_string("OPENRAC_UI_SKIP");
+
     return list != NULL && strstr(list, name) != NULL;
 }
 
@@ -81,13 +83,17 @@ void func_001FB608(int a, int b, int c) {
         s_panel_w = 1 << a;
         s_panel_h = 1 << b;
     }
+
     const gaddr cursor = OPENRAC_DATA(LIST_CURSOR);
     const gaddr before = openrac_frame_ram_cursor(GREF(gaddr, cursor));
+
     func_001FB608__game(a, b, c);
+
     if (s_open_frame < 0 || s_open_frame != GREF(int, OPENRAC_DATA(FRAME_COUNTER))
         || before == UINT32_MAX || !openrac_frame_native() || skip_names("panel_clear")) {
         return;
     }
+
     /* The packet is the one the C builds, byte for byte where it matters. */
     if (openrac_frame_ram_cursor(GREF(gaddr, cursor)) != before + SETUP_BYTES
         || GREF(uint32_t, before) != SETUP_DMA_WORD
@@ -97,7 +103,9 @@ void func_001FB608(int a, int b, int c) {
         || GREF(uint64_t, before + SETUP_BYTES - 0x20u) != SETUP_SPRITE_PRIM) {
         return;
     }
+
     const gaddr sprite = before + SETUP_BYTES - SETUP_SPRITE_BYTES;
+
     GREF(uint32_t, before) = SETUP_DMA_WORD - 3u;
     GREF(uint32_t, before + 12u) = SETUP_VIF_WORD - 3u;
     GREF(gaddr, cursor) = sprite;
@@ -121,16 +129,21 @@ void func_001FB608(int a, int b, int c) {
 void func_001FB908(int w, int h) {
     const gaddr cursor = OPENRAC_DATA(LIST_CURSOR);
     const gaddr before = openrac_frame_ram_cursor(GREF(gaddr, cursor));
+
     func_001FB908__game(w, h);
+
     if (before == UINT32_MAX || !openrac_frame_native() || skip_names(RAC1_NAME(func_001FB908))
         || w != BACKGROUND_SIZE || h != BACKGROUND_SIZE) {
         return;
     }
+
     const int in_panel =
         s_open_frame >= 0 && s_open_frame == GREF(int, OPENRAC_DATA(FRAME_COUNTER));
+
     if (!in_panel && skip_names("screen_clear")) {
         return;
     }
+
     if (in_panel && (s_panel_w > w || s_panel_h > h)) {
         return;
     }
@@ -138,13 +151,17 @@ void func_001FB908(int w, int h) {
      * the last of what the call appended. */
     const uint32_t quadwords = BACKGROUND_STRIPS + 5u;
     const gaddr after = openrac_frame_ram_cursor(GREF(gaddr, cursor));
+
     if (after == UINT32_MAX || after < before + 16u * (quadwords + 1u)) {
         return;
     }
+
     const gaddr sprite = after - 16u * (quadwords + 1u);
+
     if (GREF(uint32_t, sprite) != (quadwords | 0x10000000u)) {
         return;
     }
+
     GREF(gaddr, cursor) = sprite;
     openrac_frame_anchor_at(cursor);
     openrac_frame_fill_depth(
@@ -156,8 +173,10 @@ void func_001FB908(int w, int h) {
         OPENRAC_DEPTH_ALWAYS,
         OPENRAC_WRITE_DEPTH
     );
+
     if (openrac_env_string("OPENRAC_UI_LOG") != NULL) {
         static int logged;
+
         if (logged++ < 4) {
             fprintf(
                 stderr,
@@ -174,8 +193,10 @@ void func_001FB498(void) {
             openrac_frame_anchor_at(OPENRAC_DATA(LIST_CURSOR));
             openrac_frame_target_end();
         }
+
         s_open_frame = -1;
     }
+
     func_001FB498__game();
 }
 #endif

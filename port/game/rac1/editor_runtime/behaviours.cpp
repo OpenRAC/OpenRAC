@@ -60,6 +60,7 @@ Level g_level;
 
 std::string pack_folder() {
     char buf[4096];
+
     return g_api->pack_folder(buf, sizeof(buf)) > 0 ? std::string(buf) : std::string();
 }
 
@@ -80,6 +81,7 @@ std::vector<Behaviour> read_level(int level) {
 
     std::ifstream in(file, std::ios::binary);
     std::stringstream text;
+
     text << in.rdbuf();
     std::string error;
     const Value doc = Value::parse(text.str(), error);
@@ -109,6 +111,7 @@ std::vector<Behaviour> read_level(int level) {
     }
 
     log(OPENRAC_LOG_INFO, std::format("level_{:02d}: {} behaviours", level, out.size()));
+
     return out;
 }
 
@@ -149,10 +152,13 @@ V3 v3(const float f[3]) {
 void pose_run(Run& r, const openrac_moby& m, const V3* hero) {
     const double dt = 1.0 / kTicksPerSecond;
     const V3 was = r.state.position;
+
     step(r.def, r.state, r.ticks * dt, dt, hero);
     const double moved = std::hypot(r.state.position.x - was.x, r.state.position.y - was.y);
+
     ++r.ticks;
     openrac_moby pose = m;
+
     pose.size = sizeof(pose);
     std::memcpy(pose.position, &r.state.position, sizeof(float) * 3);
     std::memcpy(pose.rotation, &r.state.rotation, sizeof(float) * 3);
@@ -176,6 +182,7 @@ void pose_run(Run& r, const openrac_moby& m, const V3* hero) {
 // class's code never runs. False when the port cannot make it.
 bool make(Run& r) {
     openrac_moby made{};
+
     made.size = sizeof(made);
     std::memcpy(made.position, r.def.position, sizeof(made.position));
     std::memcpy(made.rotation, r.def.rotation, sizeof(made.rotation));
@@ -194,6 +201,7 @@ bool make(Run& r) {
     r.state = start(
         v3(r.def.position), v3(r.def.rotation), static_cast<std::uint32_t>(r.def.oclass) + 7u
     );
+
     return true;
 }
 
@@ -201,6 +209,7 @@ void tick() {
     std::map<int, int> by_uid;
     const int count = list_mobys(by_uid);
     openrac_pose hero{};
+
     hero.size = sizeof(hero);
     const bool has_hero = g_api->hero_pose(&hero) == OPENRAC_HOOK_OK;
     const V3 hero_at = v3(hero.position);
@@ -219,6 +228,7 @@ void tick() {
 
             // Its moby as the game has it now (its animation's frame), or a fresh one just made.
             openrac_moby m{};
+
             m.size = sizeof(m);
             m.slot = r.slot;
 
@@ -276,6 +286,7 @@ void tick() {
 
 void frame() {
     openrac_play_status s{};
+
     s.size = sizeof(s);
 
     if (g_api->play_status(&s) != OPENRAC_HOOK_OK) {
@@ -298,6 +309,7 @@ void frame() {
 
         for (const Behaviour& b : defs) {
             Run r;
+
             r.def = b;
             g_level.runs.push_back(r);
         }

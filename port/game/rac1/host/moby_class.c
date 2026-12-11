@@ -35,9 +35,11 @@ void func_00213BB8(int oclass) {
         for (uint32_t i = 0; i < MOBY_VTBL_MAX_ENTRIES; ++i) {
             const gaddr record = vtbl + i * sizeof(MobyVtableEntry);
             const int32_t key = GREF(int32_t, record);
+
             if (key == -1) {
                 break;
             }
+
             if (key == oclass) {
                 update = GREF(uint32_t, record + 4u);
                 callbacks = GREF(uint32_t, record + 8u);
@@ -47,6 +49,7 @@ void func_00213BB8(int oclass) {
     } else {
         /* Preserve the executable's retail empty-table behavior outside a level. */
         const gaddr empty = OPENRAC_DATA(RAC1_ADDR(0x001E8F00u));
+
         if (GREF(int32_t, empty) == oclass) {
             update = GREF(uint32_t, empty + 4u);
             callbacks = GREF(uint32_t, empty + 8u);
@@ -57,11 +60,14 @@ void func_00213BB8(int oclass) {
         /* A class another level's program runs (foreign_class.c), or none. */
         update = rac1_foreign_class_update(oclass);
     }
+
     if (slot >= MOBY_SLOT_COUNT) {
         return;
     }
+
     GREF(uint32_t, updates + slot * 4u) = update;
     const gaddr class_resource = GREF(gaddr, resources + slot * 4u);
+
     if (class_resource != 0) {
         GREF(uint32_t, class_resource + 0x2Cu) = callbacks;
     }

@@ -68,24 +68,31 @@ static const char* seated(int level) {
 static const char* play_context(int level) {
     const int vehicle = GREF(unsigned char, HERO_VEHICLE_MODE);
     const int state = GREF(int, HERO_STATE);
+
     if (vehicle == 1) {
         return "clank";
     }
+
     if (vehicle == 2) {
         return "giant_clank";
     }
+
     if (swimming(state)) {
         return "swim";
     }
+
     if (grinding(state)) {
         return "grind";
     }
+
     if (on_hoverboard(state)) {
         return "hoverboard";
     }
+
     if (state == 0x32) {
         return seated(level);
     }
+
     return "foot";
 }
 
@@ -95,20 +102,25 @@ static const char* play_context(int level) {
 static const char* prompt(void) {
     const int owner = GREF(int, HELP_OWNER);
     const int id = GREF(int, HELP_ID);
+
     if (owner == 0 || owner == 6 || id <= 0 || id == 0x53F1 || GREF(int, HELP_KEEPALIVE) <= 0) {
         return NULL;
     }
+
     if (id == 0x53E4 || owner == 7) {
         return "board";
     }
+
     if (id == 0x53E3 || (id >= 0x271E && id <= 0x2721)) {
         return "buy";
     }
+
     return "use";
 }
 
 int rac1_touch(const char** context, const char* hints[OPENRAC_TOUCH_HINTS_MAX]) {
     const int level = openrac_game_loaded_overlay();
+
     if (level < 0 || level >= LEVELS || !rac1_level_running()) {
         /* The title's menus; a level on its way (the flight between planets, a load). */
         const int on_way = (level >= 0 && level < LEVELS) || GREF(short, TITLE_EXIT) != 0
@@ -116,18 +128,22 @@ int rac1_touch(const char** context, const char* hints[OPENRAC_TOUCH_HINTS_MAX])
         *context = on_way ? "cutscene" : "front_end";
         return 0;
     }
+
     switch (GREF(int, LEVEL_MODE)) {
         case 0:
             if (GREF(gaddr, HERO_MOBY) == 0) {
                 *context = "cutscene";
                 return 0;
             }
+
             *context = play_context(level);
+
             if (swimming(GREF(int, HERO_STATE))) {
                 hints[0] = GREF(unsigned char, ITEM_AVAILABLE + HYDRO_PACK) != 0 ? "hydro" : NULL;
             } else {
                 hints[0] = prompt();
             }
+
             return hints[0] != NULL ? 1 : 0;
         case 3:
             if (GREF(gaddr, MENU_PAGE) != MAP_PAGE) {
@@ -135,11 +151,14 @@ int rac1_touch(const char** context, const char* hints[OPENRAC_TOUCH_HINTS_MAX])
                 hints[0] = GREF(gaddr, MENU_PAGE) == QUICK_PAGE ? "slots" : NULL;
                 return hints[0] != NULL ? 1 : 0;
             }
+
             *context = "map";
+
             if (GREF(int, MAP_LEVEL) != 0) {
                 hints[0] = "infobot";
                 return 1;
             }
+
             return 0;
         case 4:
             *context = "dialog";

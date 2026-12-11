@@ -117,20 +117,26 @@ static int world_of(int oclass, gaddr moby) {
     int best = -1;
     float best_d = 0.0f;
     const float x = GREF(float, moby + MOBY_POS), y = GREF(float, moby + MOBY_POS + 4u);
+
     for (int i = 0; i < s_binding_count; ++i) {
         const Binding* b = &s_bindings[i];
+
         if (b->oclass != oclass) {
             continue;
         }
+
         if (b->moby == moby) {
             return b->world;
         }
+
         const float dx = b->x - x, dy = b->y - y, d = dx * dx + dy * dy;
+
         if (best < 0 || d < best_d) {
             best = b->world;
             best_d = d;
         }
     }
+
     return best;
 }
 
@@ -140,6 +146,7 @@ static void world_enter(int w) {
     for (int i = world->first; i < world->first + world->count; ++i) {
         const WorldSet* set = &s_world_sets[i];
         const gaddr at = OPENRAC_LDATA(0, k_world_globals[set->global]) + set->index * 4u;
+
         openrac_guest_foreign_set(at, set->value);
     }
 }
@@ -151,29 +158,38 @@ int rac1_foreign_host_world_enter(gaddr moby) {
     if (s_binding_count == 0) {
         return -1;
     }
+
     const int oclass = GREF(int16_t, moby + MOBY_OCLASS);
+
     for (int k = 0; k < s_foreign_count; ++k) {
         if (s_foreign[k].oclass == oclass && s_foreign[k].update != 0) {
             return -1; /* an imported class: its stand-in enters its world (foreign_run) */
         }
     }
+
     int w = -1;
+
     for (int i = 0; i < s_binding_count; ++i) {
         if (s_bindings[i].moby == moby && s_bindings[i].oclass == oclass) {
             w = s_bindings[i].world;
             break;
         }
     }
+
     if (w < 0 || s_worlds[w].count > HOST_SAVED_MAX) {
         return -1;
     }
+
     const World* world = &s_worlds[w];
+
     for (int i = 0; i < world->count; ++i) {
         const WorldSet* set = &s_world_sets[world->first + i];
         const gaddr at = OPENRAC_LDATA(0, k_world_globals[set->global]) + set->index * 4u;
+
         s_host_saved[i] = GREF(uint32_t, at);
         GREF(uint32_t, at) = set->value;
     }
+
     return w;
 }
 
@@ -181,10 +197,13 @@ void rac1_foreign_host_world_leave(int w) {
     if (w < 0) {
         return;
     }
+
     const World* world = &s_worlds[w];
+
     for (int i = world->count - 1; i >= 0; --i) {
         const WorldSet* set = &s_world_sets[world->first + i];
         const gaddr at = OPENRAC_LDATA(0, k_world_globals[set->global]) + set->index * 4u;
+
         GREF(uint32_t, at) = s_host_saved[i];
     }
 }
@@ -202,14 +221,17 @@ void func_0020D440__game(gaddr moby, int oclass);
  * level with no imported classes every call is the game's, unchanged. */
 void func_0020D440(gaddr moby, int oclass) {
     const gaddr slots = OPENRAC_DATA(RAC1_ADDR(0x001B3E40u));
+
     if ((s_foreign_depth == 0 && s_foreign_count == 0) || oclass < 0 || oclass >= 0x800
         || GREF(uint8_t, slots + (gaddr)oclass) != 0xFF) {
         func_0020D440__game(moby, oclass);
         return;
     }
+
     const gaddr record = OPENRAC_DATA(RAC1_ADDR(0x001B3580u)) + 0xFFu * 4u;
     const gaddr update = OPENRAC_DATA(RAC1_ADDR(0x001B3900u)) + 0xFFu * 4u;
     const uint32_t was_record = GREF(uint32_t, record), was_update = GREF(uint32_t, update);
+
     GREF(uint32_t, record) = 0;
     GREF(uint32_t, update) = 0;
     func_0020D440__game(moby, oclass);
@@ -224,13 +246,16 @@ int rac1_foreign_class_count(void) {
 static void foreign_run(int k, gaddr moby) {
     Foreign* f = &s_foreign[k];
     const int loaded = openrac_game_loaded_overlay();
+
     if (f->update == 0 || loaded < 0) {
         return;
     }
+
     if (openrac_guest_foreign_enter(f->level, loaded) != 0) {
         if (!f->ran) {
             f->ran = 1;
             char message[200];
+
             snprintf(
                 message,
                 sizeof(message),
@@ -240,11 +265,14 @@ static void foreign_run(int k, gaddr moby) {
             );
             openrac_game_warn(message);
         }
+
         return;
     }
+
     if (!f->ran) {
         f->ran = 1;
         char message[160];
+
         snprintf(
             message,
             sizeof(message),
@@ -255,11 +283,14 @@ static void foreign_run(int k, gaddr moby) {
         );
         openrac_game_warn(message);
     }
+
     openrac_game_restore_overlay(f->level);
     const int world = world_of(f->oclass, moby);
+
     if (world >= 0) {
         world_enter(world);
     }
+
     ++s_foreign_depth;
     openrac_guest_call_a0(f->update, moby);
     --s_foreign_depth;
@@ -336,11 +367,13 @@ static void register_stand_ins(void) {
         foreign_update_44, foreign_update_45, foreign_update_46, foreign_update_47,
     };
     openrac_fn_entry entries[FOREIGN_MAX];
+
     for (int k = 0; k < FOREIGN_MAX; ++k) {
         entries[k].address = FOREIGN_TAG_BASE + (gaddr)k * 16u;
         entries[k].fn = (openrac_host_fn)fns[k];
         entries[k].name = "foreign_class_update";
     }
+
     openrac_guest_register(OPENRAC_OVERLAY_EXE, entries, FOREIGN_MAX);
     s_registered = 1;
 }
@@ -358,20 +391,28 @@ void rac1_foreign_classes_load(int level) {
     if (level < 0 || openrac_game_mods_dir == NULL || openrac_game_mods_dir[0] == '\0') {
         return;
     }
+
     char path[1024];
+
     snprintf(path, sizeof(path), "%s/level_%02d/classes.tsv", openrac_game_mods_dir, level);
     FILE* file = fopen(path, "r");
+
     if (file == NULL) {
         return;
     }
+
     char line[128];
     int skipped = 0;
+
     while (fgets(line, sizeof(line), file) != NULL) {
         int oclass = -1, from = -1;
+
         if (line[0] == '#' || line[0] == '\n' || line[0] == '\r') {
             continue;
         }
+
         int known = 0;
+
         if (sscanf(line, "%d\t%d", &oclass, &from) == 2 && oclass >= 0 && oclass < 0x800
             && from >= 0 && from < LEVELS && from != level) {
             for (int k = 0; k < s_foreign_count; ++k) {
@@ -380,15 +421,20 @@ void rac1_foreign_classes_load(int level) {
         } else {
             known = 1;
         }
+
         if (known || s_foreign_count == FOREIGN_MAX) {
             ++skipped; /* a bad or repeated line, or one too many */
             continue;
         }
+
         s_foreign[s_foreign_count++] = (Foreign){oclass, from, 0, 0};
     }
+
     fclose(file);
+
     if (skipped > 0) {
         char message[200];
+
         snprintf(
             message,
             sizeof(message),
@@ -399,9 +445,11 @@ void rac1_foreign_classes_load(int level) {
         );
         openrac_game_warn(message);
     }
+
     if (s_foreign_count > 0 && !s_registered) {
         register_stand_ins();
     }
+
     if (s_foreign_count > 0) {
         /* The engine's tables a foreign update reads and writes past the first words of: the moby
          * grid and its blocks' bitmap (a foreign moby's move or deletion), and the class tables
@@ -426,7 +474,9 @@ void rac1_foreign_classes_load(int level) {
             );
         }
     }
+
     char message[160];
+
     snprintf(
         message,
         sizeof(message),
@@ -445,40 +495,52 @@ void rac1_foreign_classes_load(int level) {
 void func_L00_00242120(unsigned int record, int count) {
     func_L00_00242120__game(record, count);
     const int level = openrac_game_loaded_overlay();
+
     if (s_foreign_count == 0 || level < 0) {
         return;
     }
+
     static gaddr slots;
+
     if (slots == 0) {
         slots = openrac_guest_static(16);
         memset(G(slots), 0, 16);
     }
+
     const gaddr slot_count = OPENRAC_DATA(RAC1_ADDR(0x00160000u));
     const gaddr class_by_slot = OPENRAC_DATA(RAC1_ADDR(0x001B3C80u));
     const gaddr register_class = OPENRAC_CODE(RAC1_ADDR(0x00203E78u));
     gaddr at = FOREIGN_BLOBS;
     int registered = 0;
+
     for (int k = 0; k < s_foreign_count; ++k) {
         const Foreign* f = &s_foreign[k];
         const uint32_t used = GREF(uint32_t, slot_count);
+
         if (used >= MOBY_CLASS_SLOTS) {
             char message[400];
             int n = snprintf(message, sizeof(message), "no free class slot; not imported:");
+
             for (int left = k; left < s_foreign_count && n > 0 && n < (int)sizeof(message) - 8;
                  ++left) {
                 n += snprintf(
                     message + n, sizeof(message) - (size_t)n, " %d", s_foreign[left].oclass
                 );
             }
+
             openrac_game_warn(message);
             break;
         }
+
         int own = 0;
+
         for (uint32_t slot = 0; slot < used; ++slot) {
             own |= GREF(int16_t, class_by_slot + slot * 2u) == f->oclass;
         }
+
         if (own) {
             char message[160];
+
             snprintf(
                 message,
                 sizeof(message),
@@ -488,7 +550,9 @@ void func_L00_00242120(unsigned int record, int count) {
             openrac_game_warn(message);
             continue;
         }
+
         char path[1024];
+
         snprintf(
             path,
             sizeof(path),
@@ -498,19 +562,25 @@ void func_L00_00242120(unsigned int record, int count) {
             f->oclass
         );
         FILE* file = fopen(path, "rb");
+
         if (file == NULL) {
             char message[1100];
+
             snprintf(message, sizeof(message), "imported moby class %d: no %s", f->oclass, path);
             openrac_game_warn(message);
             continue;
         }
+
         fseek(file, 0, SEEK_END);
         const long size = ftell(file);
+
         fseek(file, 0, SEEK_SET);
+
         /* An empty blob: a class its level registers with no data (a controller with no model). */
         if ((size != 0 && size < 0x50) || (gaddr)size > FOREIGN_BLOBS + FOREIGN_BLOBS_SIZE - at) {
             fclose(file);
             char message[1100];
+
             snprintf(
                 message,
                 sizeof(message),
@@ -522,19 +592,25 @@ void func_L00_00242120(unsigned int record, int count) {
             openrac_game_warn(message);
             continue;
         }
+
         const size_t read = fread(G(at), 1, (size_t)size, file);
+
         fclose(file);
+
         if (read != (size_t)size) {
             openrac_game_warn("an imported moby class could not be read");
             continue;
         }
+
         s_registering = k;
         GFN(void (*)(gaddr, gaddr, gaddr, int), register_class)(size ? at : 0, 0, slots, f->oclass);
         s_registering = -1;
         at = (at + (gaddr)size + 15u) & ~15u;
         ++registered;
     }
+
     char message[160];
+
     snprintf(
         message,
         sizeof(message),
@@ -551,22 +627,29 @@ void func_L00_00242120(unsigned int record, int count) {
 gaddr rac1_foreign_class_update(int oclass) {
     for (int k = 0; k < s_foreign_count; ++k) {
         Foreign* f = &s_foreign[k];
+
         if (f->oclass != oclass || k != s_registering) {
             continue;
         }
+
         const gaddr vtbl = RAC1_MOBY_VTBL(f->level);
+
         for (uint32_t i = 0; vtbl != 0 && i < 196u; ++i) {
             const int32_t key = (int32_t)openrac_guest_level_word(f->level, vtbl + i * 12u);
+
             if (key == -1) {
                 break;
             }
+
             if (key == oclass) {
                 f->update = openrac_guest_level_word(f->level, vtbl + i * 12u + 4u);
                 break;
             }
         }
+
         if (f->update == 0) {
             char message[160];
+
             snprintf(
                 message,
                 sizeof(message),
@@ -577,8 +660,10 @@ gaddr rac1_foreign_class_update(int oclass) {
             openrac_game_warn(message);
             return 0;
         }
+
         return FOREIGN_TAG_BASE + (gaddr)k * 16u;
     }
+
     return 0;
 }
 
@@ -589,6 +674,7 @@ static uint32_t read_u32(const unsigned char* p) {
 static float read_f32(const unsigned char* p) {
     const uint32_t w = read_u32(p);
     float f;
+
     memcpy(&f, &w, 4);
     return f;
 }
@@ -601,23 +687,31 @@ void rac1_foreign_worlds_load(void) {
     s_world_set_count = 0;
     s_binding_count = 0;
     const int level = openrac_game_loaded_overlay();
+
     if (s_foreign_count == 0 || level < 0) {
         return;
     }
+
     char path[1024];
+
     snprintf(path, sizeof(path), "%s/level_%02d/worlds.bin", openrac_game_mods_dir, level);
     FILE* file = fopen(path, "rb");
+
     if (file == NULL) {
         return;
     }
+
     fseek(file, 0, SEEK_END);
     const long size = ftell(file);
+
     fseek(file, 0, SEEK_SET);
     unsigned char* bytes = size >= 16 ? (unsigned char*)malloc((size_t)size) : NULL;
     const int read = bytes != NULL && fread(bytes, 1, (size_t)size, file) == (size_t)size;
+
     fclose(file);
     const uint32_t worlds = read ? read_u32(bytes + 8) : 0,
                    bindings = read ? read_u32(bytes + 12) : 0;
+
     if (!read || memcmp(bytes, "ORWD", 4) != 0 || read_u32(bytes + 4) != 1u || worlds > WORLD_MAX
         || bindings > BINDING_MAX || 16u + (uint64_t)(worlds + bindings) * 16u > (uint64_t)size) {
         free(bytes);
@@ -630,64 +724,84 @@ void rac1_foreign_worlds_load(void) {
     memset(G(GUEST_PORT_WORLDS), 0, WORLD_LEAD);
     gaddr at = GUEST_PORT_WORLDS + WORLD_LEAD;
     int bad = 0;
+
     for (uint32_t w = 0; w < worlds; ++w) {
         const unsigned char* head = bytes + 16u + w * 16u;
         const uint32_t from = read_u32(head), data_size = read_u32(head + 4);
         const uint32_t relocs = read_u32(head + 8), sets = read_u32(head + 12);
+
         const uint64_t end =
             (uint64_t)from + (uint64_t)relocs * 4u + (uint64_t)sets * 16u + data_size;
         World* world = &s_worlds[s_world_count++];
+
         world->first = s_world_set_count;
         world->count = 0;
+
         if (end > (uint64_t)size || data_size > GUEST_PORT_WORLDS + GUEST_PORT_WORLDS_SIZE - at
             || s_world_set_count + (uint64_t)sets > WORLD_SETS_MAX) {
             ++bad; /* left with no sets: its mobys run with this level's tables */
             continue;
         }
+
         const unsigned char* reloc = bytes + from;
         const unsigned char* set = reloc + relocs * 4u;
+
         memcpy(G(at), set + sets * 16u, data_size);
         int fits = 1;
+
         for (uint32_t r = 0; r < relocs && fits; ++r) {
             const uint32_t where = read_u32(reloc + r * 4u);
+
             fits = data_size >= 4u && where <= data_size - 4u;
+
             if (fits) {
                 GREF(uint32_t, at + where) += at;
             }
         }
+
         if (!fits) {
             ++bad;
             continue;
         }
+
         for (uint32_t i = 0; i < sets; ++i) {
             const unsigned char* one = set + i * 16u;
             const uint32_t global = read_u32(one);
+
             if (global >= WORLD_GLOBALS) {
                 continue;
             }
+
             WorldSet* out = &s_world_sets[s_world_set_count++];
+
             out->global = global;
             out->index = read_u32(one + 4);
             out->value = read_u32(one + 8) + (read_u32(one + 12) != 0 ? at : 0u);
             ++world->count;
         }
+
         at = (at + data_size + 15u) & ~15u;
     }
+
     const gaddr mobys = GREF(gaddr, OPENRAC_LDATA(0, RAC1_LADDR(00, 0x00160098u)));
     const gaddr mobys_end = GREF(gaddr, OPENRAC_LDATA(0, RAC1_LADDR(00, 0x00160098u)) + 4u);
     int unbound = 0;
+
     for (uint32_t i = 0; i < bindings; ++i) {
         const unsigned char* one = bytes + 16u + worlds * 16u + i * 16u;
         Binding* b = &s_bindings[s_binding_count];
+
         b->oclass = (int)read_u32(one);
         b->world = (int)read_u32(one + 4);
         b->x = read_f32(one + 8);
         b->y = read_f32(one + 12);
         b->moby = 0;
+
         if (b->world < 0 || b->world >= s_world_count) {
             ++bad;
             continue;
         }
+
         for (gaddr m = mobys; m != 0 && m < mobys_end; m += MOBY_SIZE) {
             if (GREF(int16_t, m + MOBY_OCLASS) == b->oclass && GREF(float, m + MOBY_POS) == b->x
                 && GREF(float, m + MOBY_POS + 4u) == b->y) {
@@ -695,11 +809,14 @@ void rac1_foreign_worlds_load(void) {
                 break;
             }
         }
+
         unbound += b->moby == 0;
         ++s_binding_count;
     }
+
     free(bytes);
     char message[220];
+
     snprintf(
         message,
         sizeof(message),

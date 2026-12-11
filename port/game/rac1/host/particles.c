@@ -68,7 +68,9 @@ static gaddr particle_stage(uint64_t site, const float v[3], float w) {
     int fresh = 0;
     const gaddr at = openrac_guest_static_site(16, site, &fresh);
     const float words[4] = {v[0], v[1], v[2], w};
+
     memcpy(G(at), words, sizeof words);
+
     return at;
 }
 
@@ -83,6 +85,7 @@ int rac1_particle_spawn_ex(const openrac_game_particle_spawn* spawn) {
     const int life = particle_scale_ticks((int)spawn->life_ticks);
     const int children = (spawn->flags & PARTICLE_FLAG_CHILDREN) != 0 ? 1 : 0;
     gaddr made = 0;
+
     switch (spawn->kind) {
         case PARTICLE_KIND_SMOKE: {
             /* The smoke call of the game's own (alpha_fade_particle_updates.c, PartType44Spawn):
@@ -103,15 +106,19 @@ int rac1_particle_spawn_ex(const openrac_game_particle_spawn* spawn) {
                 spawn->rot,
                 0.0f
             );
+
             if (made != 0) {
                 uint8_t* record = (uint8_t*)G(made);
+
                 if (spawn->texture >= 0) {
                     record[PARTICLE_RECORD_TEXTURE] = (uint8_t)spawn->texture;
                 }
+
                 if (spawn->blend >= 0) {
                     record[PARTICLE_RECORD_BLEND] = (uint8_t)spawn->blend;
                 }
             }
+
             break;
         }
         case PARTICLE_KIND_BURST: {
@@ -141,6 +148,7 @@ int rac1_particle_spawn_ex(const openrac_game_particle_spawn* spawn) {
         default:
             return -1;
     }
+
     /* Every routine answers 0 when the particle pool has no room (create_part). */
     return made != 0 ? 1 : 0;
 }
@@ -168,26 +176,33 @@ int rac1_particle_texture_register(const uint8_t* indices, const uint8_t* clut) 
     if (!rac1_level_running()) {
         return -1;
     }
+
     for (int i = 0; i < g_particle_texture_count; ++i) {
         const uint8_t* at = (const uint8_t*)G(g_particle_texture_at[i]);
+
         if (memcmp(at, indices, PARTICLE_TEXTURE_BYTES) == 0
             && memcmp(at + PARTICLE_TEXTURE_BYTES, clut, PARTICLE_TEXTURE_BYTES) == 0) {
             return RAC1_PARTICLE_TEXTURE_FIRST + i;
         }
     }
+
     if (g_particle_texture_count >= RAC1_PARTICLE_TEXTURE_COUNT) {
         return 0;
     }
+
     int fresh = 0;
+
     const gaddr at = openrac_guest_static_site(
         2 * PARTICLE_TEXTURE_BYTES,
         PARTICLE_TEXTURE_SITE + (uint64_t)g_particle_texture_count,
         &fresh
     );
     uint8_t* block = (uint8_t*)G(at);
+
     memcpy(block, indices, PARTICLE_TEXTURE_BYTES);
     memcpy(block + PARTICLE_TEXTURE_BYTES, clut, PARTICLE_TEXTURE_BYTES);
     g_particle_texture_at[g_particle_texture_count] = at;
+
     return RAC1_PARTICLE_TEXTURE_FIRST + g_particle_texture_count++;
 }
 
@@ -196,8 +211,11 @@ int rac1_particle_texture_at(uint8_t texture, uint32_t* pixels, uint32_t* clut) 
         || texture - RAC1_PARTICLE_TEXTURE_FIRST >= g_particle_texture_count) {
         return 0;
     }
+
     const gaddr at = g_particle_texture_at[texture - RAC1_PARTICLE_TEXTURE_FIRST];
+
     *pixels = at;
     *clut = at + PARTICLE_TEXTURE_BYTES;
+
     return 1;
 }

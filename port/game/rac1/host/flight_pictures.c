@@ -42,9 +42,11 @@ static int clut_place(int i) {
 static int fill(const char* path, int width, int height, gaddr at, const char* keeps) {
     int w = 0, h = 0;
     unsigned char* rgba = openrac_game_load_png(path, &w, &h);
+
     if (rgba == NULL) {
         return 0;
     }
+
     if (w != width || h != height) {
         fprintf(
             stderr,
@@ -59,37 +61,50 @@ static int fill(const char* path, int width, int height, gaddr at, const char* k
         openrac_game_free_png(rgba);
         return 0;
     }
+
     const int count = width * height;
     uint32_t palette[256];
     int colours = 0;
+
     for (int shift = 0; shift < 8; ++shift) {
         const unsigned mask = (0xFFu << shift) & 0xFFu;
+
         colours = 0;
         int i = 0;
+
         for (; i < count; ++i) {
             const unsigned char* p = rgba + i * 4;
+
             const uint32_t c = (p[0] & mask) | (p[1] & mask) << 8 | (p[2] & mask) << 16
                                | (uint32_t)((p[3] * 128 + 127) / 255) << 24;
             int k = 0;
+
             while (k < colours && palette[k] != c) {
                 ++k;
             }
+
             if (k == colours) {
                 if (colours == 256) {
                     break;
                 }
+
                 palette[colours++] = c;
             }
+
             GREF(unsigned char, at + TEXTURE_HEAD + PALETTE_BYTES + i) = (unsigned char)k;
         }
+
         if (i == count) {
             break;
         }
     }
+
     openrac_game_free_png(rgba);
+
     for (int i = 0; i < 256; ++i) {
         GREF(uint32_t, at + TEXTURE_HEAD + clut_place(i) * 4) = i < colours ? palette[i] : 0;
     }
+
     return 1;
 }
 
@@ -99,6 +114,7 @@ static int build(const char* path, int width, int height, gaddr tag, gaddr at) {
     if (!fill(path, width, height, at, "flight")) {
         return 0;
     }
+
     memcpy(G(at), G(tag), 8);
     GREF(int, at + 8) = width;
     GREF(int, at + 12) = height;
@@ -106,6 +122,7 @@ static int build(const char* path, int width, int height, gaddr tag, gaddr at) {
     GREF(int, at + 20) = 0;
     GREF(int, at + 24) = 0;
     GREF(int, at + 28) = 1;
+
     return (TEXTURE_HEAD + PALETTE_BYTES + width * height + 15) & ~15;
 }
 
@@ -138,15 +155,20 @@ static int font_width, font_height;
  * above's, so a partly covered tail (the foot of a "p") keeps its soft edge. */
 static void even_out_glyph(const unsigned char* faded, int u, int v) {
     unsigned fade = 0;
+
     for (int y = v; y < v + FONT_CELL && y < font_height; ++y) {
         unsigned strongest = 0;
+
         for (int x = u; x < u + FONT_CELL && x < font_width; ++x) {
             strongest =
                 faded[y * font_width + x] > strongest ? faded[y * font_width + x] : strongest;
         }
+
         fade = strongest > fade * 4 / 5 ? strongest : fade * 4 / 5;
+
         for (int x = u; x < u + FONT_CELL && x < font_width && fade > 0; ++x) {
             const unsigned even = (faded[y * font_width + x] * 0x80u + fade / 2) / fade;
+
             font_texels[y * font_width + x] = (unsigned char)(even > 0x80 ? 0x80 : even);
         }
     }
@@ -156,31 +178,40 @@ void rac1_flight_font_capture(void) {
     if (openrac_game_destination_count == 0) {
         return; /* only the flights to added planets need it */
     }
+
     const gaddr definition = OPENRAC_DATA(EFFECT_TEXTURES) + FONT_TEXTURE * 16u;
     const int width_log2 = GREF(int16_t, definition + 12);
     const int height_log2 = GREF(int16_t, definition + 14);
     const gaddr payload = GREF(gaddr, OPENRAC_DATA(TEXTURE_PAYLOAD));
+
     /* Only the font's own size: 256 x 128 (the flight's lump has other textures in this slot). */
     if (width_log2 != 8 || height_log2 != 7 || payload == 0) {
         return;
     }
+
     const int width = 1 << width_log2, height = 1 << height_log2;
     const gaddr texels = payload + GREF(uint16_t, definition + 8) * 16u;
     const gaddr clut = payload + GREF(uint16_t, definition + 10) * 16u;
+
     if (texels > openrac_guest_ram_size - (uint32_t)(width * height)
         || clut > openrac_guest_ram_size - PALETTE_BYTES) {
         return;
     }
+
     static unsigned char faded[FONT_MAX * FONT_MAX];
+
     for (int i = 0; i < width * height; ++i) {
         const unsigned index = GREF(uint8_t, texels + i);
         const unsigned alpha = GREF(uint32_t, clut + clut_place((int)index) * 4u) >> 24;
+
         faded[i] = (unsigned char)(alpha > 0x80 ? 0x80 : alpha);
     }
+
     memcpy(font_glyphs, G(OPENRAC_DATA(LARGE_FONT)), sizeof(font_glyphs));
     memset(font_texels, 0, sizeof(font_texels));
     font_width = width;
     font_height = height;
+
     for (int c = 33; c < 127; ++c) {
         even_out_glyph(faded, font_glyphs[c * 4], font_glyphs[c * 4 + 1]);
     }
@@ -191,15 +222,18 @@ static float cover(float x, float y) {
     const int x0 = (int)floorf(x - 0.5f), y0 = (int)floorf(y - 0.5f);
     const float fx = x - 0.5f - x0, fy = y - 0.5f - y0;
     float sum = 0.0f;
+
     for (int dy = 0; dy < 2; ++dy) {
         for (int dx = 0; dx < 2; ++dx) {
             const int tx = x0 + dx, ty = y0 + dy;
+
             if (tx >= 0 && ty >= 0 && tx < font_width && ty < font_height) {
                 sum += font_texels[ty * font_width + tx] * (dx ? fx : 1.0f - fx)
                        * (dy ? fy : 1.0f - fy);
             }
         }
     }
+
     return sum;
 }
 
@@ -207,6 +241,7 @@ static float cover(float x, float y) {
 static void cap_rows(float* top, float* height) {
     const unsigned char* h = font_glyphs + 'H' * 4;
     int first = -1, last = -1;
+
     for (int y = 0; y < FONT_CELL; ++y) {
         for (int x = 0; x < FONT_CELL; ++x) {
             if (h[1] + y < font_height && font_texels[(h[1] + y) * font_width + h[0] + x] >= 0x40) {
@@ -215,6 +250,7 @@ static void cap_rows(float* top, float* height) {
             }
         }
     }
+
     *top = first < 0 ? 2.0f : (float)first + (int8_t)h[2];
     *height = first < 0 ? 11.0f : (float)(last - first + 1);
 }
@@ -227,45 +263,61 @@ static int write_caption(const char* name, gaddr tag, gaddr at) {
     if (font_width == 0) {
         return 0;
     }
+
     float cap_top, cap_height;
     cap_rows(&cap_top, &cap_height);
     float scale = CAPTION_CAP_HEIGHT / cap_height;
     int advance = 0;
+
     for (const char* c = name; *c != '\0'; ++c) {
         const unsigned char ch = (unsigned char)*c;
+
         if (ch >= 32 && ch < 127) {
             advance += (int8_t)font_glyphs[ch * 4 + 3];
         }
     }
+
     const float room = CAPTION_WIDTH - 2 * CAPTION_MARGIN;
+
     if (advance * scale > room) {
         scale = room / (float)advance;
     }
+
     const float width = advance * scale;
+
     const float line_top =
         CAPTION_CAP_TOP + (CAPTION_CAP_HEIGHT - cap_height * scale) / 2.0f - cap_top * scale;
     const gaddr pixels = at + TEXTURE_HEAD + PALETTE_BYTES;
+
     memset(G(at), 0, TEXTURE_HEAD + PALETTE_BYTES + CAPTION_WIDTH * CAPTION_HEIGHT);
     float pen = (CAPTION_WIDTH - width) / 2.0f;
+
     for (const char* c = name; *c != '\0'; ++c) {
         const unsigned char ch = (unsigned char)*c;
+
         if (ch < 32 || ch >= 127) {
             continue;
         }
+
         const unsigned char* glyph = font_glyphs + ch * 4;
+
         if (ch == ' ') { /* as the game's print: the space only moves on */
             pen += (int8_t)glyph[3] * scale;
             continue;
         }
+
         const float top = line_top + (int8_t)glyph[2] * scale;
         const int x0 = (int)floorf(pen), x1 = (int)ceilf(pen + FONT_CELL * scale);
         const int y0 = (int)floorf(top), y1 = (int)ceilf(top + FONT_CELL * scale);
+
         for (int y = y0 < 0 ? 0 : y0; y < y1 && y < CAPTION_HEIGHT; ++y) {
             for (int x = x0 < 0 ? 0 : x0; x < x1 && x < CAPTION_WIDTH; ++x) {
                 const float u = (x + 0.5f - pen) / scale, v = (y + 0.5f - top) / scale;
+
                 if (u < 0.0f || v < 0.0f || u >= FONT_CELL || v >= FONT_CELL) {
                     continue;
                 }
+
                 const float sum =
                     GREF(uint8_t, pixels + y * CAPTION_WIDTH + x)
                     + 0x80 * powf(cover(glyph[0] + u, glyph[1] + v) / 0x80, CAPTION_WEIGHT);
@@ -273,26 +325,33 @@ static int write_caption(const char* name, gaddr tag, gaddr at) {
                     (unsigned char)(sum > 0x80 ? 0x80 : sum + 0.5f);
             }
         }
+
         pen += (int8_t)glyph[3] * scale;
     }
+
     memcpy(G(at), G(tag), 8);
     GREF(int, at + 8) = CAPTION_WIDTH;
     GREF(int, at + 12) = CAPTION_HEIGHT;
     GREF(int, at + 16) = PSM_8BIT;
     GREF(int, at + 28) = 1;
+
     for (int i = 0; i <= 0x80; ++i) {
         GREF(uint32_t, at + TEXTURE_HEAD + clut_place(i) * 4) =
             caption_blue[0] | caption_blue[1] << 8 | caption_blue[2] << 16 | (uint32_t)i << 24;
     }
+
     return (TEXTURE_HEAD + PALETTE_BYTES + CAPTION_WIDTH * CAPTION_HEIGHT + 15) & ~15;
 }
 
 int rac1_flight_pictures(gaddr to, uint32_t made) {
     const int d = openrac_game_active_destination;
+
     if (d < 0 || (unsigned)d >= openrac_game_destination_count || openrac_game_mods_dir == NULL) {
         return 0;
     }
+
     const int level = openrac_game_destinations[d].level;
+
     if (level < 0 || level >= LEVELS || made < 0x80) {
         return 0;
     }
@@ -301,29 +360,39 @@ int rac1_flight_pictures(gaddr to, uint32_t made) {
      * 128x128 and 256x32 textures. */
     const uint32_t data = GREF(uint32_t, to + 4);
     const uint32_t table_at = data + GREF(uint32_t, to + 0x4C);
+
     if (data >= made || table_at >= made - 4) {
         return 0;
     }
+
     const gaddr table = to + table_at;
     const int entries = GREF(int, table);
+
     if (entries < FIRST_CAPTION + level || entries > 1000 || table_at + 4u * (entries + 1) > made) {
         return 0;
     }
+
     const gaddr picture = table + GREF(int, table + (level + 1) * 4);
     const gaddr caption = table + GREF(int, table + (FIRST_CAPTION + level) * 4);
+
     if (picture <= table || picture >= to + made || caption <= table || caption >= to + made
         || !is_texture(picture, PICTURE_SIZE, PICTURE_SIZE)
         || !is_texture(caption, CAPTION_WIDTH, CAPTION_HEIGHT)) {
         return 0;
     }
+
     const gaddr start = (to + made + 15) & ~15u;
+
     const uint32_t room = PICTURE_SIZE * PICTURE_SIZE + CAPTION_WIDTH * CAPTION_HEIGHT
                           + 2 * (TEXTURE_HEAD + PALETTE_BYTES) + 32;
+
     if (start + room > openrac_guest_ram_size) {
         return 0;
     }
+
     char path[1024];
     gaddr at = start;
+
     snprintf(
         path,
         sizeof(path),
@@ -332,10 +401,12 @@ int rac1_flight_pictures(gaddr to, uint32_t made) {
         level
     );
     int size = build(path, PICTURE_SIZE, PICTURE_SIZE, picture, at);
+
     if (size != 0) {
         GREF(int, table + (level + 1) * 4) = (int)(at - table);
         at += size;
     }
+
     snprintf(
         path,
         sizeof(path),
@@ -345,16 +416,20 @@ int rac1_flight_pictures(gaddr to, uint32_t made) {
     );
     size = build(path, CAPTION_WIDTH, CAPTION_HEIGHT, caption, at);
     const char* name = openrac_game_destinations[d].name;
+
     if (size == 0 && name != NULL && name[0] != '\0') {
         size = write_caption(name, caption, at);
     }
+
     if (size != 0) {
         /* One caption for every language the lump has. */
         for (int index = FIRST_CAPTION + level; index <= entries; index += LEVELS) {
             GREF(int, table + index * 4) = (int)(at - table);
         }
+
         at += size;
     }
+
     return (int)(at - (to + made));
 }
 
@@ -381,9 +456,11 @@ static int pictured = -1; /* the destination the stream's picture is of, -1 the 
 
 static int log2_size(int size) {
     int n = 0;
+
     while ((1 << n) < size && n < 16) {
         ++n;
     }
+
     return n;
 }
 
@@ -391,14 +468,19 @@ static int log2_size(int size) {
 static void ship_picture(gaddr screen, int d) {
     const char* folder = openrac_game_destination_dir(d);
     const gaddr image = (gaddr)GREF(int, screen + STREAM_BUFFER);
+
     if (folder == NULL || image == 0) {
         return;
     }
+
     const int width = GREF(int, image + 8), height = GREF(int, image + 12);
+
     if (width <= 0 || height <= 0 || width > 1024 || height > 1024) {
         return;
     }
+
     char path[1024];
+
     snprintf(
         path,
         sizeof(path),
@@ -406,10 +488,13 @@ static void ship_picture(gaddr screen, int d) {
         folder,
         openrac_game_destinations[d].level
     );
+
     if (!fill(path, width, height, image, "ship's list")) {
         return;
     }
+
     const gaddr map = MAP_SELECTION;
+
     GREF(uint64_t, map + MAP_TEX0) = (uint64_t)func_00205660(
         log2_size(width),
         log2_size(height),
@@ -423,20 +508,26 @@ static void ship_picture(gaddr screen, int d) {
 
 int func_002209A0(gaddr screen) {
     const int flags = GREF(int, screen + STREAM_FLAGS);
+
     if (openrac_game_destination_count == 0
         || (flags & (STREAM_FIXED | STREAM_LEVEL)) != STREAM_LEVEL) {
         return func_002209A0__game(screen);
     }
+
     const int d = rac1_ship_destination_shown();
+
     if (screen != pictured_screen || d != pictured) {
         GREF(int, screen + STREAM_LOADED) = -1; /* read the level's picture again */
         pictured_screen = screen;
         pictured = d;
     }
+
     const int before = GREF(int, screen + STREAM_STATE);
     const int result = func_002209A0__game(screen);
+
     if ((before == 1 || before == 3) && GREF(int, screen + STREAM_STATE) == 2 && d >= 0) {
         ship_picture(screen, d);
     }
+
     return result;
 }

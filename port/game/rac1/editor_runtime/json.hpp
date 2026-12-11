@@ -23,6 +23,7 @@ namespace cutscene::json {
 inline std::from_chars_result to_double(const char* first, const char* last, double& d) {
 #if !defined(__cpp_lib_to_chars)
     std::istringstream in(std::string(first, last));
+
     in.imbue(std::locale::classic());
     in >> d;
 
@@ -89,6 +90,7 @@ public:
 
     int tick(int fallback = 0) const {
         const int v = integer(fallback);
+
         return v > kMaxTick ? kMaxTick : v < -kMaxTick ? -kMaxTick : v;
     }
 
@@ -125,6 +127,7 @@ public:
 
     static const Value& null() {
         static const Value v;
+
         return v;
     }
 
@@ -132,6 +135,7 @@ public:
     static Value parse(std::string_view text, std::string& error) {
         Reader r{text, 0, error};
         Value v = r.value(0);
+
         r.space();
 
         if (error.empty() && r.pos != text.size()) {
@@ -204,6 +208,7 @@ private:
 
             for (int i = 0; i < 4; ++i, ++pos) {
                 const char c = pos < text.size() ? text[pos] : '\0';
+
                 const int d = c >= '0' && c <= '9'   ? c - '0'
                               : c >= 'a' && c <= 'f' ? c - 'a' + 10
                               : c >= 'A' && c <= 'F' ? c - 'A' + 10
@@ -222,6 +227,7 @@ private:
 
         std::string str() {
             std::string out;
+
             ++pos;  // the opening quote
 
             while (pos < text.size() && text[pos] != '"') {
@@ -376,6 +382,7 @@ private:
                 // A number as JSON has it (no "+", "nan", hex or leading zeros), read the same in
                 // every locale.
                 const std::size_t begin = pos;
+
                 auto digits = [&] {
                     const std::size_t from = pos;
 
@@ -421,12 +428,14 @@ private:
                 }
 
                 double d = 0;
+
                 const auto [end, ec] = to_double(text.data() + begin, text.data() + pos, d);
 
                 if (ec == std::errc::result_out_of_range) {
                     // Past what a double holds: a tiny one is zero, a huge one infinite.
                     const std::string_view num = text.substr(begin, pos - begin);
                     const std::size_t e = num.find_first_of("eE");
+
                     const bool tiny =
                         e != std::string_view::npos ? num[e + 1] == '-' : text[int_start] == '0';
                     d = tiny ? 0.0 : (num[0] == '-' ? -HUGE_VAL : HUGE_VAL);

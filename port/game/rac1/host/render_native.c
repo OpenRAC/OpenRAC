@@ -8,20 +8,18 @@
  * renderers (port/renderer, game/common/frontend.cpp) from the extracted level, so here they do
  * nothing. Each is where a native renderer takes over.
  */
-#include "rac1.h"
-#include "moby_view.h"
-
 #include <math.h>
 #include <stdint.h>
 #include <string.h>
 
-/* a quad renderer */
-void func_001F8B6C(void) {
-}
+#include "moby_view.h"
+#include "rac1.h"
 
 /* a quad renderer */
-void func_001F91B8(void) {
-}
+void func_001F8B6C(void) {}
+
+/* a quad renderer */
+void func_001F91B8(void) {}
 
 #if !RAC1_OMIT(func_00204340)
 /*
@@ -43,19 +41,24 @@ void func_00204340(gaddr a0, gaddr a1, gaddr a2, gaddr a3, int a4) {
     *(uint16_t*)(cls + 0x26) = (uint16_t)slot;
 
     float distance;
+
     memcpy(&distance, cls + 0x10, 4);
     GREF(int, OPENRAC_DATA(RAC1_ADDR(0x001D9040u)) + slot * 4) = func_001FA898(distance * 1024.0f);
     GREF(uint32_t, OPENRAC_DATA(RAC1_ADDR(0x001604CCu))) = slot + 1;
 
     *(uint32_t*)(cls + 0x18) = 0;
     *(uint16_t*)(cls + 0x16) = 0;
+
     if (*(uint32_t*)(cls + 0x2C) != 0) {
         *(uint32_t*)(cls + 0x2C) += a0;
     }
+
     const int16_t packets = *(int16_t*)(cls + 0x28);
+
     for (int i = 0; i < packets; ++i) {
         *(uint32_t*)(cls + 0x40 + i * 8) += a0;
     }
+
     if (*(uint32_t*)(cls + 0x1C) != 0) {
         *(uint32_t*)(cls + 0x1C) += a0;
     }
@@ -79,8 +82,7 @@ void func_00212258(int a0) {
 }
 
 /* a moby renderer step */
-void func_00212508(void) {
-}
+void func_00212508(void) {}
 
 /* MobyAnimProc (the draw side) */
 void func_00212578(int a0, int a1) {
@@ -116,60 +118,79 @@ static void mark_drawn_mobys(gaddr first, int count) {
      * from the camera's angles, column by column: forward is column 2, side and up columns 0 and 1
      * negated. Read back so, they are those rows bit for bit, whichever way the frame made them. */
     memcpy(view, G(OPENRAC_DATA(RAC1_ADDR(0x00187040u))), sizeof(view));
+
     for (int c = 0; c < 3; ++c) {
         rows[c] = view[c * 4 + 2];
         rows[4 + c] = -view[c * 4 + 0];
         rows[8 + c] = -view[c * 4 + 1];
     }
+
     rows[3] = rows[7] = rows[11] = 0.0f;
     float tx, ty;
     memcpy(&tx, G(OPENRAC_DATA(RAC1_ADDR(0x0018CE00u)) + 0xB0), 4);
     memcpy(&ty, G(OPENRAC_DATA(RAC1_ADDR(0x0018CE00u)) + 0xB4), 4);
+
     if (!(tx > 0.05f && tx < 10.0f)) {
         tx = 0.63f;
     }
+
     if (!(ty > 0.05f && ty < 10.0f)) {
         ty = tx * 0.756f;
     }
+
     static const unsigned char* fix;
+
     if (!fix) {
         fix = openrac_game_fix("fix_wide_moby_effects");
     }
+
     const float opened = *fix ? openrac_game_view_opened() : 1.0f;
     const float wider = *fix ? openrac_game_picture_wider() * opened : 1.0f;
+
     ty *= opened;
     const gaddr end = first + (gaddr)count * 0x100u;
     const int max_distance = GREF(int, OPENRAC_DATA(RAC1_ADDR(0x00160030u)));
     const uint8_t* groups = G(OPENRAC_DATA(RAC1_ADDR(0x001940C0u)));
+
     for (gaddr m = first; count < 0 || m != end; m += 0x100) {
         /* At most 4096 mobys in the console's arena, as before; an expanded one holds more. */
         if (m - first >= 0x100u * (openrac_guest_ram_size > GUEST_RAM_SIZE ? 32768u : 4096u)) {
             break;
         }
+
         uint8_t* b = G(m);
         const int8_t state = (int8_t)b[0x20];
+
         if (state == -1) {
             break;  // the end marker
         }
+
         if (state < 0) {
             continue;
         }
+
         const uint16_t mode = *(uint16_t*)(b + 0x34);
         int drawn = (b[0x36] & groups[b[0x37]]) != 0 && (mode & 0x81) == 0;
+
         if (drawn) {
             float sphere[4];
+
             memcpy(sphere, b, sizeof(sphere));
             const float r = sphere[3] / 1024.0f;
+
             const float d[3] =
                 {sphere[0] / 1024.0f - cam[0],
                  sphere[1] / 1024.0f - cam[1],
                  sphere[2] / 1024.0f - cam[2]};
             int distance = *(int16_t*)(b + 0x32);
+
             if (distance > max_distance) {
                 distance = max_distance;  // pminw with the global draw distance
             }
+
             drawn = moby_in_view(d, rows, r, (float)distance, tx, ty, wider);
         }
+
         b[0x31] = (uint8_t)(drawn ? 1 : 0);
     }
 }
@@ -186,6 +207,7 @@ int func_00212658(int a0, int a1, int a2, int a3) {
     (void)a1;
     (void)a2;
     (void)a3;
+
     return 0;
 }
 
@@ -228,32 +250,38 @@ void func_00218B10(void) {
     const gaddr pool = GREF(gaddr, OPENRAC_LDATA(0, RAC1_LADDR(00, 0x0016022Cu)));
     const int high = GREF(int, OPENRAC_LDATA(0, RAC1_LADDR(00, 0x00160234u)));
     const gaddr table = OPENRAC_LDATA(0, RAC1_LADDR(00, 0x001B1C00u)) + 0x200;
+
     // Under the top of game memory: 32 MiB, or more for a level mounted in expanded memory, whose
     // pool then lies past the console's 32 MiB.
     if (pool == 0 || pool + 2048u * 0x40u > openrac_guest_ram_size) {
         return;
     }
+
     for (int i = 0; i <= high && i < 2048; ++i) {
         const uint8_t* r = G(pool + (gaddr)i * 0x40);
+
         if ((r[1] & 0x80) != 0) {
             continue;
         }
+
         if (r[2] >= RAC1_PARTICLE_TEXTURE_FIRST) {
             // A mod's texture (particle_texture_register, 1.33): an id past the table's 128 entries.
             uint32_t pixels = 0, clut = 0;
+
             rac1_particle_texture_at(r[2], &pixels, &clut);
             openrac_game_particle(r, pixels, clut, 5, 0);
             continue;
         }
+
         uint64_t entry;
+
         memcpy(&entry, G(table + (gaddr)r[2] * 8), 8);
         openrac_game_particle(r, (uint32_t)(entry >> 32) >> 4, (uint32_t)entry >> 4, 5, 0);
     }
 }
 
 /* a shadow renderer */
-void func_00228A58(void) {
-}
+void func_00228A58(void) {}
 
 /* a shadow renderer */
 void func_00228D20(unsigned int a0, int a1, int a2) {
@@ -312,6 +340,7 @@ void func_0022B8F8(gaddr a0) {
  */
 void func_0022C9A8(int shell) {
     float m[16];
+
     memcpy(m, G(OPENRAC_DATA(RAC1_ADDR(0x001D9A70u))), sizeof(m));
     openrac_game_sky_shell(shell, m);
     func_0022C9A8__game(shell);
@@ -343,29 +372,40 @@ static int sky_ram_span(gaddr at, uint32_t bytes) {
 void func_0022CEB8(void) {
     openrac_game_draw(OPENRAC_DRAW_SKY);
     const gaddr sky = GREF(gaddr, OPENRAC_DATA(RAC1_ADDR(0x0016055Cu)));
+
     if (sky == 0 || !sky_ram_span(sky, 0x20u)) {
         return;
     }
+
     const gaddr records = GREF(gaddr, sky + 0x1C);
     const unsigned count = GREF(uint16_t, sky + 0x08);
     const gaddr textures = GREF(gaddr, sky + 0x10);
+
     if (records == 0 || textures == 0 || !sky_ram_span(records, count * 0x20u)) {
         return;
     }
+
     for (unsigned i = 0; i < count; ++i) {
         const uint8_t* r = G(records + (gaddr)i * 0x20);
+
         if ((int8_t)r[2] < 0) {
             continue;
         }
+
         const uint32_t texture_offset = (uint32_t)r[2] * 16u;
+
         if (textures > UINT32_MAX - texture_offset) {
             return;
         }
+
         const gaddr texture = textures + texture_offset;
+
         if (!sky_ram_span(texture, sizeof(uint64_t))) {
             return;
         }
+
         uint64_t tex0;
+
         memcpy(&tex0, G(texture), sizeof(tex0));
         openrac_game_sky_sprite(r, tex0);
     }
@@ -387,8 +427,7 @@ void func_002352C8(void) {
 }
 
 /* ComputeTfragTextureUsage */
-void func_00235EF0(void) {
-}
+void func_00235EF0(void) {}
 
 /* the tfrag texture DMA */
 int func_00236060(int a0) {
@@ -418,21 +457,19 @@ int func_002383D8(int a0) {
 void func_00238688(gaddr a0) {
     (void)a0;
 }
+
 /* PatchMobyGifs: texture addresses into the GS packets of the console's renderer */
-void func_0020DD48(void) {
-}
+void func_0020DD48(void) {}
 
 /* PatchShrubGifs: texture addresses into the GS packets of the console's renderer */
-void func_00229D48(void) {
-}
+void func_00229D48(void) {}
 
 /* PatchTfragGifs: texture addresses into the GS packets of the console's renderer */
-void func_00234620(void) {
-}
+void func_00234620(void) {}
 
 /* PatchTieGifs: texture addresses into the GS packets of the console's renderer */
-void func_00236A98(void) {
-}
+void func_00236A98(void) {}
+
 /* drawquad.c: a renderer of the console's (the port draws natively) */
 int func_001F7C60(void) {
     return 0;
@@ -469,6 +506,7 @@ int func_0022D2AC(int a0, int a1, int a2, int a3) {
     (void)a1;
     (void)a2;
     (void)a3;
+
     return 0;
 }
 
@@ -542,29 +580,37 @@ void func_L00_00255B90(gaddr s) {
  * the moby's +0x24. */
 void func_L00_00254218(gaddr a0, short a1, int a2) {
     static gaddr marks;
+
     static unsigned char rows[0x7F][16];
     const gaddr spr = GUEST_SCRATCHPAD;
     int count = a1 > 0x7F ? 0x7F : a1;
     int j;
+
     if (count <= 0) {
         return;
     }
+
     if (marks == 0) {
         marks = openrac_guest_static(0x80);
     }
+
     memset(G(marks), 0, 0x80);
     memset(G(marks), 1, (size_t)count);
     *(uint8_t*)G(marks + 0x7F) = (uint8_t)count;
     memset(G(spr), 0, (size_t)count * 0x40);
     openrac_game_moby_chain(a0, marks);
+
     for (j = 0; j < count; ++j) {
         memcpy(rows[j], G(spr + (gaddr)j * 0x40 + 0x30), 16);
     }
+
     if (a2 < 0) {
         return;
     }
+
     for (j = 0; j < count; ++j) {
         memcpy(G(spr + (gaddr)j * 0x10), rows[j], 16);
+
         if (a2 > 0) {
             memcpy(G((gaddr)a2 + (gaddr)j * 0x10), rows[j], 16);
         }

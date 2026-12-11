@@ -11,12 +11,15 @@
 RAC1_TYPE_func_001FE540_result func_001FE540(int id) {
 #ifdef RAC1_DESTINATION_TEXT
     const gaddr destination = RAC1_DESTINATION_TEXT(id);
+
     if (destination != 0) {
         return (RAC1_TYPE_func_001FE540_result)destination;
     }
+
     id = rac1_ship_text_id(id);
 #endif
     const gaddr own = openrac_game_text(id);
+
     return own != 0 ? (RAC1_TYPE_func_001FE540_result)own : func_001FE540__hooked(id);
 }
 
@@ -49,6 +52,7 @@ static int sound_put;
  * 4 German, 3 Spanish, 5 Italian); 0 for one the console has none for. */
 static int console_language(int game) {
     static const int codes[GAME_LANGUAGES] = {1, 0, 2, 4, 3, 5};
+
     return game >= 0 && game < GAME_LANGUAGES ? codes[game] : 0;
 }
 
@@ -58,6 +62,7 @@ void func_0022DBE8(void) {
     /* Once, at the game's start: from then on the page holds what the player sets. */
     if (!sound_put) {
         sound_put = 1;
+
         for (unsigned i = 0; i < SOUND_WORDS; ++i) {
             const int value = openrac_game_option(sound_keys[i], -1);
 
@@ -68,6 +73,7 @@ void func_0022DBE8(void) {
             }
         }
     }
+
     func_0022DBE8__game();
 }
 
@@ -77,11 +83,14 @@ void func_0022DBE8(void) {
 void func_00209CE8(RAC1_TYPE_func_00209CE8_save save) {
     const int language = GREF(int, LANGUAGE);
     int sound[SOUND_WORDS];
+
     for (unsigned i = 0; i < SOUND_WORDS; ++i) {
         sound[i] = GREF(int, SOUND_WORD(i));
     }
+
     func_00209CE8__hooked(save);
     GREF(int, LANGUAGE) = language;
+
     for (unsigned i = 0; i < SOUND_WORDS; ++i) {
         GREF(int, SOUND_WORD(i)) = sound[i];
     }
@@ -94,15 +103,18 @@ void func_00209CE8(RAC1_TYPE_func_00209CE8_save save) {
 void rac1_options_frame(void) {
     static int language_set;
     const int language = console_language(GREF(int, LANGUAGE));
+
     /* Before InitOnce the word holds no choice yet: it is the start's once the two agree. */
     if (!language_set) {
         language_set = language == openrac_game_language;
     }
+
     /* A language the console has no code for is not remembered. */
     if (language_set && language > 0) {
         openrac_game_set_option("game_language", language);
         openrac_game_language = language;
     }
+
     /* Before the sound's start the page holds the game's defaults, not the player's. */
     if (sound_put) {
         for (unsigned i = 0; i < SOUND_WORDS; ++i) {

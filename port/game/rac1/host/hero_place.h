@@ -41,37 +41,46 @@ static inline int place_beside(
     float* facing
 ) {
     float feet;
+
     if (!ground(user, anchor, &feet)) {
         return 0;
     }
+
     const float from[3] = {anchor[0], anchor[1], feet + PLACE_WAIST};
+
     for (int i = 0; i < PLACE_SPOTS; ++i) {
         /* Behind, then back and forth around the ring: the sides before the front. */
         const int turn = (i + 1) / 2 * (i % 2 != 0 ? 1 : -1);
         const float angle = yaw + PLACE_PI + (float)turn * 2.0f * PLACE_PI / PLACE_SPOTS;
-        const float spot[3] = {
-            anchor[0] + PLACE_RING * cosf(angle), anchor[1] + PLACE_RING * sinf(angle), feet
-        };
+
+        const float spot[3] =
+            {anchor[0] + PLACE_RING * cosf(angle), anchor[1] + PLACE_RING * sinf(angle), feet};
         const float waist[3] = {spot[0], spot[1], feet + PLACE_WAIST};
         float z;
+
         if (!clear(user, from, waist) || !ground(user, spot, &z)) {
             continue;
         }
+
         const float head[3] = {spot[0], spot[1], z + PLACE_HEIGHT};
         const float foot[3] = {spot[0], spot[1], z + 0.1f};
+
         if (!clear(user, foot, head)) {
             continue;
         }
+
         out[0] = spot[0];
         out[1] = spot[1];
         out[2] = z;
         *facing = angle + PLACE_PI;
         return 1;
     }
+
     out[0] = anchor[0];
     out[1] = anchor[1];
     out[2] = feet;
     *facing = yaw;
+
     return 1;
 }
 

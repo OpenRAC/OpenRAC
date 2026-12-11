@@ -47,6 +47,7 @@ fs::path utf8_path(const std::string& text) {
 // A path as UTF-8 text (path::string() throws on Windows for a name outside the code page).
 std::string utf8_text(const fs::path& path) {
     const std::u8string u = path.u8string();
+
     return std::string(u.begin(), u.end());
 }
 
@@ -136,11 +137,13 @@ int spawn_slot(int uid) {
     }
 
     const auto it = g_uid_keys.find(uid);
+
     return it != g_uid_keys.end() ? g_api->moby_slot(it->second) : -1;
 }
 
 std::string pack_folder() {
     char buf[4096];
+
     return g_api->pack_folder(buf, sizeof(buf)) > 0 ? std::string(buf) : std::string();
 }
 
@@ -175,6 +178,7 @@ void load_level(int level) {
     for (const fs::path& file : files) {
         std::ifstream in(file, std::ios::binary);
         std::stringstream text;
+
         text << in.rdbuf();
         std::string error;
         Value doc = Value::parse(text.str(), error);
@@ -203,6 +207,7 @@ void load_level(int level) {
         }
 
         Cutscene c;
+
         c.name = utf8_text(file.stem());
         c.pack_dir = rel;
         c.length = std::max(1, doc["length"].tick(1));
@@ -243,6 +248,7 @@ private:
 
         const bool was_unsaved = m_slot == -1;
         std::set<std::string> carried = was_unsaved ? m_keys : std::set<std::string>{};
+
         m_slot = slot;
         m_keys.clear();
 
@@ -265,6 +271,7 @@ private:
 
     fs::path file() const {
         const char* dir = g_api->data_dir(g_mod);
+
         return dir == nullptr ? fs::path()
                               : utf8_path(dir) / std::format("seen-slot{}.txt", m_slot);
     }
@@ -380,6 +387,7 @@ void on_pad(int port, std::uint8_t* report, int size) {
     }
 
     const std::uint16_t held = static_cast<std::uint16_t>(~(report[0] | (report[1] << 8)));
+
     g_pressed |= static_cast<std::uint16_t>(held & ~g_held);
     g_held = held;
 
@@ -550,6 +558,7 @@ std::vector<std::shared_ptr<const SubPicture>> g_pictures;  // the subtitle pict
 
 void show_pictures(std::vector<std::shared_ptr<const SubPicture>> pictures) {
     const std::lock_guard<std::mutex> lock(g_pictures_lock);
+
     g_pictures = std::move(pictures);
 }
 
@@ -674,6 +683,7 @@ int sound_id(Play& p, const std::string& file) {
     }
 
     g_sounds[path] = id;
+
     return id;
 }
 
@@ -707,7 +717,9 @@ std::string pack_file(Play& p, const std::string& rel) {
     }
 
     std::stringstream bytes;
+
     bytes << in.rdbuf();
+
     return bytes.str();
 }
 
@@ -719,6 +731,7 @@ void load_layers(Play& p, ActorRun& a) {
 
     for (const Value& def : (*a.def)["layers"].items()) {
         ActorRun::Layer layer;
+
         layer.def = &def;
 
         for (const Value& j : def["joints"].items()) {
@@ -815,6 +828,7 @@ struct JointTurns {
         for (std::size_t i = 0; i < joints.size(); ++i) {
             if (joints[i] == joint) {
                 float r[4];
+
                 quat_mul(turns[i].data(), q, r);
                 std::copy(r, r + 4, turns[i].begin());
                 return;
@@ -839,6 +853,7 @@ void turn_about(
     }
 
     float q[4];
+
     axis_angle(vec(part["axis"], fallback), degrees, q);
     out.add(joint, q);
 }
@@ -927,6 +942,7 @@ void pose_tick(ActorRun& a, int t) {
 
     for (std::size_t j = 0; j < n; ++j) {
         const PoseKey k = pose_at(a.pose, a.pose_joints, j, t);
+
         joints[j].joint = static_cast<std::uint32_t>(j);
         offset_of(
             k.q, joints[j].rotation
@@ -938,6 +954,7 @@ void pose_tick(ActorRun& a, int t) {
     // A face on the pose (a voice line's jaw, blinks, moods): composed after the pose's own turns.
     if ((*a.def)["face"].is_object()) {
         JointTurns face;
+
         face_turns(a, t, face);
         std::vector<std::array<float, 4>> turns(n);
 
@@ -980,6 +997,7 @@ bool ground_below(V3 p, float& out) {
     }
 
     out = (hi + lo) / 2;
+
     return true;
 }
 
@@ -1032,6 +1050,7 @@ void feet_tick(ActorRun& a) {
         float want = 0;
         bool found = false;
         constexpr float kFoot = 0.06f;
+
         const V3 around[5] =
             {{0, 0, 0}, {kFoot, 0, 0}, {-kFoot, 0, 0}, {0, kFoot, 0}, {0, -kFoot, 0}};
 
@@ -1040,6 +1059,7 @@ void feet_tick(ActorRun& a) {
 
             if (ground_below(ankle + o, under)) {
                 const float w = std::clamp(under - root, -0.5f, 0.5f);
+
                 want = found ? std::max(want, w) : w;
                 found = true;
             }
@@ -1072,6 +1092,7 @@ void feet_tick(ActorRun& a) {
 
         if (size > 1e-6f) {
             const V3 down{0, 0, drop};
+
             a.feet_root =
                 V3{dot(down, r.x), dot(down, r.y), dot(down, r.z)} * (1.0f / (size * size));
         }
@@ -1083,6 +1104,7 @@ void feet_tick(ActorRun& a) {
         // its ankle moved by its own shift.
         std::array<JointFrame, 3> f = leg_unturned(parents[l], frames[l], leg.turns, lowered);
         V3 target = f[2].at;
+
         target.z += leg.shift;
 
         for (JointFrame& j : f) {
@@ -1096,6 +1118,7 @@ void feet_tick(ActorRun& a) {
         // taking the bend at once would chase that read's small errors into a shake.
         for (std::size_t i = 0; i < 3; ++i) {
             float* q = leg.turns[i].data();
+
             const float sign =
                 q[0] * fresh[i][0] + q[1] * fresh[i][1] + q[2] * fresh[i][2] + q[3] * fresh[i][3]
                         < 0
@@ -1143,6 +1166,7 @@ void joints_tick(ActorRun& a, int t) {
 
         for (std::size_t j = 0; j < layer.joints.size(); ++j) {
             float q[4];
+
             layer_rotation(layer.frames, j, t, w, q);
             turns.add(layer.joints[j], q);
         }
@@ -1153,6 +1177,7 @@ void joints_tick(ActorRun& a, int t) {
     for (const ActorRun::Leg& leg : a.legs) {
         for (std::size_t i = 0; i < 3; ++i) {
             float q[4];
+
             offset_of(leg.turns[i].data(), q);
             turns.add(leg.joints[i], q);
         }
@@ -1160,6 +1185,7 @@ void joints_tick(ActorRun& a, int t) {
 
     if (!a.legs.empty()) {
         const float none[4] = {0, 0, 0, 1};
+
         turns.add(0, none);  // the root, moved below
     }
 
@@ -1204,6 +1230,7 @@ void held_tick(Play& p, ActorRun& a, int t) {
 
     if (a.kind == ActorRun::Kind::Figure) {
         openrac_held held{};
+
         held.size = sizeof(held);
 
         if (!none && (*e)["from"].string() == "hero") {
@@ -1213,6 +1240,7 @@ void held_tick(Play& p, ActorRun& a, int t) {
         } else if (!none) {
             held.count = 1;
             openrac_held_piece& piece = held.pieces[0];
+
             piece.slot = (*e)["slot"].integer(0);
             piece.item = (*e)["item"].integer(-1);
             piece.oclass = (*e)["class"].integer();
@@ -1261,6 +1289,7 @@ void held_tick(Play& p, ActorRun& a, int t) {
     }
 
     openrac_moby pose{};
+
     pose.size = sizeof(pose);
     std::memcpy(pose.position, &where, sizeof(float) * 3);
     std::memcpy(pose.rotation, &a.rotation, sizeof(float) * 3);
@@ -1326,6 +1355,7 @@ void ride_tick(Play& p, ActorRun& a, int t) {
     }
 
     const float turned = yaw - a.ride_yaw;
+
     a.position = at + turn_z(a.position - a.ride_from, turned);
     a.rotation.z += turned;
 }
@@ -1355,6 +1385,7 @@ void look_tick(Play& p, ActorRun& a, int t) {
     }
 
     const float goal = angle_lerp(a.rotation.z, a.look_yaw, look.weight);
+
     // A new target turns the body round over a few ticks, not at once.
     a.look_turn = a.looking ? turn_toward(a.look_turn, goal, 0.2f) : goal;
     a.looking = true;
@@ -1363,6 +1394,7 @@ void look_tick(Play& p, ActorRun& a, int t) {
 
     if (head.is_object()) {
         float body = 0;
+
         head_share(
             a.look_turn - a.rotation.z,
             static_cast<float>(head["limit"].number(60)) * kPi / 180.0f,
@@ -1380,14 +1412,17 @@ void actors_begin(Play& p) {
 
     for (const Value& def : list.items()) {
         ActorRun a;
+
         a.def = &def;
         a.id = def["id"].string();
         const Value& src = def["source"];
         // A first pose for actors made here: the track's first key.
         openrac_moby first{};
+
         first.size = sizeof(openrac_moby);
         const Value& key0 = def["track"][0];
         const V3 pos = vec(key0["position"]), rot = vec(key0["rotation"]);
+
         std::memcpy(first.position, &pos, sizeof(float) * 3);
         std::memcpy(first.rotation, &rot, sizeof(float) * 3);
         first.scale =
@@ -1427,6 +1462,7 @@ void actors_begin(Play& p) {
             a.kind = a.figure >= 0 ? ActorRun::Kind::Figure : ActorRun::Kind::None;
         } else if (src.has("prop")) {
             const std::string path = "pack:" + p.scene->pack_dir + "/" + src["prop"].string();
+
             a.prop = g_api->prop_create(g_mod, path.c_str());
             a.kind = a.prop >= 0 ? ActorRun::Kind::Prop : ActorRun::Kind::None;
         }
@@ -1483,6 +1519,7 @@ void actors_begin(Play& p) {
         }
 
         const openrac_moby* m = moby_at(a.slot);
+
         a.oclass = m != nullptr ? m->oclass : -1;
     }
 }
@@ -1491,6 +1528,7 @@ void actors_begin(Play& p) {
 // slot to another).
 bool still_there(int slot, int oclass) {
     const openrac_moby* m = moby_at(slot);
+
     return m != nullptr && (oclass < 0 || m->oclass == oclass);
 }
 
@@ -1513,6 +1551,7 @@ void actor_tick(Play& p, ActorRun& a, int t) {
     }
 
     const Value& def = *a.def;
+
     track_at(def["track"], t, a.position, a.rotation, a.scale);
     path_at(def["path"], t, a.position, a.rotation);
     ride_tick(p, a, t);
@@ -1535,6 +1574,7 @@ void actor_tick(Play& p, ActorRun& a, int t) {
 
     if (a.kind == ActorRun::Kind::Prop) {
         openrac_prop_pose pose{};
+
         pose.size = sizeof(pose);
         std::memcpy(pose.position, &a.position, sizeof(float) * 3);
         quaternion(a.rotation, pose.rotation);
@@ -1546,6 +1586,7 @@ void actor_tick(Play& p, ActorRun& a, int t) {
 
         if (anim >= 0 && API_HAS(prop_animate)) {
             const Value& e = def["anims"].items()[static_cast<std::size_t>(anim)];
+
             const double seconds =
                 (t - e["t"].tick()) / 60.0 * e["speed"].number(1) + e["frame"].tick() / 30.0;
             g_api->prop_animate(
@@ -1623,6 +1664,7 @@ void actor_tick(Play& p, ActorRun& a, int t) {
         anim = a.anim;  // kept: an anims entry after the walk still starts as new
     } else if (anim >= 0) {
         const Value& e = anims[static_cast<std::size_t>(anim)];
+
         speed = static_cast<float>(e["speed"].number(1));
 
         if (anim != a.anim) {
@@ -1643,6 +1685,7 @@ void actor_tick(Play& p, ActorRun& a, int t) {
 
     if (a.kind == ActorRun::Kind::Figure) {
         openrac_pose pose{};
+
         pose.size = sizeof(pose);
         pose.level = g_level.number;
         std::memcpy(pose.position, &body, sizeof(float) * 3);
@@ -1655,6 +1698,7 @@ void actor_tick(Play& p, ActorRun& a, int t) {
         g_api->figure_pose(g_mod, a.figure, &pose);
     } else {
         openrac_moby pose{};
+
         pose.size = sizeof(pose);
         pose.slot = a.slot;
         std::memcpy(pose.position, &body, sizeof(float) * 3);
@@ -1709,6 +1753,7 @@ void actors_end(Play& p) {
 
                 if (end == "restore") {
                     openrac_moby back = a.original;
+
                     back.size = sizeof(back);
                     g_api->moby_pose(g_mod, a.slot, &back);
 
@@ -1753,10 +1798,12 @@ std::vector<CamKey> camera_keys(Play& p) {
 
     for (std::size_t i : by_time(all)) {
         const Value& k = all[i];
+
         V3 target, eye;
         const bool has_target = target_point(p, k["look_at"], target);
         // An eye on an actor ({"actor", "joint", "offset", "turn"}) goes with it.
         const bool on_actor = k["eye"].is_object() && target_point(p, k["eye"], eye);
+
         CamKey c = camera_key(
             k,
             keys.empty() ? nullptr : &keys.back(),
@@ -1785,11 +1832,13 @@ std::vector<CamKey> camera_keys(Play& p) {
 openrac_camera make_camera(V3 eye, V3 forward, float roll) {
     const CameraAxes axes = camera_axes(forward, roll);
     openrac_camera cam{};
+
     cam.size = sizeof(cam);
     std::memcpy(cam.eye, &eye, sizeof(float) * 3);
     std::memcpy(cam.forward, &axes.forward, sizeof(float) * 3);
     std::memcpy(cam.left, &axes.left, sizeof(float) * 3);
     std::memcpy(cam.up, &axes.up, sizeof(float) * 3);
+
     return cam;
 }
 
@@ -1799,6 +1848,7 @@ bool camera_at(Play& p, int t, CameraPose& out) {
     }
 
     out.eye = out.eye + shake_at((*p.doc)["camera"]["shake"], t);
+
     return true;
 }
 
@@ -1840,6 +1890,7 @@ void overlay_tick(Play& p, int t, float k) {
 
     g_bars = (*p.doc)["options"]["letterbox"].boolean(true) ? letterbox_at(t) * k : 0.0f;
     Rgba fade = fade_at((*p.doc)["events"], t);
+
     fade.a *= k;
     g_fade = pack_rgba(fade);
 }
@@ -1909,6 +1960,7 @@ void subtitles_tick(Play& p, int t) {
         }
 
         const Value& text = s["text"];
+
         const std::string lang =
             text.is_string() ? std::string() : pick_language(text, (*p.doc)["languages"]);
         // A line the editor wrote as a picture (Japanese, and any the game's font cannot write).
@@ -1953,6 +2005,7 @@ void subtitles_tick(Play& p, int t) {
 
         for (std::size_t r = 0; r < rows.size(); ++r) {
             openrac_hud_text line{};
+
             std::snprintf(line.text, sizeof(line.text), "%s", rows[r].c_str());
             line.x = 0.5f;
             line.y = 0.80f + 0.055f * static_cast<float>(r)
@@ -2017,6 +2070,7 @@ void sounds_tick(Play& p, int t) {
 
         if (file.is_object()) {
             const std::string lang = pick_language(file, (*p.doc)["languages"]);
+
             path = file[lang].string();
         }
 
@@ -2031,6 +2085,7 @@ void sounds_tick(Play& p, int t) {
         }
 
         Voice v;
+
         v.fade_in = s["fade_in"].tick();
         v.fade_out = s["fade_out"].tick();
         v.start = t;
@@ -2083,6 +2138,7 @@ void air_tick(Play& p, int t, float k) {
     }
 
     openrac_air air{};
+
     air.size = sizeof(air);
     air.flags = (a.fog ? OPENRAC_AIR_FOG : 0u) | (a.background ? OPENRAC_AIR_BACKGROUND : 0u);
     std::memcpy(air.fog_colour, a.fog_colour, sizeof(air.fog_colour));
@@ -2188,6 +2244,7 @@ void event_run(Play& p, const Value& e) {
     } else if (what == "haze") {
         Play::Haze h{};
         const V3 pos = vec(e["position"]);
+
         std::memcpy(h.patch.position, &pos, sizeof(float) * 3);
         h.patch.radius = static_cast<float>(e["radius"].number(4));
         h.patch.strength = static_cast<float>(e["strength"].number(0.1));
@@ -2280,6 +2337,7 @@ void start(Cutscene& c, int hops = 0) {
     }
 
     auto p = std::make_unique<Play>();
+
     p->scene = &c;
     p->doc = &c.doc;
     p->events_done.assign(c.doc["events"].size(), 0);
@@ -2398,6 +2456,7 @@ void finish(bool level_gone) {
         if (end.is_object()) {
             const V3 pos = vec(end["position"]);
             const float at[3] = {pos.x, pos.y, pos.z};
+
             g_api->hero_place(
                 g_mod, at, static_cast<float>(end["yaw"].number()), OPENRAC_PLACE_GROUND
             );
@@ -2460,6 +2519,7 @@ void finish(bool level_gone) {
 
 void play_tick() {
     Play& p = *g_play;
+
     read_mobys();
 
     // What the scene's events set wins over the class's code while the scene plays.
@@ -2502,12 +2562,14 @@ void play_tick() {
     if (p.ease_out >= 0) {
         // Back to the game's camera, then the end.
         openrac_camera game{};
+
         game.size = sizeof(game);
         const float u = float(p.ease_out) / float(kCameraEaseOut);
         const float s = u * u * (3 - 2 * u);
 
         if (p.has_camera && g_api->camera_view(&game) == OPENRAC_HOOK_OK) {
             const V3 eye = lerp(p.last_camera.eye, V3{game.eye[0], game.eye[1], game.eye[2]}, s);
+
             const V3 f = lerp(
                 p.last_camera.forward, V3{game.forward[0], game.forward[1], game.forward[2]}, s
             );
@@ -2517,6 +2579,7 @@ void play_tick() {
 
             if (p.last_fov > 0) {
                 const float from = fov_at((*p.doc)["camera"]["keys"], p.scene->length);
+
                 fov_set(p, from + (kGameFov - from) * s);
             }
         }
@@ -2563,6 +2626,7 @@ void play_tick() {
 
     if (camera_at(p, t, pose)) {
         const openrac_camera cam = make_camera(pose.eye, pose.forward, pose.roll);
+
         g_api->camera_set(g_mod, &cam);
         p.last_camera = pose;
         p.has_camera = true;
@@ -2637,6 +2701,7 @@ void triggers_tick(const openrac_play_status& s) {
             now = !g_level.started;
         } else if (kind == "volume") {
             const bool in = has_hero && inside(tr, at);
+
             now = in && !c.inside;
             c.inside = in;
         } else if (kind == "talk") {
@@ -2656,10 +2721,12 @@ void triggers_tick(const openrac_play_status& s) {
             }
         } else if (kind == "pickup") {
             const bool here = spawn_slot(tr["spawn_id"].integer(-1)) >= 0;
+
             now = c.present && !here;
             c.present = here;
         } else if (kind == "flag") {
             const bool holds = flag_holds(tr["flag"]);
+
             now = holds && !c.flag_was;
             c.flag_was = holds;
         }
@@ -2690,6 +2757,7 @@ void triggers_tick(const openrac_play_status& s) {
 
 void frame() {
     openrac_play_status s{};
+
     s.size = sizeof(s);
 
     if (g_api->play_status(&s) != OPENRAC_HOOK_OK) {
@@ -2717,6 +2785,7 @@ void frame() {
         }
 
         char code[8] = "en";
+
         g_api->game_language(code, sizeof(code));
         g_language = code;
     }
@@ -2760,6 +2829,7 @@ void load(openrac::Mod& mod) {
     // "play" is the host's in a party: published as this game's rules, taken from the host's.
     if (API_HAS(party_rules_publish) && API_HAS(on_party_rules)) {
         const std::uint8_t rule = g_play_scenes ? 1 : 0;
+
         g_api->party_rules_publish(
             g_mod, &rule, 1, g_play_scenes ? "Cutscenes on" : "Cutscenes off"
         );

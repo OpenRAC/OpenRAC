@@ -80,9 +80,11 @@ std::string notes(
 ) {
     const auto word = [&](std::uint32_t at) -> std::uint32_t {
         at = openrac_guest_ram_address_for_size(at, static_cast<std::uint32_t>(ram.size()));
+
         if (at + 4 > ram.size()) {
             return 0;
         }
+
         std::uint32_t v;
         std::memcpy(&v, ram.data() + at, 4);
         return v;
@@ -107,12 +109,14 @@ std::string notes(
     std::string free_slots;
     unsigned free = 0;
     std::map<int, unsigned> classes;
+
     if (first != 0 && end > first && end <= ram.size() && (end - first) % 0x100 == 0) {
         for (std::uint32_t m = first; m < end; m += 0x100) {
             if (byte(m + 0x20) < 0xFE) {
                 ++classes[class_of(m)];
                 continue;
             }
+
             if (free < 24) {
                 // The slot, its state and its spawn frame (+0x38, both words).
                 free_slots += std::format(
@@ -124,25 +128,32 @@ std::string notes(
                     word(m + 0x3C)
                 );
             }
+
             ++free;
         }
     }
+
     std::string out = std::format("{{\"mobys\":{{\"range\":[\"{:06X}\",\"{:06X}\"]", first, end);
+
     out += std::format(",\"clock\":{},\"free\":{}", static_cast<std::int32_t>(word(clock)), free);
     out += ",\"free_slots\":[" + free_slots + "],\"classes\":{";
     bool any = false;
+
     for (const auto& [id, count] : classes) {
         out += std::format("{}\"{}\":{}", any ? "," : "", id, count);
         any = true;
     }
+
     out += "}}";
 
     if (watch != nullptr) {
         out += std::format(
             ",\"collision\":{{\"calls\":{},\"hits\":{},\"near\":[", watch->calls, watch->hits
         );
+
         for (std::uint32_t i = 0; i < watch->count && i < std::size(watch->notes); ++i) {
             const OpenracCollNote& n = watch->notes[i];
+
             out += std::format(
                 "{}{{\"entry\":{},\"flags\":\"{:X}\",\"result\":{},\"out\":\"{:06X}\"",
                 i ? "," : "",
@@ -166,18 +177,22 @@ std::string notes(
                 number(n.b[1]),
                 number(n.b[2])
             );
+
             for (std::size_t k = 0; k < std::size(n.output); ++k) {
                 out += std::format("{}{:08X}", k ? " " : "", n.output[k]);
             }
+
             const std::uint32_t hit = openrac_guest_ram_address_for_size(
                 n.output[0], static_cast<std::uint32_t>(ram.size())
             );
             out += std::format("\",\"hit_class\":{}}}", hit != 0 ? class_of(hit) : -1);
         }
+
         out += "]}";
         // The next tick's queries, near where Ratchet is now.
         watch->calls = watch->hits = watch->count = 0;
         watch->rr = 0.0f;
+
         for (const host::LiveMoby& m : state.mobys) {
             if (m.class_id == 0) {
                 watch->point[0] = m.matrix[12];
@@ -188,7 +203,9 @@ std::string notes(
             }
         }
     }
+
     out += "}";
+
     return out;
 }
 
@@ -276,6 +293,7 @@ public:
     // distance at every Draw distance.
     bool keeps_game_draw_distance(int class_id) const override {
         static const host::DrawDistanceList list{host::kRac1DrawDistanceList};
+
         return list.has(class_id);
     }
 
@@ -366,6 +384,7 @@ public:
     // The moby's save_id (+0xB2, host/world.c MOBY_UID): its record's spawn id, 0xFFFF none.
     int moby_spawn_id(const std::uint8_t* moby) const override {
         std::uint16_t id = 0;
+
         std::memcpy(&id, moby + 0xB2, sizeof id);
         return id != 0xFFFFu ? id : -1;
     }
@@ -404,9 +423,11 @@ const GameProfile& game_profile(std::string_view game) {
     if (game == "rac1-ntsc") {
         return game::rac1::kNtscProfile;
     }
+
     if (game == "rac1-pal1") {
         return game::rac1::kPal1Profile;
     }
+
     if (game == "rac1-jp") {
         return game::rac1::kJpProfile;
     }

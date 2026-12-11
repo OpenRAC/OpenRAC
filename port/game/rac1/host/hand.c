@@ -28,17 +28,24 @@ void func_0020C268(void) {}
  * number where the host's sqrtf gives NaN (a toad's turn spring passes one
  * the first time it turns, and the NaN spread to its position). rsqrt.s by
  * zero gives +-FLT_MAX, like the EE's divide. */
-float game_openrac_sqrt(float x) { return sqrtf(fabsf(x)); }
+float game_openrac_sqrt(float x) {
+    return sqrtf(fabsf(x));
+}
+
 float game_openrac_rsqrt(float a, float b) {
     const float root = sqrtf(fabsf(b));
     const int negative = signbit(a) != signbit(b);
+
     if (root < 1.17549435e-38f) {
         return negative ? -3.40282347e38f : 3.40282347e38f;
     }
+
     const float q = a / root;
+
     if (isinf(q)) {
         return q < 0.0f ? -3.40282347e38f : 3.40282347e38f;
     }
+
     return q;
 }
 
@@ -58,7 +65,7 @@ void func_002347F0(gaddr program) {
 }
 
 /* The asset readers' WAD decompressor (game/common/lib/wad.cpp). */
-uint32_t openrac_lib_wad_decompress(const uint8_t *src, uint8_t *dst, uint32_t capacity);
+uint32_t openrac_lib_wad_decompress(const uint8_t* src, uint8_t* dst, uint32_t capacity);
 
 /* WadDecompress (func_0020C468, hand-written): decompresses the WAD stream at src into dst. The
  * retail routine streams through the scratchpad with its DMA channel and returns the size it wrote,
@@ -70,15 +77,30 @@ uint32_t openrac_lib_wad_decompress(const uint8_t *src, uint8_t *dst, uint32_t c
 int func_0020C468(int src, int dst) {
     const uint32_t end_of_ram = openrac_guest_ram_size;
     const gaddr to = (gaddr)dst;
+
     rac1_flight_font_capture();
-    const uint32_t made = openrac_lib_wad_decompress((const uint8_t *)G(src), (uint8_t *)G(to),
-                                                     to < end_of_ram ? end_of_ram - to : 0);
+    const uint32_t made = openrac_lib_wad_decompress(
+        (const uint8_t*)G(src), (uint8_t*)G(to), to < end_of_ram ? end_of_ram - to : 0
+    );
+
     if (openrac_env_string("OPENRAC_TRACE_WAD")) {
-        const uint8_t *in = (const uint8_t *)G(src);
-        fprintf(stderr, "[debug] WAD %08x -> %08x: %02x%02x%02x%02x, %u bytes\n", (unsigned)src,
-                (unsigned)to, in[0], in[1], in[2], in[3], (unsigned)made);
+        const uint8_t* in = (const uint8_t*)G(src);
+
+        fprintf(
+            stderr,
+            "[debug] WAD %08x -> %08x: %02x%02x%02x%02x, %u bytes\n",
+            (unsigned)src,
+            (unsigned)to,
+            in[0],
+            in[1],
+            in[2],
+            in[3],
+            (unsigned)made
+        );
     }
+
     rac1_wad_decompressed(to);
+
     return (int)made + rac1_flight_pictures(to, made);
 }
 
@@ -116,6 +138,7 @@ static float vu0_sine(float a) {
     sum = sum + x5 * sincos_c[1];
     sum = sum + x7 * sincos_c[2];
     sum = sum + x9 * sincos_c[3];
+
     return sum;
 }
 
@@ -153,6 +176,7 @@ int func_0023B670(int a0, int a1, int a2, gaddr a3, int a4) {
  */
 void func_00235118(void) {
     uint32_t fences;
+
     memcpy(&fences, G(OPENRAC_DATA(RAC1_ADDR(0x00160FE0u))), 4);
     fences &= ~0x1Fu;
     memcpy(G(OPENRAC_DATA(RAC1_ADDR(0x00160FE0u))), &fences, 4);
@@ -163,7 +187,8 @@ void func_00235118(void) {
  * as it is, without the arguments, until the formatter (sprintf is translated) is shared with it.
  */
 int func_00116078(gaddr format, ...) {
-    const char *text = (const char *)G(format);
+    const char* text = (const char*)G(format);
+
     fprintf(stderr, "[game] %s", text);
     return 0;
 }
@@ -182,57 +207,84 @@ int func_00116078(gaddr format, ...) {
 int func_0012DDC0(void) {
     uint32_t cur, count_at, callbacks_at, count = 0, used = 0, free_bytes = 0xFFC, zero = 0;
     uint8_t batch[0x1000];
+
     struct {
         uint32_t function;
         uint32_t pad;
         uint64_t argument;
     } callbacks[0x100];
+
     openrac_lib_snd_FlushSoundCommands();
     memcpy(&cur, G(RAC1_ADDR(0x0015EDC0u)), 4);
     cur &= 1;
     memcpy(&count_at, G(RAC1_ADDR(0x0015EDA0u) + cur * 4u), 4);
     memcpy(&callbacks_at, G(RAC1_ADDR(0x0015EDB0u) + cur * 4u), 4);
+
     if (count_at != 0) {
         memcpy(&count, G(count_at), 4);
         memcpy(&used, G(RAC1_ADDR(0x0015EDA8u) + cur * 4u), 4);
         used = used <= 0xFFC ? 0xFFC - used : 0;
+
         if (count > 0x100) {
             count = 0x100;
         }
+
         memcpy(batch, G(count_at + 4u), used);
+
         if (callbacks_at != 0) {
             memcpy(callbacks, G(callbacks_at), count * sizeof callbacks[0]);
         } else {
             memset(callbacks, 0, sizeof callbacks);
         }
+
         memcpy(G(count_at), &zero, 4);
     }
+
     memcpy(G(RAC1_ADDR(0x0015EDA8u) + cur * 4u), &free_bytes, 4);
+
     for (uint32_t i = 0, at = 0; i < count && at + 4 <= used; ++i) {
         uint16_t command, size;
         memcpy(&command, batch + at, 2);
         memcpy(&size, batch + at + 2, 2);
+
         if (at + 4u + size > used) {
             break;
         }
+
         const uint32_t reply = openrac_sound_command(command, batch + at + 4, size);
         /* OPENRAC_SOUND_LOG: each command the game sends its sound driver, with its first words and
          * the reply, on stderr. */
         static int sound_log = -1;
+
         if (sound_log < 0) {
             sound_log = openrac_env_string("OPENRAC_SOUND_LOG") != NULL;
         }
+
         if (sound_log) {
             uint32_t w[4] = {0, 0, 0, 0};
+
             memcpy(w, batch + at + 4, size < sizeof w ? size : sizeof w);
-            fprintf(stderr, "[debug] sound command %#x (%u bytes): %#x %#x %#x %#x -> %#x\n", command, size, w[0],
-                    w[1], w[2], w[3], reply);
+            fprintf(
+                stderr,
+                "[debug] sound command %#x (%u bytes): %#x %#x %#x %#x -> %#x\n",
+                command,
+                size,
+                w[0],
+                w[1],
+                w[2],
+                w[3],
+                reply
+            );
         }
+
         at += (4u + size + 3u) & ~3u;
+
         if (callbacks[i].function != 0) {
-            GFN(void (*)(int, long long), callbacks[i].function)((int)reply, (long long)callbacks[i].argument);
+            GFN(void (*)(int, long long),
+                callbacks[i].function)((int)reply, (long long)callbacks[i].argument);
         }
     }
+
     return 0;
 }
 
@@ -245,14 +297,16 @@ int func_0012DDC0(void) {
  * instructions.
  */
 void game_D_0023B578(gaddr moby) {
-    if (*(uint8_t *)G(moby + 0x70u) & 2) {
+    if (*(uint8_t*)G(moby + 0x70u) & 2) {
         float v;
         float zero = 0.0f, result;
+
         memcpy(&v, G(moby + 0x58u), 4);
         result = zero < v ? zero : 1.0f;
         memcpy(G(moby + 0x54u), &result, 4);
         memcpy(G(moby + 0x58u), &zero, 4);
     }
+
     func_0023B5D0(moby);
 }
 #endif
@@ -271,6 +325,7 @@ int func_00116248(gaddr buffer, gaddr format, ...) {
     n = openrac_guest_vformat(out, sizeof(out), (const char*)G(format), args);
     va_end(args);
     memcpy(G(buffer), out, (size_t)n + 1);
+
     return n;
 }
 

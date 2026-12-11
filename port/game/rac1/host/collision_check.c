@@ -67,6 +67,7 @@ static void* shadow_of(int kind) {
 
 static int run_shadow(int kind, const RacCollArgs* a) {
     void* fn = shadow_of(kind);
+
     switch (kind) {
         case RAC_COLL_LINE:
         case RAC_COLL_LINE_BOOT:
@@ -108,18 +109,23 @@ static size_t g_count, g_cap;
 
 static void dma_channel(gaddr ch, int to_spr) {
     uint32_t* chcr = &GREF(uint32_t, ch);
+
     if (!(*chcr & 0x100u)) {
         return;
     }
+
     if ((*chcr >> 2 & 3u) != 0) {
         static int said;
+
         if (!said++) {
             fprintf(stderr, "[coll-check] a chained DMA to the scratchpad: not modelled\n");
         }
     }
+
     uint32_t qwc = GREF(uint32_t, ch + 0x20) & 0xFFFFu;
     uint32_t madr = GREF(uint32_t, ch + 0x10) & 0x01FFFFF0u;
     uint32_t sadr = GREF(uint32_t, ch + 0x80) & 0x3FF0u;
+
     for (; qwc > 0; --qwc, madr += 16, sadr = (sadr + 16) & 0x3FF0u) {
         if (to_spr) {
             memcpy(G(GUEST_SCRATCHPAD + sadr), G(madr), 16);
@@ -127,6 +133,7 @@ static void dma_channel(gaddr ch, int to_spr) {
             memcpy(G(madr), G(GUEST_SCRATCHPAD + sadr), 16);
         }
     }
+
     GREF(uint32_t, ch + 0x10) = madr;
     GREF(uint32_t, ch + 0x80) = sadr;
     GREF(uint32_t, ch + 0x20) = 0;
@@ -139,19 +146,25 @@ void* openrac_shadow_ptr(gaddr a) {
         dma_channel(DMA_TO_SPR, 1);
         dma_channel(DMA_FROM_SPR, 0);
     }
+
     if (g_logging && a < GUEST_RAM_SIZE) {
         const gaddr b = a >> 4;
+
         if (!(g_seen[b >> 3] & (1u << (b & 7)))) {
             g_seen[b >> 3] |= (uint8_t)(1u << (b & 7));
+
             if (g_count == g_cap) {
                 g_cap = g_cap ? 2 * g_cap : 4096;
                 g_blocks = realloc(g_blocks, g_cap * sizeof *g_blocks);
             }
+
             Block* k = &g_blocks[g_count++];
+
             k->at = b << 4;
             memcpy(k->before, G(k->at), 16);
         }
     }
+
     return G(a);
 }
 
@@ -173,6 +186,7 @@ static Region g_regions[REGIONS];
 
 static void regions_set(int kind) {
     const gaddr out = rac1_coll_output(kind == RAC_COLL_LINE_BOOT);
+
     const gaddr spec[REGIONS][2] = {
         {out, 0x80},                          /* CollOutput */
         {GREF(uint32_t, out + 8), 0x40},      /* the pose cache's entries */
@@ -182,15 +196,19 @@ static void regions_set(int kind) {
     };
     static const char* const names[REGIONS] =
         {"output", "pose tags", "pose joints", "dma", "scratchpad"};
+
     for (int r = 0; r < REGIONS; ++r) {
         Region* g = &g_regions[r];
+
         g->name = names[r];
         g->at = spec[r][0];
         g->size = spec[r][0] != 0 ? spec[r][1] : 0;
+
         if (g->before == NULL) {
             g->before = malloc(GUEST_SCRATCHPAD_SIZE);
             g->after = malloc(GUEST_SCRATCHPAD_SIZE);
         }
+
         memcpy(g->before, G(g->at), g->size);
     }
 }
@@ -199,6 +217,7 @@ static void regions_set(int kind) {
  * the pose routine (C here) left in that register: known to neither side. No code reads it. */
 static int unknown_word(gaddr a) {
     const gaddr tags = g_regions[1].at;
+
     return g_regions[1].size != 0 && a >= tags && a < tags + 0x40 && (a - tags) % 8 == 4;
 }
 
@@ -214,34 +233,45 @@ static unsigned long g_print_max = 400;
 
 static void tally(void) {
     fprintf(stderr, "[coll-check] tally:");
+
     for (int k = 0; k < RAC_COLL_KINDS; ++k) {
         fprintf(stderr, " %s %lu/%lu", NAMES[k], g_bad[k], g_calls[k]);
+
         if (g_unchecked[k]) {
             fprintf(stderr, " (%lu unchecked)", g_unchecked[k]);
         }
     }
+
     fprintf(stderr, "; differing in:");
+
     for (int w = 0; w < 8; ++w) {
         if (g_why[w]) {
             fprintf(stderr, " %s %lu", WHY[w], g_why[w]);
         }
     }
+
     fprintf(stderr, "\n");
 }
 
 int rac1_coll_check_on(void) {
     const char* v = openrac_env_string("OPENRAC_COLL_CHECK");
+
     if (v == NULL || *v == '\0' || strcmp(v, "0") == 0) {
         return 0;
     }
+
     g_deep_every = strtoul(v, NULL, 10);
+
     if (g_deep_every == 1) {
         g_deep_every = 0; /* "1" is on, without the deep comparison */
     }
+
     const char* m = openrac_env_string("OPENRAC_COLL_CHECK_PRINT");
+
     if (m != NULL) {
         g_print_max = strtoul(m, NULL, 10);
     }
+
     g_seen = calloc(GUEST_RAM_SIZE / 16 / 8, 1);
     atexit(tally);
     fprintf(
@@ -250,11 +280,13 @@ int rac1_coll_check_on(void) {
         openrac_shadow_coll_capsule_fn != NULL ? "built from the disc" : "none built: no assembly",
         g_deep_every ? ", all memory every few queries" : ""
     );
+
     return 1;
 }
 
 static void say_args(int kind, const RacCollArgs* a) {
     fprintf(stderr, "[coll-check]   %s #%lu", NAMES[kind], g_calls[kind]);
+
     switch (kind) {
         case RAC_COLL_LINE:
         case RAC_COLL_LINE_BOOT:
@@ -302,19 +334,23 @@ static int differ(int kind, const RacCollArgs* a, int* said, int why, const char
         said[0] |= 1 << why;
         g_why[why]++;
     }
+
     if (g_printed[kind] < g_print_max && said[1] < 6) {
         if (said[1] == 0) {
             say_args(kind, a);
         }
+
         said[1]++;
         g_printed[kind]++;
         va_list ap;
+
         va_start(ap, fmt);
         fprintf(stderr, "[coll-check]     ");
         vfprintf(stderr, fmt, ap);
         fprintf(stderr, "\n");
         va_end(ap);
     }
+
     return 1;
 }
 
@@ -333,6 +369,7 @@ static void compare_bytes(
         uint32_t w, g;
         memcpy(&w, want + o, 4);
         memcpy(&g, got + o, 4);
+
         if (w != g && !unknown_word(at + o)) {
             float wf, gf;
             memcpy(&wf, &w, 4);
@@ -357,26 +394,35 @@ static void compare_bytes(
 int rac1_coll_check(int kind, const RacCollArgs* a) {
     g_calls[kind]++;
     g_total++;
+
     if (shadow_of(kind) == NULL) {
         g_unchecked[kind]++;
         return rac1_coll_host(kind, a);
     }
+
     size_t state_size;
+
     rac1_coll_state(NULL, NULL, &state_size);
     uint8_t state[1024];
+
     if (state_size > sizeof state) {
         g_unchecked[kind]++;
         return rac1_coll_host(kind, a);
     }
+
     rac1_coll_state(state, NULL, &state_size);
     const openrac_vu0_state vu_before = openrac_vu0;
+
     regions_set(kind);
     const int deep = g_deep_every && g_total % g_deep_every == 0;
+
     static uint8_t *ram_before, *ram_kernel;
+
     if (deep && ram_before == NULL) {
         ram_before = malloc(GUEST_RAM_SIZE);
         ram_kernel = malloc(GUEST_RAM_SIZE);
     }
+
     if (deep) {
         memcpy(ram_before, G(0), GUEST_RAM_SIZE);
     }
@@ -388,14 +434,18 @@ int rac1_coll_check(int kind, const RacCollArgs* a) {
     g_count = 0;
     g_logging = 1;
     const int want = run_shadow(kind, a);
+
     g_logging = 0;
     const openrac_vu0_state vu_kernel = openrac_vu0;
+
     for (size_t i = 0; i < g_count; ++i) {
         memcpy(g_blocks[i].after, G(g_blocks[i].at), 16);
     }
+
     for (int r = 0; r < REGIONS; ++r) {
         memcpy(g_regions[r].after, G(g_regions[r].at), g_regions[r].size);
     }
+
     if (deep) {
         memcpy(ram_kernel, G(0), GUEST_RAM_SIZE);
     }
@@ -404,14 +454,18 @@ int rac1_coll_check(int kind, const RacCollArgs* a) {
     for (int r = REGIONS - 1; r >= 0; --r) {
         memcpy(G(g_regions[r].at), g_regions[r].before, g_regions[r].size);
     }
+
     for (size_t i = g_count; i-- > 0;) {
         memcpy(G(g_blocks[i].at), g_blocks[i].before, 16);
         const gaddr b = g_blocks[i].at >> 4;
+
         g_seen[b >> 3] &= (uint8_t)~(1u << (b & 7));
     }
+
     if (deep) {
         memcpy(G(0), ram_before, GUEST_RAM_SIZE);
     }
+
     openrac_vu0 = vu_before;
     rac1_coll_state(NULL, state, &state_size);
 
@@ -419,14 +473,17 @@ int rac1_coll_check(int kind, const RacCollArgs* a) {
     const int got = rac1_coll_host(kind, a);
 
     int said[2] = {0, 0};
+
     if (want != got) {
         differ(kind, a, said, 0, "result: kernel %d, port %d", want, got);
     }
+
     for (size_t i = 0; i < g_count; ++i) {
         compare_bytes(
             kind, a, said, 1, "memory", g_blocks[i].at, g_blocks[i].after, G(g_blocks[i].at), 16
         );
     }
+
     /* The scratchpad is the kernels' working space; the port does not keep it (collision.c). */
     for (int r = 0; r < REGIONS - 2; ++r) {
         compare_bytes(
@@ -443,13 +500,17 @@ int rac1_coll_check(int kind, const RacCollArgs* a) {
     }
     /* The hit registers the port keeps: vf25..vf29 whole, and vf2's w. */
     const uint32_t (*vf)[4] = rac1_coll_vf();
+
     for (int r = 2; r < 30; ++r) {
         if (r > 2 && r < 25) {
             continue;
         }
+
         for (int l = r == 2 ? 3 : 0; l < 4; ++l) {
             uint32_t k;
+
             memcpy(&k, &vu_kernel.vf[r][l], 4);
+
             if (k != vf[r][l]) {
                 differ(
                     kind, a, said, 6, "vf%d.%c: kernel %08x, port %08x", r, "xyzw"[l], k, vf[r][l]
@@ -457,19 +518,24 @@ int rac1_coll_check(int kind, const RacCollArgs* a) {
             }
         }
     }
+
     if (deep) {
         const uint8_t* now = G(0);
+
         for (uint32_t o = 0; o < GUEST_RAM_SIZE; o += 4) {
             if (memcmp(now + o, ram_kernel + o, 4) != 0) {
                 compare_bytes(kind, a, said, 7, "all memory", o, ram_kernel + o, now + o, 4);
             }
         }
     }
+
     if (said[0]) {
         g_bad[kind]++;
     }
+
     if (g_total % 5000 == 0) {
         tally();
     }
+
     return got;
 }

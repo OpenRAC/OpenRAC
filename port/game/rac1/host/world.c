@@ -163,6 +163,7 @@ static gaddr array_base(void) {
 
 static int32_t placed_count(void) {
     const gaddr base = array_base();
+
     const gaddr end =
         main_context() ? GREF(gaddr, OPENRAC_DATA(MOBY_PLACED_END)) : GREF(gaddr, ALT_PLACED_END);
     return base != 0 && end > base ? (int32_t)((end - base) / MOBY_SIZE) : 0;
@@ -177,12 +178,15 @@ static int32_t array_slots(void) {
     if (openrac_guest_ram_size <= GUEST_RAM_SIZE) {
         return 4096;
     }
+
     const gaddr base = array_base();
     const uint32_t load = rac1_moby_generation();
+
     if (base != array_limit_base || load != array_load) {
         array_limit_base = base;
         array_load = load;
         array_limit_slots = 0;
+
         if (base != 0) {
             while (array_limit_slots < KEYS_MAX
                    && GREF(uint8_t, base + (gaddr)array_limit_slots * MOBY_SIZE + MOBY_STATE)
@@ -191,6 +195,7 @@ static int32_t array_slots(void) {
             }
         }
     }
+
     return array_limit_slots;
 }
 
@@ -200,7 +205,9 @@ static int enter_level_context(void) {
     if (main_context()) {
         return 0;
     }
+
     func_L00_00235FF8(0);
+
     return 1;
 }
 
@@ -215,14 +222,17 @@ static void read_keys(void) {
     if (keys_load == rac1_moby_generation() || array_base() == 0) {
         return;
     }
+
     keys_load = rac1_moby_generation();
     memset(key_of, 0xFF, sizeof key_of);
     memset(slot_of, 0xFF, sizeof slot_of);
     const int32_t placed = placed_count();
     int32_t found = 0;
+
     /* Every placed moby has its record; the table runs on past the last for none. */
     for (int32_t record = 0; record < KEYS_MAX && found < placed; ++record) {
         const int16_t slot = GREF(int16_t, FILE_ORDER + 2u * (unsigned)record);
+
         if (slot >= 0 && slot < placed) {
             key_of[slot] = (int16_t)record;
             slot_of[record] = slot;
@@ -233,10 +243,13 @@ static void read_keys(void) {
 
 int32_t rac1_moby_slot(gaddr moby) {
     const gaddr base = array_base();
+
     if (moby < base || base == 0 || (moby - base) % MOBY_SIZE != 0) {
         return -1;
     }
+
     const int32_t slot = (int32_t)((moby - base) / MOBY_SIZE);
+
     return slot < array_slots() ? slot : -1;
 }
 
@@ -244,12 +257,15 @@ gaddr rac1_world_moby_at(int32_t slot) {
     if (!in_level() || slot < 0 || slot >= array_slots()) {
         return 0;
     }
+
     const gaddr base = array_base();
     const gaddr m = base + (gaddr)slot * MOBY_SIZE;
+
     /* Gone or free. */
     if (GREF(uint8_t, m + MOBY_STATE) >= 0x80) {
         return 0;
     }
+
     /* Past the array's end, which is the first 0xFF: a respawn leaves the spawned mobys of before
      * there as they were, looking alive, their grid cells cleared under them (DeleteMoby traps). */
     for (int32_t s = placed_count(); s < slot; ++s) {
@@ -257,6 +273,7 @@ gaddr rac1_world_moby_at(int32_t slot) {
             return 0;
         }
     }
+
     return m;
 }
 
@@ -264,25 +281,31 @@ int rac1_world_mobys(openrac_game_moby_state* out, int max) {
     if (!in_level()) {
         return 0;
     }
+
     read_keys();
     const gaddr base = array_base();
     const int32_t placed = placed_count();
     const int32_t slots = array_slots();
     int n = 0;
+
     for (int32_t slot = 0; slot < slots; ++slot) {
         const gaddr m = base + (gaddr)slot * MOBY_SIZE;
         const uint8_t state = GREF(uint8_t, m + MOBY_STATE);
+
         /* 0xFF ends the array; other states past 0x80 are free or dead slots, of which a placed
          * one deleted is listed (dead: the mods learn of a kill from it, never from an absence). */
         if (state == 0xFF) {
             break;
         }
+
         if (state >= 0x80 && !(state == STATE_DELETED && slot < placed)) {
             continue;
         }
+
         if (n < max) {
             openrac_game_moby_state* s = &out[n];
             const gaddr cls = GREF(gaddr, m + MOBY_CLASS);
+
             s->slot = slot;
             s->key = slot < placed ? key_of[slot] : -1;
             s->oclass = GREF(int16_t, m + MOBY_OCLASS);
@@ -298,31 +321,39 @@ int rac1_world_mobys(openrac_game_moby_state* out, int max) {
                        : 0u)
                 | (state < 0x80 && GREF(uint8_t, m + MOBY_DRAWN) != 0 ? FLAG_DRAWN : 0u);
             s->state = state;
+
             for (unsigned i = 0; i < 3; ++i) {
                 s->position[i] = GREF(float, m + MOBY_POS + 4u * i);
                 s->rotation[i] = GREF(float, m + MOBY_ROT + 4u * i);
             }
+
             s->scale = GREF(float, m + MOBY_SCALE);
             /* As the hero's pose: a blend's target seq and the key it arrives at. */
             const uint8_t seq = GREF(uint8_t, m + MOBY_SEQ);
             const uint8_t target = GREF(uint8_t, m + MOBY_TARGET_SEQ);
+
             s->seq = target;
             s->next_frame = GREF(uint8_t, m + MOBY_NEXT_FRAME);
             s->frame = seq != target ? s->next_frame : GREF(uint8_t, m + MOBY_FRAME);
             s->anim_time = seq != target ? 0.0f : GREF(float, m + MOBY_ANIM_TIME);
             s->anim_speed = GREF(float, m + MOBY_ANIM_SPEED);
         }
+
         ++n;
     }
+
     return n;
 }
 
 int32_t rac1_world_moby_key(gaddr moby) {
     const int32_t slot = in_level() ? rac1_moby_slot(moby) : -1;
+
     if (slot < 0 || slot >= KEYS_MAX) {
         return -1;
     }
+
     read_keys();
+
     return key_of[slot];
 }
 
@@ -331,7 +362,9 @@ int32_t rac1_world_moby_uid(int32_t slot) {
     if (!in_level() || slot < 0 || slot >= placed_count()) {
         return -1;
     }
+
     const uint16_t uid = GREF(uint16_t, array_base() + (gaddr)slot * MOBY_SIZE + MOBY_UID);
+
     return uid != 0xFFFFu ? uid : -1;
 }
 
@@ -340,7 +373,9 @@ int32_t rac1_world_moby_mission(int32_t slot) {
     if (!in_level() || slot < 0 || slot >= array_slots()) {
         return -1;
     }
+
     const uint8_t mission = GREF(uint8_t, array_base() + (gaddr)slot * MOBY_SIZE + MOBY_MISSION);
+
     return mission != 0xFFu ? mission : -1;
 }
 
@@ -350,7 +385,9 @@ int32_t rac1_world_moby_class(gaddr moby) {
     if (!in_level() || moby == 0 || moby > openrac_guest_ram_size - (MOBY_OCLASS + 2u)) {
         return -1;
     }
+
     const int32_t oclass = GREF(int16_t, moby + MOBY_OCLASS);
+
     return oclass >= 0 ? oclass : -1;
 }
 
@@ -358,14 +395,17 @@ int32_t rac1_world_moby_slot(int32_t key) {
     if (!in_level() || key < 0 || key >= KEYS_MAX) {
         return -1;
     }
+
     read_keys();
     const int32_t slot = slot_of[key];
+
     return slot >= 0 && rac1_world_moby_at(slot) != 0 ? slot : -1;
 }
 
 void rac1_world_moby_kill(gaddr moby) {
     if (moby != 0 && GREF(uint8_t, moby + MOBY_STATE) < 0x80) {
         const int entered = enter_level_context();
+
         killing = 1;
         func_0020D678(moby);
         killing = 0;
@@ -387,6 +427,7 @@ static int held_piece(gaddr moby) {
             return i;
         }
     }
+
     return -1;
 }
 
@@ -394,6 +435,7 @@ void rac1_world_moby_hide(gaddr moby, int hidden) {
     if (moby == 0) {
         return;
     }
+
     if (!hidden) {
         /* Shown again: forgotten wherever it was hidden, held now or not (a piece put away before
          * the mod showed it again, whose address the next piece in its slot may take). */
@@ -403,18 +445,23 @@ void rac1_world_moby_hide(gaddr moby, int hidden) {
             }
         }
     }
+
     if (GREF(uint8_t, moby + MOBY_STATE) >= 0x80) {
         return;
     }
+
     const uint16_t mode = GREF(uint16_t, moby + MOBY_MODE);
+
     GREF(uint16_t, moby + MOBY_MODE) =
         (uint16_t)(hidden ? mode | 0x1u : mode & (uint16_t)~MODE_HIDDEN);
     const int piece = in_level() && main_context() ? held_piece(moby) : -1;
+
     if (piece >= 0) {
         if (held_hidden_load != rac1_moby_generation()) {
             memset(held_hidden, 0, sizeof held_hidden);
             held_hidden_load = rac1_moby_generation();
         }
+
         held_hidden[piece] = hidden ? moby : 0;
         held_hidden_class[piece] = GREF(int16_t, moby + MOBY_OCLASS);
     }
@@ -427,19 +474,24 @@ void rac1_world_moby_hide(gaddr moby, int hidden) {
  * mod showed the old piece again. A piece taken out again is shown, unless the mod hides it again. */
 void func_L00_00233950(void) {
     func_L00_00233950__game();
+
     if (held_hidden_load != rac1_moby_generation()) {
         return;
     }
+
     for (int i = 0; i < HERO_PIECE_SLOTS * 2; ++i) {
         const gaddr m = held_hidden[i];
+
         if (m == 0) {
             continue;
         }
+
         if (held_piece(m) != i || GREF(uint8_t, m + MOBY_STATE) >= 0x80
             || GREF(int16_t, m + MOBY_OCLASS) != held_hidden_class[i]) {
             held_hidden[i] = 0;
             continue;
         }
+
         GREF(uint16_t, m + MOBY_MODE) |= 0x1u;
     }
 }
@@ -448,9 +500,11 @@ void func_L00_00233950(void) {
  * a mod that wants to know why a moby left the level (interface 1.9, moby_deletion). */
 void func_0020D678(gaddr moby) {
     const int32_t slot = in_level() && main_context() ? rac1_moby_slot(moby) : -1;
+
     if (slot >= 0 && slot < KEYS_MAX && GREF(uint8_t, moby + MOBY_STATE) < 0x80) {
         const gaddr by = rac1_updating_moby();
         const int32_t by_slot = by != 0 ? rac1_moby_slot(by) : -1;
+
         deletions[slot].by = by_slot;
         deletions[slot].by_class = by_slot >= 0 ? GREF(int16_t, by + MOBY_OCLASS) : -1;
         deletions[slot].oclass = GREF(int16_t, moby + MOBY_OCLASS);
@@ -458,6 +512,7 @@ void func_0020D678(gaddr moby) {
         deletions[slot].seen = 1;
         deletions[slot].loads = rac1_moby_generation();
     }
+
     func_0020D678__game(moby);
 }
 
@@ -466,11 +521,13 @@ int rac1_world_moby_deletion(int32_t slot, openrac_game_moby_deletion* out) {
         || deletions[slot].loads != rac1_moby_generation()) {
         return 0;
     }
+
     out->by = deletions[slot].by;
     out->by_class = deletions[slot].by_class;
     out->by_mod = deletions[slot].by_mod;
     out->oclass = deletions[slot].oclass;
     out->loads = deletions[slot].loads;
+
     return 1;
 }
 
@@ -478,9 +535,12 @@ gaddr rac1_world_create_moby(int32_t oclass) {
     if (!in_level() || oclass < 0) {
         return 0;
     }
+
     const int entered = enter_level_context();
     const gaddr m = func_0020D348(oclass);
+
     leave_level_context(entered);
+
     return m;
 }
 
@@ -488,14 +548,17 @@ int32_t rac1_world_moby_spawn(int32_t oclass) {
     if (!in_level() || oclass < 0) {
         return -1;
     }
+
     const int entered = enter_level_context();
     const gaddr m = func_0020D348(oclass);
+
     /* No room, or a class the level has not loaded (InitMobyInstance leaves it undrawn). */
     if (m != 0 && GREF(gaddr, m + MOBY_CLASS) == 0) {
         func_0020D678(m);
         leave_level_context(entered);
         return -1;
     }
+
     /* CreateMoby leaves the distances it is updated and drawn within at 0 (never in range): the
      * game's spawners set them (spawn_bolt_by_value 0x40, others 0xFF), its visible byte and its
      * occlusion bits. A mod's moby gets what the spawners give where CreateMoby left nothing: a
@@ -504,12 +567,15 @@ int32_t rac1_world_moby_spawn(int32_t oclass) {
         if (GREF(uint8_t, m + MOBY_DIST) == 0) {
             GREF(uint8_t, m + MOBY_DIST) = 0xFFu;
         }
+
         if (GREF(int16_t, m + MOBY_DRAW_DIST) == 0) {
             GREF(int16_t, m + MOBY_DRAW_DIST) = 0xFF;
         }
+
         if (GREF(uint16_t, m + MOBY_OCCLUSION) == 0) {
             GREF(uint16_t, m + MOBY_OCCLUSION) = 0x7F80u;
         }
+
         GREF(uint8_t, m + MOBY_DRAWN) = 1;
         /* Some classes come out of CreateMoby left out of the moby loop (mode 0x2 not run, 0x4
          * matrix kept, 0x40 animation not advanced: Clank's, class 10, which the game's scenes
@@ -518,7 +584,9 @@ int32_t rac1_world_moby_spawn(int32_t oclass) {
          * sphere the draw test took it as a point at the level's origin, and close views lost it). */
         GREF(uint16_t, m + MOBY_MODE) = (uint16_t)(GREF(uint16_t, m + MOBY_MODE) & ~0x46u);
     }
+
     leave_level_context(entered);
+
     return m != 0 ? rac1_moby_slot(m) : -1;
 }
 
@@ -530,23 +598,30 @@ void rac1_world_stand_in(const float position[3], gaddr moby) {
     if (stand.on || !in_level() || !main_context()) {
         return;
     }
+
     stand.on = 1;
     /* The position, the ground point and the body's centre, moved by the same step. */
     static const unsigned offsets[3] = {0x80u, 0xC0u, 0xD0u};
     float step[3];
+
     for (unsigned c = 0; c < 3; ++c) {
         step[c] = position[c] - GREF(float, HERO + 0x80u + 4u * c);
     }
+
     for (unsigned i = 0; i < 3; ++i) {
         memcpy(stand.motion[i], G(HERO + offsets[i]), 16);
+
         for (unsigned c = 0; c < 3; ++c) {
             GREF(float, HERO + offsets[i] + 4u * c) += step[c];
         }
     }
+
     stand.moby = GREF(gaddr, HERO_MOBY);
     stand.state = GREF(int32_t, HERO_STATE);
+
     if (moby != 0) {
         GREF(gaddr, HERO_MOBY) = moby;
+
         /* A figure is solid only for this update, as the hero is: an enemy's beam, shot or blast
          * (the collision queries, which look for the hero's moby where it stands) finds it. Not for
          * a player's own shots, which would stop at the figure (play.c: it is solid for nothing
@@ -557,6 +632,7 @@ void rac1_world_stand_in(const float position[3], gaddr moby) {
                 GREF(int32_t, stand.moby + MOBY_COLLISION_OFF);
         }
     }
+
     rac1_hero_guard_begin();
 }
 
@@ -564,6 +640,7 @@ void rac1_world_stand_in_as(
     const float position[3], gaddr moby, int32_t state, int32_t health, uint32_t flags
 ) {
     rac1_world_stand_in(position, moby);
+
     if (rac1_hero_guarded()) {
         rac1_hero_guard_show(state, health, flags);
     }
@@ -573,21 +650,27 @@ void rac1_stand_in_end(gaddr updated) {
     if (!stand.on) {
         return;
     }
+
     rac1_hero_guard_end(updated);
     static const unsigned offsets[3] = {0x80u, 0xC0u, 0xD0u};
+
     for (unsigned i = 0; i < 3; ++i) {
         memcpy(G(HERO + offsets[i]), stand.motion[i], 16);
     }
+
     GREF(gaddr, HERO_MOBY) = stand.moby;
+
     if (stand.solid != 0) {
         GREF(int32_t, stand.solid + MOBY_COLLISION_OFF) = -1;
         stand.solid = 0;
     }
+
     stand.on = 0;
     /* A script's hold that was for the player standing in: this game's hero goes on. Not a hero at
      * no health, whom the game keeps down (a dying state refuses a new one, hero_down.c): nothing
      * here may stand him up. */
     const int32_t state = GREF(int32_t, HERO_STATE);
+
     if (state != stand.state && rac1_camera_hold_state(state) && GREF(int32_t, HERO_HEALTH) > 0) {
         rac1_camera_script_free_hero();
     }
@@ -631,54 +714,73 @@ static struct {
 
 static int in_trigger_zone(gaddr moby, gaddr vars, const float place[3]) {
     const float radius = GREF(float, vars + TRIGGER_RADIUS);
+
     if (radius > 0.0f) {
         float d2 = 0.0f;
+
         for (unsigned c = 0; c < 3; ++c) {
             const float d = GREF(float, moby + MOBY_POS + 4u * c) - place[c];
+
             d2 += d * d;
         }
+
         if (d2 < radius * radius) {
             return 1;
         }
     }
+
     GFRAME(point, 16);
+
     for (unsigned c = 0; c < 3; ++c) {
         GREF(float, point + 4u * c) = place[c];
     }
+
     GREF(float, point + 12u) = 1.0f;
     const int32_t path = GREF(int32_t, vars + TRIGGER_PATH);
+
     if (path != -1) {
         const gaddr polygon = GREF(gaddr, TRIGGER_PATHS + 4u * (uint32_t)path);
+
         if (func_L00_0025A778(point, polygon + 0x10u, GREF(int32_t, polygon)) != 0) {
             return 1;
         }
     }
+
     for (unsigned i = 0; i < TRIGGER_VOLUME_COUNT; ++i) {
         const int32_t volume = GREF(int32_t, vars + TRIGGER_VOLUMES + 4u * i);
+
         if (volume != -1 && func_00215570(point, volume) != 0) {
             return 1;
         }
     }
+
     return 0;
 }
 
 static void trigger_sees_the_party(gaddr moby) {
     const gaddr vars = GREF(gaddr, moby + MOBY_PVARS);
+
     if (eyes_count == 0 || vars == 0 || GREF(uint8_t, moby + MOBY_STATE) == 0) {
         return;
     }
+
     const int use_camera = GREF(int8_t, vars + TRIGGER_USE_CAMERA) != 0;
     const gaddr own = use_camera ? TRIGGER_CAMERA : HERO + 0x80u;
     float place[3];
+
     memcpy(place, G(own), sizeof place);
+
     if (in_trigger_zone(moby, vars, place)) {
         return;
     }
+
     for (int i = 0; i < eyes_count; ++i) {
         const float* eye = eyes_xyz + 3 * i;
+
         if (!in_trigger_zone(moby, vars, eye)) {
             continue;
         }
+
         if (use_camera) {
             memcpy(trigger.camera, G(TRIGGER_CAMERA), sizeof trigger.camera);
             memcpy(G(TRIGGER_CAMERA), eye, 3 * sizeof(float));
@@ -686,6 +788,7 @@ static void trigger_sees_the_party(gaddr moby) {
         } else {
             rac1_world_stand_in(eye, 0);
         }
+
         return;
     }
 }
@@ -702,24 +805,31 @@ int rac1_moby_gate(gaddr moby, int phase) {
     if (openrac_game_moby_update == NULL || !main_context()) {
         return 0;
     }
+
     if (phase != 0) {
         trigger_done();
         return openrac_game_moby_update(rac1_moby_slot(moby), phase);
     }
+
     rac1_metal_detect(moby);
+
     if (GREF(int16_t, moby + MOBY_OCLASS) == TRIGGER_CLASS) {
         trigger_sees_the_party(moby);
     }
+
     const int skip = openrac_game_moby_update(rac1_moby_slot(moby), phase);
+
     if (skip) {
         trigger_done();
         rac1_stand_in_end(moby);
     }
+
     return skip;
 }
 
 void rac1_world_eyes(const float* xyz, int count) {
     eyes_count = count < 0 ? 0 : count > EYES_MAX ? EYES_MAX : count;
+
     if (eyes_count > 0) {
         memcpy(eyes_xyz, xyz, sizeof(float) * 3u * (unsigned)eyes_count);
     }
@@ -736,13 +846,17 @@ static void hit_tell(gaddr victim, gaddr record);
  * changed), told to the mods; taken back when they say so. */
 static void hit_written(gaddr victim, uint8_t before, const uint8_t* old) {
     const uint8_t index = GREF(uint8_t, victim + MOBY_HIT);
+
     if (index == 0xFF || index >= 64 || !main_context()) {
         return;
     }
+
     const gaddr record = HIT_RING + (gaddr)index * HIT_SIZE;
+
     if (index == before && memcmp(old, G(record), HIT_SIZE) == 0) {
         return; /* refused: a fresher hit stands */
     }
+
     hit_tell(victim, record);
 }
 
@@ -750,9 +864,11 @@ static void hit_written(gaddr victim, uint8_t before, const uint8_t* old) {
  * template), told to the mods as a posted one is. */
 void rac1_world_hit_recorded(gaddr victim) {
     const uint8_t index = GREF(uint8_t, victim + MOBY_HIT);
+
     if (index == 0xFF || index >= 64 || !main_context()) {
         return;
     }
+
     hit_tell(victim, HIT_RING + (gaddr)index * HIT_SIZE);
 }
 
@@ -764,15 +880,20 @@ static void hit_tell(gaddr victim, gaddr record) {
         rac1_figure_hit_dropped("hit");
         return;
     }
+
     if (openrac_game_moby_hit == NULL) {
         return;
     }
+
     float position[3], velocity[3];
+
     for (unsigned c = 0; c < 3; ++c) {
         position[c] = GREF(float, record + 4u * c);
         velocity[c] = GREF(float, record + 0x10u + 4u * c);
     }
+
     const gaddr attacker = GREF(gaddr, record + HIT_ATTACKER);
+
     if (openrac_game_moby_hit(
             rac1_moby_slot(victim),
             attacker != 0 ? rac1_moby_slot(attacker) : -1,
@@ -788,9 +909,11 @@ static void hit_tell(gaddr victim, gaddr record) {
 /* What a hit call's victim had before it: its index and that record. */
 static uint8_t hit_before(gaddr victim, uint8_t old[HIT_SIZE]) {
     const uint8_t index = GREF(uint8_t, victim + MOBY_HIT);
+
     if (index < 64) {
         memcpy(old, G(HIT_RING + (gaddr)index * HIT_SIZE), HIT_SIZE);
     }
+
     return index;
 }
 
@@ -800,6 +923,7 @@ static uint8_t hit_before(gaddr victim, uint8_t old[HIT_SIZE]) {
 void func_L00_0025AC00(gaddr victim, int attacker, int mask, gaddr pos, gaddr vel, float damage) {
     uint8_t old[HIT_SIZE];
     const uint8_t before = hit_before(victim, old);
+
     func_L00_0025AC00__game(victim, attacker, mask, pos, vel, damage);
     hit_written(victim, before, old);
 }
@@ -807,6 +931,7 @@ void func_L00_0025AC00(gaddr victim, int attacker, int mask, gaddr pos, gaddr ve
 void func_L00_0025AC00(gaddr victim, float damage, int attacker, int mask, gaddr pos, gaddr vel) {
     uint8_t old[HIT_SIZE];
     const uint8_t before = hit_before(victim, old);
+
     func_L00_0025AC00__game(victim, damage, attacker, mask, pos, vel);
     hit_written(victim, before, old);
 }
@@ -816,6 +941,7 @@ void func_L00_0025AC00(gaddr victim, float damage, int attacker, int mask, gaddr
 void func_L00_0025AAC0(gaddr victim, gaddr source) {
     uint8_t old[HIT_SIZE];
     const uint8_t before = hit_before(victim, old);
+
     func_L00_0025AAC0__game(victim, source);
     hit_written(victim, before, old);
 }
@@ -831,7 +957,9 @@ void rac1_world_post_hit(
     if (victim == 0 || !in_level()) {
         return;
     }
+
     GFRAME(vectors, 32);
+
     for (unsigned c = 0; c < 4; ++c) {
         GREF(float, vectors + 4u * c) = c < 3 ? position[c] : 1.0f;
         GREF(float, vectors + 0x10u + 4u * c) = c < 3 ? velocity[c] : 0.0f;
@@ -915,6 +1043,7 @@ static struct {
 
 static void swap_view(void) {
     uint8_t held[CAMERA_BYTES];
+
     memcpy(held, G(OPENRAC_DATA(CAMERA_BLOCK)), CAMERA_BYTES);
     memcpy(G(OPENRAC_DATA(CAMERA_BLOCK)), level_view.camera, CAMERA_BYTES);
     memcpy(level_view.camera, held, CAMERA_BYTES);
@@ -935,10 +1064,12 @@ static struct {
 
 static void note_menu_run(int32_t how) {
     const uint32_t load = rac1_moby_generation();
+
     if (menu_runs.load != load) {
         menu_runs.load = load;
         menu_runs.ticks = 0;
     }
+
     ++menu_runs.ticks;
     menu_runs.last = how;
 }
@@ -963,6 +1094,7 @@ static void run_world_under_menu(int pause_menu) {
     const int first = main_context();
     const uint32_t load = rac1_moby_generation();
     int swapped = 0;
+
     if (pause_menu && first) {
         memcpy(level_view.camera, G(OPENRAC_DATA(CAMERA_BLOCK)), CAMERA_BYTES);
         memcpy(level_view.view, G(OPENRAC_DATA(VIEW_CONTEXT)), VIEW_BYTES);
@@ -975,10 +1107,12 @@ static void run_world_under_menu(int pause_menu) {
     note_menu_run(!pause_menu ? 5 : first ? 2 : swapped ? 3 : 4);
     const int entered = enter_level_context();
     const uint32_t coll_off = GREF(uint32_t, COLL_STAMP) & COLL_OFF;
+
     GREF(uint32_t, COLL_STAMP) &= ~COLL_OFF;
     draw_lists_start();
     func_00213C78();
     GREF(uint32_t, COLL_STAMP) |= coll_off;
+
     if (pause_menu && live_picture && (first || swapped)) {
         openrac_game_world_under_menu();
         openrac_game_draw(OPENRAC_DRAW_SKY);
@@ -986,7 +1120,9 @@ static void run_world_under_menu(int pause_menu) {
         openrac_game_draw(OPENRAC_DRAW_TIES | OPENRAC_DRAW_SHRUBS | OPENRAC_DRAW_MOBYS);
         func_00218B10();
     }
+
     leave_level_context(entered);
+
     if (swapped) {
         swap_view();
     }
@@ -1009,11 +1145,13 @@ int rac1_world_camera_position(float out[3]) {
     if (!in_level()) {
         return 0;
     }
+
     if (!main_context() && level_view.load == rac1_moby_generation()) {
         memcpy(out, level_view.camera + 0x140, 3 * sizeof(float));
     } else {
         memcpy(out, G(OPENRAC_DATA(CAMERA_POSITION)), 3 * sizeof(float));
     }
+
     return 1;
 }
 
@@ -1028,32 +1166,44 @@ int rac1_world_moby_run(int32_t slot, openrac_game_moby_run* out) {
     if (!in_level()) {
         return 0;
     }
+
     out->ran = rac1_moby_run(slot, &out->runs, out->camera);
     const uint32_t load = rac1_moby_generation();
+
     out->menu_ticks = menu_runs.load == load ? menu_runs.ticks : 0;
     out->menu = menu_runs.load == load ? menu_runs.last : 0;
+
     if (level_view.load == load) {
         memcpy(out->level_camera, level_view.camera + 0x140, sizeof out->level_camera);
     }
+
     out->level_mode = GREF(int, LEVEL_MODE);
     out->context = main_context() ? 0 : 1;
     const gaddr base = array_base();
+
     if (slot < 0 || slot >= KEYS_MAX || base == 0) {
         return 1;
     }
+
     const gaddr m = base + (gaddr)slot * MOBY_SIZE;
+
     /* A free or dead slot, or the array's end (a slot moby_list gave is read, never one past). */
     if (GREF(uint8_t, m + MOBY_STATE) >= 0x80) {
         return 1;
     }
+
     out->update_dist = GREF(uint8_t, m + MOBY_DIST);
     out->draw_dist = GREF(int16_t, m + MOBY_DRAW_DIST);
     out->drawn = GREF(uint8_t, m + MOBY_DRAWN);
     float sum = 0.0f;
+
     for (unsigned i = 0; i < 3; ++i) {
         const float d = GREF(float, m + MOBY_POS + 4u * i) - out->camera[i];
+
         sum += d * d;
     }
+
     out->distance = sqrtf(sum);
+
     return 1;
 }

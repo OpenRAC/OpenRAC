@@ -18,10 +18,13 @@
 /* The hero at `at` one tick nearer to `wanted`. */
 static inline void grab_step(float at[3], const float wanted[3]) {
     float d2 = 0.0f;
+
     for (int i = 0; i < 3; ++i) {
         d2 += (wanted[i] - at[i]) * (wanted[i] - at[i]);
     }
+
     const float share = d2 > GRAB_SNAP * GRAB_SNAP ? 1.0f : GRAB_SHARE;
+
     for (int i = 0; i < 3; ++i) {
         at[i] += (wanted[i] - at[i]) * share;
     }

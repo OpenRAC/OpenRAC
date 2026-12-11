@@ -61,16 +61,22 @@ static void panel_animation(int slot, int seq, int last, float speed) {
     if (slot < 0 || slot >= PANEL_SLOT_COUNT || seq < 0) {
         return;
     }
+
     const gaddr moby = GREF(gaddr, PANEL_SLOTS + 4u * (unsigned)slot);
+
     /* The menu's mobys exist only while it is open. */
     if (moby == 0) {
         return;
     }
+
     int frame = 0;
+
     if (last) {
         const gaddr seqs = GREF(gaddr, moby + MOBY_CLASS) + CLASS_SEQS;
+
         frame = (int)GREF(uint8_t, GREF(gaddr, seqs + 4u * (unsigned)seq) + SEQ_FRAMES) - 1;
     }
+
     func_00213D28(moby, seq, frame);
     GREF(float, moby + MOBY_ANIM_SPEED) = speed;
 }

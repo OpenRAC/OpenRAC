@@ -19,10 +19,13 @@ static inline void rac1_water_bomb_after(gaddr moby, int pending) {
     if (!pending || GREF(uint8_t, moby + 0xBCu) == 0) {
         return;
     }
+
     float point[3];
+
     for (unsigned axis = 0; axis < 3; ++axis) {
         point[axis] = GREF(float, moby + 0x10u + 4u * axis);
     }
+
     openrac_game_water_explosion(point, 3.f, 1.6f);
 }
 #endif

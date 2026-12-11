@@ -26,11 +26,14 @@ static int has_sequence(gaddr pclass, int seq) {
 void func_L00_00232C10(int seq, int frame, float time) {
     const gaddr moby = GREF(gaddr, HERO_MOBY);
     const gaddr pclass = moby != 0 ? GREF(gaddr, moby + 0x24u) : 0;
+
     if (pclass != 0 && !has_sequence(pclass, seq)) {
         static int logged = -1;
         const int fallback = has_sequence(pclass, SWIM_SEQUENCE) ? SWIM_SEQUENCE : -1;
+
         if (logged != seq) {
             char line[96];
+
             snprintf(
                 line,
                 sizeof(line),
@@ -41,10 +44,13 @@ void func_L00_00232C10(int seq, int frame, float time) {
             openrac_game_warn(line);
             logged = seq;
         }
+
         if (fallback < 0) {
             return;
         }
+
         seq = fallback;
     }
+
     func_L00_00232C10__game(seq, frame, time);
 }

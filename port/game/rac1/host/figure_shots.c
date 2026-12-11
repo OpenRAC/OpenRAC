@@ -154,6 +154,7 @@ static uint32_t ticks_in;
 
 /* The figures' mobys made here that have outlived their figure's say: still a figure's. */
 #define LIVE 48
+
 static struct {
     gaddr moby;
     int32_t oclass;
@@ -172,10 +173,12 @@ static void clear_shot(openrac_game_shot2* s, int32_t item) {
 
 static void note_shot(const openrac_game_shot2* s) {
     const int max = (int)(sizeof shots / sizeof shots[0]);
+
     if (shot_count == max) {
         memmove(&shots[0], &shots[1], sizeof shots[0] * (size_t)(max - 1));
         --shot_count;
     }
+
     shots[shot_count++] = *s;
 }
 
@@ -205,6 +208,7 @@ static int32_t key_of_target(gaddr target) {
 static gaddr target_of_key(int32_t key) {
     const int32_t slot = key >= 0 ? rac1_world_moby_slot(key) : -1;
     const gaddr moby = slot >= 0 ? rac1_world_moby_at(slot) : 0;
+
     return moby != 0 && GREF(uint8_t, moby + MOBY_STATE) < 0x80 ? moby : 0;
 }
 
@@ -216,6 +220,7 @@ gaddr func_L00_002CC3C0(
 ) {
     if (!firing_for_figure && owner != 0 && owner == GREF(gaddr, HERO_MOBY)) {
         openrac_game_shot2 s;
+
         clear_shot(&s, ITEM_BLASTER);
         read_vector(s.position, start);
         s.aim[0] = yaw;
@@ -225,21 +230,27 @@ gaddr func_L00_002CC3C0(
         s.target_key = key_of_target(target);
         note_shot(&s);
     }
+
     return func_L00_002CC3C0__game(owner, start, target, yaw, pitch, yaw0, pitch0);
 }
 
 /* launch_bomb: a bomb the hero's glove throws noted, with its velocity as launched. */
 void func_L00_002AE278(gaddr pos, gaddr bomb, gaddr velocity) {
     func_L00_002AE278__game(pos, bomb, velocity);
+
     if (firing_for_figure || bomb == 0) {
         return;
     }
+
     const gaddr pvars = GREF(gaddr, bomb + MOBY_PVARS);
     const gaddr hand = hand_moby();
+
     if (pvars == 0 || hand == 0 || GREF(gaddr, pvars + 0x50u) != hand) {
         return;
     }
+
     openrac_game_shot2 s;
+
     clear_shot(&s, ITEM_BOMB_GLOVE);
     read_vector(s.position, bomb + MOBY_POS);
     read_vector(s.velocity, pvars);
@@ -259,6 +270,7 @@ gaddr func_L00_002B0F58(
 ) {
     if (!firing_for_figure && owner != 0 && owner == hand_moby()) {
         openrac_game_shot2 s;
+
         clear_shot(&s, ITEM_DEVASTATOR);
         read_vector(s.position, start);
         s.aim[0] = yaw;
@@ -269,13 +281,17 @@ gaddr func_L00_002B0F58(
         s.target_key = key_of_target(target);
         note_shot(&s);
     }
+
     return func_L00_002B0F58__game(owner, start, target, yaw, pitch, height, yaw0, pitch0);
 }
 
 /* spawn_ryno_rocket: the hero's noted, with his target. */
-gaddr func_L00_002CE390(int owner, gaddr start, gaddr target, float height, float yaw, float pitch) {
+gaddr func_L00_002CE390(
+    int owner, gaddr start, gaddr target, float height, float yaw, float pitch
+) {
     if (!firing_for_figure && owner != 0 && (gaddr)owner == hand_moby()) {
         openrac_game_shot2 s;
+
         clear_shot(&s, ITEM_RYNO);
         read_vector(s.position, start);
         s.aim[0] = yaw;
@@ -284,22 +300,28 @@ gaddr func_L00_002CE390(int owner, gaddr start, gaddr target, float height, floa
         s.target_key = key_of_target(target);
         note_shot(&s);
     }
+
     return func_L00_002CE390__game(owner, start, target, height, yaw, pitch);
 }
 
 /* A thrown thing noted as its release left it. */
 static void note_thrown(int32_t item, gaddr moby, unsigned velocity) {
     const gaddr pvars = GREF(gaddr, moby + MOBY_PVARS);
+
     if (pvars == 0) {
         return;
     }
+
     openrac_game_shot2 s;
+
     clear_shot(&s, item);
     read_vector(s.position, moby + MOBY_POS);
     read_vector(s.velocity, pvars + velocity);
+
     if (item == ITEM_MINE_GLOVE) {
         s.aux[AUX_MINE_TIMER] = (float)GREF(int16_t, pvars + MINE_TIMER);
     }
+
     note_shot(&s);
 }
 
@@ -333,6 +355,7 @@ static void sent_track(
     int from_figure
 ) {
     openrac_game_shot2 s;
+
     clear_shot(&s, item);
     s.flags = flags;
     memcpy(s.position, position, sizeof s.position);
@@ -346,70 +369,87 @@ static void sent_track(
 /* What the hand does now: its item for a firing weapon (0 for none), its line from the hero. */
 static int32_t hand_firing(float* start, float* line) {
     const gaddr hand = hand_moby();
+
     if (hand == 0 || GREF(uint8_t, hand + MOBY_STATE) >= 0x80) {
         return 0;
     }
+
     const gaddr hero = GREF(gaddr, HERO_MOBY);
     const gaddr pvars = GREF(gaddr, hand + MOBY_PVARS);
     const int firing = GREF(uint8_t, hand + MOBY_STATE) == STATE_FIRING;
+
     float facing[3], from[3], here[3];
     read_vector(facing, HERO_FACING);
     read_vector(from, hand + MOBY_POS);
     read_vector(here, hero + MOBY_POS);
-    const float length = sqrtf(facing[0] * facing[0] + facing[1] * facing[1] + facing[2] * facing[2]);
+    const float length =
+        sqrtf(facing[0] * facing[0] + facing[1] * facing[1] + facing[2] * facing[2]);
     const float unit = length > 0.0f ? 1.0f / length : 0.0f;
     int32_t item = 0;
     float reach = 0.0f;
+
     switch (GREF(int16_t, hand + MOBY_OCLASS)) {
         case CLASS_PYROCITOR:
             if (firing) {
                 item = ITEM_PYROCITOR;
                 reach = FLAME_REACH;
             }
+
             break;
         case CLASS_TESLA_CLAW:
             if (firing && pvars != 0) {
                 item = ITEM_TESLA_CLAW;
                 float tip[3];
+
                 read_vector(from, pvars);
                 read_vector(tip, pvars + TESLA_TIP);
+
                 for (unsigned c = 0; c < 3; ++c) {
                     start[c] = from[c] - here[c];
                     line[c] = tip[c] - from[c];
                 }
+
                 return item;
             }
+
             break;
         case CLASS_MORPH_O_RAY:
             if (pvars != 0 && GREF(int16_t, pvars + MORPH_TIMER) != 0) {
                 item = ITEM_MORPH_O_RAY;
                 const float yaw = GREF(float, pvars + MORPH_YAW);
                 const float pitch = GREF(float, pvars + MORPH_PITCH);
+
                 read_vector(from, pvars);
                 facing[0] = cosf(pitch) * cosf(yaw);
                 facing[1] = cosf(pitch) * sinf(yaw);
                 facing[2] = sinf(pitch);
                 reach = BEAM_REACH;
+
                 for (unsigned c = 0; c < 3; ++c) {
                     start[c] = from[c] - here[c];
                     line[c] = facing[c] * reach;
                 }
+
                 return item;
             }
+
             break;
         case CLASS_SUCK_CANNON:
             if (firing) {
                 item = ITEM_SUCK_CANNON;
                 reach = SUCK_REACH;
             }
+
             break;
         default:
             break;
     }
+
     for (unsigned c = 0; c < 3; ++c) {
         start[c] = from[c] - here[c];
         line[c] = facing[c] * unit * reach;
     }
+
     return item;
 }
 
@@ -417,78 +457,105 @@ static void poll_hand(void) {
     static int32_t item_on;
     float start[3] = {0.0f, 0.0f, 0.0f}, line[3] = {0.0f, 0.0f, 0.0f};
     const int32_t item = hand_firing(start, line);
+
     /* The weapon changed under a track: the old one ends first. */
     if (item_on != 0 && item != item_on) {
         const uint32_t flags = shot_track_out(&tracks_out[TRACK_HAND], 0, ticks_out, HAND_EVERY);
+
         if (flags != 0) {
             sent_track(item_on, TRACK_HAND, flags, start, line, 0, 1);
         }
+
         item_on = 0;
     }
-    const uint32_t flags = shot_track_out(&tracks_out[TRACK_HAND], item != 0, ticks_out, HAND_EVERY);
+
+    const uint32_t flags =
+        shot_track_out(&tracks_out[TRACK_HAND], item != 0, ticks_out, HAND_EVERY);
+
     if (flags != 0 && item != 0) {
         sent_track(item, TRACK_HAND, flags, start, line, 0, 1);
     }
+
     item_on = item;
 }
 
 static void poll_visibomb(void) {
     const gaddr missile = GREF(gaddr, HERO_VISIBOMB);
     const int on = alive_as(missile, CLASS_VISIBOMB_MISSILE);
+
     static float was[3], step[3];
     float now[3] = {was[0], was[1], was[2]};
+
     if (on) {
         read_vector(now, missile + MOBY_POS);
     }
-    const uint32_t flags = shot_track_out(&tracks_out[TRACK_VISIBOMB], on, ticks_out, VISIBOMB_EVERY);
+
+    const uint32_t flags =
+        shot_track_out(&tracks_out[TRACK_VISIBOMB], on, ticks_out, VISIBOMB_EVERY);
+
     if (flags == 0) {
         return;
     }
+
     for (unsigned c = 0; c < 3; ++c) {
         step[c] = (flags & OPENRAC_GAME_SHOT_MOVE) != 0 ? (now[c] - was[c]) / VISIBOMB_EVERY : 0.0f;
         was[c] = now[c];
     }
+
     const uint32_t burst = (flags & OPENRAC_GAME_SHOT_STOP) != 0 ? OPENRAC_GAME_SHOT_BURST : 0u;
+
     sent_track(ITEM_VISIBOMB, TRACK_VISIBOMB, flags | burst, now, step, CLASS_VISIBOMB_MISSILE, 0);
 }
 
 static void poll_drones(void) {
     const gaddr hero = GREF(gaddr, HERO_MOBY);
     float here[3];
+
     read_vector(here, hero + MOBY_POS);
+
     for (int i = 0; i < DRONES; ++i) {
         const gaddr drone = GREF(gaddr, HERO_DRONES + 4u * (uint32_t)i);
         const int on = alive_as(drone, CLASS_DRONE);
         ShotTrackOut* out = &tracks_out[TRACK_DRONE + i];
         float now[3] = {drone_was[i][0], drone_was[i][1], drone_was[i][2]};
+
         if (on) {
             read_vector(now, drone + MOBY_POS);
+
             for (unsigned c = 0; c < 3; ++c) {
                 now[c] -= here[c];
             }
         }
+
         const uint32_t flags = shot_track_out(out, on, ticks_out, DRONE_EVERY);
+
         if (flags == 0) {
             continue;
         }
+
         float step[3] = {0.0f, 0.0f, 0.0f};
+
         for (unsigned c = 0; c < 3; ++c) {
             if ((flags & OPENRAC_GAME_SHOT_MOVE) != 0) {
                 step[c] = (now[c] - drone_was[i][c]) / DRONE_EVERY;
             }
+
             drone_was[i][c] = now[c];
         }
+
         sent_track(ITEM_DRONE_DEVICE, TRACK_DRONE + i, flags, now, step, CLASS_DRONE, 1);
     }
 }
 
 static void poll_tracks(void) {
     ++ticks_out;
+
     /* Out of a level none of the hero's are on: each ends. */
     if (!in_level() || GREF(gaddr, HERO_MOBY) == 0 || GREF(int32_t, CONTEXT) != 0) {
         memset(tracks_out, 0, sizeof tracks_out);
         return;
     }
+
     poll_hand();
     poll_visibomb();
     poll_drones();
@@ -497,23 +564,29 @@ static void poll_tracks(void) {
 int rac1_hero_shots2(openrac_game_shot2* out, int max) {
     poll_tracks();
     const int n = shot_count < max ? shot_count : max;
+
     memcpy(out, shots, sizeof shots[0] * (size_t)n);
     memmove(&shots[0], &shots[n], sizeof shots[0] * (size_t)(shot_count - n));
     shot_count -= n;
+
     return n;
 }
 
 /* The two kinds interface 1.9 has, for a mod of that time: what it cannot show is dropped. */
 int rac1_hero_shots(openrac_game_shot* out, int max) {
     int n = 0;
+
     while (n < max && shot_count > 0) {
         const openrac_game_shot2 s = shots[0];
+
         --shot_count;
         memmove(&shots[0], &shots[1], sizeof shots[0] * (size_t)shot_count);
+
         if (s.item == ITEM_BLASTER || s.item == ITEM_BOMB_GLOVE) {
             memcpy(&out[n++], &s, sizeof out[0]);
         }
     }
+
     return n;
 }
 
@@ -524,30 +597,38 @@ static int room_for_shot(void) {
     gaddr slot = GREF(gaddr, MOBY_END);
     const gaddr end = GREF(gaddr, MOBY_PERM_END);
     int spare = 0;
+
     while (slot != 0 && slot < end) {
         const uint8_t state = GREF(uint8_t, slot + MOBY_STATE);
+
         if (state == MOBY_LAST) {
             /* From here on none has been used yet. */
             return (end - slot) / MOBY_STRIDE + (uint32_t)spare >= SPARE_LEFT;
         }
+
         spare += state >= MOBY_FREE;
+
         if (spare >= SPARE_LEFT) {
             return 1;
         }
+
         slot += MOBY_STRIDE;
     }
+
     return 0;
 }
 
 static void note_live(gaddr moby) {
     const uint32_t load = rac1_moby_generation();
     int at = -1;
+
     for (int i = 0; i < LIVE; ++i) {
         if (live[i].moby == 0 || live[i].load != load || !alive_as(live[i].moby, live[i].oclass)) {
             live[i].moby = 0;
             at = at < 0 ? i : at;
         }
     }
+
     if (at >= 0) {
         live[at].moby = moby;
         live[at].oclass = GREF(int16_t, moby + MOBY_OCLASS);
@@ -558,11 +639,13 @@ static void note_live(gaddr moby) {
 static int is_live(gaddr moby) {
     const uint32_t load = rac1_moby_generation();
     const int32_t oclass = GREF(int16_t, moby + MOBY_OCLASS);
+
     for (int i = 0; i < LIVE; ++i) {
         if (live[i].moby == moby && live[i].load == load && live[i].oclass == oclass) {
             return 1;
         }
     }
+
     return 0;
 }
 
@@ -591,6 +674,7 @@ static int shot_class_ready(int32_t item) {
 /* A glove's throw past its held state: where and how the shooter's went, as its release sets. */
 static void place_thrown(gaddr moby, const openrac_game_shot2* shot, unsigned velocity) {
     const gaddr pvars = GREF(gaddr, moby + MOBY_PVARS);
+
     for (unsigned c = 0; c < 3; ++c) {
         GREF(float, moby + MOBY_POS + 4u * c) = shot->position[c];
         GREF(float, pvars + velocity + 4u * c) = shot->velocity[c];
@@ -601,6 +685,7 @@ static void place_thrown(gaddr moby, const openrac_game_shot2* shot, unsigned ve
 static gaddr spawn_shot(gaddr figure, const openrac_game_shot2* shot, gaddr v) {
     const gaddr target = target_of_key(shot->target_key);
     gaddr moby = 0;
+
     switch (shot->item) {
         case ITEM_BLASTER:
             return func_L00_002CC3C0(
@@ -608,11 +693,13 @@ static gaddr spawn_shot(gaddr figure, const openrac_game_shot2* shot, gaddr v) {
             );
         case ITEM_BOMB_GLOVE:
             moby = func_L00_002AE110((int)figure, v);
+
             if (moby != 0) {
                 func_L00_002AE278(v, moby, v + 0x10u);
                 /* As the shooter's game launched it (launch_bomb adds this hero's motion). */
                 place_thrown(moby, shot, 0);
             }
+
             return moby;
         case ITEM_DEVASTATOR:
             return func_L00_002B0F58(
@@ -631,13 +718,16 @@ static gaddr spawn_shot(gaddr figure, const openrac_game_shot2* shot, gaddr v) {
             );
         case ITEM_GLOVE_OF_DOOM:
             moby = func_L00_002C9578((int)figure, v, v + 0x10u);
+
             if (moby != 0) {
                 place_thrown(moby, shot, 0);
                 GREF(uint8_t, moby + MOBY_STATE) = 2;
             }
+
             return moby;
         case ITEM_MINE_GLOVE:
             moby = func_L00_002AB170((int)figure, v);
+
             if (moby != 0) {
                 place_thrown(moby, shot, 0);
                 GREF(uint8_t, moby + MOBY_STATE) = 1;
@@ -645,13 +735,16 @@ static gaddr spawn_shot(gaddr figure, const openrac_game_shot2* shot, gaddr v) {
                 GREF(int16_t, GREF(gaddr, moby + MOBY_PVARS) + MINE_TIMER) =
                     (int16_t)shot->aux[AUX_MINE_TIMER];
             }
+
             return moby;
         case ITEM_DECOY_GLOVE:
             moby = func_L00_002C48C8((int)figure, v, v + 0x10u);
+
             if (moby != 0) {
                 place_thrown(moby, shot, DECOY_VELOCITY);
                 GREF(uint8_t, moby + MOBY_STATE) = 2;
             }
+
             return moby;
         default:
             return 0;
@@ -660,13 +753,17 @@ static gaddr spawn_shot(gaddr figure, const openrac_game_shot2* shot, gaddr v) {
 
 static void fire_flame(const ShotTrack* t, const float* from) {
     GFRAME(v, 32);
+
     for (int i = 0; i < FLAME_PARTICLES; ++i) {
         const float along = (float)((ticks_in + (uint32_t)i) % 4u) / 4.0f;
+
         for (unsigned c = 0; c < 3; ++c) {
             const float step = t->velocity[c] / FLAME_REACH * FLAME_SPEED;
+
             GREF(float, v + 4u * c) = from[c] + step * along;
             GREF(float, v + 0x10u + 4u * c) = step;
         }
+
         GREF(float, v + 12u) = 1.0f;
         GREF(float, v + 0x1Cu) = 0.0f;
         func_L00_0026C0D0(v, v + 0x10u, i == 0 ? 5 : 4, FLAME_REACH);
@@ -677,15 +774,20 @@ static void fire_beam(const ShotTrack* t, const float* from) {
     if ((ticks_in & 1u) != 0) {
         return;
     }
+
     const int suck = t->item == ITEM_SUCK_CANNON;
+
     GFRAME(v, 32);
+
     for (int i = 0; i < BEAM_SPARKS; ++i) {
         const float along = (float)((ticks_in * 7u + (uint32_t)i * 5u) % 16u) / 16.0f;
+
         for (unsigned c = 0; c < 3; ++c) {
             GREF(float, v + 4u * c) = from[c] + t->velocity[c] * along;
             GREF(float, v + 0x10u + 4u * c) =
                 t->velocity[c] * (suck ? -SUCK_SPEED / SUCK_REACH : BEAM_DRIFT / BEAM_REACH);
         }
+
         GREF(float, v + 12u) = 1.0f;
         GREF(float, v + 0x1Cu) = 0.0f;
         func_L00_0026E438(v, v + 0x10u, t->item == ITEM_MORPH_O_RAY);
@@ -697,22 +799,28 @@ static void track_free(ShotTrack* t, int burst) {
         if (burst && alive_as(t->moby, (int32_t)t->aim[3])) {
             func_L00_002B6FF0(t->moby, 0);
         }
+
         rac1_figure_track_moby_drop(t->moby, (int32_t)t->aim[3]);
     }
+
     t->moby = 0;
 }
 
 static int track_shot(gaddr figure, const openrac_game_shot2* shot) {
     const ShotShown shown = shot_shown(shot->item);
+
     if (shown != SHOT_SHOWN_FLAME && shown != SHOT_SHOWN_BEAM && shown != SHOT_SHOWN_MOBY) {
         return 0;
     }
+
     const uint32_t load = rac1_moby_generation();
     const int32_t id = (int32_t)shot->aux[AUX_TRACK];
     ShotTrack* t = shot_track_for(tracks, TRACKS, figure, id, shot->flags, load);
+
     if (t == NULL) {
         return 0;
     }
+
     if (t->owner != figure || t->id != id || t->load != load) {
         track_free(t, 0);
         memset(t, 0, sizeof *t);
@@ -720,6 +828,7 @@ static int track_shot(gaddr figure, const openrac_game_shot2* shot) {
         t->id = id;
         t->load = load;
     }
+
     t->item = shot->item;
     t->seen = ticks_in;
     t->stopped = (shot->flags & OPENRAC_GAME_SHOT_STOP) != 0;
@@ -727,13 +836,16 @@ static int track_shot(gaddr figure, const openrac_game_shot2* shot) {
     memcpy(t->velocity, shot->velocity, sizeof t->velocity);
     t->aim[0] = shot->aux[AUX_FROM_FIGURE];
     t->aim[3] = shot->aux[AUX_CLASS];
+
     if (t->stopped) {
         track_free(t, (shot->flags & OPENRAC_GAME_SHOT_BURST) != 0);
         return 1;
     }
+
     if (shown == SHOT_SHOWN_MOBY && t->moby == 0) {
         t->moby = rac1_figure_track_moby(figure, (int32_t)shot->aux[AUX_CLASS]);
     }
+
     return 1;
 }
 
@@ -741,30 +853,36 @@ int rac1_figure_shot2(gaddr figure, const openrac_game_shot2* shot) {
     if (!in_level() || !rac1_figure_alive(figure) || GREF(int32_t, CONTEXT) != 0) {
         return 0;
     }
+
     int made = 0;
-    if ((shot->flags
-         & (OPENRAC_GAME_SHOT_START | OPENRAC_GAME_SHOT_MOVE | OPENRAC_GAME_SHOT_STOP))
+
+    if ((shot->flags & (OPENRAC_GAME_SHOT_START | OPENRAC_GAME_SHOT_MOVE | OPENRAC_GAME_SHOT_STOP))
         != 0) {
         made = track_shot(figure, shot);
     } else if (shot_shown(shot->item) == SHOT_SHOWN_SPAWN && shot_class_ready(shot->item)
                && room_for_shot()) {
         GFRAME(v, 32);
+
         for (unsigned c = 0; c < 4; ++c) {
             GREF(float, v + 4u * c) = c < 3 ? shot->position[c] : 1.0f;
             GREF(float, v + 0x10u + 4u * c) = c < 3 ? shot->velocity[c] : 0.0f;
         }
+
         firing_for_figure = 1;
         /* The Blaster's spawn tests a line from its owner to the muzzle, and dies on what it hits.
          * The shooter's game had no other hero on that line; this game's hero is not in the shot. */
         rac1_coll_line_also_ignore(GREF(gaddr, HERO_MOBY));
         const gaddr moby = spawn_shot(figure, shot, v);
+
         rac1_coll_line_also_ignore(0);
         firing_for_figure = 0;
+
         if (moby != 0) {
             note_live(moby);
             made = 1;
         }
     }
+
     if (rac1_figure_items_debug()) {
         fprintf(
             stderr,
@@ -774,11 +892,13 @@ int rac1_figure_shot2(gaddr figure, const openrac_game_shot2* shot) {
             made ? "made" : "refused"
         );
     }
+
     return made;
 }
 
 int rac1_figure_shot(gaddr figure, const openrac_game_shot* shot) {
     openrac_game_shot2 s;
+
     clear_shot(&s, shot->item);
     memcpy(&s, shot, sizeof *shot);
     return rac1_figure_shot2(figure, &s);
@@ -788,26 +908,34 @@ int rac1_figure_shot(gaddr figure, const openrac_game_shot* shot) {
 void rac1_figure_shots_tick(void) {
     ++ticks_in;
     const uint32_t load = rac1_moby_generation();
+
     for (int i = 0; i < TRACKS; ++i) {
         ShotTrack* t = &tracks[i];
+
         if (t->owner == 0) {
             continue;
         }
+
         if (t->load != load || !rac1_figure_alive(t->owner) || shot_track_silent(t, ticks_in)) {
             track_free(t, 0);
             t->owner = 0;
             continue;
         }
+
         if (t->stopped) {
             continue;
         }
+
         float from[3];
+
         for (unsigned c = 0; c < 3; ++c) {
             from[c] = t->position[c];
+
             if (t->aim[0] != 0.0f) {
                 from[c] += GREF(float, t->owner + MOBY_POS + 4u * c);
             }
         }
+
         switch (shot_shown(t->item)) {
             case SHOT_SHOWN_FLAME:
                 fire_flame(t, from);
@@ -819,11 +947,14 @@ void rac1_figure_shots_tick(void) {
                 if (t->moby != 0 && alive_as(t->moby, (int32_t)t->aim[3])) {
                     /* On along its step until the next word. */
                     const float ran = (float)(ticks_in - t->seen);
+
                     for (unsigned c = 0; c < 3; ++c) {
                         from[c] += t->velocity[c] * ran;
                     }
+
                     rac1_figure_track_moby_place(t->moby, from);
                 }
+
                 break;
             default:
                 break;
@@ -854,16 +985,21 @@ int rac1_figure_owned(gaddr moby) {
     if (moby == 0 || !in_level()) {
         return 0;
     }
+
     const gaddr pvars = GREF(gaddr, moby + MOBY_PVARS);
+
     if (pvars == 0) {
         return 0;
     }
+
     const int32_t oclass = GREF(int16_t, moby + MOBY_OCLASS);
+
     for (size_t i = 0; i < sizeof OWNED / sizeof OWNED[0]; ++i) {
         if (OWNED[i].oclass == oclass) {
             return rac1_figure_alive(GREF(gaddr, pvars + OWNED[i].owner)) || is_live(moby);
         }
     }
+
     return 0;
 }
 
@@ -871,15 +1007,19 @@ int rac1_player_shot(gaddr moby) {
     if (moby == 0) {
         return 0;
     }
+
     const int32_t oclass = GREF(int16_t, moby + MOBY_OCLASS);
+
     if (oclass == CLASS_VISIBOMB_MISSILE || oclass == CLASS_DRONE) {
         return 1;
     }
+
     for (size_t i = 0; i < sizeof OWNED / sizeof OWNED[0]; ++i) {
         if (OWNED[i].oclass == oclass) {
             return 1;
         }
     }
+
     return 0;
 }
 
@@ -901,5 +1041,6 @@ void func_L00_0025BA50(
         rac1_figure_hit_dropped("blast");
         return;
     }
+
     func_L00_0025BA50__game(source, centre, list, count, template_, mask, a6, a7, a8, a9, a10);
 }

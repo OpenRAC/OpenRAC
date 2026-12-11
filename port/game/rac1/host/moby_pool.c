@@ -50,10 +50,10 @@
 
 enum {
     LOAD_HEADER = 0x4,
-    HEADER_MOBYS = 0x44, /* the moby section's offset in the header */
-    MOBYS_SPARE = 0x4,   /* in the section: the placed count, then the spare count n2 */
+    HEADER_MOBYS = 0x44,  /* the moby section's offset in the header */
+    MOBYS_SPARE = 0x4,    /* in the section: the placed count, then the spare count n2 */
     MOBYS_RECORDS = 0x10, /* and the records after 12 bytes of them */
-    VANILLA_SPARE = 768  /* spare slots in the original 32 MiB arena (767 usable) */
+    VANILLA_SPARE = 768   /* spare slots in the original 32 MiB arena (767 usable) */
 };
 
 #define CURRENT_LEVEL RAC1_ADDR(0x0015EE84u)
@@ -74,18 +74,24 @@ static void map_spawn(gaddr header) {
         || GREF(int, OPENRAC_DATA(CURRENT_LEVEL)) != openrac_game_map->level) {
         return;
     }
+
     const int offset = GREF(int, header + HEADER_MOBYS);
+
     if (offset <= 0) {
         return;
     }
+
     const gaddr table = header + (gaddr)offset;
     const int count = GREF(int, table);
+
     for (int i = 0; i < count; ++i) {
         const gaddr record = table + 0x10u + (gaddr)i * 0x78u;
+
         if (GREF(int, record + 0x18u) == 0) {
             for (unsigned axis = 0; axis < 3; ++axis) {
                 GREF(float, record + 0x30u + axis * 4u) = openrac_game_map->spawn[axis];
             }
+
             GREF(float, record + 0x44u) = openrac_game_map->heading;
             return;
         }
@@ -95,9 +101,11 @@ static void map_spawn(gaddr header) {
 /* fix_bigger_moby_pool: the bigger spawn pool; target-list capacity follows the active RAM mode. */
 static int bigger_pool(void) {
     static const unsigned char* fix;
+
     if (!fix) {
         fix = openrac_game_fix("fix_bigger_moby_pool");
     }
+
     return *fix != 0;
 }
 
@@ -108,6 +116,7 @@ int game_rac1_expanded_ram(void) {
 
 void game_rac1_warn_moby_grid_full(void) {
     static int warned;
+
     if (!warned) {
         warned = 1;
         openrac_game_warn("expanded moby collision grid full: a moby was left out of collision");
@@ -121,17 +130,23 @@ int rac1_moby_pool_room(int want) {
     gaddr slot = GREF(gaddr, OPENRAC_DATA(RAC1_ADDR(0x0016001Cu)));
     const gaddr end = GREF(gaddr, OPENRAC_DATA(RAC1_ADDR(0x00160020u)));
     int spare = 0;
+
     while (slot != 0 && slot < end) {
         const uint8_t state = GREF(uint8_t, slot + 0x20u);
+
         if (state == 0xFF) {
             return (int)((end - slot) / 0x100u) + spare >= want;
         }
+
         spare += state >= 0xFE;
+
         if (spare >= want) {
             return 1;
         }
+
         slot += 0x100u;
     }
+
     return 0;
 }
 
@@ -145,6 +160,7 @@ static void read_sim_digest(gaddr header) {
     const int32_t count = GREF(int32_t, mobys);
     const gaddr records = mobys + MOBYS_RECORDS;
     const uint32_t room = openrac_guest_ram_size > records ? openrac_guest_ram_size - records : 0;
+
     sim_digest = sim_digest_records(G(records), count, room);
     sim_digest_level = GREF(int, OPENRAC_DATA(CURRENT_LEVEL));
 }
@@ -160,23 +176,29 @@ void rac1_wad_decompressed(gaddr to) {
     if (g_header == 0 || to != g_header) {
         return;
     }
+
     g_header = 0;
     read_sim_digest(to);
     map_spawn(to);
+
     /* Switched off: the disc's count, as on a console. */
     if (!bigger_pool()) {
         return;
     }
+
     const gaddr spare = to + (gaddr)GREF(int, to + HEADER_MOBYS) + MOBYS_SPARE;
     /* Vanilla keeps its measured heap-safe pool. The expanded arena has room to use every spare
      * index that fits the game's signed-short moby index representation. */
     const int level = GREF(int, OPENRAC_DATA(CURRENT_LEVEL));
     const int placed = GREF(int, to + GREF(int, to + HEADER_MOBYS));
     const int expanded = openrac_guest_ram_size > GUEST_RAM_SIZE;
+
     if (!expanded && heap_full(level)) {
         return;
     }
+
     const int wanted = expanded ? (placed < 0x8000 ? 0x8000 - placed : 0) : VANILLA_SPARE;
+
     /* A level that ships more spare slots keeps its own. */
     if (GREF(int, spare) < wanted) {
         GREF(int, spare) = wanted;
@@ -187,12 +209,15 @@ void rac1_wad_decompressed(gaddr to) {
  * Returns the level heap's cursor after what it loaded. */
 gaddr func_L00_002422D8(int skip_read) {
     const gaddr outer = g_header;
+
     g_header = GREF(gaddr, OPENRAC_LDATA(0, LOAD) + LOAD_HEADER);
     const gaddr cursor = func_L00_002422D8__hooked(skip_read);
+
     g_header = outer;
     rac1_foreign_worlds_load();
     /* A new moby array, also at a respawn in the same program: what named a slot or a moby goes. */
     rac1_mobys_rebuilt();
+
     return cursor;
 }
 
@@ -216,8 +241,8 @@ gaddr func_L00_002422D8(int skip_read) {
 #define TARGETS RAC1_ADDR(0x001C7C80u)
 
 enum {
-    SLOTS = 0x70000000u,              /* class slots: {head, tail} */
-    SLOTS_END = 0x70000700u,          /* retail clears and chains 224 slots */
+    SLOTS = 0x70000000u,     /* class slots: {head, tail} */
+    SLOTS_END = 0x70000700u, /* retail clears and chains 224 slots */
     CLASS_SLOTS = 224,
     EXPANDED_SLOTS_END = 0x70000800u, /* expanded RAM: all 256 byte-indexed slots */
     TARGET_LIST = 0x70000800u,
@@ -243,7 +268,9 @@ static int g_targets_capped;
 static void run_list_append(gaddr m) {
     const gaddr sl = SLOTS + (gaddr)GREF(unsigned char, m + MOBY_SLOT) * 8u;
     const gaddr tail = GREF(gaddr, sl + 4);
+
     GREF(gaddr, sl + 4) = m;
+
     /* The slot's first moby is its head; a later one hangs off the last. */
     if (tail == 0) {
         GREF(gaddr, sl) = m;
@@ -260,6 +287,7 @@ static gaddr target_add(
         if (!(mode & 0x1000)) {
             return tgt;
         }
+
         if (*expanded_count < EXPANDED_TARGETS_MAX) {
             GREF(gaddr, expanded_table + 4u * (*expanded_count)) =
                 base + ((gaddr)(unsigned short)idx << 8);
@@ -268,18 +296,23 @@ static gaddr target_add(
             g_targets_capped = 1;
             openrac_game_warn("moby target list full: more than 32768 active mobys to target");
         }
+
         return tgt;
     }
+
     GREF(short, tgt) = (short)idx;
+
     /* Without 0x1000 the next moby writes over it, as retail's list does. */
     if (!(mode & 0x1000)) {
         return tgt;
     }
+
     /* Two bytes an index: room while fewer than TARGETS_MAX are kept. Switched off, nothing bounds
      * it, as on a console (past 511 it runs into the group flags and the next table). */
     if (!bigger_pool() || tgt < TARGET_LIST + TARGETS_MAX * 2u) {
         return tgt + 2;
     }
+
     /* One warning a session is enough for a report. */
     if (!g_targets_capped) {
         g_targets_capped = 1;
@@ -287,6 +320,7 @@ static gaddr target_add(
             "moby target list full: more than 511 active mobys to target, the rest left out"
         );
     }
+
     return tgt;
 }
 
@@ -295,14 +329,17 @@ static gaddr target_add(
 static int near_an_eye(gaddr m, float reach2) {
     const float* eyes;
     const int count = rac1_moby_eyes(&eyes);
+
     for (int i = 0; i < count; ++i) {
         const float dx = GREF(float, m + MOBY_POS) - eyes[3 * i];
         const float dy = GREF(float, m + MOBY_POS + 4) - eyes[3 * i + 1];
         const float dz = GREF(float, m + MOBY_POS + 8) - eyes[3 * i + 2];
+
         if (dx * dx + dy * dy + dz * dz <= reach2) {
             return 1;
         }
     }
+
     return 0;
 }
 
@@ -330,8 +367,10 @@ int rac1_moby_run(int32_t slot, uint32_t* runs, float camera[3]) {
     if (last_run.load != rac1_program_loads()) {
         return -1;
     }
+
     *runs = last_run.runs;
     memcpy(camera, last_run.camera, sizeof last_run.camera);
+
     return slot >= 0 && slot < RUN_SLOTS ? last_run.ran[slot] : -1;
 }
 
@@ -339,11 +378,13 @@ int rac1_moby_run(int32_t slot, uint32_t* runs, float camera[3]) {
  * head, every slot's list chained after it. */
 gaddr func_0020E6B8(void) {
     run_slots = NULL;
+
     if (rac1_level_mobys_current()) {
         if (last_run.load != rac1_program_loads()) {
             last_run.load = rac1_program_loads();
             last_run.runs = 0;
         }
+
         ++last_run.runs;
         memcpy(last_run.camera, G(OPENRAC_DATA(CAMERA_BLOCK) + 0x140), sizeof last_run.camera);
         memset(last_run.ran, -1, sizeof last_run.ran);
@@ -352,12 +393,15 @@ gaddr func_0020E6B8(void) {
     /* The console's arena keeps retail's 224 slots; only an expanded one uses all 256. */
     const gaddr slots_end =
         openrac_guest_ram_size > GUEST_RAM_SIZE ? EXPANDED_SLOTS_END : SLOTS_END;
+
     for (gaddr q = SLOTS; q != slots_end; q += 4) {
         GREF(int, q) = 0;
     }
+
     for (gaddr q = TARGET_LIST; q != TARGET_LIST_END; q += 4) {
         GREF(int, q) = 0;
     }
+
     for (gaddr q = GROUP_FLAGS; q != GROUP_FLAGS_END; q += 4) {
         GREF(int, q) = 0;
     }
@@ -369,33 +413,44 @@ gaddr func_0020E6B8(void) {
     const int imports = rac1_foreign_class_count() > 0;
     const gaddr expanded_targets = expanded ? OPENRAC_TARGET_TABLE(OPENRAC_DATA(TARGETS)) : 0;
     unsigned expanded_target_count = 0;
+
     if (expanded) {
         GREF(gaddr, expanded_targets) = 0;
     }
+
     gaddr cur = base - 0x100;
     int idx = -1;
+
     for (;;) {
         const int st = GREF(signed char, cur + 0x100 + MOBY_STATE);
+
         cur += 0x100;
         idx++;
+
         /* A negative state is a free or dead slot; 0xFF marks the array's end. */
         if (st < 0) {
             if (st == -1) {
                 break;
             }
+
             continue;
         }
+
         const gaddr m = cur;
         const unsigned mode = GREF(unsigned short, m + MOBY_MODE);
+
         /* Mode 2: the moby is not run. Nor, on a level that imports classes, is one with no
          * class slot (0xFF): a moby of a class an imported moby made, which this level has no
          * slot for (foreign_class.c), its slot's list past the ones the pass clears. */
         if ((mode & 2) || (imports && GREF(unsigned char, m + MOBY_SLOT) >= CLASS_SLOTS)) {
             continue;
         }
+
         const unsigned drawn = GREF(unsigned char, m + MOBY_DRAWN);
         const unsigned dist = GREF(unsigned char, m + MOBY_DIST);
+
         int8_t how = drawn != 0 ? 1 : 2; /* OPENRAC_MOBY_RUN_DRAWN, _ALWAYS */
+
         /* Not drawn last tick and with an update distance (0xFF: always): run only within it. */
         if (drawn == 0 && dist != 0xFF) {
             const float dx = GREF(float, m + MOBY_POS) - GREF(float, cam);
@@ -403,26 +458,33 @@ gaddr func_0020E6B8(void) {
             const float dz = GREF(float, m + MOBY_POS + 8) - GREF(float, cam + 8);
             const float d = (float)dist;
             float t = d * d;
+
             t = t - dx * dx;
             t = t - dy * dy;
             t = t - dz * dz;
+
             /* Farther than its update distance from the camera, and from every eye a mod set
              * (world.c: other players, in the game that runs the world). */
             if (t < 0.0f && !near_an_eye(m, d * d)) {
                 run_note(idx, 0); /* OPENRAC_MOBY_RUN_FAR */
                 continue;
             }
+
             how = t < 0.0f ? 4 : 3; /* OPENRAC_MOBY_RUN_EYE, _NEAR */
         }
+
         run_note(idx, how);
         /* Every active moby flags its group (group -1 writes 0x70000C7F, as retail's delay slot
          * does); a group's members are added by the group pass. */
         const int group = GREF(signed char, m + MOBY_GROUP);
+
         GREF(char, GROUP_FLAGS + (gaddr)group) = 1;
+
         /* A group's member waits for the group pass. */
         if (group >= 0) {
             continue;
         }
+
         tgt = target_add(tgt, idx, mode, base, expanded_targets, &expanded_target_count);
         run_list_append(m);
     }
@@ -433,23 +495,29 @@ gaddr func_0020E6B8(void) {
         if (GREF(unsigned char, GROUP_FLAGS + (gaddr)gi) == 0) {
             continue;
         }
+
         gaddr lp = GREF(gaddr, OPENRAC_DATA(GROUP_MEMBERS) + 4u * (gaddr)gi);
+
         for (int r5 = 0; r5 >= 0;) {
             r5 = GREF(short, lp);
             lp += 2;
             const int member = r5 & 0x7FFF;
             const gaddr m = base + ((gaddr)member << 8);
             const unsigned mode = GREF(unsigned short, m + MOBY_MODE);
+
             /* A dead member is written but not kept, as retail does. */
             if (GREF(signed char, m + MOBY_STATE) < 0) {
                 if (!expanded) {
                     GREF(short, tgt) = (short)member;
                 }
+
                 continue;
             }
+
             if (imports && GREF(unsigned char, m + MOBY_SLOT) >= CLASS_SLOTS) {
                 continue; /* no class slot: see the first pass */
             }
+
             tgt = target_add(tgt, member, mode, base, expanded_targets, &expanded_target_count);
             run_list_append(m);
             run_note(member, 5); /* OPENRAC_MOBY_RUN_GROUP */
@@ -461,30 +529,38 @@ gaddr func_0020E6B8(void) {
         GREF(gaddr, expanded_targets + 4u * expanded_target_count) = 0;
     } else {
         gaddr out = OPENRAC_DATA(TARGETS);
+
         for (gaddr rp = TARGET_LIST; rp != tgt; rp += 2) {
             GREF(gaddr, out) = base + ((gaddr)GREF(unsigned short, rp) << 8);
             out += 4;
         }
+
         GREF(gaddr, out) = 0;
     }
 
     /* The class slots' lists chained in slot order; the first head is the result. */
     gaddr first = 0, last = 0;
+
     for (gaddr sl = SLOTS; sl != slots_end; sl += 8) {
         const gaddr head = GREF(gaddr, sl);
+
         /* An empty slot adds nothing. */
         if (head == 0) {
             continue;
         }
+
         const gaddr tail = GREF(gaddr, sl + 4);
+
         /* The first slot with mobys gives the result; later ones hang off the last tail. */
         if (first == 0) {
             first = head;
         } else {
             GREF(gaddr, last + MOBY_NEXT) = head;
         }
+
         last = tail;
         GREF(gaddr, tail + MOBY_NEXT) = 0;
     }
+
     return first;
 }

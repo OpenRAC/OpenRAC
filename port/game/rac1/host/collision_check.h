@@ -43,9 +43,11 @@ int rac1_coll_check(int kind, const RacCollArgs* a);
 
 static inline int rac1_coll_checking(void) {
     static int on = -1;
+
     if (on < 0) {
         on = rac1_coll_check_on();
     }
+
     return on;
 }
 

@@ -33,7 +33,7 @@ enum {
 
 /* How a figure shows an item's shot. */
 typedef enum {
-    SHOT_SHOWN_NONE, /* nothing to show but what the figure's hand does (the Walloper, a gadget) */
+    SHOT_SHOWN_NONE,  /* nothing to show but what the figure's hand does (the Walloper, a gadget) */
     SHOT_SHOWN_SPAWN, /* the game's own spawn, once: the shot then flies by itself */
     SHOT_SHOWN_FLAME, /* a track drawn as flame */
     SHOT_SHOWN_BEAM,  /* a track drawn as sparks along a line */
@@ -77,14 +77,17 @@ static inline uint32_t shot_track_out(ShotTrackOut* t, int on, uint32_t tick, ui
         t->sent = tick;
         return OPENRAC_GAME_SHOT_START;
     }
+
     if (!on && t->on) {
         t->on = 0;
         return OPENRAC_GAME_SHOT_STOP;
     }
+
     if (on && tick - t->sent >= every) {
         t->sent = tick;
         return OPENRAC_GAME_SHOT_MOVE;
     }
+
     return 0;
 }
 
@@ -115,23 +118,29 @@ static inline ShotTrack* shot_track_for(
     ShotTrack* slot = 0;
     ShotTrack* unused = 0;
     ShotTrack* oldest = 0;
+
     for (int i = 0; i < count; ++i) {
         ShotTrack* t = &tracks[i];
+
         if (t->owner == owner && t->id == id && t->load == load) {
             slot = t;
         }
+
         if (t->owner == 0) {
             unused = unused != 0 ? unused : t;
         } else if (oldest == 0 || t->seen < oldest->seen) {
             oldest = t;
         }
     }
+
     if (slot != 0) {
         return slot->stopped && (flags & OPENRAC_GAME_SHOT_START) == 0 ? 0 : slot;
     }
+
     if ((flags & OPENRAC_GAME_SHOT_STOP) != 0) {
         return 0;
     }
+
     return unused != 0 ? unused : oldest;
 }
 

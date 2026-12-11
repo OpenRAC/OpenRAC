@@ -87,9 +87,11 @@ static struct {
 /* Room in game memory for the vectors the game's calls read (four, sixteen bytes each). */
 static gaddr vectors(void) {
     static gaddr room;
+
     if (room == 0) {
         room = openrac_guest_static(64);
     }
+
     return room;
 }
 
@@ -102,6 +104,7 @@ static void put_vector(gaddr at, float x, float y, float z) {
 
 static int line(const float from[3], const float to[3], int flags) {
     const gaddr room = vectors();
+
     put_vector(room, from[0], from[1], from[2]);
     put_vector(room + 16u, to[0], to[1], to[2]);
     return func_L00_001EFFF0(room, room + 16u, flags, (int)GREF(gaddr, HERO_MOBY), 0);
@@ -116,14 +119,19 @@ static int ground_under(void* user, const float at[3], float* z) {
     (void)user;
     const float top[3] = {at[0], at[1], at[2] + PLACE_STEP};
     const float bottom[3] = {at[0], at[1], at[2] - PLACE_STEP};
+
     if (!line(top, bottom, LINE_GROUND)) {
         return 0;
     }
+
     const int surface = func_L00_001F3958();
+
     if (surface == SURFACE_WATER || surface == SURFACE_WATER_DEEP || surface == SURFACE_SINK) {
         return 0;
     }
+
     *z = GREF(float, COLL_OUTPUT + COLL_POINT + 8u);
+
     return 1;
 }
 
@@ -135,6 +143,7 @@ int rac1_hero_steady(void) {
     if (!hero_ready() || GREF(int, LEVEL_MODE) != MODE_PLAY) {
         return 0;
     }
+
     switch (GREF(int32_t, HERO_STATE)) {
         case STATE_HURT:
         case STATE_DYING:
@@ -147,6 +156,7 @@ int rac1_hero_steady(void) {
         default:
             break;
     }
+
     return GREF(uint8_t, HERO_VEHICLE) == 0 && GREF(int16_t, HERO_AIR_FRAMES) == 0
            && GREF(int32_t, HERO_GROUNDED_FRAMES) >= STEADY_TICKS
            && GREF(int32_t, HERO_WATER_FRAMES) == 0 && GREF(gaddr, HERO_GROUND_MOBY) == 0;
@@ -156,6 +166,7 @@ int rac1_hero_place(const float position[3], float yaw, uint32_t flags) {
     if (!hero_ready()) {
         return 0;
     }
+
     request.wanted = 1;
     request.load = rac1_moby_generation();
     request.position[0] = position[0];
@@ -163,6 +174,7 @@ int rac1_hero_place(const float position[3], float yaw, uint32_t flags) {
     request.position[2] = position[2];
     request.yaw = yaw;
     request.flags = flags;
+
     return 1;
 }
 
@@ -170,35 +182,45 @@ void rac1_hero_place_tick(void) {
     if (!request.wanted) {
         return;
     }
+
     if (!rac1_level_running() || request.load != rac1_moby_generation()) {
         request.wanted = 0;
         return;
     }
+
     if (GREF(int, LEVEL_MODE) != MODE_PLAY || !hero_ready() || GREF(uint8_t, HERO_VEHICLE) != 0) {
         return;
     }
+
     request.wanted = 0;
     float at[3] = {request.position[0], request.position[1], request.position[2]};
     float yaw = request.yaw;
+
     if (request.flags & PLACE_BESIDE) {
         float spot[3];
+
         if (!place_beside(at, yaw, clear_between, ground_under, NULL, spot, &yaw)) {
             return;
         }
+
         at[0] = spot[0];
         at[1] = spot[1];
         at[2] = spot[2];
     } else if (request.flags & PLACE_GROUND) {
         float z;
+
         if (ground_under(NULL, at, &z)) {
             at[2] = z;
         }
     }
+
     const gaddr room = vectors();
+
     put_vector(room + 32u, at[0], at[1], at[2]);
     put_vector(room + 48u, 0.0f, 0.0f, yaw);
     /* State 0, standing; the camera started again behind him. */
     func_L00_00217718(room + 32u, room + 48u, 0, 1);
+
     if (request.flags & PLACE_INVULNERABLE) {
         GREF(int32_t, HERO_INVULNERABLE) = PLACED_TICKS;
     }

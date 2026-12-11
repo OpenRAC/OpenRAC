@@ -49,20 +49,20 @@ enum {
 /* A section's place and size; 0 for a tag this game does not know. */
 static uint32_t section(int tag, gaddr* at) {
     switch (tag) {
-    case OPENRAC_GAME_SHARED_GOLD_WEAPONS:
-        *at = GOLD_WEAPONS;
-        return GOLD_WEAPON_BYTES;
-    case OPENRAC_GAME_SHARED_SKILL_POINTS:
-        *at = SKILL_POINTS;
-        return SKILL_POINT_BYTES;
-    case OPENRAC_GAME_SHARED_LEVEL_FLAGS:
-        *at = LEVEL_FLAGS;
-        return LEVELS * LEVEL_FLAG_BYTES;
-    case OPENRAC_GAME_SHARED_SPECIAL_ITEMS:
-        *at = SPECIAL_ITEMS;
-        return SPECIAL_ITEM_BYTES;
-    default:
-        return 0;
+        case OPENRAC_GAME_SHARED_GOLD_WEAPONS:
+            *at = GOLD_WEAPONS;
+            return GOLD_WEAPON_BYTES;
+        case OPENRAC_GAME_SHARED_SKILL_POINTS:
+            *at = SKILL_POINTS;
+            return SKILL_POINT_BYTES;
+        case OPENRAC_GAME_SHARED_LEVEL_FLAGS:
+            *at = LEVEL_FLAGS;
+            return LEVELS * LEVEL_FLAG_BYTES;
+        case OPENRAC_GAME_SHARED_SPECIAL_ITEMS:
+            *at = SPECIAL_ITEMS;
+            return SPECIAL_ITEM_BYTES;
+        default:
+            return 0;
     }
 }
 
@@ -78,21 +78,27 @@ static void merge(uint8_t* to, const uint8_t* from, uint32_t size, uint8_t value
 int rac1_shared_read(int tag, void* out, uint32_t size) {
     gaddr at = 0;
     const uint32_t bytes = section(tag, &at);
+
     if (bytes == 0 || size < bytes || !rac1_level_running()) {
         return -1;
     }
+
     memcpy(out, G(at), bytes);
+
     return (int)bytes;
 }
 
 int rac1_shared_give(int tag, const void* data, uint32_t size) {
     gaddr at = 0;
     const uint32_t bytes = section(tag, &at);
+
     /* A size that is not the section's is another build's or a bad one: nothing is guessed. */
     if (bytes == 0 || size != bytes || !rac1_level_running()) {
         return 0;
     }
+
     merge(G(at), data, bytes, tag == OPENRAC_GAME_SHARED_LEVEL_FLAGS ? DONE : 1);
+
     return 1;
 }
 
@@ -100,7 +106,9 @@ int rac1_mission_state_read(int level, uint8_t* out) {
     if (level < 0 || level >= LEVELS || !rac1_level_running()) {
         return 0;
     }
+
     memcpy(out, (uint8_t*)G(LEVEL_FLAGS) + level * LEVEL_FLAG_BYTES, LEVEL_FLAG_BYTES);
+
     return 1;
 }
 
@@ -108,7 +116,9 @@ int rac1_mission_state_write(int level, const uint8_t* in) {
     if (level < 0 || level >= LEVELS || !rac1_level_running()) {
         return 0;
     }
+
     merge((uint8_t*)G(LEVEL_FLAGS) + level * LEVEL_FLAG_BYTES, in, LEVEL_FLAG_BYTES, DONE);
+
     return 1;
 }
 
@@ -116,11 +126,14 @@ int rac1_mission_state_clear(int level, const uint8_t* flags) {
     if (level < 0 || level >= LEVELS || !rac1_level_running()) {
         return 0;
     }
+
     uint8_t* row = (uint8_t*)G(LEVEL_FLAGS) + level * LEVEL_FLAG_BYTES;
+
     for (unsigned i = 0; i < LEVEL_FLAG_BYTES; ++i) {
         if (flags[i] != 0) {
             row[i] = 0;
         }
     }
+
     return 1;
 }

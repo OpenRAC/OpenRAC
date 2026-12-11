@@ -56,6 +56,7 @@ inline float length(V3 a) {
 
 inline V3 normal(V3 a, V3 fallback) {
     const float l = length(a);
+
     return l > 1e-6f && std::isfinite(l) ? a * (1.0f / l) : fallback;
 }
 
@@ -66,6 +67,7 @@ inline V3 lerp(V3 a, V3 b, float u) {
 // Catmull-Rom through p1 (u 0) and p2 (u 1).
 inline V3 catmull(V3 p0, V3 p1, V3 p2, V3 p3, float u) {
     const float u2 = u * u, u3 = u2 * u;
+
     return (p1 * 2.0f + (p2 - p0) * u + (p0 * 2.0f - p1 * 5.0f + p2 * 4.0f - p3) * u2
             + (p1 * 3.0f - p0 - p2 * 3.0f + p3) * u3)
            * 0.5f;
@@ -73,6 +75,7 @@ inline V3 catmull(V3 p0, V3 p1, V3 p2, V3 p3, float u) {
 
 inline V3 bezier(V3 a, V3 b, V3 c, V3 d, float u) {
     const float v = 1.0f - u;
+
     return a * (v * v * v) + b * (3 * v * v * u) + c * (3 * v * u * u) + d * (u * u * u);
 }
 
@@ -108,12 +111,14 @@ inline V3 vec(const Value& v, V3 fallback = {}) {
 // A direction from a rotation [x, y, z]: z the yaw (0 along +x), y the pitch (above 0 looks down).
 inline V3 direction(V3 rotation) {
     const float cp = std::cos(rotation.y);
+
     return {std::cos(rotation.z) * cp, std::sin(rotation.z) * cp, -std::sin(rotation.y)};
 }
 
 // `v` turned by `yaw` radians about z.
 inline V3 turn_z(V3 v, float yaw) {
     const float c = std::cos(yaw), s = std::sin(yaw);
+
     return {v.x * c - v.y * s, v.x * s + v.y * c, v.z};
 }
 
@@ -122,6 +127,7 @@ inline void quaternion(V3 r, float out[4]) {
     const float cx = std::cos(r.x / 2), sx = std::sin(r.x / 2);
     const float cy = std::cos(r.y / 2), sy = std::sin(r.y / 2);
     const float cz = std::cos(r.z / 2), sz = std::sin(r.z / 2);
+
     out[0] = sx * cy * cz - cx * sy * sz;
     out[1] = cx * sy * cz + sx * cy * sz;
     out[2] = cx * cy * sz - sx * sy * cz;
@@ -140,6 +146,7 @@ inline std::vector<std::size_t> by_time(const std::vector<Value>& keys) {
     std::stable_sort(order.begin(), order.end(), [&](std::size_t a, std::size_t b) {
         return keys[a]["t"].tick() < keys[b]["t"].tick();
     });
+
     return order;
 }
 
@@ -164,6 +171,7 @@ inline void track_at(const Value& track, int t, V3& pos, V3& rot, float& scale) 
 
     for (std::size_t i = 0; i < n; ++i) {
         const Value& k = all[order[i]];
+
         P[i] = vec(k["position"], i ? P[i - 1] : pos);
         R[i] = vec(k["rotation"], i ? R[i - 1] : rot);
         S[i] = static_cast<float>(k["scale"].number(i ? S[i - 1] : scale));
@@ -274,6 +282,7 @@ inline int anim_at(const Value& anims, int t) {
 // (the ride is over).
 inline int ride_at(const Value& rides, int t) {
     const int i = anim_at(rides, t);
+
     return i >= 0 && rides[static_cast<std::size_t>(i)]["actor"].string().empty() ? -1 : i;
 }
 
@@ -298,6 +307,7 @@ inline CamKey camera_key(
     const Value& k, const CamKey* before, const V3* target, const V3* eye = nullptr
 ) {
     CamKey c;
+
     c.t = k["t"].tick();
     c.eye = eye != nullptr ? *eye : vec(k["eye"], before ? before->eye : V3{});
     c.has_target = target != nullptr;
@@ -322,6 +332,7 @@ inline CamKey camera_key(
     c.ease = k["ease"].string_or("smooth");
     c.in = vec(k["in"]);
     c.out = vec(k["out"]);
+
     return c;
 }
 
@@ -346,6 +357,7 @@ inline bool camera_pose(const std::vector<CamKey>& keys, int t, CameraPose& out)
 
     if (t <= keys[0].t || i + 1 >= keys.size() || keys[i + 1].cut) {
         const CamKey& k = t <= keys[0].t ? keys[0] : keys[i];
+
         out = {k.eye, k.forward, k.roll};
         return true;
     }
@@ -379,6 +391,7 @@ inline bool camera_pose(const std::vector<CamKey>& keys, int t, CameraPose& out)
     }
 
     out.roll = a.roll + (b.roll - a.roll) * u;
+
     return true;
 }
 
@@ -396,6 +409,7 @@ inline V3 shake_at(const Value& shakes, int t) {
         const float k =
             static_cast<float>(s["strength"].number(0.3)) * (1.0f - float(t - st) / float(len));
         const float ft = static_cast<float>(t);
+
         sum = sum
               + V3{std::sin(ft * 1.7f), std::sin(ft * 2.3f + 1.0f), std::sin(ft * 2.9f + 2.0f)} * k;
     }
@@ -411,6 +425,7 @@ struct CameraAxes {
 
 inline CameraAxes camera_axes(V3 forward, float roll) {
     CameraAxes a;
+
     a.forward = normal(forward, {1, 0, 0});
     a.left = normal(cross({0, 0, 1}, a.forward), {0, 1, 0});
     a.up = normal(cross(a.forward, a.left), {0, 0, 1});
@@ -418,6 +433,7 @@ inline CameraAxes camera_axes(V3 forward, float roll) {
     if (roll != 0) {
         const float c = std::cos(roll), s = std::sin(roll);
         const V3 l2 = a.left * c + a.up * s, u2 = a.up * c - a.left * s;
+
         a.left = l2, a.up = u2;
     }
 
@@ -573,6 +589,7 @@ constexpr int kLetterboxTicks = 15;  // ticks the bars take to come in
 // How far the letterbox's bars are in at tick t of the cutscene (0 to 1, eased).
 inline float letterbox_at(int t) {
     const float u = std::clamp(static_cast<float>(t) / kLetterboxTicks, 0.0f, 1.0f);
+
     return u * u * (3 - 2 * u);
 }
 
@@ -601,12 +618,14 @@ inline Rgba fade_at(const Value& events, int t) {
         }
 
         const Value& to = e["to"];
+
         auto part = [&](int k, float fallback) {
             return std::clamp(static_cast<float>(to[k].number(fallback)), 0.0f, 1.0f);
         };
         const Rgba target = to.is_array() ? Rgba{part(0, 0), part(1, 0), part(2, 0), part(3, 1)}
                                           : Rgba{now.r, now.g, now.b, 0};
         const int len = std::max(0, e["length"].tick(30));
+
         const float u =
             len > 0 ? std::min(1.0f, static_cast<float>(t - t0) / static_cast<float>(len)) : 1.0f;
         now =
@@ -633,6 +652,7 @@ struct Air {
 inline Air air_at(const Value& events, int t) {
     Air now;
     const auto& list = events.items();
+
     const auto unit = [](const Value& v, float fallback) {
         return std::clamp(static_cast<float>(v.number(fallback)), 0.0f, 1.0f);
     };
@@ -653,6 +673,7 @@ inline Air air_at(const Value& events, int t) {
         Air to = now;
         const Value& fog = e["fog"];
         const Value& back = e["background"];
+
         to.weight = fog.is_object() || back.is_array() ? 1.0f : 0.0f;
 
         if (fog.is_object()) {
@@ -693,12 +714,14 @@ inline Air air_at(const Value& events, int t) {
         }
 
         const int len = std::max(0, e["length"].tick(30));
+
         const float u =
             len > 0 ? std::min(1.0f, static_cast<float>(t - t0) / static_cast<float>(len)) : 1.0f;
         const auto mix = [u](float a, float b) {
             return a + (b - a) * u;
         };
         Air out = to;
+
         out.weight = mix(now.weight, to.weight);
 
         for (int k = 0; k < 3; ++k) {
@@ -738,6 +761,7 @@ inline float stretch_at(const Value& events, int t) {
 
         const float to = std::clamp(static_cast<float>(e["stretch"].number(1)), 1.0f, 8.0f);
         const int len = std::max(0, e["length"].tick(0));
+
         const float u =
             len > 0 ? std::min(1.0f, static_cast<float>(t - t0) / static_cast<float>(len)) : 1.0f;
         now += (to - now) * u;
@@ -752,6 +776,7 @@ inline std::uint32_t pack_rgba(Rgba c) {
     auto byte = [](float v) {
         return static_cast<std::uint32_t>(std::lround((v > 0 ? std::min(v, 1.0f) : 0.0f) * 255.0f));
     };
+
     return byte(c.r) << 24 | byte(c.g) << 16 | byte(c.b) << 8 | byte(c.a);
 }
 
@@ -764,6 +789,7 @@ inline bool inside(const Value& trigger, V3 at) {
         const V3 a = vec(trigger["box"]["min"]), b = vec(trigger["box"]["max"]);
         const V3 lo{std::min(a.x, b.x), std::min(a.y, b.y), std::min(a.z, b.z)};
         const V3 hi{std::max(a.x, b.x), std::max(a.y, b.y), std::max(a.z, b.z)};
+
         return at.x >= lo.x && at.y >= lo.y && at.z >= lo.z && at.x <= hi.x && at.y <= hi.y
                && at.z <= hi.z;
     }
@@ -829,6 +855,7 @@ inline float fov_at(const Value& keys, int t) {
     const auto [ta, fa] = stops[i];
     const auto [tb, fb] = stops[i + 1];
     const float u = tb > ta ? static_cast<float>(t - ta) / static_cast<float>(tb - ta) : 1.0f;
+
     return fa + (fb - fa) * u;
 }
 
@@ -836,6 +863,7 @@ inline float fov_at(const Value& keys, int t) {
 // upright line.
 inline float yaw_to(V3 from, V3 to, float fallback) {
     const float dx = to.x - from.x, dy = to.y - from.y;
+
     return dx * dx + dy * dy > 1e-8f ? std::atan2(dy, dx) : fallback;
 }
 
@@ -866,10 +894,12 @@ inline Look look_at(const Value& keys, int t) {
         const float w =
             has_target ? static_cast<float>(std::clamp(k["weight"].number(1), 0.0, 1.0)) : 0.0f;
         const int blend = std::max(0, k["blend"].tick(10));
+
         const float u = blend > 0
                             ? std::min(1.0f, static_cast<float>(t - kt) / static_cast<float>(blend))
                             : 1.0f;
         const float start = n == 0 ? 0.0f : before;
+
         look.key = has_target ? static_cast<int>(order[n]) : -1;
         look.weight = start + (w - start) * u;
         before = look.weight;
@@ -912,6 +942,7 @@ inline float weight_at(const Value& keys, int t) {
     }
 
     const std::vector<std::size_t> order = by_time(all);
+
     const auto w = [&](std::size_t n) {
         return static_cast<float>(std::clamp(all[order[n]]["w"].number(1), 0.0, 1.0));
     };
@@ -936,6 +967,7 @@ inline float weight_at(const Value& keys, int t) {
     const float u = at(i + 1) > at(i)
                         ? static_cast<float>(t - at(i)) / static_cast<float>(at(i + 1) - at(i))
                         : 1.0f;
+
     return w(i) + (w(i + 1) - w(i)) * u;
 }
 
@@ -963,9 +995,11 @@ inline bool layer_frames(const std::string& bytes, std::size_t joints, LayerFram
 
     for (std::size_t i = 0; i < out.values.size(); ++i) {
         const auto* b = reinterpret_cast<const unsigned char*>(bytes.data()) + 4 * i;
+
         const std::uint32_t u = std::uint32_t(b[0]) | std::uint32_t(b[1]) << 8
                                 | std::uint32_t(b[2]) << 16 | std::uint32_t(b[3]) << 24;
         float f;
+
         static_assert(sizeof(f) == sizeof(u));
         std::memcpy(&f, &u, sizeof(f));
 
@@ -1021,6 +1055,7 @@ constexpr int kMusicTicks = 30;
 
 inline float music_gain(const std::string& mode, int t, float k) {
     const float low = mode == "stop" ? 0.0f : mode == "keep" ? 1.0f : kMusicDucked;
+
     const float in =
         std::clamp(static_cast<float>(t) / kMusicTicks, 0.0f, 1.0f) * std::clamp(k, 0.0f, 1.0f);
     return 1.0f + (low - 1.0f) * in;
@@ -1094,6 +1129,7 @@ inline void axis_angle(V3 axis, float degrees, float out[4]) {
     }
 
     const float h = degrees * kPi / 360.0f, s = std::sin(h) / l;
+
     out[0] = axis.x * s, out[1] = axis.y * s, out[2] = axis.z * s, out[3] = std::cos(h);
 }
 
@@ -1128,6 +1164,7 @@ inline float envelope_at(const std::string& bytes, int start, int t) {
 
     const float a = static_cast<unsigned char>(bytes[i]) / 255.0f;
     const float b = i + 1 < bytes.size() ? static_cast<unsigned char>(bytes[i + 1]) / 255.0f : 0.0f;
+
     return a + (b - a) * static_cast<float>(at - static_cast<double>(i));
 }
 
@@ -1145,6 +1182,7 @@ inline void face_on_pose(
         }
 
         float r[4];
+
         quat_mul(pose[static_cast<std::size_t>(joints[i])].data(), turns[i].data(), r);
         std::copy(r, r + 4, pose[static_cast<std::size_t>(joints[i])].begin());
     }
@@ -1158,6 +1196,7 @@ inline float blink_at(std::uint32_t seed, int t) {
     }
 
     std::uint32_t h = seed * 2654435761u + 0x9E3779B9u;
+
     const auto next = [&] {
         h ^= h >> 15, h *= 0x2C1B3C6Du, h ^= h >> 12, h *= 0x297A2D39u, h ^= h >> 15;
         return h;
@@ -1228,6 +1267,7 @@ inline std::vector<std::pair<std::string, float>> moods_at(const Value& keys, in
     };
     const Value& now = all[order[static_cast<std::size_t>(i)]];
     const int blend = std::max(0, now["blend"].tick(10));
+
     const float u =
         blend == 0 ? 1.0f : std::clamp(static_cast<float>(t - now["t"].tick()) / blend, 0.0f, 1.0f);
     add(now, u);
@@ -1367,6 +1407,7 @@ inline JointFrame joint_frame(const float f[12]) {
 // `v` turned `radians` about the unit `axis`.
 inline V3 rotate(V3 v, V3 axis, float radians) {
     const float c = std::cos(radians), s = std::sin(radians);
+
     return v * c + cross(axis, v) * s + axis * (dot(axis, v) * (1 - c));
 }
 
@@ -1375,11 +1416,13 @@ inline V3 rotate(V3 v, V3 axis, float radians) {
 inline void to_joint(const JointFrame& f, const float q[4], float out[4]) {
     const V3 ax = normal(f.x, {1, 0, 0}), ay = normal(f.y, {0, 1, 0}), az = normal(f.z, {0, 0, 1});
     const V3 v{q[0], q[1], q[2]};
+
     out[0] = dot(v, ax), out[1] = dot(v, ay), out[2] = dot(v, az), out[3] = q[3];
 }
 
 inline void axis_radians(V3 unit_axis, float radians, float out[4]) {
     const float s = std::sin(radians / 2);
+
     out[0] = unit_axis.x * s, out[1] = unit_axis.y * s, out[2] = unit_axis.z * s,
     out[3] = std::cos(radians / 2);
 }
@@ -1423,6 +1466,7 @@ inline Axes3 transpose(const Axes3& m) {
 
 inline Axes3 quat_axes(const float q[4]) {
     const float x = q[0], y = q[1], z = q[2], w = q[3];
+
     return {
         {1 - 2 * (y * y + z * z), 2 * (x * y + z * w), 2 * (x * z - y * w)},
         {2 * (x * y - z * w), 1 - 2 * (x * x + z * z), 2 * (y * z + x * w)},
@@ -1444,6 +1488,7 @@ inline std::array<JointFrame, 3> leg_unturned(
 
     // Each joint's turn in its parent's axes as animated: drawn = parent * turn * animated.
     const Axes3 p = unit_axes(parent);
+
     a[0] = mul(mul(mul(p, transpose(quat_axes(turns[0].data()))), transpose(p)), w[0]);
 
     for (std::size_t i = 1; i < 3; ++i) {
@@ -1453,15 +1498,18 @@ inline std::array<JointFrame, 3> leg_unturned(
     }
 
     std::array<JointFrame, 3> out = drawn;
+
     out[0].at = drawn[0].at - V3{0, 0, lowered};
 
     for (std::size_t i = 1; i < 3; ++i) {
         const V3 bone = apply_t(w[i - 1], drawn[i].at - drawn[i - 1].at);
+
         out[i].at = out[i - 1].at + apply(a[i - 1], bone);
     }
 
     for (std::size_t i = 0; i < 3; ++i) {
         const float size = length(drawn[i].x);
+
         out[i].x = a[i].x * size, out[i].y = a[i].y * size, out[i].z = a[i].z * size;
     }
 
@@ -1496,10 +1544,12 @@ inline LegTurns leg_ik(
     // The knee's bend axis: across the leg; a straight leg bends about the hip's x.
     const V3 bend = normal(cross(upper, lower), normal(hip.x, {1, 0, 0}));
     const float now = std::acos(std::clamp(dot(upper * -1.0f, lower) / (l1 * l2), -1.0f, 1.0f));
+
     const float want =
         std::acos(std::clamp((l1 * l1 + l2 * l2 - reach * reach) / (2 * l1 * l2), -1.0f, 1.0f));
     const float knee_turn = now - want;
     float qk[4];
+
     axis_radians(bend, knee_turn, qk);
     const V3 ankle_after = k + rotate(lower, bend, knee_turn);
     const V3 from = normal(ankle_after - h, {0, 0, -1}), to = normal(target - h, from);
@@ -1513,13 +1563,16 @@ inline LegTurns leg_ik(
 
     // The level's turn of the ankle (the hip's after the knee's), undone at the ankle.
     float both[4];
+
     quat_mul(qh, qk, both);
     const float back[4] = {-both[0], -both[1], -both[2], both[3]};
+
     // Each in its parent's axes as animated: the knee's turn is taken before the hip's swing, which
     // carries it along, and so is the ankle's.
     to_joint(parent, qh, out.hip);
     to_joint(hip, qk, out.knee);
     to_joint(knee, back, out.ankle);
+
     return out;
 }
 
@@ -1564,6 +1617,7 @@ inline PoseKey pose_record(
     }
 
     k.t = V3{s16(4), s16(5), s16(6)} * (1.0f / 1024.0f);
+
     return k;
 }
 
@@ -1585,6 +1639,7 @@ inline PoseKey pose_at(const std::string& bytes, std::size_t joints, std::size_t
     }
 
     const PoseKey b = pose_record(bytes, joints, f + 1, j);
+
     const float sign =
         a.q[0] * b.q[0] + a.q[1] * b.q[1] + a.q[2] * b.q[2] + a.q[3] * b.q[3] < 0 ? -1.0f : 1.0f;
     float n = 0;
@@ -1600,6 +1655,7 @@ inline PoseKey pose_at(const std::string& bytes, std::size_t joints, std::size_t
     }
 
     a.t = lerp(a.t, b.t, 0.5f);
+
     return a;
 }
 

@@ -70,27 +70,33 @@ static void draw_line(
 ) {
     const int small = (line->flags & 1u) != 0;
     const gaddr table = OPENRAC_DATA(small ? SMALL_FONT : LARGE_FONT);
+
     const unsigned long long texture = func_001F4868(small ? 2 : 1);
     const float scale = line->scale;
     const int size = (int)(FONT_PIXELS * scale + 0.5f);
     int width = 0;
+
     for (const char* c = line->text; *c != '\0'; ++c) {
         if (drawable(*c)) {
             width += (int)(GREF(int8_t, table + 4u * (unsigned char)*c + 3u) * scale + 0.5f);
         }
     }
+
     const int lines = GREF(int32_t, OPENRAC_DATA(SCREEN_LINES));
     int x = (int)(line->x * 512.0f) - width / 2 + dx;
     const int y = (int)(line->y * (float)(lines > 0 ? lines : 448)) - size / 2 + dy;
+
     for (const char* c = line->text; *c != '\0'; ++c) {
         if (!drawable(*c)) {
             continue;
         }
         /* As the game's own print does: no glyph without an advance, and the space only moves on. */
         const gaddr glyph = table + 4u * (unsigned char)*c;
+
         if (GREF(int8_t, glyph + 3u) == 0) {
             continue;
         }
+
         if (*c != ' ') {
             func_001F5800(
                 x,
@@ -105,6 +111,7 @@ static void draw_line(
                 texture
             );
         }
+
         x += (int)(GREF(int8_t, glyph + 3u) * scale + 0.5f);
     }
 }
@@ -113,18 +120,23 @@ static void draw_line(
  * about twice it, as the game's own HUD colours go), the opacity's 0 to 255 to its 0 to 128. */
 static unsigned long long gs_colour(uint32_t rgba) {
     const uint32_t alpha = (((rgba >> 24) & 0xFFu) * 128u + 127u) / 255u;
+
     return (unsigned long long)(((rgba << 8) >> 8) | (alpha << 24));
 }
 
 static void draw_mod_texts(void) {
     openrac_game_hud_text lines[16];
     int n = openrac_game_hud_texts(lines, 16);
+
     n = n < 16 ? n : 16;
+
     for (int i = 0; i < n; i++) {
         const uint32_t alpha = lines[i].rgba & 0xFF000000u;
+
         if ((lines[i].flags & 2u) != 0) {
             draw_line(&lines[i], 1, 1, gs_colour(alpha));
         }
+
         draw_line(&lines[i], 0, 0, gs_colour(lines[i].rgba));
     }
 }
@@ -143,6 +155,7 @@ static void aridia_counters_out(int by) {
     if (by == 0 || GREF(int, OPENRAC_DATA(CURRENT_LEVEL)) != ARIDIA) {
         return;
     }
+
     GREF(int, OPENRAC_LDATA(2, RAC1_LADDR(02, 0x0015FA1Cu))) -= by;
     GREF(int, OPENRAC_LDATA(2, RAC1_LADDR(02, 0x0015FA20u))) += by;
 #else
@@ -153,26 +166,33 @@ static void aridia_counters_out(int by) {
 void func_001FFFB8(void) {
     const int side = openrac_game_hud_side();
     const gaddr slots = OPENRAC_DATA(RAC1_ADDR(0x00199C60u));
+
     for (int i = 0; i < SLOTS; i++) {
         const gaddr slot = slots + (gaddr)i * SLOT_BYTES;
         const int flags = GREF(int, slot + SLOT_FLAGS);
+
         moved[i] = side == 0                     ? 0
                    : (flags & ANCHOR_LEFT) != 0  ? -side
                    : (flags & ANCHOR_RIGHT) != 0 ? side
                                                  : 0;
         GREF(int, slot + SLOT_X) += moved[i];
     }
+
     aridia_counters_out(side);
+
     /* A mod's scene may hide the HUD (openrac_api.hud_hide): its elements' draws are skipped, their
      * updates still run, and the mods' own lines below stay. */
     if (!openrac_game_hud_hidden()) {
         func_001FFFB8__game();
     }
+
     aridia_counters_out(-side);
+
     for (int i = 0; i < SLOTS; i++) {
         GREF(int, slots + (gaddr)i * SLOT_BYTES + SLOT_X) -= moved[i];
         moved[i] = 0;
     }
+
     draw_mod_texts();
 }
 
@@ -188,33 +208,42 @@ int func_L00_0023B140(gaddr element) {
     const int by = slot_ok ? moved[offset / SLOT_BYTES] : 0;
     int across = 0;
     int down = 0;
+
     if (slot_ok) {
         (void)openrac_game_ammo_panel_offset(GREF(int, element + SLOT_HANDLE), &across, &down);
     }
+
     const int native_icon = slot_ok ? GREF(int, element) : 0;
     const int icon = slot_ok ? openrac_game_rac1_weapon_hud_icon(native_icon) : 0;
+
     /* A weapon's icon key is a stand-in until its native records are patched in. Do not pass
      * that key to the stock draw path: it indexes native icon data and can show a black
      * placeholder. The panel returns on the next bound frame through the same function. */
     if ((native_icon == 60001 || native_icon == 60036) && icon == 0) {
         return 0;
     }
+
     if (by == 0 && across == 0 && down == 0 && icon == 0) {
         return func_L00_0023B140__game(element);
     }
+
     if (icon != 0) {
         GREF(int, element) = icon;
     }
+
     GREF(int, element + SLOT_X) -= by;
     SCREEN_LEFT += (by + across) * 16;
     SCREEN_TOP += down * 16;
     const int result = func_L00_0023B140__game(element);
+
     SCREEN_TOP -= down * 16;
     SCREEN_LEFT -= (by + across) * 16;
     GREF(int, element + SLOT_X) += by;
+
     if (icon != 0) {
         GREF(int, element) = native_icon;
     }
+
     return result;
 }
 
@@ -239,10 +268,13 @@ static void picture_band(int on) {
 
 void func_0021A610(void) {
     const int side = openrac_game_hud_side();
+
     if (side != 0) {
         picture_band(1);
     }
+
     func_0021A610__game();
+
     if (side != 0) {
         picture_band(0);
     }
@@ -250,10 +282,13 @@ void func_0021A610(void) {
 
 void func_L00_002781D8(int transfer_only) {
     const int side = openrac_game_hud_side();
+
     if (side != 0) {
         picture_band(1);
     }
+
     func_L00_002781D8__game(transfer_only);
+
     if (side != 0) {
         picture_band(0);
     }
@@ -289,6 +324,7 @@ static void ship_hud_end(void) {
 
 static void ship_hud_begin(void) {
     ship_hud_side = openrac_game_hud_side();
+
     if (ship_hud_side != 0) {
         anchor();
         openrac_frame_hud_side(ship_hud_side, 0);
@@ -327,8 +363,10 @@ void func_L17_002ED498(gaddr moby) {
 
 void func_L17_002EBF08(LOCK_MARKER_PARAMS) {
     const int side = ship_hud_side;
+
     ship_hud_end();
     func_L17_002EBF08__game(LOCK_MARKER_ARGS);
+
     if (side != 0) {
         anchor();
         openrac_frame_hud_side(side, 0);
@@ -344,6 +382,7 @@ unsigned long long func_001F4868(int effect) {
     if (effect == RETICLE) {
         ship_hud_end();
     }
+
     return func_001F4868__game(effect);
 }
 
@@ -358,6 +397,7 @@ static int unclipped_marker(int on) {
     const gaddr cursor = OPENRAC_DATA(RAC1_ADDR(0x00161000u));
     const gaddr list = GREF(gaddr, cursor);
     const gaddr at = openrac_frame_ram_cursor(list);
+
     /* A marker is 48 bytes; a cursor outside game memory is the game's to keep. */
     if (at == UINT32_MAX || openrac_guest_ram_size - at < 48u) {
         return 0;
@@ -365,7 +405,9 @@ static int unclipped_marker(int on) {
 
     /* The cursor keeps the game's own address form (it may name RAM through an alias). */
     const gaddr after = openrac_list_marker(at, (UNCLIPPED_MARKER << 48) | (on != 0 ? 1u : 0u));
+
     GREF(gaddr, cursor) = list + (after - at);
+
     return 1;
 }
 
@@ -377,7 +419,9 @@ static int unclipped_marker(int on) {
  * moby) and goes out to the target's sides. */
 void func_L06_0030D3E8(gaddr moby) {
     const int marked = unclipped_marker(1);
+
     func_L06_0030D3E8__game(moby);
+
     /* The closing marker only when the opening one was written. */
     if (marked) {
         unclipped_marker(0);

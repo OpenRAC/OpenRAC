@@ -6,21 +6,23 @@
  * (game/common/lib/vu0.c) do not have yet, written from what each retail routine does
  * (hostgen.json, "host_functions").
  */
-#include "rac1.h"
-
 #include <float.h>
 #include <math.h>
 #include <string.h>
+
+#include "rac1.h"
 
 /* sceVu0Normalize (func_001252C0, an entry inside the library object at 0x1252A0): out.xyz = v.xyz
  * scaled by 1 / sqrt((x*x + y*y) + z*z), out.w = 0. A zero vector gives the VU's division by zero
  * (the largest float), times zero. */
 void func_001252C0(gaddr out, gaddr v) {
     float in[3];
+
     memcpy(in, G(v), sizeof in);
     const float len = sqrtf((in[0] * in[0] + in[1] * in[1]) + in[2] * in[2]);
     const float q = len == 0.0f ? FLT_MAX : 1.0f / len;
     const float r[4] = {in[0] * q, in[1] * q, in[2] * q, 0.0f};
+
     memcpy(G(out), r, sizeof r);
 }
 
@@ -30,8 +32,10 @@ void func_001252C0(gaddr out, gaddr v) {
 #if !RAC1_OMIT(func_00125328)
 void func_00125328(gaddr out, gaddr v, float s) {
     float in[4];
+
     memcpy(in, G(v), sizeof in);
     const float r[4] = {in[0] * s, in[1] * s, in[2] * s, in[3] * s};
+
     memcpy(G(out), r, sizeof r);
 }
 #endif
@@ -41,8 +45,23 @@ void func_00125328(gaddr out, gaddr v, float s) {
  * set and it drew nothing. */
 #if !RAC1_OMIT(func_00125358)
 void func_00125358(gaddr m) {
-    const float unit[16] = {1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f,
-                            0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f};
+    const float unit[16] =
+        {1.0f,
+         0.0f,
+         0.0f,
+         0.0f,
+         0.0f,
+         1.0f,
+         0.0f,
+         0.0f,
+         0.0f,
+         0.0f,
+         1.0f,
+         0.0f,
+         0.0f,
+         0.0f,
+         0.0f,
+         1.0f};
     memcpy(G(m), unit, sizeof unit);
 }
 #endif
@@ -65,11 +84,14 @@ void func_L00_0025C710(gaddr out, gaddr a, gaddr b, float t) {
     float va[4];
     float vb[4];
     float r[4];
+
     memcpy(va, G(a), sizeof(va));
     memcpy(vb, G(b), sizeof(vb));
+
     for (int i = 0; i < 4; ++i) {
         r[i] = func_L00_0025C700(va[i], vb[i], t);
     }
+
     memcpy(G(out), r, sizeof(r));
 }
 #endif

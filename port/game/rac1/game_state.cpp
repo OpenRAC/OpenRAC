@@ -31,7 +31,9 @@ namespace openrac::game::rac1 {
  * - 0x16001C / 0x160020: the first moby and the end of the table, as CreateMoby (func_0020D348)
  *   walks it; a moby is 0x100 bytes and a state of 0xFE or more marks a free slot.
  */
-const GameAddresses kRac1Pal{0x00187180, 0x00187390, 0x0018CE00, 0x0016001C, 0x00160020, 0.756f, 0x00160FF8, 0x00161010};
+const GameAddresses kRac1Pal{
+    0x00187180, 0x00187390, 0x0018CE00, 0x0016001C, 0x00160020, 0.756f, 0x00160FF8, 0x00161010
+};
 
 /*
  * The same globals in each level's program, found by comparing the boot program's camera matrices
@@ -68,10 +70,13 @@ namespace {
 template <typename T>
 T at(std::span<const std::uint8_t> ram, std::uint32_t address) {
     T value{};
+
     address = openrac_guest_ram_address_for_size(address, static_cast<std::uint32_t>(ram.size()));
+
     if (address + sizeof(T) <= ram.size()) {
         std::memcpy(&value, ram.data() + address, sizeof(T));
     }
+
     return value;
 }
 
@@ -91,33 +96,40 @@ std::optional<renderer::Vec3> nanotech_centre(
     const auto vars = openrac_guest_ram_address_for_size(
         at<std::uint32_t>(ram, moby + 0x78), static_cast<std::uint32_t>(ram.size())
     );
+
     if (vars == 0 || vars + sizeof(float) > ram.size()) {
         return std::nullopt;
     }
 
     auto centre = vec3(ram, moby + 0x10);
+
     centre[2] += 0.5f + at<float>(ram, vars);
+
     for (const float axis : centre) {
         if (!std::isfinite(axis)) {
             return std::nullopt;
         }
     }
+
     return centre;
 }
 
 // Column-major rotations about X, Y and Z.
 renderer::Mat4 rotation_x(float a) {
     const float c = std::cos(a), s = std::sin(a);
+
     return {1, 0, 0, 0, 0, c, s, 0, 0, -s, c, 0, 0, 0, 0, 1};
 }
 
 renderer::Mat4 rotation_y(float a) {
     const float c = std::cos(a), s = std::sin(a);
+
     return {c, 0, -s, 0, 0, 1, 0, 0, s, 0, c, 0, 0, 0, 0, 1};
 }
 
 renderer::Mat4 rotation_z(float a) {
     const float c = std::cos(a), s = std::sin(a);
+
     return {c, s, 0, 0, -s, c, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
 }
 
@@ -127,19 +139,25 @@ std::optional<host::LiveMoby> read_live_moby(std::span<const std::uint8_t> ram, 
     if (m == 0 || m + 0x100 > ram.size()) {
         return std::nullopt;
     }
+
     const renderer::Vec3 pos = vec3(ram, m + 0x10);
     const renderer::Vec3 rot = vec3(ram, m + 0x40);
     const float scale = at<float>(ram, m + 0x2C);
+
     if (!std::isfinite(pos[0]) || !std::isfinite(scale) || scale <= 0.0f || scale > 1000.0f) {
         return std::nullopt;
     }
+
     host::LiveMoby live;
+
     live.address = m;
     live.class_id = at<std::int16_t>(ram, m + 0xA6);
     live.occlusion = at<std::uint16_t>(ram, m + 0x36);
     // The animation code maintains this world-space sphere in packed units.
     std::array<float, 4> sphere;
+
     std::memcpy(sphere.data(), ram.data() + m, sizeof(sphere));
+
     if (sphere[3] > 0
         && std::all_of(sphere.begin(), sphere.end(), [](float x) { return std::isfinite(x); })) {
         for (std::size_t i = 0; i < sphere.size(); ++i) {
@@ -152,18 +170,34 @@ std::optional<host::LiveMoby> read_live_moby(std::span<const std::uint8_t> ram, 
     // update, unless the moby keeps rows of its own (mode 0x100, or an item placed after its
     // update: the wrench in Ratchet's hand), and negates row 1 with mode 0x8000. The class
     // mesh is in unscaled units and the moby's scale already includes the class's.
-    const renderer::Vec3 r0 = vec3(ram, m + 0xC0), r1 = vec3(ram, m + 0xD0), r2 = vec3(ram, m + 0xE0);
+    const renderer::Vec3 r0 = vec3(ram, m + 0xC0), r1 = vec3(ram, m + 0xD0),
+                         r2 = vec3(ram, m + 0xE0);
     const auto usable = [](const renderer::Vec3& r) {
         return std::isfinite(r[0]) && std::isfinite(r[1]) && std::isfinite(r[2])
-            && r[0] * r[0] + r[1] * r[1] + r[2] * r[2] > 1.0e-6f;
+               && r[0] * r[0] + r[1] * r[1] + r[2] * r[2] > 1.0e-6f;
     };
+
     if (usable(r0) && usable(r1) && usable(r2)) {
-        live.matrix = {r0[0] * scale, r0[1] * scale, r0[2] * scale, 0,
-                       r1[0] * scale, r1[1] * scale, r1[2] * scale, 0,
-                       r2[0] * scale, r2[1] * scale, r2[2] * scale, 0,
-                       pos[0], pos[1], pos[2], 1};
+        live.matrix =
+            {r0[0] * scale,
+             r0[1] * scale,
+             r0[2] * scale,
+             0,
+             r1[0] * scale,
+             r1[1] * scale,
+             r1[2] * scale,
+             0,
+             r2[0] * scale,
+             r2[1] * scale,
+             r2[2] * scale,
+             0,
+             pos[0],
+             pos[1],
+             pos[2],
+             1};
         return live;
     }
+
     // No rows yet (a moby not built since it was made): X first, then Y, then Z, as the
     // game's Euler matrices.
     live.matrix = renderer::multiply(
@@ -171,11 +205,11 @@ std::optional<host::LiveMoby> read_live_moby(std::span<const std::uint8_t> ram, 
         renderer::multiply(
             rotation_z(rot[2]),
             renderer::multiply(
-                rotation_y(rot[1]),
-                renderer::multiply(rotation_x(rot[0]), renderer::scale(scale))
+                rotation_y(rot[1]), renderer::multiply(rotation_x(rot[0]), renderer::scale(scale))
             )
         )
     );
+
     return live;
 }
 
@@ -198,10 +232,13 @@ host::GameState read_game_state(std::span<const std::uint8_t> ram, const GameAdd
     // whose +0x40 focus is eased by follow_cam_focus_velocity/follow_camera_springs.
     // Other camera records have different saved-state layouts: never interpret them as follow data.
     const auto record = at<std::uint32_t>(ram, a.camera_position + 0x40) & 0x1FFFFFFFu;
+
     if (record != 0 && record + 0xA0 <= ram.size() && at<std::int16_t>(ram, record + 0x86) == 0) {
         const auto saved = at<std::uint32_t>(ram, record + 0x70) & 0x1FFFFFFFu;
+
         if (saved != 0 && saved + 0x50 <= ram.size()) {
             const auto focus = vec3(ram, saved + 0x40);
+
             if (std::all_of(focus.begin(), focus.end(), [](float v) {
                     return std::isfinite(v) && std::abs(v) < 1000000.f;
                 })) {
@@ -210,6 +247,7 @@ host::GameState read_game_state(std::span<const std::uint8_t> ram, const GameAdd
             }
         }
     }
+
     s.forward = vec3(ram, a.camera_rows);
     // What MobyProc loads (game/common/moby_proc.h): the view matrix at the camera block (the eye's
     // +0x140 back), whose third column the depth takes, the near plane at the view context's
@@ -217,9 +255,11 @@ host::GameState read_game_state(std::span<const std::uint8_t> ram, const GameAdd
     // in the boot program, gp-0x6CD0; each level's copy reads its own as far past its table's).
     host::GameState::MobyView moby_view;
     const std::uint32_t view = a.camera_position - 0x140;
+
     for (int i = 0; i < 3; ++i) {
         moby_view.depth_axis[static_cast<std::size_t>(i)] = at<float>(ram, view + 0x08 + 0x10 * i);
     }
+
     moby_view.near_plane = at<float>(ram, a.view_context + 0xA0);
     moby_view.draw_cap = at<std::int32_t>(ram, a.moby_end + 0x10);
     s.moby_view = moby_view;
@@ -228,12 +268,15 @@ host::GameState read_game_state(std::span<const std::uint8_t> ram, const GameAdd
 
     const float tx = at<float>(ram, a.view_context + 0xB0);
     const float ty = at<float>(ram, a.view_context + 0xB4);
+
     if (tx > 0.05f && tx < 10.0f) {
         s.tan_half_fov_x = tx;
         s.tan_half_fov_y = ty > 0.05f && ty < 10.0f ? ty : tx * a.vertical_factor;
     }
+
     const float fx = at<float>(ram, a.view_context + 0xC0) * 32.0f;
     const float fy = at<float>(ram, a.view_context + 0xD4) * 32.0f;
+
     if (fx > 16.0f && fx < 4096.0f && fy > 16.0f && fy < 4096.0f) {
         s.focal_x = fx;
         s.focal_y = fy;
@@ -242,8 +285,11 @@ host::GameState read_game_state(std::span<const std::uint8_t> ram, const GameAdd
     // UpdateFog (func_001F2930): the colour as three words at +0x230, then near and far depth
     // at +0x218 and +0x21C, near and far F at +0x228 and +0x22C.
     for (int c = 0; c < 3; ++c) {
-        s.fog_colour[c] = static_cast<float>(at<std::uint32_t>(ram, a.view_context + 0x230 + 4 * c) & 0xFF) / 255.0f;
+        s.fog_colour[c] =
+            static_cast<float>(at<std::uint32_t>(ram, a.view_context + 0x230 + 4 * c) & 0xFF)
+            / 255.0f;
     }
+
     s.fog_near = at<float>(ram, a.view_context + 0x218);
     s.fog_far = at<float>(ram, a.view_context + 0x21C);
     s.fog_near_f = at<float>(ram, a.view_context + 0x228);
@@ -253,11 +299,13 @@ host::GameState read_game_state(std::span<const std::uint8_t> ram, const GameAdd
     // loader puts at +0x23C, +0x240 and +0x244 as three words and hands to SetBackgroundColor:
     // the RGBAQ of the frame's clear packet. The edges of the sky show it.
     std::array<float, 3> background{};
+
     for (int c = 0; c < 3; ++c) {
         background[c] =
             static_cast<float>(at<std::uint32_t>(ram, a.view_context + 0x23C + 4 * c) & 0xFF)
             / 255.0f;
     }
+
     s.background_colour = background;
 
     // The table starts at the word before moby_first (the mobys the level places, the hero first);
@@ -271,33 +319,41 @@ host::GameState read_game_state(std::span<const std::uint8_t> ram, const GameAdd
     const auto start = openrac_guest_ram_address_for_size(
         at<std::uint32_t>(ram, a.moby_first - 4), static_cast<std::uint32_t>(ram.size())
     );
+
     if (start != 0 && start < first && (first - start) % 0x100 == 0) {
         first = start;
     }
+
     if (first == 0 || end <= first || end > ram.size() || (end - first) % 0x100 != 0) {
         return s;
     }
+
     for (std::uint32_t m = first; m < end; m += 0x100) {
         // A state with its sign bit set is no moby any more: 0xFD a deleted moby of the level's own
         // (its slot is never used again, and it keeps its last position: a bolt picked up), 0xFE a
         // deleted spawned one, 0xFF the end of the used part. The game's own loops skip them by the
         // sign (the update's activity gate, MobyBuildMatrix, the groups' counts).
         const auto state = at<std::uint8_t>(ram, m + 0x20);
+
         if (state >= 0x80) {
             continue;
         }
+
         if (const auto centre = nanotech_centre(ram, m, state)) {
             s.nanotech_orbs.push_back(*centre);
         }
+
         if (const auto live = read_live_moby(ram, m)) {
             s.mobys.push_back(*live);
         }
     }
+
     return s;
 }
 
 std::uint32_t shown_chain(std::span<const std::uint8_t> ram, const GameAddresses& a) {
     const auto building = at<std::uint32_t>(ram, a.chain_index) & 1;
+
     return at<std::uint32_t>(ram, a.chain_bases + 4 * (1 - building));
 }
 
@@ -306,7 +362,9 @@ std::uint32_t shown_chain(std::span<const std::uint8_t> ram, const GameAddresses
  * (port/tools/versionmap): the address the same instruction of the same function forms in that
  * version's program. The vertical factor is PAL's, not yet measured on NTSC-U.
  */
-const GameAddresses kRac1Ntsc{0x00187080, 0x00187290, 0x0018CD00, 0x0015FF1C, 0x0015FF20, 0.756f, 0x00160EF8, 0x00160F10};
+const GameAddresses kRac1Ntsc{
+    0x00187080, 0x00187290, 0x0018CD00, 0x0015FF1C, 0x0015FF20, 0.756f, 0x00160EF8, 0x00160F10
+};
 // clang-format off
 const GameAddresses kRac1NtscLevels[19] = {
     {0x00166DC0, 0x00166FD0, 0x0016CA40, 0x0015FFDC, 0x0015FFE0, 0.756f, 0x001611B8, 0x001611D0},  // 0
@@ -344,6 +402,7 @@ const GameAddresses& rac1_addresses(std::string_view game, int level) {
     // (profile_rac1-pal1.h, profile_rac1-jp.h, written by port/tools/hostgen/release_rac1.py).
     const GameAddresses* boot = &kRac1Pal;
     std::span<const GameAddresses> levels(kRac1PalLevels);
+
     if (game == "rac1-ntsc") {
         boot = &kRac1Ntsc;
         levels = kRac1NtscLevels;
@@ -354,22 +413,29 @@ const GameAddresses& rac1_addresses(std::string_view game, int level) {
         boot = &kRac1Jp;
         levels = kRac1JpLevels;
     }
+
     if (level >= 0 && static_cast<std::size_t>(level) < levels.size()) {
         return levels[level];
     }
+
     return *boot;
 }
 
 const GameAddresses& rac1_pal_addresses(std::span<const std::uint8_t> ram) {
     const auto level = at<std::int32_t>(ram, 0x0015EE84);
+
     return level >= 0 && static_cast<std::size_t>(level) < std::size(kRac1PalLevels)
                ? kRac1PalLevels[level]
                : kRac1Pal;
 }
 
-bool load_memory(const std::filesystem::path& path, std::vector<std::uint8_t>& out, std::string& error) {
+bool load_memory(
+    const std::filesystem::path& path, std::vector<std::uint8_t>& out, std::string& error
+) {
     std::ifstream f(path, std::ios::binary);
+
     out.assign(std::istreambuf_iterator<char>(f), {});
+
     if (out.size() != GUEST_RAM_SIZE && out.size() != GUEST_RAM_EXPANDED_SIZE) {
         error = std::format(
             "{}: memory picture is {} bytes; expected a 16 MiB multiple from {} through {}",
@@ -380,6 +446,7 @@ bool load_memory(const std::filesystem::path& path, std::vector<std::uint8_t>& o
         );
         return false;
     }
+
     return true;
 }
 

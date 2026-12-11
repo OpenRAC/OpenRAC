@@ -16,6 +16,7 @@ void game_rac1_check_level_heap(gaddr cursor, unsigned long long bytes) {
     }
 
     const gaddr heap_end = openrac_lib_EndOfHeap();
+
     if (cursor > heap_end || bytes > (unsigned long long)heap_end - cursor) {
         const unsigned long long available = cursor > heap_end ? 0 : heap_end - cursor;
         const unsigned long long cursor_over = cursor > heap_end ? cursor - heap_end : 0;
@@ -23,6 +24,7 @@ void game_rac1_check_level_heap(gaddr cursor, unsigned long long bytes) {
         const unsigned long long shortfall =
             ULLONG_MAX - size_over < cursor_over ? ULLONG_MAX : size_over + cursor_over;
         char reason[192];
+
         snprintf(
             reason,
             sizeof(reason),

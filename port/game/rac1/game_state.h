@@ -83,6 +83,8 @@ std::optional<std::uint8_t> moby_distance_fade(
 std::uint32_t shown_chain(std::span<const std::uint8_t> ram, const GameAddresses& a);
 
 /** Reads a 32 MB vanilla or up to 256 MB expanded memory picture from a file. */
-bool load_memory(const std::filesystem::path& path, std::vector<std::uint8_t>& out, std::string& error);
+bool load_memory(
+    const std::filesystem::path& path, std::vector<std::uint8_t>& out, std::string& error
+);
 
 }  // namespace openrac::game::rac1

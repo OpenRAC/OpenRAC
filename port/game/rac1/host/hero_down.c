@@ -66,6 +66,7 @@ void func_L00_00211908(void) {
         rac1_hero_guard_killed();
         return;
     }
+
     if (down.hold && GREF(uint8_t, HERO_VEHICLE) == 0) {
         switch (GREF(int32_t, HERO_STATE)) {
             case STATE_DYING:
@@ -77,6 +78,7 @@ void func_L00_00211908(void) {
                 break;
         }
     }
+
     down.held = 0;
     func_L00_00211908__game();
 }
@@ -85,46 +87,58 @@ int rac1_hero_revive(const float position[3], uint32_t flags) {
     if (!rac1_level_running() || GREF(gaddr, HERO_MOBY) == 0) {
         return 0;
     }
+
     if (flags & (REVIVE_HOLD | REVIVE_LET_GO)) {
         down.hold = (flags & REVIVE_HOLD) != 0;
         return 1;
     }
+
     down.load = rac1_moby_generation();
+
     if (flags & REVIVE_RESPAWN) {
         down.respawn = 1;
         return 1;
     }
+
     if (GREF(int32_t, HERO_HEALTH) > 0) {
         return 0;
     }
+
     down.back = 1;
     down.placed = position != NULL;
+
     if (position != NULL) {
         down.position[0] = position[0];
         down.position[1] = position[1];
         down.position[2] = position[2];
     }
+
     return 1;
 }
 
 /* Room in game memory for the vectors the game's call reads. */
 static gaddr vectors(void) {
     static gaddr room;
+
     if (room == 0) {
         room = openrac_guest_static(32);
     }
+
     return room;
 }
 
 static void bring_back(void) {
     const gaddr room = vectors();
+
     memcpy(G(room), G(HERO_POSITION), 16);
     memcpy(G(room + 16u), G(HERO_ROTATION), 16);
+
     if (down.placed) {
         for (unsigned i = 0; i < 3; ++i) {
             GREF(float, room + 4u * i) = down.position[i];
         }
     }
+
     GREF(int32_t, HERO_HEALTH) = (GREF(int32_t, HERO_MAX_HEALTH) + 1) / 2;
     /* State 0, standing; the camera started again behind him. */
     func_L00_00217718(room, room + 16u, 0, 1);
@@ -135,20 +149,26 @@ void rac1_hero_down_tick(void) {
     if (!down.back && !down.respawn) {
         return;
     }
+
     if (!rac1_level_running() || down.load != rac1_moby_generation()) {
         down.back = down.respawn = 0;
         return;
     }
+
     if (GREF(int, LEVEL_MODE) != MODE_PLAY) {
         return;
     }
+
     if (down.respawn) {
         down.back = down.respawn = down.held = 0;
+
         if (!GREF(uint8_t, HERO_FADE_PENDING)) {
             func_L00_00211908__game();
         }
+
         return;
     }
+
     down.back = down.held = 0;
     bring_back();
 }

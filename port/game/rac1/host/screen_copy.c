@@ -35,6 +35,7 @@
 
 static int copy_skipped(const char* name) {
     const char* list = openrac_env_string("OPENRAC_UI_SKIP");
+
     return list != NULL && strstr(list, name) != NULL;
 }
 
@@ -48,8 +49,10 @@ void func_L00_002A21A8(int to, int frame, int bytes) {
         func_L00_002A21A8__game(to, frame, bytes);
         return;
     }
+
     s_native_copy = 1;
     openrac_frame_snapshot_world(FRAME_COPY_PICTURE);
+
     if (openrac_env_string("OPENRAC_UI_LOG") != NULL) {
         fprintf(stderr, "screen_copy: frame read kept as a picture\n");
     }
@@ -60,8 +63,10 @@ void func_L00_002A2258(int from, int frame, int bytes) {
         func_L00_002A2258__game(from, frame, bytes);
         return;
     }
+
     if (openrac_env_string("OPENRAC_UI_LOG") != NULL) {
         static int logged;
+
         if (logged++ < 3) {
             fprintf(
                 stderr,
@@ -71,6 +76,7 @@ void func_L00_002A2258(int from, int frame, int bytes) {
             );
         }
     }
+
     openrac_frame_anchor_at(COPY_CURSOR);
     openrac_frame_picture(
         FRAME_COPY_PICTURE, NULL, 0x80808080u, OPENRAC_BLEND_OPAQUE | OPENRAC_PICTURE_WHOLE

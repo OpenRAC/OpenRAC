@@ -32,9 +32,11 @@ static void cursor_seen(int which, int level, gaddr before, gaddr after) {
     if (cursor_state[which] != CURSOR_UNKNOWN || before == after) {
         return;
     }
+
     const int good = packet_address(before) && packet_address(after) && after > before
                      && after - before < 0x100000u;
     cursor_state[which] = good ? CURSOR_GOOD : CURSOR_BAD;
+
     if (good) {
         fprintf(stderr, "[info] enhanced water: level %d's packet cursor checked\n", level);
     } else {
@@ -53,6 +55,7 @@ static void cursor_seen(int which, int level, gaddr before, gaddr after) {
  * travels with the level's chain, including the one-tick display delay. */
 static void water_level_marker(gaddr cursor, unsigned surface) {
     const gaddr at = GREF(gaddr, cursor);
+
     GREF(uint32_t, at) = 0x10000002u;
     GREF(uint32_t, at + 4) = 0;
     GREF(uint32_t, at + 8) = 0;
@@ -72,11 +75,13 @@ static void fleet_water_draw(
     void (*draw)(unsigned int), unsigned int moby, unsigned surface, int strips
 ) {
     const gaddr before = GREF(gaddr, L17_PACKET);
+
     if (!openrac_game_enhanced_water() || cursor_state[1] != CURSOR_GOOD) {
         draw(moby);
         cursor_seen(1, 17, before, GREF(gaddr, L17_PACKET));
         return;
     }
+
     water_level_marker(L17_PACKET, surface);
     fleet_water_strips = strips;
     draw(moby);
@@ -106,9 +111,11 @@ void func_L00_001FDE48(
     if (fleet_water_strips == 0) {
         return;
     }
+
     if (fleet_water_strips > 0) {
         --fleet_water_strips;
     }
+
     func_L00_001FDE48__game(count, vertices, colours, uv, mode);
 }
 
@@ -116,17 +123,22 @@ void func_L00_001FDE48(
 void func_L11_0030BCD8(unsigned int moby) {
     const gaddr before = GREF(gaddr, L11_PACKET);
     const int enhanced = cursor_state[0] == CURSOR_GOOD ? openrac_game_enhanced_water() : 0;
+
     if (enhanced) {
         water_level_marker(L11_PACKET, 1);
     }
+
     if (enhanced == 2) {
         openrac_skip_ocean_quad(1);
     }
+
     func_L11_0030BCD8__game(moby);
     cursor_seen(0, 11, before, GREF(gaddr, L11_PACKET));
+
     if (enhanced == 2) {
         openrac_skip_ocean_quad(0);
     }
+
     if (enhanced) {
         water_level_marker(L11_PACKET, 0);
     }

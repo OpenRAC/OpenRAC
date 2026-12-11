@@ -38,9 +38,10 @@
  * stands up in state 0 where he is, unless he has no health: then what the game does with a dead
  * hero goes on.
  */
+#include "hero_grab.h"
+
 #include <string.h>
 
-#include "hero_grab.h"
 #include "rac1.h"
 
 #define LEVEL_MODE OPENRAC_LDATA(0, RAC1_LADDR(00, 0x0015F6A8u))
@@ -139,6 +140,7 @@ void rac1_hero_guard_show(int32_t state, int32_t health, uint32_t flags) {
     GREF(int32_t, HERO_STATE) = state;
     GREF(int32_t, HERO_HEALTH) = health;
     const int16_t air = (flags & STAND_IN_AIRBORNE) != 0 ? 1 : 0;
+
     GREF(int16_t, HERO_FRAMES_OFF_GROUND) = air;
     GREF(int16_t, HERO_AIR_FRAMES) = air;
 }
@@ -149,11 +151,13 @@ int rac1_hero_guard_read(
     if (!guard.on) {
         return 0;
     }
+
     memcpy(position, G(HERO_POSITION), 3 * sizeof(float));
     *yaw = GREF(float, HERO_ROTATION + 8u);
     *state = GREF(int32_t, HERO_STATE);
     *health = GREF(int32_t, HERO_HEALTH);
     *flags = guard.killed ? STAND_IN_KILLED : 0;
+
     return 1;
 }
 
@@ -161,6 +165,7 @@ void rac1_hero_guard_end(gaddr moby) {
     if (!guard.on) {
         return;
     }
+
     guard.on = 0;
     GREF(int32_t, HERO_STATE) = guard.state;
     GREF(int32_t, HERO_HEALTH) = guard.health;
@@ -170,6 +175,7 @@ void rac1_hero_guard_end(gaddr moby) {
     GREF(uint8_t, HERO_FADE_PENDING) = guard.fade_pending;
     memcpy(G(HERO_ROTATION), guard.rotation, sizeof guard.rotation);
     memcpy(G(HERO_HAND), guard.hand, sizeof guard.hand);
+
     /* Its meal was another game's hero, so no respawn of this game's will end the copy to his
      * position: without this it would carry this game's hero off at its next update with no
      * stand-in. */
@@ -223,9 +229,11 @@ int rac1_hero_grab(int animation, uint32_t flags) {
     if (!rac1_level_running() || GREF(gaddr, HERO_MOBY) == 0) {
         return 0;
     }
+
     if (grab.held) {
         return 1;
     }
+
     grab.asked = 1;
     grab.let_go = 0;
     grab.placed = 0;
@@ -233,6 +241,7 @@ int rac1_hero_grab(int animation, uint32_t flags) {
     grab.flags = flags;
     grab.state = (flags & GRAB_FATAL) != 0 ? STATE_DYING : STATE_HELD;
     grab.load = rac1_moby_generation();
+
     return 1;
 }
 
@@ -240,9 +249,11 @@ int rac1_hero_hold_at(const float position[3], float yaw) {
     if (!grab.asked && !grab.held) {
         return 0;
     }
+
     grab.placed = 1;
     memcpy(grab.wanted, position, sizeof grab.wanted);
     grab.yaw = yaw;
+
     return 1;
 }
 
@@ -251,25 +262,31 @@ int rac1_hero_let_go(void) {
         grab.asked = 0;
         return 1;
     }
+
     if (!grab.held) {
         return 0;
     }
+
     grab.let_go = 1;
+
     return 1;
 }
 
 /* Room in game memory for the vectors the game's call reads. */
 static gaddr vectors(void) {
     static gaddr room;
+
     if (room == 0) {
         room = openrac_guest_static(32);
     }
+
     return room;
 }
 
 /* Hero_ResetToPosition where he is, in `state`, the camera left alone. */
 static void reset_in_state(int state) {
     const gaddr room = vectors();
+
     memcpy(G(room), G(HERO_POSITION), 16);
     memcpy(G(room + 16u), G(HERO_ROTATION), 16);
     func_L00_00217718(room, room + 16u, state, 0);
@@ -278,14 +295,18 @@ static void reset_in_state(int state) {
 static void take(void) {
     grab.asked = 0;
     grab.held = 1;
+
     if ((grab.flags & GRAB_FATAL) != 0) {
         GREF(int32_t, HERO_HEALTH) = 0;
     }
+
     reset_in_state(grab.state);
+
     if ((grab.flags & GRAB_FATAL) != 0) {
         GREF(int32_t, GREF(gaddr, HERO_MOBY) + MOBY_KILL_WORD) = -1;
         GREF(uint8_t, HERO_CAMERA_STOPPED) = 1;
     }
+
     if (grab.animation >= 0) {
         func_L00_00232C10(grab.animation, 0, -1.0f);
     }
@@ -295,17 +316,22 @@ static void hold(void) {
     if (!grab.placed) {
         return;
     }
+
     float was[3];
     float at[3];
+
     memcpy(was, G(HERO_POSITION), sizeof was);
     memcpy(at, was, sizeof at);
     grab_step(at, grab.wanted);
+
     for (unsigned c = 0; c < 3; ++c) {
         const float step = at[c] - was[c];
+
         GREF(float, HERO_POSITION + 4u * c) += step;
         GREF(float, HERO_GROUND_POINT + 4u * c) += step;
         GREF(float, HERO_BODY_CENTRE + 4u * c) += step;
     }
+
     if ((grab.flags & GRAB_SPIN) != 0) {
         GREF(float, HERO_ROTATION + 8u) += SPIN_A_TICK;
     } else {
@@ -317,31 +343,40 @@ void rac1_hero_grab_tick(void) {
     if (!grab.asked && !grab.held) {
         return;
     }
+
     if (!rac1_level_running() || grab.load != rac1_moby_generation()) {
         grab.asked = grab.held = grab.let_go = 0;
         return;
     }
+
     if (GREF(int, LEVEL_MODE) != MODE_PLAY) {
         return;
     }
+
     if (grab.asked) {
         /* A ride, and a hero already dead, are the game's to end. */
         if (GREF(uint8_t, HERO_VEHICLE) != 0 || GREF(int32_t, HERO_HEALTH) <= 0) {
             return;
         }
+
         take();
         return;
     }
+
     if (GREF(int32_t, HERO_STATE) != grab.state) {
         grab.held = grab.let_go = 0;
         return;
     }
+
     if (grab.let_go) {
         grab.held = grab.let_go = 0;
+
         if (GREF(int32_t, HERO_HEALTH) > 0) {
             reset_in_state(STATE_STANDING);
         }
+
         return;
     }
+
     hold();
 }

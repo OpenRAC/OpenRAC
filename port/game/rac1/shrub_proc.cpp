@@ -21,10 +21,13 @@ using namespace openrac::ps2;
 template <typename T>
 T at(std::span<const std::uint8_t> ram, std::uint32_t address) {
     T value{};
+
     address = openrac_guest_ram_address_for_size(address, static_cast<std::uint32_t>(ram.size()));
+
     if (address + sizeof(T) <= ram.size()) {
         std::memcpy(&value, ram.data() + address, sizeof(T));
     }
+
     return value;
 }
 
@@ -77,20 +80,27 @@ View read_view(std::span<const std::uint8_t> ram, const GameAddresses& a) {
     const std::uint32_t block = a.camera_position - 0x140;
     const std::uint32_t context = a.view_context;
     const u32 inverse = 0x3A800000;  // 1 / 1024
+
     for (int i = 0; i < 3; ++i) {
         v.eye[i] = at<u32>(ram, block + 0x140 + 4 * i);
+
         for (int j = 0; j < 3; ++j) {
             v.rows[i][j] = at<u32>(ram, block + 0x10 * i + 4 * j);
         }
+
         v.radius[i] = at<u32>(ram, context + 0x1E0 + 4 * i);
     }
+
     v.near_plane = mul(at<u32>(ram, context + 0xA0), inverse);
+
     for (int i = 0; i < 2; ++i) {
         v.sides[i] = at<u32>(ram, context + 0xB0 + 4 * i);
         v.guard[i] = at<u32>(ram, context + 0x1D0 + 4 * i);
         v.depth[i] = mul(at<u32>(ram, context + 0x1F0 + 4 * i), inverse);
     }
+
     v.cap = at<s32>(ram, a.moby_end + kDrawCap);
+
     return v;
 }
 
@@ -116,22 +126,28 @@ Verdict judge(
     Verdict out;
     // pminw with the cap on the float's bits, dsll32 into vf4.y; 0 skips the instance.
     const s32 d = std::min(static_cast<s32>(draw_distance), v.cap);
+
     if (d == 0) {
         out.skipped = true;
         return out;
     }
+
     const u32 r = sphere[3];
     std::array<u32, 3> rel{};
+
     for (int i = 0; i < 3; ++i) {
         rel[i] = sub(sphere[i], v.eye[i]);
     }
+
     // vmula / vmadda / vmadd: the view-space position, lane by lane.
     std::array<u32, 3> view{};
+
     for (int j = 0; j < 3; ++j) {
         view[j] =
             add(add(mul(v.rows[0][j], rel[0]), mul(v.rows[1][j], rel[1])),
                 mul(v.rows[2][j], rel[2]));
     }
+
     const u32 z = view[2];
     const u32 near_r = add(0, r);  // vf3.x = vf0.x + r
     const u32 far_r = sub(0, r);   // vf3.y = vf0.y - r
@@ -140,10 +156,12 @@ Verdict judge(
     const std::array<u32, 2> side = {add(near_r, z), add(far_r, z)};             // vf1.xy
     const std::array<u32, 2> scaled = {mul(v.sides[0], z), mul(v.sides[1], z)};  // vf5
     const std::array<u32, 2> across = {view[0] & ~kSign, view[1] & ~kSign};      // vabs
+
     const std::array<u32, 2> padded =
         {mul(radius_xy[0], v.radius[2]), mul(radius_xy[1], v.radius[2])};
     const u32 near_test = sub(v.near_plane, side[0]);
     const u32 far_test = sub(reach, side[1]);
+
     const std::array<u32, 2> guard =
         {mul(scaled[0], v.guard[0]), mul(scaled[1], v.guard[1])};  // vf9
     const std::array<u32, 2> inner = {sub(across[0], radius_xy[0]), sub(across[1], radius_xy[1])};
@@ -152,46 +170,62 @@ Verdict judge(
     const u32 nearest = max(0, z);                                                          // vf1.z
     const std::array<u32, 2> inside = {sub(scaled[0], inner[0]), sub(scaled[1], inner[1])};  // vf7
     const std::array<u32, 2> clip = {sub(guard[0], outer[0]), sub(guard[1], outer[1])};      // vf8
+
     // qmfc2 vf3: bltz on the far lane, bgez on the near one.
     if (sign(far_test) || !sign(near_test)) {
         out.culled = true;
         return out;
     }
+
     const s32 far_fade = ftoi(far_test, 12);
+
     out.off_sides = sign(inside[1]) || sign(inside[0]);
     // or of vf8 with vf4, its x lane's sign flipped: across the guard band or the depth guards.
     out.clipped = sign(clip[1] | depth[1]) || sign(clip[0] | (depth[0] ^ kSign));
+
     if (out.clipped) {
         return out;
     }
+
     // The mesh's fade with no billboard: far_fade, the high word of vf3 (dsra32).
     s64 mesh = far_fade;
+
     if (has_billboard) {
         // The cross-fade, on 64-bit words: v0 = vf5 (x the float bits of vf20.x z, y
         // ftoi12(max(0, z))), at = F << 44. Below F the mesh alone; from F + 8 the billboard alone.
         const u64 v0 = (static_cast<u64>(static_cast<u32>(ftoi(nearest, 12))) << 32) | scaled[0];
         const u64 f = static_cast<u64>(fade_distance & 0xFF) << 44;
         s64 billboard = 0x8000;
+
         if ((fade_distance & 0xFF) != 0) {
             const u64 into = v0 - f;
+
             mesh = static_cast<s64>((u64{0x8000} << 32) + f - v0) >> 32;
+
             if (static_cast<s64>(into) < 0) {
                 out.mesh_fade = static_cast<s32>(std::min<s64>(static_cast<s32>(mesh), 0x8000));
                 return out;
             }
+
             billboard = std::min<s32>(static_cast<s32>(static_cast<s64>(into) >> 32), 0x8000);
         }
+
         const u32 alpha = static_cast<u32>(billboard) >> 8;
+
         out.billboard = true;
+
         if (alpha == 0x80) {
             // The billboard alone, fading at half the mesh's rate towards the draw distance.
             out.mesh = false;
             out.billboard_alpha = static_cast<u32>(std::min<s32>(far_fade >> 1, 0x8000)) >> 8;
             return out;
         }
+
         out.billboard_alpha = alpha;
     }
+
     out.mesh_fade = std::min<s32>(static_cast<s32>(mesh), 0x8000);
+
     return out;
 }
 
@@ -212,9 +246,11 @@ renderer::Mat4 billboard_matrix(
     const u32 height = mul(mul(at<u32>(ram, record + 8), up), scale);
     const u32 offset = mul(mul(at<u32>(ram, record + 12), up), scale);
     std::array<u32, 3> rel{};
+
     for (int i = 0; i < 3; ++i) {
         rel[i] = sub(at<u32>(ram, block + 0x30 + 4 * i), v.eye[i]);
     }
+
     const u32 length2 =
         add(add(mul(rel[0], rel[0]), mul(rel[1], rel[1])), mul(kOne, mul(rel[2], rel[2])));
     const u32 q = rsqrt(kOne, length2);
@@ -225,6 +261,7 @@ renderer::Mat4 billboard_matrix(
     const float x = at<float>(ram, block + 0x30);
     const float y = at<float>(ram, block + 0x34);
     const float zz = at<float>(ram, block + 0x38);
+
     return {dx, dy, 0, 0, w * dy, -w * dx, 0, 0, 0, 0, h, 0, x, y, zz + o, 1};
 }
 
@@ -232,9 +269,11 @@ renderer::Mat4 billboard_matrix(
 
 std::uint32_t shrub_class_table(bool ntsc, int level) {
     const auto& levels = ntsc ? kNtscLevelClasses : kPalLevelClasses;
+
     if (level >= 0 && level < static_cast<int>(levels.size())) {
         return levels[static_cast<std::size_t>(level)];
     }
+
     return ntsc ? kNtscBootClasses : kPalBootClasses;
 }
 
@@ -242,38 +281,50 @@ std::vector<host::ShrubDraw> shrub_proc(
     std::span<const std::uint8_t> ram, const GameAddresses& a, std::uint32_t class_table
 ) {
     std::vector<host::ShrubDraw> out;
+
     if (class_table == 0) {
         return out;
     }
+
     const View v = read_view(ram, a);
     const s32 classes = at<s32>(ram, a.moby_end + kClassCount);
     const std::uint32_t matrices = at<std::uint32_t>(ram, a.moby_end + kMatrices);
     const s32 count = at<s32>(ram, a.moby_end + kClassCount + 4);
+
     if (classes <= 0 || classes > 0x100 || count <= 0 || count > 0x10000) {
         return out;
     }
+
     out.resize(static_cast<std::size_t>(count));
     int billboards = 0, fading = 0, clipped = 0;
+
     for (s32 c = 0; c < classes; ++c) {
         const auto cls = at<std::uint32_t>(ram, class_table + 4 * static_cast<std::uint32_t>(c));
+
         // Mode bit 0 leaves the class out.
         if ((at<std::uint16_t>(ram, cls + 0x14) & 1) != 0) {
             continue;
         }
+
         const std::uint16_t instances = at<std::uint16_t>(ram, cls + 0x16);
         const auto first = at<std::uint32_t>(ram, cls + 0x18);
         const auto record = at<std::uint32_t>(ram, cls + 0x1C);
         int opaque = 0;
+
         for (std::uint32_t n = 0; n < instances; ++n) {
             const std::uint32_t inst = first + 0x20 * n;
             u32 sphere[4];
+
             for (int i = 0; i < 4; ++i) {
                 sphere[i] = at<u32>(ram, inst + 4 * static_cast<std::uint32_t>(i));
             }
+
             const auto index = at<std::uint16_t>(ram, inst + 0x18);
+
             if (index >= out.size()) {
                 continue;
             }
+
             const Verdict verdict = judge(
                 sphere,
                 at<u32>(ram, inst + 0x10),
@@ -281,31 +332,39 @@ std::vector<host::ShrubDraw> shrub_proc(
                 record != 0,
                 v
             );
+
             if (verdict.skipped || verdict.culled) {
                 continue;
             }
+
             // Wholly outside the 4:3 view's sides the game culls it; the port's wider pictures
             // draw it as the game would there, and it takes no place in the game's lists.
             const bool counted = !verdict.off_sides;
             auto& draw = out[index];
+
             if (verdict.clipped) {
                 if (!counted || clipped < kClippedSlots) {
                     clipped += counted ? 1 : 0;
                     draw.mesh = 0x80;
                 }
+
                 continue;
             }
+
             if (verdict.billboard) {
                 if (counted && billboards == kBillboardSlots) {
                     continue;
                 }
+
                 billboards += counted ? 1 : 0;
                 draw.billboard = static_cast<std::uint8_t>(verdict.billboard_alpha);
                 draw.billboard_matrix = billboard_matrix(ram, matrices + 0x40u * index, record, v);
             }
+
             if (!verdict.mesh) {
                 continue;
             }
+
             if (verdict.mesh_fade == 0x8000) {
                 if (!counted || opaque < kOpaqueSlots) {
                     opaque += counted ? 1 : 0;
@@ -317,6 +376,7 @@ std::vector<host::ShrubDraw> shrub_proc(
             }
         }
     }
+
     return out;
 }
 

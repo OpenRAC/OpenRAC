@@ -136,6 +136,7 @@ inline std::optional<Behaviour> behaviour_of(const Value& v) {
     }
 
     Behaviour b;
+
     b.spawn_id = made ? -1 : id;
     b.preset = *preset;
 
@@ -190,6 +191,7 @@ struct State {
 
 inline State start(const V3& position, const V3& rotation, std::uint32_t seed = 1) {
     State s{position, rotation, position, rotation, position};
+
     s.rng = seed * 2654435761u + 1u;
     return s;
 }
@@ -251,6 +253,7 @@ inline void step(const Behaviour& b, State& s, double t, double dt, const V3* he
         case Preset::FaceHero:
             if (hero != nullptr) {
                 const double to = std::atan2(hero->y - s.position.y, hero->x - s.position.x);
+
                 s.rotation.z =
                     static_cast<float>(turn(s.rotation.z, to, radians(std::fabs(b.speed)) * dt));
             }
@@ -292,6 +295,7 @@ inline void step(const Behaviour& b, State& s, double t, double dt, const V3* he
 
             if (far < 0.05 || b.speed <= 0) {
                 const double a = 2.0 * kPi * dice(s), r = b.radius * std::sqrt(dice(s));
+
                 s.target =
                     {static_cast<float>(p0.x + r * std::cos(a)),
                      static_cast<float>(p0.y + r * std::sin(a)),

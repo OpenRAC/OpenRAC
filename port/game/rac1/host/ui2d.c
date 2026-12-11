@@ -32,14 +32,18 @@ static void log_caller(const char* what, unsigned long long tex, int w, int h) {
     static int count = 0;
     /* Who called the routine that called this, as the host names it (guest.h: any host). */
     char caller[160];
+
     openrac_host_caller(1, caller, sizeof(caller));
     char key[256];
+
     snprintf(key, sizeof(key), "%s%s tbp %#x %dx%d", what, caller, (unsigned)tex & 0x3FFF, w, h);
+
     for (int i = 0; i < count; ++i) {
         if (strcmp(seen[i], key) == 0) {
             return;
         }
     }
+
     if (count < 256) {
         seen[count++] = strdup(key);
         fprintf(stderr, "ui2d: %s\n", key);
@@ -49,17 +53,21 @@ static void log_caller(const char* what, unsigned long long tex, int w, int h) {
 /* OPENRAC_UI_SKIP=NAME,...: those routines send their own packets (bisecting). */
 static int skipped(const char* name) {
     const char* list = openrac_env_string("OPENRAC_UI_SKIP");
+
     return list != NULL && strstr(list, name) != NULL;
 }
 
 static int emit(openrac_game_ui_rect* q) {
     static int log = -1;
+
     if (log < 0) {
         log = openrac_env_string("OPENRAC_UI_LOG") != NULL;
     }
+
     if (log) {
         log_caller("emit ", q->tex0, (int)(q->x[3] - q->x[0]) / 16, (int)(q->y[3] - q->y[0]) / 16);
     }
+
     return openrac_ui_record(q, OPENRAC_DATA(RAC1_ADDR(0x00161000u)));
 }
 
@@ -68,7 +76,9 @@ static int emit(openrac_game_ui_rect* q) {
 static void hud_size(int tex, int* tw, int* th) {
     const gaddr arena = HUD_ARENA;
     const gaddr index = GREF(gaddr, arena + 0x20);
-    const gaddr e = GREF(gaddr, arena + 0x24) + (gaddr)GREF(int16_t, index + (gaddr)tex * 4 + 2) * 8;
+
+    const gaddr e =
+        GREF(gaddr, arena + 0x24) + (gaddr)GREF(int16_t, index + (gaddr)tex * 4 + 2) * 8;
     *tw = 1 << GREF(uint8_t, e + 6);
     *th = 1 << GREF(uint8_t, e + 7);
 }
@@ -108,11 +118,14 @@ int openrac_rac1_take_prompt_spots(openrac_rac1_prompt_spot* out) {
     for (int i = 0; i < g_pending_count; ++i) {
         keep_spot(&g_pending[i]);
     }
+
     g_pending_count = 0;
     g_open_spot = -1;
     const int n = g_spot_count;
+
     memcpy(out, g_spots, sizeof(g_spots[0]) * (size_t)n);
     g_spot_count = 0;
+
     return n;
 }
 
@@ -122,18 +135,22 @@ static void place_spots(int x, int y, int w, int h, int u, int v, int uw, int vh
     if (uw <= 0 || vh <= 0) {
         return;
     }
+
     for (int i = 0; i < g_pending_count; ++i) {
         openrac_rac1_prompt_spot s = g_pending[i];
         const int cx = (s.x0 + s.x1) / 2, cy = (s.y0 + s.y1) / 2;
+
         if (cx < u || cx > u + uw || cy < v || cy > v + vh) {
             continue;
         }
+
         s.x0 = x + (s.x0 - u) * w / uw;
         s.x1 = x + (s.x1 - u) * w / uw;
         s.y0 = y + (s.y0 - v) * h / vh;
         s.y1 = y + (s.y1 - v) * h / vh;
         keep_spot(&s);
     }
+
     g_pending_count = 0;
     g_open_spot = -1;
 }
@@ -143,15 +160,19 @@ static void place_spots(int x, int y, int w, int h, int u, int v, int uw, int vh
 static void prompt_glyph(int x, int y, int w, int h, int u, int v) {
     static const int cell_u[10] = {0, 24, 48, 72, 96, 120, 144, 168, 208, 232};
     int cell = -1;
+
     if (v == 96) {
         for (int i = 0; i < 10; ++i) {
             cell = u == cell_u[i] ? i : cell;
         }
     }
+
     if (cell >= 0) {
         g_open_spot = -1;
+
         if (g_pending_count < OPENRAC_RAC1_PROMPT_SPOTS_MAX) {
             openrac_rac1_prompt_spot* s = &g_pending[g_pending_count];
+
             s->cell = cell;
             s->x0 = x;
             s->y0 = y;
@@ -159,10 +180,13 @@ static void prompt_glyph(int x, int y, int w, int h, int u, int v) {
             s->y1 = y + h;
             g_open_spot = g_pending_count++;
         }
+
         return;
     }
+
     if (g_open_spot >= 0) {
         openrac_rac1_prompt_spot* s = &g_pending[g_open_spot];
+
         /* Only on the icon's line: a glyph below it starts no part of it. */
         if (y < s->y1 && y + h > s->y0) {
             s->x1 = x + w > s->x1 ? x + w : s->x1;
@@ -173,18 +197,23 @@ static void prompt_glyph(int x, int y, int w, int h, int u, int v) {
 }
 
 /* FontPrint: a string at (x, y) in colour, glyph by glyph through DrawTexturedQuad. */
-void func_001F6668(int x, int y, unsigned long long colour, gaddr text, int limit, long long texture,
-                   gaddr glyphs) {
+void func_001F6668(
+    int x, int y, unsigned long long colour, gaddr text, int limit, long long texture, gaddr glyphs
+) {
     const float previous_scale = g_vendor_title_scale;
     uint32_t mode = 0;
+
     /* Only the title in the vendor's 128-pixel left monitor. */
     g_vendor_title_scale = 1.0f;
+
     if (x == 6 && y == 8 && glyphs == OPENRAC_DATA(RAC1_ADDR(0x001DF770u)) && openrac_game_mode
         && openrac_game_mode(&mode) && mode == 5) {
         g_vendor_title_scale =
             openrac_vendor_title_scale((const uint8_t*)G(text), limit, (const int8_t*)G(glyphs));
     }
+
     const int spots_off = g_spots_off;
+
     g_spots_off = openrac_game_mode && openrac_game_mode(&mode) && mode == 5;
     g_open_spot = -1;
     ++g_glyphs;
@@ -197,30 +226,48 @@ void func_001F6668(int x, int y, unsigned long long colour, gaddr text, int limi
 
 /* DrawTexturedQuad: a w x h screen rectangle at (x, y) textured from (u, v) .. (u + uw, v + vh) of
  * the texture tex (TEX0) in colour rgba. */
-void func_001F5800(int x, int y, int w, int h, int u, int v, int uw, int vh,
-                   RAC1_TYPE_func_001F5800_u64 rgba_, RAC1_TYPE_func_001F5800_u64 tex_) {
+void func_001F5800(
+    int x,
+    int y,
+    int w,
+    int h,
+    int u,
+    int v,
+    int uw,
+    int vh,
+    RAC1_TYPE_func_001F5800_u64 rgba_,
+    RAC1_TYPE_func_001F5800_u64 tex_
+) {
     const unsigned long long rgba = (unsigned long long)rgba_, tex = (unsigned long long)tex_;
     const float scale = g_glyphs > 0 ? g_vendor_title_scale : 1.0f;
     const float left = 6 + (x - 6) * scale, top = 8 + (y - 8) * scale;
+
     if (g_glyphs > 0 && !g_spots_off) {
         prompt_glyph(x, y, w, h, u, v);
     } else if (g_glyphs == 0 && g_pending_count > 0 && tex == CAPTURE_TEX0) {
         place_spots(x, y, w, h, u, v, uw, vh);
     }
+
     if (skipped(RAC1_NAME(func_001F5800))) {
         func_001F5800__game(x, y, w, h, u, v, uw, vh, rgba, tex);
         return;
     }
+
     static int log = -1;
+
     if (log < 0) {
         log = openrac_env_string("OPENRAC_UI_LOG") != NULL;
     }
+
     if (log) {
         log_caller("quad ", tex, w, h);
     }
+
     openrac_game_ui_rect q;
+
     memset(&q, 0, sizeof(q));
     const int ofx = SCREEN_OFX, ofy = SCREEN_OFY;
+
     openrac_ui_rect(
         &q,
         (int)(left * 16) + ofx - 8,
@@ -241,7 +288,9 @@ void func_001F5800(int x, int y, int w, int h, int u, int v, int uw, int vh,
      * antialiased edge, and the text let it show through as black strokes over the letters (64,
      * renderer::kUiShadow). */
     const int shadow = g_glyphs > 0 && ((uint32_t)rgba & 0xFFFFFFu) == 0;
+
     q.flags = g_glyphs > 0 ? (shadow ? 64u : 1u) : 0u;
+
     if (!emit(&q)) {
         func_001F5800__game(x, y, w, h, u, v, uw, vh, rgba, tex);
     }
@@ -253,11 +302,14 @@ void func_00200468(int tex, int x, int y, int w, int h, int alpha) {
         func_00200468__game(tex, x, y, w, h, alpha);
         return;
     }
+
     int tw, th;
     openrac_game_ui_rect q;
+
     hud_size(tex, &tw, &th);
     hud_common(&q, func_00200248(tex), alpha);
     const int ofx = SCREEN_OFX, ofy = SCREEN_OFY;
+
     openrac_ui_rect(
         &q,
         x * 16 + ofx - 8,
@@ -269,6 +321,7 @@ void func_00200468(int tex, int x, int y, int w, int h, int alpha) {
         tw * 16,
         th * 16
     );
+
     if (!emit(&q)) {
         func_00200468__game(tex, x, y, w, h, alpha);
     }
@@ -281,8 +334,10 @@ void func_00200650(int tex, int x, int y, int w, int h, int alpha) {
         func_00200650__game(tex, x, y, w, h, alpha);
         return;
     }
+
     int tw, th;
     openrac_game_ui_rect q;
+
     hud_size(tex, &tw, &th);
     hud_common(&q, func_00200248(tex), alpha);
     q.flags = 0;
@@ -291,9 +346,12 @@ void func_00200650(int tex, int x, int y, int w, int h, int alpha) {
     const int yt = y * 16 + ofy - 8, yb = (y + h) * 16 + ofy - 8;
     const int xs[4] = {xl, xl, xr, xr}, ys[4] = {yb, yt, yb, yt};
     const int us[4] = {tw * 16, tw * 16, 0, 0}, vs[4] = {0, th * 16, 0, th * 16};
+
     for (int i = 0; i < 4; ++i) {
-        q.x[i] = (uint32_t)xs[i], q.y[i] = (uint32_t)ys[i], q.u[i] = (uint32_t)us[i], q.v[i] = (uint32_t)vs[i];
+        q.x[i] = (uint32_t)xs[i], q.y[i] = (uint32_t)ys[i], q.u[i] = (uint32_t)us[i],
+        q.v[i] = (uint32_t)vs[i];
     }
+
     if (!emit(&q)) {
         func_00200650__game(tex, x, y, w, h, alpha);
     }
@@ -305,14 +363,18 @@ void func_002008B8(int tex, int x, int y, int w, int h, int alpha) {
         func_002008B8__game(tex, x, y, w, h, alpha);
         return;
     }
+
     int tw, th;
     openrac_game_ui_rect q;
+
     hud_size(tex, &tw, &th);
     hud_common(&q, func_00200248(tex), alpha);
     const int ofx = SCREEN_OFX, ofy = SCREEN_OFY;
+
     openrac_ui_rect(
         &q, x + ofx - 8, y + ofy - 8, x + w + ofx - 8, y + h + ofy - 8, 0, 0, tw * 16, th * 16
     );
+
     if (!emit(&q)) {
         func_002008B8__game(tex, x, y, w, h, alpha);
     }
@@ -324,11 +386,14 @@ void func_00200A90(int tex, int x, int y, int w, int h, int u, int v, int alpha)
         func_00200A90__game(tex, x, y, w, h, u, v, alpha);
         return;
     }
+
     int tw, th;
     openrac_game_ui_rect q;
+
     hud_size(tex, &tw, &th);
     hud_common(&q, func_00200248(tex), alpha);
     const int ofx = SCREEN_OFX, ofy = SCREEN_OFY;
+
     openrac_ui_rect(
         &q,
         x + ofx - 8,
@@ -340,6 +405,7 @@ void func_00200A90(int tex, int x, int y, int w, int h, int u, int v, int alpha)
         u + tw * 16,
         v + th * 16
     );
+
     if (!emit(&q)) {
         func_00200A90__game(tex, x, y, w, h, u, v, alpha);
     }
@@ -347,16 +413,30 @@ void func_00200A90(int tex, int x, int y, int w, int h, int u, int v, int alpha)
 
 /* A sprite of the texture tex0 at (x, y), w x h in 16ths of a pixel, texels from (u, v) on by
  * (1 << (lw + 4), 1 << (lh + 4)), with alpha. */
-void func_00200CA0(RAC1_TYPE_func_00200CA0_tex0 tex0_, int x, int y, int lw, int lh, int w, int h, int u, int v,
-                   int alpha) {
+void func_00200CA0(
+    RAC1_TYPE_func_00200CA0_tex0 tex0_,
+    int x,
+    int y,
+    int lw,
+    int lh,
+    int w,
+    int h,
+    int u,
+    int v,
+    int alpha
+) {
     const long long tex0 = (long long)tex0_;
+
     if (skipped(RAC1_NAME(func_00200CA0))) {
         func_00200CA0__game(tex0, x, y, lw, lh, w, h, u, v, alpha);
         return;
     }
+
     openrac_game_ui_rect q;
+
     hud_common(&q, (unsigned long long)tex0, alpha);
     const int ofx = SCREEN_OFX, ofy = SCREEN_OFY;
+
     openrac_ui_rect(
         &q,
         x + ofx - 8,
@@ -368,6 +448,7 @@ void func_00200CA0(RAC1_TYPE_func_00200CA0_tex0 tex0_, int x, int y, int lw, int
         u + (1 << (lw + 4)),
         v + (1 << (lh + 4))
     );
+
     if (!emit(&q)) {
         func_00200CA0__game(tex0, x, y, lw, lh, w, h, u, v, alpha);
     }
@@ -380,7 +461,9 @@ void func_00200E38(int u, int v, long long tex, float x, float y, float w, float
         func_00200E38__game(u, v, tex, x, y, w, h, rot);
         return;
     }
+
     openrac_game_ui_rect q;
+
     hud_common(&q, (unsigned long long)tex, 0x80);
     q.flags = 0;
     q.rgba = 0x807F7F7Fu;
@@ -390,12 +473,14 @@ void func_00200E38(int u, int v, long long tex, float x, float y, float w, float
     const float cy[4] = {y + ay - by, y + ay + by, y - ay - by, y - ay + by};
     const int us[4] = {u * 16, u * 16, 0, 0}, vs[4] = {0, v * 16, 0, v * 16};
     const int ofx = SCREEN_OFX, ofy = SCREEN_OFY;
+
     for (int i = 0; i < 4; ++i) {
         q.x[i] = (uint32_t)((int)cx[i] + ofx - 8);
         q.y[i] = (uint32_t)((int)cy[i] + ofy - 8);
         q.u[i] = (uint32_t)us[i];
         q.v[i] = (uint32_t)vs[i];
     }
+
     if (!emit(&q)) {
         func_00200E38__game(u, v, tex, x, y, w, h, rot);
     }
@@ -403,15 +488,21 @@ void func_00200E38(int u, int v, long long tex, float x, float y, float w, float
 
 /* HUD texture tex as a sprite from (x0, y0) to (x1, y1) (16ths of a pixel), texels (u0, v0) to
  * (u1, v1) (12.4), with alpha. */
-void func_00201190(int tex, int x0, int y0, int x1, int y1, int u0, int v0, int u1, int v1, int alpha) {
+void func_00201190(
+    int tex, int x0, int y0, int x1, int y1, int u0, int v0, int u1, int v1, int alpha
+) {
     if (skipped(RAC1_NAME(func_00201190))) {
         func_00201190__game(tex, x0, y0, x1, y1, u0, v0, u1, v1, alpha);
         return;
     }
+
     openrac_game_ui_rect q;
+
     hud_common(&q, func_00200248(tex), alpha);
     const int ofx = SCREEN_OFX, ofy = SCREEN_OFY;
+
     openrac_ui_rect(&q, x0 + ofx - 8, y0 + ofy - 8, x1 + ofx - 8, y1 + ofy - 8, u0, v0, u1, v1);
+
     if (!emit(&q)) {
         func_00201190__game(tex, x0, y0, x1, y1, u0, v0, u1, v1, alpha);
     }

@@ -35,7 +35,9 @@ void rac1_metal_detect(gaddr moby) {
         || GREF(int16_t, moby + MOBY_OCLASS) != CLASS_METAL_DETECTOR) {
         return;
     }
+
     const gaddr target = GREF(gaddr, HERO_DETECTOR_TARGET);
+
     if (target == 0 || !(GREF(float, HERO_DETECTOR_DISTANCE) < 1.0f)
         || GREF(int16_t, target + MOBY_OCLASS) != CLASS_BURIED_BOLTS
         || GREF(uint8_t, target + MOBY_STATE) == STATE_REMOVED
@@ -44,6 +46,7 @@ void rac1_metal_detect(gaddr moby) {
         || GREF(int32_t, HERO_DETECTOR_READY) <= READY_TICKS) {
         return;
     }
+
     if (!openrac_game_metal_detect(rac1_moby_slot(target), rac1_world_moby_key(target))) {
         GREF(float, HERO_DETECTOR_DISTANCE) = 1.0f;
     }

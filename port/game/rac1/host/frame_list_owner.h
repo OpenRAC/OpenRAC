@@ -15,6 +15,7 @@
 static inline void rac1_frame_list_rebuilt(void (*rebuild)(void), gaddr cursor) {
     rebuild();
     gaddr root;
+
     memcpy(&root, G(cursor), sizeof(root));
     openrac_frame_list_begin(root);
 }
