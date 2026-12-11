@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
+// The developer level menu (debug_menu.h): the Planets page put into the game's own front end, the
+// fallback selector the port draws, and the level start both of them ask for.
 
 #include "debug_menu.h"
 
@@ -29,12 +32,15 @@ constexpr int kVisibleLevels = 19;  // rows on screen; the catalog may contain m
 const openrac_front_end* front_end() {
     const openrac_front_end* fe = openrac_game_front_end;
 
+    // A front end with no levels or no way to start one is no use to the menu.
     return fe != nullptr && fe->levels > 0 && fe->start_level != nullptr ? fe : nullptr;
 }
 
+// Returns the number of levels the front end lists.
 int level_count() {
     const openrac_front_end* fe = front_end();
 
+    // Without a front end the count is 1, so the cursor's wrap never divides by zero.
     return fe != nullptr ? fe->levels : 1;
 }
 
@@ -50,7 +56,9 @@ bool available(int loaded_overlay) {
            && (loaded_overlay == OPENRAC_OVERLAY_EXE || front_end()->start_level_anywhere != 0);
 }
 
+// The menu's state between frames.
 struct State {
+    // Whether the port's selector is shown, and the row its cursor is on.
     bool open = false;
     int cursor = 0;
     int start = -1;       // a level to start at the next update
@@ -63,6 +71,8 @@ struct State {
     renderer::ui::PictureBlit blit;   // Draws the menu's picture over the frame.
 };
 
+// The one menu. The game's thread reads and writes it (assumed: event, update, pad and draw run
+// there).
 State s;
 
 // What --level N with OPENRAC_DIRECT does (rac1: port/game/rac1/host/boot.c, rac1_start_level).
@@ -86,17 +96,24 @@ void start_level(int level) {
 // (openrac_front_end, from the game's program).
 namespace page {
 
+// An item action the game's list does nothing for, so Cross on a level is left to this file
+// (assumed).
 constexpr std::int16_t kIgnoredAction = 0x7F;
 constexpr int kMaxItems = 8;  // the game's own Options items, at most (PAL: Language, Video, Sound)
 
+// The guest memory of the Planets page, made once (all 0 until build runs).
 struct Native {
     gaddr base = 0;           // the items the Options list had (the game's, or options_menu's)
     gaddr options_items = 0;  // those, then Planets
+    // The page, its title and list widgets, and the level items.
     gaddr page = 0, title = 0, list = 0, items = 0;
 };
 
+// The one Planets page. Only the game's thread touches it (assumed, as `s`).
 Native n;
 
+// Writes a 12-byte list item at `at`: label at +0, action at +2, arg at +4, sublabel and timer at
+// +8 and +10, cleared (documented: the layout above).
 void put_item(gaddr at, std::int16_t label, std::int16_t action, std::int32_t arg) {
     GREF(std::int16_t, at) = label;
     GREF(std::int16_t, at + 2) = action;
@@ -105,22 +122,27 @@ void put_item(gaddr at, std::int16_t label, std::int16_t action, std::int32_t ar
     GREF(std::int16_t, at + 10) = 0;
 }
 
+// Makes the Planets page in guest memory from the game's Language page.
 void build() {
+    // The page is made once and kept for the run.
     if (n.page != 0) {
         return;
     }
 
     const openrac_front_end& fe = *front_end();
 
+    // A game whose pages are not described: the menu the port draws is the only one.
     if (fe.language_page == 0) {
-        return;  // a game whose pages are not described: the menu the port draws is the only one
+        return;
     }
 
+    // A page is 0xA0 bytes and a widget 0x60 (assumed). The items end with an empty one.
     n.page = openrac_guest_static(0xA0);
     n.title = openrac_guest_static(0x60);
     n.list = openrac_guest_static(0x60);
     n.items = openrac_guest_static(12 * static_cast<gaddr>(level_count() + 1));
 
+    // One item per level, labelled with the game's planet name.
     for (int i = 0; i < level_count(); ++i) {
         put_item(n.items + 12 * static_cast<gaddr>(i), fe.planet_texts[i], kIgnoredAction, i);
     }
@@ -129,10 +151,13 @@ void build() {
     std::memcpy(G(n.page), G(fe.language_page), 0xA0);
     std::memcpy(G(n.title), G(fe.language_title), 0x60);
     std::memcpy(G(n.list), G(fe.language_list), 0x60);
+    // The title widget's text is at +0x34 (assumed).
     GREF(std::int32_t, n.title + 0x34) = fe.planets_text;
     // A scrolled list (0x8000: by whole rows), its items centred (0x400), wrapping (0x1000), rows
     // as high as the font (0x10); no language marker.
     GREF(std::uint32_t, n.list + 0x30) = 0x10u | 0x400u | 0x1000u | 0x8000u;
+    // The list's items at +0x34 and its cursor at +0x40 (documented); the other fields cleared
+    // (assumed). The page's focus is at +0x40 and its widget slots from +0x44 (documented).
     GREF(std::uint32_t, n.list + 0x34) = n.items;
     GREF(std::uint32_t, n.list + 0x38) = 0;
     GREF(std::uint32_t, n.list + 0x3C) = 0;
@@ -146,12 +171,14 @@ void build() {
 
 // The Options list's items `base` (up to the one without a label), then Planets.
 void list_planets(gaddr base) {
+    // The copy for this list is already made.
     if (n.base == base) {
         return;
     }
 
     int count = 0;
 
+    // Items are 12 bytes; the first with no label ends the list.
     while (count < kMaxItems && GREF(std::int16_t, base + 12 * static_cast<gaddr>(count)) != 0) {
         ++count;
     }
@@ -159,8 +186,10 @@ void list_planets(gaddr base) {
     const gaddr own = 12 * static_cast<gaddr>(count);
 
     n.base = base;
+    // Room for the game's items, Planets and an empty item that ends the list.
     n.options_items = openrac_guest_static(own + 12 * 2);
     std::memcpy(G(n.options_items), G(base), own);
+    // Action 3 opens the page `arg` points at (documented: the layout above).
     put_item(
         n.options_items + own, front_end()->planets_text, 3, static_cast<std::int32_t>(n.page)
     );
@@ -170,31 +199,41 @@ void list_planets(gaddr base) {
 void patch() {
     build();
 
+    // A game whose pages are not described has no Planets page.
     if (n.page == 0) {
         return;
     }
 
     const openrac_front_end& fe = *front_end();
+    // The items the Options list shows now, at +0x34 of the widget (documented).
     const gaddr shown = GREF(std::uint32_t, fe.options_list + 0x34);
 
+    // The list's enter puts the original items back each time, so they are swapped again.
     if (shown == fe.options_items || (shown != 0 && shown == options_menu::options_items())) {
         list_planets(shown);
         GREF(std::uint32_t, fe.options_list + 0x34) = n.options_items;
     }
 }
 
+// Returns whether the game's menu shows the Planets page now; the current page is at +4 of the
+// page menu (assumed).
 bool on_page() {
     return n.page != 0 && front_end() != nullptr
            && GREF(std::uint32_t, front_end()->page_menu + 4) == n.page;
 }
 
+// Returns the level the Planets list's cursor is on.
 int cursor() {
     const int c = GREF(std::int32_t, n.list + 0x40);
 
+    // A cursor outside the levels counts as the first.
     return c >= 0 && c < level_count() ? c : 0;
 }
 
+// Plays the game's confirm sound, as its menus do on Cross.
 void confirm_sound() {
+    // A game with no menu sound described plays none. Sound 0x11 and the list's word at +0x14 are
+    // what the game passes for a confirm (assumed).
     if (front_end()->menu_sound != nullptr) {
         front_end()->menu_sound(0x11, GREF(std::uint32_t, n.list + 0x14));
     }
@@ -202,6 +241,7 @@ void confirm_sound() {
 
 }  // namespace page
 
+// Moves the selector's cursor `by` rows, wrapping at either end.
 void move(int by) {
     s.cursor = (s.cursor + by + level_count()) % level_count();
 }
@@ -218,31 +258,39 @@ constexpr std::uint32_t kSelected = rgba(255, 255, 64);
 constexpr std::uint32_t kTitle = rgba(230, 230, 230);
 constexpr std::uint32_t kHint = rgba(120, 120, 140);
 
+// The panel's layout in the chip's pixels: rows of 10, a title band of 30 and a hint band of 18.
 constexpr int kRow = 10;
 constexpr int kPanelWidth = 232;
 constexpr int kPanelHeight = 30 + kVisibleLevels * kRow + 18;
 
+// Draws the selector's panel: the title, the page of levels the cursor is on, and the keys.
 renderer::ui::Canvas make_picture(const openrac_front_end& fe) {
     renderer::ui::Canvas p(kPanelWidth, kPanelHeight, kFrame);
 
+    // A 2-pixel frame, the title and a rule under it; the numbers are pixel places on the panel.
     p.fill(2, 2, p.width() - 4, p.height() - 4, kNavy);
     p.draw_text(10, 9, "OPENRAC DEBUG: START A LEVEL", kTitle);
     p.fill(8, 20, p.width() - 16, 1, kFrame);
+    // The list shows the whole page of rows that holds the cursor.
     const int first = (s.cursor / kVisibleLevels) * kVisibleLevels;
     const int end = std::min(first + kVisibleLevels, level_count());
 
+    // Rows start 27 pixels down, under the title's rule.
     for (int i = first; i < end; ++i) {
         const int y = 27 + (i - first) * kRow;
         const bool sel = i == s.cursor;
 
+        // The cursor's row gets a lighter band and a marker.
         if (sel) {
             p.fill(6, y - 2, p.width() - 12, 11, rgba(36, 36, 70));
             p.draw_text(10, y, ">", kSelected);
         }
 
+        // One-digit numbers are padded so the names line up; a level with no name shows a dash.
         const std::string number = (i < 10 ? " " : "") + std::to_string(i);
         const char* name = fe.level_names[i] != nullptr ? fe.level_names[i] : "-";
 
+        // The cursor's row is in the selected colour.
         p.draw_text(20, y, number + "  " + name, sel ? kSelected : kText);
     }
 #if defined(__ANDROID__)
@@ -266,13 +314,16 @@ bool is_open() {
 }
 
 bool event(const SDL_Event& e, int loaded_overlay) {
+    // Only fresh key presses work the menu; a held key's repeats do not.
     if (e.type != SDL_EVENT_KEY_DOWN || e.key.repeat) {
         return false;
     }
 
     const SDL_Keycode key = e.key.key;
 
+    // Closed, the menu takes only its own key, and not while a level it started loads.
     if (!s.open) {
+        // The key opens it only where a level can be started.
         if (shortcuts::hit(shortcuts::Id::LevelSelect, e.key) && available(loaded_overlay)
             && !s.launched) {
             s.open = true;
@@ -282,11 +333,13 @@ bool event(const SDL_Event& e, int loaded_overlay) {
         return false;
     }
 
+    // The same key closes it.
     if (shortcuts::hit(shortcuts::Id::LevelSelect, e.key)) {
         s.open = false;
         return true;
     }
 
+    // The menu's keys: close, move by one or by five, start the level under the cursor.
     switch (key) {
         case SDLK_BACKSPACE:
             s.open = false;
@@ -319,13 +372,16 @@ void filter_pad(std::uint16_t& buttons, int loaded_overlay) {
     const std::uint16_t pressed = static_cast<std::uint16_t>(~buttons & s.previous);  // newly down
 
     s.previous = buttons;
+    // The pad's button bits, active low (assumed).
     constexpr std::uint16_t kSelect = 0x0001, kUp = 0x0010, kDown = 0x0040, kCross = 0x4000,
                             kTriangle = 0x1000;
 
+    // A level was started from the menu and is still loading.
     if (s.launched) {
         // The game's menu must not act on presses while the level starts (a Cross there broke
         // the start on both discs); once the menu is gone the presses are the game's again, so
         // Start still skips the flight.
+        // All bits set: no button pressed.
         if (page::on_page()) {
             buttons = 0xFFFF;
         }
@@ -333,6 +389,7 @@ void filter_pad(std::uint16_t& buttons, int loaded_overlay) {
         return;
     }
 
+    // Cross on the game's own Planets page.
     if (!s.open && available(loaded_overlay) && page::on_page() && (pressed & kCross) != 0) {
         // Cross on a level of the Planets page: the game's list ignores the item's action.
         s.start = page::cursor();
@@ -341,7 +398,9 @@ void filter_pad(std::uint16_t& buttons, int loaded_overlay) {
         return;
     }
 
+    // Closed, the selector takes only Select, and only over the boot program.
     if (!s.open) {
+        // Select opens it; the game sees no buttons that frame.
         if ((pressed & kSelect) != 0 && available(loaded_overlay)
             && loaded_overlay == OPENRAC_OVERLAY_EXE) {
             s.open = true;
@@ -351,23 +410,28 @@ void filter_pad(std::uint16_t& buttons, int loaded_overlay) {
         return;
     }
 
+    // The game left the front end, so the selector closes.
     if (!available(loaded_overlay)) {
         s.open = false;
         return;
     }
 
+    // Up and Down move the cursor one row, as the arrow keys do.
     if ((pressed & kUp) != 0) {
         move(-1);
     }
 
+    // Down, a row further.
     if ((pressed & kDown) != 0) {
         move(1);
     }
 
+    // Triangle or Select closes the selector.
     if ((pressed & (kTriangle | kSelect)) != 0) {
         s.open = false;
     }
 
+    // Cross starts the level under the cursor.
     if ((pressed & kCross) != 0) {
         s.start = s.cursor;
         s.open = false;
@@ -383,26 +447,31 @@ void update(int loaded_overlay, std::uint64_t frame) {
     // The program a level was started from: its leaving ends the launch.
     static int launched_from = OPENRAC_OVERLAY_EXE;
 
+    // OPENRAC_DEBUG_MENU opens the menu once, at its frame, once a level can be started.
     if (!opened_by_script && open_at >= 0 && frame >= static_cast<std::uint64_t>(open_at)
         && available(loaded_overlay)) {
         opened_by_script = true;
         s.open = true;
     }
 
+    // The game left the front end, so the selector closes.
     if (s.open && !available(loaded_overlay)) {
         s.open = false;
     }
 
     const bool over_front_end = available(loaded_overlay);
 
+    // The program the level was started from has gone: the launch is over.
     if (loaded_overlay != launched_from) {
         s.launched = false;
     }
 
+    // The Planets entry goes into the Options list only over the boot program.
     if (over_front_end && loaded_overlay == OPENRAC_OVERLAY_EXE) {
         page::patch();
     }
 
+    // Nothing to start, or a start is under way: a request now is dropped.
     if (s.start < 0 || s.launched) {
         s.start = -1;
         s.native = false;
@@ -415,7 +484,9 @@ void update(int loaded_overlay, std::uint64_t frame) {
     s.start = -1;
     s.native = false;
 
+    // The game may have left the front end since the request; then nothing starts.
     if (over_front_end) {
+        // The game's page plays its own confirm sound; the port's selector has none.
         if (native) {
             page::confirm_sound();
         }
@@ -427,6 +498,7 @@ void update(int loaded_overlay, std::uint64_t frame) {
 }
 
 void draw(unsigned framebuffer, int width, int height) {
+    // A closed menu or an empty frame has nothing to draw.
     if (!s.open || width <= 0 || height <= 0) {
         return;
     }
@@ -440,6 +512,7 @@ void draw(unsigned framebuffer, int width, int height) {
     const int h = static_cast<int>(static_cast<float>(p.height()) * sy);
     const renderer::ui::PictureRect centred{(width - w) / 2, (height - h) / 2, w, h};
 
+    // run_graphics runs the blit to completion on the graphics owner before it returns.
     run_graphics([&] { s.blit.draw(framebuffer, {p.pixels(), p.width(), p.height()}, centred); });
 }
 

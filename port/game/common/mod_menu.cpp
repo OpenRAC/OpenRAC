@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
+// The mods' menu entries of mod_menu.h: each entry's copy of the Language page in game memory, the
+// Options list with the entries' items after the given ones, the pad while a page is open, and the
+// page's picture, kept for the window's draw.
 
 #include "mod_menu.h"
 
@@ -30,7 +34,7 @@ constexpr int kTextFirst = 0x7F00;
 constexpr gaddr kTextBytes = 32;
 // An Options list item: label, action, page, sublabel, timer.
 constexpr gaddr kItemBytes = 12;
-// The Options list's items before ours, at most (Language, Video, Sound, Planets).
+// The Options list's items before the mods' entries, at most (Language, Video, Sound, Planets).
 constexpr int kMaxItems = 8;
 // The game's list actions: open the page in the item's word; one the list ignores.
 constexpr std::int16_t kOpenPage = 3;
@@ -55,10 +59,14 @@ constexpr std::uint32_t kBlank = renderer::ui::rgba(0, 0, 0);
 
 // One entry's copy of the Language page, and its label in game memory.
 struct Page {
+    // The entry's page, title and list widgets, the list's item and its label, all in game memory.
     gaddr page = 0, title = 0, list = 0, item = 0, label = 0;
 };
 
+// The module's state. update and filter_pad run on the game's thread (assumed); the window's draw
+// reads only `shown`, under `shown_lock`, and uses `blit`.
 struct State {
+    // The entries' pages, made in order and kept for the session.
     std::array<Page, OPENRAC_MENU_ENTRIES_MAX> pages{};
     int made = 0;                     // how many of pages are made
     gaddr items = 0;                  // the Options list's items with the entries after them
@@ -71,13 +79,16 @@ struct State {
     std::uint16_t previous = 0xFFFF;  // pad 0 as last seen (active low)
     std::uint32_t held = 0;           // the OPENRAC_PAD_* buttons down now
     std::uint32_t pressed = 0;        // those that went down since the callback last ran
+    // The picture the open page's callback draws on.
     renderer::ui::Canvas canvas{OPENRAC_MENU_WIDTH, OPENRAC_MENU_HEIGHT, kBlank};
     // The last page drawn, for the window's draw (which may run on another thread).
     std::mutex shown_lock;
     std::vector<std::uint8_t> shown;
+    // Draws `shown` over the frame; a GL object of the window's context.
     renderer::ui::PictureBlit blit;
 };
 
+// The one state of the module; see State for which thread touches what.
 State s;
 
 // The game's front end when it has the Language page the entries' pages are copied from.
@@ -95,6 +106,8 @@ void put_label(gaddr at, const std::string& label) {
     std::snprintf(static_cast<char*>(G(at)), kTextBytes, "%s", ascii.c_str());
 }
 
+// Writes an Options list item at `at`: the label's text id, the action and its word, then a
+// sublabel and a timer of 0 (debug_menu.cpp's layout of a 12-byte item).
 void put_item(gaddr at, std::int16_t label, std::int16_t action, std::uint32_t arg) {
     GREF(std::int16_t, at) = label;
     GREF(std::int16_t, at + 2) = action;
@@ -108,6 +121,7 @@ void put_item(gaddr at, std::int16_t label, std::int16_t action, std::uint32_t a
 void build(const openrac_front_end& fe) {
     const int count = std::min(mods::menu_entry_count(), OPENRAC_MENU_ENTRIES_MAX);
 
+    // Entries a mod added since the last tick get their pages; the ones made stay.
     for (; s.made < count; ++s.made) {
         Page& p = s.pages[static_cast<std::size_t>(s.made)];
         const auto id = static_cast<std::int16_t>(kTextFirst + s.made);
@@ -132,6 +146,7 @@ void build(const openrac_front_end& fe) {
             GREF(std::uint32_t, p.list + at) = 0;
         }
 
+        // The title and the list fill the page's third and fourth widget slots (debug_menu.cpp).
         GREF(std::uint32_t, p.page + kPageWidgets + 4 * 2) = p.title;
         GREF(std::uint32_t, p.page + kPageWidgets + 4 * 3) = p.list;
         GREF(std::uint32_t, p.page + kPageFocus) = p.list;
@@ -140,6 +155,7 @@ void build(const openrac_front_end& fe) {
 
 // Whether the items at `items` already open the first entry's page.
 bool lists_entries(gaddr items) {
+    // The list holds the game's items and the entries at most; past that it cannot be a mod's.
     for (int i = 0; i < kMaxItems + OPENRAC_MENU_ENTRIES_MAX; ++i) {
         const gaddr at = items + kItemBytes * static_cast<gaddr>(i);
 
@@ -148,7 +164,7 @@ bool lists_entries(gaddr items) {
             return false;
         }
 
-        // The item that opens the first entry's page is ours.
+        // The item that opens the first entry's page is a mod's.
         if (GREF(std::int16_t, at + 2) == kOpenPage
             && GREF(std::uint32_t, at + 4) == s.pages[0].page) {
             return true;
@@ -159,18 +175,21 @@ bool lists_entries(gaddr items) {
 }
 
 // The Options list shows the entries after whatever items it was given (the game's, or the port's
-// with Video and Planets): a copy of those with ours after them, made again when they change.
+// with Video and Planets): a copy of those with the mods' entries after them, made again when they
+// change.
 void list_entries(const openrac_front_end& fe) {
     const gaddr shown = GREF(std::uint32_t, fe.options_list + kListItems);
 
-    // A list given nothing, or ours, needs nothing.
+    // A list given nothing, or the port's copy, needs nothing.
     if (shown == 0 || shown == s.items || lists_entries(shown)) {
         return;
     }
 
+    // A new list from the game is copied once; the same list keeps the copy made from it.
     if (s.items_for != shown) {
         int count = 0;
 
+        // Counts the given items up to the first without a label, at most kMaxItems.
         while (count < kMaxItems
                && GREF(std::int16_t, shown + kItemBytes * static_cast<gaddr>(count)) != 0) {
             ++count;
@@ -182,6 +201,7 @@ void list_entries(const openrac_front_end& fe) {
         s.items = openrac_guest_static(own + kItemBytes * static_cast<gaddr>(s.made + 1));
         std::memcpy(G(s.items), G(shown), own);
 
+        // Each made entry gets an item that opens its page.
         for (int i = 0; i < s.made; ++i) {
             const Page& p = s.pages[static_cast<std::size_t>(i)];
 
@@ -193,6 +213,7 @@ void list_entries(const openrac_front_end& fe) {
             );
         }
 
+        // An item without a label ends the list.
         std::memset(G(s.items + own + kItemBytes * static_cast<gaddr>(s.made)), 0, kItemBytes);
     }
 
@@ -201,8 +222,10 @@ void list_entries(const openrac_front_end& fe) {
 
 // The entry whose page the game shows now, or -1.
 int shown_entry(const openrac_front_end& fe) {
+    // The page menu's word at +4 is the page the game shows (game_host.h).
     const gaddr page = GREF(std::uint32_t, fe.page_menu + 4);
 
+    // Only pages this module copied are a mod's; any other page is the game's.
     for (int i = 0; i < s.made; ++i) {
         // The game shows one of the entries' pages.
         if (page != 0 && page == s.pages[static_cast<std::size_t>(i)].page) {
@@ -217,6 +240,7 @@ int shown_entry(const openrac_front_end& fe) {
 void publish(bool open) {
     const std::lock_guard lock(s.shown_lock);
 
+    // An open page's picture is copied, so the window's draw never reads the canvas as it changes.
     if (open) {
         s.shown = s.canvas.pixels();
     } else {
@@ -231,6 +255,7 @@ void update(int loaded_overlay) {
 
     // Only the boot program (the title and its menus) has the Options list the entries are in.
     if (fe == nullptr || loaded_overlay != OPENRAC_OVERLAY_EXE || mods::menu_entry_count() == 0) {
+        // A page open when the menus went has its picture taken away.
         if (s.open >= 0) {
             publish(false);
         }
@@ -244,13 +269,14 @@ void update(int loaded_overlay) {
     list_entries(*fe);
     const int now = shown_entry(*fe);
 
-    // Another page (or none of ours) since the last frame: a new page starts afresh.
+    // Another page (or none of the mods') since the last frame: a new page starts afresh.
     if (now != s.open) {
         s.open = now;
         s.opened = true;
         s.closing = false;
         s.pressed = 0;
 
+        // Only a mod's page is logged; going back to a game page is not.
         if (now >= 0) {
             log::info("mod menu: page \"{}\" opened", mods::menu_entry_label(now));
         }
@@ -297,13 +323,16 @@ void filter_pad(std::uint16_t& buttons) {
 
     // Closing: Triangle down for one tick, then up; pressed again if the game has not gone back.
     if (s.closing) {
+        // A press held last tick is let go first, so the game sees the next one go down.
         if (s.pressing) {
             s.pressing = false;
         } else if (s.press_in <= 0) {
+            // The wait is over and the game has not gone back: press Triangle again.
             buttons = static_cast<std::uint16_t>(~kTriangle);
             s.pressing = true;
             s.press_in = kRetryTicks;
         } else {
+            // The game may still be going back; wait before pressing again.
             --s.press_in;
         }
     }

@@ -2,10 +2,10 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // The keyboard and mouse's Controls page in the game's own pause menu (game/<game>/keyboard_mouse):
-// its parts with no game in them, for the tests. The presets as the manifest has them (a test checks
-// they agree), the actions on each page of keys with the names the page shows, a bind's text, a key
-// given to an action (taken from any other action of its group, so that none is bound twice), the
-// first input pressed in a tick, and the sensitivity's steps.
+// its parts with no game in them, for the tests. The presets as the manifest has them (a test
+// checks they agree), the actions on each page of keys with the names the page shows, a bind's
+// text, a key given to an action (taken from any other action of its group, so that none is bound
+// twice), the first input pressed in a tick, and the sensitivity's steps.
 
 #pragma once
 
@@ -28,7 +28,10 @@ namespace kbm::controls {
 
 // One setting a preset sets: its key and its value's text.
 struct PresetValue {
+    // The setting's key in the manifest.
     const char* key = nullptr;
+
+    // The value's text, as the setting holds it.
     const char* value = nullptr;
 };
 
@@ -38,8 +41,13 @@ inline constexpr std::size_t kPresetValuesMax = 16;
 // A preset of the manifest ("presets"): its id, its name, and the keys it sets (the others go back
 // to their defaults, as the launcher applies it). "default" is the defaults themselves.
 struct Preset {
+    // The manifest's id for it.
     const char* id;
+
+    // The name the page shows.
     const char* name;
+
+    // The settings it names; the rest are null.
     std::array<PresetValue, kPresetValuesMax> values;
 };
 
@@ -87,13 +95,17 @@ inline constexpr std::array<PresetValue, 1> kPresetSettings = {{{"strafe_fire", 
 
 // The text preset `p` gives the setting `key` of kPresetSettings: its own value, else the default.
 inline std::string_view preset_setting(const Preset& p, std::string_view key) {
+    // The preset's own value wins; unused slots have a null key.
     for (const PresetValue& v : p.values) {
+        // The pointer compares by text because `key` is a string_view.
         if (v.key != nullptr && v.key == key) {
             return v.value;
         }
     }
 
+    // A preset that does not name the setting puts it back to its default.
     for (const PresetValue& d : kPresetSettings) {
+        // This is the setting asked for.
         if (d.key == key) {
             return d.value;
         }
@@ -106,7 +118,9 @@ inline std::string_view preset_setting(const Preset& p, std::string_view key) {
 inline std::string_view preset_text(const Preset& p, Action a) {
     const ActionInfo& info = kActions[static_cast<std::size_t>(a)];
 
+    // The preset's own value wins; unused slots have a null key.
     for (const PresetValue& v : p.values) {
+        // This slot names the action.
         if (v.key != nullptr && std::string_view(v.key) == info.key) {
             return v.value;
         }
@@ -119,9 +133,11 @@ inline std::string_view preset_text(const Preset& p, Action a) {
 // `setting(key)`), or -1 for none (the player's own).
 template <class Setting>
 int preset_matching(const Bindings& b, Setting&& setting) {
+    // The first preset that matches wins, so Default is preferred over the others.
     for (std::size_t p = 0; p < kPresets.size(); ++p) {
         bool all = true;
 
+        // Every action's binds must equal the preset's; the loop stops at the first that differs.
         for (int a = 0; a < kActionCount && all; ++a) {
             Binds want;
 
@@ -129,10 +145,12 @@ int preset_matching(const Bindings& b, Setting&& setting) {
                   && want == b.of(static_cast<Action>(a));
         }
 
+        // The settings besides the keys must match the preset too.
         for (const PresetValue& s : kPresetSettings) {
             all = all && setting(std::string_view(s.key)) == preset_setting(kPresets[p], s.key);
         }
 
+        // Everything matched, so the binds are this preset.
         if (all) {
             return static_cast<int>(p);
         }
@@ -141,8 +159,8 @@ int preset_matching(const Bindings& b, Setting&& setting) {
     return -1;
 }
 
-// The settings the page shows besides the keys, with their defaults as the manifest has them (a test
-// checks they agree), for the page's reset.
+// The settings the page shows besides the keys, with their defaults as the manifest has them (a
+// test checks they agree), for the page's reset.
 inline constexpr std::array<PresetValue, 11> kPageDefaults = {{
     {"prompt_device", "auto"},
     {"mouse_with_gamepad", "true"},
@@ -164,8 +182,13 @@ inline constexpr std::size_t kPageActionsMax = 12;
 
 // A page of keys: its title and its actions, in order.
 struct KeyPage {
+    // The title the page shows.
     const char* title;
+
+    // Its actions; only the first `count` are used.
     std::array<Action, kPageActionsMax> actions;
+
+    // How many actions the page has.
     std::size_t count;
 };
 
@@ -239,7 +262,9 @@ inline const char* action_name(Action a) {
 inline std::string binds_text(const Binds& b) {
     std::string out;
 
+    // An empty slot writes nothing; commas go between the binds only.
     for (int bind : b) {
+        // A free slot has no name to write.
         if (bind != OPENRAC_BIND_NONE) {
             out += out.empty() ? "" : ",";
             out += openrac_bind_to_name(bind);
@@ -255,10 +280,12 @@ inline std::string binds_text(const Binds& b) {
 inline bool game_font_draws(std::string_view text) {
     constexpr std::string_view kSigns = " !\"$'()+,-./:;<>?";
 
+    // One character the fonts lack is enough to need words instead.
     for (const char c : text) {
         const bool letter =
             (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9');
 
+        // Neither a letter, a digit nor one of the signs the fonts have.
         if (!letter && kSigns.find(c) == std::string_view::npos) {
             return false;
         }
@@ -273,10 +300,12 @@ inline bool game_font_draws(std::string_view text) {
 inline std::string key_label(std::string_view name) {
     std::string label = openrac::keys::menu_label(name);
 
+    // The menu label is kept when the game's fonts can draw it.
     if (game_font_draws(label)) {
         return label;
     }
 
+    // Keys whose label has a sign the fonts lack, by the key's name, with the words shown instead.
     static constexpr std::pair<std::string_view, std::string_view> kWords[] = {
         {"Equal", "Equals"},
         {"BracketLeft", "Left bracket"},
@@ -295,12 +324,15 @@ inline std::string key_label(std::string_view name) {
         {"IntlHash", "Hash"},
     };
 
+    // A key with words of its own shows them.
     for (const auto& [key, words] : kWords) {
+        // This is the key asked for.
         if (key == name) {
             return std::string(words);
         }
     }
 
+    // A letter key's name is "Key" and the letter (4 characters), so the letter is its US place.
     if (name.size() == 4 && name.starts_with("Key")) {
         return std::string(name.substr(3));
     }
@@ -312,7 +344,9 @@ inline std::string key_label(std::string_view name) {
 inline std::string binds_label(const Binds& b) {
     std::string out;
 
+    // An empty slot shows nothing; commas go between the binds only.
     for (int bind : b) {
+        // A free slot has no name to show.
         if (bind != OPENRAC_BIND_NONE) {
             out += out.empty() ? "" : ", ";
             out += key_label(openrac_bind_to_name(bind));
@@ -331,18 +365,22 @@ inline std::vector<Action> give(Bindings& b, Action a, int bind) {
     Binds& own = b.binds[static_cast<std::size_t>(a)];
     const Binds wanted = {bind, OPENRAC_BIND_NONE};
 
+    // The action counts as changed only when its binds differ from the one asked for.
     if (own != wanted) {
         own = wanted;
         changed.push_back(a);
     }
 
+    // Every other action of the group loses the bind if it has it.
     for (int i = 0; i < kActionCount; ++i) {
+        // The action itself and actions of other groups keep their binds.
         if (i == static_cast<int>(a) || kActions[static_cast<std::size_t>(i)].group != group) {
             continue;
         }
 
         Binds& other = b.binds[static_cast<std::size_t>(i)];
 
+        // An action without the bind has nothing to give up.
         if (other[0] != bind && other[1] != bind) {
             continue;
         }
@@ -362,7 +400,9 @@ inline constexpr int kEscape = 0x29;
 
 // Whether a key or a mouse button is held: a capture waits for none before it takes one.
 inline bool any_held(const openrac_input& in) {
+    // Key 0 is no key, so the scan starts at 1.
     for (int k = 1; k < OPENRAC_KEY_COUNT; ++k) {
+        // One held key is enough to wait.
         if ((in.keys[k] & OPENRAC_KEY_HELD) != 0) {
             return true;
         }
@@ -374,12 +414,15 @@ inline bool any_held(const openrac_input& in) {
 // The first input that went down in the tick: a key (Escape left out), a mouse button, a notch of
 // the wheel; OPENRAC_BIND_NONE for none.
 inline int pressed_bind(const openrac_input& in) {
+    // Keys come before mouse buttons and the wheel; key 0 is no key, so the scan starts at 1.
     for (int k = 1; k < OPENRAC_KEY_COUNT; ++k) {
+        // Escape ends the capture, so it is never taken as a bind.
         if (k != kEscape && (in.keys[k] & OPENRAC_KEY_PRESSED) != 0) {
             return k;
         }
     }
 
+    // Each of the five mouse buttons' bits with the bind it stands for.
     static constexpr std::array<std::pair<std::uint32_t, int>, 5> kButtons = {{
         {OPENRAC_MOUSE_LEFT, OPENRAC_BIND_MOUSE_LEFT},
         {OPENRAC_MOUSE_RIGHT, OPENRAC_BIND_MOUSE_RIGHT},
@@ -388,16 +431,20 @@ inline int pressed_bind(const openrac_input& in) {
         {OPENRAC_MOUSE_FORWARD, OPENRAC_BIND_MOUSE_FORWARD},
     }};
 
+    // Buttons are taken in the order of kButtons.
     for (const auto& [bit, bind] : kButtons) {
+        // This button went down in the tick.
         if ((in.mouse_pressed & bit) != 0) {
             return bind;
         }
     }
 
+    // Half a notch of the wheel up or down counts as one notch.
     if (in.wheel_y >= 0.5f) {
         return OPENRAC_BIND_WHEEL_UP;
     }
 
+    // The same half notch, downward.
     if (in.wheel_y <= -0.5f) {
         return OPENRAC_BIND_WHEEL_DOWN;
     }
@@ -415,9 +462,16 @@ inline bool escape_pressed(const openrac_input& in) {
 // A setting's steps on the page, in hundredths: from `lo` to `hi` by `by`, shown with `places`
 // decimals.
 struct Steps {
+    // The lowest value, in hundredths.
     int lo;
+
+    // The highest value, in hundredths.
     int hi;
+
+    // The step between values, in hundredths.
     int by;
+
+    // The fewest decimals a value is shown with.
     int places;
 };
 
@@ -427,11 +481,13 @@ inline constexpr Steps kAimSensitivitySteps{10, 200, 5, 2};
 
 // A value in hundredths as the page shows it: at least `places` decimals, two when needed.
 inline std::string hundredths_label(int v, int places) {
+    // A value in hundredths splits into whole units and the two decimals after the point.
     const int fraction = v % 100;
 
     std::string out =
         std::to_string(v / 100) + "." + (fraction < 10 ? "0" : "") + std::to_string(fraction);
 
+    // One decimal is enough when the hundredths digit is 0 and the setting shows one.
     if (places < 2 && fraction % 10 == 0) {
         out.pop_back();
     }
@@ -442,26 +498,39 @@ inline std::string hundredths_label(int v, int places) {
 // The page's choices of a setting. The launcher takes any value, so a value off the steps is
 // one more choice in its place, shown as it is.
 struct StepChoices {
+    // Each choice's text on the page.
     std::vector<std::string> labels;
+
+    // Each choice's value, as the setting is given it.
     std::vector<double> values;
+
+    // The index of the choice that is the value now.
     std::uint32_t chosen = 0;
 };
 
+// Returns the choices of steps `s` with `value`, the setting's value now, chosen: a step when it is
+// one, else a choice of its own in its place.
 inline StepChoices step_choices(const Steps& s, float value) {
     StepChoices out;
+    // The value now in hundredths, rounded to compare with the steps.
     const int now = static_cast<int>(std::lround(value * 100.0f));
 
+    // Adds a choice shown as `v` hundredths with value `as`; called only here, on the caller's
+    // thread. A negative value shows as 0.
     const auto add = [&](int v, double as) {
         out.labels.push_back(hundredths_label(v < 0 ? 0 : v, s.places));
         out.values.push_back(as);
     };
     bool placed = false;
 
+    // The steps go in order, and the value now goes in before the first step not below it.
     for (int v = s.lo; v <= s.hi; v += s.by) {
+        // The first step at or past the value now is where it is chosen.
         if (!placed && now <= v) {
             placed = true;
             out.chosen = static_cast<std::uint32_t>(out.labels.size());
 
+            // A value between steps is a choice of its own, before the step above it.
             if (now < v) {
                 add(now, static_cast<double>(value));
             }
@@ -470,6 +539,7 @@ inline StepChoices step_choices(const Steps& s, float value) {
         add(v, static_cast<double>(v) / 100.0);
     }
 
+    // A value past the highest step is a last choice of its own.
     if (!placed) {
         out.chosen = static_cast<std::uint32_t>(out.labels.size());
         add(now, static_cast<double>(value));
@@ -482,6 +552,7 @@ inline StepChoices step_choices(const Steps& s, float value) {
 inline double step_value(const Steps& s, float value, int index) {
     const StepChoices c = step_choices(s, value);
 
+    // An index off the choices keeps the value as it is.
     return index >= 0 && static_cast<std::size_t>(index) < c.values.size()
                ? c.values[index]
                : static_cast<double>(value);

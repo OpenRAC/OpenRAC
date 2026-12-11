@@ -18,10 +18,10 @@
 
 namespace openrac::frontend::mod_overlay {
 
-// Over the finished frame (`framebuffer`, `width` x `height` pixels, shown `aspect` wide to 1 tall),
-// on the window thread with the graphics in hand. `has_camera`: the frame drew a world with `camera`;
-// `world_under_menu`: it drew it live under a menu. `phase`: the OPENRAC_OVERLAY_* bit of the tick
-// the frame shows (mods::overlay_phase), 0 for none.
+// Over the finished frame (`framebuffer`, `width` x `height` pixels, shown `aspect` wide to 1
+// tall), on the window thread with the graphics in hand. `has_camera`: the frame drew a world with
+// `camera`; `world_under_menu`: it drew it live under a menu. `phase`: the OPENRAC_OVERLAY_* bit of
+// the tick the frame shows (mods::overlay_phase), 0 for none.
 void draw(
     const renderer::Camera& camera,
     bool has_camera,
@@ -34,7 +34,6 @@ void draw(
 );
 
 // Called before the scene job for phases whose callbacks only use screen coordinates.
-
 // The mods' drawing under the game's 2D (OPENRAC_OVERLAY_UNDER_HUD, interface 1.41) for a frame of
 // `phase` shown `aspect` wide to 1 tall, into `out` (left empty with no mod asking). On the window
 // thread, before the frame is handed to the renderer: `project` answers 0 in it.

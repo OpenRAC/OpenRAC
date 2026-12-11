@@ -37,11 +37,15 @@ namespace {
 
 constexpr std::uint32_t kRamSize = 32u * 1024u * 1024u;  // what read and write reach: game RAM
 
+// The clock the time budget is measured on.
 using Clock = std::chrono::steady_clock;
 
+// The time a script may run each call, in milliseconds: OPENRAC_SCRIPT_BUDGET_MS, default 2. Read
+// and written on the game's thread only.
 double g_budget_ms = [] {
     const double v = env::number(env::Var::ScriptBudgetMs, 2.0);
 
+    // A budget of zero or less would stop every script at once, so it falls back to the default.
     if (v > 0.0) {
         return v;
     }
@@ -55,16 +59,22 @@ struct State;
 // it calls) does not count.
 struct Budget {
     double used = 0.0;  // seconds, before `start`
+    // When the call under way started; meaningful while `running`.
     Clock::time_point start;
+    // True while a script's own code runs, false while an original it called runs.
     bool running = false;
 };
 
 // A place in a hook point's chain this mod holds.
 struct Link {
+    // The mod's state the link belongs to.
     State* state = nullptr;
+    // The binding's hook point the link sits on.
     const openrac_script_point* point = nullptr;
+    // The binding's slot for this link in the point's chain.
     openrac_script_link* link = nullptr;
     int fn = LUA_NOREF;  // the script's function
+    // How the script's function runs around the original: in its place, before it, or after it.
     enum class Mode {
         Wrap,
         Before,
@@ -76,47 +86,70 @@ struct Link {
     bool called = false;  // the original ran in this call
 };
 
+// A frame, pad or settings callback a script registered.
 struct Callback {
+    // The mod's state the callback belongs to.
     State* state = nullptr;
+    // The registry reference of the script's function.
     int fn = LUA_NOREF;
 };
 
+// One script mod's Luau state and everything it holds: its links, callbacks and budget.
+//
+// Owned by g_states; used on the game's thread only.
 struct State {
+    // The mod as the loader handed it over.
     Mod mod;
+    // The loader's functions the mod's calls go through.
     Services services;
+    // The game's binding, null for a game with none.
     const openrac_script_binding* binding = nullptr;
     int disc = -1;  // the binding's index of this disc
+    // The mod's own Luau state, sandboxed.
     lua_State* L = nullptr;
     lua_State* T = nullptr;  // the sandboxed thread every script of the mod runs in
+    // The registry reference that keeps `T` alive.
     int thread_ref = LUA_NOREF;
+    // True while load() runs the mod's scripts.
     bool loading = false;
+    // True once the mod has stopped; its hooks then pass to their originals.
     bool stopped = false;
+    // Why the mod stopped, for load()'s result.
     std::string stop_reason;
+    // The budget of the call under way.
     Budget budget;
     std::string where;  // what the call under way is: "load", "hook Hero_TurnToHeading", ...
+    // The hook points' links the mod holds.
     std::vector<std::unique_ptr<Link>> links;
+    // The callbacks the mod registered.
     std::vector<std::unique_ptr<Callback>> callbacks;
 };
 
+// Every script mod's state, in load order. Touched on the game's thread only.
 std::vector<std::unique_ptr<State>> g_states;
 const char* g_running = nullptr;  // the script mod running now, for a crash report
 
+// Returns the mod's state a Luau state or thread belongs to, from its callbacks' userdata.
 State* state_of(lua_State* L) {
     return static_cast<State*>(lua_callbacks(L)->userdata);
 }
 
+// Returns the seconds the budget's call has used so far, counting the run under way.
 double elapsed(const Budget& b) {
     return b.used
            + (b.running ? std::chrono::duration<double>(Clock::now() - b.start).count() : 0.0);
 }
 
+// Stops the script with an error once its call runs over the budget. Luau calls it at safe points.
 void interrupt(lua_State* L, int gc) {
+    // Luau also calls it for collection steps, which are not a script's time.
     if (gc >= 0) {
         return;
     }
 
     State* s = state_of(L);
 
+    // The game's time in an original does not count, as `running` is false then.
     if (s != nullptr && s->budget.running && elapsed(s->budget) * 1000.0 > g_budget_ms) {
         luaL_error(L, "ran over its time budget (%g ms)", g_budget_ms);
     }
@@ -134,12 +167,14 @@ int traceback(lua_State* L) {
     return 1;
 }
 
+// Writes one line to the mod's log through the loader.
 void log_line(State* s, int level, const std::string& text) {
     s->services.log(s->mod.handle, level, text.c_str());
 }
 
 // The mod stops: its hooks pass straight to their originals, its callbacks no longer run.
 void stop(State* s, const std::string& reason) {
+    // A mod stops once; later errors add nothing.
     if (s->stopped) {
         return;
     }
@@ -148,6 +183,7 @@ void stop(State* s, const std::string& reason) {
     s->stop_reason = reason;
     log_line(s, OPENRAC_LOG_ERROR, "stopped: " + reason);
 
+    // During load the loader learns of the stop from load()'s result, so it is not told twice.
     if (!s->loading && s->services.stopped != nullptr) {
         s->services.stopped(s->mod.handle, reason);
     }
@@ -175,6 +211,7 @@ bool call(State* s, int nargs, int nresults, const std::string& where) {
     s->where = saved_where;
     lua_remove(T, base);
 
+    // An error stops the mod; the whole message goes to the log, its first line to the stop reason.
     if (status != LUA_OK) {
         const char* message = lua_tostring(T, -1);
         std::string text = message != nullptr ? message : "an error";
@@ -192,7 +229,9 @@ bool call(State* s, int nargs, int nresults, const std::string& where) {
 
 // ---- Values ----
 
+// Pushes a hook value as a Luau number, read as a float or an integer by `kind`.
 void push_value(lua_State* L, std::uint8_t kind, const openrac_script_value& v) {
+    // A float kind holds its value in `f`; every other kind in `i`.
     if (kind == OPENRAC_SV_F32) {
         lua_pushnumber(L, v.f);
     } else {
@@ -200,37 +239,48 @@ void push_value(lua_State* L, std::uint8_t kind, const openrac_script_value& v) 
     }
 }
 
+// Returns the Luau number at `idx` as a hook value of `kind`.
 openrac_script_value to_value(lua_State* L, int idx, std::uint8_t kind) {
     openrac_script_value v{0, 0.0};
     const double n = luaL_checknumber(L, idx);
 
+    // A float kind keeps the number as it is.
     if (kind == OPENRAC_SV_F32) {
         v.f = n;
     } else if (kind == OPENRAC_SV_U64 && n >= 9.2e18) {
+        // Past int64's range (about 9.2e18) the number goes through uint64 so a u64 keeps it.
         v.i = static_cast<std::int64_t>(static_cast<std::uint64_t>(n));  // above int64's range
     } else {
+        // Every other kind is cut toward zero to an integer.
         v.i = static_cast<std::int64_t>(n);
     }
 
     return v;
 }
 
+// Returns the bytes one value of `kind` takes in game memory.
 std::size_t kind_size(std::uint8_t kind) {
+    // The sizes follow the kinds' names.
     switch (kind) {
+        // One byte, signed or not.
         case OPENRAC_SV_I8:
         case OPENRAC_SV_U8:
             return 1;
+        // Two bytes.
         case OPENRAC_SV_I16:
         case OPENRAC_SV_U16:
             return 2;
+        // Eight bytes.
         case OPENRAC_SV_I64:
         case OPENRAC_SV_U64:
             return 8;
+        // u32, i32 and f32 take four bytes.
         default:
             return 4;
     }
 }
 
+// Sets `kind` to the memory kind `name` names ("u8" ... "f32"); false for a name not listed.
 bool kind_named(const char* name, std::uint8_t& kind) {
     static const std::pair<const char*, std::uint8_t> kinds[] = {
         {"u8", OPENRAC_SV_U8},
@@ -242,7 +292,9 @@ bool kind_named(const char* name, std::uint8_t& kind) {
         {"f32", OPENRAC_SV_F32},
     };
 
+    // Seven names, searched in order.
     for (const auto& [n, k] : kinds) {
+        // The name matches this kind.
         if (std::strcmp(n, name) == 0) {
             kind = k;
             return true;
@@ -252,7 +304,9 @@ bool kind_named(const char* name, std::uint8_t& kind) {
     return false;
 }
 
+// Raises a Luau error when `size` bytes at `address` would run past game RAM.
 void check_address(lua_State* L, std::uint64_t address, std::size_t size) {
+    // Scripts may read and write game RAM only, never past its end.
     if (address + size > kRamSize) {
         luaL_error(
             L, "address 0x%llx is outside game RAM", static_cast<unsigned long long>(address)
@@ -260,41 +314,50 @@ void check_address(lua_State* L, std::uint64_t address, std::size_t size) {
     }
 }
 
+// Pushes the value of `kind` at game address `address`, raising an error past game RAM.
 void push_memory(lua_State* L, std::uint8_t kind, std::uint32_t address) {
     check_address(L, address, kind_size(kind));
     const std::uint8_t* p = openrac_guest_base + address;
 
+    // Each kind is read at its own width and sign, little-endian as the console stores it.
     switch (kind) {
+        // Unsigned 8 bits.
         case OPENRAC_SV_U8:
             lua_pushnumber(L, *p);
             break;
+        // Signed 8 bits.
         case OPENRAC_SV_I8:
             lua_pushnumber(L, static_cast<std::int8_t>(*p));
             break;
+        // Unsigned 16 bits.
         case OPENRAC_SV_U16: {
             std::uint16_t v;
             std::memcpy(&v, p, 2);
             lua_pushnumber(L, v);
             break;
         }
+        // Signed 16 bits.
         case OPENRAC_SV_I16: {
             std::int16_t v;
             std::memcpy(&v, p, 2);
             lua_pushnumber(L, v);
             break;
         }
+        // Unsigned 32 bits.
         case OPENRAC_SV_U32: {
             std::uint32_t v;
             std::memcpy(&v, p, 4);
             lua_pushnumber(L, v);
             break;
         }
+        // Signed 32 bits.
         case OPENRAC_SV_I32: {
             std::int32_t v;
             std::memcpy(&v, p, 4);
             lua_pushnumber(L, v);
             break;
         }
+        // f32 and any other kind read as a 32-bit float.
         default: {
             float v;
             std::memcpy(&v, p, 4);
@@ -304,10 +367,12 @@ void push_memory(lua_State* L, std::uint8_t kind, std::uint32_t address) {
     }
 }
 
+// Writes `value` as `kind` at game address `address`, raising an error past game RAM.
 void write_memory(lua_State* L, std::uint8_t kind, std::uint32_t address, double value) {
     check_address(L, address, kind_size(kind));
     std::uint8_t* p = openrac_guest_base + address;
 
+    // A float is stored as its bits; the integer path would cut it to a whole number.
     if (kind == OPENRAC_SV_F32) {
         const float v = static_cast<float>(value);
 
@@ -327,36 +392,47 @@ void write_memory(lua_State* L, std::uint8_t kind, std::uint32_t address, double
 
 // A node of the fields' tree: a leaf is one field, the rest tables of them.
 struct FieldNode {
+    // The node's children by name; empty for a leaf.
     std::map<std::string, std::unique_ptr<FieldNode>> children;
+    // The field a leaf stands for; null for a table.
     const openrac_script_field* field = nullptr;
 };
 
+// The binding's fields as a tree of dotted names, built once per binding.
 struct FieldTree {
+    // The tree's unnamed top, which `openrac.fields` shows.
     FieldNode root;
 };
 
+// Each binding's field tree, made when its first script mod loads. Game thread only.
 std::map<const openrac_script_binding*, std::unique_ptr<FieldTree>> g_trees;
 
+// Returns the top of `b`'s field tree, building the tree on first use.
 FieldNode* tree_of(const openrac_script_binding* b) {
     auto& t = g_trees[b];
 
+    // The tree is built once per binding and kept for every mod after.
     if (!t) {
         t = std::make_unique<FieldTree>();
 
+        // Each field's dotted path becomes a chain of nodes ending in its leaf.
         for (int i = 0; i < b->field_count; ++i) {
             const openrac_script_field& f = b->fields[i];
             FieldNode* node = &t->root;
             std::string_view path = f.path;
 
+            // Walks the path one name at a time, making the nodes it lacks.
             while (!path.empty()) {
                 const std::size_t dot = path.find('.');
                 auto& child = node->children[std::string(path.substr(0, dot))];
 
+                // The first field under this name makes its node.
                 if (!child) {
                     child = std::make_unique<FieldNode>();
                 }
 
                 node = child.get();
+                // The last name has no dot after it, which ends the walk.
                 path = dot == std::string_view::npos ? std::string_view() : path.substr(dot + 1);
             }
 
@@ -367,15 +443,19 @@ FieldNode* tree_of(const openrac_script_binding* b) {
     return &t->root;
 }
 
+// Pushes a userdata for `node` with the `openrac.fields` metatable, so its fields read by name.
 void push_node(lua_State* L, FieldNode* node) {
     *static_cast<FieldNode**>(lua_newuserdata(L, sizeof(FieldNode*))) = node;
     luaL_getmetatable(L, "openrac.fields");
     lua_setmetatable(L, -2);
 }
 
+// Returns the field's address on this disc, raising a Luau error when the disc has none.
 std::uint32_t field_address(lua_State* L, State* s, const openrac_script_field* f) {
+    // A disc the binding does not know has no addresses.
     const std::uint32_t a = s->disc >= 0 ? f->addresses[s->disc] : 0;
 
+    // Address 0 marks a field this disc does not have.
     if (a == 0) {
         luaL_error(L, "field %s is not on this disc", f->path);
     }
@@ -383,17 +463,20 @@ std::uint32_t field_address(lua_State* L, State* s, const openrac_script_field* 
     return a;
 }
 
+// Reads `openrac.fields.<key>`: a leaf's value from game memory, or the node of a table.
 int fields_index(lua_State* L) {
     FieldNode* node = *static_cast<FieldNode**>(luaL_checkudata(L, 1, "openrac.fields"));
     const char* key = luaL_checkstring(L, 2);
     const auto it = node->children.find(key);
 
+    // A name the binding does not have is a script's mistake, so it raises an error.
     if (it == node->children.end()) {
         luaL_error(L, "no field %s", key);
     }
 
     FieldNode* child = it->second.get();
 
+    // A leaf reads its value from game memory; a table reads as another node.
     if (child->field != nullptr) {
         push_memory(L, child->field->kind, field_address(L, state_of(L), child->field));
     } else {
@@ -403,17 +486,20 @@ int fields_index(lua_State* L) {
     return 1;
 }
 
+// Writes a leaf field of `openrac.fields` into game memory.
 int fields_newindex(lua_State* L) {
     FieldNode* node = *static_cast<FieldNode**>(luaL_checkudata(L, 1, "openrac.fields"));
     const char* key = luaL_checkstring(L, 2);
     const auto it = node->children.find(key);
 
+    // Only a leaf can be set; a table or an unknown name is an error.
     if (it == node->children.end() || it->second->field == nullptr) {
         luaL_error(L, "no field %s to set", key);
     }
 
     const openrac_script_field* f = it->second->field;
 
+    // The binding marks the fields a script may only read.
     if (f->readonly) {
         luaL_error(L, "field %s is read-only", f->path);
     }
@@ -423,13 +509,19 @@ int fields_newindex(lua_State* L) {
     return 0;
 }
 
+// A moby's pvars as `openrac.pvars` shows them: its class's list and where its pvars sit.
 struct Pvars {
+    // The class's entry in the binding's catalogue.
     const openrac_script_class* cls;
+    // The game address of the moby's pvars.
     std::uint32_t base;
 };
 
+// Returns the pvar `key` of the class, raising a Luau error when the class has none.
 const openrac_script_pvar* pvar_named(lua_State* L, Pvars* p, const char* key) {
+    // The binding lists a class's pvars in an array, searched by name.
     for (int i = 0; i < p->cls->pvar_count; ++i) {
+        // The name matches this pvar.
         if (std::strcmp(p->cls->pvars[i].name, key) == 0) {
             return &p->cls->pvars[i];
         }
@@ -440,10 +532,12 @@ const openrac_script_pvar* pvar_named(lua_State* L, Pvars* p, const char* key) {
     return nullptr;
 }
 
+// Reads a pvar by name, or the class's name for the key "class".
 int pvars_index(lua_State* L) {
     auto* p = static_cast<Pvars*>(luaL_checkudata(L, 1, "openrac.pvars"));
     const char* key = luaL_checkstring(L, 2);
 
+    // "class" names the moby's class rather than a pvar.
     if (std::strcmp(key, "class") == 0) {
         lua_pushstring(L, p->cls->name);
         return 1;
@@ -456,10 +550,12 @@ int pvars_index(lua_State* L) {
     return 1;
 }
 
+// Writes a pvar by name into game memory.
 int pvars_newindex(lua_State* L) {
     auto* p = static_cast<Pvars*>(luaL_checkudata(L, 1, "openrac.pvars"));
     const openrac_script_pvar* v = pvar_named(L, p, luaL_checkstring(L, 2));
 
+    // The binding marks the pvars a script may only read.
     if (v->readonly) {
         luaL_error(L, "pvar %s of a %s is read-only", v->name, p->cls->name);
     }
@@ -475,18 +571,22 @@ int api_pvars(lua_State* L) {
     const openrac_script_moby* m = s->binding->moby;
     const auto moby = static_cast<std::uint32_t>(luaL_checknumber(L, 1));
 
+    // A binding with no moby layout, or a null moby, has no pvars.
     if (m == nullptr || moby == 0) {
         lua_pushnil(L);
         return 1;
     }
 
+    // The record must reach past the class field and the 4-byte pvars pointer.
     check_address(L, moby, std::max(m->class_offset, m->pvars_offset) + 4u);
     push_memory(L, m->class_kind, moby + m->class_offset);
     const auto number = static_cast<std::int32_t>(lua_tonumber(L, -1));
 
     lua_pop(L, 1);
 
+    // The class number picks the catalogue entry; a class not listed gives nil.
     for (int i = 0; i < m->class_count; ++i) {
+        // The moby's class is this entry: its pvars are read through the moby's pvars pointer.
         if (m->classes[i].number == number) {
             std::uint32_t base;
 
@@ -507,19 +607,25 @@ int api_pvars(lua_State* L) {
 
 // ---- The hook points ----
 
+// Runs the hooked function's original from a script: with the call's own arguments when given
+// none, else with the ones given. Its link is the C closure's upvalue.
 int call_original(lua_State* L) {
     auto* l = static_cast<Link*>(lua_tolightuserdata(L, lua_upvalueindex(1)));
 
+    // Outside the hook's call there are no arguments to pass on.
     if (l == nullptr || l->args == nullptr) {
         luaL_error(L, "original() is for the hook's call only");
     }
 
     const openrac_script_point* p = l->point;
+    // At least one slot, so `args.data()` points somewhere for a point with no arguments.
     std::vector<openrac_script_value> args(static_cast<std::size_t>(std::max(1, p->arg_count)));
 
+    // original() with no arguments passes the call's own.
     if (lua_gettop(L) == 0) {
         std::copy(l->args, l->args + p->arg_count, args.begin());  // original(): the call's own
     } else {
+        // Otherwise each argument is read as its point's kind.
         for (int i = 0; i < p->arg_count; ++i) {
             args[static_cast<std::size_t>(i)] = to_value(L, i + 1, p->arg_kinds[i]);
         }
@@ -543,6 +649,7 @@ int call_original(lua_State* L) {
     l->called = true;
     l->result = r;
 
+    // A void original gives the script nothing back.
     if (p->result_kind == OPENRAC_SV_VOID) {
         return 0;
     }
@@ -552,12 +659,14 @@ int call_original(lua_State* L) {
     return 1;
 }
 
+// Takes a place in the chain of hook point `name` with the script's function, run as `mode` says.
 int take_hook(lua_State* L, Link::Mode mode) {
     State* s = state_of(L);
     const char* name = luaL_checkstring(L, 1);
 
     luaL_checktype(L, 2, LUA_TFUNCTION);
 
+    // A mod takes its hooks while its scripts first run, as a native mod does in openrac_mod_load.
     if (!s->loading) {
         luaL_error(L, "hooks are taken while the mod's scripts first run");
     }
@@ -566,25 +675,31 @@ int take_hook(lua_State* L, Link::Mode mode) {
     // By its id or any alias: the binding's points are named by their ids.
     const char* id = openrac_script_hook_id(s->binding, name);
 
+    // Find the point whose id the name or alias resolved to.
     for (int i = 0; i < s->binding->point_count; ++i) {
+        // Ids are unique, so at most one point matches.
         if (std::strcmp(s->binding->points[i].name, id) == 0) {
             point = &s->binding->points[i];
         }
     }
 
+    // A name the game's binding lacks is a script's mistake.
     if (point == nullptr) {
         luaL_error(L, "there is no hook point %s for %s", name, s->binding->game);
     }
 
     int free_link = -1;
 
+    // Each point has a fixed number of chain slots; take the first one free.
     for (int k = 0; k < OPENRAC_SCRIPT_LINKS; ++k) {
+        // A slot with no runtime link is free.
         if (point->links[k].runtime == nullptr) {
             free_link = k;
             break;
         }
     }
 
+    // Every slot is taken by other script mods.
     if (free_link < 0) {
         luaL_error(L, "hook point %s already has %d script mods on it", name, OPENRAC_SCRIPT_LINKS);
     }
@@ -604,6 +719,7 @@ int take_hook(lua_State* L, Link::Mode mode) {
         s->mod.handle, point->name, point->signature, point->thunks[free_link], &original
     );
 
+    // The loader refused the hook; the script's reference is dropped before the error.
     if (result != OPENRAC_HOOK_OK) {
         lua_unref(L, link->fn);
         luaL_error(L, "hook point %s refused (%d)", name, result);
@@ -616,24 +732,29 @@ int take_hook(lua_State* L, Link::Mode mode) {
     return 0;
 }
 
+// openrac.hook(name, fn): fn runs in the original's place and may call original().
 int api_hook(lua_State* L) {
     return take_hook(L, Link::Mode::Wrap);
 }
 
+// openrac.before(name, fn): fn runs before the original.
 int api_before(lua_State* L) {
     return take_hook(L, Link::Mode::Before);
 }
 
+// openrac.after(name, fn): fn runs after the original.
 int api_after(lua_State* L) {
     return take_hook(L, Link::Mode::After);
 }
 
 // ---- Callbacks ----
 
+// Runs a script's on_frame function once a frame; the loader calls it on the game's thread.
 void frame_callback(void* user) {
     auto* c = static_cast<Callback*>(user);
     State* s = c->state;
 
+    // A stopped mod's callbacks no longer run.
     if (s->stopped) {
         return;
     }
@@ -642,10 +763,12 @@ void frame_callback(void* user) {
     call(s, 0, 0, "on_frame");
 }
 
+// Runs a script's on_pad function on the pad report of `port`, then copies its changes back.
 void pad_callback(void* user, int port, std::uint8_t* report, int size) {
     auto* c = static_cast<Callback*>(user);
     State* s = c->state;
 
+    // A stopped mod's callbacks no longer run, and an empty report has nothing to pass.
     if (s->stopped || size <= 0) {
         return;
     }
@@ -662,10 +785,12 @@ void pad_callback(void* user, int port, std::uint8_t* report, int size) {
 
     lua_pop(T, 1);
 
+    // An error stops the mod and leaves the report as it was.
     if (call(s, 2, 0, "on_pad")) {
         lua_getref(T, ref);
         std::size_t len = 0;
 
+        // Only a buffer of the report's own size is copied back, so the report keeps its length.
         if (void* after = lua_tobuffer(T, -1, &len);
             after != nullptr && len == static_cast<std::size_t>(size)) {
             std::memcpy(report, after, len);
@@ -683,11 +808,14 @@ void settings_callback(void* user) {
     auto* c = static_cast<Callback*>(user);
     State* s = c->state;
 
+    // A stopped mod's callbacks no longer run.
     if (s->stopped) {
         return;
     }
 
+    // A loader without settings_of leaves the script's copy as it was.
     if (s->services.settings_of != nullptr) {
+        // A loader that has no settings for the mod leaves the copy too.
         if (const auto* now = s->services.settings_of(s->mod.handle); now != nullptr) {
             s->mod.settings = *now;
         }
@@ -697,11 +825,13 @@ void settings_callback(void* user) {
     call(s, 0, 0, "on_settings");
 }
 
+// Registers the script's function at 1 as an on_pad callback when `pad`, else as on_frame.
 int add_callback(lua_State* L, bool pad) {
     State* s = state_of(L);
 
     luaL_checktype(L, 1, LUA_TFUNCTION);
 
+    // Callbacks are set during load only, as hooks are.
     if (!s->loading) {
         luaL_error(L, "callbacks are set while the mod's scripts first run");
     }
@@ -712,9 +842,11 @@ int add_callback(lua_State* L, bool pad) {
     lua_pushvalue(L, 1);
     c->fn = lua_ref(L, -1);
     lua_pop(L, 1);
+    // `pad` picks the pad callback; otherwise it is a frame callback.
     const int result = pad ? s->services.on_pad(s->mod.handle, pad_callback, c.get())
                            : s->services.on_frame(s->mod.handle, frame_callback, c.get());
 
+    // The loader refused it; the script's error says why.
     if (result != OPENRAC_HOOK_OK) {
         luaL_error(L, "the callback was refused (%d)", result);
     }
@@ -724,6 +856,7 @@ int add_callback(lua_State* L, bool pad) {
     return 0;
 }
 
+// openrac.on_frame(fn): fn once a frame.
 int api_on_frame(lua_State* L) {
     return add_callback(L, false);
 }
@@ -734,10 +867,12 @@ int api_on_settings(lua_State* L) {
 
     luaL_checktype(L, 1, LUA_TFUNCTION);
 
+    // Callbacks are set during load only, as hooks are.
     if (!s->loading) {
         luaL_error(L, "callbacks are set while the mod's scripts first run");
     }
 
+    // A loader without on_settings cannot tell the script of changes.
     if (s->services.on_settings == nullptr) {
         luaL_error(L, "this OpenRAC cannot tell a mod of its settings' changes");
     }
@@ -749,6 +884,7 @@ int api_on_settings(lua_State* L) {
     c->fn = lua_ref(L, -1);
     lua_pop(L, 1);
 
+    // The loader refused it; the script's error says why.
     if (const int result = s->services.on_settings(s->mod.handle, settings_callback, c.get());
         result != OPENRAC_HOOK_OK) {
         luaL_error(L, "the callback was refused (%d)", result);
@@ -759,15 +895,18 @@ int api_on_settings(lua_State* L) {
     return 0;
 }
 
+// openrac.on_pad(fn): fn(port, report) on each pad report, which it may change.
 int api_on_pad(lua_State* L) {
     return add_callback(L, true);
 }
 
 // ---- The rest of openrac ----
 
+// Returns the Luau arguments as text joined by spaces, as print() shows them.
 std::string joined(lua_State* L) {
     std::string out;
 
+    // Each argument is turned to text and joined with one space between.
     for (int i = 1; i <= lua_gettop(L); ++i) {
         std::size_t len = 0;
         const char* s = luaL_tolstring(L, i, &len);
@@ -779,20 +918,24 @@ std::string joined(lua_State* L) {
     return out;
 }
 
+// openrac.log(...): its arguments joined by spaces, as one info line of the mod's log.
 int api_log(lua_State* L) {
     log_line(state_of(L), OPENRAC_LOG_INFO, joined(L));
     return 0;
 }
 
+// openrac.warn(...): its arguments joined by spaces, as one warning line of the mod's log.
 int api_warn(lua_State* L) {
     log_line(state_of(L), OPENRAC_LOG_WARN, joined(L));
     return 0;
 }
 
+// openrac.setting(key): the setting's value as its manifest type, or nil for a key not declared.
 int api_setting(lua_State* L) {
     State* s = state_of(L);
     const auto it = s->mod.settings.find(luaL_checkstring(L, 1));
 
+    // A key the manifest does not declare reads as nil.
     if (it == s->mod.settings.end()) {
         lua_pushnil(L);
         return 1;
@@ -800,16 +943,21 @@ int api_setting(lua_State* L) {
 
     const SettingValue& v = it->second;
 
+    // Each setting reads as the Luau type of its manifest type.
     switch (v.type) {
+        // A boolean.
         case SettingType::Bool:
             lua_pushboolean(L, v.b);
             break;
+        // An integer, as a Luau number.
         case SettingType::Int:
             lua_pushnumber(L, static_cast<double>(v.i));
             break;
+        // A float, as a Luau number.
         case SettingType::Float:
             lua_pushnumber(L, v.f);
             break;
+        // Any other type is a string.
         default:
             lua_pushlstring(L, v.s.data(), v.s.size());
             break;
@@ -829,18 +977,25 @@ int api_set_setting(lua_State* L) {
     const auto it = s->mod.settings.find(key);
     int result = OPENRAC_HOOK_UNKNOWN;
 
+    // A key the mod declares, with a loader that has the 1.15 setters (all four come together).
     if (it != s->mod.settings.end() && s->services.setting_set_bool != nullptr) {
+        // The value must be of the setting's type, else the call reports false.
         switch (it->second.type) {
+            // A boolean setting takes a boolean.
             case SettingType::Bool:
+                // A value of another type is refused.
                 if (lua_isboolean(L, 2)) {
                     result = s->services.setting_set_bool(s->mod.handle, key, lua_toboolean(L, 2));
                 }
 
                 break;
+            // An integer setting takes a whole number.
             case SettingType::Int:
+                // A value of another type is refused.
                 if (lua_type(L, 2) == LUA_TNUMBER) {
                     const double n = lua_tonumber(L, 2);
 
+                    // Below 2^53 (about 9.007e15) a double holds every whole number exactly.
                     if (std::floor(n) == n && std::fabs(n) < 9.0e15) {
                         result = s->services.setting_set_int(
                             s->mod.handle, key, static_cast<std::int64_t>(n)
@@ -849,13 +1004,17 @@ int api_set_setting(lua_State* L) {
                 }
 
                 break;
+            // A float setting takes any number.
             case SettingType::Float:
+                // A value of another type is refused.
                 if (lua_type(L, 2) == LUA_TNUMBER) {
                     result = s->services.setting_set_float(s->mod.handle, key, lua_tonumber(L, 2));
                 }
 
                 break;
+            // A string setting takes a string.
             default:
+                // A value of another type is refused.
                 if (lua_type(L, 2) == LUA_TSTRING) {
                     result = s->services.setting_set_string(s->mod.handle, key, lua_tostring(L, 2));
                 }
@@ -864,7 +1023,9 @@ int api_set_setting(lua_State* L) {
         }
     }
 
+    // A set value is read back, so setting() shows what the loader kept.
     if (result == OPENRAC_HOOK_OK && s->services.settings_of != nullptr) {
+        // A loader that has no settings for the mod leaves the copy as it was.
         if (const auto* now = s->services.settings_of(s->mod.handle); now != nullptr) {
             s->mod.settings = *now;
         }
@@ -877,17 +1038,21 @@ int api_set_setting(lua_State* L) {
 
 // ---- The keyboard and mouse (interface 1.2) ----
 
+// Returns the window's keyboard and mouse state, or null with a loader that has none.
 const openrac_input* input_of(lua_State* L) {
     State* s = state_of(L);
 
+    // A loader older than interface 1.2 has no input to give.
     return s->services.input != nullptr ? s->services.input() : nullptr;
 }
 
+// Returns the bind the name at argument 1 names, raising a Luau error for an unknown name.
 int bind_named(lua_State* L) {
     std::size_t len = 0;
     const char* name = luaL_checklstring(L, 1, &len);
     const int bind = openrac_bind_from_name_n(name, len);
 
+    // An unknown name is the script's mistake.
     if (bind == OPENRAC_BIND_NONE) {
         luaL_error(L, "no key, mouse button or wheel direction is named \"%s\"", name);
     }
@@ -895,6 +1060,7 @@ int bind_named(lua_State* L) {
     return bind;
 }
 
+// openrac.key(name): true while the key, mouse button or wheel direction is held.
 int api_key(lua_State* L) {
     const int bind = bind_named(L);
 
@@ -902,6 +1068,7 @@ int api_key(lua_State* L) {
     return 1;
 }
 
+// openrac.pressed(name): true on the frame the key, mouse button or wheel direction goes down.
 int api_pressed(lua_State* L) {
     const int bind = bind_named(L);
 
@@ -909,9 +1076,11 @@ int api_pressed(lua_State* L) {
     return 1;
 }
 
+// openrac.mouse(): the mouse's and wheel's moves this frame, x then y; 0 with no input.
 int api_mouse(lua_State* L) {
     const openrac_input* in = input_of(L);
 
+    // Each value is 0 with no input.
     lua_pushnumber(L, in != nullptr ? in->mouse_dx : 0.0);
     lua_pushnumber(L, in != nullptr ? in->mouse_dy : 0.0);
     lua_pushnumber(L, in != nullptr ? in->wheel_x : 0.0);
@@ -920,6 +1089,7 @@ int api_mouse(lua_State* L) {
     return 4;
 }
 
+// openrac.window(): whether the window has focus, the mouse is captured, the overlay is open.
 int api_window(lua_State* L) {
     const openrac_input* in = input_of(L);
 
@@ -930,10 +1100,13 @@ int api_window(lua_State* L) {
     return 3;
 }
 
+// openrac.pointer(): the pointer's place and whether it is inside; 0 and false with no input.
 int api_pointer(lua_State* L) {
     const openrac_input* in = input_of(L);
+    // An input struct from before the pointer fields is too small to hold them.
     const bool has = in != nullptr && in->size >= offsetof(openrac_input, reserved2);
 
+    // Each value is 0 or false without the pointer fields.
     lua_pushnumber(L, has ? in->pointer_x : 0.0);
     lua_pushnumber(L, has ? in->pointer_y : 0.0);
     lua_pushboolean(L, has && in->pointer_inside != 0);
@@ -951,6 +1124,7 @@ int api_set_motors(lua_State* L) {
     const double large = luaL_checknumber(L, 3);
     const bool whole = std::floor(port) == port && std::floor(large) == large;
 
+    // Only whole numbers in range reach the loader, and only one that has set_motors.
     const bool ok = whole && port >= 0 && port <= 1 && large >= 0 && large <= 255
                     && s->services.set_motors != nullptr
                     && s->services.set_motors(
@@ -972,6 +1146,7 @@ int api_menu_option_set(lua_State* L) {
     const std::string_view state = luaL_checkstring(L, 2);
     int value = OPENRAC_MENU_OPTION_DEFAULT;
 
+    // "on" and "off" set the option; "default" leaves the value; any other word is an error.
     if (state == "on") {
         value = OPENRAC_MENU_OPTION_ON;
     } else if (state == "off") {
@@ -980,6 +1155,7 @@ int api_menu_option_set(lua_State* L) {
         luaL_argerror(L, 2, "\"on\", \"off\" or \"default\"");
     }
 
+    // A loader without menu_option_set takes nothing.
     const bool ok = s->services.menu_option_set != nullptr
                     && s->services.menu_option_set(s->mod.handle, option, value) == OPENRAC_HOOK_OK;
     lua_pushboolean(L, ok ? 1 : 0);
@@ -987,15 +1163,18 @@ int api_menu_option_set(lua_State* L) {
     return 1;
 }
 
-// Interface 1.42: the version of the mod `id` when it is loaded, else nil. During the scripts' first
-// run only the mods loaded before this one are; from the first on_frame every mod that loaded is.
+// Interface 1.42: the version of the mod `id` when it is loaded, else nil. During the scripts'
+// first run only the mods loaded before this one are; from the first on_frame every mod that loaded
+// is.
 int api_mod_loaded(lua_State* L) {
     State* s = state_of(L);
     const char* id = luaL_checkstring(L, 1);
 
+    // A loader without mod_version knows no other mods.
     const char* version =
         s->services.mod_version != nullptr ? s->services.mod_version(id) : nullptr;
 
+    // A mod not loaded, or a loader without mod_version, gives nil.
     if (version != nullptr) {
         lua_pushstring(L, version);
     } else {
@@ -1012,6 +1191,7 @@ int api_button_label(lua_State* L) {
     char out[32];
     const int kind = button_labels::label_into(button, out, sizeof out);
 
+    // A bit that is not one single button has no label.
     if (kind < 0) {
         lua_pushnil(L);
         lua_pushnil(L);
@@ -1021,6 +1201,7 @@ int api_button_label(lua_State* L) {
     lua_pushstring(L, out);
     lua_pushstring(
         L,
+        // The kind's name as the script sees it; "playstation" for the PlayStation's own symbols.
         kind == OPENRAC_BUTTONS_KEYS      ? "keys"
         : kind == OPENRAC_BUTTONS_LETTERS ? "letters"
                                           : "playstation"
@@ -1029,18 +1210,22 @@ int api_button_label(lua_State* L) {
     return 2;
 }
 
+// openrac.take_input(device, ...): takes "keyboard" and "mouse" input from the game for the mod.
 int api_take_input(lua_State* L) {
     State* s = state_of(L);
 
+    // A mod takes input during load only, as it takes its hooks.
     if (!s->loading) {
         luaL_error(L, "take_input is called while the mod's scripts first run");
     }
 
     uint32_t devices = 0;
 
+    // Each argument names one device to take.
     for (int i = 1; i <= lua_gettop(L); ++i) {
         const std::string_view d = luaL_checkstring(L, i);
 
+        // "keyboard" and "mouse" are the only devices; any other name is an error.
         if (d == "keyboard") {
             devices |= OPENRAC_INPUT_KEYBOARD;
         } else if (d == "mouse") {
@@ -1050,6 +1235,7 @@ int api_take_input(lua_State* L) {
         }
     }
 
+    // A loader older than interface 1.2, or one that refuses, fails the script.
     if (s->services.take_input == nullptr
         || s->services.take_input(s->mod.handle, devices) != OPENRAC_HOOK_OK) {
         luaL_error(L, "take_input was refused");
@@ -1058,9 +1244,11 @@ int api_take_input(lua_State* L) {
     return 0;
 }
 
+// openrac.capture_mouse(on): captures the mouse for the mod, or lets it go.
 int api_capture_mouse(lua_State* L) {
     State* s = state_of(L);
 
+    // A loader older than interface 1.2 cannot capture the mouse, so the call does nothing.
     if (s->services.capture_mouse != nullptr) {
         s->services.capture_mouse(s->mod.handle, lua_toboolean(L, 1) ? 1 : 0);
     }
@@ -1070,11 +1258,13 @@ int api_capture_mouse(lua_State* L) {
 
 // ---- The on-screen pad's buttons (interface 1.13) ----
 
+// openrac.touch_define(json): the mod's sets of on-screen buttons; false with a warning when bad.
 int api_touch_define(lua_State* L) {
     State* s = state_of(L);
     std::string error;
     const bool ok = touch::define(s->mod.id, luaL_checkstring(L, 1), error);
 
+    // The reason a set is refused goes to the mod's log.
     if (!ok) {
         log_line(s, OPENRAC_LOG_WARN, error);
     }
@@ -1084,11 +1274,13 @@ int api_touch_define(lua_State* L) {
     return 1;
 }
 
+// openrac.touch_icon(name, svg): an icon for the mod's on-screen buttons; false with a warning.
 int api_touch_icon(lua_State* L) {
     State* s = state_of(L);
     std::string error;
     const bool ok = touch::icon(s->mod.id, luaL_checkstring(L, 1), luaL_checkstring(L, 2), error);
 
+    // The reason an icon is refused goes to the mod's log.
     if (!ok) {
         log_line(s, OPENRAC_LOG_WARN, error);
     }
@@ -1098,25 +1290,30 @@ int api_touch_icon(lua_State* L) {
     return 1;
 }
 
+// openrac.touch_push(context): shows the mod's buttons of that context; "" gives it back.
 int api_touch_push(lua_State* L) {
     touch::push(state_of(L)->mod.id, luaL_optstring(L, 1, ""));
     return 0;
 }
 
+// openrac.touch_hint(text, on): shows the hint text, or takes it down.
 int api_touch_hint(lua_State* L) {
     touch::hint(state_of(L)->mod.id, luaL_checkstring(L, 1), lua_toboolean(L, 2) != 0);
     return 0;
 }
 
+// openrac.read(type, address): the value of the type at a game RAM address.
 int api_read(lua_State* L) {
     std::uint8_t kind = 0;
 
+    // A type name that is not listed is the script's mistake.
     if (!kind_named(luaL_checkstring(L, 1), kind)) {
         luaL_error(L, "read: the type is one of u8 i8 u16 i16 u32 i32 f32");
     }
 
     const double a = luaL_checknumber(L, 2);
 
+    // Addresses past game RAM are refused before the cast to 32 bits.
     if (a < 0 || a >= kRamSize) {
         luaL_error(L, "read: address %f is outside game RAM", a);
     }
@@ -1126,15 +1323,18 @@ int api_read(lua_State* L) {
     return 1;
 }
 
+// openrac.write(type, address, value): writes the value as the type at a game RAM address.
 int api_write(lua_State* L) {
     std::uint8_t kind = 0;
 
+    // A type name that is not listed is the script's mistake.
     if (!kind_named(luaL_checkstring(L, 1), kind)) {
         luaL_error(L, "write: the type is one of u8 i8 u16 i16 u32 i32 f32");
     }
 
     const double a = luaL_checknumber(L, 2);
 
+    // Addresses past game RAM are refused before the cast to 32 bits.
     if (a < 0 || a >= kRamSize) {
         luaL_error(L, "write: address %f is outside game RAM", a);
     }
@@ -1144,9 +1344,11 @@ int api_write(lua_State* L) {
     return 0;
 }
 
+// Reads the whole file at `path` into `out`; false when it cannot be opened.
 bool read_file(const fs::path& path, std::string& out) {
     std::ifstream f(path, std::ios::binary);
 
+    // A missing or unreadable file.
     if (!f) {
         return false;
     }
@@ -1159,10 +1361,12 @@ bool read_file(const fs::path& path, std::string& out) {
     return true;
 }
 
-// Compiles and loads one of the mod's files onto T's stack as a function; false and the message there.
+// Compiles and loads one of the mod's files onto T's stack as a function; false and the message
+// there.
 bool load_chunk(State* s, lua_State* T, const std::string& rel) {
     std::string source;
 
+    // A missing or unreadable file leaves its message on the stack, as a failed compile does.
     if (!read_file(s->mod.folder / fs::path(rel), source)) {
         lua_pushstring(T, std::format("{} cannot be read", rel).c_str());
         return false;
@@ -1183,29 +1387,35 @@ int api_require(lua_State* L) {
     State* s = state_of(L);
     std::string name = luaL_checkstring(L, 1);
 
+    // A name may leave out the .luau ending.
     if (!name.ends_with(".luau")) {
         name += ".luau";
     }
 
+    // Only a file inside the mod's own folder may be required.
     if (!script_path(name)) {
         luaL_error(L, "require: %s is not a file of the mod's own folder", name.c_str());
     }
 
+    // Each file runs once; later requires get the value its first run returned.
     lua_getfield(L, LUA_REGISTRYINDEX, "openrac.modules");
     lua_getfield(L, -1, name.c_str());
 
+    // The file has run before; give back its value.
     if (!lua_isnil(L, -1)) {
         return 1;
     }
 
     lua_pop(L, 1);
 
+    // A file that does not compile raises its message as the error.
     if (!load_chunk(s, L, name)) {
         lua_error(L);
     }
 
     lua_call(L, 0, 1);
 
+    // A file that returns nothing is stored as true, so it is not run again.
     if (lua_isnil(L, -1)) {
         lua_pop(L, 1);
         lua_pushboolean(L, 1);
@@ -1217,11 +1427,13 @@ int api_require(lua_State* L) {
     return 1;
 }
 
+// Sets the field `name` of the table on top of the stack to the C function `fn`.
 void set_function(lua_State* L, const char* name, lua_CFunction fn) {
     lua_pushcfunction(L, fn, name);
     lua_setfield(L, -2, name);
 }
 
+// Sets the field `name` of the table on top of the stack to the string `value`.
 void set_string(lua_State* L, const char* name, const std::string& value) {
     lua_pushlstring(L, value.data(), value.size());
     lua_setfield(L, -2, name);
@@ -1260,6 +1472,7 @@ void restrict_library(lua_State* L) {
     lua_setglobal(L, "require");
 }
 
+// Pushes the `openrac` table for the mod: its manifest's fields, the API's functions, the fields.
 void push_openrac(lua_State* L, State* s) {
     lua_newtable(L);
     set_string(L, "game", s->mod.game);
@@ -1294,6 +1507,7 @@ void push_openrac(lua_State* L, State* s) {
     set_function(L, "touch_push", api_touch_push);
     set_function(L, "touch_hint", api_touch_hint);
 
+    // A binding with no moby layout has no pvars to read.
     if (s->binding->moby != nullptr) {
         set_function(L, "pvars", api_pvars);
     }
@@ -1302,6 +1516,7 @@ void push_openrac(lua_State* L, State* s) {
     lua_setfield(L, -2, "fields");
 }
 
+// Registers the metatables of `openrac.fields` and `openrac.pvars` and the table of required files.
 void make_metatables(lua_State* L) {
     luaL_newmetatable(L, "openrac.fields");
     lua_pushcfunction(L, fields_index, "fields.__index");
@@ -1323,8 +1538,11 @@ void make_metatables(lua_State* L) {
     lua_setfield(L, LUA_REGISTRYINDEX, "openrac.modules");
 }
 
+// Gives the mod's chain slots back, so other script mods can take them.
 void free_links(State* s) {
+    // Every link the mod took gives its slot back.
     for (const auto& l : s->links) {
+        // A slot is cleared only while it still holds this mod's link.
         if (l->link != nullptr && l->link->runtime == l.get()) {
             l->link->runtime = nullptr;
             l->link->original = nullptr;
@@ -1334,10 +1552,12 @@ void free_links(State* s) {
     s->links.clear();
 }
 
+// Frees everything the mod's state holds: its chain slots, callbacks and Luau state.
 void close_state(State* s) {
     free_links(s);
     s->callbacks.clear();
 
+    // A state closed already has nothing left to free.
     if (s->L != nullptr) {
         lua_close(s->L);
         s->L = nullptr;
@@ -1353,6 +1573,7 @@ bool load(
     const Services& services,
     std::string& reason
 ) {
+    // A game with no binding has no hook points or fields for a script.
     if (binding == nullptr) {
         reason = "this OpenRAC runs no scripts for this game";
         return false;
@@ -1364,7 +1585,9 @@ bool load(
     s->services = services;
     s->binding = binding;
 
+    // The manifest's version picks the disc whose addresses the fields use; none leaves -1.
     for (int i = 0; i < binding->disc_count; ++i) {
+        // The manifest's version names this disc.
         if (mod.version == binding->discs[i]) {
             s->disc = i;
         }
@@ -1392,7 +1615,9 @@ bool load(
     st->loading = true;
     bool ok = true;
 
+    // Each script compiles and runs in the manifest's order; the first failure stops the load.
     for (const std::string& script : mod.scripts) {
+        // A compile error, or a file that cannot be read, fails the load with its message.
         if (!load_chunk(st, st->T, script)) {
             const char* message = lua_tostring(st->T, -1);
 
@@ -1404,6 +1629,7 @@ bool load(
             break;
         }
 
+        // A run-time error or an overrun stops the mod; its stop reason is the load's.
         if (!call(st, 0, 0, script)) {
             reason = st->stop_reason;
             ok = false;
@@ -1413,6 +1639,7 @@ bool load(
 
     st->loading = false;
 
+    // A failed load frees the state and the slots it took.
     if (!ok) {
         close(mod.handle);
         return false;
@@ -1422,7 +1649,9 @@ bool load(
 }
 
 void close(openrac_mod* handle) {
+    // Finds the mod's state by its handle.
     for (auto it = g_states.begin(); it != g_states.end(); ++it) {
+        // Only the mod with this handle is closed.
         if ((*it)->mod.handle == handle) {
             close_state(it->get());
             g_states.erase(it);
@@ -1432,6 +1661,7 @@ void close(openrac_mod* handle) {
 }
 
 void reset() {
+    // Each state frees its slots and Luau state before the list goes.
     for (auto& s : g_states) {
         close_state(s.get());
     }
@@ -1443,6 +1673,7 @@ void reset() {
 int state_count() {
     int n = 0;
 
+    // Counts only the states with a Luau state still open.
     for (const auto& s : g_states) {
         n += s->L != nullptr ? 1 : 0;
     }
@@ -1461,12 +1692,14 @@ namespace {
 // its own.
 class SavedCall {
 public:
+    // Saves the link's call state, to be put back when this object goes.
     explicit SavedCall(Link& link)
         : m_link(&link),
           m_args(link.args),
           m_result(link.result),
           m_called(link.called) {}
 
+    // Puts the saved call state back on the link.
     ~SavedCall() {
         m_link->args = m_args;
         m_link->result = m_result;
@@ -1479,7 +1712,9 @@ public:
     SavedCall& operator=(SavedCall&&) = delete;
 
 private:
+    // The link whose call state is saved.
     Link* m_link;
+    // The saved arguments, result and whether the original ran.
     const openrac_script_value* m_args;
     openrac_script_value m_result;
     bool m_called;
@@ -1496,6 +1731,7 @@ int dispatch(
 ) {
     auto* l = static_cast<Link*>(link->runtime);
 
+    // With no link, a stopped mod or a closed state, the thunk calls the original itself.
     if (l == nullptr || l->state->stopped || l->state->T == nullptr) {
         return 0;
     }
@@ -1511,6 +1747,7 @@ int dispatch(
     const std::string where = std::format("hook {}", point->name);
     bool handled = true;
 
+    // An After script runs once the original has, and sees its result.
     if (l->mode == Link::Mode::After) {
         point->call(link->original, args, result);
         l->called = true;
@@ -1519,41 +1756,50 @@ int dispatch(
     lua_getref(T, l->fn);
     int nargs = point->arg_count;
 
+    // A Wrap script gets original() as its first argument, a closure over this link.
     if (l->mode == Link::Mode::Wrap) {
         lua_pushlightuserdata(T, l);
         lua_pushcclosurek(T, call_original, "original", 1, nullptr);
         ++nargs;
     }
 
+    // The call's arguments follow, each as its point's kind.
     for (int i = 0; i < point->arg_count; ++i) {
         push_value(T, point->arg_kinds[i], args[i]);
     }
 
+    // Only a Wrap script's return value can stand in for the original's result.
     const int nresults =
         l->mode == Link::Mode::Wrap && point->result_kind != OPENRAC_SV_VOID ? 1 : 0;
     const bool ok = call(s, nargs, nresults, where);
 
+    // A Wrap script decides the result; Before runs the original after the script.
     if (l->mode == Link::Mode::Wrap) {
+        // The script stopped on an error or its budget.
         if (!ok) {
             // A script that stopped before its original ran: the original still runs (the thunk
             // calls it); after it did, its result stands.
             handled = l->called;
             *result = l->result;
         } else if (nresults == 1) {
+            // The script returned a result; nil keeps the one the original gave, or none.
             if (lua_isnil(T, -1)) {
                 *result = l->result;
             } else if (lua_isnumber(T, -1)) {
+                // A number becomes the result: in `f` for a float point, in `i` for any other kind.
                 *result =
                     point->result_kind == OPENRAC_SV_F32
                         ? openrac_script_value{0, lua_tonumber(T, -1)}
                         : openrac_script_value{static_cast<int64_t>(lua_tonumber(T, -1)), 0.0};
             } else {
+                // Any other return type is ignored and the original's result kept.
                 *result = l->result;
             }
 
             lua_pop(T, 1);
         }
     } else if (l->mode == Link::Mode::Before) {
+        // A Before script ran first; now the original runs with the call's arguments.
         point->call(link->original, args, result);
     }
 
@@ -1573,6 +1819,7 @@ extern "C" int openrac_script_dispatch(
     const openrac_script_value* args,
     openrac_script_value* result
 ) {
+    // c_boundary::call runs the lambda at once on this thread and turns a throw into the 0 result.
     return openrac::c_boundary::call("openrac_script_dispatch", 0, [&] {
         return openrac::mods::scripts::dispatch(point, link, args, result);
     });

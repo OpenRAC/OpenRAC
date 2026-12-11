@@ -25,6 +25,7 @@ namespace openrac::mods::scripts {
 // What the loader lends the scripts: the same functions a native mod gets (mods.cpp), and what to
 // do when a script mod stops on an error or its budget.
 struct Services {
+    // openrac_api's hook, on_frame, on_pad and log, which every script mod gets.
     int (*hook)(
         openrac_mod* mod,
         const char* name,
@@ -35,6 +36,7 @@ struct Services {
     int (*on_frame)(openrac_mod* mod, openrac_frame_fn fn, void* user);
     int (*on_pad)(openrac_mod* mod, openrac_pad_fn fn, void* user);
     void (*log)(openrac_mod* mod, int level, const char* text);
+    // Called with the reason when a script mod stops on an error or runs over its budget.
     void (*stopped)(openrac_mod* mod, const std::string& reason);
     // Interface 1.2: the keyboard and mouse (openrac_api's input, take_input, capture_mouse).
     const openrac_input* (*input)(void) = nullptr;
@@ -56,12 +58,17 @@ struct Services {
     const char* (*mod_version)(const char* id) = nullptr;
 };
 
+// One script mod as the loader hands it over: its handle, its manifest's fields and its folder.
 struct Mod {
+    // The loader's handle for the mod, passed to every service.
     openrac_mod* handle = nullptr;
+    // The manifest's id.
     std::string id;
     std::filesystem::path folder;  // the mod's own folder: its scripts, and what require() reads
     std::vector<std::string> scripts;  // the manifest's, run in order
+    // The mod's settings as the script reads them.
     std::map<std::string, SettingValue> settings;
+    // The manifest's fields the scripts read as `openrac.game`, `.version`, `.platform`, `.api`.
     std::string game, version, platform, api;
 };
 

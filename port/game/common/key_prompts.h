@@ -25,6 +25,8 @@
 
 namespace openrac::key_prompts {
 
+// The fonts' sizes: up to three fonts of 256 x 128 texels, a byte each, and one palette of 256
+// colours of 4 bytes for the three (assumed).
 inline constexpr int kFontsMax = 3;
 inline constexpr std::uint32_t kFontWidth = 256;
 inline constexpr std::uint32_t kFontBytes = 256u * 128u;
@@ -65,8 +67,13 @@ std::shared_ptr<const renderer::sharp_cells::Picture> glyph_atlas();
 
 // A level's fonts in game memory.
 struct Fonts {
+    // Each font's texels in game memory, which the game owns; the first `count` are set.
     std::array<std::uint8_t*, kFontsMax> font{};
+
+    // How many fonts are found, 2 or 3.
     int count = 0;
+
+    // The fonts' shared palette in game memory, which the game owns.
     std::uint8_t* palette = nullptr;
 };
 
@@ -87,6 +94,7 @@ bool paint(const Fonts& f, const Labels& labels);
 // Paints and puts back, tick by tick.
 class Painter {
 public:
+    // Paints the cells or puts them back, once a tick.
     // `labels` while the keyboard and mouse are in use, all empty while the gamepad is; `f` the
     // fonts now. Paints when the fonts are new (a level loaded them, or another mod painted them)
     // or the labels changed; puts the game's cells back when the labels are all empty.
@@ -95,15 +103,22 @@ public:
     // Forgets what it painted (a level that is gone): nothing is put back.
     void forget() { m_painted = false; }
 
+    // Returns whether the cells show keys now.
     bool painted() const { return m_painted; }
 
 private:
+    // Puts the game's cells saved in `m_cells` back into `f`.
     void restore(const Fonts& f);
 
+    // True while the cells show keys.
     bool m_painted = false;
-    std::uint32_t m_hash = 0;  // the fonts' hash just after painting
+    std::uint32_t m_hash = 0;  // the fonts' hash right after painting
+    // The labels last painted.
     Labels m_labels{};
+
+    // How many fonts were painted, and have their rows in `m_cells`.
     int m_count = 0;
+
     std::array<std::vector<std::uint8_t>, kFontsMax> m_cells;  // the game's icon rows
 };
 

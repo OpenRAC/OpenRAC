@@ -11,6 +11,7 @@ namespace openrac::frontend::menu {
 
 namespace {
 
+// Short names for the screens an entry is offered on, so each row of the table fits.
 constexpr std::uint8_t D = kDesktop;
 constexpr std::uint8_t T = kTouch;
 constexpr std::uint8_t A = kEverywhere;
@@ -18,12 +19,14 @@ constexpr std::uint8_t A = kEverywhere;
 constexpr std::uint8_t DG = kDesktop | kGamePage;
 constexpr std::uint8_t AG = kEverywhere | kGamePage;
 
+// Short names for the kinds, for the same reason.
 constexpr Kind kSwitch = Kind::Switch;
 constexpr Kind kChoice = Kind::Choice;
 constexpr Kind kAction = Kind::Action;
 constexpr Kind kNote = Kind::Note;
 constexpr Kind kPanel = Kind::Panel;
 
+// Every entry, one row each, in Id's order (in_order checks it).
 // clang-format off
 constexpr Entry kEntries[] = {
     // ---- Graphics ----
@@ -330,16 +333,20 @@ constexpr Entry kEntries[] = {
 };
 // clang-format on
 
+// Each tab's name on the bar, in Tab's order.
 constexpr std::array<const char*, kTabs> kTabNames =
     {"Graphics", "Enhanced", "Game", "Controls", "Developer", "Files", "Program"};
 
 // The entries by Id, checked as the program is compiled: each Id once, in order.
 constexpr bool in_order() {
+    // A missing or extra row would shift every Id after it.
     if (std::size(kEntries) != static_cast<std::size_t>(kIds)) {
         return false;
     }
 
+    // entry() indexes the table by Id, so row i must hold Id i.
     for (int i = 0; i < kIds; ++i) {
+        // A row out of place would make entry() return another option.
         if (static_cast<int>(kEntries[i].id) != i) {
             return false;
         }
@@ -484,7 +491,9 @@ const char* option_name(Id id) {
 }
 
 std::optional<Id> option_named(std::string_view name) {
+    // The names are in Id's order, so a match's index is its Id.
     for (std::size_t i = 0; i < kOptionNames.size(); ++i) {
+        // A mod's name must match exactly, case and all.
         if (name == kOptionNames[i]) {
             return static_cast<Id>(i);
         }

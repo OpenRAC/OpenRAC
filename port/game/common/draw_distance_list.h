@@ -12,13 +12,12 @@
 
 namespace openrac::host {
 
-/**
- * One game's draw_distance.tsv, read. Lines that start with # and empty lines are skipped. Every
- * other line is one class, four fields split by tabs: class number, levels, name, reason. A row
- * that does not fit is left out and named in errors().
- */
+// One game's draw_distance.tsv, read. Lines that start with # and empty lines are skipped. Every
+// other line is one class, four fields split by tabs: class number, levels, name, reason. A row
+// that does not fit is left out and named in errors().
 class DrawDistanceList {
 public:
+    // Reads the list from `tsv`, the text of a draw_distance.tsv.
     explicit DrawDistanceList(std::string_view tsv);
 
     // Whether the class keeps the game's draw distance.
@@ -31,7 +30,9 @@ public:
     const std::vector<std::string>& errors() const { return m_errors; }
 
 private:
+    // The listed class numbers, sorted, each once.
     std::vector<int> m_classes;
+    // One message per row left out.
     std::vector<std::string> m_errors;
 };
 

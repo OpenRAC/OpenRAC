@@ -42,6 +42,8 @@ struct LiveMoby {
     int class_id = 0;           // Its class, as the game numbers them.
     int model_class = -1;       // The class drawn for it, when not its own and the level has it.
     bool model_only = false;    // Drawn as model_class or not at all, never as its own class.
+    // 0x7f80 names bit 1023, always set in a frame's occlusion mask, so an unread moby is visible
+    // (assumed).
     std::uint16_t occlusion = 0x7f80;     // Its occlusion word, as the game keeps it.
     std::array<float, 4> world_sphere{};  // World centre and radius, game units; radius 0: none.
     renderer::Mat4 matrix = renderer::identity();  // Game axes, the moby's scale included.
@@ -57,6 +59,7 @@ struct GameState {
     renderer::Vec3 forward{1, 0, 0};              // The unit axis the camera looks along.
     renderer::Vec3 left{0, 1, 0};                 // The unit axis to its left.
     renderer::Vec3 up{0, 0, 1};                   // The unit axis above it.
+    // The two defaults are the game's usual view before the first read (assumed).
     float tan_half_fov_x = 0.63f;  // The tangent of half the horizontal field of view.
     float tan_half_fov_y = 0.48f;  // The tangent of half the vertical one.
 
@@ -82,6 +85,7 @@ struct GameState {
         float scale = 1.0f;
     };
 
+    // The moby renderer's distance test inputs this frame; unset when the game gives none.
     std::optional<MobyView> moby_view;
 
     // The fog UpdateFog left in the view context (+0x218): FOGCOL (display bytes, 0..1), the
@@ -109,7 +113,9 @@ struct GameState {
     renderer::Mat4 view() const {
         auto v = renderer::look_along(camera_position, forward, up);
 
+        // A left axis on the other side of up x forward is the mirrored world.
         if (renderer::dot(left, renderer::cross(up, forward)) < 0.0f) {
+            // Negating the first row of each column flips the view's side axis.
             for (int c = 0; c < 4; ++c) {
                 v[4 * c] = -v[4 * c];
             }
@@ -139,6 +145,8 @@ struct DiagnosticsInput {
 // and spin constants (data of level `constants_level`'s program), the moby table's start and end
 // pointers, and the frame time in seconds.
 struct GoldBoltReads {
+    // The level whose program holds the constants, then the addresses of the constants, the
+    // moby table's start and end pointers, and the frame time.
     int constants_level = 0;
     std::uint32_t constants = 0;
     std::uint32_t moby_table = 0;
@@ -199,6 +207,7 @@ public:
     virtual void add_moby(
         std::span<const std::uint8_t> ram, std::uint32_t moby, std::vector<LiveMoby>& mobys
     ) const {
+        // A moby read_moby cannot place is left out.
         if (const auto live = read_moby(ram, moby)) {
             mobys.push_back(*live);
         }
@@ -243,8 +252,10 @@ public:
     // rotation (three floats). The debug overlay's moby inspector and the moby log read them.
     virtual std::uint32_t moby_update() const { return 0x74; }
 
+    // Returns where a moby keeps its pvars' address.
     virtual std::uint32_t moby_pvars() const { return 0x78; }
 
+    // Returns where a moby keeps its rotation.
     virtual std::uint32_t moby_rotation() const { return 0x40; }
 
     // Returns the spawn id of the moby whose record starts at `moby` (its place in the level's
@@ -273,8 +284,8 @@ public:
     // than the picture goes into that texture whatever its field of view (frontend/frame.cpp's
     // pose_mobys), rather than only when its view is wider than the frame's: Going Commando's
     // cockpit screen draws Fizzwidget into a 256 x 256 buffer with the world's own view. Its world
-    // quads that sample such a buffer then draw the picture there (renderer::g_quads_sample_targets),
-    // the screen's quad of block 0x3BE0.
+    // quads that sample such a buffer then draw the picture there
+    // (renderer::g_quads_sample_targets), the screen's quad of block 0x3BE0.
     virtual bool own_mobys_into_narrow_buffers() const { return false; }
 
     // Whether an effect strip drawn with this TEX0 samples the game's copy of the frame drawn so
@@ -331,7 +342,7 @@ public:
     // were until its render equivalence is run with the change.
     virtual bool interpolates_effect_quads() const { return false; }
 
-    // Whether a second-context strip is drawn before the first-context strip just before it on
+    // Whether a second-context strip is drawn before the first-context strip right before it on
     // the same vertices. Going Commando's liquid grid (Barlow's frozen pools) sends a blend then
     // an add per tile, and the console shows the add under the blend (measured in PCSX2, each
     // layer turned off in turn).
@@ -345,6 +356,7 @@ public:
         std::uint32_t load = 0, cut = 0;
     };
 
+    // Returns the VU1 strip program's entries; none when the port does not know the program.
     virtual std::optional<StripCutProgram> strip_cut_program() const { return std::nullopt; }
 
     // Returns the position anchor of an active particle record, or 0 for world-space particles.
@@ -436,8 +448,8 @@ public:
     virtual bool gameplay_essential(int /*class_id*/) const { return false; }
 
     // Whether a moby class keeps the game's own draw distance whatever Draw distance says: one the
-    // game parks out of sight or far away and hides only by its distance. Each game lists them, with
-    // the reason, in port/game/<game>/draw_distance.tsv (game/common/draw_distance_list.h).
+    // game parks out of sight or far away and hides only by its distance. Each game lists them,
+    // with the reason, in port/game/<game>/draw_distance.tsv (game/common/draw_distance_list.h).
     virtual bool keeps_game_draw_distance(int /*class_id*/) const { return false; }
 
     // The value of the game's mode word (openrac_game_mode) while a real-time cutscene plays in a

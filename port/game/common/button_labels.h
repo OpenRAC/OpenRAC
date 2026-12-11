@@ -27,18 +27,26 @@ enum class Pad {
 // The player's device now.
 struct Device {
     bool keys = false;  // on the keyboard and mouse
+
+    // The pad's kind, used when `keys` is false.
     Pad pad = Pad::PlayStation;
 };
 
-// The game's icon cells, in key_prompts.h's Cell order (Cross, Square, Triangle, Circle, L1, L2, R1,
-// R2, the left stick, the right stick): what the keyboard and mouse paint over each, a key's name
-// ("KeyF", "MouseLeft") or a label ("WASD", "Mouse"), empty for the game's own icon.
+// The game's icon cells, in key_prompts.h's Cell order (Cross, Square, Triangle, Circle, L1, L2,
+// R1, R2, the left stick, the right stick): what the keyboard and mouse paint over each, a key's
+// name ("KeyF", "MouseLeft") or a label ("WASD", "Mouse"), empty for the game's own icon.
 inline constexpr std::size_t kCells = 10;
 using KeyNames = std::array<std::string, kCells>;
 
 // From the window's thread and the game's; both are read by any thread.
+//
+// Stores the player's device.
 void set_device(const Device& device);
+
+// Stores the names the keyboard and mouse paint over the game's icon cells.
 void set_key_names(const KeyNames& names);
+
+// Returns the player's device now.
 Device device();
 
 // The label of `button` (one OPENRAC_PAD_* bit) for `device` and `keys`, and its kind in `kind`

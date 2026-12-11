@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
+// The button labels of button_labels.h: the table of the pad's buttons and their names, and the
+// device and key names now, behind one lock.
 
 #include "button_labels.h"
 
@@ -18,14 +21,19 @@ namespace {
 // for its icon (0 none), and its names on a PlayStation, an Xbox and a Nintendo pad (by place: the
 // game's Cross is the bottom button, a Nintendo pad's B).
 struct Button {
+    // The button's OPENRAC_PAD_* bit.
     std::uint32_t bit;
+    // The icon cell, -1 for none.
     int cell;
+    // The game font's character for the icon, 0 for none.
     char token;
+    // The names on a PlayStation, an Xbox and a Nintendo pad.
     const char* playstation;
     const char* xbox;
     const char* nintendo;
 };
 
+// The pad's buttons. Each token is the OPENRAC_UI_* character openrac_mod.h gives that button.
 constexpr Button kButtons[] = {
     {OPENRAC_PAD_CROSS, 0, '\x10', "CROSS", "A", "B"},
     {OPENRAC_PAD_SQUARE, 1, '\x13', "SQUARE", "X", "Y"},
@@ -51,8 +59,11 @@ constexpr unsigned char kTokens = 10;
 // The tokens of the face buttons, which the overlay's font draws as icons.
 constexpr unsigned char kLastFaceToken = 0x13;
 
+// Returns the button with OPENRAC_PAD_* bit `bit`, or nullptr.
 const Button* find_bit(std::uint32_t bit) {
+    // The table is short, so a scan is enough.
     for (const Button& b : kButtons) {
+        // The first button with this bit is the only one.
         if (b.bit == bit) {
             return &b;
         }
@@ -61,8 +72,11 @@ const Button* find_bit(std::uint32_t bit) {
     return nullptr;
 }
 
+// Returns the button the game font draws with character `token`, or nullptr.
 const Button* find_token(unsigned char token) {
+    // The table is short, so a scan is enough.
     for (const Button& b : kButtons) {
+        // Buttons with no icon have token 0 and never match.
         if (b.token != 0 && static_cast<unsigned char>(b.token) == token) {
             return &b;
         }
@@ -71,6 +85,7 @@ const Button* find_token(unsigned char token) {
     return nullptr;
 }
 
+// Returns whether `c` is one of the game's button tokens.
 bool is_token(unsigned char c) {
     return c >= kFirstToken && c < kFirstToken + kTokens;
 }
@@ -83,6 +98,8 @@ std::string key_text(std::string_view name) {
     return out;
 }
 
+// The device and key names now, guarded by `g_lock`. Set from the window's and game's threads, read
+// by any thread.
 std::mutex g_lock;
 Device g_device;
 KeyNames g_keys;
@@ -110,6 +127,7 @@ Device device() {
 std::string label(std::uint32_t button, const Device& device, const KeyNames& keys, int& kind) {
     const Button* b = find_bit(button);
 
+    // A bit that is no single button has no label.
     if (b == nullptr) {
         kind = OPENRAC_HOOK_UNKNOWN;
         return {};
@@ -118,21 +136,25 @@ std::string label(std::uint32_t button, const Device& device, const KeyNames& ke
     // On the keyboard, the key the game's icon shows; a button whose icon keeps the game's own
     // (no key presses it here, or the key prompts are off) is the game's.
     if (device.keys) {
+        // A cell with no key name keeps the game's icon and falls through to the PlayStation label.
         if (b->cell >= 0 && !keys[static_cast<std::size_t>(b->cell)].empty()) {
             kind = OPENRAC_BUTTONS_KEYS;
             return key_text(keys[static_cast<std::size_t>(b->cell)]);
         }
     } else if (device.pad != Pad::PlayStation) {
+        // A lettered pad names its buttons by place, Xbox or Nintendo.
         kind = OPENRAC_BUTTONS_LETTERS;
         return device.pad == Pad::Xbox ? b->xbox : b->nintendo;
     }
 
     kind = OPENRAC_BUTTONS_PLAYSTATION;
 
+    // A button with an icon gives its font character; the rest give their name.
     return b->token != 0 ? std::string(1, b->token) : std::string(b->playstation);
 }
 
 int label_into(std::uint32_t button, char* out, std::uint32_t size) {
+    // With no room to write, there is nothing to return but unknown.
     if (out == nullptr || size == 0) {
         return OPENRAC_HOOK_UNKNOWN;
     }
@@ -148,11 +170,13 @@ int label_into(std::uint32_t button, char* out, std::uint32_t size) {
     int kind = OPENRAC_HOOK_UNKNOWN;
     const std::string text = label(button, d, k, kind);
 
+    // A negative kind is OPENRAC_HOOK_UNKNOWN: write an empty label.
     if (kind < 0) {
         out[0] = '\0';
         return kind;
     }
 
+    // Leave room for the closing NUL.
     const std::size_t n = std::min<std::size_t>(text.size(), size - 1u);
 
     std::memcpy(out, text.data(), n);
@@ -166,10 +190,13 @@ std::string overlay_text(std::string_view text, const Device& device, const KeyN
 
     out.reserve(text.size());
 
+    // Each button token is replaced; every other byte is copied.
     for (const char c : text) {
         const auto byte = static_cast<unsigned char>(c);
+        // Only a token byte can name a button.
         const Button* b = is_token(byte) ? find_token(byte) : nullptr;
 
+        // A plain byte, or a token with no button, stays as it is.
         if (b == nullptr) {
             out += c;
             continue;
@@ -178,12 +205,14 @@ std::string overlay_text(std::string_view text, const Device& device, const KeyN
         int kind = OPENRAC_HOOK_UNKNOWN;
         const std::string one = label(b->bit, device, keys, kind);
 
+        // A key's name is bracketed so it reads apart from the text.
         if (kind == OPENRAC_BUTTONS_KEYS) {
             out += '[' + one + ']';
         } else if (kind == OPENRAC_BUTTONS_PLAYSTATION) {
             // The face buttons' icons are the font's; the shoulders and sticks are named.
             out += byte <= kLastFaceToken ? std::string(1, c) : std::string(b->playstation);
         } else {
+            // A lettered pad's label goes in as it is.
             out += one;
         }
     }
@@ -192,6 +221,7 @@ std::string overlay_text(std::string_view text, const Device& device, const KeyN
 }
 
 std::string overlay_text(std::string_view text) {
+    // Text with no token needs no lock and no copy of the keys.
     if (!has_token(text)) {
         return std::string(text);
     }
@@ -209,6 +239,7 @@ std::string overlay_text(std::string_view text) {
 }
 
 bool has_token(std::string_view text) {
+    // Called here only, on the caller's thread, once per byte.
     return std::any_of(text.begin(), text.end(), [](char c) {
         return is_token(static_cast<unsigned char>(c));
     });

@@ -25,13 +25,16 @@ namespace openrac::frontend::menu_fit {
 inline int text_width(std::string_view text, std::span<const std::uint8_t> glyphs) {
     int width = 0;
 
+    // The game stops at the NUL; a view may hold more after it.
     for (const char c : text) {
         const auto code = static_cast<std::size_t>(static_cast<unsigned char>(c));
 
+        // A NUL ends the string as the game reads it.
         if (code == 0) {
             break;
         }
 
+        // A code past the glyph table has no width entry (4 bytes each, width at byte 3).
         if (code * 4 + 3 < glyphs.size()) {
             width += static_cast<std::int8_t>(glyphs[code * 4 + 3]);
         }
@@ -50,7 +53,7 @@ inline int text_width(std::string_view text, std::span<const std::uint8_t> glyph
 constexpr int kTitlePadding = 8;
 constexpr int kListPadding = 4;
 constexpr int kFooterPadding = 6;
-// A frame's width is a projection rounded to pixels: this much more, so a line that just fits at
+// A frame's width is a projection rounded to pixels: this much more, so a line that fits at
 // one stretch still does at the next tick's.
 constexpr int kRounding = 2;
 // And room to spare, half on each side, so the widest line does not touch the frame's border.
@@ -60,18 +63,23 @@ constexpr int kMargin = 12;
 inline float needed_width(std::span<const int> widths, int padding) {
     int widest = 0;
 
+    // Only the widest line decides the frame's width.
     for (const int w : widths) {
         widest = std::max(widest, w);
     }
 
+    // With no text the frame keeps its own width, which 0 says.
     return widest > 0 ? static_cast<float>(widest + padding + kRounding + kMargin) : 0.0f;
 }
 
 // One of a page's frames: its width as its seq poses it (stretch 1; 0 while not known), its centre
 // on the screen, and the width its text needs (0 for none).
 struct Frame {
+    // Width at stretch 1, in pixels; 0 while not known.
     float width = 0.0f;
+    // Centre's x on the screen, in pixels.
     float centre = 0.0f;
+    // Width its text needs, in pixels; 0 for none.
     float needed = 0.0f;
 };
 
@@ -79,20 +87,26 @@ struct Frame {
 // own), at least 1; at most what keeps every frame, widened about its centre, between `left` and
 // `right` on the screen. Frames whose width is not known yet count for neither.
 inline float stretch(std::span<const Frame> frames, float left, float right) {
+    // The stretch the texts ask for, and the most the screen allows; -1 while no frame limits it.
     float wanted = 1.0f;
     float most = -1.0f;
 
+    // Each known frame can raise what the texts ask for and lower what the screen allows.
     for (const Frame& f : frames) {
+        // A frame whose width is not known yet tells nothing about the stretch.
         if (!(f.width > 0.0f)) {
             continue;
         }
 
         wanted = std::max(wanted, f.needed / f.width);
+        // The frame grows both ways about its centre, so twice the nearer edge's distance is room.
         const float room = 2.0f * std::min(f.centre - left, right - f.centre) / f.width;
 
+        // The first known frame sets the limit; each later one can only lower it.
         most = most < 0.0f ? room : std::min(most, room);
     }
 
+    // The screen's limit wins over the texts' wish, but only once a frame gave one.
     if (most >= 0.0f) {
         wanted = std::min(wanted, most);
     }

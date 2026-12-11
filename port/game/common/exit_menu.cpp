@@ -117,16 +117,20 @@ public:
     }
 
 private:
+    // True once Cross was seen let go on a ready page, so the next press counts.
     bool m_armed = false;
 };
 
 // What the module made in game memory, and the main menu's question's Cross.
 struct State {
     gaddr texts = 0;  // kTextCount texts of kTextBytes
+    // The question page and its copied title and list, and the list's items; 0 until made.
     gaddr page = 0, title = 0, list = 0, items = 0;
+    // Cross on the question page.
     CrossPress cross;
 };
 
+// The module's state; only the game thread touches it.
 State s;
 
 // Makes the texts' room in game memory, outside the game's text lookup (which then only fills it).
@@ -140,6 +144,7 @@ void prepare() {
 // Writes at `at` a text list item labelled `label` with an action the game ignores (0x7F, drawn as
 // any item): the port answers Cross on it.
 void put_item(gaddr at, Text label) {
+    // The item's fields: label (0), action (2), argument (4), sublabel (8), timer (10).
     GREF(std::int16_t, at) = static_cast<std::int16_t>(text_id(label));
     GREF(std::int16_t, at + 2) = kIgnoredAction;
     GREF(std::uint32_t, at + 4) = 0;
@@ -199,6 +204,7 @@ gaddr title_page(const openrac_front_end& fe) {
     s.page = openrac_guest_static(kPageCopy);
     s.title = openrac_guest_static(kWidgetCopy);
     s.list = openrac_guest_static(kWidgetCopy);
+    // Yes, No and a zeroed item after them, which ends the list (assumed).
     s.items = openrac_guest_static(kItemBytes * 3);
     std::memcpy(G(s.page), G(fe.options_page), kPageCopy);
     std::memcpy(G(s.title), G(fe.language_title), kWidgetCopy);
@@ -217,6 +223,7 @@ gaddr title_page(const openrac_front_end& fe) {
     GREF(std::int32_t, s.list + kListScroll) = 0;
     GREF(std::uint32_t, s.list + kEnter) = 0;
     GREF(std::uint32_t, s.list + kLeave) = 0;
+    // The page's screens are 4-byte pointers, one per slot.
     GREF(std::uint32_t, s.page + kScreens + 4 * kTitleSlot) = s.title;
     GREF(std::uint32_t, s.page + kScreens + 4 * kListSlot) = s.list;
     GREF(std::uint32_t, s.page + kFocus) = s.list;
@@ -244,6 +251,7 @@ void update_title(const openrac_front_end& fe) {
     // Yes and No in the middle of the panel, whose height the drawing set last frame.
     const std::int32_t height = GREF(std::int32_t, s.list + kHeight);
 
+    // Before the first frame draws the panel its height is unknown; leave the scroll.
     if (height > 0) {
         GREF(std::int32_t, s.list + kListScroll) = kRowsMiddle - height / 2;
     }

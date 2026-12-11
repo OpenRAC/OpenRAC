@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
+// The player's settings of settings.h: the file's reader and writer, the presets, the first start's
+// choices, and the volume the sound's thread reads.
 
 #include "settings.h"
 
@@ -63,6 +66,9 @@ void Settings::reset_enhanced() {
 namespace {
 // What a preset sets. The rest of Enhanced graphics costs little or is a matter of taste.
 struct PresetValues {
+    // Each is the Settings member of its name or the one it stands for (render_scale,
+    // temporal_quality, shadow_quality, shadow_filter, gtao_settings.quality, motion_blur,
+    // texture_filter, effects_detail).
     int render_scale;
     renderer::TemporalQuality temporal;
     renderer::ShadowQuality shadows;
@@ -73,6 +79,7 @@ struct PresetValues {
     renderer::render_opt::EffectsDetail detail;
 };
 
+// Low, Medium and High, in EnhancedPreset's order; render scales in percent.
 constexpr PresetValues kPresets[] = {
     {75,
      renderer::TemporalQuality::Performance,
@@ -100,6 +107,7 @@ constexpr PresetValues kPresets[] = {
      renderer::render_opt::EffectsDetail::High},
 };
 
+// Returns whether `settings` has the preset's options other than the render scale and detail.
 // Older settings files used these options to identify a preset.
 bool matches_preset_quality(const Settings& settings, const PresetValues& values) {
     return settings.temporal_quality == values.temporal && settings.shadow_quality == values.shadows
@@ -111,6 +119,7 @@ bool matches_preset_quality(const Settings& settings, const PresetValues& values
 }  // namespace
 
 void Settings::apply_enhanced_preset(EnhancedPreset preset) {
+    // Custom is a mix the player made, with no values of its own to apply.
     if (preset == EnhancedPreset::Custom) {
         return;
     }
@@ -129,13 +138,16 @@ void Settings::apply_enhanced_preset(EnhancedPreset preset) {
 }
 
 EnhancedPreset Settings::enhanced_preset() const {
+    // Every preset sets early lighting to Normal, so any other quality is a mix of the player's.
     if (early_lighting_quality != renderer::EarlyLightingQuality::Normal) {
         return EnhancedPreset::Custom;
     }
 
+    // The first preset whose options all match names the mix.
     for (int n = 0; n < static_cast<int>(EnhancedPreset::Custom); ++n) {
         const PresetValues& values = kPresets[n];
 
+        // A preset matches only when every option it sets is as it sets it.
         if (render_scale == values.render_scale && effects_detail == values.detail
             && matches_preset_quality(*this, values)) {
             return static_cast<EnhancedPreset>(n);
@@ -146,6 +158,7 @@ EnhancedPreset Settings::enhanced_preset() const {
 }
 
 std::optional<std::array<float, 3>> DirectionalLightSettings::travel_direction() const {
+    // Without an override the level's direction stands.
     if (!direction_override) {
         return std::nullopt;
     }
@@ -164,14 +177,17 @@ scene::DirectionalLightDefaults DirectionalLightSettings::resolve(
 ) const {
     auto result = defaults;
 
+    // Each part the player set replaces the level's; the rest stays the level's.
     if (auto direction = travel_direction()) {
         result.direction = direction;
     }
 
+    // A shadow reach of the player's replaces the level's.
     if (shadow_distance) {
         result.shadow_distance = shadow_distance;
     }
 
+    // The player's own colour takes the intensity as given; otherwise it scales the level's.
     if (colour_override) {
         result.colour = colour;
         result.intensity = intensity;
@@ -187,6 +203,7 @@ scene::DirectionalLightDefaults DirectionalLightSettings::resolve(
 scene::DirectionalLightDefaults fill_light_defaults(const scene::LevelData& level) {
     auto defaults = level.directional_lights[1];
 
+    // A level without a fill light gets a default direction and colour for a fill the player adds.
     if (!level.fill_light) {
         // A manual fill starts with a visible, soft light even without a secondary light set.
         defaults.direction =
@@ -200,10 +217,12 @@ scene::DirectionalLightDefaults fill_light_defaults(const scene::LevelData& leve
 renderer::DirectionalShadowCascades Settings::shadow_cascades(bool level_fill) const {
     const bool fill_enabled = fill_light_enabled(level_fill);
 
+    // With a fill light, two sun cascades and one fill cascade; otherwise the renderer's own.
     const auto defaults = level_fill || fill_enabled ? renderer::DirectionalShadowCascades{2, 1}
                                                      : renderer::DirectionalShadowCascades{};
     auto cascades = shadow_cascade_override.value_or(defaults).bounded();
 
+    // A fill light that is off casts no shadows, whatever the override says.
     if (!fill_enabled) {
         cascades.fill = 0;
     }
@@ -215,9 +234,12 @@ std::string Settings::directional_lights_json(const scene::LevelData& level) con
     const bool enabled = fill_light_enabled(level.fill_light);
     auto result = std::format("{{\n  \"version\": 1,\n  \"fill_light\": {},", enabled);
 
+    // Adds one light's object to the JSON; called right below, once per light.
     const auto append = [&](std::string_view name, const scene::DirectionalLightDefaults& light) {
         result += std::format("\n  \"{}\": {{\n    \"intensity\": {}", name, light.intensity);
+        // Adds a colour or direction member; called right below, once per member.
         const auto append_vector = [&](std::string_view key, const auto& vector) {
+            // A part the light does not set is left out.
             if (vector) {
                 const auto& [x, y, z] = *vector;
                 result += std::format(",\n    \"{}\": [{}, {}, {}]", key, x, y, z);
@@ -226,6 +248,7 @@ std::string Settings::directional_lights_json(const scene::LevelData& level) con
         append_vector("colour", light.colour);
         append_vector("direction", light.direction);
 
+        // An unset reach is left out, so the level's stands.
         if (light.shadow_distance) {
             result += std::format(",\n    \"shadow_distance\": {}", *light.shadow_distance);
         }
@@ -241,18 +264,22 @@ std::string Settings::directional_lights_json(const scene::LevelData& level) con
 
 namespace {
 
+// The settings in use (get()). Not guarded: the sound's thread reads only the atomics below.
 Settings g_settings;
 std::atomic<float> g_gain{1.0f};  // g_settings.volume, read by the sound's thread
 std::atomic<bool> g_muted{false};
 std::atomic<bool> g_quiet{false};  // set_quiet: photo mode's ticks
+// The file load() read and save() writes; empty when there is none.
 std::filesystem::path g_file;
 // The file's time when the port last read or wrote it (reread_keyboard_mouse).
 std::optional<std::filesystem::file_time_type> g_file_seen;
 
+// Returns the settings file's last write time; none when it cannot be read.
 std::optional<std::filesystem::file_time_type> file_time() {
     std::error_code e;
     const auto t = std::filesystem::last_write_time(g_file, e);
 
+    // A file that cannot be read has no time to compare.
     return e ? std::nullopt : std::optional(t);
 }
 
@@ -275,9 +302,11 @@ constexpr const char* kEffectsDetail[] = {"low", "medium", "high"};
 constexpr const char* kVSync[] = {"off", "on", "adaptive"};
 constexpr const char* kFpsPlaces[] = {"top_left", "top_right", "bottom_left", "bottom_right"};
 
+// Returns `s` without the white space at its ends.
 std::string trimmed(const std::string& s) {
     const auto first = s.find_first_not_of(" \t\r\n");
 
+    // A line of white space alone is empty.
     if (first == std::string::npos) {
         return {};
     }
@@ -285,9 +314,13 @@ std::string trimmed(const std::string& s) {
     return s.substr(first, s.find_last_not_of(" \t\r\n") - first + 1);
 }
 
+// Reads `value` as one of `names` into the enum `out`, whose values follow the names' order. False,
+// with `out` unchanged, for a word not in the list.
 template <typename E, std::size_t N>
 bool parse(const std::string& value, const char* const (&names)[N], E& out) {
+    // The name's place in the list is the enum's value.
     for (std::size_t i = 0; i < N; ++i) {
+        // Names match exactly, case included.
         if (value == names[i]) {
             out = static_cast<E>(i);
             return true;
@@ -297,12 +330,15 @@ bool parse(const std::string& value, const char* const (&names)[N], E& out) {
     return false;
 }
 
+// Reads a yes or no word into `out`. False, with `out` unchanged, for another word.
 bool parse_bool(const std::string& value, bool& out) {
+    // The file writes 1 and 0; the words are for a hand-edited file.
     if (value == "1" || value == "true" || value == "on" || value == "yes") {
         out = true;
         return true;
     }
 
+    // The same words for no.
     if (value == "0" || value == "false" || value == "off" || value == "no") {
         out = false;
         return true;
@@ -316,6 +352,7 @@ bool parse_int(const std::string& value, int low, int high, int& out) {
     int number = 0;
     char after = 0;
 
+    // A second field read means text after the number, which makes the value wrong.
     if (std::sscanf(value.c_str(), "%d%c", &number, &after) != 1 || number < low || number > high) {
         return false;
     }
@@ -325,10 +362,12 @@ bool parse_int(const std::string& value, int low, int high, int& out) {
     return true;
 }
 
+// Reads a finite number within [low, high], with nothing after it, into `out`.
 bool parse_float(const std::string& value, float low, float high, float& out) {
     float number = 0.0f;
     char after = 0;
 
+    // Text after the number, a NaN or infinity, or a number out of range makes the value wrong.
     if (std::sscanf(value.c_str(), "%f%c", &number, &after) != 1 || !std::isfinite(number)
         || number < low || number > high) {
         return false;
@@ -339,30 +378,39 @@ bool parse_float(const std::string& value, float low, float high, float& out) {
     return true;
 }
 
+// Reads one key of a directional light (`key` without its sun_ or fill_ prefix) into `light`.
+// False for a key it does not know or a value out of range.
 bool parse_directional_light(
     std::string_view key, const std::string& value, DirectionalLightSettings& light
 ) {
+    // Each key below is one member; the ranges are the menu's.
     if (key == "direction_override") {
         return parse_bool(value, light.direction_override);
     }
 
+    // Azimuth is in degrees around the up axis.
     if (key == "azimuth") {
         return parse_float(value, -180.f, 180.f, light.azimuth);
     }
 
+    // Elevation is in degrees above the horizon.
     if (key == "elevation") {
         return parse_float(value, -90.f, 90.f, light.elevation);
     }
 
+    // Whether the colour replaces the level's.
     if (key == "colour_override") {
         return parse_bool(value, light.colour_override);
     }
 
+    // Intensity is a factor up to the most a light may be.
     if (key == "intensity") {
         return parse_float(value, 0.f, DirectionalLightSettings::kMaxIntensity, light.intensity);
     }
 
+    // The shadow reach is a distance, or "level" for the level's own.
     if (key == "shadow_distance") {
+        // "level" clears the player's reach.
         if (value == "level") {
             light.shadow_distance.reset();
             return true;
@@ -370,6 +418,7 @@ bool parse_directional_light(
 
         float distance;
 
+        // A reach outside the renderer's range is wrong.
         if (!parse_float(
                 value,
                 renderer::kMinDirectionalShadowDistance,
@@ -385,7 +434,9 @@ bool parse_directional_light(
 
     constexpr std::array channels{"colour_r", "colour_g", "colour_b"};
 
+    // The colour's three channels, each 0 to 1.
     for (std::size_t i = 0; i < channels.size(); ++i) {
+        // The channel's place in the list is its index in the colour.
         if (key == channels[i]) {
             return parse_float(value, 0.f, 1.f, light.colour[i]);
         }
@@ -394,6 +445,7 @@ bool parse_directional_light(
     return false;
 }
 
+// Writes a directional light's keys, each behind `prefix` and an underscore.
 void write_directional_light(
     std::ostream& out, std::string_view prefix, const DirectionalLightSettings& light
 ) {
@@ -407,6 +459,7 @@ void write_directional_light(
         << prefix << "_intensity = " << light.intensity << "\n";
     out << prefix << "_shadow_distance = ";
 
+    // An unset reach is written as "level", the word that reads back as unset.
     if (light.shadow_distance) {
         out << *light.shadow_distance;
     } else {
@@ -423,6 +476,7 @@ bool parse_pair(const std::string& value, char between, int& a, int& b) {
     char sep = 0;
     char after = 0;
 
+    // Exactly two numbers and the separator; 100000 is far past any window or shape a file holds.
     if (std::sscanf(value.c_str(), "%d%c%d%c", &first, &sep, &second, &after) != 3 || sep != between
         || first < 1 || second < 1 || first > 100000 || second > 100000) {
         return false;
@@ -439,6 +493,7 @@ template <std::size_t N>
 bool parse_listed(const std::string& value, const int (&list)[N], int& out) {
     int number = 0;
 
+    // "off" is the list's 1; any other value must be a number, 1000 past every list's largest.
     if (value == "off") {
         number = 1;
     } else if (!parse_int(value, 0, 1000, number)) {
@@ -450,6 +505,7 @@ bool parse_listed(const std::string& value, const int (&list)[N], int& out) {
         number = 1;
     }
 
+    // Only the list's own numbers are valid.
     if (std::find(std::begin(list), std::end(list), number) == std::end(list)) {
         return false;
     }
@@ -467,6 +523,7 @@ bool parse_within(const std::string& value, std::span<const int> list, int& out)
 // frame_rate: a name, or a number of frames a second (any within the limits, not only the ones the
 // options page offers: a display's own rate, say).
 bool parse_frame_rate(const std::string& value, Settings& s) {
+    // The three named rates first; any other value must be a cap in frames a second.
     if (value == "original") {
         s.frame_rate = FrameRate::Original;
     } else if (value == "display") {
@@ -482,7 +539,9 @@ bool parse_frame_rate(const std::string& value, Settings& s) {
     return true;
 }
 
+// Returns the frame rate as the file writes it, the words parse_frame_rate reads.
 std::string frame_rate_value(const Settings& s) {
+    // Each rate's word; a capped rate is its number.
     switch (s.frame_rate) {
         case FrameRate::Original:
             return "original";
@@ -490,6 +549,7 @@ std::string frame_rate_value(const Settings& s) {
             return std::to_string(s.frame_cap);
         case FrameRate::Unlimited:
             return "unlimited";
+        // Display is the default, written below.
         case FrameRate::Display:
         case FrameRate::Count:
             break;
@@ -502,7 +562,9 @@ std::string frame_rate_value(const Settings& s) {
 std::string fixes_off() {
     std::string off;
 
+    // Only fixes the player switched off are named.
     for (int i = 0; i < fixes::count(); ++i) {
+        // The first one off brings the lead-in, the rest a comma.
         if (!fixes::on(i)) {
             off += (off.empty() ? ", as the console: " : ", ") + std::string(fixes::fix(i).key);
         }
@@ -511,7 +573,9 @@ std::string fixes_off() {
     return off;
 }
 
+// Returns the gain the sound's thread is to use: 0 while muted or quiet, else the volume over 100.
 float gain_now() {
+    // Muting and quiet both hold the gain at 0, whatever the volume.
     return g_muted || g_quiet ? 0.0f : static_cast<float>(g_settings.volume) / 100.0f;
 }
 
@@ -537,27 +601,33 @@ void load(const std::filesystem::path& file) {
     bool has_menu_button = false;  // menu_button read: an older menu_bar_button does not count
     bool has_frame_rate = false;
     bool has_effects_detail = false;  // a file from before it follows the preset it matches
-    // A file from before the strafe was a mod (2026-10-21): its `strafe` or `lock_strafe` is left
-    // out, and said once.
+    // A file from before the strafe was a mod: its `strafe` or `lock_strafe` is left out, and said
+    // once.
     bool old_strafe = false;
     std::string line;
 
+    // Reads the file a line at a time; a missing file has none, so the defaults stand.
     while (in && std::getline(in, line)) {
         const auto eq = line.find('=');
 
+        // A line without a key and value, or a comment line, holds no setting.
         if (eq == std::string::npos || trimmed(line).starts_with('#')) {
             continue;
         }
 
         const std::string key = trimmed(line.substr(0, eq));
         const std::string value = trimmed(line.substr(eq + 1));
+        // False once the value turns out unreadable, for the warning below.
         bool known = true;
 
+        // Either key means the file chose a window mode, which first_start_display then keeps.
         if (key == "display_mode" || key == "fullscreen") {
             // Even a value the port does not know: the player chose something.
             g_display_mode_in_file = true;
         }
 
+        // Each key sets its member; a range is what a file may hold, and a value outside it is
+        // reported below.
         if (key == "display_mode") {
             known = parse(value, kDisplayMode, s.display_mode);
 
@@ -573,6 +643,7 @@ void load(const std::filesystem::path& file) {
 
             known = parse_bool(value, on);
 
+            // Only a window turns borderless; a mode display_mode already set stays.
             if (known && on && s.display_mode == DisplayMode::Windowed) {
                 s.display_mode = DisplayMode::Borderless;
             }
@@ -663,6 +734,7 @@ void load(const std::filesystem::path& file) {
         } else if (key.starts_with("sun_") || key.starts_with("fill_")) {
             const bool sun = key.starts_with("sun_");
 
+            // 4 and 5 are the lengths of "sun_" and "fill_", left off the light's key.
             known = parse_directional_light(
                 std::string_view(key).substr(sun ? 4 : 5), value, sun ? s.sun_light : s.fill_light
             );
@@ -732,6 +804,7 @@ void load(const std::filesystem::path& file) {
         } else if (key == "early_lighting_quality") {
             known = parse(value, renderer::kEarlyLightingQualityKeys, s.early_lighting_quality);
         } else if (key == "anisotropy") {
+            // "auto" is 0, the mode's own default.
             if (value == "auto") {
                 s.anisotropy = 0;
             } else {
@@ -780,12 +853,14 @@ void load(const std::filesystem::path& file) {
             // Any key name SDL knows; the overlay uses the default for one it does not.
             known = !value.empty();
 
+            // An empty name keeps the default.
             if (known) {
                 s.menu_bar_key = value;
             }
         } else if (key == "texture_pack_key") {
             known = !value.empty();
 
+            // An empty name keeps the default.
             if (known) {
                 s.texture_pack_key = value;
             }
@@ -793,6 +868,7 @@ void load(const std::filesystem::path& file) {
             // Any button name SDL knows, or "none"; the overlay uses the default for another.
             known = !value.empty();
 
+            // An empty name keeps the default, and lets an older menu_bar_button count.
             if (known) {
                 s.menu_bar_button = value;
                 has_menu_button = true;
@@ -821,6 +897,7 @@ void load(const std::filesystem::path& file) {
         } else if (key == "active_distance") {
             known = value == "match" || value == "original";
 
+            // A word other than the two keeps the default.
             if (known) {
                 s.original_active_distance = value == "original";
             }
@@ -863,6 +940,7 @@ void load(const std::filesystem::path& file) {
 
             known = parse_int(value, -kGameOptionLimit, kGameOptionLimit, number);
 
+            // A number out of range is reported and not remembered.
             if (known) {
                 s.game_options[key] = number;
             }
@@ -872,11 +950,13 @@ void load(const std::filesystem::path& file) {
 
             known = parse_bool(value, on);
 
+            // A word that is not yes or no leaves the fix at its default.
             if (known) {
                 fixes::set(fix, on);
             }
         }
 
+        // A value the port cannot read is logged, so a hand-edited mistake is found.
         if (!known) {
             log::warn(
                 "{}: {} = {} is not a value the port knows; the default is used",
@@ -887,8 +967,11 @@ void load(const std::filesystem::path& file) {
         }
     }
 
+    // A file from before effects_detail takes the detail of the preset its other options match.
     if (!has_effects_detail) {
+        // The first matching preset wins.
         for (const auto& preset : kPresets) {
+            // Only a full match of the preset's options says which preset the file meant.
             if (matches_preset_quality(s, preset)) {
                 s.effects_detail = preset.detail;
                 break;
@@ -896,10 +979,12 @@ void load(const std::filesystem::path& file) {
         }
     }
 
+    // An older file waited for the display only at the display frame rate.
     if (has_frame_rate && !has_vsync) {
         s.vsync = s.frame_rate == FrameRate::Display ? VSync::On : VSync::Off;
     }
 
+    // Tells the player where the strafe went, once per load.
     if (old_strafe) {
         log::info(
             "{}: the strafe is a mod now, lock-strafe (OpenRAC/openrac-mods): add it in the "
@@ -914,6 +999,7 @@ void load(const std::filesystem::path& file) {
 }
 
 bool first_start_display(bool scripted) {
+    // A player's own choice, and checks and tools, keep the window as it is.
     if (g_display_mode_in_file || scripted) {
         return false;
     }
@@ -935,6 +1021,7 @@ bool low_end_gpu(std::string_view renderer) {
 
         int number = 0;
 
+        // Reads the digits after the family's name, up to the first other character after them.
         for (std::size_t i = at + family.size(); i < renderer.size(); ++i) {
             const char c = renderer[i];
 
@@ -989,6 +1076,7 @@ bool low_end_gpu(std::string_view renderer) {
 }
 
 bool first_start_graphics(std::string_view renderer, bool scripted) {
+    // Checks and tools, and a GPU strong enough, keep the port's defaults.
     if (scripted || !low_end_gpu(renderer)) {
         return false;
     }
@@ -1095,6 +1183,7 @@ void write_picture(std::ostream& out, const Settings& s) {
 std::string summary() {
     const Settings& s = g_settings;
 
+    // A 0 x 0 window is the port's default size.
     const std::string window = s.window_width > 0 && s.window_height > 0
                                    ? std::format("{}x{}", s.window_width, s.window_height)
                                    : std::string("default size");
@@ -1129,6 +1218,7 @@ std::string picture_lines() {
 }
 
 void save() {
+    // A program run without a settings file keeps its settings in memory only.
     if (g_file.empty()) {
         return;
     }
@@ -1143,6 +1233,7 @@ void save() {
     written += ".new";
     std::ofstream out(written, std::ios::trunc);
 
+    // A folder that cannot be written leaves the old file as it was.
     if (!out) {
         log::warn("the settings could not be written to {}", g_file.string());
         return;
@@ -1156,6 +1247,7 @@ void save() {
         << "display_mode = " << kDisplayMode[static_cast<int>(s.display_mode)] << "\n"
         << "monitor = " << s.monitor << "\n";
 
+    // A 0 x 0 window is the port's default size, which the file leaves out.
     if (s.window_width > 0 && s.window_height > 0) {
         out << "window_size = " << s.window_width << "x" << s.window_height << "\n";
     }
@@ -1186,10 +1278,12 @@ void save() {
         << "touch_camera = " << s.touch_camera << "\n"
         << "touch_style = " << s.touch_style << "\n";
 
+    // A pad the player never moved has no layout to write.
     if (!s.touch_layout.empty()) {
         out << "touch_layout = " << s.touch_layout << "\n";
     }
 
+    // The detailed log is written only when on, so a file keeps it off by default.
     if (s.verbose_log) {
         out << "verbose_log = 1\n";
     }
@@ -1204,6 +1298,7 @@ void save() {
     if (!s.bindings.empty()) {
         out << "# What the player bound each pad button to (the launcher's Controls)\n";
 
+        // Each binding as the file had it.
         for (const auto& [key, value] : s.bindings) {
             out << key << " = " << value << "\n";
         }
@@ -1213,14 +1308,17 @@ void save() {
     if (!s.keyboard_mouse.empty()) {
         out << "# Keyboard and mouse (the launcher's Mods tab)\n";
 
+        // Each setting with the prefix load() took off.
         for (const auto& [key, value] : s.keyboard_mouse) {
             out << kKeyboardMousePrefix << key << " = " << value << "\n";
         }
     }
 
+    // A game without fixes writes no heading for them.
     if (fixes::count() > 0) {
         out << "# Game fixes: 1 the port's, 0 the console's behaviour (set in the launcher)\n";
 
+        // Every fix is written, on or off, so the launcher sees each one.
         for (int i = 0; i < fixes::count(); ++i) {
             out << fixes::fix(i).key << " = " << (fixes::on(i) ? 1 : 0) << "\n";
         }
@@ -1229,10 +1327,12 @@ void save() {
     out.close();
     std::error_code moved;
 
+    // Only a complete file replaces the old one.
     if (!out.fail()) {
         std::filesystem::rename(written, g_file, moved);
     }
 
+    // A failed write or move drops the partial file and keeps the old one.
     if (out.fail() || moved) {
         log::warn("the settings could not be written to {}", g_file.string());
         std::filesystem::remove(written, moved);
@@ -1244,6 +1344,7 @@ void save() {
 bool reread_keyboard_mouse() {
     const auto now = file_time();
 
+    // No file, an unreadable one, or one unchanged since the port last saw it has nothing new.
     if (g_file.empty() || !now || now == g_file_seen) {
         return false;
     }
@@ -1253,15 +1354,18 @@ bool reread_keyboard_mouse() {
     std::ifstream in(g_file);
     std::string line;
 
+    // Reads only the kbm_ lines; the rest of the file is the port's own.
     while (in && std::getline(in, line)) {
         const auto eq = line.find('=');
         const std::string key = eq == std::string::npos ? "" : trimmed(line.substr(0, eq));
 
+        // A commented-out kbm_ line is not a setting.
         if (key.starts_with(kKeyboardMousePrefix) && !trimmed(line).starts_with('#')) {
             read[key.substr(kKeyboardMousePrefix.size())] = trimmed(line.substr(eq + 1));
         }
     }
 
+    // Lines that match what the port holds are no change.
     if (read == g_settings.keyboard_mouse) {
         return false;
     }
@@ -1272,7 +1376,9 @@ bool reread_keyboard_mouse() {
 }
 
 bool set_hdr_mode(std::string_view name) {
+    // The name's place in the list is the mode's value.
     for (std::size_t i = 0; i < std::size(hdr::kModeKeys); ++i) {
+        // Names match exactly; another word changes nothing.
         if (name == hdr::kModeKeys[i]) {
             g_settings.hdr = static_cast<hdr::Mode>(i);
             return true;
@@ -1283,6 +1389,7 @@ bool set_hdr_mode(std::string_view name) {
 }
 
 void set_volume(int volume) {
+    // The volume is a percentage.
     g_settings.volume = std::clamp(volume, 0, 100);
     g_gain = gain_now();
 }
@@ -1302,6 +1409,7 @@ float output_gain() {
 }
 
 float aspect_ratio(const Settings& settings, int window_width, int window_height) {
+    // Each fixed shape is its own ratio; the game's 4:3 is the default below.
     switch (settings.aspect) {
         case Aspect::Wide16x10:
             return 16.0f / 10.0f;
@@ -1326,6 +1434,7 @@ float aspect_ratio(const Settings& settings, int window_width, int window_height
                              static_cast<float>(window_width) / static_cast<float>(window_height)
                          )
                        : 4.0f / 3.0f;
+        // The game's own 4:3, returned below.
         case Aspect::Standard:
         case Aspect::Count:
             break;
@@ -1335,19 +1444,23 @@ float aspect_ratio(const Settings& settings, int window_width, int window_height
 }
 
 int step_listed(std::span<const int> list, int now, int by) {
+    // Up steps to the next larger value, down to the next smaller one.
     if (by > 0) {
         const auto next = std::upper_bound(list.begin(), list.end(), now);
 
+        // The list's last value goes no further.
         return next != list.end() ? *next : list.back();
     }
 
     const auto at = std::lower_bound(list.begin(), list.end(), now);
 
+    // The list's first value goes no further.
     return at != list.begin() ? *(at - 1) : list.front();
 }
 
 void step_frame_counter(int by) {
     constexpr int kModes = static_cast<int>(FrameCounter::Count);
+    // Adding kModes before the last modulo keeps a step back from going negative.
     const int next = (static_cast<int>(g_settings.show_fps) + by % kModes + kModes) % kModes;
 
     g_settings.show_fps = static_cast<FrameCounter>(next);
@@ -1369,24 +1482,28 @@ const char* name(FrameCounterPlace place) {
 const char* name(DisplayMode mode) {
     constexpr const char* names[] = {"Window", "Borderless"};
 
+    // 1 is the last name; a value past it reads as that.
     return names[std::min<int>(static_cast<int>(mode), 1)];
 }
 
 const char* name(Aspect aspect) {
     constexpr const char* names[] = {"4:3", "16:10", "16:9", "21:9", "32:9", "Window", "Custom"};
 
+    // 6 is the last name; a value past it reads as that.
     return names[std::min<int>(static_cast<int>(aspect), 6)];
 }
 
 const char* name(Hud hud) {
     constexpr const char* names[] = {"Centre", "Edges"};
 
+    // 1 is the last name; a value past it reads as that.
     return names[std::min<int>(static_cast<int>(hud), 1)];
 }
 
 const char* name(VSync vsync) {
     constexpr const char* names[] = {"Off", "On", "Adaptive"};
 
+    // 2 is the last name; a value past it reads as that.
     return names[std::min<int>(static_cast<int>(vsync), 2)];
 }
 
@@ -1397,6 +1514,7 @@ const char* name(renderer::TextureFilter filter) {
 }
 
 std::string frame_rate_name(const Settings& settings) {
+    // Each rate's label; a capped rate is its number.
     switch (settings.frame_rate) {
         case FrameRate::Original:
             return "Original";
@@ -1404,6 +1522,7 @@ std::string frame_rate_name(const Settings& settings) {
             return std::to_string(settings.frame_cap);
         case FrameRate::Unlimited:
             return "Unlimited";
+        // Display is the default, returned below.
         case FrameRate::Display:
         case FrameRate::Count:
             break;
@@ -1415,6 +1534,7 @@ std::string frame_rate_name(const Settings& settings) {
 int game_option(std::string_view key, int fallback) {
     const auto it = g_settings.game_options.find(key);
 
+    // An option the game never set reads as the game's own value.
     return it != g_settings.game_options.end() ? it->second : fallback;
 }
 
