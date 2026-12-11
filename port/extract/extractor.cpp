@@ -89,6 +89,7 @@ bool safe_name(std::string_view path) {
 // Creates `dir` and its parents; an existing directory is fine. Throws CannotWrite otherwise.
 void make_dirs(const fs::path& dir) {
     std::error_code ec;
+
     fs::create_directories(dir, ec);
 
     // The error code says what failed (permissions, no room, a file in the way) in the system's
@@ -103,6 +104,7 @@ void make_dirs(const fs::path& dir) {
 // Removes `dir` and everything in it; a directory that does not exist is fine.
 void remove_dir(const fs::path& dir) {
     std::error_code ec;
+
     fs::remove_all(dir, ec);
 
     // A directory that cannot be removed would leave the old data mixed with the new.
@@ -116,6 +118,7 @@ void remove_dir(const fs::path& dir) {
 // Renames `from` to `to`, throwing CannotWrite when that fails.
 void rename_to(const fs::path& from, const fs::path& to) {
     std::error_code ec;
+
     fs::rename(from, to, ec);
 
     // A failed rename leaves the new data in its temporary place, so say so.
@@ -130,6 +133,7 @@ void rename_to(const fs::path& from, const fs::path& to) {
 void write_file(const fs::path& path, std::span<const u8> bytes) {
     make_dirs(path.parent_path());
     fs::path partial = path;
+
     partial += ".partial";
     {
         std::ofstream out(partial, std::ios::binary | std::ios::trunc);
@@ -185,9 +189,11 @@ std::string copy_range(
 ) {
     make_dirs(path.parent_path());
     fs::path partial = path;
+
     partial += ".partial";
     Sha1 hash;
     std::vector<u8> buffer(static_cast<std::size_t>(std::min<std::uint64_t>(bytes, kChunk)));
+
     {
         std::ofstream out(partial, std::ios::binary | std::ios::trunc);
 
@@ -203,6 +209,7 @@ std::string copy_range(
         while (left != 0) {
             const std::size_t n = static_cast<std::size_t>(std::min<std::uint64_t>(left, kChunk));
             const std::span<u8> chunk(buffer.data(), n);
+
             iso.read_into(offset + (bytes - left), chunk);
             hash.update(chunk);
             out.write(reinterpret_cast<const char*>(chunk.data()), static_cast<std::streamsize>(n));
@@ -217,6 +224,7 @@ std::string copy_range(
         }
     }
     rename_to(partial, path);
+
     return to_hex(hash.finish());
 }
 
@@ -224,6 +232,7 @@ std::string copy_range(
 // second copy of a multi-gigabyte file), otherwise a copy.
 void link_or_copy(const fs::path& source, const fs::path& dest, Reporter& report) {
     std::error_code ec;
+
     fs::create_hard_link(source, dest, ec);
 
     // A hard link costs no space and is instant: use it whenever it works.
@@ -273,6 +282,7 @@ std::string json_field(std::string_view json, std::string_view key) {
 
     const std::size_t start = at + needle.size();
     const std::size_t end = json.find('"', start);
+
     return end == std::string_view::npos ? std::string{}
                                          : std::string(json.substr(start, end - start));
 }
@@ -280,6 +290,7 @@ std::string json_field(std::string_view json, std::string_view key) {
 // Reads a whole text file; an unreadable file reads as empty.
 std::string read_text(const fs::path& path) {
     std::ifstream in(path, std::ios::binary);
+
     return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
 }
 
@@ -290,6 +301,7 @@ std::string read_text(const fs::path& path) {
 void check_image_file(const fs::path& image, std::uint64_t minimum_size) {
     std::error_code ec;
     std::string ext = image.extension().string();
+
     std::transform(ext.begin(), ext.end(), ext.begin(), [](unsigned char c) {
         return static_cast<char>(std::tolower(c));
     });
@@ -336,6 +348,7 @@ IsoImage open_image(const fs::path& image) {
 
 Identity identify(const IsoImage& iso, std::span<const GameVersion> known) {
     Identity id;
+
     id.volume = iso.volume_id();
     const IsoEntry* cnf_entry = iso.find("SYSTEM.CNF");
 
@@ -350,6 +363,7 @@ Identity identify(const IsoImage& iso, std::span<const GameVersion> known) {
     // Reading the boot files can fail on a damaged image: report it as a read error.
     try {
         const std::vector<u8> text = iso.read_file(*cnf_entry);
+
         cnf = SystemCnf::parse({reinterpret_cast<const char*>(text.data()), text.size()});
 
         // SYSTEM.CNF without a BOOT2 line does not name an executable to boot.
@@ -412,6 +426,7 @@ Identity identify(const IsoImage& iso, std::span<const GameVersion> known) {
 
 DiscReport disc_report(const Identity& id) {
     DiscReport d;
+
     d.serial = id.serial;
     d.boot_sha1 = id.boot_sha1;
     d.game = id.game ? std::string(assets::game_name(*id.game)) : "unknown";
@@ -464,6 +479,7 @@ const GameVersion& validate(const Identity& id, std::string_view game) {
 // of copying.
 std::string contents_hash(std::span<const std::pair<std::string, std::string>> file_sha1s) {
     std::vector<std::pair<std::string, std::string>> sorted(file_sha1s.begin(), file_sha1s.end());
+
     std::sort(sorted.begin(), sorted.end());
     Sha256 hash;
 
@@ -486,6 +502,7 @@ BuildInfo extract_disc(const Options& options, Reporter& report) {
 
     report.progress(Stage::Identify, 0, 1, "SYSTEM.CNF");
     const Identity id = identify(iso, options.known);
+
     report.progress(Stage::Identify, 1, 1, id.serial);
     report.disc(disc_report(id));
 
@@ -544,6 +561,7 @@ BuildInfo extract_disc(const Options& options, Reporter& report) {
     const fs::path iso_data = options.proj / "iso_data";
     const fs::path temp = iso_data / "_temp";
     const fs::path final_dir = iso_data / options.game;
+
     make_dirs(iso_data);
     check_space(iso_data, total);
     remove_dir(temp);
@@ -555,6 +573,7 @@ BuildInfo extract_disc(const Options& options, Reporter& report) {
     // Copy every file, hashing it as it is read so the contents hash needs no second pass.
     for (const IsoEntry* e : files) {
         const std::string rel = e->path.substr(1);
+
         report.progress(Stage::Copy, done, total, rel);
 
         // A read failure in one file ends the whole extraction, and says which file.
@@ -603,6 +622,7 @@ BuildInfo extract_disc(const Options& options, Reporter& report) {
 
     link_or_copy(fs::absolute(options.image), temp / "disc.iso", report);
     BuildInfo info;
+
     info.serial = id.serial;
     info.version = std::string(version.key);
     info.boot_sha1 = id.boot_sha1;
@@ -613,6 +633,7 @@ BuildInfo extract_disc(const Options& options, Reporter& report) {
     remove_dir(final_dir);
     rename_to(temp, final_dir);
     report.info(std::format("extracted to {}", final_dir.string()));
+
     return info;
 }
 
@@ -724,6 +745,7 @@ void decompile_disc(const Options& options, Reporter& report) {
         for (const u32 id : disc.level_ids()) {
             const LevelFiles level = disc.level(id);
             const fs::path dir = temp / std::format("levels/{:02}/unpacked", id);
+
             auto unpack = [&](std::string_view name, const std::optional<std::vector<u8>>& lump) {
                 // Only lumps that are really compressed need unpacking; others are left as they
                 // are.
@@ -793,6 +815,7 @@ int run(const Options& options, Reporter& report) {
     }
 
     report.done();
+
     return 0;
 }
 

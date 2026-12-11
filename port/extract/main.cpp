@@ -42,6 +42,7 @@ int main(int argc, char** argv) {
     for (int i = 1; i < argc; ++i) {
         std::string_view arg = argv[i];
         std::string value;
+
         auto take = [&](std::string_view name) {
             // The "--name=value" form: the value follows the equals sign.
             if (arg.starts_with(name) && arg.size() > name.size() && arg[name.size()] == '=') {
@@ -95,5 +96,6 @@ int main(int argc, char** argv) {
     }
 
     openrac::extract::Reporter report(json);
+
     return openrac::extract::run(options, report);
 }

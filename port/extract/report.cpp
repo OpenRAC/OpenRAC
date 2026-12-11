@@ -223,6 +223,7 @@ std::string json_string(std::string_view text) {
     }
 
     out += '"';
+
     return out;
 }
 
