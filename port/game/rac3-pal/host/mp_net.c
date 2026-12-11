@@ -670,13 +670,18 @@ static int link_open(net_link* l, const char* host, const char* port, const char
 #else
         const int pending = errno == EINPROGRESS;
 #endif
-        fd_set writable;
+        /* Windows reports a refused connect in the exception set, never as writable: without it
+         * every refused address would wait the whole CONNECT_WAIT_MS. */
+        fd_set writable, failed;
         FD_ZERO(&writable);
         FD_SET(fd, &writable);
+        FD_ZERO(&failed);
+        FD_SET(fd, &failed);
         struct timeval timeout = {CONNECT_WAIT_MS / 1000, (CONNECT_WAIT_MS % 1000) * 1000};
         int error = -1;
         socklen_t error_size = sizeof error;
-        if (!pending || select((int)fd + 1, NULL, &writable, NULL, &timeout) != 1
+        if (!pending || select((int)fd + 1, NULL, &writable, &failed, &timeout) < 1
+            || !FD_ISSET(fd, &writable)
             || getsockopt(fd, SOL_SOCKET, SO_ERROR, (char*)&error, &error_size) != 0
             || error != 0) {
             net_close(fd);
