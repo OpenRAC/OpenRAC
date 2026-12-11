@@ -35,6 +35,7 @@
 #include "mp/game_protos.h"
 #include "mp_room.h"
 #include "openrac/frame.h"
+#include "openrac/game_host.h"
 #include "openrac/guest.h"
 #include "openrac/host_env.h"
 #include "openrac/ui.h"
@@ -64,6 +65,19 @@
 #define SKIN_TEXT_IDS 0x004B1540u
 #endif
 
+/* The USB keyboard's keys this frame (level 39's 0x18 bytes at D_L39_0024D158): their count, then
+ * up to five codes. The keyboard poll (L39_0067EC30) clears and fills them from the USB keyboard
+ * library each frame, before the manager's update; the port has no USB keyboard, so they stay
+ * empty. The on-screen keyboard (L39_006AAA08) types each: a Latin-1 character 0x20 to 0xFF, 8
+ * Backspace, 9 two spaces, 10 done, 0x1B cancel. NTSC-U's sit 0x100 on, as the lobby context
+ * (D_L39_0024D258 in rac3-decomp's us/levels/func_L39_0067C110.c and func_L39_006A80B8.c). */
+#ifdef RAC3_PAL
+#define KEYBOARD_KEYS 0x0024D158u
+#else
+#define KEYBOARD_KEYS 0x0024D258u
+#endif
+#define KEYBOARD_KEYS_MAX 5
+
 /* The manager's fields: the stack of screen objects and their ids, the current screen's index and
  * the top popup's (-1 none; popups sit above the current screen). */
 #define MGR_SCREENS 0x110u
@@ -84,6 +98,7 @@
 #define SCREEN_GAME_LIST_B 0x19
 #define SCREEN_STAGING 0x21
 #define SCREEN_RESULTS 0x12
+#define SCREEN_KEYBOARD 0x13 /* the on-screen keyboard popup (L39_006A9160, L39_006AAA08) */
 
 /* The results screen's widgets: its eight rows are widgets 0x1A + 5r to 0x1E + 5r, their team
  * colour bars 0xD + r (L39_006A83B8); the rows come from the room (mp_room.c), which keeps the
@@ -938,9 +953,55 @@ static int room_start(int mgr, int* event) {
     return 1;
 }
 
+/* OPENRAC_RAC3_MP_SCREENS=1: each change of level 39's screen stack on stderr (the ids up to the
+ * top popup, the current screen's index and its focused widget), to walk the lobby's menus. */
+static int screen_log_on(void) {
+    static int on = -1;
+    if (on < 0) {
+        const char* env = openrac_env_string("OPENRAC_RAC3_MP_SCREENS");
+        on = env != NULL && *env != 0 && *env != '0';
+    }
+    return on;
+}
+
+static void screen_log(int mgr) {
+    static char last[160];
+    if (!screen_log_on()) {
+        return;
+    }
+    const int32_t current = GREF(int32_t, (gaddr)mgr + MGR_CURRENT);
+    const int32_t popup = GREF(int32_t, (gaddr)mgr + MGR_POPUP);
+    const int32_t top = popup > current ? popup : current;
+    char line[160];
+    int n = snprintf(line, sizeof line, "current %d popup %d ids", current, popup);
+    for (int32_t i = 0; i <= top && i < 16 && n < (int)sizeof line - 8; i++) {
+        n += snprintf(
+            line + n,
+            sizeof line - (size_t)n,
+            " %#x",
+            GREF(int32_t, (gaddr)mgr + MGR_IDS + 4u * (gaddr)i)
+        );
+    }
+    if (current >= 0 && n < (int)sizeof line - 16) {
+        const gaddr screen = GREF(gaddr, (gaddr)mgr + MGR_SCREENS + 4u * (gaddr)current);
+        if (screen != 0) {
+            snprintf(
+                line + n, sizeof line - (size_t)n, " focus %d", GREF(int32_t, screen + SCREEN_FOCUS)
+            );
+        }
+    }
+    if (strcmp(line, last) != 0) {
+        memcpy(last, line, sizeof last);
+        fprintf(stderr, "[info] rac3: mp screens: %s\n", line);
+    }
+}
+
 /* The menu event read (L39_00686138): the native screen's, while it has the cursor. */
 int mp_func_L39_00686138(int mgr, int pad) {
     int event = mp_func_L39_00686138__game(mgr, pad);
+    if (event != 0 && screen_log_on()) {
+        fprintf(stderr, "[info] rac3: mp screens: event %d\n", event);
+    }
     if ((gaddr)pad == GREF(gaddr, ACTIVE_PAD) && room_start(mgr, &event)) {
         return event;
     }
@@ -1025,14 +1086,56 @@ int mp_func_L39_006C30A0(int screen_object) {
     return result;
 }
 
-/* The screen manager's update (L39_006862D0): afterwards, the native screen follows the game's. */
+/* The player's keyboard types into the game's on-screen keyboard: while it is the top screen the
+ * keys typed are the USB keyboard's this frame (KEYBOARD_KEYS), as the keyboard poll would have
+ * left them, and the keyboard presses no pad buttons. Codes past five wait for the next frame. */
+static void keyboard_typing(int mgr) {
+    static int typing;
+    const int32_t current = GREF(int32_t, (gaddr)mgr + MGR_CURRENT);
+    const int32_t popup = GREF(int32_t, (gaddr)mgr + MGR_POPUP);
+    const int32_t top = popup > current ? popup : current;
+    const int up =
+        top >= 0 && GREF(int32_t, (gaddr)mgr + MGR_IDS + 4u * (gaddr)top) == SCREEN_KEYBOARD;
+    if (!up) {
+        if (typing) {
+            typing = 0;
+            openrac_game_text_input(0);
+        }
+        return;
+    }
+    typing = 1;
+    openrac_game_text_input(1);
+    uint32_t codes[KEYBOARD_KEYS_MAX];
+    int count = 0;
+    /* Each code the on-screen keyboard reads; a character past Latin-1, or another control
+     * character, it has no key for. */
+    while (count < KEYBOARD_KEYS_MAX) {
+        uint32_t code;
+        if (openrac_game_text_take(&code, 1) != 1) {
+            break;
+        }
+        if ((code >= 0x20u && code <= 0xFFu && code != 0x7Fu) || code == 8u || code == 9u
+            || code == 10u || code == 0x1Bu) {
+            codes[count++] = code;
+        }
+    }
+    GREF(int32_t, KEYBOARD_KEYS) = count;
+    for (int i = 0; i < KEYBOARD_KEYS_MAX; i++) {
+        GREF(uint32_t, KEYBOARD_KEYS + 4u + 4u * (gaddr)i) = i < count ? codes[i] : 0u;
+    }
+}
+
+/* The screen manager's update (L39_006862D0): afterwards, the native screen follows the game's.
+ * Before it, the keys typed go to the game's on-screen keyboard (keyboard_typing). */
 int mp_func_L39_006862D0(int mgr) {
+    keyboard_typing(mgr);
     {
         const int32_t now = GREF(int32_t, (gaddr)mgr + MGR_CURRENT);
         g_on_staging =
             now >= 0 && GREF(int32_t, (gaddr)mgr + MGR_IDS + 4u * (gaddr)now) == SCREEN_STAGING;
     }
     const int result = mp_func_L39_006862D0__game(mgr);
+    screen_log(mgr);
     /* Without memory there are no native screens; the game's run as ever. */
     if (!make_ui()) {
         return result;
