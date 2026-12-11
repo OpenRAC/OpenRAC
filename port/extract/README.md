@@ -83,6 +83,11 @@ Its command line only. It reads no `OPENRAC_*` variable and no settings.
 - `extract_extractor` (`tests/extract/extractor.cpp`): synthetic discs written to a temporary
   folder, against a table of builds made for them: the JSON strings, the image checks, an extract
   then a decompile, the refusals, and a layout that is not known.
+- `extract_steps_pin` (`tests/extract/steps_pin.cpp`): what each step prints and writes, for a
+  person and as JSON lines (buildinfo.json, lumps.tsv, decompileinfo.json), and the refusals of
+  identify and decompile, pinned as found.
+- `extract_cli` (`tests/test_extractor_cli.py`): the program's command line, its help and its exit
+  statuses.
 
 ## Further reading
 
