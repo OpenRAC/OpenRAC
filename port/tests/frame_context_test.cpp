@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Frame-wide diagnostic contracts using synthetic allocations and declared accesses, without a GPU.
+// The expected plans follow from the accesses each test declares.
 #include <algorithm>
 #include <exception>
 
@@ -10,6 +11,8 @@
 
 namespace {
 namespace graph = openrac::renderer::graph;
+
+// The states the tests' passes use: a compute write, a discarding colour write, a sampled read.
 constexpr graph::State kWrite{
     graph::Stage::ComputeShader, graph::Access::Write, graph::Layout::General
 };

@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Checks attachment contracts before native draws, rendering load operations and clears.
+// The expected colours are the ones the fixture's clear, the shader and the red clear write.
 #include <algorithm>
 #include <array>
 #include <cstdint>
@@ -26,10 +27,14 @@ namespace graph = renderer::graph;
 
 // Blue contents make rejected writes visible; valid draws and clears produce green and red.
 struct Fixture {
+    // The 4 by 4 target every test writes into.
     renderer::FrameBuffer target;
+    // The shader that draws a full-target green triangle.
     renderer::Shader shader;
+    // The empty vertex array the draw needs; the shader makes its own vertices.
     unsigned array = 0;
 
+    // Builds the target, the shader and the vertex array, binds them and clears the target to blue.
     Fixture() {
         std::string error;
 
@@ -62,6 +67,7 @@ void main(){result=vec4(0,1,0,1);}
     Fixture(const Fixture&) = delete;
     Fixture& operator=(const Fixture&) = delete;
 
+    // Deletes the vertex array; the target and the shader free themselves.
     ~Fixture() { glDeleteVertexArrays(1, &array); }
 
     // Rejected recording must preserve every destination pixel.
@@ -73,6 +79,7 @@ void main(){result=vec4(0,1,0,1);}
             == static_cast<std::size_t>(target.width() * target.height()) * colour.size()
         );
 
+        // Every pixel of the target must be `colour`.
         for (std::size_t offset = 0; offset + colour.size() <= pixels.size();
              offset += colour.size()) {
             CHECK(std::equal(colour.begin(), colour.end(), pixels.begin() + offset));
@@ -88,6 +95,7 @@ enum class Operation {
 
 // Executes one known full-target writer.
 void record(Operation operation) {
+    // A draw writes green through the shader; anything else is a red clear.
     if (operation == Operation::Draw) {
         glDrawArrays(GL_TRIANGLES, 0, 3);
         return;
@@ -99,6 +107,7 @@ void record(Operation operation) {
 
 // Both directions of the contract require an actual writable attachment, not just a work scope.
 void test_undeclared_and_readonly(Fixture& fixture) {
+    // Both writers are refused, with no attachment and with a read-only one.
     for (const auto operation : {Operation::Draw, Operation::Clear}) {
         vkgl::GraphExecution missing;
         graph::Pass pass{"missing attachment"};
@@ -131,6 +140,7 @@ void test_undeclared_and_readonly(Fixture& fixture) {
 
 // A valid declaration still permits the same GL draw and clear, with their expected output.
 void test_declared_writes(Fixture& fixture) {
+    // Both writers run when the target is declared writable.
     for (const auto operation : {Operation::Draw, Operation::Clear}) {
         vkgl::GraphExecution execution;
 
@@ -174,6 +184,7 @@ void test_readonly_depth(Fixture& fixture) {
     glEnable(GL_DEPTH_TEST);
     glDepthFunc(GL_LESS);
 
+    // Depth writes off pass with read-only depth; depth writes on are refused.
     for (const bool write : {false, true}) {
         glDepthMask(write ? GL_TRUE : GL_FALSE);
         vkgl::GraphExecution execution;
@@ -231,10 +242,12 @@ void test_clear_aspect_declarations() {
 
     CHECK(!result);
 
+    // The refusal names the attachment access, as for colour.
     if (!result) {
         CHECK(result.error().message.find("attachment access") != std::string::npos);
-    }  // The legacy shadow volume pass explicitly owns stencil as well as depth and colour.
+    }
 
+    // The legacy shadow volume pass explicitly owns stencil as well as depth and colour.
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
     CHECK(
         renderer::colour_pass(
@@ -248,10 +261,12 @@ void test_clear_aspect_declarations() {
 }  // namespace
 
 int main() {
+    // A GL or graph failure throws; it ends the test as a failure with its message.
     try {
         test::GlContext context;
         std::string error;
 
+        // The test needs a GL context with the Vulkan layer; without one it is skipped.
         if (!context.open(error) || !vkgl::active()) {
             return test::kSkip;
         }

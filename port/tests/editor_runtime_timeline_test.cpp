@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 the OpenRAC contributors
+//
 // Tests of the built-in editor runtime's JSON reader and timeline sums (game/rac1/editor_runtime),
-// without the game.
+// without the game. The expected values are JSON's own rules and the arithmetic of each sum:
+// blends, angles, distances over speeds and the turns of a leg.
 #include <clocale>
 #include <cmath>
 #include <cstdio>
@@ -15,12 +17,15 @@ using namespace cutscene;
 
 namespace {
 
+// The checks that failed, and all checks made; main prints both and fails on any failure.
 int g_failures = 0;
 int g_checks = 0;
 
+// Counts one check, and prints `what` and its `line` to stderr when `ok` is false.
 void check(bool ok, const char* what, int line) {
     ++g_checks;
 
+    // A failed check is named, so the log of a failed run says which.
     if (!ok) {
         ++g_failures;
         std::fprintf(stderr, "FAILED line %d: %s\n", line, what);
@@ -29,18 +34,22 @@ void check(bool ok, const char* what, int line) {
 
 #define CHECK(x) check((x), #x, __LINE__)
 
+// Returns whether `a` and `b` differ by at most `eps`.
 bool near(float a, float b, float eps = 1e-3f) {
     return std::fabs(a - b) <= eps;
 }
 
+// Returns whether each axis of `a` and `b` differs by at most `eps`.
 bool near3(V3 a, V3 b, float eps = 1e-3f) {
     return near(a.x, b.x, eps) && near(a.y, b.y, eps) && near(a.z, b.z, eps);
 }
 
+// Returns the JSON value of `text`; an error is printed, for a test that expected none.
 Value parse(const std::string& text) {
     std::string error;
     Value v = Value::parse(text, error);
 
+    // Says which text failed to read, for the log of a failed run.
     if (!error.empty()) {
         std::fprintf(stderr, "parse error: %s in %s\n", error.c_str(), text.c_str());
     }
@@ -48,6 +57,7 @@ Value parse(const std::string& text) {
     return v;
 }
 
+// Returns whether reading `text` gives an error and a null value.
 bool fails(const std::string& text) {
     std::string error;
     Value v = Value::parse(text, error);
@@ -55,8 +65,9 @@ bool fails(const std::string& text) {
     return !error.empty() && v.is_null();
 }
 
-// --- JSON
+// ---- JSON ----
 
+// Checks that each kind of JSON value is read, and looked up by key and index.
 void json_values() {
     const Value v =
         parse(R"({"a": 1, "b": [1, 2.5, -3e2], "c": "x\ny", "d": true, "e": false, "f": null})");
@@ -80,6 +91,7 @@ void json_values() {
     CHECK(parse("{}").is_object());
 }
 
+// Checks how numbers are read, and the ones JSON refuses.
 void json_numbers() {
     CHECK(parse("0").number() == 0);
     CHECK(parse("-0.5").number() == -0.5);
@@ -112,7 +124,9 @@ void json_numbers() {
 
 // A JSON string of `body`, with "~" for a backslash (so the escapes stay escapes in this file).
 std::string quoted(std::string body) {
+    // Every "~" becomes the backslash it stands for.
     for (char& c : body) {
+        // Only the stand-in changes; every other letter stays.
         if (c == '~') {
             c = '\\';
         }
@@ -121,6 +135,7 @@ std::string quoted(std::string body) {
     return "\"" + body + "\"";
 }
 
+// Checks that a string's escapes, \u forms included, are read into UTF-8.
 void json_strings() {
     CHECK(parse(quoted("a~\"b~~c~/d~t")).string() == "a\"b\\c/d\t");
     CHECK(parse(quoted("~u00e9")).string() == "\xC3\xA9");
@@ -150,6 +165,7 @@ void json_strings() {
     CHECK(fails("\"ends in a backslash\\"));
 }
 
+// Checks that broken JSON is refused.
 void json_broken() {
     CHECK(fails(""));
     CHECK(fails("   "));
@@ -173,8 +189,9 @@ void json_broken() {
     CHECK(!fails(fine));
 }
 
-// --- Maths
+// ---- Maths ----
 
+// Checks the angle, blend and vector sums the timeline uses.
 void maths() {
     CHECK(near(angle_lerp(0.1f, 6.2f, 0.5f), 0.1f + (6.2f - 2 * kPi - 0.1f) * 0.5f));
     CHECK(near(angle_lerp(3.0f, -3.0f, 1.0f), 3.0f + (2 * kPi - 6.0f)));
@@ -201,8 +218,9 @@ void maths() {
     CHECK(near3(vec(parse("[1, 2, 3, 4]")), {1, 2, 3}));
 }
 
-// --- Tracks
+// ---- Tracks ----
 
+// Checks that a track's keys blend position, turn and scale between their ticks.
 void tracks() {
     const Value track = parse(R"([
         {"t": 0, "position": [0, 0, 0], "rotation": [0, 0, 0], "scale": 1},
@@ -268,6 +286,7 @@ void tracks() {
     CHECK(pos.y > 2.5f);  // the curve bulges past the straight line towards the middle key
 }
 
+// Checks that a path is walked at its speed through its points.
 void paths() {
     V3 pos, rot;
     const Value path =
@@ -295,6 +314,7 @@ void paths() {
     CHECK(!path_at(parse("null"), 60, pos, rot));
 }
 
+// Checks the keys that show and hide an object, and the animations they start.
 void visibility_and_anims() {
     const Value keys = parse(R"([{"t": 30, "on": false}, {"t": 90, "on": true}])");
 
@@ -316,12 +336,14 @@ void visibility_and_anims() {
     CHECK(anim_at(parse("[]"), 10) == -1);
 }
 
-// --- Camera
+// ---- Camera ----
 
+// Returns the camera keys of the JSON list `text`, in time order, each made after the one before.
 std::vector<CamKey> keys_of(const std::string& text) {
     const Value v = parse(text);
     std::vector<CamKey> keys;
 
+    // A key with look_at aims at that point; the others keep their own turn.
     for (std::size_t i : by_time(v.items())) {
         const Value& k = v[i];
         V3 target = vec(k["look_at"]);
@@ -334,6 +356,7 @@ std::vector<CamKey> keys_of(const std::string& text) {
     return keys;
 }
 
+// Checks the camera's pose between its keys: eye, target, turn and the eases between.
 void camera() {
     CameraPose pose;
 
@@ -388,6 +411,7 @@ void camera() {
     CHECK(camera_pose(bez, 10, pose) && near3(pose.eye, {10, 0, 0}));
 }
 
+// Checks the camera's axes for a yaw, and its shake.
 void camera_axes_and_shake() {
     CameraAxes a = camera_axes({1, 0, 0}, 0);
 
@@ -405,8 +429,9 @@ void camera_axes_and_shake() {
     CHECK(length(shake_at(parse(R"([{"t": 0, "length": 0}])"), 0)) >= 0);  // a length 0 is 1
 }
 
-// --- Text, sounds, triggers
+// ---- Text, sounds, triggers ----
 
+// Checks that text is turned into plain ASCII and wrapped into rows.
 void text() {
     CHECK(
         ascii(
@@ -451,6 +476,7 @@ void text() {
     CHECK(pick_language(parse("\"plain\""), parse("null"), "en").empty());
 }
 
+// Checks a sound's gain as it fades in and out.
 void fades() {
     CHECK(near(fade_gain(0, 0, 0, -1, 50), 1));
     CHECK(near(fade_gain(10, 20, 0, -1, 20), 0.5f));
@@ -463,6 +489,7 @@ void fades() {
     CHECK(near(fade_gain(0, 100, 10, 100, 95), 0.5f));
 }
 
+// Checks which points are inside a trigger's box or sphere.
 void volumes() {
     const Value box = parse(R"({"box": {"min": [0, 0, 0], "max": [2, 2, 2]}})");
 
@@ -481,6 +508,7 @@ void volumes() {
     CHECK(!inside(parse("{}"), {0, 0, 0}) && !inside(parse("null"), {0, 0, 0}));
 }
 
+// Checks the letterbox's ease, and the fades to a colour and back.
 void picture() {
     CHECK(
         near(letterbox_at(-5), 0) && near(letterbox_at(0), 0)
@@ -512,6 +540,7 @@ void picture() {
     CHECK(pack_rgba({-1, 2, 0, NAN}) == 0x00FF0000u);
 }
 
+// Checks the field of view between keys, and the game's own where no key sets one.
 void field_of_view() {
     // No key with a field of view: the game's.
     CHECK(fov_at(parse(R"([{"t": 0, "eye": [0, 0, 0]}])"), 5) == 0.0f);
@@ -535,6 +564,7 @@ void field_of_view() {
     CHECK(fov_at(parse(R"([{"t": 0, "fov": "wide"}])"), 0) == 0.0f);
 }
 
+// Checks the yaw and head turns that look at a point.
 void looking() {
     CHECK(near(yaw_to({0, 0, 0}, {0, 5, 3}, 9), kPi / 2));
     CHECK(near(yaw_to({1, 1, 0}, {1, 1, 8}, 0.25f), 0.25f));
@@ -564,6 +594,7 @@ void looking() {
     CHECK(near(turn_toward(0.5f, 0.6f, 1.0f), 0.6f));
 }
 
+// Checks an animation layer's weight between keys, and the frames of its pose file.
 void layers() {
     CHECK(near(weight_at(parse("null"), 5), 1));
     const Value w = parse(R"([{"t": 10, "w": 0}, {"t": 20, "w": 1}, {"t": 30, "w": 3}])");
@@ -578,12 +609,14 @@ void layers() {
         std::uint32_t u;
         std::memcpy(&u, &f, 4);
 
+        // The float's four bytes, lowest first, as a pose file stores them.
         for (int i = 0; i < 4; ++i) {
             bytes.push_back(static_cast<char>(u >> (8 * i)));
         }
     };
     const float h = std::sqrt(0.5f);
 
+    // Four turns of one joint, a frame each.
     for (float f : {0.f, 0.f, h, h, 0.f, 0.f, 0.f, 1.f, 0.f, 0.f, 0.f, -1.f, 1.f, 0.f, 0.f, 0.f}) {
         put(f);
     }
@@ -622,6 +655,7 @@ void layers() {
     CHECK(q[3] == 1 && q[0] == 0);
 }
 
+// Checks the music's gain as a scene ducks it and lets it back.
 void music() {
     CHECK(near(music_gain("duck", 0, 1), 1));
     CHECK(near(music_gain("duck", kMusicTicks / 2, 1), (1 + kMusicDucked) / 2));
@@ -633,6 +667,7 @@ void music() {
     CHECK(near(music_gain("", 999, 1), kMusicDucked));
 }
 
+// Checks base64 decoding, and the subtitle pictures it reads.
 void subtitle_pictures() {
     std::string out;
 
@@ -668,6 +703,7 @@ void subtitle_pictures() {
     );
 }
 
+// Checks where a walk is at each tick, and a face's envelopes, blinks and moods.
 void walks_and_faces() {
     // A walk of 6 units at 3 a second from tick 30: walking for two seconds, then arrived.
     const Value path = parse(R"({"t": 30, "speed": 3, "points": [[0, 0, 0], [6, 0, 0]]})");
@@ -729,15 +765,18 @@ void walks_and_faces() {
     int blinks = 0, shut = 0;
     float before = 0;
 
+    // A minute of ticks, counting the blinks and the ticks the eyes are shut.
     for (int t = 0; t < 60 * 60; ++t) {
         const float v = blink_at(7, t);
         CHECK(v >= 0 && v <= 1);
         CHECK(v == blink_at(7, t));
 
+        // Fully shut: each whole blink has one such tick.
         if (v == 1) {
             ++shut;
         }
 
+        // A blink begins where the eyes start to close.
         if (v > 0 && before == 0) {
             ++blinks;
         }
@@ -748,6 +787,7 @@ void walks_and_faces() {
     CHECK(blink_at(7, -5) == 0);
     bool differ = false;
 
+    // Another seed must blink at other ticks within ten seconds.
     for (int t = 0; t < 600 && !differ; ++t) {
         differ = blink_at(7, t) != blink_at(8, t);
     }
@@ -784,6 +824,7 @@ void walks_and_faces() {
     CHECK(head == 0 && near(body, 0.3f));
 }
 
+// Checks turns about z, rides on a moving object, and where the eyes look.
 void rides_and_eyes() {
     CHECK(near3(turn_z({1, 0, 0}, kPi / 2), {0, 1, 0}));
     CHECK(near3(turn_z({1, 2, 3}, 0), {1, 2, 3}));
@@ -807,6 +848,7 @@ void rides_and_eyes() {
     CHECK(near3(c.eye, {1, 2, 3}));
 }
 
+// Checks the air events' fog blend, and the slow motion's stretch over their lengths.
 void air_and_slow() {
     const Value ev = parse(R"([
         {"t": 10, "do": "air", "fog": {"colour": [1, 0, 0], "near": 5, "far": 50, "thickness": 0.5},
@@ -840,6 +882,7 @@ V3 turn_by(const float q[4], V3 v) {
     return v + cross(u, cross(u, v) + v * q[3]) * 2.0f;
 }
 
+// Checks that the leg solver puts an ankle on a raised step and keeps the foot's tilt.
 void feet() {
     // A leg standing a little bent (identity axes: its joints' turns are the level's), the ankle
     // raised 0.2 onto a step.
@@ -888,6 +931,7 @@ void feet() {
     drawn[1].x = rk.x, drawn[1].y = rk.y, drawn[1].z = rk.z, drawn[1].at = k2;
     drawn[2].x = ra.x, drawn[2].y = ra.y, drawn[2].z = ra.z, drawn[2].at = a2;
 
+    // Each joint of the solved leg.
     for (JointFrame& j : drawn) {
         j.at.z -= 0.1f;  // and the body lowered
     }
@@ -927,6 +971,7 @@ Axes3 port_axes(const float q[4], const float r[4]) {
     };
 }
 
+// Checks the leg solver over ticks as the port draws a leg: the turns given back, the ankle placed.
 void feet_in_port() {
     // The pelvis turned, each joint's own turn from its parent, each bone along its parent's axes.
     float pq[4], q[3][4];
@@ -944,6 +989,7 @@ void feet_in_port() {
         Axes3 parent = pelvis_axes;
         V3 at = pelvis.at + V3{0, 0, low};
 
+        // Hip, knee and ankle, each from its parent.
         for (int i = 0; i < 3; ++i) {
             at = at + apply(parent, bones[i]);
             const Axes3 local = port_axes(q[i], offs[i]);
@@ -959,15 +1005,18 @@ void feet_in_port() {
     std::array<std::array<float, 4>, 3> turns{{{0, 0, 0, 1}, {0, 0, 0, 1}, {0, 0, 0, 1}}};
     float lowered = 0;
 
+    // Forty ticks, each solving the leg from the turns the tick before gave.
     for (int tick = 0; tick < 40; ++tick) {
         float offs[3][4];
 
+        // The offsets the port draws with, from the turns so far.
         for (int i = 0; i < 3; ++i) {
             offset_of(turns[static_cast<std::size_t>(i)].data(), offs[i]);
         }
         const std::array<JointFrame, 3> drawn = draw(offs, lowered);
         std::array<JointFrame, 3> f = leg_unturned(pelvis, drawn, turns, lowered);
 
+        // The first tick has no turns yet to take back.
         if (tick > 0) {
             // Read back: the animation, wherever the turns are.
             CHECK(
@@ -976,12 +1025,14 @@ void feet_in_port() {
             CHECK(length(normal(f[2].x, {}) - normal(animated[2].x, {})) < 1e-3f);
         }
 
+        // The body lowered, as the solver is given it.
         for (JointFrame& j : f) {
             j.at.z += low;
         }
         const LegTurns t = leg_ik(pelvis, f[0], f[1], f[2], target);
         const float* fresh[3] = {t.hip, t.knee, t.ankle};
 
+        // The solver's turns are the next tick's.
         for (std::size_t i = 0; i < 3; ++i) {
             std::copy(fresh[i], fresh[i] + 4, turns[i].data());
         }
@@ -989,6 +1040,7 @@ void feet_in_port() {
     }
     float offs[3][4];
 
+    // The offsets of the final turns, for the leg as drawn.
     for (int i = 0; i < 3; ++i) {
         offset_of(turns[static_cast<std::size_t>(i)].data(), offs[i]);
     }
@@ -1078,6 +1130,7 @@ void face_on_a_pose() {
     const float held[4] = {0, 0, 0.70710677f, 0.70710677f};
     quat_mul(held, jaw, want);
 
+    // The jaw's turn applied after the pose's own.
     for (int k = 0; k < 4; ++k) {
         CHECK(near(pose[1][k], want[k]));
     }

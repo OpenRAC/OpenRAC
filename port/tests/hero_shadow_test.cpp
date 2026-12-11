@@ -1,4 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 the OpenRAC contributors
+//
+// The hero's shadow (scene/hero_shadow.h): the blend between the grounded and the airborne
+// direction over time, when the hero counts as airborne, and, with a GL context (any argument),
+// what the shadow darkens on a synthetic plane. Expected values come from the test's own
+// arithmetic and from comparing frames drawn with and without the shadow.
 #include <cmath>
 #include <cstring>
 #include <numbers>
@@ -64,6 +70,7 @@ void test_shadow_transition_frame_rate_independence() {
     CHECK(std::abs(single_frame - many_frames) < 1e-5f);
 }
 
+// Checks the airborne test against synthetic hero memory and the shadow directions and projections.
 void cpu() {
     std::vector<std::uint8_t> ram(0x1000);
 
@@ -120,6 +127,8 @@ void cpu() {
     CHECK(front[2] < 1.f && behind[2] > -1.f && front[2] > behind[2]);
 }
 
+// Draws a lit plane with the hero above it and checks where its shadow darkens, with an
+// orthographic camera or, when `perspective` is set, a reversed-depth perspective one.
 void gpu(bool perspective = false) {
     scene::LevelData level;
 
@@ -131,12 +140,14 @@ void gpu(bool perspective = false) {
         {-4, -4, 0}, {4, -4, 0}, {4, 4, 0}, {-4, 4, 0}, {-.5f, -.5f, 2}, {.5f, -.5f, 2}, {0, .5f, 2}
     };
 
+    // Each corner becomes a white vertex facing up, bound to the model's one joint.
     for (const auto& p : points) {
         scene::Vertex vertex{};
 
         std::copy(p.begin(), p.end(), vertex.position);
         vertex.normal[2] = 1;
 
+        // White vertex colours leave the lighting alone in the pixels read back.
         for (float& c : vertex.colour) {
             c = 1;
         }
@@ -175,10 +186,12 @@ void gpu(bool perspective = false) {
     grid.spacing = {16, 16, 16};
     auto probes = lighting::ProbeVolume::allocate(grid);
 
+    // Every probe is valid and lights evenly, so only the shadows change a pixel.
     for (auto& p : probes.probes) {
         p.valid = true;
     }
 
+    // Every probe holds the same irradiance, so the plane is lit evenly.
     for (auto& e : probes.irradiance) {
         e.fill(0.2f * std::numbers::pi_v<float>);
     }
@@ -200,6 +213,7 @@ void gpu(bool perspective = false) {
     input.camera.position = {0, 0, 4};
     input.camera.view = renderer::look_along(input.camera.position, {0, 0, -1}, {0, 1, 0});
 
+    // A perspective camera needs early lighting; the orthographic one shows the 8-unit plane.
     if (perspective) {
         input.camera.projection =
             renderer::perspective_reversed(std::numbers::pi_v<float> / 2, 1, .1f, 72);
@@ -351,10 +365,12 @@ int main(int argc, char**) {
     test_shadow_transition_frame_rate_independence();
     cpu();
 
+    // The drawn checks need a GL context, so they run only when given an argument (`--gpu`).
     if (argc > 1) {
         test::GlContext context;
         std::string why;
 
+        // A machine with no GL skips the drawn checks rather than failing them.
         if (!context.open(why)) {
             std::printf("SKIP: %s\n", why.c_str());
             return test::kSkip;

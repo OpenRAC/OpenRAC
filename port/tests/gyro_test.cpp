@@ -4,6 +4,9 @@
 // Gyro aiming (platform/gyro.h): a turn of the controller turns the camera by as much times the
 // sensitivity; the resting offset is learnt while it lies still, not while it turns slowly; the
 // spaces pick the right twist; the button and the dead zone gate it.
+//
+// The expected values are arithmetic on the rates and times each test feeds in.
+
 #include <cmath>
 #include <cstdint>
 #include <limits>
@@ -21,12 +24,15 @@ using openrac::platform::GyroSpace;
 using openrac::platform::Vec3f;
 
 constexpr std::uint64_t kStepNs = 4'000'000;  // 250 samples a second, a DualShock 4's rate
+// The time between samples, in seconds.
 constexpr float kStep = 0.004f;
 
+// Returns whether `a` and `b` differ by `eps` or less.
 bool near(float a, float b, float eps = 1e-3f) {
     return std::fabs(a - b) <= eps;
 }
 
+// Returns options with gyro aiming on, sensitivity 1 both ways and no calibration.
 GyroOptions on() {
     GyroOptions o;
 
@@ -40,6 +46,7 @@ GyroOptions on() {
 
 // `n` samples of `rate` from `ns` on.
 std::uint64_t feed(GyroAim& g, Vec3f rate, int n, std::uint64_t ns) {
+    // Each sample comes one step after the one before.
     for (int i = 0; i < n; ++i) {
         ns += kStepNs;
         g.gyro(rate, ns);
@@ -48,6 +55,7 @@ std::uint64_t feed(GyroAim& g, Vec3f rate, int n, std::uint64_t ns) {
     return ns;
 }
 
+// Checks that a turn of the controller turns the camera as much, times the sensitivity.
 void test_turn_is_the_controllers() {
     GyroAim g;
     GyroOptions o = on();
@@ -77,6 +85,7 @@ void test_turn_is_the_controllers() {
     CHECK(near(pitch, -2.0f * 0.5f * 249.0f * kStep, 0.01f));
 }
 
+// Checks that a gap between samples, as from a lost link, is not counted as a turn.
 void test_gap_is_not_motion() {
     GyroAim g;
 
@@ -92,6 +101,7 @@ void test_gap_is_not_motion() {
     CHECK(yaw == 0.0f);
 }
 
+// Checks that the resting offset is learnt while the controller lies still.
 void test_calibrates_when_still() {
     GyroAim g;
     GyroOptions o = on();
@@ -102,6 +112,7 @@ void test_calibrates_when_still() {
     // Lying on the desk with a drift of 0.03 rad/s on y, and a little noise.
     std::uint64_t ns = 0;
 
+    // Each of the 500 samples is the drift plus noise that flips sign every sample.
     for (int i = 0; i < 500; ++i) {
         const float noise = (i % 2 == 0 ? 1.0f : -1.0f) * 0.004f;
 
@@ -121,6 +132,7 @@ void test_calibrates_when_still() {
     CHECK(std::fabs(yaw) < 0.002f);
 }
 
+// Checks that a steady slow turn or a shake is not learnt as the resting offset.
 void test_shake_or_turn_is_not_still() {
     GyroAim g;
     GyroOptions o = on();
@@ -136,6 +148,7 @@ void test_shake_or_turn_is_not_still() {
     h.set_options(o);
     std::uint64_t ns = 0;
 
+    // The hand shakes 0.05 rad/s one way, then back, every ten samples.
     for (int i = 0; i < 1000; ++i) {
         ns += kStepNs;
         h.gyro({0.0f, (i % 10 < 5) ? 0.05f : -0.05f, 0.0f}, ns);
@@ -144,6 +157,7 @@ void test_shake_or_turn_is_not_still() {
     CHECK(!h.calibrated());
 }
 
+// Checks that each space turns the camera with the right twist of the controller.
 void test_spaces() {
     float yaw = 0.0f;
     float pitch = 0.0f;
@@ -191,6 +205,7 @@ void test_spaces() {
     CHECK(near(yaw, 0.4f, 0.01f));
 }
 
+// Checks that the gyro button enables, pauses or toggles aiming as set.
 void test_button() {
     float yaw = 0.0f;
     float pitch = 0.0f;
@@ -242,6 +257,7 @@ void test_button() {
     CHECK(yaw == 0.0f);
 }
 
+// Checks that the dead zone drops small turns and that smoothing keeps the total turn.
 void test_dead_zone_and_smoothing() {
     float yaw = 0.0f;
     float pitch = 0.0f;
@@ -273,6 +289,7 @@ void test_dead_zone_and_smoothing() {
     CHECK(near(yaw, 0.1f, 0.01f));
 }
 
+// Checks that space and button action names are read, with the defaults for unknown names.
 void test_parse() {
     CHECK(openrac::platform::gyro_space_from("roll") == GyroSpace::Roll);
     CHECK(openrac::platform::gyro_space_from("yaw") == GyroSpace::Yaw);
@@ -428,6 +445,7 @@ void test_edges() {
 
     t.set_options(tg);
 
+    // The button reported held for ten samples flips aiming once.
     for (int k = 0; k < 10; ++k) {
         t.button(true);
     }

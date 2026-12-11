@@ -19,6 +19,7 @@
 #include "openrac/game_host.h"
 #include "settings.h"
 
+// Stops the test at the first failed condition, printing its line and text.
 #define CHECK(c)                                                                                   \
     do {                                                                                           \
         if (!(c)) {                                                                                \
@@ -32,6 +33,7 @@ using namespace openrac;
 
 namespace {
 
+// Returns the whole text of the file at `path`, or an empty string when it cannot be read.
 std::string read(const fs::path& path) {
     std::ifstream in(path);
     std::stringstream text;
@@ -40,6 +42,7 @@ std::string read(const fs::path& path) {
     return text.str();
 }
 
+// Replaces the file at `path` with `text`.
 void write(const fs::path& path, const std::string& text) {
     std::ofstream(path, std::ios::trunc) << text;
 }

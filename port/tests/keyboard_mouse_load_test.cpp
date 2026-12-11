@@ -54,10 +54,12 @@ extern "C" int openrac_rac1_take_prompt_spots(openrac_rac1_prompt_spot*) {
 }
 
 namespace openrac::frontend {
+// Keeps the mouse turn the mod hands the frontend, for the checks to call.
 void set_mouse_turn(MouseTurnFn fn) {
     g_mouse_turn = fn;
 }
 
+// Returns the device in use as the check set it.
 bool keyboard_mouse_in_use() {
     return g_keyboard_mouse_in_use;
 }
@@ -65,9 +67,11 @@ bool keyboard_mouse_in_use() {
 // The keys the mod hands on for the mods' button labels (interface 1.31), cell by cell.
 std::array<std::string, 10> g_prompt_keys;
 
+// Keeps the key names the mod hands on, at most the ten cells the checks read.
 void set_prompt_keys(const std::string* names, int count) {
     g_prompt_keys = {};
 
+    // Copies the names given, up to the ten cells kept; no list leaves them all empty.
     for (int i = 0; names != nullptr && i < count && i < 10; ++i) {
         g_prompt_keys[static_cast<std::size_t>(i)] = names[i];
     }
@@ -80,20 +84,25 @@ float g_gyro_pitch = 0.0f;
 bool g_gyro_available = false;
 openrac::platform::GyroOptions g_gyro_options;
 
+// Takes the prompts' device; the checks do not read it.
 void set_prompt_device(int) {}
 
+// Takes the mouse-with-gamepad option; the checks do not read it.
 void set_mouse_with_gamepad(bool) {}
 
+// Keeps the gyro options the mod hands on, for the checks.
 void set_gyro_options(const openrac::platform::GyroOptions& options) {
     g_gyro_options = options;
 }
 
+// Gives the gyro's turn the check set, or none and false when no gyro is available.
 bool gyro_turn(float& yaw, float& pitch) {
     yaw = g_gyro_available ? g_gyro_yaw : 0.0f;
     pitch = g_gyro_available ? g_gyro_pitch : 0.0f;
     return g_gyro_available;
 }
 
+// Gives no gyro turn left over; the checks never hold one back.
 void pending_gyro(float& yaw, float& pitch) {
     yaw = pitch = 0.0f;
 }
@@ -101,8 +110,12 @@ void pending_gyro(float& yaw, float& pitch) {
 
 namespace {
 
+// The test's game memory, 2 MB, enough for every address the checks write.
 constexpr std::uint32_t kMemorySize = 0x00200000u;
 std::vector<std::uint8_t> g_memory(kMemorySize);
+// What the mod's host table saw and gave: the failure reason, the disc version and level, the
+// tick's input, the devices taken, the cursor capture (-1 until set), the pad callback, the follow
+// camera's hook and the stack pointer the mod's stack pushes start from.
 std::string g_failed;
 std::string g_version = "pal";
 int g_level = 0;
@@ -117,20 +130,24 @@ void* g_cannon_hook = nullptr;
 void* g_turret_hook = nullptr;
 void* g_hoven_hook = nullptr;
 std::vector<std::string> g_functions;  // the names the mod looked for
+// How often the game's follow camera and its look-along ran, and the x the last look-along got.
 int g_camera_calls = 0;
 int g_look_calls = 0;
 float g_look_x = 0.0f;
 openrac_gaddr g_sp = 0x001F0000u;
 
+// Returns the disc table (src/discs.h) for the version under test: PAL or the other one.
 const kbm_disc& disc() {
     return g_version == "pal" ? k_kbm_discs[0] : k_kbm_discs[1];
 }
 
 template <class T>
+// Returns the value of type `T` at `address` in the test's game memory.
 T& at(std::uint32_t address) {
     return *reinterpret_cast<T*>(g_memory.data() + address);
 }
 
+// Stands for the game's follow camera and counts its calls.
 void game_camera(std::uint32_t) {
     ++g_camera_calls;
 }
@@ -143,28 +160,34 @@ float g_turret_yaw = 0.0f;
 bool g_hoven_aims = true;
 std::uint32_t g_turret_vars = 0;
 
+// Stands for a turret's update: counts it and keeps the yaw it found at the moby's +0x48.
 void game_turret(std::uint32_t moby) {
     ++g_turret_calls;
     g_turret_yaw = at<float>(moby + 0x48u);
 }
 
+// Stands for Hoven's turret update, which also builds its aim at the pvars when it aims.
 void game_hoven(std::uint32_t moby) {
     game_turret(moby);
 
+    // The aim quaternion's x and w show the mod whether Hoven's turret aimed this tick.
     if (g_hoven_aims) {
         at<float>(g_turret_vars + 0x10u) = 0.0f;
         at<float>(g_turret_vars + 0x1Cu) = 1.0f;
     }
 }
 
+// Stands for the game's fast cosine.
 float game_cos(float a) {
     return std::cos(a);
 }
 
+// Stands for the game's fast sine.
 float game_sin(float a) {
     return std::sin(a);
 }
 
+// Stands for the camera's look-along: counts it and keeps the direction's x.
 void game_look_along(openrac_gaddr direction, float, float) {
     ++g_look_calls;
     std::memcpy(&g_look_x, g_memory.data() + direction, 4);
@@ -182,36 +205,46 @@ int game_grid_update(std::uint32_t) {
     return 1;
 }
 
+// Stands for a text list's update.
 int game_list_update(std::uint32_t) {
     return 2;
 }
 
+// Stands for a label's update.
 int game_label_update(std::uint32_t) {
     return 3;
 }
 
+// Stands for the map's handler.
 int game_map_screen(std::uint32_t) {
     return 4;
 }
 
+// Prints the mod's log lines, so a failed run shows them.
 void host_log(openrac_mod*, int level, const char* text) {
     std::printf("[%d] keyboard-mouse: %s\n", level, text);
 }
 
+// Keeps the reason the mod gave for failing to load.
 void host_fail(openrac_mod*, const char* reason) {
     g_failed = reason;
 }
 
+// The "key_prompts" setting.
 bool g_prompts = true;
 const char* g_gyro = "off";  // the "gyro" setting
 
 bool g_low_latency = true;  // the "mouse_low_latency" setting
 
+// Returns the yes-or-no settings the mod reads: the two the checks switch, and the cursor capture
+// and menu mouse on.
 int setting_bool(openrac_mod*, const char* key) {
+    // The button prompts follow what the check set.
     if (std::strcmp(key, "key_prompts") == 0) {
         return g_prompts ? 1 : 0;
     }
 
+    // The low-latency mouse follows what the check set.
     if (std::strcmp(key, "mouse_low_latency") == 0) {
         return g_low_latency ? 1 : 0;
     }
@@ -219,6 +252,7 @@ int setting_bool(openrac_mod*, const char* key) {
     return std::strcmp(key, "capture_cursor") == 0 || std::strcmp(key, "menu_mouse") == 0 ? 1 : 0;
 }
 
+// Returns 0 for every whole-number setting; the checks use none.
 std::int64_t setting_int(openrac_mod*, const char*) {
     return 0;
 }
@@ -229,23 +263,29 @@ void* g_settings_user = nullptr;
 std::vector<const char*> g_mods;
 double g_sensitivity = 1.0;
 
+// Returns the number settings the mod reads, at the values the checks work their sums from.
 double setting_float(openrac_mod*, const char* key) {
+    // The sensitivity is the one the check set.
     if (std::strcmp(key, "mouse_sensitivity") == 0) {
         return g_sensitivity;
     }
 
+    // The vertical sensitivity is the same as the horizontal one.
     if (std::strcmp(key, "mouse_sensitivity_y") == 0) {
         return 1.0;
     }
 
+    // Walking is at half the stick.
     if (std::strcmp(key, "walk_speed") == 0) {
         return 0.5;
     }
 
+    // The stick reaches its full tilt at once.
     if (std::strcmp(key, "stick_ramp_ms") == 0) {
         return 0.0;  // at once, for the test
     }
 
+    // The Quick Select ignores a mouse within 30 pixels of its centre.
     if (std::strcmp(key, "quick_select_dead_zone") == 0) {
         return 30.0;
     }
@@ -255,12 +295,15 @@ double setting_float(openrac_mod*, const char* key) {
 
 // The bindings as the manifest's defaults, as the port hands a setting the player left alone.
 const char* setting_string(openrac_mod*, const char* key) {
+    // A binding's setting gives the action's default keys.
     for (const kbm::ActionInfo& a : kbm::kActions) {
+        // The key names this action's setting.
         if (std::strcmp(a.key, key) == 0) {
             return a.fallback;
         }
     }
 
+    // The gyro setting is the one the check set.
     if (std::strcmp(key, "gyro") == 0) {
         return g_gyro;
     }
@@ -268,6 +311,8 @@ const char* setting_string(openrac_mod*, const char* key) {
     return std::strcmp(key, "camera_tilt") == 0 ? "hold" : "";
 }
 
+// Keeps the replacement the mod hooks into each hook point and gives it the game's function as the
+// original; every hook the mod asks for must be one of the four it has.
 int host_hook(
     openrac_mod*, const char* name, const char* signature, void* replacement, void** original
 ) {
@@ -276,6 +321,7 @@ int host_hook(
         return std::strcmp(name, id) == 0 || std::strcmp(name, fn) == 0;
     };
 
+    // Each turret and the follow camera get their own stand-in, so a check can tell which one ran.
     if (is("rac1.moby.cannon.update", "Moby_Class440_Update")) {
         g_cannon_hook = replacement;
         *original = reinterpret_cast<void*>(&game_turret);
@@ -294,21 +340,26 @@ int host_hook(
     return OPENRAC_HOOK_OK;
 }
 
+// Takes a frame callback; the checks run none.
 int host_on_frame(openrac_mod*, openrac_frame_fn, void*) {
     return 0;
 }
 
+// Keeps the callback the mod wants after a settings change, for the checks to call.
 int host_on_settings(openrac_mod*, openrac_frame_fn fn, void* user) {
     g_settings_fn = fn;
     g_settings_user = user;
     return OPENRAC_HOOK_OK;
 }
 
+// Returns how many mods the check loaded.
 int host_mod_count() {
     return static_cast<int>(g_mods.size());
 }
 
+// Fills `out` with the loaded mod at `index`, or fails for an index past the list.
 int host_mod_entry(int index, openrac_mod_entry* out) {
+    // A mod the list does not have is unknown to the host.
     if (index < 0 || index >= host_mod_count()) {
         return OPENRAC_HOOK_UNKNOWN;
     }
@@ -320,36 +371,45 @@ int host_mod_entry(int index, openrac_mod_entry* out) {
     return OPENRAC_HOOK_OK;
 }
 
+// Keeps the pad callback the mod adds, which read_pad calls.
 int host_on_pad(openrac_mod*, openrac_pad_fn fn, void* user) {
     g_pad = fn;
     g_pad_user = user;
     return 0;
 }
 
+// Returns the stand-in for a game function the mod finds by this disc's name, or null for a name it
+// does not have, and notes every name asked for.
 void* host_function(const char* name) {
     g_functions.emplace_back(name);
     const kbm_disc& d = disc();
 
+    // Each of the disc's names gives its stand-in, so a wrong name for the disc finds nothing.
     if (std::strcmp(name, d.fast_cos) == 0) {
         return reinterpret_cast<void*>(&game_cos);
     }
 
+    // The disc's fast sine.
     if (std::strcmp(name, d.fast_sin) == 0) {
         return reinterpret_cast<void*>(&game_sin);
     }
 
+    // The camera's look-along, which the camera reset calls.
     if (std::strcmp(name, d.camera_look_along) == 0) {
         return reinterpret_cast<void*>(&game_look_along);
     }
 
+    // The item grid's update, which the mod tells menu widgets apart by.
     if (std::strcmp(name, d.grid_update) == 0) {
         return reinterpret_cast<void*>(&game_grid_update);
     }
 
+    // The text list's update, also told apart by its address.
     if (std::strcmp(name, d.list_update) == 0) {
         return reinterpret_cast<void*>(&game_list_update);
     }
 
+    // The map screen's handler.
     if (std::strcmp(name, d.map_screen) == 0) {
         return reinterpret_cast<void*>(&game_map_screen);
     }
@@ -357,7 +417,9 @@ void* host_function(const char* name) {
     return nullptr;
 }
 
+// Returns the stand-in for the widget update or map handler at a code address, or null.
 void* host_function_at(openrac_gaddr address) {
+    // Each widget kind's code address gives its stand-in; the map's handler has two.
     switch (address) {
         case kGridCode:
             return reinterpret_cast<void*>(&game_grid_update);
@@ -373,41 +435,51 @@ void* host_function_at(openrac_gaddr address) {
     }
 }
 
+// Returns the address as it is: nothing is moved in the test's memory.
 openrac_gaddr host_relocate(openrac_gaddr a) {
     return a;
 }
 
+// Returns the level address as it is.
 openrac_gaddr host_relocate_level(int, openrac_gaddr a) {
     return a;
 }
 
+// Returns the level the check set.
 int host_loaded_level() {
     return g_level;
 }
 
+// Takes `size` bytes from the test's stack, rounded up to 16 as the game's stack is aligned, and
+// keeps the old top in `saved`.
 openrac_gaddr host_stack_push(std::uint32_t size, openrac_gaddr* saved) {
     *saved = g_sp;
     g_sp -= (size + 15u) & ~15u;
     return g_sp;
 }
 
+// Puts the stack back to what a push kept.
 void host_stack_pop(openrac_gaddr saved) {
     g_sp = saved;
 }
 
+// Returns this tick's input.
 const openrac_input* host_input() {
     return &g_input;
 }
 
+// Notes the devices the mod takes from the game.
 int host_take_input(openrac_mod*, std::uint32_t devices) {
     g_taken |= devices;
     return 0;
 }
 
+// Keeps whether the mod asked for the cursor captured.
 void host_capture_mouse(openrac_mod*, int capture) {
     g_capture = capture;
 }
 
+// Builds the host table the mod is loaded with, for the version under test.
 openrac_api make_api() {
     openrac_api api{};
 
@@ -456,19 +528,25 @@ void tick() {
     g_input.captured = 1;
 }
 
+// Holds `key` this tick.
 void hold(int key) {
     g_input.keys[key] = OPENRAC_KEY_HELD;
 }
 
+// Presses `key` this tick: held, and down for the first time.
 void press(int key) {
     g_input.keys[key] = OPENRAC_KEY_HELD | OPENRAC_KEY_PRESSED;
 }
 
+// A pad report of 18 bytes: the buttons (active low) and the sticks.
 struct Report {
+    // The report's bytes as the pad callback fills them.
     std::uint8_t bytes[18];
 
+    // Returns the two button bytes as one word.
     std::uint16_t buttons() const { return static_cast<std::uint16_t>(bytes[0] | (bytes[1] << 8)); }
 
+    // Returns whether `button` is held; the pad clears a held button's bit.
     bool held(std::uint16_t button) const { return (buttons() & button) == 0; }
 };
 
@@ -485,16 +563,19 @@ Report read_pad(std::uint8_t right_x = 0x80) {
     return r;
 }
 
+// Returns the three floats at `address`.
 kbm::Vec3 vec_at(std::uint32_t address) {
     return {at<float>(address), at<float>(address + 4u), at<float>(address + 8u)};
 }
 
+// Writes `v` as three floats at `address`.
 void set_vec(std::uint32_t address, kbm::Vec3 v) {
     at<float>(address) = v.x;
     at<float>(address + 4u) = v.y;
     at<float>(address + 8u) = v.z;
 }
 
+// Returns whether `a` is within `within` of `b`.
 bool close_to(float a, float b, float within = 1e-4f) {
     return std::fabs(a - b) <= within;
 }
@@ -503,6 +584,7 @@ bool close_to(float a, float b, float within = 1e-4f) {
 constexpr std::uint32_t kCamera = 0x00180000u;
 constexpr std::uint32_t kCameraState = 0x00181000u;
 
+// Makes `camera` the camera in use, with the id `id` and its state block.
 void use_camera(std::uint32_t camera, int id) {
     at<std::uint32_t>(disc().cameras + KBM_CAMERAS_CURRENT) = camera;
     at<std::int16_t>(kCamera + KBM_CAMERA_ID) = static_cast<std::int16_t>(id);
@@ -579,6 +661,7 @@ void turrets() {
     // turns the turret, not the camera.
     at<std::int32_t>(disc().level_mode) = 3;
 
+    // Six paused ticks, with no turret update in them.
     for (int i = 0; i < 6; ++i) {
         tick();
         read_pad();
@@ -801,6 +884,7 @@ void direct_camera() {
     // Any other camera (a scene's own): the mouse as the right stick, as before.
     use_camera(kCamera, 7);
 
+    // Ticks with no follow camera hook, so the mod no longer counts that camera as in use.
     for (int i = 0; i < 4; ++i) {  // the follow camera's hook has not run for a while
         tick();
         read_pad();
@@ -912,6 +996,7 @@ void prompts() {
 
     std::memcpy(g_memory.data() + d.font_bank, &kBank, 4);
 
+    // The font table's three fonts, each pointing at its own texels and the palette after them.
     for (std::uint32_t f = 0; f < 3; ++f) {
         const std::uint16_t texels =
             static_cast<std::uint16_t>(f * openrac::key_prompts::kFontBytes / 16);
@@ -921,10 +1006,12 @@ void prompts() {
         std::memcpy(g_memory.data() + d.font_table + 16 * (f + 1) + 0xA, &clut, 2);
     }
 
+    // The fonts' texels get a repeating pattern of 32 values, so a drawn cell shows as a change.
     for (std::uint32_t i = 0; i < 3 * openrac::key_prompts::kFontBytes; ++i) {
         g_memory[kBank + i] = static_cast<std::uint8_t>(i % 32);
     }
 
+    // Each font gets the game's tab pictures drawn in.
     for (std::uint32_t f = 0; f < 3; ++f) {
         draw_tabs(g_memory.data() + kBank + f * openrac::key_prompts::kFontBytes);
     }
@@ -984,6 +1071,7 @@ void prompts() {
     std::memset(g_memory.data() + d.font_bank, 0, 4);
 }
 
+// Loads the mod on each disc and runs the checks of keys, mouse, menus and camera, tick by tick.
 void run() {
     const auto query = openrac::keyboard_mouse::query;
     const auto load = openrac::keyboard_mouse::load;
@@ -996,6 +1084,7 @@ void run() {
         && info.api_minor == OPENRAC_MOD_API_MINOR
     );
 
+    // The mod loads on either disc and finds each one's functions by that disc's names.
     for (const char* version : {"ntsc", "pal"}) {
         g_version = version;
         g_functions.clear();
@@ -1162,11 +1251,13 @@ void run() {
     int ups = 0;
     bool was = false;
 
+    // Sixty ticks of the arrow held, counting the ticks Up starts again.
     for (int i = 0; i < 60; ++i) {
         tick();
         hold(82);
         r = read_pad();
 
+        // Up held now and not the tick before is one press as the game sees it.
         if (r.held(kbm::kUp) && !was) {
             ++ups;
         }
@@ -1216,6 +1307,7 @@ void run() {
         at<std::uint32_t>(w1) = kListCode;
         at<std::uint32_t>(w1 + KBM_LIST_UP) = w0;
 
+        // The list's three items, with the ids 10, 11 and 12.
         for (int i = 0; i < 3; ++i) {
             at<std::int16_t>(items + KBM_LIST_ITEM_SIZE * static_cast<std::uint32_t>(i)) =
                 static_cast<std::int16_t>(10 + i);
@@ -1258,6 +1350,7 @@ void run() {
         at<std::uint32_t>(page + KBM_PAGE_PENDING) = 0;
         bool crossed = false;
 
+        // The click turns into Cross within a few ticks; the loop ends when it does.
         for (int i = 0; i < 6 && !crossed; ++i) {
             tick();
             g_input.captured = 0;
@@ -1410,6 +1503,7 @@ void run() {
         const auto presses = [](float gx, float gy, bool moved, bool click, int ticks) {
             std::vector<std::uint16_t> seen;
 
+            // The mouse acts on the first tick only; the later ticks show what the mod does next.
             for (int i = 0; i < ticks; ++i) {
                 tick();
                 g_input.captured = 0;
@@ -1421,8 +1515,10 @@ void run() {
                 g_input.mouse_pressed = i == 0 && click ? OPENRAC_MOUSE_LEFT : 0;
                 const Report r = read_pad();
 
+                // Each d-pad button and Cross held this tick is noted, in this order.
                 for (std::uint16_t b :
                      {kbm::kUp, kbm::kDown, kbm::kLeft, kbm::kRight, kbm::kCross}) {
+                    // Only held buttons are noted.
                     if (r.held(b)) {
                         seen.push_back(b);
                     }
@@ -1456,6 +1552,7 @@ void run() {
     for (int mode : {2, 1, 7}) {
         at<std::int32_t>(d.level_mode) = mode;
 
+        // Space, Enter and Escape each act as Start in this mode.
         for (int key : {44, 40, 41}) {
             tick();
             r = read_pad();
@@ -1530,6 +1627,7 @@ void run() {
     camera(0x1000);
     CHECK(g_camera_calls == 1 && g_look_calls == 1 && g_look_x == 1.0f);
 
+    // Forty more follow camera runs, past the swing's end, so its look-alongs stop.
     for (int i = 0; i < 40; ++i) {
         camera(0x1000);
     }
@@ -1542,6 +1640,7 @@ void run() {
     for (const bool with : {false, true}) {
         g_mods.clear();
 
+        // The lock-strafe mod is loaded only in the second pass.
         if (with) {
             g_mods.push_back("lock-strafe");
         }

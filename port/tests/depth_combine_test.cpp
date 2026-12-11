@@ -20,9 +20,12 @@
 #include "tests/renderer_gl_context.h"
 
 namespace {
+// A vertex shader that draws one triangle over the whole target.
 constexpr auto kVertex = R"(#version 410 core
 void main(){ vec2 p=vec2((gl_VertexID<<1)&2, gl_VertexID&2); gl_Position=vec4(p*2.-1.,0.,1.); }
 )";
+// A fragment shader that shows the sampled depth, or with compare_mode black where it equals the
+// reference.
 constexpr auto kFragment = R"(#version 410 core
 uniform sampler2D depth;
 uniform sampler2D reference_depth;
@@ -45,6 +48,7 @@ int main() {
     test::GlContext context;
     std::string error;
 
+    // The combination runs only on the Vulkan backend; without it the test reports a skip.
     if (!context.open(error) || !vkgl::active()) {
         return test::kSkip;
     }
@@ -57,14 +61,17 @@ int main() {
     constexpr int atlas_size = size * 2;
     std::array<float, atlas_size * atlas_size * 4> dynamic{};
 
+    // The cached map holds depths of (i % 7) eighths, a pattern that repeats every seven texels.
     for (int i = 0; i < size * size; ++i) {
         cached[i * 4] = static_cast<float>(i % 7) / 8;
     }
 
+    // The atlas holds the same steps in another order, so either map can be the larger.
     for (int i = 0; i < atlas_size * atlas_size; ++i) {
         dynamic[i * 4] = static_cast<float>((i * 3) % 7) / 8;
     }
 
+    // Texture 0 is the cached map at its size, texture 1 the dynamic atlas at twice it.
     for (unsigned i = 0; i < 2; ++i) {
         glBindTexture(GL_TEXTURE_2D, textures[i]);
         glTexImage2D(
@@ -96,6 +103,7 @@ int main() {
 
     glGenVertexArrays(1, &vao);
 
+    // Offsets below zero, zero, inside and past the size all wrap the cached map.
     for (const int offset : {-9, 0, 3, 15}) {
         // Compare repeated graph recordings using separate R32F outputs.
 
@@ -126,7 +134,9 @@ int main() {
         glReadPixels(0, 0, size, size, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
         const int shift = (offset % size + size) % size;
 
+        // Each pixel is the larger of the wrapped cached depth and the atlas depth at (3, 5).
         for (int y = 0; y < size; ++y) {
+            // One row of the target.
             for (int x = 0; x < size; ++x) {
                 const int at = (y * size + x) * 4;
                 const int wrapped = (((y + shift) % size) * size + (x + shift) % size) * 4;
@@ -146,6 +156,7 @@ int main() {
         openrac::test::graph_draw(glDrawArrays, GL_TRIANGLES, 0, 3);
         glReadPixels(0, 0, size, size, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
 
+        // Both recordings sampled to equal floats, so every pixel is black.
         for (std::size_t at = 0; at < static_cast<std::size_t>(size) * size; ++at) {
             CHECK(pixels[at * 4] == 0 && pixels[at * 4 + 1] == 0 && pixels[at * 4 + 2] == 0);
         }
@@ -212,6 +223,7 @@ int main() {
     std::array<unsigned char, static_cast<std::size_t>(size) * size * 4> depth_pixels{};
     glReadPixels(0, 0, size, size, GL_RGBA, GL_UNSIGNED_BYTE, depth_pixels.data());
 
+    // Each pixel is the larger of the cached depth and the cleared depth 0.625.
     for (std::size_t at = 0; at < static_cast<std::size_t>(size) * size; ++at) {
         const int expected = static_cast<int>(std::lround(255 * std::max(cached[at * 4], .625f)));
 
@@ -225,6 +237,7 @@ int main() {
     std::array<unsigned char, static_cast<std::size_t>(size) * size * 4> differences{};
     glReadPixels(0, 0, size, size, GL_RGBA, GL_UNSIGNED_BYTE, differences.data());
 
+    // The two combinations from the depth target sampled to equal floats, so every pixel is black.
     for (std::size_t at = 0; at < static_cast<std::size_t>(size) * size; ++at) {
         CHECK(
             differences[at * 4] == 0 && differences[at * 4 + 1] == 0 && differences[at * 4 + 2] == 0

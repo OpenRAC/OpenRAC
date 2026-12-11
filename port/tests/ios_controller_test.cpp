@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
+// The iOS launcher's controller input (ios/controller_input.h): a button held when the launcher
+// opens presses nothing, presses and releases are edges, and a pause releases every button. The
+// expected values are the button bits the test itself sets.
 #include "ios/controller_input.h"
 #include "tests/check.h"
 

@@ -5,6 +5,7 @@
 // window draws the debug overlay and the Android drawer: a window's filled background lands where
 // ImGui put it, in its colour, and nothing outside it. Run on OpenGL, ES (imgui_gl_es) and, under
 // OPENRAC_GL_API=vulkan, the Vulkan renderer. Skipped (exit 77) where no context can be made.
+// Expected pixels are the colours the test draws with, and for the blur its own arithmetic.
 
 #include <cstdio>
 #include <imgui.h>
@@ -21,6 +22,7 @@ namespace {
 using namespace openrac;
 using namespace openrac::gl;
 
+// The window's size in pixels, small enough for any test context.
 constexpr int kWidth = 320;
 constexpr int kHeight = 180;
 
@@ -70,6 +72,7 @@ int main() {
     test::GlContext context;
     std::string why;
 
+    // A machine with no GL context cannot run this test, so it reports a skip.
     if (!context.open(why, kWidth, kHeight)) {
         std::printf("SKIP: no OpenGL context: %s\n", why.c_str());
         return test::kSkip;
@@ -84,6 +87,7 @@ int main() {
 
     CHECK(renderer::ui::imgui_gl::init(error));
 
+    // The reason init failed goes to stderr so a failing run says why.
     if (!error.empty()) {
         std::fprintf(stderr, "%s\n", error.c_str());
     }

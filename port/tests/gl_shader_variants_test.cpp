@@ -116,6 +116,7 @@ void test_exact_variants(renderer::Shader& shader, renderer::FrameBuffer& target
 
     // Repeated passes must reuse exact executables and preserve runtime values without rewriting them.
     for (unsigned pass = 0; pass < 2; ++pass) {
+        // Every value in kFeatureValues picks its own exact variant.
         for (const int value : values) {
             glUniform1i(side, value);
             glUniform1i(tint, value);
@@ -212,6 +213,7 @@ std::array<GLint, 2> native_warmup_bindings(GLuint program) {
 
         CHECK(native != renderer::world::gl::GL_INVALID_INDEX);
 
+        // A missing block is already a failed check; its binding is then left at -1.
         if (native != renderer::world::gl::GL_INVALID_INDEX) {
             block(program, native, kUniformBlockBinding, &bindings[1]);
         }
@@ -224,6 +226,7 @@ std::array<GLint, 2> native_warmup_bindings(GLuint program) {
 void OPENRAC_GLAPI observe_warmup_draw(GLenum mode, GLint first, GLsizei count) {
     auto& observation = warmup_observation();
 
+    // Only the warm-up under test is checked; other draws pass straight through.
     if (observation.inspect) {
         constexpr GLenum kCurrentProgram = 0x8B8D;
         GLint current = 0;
@@ -233,6 +236,7 @@ void OPENRAC_GLAPI observe_warmup_draw(GLenum mode, GLint first, GLsizei count) 
 
         const auto [unit, binding] = native_warmup_bindings(program);
 
+        // Only the fixture's own program declares the sampler; other warm-ups are skipped.
         if (unit >= 0) {
             CHECK(unit == 3);
             CHECK(binding == 7);
@@ -268,6 +272,7 @@ void main() {
 
     // The first build records a nonzero feature combination and the draw state it used.
     for (const bool rebuilt : {false, true}) {
+        // A failed build cannot be drawn, so the test stops with a failed check.
         if (!fixture.build("warm-up bindings", kVertex, kWarmupFragment, error)) {
             CHECK(false);
             return;
@@ -340,6 +345,7 @@ void main() {
     const auto compile = [&](const std::vector<int>& values, std::string& why) {
         ++attempts;
 
+        // Only choice 1 has an exact program, and the second attempt is refused on purpose.
         if (values.front() != 1 || attempts == 2) {
             why = "injected exact variant refusal";
             return GLuint{0};
@@ -348,9 +354,11 @@ void main() {
         return exact;
     };
 
+    // The first round draws fresh variants; the second builds again and checks a refused draw.
     for (const bool rebuilt : {false, true}) {
         renderer::Shader one;
 
+        // A failed build cannot be drawn, so the test stops with a failed check.
         if (!one.build("exact green", kVertexSource, kGreen, error)
             || !zero.build("exact red", kVertexSource, kRed, error)) {
             CHECK(false);
@@ -444,6 +452,7 @@ void main() { result = seed + uint(choice); }
             static_cast<const unsigned*>(map(kStorageBuffer, 0, sizeof(unsigned), kMapRead));
         CHECK(value != nullptr);
 
+        // A failed map is already a failed check; there is no value to read.
         if (value) {
             CHECK(*value == 41u + static_cast<unsigned>(choice));
             CHECK(unmap(kStorageBuffer) == GL_TRUE);

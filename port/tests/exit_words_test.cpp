@@ -4,6 +4,7 @@
 // The port's Exit texts (game/common/exit_words.h) in each of the game's five languages: each one
 // there, in letters the game's font has (the list is options_menu.cpp's game_text, which drops any
 // other), no longer than its box (exit_words.h, kLongest), and translated where the word differs.
+// The expected values are the font's letters and the box lengths those files name.
 
 #include <algorithm>
 #include <cstdio>
@@ -17,6 +18,7 @@ namespace {
 
 using namespace openrac::frontend::exit_menu;
 
+// The game's languages: English, French, German, Spanish and Italian, in kWords' order.
 constexpr int kLanguages = 5;
 
 // The accented letters the game's font has (options_menu.cpp, game_text).
@@ -36,6 +38,7 @@ bool in_font(char32_t letter) {
 int game_letters(const char* utf8) {
     int count = 0;
 
+    // Each pass reads one letter of one or two bytes; the text's closing NUL ends it.
     for (std::size_t i = 0; utf8[i] != 0; ++count) {
         const auto c = static_cast<unsigned char>(utf8[i]);
 
@@ -71,7 +74,9 @@ int game_letters(const char* utf8) {
 
 // Every text has words in every language.
 void test_every_language_has_each_text() {
+    // Each text in each language must be there and not empty.
     for (int t = 0; t < kTextCount; ++t) {
+        // Every language of this text.
         for (int lang = 0; lang < kLanguages; ++lang) {
             const char* text = kWords[t].text[lang];
 
@@ -82,7 +87,9 @@ void test_every_language_has_each_text() {
 
 // Every text is in the game's letters and fits its box.
 void test_each_text_fits_the_game() {
+    // Each text in each language must be the game's letters and fit its box.
     for (int t = 0; t < kTextCount; ++t) {
+        // Every language of this text.
         for (int lang = 0; lang < kLanguages; ++lang) {
             const int letters = game_letters(kWords[t].text[lang]);
             const bool fits = letters > 0 && letters <= static_cast<int>(kLongest[t]);
@@ -104,7 +111,9 @@ void test_each_text_is_translated() {
     constexpr int kSpanish = 3;
     constexpr int kItalian = 4;
 
+    // Each text in each language but English is compared with the English one.
     for (int t = 0; t < kTextCount; ++t) {
+        // From French on: English is the one compared against.
         for (int lang = 1; lang < kLanguages; ++lang) {
             const bool same = std::strcmp(kWords[t].text[lang], kWords[t].text[0]) == 0;
 

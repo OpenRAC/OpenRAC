@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Checks reflected compute reads across shared ring allocations and storage promotion with synthetic colours.
+// Expected colours and barrier counts follow from the synthetic inputs and the declared accesses.
 #include <algorithm>
 #include <array>
 #include <bit>
@@ -111,6 +112,7 @@ void test_dispatch_rejects_undeclared_output(Fixture& fixture) {
 
     CHECK(!result);
 
+    // The message is only there when the run failed, as checked above.
     if (!result) {
         CHECK(result.error().message.find("undeclared storage buffer") != std::string::npos);
     }
@@ -142,6 +144,7 @@ void test_dispatch_rejects_rebound_output(Fixture& fixture) {
     glDeleteBuffers(1, &other);
 }
 
+// Checks that a dispatch runs only when its sampler and whole writable storage are declared.
 void test_dispatch_resource_contract() {
     unsigned storage = 0, texture = 0;
 
@@ -170,6 +173,7 @@ void main(){colour[3]=packUnorm4x8(texelFetch(tex_T0,ivec2(0),0));}
         error
     ));
     shader.use();
+    // The ways a dispatch's declared resources can be complete or fall short.
     enum class Contract {
         Complete,
         MissingSampler,
@@ -177,6 +181,7 @@ void main(){colour[3]=packUnorm4x8(texelFetch(tex_T0,ivec2(0),0));}
         ShortStorage
     };
 
+    // Each contract runs one dispatch; only the complete one may write its colour.
     for (const auto contract :
          {Contract::Complete,
           Contract::MissingSampler,
@@ -192,6 +197,7 @@ void main(){colour[3]=packUnorm4x8(texelFetch(tex_T0,ivec2(0),0));}
 
         pass.execution = graph::Stage::ComputeShader;
 
+        // The missing sampler case leaves the reflected reads out of the pass.
         if (contract != Contract::MissingSampler) {
             CHECK(execution.capture_compute_reads(pass));
         }
@@ -214,6 +220,7 @@ void main(){colour[3]=packUnorm4x8(texelFetch(tex_T0,ivec2(0),0));}
 
         CHECK(pixels.size() == 16);
 
+        // A short read is already a failed check; its last word cannot be compared.
         if (pixels.size() == 16) {
             const auto expected =
                 contract == Contract::Complete ? red : std::array<std::uint8_t, 4>{};
@@ -437,6 +444,7 @@ void test_graph_copy_range() {
     glDeleteBuffers(1, &buffer);
 }
 
+// Checks that a buffer write is made visible once to each later reading stage, per byte range.
 void test_buffer_visibility_across_scopes() {
     constexpr auto fragment = graph::Stage::FragmentShader;
     constexpr auto compute = graph::Stage::ComputeShader;
@@ -478,6 +486,7 @@ void main(){words[gl_GlobalInvocationID.x]=1u;}
             {"write visibility bytes", {}, {{*target, bytes, {compute, write, layout}}}}
         );
 
+        // Only a dispatched write is exported to the fragment stage in the same graph.
         if (dispatch) {
             execution.add_pass(
                 {"publish visibility bytes",
@@ -488,6 +497,7 @@ void main(){words[gl_GlobalInvocationID.x]=1u;}
         }
 
         CHECK(execution.run([&](unsigned) {
+            // Without a dispatch the callback records no work for the declared write.
             if (dispatch) {
                 glDispatchCompute(3, 1, 1);
             }

@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Counter intervals from arithmetic, including skipped simulation ticks and swap waits.
+// The counter is renderer/ui/fps_counter_sample.h.
 #include <cmath>
 
 #include "renderer/ui/fps_counter_sample.h"
@@ -14,6 +15,7 @@ namespace counter = openrac::renderer::ui::fps_counter;
 void test_whole_frame_time_agrees_with_fps() {
     counter::FrameSample sample;
 
+    // Fifteen frames of a sixtieth of a second each, 12 ms of it on the processor.
     for (int n = 0; n < 15; ++n) {
         sample.add(1.0 / 60, 1.0 / 60 - .012);
     }

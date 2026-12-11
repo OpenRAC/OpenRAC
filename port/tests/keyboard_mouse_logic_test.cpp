@@ -26,7 +26,9 @@
 
 namespace {
 
+// The number of failed checks so far; main returns 1 when it is not 0.
 int g_failures = 0;
+// Counts a failed condition and prints its file, line and text, then goes on.
 #define CHECK(c)                                                                                   \
     do {                                                                                           \
         if (!(c)) {                                                                                \
@@ -35,12 +37,15 @@ int g_failures = 0;
         }                                                                                          \
     } while (0)
 
+// Returns true when `a` and `b` differ by at most `within`.
 bool near(float a, float b, float within = 0.02f) {
     return std::fabs(a - b) <= within;
 }
 
 using kbm::Action;
 
+// Checks how a bind setting's text is read, and that an unreadable setting falls back to its
+// default.
 void parsing() {
     kbm::Binds b;
 
@@ -70,6 +75,7 @@ void parsing() {
     CHECK(bindings.of(Action::MoveForward)[0] == 26);                // "?": the default, W
 }
 
+// Checks that a key on two play actions is a conflict, and that every default parses.
 void conflicts() {
     // The defaults conflict nowhere.
     const kbm::Bindings defaults = kbm::read_bindings([](const char*) { return std::string("?"); });
@@ -94,6 +100,7 @@ void conflicts() {
     for (const kbm::ActionInfo& a : kbm::kActions) {
         kbm::Binds parsed;
 
+        // Aim, Dodge and Last weapon are the three with no default; every other default must parse.
         if (std::strcmp(a.key, "aim") == 0 || std::strcmp(a.key, "dodge") == 0
             || std::strcmp(a.key, "weapon_last") == 0) {
             CHECK(a.fallback[0] == '\0');
@@ -104,6 +111,7 @@ void conflicts() {
     }
 }
 
+// Checks the keys' stick: its ramp, the diagonal on the circle, walking, release and opposite keys.
 void key_stick() {
     kbm::MoveTuning t;
 
@@ -114,6 +122,7 @@ void key_stick() {
     s.step(true, false, false, false, false, t);
     CHECK(near(s.y, -0.25f) && s.x == 0.0f);
 
+    // Five more ticks pass the four the ramp takes, so the stick is full.
     for (int i = 0; i < 5; ++i) {
         s.step(true, false, false, false, false, t);
     }
@@ -145,6 +154,7 @@ void key_stick() {
     CHECK(s.y == 0.0f);
 }
 
+// Checks the mouse's stick: its scale, limits, invert, levelling out and first person rate.
 void mouse_stick() {
     kbm::LookTuning t;
     kbm::MouseLook m;
@@ -195,6 +205,7 @@ void mouse_stick() {
     m.reset();
     m.step(0.0f, 80.0f, false, t);
 
+    // Sixty resting ticks are long enough for the tilt to level out.
     for (int i = 0; i < 60; ++i) {
         m.step(0.0f, 0.0f, false, t);
     }
@@ -215,6 +226,7 @@ float game_follow_target(float stick_y, bool game_inverts, bool* fallback) {
 
     *fallback = b == 0.0f;
 
+    // The stick's 0.3 dead zone each side reads as 0; past it, 0.3 to 1 is rescaled to 0 to 1.
     if (b < -0.3f) {
         b = (b + 0.3f) * 1.4285715f;
     } else if (0.3f < b) {
@@ -231,6 +243,8 @@ kbm::Vec3 view_of(kbm::Vec3 orbit) {
     return kbm::scaled(orbit, -1.0f);
 }
 
+// Checks the direct look's turn per motion, and the follow camera tilt held through the game's
+// target.
 void direct_look() {
     using kbm::Vec3;
     kbm::LookTuning t;
@@ -335,12 +349,14 @@ void direct_look() {
         && near(kbm::follow_target_of(-limit), -1.0f, 1e-4f)
     );
 
+    // Every reachable elevation, in steps of 0.05 radians.
     for (float e = -limit; e <= limit; e += 0.05f) {
         const float w = kbm::follow_target_of(e);
 
         // The game aims the eye at atan(sin(elevation)) = w * 40 degrees.
         CHECK(near(std::atan(std::sin(e)), w * kbm::kFollowTiltRange, 1e-4f));
 
+        // Both settings of the game's invert option must hold the same target.
         for (bool inverts : {false, true}) {
             bool fallback = true;
             const float stick = kbm::follow_stick_for(w, inverts);
@@ -359,6 +375,7 @@ void direct_look() {
     CHECK(kbm::follow_stick_for(0.5f, true) == -kbm::follow_stick_for(0.5f, false));
 }
 
+// Checks the Quick Select ring's slots and how the mouse's motion points the stick at one.
 void quick_select() {
     // The game's ring: slot 0 at the top, clockwise.
     CHECK(kbm::ring_slot(0.0f, -1.0f) == 0);
@@ -372,9 +389,10 @@ void quick_select() {
     // The mouse's motion points the stick at the slot the way it moves; within the dead zone, none.
     const float dead = 30.0f;
 
+    // A mouse motion and the slot it must point at, or -1 for none.
     struct Case {
-        float dx, dy;
-        int slot;
+        float dx, dy;  // The motion in pixels.
+        int slot;      // The slot it points at.
     };
 
     const Case cases[] =
@@ -390,6 +408,7 @@ void quick_select() {
          {45, -10, 2},
          {-5, 45, 4}};
 
+    // Each motion is the pointer's first, from rest.
     for (const Case& c : cases) {
         kbm::RingPointer p;
 
@@ -397,6 +416,7 @@ void quick_select() {
         const auto [x, y] = p.stick(dead);
         CHECK(kbm::ring_slot(x, y) == c.slot);
 
+        // A motion that picks a slot pushes the stick fully out.
         if (c.slot >= 0) {
             CHECK(near(std::sqrt(x * x + y * y), 1.0f, 1e-4f));  // past the game's 0.9
         }
@@ -406,12 +426,14 @@ void quick_select() {
     // answers soon: a long way right, then a little left, points left.
     kbm::RingPointer p;
 
+    // Eight small steps right add up past the dead zone.
     for (int i = 0; i < 8; ++i) {
         p.add(5.0f, 0.0f, dead);
     }
 
     CHECK(kbm::ring_slot(p.stick(dead).first, p.stick(dead).second) == 2);
 
+    // A long way right is held at twice the dead zone, 60 pixels.
     for (int i = 0; i < 100; ++i) {
         p.add(10.0f, 0.0f, dead);
     }
@@ -421,20 +443,24 @@ void quick_select() {
     CHECK(kbm::ring_slot(p.stick(dead).first, p.stick(dead).second) == 6);
 }
 
+// Checks the stick bytes the game reads back, and how the mod's buttons and sticks merge into the
+// pad's.
 void report() {
-    // The game reads our stick bytes back as what we meant, dead zone and all.
+    // The game reads the mod's stick bytes back as what they meant, dead zone and all.
     CHECK(kbm::stick_byte(0.0f) == 0x80);
     CHECK(kbm::game_axis(kbm::stick_byte(1.0f)) == 1.0f);
     CHECK(kbm::game_axis(kbm::stick_byte(-1.0f)) == -1.0f);
 
+    // Every stick value in steps of 0.05 reads back within the byte's rounding.
     for (float v = 0.05f; v <= 1.0f; v += 0.05f) {
         CHECK(near(kbm::game_axis(kbm::stick_byte(v)), v, 0.02f));
         CHECK(near(kbm::game_axis(kbm::stick_byte(-v)), -v, 0.02f));
     }
 
-    // Buttons held on top of the pad's; a pad's stick kept where ours rests.
+    // Buttons held on top of the pad's; a pad's stick kept where the mod's rests.
     std::uint8_t r[18];
 
+    // The report starts with no button and no stick byte set.
     for (std::uint8_t& b : r) {
         b = 0;
     }
@@ -459,13 +485,14 @@ void report() {
     CHECK(r[12] == 0xFF);  // Cross's pressure
     CHECK(r[13] == 0x00);  // Square's: the pad's own report says what it says
     CHECK(near(kbm::game_axis(r[2]), 0.5f) && r[3] == 0x80);
-    CHECK(r[4] == 0x10 && r[5] == 0x80);  // ours at rest: the gamepad's
+    CHECK(r[4] == 0x10 && r[5] == 0x80);  // the mod's at rest: the gamepad's
     v = kbm::Virtual{};
     v.left_y = -1.0f;
     kbm::merge(v, r, 18);
     CHECK(r[4] == 0x10 && kbm::game_axis(r[5]) == -1.0f);
 }
 
+// Checks the next and previous weapon in the ring, skipping empty slots and wrapping.
 void weapon_wheel() {
     const std::array<std::int32_t, 8> slots = {0x0F, 0, 0x0A, 0x10, 0, 0, 0, 0x17};
 
@@ -482,6 +509,7 @@ void weapon_wheel() {
     CHECK(kbm::cycle_item(none, 0x08, 1) == 0x08);
 }
 
+// Checks the context read from the level, its mode word and the boot program's menu.
 void contexts() {
     using kbm::Context;
     // A level's mode word with a level loaded; the boot program's without one.
@@ -501,11 +529,13 @@ void contexts() {
     CHECK(kbm::context_of(-1, 0, 1) == Context::Movie);
 }
 
+// Checks the buttons each action presses in each context.
 void buttons() {
     using kbm::Context;
     const auto b = [](Context c, std::initializer_list<Action> actions, int kind = 2) {
         kbm::ActionSet set = 0;
 
+        // The set holds a bit for each action held.
         for (Action a : actions) {
             set |= kbm::bit(a);
         }
@@ -543,6 +573,7 @@ void buttons() {
     const auto map = [](std::initializer_list<Action> actions) {
         kbm::ActionSet set = 0;
 
+        // The set holds a bit for each action held.
         for (Action a : actions) {
             set |= kbm::bit(a);
         }
@@ -576,6 +607,7 @@ void buttons() {
     // Scenes, movies, slideshows: everything that confirms or goes back skips (Start); the ship
     // Start and Cross.
     for (Context c : {Context::Cutscene, Context::Movie, Context::Slideshow}) {
+        // Each scene kind skips on every confirming or back action.
         for (Action a : {Action::Jump, Action::MenuConfirm, Action::Pause, Action::MenuBack}) {
             CHECK(b(c, {a}) == kbm::kStart);
         }
@@ -586,9 +618,10 @@ void buttons() {
     CHECK(b(Context::Flight, {Action::Pause}) == (kbm::kStart | kbm::kCross));
 }
 
+// Checks the latch across a context change, the queued pulses and a held direction's repeat.
 void press_edges() {
     using kbm::Context;
-    // Held across a change of where the game is: out until let go. Pressed just then: in.
+    // Held across a change of where the game is: out until let go. Pressed then: in.
     kbm::Latch latch;
     const kbm::ActionSet esc = kbm::bit(Action::Pause);
 
@@ -600,7 +633,7 @@ void press_edges() {
     const kbm::ActionSet enter = kbm::bit(Action::MenuConfirm);
 
     CHECK(latch.filter(Context::Menu, 0) == 0);
-    CHECK(latch.filter(Context::Cutscene, enter) == enter);  // down this very tick
+    CHECK(latch.filter(Context::Cutscene, enter) == enter);  // down this tick
     // Pulses: each one a tick down and a tick up, in order.
     kbm::Pulser p;
 
@@ -610,6 +643,7 @@ void press_edges() {
     CHECK(p.step() == kbm::kDown && p.step() == 0 && p.step() == kbm::kDown && p.step() == 0);
     CHECK(p.step() == kbm::kCross && !p.idle() && p.step() == 0 && p.idle());
 
+    // Nine pushes overflow the queue, which keeps four.
     for (int i = 0; i < 9; ++i) {
         p.push(kbm::kUp);
     }
@@ -620,12 +654,14 @@ void press_edges() {
     int edges = 0;
     bool was = false;
 
+    // Sixty held ticks: down for the first 24, then up one tick in six.
     for (int t = 1; t <= 60; ++t) {
         const bool now = r.step(true);
 
         edges += now && !was ? 1 : 0;
         was = now;
 
+        // The first 24 ticks stay down without a break.
         if (t <= 24) {
             CHECK(now);
         }
@@ -635,6 +671,7 @@ void press_edges() {
     CHECK(!r.step(false) && r.step(true));  // let go: the next press is at once
 }
 
+// Checks the widget, link and grid cell under the mouse in the game's menus.
 void menu_mouse() {
     // The widget under the point.
     const kbm::Rect rects[3] = {{100, 100, 200, 30}, {100, 140, 200, 30}, {0, 0, 0, 0}};
@@ -649,6 +686,7 @@ void menu_mouse() {
     {
         const std::uint32_t page[5] = {1, 2, 3, 4, 5};
         const auto links = [](std::uint32_t w, std::uint32_t* out) {
+            // The fake links: 1, 2 and 3 in a chain; any other widget links nowhere.
             switch (w) {
                 case 1:
                     out[0] = 2;
@@ -849,7 +887,9 @@ void grid_seek() {
     const auto frame = [&] {
         s.clear();
 
+        // Six rows of four cells, 53.5 pixels apart across and 48 down.
         for (int r = 0; r < 6; ++r) {
+            // One row of cells.
             for (int c = 0; c < 4; ++c) {
                 s.push_back(
                     {0x2420,
@@ -872,8 +912,11 @@ void grid_seek() {
     std::uint16_t pressed = 0;
     std::uint16_t last = 0;
 
+    // The seek ends with its confirm, or after 200 ticks if it never does.
     for (int t = 0; t < 200 && g.active(); ++t) {
+        // A pressed direction moves the highlight three ticks later, wrapping at the grid's edges.
         if (pending > 0 && --pending == 0) {
+            // Each direction moves one cell, from the last cell round to the first.
             if (pressed == kbm::kLeft) {
                 hx = hx < 60.0f ? 216.5f : hx - 53.5f;
             } else if (pressed == kbm::kRight) {
@@ -888,6 +931,7 @@ void grid_seek() {
         frame();
         const std::uint16_t step = g.update(s.data(), static_cast<int>(s.size()), pending == 0);
 
+        // A new press waits three ticks before the highlight moves, as the game's cursor does.
         if (step != 0) {
             pressed = step;
             last = step;
@@ -922,6 +966,7 @@ void ring_seek() {
     const auto draw = [&] {
         s.clear();
 
+        // The nine slot sprites, all at the ring's centre.
         for (int i = 0; i < 9; ++i) {
             s.push_back({0x1000u + static_cast<std::uint32_t>(i) * 0x10, 363.0f, 128.0f, 0.0f});
         }
@@ -944,7 +989,9 @@ void ring_seek() {
     int pending = 0;
     std::uint16_t pressed = 0;
 
+    // The seek ends with its last confirm, or after 300 ticks if it never does.
     for (int t = 0; t < 300 && r.active(); ++t) {
+        // R1 and L1 turn the ring one slot three ticks after the press.
         if (pending > 0 && --pending == 0) {
             frame = pressed == kbm::kR1   ? std::fmod(frame + 1.0f, 8.0f)
                     : pressed == kbm::kL1 ? std::fmod(frame + 7.0f, 8.0f)
@@ -954,6 +1001,7 @@ void ring_seek() {
         draw();
         const std::uint16_t b = r.update(s.data(), n, pending == 0);
 
+        // A new press waits three ticks before the ring turns.
         if (b != 0) {
             presses.push_back(b);
             pressed = b;
@@ -1030,6 +1078,7 @@ void prompts() {
     }
 }
 
+// Checks the manifest at `path` against the action table, the settings read and the presets.
 void manifest(const char* path) {
     std::ifstream f(path);
 
@@ -1039,11 +1088,13 @@ void manifest(const char* path) {
     s << f.rdbuf();
     const std::string text = s.str();
 
+    // Each action has its own keybind entry in the manifest.
     for (const kbm::ActionInfo& a : kbm::kActions) {
         const std::size_t at = text.find(std::string("\"key\": \"") + a.key + "\"");
 
         CHECK(at != std::string::npos);
 
+        // A missing entry is already a failed check; there is nothing to compare.
         if (at == std::string::npos) {
             continue;
         }
@@ -1081,6 +1132,7 @@ void manifest(const char* path) {
     // The pause menu page's presets are the manifest's: the same name and, in its values, the same
     // keys with the same texts and no other.
     for (const kbm::controls::Preset& p : kbm::controls::kPresets) {
+        // The default preset is the page's own defaults, not a manifest preset.
         if (std::string_view(p.id) == "default") {
             continue;
         }
@@ -1089,6 +1141,7 @@ void manifest(const char* path) {
 
         CHECK(at != std::string::npos);
 
+        // A missing preset is already a failed check; there is nothing to compare.
         if (at == std::string::npos) {
             continue;
         }
@@ -1103,7 +1156,9 @@ void manifest(const char* path) {
         );
         int ours = 0;
 
+        // Each value the page sets must be in the manifest's values.
         for (const kbm::controls::PresetValue& v : p.values) {
+            // Rows with no key are spare room in the preset's table.
             if (v.key != nullptr) {
                 ++ours;
                 CHECK(
@@ -1115,6 +1170,7 @@ void manifest(const char* path) {
 
         int theirs = 0;
 
+        // Counts every key the manifest's values have; the loop ends at the last match.
         for (std::size_t i = values.find("\": \""); i != std::string::npos;
              i = values.find("\": \"", i + 1)) {
             ++theirs;
@@ -1129,6 +1185,7 @@ void manifest(const char* path) {
 
         CHECK(at != std::string::npos);
 
+        // A missing entry is already a failed check; there is nothing to compare.
         if (at == std::string::npos) {
             continue;
         }
@@ -1146,14 +1203,17 @@ void manifest(const char* path) {
 void key_pages() {
     std::array<int, kbm::kActionCount> seen{};
 
+    // Each page of keys counts the actions it lists.
     for (const kbm::controls::KeyPage& page : kbm::controls::kKeyPages) {
         CHECK(page.count <= page.actions.size());
 
+        // Counts each action the page lists.
         for (std::size_t i = 0; i < page.count; ++i) {
             ++seen[static_cast<std::size_t>(page.actions[i])];
         }
     }
 
+    // Every action must be on exactly one page, once.
     for (int n : seen) {
         CHECK(n == 1);
     }
@@ -1222,7 +1282,9 @@ void key_pages() {
 // The gyro as mouse motion (gyro_pixels): whatever the mouse's sensitivity and invert, the camera
 // turns by the gyro's own turn, the right way.
 void test_gyro_pixels() {
+    // Small to large mouse sensitivities.
     for (const float sens : {0.1f, 1.0f, 3.7f, 10.0f}) {
+        // Inverting the mouse must not flip the gyro's turn.
         for (const bool invert : {false, true}) {
             kbm::LookTuning t;
 
@@ -1296,6 +1358,7 @@ void edges() {
     m.step(0.0f, 80.0f, false, look);
     CHECK(m.y > 0.0f);
 
+    // Two hundred resting ticks are long enough to level out.
     for (int i = 0; i < 200; ++i) {
         m.step(0.0f, 0.0f, false, look);
     }
@@ -1363,12 +1426,14 @@ void edges() {
     // The pulses: a fifth waiting one is dropped, the rest go one a tick with a rest between.
     kbm::Pulser p;
 
+    // Five pushes, one more than the queue keeps.
     for (int i = 0; i < 5; ++i) {
         p.push(static_cast<std::uint16_t>(1u << i));
     }
 
     int sent = 0;
 
+    // Twelve ticks are enough for the four kept pulses and their rests.
     for (int i = 0; i < 12; ++i) {
         sent += p.step() != 0 ? 1 : 0;
     }
@@ -1378,6 +1443,7 @@ void edges() {
     kbm::Repeat rep;
     int released = 0;
 
+    // The first 24 ticks and two repeat periods of six.
     for (int i = 0; i < 24 + 12; ++i) {
         released += rep.step(true) ? 0 : 1;
     }
@@ -1460,6 +1526,7 @@ int main(int argc, char** argv) {
     manifest(argc > 1 ? argv[1] : KBM_MANIFEST);
     key_pages();
 
+    // A clean run says so on stdout.
     if (g_failures == 0) {
         std::puts("keyboard-mouse logic: all passed");
     }

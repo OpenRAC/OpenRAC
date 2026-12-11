@@ -3,7 +3,8 @@
 //
 // Gyro aiming as platform/input.h reads it from SDL, against SDL's virtual gamepads: player 1's
 // gamepad's gyro read only while gyro aiming is on, its button, a Joy-Con's own gyro, a gamepad
-// with none, and controllers coming and going.
+// with none, and controllers coming and going. The expected turns are the rate times the time the
+// samples cover: 1 rad/s for 100 samples 4 ms apart is 0.4 rad.
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -22,13 +23,16 @@ using openrac::platform::Input;
 
 // A gamepad with the sensors given (none: no gyro).
 SDL_JoystickID attach(const char* name, SDL_SensorType gyro, SDL_SensorType accel) {
+    // The sensors the new pad is described with: a gyro, an accelerometer, both or none.
     static SDL_VirtualJoystickSensorDesc sensors[2];
     int count = 0;
 
+    // A pad with no gyro is given no sensor of that kind.
     if (gyro != SDL_SENSOR_INVALID) {
         sensors[count++] = {gyro, 250.0f};
     }
 
+    // A pad with no accelerometer is given none either.
     if (accel != SDL_SENSOR_INVALID) {
         sensors[count++] = {accel, 250.0f};
     }
@@ -46,27 +50,32 @@ SDL_JoystickID attach(const char* name, SDL_SensorType gyro, SDL_SensorType acce
     return SDL_AttachVirtualJoystick(&desc);
 }
 
+// Hands SDL's pending events to `input`, as the game's loop does each tick.
 void pump(Input& input) {
     SDL_UpdateJoysticks();
     SDL_Event event;
 
+    // Every event waiting, until SDL has none left.
     while (SDL_PollEvent(&event)) {
         input.handle_event(event);
     }
 }
 
+// The sensor clock of the samples sent, in nanoseconds; each sample moves it on.
 std::uint64_t g_sensor_ns = 1'000'000'000;
 
 // `n` gyro samples of `rate` (rad/s) 4 ms apart, then the tick's read.
 void turn(Input& input, SDL_JoystickID id, SDL_SensorType type, float rate_y, int n) {
     SDL_Joystick* j = SDL_GetJoystickFromID(id);
 
+    // One sample per pass, each 4 ms after the last.
     for (int i = 0; i < n; ++i) {
         g_sensor_ns += 4'000'000;
         const float data[3] = {0.0f, rate_y, 0.0f};
 
         SDL_SendJoystickVirtualSensorData(j, type, g_sensor_ns, data, 3);
 
+        // Hand over every 16 samples, so SDL's queue of them never fills.
         if (i % 16 == 15) {
             pump(input);
         }
@@ -76,6 +85,7 @@ void turn(Input& input, SDL_JoystickID id, SDL_SensorType type, float rate_y, in
     input.update();
 }
 
+// Returns gyro aiming on, in yaw space, at a sensitivity of 1 and with no calibration.
 GyroOptions on() {
     GyroOptions o;
 
@@ -88,10 +98,12 @@ GyroOptions on() {
     return o;
 }
 
+// Returns whether `a` and `b` differ by at most `eps`.
 bool near(float a, float b, float eps) {
     return std::fabs(a - b) <= eps;
 }
 
+// Checks that player 1's gyro is read only while gyro aiming is on, and each turn read once.
 void test_reads_player_ones_gyro() {
     Input input;
     const SDL_JoystickID pad = attach("DualSense", SDL_SENSOR_GYRO, SDL_SENSOR_ACCEL);
@@ -127,6 +139,7 @@ void test_reads_player_ones_gyro() {
     input.update();
 }
 
+// Checks that with the touchpad set to enable it, the gyro turns only while the touchpad is held.
 void test_button() {
     Input input;
     const SDL_JoystickID pad = attach("DualShock 4", SDL_SENSOR_GYRO, SDL_SENSOR_ACCEL);
@@ -152,6 +165,7 @@ void test_button() {
     input.update();
 }
 
+// Checks no pad, a pad without a gyro, a Joy-Con's own gyro, and a pad unplugged and plugged again.
 void test_joycon_and_none() {
     Input input;
 
@@ -270,6 +284,7 @@ int main() {
     SDL_SetHint(SDL_HINT_JOYSTICK_WGI, "0");
     SDL_SetHint(SDL_HINT_JOYSTICK_GAMEINPUT, "0");
 
+    // Without SDL's gamepads there is nothing to test.
     if (!SDL_Init(SDL_INIT_GAMEPAD)) {
         std::fprintf(stderr, "SDL_Init: %s\n", SDL_GetError());
         return 1;

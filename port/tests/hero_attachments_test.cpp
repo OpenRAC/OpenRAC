@@ -2,6 +2,8 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Synthetic RAC1 equipment slots test body-first ownership, detached objects and bounded reads.
+// The offsets are the ones game/rac1/host/hero_attachments.c reads; the expected values are the
+// addresses the test writes there.
 #include <array>
 #include <cstdint>
 #include <cstring>

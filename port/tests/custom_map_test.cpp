@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
+// The custom map and ship destination readers (game/common/program/custom_map.h): what a valid file
+// sets, every field a file can get wrong, the disc a file is for, and a duplicate or escaping
+// destination. Expected values are the fields written in each test's own JSON.
 
 #include <string>
 
@@ -29,6 +33,7 @@ int main() {
     ));
     CHECK(map.level == 18 && map.heading == 1.25f && !map.skip_movies && !map.skip_cutscenes);
 
+    // Each entry breaks one field: a level out of range, a bad spawn, a bad heading or flag.
     for (const std::string fields :
          {R"("level":19,"spawn":[1,2,3])",
           R"("level":-1,"spawn":[1,2,3])",
@@ -75,6 +80,7 @@ int main() {
     );
     // Every Ratchet & Clank disc has the ship's destinations, each its own disc's packs.
     const auto ntsc = [](std::string text) {
+        // Every "pal" becomes "ntsc"; the loop ends when none is left.
         for (auto at = text.find("\"pal\""); at != std::string::npos; at = text.find("\"pal\"")) {
             text.replace(at, 5, "\"ntsc\"");
         }

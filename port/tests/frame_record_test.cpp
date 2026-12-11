@@ -5,6 +5,8 @@
 // recorded frame keeps its call order with no DMA data at all; anchors find their place among a
 // display list's tags; the recording a list was built with is found again when the list is drawn a
 // tick late or sent again, and a place the list never reached drops its commands.
+//
+// The expected values are the commands, tags and anchors each test sets up itself.
 
 #include <cstdint>
 #include <cstring>
@@ -18,6 +20,7 @@ using namespace openrac::renderer;
 
 namespace {
 
+// Returns a command of the kind `kind` for draw `index`.
 FrameCommand op(FrameOp kind, std::uint32_t index = 0) {
     FrameCommand c;
 
@@ -41,6 +44,7 @@ void order_without_dma() {
 
     CHECK(r != nullptr);
 
+    // The CHECK above has failed already; nothing below can be read without a recording.
     if (r == nullptr) {
         return;
     }
@@ -50,6 +54,7 @@ void order_without_dma() {
     const FrameOp expected[] =
         {FrameOp::Clear, FrameOp::World, FrameOp::WorldMobys, FrameOp::UiItem, FrameOp::Fill};
 
+    // Each of the five commands is in call order, with no anchor.
     for (std::size_t i = 0; i < 5 && i < r->commands.size(); ++i) {
         CHECK(r->commands[i].op == expected[i]);
         CHECK(r->commands[i].anchor == 0);
@@ -60,6 +65,7 @@ void order_without_dma() {
 
     CHECK(places.size() == 5);
 
+    // With no tags, every command is placed at the list's start.
     for (const std::size_t p : places) {
         CHECK(p == 0);
     }
@@ -89,6 +95,7 @@ void anchors_place_commands() {
 
     CHECK(r != nullptr);
 
+    // The CHECK above has failed already; nothing below can be read without a recording.
     if (r == nullptr) {
         return;
     }
@@ -168,6 +175,7 @@ void screen_effects_kept() {
 
     CHECK(r != nullptr);
 
+    // The copy and the original are compared only when the recording exists.
     if (r != nullptr) {
         CHECK(r->commands.size() == 1 && r->commands[0].op == FrameOp::ScreenEffect);
         CHECK(r->screen_effects.size() == 1 && r->screen_effects[0] == soften);
@@ -640,12 +648,14 @@ void views() {
 
     CHECK(r != nullptr);
 
+    // The CHECK above has failed already; nothing below can be read without a recording.
     if (r == nullptr) {
         return;
     }
 
     CHECK(r->views.size() == 3);
 
+    // Each view is checked only when all three were recorded.
     if (r->views.size() == 3) {
         CHECK(r->views[0].view == 0 && r->views[0].has_camera);
         CHECK(r->views[0].camera == camera);
@@ -666,6 +676,7 @@ void views() {
     };
     CHECK(r->commands.size() == 8);
 
+    // Each command is in the order the views were drawn.
     for (std::size_t i = 0; i < 8 && i < r->commands.size(); ++i) {
         CHECK(r->commands[i].op == expected[i]);
     }
@@ -764,6 +775,7 @@ void test_view_drawn_layers() {
 
     CHECK(views.size() == 2);
 
+    // Each view is checked only when both were recorded.
     if (views.size() == 2) {
         CHECK(views[0].has_world && views[0].layers == 0x1Fu);
         CHECK(!views[1].has_world && views[1].layers == 16u);
@@ -811,6 +823,7 @@ void test_latest_views() {
 
     CHECK(matched != nullptr && latest != nullptr && matched != latest);
 
+    // The views are compared only when both recordings have one view.
     if (matched != nullptr && latest != nullptr && matched->views.size() == 1
         && latest->views.size() == 1) {
         CHECK(matched->views[0].view == 0);
@@ -864,6 +877,7 @@ std::vector<FrameSplice> submitted_commands(
 
     // Missing and inherited drops must not become drawable views or post effects.
     for (std::size_t n = 0; n < places.size(); ++n) {
+        // Only commands that found a place are submitted.
         if (places[n] != kDropped) {
             submitted.push_back({0, static_cast<std::uint32_t>(n)});
         }
@@ -1079,6 +1093,7 @@ void test_view_effect_context_contract() {
     CHECK(recorder.open().validate_view_effect_context({false, true, true}));
 }
 
+// Checks that a capture taken early matches the open recording and keeps the recorder's serials.
 void test_early_capture_preserves_recorder_boundaries() {
     FrameRecorder recorder;
 

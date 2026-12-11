@@ -3,7 +3,8 @@
 //
 // Which gamepad plays on which port (platform/input.h): a gamepad that is never pressed, found
 // before the controller (a USB-C dock's, a hub's), does not keep the controller off port 0; a
-// controller picked up while port 0's is left alone takes port 0; gamepads coming and going.
+// controller picked up while port 0's is left alone takes port 0; gamepads coming and going. The
+// expected ports follow from the order the test plugs in and presses its virtual gamepads.
 #include <cstdint>
 #include <cstdio>
 
@@ -22,6 +23,7 @@ using openrac::platform::kPadPorts;
 // The events' clock, in milliseconds, which the test moves itself.
 std::uint64_t g_now_ms = 1000;
 
+// Plugs in a virtual gamepad called `name` and returns its id.
 SDL_JoystickID attach(const char* name) {
     SDL_VirtualJoystickDesc desc;
 
@@ -40,17 +42,20 @@ void pump(Input& input) {
     SDL_UpdateJoysticks();
     SDL_Event event;
 
+    // Every queued event is handed over; the loop ends when SDL has none left.
     while (SDL_PollEvent(&event)) {
         event.common.timestamp = g_now_ms * 1'000'000;
         input.handle_event(event);
     }
 }
 
+// Moves the test's clock on by `ms` and hands over the events.
 void later(Input& input, std::uint64_t ms) {
     g_now_ms += ms;
     pump(input);
 }
 
+// Presses (`down`) or lets go of `button` on gamepad `id` and hands over the events.
 void hold(Input& input, SDL_JoystickID id, SDL_GamepadButton button, bool down) {
     SDL_SetJoystickVirtualButton(SDL_GetJoystickFromID(id), button, down);
     pump(input);
@@ -62,6 +67,7 @@ void tap(Input& input, SDL_JoystickID id, SDL_GamepadButton button = SDL_GAMEPAD
     hold(input, id, button, false);
 }
 
+// Moves gamepad `id`'s left stick to `x` across and hands over the events.
 void stick(Input& input, SDL_JoystickID id, std::int16_t x) {
     SDL_SetJoystickVirtualAxis(SDL_GetJoystickFromID(id), SDL_GAMEPAD_AXIS_LEFTX, x);
     pump(input);
@@ -72,9 +78,11 @@ void stick(Input& input, SDL_JoystickID id, std::int16_t x) {
 char on_port(Input& input, int port, SDL_JoystickID a, SDL_JoystickID b) {
     char found = '-';
 
+    // Each gamepad holds Up in turn, so the port shows which one it reads.
     for (const SDL_JoystickID id : {a, b}) {
         SDL_Joystick* joystick = SDL_GetJoystickFromID(id);
 
+        // A gamepad the test has unplugged has nothing to press.
         if (joystick == nullptr) {
             continue;
         }
@@ -83,6 +91,7 @@ char on_port(Input& input, int port, SDL_JoystickID a, SDL_JoystickID b) {
         SDL_UpdateJoysticks();
         input.refresh_pads();
 
+        // The port reads this gamepad when its Up shows there.
         if (input.pad(port).held(Button::Up)) {
             found = id == a ? 'a' : 'b';
         }
@@ -102,6 +111,7 @@ char on_port(Input& input, int port, SDL_JoystickID a, SDL_JoystickID b) {
 void play_in_background(Input& input) {
     std::array<Bindings, kPadPorts> bindings{input.bindings(0), input.bindings(1)};
 
+    // Both ports' pads play in the background.
     for (Bindings& b : bindings) {
         b.tuning.background = true;
     }
@@ -165,6 +175,7 @@ void test_two_players() {
     CHECK(on_port(input, 0, a, b) == 'b');
     CHECK(on_port(input, 1, a, b) == 'a');
 
+    // Ten taps, taking turns and far apart, move neither player.
     for (int i = 0; i < 10; ++i) {
         later(input, 1500);
         tap(input, i % 2 == 0 ? a : b);
@@ -385,6 +396,7 @@ void test_quick_tap() {
 
     tap(input, a, SDL_GAMEPAD_BUTTON_DPAD_DOWN);
 
+    // Reads with no tick in between: the unread tap ends after a few of them.
     for (int i = 0; i < 6; ++i) {
         input.refresh_pads();
     }
@@ -403,13 +415,15 @@ void test_quick_tap() {
 
 // What a virtual gamepad's motors were last told.
 struct Felt {
-    Uint16 low = 0;
-    Uint16 high = 0;
-    int calls = 0;
+    Uint16 low = 0;   // The low-frequency (or left trigger) motor's strength.
+    Uint16 high = 0;  // The high-frequency (or right trigger) motor's strength.
+    int calls = 0;    // How many times the motors were told.
 };
 
+// What the virtual gamepads' main motors were last told; written by their rumble callback.
 Felt g_felt;
 
+// Plugs in a virtual gamepad called `name` whose motors write into `g_felt`, and returns its id.
 SDL_JoystickID attach_rumble(const char* name) {
     SDL_VirtualJoystickDesc desc;
 
@@ -418,6 +432,7 @@ SDL_JoystickID attach_rumble(const char* name) {
     desc.naxes = SDL_GAMEPAD_AXIS_COUNT;
     desc.nbuttons = SDL_GAMEPAD_BUTTON_COUNT;
     desc.name = name;
+    // SDL calls it on the test's thread when the input sets the motors.
     desc.Rumble = [](void*, Uint16 low, Uint16 high) {
         g_felt.low = low;
         g_felt.high = high;
@@ -457,6 +472,7 @@ void test_rumble() {
     // The game stops asking: within a few frames past the hold, the motors are at rest.
     SDL_Delay(250);
 
+    // About 40 frames at 60 a second give the motors time to come to rest.
     for (int i = 0; i < 40; ++i) {
         input.update();
         SDL_Delay(16);
@@ -527,6 +543,7 @@ void test_extra_rumble() {
     SDL_Delay(250);
     CHECK(input.motors_now(0) == MotorCommand{});
 
+    // About 40 frames at 60 a second give the motors time to come to rest.
     for (int i = 0; i < 40; ++i) {
         input.update();
         SDL_Delay(16);
@@ -745,6 +762,7 @@ void test_sensor_samples_without_a_gyro_are_dropped() {
 // What a virtual gamepad's trigger motors were last told.
 Felt g_felt_triggers;
 
+// Plugs in a virtual gamepad with trigger motors as well, which write into `g_felt_triggers`.
 SDL_JoystickID attach_trigger_rumble(const char* name) {
     SDL_VirtualJoystickDesc desc;
 
@@ -753,12 +771,14 @@ SDL_JoystickID attach_trigger_rumble(const char* name) {
     desc.naxes = SDL_GAMEPAD_AXIS_COUNT;
     desc.nbuttons = SDL_GAMEPAD_BUTTON_COUNT;
     desc.name = name;
+    // SDL calls it on the test's thread when the input sets the motors.
     desc.Rumble = [](void*, Uint16 low, Uint16 high) {
         g_felt.low = low;
         g_felt.high = high;
         ++g_felt.calls;
         return true;
     };
+    // SDL calls it on the test's thread when the input sets the trigger motors.
     desc.RumbleTriggers = [](void*, Uint16 left, Uint16 right) {
         g_felt_triggers.low = left;
         g_felt_triggers.high = right;
@@ -943,6 +963,7 @@ int main() {
     SDL_SetHint(SDL_HINT_JOYSTICK_WGI, "0");
     SDL_SetHint(SDL_HINT_JOYSTICK_GAMEINPUT, "0");
 
+    // Without SDL's gamepads no check can run, so the test fails at once.
     if (!SDL_Init(SDL_INIT_GAMEPAD)) {
         std::fprintf(stderr, "SDL_Init: %s\n", SDL_GetError());
         return 1;

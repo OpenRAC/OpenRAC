@@ -4,6 +4,7 @@
 // Interface texture runs (renderer/textures/interface_run.h) and the WAD streams they find blobs
 // in (common/wad.h): a texture noted while the pool converts it is rebuilt from its recipe into the
 // same picture under the same name, and a recipe with a missing or changed blob makes none.
+// The expected values are worked out by hand from the streams and pictures made here.
 
 #include <cstdint>
 #include <cstdio>
@@ -22,8 +23,10 @@ namespace {
 using namespace openrac;
 using namespace openrac::renderer;
 
+// The alpha expansion every texture here is read with: 0x80 (1.0 on the GS) for both alphas.
 constexpr gs::Texa kTexa{0x80, false, 0x80};
 
+// Returns a WAD stream: the "WAD" magic and the whole stream's size, little-endian, then `body`.
 std::vector<std::uint8_t> wad_stream(std::vector<std::uint8_t> body) {
     std::vector<std::uint8_t> out(wad::kHeaderBytes, 0);
 
@@ -33,6 +36,7 @@ std::vector<std::uint8_t> wad_stream(std::vector<std::uint8_t> body) {
     out.insert(out.end(), body.begin(), body.end());
     const auto size = static_cast<std::uint32_t>(out.size());
 
+    // The size's four bytes, low first, after the three magic bytes.
     for (int i = 0; i < 4; ++i) {
         out[3 + i] = static_cast<std::uint8_t>(size >> (i * 8));
     }
@@ -40,6 +44,7 @@ std::vector<std::uint8_t> wad_stream(std::vector<std::uint8_t> body) {
     return out;
 }
 
+// A WAD stream unpacks literals and matches, refuses a broken one, and can stop after its start.
 void wad_streams() {
     // Four literals, then a match of 3 bytes 4 back: ABCD + ABC.
     const auto stream = wad_stream({0x11 + 4, 'A', 'B', 'C', 'D', 0x4c, 0x00});
@@ -78,9 +83,11 @@ void wad_streams() {
     CHECK(wad::decompress(bad_tail, wad::kDefaultLimit, 4));
 }
 
+// Returns a palette of 256 RGBA colours, each entry different, for the 8-bit textures.
 std::vector<std::uint8_t> clut() {
     std::vector<std::uint8_t> out(1024);
 
+    // Each entry's red, green and alpha follow its index; blue is fixed.
     for (std::size_t i = 0; i < 256; ++i) {
         out[i * 4] = static_cast<std::uint8_t>(i);
         out[i * 4 + 1] = static_cast<std::uint8_t>(255 - i);
@@ -91,11 +98,13 @@ std::vector<std::uint8_t> clut() {
     return out;
 }
 
+// A font texture the pool converts is noted with its uploads' keys and rebuilt as the same picture.
 void pool_round_trip() {
     interface_run::start();
     TexturePool pool;
     std::vector<std::uint8_t> pixels(16 * 16);
 
+    // Indices that step by 7, so most palette entries are used.
     for (std::size_t i = 0; i < pixels.size(); ++i) {
         pixels[i] = static_cast<std::uint8_t>(i * 7 % 256);
     }
@@ -141,10 +150,12 @@ void pool_round_trip() {
     // The run keeps no bytes, only each blob's key; an export reads them back (here, the uploads').
     std::map<std::uint64_t, std::vector<std::uint8_t>> bytes;
 
+    // The export's store of bytes, keyed as the run keys its blobs.
     for (const auto& b : {clut(), pixels}) {
         bytes[interface_run::blob_hash(b)] = b;
     }
 
+    // Each upload's blob is in the store, at the size the run noted.
     for (const auto& u : recipe.uploads) {
         CHECK(bytes.contains(u.blob));
         CHECK(noted.blobs.contains(u.blob) && noted.blobs[u.blob].size == bytes[u.blob].size());
@@ -162,7 +173,9 @@ void pool_round_trip() {
     CHECK(!interface_run::rebuild(recipe, [](std::uint64_t) { return nullptr; }));
     auto changed = bytes;
 
+    // Only the pixels change, picked out by their size; the palette stays.
     for (auto& [hash, blob] : changed) {
+        // The pixels are the one blob of this size.
         if (blob.size() == pixels.size()) {
             blob[5] ^= 0x55;
         }
@@ -176,6 +189,7 @@ void pool_round_trip() {
     CHECK(other && texture_pack::image_hash(*other) != name);
 }
 
+// A texture based past the GS's 14-bit block address keeps its whole base in the recipe.
 void past_fourteen_bits() {
     // The 2D layer keys a transfer drawn as itself past the chip's blocks (direct.cpp): the recipe
     // keeps the whole base.
@@ -206,9 +220,11 @@ void past_fourteen_bits() {
     CHECK(rebuilt && texture_pack::image_hash(*rebuilt) == recipe.name);
 }
 
+// An 8-bit texture noted by hand is kept once and rebuilt from its indices and palette.
 void indexed8_round_trip() {
     std::vector<std::uint8_t> indices(8 * 8);
 
+    // Indices that step by 3, wrapping past 255.
     for (std::size_t i = 0; i < indices.size(); ++i) {
         indices[i] = static_cast<std::uint8_t>(i * 3);
     }
@@ -245,10 +261,12 @@ void indexed8_round_trip() {
     CHECK(!interface_run::rebuild(bad, read));
 }
 
+// A blob's key holds its size, its first varied window of 8 bytes, and probes up to its end.
 void blob_keys() {
     // The anchor is a varied window, not a run of one byte.
     std::vector<std::uint8_t> bytes(4096, 0);
 
+    // Eight bytes of their own index, in a blob of zeros.
     for (std::size_t i = 100; i < 108; ++i) {
         bytes[i] = static_cast<std::uint8_t>(i);
     }
@@ -271,7 +289,9 @@ void blob_keys() {
     CHECK(interface_run::blob_key(std::vector<std::uint8_t>(4)).size == 4);
 }
 
+// Category ids read back as themselves, unknown ids as none, and size tells blobs apart.
 void categories() {
+    // Each category's id reads back as itself.
     for (const auto category : interface_run::kCategories) {
         CHECK(interface_run::parse_category(interface_run::category_id(category)) == category);
     }

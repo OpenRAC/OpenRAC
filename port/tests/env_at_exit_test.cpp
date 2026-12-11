@@ -32,6 +32,7 @@ constexpr int kChurnBlocks = 256;
 // The view read in main, checked at exit.
 std::optional<std::string_view> g_read;
 
+// Sets the environment variable `name` to `value` for this process.
 void set_variable(const char* name, std::string_view value) {
     const std::string text(value);
 #ifdef _WIN32
@@ -48,6 +49,7 @@ void check_at_exit() {
 
     churn.reserve(kChurnBlocks);
 
+    // Each block may take over memory a freed copy of the value left behind.
     for (int i = 0; i < kChurnBlocks; ++i) {
         churn.emplace_back(kPath.size(), '#');
     }
@@ -56,6 +58,7 @@ void check_at_exit() {
     const bool kept = g_read && *g_read == kPath;
     const bool read_again = again && *again == kPath;
 
+    // A value lost or changed at exit fails the run; CTest only sees the exit code from here.
     if (!kept || !read_again) {
         std::fprintf(
             stderr, "env.h's value was gone at exit: kept %d, read again %d\n", kept, read_again

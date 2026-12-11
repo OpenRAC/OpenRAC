@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
 // Real disc-read replacement on synthetic sectors: switching off a map must drop cached patches.
+// The expected bytes are the letters the test fills each made-up file with.
 #include <chrono>
 #include <filesystem>
 #include <fstream>
@@ -11,6 +13,7 @@
 #include "openrac/memory.h"
 
 extern "C" {
+// The game host's globals the disc reader reads, defined here in place of the host program.
 const char* openrac_game_disc_files;
 const char* openrac_game_mods_dir;
 unsigned openrac_game_mods_generation;
@@ -35,6 +38,7 @@ int main() {
     std::ofstream(root / "patches.tsv") << "1\t1\tpatch.bin\n";
     openrac_game_disc_files = folder.c_str();
 
+    // Mods on and off twice over: each switch has to drop or load the patches.
     for (int pass = 0; pass < 4; ++pass) {
         const bool active = pass % 2 != 0;
 
@@ -56,6 +60,7 @@ int main() {
         std::ofstream virtuals(root / "virtual.tsv");
         virtuals << "2\t1\tvirtual.bin\n";
 
+        // 1,025 mod-owned sectors far past the disc, so the last one can be read below.
         for (unsigned i = 0; i < 1025; ++i) {
             virtuals << 0x10000000u + i << "\t1\tvirtual.bin\n";
         }

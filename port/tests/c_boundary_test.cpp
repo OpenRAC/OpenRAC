@@ -177,6 +177,7 @@ void test_the_default_and_a_null_reporter_write_to_the_log() {
 
 // Runs the tests in the order they are written; false when one threw.
 bool run_tests() {
+    // A test that throws past the wrapper is a failure of its own, not a crash of the program.
     try {
         test_a_body_that_returns_passes_through();
         test_a_std_exception_is_reported_and_returns_the_failure_value();

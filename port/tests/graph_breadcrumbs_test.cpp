@@ -2,6 +2,8 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Checks graph crash history against explicit operation order and the bounded ring's message limit.
+// The expected messages are the labels the test gives, cut to the size limit of
+// common/breadcrumbs.h.
 #include <cstdio>
 #include <stdexcept>
 #include <string>
@@ -22,7 +24,9 @@ std::vector<std::string> messages(std::int64_t frame) {
     const auto count = crash::breadcrumbs().snapshot(snapshot);
     std::vector<std::string> result;
 
+    // Every recorded line is looked at, oldest first.
     for (std::size_t index = 0; index < count; ++index) {
+        // Lines of other test frames, or from before this run, are not this check's.
         if (snapshot[index].value != frame) {
             continue;
         }
@@ -97,6 +101,7 @@ void test_owned_exception_label() {
     const crash::BreadcrumbScope context{crash::BreadcrumbThread::Render, kFrame};
     bool interrupted = false;
 
+    // The scope's label must outlive the throw that unwinds it.
     try {
         const graph::BreadcrumbScope operation{
             "graph callback", std::string(crash::Breadcrumbs::kMessageSize * 2, 'x')
@@ -115,6 +120,7 @@ void test_owned_exception_label() {
 
     CHECK(history.size() == 2);
 
+    // Only a history of the right length has a last line to compare.
     if (history.size() == 2) {
         CHECK(history.back() == expected);
     }
@@ -137,6 +143,7 @@ void test_standalone_failures() {
 
     CHECK(count == previous + 1);
 
+    // Without the one new line there is no line to read.
     if (count != previous + 1) {
         return;
     }
@@ -147,6 +154,7 @@ void test_standalone_failures() {
 }  // namespace
 
 int main() {
+    // An exception from a test ends the run as a failure with its message.
     try {
         test_successful_operations();
         test_rejected_operations();

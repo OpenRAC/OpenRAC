@@ -3,7 +3,8 @@
 //
 // The low-latency frames' sleep (renderer/vulkan/presentation/latency_sleep.h): none until the times are
 // known, none when the processor is the slower, and otherwise one that lets a frame be queued just
-// as the graphics card is free, so that frames come as fast as two in flight would.
+// as the graphics card is free, so that frames come as fast as two in flight would. The expected
+// values are worked out from the simulated frame times each check runs.
 #include <algorithm>
 #include <cmath>
 
@@ -21,13 +22,15 @@ struct Run {
     double frame = 0.0;    // the last frame's time, start to start
     double latency = 0.0;  // the last frame's beginning to its end on the card
     double wait = 0.0;     // the last frame's wait for the card
-    double slept = 0.0;
+    double slept = 0.0;    // the last frame's sleep
 };
 
+// Runs `frames` simulated frames through `sleep` and returns the measures of the last one.
 Run run(LatencySleep& sleep, double cpu, double gpu, double between, int frames) {
     Run r;
     double now = 0.0, free = 0.0, last_start = 0.0;
 
+    // Each pass sleeps, works, waits for the card and queues one frame.
     for (int i = 0; i < frames; ++i) {
         const double slept = sleep.delay();
         const double start = now + slept;
@@ -45,6 +48,7 @@ Run run(LatencySleep& sleep, double cpu, double gpu, double between, int frames)
     return r;
 }
 
+// Returns whether `a` is within `within` of `b`.
 bool near(double a, double b, double within) {
     return std::abs(a - b) <= within;
 }

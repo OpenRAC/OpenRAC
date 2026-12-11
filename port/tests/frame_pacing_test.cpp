@@ -1,5 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
+// The frame pacing (game/common/frame_pacing.h): the frame-rate cap it picks from the setting, the
+// display's refresh and vsync, and when the next frame is due. The expected values are arithmetic
+// on the refresh rates and steps the test gives.
+
 #include <chrono>
 #include <cmath>
 
@@ -24,6 +29,7 @@ int main() {
 
     // Rendering and simulation share a thread. Quick present calls must leave
     // the next tick runnable, rather than appending a whole refresh wait.
+    // Each common refresh rate must reach its cap, give or take one frame, in one second of ticks.
     for (int refresh : {60, 100, 120, 144}) {
         const double cap = limit(120, false, true, 1.0 / refresh);
         const auto step = duration_cast<steady_clock::duration>(duration<double>(1.0 / cap));
@@ -32,6 +38,7 @@ int main() {
         steady_clock::time_point due{};
         int frames = 0;
 
+        // One second of 60 Hz simulation ticks, with frames drawn between them.
         for (int tick = 0; tick < 60; ++tick) {
             const auto tick_time =
                 start + duration_cast<steady_clock::duration>(duration<double>(tick / 60.0));
@@ -39,11 +46,14 @@ int main() {
                 start + duration_cast<steady_clock::duration>(duration<double>((tick + 1) / 60.0));
             now = std::max(now, tick_time) + milliseconds(1);
 
+            // Frames run until the next tick is due; it ends on the time check or the break below.
             while (now < next_tick) {
+                // A frame that is not due yet waits for its time.
                 if (due > now) {
                     now = due;
                 }
 
+                // The wait ran into the next tick, so the tick runs before another frame.
                 if (now >= next_tick) {
                     break;
                 }

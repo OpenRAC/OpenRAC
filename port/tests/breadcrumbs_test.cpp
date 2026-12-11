@@ -2,6 +2,9 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Independent retention, timestamp merging, owned bounded text and snapshots during writes.
+//
+// The breadcrumb history of common/breadcrumbs.h. The expected values are the entries each test
+// records itself.
 #include <atomic>
 #include <cstring>
 #include <string_view>
@@ -55,6 +58,7 @@ void test_independent_wraparound() {
     history.record(BreadcrumbThread::Main, "main retained", 0, 0);
     constexpr std::size_t kWrites = Breadcrumbs::kPerThread * 4;
 
+    // Render-thread writes wrap the render ring four times.
     for (std::size_t i = 1; i <= kWrites; ++i) {
         history.record(BreadcrumbThread::Render, "render", static_cast<std::int64_t>(i), i);
     }
@@ -64,6 +68,7 @@ void test_independent_wraparound() {
     CHECK(entries[1].value == static_cast<std::int64_t>(kWrites - Breadcrumbs::kPerThread + 1));
     CHECK(entries[Breadcrumbs::kPerThread].value == static_cast<std::int64_t>(kWrites));
 
+    // Main-thread writes wrap the main ring four times too.
     for (std::size_t i = 1; i <= kWrites; ++i) {
         history.record(BreadcrumbThread::Main, "main", static_cast<std::int64_t>(i), kWrites + i);
     }
@@ -77,6 +82,7 @@ void test_independent_wraparound() {
 void check_concurrent_snapshot(const Breadcrumbs::Snapshot& entries, std::size_t count) {
     CHECK(count <= entries.size());
 
+    // Each entry the snapshot returned is checked.
     for (std::size_t i = 0; i < count; ++i) {
         CHECK(entries[i].tick == static_cast<std::uint64_t>(entries[i].value));
         CHECK(
@@ -107,6 +113,7 @@ void test_pass_context() {
             const BreadcrumbScope nested(12);
             breadcrumb("nested pass");
         }
+        // The worker thread runs this once; it starts with no scope of its own.
         openrac::JoiningThread worker([] {
             breadcrumb("inactive worker pass");
             const BreadcrumbScope render(BreadcrumbThread::Render, 21);
@@ -138,6 +145,7 @@ void test_concurrent_snapshots() {
     Breadcrumbs history;
     std::atomic<unsigned> done{0};
 
+    // Each of the two writer threads runs this on its own ring.
     const auto writer = [&](BreadcrumbThread thread, std::string_view message) {
         // Repeated wraps make readers contend with writes to every slot.
         for (std::uint64_t i = 1; i <= 20000; ++i) {
@@ -149,6 +157,7 @@ void test_concurrent_snapshots() {
     openrac::JoiningThread main(writer, BreadcrumbThread::Main, "main complete event");
     openrac::JoiningThread render(writer, BreadcrumbThread::Render, "render complete event");
 
+    // Snapshots are taken and checked until both writers are done.
     do {
         Breadcrumbs::Snapshot entries{};
         const auto count = history.snapshot(entries);

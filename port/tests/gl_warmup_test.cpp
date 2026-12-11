@@ -6,6 +6,8 @@
 // touching the game's target or leaving its state changed; the states' file is saved. The cache
 // folder is the test's own. Skipped (exit 77) where no OpenGL context can be made, or on the
 // Vulkan backend, which makes its pipelines ahead on its own.
+//
+// The expected counts are the blend states each step draws.
 
 #include <chrono>
 #include <cstdint>
@@ -29,6 +31,7 @@ namespace {
 using namespace openrac::gl;
 namespace gl_warmup = openrac::renderer::gl_warmup;
 
+// The GL enums for the current program and the draw framebuffer (documented: the OpenGL 4.1 spec).
 constexpr GLenum kCurrentProgram = 0x8B8D;
 constexpr GLenum kDrawFramebufferBinding = 0x8CA6;
 
@@ -46,6 +49,7 @@ void main() {
 }
 )";
 
+// Sets the environment variable `name` to `value` for this process.
 void set_variable(const char* name, const std::string& value) {
 #if defined(_WIN32)
     _putenv_s(name, value.c_str());
@@ -84,6 +88,7 @@ int main() {
     openrac::test::GlContext context;
     std::string why;
 
+    // With no OpenGL context, or on Vulkan, there is nothing to warm up here.
     if (!context.open(why) || is_vulkan()) {
         std::printf("SKIP: no OpenGL context: %s\n", why.c_str());
         return openrac::test::kSkip;

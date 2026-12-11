@@ -4,7 +4,8 @@
 // Tests the energy material's effects (game/common/frontend/energy_effects.h, interface 1.25): which
 // materials give a look (paint with its effects bit too, 1.39), the colour an effect quad takes at
 // its own brightness, brighter with the level, and a particle's corners spread from its centre.
-// Needs no game and no window.
+// Needs no game and no window. The expected values are the material bits and colours the test
+// sets, and the sizes worked out from them.
 
 #include <cmath>
 #include <cstdint>
@@ -18,8 +19,8 @@ namespace energy = openrac::frontend::energy;
 
 // A quad as the renderer's EffectQuad holds one: four corners and four colour words.
 struct Quad {
-    float corner[4][4];
-    std::uint32_t rgba[4];
+    float corner[4][4];     // The corners in world space.
+    std::uint32_t rgba[4];  // The corners' colours as the chip's words.
 };
 
 // Returns channel `shift` of the chip's word `abgr`.

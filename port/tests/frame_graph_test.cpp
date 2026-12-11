@@ -136,6 +136,8 @@ void test_partial_image_contents() {
     CHECK(!layers.compile());
 }
 
+// Checks that each imported mip range keeps its own state, and that an undefined or overlapping
+// range is refused.
 void test_imported_subresource_states() {
     constexpr graph::ImageRange base{graph::Aspect::Colour, 0, 1};
     constexpr graph::ImageRange written{graph::Aspect::Colour, 1, 1, 1};
@@ -219,6 +221,7 @@ void test_read_write_hazards() {
 
     CHECK(plan.has_value());
 
+    // Every pass after the first waits on the one before, in the general layout.
     for (unsigned pass = 1; pass < 4; ++pass) {
         CHECK(plan->passes[pass].barriers.size() == 1);
         CHECK(plan->passes[pass].barriers[0].before.layout == Layout::General);
@@ -277,6 +280,7 @@ void test_all_readers_after_writer() {
     CHECK(edge(*plan, 0, 2, buffer->index));
 }
 
+// Checks that a barrier before a write waits only for readers of the bytes it overwrites.
 void test_writer_scope_excludes_disjoint_reader() {
     graph::Graph builder;
     const auto buffer = builder.import_buffer("buffer", {{1, 0}, 32});
@@ -626,6 +630,7 @@ void test_transfer_command_contract() {
     CHECK(!commands.validate(pass));
 }
 
+// Checks that a compute pass takes only dispatches and a raster pass only draws.
 void test_pipeline_command_contract() {
     const graph::Dispatch dispatch{{2, 1, 1}};
     const graph::Draw draw{3, 1, 0, 0};
@@ -647,6 +652,7 @@ void test_pipeline_command_contract() {
     CHECK(!graph::validate_pipeline_command(resource_free, draw));
 }
 
+// Checks that a buffer copy's declared ranges must match its commands, including after a remap.
 void test_buffer_copy_contract() {
     graph::Graph builder;
     const auto from = builder.import_buffer("from", {{1, 0}, 64}).value();
@@ -693,6 +699,8 @@ void test_buffer_copy_contract() {
     CHECK(disjoint.validate(disjoint.declarations("disjoint alias")));
 }
 
+// Checks that a handle from another or a cleared builder is refused, and a moved builder keeps
+// its plan.
 void test_handle_ownership() {
     graph::Graph builder;
     const auto texture = image(builder, 1);
@@ -742,6 +750,7 @@ void test_handle_ownership() {
     ));
 }
 
+// Checks that the plan cache hits only on equal imports and still validates every miss.
 void test_cached_validation() {
     graph::PlanCache cache;
 
@@ -769,6 +778,7 @@ void test_cached_validation() {
     CHECK(written && *written != original);
     CHECK(written.value()->passes[0].barriers.at(0).before == kBufferWrite);
 
+    // Each offset is a new key, so the cache fills past its size and evicts the original.
     for (unsigned index = 1; index <= 32; ++index) {
         CHECK(compile(cache, true, 64, {index, 32}));
     }
@@ -802,6 +812,7 @@ void test_cached_validation() {
     CHECK(published.expired());
 }
 
+// Checks that a cached plan can be rebound to new imports only where its barriers stay the same.
 void test_rebound_plan() {
     const auto make_graph =
         [](std::uint64_t identity, std::uint64_t offset, bool defined = true, bool writes = false) {
@@ -814,6 +825,7 @@ void test_rebound_plan() {
                     )
                     .value();
 
+            // A write before the read gives the plan a dependency for the rebind check.
             if (writes) {
                 builder.add_pass({"write", {}, {{buffer, {0, 16}, kBufferWrite}}});
             }
@@ -854,6 +866,7 @@ void test_rebound_plan() {
     CHECK(overlapping->passes.back().barriers.size() == 1);
 }
 
+// Checks that a cleared builder keeps no label, pass or resource of the graph before it.
 void test_reused_builder() {
     graph::Graph builder;
     const auto original = builder.import_image("previous image label", {{1, 0}}).value();
@@ -895,17 +908,20 @@ void test_reused_builder() {
     CHECK(old_plan.resources.front().name == "previous image label");
 }
 
+// Checks that an import may borrow the name of a resource already in the same builder.
 void test_borrowed_import_name() {
     graph::Graph builder;
 
     CHECK(builder.import_image("depth", {{1, 0}}));
 
+    // Each import grows the resource list, which must not move the borrowed name.
     for (unsigned identity = 2; identity <= 32; ++identity) {
         CHECK(builder.import_image(builder.resources().front().name, {{identity, 0}}));
         CHECK(builder.resources().back().name == "depth");
     }
 }
 
+// Checks that optional passes whose output nobody reads are culled, with their edges and barriers.
 void test_cull_unused_passes() {
     graph::Graph builder;
     const auto scratch = builder.import_buffer("scratch", {{1, 0}, 64}).value();
@@ -939,6 +955,7 @@ void test_cull_unused_passes() {
     CHECK(plan.describe().find("pass 0 culled overwritten") != std::string::npos);
 }
 
+// Checks that a producer under a partial write is kept, and a culled pass is still validated.
 void test_cull_partial_writes_and_validation() {
     graph::Graph builder;
     const auto image = builder.import_image("image", {{1, 0}}).value();
@@ -960,6 +977,7 @@ void test_cull_partial_writes_and_validation() {
     CHECK(!builder.compile());
 }
 
+// Checks that the plan cache keys on whether a pass may be culled.
 void test_cached_cull_policy() {
     graph::PlanCache cache;
 
@@ -977,6 +995,7 @@ void test_cached_cull_policy() {
     CHECK(compile(true) == culled);
 }
 
+// Prints the plan of a small shadow combine and lighting graph, for the `--dump` option.
 void dump_shadow_example() {
     graph::Graph builder;
 
@@ -996,6 +1015,7 @@ void dump_shadow_example() {
 
     CHECK(plan.has_value());
 
+    // A failed compile is already a failed check; there is no plan to print.
     if (plan) {
         std::printf("%s", plan->describe().c_str());
     }
@@ -1041,6 +1061,7 @@ int main(int argc, char** argv) {
         test_cull_partial_writes_and_validation();
         test_cached_cull_policy();
 
+        // The example is printed only when asked for, so a normal run stays quiet.
         if (argc == 2 && std::string_view(argv[1]) == "--dump") {
             dump_shadow_example();
         }

@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Camera-tool lifecycle and finite clip geometry; no SDL window, GPU or retail data is needed.
+// The expected values are geometry worked out from the made-up camera poses and lenses below.
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -107,6 +108,7 @@ void test_review_placement() {
     CHECK(input.camera.position == frame.placement->position);
 }
 
+// The lighting review a placement asks for applies only while the freecam is on and in that slot.
 void test_review_lighting_requires_active_freecam() {
     frontend::CameraDebugFrame frame;
 
@@ -114,6 +116,7 @@ void test_review_lighting_requires_active_freecam() {
     frame.placement = frontend::CameraDebugPlacement{2, {20, 30, 40}, {0, 1, 0}, 1};
     CHECK(!frame.review_lighting_for(2));
 
+    // Two lighting modes, so the review is seen to hand back the mode it was given.
     for (int mode : {0, 4}) {
         frame.placement->lighting = mode;
         CHECK(frame.review_lighting_for(2) == mode);
@@ -167,6 +170,7 @@ void test_culling_targets() {
     frame.settings.enabled = true;
     frame.settings.mode = frontend::CameraDebugMode::CullingInspection;
 
+    // Every inspection target, from none to the last.
     for (int target = 0; target <= 4; ++target) {
         frame.settings.culling_target = target;
         input.camera = camera();
@@ -311,12 +315,14 @@ void check_clip(const renderer::Mat4& clip) {
     CHECK(renderer::append_debug_frustum(lines, clip, {1, 1, 0}));
     CHECK(lines.size() == 24);
 
+    // Each endpoint of the frustum's twelve edges must lie on a clip-space corner.
     for (const auto& vertex : lines) {
         const auto point = renderer::transform_point(clip, vertex.position);
 
         const float w = clip[3] * vertex.position[0] + clip[7] * vertex.position[1]
                         + clip[11] * vertex.position[2] + clip[15];
 
+        // A corner has every coordinate at plus or minus w.
         for (float coordinate : point) {
             CHECK(std::abs(std::abs(coordinate / w) - 1) < .002f);
         }
@@ -331,6 +337,7 @@ void test_clip_geometry() {
     check_clip(renderer::multiply(view.projection, view.view));
     const auto shadows = scene::sun_cascades(view, {1, 2, -3}, {-100, -100, -20}, {100, 100, 100});
 
+    // Each shadow cascade's box follows the same edge convention.
     for (const auto& clip : shadows.matrices) {
         check_clip(clip);
     }
@@ -341,6 +348,7 @@ void test_clip_geometry() {
     CHECK(lines.empty());
 }
 
+// Returns the distance between two points.
 float distance(const renderer::Vec3& a, const renderer::Vec3& b) {
     const float x = a[0] - b[0], y = a[1] - b[1], z = a[2] - b[2];
 
@@ -351,6 +359,7 @@ float distance(const renderer::Vec3& a, const renderer::Vec3& b) {
 float turn_apart(const renderer::Mat4& a, const renderer::Mat4& b) {
     float most = 0;
 
+    // The nine cells of the matrix's rotation part, past the translation column.
     for (const int i : {0, 1, 2, 4, 5, 6, 8, 9, 10}) {
         most = std::max(
             most, std::abs(a[static_cast<std::size_t>(i)] - b[static_cast<std::size_t>(i)])
@@ -369,8 +378,11 @@ float angle_apart(const renderer::Mat4& a, const renderer::Mat4& b) {
     return 2 * std::acos(std::min(d, 1.0f));
 }
 
+// Returns whether every cell of `m` is a finite number.
 bool finite(const renderer::Mat4& m) {
+    // Every cell is looked at until one is not finite.
     for (const float v : m) {
+        // One NaN or infinity in the matrix makes it not finite.
         if (!std::isfinite(v)) {
             return false;
         }
@@ -389,6 +401,7 @@ void fly_away(frontend::DebugCamera& tools, frontend::CameraDebugFrame& frame) {
     frame.controls.back = true;
     frame.controls.look_x = 60;  // about 50 degrees in all
 
+    // Five frames of flying back while turning take the freecam away from the game camera.
     for (int i = 0; i < 5; ++i) {
         input.camera = camera();
         tools.apply(input, frame, 1);
@@ -430,6 +443,7 @@ void test_glide_back() {
     CHECK(left > 1);
     CHECK(turned > .5f);
 
+    // Nineteen frames of 0.1 s inside the two-second glide, each closer to the game camera.
     for (int i = 0; i < 19; ++i) {
         frame.since_off += .1f;
         input.camera = game;
@@ -469,6 +483,7 @@ void test_glide_follows_target() {
     renderer::FrameInput input;
     auto game = camera();
 
+    // The game camera moves on 0.5 units every 0.05 s frame for longer than the one-second glide.
     for (int i = 0; i < 25; ++i) {
         frame.since_off += .05f;
         game.position[0] += .5f;
@@ -555,6 +570,7 @@ void test_glide_rotations() {
 
     CHECK(turn_apart(round, eye.view) < 1e-5f);
 
+    // The view's translation, cells 12 to 14, survives the round trip too.
     for (int i = 12; i < 15; ++i) {
         CHECK(
             std::abs(round[static_cast<std::size_t>(i)] - eye.view[static_cast<std::size_t>(i)])
@@ -562,11 +578,13 @@ void test_glide_rotations() {
         );
     }
 
+    // A glide to the opposite view and to the same view.
     for (const auto& target : {behind, ahead}) {
         scene::CameraGlide glide;
 
         glide.start(ahead, {0, 0, 0}, 1);
 
+        // Twelve steps of 0.1 s run past the one-second glide.
         for (int i = 0; i < 12; ++i) {
             renderer::Mat4 view = target;
             renderer::Vec3 position{1, 2, 3};
@@ -594,6 +612,7 @@ void test_glide_arc() {
     CHECK(distance(scene::arc(front, behind, hero, 0), front) < 1e-5f);
     CHECK(distance(scene::arc(front, behind, hero, 1), behind) < 1e-4f);
 
+    // Twenty-one points along the arc, both ends included.
     for (int i = 0; i <= 20; ++i) {
         const auto at = scene::arc(front, behind, hero, static_cast<float>(i) / 20);
 
@@ -616,6 +635,7 @@ void test_glide_arc() {
     frame.pivot = renderer::Vec3{9, 9, 3};
     renderer::FrameInput input;
 
+    // Twenty-one frames of 0.1 s, past the end of the glide back.
     for (int i = 0; i < 21; ++i) {
         frame.since_off += .1f;
         input.camera = game;
@@ -649,6 +669,7 @@ void test_glide_walls() {
     glide.start(renderer::look_along(start, {0, 1, 0}, {0, 0, 1}), start, 2);
     const auto target = renderer::look_along(end, {0, -1, 0}, {0, 0, 1});
 
+    // Steps of 0.1 s up to 2.4 s, past the two-second glide.
     for (int i = 1; i < 25; ++i) {
         renderer::Mat4 view = target;
         renderer::Vec3 position = end;
@@ -660,6 +681,7 @@ void test_glide_walls() {
         CHECK(position[0] < 2);  // never past the wall
         CHECK(walls.clear(hero, position) == 1);
 
+        // Once the glide is over, the eye is exactly on the target.
         if (!glide.active()) {
             CHECK(position == end);
             CHECK(view == target);
@@ -671,6 +693,7 @@ void test_glide_walls() {
     CHECK(std::abs(scene::glide_ease(1) - 1) < 1e-5f);
     float last = 0;
 
+    // The ease never goes back over fifty steps from 0 to 1.
     for (int i = 1; i <= 50; ++i) {
         const float e = scene::glide_ease(static_cast<float>(i) / 50);
 
@@ -691,6 +714,7 @@ void test_glide_hero_runs_past() {
     glide.start(renderer::look_along(start, {-1, 0, 0}, {0, 0, 1}), start, 3);
     renderer::Vec3 last = start;
 
+    // Three seconds at 60 frames a second, while the hero runs toward and past the eye.
     for (int i = 1; i < 180; ++i) {
         const float hero_x = .05f * static_cast<float>(i);  // 3 units a second toward +x
         const renderer::Vec3 pivot{hero_x, 0, 1};

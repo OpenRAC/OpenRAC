@@ -4,6 +4,7 @@
 // The controls files (platform/controls_file.h) and the store that layers them over the defaults
 // (game/common/controls_store.h): lines kept, a newer format left alone, the global file under the
 // game's, every reset, the move of a settings file's bindings, and a file changed on disk.
+// The expected values follow from the file texts each test writes.
 
 #include <filesystem>
 #include <fstream>
@@ -24,6 +25,7 @@ using openrac::platform::Button;
 using openrac::platform::ControlsFile;
 using openrac::platform::Layer;
 
+// Returns the whole text of the file at `path`, or an empty text when it cannot be read.
 std::string read_file(const fs::path& path) {
     std::ifstream in(path);
     std::ostringstream text;

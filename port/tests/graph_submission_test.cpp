@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
 //
-// Checks submission ordering, recording scopes and completion-gated retirement.
+// Checks submission ordering, recording scopes and completion-gated retirement. Expected values
+// are the streams, semaphores and counts each test builds, and the fixed frame plan is compared
+// with the general scheduler's plan for the same streams.
 #include <algorithm>
 #include <array>
 #include <memory>
@@ -23,6 +25,7 @@ void test_recording_scope() {
     CHECK(!graph::recording_active());
     bool rejected = false;
 
+    // Work outside a compiled pass's scope is refused.
     try {
         graph::require_recording();
     } catch (const std::logic_error&) {
@@ -38,6 +41,7 @@ void test_recording_scope() {
     CHECK(scope_plan);
     const auto& work = scope_plan->passes[0];
 
+    // A scope that a throw leaves still unwinds, inner and outer.
     try {
         const graph::RecordingScope outer(work);
 
@@ -54,6 +58,7 @@ void test_recording_scope() {
     CHECK(!graph::recording_active());
     rejected = false;
 
+    // An export pass may not open a scope for native work.
     try {
         const graph::PlannedPass export_pass{"export", graph::PassKind::Export, {}};
         const graph::RecordingScope invalid(export_pass);
@@ -76,6 +81,7 @@ void test_submission_batches() {
 
     CHECK(plan);
 
+    // The plan's fields are read only when it compiled; the check above reports a failure.
     if (plan) {
         CHECK((plan->order == std::vector<unsigned>{0, 1, 2}));
         CHECK(plan->batches.size() == 2);
@@ -128,16 +134,20 @@ void test_submission_validation() {
     CHECK(signalled.compile()->batches.size() == 2);
 }
 
+// The fixed frame plan gives the same batches as the general scheduler for every frame shape.
 void test_frame_submission() {
     constexpr graph::PresentImage image{20, 2, 11};
 
+    // Frames with and without a presentation pass, and with and without an acquired image.
     for (const std::uint64_t present : {0, 3}) {
+        // Semaphore 10 stands for an acquired image; 0 for none.
         for (const std::uint64_t acquired : {0, 10}) {
             graph::SubmissionGraph scheduler;
             graph::CommandStream upload{"upload", 1};
             graph::CommandStream draw{"draw", 2, {0}};
             graph::CommandStream screen{"present", 3, {1}};
 
+            // An acquired image is waited on by the first pass that uses it.
             if (acquired) {
                 auto& first_consumer = present ? screen : upload;
 
@@ -150,6 +160,7 @@ void test_frame_submission() {
             scheduler.add_stream(std::move(upload));
             scheduler.add_stream(std::move(draw));
 
+            // Without a presentation pass, the draw signals the image as ready.
             if (present) {
                 scheduler.add_stream(std::move(screen));
             }
@@ -162,6 +173,7 @@ void test_frame_submission() {
                     .value();
             CHECK(actual.batch_count() == expected.batches.size());
 
+            // Each batch matches the general plan's batch at its place.
             for (std::size_t i = 0; i < actual.batch_count(); ++i) {
                 const auto batch = actual.batch(i);
                 const auto& reference = expected.batches.at(i);
@@ -191,11 +203,14 @@ void test_submission_lifetime() {
     graph::SubmissionLifetime lifetime;
     unsigned destroyed = 0;
 
+    // A resource that counts its own destruction.
     struct Resource {
-        unsigned& destroyed;
+        unsigned& destroyed;  // The count, owned by the test.
 
+        // Makes a resource that counts into `count`.
         explicit Resource(unsigned& count) : destroyed(count) {}
 
+        // Counts the destruction.
         ~Resource() { ++destroyed; }
     };
 
@@ -223,11 +238,13 @@ void test_submission_lifetime() {
 
     std::array<std::shared_ptr<int>, 96> resources;
 
+    // More owners than the membership table's first 64 slots, so it grows.
     for (auto& held : resources) {
         held = std::make_shared<int>(0);
         lifetime.retain(held);
     }
 
+    // The same owners again, which are held once each.
     for (const auto& held : resources) {
         lifetime.retain(held);
     }
@@ -245,6 +262,7 @@ void test_submission_lifetime() {
 }  // namespace
 
 int main() {
+    // A test that throws is reported as a failure, not let out of main.
     try {
         test_recording_scope();
         test_submission_batches();

@@ -2,6 +2,8 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Checks compatibility transfer contracts, draw batching and compute mip-chain sampling.
+// The expected values are the colours each test clears or draws, and the graph's own rules: what
+// a pass must declare, and when contents are defined.
 #include <algorithm>
 #include <array>
 #include <cstdio>
@@ -36,6 +38,7 @@ using namespace openrac;
 using namespace gl;
 namespace graph = renderer::graph;
 
+// Clears all of `target` to `colour`, with no scissor or colour mask in the way.
 void clear_target(const renderer::FrameBuffer& target, std::array<float, 4> colour) {
     glBindFramebuffer(GL_FRAMEBUFFER, target.id());
     glViewport(0, 0, target.width(), target.height());
@@ -45,6 +48,7 @@ void clear_target(const renderer::FrameBuffer& target, std::array<float, 4> colo
     glClear(GL_COLOR_BUFFER_BIT);
 }
 
+// Checks that every pixel of `target` is `colour`, and prints the first one that is not.
 void check_pixels(
     const renderer::FrameBuffer& target,
     std::array<std::uint8_t, 4> colour,
@@ -54,7 +58,9 @@ void check_pixels(
 
     CHECK(pixels.size() == static_cast<std::size_t>(target.width() * target.height()) * 4);
 
+    // Each pixel's four bytes in turn; the first wrong one ends the check.
     for (std::size_t offset = 0; offset + 4 <= pixels.size(); offset += 4) {
+        // One wrong pixel is named; the rest would only repeat it.
         if (!std::equal(colour.begin(), colour.end(), pixels.begin() + offset)) {
             std::fprintf(
                 stderr,
@@ -77,9 +83,11 @@ void check_pixels(
     }
 }
 
+// Checks that `record` is refused with an error naming the graph when no pass is open.
 void check_requires_pass(const std::function<void()>& record) {
     bool rejected = false;
 
+    // The refusal is a logic_error; any other exception fails the test run.
     try {
         record();
     } catch (const std::logic_error& error) {
@@ -89,7 +97,9 @@ void check_requires_pass(const std::function<void()>& record) {
     CHECK(rejected);
 }
 
+// Checks that a colour blit into a multisampled target is captured and gives the expected pixels.
 void test_multisample_colour_blit(test::GlContext& context) {
+    // A device with no multisampling has nothing to test here.
     if (renderer::FrameBuffer::max_samples() < 2) {
         return;
     }
@@ -153,6 +163,7 @@ void test_multisample_colour_blit(test::GlContext& context) {
     CHECK(vkgl::test_poison_discards(false));
 }
 
+// Adds a pass `name` to `execution` that copies all of `from` into `to`.
 void add_full_copy(
     vkgl::GraphExecution& execution,
     const char* name,
@@ -169,6 +180,7 @@ void add_full_copy(
     CHECK(execution.add_pass(std::move(pass), std::move(commands)));
 }
 
+// Checks that an exported producer runs whether or not its later reader is culled.
 void test_culled_export_consumer() {
     renderer::FrameBuffer source, output;
     std::string error;
@@ -176,6 +188,7 @@ void test_culled_export_consumer() {
     CHECK(source.create_colour(4, 4, error));
     CHECK(output.create_colour(4, 4, error));
 
+    // Once with a reader that always runs, once with one that may be culled.
     for (const bool cull_reader : {false, true}) {
         clear_target(source, {1, 0, 0, 1});
         clear_target(output, {0, 0, 1, 1});
@@ -206,6 +219,7 @@ void test_culled_export_consumer() {
     }
 }
 
+// Checks that a copy exported as a transfer source leaves its image in the transfer source layout.
 void test_transfer_export_keeps_producer() {
     renderer::FrameBuffer source, output;
     std::string error;
@@ -243,6 +257,7 @@ void test_transient_colour_reuse() {
     renderer::FrameBuffer red, first;
     std::string error;
 
+    // The two targets every case shares.
     for (auto* target : {&red, &first}) {
         CHECK(target->create_colour(extent[0], extent[1], error));
     }
@@ -254,6 +269,7 @@ void test_transient_colour_reuse() {
     stats::begin_frame(stats::FrameKind::Tick, tick);
     double shared_bytes = 0;
 
+    // Disjoint lifetimes, overlapping ones, then disjoint ones of different sizes.
     for (const auto& [overlap, same_extent] :
          {std::pair{false, true}, std::pair{true, true}, std::pair{false, false}}) {
         const auto second_extent = same_extent ? extent : std::array{128, 256};
@@ -296,13 +312,16 @@ void test_transient_colour_reuse() {
 
         CHECK(measured);
 
+        // The bytes are compared only between the two cases of one size.
         if (measured && same_extent) {
             const auto bytes = std::ranges::find_if(measured->gauges, [](const auto& item) {
                 return item.first == "graph transient image bytes";
             });
             CHECK(bytes != measured->gauges.end());
 
+            // A missing gauge has already failed the check above.
             if (bytes != measured->gauges.end()) {
+                // Overlapping lifetimes need twice the bytes of the shared slot measured before.
                 if (overlap) {
                     CHECK(shared_bytes > 0 && bytes->second == 2 * shared_bytes);
                     std::printf(
@@ -311,6 +330,7 @@ void test_transient_colour_reuse() {
                         shared_bytes
                     );
                 } else {
+                    // Disjoint lifetimes: the bytes of one shared slot, kept for the next case.
                     shared_bytes = bytes->second;
                 }
             }
@@ -399,6 +419,7 @@ void test_transfer_declarations() {
 
     CHECK(!undeclared);
 
+    // The refusal names the missing declaration.
     if (!undeclared) {
         CHECK(undeclared.error().message.find("declaration") != std::string::npos);
     }
@@ -457,6 +478,7 @@ void test_transfer_declarations() {
     check_pixels(destination, {255, 0, 0, 255});
 }
 
+// Checks that an upload from a buffer is refused when its declared range is too short.
 void test_transfer_buffer_range() {
     renderer::FrameBuffer destination;
     std::string error;
@@ -488,6 +510,7 @@ void test_transfer_buffer_range() {
     });
     CHECK(!result);
 
+    // The refusal names the buffer access.
     if (!result) {
         CHECK(result.error().message.find("buffer access") != std::string::npos);
     }
@@ -565,6 +588,7 @@ void test_stencil_only_copy(int samples, bool discard_depth = false) {
     glDepthMask(GL_TRUE);
     glStencilMask(0xff);
 
+    // Different depth and stencil in each, so a copy of the wrong aspect shows.
     for (const auto& entry : {std::pair{source.id(), 7}, std::pair{destination.id(), 3}}) {
         glBindFramebuffer(GL_FRAMEBUFFER, entry.first);
         glClearDepth(entry.second == 7 ? .25 : .75);
@@ -578,12 +602,14 @@ void test_stencil_only_copy(int samples, bool discard_depth = false) {
         glBlitFramebuffer(0, 0, 4, 4, 0, 0, 4, 4, GL_STENCIL_BUFFER_BIT, GL_NEAREST);
     };
 
+    // With the source's depth discarded, the stencil copy must still not read or write depth.
     if (discard_depth) {
         glBindFramebuffer(GL_FRAMEBUFFER, source.id());
         constexpr GLenum depth = GL_DEPTH_ATTACHMENT;
 
         glInvalidateFramebuffer(GL_FRAMEBUFFER, 1, &depth);
 
+        // A multisampled source also gets stencil clears after the discard, depth test off and on.
         if (samples > 1) {
             // A stencil clear in an open pass must leave discarded depth undefined.
             glClearStencil(7);
@@ -668,6 +694,7 @@ void main(){result=vec4(0,1,0,1);}
     glStencilMask(0xff);
 }
 
+// Checks that a compute shader's read of a texture's mip chain is captured and samples mip one.
 void test_compute_mip_chain() {
     renderer::Shader shader;
     renderer::FrameBuffer target;
@@ -714,6 +741,7 @@ void main(){colour=packUnorm4x8(textureLod(tex_T0,vec2(.5),1.0));}
     glDeleteTextures(1, &texture);
 }
 
+// Checks that a colour exported to fragment sampling can be sampled in compute in a later scope.
 void test_single_mip_visibility_between_shader_stages() {
     renderer::FrameBuffer source, target;
     renderer::Shader shader;
@@ -773,6 +801,7 @@ void main(){colour=packUnorm4x8(texelFetch(tex_T0,ivec2(0),0));}
     glDeleteBuffers(1, &buffer);
 }
 
+// Checks that two unrelated images' barriers are batched: one with synchronization2, two without.
 void test_independent_image_barriers() {
     renderer::FrameBuffer sampled, copied;
     std::string error;
@@ -813,6 +842,7 @@ void test_independent_image_barriers() {
     check_pixels(copied, {0, 255, 0, 255});
 }
 
+// Checks that each mip's layout and defined contents carry over from one scope to the next.
 void test_mip_state_between_scopes() {
     unsigned texture = 0;
 
@@ -899,6 +929,7 @@ void test_mip_state_between_scopes() {
     glDeleteTextures(1, &texture);
 }
 
+// Returns whether a pass may sample `texture`: false when its contents are not all written.
 bool can_sample_colour(unsigned texture) {
     vkgl::GraphExecution scope;
     const auto image = scope.import_image("colour texture", texture).value();
@@ -909,6 +940,7 @@ bool can_sample_colour(unsigned texture) {
     );
     const auto result = scope.run([](unsigned) {});
 
+    // The only refusal expected is the read of unwritten contents.
     if (!result) {
         CHECK(result.error().message.find("read of unwritten contents") != std::string::npos);
     }
@@ -916,6 +948,7 @@ bool can_sample_colour(unsigned texture) {
     return static_cast<bool>(result);
 }
 
+// Checks that a copy of one texel needs a partial declaration, and keeps or discards the rest.
 void test_partial_copy_contents() {
     renderer::FrameBuffer source;
     std::string error;
@@ -932,10 +965,12 @@ void test_partial_copy_contents() {
         glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 4, 4, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
     };
 
+    // A full declaration, then partial ones that keep or discard what the copy does not cover.
     for (const auto [partial, contents] :
          {std::pair{false, vkgl::InitialContents::Preserve},
           std::pair{true, vkgl::InitialContents::Preserve},
           std::pair{true, vkgl::InitialContents::Discard}}) {
+        // Contents to discard must be defined first, so the discard is what undefines them.
         if (contents == vkgl::InitialContents::Discard) {
             upload_full_image();
             CHECK(can_sample_colour(texture));
@@ -964,6 +999,7 @@ void test_partial_copy_contents() {
         });
         CHECK(static_cast<bool>(result) == partial);
 
+        // A full declaration of a one-texel copy is refused, and says why.
         if (!partial && !result) {
             CHECK(result.error().message.find("partial declaration") != std::string::npos);
         }
@@ -976,6 +1012,7 @@ void test_partial_copy_contents() {
     glDeleteTextures(1, &texture);
 }
 
+// Checks that a discard in a pass the run never reaches leaves the contents defined.
 void test_unreached_discard_preserves_contents() {
     renderer::FrameBuffer target;
     std::string error;
@@ -1003,6 +1040,7 @@ void test_unreached_discard_preserves_contents() {
     check_pixels(target, {0, 0, 255, 255});
 }
 
+// Checks that an indirect draw runs only when its argument buffer is declared.
 void test_indirect_requires_arguments() {
     renderer::FrameBuffer target;
     renderer::Shader shader;
@@ -1036,6 +1074,7 @@ void main(){result=vec4(0,1,0,1);})",
     glDisable(GL_DEPTH_TEST);
     glDisable(GL_BLEND);
 
+    // Once without the argument buffer declared, then with it.
     for (const bool declare : {false, true}) {
         clear_target(target, {0, 0, 1, 1});
         vkgl::GraphExecution execution;
@@ -1055,6 +1094,7 @@ void main(){result=vec4(0,1,0,1);})",
             execution.read_buffer("indices", index, graph::Stage::VertexInput).value()
         );
 
+        // The draw's arguments are read at the indirect stage.
         if (declare) {
             const auto command = execution.import_buffer("draw arguments", args).value();
 
@@ -1081,12 +1121,14 @@ void main(){result=vec4(0,1,0,1);})",
     glDeleteVertexArrays(1, &array);
 }
 
+// Checks that an output's contents stay defined after a stored, discarded or interrupted write.
 void test_attachment_validity_between_scopes() {
     renderer::FrameBuffer target;
     std::string error;
 
     CHECK(target.create_colour(4, 4, error));
 
+    // A kept write, a discarded write, and a kept write that throws before it ends.
     for (const auto [store, fail] :
          {std::pair{graph::Store::Preserve, false},
           std::pair{graph::Store::Discard, false},
@@ -1108,6 +1150,7 @@ void test_attachment_validity_between_scopes() {
         const auto recorded = write.run([&](unsigned) {
             clear_target(target, {1, 0, 0, 1});
 
+            // An interrupted write: the run must fail and leave the output undefined.
             if (fail) {
                 throw std::runtime_error("interrupted output");
             }
@@ -1123,6 +1166,7 @@ void test_attachment_validity_between_scopes() {
     check_pixels(target, {0, 255, 0, 255});
 }
 
+// Checks that a texture can be sampled only once an upload has covered all of it.
 void test_single_mip_partial_upload() {
     unsigned texture = 0;
 
@@ -1145,6 +1189,7 @@ void test_single_mip_partial_upload() {
     glDeleteTextures(1, &texture);
 }
 
+// Checks that a material may sample only the mips its pass declared.
 void test_bindless_material_range() {
     namespace native = vkgl::detail;
     unsigned texture = 0;
@@ -1171,6 +1216,7 @@ void test_bindless_material_range() {
     CHECK(execution.run([&](unsigned) {
         native::validate_material_sampler(base);
 
+        // The undeclared mip must be refused with a runtime_error.
         try {
             native::validate_material_sampler(mip);
             CHECK(false);
@@ -1191,6 +1237,7 @@ void test_bindless_material_range() {
     glDeleteTextures(1, &texture);
 }
 
+// Checks that the upscaled texture's sampler is used only once it is marked ready.
 void test_inactive_material_sampler() {
     renderer::FrameBuffer output;
     renderer::Shader shader;
@@ -1249,6 +1296,7 @@ void main() {
     glActiveTexture(GL_TEXTURE0);
 }
 
+// Checks that a material read of contents discarded earlier is refused.
 void test_discarded_material_contents() {
     namespace native = vkgl::detail;
     renderer::FrameBuffer source;
@@ -1275,11 +1323,13 @@ void test_discarded_material_contents() {
     CHECK(prepared);
     CHECK(!result);
 
+    // The refusal names the unwritten contents.
     if (!result) {
         CHECK(result.error().message.find("unwritten contents") != std::string::npos);
     }
 }
 
+// Checks that a copy into an outside image sets its layout, and a copy of unwritten contents fails.
 void test_external_view_copy() {
     namespace native = vkgl::detail;
 
@@ -1306,6 +1356,7 @@ void test_external_view_copy() {
     check_pixels(destination, {0, 255, 0, 255});
 }
 
+// Checks the depth and stencil of one layer of a packed image as separate states with `layers`.
 void test_packed_depth_stencil_state(unsigned layers) {
     namespace native = vkgl::detail;
     unsigned texture = 0;
@@ -1342,6 +1393,7 @@ void test_packed_depth_stencil_state(unsigned layers) {
         return scope.run([](unsigned) {});
     };
 
+    // Only the last layer's depth is cleared, so a read of all layers' depth is refused.
     if (layers > 1) {
         CHECK(!read({graph::Aspect::Depth}));
     }
@@ -1379,10 +1431,12 @@ void test_packed_depth_stencil_state(unsigned layers) {
 }  // namespace
 
 int main() {
+    // A test that throws past its checks is a failure of the program, reported once.
     try {
         test::GlContext context;
         std::string error;
 
+        // With no GL context or no Vulkan layer under it, the test is skipped.
         if (!context.open(error) || !vkgl::active()) {
             return test::kSkip;
         }

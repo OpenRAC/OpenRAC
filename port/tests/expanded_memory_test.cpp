@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
-// The larger guest arena used only by mounts with expanded level streams.
+//
+// The larger guest arena used only by mounts with expanded level streams. The expected values come
+// from the guest memory map's constants (openrac/guest.h) and arithmetic on them.
 
 #include "check.h"
 #include "openrac/guest.h"
@@ -40,6 +42,7 @@ int main() {
     GREF(std::uint32_t, 0x03FFFFFCu) = 0xC0DEC0DEu;
     CHECK(GREF(std::uint32_t, 0x03FFFFFCu) == 0xC0DEC0DEu);
 
+    // The uncached views of RAM exist only where the platform maps aliases of the arena.
     if (memory.has_aliases()) {
         CHECK(GREF(std::uint32_t, GUEST_RAM_UNCACHED + 0x03FFFFFCu) == 0xC0DEC0DEu);
         CHECK(GREF(std::uint32_t, GUEST_RAM_UNCACHED_ACCEL + 0x03FFFFFCu) == 0xC0DEC0DEu);

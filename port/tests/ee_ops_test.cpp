@@ -38,10 +38,12 @@ struct DmaStop {
     std::uint32_t address = 0;  // the register it named
 };
 
+// The stops recorded so far; only the test's one thread touches it.
 DmaStop g_stop;
 
 // The function's own words for the two scratchpad DMA channels: fromSPR (8) and toSPR (9).
 struct Channels {
+    // Each channel's CHCR, MADR, QWC, TADR and SADR registers, channel 8 then channel 9.
     std::uint32_t chcr8 = 0, madr8 = 0, qwc8 = 0, tadr8 = 0, sadr8 = 0;
     std::uint32_t chcr9 = 0, madr9 = 0, qwc9 = 0, tadr9 = 0, sadr9 = 0;
 };

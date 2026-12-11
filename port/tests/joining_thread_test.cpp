@@ -27,6 +27,7 @@ void test_the_owner_going_waits_for_its_thread() {
         std::vector<openrac::JoiningThread> threads;
         threads.reserve(kThreads);
 
+        // Each thread adds one when it runs; the vector's end joins them all.
         for (int n = 0; n < kThreads; ++n) {
             threads.emplace_back([&done] { done.fetch_add(1); });
         }
@@ -73,6 +74,7 @@ void test_a_moved_thread_is_joined_by_its_new_owner() {
 
 // Runs the tests in the order they are written; false when one threw.
 bool run_tests() {
+    // A test that throws, such as a thread that fails to start, ends the run with a message.
     try {
         test_the_owner_going_waits_for_its_thread();
         test_the_arguments_reach_the_function();

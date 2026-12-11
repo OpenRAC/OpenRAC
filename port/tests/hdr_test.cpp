@@ -3,7 +3,8 @@
 //
 // HDR output's arithmetic and choices (common/hdr.h): PQ against ST 2084's published points, the
 // game's white at paper white whatever the output, the levels the settings and the display give,
-// and the output each mode asks for (Off is SDR, whatever the display says).
+// and the output each mode asks for (Off is SDR, whatever the display says). The expected values
+// are ST 2084's published points and the arithmetic of each curve.
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -16,6 +17,7 @@ namespace {
 namespace hdr = openrac::hdr;
 using hdr::Output;
 
+// Returns whether `a` is within `tolerance` of `b`.
 bool near(float a, float b, float tolerance) {
     return std::fabs(a - b) <= tolerance;
 }
@@ -32,9 +34,11 @@ void test_pq_points() {
     CHECK(hdr::pq_encode(-5.0f) == hdr::pq_encode(0.0f));
 }
 
+// PQ rises with the light and decodes back to the nits it encoded, across the whole range.
 void test_pq_round_trip_and_order() {
     float last = -1.0f;
 
+    // Steps of 37 nits cover the range without landing on round values only.
     for (float nits = 0.0f; nits <= 10000.0f; nits += 37.0f) {
         const float signal = hdr::pq_encode(nits);
 
@@ -50,12 +54,14 @@ void test_white_at_paper_white() {
     const hdr::Rgb white{1.0f, 1.0f, 1.0f};
     const hdr::Rgb pq = hdr::encode(white, Output::Hdr10, levels);
 
+    // Each HDR10 channel of white decodes to the paper white.
     for (float c : pq) {
         CHECK(near(hdr::pq_decode(c), 250.0f, 0.1f));
     }
 
     const hdr::Rgb sc = hdr::encode(white, Output::ScRgb, levels);
 
+    // Each scRGB channel of white is the paper white in scRGB's units.
     for (float c : sc) {
         CHECK(near(c * hdr::kScRgbUnitNits, 250.0f, 1e-3f));
     }
@@ -100,6 +106,7 @@ void test_roll_off() {
     CHECK(near(far[0], 5.0f, 1e-3f) && near(far[1] / far[0], 0.5f, 1e-5f));
     float last = 1.0f;
 
+    // Brighter input never comes out darker, nor past the 5x headroom.
     for (float m = 1.0f; m < 50.0f; m += 0.25f) {
         const float out = hdr::roll_off_above_white({m, m, m}, levels)[0];
 
@@ -120,6 +127,7 @@ void test_roll_off() {
     CHECK(nits > 200.0f && nits < 1000.0f);
 }
 
+// The paper white and peak come from the settings, then the display, then the defaults.
 void test_levels() {
     const hdr::Display unknown;
     hdr::Levels l = hdr::resolve_levels(0, 0, unknown);
@@ -178,6 +186,7 @@ void test_relative_display() {
     CHECK(near(hdr::encode({1.0f, 1.0f, 1.0f}, Output::ScRgb, l)[0], 1.0f, 1e-5f));
 }
 
+// Each HDR mode asks for SDR, HDR10 or scRGB from what the display and the system say.
 void test_wanted_output() {
     const hdr::Display unknown;
     const hdr::Display sdr_display{true, false, 0.0f, 0.0f};
@@ -208,15 +217,13 @@ float hue_of(const hdr::Rgb& linear) {
     return std::atan2(lab[2], lab[1]) * 57.29578f;
 }
 
+// Returns the OKLab chroma of linear light.
 float chroma_of(const hdr::Rgb& linear) {
     const hdr::Rgb lab = hdr::linear_to_oklab(linear);
 
     return std::hypot(lab[1], lab[2]);
 }
 
-// A red-orange fire sprite added up three times: SDR stops each channel at white, so it shows
-// yellow-orange; HDR keeps the mix, so it shows red. SDR hue takes the SDR hue back and keeps
-// HDR's lightness; SDR chroma takes its saturation too; blowout and highlights as named.
 // A flame added up more and more: SDR shows it red-orange, then yellow, then white. SDR hue
 // follows it without a jump where SDR turns white, and stays yellow there instead of falling back
 // to HDR's red (a red core in a yellow flame).
@@ -227,6 +234,7 @@ void test_sdr_hue_into_white() {
     levels.look.sdr_hue = 1.0f;
     float last = plain;
 
+    // The flame brightens in small steps, so any jump in hue shows.
     for (float k = 1.0f; k <= 8.0f; k += 0.01f) {
         const float hue = hue_of(hdr::to_light({0.9f * k, 0.45f * k, 0.2f * k}, levels));
 
@@ -240,6 +248,7 @@ void test_sdr_hue_into_white() {
     const hdr::Rgb near_white = hdr::to_light({2.8f, 1.0f, 0.95f}, levels);
     const hdr::Rgb sdr{1.0f, 1.0f, std::pow(0.95f, 2.2f)};
 
+    // Each channel matches SDR's picture.
     for (int c = 0; c < 3; ++c) {
         CHECK(near(near_white[c], sdr[c], 0.002f));
     }
@@ -260,9 +269,11 @@ void test_sdr_hue_no_bands() {
     };
     float worst = 0.0f;
 
+    // A fixed seed gives the same 100000 random colours on every run.
     for (int i = 0; i < 100000; ++i) {
         const hdr::Rgb p{next() * 4.0f, next() * 4.0f, next() * 4.0f};
 
+        // Only colours above white go through the look; SDR colours are left alone.
         if (std::max({p[0], p[1], p[2]}) <= 1.02f) {
             continue;
         }
@@ -279,6 +290,9 @@ void test_sdr_hue_no_bands() {
     CHECK(worst < 0.02f);
 }
 
+// A red-orange fire sprite added up three times: SDR stops each channel at white, so it shows
+// yellow-orange; HDR keeps the mix, so it shows red. SDR hue takes the SDR hue back and keeps
+// HDR's lightness; SDR chroma takes its saturation too; blowout and highlights as named.
 void test_look_on_fire() {
     const hdr::Rgb fire{3.0f, 1.35f, 0.3f};
     const hdr::Rgb sdr{1.0f, 1.0f, std::pow(0.3f, 2.2f)};
@@ -315,6 +329,7 @@ void test_look_on_fire() {
     levels.look.highlights = 0.0f;
     const hdr::Rgb flat = hdr::to_light(fire, levels);
 
+    // Each channel matches SDR's picture.
     for (int c = 0; c < 3; ++c) {
         CHECK(near(flat[c], sdr[c], 1e-3f));
     }
@@ -334,13 +349,18 @@ void test_look_bounds() {
     };
     const float values[] = {0.0f, 0.2f, 0.7f, 1.0f, 1.3f, 2.0f, 4.0f, 9.0f};
 
+    // Every look runs at no headroom, a usual display and the PQ maximum.
     for (const float peak : {203.0f, 1000.0f, 10000.0f}) {
+        // Each look from the plain one to every control at full.
         for (const hdr::Look& look : looks) {
             hdr::Levels levels{203.0f, peak, look};
             const float top = 1.0f + hdr::headroom(levels);
 
+            // Every colour of the grid, from black to far above white.
             for (const float r : values) {
+                // The green channel takes every value for each red.
                 for (const float g : values) {
+                    // The blue channel takes every value for each red and green.
                     for (const float b : values) {
                         const hdr::Rgb rgb{r, g, b};
                         const hdr::Rgb out = hdr::to_light(rgb, levels);
@@ -349,20 +369,24 @@ void test_look_bounds() {
                             hdr::sdr_to_linear(r), hdr::sdr_to_linear(g), hdr::sdr_to_linear(b)
                         };
 
+                        // The SDR range is only linearised, whatever the look.
                         if (r <= 1.0f && g <= 1.0f && b <= 1.0f) {
                             CHECK(out == linear);
                             continue;
                         }
 
+                        // The default look is the plain roll-off.
                         if (look.plain()) {
                             CHECK(out == hdr::roll_off_above_white(linear, levels));
                         }
 
+                        // No channel goes below black or past the peak.
                         for (int c = 0; c < 3; ++c) {
                             CHECK(std::isfinite(out[c]) && out[c] >= 0.0f);
                             CHECK(out[c] <= top * 1.0001f);
                         }
 
+                        // Grey input stays grey.
                         if (r == g && g == b) {
                             CHECK(near(out[0], out[1], 1e-3f * out[0] + 1e-6f));
                             CHECK(near(out[1], out[2], 1e-3f * out[1] + 1e-6f));

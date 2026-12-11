@@ -4,6 +4,8 @@
 // What the game hands over at its addresses (game/common/frontend/game_image_sources.h): kept as it
 // was when handed over, found by the address and its uncached view, replaced by bytes kept over
 // (part of) it, nothing past the memory.
+//
+// Expected values are the addresses and sizes each test hands over.
 #include <cstdint>
 #include <vector>
 
@@ -14,6 +16,7 @@ namespace {
 
 using openrac::frontend::GameImageSources;
 
+// Checks that a kept range holds the bytes it had when handed over, found by its address and views.
 void test_kept_as_handed_over() {
     GameImageSources sources;
     std::vector<std::uint8_t> ram(0x1000, 0);
@@ -33,6 +36,7 @@ void test_kept_as_handed_over() {
     CHECK(!sources.find(0x30000100u, 4).empty());
 }
 
+// Checks that bytes kept again over a range, or part of it, replace the older range.
 void test_kept_over() {
     GameImageSources sources;
     std::vector<std::uint8_t> ram(0x1000, 0);
@@ -59,6 +63,7 @@ void test_kept_over() {
     CHECK(sources.bytes() == 0x18);
 }
 
+// Checks that a range past the memory, or empty, is not kept, and that clear drops all.
 void test_outside_memory() {
     GameImageSources sources;
     std::vector<std::uint8_t> ram(0x1000, 0);

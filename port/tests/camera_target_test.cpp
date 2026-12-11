@@ -1,5 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
+// The rac1 profile's camera target and level hooks (game/rac1/game_state.h, game/common/profile.h):
+// the point the camera follows, read through the camera record in a fake RAM, the NTSC-only level
+// geometry preparer and the moby class that floats on water. The expected values are the ones the
+// test writes into its fake RAM, and the class ids the profile names.
 #include <cstring>
 #include <limits>
 #include <vector>
@@ -10,11 +15,15 @@
 #include "tests/check.h"
 
 namespace {
+
+// Writes `value` into the fake RAM at the guest `address`.
 template <class T>
 void put(std::vector<std::uint8_t>& ram, std::uint32_t address, T value) {
     std::memcpy(ram.data() + address, &value, sizeof(value));
 }
 
+// Checks that the camera target is read through the camera record for one set of addresses, and is
+// absent for any record, saved point or value that does not hold a target.
 void test_focus(const openrac::game::rac1::GameAddresses& addresses) {
     using namespace openrac;
     std::vector<std::uint8_t> ram(32u * 1024 * 1024);
@@ -52,6 +61,7 @@ void test_focus(const openrac::game::rac1::GameAddresses& addresses) {
 }  // namespace
 
 int main() {
+    // Both rac1 versions share the camera and water rules; only NTSC prepares level geometry.
     for (const auto version : {"rac1-pal", "rac1-ntsc"}) {
         const auto& profile = openrac::host::game_profile(version);
 
@@ -59,6 +69,7 @@ int main() {
             bool(profile.level_geometry_preparer()) == (std::string_view(version) == "rac1-ntsc")
         );
 
+        // The preparer must leave a level with no replacement meshes unchanged.
         if (const auto prepare = profile.level_geometry_preparer()) {
             openrac::scene::LevelData level;
 
@@ -82,6 +93,7 @@ int main() {
     test_focus(openrac::game::rac1::kRac1Ntsc);
     test_focus(openrac::game::rac1::kRac1Pal);
 
+    // Each level of either version has its own camera addresses, and all must read the target.
     for (int level = 0; level < 19; ++level) {
         test_focus(openrac::game::rac1::kRac1NtscLevels[level]);
         test_focus(openrac::game::rac1::kRac1PalLevels[level]);

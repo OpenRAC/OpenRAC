@@ -5,7 +5,8 @@
 // it, against a host table of the test's own: where the game is (the on-screen pad's context)
 // decides what the keys press; WASD is the left stick, the mouse the right stick in play only, the
 // ship swaps fire and the wrench, the title's confirm presses Start too, and the button icons show
-// the keys only while the keyboard and mouse are in use.
+// the keys only while the keyboard and mouse are in use. The expected values are the pad's button
+// bits and the turns worked out from the mouse's motion; the addresses are each disc's.
 
 #include <algorithm>
 #include <array>
@@ -40,6 +41,7 @@
         }                                                                                          \
     } while (0)
 
+// What keyboard_mouse_in_use() answers: whether the keyboard and mouse were used last.
 bool g_keyboard_mouse_in_use = false;
 
 namespace {
@@ -51,6 +53,7 @@ bool (*g_aim_overlay_active)() = nullptr;
 
 namespace openrac::mods {
 
+// Keeps the vignette's activity predicate, as the mod loader does.
 void set_builtin_overlay_activity(openrac_mod*, bool (*active)()) {
     g_aim_overlay_active = active;
 }
@@ -58,6 +61,7 @@ void set_builtin_overlay_activity(openrac_mod*, bool (*active)()) {
 }  // namespace openrac::mods
 
 namespace openrac::frontend {
+// Returns whether the checks set the keyboard and mouse as in use.
 bool keyboard_mouse_in_use() {
     return g_keyboard_mouse_in_use;
 }
@@ -65,9 +69,11 @@ bool keyboard_mouse_in_use() {
 // The keys the mod hands on for the mods' button labels (interface 1.31), cell by cell.
 std::array<std::string, 10> g_prompt_keys;
 
+// Keeps the first `count` key names (at most 10) the mod hands on for the button labels.
 void set_prompt_keys(const std::string* names, int count) {
     g_prompt_keys = {};
 
+    // The cells past the names given, or past the table, stay empty.
     for (int i = 0; names != nullptr && i < count && i < 10; ++i) {
         g_prompt_keys[static_cast<std::size_t>(i)] = names[i];
     }
@@ -75,25 +81,30 @@ void set_prompt_keys(const std::string* names, int count) {
 
 // The rest of the frontend's side (frontend/active_input.h): the gyro and the device options, kept
 // here for the checks.
-float g_gyro_yaw = 0.0f;
-float g_gyro_pitch = 0.0f;
-bool g_gyro_available = false;
-openrac::platform::GyroOptions g_gyro_options;
+float g_gyro_yaw = 0.0f;                        // The gyro's turn this frame, across.
+float g_gyro_pitch = 0.0f;                      // The gyro's turn this frame, up and down.
+bool g_gyro_available = false;                  // Whether a gyro is there to read.
+openrac::platform::GyroOptions g_gyro_options;  // The options the mod set last.
 
+// Takes the device the labels show; the checks do not read it.
 void set_prompt_device(int) {}
 
+// Takes the mouse-with-gamepad option; the checks do not read it.
 void set_mouse_with_gamepad(bool) {}
 
+// Keeps the gyro options the mod set, for the checks to read.
 void set_gyro_options(const openrac::platform::GyroOptions& options) {
     g_gyro_options = options;
 }
 
+// Gives the gyro's turn the checks set, or none without a gyro; returns whether there is one.
 bool gyro_turn(float& yaw, float& pitch) {
     yaw = g_gyro_available ? g_gyro_yaw : 0.0f;
     pitch = g_gyro_available ? g_gyro_pitch : 0.0f;
     return g_gyro_available;
 }
 
+// Gives no turn waiting to be read.
 void pending_gyro(float& yaw, float& pitch) {
     yaw = pitch = 0.0f;
 }
@@ -104,7 +115,9 @@ extern "C" {
 // The texts the next take returns (a menu's list when set).
 int g_texts = 0;
 
+// Writes `g_texts` texts of a menu's list, one under the other, and returns how many.
 int openrac_rac2_take_gui_texts(openrac_rac2_gui_text* out) {
+    // Each text is one row of the list, 20 units below the one before.
     for (int i = 0; i < g_texts; ++i) {
         // The first is the selected one: a colour of its own.
         const std::uint32_t colour = i == 0 ? 0x80F0F0F0u : 0x80808080u;
@@ -123,37 +136,47 @@ int openrac_rac2_take_gui_texts(openrac_rac2_gui_text* out) {
     return g_texts;
 }
 
+// Returns no button prompt spots.
 int openrac_rac2_take_prompt_spots(openrac_rac2_prompt_spot*) {
     return 0;
 }
 
+// Returns no UI quads.
 int openrac_rac2_take_ui_quads(openrac_rac2_ui_quad*) {
     return 0;
 }
 
+// Does nothing: there are no UI quads.
 void openrac_rac2_ui_quads_tick(void) {}
 
+// Returns no map.
 int openrac_rac2_take_map(float*) {
     return 0;
 }
 
+// Does nothing: there is no map.
 void openrac_rac2_map_move(float, float, float) {}
 
+// Does nothing: the checks need no screen size.
 void openrac_rac2_screen_size(float*, float*) {}
 
 // The follow camera's hook (follow_mouse.h), as the host keeps it.
 openrac_rac2_follow_mouse_fn g_follow_mouse = nullptr;
 
+// Keeps the follow camera's mouse hook the mod set.
 void openrac_rac2_set_follow_mouse(openrac_rac2_follow_mouse_fn fn) {
     g_follow_mouse = fn;
 }
 
+// The aligned camera's hook (follow_mouse.h), as the host keeps it.
 openrac_rac2_aligned_mouse_fn g_aligned_mouse = nullptr;
 
+// Keeps the aligned camera's mouse hook the mod set.
 void openrac_rac2_set_aligned_mouse(openrac_rac2_aligned_mouse_fn fn) {
     g_aligned_mouse = fn;
 }
 
+// Gives straight up as the follow camera's axis; returns 1 for an axis given.
 int openrac_rac2_follow_axis(float up[3]) {
     up[0] = 0.0f;
     up[1] = 0.0f;
@@ -161,14 +184,17 @@ int openrac_rac2_follow_axis(float up[3]) {
     return 1;
 }
 
+// Returns the follow camera's tilt range: 40 degrees, in radians.
 float openrac_rac2_follow_tilt_range(void) {
     return 0.69813168f;
 }
 }
 
 namespace openrac::frontend {
+// The mouse turn hook the mod set (frontend/mouse_turn.h).
 MouseTurnFn g_mouse_turn = nullptr;
 
+// Keeps the mouse turn hook the mod set.
 void set_mouse_turn(MouseTurnFn fn) {
     g_mouse_turn = fn;
 }
@@ -177,6 +203,7 @@ void set_mouse_turn(MouseTurnFn fn) {
 // Where the game is, as touch.c would say.
 const char* g_context = "foot";
 
+// The game's touch hook: it answers `g_context`, or fails when there is none.
 extern "C" int (*openrac_game_touch)(const char**, const char* [OPENRAC_TOUCH_HINTS_MAX]) =
     [](const char** context, const char* [OPENRAC_TOUCH_HINTS_MAX]) {
         *context = g_context;
@@ -185,22 +212,27 @@ extern "C" int (*openrac_game_touch)(const char**, const char* [OPENRAC_TOUCH_HI
 
 namespace {
 
+// The guest memory the mod sees: 2 MiB, enough for the addresses the checks write.
 constexpr std::uint32_t kMemorySize = 0x00200000u;
+
+// The host's state as the mod sees it, set and read by the checks.
 std::vector<std::uint8_t> g_memory(kMemorySize);
-std::string g_version = "ntsc";
-openrac_input g_input{};
-openrac_pad_fn g_pad = nullptr;
-void* g_pad_user = nullptr;
-int g_capture = -1;
-std::uint32_t g_taken = 0;
-bool g_prompts = true;
+std::string g_version = "ntsc";        // the game version
+openrac_input g_input{};               // this frame's keys and mouse
+openrac_pad_fn g_pad = nullptr;        // the mod's pad callback
+void* g_pad_user = nullptr;            // the pad callback's user pointer
+int g_capture = -1;                    // the mouse capture asked last, -1 for none
+std::uint32_t g_taken = 0;             // the devices the mod took
+bool g_prompts = true;                 // the "key_prompts" setting
 const char* g_gyro = "off";            // the "gyro" setting
 const char* g_prompt_device = "auto";  // the "prompt_device" setting
 
+// Prints a message of the mod's.
 void host_log(openrac_mod*, int level, const char* text) {
     std::printf("[%d] keyboard-mouse: %s\n", level, text);
 }
 
+// Prints the reason the mod gave for failing to load.
 void host_fail(openrac_mod*, const char* reason) {
     std::printf("failed: %s\n", reason);
 }
@@ -210,25 +242,31 @@ bool g_low_latency = true;  // the "mouse_low_latency" setting
 // The settings the mod wrote (setting_set_*), as their JSON-less text: they read back as written.
 std::map<std::string, std::string> g_written;
 
+// Returns the text the mod wrote for `key`, or null when it wrote none.
 const std::string* written(const char* key) {
     const auto it = g_written.find(key);
 
     return it != g_written.end() ? &it->second : nullptr;
 }
 
+// Returns the setting `key` as the mod wrote it, or the test's default.
 int setting_bool(openrac_mod*, const char* key) {
+    // A setting the mod wrote reads back as written.
     if (const std::string* w = written(key)) {
         return *w == "true" ? 1 : 0;
     }
 
+    // The button labels follow the check's choice.
     if (std::strcmp(key, "key_prompts") == 0) {
         return g_prompts ? 1 : 0;
     }
 
+    // Low-latency mouse follows the check's choice.
     if (std::strcmp(key, "mouse_low_latency") == 0) {
         return g_low_latency ? 1 : 0;
     }
 
+    // The aim vignette is on, so its overlay can be checked.
     if (std::strcmp(key, "aim_vignette") == 0) {
         return 1;
     }
@@ -236,24 +274,30 @@ int setting_bool(openrac_mod*, const char* key) {
     return std::strcmp(key, "capture_cursor") == 0 || std::strcmp(key, "menu_mouse") == 0 ? 1 : 0;
 }
 
+// Returns 0 for every whole-number setting.
 std::int64_t setting_int(openrac_mod*, const char*) {
     return 0;
 }
 
+// Returns the setting `key` as the mod wrote it, or the test's default.
 double setting_float(openrac_mod*, const char* key) {
+    // A setting the mod wrote reads back as written.
     if (const std::string* w = written(key)) {
         return std::stod(*w);
     }
 
+    // Both mouse sensitivities at 1, so a turn is the mouse's motion.
     if (std::strcmp(key, "mouse_sensitivity") == 0
         || std::strcmp(key, "mouse_sensitivity_y") == 0) {
         return 1.0;
     }
 
+    // Walking is half the stick.
     if (std::strcmp(key, "walk_speed") == 0) {
         return 0.5;
     }
 
+    // The quick select's dead zone, in the mouse's units.
     if (std::strcmp(key, "quick_select_dead_zone") == 0) {
         return 30.0;
     }
@@ -264,29 +308,37 @@ double setting_float(openrac_mod*, const char* key) {
 // The Aim bind (none by default; the Modern preset's right click is the Quick Select's here).
 const char* g_aim_bind = "";
 
+// Returns the setting `key` as the mod wrote it, or the test's default.
 const char* setting_string(openrac_mod*, const char* key) {
+    // A setting the mod wrote reads back as written.
     if (const std::string* w = written(key)) {
         return w->c_str();
     }
 
+    // The Aim bind follows the check's choice.
     if (std::strcmp(key, "aim") == 0) {
         return g_aim_bind;
     }
 
+    // Every other bind is its default key.
     for (const kbm::ActionInfo& a : kbm::kActions) {
+        // The action named by `key` gives its default.
         if (std::strcmp(a.key, key) == 0) {
             return a.fallback;
         }
     }
 
+    // The gyro mode follows the check's choice.
     if (std::strcmp(key, "gyro") == 0) {
         return g_gyro;
     }
 
+    // The labels' device follows the check's choice.
     if (std::strcmp(key, "prompt_device") == 0) {
         return g_prompt_device;
     }
 
+    // Strafing while firing is off.
     if (std::strcmp(key, "strafe_fire") == 0) {
         return "off";
     }
@@ -294,21 +346,25 @@ const char* setting_string(openrac_mod*, const char* key) {
     return std::strcmp(key, "camera_tilt") == 0 ? "hold" : "";
 }
 
+// Keeps the yes or no the mod wrote for `key`.
 int set_bool(openrac_mod*, const char* key, int value) {
     g_written[key] = value != 0 ? "true" : "false";
     return OPENRAC_HOOK_OK;
 }
 
+// Keeps the whole number the mod wrote for `key`.
 int set_int(openrac_mod*, const char* key, std::int64_t value) {
     g_written[key] = std::to_string(value);
     return OPENRAC_HOOK_OK;
 }
 
+// Keeps the number the mod wrote for `key`.
 int set_float(openrac_mod*, const char* key, double value) {
     g_written[key] = std::to_string(value);
     return OPENRAC_HOOK_OK;
 }
 
+// Keeps the text the mod wrote for `key`.
 int set_string(openrac_mod*, const char* key, const char* value) {
     g_written[key] = value;
     return OPENRAC_HOOK_OK;
@@ -317,32 +373,35 @@ int set_string(openrac_mod*, const char* key, const char* value) {
 // The mod's pages of the game's menus (openrac_api.ui_page ...): each page's callback, flags and
 // what it last showed; the pause menu's row; the page opened last and the question asked last.
 struct Page {
-    openrac_ui_fn fn = nullptr;
-    void* user = nullptr;
-    std::uint32_t flags = 0;
-    std::string title;
-    std::vector<std::string> labels;
-    std::vector<std::vector<std::string>> choices;
-    std::vector<std::uint32_t> chosen;
+    openrac_ui_fn fn = nullptr;                     // The page's callback.
+    void* user = nullptr;                           // The callback's user pointer.
+    std::uint32_t flags = 0;                        // The page's flags.
+    std::string title;                              // The title it last showed.
+    std::vector<std::string> labels;                // Its items' labels.
+    std::vector<std::vector<std::string>> choices;  // Each item's choices.
+    std::vector<std::uint32_t> chosen;              // Each item's chosen choice.
 };
 
-std::vector<Page> g_pages;
-std::string g_pause_item;
-int g_pause_page = -1;
-int g_opened = -2;
-std::string g_question;
+std::vector<Page> g_pages;  // the pages, by number
+std::string g_pause_item;   // the pause menu row's label
+int g_pause_page = -1;      // the page the pause menu row opens
+int g_opened = -2;          // the page opened last, -2 for none
+std::string g_question;     // the question asked last
 
+// Adds a page and returns its number.
 int host_ui_page(openrac_mod*, std::uint32_t flags, openrac_ui_fn fn, void* user) {
     g_pages.push_back(Page{fn, user, flags, {}, {}, {}, {}});
     return static_cast<int>(g_pages.size()) - 1;
 }
 
+// Keeps the pause menu row and the page it opens.
 int host_ui_pause_item(openrac_mod*, const char* label, int page) {
     g_pause_item = label;
     g_pause_page = page;
     return OPENRAC_HOOK_OK;
 }
 
+// Keeps what page `page` shows: its title, labels, choices and chosen choices.
 int host_ui_set(openrac_mod*, int page, const openrac_ui_content* c) {
     Page& p = g_pages.at(static_cast<std::size_t>(page));
 
@@ -351,10 +410,12 @@ int host_ui_set(openrac_mod*, int page, const openrac_ui_content* c) {
     p.choices.clear();
     p.chosen.clear();
 
+    // Each item keeps its label, its choices and the chosen one.
     for (std::uint32_t i = 0; i < c->item_count; ++i) {
         p.labels.emplace_back(c->items[i].label);
         std::vector<std::string> values;
 
+        // The item's choices, in order.
         for (std::uint32_t k = 0; k < c->items[i].choice_count; ++k) {
             values.emplace_back(c->items[i].choices[k]);
         }
@@ -366,20 +427,24 @@ int host_ui_set(openrac_mod*, int page, const openrac_ui_content* c) {
     return OPENRAC_HOOK_OK;
 }
 
+// Keeps the page the mod opened.
 int host_ui_open(openrac_mod*, int page) {
     g_opened = page;
     return OPENRAC_HOOK_OK;
 }
 
+// Keeps the question the mod asked.
 int host_ui_confirm(openrac_mod*, int, const char* question, std::uint32_t) {
     g_question = question;
     return OPENRAC_HOOK_OK;
 }
 
+// Returns the item asked for as the cursor's.
 int host_ui_cursor(openrac_mod*, int, int item) {
     return item;
 }
 
+// Plays no sound.
 int host_ui_sound(openrac_mod*, int) {
     return OPENRAC_HOOK_OK;
 }
@@ -399,29 +464,35 @@ void page_event(int page, std::uint32_t kind, int item = -1, int value = 0, std:
     p.fn(p.user, page, &e);
 }
 
+// Keeps the mod's pad callback.
 int host_on_pad(openrac_mod*, openrac_pad_fn fn, void* user) {
     g_pad = fn;
     g_pad_user = user;
     return 0;
 }
 
+// Takes the settings callback; the checks never call it.
 int host_on_settings(openrac_mod*, openrac_frame_fn, void*) {
     return OPENRAC_HOOK_OK;
 }
 
+// Returns the address unchanged: the test's memory has no relocation.
 openrac_gaddr host_relocate(openrac_gaddr a) {
     return a;
 }
 
+// Returns this frame's keys and mouse.
 const openrac_input* host_input() {
     return &g_input;
 }
 
+// Records the devices the mod took.
 int host_take_input(openrac_mod*, std::uint32_t devices) {
     g_taken |= devices;
     return 0;
 }
 
+// Records the mouse capture the mod asked for.
 void host_capture_mouse(openrac_mod*, int capture) {
     g_capture = capture;
 }
@@ -431,11 +502,13 @@ void host_capture_mouse(openrac_mod*, int capture) {
 std::vector<std::int32_t> g_equipped;
 std::string g_equip_name;
 
+// Records the item asked for and returns 1 for equipped.
 std::int32_t fake_equip(std::int32_t item) {
     g_equipped.push_back(item);
     return 1;
 }
 
+// Records the name looked up and returns the test's Item_Equip.
 void* host_function(const char* name) {
     g_equip_name = name;
     return reinterpret_cast<void*>(&fake_equip);
@@ -443,23 +516,26 @@ void* host_function(const char* name) {
 
 // The mod's overlay (openrac_api.on_overlay), drawn by the checks on a picture of their own: how
 // many rectangles it drew, and how far the nearest one's middle is from a point the check names.
-openrac_overlay_fn g_overlay = nullptr;
-void* g_overlay_user = nullptr;
-int g_rects = 0;
-float g_nearest = 1e9f;
-float g_near_x = 0.0f;
-float g_near_y = 0.0f;
+openrac_overlay_fn g_overlay = nullptr;  // the mod's overlay callback
+void* g_overlay_user = nullptr;          // the overlay callback's user pointer
+int g_rects = 0;                         // the rectangles drawn
+float g_nearest = 1e9f;                  // the nearest middle's distance, far before any
+float g_near_x = 0.0f;                   // the point measured from, across
+float g_near_y = 0.0f;                   // the point measured from, down
 
+// Keeps the mod's overlay callback.
 int host_on_overlay(openrac_mod*, openrac_overlay_fn fn, void* user) {
     g_overlay = fn;
     g_overlay_user = user;
     return OPENRAC_HOOK_OK;
 }
 
+// Answers that the play status is unknown.
 int host_play_status(openrac_play_status*) {
     return OPENRAC_HOOK_UNKNOWN;
 }
 
+// Draws the mod's overlay and measures its rectangles from (`near_x`, `near_y`).
 void draw_overlay(float near_x, float near_y) {
     g_rects = 0;
     g_nearest = 1e9f;
@@ -468,6 +544,7 @@ void draw_overlay(float near_x, float near_y) {
     openrac_overlay o{};
 
     o.size = sizeof o;
+    // The overlay calls it on the test's thread for each rectangle it draws.
     o.rect = [](void*, float x, float y, float w, float h, std::uint32_t) {
         ++g_rects;
         g_nearest =
@@ -476,6 +553,7 @@ void draw_overlay(float near_x, float near_y) {
     g_overlay(g_overlay_user, &o);
 }
 
+// Returns the host table the mod loads with: the test's game, memory and callbacks.
 openrac_api make_api() {
     openrac_api api{};
 
@@ -517,6 +595,7 @@ openrac_api make_api() {
     return api;
 }
 
+// Starts a new frame with no key held, focused and the mouse captured.
 void tick() {
     const std::uint32_t t = g_input.tick + 1;
 
@@ -527,18 +606,23 @@ void tick() {
     g_input.captured = 1;
 }
 
+// Holds `key` this frame.
 void hold(int key) {
     g_input.keys[key] = OPENRAC_KEY_HELD;
 }
 
+// The pad report the mod writes: the buttons (pressed is 0) and the sticks.
 struct Report {
-    std::uint8_t bytes[18];
+    std::uint8_t bytes[18];  // The report's bytes, as the game reads them.
 
+    // Returns the button bits.
     std::uint16_t buttons() const { return static_cast<std::uint16_t>(bytes[0] | (bytes[1] << 8)); }
 
+    // Returns whether `button` is pressed.
     bool held(std::uint16_t button) const { return (buttons() & button) == 0; }
 };
 
+// Returns the report the mod writes over an idle pad (no button, sticks centred).
 Report read_pad() {
     Report r{};
 
@@ -549,11 +633,13 @@ Report read_pad() {
     return r;
 }
 
+// USB HID key codes of the keys the checks press.
 constexpr int kKeyW = 26, kKeySpace = 44, kKeyEnter = 40, kKeyF = 9, kShiftLeft = 225;
 
 // The table lives on: the mod keeps it.
 openrac_api g_api{};
 
+// Loads the mod with the test's host table and checks it took the keyboard and mouse.
 void load_ok() {
     g_pages.clear();
     g_aim_overlay_active = nullptr;
@@ -563,6 +649,7 @@ void load_ok() {
     CHECK(g_aim_overlay_active != nullptr);
 }
 
+// Checks which keys and buttons each of the game's places stands for.
 void contexts() {
     CHECK(kbm2::context_of("foot") == kbm::Context::Play);
     CHECK(kbm2::context_of("ship") == kbm::Context::Play);
@@ -586,6 +673,7 @@ void contexts() {
     CHECK(ship[3] == kbm::Action::Wrench);  // Circle
 }
 
+// Checks the keys and the mouse in play, on foot and in the ship.
 void play() {
     g_context = "foot";
     load_ok();
@@ -621,6 +709,7 @@ void play() {
     CHECK(read_pad().held(kbm::kCircle));
 }
 
+// Checks Enter, Escape and clicks in the menus, the title and a dialog.
 void menus() {
     // In a menu the cursor is free, the mouse moves no stick, Enter is Cross.
     g_context = "menu";
@@ -661,6 +750,7 @@ void menus() {
         g_input.mouse_held = g_input.mouse_pressed = OPENRAC_MOUSE_LEFT;
         bool cross = read_pad().held(kbm::kCross);
 
+        // A few frames more, so a press the mod sends late still counts.
         for (int i = 0; i < 3; ++i) {
             point();
             cross = read_pad().held(kbm::kCross) || cross;
@@ -696,6 +786,7 @@ void menus() {
     CHECK(!r.held(kbm::kCross));
 }
 
+// Checks that the button icons show the keys only while the keyboard and mouse are in use.
 void prompts() {
     namespace kp = openrac::key_prompts;
 
@@ -704,6 +795,7 @@ void prompts() {
 
     std::memcpy(g_memory.data() + kBankWord, &kBank, 4);
 
+    // Each of the three fonts gets its texels and the shared palette in the game's table.
     for (std::uint32_t f = 0; f < 3; ++f) {
         const auto texels = static_cast<std::uint16_t>(f * kp::kFontBytes / 16);
         const auto clut = static_cast<std::uint16_t>(3 * kp::kFontBytes / 16);
@@ -712,14 +804,17 @@ void prompts() {
         std::memcpy(g_memory.data() + kTable + 16 * (f + 1) + 0xA, &clut, 2);
     }
 
+    // A pattern in the fonts, so any change the mod makes shows.
     for (std::uint32_t i = 0; i < 3 * kp::kFontBytes; ++i) {
         g_memory[kBank + i] = static_cast<std::uint8_t>(i % 32);
     }
 
+    // Each font gets the tabs the mod looks for.
     for (std::uint32_t f = 0; f < 3; ++f) {
         draw_tabs(g_memory.data() + kBank + f * openrac::key_prompts::kFontBytes);
     }
 
+    // A grey ramp palette, opaque, past its first entry.
     for (std::uint32_t i = 1; i < 256; ++i) {
         std::uint8_t* e = g_memory.data() + kBank + 3 * kp::kFontBytes + 4 * i;
 
@@ -768,6 +863,7 @@ void prompts() {
     load_ok();
 }
 
+// Checks that the mod does not load for another game or version.
 void other_games() {
     // Not Going Commando, or a disc it has no addresses for: it does not load.
     g_version = "jp";
@@ -778,6 +874,7 @@ void other_games() {
 
 }  // namespace
 
+// Returns the float at guest address `a`.
 float mem_float(std::uint32_t a) {
     float f = 0.0f;
 
@@ -785,6 +882,7 @@ float mem_float(std::uint32_t a) {
     return f;
 }
 
+// Writes `f` at guest address `a`.
 void set_float(std::uint32_t a, float f) {
     std::memcpy(g_memory.data() + a, &f, 4);
 }
@@ -800,6 +898,7 @@ void follow_camera() {
     CHECK(g_follow_mouse != nullptr);
     std::memcpy(g_memory.data() + kCamera + 0x70u, &kData, 4);
 
+    // Both of the camera's offsets start 5 units behind, level.
     for (std::uint32_t off : {0x160u, 0x170u}) {
         set_float(kData + off, -5.0f);
         set_float(kData + off + 4u, 0.0f);
@@ -910,6 +1009,7 @@ void gyro_follow() {
     CHECK(openrac::frontend::g_gyro_options.enabled);
     std::memcpy(g_memory.data() + kCamera + 0x70u, &kData, 4);
     const auto reset_offsets = [&] {
+        // Both of the camera's offsets start 5 units behind, level.
         for (std::uint32_t off : {0x160u, 0x170u}) {
             set_float(kData + off, -5.0f);
             set_float(kData + off + 4u, 0.0f);
@@ -1022,6 +1122,7 @@ void gyro_follow() {
     // The gyro button's names: each choice of the manifest is a button, "none" none.
     CHECK(kbm::gyro_button_of("none") == -1 && kbm::gyro_button_of("") == -1);
 
+    // Every button the manifest offers has a number.
     for (const char* name :
          {"touchpad",
           "rightstick",
@@ -1057,6 +1158,7 @@ void camera_reset_and_aim() {
     load_ok();
     std::memcpy(g_memory.data() + kCamera + 0x70u, &kData, 4);
 
+    // Both of the camera's offsets start 5 units behind, level.
     for (std::uint32_t off : {0x160u, 0x170u}) {
         set_float(kData + off, -5.0f);
         set_float(kData + off + 4u, 0.0f);
@@ -1066,6 +1168,7 @@ void camera_reset_and_aim() {
     // Ratchet faces +y: behind him is -y.
     set_float(kHeroYaw, 1.5707964f);
     const auto run = [&](int ticks, auto&& input) {
+        // One frame a tick, with the input the check gives held in each.
         for (int i = 0; i < ticks; ++i) {
             tick();
             input();
@@ -1142,16 +1245,18 @@ void camera_reset_and_aim() {
 // its own addresses: on foot only, not with the ring open, and never the item already in hand. Last
 // weapon takes the item held before the one in hand.
 void weapons() {
+    // Where one disc keeps what the mod reads (seen in game code).
     struct Where {
-        const char* version;
-        std::uint32_t hero;
-        std::uint32_t slots;
-        const char* equip;
+        const char* version;  // The game version.
+        std::uint32_t hero;   // The hero's record.
+        std::uint32_t slots;  // The Quick Select's slots.
+        const char* equip;    // Item_Equip's name in the decompilation.
     };
 
     constexpr std::uint32_t kHeld = 0x1248u;
     constexpr int kDigit1 = 30, kDigit2 = 31, kDigit3 = 32, kKeyX = 27;
 
+    // Each disc, with the addresses of its own build.
     for (const Where& w :
          {Where{"ntsc", 0x00189E20u, 0x001A73B8u, "func_002AD860"},
           Where{"pal", 0x00189EA0u, 0x001A7438u, "func_002AE3C0"},
@@ -1215,6 +1320,7 @@ void weapons() {
         read_pad();
         CHECK(g_equipped.size() == asked);
 
+        // The places where no weapon is taken: the ship, swimming and the menus.
         for (const char* c : {"ship", "swim", "menu"}) {
             g_context = c;
             press(kDigit1);
@@ -1368,10 +1474,12 @@ void strafe_while_firing() {
     const auto l2 = [](bool fire, bool aim = false) {
         tick();
 
+        // Fire is the left click.
         if (fire) {
             g_input.mouse_held = OPENRAC_MOUSE_LEFT;
         }
 
+        // Aim is the G key the check binds.
         if (aim) {
             g_input.keys[kKeyG] = OPENRAC_KEY_HELD;
         }
@@ -1384,6 +1492,7 @@ void strafe_while_firing() {
     CHECK(l2(true));
     bool held_after = true;
 
+    // The 29 ticks after the fire's own make up the half second.
     for (int i = 0; i < 29; ++i) {
         held_after = held_after && l2(false);
     }
@@ -1450,6 +1559,7 @@ void modern_comforts() {
     r = read_pad();
     CHECK(r.held(kbm::kL2) && r.held(kbm::kCross) && r.bytes[4] > 0xC0);
 
+    // The flip's remaining ticks, with no key held.
     for (int i = 0; i < 6; ++i) {
         tick();
         r = read_pad();
@@ -1468,6 +1578,7 @@ void modern_comforts() {
     fresh({{"aim_sensitivity", "0.5"}});
     std::memcpy(g_memory.data() + kCamera + 0x70u, &kData, 4);
 
+    // Both of the camera's offsets start 5 units behind.
     for (std::uint32_t off : {0x160u, 0x170u}) {
         set_float(kData + off, -5.0f);
     }
@@ -1484,6 +1595,7 @@ void modern_comforts() {
 
     CHECK(std::abs(mem_float(kData + 0x164u) - (-5.0f * std::sin(yaw))) < 1e-4f);
 
+    // Aim held for eight ticks brings the vignette in.
     for (int i = 0; i < 8; ++i) {
         tick();
         g_input.keys[kKeyG] = OPENRAC_KEY_HELD;
@@ -1501,6 +1613,7 @@ int main() {
     contexts();
     weapons();
 
+    // Play and the menus on both discs the mod has addresses for.
     for (const char* v : {"ntsc", "pal"}) {
         g_version = v;
         play();

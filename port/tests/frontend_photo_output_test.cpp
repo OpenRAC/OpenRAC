@@ -3,6 +3,7 @@
 //
 // Photo mode's output (game/common/frontend/photo_output.h): each size and shape gives the exact
 // pixels the panel shows, the frame holds the photo, and a device's limits shrink both.
+// The expected sizes are arithmetic on the size's short side and the shape's aspect.
 
 #include "check.h"
 #include "game/common/frontend/photo_output.h"
@@ -13,15 +14,16 @@ namespace out = openrac::frontend::photo_output;
 
 constexpr out::Limits kDesktop{16'384, 40.0e6};  // a desktop GPU and the desktop's pixel budget
 constexpr int kWindow = 0;                       // kSizes: the window's own size
-constexpr int kFullHd = 3;
-constexpr int k4K = 5;
-constexpr int k8K = 7;
-constexpr int kPicture = 0;  // kShapes: the picture's own shape
-constexpr int kWide = 1;     // 16:9
-constexpr int kSquare = 5;   // 1:1
-constexpr int kTall = 7;     // 9:16
-constexpr int kUltra = 8;    // 21:9
+constexpr int kFullHd = 3;                       // kSizes: 1080 on the short side
+constexpr int k4K = 5;                           // kSizes: 2160 on the short side
+constexpr int k8K = 7;                           // kSizes: 4320 on the short side
+constexpr int kPicture = 0;                      // kShapes: the picture's own shape
+constexpr int kWide = 1;                         // 16:9
+constexpr int kSquare = 5;                       // 1:1
+constexpr int kTall = 7;                         // 9:16
+constexpr int kUltra = 8;                        // 21:9
 
+// Checks that a size names the photo's short side, whatever the shape.
 void sizes_name_the_short_side() {
     const out::Plan uhd = out::plan(k4K, kWide, 1920, 1080, kDesktop);
 
@@ -45,6 +47,7 @@ void sizes_name_the_short_side() {
     CHECK(ultra.frame_width >= 5040);
 }
 
+// Checks that a size below the window's draws a frame of that size, not the window's.
 void a_smaller_size_draws_a_smaller_frame() {
     const out::Plan hd = out::plan(kFullHd, kPicture, 3840, 2160, kDesktop);
 
@@ -52,6 +55,7 @@ void a_smaller_size_draws_a_smaller_frame() {
     CHECK(hd.frame_width == 1920 && hd.frame_height == 1080);
 }
 
+// Checks that the window's size takes the window's pixels, cut to the shape, with no frame of its own.
 void the_window_size_reads_the_window() {
     const out::Plan own = out::plan(kWindow, kPicture, 1600, 900, kDesktop);
 
@@ -63,6 +67,7 @@ void the_window_size_reads_the_window() {
     CHECK(square.width == 900 && square.height == 900);
 }
 
+// Checks that a device's pixel budget or largest texture shrinks the photo and keeps its shape.
 void limits_shrink_the_photo() {
     const out::Plan phone = out::plan(k8K, kWide, 1920, 1080, {8192, 16.0e6});
 
@@ -76,12 +81,14 @@ void limits_shrink_the_photo() {
     CHECK(small_gpu.limited && small_gpu.frame_width <= 4096);
 }
 
+// Checks that an empty picture gives no photo.
 void no_picture_no_photo() {
     const out::Plan none = out::plan(k4K, kWide, 0, 0, kDesktop);
 
     CHECK(none.width == 0 && none.frame_width == 0);
 }
 
+// Checks that a shape narrower than the picture puts bars at its sides, and the picture's own none.
 void bars_cut_to_the_shape() {
     const auto sides = out::bars(kSquare, 16.0f / 9.0f);
 

@@ -3,6 +3,8 @@
 //
 // JPEG text (common/jpeg_text.h): comment segments after the JFIF header with the right marker,
 // length and text, a long text split, the rest of the file kept, and no file for a non-JPEG.
+// The expected bytes follow the JPEG segment layout: a comment is FF FE, then a two-byte length
+// that counts itself.
 
 #include <cstdint>
 #include <string>
@@ -27,6 +29,8 @@ std::vector<std::uint8_t> tiny_jpeg() {
     return jpeg;
 }
 
+// Checks that an entry is one comment segment right after the JFIF header, its text the keyword,
+// a new line and the value.
 void comments_after_the_header() {
     const std::vector<std::uint8_t> jpeg = tiny_jpeg();
     const std::vector<openrac::png_text::Entry> entries = {{"OpenRAC photo", "a = 1"}};
@@ -47,6 +51,7 @@ void comments_after_the_header() {
     CHECK(b[b.size() - 2] == 0xFF && b.back() == 0xD9);
 }
 
+// Checks that a text longer than one segment holds is split into full segments.
 void long_text_splits() {
     const std::vector<openrac::png_text::Entry> entries = {{"k", std::string(70'000, 'x')}};
     const auto out = text::add(tiny_jpeg(), entries);
@@ -59,6 +64,7 @@ void long_text_splits() {
     CHECK(b[second] == 0xFF && b[second + 1] == 0xFE);
 }
 
+// Checks that a file that is not a JPEG, or is empty, gives no file.
 void not_a_jpeg() {
     const std::vector<openrac::png_text::Entry> entries = {{"k", "x"}};
 

@@ -61,7 +61,9 @@ struct Fixture {
         output;                     // Actual MSAA source and independent sampled copies.
     renderer::Shader depth, blend;  // Known synthetic colour and exact depth packing.
     unsigned vao = 0;               // Vertex-ID generated triangle.
+    // Builds the two readback programs and the empty vertex array.
     Fixture();
+    // Deletes the vertex array; the targets and programs free themselves.
     ~Fixture();
     Fixture(const Fixture&) = delete;
     Fixture& operator=(const Fixture&) = delete;
@@ -596,6 +598,7 @@ void test_ordered_blending(Fixture& fixture) {
 
 // Disabling every optional optimisation cannot bypass Vulkan graph validation or composition.
 void test_graph_is_required(Fixture& fixture) {
+    // Every optimisation goes off, so none can stand in for the graph.
     for (const auto& entry : renderer::render_opt::entries()) {
         renderer::render_opt::set(entry.opt, false);
     }

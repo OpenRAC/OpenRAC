@@ -174,6 +174,7 @@ void test_a_cap_holds_a_frame_until_it_is_due() {
 
 // With the lag, frames between ticks stop at the refresh the next tick is shown at that much later.
 void test_frames_between_ticks_stop_a_lag_after_the_next_tick() {
+    // PAL's tick and NTSC's.
     for (const int rate : kTickRates) {
         const duration<double> period(1.0 / rate);
         const auto next_tick = start() + span(period.count());

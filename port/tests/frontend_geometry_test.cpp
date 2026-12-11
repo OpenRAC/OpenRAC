@@ -87,12 +87,14 @@ CameraPose camera(Vec3 position, Vec3 forward) {
 void test_the_scene_crop_waits_then_eases() {
     SceneCrop crop;
 
+    // Through the wait the crop does not move yet.
     for (int i = 0; i < kSceneCropWaitTicks; ++i) {
         crop = scene_crop_step(crop, true, false);
     }
 
     CHECK(near(crop.value, 0.0f));
 
+    // Then it eases all the way in.
     for (int i = 0; i < kSceneCropTicks; ++i) {
         crop = scene_crop_step(crop, true, false);
     }
@@ -100,6 +102,7 @@ void test_the_scene_crop_waits_then_eases() {
     CHECK(near(crop.value, 1.0f));
     CHECK(near(scene_crop_step(crop, true, false).value, 1.0f));
 
+    // Off again: the wait and the ease are long enough for it to be all the way out.
     for (int i = 0; i < kSceneCropWaitTicks + kSceneCropTicks; ++i) {
         crop = scene_crop_step(crop, false, false);
     }
@@ -268,6 +271,7 @@ void test_blend_pose_keeps_a_mirrored_left() {
     CameraPose from = camera({0, 0, 0}, {1, 0, 0});
     CameraPose to = camera({4, 2, 0}, {std::sqrt(0.5f), std::sqrt(0.5f), 0});
 
+    // Mirror both poses as the cheat does.
     for (auto* pose : {&from, &to}) {
         pose->left = {-pose->left[0], -pose->left[1], -pose->left[2]};
     }
@@ -342,10 +346,12 @@ void test_the_moby_envelope_holds_the_blended_moby() {
     const Mat4 to{0, 1, 0, 0, -2, .3f, 0, 0, 0, 0, 2, 0, 12, 21, 31, 1};
     const std::array<float, 4> sphere0{11, 20, 30, 8}, sphere1{12, 22, 31, 8};
 
+    // Eleven blends from the start to the end, the ends included.
     for (unsigned step = 0; step <= 10; ++step) {
         const float alpha = step / 10.f;
         auto drawn = from;
 
+        // The model transform drawn at this blend.
         for (unsigned i = 0; i < drawn.size(); ++i) {
             drawn[i] += (to[i] - from[i]) * alpha;
         }
@@ -354,11 +360,13 @@ void test_the_moby_envelope_holds_the_blended_moby() {
 
         CHECK(bound[3] > 0);
 
+        // Each corner of a unit cube, posed part way between two joint poses, must be inside.
         for (unsigned corner = 0; corner < 8; ++corner) {
             Vec3 p0{corner & 1 ? 1.f : -1.f, corner & 2 ? 1.f : -1.f, corner & 4 ? 1.f : -1.f};
 
             Vec3 p1{-p0[1], p0[2], -p0[0]}, point;
 
+            // The corner blended between its two poses.
             for (unsigned k = 0; k < 3; ++k) {
                 point[k] = p0[k] + (p1[k] - p0[k]) * alpha;
             }
@@ -366,6 +374,7 @@ void test_the_moby_envelope_holds_the_blended_moby() {
             const auto world = openrac::renderer::transform_point(drawn, point);
             float distance2 = 0;
 
+            // The squared distance from the bound's centre.
             for (unsigned k = 0; k < 3; ++k) {
                 distance2 += (world[k] - bound[k]) * (world[k] - bound[k]);
             }

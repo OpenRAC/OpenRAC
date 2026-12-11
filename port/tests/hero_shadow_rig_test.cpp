@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Synthetic game callbacks check shared shadow selection without a renderer or guest memory.
+// The expected values are the addresses and counts the test's own callback gives.
 
 #include "game/common/frontend/hero_shadows.h"
 #include "tests/check.h"

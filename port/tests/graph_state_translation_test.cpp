@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Checks compiled build, scratch and ray-query dependencies without requiring a Vulkan device.
+// The expected values are the Vulkan stage and access bits each graph state stands for.
 #include <bit>
 #include <cstdio>
 #include <exception>
@@ -22,6 +23,7 @@ void check_dependency(
         transition, std::bit_cast<VkBuffer>(desc.key.identity), 0, desc.kind
     );
 
+    // Geometry is written by the host and read by shaders; the structure by its build and queries.
     if (geometry) {
         CHECK(barrier.srcAccessMask == VK_ACCESS_HOST_WRITE_BIT);
         CHECK(barrier.dstAccessMask == VK_ACCESS_SHADER_READ_BIT);
@@ -72,7 +74,9 @@ void test_build_to_query_dependencies() {
     CHECK(plan->passes[0].barriers.size() == 1);
     CHECK(plan->passes[1].barriers.size() == 1);
 
+    // Every barrier the plan holds is checked against the kind of buffer it guards.
     for (const auto& pass : plan->passes) {
+        // One pass may hold barriers for the geometry and for the structure.
         for (const auto& transition : pass.barriers) {
             const auto& desc =
                 std::get<graph::BufferDesc>(plan->resources[transition.resource].description);
@@ -111,6 +115,7 @@ void test_scratch_and_alias_roles() {
     CHECK(!builder.import_buffer("conflicting data alias", desc));
 }
 
+// A read of an imported buffer waits only for the earlier stages that may have written it.
 void test_buffer_read_waits_for_writers() {
     constexpr auto writers =
         graph::Stage::Host | graph::Stage::Transfer | graph::Stage::ComputeShader;
@@ -152,6 +157,7 @@ void test_buffer_read_waits_for_writers() {
 }  // namespace
 
 int main() {
+    // A `value()` or `at()` that finds nothing throws; the test prints it and fails.
     try {
         test_build_to_query_dependencies();
         test_scratch_and_alias_roles();

@@ -143,30 +143,31 @@ void forget_answers() {
 // The map's layout as guest.cpp writes it (AllocationMetadataHeader, StringMetadata,
 // SiteMetadata), to build damaged maps by hand.
 struct Header {
-    char magic[8];
-    std::uint32_t version;
-    std::uint32_t strings_count;
-    std::uint32_t sites_count;
-    std::uint32_t used;
-    openrac_guest_allocation_state allocations;
+    char magic[8];                               // The file kind, "ORACAL1" and a terminator.
+    std::uint32_t version;                       // The layout version.
+    std::uint32_t strings_count;                 // String records after the header.
+    std::uint32_t sites_count;                   // Static records after the strings.
+    std::uint32_t used;                          // Bytes of the whole map.
+    openrac_guest_allocation_state allocations;  // Where each region is filled to.
 };
 
 // A string literal's record.
 struct StringRecord {
-    gaddr address;
-    std::uint32_t size;
+    gaddr address;       // Where the literal sits in game memory.
+    std::uint32_t size;  // Its length in bytes.
 };
 
 // A translated static's record.
 struct SiteRecord {
-    std::uint64_t id;
-    gaddr address;
-    std::uint32_t size;
+    std::uint64_t id;    // The static's call-site id.
+    gaddr address;       // Where the static sits in game memory.
+    std::uint32_t size;  // Its length in bytes.
 };
 
 // A map built record by record: a valid header (guest.cpp's magic and version 1) over regions
 // with 0x100 bytes used at each end.
 struct Map {
+    // The header, valid as it starts.
     Header header{
         {'O', 'R', 'A', 'C', 'A', 'L', '1', '\0'},
         1,
@@ -177,6 +178,7 @@ struct Map {
          GUEST_STATICS + 0x100u,
          GUEST_STATICS + GUEST_STATICS_SIZE - 0x100u}
     };
+    // The records and bytes after the header, in order.
     std::vector<std::uint8_t> body;
 
     // Adds a literal's record and its bytes, `text` without its terminator.
@@ -226,9 +228,12 @@ struct Map {
 
 // The process's map, saved so a test that loads others can put it back.
 struct SavedMap {
+    // The map as saved, cut to its size; 64 KiB is room for any map the tests make.
     std::vector<std::uint8_t> bytes = std::vector<std::uint8_t>(64 * 1024);
+    // Where each region was filled to.
     openrac_guest_allocation_state state{};
 
+    // Saves the process's map now.
     SavedMap() {
         std::size_t used = 0;
 
@@ -820,8 +825,8 @@ constexpr std::uint32_t r_type(
 
 // One instruction of a function and of its copy, which differ only in their addresses.
 struct Twin {
-    std::uint32_t exe;
-    std::uint32_t level;
+    std::uint32_t exe;    // The word in the executable's function.
+    std::uint32_t level;  // The word in the level's copy.
 };
 
 // Returns an instruction the same in both programs.
@@ -875,6 +880,7 @@ constexpr int go(int k) {
     return k * 0x400 - 0x8000;
 }
 
+// The value of $gp the kitchen sink's code is relocated with.
 constexpr gaddr kGpValue = 0x0048'0000u;
 
 // Returns the kitchen sink's global k formed from $gp.

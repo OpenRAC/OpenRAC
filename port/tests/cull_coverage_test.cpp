@@ -6,6 +6,7 @@
 // that reach behind the eye and multisampled views are always kept, and no bounds it drops hold a
 // triangle that a software rasteriser (pixel centres, edges included) lights. The cull shader of
 // renderer/vulkan/draw/gpu_draw.inc computes the same; render_equivalence_vulkan compares its frames.
+// The expected results come from the camera's arithmetic and from the software rasteriser here.
 
 #include <array>
 #include <cmath>
@@ -48,6 +49,7 @@ GpuCullView camera_view() {
 // SplitMix64: the same sequence on every machine.
 class Random {
 public:
+    // Starts the sequence at `seed`.
     explicit Random(std::uint64_t seed) : m_state(seed) {}
 
     // Returns a number from 0 to 1.
@@ -64,7 +66,7 @@ public:
     }
 
 private:
-    std::uint64_t m_state;
+    std::uint64_t m_state;  // The generator's state, advanced once a number.
 };
 
 // Returns `point` in the view's pixels, the same projection the cull makes.

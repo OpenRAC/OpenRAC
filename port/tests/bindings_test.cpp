@@ -27,14 +27,18 @@ using openrac::platform::StickGate;
 // The bindings the tests below read: what the last compile_bindings gave.
 Bindings g_bindings = openrac::platform::default_bindings();
 
+// Compiles `bindings`, a settings file's binding keys and values, into the bindings the tests read.
 void set_bindings(const std::map<std::string, std::string, std::less<>>& bindings) {
     g_bindings = openrac::platform::compile_bindings(bindings);
 }
 
+// Returns whether `key` presses `button` in the bindings the tests read.
 bool has_key(Button button, SDL_Scancode key) {
     const Bindings::Slot& slot = g_bindings.of(button);
 
+    // A button holds a few keys; any of them is a match.
     for (int i = 0; i < slot.key_count; ++i) {
+        // This key is the one asked for.
         if (slot.keys[static_cast<std::size_t>(i)] == key) {
             return true;
         }
@@ -43,12 +47,15 @@ bool has_key(Button button, SDL_Scancode key) {
     return false;
 }
 
+// Returns whether the pad input of `kind` and `value` presses `button` in the bindings the tests read.
 bool has_pad_input(Button button, Binding::Kind kind, int value) {
     const Bindings::Slot& slot = g_bindings.of(button);
 
+    // A button holds a few pad inputs; any of them is a match.
     for (int i = 0; i < slot.pad_count; ++i) {
         const Binding& b = slot.pad[static_cast<std::size_t>(i)].input;
 
+        // Both the kind and the value have to agree: a button 4 is not an axis 4.
         if (b.kind == kind && b.value == value) {
             return true;
         }
@@ -57,10 +64,12 @@ bool has_pad_input(Button button, Binding::Kind kind, int value) {
     return false;
 }
 
+// Returns whether the gamepad button `pad` presses `button`.
 bool has_pad(Button button, SDL_GamepadButton pad) {
     return has_pad_input(button, Binding::Kind::PadButton, static_cast<int>(pad));
 }
 
+// Returns whether the trigger on `axis` presses `button`.
 bool has_trigger(Button button, SDL_GamepadAxis axis) {
     return has_pad_input(button, Binding::Kind::PadTrigger, static_cast<int>(axis));
 }
@@ -119,6 +128,7 @@ void test_keys_name_their_buttons() {
     int count = 0;
     int buttons = 0;
 
+    // The list of keys ends with a null name.
     for (; keys[count] != nullptr; ++count) {
         Button button{};
 
@@ -203,9 +213,10 @@ void test_two_of_a_kind_and_a_trigger() {
 void test_defaults_press_as_before() {
     const Bindings defaults = openrac::platform::default_bindings();
 
+    // A key and the button it presses by default.
     struct KeyCase {
-        SDL_Scancode key;
-        Button button;
+        SDL_Scancode key;  // The keyboard key.
+        Button button;     // The button it presses.
     };
 
     constexpr KeyCase kKeys[] = {
@@ -228,6 +239,7 @@ void test_defaults_press_as_before() {
         {SDL_SCANCODE_BACKSPACE, Button::Select},
     };
 
+    // Each key is pressed alone, so only its own button is held.
     for (const KeyCase& c : kKeys) {
         auto keys = std::make_unique<bool[]>(SDL_SCANCODE_COUNT);
 
@@ -241,9 +253,10 @@ void test_defaults_press_as_before() {
         CHECK(pad.buttons == static_cast<std::uint16_t>(~static_cast<std::uint16_t>(c.button)));
     }
 
+    // A gamepad button and the button it presses by default.
     struct PadCase {
-        SDL_GamepadButton pad;
-        Button button;
+        SDL_GamepadButton pad;  // The gamepad button.
+        Button button;          // The button it presses.
     };
 
     constexpr PadCase kPads[] = {
@@ -263,6 +276,7 @@ void test_defaults_press_as_before() {
         {SDL_GAMEPAD_BUTTON_DPAD_RIGHT, Button::Right},
     };
 
+    // Each gamepad button is pressed alone, so only its own button is held.
     for (const PadCase& c : kPads) {
         PadInputs inputs;
 
@@ -490,6 +504,7 @@ void test_tuning_reads() {
     // Written and read again, every value is the same.
     PadTuning again;
 
+    // Each written value has to read back.
     for (const auto& [key, value] : openrac::platform::tuning_values(tuning)) {
         CHECK(openrac::platform::read_tuning(key, value, again));
     }
@@ -501,6 +516,7 @@ void test_tuning_reads() {
 
     back.trigger_threshold = 0;
 
+    // Every written value is read into `back`, which starts with no threshold.
     for (const auto& [key, value] : openrac::platform::tuning_values(defaults)) {
         openrac::platform::read_tuning(key, value, back);
     }

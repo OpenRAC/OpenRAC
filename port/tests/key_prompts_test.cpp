@@ -6,6 +6,7 @@
 // alone when the game reloads them, and refused when the tabs are not ones it knows. Key labels (key_labels.h) too.
 // The tests at the end are characterisation tests: their hashes pin the pictures paint() makes
 // today, copied from a run before a refactor, so a change of one texel fails.
+// The other expected values come from the made-up fonts each test builds and the key names.
 
 #include <algorithm>
 #include <cmath>
@@ -35,11 +36,14 @@ namespace kp = openrac::key_prompts;
 
 namespace {
 
+// A made-up game memory: its size, the word that holds the font bank's address, the font table and
+// the bank itself.
 constexpr std::uint32_t kRam = 0x100000;
 constexpr std::uint32_t kBankWord = 0x100;
 constexpr std::uint32_t kTable = 0x200;
 constexpr std::uint32_t kBank = 0x10000;
 
+// Writes the 16-bit value `v` at byte `a` of the game memory `m`.
 void put16(std::vector<std::uint8_t>& m, std::uint32_t a, std::uint16_t v) {
     std::memcpy(m.data() + a, &v, 2);
 }
@@ -80,6 +84,7 @@ std::vector<std::uint8_t> game_memory(int fonts, int used, bool tabs = true) {
     return m;
 }
 
+// Checks the menu and icon names of keys, and the layout's names for letter keys.
 void labels() {
     using openrac::keys::icon_label;
     using openrac::keys::menu_label;
@@ -150,6 +155,7 @@ void test_layout_signs_and_mixed_movement_keys() {
     CHECK(move_label({"KeyW", "KeyA", "KeyS", "ArrowRight"}) == "MOVE");
 }
 
+// Checks that the fonts, their bank and their palette are found, and refused when missing.
 void find() {
     std::vector<std::uint8_t> m = game_memory(3, 64);
     kp::Fonts f;
@@ -181,6 +187,7 @@ void find() {
     CHECK(!kp::find_fonts(nullptr, kRam, kBankWord, kTable, f));
 }
 
+// Checks that painted tabs change the fonts, and that empty labels put back the game's bytes.
 void paint_and_restore() {
     std::vector<std::uint8_t> m = game_memory(3, 64);
     const std::vector<std::uint8_t> before = m;
@@ -243,6 +250,7 @@ void paint_and_restore() {
     CHECK(m == before);
 }
 
+// Checks that fonts the game loads again are painted again and put back as loaded.
 void game_reloads() {
     std::vector<std::uint8_t> m = game_memory(3, 64);
     kp::Fonts f;
@@ -274,6 +282,7 @@ void game_reloads() {
     CHECK(m == painted);
 }
 
+// Checks that fonts whose tabs are not the game's are left unpainted.
 void no_tabs() {
     // Fonts whose shoulder tabs are not the game's: nothing is painted.
     std::vector<std::uint8_t> m = game_memory(3, 64, false);
@@ -297,6 +306,7 @@ std::uint8_t at(const std::vector<std::uint8_t>& m, std::uint32_t u, std::uint32
     return m[kBank + (96 + v) * 256 + u];
 }
 
+// Checks that a label with nothing to draw leaves a blank tab with no white of its letters.
 void blank_keys_and_mice() {
     std::vector<std::uint8_t> m = game_memory(3, 64);
     kp::Fonts f;
@@ -449,11 +459,13 @@ void every_key_on(kp::Cell at, std::size_t most) {
     }
 }
 
+// Checks that every key name fits and draws on a shoulder tab and on a face button.
 void every_key() {
     every_key_on(kp::L1, 5);
     every_key_on(kp::kCross, 4);
 }
 
+// Checks that a key on a round icon ends sooner and leaves the game's texels after it.
 void narrow_keys() {
     // Where the game's icon is round (the face buttons, the sticks) the key ends four texels sooner
     // than a tab, and the texels after it stay the game's: the text after the icon keeps its gap.
@@ -512,6 +524,7 @@ std::vector<std::uint8_t> converted(const std::vector<std::uint8_t>& m) {
     return out;
 }
 
+// Checks the sharp pictures made of the painted cells against the game's own fonts.
 void sharp_pictures() {
     namespace sharp = openrac::renderer::sharp_cells;
     std::vector<std::uint8_t> m = game_memory(3, 64);
@@ -776,6 +789,7 @@ void edge_is_opaque() {
     }
 }
 
+// Checks that labels too long for a key, or with unknown letters, still paint.
 void long_labels() {
     // A label longer than a key holds, or with letters the font has not: drawn as far as it fits.
     std::vector<std::uint8_t> m = game_memory(3, 64);
@@ -1012,6 +1026,7 @@ void glyphs_centred() {
 
 // A running FNV-1a over bytes, 64 bits (the offset basis and prime of FNV-1a 64).
 struct Fnv {
+    // The hash so far, starting at FNV-1a 64's offset basis.
     std::uint64_t h = 1469598103934665603ull;
 
     // Mixes the bytes [p, p + n) in.
