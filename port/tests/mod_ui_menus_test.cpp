@@ -13,6 +13,7 @@
 #include "mod_ui.h"
 #include "options_menu.h"
 
+// Pins when the mods' pages hold the menus, their pause rows and window, and the row presses.
 int main() {
     using openrac::frontend::mod_ui::menus_up;
     CHECK(menus_up(true, 0));
@@ -60,6 +61,7 @@ int main() {
 
     using openrac::frontend::options_menu::row_press;
     using openrac::frontend::options_menu::RowPress;
+    // The pad's bits for Cross, Right, Left and Down in the words row_press reads.
     constexpr std::uint32_t kCross = 0x0040, kRight = 0x2000, kLeft = 0x8000, kDown = 0x4000;
 
     // Cross, whatever the stick does; the d-pad's Left and Right.

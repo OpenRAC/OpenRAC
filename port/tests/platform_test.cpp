@@ -29,6 +29,7 @@ namespace {
 
 using namespace openrac::platform;
 
+// Pins the buttons' bits in the console's order and the pad's held buttons and pressures.
 void pad_bits() {
     // The console's order: Select is bit 0, Left bit 7, L2 bit 8, Square bit 15.
     CHECK(static_cast<std::uint16_t>(Button::Select) == 0x0001);
@@ -58,6 +59,7 @@ void pad_bits() {
     CHECK(pressure_of(Button::R2) == Pressure::R2);
 }
 
+// Pins the bytes of the pad's read buffer, disconnected and with buttons, sticks and pressures.
 void read_buffer() {
     Pad pad;
     std::array<std::uint8_t, kPadBufferSize> out{};
@@ -83,6 +85,7 @@ void read_buffer() {
     CHECK(out[19] == 0x99);                             // pressure: R2
 }
 
+// Pins the conversions from SDL's stick and trigger ranges and from keys to the pad's bytes.
 void conversions() {
     CHECK(stick_byte(0) == 0x80);
     CHECK(stick_byte(-32768) == 0x00);
@@ -160,6 +163,7 @@ void squared_sticks() {
     CHECK(bx == 0xAD && by == 0xAD);
 }
 
+// Pins the keyboard table: Space, Enter, W and L held make Cross, Start, left up and right right.
 void keyboard() {
     std::unique_ptr<bool[]> keys(new bool[SDL_SCANCODE_COUNT]());
 
@@ -180,6 +184,7 @@ void keyboard() {
     CHECK(pad.right_y == 0x80);
 }
 
+// Pins the frame pacer on a fake clock: its sleeps, late and long frames, and NTSC's exact rate.
 void pacer() {
     // A fake clock that sleeps exactly as asked.
     Nanoseconds now = 1'000'000;
@@ -218,11 +223,13 @@ void pacer() {
     CHECK(ntsc.deadline(1) - ntsc.deadline(0) == 16'683'333ull);
 }
 
+// Pins that the audio output takes queued samples and opens with a pull callback.
 void audio() {
     // The dummy driver (CTest sets SDL_AUDIO_DRIVER=dummy) plays nothing but
     // takes the stream like a device.
     Platform sdl(kAudio);
 
+    // Without an audio driver the checks cannot run.
     if (!sdl.ok()) {
         std::printf("audio skipped: %s\n", sdl.error().c_str());
         return;
@@ -231,6 +238,7 @@ void audio() {
     std::string error;
     auto out = AudioOutput::open(error);
 
+    // A driver that opens no device skips the checks too.
     if (!out) {
         std::printf("audio skipped: %s\n", error.c_str());
         return;
@@ -261,9 +269,11 @@ void audio_ring() {
     std::int16_t next = 1;
     std::int16_t expect = 1;
 
+    // Seven rounds of three frames in and three out carry the ring past its end several times.
     for (int round = 0; round < 7; ++round) {
         std::vector<std::int16_t> in(3 * 2);
 
+        // The samples count up, so the order they come out in is checked.
         for (auto& v : in) {
             v = next++;
         }
@@ -274,6 +284,7 @@ void audio_ring() {
 
         CHECK(ring.read(out) == 2);
 
+        // The two frames read come in the order they were written.
         for (const std::int16_t v : out) {
             CHECK(v == expect++);
         }
@@ -292,6 +303,7 @@ void audio_ring() {
 void audio_ahead() {
     Platform sdl(kAudio);
 
+    // Without an audio driver the checks cannot run.
     if (!sdl.ok()) {
         std::printf("audio ahead skipped: %s\n", sdl.error().c_str());
         return;
@@ -310,6 +322,7 @@ void audio_ahead() {
         960
     );
 
+    // A driver that opens no device skips the checks too.
     if (!out) {
         std::printf("audio ahead skipped: %s\n", error.c_str());
         return;
@@ -320,6 +333,7 @@ void audio_ahead() {
     CHECK(out->unheard_frames() >= 960);
     std::uint32_t requests = 0;
 
+    // Wait up to a second, in steps of 10 ms, for the device's first request.
     for (int i = 0; i < 100 && requests == 0; ++i) {
         SDL_Delay(10);
         requests += out->take_health().requests;
@@ -335,6 +349,7 @@ void audio_ahead() {
 void audio_stall() {
     Platform sdl(kAudio);
 
+    // Without an audio driver the checks cannot run.
     if (!sdl.ok()) {
         std::printf("audio stall skipped: %s\n", sdl.error().c_str());
         return;
@@ -343,12 +358,15 @@ void audio_stall() {
     std::string error;
     std::atomic<bool> hang{true};
 
+    // The callback runs on the device's thread and hangs there until the test lets it go.
     auto out = AudioOutput::open(error, [&](std::span<std::int16_t>) {
+        // Hang until the test clears `hang`, in steps of 2 ms.
         while (hang) {
             SDL_Delay(2);
         }
     });
 
+    // A driver that opens no device skips the checks too.
     if (!out) {
         std::printf("audio stall skipped: %s\n", error.c_str());
         return;
@@ -371,6 +389,7 @@ void audio_stall() {
     hang = false;
     std::uint32_t reopens = 0;
 
+    // Wait up to two seconds, in steps of 10 ms, for the output to open the device again.
     for (int i = 0; i < 200 && reopens == 0; ++i) {
         SDL_Delay(10);
         CHECK(out->watch(error));
@@ -380,6 +399,7 @@ void audio_stall() {
     CHECK(reopens == 1);
 }
 
+// Pins that an output destroyed after SDL quit does not touch SDL's freed state.
 void audio_outlives_sdl() {
     // An output destroyed after SDL quit (a static or an exit handler outliving the Platform)
     // must not destroy its stream into SDL's freed state.
@@ -388,6 +408,7 @@ void audio_outlives_sdl() {
     {
         Platform sdl(kAudio);
 
+        // Without an audio driver the check cannot run.
         if (!sdl.ok()) {
             std::printf("audio teardown skipped: %s\n", sdl.error().c_str());
             return;
@@ -396,6 +417,7 @@ void audio_outlives_sdl() {
         std::string error;
         out = AudioOutput::open(error);
 
+        // A driver that opens no device skips the check too.
         if (!out) {
             std::printf("audio teardown skipped: %s\n", error.c_str());
             return;
@@ -424,10 +446,12 @@ void sticks_past_the_dead_zone() {
         return std::pair(game(bx), game(by));
     };
 
+    // Pushes from 0.45 to the rim, each at several angles, against a straight push of that length.
     for (float length = 0.45f; length <= 1.0f; length += 0.05f) {
         const auto [ax, ay] = read(length, 0.0f, rac1);
         const float straight = std::hypot(ax, ay);
 
+        // Angles in radians, a diagonal among them, in all four quarters.
         for (const float angle : {0.3f, 0.7854f, 1.2f, 2.5f, -2.0f}) {
             const float x = length * std::cos(angle);
             const float y = length * std::sin(angle);
@@ -442,7 +466,7 @@ void sticks_past_the_dead_zone() {
         }
     }
 
-    // A diagonal at 0.7: was a crawl (each axis 0.49, just past the dead zone), now a walk.
+    // A diagonal at 0.7: was a crawl (each axis 0.49, a little past the dead zone), now a walk.
     const auto [ox, oy] = read(0.495f, 0.495f, StickDeadZone{});
     const auto [nx, ny] = read(0.495f, 0.495f, rac1);
     CHECK(std::hypot(ox, oy) < 0.3f && std::hypot(nx, ny) > 0.5f);
@@ -466,6 +490,7 @@ void sticks_past_the_dead_zone() {
     CHECK(same(0.0f, 0.0f));
 }
 
+// Runs each check of the platform layer in turn.
 int main() {
     pad_bits();
     read_buffer();

@@ -15,12 +15,14 @@ namespace {
 using openrac::renderer::ui::logo::draw;
 using openrac::renderer::ui::logo::Mask;
 
+// Returns the mask's coverage at `x`, `y`, each from 0 (left or top) to 1 (right or bottom).
 int at(const Mask& m, double x, double y) {
     return m.alpha
         [static_cast<std::size_t>(y * (m.height - 1)) * m.width
          + static_cast<std::size_t>(x * (m.width - 1))];
 }
 
+// The mask's height is the one asked for, and its width follows the mark, or the mark and name.
 void test_sizes() {
     const Mask mark = draw(120, false);
 
@@ -38,6 +40,7 @@ void test_sizes() {
     CHECK(draw(2, true).alpha.empty());
 }
 
+// The mask is empty in the margin and in the holes, solid in the shapes, and soft at the edges.
 void test_coverage() {
     const Mask mark = draw(200, false);
 
@@ -47,6 +50,7 @@ void test_coverage() {
     CHECK(at(mark, 0.80, 0.62) == 0);
     int edges = 0;
 
+    // Count the pixels that are neither empty nor solid: the antialiased edges.
     for (const std::uint8_t a : mark.alpha) {
         edges += a > 0 && a < 255 ? 1 : 0;
     }
@@ -56,6 +60,7 @@ void test_coverage() {
 
 }  // namespace
 
+// Runs the tests in the order they are written.
 int main() {
     test_sizes();
     test_coverage();

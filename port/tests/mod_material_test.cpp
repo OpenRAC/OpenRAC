@@ -32,9 +32,11 @@ namespace {
 // Bolt coins' classes in Going Commando, the test's mobys.
 constexpr int kBolt = 0x0D;
 constexpr int kBigBolt = 0x13;
+// Two moby addresses of the test's own; nothing is read from them.
 constexpr openrac_gaddr kCoin = 0x1C0000;
 constexpr openrac_gaddr kOther = 0x1C0100;
 
+// The level load the fake game is in; a check bumps it to end the entries of a level.
 std::uint32_t g_load = 1;
 
 // The test's level loads (openrac_game_play.loads).
@@ -51,6 +53,7 @@ mods::MobyMaterial material_of(const std::vector<mods::MobyMaterial>& list, open
 
 }  // namespace
 
+// Runs the checks in order on a play host of the test's own; returns 1 when a check failed.
 int main() {
     runtime::Memory::create();
     openrac_api api{};
@@ -234,6 +237,7 @@ int main() {
     );
     CHECK(mods::energy_materials().empty());
 
+    // Effects in the paint's colour belong to paint: energy, the tint and platinum refuse them.
     for (const std::uint32_t other :
          {OPENRAC_MOBY_MATERIAL_ENERGY_AT(3),
           static_cast<std::uint32_t>(OPENRAC_MOBY_MATERIAL_TINT),
@@ -249,7 +253,9 @@ int main() {
     // A class's material (1.34): what it refuses, one a class and scope, the last set wins,
     // NONE takes the mod's off in the scope named, a mod's unload and a level load end it.
     const auto by_class = [](int oclass, std::uint32_t scope) {
+        // The list holds one entry a class and scope.
         for (const mods::ClassMaterialDraw& d : mods::class_materials()) {
+            // This class's entry in the scope asked for.
             if (d.oclass == oclass && d.scope == scope) {
                 return d.material;
             }

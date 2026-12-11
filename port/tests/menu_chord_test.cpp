@@ -15,9 +15,11 @@ namespace {
 using openrac::platform::Button;
 using openrac::platform::MenuChord;
 
+// The pad bits of the buttons the tests press.
 constexpr auto kStart = static_cast<std::uint16_t>(Button::Start);
 constexpr auto kSelect = static_cast<std::uint16_t>(Button::Select);
 constexpr auto kCross = static_cast<std::uint16_t>(Button::Cross);
+// One frame at 60 frames a second, in nanoseconds.
 constexpr std::uint64_t kFrame = 16'666'667;
 
 // The pad's active-low word with `held` down.
@@ -25,10 +27,12 @@ std::uint16_t pad(std::uint16_t held) {
     return static_cast<std::uint16_t>(0xFFFF & ~held);
 }
 
+// Returns whether `bit` is held in the active-low pad word `buttons`.
 bool down(std::uint16_t buttons, std::uint16_t bit) {
     return (buttons & bit) == 0;
 }
 
+// Checks that Start and Select pressed together never reach the game and open the menu once.
 void test_pair() {
     MenuChord c;
     std::uint64_t t = 0;
@@ -64,15 +68,18 @@ void test_pair() {
     CHECK(c.take_fired());
 }
 
+// Checks that a lone Start held past the wait reaches the game, and stays the game's after.
 void test_lone_held() {
     MenuChord c;
     std::uint64_t t = 0;
     std::uint16_t out = 0;
     int waited = 0;
 
+    // Counts the frames until the held Start reaches the game.
     for (; waited < 20; ++waited) {
         out = c.filter(pad(kStart), t);
 
+        // The wait is over once the game sees Start.
         if (down(out, kStart)) {
             break;
         }
@@ -91,6 +98,7 @@ void test_lone_held() {
     CHECK(!c.take_fired());
 }
 
+// Checks that a lone tap reaches the game until it reads the pad, and only when it reads.
 void test_tap() {
     MenuChord c;
     std::uint64_t t = 0;
@@ -110,6 +118,7 @@ void test_tap() {
     t += kFrame;
     c.filter(pad(0), t);
 
+    // The frames the game would need to read a tap, all without a read.
     for (int i = 0; i < MenuChord::kTapReads; ++i) {
         t += kFrame;
         c.filter(pad(0), t);
@@ -120,6 +129,7 @@ void test_tap() {
 
 }  // namespace
 
+// Runs the three tests in order.
 int main() {
     test_pair();
     test_lone_held();

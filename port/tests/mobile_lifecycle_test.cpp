@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
-// A background transition drains synchronously and blocks drawing until foreground returns.
+//
+// Tests platform/pump.h on a phone's app lifecycle: a background transition drains synchronously
+// and blocks drawing until foreground returns. Expected values are counts of drains.
+
 #include <atomic>
 #include <chrono>
 #include <thread>
@@ -11,13 +14,16 @@
 #include "tests/check.h"
 
 namespace {
+// How many times the background handler ran.
 int drains = 0;
 
+// Counts one drain; the pump calls it as the background handler.
 void drain() {
     ++drains;
 }
 }  // namespace
 
+// Sends the app to the background and back, with and without a handler, and counts the drains.
 int main() {
     CHECK(SDL_Init(SDL_INIT_EVENTS));
     openrac::platform::set_background_handler(drain);
@@ -30,6 +36,7 @@ int main() {
     CHECK(drains == 1);  // Duplicate app/scene notifications must not submit more GPU work.
     std::atomic_bool resumed = false;
 
+    // A thread brings the app back after 40 ms while the main thread waits in poll_event.
     std::thread foreground([&] {
         std::this_thread::sleep_for(std::chrono::milliseconds(40));
         SDL_Event active{};
@@ -45,6 +52,7 @@ int main() {
     resumed = false;
     CHECK(SDL_PushEvent(&event));
     CHECK(drains == 2);
+    // The same return to the foreground, this time while the main thread waits in pump_events.
     std::thread resume_during_pump([&] {
         std::this_thread::sleep_for(std::chrono::milliseconds(40));
         SDL_Event active{};

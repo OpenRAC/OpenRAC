@@ -15,15 +15,18 @@
 
 namespace {
 
+// Where the sequence, its packed table and its one frame sit in the test memory.
 constexpr std::uint32_t kSequence = 0x1000;
 constexpr std::uint32_t kTable = kSequence + 0x1C + 4;  // after its one frame word
 constexpr std::uint32_t kFrame = 0x2000;
 
+// Writes `value` into `ram` at `at`, in the host's byte order.
 template <typename T>
 void put(std::vector<std::uint8_t>& ram, std::uint32_t at, T value) {
     std::memcpy(ram.data() + at, &value, sizeof value);
 }
 
+// Reads a `T` from `bytes` at `at`, in the host's byte order.
 template <typename T>
 T get(const std::vector<std::uint8_t>& bytes, std::size_t at) {
     T value{};
@@ -48,6 +51,8 @@ int rest_of(int x, int y, int z) {
 
 }  // namespace
 
+// Lays out one packed frame of two joints and checks the plain key it unpacks to; returns 1
+// when a check failed.
 int main() {
     std::vector<std::uint8_t> ram(0x4000, 0);
 

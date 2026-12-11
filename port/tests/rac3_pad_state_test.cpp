@@ -369,8 +369,10 @@ void test_shared_report_preserves_existing_mod_policy() {
 
 extern "C" {
 
+// The game memory the wrappers read; use() points it at the context's RAM.
 std::uint8_t* openrac_guest_base = nullptr;
 
+// The platform's pad: Cross held and centred sticks while connected; counts the polls.
 int openrac_game_pad(int port, std::uint16_t* buttons, std::uint8_t analog[4]) {
     CHECK(port == 0);
     ++g_context->polls;
@@ -385,6 +387,7 @@ int openrac_game_pad(int port, std::uint16_t* buttons, std::uint8_t analog[4]) {
     return g_context->connected;
 }
 
+// The layer after the mods: checks the mod's edit reached it and makes its own.
 void openrac_game_pad_after_mods(int port, std::uint8_t* report, int bytes) {
     CHECK(port == 0 && bytes == OPENRAC_PAD_REPORT && report[2] == kModAxis);
     ++g_context->after_mods;
@@ -392,12 +395,14 @@ void openrac_game_pad_after_mods(int port, std::uint8_t* report, int bytes) {
     report[3] = kAfterAxis;  // The next layer's edit must also reach the game reader.
 }
 
+// Records the motor values the wrapper forwards.
 void openrac_game_set_motors(int port, int small, int large) {
     ++g_context->motors;
     g_context->motor_values = {port, small, large};
     g_context->order += 'v';
 }
 
+// The game's pad callback, called through the guest: checks its arguments and edits a ready report.
 std::uint64_t openrac_guest_call_regs(
     gaddr address, const std::uint64_t* ints, const float*, float*, int
 ) {
@@ -417,28 +422,34 @@ std::uint64_t openrac_guest_call_regs(
     return 0;
 }
 
+// The boot copy of the game's report reader, recorded by read_report.
 void func_003A31C8(gaddr pad, gaddr report, int bytes) {
     read_report(Copy::Boot, pad, report, bytes);
 }
 
+// The front end's copy of the report reader, recorded by read_report.
 void func_003A2DC8__frontbin(gaddr pad, gaddr report, int bytes) {
     read_report(Copy::Frontbin, pad, report, bytes);
 }
 
+// Level 1's copy of the report reader, recorded by read_report.
 void func_L01_00460A70(int pad, int report, int bytes) {
     read_report(Copy::Level, static_cast<gaddr>(pad), static_cast<gaddr>(report), bytes);
 }
 
+// The game's pad clear: counts the call and zeroes the pad record.
 void func_003A30D8(gaddr pad) {
     ++g_context->clears;
     std::memset(G(pad), 0, kPadBytes);
 }
 
 #if defined(RAC3_PAL)
+// The front end's PAL copy of the clear does the same.
 void func_003A2CD8__frontbin(gaddr pad) {
     func_003A30D8(pad);
 }
 
+// Level 1's PAL copy of the clear does the same.
 void func_L01_00460980(gaddr pad) {
     func_003A30D8(pad);
 }

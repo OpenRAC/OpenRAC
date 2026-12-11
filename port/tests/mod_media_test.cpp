@@ -2,8 +2,8 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // A mod's sound files as game/common/frontend/mod_media.cpp reads them: the WAV forms it decodes to
-// 16-bit samples, and the files it refuses. The sound engine's mod_add is stubbed here, so each test
-// sees the samples, frames, channels and rate the loader hands it.
+// 16-bit samples, and the files it refuses. The sound engine's mod_add is stubbed here, so each
+// test sees the samples, frames, channels and rate the loader hands it.
 //
 // These pin today's behaviour before the frontend refactor (CODING_CONVENTIONS.md, 24.2). The WAV
 // layout is the RIFF WAVE format's (documented); the expected samples are worked out from the
@@ -286,6 +286,7 @@ extern "C" int openrac_sound_mod_set(uint32_t /*voice*/, float /*volume*/, float
 // Stub, as above.
 extern "C" void openrac_sound_mod_stop(uint32_t /*voice*/) {}
 
+// Runs the tests in the order they are written.
 int main() {
     test_pcm16_mono_keeps_its_samples();
     test_pcm16_stereo_counts_frames();

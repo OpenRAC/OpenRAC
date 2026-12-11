@@ -64,6 +64,7 @@ void test_picture_ends_after_the_most_lists() {
 
     lists.span_sends();
 
+    // Fills the picture up to its most lists, each still within it.
     for (std::uint32_t n = 0; n < kMostPictureLists; ++n) {
         CHECK(lists.send_within(n + 1));
     }
@@ -75,6 +76,7 @@ void test_picture_ends_after_the_most_lists() {
 
 }  // namespace
 
+// Runs the tests in order.
 int main() {
     test_sends_end_the_picture_by_default();
     test_split_screen_frame_draws_every_list();

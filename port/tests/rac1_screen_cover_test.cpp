@@ -19,9 +19,9 @@ namespace {
 // ---- Capture ----
 
 // The existing recorder's default 2D space and an invented reached cursor for synthetic views.
-constexpr int kWidth = 512;
-constexpr int kHeight = 448;
-constexpr std::uint32_t kCursor = 0x1000;
+constexpr int kWidth = 512;                // The 2D space's width.
+constexpr int kHeight = 448;               // Its height.
+constexpr std::uint32_t kCursor = 0x1000;  // The cursor a synthetic view reaches.
 
 // The callbacks carry no user pointer; each synchronous test lends its recorder to the C helper.
 openrac::renderer::FrameRecorder* g_recorder = nullptr;

@@ -51,6 +51,7 @@ void test_streamed_identity(const std::filesystem::path& path) {
     constexpr std::size_t kPayload = 2 * 64 * 1024 + 3;  // Two stream buffers and a short tail.
     std::vector<std::uint8_t> bytes(kPayload);
 
+    // Each byte its index's low 8 bits, so a lost or moved chunk changes the hash.
     for (std::size_t index = 0; index < bytes.size(); ++index) {
         bytes[index] = static_cast<std::uint8_t>(index);
     }

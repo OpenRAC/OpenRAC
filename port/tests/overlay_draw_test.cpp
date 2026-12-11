@@ -27,6 +27,7 @@ namespace {
 using namespace openrac;
 using namespace openrac::gl;
 
+// The test frame's size in pixels.
 constexpr int kWidth = 512;
 constexpr int kHeight = 448;
 
@@ -41,6 +42,7 @@ std::array<std::uint8_t, 4> pixel(unsigned framebuffer, int x, int y) {
     return out;
 }
 
+// Clears `framebuffer` to the colour (r, g, b), 0 to 1, fully opaque.
 void clear_to(unsigned framebuffer, float r, float g, float b) {
     glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
     glViewport(0, 0, kWidth, kHeight);
@@ -49,6 +51,7 @@ void clear_to(unsigned framebuffer, float r, float g, float b) {
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
 }
 
+// Returns true when `a` is within 2 of `b`, the rounding a blend and a colour transfer allow.
 bool near(int a, int b) {
     return a >= b - 2 && a <= b + 2;
 }
@@ -87,8 +90,10 @@ void test_picture_transfers(unsigned framebuffer) {
     picture.release();
 }
 
+// A pixel read back: red, green, blue and alpha, 0 to 255.
 using Pixel = std::array<std::uint8_t, 4>;
 
+// Returns true when `p`'s colour is near (r, g, b).
 bool is(const Pixel& p, int r, int g, int b) {
     return near(p[0], r) && near(p[1], g) && near(p[2], b);
 }
@@ -188,14 +193,16 @@ void blends(renderer::ui::OverlayDraw& draw, unsigned frame) {
     list.rect(180, 100, 20, 40, 0xFFFFFFFFu);  // alpha again, white
     draw_over(100, 150, 200, 255);
     CHECK(is(pixel(frame, 105, 120), 0, 0, 255));      // alpha
-    CHECK(is(pixel(frame, 130, 120), 0, 0, 225));      // subtracted from the blue just drawn
+    CHECK(is(pixel(frame, 130, 120), 0, 0, 225));      // subtracted from the blue drawn before it
     CHECK(is(pixel(frame, 190, 120), 255, 255, 255));  // alpha again
     // The text's strokes took all of the blue the frame had there (it is over the blue rectangle),
     // between them the frame is as it was.
     bool stroked = false;
     bool bare = false;
 
+    // The 16 rows of the text's line, over its first 20 columns.
     for (int y = 110; y < 126; ++y) {
+        // Record whether any pixel is stroked or left bare.
         for (int x = 150; x < 170; ++x) {
             const Pixel t = pixel(frame, x, y);
 
@@ -325,10 +332,12 @@ void shared_pictures(
 
 }  // namespace
 
+// Opens a GL context and runs the overlay checks on the frame's target, skipping without one.
 int main() {
     test::GlContext context;
     std::string why;
 
+    // A machine with no OpenGL cannot run this test; ctest counts it as skipped.
     if (!context.open(why, kWidth, kHeight)) {
         std::printf("SKIP: no OpenGL context: %s\n", why.c_str());
         return test::kSkip;

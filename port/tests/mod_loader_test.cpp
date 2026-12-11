@@ -56,11 +56,14 @@ namespace {
 // The hook point, as hooks.c writes one.
 void* g_slot_add = nullptr;
 
+// The game's own function behind the hook: adds 1.
 int add_game(int x) {
     return x + 1;
 }
 
+// Calls the hook point as the game would: the mods' chain when one is set, else the game's own.
 int add(int x) {
+    // A mod set the slot, so its chain runs instead of the game's function.
     if (g_slot_add != nullptr) {
         return reinterpret_cast<int (*)(int)>(g_slot_add)(x);
     }
@@ -68,6 +71,7 @@ int add(int x) {
     return add_game(x);
 }
 
+// The test's one hook point, as hooks.c lists them.
 const mods::HookPoint kHooks[] = {
     {"Test_Add", "func_00100000", "i32(i32)", &g_slot_add, reinterpret_cast<void*>(add_game)},
 };
@@ -75,17 +79,21 @@ const mods::HookPoint kHooks[] = {
 // The function the mods find by name (api->function): what they report.
 std::vector<int> g_records;
 
+// Records `v` as the mods report it.
 extern "C" void test_record(int v) {
     g_records.push_back(v);
 }
 
+// The pad hook slot the loader fills for the mods' pad callbacks.
 void (*g_pad_hook)(int, unsigned char*, int) = nullptr;
 
+// Writes `text` to `path`, making its folder first.
 void write(const fs::path& path, const std::string& text) {
     fs::create_directories(path.parent_path());
     std::ofstream(path, std::ios::binary) << text;
 }
 
+// Returns the whole content of the file at `path`, or an empty string when it cannot be read.
 std::string read(const fs::path& path) {
     std::ifstream in(path, std::ios::binary);
     std::stringstream s;
@@ -94,6 +102,7 @@ std::string read(const fs::path& path) {
     return s.str();
 }
 
+// Returns the file name a mod's library has on this platform.
 const char* library_name() {
 #if defined(_WIN32)
     return "test.dll";
@@ -163,6 +172,8 @@ void install(
     );
 }
 
+// Returns the host the loader is given: the test game, its hook point and the plugins list in
+// `plugins`.
 mods::Host host(const fs::path& plugins) {
     mods::Host h;
 
@@ -178,6 +189,7 @@ mods::Host host(const fs::path& plugins) {
     return h;
 }
 
+// Returns the test host as Going Commando, with no hook points and no scripts.
 mods::Host rac2_host(const fs::path& plugins) {
     mods::Host h = host(plugins);
 
@@ -197,6 +209,7 @@ int g_phase = OPENRAC_GAME_PHASE_FRONT_END;
 int g_live_picture = -1;
 std::uint32_t g_loads = 1;
 std::vector<std::string> g_played;
+// The names of the five levels.
 const char* const kLevelNames[] = {"Veldin", "Novalis", "Aridia", "Kerwan", "Eudora"};
 
 // The fake level of the world calls: slots 0 to 2 live (keys 0, 1 and none; the first two placed),
@@ -207,8 +220,10 @@ int g_bolts = 100;
 std::int32_t g_address_class = 511;
 // The level's scene playing (-1 none): a scene asked for plays at once, at frame 42.
 std::int32_t g_scene = -1;
+// The keys of slots 0 to 2: two keyed mobys and one with none.
 constexpr std::int32_t kKeys[] = {0, 1, -1};
 
+// Puts the fake level back as it starts: slots 0 to 2 live, 100 bolts, no scene playing.
 void reset_world() {
     std::fill(std::begin(g_live), std::end(g_live), false);
     std::fill(g_live, g_live + 3, true);
@@ -216,6 +231,7 @@ void reset_world() {
     g_scene = -1;
 }
 
+// Returns the slot of the fake moby at `moby`.
 std::int32_t slot_at(gaddr moby) {
     return static_cast<std::int32_t>((moby - 0x3000) / 0x100);
 }
@@ -236,6 +252,7 @@ std::vector<std::pair<int, int>> g_script_heard;
 // The particle kinds the port hands the game (interface 1.33), in order.
 std::vector<int> g_particles;
 
+// The game play the loader is given: each entry answers from the fake state above.
 const openrac_game_play kPlay = {
     5,
     kLevelNames,
@@ -272,6 +289,7 @@ const openrac_game_play kPlay = {
        std::int32_t* bolts,
        std::int32_t* gold,
        std::int32_t* seconds) {
+        // A save is at least two bytes and starts with 'S'.
         if (size < 2 || save[0] != 'S') {
             return 0;
         }
@@ -283,11 +301,14 @@ const openrac_game_play kPlay = {
     [](openrac_game_moby_state* out, int max) {
         int n = 0;
 
+        // Each live slot of the fake level.
         for (int slot = 0; slot < 8; ++slot) {
+            // A dead slot is not listed.
             if (!g_live[slot]) {
                 continue;
             }
 
+            // The slot is counted even when `out` has no room left for it.
             if (n < max) {
                 out[n] = {};
                 out[n].slot = slot;
@@ -301,7 +322,9 @@ const openrac_game_play kPlay = {
         return n;
     },
     [](std::int32_t key) {
+        // Only slots 0 to 2 have keys.
         for (int slot = 0; slot < 3; ++slot) {
+            // The live slot with the key asked for.
             if (g_live[slot] && kKeys[slot] == key) {
                 return slot;
             }
@@ -355,6 +378,7 @@ const openrac_game_play kPlay = {
         g_played.push_back("held " + std::to_string(held->count));
     },
     [](openrac_game_shot* out, int max) {
+        // The game has room for no shot.
         if (max < 1) {
             return 0;
         }
@@ -374,6 +398,7 @@ const openrac_game_play kPlay = {
     [](std::int32_t scene) {
         g_played.push_back("scene_start " + std::to_string(scene));
 
+        // A negative scene asks for none, so the one playing stays.
         if (scene >= 0) {
             g_scene = scene;
         }
@@ -388,6 +413,7 @@ const openrac_game_play kPlay = {
         );
     },
     [](std::int32_t slot, openrac_game_moby_deletion* out) {
+        // Only slot 2 has a deletion to tell.
         if (slot != 2) {
             return 0;
         }
@@ -426,6 +452,7 @@ const openrac_game_play kPlay = {
     },
     [](std::int32_t slot) { return slot == 7 ? 3 : -1; },
     [](std::int32_t* id, std::int32_t* started) {
+        // No camera script start or end is left to tell.
         if (g_script_events == 0) {
             return 0;
         }
@@ -463,11 +490,14 @@ std::pair<std::string, std::string> status_of(const fs::path& plugins, const std
     json::Value v;
     std::string error;
 
+    // A file that does not parse names its error as the state.
     if (!json::parse(read(plugins / "status.json"), v, error)) {
         return {"unreadable: " + error, ""};
     }
 
+    // Looks through the mods' entries for the one of `id`.
     for (const auto& m : v["mods"].items()) {
+        // The entry of `id` gives its state and reason.
         if (m["id"].string() == id) {
             return {m["state"].string(), m["reason"].is_string() ? m["reason"].string() : ""};
         }
@@ -476,6 +506,7 @@ std::pair<std::string, std::string> status_of(const fs::path& plugins, const std
     return {"absent", ""};
 }
 
+// Checks that two mods' hooks chain in load order and each gets its settings and callbacks.
 void two_mods_chain_in_load_order(const fs::path& plugins) {
     write(plugins / "plugins.json", R"({"format": 1, "mods": [
         {"id": "test-a", "enabled": true, "settings": {"tag": 1}},
@@ -589,12 +620,14 @@ void every_call_of_the_table_is_filled(const fs::path& plugins) {
     CHECK(api.size == sizeof(openrac_api));
     const auto* bytes = reinterpret_cast<const unsigned char*>(&api);
 
+    // Each pointer-sized member from `log` to the table's end.
     for (std::size_t at = offsetof(openrac_api, log); at < sizeof(openrac_api);
          at += sizeof(void*)) {
         void* call = nullptr;
 
         std::memcpy(&call, bytes + at, sizeof call);
 
+        // A null member is named so the failure says which one.
         if (call == nullptr) {
             std::fprintf(stderr, "openrac_api member at offset %zu is null\n", at);
         }
@@ -605,7 +638,9 @@ void every_call_of_the_table_is_filled(const fs::path& plugins) {
     mods::reset();
 }
 
+// Checks that a mod that refuses, names an unknown hook or has a wrong signature is unloaded.
 void a_mod_that_fails_is_taken_back(const fs::path& plugins) {
+    // The three ways the second mod fails to load.
     for (const char* behaviour : {"fail", "unknown_hook", "bad_signature"}) {
         write(
             plugins / "plugins.json",
@@ -621,6 +656,7 @@ void a_mod_that_fails_is_taken_back(const fs::path& plugins) {
         const auto [state, reason] = status_of(plugins, "test-b");
         CHECK(state == "failed");
 
+        // Each way of failing writes its own reason.
         if (std::string(behaviour) == "fail") {
             CHECK(reason == "this mod refuses on purpose");
         } else if (std::string(behaviour) == "unknown_hook") {
@@ -636,6 +672,7 @@ void a_mod_that_fails_is_taken_back(const fs::path& plugins) {
     }
 }
 
+// Checks that a mod turned off, one for a newer interface and one not installed are never opened.
 void refused_before_opening(const fs::path& plugins) {
     install(plugins, "b", OPENRAC_TEST_MOD_B, "2.0");
     write(plugins / "plugins.json", R"({"format": 1, "mods": [
@@ -649,6 +686,7 @@ void refused_before_opening(const fs::path& plugins) {
     install(plugins, "b", OPENRAC_TEST_MOD_B);
 }
 
+// Checks that purist mode and a missing list load no mod.
 void purist_and_no_list(const fs::path& plugins) {
     mods::Host h = host(plugins);
 
@@ -720,6 +758,7 @@ std::uint32_t g_taken = 0;
 int g_captures = 0;
 bool g_captured = false;
 
+// Checks that the mod takes the keyboard, reads the tick's input and asks for the cursor.
 void input_reaches_the_mod(const fs::path& plugins) {
     write(plugins / "plugins.json", R"({"format": 1, "mods": [
         {"id": "test-a", "enabled": true, "settings": {"behaviour": "input", "jump": "KeyQ"}}]})");
@@ -776,6 +815,8 @@ const openrac_vulkan_setup* g_vulkan = nullptr;
 // returns; an entry after load is refused; reset takes the entries back.
 std::vector<std::string> g_drawn;
 
+// Checks that a mod's menu entry is listed and its page draws through the host only in its
+// callback.
 void a_menu_page_draws_through_the_host(const fs::path& plugins) {
     write(plugins / "plugins.json", R"({"format": 1, "mods": [
         {"id": "test-a", "enabled": true, "settings": {"behaviour": "menu"}}]})");
@@ -877,6 +918,7 @@ void a_party_reads_the_mods(const fs::path& plugins) {
 // back when the game plays a save it read whole (the mod told), and a new game starts with none.
 int g_save_slot = -1;
 
+// Checks that a mod's data is saved and loaded with the game's saves.
 void a_mods_data_goes_with_the_saves(const fs::path& plugins, const fs::path& dir) {
     write(plugins / "plugins.json", R"({"format": 1, "mods": [
         {"id": "test-a", "enabled": true, "settings": {"behaviour": "journal"}}]})");
@@ -1005,6 +1047,7 @@ void a_mod_asks_the_games_collision(const fs::path& plugins) {
         const bool on_moby = mobys != 0 && ignore != 0x3000 && from[0] < 5.0f && to[0] >= 5.0f;
         const bool on_wall = level != 0 && from[0] < 10.0f && to[0] >= 10.0f;
 
+        // A line that crosses neither the moby nor the wall hits nothing.
         if (!on_moby && !on_wall) {
             return 0;
         }
@@ -1052,6 +1095,7 @@ void a_mod_asks_the_games_collision(const fs::path& plugins) {
     mods::reset();
 }
 
+// Checks that a mod sets its own settings, and hears the launcher's change once.
 void a_mod_sets_its_own_settings(const fs::path& plugins) {
     write(plugins / "plugins.json", R"({"format": 1, "mods": [
         {"id": "test-a", "enabled": true, "settings": {"behaviour": "keep"}},
@@ -1096,6 +1140,7 @@ void a_mod_sets_its_own_settings(const fs::path& plugins) {
         fs::last_write_time(plugins / "plugins.json") + std::chrono::seconds(5)
     );
 
+    // Frames enough for the loader to read the list again.
     for (int i = 0; i < 150; ++i) {
         mods::frame();
     }
@@ -1565,6 +1610,7 @@ void the_world_reaches_the_game(const fs::path& plugins, const fs::path& dir) {
         std::vector<openrac_moby2> mobys(8);
         const int listed = api.moby_list2(mobys.data(), 8);
 
+        // Each moby listed, at most the eight there is room for.
         for (int i = 0; i < std::min(listed, 8); ++i) {
             CHECK(mobys[static_cast<std::size_t>(i)].size == sizeof(openrac_moby2));
             CHECK(
@@ -1925,6 +1971,8 @@ void a_library_others_can_change_is_refused(const fs::path& plugins) {
 #endif
 }
 
+// Checks that one mod gets the views and the Vulkan setup, handed to the host and taken back at
+// reset.
 void views_reach_the_host(const fs::path& plugins) {
     write(plugins / "plugins.json", R"({"format": 1, "mods": [
         {"id": "test-a", "enabled": true, "settings": {"behaviour": "views"}},
@@ -1970,6 +2018,7 @@ void views_reach_the_host(const fs::path& plugins) {
     install(plugins, "a", OPENRAC_TEST_MOD_A);
 }
 
+// Checks that a mod gets the native Vulkan handles only when its manifest declares it.
 void native_vulkan_access_requires_a_declaration(const fs::path& plugins) {
     const auto list = plugins / "plugins.json";
     write(list, R"({"format": 1, "mods": [{"id": "test-current", "enabled": true,
@@ -1986,6 +2035,7 @@ void native_vulkan_access_requires_a_declaration(const fs::path& plugins) {
         return &graphics;
     };
 
+    // The same mod without, then with, the declaration.
     for (bool declared : {false, true}) {
         install(
             plugins,
@@ -2058,6 +2108,8 @@ void an_old_name_still_binds(const fs::path& plugins) {
 std::vector<std::string> g_opened;
 float g_overlay_rect[4];
 
+// Checks that a mod draws over the level only while one is in play, and that only a code's link
+// opens.
 void a_mod_draws_over_the_level(const fs::path& plugins, const fs::path& dir) {
     write(
         plugins / "plugins.json",
@@ -2157,6 +2209,7 @@ void a_mod_draws_over_the_level(const fs::path& plugins, const fs::path& dir) {
     g_phase = OPENRAC_GAME_PHASE_FRONT_END;
 }
 
+// Checks that a mod's link opens only for a code.
 void only_a_mod_codes_link_opens(const fs::path& plugins) {
     CHECK(mods::is_mod_code_link("openrac://modset/K7M2-9QXR"));
     CHECK(mods::is_mod_code_link("openrac://modset/ORMS1.eJxLTEpOAQAE_Qc-"));
@@ -2203,6 +2256,7 @@ void only_a_mod_codes_link_opens(const fs::path& plugins) {
 const char* g_pack = nullptr;
 std::vector<std::string> g_pack_sounds;
 
+// Checks that a mod reads files of the edited levels' pack and nothing outside it.
 void a_mod_reads_the_pack(const fs::path& plugins, const fs::path& dir) {
     write(plugins / "plugins.json", R"({"format": 1, "mods": [
         {"id": "test-a", "enabled": true, "settings": {"behaviour": "kerwan"}}]})");
@@ -2265,6 +2319,7 @@ std::vector<std::string> g_motion;
 // The game's camera shakes the stub was asked for (interface 1.33): "channel amplitude*100 frames".
 std::vector<std::string> g_shakes;
 
+// Checks that a mod's hero motion, props, sounds and particles reach the game.
 void motion_reaches_the_game(const fs::path& plugins, const fs::path& dir) {
     write(plugins / "plugins.json", R"({"format": 1, "mods": [
         {"id": "test-a", "enabled": true, "settings": {"behaviour": "hoverboard"}}]})");
@@ -2277,6 +2332,7 @@ void motion_reaches_the_game(const fs::path& plugins, const fs::path& dir) {
     play.hero_update_hook = "Test_Add";
     // The moby in slot 3, and the hero's attach point 1 on joint 12 (interface 1.18, prop_attach).
     play.moby_at = [](std::int32_t slot) {
+        // Slot 3 is the hero's moby.
         if (slot == 3) {
             return gaddr{0x2000};
         }
@@ -2293,6 +2349,7 @@ void motion_reaches_the_game(const fs::path& plugins, const fs::path& dir) {
     play.collision_triangles = [](const float*, const float*, void* out, int max) {
         auto* t = static_cast<openrac_collision_triangle*>(out);
 
+        // Up to three made-up triangles, each of its own type.
         for (int i = 0; i < max && i < 3; ++i) {
             t[i] = {};
             t[i].type = static_cast<std::uint32_t>(i);
@@ -2346,6 +2403,7 @@ void motion_reaches_the_game(const fs::path& plugins, const fs::path& dir) {
     h.joint_offsets = [](std::uint32_t moby, const openrac_joint_offset* joints, int count) {
         std::string line = "joints " + std::to_string(moby) + " " + std::to_string(count);
 
+        // Each joint the mod moved, in order.
         for (int i = 0; i < count; ++i) {
             line += " " + std::to_string(joints[i].joint);
         }
@@ -2368,7 +2426,9 @@ void motion_reaches_the_game(const fs::path& plugins, const fs::path& dir) {
         const std::string key = std::string(reinterpret_cast<const char*>(indices), 1024)
                                 + std::string(reinterpret_cast<const char*>(clut), 1024);
 
+        // Content seen before keeps the id it was given.
         for (std::size_t i = 0; i < contents.size(); ++i) {
+            // The same indices and colours are the same texture.
             if (contents[i] == key) {
                 return 128 + static_cast<int>(i);
             }
@@ -2540,6 +2600,7 @@ void motion_reaches_the_game(const fs::path& plugins, const fs::path& dir) {
 // given back when the mods go, joints on a moby of the level, a joint's place and a moby's sound.
 std::vector<std::string> g_cutscene_calls;
 
+// Checks the field of view, the HUD, the music, the joints and the sounds a scene needs.
 void a_scene_reaches_the_game(const fs::path& plugins) {
     write(plugins / "plugins.json", R"({"format": 1, "mods": [
         {"id": "test-a", "enabled": true, "settings": {"behaviour": "cutscene"}}]})");
@@ -2658,7 +2719,9 @@ void a_mod_gives_sharper_cells(const fs::path& plugins) {
     // A 4 x 2 texture, texel (x, y) (x, y, 9); its cell at (0, 0), 2 x 2, drawn white twice as big.
     std::vector<std::uint8_t> texels;
 
+    // Each texel of the 4 x 2 texture.
     for (int y = 0; y < 2; ++y) {
+        // Each texel of the row.
         for (int x = 0; x < 4; ++x) {
             texels.insert(
                 texels.end(), {static_cast<std::uint8_t>(x), static_cast<std::uint8_t>(y), 9, 255}
@@ -2849,9 +2912,11 @@ void a_mod_keeps_overlay_pictures(const fs::path& plugins) {
 // What the host was asked of the pads' motors (interface 1.37): "<mod> <port> <small> <large>",
 // "drop <mod>", "drop all"; the mods are named a and b.
 std::vector<std::string> g_motor_calls;
+// The two mods' handles, so the host's calls can name them.
 const void* g_motor_a = nullptr;
 const void* g_motor_b = nullptr;
 
+// Returns the name of the mod `mod` in the host's calls: a, b, or all for none.
 std::string motor_owner(const void* mod) {
     return mod == nullptr ? "all" : mod == g_motor_a ? "a" : mod == g_motor_b ? "b" : "?";
 }
@@ -3043,6 +3108,7 @@ void dropped_mod_watchers_are_not_called() {
     mods::reset_play();
 }
 
+// Checks that a mod refused after its library opened leaves no world or camera watchers behind.
 void refused_library_leaves_no_watchers(const fs::path& plugins) {
     write(plugins / "plugins.json", R"({"format": 1, "mods": [
         {"id": "test-a", "settings": {"behaviour": "world"}},
@@ -3526,6 +3592,7 @@ void test_built_ins_load_without_a_list(const fs::path& plugins) {
 
 }  // namespace
 
+// Installs the two test mods in a temporary folder and runs the tests in order.
 int main() {
     const fs::path dir =
         fs::temp_directory_path() / ("openrac_mod_loader_test_" + std::to_string(std::rand()));

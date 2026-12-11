@@ -464,6 +464,7 @@ void test_elf_refuses_nothing_to_load() {
 
 }  // namespace
 
+// Runs the tests in the order they are written, after game memory is created once.
 int main() {
 #if defined(__linux__)
     // These run first: each child creates game memory itself, which this process has not yet.

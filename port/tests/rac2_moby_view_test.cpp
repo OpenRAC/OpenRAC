@@ -17,10 +17,12 @@
 namespace {
 using namespace openrac;
 
+// Stores the float `value` at `address` of `ram`.
 void put_float(std::vector<std::uint8_t>& ram, std::uint32_t address, float value) {
     std::memcpy(ram.data() + address, &value, sizeof(value));
 }
 
+// Stores the 32-bit `value` at `address` of `ram`.
 void put_word(std::vector<std::uint8_t>& ram, std::uint32_t address, std::int32_t value) {
     std::memcpy(ram.data() + address, &value, sizeof(value));
 }
@@ -28,10 +30,10 @@ void put_word(std::vector<std::uint8_t>& ram, std::uint32_t address, std::int32_
 // One program's globals, USA v1.01's (game/rac2/profile.cpp kNtsc): BuildViewMatrices's rows,
 // UpdateViewContext's block and CreateMoby's table end.
 struct Program {
-    int level;
-    std::uint32_t camera_rows;
-    std::uint32_t view_context;
-    std::uint32_t moby_end;
+    int level;                   // The level the program runs, -1 for the boot program.
+    std::uint32_t camera_rows;   // BuildViewMatrices's camera rows.
+    std::uint32_t view_context;  // UpdateViewContext's block.
+    std::uint32_t moby_end;      // The end of CreateMoby's table, where the cap sits.
 };
 
 // The camera at x = 100 looking down +x; the near plane 0.1 units, the cap `cap` units.
@@ -63,9 +65,11 @@ std::optional<std::uint8_t> fade_at(
     return profile.moby_distance_fade(moby, state);
 }
 
+// Checks that each program's view gives the cap, the near plane and the depth axis it wrote.
 void reads_each_programs_view() {
     const host::GameProfile& profile = host::game_profile("rac2-ntsc");
 
+    // The boot program and two level programs, each with its own globals.
     for (const Program& p :
          {Program{-1, 0x001B5570, 0x001B9040, 0x001B1B64},
           Program{1, 0x001B96F0, 0x001BD9C0, 0x001B2564},
@@ -75,6 +79,7 @@ void reads_each_programs_view() {
 
         CHECK(state.moby_view.has_value());
 
+        // A view that is missing was already counted as a failure above.
         if (!state.moby_view) {
             continue;
         }
@@ -87,6 +92,7 @@ void reads_each_programs_view() {
     }
 }
 
+// Checks that a moby past its draw distance, past the cap or behind the eye is not drawn.
 void culls_past_the_distance_and_the_cap() {
     const host::GameProfile& profile = host::game_profile("rac2-ntsc");
     const Program boot{-1, 0x001B5570, 0x001B9040, 0x001B1B64};
@@ -124,6 +130,7 @@ void test_nanotech_keeps_its_position_without_a_mesh() {
 
         CHECK(anchor.has_value());
 
+        // An anchor that is missing was already counted as a failure above.
         if (!anchor) {
             continue;
         }
@@ -181,9 +188,11 @@ void test_extra_moby_keeps_its_bangles() {
     put_float(ram, kMoby + 0xD4, 1.0f);
     put_float(ram, kMoby + 0xE8, 1.0f);
 
+    // Every release draws the vendor's moby the same way.
     for (const std::string_view game : {"rac2-ntsc", "rac2-ntsc2", "rac2-pal"}) {
         const host::GameProfile& profile = host::game_profile(game);
 
+        // The bangle word with bit 15 clear, then set.
         for (const std::int16_t word : {std::int16_t{1}, std::int16_t(0x8001)}) {
             std::memcpy(ram.data() + kMoby + 0x7C, &word, sizeof(word));
             std::vector<host::LiveMoby> mobys;
@@ -192,6 +201,7 @@ void test_extra_moby_keeps_its_bangles() {
             // Bit 15 clear: the mesh and bangle 0; set: bangle 0 alone.
             CHECK(mobys.size() == (word > 0 ? 2u : 1u));
 
+            // With no moby added the size check above has failed already.
             if (mobys.empty()) {
                 continue;
             }
@@ -223,12 +233,14 @@ void test_wrench_takes_its_loaded_form() {
     const std::pair<std::int32_t, int> forms[] =
         {{-1, -1}, {0, -1}, {1, 6021}, {2, 6022}, {3, -1}, {4, 6021}, {5, 6022}, {6, -1}};
 
+    // Each pack word, with the class drawn for it (-1 for none).
     for (const auto& [pack, drawn] : forms) {
         put_word(ram, 0x001A72C0, pack);
         const auto wrench = profile.read_moby(ram, kMoby);
 
         CHECK(wrench.has_value());
 
+        // The class is only read when the wrench was found.
         if (wrench) {
             CHECK(wrench->model_class == drawn);
         }
@@ -237,6 +249,7 @@ void test_wrench_takes_its_loaded_form() {
 
 }  // namespace
 
+// Runs the tests in order.
 int main() {
     test_wrench_takes_its_loaded_form();
     test_nanotech_keeps_its_position_without_a_mesh();

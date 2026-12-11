@@ -1,5 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
+// The mod API's moby visuals, guest text and sprite tint (game/common/mod_play.h): a mod's
+// visuals are kept until it drops them or a level loads, bad entries are refused, guest text is a
+// copy that a snapshot restore keeps, and the tint returns the one it replaces. The expected values
+// are the API's documented results (sdk/include/openrac/openrac_mod.h) and the values the test
+// puts in.
+
 #include <cmath>
 #include <cstring>
 #include <limits>
@@ -11,23 +18,32 @@
 #include "mods.h"
 #include "openrac/game_host.h"
 #include "openrac/memory.h"
+
+// mod_play.cpp asks the game for its play host; there is no game here.
 extern "C" {
 const openrac_game_play* openrac_game_play_host = nullptr;
 }
 using namespace openrac;
+
+// The API table is the mod ABI: the reward entries keep their place right after hook_entry.
 static_assert(
     offsetof(openrac_api, moby_visuals) == offsetof(openrac_api, hook_entry) + sizeof(void*),
     "reward API entries (1.22) must follow hook_entry (1.21)"
 );
 
 namespace {
+
+// The level loads counter the play host reports; the test moves it on to load a level.
 std::uint32_t load = 1;
 
+// The play host's loads(): the counter above.
 std::uint32_t loads() {
     return load;
 }
 }  // namespace
 
+// Visuals are kept, refused, dropped and cleared on a load; guest text is copied, found again and
+// restored with a snapshot; the sprite tint returns the tint before it.
 int main() {
     runtime::Memory::create();
     openrac_api api{};

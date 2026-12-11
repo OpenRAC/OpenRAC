@@ -27,7 +27,9 @@ using namespace openrac::gl;
 
 namespace {
 
+// The side of the square frame drawn, in pixels.
 constexpr int kSize = 16;
+// The mod material codes mesh.frag reads: none and obsidian.
 constexpr int kMaterialNone = 0;
 constexpr int kMaterialObsidian = 3;
 // The coin texture's grey (level textures moby_0022 and its kind: 87..118 of 255).
@@ -66,12 +68,18 @@ void main(){
  v_script_emission=vec3(0);v_probe_ambient=vec3(0);v_emission_colour=vec3(0);v_fog_w=vec2(0,1);
 })";
 
+// A pixel's colour in the range 0 to 1.
 struct Colour {
+    // The red, green and blue channels.
     float r = 0, g = 0, b = 0;
 
+    // Returns the colour's luminance with the Rec. 601 weights.
     float luminance() const { return 0.299f * r + 0.587f * g + 0.114f * b; }
 };
 
+// The production mesh shader, a grey texture and a small frame to draw into.
+//
+// Owns the GL objects it makes; not copied or moved. The GL context outlives it.
 class Fixture {
 public:
     Fixture() = default;
@@ -83,12 +91,14 @@ public:
     Fixture(Fixture&&) = delete;
     Fixture& operator=(Fixture&&) = delete;
 
+    // Returns why create() failed.
     const std::string& error() const { return m_error; }
 
     // Builds the production mesh.frag and a uniform grey texture.
     bool create() {
         const std::string fragment = lighting::probe_mesh_fragment(scene::shaders::mesh_frag);
 
+        // A shader that does not build ends the test with its error.
         if (!m_shader.build("obsidian mesh", kVertex, fragment, m_error)) {
             return false;
         }
@@ -100,6 +110,7 @@ public:
         glDisable(GL_CULL_FACE);
         renderer::Rgba8Image image(8, 8);
 
+        // Each texel is the coin's grey, fully opaque.
         for (std::size_t i = 0; i < image.pixels.size(); i += 4) {
             image.pixels[i] = image.pixels[i + 1] = image.pixels[i + 2] = kGrey;
             image.pixels[i + 3] = 255;
@@ -141,12 +152,12 @@ public:
     }
 
 private:
-    renderer::Shader m_shader;
-    renderer::TexturePool m_pool;
-    renderer::FrameBuffer m_frame;
-    renderer::TextureHandle m_source = 0;
-    unsigned m_vao = 0, m_texture = 0;
-    std::string m_error;
+    renderer::Shader m_shader;      // The production mesh shader with the test's vertex stage.
+    renderer::TexturePool m_pool;   // Owns the grey texture.
+    renderer::FrameBuffer m_frame;  // The frame drawn into and read back.
+    renderer::TextureHandle m_source = 0;  // The pool's handle of the grey texture.
+    unsigned m_vao = 0, m_texture = 0;     // The empty vertex array and the grey texture's GL name.
+    std::string m_error;                   // Why create() failed.
 };
 
 // Whether `c` is the grey texel times the gold colour, to a step of 8 bits (the unchanged path).
@@ -168,16 +179,19 @@ bool red(const Colour& c) {
     return c.r > 2.0f * c.g && c.r > 2.0f * c.b;
 }
 
+// Prints the colour `c` under `name`, for the test's log.
 void print(const char* name, const Colour& c) {
     std::printf("%-18s %.3f %.3f %.3f (luminance %.3f)\n", name, c.r, c.g, c.b, c.luminance());
 }
 
 }  // namespace
 
+// Draws the coin with and without obsidian and checks the colours of the surface and the glow.
 int main() {
     test::GlContext context;
     std::string error;
 
+    // A machine without OpenGL skips the test.
     if (!context.open(error, 320, 240)) {
         std::puts(error.c_str());
         return test::kSkip;
@@ -185,6 +199,7 @@ int main() {
 
     Fixture fixture;
 
+    // A frame or shader that cannot be made fails the test.
     if (!fixture.create()) {
         std::puts(fixture.error().c_str());
         return 1;

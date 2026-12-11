@@ -32,7 +32,9 @@ using namespace openrac::gl;
 
 namespace {
 
+// The side of the square frame drawn into, in pixels.
 constexpr int kSize = 16;
+// The mod material values the vertex hands mesh.frag: none, and energy.
 constexpr int kMaterialNone = 0;
 constexpr int kMaterialEnergy = 4;
 // scene::kModMaterialPaint, at glow level 0 (no normal here, so no rim either way).
@@ -79,16 +81,24 @@ void main(){
  v_script_emission=vec3(0);v_probe_ambient=vec3(0);v_emission_colour=vec3(0);v_fog_w=vec2(0,1);
 })";
 
+// A pixel read back, each channel from 0 to 1.
 struct Colour {
+    // The red, green and blue channels.
     float r = 0, g = 0, b = 0;
 
+    // Returns the Rec. 601 luminance of the colour.
     float luminance() const { return 0.299f * r + 0.587f * g + 0.114f * b; }
 };
 
+// The production mesh.frag, a texture for each test texel and a small frame to draw into.
+//
+// Owns its GL objects; not copied or moved. Needs a current GL context.
 class Fixture {
 public:
+    // Makes an empty fixture; create() builds it.
     Fixture() = default;
 
+    // Deletes the vertex array; the other members free their own objects.
     ~Fixture() { glDeleteVertexArrays(1, &m_vao); }
 
     Fixture(const Fixture&) = delete;
@@ -96,12 +106,14 @@ public:
     Fixture(Fixture&&) = delete;
     Fixture& operator=(Fixture&&) = delete;
 
+    // Returns why create() failed.
     const std::string& error() const { return m_error; }
 
-    // Builds the production mesh.frag and a uniform grey texture.
+    // Builds the production mesh.frag, a texture for each test texel and the frame.
     bool create() {
         const std::string fragment = lighting::probe_mesh_fragment(scene::shaders::mesh_frag);
 
+        // A shader that does not build leaves its log in m_error.
         if (!m_shader.build("energy mesh", kVertex, fragment, m_error)) {
             return false;
         }
@@ -122,9 +134,11 @@ public:
              {8, 0, 0}}
         };
 
+        // One 8 x 8 texture of a single colour for each texel.
         for (std::size_t t = 0; t < kTexels; ++t) {
             renderer::Rgba8Image image(8, 8);
 
+            // Every texel of it in that colour, fully opaque.
             for (std::size_t i = 0; i < image.pixels.size(); i += 4) {
                 image.pixels[i] = colours[t][0];
                 image.pixels[i + 1] = colours[t][1];
@@ -173,12 +187,19 @@ public:
     }
 
 private:
+    // The production mesh.frag with the test's vertex shader.
     renderer::Shader m_shader;
+    // The pool that holds the texel textures.
     renderer::TexturePool m_pool;
+    // The frame drawn into and read back.
     renderer::FrameBuffer m_frame;
+    // The pool's handle for each texel's texture.
     std::array<renderer::TextureHandle, kTexels> m_sources{};
+    // The GL texture of each texel.
     std::array<unsigned, kTexels> m_textures{};
+    // The empty vertex array the full-screen triangle is drawn with.
     unsigned m_vao = 0;
+    // Why create() failed.
     std::string m_error;
 };
 
@@ -203,16 +224,19 @@ std::array<float, 3> energy_tint(const std::array<float, 3>& rgb) {
     };
 }
 
+// Prints `c` under `name`, so a failing run shows the colours it drew.
 void print(const char* name, const Colour& c) {
     std::printf("%-18s %.3f %.3f %.3f (luminance %.3f)\n", name, c.r, c.g, c.b, c.luminance());
 }
 
 }  // namespace
 
+// Draws each material and texel and checks the colours; returns test::kSkip with no GL context.
 int main() {
     test::GlContext context;
     std::string error;
 
+    // A machine with no OpenGL skips the test.
     if (!context.open(error, 320, 240)) {
         std::puts(error.c_str());
         return test::kSkip;
@@ -220,6 +244,7 @@ int main() {
 
     Fixture fixture;
 
+    // The production shader must build; a failure is a test failure.
     if (!fixture.create()) {
         std::puts(fixture.error().c_str());
         return 1;

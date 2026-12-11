@@ -166,6 +166,7 @@ void test_destination_alpha_weighs_a_native_blend() {
 
 }  // namespace
 
+// Runs the tests in order on an OpenGL 4.1 context; skips without one.
 int main() {
     openrac::test::GlContext context;
     std::string why;

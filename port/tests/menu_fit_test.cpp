@@ -18,6 +18,7 @@ namespace {
 
 namespace fit = openrac::frontend::menu_fit;
 
+// Returns whether `a` and `b` agree to within a float rounding.
 bool near(float a, float b) {
     return std::fabs(a - b) < 1.0e-4f;
 }
@@ -26,6 +27,7 @@ bool near(float a, float b) {
 std::vector<std::uint8_t> glyphs() {
     std::vector<std::uint8_t> table(256 * 4, 0);
 
+    // Sets the width of character `c`, a signed byte in the game's table.
     const auto set = [&](unsigned char c, int width) {
         table[c * 4 + 3] = static_cast<std::uint8_t>(static_cast<std::int8_t>(width));
     };
@@ -87,6 +89,8 @@ void test_a_frame_of_no_number_width_counts_for_nothing() {
 
 }  // namespace
 
+// Checks the text width, the width a widget needs and the page's stretch, then runs the tests
+// above.
 int main() {
     const std::vector<std::uint8_t> table = glyphs();
 
@@ -107,6 +111,7 @@ int main() {
     ));
     CHECK(near(fit::needed_width(std::span<const int>(), fit::kListPadding), 0.0f));
 
+    // The safe area the checks below use, the same as kSafeLeft and kSafeRight.
     constexpr float kLeft = 26.0f, kRight = 486.0f;
 
     // Frames that fit their texts are left as the game made them.

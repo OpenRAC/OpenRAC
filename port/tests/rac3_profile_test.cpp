@@ -15,12 +15,15 @@
 
 // The runtime's program and level-to-level tables, as the test sets them: the level loaded, and a
 // relocation that moves level 1's (and level 39's) globals by a known amount.
+// The level loaded, which a test sets before each read.
 int g_overlay = 0;
 
+// Returns the level the test loaded.
 extern "C" int openrac_guest_overlay(void) {
     return g_overlay;
 }
 
+// Returns `address` as is for the loaded level, and 0x100 further for any other.
 extern "C" std::uint32_t openrac_relocate_level_data(int from, std::uint32_t address) {
     return g_overlay == from ? address : address + 0x100;
 }
@@ -28,10 +31,12 @@ extern "C" std::uint32_t openrac_relocate_level_data(int from, std::uint32_t add
 namespace {
 using namespace openrac;
 
+// Writes `value` into `ram` at `address`, in the host's byte order.
 void put_float(std::vector<std::uint8_t>& ram, std::uint32_t address, float value) {
     std::memcpy(ram.data() + address, &value, sizeof(value));
 }
 
+// Writes the word `value` into `ram` at `address`, in the host's byte order.
 void put_word(std::vector<std::uint8_t>& ram, std::uint32_t address, std::uint32_t value) {
     std::memcpy(ram.data() + address, &value, sizeof(value));
 }
@@ -39,14 +44,15 @@ void put_word(std::vector<std::uint8_t>& ram, std::uint32_t address, std::uint32
 // One program's globals (profile.cpp kPal): BuildViewMatrices' rows, UpdateFog's view context,
 // moby_spawn's table and MobyProc's cap.
 struct Program {
-    int level;
-    std::uint32_t camera_rows;
-    std::uint32_t view_context;
-    std::uint32_t moby_end;
-    std::uint32_t moby_first;
-    std::uint32_t moby_cap;  // 0: the program's MobyProc is not known
+    int level;                   // The level the program is loaded for; -1 for the boot program.
+    std::uint32_t camera_rows;   // Where BuildViewMatrices' camera rows are.
+    std::uint32_t view_context;  // Where UpdateFog's view context is.
+    std::uint32_t moby_end;      // Where moby_spawn's table end word is.
+    std::uint32_t moby_first;    // Where the first spawned moby's word is.
+    std::uint32_t moby_cap;      // Where MobyProc's cap is; 0 when it is not known.
 };
 
+// The programs the test reads: the boot program, the front end, Veldin and the multiplayer menu.
 constexpr Program kBoot{-1, 0x00222420, 0x00225900, 0x001DA4A4, 0x001DA4A0, 0x001DA4D0};
 constexpr Program kFrontbin{100, 0x00222420, 0x00225900, 0x001DA4A4, 0x001DA4A0, 0x001DA4D0};
 constexpr Program kVeldin{1, 0x001E29E0, 0x001E7580, 0x001E0024, 0x001E0020, 0x001E0050};
@@ -85,6 +91,7 @@ std::vector<std::uint8_t> memory(const Program& p) {
     put_word(ram, vc + 0x260, 0x00);
     put_word(ram, vc + 0x264, 0x80);
 
+    // A program whose cap is not known has no word to write.
     if (p.moby_cap != 0) {
         put_word(ram, p.moby_cap, 960);
     }
@@ -116,9 +123,11 @@ void put_moby(std::vector<std::uint8_t>& ram, std::uint32_t m, std::int16_t ocla
     put_float(ram, m + 0xE8, 1.0f);
 }
 
+// Checks that each program's eye, rows, view, fog and colours are read at its own offsets.
 void reads_each_programs_camera_and_view() {
     const host::GameProfile& profile = host::game_profile("rac3-pal");
 
+    // The same picture laid out in each program's globals reads the same.
     for (const Program& p : {kBoot, kFrontbin, kVeldin, kMultiplayerMenu}) {
         const auto ram = memory(p);
         const host::GameState s = profile.read_state(ram, p.level);
@@ -140,6 +149,7 @@ void reads_each_programs_camera_and_view() {
         CHECK(s.fog_colour[2] == 0x99 / 255.0f);
         CHECK(s.background_colour.has_value());
 
+        // The colour's channels, when the check above passed.
         if (s.background_colour) {
             CHECK((*s.background_colour)[0] == 1.0f);
             CHECK((*s.background_colour)[1] == 0.0f);
@@ -148,6 +158,7 @@ void reads_each_programs_camera_and_view() {
 
         CHECK(s.moby_view.has_value() == (p.moby_cap != 0));
 
+        // The cap, the near plane and the depth axis, where the program's cap is known.
         if (s.moby_view) {
             CHECK(s.moby_view->draw_cap == 960);
             CHECK(s.moby_view->near_plane == 0.1f * 1024.0f);
@@ -156,9 +167,11 @@ void reads_each_programs_camera_and_view() {
     }
 }
 
+// Checks that the moby table, the hero's look and the bangles are read at Going Commando's offsets.
 void reads_the_moby_table() {
     const host::GameProfile& profile = host::game_profile("rac3-pal");
 
+    // Each program with a moby table of its own.
     for (const Program& p : {kBoot, kVeldin, kMultiplayerMenu}) {
         auto ram = memory(p);
 
@@ -172,6 +185,7 @@ void reads_the_moby_table() {
 
         CHECK(s.mobys.size() == 2u);
 
+        // The checks below index two mobys, so a wrong count ends this program's checks.
         if (s.mobys.size() != 2u) {
             continue;
         }
@@ -207,6 +221,7 @@ void reads_the_moby_table() {
 
         CHECK(banged.mobys.size() == 3u);
 
+        // The two bangles follow the moby, when the count above is right.
         if (banged.mobys.size() == 3u) {
             CHECK(banged.mobys[1].model_class == 100000 + 4321 * 16 + 1);
             CHECK(banged.mobys[2].model_class == 100000 + 4321 * 16 + 2);
@@ -381,6 +396,7 @@ void draws_inferno_mode_as_infernox() {
 
 }  // namespace
 
+// Runs the tests in order; returns 1 when a check failed.
 int main() {
     reads_each_programs_camera_and_view();
     reads_the_moby_table();

@@ -22,8 +22,8 @@ constexpr std::uint16_t kObsidian = 3;
 
 // What mesh.vert makes of `lights`: the mod's material and the shine distance (0: none).
 struct Read {
-    int material = 0;
-    int distance = 0;
+    int material = 0;  // The mod's material code.
+    int distance = 0;  // The shine distance, 0 for none.
 };
 
 // Returns `lights` read as mesh.vert reads it, in floats as the shader has them.
@@ -40,6 +40,7 @@ Read read_lights(int packed) {
 
 }  // namespace
 
+// Checks that each material packs with each shine distance and reads back as it went in.
 int main() {
     // A moby's shine distance is its byte at +0x73: none (-1) or 1 to 255, -1 - distance.
     constexpr int kDistances = 256;
@@ -65,6 +66,7 @@ int main() {
     CHECK(scene::paint_material(3, true, 0x804020) != scene::paint_material(4, true, 0x804020));
     CHECK(scene::paint_material(3, true, 0x804020) != scene::paint_material(3, true, 0x804040));
 
+    // Each plain material and each paint code above goes through every distance.
     for (const std::uint16_t material :
          {kNone,
           kTint,

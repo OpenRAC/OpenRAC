@@ -127,6 +127,7 @@ void test_limits_are_enforced() {
 
 }  // namespace
 
+// Runs each case in turn.
 int main() {
     test_a_full_description_is_read();
     test_actions_are_a_closed_set();

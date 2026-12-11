@@ -56,6 +56,7 @@ constexpr std::size_t kPayloadStep = 977;
 std::vector<char> payload(int writer) {
     std::vector<char> bytes(kPayloadBase + kPayloadStep * static_cast<std::size_t>(writer));
 
+    // Each byte mixes its index and the writer, so two writers' bytes differ (31 and 7 are primes).
     for (std::size_t n = 0; n < bytes.size(); ++n) {
         const std::size_t mixed = n * 31 + static_cast<std::size_t>(writer) * 7;
 
@@ -91,6 +92,7 @@ fs::path fresh_folder() {
 int entries(const fs::path& folder) {
     int count = 0;
 
+    // Count every entry, files and folders alike.
     for ([[maybe_unused]] const auto& entry : fs::directory_iterator(folder)) {
         ++count;
     }
@@ -103,6 +105,7 @@ bool save_repeatedly(const fs::path& file, int writer) {
     const std::vector<char> data = payload(writer);
     bool whole = true;
 
+    // Save and read back kSaves times, noting any read that is not one writer's whole save.
     for (int n = 0; n < kSaves; ++n) {
         std::string error;
 
@@ -178,6 +181,7 @@ void test_a_damaged_file_is_dropped_and_replaced() {
 
 // Runs `writer(n)`, counting it in `failures` when it fails or throws: one writer's thread body.
 void run_counted(const std::function<bool(int)>& writer, int n, std::atomic<int>& failures) {
+    // A throw must not leave the thread body, so it is counted as a failure.
     try {
         failures.fetch_add(writer(n) ? 0 : 1);
     } catch (...) {
@@ -194,6 +198,7 @@ bool all_writers_whole(const std::function<bool(int)>& writer) {
         std::vector<openrac::JoiningThread> threads;
         threads.reserve(kWriters);
 
+        // One thread per writer.
         for (int n = 0; n < kWriters; ++n) {
             // A thread body: writer n; the threads are joined when the block ends.
             threads.emplace_back([&failures, &writer, n] { run_counted(writer, n, failures); });
@@ -264,6 +269,7 @@ int run_writer(const char* file, std::string_view writer) {
         return EXIT_FAILURE;
     }
 
+    // A throw in the writer process is reported and fails the process.
     try {
         return save_repeatedly(file, number) ? EXIT_SUCCESS : EXIT_FAILURE;
     } catch (const std::exception& failure) {
@@ -350,6 +356,7 @@ void test_a_manifest_of_another_build_or_damaged_is_dropped() {
 
 // Runs the tests in the order they are written; false when one threw.
 bool run_tests(const char* program) {
+    // A throw from a test is reported and fails the run.
     try {
         test_a_save_reads_back_whole();
         test_a_damaged_file_is_dropped_and_replaced();
@@ -366,7 +373,9 @@ bool run_tests(const char* program) {
 
 }  // namespace
 
+// Runs as one writer process when called with --write, else runs every test.
 int main(int argc, char** argv) {
+    // The program's name, --write, the file and the writer's number.
     constexpr int kWriterArguments = 4;
 
     // One writer process of test_writer_processes_leave_one_whole_save.

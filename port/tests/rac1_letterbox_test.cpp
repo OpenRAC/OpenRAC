@@ -39,15 +39,20 @@ constexpr gaddr kPacket = 0x80;
 // before the list cursor and names the packet at kAlt (letterbox.c's proof of the bars' state).
 constexpr std::size_t kWords = 0x18000 / sizeof(std::uint32_t);
 constexpr gaddr kTag = kList - 0x20, kAlt = 0x10000;
+// The vu1_gs_regs_alt packet the tag names, word for word as the wrapper expects it.
 constexpr std::array<std::uint32_t, 12> kAltPacket =
     {0x00008001u, 0x20000000u, 0xEEu, 0u, 0x0005380Bu, 0u, 0x47u, 0u, 0x44u, 0u, 0x42u, 0u};
+// The level numbers of Blarg and Kerwan.
 constexpr int kBlarg = 6, kKerwan = 3;
 constexpr std::uint32_t kFull = 24;            // the bars' largest height
 constexpr std::uint32_t kBarDepth = 0xFFFFF3;  // draw_letterbox_bars' vertex depth
+// The depth buffer's bits the bars are recorded for.
 constexpr int kDepthBits = 24;
+// The screen width and the two screen heights, in pixels.
 constexpr int kWidth = 512, kHeight448 = 448, kHeight416 = 416;
 
 struct Fixture;
+// The fixture now running, for the C functions below; null between tests.
 Fixture* g_fixture = nullptr;
 
 // Owns the game words, the recorder and the synthetic operation's bookkeeping.
@@ -252,6 +257,7 @@ std::uint32_t openrac_guest_ram_size = GUEST_RAM_SIZE;
 
 // Maps each datum the wrapper names to its fixture word; any other address is a test failure.
 gaddr openrac_test_data_address(gaddr canonical) {
+    // Returns the byte offset of fixture word `word`.
     const auto at = [](std::size_t word) {
         return static_cast<gaddr>(word * sizeof(std::uint32_t));
     };
@@ -306,6 +312,7 @@ const char* openrac_env_string(const char* name) {
     return g_fixture->skip.empty() ? nullptr : g_fixture->skip.c_str();
 }
 
+// Sets the recorder's anchor to the list cursor the wrapper gives.
 void openrac_frame_anchor(gaddr list_cursor) {
     g_fixture->recorder.set_anchor(list_cursor);
 }
@@ -353,6 +360,7 @@ void openrac_frame_fill(const float* /*rect*/, std::uint32_t /*rgba*/, int /*ble
     CHECK(false);
 }
 
+// The wrapper never asks for a clear either.
 void openrac_frame_clear(std::uint32_t /*rgba*/, int /*what*/) {
     CHECK(false);
 }

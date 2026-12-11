@@ -19,17 +19,22 @@
 
 namespace {
 
+// Where the test lays out the moby, its class, the class's skeleton and rest pose, the animation
+// key and the RAM modifier node in the RAM buffer. The places only need to stay apart.
 constexpr std::uint32_t kMoby = 0x100;
 constexpr std::uint32_t kClass = 0x1000;
 constexpr std::uint32_t kSkeleton = 0x1100;
 constexpr std::uint32_t kRest = 0x1200;
 constexpr std::uint32_t kKey = 0x2000;
 constexpr std::uint32_t kRamNode = 0x3000;
+// The game address the port's memory starts at, and the modifier node's offset in it.
 constexpr std::uint32_t kPortBase = 0xE0000000u;
 constexpr std::uint32_t kPortNode = 0x40;
 constexpr std::uint32_t kFields = 0x40;  // Going Commando's animation fields
+// A key's rotation component of 1, as a signed 16-bit fixed-point value.
 constexpr std::int16_t kOne = 0x7FFF;
 
+// Writes `value` at offset `at` of `memory`.
 template <typename T>
 void put(std::vector<std::uint8_t>& memory, std::uint32_t at, T value) {
     std::memcpy(memory.data() + at, &value, sizeof value);
@@ -43,6 +48,7 @@ void modifier(std::vector<std::uint8_t>& memory, std::uint32_t at, float w) {
     put<float>(memory, at + 0x18, 1.0f);  // the quaternion: z
     put<float>(memory, at + 0x1C, w);
 
+    // The scale, one on each axis.
     for (std::uint32_t k = 0; k < 3; ++k) {
         put<float>(memory, at + 0x20 + 4 * k, 1.0f);
     }
@@ -50,6 +56,8 @@ void modifier(std::vector<std::uint8_t>& memory, std::uint32_t at, float w) {
 
 }  // namespace
 
+// A joint modifier in the port's memory poses the moby as the same modifier in RAM does, and a pose
+// that comes out NaN is not drawn posed.
 int main() {
     namespace scene = openrac::scene;
 
@@ -64,7 +72,9 @@ int main() {
     put<std::uint32_t>(ram, kClass + 0x14, kSkeleton);
     put<std::uint32_t>(ram, kClass + 0x18, kRest);
 
+    // Each joint's bind matrix is the identity: 1 on its four diagonal floats.
     for (std::uint32_t j = 0; j < 2; ++j) {
+        // A diagonal float of joint `j`'s 4 by 4 matrix every 0x14 bytes.
         for (std::uint32_t i = 0; i < 4; ++i) {
             put<float>(ram, kSkeleton + 0x40 * j + 0x14 * i, 1.0f);
         }

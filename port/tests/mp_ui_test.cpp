@@ -147,6 +147,7 @@ void test_a_refused_description_keeps_the_last() {
 
 }  // namespace
 
+// Runs each case in turn.
 int main() {
     test_open_shows_a_modal_screen_until_back();
     test_a_notice_is_a_modal_layer();

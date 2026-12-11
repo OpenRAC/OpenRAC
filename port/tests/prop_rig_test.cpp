@@ -20,10 +20,12 @@ namespace {
 
 using namespace openrac;
 
+// Returns `bytes` as base64 (RFC 4648, documented), padded with '=' to whole groups of four.
 std::string base64(const std::vector<unsigned char>& bytes) {
     static const char* table = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     std::string out;
 
+    // Three bytes make four characters of six bits each; a short last group is padded.
     for (std::size_t i = 0; i < bytes.size(); i += 3) {
         const unsigned v = (bytes[i] << 16) | ((i + 1 < bytes.size() ? bytes[i + 1] : 0) << 8)
                            | (i + 2 < bytes.size() ? bytes[i + 2] : 0);
@@ -36,7 +38,9 @@ std::string base64(const std::vector<unsigned char>& bytes) {
     return out;
 }
 
+// Appends each of `values` to `bytes` as the four bytes of a float, in this machine's order.
 void put(std::vector<unsigned char>& bytes, std::initializer_list<float> values) {
+    // One float at a time.
     for (float v : values) {
         unsigned char b[4];
 
@@ -45,6 +49,8 @@ void put(std::vector<unsigned char>& bytes, std::initializer_list<float> values)
     }
 }
 
+// Writes the test's glTF to the temporary folder and returns its path; `broken` gives the inverse
+// bind matrices' accessor a count longer than its buffer view.
 std::filesystem::path write_gltf(bool broken = false) {
     std::vector<unsigned char> buffer;
 
@@ -87,6 +93,7 @@ std::filesystem::path write_gltf(bool broken = false) {
     return path;
 }
 
+// Returns true when `a` and `b` agree to 1e-4 on each axis.
 bool near(const renderer::Vec3& a, const renderer::Vec3& b) {
     return std::fabs(a[0] - b[0]) < 1e-4f && std::fabs(a[1] - b[1]) < 1e-4f
            && std::fabs(a[2] - b[2]) < 1e-4f;
@@ -94,12 +101,15 @@ bool near(const renderer::Vec3& a, const renderer::Vec3& b) {
 
 }  // namespace
 
+// The rig loads with its two joints and one animation, turns a point on the tip as the animation
+// says, held or looped, and a broken file is refused.
 int main() {
     std::string error;
     const auto rig = scene::load_prop_rig(write_gltf(), error);
 
     CHECK(rig.has_value());
 
+    // Without the rig nothing else can be checked; say why it did not load.
     if (!rig) {
         std::fprintf(stderr, "%s\n", error.c_str());
         return openrac::test::result();
@@ -110,6 +120,7 @@ int main() {
     // A point on the tip, bound one up: turned with it about the tip's joint.
     const renderer::Vec3 point{1.0f, 0.0f, 1.0f};
 
+    // Returns the point turned by the tip's joint at `seconds`, used and gone before main returns.
     auto at = [&](float seconds, bool loop) {
         const auto palette = scene::prop_rig_palette(*rig, 0, seconds, loop);
         return palette.size() == 2 ? renderer::transform_point(palette[1], point)

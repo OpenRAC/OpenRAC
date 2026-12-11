@@ -17,13 +17,16 @@ using namespace openrac;
 
 namespace {
 
+// Where the test's RAM holds the moby record and the shadow direction table.
 constexpr std::uint32_t kMoby = 0x1000;
 constexpr std::uint32_t kDirections = 0x2000;
 
+// Stores the float `value` at byte `at` of `ram`.
 void put(std::vector<std::uint8_t>& ram, std::uint32_t at, float value) {
     std::memcpy(ram.data() + at, &value, 4);
 }
 
+// Stores the 32-bit `bits` at byte `at` of `ram`, for a float given by its exact bits.
 void put_bits(std::vector<std::uint8_t>& ram, std::uint32_t at, std::uint32_t bits) {
     std::memcpy(ram.data() + at, &bits, 4);
 }
@@ -64,6 +67,7 @@ renderer::Mat4 view_at(float depth) {
     return view;
 }
 
+// Checks the slab heights, the direction slot and the extrusion against retail's level 3 values.
 void test_retail_slab() {
     auto ram = level3_hero();
     const auto view = view_at(0);
@@ -111,6 +115,7 @@ void test_gates() {
 
 }  // namespace
 
+// Runs the three tests in order.
 int main() {
     test_retail_slab();
     test_fade();

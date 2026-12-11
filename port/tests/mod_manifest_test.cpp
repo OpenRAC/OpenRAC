@@ -6,9 +6,9 @@
 // the shared cases are written back to.
 //
 // The shared cases (sdk/tests/manifests/cases.json) pin today's verdicts of parse_manifest and
-// valid_id, which the launcher's and the SDK's checks are held to as well: where the three disagree,
-// the file records each one's verdict and why. They are characterisation tests, so a refactor of any of
-// the three cannot move a rule unseen.
+// valid_id, which the launcher's and the SDK's checks are held to as well: where the three
+// disagree, the file records each one's verdict and why. They are characterisation tests, so a
+// refactor of any of the three cannot move a rule unseen.
 
 #include <cmath>
 #include <cstdio>
@@ -44,6 +44,7 @@ std::string manifest(
            + extra + "}";
 }
 
+// Returns a list candidate made from the manifest `text`, listed under `id`, else the manifest's.
 Candidate candidate(const std::string& text, const std::string& id = "") {
     Candidate c;
     std::string error;
@@ -53,16 +54,19 @@ Candidate candidate(const std::string& text, const std::string& id = "") {
     return c;
 }
 
+// Returns rac1's PAL disc on this platform, at interface 1.0.
 Target rac1_pal() {
     return {"rac1", "pal", platform_key(), 1, 0};
 }
 
+// Returns the plan for `list` on `target`, with every mod's files there.
 std::vector<Decision> plan_all(
     const std::vector<Candidate>& list, const Target& target = rac1_pal()
 ) {
     return plan(list, target, [](const std::string&, const std::string&) { return true; });
 }
 
+// Versions parse and order as semantic versions do, and ids are lower case words joined by one -.
 void versions() {
     CHECK(parse_version("1.2.3").has_value());
     CHECK(!parse_version("1.2").has_value());
@@ -79,6 +83,7 @@ void versions() {
     CHECK(!valid_id("../x"));
 }
 
+// A full manifest reads into its fields, and a manifest that breaks a rule is refused.
 void manifests() {
     Manifest m;
     std::string error;
@@ -165,6 +170,7 @@ void manifests() {
     CHECK(!parse_manifest(manifest("a", "1.0.0", "", "1"), m, error));
 }
 
+// Each setting type reads with its range and default, and a missing value takes the default.
 void settings() {
     Manifest m;
     std::string error;
@@ -267,6 +273,7 @@ void keybinds() {
     CHECK(notes.size() == 1);
 }
 
+// Presets read when each value is one its setting takes, and are refused otherwise.
 void presets() {
     // A preset fills settings of any type; each value must be one its setting takes.
     const std::string settings = R"(, "settings": [
@@ -321,6 +328,7 @@ void presets() {
     CHECK(!with(R"({"x": 1})"));
 }
 
+// A setting's section heading and description are read.
 void sections() {
     // A setting's heading and line under its name are kept; a heading that is not text is refused.
     Manifest m;
@@ -355,6 +363,7 @@ void sections() {
     ));
 }
 
+// The menu's preset helpers apply, compare, cover and write presets as the launcher does.
 void preset_helpers() {
     // The port's menu applies and lights the presets as the launcher does (lib/presets.ts).
     Manifest m;
@@ -384,7 +393,8 @@ void preset_helpers() {
     // A step and a group are read where they are what the launcher reads, else left out.
     CHECK(speed.step && *speed.step == 0.05 && !trace.step && jump.group == "play");
     CHECK(!back.step && back.group.empty());
-    // Covered: every keybind and each setting a preset names; a Trace switch no preset names is not.
+    // Covered: every keybind and each setting a preset names; a Trace switch no preset names is
+    // not.
     CHECK(preset_covers(speed, m.presets) && preset_covers(jump, m.presets));
     CHECK(!preset_covers(trace, m.presets));
     // A preset's own value, else the default; null is the defaults.
@@ -420,6 +430,7 @@ void preset_helpers() {
     CHECK(setting_value(speed, v, back_again) && back_again.f == 1.0);
 }
 
+// The launcher's list reads each mod once, the first entry counting, and refuses a bad list.
 void lists() {
     std::vector<ListEntry> list;
     std::string error;
@@ -434,6 +445,8 @@ void lists() {
     CHECK(!parse_list("not json", list, error));
 }
 
+// The plan loads or refuses each mod by its game, disc, interface, platform, requirements and
+// conflicts.
 void checks() {
     // Game, disc, interface version, platform.
     {
@@ -578,8 +591,8 @@ void scripts() {
         && !script_path("c:/x.luau")
     );
 
-    // The plan: a port with scripts loads it when its files are there; one without refuses it; a port
-    // of interface 1.0 refuses it for its version.
+    // The plan: a port with scripts loads it when its files are there; one without refuses it; a
+    // port of interface 1.0 refuses it for its version.
     Target with = rac1_pal();
     with.api_minor = 1;
     with.scripts = true;
@@ -601,6 +614,7 @@ void scripts() {
     CHECK(!d[0].load && d[0].reason.find("update OpenRAC") != std::string::npos);
 }
 
+// This build's platform key is one of the keys a manifest can name.
 void platform() {
     const std::string p = platform_key();
 
@@ -622,10 +636,12 @@ std::filesystem::path shared_cases_path() {
 // Returns `text` as a JSON string: the quote, the backslash and the control characters escaped, the
 // other bytes as they are (UTF-8).
 std::string json_string(std::string_view text) {
-    // JSON's control characters are the bytes below a space, which a string may not hold (documented).
+    // JSON's control characters are the bytes below a space, which a string may not hold
+    // (documented).
     constexpr unsigned char kFirstPrintable = 0x20;
     std::string out = "\"";
 
+    // Each byte is copied, escaped where JSON asks for it.
     for (const char c : text) {
         const auto byte = static_cast<unsigned char>(c);
 
@@ -651,6 +667,7 @@ std::string json_text(const json::Value& v) {
     // A container's items and members are joined by commas, with no space.
     std::string out;
 
+    // Each JSON type has its own form.
     switch (v.type()) {
         case json::Value::Type::Null:  // the literal null
             return "null";
@@ -661,12 +678,14 @@ std::string json_text(const json::Value& v) {
         case json::Value::Type::String:  // quoted and escaped
             return json_string(v.string());
         case json::Value::Type::Array:  // each item in turn
+            // Each item after the first is joined by a comma.
             for (const json::Value& item : v.items()) {
                 out += (out.empty() ? "" : ",") + json_text(item);
             }
 
             return "[" + out + "]";
         case json::Value::Type::Object:  // each member in key order
+            // Each member after the first is joined by a comma.
             for (const auto& [key, member] : v.members()) {
                 out += (out.empty() ? "" : ",") + json_string(key) + ":" + json_text(member);
             }
@@ -708,6 +727,7 @@ void test_shared_ids_keep_their_verdicts() {
     // A list that is missing reads as empty and would check nothing.
     CHECK(!cases["ids"].items().empty());
 
+    // Each id case is checked against the port's verdict.
     for (const json::Value& c : cases["ids"].items()) {
         const bool valid = valid_id(c["id"].string());
 
@@ -732,6 +752,7 @@ void test_shared_manifests_keep_their_verdicts() {
     // A list that is missing reads as empty and would check nothing.
     CHECK(!cases["manifests"].items().empty());
 
+    // Each manifest case is written back to JSON and parsed by the port.
     for (const json::Value& c : cases["manifests"].items()) {
         Manifest m;
         std::string error;
@@ -766,6 +787,8 @@ void assets() {
     );
     CHECK(parse_manifest(manifest("a", "1.0.0", R"(, "assets": "data/levels")"), m, error));
 
+    // Each of these is empty, leaves the mod, is absolute, uses a backslash or a drive, has an
+    // empty part, or is not text, so each is refused.
     for (const char* bad :
          {R"("")", R"("../up")", R"("/abs")", R"("a\\b")", R"("c:/x")", R"("a//b")", "1"}) {
         CHECK(
@@ -896,8 +919,8 @@ namespace {
 
 // One refusal: a document and the error it gets.
 struct Refusal {
-    std::string text;
-    std::string error;
+    std::string text;   // The document.
+    std::string error;  // The error it gets.
 };
 
 // Returns parse_manifest's error for `text`, or "accepted" when it reads.
@@ -1028,7 +1051,8 @@ void test_script_refusals_keep_their_texts() {
          R"("scripts": "" must be a .luau file inside the mod, with /)"},
         {bare(R"(, "type": "script", "api": "1.1", "scripts": ["../m.luau"])"),
          R"("scripts": "../m.luau" must be a .luau file inside the mod, with /)"},
-        // Pinned as found: the 1.1 floor is checked on major 1 only, so 2.0 reads (the plan refuses it).
+        // Pinned as found: the 1.1 floor is checked on major 1 only, so 2.0 reads (the plan refuses
+        // it).
         {bare(R"(, "type": "script", "api": "2.0", "scripts": ["m.luau"])"), "accepted"},
         // A library without "api" is refused before "type" is read.
         {bare(R"(, "type": "script", "plugin": {"linux-x86_64": "a.so"})"),
@@ -1569,6 +1593,7 @@ void test_same_value_compares_each_type() {
 
 }  // namespace
 
+// Runs every test.
 int main() {
     versions();
     party();

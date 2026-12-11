@@ -24,7 +24,8 @@ materials::Catalog catalog(std::string_view text, std::string source = "fixture.
     return parsed ? *parsed : materials::Catalog{};
 }
 
-// Existing JSON readers keep last-key semantics while authored catalogs explicitly reject duplicates.
+// Existing JSON readers keep last-key semantics while authored catalogs explicitly reject
+// duplicates.
 void test_json_reader_compatibility() {
     json::Value value;
     std::string error;
@@ -40,6 +41,7 @@ void test_atomic_catalog_save() {
         StagedFile::create(std::filesystem::temp_directory_path() / "openrac-material-catalog");
     CHECK(fixture);
 
+    // Without a scratch folder there is nothing to save into; the check above already failed.
     if (!fixture) {
         return;
     }
@@ -80,6 +82,7 @@ void test_rounding_independence() {
 void test_validation() {
     CHECK(materials::parse_catalog(R"({"version":1})"));
 
+    // Each of these catalogs breaks one rule, so each one fails to parse.
     for (std::string_view text :
          {R"({"version":2})",
           R"({"version":1,"typo":{}})",
@@ -106,7 +109,8 @@ void test_validation() {
     );
 }
 
-// Object-specific settings affect every matching instance without leaking to another layer or class.
+// Object-specific settings affect every matching instance without leaking to another layer or
+// class.
 void test_identity_and_conflicts() {
     const auto source =
         catalog(R"({"version":1,"presets":{"leaf":{"surface":{"roughness":0.7}}},"overrides":[
@@ -178,7 +182,8 @@ void test_sparse_source_precedence() {
     );
 }
 
-// A higher-source preset field competes at its actual layer, rather than the layer that first referenced it.
+// A higher-source preset field competes at its actual layer, rather than the layer that first
+// referenced it.
 void test_preset_field_precedence() {
     auto base = catalog(
         R"({"version":1,"presets":{"coat":{"surface":{"roughness":0.5}}},"overrides":[
@@ -222,7 +227,8 @@ void test_round_trip_and_bake_projection() {
     CHECK(transport.size() == 1 && std::get<double>(transport.at("emission.bake_intensity")) == 2);
 }
 
-// A shared assignment replaces old finishes, survives serialization, and keeps bake reset boundaries.
+// A shared assignment replaces old finishes, survives serialization, and keeps bake reset
+// boundaries.
 void test_shared_assignments() {
     auto source = catalog(R"({"version":1,"presets":{
       "paint":{"surface":{"roughness":0.3}},"other":{"surface":{"roughness":0.7}}},
@@ -260,7 +266,10 @@ void test_shared_assignments() {
       {"id":"invalid","match":{"layer":"moby"},"preset":"paint","material":"paint"}]})"));
 }
 
+// Every material type round-trips, old shading names map to the types, and the shipped profile uses
+// only material references.
 void test_material_type_migration() {
+    // Each listed type makes a definition that validates and keeps its type.
     for (const auto& type : materials::kMaterialTypes) {
         const auto definition = materials::material_definition({{"type", std::string(type.id)}});
 
@@ -291,6 +300,7 @@ void test_material_type_migration() {
 
     CHECK(profile && !profile->presets.empty());
 
+    // Every rule of the shipped profile names a typed material instead of a preset.
     for (const auto& [id, rule] : profile->rules) {
         CHECK(rule.preset.empty() && !rule.material.empty());
         CHECK(profile->presets.contains(rule.material));
@@ -301,6 +311,7 @@ void test_material_type_migration() {
 
 // Synthetic catalog fixtures need neither a disc, a window nor a GPU.
 int main() {
+    // A failed parse or resolve throws; report it and fail instead of ending on an uncaught throw.
     try {
         test_validation();
         test_material_type_migration();

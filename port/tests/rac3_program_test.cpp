@@ -17,6 +17,7 @@
 #include "openrac/host_env.h"
 #include "rac3_version.h"
 
+// The functions of host/program.c under test, declared here as the game's C calls them.
 extern "C" {
 gaddr func_0013AFF8(void);
 std::uint32_t rac3_program_loads(void);
@@ -235,6 +236,7 @@ void test_unknown_entry_keeps_existing_fallback() {
 
 extern "C" {
 
+// The runtime's game memory base and start level, which the wrapper reads; the test sets them.
 std::uint8_t* openrac_guest_base = nullptr;
 int openrac_game_start_level = -1;
 
@@ -255,6 +257,7 @@ gaddr func_0013AFF8__game(void) {
     return entry;
 }
 
+// Records the relocation the wrapper sets; it sets no range, only the small-data base.
 void openrac_guest_set_relocation(
     gaddr low, gaddr high, gaddr gp, const std::uint8_t*, gaddr, std::uint32_t
 ) {
@@ -263,12 +266,14 @@ void openrac_guest_set_relocation(
     g_context->order += 'r';
 }
 
+// Records the level program range the wrapper sets.
 void openrac_guest_set_level_range(gaddr low, gaddr high) {
     g_context->low = low;
     g_context->high = high;
     g_context->order += 'g';
 }
 
+// Records the one level program piece the wrapper keeps, and copies its word.
 void openrac_guest_add_level_program(
     int level, gaddr base, const std::uint8_t* bytes, std::uint32_t size
 ) {
@@ -279,11 +284,13 @@ void openrac_guest_add_level_program(
     g_context->order += 'k';
 }
 
+// Counts a call into a game routine and returns 0 in its place.
 std::uint64_t openrac_guest_call_regs(gaddr, const std::uint64_t*, const float*, float*, int) {
     ++g_context->calls;
     return 0;
 }
 
+// Answers that no OPENRAC_* variable is set.
 const char* openrac_env_string(const char*) {
     return nullptr;
 }

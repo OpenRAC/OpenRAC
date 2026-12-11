@@ -321,6 +321,7 @@ int test_the_vulkan_counters_follow_the_draws() {
 
 }  // namespace
 
+// Runs the registry cases; `--environment` and `--vulkan` run the one case ctest names instead.
 int main(int argc, char** argv) {
     const std::string_view mode = argc > 1 ? argv[1] : "";
 

@@ -21,11 +21,12 @@ using namespace openrac::frontend::menu;
 // debug/menu_bar.cpp) and the touch screen's drawer (debug/drawer.cpp), each item by its old name
 // and the entry that does it now. Where the new menu does it another way, the line says how.
 struct Old {
-    std::uint8_t where;
-    const char* name;
-    Id now;
+    std::uint8_t where;  // The screens the old menu offered it on.
+    const char* name;    // The item's name in the old menu.
+    Id now;              // The entry that does it now.
 };
 
+// The old menus' items, the menu bar's first, then the drawer's.
 constexpr Old kOld[] = {
     // The menu bar: Game
     {kDesktop, "Full screen", Id::FullScreen},
@@ -333,6 +334,7 @@ void names_each_option_once() {
     CHECK(!option_named("no_such_option"));
 }
 
+// Runs every check of the catalog.
 int main() {
     keeps_game_pages_short();
     keeps_every_old_option();

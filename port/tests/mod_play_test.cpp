@@ -41,9 +41,11 @@ std::set<gaddr> g_alive;
 gaddr g_next = kFirstMoby;
 std::vector<std::string> g_calls;
 
+// Returns the test game's play host, whose members read and record into the state above.
 openrac_game_play make_play() {
     openrac_game_play play{};
 
+    // Each member is a C callback that mod_play.cpp calls on the test's one thread.
     play.levels = kLevels;
     play.phase = [](std::int32_t* level) {
         *level = g_level;
@@ -93,6 +95,7 @@ openrac_game_play make_play() {
     return play;
 }
 
+// The test game's play host, and the interface the mods are handed.
 const openrac_game_play g_play_host = make_play();
 openrac_api g_api{};
 
@@ -249,8 +252,10 @@ void test_play_update_does_a_request_in_its_phase() {
 
 // The hit the game posts, as the mod's watcher last saw it.
 openrac_hit g_hit{};
+// What the watcher answers the game: nonzero takes the hit.
 int g_hit_answer = 0;
 
+// A mod's hit watcher: keeps the hit and answers with g_hit_answer.
 int watch_hits(void*, const openrac_hit* hit) {
     g_hit = *hit;
     return g_hit_answer;
@@ -286,6 +291,7 @@ void test_game_moby_hit_reaches_the_watcher() {
 
 }  // namespace
 
+// Runs the tests in order; returns 1 when a check failed.
 int main() {
     runtime::Memory::create();
     mods::fill_play_api(g_api, &g_play_host, {});

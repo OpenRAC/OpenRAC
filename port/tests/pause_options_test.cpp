@@ -22,14 +22,18 @@ using openrac::frontend::pause_options::entries_with_video;
 using openrac::frontend::pause_options::options_list;
 using openrac::frontend::pause_options::options_stream;
 
+// The game's memory the test lays out: a word by address, 0 where nothing was put.
 std::map<std::uint32_t, std::uint32_t> memory;
 
+// Returns the word at `at`, or 0 when the test put none there; the reader handed to the header.
 std::uint32_t read_word(std::uint32_t at) {
     const auto it = memory.find(at);
 
     return it != memory.end() ? it->second : 0;
 }
 
+// Lays out a pause menu page at `at`: its back link at +0x38, its state at +0x3C and its focus at
+// +0x40, the fields pause_options.h reads.
 void page(std::uint32_t at, std::uint32_t back, std::int32_t state, std::uint32_t focus) {
     memory[at + 0x38] = back;
     memory[at + 0x3C] = static_cast<std::uint32_t>(state);
@@ -170,7 +174,10 @@ void test_row_press_ties() {
 
 }  // namespace
 
+// Pins which page is the Options page, its picture stream and its entries with Video's, then runs
+// the test_ functions.
 int main() {
+    // The pause pages' addresses on Novalis (PAL), as the file comment says; Video is the port's.
     constexpr std::uint32_t kRoot = 0x1B2D08, kGrid = 0x1B3538, kOptions = 0x1B50D0,
                             kVideo = 0xE0200210;
     page(kRoot, 0, 2, 0x1B2E38);

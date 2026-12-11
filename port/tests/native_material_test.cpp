@@ -181,10 +181,11 @@ void test_destination_alpha_layers_keep_their_weight() {
     constexpr auto dest = OPENRAC_MATERIAL_WEIGHT_DEST_ALPHA;
     constexpr auto fixed = OPENRAC_MATERIAL_WEIGHT_CONSTANT;
 
+    // One layer: its native blend terms and weight, and the GS ALPHA register it stands for.
     struct Layer {
-        std::array<int, 4> terms;
-        std::uint8_t weight;
-        std::uint64_t alpha;
+        std::array<int, 4> terms;  // Source k, m, destination k, m.
+        std::uint8_t weight;       // What the terms are weighed by.
+        std::uint64_t alpha;       // The GS ALPHA register of the same blend.
     };
 
     const std::array<Layer, 4> layers{{
@@ -553,6 +554,7 @@ void test_a_captured_quad_draws_as_its_gs_twin() {
 
 }  // namespace
 
+// Runs the tests in order; returns 1 when a check failed.
 int main() {
     test_the_contract_matches_the_renderer_values();
     test_the_fixed_blends_are_coefficients();

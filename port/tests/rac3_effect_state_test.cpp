@@ -62,13 +62,14 @@ constexpr std::uint64_t kFrameTest = 0x5360B;
 // Where the synthetic image lies in the test's game memory, and its palette.
 constexpr std::uint32_t kPixels = 0x100;
 constexpr std::uint32_t kPalette = 0x400;
-constexpr std::size_t kRamBytes = 0x1000;
+constexpr std::size_t kRamBytes = 0x1000;  // The whole of the test's game memory.
 
 // A frame open at kListStart, the list pointer kept by hand as VU1_addGSregister moves it.
 struct Frame {
-    rac3_effect_state state{};
-    std::uint32_t at = kListStart;
+    rac3_effect_state state{};      // The capture's state for this frame.
+    std::uint32_t at = kListStart;  // Where the list's next packet goes.
 
+    // Opens the frame's capture at kListStart.
     Frame() { rac3_effect_state_open(&state, kList, at); }
 
     // VU1_addGSregister(reg, value): its packet appended where the list is.
@@ -482,6 +483,7 @@ void test_fba_and_frame_sets_shape_or_refuse_the_mask() {
 
 }  // namespace
 
+// Runs each case in turn.
 int main() {
     test_a_mask_set_right_before_its_quad_has_a_native_material();
     test_the_mask_reaches_the_renderer_as_the_list_drew_it();

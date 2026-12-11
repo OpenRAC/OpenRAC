@@ -24,14 +24,18 @@ using std::chrono::duration;
 using std::chrono::duration_cast;
 using std::chrono::microseconds;
 
+// Returns `seconds` as a duration of the wait's clock.
 Clock::duration span(double seconds) {
     return duration_cast<Clock::duration>(duration<double>(seconds));
 }
 
+// Returns the duration `d` in seconds.
 double seconds(Clock::duration d) {
     return duration<double>(d).count();
 }
 
+// Checks that the margin starts at its start value, follows the wakes' lateness and stays in its
+// bounds.
 void test_margin() {
     Margin m;
 
@@ -66,15 +70,20 @@ void test_margin() {
 
 // The hybrid wait on a simulated clock whose sleep wakes late by up to `late_most` seconds.
 struct Simulated {
-    Clock::time_point t = Clock::time_point{} + std::chrono::seconds(10);
-    std::mt19937 random{1234};
-    double late_most;
+    Clock::time_point t = Clock::time_point{} + std::chrono::seconds(10);  // The time now.
+    std::mt19937 random{1234};  // The source of each sleep's lateness, seeded for a fixed run.
+    double late_most;           // The most a sleep wakes late, in seconds.
     Clock::duration step = microseconds(2);  // what one spin step takes
-    int relaxes = 0;
+    int relaxes = 0;                         // The spin steps taken so far.
 
+    // Makes a clock whose sleeps wake up to `late` seconds late.
     explicit Simulated(double late) : late_most(late) {}
 
+    // Waits until `deadline` on the simulated clock and returns how late the wait ended, in
+    // seconds.
     double wait(Clock::time_point deadline, Margin& margin) {
+        // The clock, the sleep and the spin step hybrid_wait calls on this thread, all on the
+        // simulated time.
         openrac::precise_wait::hybrid_wait(
             deadline,
             margin,
@@ -93,6 +102,8 @@ struct Simulated {
     }
 };
 
+// Checks that the hybrid wait is never early and late by at most a spin step once its margin is
+// learned.
 void test_hybrid_wait() {
     // A deadline already past returns at once, without sleeping or spinning.
     {
@@ -111,11 +122,13 @@ void test_hybrid_wait() {
         std::vector<double> lates;
         bool early = false;
 
+        // A thousand waits of 4 ms each.
         for (int i = 0; i < 1000; ++i) {
             const double late = sim.wait(sim.t + span(0.004), m);
 
             early = early || late < 0.0;
 
+            // The first 50 waits learn the margin, so they are not counted.
             if (i >= 50) {
                 lates.push_back(late);
             }
@@ -135,6 +148,7 @@ void test_hybrid_wait() {
         Simulated sim(0.010);
         Margin m;
 
+        // Waits of 20 ms, each against a timer up to 10 ms late.
         for (int i = 0; i < 200; ++i) {
             const double late = sim.wait(sim.t + span(0.020), m);
 
@@ -148,6 +162,7 @@ template <class Wait>
 void measure(const char* name, Wait wait, int count, bool& early) {
     std::vector<double> lates;
 
+    // Each wait is 2 ms from the time it starts.
     for (int i = 0; i < count; ++i) {
         const auto deadline = Clock::now() + microseconds(2000);
 
@@ -161,6 +176,7 @@ void measure(const char* name, Wait wait, int count, bool& early) {
     std::sort(lates.begin(), lates.end());
     double mean = 0.0;
 
+    // The mean of the sorted lateness values.
     for (const double l : lates) {
         mean += l / static_cast<double>(lates.size());
     }
@@ -174,6 +190,8 @@ void measure(const char* name, Wait wait, int count, bool& early) {
     );
 }
 
+// Prints the real lateness of the standard sleep and of the precise wait, and checks the precise
+// one is never early.
 void test_real_wait() {
     bool early = false;
     bool std_early = false;
@@ -195,6 +213,7 @@ void test_real_wait() {
 
 }  // namespace
 
+// Runs the three tests in order.
 int main() {
     test_margin();
     test_hybrid_wait();

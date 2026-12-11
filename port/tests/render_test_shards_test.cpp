@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
 //
+// Tests the shards of the render equivalence tests (tests/render_test_shards.h) and their cost
+// and owner tables (render_equivalence_costs.h, render_equivalence_policy.h). Expected loads come
+// from summing the costs in the test by hand.
+//
 // Partition coverage, deterministic ties and load balancing without a graphics device.
 
 #include <algorithm>
@@ -34,6 +38,7 @@ void test_balanced_partition() {
         }));
         std::vector<unsigned> loads(count);
 
+        // Sum each shard's load from the costs of the cases it owns.
         for (std::size_t index = 0; index < assigned.size(); ++index) {
             loads.at(assigned[index]) += kCosts[index];
         }
@@ -46,6 +51,7 @@ void test_balanced_partition() {
     const auto two_shards = openrac::test::balanced_test_shards(kCosts, 2);
     std::array<unsigned, 2> loads{};
 
+    // Sum each of the two shards' loads.
     for (std::size_t index = 0; index < two_shards.size(); ++index) {
         loads.at(two_shards[index]) += kCosts[index];
     }
@@ -61,6 +67,7 @@ void test_registry_costs() {
     const auto costs = openrac::test::equivalence_entry_costs();
     std::vector<bool> seen(costs.size());
 
+    // Each measured cost names one registry entry, once, and the cost table carries it.
     for (const auto& [opt, milliseconds] : openrac::test::kEquivalenceMeasuredCosts) {
         const auto index = static_cast<std::size_t>(opt);
 
@@ -82,6 +89,7 @@ void test_registry_costs() {
 void test_feature_owners() {
     std::vector<bool> seen(openrac::renderer::render_opt::kOptCount);
 
+    // Each focused entry is listed once, with a named test that the lookup returns.
     for (const auto& [opt, owner] : openrac::test::kFocusedEquivalence) {
         const auto index = static_cast<std::size_t>(opt);
 

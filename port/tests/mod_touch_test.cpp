@@ -17,11 +17,14 @@ using namespace openrac::mods;
 
 namespace {
 
+// A set with one context of one action, as a mod gives it.
 constexpr const char* kSet =
     R"({"contexts": {"kart": {"actions": [{"id": "go", "icon": "kart", "press": ["cross"]}]}}})";
+// A small icon that parses as SVG.
 constexpr const char* kSvg =
     R"(<svg viewBox="0 0 10 10"><rect width="10" height="10" fill="#fff"/></svg>)";
 
+// Writes `text` to `path`, making its folders first.
 void write(const std::filesystem::path& path, const std::string& text) {
     std::filesystem::create_directories(path.parent_path());
     std::ofstream(path, std::ios::binary) << text;
@@ -163,6 +166,7 @@ void test_bad_icons_are_each_reported() {
 
 }  // namespace
 
+// Runs the tests in order; returns 1 when a check failed.
 int main() {
     std::string error;
     // A set and an icon; what is not one is refused and changes nothing.

@@ -22,24 +22,31 @@ namespace fs = std::filesystem;
 
 namespace {
 
+// The folder of the test's pictures, which CMake names.
 const fs::path kData = PACK_PICTURES_DATA;
 
+// Returns the bytes of `file`; none when it cannot be read.
 std::vector<std::uint8_t> read(const fs::path& file) {
     std::ifstream in(file, std::ios::binary);
 
     return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
 }
 
+// A texel's red, green, blue and alpha, each 0 to 255.
 using Rgba = std::array<int, 4>;
 
+// Returns the texel of `image` at `x`, `y`.
 Rgba at(const Rgba8Image& image, int x, int y) {
     const auto i = (static_cast<std::size_t>(y) * image.width + x) * 4;
 
     return {image.pixels[i], image.pixels[i + 1], image.pixels[i + 2], image.pixels[i + 3]};
 }
 
+// Whether every channel of `a` is within `tolerance` of `b`'s.
 bool near(const Rgba& a, const Rgba& b, int tolerance) {
+    // The four channels, red to alpha.
     for (int c = 0; c < 4; ++c) {
+        // One channel too far is enough.
         if (std::abs(a[c] - b[c]) > tolerance) {
             return false;
         }
@@ -56,7 +63,9 @@ bool quadrants(const Rgba8Image& image, int tolerance) {
            && near(at(image, 1, 6), {0, 0, 255, 255}, tolerance) && at(image, 6, 6)[3] <= tolerance;
 }
 
+// Writes the low `bytes` bytes of `value` into `out` at `at`, least significant first.
 void put32(std::vector<std::uint8_t>& out, std::size_t at, std::uint64_t value, int bytes = 4) {
+    // One byte at a time, lowest first.
     for (int i = 0; i < bytes; ++i) {
         out[at + static_cast<std::size_t>(i)] = static_cast<std::uint8_t>(value >> (8 * i));
     }
@@ -70,12 +79,14 @@ std::vector<std::uint8_t> ktx2(
     const std::vector<std::uint8_t>& data,
     std::uint32_t faces = 1
 ) {
+    // The 80-byte header and one 24-byte level entry (documented: the KTX2 specification).
     std::vector<std::uint8_t> out(104, 0);
 
     const std::array<std::uint8_t, 12> id{
         0xAB, 'K', 'T', 'X', ' ', '2', '0', 0xBB, '\r', '\n', 0x1A, '\n'
     };
     std::copy(id.begin(), id.end(), out.begin());
+    // The fields: format, type size, width, height, faces, levels, the level's offset and sizes.
     put32(out, 12, format);
     put32(out, 16, 1);
     put32(out, 20, width);
@@ -90,6 +101,7 @@ std::vector<std::uint8_t> ktx2(
     return out;
 }
 
+// Checks KTX2 decoding: Basis and plain files, blocks for the GPU, and the files refused.
 void check_ktx2() {
     std::string why;
 
@@ -118,6 +130,7 @@ void check_ktx2() {
 
     // Blocks for the GPU: each level of the file, 16 bytes a 4x4 block, beside the RGBA8 picture.
     for (const BlockFormat format : {BlockFormat::Bc7, BlockFormat::Astc4x4}) {
+        // Both Basis kinds give the same one level of four blocks.
         for (const char* name : {"quadrants-uastc.ktx2", "quadrants-etc1s.ktx2"}) {
             const auto picture = pack_pictures::decode_ktx2(read(kData / name), format, why);
 
@@ -159,6 +172,7 @@ void check_ktx2() {
     CHECK(!pack_pictures::decode_ktx2(damaged, BlockFormat::None, why));
 }
 
+// Checks SVG pictures: their size, alpha, groups, blurs, images, fonts, refusals and files.
 void check_svg() {
     // Four times the texture, the longest side at most 4096, never below the texture.
     CHECK((pack_pictures::svg_size(32, 16) == std::pair{128, 64}));
@@ -241,6 +255,7 @@ void check_svg() {
     );
     int inked = 0;
 
+    // Count the texels with any alpha, the 4th byte of each.
     for (std::size_t a = 3; text && a < text->pixels.size(); a += 4) {
         inked += text->pixels[a] != 0 ? 1 : 0;
     }
@@ -306,6 +321,7 @@ void check_svg() {
 
 }  // namespace
 
+// Runs the tests in order; returns 1 when a check failed.
 int main() {
     check_ktx2();
     check_svg();

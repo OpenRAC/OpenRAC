@@ -20,10 +20,12 @@ namespace {
 
 using namespace openrac;
 
+// Returns `bytes` as base64 text, the form a glTF data URI carries.
 std::string base64(const std::vector<unsigned char>& bytes) {
     static const char* table = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     std::string out;
 
+    // Each three bytes become four characters of six bits; a short last group is padded with '='.
     for (std::size_t i = 0; i < bytes.size(); i += 3) {
         const unsigned v = (bytes[i] << 16) | ((i + 1 < bytes.size() ? bytes[i + 1] : 0) << 8)
                            | (i + 2 < bytes.size() ? bytes[i + 2] : 0);
@@ -36,7 +38,9 @@ std::string base64(const std::vector<unsigned char>& bytes) {
     return out;
 }
 
+// Appends `values` to `bytes` as 4-byte floats in the machine's order.
 void put(std::vector<unsigned char>& bytes, std::initializer_list<float> values) {
+    // Each float goes in as its four bytes.
     for (float v : values) {
         unsigned char b[4];
 
@@ -57,10 +61,12 @@ void write_model(const std::filesystem::path& dir) {
     put(buffer, {0, 0, 0, 1, 0, 0, h, h});
     put(buffer, {0, 0, 0, 1, 0, 0, 0, 1, 0});
 
+    // Each of the three vertices is bound to joint 1 alone.
     for (int i = 0; i < 3; ++i) {
         buffer.insert(buffer.end(), {1, 0, 0, 0});
     }
 
+    // Each vertex has its whole weight on that joint.
     for (int i = 0; i < 3; ++i) {
         put(buffer, {1, 0, 0, 0});
     }
@@ -99,6 +105,8 @@ void write_model(const std::filesystem::path& dir) {
     std::ofstream(dir / "skins" / "model.gltf") << json;
 }
 
+// Writes `skins` as DIR/skins.json and reads it into `out`. Returns what the reader returned, with
+// its error in `error`; its warnings go to stderr.
 bool load(
     const std::filesystem::path& dir,
     const std::string& skins,
@@ -110,6 +118,7 @@ bool load(
     std::vector<std::string> warnings;
     const bool read = scene::load_moby_skins(dir / "skins.json", level, out, error, warnings);
 
+    // Warnings show in the test's output only, for a reader of a failed run.
     for (const auto& warning : warnings) {
         std::fprintf(stderr, "warning: %s\n", warning.c_str());
     }
@@ -119,6 +128,7 @@ bool load(
 
 }  // namespace
 
+// Pins the read of a skins.json, the animation each sequence plays, the clock and the refusals.
 int main() {
     const auto dir = std::filesystem::temp_directory_path() / "openrac_moby_skin_test";
 
@@ -137,6 +147,7 @@ int main() {
         error
     ));
 
+    // A failed read says why in the test's output.
     if (!error.empty()) {
         std::fprintf(stderr, "%s\n", error.c_str());
     }

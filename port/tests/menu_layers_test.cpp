@@ -83,6 +83,7 @@ void test_zoom_without_own_cameras() {
 
 }  // namespace
 
+// Runs each case in turn.
 int main() {
     test_menu_alone_keeps_its_layers();
     test_world_camera_is_the_frame_in_play();

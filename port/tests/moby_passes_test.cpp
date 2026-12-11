@@ -23,18 +23,23 @@ void test_glow_writes_depth_before_the_blended_passes() {
     bool depth_written_after_blended = false;
     bool blended_seen = false;
 
+    // Walk the steps in draw order, counting the glow and effect draws and the first blended one.
     for (const MobyPassStep& step : kMobyPassSteps) {
+        // A glow draw writes depth only in its first half, the faces at or above the reference.
         if (step.pass == kMobyGlow) {
             ++glow_draws;
             CHECK(step.depth_write == (step.glow_split == 1));
         } else if (step.pass == kMobyEffects) {
+            // The effect mobys are split the same way, so neither of their draws is unsplit.
             ++effect_draws;
             CHECK(step.glow_split != 0);
             CHECK(step.depth_write == (step.glow_split == 1));
         } else if (step.pass == kMobySolid) {
+            // The solid faces always write depth and are not split.
             CHECK(step.depth_write);
             CHECK(step.glow_split == 0);
         } else {
+            // Every other blended pass writes no depth.
             CHECK(!step.depth_write);
         }
 
@@ -62,9 +67,12 @@ void test_the_reference_is_the_moby_test() {
     CHECK(fading.aref == 0x08);
 }
 
+// In the opacity split, each pass's opaque fragments draw before its blended ones, with the same
+// depth write and glow split.
 void test_opaque_fragments_precede_blended_fragments() {
     CHECK(kMobyOpaqueSplitSteps[0].pass == kMobySolid);
 
+    // Steps 1 and 3, then 2 and 4, are the opaque and blended halves of one pass.
     for (const auto [opaque, blended] : {std::pair{1, 3}, std::pair{2, 4}}) {
         const auto& early = kMobyOpaqueSplitSteps[opaque];
         const auto& late = kMobyOpaqueSplitSteps[blended];
@@ -78,6 +86,7 @@ void test_opaque_fragments_precede_blended_fragments() {
 
 }  // namespace
 
+// Runs the tests in the order they are written.
 int main() {
     test_glow_writes_depth_before_the_blended_passes();
     test_the_reference_is_the_moby_test();

@@ -23,6 +23,7 @@ namespace {
 namespace capture = openrac::perf_capture;
 namespace stats = openrac::stats;
 
+// Returns true when `part` is anywhere in `text`.
 bool has(const std::string& text, std::string_view part) {
     return text.find(part) != std::string::npos;
 }
@@ -56,6 +57,7 @@ stats::Frame frame(
     return f;
 }
 
+// A percentile is the sorted value at that fraction, 0 for no values.
 void percentiles() {
     CHECK(capture::percentile({}, 0.5) == 0.0);
     CHECK(capture::percentile({3.0f, 1.0f, 2.0f}, 0.5) == 2.0);
@@ -64,6 +66,7 @@ void percentiles() {
     CHECK(capture::percentile({1, 2, 3, 4, 5, 6, 7, 8, 9, 10}, 0.95) == 10.0);
 }
 
+// Frames held up by the game's code are called CPU-bound, with the game tick's time.
 void cpu_bound() {
     capture::Recorder r(20.0);
 
@@ -121,6 +124,7 @@ void cpu_bound() {
 void pass_fragments() {
     capture::Recorder r(20.0);
 
+    // Ten split frames, each with 1500 fragments counted for terrain.
     for (std::uint64_t i = 0; i < 10; ++i) {
         stats::Frame f = frame(i, 20.0, 5.0, 10.0, 8.0);
 
@@ -138,6 +142,7 @@ void pass_fragments() {
     CHECK(has(report, "1.50\n"));
 }
 
+// Frames held up by the GPU are called GPU-bound.
 void gpu_bound() {
     capture::Recorder r(20.0);
 
@@ -149,6 +154,7 @@ void gpu_bound() {
     CHECK(has(r.verdict(), "GPU-bound"));
 }
 
+// Frames inside the target are called keeping it.
 void keeps_up() {
     capture::Recorder r(20.0);
 
@@ -194,6 +200,7 @@ void work_without_waits() {
     CHECK(!has(direct.report({}), "render work"));
 }
 
+// A paused or movie frame is left out and counted, and a GPU that was not timed says so.
 void skips_paused_frames() {
     capture::Recorder r(20.0);
     stats::Frame held = frame(0, 20.0, 0.0, 1.0, -1.0);
@@ -208,6 +215,7 @@ void skips_paused_frames() {
     CHECK(has(report, "gpu") && has(report, "not measured"));
 }
 
+// A report with no frames says so.
 void empty_report() {
     capture::Recorder r(20.0);
 
@@ -248,6 +256,7 @@ void through_stats() {
     CHECK(!stats::enabled());
 }
 
+// A history slot reused by a later frame holds only that frame's sections, gauges and GPU time.
 void reused_history_slot() {
     stats::set_enabled(stats::Client::Overlay, true);
     stats::begin_frame(stats::FrameKind::Tick, 0);
@@ -562,6 +571,7 @@ void test_no_measured_work_gives_no_device_ratio() {
 
 }  // namespace
 
+// Runs every test.
 int main() {
     percentiles();
     cpu_bound();

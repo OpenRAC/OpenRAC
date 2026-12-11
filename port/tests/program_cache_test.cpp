@@ -46,10 +46,12 @@ void main() {
 }
 )";
 
+// Returns the RGBA pixels `shader` draws into a 16 x 16 frame; none when no frame can be made.
 std::vector<std::uint8_t> draw(const Shader& shader) {
     openrac::renderer::FrameBuffer frame;
     std::string error;
 
+    // A frame that cannot be made gives no pixels, which the caller's size check reports.
     if (!frame.create(16, 16, error)) {
         std::fprintf(stderr, "%s\n", error.c_str());
         return {};
@@ -78,6 +80,7 @@ std::vector<std::uint8_t> build_and_draw(const char* fragment = kFragment) {
     std::string error;
     const bool ok = shader.build("cache test", kVertex, fragment, error);
 
+    // The compiler's log goes to stderr before the failed check.
     if (!ok) {
         std::fprintf(stderr, "%s\n", error.c_str());
     }
@@ -90,6 +93,7 @@ std::vector<std::uint8_t> build_and_draw(const char* fragment = kFragment) {
     return pixels;
 }
 
+// Points OPENRAC_GL_PROGRAM_CACHE at `folder`, the test's own cache.
 void set_cache_folder(const std::filesystem::path& folder) {
 #if defined(_WIN32)
     _putenv_s("OPENRAC_GL_PROGRAM_CACHE", folder.string().c_str());
@@ -100,6 +104,7 @@ void set_cache_folder(const std::filesystem::path& folder) {
 
 }  // namespace
 
+// Runs the cache checks in order on an OpenGL context; skips without one or without binaries.
 int main() {
     // Before anything reads the environment (it is read once).
     const std::filesystem::path folder =
@@ -111,11 +116,13 @@ int main() {
     openrac::test::GlContext context;
     std::string why;
 
+    // A machine with no OpenGL skips the test.
     if (!context.open(why)) {
         std::printf("SKIP: no OpenGL context: %s\n", why.c_str());
         return openrac::test::kSkip;
     }
 
+    // A driver with no program binaries has nothing to cache, so the test skips.
     if (!program_cache::enabled()) {
         std::printf("SKIP: this context keeps no program binaries\n");
         return openrac::test::kSkip;
@@ -148,7 +155,9 @@ int main() {
     // A damaged file is not taken: compiled again, and the file kept over it is whole.
     int damaged = 0;
 
+    // The last byte of every cached file is changed.
     for (const auto& file : std::filesystem::recursive_directory_iterator(folder)) {
+        // Only files hold binaries; folders are passed over.
         if (file.is_regular_file()) {
             std::fstream f(file.path(), std::ios::in | std::ios::out | std::ios::binary);
 

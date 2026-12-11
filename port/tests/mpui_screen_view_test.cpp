@@ -26,20 +26,25 @@ constexpr std::uint32_t EDGE_COLOUR = 0x8066CCFFu;
 // A skin that records what it is asked to draw and play.
 class RecordingSkin final : public Skin {
 public:
+    // Every line is LINE high.
     float line_height() const override { return LINE; }
 
+    // Every character is CHAR_WIDTH wide, whatever the style.
     float text_width(std::string_view text, TextStyle /*style*/) const override {
         return CHAR_WIDTH * static_cast<float>(text.size());
     }
 
+    // Records the text, its style and its top.
     void text(float /*x*/, float y, std::string_view text, TextStyle style) override {
         texts.push_back(std::string(text));
         styles.push_back(style);
         text_y.push_back(y);
     }
 
+    // Records the highlight bar.
     void highlight(const Rect& rect) override { highlights.push_back(rect); }
 
+    // Records the rectangle's colour and counts the panels.
     void rect(const Rect& /*rect*/, std::uint32_t rgba) override {
         rect_colours.push_back(rgba);
 
@@ -49,12 +54,15 @@ public:
         }
     }
 
+    // Draws no sprite and records none.
     void sprite(const Rect& /*rect*/, int /*sprite*/) override {}
 
+    // Returns the test's fill colour for the field and its edge colour for every other part.
     std::uint32_t colour(PanelPart part) const override {
         return part == PanelPart::FILL ? FILL_COLOUR : EDGE_COLOUR;
     }
 
+    // Records the sound.
     void sound(Sound sound) override { sounds.push_back(sound); }
 
     std::vector<std::string> texts;           // Every text drawn, in order.
@@ -417,6 +425,7 @@ void test_a_table_without_action_leaves_cross_to_the_game() {
 }  // namespace
 }  // namespace openrac::mpui
 
+// Runs the tests in order; returns 1 when a check failed.
 int main() {
     using namespace openrac::mpui;
     test_a_table_shows_the_rows_that_fit();

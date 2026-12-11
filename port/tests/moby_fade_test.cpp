@@ -1,5 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
+// The moby distance fade and cull (game/common/moby_proc.h, game/rac1/game_state.h): the port's
+// replay against a copy of hostgen's translation of MobyProc's distance steps, with Draw
+// distance's scale, Unlimited, the free camera's reach and a view block that is missing; and the
+// nanotech orb's glow emitter. The expected values come from that translation, run here, and from
+// the fade's arithmetic.
+
 #include <array>
 #include <cmath>
 #include <cstdint>
@@ -18,6 +25,7 @@
 namespace {
 using namespace openrac;
 
+// Returns the bits of `f`.
 std::uint32_t bits_of(float f) {
     std::uint32_t u;
 
@@ -25,6 +33,7 @@ std::uint32_t bits_of(float f) {
     return u;
 }
 
+// Returns the float whose bits are `u`.
 float float_of(std::uint32_t u) {
     float f;
 
@@ -92,6 +101,7 @@ std::optional<std::uint8_t> asmc_moby_proc(
     return static_cast<std::uint8_t>(fade);
 }
 
+// Writes the bounding `sphere` (centre and radius) and the draw `distance` into the moby record.
 void place(std::uint8_t* moby, const float sphere[4], std::int16_t distance) {
     std::memcpy(moby, sphere, 16);
     std::memcpy(moby + 0x32, &distance, sizeof(distance));
@@ -302,7 +312,8 @@ void test_a_scaled_reach_fades_over_its_last_16_units() {
     CHECK(!ahead(state, 129.0f, 10.0f, 64));
 }
 
-// Scaled or Unlimited, a moby wholly nearer than the near plane, or with no draw distance, is culled.
+// Scaled or Unlimited, a moby wholly nearer than the near plane, or with no draw distance, is
+// culled.
 void test_a_scaled_reach_keeps_the_near_plane_and_the_zero_distance() {
     // 2: twice the reach; 0: Unlimited.
     for (const float scale : {2.0f, 0.0f}) {
@@ -426,6 +437,7 @@ void the_free_camera_reaches_behind() {
     CHECK(!at(nan, 1.0f, 64));
 }
 
+// Runs every test, the orb test once for each version's level table.
 int main() {
     matches_the_asm();
     the_last_16_units();

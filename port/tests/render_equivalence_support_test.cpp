@@ -57,10 +57,12 @@ std::vector<std::uint8_t> fresh_draw(
     CHECK(frame.create(16, 12, error));
     std::string source(kFragment);
 
+    // A changed tint makes new source text, so the program cannot be the cached one.
     if (different_source) {
         source.replace(source.find("tint.rgb"), 8, "(tint.rgb * 0.5)");
     }
 
+    // Stripes of 7 rows in place of 5 make source no other test has built.
     if (own_stripes) {
         source.replace(source.find("5.0"), 3, "7.0");
     }
@@ -74,6 +76,7 @@ std::vector<std::uint8_t> fresh_draw(
     gl::glDisable(gl::GL_SCISSOR_TEST);
     shader.use();
 
+    // Without this the tint stays at GL's default of zero.
     if (set_tint) {
         gl::glUniform4f(shader.uniform("tint"), .1f, .2f, .3f, 1);
     }
@@ -139,6 +142,7 @@ void test_descriptor_mode_isolation() {
     });
     CHECK(found != probes.end());
 
+    // Without the switch there is nothing to toggle; the check above has failed already.
     if (found == probes.end()) {
         return;
     }
@@ -234,6 +238,7 @@ void test_batch_matches_synchronous() {
     CHECK(!batch.capture(0, kFrames));
     std::vector<std::vector<std::uint8_t>> reference;
 
+    // Each frame clears to its own red and puts an orange box in it, then is drawn and captured.
     for (int index = 0; index < kFrames; ++index) {
         CHECK(frame.create(16, 12, error));
         gl::glBindFramebuffer(gl::GL_FRAMEBUFFER, frame.id());
@@ -255,6 +260,7 @@ void test_batch_matches_synchronous() {
     CHECK(batch.create(16, 12, kFrames, error));
     reference.clear();
 
+    // A second scenario in the same storage, a plain green that grows each frame.
     for (int index = 0; index < kFrames; ++index) {
         gl::glBindFramebuffer(gl::GL_FRAMEBUFFER, frame.id());
         gl::glDisable(gl::GL_SCISSOR_TEST);
@@ -274,6 +280,7 @@ void test_multisample_resolve() {
     using renderer::render_opt::Opt;
     std::vector<std::uint8_t> reference;
 
+    // The resolve out of the pass first, as the reference, then the resolve in the pass.
     for (bool in_pass : {false, true}) {
         renderer::render_opt::set(Opt::MsaaPassResolve, in_pass);
         renderer::FrameBuffer frame;
@@ -328,6 +335,7 @@ int main() {
     test::GlContext context;
     std::string error;
 
+    // The checks need a Vulkan device; without one the test is skipped.
     if (!context.open(error) || !vk::active()) {
         return test::kSkip;
     }

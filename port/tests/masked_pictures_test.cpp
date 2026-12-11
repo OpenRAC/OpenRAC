@@ -87,6 +87,7 @@ void test_put_together_wrong_mask() {
 
 }  // namespace
 
+// Runs the tests in order; returns 1 when a check failed.
 int main() {
     test_find_by_made_bytes();
     test_wrong_mask_keeps_nothing();

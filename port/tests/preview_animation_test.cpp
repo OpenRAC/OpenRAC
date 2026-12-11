@@ -1,5 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
+// Tests the item previews of the scene module (vendor_preview.h, gold_case_preview.h,
+// pickup_preview.h, preview_transform.h): the built-in framing profiles, the transforms that keep a
+// preview upright and anchored, and a preview animation read from a small glTF written here. The
+// profile values are the approved ones built into the headers; the rest follow from the inputs.
+// Given a model path (and a clip), it also reads a real model's display pose.
+
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -12,11 +19,14 @@
 #include "scene/preview_transform.h"
 #include "scene/vendor_preview.h"
 
+// Runs every preview check; a model path in `argv[1]`, and a clip in `argv[2]`, adds the real one.
 int main(int argc, char** argv) {
     using namespace openrac;
     int failures = 0;
 
+    // Counts and prints a failed check, named by `what`.
     const auto check = [&](bool ok, const char* what) {
+        // Only a failure prints.
         if (!ok) {
             std::printf("FAIL: %s\n", what);
             ++failures;
@@ -33,6 +43,7 @@ int main(int argc, char** argv) {
             "other-game vendor reward shares the Bolt mesh with independent framing profiles"
         );
 
+        // A can's source rolled by several angles, in radians.
         for (float angle : {0.0f, 0.5f, 1.5f, 3.0f}) {
             preview::Adjustment native;
 
@@ -43,6 +54,7 @@ int main(int argc, char** argv) {
 
             upright.yaw = -90;
 
+            // Both Nanotech cans' classes.
             for (int id : {645, 1433}) {
                 const auto result = preview::orient(
                     preview::can_hologram_basis(source, id), upright, {0, 0, 0}, false
@@ -180,6 +192,7 @@ int main(int argc, char** argv) {
             const renderer::Vec3 offset{.571f, .967f, -.105f};
             const float reference_horizontal = renderer::dot(offset, preview::reference_right);
 
+            // The reference right vector, and two vendors turned another way.
             for (const renderer::Vec3 right :
                  {preview::reference_right,
                   renderer::Vec3{-.707456648f, -.706756830f, 0},
@@ -296,6 +309,7 @@ int main(int argc, char** argv) {
         "centre hologram keeps its previously tested behavior"
     );
 
+    // A camera on each of the four sides of the item.
     for (const renderer::Vec3 eye :
          {renderer::Vec3{10, 0, 3}, {-10, 0, 3}, {0, 10, 3}, {0, -10, 3}}) {
         auto source = renderer::identity();
@@ -340,6 +354,7 @@ int main(int argc, char** argv) {
     check(scene::load_preview_animation(gltf, model, "idle"), "load exported animation");
     check(model.preview_poses.size() == 60, "sample one-second loop at 60 Hz");
 
+    // The poses are read only when the loop has all 60 of them.
     if (model.preview_poses.size() == 60) {
         check(std::abs(model.preview_poses[0][0][12]) < 0.0001f, "initial pose");
         check(
@@ -354,6 +369,7 @@ int main(int argc, char** argv) {
     std::filesystem::remove(gltf);
     std::filesystem::remove(bin);
 
+    // A model path given: read the real model's display pose too.
     if (argc > 1) {
         scene::LevelData level;
         std::string error;
@@ -361,6 +377,7 @@ int main(int argc, char** argv) {
 
         check(loaded.has_value(), "load real Kerwan Infobot mesh");
 
+        // The pose checks need the model.
         if (loaded) {
             auto& bot = level.models[*loaded];
             const char* clip = argc > 2 ? argv[2] : "seq_00_loop";
@@ -375,18 +392,23 @@ int main(int argc, char** argv) {
             );
             bool changed = false;
 
+            // Every pose is finite, and some pose differs from the first when the clip animates.
             for (const auto& pose : bot.preview_poses) {
+                // A pose unlike the first means the joints move.
                 if (pose != bot.preview_poses.front()) {
                     changed = true;
                 }
 
+                // Each joint's matrix in the pose.
                 for (const auto& matrix : pose) {
+                    // Each of its sixteen values.
                     for (float value : matrix) {
                         check(std::isfinite(value), "finite real animation pose");
                     }
                 }
             }
 
+            // The default clip is an idle loop; a named clip is a static display pose.
             if (argc <= 2) {
                 check(changed, "real idle loop animates its joints");
             } else {

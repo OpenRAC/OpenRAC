@@ -1,5 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
+// The object picker (scene/object_picker.h): a ray from the camera through a point of the screen
+// hits the nearest triangle of the layers asked for, through scaled, singular and posed instances,
+// and the picker's JSON report; a chrome packet's replacement face is picked only with Enhanced on.
+// The expected values follow from the hand-made triangles and the camera's arithmetic.
+
 #include <cmath>
 
 #include "common/json.h"
@@ -8,14 +14,18 @@
 #include "tests/check.h"
 using namespace openrac;
 
+// A chrome packet's replacement face is picked only in Enhanced, a material rule that restores it
+// picks the classic face again, and the classic pick does not change.
 static void check_chrome_replacement(
     scene::LevelData level, const renderer::Camera& camera, scene::Instance moby
 ) {
-    // The chrome packet repeats the colour face with different indices and adds a face to its right.
+    // The chrome packet repeats the colour face with different indices and adds a face to its
+    // right.
     const auto body = level.vertices;
 
     level.vertices.insert(level.vertices.end(), body.begin(), body.end());
 
+    // The added copy sits 2 units to the right of the face.
     for (auto vertex : body) {
         vertex.position[0] += 2;
         level.vertices.push_back(vertex);
@@ -34,6 +44,7 @@ static void check_chrome_replacement(
     scene::prepare_chrome_geometry(level);
     CHECK(primitives.size() == 4);
 
+    // Without the replacement face there is nothing more to check; the check above failed.
     if (primitives.size() != 4) {
         return;
     }
@@ -76,6 +87,7 @@ static void check_chrome_replacement(
 
     CHECK(bindings);
 
+    // Without bindings the picks below cannot run; the check above failed.
     if (!bindings) {
         return;
     }
@@ -101,9 +113,13 @@ static void check_chrome_replacement(
     CHECK(still_classic && still_classic->material == 1);
 }
 
+// Builds one triangle used as terrain and as a tie, then checks the picks: nearest layer, a miss,
+// one layer only, off centre, scaled and singular instances, posed mobys, refresh and the report,
+// many BVH leaves, and a cleared picker.
 int main() {
     scene::LevelData level;
 
+    // The triangle's corners: (-1, -1), (1, -1) and (0, 1).
     for (unsigned i = 0; i < 3; ++i) {
         scene::Vertex v{};
 
@@ -163,6 +179,7 @@ int main() {
     live[0].palette = 0;
     live[0].temporal_id = 0x123456;
 
+    // Every vertex follows the palette's first matrix in full.
     for (auto& v : level.vertices) {
         v.weights[0] = 1;
     }
@@ -177,6 +194,7 @@ int main() {
         hit && hit->layer == scene::Layer::Mobys && hit->class_id == 42 && hit->identity == 0x123456
     );
 
+    // The refresh and report checks need the moby hit; the check above failed without it.
     if (hit) {
         live[0].matrix[12] = 1;
         CHECK(picker.refresh(level, live, palette, camera, *hit));
@@ -201,7 +219,9 @@ int main() {
     // Multiple BVH leaves preserve source triangle IDs and camera translation.
     auto dense = level;
 
+    // 20 more copies of the triangle, 4 units apart along x, so the BVH has many leaves.
     for (unsigned n = 1; n <= 20; ++n) {
+        // Copy the triangle's three corners.
         for (unsigned i = 0; i < 3; ++i) {
             auto vertex = level.vertices[i];
 

@@ -125,8 +125,8 @@ namespace {
 
 // What the command line asks for (the file comment lists the options).
 struct Options {
-    int width = 1920;  // The picture, in pixels.
-    int height = 1080;
+    int width = 1920;           // The picture, in pixels.
+    int height = 1080;          // Its height, in pixels.
     std::uint64_t frames = 60;  // Pictures measured.
     std::uint64_t warmup = 10;  // Pictures drawn first and not measured.
     bool enhanced = false;      // Sun shadows and GTAO.
@@ -135,12 +135,12 @@ struct Options {
     bool warm = false;       // The run drawn twice in one process; the second one printed.
     std::string opt_on;      // Explicitly enabled entries for default-off measurements.
     std::string opt_off;     // Registry entries switched off, as OPENRAC_RENDER_OPT_OFF says.
-    std::string scenario = "walk";
+    std::string scenario = "walk";             // The scene's scenario by name.
     std::optional<render::CameraPath> camera;  // Over the scenario's, when given.
     std::optional<int> between;                // Over the scenario's, when given.
     int samples = 1;                           // MSAA.
     std::optional<std::uint64_t> triangles;    // Over the scene's default.
-    std::uint64_t seed = 1;
+    std::uint64_t seed = 1;                    // The synthetic scene's random seed.
     fs::path level;  // An extracted level to draw in place of the synthetic one.
 };
 
@@ -275,6 +275,7 @@ bool read_word(
         return render::find_scenario(value) != nullptr;
     }
 
+    // --opt-on, the entries switched on for a default-off measurement.
     if (name == "--opt-on") {
         options.opt_on = std::string(value);
         return true;
@@ -558,9 +559,9 @@ struct Measured {
     double first_ms = 0.0;             // The first picture after the upload.
     std::vector<double> picture_ms;    // Each measured picture.
     std::uint64_t heap_allocs = 0;     // Inside the measured pictures' render calls.
-    std::uint64_t heap_bytes = 0;
-    std::uint64_t draw_calls = 0;  // The renderer's draw calls in the measured pictures.
-    std::uint64_t triangles = 0;   // And their triangles (Renderer::last_stats).
+    std::uint64_t heap_bytes = 0;      // And their bytes.
+    std::uint64_t draw_calls = 0;      // The renderer's draw calls in the measured pictures.
+    std::uint64_t triangles = 0;       // And their triangles (Renderer::last_stats).
 };
 
 // Returns the milliseconds since `start`.
@@ -745,6 +746,7 @@ std::optional<openrac::scene::LevelData> level_for(
 
 }  // namespace
 
+// Reads the options, draws the scene and prints its frames and counters as JSON lines.
 int main(int argc, char** argv) {
     std::string error;
     const std::optional<Options> read = read_options(argc, argv, error);

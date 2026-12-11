@@ -11,7 +11,8 @@
 namespace {
 using namespace openrac;
 
-// Two object types share one original texture/material; only an explicit selector can distinguish them.
+// Two object types share one original texture/material; only an explicit selector can distinguish
+// them.
 std::shared_ptr<scene::MaterialAssets> assets() {
     auto result = std::make_shared<scene::MaterialAssets>();
     scene::Material original;
@@ -39,7 +40,8 @@ materials::Catalog catalog(std::string_view text) {
     return parsed ? *parsed : materials::Catalog{};
 }
 
-// Object-specific edits retain alpha and packet flags, and do not leak through a shared image index.
+// Object-specific edits retain alpha and packet flags, and do not leak through a shared image
+// index.
 void test_isolation_and_original_coverage() {
     const auto source = assets();
 
@@ -62,7 +64,8 @@ void test_isolation_and_original_coverage() {
     CHECK(selected->variant() != ordinary->variant());
 }
 
-// Pure surface-lighting changes preserve transport identities; genuine baked-energy edits change them.
+// Pure surface-lighting changes preserve transport identities; genuine baked-energy edits change
+// them.
 void test_transport_identity() {
     auto source = assets();
 
@@ -88,7 +91,8 @@ void test_transport_identity() {
     CHECK(scene::resolve_materials(source, same).value()->transport_stamp.empty());
 }
 
-// An explicitly referenced emission image contributes its content identity, not only its unchanged filename.
+// An explicitly referenced emission image contributes its content identity, not only its unchanged
+// filename.
 void test_emission_image_content_identity() {
     auto source = assets();
 
@@ -117,6 +121,7 @@ void test_identical_variants_share_bindings() {
     CHECK((*compiled)->find(2, 0) == nullptr);
 }
 
+// A tint matched to one sky class turns only that class's material into a lit one.
 void test_legacy_sky_tint() {
     auto source = assets();
 
@@ -138,6 +143,7 @@ void test_legacy_sky_tint() {
 
 // No geometry, game addresses or GPU resources participate in these material-cache checks.
 int main() {
+    // A failed parse or resolve throws; report it and fail instead of ending on an uncaught throw.
     try {
         test_isolation_and_original_coverage();
         test_transport_identity();

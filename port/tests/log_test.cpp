@@ -33,6 +33,7 @@ using namespace openrac;
 
 namespace {
 
+// Returns the whole content of the file at `p`, or an empty string when it cannot be read.
 std::string read(const fs::path& p) {
     std::ifstream in(p, std::ios::binary);
     std::stringstream s;
@@ -41,6 +42,7 @@ std::string read(const fs::path& p) {
     return s.str();
 }
 
+// Checks that the ring keeps only its newest lines and cuts each line to its byte limit.
 void ring_keeps_the_last_lines() {
     log::LineRing<3, 8> ring;
 
@@ -61,6 +63,8 @@ void ring_keeps_the_last_lines() {
     CHECK(ring.size() == 0);
 }
 
+// Checks that opening a session moves the earlier logs along and drops the oldest past the kept
+// count.
 void sessions_rotate(const fs::path& dir) {
     // Six runs with five kept: the oldest goes, each other moves along one.
     for (int run = 1; run <= 7; ++run) {
@@ -77,9 +81,11 @@ void sessions_rotate(const fs::path& dir) {
     CHECK(!fs::exists(log::session_file(dir, "openrac-test", 6)));
 }
 
+// Checks that the home folder at the start of a path is shown as `~`, and only a whole folder.
 void home_reads_tilde() {
     const std::string& h = log::home();
 
+    // A machine with no home folder has nothing to shorten.
     if (h.empty()) {
         return;
     }
@@ -89,6 +95,7 @@ void home_reads_tilde() {
     CHECK(log::tidy(h + "extra/y") == h + "extra/y");  // someone else's folder
 }
 
+// Checks the crash file name, the time with its zone offset and the small text builder.
 void times_and_names() {
     char name[64];
 
@@ -105,11 +112,13 @@ void times_and_names() {
     CHECK(std::string(t.c_str()) == "at 0x0015F6A8 frame -42");
 }
 
+// Checks that a crash report has each of its sections, with the game state, trails and log tail.
 void report_has_every_section(const fs::path& dir) {
     CHECK(log::open_session(dir, "openrac-report", 5));
     log::header("==== OpenRAC session ====");
     log::header("game     rac1-pal");
 
+    // More lines than the report keeps, so the oldest fall out.
     for (int i = 0; i < 250; ++i) {
         log::info("line {}", i);
     }
@@ -121,7 +130,9 @@ void report_has_every_section(const fs::path& dir) {
     constexpr auto kClockStep =
         static_cast<std::uint64_t>(kLargestFrame) / crash::Breadcrumbs::kPerThread;
 
+    // Fills every breadcrumb slot of both threads with the largest values.
     for (std::size_t i = 0; i < crash::Breadcrumbs::kPerThread; ++i) {
+        // Each thread keeps its own trail.
         for (const auto thread : {crash::BreadcrumbThread::Main, crash::BreadcrumbThread::Render}) {
             crash::breadcrumbs().record(
                 thread,
@@ -141,6 +152,7 @@ void report_has_every_section(const fs::path& dir) {
     crash::breadcrumbs().record(
         crash::BreadcrumbThread::Main, "test game tick", 1236, 500, crash::BreadcrumbValue::Tick
     );
+    // A made-up game state that the report prints on its "Game:" line.
     crash::GameState s;
 
     s.frame = 1234;
@@ -167,6 +179,7 @@ void report_has_every_section(const fs::path& dir) {
         m.uid = 57;
         return true;
     });
+    // Writes a report of the current state to `name` in `dir` and returns its text.
     const auto written_report = [&dir](const char* name) {
         const fs::path out = dir / name;
 #if defined(_WIN32)
@@ -222,6 +235,7 @@ void report_has_every_section(const fs::path& dir) {
 #if defined(_WIN32)
     CHECK(text.find("Symbols:  ") != std::string::npos);
 
+    // The symbol lookup is only checked when this machine verified it can do it.
     if (text.find("function and source-line lookup verified") != std::string::npos) {
         CHECK(text.find("log_test.cpp:") != std::string::npos);
     }
@@ -271,6 +285,7 @@ void report_has_every_section(const fs::path& dir) {
 
     CHECK(written != nullptr);
 
+    // The path is only read when a report was written.
     if (written != nullptr) {
         CHECK(fs::path(written).parent_path() == dir / "crashes");
         CHECK(read(written).find("Kind:     game trap") != std::string::npos);
@@ -289,6 +304,7 @@ void report_has_every_section(const fs::path& dir) {
     );
 }
 
+// Checks that a capped message is allowed the given number of times and then never again.
 void capped_says_it_so_many_times() {
     log::Capped told(2);
 
@@ -303,6 +319,7 @@ void capped_says_it_so_many_times() {
 
 }  // namespace
 
+// Runs the tests in a fresh temporary folder and removes it at the end.
 int main() {
     const fs::path dir =
         fs::temp_directory_path() / ("openrac_log_test_" + std::to_string(std::rand()));
