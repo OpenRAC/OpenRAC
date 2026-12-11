@@ -124,6 +124,7 @@ int preset_matching(const Bindings& b, Setting&& setting) {
 
         for (int a = 0; a < kActionCount && all; ++a) {
             Binds want;
+
             all = parse_binds(preset_text(kPresets[p], static_cast<Action>(a)), want)
                   && want == b.of(static_cast<Action>(a));
         }
@@ -228,6 +229,7 @@ inline const char* action_name(Action a) {
         "Back",         "Up",           "Down",         "Left",        "Right",
         "Circle",
     }};
+
     return kNames[static_cast<std::size_t>(a)];
 }
 
@@ -252,13 +254,16 @@ inline std::string binds_text(const Binds& b) {
 // nothing past ASCII, and "#", "&", "@" and "^" are button icons.
 inline bool game_font_draws(std::string_view text) {
     constexpr std::string_view kSigns = " !\"$'()+,-./:;<>?";
+
     for (const char c : text) {
         const bool letter =
             (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9');
+
         if (!letter && kSigns.find(c) == std::string_view::npos) {
             return false;
         }
     }
+
     return true;
 }
 
@@ -267,9 +272,11 @@ inline bool game_font_draws(std::string_view text) {
 // fonts lack reads as the key's place on a US keyboard.
 inline std::string key_label(std::string_view name) {
     std::string label = openrac::keys::menu_label(name);
+
     if (game_font_draws(label)) {
         return label;
     }
+
     static constexpr std::pair<std::string_view, std::string_view> kWords[] = {
         {"Equal", "Equals"},
         {"BracketLeft", "Left bracket"},
@@ -287,14 +294,17 @@ inline std::string key_label(std::string_view name) {
         {"Slash", "Slash"},
         {"IntlHash", "Hash"},
     };
+
     for (const auto& [key, words] : kWords) {
         if (key == name) {
             return std::string(words);
         }
     }
+
     if (name.size() == 4 && name.starts_with("Key")) {
         return std::string(name.substr(3));
     }
+
     return std::string(name);
 }
 
@@ -418,11 +428,14 @@ inline constexpr Steps kAimSensitivitySteps{10, 200, 5, 2};
 // A value in hundredths as the page shows it: at least `places` decimals, two when needed.
 inline std::string hundredths_label(int v, int places) {
     const int fraction = v % 100;
+
     std::string out =
         std::to_string(v / 100) + "." + (fraction < 10 ? "0" : "") + std::to_string(fraction);
+
     if (places < 2 && fraction % 10 == 0) {
         out.pop_back();
     }
+
     return out;
 }
 
@@ -437,6 +450,7 @@ struct StepChoices {
 inline StepChoices step_choices(const Steps& s, float value) {
     StepChoices out;
     const int now = static_cast<int>(std::lround(value * 100.0f));
+
     const auto add = [&](int v, double as) {
         out.labels.push_back(hundredths_label(v < 0 ? 0 : v, s.places));
         out.values.push_back(as);
@@ -447,10 +461,12 @@ inline StepChoices step_choices(const Steps& s, float value) {
         if (!placed && now <= v) {
             placed = true;
             out.chosen = static_cast<std::uint32_t>(out.labels.size());
+
             if (now < v) {
                 add(now, static_cast<double>(value));
             }
         }
+
         add(v, static_cast<double>(v) / 100.0);
     }
 
@@ -465,6 +481,7 @@ inline StepChoices step_choices(const Steps& s, float value) {
 // The value of choice `index` of the choices made for `value` (the value itself when out of range).
 inline double step_value(const Steps& s, float value, int index) {
     const StepChoices c = step_choices(s, value);
+
     return index >= 0 && static_cast<std::size_t>(index) < c.values.size()
                ? c.values[index]
                : static_cast<double>(value);

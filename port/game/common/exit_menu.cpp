@@ -110,7 +110,9 @@ public:
         }
 
         const bool pressed = m_armed;
+
         m_armed = false;
+
         return pressed;
     }
 
@@ -158,6 +160,7 @@ void cue(const openrac_front_end& fe, gaddr widget) {
 void quit() {
     log::info("exit: chosen in the main menu, closing the game");
     SDL_Event event;
+
     SDL_zero(event);
     event.type = SDL_EVENT_QUIT;
     SDL_PushEvent(&event);
@@ -180,7 +183,9 @@ std::uint32_t text(int id) {
     const gaddr at = s.texts + kTextBytes * static_cast<gaddr>(index);
     // Written at each lookup: the player may have changed the language since.
     const std::string shown = options_menu::game_text(kWords[index].text[options_menu::language()]);
+
     std::snprintf(static_cast<char*>(G(at)), kTextBytes, "%s", shown.c_str());
+
     return at;
 }
 
@@ -217,6 +222,7 @@ gaddr title_page(const openrac_front_end& fe) {
     GREF(std::uint32_t, s.page + kFocus) = s.list;
     GREF(std::uint32_t, s.page + kPending) = 0;
     GREF(std::uint32_t, s.page + kBack) = fe.main_page;
+
     return s.page;
 }
 

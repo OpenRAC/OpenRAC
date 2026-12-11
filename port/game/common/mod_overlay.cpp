@@ -33,10 +33,12 @@ struct Frame {
 // the one the callback before it left (the list's blend is the frame's, the callbacks run in turn).
 renderer::ui::OverlayList& list_for_caller(Frame& frame) {
     const openrac_mod* caller = mods::overlay_mod();
+
     if (caller != frame.drawer) {
         frame.drawer = caller;
         frame.list->set_blend(OPENRAC_OVERLAY_BLEND_ALPHA);
     }
+
     return *frame.list;
 }
 
@@ -44,14 +46,17 @@ int project(void* context, const float world[3], float* sx, float* sy) {
     const auto* frame = static_cast<const Frame*>(context);
     float x = 0;
     float y = 0;
+
     if (frame->camera == nullptr || world == nullptr || sx == nullptr || sy == nullptr
         || !renderer::ui::overlay_project(
             frame->camera->view, frame->camera->projection, {world[0], world[1], world[2]}, x, y
         )) {
         return 0;
     }
+
     *sx = x;
     *sy = y;
+
     return 1;
 }
 
@@ -90,8 +95,10 @@ void image_quad(void* context, int id, const float xy[8], const float uv[8], std
         || !renderer::ui::overlay_images::owns(mods::overlay_mod(), id)) {
         return;
     }
+
     std::array<float, 8> corners{};
     std::array<float, 8> places{};
+
     std::copy(xy, xy + corners.size(), corners.begin());
     std::copy(uv, uv + places.size(), places.begin());
     list_for_caller(*static_cast<Frame*>(context)).image_quad(id, corners, places, rgba);
@@ -106,6 +113,7 @@ float text_width(void* context, float height, const char* line) {
 // The table a callback is handed, for `frame` and `layer`.
 openrac_overlay table_for(Frame& frame, std::uint32_t phase, std::uint32_t layer, float aspect) {
     openrac_overlay overlay{};
+
     overlay.size = sizeof overlay;
     overlay.phase = phase;
     overlay.context = &frame;
@@ -119,6 +127,7 @@ openrac_overlay table_for(Frame& frame, std::uint32_t phase, std::uint32_t layer
     overlay.image_quad = image_quad;
     overlay.layer = layer;
     overlay.aspect = aspect;
+
     return overlay;
 }
 
@@ -150,16 +159,20 @@ void draw(
     if (!mods::overlay_wanted(phase)) {
         return;
     }
+
     // A level in play is drawn over only with its world, as on_overlay always was.
     if (phase == OPENRAC_OVERLAY_PLAYING && !has_camera) {
         return;
     }
+
     // A menu's frame has a camera that matches its picture only where the world is drawn live under
     // it (the pause menu): the vendor's and the others show a picture the game took, or a camera of
     // the menu's own. Without one `project` says no and the rest draws as it does.
     const bool projects = has_camera && (phase != OPENRAC_OVERLAY_MENU || world_under_menu);
+
     s.list.begin(aspect > 0.0f ? aspect : static_cast<float>(width) / static_cast<float>(height));
     Frame frame{projects ? &camera : nullptr, &s.list};
+
     const openrac_overlay overlay =
         table_for(frame, phase, OPENRAC_OVERLAY_LAYER_TOP, s.list.aspect());
     mods::run_overlays(overlay);
@@ -170,10 +183,13 @@ void draw(
 
 void record_under_hud(std::uint32_t phase, float aspect, renderer::ui::OverlayList& out) {
     out.begin(aspect);
+
     if (!mods::overlay_wanted_under_hud(phase)) {
         return;
     }
+
     Frame frame{nullptr, &out};
+
     const openrac_overlay overlay =
         table_for(frame, phase, OPENRAC_OVERLAY_LAYER_UNDER_HUD, out.aspect());
     mods::run_overlays(overlay);

@@ -43,11 +43,13 @@ int find(const char* key) {
     if (key == nullptr) {
         return -1;
     }
+
     for (int i = 0; i < count(); ++i) {
         if (std::strcmp(kTable[i].key, key) == 0) {
             return i;
         }
     }
+
     return -1;
 }
 
@@ -58,6 +60,7 @@ bool on(int index) {
 
 void set(int index, bool on) {
     ready();
+
     if (index >= 0 && index < count()) {
         g_on[index] = on ? 1 : 0;
     }
@@ -65,6 +68,7 @@ void set(int index, bool on) {
 
 void reset() {
     g_ready = true;
+
     for (int i = 0; i < kMax; ++i) {
         g_on[i] = i < count() && kTable[i].on ? 1 : 0;
     }
@@ -86,10 +90,14 @@ constexpr unsigned char kAlwaysOn = 1;
 // mistake) is said once in the log.
 const unsigned char* flag_by_key(const char* key) {
     const int index = openrac::fixes::find(key);
+
     if (index < 0) {
-        openrac::log::warn("game fix {} is not in this disc's list of differences: always on", key ? key : "(none)");
+        openrac::log::warn(
+            "game fix {} is not in this disc's list of differences: always on", key ? key : "(none)"
+        );
         return &kAlwaysOn;
     }
+
     return openrac::fixes::flag(index);
 }
 

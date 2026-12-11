@@ -12,8 +12,10 @@ namespace openrac::frontend::frame_pacing {
 inline double limit(double requested_hz, bool follow_display, bool vsync, double refresh_interval) {
     if (refresh_interval > 0.0 && (follow_display || vsync)) {
         const double display_hz = 1.0 / refresh_interval;
+
         return requested_hz > 0.0 ? std::min(requested_hz, display_hz) : display_hz;
     }
+
     return requested_hz;
 }
 
@@ -27,7 +29,8 @@ inline std::chrono::steady_clock::time_point next_due(
     std::chrono::steady_clock::duration step
 ) {
     return previous.time_since_epoch().count() == 0 || finished > previous + 2 * step
-               ? started + step : previous + step;
+               ? started + step
+               : previous + step;
 }
 
 }  // namespace openrac::frontend::frame_pacing

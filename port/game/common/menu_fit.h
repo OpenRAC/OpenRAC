@@ -89,6 +89,7 @@ inline float stretch(std::span<const Frame> frames, float left, float right) {
 
         wanted = std::max(wanted, f.needed / f.width);
         const float room = 2.0f * std::min(f.centre - left, right - f.centre) / f.width;
+
         most = most < 0.0f ? room : std::min(most, room);
     }
 

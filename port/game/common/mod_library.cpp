@@ -15,9 +15,8 @@
 #include <cstring>
 #include <dlfcn.h>
 #include <string>
-#include <unistd.h>
-
 #include <sys/stat.h>
+#include <unistd.h>
 #if defined(__APPLE__)
 #include <sys/mount.h>
 #include <sys/param.h>
@@ -32,23 +31,41 @@ namespace openrac::mods::library {
 
 void* open(const std::filesystem::path& path, std::string& error) {
     // The mod's own folder is searched for the libraries it needs, not the program's working one.
-    HMODULE module = LoadLibraryExW(path.wstring().c_str(), nullptr,
-                                    LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
+    HMODULE module = LoadLibraryExW(
+        path.wstring().c_str(),
+        nullptr,
+        LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS
+    );
+
     if (module == nullptr) {
         const DWORD code = GetLastError();
         char text[256] = {};
-        if (FormatMessageA(FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS, nullptr, code, 0, text,
-                           sizeof(text), nullptr) == 0) {
+
+        if (FormatMessageA(
+                FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS,
+                nullptr,
+                code,
+                0,
+                text,
+                sizeof(text),
+                nullptr
+            )
+            == 0) {
             error = "Windows error " + std::to_string(code);
         } else {
             error = text;
-            while (!error.empty() && (error.back() == '\n' || error.back() == '\r' || error.back() == '.')) {
+
+            while (!error.empty()
+                   && (error.back() == '\n' || error.back() == '\r' || error.back() == '.')) {
                 error.pop_back();
             }
         }
+
         return nullptr;
     }
+
     runtime::add_own_library(module);  // its faults are reported at once, like the program's
+
     return module;
 }
 
@@ -63,10 +80,16 @@ void close(void* library) {
 
 const void* base_of(const void* address) {
     HMODULE module = nullptr;
-    if (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-                           static_cast<LPCSTR>(address), &module) != 0) {
+
+    if (GetModuleHandleExA(
+            GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+            static_cast<LPCSTR>(address),
+            &module
+        )
+        != 0) {
         return module;
     }
+
     return nullptr;
 }
 
@@ -77,6 +100,7 @@ const void* base_of(const void* address) {
 // show every file as writable by all, and refusing there would refuse every mod on them.
 bool keeps_modes(const std::filesystem::path& dir) {
     struct statfs fs{};
+
     if (statfs(dir.c_str(), &fs) != 0) {
         return true;
     }
@@ -106,17 +130,22 @@ bool keeps_modes(const std::filesystem::path& dir) {
 // may run with umask 0, and every folder it makes is then writable by all.
 bool open_to_others(const std::filesystem::path& at, bool folder) {
     struct stat st{};
+
     if (stat(at.c_str(), &st) != 0) {
         return false;
     }
+
     const uid_t me = geteuid();
+
     if (st.st_uid != me && st.st_uid != 0) {
         return true;
     }
+
     // A sticky folder (as /tmp) keeps others from renaming what they do not own.
     if ((st.st_mode & S_IWOTH) == 0 || (folder && (st.st_mode & S_ISVTX) != 0)) {
         return false;
     }
+
     return st.st_uid != me || chmod(at.c_str(), (st.st_mode & 07777) & ~S_IWOTH) != 0;
 }
 
@@ -126,21 +155,26 @@ bool open_to_others(const std::filesystem::path& at, bool folder) {
 std::string writable_by_others(const std::filesystem::path& path) {
     std::error_code ec;
     const std::filesystem::path file = std::filesystem::canonical(path, ec);
+
     if (ec || !keeps_modes(file.parent_path())) {
         return {};
     }
+
     if (open_to_others(file, false)) {
         return "its library " + file.string() + " can be changed by another user of this computer";
     }
+
     for (std::filesystem::path dir = file.parent_path(); !dir.empty(); dir = dir.parent_path()) {
         if (open_to_others(dir, true)) {
             return "its folder " + dir.string()
                    + " can be changed by another user of this computer";
         }
+
         if (dir == dir.root_path()) {
             break;
         }
     }
+
     return {};
 }
 #endif
@@ -158,10 +192,13 @@ void* open(const std::filesystem::path& path, std::string& error) {
     chmod(path.c_str(), 0500);
 #endif
     void* library = dlopen(path.c_str(), RTLD_NOW | RTLD_LOCAL);
+
     if (library == nullptr) {
         const char* why = dlerror();
+
         error = why != nullptr ? why : "cannot be opened";
     }
+
     return library;
 }
 
@@ -175,6 +212,7 @@ void close(void* library) {
 
 const void* base_of(const void* address) {
     Dl_info info{};
+
     return dladdr(address, &info) != 0 ? info.dli_fbase : nullptr;
 }
 

@@ -275,6 +275,7 @@ struct KeyStick {
         }
 
         const float rise = t.rise_ticks <= 0.0f ? 2.0f : 1.0f / t.rise_ticks;
+
         x = approach(x, tx, rise);
         y = approach(y, ty, rise);
     }
@@ -330,6 +331,7 @@ struct MouseLook {
         const float sens_y = std::max(t.sensitivity_y, 0.0f);
         const float ydir = t.invert_y ? -1.0f : 1.0f;
         const float smooth_dx = 0.5f * (dx + last_dx);
+
         last_dx = dx;
         x = clamp1(smooth_dx * sens / kPixelsForFullTurn);
 
@@ -424,6 +426,7 @@ inline Vec3 rotate(Vec3 v, Vec3 axis, float angle) {
     const float c = std::cos(angle);
     const float s = std::sin(angle);
     const Vec3 along = scaled(axis, dot(axis, v) * (1.0f - c));
+
     return plus(plus(scaled(v, c), scaled(cross(axis, v), s)), along);
 }
 
@@ -476,8 +479,10 @@ struct DirectLook {
 inline void gyro_pixels(float yaw, float pitch, const LookTuning& t, float& dx, float& dy) {
     const float sens = std::max(t.sensitivity, 0.01f);
     const float sens_y = std::max(t.sensitivity_y, 0.01f);
+
     dx = -yaw / (sens * kRadiansPerPixel);
     const float down = -pitch / (sens_y * kRadiansPerPixel);
+
     dy = t.invert_y ? -down : down;
 }
 
@@ -502,6 +507,7 @@ inline float follow_max_elevation(float range = kFollowTiltRange) {
 // The game's target for an eye at elevation `e` (radians): the w that holds it there.
 inline float follow_target_of(float e, float range = kFollowTiltRange) {
     const float w = std::atan(std::sin(e)) / range;
+
     return std::max(-1.0f, std::min(1.0f, w));
 }
 
@@ -559,6 +565,7 @@ inline bool turn_orbit(
     // The mouse moved sideways and the game does not lock the turn: turn them all about up.
     if (dx != 0.0f && !locks.turn) {
         const float yaw = DirectLook::yaw(dx, dy, t);
+
         for (int i = 0; i < count; ++i) {
             offsets[i] = rotate(offsets[i], up, yaw);
         }
@@ -573,12 +580,15 @@ inline bool turn_orbit(
         if (!tilt.held || !t.pitch_holds) {
             tilt.elevation = elevation(offsets[0], up);
         }
+
         tilt.held = true;
         // Looking down lifts the eye above the hero.
         const float limit = follow_max_elevation(range);
         const float now = clamp(tilt.elevation + DirectLook::pitch(dx, dy, t), -limit, limit);
         const float moved = now - tilt.elevation;
+
         tilt.elevation = now;
+
         for (int i = 0; i < count; ++i) {
             const float e = clamp(
                 elevation(offsets[i], up) + moved,
@@ -708,6 +718,7 @@ inline std::uint8_t stick_byte(float v) {
     const float magnitude = std::min(std::fabs(v), 1.0f);
     const float distance = kStickDeadBytes + 1 + magnitude * (kStickRangeBytes - 1);
     const float b = kStickCentreByte + (v > 0.0f ? distance : -distance);
+
     return static_cast<std::uint8_t>(std::max(0.0f, std::min(255.0f, std::round(b))));
 }
 
@@ -722,6 +733,7 @@ inline float game_axis(std::uint8_t b) {
     }
 
     const float v = std::min(1.0f, static_cast<float>(m - kStickDeadBytes) / kStickRangeBytes);
+
     return d < 0 ? -v : v;
 }
 
@@ -744,6 +756,7 @@ inline void merge(const Virtual& v, std::uint8_t* report, int size) {
     }
 
     std::uint16_t buttons = static_cast<std::uint16_t>(report[0] | (report[1] << 8));
+
     buttons = static_cast<std::uint16_t>(buttons & ~v.held);
     report[0] = static_cast<std::uint8_t>(buttons);
     report[1] = static_cast<std::uint8_t>(buttons >> 8);
@@ -887,6 +900,7 @@ inline std::uint16_t buttons_for(
     const bool back = on(Action::MenuBack);
     const bool escape = on(Action::Pause);
     std::uint16_t b = 0;
+
     const auto set = [&](bool when, std::uint16_t button) {
         // A button is added only when its condition holds.
         if (when) {
@@ -969,9 +983,11 @@ inline std::array<Action, 8> prompt_actions(
     Context c, int dialog_kind, bool map_screen = false, bool strafe = true
 ) {
     std::array<Action, 8> out;
+
     out.fill(Action::Count);
     const auto take = [&](Action a) {
         const std::uint16_t b = buttons_for(c, bit(a), dialog_kind, map_screen, strafe);
+
         for (std::size_t i = 0; i < out.size(); ++i) {
             if ((b & kPromptButtons[i]) != 0 && out[i] == Action::Count) {
                 out[i] = a;
@@ -979,28 +995,35 @@ inline std::array<Action, 8> prompt_actions(
         }
     };
     const bool play = c == Context::Play;
+
     for (Group g : {Group::Menu, Group::Play}) {
         for (int a = 0; a < kActionCount; ++a) {
             const bool counts = play ? g == Group::Play : true;
+
             if (counts && kActions[static_cast<std::size_t>(a)].group == g) {
                 take(static_cast<Action>(a));
             }
         }
     }
+
     if (play && out[2] == Action::Count) {
         out[2] = Action::QuickSelect;
     }
+
     return out;
 }
 
 // The movement keys' icon (keys::move_label): "WASD" by default.
 inline std::string move_label(const Bindings& b) {
     std::array<std::string_view, 4> names{};
+
     const Action moves[4] =
         {Action::MoveForward, Action::MoveLeft, Action::MoveBack, Action::MoveRight};
+
     for (std::size_t i = 0; i < names.size(); ++i) {
         names[i] = openrac_bind_to_name(b.of(moves[i])[0]);
     }
+
     return openrac::keys::move_label(names);
 }
 
@@ -1024,6 +1047,7 @@ struct Latch {
 
         before = held;
         blocked &= held;  // let go: free again
+
         return held & ~blocked;
     }
 };
@@ -1068,6 +1092,7 @@ struct Pulser {
 
         --count;
         resting = true;
+
         return b;
     }
 };
@@ -1085,6 +1110,7 @@ struct Repeat {
         }
 
         ++ticks;
+
         return !(ticks > delay && (ticks - delay) % every == 0);
     }
 };
@@ -1158,6 +1184,7 @@ struct Rect {
     bool contains(float px, float py, float margin = 2.0f) const {
         const float left = static_cast<float>(x);
         const float top = static_cast<float>(y);
+
         return w > 0 && h > 0 && px >= left - margin && px < left + static_cast<float>(w) + margin
                && py >= top - margin && py < top + static_cast<float>(h) + margin;
     }
@@ -1203,6 +1230,7 @@ std::uint32_t reachable_widgets(
     std::uint32_t queue[kMaxPageWidgets + 1];
     int head = 0;
     int tail = 0;
+
     queue[tail++] = from;
 
     // Follow the links from each widget reached, once each.
@@ -1243,9 +1271,11 @@ inline int list_row(const Rect& r, int count, std::uint32_t flags, float py) {
     // Packed rows are as high as the font and 3 apart from the top; flags 4 and 8 pick the font.
     if ((flags & 0x10u) != 0) {
         const float font = (flags & 4u) != 0 ? 14.0f : (flags & 8u) != 0 ? 10.0f : 12.0f;
+
         row = std::floor((py - static_cast<float>(r.y)) / (font + 3.0f));
     } else {
         const float spacing = static_cast<float>(r.h) / static_cast<float>(count + 1);
+
         row = std::floor((py - static_cast<float>(r.y)) / spacing - 0.5f);
     }
 

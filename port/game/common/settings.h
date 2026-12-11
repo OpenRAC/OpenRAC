@@ -135,7 +135,7 @@ scene::DirectionalLightDefaults fill_light_defaults(const scene::LevelData& leve
 
 struct Settings {
     DisplayMode display_mode = DisplayMode::Windowed;
-    int monitor = 0;  // 0: the display the window is on; n: the nth display, counted from 1
+    int monitor = 0;       // 0: the display the window is on; n: the nth display, counted from 1
     int window_width = 0;  // the window's size when last windowed; 0 x 0: the port's default
     int window_height = 0;
     Aspect aspect = Aspect::Standard;
@@ -144,15 +144,15 @@ struct Settings {
     Hud hud = Hud::Centre;
     int gameplay_fov =
         kDefaultGameplayFov;  // Vertical field of view as a percentage of the gameplay camera.
-    int render_scale = 100;  // the frame's resolution, as a percentage of the window's picture
-    int msaa = 4;            // samples a pixel: 1 (off), 2, 4, 8, 16
+    int render_scale = 100;   // the frame's resolution, as a percentage of the window's picture
+    int msaa = 4;             // samples a pixel: 1 (off), 2, 4, 8, 16
     renderer::GtaoSettings gtao_settings;
     // Enhanced rendering at all (port/enhanced; the launcher's Mods entry): read at start, Vulkan
     // only. Off, nothing of it is made and the game draws as a build without it.
     bool enhanced_rendering = false;
     bool enhanced_graphics = true;  // F4 within it; retains individual feature preferences
     std::optional<renderer::CloudShadowSettings> cloud_shadow_override;  // Session tuning.
-    bool enhanced_shadows = true;   // cascades and Ratchet map; off restores original shadows
+    bool enhanced_shadows = true;  // cascades and Ratchet map; off restores original shadows
     renderer::ShadowQuality shadow_quality =
         kHandheldDefaults ? renderer::ShadowQuality::Medium : renderer::ShadowQuality::High;
     renderer::ShadowFilter shadow_filter = renderer::ShadowFilter::Soft;
@@ -173,10 +173,12 @@ struct Settings {
 
     void set_shadow_quality_choice(int choice) {
         enhanced_shadows = choice > 0;
+
         if (enhanced_shadows) {
             shadow_quality = static_cast<renderer::ShadowQuality>(choice - 1);
         }
     }
+
     // A texture pack from <data>/texture_packs/<game id>/ (docs/port/TEXTURE_PACKS.md); takes
     // effect at the next start.
     bool texture_pack = true;
@@ -186,11 +188,11 @@ struct Settings {
     // optionally the whole pack at the start. Both take effect at the next start.
     bool pcsx2_pack_background = true;
     bool pcsx2_pack_precache = false;
-    bool probe_spheres = false;        // diagnostic placement/fade overlay
-    bool invalid_probe_slots = false;  // Session-only placement diagnostics.
+    bool probe_spheres = false;          // diagnostic placement/fade overlay
+    bool invalid_probe_slots = false;    // Session-only placement diagnostics.
     std::optional<bool> probe_coverage;  // Session override of the launch-time view.
-    bool medial_axis_debug = false;    // Baked centre paths and junctions.
-    bool ceiling_area_lights = false;  // Baked source rectangles and emitting-direction arrows.
+    bool medial_axis_debug = false;      // Baked centre paths and junctions.
+    bool ceiling_area_lights = false;    // Baked source rectangles and emitting-direction arrows.
     bool environment_probe_debug =
         false;  // Baked reflection capture positions and influence boxes.
     float probe_gi_multiplier = 1.0f;
@@ -231,6 +233,7 @@ struct Settings {
 
     void set_occlusion_quality_choice(int choice) {
         gtao = choice > 0;
+
         if (gtao) {
             gtao_settings.quality = static_cast<renderer::GtaoQuality>(choice - 1);
         }
@@ -240,17 +243,17 @@ struct Settings {
         kHandheldDefaults ? renderer::TemporalQuality::Balanced
                           : renderer::TemporalQuality::Quality;
     renderer::BloomSettings bloom;
-    bool agx_preview = true;                 // SDR-only AgX colour treatment experiment.
-    float agx_exposure = 0.25f;              // Base exposure in stops, before AgX.
-    float agx_brightness = 0.5f;             // 0..1 adds -0.8..+0.8 EV; midpoint is neutral.
+    bool agx_preview = true;      // SDR-only AgX colour treatment experiment.
+    float agx_exposure = 0.25f;   // Base exposure in stops, before AgX.
+    float agx_brightness = 0.5f;  // 0..1 adds -0.8..+0.8 EV; midpoint is neutral.
 
     float adjusted_agx_exposure() const { return agx_exposure + (agx_brightness - .5f) * 1.6f; }
 
     bool motion_blur = true;  // Motion relative to the tracking focus.
     renderer::MotionBlurSettings motion_blur_settings;
     float lily_momentum = .25f;  // Tilt response time in seconds; zero follows waves immediately.
-    float motion_blur_strength = 0.5f;       // Exposure strength in [0, 1].
-    float temporal_sharpness = 0.2f;         // AMD RCAS strength in [0, 1].
+    float motion_blur_strength = 0.5f;  // Exposure strength in [0, 1].
+    float temporal_sharpness = 0.2f;    // AMD RCAS strength in [0, 1].
     renderer::TextureFilter texture_filter = renderer::TextureFilter::EdgeAware;
     // Effects detail allows more approximate rendering at Medium and Low.
     renderer::render_opt::EffectsDetail effects_detail =
@@ -319,7 +322,8 @@ struct Settings {
     std::string photo_size = "Window";
     std::string photo_shape = "Picture";
     std::string photo_file = "PNG";
-    bool skip_cutscenes = true;   // Start skips an in-game cutscene (without the game's L1 L2 R1 R2 hold)
+    bool skip_cutscenes =
+        true;  // Start skips an in-game cutscene (without the game's L1 L2 R1 R2 hold)
     // Going Commando's cutscenes fill a wide picture: the 4:3 view zoomed to its width, no bars
     // (docs/port/RAC2_WIDE_SCENES.md); off keeps the 4:3 bars with the wider view.
     bool cutscene_widescreen = false;

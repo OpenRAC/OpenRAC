@@ -28,11 +28,19 @@ struct Version {
     int patch = 0;
     std::string suffix;
 };
+
 std::optional<Version> parse_version(std::string_view text);
 int compare(const Version& a, const Version& b);
 
 // Keybind (interface 1.2): up to `binds` names of openrac/keys.h, "KeyW,ArrowUp", kept as a string.
-enum class SettingType { Bool, Int, Float, Choice, String, Keybind };
+enum class SettingType {
+    Bool,
+    Int,
+    Float,
+    Choice,
+    String,
+    Keybind
+};
 
 // A setting's value, of its declaration's type.
 struct SettingValue {
@@ -49,9 +57,9 @@ struct Setting {
     SettingType type = SettingType::Bool;
     SettingValue fallback;  // the manifest's "default"
     std::optional<double> min, max;
-    std::vector<std::string> choices;  // the values of a choice
-    std::size_t max_length = 0;        // a string's (0: no limit)
-    int binds = 2;                     // a keybind's most binds
+    std::vector<std::string> choices;       // the values of a choice
+    std::size_t max_length = 0;             // a string's (0: no limit)
+    int binds = 2;                          // a keybind's most binds
     std::vector<std::string> choice_names;  // the names of a choice's values, in their order
     int party = 0;                          // "multiplayer": an OPENRAC_PARTY_SETTING_* value
     // "games": the games it is for, of the manifest's (MODS.md, section 3); empty: every one. In
@@ -114,9 +122,9 @@ struct Manifest {
     bool has_api = false;
     int api_major = 0, api_minor = 0;
     std::map<std::string, std::vector<std::string>> games;  // game -> its versions (discs)
-    std::map<std::string, std::string> plugin;               // platform -> path inside the mod
-    bool script = false;                                     // "type": "script" (MODS.md, section 11)
-    std::vector<std::string> scripts;                        // a script mod's .luau files, run in order
+    std::map<std::string, std::string> plugin;              // platform -> path inside the mod
+    bool script = false;               // "type": "script" (MODS.md, section 11)
+    std::vector<std::string> scripts;  // a script mod's .luau files, run in order
     // "assets": a folder inside the mod (MODS.md, section 3): its level_NN folders are searched
     // before the extracted levels' files, and their classes.json adds render classes.
     std::string assets;
@@ -163,6 +171,7 @@ struct ListEntry {
     bool enabled = true;
     std::map<std::string, json::Value> settings;  // key -> its value as written
 };
+
 bool parse_list(std::string_view text, std::vector<ListEntry>& out, std::string& error);
 
 // The values a mod gets: each declared setting's from the list where it is of the right type and
@@ -180,8 +189,8 @@ const char* platform_key();
 
 // What the port is, for the checks.
 struct Target {
-    std::string game;     // "rac1"
-    std::string version;  // "pal"
+    std::string game;      // "rac1"
+    std::string version;   // "pal"
     std::string platform;  // platform_key()
     int api_major = 0;
     int api_minor = 0;
@@ -208,7 +217,10 @@ struct Decision {
 // the interface's version, a library for this platform (`has_file` says whether the mod's path
 // exists), the dependencies (on, loading, earlier in the list, of a version that satisfies) and the
 // conflicts (with any mod on that loads, either side's list).
-std::vector<Decision> plan(const std::vector<Candidate>& enabled, const Target& target,
-                           const std::function<bool(const std::string& id, const std::string& path)>& has_file);
+std::vector<Decision> plan(
+    const std::vector<Candidate>& enabled,
+    const Target& target,
+    const std::function<bool(const std::string& id, const std::string& path)>& has_file
+);
 
 }  // namespace openrac::mods

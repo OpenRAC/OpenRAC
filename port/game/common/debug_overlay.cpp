@@ -84,13 +84,16 @@ void configure() {
     if (s.configured) {
         return;
     }
+
     s.configured = true;
     s.developer = env::flag(env::Var::Developer);
+
     // OPENRAC_MENU=TAB[@TICK]: the menu's tab when it opens, and the tick of the game it opens at
     // (screenshots, checks of it); without a tick, its key opens it. A name none of the port's
     // tabs has is a mod's tab's title (menu_window.cpp finds it when the menu opens).
     if (const std::optional<std::string_view> v = env::value(env::Var::Menu); v && !v->empty()) {
         const std::string_view tab = v->substr(0, v->find('@'));
+
         s.menu_want_mod_tab = tab;
         std::transform(
             s.menu_want_mod_tab.begin(),
@@ -98,71 +101,89 @@ void configure() {
             s.menu_want_mod_tab.begin(),
             [](unsigned char c) { return static_cast<char>(std::tolower(c)); }
         );
+
         for (int t = 0; t < static_cast<int>(menu::Tab::Program); ++t) {
             std::string name = menu::tab_name(static_cast<menu::Tab>(t));
+
             std::transform(name.begin(), name.end(), name.begin(), [](unsigned char c) {
                 return static_cast<char>(std::tolower(c));
             });
+
             if (name == tab) {
                 s.menu_tab = t;
                 s.menu_want_mod_tab.clear();
             }
         }
+
         if (const std::size_t at = v->find('@'); at != std::string_view::npos) {
             s.menu_open_at = std::atoll(std::string(v->substr(at + 1)).c_str());
         }
     } else {
         notify_menu_hint();  // what opens the menu, at the start
     }
+
     // OPENRAC_OVERLAY: shown from the start; a list of names opens those sections ("all": every
     // one), "inspect" selects the hero and opens the inspector, "labels" names the mobys in view,
     // "memview" opens the memory viewer.
     if (const std::optional<std::string_view> v = env::value(env::Var::Overlay); v && *v != "0") {
         const std::string list(*v);
+
         s.wanted = list != "meat-proxy-review";
         const auto has = [&](const char* word) {
             std::size_t at = 0;
             const std::size_t n = std::strlen(word);
+
             while ((at = list.find(word, at)) != std::string::npos) {
                 const bool starts = at == 0 || list[at - 1] == ',';
                 const bool ends = at + n == list.size() || list[at + n] == ',';
+
                 if (starts && ends) {
                     return true;
                 }
+
                 at += n;
             }
+
             return false;
         };
         bool any = false;
         std::array<bool, kSectionCount> open{};
+
         for (std::size_t i = 0; i < kSectionCount; ++i) {
             open[i] = has(kSectionNames[i]) || has("all");
             any = any || open[i];
         }
+
         if (any) {
             s.open_at_start = open;
         }
+
         s.labels = has("labels");
         s.object_viewer.open = s.developer && has("object-viewer");
         s.meat_proxy_review = s.developer && has("meat-proxy-review");
         set_picker_enabled(has("picker") || s.object_viewer.open);
         s.wireframe = has("wireframe");
         s.memory_viewer = has("memview");
+
         if (has("inspect")) {
             s.inspector = true;
             s.follow_hero = true;
         }
     }
+
     // OPENRAC_HIDE_PASSES=NAME,...: the renderer's passes of those names are not drawn (the names of
     // the Renderer section's rows: sky, terrain, ties, shrubs, mobys, effects, hud).
     if (const std::optional<std::string> v = env_string(env::Var::HidePasses)) {
         std::string name;
+
         for (const char* at = v->c_str();; ++at) {
             if (*at == ',' || *at == '\0') {
                 if (!name.empty()) {
                     s.hidden.insert(name);
                 }
+
                 name.clear();
+
                 if (*at == '\0') {
                     break;
                 }
@@ -171,6 +192,7 @@ void configure() {
             }
         }
     }
+
     // OPENRAC_KEYS=FRAME[+HELD]:KEY,...: keys pressed by script at those window frames, as
     // OPENRAC_PRESS presses pad buttons: KEY is SDL's name of a key (F3, F5, Return, ...), or
     // click@X,Y for a left click at that place of the window (in its own units, not pixels).
@@ -178,10 +200,12 @@ void configure() {
     if (const auto value = env::value(env::Var::Keys)) {
         configure_scripted_input(*value);
     }
+
     // OPENRAC_OVERLAY_SHOT=N:PREFIX: every N ticks the window, overlay included, to PREFIX<tick>.png
     // (from OPENRAC_SHOT_FROM on, as OPENRAC_SHOT's).
     if (const std::optional<std::string> v = env_string(env::Var::OverlayShot)) {
         const char* colon = std::strchr(v->c_str(), ':');
+
         s.shot_every = std::strtoull(v->c_str(), nullptr, 10);
         s.shot_prefix = colon != nullptr ? colon + 1 : "overlay_";
 
@@ -190,13 +214,16 @@ void configure() {
             s.shot_from = std::strtoull(from->c_str(), nullptr, 10);
         }
     }
+
     // OPENRAC_PAUSE_AT=TICK[:FRAMES]: the game pauses at that tick, and goes on by itself after
     // FRAMES pictures of it when given (for scripted checks of the pause).
     if (const std::optional<std::string> v = env_string(env::Var::PauseAt)) {
         s.pause_at = std::atoll(v->c_str());
         const char* colon = std::strchr(v->c_str(), ':');
+
         s.held_frames = colon != nullptr ? std::atoi(colon + 1) : 0;
     }
+
     // OPENRAC_SHADER_RELOAD=TICK: every shader program is read again from its files at that tick
     // (what the Shaders section's button does), with the result in the log.
     s.reload_at = env::integer(env::Var::ShaderReload, s.reload_at);
@@ -204,6 +231,7 @@ void configure() {
     {
         // Unset reads as 0, which, as any value not above 0, leaves the speed as it is.
         const double scale = env::number(env::Var::TimeScale, 0.0);
+
         if (scale > 0.0) {
             s.stretch = std::clamp(1.0 / scale, 1.0, 64.0);
         }
@@ -217,6 +245,7 @@ float window_ui_scale(SDL_Window* window) {
     if (const SDL_DisplayMode* mode = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(window))) {
         height = mode->h;
     }
+
     constexpr bool desktop = true;
 #else
     constexpr bool desktop = false;
@@ -245,6 +274,7 @@ void launcher_style(ImGuiStyle& style) {
     const auto control = ui_colors::mix(u.control_card, u.text, 0.07f);
     const auto control_hi = ui_colors::mix(u.control_card_hi, u.text, 0.12f);
     ImVec4* colors = style.Colors;
+
     colors[ImGuiCol_Text] = c(u.text);
     colors[ImGuiCol_TextDisabled] = c(u.dim);
     colors[ImGuiCol_WindowBg] = c(panel, 0.98f);
@@ -303,6 +333,7 @@ void launcher_style(ImGuiStyle& style) {
 void style_and_font() {
     ImGuiIO& io = ImGui::GetIO();
     ImGuiStyle& style = ImGui::GetStyle();
+
     style = ImGuiStyle();
     ImGui::StyleColorsDark();
     launcher_style(style);
@@ -328,6 +359,7 @@ void style_and_font() {
     style.IndentSpacing = 16.0f;
     style.SeparatorTextBorderSize = 1.0f;
     const bool touch = drawer_possible();
+
     if (touch) {
         io.ConfigFlags |= ImGuiConfigFlags_IsTouchScreen;
         // Buttons, boxes and headers roomy for a finger, and reached a little beyond.
@@ -339,10 +371,12 @@ void style_and_font() {
         style.ScrollbarSize = 20.0f;
         style.GrabMinSize = 22.0f;
     }
+
     style.ScaleAllSizes(s.ui_scale);
     io.Fonts->Clear();
     // ImGui's own, kept only for a build without the menu's typefaces.
     ImFontConfig config;
+
     config.SizePixels = std::round(13.0f * s.ui_scale);
     io.Fonts->AddFontDefault(&config);
     add_menu_fonts(touch);
@@ -353,17 +387,21 @@ void style_and_font() {
 // the GPU, so that ImGui draws it as it draws text, with no texture of its own.
 void add_logo() {
     ImGuiIO& io = ImGui::GetIO();
+
     const renderer::ui::logo::Mask mask =
         renderer::ui::logo::draw(static_cast<int>(std::lround(dp(30.0f))), true);
     const int rect = io.Fonts->AddCustomRectRegular(mask.width, mask.height);
     unsigned char* pixels = nullptr;
     int width = 0;
     int height = 0;
+
     io.Fonts->GetTexDataAsRGBA32(&pixels, &width, &height);
     const ImFontAtlasCustomRect* at = io.Fonts->GetCustomRectByIndex(rect);
+
     if (pixels == nullptr || at == nullptr || !at->IsPacked()) {
         return;
     }
+
     for (int y = 0; y < mask.height; ++y) {
         for (int x = 0; x < mask.width; ++x) {
             unsigned char* p =
@@ -372,6 +410,7 @@ void add_logo() {
             p[3] = mask.alpha[static_cast<std::size_t>(y) * mask.width + x];
         }
     }
+
     s.logo_rect = rect;
     s.logo_name_x = mask.name_x;
 }
@@ -409,27 +448,36 @@ void feed_gamepads() {
         {ImGuiKey_GamepadR1, SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER},
     };
     constexpr Sint16 kTriggerDown = 8000;
+
     std::array<bool, std::size(kButtons)> down{};
     bool l2 = false;
     bool r2 = false;
     bool any = false;
     int count = 0;
+
     if (SDL_JoystickID* ids = SDL_GetGamepads(&count)) {
         for (int i = 0; i < count; ++i) {
             SDL_Gamepad* pad = SDL_GetGamepadFromID(ids[i]);
+
             if (pad == nullptr) {
                 continue;
             }
+
             any = true;
+
             for (std::size_t b = 0; b < std::size(kButtons); ++b) {
                 down[b] = down[b] || SDL_GetGamepadButton(pad, kButtons[b].button);
             }
+
             l2 = l2 || SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFT_TRIGGER) > kTriggerDown;
             r2 = r2 || SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) > kTriggerDown;
         }
+
         SDL_free(ids);
     }
+
     const bool held = l2 || r2 || std::find(down.begin(), down.end(), true) != down.end();
+
     // A press awaited for a binding or for the menu's button belongs to the capture: the menu
     // ignores the controller until every button is let go after it.
     if (controls_capturing() || s.menu_button_capture) {
@@ -437,14 +485,18 @@ void feed_gamepads() {
     } else if (!held) {
         s.pad_locked = false;
     }
+
     ImGuiIO& io = ImGui::GetIO();
     const bool* keyboard = SDL_GetKeyboardState(nullptr);
+
     for (std::size_t b = 0; b < std::size(kButtons); ++b) {
         const bool on = !s.pad_locked && down[b];
+
         if (!kButtons[b].arrow) {
             io.AddKeyEvent(kButtons[b].key, on);
             continue;
         }
+
         // The d-pad as the arrows, which the keyboard also presses: held while either holds it,
         // and let go once neither does, whatever came between (a frame not drawn, the focus lost,
         // a release ImGui never saw). ImGui keeps a key held until told otherwise, so an arrow
@@ -452,10 +504,12 @@ void feed_gamepads() {
         const bool held_key = keyboard != nullptr && keyboard[kButtons[b].key_of]
                               && SDL_GetKeyboardFocus() != nullptr;
         const bool want = on || held_key;
+
         if (ImGui::IsKeyDown(kButtons[b].key) != want) {
             io.AddKeyEvent(kButtons[b].key, want);
         }
     }
+
     io.AddKeyEvent(ImGuiKey_GamepadL2, !s.pad_locked && l2);
     io.AddKeyEvent(ImGuiKey_GamepadR2, !s.pad_locked && r2);
     io.BackendFlags = any ? io.BackendFlags | ImGuiBackendFlags_HasGamepad
@@ -466,9 +520,11 @@ bool initialise(SDL_Window* window) {
     if (s.initialised) {
         return true;
     }
+
     IMGUI_CHECKVERSION();
     ImGui::CreateContext();
     ImGuiIO& io = ImGui::GetIO();
+
     io.IniFilename = nullptr;  // nothing of the overlay is written beside the game
     io.LogFilename = nullptr;
     s.ui_scale = window_ui_scale(window);
@@ -477,23 +533,30 @@ bool initialise(SDL_Window* window) {
     std::string error;
     bool started = false;
     const SDL_GLContext context = SDL_GL_GetCurrentContext();
+
     const bool platform_ready = context ? ImGui_ImplSDL3_InitForOpenGL(window, context)
                                         : ImGui_ImplSDL3_InitForOther(window);
+
     // All backends use the same renderer-owned graph passes for ImGui draw data.
     if (platform_ready) {
         run_graphics([&] { started = renderer::ui::imgui_gl::init(error); });
     }
+
     // The controllers reach ImGui through feed_gamepads, not the backend.
     if (!started) {
         log::warn("debug overlay: Dear ImGui could not start{}", error.empty() ? "" : ": " + error);
+
         if (platform_ready) {
             ImGui_ImplSDL3_Shutdown();
         }
+
         ImGui::DestroyContext();
         return false;
     }
+
     ImGui_ImplSDL3_SetGamepadMode(ImGui_ImplSDL3_GamepadMode_Manual, nullptr, 0);
     s.initialised = true;
+
     return true;
 }
 
@@ -501,9 +564,11 @@ bool initialise(SDL_Window* window) {
 // font and the logo again at the new scale, and the font's texture with them.
 void follow_scale(SDL_Window* window) {
     const float scale = window_ui_scale(window);
+
     if (std::abs(scale - s.ui_scale) < 0.01f) {
         return;
     }
+
     log::info("debug overlay: drawn at {:.2f}x (was {:.2f}x)", scale, s.ui_scale);
     s.ui_scale = scale;
     style_and_font();
@@ -515,6 +580,7 @@ void follow_scale(SDL_Window* window) {
 
 void panel(const Shown& shown) {
     const ImGuiViewport* viewport = ImGui::GetMainViewport();
+
     ImGui::SetNextWindowPos(
         ImVec2(viewport->WorkPos.x + 10.0f, viewport->WorkPos.y + 10.0f), ImGuiCond_Always
     );
@@ -525,16 +591,20 @@ void panel(const Shown& shown) {
     // On a touch screen it has no keys to name, and a gamepad moves through it while the game is
     // paused (draw); a finger scrolls it.
     const bool keys = !drawer_possible();
+
     const ImGuiWindowFlags flags =
         ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_AlwaysAutoResize
         | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing
         | (keys ? ImGuiWindowFlags_NoNav : ImGuiWindowFlags_None);
+
     if (ImGui::Begin("OpenRAC debug", nullptr, flags)) {
         if (!keys) {
             drag_scroll(s.panel_scroll);
         }
+
         const Averages a = averages();
         const std::string where = openrac_game_level_name(s.level);
+
         text_coloured(
             kYellow,
             "OpenRAC {}  {}  tick {}  {:.0f} tps  {:.0f} fps",
@@ -544,36 +614,46 @@ void panel(const Shown& shown) {
             a.tps,
             a.fps
         );
+
         if (ImGui::Button(
                 keys ? (s.paused ? "resume (F5)" : "pause (F5)") : (s.paused ? "resume" : "pause")
             )) {
             s.paused = !s.paused;
             s.held_frames = 0;
         }
+
         ImGui::SameLine();
+
         if (ImGui::Button(keys ? "step (F6)" : "step")) {
             s.paused = true;
             s.step = true;
         }
+
         ImGui::SameLine();
         ImGui::SetNextItemWidth(dp(70.0f));
         static const char* const kSpeeds[] = {"1x", "1/2", "1/4", "1/8", "1/16"};
         int speed = std::clamp(static_cast<int>(std::lround(std::log2(s.stretch))), 0, 4);
+
         if (ImGui::Combo("speed", &speed, kSpeeds, 5)) {
             s.stretch = static_cast<double>(1 << speed);
         }
+
         if (s.paused) {
             ImGui::SameLine();
             text_coloured(kRed, "PAUSED");
         }
+
         if (ImGui::Button(keys ? "screenshot (F12)" : "screenshot")) {
             s.shot_tick = s.tick;
         }
+
         ImGui::SameLine();
         bool dumping = stats::dumping();
+
         if (ImGui::Checkbox("dump frames", &dumping)) {
             if (dumping) {
                 std::string error;
+
                 s.message = stats::open_dump(s.dump_path, error)
                                 ? "frames are written to " + s.dump_path
                                 : error;
@@ -582,37 +662,48 @@ void panel(const Shown& shown) {
                 s.message = "frame dump closed";
             }
         }
+
         ImGui::SameLine();
+
         if (ImGui::Button(keys ? "record diagnostics (Ctrl+F3)" : "record diagnostics")) {
             toggle_capture(false);
         }
+
         if (!s.message.empty()) {
             ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + dp(420.0f));
             text_coloured(kDim, "{}", s.message);
             ImGui::PopTextWrapPos();
         }
+
         const auto header = [](Section section, const char* label) {
             ImGui::SetNextItemOpen(s.open_at_start[section], ImGuiCond_Once);
             return ImGui::CollapsingHeader(label);
         };
+
         if (header(kFrame, "Frame")) {
             frame_section(shown, a);
         }
+
         if (header(kRenderer, "Renderer")) {
             renderer_section(shown);
         }
+
         if (header(kMemory, "Memory")) {
             memory_section();
         }
+
         if (header(kMobys, "Mobys")) {
             mobys_section();
         }
+
         if (header(kGame, "Game")) {
             game_section(shown);
         }
+
         if (header(kShaders, "Shaders")) {
             shaders_section();
         }
+
         if (keys) {
             using shortcuts::label;
             using SId = shortcuts::Id;
@@ -628,6 +719,7 @@ void panel(const Shown& shown) {
             );
         }
     }
+
     ImGui::End();
 }
 
@@ -638,16 +730,20 @@ void panel(const Shown& shown) {
 std::string shot_name(std::uint64_t tick, bool enhanced, const char* extension = ".png") {
     static std::set<std::filesystem::path> given;
     const char* kind = enhanced ? "_enhanced" : "";
+
     std::filesystem::path path =
         program::screenshots_dir() / std::format("openrac_window_{}{}{}", tick, kind, extension);
     std::error_code error;
+
     // Taken: the next free number after it.
     for (int n = 2; std::filesystem::exists(path, error) || given.contains(path); ++n) {
         path = program::screenshots_dir()
                / std::format("openrac_window_{}{}_{}{}", tick, kind, n, extension);
     }
+
     given.insert(path);
     const std::u8string text = path.u8string();
+
     return std::string(text.begin(), text.end());
 }
 
@@ -684,10 +780,12 @@ void write_photo_later(
 // The window as it is now, overlay included (the back buffer, before the swap), top row first.
 std::vector<std::uint8_t> read_window(int width, int height) {
     std::vector<std::uint8_t> pixels(static_cast<std::size_t>(width) * height * 4);
+
     run_graphics([&] { renderer::read_colour(0, width, height, pixels); });
     // OpenGL's first row is the bottom one.
     std::vector<std::uint8_t> flipped(pixels.size());
     const std::size_t stride = static_cast<std::size_t>(width) * 4;
+
     for (int y = 0; y < height; ++y) {
         std::memcpy(
             flipped.data() + static_cast<std::size_t>(y) * stride,
@@ -695,9 +793,11 @@ std::vector<std::uint8_t> read_window(int width, int height) {
             stride
         );
     }
+
     for (std::size_t i = 3; i < flipped.size(); i += 4) {
         flipped[i] = 0xFF;
     }
+
     return flipped;
 }
 
@@ -705,6 +805,7 @@ std::vector<std::uint8_t> read_window(int width, int height) {
 // the frames' average is written as the photo.
 void gather_exposure(const Shown& shown) {
     const auto [left, top, w, h] = s.photo.exposure_crop;
+
     // A crop outside the window, or the window changed size: the frames no longer match.
     if (w <= 0 || h <= 0 || left < 0 || top < 0 || left + w > shown.window_width
         || top + h > shown.window_height
@@ -718,37 +819,48 @@ void gather_exposure(const Shown& shown) {
         );
         return;
     }
+
     const std::vector<std::uint8_t> pixels = read_window(shown.window_width, shown.window_height);
     std::vector<float>& sum = s.photo.exposure_sum;
+
     sum.resize(static_cast<std::size_t>(w) * h * 3, 0.0f);
+
     // Each pixel of the crop, in linear light, so bright lights leave bright trails.
     for (int y = 0; y < h; ++y) {
         const std::uint8_t* row =
             pixels.data() + (static_cast<std::size_t>(top + y) * shown.window_width + left) * 4;
         float* into = sum.data() + static_cast<std::size_t>(y) * w * 3;
+
         // Each pixel's three channels.
         for (int x = 0; x < w * 3; ++x) {
             const float v = static_cast<float>(row[x / 3 * 4 + x % 3]) / 255.0f;
+
             into[x] += v * v;
         }
     }
+
     ++s.photo.exposure_frames;
+
     // Still running: more frames to come.
     if (s.photo.exposure_ticks > 0 || step_gliding()) {
         return;
     }
+
     s.photo.exposing = false;
     std::vector<std::uint8_t> out(static_cast<std::size_t>(w) * h * 4, 0xFF);
     const float share = 1.0f / static_cast<float>(s.photo.exposure_frames);
+
     // The average, back to display values.
     for (std::size_t i = 0, n = static_cast<std::size_t>(w) * h; i < n; ++i) {
         // Each channel.
         for (std::size_t c = 0; c < 3; ++c) {
             const float v = std::sqrt(sum[i * 3 + c] * share);
+
             out[i * 4 + c] =
                 static_cast<std::uint8_t>(std::lround(std::clamp(v, 0.0f, 1.0f) * 255.0f));
         }
     }
+
     stop_exposure();
     write_photo_later(s.tick, shown.enhanced_graphics, w, h, std::move(out));
 }
@@ -767,7 +879,9 @@ bool write_window(
     if (width <= 0 || height <= 0) {
         return false;
     }
+
     std::vector<std::uint8_t> pixels = read_window(width, height);
+
     // A crop inside the window: only its rows and columns are kept.
     if (crop && (*crop)[2] > 0 && (*crop)[3] > 0) {
         const int left = std::clamp((*crop)[0], 0, width - 1);
@@ -775,6 +889,7 @@ bool write_window(
         const int w = std::min((*crop)[2], width - left);
         const int h = std::min((*crop)[3], height - top);
         std::vector<std::uint8_t> cut(static_cast<std::size_t>(w) * h * 4);
+
         // Each kept row, from its first kept column.
         for (int y = 0; y < h; ++y) {
             std::memcpy(
@@ -783,21 +898,26 @@ bool write_window(
                 static_cast<std::size_t>(w) * 4
             );
         }
+
         pixels = std::move(cut);
         width = w;
         height = h;
     }
+
     if (scene::write_image(path, file, width, height, pixels, text)) {
         // Its pixels for whoever asked (photo mode's last photo).
         if (written) {
             written(width, height, pixels);
         }
+
         s.message = "window written to " + path;
         log::info("{}", s.message);
         return true;
     }
+
     s.message = "cannot write " + path;
     log::warn("{}", s.message);
+
     return false;
 }
 
@@ -823,6 +943,7 @@ bool touch_editing() {
 
 bool take_touch_reset() {
     const bool reset = s.touch_reset;
+
     s.touch_reset = false;
     return reset;
 }
@@ -837,6 +958,7 @@ void set_touch_selected(float size) {
 
 int take_touch_size_steps() {
     const int steps = s.touch_size_steps;
+
     s.touch_size_steps = 0;
     return steps;
 }
@@ -859,6 +981,7 @@ bool wants_cursor() {
 bool event(const SDL_Event& e) {
     configure();
     release_scripted_pointer(e);
+
     // A press awaited for a binding (the Controls tab): the controllers' presses are the
     // capture's, not the menu's. The keyboard does nothing either (no menu key, no Enter on
     // another row, no Android Back, which a controller's B may be), but Esc gives the capture up. Key releases still reach the menu, so a key
@@ -868,23 +991,28 @@ bool event(const SDL_Event& e) {
             || e.type == SDL_EVENT_GAMEPAD_AXIS_MOTION || e.type == SDL_EVENT_TEXT_INPUT) {
             return true;
         }
+
         if (e.type == SDL_EVENT_KEY_DOWN) {
             if (e.key.key == SDLK_ESCAPE && !e.key.repeat) {
                 controls_cancel_capture();
             }
+
             s.alt_alone = false;
             return true;
         }
     }
+
     // A click on a notification is the card's (a finger's tap: drawer_event).
     if (e.type == SDL_EVENT_MOUSE_BUTTON_DOWN && e.button.button == SDL_BUTTON_LEFT
         && e.button.which != SDL_TOUCH_MOUSEID && s.initialised && !s.menu_open
         && press_notification(ImVec2(e.button.x, e.button.y))) {
         return true;
     }
+
     if (drawer_possible() && drawer_event(e)) {
         return true;
     }
+
     if (menu_window_possible()) {
         // The controls window waits for the menu's new controller button or key: the next one
         // pressed (Escape keeps the old one).
@@ -896,49 +1024,64 @@ bool event(const SDL_Event& e) {
                 settings::save();
                 return true;
             }
+
             if (e.type == SDL_EVENT_KEY_DOWN && e.key.key == SDLK_ESCAPE) {
                 s.menu_button_capture = false;
                 return true;
             }
         }
+
         // The Keyboard and mouse panel waits for a key's new key, button or wheel.
         if (keyboard_mouse_capture_event(e)) {
             return true;
         }
+
         if (s.shortcut_capture >= 0 && e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat) {
             // A modifier alone waits for the key it goes with.
             if (platform::shortcut_modifier(e.key.scancode)) {
                 return true;
             }
+
             const auto id = static_cast<shortcuts::Id>(s.shortcut_capture);
+
             s.shortcut_capture = -1;
+
             if (e.key.scancode == SDL_SCANCODE_DELETE || e.key.scancode == SDL_SCANCODE_BACKSPACE) {
                 shortcuts::set(id, {});
             } else if (e.key.scancode != SDL_SCANCODE_ESCAPE) {
                 shortcuts::set(id, {platform::shortcut_of(e.key)});
             }
+
             return true;
         }
+
         if (s.menu_key_capture && e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat) {
             s.menu_key_capture = false;
+
             if (e.key.key != SDLK_ESCAPE) {
                 const bool alt = e.key.key == SDLK_LALT || e.key.key == SDLK_RALT;
+
                 settings::get().menu_bar_key = alt ? "Alt" : SDL_GetScancodeName(e.key.scancode);
                 settings::save();
             }
+
             return true;
         }
+
         // Alt+Tab: the system takes the Tab, and SDL reports the Alt still held when the window
         // has the focus again. An Alt that comes with the focus is not one by itself.
         if (e.type == SDL_EVENT_WINDOW_FOCUS_GAINED || e.type == SDL_EVENT_WINDOW_FOCUS_LOST) {
             s.alt_alone = false;
             s.focus_ns = e.window.timestamp;
         }
+
         const SDL_Scancode key = menu_bar_scancode();
+
         // Freecam owns Alt for mouse look instead of opening the menu.
         if (s.camera_tools.enabled) {
             s.alt_alone = false;
         }
+
         if (key == SDL_SCANCODE_UNKNOWN && !s.camera_tools.enabled) {
             // Alt by itself opens and closes the menu (Alt+Return is fullscreen: another key in
             // between makes it not by itself).
@@ -946,6 +1089,7 @@ bool event(const SDL_Event& e) {
                                  ? e.key.key == SDLK_LALT || e.key.key == SDLK_RALT
                                  : false;
             constexpr Uint64 kFocusSettleNs = 300'000'000;
+
             if (e.type == SDL_EVENT_MOUSE_BUTTON_DOWN) {
                 s.alt_alone = false;  // Alt-drag navigation is not an Alt-only menu toggle.
             } else if (e.type == SDL_EVENT_KEY_DOWN) {
@@ -960,6 +1104,7 @@ bool event(const SDL_Event& e) {
             return true;
         }
     }
+
     // The menu's controller button (menu_bar_button), on a desktop and a touch screen alike, while
     // the game's window has the focus. Not "...": a running Steam client opens its own panel on it.
     // Start+Select, the default, opens the menu from the game's pad (menu_pad_chord) and closes
@@ -967,21 +1112,25 @@ bool event(const SDL_Event& e) {
     // from before the menu opened is the one that opened it: the pad can be read before its event
     // comes (responsive_controls reads it again just before a tick).
     MenuMotion& m = s.menu_motion;
+
     if (e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN && s.menu_open && menu_bar_chord()
         && e.gbutton.timestamp > s.menu_opened_ns
         && (e.gbutton.button == SDL_GAMEPAD_BUTTON_START
             || e.gbutton.button == SDL_GAMEPAD_BUTTON_BACK)
         && SDL_GetKeyboardFocus() != nullptr && !s.pad_locked && !controls_capturing()) {
         SDL_Gamepad* pad = SDL_GetGamepadFromID(e.gbutton.which);
+
         const SDL_GamepadButton other = e.gbutton.button == SDL_GAMEPAD_BUTTON_START
                                             ? SDL_GAMEPAD_BUTTON_BACK
                                             : SDL_GAMEPAD_BUTTON_START;
+
         if (pad != nullptr && SDL_GetGamepadButton(pad, other)) {
             m.pad = true;
             toggle_menu();
             return true;
         }
     }
+
     if (e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN && SDL_GetKeyboardFocus() != nullptr
         && menu_bar_button() != SDL_GAMEPAD_BUTTON_INVALID && e.gbutton.button == menu_bar_button()
         && !s.pad_locked && !controls_capturing()) {
@@ -989,6 +1138,7 @@ bool event(const SDL_Event& e) {
         toggle_menu();
         return true;
     }
+
     // Whose buttons the menu names at its foot: the controller's, or the keyboard's. Watched
     // while it is shut too, so a menu opened from a controller names the controller's.
     if (e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN
@@ -997,19 +1147,23 @@ bool event(const SDL_Event& e) {
     } else if (e.type == SDL_EVENT_KEY_DOWN || e.type == SDL_EVENT_MOUSE_BUTTON_DOWN) {
         m.pad = false;
     }
+
     // Escape closes the desktop's menu, as B does (menu_window).
     if (menu_window_possible() && s.menu_open && e.type == SDL_EVENT_KEY_DOWN
         && e.key.key == SDLK_ESCAPE) {
         set_menu(false);
         return true;
     }
+
     // Photo mode's keys, buttons and mouse while the menu is shut (debug/photo_mode.cpp).
     if (s.photo.on && !s.menu_open && (photo_gallery_event(e) || photo_mode_event(e))) {
         return true;
     }
+
     if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat) {
         using shortcuts::hit;
         using SId = shortcuts::Id;
+
         // hidden: Photo mode waits for a later release; the freecam is back until then.
         // if (hit(SId::PhotoMode, e.key)) {
         //     if (s.photo.on) {
@@ -1024,16 +1178,20 @@ bool event(const SDL_Event& e) {
             if (!option_off(menu::Id::RecordGameplay)) {
                 toggle_capture(false);
             }
+
             return true;
         }
+
         if (hit(SId::StatsPanel, e.key)) {
             if (option_off(menu::Id::DebugOverlay)) {
                 return true;
             }
+
             set_visible(!s.visible);
             s.wanted = false;
             return true;
         }
+
         // Pause, step, speed and the screenshot are their own: they work with the panel hidden,
         // and say so in the picture (status_badge). Their keys are the player's (Controls,
         // Shortcuts).
@@ -1042,33 +1200,43 @@ bool event(const SDL_Event& e) {
                 s.paused = !s.paused;
                 s.held_frames = 0;
             }
+
             return true;
         }
+
         if (hit(SId::StepTick, e.key)) {
             if (!option_off(menu::Id::StepTick)) {
                 s.paused = true;
                 s.step = true;
             }
+
             return true;
         }
+
         if (hit(SId::Slower, e.key)) {
             if (!option_off(menu::Id::Speed)) {
                 s.stretch = std::min(s.stretch * 2.0, 16.0);
             }
+
             return true;
         }
+
         if (hit(SId::Faster, e.key)) {
             if (!option_off(menu::Id::Speed)) {
                 s.stretch = std::max(s.stretch / 2.0, 1.0);
             }
+
             return true;
         }
+
         if (hit(SId::Screenshot, e.key)) {
             if (!option_off(menu::Id::Screenshot)) {
                 s.shot_tick = s.tick;
             }
+
             return true;
         }
+
         switch (e.key.key) {
             // The menu, open at its Controls tab (debug/menu_controls.cpp).
             case SDLK_F13:
@@ -1076,27 +1244,33 @@ bool event(const SDL_Event& e) {
                     s.menu_want_tab = static_cast<int>(menu::Tab::Controls);
                     set_menu(true);
                 }
+
                 return true;
             default:
                 break;
         }
     }
+
     if (!(visible() || s.object_viewer.open || picker_enabled() || s.menu_open || s.photo.on)
         || !s.initialised) {
         return false;
     }
+
     ImGui_ImplSDL3_ProcessEvent(&e);
     const ImGuiIO& io = ImGui::GetIO();
+
     // While the desktop's menu is open the keyboard and the controller are its own (the game waits
     // under it); the port's function keys still reach the window, as the menu presses some.
     if (menu_window_possible() && s.menu_open) {
         if (e.type == SDL_EVENT_KEY_DOWN && !(e.key.key >= SDLK_F1 && e.key.key <= SDLK_F24)) {
             return true;
         }
+
         if (e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN || e.type == SDL_EVENT_GAMEPAD_AXIS_MOTION) {
             return true;
         }
     }
+
     // Photo mode keeps presses, the wheel and the mouse's motion from the game, which would act
     // on them once it runs again; releases go on, so nothing stays held.
     if (s.photo.on && !s.menu_open) {
@@ -1113,6 +1287,7 @@ bool event(const SDL_Event& e) {
                 return false;
         }
     }
+
     switch (e.type) {
         case SDL_EVENT_MOUSE_BUTTON_DOWN:
         case SDL_EVENT_MOUSE_BUTTON_UP:
@@ -1135,27 +1310,33 @@ bool event(const SDL_Event& e) {
 
 void tick(const Tick& t) {
     configure();
+
     if (s.wanted && !s.visible) {
         s.wanted = false;
         set_visible(true);
     }
+
     if (s.menu_open_at >= 0 && t.tick >= static_cast<std::uint64_t>(s.menu_open_at)) {
         s.menu_open_at = -1;
         set_menu(true);
     }
+
     if (s.pause_at >= 0 && t.tick == static_cast<std::uint64_t>(s.pause_at)) {
         s.paused = true;
         s.pause_at = -1;
         log::info("debug overlay: paused at tick {}", t.tick);
     }
+
     if (s.reload_at >= 0 && t.tick == static_cast<std::uint64_t>(s.reload_at)) {
         s.reload_at = -1;
         std::string message;
         const int done = renderer::gl_stats::reload_all(shader_root(), message);
+
         s.message =
             std::format("{} programs reloaded{}", done, message.empty() ? "" : "\n" + message);
         log::info("debug overlay: {}", s.message);
     }
+
     stats::gauge("mobys", t.state != nullptr ? static_cast<double>(t.state->mobys.size()) : 0.0);
     stats::gauge("mobys_drawn", static_cast<double>(t.mobys_drawn));
     stats::gauge("ui_quads", static_cast<double>(t.ui_quads));
@@ -1166,17 +1347,22 @@ void tick(const Tick& t) {
     s.game = t.game;  // and a performance capture's report says where it was
     s.level = t.level;
     s.draws = t.draws;  // and photo mode whether the tick drew a level's world
+
     if (!s.visible) {
         return;
     }
+
     s.game = t.game;
     s.ram = t.ram;
     s.level = t.level;
+
     if (t.state != nullptr) {
         s.state = *t.state;
     }
+
     s.tick = t.tick;
     s.counts = t;
+
     if (s.follow_hero) {
         if (const host::LiveMoby* h = hero()) {
             s.selected = h->address;
@@ -1189,6 +1375,7 @@ void begin(bool first, bool held, float alpha, std::uint64_t tick_number) {
         s.held_pictures = held ? s.held_pictures + 1 : 0;
         run_script(tick_number, s.held_pictures);
     }
+
     if (first) {
         // The tick's frame was opened where the tick ended (main.cpp); what came since read the
         // scene from the game's memory.
@@ -1209,28 +1396,34 @@ void before_render(renderer::Renderer* renderer, std::uint64_t frame) {
     static const auto every = static_cast<std::uint64_t>(
         std::max<std::int64_t>(0, env::integer(env::Var::HidePassesEvery, 0))
     );
+
     if (renderer != nullptr && !s.hidden.empty()) {
         const bool hide = every == 0 || (frame / every) % 2 == 1;
+
         for (const auto& r : renderer->renderers()) {
             if (s.hidden.contains(r->name())) {
                 r->enabled = !hide;
             }
         }
     }
+
     // Photo mode hides the game's HUD; it comes back once photo mode no longer does, unless the
     // developer's switches hide it too.
     if (renderer != nullptr && (photo_hides_hud() || s.photo.hud_off)) {
         s.photo.hud_off = photo_hides_hud();
+
         for (const auto& r : renderer->renderers()) {
             if (r->name() == "hud" && !s.hidden.contains("hud")) {
                 r->enabled = !s.photo.hud_off;
             }
         }
     }
+
     if (s.wireframe && s.visible) {
         glPolygonMode(GL_FRONT_AND_BACK, GL_LINE);
         s.wireframe_set = true;
     }
+
     stats::lap("prepare");
 }
 
@@ -1241,10 +1434,12 @@ void begin_ui_frame(const Shown& shown) {
     if (const stats::Frame* f = stats::history(0);
         s.visible && f != nullptr && f->start_s - s.cpu_wall >= 0.5) {
         const double seconds = stats::process_cpu_seconds();
+
         s.cpu_load = s.cpu_wall > 0.0 ? (seconds - s.cpu_seconds) / (f->start_s - s.cpu_wall) : 0.0;
         s.cpu_seconds = seconds;
         s.cpu_wall = f->start_s;
     }
+
     {
         // A gamepad and the keyboard move through the menu's rows while it is open (and on a
         // touch screen through the panel while the game stands still under it); they are the
@@ -1261,11 +1456,13 @@ void begin_ui_frame(const Shown& shown) {
     }
     follow_scale(shown.window);
     ImGui_ImplSDL3_NewFrame();
+
     // After frames it skipped, ImGui's clock holds the whole gap: a menu opening then would end
     // in one frame. It starts again from one frame's time.
     if (!s.drew_last_frame) {
         ImGui::GetIO().DeltaTime = std::min(ImGui::GetIO().DeltaTime, 1.0f / 60.0f);
     }
+
     s.drew_last_frame = true;
     feed_gamepads();
     refresh_scripted_pointer();
@@ -1308,16 +1505,20 @@ std::shared_ptr<const ImDrawData> prepare(const Shown& shown) {
         || !program::control::take_shot().empty() || photo_mode_busy()) {
         return {};
     }
+
     const stats::Scope scope("overlay");
+
     s.window = shown.window;
     begin_ui_frame(shown);
     controls_frame();
     draw_panel(shown);
     menu_sounds_frame();
     status_notifications();
+
     if (!s.shot_tick) {
         draw_notifications();
     }
+
     ImGui::Render();
 
     // The panel uses the overlay's font atlas, which stays live until the queued frame is drained.
@@ -1326,10 +1527,12 @@ std::shared_ptr<const ImDrawData> prepare(const Shown& shown) {
 
 void draw_prepared(const ImDrawData* data) {
     using namespace openrac::gl;
+
     if (s.wireframe_set) {
         glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
         s.wireframe_set = false;
     }
+
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
     glViewport(
         0,
@@ -1347,11 +1550,13 @@ bool prepared_screenshot_pending() {
 void finish_prepared_screenshot(const Shown& shown) {
     if (s.shot_tick) {
         const bool photo = s.photo.on;
+
         // Photo mode's photo in its file type; a plain screenshot is a PNG.
         const frontend::photo_output::Format& format =
             photo ? photo_format() : frontend::photo_output::kFormats[0];
         const std::string path = shot_name(*s.shot_tick, shown.enhanced_graphics, format.extension);
         const std::vector<png_text::Entry> details = std::exchange(s.photo.details, {});
+
         const bool saved = write_window(
             path,
             shown.window_width,
@@ -1366,6 +1571,7 @@ void finish_prepared_screenshot(const Shown& shown) {
             details,
             format.file
         );
+
         // Photo mode's own print says a photo was saved; a failure is still told.
         if (!photo || !saved) {
             notify({
@@ -1376,6 +1582,7 @@ void finish_prepared_screenshot(const Shown& shown) {
                 .seconds = saved ? 3.0 : 8.0,
             });
         }
+
         s.shot_tick.reset();
     }
 }
@@ -1383,36 +1590,46 @@ void finish_prepared_screenshot(const Shown& shown) {
 bool needs_present(SDL_Window* window, const ImDrawData* prepared) {
     s.window = window;
     const bool capture = capture_busy() || s.shot_tick || !program::control::take_shot().empty();
+
     const bool scene_tools = s.enhanced_settings || s.material_settings || s.meat_proxy_review
                              || s.object_viewer.open || picker_enabled() || s.labels
                              || s.selected != 0;
     const bool menu = s.menu_open || s.menu_at > 0.0f || s.shot_when_shut || s.touch_editing;
+
     if (prepared) {
         return capture || scene_tools || menu || s.shot_every > 0;
     }
+
     const bool badge = s.paused || s.stretch != 1.0 || notifications_pending()
                        || !mods::play_notice().empty() || mods::mod_cards_pending();
     const bool wanted =
         visible() || picker_enabled() || badge || menu || capture || photo_mode_busy();
+
     if (!wanted) {
         s.drew_last_frame = false;
     }
+
     return wanted;
 }
 
 void draw(const Shown& shown) {
     using namespace openrac::gl;
+
     if (s.wireframe_set) {
         run_graphics([] { glPolygonMode(GL_FRONT_AND_BACK, GL_FILL); });
         s.wireframe_set = false;
     }
+
     stats::lap("present");
+
     if (!needs_present(shown.window, nullptr) || shown.window == nullptr
         || !initialise(shown.window)) {
         s.drew_last_frame = false;
         return;
     }
+
     const stats::Scope scope("overlay");
+
     capture_frame(shown);
     run_graphics([&] {
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
@@ -1426,18 +1643,23 @@ void draw(const Shown& shown) {
     material_settings_window(shown);
     controls_frame();
     draw_panel(shown);
+
     if (s.visible) {
         picture_marks(shown);
     }
+
     if (drawer_possible()) {
         drawer(shown);
     } else {
         menu_window(shown);
     }
+
     menu_sounds_frame();
+
     if (s.touch_editing) {
         touch_edit_bar();
     }
+
     picker_overlay(shown);
     object_viewer_window(shown);
     photo_mode_frame(shown);
@@ -1447,12 +1669,15 @@ void draw(const Shown& shown) {
     std::string scripted_shot;
     const stats::Frame* last = stats::history(0);
     const bool tick_frame = last == nullptr || last->kind != stats::FrameKind::Between;
+
     if (s.shot_every > 0 && tick_frame && s.tick % s.shot_every == 0 && s.tick >= s.shot_from
         && s.shots < 10000) {
         // Once a tick; and once more while paused, a few pictures in ("_held").
         static std::uint64_t written = ~0ull;
         static int held = 0;
+
         held = s.paused ? held + 1 : 0;
+
         if (written != s.tick || held == 5) {
             written = s.tick;
             scripted_shot = std::format(
@@ -1465,17 +1690,21 @@ void draw(const Shown& shown) {
             s.shots++;
         }
     }
+
     // --control's picture (program/control.h): the window as the player sees it, subtitles and
     // the mods' drawing included, once.
     bool control_shot = false;
+
     if (scripted_shot.empty() && tick_frame) {
         scripted_shot = program::control::take_shot();
         control_shot = !scripted_shot.empty();
     }
+
     // Nothing over a photo or a long exposure's frames.
     if (!s.shot_tick && !s.photo.exposing && scripted_shot.empty()) {
         draw_notifications();
     }
+
     ImGui::Render();
     run_graphics([] { render_ui(ImGui::GetDrawData()); });
 
@@ -1488,15 +1717,18 @@ void draw(const Shown& shown) {
             read_window(shown.window_width, shown.window_height),
             s.message
         );
+
         if (control_shot) {
             program::control::shot_taken(shown.window_width > 0 && shown.window_height > 0);
         }
     }
+
     // A long exposure: each frame added up; once its ticks are run and the last has glided in,
     // the average is the photo.
     if (s.photo.exposing) {
         gather_exposure(shown);
     }
+
     // Photo mode's large photo, back from the render worker: written on a thread of its own.
     if (std::optional<PhotoCapture> capture = take_photo_capture()) {
         write_photo_later(
@@ -1509,6 +1741,7 @@ void draw(const Shown& shown) {
         s.photo.shot_frame = {};
         s.photo.shot_frames = 0;
     }
+
     // A photo the writer could not write.
     if (g_photo_write_failures.exchange(0) > 0) {
         notify({
@@ -1518,6 +1751,7 @@ void draw(const Shown& shown) {
             .seconds = 8.0,
         });
     }
+
     finish_prepared_screenshot(shown);
 }
 
@@ -1534,53 +1768,64 @@ bool holding() {
         if (step_gliding()) {
             return true;
         }
+
         // A long exposure: its ticks one after another, each a quarter of the game's pace.
         if (photo_exposure_tick()) {
             start_step_glide(4.0 / 60.0, true);
             return false;
         }
+
         // Its ticks all run: the game waits while its last frame is gathered (draw()).
         if (s.photo.exposing) {
             return true;
         }
+
         // Live: the game runs as it does without photo mode, each tick at its pace.
         if (photo_live()) {
             stop_step_glide();
             return false;
         }
+
         // Next tick: one smooth step.
         if (s.step) {
             s.step = false;
             start_step_glide(step_glide::kStepSeconds, false);
             return false;
         }
+
         // Slow motion: tick after tick, each glide joining the next.
         if (const std::optional<double> seconds = photo_slow_seconds()) {
             start_step_glide(*seconds, true);
             return false;
         }
+
         return true;
     }
+
     // Running: a glide left from a step or from photo mode ends, and ticks show at their pace.
     if (!s.paused) {
         stop_step_glide();
         return false;
     }
+
     // Step one tick, shown as a glide (shared with photo mode); a step waits for the last glide.
     if (s.step) {
         // The last step still gliding.
         if (step_gliding()) {
             return true;
         }
+
         s.step = false;
         start_step_glide(step_glide::kStepSeconds, false);
         return false;
     }
+
     if (s.held_frames > 0 && --s.held_frames == 0) {
         s.paused = false;
         log::info("debug overlay: resumed");
         return false;
     }
+
     return true;
 }
 
@@ -1600,6 +1845,7 @@ void release() {
     photo_gallery_release();
     release_material_preview();
     renderer::ui::menu_icons::release();
+
     if (s.initialised) {
         renderer::ui::imgui_gl::shutdown();
         ImGui_ImplSDL3_Shutdown();

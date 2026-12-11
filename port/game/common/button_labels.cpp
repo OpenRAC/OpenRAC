@@ -57,6 +57,7 @@ const Button* find_bit(std::uint32_t bit) {
             return &b;
         }
     }
+
     return nullptr;
 }
 
@@ -66,6 +67,7 @@ const Button* find_token(unsigned char token) {
             return &b;
         }
     }
+
     return nullptr;
 }
 
@@ -76,6 +78,7 @@ bool is_token(unsigned char c) {
 // A key's name as the game's icons show it, on one line: "F", "SPACE", "LMB", "NUM 4".
 std::string key_text(std::string_view name) {
     std::string out = keys::icon_label(name);
+
     std::replace(out.begin(), out.end(), '\n', ' ');
     return out;
 }
@@ -88,25 +91,30 @@ KeyNames g_keys;
 
 void set_device(const Device& device) {
     const std::lock_guard<std::mutex> lock(g_lock);
+
     g_device = device;
 }
 
 void set_key_names(const KeyNames& names) {
     const std::lock_guard<std::mutex> lock(g_lock);
+
     g_keys = names;
 }
 
 Device device() {
     const std::lock_guard<std::mutex> lock(g_lock);
+
     return g_device;
 }
 
 std::string label(std::uint32_t button, const Device& device, const KeyNames& keys, int& kind) {
     const Button* b = find_bit(button);
+
     if (b == nullptr) {
         kind = OPENRAC_HOOK_UNKNOWN;
         return {};
     }
+
     // On the keyboard, the key the game's icon shows; a button whose icon keeps the game's own
     // (no key presses it here, or the key prompts are off) is the game's.
     if (device.keys) {
@@ -118,7 +126,9 @@ std::string label(std::uint32_t button, const Device& device, const KeyNames& ke
         kind = OPENRAC_BUTTONS_LETTERS;
         return device.pad == Pad::Xbox ? b->xbox : b->nintendo;
     }
+
     kind = OPENRAC_BUTTONS_PLAYSTATION;
+
     return b->token != 0 ? std::string(1, b->token) : std::string(b->playstation);
 }
 
@@ -126,8 +136,10 @@ int label_into(std::uint32_t button, char* out, std::uint32_t size) {
     if (out == nullptr || size == 0) {
         return OPENRAC_HOOK_UNKNOWN;
     }
+
     Device d;
     KeyNames k;
+
     {
         const std::lock_guard<std::mutex> lock(g_lock);
         d = g_device;
@@ -135,28 +147,37 @@ int label_into(std::uint32_t button, char* out, std::uint32_t size) {
     }
     int kind = OPENRAC_HOOK_UNKNOWN;
     const std::string text = label(button, d, k, kind);
+
     if (kind < 0) {
         out[0] = '\0';
         return kind;
     }
+
     const std::size_t n = std::min<std::size_t>(text.size(), size - 1u);
+
     std::memcpy(out, text.data(), n);
     out[n] = '\0';
+
     return kind;
 }
 
 std::string overlay_text(std::string_view text, const Device& device, const KeyNames& keys) {
     std::string out;
+
     out.reserve(text.size());
+
     for (const char c : text) {
         const auto byte = static_cast<unsigned char>(c);
         const Button* b = is_token(byte) ? find_token(byte) : nullptr;
+
         if (b == nullptr) {
             out += c;
             continue;
         }
+
         int kind = OPENRAC_HOOK_UNKNOWN;
         const std::string one = label(b->bit, device, keys, kind);
+
         if (kind == OPENRAC_BUTTONS_KEYS) {
             out += '[' + one + ']';
         } else if (kind == OPENRAC_BUTTONS_PLAYSTATION) {
@@ -166,6 +187,7 @@ std::string overlay_text(std::string_view text, const Device& device, const KeyN
             out += one;
         }
     }
+
     return out;
 }
 
@@ -173,13 +195,16 @@ std::string overlay_text(std::string_view text) {
     if (!has_token(text)) {
         return std::string(text);
     }
+
     Device d;
     KeyNames k;
+
     {
         const std::lock_guard<std::mutex> lock(g_lock);
         d = g_device;
         k = g_keys;
     }
+
     return overlay_text(text, d, k);
 }
 

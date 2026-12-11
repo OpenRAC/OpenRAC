@@ -100,11 +100,13 @@ inline int gyro_button_of(const std::string& name) {
         {"paddle4", 19},
         {"touchpad", 20},
     };
+
     for (const Name& n : kButtons) {
         if (name == n.name) {
             return n.button;
         }
     }
+
     return -1;
 }
 
@@ -112,10 +114,12 @@ inline int gyro_button_of(const std::string& name) {
 // controller's.
 inline void read_gyro(openrac::Mod& mod, Settings& s) {
     const std::string when = text_setting(mod, "gyro");
+
     s.gyro_when = when == "always"   ? GyroWhen::Always
                   : when == "aiming" ? GyroWhen::Aiming
                                      : GyroWhen::Off;
     openrac::platform::GyroOptions& g = s.gyro;
+
     g.enabled = s.gyro_when != GyroWhen::Off;
     g.space = openrac::platform::gyro_space_from(text_setting(mod, "gyro_space").c_str());
     g.sensitivity_x = float_setting(mod, "gyro_sensitivity", 2.0f);
@@ -124,6 +128,7 @@ inline void read_gyro(openrac::Mod& mod, Settings& s) {
     g.invert_y = bool_setting(mod, "gyro_invert_y", false);
     // Degrees a second in the settings, radians here.
     constexpr float kRadiansPerDegree = 0.017453292f;
+
     g.dead_zone = float_setting(mod, "gyro_dead_zone", 0.0f) * kRadiansPerDegree;
     g.smoothing = float_setting(mod, "gyro_smoothing", 0.0f) * kRadiansPerDegree;
     g.auto_calibrate = bool_setting(mod, "gyro_calibrate", true);
@@ -136,6 +141,7 @@ inline void read_gyro(openrac::Mod& mod, Settings& s) {
 // turns the stick's ramp into the game's ticks.
 inline Settings read_settings(openrac::Mod& mod, float ticks_per_second) {
     Settings s;
+
     s.binds = read_bindings([&](const char* key) { return text_setting(mod, key); });
 
     // Warn of each pair of actions that share a bind.
@@ -159,6 +165,7 @@ inline Settings read_settings(openrac::Mod& mod, float ticks_per_second) {
     s.menu_mouse = mod.setting<bool>("menu_mouse");
     s.prompts = mod.setting<bool>("key_prompts");
     const std::string icons = text_setting(mod, "prompt_device");
+
     s.prompt_device = icons == "keyboard" ? 1 : icons == "gamepad" ? 0 : -1;
     s.mouse_with_gamepad = bool_setting(mod, "mouse_with_gamepad", true);
     s.low_latency = bool_setting(mod, "mouse_low_latency", false);
@@ -168,6 +175,7 @@ inline Settings read_settings(openrac::Mod& mod, float ticks_per_second) {
     openrac::frontend::set_mouse_with_gamepad(s.mouse_with_gamepad);
     openrac::frontend::set_prompt_device(s.prompt_device);
     openrac::frontend::set_gyro_options(s.gyro);
+
     return s;
 }
 
@@ -187,6 +195,7 @@ struct TickInput {
 inline void where_mouse_counts(TickInput& t) {
     const openrac_input* in = t.in;
     const bool play = t.where == Context::Play;
+
     t.play = play && in->captured != 0 && in->overlay == 0;
     t.pointer = !play && in->pointer_inside != 0 && in->focused != 0 && in->overlay == 0
                 && in->size >= offsetof(openrac_input, reserved2);
@@ -196,12 +205,15 @@ inline void where_mouse_counts(TickInput& t) {
 // only out of play; nothing while the port's overlay has the input; a wheel only if `wheel_too`.
 inline bool bind_counts(const TickInput& t, Action a, int b, bool wheel_too) {
     const bool menu = kActions[static_cast<std::size_t>(a)].group == Group::Menu;
+
     if (b == 0 || t.in->overlay != 0 || (menu && t.where == Context::Play)) {
         return false;
     }
+
     if (!wheel_too && b >= OPENRAC_BIND_WHEEL_UP) {
         return false;
     }
+
     return !is_mouse(b) || (menu ? t.pointer : t.play);
 }
 
@@ -214,6 +226,7 @@ inline bool active(const Bindings& binds, const TickInput& t, Action a) {
             return true;
         }
     }
+
     return false;
 }
 
@@ -225,6 +238,7 @@ inline bool pressed_now(const Bindings& binds, const TickInput& t, Action a) {
             return true;
         }
     }
+
     return false;
 }
 
@@ -237,6 +251,7 @@ inline bool held_not_wheel(const Bindings& binds, const TickInput& t, Action a) 
             return true;
         }
     }
+
     return false;
 }
 
@@ -248,6 +263,7 @@ inline bool wheel_notch(const Bindings& binds, const TickInput& t, Action a) {
             return true;
         }
     }
+
     return false;
 }
 
@@ -261,6 +277,7 @@ inline bool mouse_bind(const Bindings& binds, const TickInput& t, Action a, bool
             return true;
         }
     }
+
     return false;
 }
 
@@ -268,11 +285,13 @@ inline bool mouse_bind(const Bindings& binds, const TickInput& t, Action a, bool
 // it is.
 inline ActionSet actions_held(const Bindings& binds, const TickInput& t) {
     ActionSet held = 0;
+
     for (int a = 0; a < kActionCount; ++a) {
         if (active(binds, t, static_cast<Action>(a))) {
             held |= bit(static_cast<Action>(a));
         }
     }
+
     return held;
 }
 
@@ -295,8 +314,10 @@ struct MenuDirections {
         constexpr std::array<Action, 4> dirs =
             {Action::MenuUp, Action::MenuDown, Action::MenuLeft, Action::MenuRight};
         constexpr std::array<std::uint16_t, 4> pads = {kUp, kDown, kLeft, kRight};
+
         for (std::size_t i = 0; i < dirs.size(); ++i) {
             const bool on = (held & bit(dirs[i])) != 0 && held_not_wheel(binds, t, dirs[i]);
+
             if ((held & bit(dirs[i])) != 0 && !on && wheel_steps
                 && wheel_notch(binds, t, dirs[i])) {
                 pulses.push(pads[i]);
@@ -304,6 +325,7 @@ struct MenuDirections {
                 v.held = static_cast<std::uint16_t>(v.held | pads[i]);
             }
         }
+
         v.held = static_cast<std::uint16_t>(v.held | pulses.step());
     }
 };
@@ -324,15 +346,18 @@ inline void left_stick(
 ) {
     if (ring) {
         v.held = static_cast<std::uint16_t>(v.held | kTriangle);
+
         if (t.play) {
             pointer.add(t.in->mouse_dx, t.in->mouse_dy, s.ring_dead_zone);
         }
+
         const auto [x, y] = pointer.stick(s.ring_dead_zone);
         v.left_x = x;
         v.left_y = y;
         keys = KeyStick{};
         return;
     }
+
     const auto on = [&](Action a) {
         return (held & bit(a)) != 0;
     };
@@ -360,17 +385,22 @@ struct GyroLook {
 
 inline GyroLook gyro_look(const TickInput& t, const Settings& s, bool aiming) {
     GyroLook g;
+
     if (s.gyro_when == GyroWhen::Off || t.where != Context::Play || t.in->overlay != 0
         || t.in->focused == 0 || (s.gyro_when == GyroWhen::Aiming && !aiming)) {
         return g;
     }
+
     float yaw = 0.0f;
     float pitch = 0.0f;
+
     if (!openrac::frontend::gyro_turn(yaw, pitch)) {
         return g;
     }
+
     g.on = true;
     gyro_pixels(yaw, pitch, s.look, g.dx, g.dy);
+
     return g;
 }
 
@@ -380,14 +410,18 @@ inline void add_pending_gyro(bool on, bool mouse_counts, const Settings& s, floa
     if (!mouse_counts) {
         dx = dy = 0.0f;
     }
+
     if (!on) {
         return;
     }
+
     float yaw = 0.0f;
     float pitch = 0.0f;
+
     openrac::frontend::pending_gyro(yaw, pitch);
     float gx = 0.0f;
     float gy = 0.0f;
+
     gyro_pixels(yaw, pitch, s.look, gx, gy);
     dx += gx;
     dy += gy;
@@ -404,6 +438,7 @@ struct Capture {
 
     void update(openrac::Mod& mod, bool wanted, bool play, const openrac_input* in) {
         const int want = wanted && play && in->focused != 0 && in->overlay == 0 ? 1 : 0;
+
         if (want != asked) {
             mod.capture_mouse(want != 0);
             asked = want;
@@ -441,15 +476,19 @@ void on_pad(
     if (port != 0 || size < kMinReportSize) {
         return;
     }
+
     const openrac_input* in = mod.api().input();
+
     if (in->tick != tick) {
         tick = in->tick;
         PadState state;
+
         state.buttons = static_cast<std::uint16_t>(~(report[0] | (report[1] << 8)));
         state.look = std::abs(report[2] - kStickRestByte) > kPadLookDeadBytes
                      || std::abs(report[3] - kStickRestByte) > kPadLookDeadBytes;
         step(in, state);
     }
+
     merge(pad, report, size);
 }
 
@@ -471,27 +510,34 @@ inline void paint_prompts(
     namespace kp = openrac::key_prompts;
     constexpr std::uint32_t kRamBytes = 32u << 20;
     kp::Fonts fonts;
+
     if (!kp::find_fonts(mod.memory().base(), kRamBytes, font_bank, font_table, fonts)) {
         painter.forget();
         openrac::frontend::set_prompt_keys(nullptr, 0);
         return;
     }
+
     kp::Labels labels{};
+
     // The keys while the player is on the keyboard and mouse, or always or never as the player
     // fixed them ("Button icons": a mouse or gyro beside the pad then does not flip them).
     const bool keys = settings.prompt_device < 0 ? openrac::frontend::keyboard_mouse_in_use()
                                                  : settings.prompt_device == 1;
+
     if (settings.prompts && keys) {
         for (std::size_t i = 0; i < actions.size(); ++i) {
             const int bind = actions[i] != Action::Count ? settings.binds.of(actions[i])[0] : 0;
+
             if (bind != 0) {
                 labels[i] = openrac_bind_to_name(bind);
             }
         }
+
         // The sticks: the movement keys and the mouse.
         labels[kp::LeftStick] = move_label(settings.binds);
         labels[kp::RightStick] = "Mouse";
     }
+
     // The same keys for the mods' button labels (interface 1.31).
     openrac::frontend::set_prompt_keys(labels.data(), static_cast<int>(labels.size()));
     painter.update(fonts, labels);
@@ -514,12 +560,15 @@ inline void direct_turn(
 ) {
     *out = {};
     out->first_person = first_person;
+
     if (!locks.turn) {
         out->yaw = DirectLook::yaw(dx, dy, t);
     }
+
     if (!locks.tilt) {
         out->pitch = DirectLook::pitch(dx, dy, t);
     }
+
     out->up[0] = up.x;
     out->up[1] = up.y;
     out->up[2] = up.z;

@@ -145,14 +145,18 @@ Figure* own_figure(const openrac_mod* mod, int id) {
     if (mod == nullptr || id < 0 || id >= static_cast<int>(g_figures.size())) {
         return nullptr;
     }
+
     Figure& f = g_figures[static_cast<std::size_t>(id)];
+
     if (f.mod != mod) {
         return nullptr;
     }
+
     if (!live(f)) {
         f = Figure{};
         return nullptr;
     }
+
     return &f;
 }
 
@@ -161,17 +165,21 @@ bool save_info(const std::uint8_t* save, std::size_t size, openrac_save_info* ou
     if (g_play == nullptr || save == nullptr || size > std::numeric_limits<std::uint32_t>::max()) {
         return false;
     }
+
     std::int32_t level = 0, bolts = 0, gold = 0, seconds = 0;
+
     if (g_play->save_info(save, static_cast<std::uint32_t>(size), &level, &bolts, &gold, &seconds)
         == 0) {
         return false;
     }
+
     if (out != nullptr) {
         out->level = level;
         out->bolts = bolts;
         out->gold_bolts = gold;
         out->seconds = seconds;
     }
+
     return true;
 }
 
@@ -187,7 +195,9 @@ const openrac_mod* driver(int slot) {
     if (g_play == nullptr || slot < 0 || static_cast<std::size_t>(slot) >= kSlots) {
         return nullptr;
     }
+
     const Drive& d = g_drives[static_cast<std::size_t>(slot)];
+
     return d.mod != nullptr && d.loads == g_play->loads() ? d.mod : nullptr;
 }
 
@@ -201,6 +211,7 @@ std::int32_t g_skip_scene = -1;
 
 std::int32_t scene_now() {
     std::int32_t played = 0;
+
     return g_play != nullptr && g_play->scene_playing != nullptr ? g_play->scene_playing(&played)
                                                                  : -1;
 }
@@ -230,16 +241,21 @@ int game_moby_update(std::int32_t slot, int phase) {
     if (driver(slot) != nullptr) {
         return phase == OPENRAC_MOBY_BEFORE ? 1 : 0;
     }
+
     if (g_gate.fn == nullptr) {
         return 0;
     }
+
     if (phase != OPENRAC_MOBY_BEFORE) {
         g_gate.fn(g_gate.user, slot, phase);
         return 0;
     }
+
     g_before_slot = slot;
     const int skip = g_gate.fn(g_gate.user, slot, phase);
+
     g_before_slot = -1;
+
     return skip != 0 ? 1 : 0;
 }
 
@@ -254,7 +270,9 @@ int game_moby_hit(
     if (g_hits.fn == nullptr) {
         return 0;
     }
+
     openrac_hit hit{};
+
     hit.size = sizeof hit;
     hit.victim = victim;
     hit.attacker = attacker;
@@ -262,6 +280,7 @@ int game_moby_hit(
     hit.damage = damage;
     std::copy(position, position + 3, hit.position);
     std::copy(velocity, velocity + 3, hit.velocity);
+
     return g_hits.fn(g_hits.user, &hit) != 0 ? 1 : 0;
 }
 
@@ -312,11 +331,13 @@ std::vector<JointSet> g_joint_sets;
 // Hands every mod's joint offsets to the moby at `moby` (none: its own animation alone).
 void apply_joint_sets(std::uint32_t moby) {
     std::vector<openrac_joint_offset> all;
+
     for (const JointSet& s : g_joint_sets) {
         if (s.moby == moby) {
             all.insert(all.end(), s.joints.begin(), s.joints.end());
         }
     }
+
     g_joint_offsets(moby, all.empty() ? nullptr : all.data(), static_cast<int>(all.size()));
 }
 
@@ -326,22 +347,29 @@ void drop_stale_joint_sets() {
     if (g_joint_sets.empty() || g_joint_offsets == nullptr) {
         return;
     }
+
     const std::uint32_t loads = loads_now();
+
     const std::uint32_t hero =
         g_play != nullptr && g_play->hero_moby != nullptr ? g_play->hero_moby() : 0;
+
     if (hero == 0) {
         return;  // still loading: the hero's own offsets are kept for the next level
     }
+
     std::vector<std::uint32_t> stale;
+
     std::erase_if(g_joint_sets, [&](const JointSet& s) {
         if (s.loads == loads || s.moby == hero) {
             return false;
         }
+
         if (std::find(stale.begin(), stale.end(), s.moby) == stale.end()) {
             stale.push_back(s.moby);
         }
         return true;
     });
+
     for (const std::uint32_t old : stale) {
         apply_joint_sets(old);
     }
@@ -354,18 +382,22 @@ int set_joint_set(
 ) {
     drop_stale_joint_sets();
     const std::uint32_t loads = loads_now();
+
     auto it = std::find_if(g_joint_sets.begin(), g_joint_sets.end(), [&](const JointSet& s) {
         return s.mod == mod && s.moby == moby;
     });
     std::size_t others = 0;
+
     for (const JointSet& s : g_joint_sets) {
         if (s.moby == moby && s.mod != mod) {
             others += s.joints.size();
         }
     }
+
     if (others + static_cast<std::size_t>(count) > OPENRAC_JOINT_OFFSETS_MAX) {
         return OPENRAC_HOOK_UNKNOWN;
     }
+
     if (count == 0) {
         if (it != g_joint_sets.end()) {
             g_joint_sets.erase(it);
@@ -374,10 +406,13 @@ int set_joint_set(
         if (it == g_joint_sets.end()) {
             it = g_joint_sets.insert(g_joint_sets.end(), JointSet{mod, moby, loads, {}});
         }
+
         it->loads = loads;
         it->joints.assign(joints, joints + count);
     }
+
     apply_joint_sets(moby);
+
     return OPENRAC_HOOK_OK;
 }
 
@@ -408,14 +443,19 @@ void apply_music_gain() {
     if (g_music_gain == nullptr || g_play == nullptr || g_play->music_group == nullptr) {
         return;
     }
+
     const int group = g_play->music_group();
+
     if (group < 0) {
         return;
     }
+
     float gain = 1.0f;
+
     for (const MusicGain& g : g_music_gains) {
         gain = std::min(gain, g.gain);
     }
+
     g_music_gain(group, gain);
 }
 
@@ -427,9 +467,11 @@ std::vector<TieHidden> g_ties_hidden;
 // The air, slow motion and hidden ties of one mod (all: null) taken off.
 void drop_air(const openrac_mod* mod) {
     const std::lock_guard<std::mutex> lock(g_air_lock);
+
     if (g_air && (mod == nullptr || g_air->mod == mod)) {
         g_air.reset();
     }
+
     std::erase_if(g_ties_hidden, [&](const TieHidden& h) {
         return mod == nullptr || h.mod == mod;
     });
@@ -453,6 +495,7 @@ std::uint32_t loads_now() {
 // Whether `v` is a unit vector (to a few parts in a thousand).
 bool unit(const float v[3]) {
     const float n = v[0] * v[0] + v[1] * v[1] + v[2] * v[2];
+
     return std::isfinite(n) && std::fabs(n - 1.0f) < 0.01f;
 }
 
@@ -469,6 +512,7 @@ void stop_hero_voices(const openrac_mod* mod) {
             }
         }
     }
+
     std::erase_if(g_hero_voices, [&](const HeroVoice& v) {
         return mod == nullptr || v.mod == mod;
     });
@@ -633,6 +677,7 @@ void fill_motion_api(openrac_api& api, const Host& host) {
 
 float camera_fov() {
     const float degrees = g_camera_fov.load(std::memory_order_relaxed);
+
     return degrees > 0.0f && g_camera_fov_loads.load(std::memory_order_relaxed) == loads_now()
                ? degrees
                : 0.0f;
@@ -640,9 +685,11 @@ float camera_fov() {
 
 std::optional<openrac_air> scene_air() {
     const std::lock_guard<std::mutex> lock(g_air_lock);
+
     if (!g_air || g_air->loads != loads_now()) {
         return std::nullopt;
     }
+
     return g_air->air;
 }
 
@@ -650,11 +697,13 @@ float time_stretch() {
     const std::lock_guard<std::mutex> lock(g_air_lock);
     const std::uint32_t loads = loads_now();
     float most = 1.0f;
+
     for (const Stretch& s : g_stretches) {
         if (s.loads == loads) {
             most = std::max(most, s.stretch);
         }
     }
+
     return most;
 }
 
@@ -662,23 +711,28 @@ std::vector<int> hidden_ties() {
     const std::lock_guard<std::mutex> lock(g_air_lock);
     const std::uint32_t loads = loads_now();
     std::vector<int> out;
+
     for (const TieHidden& h : g_ties_hidden) {
         if (h.loads == loads) {
             out.push_back(h.tie);
         }
     }
+
     std::sort(out.begin(), out.end());
+
     return out;
 }
 
 bool any_mod_motors() {
     const std::lock_guard<std::mutex> lock(g_motor_mods_lock);
+
     return !g_motor_mods.empty();
 }
 
 bool hud_hidden() {
     const std::lock_guard<std::mutex> lock(g_hud_lock);
     const std::uint32_t loads = loads_now();
+
     return std::any_of(g_hud_hidden.begin(), g_hud_hidden.end(), [&](const auto& h) {
         return h.second == loads;
     });
@@ -686,11 +740,14 @@ bool hud_hidden() {
 
 bool ammo_panel_offset(int handle, int& x, int& y) {
     const auto found = g_ammo_panel_offsets.find(handle);
+
     if (found == g_ammo_panel_offsets.end() || found->second.loads != loads_now()) {
         return false;
     }
+
     x = found->second.x;
     y = found->second.y;
+
     return true;
 }
 
@@ -702,6 +759,7 @@ bool host_camera_overridden() {
 bool camera_visibility_bypassed() {
     const std::lock_guard<std::mutex> lock(g_camera_visibility_lock);
     const auto loads = loads_now();
+
     return std::ranges::any_of(g_camera_visibility, [loads](const auto& request) {
         return request.second == loads;
     });
@@ -711,14 +769,17 @@ std::vector<HazeDraw> haze_drawn() {
     std::vector<HazeDraw> out;
     const std::lock_guard<std::mutex> lock(g_haze_lock);
     const std::uint32_t loads = loads_now();
+
     for (const Haze& h : g_haze) {
         if (h.loads != loads) {
             continue;
         }
+
         for (const openrac_haze& p : h.patches) {
             out.push_back({{p.position[0], p.position[1], p.position[2]}, p.radius, p.strength});
         }
     }
+
     return out;
 }
 
@@ -726,11 +787,13 @@ std::vector<openrac_hud_text> hud_texts() {
     std::vector<openrac_hud_text> out;
     const std::lock_guard<std::mutex> lock(g_hud_lock);
     const std::uint32_t loads = loads_now();
+
     for (const HudTexts& h : g_hud) {
         if (h.loads == loads) {
             out.insert(out.end(), h.lines.begin(), h.lines.end());
         }
     }
+
     return out;
 }
 
@@ -738,8 +801,10 @@ std::vector<PropDraw> props_drawn() {
     std::vector<PropDraw> out;
     const std::lock_guard<std::mutex> lock(g_props_lock);
     const std::uint32_t loads = loads_now();
+
     for (std::size_t i = 0; i < g_props.size(); ++i) {
         const Prop& p = g_props[i];
+
         if (p.mod != nullptr && p.posed && !p.hidden && p.loads == loads) {
             out.push_back(
                 {static_cast<int>(i),
@@ -756,6 +821,7 @@ std::vector<PropDraw> props_drawn() {
             );
         }
     }
+
     return out;
 }
 
@@ -763,30 +829,37 @@ std::vector<MobyModelDraw> moby_models_drawn() {
     std::vector<MobyModelDraw> out;
     const std::lock_guard<std::mutex> lock(g_props_lock);
     const std::uint32_t loads = loads_now();
+
     for (const auto& [slot, s] : g_slot_models) {
         if (s.mod != nullptr && s.loads == loads) {
             out.push_back({s.address, s.oclass, 0, s.mesh, s.matrix, s.hidden});
         }
     }
+
     for (const auto& [address, s] : g_address_models) {
         if (s.mod != nullptr && s.loads == loads) {
             out.push_back({address, s.oclass, 0, s.mesh, s.matrix, s.hidden});
         }
     }
+
     for (const auto& [key, c] : g_class_models) {
         if (c.mod != nullptr && c.loads == loads) {
             out.push_back({0, key.first, key.second, c.mesh, c.matrix, false});
         }
     }
+
     return out;
 }
 
 void prop_placed(int id, const std::array<float, 16>& matrix) {
     const std::lock_guard<std::mutex> lock(g_props_lock);
+
     if (id < 0 || static_cast<std::size_t>(id) >= g_props.size()) {
         return;
     }
+
     Prop& p = g_props[static_cast<std::size_t>(id)];
+
     if (p.mod != nullptr && p.attached_moby != 0) {
         p.placed = matrix;
         p.was_placed = true;
@@ -795,6 +868,7 @@ void prop_placed(int id, const std::array<float, 16>& matrix) {
 
 std::vector<std::filesystem::path> prop_meshes() {
     const std::lock_guard<std::mutex> lock(g_props_lock);
+
     // The list of a level load that is over is not the next one's.
     return g_prop_meshes_loads == loads_now() ? g_prop_meshes
                                               : std::vector<std::filesystem::path>{};
@@ -806,22 +880,26 @@ std::uint32_t sprite_tint() {
 
 std::vector<int> visual_classes() {
     const std::lock_guard<std::mutex> lock(g_props_lock);
+
     return g_visual_classes;
 }
 
 unsigned visual_classes_generation() {
     const std::lock_guard<std::mutex> lock(g_props_lock);
+
     return g_visual_generation;
 }
 
 std::vector<openrac_moby_visual> moby_visuals() {
     const std::lock_guard<std::mutex> lock(g_props_lock);
     std::vector<openrac_moby_visual> result;
+
     for (const auto& set : g_visuals) {
         if (set.loads == loads_now()) {
             result.insert(result.end(), set.visuals.begin(), set.visuals.end());
         }
     }
+
     return result;
 }
 
@@ -831,24 +909,32 @@ std::vector<MobyMaterial> moby_materials(const std::vector<LiveMobyId>& live) {
     const std::uint32_t loads = loads_now();
     const std::lock_guard<std::mutex> lock(g_props_lock);
     std::vector<MobyMaterial> result;
+
     // No mod has set one: nothing to look up, most frames.
     if (g_materials.empty()) {
         return result;
     }
+
     std::unordered_map<openrac_gaddr, int> classes;
+
     classes.reserve(live.size());
+
     // The frame's live mobys by address, each with its class.
     for (const LiveMobyId& m : live) {
         classes.emplace(m.moby, m.oclass);
     }
+
     std::vector<MaterialEntry> kept;
+
     // Each one set, in the order set: kept, drawn, or dropped with its moby.
     for (MaterialEntry& e : g_materials) {
         // Another level load's materials are gone with its mobys.
         if (e.loads != loads) {
             continue;
         }
+
         const auto found = classes.find(e.material.moby);
+
         // Not listed yet, kept: the renderer's frame may come from before the game made the moby.
         // Listed before and not now: the game removed it.
         if (found == classes.end()) {
@@ -856,20 +942,25 @@ std::vector<MobyMaterial> moby_materials(const std::vector<LiveMobyId>& live) {
             if (e.oclass < 0) {
                 kept.push_back(e);
             }
+
             continue;
         }
+
         // The first frame that lists it fixes its class; another class there is another moby.
         if (e.oclass < 0) {
             e.oclass = found->second;
         } else if (e.oclass != found->second) {
             continue;
         }
+
         kept.push_back(e);
         // The last set wins: one set earlier on this moby, by another mod, gives way.
         std::erase_if(result, [&](const MobyMaterial& r) { return r.moby == e.material.moby; });
         result.push_back(e.material);
     }
+
     g_materials = std::move(kept);
+
     return result;
 }
 
@@ -877,18 +968,21 @@ std::vector<ClassMaterialDraw> class_materials() {
     const std::uint32_t loads = loads_now();
     const std::lock_guard<std::mutex> lock(g_props_lock);
     std::vector<ClassMaterialDraw> out;
+
     // This level load's, one a class and scope.
     for (const auto& [key, c] : g_class_materials) {
         if (c.mod != nullptr && c.loads == loads) {
             out.push_back({key.first, key.second, {0, c.material, c.rgb}});
         }
     }
+
     return out;
 }
 
 MobyMaterial moby_material_drawn(std::uint32_t moby) {
     const std::uint32_t loads = loads_now();
     const std::lock_guard<std::mutex> lock(g_props_lock);
+
     // The last set on it is the one drawn (moby_materials).
     for (auto e = g_materials.rbegin(); e != g_materials.rend(); ++e) {
         // Its own, of this level load.
@@ -904,17 +998,21 @@ std::unordered_map<std::uint32_t, MobyMaterial> energy_materials() {
     const std::uint32_t loads = loads_now();
     const std::lock_guard<std::mutex> lock(g_props_lock);
     std::unordered_map<std::uint32_t, MobyMaterial> out;
+
     // In the order set, so the last set on a moby is the one kept; another material set later on
     // it takes it out again.
     for (const MaterialEntry& e : g_materials) {
         if (e.loads != loads) {
             continue;
         }
+
         const std::uint32_t kind = OPENRAC_MOBY_MATERIAL_KIND(e.material.material);
+
         const bool effects =
             kind == OPENRAC_MOBY_MATERIAL_ENERGY
             || (kind == OPENRAC_MOBY_MATERIAL_PAINT
                 && (e.material.material & OPENRAC_MOBY_MATERIAL_PAINT_EFFECTS) != 0);
+
         if (effects) {
             out.insert_or_assign(e.material.moby, e.material);
         } else {
@@ -929,11 +1027,13 @@ std::unordered_map<std::uint32_t, MobyMaterial> particle_looks() {
     const std::uint32_t loads = loads_now();
     const std::lock_guard<std::mutex> lock(g_props_lock);
     std::unordered_map<std::uint32_t, MobyMaterial> out;
+
     for (const auto& [record, look] : g_particle_looks) {
         if (look.loads == loads) {
             out.emplace(record, look.look);
         }
     }
+
     return out;
 }
 
@@ -943,6 +1043,7 @@ bool moby_platinum(std::uint32_t moby) {
 
 unsigned prop_meshes_generation() {
     const std::lock_guard<std::mutex> lock(g_props_lock);
+
     return g_prop_generation;
 }
 
@@ -958,6 +1059,7 @@ std::int32_t g_awake_level = -1;
 
 void set_world_calls() {
     const bool on = g_play != nullptr && (g_listed_play || (g_built_in_play && g_built_in_awake));
+
     openrac_game_moby_update = on ? game_moby_update : nullptr;
     openrac_game_moby_hit = on ? game_moby_hit : nullptr;
 }
@@ -966,9 +1068,11 @@ void set_world_calls() {
 
 void play_loading(const openrac_mod* mod) {
     g_loading_mod = mod;
+
     if (mod != nullptr) {
         (mod->built_in ? g_built_in_play : g_listed_play) = true;
     }
+
     // The game asks only once a mod has a gate or a watcher; drives are checked in the gate.
     set_world_calls();
 }
@@ -977,21 +1081,26 @@ void follow_built_in_level() {
     if (!g_built_in_play || g_listed_play || g_play == nullptr) {
         return;
     }
+
     std::int32_t level = -1;
     const int phase = phase_now(&level);
     const std::uint32_t loads = loads_now();
+
     if (!in_level(phase) || (loads == g_awake_loads && level == g_awake_level)) {
         return;
     }
+
     g_awake_loads = loads;
     g_awake_level = level;
     // A level of the game's own has no folder in the pack (a map's, or an edited level's, has).
     const char* pack = pack_folder();
     std::error_code error;
+
     const bool awake = pack != nullptr && level >= 0
                        && std::filesystem::is_directory(
                            std::filesystem::path(pack) / std::format("level_{:02d}", level), error
                        );
+
     if (awake != g_built_in_awake) {
         g_built_in_awake = awake;
         set_world_calls();
@@ -1002,21 +1111,27 @@ void follow_built_in_level() {
 // tick, on the game thread (the game's list is read outside the lock).
 void drop_gone_slot_models() {
     std::vector<std::pair<int, SlotModel>> held;
+
     {
         const std::lock_guard<std::mutex> lock(g_props_lock);
         held.assign(g_slot_models.begin(), g_slot_models.end());
     }
+
     if (held.empty()) {
         return;
     }
+
     const MobyClasses classes;
+
     for (const auto& [slot, s] : held) {
         if (s.loads == loads_now() && moby_address(slot) == s.address
             && classes.of(slot) == s.oclass) {
             continue;
         }
+
         const std::lock_guard<std::mutex> lock(g_props_lock);
         const auto now = g_slot_models.find(slot);
+
         if (now != g_slot_models.end() && now->second.address == s.address) {
             g_slot_models.erase(now);
         }
@@ -1027,19 +1142,24 @@ void drop_gone_slot_models() {
 // dropped. Once a tick, on the game thread (the game's class is read outside the lock).
 void drop_gone_address_models() {
     std::vector<std::pair<gaddr, SlotModel>> held;
+
     {
         const std::lock_guard<std::mutex> lock(g_props_lock);
         held.assign(g_address_models.begin(), g_address_models.end());
     }
+
     for (const auto& [address, s] : held) {
         const std::int32_t oclass = g_play != nullptr && g_play->moby_class_at != nullptr
                                         ? g_play->moby_class_at(address)
                                         : -1;
+
         if (s.loads == loads_now() && oclass == s.oclass) {
             continue;
         }
+
         const std::lock_guard<std::mutex> lock(g_props_lock);
         const auto now = g_address_models.find(address);
+
         if (now != g_address_models.end() && now->second.loads == s.loads
             && now->second.oclass == s.oclass) {
             g_address_models.erase(now);
@@ -1053,30 +1173,38 @@ void play_update() {
     drop_stale_joint_sets();
     // The music's gains went with their level: back at full.
     const std::uint32_t loads = loads_now();
+
     if (std::erase_if(g_music_gains, [&](const MusicGain& g) { return g.loads != loads; }) != 0) {
         apply_music_gain();
     }
+
     // The game's camera scripts, as they went.
     if (has_camera_scripts()) {
         std::int32_t id = 0;
         std::int32_t started = 0;
+
         while (g_play->camera_script_next(&id, &started) != 0) {
             if (g_camera_scripts.fn != nullptr) {
                 g_camera_scripts.fn(g_camera_scripts.user, id, started);
             }
         }
     }
+
     // The game's card words, kept as a party's game needs them whatever its menus did.
     if (g_card_mode != OPENRAC_CARD_PASS && g_play != nullptr) {
         g_play->card_session(1);
     }
+
     if (g_request.kind == Request::Kind::None || g_play == nullptr) {
         return;
     }
+
     Request r = std::move(g_request);
+
     g_request = Request{};
     std::int32_t level = -1;
     const int phase = phase_now(&level);
+
     // Asked in the phase it needs; the game moved on since (a load began): nothing.
     if (r.kind == Request::Kind::Start && phase == OPENRAC_PLAY_FRONT_END) {
         const bool started = g_play->start(
@@ -1094,6 +1222,7 @@ void play_update() {
         );
     } else if (r.kind == Request::Kind::Travel && in_a_level(phase)) {
         const bool going = g_play->travel(r.level) != 0;
+
         log::info(
             "mods: {} {} {}",
             mod_id(r.mod),
@@ -1107,24 +1236,30 @@ bool play_skipping() {
     if (g_skip_ticks <= 0) {
         return false;
     }
+
     // The scene it was asked in is over (out of it, or another in its place): nothing more pressed.
     std::int32_t level = -1;
+
     if (phase_now(&level) != g_skip_phase || scene_now() != g_skip_scene) {
         g_skip_ticks = 0;
         g_sprite_tint = UINT32_MAX;
         return false;
     }
+
     --g_skip_ticks;
+
     return true;
 }
 
 std::string play_notice() {
     const std::lock_guard<std::mutex> lock(g_notice_lock);
+
     return g_notice;
 }
 
 std::uint32_t overlay_phase_now() {
     std::int32_t level = -1;
+
     switch (phase_now(&level)) {
         case OPENRAC_PLAY_PLAYING:
             return OPENRAC_OVERLAY_PLAYING;
@@ -1149,17 +1284,21 @@ void reset_play() {
         g_notice.clear();
         // The mods' cards go with them.
         g_card_changes.clear();
+
         for (const std::string& id : g_cards_up) {
             g_card_changes.push_back(ModCard{.id = id});
         }
+
         g_cards_up.clear();
     }
     g_skip_ticks = 0;
     g_sprite_tint = UINT32_MAX;
+
     // A scene a mod asked for and the game has not started yet.
     if (g_play != nullptr && g_play->scene_start != nullptr) {
         g_play->scene_start(-1);
     }
+
     g_figures.fill(Figure{});
     {
         const std::lock_guard<std::mutex> lock(g_props_lock);
@@ -1188,36 +1327,46 @@ void reset_play() {
         g_hud.clear();
         g_hud_hidden.clear();
     }
+
     if (!g_music_gains.empty()) {
         g_music_gains.clear();
         apply_music_gain();
     }
+
     // Every mod's motors (openrac_api.set_motors) stop.
     if (g_host != nullptr && g_host->drop_motors != nullptr) {
         g_host->drop_motors(nullptr);
     }
+
     {
         const std::lock_guard<std::mutex> lock(g_motor_mods_lock);
         g_motor_mods.clear();
     }
+
     if (!g_joint_sets.empty()) {
         g_joint_sets.clear();
+
         if (g_joint_offsets != nullptr) {
             g_joint_offsets(0, nullptr, 0);
         }
     }
+
     touch::clear();
     stop_hero_voices(nullptr);
+
     if (g_camera_mod != nullptr && g_play != nullptr && g_play->camera_set != nullptr) {
         g_play->camera_set(nullptr, nullptr);
     }
+
     g_camera_mod = nullptr;
     release_camera_fov();
+
     for (const auto& v : g_voices) {
         if (g_sound_stop != nullptr) {
             g_sound_stop(v.second);
         }
     }
+
     g_voices.clear();
     g_sounds.clear();
     g_request = Request{};
@@ -1229,9 +1378,11 @@ void reset_play() {
     g_camera_shower = nullptr;
     g_before_slot = -1;
     g_loading_mod = nullptr;
+
     if (g_play != nullptr && g_play->keep_running != nullptr) {
         g_play->keep_running(0);
     }
+
     g_listed_play = g_built_in_play = g_built_in_awake = false;
     g_awake_loads = 0;
     g_awake_level = -1;
@@ -1244,18 +1395,22 @@ void reset_play() {
 void drop_figures(const openrac_mod* mod) {
     drop_weapon_shots(mod);
     drop_air(mod);
+
     // Its sharper cells (openrac_api.sharp_cells); null is the built-ins', which stay.
     if (mod != nullptr) {
         renderer::sharp_cells::set(mod, {});
     }
+
     // Its overlay pictures (openrac_api.overlay_image_create); they are kept through level loads.
     if (mod != nullptr) {
         renderer::ui::overlay_images::drop(mod);
     }
+
     // Its motors (openrac_api.set_motors) stop; the game's and the other mods' play on.
     if (mod != nullptr && g_host != nullptr && g_host->drop_motors != nullptr) {
         g_host->drop_motors(mod);
     }
+
     {
         const std::lock_guard<std::mutex> lock(g_motor_mods_lock);
         std::erase(g_motor_mods, mod);
@@ -1273,29 +1428,36 @@ void drop_figures(const openrac_mod* mod) {
         const std::lock_guard<std::mutex> lock(g_camera_visibility_lock);
         g_camera_visibility.erase(mod);
     }
+
     for (Figure& f : g_figures) {
         if (f.mod == mod) {
             if (live(f)) {
                 g_play->figure_remove(f.moby);
             }
+
             f = Figure{};
         }
     }
+
     if (g_request.mod == mod) {
         g_request = Request{};
     }
+
     {
         const std::lock_guard<std::mutex> lock(g_props_lock);
+
         for (Prop& p : g_props) {
             if (p.mod == mod) {
                 p = Prop{};
             }
         }
+
         for (Model& m : g_models) {
             if (m.mod == mod) {
                 m = Model{};
             }
         }
+
         std::erase_if(g_slot_models, [&](const auto& s) { return s.second.mod == mod; });
         std::erase_if(g_class_models, [&](const auto& c) { return c.second.mod == mod; });
     }
@@ -1308,46 +1470,59 @@ void drop_figures(const openrac_mod* mod) {
         std::erase_if(g_hud, [&](const HudTexts& h) { return h.mod == mod; });
         std::erase_if(g_hud_hidden, [&](const auto& h) { return h.first == mod; });
     }
+
     if (std::erase_if(g_music_gains, [&](const MusicGain& g) { return g.mod == mod; }) != 0) {
         apply_music_gain();
     }
+
     std::vector<std::uint32_t> turned;
+
     for (const JointSet& s : g_joint_sets) {
         if (s.mod == mod && std::find(turned.begin(), turned.end(), s.moby) == turned.end()) {
             turned.push_back(s.moby);
         }
     }
+
     std::erase_if(g_joint_sets, [&](const JointSet& s) { return s.mod == mod; });
+
     if (g_joint_offsets != nullptr) {
         for (const std::uint32_t moby : turned) {
             apply_joint_sets(moby);
         }
     }
+
     stop_hero_voices(mod);
+
     if (g_camera_mod == mod) {
         if (g_play != nullptr && g_play->camera_set != nullptr) {
             g_play->camera_set(nullptr, nullptr);
         }
+
         g_camera_mod = nullptr;
         release_camera_fov();
     }
+
     std::erase_if(g_voices, [&](const auto& v) {
         if (v.first == mod && g_sound_stop != nullptr) {
             g_sound_stop(v.second);
         }
         return v.first == mod;
     });
+
     for (Drive& d : g_drives) {
         if (d.mod == mod) {
             d = Drive{};
         }
     }
+
     if (g_gate.mod == mod) {
         g_gate = Gate{};
     }
+
     if (g_hits.mod == mod) {
         g_hits = HitWatch{};
     }
+
     // A refused mod's library is closed immediately after this cleanup. None of
     // its observers may survive until a later camera event or metal-detector dig.
     if (g_metal.mod == mod) {
@@ -1372,12 +1547,15 @@ int openrac_moby_platinum(gaddr moby) {
 
 int openrac_moby_obsidian(gaddr moby, uint32_t* rgb) {
     const openrac::mods::MobyMaterial drawn = openrac::mods::moby_material_drawn(moby);
+
     // Not obsidian: nothing to say of its colour.
     if (drawn.material != OPENRAC_MOBY_MATERIAL_OBSIDIAN) {
         return 0;
     }
+
     if (rgb != nullptr) {
         *rgb = drawn.rgb;
     }
+
     return 1;
 }

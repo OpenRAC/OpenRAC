@@ -338,11 +338,13 @@ constexpr bool in_order() {
     if (std::size(kEntries) != static_cast<std::size_t>(kIds)) {
         return false;
     }
+
     for (int i = 0; i < kIds; ++i) {
         if (static_cast<int>(kEntries[i].id) != i) {
             return false;
         }
     }
+
     return true;
 }
 
@@ -487,6 +489,7 @@ std::optional<Id> option_named(std::string_view name) {
             return static_cast<Id>(i);
         }
     }
+
     return std::nullopt;
 }
 

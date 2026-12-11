@@ -34,6 +34,7 @@ public:
         }
 
         entries_.push_back({owner, kinds, fn, user});
+
         return OPENRAC_HOOK_OK;
     }
 

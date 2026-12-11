@@ -69,20 +69,25 @@ const char* permanent_hook_id(const openrac_script_binding* binding, const char*
     if (binding == nullptr || name == nullptr || binding->aliases == nullptr) {
         return name;
     }
+
     int low = 0;
     int high = binding->alias_count - 1;
+
     while (low <= high) {
         const int mid = low + (high - low) / 2;
         const int c = std::strcmp(binding->aliases[mid].alias, name);
+
         if (c == 0) {
             return binding->aliases[mid].id;
         }
+
         if (c < 0) {
             low = mid + 1;
         } else {
             high = mid - 1;
         }
     }
+
     return name;
 }
 
@@ -198,6 +203,7 @@ std::size_t snapshot_size() {
         || g_host->prepare_cold_savestate == nullptr) {
         return 0;
     }
+
     return sizeof(SnapshotHeader) + runtime::Memory::snapshot_size()
            + openrac_guest_snapshot_metadata_capacity() + g_host->savestate_extra_size();
 }
@@ -207,11 +213,15 @@ int snapshot_save(void* output, std::size_t size) {
         || size != snapshot_size() || g_host == nullptr || g_host->loaded_level == nullptr) {
         return -1;
     }
+
     SavestateRuntime state{};
+
     if (!g_host->capture_savestate_runtime(&state)) {
         return -1;
     }
+
     SnapshotHeader header{};
+
     std::memcpy(header.magic, kSnapshotMagic, sizeof(kSnapshotMagic));
     header.version = kSnapshotVersion;
     header.header_size = sizeof(header);
@@ -232,6 +242,7 @@ int snapshot_save(void* output, std::size_t size) {
     std::size_t metadata_size = 0;
     const std::size_t allocation_capacity = openrac_guest_snapshot_metadata_capacity();
     const std::size_t extra_size = g_host->savestate_extra_size();
+
     if (!runtime::Memory::get().save_snapshot(std::span(bytes + sizeof(header), memory_size))
         || openrac_guest_snapshot_metadata_save(
                bytes + sizeof(header) + memory_size, allocation_capacity, &metadata_size
@@ -241,11 +252,14 @@ int snapshot_save(void* output, std::size_t size) {
            ) != 0) {
         return -1;
     }
+
     if (metadata_size > std::numeric_limits<std::uint32_t>::max()) {
         return -1;
     }
+
     header.metadata_size = static_cast<std::uint32_t>(metadata_size);
     std::memcpy(bytes, &header, sizeof(header));
+
     return 0;
 }
 
@@ -260,8 +274,11 @@ int snapshot_load(const void* input, std::size_t size) {
         || g_host->restore_savestate_runtime == nullptr) {
         return -1;
     }
+
     SnapshotHeader header{};
+
     std::memcpy(&header, input, sizeof(header));
+
     if (std::memcmp(header.magic, kSnapshotMagic, sizeof(kSnapshotMagic)) != 0
         || header.version != kSnapshotVersion || header.header_size != sizeof(header)
         || std::strncmp(header.game, g_host->game.c_str(), sizeof(header.game)) != 0
@@ -276,12 +293,14 @@ int snapshot_load(const void* input, std::size_t size) {
         || header.stack_pointer < GUEST_STACK_BOTTOM || header.stack_pointer > GUEST_STACK_TOP) {
         return -1;
     }
+
     const auto* bytes = static_cast<const std::uint8_t*>(input);
     const bool cold = header.session != g_snapshot_session;
     const std::size_t memory_size = runtime::Memory::snapshot_size();
     const auto* allocation_metadata = bytes + sizeof(header) + memory_size;
     const std::size_t allocation_capacity = openrac_guest_snapshot_metadata_capacity();
     const auto* extra = allocation_metadata + allocation_capacity;
+
     if (cold) {
         // Validate and install the target allocation maps before changing the
         // current overlay or guest memory. The loader rejects malformed
@@ -292,22 +311,28 @@ int snapshot_load(const void* input, std::size_t size) {
             != 0) {
             return -1;
         }
+
         g_host->prepare_cold_savestate(header.overlay);
+
         if (header.overlay >= 0 && !openrac_guest_prepare_level_program(header.overlay)) {
             return -1;
         }
+
         if (header.overlay >= 0 && openrac_guest_restore_level_program(header.overlay) != 0) {
             return -1;
         }
     }
+
     if (!runtime::Memory::get().restore_snapshot(
             std::span(bytes + sizeof(header), memory_size), header.allocations
         )) {
         return -1;
     }
+
     if (g_host->savestate_extra_load(extra, g_host->savestate_extra_size()) != 0) {
         return -1;
     }
+
     openrac_guest_sp = header.stack_pointer;
     const SavestateRuntime state{
         header.frame,
@@ -319,6 +344,7 @@ int snapshot_load(const void* input, std::size_t size) {
     };
     g_host->restore_savestate_runtime(&state);
     g_state_restored = true;
+
     return 0;
 }
 
@@ -328,10 +354,13 @@ const SettingValue* setting(openrac_mod* mod, const char* key, SettingType a, Se
     if (mod == nullptr || key == nullptr) {
         return nullptr;
     }
+
     const auto it = mod->settings.find(key);
+
     if (it == mod->settings.end() || (it->second.type != a && it->second.type != b)) {
         return nullptr;
     }
+
     return &it->second;
 }
 
@@ -341,6 +370,7 @@ void run_pads(int port, unsigned char* report, int size) {
     for (const PadCallback& c : g_pads) {
         c.fn(c.user, port, report, size);
     }
+
     native_weapon_pad(port, report, size);
 }
 
@@ -350,15 +380,18 @@ DeveloperMenuItem* developer_menu_item(openrac_mod* mod, std::uint32_t action) {
         if (menu.mod != mod) {
             continue;
         }
+
         const auto item = std::find_if(
             menu.items.begin(), menu.items.end(), [action](const DeveloperMenuItem& entry) {
                 return entry.action == action;
             }
         );
+
         if (item != menu.items.end()) {
             return &*item;
         }
     }
+
     return nullptr;
 }
 
@@ -374,6 +407,7 @@ const openrac_graphics* api_graphics_without_native_vulkan() {
         return info;
     }();
     const openrac_graphics* graphics = api_graphics();
+
     return graphics->backend == OPENRAC_GRAPHICS_VULKAN ? &vulkan : graphics;
 }
 
@@ -382,7 +416,9 @@ UiPageCallback* mod_page(openrac_mod* mod, int page) {
     if (mod == nullptr || page < 0 || page >= static_cast<int>(g_ui_pages.size())) {
         return nullptr;
     }
+
     UiPageCallback& p = g_ui_pages[static_cast<std::size_t>(page)];
+
     return p.mod == mod ? &p : nullptr;
 }
 
@@ -390,17 +426,21 @@ UiPageCallback* mod_page(openrac_mod* mod, int page) {
 // above; 0 when it takes none.
 int settle_cursor(const UiPage& page, int cursor) {
     const int count = static_cast<int>(page.items.size());
+
     cursor = std::clamp(cursor, 0, std::max(count - 1, 0));
+
     for (int i = cursor; i < count; ++i) {
         if (takes_cursor(page.items[static_cast<std::size_t>(i)])) {
             return i;
         }
     }
+
     for (int i = cursor - 1; i >= 0; --i) {
         if (takes_cursor(page.items[static_cast<std::size_t>(i)])) {
             return i;
         }
     }
+
     return 0;
 }
 
@@ -445,6 +485,7 @@ std::string number_text(double d) {
     if (std::isfinite(d) && std::floor(d) == d && std::fabs(d) < 1e15) {
         return std::format("{}", static_cast<std::int64_t>(d));
     }
+
     return std::format("{}", d);
 }
 
@@ -461,8 +502,10 @@ void write_json(
         out += replacement;
         return;
     }
+
     const std::string in(static_cast<std::size_t>(2 * (depth + 1)), ' ');
     const std::string at(static_cast<std::size_t>(2 * depth), ' ');
+
     switch (v.type()) {
         case json::Value::Type::Null:
             out += "null";
@@ -481,12 +524,15 @@ void write_json(
                 out += "[]";
                 break;
             }
+
             out += "[\n";
+
             for (std::size_t i = 0; i < v.items().size(); ++i) {
                 out += in;
                 write_json(out, v.items()[i], depth + 1, replace, replacement);
                 out += i + 1 < v.items().size() ? ",\n" : "\n";
             }
+
             out += at + "]";
             break;
         }
@@ -495,13 +541,16 @@ void write_json(
                 out += "{}";
                 break;
             }
+
             out += "{\n";
             std::size_t i = 0;
+
             for (const auto& [key, member] : v.members()) {
                 out += in + mods::quoted(key) + ": ";
                 write_json(out, member, depth + 1, replace, replacement);
                 out += ++i < v.members().size() ? ",\n" : "\n";
             }
+
             out += at + "}";
             break;
         }
@@ -515,48 +564,64 @@ std::string list_with(
     const json::Value& list, std::string_view id, const std::string& key, const std::string& literal
 ) {
     const json::Value* entry = nullptr;
+
     for (const json::Value& m : list["mods"].items()) {
         if (m["id"].is_string() && m["id"].string() == id) {
             entry = &m;  // the first place counts, as parse_list has it
             break;
         }
     }
+
     if (entry == nullptr || !entry->is_object()) {
         return {};
     }
+
     // The entry written again at its place (two levels down: the list, "mods"), its settings with
     // the key set, added when it has none.
     std::map<std::string, std::string, std::less<>> settings;
+
     if (const json::Value& had = (*entry)["settings"]; had.is_object()) {
         for (const auto& [name, member] : had.members()) {
             std::string value;
+
             write_json(value, member, 4, nullptr, {});
             settings[name] = value;
         }
     }
+
     settings[key] = literal;
     std::map<std::string, std::string, std::less<>> members;
+
     for (const auto& [name, member] : entry->members()) {
         std::string value;
+
         write_json(value, member, 3, nullptr, {});
         members[name] = value;
     }
+
     std::string settings_text = "{\n";
     std::size_t i = 0;
+
     for (const auto& [name, value] : settings) {
         settings_text +=
             "        " + mods::quoted(name) + ": " + value + (++i < settings.size() ? ",\n" : "\n");
     }
+
     members["settings"] = settings_text + "      }";
     std::string entry_text = "{\n";
+
     i = 0;
+
     for (const auto& [name, value] : members) {
         entry_text +=
             "      " + mods::quoted(name) + ": " + value + (++i < members.size() ? ",\n" : "\n");
     }
+
     entry_text += "    }";
     std::string out;
+
     write_json(out, list, 0, entry, entry_text);
+
     return out + "\n";
 }
 
@@ -568,42 +633,54 @@ bool write_setting(
         why = "no list of mods in this run";
         return false;
     }
+
     const fs::path& path = g_host->list;
     std::string text;
     json::Value list;
     std::string error;
+
     if (!read_text(path, text) || !json::parse(text, list, error) || !list["mods"].is_array()) {
         why = log::tidy(path.string()) + " cannot be read";
         return false;
     }
+
     const std::string next = list_with(list, mod.id, key, literal);
+
     if (next.empty()) {
         why = log::tidy(path.string()) + " has no entry for it";
         return false;
     }
+
     // Written beside and moved into place, as the launcher writes it, so neither reads half.
     fs::path temporary = path;
+
     temporary += ".port.tmp";
     {
         std::ofstream f(temporary, std::ios::binary | std::ios::trunc);
         f << next;
+
         if (!f) {
             why = log::tidy(temporary.string()) + " cannot be written";
             return false;
         }
     }
     std::error_code e;
+
     fs::rename(temporary, path, e);
+
     if (e) {
         fs::remove(temporary, e);
         why = log::tidy(path.string()) + " cannot be replaced";
         return false;
     }
+
     // The port's own write is not a change of the launcher's to tell.
     g_list_seen = fs::last_write_time(path, e);
+
     if (e) {
         g_list_seen.reset();
     }
+
     return true;
 }
 
@@ -614,32 +691,43 @@ int set_setting(
     if (mod == nullptr || key == nullptr) {
         return OPENRAC_HOOK_UNKNOWN;
     }
+
     const std::vector<Setting>& declared = mod->manifest.settings;
+
     const auto it = std::find_if(declared.begin(), declared.end(), [&](const Setting& d) {
         return d.key == key;
     });
+
     if (it == declared.end() || (it->type != a && it->type != b)
         || (g_host != nullptr && !setting_for_game(*it, g_host->game))) {
         return OPENRAC_HOOK_UNKNOWN;
     }
+
     json::Value v;
     std::string error;
     SettingValue value;
+
     if (!json::parse(literal, v, error) || !setting_value(*it, v, value)) {
         return OPENRAC_HOOK_UNKNOWN;
     }
+
     mod->settings[key] = value;
+
     if (mod->built_in) {
         if (g_host != nullptr && g_host->built_in_write != nullptr) {
             g_host->built_in_write(mod->id, key, setting_text(value));
         }
+
         return OPENRAC_HOOK_OK;
     }
+
     std::string why;
+
     if (!write_setting(*mod, key, literal, why) && !g_list_unwritten_said) {
         log::warn("mod {}: setting \"{}\" kept for this run only: {}", mod->id, key, why);
         g_list_unwritten_said = true;
     }
+
     return OPENRAC_HOOK_OK;
 }
 
@@ -660,11 +748,14 @@ void take_settings(openrac_mod* mod, std::map<std::string, SettingValue> now, co
                 return x.first == y.first && same(x.second, y.second);
             }
         );
+
     if (!changed) {
         return;
     }
+
     mod->settings = std::move(now);
     log::info("mod {}: its settings changed in {}", mod->id, where);
+
     for (const SettingsCallback& c : g_settings_callbacks) {
         if (c.mod == mod) {
             c.fn(c.user);
@@ -679,16 +770,21 @@ std::map<std::string, json::Value> built_in_values(
 // The built-ins' settings again when the launcher changed them while the game runs.
 void follow_built_ins() {
     std::map<std::string, std::map<std::string, std::string>> text;
+
     if (g_host->built_in_reread == nullptr || !g_host->built_in_reread(text)) {
         return;
     }
+
     for (const auto& loaded : g_loaded) {
         openrac_mod* mod = loaded.get();
         const auto it = text.find(mod->id);
+
         if (!mod->built_in || it == text.end()) {
             continue;
         }
+
         std::vector<std::string> notes;
+
         take_settings(
             mod,
             resolve_settings(
@@ -705,25 +801,34 @@ void follow_list() {
     if (g_settings_callbacks.empty() || g_host == nullptr || --g_list_wait > 0) {
         return;
     }
+
     g_list_wait = kListTicks;
     follow_built_ins();
+
     if (g_host->purist || g_host->list.empty()) {
         return;
     }
+
     std::error_code e;
     const fs::file_time_type stamp = fs::last_write_time(g_host->list, e);
+
     if (e || (g_list_seen && *g_list_seen == stamp)) {
         return;
     }
+
     std::string text;
     std::vector<ListEntry> list;
     std::string error;
+
     if (!read_text(g_host->list, text) || !parse_list(text, list, error)) {
         return;  // half written by the launcher: read again when it changes
     }
+
     g_list_seen = stamp;
+
     for (const auto& loaded : g_loaded) {
         openrac_mod* mod = loaded.get();
+
         const bool told = std::any_of(
             g_settings_callbacks.begin(),
             g_settings_callbacks.end(),
@@ -732,10 +837,13 @@ void follow_list() {
         const auto entry = std::find_if(list.begin(), list.end(), [&](const ListEntry& l) {
             return l.id == mod->id;
         });
+
         if (!told || entry == list.end()) {
             continue;
         }
+
         std::vector<std::string> notes;
+
         take_settings(
             mod,
             resolve_settings(mod->manifest, entry->settings, notes, g_host->game),
@@ -773,7 +881,9 @@ constexpr std::string_view kBase64 =
 
 std::string base64(const std::vector<std::uint8_t>& bytes) {
     std::string out;
+
     out.reserve((bytes.size() + 2) / 3 * 4);
+
     for (std::size_t i = 0; i < bytes.size(); i += 3) {
         const std::uint32_t n = (std::uint32_t{bytes[i]} << 16)
                                 | (i + 1 < bytes.size() ? std::uint32_t{bytes[i + 1]} << 8 : 0u)
@@ -783,34 +893,43 @@ std::string base64(const std::vector<std::uint8_t>& bytes) {
         out += i + 1 < bytes.size() ? kBase64[(n >> 6) & 63u] : '=';
         out += i + 2 < bytes.size() ? kBase64[n & 63u] : '=';
     }
+
     return out;
 }
 
 // False for text that is not base64 (padding only at the end).
 bool unbase64(std::string_view text, std::vector<std::uint8_t>& out) {
     out.clear();
+
     if (text.size() % 4 != 0) {
         return false;
     }
+
     std::uint32_t n = 0;
     int bits = 0;
     std::size_t pad = 0;
+
     for (const char c : text) {
         if (c == '=') {
             ++pad;
             continue;
         }
+
         const std::size_t v = kBase64.find(c);
+
         if (v == std::string_view::npos || pad != 0) {
             return false;
         }
+
         n = (n << 6) | static_cast<std::uint32_t>(v);
         bits += 6;
+
         if (bits >= 8) {
             bits -= 8;
             out.push_back(static_cast<std::uint8_t>((n >> bits) & 0xFFu));
         }
     }
+
     return pad <= 2;
 }
 
@@ -824,11 +943,14 @@ void save_written(const char* path, int players) {
     const fs::path file = save_data_path(path);
     std::error_code e;
     std::string members;
+
     for (const auto& loaded : g_loaded) {
         const auto data = g_save_data.find(loaded->id);
+
         if (data == g_save_data.end() || data->second.empty()) {
             continue;
         }
+
         members += std::format(
             "{}\n    {}: {{\"version\": {}, \"data\": {}}}",
             members.empty() ? "" : ",",
@@ -837,21 +959,26 @@ void save_written(const char* path, int players) {
             mods::quoted(base64(data->second))
         );
     }
+
     if (members.empty() || players == 0) {
         fs::remove(file, e);
         return;
     }
+
     // Hidden from the game while it is written (a leading dot), then in place whole.
     const fs::path temp = file.parent_path() / ("." + file.filename().string() + ".tmp");
+
     {
         std::ofstream out(temp, std::ios::binary | std::ios::trunc);
         out << "{\"format\": 1, \"mods\": {" << members << "\n}}\n";
+
         if (!out) {
             log::warn("the mods' data was not written beside {}", path);
             return;
         }
     }
     fs::rename(temp, file, e);
+
     if (e) {
         fs::remove(temp, e);
         log::warn("the mods' data was not written beside {}", path);
@@ -867,22 +994,28 @@ void save_read(const char* path, int slot) {
     std::string text;
     const fs::path file = save_data_path(path);
     std::error_code e;
+
     if (!fs::exists(file, e) || !read_text(file, text)) {
         return;  // saved without mods' data
     }
+
     json::Value v;
     std::string error;
+
     if (!json::parse(text, v, error) || !v["mods"].is_object()) {
         log::warn("the mods' data beside {} is not readable: {}", path, error);
         return;
     }
+
     for (const auto& [id, entry] : v["mods"].members()) {
         std::vector<std::uint8_t> bytes;
+
         if (!entry["data"].is_string() || !unbase64(entry["data"].string(), bytes)
             || bytes.size() > OPENRAC_SAVE_DATA_MAX) {
             log::warn("mod {}: its data beside {} is not readable", id, path);
             continue;
         }
+
         g_save_read_data[id] = std::move(bytes);
     }
 }
@@ -913,15 +1046,21 @@ void follow_saves() {
         log::info("a new game: the mods' data starts empty");
         tell_save_data();
     }
+
     if (g_api.play_status == nullptr || g_api.save_slot_current == nullptr) {
         return;
     }
+
     openrac_play_status status{};
+
     status.size = sizeof status;
+
     if (g_api.play_status(&status) != OPENRAC_HOOK_OK || status.phase != OPENRAC_PLAY_PLAYING) {
         return;
     }
+
     const int slot = g_api.save_slot_current();
+
     if (slot >= 0 && slot == g_save_read_slot && g_save_reads != g_save_taken) {
         g_save_taken = g_save_reads;
         g_save_playing = slot;
@@ -960,18 +1099,23 @@ int api_rac1_weapon_ui_add(openrac_mod* mod, std::uint32_t item) {
         || (g_host->version != "pal" && g_host->version != "ntsc") || item == 0 || item > 36) {
         return OPENRAC_HOOK_UNKNOWN;
     }
+
     rac1_select_weapon_addresses();
     const auto* owner = g_rac1_item_owners[item];
+
     const bool stock =
         std::ranges::find(kRac1StockWheelWeapons, item) != kRac1StockWheelWeapons.end();
+
     if ((!stock && owner != mod) || (owner != nullptr && owner != mod)) {
         return OPENRAC_HOOK_REFUSED;
     }
+
     if (std::ranges::none_of(g_weapon_ui, [mod, item](auto entry) {
             return entry.mod == mod && entry.id == item;
         })) {
         g_weapon_ui.push_back({mod, item});
     }
+
     return OPENRAC_HOOK_OK;
 }
 
@@ -980,18 +1124,23 @@ int api_rac1_reserve_item_ids(openrac_mod* mod, const std::uint32_t* ids, std::u
         || ids == nullptr || count == 0 || count > g_rac1_item_owners.size()) {
         return OPENRAC_HOOK_UNKNOWN;
     }
+
     for (std::uint32_t i = 0; i < count; ++i) {
         if (ids[i] >= g_rac1_item_owners.size()) {
             return OPENRAC_HOOK_UNKNOWN;
         }
+
         const auto* owner = g_rac1_item_owners[ids[i]];
+
         if (owner != nullptr && owner != mod) {
             return OPENRAC_HOOK_REFUSED;
         }
     }
+
     for (std::uint32_t i = 0; i < count; ++i) {
         g_rac1_item_owners[ids[i]] = mod;
     }
+
     return OPENRAC_HOOK_OK;
 }
 
@@ -1088,9 +1237,11 @@ void fill_api(const Host& host) {
     g_api.game_language = api_game_language;
     g_api.identity_key = api_identity_key;
     fill_play_api(g_api, host.play, host.cards);
+
     if (host.game != "rac1") {
         g_api.rac1_ammo_panel_offset = nullptr;
     }
+
     fill_motion_api(g_api, host);
     g_api.setting_set_bool = api_setting_set_bool;
     g_api.setting_set_int = api_setting_set_int;
@@ -1118,6 +1269,7 @@ void fill_api(const Host& host) {
 
 std::string quoted(std::string_view s) {
     std::string out = "\"";
+
     for (unsigned char c : s) {
         switch (c) {
             case '"':
@@ -1140,6 +1292,7 @@ std::string quoted(std::string_view s) {
                 }
         }
     }
+
     return out + "\"";
 }
 
@@ -1158,11 +1311,14 @@ std::string g_loaded_mods_json = "[]";
 
 void set_loaded_mods_json() {
     std::ostringstream o;
+
     o << "[";
+
     for (std::size_t i = 0; i < g_loaded.size(); ++i) {
         o << (i == 0 ? "" : ", ") << "{\"id\": " << quoted(g_loaded[i]->id)
           << ", \"version\": " << quoted(g_loaded[i]->version) << "}";
     }
+
     o << "]";
     g_loaded_mods_json = o.str();
     openrac_game_loaded_mods = g_loaded_mods_json.c_str();
@@ -1175,10 +1331,13 @@ void set_loaded_mods_json() {
 void write_status(const Host& host, const std::vector<Outcome>& outcomes) {
     const fs::path folder = host.list.parent_path();
     std::error_code e;
+
     if (folder.empty() || !fs::is_directory(folder, e)) {
         return;
     }
+
     std::ostringstream o;
+
     o << "{\n  \"format\": 1,\n";
     o << "  \"time\": " << quoted(host.now) << ",\n";
     o << "  \"game\": " << quoted(host.game) << ", \"version\": " << quoted(host.version)
@@ -1187,43 +1346,58 @@ void write_status(const Host& host, const std::vector<Outcome>& outcomes) {
       << ", \"openrac\": " << quoted(host.openrac_version) << ",\n";
     o << "  \"purist\": " << (host.purist ? "true" : "false") << ",\n";
     o << "  \"mods\": [";
+
     for (std::size_t i = 0; i < outcomes.size(); ++i) {
         const Outcome& m = outcomes[i];
+
         o << (i == 0 ? "\n" : ",\n") << "    {\"id\": " << quoted(m.id);
+
         if (!m.version.empty()) {
             o << ", \"version\": " << quoted(m.version);
         }
+
         o << ", \"state\": " << quoted(m.state);
+
         if (!m.reason.empty()) {
             o << ", \"reason\": " << quoted(m.reason);
         }
+
         if (!m.hooks.empty()) {
             o << ", \"hooks\": [";
+
             for (std::size_t h = 0; h < m.hooks.size(); ++h) {
                 o << (h == 0 ? "" : ", ") << quoted(m.hooks[h]);
             }
+
             o << "]";
         }
+
         o << "}";
     }
+
     o << (outcomes.empty() ? "],\n" : "\n  ],\n");
     o << "  \"hook_points\": [";
+
     for (int i = 0; i < host.hook_count; ++i) {
         o << (i == 0 ? "" : ", ") << quoted(hook_id(host, host.hooks[i].name));
     }
+
     o << "]\n}\n";
     // Written beside and moved into place, so the launcher never reads half a file.
     const fs::path path = folder / "status.json";
     const fs::path temporary = folder / "status.json.tmp";
+
     {
         std::ofstream f(temporary, std::ios::binary | std::ios::trunc);
         f << o.str();
+
         if (!f) {
             log::warn("mods: {} cannot be written", log::tidy(path.string()));
             return;
         }
     }
     fs::rename(temporary, path, e);
+
     if (e) {
         log::warn("mods: {} cannot be written ({})", log::tidy(path.string()), e.message());
     }
@@ -1231,12 +1405,16 @@ void write_status(const Host& host, const std::vector<Outcome>& outcomes) {
 
 bool read_text(const fs::path& path, std::string& out) {
     std::ifstream f(path, std::ios::binary);
+
     if (!f) {
         return false;
     }
+
     std::ostringstream s;
+
     s << f.rdbuf();
     out = s.str();
+
     return true;
 }
 
@@ -1249,12 +1427,14 @@ void script_stopped(openrac_mod* mod, const std::string& reason) {
     if (mod == nullptr || g_host == nullptr) {
         return;
     }
+
     for (Outcome& o : g_outcomes) {
         if (o.id == mod->id) {
             o.state = "failed";
             o.reason = "stopped while the game ran: " + reason;
         }
     }
+
     write_status(*g_host, g_outcomes);
 }
 
@@ -1265,6 +1445,7 @@ const char* loaded_version(const char* id) {
             return loaded->version.c_str();
         }
     }
+
     return nullptr;
 }
 
@@ -1279,9 +1460,11 @@ void undo(openrac_mod* mod) {
         static_cast<const openrac_mod*>(mod),
         static_cast<const openrac_mod*>(nullptr)
     );
+
     for (auto it = mod->taken.rbegin(); it != mod->taken.rend(); ++it) {
         *it->first = it->second;
     }
+
     mod->taken.clear();
     mod->hooks.clear();
     std::erase_if(g_frames, [&](const FrameCallback& c) { return c.mod == mod; });
@@ -1302,10 +1485,12 @@ void undo(openrac_mod* mod) {
     drop_figures(mod);
     drop_menu_options(mod);
     drop_services(mod);
+
     if (g_views_mod == mod) {
         g_views = {};
         g_views_mod = nullptr;
     }
+
     if (g_vulkan_mod == mod) {
         g_vulkan = {};
         g_vulkan_mod = nullptr;
@@ -1313,22 +1498,32 @@ void undo(openrac_mod* mod) {
 }
 
 // Opens and loads one mod that passed the checks; false and why when it does not load.
-bool load_one(const fs::path& folder, const Candidate& c, std::unique_ptr<openrac_mod>& out, std::string& state,
-              std::string& reason) {
+bool load_one(
+    const fs::path& folder,
+    const Candidate& c,
+    std::unique_ptr<openrac_mod>& out,
+    std::string& state,
+    std::string& reason
+) {
     auto mod = std::make_unique<openrac_mod>();
+
     mod->id = c.manifest.id;
     mod->dir = folder / c.manifest.id;
     mod->version = c.manifest.version_text;
     mod->manifest = c.manifest;
     std::vector<std::string> notes;
+
     mod->settings = resolve_settings(c.manifest, c.entry.settings, notes, g_host->game);
+
     for (const std::string& n : notes) {
         log::warn("mod {}: {}", mod->id, n);
     }
+
     if (c.manifest.script) {
         mod->script = true;
         mod->file = c.manifest.scripts.front();
         scripts::Mod s;
+
         s.handle = mod.get();
         s.id = mod->id;
         s.folder = folder / c.manifest.id;
@@ -1358,9 +1553,12 @@ bool load_one(const fs::path& folder, const Candidate& c, std::unique_ptr<openra
             loaded_version
         };
         std::string why;
+
         g_loading = mod.get();
         const bool loaded = scripts::load(s, g_host->scripts, services, why);
+
         g_loading = nullptr;
+
         if (!loaded || mod->hook_refused) {
             undo(mod.get());
             scripts::close(mod.get());
@@ -1368,50 +1566,79 @@ bool load_one(const fs::path& folder, const Candidate& c, std::unique_ptr<openra
             reason = !mod->failure.empty() ? mod->failure : why;
             return false;
         }
+
         out = std::move(mod);
         return true;
     }
+
     const fs::path path = folder / c.manifest.id / fs::path(c.manifest.plugin.at(platform_key()));
+
     mod->file = path.filename().string();
     std::string error;
+
     mod->library = library::open(path, error);
+
     if (mod->library == nullptr) {
         state = "failed";
         reason = "its library cannot be opened: " + error;
         return false;
     }
-    auto query = reinterpret_cast<openrac_mod_query_fn>(library::symbol(mod->library, OPENRAC_MOD_QUERY));
-    auto load = reinterpret_cast<openrac_mod_load_fn>(library::symbol(mod->library, OPENRAC_MOD_LOAD));
-    mod->unload = reinterpret_cast<openrac_mod_unload_fn>(library::symbol(mod->library, OPENRAC_MOD_UNLOAD));
+
+    auto query =
+        reinterpret_cast<openrac_mod_query_fn>(library::symbol(mod->library, OPENRAC_MOD_QUERY));
+    auto load =
+        reinterpret_cast<openrac_mod_load_fn>(library::symbol(mod->library, OPENRAC_MOD_LOAD));
+    mod->unload =
+        reinterpret_cast<openrac_mod_unload_fn>(library::symbol(mod->library, OPENRAC_MOD_UNLOAD));
     auto give_up = [&](std::string why) {
         library::close(mod->library);
         state = "failed";
         reason = std::move(why);
         return false;
     };
+
     if (query == nullptr || load == nullptr) {
         return give_up("its library does not export openrac_mod_query and openrac_mod_load");
     }
+
     openrac_mod_info info{};
+
     info.size = sizeof(info);
     query(&info);
+
     if (info.api_major != static_cast<uint32_t>(c.manifest.api_major)
         || info.api_minor != static_cast<uint32_t>(c.manifest.api_minor)) {
-        return give_up(std::format("its library was built for interface {}.{}, its manifest says {}.{}",
-                                   info.api_major, info.api_minor, c.manifest.api_major, c.manifest.api_minor));
+        return give_up(
+            std::format(
+                "its library was built for interface {}.{}, its manifest says {}.{}",
+                info.api_major,
+                info.api_minor,
+                c.manifest.api_major,
+                c.manifest.api_minor
+            )
+        );
     }
+
     if (info.id == nullptr || mod->id != info.id) {
-        return give_up(std::format("its library is mod \"{}\", its manifest {}", info.id != nullptr ? info.id : "",
-                                   mod->id));
+        return give_up(
+            std::format(
+                "its library is mod \"{}\", its manifest {}",
+                info.id != nullptr ? info.id : "",
+                mod->id
+            )
+        );
     }
+
     mod->base = library::base_of(reinterpret_cast<const void*>(load));
     g_loading = mod.get();
     play_loading(mod.get());
     const openrac_api& api =
         native_vulkan_allowed(mod->manifest) ? g_api : g_api_without_native_vulkan;
     const int result = load(&api, mod.get());
+
     g_loading = nullptr;
     play_loading(nullptr);
+
     // A hook point asked for and not there (or of another signature) fails the load even when the
     // mod carries on: it would run with part of itself missing.
     if (result != 0 || mod->hook_refused) {
@@ -1421,7 +1648,9 @@ bool load_one(const fs::path& folder, const Candidate& c, std::unique_ptr<openra
         library::close(mod->library);
         return false;
     }
+
     out = std::move(mod);
+
     return true;
 }
 
@@ -1432,12 +1661,16 @@ std::map<std::string, json::Value> built_in_values(
     const Manifest& manifest, const std::map<std::string, std::string>& text
 ) {
     std::map<std::string, json::Value> out;
+
     for (const Setting& s : manifest.settings) {
         const auto it = text.find(s.key);
+
         if (it == text.end()) {
             continue;
         }
+
         std::string literal;
+
         switch (s.type) {
             case SettingType::Bool:
                 literal = it->second == "1" || it->second == "true"    ? "true"
@@ -1452,12 +1685,15 @@ std::map<std::string, json::Value> built_in_values(
                 literal = mods::quoted(it->second);
                 break;
         }
+
         json::Value v;
         std::string error;
+
         if (!literal.empty() && json::parse(literal, v, error)) {
             out[s.key] = std::move(v);
         }
     }
+
     return out;
 }
 
@@ -1466,17 +1702,22 @@ std::map<std::string, json::Value> built_in_values(
 bool load_built_in(const BuiltIn& b, std::unique_ptr<openrac_mod>& out, std::string& why) {
     Manifest manifest;
     std::string error;
+
     if (!parse_manifest(b.manifest, manifest, error)) {
         why = "its manifest: " + error;
         return false;
     }
+
     const auto game = manifest.games.find(g_host->game);
+
     if (game == manifest.games.end()
         || std::find(game->second.begin(), game->second.end(), g_host->version)
                == game->second.end()) {
         return false;  // not for this disc: nothing to say
     }
+
     auto mod = std::make_unique<openrac_mod>();
+
     mod->id = manifest.id;
     mod->version = manifest.version_text;
     mod->file = "built in";
@@ -1484,6 +1725,7 @@ bool load_built_in(const BuiltIn& b, std::unique_ptr<openrac_mod>& out, std::str
     mod->manifest = manifest;
     std::vector<std::string> notes;
     const auto text = g_host->built_in_settings.find(manifest.id);
+
     mod->settings = resolve_settings(
         manifest,
         text != g_host->built_in_settings.end() ? built_in_values(manifest, text->second)
@@ -1491,28 +1733,37 @@ bool load_built_in(const BuiltIn& b, std::unique_ptr<openrac_mod>& out, std::str
         notes,
         g_host->game
     );
+
     for (const std::string& n : notes) {
         log::warn("{}: {}", mod->id, n);
     }
+
     openrac_mod_info info{};
+
     info.size = sizeof(info);
     b.query(&info);
+
     if (info.id == nullptr || mod->id != info.id) {
         why = "its code and its manifest name other mods";
         return false;
     }
+
     mod->base = reinterpret_cast<const void*>(b.load);
     g_loading = mod.get();
     play_loading(mod.get());
     const int result = b.load(&g_api, mod.get());
+
     g_loading = nullptr;
     play_loading(nullptr);
+
     if (result != 0 || mod->hook_refused) {
         undo(mod.get());
         why = !mod->failure.empty() ? mod->failure : std::format("its load returned {}", result);
         return false;
     }
+
     out = std::move(mod);
+
     return true;
 }
 
@@ -1521,6 +1772,7 @@ bool load_built_in(const BuiltIn& b, std::unique_ptr<openrac_mod>& out, std::str
 bool holds_game_data(const fs::path& data) {
     std::error_code iso_error;
     std::error_code port_error;
+
     return !data.empty()
            && (fs::is_directory(data / "iso_data", iso_error)
                || fs::is_directory(data / "port", port_error));
@@ -1530,9 +1782,11 @@ fs::path game_data_folder(const Host& host, std::string_view game) {
     if (game == host.game) {
         return host.data;
     }
+
     if (host.games_root.empty() || !valid_game_id(game)) {
         return {};
     }
+
     return host.games_root / std::string(game) / "data";
 }
 
@@ -1548,6 +1802,7 @@ openrac_mod* loaded_built_in(std::string_view id) {
             return loaded.get();
         }
     }
+
     return nullptr;
 }
 
@@ -1555,6 +1810,7 @@ openrac_mod* loaded_built_in(std::string_view id) {
 
 std::vector<const Setting*> built_in_settings(std::string_view id) {
     std::vector<const Setting*> out;
+
     if (const openrac_mod* mod = loaded_built_in(id)) {
         for (const Setting& s : mod->manifest.settings) {
             if (g_host == nullptr || setting_for_game(s, g_host->game)) {
@@ -1562,11 +1818,13 @@ std::vector<const Setting*> built_in_settings(std::string_view id) {
             }
         }
     }
+
     return out;
 }
 
 std::vector<Preset> built_in_presets(std::string_view id) {
     std::vector<Preset> out;
+
     if (const openrac_mod* mod = loaded_built_in(id)) {
         for (Preset p : mod->manifest.presets) {
             std::erase_if(p.values, [&](const auto& v) {
@@ -1581,54 +1839,67 @@ std::vector<Preset> built_in_presets(std::string_view id) {
             out.push_back(std::move(p));
         }
     }
+
     return out;
 }
 
 BuiltInSetting built_in_setting(std::string_view id, std::string_view key) {
     BuiltInSetting out;
     openrac_mod* mod = loaded_built_in(id);
+
     if (mod == nullptr) {
         return out;
     }
+
     for (const Setting& s : mod->manifest.settings) {
         if (s.key == key && (g_host == nullptr || setting_for_game(s, g_host->game))) {
             out.spec = &s;
             const auto it = mod->settings.find(s.key);
+
             out.value = it != mod->settings.end() ? it->second : s.fallback;
         }
     }
+
     return out;
 }
 
 bool set_built_in_setting(std::string_view id, std::string_view key, const std::string& literal) {
     openrac_mod* mod = loaded_built_in(id);
     const BuiltInSetting now = built_in_setting(id, key);
+
     if (mod == nullptr || now.spec == nullptr) {
         return false;
     }
+
     const std::string k(key);
+
     if (set_setting(mod, k.c_str(), now.spec->type, now.spec->type, literal) != OPENRAC_HOOK_OK) {
         return false;
     }
+
     for (const SettingsCallback& c : g_settings_callbacks) {
         if (c.mod == mod) {
             c.fn(c.user);
         }
     }
+
     return true;
 }
 
 std::string load(const Host& host) {
     static Host kept;
+
     kept = host;
     g_host = &kept;
     fill_api(kept);
     // The mods built into the program first, whatever the list says (BuiltIn).
     std::vector<std::string> built_in;
+
     if (!host.built_ins.empty()) {
         for (const BuiltIn& b : host.built_ins) {
             std::unique_ptr<openrac_mod> mod;
             std::string why;
+
             if (load_built_in(b, mod, why)) {
                 log::info("{} {} built in", mod->id, mod->version);
                 built_in.push_back(mod->id);
@@ -1638,9 +1909,11 @@ std::string load(const Host& host) {
             }
         }
     }
+
     std::vector<ListEntry> list;
     std::string text;
     std::string error;
+
     if (host.purist) {
         log::info("mods: purist mode (--no-mods), none loaded but the built-in ones");
     } else if (read_text(host.list, text) && !parse_list(text, list, error)) {
@@ -1649,59 +1922,80 @@ std::string load(const Host& host) {
         );
         list.clear();
     }
+
     if (list.empty() && built_in.empty()) {
         if (!host.purist && !text.empty() && error.empty()) {
             write_status(kept, {});
         }
+
         g_host = nullptr;
         return host.purist ? "none (purist mode)" : "none";
     }
+
     const fs::path folder = host.list.parent_path();
     std::vector<Candidate> enabled;
     std::vector<Outcome> outcomes;
+
     for (const ListEntry& e : list) {
         if (!e.enabled) {
             continue;
         }
+
         // An older copy of a mod the port now carries (the keyboard-mouse mod): not loaded.
         if (std::find(built_in.begin(), built_in.end(), e.id) != built_in.end()) {
             log::info("mod {} not loaded: it is built into OpenRAC now", e.id);
             outcomes.push_back({e.id, "", "refused", "it is built into OpenRAC now", {}});
             continue;
         }
+
         Candidate c;
+
         c.entry = e;
         std::string manifest;
+
         if (!read_text(folder / e.id / "openrac-mod.json", manifest)) {
             c.manifest_error = "it is not installed (no openrac-mod.json in its folder)";
         } else {
             c.has_manifest = parse_manifest(manifest, c.manifest, c.manifest_error);
+
             if (!c.has_manifest) {
                 c.manifest_error = "its openrac-mod.json: " + c.manifest_error;
             }
         }
+
         enabled.push_back(std::move(c));
     }
+
     if (enabled.empty() && built_in.empty()) {
         write_status(kept, outcomes);
         g_outcomes = outcomes;
         return "none";
     }
-    const Target target{host.game, host.version, platform_key(), OPENRAC_MOD_API_MAJOR, OPENRAC_MOD_API_MINOR,
-                        host.scripts != nullptr};
+
+    const Target target{
+        host.game,
+        host.version,
+        platform_key(),
+        OPENRAC_MOD_API_MAJOR,
+        OPENRAC_MOD_API_MINOR,
+        host.scripts != nullptr
+    };
     const auto decisions =
         plan(enabled, target, [&](const std::string& id, const std::string& path) {
             std::error_code e;
             return fs::is_regular_file(folder / id / fs::path(path), e);
         });
     std::vector<std::string> not_loaded;  // refused or failed here: what requires them goes too
+
     for (std::size_t i = 0; i < enabled.size(); ++i) {
         const Candidate& c = enabled[i];
         const Decision& d = decisions[i];
         Outcome o{c.entry.id, c.has_manifest ? c.manifest.version_text : "", "loaded", "", {}};
+
         for (const std::string& w : d.warnings) {
             log::warn("mod {}: {}", d.id, w);
         }
+
         if (!d.load) {
             o.state = "refused";
             o.reason = d.reason;
@@ -1713,33 +2007,50 @@ std::string load(const Host& host) {
                     break;
                 }
             }
+
             if (o.state == "loaded") {
                 std::unique_ptr<openrac_mod> mod;
+
                 if (load_one(folder, c, mod, o.state, o.reason)) {
                     o.hooks = mod->hooks;
-                    log::info("mod {} {} loaded ({}{})", mod->id, mod->version, mod->file,
-                              mod->hooks.empty() ? std::string() : ", hooks " + [&] {
-                                  std::string s;
-                                  for (const std::string& h : mod->hooks) {
-                                      s += (s.empty() ? "" : " ") + h;
-                                  }
-                                  return s;
-                              }());
+                    log::info(
+                        "mod {} {} loaded ({}{})",
+                        mod->id,
+                        mod->version,
+                        mod->file,
+                        mod->hooks.empty() ? std::string() : ", hooks " + [&] {
+                            std::string s;
+
+                            for (const std::string& h : mod->hooks) {
+                                s += (s.empty() ? "" : " ") + h;
+                            }
+                            return s;
+                        }()
+                    );
                     g_loaded.push_back(std::move(mod));
+
                     // Its assets (MODS.md, section 3): searched before the levels' own files.
                     if (!c.manifest.assets.empty()) {
                         std::error_code e;
-                        const fs::path assets = folder / c.manifest.id / fs::path(c.manifest.assets);
+
+                        const fs::path assets =
+                            folder / c.manifest.id / fs::path(c.manifest.assets);
+
                         if (fs::is_directory(assets, e)) {
                             g_asset_roots.insert(g_asset_roots.begin(), assets);
                         } else {
-                            log::warn("mod {}: its assets folder {} is missing", c.manifest.id,
-                                      c.manifest.assets);
+                            log::warn(
+                                "mod {}: its assets folder {} is missing",
+                                c.manifest.id,
+                                c.manifest.assets
+                            );
                         }
                     }
+
                     // Its on-screen pad's buttons (MODS.md, "Touch controls").
                     if (!c.manifest.touch.empty()) {
                         std::string why;
+
                         if (!touch::load_file(
                                 c.manifest.id, folder / c.manifest.id, c.manifest.touch, why
                             )
@@ -1750,24 +2061,31 @@ std::string load(const Host& host) {
                 }
             }
         }
+
         if (o.state != "loaded") {
             not_loaded.push_back(o.id);
             log::warn("mod {} not loaded: {}", o.id, o.reason);
         }
+
         outcomes.push_back(std::move(o));
     }
+
     g_frame_callbacks = !g_frames.empty() || !g_settings_callbacks.empty() || !g_weapon_ui.empty();
+
     if (host.pad_hook != nullptr) {
         *host.pad_hook = g_pads.empty() && !native_weapons_enabled() ? nullptr : run_pads;
     }
+
     if (g_views_mod != nullptr && host.set_views != nullptr) {
         log::info("mod {} draws views of the game", g_views_mod->id);
         host.set_views(&g_views);
     }
+
     if (g_vulkan_mod != nullptr && host.set_vulkan_setup != nullptr) {
         log::info("mod {} makes the Vulkan device", g_vulkan_mod->id);
         host.set_vulkan_setup(&g_vulkan);
     }
+
     for (const auto& mod : g_loaded) {
         if (mod->manifest.vulkan_queue) {
             g_vulkan_queue_declared = true;
@@ -1776,33 +2094,43 @@ std::string load(const Host& host) {
             );
         }
     }
+
     install_weapon_wheel_hooks();
     install_native_weapon_hooks();
     g_outcomes = outcomes;
+
     if (!host.purist && !host.list.empty()) {
         write_status(kept, outcomes);
     }
+
     g_images.clear();
+
     for (const auto& m : g_loaded) {
         g_images.push_back({m->id.c_str(), m->version.c_str(), m->file.c_str(), m->base});
     }
+
     crash::set_mods(g_images.data(), static_cast<int>(g_images.size()));
     set_loaded_mods_json();
     // Every mod that loads has, and the crash report knows them: each one that asked looks at the
     // others (interface 1.42).
     run_mods_loaded();
     std::string line;
+
     for (const auto& m : g_loaded) {
         line += (line.empty() ? "" : ", ") + m->id + " " + m->version
                 + (m->library == nullptr && !m->script ? " (built in)" : "");
     }
+
     const std::size_t refused = outcomes.size() - (g_loaded.size() - built_in.size());
+
     if (line.empty()) {
         line = "none";
     }
+
     if (refused > 0) {
         line += std::format(" ({} not loaded: plugins/status.json)", refused);
     }
+
     return line;
 }
 
@@ -1810,20 +2138,25 @@ VulkanStartup vulkan_startup(const fs::path& list_path, bool purist) {
     std::string text;
     std::vector<ListEntry> list;
     std::string error;
+
     if (purist || !read_text(list_path, text) || !parse_list(text, list, error)) {
         return {};
     }
+
     VulkanStartup startup;
     const fs::path folder = list_path.parent_path();
+
     for (const ListEntry& e : list) {
         std::string manifest_text;
         Manifest manifest;
+
         if (e.enabled && read_text(folder / e.id / "openrac-mod.json", manifest_text)
             && parse_manifest(manifest_text, manifest, error)) {
             startup.creates_device |= manifest.vulkan_device;
             startup.uses_queue |= manifest.vulkan_queue;
         }
     }
+
     return startup;
 }
 
@@ -1846,16 +2179,21 @@ void unload() {
 
 int rac1_weapon_hud_icon(int native_icon) {
     constexpr int base = 60000;
+
     if (native_icon <= base || native_icon > base + 36) {
         return 0;
     }
+
     auto* weapon = installed_weapon(native_icon - base);
+
     if (weapon == nullptr || weapon->def.capacity == 0) {
         return 0;
     }
+
     if (weapon->def.size >= sizeof(weapon->def) && weapon->def.hud_icon != 0) {
         return static_cast<int>(weapon->def.hud_icon);
     }
+
     return weapon->def.icon != 0 ? static_cast<int>(weapon->def.icon)
                                  : base + static_cast<int>(weapon->def.presentation);
 }
@@ -1866,9 +2204,11 @@ void run_frame_callbacks() {
     // The game in progress first (1.16): a mod's frame callback then sees its new data.
     follow_saves();
     update_native_weapons();
+
     for (const FrameCallback& c : g_frames) {
         c.fn(c.user);
     }
+
     follow_list();
 }
 
@@ -1881,6 +2221,7 @@ std::string menu_entry_label(int index) {
     if (index < 0 || index >= menu_entry_count()) {
         return {};
     }
+
     return g_menus[static_cast<std::size_t>(index)].label;
 }
 
@@ -1888,12 +2229,15 @@ bool is_mod_code_link(std::string_view url) {
     constexpr std::string_view kPrefix = "openrac://modset/";
     // A long code in a link: what the launcher's own limit on a set makes of it, and some room.
     constexpr std::size_t kLinkMax = 16 * 1024;
+
     if (!url.starts_with(kPrefix) || url.size() == kPrefix.size() || url.size() > kLinkMax) {
         return false;
     }
+
     // A short code (K7M2-9QXR) or a long one (ORMS1. and base64url): nothing a handler could read
     // as more than a code.
     const std::string_view code = url.substr(kPrefix.size());
+
     return std::all_of(code.begin(), code.end(), [](char c) {
         const bool letter = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z');
         const bool digit = c >= '0' && c <= '9';
@@ -1915,7 +2259,9 @@ void set_builtin_overlay_activity(openrac_mod* mod, bool (*active)()) {
     if (!mod || mod != g_loading || !mod->built_in) {
         return;
     }
+
     const auto callback = std::ranges::find(g_overlays, mod, &OverlayCallback::mod);
+
     if (callback != g_overlays.end()) {
         callback->active = active;
     }
@@ -1934,6 +2280,7 @@ const openrac_mod* overlay_mod() {
 void run_overlays(const openrac_overlay& overlay) {
     // The call under the game's 2D (interface 1.41) is only for the mods that asked for it.
     const bool under_hud = overlay.layer == OPENRAC_OVERLAY_LAYER_UNDER_HUD;
+
     for (const OverlayCallback& c : g_overlays) {
         if ((!under_hud || (c.phases & OPENRAC_OVERLAY_UNDER_HUD) != 0)
             && c.wanted(overlay.phase)) {
@@ -1941,6 +2288,7 @@ void run_overlays(const openrac_overlay& overlay) {
             c.fn(c.user, &overlay);
         }
     }
+
     g_overlay_mod = nullptr;
 }
 
@@ -1949,10 +2297,14 @@ bool run_menu_page(int index, const openrac_menu_frame& frame) {
     if (index < 0 || index >= menu_entry_count()) {
         return true;
     }
+
     const MenuCallback& c = g_menus[static_cast<std::size_t>(index)];
+
     g_drawing = c.mod;
     const int result = c.fn(c.user, &frame);
+
     g_drawing = nullptr;
+
     return result != OPENRAC_MENU_STAY;
 }
 
@@ -1969,6 +2321,7 @@ const UiPage* ui_page(int page) {
     if (page < 0 || page >= ui_page_count()) {
         return nullptr;
     }
+
     return &g_ui_pages[static_cast<std::size_t>(page)].page;
 }
 
@@ -1981,6 +2334,7 @@ const UiMainItem* ui_main_item(int index) {
     if (index < 0 || index >= ui_main_item_count()) {
         return nullptr;
     }
+
     return &g_ui_main[static_cast<std::size_t>(index)];
 }
 
@@ -1993,6 +2347,7 @@ const UiPauseItem* ui_pause_item(int index) {
     if (index < 0 || index >= ui_pause_item_count()) {
         return nullptr;
     }
+
     return &g_ui_pause[static_cast<std::size_t>(index)];
 }
 
@@ -2009,6 +2364,7 @@ void ui_set_cursor(int page, int item) {
     // Only a page there is, onto an item it has.
     if (page >= 0 && page < ui_page_count()) {
         UiPage& p = g_ui_pages[static_cast<std::size_t>(page)].page;
+
         p.cursor = settle_cursor(p, item);
     }
 }
@@ -2018,9 +2374,12 @@ void ui_set_choice(int page, int item, std::uint32_t choice) {
     if (page < 0 || page >= ui_page_count()) {
         return;
     }
+
     UiPage& p = g_ui_pages[static_cast<std::size_t>(page)].page;
+
     if (item >= 0 && item < static_cast<int>(p.items.size())) {
         UiItem& it = p.items[static_cast<std::size_t>(item)];
+
         if (it.kind == OPENRAC_UI_CHOICE && choice < it.choices.size()) {
             it.choice = choice;
         }
@@ -2032,7 +2391,9 @@ void ui_send(int page, openrac_ui_event event) {
     if (page < 0 || page >= ui_page_count()) {
         return;
     }
+
     const UiPageCallback& c = g_ui_pages[static_cast<std::size_t>(page)];
+
     event.size = sizeof(openrac_ui_event);
     event.cursor = c.page.cursor;
     c.fn(c.user, page, &event);
@@ -2046,15 +2407,19 @@ void tick_boundary(std::uint32_t tick) {
     if (g_tick_boundaries.empty()) {
         return;
     }
+
     g_in_tick_boundary = true;
     g_state_restored = false;
+
     for (const TickBoundaryCallback& callback : g_tick_boundaries) {
         g_tick_mod = callback.mod;
         callback.fn(callback.user, tick);
+
         if (g_state_restored) {
             break;
         }
     }
+
     g_tick_mod = nullptr;
     g_in_tick_boundary = false;
 }
@@ -2067,10 +2432,12 @@ void queue_developer_menu_action(openrac_mod* mod, std::uint32_t action) {
     if (mod == nullptr || action == 0) {
         return;
     }
+
     for (DeveloperMenu& menu : g_developer_menus) {
         if (menu.mod != mod) {
             continue;
         }
+
         // A locked row (1.28) does nothing, and a plain row to read is not pressed.
         const bool pressable = std::any_of(
             menu.items.begin(), menu.items.end(), [action](const DeveloperMenuItem& item) {
@@ -2078,25 +2445,31 @@ void queue_developer_menu_action(openrac_mod* mod, std::uint32_t action) {
                        && !(item.info && item.kind == MenuItemKind::Press);
             }
         );
+
         if (pressable) {
             menu.actions.push_back(action);
         }
+
         return;
     }
 }
 
 void set_developer_menu_value(openrac_mod* mod, std::uint32_t action, int value) {
     DeveloperMenuItem* item = mod != nullptr ? developer_menu_item(mod, action) : nullptr;
+
     if (item == nullptr || item->locked) {
         return;
     }
+
     const bool fits = item->kind == MenuItemKind::Switch
                           ? value == 0 || value == 1
                           : item->kind == MenuItemKind::Choice && value >= 0
                                 && value < static_cast<int>(item->values.size());
+
     if (!fits) {
         return;
     }
+
     item->value = value;
     queue_developer_menu_action(mod, action);
 }
@@ -2123,7 +2496,9 @@ bool holds_hook(const openrac_mod* mod, const char* name) {
     if (mod == nullptr || name == nullptr) {
         return false;
     }
+
     const char* id = g_host != nullptr ? hook_id(*g_host, name) : name;
+
     return std::any_of(mod->hooks.begin(), mod->hooks.end(), [&](const std::string& h) {
         return h == id;
     });
@@ -2133,18 +2508,24 @@ fs::path mod_file(const openrac_mod* mod, const char* path) {
     if (mod == nullptr || path == nullptr) {
         return {};
     }
+
     // "pack:<path>": a file of the edited levels' pack (pack_folder), such as a cutscene's voice.
     fs::path root = mod->dir;
+
     if (std::strncmp(path, "pack:", 5) == 0) {
         path += 5;
         const char* pack = pack_folder();
+
         root = pack != nullptr ? fs::path(pack) : fs::path();
     }
+
     if (root.empty() || !folder_path(path)) {
         return {};
     }
+
     const fs::path file = root / fs::path(std::u8string(path, path + std::strlen(path)));
     std::error_code e;
+
     return fs::is_regular_file(file, e) ? file : fs::path();
 }
 
@@ -2153,12 +2534,15 @@ void reset() {
     // No service may outlive its library: forgotten before the mods unload.
     drop_services(nullptr);
     unload();
+
     for (auto it = g_loaded.rbegin(); it != g_loaded.rend(); ++it) {
         undo(it->get());
+
         if ((*it)->library != nullptr) {
             library::close((*it)->library);
         }
     }
+
     scripts::reset();
     g_outcomes.clear();
     g_loaded.clear();
@@ -2189,15 +2573,19 @@ void reset() {
     g_in_tick_boundary = false;
     g_state_restored = false;
     g_frame_callbacks = false;
+
     if (g_host != nullptr && g_host->pad_hook != nullptr) {
         *g_host->pad_hook = nullptr;
     }
+
     if (g_host != nullptr && g_host->set_views != nullptr) {
         g_host->set_views(nullptr);
     }
+
     if (g_host != nullptr && g_host->set_vulkan_setup != nullptr) {
         g_host->set_vulkan_setup(nullptr);
     }
+
     crash::set_mods(nullptr, 0);
     g_images.clear();
     g_host = nullptr;

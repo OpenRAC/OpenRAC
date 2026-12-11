@@ -124,9 +124,11 @@ std::optional<std::string> env_string(env::Var var) {
 // (strtoull wraps it to a frame number, strtoll holds it to -2^63).
 std::optional<std::uint64_t> env_frame(env::Var var) {
     const std::optional<std::string> text = env_string(var);
+
     if (!text) {
         return std::nullopt;
     }
+
     return std::strtoull(text->c_str(), nullptr, 10);
 }
 
@@ -139,12 +141,15 @@ const Shots& shots() {
 
         // Without a ':' there is no path to write to, and no shot.
         const std::size_t colon = value ? value->find(':') : std::string_view::npos;
+
         if (colon != std::string_view::npos) {
             result.every = static_cast<std::uint64_t>(env::read_integer(value, 10, 0));
             result.prefix = std::string(value->substr(colon + 1));
         }
+
         return result;
     }();
+
     return read;
 }
 
@@ -164,12 +169,14 @@ float picture_aspect(int window_width, int window_height) {
     if (g != nullptr && g->movie_playing && window_width > 0 && window_height > 0) {
         return static_cast<float>(window_width) / static_cast<float>(window_height);
     }
+
     return settings::aspect_ratio(settings::get(), window_width, window_height);
 }
 
 // The development switches that keep one frame a tick whatever the settings say.
 bool one_frame_a_tick() {
     static const bool on = env::flag(env::Var::Uncapped) || env::flag(env::Var::NoBlend);
+
     return on;
 }
 
@@ -179,10 +186,14 @@ bool one_frame_a_tick() {
 // a refresh of a 60 or 120 Hz display would hold the tick up with them.
 platform::SwapInterval wanted_swap() {
     const settings::Settings& s = settings::get();
-    if (one_frame_a_tick() || s.frame_rate == settings::FrameRate::Original || s.vsync == settings::VSync::Off) {
+
+    if (one_frame_a_tick() || s.frame_rate == settings::FrameRate::Original
+        || s.vsync == settings::VSync::Off) {
         return platform::SwapInterval::Immediate;
     }
-    return s.vsync == settings::VSync::Adaptive ? platform::SwapInterval::Adaptive : platform::SwapInterval::VSync;
+
+    return s.vsync == settings::VSync::Adaptive ? platform::SwapInterval::Adaptive
+                                                : platform::SwapInterval::VSync;
 }
 
 platform::DisplayMode window_mode(settings::DisplayMode mode) {
@@ -199,26 +210,34 @@ platform::DisplayMode window_mode(settings::DisplayMode mode) {
 void log_hdr_frame(unsigned framebuffer, int width, int height) {
     using namespace gl;
     static int frames = 0;
+
     if (!env::flag(env::Var::HdrFrame) || ++frames % 60 != 0 || width <= 0 || height <= 0) {
         return;
     }
+
     std::vector<float> pixels(static_cast<std::size_t>(width) * height * 4, -1.0f);
+
     glBindFramebuffer(GL_READ_FRAMEBUFFER, framebuffer);
     glReadPixels(0, 0, width, height, GL_RGBA, GL_FLOAT, pixels.data());
     glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
     std::size_t above = 0;
     std::size_t below = 0;
     float brightest = 0.0f;
+
     for (std::size_t n = 0; n < pixels.size(); n += 4) {
         const float m = std::max({pixels[n], pixels[n + 1], pixels[n + 2]});
+
         above += m > 1.0f + 1.0f / 512.0f ? 1 : 0;
         below += std::min({pixels[n], pixels[n + 1], pixels[n + 2]}) < -1.0f / 512.0f ? 1 : 0;
         brightest = std::max(brightest, m);
     }
+
     if (pixels[0] < 0.0f && brightest == 0.0f) {
         return;  // not read: an 8-bit frame
     }
+
     const double count = static_cast<double>(pixels.size() / 4);
+
     log::info(
         "hdr frame {}: {:.2f}% of pixels above white, brightest {:.3f}, {:.3f}% below black",
         frames,
@@ -230,15 +249,25 @@ void log_hdr_frame(unsigned framebuffer, int width, int height) {
 
 // Draws `framebuffer` (width x height) into the window's box, black around it; `flip`: its first
 // row is the top (an uploaded picture) rather than the bottom (a rendered frame).
-void present(unsigned framebuffer, int width, int height, int window_width, int window_height, bool flip,
-             float aspect = kTvAspect) {
+void present(
+    unsigned framebuffer,
+    int width,
+    int height,
+    int window_width,
+    int window_height,
+    bool flip,
+    float aspect = kTvAspect
+) {
     using namespace gl;
+
     if (!flip) {
         log_hdr_frame(framebuffer, width, height);
     }
+
     const Box b = frame_box(window_width, window_height, aspect);
     const int y0 = flip ? b.y + b.height : b.y;
     const int y1 = flip ? b.y : b.y + b.height;
+
     renderer::blit_colour(
         "window picture",
         framebuffer,
@@ -258,22 +287,31 @@ void set_window_icon(platform::Window& window) {
     int width = 0;
     int height = 0;
     int channels = 0;
-    unsigned char* rgba = stbi_load_from_memory(openrac_icon_png, static_cast<int>(openrac_icon_png_size), &width,
-                                                &height, &channels, 4);
+
+    unsigned char* rgba = stbi_load_from_memory(
+        openrac_icon_png, static_cast<int>(openrac_icon_png_size), &width, &height, &channels, 4
+    );
+
     if (rgba == nullptr) {
         return;
     }
+
     window.set_icon(rgba, width, height);
     stbi_image_free(rgba);
 }
 
 #if defined(__linux__) || defined(__FreeBSD__)
-static bool write_file_if_changed(const std::filesystem::path& path, const void* data, std::size_t size) {
+static bool write_file_if_changed(
+    const std::filesystem::path& path, const void* data, std::size_t size
+) {
     std::error_code ec;
+
     if (std::filesystem::exists(path, ec) && std::filesystem::file_size(path, ec) == size) {
         std::ifstream current(path, std::ios::binary);
+
         if (current) {
             std::vector<char> buffer(size);
+
             if (current.read(buffer.data(), static_cast<std::streamsize>(size))) {
                 if (std::memcmp(buffer.data(), data, size) == 0) {
                     return false;
@@ -281,20 +319,26 @@ static bool write_file_if_changed(const std::filesystem::path& path, const void*
             }
         }
     }
+
     std::filesystem::create_directories(path.parent_path(), ec);
     std::ofstream out(path, std::ios::binary | std::ios::trunc);
+
     if (!out) {
         return false;
     }
+
     out.write(reinterpret_cast<const char*>(data), static_cast<std::streamsize>(size));
+
     return out.good();
 }
 
 static void ensure_linux_desktop_integration(const std::string& game_id) {
     const std::optional<std::string> home = env::system_variable("HOME");
+
     if (!home || home->empty()) {
         return;
     }
+
     const std::filesystem::path home_path = *home;
     const std::filesystem::path icons_base = home_path / ".local/share/icons/hicolor";
     const std::filesystem::path app_dir = home_path / ".local/share/applications";
@@ -311,13 +355,18 @@ static void ensure_linux_desktop_integration(const std::string& game_id) {
     const std::string prog_id = "openrac-" + game_id;
 
     if (openrac_icon_png_size > 0) {
-        icons_changed |= write_file_if_changed(icon_dir / (app_id + ".png"), openrac_icon_png, openrac_icon_png_size);
-        icons_changed |= write_file_if_changed(icon_dir / (prog_id + ".png"), openrac_icon_png, openrac_icon_png_size);
+        icons_changed |= write_file_if_changed(
+            icon_dir / (app_id + ".png"), openrac_icon_png, openrac_icon_png_size
+        );
+        icons_changed |= write_file_if_changed(
+            icon_dir / (prog_id + ".png"), openrac_icon_png, openrac_icon_png_size
+        );
     }
 
     // Resolve current executable path for desktop entry.
     std::error_code ec;
     std::filesystem::path exe_path = std::filesystem::canonical("/proc/self/exe", ec);
+
     if (ec || exe_path.empty()) {
         exe_path = prog_id;
     }
@@ -338,30 +387,39 @@ static void ensure_linux_desktop_integration(const std::string& game_id) {
         entry += "Categories=Game;\n";
         entry += "StartupNotify=true\n";
         entry += "StartupWMClass=" + wm_class + "\n";
+
         if (hidden) {
             entry += "NoDisplay=true\n";
         }
+
         return entry;
     };
 
     const std::string dev_entry = make_entry(app_id, false);
     const std::string prog_entry = make_entry(prog_id, true);
 
-    entries_changed |= write_file_if_changed(app_dir / (app_id + ".desktop"), dev_entry.data(), dev_entry.size());
-    entries_changed |= write_file_if_changed(app_dir / (prog_id + ".desktop"), prog_entry.data(), prog_entry.size());
+    entries_changed |=
+        write_file_if_changed(app_dir / (app_id + ".desktop"), dev_entry.data(), dev_entry.size());
+    entries_changed |= write_file_if_changed(
+        app_dir / (prog_id + ".desktop"), prog_entry.data(), prog_entry.size()
+    );
 
     // Refresh system caches if files were added or modified
     if (icons_changed) {
         if (std::system(nullptr)) {
-            std::string cmd = "gtk-update-icon-cache -f -t \"" + icons_base.string() + "\" >/dev/null 2>&1 &";
+            std::string cmd =
+                "gtk-update-icon-cache -f -t \"" + icons_base.string() + "\" >/dev/null 2>&1 &";
             (void)std::system(cmd.c_str());
         }
     }
+
     if (entries_changed || icons_changed) {
         if (std::system(nullptr)) {
-            std::string cmd1 = "update-desktop-database \"" + app_dir.string() + "\" >/dev/null 2>&1 &";
+            std::string cmd1 =
+                "update-desktop-database \"" + app_dir.string() + "\" >/dev/null 2>&1 &";
             (void)std::system(cmd1.c_str());
             std::string cmd2 = "kbuildsycoca6 >/dev/null 2>&1 &";
+
             (void)std::system(cmd2.c_str());
         }
     }
@@ -410,12 +468,17 @@ bool open(
     // the first moment the window is there.
     SDL_SetHint(SDL_HINT_ANDROID_TRAP_BACK_BUTTON, "1");
 #endif
-    g->sdl = std::make_unique<platform::Platform>(platform::kVideo | platform::kGamepad | platform::kAudio);
+    g->sdl = std::make_unique<platform::Platform>(
+        platform::kVideo | platform::kGamepad | platform::kAudio
+    );
+
     if (!g->sdl->ok()) {
         error = g->sdl->error();
         return false;
     }
+
     platform::WindowConfig config;
+
     config.title = OPENRAC_GAME_TITLE;
 
     if (openrac_game_map != nullptr) {
@@ -431,6 +494,7 @@ bool open(
     const char* video_driver = SDL_GetCurrentVideoDriver();
     const std::string_view driver = video_driver ? video_driver : "unknown";
     const bool offscreen = driver == "offscreen" || driver == "dummy";
+
     config.hidden = env::flag(env::Var::Hidden);
 #if !defined(__ANDROID__)
     // A first start covers the screen; checks and tools (a hidden window, no real display) keep
@@ -440,14 +504,18 @@ bool open(
     }
 #endif
     const settings::Settings& chosen = settings::get();
+
     if (chosen.window_width >= 320 && chosen.window_height >= 240) {
         // The window as the player left it.
         config.width = chosen.window_width;
         config.height = chosen.window_height;
-    } else if (chosen.aspect != settings::Aspect::Standard && chosen.aspect != settings::Aspect::Window) {
+    } else if (chosen.aspect != settings::Aspect::Standard
+               && chosen.aspect != settings::Aspect::Window) {
         // A window of the picture's shape.
-        config.width = static_cast<int>(std::lround(static_cast<float>(config.height) * picture_aspect(0, 0)));
+        config.width =
+            static_cast<int>(std::lround(static_cast<float>(config.height) * picture_aspect(0, 0)));
     }
+
     config.mode = window_mode(chosen.display_mode);
     config.display = chosen.monitor;
     // The game is drawn by a graphics card or not at all: a software rasteriser shows a level at a
@@ -464,12 +532,15 @@ bool open(
 #endif
     config.gpu_breadcrumbs = chosen.gpu_breadcrumbs;
     g->hdr_at_start = config.hdr;
+
     if (!vulkan_on_game_thread) {
         config.vulkan_device_work = [](std::function<void()> job) {
             run_vulkan_graphics(std::move(job));
         };
     }
+
     g->window = platform::Window::open(config, error);
+
     if (!g->window) {
         return false;
     }
@@ -490,16 +561,19 @@ bool open(
     SDL_Window* const window = g->window->sdl();
     const auto flags = SDL_GetWindowFlags(window);
     const bool fullscreen = (flags & SDL_WINDOW_FULLSCREEN) != 0;
+
     const char* mode = offscreen                     ? "offscreen"
                        : (flags & SDL_WINDOW_HIDDEN) ? "hidden"
                        : fullscreen                  ? "borderless fullscreen"
                                                      : "windowed";
     const auto display = SDL_GetDisplayForWindow(window);
+
     const char* const name = display ? SDL_GetDisplayName(display) : nullptr;
     // SDL's Windows video driver never sets SDL_WINDOW_OCCLUDED.
     const bool occluded = (flags & SDL_WINDOW_OCCLUDED) != 0;
     const char* occlusion = driver == "windows" ? "unknown" : (occluded ? "yes" : "no");
     int width = 0, height = 0;
+
     g->window->drawable_size(width, height);
     log::info(
         "display startup: {} (SDL driver {}, display {}, {}x{} drawable, keyboard focus {}, "
@@ -519,10 +593,12 @@ bool open(
     g->aspect_custom_x = chosen.aspect_custom_x;
     g->aspect_custom_y = chosen.aspect_custom_y;
     std::string missing;
+
     if (!gl::load(platform::Window::gl_loader(), missing)) {
         error = "OpenGL functions missing: " + missing;
         return false;
     }
+
     // [debug tools] The renderer's GL calls counted from here on (renderer/gl/gl_stats.h).
     renderer::gl_stats::install(platform::Window::gl_loader());
     // OpenGL's drawn states noted, to draw them again at each level's load (renderer/gl/gl_warmup.h).
@@ -536,6 +612,7 @@ bool open(
 #endif
     // A texture pack's KTX2 pictures are transcoded, as they load, to the blocks this GPU reads.
     const renderer::BlockFormat blocks = renderer::TexturePool::gpu_block_format();
+
     renderer::texture_pack::set_block_format(blocks);
     log::info(
         "graphics: texture pack KTX2 pictures kept as {}",
@@ -546,16 +623,21 @@ bool open(
     // A PCSX2 pack's DDS pictures with mip levels stay in their own BC1 to BC3 blocks where the GPU
     // reads them, as PCSX2 keeps them; else they are decoded to RGBA8.
     const bool s3tc = renderer::TexturePool::takes_blocks(renderer::BlockFormat::Bc1);
+
     renderer::pcsx2_pack::take_blocks(s3tc);
     log::info("graphics: PCSX2 pack DDS pictures kept as {}", s3tc ? "BC1-BC3" : "RGBA8");
-    log::info("graphics: up to {} samples a pixel, anisotropy up to {:.0f}; the swap {}", 
-              renderer::FrameBuffer::max_samples(), renderer::TexturePool::max_anisotropy(),
-              g->swap == platform::SwapInterval::Immediate ? "does not wait"
-              : g->swap == platform::SwapInterval::Adaptive ? "waits for the display (adaptive)"
-                                                            : "waits for the display");
+    log::info(
+        "graphics: up to {} samples a pixel, anisotropy up to {:.0f}; the swap {}",
+        renderer::FrameBuffer::max_samples(),
+        renderer::TexturePool::max_anisotropy(),
+        g->swap == platform::SwapInterval::Immediate  ? "does not wait"
+        : g->swap == platform::SwapInterval::Adaptive ? "waits for the display (adaptive)"
+                                                      : "waits for the display"
+    );
     log::info(
         "graphics: world depth uses the {} path", renderer::precise_depth() ? "precise" : "normal"
     );
+
     // A weak GPU draws as the console did by default: no multisampling, its own distances.
     if (settings::first_start_graphics(g->window->gl_renderer(), config.hidden || offscreen)) {
         log::info("graphics: a low-end GPU, so no multisampling and the game's own draw distance");
@@ -563,6 +645,7 @@ bool open(
 #if defined(OPENRAC_IOS)
     platform::set_background_handler(drain_graphics_for_background);
 #endif
+
     return true;
 }
 
@@ -575,8 +658,10 @@ void mobys_drawn(std::span<const std::uint8_t> ram, std::uint32_t first, int cou
     if (!g) {
         return;
     }
+
     const int level = openrac_game_loaded_overlay();
     const host::GameState camera = g->render.profile->read_state(ram, level);
+
     for (int i = 0; i < count; ++i) {
         g->moby_cameras.emplace_back(first + static_cast<std::uint32_t>(i) * 0x100u, camera);
     }
@@ -592,9 +677,12 @@ void world_drawn(std::span<const std::uint8_t> ram) {
     if (!g || g->world_camera) {
         return;
     }
+
     const int level = openrac_game_loaded_overlay();
+
     g->world_camera = g->render.profile->read_state(ram, level);
     g->world_shrubs.reset();
+
     if (settings::get().original_draw_distance()) {
         g->world_shrubs = g->render.profile->shrub_draws(ram, level);
     }
@@ -617,43 +705,56 @@ bool show_picture(const std::uint8_t* rgba, int width, int height, float black) 
     if (!finish_render()) {
         return false;
     }
+
     if (!g || width <= 0 || height <= 0) {
         return true;
     }
+
     SDL_Event event;
+
     while (platform::poll_event(event)) {
         if (event.type == SDL_EVENT_QUIT) {
             return false;
         }
+
         if (debug_overlay::event(event)) {
             continue;  // [debug tools]
         }
+
         g->input.handle_event(event);
     }
+
     apply_mouse_capture();
     g->input.update();
     const crash::BreadcrumbScope breadcrumbs(static_cast<std::int64_t>(g->index));
+
     crash::breadcrumb(black > 0.0f ? "picture fade frame" : "picture frame");
     stats::begin_frame(stats::FrameKind::Picture, g->index);  // [debug tools]
 
     // The fade, on the bytes as the chip's black quad blends them: C * (1 - coverage).
     std::vector<std::uint8_t> pixels(rgba, rgba + static_cast<std::size_t>(width) * height * 4);
+
     if (black > 0.0f) {
         const float keep = black >= 1.0f ? 0.0f : 1.0f - black;
+
         for (std::size_t i = 0; i < pixels.size(); i += 4) {
             for (int c = 0; c < 3; ++c) {
                 pixels[i + c] = static_cast<std::uint8_t>(static_cast<float>(pixels[i + c]) * keep);
             }
         }
     }
+
     int window_width = 0;
     int window_height = 0;
+
     g->window->drawable_size(window_width, window_height);
     const std::uint64_t index = g->index++;
     const auto frame = static_cast<std::int64_t>(index);
+
     run_graphics(
         [&] {
             std::string error;
+
             if (g->picture.width() != width || g->picture.height() != height) {
                 g->picture.create(width, height, error);
             }
@@ -663,8 +764,10 @@ bool show_picture(const std::uint8_t* rgba, int width, int height, float black) 
         },
         frame
     );
+
     if (shots().due(index)) {
         const std::string path = shots().prefix + std::to_string(index) + ".png";
+
         scene::write_png_later(
             path,
             width,
@@ -673,6 +776,7 @@ bool show_picture(const std::uint8_t* rgba, int width, int height, float black) 
             std::format("frame {} written to {}", index, path)
         );
     }
+
     draw_touch_pad(window_width, window_height);
     {
         // [debug tools] The overlay over a picture too (no renderer or camera then).
@@ -691,6 +795,7 @@ bool show_picture(const std::uint8_t* rgba, int width, int height, float black) 
         debug_overlay::draw(shown);
     }
     swap_rendered_frame(frame);
+
     return true;
 }
 
@@ -701,12 +806,15 @@ std::uint32_t text(int id) {
     if (const std::uint32_t page = mod_ui::text(id); page != 0) {
         return page;
     }
+
     if (const std::uint32_t page = exit_menu::text(id); page != 0) {
         return page;
     }
+
     if (const std::uint32_t own = options_menu::text(id); own != 0) {
         return own;
     }
+
     return mod_menu::text(id);
 }
 
@@ -720,6 +828,7 @@ void close() {
 #endif
     if (g) {
         const bool finished = finish_render();
+
         // Keep the mod's game-thread policy through teardown, after release_views clears it.
         const bool release_on_worker =
             finished && g->render_worker && !mods::vulkan_needs_game_thread();
@@ -754,6 +863,7 @@ void close() {
             release_split_views(g->render);
             g->render.renderer.reset();
             g->render.scene.release();
+
             if (g->window) {
                 g->window->close_vulkan();
             }
@@ -764,4 +874,3 @@ void close() {
 }
 
 }  // namespace openrac::frontend
-

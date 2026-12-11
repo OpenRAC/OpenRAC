@@ -90,15 +90,19 @@ enum class RowPress {
 // (+0x108, +0x10C).
 inline RowPress row_press(std::uint32_t raw, std::uint32_t all, float x, float y) {
     constexpr std::uint32_t kCross = 0x0040, kRight = 0x2000, kLeft = 0x8000;
+
     if (((raw | all) & kCross) != 0) {
         return RowPress::Cross;
     }
+
     if ((raw & (kLeft | kRight)) != 0) {
         return (raw & kRight) != 0 ? RowPress::Right : RowPress::Left;
     }
+
     if ((all & (kLeft | kRight)) != 0 && std::fabs(x) > std::fabs(y)) {
         return (all & kRight) != 0 ? RowPress::Right : RowPress::Left;
     }
+
     return RowPress::None;
 }
 

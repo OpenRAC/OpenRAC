@@ -23,7 +23,8 @@ namespace openrac::frontend::pause_options {
 
 constexpr std::uint32_t kPageState = 0x3C;
 constexpr std::uint32_t kPageFocus = 0x40;
-constexpr std::int32_t kOptionsState = 8;  // menu_system.state while the pause Options page is current
+constexpr std::int32_t kOptionsState =
+    8;  // menu_system.state while the pause Options page is current
 
 // The pause Options page's list screen, when `page` (menu_system.current) is that page and its focus
 // is set; 0 for any other page. `read` reads a 32-bit word of game memory.
@@ -32,6 +33,7 @@ std::uint32_t options_list(Read32 read, std::uint32_t page) {
     if (page == 0 || static_cast<std::int32_t>(read(page + kPageState)) != kOptionsState) {
         return 0;
     }
+
     return read(page + kPageFocus);
 }
 
@@ -61,26 +63,36 @@ std::uint32_t options_stream(Read32 read, std::uint32_t page, std::uint32_t list
     if (page == 0 || count <= 0) {
         return 0;
     }
+
     for (std::uint32_t at = 0x44; at < 0x7C; at += 4) {
         const std::uint32_t screen = read(page + at);
+
         if (screen == 0 || screen == list) {
             continue;
         }
+
         const std::uint32_t entries = read(screen + kStreamEntries);
+
         if (entries < 0x100000u || entries >= 0x2000000u || (entries & 3) != 0
-            || (read(screen + kStreamFlags) & kStreamOtherIndex) != 0 || read(screen + kStreamBuffer) == 0) {
+            || (read(screen + kStreamFlags) & kStreamOtherIndex) != 0
+            || read(screen + kStreamBuffer) == 0) {
             continue;
         }
+
         bool plausible = true;
+
         for (int i = 0; i < count && plausible; ++i) {
             const std::uint32_t entry = entries + kStreamEntryBytes * static_cast<std::uint32_t>(i);
             const std::uint32_t sectors = read(entry + 4);
+
             plausible = read(entry) != 0 && sectors != 0 && sectors <= kMaxSectors;
         }
+
         if (plausible) {
             return screen;
         }
     }
+
     return 0;
 }
 
@@ -92,6 +104,7 @@ inline void entries_with_extra(
 ) {
     before = before < 0 ? 0 : before > count ? count : before;
     int o = 0;
+
     for (int i = 0; i <= count; ++i) {
         if (i == before) {
             for (int e = 0; e < extra; ++e, ++o) {
@@ -99,6 +112,7 @@ inline void entries_with_extra(
                 out[2 * o + 1] = 0;
             }
         }
+
         if (i < count) {
             out[2 * o] = game[2 * i];
             out[2 * o + 1] = game[2 * i + 1];

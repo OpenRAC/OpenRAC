@@ -25,7 +25,13 @@ namespace openrac::mods::scripts {
 // What the loader lends the scripts: the same functions a native mod gets (mods.cpp), and what to
 // do when a script mod stops on an error or its budget.
 struct Services {
-    int (*hook)(openrac_mod* mod, const char* name, const char* signature, void* replacement, void** original);
+    int (*hook)(
+        openrac_mod* mod,
+        const char* name,
+        const char* signature,
+        void* replacement,
+        void** original
+    );
     int (*on_frame)(openrac_mod* mod, openrac_frame_fn fn, void* user);
     int (*on_pad)(openrac_mod* mod, openrac_pad_fn fn, void* user);
     void (*log)(openrac_mod* mod, int level, const char* text);
@@ -53,7 +59,7 @@ struct Services {
 struct Mod {
     openrac_mod* handle = nullptr;
     std::string id;
-    std::filesystem::path folder;      // the mod's own folder: its scripts, and what require() reads
+    std::filesystem::path folder;  // the mod's own folder: its scripts, and what require() reads
     std::vector<std::string> scripts;  // the manifest's, run in order
     std::map<std::string, SettingValue> settings;
     std::string game, version, platform, api;
@@ -61,7 +67,12 @@ struct Mod {
 
 // Makes the mod's state and runs its scripts, which take their hooks and callbacks as they run.
 // False, and why, when a script does not compile, raises an error or runs over its budget.
-bool load(const Mod& mod, const openrac_script_binding* binding, const Services& services, std::string& reason);
+bool load(
+    const Mod& mod,
+    const openrac_script_binding* binding,
+    const Services& services,
+    std::string& reason
+);
 
 // Closes one mod's state and frees its places in the chains (after the loader has put the slots it
 // took back): a mod whose load failed.

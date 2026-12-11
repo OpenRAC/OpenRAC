@@ -175,15 +175,22 @@ constexpr Words kNotConnected = {
 // 4 Spanish, 5 Italian); English for a game without one.
 int language() {
     const openrac_front_end* fe = openrac_game_front_end;
+
     if (fe == nullptr || fe->language == 0) {
         return 0;
     }
+
     switch (GREF(std::int32_t, fe->language)) {
-        case 2: return 1;
-        case 3: return 2;
-        case 4: return 3;
-        case 5: return 4;
-        default: return 0;
+        case 2:
+            return 1;
+        case 3:
+            return 2;
+        case 4:
+            return 3;
+        case 5:
+            return 4;
+        default:
+            return 0;
     }
 }
 
@@ -194,20 +201,24 @@ std::string translated(const std::string& text, int lang) {
     if (lang == 0) {
         return text;
     }
+
     for (const Words& w : kWords) {
         if (text == w.text[0]) {
             return w.text[lang];
         }
     }
+
     for (const Words* w : {&kCustom, &kAnisotropic}) {
         if (text.starts_with(w->text[0])) {
             return w->text[lang] + text.substr(std::strlen(w->text[0]));
         }
     }
+
     if (text.ends_with(kNotConnected.text[0])) {
         return text.substr(0, text.size() - std::strlen(kNotConnected.text[0]))
                + kNotConnected.text[lang];
     }
+
     return text;
 }
 
@@ -225,24 +236,31 @@ std::string game_text(const std::string& utf8) {
         char32_t letter;
         unsigned char code;
     } kCodes[] = {
-        {U'á', 0x84}, {U'à', 0x85}, {U'â', 0x86}, {U'ä', 0x87}, {U'é', 0x8C}, {U'è', 0x8D}, {U'ê', 0x8E},
-        {U'ë', 0x8F}, {U'í', 0x94}, {U'ì', 0x95}, {U'î', 0x96}, {U'ï', 0x97}, {U'ó', 0x9C}, {U'ò', 0x9D},
-        {U'ô', 0x9E}, {U'ö', 0x9F}, {U'ú', 0xA4}, {U'ù', 0xA5}, {U'û', 0xA6}, {U'ü', 0xA7}, {U'Á', 0x80},
-        {U'À', 0x81}, {U'Â', 0x82}, {U'Ä', 0x83}, {U'É', 0x88}, {U'È', 0x89}, {U'Ê', 0x8A}, {U'Ë', 0x8B},
-        {U'Í', 0x90}, {U'Ì', 0x91}, {U'Î', 0x92}, {U'Ï', 0x93}, {U'Ó', 0x98}, {U'Ò', 0x99}, {U'Ô', 0x9A},
-        {U'Ö', 0x9B}, {U'Ú', 0xA0}, {U'Ù', 0xA1}, {U'Û', 0xA2}, {U'Ü', 0xA3}, {U'Ñ', 0xA8}, {U'ñ', 0xA9},
+        {U'á', 0x84}, {U'à', 0x85}, {U'â', 0x86}, {U'ä', 0x87}, {U'é', 0x8C}, {U'è', 0x8D},
+        {U'ê', 0x8E}, {U'ë', 0x8F}, {U'í', 0x94}, {U'ì', 0x95}, {U'î', 0x96}, {U'ï', 0x97},
+        {U'ó', 0x9C}, {U'ò', 0x9D}, {U'ô', 0x9E}, {U'ö', 0x9F}, {U'ú', 0xA4}, {U'ù', 0xA5},
+        {U'û', 0xA6}, {U'ü', 0xA7}, {U'Á', 0x80}, {U'À', 0x81}, {U'Â', 0x82}, {U'Ä', 0x83},
+        {U'É', 0x88}, {U'È', 0x89}, {U'Ê', 0x8A}, {U'Ë', 0x8B}, {U'Í', 0x90}, {U'Ì', 0x91},
+        {U'Î', 0x92}, {U'Ï', 0x93}, {U'Ó', 0x98}, {U'Ò', 0x99}, {U'Ô', 0x9A}, {U'Ö', 0x9B},
+        {U'Ú', 0xA0}, {U'Ù', 0xA1}, {U'Û', 0xA2}, {U'Ü', 0xA3}, {U'Ñ', 0xA8}, {U'ñ', 0xA9},
         {U'Ç', 0xAA}, {U'ç', 0xAB}, {U'ß', 0xAC}, {U'¡', 0xAE}, {U'¿', 0xAF},
     };
+
     std::string out;
+
     for (std::size_t i = 0; i < utf8.size();) {
         const auto c = static_cast<unsigned char>(utf8[i]);
+
         if (c < 0x80 || (c & 0xE0) != 0xC0 || i + 1 >= utf8.size()) {
             out += static_cast<char>(c);
             ++i;
             continue;
         }
-        const char32_t letter = ((c & 0x1Fu) << 6) | (static_cast<unsigned char>(utf8[i + 1]) & 0x3Fu);
+
+        const char32_t letter =
+            ((c & 0x1Fu) << 6) | (static_cast<unsigned char>(utf8[i + 1]) & 0x3Fu);
         i += 2;
+
         for (const auto& k : kCodes) {
             if (k.letter == letter) {
                 out += static_cast<char>(k.code);
@@ -250,6 +268,7 @@ std::string game_text(const std::string& utf8) {
             }
         }
     }
+
     return out;
 }
 
@@ -260,17 +279,21 @@ namespace {
 template <typename T, std::size_t N>
 T stepped(const T (&list)[N], T current, int by, std::size_t count = N) {
     count = std::min(count, N);
+
     for (std::size_t i = 0; i < count; ++i) {
         if (list[i] == current) {
-            return list[(i + count + static_cast<std::size_t>(by + static_cast<int>(count))) % count];
+            return list
+                [(i + count + static_cast<std::size_t>(by + static_cast<int>(count))) % count];
         }
     }
+
     return list[0];
 }
 
 template <typename E>
 E stepped_enum(E current, int by) {
     const int count = static_cast<int>(E::Count);
+
     return static_cast<E>((static_cast<int>(current) + by + count) % count);
 }
 
@@ -278,14 +301,17 @@ E stepped_enum(E current, int by) {
 template <std::size_t N>
 std::size_t offered(const int (&list)[N], int most) {
     std::size_t count = 1;
+
     while (count < N && list[count] <= most) {
         ++count;
     }
+
     return count;
 }
 
 std::string value_of(int row) {
     const settings::Settings& s = settings::get();
+
     switch (row) {
         case kDisplayMode:
             return settings::name(s.display_mode);
@@ -293,10 +319,13 @@ std::string value_of(int row) {
             if (s.monitor == 0) {
                 return "Window's own";
             }
+
             const auto all = platform::displays();
+
             if (static_cast<std::size_t>(s.monitor) > all.size()) {
                 return std::format("{} (not connected)", s.monitor);
             }
+
             const platform::DisplayInfo& d = all[static_cast<std::size_t>(s.monitor - 1)];
             return std::format("{}: {}x{} {:.0f} Hz", s.monitor, d.width, d.height, d.refresh_rate);
         }
@@ -308,14 +337,16 @@ std::string value_of(int row) {
             return settings::name(s.hud);
         case kRenderScale:
             // As a factor: the game's font draws a pad button for the percent sign.
-            return s.render_scale % 100 == 0 ? std::format("{}x", s.render_scale / 100)
-                                             : std::format("{:.2f}x", static_cast<float>(s.render_scale) / 100.0f);
+            return s.render_scale % 100 == 0
+                       ? std::format("{}x", s.render_scale / 100)
+                       : std::format("{:.2f}x", static_cast<float>(s.render_scale) / 100.0f);
         case kMsaa:
             return s.msaa > 1 ? std::format("{}x", s.msaa) : std::string("Off");
         case kAnisotropy: {
             if (s.anisotropy == 0) {
                 return "Auto";
             }
+
             return s.anisotropy > 1 ? std::format("Anisotropic {}x", s.anisotropy)
                                     : std::string("Trilinear");
         }
@@ -333,7 +364,8 @@ std::string value_of(int row) {
         case kFrameRate:
             return settings::frame_rate_name(s);
         case kFrameCap:
-            return s.frame_rate == settings::FrameRate::Capped ? std::to_string(s.frame_cap) : std::string("Off");
+            return s.frame_rate == settings::FrameRate::Capped ? std::to_string(s.frame_cap)
+                                                               : std::string("Off");
         case kLowLatency:
             return s.low_latency_frames ? "On" : "Off";
         case kShowFps:
@@ -354,6 +386,7 @@ std::string value_of(int row) {
 // A row moved to its next value (by = 1: Cross or Right) or its last one (by = -1: Left).
 void step_value(int row, int by) {
     settings::Settings& s = settings::get();
+
     switch (row) {
         case kDisplayMode:
             s.display_mode = stepped_enum(s.display_mode, by);
@@ -374,8 +407,12 @@ void step_value(int row, int by) {
             s.render_scale = stepped(settings::kRenderScales, s.render_scale, by);
             break;
         case kMsaa:
-            s.msaa = stepped(settings::kSampleCounts, s.msaa, by,
-                             offered(settings::kSampleCounts, renderer::FrameBuffer::max_samples()));
+            s.msaa = stepped(
+                settings::kSampleCounts,
+                s.msaa,
+                by,
+                offered(settings::kSampleCounts, renderer::FrameBuffer::max_samples())
+            );
             break;
         case kAnisotropy: {
             // Auto (0) first, then what the graphics card offers.
@@ -410,6 +447,7 @@ void step_value(int row, int by) {
             constexpr int kCaps = static_cast<int>(std::size(settings::kFrameCaps));
             const int count = kCaps + 3;
             int at = 1;
+
             if (s.frame_rate == settings::FrameRate::Original) {
                 at = 0;
             } else if (s.frame_rate == settings::FrameRate::Unlimited) {
@@ -417,14 +455,19 @@ void step_value(int row, int by) {
             } else if (s.frame_rate == settings::FrameRate::Capped) {
                 // A cap of the player's own between two of the list's: from the one below it.
                 at = 2;
+
                 while (at - 2 + 1 < kCaps && settings::kFrameCaps[at - 2 + 1] <= s.frame_cap) {
                     ++at;
                 }
-                if (by < 0 && settings::kFrameCaps[at - 2] != s.frame_cap && s.frame_cap > settings::kFrameCaps[0]) {
+
+                if (by < 0 && settings::kFrameCaps[at - 2] != s.frame_cap
+                    && s.frame_cap > settings::kFrameCaps[0]) {
                     ++at;  // going down from between two: to the one below, not past it
                 }
             }
+
             at = (at + by + count) % count;
+
             if (at == 0) {
                 s.frame_rate = settings::FrameRate::Original;
             } else if (at == 1) {
@@ -435,6 +478,7 @@ void step_value(int row, int by) {
                 s.frame_rate = settings::FrameRate::Capped;
                 s.frame_cap = settings::kFrameCaps[at - 2];
             }
+
             break;
         }
         case kFrameCap:
@@ -442,8 +486,11 @@ void step_value(int row, int by) {
             if (s.frame_rate != settings::FrameRate::Capped) {
                 s.frame_rate = settings::FrameRate::Capped;
             } else {
-                s.frame_cap = std::clamp(s.frame_cap + by * 5, settings::kFrameCapMin, settings::kFrameCapMax);
+                s.frame_cap = std::clamp(
+                    s.frame_cap + by * 5, settings::kFrameCapMin, settings::kFrameCapMax
+                );
             }
+
             break;
         case kLowLatency:
             s.low_latency_frames = !s.low_latency_frames;
@@ -514,18 +561,21 @@ constexpr gaddr kItemBytes = 12;  // an Options list item: label, action, page, 
 constexpr int kMaxItems = 8;
 
 struct Native {
-    gaddr items = 0;   // the Options list's items with the Video page's added, when the game's lack it
+    gaddr items =
+        0;  // the Options list's items with the Video page's added, when the game's lack it
     gaddr items_for = 0;  // the game's items those were made from (each program has its own copy)
-    gaddr rows = 0;    // the kShown rows the game is given, and the end
-    gaddr flags = 0;   // a byte per row shown
-    gaddr labels = 0;  // kShown strings of kTextBytes
-    gaddr values = 0;  // kShown strings of kTextBytes
-    int top = 0;       // the first row shown
+    gaddr rows = 0;       // the kShown rows the game is given, and the end
+    gaddr flags = 0;      // a byte per row shown
+    gaddr labels = 0;     // kShown strings of kTextBytes
+    gaddr values = 0;     // kShown strings of kTextBytes
+    int top = 0;          // the first row shown
 };
+
 Native n;
 
 void put_text(gaddr at, const std::string& text) {
     char* p = static_cast<char*>(G(at));
+
     std::snprintf(p, kTextBytes, "%s", game_text(translated(text, language())).c_str());
 }
 
@@ -533,14 +583,17 @@ void build() {
     if (n.rows != 0) {
         return;
     }
+
     n.rows = openrac_guest_static(kRowBytes * (kShown + 1));
     n.flags = openrac_guest_static(8);
     n.labels = openrac_guest_static(kTextBytes * kShown);
     n.values = openrac_guest_static(kTextBytes * kShown);
     std::memset(G(n.rows), 0, kRowBytes * (kShown + 1));
     std::memset(G(n.flags), 0, 8);
+
     for (int i = 0; i < kShown; ++i) {
         const gaddr row = n.rows + kRowBytes * static_cast<gaddr>(i);
+
         GREF(std::int32_t, row + 0x00) = kTextFirst + i;
         GREF(std::uint32_t, row + 0x04) = n.flags + static_cast<gaddr>(i);
         GREF(std::int32_t, row + 0x08) = kTextFirst + kShown + i;
@@ -555,36 +608,53 @@ void list_video_page(const openrac_front_end& fe) {
     if (fe.video_item == 0 || GREF(std::uint32_t, fe.options_list + 0x34) != fe.options_items) {
         return;
     }
+
     if (n.items != 0 && n.items_for != fe.options_items) {
         n.items = 0;  // another program's list: the boot program's, or another level's
     }
+
     if (n.items == 0) {
         n.items_for = fe.options_items;
         int count = 0;
         bool has_video = false;
-        while (count < kMaxItems && GREF(std::int16_t, fe.options_items + kItemBytes * static_cast<gaddr>(count)) != 0) {
-            has_video |= GREF(std::uint32_t, fe.options_items + kItemBytes * static_cast<gaddr>(count) + 4) == fe.video_page;
+
+        while (count < kMaxItems
+               && GREF(std::int16_t, fe.options_items + kItemBytes * static_cast<gaddr>(count))
+                      != 0) {
+            has_video |=
+                GREF(std::uint32_t, fe.options_items + kItemBytes * static_cast<gaddr>(count) + 4)
+                == fe.video_page;
             ++count;
         }
+
         if (has_video) {
             n.items = fe.options_items;
             return;
         }
+
         // Language, Video, Sound: the Video page's item second, where PAL's list has it.
         n.items = openrac_guest_static(kItemBytes * static_cast<gaddr>(count + 2));
         const gaddr own = fe.options_items;
         const int before = count > 0 ? 1 : 0;
+
         std::memcpy(G(n.items), G(own), kItemBytes * static_cast<gaddr>(before));
-        std::memcpy(G(n.items + kItemBytes * static_cast<gaddr>(before)), G(fe.video_item), kItemBytes);
-        std::memcpy(G(n.items + kItemBytes * static_cast<gaddr>(before + 1)), G(own + kItemBytes * static_cast<gaddr>(before)),
-                    kItemBytes * static_cast<gaddr>(count - before));
+        std::memcpy(
+            G(n.items + kItemBytes * static_cast<gaddr>(before)), G(fe.video_item), kItemBytes
+        );
+        std::memcpy(
+            G(n.items + kItemBytes * static_cast<gaddr>(before + 1)),
+            G(own + kItemBytes * static_cast<gaddr>(before)),
+            kItemBytes * static_cast<gaddr>(count - before)
+        );
     }
+
     GREF(std::uint32_t, fe.options_list + 0x34) = n.items;
 }
 
 bool update(const openrac_front_end& fe) {
     build();
     list_video_page(fe);
+
     if (GREF(std::uint32_t, fe.video_list + 0x34) == fe.video_rows) {
         GREF(std::uint32_t, fe.video_list + 0x34) = n.rows;
         GREF(std::int32_t, fe.video_list + 0x38) = 0;
@@ -593,31 +663,40 @@ bool update(const openrac_front_end& fe) {
         GREF(std::int32_t, fe.video_page + 4 * 4) = fe.sound_hint_seq;
         GREF(std::uint32_t, fe.video_page + 0x44 + 4 * 4) = fe.sound_hint;
     }
+
     // The cursor, as the game moved it this tick.
     std::int32_t& cursor = GREF(std::int32_t, fe.video_list + 0x38);
+
     cursor = std::clamp(cursor, 0, kShown - 1);
     bool changed = false;
+
     for (int i = 0; i < kShown; ++i) {
         std::uint8_t& pressed = GREF(std::uint8_t, n.flags + static_cast<gaddr>(i));
+
         if (pressed != 0) {
             pressed = 0;
             page_step(n.top + i, 1);
             changed = true;
         }
     }
+
     // Left and Right, while the page is open with its list in hand.
     const gaddr page = GREF(std::uint32_t, fe.page_menu + 4);
+
     if (page == fe.video_page && GREF(std::uint32_t, page + 0x40) == fe.video_list
         && GREF(std::int32_t, fe.video_list + 0x3C) == 0) {
         // Not the stick pushed up or down onto a row, which the game also makes Left or Right.
         const RowPress press = row_press(fe.pad);
+
         if (press == RowPress::Left || press == RowPress::Right) {
             page_step(n.top + cursor, press == RowPress::Right ? 1 : -1);
             changed = true;
         }
     }
+
     // Fewer rows than before (a row that does nothing now is left out): the window back in them.
     n.top = std::max(0, std::min(n.top, page_rows() - kShown));
+
     // The window follows the cursor: a row short of each end while there are more that way.
     if (cursor == kShown - 1 && n.top + kShown < page_rows()) {
         ++n.top;
@@ -626,13 +705,16 @@ bool update(const openrac_front_end& fe) {
         --n.top;
         ++cursor;
     }
+
     for (int i = 0; i < kShown; ++i) {
         put_text(n.labels + kTextBytes * static_cast<gaddr>(i), page_label(n.top + i));
         put_text(n.values + kTextBytes * static_cast<gaddr>(i), page_value(n.top + i));
     }
+
     if (changed) {
         settings::save();
     }
+
     return changed;
 }
 
@@ -649,13 +731,17 @@ std::uint32_t text(int id) {
     if (id >= kTextVideo && id < kTextVideo + kPauseTexts && pause_texts != 0) {
         return pause_texts + kTextBytes * static_cast<gaddr>(id - kTextVideo);
     }
+
     if (id >= kPauseRowText && id < kPauseRowText + 2 * kPauseRows && pause_rows_text != 0) {
         return pause_rows_text + kTextBytes * static_cast<gaddr>(id - kPauseRowText);
     }
+
     if (n.rows == 0 || id < kTextFirst || id >= kTextFirst + 2 * kShown) {
         return 0;
     }
+
     const int i = id - kTextFirst;
+
     return i < kShown ? n.labels + kTextBytes * static_cast<gaddr>(i)
                       : n.values + kTextBytes * static_cast<gaddr>(i - kShown);
 }
@@ -676,12 +762,12 @@ std::uint32_t text(int id) {
  * program (each has its own menu data). */
 namespace pause_page {
 
-constexpr std::int16_t kSoundText = 20258;   // the Options items' "Sound" and "Camera"
+constexpr std::int16_t kSoundText = 20258;  // the Options items' "Sound" and "Camera"
 constexpr std::int16_t kCameraText = 20259;
-constexpr gaddr kPageBytes = 0x88;           // MenuPage
-constexpr gaddr kScreenBytes = 0x80;         // what of the Camera list widget is copied
+constexpr gaddr kPageBytes = 0x88;    // MenuPage
+constexpr gaddr kScreenBytes = 0x80;  // what of the Camera list widget is copied
 constexpr gaddr kChoiceBytes = 0x18;
-constexpr gaddr kTitleBytes = 0x58;          // the Camera page's title box: +0x34 its text
+constexpr gaddr kTitleBytes = 0x58;           // the Camera page's title box: +0x34 its text
 constexpr int kShownHere = page::kPauseRows;  // the rows shown at once
 static_assert(kShownHere == kPauseRowsShown);
 
@@ -698,25 +784,33 @@ struct Made {
     int extra = 1;           // the items after Sound: Video's and the mods'
 
     gaddr hints_for = 0, hints = 0;  // the Options hint box's texts by item, with Video's
-    gaddr pictures_for = 0, pictures = 0;  // the Options picture stream's entries by item, with Video's
+    gaddr pictures_for = 0,
+          pictures = 0;  // the Options picture stream's entries by item, with Video's
     int top = 0;
 };
+
 Made m;
 
 // ---- Menu item mapping ----
 
 int count_items(gaddr items, gaddr* camera, gaddr* sound) {
     int count = 0;
-    while (count < 16 && GREF(std::int16_t, items + page::kItemBytes * static_cast<gaddr>(count)) != 0) {
+
+    while (count < 16
+           && GREF(std::int16_t, items + page::kItemBytes * static_cast<gaddr>(count)) != 0) {
         const gaddr it = items + page::kItemBytes * static_cast<gaddr>(count);
+
         if (GREF(std::int16_t, it) == kCameraText) {
             *camera = it;
         }
+
         if (GREF(std::int16_t, it) == kSoundText) {
             *sound = it;
         }
+
         ++count;
     }
+
     return count;
 }
 
@@ -725,22 +819,29 @@ int count_items(gaddr items, gaddr* camera, gaddr* sound) {
 gaddr hint_screen(gaddr options_page, int count) {
     for (gaddr at = 0x44; at < 0x7C; at += 4) {
         const gaddr screen = GREF(std::uint32_t, options_page + at);
+
         if (screen == 0) {
             continue;
         }
+
         const gaddr list = GREF(std::uint32_t, screen + 0x34);
+
         if (list < 0x100000u || list >= 0x2000000u || (list & 3) != 0) {
             continue;
         }
+
         int n = 0;
+
         while (n <= count && GREF(std::int32_t, list + 4 * static_cast<gaddr>(n)) > 0
                && GREF(std::int32_t, list + 4 * static_cast<gaddr>(n)) < 0x7000) {
             ++n;
         }
+
         if (n == count && GREF(std::int32_t, list + 4 * static_cast<gaddr>(n)) == 0) {
             return screen;
         }
     }
+
     return 0;
 }
 
@@ -752,90 +853,117 @@ Rows make_rows(gaddr camera, gaddr sound, int title_text, int row_text) {
     const gaddr camera_page = GREF(std::uint32_t, camera + 4);
     const gaddr camera_list = GREF(std::uint32_t, camera_page + 0x40);
     Rows r;
+
     r.page = openrac_guest_static(kPageBytes);
     r.list = openrac_guest_static(kScreenBytes);
     r.rows = openrac_guest_static(kChoiceBytes * (kShownHere + 1));
     r.values = openrac_guest_static(4 * kShownHere);
     std::memcpy(G(r.page), G(camera_page), kPageBytes);
     std::memcpy(G(r.list), G(camera_list), kScreenBytes);
+
     if (sound != 0) {
         // The Sound page's frames for the list and the boxes around it: tall enough for five rows
         // (the Camera page's hold three). The title's stays the Camera page's.
         const gaddr sound_page = GREF(std::uint32_t, sound + 4);
+
         std::memcpy(G(r.page + 4), G(sound_page + 4), 4 * 4);
     }
+
     // The title box, the screen after the page in the level's data, with the page's title.
     const gaddr camera_title = camera_page + kPageBytes;
+
     r.title = openrac_guest_static(kTitleBytes);
     std::memcpy(G(r.title), G(camera_title), kTitleBytes);
     GREF(std::int32_t, r.title + 0x34) = title_text;
+
     for (gaddr at = 0x40; at < 0x7C; at += 4) {
         if (GREF(std::uint32_t, r.page + at) == camera_title) {
             GREF(std::uint32_t, r.page + at) = r.title;
         }
     }
+
     for (gaddr at = 0x40; at < 0x7C; at += 4) {  // the focus and the screens: the rows for Camera's
         if (GREF(std::uint32_t, r.page + at) == camera_list) {
             GREF(std::uint32_t, r.page + at) = r.list;
         }
     }
+
     std::memset(G(r.rows), 0, kChoiceBytes * (kShownHere + 1));
+
     for (int i = 0; i < kShownHere; ++i) {
         const gaddr row = r.rows + kChoiceBytes * static_cast<gaddr>(i);
+
         GREF(std::int32_t, row + 0x00) = row_text + i;
         GREF(std::uint32_t, row + 0x04) = r.values + 4 * static_cast<gaddr>(i);
+
         for (gaddr k = 0; k < 3; ++k) {
             GREF(std::int32_t, row + 0x08 + 4 * k) = row_text + kShownHere + i;
         }
+
         GREF(std::int32_t, r.values + 4 * static_cast<gaddr>(i)) = 1;
     }
+
     GREF(std::uint32_t, r.list + 0x34) = r.rows;
     GREF(std::int32_t, r.list + 0x38) = 0;
+
     return r;
 }
 
 void make(gaddr items) {
     gaddr camera = 0, sound = 0;
     const int count = count_items(items, &camera, &sound);
+
     m = Made{};
     m.items_for = items;
+
     if (page::pause_rows_text == 0) {
         page::pause_rows_text = openrac_guest_static(page::kTextBytes * 2 * kShownHere);
     }
+
     if (page::pause_texts == 0) {
         page::pause_texts = openrac_guest_static(page::kTextBytes * page::kPauseTexts);
     }
+
     // Each time: in the language the game has now.
     page::put_text(page::pause_texts, "Video");
     page::put_text(page::pause_texts + page::kTextBytes, "Video Options");
-    page::put_text(page::pause_texts + 2 * page::kTextBytes, "Change the display, picture and frame rate");
+    page::put_text(
+        page::pause_texts + 2 * page::kTextBytes, "Change the display, picture and frame rate"
+    );
     const Rows video = make_rows(camera, sound, page::kTextVideo + 1, page::kPauseRowText);
+
     m.page = video.page;
     m.list = video.list;
     m.rows = video.rows;
     m.values = video.values;
     // The mods' items' pages: their texts are mod_ui's.
     const int mods_count = std::min(mods::ui_pause_item_count(), OPENRAC_UI_PAUSE_ITEMS_MAX);
+
     for (int i = 0; i < mods_count; ++i) {
         m.mods.push_back(
             make_rows(camera, sound, mod_ui::pause_title_text(), mod_ui::pause_row_text())
         );
     }
+
     m.extra = 1 + mods_count;
     // The items: the game's, and Video after Sound (before Camera when there is no Sound), then the
     // mods'.
     const gaddr after = sound != 0 ? sound : camera - page::kItemBytes;
     const int before = static_cast<int>((after - items) / page::kItemBytes) + 1;
+
     m.items = openrac_guest_static(page::kItemBytes * static_cast<gaddr>(count + 1 + m.extra));
     std::memcpy(G(m.items), G(items), page::kItemBytes * static_cast<gaddr>(before));
+
     for (int e = 0; e < m.extra; ++e) {
         const gaddr item = m.items + page::kItemBytes * static_cast<gaddr>(before + e);
+
         std::memcpy(G(item), G(camera), page::kItemBytes);
         GREF(std::int16_t, item) =
             static_cast<std::int16_t>(e == 0 ? page::kTextVideo : mod_ui::pause_item_text(e - 1));
         GREF(std::uint32_t, item + 4) =
             e == 0 ? m.page : m.mods[static_cast<std::size_t>(e - 1)].page;
     }
+
     std::memcpy(
         G(m.items + page::kItemBytes * static_cast<gaddr>(before + m.extra)),
         G(items + page::kItemBytes * static_cast<gaddr>(before)),
@@ -851,27 +979,34 @@ void hints(gaddr options_page, gaddr game_items) {
     gaddr camera = 0, sound = 0;
     const int count = count_items(game_items, &camera, &sound);
     const gaddr screen = hint_screen(options_page, count);
+
     if (screen == 0) {
         return;
     }
+
     const gaddr list = GREF(std::uint32_t, screen + 0x34);
+
     if (m.hints_for != list) {
         const gaddr after = sound != 0 ? sound : camera - page::kItemBytes;
         const int before = static_cast<int>((after - game_items) / page::kItemBytes) + 1;
+
         m.hints_for = list;
         m.hints = openrac_guest_static(4 * static_cast<gaddr>(count + 1 + m.extra));
         std::memcpy(G(m.hints), G(list), 4 * static_cast<gaddr>(before));
         GREF(std::int32_t, m.hints + 4 * static_cast<gaddr>(before)) = page::kTextVideo + 2;
+
         for (int e = 1; e < m.extra; ++e) {  // a mod's item: its label
             GREF(std::int32_t, m.hints + 4 * static_cast<gaddr>(before + e)) =
                 mod_ui::pause_item_text(e - 1);
         }
+
         std::memcpy(
             G(m.hints + 4 * static_cast<gaddr>(before + m.extra)),
             G(list + 4 * static_cast<gaddr>(before)),
             4 * static_cast<gaddr>(count - before + 1)
         );
     }
+
     GREF(std::uint32_t, screen + 0x34) = m.hints;
 }
 
@@ -880,15 +1015,21 @@ void hints(gaddr options_page, gaddr game_items) {
 void pictures(gaddr options_page, gaddr list, gaddr game_items) {
     gaddr camera = 0, sound = 0;
     const int count = count_items(game_items, &camera, &sound);
-    const gaddr screen = pause_options::options_stream([](gaddr at) { return GREF(std::uint32_t, at); }, options_page,
-                                                       list, count);
+
+    const gaddr screen = pause_options::options_stream(
+        [](gaddr at) { return GREF(std::uint32_t, at); }, options_page, list, count
+    );
+
     if (screen == 0) {
         return;
     }
+
     const gaddr entries = GREF(std::uint32_t, screen + pause_options::kStreamEntries);
+
     if (m.pictures_for != entries) {
         const gaddr after = sound != 0 ? sound : camera - page::kItemBytes;
         const int before = static_cast<int>((after - game_items) / page::kItemBytes) + 1;
+
         m.pictures_for = entries;
         m.pictures = openrac_guest_static(
             pause_options::kStreamEntryBytes * static_cast<gaddr>(count + m.extra)
@@ -901,6 +1042,7 @@ void pictures(gaddr options_page, gaddr list, gaddr game_items) {
             static_cast<std::uint32_t*>(G(m.pictures))
         );
     }
+
     GREF(std::uint32_t, screen + pause_options::kStreamEntries) = m.pictures;
 }
 
@@ -910,11 +1052,14 @@ void pictures(gaddr options_page, gaddr list, gaddr game_items) {
 void options_items(gaddr page) {
     const gaddr list =
         pause_options::options_list([](gaddr at) { return GREF(std::uint32_t, at); }, page);
+
     if (list == 0) {
         return;
     }
+
     const gaddr items = GREF(std::uint32_t, list + 0x34);
     gaddr camera = 0, sound = 0;
+
     if (items != 0 && items == m.items) {
         // Ours already, given before the game entered the page: the picture box gets its buffer
         // only then, so its entries are taken now.
@@ -922,11 +1067,13 @@ void options_items(gaddr page) {
         pictures(page, list, m.items_for);
         return;
     }
+
     if (items != 0 && count_items(items, &camera, &sound) > 0 && camera != 0) {
         if (m.items_for != items) {
             make(items);
             m.hints_for = 0;
         }
+
         hints(page, items);
         pictures(page, list, items);
         GREF(std::uint32_t, list + 0x34) = m.items;
@@ -935,23 +1082,29 @@ void options_items(gaddr page) {
 
 bool update(gaddr page_menu, gaddr pad) {
     const gaddr shown = GREF(std::uint32_t, page_menu + 4);
+
     if (shown == 0) {
         // Between pages (menu_system.current 0, .next the page coming): the Options page gets its
         // items before the game enters it, or its rows first show without Video and move on the
         // next frame.
         const gaddr next = GREF(std::uint32_t, page_menu + 8);
+
         if (next != 0 && next != m.page) {
             options_items(next);
         }
+
         return false;
     }
+
     if (std::any_of(m.mods.begin(), m.mods.end(), [&](const Rows& r) { return r.page == shown; })) {
         return false;  // a mod's page: mod_ui.cpp's
     }
+
     if (shown != m.page || m.page == 0) {
         options_items(shown);
         return false;
     }
+
     // The port's Video page.
     page::build();
     bool changed = false;
@@ -959,8 +1112,10 @@ bool update(gaddr page_menu, gaddr pad) {
     // what the player pressed counts, not the stick pushed up or down onto a row (row_press).
     const RowPress press = row_press(pad);
     bool stepped = false;
+
     for (int i = 0; i < kShownHere; ++i) {
         std::int32_t& v = GREF(std::int32_t, m.values + 4 * static_cast<gaddr>(i));
+
         if (v != 1) {
             if (press != RowPress::None) {
                 const int by = press == RowPress::Left    ? -1
@@ -970,17 +1125,23 @@ bool update(gaddr page_menu, gaddr pad) {
                 changed = true;
                 stepped = true;
             }
+
             v = 1;
         }
     }
+
     std::int32_t& cursor = GREF(std::int32_t, m.list + 0x38);
+
     cursor = std::clamp(cursor, 0, kShownHere - 1);
+
     // Left and Right step the setting too, when the widget did not.
     if (!stepped && (press == RowPress::Left || press == RowPress::Right)) {
         page_step(m.top + cursor, press == RowPress::Right ? 1 : -1);
         changed = true;
     }
+
     m.top = std::max(0, std::min(m.top, page_rows() - kShownHere));
+
     if (cursor == kShownHere - 1 && m.top + kShownHere < page_rows()) {
         ++m.top;
         --cursor;
@@ -988,6 +1149,7 @@ bool update(gaddr page_menu, gaddr pad) {
         --m.top;
         ++cursor;
     }
+
     for (int i = 0; i < kShownHere; ++i) {
         page::put_text(
             page::pause_rows_text + page::kTextBytes * static_cast<gaddr>(i), page_label(m.top + i)
@@ -997,9 +1159,11 @@ bool update(gaddr page_menu, gaddr pad) {
             page_value(m.top + i)
         );
     }
+
     if (changed) {
         settings::save();
     }
+
     return changed;
 }
 
@@ -1008,6 +1172,7 @@ bool update(gaddr page_menu, gaddr pad) {
 // The game's front end, when its program describes one with a Video options page.
 const openrac_front_end* front_end() {
     const openrac_front_end* fe = openrac_game_front_end;
+
     return fe != nullptr && fe->video_list != 0 ? fe : nullptr;
 }
 
@@ -1039,9 +1204,11 @@ namespace {
 // The game pages' rows: the in-game menu's entries marked for them.
 std::optional<menu::Id> page_row(int row) {
     const std::vector<menu::Id> rows = debug_overlay::game_page_entries();
+
     if (row < 0 || row >= static_cast<int>(rows.size())) {
         return std::nullopt;
     }
+
     return rows[static_cast<std::size_t>(row)];
 }
 
@@ -1053,11 +1220,13 @@ int page_rows() {
 
 std::string page_label(int row) {
     const auto id = page_row(row);
+
     return id ? debug_overlay::game_page_label(*id) : std::string();
 }
 
 std::string page_value(int row) {
     const auto id = page_row(row);
+
     return id ? debug_overlay::game_page_value(*id) : std::string();
 }
 
@@ -1069,20 +1238,24 @@ void page_step(int row, int by) {
 
 bool update(int loaded_overlay) {
     const openrac_front_end* fe = front_end();
+
     if (fe == nullptr) {
         return false;
     }
+
     if (fe->video_mode != 0) {
         // The port runs every version at 60 Hz: the game is kept in its own 60 Hz mode (the byte
         // 0; nonzero is PAL's 50 Hz), which its title loop makes the video mode and the next
         // level's time base, as choosing 60 Hz in its menu would.
         GREF(std::uint8_t, fe->video_mode) = 0;
     }
+
     if (loaded_overlay != OPENRAC_OVERLAY_EXE) {
         // In a level: the pause menu's own Options page, on the level program's menu data.
         return loaded_overlay >= 0 && fe->page_menu != 0
                && pause_page::update(OPENRAC_DATA(fe->page_menu), fe->pad);
     }
+
     // A game that describes no Video page here (Going Commando's is its host C) has none of these
     // widgets: their words would be read and written at the bottom of game memory.
     return fe->video_page != 0 && page::update(*fe);
@@ -1105,12 +1278,15 @@ PauseRows pause_rows(int index) {
     if (index < 0 || index >= static_cast<int>(pause_page::m.mods.size())) {
         return {};
     }
+
     const pause_page::Rows& r = pause_page::m.mods[static_cast<std::size_t>(index)];
+
     return {r.page, r.list, r.rows, r.values, r.title};
 }
 
 std::uint32_t options_items() {
     const openrac_front_end* fe = front_end();
+
     return fe != nullptr && page::n.items != fe->options_items ? page::n.items : 0;
 }
 

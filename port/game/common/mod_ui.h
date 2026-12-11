@@ -48,9 +48,11 @@ inline PauseRow pause_row(
     std::uint32_t choice
 ) {
     PauseRow row{label, ""};
+
     if (is_choice && !choices.empty()) {
         row.value = choices[std::min<std::size_t>(choice, choices.size() - 1)];
     }
+
     return row;
 }
 
@@ -61,6 +63,7 @@ inline PauseRow pause_row(
 inline void pause_scroll(int& top, std::int32_t& cursor, int count, int rows) {
     top = std::clamp(top, 0, std::max(count - rows, 0));
     cursor = std::clamp<std::int32_t>(cursor, 0, std::max(std::min(count - top, rows) - 1, 0));
+
     if (cursor == rows - 1 && top + rows < count) {
         ++top;
         --cursor;

@@ -14,13 +14,17 @@ public:
     template <class Resolve>
     std::uint32_t resolve(std::uint32_t pixels, std::uint32_t palette, Resolve&& uncached) {
         const std::uint64_t address = (std::uint64_t(palette) << 32) | pixels;
+
         for (const Entry& entry : entries_) {
             if (entry.address == address) {
                 return entry.texture;
             }
         }
+
         const std::uint32_t texture = uncached(pixels, palette);
+
         entries_.push_back({address, texture});
+
         return texture;
     }
 

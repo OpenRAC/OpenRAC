@@ -148,7 +148,7 @@ private:
     scene::FlyCamera m_fly;      // Shared free-flight movement used by the level viewer.
     scene::CameraGlide m_glide;  // The way back to the game's camera.
     bool m_active = false;       // Whether the fly pose was initialised for this activation.
-    int m_level = -1;        // Prevents stale poses from surviving level travel.
+    int m_level = -1;            // Prevents stale poses from surviving level travel.
     std::uint64_t m_placement_serial = 0;
     float m_orbit_distance = 0;  // Photo mode's orbit: the eye's distance from the pivot.
     float m_orbit_height = 0;    // How far the orbit's centre is raised above the pivot.

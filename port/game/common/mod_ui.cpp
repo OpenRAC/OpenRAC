@@ -293,6 +293,7 @@ State s;
 // The game's front end, when its program describes what the pages are made of.
 const openrac_front_end* front_end() {
     const openrac_front_end* fe = openrac_game_front_end;
+
     return fe != nullptr && fe->main_page != 0 && fe->options_page != 0 && fe->language_page != 0
                    && fe->language_title != 0 && fe->language_list != 0 && fe->prompt != 0
                    && fe->page_menu != 0 && fe->menu_cue != nullptr
@@ -317,6 +318,7 @@ gaddr text_at(int id) {
 // glyphs kept, any other control character a space, as long as a text's room.
 std::string game_line(const std::string& utf8) {
     std::string text = options_menu::game_text(utf8);
+
     std::replace_if(
         text.begin(),
         text.end(),
@@ -327,6 +329,7 @@ std::string game_line(const std::string& utf8) {
         ' '
     );
     text.resize(std::min<std::size_t>(text.size(), kTextBytes - 1));
+
     return text;
 }
 
@@ -349,6 +352,7 @@ int page_text(int game, int index) {
 // A copy of `from`'s `bytes` in a new widget.
 gaddr copy_widget(gaddr from, gaddr bytes) {
     const gaddr to = openrac_guest_static(kWidgetBytes);
+
     std::memset(G(to), 0, kWidgetBytes);
     std::memcpy(G(to), G(from), bytes);
     return to;
@@ -449,6 +453,7 @@ void put_rows(gaddr page) {
 
     for (std::size_t r = 0; r < n; ++r) {
         const auto slot = static_cast<gaddr>(kRowSlots[r]);
+
         GREF(std::int32_t, page + kSeqs + 4 * slot) = kRowSeqs[r];
         put_word(page + kScreens + 4 * slot, s.rows[r]);
         put_word(s.rows[r] + kListUp, s.rows[(r + n - 1) % n]);
@@ -466,6 +471,7 @@ gaddr make_exit_row(const openrac_front_end& fe, gaddr options) {
     );
     s.exit_widget = copy_widget(options, kListBytes);
     put_word(s.exit_widget + kListItems, s.exit_item);
+
     return s.exit_widget;
 }
 
@@ -508,6 +514,7 @@ void patch_main(const openrac_front_end& fe) {
     for (int i = 0; i < count; ++i) {
         const mods::UiMainItem& item = *mods::ui_main_item(i);
         const auto index = static_cast<std::size_t>(i);
+
         s.main_items[index] = openrac_guest_static(kItemBytes * 2);
         std::memset(G(s.main_items[index]), 0, kItemBytes * 2);
         put_text(kMainTexts + i, item.label);
@@ -577,12 +584,14 @@ void follow_switch(const openrac_front_end& fe) {
 
     if (s.follow_page == 0 && !switching && next != 0 && s.extra_rows > 0) {
         const bool out = current == fe.main_page && next != fe.main_page;
+
         const bool back = next == fe.main_page && current != 0 && current != fe.main_page
                           && word(current + kBack) == fe.main_page;
         const gaddr page = out ? next : back ? current : 0;
 
         for (int r = 0; page != 0 && r < s.extra_rows; ++r) {
             std::int32_t& seq = page_seq(page, kRowSlots[static_cast<std::size_t>(kGameRows + r)]);
+
             s.follow_seqs[static_cast<std::size_t>(r)] = seq;
             seq = page_seq(page, options);
         }
@@ -599,6 +608,7 @@ void follow_switch(const openrac_front_end& fe) {
         for (int r = 0; r < s.extra_rows; ++r) {
             const int slot = kRowSlots[static_cast<std::size_t>(kGameRows + r)];
             const std::int32_t own = s.follow_seqs[static_cast<std::size_t>(r)];
+
             page_seq(s.follow_page, slot) = own;
 
             if (s.follow_seen && s.follow_out && current == s.follow_page) {
@@ -654,6 +664,7 @@ int mod_page_of(int game) {
     }
 
     const mods::UiMainItem* item = mods::ui_main_item(game);
+
     return item != nullptr ? item->page : -1;
 }
 
@@ -666,6 +677,7 @@ std::string item_line(const mods::UiItem& item, bool under_cursor) {
     const std::string& value =
         item.choices[std::min<std::size_t>(item.choice, item.choices.size() - 1)];
     const std::string shown = under_cursor ? "< " + value + " >" : value;
+
     return item.label.empty() ? shown : item.label + "  " + shown;
 }
 
@@ -676,12 +688,14 @@ void show(int game, int page) {
     const mods::UiPage* p = mods::ui_page(page);
     static const mods::UiPage kEmpty;
     const mods::UiPage& content = p != nullptr ? *p : kEmpty;
+
     put_text(page_text(game, 0), content.title);
     const int count = std::min<int>(static_cast<int>(content.items.size()), OPENRAC_UI_ITEMS_MAX);
 
     for (int i = 0; i < count; ++i) {
         const mods::UiItem& item = content.items[static_cast<std::size_t>(i)];
         const int id = page_text(game, 1 + i);
+
         put_text(id, item_line(item, i == content.cursor));
         // Disabled ones dim, as the game's locked entries; lines of text as the rest.
         const std::int16_t action =
@@ -697,6 +711,7 @@ void show(int game, int page) {
     // The footer: the answers while a question is open, else the mod's lines, else the game's
     // hints. A footer that changed starts in its large font again.
     const bool answers = s.asking && game == s.game;
+
     std::vector<std::string> key =
         answers ? std::vector<std::string>{std::string(1, '\x01')} : content.footer;
 
@@ -753,6 +768,7 @@ const std::array<float, kFitSlots.size()>& needs(const openrac_front_end& fe, in
     }
 
     const auto normal = glyphs(fe, kNormalFont);
+
     const auto width = [&](const std::string& utf8, std::span<const std::uint8_t> font) {
         return menu_fit::text_width(game_line(utf8), font);
     };
@@ -787,6 +803,7 @@ const std::array<float, kFitSlots.size()>& needs(const openrac_front_end& fe, in
         menu_fit::needed_width(items, menu_fit::kListPadding),
         menu_fit::needed_width(footer, menu_fit::kFooterPadding),
     };
+
     return n.width;
 }
 
@@ -801,6 +818,7 @@ float target(const openrac_front_end& fe, int game) {
 
     const auto& need = needs(fe, page);
     const gaddr seqs = s.pages[static_cast<std::size_t>(game)].page + kSeqs;
+
     std::array<menu_fit::Frame, kFitSlots.size()> frames{};
 
     for (std::size_t i = 0; i < kFitSlots.size(); ++i) {
@@ -808,6 +826,7 @@ float target(const openrac_front_end& fe, int game) {
 
         if (seq >= 0 && seq < static_cast<std::int32_t>(s.fit.bases.size())) {
             const Base& b = s.fit.bases[static_cast<std::size_t>(seq)];
+
             frames[i] = {b.width, b.centre, need[i]};
         }
     }
@@ -882,6 +901,7 @@ void stretch_moby(Stretched& st, float by) {
 // A frame moby as the game made it again.
 void release(Stretched& st) {
     const gaddr moby = st.moby;
+
     GREF(float, moby + kMobyPosition + kAcross) = st.position_y;
 
     for (std::size_t r = 0; r < st.row_y.size(); ++r) {
@@ -963,6 +983,7 @@ void fit_frames(const openrac_front_end& fe) {
 
         const auto left = static_cast<float>(GREF(std::int32_t, menu + kTimer));
         const float done = std::clamp((kSwitchTicks - left + 1.0f) / kSwitchTicks, 0.0f, 1.0f);
+
         f.by = f.from + (f.to - f.from) * done;
     } else {
         const int game = game_page_of(word(menu + kCurrent));
@@ -979,6 +1000,7 @@ void fit_frames(const openrac_front_end& fe) {
             // For OPENRAC_LOG=verbose: what the page's texts need and the stretch it takes.
             if (t != f.logged || game != f.game || page != f.page) {
                 const auto& n = needs(fe, page);
+
                 log::verbose(
                     "mod ui: page {} needs title {}, list {}, footer {}: stretch {}",
                     page,
@@ -1050,6 +1072,7 @@ bool row_middle(const openrac_front_end& fe, int slot, std::int32_t seq, float& 
     middle = (GREF(float, frame + kCornerFirst + kUpward)
               + GREF(float, frame + kCornerOpposite + kUpward))
              / 2.0f;
+
     return true;
 }
 
@@ -1105,6 +1128,7 @@ void raise_rows(const openrac_front_end& fe) {
         const auto left = static_cast<float>(GREF(std::int32_t, menu + kTimer));
         const float ticks = kSwitchTicks - left + 1.0f;  // this one's included
         const float done = std::clamp(ticks / kSwitchTicks, 0.0f, 1.0f);
+
         // Away, they merge as the frames shrink and then go; back, they come out of Options at its
         // smallest and grow with it into their rows.
         apart = std::clamp(
@@ -1112,6 +1136,7 @@ void raise_rows(const openrac_front_end& fe) {
         );
         hidden = s.follow_page != 0 && (s.follow_out ? ticks > kMergedAway : ticks < kMergedBack);
         const bool out = word(menu + kPrevious) == fe.main_page;
+
         goal = coming == out ? (coming ? 1.0f : 0.0f) : (coming ? done : 1.0f - done);
         r.by = goal;
     } else {
@@ -1198,6 +1223,7 @@ void cue(const openrac_front_end& fe, int sound) {
 
 void send(int page, std::uint32_t kind, int item = -1, int value = 0, std::uint32_t tag = 0) {
     openrac_ui_event e{};
+
     e.kind = kind;
     e.item = item;
     e.value = value;
@@ -1211,6 +1237,7 @@ void ask(const openrac_front_end& fe, const std::string& question, std::uint32_t
     const GamePage& g = s.pages[static_cast<std::size_t>(s.game)];
     // A newline is the game's (0x01).
     std::string text = options_menu::game_text(question);
+
     std::replace(text.begin(), text.end(), '\n', '\x01');
     std::snprintf(static_cast<char*>(G(s.question)), kTextBytes * 4, "%s", text.c_str());
     s.asking = true;
@@ -1229,6 +1256,7 @@ void answer(const openrac_front_end& fe, bool yes) {
     }
 
     const GamePage& g = s.pages[static_cast<std::size_t>(s.game)];
+
     s.asking = false;
     GREF(std::int32_t, fe.page_menu + kPromptKind) = s.kind;
     put_word(g.page + kScreens + 4 * kListSlot, g.list);
@@ -1311,11 +1339,13 @@ int step_cursor(const mods::UiPage& p, int by) {
 // The buttons pressed this tick, with the directions repeated while held.
 std::uint16_t take_pressed() {
     std::uint16_t pressed = s.pressed;
+
     s.pressed = 0;
 
     for (std::size_t d = 0; d < kDirections.size(); ++d) {
         const std::uint16_t b = kDirections[d];
         int& t = s.held_for[d];
+
         t = (s.held & b) != 0 ? t + 1 : 0;
 
         if (t > kRepeatAfter && (t - kRepeatAfter) % kRepeatEvery == 0) {
@@ -1335,6 +1365,7 @@ void step_choice(const openrac_front_end& fe, const mods::UiItem& item, int inde
 
     const int n = static_cast<int>(item.choices.size());
     const int value = ((static_cast<int>(item.choice) + by) % n + n) % n;
+
     mods::ui_set_choice(s.shown, index, static_cast<std::uint32_t>(value));
     cue(fe, OPENRAC_UI_SOUND_SELECT);
     send(s.shown, OPENRAC_UI_CHANGE, index, value);
@@ -1348,6 +1379,7 @@ void input(const openrac_front_end& fe) {
     if (s.asking) {
         if ((pressed & (kCross | kTriangle)) != 0) {
             const bool yes = (pressed & kCross) != 0;
+
             cue(fe, yes ? OPENRAC_UI_SOUND_SELECT : OPENRAC_UI_SOUND_PAGE);
             answer(fe, yes);
         }
@@ -1371,6 +1403,7 @@ void input(const openrac_front_end& fe) {
     }
 
     const int at = p->cursor;
+
     const mods::UiItem* item = at >= 0 && at < static_cast<int>(p->items.size())
                                    ? &p->items[static_cast<std::size_t>(at)]
                                    : nullptr;
@@ -1380,6 +1413,7 @@ void input(const openrac_front_end& fe) {
         step_choice(fe, *item, at, (pressed & kLeft) != 0 ? -1 : 1);
     } else if (item != nullptr && item->kind == OPENRAC_UI_BUTTON && (pressed & kCross) != 0) {
         const bool disabled = (item->flags & OPENRAC_UI_DISABLED) != 0;
+
         cue(fe, disabled ? OPENRAC_UI_SOUND_DENIED : OPENRAC_UI_SOUND_SELECT);
 
         if (!disabled) {
@@ -1484,6 +1518,7 @@ void put(int id, const std::string& utf8) {
 
 void tell(std::uint32_t kind, int item = -1, int value = 0, std::uint32_t tag = 0) {
     openrac_ui_event e{};
+
     e.kind = kind;
     e.item = item;
     e.value = value;
@@ -1495,6 +1530,7 @@ void answer(bool yes) {
     if (!p.asking) {
         return;
     }
+
     p.asking = false;
     tell(OPENRAC_UI_ANSWER, -1, yes ? 1 : 0, p.tag);
 }
@@ -1506,10 +1542,12 @@ void change(int item) {
         answer(false);
         tell(OPENRAC_UI_HIDE);
     }
+
     p.item = item;
     p.shown = -1;
     p.top = 0;
     p.taken = 0;
+
     if (const mods::UiPauseItem* it = mods::ui_pause_item(item); it != nullptr) {
         p.shown = it->page;
         put_word(options_menu::pause_rows(item).list + kCursorAt, 0);
@@ -1523,36 +1561,46 @@ std::vector<PauseRow> lines(const mods::UiPage& page) {
     if (p.asking) {
         return {{"Yes", ""}, {"No", ""}};
     }
+
     std::vector<PauseRow> out;
+
     for (const mods::UiItem& item : page.items) {
         out.push_back(
             pause_row(item.kind == OPENRAC_UI_CHOICE, item.label, item.choices, item.choice)
         );
     }
+
     return out;
 }
 
 // The rows of `rows` showing `page` from p.top.
 void fill(const options_menu::PauseRows& rows, const mods::UiPage& page) {
     const std::vector<PauseRow> all = lines(page);
+
     put(kTitleText, p.asking ? p.question : page.title);
     const int count = std::clamp(static_cast<int>(all.size()) - p.top, 1, kRows);  // one at least
+
     for (int i = 0; i < kRows; ++i) {
         const gaddr row = rows.rows + kRowBytes * static_cast<gaddr>(i);
         const std::size_t at = static_cast<std::size_t>(p.top + i);
+
         GREF(std::int32_t, row) = i < count ? kRowText + i : 0;  // a 0 label ends the rows
         put(kRowText + i, at < all.size() ? all[at].label : "");
         put(kRowText + kRows + i, at < all.size() ? all[at].value : "");
     }
+
     GREF(std::int32_t, rows.title + 0x34) = kTitleText;
     // What the page shows, logged (verbose) each time it changes.
     std::string shown = p.asking ? p.question : page.title;
+
     for (int i = 0; i < count; ++i) {
         const std::size_t at = static_cast<std::size_t>(p.top + i);
+
         if (at < all.size()) {
             shown += " | " + all[at].label + (all[at].value.empty() ? "" : ": " + all[at].value);
         }
     }
+
     if (shown != p.logged) {
         p.logged = shown;
         log::verbose("mod ui: pause page {}", shown);
@@ -1561,12 +1609,15 @@ void fill(const options_menu::PauseRows& rows, const mods::UiPage& page) {
 
 void step(const mods::UiPage& page, int index, int by) {
     const mods::UiItem& item = page.items[static_cast<std::size_t>(index)];
+
     if (item.kind != OPENRAC_UI_CHOICE || item.choices.empty()
         || (item.flags & OPENRAC_UI_DISABLED) != 0) {
         return;
     }
+
     const int n = static_cast<int>(item.choices.size());
     const int value = ((static_cast<int>(item.choice) + by) % n + n) % n;
+
     mods::ui_set_choice(p.shown, index, static_cast<std::uint32_t>(value));
     tell(OPENRAC_UI_CHANGE, index, value);
 }
@@ -1575,38 +1626,49 @@ void step(const mods::UiPage& page, int index, int by) {
 // port has it; the cursor's window.
 void input(const openrac_front_end& fe, const options_menu::PauseRows& rows) {
     const mods::UiPage* page = mods::ui_page(p.shown);
+
     if (page == nullptr) {
         return;
     }
+
     int crossed = -1;
+
     for (int i = 0; i < kRows; ++i) {
         std::int32_t& v = GREF(std::int32_t, rows.values + 4 * static_cast<gaddr>(i));
+
         if (v != kAtRest) {
             crossed = p.top + i;
             v = kAtRest;
         }
     }
+
     const std::uint16_t taken = std::exchange(p.taken, 0);
     const int count = p.asking ? 2 : static_cast<int>(page->items.size());
     std::int32_t& cursor = GREF(std::int32_t, rows.list + kCursorAt);
+
     cursor = std::clamp(cursor, 0, std::max(std::min(count - p.top, kRows) - 1, 0));
     // What the player pressed: the widget also steps a row on the stick pushed up or down onto it,
     // which the game makes Left or Right too (options_menu::row_press). Only Cross answers a
     // question or chooses a button; Left steps a choice back.
     using options_menu::RowPress;
     const RowPress press = options_menu::row_press(fe.pad);
+
     if (p.asking) {
         if ((crossed >= 0 && press == RowPress::Cross) || (taken & kTriangle) != 0) {
             answer(crossed == 0 && (taken & kTriangle) == 0);
             p.top = 0;
             cursor = 0;
         }
+
         return;
     }
+
     const int at = p.top + cursor;
     const int by = press == RowPress::Left ? -1 : 1;
+
     if (crossed >= 0 && crossed < count && press != RowPress::None) {
         const mods::UiItem& item = page->items[static_cast<std::size_t>(crossed)];
+
         if (item.kind != OPENRAC_UI_BUTTON) {
             step(*page, crossed, by);
         } else if (press == RowPress::Cross && (item.flags & OPENRAC_UI_DISABLED) == 0) {
@@ -1615,9 +1677,11 @@ void input(const openrac_front_end& fe, const options_menu::PauseRows& rows) {
     } else if (crossed < 0 && (press == RowPress::Left || press == RowPress::Right) && at < count) {
         step(*page, at, by);
     }
+
     if ((taken & kTriangle) != 0) {
         tell(OPENRAC_UI_BACK);
     }
+
     pause_scroll(p.top, cursor, count, kRows);
     mods::ui_set_cursor(p.shown, p.top + cursor);
 }
@@ -1625,6 +1689,7 @@ void input(const openrac_front_end& fe, const options_menu::PauseRows& rows) {
 // What the mod asked for during the tick's events: a question, a page in this one's place, back.
 void apply(gaddr menu, const options_menu::PauseRows& rows) {
     const mods::UiRequests r = mods::take_ui_requests();
+
     if (r.confirm && r.confirm_page == p.shown && !p.asking) {
         p.asking = true;
         p.tag = r.tag;
@@ -1632,9 +1697,11 @@ void apply(gaddr menu, const options_menu::PauseRows& rows) {
         p.top = 0;
         put_word(rows.list + kCursorAt, 1);  // on No
     }
+
     if (!r.open) {
         return;
     }
+
     if (r.page == OPENRAC_UI_GO_BACK) {
         put_word(menu + kNext, word(rows.page + kBack));
     } else if (r.page != p.shown) {
@@ -1652,6 +1719,7 @@ void reset() {
     if (p.shown >= 0) {
         change(-1);
     }
+
     p.item = -1;
     p.takes_back = false;
 }
@@ -1662,33 +1730,42 @@ void update(const openrac_front_end& fe) {
     // A menu over the level (the pause menu, the game's dialogs); its pages stay in memory after it.
     std::int32_t level = -1;
     const openrac_game_play* play = openrac_game_play_host;
+
     if (count == 0 || play == nullptr || play->phase(&level) != OPENRAC_GAME_PHASE_MENU) {
         reset();
         return;
     }
+
     if (p.texts == 0) {
         p.texts = openrac_guest_static(kTextBytes * kAllTexts);
         std::memset(G(p.texts), 0, kTextBytes * kAllTexts);
     }
+
     for (int i = 0; i < count; ++i) {
         put(kItemText + i, mods::ui_pause_item(i)->label);
     }
+
     const gaddr menu = OPENRAC_DATA(fe.page_menu);
     const gaddr current = word(menu + kCurrent);
     const gaddr next = word(menu + kNext);
     int item = -1, coming = -1;
+
     for (int i = 0; i < count; ++i) {
         const gaddr page = options_menu::pause_rows(i).page;
+
         item = page != 0 && page == current ? i : item;
         coming = page != 0 && page == next ? i : coming;
     }
+
     if (item != p.item) {
         change(item);
     }
+
     if (p.shown < 0) {
         p.takes_back = false;
         mods::ui_set_shown(-1, false);
         mods::take_ui_requests();
+
         // A switch to a mod's page: its first rows ready before it shows.
         if (const mods::UiPauseItem* it = mods::ui_pause_item(coming); it != nullptr) {
             if (const mods::UiPage* page = mods::ui_page(it->page); page != nullptr) {
@@ -1696,14 +1773,18 @@ void update(const openrac_front_end& fe) {
                 fill(options_menu::pause_rows(coming), *page);
             }
         }
+
         return;
     }
+
     const options_menu::PauseRows rows = options_menu::pause_rows(p.item);
+
     mods::ui_set_shown(p.shown, p.asking);
     input(fe, rows);
     tell(OPENRAC_UI_FRAME);
     apply(menu, rows);
     mods::ui_set_shown(p.shown, p.asking);
+
     if (const mods::UiPage* page = mods::ui_page(p.shown); page != nullptr) {
         fill(rows, *page);
         p.takes_back = p.asking || (page->flags & OPENRAC_UI_OWN_BACK) != 0;
@@ -1735,9 +1816,12 @@ State h;
 int item_page(int item) {
     if (item >= OPENRAC_MOD_PAGES_PAUSE) {
         const mods::UiPauseItem* p = mods::ui_pause_item(item - OPENRAC_MOD_PAGES_PAUSE);
+
         return p != nullptr ? p->page : -1;
     }
+
     const mods::UiMainItem* m = mods::ui_main_item(item);
+
     return m != nullptr ? m->page : -1;
 }
 
@@ -1770,9 +1854,11 @@ void change(int page) {
         tell(OPENRAC_UI_HIDE);
         s.swallow = s.held;
     }
+
     s.pressed = 0;
     s.held_for.fill(0);
     s.shown = page;
+
     if (page >= 0) {
         mods::ui_set_shown(page, false);
         send(page, OPENRAC_UI_SHOW);
@@ -1783,12 +1869,14 @@ void change(int page) {
 void go_back(const openrac_mod_pages_host& host) {
     if (h.second >= 0) {
         const int first = h.first;
+
         change(-1);
         h.second = -1;
         change(first);
         cue(host, OPENRAC_UI_SOUND_PAGE);
         return;
     }
+
     if (host.go_back != nullptr) {
         host.go_back();
     }
@@ -1799,9 +1887,11 @@ void open(const openrac_mod_pages_host& host, int page) {
         go_back(host);
         return;
     }
+
     if (page == shown_page()) {
         return;
     }
+
     change(-1);
     h.second = page == h.first ? -1 : page;
     change(shown_page());
@@ -1813,8 +1903,10 @@ void step_choice(const openrac_mod_pages_host& host, const mods::UiItem& item, i
         cue(host, OPENRAC_UI_SOUND_DENIED);
         return;
     }
+
     const int n = static_cast<int>(item.choices.size());
     const int value = ((static_cast<int>(item.choice) + by) % n + n) % n;
+
     mods::ui_set_choice(shown_page(), index, static_cast<std::uint32_t>(value));
     cue(host, OPENRAC_UI_SOUND_SELECT);
     tell(OPENRAC_UI_CHANGE, index, value);
@@ -1823,40 +1915,53 @@ void step_choice(const openrac_mod_pages_host& host, const mods::UiItem& item, i
 // The tick's buttons: the question's answer, or the cursor, a choice, Cross on an item, Triangle.
 void input(const openrac_mod_pages_host& host) {
     const std::uint16_t pressed = take_pressed();
+
     if (h.asking) {
         if ((pressed & (kCross | kTriangle)) != 0) {
             const bool yes = (pressed & kCross) != 0;
+
             cue(host, yes ? OPENRAC_UI_SOUND_SELECT : OPENRAC_UI_SOUND_PAGE);
             answer(yes);
         }
+
         return;
     }
+
     const int page = shown_page();
     const mods::UiPage* p = mods::ui_page(page);
+
     if (p == nullptr) {
         return;
     }
+
     if ((pressed & (kUp | kDown)) != 0 && !p->items.empty()) {
         const int to = step_cursor(*p, (pressed & kUp) != 0 ? -1 : 1);
+
         if (to != p->cursor) {
             mods::ui_set_cursor(page, to);
             cue(host, OPENRAC_UI_SOUND_CURSOR);
         }
     }
+
     const int at = p->cursor;
+
     const mods::UiItem* item = at >= 0 && at < static_cast<int>(p->items.size())
                                    ? &p->items[static_cast<std::size_t>(at)]
                                    : nullptr;
+
     if (item != nullptr && item->kind == OPENRAC_UI_CHOICE
         && (pressed & (kLeft | kRight | kCross)) != 0) {
         step_choice(host, *item, at, (pressed & kLeft) != 0 ? -1 : 1);
     } else if (item != nullptr && item->kind == OPENRAC_UI_BUTTON && (pressed & kCross) != 0) {
         const bool disabled = (item->flags & OPENRAC_UI_DISABLED) != 0;
+
         cue(host, disabled ? OPENRAC_UI_SOUND_DENIED : OPENRAC_UI_SOUND_SELECT);
+
         if (!disabled) {
             tell(OPENRAC_UI_CHOOSE, at);
         }
     }
+
     if ((pressed & kTriangle) != 0) {
         if ((p->flags & OPENRAC_UI_OWN_BACK) != 0) {
             tell(OPENRAC_UI_BACK);
@@ -1869,15 +1974,18 @@ void input(const openrac_mod_pages_host& host) {
 
 void apply(const openrac_mod_pages_host& host) {
     const mods::UiRequests r = mods::take_ui_requests();
+
     for (const int sound : r.sounds) {
         cue(host, sound);
     }
+
     if (r.confirm && r.confirm_page == shown_page() && !h.asking) {
         h.asking = true;
         h.tag = r.tag;
         h.question = r.question;
         cue(host, OPENRAC_UI_SOUND_OPEN);
     }
+
     if (r.open) {
         open(host, r.page);
     }
@@ -1885,6 +1993,7 @@ void apply(const openrac_mod_pages_host& host) {
 
 void update(const openrac_mod_pages_host& host) {
     const int item = host.shown != nullptr ? host.shown() : -1;
+
     if (item != h.item) {
         change(-1);
         h.item = item;
@@ -1892,6 +2001,7 @@ void update(const openrac_mod_pages_host& host) {
         h.second = -1;
         change(shown_page());
     }
+
     if (shown_page() >= 0) {
         mods::ui_set_shown(shown_page(), h.asking);
         mods::ui_set_main_menu(false);
@@ -1901,9 +2011,11 @@ void update(const openrac_mod_pages_host& host) {
         mods::ui_set_shown(shown_page(), h.asking);
         return;
     }
+
     mods::ui_set_shown(-1, false);
     const bool main_menu = host.main_menu != nullptr && host.main_menu() != 0;
     const mods::UiRequests r = mods::take_ui_requests();
+
     if (main_menu && r.open && host.open_main != nullptr) {
         for (int i = 0; i < mods::ui_main_item_count(); ++i) {
             if (mods::ui_main_item(i)->page == r.page) {
@@ -1912,6 +2024,7 @@ void update(const openrac_mod_pages_host& host) {
             }
         }
     }
+
     mods::ui_set_main_menu(main_menu);
 }
 
@@ -1955,14 +2068,17 @@ void update(int loaded_overlay) {
         mods::ui_set_shown(-1, false);
         mods::ui_set_main_menu(false);
         mods::take_ui_requests();
+
         // In a level: the pause menu's pages of the mods' items.
         if (fe != nullptr && loaded_overlay != OPENRAC_OVERLAY_EXE && loaded_overlay >= 0) {
             pause::update(*fe);
         } else {
             pause::reset();
         }
+
         return;
     }
+
     pause::reset();
 
     build(*fe);
@@ -2017,6 +2133,7 @@ void update(int loaded_overlay) {
 void filter_pad(std::uint16_t& buttons) {
     const auto down = static_cast<std::uint16_t>(~buttons);
     const auto pressed = static_cast<std::uint16_t>(down & s.previous);  // newly down
+
     s.previous = buttons;
 
     // A pause page of a mod's whose Triangle the port has (its own back, a question): kept from
@@ -2027,6 +2144,7 @@ void filter_pad(std::uint16_t& buttons) {
     } else {
         pause::p.swallow &= down;
     }
+
     buttons = static_cast<std::uint16_t>(buttons | pause::p.swallow);
 
     // With no page of a mod shown, the pad is the game's, but for what was held as one left (the
@@ -2088,14 +2206,19 @@ int openrac_mod_pages_label(int pause, int index, char* out, int size) {
     if (out == nullptr || size <= 0) {
         return 0;
     }
+
     out[0] = 0;
     std::string label;
+
     if (pause != 0) {
         const mods::UiPauseItem* p = mods::ui_pause_item(index);
+
         if (p == nullptr) {
             return 0;
         }
+
         label = p->label;
+
         // 2: its page's title, for a description longer than a short label.
         if (const mods::UiPage* page = mods::ui_page(p->page);
             pause == 2 && page != nullptr && !page->title.empty()) {
@@ -2103,25 +2226,32 @@ int openrac_mod_pages_label(int pause, int index, char* out, int size) {
         }
     } else {
         const mods::UiMainItem* m = mods::ui_main_item(index);
+
         if (m == nullptr) {
             return 0;
         }
+
         label = m->label;
     }
+
     mod_ui::hosted::put(out, static_cast<std::size_t>(size), label);
+
     return 1;
 }
 
 int openrac_mod_pages_after(int index) {
     const mods::UiMainItem* m = mods::ui_main_item(index);
+
     if (m == nullptr) {
         return 2;
     }
+
     for (int i = 0; i < mod_ui::kGameRows; ++i) {
         if (m->after == mod_ui::kGameItems[static_cast<std::size_t>(i)]) {
             return i;
         }
     }
+
     return 2;
 }
 
@@ -2129,41 +2259,55 @@ int openrac_mod_pages_view_of(openrac_mod_pages_view* out) {
     using mod_ui::hosted::h;
     using mod_ui::hosted::put;
     const mods::UiPage* p = mods::ui_page(mod_ui::hosted::shown_page());
+
     if (out == nullptr || p == nullptr) {
         return 0;
     }
+
     std::memset(out, 0, sizeof *out);
     put(out->title, sizeof out->title, p->title);
     const int rows = std::min<int>(static_cast<int>(p->items.size()), OPENRAC_MOD_PAGES_ROWS);
+
     out->rows = rows;
     out->cursor = p->cursor;
+
     for (int i = 0; i < rows; ++i) {
         const mods::UiItem& item = p->items[static_cast<std::size_t>(i)];
         openrac_mod_pages_row& row = out->row[i];
+
         put(row.label, sizeof row.label, item.label);
+
         if (item.kind == OPENRAC_UI_CHOICE && !item.choices.empty()) {
             put(row.value,
                 sizeof row.value,
                 item.choices[std::min<std::size_t>(item.choice, item.choices.size() - 1)]);
             row.flags |= OPENRAC_MOD_PAGES_ROW_CHOICE;
         }
+
         if (item.kind == OPENRAC_UI_TEXT) {
             row.flags |= OPENRAC_MOD_PAGES_ROW_TEXT;
         }
+
         if ((item.flags & OPENRAC_UI_DISABLED) != 0) {
             row.flags |= OPENRAC_MOD_PAGES_ROW_DISABLED;
         }
     }
+
     const int footer = std::min<int>(static_cast<int>(p->footer.size()), OPENRAC_MOD_PAGES_FOOTER);
+
     out->footer_lines = footer;
+
     for (int i = 0; i < footer; ++i) {
         put(out->footer[i], sizeof out->footer[i], p->footer[static_cast<std::size_t>(i)]);
     }
+
     if (h.asking) {
         out->asking = 1;
         std::string text = openrac::frontend::options_menu::game_text(h.question);
+
         std::replace(text.begin(), text.end(), '\n', ' ');
         std::snprintf(out->question, sizeof out->question, "%s", text.c_str());
     }
+
     return 1;
 }

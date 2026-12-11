@@ -23,6 +23,7 @@ namespace openrac::settings {
 
 void Settings::reset_enhanced() {
     const Settings defaults;
+
     enhanced_graphics = defaults.enhanced_graphics;
     enhanced_shadows = defaults.enhanced_shadows;
     shadow_quality = defaults.shadow_quality;
@@ -113,7 +114,9 @@ void Settings::apply_enhanced_preset(EnhancedPreset preset) {
     if (preset == EnhancedPreset::Custom) {
         return;
     }
+
     const PresetValues& values = kPresets[static_cast<int>(preset)];
+
     render_scale = values.render_scale;
     temporal_quality = values.temporal;
     shadow_quality = values.shadows;
@@ -129,13 +132,16 @@ EnhancedPreset Settings::enhanced_preset() const {
     if (early_lighting_quality != renderer::EarlyLightingQuality::Normal) {
         return EnhancedPreset::Custom;
     }
+
     for (int n = 0; n < static_cast<int>(EnhancedPreset::Custom); ++n) {
         const PresetValues& values = kPresets[n];
+
         if (render_scale == values.render_scale && effects_detail == values.detail
             && matches_preset_quality(*this, values)) {
             return static_cast<EnhancedPreset>(n);
         }
     }
+
     return EnhancedPreset::Custom;
 }
 
@@ -143,8 +149,10 @@ std::optional<std::array<float, 3>> DirectionalLightSettings::travel_direction()
     if (!direction_override) {
         return std::nullopt;
     }
+
     constexpr float radians = 3.14159265358979323846f / 180.f;
     const float az = azimuth * radians, el = elevation * radians;
+
     // The shader and shadow renderer use ray travel, opposite the source direction.
     return std::array<float, 3>{
         -std::cos(el) * std::cos(az), -std::cos(el) * std::sin(az), -std::sin(el)
@@ -155,12 +163,15 @@ scene::DirectionalLightDefaults DirectionalLightSettings::resolve(
     const scene::DirectionalLightDefaults& defaults
 ) const {
     auto result = defaults;
+
     if (auto direction = travel_direction()) {
         result.direction = direction;
     }
+
     if (shadow_distance) {
         result.shadow_distance = shadow_distance;
     }
+
     if (colour_override) {
         result.colour = colour;
         result.intensity = intensity;
@@ -169,6 +180,7 @@ scene::DirectionalLightDefaults DirectionalLightSettings::resolve(
             intensity * defaults.intensity, scene::DirectionalLightDefaults::kMaxIntensity
         );
     }
+
     return result;
 }
 
@@ -213,9 +225,11 @@ std::string Settings::directional_lights_json(const scene::LevelData& level) con
         };
         append_vector("colour", light.colour);
         append_vector("direction", light.direction);
+
         if (light.shadow_distance) {
             result += std::format(",\n    \"shadow_distance\": {}", *light.shadow_distance);
         }
+
         result += "\n  }";
     };
     append("main", sun_light.resolve(level.directional_lights[0]));
@@ -238,6 +252,7 @@ std::optional<std::filesystem::file_time_type> g_file_seen;
 std::optional<std::filesystem::file_time_type> file_time() {
     std::error_code e;
     const auto t = std::filesystem::last_write_time(g_file, e);
+
     return e ? std::nullopt : std::optional(t);
 }
 
@@ -262,9 +277,11 @@ constexpr const char* kFpsPlaces[] = {"top_left", "top_right", "bottom_left", "b
 
 std::string trimmed(const std::string& s) {
     const auto first = s.find_first_not_of(" \t\r\n");
+
     if (first == std::string::npos) {
         return {};
     }
+
     return s.substr(first, s.find_last_not_of(" \t\r\n") - first + 1);
 }
 
@@ -276,6 +293,7 @@ bool parse(const std::string& value, const char* const (&names)[N], E& out) {
             return true;
         }
     }
+
     return false;
 }
 
@@ -284,10 +302,12 @@ bool parse_bool(const std::string& value, bool& out) {
         out = true;
         return true;
     }
+
     if (value == "0" || value == "false" || value == "off" || value == "no") {
         out = false;
         return true;
     }
+
     return false;
 }
 
@@ -295,21 +315,27 @@ bool parse_bool(const std::string& value, bool& out) {
 bool parse_int(const std::string& value, int low, int high, int& out) {
     int number = 0;
     char after = 0;
+
     if (std::sscanf(value.c_str(), "%d%c", &number, &after) != 1 || number < low || number > high) {
         return false;
     }
+
     out = number;
+
     return true;
 }
 
 bool parse_float(const std::string& value, float low, float high, float& out) {
     float number = 0.0f;
     char after = 0;
+
     if (std::sscanf(value.c_str(), "%f%c", &number, &after) != 1 || !std::isfinite(number)
         || number < low || number > high) {
         return false;
     }
+
     out = number;
+
     return true;
 }
 
@@ -319,24 +345,31 @@ bool parse_directional_light(
     if (key == "direction_override") {
         return parse_bool(value, light.direction_override);
     }
+
     if (key == "azimuth") {
         return parse_float(value, -180.f, 180.f, light.azimuth);
     }
+
     if (key == "elevation") {
         return parse_float(value, -90.f, 90.f, light.elevation);
     }
+
     if (key == "colour_override") {
         return parse_bool(value, light.colour_override);
     }
+
     if (key == "intensity") {
         return parse_float(value, 0.f, DirectionalLightSettings::kMaxIntensity, light.intensity);
     }
+
     if (key == "shadow_distance") {
         if (value == "level") {
             light.shadow_distance.reset();
             return true;
         }
+
         float distance;
+
         if (!parse_float(
                 value,
                 renderer::kMinDirectionalShadowDistance,
@@ -345,15 +378,19 @@ bool parse_directional_light(
             )) {
             return false;
         }
+
         light.shadow_distance = distance;
         return true;
     }
+
     constexpr std::array channels{"colour_r", "colour_g", "colour_b"};
+
     for (std::size_t i = 0; i < channels.size(); ++i) {
         if (key == channels[i]) {
             return parse_float(value, 0.f, 1.f, light.colour[i]);
         }
     }
+
     return false;
 }
 
@@ -369,11 +406,13 @@ void write_directional_light(
         << prefix << "_colour_b = " << light.colour[2] << "\n"
         << prefix << "_intensity = " << light.intensity << "\n";
     out << prefix << "_shadow_distance = ";
+
     if (light.shadow_distance) {
         out << *light.shadow_distance;
     } else {
         out << "level";
     }
+
     out << '\n';
 }
 
@@ -383,12 +422,15 @@ bool parse_pair(const std::string& value, char between, int& a, int& b) {
     int second = 0;
     char sep = 0;
     char after = 0;
+
     if (std::sscanf(value.c_str(), "%d%c%d%c", &first, &sep, &second, &after) != 3 || sep != between
         || first < 1 || second < 1 || first > 100000 || second > 100000) {
         return false;
     }
+
     a = first;
     b = second;
+
     return true;
 }
 
@@ -396,19 +438,24 @@ bool parse_pair(const std::string& value, char between, int& a, int& b) {
 template <std::size_t N>
 bool parse_listed(const std::string& value, const int (&list)[N], int& out) {
     int number = 0;
+
     if (value == "off") {
         number = 1;
     } else if (!parse_int(value, 0, 1000, number)) {
         return false;
     }
+
     // 0 is "off" too, unless the list has it (Draw distance's Unlimited)
     if (number == 0 && std::find(std::begin(list), std::end(list), 0) == std::end(list)) {
         number = 1;
     }
+
     if (std::find(std::begin(list), std::end(list), number) == std::end(list)) {
         return false;
     }
+
     out = number;
+
     return true;
 }
 
@@ -431,6 +478,7 @@ bool parse_frame_rate(const std::string& value, Settings& s) {
     } else {
         return false;
     }
+
     return true;
 }
 
@@ -446,17 +494,20 @@ std::string frame_rate_value(const Settings& s) {
         case FrameRate::Count:
             break;
     }
+
     return "display";
 }
 
 // The game fixes switched off, for the summary: ", as the console: fix_a, fix_b", or nothing.
 std::string fixes_off() {
     std::string off;
+
     for (int i = 0; i < fixes::count(); ++i) {
         if (!fixes::on(i)) {
             off += (off.empty() ? ", as the console: " : ", ") + std::string(fixes::fix(i).key);
         }
     }
+
     return off;
 }
 
@@ -490,20 +541,26 @@ void load(const std::filesystem::path& file) {
     // out, and said once.
     bool old_strafe = false;
     std::string line;
+
     while (in && std::getline(in, line)) {
         const auto eq = line.find('=');
+
         if (eq == std::string::npos || trimmed(line).starts_with('#')) {
             continue;
         }
+
         const std::string key = trimmed(line.substr(0, eq));
         const std::string value = trimmed(line.substr(eq + 1));
         bool known = true;
+
         if (key == "display_mode" || key == "fullscreen") {
             // Even a value the port does not know: the player chose something.
             g_display_mode_in_file = true;
         }
+
         if (key == "display_mode") {
             known = parse(value, kDisplayMode, s.display_mode);
+
             // The exclusive full screen the port had once: borderless now.
             if (value == "fullscreen") {
                 s.display_mode = DisplayMode::Borderless;
@@ -513,7 +570,9 @@ void load(const std::filesystem::path& file) {
             // The key display_mode replaced: a window covering the desktop, or not. A file that
             // has both is the newer one's.
             bool on = false;
+
             known = parse_bool(value, on);
+
             if (known && on && s.display_mode == DisplayMode::Windowed) {
                 s.display_mode = DisplayMode::Borderless;
             }
@@ -573,6 +632,7 @@ void load(const std::filesystem::path& file) {
         } else if (key == "probe_lighting") {
             // Read and ignored: probe lighting follows enhanced graphics.
             bool ignored = true;
+
             known = parse_bool(value, ignored);
         } else if (key == "probe_spheres") {
             known = parse_bool(value, s.probe_spheres);
@@ -602,6 +662,7 @@ void load(const std::filesystem::path& file) {
             known = parse_float(value, 0.0f, 5.0f, s.probe_gi_multiplier);
         } else if (key.starts_with("sun_") || key.starts_with("fill_")) {
             const bool sun = key.starts_with("sun_");
+
             known = parse_directional_light(
                 std::string_view(key).substr(sun ? 4 : 5), value, sun ? s.sun_light : s.fill_light
             );
@@ -702,6 +763,7 @@ void load(const std::filesystem::path& file) {
             known = parse_bool(value, s.gpu_breadcrumbs);
         } else if (key == "show_fps") {
             bool enabled = false;
+
             // Existing files also accept boolean words for the original counter.
             if (value == "2") {
                 s.show_fps = FrameCounter::Timings;
@@ -717,17 +779,20 @@ void load(const std::filesystem::path& file) {
         } else if (key == "menu_bar_key") {
             // Any key name SDL knows; the overlay uses the default for one it does not.
             known = !value.empty();
+
             if (known) {
                 s.menu_bar_key = value;
             }
         } else if (key == "texture_pack_key") {
             known = !value.empty();
+
             if (known) {
                 s.texture_pack_key = value;
             }
         } else if (key == "menu_button") {
             // Any button name SDL knows, or "none"; the overlay uses the default for another.
             known = !value.empty();
+
             if (known) {
                 s.menu_bar_button = value;
                 has_menu_button = true;
@@ -755,6 +820,7 @@ void load(const std::filesystem::path& file) {
             known = parse_listed(value, kDrawDistances, s.draw_distance);
         } else if (key == "active_distance") {
             known = value == "match" || value == "original";
+
             if (known) {
                 s.original_active_distance = value == "original";
             }
@@ -794,18 +860,23 @@ void load(const std::filesystem::path& file) {
         } else if (key.starts_with(kGameOptionPrefix)) {
             // An option the game keeps itself (game_option): any whole number in the file's range.
             int number = 0;
+
             known = parse_int(value, -kGameOptionLimit, kGameOptionLimit, number);
+
             if (known) {
                 s.game_options[key] = number;
             }
         } else if (const int fix = fixes::find(key.c_str()); fix >= 0) {
             // A game fix (fixes.h): on is the port's, off the console's behaviour.
             bool on = true;
+
             known = parse_bool(value, on);
+
             if (known) {
                 fixes::set(fix, on);
             }
         }
+
         if (!known) {
             log::warn(
                 "{}: {} = {} is not a value the port knows; the default is used",
@@ -815,6 +886,7 @@ void load(const std::filesystem::path& file) {
             );
         }
     }
+
     if (!has_effects_detail) {
         for (const auto& preset : kPresets) {
             if (matches_preset_quality(s, preset)) {
@@ -823,9 +895,11 @@ void load(const std::filesystem::path& file) {
             }
         }
     }
+
     if (has_frame_rate && !has_vsync) {
         s.vsync = s.frame_rate == FrameRate::Display ? VSync::On : VSync::Off;
     }
+
     if (old_strafe) {
         log::info(
             "{}: the strafe is a mod now, lock-strafe (OpenRAC/openrac-mods): add it in the "
@@ -834,6 +908,7 @@ void load(const std::filesystem::path& file) {
             file.string()
         );
     }
+
     g_gain = gain_now();
     log::info("settings from {}: {}", file.string(), summary());
 }
@@ -842,7 +917,9 @@ bool first_start_display(bool scripted) {
     if (g_display_mode_in_file || scripted) {
         return false;
     }
+
     g_settings.display_mode = DisplayMode::Borderless;
+
     return true;
 }
 
@@ -850,13 +927,17 @@ bool low_end_gpu(std::string_view renderer) {
     // The model number after a family's name, "Adreno (TM) 610" or "Mali-G52 MC2"; 0 when none.
     const auto model = [&](std::string_view family) {
         const std::size_t at = renderer.find(family);
+
         // A renderer of another family has no such number.
         if (at == std::string_view::npos) {
             return 0;
         }
+
         int number = 0;
+
         for (std::size_t i = at + family.size(); i < renderer.size(); ++i) {
             const char c = renderer[i];
+
             // The digits end the number; text before them ("(TM) ") is skipped.
             if (c >= '0' && c <= '9') {
                 number = number * 10 + (c - '0');
@@ -864,6 +945,7 @@ bool low_end_gpu(std::string_view renderer) {
                 break;
             }
         }
+
         return number;
     };
 
@@ -878,6 +960,7 @@ bool low_end_gpu(std::string_view renderer) {
     constexpr int kMaliMidRange = 70;
     const int adreno = model("Adreno");
     const int mali_g = model("Mali-G");
+
     const bool weak_phone = (adreno > 0 && adreno < kAdrenoMidRange)
                             || (mali_g > 0 && mali_g < kMaliMidRange) || has("Mali-T")
                             || has("Mali-4") || has("PowerVR");
@@ -894,12 +977,14 @@ bool low_end_gpu(std::string_view renderer) {
     constexpr int kRadeonRMost = 7;
     const int vega = model("Vega");
     const int radeon_r = model("Radeon R");
+
     const bool amd_integrated = (vega > 0 && vega <= kVegaMostUnits)
                                 || (radeon_r > 0 && radeon_r <= kRadeonRMost && has(" Graphics"))
                                 || has("Radeon(TM) Graphics") || has("Radeon Graphics");
 
     // NVIDIA's entry cards: GeForce MX (laptops) and GT (GT 710, 730, 1030).
     const bool nvidia_entry = has("GeForce MX") || has("GeForce GT ");
+
     return weak_phone || intel_integrated || amd_integrated || nvidia_entry;
 }
 
@@ -907,6 +992,7 @@ bool first_start_graphics(std::string_view renderer, bool scripted) {
     if (scripted || !low_end_gpu(renderer)) {
         return false;
     }
+
     bool changed = false;
 
     // No multisampling, as the console drew, unless the file chose a count.
@@ -920,6 +1006,7 @@ bool first_start_graphics(std::string_view renderer, bool scripted) {
         g_settings.draw_distance = 100;
         changed = true;
     }
+
     return changed;
 }
 
@@ -1007,6 +1094,7 @@ void write_picture(std::ostream& out, const Settings& s) {
 
 std::string summary() {
     const Settings& s = g_settings;
+
     const std::string window = s.window_width > 0 && s.window_height > 0
                                    ? std::format("{}x{}", s.window_width, s.window_height)
                                    : std::string("default size");
@@ -1031,10 +1119,12 @@ std::string summary() {
 
 std::string picture_lines() {
     std::ostringstream out;
+
     write_picture(out, g_settings);
     out << "draw_distance = " << g_settings.draw_distance << "\n"
         << "active_distance = " << (g_settings.original_active_distance ? "original" : "match")
         << "\n";
+
     return out.str();
 }
 
@@ -1042,26 +1132,34 @@ void save() {
     if (g_file.empty()) {
         return;
     }
+
     std::error_code made;
+
     std::filesystem::create_directories(g_file.parent_path(), made);
     // Through a file beside it, then over the old one: a stop mid-write (Android ends a game in
     // the background) leaves the settings as they were, not an empty file.
     std::filesystem::path written = g_file;
+
     written += ".new";
     std::ofstream out(written, std::ios::trunc);
+
     if (!out) {
         log::warn("the settings could not be written to {}", g_file.string());
         return;
     }
+
     const Settings& s = g_settings;
+
     out << "# OpenRAC: the port's settings (the Video options page of the game's menu changes "
            "them;\n"
         << "# docs/port/SETTINGS.md says what each is)\n"
         << "display_mode = " << kDisplayMode[static_cast<int>(s.display_mode)] << "\n"
         << "monitor = " << s.monitor << "\n";
+
     if (s.window_width > 0 && s.window_height > 0) {
         out << "window_size = " << s.window_width << "x" << s.window_height << "\n";
     }
+
     write_picture(out, s);
     out << "menu_size = " << s.menu_size << "\n"
         << "vsync = " << kVSync[static_cast<int>(s.vsync)] << "\n"
@@ -1087,69 +1185,89 @@ void save() {
         << "touch_scale = " << s.touch_scale << "\n"
         << "touch_camera = " << s.touch_camera << "\n"
         << "touch_style = " << s.touch_style << "\n";
+
     if (!s.touch_layout.empty()) {
         out << "touch_layout = " << s.touch_layout << "\n";
     }
+
     if (s.verbose_log) {
         out << "verbose_log = 1\n";
     }
+
     // The game's own options, as it last set them (set_game_option).
     for (const auto& [key, value] : s.game_options) {
         out << key << " = " << value << "\n";
     }
+
     // The player's bindings, written back as they were read: this file is rewritten whole, so a
     // key left out here would be lost the next time any setting changed.
     if (!s.bindings.empty()) {
         out << "# What the player bound each pad button to (the launcher's Controls)\n";
+
         for (const auto& [key, value] : s.bindings) {
             out << key << " = " << value << "\n";
         }
     }
+
     // The keyboard and mouse's, likewise (the launcher's Mods tab, Keyboard and mouse).
     if (!s.keyboard_mouse.empty()) {
         out << "# Keyboard and mouse (the launcher's Mods tab)\n";
+
         for (const auto& [key, value] : s.keyboard_mouse) {
             out << kKeyboardMousePrefix << key << " = " << value << "\n";
         }
     }
+
     if (fixes::count() > 0) {
         out << "# Game fixes: 1 the port's, 0 the console's behaviour (set in the launcher)\n";
+
         for (int i = 0; i < fixes::count(); ++i) {
             out << fixes::fix(i).key << " = " << (fixes::on(i) ? 1 : 0) << "\n";
         }
     }
+
     out.close();
     std::error_code moved;
+
     if (!out.fail()) {
         std::filesystem::rename(written, g_file, moved);
     }
+
     if (out.fail() || moved) {
         log::warn("the settings could not be written to {}", g_file.string());
         std::filesystem::remove(written, moved);
     }
+
     g_file_seen = file_time();
 }
 
 bool reread_keyboard_mouse() {
     const auto now = file_time();
+
     if (g_file.empty() || !now || now == g_file_seen) {
         return false;
     }
+
     g_file_seen = now;
     std::map<std::string, std::string> read;
     std::ifstream in(g_file);
     std::string line;
+
     while (in && std::getline(in, line)) {
         const auto eq = line.find('=');
         const std::string key = eq == std::string::npos ? "" : trimmed(line.substr(0, eq));
+
         if (key.starts_with(kKeyboardMousePrefix) && !trimmed(line).starts_with('#')) {
             read[key.substr(kKeyboardMousePrefix.size())] = trimmed(line.substr(eq + 1));
         }
     }
+
     if (read == g_settings.keyboard_mouse) {
         return false;
     }
+
     g_settings.keyboard_mouse = std::move(read);
+
     return true;
 }
 
@@ -1160,6 +1278,7 @@ bool set_hdr_mode(std::string_view name) {
             return true;
         }
     }
+
     return false;
 }
 
@@ -1211,57 +1330,69 @@ float aspect_ratio(const Settings& settings, int window_width, int window_height
         case Aspect::Count:
             break;
     }
+
     return 4.0f / 3.0f;
 }
 
 int step_listed(std::span<const int> list, int now, int by) {
     if (by > 0) {
         const auto next = std::upper_bound(list.begin(), list.end(), now);
+
         return next != list.end() ? *next : list.back();
     }
+
     const auto at = std::lower_bound(list.begin(), list.end(), now);
+
     return at != list.begin() ? *(at - 1) : list.front();
 }
 
 void step_frame_counter(int by) {
     constexpr int kModes = static_cast<int>(FrameCounter::Count);
     const int next = (static_cast<int>(g_settings.show_fps) + by % kModes + kModes) % kModes;
+
     g_settings.show_fps = static_cast<FrameCounter>(next);
 }
 
 const char* name(FrameCounter mode) {
     constexpr const char* kNames[] = {"Off", "On", "CPU / GPU"};
+
     return kNames[std::clamp(static_cast<int>(mode), 0, static_cast<int>(FrameCounter::Count) - 1)];
 }
 
 const char* name(FrameCounterPlace place) {
     constexpr const char* kNames[] = {"Top left", "Top right", "Bottom left", "Bottom right"};
+
     return kNames
         [std::clamp(static_cast<int>(place), 0, static_cast<int>(FrameCounterPlace::Count) - 1)];
 }
 
 const char* name(DisplayMode mode) {
     constexpr const char* names[] = {"Window", "Borderless"};
+
     return names[std::min<int>(static_cast<int>(mode), 1)];
 }
 
 const char* name(Aspect aspect) {
     constexpr const char* names[] = {"4:3", "16:10", "16:9", "21:9", "32:9", "Window", "Custom"};
+
     return names[std::min<int>(static_cast<int>(aspect), 6)];
 }
 
 const char* name(Hud hud) {
     constexpr const char* names[] = {"Centre", "Edges"};
+
     return names[std::min<int>(static_cast<int>(hud), 1)];
 }
 
 const char* name(VSync vsync) {
     constexpr const char* names[] = {"Off", "On", "Adaptive"};
+
     return names[std::min<int>(static_cast<int>(vsync), 2)];
 }
 
 const char* name(renderer::TextureFilter filter) {
     constexpr const char* names[] = {"Normal", "Edge-aware (2x)"};
+
     return names[std::clamp(static_cast<int>(filter), 0, static_cast<int>(std::size(names)) - 1)];
 }
 
@@ -1277,11 +1408,13 @@ std::string frame_rate_name(const Settings& settings) {
         case FrameRate::Count:
             break;
     }
+
     return "Display";
 }
 
 int game_option(std::string_view key, int fallback) {
     const auto it = g_settings.game_options.find(key);
+
     return it != g_settings.game_options.end() ? it->second : fallback;
 }
 

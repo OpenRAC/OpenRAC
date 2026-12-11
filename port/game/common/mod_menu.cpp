@@ -83,12 +83,14 @@ State s;
 // The game's front end when it has the Language page the entries' pages are copied from.
 const openrac_front_end* front_end() {
     const openrac_front_end* fe = openrac_game_front_end;
+
     return fe != nullptr && fe->language_page != 0 && fe->options_list != 0 ? fe : nullptr;
 }
 
 // An entry's label as the game's text: ASCII, anything else a question mark.
 void put_label(gaddr at, const std::string& label) {
     std::string ascii = label;
+
     std::replace_if(ascii.begin(), ascii.end(), [](char c) { return c < ' ' || c > '~'; }, '?');
     std::snprintf(static_cast<char*>(G(at)), kTextBytes, "%s", ascii.c_str());
 }
@@ -109,6 +111,7 @@ void build(const openrac_front_end& fe) {
     for (; s.made < count; ++s.made) {
         Page& p = s.pages[static_cast<std::size_t>(s.made)];
         const auto id = static_cast<std::int16_t>(kTextFirst + s.made);
+
         p.page = openrac_guest_static(kPageBytes);
         p.title = openrac_guest_static(kWidgetBytes);
         p.list = openrac_guest_static(kWidgetBytes);
@@ -174,12 +177,14 @@ void list_entries(const openrac_front_end& fe) {
         }
 
         const gaddr own = kItemBytes * static_cast<gaddr>(count);
+
         s.items_for = shown;
         s.items = openrac_guest_static(own + kItemBytes * static_cast<gaddr>(s.made + 1));
         std::memcpy(G(s.items), G(shown), own);
 
         for (int i = 0; i < s.made; ++i) {
             const Page& p = s.pages[static_cast<std::size_t>(i)];
+
             put_item(
                 s.items + own + kItemBytes * static_cast<gaddr>(i),
                 static_cast<std::int16_t>(kTextFirst + i),
@@ -258,6 +263,7 @@ void update(int loaded_overlay) {
     }
 
     openrac_menu_frame frame{};
+
     frame.size = sizeof frame;
     frame.held = s.held;
     frame.pressed = s.pressed;
@@ -277,6 +283,7 @@ void update(int loaded_overlay) {
 
 void filter_pad(std::uint16_t& buttons) {
     const auto pressed = static_cast<std::uint16_t>(~buttons & s.previous);  // newly down
+
     s.previous = buttons;
 
     // With no page of a mod open, the pad is the game's.

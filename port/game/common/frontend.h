@@ -286,8 +286,16 @@ void forget_picture(std::uint32_t base);
 // with the last frame drawn, scaled to the chip's pixels. False if the rectangle is not in the
 // draw buffer (nothing written).
 
-bool store_image(std::uint32_t base, std::uint32_t width_units, std::uint8_t psm, int x, int y,
-                 int width, int height, std::span<std::uint8_t> out);
+bool store_image(
+    std::uint32_t base,
+    std::uint32_t width_units,
+    std::uint8_t psm,
+    int x,
+    int y,
+    int width,
+    int height,
+    std::span<std::uint8_t> out
+);
 
 // Shows one full-screen picture the game puts straight into its display buffer (a movie's frame,
 // a boot still), RGBA rows top to bottom, with `black` (0 to 1) of black over it (the game's
@@ -352,6 +360,7 @@ struct KeyboardMouseView {
     float pointer_y = 0.0f;
     bool pointer_inside = false;
 };
+
 KeyboardMouseView keyboard_mouse();
 
 // A mod took the keyboard: the port's own keyboard table stops pressing pad 0's buttons.

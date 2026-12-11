@@ -89,9 +89,11 @@ inline constexpr std::array<Words, 58> kWords{{
 
 inline std::string upper(std::string_view s) {
     std::string out(s);
+
     for (char& c : out) {
         c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
     }
+
     return out;
 }
 
@@ -142,6 +144,7 @@ inline std::string layout_label(std::string_view name) {
 
     const int usage = openrac_bind_from_name_n(name.data(), name.size());
     const char c = usage > 0 && usage < OPENRAC_KEY_COUNT ? layout(usage) : '\0';
+
     return c != '\0' ? std::string(1, c) : "";
 }
 
@@ -164,15 +167,19 @@ inline std::string menu_label(std::string_view name) {
             return std::string(w.menu);
         }
     }
+
     if (name.size() == 4 && name.starts_with("Key")) {
         return std::string(name.substr(3));
     }
+
     if (name.size() == 6 && name.starts_with("Digit")) {
         return std::string(name.substr(5));
     }
+
     if (name.starts_with("Numpad")) {
         return "Num " + std::string(name.substr(6));
     }
+
     return std::string(name);
 }
 
@@ -187,11 +194,15 @@ inline std::string icon_label(std::string_view name) {
             return std::string(w.icon);
         }
     }
+
     if (name.starts_with("Numpad")) {
         return "NUM\n" + detail::upper(name.substr(6)).substr(0, 5);
     }
+
     std::string out = detail::upper(menu_label(name));
+
     std::erase(out, ' ');
+
     return out.substr(0, 5);
 }
 
@@ -202,29 +213,39 @@ inline std::string narrow_icon_label(std::string_view name) {
     if (name == "Enter") {
         return "\x01";
     }
+
     if (name == "ShiftLeft" || name == "ShiftRight") {
         return "\x02";
     }
+
     if (name == "Backspace") {
         return "\x03";
     }
+
     if (name == "Space") {
         return "\x04";
     }
+
     if (name == "NumpadEnter") {
         return "NUM\nENT";
     }
+
     std::string out;
     std::size_t from = 0;
     const std::string full = icon_label(name);
+
     while (from <= full.size()) {
         const std::size_t end = std::min(full.find('\n', from), full.size());
+
         out += full.substr(from, std::min<std::size_t>(end - from, 4));
+
         if (end < full.size()) {
             out += '\n';
         }
+
         from = end + 1;
     }
+
     return out;
 }
 
@@ -232,13 +253,17 @@ inline std::string narrow_icon_label(std::string_view name) {
 // each is one letter, else "MOVE".
 inline std::string move_label(const std::array<std::string_view, 4>& names) {
     std::string out;
+
     for (std::string_view n : names) {
         const std::string one = icon_label(n);
+
         if (one.size() != 1) {
             return "MOVE";
         }
+
         out += one;
     }
+
     return out;
 }
 

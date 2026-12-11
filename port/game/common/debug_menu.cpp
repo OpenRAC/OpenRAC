@@ -28,11 +28,13 @@ constexpr int kVisibleLevels = 19;  // rows on screen; the catalog may contain m
 // and how to start one, and its page menu. Null for a game without one.
 const openrac_front_end* front_end() {
     const openrac_front_end* fe = openrac_game_front_end;
+
     return fe != nullptr && fe->levels > 0 && fe->start_level != nullptr ? fe : nullptr;
 }
 
 int level_count() {
     const openrac_front_end* fe = front_end();
+
     return fe != nullptr ? fe->levels : 1;
 }
 
@@ -155,6 +157,7 @@ void list_planets(gaddr base) {
     }
 
     const gaddr own = 12 * static_cast<gaddr>(count);
+
     n.base = base;
     n.options_items = openrac_guest_static(own + 12 * 2);
     std::memcpy(G(n.options_items), G(base), own);
@@ -187,6 +190,7 @@ bool on_page() {
 
 int cursor() {
     const int c = GREF(std::int32_t, n.list + 0x40);
+
     return c >= 0 && c < level_count() ? c : 0;
 }
 
@@ -220,6 +224,7 @@ constexpr int kPanelHeight = 30 + kVisibleLevels * kRow + 18;
 
 renderer::ui::Canvas make_picture(const openrac_front_end& fe) {
     renderer::ui::Canvas p(kPanelWidth, kPanelHeight, kFrame);
+
     p.fill(2, 2, p.width() - 4, p.height() - 4, kNavy);
     p.draw_text(10, 9, "OPENRAC DEBUG: START A LEVEL", kTitle);
     p.fill(8, 20, p.width() - 16, 1, kFrame);
@@ -237,6 +242,7 @@ renderer::ui::Canvas make_picture(const openrac_front_end& fe) {
 
         const std::string number = (i < 10 ? " " : "") + std::to_string(i);
         const char* name = fe.level_names[i] != nullptr ? fe.level_names[i] : "-";
+
         p.draw_text(20, y, number + "  " + name, sel ? kSelected : kText);
     }
 #if defined(__ANDROID__)
@@ -249,6 +255,7 @@ renderer::ui::Canvas make_picture(const openrac_front_end& fe) {
         kHint
     );
 #endif
+
     return p;
 }
 
@@ -279,6 +286,7 @@ bool event(const SDL_Event& e, int loaded_overlay) {
         s.open = false;
         return true;
     }
+
     switch (key) {
         case SDLK_BACKSPACE:
             s.open = false;
@@ -309,6 +317,7 @@ bool event(const SDL_Event& e, int loaded_overlay) {
 
 void filter_pad(std::uint16_t& buttons, int loaded_overlay) {
     const std::uint16_t pressed = static_cast<std::uint16_t>(~buttons & s.previous);  // newly down
+
     s.previous = buttons;
     constexpr std::uint16_t kSelect = 0x0001, kUp = 0x0010, kDown = 0x0040, kCross = 0x4000,
                             kTriangle = 0x1000;
@@ -402,6 +411,7 @@ void update(int loaded_overlay, std::uint64_t frame) {
 
     const int level = s.start;
     const bool native = s.native;
+
     s.start = -1;
     s.native = false;
 
@@ -429,6 +439,7 @@ void draw(unsigned framebuffer, int width, int height) {
     const int w = static_cast<int>(static_cast<float>(p.width()) * sx);
     const int h = static_cast<int>(static_cast<float>(p.height()) * sy);
     const renderer::ui::PictureRect centred{(width - w) / 2, (height - h) / 2, w, h};
+
     run_graphics([&] { s.blit.draw(framebuffer, {p.pixels(), p.width(), p.height()}, centred); });
 }
 

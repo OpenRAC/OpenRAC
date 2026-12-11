@@ -108,11 +108,13 @@ struct GameState {
     // the view then flips its side axis too, so the world is drawn mirrored as on the console.
     renderer::Mat4 view() const {
         auto v = renderer::look_along(camera_position, forward, up);
+
         if (renderer::dot(left, renderer::cross(up, forward)) < 0.0f) {
             for (int c = 0; c < 4; ++c) {
                 v[4 * c] = -v[4 * c];
             }
         }
+
         return v;
     }
 

@@ -44,21 +44,26 @@ std::optional<std::uint8_t> moby_proc_distance(
     const std::uint8_t* moby, const renderer::Vec3& eye, const GameState::MobyView& view
 ) {
     using namespace openrac::ps2;
+
     if (view.scale != 1.0f) {
         // Draw distance other than Original (settings.h): the same tests in the host's floats with
         // the reach scaled (none when Unlimited), and the fade over the scaled reach's last 16
         // units.
         float s[4];
+
         std::memcpy(s, moby, sizeof(s));
         std::int16_t dd;
+
         std::memcpy(&dd, moby + 0x32, sizeof(dd));
         const float z = view.depth_axis[0] * (s[0] - eye[0] * 1024.0f)
                         + view.depth_axis[1] * (s[1] - eye[1] * 1024.0f)
                         + view.depth_axis[2] * (s[2] - eye[2] * 1024.0f);
+
         if (view.near_plane - (s[3] + z) >= 0.0f
             || std::min<std::int32_t>(dd, view.draw_cap) <= 0) {
             return std::nullopt;
         }
+
         if (view.scale <= 0.0f) {
             // Unlimited still stops at kUnlimitedReach, past any level: Pokitaru's class 1161
             // mobys turned by -5 pi have spheres about 9000 units out, which the game's own draw
@@ -66,25 +71,34 @@ std::optional<std::uint8_t> moby_proc_distance(
             if (z - s[3] > kUnlimitedReach * 1024.0f) {
                 return std::nullopt;
             }
+
             return std::uint8_t{0x80};
         }
+
         const float reach =
             static_cast<float>(std::min<std::int32_t>(dd, view.draw_cap)) * 1024.0f * view.scale;
         const float far = reach - z;
+
         if (far < 0.0f) {
             return std::nullopt;
         }
+
         return static_cast<std::uint8_t>(std::min(static_cast<long>(far) >> 7, 0x80L));
     }
+
     u32 sphere[4];
+
     std::memcpy(sphere, moby, sizeof(sphere));
     std::int16_t distance;
+
     std::memcpy(&distance, moby + 0x32, sizeof(distance));
     const u32 units = bits(1024.0f);
     u32 v[3];
+
     for (int i = 0; i < 3; ++i) {
         v[i] = sub(sphere[i], mul(bits(eye[i]), units));
     }
+
     const auto& a = view.depth_axis;
     const u32 z = add(add(mul(bits(a[0]), v[0]), mul(bits(a[1]), v[1])), mul(bits(a[2]), v[2]));
     const u32 r = sphere[3];
@@ -94,10 +108,13 @@ std::optional<std::uint8_t> moby_proc_distance(
     const u32 reach = sub(itof0(static_cast<s32>(static_cast<u32>(capped) << 10)), r);
     const u32 near_test = sub(bits(view.near_plane), near_side);
     const u32 far_test = sub(reach, far_side);
+
     if ((far_test & kSign) != 0 || (near_test & kSign) == 0) {
         return std::nullopt;
     }
+
     const auto fade = static_cast<u32>(ftoi(far_test, 0)) >> 7;
+
     return static_cast<std::uint8_t>(std::min<u32>(fade, 0x80));
 }
 
@@ -118,6 +135,7 @@ bool beyond_the_sides(
     constexpr float kWidestTangent = 8.0f;
     const float side2 = to[0] * to[0] + to[1] * to[1] + to[2] * to[2] - depth * depth;
     const float reach = (depth + radius) * kWidestTangent + radius;
+
     return side2 > reach * reach;
 }
 
@@ -127,27 +145,36 @@ std::optional<std::uint8_t> moby_free_camera_reach(
     const std::uint8_t* moby, const GameState& state
 ) {
     float s[4];
+
     std::memcpy(s, moby, sizeof(s));
     std::int16_t dd;
+
     std::memcpy(&dd, moby + 0x32, sizeof(dd));
+
     if (!std::isfinite(s[0]) || !std::isfinite(s[1]) || !std::isfinite(s[2]) || !std::isfinite(s[3])
         || dd <= 0) {
         return std::nullopt;
     }
+
     const auto& eye = state.camera_position;
     const float to[3] = {s[0] / 1024.0f - eye[0], s[1] / 1024.0f - eye[1], s[2] / 1024.0f - eye[2]};
+
     const float away =
         std::sqrt(to[0] * to[0] + to[1] * to[1] + to[2] * to[2]) - std::fabs(s[3]) / 1024.0f;
     float reach = static_cast<float>(dd);
+
     if (state.moby_view) {
         const auto& view = *state.moby_view;
+
         reach = view.scale <= 0.0f
                     ? kUnlimitedReach
                     : static_cast<float>(std::min<std::int32_t>(dd, view.draw_cap)) * view.scale;
     }
+
     if (away > reach) {
         return std::nullopt;
     }
+
     return std::uint8_t{0x80};
 }
 
@@ -155,13 +182,17 @@ std::optional<std::uint8_t> moby_proc_distance_fade(
     const std::uint8_t* moby, const GameState& state
 ) {
     float sphere[4];
+
     std::memcpy(sphere, moby, sizeof(sphere));
     std::int16_t distance;
+
     std::memcpy(&distance, moby + 0x32, sizeof(distance));
+
     if (!std::isfinite(sphere[0]) || !std::isfinite(sphere[1]) || !std::isfinite(sphere[2])
         || !std::isfinite(sphere[3])) {
         return std::nullopt;
     }
+
     // A moby whose sphere was never built (all zero: the moby loop's matrix step never ran on it)
     // is tested as MobyProc tests it, as a point at the origin, which no camera in a level sees
     // within a moby's draw distance. Going Commando's Hrugis Cloud turrets each place two class
@@ -169,26 +200,33 @@ std::optional<std::uint8_t> moby_proc_distance_fade(
     // copied rows and position, so the console never draws them. Drawn whole, they showed as
     // giant orange boxes turning with the turrets.
     const auto& eye = state.camera_position;
+
     if (state.moby_view) {
         const auto pass = moby_proc_distance(moby, eye, *state.moby_view);
+
         if (!pass) {
             return std::nullopt;
         }
+
         if (beyond_the_sides(sphere, eye, state.forward)) {
             return std::nullopt;
         }
+
         return pass;
     }
+
     // A program whose view block is not known: the same tests in the host's floats.
     const float to[3] =
         {sphere[0] / 1024.0f - eye[0], sphere[1] / 1024.0f - eye[1], sphere[2] / 1024.0f - eye[2]};
     const auto& forward = state.forward;
     const float depth = to[0] * forward[0] + to[1] * forward[1] + to[2] * forward[2];
     const float radius = std::fabs(sphere[3]) / 1024.0f;
+
     if (depth > static_cast<float>(distance) || depth + radius <= 32.0f / 1024.0f
         || beyond_the_sides(sphere, eye, forward)) {
         return std::nullopt;
     }
+
     return std::uint8_t{0x80};
 }
 
