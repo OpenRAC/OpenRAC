@@ -197,6 +197,8 @@
     "enabled": true,
     "signatures": {
       "func_0038B500": "void (int, int, int, int, int, int, int, int, float, long long, long long)",
+      "func_0038E7E8__frontbin": "void (float, float, float, float, int, int, int, int, int, unsigned long long, float, float)",
+      "func_0038F078__frontbin": "void (float, float, float, float, int, int, int, int, int, unsigned long long, float, float)",
       "func_0038D750__frontbin": "void (int, int, float)",
       "func_L01_0040EFF0": "void (int, int, float)",
       "func_L01_00460980": "void (unsigned int)",
@@ -565,6 +567,9 @@
       "func_L01_003B6B68_003B7290": "int (int, int, int, int, int, float)",
       "func_L01_004D7658": "int (void)",
       "func_L01_00432E38": "void (int, int, int)",
+      "func_L39_005A4290": "int (int, int, int, int, int, int)",
+      "func_0038F458": "void (float, float, float, float, int, int, int, int, int, unsigned long long, float, float)",
+      "func_L01_003A9978": "int (int, int, int, int, int, int, int, int)",
       "func_L01_003EFAA0": "float (int)",
       "func_L01_003E4428": "float (int, float)",
       "func_L01_004B04D8": "void (unsigned int)",
