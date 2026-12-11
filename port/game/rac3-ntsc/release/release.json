@@ -69,16 +69,11 @@
       },
       "signatures": {
         "func_0038B448": "void (int, int, int, int, int, int, int, int, float, long long, long long)",
-        "func_L01_002F8918": "int (int)",
-        "func_L01_002F8F60": "int (int, int, int, int, int, int)",
-        "func_L01_0044A0E8": "void (unsigned int, int, int, int, int, int, float)",
         "func_L01_004D3998": "int (void)",
-        "func_L01_004412D0": "void (unsigned int, int, int)",
         "func_L39_005187A0": "int (int, int, int, float)",
         "func_001369D0": "float (float)",
         "func_0013A100": "int (int, int)",
         "func_003DFE10": "int (int, int, int, int, int, int, int, int)",
-        "func_L01_0044E4B8": "float (int, int, int)",
         "func_L02_0042D0D0": "int (int, int, float)",
         "func_L03_0043BF68": "int (int, int, float)",
         "func_L39_004B4008": "int (int, int, int, int, int, int, int)",
@@ -92,15 +87,10 @@
         "func_L39_004CFD30": "int (int)",
         "func_003BA748__frontbin": "void (int, float, float)",
         "func_003869E8__frontbin": "void (int, int, int, int, int, int, int, int, float, long long, long long)",
-        "func_L01_003A81F0": "int (int, int, int, int, int, int, int, int)",
         "func_L01_003E2638": "float (int, float)",
-        "func_L01_003EB2F0": "int (int, int, int, int, int, int)",
         "func_L39_005A2628": "int (int, int, int, int, int, int)",
-        "func_L39_006095C0": "int (int, int, int, int, int, int)",
-        "func_0038EB10": "void (float, float, float, float, int, int, int, int, int, unsigned long long, float, float)",
-        "func_L01_00340DD0": "unsigned int (int)",
-        "func_L01_0034DAA0": "int (int, int, int, int, int)",
-        "func_003EF368": "unsigned int (unsigned int)"
+        "func_003EF368": "unsigned int (unsigned int)",
+        "func_L01_00511508": "int (int)"
       },
       "signature_allow": {
         "func_001369D0": "a hidden entry inside a function on both discs, with no inventory row (no NTSC-U name): its translation from 0x001369D0 is the tail of the function around it and never sets $f0, while the multiplayer menu's callers (func_L39_0066C540, func_L39_0066C910) read the float the PAL C declares (f32 func_001369D0(f32)); the entry's real code is to be found",
@@ -142,7 +132,7 @@
       "func_003B0FF0": "Clang cannot read it: too many arguments to function call, expected single argument 'arg0', have 5 arguments",
       "func_003C5A98": "Clang cannot read it: too many arguments to function call, expected 1, have 3"
     },
-    "asm_signatures_why": "func_0038B448 (PAL func_0038B500, the turned glyph quad host/ui2d.c wraps), run from the disc on both discs since its VU0 helpers are inline assembly Clang cannot read: the wrapper's prototype, with its colour and texture words signed. FontPrint (PAL's func_0038EBC8): host/ui2d.c wraps it as a void function, as PAL's prototype has it; NTSC-U's assembly leaves $v0 as a callee's, which hostgen took for a result; the follow camera's stick read (PAL's func_L01_003E92F8, whose C gives PAL its prototype): host/camera_latch.c wraps it with the camera and the two axes' addresses, NTSC-U's copy being assembly here After the rac3-decomp 4e0324fd bump: 93 NTSC-U functions translated from the disc whose newly matched PAL C (status differs here) declared fewer argument registers, or a callee's int result where its caller reads $f0 (or $v0 of a void one): each takes the registers its code reads (hostgen's signature check, the extra ones after the declared parameters) and the result its callers read. func_L39_004CFD30 (PAL's func_L39_004CFF30, translated from its code for its DNAS block's inline assembly) returns an int, as its matching C and PAL's signature say: its callers are C now and read $v0.",
+    "asm_signatures_why": "func_0038B448 (PAL func_0038B500, the turned glyph quad host/ui2d.c wraps), run from the disc on both discs since its VU0 helpers are inline assembly Clang cannot read: the wrapper's prototype, with its colour and texture words signed. FontPrint (PAL's func_0038EBC8): host/ui2d.c wraps it as a void function, as PAL's prototype has it; NTSC-U's assembly leaves $v0 as a callee's, which hostgen took for a result; the follow camera's stick read (PAL's func_L01_003E92F8, whose C gives PAL its prototype): host/camera_latch.c wraps it with the camera and the two axes' addresses, NTSC-U's copy being assembly here After the rac3-decomp 4e0324fd bump: 93 NTSC-U functions translated from the disc whose newly matched PAL C (status differs here) declared fewer argument registers, or a callee's int result where its caller reads $f0 (or $v0 of a void one): each takes the registers its code reads (hostgen's signature check, the extra ones after the declared parameters) and the result its callers read. func_L39_004CFD30 (PAL's func_L39_004CFF30, translated from its code for its DNAS block's inline assembly) returns an int, as its matching C and PAL's signature say: its callers are C now and read $v0. func_L01_00511508 (level 1's copy of frontbin's func_003E6518 on NTSC-U) returns its table's word, as func_003E6518's C says: since rac3-decomp 0c3664f0, src/us/levels/func_L01_004F1A08.c declares the name void (PAL's vector function of that name, NTSC-U's func_L01_0050D530) without calling it, and its callers translated from the disc read $v0.",
     "places_in_release": true,
     "places_why": "NTSC-U's own level catalogue, in its own names: the levels' C (src/levels, through the release's names, and src/us/levels, NTSC-U's own) defines what it has, and the rest is translated from the disc's level programs",
     "call_copies_why": "NTSC-U's own tables/call_copies.tsv, from NTSC-U's level programs (release_carry_rac3.py, call_copies_rac3.py --version us), as each Going Commando release's: without it every vid-comic ran level 3's particle maker from the emitter tick (func_L03_0034A688), whose particle the vid-comic's callback overwrote; vid-comics 3 and 5 faulted in func_L01_00470BA8 on a float read as a pointer",
