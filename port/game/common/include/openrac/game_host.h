@@ -1381,6 +1381,20 @@ void openrac_game_free_png(unsigned char* pixels);
  * rows it adds to the game's options), or 0 when the id is the game's. */
 gaddr openrac_game_text(int id);
 
+/* What a mod's text is keyed by: openrac_mod.h's OPENRAC_TEXT_* values (mod_api/visuals.cpp checks
+ * they agree). */
+#define OPENRAC_GAME_TEXT_ID 0u
+#define OPENRAC_GAME_TEXT_LINE 1u
+#define OPENRAC_GAME_TEXT_CAPTION 2u
+
+/* The mods' text (openrac_api.text_table) of `kind` (OPENRAC_GAME_TEXT_*) and `key`:
+ * its game address, or 0 when no mod has it (the game's own text stays). */
+gaddr openrac_game_mod_text(uint32_t kind, uint32_t key);
+
+/* The key of a line the game has no id for (OPENRAC_GAME_TEXT_LINE): the 32-bit FNV-1a of `line`'s
+ * bytes up to its 0, in game memory. */
+uint32_t openrac_game_text_hash(gaddr line);
+
 /* The port's settings as rows (options_menu.h), for a game whose options page is its own host C
  * (Going Commando: rac2/host/options.c) rather than the front end's widgets: how many rows;
  * a row's name and value now as the game's text (the language of openrac_front_end.language, its

@@ -6,7 +6,10 @@
  * added destination, the template level's entries point at the destination's own images instead,
  * built after the lump's end in the lump's own format; the game reads them as it reads its own.
  * The disc's captions are the planet's name in the game's large font. Without a caption PNG, an
- * added planet's caption is made the same way from its name: that font, the same blue and size. */
+ * added planet's caption is made the same way from its name: that font, the same blue and size.
+ * A mod's caption for a disc's level (openrac_api.text_table, OPENRAC_TEXT_CAPTION) is made so too
+ * and takes the place of that level's caption in every language; so are a mod's story captions
+ * (story_pictures), in the place of the disc's. */
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
@@ -20,6 +23,16 @@
 #define FIRST_CAPTION 0x14 /* the table's first caption: after its count and 19 pictures */
 #define LEVELS 19
 #define PSM_8BIT 0x13
+/* The story's captions (story_pictures): their lump's entries, the captions in it, their size, and
+ * the key of the first (OPENRAC_TEXT_CAPTION). */
+#define STORY_ENTRIES 18
+#define STORY_CAPTIONS 17
+#define STORY_WIDTH 512
+#define STORY_HEIGHT 64
+#define STORY_KEY 0x100u
+#define STORY_BYTES (TEXTURE_HEAD + PALETTE_BYTES + STORY_WIDTH * STORY_HEIGHT)
+/* The level the game loads (g_current_level_index): the flight's destination. */
+#define CURRENT_LEVEL RAC1_ADDR(0x0015EE84u)
 
 /* A texture of the lump (upload_mip_texture's MipTexture): 8 bytes of tag, width, height, pixel
  * format, palette format, a word, the level count, then the palette and the pixels. */
@@ -112,19 +125,21 @@ static int build(const char* path, int width, int height, gaddr tag, gaddr at) {
 /* The large font: its glyphs (normal_font_metrics, {u, v, top, advance}, a 16-pixel cell each) and
  * its texture, effect texture 1 (effect_texture_definitions, 16 bytes each: TEX0, the texels' and
  * the CLUT's offsets in quadwords from level_texture_payload_address, log2 of width and height).
- * The texture is 8-bit, grey, its alpha the glyph's cover. It sits in the level's data, which the
- * flight's lump is decompressed over, so it is copied just before each decompress. */
+ * The texture is 8-bit, grey, its alpha the glyph's cover. It sits in the level's data, which a
+ * level's load writes over before the flight's lump, so it is copied while a level is played: once
+ * a level, after FONT_SETTLE frames of play (a mod's own letters painted into it by then). */
 #define LARGE_FONT RAC1_ADDR(0x001DF3D0u)
 #define EFFECT_TEXTURES RAC1_ADDR(0x0018D540u)
 #define TEXTURE_PAYLOAD RAC1_ADDR(0x0015F560u)
 #define FONT_TEXTURE 1
 #define FONT_CELL 16
 #define FONT_MAX 256
+#define FONT_SETTLE 120
+/* The game's mode (g_game_mode): 0 while a level is played. */
+#define GAME_MODE RAC1_ADDR(0x0015F6E8u)
+#define PLAYING 0
 
-/* The disc's captions: cap height 13 pixels, caps from row 9, centred, in this blue (R, G, B). */
-#define CAPTION_CAP_HEIGHT 13.0f
-#define CAPTION_CAP_TOP 9.0f
-#define CAPTION_MARGIN 4
+/* The disc's flight captions are in this blue (R, G, B). */
 #define CAPTION_WEIGHT 1.5f /* a little thinner, as their strokes are */
 static const unsigned char caption_blue[3] = {29, 123, 211};
 
@@ -152,10 +167,37 @@ static void even_out_glyph(const unsigned char* faded, int u, int v) {
     }
 }
 
-void rac1_flight_font_capture(void) {
-    if (openrac_game_destination_count == 0) {
-        return; /* only the flights to added planets need it */
+/* What the font has at byte C, as the game's print draws it: nothing (a space, a control or colour
+ * byte), a glyph, or a letter with its accent (0x80 to 0xA7: the letter, then the accent at C + 0x40
+ * in the same place). */
+enum {
+    NO_GLYPH,
+    GLYPH,
+    ACCENTED
+};
+
+#define ACCENTED_FIRST 0x80
+#define ACCENTED_END 0xA8
+#define ACCENT_STEP 0x40
+
+static int glyph_kind(int c) {
+    if (c >= ACCENTED_FIRST && c < ACCENTED_END) {
+        return ACCENTED;
     }
+    return (c > ' ' && c < 127) || c >= ACCENTED_END ? GLYPH : NO_GLYPH;
+}
+
+void rac1_flight_font_capture(void) {
+    static int copied_level = -1, played = 0;
+    const int level = GREF(int, OPENRAC_DATA(CURRENT_LEVEL));
+    if (GREF(int, OPENRAC_DATA(GAME_MODE)) != PLAYING || level == copied_level) {
+        played = 0;
+        return;
+    }
+    if (++played < FONT_SETTLE) {
+        return;
+    }
+    copied_level = level;
     const gaddr definition = OPENRAC_DATA(EFFECT_TEXTURES) + FONT_TEXTURE * 16u;
     const int width_log2 = GREF(int16_t, definition + 12);
     const int height_log2 = GREF(int16_t, definition + 14);
@@ -181,8 +223,10 @@ void rac1_flight_font_capture(void) {
     memset(font_texels, 0, sizeof(font_texels));
     font_width = width;
     font_height = height;
-    for (int c = 33; c < 127; ++c) {
-        even_out_glyph(faded, font_glyphs[c * 4], font_glyphs[c * 4 + 1]);
+    for (int c = 33; c < 256; ++c) {
+        if (glyph_kind(c) != NO_GLYPH) {
+            even_out_glyph(faded, font_glyphs[c * 4], font_glyphs[c * 4 + 1]);
+        }
     }
 }
 
@@ -219,61 +263,121 @@ static void cap_rows(float* top, float* height) {
     *height = first < 0 ? 11.0f : (float)(last - first + 1);
 }
 
-/* NAME as a caption of WIDTH x HEIGHT at AT, in the lump's format (TAG its first 8 bytes): its
- * printable characters in the large font, scaled to the disc's captions' cap height (smaller when
- * it would not fit), centred. Index i is the blue at cover i (0 to 0x80). Returns its size, 0 when
- * no font was copied. */
-static int write_caption(const char* name, gaddr tag, gaddr at) {
+/* Where a picture's text goes: the picture's size, the capitals' height and the top of the last
+ * line's capitals (the lines above it LINE_PITCH apart), and the margin either side. */
+typedef struct {
+    int width, height;
+    float cap_height, cap_top, line_pitch;
+    int margin;
+} TextLayout;
+
+/* The disc's flight captions: one line, cap height 13 pixels, caps from row 9. */
+static const TextLayout flight_caption = {CAPTION_WIDTH, CAPTION_HEIGHT, 13.0f, 9.0f, 0.0f, 4};
+/* The story's captions: cap height 11, the last line's caps from row 30, a first line's from 2. */
+static const TextLayout story_caption = {STORY_WIDTH, STORY_HEIGHT, 11.0f, 30.0f, 28.0f, 8};
+
+/* Glyph G of the font onto PIXELS (laid out as L), its pen at PEN and its line's top at LINE_TOP,
+ * scaled by SCALE: each pixel takes the glyph's cover, added to what is there. */
+static void draw_glyph(
+    gaddr pixels,
+    const TextLayout* l,
+    const unsigned char* glyph,
+    float pen,
+    float line_top,
+    float scale
+) {
+    const float top = line_top + (int8_t)glyph[2] * scale;
+    const int x0 = (int)floorf(pen), x1 = (int)ceilf(pen + FONT_CELL * scale);
+    const int y0 = (int)floorf(top), y1 = (int)ceilf(top + FONT_CELL * scale);
+    for (int y = y0 < 0 ? 0 : y0; y < y1 && y < l->height; ++y) {
+        for (int x = x0 < 0 ? 0 : x0; x < x1 && x < l->width; ++x) {
+            const float u = (x + 0.5f - pen) / scale, v = (y + 0.5f - top) / scale;
+            if (u < 0.0f || v < 0.0f || u >= FONT_CELL || v >= FONT_CELL) {
+                continue;
+            }
+            const float sum =
+                GREF(uint8_t, pixels + y * l->width + x)
+                + 0x80 * powf(cover(glyph[0] + u, glyph[1] + v) / 0x80, CAPTION_WEIGHT);
+            GREF(uint8_t, pixels + y * l->width + x) =
+                (unsigned char)(sum > 0x80 ? 0x80 : sum + 0.5f);
+        }
+    }
+}
+
+/* The line after LINE's line break, or NULL for the last line. */
+static const char* next_line(const char* line) {
+    const char* end = strchr(line, '\n');
+    return end != NULL ? end + 1 : NULL;
+}
+
+/* The advance of line TEXT up to its end or a line break, in font pixels. */
+static int line_advance(const char* text) {
+    int advance = 0;
+    for (const char* c = text; *c != '\0' && *c != '\n'; ++c) {
+        const unsigned char ch = (unsigned char)*c;
+        if (ch == ' ' || glyph_kind(ch) != NO_GLYPH) {
+            advance += (int8_t)font_glyphs[ch * 4 + 3];
+        }
+    }
+    return advance;
+}
+
+/* TEXT (the game's bytes, lines split by a line break) onto PIXELS laid out as L, each pixel the
+ * cover 0 to 0x80: its characters in the large font as the game prints them (an accented letter
+ * as its letter and its accent), scaled to L's cap height (all lines smaller when one would not
+ * fit), each line centred, the last at L's place and the ones before it above. Returns 0 when no
+ * font was copied. */
+static int draw_text(gaddr pixels, const TextLayout* l, const char* text) {
     if (font_width == 0) {
         return 0;
     }
     float cap_top, cap_height;
     cap_rows(&cap_top, &cap_height);
-    float scale = CAPTION_CAP_HEIGHT / cap_height;
-    int advance = 0;
-    for (const char* c = name; *c != '\0'; ++c) {
-        const unsigned char ch = (unsigned char)*c;
-        if (ch >= 32 && ch < 127) {
-            advance += (int8_t)font_glyphs[ch * 4 + 3];
-        }
+    float scale = l->cap_height / cap_height;
+    int lines = 1, widest = 0;
+    for (const char* c = text; *c != '\0'; ++c) {
+        lines += *c == '\n';
     }
-    const float room = CAPTION_WIDTH - 2 * CAPTION_MARGIN;
-    if (advance * scale > room) {
-        scale = room / (float)advance;
+    for (const char* line = text; line != NULL; line = next_line(line)) {
+        const int advance = line_advance(line);
+        widest = advance > widest ? advance : widest;
     }
-    const float width = advance * scale;
-    const float line_top =
-        CAPTION_CAP_TOP + (CAPTION_CAP_HEIGHT - cap_height * scale) / 2.0f - cap_top * scale;
-    const gaddr pixels = at + TEXTURE_HEAD + PALETTE_BYTES;
-    memset(G(at), 0, TEXTURE_HEAD + PALETTE_BYTES + CAPTION_WIDTH * CAPTION_HEIGHT);
-    float pen = (CAPTION_WIDTH - width) / 2.0f;
-    for (const char* c = name; *c != '\0'; ++c) {
-        const unsigned char ch = (unsigned char)*c;
-        if (ch < 32 || ch >= 127) {
-            continue;
-        }
-        const unsigned char* glyph = font_glyphs + ch * 4;
-        if (ch == ' ') { /* as the game's print: the space only moves on */
-            pen += (int8_t)glyph[3] * scale;
-            continue;
-        }
-        const float top = line_top + (int8_t)glyph[2] * scale;
-        const int x0 = (int)floorf(pen), x1 = (int)ceilf(pen + FONT_CELL * scale);
-        const int y0 = (int)floorf(top), y1 = (int)ceilf(top + FONT_CELL * scale);
-        for (int y = y0 < 0 ? 0 : y0; y < y1 && y < CAPTION_HEIGHT; ++y) {
-            for (int x = x0 < 0 ? 0 : x0; x < x1 && x < CAPTION_WIDTH; ++x) {
-                const float u = (x + 0.5f - pen) / scale, v = (y + 0.5f - top) / scale;
-                if (u < 0.0f || v < 0.0f || u >= FONT_CELL || v >= FONT_CELL) {
-                    continue;
-                }
-                const float sum =
-                    GREF(uint8_t, pixels + y * CAPTION_WIDTH + x)
-                    + 0x80 * powf(cover(glyph[0] + u, glyph[1] + v) / 0x80, CAPTION_WEIGHT);
-                GREF(uint8_t, pixels + y * CAPTION_WIDTH + x) =
-                    (unsigned char)(sum > 0x80 ? 0x80 : sum + 0.5f);
+    const float room = (float)(l->width - 2 * l->margin);
+    if (widest * scale > room) {
+        scale = room / (float)widest;
+    }
+    memset(G(pixels), 0, (size_t)(l->width * l->height));
+    int index = 0;
+    for (const char* line = text; line != NULL; line = next_line(line)) {
+        const float caps = l->cap_top - (float)(lines - 1 - index++) * l->line_pitch;
+        const float line_top = caps + (l->cap_height - cap_height * scale) / 2.0f - cap_top * scale;
+        float pen = ((float)l->width - line_advance(line) * scale) / 2.0f;
+        for (const char* c = line; *c != '\0' && *c != '\n'; ++c) {
+            const unsigned char ch = (unsigned char)*c;
+            const int kind = glyph_kind(ch);
+            if (ch != ' ' && kind == NO_GLYPH) {
+                continue;
             }
+            /* As the game's print: the space only moves on. */
+            if (kind != NO_GLYPH) {
+                draw_glyph(pixels, l, font_glyphs + ch * 4, pen, line_top, scale);
+            }
+            if (kind == ACCENTED) {
+                draw_glyph(pixels, l, font_glyphs + (ch + ACCENT_STEP) * 4, pen, line_top, scale);
+            }
+            pen += (int8_t)font_glyphs[ch * 4 + 3] * scale;
         }
-        pen += (int8_t)glyph[3] * scale;
+    }
+    return 1;
+}
+
+/* NAME (the game's bytes) as a flight caption at AT, in the lump's format (TAG its first 8 bytes):
+ * the text in the disc's captions' blue, index i the blue at cover i. Returns its size, 0 when no
+ * font was copied. */
+static int write_caption(const char* name, gaddr tag, gaddr at) {
+    memset(G(at), 0, TEXTURE_HEAD + PALETTE_BYTES);
+    if (!draw_text(at + TEXTURE_HEAD + PALETTE_BYTES, &flight_caption, name)) {
+        return 0;
     }
     memcpy(G(at), G(tag), 8);
     GREF(int, at + 8) = CAPTION_WIDTH;
@@ -287,12 +391,49 @@ static int write_caption(const char* name, gaddr tag, gaddr at) {
     return (TEXTURE_HEAD + PALETTE_BYTES + CAPTION_WIDTH * CAPTION_HEIGHT + 15) & ~15;
 }
 
-int rac1_flight_pictures(gaddr to, uint32_t made) {
-    const int d = openrac_game_active_destination;
-    if (d < 0 || (unsigned)d >= openrac_game_destination_count || openrac_game_mods_dir == NULL) {
+/* The story's captions ("Approaching Planet Veldin..."): a lump of their own, its first word the
+ * count of its entries (STORY_ENTRIES), then each entry's offset; entry 0 is another picture,
+ * entries 1 to 17 the captions, 512x64 masks: black, the background opaque and the letters
+ * clear. A mod's caption k (OPENRAC_TEXT_CAPTION, STORY_KEY + k) is drawn in the place of caption
+ * k, as such a mask: index i is black at 0x80 - cover i. Returns 1 for that lump. */
+static int story_pictures(gaddr to, uint32_t made) {
+    if (made < STORY_ENTRIES * 4u || GREF(int, to) != STORY_ENTRIES) {
         return 0;
     }
-    const int level = openrac_game_destinations[d].level;
+    for (int k = 0; k < STORY_CAPTIONS; ++k) {
+        const uint32_t at = GREF(uint32_t, to + 8 + k * 4);
+        if (at < STORY_ENTRIES * 4u || at > made - STORY_BYTES
+            || !is_texture(to + at, STORY_WIDTH, STORY_HEIGHT)) {
+            return 0;
+        }
+    }
+    for (int k = 0; k < STORY_CAPTIONS; ++k) {
+        const gaddr at = to + GREF(uint32_t, to + 8 + k * 4);
+        const gaddr text =
+            openrac_game_mod_text(OPENRAC_GAME_TEXT_CAPTION, STORY_KEY + (uint32_t)k);
+        const gaddr pixels = at + TEXTURE_HEAD + PALETTE_BYTES;
+        if (text == 0 || !draw_text(pixels, &story_caption, (const char*)G(text))) {
+            continue;
+        }
+        for (int i = 0; i < 256; ++i) {
+            const uint32_t clear = i <= 0x80 ? 0x80u - (uint32_t)i : 0u;
+            GREF(uint32_t, at + TEXTURE_HEAD + clut_place(i) * 4) = clear << 24;
+        }
+    }
+    return 1;
+}
+
+int rac1_flight_pictures(gaddr to, uint32_t made) {
+    if (story_pictures(to, made)) {
+        return 0;
+    }
+    /* An added destination's flight, else the flight to the level the game loads. */
+    int d = openrac_game_active_destination;
+    if (d < 0 || (unsigned)d >= openrac_game_destination_count) {
+        d = -1;
+    }
+    const int level =
+        d >= 0 ? openrac_game_destinations[d].level : GREF(int, OPENRAC_DATA(CURRENT_LEVEL));
     if (level < 0 || level >= LEVELS || made < 0x80) {
         return 0;
     }
@@ -317,6 +458,25 @@ int rac1_flight_pictures(gaddr to, uint32_t made) {
         return 0;
     }
     const gaddr start = (to + made + 15) & ~15u;
+    if (d < 0) {
+        /* A disc's level: only its caption, when a mod gives one. */
+        const gaddr text = openrac_game_mod_text(OPENRAC_GAME_TEXT_CAPTION, (uint32_t)level);
+        const uint32_t room = CAPTION_WIDTH * CAPTION_HEIGHT + TEXTURE_HEAD + PALETTE_BYTES + 16;
+        if (text == 0 || start + room > openrac_guest_ram_size) {
+            return 0;
+        }
+        const int size = write_caption((const char*)G(text), caption, start);
+        if (size == 0) {
+            return 0;
+        }
+        for (int index = FIRST_CAPTION + level; index <= entries; index += LEVELS) {
+            GREF(int, table + index * 4) = (int)(start - table);
+        }
+        return (int)(start + size - (to + made));
+    }
+    if (openrac_game_mods_dir == NULL) {
+        return 0;
+    }
     const uint32_t room = PICTURE_SIZE * PICTURE_SIZE + CAPTION_WIDTH * CAPTION_HEIGHT
                           + 2 * (TEXTURE_HEAD + PALETTE_BYTES) + 32;
     if (start + room > openrac_guest_ram_size) {

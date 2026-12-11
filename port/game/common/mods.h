@@ -333,6 +333,13 @@ unsigned visual_classes_generation();
 std::uint32_t sprite_tint();
 std::vector<openrac_moby_visual> moby_visuals();
 
+// ---- The mods' texts (interface 1.43, mod_api/visuals.cpp) ----
+
+// The mods' text of `kind` (OPENRAC_TEXT_ID, OPENRAC_TEXT_LINE) and `key` in game memory, copied
+// there at its first use: the table set first that has it wins. 0 for none, and when the port's
+// string region has too little room left (the game's own text is shown then). From any thread.
+openrac_gaddr text(std::uint32_t kind, std::uint32_t key);
+
 // ---- Moby materials (interface 1.23, mod_play.cpp) ----
 
 // A live moby as the renderer lists it this frame: its address and class.

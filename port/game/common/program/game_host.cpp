@@ -966,6 +966,12 @@ gaddr openrac_game_text(int id) {
     });
 }
 
+gaddr openrac_game_mod_text(uint32_t kind, uint32_t key) {
+    return c_boundary::call("openrac_game_mod_text", 0, [&]() -> gaddr {
+        return mods::text(kind, key);
+    });
+}
+
 namespace {
 
 // TEXT into the game's memory at OUT, cut to SIZE bytes with its end.

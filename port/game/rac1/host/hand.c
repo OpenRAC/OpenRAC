@@ -65,12 +65,10 @@ uint32_t openrac_lib_wad_decompress(const uint8_t *src, uint8_t *dst, uint32_t c
  * which the game's declarations of it do not read; the port decompresses straight from game
  * memory. Its output may run to the end of main memory. The level loader's gameplay header gets its
  * bigger moby pool here (moby_pool.c), and the flight to an added planet its pictures
- * (flight_pictures.c), whose bytes the size returned covers. The game's font is copied first, while
- * the level's data it sits in is still there. */
+ * (flight_pictures.c), whose bytes the size returned covers. */
 int func_0020C468(int src, int dst) {
     const uint32_t end_of_ram = openrac_guest_ram_size;
     const gaddr to = (gaddr)dst;
-    rac1_flight_font_capture();
     const uint32_t made = openrac_lib_wad_decompress((const uint8_t *)G(src), (uint8_t *)G(to),
                                                      to < end_of_ram ? end_of_ram - to : 0);
     if (openrac_env_string("OPENRAC_TRACE_WAD")) {

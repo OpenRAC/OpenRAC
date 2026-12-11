@@ -1268,6 +1268,28 @@ public:
         return has_presentation() ? m_api->guest_text(m_handle, text) : 0;
     }
 
+    // Since 1.43: whether the port has text_table().
+    bool has_text_table() const {
+        return m_api->api_minor >= 43
+               && m_api->size >= offsetof(openrac_api, text_table) + sizeof(void*);
+    }
+
+    // Since 1.43: the game's texts as the mod gives them (openrac_text, in the game's own bytes):
+    // replaces the mod's table, an empty one clears it. False for bad input or a port without it.
+    bool text_table(const openrac_text* texts, int count) const {
+        return has_text_table() && m_api->text_table(m_handle, texts, count) == OPENRAC_OK;
+    }
+
+    // The key of a line the game has no id for (OPENRAC_TEXT_LINE): the 32-bit FNV-1a of its
+    // bytes, as the game has them in the disc's first language.
+    static constexpr std::uint32_t text_line_key(std::string_view line) {
+        std::uint32_t hash = 2166136261u;
+        for (const char c : line) {
+            hash = (hash ^ static_cast<unsigned char>(c)) * 16777619u;
+        }
+        return hash;
+    }
+
     // Since 1.22: tints the game's UI sprites `rgb` (0 to 128 a channel; UINT32_MAX: off) and
     // returns the tint before, to set back before the draw hook returns. UINT32_MAX on a port
     // without it.

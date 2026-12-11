@@ -7,7 +7,8 @@
 
 /* The text of an id (func_001FE540, matched C in the decompilation: the language's table, or the
  * empty string for an id it does not have). The port's own ids, which the table never has, are
- * answered with the port's strings (libraries.tsv, port = wrap). */
+ * answered with the port's strings (libraries.tsv, port = wrap); then the mods' texts
+ * (openrac_api.text_table, host/texts.c), then the hook point and the game's table. */
 RAC1_TYPE_func_001FE540_result func_001FE540(int id) {
 #ifdef RAC1_DESTINATION_TEXT
     const gaddr destination = RAC1_DESTINATION_TEXT(id);
@@ -17,7 +18,11 @@ RAC1_TYPE_func_001FE540_result func_001FE540(int id) {
     id = rac1_ship_text_id(id);
 #endif
     const gaddr own = openrac_game_text(id);
-    return own != 0 ? (RAC1_TYPE_func_001FE540_result)own : func_001FE540__hooked(id);
+    if (own != 0) {
+        return (RAC1_TYPE_func_001FE540_result)own;
+    }
+    const gaddr mods = openrac_game_mod_text(OPENRAC_GAME_TEXT_ID, (uint32_t)id);
+    return mods != 0 ? (RAC1_TYPE_func_001FE540_result)mods : func_001FE540__hooked(id);
 }
 
 /* The game's options a console forgets at power off, which the port remembers between runs in its

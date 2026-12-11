@@ -52,6 +52,12 @@ static inline unsigned rac1_moby_vtbl_address(int level) {
 /* Level 0's 0x2EC6B8: the NTSC decomp's catalogue places its func_001E9448 there, which returns 0. */
 #define RAC1_OMIT_func_L00_002EDB68 1
 /* PAL's assign_moby_class_data, whose level vtbl is at another address in each program. */
+#define func_001F4F90 game_FUN_001f4be0
+#define func_001F4F90__game game_FUN_001f4be0__game
+#define func_001FE588 game_FUN_001fdd58
+#define func_001FE588__game game_FUN_001fdd58__game
+#define func_001FE6C0 game_FUN_001fde90
+#define func_001FE6C0__game game_FUN_001fde90__game
 #define func_00213BB8 game_FUN_00212d68
 /* FUN_L00_0025b6b8: the NTSC decomp's C takes the two vectors by address already. */
 #define RAC1_OMIT_func_L00_0025C710 1
@@ -85,6 +91,8 @@ static inline unsigned rac1_moby_vtbl_address(int level) {
 
 /* The items the US game's Options list is given (Language, Sound: its enter puts them there each
  * time); PAL's list, 0x1D4810 here (Language, Video, Sound), is still in the data, unused. */
+#define RAC1_ADDR_0x0015F780u 0x0015F6A0u
+#define RAC1_ADDR_0x001997D0u 0x001996D0u
 #define RAC1_ADDR_0x001D4B90u 0x001D4840u
 
 /* The class registration tables differ from PAL: class count, resources, and the empty executable

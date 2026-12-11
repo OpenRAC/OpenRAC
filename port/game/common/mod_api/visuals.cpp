@@ -1365,6 +1365,92 @@ int api_play_card(openrac_mod* mod, const char* key, const openrac_card* card) {
     return OPENRAC_OK;
 }
 
+static_assert(OPENRAC_TEXT_ID == OPENRAC_GAME_TEXT_ID);
+static_assert(OPENRAC_TEXT_LINE == OPENRAC_GAME_TEXT_LINE);
+static_assert(OPENRAC_TEXT_CAPTION == OPENRAC_GAME_TEXT_CAPTION);
+
+namespace {
+
+// The most bytes of one text, without its ending 0, as guest_text takes.
+constexpr std::size_t kTextMax = 1023;
+// The room of the port's string region mods' texts leave to the game's and the port's literals: a
+// literal with no room ends the program, a mod's text only falls back to the game's.
+constexpr std::uint32_t kTextReserve = 256u * 1024u;
+
+// A text of a mod's table, and its copy in game memory once it is used (0 before).
+struct Text {
+    std::string bytes;
+    openrac_gaddr address = 0;
+};
+
+// One mod's table, by kind and key (text_key).
+struct TextTable {
+    const openrac_mod* mod = nullptr;
+    std::unordered_map<std::uint64_t, Text> texts;
+};
+
+std::uint64_t text_key(std::uint32_t kind, std::uint32_t key) {
+    return (static_cast<std::uint64_t>(kind) << 32) | key;
+}
+
+// The mods' tables, in the order they were first set; the cache generation their addresses
+// belong to. Under g_texts_lock: the game's thread reads them while a mod may set its own.
+std::mutex g_texts_lock;
+std::vector<TextTable> g_texts;
+std::uint64_t g_texts_generation = 0;
+
+}  // namespace
+
+void drop_texts(const openrac_mod* mod) {
+    const std::lock_guard<std::mutex> lock(g_texts_lock);
+    std::erase_if(g_texts, [mod](const TextTable& t) { return mod == nullptr || t.mod == mod; });
+}
+
+// openrac_api.text_table. Since 1.43.
+int api_text_table(openrac_mod* mod, const openrac_text* texts, int count) {
+    if (mod == nullptr || count < 0 || (texts == nullptr && count > 0)) {
+        return OPENRAC_E_UNKNOWN;
+    }
+    // Only Ratchet & Clank shows them so far (rac1/host/options.c, texts.c and flight_pictures.c).
+    if (g_host == nullptr || g_host->game != "rac1") {
+        return OPENRAC_E_UNKNOWN;
+    }
+    // Checked and copied whole before the mod's old table goes: a bad entry changes nothing.
+    std::unordered_map<std::uint64_t, Text> table;
+    table.reserve(static_cast<std::size_t>(count));
+    for (int i = 0; i < count; ++i) {
+        const openrac_text& t = texts[i];
+        if (t.text == nullptr || t.kind > OPENRAC_TEXT_CAPTION) {
+            return OPENRAC_E_UNKNOWN;
+        }
+        const std::size_t length = strnlen(t.text, kTextMax + 1);
+        if (length > kTextMax) {
+            return OPENRAC_E_UNKNOWN;
+        }
+        table.insert_or_assign(text_key(t.kind, t.key), Text{std::string(t.text, length)});
+    }
+
+    const std::lock_guard<std::mutex> lock(g_texts_lock);
+    const auto own = std::find_if(g_texts.begin(), g_texts.end(), [mod](const TextTable& t) {
+        return t.mod == mod;
+    });
+
+    // An empty table clears the mod's; a mod keeps its place in the order when it sets it again.
+    if (count == 0) {
+        if (own != g_texts.end()) {
+            g_texts.erase(own);
+        }
+        return OPENRAC_OK;
+    }
+
+    if (own != g_texts.end()) {
+        own->texts = std::move(table);
+    } else {
+        g_texts.push_back(TextTable{mod, std::move(table)});
+    }
+    return OPENRAC_OK;
+}
+
 }  // namespace openrac::mods::detail
 
 namespace openrac::mods {
@@ -1381,4 +1467,62 @@ bool mod_cards_pending() {
     return !detail::g_card_changes.empty();
 }
 
+openrac_gaddr text(std::uint32_t kind, std::uint32_t key) {
+    const std::lock_guard<std::mutex> lock(detail::g_texts_lock);
+
+    // A snapshot loaded or the code's caches forgotten: the addresses may no longer be the texts'.
+    const auto generation = openrac_guest_cache_generation();
+    if (detail::g_texts_generation != generation) {
+        for (auto& table : detail::g_texts) {
+            for (auto& [k, t] : table.texts) {
+                t.address = 0;
+            }
+        }
+        detail::g_texts_generation = generation;
+    }
+
+    for (auto& table : detail::g_texts) {
+        const auto found = table.texts.find(detail::text_key(kind, key));
+        if (found == table.texts.end()) {
+            continue;
+        }
+        detail::Text& t = found->second;
+        if (t.address == 0) {
+            openrac_guest_allocation_state state{};
+            openrac_guest_get_allocation_state(&state);
+            const std::uint32_t used = state.strings_end - GUEST_STRINGS;
+            if (used + t.bytes.size() + 1 + detail::kTextReserve > GUEST_STRINGS_SIZE) {
+                static bool told = false;
+                if (!told) {
+                    told = true;
+                    log::warn(
+                        "the game's string space is nearly full ({} of {} bytes): the mods' "
+                        "texts not shown yet stay the game's",
+                        used,
+                        GUEST_STRINGS_SIZE
+                    );
+                }
+                return 0;
+            }
+            t.address = openrac_guest_string(t.bytes.c_str(), t.bytes.size() + 1);
+        }
+        return t.address;
+    }
+    return 0;
+}
+
 }  // namespace openrac::mods
+
+extern "C" uint32_t openrac_game_text_hash(gaddr line) {
+    // FNV-1a, 32 bits (OPENRAC_GAME_TEXT_LINE), over the bytes before the 0; a line runs at most as
+    // long as a text of a mod's table.
+    std::uint32_t hash = 2166136261u;
+    for (gaddr at = line; at != 0 && at - line <= mods::detail::kTextMax; ++at) {
+        const auto byte = *static_cast<const std::uint8_t*>(G(at));
+        if (byte == 0) {
+            break;
+        }
+        hash = (hash ^ byte) * 16777619u;
+    }
+    return hash;
+}

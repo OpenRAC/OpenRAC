@@ -247,12 +247,14 @@ static void direct_start(unsigned frame) {
 }
 
 /* Once a frame (openrac_game_on_frame): the flight's frames counted down (skip), the options the
- * port remembers (options.c), then the start straight into a level. */
+ * port remembers (options.c), the font the flights' captions are drawn in (flight_pictures.c), then
+ * the start straight into a level. */
 static void on_frame(unsigned frame) {
     if (flight_frames > 0) {
         --flight_frames;
     }
     rac1_options_frame();
+    rac1_flight_font_capture();
     direct_start(frame);
 }
 

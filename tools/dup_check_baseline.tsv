@@ -617,7 +617,7 @@ port/game/rac1-jp/host/rac1_version.h	port/game/rac1-ntsc/host/rac1_version.h	36
 port/game/rac1-jp/host/rac1_version.h	port/game/rac1-ntsc/host/rac1_version.h	e271eec367136272d1afdad0
 port/game/rac1-jp/host/rac1_version.h	port/game/rac1-ntsc/host/rac1_version.h	f6cfbd85b3711f9126b5f909
 port/game/rac1-jp/host/rac1_version.h	port/game/rac1-pal/host/rac1_version.h	f98e14bf89b97a4067bf105f
-port/game/rac1-jp/host/rac1_version.h	port/game/rac1-pal1/host/rac1_version.h	7cad40a726397db010cc0444
+port/game/rac1-jp/host/rac1_version.h	port/game/rac1-pal1/host/rac1_version.h	c5525412cb3ffe6527c7a675	address maps: PAL v1.00 and JP put these globals at the same addresses
 port/game/rac1-jp/host/rac1_version.h	port/game/rac1-pal1/host/rac1_version.h	fff00f6124d483ea7f8ba7c9
 port/game/rac1-jp/host/spr_dma.c	port/game/rac1-pal/host/spr_dma.c	17323d0919358dba7d903afb
 port/game/rac1-jp/host/spr_dma.c	port/game/rac1-pal/host/spr_dma.c	f4ea9bd76d8c99b511cee852

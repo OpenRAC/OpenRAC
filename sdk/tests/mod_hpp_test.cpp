@@ -2953,6 +2953,34 @@ int main() {
         CHECK(g_service.name == "rumble/effects");
     }
 
+    // Interface 1.43: the mod's table of texts, handed to the port as it is and refused where the
+    // port lacks it (an older minor, or a table that stops before it); the line key's FNV-1a.
+    {
+        static int texts_count = -1;
+        api.text_table = [](openrac_mod*, const openrac_text* texts, int count) {
+            texts_count = count;
+            return texts != nullptr && texts[0].kind == OPENRAC_TEXT_ID ? OPENRAC_OK
+                                                                        : OPENRAC_E_UNKNOWN;
+        };
+        const openrac_text texts[] = {{OPENRAC_TEXT_ID, 0x523Eu, "Ahoj"}};
+        const openrac_text line[] = {{OPENRAC_TEXT_LINE, 1u, "Ahoj"}};
+        CHECK(mod.has_text_table() && mod.text_table(texts, 1) && texts_count == 1);
+        CHECK(!mod.text_table(line, 1));
+        for (int older = 0; older < 2; ++older) {
+            if (older == 0) {
+                api.api_minor = 42;
+            } else {
+                api.size = static_cast<std::uint32_t>(offsetof(openrac_api, text_table));
+            }
+            texts_count = -1;
+            CHECK(!mod.has_text_table() && !mod.text_table(texts, 1) && texts_count == -1);
+            api.api_minor = OPENRAC_MOD_API_MINOR;
+            api.size = sizeof api;
+        }
+        static_assert(openrac::Mod::text_line_key("") == 2166136261u);
+        static_assert(openrac::Mod::text_line_key("Hello") == 0xF55C314Bu);
+    }
+
     // Interface 1.33: the game's camera shake, handed to the port as it is and refused where the
     // port lacks it (an older minor, or a table that stops before it).
     {

@@ -168,6 +168,9 @@ func_0012D868	game	_start	host	crt0, the program's entry point: the port starts 
 func_0012DA30	kernel	ExitThread	host	system call 0x23: crt0's return address for the main thread, which never returns; the program ends
 func_0012DA38	boot	ParseBin	wrap	copies a level's program in: from then on, level code addresses mean that level's functions
 func_001F4B90	draw	SetupGifPaging	wrap	sets the four draw flags at 0x18A3D0 retail has on before its first frame (nothing in the game's code stores them by name)
+func_001F54F0	draw	draw_subtitles	wrap	the travel scenes' subtitle showing: a mods' text of its line (openrac_api.text_table) is drawn in its place (rac1/host/texts.c)	void (void)
+func_001FF708	text	link_localized_display_text	wrap	opens the help window, measured to its text: the entry shown points at a mods' text of its id first (openrac_api.text_table, rac1/host/texts.c)	void (void)
+func_001FF840	text	Help_Update	wrap	the help window, its text printed each frame: the entry shown points at a mods' text of its id first (openrac_api.text_table, rac1/host/texts.c)	void (void)
 func_00235610	draw	VU1_initChain	wrap	the real list initialization, then producer-owned recorder construction at its new cursor (rac1/host/frame_list_owner.c)	void (void)
 func_00235670	draw	VU1_swapChain	wrap	the real buffer swap, then producer-owned recorder construction at its new cursor (rac1/host/frame_list_owner.c)	void (void)
 func_0020AAE0	memcard	CheckBootMemoryCard	wrap	skip the startup memory card notice with OPENRAC_DIRECT (rac1/host/boot.c)
