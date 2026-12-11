@@ -12,6 +12,7 @@
 static void water_level_marker(unsigned level, unsigned surface) {
     const gaddr cursor = OPENRAC_LDATA(level, 0x001611C0u);
     const gaddr at = GREF(gaddr, cursor);
+
     GREF(uint32_t, at) = 0x10000002u;
     GREF(uint32_t, at + 4) = 0;
     GREF(uint32_t, at + 8) = 0;
@@ -32,6 +33,7 @@ static void water_marker(unsigned surface) {
 static void water_uv_motion(gaddr layer) {
     const gaddr cursor = OPENRAC_LDATA(1, 0x001611C0u);
     const gaddr at = GREF(gaddr, cursor);
+
     const uint32_t fields[] =
         {GREF(uint32_t, layer + 0x18),
          GREF(uint32_t, layer + 0x50),
@@ -44,10 +46,12 @@ static void water_uv_motion(gaddr layer) {
     GREF(uint32_t, at + 12) = 0x50000007u;
     GREF(uint64_t, at + 16) = 6ull | (1ull << 15) | (1ull << 60);
     GREF(uint64_t, at + 24) = 0xE;
+
     for (unsigned i = 0; i < 6; ++i) {
         GREF(uint64_t, at + 32 + i * 16) = (0x5755ull << 48) | ((uint64_t)i << 32) | fields[i];
         GREF(uint64_t, at + 40 + i * 16) = 0x7F;
     }
+
     GREF(gaddr, cursor) = at + 128;
 }
 
@@ -78,6 +82,7 @@ void game_FUN_L01_002feb28(void) {
 /* Restrict shared helpers to the Novalis pool's tiles, including subset calls. */
 static int enhanced_pool(gaddr tiles, int count) {
     const gaddr first = OPENRAC_LDATA(1, 0x001E34C0u);
+
     return count > 0 && count <= 21 && tiles >= first && tiles < first + 21u * 0x1190u
            && (tiles - first) % 0x1190u == 0 && (tiles - first) / 0x1190u + (unsigned)count <= 21
            && openrac_game_enhanced_water();
@@ -88,6 +93,7 @@ void game_FUN_L01_002b7fe0(gaddr tiles, int count) {
         game_FUN_L01_002b7fe0__game(tiles, count);
         return;
     }
+
     /* All three buffers must be flat, including pre-existing waves when toggled on.
      * Keep the tile metadata, UV scrolling and draw callback active. */
     for (int i = 0; i < count; ++i) {
@@ -111,19 +117,23 @@ void game_FUN_L01_00309bf8(void) {
 
 static int water_layer(gaddr layer) {
     const gaddr cave = OPENRAC_LDATA(1, 0x00202D80u);
+
     if (layer >= cave && layer < cave + 3u * 0x60u && (layer - cave) % 0x60u == 0) {
         return 5 + (int)((layer - cave) / 0x60u);
     }
+
     const gaddr bases[] = {
         OPENRAC_LDATA(1, 0x001E2FC0u), OPENRAC_LDATA(1, 0x001E3380u), OPENRAC_LDATA(1, 0x001FBC80u)
     };
     const unsigned counts[] = {8, 2, 4};
+
     for (unsigned i = 0; i < 3; ++i) {
         if (layer >= bases[i] && layer < bases[i] + counts[i] * 0x60u
             && (layer - bases[i]) % 0x60u == 0) {
             return 1;
         }
     }
+
     return 0;
 }
 
@@ -131,32 +141,42 @@ static int water_layer(gaddr layer) {
 static float* water_vertex_snapshot(unsigned count) {
     static float* saved;
     static size_t capacity;
+
     if ((size_t)count > SIZE_MAX / (2 * sizeof(*saved))) {
         return NULL;
     }
+
     const size_t needed = (size_t)count * 2;
+
     if (needed > capacity) {
         float* grown = realloc(saved, needed * sizeof(*saved));
+
         if (grown == NULL) {
             return NULL;
         }
+
         saved = grown;
         capacity = needed;
     }
+
     return saved;
 }
 
 void game_FUN_L01_00262618(gaddr layer) {
     const int surface = water_layer(layer);
+
     if (surface >= 5) {
         water_marker((unsigned)surface);
     }
+
     if (!surface || !openrac_game_enhanced_water()) {
         game_FUN_L01_00262618__game(layer);
         return;
     }
+
     const gaddr vertices = GREF(gaddr, layer);
     const unsigned count = GREF(unsigned, layer + 0xCu);
+
     if (count < 3 || vertices == 0 || vertices > openrac_guest_ram_size
         || count > (openrac_guest_ram_size - vertices) / 16u) {
         game_FUN_L01_00262618__game(layer);
@@ -164,21 +184,27 @@ void game_FUN_L01_00262618(gaddr layer) {
     }
     /* Packet building runs synchronously on the game thread; no recursive call uses this scratch. */
     float* saved = water_vertex_snapshot(count);
+
     if (saved == NULL) {
         game_FUN_L01_00262618__game(layer);
         return;
     }
+
     const float amplitude = GREF(float, layer + 0x18);
     float offsets[4];
+
     memcpy(offsets, G(layer + 0x40), sizeof(offsets));
     water_uv_motion(layer);
     GREF(float, layer + 0x18) = 0;
     memset(G(layer + 0x40), 0, sizeof(offsets));
+
     for (unsigned i = 0; i < count; ++i) {
         const gaddr at = vertices + i * 16u;
+
         saved[i * 2] = GREF(float, at + 8);
         saved[i * 2 + 1] = GREF(float, at + 12);
         const float rest = (saved[i * 2] + saved[i * 2 + 1]) * .5f;
+
         GREF(float, at + 8) = GREF(float, at + 12) = rest;
     }
     /* Capture base UVs and static heights. The GPU applies the snapshotted UV motion and
@@ -186,8 +212,10 @@ void game_FUN_L01_00262618(gaddr layer) {
     game_FUN_L01_00262618__game(layer);
     GREF(float, layer + 0x18) = amplitude;
     memcpy(G(layer + 0x40), offsets, sizeof(offsets));
+
     for (unsigned i = 0; i < count; ++i) {
         const gaddr at = vertices + i * 16u;
+
         GREF(float, at + 8) = saved[i * 2];
         GREF(float, at + 12) = saved[i * 2 + 1];
     }

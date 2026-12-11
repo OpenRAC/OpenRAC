@@ -17,6 +17,7 @@ int rac1_ntsc_ship_menu_game(gaddr menu, int unused) {
     } else {
         game_FUN_00221800__game(menu, unused);
     }
+
     return 0;
 }
 

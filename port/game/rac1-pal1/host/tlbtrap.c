@@ -46,6 +46,7 @@ void func_0011D3D4(void) {
 
     GREF(uint32_t, TLBTRAP_SAVED_EPC) = epc;
     handler = GREF(gaddr, TLBTRAP_USER_HANDLER);
+
     if (handler != 0) {
         /* The console calls it whatever the word holds (address 0 traps again); the port does not
          * jump to 0. */

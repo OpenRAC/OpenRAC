@@ -36,6 +36,7 @@ int func_0011A6C8(gaddr format, ...) {
     n = openrac_guest_vformat(out, sizeof(out), (const char*)G(format), args);
     va_end(args);
     fprintf(stderr, "[game] %s", out);
+
     return n;
 }
 

@@ -30,6 +30,7 @@ static void spr_from_memory(uint32_t madr, uint32_t sadr, uint32_t qwc) {
     if (to + bytes > GUEST_SCRATCHPAD_SIZE) {
         bytes = GUEST_SCRATCHPAD_SIZE - to;
     }
+
     memmove(G(GUEST_SCRATCHPAD + to), G(from), bytes);
     GREF(volatile uint32_t, D9_MADR) = madr + qwc * 16u;
     GREF(volatile uint32_t, D9_SADR) = sadr + qwc * 16u;
@@ -51,6 +52,7 @@ unsigned int func_0020B3E0(unsigned int madr, unsigned int sadr) {
     GREF(volatile uint32_t, D9_MADR) = madr;
     GREF(volatile uint32_t, D9_CHCR) = 0x100u;
     spr_from_memory(madr, sadr, 0x200u);
+
     return sadr ^ 0x2000u;
 }
 
