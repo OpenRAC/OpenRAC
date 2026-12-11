@@ -6132,6 +6132,767 @@ class PoolSizeTest(unittest.TestCase):
         self.assertEqual(args.jobs, 61 if os.name == "nt" else 200)
 
 
+class ZeroIndirectForwarding(unittest.TestCase):
+    """Zero-argument indirect calls where retail jalr preserves $a0-$a3/$f12-$f15 are forwarded
+    through openrac_guest_call_regs instead of dropping the enclosing function's parameters."""
+
+    def _run(self, files: dict[str, str], asm_funcs: dict[tuple[str, int], str] | None = None,
+             extra_cfg: dict | None = None) -> tuple[dict[str, str], dict]:
+        import struct
+        sys.path.insert(0, str(HERE / "tests"))
+        import assembler
+        import test_retail
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            src = root / "game"
+            (src / "include").mkdir(parents=True)
+            (src / "include" / "common.h").write_text(COMMON_H)
+            for name, text in files.items():
+                p = src / "src" / name
+                p.parent.mkdir(parents=True, exist_ok=True)
+                p.write_text('#include "common.h"\n' + textwrap.dedent(text))
+            cfg: dict = {"name": "test", "sources": ["src"], "includes": ["include", "src"]}
+            if asm_funcs:
+                segments = []
+                for (sym, addr), body in sorted(asm_funcs.items(), key=lambda kv: kv[0][1]):
+                    text = assembler.assemble(sym, addr, body, {})
+                    words = test_retail.words_of(text)
+                    segments.append((addr, struct.pack(f"<{len(words)}I", *words)))
+                (src / "retail.elf").write_bytes(test_retail.elf(segments))
+                cfg["asm"] = {"enabled": True, "dirs": [], "gp": "0x00200000",
+                              "retail": {"exe": "retail.elf"}}
+            if extra_cfg:
+                cfg.update(extra_cfg)
+            (root / "hostgen.json").write_text(json.dumps(cfg))
+            out = root / "gen"
+            rc = hostgen.main(["--game", str(root / "hostgen.json"), "--source", str(src),
+                               "--out", str(out), "--jobs", "1", "--quiet"])
+            self.assertEqual(rc, 0)
+            gen = {name: (out / name).read_text() for name in files}
+            gen["game_protos.h"] = (out / "game_protos.h").read_text()
+            report = json.loads((out / "report.json").read_text())
+            return gen, report
+
+    def test_retail_jalr_preserving_a0_forwards_arg(self):
+        # Pattern of rac4 func_0015EF00 / func_00512748: C takes (void *obj) and calls fp() with
+        # no args; retail jalr leaves $a0 intact.
+        gen, report = self._run(
+            {"a.c": """
+                extern void (*D_00200000)(void);
+                void func_00100100(void *obj) {
+                    if (D_00200000 != 0) {
+                        D_00200000();
+                        *(int *)obj = 1;
+                    }
+                }
+            """},
+            asm_funcs={
+                ("func_00100100", 0x00100100): """
+                    addiu $29, $29, -0x20
+                    sw $31, 0($29)
+                    sw $16, 4($29)
+                    addu $16, $4, $0
+                    lui $2, 0x0020
+                    lw $2, 0($2)
+                    beq $2, $0, done
+                    nop
+                    jalr $31, $2
+                    nop
+                    addiu $3, $0, 1
+                    sw $3, 0($16)
+                done:
+                    lw $16, 4($29)
+                    lw $31, 0($29)
+                    jr $31
+                    addiu $29, $29, 0x20
+                """
+            },
+        )
+        self.assertIn("openrac_guest_call_regs(", gen["a.c"])
+        self.assertIn("(const uint64_t[8]){(uint64_t)obj, 0, 0, 0, 0, 0, 0, 0}", gen["a.c"])
+        self.assertEqual(report["zero_indirect_forwarded"].get("func_00100100"), 1)
+
+    def test_retail_jalr_clobbering_a0_does_not_forward(self):
+        # Retail overwrites $a0 before jalr (or calls another function first): keep plain GFN()().
+        gen, report = self._run(
+            {"a.c": """
+                extern void (*D_00200000)(void);
+                void func_00100200(int x) {
+                    if (D_00200000 != 0) {
+                        D_00200000();
+                    }
+                }
+            """},
+            asm_funcs={
+                ("func_00100200", 0x00100200): """
+                    addiu $29, $29, -0x10
+                    sw $31, 0($29)
+                    lui $2, 0x0020
+                    lw $2, 0($2)
+                    addiu $4, $0, 0
+                    jalr $31, $2
+                    nop
+                    lw $31, 0($29)
+                    jr $31
+                    addiu $29, $29, 0x10
+                """
+            },
+        )
+        self.assertIn("GFN(void (*)(void),", gen["a.c"])
+        self.assertNotIn("openrac_guest_call_regs(", gen["a.c"])
+        self.assertNotIn("func_00100200", report["zero_indirect_forwarded"])
+
+    def test_retail_jalr_preserves_only_unclobbered_registers(self):
+        # Retail preserves $a0 ($4) across jalr but overwrites $a1 ($5): forward only a, not b.
+        gen, report = self._run(
+            {"a.c": """
+                extern int (*D_00200000)(void);
+                int func_00100300(int a, int b) {
+                    return D_00200000();
+                }
+            """},
+            asm_funcs={
+                ("func_00100300", 0x00100300): """
+                    addiu $29, $29, -0x10
+                    sw $31, 0($29)
+                    lui $2, 0x0020
+                    lw $2, 0($2)
+                    addiu $5, $0, 7
+                    jalr $31, $2
+                    nop
+                    lw $31, 0($29)
+                    jr $31
+                    addiu $29, $29, 0x10
+                """
+            },
+        )
+        self.assertIn("openrac_guest_call_regs(", gen["a.c"])
+        self.assertIn("(const uint64_t[8]){(uint64_t)a, 0, 0, 0, 0, 0, 0, 0}", gen["a.c"])
+        self.assertEqual(report["zero_indirect_forwarded"].get("func_00100300"), 1)
+
+    def test_void_wrapper_gets_caller_declaration_param_and_forwards_it(self):
+        # Pattern of rac4 func_L01_00584068: C defines (void) and calls temp_v0(), while callers
+        # declare (int). Works even without retail bytes for the overlay.
+        gen, report = self._run(
+            {
+                "wrapper.c": """
+                    extern int (**D_0021EBD4)();
+                    int func_L01_00584068(void) {
+                        int (*temp_v0)();
+                        if (D_0021EBD4 == 0 || (temp_v0 = *D_0021EBD4, temp_v0 == 0)) {
+                            return 0;
+                        }
+                        return temp_v0();
+                    }
+                """,
+                "caller.c": """
+                    extern int func_L01_00584068(int);
+                    int func_L01_00584100(int id) {
+                        return func_L01_00584068(id);
+                    }
+                """,
+            },
+            extra_cfg={"params_for_zero_indirect": True},
+        )
+        self.assertIn("int func_L01_00584068(int pass_0)", gen["wrapper.c"])
+        self.assertIn("openrac_guest_call_regs(temp_v0, (const uint64_t[8]){(uint64_t)pass_0, 0, 0, 0, 0, 0, 0, 0}",
+                      gen["wrapper.c"])
+        self.assertIn("func_L01_00584068((int)(id))", gen["caller.c"])
+        self.assertIn("func_L01_00584068: 1 parameter(s)", report["zero_indirect_params"])
+        self.assertEqual(report["zero_indirect_forwarded"].get("func_L01_00584068"), 1)
+
+    def test_true_void_wrapper_stays_plain_gfn(self):
+        gen, report = self._run(
+            {"a.c": """
+                extern void (*D_00200000)(void);
+                void func_00100400(void) {
+                    D_00200000();
+                }
+            """},
+        )
+        self.assertIn("GFN(void (*)(void),", gen["a.c"])
+        self.assertNotIn("openrac_guest_call_regs(", gen["a.c"])
+        self.assertNotIn("func_00100400", report["zero_indirect_forwarded"])
+
+    def test_retail_branch_merge_clobber_does_not_forward(self):
+        # Must-analysis: one branch preserves $a0, the other overwrites $a0 before merging at
+        # jalr. Intersection at the merge must exclude $a0 (must NOT forward).
+        gen, report = self._run(
+            {"a.c": """
+                extern void (*D_00200000)(void);
+                void func_00100500(int x, int cond) {
+                    if (D_00200000 != 0) {
+                        D_00200000();
+                    }
+                }
+            """},
+            asm_funcs={
+                ("func_00100500", 0x00100500): """
+                    addiu $29, $29, -0x10
+                    sw $31, 0($29)
+                    lui $2, 0x0020
+                    lw $2, 0($2)
+                    beq $5, $0, call_it
+                    nop
+                    addiu $4, $0, 99
+                call_it:
+                    jalr $31, $2
+                    nop
+                    lw $31, 0($29)
+                    jr $31
+                    addiu $29, $29, 0x10
+                """
+            },
+        )
+        # $a0 ($4) is clobbered on the fallthrough branch; $a1 ($5) is preserved on both paths.
+        self.assertIn("openrac_guest_call_regs(", gen["a.c"])
+        self.assertIn("(const uint64_t[8]){0, (uint64_t)cond, 0, 0, 0, 0, 0, 0}", gen["a.c"])
+
+    def test_retail_loop_recalling_jalr_does_not_forward(self):
+        # Must-analysis on a loop: iteration 1 reaches jalr with $a0 intact, but jalr kills
+        # caller-saved $a0-$a3; the loop back-edge returns to the loop header with $a0 killed,
+        # so intersection proves $a0 is NOT preserved on every path to jalr.
+        gen, report = self._run(
+            {"a.c": """
+                extern void (*D_00200000)(void);
+                void func_00100600(int x, int n) {
+                    while (n > 0) {
+                        D_00200000();
+                        n--;
+                    }
+                }
+            """},
+            asm_funcs={
+                ("func_00100600", 0x00100600): """
+                    addiu $29, $29, -0x20
+                    sw $31, 0($29)
+                    sw $16, 4($29)
+                    sw $17, 8($29)
+                    addu $16, $5, $0
+                    lui $17, 0x0020
+                    lw $17, 0($17)
+                loop:
+                    beq $16, $0, done
+                    nop
+                    jalr $31, $17
+                    nop
+                    addiu $16, $16, -1
+                    beq $0, $0, loop
+                    nop
+                done:
+                    lw $17, 8($29)
+                    lw $16, 4($29)
+                    lw $31, 0($29)
+                    jr $31
+                    addiu $29, $29, 0x20
+                """
+            },
+        )
+        self.assertIn("GFN(void (*)(void),", gen["a.c"])
+        self.assertNotIn("openrac_guest_call_regs(", gen["a.c"])
+        self.assertNotIn("func_00100600", report["zero_indirect_forwarded"])
+
+    def test_retail_multiple_jalr_sites_intersect(self):
+        # First jalr preserves $a0, second jalr runs after $a0 was clobbered by the first jalr:
+        # function-level must-preservation intersects across all reachable jalr sites -> no $a0.
+        gen, report = self._run(
+            {"a.c": """
+                extern void (*D_00200000)(void);
+                extern void (*D_00200004)(void);
+                void func_00100700(int x) {
+                    D_00200000();
+                    D_00200004();
+                }
+            """},
+            asm_funcs={
+                ("func_00100700", 0x00100700): """
+                    addiu $29, $29, -0x10
+                    sw $31, 0($29)
+                    lui $2, 0x0020
+                    lw $2, 0($2)
+                    jalr $31, $2
+                    nop
+                    lui $2, 0x0020
+                    lw $2, 4($2)
+                    jalr $31, $2
+                    nop
+                    lw $31, 0($29)
+                    jr $31
+                    addiu $29, $29, 0x10
+                """
+            },
+        )
+        self.assertNotIn("openrac_guest_call_regs(", gen["a.c"])
+        self.assertNotIn("func_00100700", report["zero_indirect_forwarded"])
+
+    def test_fallback_with_extra_params_and_earlier_call_does_not_forward(self):
+        # Without retail bytes, caller-declaration widening (extra_params) must NOT bypass the
+        # earlier-call guard: an earlier CallExpr clobbers $a0-$a3/$f12-$f15.
+        gen, report = self._run(
+            {
+                "wrapper.c": """
+                    extern void func_L01_00584900(void);
+                    extern int (**D_0021EBD4)();
+                    int func_L01_00584070(void) {
+                        int (*temp_v0)();
+                        func_L01_00584900();
+                        if (D_0021EBD4 == 0 || (temp_v0 = *D_0021EBD4, temp_v0 == 0)) {
+                            return 0;
+                        }
+                        return temp_v0();
+                    }
+                """,
+                "caller.c": """
+                    extern int func_L01_00584070(int);
+                    int func_L01_00584110(int id) {
+                        return func_L01_00584070(id);
+                    }
+                """,
+            },
+            extra_cfg={"params_for_zero_indirect": True},
+        )
+        self.assertNotIn("openrac_guest_call_regs(", gen["wrapper.c"])
+        self.assertNotIn("func_L01_00584070", report["zero_indirect_forwarded"])
+
+    def test_fallback_inside_loop_does_not_forward(self):
+        # Without retail bytes, a zero-arg indirect call inside a loop cannot safely forward
+        # incoming parameters (iteration 1 clobbers $a0-$a3/$f12-$f15 before iteration 2).
+        gen, report = self._run(
+            {"a.c": """
+                extern void (*D_00200000)(void);
+                void func_L01_00584080(int x, int n) {
+                    while (n > 0) {
+                        D_00200000();
+                        n--;
+                    }
+                }
+            """},
+        )
+        self.assertNotIn("openrac_guest_call_regs(", gen["a.c"])
+        self.assertNotIn("func_L01_00584080", report["zero_indirect_forwarded"])
+
+    def test_retail_analysis_failure_fails_closed_without_ast_fallback(self):
+        # When retail bytes are present for a function but analysis raises Unsupported,
+        # jalr_preserved_arguments must record ((), ()) so lower.py fails closed and does NOT
+        # fall back to the C-AST heuristic (even though there is no prior call in C).
+        import asmc
+        from unittest import mock
+        with mock.patch.object(asmc.Translator, "_jalr_preserved_arguments",
+                               side_effect=asmc.AsmUnsupported("simulated failure")):
+            gen, report = self._run(
+                {"a.c": """
+                    extern void (*D_00200000)(void);
+                    void func_00100800(void *obj) {
+                        if (D_00200000 != 0) {
+                            D_00200000();
+                        }
+                    }
+                """},
+                asm_funcs={
+                    ("func_00100800", 0x00100800): """
+                        addiu $29, $29, -0x10
+                        sw $31, 0($29)
+                        lui $2, 0x0020
+                        lw $2, 0($2)
+                        jalr $31, $2
+                        nop
+                        lw $31, 0($29)
+                        jr $31
+                        addiu $29, $29, 0x10
+                    """
+                },
+            )
+        self.assertNotIn("openrac_guest_call_regs(", gen["a.c"])
+        self.assertNotIn("func_00100800", report["zero_indirect_forwarded"])
+
+    def test_retail_partial_copy_failure_fails_closed(self):
+        # When a function has two retail copies and one succeeds while the other raises
+        # Unsupported, jalr_preserved_arguments must fail closed to ((), ()) rather than
+        # trusting only the copy that succeeded.
+        import asmc
+        prog = hostgen.Program()
+        sig = hostgen.Signature(ctype.Base("void"), (ctype.Base("int"),), False, True)
+        f = hostgen.Function("func_L00_00500000", sig, unit="a.c", zero_indirect=True)
+        prog.functions[f.symbol] = f
+        prog.places[f.symbol] = [(0, 0x00500000), (1, 0x00510000)]
+
+        class FakeTr:
+            def __init__(self):
+                self.index = type("Idx", (), {"code": {(0, 0x00500000): object(), (1, 0x00510000): object()}})()
+                self._place = None
+            def _load(self, fn, place):
+                self._place = place
+            def _jalr_preserved_arguments(self):
+                if self._place == (0, 0x00500000):
+                    return (0,), ()
+                raise asmc.AsmUnsupported("second copy unanalyzable")
+
+        res, _partial = asmc.jalr_preserved_arguments(FakeTr(), prog, set())
+        self.assertEqual(res.get("func_L00_00500000"), ((), ()))
+
+    def test_retail_fifth_copy_failure_fails_closed(self):
+        # Every indexed retail copy must be analyzed (no 4-copy cap): if copies 1..4 succeed
+        # and the 5th indexed copy raises Unsupported, fail closed to ((), ()).
+        import asmc
+        prog = hostgen.Program()
+        sig = hostgen.Signature(ctype.Base("void"), (ctype.Base("int"),), False, True)
+        f = hostgen.Function("func_L00_00500000", sig, unit="a.c", zero_indirect=True)
+        prog.functions[f.symbol] = f
+        places = [(i, 0x00500000 + i * 0x1000) for i in range(5)]
+        prog.places[f.symbol] = places
+
+        class FakeTr:
+            def __init__(self):
+                self.index = type("Idx", (), {"code": {p: object() for p in places}})()
+                self._place = None
+            def _load(self, fn, place):
+                self._place = place
+            def _jalr_preserved_arguments(self):
+                if self._place == places[4]:
+                    raise asmc.AsmUnsupported("fifth copy unanalyzable")
+                return (0,), ()
+
+        res, _partial = asmc.jalr_preserved_arguments(FakeTr(), prog, set())
+        self.assertEqual(res.get("func_L00_00500000"), ((), ()))
+
+    def test_retail_mixed_indexed_and_missing_copy_is_partial(self):
+        # A function with several code_places of which only some have indexed retail bytes (a partial
+        # levels dump): the proof covers the indexed copies and the symbol is marked partial, so lower.py
+        # asks the C AST too; an analysis that fails on an indexed copy still fails closed to ((), ()).
+        # When ALL copies lack bytes the symbol is omitted (the guarded AST fallback alone).
+        import asmc
+        prog = hostgen.Program()
+        sig = hostgen.Signature(ctype.Base("void"), (ctype.Base("int"),), False, True)
+        names = ("func_L00_00500000", "func_L00_00500100", "func_L00_00500200")
+        for sym in names:
+            prog.functions[sym] = hostgen.Function(sym, sig, unit="a.c", zero_indirect=True)
+        prog.places[names[0]] = [(0, 0x00500000), (1, 0x00510000)]
+        prog.places[names[1]] = [(2, 0x00520000), (3, 0x00530000)]
+        prog.places[names[2]] = [(4, 0x00540000), (5, 0x00550000)]
+
+        class FakeTr:
+            def __init__(self):
+                # Copy 0 of the first and copy 4 of the third are indexed; the others are missing.
+                self.index = type("Idx", (), {"code": {(0, 0x00500000): object(), (4, 0x00540000): object()}})()
+            def _load(self, fn, place):
+                if fn.symbol == names[2]:
+                    raise asmc.AsmUnsupported("test")
+            def _jalr_preserved_arguments(self):
+                return (0,), ()
+
+        res, partial = asmc.jalr_preserved_arguments(FakeTr(), prog, set())
+        self.assertEqual(res.get(names[0]), ((0,), ()))
+        self.assertNotIn(names[1], res)
+        self.assertEqual(res.get(names[2]), ((), ()))
+        self.assertEqual(partial, {names[0], names[2]})
+
+    def test_partial_copy_proof_also_needs_the_c_to_agree(self):
+        # Retail bytes for only some copies: the proof covers those, and the C must show no earlier
+        # call or loop for the others; a parameter the C rules out is left out as well.
+        import lower
+        sym = "func_L01_00500000"
+        param = {"kind": "ParmVarDecl", "id": "pa", "name": "a", "type": {"qualType": "int"}}
+
+        def zero_arg_preserved(body_inner, call, proof=((0,), ())):
+            unit = lower.Unit.__new__(lower.Unit)
+            unit.typedefs = {}
+            unit.fn = lower._Fn(sym, None, [param], int_params=["a"])
+            unit.fn.extra_params = []
+            unit.fn.body_node = {"kind": "CompoundStmt", "id": "body", "inner": body_inner}
+            unit.program = hostgen.Program()
+            unit.program.jalr_preserved_args = {sym: proof}
+            unit.program.jalr_partial_copies = {sym}
+            return unit._zero_arg_preserved(call)
+
+        call = {"kind": "CallExpr", "id": "call", "inner": []}
+        earlier = {"kind": "CallExpr", "id": "earlier", "inner": []}
+        assign = {"kind": "BinaryOperator", "id": "set", "opcode": "=", "inner": [
+            {"kind": "DeclRefExpr", "id": "ref", "referencedDecl": {"id": "pa", "kind": "ParmVarDecl"}},
+            {"kind": "IntegerLiteral", "id": "one", "value": "1"}]}
+        self.assertEqual(zero_arg_preserved([call], call), ({0}, set()))
+        self.assertEqual(zero_arg_preserved([call], call, proof=((), ())), (set(), set()))
+        self.assertIsNone(zero_arg_preserved([earlier, call], call))
+        self.assertIsNone(zero_arg_preserved([{"kind": "WhileStmt", "id": "loop", "inner": [call]}], call))
+        self.assertEqual(zero_arg_preserved([assign, call], call), (set(), set()))
+
+    def test_static_wrapper_is_not_forwarded_whatever_retail_does(self):
+        # The retail proof covers program.functions only, so a static wrapper has no proof: with
+        # retail clobbering $a0 before the jalr, or with no retail bytes at all, it stays plain.
+        for asm_funcs in (
+            {("func_00100200", 0x00100200): """
+                addiu $29, $29, -0x10
+                sw $31, 0($29)
+                lui $2, 0x0020
+                lw $2, 0($2)
+                addiu $4, $0, 0
+                jalr $31, $2
+                nop
+                lw $31, 0($29)
+                jr $31
+                addiu $29, $29, 0x10
+            """,
+             ("func_00100250", 0x00100250): """
+                jr $31
+                nop
+            """},
+            None,
+        ):
+            with self.subTest(retail=asm_funcs is not None):
+                gen, report = self._run(
+                    {"a.c": """
+                        extern void (*D_00200000)(void);
+                        static void func_00100200(int x) {
+                            if (D_00200000 != 0) {
+                                D_00200000();
+                            }
+                        }
+                        void func_00100250(int v) { func_00100200(v); }
+                    """},
+                    asm_funcs=asm_funcs,
+                )
+                self.assertIn("GFN(void (*)(void),", gen["a.c"])
+                self.assertNotIn("openrac_guest_call_regs(", gen["a.c"])
+                self.assertNotIn("func_00100200", report["zero_indirect_forwarded"])
+
+    def test_fallback_call_in_the_callee_expression_does_not_forward(self):
+        # get_handler()() and tbl[g(i)]() call something before the jalr: $a0-$a3 are its leftovers.
+        for name, text in (
+            ("func_00100A00", """
+                extern void (*func_00100A80(void))(void);
+                void func_00100A00(int x) { func_00100A80()(); }
+            """),
+            ("func_00100A10", """
+                extern void (*D_00200000[4])(void);
+                extern int func_00100A90(int);
+                void func_00100A10(int x) { D_00200000[func_00100A90(x)](); }
+            """),
+        ):
+            with self.subTest(name):
+                gen, report = self._run({"a.c": text})
+                self.assertNotIn("openrac_guest_call_regs(", gen["a.c"])
+                self.assertNotIn(name, report["zero_indirect_forwarded"])
+
+    def test_fallback_backward_goto_is_a_loop(self):
+        # The second pass reaches the call with func_00100AA0's leftovers in $a0.
+        gen, report = self._run({"a.c": """
+            extern void (*D_00200000)(void);
+            extern void func_00100AA0(void);
+            void func_00100A20(int x) {
+            top:
+                D_00200000();
+                func_00100AA0();
+                if (x) goto top;
+            }
+        """})
+        self.assertNotIn("openrac_guest_call_regs(", gen["a.c"])
+        self.assertNotIn("func_00100A20", report["zero_indirect_forwarded"])
+
+    def test_fallback_computed_goto(self):
+        # rac2-ntsc's mission condition switch: a computed goto to labels after it is no loop; one
+        # whose table holds a label before the call is.
+        for name, first, forwarded in (("func_00100A70", "", True), ("func_00100A78", "again: ", False)):
+            with self.subTest(name):
+                gen, report = self._run({"a.c": f"""
+                    int {name}(short kind, int arg) {{
+                        static void *cases[2] = {{&&again, &&done}};
+                        {first}if ((unsigned)kind >= 2)
+                            goto done;
+                        goto *cases[kind];
+                    {"" if first else "again: "}
+                        return ((int (*)(void))arg)() != 0;
+                    done:
+                        return 0;
+                    }}
+                """})
+                if forwarded:
+                    self.assertIn("(const uint64_t[8]){0, (uint64_t)arg, 0, 0, 0, 0, 0, 0}", gen["a.c"])
+                    self.assertEqual(report["zero_indirect_forwarded"].get(name), 1)
+                else:
+                    self.assertNotIn("openrac_guest_call_regs(", gen["a.c"])
+                    self.assertNotIn(name, report["zero_indirect_forwarded"])
+
+    def test_fallback_forward_goto_still_forwards(self):
+        gen, report = self._run({"a.c": """
+            extern void (*D_00200000)(void);
+            void func_00100A30(int x) {
+                if (x == 0) goto end;
+                D_00200000();
+            end:
+                return;
+            }
+        """})
+        self.assertIn("(const uint64_t[8]){(uint64_t)x, 0, 0, 0, 0, 0, 0, 0}", gen["a.c"])
+        self.assertEqual(report["zero_indirect_forwarded"].get("func_00100A30"), 1)
+
+    def test_fallback_leaves_out_narrow_parameters(self):
+        # rac1-ntsc's mission condition: the short is sign-extended in $a0, which then holds the
+        # jump table's case; only the word-sized argument is the caller's at the jalr.
+        for decl, expect in (("short kind, int arg", "{0, (uint64_t)arg, 0, 0, 0, 0, 0, 0}"),
+                             ("unsigned char kind, int arg", "{0, (uint64_t)arg, 0, 0, 0, 0, 0, 0}"),
+                             ("int kind, short arg", "{(uint64_t)kind, 0, 0, 0, 0, 0, 0, 0}")):
+            with self.subTest(decl):
+                gen, report = self._run({"a.c": f"""
+                    extern int (*D_00200000)(void);
+                    int func_00100A40({decl}) {{
+                        return D_00200000();
+                    }}
+                """})
+                self.assertIn(f"(const uint64_t[8]){expect}", gen["a.c"])
+                self.assertEqual(report["zero_indirect_forwarded"].get("func_00100A40"), 1)
+
+    def test_fallback_leaves_out_parameters_written_before_the_call(self):
+        gen, report = self._run({"a.c": """
+            extern void (*D_00200000)(void);
+            void func_00100A50(int x, int y, int z) {
+                int *p = &z;
+                x = x * 3;
+                *p = 2;
+                D_00200000();
+            }
+        """})
+        self.assertIn("(const uint64_t[8]){0, (uint64_t)y, 0, 0, 0, 0, 0, 0}", gen["a.c"])
+        self.assertEqual(report["zero_indirect_forwarded"].get("func_00100A50"), 1)
+
+    def test_fallback_without_config_does_not_widen_the_wrapper(self):
+        # params_for_zero_indirect is opt-in (hostgen.json): without it the (void) definition stays.
+        gen, report = self._run({
+            "wrapper.c": """
+                extern int (**D_0021EBD4)();
+                int func_L01_00584068(void) {
+                    int (*temp_v0)();
+                    if (D_0021EBD4 == 0 || (temp_v0 = *D_0021EBD4, temp_v0 == 0)) {
+                        return 0;
+                    }
+                    return temp_v0();
+                }
+            """,
+            "caller.c": """
+                extern int func_L01_00584068(int);
+                int func_L01_00584100(int id) {
+                    return func_L01_00584068(id);
+                }
+            """,
+        })
+        self.assertIn("int func_L01_00584068(void)", gen["wrapper.c"])
+        self.assertNotIn("openrac_guest_call_regs(", gen["wrapper.c"])
+        self.assertEqual(report["zero_indirect_params"], [])
+
+    def test_fallback_forwards_float_parameters(self):
+        gen, report = self._run({"a.c": """
+            extern void (*D_00200000)(void);
+            void func_00100A60(float a, int b) {
+                D_00200000();
+            }
+        """})
+        self.assertIn("(const uint64_t[8]){(uint64_t)b, 0, 0, 0, 0, 0, 0, 0}, "
+                      "(const float[8]){a, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f}", gen["a.c"])
+        self.assertEqual(report["zero_indirect_forwarded"].get("func_00100A60"), 1)
+
+    def test_retail_float_register_written_before_the_jalr_is_left_out(self):
+        gen, report = self._run(
+            {"a.c": """
+                extern void (*D_00200000)(void);
+                void func_00100B00(float a, float b) {
+                    D_00200000();
+                }
+            """},
+            asm_funcs={
+                ("func_00100B00", 0x00100B00): """
+                    addiu $29, $29, -0x10
+                    sw $31, 0($29)
+                    lui $2, 0x0020
+                    lw $2, 0($2)
+                    mtc1 $0, $f13
+                    jalr $31, $2
+                    nop
+                    lw $31, 0($29)
+                    jr $31
+                    addiu $29, $29, 0x10
+                """
+            },
+        )
+        self.assertIn("(const float[8]){a, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f}", gen["a.c"])
+        self.assertEqual(report["zero_indirect_forwarded"].get("func_00100B00"), 1)
+
+    def test_retail_indirect_tail_call(self):
+        # The call compiled as `jr $t9`: a tail call whose delay slot runs before it.
+        for delay, forwarded in (("nop", True), ("addiu $4, $0, 0", False)):
+            with self.subTest(delay):
+                gen, report = self._run(
+                    {"a.c": """
+                        extern void (*D_00200000)(void);
+                        void func_00100B10(int x) {
+                            D_00200000();
+                        }
+                    """},
+                    asm_funcs={
+                        ("func_00100B10", 0x00100B10): f"""
+                            lui $25, 0x0020
+                            lw $25, 0($25)
+                            jr $25
+                            {delay}
+                        """
+                    },
+                )
+                if forwarded:
+                    self.assertIn("(const uint64_t[8]){(uint64_t)x, 0, 0, 0, 0, 0, 0, 0}", gen["a.c"])
+                    self.assertEqual(report["zero_indirect_forwarded"].get("func_00100B10"), 1)
+                else:
+                    self.assertNotIn("openrac_guest_call_regs(", gen["a.c"])
+                    self.assertNotIn("func_00100B10", report["zero_indirect_forwarded"])
+
+    def test_retail_branch_likely_skips_its_delay_slot_when_not_taken(self):
+        # bnel's delay slot (which overwrites $a0) runs only on the taken path, which returns
+        # without the call: the path to the jalr keeps $a0.
+        gen, report = self._run(
+            {"a.c": """
+                extern void (*D_00200000)(void);
+                void func_00100B20(int x, int cond) {
+                    if (cond == 0) {
+                        D_00200000();
+                    }
+                }
+            """},
+            asm_funcs={
+                ("func_00100B20", 0x00100B20): """
+                    addiu $29, $29, -0x10
+                    sw $31, 0($29)
+                    lui $2, 0x0020
+                    lw $2, 0($2)
+                    bnel $5, $0, out
+                    addiu $4, $0, 5
+                    jalr $31, $2
+                    nop
+                out:
+                    lw $31, 0($29)
+                    jr $31
+                    addiu $29, $29, 0x10
+                """
+            },
+        )
+        self.assertIn("(const uint64_t[8]){(uint64_t)x, (uint64_t)cond, 0, 0, 0, 0, 0, 0}", gen["a.c"])
+        self.assertEqual(report["zero_indirect_forwarded"].get("func_00100B20"), 1)
+
+    def test_retail_unknown_jump_table_beside_a_jalr_passes_nothing(self):
+        # A jr through a register that is no jump table hostgen knows may be a switch whose cases
+        # are not followed: with a jalr in the function too, nothing is forwarded.
+        import asmc
+        tr = asmc.Translator.__new__(asmc.Translator)
+        code = {0x100: ("jr", 3), 0x104: ("nop", 0), 0x108: ("jalr", 2), 0x10C: ("nop", 0),
+                0x110: ("jr", 31), 0x114: ("nop", 0)}
+
+        class Ins:
+            def __init__(self, op, rs):
+                self.op, self.rs, self.likely = op, rs, False
+
+        tr.reach = set(code)
+        tr.delay_only = {0x104, 0x10C, 0x114}
+        tr.jtables = {}
+        tr.at = lambda a: Ins(*code[a]) if a in code else None
+        self.assertIsNone(tr._jalr_preserved_by_site())
+        self.assertEqual(tr._jalr_preserved_arguments(), ((), ()))
+
+
 if __name__ == "__main__":
     unittest.main()
 

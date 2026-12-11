@@ -1837,6 +1837,149 @@ class Translator:
         last = max((k for k, r in enumerate(ARG_REGS[:4]) if r in written), default=-1)
         return set(ARG_REGS[:last + 1])
 
+    def _jalr_preserved_by_site(self) -> dict[int, tuple[tuple[int, ...], tuple[int, ...]]] | None:
+        """For each reachable call through a register (jalr, or a jr to another function: a tail
+        call), the incoming argument registers ($a0-$a3, $f12-$f15) no path from the entry to it
+        overwrites. An earlier call overwrites all the caller-saved registers, so a loop back to a
+        call leaves none of them; the call's own delay slot runs before it and counts. None when the
+        flow cannot be followed: a jr through a register that is not a jump table hostgen knows,
+        in a function that also has a jalr (it may be a switch whose cases are not followed), or a
+        jalr the flow from the entry never reaches."""
+        icalls: set[int] = set()
+        jalrs: set[int] = set()
+        unknown_jr = False
+        for a in self.reach:
+            if a in self.delay_only:
+                continue
+            ins = self.at(a)
+            if ins is None:
+                continue
+            if ins.op == "jalr":
+                icalls.add(a)
+                jalrs.add(a)
+            elif ins.op == "jr" and ins.rs != 31 and a not in self.jtables:
+                icalls.add(a)
+                unknown_jr = True
+        if not icalls:
+            return {}
+        if unknown_jr and jalrs:
+            return None
+        caller_saved_g = frozenset(range(1, 16)) | {24, 25}
+        caller_saved_f = frozenset(range(0, 20))
+        nodes: dict = {}  # node -> (writes_g, writes_f, successors)
+        for a in self.reach:
+            if a in self.delay_only:
+                continue
+            ins = self.at(a)
+            if ins is None:
+                continue
+            _, w_g, _, w_f = rw(ins)
+            w_g, w_f = frozenset(w_g), frozenset(w_f)
+            if not is_control(ins):
+                nodes[a] = (w_g, w_f, [] if self._ends(ins) else [a + 4])
+                continue
+            d = a + 4
+            d_ins = self.at(d)
+            if d_ins is not None:
+                _, dw_g, _, dw_f = rw(d_ins)
+                dw_g, dw_f = frozenset(dw_g), frozenset(dw_f)
+            else:
+                dw_g = dw_f = frozenset()
+            op = ins.op
+            after: list = []
+            skip: list = []
+            if op in ("jal", *COND_CALLS) and a not in self.inline_calls:
+                nodes[("call", a)] = (caller_saved_g, caller_saved_f, [a + 8])
+                after = [("call", a)]
+                if op in COND_CALLS:
+                    after.append(a + 8)
+                if op in COND_CALLS and ins.likely:
+                    after, skip = [after[0]], [a + 8]
+            elif op == "jalr":
+                nodes[("icall", a)] = (caller_saved_g, caller_saved_f, [a + 8])
+                after = [("icall", a)]
+            elif op in ("jal", *COND_CALLS):
+                after = [ins.target]
+            elif op == "jr":
+                if a in icalls:
+                    nodes[("icall", a)] = (caller_saved_g, caller_saved_f, [])
+                    after = [("icall", a)]
+                else:
+                    after = list(self.jtables.get(a, []))
+            elif op == "j":
+                if self._is_other_entry(ins.target):
+                    nodes[("call", a)] = (caller_saved_g, caller_saved_f, [])
+                    after = [("call", a)]
+                else:
+                    after = [ins.target]
+            elif op in COP0_BRANCHES:
+                after = [ins.target if op.startswith("bc0t") and self.spr_copies else a + 8]
+            else:
+                uncond = op in ("beq", "beql") and ins.rs == ins.rt
+                if ins.likely and not uncond:
+                    after, skip = [ins.target], [a + 8]
+                else:
+                    after = [ins.target] if uncond else [ins.target, a + 8]
+            nodes[("delay", a)] = (dw_g, dw_f, after)
+            nodes[a] = (w_g, w_f, [("delay", a)] + skip)
+        if self.entry_addr not in nodes:
+            return {}
+        # Forward must-analysis: first visit initializes from arriving predecessor; subsequent
+        # visits intersect (prev & out) so a register survives only if preserved on EVERY path.
+        in_state: dict = {self.entry_addr: (frozenset(ARG_REGS[:4]), frozenset(FARG_REGS[:4]))}
+        todo = [self.entry_addr]
+        queued = {self.entry_addr}
+        while todo:
+            n = todo.pop()
+            queued.discard(n)
+            in_g, in_f = in_state[n]
+            w_g, w_f, succ = nodes[n]
+            out_g, out_f = in_g - w_g, in_f - w_f
+            for s2 in succ:
+                if s2 not in nodes:
+                    continue
+                if s2 not in in_state:
+                    in_state[s2] = (out_g, out_f)
+                    if s2 not in queued:
+                        queued.add(s2)
+                        todo.append(s2)
+                else:
+                    prev_g, prev_f = in_state[s2]
+                    new_g, new_f = prev_g & out_g, prev_f & out_f
+                    if new_g != prev_g or new_f != prev_f:
+                        in_state[s2] = (new_g, new_f)
+                        if s2 not in queued:
+                            queued.add(s2)
+                            todo.append(s2)
+        by_site: dict[int, tuple[tuple[int, ...], tuple[int, ...]]] = {}
+        for a in sorted(icalls):
+            if ("icall", a) not in in_state:
+                if a in jalrs:
+                    return None
+                continue
+            ig, if_ = in_state[("icall", a)]
+            by_site[a] = (
+                tuple(k for k, r in enumerate(ARG_REGS[:4]) if r in ig),
+                tuple(k for k, r in enumerate(FARG_REGS[:4]) if r in if_),
+            )
+        return by_site
+
+    def _jalr_preserved_arguments(self) -> tuple[tuple[int, ...], tuple[int, ...]]:
+        """The argument registers (indices) every call through a register in the function receives
+        unchanged from its caller (_jalr_preserved_by_site, all sites together: the C's calls are
+        not matched to the instructions, whose blocks the compiler may have reordered). None of
+        them when the flow cannot be followed."""
+        by_site = self._jalr_preserved_by_site()
+        if not by_site:
+            return (), ()
+        it = iter(by_site.values())
+        first_i, first_f = next(it)
+        pres_i, pres_f = set(first_i), set(first_f)
+        for pi, pf in it:
+            pres_i &= set(pi)
+            pres_f &= set(pf)
+        return tuple(sorted(pres_i)), tuple(sorted(pres_f))
+
     def _check_arguments(self, sym: str, sig: Signature) -> None:
         """asm.signature_check: an argument register the code reads that the signature it is
         translated with does not take (_live_arguments)."""
@@ -2989,7 +3132,48 @@ def run(program: Program, cfg: dict, source: Path, host_text: str = "", jobs: in
     stage.translator = tr
     stage.found = found
     translate_shadows(stage, program, a)
+    program.jalr_preserved_args, program.jalr_partial_copies = jalr_preserved_arguments(tr, program, leave)
     return stage, results
+
+
+def jalr_preserved_arguments(tr: "Translator", program: Program,
+                             leave: set) -> tuple[dict[str, tuple[tuple[int, ...], tuple[int, ...]]], set[str]]:
+    """For each C function that calls through a computed address with no arguments
+    (Function.zero_indirect) and whose retail instructions are there: the indices of $a0-$a3 and
+    $f12-$f15 that reach every such call unchanged from its own caller, in every copy of it that has
+    instructions (lower.py passes those parameters on through openrac_guest_call_regs; the console's
+    callee read them from its registers). A copy that cannot be analyzed gives nothing. Also the
+    functions some of whose copies have no instructions (a partial levels dump), for which lower.py
+    asks the C as well. A function none of whose copies have instructions is left to the C alone."""
+    out: dict[str, tuple[tuple[int, ...], tuple[int, ...]]] = {}
+    partial: set[str] = set()
+    for sym, f in sorted(program.functions.items()):
+        if (not f.zero_indirect or f.unit is None or f.unit == "<asm>" or f.static
+                or sym in program.host or sym in program.wrap or sym in leave):
+            continue
+        places = [tuple(place) for place in program.code_places(sym)]
+        present = [p for p in places if tr.index.code.get(p) is not None]
+        if not present:
+            continue
+        if len(present) < len(places):
+            partial.add(sym)
+        pres_i: set[int] | None = None
+        pres_f: set[int] | None = None
+        for place in present:
+            try:
+                tr._load(f, place)
+                pi, pf = tr._jalr_preserved_arguments()
+            except Exception:  # noqa: BLE001 - a function the asm stage does not translate: pass nothing
+                pres_i, pres_f = set(), set()
+                break
+            if pres_i is None:
+                pres_i, pres_f = set(pi), set(pf)
+            else:
+                pres_i &= set(pi)
+                pres_f &= set(pf)
+        if pres_i is not None:
+            out[sym] = (tuple(sorted(pres_i)), tuple(sorted(pres_f)))
+    return out, partial
 
 
 def params_from_code(tr: "Translator", program: Program, drops: dict[str, dict]) -> list[str]:

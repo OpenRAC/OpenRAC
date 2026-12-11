@@ -138,6 +138,7 @@ class FnReport:
     status: str                  # "translated", "stub"
     reason: str = ""
     passthrough: int = 0         # arguments passed through from the caller's registers
+    zero_indirect_forwarded: int = 0  # zero-arg indirect calls forwarded via openrac_guest_call_regs
     zero_args: list = field(default_factory=list)  # calls short of arguments the caller had none for
     # Computed gotos through a table hostgen.json "jump_tables" does not name yet (jumptables.py reads them):
     # {"table", "labels": [[label, what follows it first], ...]} in the function's source order.
@@ -3268,7 +3269,9 @@ class Unit:
             # so too: a moby's update is called (Moby *), and a level registers 77 functions that
             # take a float before an integer, which would read their integers a register late.
             # A cast of a named function (wide_ret) reaches a definition hostgen knows: not computed.
-            by_kind = self._call_by_kind(fp, args, result_t, integers_too=computed and wide_ret is None)
+            zero_pres = self._zero_arg_preserved(n) if (computed and wide_ret is None and not args) else None
+            by_kind = self._call_by_kind(fp, args, result_t, integers_too=computed and wide_ret is None,
+                                         zero_arg_preserved=zero_pres)
             if by_kind is not None:
                 return by_kind
         values = [self.rv(a) for a in args]
@@ -3374,7 +3377,138 @@ class Unit:
             return f"(gaddr)({text})"
         return f"(({self.host(ctype.strip_quals(result_t))})({text}))"
 
-    def _call_by_kind(self, fp: str, args: list, result_t: ctype.Type, integers_too: bool = False) -> str | None:
+    def _narrow_int(self, t: ctype.Type) -> bool:
+        """An integer narrower than a word (char, short, _Bool, s8/u8/s16/u16): the EE's code
+        sign- or zero-extends such a parameter in its own register on entry."""
+        r = self.resolve(ctype.strip_quals(t))
+        if not isinstance(r, ctype.Base):
+            return False
+        words = r.name.split()
+        return ("char" in words or "short" in words or "_Bool" in words
+                or r.name in ("s8", "u8", "s16", "u16", "int8_t", "uint8_t", "int16_t", "uint16_t"))
+
+    def _zero_arg_from_c(self, target: dict) -> tuple[set[int], set[int]] | None:
+        """The parameters the C says are still in their argument registers at TARGET, a call that
+        passes nothing, when there are no retail instructions to ask: a heuristic, not a proof.
+        None when anything before the call may have overwritten $a0-$a3 / $f12-$f15: a call
+        earlier in the body or inside the callee expression (get_handler()(), tbl[g(i)]()), or a
+        loop around it (for/while/do, a backward goto, a computed goto), where the previous pass's
+        calls leave their own values there. Of the rest, a parameter narrower than a word
+        (rac1-ntsc's mission condition `short kind`: its code sign-extends $a0 in place, then
+        reuses $a0 for the switch's jump table) and one the body assigns, increments or takes the
+        address of before the call are left out: what its register holds then is not the C's
+        value. This is the same assumption _call_by_kind makes for a computed call's unset
+        registers, held to a narrower case."""
+        fn = self.fn
+        body = fn.body_node
+        if body is None:
+            return None
+        target_id = target.get("id")
+        loops = ("ForStmt", "WhileStmt", "DoStmt")
+        labels: dict = {}      # label decl id -> pre-order position
+        gotos: list = []       # (position, label decl id)
+        computed: list = []    # positions of computed gotos (goto *table[i])
+        taken: set = set()     # label decl ids whose address the body takes (&&label)
+        written: set = set()   # decl ids of parameters assigned or addressed before the call
+        at = None
+        order = 0
+        stack: list[tuple[dict, bool]] = [(body, False)]
+        while stack:
+            cur, in_loop = stack.pop()
+            order += 1
+            kind = cur.get("kind")
+            if at is None and (cur is target or (target_id is not None and cur.get("id") == target_id)):
+                if in_loop:
+                    return None
+                at = order
+                inside = list(_inner(cur))
+                while inside:
+                    n = inside.pop()
+                    if n.get("kind") == "CallExpr":
+                        return None
+                    self._note_write(n, written)
+                    inside.extend(_inner(n))
+                continue
+            if kind == "IndirectGotoStmt":
+                computed.append(order)
+            elif kind == "AddrLabelExpr":
+                taken.add(cur.get("labelDeclId"))
+            elif kind == "LabelStmt":
+                labels[cur.get("declId", cur.get("id"))] = order
+            elif kind == "GotoStmt":
+                gotos.append((order, cur.get("targetLabelDeclId")))
+            if at is None:
+                if kind == "CallExpr":
+                    return None
+                self._note_write(cur, written)
+            child_in_loop = in_loop or kind in loops
+            for ch in reversed(_inner(cur)):
+                stack.append((ch, child_in_loop))
+        if at is None:
+            return None
+        # A goto back to a label at or before the call runs the call again after what follows it. A computed
+        # goto may go to any label whose address the body takes (rac2's mission condition switch: all after it).
+        if computed and not taken:
+            return None
+        gotos += [(where, label) for where in computed for label in taken]
+        if any(label not in labels or (labels[label] < where and labels[label] <= at) for where, label in gotos):
+            return None
+        ints: list = []
+        floats: list = []
+        for p in fn.params:
+            t = self.ty(p)
+            (floats if self.cls(t) == "float" else ints).append((p.get("id"), t))
+        for t, _name in getattr(fn, "extra_params", ()):
+            (floats if self.cls(t) == "float" else ints).append((None, t))
+
+        def kept(rows: list, narrow: bool) -> set[int]:
+            return {k for k, (pid, t) in enumerate(rows[:4])
+                    if pid not in written and not (narrow and self._narrow_int(t))}
+        return kept(ints, True), kept(floats, False)
+
+    @staticmethod
+    def _note_write(n: dict, written: set) -> None:
+        """Adds to WRITTEN the parameter or local N assigns (=, op=), increments or decrements, or
+        takes the address of."""
+        kind = n.get("kind")
+        if kind in ("BinaryOperator", "CompoundAssignOperator"):
+            if kind == "BinaryOperator" and n.get("opcode") != "=":
+                return
+        elif not (kind == "UnaryOperator" and n.get("opcode") in ("++", "--", "&")):
+            return
+        kids = _inner(n)
+        if not kids:
+            return
+        lhs = _strip_casts(kids[0])
+        decl = (lhs.get("referencedDecl") or {}).get("id") if lhs.get("kind") == "DeclRefExpr" else None
+        if decl is not None:
+            written.add(decl)
+
+    def _zero_arg_preserved(self, call_node: dict) -> tuple[set[int], set[int]] | None:
+        """The caller's own parameters ($a0-$a3 / $f12-$f15, by index) still in their registers at a
+        call through a computed address that passes nothing, which on the EE reach the callee as its
+        arguments: rac4's func_L01_00584068 calls the challenge's handler with the challenge ID the
+        caller put in $a0, and without it New Game in Boot Camp went to the station hub. Where the
+        retail instructions of every copy of the function are there, asmc.jalr_preserved_arguments
+        says which registers no path to the jalr overwrites; where none are, the C does
+        (_zero_arg_from_c); where only some are (a partial levels dump), both must agree. A static
+        function (or an inline copy of a static helper) passes nothing: the retail check covers
+        program.functions only."""
+        fn = self.fn
+        if fn is None or fn.static or (not fn.int_params and not fn.float_params):
+            return None
+        pres = self.program.jalr_preserved_args.get(fn.code)
+        if pres is None:
+            return self._zero_arg_from_c(call_node)
+        if fn.code in self.program.jalr_partial_copies:
+            from_c = self._zero_arg_from_c(call_node)
+            if from_c is None:
+                return None
+            return set(pres[0]) & from_c[0], set(pres[1]) & from_c[1]
+        return set(pres[0]), set(pres[1])
+
+    def _call_by_kind(self, fp: str, args: list, result_t: ctype.Type, integers_too: bool = False,
+                      zero_arg_preserved: tuple[set[int], set[int]] | None = None) -> str | None:
         """A call through a folded name's place that passes a float: with the EE's registers, each
         kind in its order (openrac_guest_call_regs). The place is often a small wrapper that the
         runtime resolves to the function it calls (guest.cpp), whose type hostgen does not know, so
@@ -3383,10 +3517,17 @@ class Unit:
         Batalia's bomber tank explosions garbage (blue debris). The callee's thunk gives the
         registers to its own parameters there; elsewhere the call is the same cast as before.
         integers_too: a call that passes integers only goes so as well (a call through a computed
-        address, whose callee may take a float before them). None when nothing passed is a float
-        (or nothing at all, with integers_too), or the arguments do not fit the registers."""
+        address, whose callee may take a float before them). zero_arg_preserved: for a zero-arg
+        computed indirect call where retail jalr preserves incoming $a0-$a3/$f12-$f15, forward
+        those preserved parameters through openrac_guest_call_regs instead of dropping them at
+        GFN(...(*)(void))(). None when nothing passed is a float (or nothing at all, unless
+        zero_arg_preserved forwards at least one parameter), or the arguments do not fit the
+        registers."""
         classes = [self._arg_class(a) for a in args]
-        if not classes or ("f" not in classes and not integers_too):
+        if not classes:
+            if zero_arg_preserved is None or self.fn is None:
+                return None
+        elif "f" not in classes and not integers_too:
             return None
         if "agg" in classes or self.cls(result_t) in ("rec", "double"):
             return None
@@ -3408,8 +3549,17 @@ class Unit:
         # a direct call passes it (_match_args); else 0.
         own_i = ["0" if r in self.fn.record_params else f"(uint64_t){r}" for r in self.fn.int_params]
         own_f = list(self.fn.float_params)
-        ints += [own_i[k] if k < len(own_i) else "0" for k in range(len(ints), 8)]
-        floats += [own_f[k] if k < len(own_f) else "0.0f" for k in range(len(floats), 8)]
+        if not classes:
+            pres_i, pres_f = zero_arg_preserved
+            ints = [own_i[k] if k in pres_i and k < len(own_i) else "0" for k in range(8)]
+            floats = [own_f[k] if k in pres_f and k < len(own_f) else "0.0f" for k in range(8)]
+            if all(v == "0" for v in ints) and all(v == "0.0f" for v in floats):
+                return None
+            if self.fn.report is not None:
+                self.fn.report.zero_indirect_forwarded += 1
+        else:
+            ints += [own_i[k] if k < len(own_i) else "0" for k in range(len(ints), 8)]
+            floats += [own_f[k] if k < len(own_f) else "0.0f" for k in range(len(floats), 8)]
         result_cls = self.cls(result_t)
         float_result = 1 if result_cls == "float" else 0
         regs = (f"openrac_guest_call_regs({fp}, (const uint64_t[8]){{{', '.join(ints)}}}, "
