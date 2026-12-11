@@ -75,10 +75,12 @@ static int loop_mode = -1;
 static int32_t level_scene = -1;
 static uint32_t level_scene_load;
 
+/* Returns whether a level is running with the game in scene mode. */
 static int cutscene_playing(void) {
     return rac1_level_running() && GREF(int, LEVEL_MODE) == MODE_CUTSCENE;
 }
 
+/* Returns the number of the scene in the scene block. */
 static int32_t scene_number(void) {
     return GREF(int32_t, SCENE_STATE + SCENE_NUMBER);
 }
@@ -89,16 +91,21 @@ static int level_scene_playing(void) {
            && level_scene_load == rac1_moby_generation();
 }
 
+/* Notes the scene playing now as the level's, for this level load. */
 static void note_level_scene(void) {
     level_scene = scene_number();
     level_scene_load = rac1_moby_generation();
 }
 
+/* Returns the number of the level's scene playing, -1 for none; `frame`, when given, gets its
+ * frame. */
 int32_t rac1_scene_playing(int32_t* frame) {
+    /* Only a scene the level's mobys or a mod started counts; a pause menu replay does not. */
     if (!level_scene_playing()) {
         return -1;
     }
 
+    /* The frame is given only when asked for. */
     if (frame != NULL) {
         *frame = GREF(int32_t, SCENE_STATE + SCENE_FRAME);
     }
@@ -106,12 +113,16 @@ int32_t rac1_scene_playing(int32_t* frame) {
     return scene_number();
 }
 
+/* Asks for scene `scene` to start once the hero is in control (-1 drops the request); 0 outside a
+ * level. */
 int rac1_scene_start(int32_t scene) {
+    /* A negative scene drops the request. */
     if (scene < 0) {
         wanted = -1;
         return 1;
     }
 
+    /* Outside a level there is no scene to start. */
     if (!rac1_level_running()) {
         return 0;
     }
@@ -122,10 +133,12 @@ int rac1_scene_start(int32_t scene) {
     return 1;
 }
 
+/* Notes the game mode as the tick's moby loop begins (crash_state.c). */
 void rac1_scenes_loop_begin(void) {
     loop_mode = rac1_level_running() ? GREF(int, LEVEL_MODE) : -1;
 }
 
+/* After the moby loop: notes a scene the level's mobys started, then starts a mod's when it can. */
 void rac1_scenes_tick(void) {
     /* A scene the loop's mobys started. */
     if (loop_mode == MODE_PLAY && cutscene_playing()) {
@@ -134,15 +147,19 @@ void rac1_scenes_tick(void) {
 
     loop_mode = -1;
 
+    /* Nothing asked for. */
     if (wanted < 0) {
         return;
     }
 
+    /* A request made in an earlier level load goes with that level. */
     if (!rac1_level_running() || wanted_load != rac1_moby_generation()) {
         wanted = -1;
         return;
     }
 
+    /* The scene starts only in play mode with the hero bound and alive, as a trigger would start
+     * it. */
     if (GREF(int, LEVEL_MODE) != MODE_PLAY || GREF(gaddr, HERO_MOBY) == 0
         || GREF(int32_t, HERO_HEALTH) <= 0) {
         return;
@@ -153,12 +170,15 @@ void rac1_scenes_tick(void) {
     wanted = -1;
     func_L00_00299B68(scene);
 
+    /* StartCutscene may refuse (a dead hero), so only a scene that began is noted. */
     if (cutscene_playing()) {
         note_level_scene();
     }
 }
 
+/* Returns whether `moby` is one of the actors of the scene playing. */
 int rac1_scene_actor(gaddr moby) {
+    /* No moby, or no scene playing, is no actor. */
     if (moby == 0 || !cutscene_playing()) {
         return 0;
     }
@@ -166,11 +186,14 @@ int rac1_scene_actor(gaddr moby) {
     const gaddr state = SCENE_STATE;
     int count = GREF(int16_t, state + SCENE_ACTOR_COUNT);
 
+    /* The actor count is capped to the block's 18 slots, so a bad count cannot read past it. */
     if (count > SCENE_ACTORS_MAX) {
         count = SCENE_ACTORS_MAX;
     }
 
+    /* Each actor slot of the block is compared with the moby. */
     for (int i = 0; i < count; ++i) {
+        /* The moby is one of the scene's actors. */
         if (GREF(gaddr, state + SCENE_ACTORS + 4u * (gaddr)i) == moby) {
             return 1;
         }
@@ -180,6 +203,9 @@ int rac1_scene_actor(gaddr moby) {
 }
 
 /* Reward presentations do not grant items or write collection flags. */
+/* The presentation running: its kind and ticks, the Gold Bolt state to put back, the infobot's
+ * stage, movie and camera clock, angle and scale, its level load, the prop it made, the held item
+ * and hero it hid with their flags, and where the hero stood and faced. Game thread only. */
 static struct {
     int kind, ticks, gold_active, info_stage, info_movie;
     float info_time, info_angle, info_scale;
@@ -189,14 +215,18 @@ static struct {
     float home[3], yaw;
 } pickup;
 
+/* Eight vectors in game memory the camera and line calls read (128 bytes), made at first use. */
 static gaddr infobot_camera_vectors;
 #define PICKUP_COLLISION OPENRAC_LDATA(0, RAC1_LADDR(00, 0x00173F40u))
 
+/* Returns how far the camera can see from `from` toward `to` before the level's collision stops
+ * it. */
 static float infobot_clear_distance(const float from[3], const float to[3]) {
     const gaddr a = infobot_camera_vectors + 64, b = a + 16;
 
     memset(G(a), 0, 32);
 
+    /* The two points go to the game's line test as vectors. */
     for (int axis = 0; axis < 3; ++axis) {
         GREF(float, a + 4 * axis) = from[axis];
         GREF(float, b + 4 * axis) = to[axis];
@@ -204,6 +234,7 @@ static float infobot_clear_distance(const float from[3], const float to[3]) {
 
     float length = 0;
 
+    /* The length of the whole line is summed as squares. */
     for (int axis = 0; axis < 3; ++axis) {
         const float d = to[axis] - from[axis];
 
@@ -212,12 +243,14 @@ static float infobot_clear_distance(const float from[3], const float to[3]) {
 
     length = sqrtf(length);
 
+    /* A line that hits nothing is clear all the way. */
     if (!func_L00_001EFFF0(a, b, 0x12, (int)GREF(gaddr, HERO_MOBY), 0)) {
         return length;
     }
 
     float hit = 0;
 
+    /* The distance to the hit point is summed as squares. */
     for (int axis = 0; axis < 3; ++axis) {
         const float d = GREF(float, PICKUP_COLLISION + 0x20 + axis * 4) - from[axis];
 
@@ -227,17 +260,23 @@ static float infobot_clear_distance(const float from[3], const float to[3]) {
     return fminf(length, sqrtf(hit));
 }
 
+/* Finds the infobot camera's scale and side: the nearest vendor's direction, then the clearest
+ * of six angles around it. */
 static void pickup_infobot_framing(void) {
     float facing = pickup.yaw, nearest = 100.0f;
     /* A vendor's hologram and display panels are not camera-collision geometry.
      * Frame from the player's side of the nearest vendor, outside those panels. */
     const gaddr pool = GREF(gaddr, OPENRAC_LDATA(0, RAC1_LADDR(00, 0x00160098u)));
 
+    /* The spawned moby slots are walked up to the end of main RAM. */
     for (gaddr m = pool; m && m < 0x02000000u - 0x100u; m += 0x100u) {
+        /* A never used slot (state 0xFF) ends the pool. */
         if (GREF(uint8_t, m + 0x20) == 0xFF) {
             break;
         }
 
+        /* Only live vendors (class 11) give a facing; dead slots (state 0xFD and up) are
+         * skipped. */
         if (GREF(int16_t, m + 0xA6) != 11 || GREF(uint8_t, m + 0x20) >= 0xFD) {
             continue;
         }
@@ -246,6 +285,7 @@ static void pickup_infobot_framing(void) {
                     dy = pickup.home[1] - GREF(float, m + 0x14);
         const float distance = dx * dx + dy * dy;
 
+        /* The nearest vendor, but not one standing on the home spot, sets the facing. */
         if (distance < nearest && distance > 0.01f) {
             nearest = distance;
             facing = atan2f(dy, dx);
@@ -255,6 +295,7 @@ static void pickup_infobot_framing(void) {
     pickup.info_scale = 1;
     float from[3] = {pickup.home[0], pickup.home[1], pickup.home[2] + 1.1f};
 
+    /* The scale shrinks until a camera at 1.4 units clears walls in all eight directions. */
     for (int side = 0; side < 8; ++side) {
         const float angle = side * 0.7853982f;
         const float to[3] = {from[0] + 1.4f * cosf(angle), from[1] + 1.4f * sinf(angle), from[2]};
@@ -271,6 +312,7 @@ static void pickup_infobot_framing(void) {
     const float offsets[] = {0, 0.7853982f, -0.7853982f, 1.5707964f, -1.5707964f, 3.1415927f};
     float best = -1;
 
+    /* The first angle whose view is clear enough wins; else the clearest one. */
     for (unsigned i = 0; i < sizeof offsets / sizeof offsets[0]; ++i) {
         const float angle = facing + offsets[i];
 
@@ -282,18 +324,23 @@ static void pickup_infobot_framing(void) {
              pickup.home[2] + 1.5f * pickup.info_scale};
         const float clearance = infobot_clear_distance(target, eye);
 
+        /* A clearly better view replaces the best one so far. */
         if (clearance > best + 0.15f) {
             best = clearance;
             pickup.info_angle = angle;
         }
 
+        /* A view clear all the way needs no further search. */
         if (clearance >= 4.5f * pickup.info_scale) {
             break;
         }
     }
 }
 
+/* Places the infobot or special item camera around the home spot; `reset` starts its framing and
+ * its move anew. */
 static void pickup_infobot_camera(int reset) {
+    /* The camera's vectors live in game memory, made once. */
     if (!infobot_camera_vectors) {
         infobot_camera_vectors = openrac_guest_static(128);
     }
@@ -302,24 +349,29 @@ static void pickup_infobot_camera(int reset) {
 
     memset(G(at), 0, 64);
 
+    /* The home spot is the camera's anchor. */
     for (int axis = 0; axis < 3; ++axis) {
         GREF(float, at + 4 * axis) = pickup.home[axis];
     }
 
     GREF(float, rot + 8) = pickup.yaw;
 
+    /* The framing is found once, when the presentation begins. */
     if (reset && pickup.info_stage == 0) {
         pickup_infobot_framing();
     }
 
+    /* A new presentation moves the hero's camera and starts its sound. */
     if (reset) {
         func_L00_00217718(at, rot, 0x72, 0);
 
+        /* An infobot plays its opening or closing sound. */
         if (pickup.kind == 3) {
             openrac_game_infobot_sound(pickup.info_stage == 0);
         }
     }
 
+    /* The hero stays hidden while the presentation runs. */
     if (pickup.hidden_hero) {
         GREF(uint16_t, pickup.hidden_hero + 0x34) |= 1;
     }
@@ -342,6 +394,7 @@ static void pickup_infobot_camera(int reset) {
     const float safe = fmaxf(0.25f, infobot_clear_distance(target, wanted) - 0.3f);
     const float fraction = fminf(1, safe / fmaxf(length, 0.001f));
 
+    /* The eye is pulled in toward the target until the line between them is clear. */
     for (int axis = 0; axis < 3; ++axis) {
         GREF(float, eye + axis * 4) = target[axis] + (wanted[axis] - target[axis]) * fraction;
     }
@@ -349,6 +402,7 @@ static void pickup_infobot_camera(int reset) {
     GREF(float, look + 8) = pickup.info_angle + 3.1415927f;
     GREF(float, look + 4) = atan2f(wanted[2] - target[2], distance);
 
+    /* A new presentation sets the camera at once; later ticks move it. */
     if (reset) {
         func_L00_002EBF50(eye, look, 1, 0, 0);
     }
@@ -358,7 +412,11 @@ static void pickup_infobot_camera(int reset) {
     GREF(float, OPENRAC_LDATA(0, RAC1_LADDR(00, 0x0015F4FCu))) = 0;
 }
 
+/* Gives what the renderer needs to draw an infobot or special item presentation; 0 when none is
+ * shown. */
 int rac1_infobot_presentation(openrac_infobot_presentation* out) {
+    /* Only an infobot or special item presentation of this load, not while its movie plays, is
+     * drawn. */
     if ((pickup.kind != 3 && pickup.kind != 4) || pickup.info_stage == 1 || !rac1_level_running()
         || pickup.load != rac1_moby_generation()) {
         return 0;
@@ -372,6 +430,7 @@ int rac1_infobot_presentation(openrac_infobot_presentation* out) {
     out->time = pickup.info_time;
     out->yaw = pickup.yaw;
 
+    /* These three special items face the camera's angle, not the hero's (assumed). */
     if (pickup.kind == 4
         && (pickup.info_movie == 407 || pickup.info_movie == 37 || pickup.info_movie == 1002)) {
         out->yaw = pickup.info_angle;
@@ -385,37 +444,46 @@ int rac1_infobot_presentation(openrac_infobot_presentation* out) {
     return 1;
 }
 
+/* Returns whether an infobot or special item presentation of this load is on screen. */
 int rac1_pickup_background(void) {
     return (pickup.kind == 3 || pickup.kind == 4) && pickup.info_stage != 1 && rac1_level_running()
            && pickup.load == rac1_moby_generation();
 }
 
+/* Runs the game's own func_L00_0029A300, then the reward presentation's tick. */
 void func_L00_0029A300(void) {
     func_L00_0029A300__game();
     rac1_pickup_tick();
 }
 
+/* Ends a reward presentation: removes its prop, shows the hero and his held item again, and puts
+ * the camera back. */
 static void pickup_finish(void) {
+    /* A Gold Bolt presentation's prop goes. */
     if (pickup.prop) {
         rac1_world_moby_kill(pickup.prop);
     }
 
+    /* The hero shows again as he was, when he is still the same moby. */
     if (pickup.hidden_hero && GREF(gaddr, HERO_MOBY) == pickup.hidden_hero) {
         GREF(uint16_t, pickup.hidden_hero + 0x34) =
             (GREF(uint16_t, pickup.hidden_hero + 0x34) & ~1u) | (pickup.hero_flags & 1u);
     }
 
+    /* The held item shows again as it was, when it is still in the hand. */
     if (pickup.held && GREF(gaddr, HERO + 0x1090u) == pickup.held) {
         GREF(unsigned short, pickup.held + 0x34) =
             (GREF(unsigned short, pickup.held + 0x34) & ~1u) | (pickup.held_flags & 1u);
     }
 
+    /* The presentations that took the camera give it back and restore the Gold Bolt state. */
     if (pickup.kind == 1 || pickup.kind == 3 || pickup.kind == 4) {
         GREF(int32_t, OPENRAC_LDATA(1, RAC1_LADDR(01, 0x0015F504u))) = pickup.gold_active;
         func_L00_00217718(HERO + 0x80, HERO + 0x90, 0, 0);
         func_L00_002EC0C8(0);
     }
 
+    /* In play the hero goes back to where he stood. */
     if (GREF(int, LEVEL_MODE) == MODE_PLAY) {
         rac1_hero_place(pickup.home, pickup.yaw, 0);
     }
@@ -425,15 +493,20 @@ static void pickup_finish(void) {
     memset(&pickup, 0, sizeof pickup);
 }
 
+/* Runs one tick of a reward presentation and ends it when its time is up. */
 void rac1_pickup_tick(void) {
+    /* A presentation of an earlier load, or outside a level, is dropped without touching the
+     * game. */
     if (pickup.kind && (!rac1_level_running() || pickup.load != rac1_moby_generation())) {
         openrac_music_hold(0);
         memset(&pickup, 0, sizeof pickup);
     }
 
+    /* Only a presentation that runs is ticked. */
     if (pickup.kind) {
         ++pickup.ticks;
 
+        /* A Gold Bolt presentation runs on the game's own prop until it ends. */
         if (pickup.kind == 1) {
             const gaddr vars = GREF(gaddr, pickup.prop + 0x78);
 
@@ -444,6 +517,7 @@ void rac1_pickup_tick(void) {
                 pickup_finish();
             }
         } else if (pickup.kind == 4 && GREF(int, LEVEL_MODE) == MODE_PLAY) {
+            /* A special item presentation runs for its movie's length. */
             const float dt = GREF(float, RAC1_ADDR(0x0015EE6Cu));
 
             pickup.info_time += dt > 0 && dt < 0.25f ? dt : 1.0f / 60;
@@ -455,45 +529,59 @@ void rac1_pickup_tick(void) {
                                    : pickup.info_movie == 645  ? 7.76f
                                                                : 7.8f;
 
+            /* A dead hero or the end of the movie ends the presentation. */
             if (GREF(int, HERO_HEALTH) <= 0 || pickup.info_time >= duration) {
                 pickup_finish();
             }
         } else if (pickup.kind == 3 && GREF(int, LEVEL_MODE) == MODE_PLAY) {
+            /* An infobot presentation opens, plays its movie, then closes. */
+            /* A dead hero ends the presentation at once. */
             if (GREF(int, HERO_HEALTH) <= 0) {
                 pickup_finish();
                 return;
             }
 
+            /* Stage 1 is the movie: when it is back, the closing starts. */
             if (pickup.info_stage == 1) {
                 pickup.info_stage = 2;
                 pickup.info_time = 0;
                 pickup_infobot_camera(1);
             } else {
+                /* Stages 0 and 2 are the opening and the closing, each 1.4 seconds. */
                 const float dt = GREF(float, RAC1_ADDR(0x0015EE6Cu));
 
                 pickup.info_time += dt > 0 && dt < 0.25f ? dt : 1.0f / 60;
                 pickup_infobot_camera(0);
 
+                /* The opening ends by playing the infobot's movie. */
                 if (pickup.info_stage == 0 && pickup.info_time >= 1.4f) {
                     pickup.info_stage = 1;
                     pickup.info_time = 0;
                     func_L00_0029A7D0(pickup.info_movie);
                 } else if (pickup.info_stage == 2 && pickup.info_time >= 1.4f) {
+                    /* The closing ends the presentation. */
                     pickup_finish();
                 }
             }
         } else if (pickup.ticks > 1 && GREF(int, LEVEL_MODE) == MODE_PLAY) {
+            /* A vendor demo ends once play mode is back. */
             pickup_finish();
         }
     }
 }
 
+/* Starts reward presentation `kind` for `item` (1 Gold Bolt, 2 vendor demo, 3 infobot, 4 special
+ * item, assumed). 1 started, 0 refused, -1 busy; `kind` below 0 asks whether one runs,
+ * 0 stops the vendor's demo. */
 int rac1_pickup_animation(int kind, int item) {
+    /* A negative kind asks whether a presentation runs. */
     if (kind < 0) {
         return pickup.kind != 0;
     }
 
+    /* Kind 0 stops the vendor demo. */
     if (kind == 0) {
+        /* The vendor is only in a running level. */
         if (rac1_level_running()) {
             func_0020BFC8(0, -1);
         }
@@ -501,33 +589,40 @@ int rac1_pickup_animation(int kind, int item) {
         return 0;
     }
 
+    /* Only kinds 1 to 4 exist. */
     if (kind < 1 || kind > 4) {
         return 0;
     }
 
+    /* Only these special items have a presentation. */
     if (kind == 4 && item != 1002 && item != 1428 && item != 645 && item != 1433 && item != 407
         && item != 37) {
         return 0;
     }
 
+    /* A special item the game cannot show now is refused. */
     if (kind == 4 && !openrac_game_special_available(item)) {
         return 0;
     }
 
+    /* One presentation at a time, only in play mode. */
     if (pickup.kind || !rac1_level_running() || GREF(int, LEVEL_MODE) != MODE_PLAY) {
         return -1;
     }
 
     const gaddr vendor = OPENRAC_LDATA(0, RAC1_LADDR(00, 0x001CA7C0u));
 
+    /* A vendor demo needs a weapon the vendor has a demo of. */
     if (kind == 2) {
         const gaddr demos = OPENRAC_LDATA(0, RAC1_LADDR(00, 0x001CA320u));
 
+        /* Items 2 to 0x24 with a demo entry have a demo. */
         if (item < 2 || item >= 0x25 || GREF(int32_t, demos + 4 * item) < 0) {
             return 0;
         }
     }
 
+    /* Infobots are numbered 2 to 18. */
     if (kind == 3 && (item < 2 || item > 18)) {
         return 0;
     }
@@ -536,12 +631,14 @@ int rac1_pickup_animation(int kind, int item) {
     pickup.kind = kind;
     pickup.load = rac1_moby_generation();
 
+    /* The home spot is the hero's place. */
     for (int axis = 0; axis < 3; ++axis) {
         pickup.home[axis] = GREF(float, HERO + 0x80 + axis * 4);
     }
 
     pickup.yaw = GREF(float, HERO + 0x98);
 
+    /* A vendor demo plays the selected weapon's demo at the hero. */
     if (kind == 2) {
         /* The game's remote-vendor path initializes a transient vendor and its
          * HUD/resource lifetime. Go straight to the selected weapon's demo. */
@@ -555,9 +652,11 @@ int rac1_pickup_animation(int kind, int item) {
         func_L00_00251E30(m);
         const gaddr offset = OPENRAC_LDATA(0, RAC1_LADDR(00, 0x001611B0u));
 
+        /* The vendor's offset is turned by its matrix so the demo stands at the home spot. */
         for (int axis = 0; axis < 3; ++axis) {
             float local = 0;
 
+            /* Each axis is the dot of a matrix row with the offset. */
             for (int col = 0; col < 3; ++col) {
                 local +=
                     GREF(float, m + 0xC0 + col * 16 + axis * 4) * GREF(float, offset + col * 4);
@@ -569,9 +668,11 @@ int rac1_pickup_animation(int kind, int item) {
         GREF(int32_t, vendor + 0x48) = item;
         func_L00_0029C070();
     } else if (kind == 3 || kind == 4) {
+        /* An infobot or special item hides the hero and takes the camera. */
         pickup.info_movie = item;
         pickup.hidden_hero = GREF(gaddr, HERO_MOBY);
 
+        /* The hero's flags are kept to put back. */
         if (pickup.hidden_hero) {
             pickup.hero_flags = GREF(uint16_t, pickup.hidden_hero + 0x34);
         }
@@ -580,6 +681,7 @@ int rac1_pickup_animation(int kind, int item) {
         GREF(int32_t, OPENRAC_LDATA(1, RAC1_LADDR(01, 0x0015F504u))) = 1;
         pickup.held = GREF(gaddr, HERO + 0x1090u);
 
+        /* The held item is hidden while the presentation runs. */
         if (pickup.held) {
             pickup.held_flags = GREF(unsigned short, pickup.held + 0x34);
             GREF(unsigned short, pickup.held + 0x34) |= 1;
@@ -587,12 +689,15 @@ int rac1_pickup_animation(int kind, int item) {
 
         pickup_infobot_camera(1);
 
+        /* A special item plays its own sound. */
         if (kind == 4) {
             openrac_game_special_sound(item);
         }
     } else {
+        /* A Gold Bolt presentation runs the game's own Gold Bolt prop. */
         pickup.prop = func_0020D348(1134);
 
+        /* With the moby pool full, no presentation. */
         if (!pickup.prop) {
             openrac_music_hold(0);
             memset(&pickup, 0, sizeof pickup);
@@ -604,6 +709,7 @@ int rac1_pickup_animation(int kind, int item) {
         GREF(int16_t, pickup.prop + 0x32) = 0x7FFF;
         const gaddr vars = GREF(gaddr, pickup.prop + 0x78);
 
+        /* A prop with no pvars cannot run its update. */
         if (!vars) {
             pickup_finish();
             return 0;
@@ -615,6 +721,7 @@ int rac1_pickup_animation(int kind, int item) {
         GREF(int32_t, vars + 4) = -1;
         GREF(int32_t, vars + 8) = -1;
 
+        /* The prop stands at the home spot. */
         for (int axis = 0; axis < 3; ++axis) {
             GREF(float, pickup.prop + 0x10 + axis * 4) = pickup.home[axis];
         }
@@ -633,6 +740,7 @@ int rac1_pickup_animation(int kind, int item) {
         pickup.gold_active = GREF(int32_t, OPENRAC_LDATA(1, RAC1_LADDR(01, 0x0015F504u)));
         pickup.held = GREF(gaddr, HERO + 0x1090u);
 
+        /* The held item is hidden while the presentation runs. */
         if (pickup.held) {
             pickup.held_flags = GREF(unsigned short, pickup.held + 0x34);
             GREF(unsigned short, pickup.held + 0x34) |= 1;

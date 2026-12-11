@@ -24,6 +24,7 @@ static unsigned append(
         return count;
     }
 
+    /* Each address already listed. */
     for (unsigned i = 0; i < count; ++i) {
         /* Reused slot pointers must not submit a caster twice. */
         if (addresses[i] == address) {
@@ -63,6 +64,7 @@ unsigned openrac_rac1_hero_attachments(
         /* Primary, secondary and auxiliary are at +0x20, +0x24 and +0x2C (seen in game code). */
         const unsigned offsets[] = {0x20, 0x24, 0x2C};
 
+        /* Each of the slot's three moby pointers. */
         for (unsigned i = 0; i < 3; ++i) {
             count = append(addresses, count, capacity, address_at(ram, at + offsets[i]), size);
         }

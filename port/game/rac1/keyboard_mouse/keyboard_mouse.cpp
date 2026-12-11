@@ -13,11 +13,11 @@
 // (its own WASD table stops) and the cursor while in play.
 //
 // What every game does alike (the settings, binds, sticks, cursor, pad report and the follow
-// camera's orbit turn) is game/common/keyboard_mouse's (core.hpp, kbm.hpp); this file adds Ratchet &
-// Clank's own: where the game is, its menus under the mouse (menus.hpp) and where its cameras keep
-// what the mouse turns. The settings are the shared openrac-mod.json's, kept as kbm_<key> lines in
-// the version's settings file and read again whenever they change. While the player is on the
-// keyboard and mouse the game's button icons show the keys (key_prompts.h).
+// camera's orbit turn) is game/common/keyboard_mouse's (core.hpp, kbm.hpp); this file adds Ratchet
+// & Clank's own: where the game is, its menus under the mouse (menus.hpp) and where its cameras
+// keep what the mouse turns. The settings are the shared openrac-mod.json's, kept as kbm_<key>
+// lines in the version's settings file and read again whenever they change. While the player is
+// on the keyboard and mouse the game's button icons show the keys (key_prompts.h).
 
 #include "keyboard_mouse.h"
 
@@ -413,6 +413,7 @@ int focus_links(gaddr widget, std::uint32_t* out) {
 
     // An item grid: up, down, left and right.
     if (fn != nullptr && fn == s_grid_update) {
+        // The links are words in a row, in the order kbm::reachable_widgets reads them.
         for (int i = 0; i < KBM_GRID_LINK_COUNT; ++i) {
             out[i] = read<std::uint32_t>(widget + KBM_GRID_LINKS + 4u * static_cast<gaddr>(i));
         }
@@ -747,6 +748,7 @@ void map_mouse(const Tick& t) {
 std::array<kbm::PromptSpot, OPENRAC_RAC1_PROMPT_SPOTS_MAX> s_spots{};
 int s_spot_count = 0;
 int s_spots_age = 0;
+// How many ticks the last icons stand while no frame draws new ones.
 constexpr int kSpotsKeptTicks = 3;
 
 // Takes the icons drawn since the last tick.
@@ -1185,9 +1187,11 @@ void step(const openrac_input* in, std::uint16_t pad_buttons, bool pad_look) {
         s_pulses.push(click_press);
     }
 
+    // Asked once, at the first tick: every mod has loaded by then.
     if (s_strafe_mod < 0) {
         s_strafe_mod = 0;
 
+        // Any loaded mod named lock-strafe turns the strafe key's L2 on.
         for (const openrac::ModEntry& m : s_mod->mods()) {
             s_strafe_mod |= m.id == std::string_view("lock-strafe") ? 1 : 0;
         }
@@ -1215,7 +1219,8 @@ void step(const openrac_input* in, std::uint16_t pad_buttons, bool pad_look) {
         s_pulses.clear();
     }
 
-    // The Quick Select: Triangle held while its bind is, the mouse pointing the left stick at a slot.
+    // The Quick Select: Triangle held while its bind is, the mouse pointing the left stick at a
+    // slot.
     const bool ring = play && (held & kbm::bit(Action::QuickSelect)) != 0;
 
     // The Quick Select just opened: its pointer starts at the centre.
@@ -1310,13 +1315,13 @@ void camera_overrides(Original original, gaddr camera) {
 // and, where the update may skip its aiming, the offset of the aim quaternion it builds from the
 // pitch each tick it aims.
 struct TurretAim {
-    std::uint8_t manned;
-    bool pitch_in_vars;
-    gaddr pitch;
-    bool larger_looks_up;
-    float pitch_min;
-    float pitch_max;
-    std::optional<gaddr> built_aim;
+    std::uint8_t manned;             // The moby's state while the hero sits in it.
+    bool pitch_in_vars;              // True when the pitch is in the pvars, not the moby.
+    gaddr pitch;                     // The pitch's offset, in the moby or its pvars.
+    bool larger_looks_up;            // True when a larger pitch looks up.
+    float pitch_min;                 // The clamp's low end; above pitch_max: the level's data.
+    float pitch_max;                 // The clamp's high end.
+    std::optional<gaddr> built_aim;  // The aim quaternion's pvars offset, when it may skip aiming.
 };
 
 // Batalia's cannon: rot.y, negative up, clamped to -45..20 degrees.
@@ -1390,6 +1395,7 @@ void aim_turret(Original original, gaddr moby, const TurretAim& aim) {
     const gaddr quat = vars + *aim.built_aim;
     std::array<std::uint32_t, kWords> saved{};
 
+    // The quaternion is kept, then marked unbuilt word by word.
     for (gaddr i = 0; i < kWords; ++i) {
         saved[i] = read<std::uint32_t>(quat + 4u * i);
         s_mod->memory().write<std::uint32_t>(quat + 4u * i, kUnbuilt);
@@ -1398,6 +1404,7 @@ void aim_turret(Original original, gaddr moby, const TurretAim& aim) {
     original(moby);
     bool built = false;
 
+    // One word the update wrote over the mark means it built the quaternion.
     for (gaddr i = 0; i < kWords; ++i) {
         built = built || read<std::uint32_t>(quat + 4u * i) != kUnbuilt;
     }
@@ -1407,6 +1414,7 @@ void aim_turret(Original original, gaddr moby, const TurretAim& aim) {
         return;
     }
 
+    // Not aimed: the quaternion goes back as it was.
     for (gaddr i = 0; i < kWords; ++i) {
         s_mod->memory().write<std::uint32_t>(quat + 4u * i, saved[i]);
     }
@@ -1416,6 +1424,7 @@ void aim_turret(Original original, gaddr moby, const TurretAim& aim) {
         s_mod->memory().write<float>(yaw_at, old_yaw);
     }
 
+    // The same for the pitch.
     if (read<float>(pitch_at) == pitch) {
         s_mod->memory().write<float>(pitch_at, old_pitch);
     }
@@ -1433,6 +1442,7 @@ bool picture_turn(float dx, float dy, openrac::frontend::MouseTurn* out) {
 
     s_tick_yaw = 0.0f;
 
+    // Only with the mod loaded, the setting on, a look the mouse turns and no swing or pad look.
     if (s_mod == nullptr || !s_set.low_latency || s_looks == Looks::None || s_pad_look
         || s_reset_ticks > 0) {
         return false;

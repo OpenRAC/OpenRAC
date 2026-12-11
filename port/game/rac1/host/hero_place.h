@@ -5,10 +5,10 @@
  * that a test can run it (port/tests/hero_place_test.c).
  *
  * The ring. `anchor` is where another player stands. The first spot looked at is kPlaceRing units
- * behind `yaw`, the rest around the ring from there; each must be reachable from the anchor at waist
- * height with nothing in the way (no spot behind a wall or a door), have ground within kPlaceStep
- * of the anchor's feet (no spot off a ledge or up on a crate) and room for the hero over that
- * ground. The hero looks at the anchor from wherever he lands. No spot on the ring: the anchor
+ * behind `yaw`, the rest around the ring from there; each must be reachable from the anchor at
+ * waist height with nothing in the way (no spot behind a wall or a door), have ground within
+ * kPlaceStep of the anchor's feet (no spot off a ledge or up on a crate) and room for the hero over
+ * that ground. The hero looks at the anchor from wherever he lands. No spot on the ring: the anchor
  * itself, the other player being the proof that a hero can stand there. No ground under the anchor
  * either (it stood on a moby that has moved on): no place at all.
  */
@@ -17,6 +17,8 @@
 
 #include <math.h>
 
+/* The spots tried on the ring, its radius, how far up and down the ground is looked for, the
+ * waist's and the head's height over the ground, and pi. */
 #define PLACE_SPOTS 8
 #define PLACE_RING 1.5f
 #define PLACE_STEP 1.0f
@@ -42,12 +44,14 @@ static inline int place_beside(
 ) {
     float feet;
 
+    /* No ground under the anchor: it stood on a moby that has moved on. */
     if (!ground(user, anchor, &feet)) {
         return 0;
     }
 
     const float from[3] = {anchor[0], anchor[1], feet + PLACE_WAIST};
 
+    /* Each spot on the ring until one has ground and room. */
     for (int i = 0; i < PLACE_SPOTS; ++i) {
         /* Behind, then back and forth around the ring: the sides before the front. */
         const int turn = (i + 1) / 2 * (i % 2 != 0 ? 1 : -1);
@@ -58,6 +62,7 @@ static inline int place_beside(
         const float waist[3] = {spot[0], spot[1], feet + PLACE_WAIST};
         float z;
 
+        /* A wall between the anchor and the spot, or no ground at the spot, rules it out. */
         if (!clear(user, from, waist) || !ground(user, spot, &z)) {
             continue;
         }
@@ -65,6 +70,7 @@ static inline int place_beside(
         const float head[3] = {spot[0], spot[1], z + PLACE_HEIGHT};
         const float foot[3] = {spot[0], spot[1], z + 0.1f};
 
+        /* No room for the hero's height over that ground rules it out. */
         if (!clear(user, foot, head)) {
             continue;
         }

@@ -41,6 +41,8 @@
 /* The scene chunk's transfer state (TransferState in loaders.c). */
 #define TRANSFER RAC1_ADDR(0x0018CC20u)
 
+/* The transfer state's fields this file uses, as offsets into TransferState (seen in game code:
+ * UpdateWorldObjectAnimation). */
 enum {
     TRANSFER_UNK38 = 0x38,
     TRANSFER_FLAGS = 0x40, /* u16, the record's +0 */
@@ -92,32 +94,36 @@ enum {
  * scene actor each frame and never checks for a null slot. A slot left empty above made it read a
  * garbage pointer and crash (Blarg Station landing with a mod filling the pool).
  *
- * So during that update we hide the empty slots: move the actors to the front and lower the count.
- * Afterwards we put the list back. If no slot is empty, nothing changes. If the game changed the
- * list in the meantime, we keep the game's list.
+ * So during that update the empty slots are hidden: the actors move to the front and the count
+ * goes down. Afterwards the list goes back. If no slot is empty, nothing changes. If the game
+ * changed the list in the meantime, the game's list stays.
  */
 enum {
     PACK_MAX = 64
 };
 
+/* The flight update's packing of the slots: set and read only on the game thread. */
 static struct {
-    int flight; /* inside the flight update */
-    int packed;
+    int flight;           /* inside the flight update */
+    int packed;           /* the list is packed now */
     short count;          /* count before packing */
     short kept;           /* count while packed */
     gaddr slot[PACK_MAX]; /* slots before packing (0 = missing) */
 } g_pack;
 
+/* Moves the slots that hold a moby to the front and lowers the part count, keeping the old list. */
 static void pack(void) {
     const gaddr state = OPENRAC_DATA(TRANSFER);
     const short count = GREF(short, state + TRANSFER_PARTS);
 
+    /* A list packed already, empty, or longer than the copy kept here is left alone. */
     if (g_pack.packed || count <= 0 || count > PACK_MAX) {
         return;
     }
 
     short kept = 0;
 
+    /* The old list is copied out and its filled slots counted. */
     for (int i = 0; i < count; i++) {
         g_pack.slot[i] = GREF(gaddr, state + TRANSFER_SLOTS + (gaddr)i * 4u);
         kept = (short)(kept + (g_pack.slot[i] != 0));
@@ -130,12 +136,15 @@ static void pack(void) {
 
     int k = 0;
 
+    /* The filled slots go to the front, in their order. */
     for (int i = 0; i < count; i++) {
+        /* An empty slot is dropped from the packed list. */
         if (g_pack.slot[i] != 0) {
             GREF(gaddr, state + TRANSFER_SLOTS + (gaddr)k++ * 4u) = g_pack.slot[i];
         }
     }
 
+    /* The rest of the list is cleared, past the new count. */
     for (; k < count; k++) {
         GREF(gaddr, state + TRANSFER_SLOTS + (gaddr)k * 4u) = 0;
     }
@@ -146,7 +155,9 @@ static void pack(void) {
     g_pack.packed = 1;
 }
 
+/* Puts back the list pack() changed, unless the game changed it since. */
 static void unpack(void) {
+    /* Nothing was packed, so there is nothing to put back. */
     if (!g_pack.packed) {
         return;
     }
@@ -158,13 +169,16 @@ static void unpack(void) {
     if (GREF(short, state + TRANSFER_PARTS) != g_pack.kept) {
         return;
     }
-    /* Check the list is still exactly what we packed. */
+    /* Check the list is still exactly what was packed. */
     int k = 0;
 
+    /* Each slot must hold what pack() put there: the next filled slot, then 0. */
     for (int i = 0; i < g_pack.count; i++) {
         gaddr want = 0;
 
+        /* The first `kept` slots held the filled slots in order; the rest were cleared. */
         if (i < g_pack.kept) {
+            /* Empty slots of the old list are skipped to find the next filled one. */
             while (g_pack.slot[k] == 0) {
                 k++;
             }
@@ -172,11 +186,13 @@ static void unpack(void) {
             want = g_pack.slot[k++];
         }
 
+        /* A slot that differs means the game wrote the list: keep the game's. */
         if (GREF(gaddr, state + TRANSFER_SLOTS + (gaddr)i * 4u) != want) {
             return;
         }
     }
 
+    /* The old list goes back as it was, empty slots included. */
     for (int i = 0; i < g_pack.count; i++) {
         GREF(gaddr, state + TRANSFER_SLOTS + (gaddr)i * 4u) = g_pack.slot[i];
     }
@@ -194,6 +210,8 @@ void rac1_scene_actors_unpack(void) {
     unpack();
 }
 
+/* UpdateWorldObjectAnimation: hooks each part of the scene chunk's model record to a moby,
+ * skipping a part whose moby cannot be made. */
 void func_00204FC0(RAC1_TYPE_func_00204FC0_params) {
     const gaddr state = OPENRAC_DATA(TRANSFER);
 
@@ -216,6 +234,7 @@ void func_00204FC0(RAC1_TYPE_func_00204FC0_params) {
     GREF(int, state + TRANSFER_END) = (int)rec + GREF(int, rec + REC_END_OFF);
     GREF(int, state + TRANSFER_UNK4C) = pc < 0x400 ? 0 : (int)rec + pc;
 
+    /* Each part of the model record gets its moby, its model and its absolute pointers. */
     for (int i = 0; i < (int)GREF(short, state + TRANSFER_PARTS); i++) {
         const int off = GREF(int, cp);
 
@@ -228,6 +247,8 @@ void func_00204FC0(RAC1_TYPE_func_00204FC0_params) {
 
         sp += 4;
 
+        /* In game mode 6 the first part of class 0x215 takes the hero's variant class (seen in
+         * game code: UpdateWorldObjectAnimation). */
         if (GREF(int, OPENRAC_DATA(GAME_MODE)) == 6 && i == 0 && id == 0x215) {
             id = GREF(int, OPENRAC_DATA(VARIANT_TABLE) + (gaddr)GREF(short, VARIANT_INDEX) * 4u);
         }
@@ -235,6 +256,7 @@ void func_00204FC0(RAC1_TYPE_func_00204FC0_params) {
         const gaddr slot = state + TRANSFER_SLOTS + (gaddr)i * 4u;
         gaddr mob = GREF(gaddr, slot);
 
+        /* A slot left empty by an earlier run tries again for a moby. */
         if (mob == 0) {
             mob = func_0020D348(id);
 
@@ -261,6 +283,8 @@ void func_00204FC0(RAC1_TYPE_func_00204FC0_params) {
                     hero_moby == 0 ? 0x38383800000000ull
                                    : GREF(unsigned long long, hero_moby + 0x38);
 
+                /* A class whose part list has its flag (+6) set gets 0x18 in the moby's +0x73
+                 * (seen in game code: UpdateWorldObjectAnimation). */
                 if (GREF(unsigned char, GREF(gaddr, mob + MOBY_PARTS) + PARTS_FLAG)) {
                     GREF(unsigned char, mob + MOBY_FLAG73) = 0x18;
                 }
@@ -269,6 +293,8 @@ void func_00204FC0(RAC1_TYPE_func_00204FC0_params) {
             }
         }
 
+        /* Only a part that has a moby gets its model and part entry; a skipped part keeps its
+         * slot 0. */
         if (mob != 0) {
             GREF(int, mob + MOBY_MODEL) = endp;
             GREF(
@@ -278,6 +304,8 @@ void func_00204FC0(RAC1_TYPE_func_00204FC0_params) {
             ) = (int)sp;
         }
 
+        /* The part's pointer table holds offsets from the part; each becomes an absolute
+         * address. */
         for (int k = 0; k < (int)GREF(unsigned char, sp + 0x10); k++) {
             const gaddr w = sp + 0x1C + (gaddr)k * 4u;
 

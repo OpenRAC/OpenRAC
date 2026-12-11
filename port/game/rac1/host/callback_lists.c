@@ -13,9 +13,11 @@
  */
 #include "rac1.h"
 
+/* Adds (`fn`, `arg`) to the list whose count is at `count_at` and pairs at `fns` and `args`. */
 static void register_callback(gaddr count_at, gaddr fns, gaddr args, gaddr fn, gaddr arg) {
     const int count = GREF(int, count_at);
 
+    /* A list holds at most 0x40 pairs; a full list drops the new one (assumed). */
     if (count < 0x40) {
         GREF(gaddr, fns + (gaddr)count * 4u) = fn;
         GREF(gaddr, args + (gaddr)count * 4u) = arg;

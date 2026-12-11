@@ -17,11 +17,13 @@
 #include "rac1.h"
 
 #if !RAC1_OMIT(func_001E9E70)
+/* The level's own sky routine, when its frame draw calls one other than this. */
 void func_001E9E70(void) {
     const gaddr exe = RAC1_ADDR(0x001E9E70u);
     const gaddr own = openrac_level_call(RAC1_ADDR(0x001F3D78u), 0x200u, exe);
     openrac_host_fn fn = own != exe ? openrac_guest_function(own) : 0;
 
+    /* A routine found that is not this wrapper: the level's sky runs instead. */
     if (fn != 0 && fn != (openrac_host_fn)func_001E9E70) {
         fn();
         return;

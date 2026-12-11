@@ -10,7 +10,7 @@
  * it makes the view, the clip and cull matrices and the sky's view, and the window reads the same
  * eye and rows for the world it draws itself (game_state.cpp). A player's report gives the eye
  * and the forward the debug drawer showed; turning the right stick to it is never exact. With
- * OPENRAC_CAMERA=X,Y,Z,FX,FY,FZ the eye and rows are written just before each build, so the
+ * OPENRAC_CAMERA=X,Y,Z,FX,FY,FZ the eye and rows are written right before each build, so the
  * game's matrices, the sky and the window's world all see that camera. The rows are made without
  * roll, as the follow camera's are: left is the world's up crossed with forward, up is forward
  * crossed with left. The game's logic reads the rows too (the hero walks along the view), so
@@ -29,6 +29,7 @@
 #include "openrac/host_env.h"
 #include "rac1.h"
 
+/* The camera block's eye and its rotation rows (the file comment). */
 #define CAMERA_POS RAC1_ADDR(0x00187180u)
 #define CAMERA_ROWS RAC1_ADDR(0x00187390u)
 /* The moby context (world.c's): 0 the level's, 1 the pause menu's. */
@@ -38,9 +39,9 @@
 
 /* The mod's camera, and the game's own as it made it before the last build. */
 static struct {
-    int on;
-    uint32_t loads;
-    float eye[3], rows[12];
+    int on;                 /* a mod's camera is held */
+    uint32_t loads;         /* the program load it was set in */
+    float eye[3], rows[12]; /* its eye, and its rows of four floats */
 } mod_camera;
 
 /* A developer camera (OPENRAC_CAMERA) is held now: its eye and rows are written over the game's. */
@@ -52,24 +53,28 @@ int rac1_camera_overridden(void) {
     return rac1_level_running() && (mod_camera.on || debug_camera_on);
 }
 
+/* The camera the game made itself at the last build, for openrac_api.camera_view. */
 static struct {
-    int seen;
-    uint32_t loads;
-    float eye[3], rows[9];
+    int seen;              /* a build has run in a level */
+    uint32_t loads;        /* the program load it ran in */
+    float eye[3], rows[9]; /* its eye, and its rows of three floats */
 } game_camera;
 
 int rac1_camera_set(const float eye[3], const float rows[9]) {
+    /* No eye or rows lets the mod's camera go. */
     if (eye == NULL || rows == NULL) {
         mod_camera.on = 0;
         return 1;
     }
 
+    /* Outside a level there is no camera to set. */
     if (!rac1_level_running()) {
         return 0;
     }
 
     memcpy(mod_camera.eye, eye, sizeof(mod_camera.eye));
 
+    /* Each row of three floats goes into the game's row of four, the fourth 0. */
     for (int i = 0; i < 3; ++i) {
         memcpy(mod_camera.rows + 4 * i, rows + 3 * i, 3 * sizeof(float));
         mod_camera.rows[4 * i + 3] = 0.0f;
@@ -82,6 +87,7 @@ int rac1_camera_set(const float eye[3], const float rows[9]) {
 }
 
 int rac1_camera_view(float eye[3], float rows[9]) {
+    /* No level, no camera seen yet, or one from the program before: nothing to give. */
     if (!rac1_level_running() || !game_camera.seen || game_camera.loads != rac1_program_loads()) {
         return 0;
     }
@@ -93,18 +99,20 @@ int rac1_camera_view(float eye[3], float rows[9]) {
 }
 
 #if !RAC1_OMIT(level_camera_shake)
-/* gCameraLvl's shake channels (CameraSystem.shake at +0x160, a CameraShake of 0x10 bytes: amplitude,
- * offset, frames, frames_max). The game's apply_camera_shake reads them each frame. */
+/* gCameraLvl's shake channels (CameraSystem.shake at +0x160, a CameraShake of 0x10 bytes:
+ * amplitude, offset, frames, frames_max). The game's apply_camera_shake reads them each frame. */
 #define LEVEL_SHAKE OPENRAC_LDATA(0, RAC1_LADDR(00, 0x00166EE0u))
 /* frame_scale (D_0015EE60): the factor the game's scale_ticks multiplies a countdown by. */
 #define FRAME_SCALE RAC1_ADDR(0x0015EE60u)
 
 int rac1_camera_shake(int channel, float amplitude, int frames) {
+    /* Only the two channels, an amplitude from 0 to 1 and at most 600 frames are taken. */
     if (!rac1_level_running() || (channel != 0 && channel != 1)
         || !(amplitude >= 0.0f && amplitude <= 1.0f) || frames < 0 || frames > 600) {
         return 0;
     }
-    /* scale_ticks (func_001F9850): n * frame_scale + 0.5, truncated, as the game's own calls get it. */
+    /* scale_ticks (func_001F9850): n * frame_scale + 0.5, truncated, as the game's own calls get
+     * it. */
     const int ticks = (int)openrac_f2i(0.5f + (float)frames * GREF(float, FRAME_SCALE));
     const gaddr base = LEVEL_SHAKE + 0x10u * (unsigned)channel;
 
@@ -130,9 +138,11 @@ int rac1_camera_shake(int channel, float amplitude, int frames) {
  * look at one thing after another). */
 #define CAMERA_VIEWS 512
 
+/* The parsed views of OPENRAC_CAMERA, in the order given, and how many; read once on the game's
+ * thread. */
 static struct {
-    long from;
-    float eye[3], rows[12];
+    long from;              /* the frame after control it holds from, 0 always */
+    float eye[3], rows[12]; /* its eye, and its rows of four floats */
 } camera_views[CAMERA_VIEWS];
 
 static int camera_view_count = 0;
@@ -175,9 +185,12 @@ static int read_view(const char* text, long from) {
     return 1;
 }
 
+/* BuildViewMatrices: the game's camera kept, then a mod's or a developer's written over it, then
+ * the build. */
 void func_001F2608(void) {
     static int read = 0;
 
+    /* OPENRAC_CAMERA is read at the first build only. */
     if (!read) {
         read = 1;
         const char* v = openrac_env_string("OPENRAC_CAMERA");
@@ -206,6 +219,7 @@ void func_001F2608(void) {
 
     float eye[3], rows[12];
 
+    /* Each view in turn; the last that has started is the one held. */
     for (int i = 0; i < camera_view_count; ++i) {
         /* Views are in frame order, so the last one that has started wins. */
         if (camera_views[i].from == 0 || (since >= 0 && since >= camera_views[i].from)) {
@@ -224,6 +238,7 @@ void func_001F2608(void) {
 
         memcpy(game_camera.eye, pos, sizeof(game_camera.eye));
 
+        /* Each row's first three floats. */
         for (int i = 0; i < 3; ++i) {
             memcpy(game_camera.rows + 3 * i, r + 4 * i, 3 * sizeof(float));
         }
@@ -231,6 +246,7 @@ void func_001F2608(void) {
         game_camera.loads = rac1_program_loads();
         game_camera.seen = 1;
 
+        /* A mod's camera set before the program changed is the level's before, so it goes. */
         if (mod_camera.on && mod_camera.loads != game_camera.loads) {
             mod_camera.on = 0;
         }
@@ -242,6 +258,7 @@ void func_001F2608(void) {
 
             memcpy(p, mod_camera.eye, sizeof(mod_camera.eye));
 
+            /* Each row's first three floats, over the game's. */
             for (int i = 0; i < 3; ++i) {
                 memcpy(w + 4 * i, mod_camera.rows + 4 * i, 3 * sizeof(float));
             }
@@ -255,6 +272,7 @@ void func_001F2608(void) {
 
         memcpy(pos, eye, sizeof(eye));
 
+        /* Each row's first three floats, over the game's. */
         for (int i = 0; i < 3; ++i) {
             memcpy(r + 4 * i, rows + 4 * i, 3 * sizeof(float));
         }

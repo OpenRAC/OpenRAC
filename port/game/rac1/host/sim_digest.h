@@ -24,9 +24,13 @@ enum {
     SIM_MOBYS_MAX = 0x8000
 };
 
+/* The digest's starting value: the 32-bit FNV-1a offset basis (documented). */
 #define SIM_DIGEST_START 2166136261u
 
+/* Mixes `size` bytes into `hash`, one at a time, by 32-bit FNV-1a; 16777619 is its prime
+ * (documented). */
 static inline uint32_t sim_digest_mix(uint32_t hash, const uint8_t* bytes, uint32_t size) {
+    /* FNV-1a: each byte goes in, then the product with the prime. */
     for (uint32_t i = 0; i < size; ++i) {
         hash = (hash ^ bytes[i]) * 16777619u;
     }
@@ -34,6 +38,7 @@ static inline uint32_t sim_digest_mix(uint32_t hash, const uint8_t* bytes, uint3
     return hash;
 }
 
+/* Returns the little-endian 32-bit word at `bytes`, the PS2's byte order. */
 static inline uint32_t sim_digest_word(const uint8_t* bytes) {
     return (uint32_t)bytes[0] | (uint32_t)bytes[1] << 8 | (uint32_t)bytes[2] << 16
            | (uint32_t)bytes[3] << 24;
@@ -43,6 +48,7 @@ static inline uint32_t sim_digest_word(const uint8_t* bytes) {
  * known" and is never a digest: a table that does not read as records gives 0, a digest of 0 gives
  * 1. */
 static inline uint32_t sim_digest_records(const uint8_t* records, int32_t count, uint32_t size) {
+    /* A count no level could hold means the table is not moby records. */
     if (count < 0 || count > SIM_MOBYS_MAX) {
         return 0;
     }
@@ -52,13 +58,16 @@ static inline uint32_t sim_digest_records(const uint8_t* records, int32_t count,
     uint32_t hash = sim_digest_mix(SIM_DIGEST_START, count_bytes, 4);
     uint32_t at = 0;
 
+    /* Each record starts with its own size, which steps to the next one. */
     for (int32_t i = 0; i < count; ++i) {
+        /* A record cut short by the end of the bytes is not a whole record. */
         if (size - at < SIM_RECORD_MIN) {
             return 0;
         }
 
         const uint32_t record = sim_digest_word(records + at);
 
+        /* A size too small, too large, not word aligned or past the end is not a moby record. */
         if (record < SIM_RECORD_MIN || record > SIM_RECORD_MAX || (record & 3u) != 0
             || record > size - at) {
             return 0;
@@ -69,6 +78,7 @@ static inline uint32_t sim_digest_records(const uint8_t* records, int32_t count,
         at += record;
     }
 
+    /* 0 means "not known", so a digest that comes out 0 is given as 1. */
     return hash != 0 ? hash : 1;
 }
 

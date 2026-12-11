@@ -81,6 +81,7 @@ std::string notes(
     const auto word = [&](std::uint32_t at) -> std::uint32_t {
         at = openrac_guest_ram_address_for_size(at, static_cast<std::uint32_t>(ram.size()));
 
+        // A word past the end of memory reads as zero.
         if (at + 4 > ram.size()) {
             return 0;
         }
@@ -91,9 +92,11 @@ std::string notes(
     };
     const auto byte = [&](std::uint32_t at) -> unsigned {
         at = openrac_guest_ram_address_for_size(at, static_cast<std::uint32_t>(ram.size()));
+        // A byte past the end of memory reads as zero.
         return at < ram.size() ? ram[at] : 0u;
     };
     const auto number = [](float v) {
+        // JSON has no NaN or infinity, so those print as null.
         return std::isfinite(v) ? std::format("{:.6g}", v) : std::string("null");
     };
     const auto class_of = [&](std::uint32_t moby) {
@@ -110,13 +113,17 @@ std::string notes(
     unsigned free = 0;
     std::map<int, unsigned> classes;
 
+    // Only a table inside memory and made of whole records is walked; otherwise nothing is counted.
     if (first != 0 && end > first && end <= ram.size() && (end - first) % 0x100 == 0) {
+        // One record of 0x100 bytes a moby.
         for (std::uint32_t m = first; m < end; m += 0x100) {
+            // A state under 0xFE is a slot in use: only its class is counted.
             if (byte(m + 0x20) < 0xFE) {
                 ++classes[class_of(m)];
                 continue;
             }
 
+            // Only the first 24 free slots are listed, which keeps the note short.
             if (free < 24) {
                 // The slot, its state and its spawn frame (+0x38, both words).
                 free_slots += std::format(
@@ -139,6 +146,7 @@ std::string notes(
     out += ",\"free_slots\":[" + free_slots + "],\"classes\":{";
     bool any = false;
 
+    // Each class with its count, in class order.
     for (const auto& [id, count] : classes) {
         out += std::format("{}\"{}\":{}", any ? "," : "", id, count);
         any = true;
@@ -146,11 +154,13 @@ std::string notes(
 
     out += "}}";
 
+    // Without host/collision.c's watch there are no collision queries to report.
     if (watch != nullptr) {
         out += std::format(
             ",\"collision\":{{\"calls\":{},\"hits\":{},\"near\":[", watch->calls, watch->hits
         );
 
+        // Each noted query, up to the watch's count and no further than its array.
         for (std::uint32_t i = 0; i < watch->count && i < std::size(watch->notes); ++i) {
             const OpenracCollNote& n = watch->notes[i];
 
@@ -178,6 +188,7 @@ std::string notes(
                 number(n.b[2])
             );
 
+            // The query's output words, as it wrote them, space-separated.
             for (std::size_t k = 0; k < std::size(n.output); ++k) {
                 out += std::format("{}{:08X}", k ? " " : "", n.output[k]);
             }
@@ -185,6 +196,7 @@ std::string notes(
             const std::uint32_t hit = openrac_guest_ram_address_for_size(
                 n.output[0], static_cast<std::uint32_t>(ram.size())
             );
+            // A query that hit nothing has no class: -1.
             out += std::format("\",\"hit_class\":{}}}", hit != 0 ? class_of(hit) : -1);
         }
 
@@ -193,7 +205,9 @@ std::string notes(
         watch->calls = watch->hits = watch->count = 0;
         watch->rr = 0.0f;
 
+        // The watch centres on Ratchet, 3 units round, when he is among the mobys.
         for (const host::LiveMoby& m : state.mobys) {
+            // Ratchet is class 0 (assumed).
             if (m.class_id == 0) {
                 watch->point[0] = m.matrix[12];
                 watch->point[1] = m.matrix[13];
@@ -232,6 +246,7 @@ public:
     }
 
     renderer::CloudShadowSettings cloud_shadow_defaults(int level) const override {
+        // Only Rilgar (level 5) has the rain's cloud shadows; the other levels keep none.
         if (level != 5) {
             return {};
         }
@@ -282,7 +297,8 @@ public:
     bool interpolates_effect_quads() const override { return true; }
 
     // The liquids' strip program: entry 0 loads the clip matrix, entry 0xE cuts each triangle at
-    // the clip planes before the GS draws it. Its VU1 code is the same in SCUS-97199 and SCES-50916.
+    // the clip planes before the GS draws it. Its VU1 code is the same in SCUS-97199 and
+    // SCES-50916.
     std::optional<StripCutProgram> strip_cut_program() const override {
         return StripCutProgram{0x0, 0xE};
     }
@@ -329,6 +345,7 @@ public:
     }
 
     void diagnostics_off(const host::DiagnosticsInput& input) const override {
+        // A zero radius stops the watch; there is none when the game gave the frontend no watch.
         if (auto* watch = static_cast<OpenracCollWatch*>(input.game)) {
             watch->rr = 0.0f;
         }
@@ -373,7 +390,8 @@ public:
         }
     }
 
-    // Only NTSC-U's canopy layouts have verified anchor signatures; other discs retain retail geometry.
+    // Only NTSC-U's canopy layouts have verified anchor signatures; other discs retain retail
+    // geometry.
     LevelGeometryPreparer level_geometry_preparer() const override {
         return &m_boot == &kRac1Ntsc ? add_ship_visor : nullptr;
     }
@@ -424,10 +442,12 @@ const GameProfile& game_profile(std::string_view game) {
         return game::rac1::kNtscProfile;
     }
 
+    // PAL v1.00's tables are carried from PAL v2.00's (profile_rac1-pal1.h).
     if (game == "rac1-pal1") {
         return game::rac1::kPal1Profile;
     }
 
+    // NTSC-J's tables are carried from PAL v2.00's too (profile_rac1-jp.h).
     if (game == "rac1-jp") {
         return game::rac1::kJpProfile;
     }

@@ -28,6 +28,7 @@
  * can replace with one file.
  */
 static void draw_picture(gaddr image, int rows) {
+    /* No rows, or more than the frame buffer holds: nothing to record. */
     if (rows <= 0 || rows > 512) {
         return;
     }

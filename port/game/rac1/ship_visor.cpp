@@ -89,7 +89,9 @@ void append_pane(
 ) {
     const auto vertex_start = static_cast<std::uint32_t>(level.vertices.size());
 
+    // One vertex per rib point, row by row, with a normal from its neighbours.
     for (std::size_t r = 0; r < pane.size(); ++r) {
+        // The points along one rib.
         for (std::size_t c = 0; c < Columns; ++c) {
             auto vertex = pane[r][c];
 
@@ -108,7 +110,9 @@ void append_pane(
 
     primitive.first_index = static_cast<std::uint32_t>(level.indices.size());
 
+    // Two triangles for each cell between neighbouring ribs and points.
     for (unsigned r = 0; r + 1 < pane.size(); ++r) {
+        // The cells along one pair of ribs.
         for (unsigned c = 0; c + 1 < Columns; ++c) {
             const auto a = vertex_start + r * unsigned(Columns) + c;
             const auto b = a + unsigned(Columns);
@@ -140,6 +144,7 @@ void fit_pane(
     // Other regional exports and replacement models need their own verified fit.
     const auto ship = level.moby_classes.find(layout.class_id);
 
+    // The class must be present, the retail export's own, and point at a model that exists.
     if (ship == level.moby_classes.end() || ship->second.second
         || ship->second.first >= level.models.size()) {
         return;
@@ -147,6 +152,7 @@ void fit_pane(
 
     auto& model = level.models[ship->second.first];
 
+    // A hull of other shape than the verified one is not the reviewed frame.
     if (model.primitives.size() != 1
         || model.primitives.front().index_count != layout.index_count) {
         return;
@@ -164,10 +170,13 @@ void fit_pane(
     std::uint64_t signature = 14695981039346656037ull;
     constexpr std::uint64_t kFnvPrime = 1099511628211ull;
 
+    // Each rib's anchors, in row order, as the signature folds them.
     for (std::size_t r = 0; r < pane.size(); ++r) {
+        // The anchors along one rib.
         for (std::size_t c = 0; c < Columns; ++c) {
             const auto index = level.indices[start + unsigned(ribs[r][c])];
 
+            // An index past the vertices means a damaged export: no pane.
             if (index >= level.vertices.size()) {
                 return;
             }
@@ -179,6 +188,7 @@ void fit_pane(
                 return;
             }
 
+            // The anchor's three coordinates go into the signature.
             for (const float coordinate : anchor.position) {
                 // Treat signed zero equally across exporters and host transforms.
                 const auto bits = coordinate == 0 ? 0u : std::bit_cast<std::uint32_t>(coordinate);

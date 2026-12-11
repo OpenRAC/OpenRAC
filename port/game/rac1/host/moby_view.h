@@ -30,6 +30,7 @@
 static inline int moby_in_view(
     const float d[3], const float rows[12], float r, float distance, float tx, float ty, float wider
 ) {
+    /* The side planes open as far as the picture is wider than 4:3; at 4:3 they stay. */
     if (wider > 1.0f) {
         tx *= wider;
     }

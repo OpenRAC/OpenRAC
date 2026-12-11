@@ -44,6 +44,7 @@
 /* A panel's port id: this base and the page its memory starts at (c >> 13). */
 #define PANEL_BASE 0x52320000u
 
+/* Returns 1 when OPENRAC_UI_SKIP names the panel's open or close, so the game's own runs. */
 static int panel_skipped(void) {
     const char* list = openrac_env_string("OPENRAC_UI_SKIP");
 
@@ -75,7 +76,10 @@ enum {
     BACKGROUND_STRIPS = 16     /* 512 / 32 sprites a pair of corners each */
 };
 
+/* setup_render_target: opens a panel of (1 << a) x (1 << b) at frame memory `c` in the recorder,
+ * runs the game's C, then records its clear sprite as a fill and cuts it from the packet. */
 void func_001FB608(int a, int b, int c) {
+    /* Only a native window records panels, and only sizes the console's frame memory can hold. */
     if (openrac_frame_native() && !panel_skipped() && a > 0 && a <= 10 && b > 0 && b <= 10) {
         openrac_frame_anchor_at(OPENRAC_DATA(LIST_CURSOR));
         openrac_frame_target_begin(PANEL_BASE | (((unsigned)c >> 13) & 0xFFFFu), 1 << a, 1 << b);
@@ -89,6 +93,7 @@ void func_001FB608(int a, int b, int c) {
 
     func_001FB608__game(a, b, c);
 
+    /* The clear is recorded only for a panel opened this frame, with a packet the cursor read. */
     if (s_open_frame < 0 || s_open_frame != GREF(int, OPENRAC_DATA(FRAME_COUNTER))
         || before == UINT32_MAX || !openrac_frame_native() || skip_names("panel_clear")) {
         return;
@@ -132,6 +137,8 @@ void func_001FB908(int w, int h) {
 
     func_001FB908__game(w, h);
 
+    /* Only the 512 x 512 background every caller passes is taken back, and only when drawn
+     * native. */
     if (before == UINT32_MAX || !openrac_frame_native() || skip_names(RAC1_NAME(func_001FB908))
         || w != BACKGROUND_SIZE || h != BACKGROUND_SIZE) {
         return;
@@ -140,10 +147,12 @@ void func_001FB908(int w, int h) {
     const int in_panel =
         s_open_frame >= 0 && s_open_frame == GREF(int, OPENRAC_DATA(FRAME_COUNTER));
 
+    /* `screen_clear` keeps the background's packet after the panel is closed. */
     if (!in_panel && skip_names("screen_clear")) {
         return;
     }
 
+    /* A panel larger than the background would not be cleared whole by a full fill. */
     if (in_panel && (s_panel_w > w || s_panel_h > h)) {
         return;
     }
@@ -152,12 +161,14 @@ void func_001FB908(int w, int h) {
     const uint32_t quadwords = BACKGROUND_STRIPS + 5u;
     const gaddr after = openrac_frame_ram_cursor(GREF(gaddr, cursor));
 
+    /* The call must have appended at least the sprite's packet and its DMA tag. */
     if (after == UINT32_MAX || after < before + 16u * (quadwords + 1u)) {
         return;
     }
 
     const gaddr sprite = after - 16u * (quadwords + 1u);
 
+    /* The packet's DMA tag must be the sprite's (a cnt tag of that many quadwords). */
     if (GREF(uint32_t, sprite) != (quadwords | 0x10000000u)) {
         return;
     }
@@ -174,9 +185,11 @@ void func_001FB908(int w, int h) {
         OPENRAC_WRITE_DEPTH
     );
 
+    /* OPENRAC_UI_LOG asks for a line on the first clears taken back. */
     if (openrac_env_string("OPENRAC_UI_LOG") != NULL) {
         static int logged;
 
+        /* Four lines are enough to show the clears; more would fill the log every frame. */
         if (logged++ < 4) {
             fprintf(
                 stderr,
@@ -187,8 +200,11 @@ void func_001FB908(int w, int h) {
     }
 }
 
+/* PutDrawBufferLarge: closes the open panel in the recorder, then puts the draw buffer back. */
 void func_001FB498(void) {
+    /* A panel is open in the recorder. */
     if (s_open_frame >= 0) {
+        /* A panel opened in an earlier frame was never drawn into this one, so it is not closed. */
         if (s_open_frame == GREF(int, OPENRAC_DATA(FRAME_COUNTER))) {
             openrac_frame_anchor_at(OPENRAC_DATA(LIST_CURSOR));
             openrac_frame_target_end();

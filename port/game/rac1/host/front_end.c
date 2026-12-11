@@ -4,8 +4,8 @@
  * Ratchet & Clank: what the window's own menus and drawing need of the game (game_host.h,
  * openrac_front_end): the developer menu's level start, the front end's page menu that the
  * Planets entry and the port's Video rows go into (port/game/common/debug_menu.cpp,
- * options_menu.cpp), and the words the window reads. boot.c installs it. One table for every disc: the addresses are
- * games/rac1's, each version's through its rac1_version.h.
+ * options_menu.cpp), and the words the window reads. boot.c installs it. One table for every disc:
+ * the addresses are games/rac1's, each version's through its rac1_version.h.
  */
 #include "hero_attachments.h"
 #include "rac1.h"
@@ -38,6 +38,7 @@ static const int16_t planet_texts[] =
      20170,
      20190};
 
+/* Plays the frame moby class's menu sound `sound` at `moby` (game_host.h, menu_sound). */
 static void menu_sound(int sound, gaddr moby) {
     func_0022ED80(0, sound, moby);
 }
@@ -57,7 +58,9 @@ static void menu_cue(int cue, gaddr moby) {
 #define SEQ_FRAMES 0x10u
 #define MOBY_ANIM_SPEED 0x58u
 
+/* Cuts panel `slot`'s moby to `seq`, at its first frame or its `last`, then plays on at `speed`. */
 static void panel_animation(int slot, int seq, int last, float speed) {
+    /* A slot or sequence out of range names no moby to animate. */
     if (slot < 0 || slot >= PANEL_SLOT_COUNT || seq < 0) {
         return;
     }
@@ -71,6 +74,7 @@ static void panel_animation(int slot, int seq, int last, float speed) {
 
     int frame = 0;
 
+    /* The last frame is the sequence's frame count less one. */
     if (last) {
         const gaddr seqs = GREF(gaddr, moby + MOBY_CLASS) + CLASS_SEQS;
 
@@ -81,7 +85,9 @@ static void panel_animation(int slot, int seq, int last, float speed) {
     GREF(float, moby + MOBY_ANIM_SPEED) = speed;
 }
 
-/* HeroAttachState is resident and uses the same slot layout in PAL and NTSC (level_hero_attach.c). */
+/* HeroAttachState is resident and uses the same slot layout in PAL and NTSC
+ * (level_hero_attach.c). */
+/* The hero's body and equipped mobys, for the separate hero shadow map. */
 static unsigned hero_shadow_casters(gaddr* addresses, unsigned capacity) {
     return openrac_rac1_hero_attachments(
         openrac_guest_base, openrac_guest_ram_size, RAC1_ADDR(0x0013F450u), addresses, capacity

@@ -25,12 +25,14 @@
 #include "rac1.h"
 #include "screen_cover.h"
 
+/* Returns nonzero when OPENRAC_UI_SKIP names `name`, so that routine keeps its packets. */
 static int skipped(const char* name) {
     const char* list = openrac_env_string("OPENRAC_UI_SKIP");
 
     return list != NULL && strstr(list, name) != NULL;
 }
 
+/* The 2D list's write cursor, which the tints and stripes append at. */
 #define LIST_CURSOR RAC1_ADDR(0x00161000u)
 
 /* The list cursor the last screen-wide tint left (taken back or kept) and the frame it was in:
@@ -45,6 +47,8 @@ static int s_tint_frame __attribute__((unused)) = -1;
 /* The most one tint appends: a register write and the sprite's DMA call. */
 #define TINT_PACKET_MAX 0x80u
 
+/* emit_rgba_draw_packet: runs the game's tint, then records it natively and takes its packet
+ * back. */
 void func_001F55C0(int r, int g, int b, int a) {
     const gaddr cursor = OPENRAC_DATA(LIST_CURSOR);
     const gaddr before = GREF(gaddr, cursor);
@@ -53,6 +57,7 @@ void func_001F55C0(int r, int g, int b, int a) {
     s_tint_end = GREF(gaddr, cursor);
     s_tint_frame = GREF(int, OPENRAC_DATA(FRAME_COUNTER));
 
+    /* Without a window, or when the tint is asked to keep its packet, the game's packet stays. */
     if (!openrac_frame_native() || skipped(RAC1_NAME(func_001F55C0))) {
         return;
     }
@@ -60,12 +65,15 @@ void func_001F55C0(int r, int g, int b, int a) {
     const gaddr anchor = openrac_frame_ram_cursor(before);
     const gaddr after = GREF(gaddr, cursor);
 
+    /* A cursor the frame has not seen, or a packet unlike one tint's, is left as the game wrote
+     * it. */
     if (anchor == UINT32_MAX || after <= before || after - before > TINT_PACKET_MAX) {
         return;
     }
 
     uint32_t rgba;
 
+    /* A colour the cover helper cannot express keeps the game's packet. */
     if (!rac1_cover_colour(r, g, b, a, &rgba)) {
         return;
     }
@@ -76,6 +84,7 @@ void func_001F55C0(int r, int g, int b, int a) {
      * 2D layer after a tint tests with GEQUAL at depths of its own. */
     const int taken = rac1_cover_fill(&view, NULL, rgba, OPENRAC_BLEND_MIX);
 
+    /* The packet is taken back only once the fill is recorded, or the tint would be lost. */
     if (taken) {
         GREF(gaddr, cursor) = before;
         s_tint_end = before;
@@ -86,12 +95,15 @@ void func_001F55C0(int r, int g, int b, int a) {
         static uint32_t seen[16];
         static int count;
 
+        /* A tint already logged is not logged again. */
         for (int i = 0; i < count; ++i) {
+            /* The colour and the alpha step make the key. */
             if (seen[i] == (rgba & 0xFFFFFF00u) + (uint32_t)(a >> 4)) {
                 return;
             }
         }
 
+        /* Only the first 16 colours are logged, the size of the seen list. */
         if (count < 16) {
             seen[count++] = (rgba & 0xFFFFFF00u) + (uint32_t)(a >> 4);
             fprintf(
@@ -113,7 +125,9 @@ void func_001F55C0(int r, int g, int b, int a) {
 #endif
 
 #if !RAC1_OMIT(func_001FB848)
+/* AA_BlurPass: with a window the blur packet is not sent; without one the game's routine runs. */
 void func_001FB848(void) {
+    /* The window keeps no small buffer to blur into, so the packet is left out. */
     if (openrac_frame_native() && !skipped(RAC1_NAME(func_001FB848))) {
         return;
     }
@@ -123,15 +137,16 @@ void func_001FB848(void) {
 #endif
 
 #if !RAC1_OMIT(func_001FB8A8)
-/* append_palette_transfer_packet (func_001FB8A8): the DMA call of fs_aa_transfer_packet, which copies
- * the large buffer into the small one the display reads (16 textured sprites, 32 pixels wide, read
- * from the large buffer's block with the draw environment pointed at the small one) and then writes
- * two points with alpha 0 at the large buffer's block 0. Its callers are the boot's loading loop and
- * the picture after it (func_001E99D8), the space transition (func_00233308's wait for the next
- * planet) and the transition's loop (func_001EBB48); the level's frame loop uses AA_BlurPass
- * instead, which is not sent either. The window draws the frame it recorded and keeps neither
- * buffer, so with a window the packet is not sent, as AA_BlurPass's. */
+/* append_palette_transfer_packet (func_001FB8A8): the DMA call of fs_aa_transfer_packet, which
+ * copies the large buffer into the small one the display reads (16 textured sprites, 32 pixels
+ * wide, read from the large buffer's block with the draw environment pointed at the small one) and
+ * then writes two points with alpha 0 at the large buffer's block 0. Its callers are the boot's
+ * loading loop and the picture after it (func_001E99D8), the space transition (func_00233308's wait
+ * for the next planet) and the transition's loop (func_001EBB48); the level's frame loop uses
+ * AA_BlurPass instead, which is not sent either. The window draws the frame it recorded and keeps
+ * neither buffer, so with a window the packet is not sent, as AA_BlurPass's. */
 void func_001FB8A8(void) {
+    /* The window keeps neither buffer, so the copy between them is left out. */
     if (openrac_frame_native() && !skipped(RAC1_NAME(func_001FB8A8))) {
         return;
     }
@@ -159,6 +174,7 @@ void func_001FB8A8(void) {
  * table with any other word keeps the packets. */
 #define STRIPES_POINTER RAC1_ADDR(0x0015F450u)
 
+/* The stripes' depth and its buffer's bits, and the two ALPHA words the helper draws. */
 enum {
     STRIPE_DEPTH = 0xFFFFF0,
     STRIPE_DEPTH_BITS = 24,
@@ -171,10 +187,12 @@ static int stripe_blend(uint64_t word) {
     const unsigned mode = (unsigned)(word & 0xFFu);
     const unsigned fix = (unsigned)(word >> 32) & 0xFFu;
 
+    /* Source over, the game's default mix. */
     if (mode == ALPHA_MIX) {
         return OPENRAC_BLEND_MIX;
     }
 
+    /* The colour taken as it is, only with the full FIX alpha the game sets with it. */
     if (mode == ALPHA_COPY && fix == 0x80u) {
         return OPENRAC_BLEND_OPAQUE;
     }
@@ -198,6 +216,8 @@ static int stripe_fill(
     );
 }
 
+/* draw_screen_effect: runs the game's C, then records its stripes natively (the comment above
+ * the enum). */
 void func_001F5368(void) {
     const gaddr cursor = OPENRAC_DATA(LIST_CURSOR);
     const gaddr before = GREF(gaddr, cursor);
@@ -206,9 +226,11 @@ void func_001F5368(void) {
         s_tint_frame == GREF(int, OPENRAC_DATA(FRAME_COUNTER)) && s_tint_end == before;
     func_001F5368__game();
 
+    /* OPENRAC_UI_LOG: the first stripe tables, for comparing with the console. */
     if (openrac_env_string("OPENRAC_UI_LOG") != NULL) {
         static int logged;
 
+        /* Three lines are enough to see the table and whether a tint ran first. */
         if (logged++ < 3) {
             fprintf(
                 stderr,
@@ -220,6 +242,8 @@ void func_001F5368(void) {
         }
     }
 
+    /* Without a window, or when the stripes are asked to keep their packets, the game's packets
+     * stay. */
     if (!openrac_frame_native() || skipped(RAC1_NAME(func_001F5368))) {
         return;
     }
@@ -228,10 +252,12 @@ void func_001F5368(void) {
     const gaddr after = GREF(gaddr, cursor);
     const gaddr table = GREF(gaddr, OPENRAC_DATA(STRIPES_POINTER));
 
+    /* A cursor the frame has not seen, a cursor that went back, or no table: the packets stay. */
     if (anchor == UINT32_MAX || after < before || table == 0) {
         return;
     }
 
+    /* The game appended nothing this frame, so there is nothing to record. */
     if (after == before) {
         return; /* it drew nothing */
     }
@@ -249,6 +275,7 @@ void func_001F5368(void) {
     const uint32_t colour0 = GREF(uint32_t, table + 0x14u), colour1 = GREF(uint32_t, table + 0x24u);
     const uint64_t enable0 = GREF(uint64_t, table + 0x18u), enable1 = GREF(uint64_t, table + 0x28u);
 
+    /* An empty screen or stripe widths that cannot advance the walk keep the packets. */
     if (w <= 0 || h <= 0 || step0 < 0 || step1 < 0 || step0 + step1 <= 0) {
         return;
     }
@@ -257,7 +284,9 @@ void func_001F5368(void) {
     int blend = OPENRAC_BLEND_MIX;
     const uint64_t words[3] = {enable, enable0, enable1};
 
+    /* One word the helper cannot blend keeps every packet of the table. */
     for (int i = 0; i < 3; ++i) {
+        /* Any word the helper cannot blend stops the check here. */
         if (words[i] != 0 && stripe_blend(words[i]) < 0) {
             return;
         }
@@ -268,16 +297,21 @@ void func_001F5368(void) {
         blend = stripe_blend(enable);
     }
 
+    /* The whole-screen colour is drawn only when its alpha byte is set; a failed fill keeps the
+     * packets. */
     if ((colour & 0xFF000000u) != 0 && !stripe_fill(&whole, NULL, colour, blend, test)) {
         return;
     }
 
+    /* The stripes cover the screen from left to right; the loop ends at its width. */
     for (int x = 0; x < w;) {
         const int widths[2] = {step0, step1};
         const uint32_t colours[2] = {colour0, colour1};
         const uint64_t enables[2] = {enable0, enable1};
 
+        /* Each pass draws one stripe of each of the two widths. */
         for (int k = 0; k < 2; ++k) {
+            /* A stripe with an ALPHA word changes the blend for it and the stripes after it. */
             if (enables[k] != 0) {
                 blend = stripe_blend(enables[k]);
             }
@@ -285,6 +319,8 @@ void func_001F5368(void) {
             const int x1 = x + widths[k] < w - 1 ? x + widths[k] : w - 1;
             const int rect[4] = {x, 0, x1, h};
 
+            /* A stripe is drawn only when its alpha byte is set; a failed fill keeps the
+             * packets. */
             if ((colours[k] & 0xFF000000u) != 0
                 && !stripe_fill(&picture, rect, colours[k], blend, test)) {
                 return;
@@ -316,6 +352,7 @@ void func_001F5368(void) {
  * the window shows, with none of the buffer packets (they only move the console's two buffers). The
  * tint packet of emit_rgba_draw_packet is the unseen large buffer's: it is not drawn. */
 void func_001F4E08(int frames) {
+    /* Without a window, or when the fade is asked to keep its packets, the game's loop runs. */
     if (!openrac_frame_native() || skipped(RAC1_NAME(func_001F4E08))) {
         func_001F4E08__game(frames);
         return;
@@ -330,12 +367,15 @@ void func_001F4E08(int frames) {
     GREF(int, counter) += 1;
     func_002348E8();
 
+    /* One step a frame, n counting down to 0, black at the last. */
     for (int n = frames - 1; n >= 0; --n) {
         const gaddr anchor = openrac_frame_ram_cursor(GREF(gaddr, cursor));
         const rac1_cover_view view = {GREF(int, extent), GREF(int, extent + 4u), NULL, anchor, 1};
         const int alpha = (frames - n) * 0x80 / frames;
         uint32_t rgba;
 
+        /* The step is recorded only when the frame has seen the cursor and the colour can be
+         * drawn. */
         if (anchor != UINT32_MAX && rac1_cover_colour(0, 0, 0, alpha, &rgba)) {
             rac1_cover_fill(&view, NULL, rgba, OPENRAC_BLEND_MIX);
         }

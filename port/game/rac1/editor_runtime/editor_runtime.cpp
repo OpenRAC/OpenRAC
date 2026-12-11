@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 the OpenRAC contributors
+//
 // The built-in editor runtime's entry (editor_runtime.h): it loads through the mod interface, as a
 // mod with its own manifest, and starts the cutscene player and the behaviours.
 
@@ -8,12 +9,15 @@
 #include "openrac/mod.hpp"
 
 namespace editor_runtime {
+// Starts the cutscene player (cutscenes.cpp).
 void cutscenes_load(openrac::Mod& mod);
+// Starts the behaviours of the map's objects (behaviours.cpp).
 void behaviours_load(openrac::Mod& mod);
 }  // namespace editor_runtime
 
 namespace {
 
+// Starts both parts of the runtime on `mod`; load_built_in calls it at the mod's load.
 void start(openrac::Mod& mod) {
     editor_runtime::cutscenes_load(mod);
     editor_runtime::behaviours_load(mod);

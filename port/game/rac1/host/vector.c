@@ -88,6 +88,7 @@ void func_L00_0025C710(gaddr out, gaddr a, gaddr b, float t) {
     memcpy(va, G(a), sizeof(va));
     memcpy(vb, G(b), sizeof(vb));
 
+    /* Each of the four floats. */
     for (int i = 0; i < 4; ++i) {
         r[i] = func_L00_0025C700(va[i], vb[i], t);
     }

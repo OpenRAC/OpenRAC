@@ -25,6 +25,7 @@
 
 #include "rac1.h"
 
+/* The pad record, the options and the level data the turn is read from (the file comment). */
 #define PAD RAC1_ADDR(0x0013CA40u)
 #define ANALOG_X (PAD + 0x100u) /* right stick x as a float */
 #define PAD_MIRROR RAC1_ADDR(0x0015EEB4u)
@@ -38,12 +39,14 @@
 static gaddr s_camera;   /* the follow camera's data (its moby's +0x70) the last read was for */
 static unsigned s_reads; /* how many reads so far: the frontend sees whether one ran this tick */
 
+/* FollowCamera_ReadStickInput: the game's read, then the camera it read for noted. */
 void func_L00_002E9E60(gaddr camera, gaddr yaw, gaddr pitch) {
     func_L00_002E9E60__game(camera, yaw, pitch);
     s_camera = GREF(gaddr, camera + 0x70u);
     ++s_reads;
 
-    /* Sensitivity above 100%: scale the stick's turn. Locked and scripted turns stay as they are. */
+    /* Sensitivity above 100%: scale the stick's turn. Locked and scripted turns stay as they
+     * are. */
     if (openrac_game_camera_speed != 1.0f && (GREF(int32_t, s_camera + 0x1B8u) & 1) == 0
         && GREF(float, ANALOG_X) != 0.0f) {
         GREF(float, yaw) *= openrac_game_camera_speed;
@@ -54,6 +57,7 @@ void func_L00_002E9E60(gaddr camera, gaddr yaw, gaddr pitch) {
 static float stick_turn(uint8_t x) {
     const int d = x < 0x7F ? 0x7F - x : x - 0x7F;
 
+    /* Inside the dead zone the stick does not turn the camera. */
     if (d < 0x30) {
         return 0.0f;
     }
@@ -62,10 +66,12 @@ static float stick_turn(uint8_t x) {
 
     f = f > 1.0f ? 1.0f : f;
 
+    /* Left of centre turns the other way. */
     if (x < 0x7F) {
         f = -f;
     }
 
+    /* The left/right option mirrors the stick. */
     if (GREF(uint8_t, PAD_MIRROR) != 0) {
         f = -f;
     }
@@ -75,12 +81,16 @@ static float stick_turn(uint8_t x) {
     return GREF(int32_t, CAM_INVERT) == 0 ? -f : f;
 }
 
+/* openrac_game_camera_turn: the turn the next `ticks` ticks would make with the stick at
+ * `right_x`, about `axis`, into `radians`; `reads` gets the read count. Returns 0 for no turn. */
 static int camera_turn(
     uint8_t right_x, float ticks, float* radians, float axis[3], unsigned* reads
 ) {
     *reads = s_reads;
     *radians = 0.0f;
 
+    /* Outside a level's play, with no camera read yet or one past memory, or the turn locked: no
+     * turn. */
     if (openrac_game_loaded_overlay() < 0 || GREF(int32_t, LEVEL_MODE) != 0 || s_camera == 0
         || openrac_guest_ram_size < 0x1BCu || s_camera > openrac_guest_ram_size - 0x1BCu
         || (GREF(int32_t, s_camera + 0x1B8u) & 1) != 0) {
@@ -89,12 +99,14 @@ static int camera_turn(
 
     const float target = stick_turn(right_x);
 
+    /* A stick in its dead zone turns nothing. */
     if (target == 0.0f) {
         return 0;
     }
 
     const gaddr block = CAMERA_BLOCK;
 
+    /* The camera block's up axis, the one the turn is about. */
     for (int i = 0; i < 3; ++i) {
         axis[i] = GREF(float, block + 0x20u + 4u * (unsigned)i);
     }
@@ -106,14 +118,17 @@ static int camera_turn(
     float v = GREF(float, s_camera + 0x1ACu);
     float turned = 0.0f;
 
+    /* A tick at a time; the last tick counts only its part. */
     for (float left = ticks; left > 0.0f; left -= 1.0f) {
         const float diff = target - r;
 
         v = v + (stiffness * diff - damping * v);
 
+        /* The step never passes the target, either way. */
         if (fabsf(diff) < v) {
             v = fabsf(diff);
         } else if (v < -fabsf(diff)) {
+            /* The same limit on the other side. */
             v = -fabsf(diff);
         }
 
@@ -126,6 +141,7 @@ static int camera_turn(
     return isfinite(turned) ? 1 : 0;
 }
 
+/* Hands the frontend this game's camera turn, before main. */
 __attribute__((constructor)) static void install_camera_latch(void) {
     openrac_game_camera_turn = camera_turn;
 }

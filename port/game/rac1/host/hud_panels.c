@@ -1,9 +1,16 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* Copyright (c) 2026 the OpenRAC contributors */
+
+/*
+ * Ratchet & Clank: the health HUD's panel drawn as one capsule, a game fix the player can switch
+ * off (fix_nanotech_hud_panel, differences.json). The game's own panel textures, opening and
+ * opacity are used; its orbs, glow and animation stay the game's.
+ */
 #include <stdint.h>
 
 #include "rac1.h"
 
+/* The hero block, and the health HUD's level data the panel is laid out from. */
 #define HERO RAC1_ADDR(0x0013F450u)
 /* health_hud_* (level data, PAL v2.00 D_L00_0015F8D0...). */
 #define VISIBLE_LIMIT OPENRAC_LDATA(0, RAC1_LADDR(00, 0x0015F8D0u))
@@ -38,6 +45,7 @@ static void panel_slice(
  * orb, glow and health animation to the game. */
 /* draw_health_hud_panel. */
 int func_L00_0023A1A0(unsigned int element) {
+    /* The fix off: the game's two strips. */
     if (!*openrac_game_fix("fix_nanotech_hud_panel")) {
         return func_L00_0023A1A0__game(element);
     }
@@ -51,6 +59,8 @@ int func_L00_0023A1A0(unsigned int element) {
     const gaddr cap_address = CAP_SIZE;
     const int cap = GREF(int, cap_address);
 
+    /* Giant Clank, the hero seated (state 0x32), a closed panel, or a capacity the capsule has
+     * no layout for: the game's panel. */
     if (vehicle == 2 || GREF(int, HERO + 0x2084) == 0x32 || visible == 0 || limit <= 0 || cap <= 0
         || (capacity != 4 && capacity != 5 && capacity != 8)) {
         return func_L00_0023A1A0__game(element);
@@ -68,6 +78,7 @@ int func_L00_0023A1A0(unsigned int element) {
     const int end = func_00200198(0x7580, 1);
     const int middle = func_00200198(0x7580, 0);
 
+    /* The panel textures not found: the game's panel. */
     if (end < 0 || middle < 0) {
         return func_L00_0023A1A0__game(element);
     }
@@ -100,6 +111,7 @@ int func_L00_0023A1A0(unsigned int element) {
         alpha
     );
 
+    /* The left cap, then the same cap mirrored on the right. */
     for (int right = 0; right < 2; ++right) {
         const int edge = right ? x + half_width : x - half_width - cap;
         const int u = right ? tw : 0;

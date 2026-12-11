@@ -11,7 +11,8 @@
 
 /* Runs the game's void reset/swap exactly once, then announces its new list root.
  * `cursor` is the readable game word that operation updates, not the old cursor value.
- * The retail operations do not yield or record commands between selecting a buffer and returning. */
+ * The retail operations do not yield or record commands between selecting a buffer and
+ * returning. */
 static inline void rac1_frame_list_rebuilt(void (*rebuild)(void), gaddr cursor) {
     rebuild();
     gaddr root;

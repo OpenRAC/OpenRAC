@@ -25,6 +25,7 @@
 #include "screen_cover.h"
 
 #if !RAC1_OMIT(func_001F5148)
+/* The proved level and mode, and the bars' packet as draw_letterbox_bars appends it. */
 enum {
     BLARG = 6,                /* the level whose frame draw's state is proved */
     PLAY = 0,                 /* the game mode whose shrinking frames were measured */
@@ -75,15 +76,20 @@ static const uint32_t ALT_PACKET[12] =
  * the HUD could have used: the HUD's own packets are drawn through DrawRectOverlay,
  * DrawTexturedQuad and FontPrintWindow only (docs/port/RAC1_COVERS.md). */
 static int alt_state_proved(gaddr before) {
+    /* Back from the cursor a quadword at a time, at most 64 KiB, for the last ref tag. */
     for (gaddr a = before; a >= 16u && before - a < 0x10000u; a -= 16u) {
+        /* A ref tag of three quadwords, opened and closed as vu1_gs_regs_alt writes it. */
         if (GREF(uint32_t, a) == 0x30000003u && GREF(uint32_t, a + 12u) == 0x50000003u) {
             const gaddr packet = GREF(gaddr, a + 4u);
 
+            /* The tag's address must leave room for the whole packet in RAM. */
             if (packet < 16u || packet > GUEST_RAM_SIZE - sizeof ALT_PACKET) {
                 return 0; /* an unset or wild pointer names no packet */
             }
 
+            /* The packet must be the reset's, word for word. */
             for (int i = 0; i < 12; ++i) {
+                /* A word that differs is another packet. */
                 if (GREF(uint32_t, packet + (gaddr)i * 4u) != ALT_PACKET[i]) {
                     return 0;
                 }
@@ -96,6 +102,8 @@ static int alt_state_proved(gaddr before) {
     return 0;
 }
 
+/* draw_letterbox_bars: the game's step and packet, then the bars recorded natively where the
+ * state is proved. */
 void func_001F5148(void) {
     const gaddr cursor = OPENRAC_DATA(LIST_CURSOR);
     const gaddr before = GREF(gaddr, cursor);
@@ -105,6 +113,7 @@ void func_001F5148(void) {
 
     func_001F5148__game();
 
+    /* The bars are asked to keep their packet. */
     if (letterbox_skipped()) {
         return;
     }
@@ -117,11 +126,13 @@ void func_001F5148(void) {
     if (enabled) {
         const gaddr start = openrac_frame_ram_cursor(before);
 
+        /* A cursor the frame has not seen, or no proof of the state: the packet stays. */
         if (start == UINT32_MAX || !alt_state_proved(start)) {
             return;
         }
     } else if (!shrinking || GREF(int, OPENRAC_DATA(CURRENT_LEVEL)) != BLARG
                || GREF(int, LEVEL_MODE) != PLAY) {
+        /* Shrinking frames are proved only on Blarg in play. */
         return;
     }
 

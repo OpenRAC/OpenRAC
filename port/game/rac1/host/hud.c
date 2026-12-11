@@ -24,14 +24,15 @@
  * place with the whole screen moved instead (the screen's left, which every 2D draw adds), so it
  * moves as one piece.
  *
- * The idea is ReRAC's, which moves the same anchors out by the same flags (crates/rc-game/src/hud.rs,
- * `anchor`, and crates/rc-engine/src/display.rs, `side_extra`; ISC License, Copyright (c) 2026 ReRAC
- * contributors); no code of it is used.
+ * The idea is ReRAC's, which moves the same anchors out by the same flags
+ * (crates/rc-game/src/hud.rs, `anchor`, and crates/rc-engine/src/display.rs, `side_extra`; ISC
+ * License, Copyright (c) 2026 ReRAC contributors); no code of it is used.
  */
 #include "../../common/lib/ui_quad.h"
 #include "openrac/frame.h"
 #include "rac1.h"
 
+/* The HUD's slot table (the file comment) and the anchor flags it moves by. */
 enum {
     SLOTS = 13,
     SLOT_BYTES = 0x90,
@@ -65,6 +66,8 @@ static int drawable(char c) {
     return (c >= 32 && c <= 126) || (c >= 0x10 && c <= 0x19);
 }
 
+/* Draws one mod line centred on its place, moved by `dx` and `dy` pixels, in the GS colour
+ * `colour`. */
 static void draw_line(
     const openrac_game_hud_text* line, int dx, int dy, unsigned long long colour
 ) {
@@ -76,7 +79,9 @@ static void draw_line(
     const int size = (int)(FONT_PIXELS * scale + 0.5f);
     int width = 0;
 
+    /* The line's width first, so it is centred on its place. */
     for (const char* c = line->text; *c != '\0'; ++c) {
+        /* Characters the font has no cell for take no room. */
         if (drawable(*c)) {
             width += (int)(GREF(int8_t, table + 4u * (unsigned char)*c + 3u) * scale + 0.5f);
         }
@@ -86,17 +91,22 @@ static void draw_line(
     int x = (int)(line->x * 512.0f) - width / 2 + dx;
     const int y = (int)(line->y * (float)(lines > 0 ? lines : 448)) - size / 2 + dy;
 
+    /* Then each glyph, from the left edge the width gave. */
     for (const char* c = line->text; *c != '\0'; ++c) {
+        /* Characters the font has no cell for are skipped. */
         if (!drawable(*c)) {
             continue;
         }
-        /* As the game's own print does: no glyph without an advance, and the space only moves on. */
+        /* As the game's own print does: no glyph without an advance, and the space only moves
+         * on. */
         const gaddr glyph = table + 4u * (unsigned char)*c;
 
+        /* A glyph with no advance is not in the font. */
         if (GREF(int8_t, glyph + 3u) == 0) {
             continue;
         }
 
+        /* The space only moves on; every other glyph is drawn. */
         if (*c != ' ') {
             func_001F5800(
                 x,
@@ -124,15 +134,19 @@ static unsigned long long gs_colour(uint32_t rgba) {
     return (unsigned long long)(((rgba << 8) >> 8) | (alpha << 24));
 }
 
+/* Draws the mods' lines, at most 16, each over its shadow when it asks for one. */
 static void draw_mod_texts(void) {
     openrac_game_hud_text lines[16];
     int n = openrac_game_hud_texts(lines, 16);
 
     n = n < 16 ? n : 16;
 
+    /* The lines in the order the mods gave them, so a later one draws over an earlier one. */
     for (int i = 0; i < n; i++) {
         const uint32_t alpha = lines[i].rgba & 0xFF000000u;
 
+        /* Flag bit 1 asks for a shadow: the line in black at its opacity, a pixel down and
+         * right. */
         if ((lines[i].flags & 2u) != 0) {
             draw_line(&lines[i], 1, 1, gs_colour(alpha));
         }
@@ -150,8 +164,10 @@ static void draw_mod_texts(void) {
 #define CURRENT_LEVEL RAC1_ADDR(0x0015EE84u)
 #define ARIDIA 2
 
+/* Moves Aridia's two counters' fixed x out by `by` pixels (in with a negative `by`). */
 static void aridia_counters_out(int by) {
 #if !RAC1_OMIT(func_L02_0023D6E0)
+    /* Nothing to move with the HUD in the middle, or on another level. */
     if (by == 0 || GREF(int, OPENRAC_DATA(CURRENT_LEVEL)) != ARIDIA) {
         return;
     }
@@ -163,14 +179,17 @@ static void aridia_counters_out(int by) {
 #endif
 }
 
+/* The HUD's draw: each slot moved out by its anchor, drawn, and put back; then the mods' lines. */
 void func_001FFFB8(void) {
     const int side = openrac_game_hud_side();
     const gaddr slots = OPENRAC_DATA(RAC1_ADDR(0x00199C60u));
 
+    /* Each slot's move is kept so the same amount is taken back after the draw. */
     for (int i = 0; i < SLOTS; i++) {
         const gaddr slot = slots + (gaddr)i * SLOT_BYTES;
         const int flags = GREF(int, slot + SLOT_FLAGS);
 
+        /* Left anchors go left and right ones right; centred ones, and the 4:3 setting, stay. */
         moved[i] = side == 0                     ? 0
                    : (flags & ANCHOR_LEFT) != 0  ? -side
                    : (flags & ANCHOR_RIGHT) != 0 ? side
@@ -188,6 +207,7 @@ void func_001FFFB8(void) {
 
     aridia_counters_out(-side);
 
+    /* Every slot back where the game had it, whatever its draw did to it. */
     for (int i = 0; i < SLOTS; i++) {
         GREF(int, slots + (gaddr)i * SLOT_BYTES + SLOT_X) -= moved[i];
         moved[i] = 0;
@@ -205,10 +225,12 @@ int func_L00_0023B140(gaddr element) {
     const gaddr slots = OPENRAC_DATA(RAC1_ADDR(0x00199C60u));
     const gaddr offset = element - slots;
     const int slot_ok = offset < SLOTS * SLOT_BYTES && offset % SLOT_BYTES == 0;
+    /* A slot not in the table (an element of no slot) is not moved. */
     const int by = slot_ok ? moved[offset / SLOT_BYTES] : 0;
     int across = 0;
     int down = 0;
 
+    /* Only a slot's element has a handle the mods can offset. */
     if (slot_ok) {
         (void)openrac_game_ammo_panel_offset(GREF(int, element + SLOT_HANDLE), &across, &down);
     }
@@ -223,10 +245,12 @@ int func_L00_0023B140(gaddr element) {
         return 0;
     }
 
+    /* Nothing moved and no icon of a mod: the game's draw as it is. */
     if (by == 0 && across == 0 && down == 0 && icon == 0) {
         return func_L00_0023B140__game(element);
     }
 
+    /* A mod weapon's icon is put in for the draw only. */
     if (icon != 0) {
         GREF(int, element) = icon;
     }
@@ -240,6 +264,7 @@ int func_L00_0023B140(gaddr element) {
     SCREEN_LEFT -= (by + across) * 16;
     GREF(int, element + SLOT_X) += by;
 
+    /* The element gets its native icon back after the draw. */
     if (icon != 0) {
         GREF(int, element) = native_icon;
     }
@@ -250,9 +275,10 @@ int func_L00_0023B140(gaddr element) {
 /*
  * The menus' panels (draw_pause_menu_pages in a level, render_level_effects_and_screen_sprites
  * between levels):
- * the game parks the panels of the pages not shown past its screen's left side and still draws their
- * dark fill. The television never showed them. With "HUD: Edges" the picture's sides are drawn, so the
- * frame recorder is told (openrac_frame_picture_band) to keep what the menu draws inside the picture.
+ * the game parks the panels of the pages not shown past its screen's left side and still draws
+ * their dark fill. The television never showed them. With "HUD: Edges" the picture's sides are
+ * drawn, so the frame recorder is told (openrac_frame_picture_band) to keep what the menu draws
+ * inside the picture.
  */
 
 /* The frame recorder's place for what follows: the 2D list's write pointer, as ui2d.c's quads take
@@ -261,34 +287,41 @@ static void anchor(void) {
     openrac_frame_anchor_at(OPENRAC_DATA(RAC1_ADDR(0x00161000u)));
 }
 
+/* Turns the recorder's picture band on (`on` 1) or off at the 2D list's place. */
 static void picture_band(int on) {
     anchor();
     openrac_frame_picture_band(on);
 }
 
+/* render_level_effects_and_screen_sprites, drawn inside the picture band with "HUD: Edges". */
 void func_0021A610(void) {
     const int side = openrac_game_hud_side();
 
+    /* The band only matters when the HUD goes to the picture's sides. */
     if (side != 0) {
         picture_band(1);
     }
 
     func_0021A610__game();
 
+    /* The band only matters when the HUD goes to the picture's sides. */
     if (side != 0) {
         picture_band(0);
     }
 }
 
+/* draw_pause_menu_pages, drawn inside the picture band with "HUD: Edges". */
 void func_L00_002781D8(int transfer_only) {
     const int side = openrac_game_hud_side();
 
+    /* The band only matters when the HUD goes to the picture's sides. */
     if (side != 0) {
         picture_band(1);
     }
 
     func_L00_002781D8__game(transfer_only);
 
+    /* The band only matters when the HUD goes to the picture's sides. */
     if (side != 0) {
         picture_band(0);
     }
@@ -307,14 +340,17 @@ void func_L01_00303810(gaddr moby) {
 }
 
 /*
- * Pokitaru's ship HUD (draw_ship_hud): the radar at the bottom right and the missile pips at the left
- * are screen elements; the reticle and the lock-on boxes after them follow the world. With
+ * Pokitaru's ship HUD (draw_ship_hud): the radar at the bottom right and the missile pips at the
+ * left are screen elements; the reticle and the lock-on boxes after them follow the world. With
  * "HUD: Edges" the radar and the pips go out to the picture's sides; the side ends at the reticle,
  * the first draw to ask for the reticle's texture (0x11).
  */
+/* The side the ship HUD is drawn out by while it draws, 0 none; the game's thread only. */
 static int ship_hud_side;
 
+/* Ends the ship HUD's side, if one is on. */
 static void ship_hud_end(void) {
+    /* The side is ended once; the reticle and the end of the draw both call this. */
     if (ship_hud_side != 0) {
         anchor();
         openrac_frame_hud_side(0, 0);
@@ -322,15 +358,18 @@ static void ship_hud_end(void) {
     }
 }
 
+/* Starts the ship HUD's side at the player's HUD setting. */
 static void ship_hud_begin(void) {
     ship_hud_side = openrac_game_hud_side();
 
+    /* With the HUD in the middle there is no side to start. */
     if (ship_hud_side != 0) {
         anchor();
         openrac_frame_hud_side(ship_hud_side, 0);
     }
 }
 
+/* draw_ship_hud, with its screen elements out at the picture's sides. */
 void func_L11_00313218(gaddr moby) {
     ship_hud_begin();
     func_L11_00313218__game(moby);
@@ -338,9 +377,9 @@ void func_L11_00313218(gaddr moby) {
 }
 
 /*
- * Drek's Fleet's ship HUD (draw_fighter_jet_hud): the radar at the top right and the missile pips at
- * the left go out to the picture's sides, as Pokitaru's. The lock marker drawn between them and the
- * reticle after them follow the world: the side pauses for the marker and ends at the reticle.
+ * Drek's Fleet's ship HUD (draw_fighter_jet_hud): the radar at the top right and the missile pips
+ * at the left go out to the picture's sides, as Pokitaru's. The lock marker drawn between them and
+ * the reticle after them follow the world: the side pauses for the marker and ends at the reticle.
  */
 void func_L17_002ED498(gaddr moby) {
     ship_hud_begin();
@@ -361,12 +400,14 @@ void func_L17_002ED498(gaddr moby) {
 #define LOCK_MARKER_ARGS r, g, b, a, x, y, scale, turn
 #endif
 
+/* The lock marker follows the world: the side pauses for it and comes back after. */
 void func_L17_002EBF08(LOCK_MARKER_PARAMS) {
     const int side = ship_hud_side;
 
     ship_hud_end();
     func_L17_002EBF08__game(LOCK_MARKER_ARGS);
 
+    /* The side comes back only if it was on before the marker. */
     if (side != 0) {
         anchor();
         openrac_frame_hud_side(side, 0);
@@ -374,11 +415,13 @@ void func_L17_002EBF08(LOCK_MARKER_PARAMS) {
     }
 }
 
+/* The texture of an effect; asking for the reticle's ends the ship HUD's side. */
 unsigned long long func_001F4868(int effect) {
     enum {
         RETICLE = 0x11
     };
 
+    /* The reticle is the first world-following draw of both ship HUDs. */
     if (effect == RETICLE) {
         ship_hud_end();
     }
@@ -412,11 +455,11 @@ static int unclipped_marker(int on) {
 }
 
 /* The timed sprite effect's draw (class 1898, draw_projected_fading_quad, Blarg Station's and
- * Veldin's levels): a 2D sprite at its moby's place on the screen that grows and fades (seen in game
- * code). Veldin's Deplanetizer blast is one larger than the screen, which the television's edge cut;
- * in the middle of a wider target it showed as a 4:3 block. Between unclipped markers in the 2D
- * list, it keeps its place and shape (stretched across the whole target, it would move off its
- * moby) and goes out to the target's sides. */
+ * Veldin's levels): a 2D sprite at its moby's place on the screen that grows and fades (seen in
+ * game code). Veldin's Deplanetizer blast is one larger than the screen, which the television's
+ * edge cut; in the middle of a wider target it showed as a 4:3 block. Between unclipped markers in
+ * the 2D list, it keeps its place and shape (stretched across the whole target, it would move off
+ * its moby) and goes out to the target's sides. */
 void func_L06_0030D3E8(gaddr moby) {
     const int marked = unclipped_marker(1);
 

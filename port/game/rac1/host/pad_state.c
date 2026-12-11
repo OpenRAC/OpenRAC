@@ -60,6 +60,7 @@ void func_00217F68(gaddr pad) {
     GREF(int32_t, pad + PAD_RAW_HELD) = 0;
     GREF(int32_t, pad + PAD_DEVICE_STATE) = 1;
 
+    /* The first poll reads the profiles; every poll after reads a report. */
     if (GREF(int32_t, pad + PAD_PROFILE_STATE) == 0) {
         /* Every button and both sticks; then libvib's one byte, small and large motor, over the
          * same buffer, so the three bytes after it are the button profile's. */
@@ -77,6 +78,7 @@ void func_00217F68(gaddr pad) {
         openrac_pad_report(GREF(int32_t, pad + PAD_SOCKET), (uint8_t*)G(report));
         func_002181F0(pad, report, OPENRAC_PAD_REPORT); /* Pad_ProcessReport */
 
+        /* Each poll after the profiles takes one off the quiet count. */
         if (GREF(int16_t, pad + PAD_QUIET) != 0) {
             GREF(int16_t, pad + PAD_QUIET)--;
         }

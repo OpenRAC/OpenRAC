@@ -36,12 +36,15 @@ float game_openrac_rsqrt(float a, float b) {
     const float root = sqrtf(fabsf(b));
     const int negative = signbit(a) != signbit(b);
 
+    /* A root below the smallest normal float divides as by zero: the EE's FLT_MAX with the
+     * quotient's sign. */
     if (root < 1.17549435e-38f) {
         return negative ? -3.40282347e38f : 3.40282347e38f;
     }
 
     const float q = a / root;
 
+    /* An overflowing quotient is clamped to FLT_MAX, as the EE's divide does. */
     if (isinf(q)) {
         return q < 0.0f ? -3.40282347e38f : 3.40282347e38f;
     }
@@ -83,6 +86,7 @@ int func_0020C468(int src, int dst) {
         (const uint8_t*)G(src), (uint8_t*)G(to), to < end_of_ram ? end_of_ram - to : 0
     );
 
+    /* OPENRAC_TRACE_WAD: each stream, its first four bytes and the size it made, in the log. */
     if (openrac_env_string("OPENRAC_TRACE_WAD")) {
         const uint8_t* in = (const uint8_t*)G(src);
 
@@ -153,13 +157,13 @@ float func_001F9FA8(float a) {
 }
 
 /*
- * The game's movie player (the boot logos, the story movies between levels, the infobots'): `a0` the
- * movie's first sector on the disc, `a1` its size in bytes, then the two buffers the console decodes
- * into, which the port does not need, and `a4` the audio channel initAll picks. Callers pass the
- * game's language (D_0015EE88: 0 English, 2 French, 3 German, 4 Spanish, 5 Italian, the movies'
- * channel numbers) or 0, and a movie without that channel plays channel 0 (media::Movie::open).
- * Played in the window by the port's MPEG player (game/common, media/); Start skips it, as readMpeg
- * lets it outside normal play.
+ * The game's movie player (the boot logos, the story movies between levels, the infobots'): `a0`
+ * the movie's first sector on the disc, `a1` its size in bytes, then the two buffers the console
+ * decodes into, which the port does not need, and `a4` the audio channel initAll picks. Callers
+ * pass the game's language (D_0015EE88: 0 English, 2 French, 3 German, 4 Spanish, 5 Italian, the
+ * movies' channel numbers) or 0, and a movie without that channel plays channel 0
+ * (media::Movie::open). Played in the window by the port's MPEG player (game/common, media/); Start
+ * skips it, as readMpeg lets it outside normal play.
  */
 int func_0023B670(int a0, int a1, int a2, gaddr a3, int a4) {
     (void)a2;
@@ -220,17 +224,20 @@ int func_0012DDC0(void) {
     memcpy(&count_at, G(RAC1_ADDR(0x0015EDA0u) + cur * 4u), 4);
     memcpy(&callbacks_at, G(RAC1_ADDR(0x0015EDB0u) + cur * 4u), 4);
 
+    /* A batch was filled: copy it and its callbacks, then empty it. */
     if (count_at != 0) {
         memcpy(&count, G(count_at), 4);
         memcpy(&used, G(RAC1_ADDR(0x0015EDA8u) + cur * 4u), 4);
         used = used <= 0xFFC ? 0xFFC - used : 0;
 
+        /* Never more commands than the callback copy holds. */
         if (count > 0x100) {
             count = 0x100;
         }
 
         memcpy(batch, G(count_at + 4u), used);
 
+        /* A batch with no callbacks calls none. */
         if (callbacks_at != 0) {
             memcpy(callbacks, G(callbacks_at), count * sizeof callbacks[0]);
         } else {
@@ -242,11 +249,13 @@ int func_0012DDC0(void) {
 
     memcpy(G(RAC1_ADDR(0x0015EDA8u) + cur * 4u), &free_bytes, 4);
 
+    /* Each command in the order the game queued it, while its header fits the bytes used. */
     for (uint32_t i = 0, at = 0; i < count && at + 4 <= used; ++i) {
         uint16_t command, size;
         memcpy(&command, batch + at, 2);
         memcpy(&size, batch + at + 2, 2);
 
+        /* A command that runs past the bytes used ends the batch. */
         if (at + 4u + size > used) {
             break;
         }
@@ -256,10 +265,12 @@ int func_0012DDC0(void) {
          * the reply, on stderr. */
         static int sound_log = -1;
 
+        /* The variable is read once, at the first command. */
         if (sound_log < 0) {
             sound_log = openrac_env_string("OPENRAC_SOUND_LOG") != NULL;
         }
 
+        /* Logging is asked for. */
         if (sound_log) {
             uint32_t w[4] = {0, 0, 0, 0};
 
@@ -279,6 +290,7 @@ int func_0012DDC0(void) {
 
         at += (4u + size + 3u) & ~3u;
 
+        /* A command with a callback gets its reply the way the IOP would answer. */
         if (callbacks[i].function != 0) {
             GFN(void (*)(int, long long),
                 callbacks[i].function)((int)reply, (long long)callbacks[i].argument);
@@ -297,6 +309,7 @@ int func_0012DDC0(void) {
  * instructions.
  */
 void game_D_0023B578(gaddr moby) {
+    /* Flag 2 of +0x70 asks for +0x54 set from +0x58 and +0x58 cleared, as the routine does. */
     if (*(uint8_t*)G(moby + 0x70u) & 2) {
         float v;
         float zero = 0.0f, result;
@@ -313,8 +326,8 @@ void game_D_0023B578(gaddr moby) {
 
 /*
  * sprintf (newlib, in the executable). The translated formatter passes a va_list into game
- * memory, which hostgen cannot carry, so the port formats here (openrac_guest_vformat). The result is
- * written into game memory at `buffer`.
+ * memory, which hostgen cannot carry, so the port formats here (openrac_guest_vformat). The result
+ * is written into game memory at `buffer`.
  */
 int func_00116248(gaddr buffer, gaddr format, ...) {
     char out[1024];
@@ -343,11 +356,13 @@ int func_00116248(gaddr buffer, gaddr format, ...) {
 #define RAC1_FONT_PRINT_WINDOW func_001F7070
 #endif
 
+/* FontPrintWindow in the large font (mode 1). */
 void func_001F7560(gaddr a, long long b, gaddr c, int d) {
     RAC1_FONT_PRINT_WINDOW(a, b, c, d, func_001F4868(1), OPENRAC_DATA(RAC1_ADDR(0x001DF3D0u)));
 }
 
 #if !RAC1_OMIT(func_001F75D0)
+/* FontPrintWindow in the small font (mode 2). */
 void func_001F75D0(gaddr a, long long b, gaddr c, int d) {
     func_001F7070(a, b, c, d, func_001F4868(2), OPENRAC_DATA(RAC1_ADDR(0x001DF770u)));
 }

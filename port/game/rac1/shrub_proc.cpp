@@ -18,12 +18,14 @@ namespace {
 
 using namespace openrac::ps2;
 
+// Reads a `T` at a guest address; 0 when it lies outside `ram`.
 template <typename T>
 T at(std::span<const std::uint8_t> ram, std::uint32_t address) {
     T value{};
 
     address = openrac_guest_ram_address_for_size(address, static_cast<std::uint32_t>(ram.size()));
 
+    // An address past the end of memory reads as zero, never out of bounds.
     if (address + sizeof(T) <= ram.size()) {
         std::memcpy(&value, ram.data() + address, sizeof(T));
     }
@@ -65,25 +67,28 @@ constexpr std::uint32_t kDrawCap = 0x4C4;     // the draw distance cap (500), a 
 // What ShrubProc loads before the classes: the eye (camera block +0x140, vf24), the view
 // matrix's rows (+0x00..+0x20, vf25..vf27) and the view context's planes (vf19..vf23).
 struct View {
-    std::array<u32, 3> eye{};
-    std::array<std::array<u32, 3>, 3> rows{};
-    u32 near_plane = 0;           // vf19.x: view context +0xA0 / 1024
-    std::array<u32, 2> sides{};   // vf20: +0xB0
-    std::array<u32, 2> guard{};   // vf21: +0x1D0
-    std::array<u32, 3> radius{};  // vf22: +0x1E0
-    std::array<u32, 2> depth{};   // vf23: +0x1F0 / 1024
-    s32 cap = 0;
+    std::array<u32, 3> eye{};                  // vf24: camera block +0x140
+    std::array<std::array<u32, 3>, 3> rows{};  // vf25..vf27: camera block +0x00..+0x20
+    u32 near_plane = 0;                        // vf19.x: view context +0xA0 / 1024
+    std::array<u32, 2> sides{};                // vf20: +0xB0
+    std::array<u32, 2> guard{};                // vf21: +0x1D0
+    std::array<u32, 3> radius{};               // vf22: +0x1E0
+    std::array<u32, 2> depth{};                // vf23: +0x1F0 / 1024
+    s32 cap = 0;                               // the draw distance cap: moby_end + kDrawCap
 };
 
+// Reads the view ShrubProc loads before the classes, from the camera block and view context.
 View read_view(std::span<const std::uint8_t> ram, const GameAddresses& a) {
     View v;
     const std::uint32_t block = a.camera_position - 0x140;
     const std::uint32_t context = a.view_context;
     const u32 inverse = 0x3A800000;  // 1 / 1024
 
+    // Three lanes each: the eye, a row of the view matrix and the radius factors.
     for (int i = 0; i < 3; ++i) {
         v.eye[i] = at<u32>(ram, block + 0x140 + 4 * i);
 
+        // The row's three lanes, 4 bytes apart.
         for (int j = 0; j < 3; ++j) {
             v.rows[i][j] = at<u32>(ram, block + 0x10 * i + 4 * j);
         }
@@ -93,6 +98,7 @@ View read_view(std::span<const std::uint8_t> ram, const GameAddresses& a) {
 
     v.near_plane = mul(at<u32>(ram, context + 0xA0), inverse);
 
+    // The two-lane planes: the sides, the guard band and the depth guards.
     for (int i = 0; i < 2; ++i) {
         v.sides[i] = at<u32>(ram, context + 0xB0 + 4 * i);
         v.guard[i] = at<u32>(ram, context + 0x1D0 + 4 * i);
@@ -116,10 +122,13 @@ struct Verdict {
     s32 mesh_fade = 0x8000;   // min(.., 0x8000); 0x8000 the opaque list, else alpha fade >> 8
 };
 
+// Whether a float's bits have the sign set, as the VU's sign flags see it.
 bool sign(u32 x) {
     return (x & kSign) != 0;
 }
 
+// Replays the per-instance part for one instance: its bounding sphere, its draw and fade
+// distances, and whether its class has a billboard.
 Verdict judge(
     const u32 sphere[4], u32 draw_distance, u32 fade_distance, bool has_billboard, const View& v
 ) {
@@ -127,6 +136,7 @@ Verdict judge(
     // pminw with the cap on the float's bits, dsll32 into vf4.y; 0 skips the instance.
     const s32 d = std::min(static_cast<s32>(draw_distance), v.cap);
 
+    // A draw distance of 0 leaves the instance out.
     if (d == 0) {
         out.skipped = true;
         return out;
@@ -135,6 +145,7 @@ Verdict judge(
     const u32 r = sphere[3];
     std::array<u32, 3> rel{};
 
+    // The sphere's centre from the eye, lane by lane.
     for (int i = 0; i < 3; ++i) {
         rel[i] = sub(sphere[i], v.eye[i]);
     }
@@ -142,6 +153,7 @@ Verdict judge(
     // vmula / vmadda / vmadd: the view-space position, lane by lane.
     std::array<u32, 3> view{};
 
+    // One view-space lane per column of the rows.
     for (int j = 0; j < 3; ++j) {
         view[j] =
             add(add(mul(v.rows[0][j], rel[0]), mul(v.rows[1][j], rel[1])),
@@ -183,6 +195,7 @@ Verdict judge(
     // or of vf8 with vf4, its x lane's sign flipped: across the guard band or the depth guards.
     out.clipped = sign(clip[1] | depth[1]) || sign(clip[0] | (depth[0] ^ kSign));
 
+    // Across the guard band the clipping program draws it whole, with no fade.
     if (out.clipped) {
         return out;
     }
@@ -190,6 +203,7 @@ Verdict judge(
     // The mesh's fade with no billboard: far_fade, the high word of vf3 (dsra32).
     s64 mesh = far_fade;
 
+    // Only a class with a billboard record cross-fades between mesh and billboard.
     if (has_billboard) {
         // The cross-fade, on 64-bit words: v0 = vf5 (x the float bits of vf20.x z, y
         // ftoi12(max(0, z))), at = F << 44. Below F the mesh alone; from F + 8 the billboard alone.
@@ -197,11 +211,13 @@ Verdict judge(
         const u64 f = static_cast<u64>(fade_distance & 0xFF) << 44;
         s64 billboard = 0x8000;
 
+        // With a fade distance of 0 the billboard stays whole, so it is drawn alone.
         if ((fade_distance & 0xFF) != 0) {
             const u64 into = v0 - f;
 
             mesh = static_cast<s64>((u64{0x8000} << 32) + f - v0) >> 32;
 
+            // Nearer than F the mesh alone is drawn, at its cross-fade.
             if (static_cast<s64>(into) < 0) {
                 out.mesh_fade = static_cast<s32>(std::min<s64>(static_cast<s32>(mesh), 0x8000));
                 return out;
@@ -214,6 +230,7 @@ Verdict judge(
 
         out.billboard = true;
 
+        // A whole billboard replaces the mesh.
         if (alpha == 0x80) {
             // The billboard alone, fading at half the mesh's rate towards the draw distance.
             out.mesh = false;
@@ -247,6 +264,7 @@ renderer::Mat4 billboard_matrix(
     const u32 offset = mul(mul(at<u32>(ram, record + 12), up), scale);
     std::array<u32, 3> rel{};
 
+    // The direction from the eye to the instance, lane by lane.
     for (int i = 0; i < 3; ++i) {
         rel[i] = sub(at<u32>(ram, block + 0x30 + 4 * i), v.eye[i]);
     }
@@ -268,8 +286,10 @@ renderer::Mat4 billboard_matrix(
 }  // namespace
 
 std::uint32_t shrub_class_table(bool ntsc, int level) {
+    // NTSC-U and PAL keep the tables at different addresses.
     const auto& levels = ntsc ? kNtscLevelClasses : kPalLevelClasses;
 
+    // Levels 0..18 have their own copy of ShrubProc; anything else is the boot program.
     if (level >= 0 && level < static_cast<int>(levels.size())) {
         return levels[static_cast<std::size_t>(level)];
     }
@@ -282,6 +302,7 @@ std::vector<host::ShrubDraw> shrub_proc(
 ) {
     std::vector<host::ShrubDraw> out;
 
+    // No class table (a program with no ShrubProc known) means nothing to replay.
     if (class_table == 0) {
         return out;
     }
@@ -291,6 +312,7 @@ std::vector<host::ShrubDraw> shrub_proc(
     const std::uint32_t matrices = at<std::uint32_t>(ram, a.moby_end + kMatrices);
     const s32 count = at<s32>(ram, a.moby_end + kClassCount + 4);
 
+    // Counts out of range mean the shrub globals are not set up, so nothing is drawn.
     if (classes <= 0 || classes > 0x100 || count <= 0 || count > 0x10000) {
         return out;
     }
@@ -298,6 +320,7 @@ std::vector<host::ShrubDraw> shrub_proc(
     out.resize(static_cast<std::size_t>(count));
     int billboards = 0, fading = 0, clipped = 0;
 
+    // Each class in the table, in the order ShrubProc walks them.
     for (s32 c = 0; c < classes; ++c) {
         const auto cls = at<std::uint32_t>(ram, class_table + 4 * static_cast<std::uint32_t>(c));
 
@@ -311,16 +334,19 @@ std::vector<host::ShrubDraw> shrub_proc(
         const auto record = at<std::uint32_t>(ram, cls + 0x1C);
         int opaque = 0;
 
+        // Each instance of the class, 0x20 bytes apart.
         for (std::uint32_t n = 0; n < instances; ++n) {
             const std::uint32_t inst = first + 0x20 * n;
             u32 sphere[4];
 
+            // The bounding sphere, centre and radius, as float bits.
             for (int i = 0; i < 4; ++i) {
                 sphere[i] = at<u32>(ram, inst + 4 * static_cast<std::uint32_t>(i));
             }
 
             const auto index = at<std::uint16_t>(ram, inst + 0x18);
 
+            // An index past the instance count has no entry to fill.
             if (index >= out.size()) {
                 continue;
             }
@@ -333,6 +359,7 @@ std::vector<host::ShrubDraw> shrub_proc(
                 v
             );
 
+            // A skipped or culled instance is not drawn.
             if (verdict.skipped || verdict.culled) {
                 continue;
             }
@@ -342,7 +369,9 @@ std::vector<host::ShrubDraw> shrub_proc(
             const bool counted = !verdict.off_sides;
             auto& draw = out[index];
 
+            // Across the guard band the mesh is drawn whole while the clipped list has room.
             if (verdict.clipped) {
+                // Only an instance the game counts takes a place in its list.
                 if (!counted || clipped < kClippedSlots) {
                     clipped += counted ? 1 : 0;
                     draw.mesh = 0x80;
@@ -351,7 +380,9 @@ std::vector<host::ShrubDraw> shrub_proc(
                 continue;
             }
 
+            // A billboard goes to its list while the list has room.
             if (verdict.billboard) {
+                // A full billboard list leaves the instance out, mesh and all.
                 if (counted && billboards == kBillboardSlots) {
                     continue;
                 }
@@ -361,11 +392,14 @@ std::vector<host::ShrubDraw> shrub_proc(
                 draw.billboard_matrix = billboard_matrix(ram, matrices + 0x40u * index, record, v);
             }
 
+            // A billboard alone draws no mesh.
             if (!verdict.mesh) {
                 continue;
             }
 
+            // A whole mesh goes to the opaque list, a fading one to the fading list.
             if (verdict.mesh_fade == 0x8000) {
+                // Only a counted instance takes a place; a full list leaves it out.
                 if (!counted || opaque < kOpaqueSlots) {
                     opaque += counted ? 1 : 0;
                     draw.mesh = 0x80;

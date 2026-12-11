@@ -11,6 +11,7 @@
 #define L11_PACKET OPENRAC_LDATA(11, RAC1_LADDR(11, 0x00161240u))
 #define L17_PACKET OPENRAC_LDATA(17, RAC1_LADDR(17, 0x00161240u))
 
+/* effect_quad.c's switch: the ocean's quads are left out while it is on. */
 void openrac_skip_ocean_quad(int skip);
 
 /* The cursor's address comes from each version's rac1_version.h; PAL v1 and NTSC-J level 17's is
@@ -22,13 +23,19 @@ enum {
     CURSOR_BAD
 };
 
+/* What is known of each cursor: 0 level 11's, 1 level 17's. The game's thread only. */
 static int cursor_state[2];
 
+/* Returns nonzero when `at` could be a packet in the chain: aligned, in RAM, with room for a
+ * tag. */
 static int packet_address(gaddr at) {
     return at != 0 && (at & 15u) == 0 && at < openrac_guest_ram_size - 64u;
 }
 
+/* Judges cursor `which` (of `level`) once, by how the game's own draw moved it from `before` to
+ * `after`. */
 static void cursor_seen(int which, int level, gaddr before, gaddr after) {
+    /* Judged already, or the draw did not move it: nothing to learn. */
     if (cursor_state[which] != CURSOR_UNKNOWN || before == after) {
         return;
     }
@@ -37,6 +44,7 @@ static void cursor_seen(int which, int level, gaddr before, gaddr after) {
                      && after - before < 0x100000u;
     cursor_state[which] = good ? CURSOR_GOOD : CURSOR_BAD;
 
+    /* Good once is good for the session; bad keeps its water plain. */
     if (good) {
         fprintf(stderr, "[info] enhanced water: level %d's packet cursor checked\n", level);
     } else {
@@ -71,11 +79,14 @@ static void water_level_marker(gaddr cursor, unsigned surface) {
  * composes transmission itself, so submit each physical strip only once. */
 static int fleet_water_strips = -1;
 
+/* Draws a Fleet pool with `draw`, between tags for `surface`, submitting `strips` strips once
+ * each. */
 static void fleet_water_draw(
     void (*draw)(unsigned int), unsigned int moby, unsigned surface, int strips
 ) {
     const gaddr before = GREF(gaddr, L17_PACKET);
 
+    /* Enhanced water off, or the cursor not proven: the game's draw alone, which may prove it. */
     if (!openrac_game_enhanced_water() || cursor_state[1] != CURSOR_GOOD) {
         draw(moby);
         cursor_seen(1, 17, before, GREF(gaddr, L17_PACKET));
@@ -108,10 +119,12 @@ void func_L17_002F2BD8(unsigned int moby) {
 void func_L00_001FDE48(
     int count, unsigned int vertices, unsigned int colours, unsigned int uv, int mode
 ) {
+    /* The pool's strips are all submitted: this second scroll pass is left out. */
     if (fleet_water_strips == 0) {
         return;
     }
 
+    /* A strip of a pool's draw counts down; outside one (-1) nothing counts. */
     if (fleet_water_strips > 0) {
         --fleet_water_strips;
     }
@@ -124,10 +137,12 @@ void func_L11_0030BCD8(unsigned int moby) {
     const gaddr before = GREF(gaddr, L11_PACKET);
     const int enhanced = cursor_state[0] == CURSOR_GOOD ? openrac_game_enhanced_water() : 0;
 
+    /* The tag opens only once the cursor is proven and enhanced water is on. */
     if (enhanced) {
         water_level_marker(L11_PACKET, 1);
     }
 
+    /* A full ocean replacement (mode 2) also leaves the game's ocean quads out. */
     if (enhanced == 2) {
         openrac_skip_ocean_quad(1);
     }
@@ -135,10 +150,12 @@ void func_L11_0030BCD8(unsigned int moby) {
     func_L11_0030BCD8__game(moby);
     cursor_seen(0, 11, before, GREF(gaddr, L11_PACKET));
 
+    /* The ocean's quads come back after this callback. */
     if (enhanced == 2) {
         openrac_skip_ocean_quad(0);
     }
 
+    /* The tag that opened is closed. */
     if (enhanced) {
         water_level_marker(L11_PACKET, 0);
     }

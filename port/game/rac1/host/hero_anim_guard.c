@@ -15,22 +15,27 @@
 
 #include "rac1.h"
 
+/* The hero's moby, and the swimming sequence the fallback plays. */
 #define HERO_MOBY (RAC1_ADDR(0x0013F450u) + 0x2080u)
 #define SWIM_SEQUENCE 0x65
 
+/* Returns nonzero when class `pclass` has sequence `seq` in its table. */
 static int has_sequence(gaddr pclass, int seq) {
     return seq >= 0 && seq < (int)GREF(uint8_t, pclass + 0xCu)
            && GREF(gaddr, pclass + 0x48u + (gaddr)seq * 4u) != 0;
 }
 
+/* set_hero_animation: a sequence Ratchet's class lacks is swapped or dropped (the file comment). */
 void func_L00_00232C10(int seq, int frame, float time) {
     const gaddr moby = GREF(gaddr, HERO_MOBY);
     const gaddr pclass = moby != 0 ? GREF(gaddr, moby + 0x24u) : 0;
 
+    /* A class that lacks the sequence: swimming, or nothing. */
     if (pclass != 0 && !has_sequence(pclass, seq)) {
         static int logged = -1;
         const int fallback = has_sequence(pclass, SWIM_SEQUENCE) ? SWIM_SEQUENCE : -1;
 
+        /* One warning for each sequence asked for in a row. */
         if (logged != seq) {
             char line[96];
 
@@ -45,6 +50,7 @@ void func_L00_00232C10(int seq, int frame, float time) {
             logged = seq;
         }
 
+        /* No swimming sequence either: the animation stays as it is. */
         if (fallback < 0) {
             return;
         }

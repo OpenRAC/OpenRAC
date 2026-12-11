@@ -57,6 +57,7 @@
 #include "openrac/pose_anim.h"
 #include "rac1.h"
 
+/* The levels of the game, 0 to 18. */
 #define LEVELS 19
 
 /* The level being played, or -1 (boot.c). */
@@ -81,7 +82,8 @@
 /* What the follow camera reads of his ground (follow_camera.c): his height above it, the frames
  * off it, past the top of a jump, and the frames to landing. */
 #define HERO_GROUND_DISTANCE (HERO + 0x2DCu)
-/* A frame his state asked his animation to loop back to or jump to (clear_hero_queued_animation). */
+/* A frame his state asked his animation to loop back to or jump to
+ * (clear_hero_queued_animation). */
 #define HERO_ANIM_LOOP_FRAME (HERO + 0xAB0u)
 #define HERO_QUEUED_FRAME_REQUEST (HERO + 0xAB8u)
 #define HERO_FRAMES_OFF_GROUND (HERO + 0x30Cu)
@@ -150,6 +152,7 @@ enum {
 static gaddr save_room(void) {
     static gaddr room;
 
+    /* Made on the first use and kept for the session. */
     if (room == 0) {
         room = openrac_guest_static(SAVE_ROOM);
     }
@@ -157,30 +160,37 @@ static gaddr save_room(void) {
     return room;
 }
 
+/* Returns 1 when a level's program is loaded (its loop may have ended). */
 static int level_loaded(void) {
     const int level = openrac_game_loaded_overlay();
 
     return level >= 0 && level < LEVELS;
 }
 
+/* Returns 1 while a level is loaded and its loop has not been told to end. */
 int rac1_level_running(void) {
     return level_loaded() && GREF(int, LEVEL_EXIT) == 0;
 }
 
+/* Returns 1 while a level runs (rac1_level_running). */
 static int in_level(void) {
     return rac1_level_running();
 }
 
+/* Returns the game's phase (OPENRAC_GAME_PHASE_*) and puts the level it is of, or -1, in
+ * `level`. */
 static int phase(int32_t* level) {
     /* The level's loop has ended: on the way to the level asked for (the flight between planets
      * plays in the old level's program). */
     if (level_loaded() && !in_level()) {
         const int next = GREF(int, LOAD_LEVEL);
 
+        /* A load to no level (the title) has none to name. */
         *level = next >= 0 && next < LEVELS ? next : -1;
         return OPENRAC_GAME_PHASE_LOADING;
     }
 
+    /* In the boot program: the title's menus, or a level on its way. */
     if (!in_level()) {
         const int current = GREF(int, CURRENT_LEVEL);
         const int on_way = GREF(short, TITLE_EXIT) != 0 || GREF(int, BOOT_MODE) == 6;
@@ -192,8 +202,10 @@ static int phase(int32_t* level) {
             return OPENRAC_GAME_PHASE_FRONT_END;
         }
 
+        /* The level being played if there is one, else the one a load goes to. */
         *level = current >= 0 && current < LEVELS ? current : GREF(int, LOAD_LEVEL);
 
+        /* Neither names a level: none is said. */
         if (*level < 0 || *level >= LEVELS) {
             *level = -1;
         }
@@ -203,21 +215,25 @@ static int phase(int32_t* level) {
 
     *level = openrac_game_loaded_overlay();
 
+    /* The level loop's game mode (the file comment lists them). */
     switch (GREF(int, LEVEL_MODE)) {
-        case 0:
+        case 0: /* play */
             /* Play once the hero is bound to his moby (initialize_hero, after the level's load). */
             return GREF(gaddr, HERO_MOBY) != 0 ? OPENRAC_GAME_PHASE_PLAYING
                                                : OPENRAC_GAME_PHASE_LOADING;
+        /* A movie, a cutscene, the ship's landing or take-off, a slideshow. */
         case 1:
         case 2:
         case 6:
         case 7:
             return OPENRAC_GAME_PHASE_SCENE;
+        /* Paused, a dialog, a vendor, the debug menu. */
         default:
             return OPENRAC_GAME_PHASE_MENU;
     }
 }
 
+/* Returns the count of level loads so far (rac1_moby_generation), which a new load changes. */
 static uint32_t loads(void) {
     return rac1_moby_generation();
 }
@@ -226,28 +242,35 @@ static uint32_t loads(void) {
 static int seq_frames(gaddr moby, uint32_t seq) {
     const gaddr cls = GREF(gaddr, moby + MOBY_CLASS);
 
+    /* No class, or a seq past the class's count: no keys. */
     if (cls == 0 || seq >= GREF(uint8_t, cls + CLASS_SEQ_COUNT)) {
         return 0;
     }
 
     const gaddr entry = GREF(gaddr, cls + CLASS_SEQS + 4u * seq);
 
+    /* An empty entry in the seq table is a seq the class has not. */
     return entry != 0 ? GREF(uint8_t, entry + SEQ_FRAMES) : 0;
 }
 
+/* Puts the hero's pose (place, motion, state, animation) in `out`; 0 when no level runs or he has
+ * no moby yet. */
 static int hero_pose(openrac_game_pose* out) {
+    /* Outside a level there is no hero to read. */
     if (!in_level()) {
         return 0;
     }
 
     const gaddr moby = GREF(gaddr, HERO_MOBY);
 
+    /* Before initialize_hero binds him to his moby there is no pose. */
     if (moby == 0) {
         return 0;
     }
 
     out->level = openrac_game_loaded_overlay();
 
+    /* x, y and z of each. */
     for (unsigned i = 0; i < 3; ++i) {
         out->position[i] = GREF(float, moby + MOBY_POS + 4u * i);
         out->rotation[i] = GREF(float, moby + MOBY_ROT + 4u * i);
@@ -258,6 +281,7 @@ static int hero_pose(openrac_game_pose* out) {
     out->scale = GREF(float, moby + MOBY_SCALE);
     out->state = GREF(int32_t, HERO_STATE);
     out->health = GREF(int32_t, HERO_HEALTH);
+    /* No item moby in his first slot: no item (-1). */
     out->item = GREF(gaddr, HERO_ITEM_MOBY) != 0 ? GREF(int32_t, HERO_ITEM_ID) : -1;
     /* A blend (advance_hero_animation): the seq is still the old one, the target the new; the
      * key it arrives at is the next key. */
@@ -267,6 +291,7 @@ static int hero_pose(openrac_game_pose* out) {
     out->seq = target;
     out->next_frame = GREF(uint8_t, moby + MOBY_NEXT_FRAME);
 
+    /* While a blend is under way the pose names the key it arrives at. */
     if (seq != target) {
         out->frame = out->next_frame;
         out->anim_time = 0.0f;
@@ -277,10 +302,12 @@ static int hero_pose(openrac_game_pose* out) {
         out->flags = 0;
     }
 
+    /* Steady: his update did not move him this tick (rac1_hero_steady). */
     if (rac1_hero_steady()) {
         out->flags |= 8u; /* OPENRAC_POSE_STEADY */
     }
 
+    /* Any frame off the ground counts as in the air. */
     if (GREF(int16_t, HERO_FRAMES_OFF_GROUND) != 0) {
         out->flags |= 16u; /* OPENRAC_POSE_AIRBORNE */
     }
@@ -317,13 +344,17 @@ static int pack_flame_state(void) {
     return (st >= 0xB && st <= 0xE) || st == 8 || st == 0x10 || st == 0x1C || st == 0x22;
 }
 
+/* Puts the hero in `pose` in place of his update's movement (the section's comment above); 0 when
+ * no level runs or he has no moby. */
 static int hero_set_pose(const openrac_game_pose* pose) {
+    /* Outside a level there is no hero to move. */
     if (!in_level()) {
         return 0;
     }
 
     const gaddr moby = GREF(gaddr, HERO_MOBY);
 
+    /* Before initialize_hero binds him to his moby there is nothing to pose. */
     if (moby == 0) {
         return 0;
     }
@@ -335,6 +366,7 @@ static int hero_set_pose(const openrac_game_pose* pose) {
 
         func_L00_00232C10(
             (int)pose->seq,
+            /* A key past the seq's end is held at its last. */
             (int)pose->frame < frames ? (int)pose->frame : frames - 1,
             (float)HERO_SET_BLEND
         );
@@ -347,9 +379,11 @@ static int hero_set_pose(const openrac_game_pose* pose) {
      * Ratchet's with no pack pair: a heli or thruster spin begun in a glide ran on through the
      * ride, as only his states set the pack's seq. */
     if (GREF(int32_t, HERO_ITEM_MOBY + 3u * 0x50u + 0x24u) == 2) {
+        /* Both of the pack's mobys. */
         for (unsigned i = 0; i < 2; ++i) {
             const gaddr pack = GREF(gaddr, HERO_ITEM_MOBY + 3u * 0x50u + 4u * i);
 
+            /* A pack moby not already at rest (seq 1 at +0x53) is set to it. */
             if (pack != 0 && GREF(uint8_t, pack + 0x53u) != 1) {
                 func_00213DE0(pack, 1, 0, 7);
             }
@@ -363,6 +397,7 @@ static int hero_set_pose(const openrac_game_pose* pose) {
      * reads it next tick, as it reads the speed his states set). */
     GREF(float, HERO_ANIM_SPEED) = pose->anim_speed;
 
+    /* x, y and z of each. */
     for (unsigned i = 0; i < 3; ++i) {
         GREF(float, HERO_MOTION_POS + 4u * i) = pose->position[i];
         GREF(float, HERO_MOTION_ROT + 4u * i) = pose->rotation[i];
@@ -386,12 +421,15 @@ static int hero_set_pose(const openrac_game_pose* pose) {
          * On the ground he is idle to the camera: state 0, control mode 0. */
         const int32_t mode = GREF(int32_t, HERO_CONTROL_MODE);
 
+        /* An airborne mode, state 0x14 or a flame state would keep the camera's air modes. */
         if (mode == 2 || mode == 4 || GREF(int32_t, HERO_STATE) == 0x14 || pack_flame_state()) {
             GREF(int32_t, HERO_STATE) = 0;
             GREF(int32_t, HERO_STATE + 4u) = 0;
             GREF(int32_t, HERO_CONTROL_MODE) = 0;
         }
     } else if (pose->flags & 4u) {
+        /* In the air: frames off the ground count up (to the short's most), past the apex once
+         * falling, and the ground taken as 30 units down. */
         const int16_t off = GREF(int16_t, HERO_FRAMES_OFF_GROUND);
 
         GREF(int16_t, HERO_FRAMES_OFF_GROUND) = (int16_t)(off < 0x7FFF ? off + 1 : off);
@@ -409,8 +447,11 @@ static int hero_set_pose(const openrac_game_pose* pose) {
 
     func_001FA218(HERO, HERO_MOTION_ROT);
 
+    /* The inverse: the rotation's 3 x 3 transposed, the rest of the identity around it. */
     for (unsigned r = 0; r < 4; ++r) {
+        /* Each column of row r. */
         for (unsigned c = 0; c < 4; ++c) {
+            /* Inside the 3 x 3 the transposed rotation; outside it the identity. */
             const float v =
                 r < 3 && c < 3 ? GREF(float, HERO + 16u * c + 4u * r) : (r == c ? 1.0f : 0.0f);
             GREF(float, HERO_INV_ROT_MATRIX + 16u * r + 4u * c) = v;
@@ -432,14 +473,16 @@ static int hero_set_pose(const openrac_game_pose* pose) {
     return 1;
 }
 
+/* Returns the hero's moby, or 0 outside a level or before he has one. */
 static uint32_t hero_moby(void) {
+    /* Outside a level the hero's word is not his. */
     return in_level() ? GREF(gaddr, HERO_MOBY) : 0;
 }
 
-/* The hero's own sounds for a mod (openrac_api.hero_sound_play): Moby_PlaySound (func_0022ED80) on
- * him, flag 4 looping, as the hero's slot sounds start theirs (his rail grind's); it checks the
- * entry against his class's table. A voice is stopped (release_voice_slot, func_0022EAB0) only while
- * it still plays on him, as the hero's own code checks before stopping one. */
+/* The hero's own sounds for a mod (openrac_api.hero_sound_play): Moby_PlaySound (func_0022ED80)
+ * on him, flag 4 looping, as the hero's slot sounds start theirs (his rail grind's); it checks
+ * the entry against his class's table. A voice is stopped (release_voice_slot, func_0022EAB0)
+ * only while it still plays on him, as the hero's own code checks before stopping one. */
 #define VOICE_POOL RAC1_ADDR(0x0013E650u)
 #define VOICES 32
 #define VOICE_BYTES 0x70u
@@ -449,35 +492,43 @@ static uint32_t hero_moby(void) {
 static int hero_sound_play(int sound, int loop) {
     const gaddr moby = hero_moby();
 
+    /* No hero, or no sound asked for: nothing plays. */
     if (moby == 0 || sound < 0) {
         return -1;
     }
 
+    /* Flag 4 loops the sound. */
     return func_0022ED80(sound, loop ? 4 : 0, (int)moby);
 }
 
+/* Stops `voice` when it still plays on `moby`; a voice reused by another moby is left alone. */
 static void moby_sound_stop(gaddr moby, int voice) {
+    /* Only a voice of the pool, on a moby, in a level. */
     if (moby == 0 || !in_level() || voice < 0 || voice >= VOICES) {
         return;
     }
 
     const gaddr slot = OPENRAC_DATA(VOICE_POOL) + (gaddr)voice * VOICE_BYTES;
 
+    /* Still this moby's, and still playing. */
     if (GREF(uint32_t, slot + VOICE_OWNER) == moby && GREF(uint8_t, slot + VOICE_STATE) != 0) {
         func_0022EAB0(voice);
     }
 }
 
+/* Stops the hero's `voice` (moby_sound_stop). */
 static void hero_sound_stop(int voice) {
     moby_sound_stop(hero_moby(), voice);
 }
 
 /* The same on any live moby of the level (openrac_api.moby_sound_play): its class's table. */
 static int moby_sound_play(gaddr moby, int sound, int loop) {
+    /* A moby that is dead or free (negative state) plays nothing. */
     if (moby == 0 || !in_level() || sound < 0 || (int8_t)GREF(uint8_t, moby + 0x20u) < 0) {
         return -1;
     }
 
+    /* Flag 4 loops the sound. */
     return func_0022ED80(sound, loop ? 4 : 0, (int)moby);
 }
 
@@ -490,10 +541,12 @@ static int music_group(void) {
 /* A hit's damage on the hero for a mod (openrac_api.hero_hurt): hero_change_health
  * (func_L00_002056D8), at most 1 a hit, his health shown. */
 static int hero_hurt(int damage) {
+    /* No hero to hurt. */
     if (hero_moby() == 0) {
         return -1;
     }
 
+    /* Damage of 0 or less only reads his health. */
     if (damage > 0) {
         func_L00_002056D8(damage);
     }
@@ -501,7 +554,9 @@ static int hero_hurt(int damage) {
     return GREF(int32_t, HERO_HEALTH);
 }
 
+/* Returns 1 when `moby` is a live figure made in this level load (its class, mark and load). */
 int rac1_figure_alive(gaddr moby) {
+    /* A dead or free moby, or another class, is no figure. */
     if (moby == 0 || !in_level() || GREF(uint8_t, moby + MOBY_STATE) >= 0x80
         || GREF(int16_t, moby + MOBY_OCLASS) != HERO_CLASS) {
         return 0;
@@ -513,9 +568,12 @@ int rac1_figure_alive(gaddr moby) {
            && GREF(uint32_t, pvars + 4u) == rac1_moby_generation();
 }
 
+/* Makes a figure that looks like the hero, where he stands; 0 when there is no hero or no room. */
 static gaddr figure_spawn(void) {
+    /* Outside a level the hero's word is not his. */
     const gaddr hero = in_level() ? GREF(gaddr, HERO_MOBY) : 0;
 
+    /* No hero to copy the look of. */
     if (hero == 0) {
         return 0;
     }
@@ -523,6 +581,7 @@ static gaddr figure_spawn(void) {
      * menu, whose own are the current ones then (a figure made there went when the menu closed). */
     const gaddr moby = rac1_world_create_moby(HERO_CLASS);
 
+    /* The pool is full. */
     if (moby == 0) {
         return 0;
     }
@@ -548,6 +607,7 @@ static gaddr figure_spawn(void) {
     memcpy(G(moby + MOBY_ROT), G(hero + MOBY_ROT), 16);
     const gaddr pvars = GREF(gaddr, moby + MOBY_PVARS);
 
+    /* A class with no pvars has nowhere to keep the mark. */
     if (pvars != 0) {
         GREF(uint32_t, pvars) = FIGURE_MARK;
         GREF(uint32_t, pvars + 4u) = rac1_moby_generation();
@@ -563,10 +623,12 @@ static const char* pose_action = "";
 static void trace_moby(gaddr moby, const char* what) {
     static int on = -1;
 
+    /* OPENRAC_ANIM_TRACE is read once, on the first pose. */
     if (on < 0) {
         on = openrac_env_string("OPENRAC_ANIM_TRACE") != NULL;
     }
 
+    /* Unset: no trace. */
     if (on) {
         fprintf(
             stderr,
@@ -585,11 +647,13 @@ static void trace_moby(gaddr moby, const char* what) {
 /* A moby put in a pose (rac1.h): its place, rotation and scale, and its animation, blended into a
  * new seq and kept to the pose's place in it by its speed (pose_anim.h). */
 void rac1_pose_moby(gaddr moby, const openrac_game_pose* pose) {
+    /* x, y and z of each. */
     for (unsigned i = 0; i < 3; ++i) {
         GREF(float, moby + MOBY_POS + 4u * i) = pose->position[i];
         GREF(float, moby + MOBY_ROT + 4u * i) = pose->rotation[i];
     }
 
+    /* A scale of 0 or less leaves the moby's own. */
     if (pose->scale > 0.0f) {
         GREF(float, moby + MOBY_SCALE) = pose->scale;
     }
@@ -597,6 +661,7 @@ void rac1_pose_moby(gaddr moby, const openrac_game_pose* pose) {
     pose_action = "run";
     const int frames = seq_frames(moby, pose->seq);
 
+    /* A seq the moby's class has not is not played. */
     if (frames == 0) {
         pose_action = "noseq";
         return;
@@ -616,6 +681,7 @@ void rac1_pose_moby(gaddr moby, const openrac_game_pose* pose) {
     };
     float speed = 0.0f;
 
+    /* What pose_anim.h decides the animation does this pose. */
     switch (pose_anim_step(&in, &speed)) {
         case POSE_ANIM_BLEND:
             /* A new seq: blended into, as the game's mobys change theirs (MobyBlendAnimation),
@@ -623,14 +689,18 @@ void rac1_pose_moby(gaddr moby, const openrac_game_pose* pose) {
             func_00213DE0(moby, in.pose_seq, in.pose_frame, FIGURE_BLEND);
             pose_action = "blend";
             return;
+        /* A blend under way runs on at its own speed. */
         case POSE_ANIM_BLENDING:
             pose_action = "blending";
             return;
+        /* The same seq set to the pose's key and time. */
         case POSE_ANIM_SET:
             func_00213D28(moby, in.pose_seq, in.pose_frame);
+            /* A pose taken mid-blend has no time of its own in the seq. */
             GREF(float, moby + MOBY_ANIM_TIME) = in.pose_blending ? 0.0f : in.pose_time;
             pose_action = "snap";
             break;
+        /* The seq runs on by itself: only its speed is set. */
         default:
             break;
     }
@@ -638,7 +708,9 @@ void rac1_pose_moby(gaddr moby, const openrac_game_pose* pose) {
     GREF(float, moby + MOBY_ANIM_SPEED) = speed;
 }
 
+/* Puts figure `moby` in `pose`, when it is still a live figure. */
 static void figure_pose(gaddr moby, const openrac_game_pose* pose) {
+    /* A moby the level reused is not posed. */
     if (rac1_figure_alive(moby)) {
         trace_moby(moby, "pre");
         rac1_pose_moby(moby, pose);
@@ -646,7 +718,9 @@ static void figure_pose(gaddr moby, const openrac_game_pose* pose) {
     }
 }
 
+/* Removes figure `moby` and its items, when it is still a live figure. */
 static void figure_remove(gaddr moby) {
+    /* A moby the level reused is not a figure to remove. */
     if (!rac1_figure_alive(moby)) {
         return;
     }
@@ -665,6 +739,7 @@ static int32_t save_word(const uint8_t* save, unsigned index, int* ok) {
 
     memcpy(block, save + SAVE_HEADER + 8u + 12u * index, sizeof block);
 
+    /* The block must have its own id and a 4-byte value. */
     if (block[0] != (int32_t)index || block[1] != 4) {
         *ok = 0;
         return 0;
@@ -673,6 +748,7 @@ static int32_t save_word(const uint8_t* save, unsigned index, int* ok) {
     return block[2];
 }
 
+/* Reads a save's level, bolts, gold bolts and play time in seconds; 0 when it is not a save. */
 static int save_info(
     const uint8_t* save,
     uint32_t size,
@@ -683,6 +759,7 @@ static int save_info(
 ) {
     int32_t parts[2];
 
+    /* Too small to hold the header and the four blocks read. */
     if (save == NULL || size < SAVE_HEADER + 8u + 12u * 4u) {
         return 0;
     }
@@ -703,6 +780,7 @@ static int save_info(
     *gold_bolts = save_word(save, 2, &ok);
     *seconds = save_word(save, 3, &ok) / TICKS_A_SECOND;
 
+    /* An empty slot's level is -1, and no level past the game's is a save's. */
     return ok && *level >= 0 && *level < LEVELS;
 }
 
@@ -714,17 +792,22 @@ static int save_check(const uint8_t* save, uint32_t size) {
 
 /* The words of the game's card record a party's game sets, as the title left them. */
 static struct {
-    int held;
-    int active, number, errors, saving;
+    int held;                           /* Whether the words below are kept. */
+    int active, number, errors, saving; /* The card in use, save number, errors and saving. */
 } card_kept;
 
+/* A word of the card record, and the offset of its save number. */
 #define CARD_WORD(offset) GREF(int, RAC1_CARD_STATE + (offset))
 #define CARD_NUMBER 0x14
 /* The operation that checks the card and reads its saves' records again (MEMCARD_REQUEST_CHDIR). */
 #define CARD_CHECK 7
 
+/* Sets the card record's words for a party's saves (`on`), or puts the title's back; 0 while a
+ * write is under way, to be asked again. */
 static int card_session(int on) {
+    /* A session begins, or holds on. */
     if (on) {
+        /* The title's words are kept once, at the session's first call. */
         if (!card_kept.held) {
             card_kept.held = 1;
             card_kept.active = CARD_WORD(RAC1_CARD_ACTIVE);
@@ -733,11 +816,13 @@ static int card_session(int on) {
             card_kept.saving = CARD_WORD(RAC1_CARD_SAVING);
         }
 
+        /* Only a level saves; the title's menus keep their own record. */
         if (in_level()) {
             CARD_WORD(RAC1_CARD_ACTIVE) = 0;
             CARD_WORD(RAC1_CARD_ERRORS) = 0;
             CARD_WORD(RAC1_CARD_SAVING) = 1;
 
+            /* No save chosen: the first slot. */
             if (CARD_WORD(CARD_NUMBER) < 0) {
                 CARD_WORD(CARD_NUMBER) = 0;
             }
@@ -746,11 +831,13 @@ static int card_session(int on) {
         return 1;
     }
 
+    /* No session held: nothing to put back. */
     if (!card_kept.held) {
         return 1;
     }
 
-    /* A write under way finishes first; one only asked for never starts (it holds the party's game). */
+    /* A write under way finishes first; one only asked for never starts (it holds the party's
+     * game). */
     if (CARD_WORD(RAC1_CARD_OPERATION) >= 3) {
         return 0;
     }
@@ -759,7 +846,8 @@ static int card_session(int on) {
     CARD_WORD(CARD_NUMBER) = card_kept.number;
     CARD_WORD(RAC1_CARD_ERRORS) = card_kept.errors;
     CARD_WORD(RAC1_CARD_SAVING) = card_kept.saving;
-    /* The party's saves left their mark on the save list the game keeps: it reads the card again. */
+    /* The party's saves left their mark on the save list the game keeps: it reads the card
+     * again. */
     CARD_WORD(RAC1_CARD_PENDING) = CARD_CHECK;
     CARD_WORD(RAC1_CARD_PENDING_CARD) = 0;
     card_kept.held = 0;
@@ -767,7 +855,10 @@ static int card_session(int on) {
     return 1;
 }
 
+/* Starts a game at `level` (-1: the game's first), or from `save` of `size` bytes; 0 when a
+ * level runs already, the level is not one, or the save does not check. */
 static int start(int level, const uint8_t* save, uint32_t size) {
+    /* A start comes from the title, to a level the game has. */
     if (level >= LEVELS || in_level()) {
         return 0;
     }
@@ -780,11 +871,13 @@ static int start(int level, const uint8_t* save, uint32_t size) {
     card_kept.active = -1;
     card_kept.saving = 0;
 
+    /* No save: a new game, at level 0 unless one is named. */
     if (save == NULL) {
         rac1_start_level(level < 0 ? 0 : level);
         return 1;
     }
 
+    /* A save that does not check is not handed to the game. */
     if (!save_check(save, size)) {
         return 0;
     }
@@ -800,6 +893,7 @@ static int start(int level, const uint8_t* save, uint32_t size) {
     openrac_game_start_level = kept;
     func_00209CE8(room);
 
+    /* A level named goes in place of the save's own. */
     if (level >= 0) {
         GREF(int, CURRENT_LEVEL) = level;
     }
@@ -810,6 +904,7 @@ static int start(int level, const uint8_t* save, uint32_t size) {
     return 1;
 }
 
+/* Ends the running level's loop for `level`, or for the title at -1; 0 outside a level. */
 static int travel(int level) {
     /* -1 is the title, as Quit Game goes there. */
     if (level < -1 || level >= LEVELS || !in_level()) {
@@ -822,7 +917,10 @@ static int travel(int level) {
     return 1;
 }
 
+/* Makes a save of the game in progress and copies it to `out` when `size` holds it; returns its
+ * size, or 0 outside a level or when it does not fit the scratch room. */
 static uint32_t save_capture(uint8_t* out, uint32_t size) {
+    /* Only a level has a game to save. */
     if (!in_level()) {
         return 0;
     }
@@ -836,10 +934,12 @@ static uint32_t save_capture(uint8_t* out, uint32_t size) {
     const uint64_t total =
         (uint64_t)SAVE_HEADER + (uint64_t)parts[0] + SAVE_LEVEL_PARTS * (uint64_t)parts[1];
 
+    /* Part sizes that make no save, or one past the scratch room, give none. */
     if (parts[0] <= 0 || parts[1] <= 0 || total > SAVE_ROOM) {
         return 0;
     }
 
+    /* With no room given, or too little, only the size is returned. */
     if (out != NULL && size >= total) {
         memcpy(out, G(room), (size_t)total);
     }
@@ -847,23 +947,27 @@ static uint32_t save_capture(uint8_t* out, uint32_t size) {
     return (uint32_t)total;
 }
 
-/* The slot the game in progress saves into: the save it was loaded from or last saved to (lib/mc.c),
- * as long as it is still that game. A new game started after has played fewer seconds than that
- * save; at the title or while a level loads there is no game to compare, and none is said. */
+/* The slot the game in progress saves into: the save it was loaded from or last saved to
+ * (lib/mc.c), as long as it is still that game. A new game started after has played fewer
+ * seconds than that save; at the title or while a level loads there is no game to compare, and
+ * none is said. */
 static int save_slot_current(void) {
     static uint8_t now[SAVE_ROOM];
     int32_t level = -1, bolts, gold, seconds = 0;
 
+    /* No save in use, or at the title: no game to compare. */
     if (openrac_game_save_in_use < 0 || phase(&level) == OPENRAC_GAME_PHASE_FRONT_END) {
         return -1;
     }
 
     const uint32_t size = save_capture(now, sizeof now);
 
+    /* No save could be made of the game now. */
     if (size == 0 || !save_info(now, size, &level, &bolts, &gold, &seconds)) {
         return -1;
     }
 
+    /* Fewer seconds than the save in use: a new game, which is not that save's. */
     return seconds >= openrac_game_save_in_use_seconds ? openrac_game_save_in_use : -1;
 }
 

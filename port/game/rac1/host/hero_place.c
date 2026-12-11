@@ -6,15 +6,15 @@
  *
  * How the game does it. Hero_ResetToPosition (func_L00_00217718; rac1-ntsc's FUN_L00_00216f90) is
  * what its own teleporters and level scripts call: the hero and his moby at a place and a rotation,
- * his speeds, attachments and pad state cleared, his state set, the ground under him looked for, and
- * the camera started again behind him. Called between ticks' moby loops, as a trigger's update
+ * his speeds, attachments and pad state cleared, his state set, the ground under him looked for,
+ * and the camera started again behind him. Called between ticks' moby loops, as a trigger's update
  * would, it needs nothing else.
  *
  * When. As a scene a mod asks for (scenes.c): after the tick's moby loop (rac1_hero_place_tick,
- * UpdateMobys), in game mode 0 with the hero bound and alive. Asked in another mode (the pause menu,
- * a scene, the ship), the request waits for game mode 0; it goes with the level. On foot only: the
- * reset does not end a ride, so a hero on a vehicle (the hoverboard, the ship's guns, the rest of
- * vehicle_mode) keeps the request waiting.
+ * UpdateMobys), in game mode 0 with the hero bound and alive. Asked in another mode (the pause
+ * menu, a scene, the ship), the request waits for game mode 0; it goes with the level. On foot
+ * only: the reset does not end a ride, so a hero on a vehicle (the hoverboard, the ship's guns, the
+ * rest of vehicle_mode) keeps the request waiting.
  *
  * Whether a hero stands somewhere another can be put beside him (rac1_hero_steady, the pose's
  * OPENRAC_POSE_STEADY): on the level's own ground for a moment, not on a moby (a lift, a moving
@@ -31,6 +31,7 @@
 #include "openrac/pose_anim.h"
 #include "rac1.h"
 
+/* The level's game mode, 0 while the player plays. */
 #define LEVEL_MODE OPENRAC_LDATA(0, RAC1_LADDR(00, 0x0015F6A8u))
 #define MODE_PLAY 0
 
@@ -77,17 +78,18 @@
 
 /* The place a mod asked for (none: no `wanted`), and the level load it was asked in. */
 static struct {
-    int wanted;
-    uint32_t load;
-    float position[3];
-    float yaw;
-    uint32_t flags;
+    int wanted;        /* a place is asked for */
+    uint32_t load;     /* the moby load it was asked in */
+    float position[3]; /* where */
+    float yaw;         /* the way he faces there */
+    uint32_t flags;    /* OPENRAC_PLACE_* */
 } request;
 
 /* Room in game memory for the vectors the game's calls read (four, sixteen bytes each). */
 static gaddr vectors(void) {
     static gaddr room;
 
+    /* The room is made on first use and kept for the session. */
     if (room == 0) {
         room = openrac_guest_static(64);
     }
@@ -95,6 +97,7 @@ static gaddr vectors(void) {
     return room;
 }
 
+/* Writes (`x`, `y`, `z`) at `at` as the game's four-float vector, the fourth 0. */
 static void put_vector(gaddr at, float x, float y, float z) {
     GREF(float, at) = x;
     GREF(float, at + 4u) = y;
@@ -102,6 +105,7 @@ static void put_vector(gaddr at, float x, float y, float z) {
     GREF(float, at + 12u) = 0.0f;
 }
 
+/* Returns nonzero when the game's line query from `from` to `to` with `flags` hits something. */
 static int line(const float from[3], const float to[3], int flags) {
     const gaddr room = vectors();
 
@@ -110,22 +114,26 @@ static int line(const float from[3], const float to[3], int flags) {
     return func_L00_001EFFF0(room, room + 16u, flags, (int)GREF(gaddr, HERO_MOBY), 0);
 }
 
+/* place_clear_fn for the game: nonzero when nothing stands between the two points. */
 static int clear_between(void* user, const float from[3], const float to[3]) {
     (void)user;
     return !line(from, to, LINE_GROUND);
 }
 
+/* place_ground_fn for the game: the ground under `at` into `z`, 0 for none or for water. */
 static int ground_under(void* user, const float at[3], float* z) {
     (void)user;
     const float top[3] = {at[0], at[1], at[2] + PLACE_STEP};
     const float bottom[3] = {at[0], at[1], at[2] - PLACE_STEP};
 
+    /* Nothing hit between the two ends: no ground there. */
     if (!line(top, bottom, LINE_GROUND)) {
         return 0;
     }
 
     const int surface = func_L00_001F3958();
 
+    /* Water and what the hero sinks in are no ground. */
     if (surface == SURFACE_WATER || surface == SURFACE_WATER_DEEP || surface == SURFACE_SINK) {
         return 0;
     }
@@ -135,16 +143,20 @@ static int ground_under(void* user, const float at[3], float* z) {
     return 1;
 }
 
+/* Returns nonzero while a level runs with the hero bound and alive. */
 static int hero_ready(void) {
     return rac1_level_running() && GREF(gaddr, HERO_MOBY) != 0 && GREF(int32_t, HERO_HEALTH) > 0;
 }
 
 int rac1_hero_steady(void) {
+    /* No live hero, or not in play: nobody to stand beside. */
     if (!hero_ready() || GREF(int, LEVEL_MODE) != MODE_PLAY) {
         return 0;
     }
 
+    /* Hurt, dying and falling heroes are not stood beside. */
     switch (GREF(int32_t, HERO_STATE)) {
+        /* The states of hero_state.h listed above. */
         case STATE_HURT:
         case STATE_DYING:
         case STATE_FATAL_FALL:
@@ -153,6 +165,7 @@ int rac1_hero_steady(void) {
         case STATE_DYING_SPEED_LIMITED:
         case STATE_DYING_ZERO_HEALTH:
             return 0;
+        /* Every other state is judged by the ground below. */
         default:
             break;
     }
@@ -163,6 +176,7 @@ int rac1_hero_steady(void) {
 }
 
 int rac1_hero_place(const float position[3], float yaw, uint32_t flags) {
+    /* No live hero: nothing to place. */
     if (!hero_ready()) {
         return 0;
     }
@@ -179,15 +193,18 @@ int rac1_hero_place(const float position[3], float yaw, uint32_t flags) {
 }
 
 void rac1_hero_place_tick(void) {
+    /* No place asked for. */
     if (!request.wanted) {
         return;
     }
 
+    /* A level change drops the place: it was asked for the level before. */
     if (!rac1_level_running() || request.load != rac1_moby_generation()) {
         request.wanted = 0;
         return;
     }
 
+    /* Outside play, with no live hero, or on a ride, the place waits. */
     if (GREF(int, LEVEL_MODE) != MODE_PLAY || !hero_ready() || GREF(uint8_t, HERO_VEHICLE) != 0) {
         return;
     }
@@ -196,9 +213,11 @@ void rac1_hero_place_tick(void) {
     float at[3] = {request.position[0], request.position[1], request.position[2]};
     float yaw = request.yaw;
 
+    /* Beside the anchor: a spot on the ring, or nothing. */
     if (request.flags & PLACE_BESIDE) {
         float spot[3];
 
+        /* No ground under the anchor gives no place at all. */
         if (!place_beside(at, yaw, clear_between, ground_under, NULL, spot, &yaw)) {
             return;
         }
@@ -207,8 +226,10 @@ void rac1_hero_place_tick(void) {
         at[1] = spot[1];
         at[2] = spot[2];
     } else if (request.flags & PLACE_GROUND) {
+        /* On the ground under the place asked, when there is ground there. */
         float z;
 
+        /* The ground found replaces the height asked. */
         if (ground_under(NULL, at, &z)) {
             at[2] = z;
         }
@@ -221,6 +242,7 @@ void rac1_hero_place_tick(void) {
     /* State 0, standing; the camera started again behind him. */
     func_L00_00217718(room + 32u, room + 48u, 0, 1);
 
+    /* The place may keep him from harm for a while, as the hurt hero's blinking does. */
     if (request.flags & PLACE_INVULNERABLE) {
         GREF(int32_t, HERO_INVULNERABLE) = PLACED_TICKS;
     }

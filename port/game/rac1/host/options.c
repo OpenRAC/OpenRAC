@@ -12,6 +12,7 @@ RAC1_TYPE_func_001FE540_result func_001FE540(int id) {
 #ifdef RAC1_DESTINATION_TEXT
     const gaddr destination = RAC1_DESTINATION_TEXT(id);
 
+    /* An added ship destination's label comes from destinations.c. */
     if (destination != 0) {
         return (RAC1_TYPE_func_001FE540_result)destination;
     }
@@ -39,6 +40,7 @@ RAC1_TYPE_func_001FE540_result func_001FE540(int id) {
 #define SOUND_PLAYBACK 0u
 #define LOUDEST 0x400
 
+/* The settings keys the Sound page's three words are kept under. */
 static const char* const sound_keys[SOUND_WORDS] =
     {"game_playback", "game_music_volume", "game_sound_volume"};
 
@@ -63,6 +65,7 @@ void func_0022DBE8(void) {
     if (!sound_put) {
         sound_put = 1;
 
+        /* Each of the Sound page's words, from what the settings remember. */
         for (unsigned i = 0; i < SOUND_WORDS; ++i) {
             const int value = openrac_game_option(sound_keys[i], -1);
 
@@ -84,6 +87,7 @@ void func_00209CE8(RAC1_TYPE_func_00209CE8_save save) {
     const int language = GREF(int, LANGUAGE);
     int sound[SOUND_WORDS];
 
+    /* The Sound page's words as they were before the restore. */
     for (unsigned i = 0; i < SOUND_WORDS; ++i) {
         sound[i] = GREF(int, SOUND_WORD(i));
     }
@@ -91,6 +95,7 @@ void func_00209CE8(RAC1_TYPE_func_00209CE8_save save) {
     func_00209CE8__hooked(save);
     GREF(int, LANGUAGE) = language;
 
+    /* The Sound page back as it was. */
     for (unsigned i = 0; i < SOUND_WORDS; ++i) {
         GREF(int, SOUND_WORD(i)) = sound[i];
     }
@@ -117,6 +122,7 @@ void rac1_options_frame(void) {
 
     /* Before the sound's start the page holds the game's defaults, not the player's. */
     if (sound_put) {
+        /* Each of the Sound page's words into the settings. */
         for (unsigned i = 0; i < SOUND_WORDS; ++i) {
             openrac_game_set_option(sound_keys[i], GREF(int, SOUND_WORD(i)));
         }

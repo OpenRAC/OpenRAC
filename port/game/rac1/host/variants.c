@@ -54,6 +54,7 @@ void func_L00_001EBD58(gaddr arg0) {
         OPENRAC_DATA(RAC1_ADDR(0x001E8F80u)) + (gaddr)GREF(short, arg0 + 0x8C) * 0x14u;
     const gaddr fn = GREF(gaddr, rec + 0x10);
 
+    /* A record with no second hook has nothing to call (assumed). */
     if (fn != 0) {
         GFN(void (*)(gaddr), fn)(arg0);
     }
@@ -71,6 +72,7 @@ static void packet_call(uint32_t count, gaddr data) {
     GREF(gaddr, OPENRAC_DATA(RAC1_ADDR(0x00161000u))) = at + 16;
 }
 
+/* func_001FB848's copy that calls 0x29 quadwords of the resident data at 0x00151C60. */
 void func_L00_00201300(void) {
     packet_call(0x29, RAC1_ADDR(0x00151C60u));
 }
@@ -89,6 +91,7 @@ void func_L00_002A20E0(void) {
     packet_call(0x03, OPENRAC_LDATA(0, RAC1_LADDR(00, 0x001C2870u)));
 }
 
+/* The fourth copy, calling 11 quadwords of the resident data at 0x0013D010. */
 void func_L00_002A2148(void) {
     packet_call(0x0B, RAC1_ADDR(0x0013D010u));
 }
@@ -105,13 +108,17 @@ int func_L00_0024F054(void) {
 void func_L00_00267080(int arg0, long long arg1) {
     const gaddr p = (gaddr)(int)arg1;
 
+    /* No track record given: nothing to set (assumed). */
     if (p == 0) {
         return;
     }
 
     GREF(int, p) = arg0;
 
+    /* A track turned on moves a record waiting at state 1 to state 2; turned off it plays the
+     * default. */
     if (arg0 != 0) {
+        /* State 1 is the one the copy moves on, as func_00217860 does (assumed). */
         if (GREF(short, p + 10) == 1) {
             GREF(short, p + 10) = 2;
         }
@@ -135,13 +142,16 @@ int func_L01_002A2B68(int i, int v) {
 void func_L00_002E9A88(float a, float b) {
     const gaddr p = GREF(gaddr, OPENRAC_LDATA(0, RAC1_LADDR(00, 0x00166F00u)));
 
+    /* Only while the camera record's +0x86 is 0, as the copy's original reads it (assumed). */
     if (GREF(short, p + 0x86) == 0) {
         const gaddr q = GREF(gaddr, p + 0x70) + 0x40;
 
+        /* A zero value leaves that field as it was. */
         if (a != 0.0f) {
             GREF(float, q + 0xE4) = a;
         }
 
+        /* A zero value leaves that field as it was. */
         if (b != 0.0f) {
             GREF(float, q + 0xE8) = b;
         }
@@ -158,20 +168,24 @@ static gaddr moby_with_id(gaddr moby, int id, uint32_t field) {
         gaddr, OPENRAC_LDATA(5, RAC1_LADDR(05, 0x001AC040u)) + 4u * GREF(uint8_t, moby + 0x21)
     );
 
+    /* A class with no list has no moby to find. */
     if (list == 0) {
         return 0;
     }
 
     const gaddr base = GREF(gaddr, OPENRAC_LDATA(5, RAC1_LADDR(05, 0x00160098u)));
 
+    /* The list ends at the index with its top bit set, which the loop returns at. */
     for (gaddr p = list;; p += 2) {
         const uint16_t w = GREF(uint16_t, p);
         const gaddr m = base + (gaddr)(w & 0x7FFF) * 0x100u;
 
+        /* The moby whose variables hold the id is the one asked for. */
         if (GREF(int16_t, GREF(gaddr, m + 0x78) + field) == id) {
             return m;
         }
 
+        /* The last index was checked, so no moby holds the id. */
         if (w & 0x8000) {
             return 0;
         }
@@ -194,6 +208,7 @@ void func_L12_002C08A0(gaddr moby) {
     const gaddr base = GREF(gaddr, OPENRAC_LDATA(11, RAC1_LADDR(11, 0x00160058u)));
     int16_t w;
 
+    /* The list ends at the index with its top bit set: a negative halfword. */
     do {
         w = GREF(int16_t, p);
         p += 2;
@@ -227,6 +242,7 @@ void func_L13_0030AD88(gaddr moby) {
 
     func_00234C98(71, 342027);
 
+    /* The two copies of the packet each get the texture register. */
     for (int k = 0; k < 2; ++k) {
         GREF(uint64_t, frame_ + k * PK + 0x78) =
             (uint64_t)func_001F4868(GREF(int, OPENRAC_LDATA(13, RAC1_LADDR(13, 0x00161F2Cu))));
@@ -239,6 +255,7 @@ void func_L13_0030AD88(gaddr moby) {
     regs |= (uint64_t)(uint32_t)GREF(int, OPENRAC_LDATA(13, RAC1_LADDR(13, 0x00161F24u))) << 6;
     regs |= (uint64_t)(uint32_t)GREF(int, OPENRAC_LDATA(13, RAC1_LADDR(13, 0x00161F28u))) << 32;
 
+    /* Both packets get the same tag and registers. */
     for (int k = 0; k < 2; ++k) {
         GREF(uint64_t, frame_ + k * PK + 0x80) = 0x0000FF9000000260ULL;
         GREF(uint64_t, frame_ + k * PK + 0x70) = 0;
@@ -247,16 +264,19 @@ void func_L13_0030AD88(gaddr moby) {
 
     func_001FA190(frame_ + MAT);
 
+    /* Fifteen strips, each between the next two pairs of points. */
     for (int i = 0; i < 15; ++i) {
         GREF(float, uvs + 1 * 8 + 4) = GREF(float, uvs + 3 * 8 + 4);
         GREF(float, uvs + 3 * 8 + 4) = func_002140F8(0.0f, 0.2f);
 
+        /* The four corners of the strip's quad. */
         for (int j = 0; j < 4; ++j) {
             const gaddr v = frame_ + 0x10u * j;
             const int off = (i + j / 2) * 16;
 
             openrac_qcopy(v, data + off + 0x210);
 
+            /* The odd corners sag halfway toward the centre and take the second colour. */
             if (j & 1) {
                 func_001F9BF0(frame_ + TMP, v, data + 0x1F0);
                 func_L00_001FF4B0(frame_ + TMP, frame_ + TMP, 0.5f);
@@ -275,6 +295,7 @@ void func_L13_0030AD88(gaddr moby) {
                 );
             }
 
+            /* Both packets get the corner's texture coordinates. */
             for (int k = 0; k < 2; ++k) {
                 GREF(float, frame_ + k * PK + 0x50 + 8u * j) = GREF(float, uvs + 8u * j);
                 GREF(float, frame_ + k * PK + 0x54 + 8u * j) = GREF(float, uvs + 8u * j + 4);
@@ -283,6 +304,7 @@ void func_L13_0030AD88(gaddr moby) {
 
         func_L00_001FD1D8(frame_, frame_ + MAT, 0);
 
+        /* The odd corners rise 0.25 for the second draw. */
         for (int j = 1; j < 4; j += 2) {
             GREF(float, frame_ + 0x10u * j + 8) += 0.25f;
         }
@@ -303,6 +325,7 @@ void func_L13_0030AD88(gaddr moby) {
  * crate's hit block instead, whose first words are its health 1.0 and a 0.5: a turn of one radian
  * and a move of half a unit a tick, which threw the hero off any crate he landed on. */
 static int moby_block(gaddr moby, gaddr at) {
+    /* No moby, or one without mode bit 0x20, keeps no block pointer. */
     if (moby == 0 || (GREF(uint16_t, moby + 0x34) & 0x20) == 0) {
         return 0;
     }
@@ -354,13 +377,14 @@ void func_L18_002FC168(void) {
  * and grid) in draw callback list 3. Run as level 7's C, Gaspar registered level 7's callback and
  * scaled level 7's address in its own data, and the lava was never drawn (only the sky showed). */
 void func_L09_002F0B48(gaddr moby) {
+    /* The moby's state byte at +0x20: 0 its first tick, 1 every tick after. */
     switch (GREF(uint8_t, moby + 0x20u)) {
-        case 0:
+        case 0: /* first tick */
             GREF(uint8_t, moby + 0x20u) = 1;
             GREF(uint8_t, moby + 0x30u) = 0xFF;
             func_L02_002A5238(RAC1_LADDR(09, 0x001FCA00u), 0x80, 1.0f);
             break;
-        case 1:
+        case 1: /* every later tick */
             func_L02_0020A690(RAC1_LADDR(09, 0x002F0AA0u), moby);
             break;
     }
@@ -368,11 +392,12 @@ void func_L09_002F0B48(gaddr moby) {
 
 #if !RAC1_OMIT(func_L02_00299F28)
 /* PlayMovieEntryIfIdle's (func_L00_0029A7D0) second copy in levels 2, 8 and 16 (the first one there
- * is level 0's): the same code on another table of D_00137C80, its sector/size pairs at +0x19F8 (the
- * alternative ones, flag D_0015EE80, at +0x1A10) and not +0x1808/+0x18A0. Skid's agent (L02), moby
- * class 1283 (L08) and the challenge NPC (L16) start their movies through it; folded, they played
- * the entry of level 0's table. */
+ * is level 0's): the same code on another table of D_00137C80, its sector/size pairs at +0x19F8
+ * (the alternative ones, flag D_0015EE80, at +0x1A10) and not +0x1808/+0x18A0. Skid's agent (L02),
+ * moby class 1283 (L08) and the challenge NPC (L16) start their movies through it; folded, they
+ * played the entry of level 0's table. */
 void func_L02_00299F28(int idx) {
+    /* A negative index names no movie (assumed). */
     if (idx < 0) {
         return;
     }
@@ -382,6 +407,7 @@ void func_L02_00299F28(int idx) {
     const int b = GREF(int, pair);
     const int a = GREF(int, pair + 4u);
 
+    /* A hero with no health stops the movie code; one not busy (+0x20B1 clear) plays the entry. */
     if (GREF(int, HERO + 0x22A8u) == 0) {
         func_L00_00211908();
     } else if (GREF(uint8_t, HERO + 0x20B1u) == 0) {
@@ -390,10 +416,10 @@ void func_L02_00299F28(int idx) {
 }
 #endif
 
-/* func_001F9850's (scale_ticks: n * a factor + 0.5, by adda.s and madd.s, then cvt.w.s) two neighbours
- * in every level's program, which the catalogue folds into it although each reads another factor from
- * $gp: gp-0x7E9C (0x15EE64) and gp-0x7E98 (0x15EE68, 50/60 in PAL: what level code turns a 60 Hz count
- * of ticks with). func_001F9850 itself reads gp-0x7EA0 (0x15EE60). */
+/* func_001F9850's (scale_ticks: n * a factor + 0.5, by adda.s and madd.s, then cvt.w.s) two
+ * neighbours in every level's program, which the catalogue folds into it although each reads
+ * another factor from $gp: gp-0x7E9C (0x15EE64) and gp-0x7E98 (0x15EE68, 50/60 in PAL: what level
+ * code turns a 60 Hz count of ticks with). func_001F9850 itself reads gp-0x7EA0 (0x15EE60). */
 int func_L00_001FEE98(int n) {
     const float half = 0.25f + 0.25f;
 

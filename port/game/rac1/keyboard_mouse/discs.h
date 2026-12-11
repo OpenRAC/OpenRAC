@@ -13,6 +13,7 @@
 
 #include <stdint.h>
 
+/* One disc's addresses and function names, as the keyboard and mouse reads them. */
 typedef struct kbm_disc {
     const char* version; /* openrac_api.version */
     /* The executable's: used as they are. */

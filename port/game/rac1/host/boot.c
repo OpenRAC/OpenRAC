@@ -12,10 +12,13 @@
 #define CURRENT_LEVEL RAC1_ADDR(0x0015EE84u)
 #define LEVELS 19
 
+/* The level whose program is loaded, or OPENRAC_OVERLAY_EXE; the game's thread only. */
 static int loaded_level = OPENRAC_OVERLAY_EXE;
 
 /* The programs ParseBin loaded since the start (play.c: a figure lives in one). */
 static uint32_t program_loads;
+/* Counts each change of the live mobys (a program load, a rebuild), so a moby kept across one is
+ * known stale. */
 static uint32_t moby_generation;
 
 /* Frames left in which the flight between planets counts as playing: set by its update. */
@@ -34,14 +37,18 @@ static int flight_frames;
 #define SHIP_FLIGHT 4
 #define SHIP_LANDING 8
 
+/* Returns nonzero while a level's program is loaded. */
 static int in_level(void) {
     return loaded_level >= 0 && loaded_level < LEVELS;
 }
 
+/* The tools' give: hands the hero the weapons, gadgets or both (`what`) he lacks. Returns how
+ * many were given, or -1 when it cannot run now. */
 static int give_inventory(const char* what) {
     const int weapons = strcmp(what, "weapons") == 0 || strcmp(what, "all") == 0;
     const int gadgets = strcmp(what, "gadgets") == 0 || strcmp(what, "all") == 0;
 
+    /* An unknown group, no level, or a mode other than play gives nothing. */
     if ((!weapons && !gadgets) || !in_level() || GREF(int, LEVEL_MODE) != 0) {
         return -1;
     }
@@ -49,6 +56,7 @@ static int give_inventory(const char* what) {
     typedef void (*GiveItem)(int, int);
     const GiveItem give = GFN(GiveItem, OPENRAC_LCODE(0, RAC1_LADDR(00, 0x002618D8u)));
 
+    /* A level with no item giver at that address cannot give. */
     if (give == NULL) {
         return -1;
     }
@@ -77,7 +85,9 @@ static int give_inventory(const char* what) {
          0x23};
     int changed = 0;
 
+    /* Group 0 is the weapons, group 1 the gadgets. */
     for (unsigned group = 0; group < 2; ++group) {
+        /* A group the caller did not ask for is skipped. */
         if (!(group == 0 ? weapons : gadgets)) {
             continue;
         }
@@ -85,9 +95,11 @@ static int give_inventory(const char* what) {
         const uint8_t* ids = group == 0 ? weapon_ids : gadget_ids;
         const unsigned count = group == 0 ? sizeof(weapon_ids) : sizeof(gadget_ids);
 
+        /* Each item of the group the hero has not got yet. */
         for (unsigned i = 0; i < count; ++i) {
             const unsigned id = ids[i];
 
+            /* The hero's item flags start at 0x0013D5C8, one byte an item id (assumed). */
             if (!GREF(uint8_t, RAC1_ADDR(0x0013D5C8u) + id)) {
                 give(id, 0);
                 ++changed;
@@ -98,6 +110,7 @@ static int give_inventory(const char* what) {
     return changed;
 }
 
+/* The developer tools this game answers. */
 static const openrac_game_tools rac1_tools = {.give = give_inventory};
 
 /* Whether a level's landing or take-off plays: the level in game mode 6, the ship in one of those
@@ -191,9 +204,11 @@ void openrac_game_restore_overlay(int overlay) {
 void func_001F4630(int arg0) {
     static int set_for = -2;
 
+    /* Once for each program loaded, since a level's copies of the flags are its own. */
     if (set_for != loaded_level) {
         set_for = loaded_level;
 
+        /* The four flag words, one for each kind of draw the comment above names. */
         for (unsigned i = 0; i < 4; ++i) {
             GREF(int, OPENRAC_DATA(RAC1_ADDR(0x0018A3D0u) + i * 4)) = 1;
         }
@@ -205,6 +220,7 @@ void func_001F4630(int arg0) {
 /* The startup loop only displays a notice when this check returns nonzero.
  * Bypass that loop without changing the memory card service used by saves. */
 int func_00209BB8(void) {
+    /* OPENRAC_DIRECT skips the notice; the check runs as it is otherwise. */
     if (openrac_env_string("OPENRAC_DIRECT") != NULL) {
         return 0;
     }
@@ -221,10 +237,12 @@ void func_00209DC0(void) {
 
     /* A new game (also the one that keeps the progress): the mods' data starts empty (interface
      * 1.16), before the save the game writes right after it into the slot the player chose. */
+    /* A host with no mods leaves the hook empty. */
     if (openrac_game_new_game != NULL) {
         openrac_game_new_game();
     }
 
+    /* A start level in range replaces Veldin for the new game. */
     if (openrac_game_start_level >= 0 && openrac_game_start_level < LEVELS) {
         GREF(int, CURRENT_LEVEL) = openrac_game_start_level;
     }
@@ -253,10 +271,12 @@ static void direct_start(unsigned frame) {
 
     (void)frame;
 
+    /* The start is made once a session. */
     if (done) {
         return;
     }
 
+    /* No level asked for, or no direct start of any kind: nothing to do, ever. */
     if (openrac_game_start_level < 0
         || (openrac_game_map == NULL && !openrac_game_direct_start
             && openrac_env_string("OPENRAC_DIRECT") == NULL)) {
@@ -270,10 +290,12 @@ static void direct_start(unsigned frame) {
         return;
     }
 
+    /* The title's wait counts from the first frame the title world is up. */
     if (title_from == 0) {
         title_from = frame;
     }
 
+    /* The title plays 60 frames first, as a player would see it come up (assumed). */
     if (frame < title_from + 60) {
         return;
     }
@@ -285,6 +307,7 @@ static void direct_start(unsigned frame) {
 /* Once a frame (openrac_game_on_frame): the flight's frames counted down (skip), the options the
  * port remembers (options.c), then the start straight into a level. */
 static void on_frame(unsigned frame) {
+    /* The flight's frames run out a frame at a time. */
     if (flight_frames > 0) {
         --flight_frames;
     }
@@ -310,10 +333,12 @@ static int in_cutscene(void) {
  * done: the landing jumps to its end frame and ends there (the ship's flags back, D_0015F6FC set,
  * game mode 0, control), the take-off jumps to its end. Start alone does nothing there. */
 static int skip_buttons(void) {
+    /* Start then is Start with L1, L2, R1 and R2 held, the game's cutscene skip. */
     if (in_cutscene()) {
         return 0x0F00;
     }
 
+    /* In a landing or take-off, Start is Cross, the game's own skip there. */
     if (ship_scene()) {
         return 0x4000;
     }
@@ -324,6 +349,7 @@ static int skip_buttons(void) {
 /* For a crash report: the game mode word (D_L00_0015F6A8, the level's copy) while a level is
  * loaded, and the hero's position (gHeroPos: RAC1_HERO_POS, where rac1_version.h has it). */
 static int game_mode(uint32_t* mode) {
+    /* Outside a level there is no game mode word to report. */
     if (!in_level()) {
         return 0;
     }
@@ -333,12 +359,15 @@ static int game_mode(uint32_t* mode) {
     return 1;
 }
 
+/* For a crash report: the hero's position, while a level is loaded. */
 static int hero_position(float xyz[3]) {
 #ifdef RAC1_HERO_POS
+    /* Outside a level the hero's block holds nothing of his. */
     if (loaded_level < 0 || loaded_level >= LEVELS) {
         return 0;
     }
 
+    /* x, y and z of the position. */
     for (int i = 0; i < 3; ++i) {
         xyz[i] = GREF(float, RAC1_HERO_POS + 4u * (unsigned)i);
     }
@@ -354,11 +383,14 @@ static int hero_position(float xyz[3]) {
  * rotation at +0x90, the state id at +0x2084), at this version's address (rac1_version.h). */
 #define HERO RAC1_ADDR(0x0013F450u)
 
+/* For OPENRAC_TRACE: the hero's position, rotation and state, while a level is loaded. */
 static int hero(float position[3], float rotation[3], int32_t* state) {
+    /* Outside a level the hero's block holds nothing of his. */
     if (loaded_level < 0 || loaded_level >= LEVELS) {
         return 0;
     }
 
+    /* x, y and z of each vector. */
     for (int i = 0; i < 3; ++i) {
         position[i] = GREF(float, HERO + 0x80u + 4u * (unsigned)i);
         rotation[i] = GREF(float, HERO + 0x90u + 4u * (unsigned)i);
@@ -380,7 +412,10 @@ static int hero(float position[3], float rotation[3], int32_t* state) {
 #define SHIP_TRAVEL 3
 #define SHIP_ESCORTS 2
 
+/* Drops the flight's path on ShipTravelTo's first frame when the pool has no room for both
+ * escorts. */
 static void escorts_need_room(void) {
+    /* Only on the travel's first frame with a path, and only when the pool is short. */
     if (GREF(int, SHIP_STATE) != SHIP_TRAVEL || GREF(short, SHIP_TIMER) != 0
         || GREF(int, SHIP_PATH) < 0 || rac1_moby_pool_room(SHIP_ESCORTS)) {
         return;
@@ -421,6 +456,7 @@ static void skip(void) {
     }
 }
 
+/* Hands the port this game's answers to the shared host's callbacks, before main. */
 __attribute__((constructor)) static void install_direct_start(void) {
 #ifdef RAC1_MC_COMMAND
     /* Where libmc keeps the command sceMcSync reports and its result (rac1_version.h), for the
