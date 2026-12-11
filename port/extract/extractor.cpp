@@ -34,7 +34,22 @@ using assets::Game;
 using assets::GameVersion;
 using assets::u32;
 using assets::u8;
-using namespace assets::disc;
+using assets::disc::Disc;
+using assets::disc::disc_layout;
+using assets::disc::DiscFile;
+using assets::disc::DiscLayout;
+using assets::disc::IoError;
+using assets::disc::is_wad;
+using assets::disc::IsoEntry;
+using assets::disc::IsoImage;
+using assets::disc::kSectorSize;
+using assets::disc::LevelFiles;
+using assets::disc::Sha1;
+using assets::disc::sha1;
+using assets::disc::Sha256;
+using assets::disc::SystemCnf;
+using assets::disc::to_hex;
+using assets::disc::wad_decompress;
 
 namespace {
 
@@ -89,6 +104,7 @@ bool safe_name(std::string_view path) {
 // Creates `dir` and its parents; an existing directory is fine. Throws CannotWrite otherwise.
 void make_dirs(const fs::path& dir) {
     std::error_code ec;
+
     fs::create_directories(dir, ec);
 
     // The error code says what failed (permissions, no room, a file in the way) in the system's
@@ -103,6 +119,7 @@ void make_dirs(const fs::path& dir) {
 // Removes `dir` and everything in it; a directory that does not exist is fine.
 void remove_dir(const fs::path& dir) {
     std::error_code ec;
+
     fs::remove_all(dir, ec);
 
     // A directory that cannot be removed would leave the old data mixed with the new.
@@ -116,6 +133,7 @@ void remove_dir(const fs::path& dir) {
 // Renames `from` to `to`, throwing CannotWrite when that fails.
 void rename_to(const fs::path& from, const fs::path& to) {
     std::error_code ec;
+
     fs::rename(from, to, ec);
 
     // A failed rename leaves the new data in its temporary place, so say so.
@@ -130,6 +148,7 @@ void rename_to(const fs::path& from, const fs::path& to) {
 void write_file(const fs::path& path, std::span<const u8> bytes) {
     make_dirs(path.parent_path());
     fs::path partial = path;
+
     partial += ".partial";
     {
         std::ofstream out(partial, std::ios::binary | std::ios::trunc);
@@ -157,7 +176,7 @@ void check_space(const fs::path& dir, std::uint64_t bytes) {
 
     // A file system that cannot say how much room it has is not an error: the writes will tell.
     if (ec) {
-        return;  // a file system that cannot say: let the writes tell
+        return;
     }
 
     // Stop before copying anything when the disc's files plus the margin do not fit.
@@ -185,9 +204,11 @@ std::string copy_range(
 ) {
     make_dirs(path.parent_path());
     fs::path partial = path;
+
     partial += ".partial";
     Sha1 hash;
     std::vector<u8> buffer(static_cast<std::size_t>(std::min<std::uint64_t>(bytes, kChunk)));
+
     {
         std::ofstream out(partial, std::ios::binary | std::ios::trunc);
 
@@ -203,6 +224,7 @@ std::string copy_range(
         while (left != 0) {
             const std::size_t n = static_cast<std::size_t>(std::min<std::uint64_t>(left, kChunk));
             const std::span<u8> chunk(buffer.data(), n);
+
             iso.read_into(offset + (bytes - left), chunk);
             hash.update(chunk);
             out.write(reinterpret_cast<const char*>(chunk.data()), static_cast<std::streamsize>(n));
@@ -217,6 +239,7 @@ std::string copy_range(
         }
     }
     rename_to(partial, path);
+
     return to_hex(hash.finish());
 }
 
@@ -224,6 +247,7 @@ std::string copy_range(
 // second copy of a multi-gigabyte file), otherwise a copy.
 void link_or_copy(const fs::path& source, const fs::path& dest, Reporter& report) {
     std::error_code ec;
+
     fs::create_hard_link(source, dest, ec);
 
     // A hard link costs no space and is instant: use it whenever it works.
@@ -244,10 +268,10 @@ void link_or_copy(const fs::path& source, const fs::path& dest, Reporter& report
     report.info(std::format("  disc.iso: copied from {}", source.string()));
 }
 
-// The buildinfo.json that records what was extracted: the serial, the version, the boot
-// executable's SHA-1, the number of files and the hash of their contents.
 // ---- Build information ----
 
+// The buildinfo.json that records what was extracted: the serial, the version, the boot
+// executable's SHA-1, the number of files and the hash of their contents.
 std::string build_info_json(const BuildInfo& b) {
     return std::format(
         "[\n  {{\n    \"serial\": {},\n    \"version\": {},\n    \"elf_sha1\": {},\n"
@@ -273,6 +297,7 @@ std::string json_field(std::string_view json, std::string_view key) {
 
     const std::size_t start = at + needle.size();
     const std::size_t end = json.find('"', start);
+
     return end == std::string_view::npos ? std::string{}
                                          : std::string(json.substr(start, end - start));
 }
@@ -280,7 +305,376 @@ std::string json_field(std::string_view json, std::string_view key) {
 // Reads a whole text file; an unreadable file reads as empty.
 std::string read_text(const fs::path& path) {
     std::ifstream in(path, std::ios::binary);
+
     return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+}
+
+// SYSTEM.CNF and the boot executable it names, as read from the disc.
+struct BootFiles {
+    SystemCnf cnf;         // SYSTEM.CNF's lines.
+    std::vector<u8> boot;  // The boot executable's bytes.
+};
+
+// Reads SYSTEM.CNF and the boot executable it names; throws 4000 when either is missing, 4063
+// when the image cannot be read.
+BootFiles read_boot_files(const IsoImage& iso) {
+    const IsoEntry* cnf_entry = iso.find("SYSTEM.CNF");
+
+    // Without SYSTEM.CNF there is no way to tell which executable the disc boots.
+    if (cnf_entry == nullptr) {
+        throw ExtractError(ErrorCode::NoBootExecutable, "no SYSTEM.CNF");
+    }
+
+    std::optional<SystemCnf> cnf;
+    std::vector<u8> boot;
+
+    // Reading the boot files can fail on a damaged image: report it as a read error.
+    try {
+        const std::vector<u8> text = iso.read_file(*cnf_entry);
+
+        cnf = SystemCnf::parse({reinterpret_cast<const char*>(text.data()), text.size()});
+
+        // SYSTEM.CNF without a BOOT2 line does not name an executable to boot.
+        if (!cnf) {
+            throw ExtractError(ErrorCode::NoBootExecutable, "SYSTEM.CNF has no BOOT2 line");
+        }
+
+        const IsoEntry* boot_entry = iso.find(cnf->boot);
+
+        // The executable the file names must be on the disc itself.
+        if (boot_entry == nullptr) {
+            throw ExtractError(
+                ErrorCode::NoBootExecutable,
+                std::format("SYSTEM.CNF boots {}, which is not on the disc", cnf->boot)
+            );
+        }
+
+        boot = iso.read_file(*boot_entry);
+    } catch (const IoError& e) {
+        throw ExtractError(ErrorCode::CannotRead, e.what());
+    } catch (const assets::AssetError& e) {
+        throw ExtractError(ErrorCode::CannotRead, e.what());
+    }
+
+    return {*cnf, std::move(boot)};
+}
+
+// Sets `id`'s build and game from `known`: the build whose serial and boot executable both match,
+// or else the game of the serial alone.
+void name_the_build(Identity& id, std::span<const GameVersion> known) {
+    Game game{};
+
+    // The serial alone tells which game it is, even for a build the tables do not know yet.
+    if (assets::game_of_serial(id.serial, game)) {
+        id.game = game;
+    }
+
+    // A version is known only when both the serial and the boot executable's hash match the table.
+    for (const GameVersion& v : known) {
+        // Serial and hash must both match: the same serial can be a different build of the
+        // executable.
+        if (lower_equal(v.serial, id.serial) && v.boot_sha1 == id.boot_sha1) {
+            id.version = &v;
+            id.game = v.game;
+        }
+    }
+
+    // A known serial of a table passed in (tests) names its game too.
+    if (!id.game) {
+        // No exact version matched: fall back to the serial, so the report can still name the game.
+        for (const GameVersion& v : known) {
+            // Same serial, different boot executable: the game is known but not the build.
+            if (lower_equal(v.serial, id.serial)) {
+                id.game = v.game;
+            }
+        }
+    }
+}
+
+// ---- Extracting, step by step ----
+
+// The disc's files to copy and their total size.
+struct CopyList {
+    std::vector<const IsoEntry*> files;  // The files, in the disc's order; the image owns them.
+    std::uint64_t total = 0;             // Their sizes added up, in bytes.
+};
+
+// Each copied file's path under the game's folder and its SHA-1, in the order copied.
+using FileHashes = std::vector<std::pair<std::string, std::string>>;
+
+// Prints the line a maintainer would add to game.json, when `id` is not a known build of `game`.
+void report_build_to_add(const Identity& id, std::string_view game, Reporter& report) {
+    // A disc that is the wanted game and version needs no line.
+    if (id.version != nullptr && assets::game_name(id.version->game) == game) {
+        return;
+    }
+
+    report.info(
+        "If this is a genuine disc OpenRAC does not know yet, a maintainer can add it to "
+        "games/<game>/game.json:"
+    );
+    report.info(
+        std::format(
+            "{{\"serial\": {}, \"boot\": {{\"sha1\": {}, \"size\": {}}}}}",
+            json_string(id.serial),
+            json_string(id.boot_sha1),
+            id.boot_size
+        )
+    );
+}
+
+// Lists the files of `iso`'s file table. Throws 4020 for a name OpenRAC will not write, before
+// anything is written.
+CopyList list_files(const IsoImage& iso) {
+    CopyList list;
+
+    // Go through the disc's file table: refuse unsafe names before anything is written.
+    for (const IsoEntry& e : iso.entries()) {
+        // Directories have no data: only their files are copied.
+        if (e.is_directory) {
+            continue;
+        }
+
+        const std::string rel = e.path.starts_with('/') ? e.path.substr(1) : e.path;
+
+        // A name OpenRAC would not write (a path component like ".." or odd characters) is refused
+        // outright.
+        if (!safe_name(rel)) {
+            throw ExtractError(
+                ErrorCode::NotIso, std::format("a file name OpenRAC will not write: {}", rel)
+            );
+        }
+
+        list.files.push_back(&e);
+        list.total += e.size;
+    }
+
+    return list;
+}
+
+// Copies the files of `list` from `iso` into `temp`, with progress against the total. Returns
+// each file's SHA-1; throws 4063, naming the file, when one cannot be read.
+FileHashes copy_files(
+    const IsoImage& iso, const CopyList& list, const fs::path& temp, Reporter& report
+) {
+    FileHashes hashes;
+    std::uint64_t done = 0;
+
+    // Copy every file, hashing it as it is read so the contents hash needs no second pass.
+    for (const IsoEntry* e : list.files) {
+        const std::string rel = e->path.substr(1);
+
+        report.progress(Stage::Copy, done, list.total, rel);
+
+        // A read failure in one file ends the whole extraction, and says which file.
+        try {
+            hashes.emplace_back(
+                rel,
+                copy_range(
+                    iso,
+                    std::uint64_t{e->lba} * kSectorSize,
+                    e->size,
+                    temp / rel,
+                    // copy_range calls this on this thread after each chunk it wrote.
+                    [&done, &report, &list, &rel](std::uint64_t n) {
+                        done += n;
+                        report.progress(Stage::Copy, done, list.total, rel);
+                    }
+                )
+            );
+        } catch (const IoError& err) {
+            throw ExtractError(ErrorCode::CannotRead, std::format("{}: {}", rel, err.what()));
+        } catch (const assets::AssetError& err) {
+            throw ExtractError(ErrorCode::CannotRead, std::format("{}: {}", rel, err.what()));
+        }
+
+        report.info(std::format("  {}: {} bytes", rel, e->size));
+    }
+
+    report.progress(Stage::Copy, list.total, list.total, "");
+
+    return hashes;
+}
+
+// Throws 4063 when the boot executable's copy hashed differently from what identify read.
+void check_boot_read_back(const FileHashes& hashes, const Identity& id) {
+    // The boot executable was hashed while copied: it must still be the build.
+    for (const auto& [path, sha] : hashes) {
+        // The boot executable is checked against the build's hash once more, after it was copied.
+        if (lower_equal(fs::path(path).filename().string(), id.serial) && sha != id.boot_sha1) {
+            throw ExtractError(ErrorCode::CannotRead, "the boot executable read back differently");
+        }
+    }
+}
+
+// Returns what buildinfo.json records of the extract of `id`, the build `version`, whose files
+// hashed to `hashes`.
+BuildInfo build_info(
+    const Options& options, const Identity& id, const GameVersion& version, const FileHashes& hashes
+) {
+    BuildInfo info;
+
+    info.serial = id.serial;
+    info.version = std::string(version.key);
+    info.boot_sha1 = id.boot_sha1;
+    info.files = hashes.size();
+    info.contents = contents_hash(hashes);
+    info.image = options.image.filename().string();
+
+    return info;
+}
+
+// ---- Decompiling, step by step ----
+
+// The disc's archive files: those written out, and those that stay in disc.iso.
+struct DiscSplit {
+    // What is written: the table of contents and every level's own files.
+    std::vector<DiscFile> written;
+    // Everything else (movies, music, speech, global lumps) stays in disc.iso and is indexed by its
+    // place there.
+    std::vector<DiscFile> indexed;
+};
+
+// Returns the build buildinfo.json in `in` records, from `known`. Throws 4030 for a build the
+// table lacks.
+const GameVersion& recorded_version(const fs::path& in, std::span<const GameVersion> known) {
+    const std::string key = json_field(read_text(in / "buildinfo.json"), "version");
+    const GameVersion* version = nullptr;
+
+    // The version is found by the key that buildinfo.json recorded.
+    for (const GameVersion& v : known) {
+        // Match the recorded key against the table the caller passed in.
+        if (v.key == key) {
+            version = &v;
+        }
+    }
+
+    // A key not in the table: the extraction came from an unknown version.
+    if (version == nullptr) {
+        throw ExtractError(ErrorCode::DecompileFailed, std::format("buildinfo.json names {}", key));
+    }
+
+    return *version;
+}
+
+// Sorts `disc`'s archive files into the ones written out and the ones that stay in disc.iso.
+DiscSplit split_files(const Disc& disc) {
+    DiscSplit split;
+
+    // Sort the disc's archive files into the ones written out and the ones that stay in
+    // disc.iso.
+    for (const DiscFile& f : disc.archive_files()) {
+        // A level's own file is "levels/NN/name": no slash after "levels/NN/", ten characters.
+        const bool level_file =
+            f.path.starts_with("levels/") && f.path.find('/', 10) == std::string::npos;
+        (f.path == "toc.bin" || level_file ? split.written : split.indexed).push_back(f);
+    }
+
+    return split;
+}
+
+// Writes `split`'s files into `temp`, under `out_root`, and lumps.tsv listing every file's place in
+// disc.iso. Returns the bytes written; throws 4061 when they do not fit.
+std::uint64_t write_files(
+    const Disc& disc,
+    const DiscSplit& split,
+    const fs::path& out_root,
+    const fs::path& temp,
+    Reporter& report
+) {
+    std::uint64_t total = 0;
+
+    // The total is only the bytes to be written, for the progress and the space check.
+    for (const DiscFile& f : split.written) {
+        total += f.bytes;
+    }
+
+    make_dirs(out_root);
+    // Unpacked lumps are several times their packed size.
+    check_space(out_root, total * 4);
+    remove_dir(temp);
+    make_dirs(temp);
+
+    std::uint64_t done = 0;
+    std::string index = "# path\toffset in disc.iso\tbytes\n";
+
+    // The files to be written are copied out of the disc image, with progress against the
+    // total.
+    for (const DiscFile& f : split.written) {
+        // copy_range calls this on this thread after each chunk it wrote.
+        copy_range(
+            disc.iso(),
+            f.offset,
+            f.bytes,
+            temp / f.path,
+            [&done, &report, &total, &f](std::uint64_t n) {
+                done += n;
+                report.progress(Stage::Decompile, done, total, f.path);
+            }
+        );
+        index += std::format("{}\t{}\t{}\n", f.path, f.offset, f.bytes);
+    }
+
+    // The files that stay in disc.iso are only listed with their place there.
+    for (const DiscFile& f : split.indexed) {
+        index += std::format("{}\t{}\t{}\n", f.path, f.offset, f.bytes);
+    }
+
+    write_text(temp / "lumps.tsv", index);
+    report.info(
+        std::format(
+            "  {} files written, {} lumps indexed in lumps.tsv",
+            split.written.size(),
+            split.indexed.size()
+        )
+    );
+
+    return total;
+}
+
+// Writes `lump`, when it is there and WAD-compressed, unpacked to `dir`/`name`.bin. Returns
+// whether it did.
+bool unpack_lump(
+    const fs::path& dir, std::string_view name, const std::optional<std::vector<u8>>& lump
+) {
+    // Only WAD-compressed lumps need unpacking; others are left as they are.
+    if (!lump || !is_wad(*lump)) {
+        return false;
+    }
+
+    write_file(dir / std::format("{}.bin", name), wad_decompress(*lump));
+
+    return true;
+}
+
+// Unpacks the compressed lumps of every level of `disc` into `temp`, a progress line per level
+// against `total`. Returns how many it unpacked.
+std::size_t unpack_levels(
+    const Disc& disc, const fs::path& temp, std::uint64_t total, Reporter& report
+) {
+    // Each level's compressed lumps, unpacked.
+    std::size_t unpacked = 0;
+
+    // Unpack the compressed lumps of every level in the disc, one level at a time.
+    for (const u32 id : disc.level_ids()) {
+        const LevelFiles level = disc.level(id);
+        const fs::path dir = temp / std::format("levels/{:02}/unpacked", id);
+
+        // Each lump that was compressed counts one.
+        unpacked += unpack_lump(dir, "core_data", level.core_data) ? 1 : 0;
+        unpacked += unpack_lump(dir, "gameplay_ntsc", level.gameplay_ntsc) ? 1 : 0;
+        unpacked += unpack_lump(dir, "gameplay_pal", level.gameplay_pal) ? 1 : 0;
+
+        // The HUD banks are a list: each one is named by its position.
+        for (std::size_t i = 0; i < level.hud_banks.size(); ++i) {
+            // Counted as the lumps above.
+            unpacked += unpack_lump(dir, std::format("hud_bank_{}", i), level.hud_banks[i]) ? 1 : 0;
+        }
+
+        report.progress(Stage::Decompile, total, total, std::format("levels/{:02}", id));
+    }
+
+    return unpacked;
 }
 
 }  // namespace
@@ -290,6 +684,7 @@ std::string read_text(const fs::path& path) {
 void check_image_file(const fs::path& image, std::uint64_t minimum_size) {
     std::error_code ec;
     std::string ext = image.extension().string();
+
     std::transform(ext.begin(), ext.end(), ext.begin(), [](unsigned char c) {
         return static_cast<char>(std::tolower(c));
     });
@@ -336,82 +731,23 @@ IsoImage open_image(const fs::path& image) {
 
 Identity identify(const IsoImage& iso, std::span<const GameVersion> known) {
     Identity id;
+
     id.volume = iso.volume_id();
-    const IsoEntry* cnf_entry = iso.find("SYSTEM.CNF");
+    const BootFiles files = read_boot_files(iso);
 
-    // Without SYSTEM.CNF there is no way to tell which executable the disc boots.
-    if (cnf_entry == nullptr) {
-        throw ExtractError(ErrorCode::NoBootExecutable, "no SYSTEM.CNF");
-    }
-
-    std::optional<SystemCnf> cnf;
-    std::vector<u8> boot;
-
-    // Reading the boot files can fail on a damaged image: report it as a read error.
-    try {
-        const std::vector<u8> text = iso.read_file(*cnf_entry);
-        cnf = SystemCnf::parse({reinterpret_cast<const char*>(text.data()), text.size()});
-
-        // SYSTEM.CNF without a BOOT2 line does not name an executable to boot.
-        if (!cnf) {
-            throw ExtractError(ErrorCode::NoBootExecutable, "SYSTEM.CNF has no BOOT2 line");
-        }
-
-        const IsoEntry* boot_entry = iso.find(cnf->boot);
-
-        // The executable the file names must be on the disc itself.
-        if (boot_entry == nullptr) {
-            throw ExtractError(
-                ErrorCode::NoBootExecutable,
-                std::format("SYSTEM.CNF boots {}, which is not on the disc", cnf->boot)
-            );
-        }
-
-        boot = iso.read_file(*boot_entry);
-    } catch (const IoError& e) {
-        throw ExtractError(ErrorCode::CannotRead, e.what());
-    } catch (const assets::AssetError& e) {
-        throw ExtractError(ErrorCode::CannotRead, e.what());
-    }
-
-    id.serial = cnf->serial;
-    id.disc_version = cnf->version;
-    id.vmode = cnf->vmode;
-    id.boot_size = boot.size();
-    id.boot_sha1 = to_hex(sha1(boot));
-    Game game{};
-
-    // The serial alone tells which game it is, even for a build the tables do not know yet.
-    if (assets::game_of_serial(id.serial, game)) {
-        id.game = game;
-    }
-
-    // A version is known only when both the serial and the boot executable's hash match the table.
-    for (const GameVersion& v : known) {
-        // Serial and hash must both match: the same serial can be a different build of the
-        // executable.
-        if (lower_equal(v.serial, id.serial) && v.boot_sha1 == id.boot_sha1) {
-            id.version = &v;
-            id.game = v.game;
-        }
-    }
-
-    // A known serial of a table passed in (tests) names its game too.
-    if (!id.game) {
-        // No exact version matched: fall back to the serial, so the report can still name the game.
-        for (const GameVersion& v : known) {
-            // Same serial, different boot executable: the game is known but not the build.
-            if (lower_equal(v.serial, id.serial)) {
-                id.game = v.game;
-            }
-        }
-    }
+    id.serial = files.cnf.serial;
+    id.disc_version = files.cnf.version;
+    id.vmode = files.cnf.vmode;
+    id.boot_size = files.boot.size();
+    id.boot_sha1 = to_hex(sha1(files.boot));
+    name_the_build(id, known);
 
     return id;
 }
 
 DiscReport disc_report(const Identity& id) {
     DiscReport d;
+
     d.serial = id.serial;
     d.boot_sha1 = id.boot_sha1;
     d.game = id.game ? std::string(assets::game_name(*id.game)) : "unknown";
@@ -464,6 +800,7 @@ const GameVersion& validate(const Identity& id, std::string_view game) {
 // of copying.
 std::string contents_hash(std::span<const std::pair<std::string, std::string>> file_sha1s) {
     std::vector<std::pair<std::string, std::string>> sorted(file_sha1s.begin(), file_sha1s.end());
+
     std::sort(sorted.begin(), sorted.end());
     Sha256 hash;
 
@@ -486,57 +823,18 @@ BuildInfo extract_disc(const Options& options, Reporter& report) {
 
     report.progress(Stage::Identify, 0, 1, "SYSTEM.CNF");
     const Identity id = identify(iso, options.known);
+
     report.progress(Stage::Identify, 1, 1, id.serial);
     report.disc(disc_report(id));
-
-    // A disc that is not the wanted game and version is reported with the line a maintainer would
-    // add to game.json.
-    if (id.version == nullptr || assets::game_name(id.version->game) != options.game) {
-        report.info(
-            "If this is a genuine disc OpenRAC does not know yet, a maintainer can add it to "
-            "games/<game>/game.json:"
-        );
-        report.info(
-            std::format(
-                "{{\"serial\": {}, \"boot\": {{\"sha1\": {}, \"size\": {}}}}}",
-                json_string(id.serial),
-                json_string(id.boot_sha1),
-                id.boot_size
-            )
-        );
-    }
-
+    report_build_to_add(id, options.game, report);
     const GameVersion& version = validate(id, options.game);
-
-    std::vector<const IsoEntry*> files;
-    std::uint64_t total = 0;
-
-    // Go through the disc's file table: refuse unsafe names before anything is written.
-    for (const IsoEntry& e : iso.entries()) {
-        // Directories have no data: only their files are copied.
-        if (e.is_directory) {
-            continue;
-        }
-
-        const std::string rel = e.path.starts_with('/') ? e.path.substr(1) : e.path;
-
-        // A name OpenRAC would not write (a path component like ".." or odd characters) is refused
-        // outright.
-        if (!safe_name(rel)) {
-            throw ExtractError(
-                ErrorCode::NotIso, std::format("a file name OpenRAC will not write: {}", rel)
-            );
-        }
-
-        files.push_back(&e);
-        total += e.size;
-    }
+    const CopyList list = list_files(iso);
 
     report.info(
         std::format(
             "{}: {} files on the disc, boot executable {}",
             options.image.filename().string(),
-            files.size(),
+            list.files.size(),
             id.serial
         )
     );
@@ -544,53 +842,14 @@ BuildInfo extract_disc(const Options& options, Reporter& report) {
     const fs::path iso_data = options.proj / "iso_data";
     const fs::path temp = iso_data / "_temp";
     const fs::path final_dir = iso_data / options.game;
+
     make_dirs(iso_data);
-    check_space(iso_data, total);
+    check_space(iso_data, list.total);
     remove_dir(temp);
     make_dirs(temp);
+    const FileHashes hashes = copy_files(iso, list, temp, report);
 
-    std::vector<std::pair<std::string, std::string>> hashes;
-    std::uint64_t done = 0;
-
-    // Copy every file, hashing it as it is read so the contents hash needs no second pass.
-    for (const IsoEntry* e : files) {
-        const std::string rel = e->path.substr(1);
-        report.progress(Stage::Copy, done, total, rel);
-
-        // A read failure in one file ends the whole extraction, and says which file.
-        try {
-            hashes.emplace_back(
-                rel,
-                copy_range(
-                    iso,
-                    std::uint64_t{e->lba} * kSectorSize,
-                    e->size,
-                    temp / rel,
-                    [&](std::uint64_t n) {
-                        done += n;
-                        report.progress(Stage::Copy, done, total, rel);
-                    }
-                )
-            );
-        } catch (const IoError& err) {
-            throw ExtractError(ErrorCode::CannotRead, std::format("{}: {}", rel, err.what()));
-        } catch (const assets::AssetError& err) {
-            throw ExtractError(ErrorCode::CannotRead, std::format("{}: {}", rel, err.what()));
-        }
-
-        report.info(std::format("  {}: {} bytes", rel, e->size));
-    }
-
-    report.progress(Stage::Copy, total, total, "");
-
-    // The boot executable was hashed while copied: it must still be the build.
-    for (const auto& [path, sha] : hashes) {
-        // The boot executable is checked against the build's hash once more, after it was copied.
-        if (lower_equal(fs::path(path).filename().string(), id.serial) && sha != id.boot_sha1) {
-            throw ExtractError(ErrorCode::CannotRead, "the boot executable read back differently");
-        }
-    }
-
+    check_boot_read_back(hashes, id);
     report.info(
         std::format(
             "validated: {} ({}, {}), boot executable SHA-1 matches games/{}/game.json",
@@ -602,17 +861,13 @@ BuildInfo extract_disc(const Options& options, Reporter& report) {
     );
 
     link_or_copy(fs::absolute(options.image), temp / "disc.iso", report);
-    BuildInfo info;
-    info.serial = id.serial;
-    info.version = std::string(version.key);
-    info.boot_sha1 = id.boot_sha1;
-    info.files = hashes.size();
-    info.contents = contents_hash(hashes);
-    info.image = options.image.filename().string();
+    BuildInfo info = build_info(options, id, version, hashes);
+
     write_text(temp / "buildinfo.json", build_info_json(info));
     remove_dir(final_dir);
     rename_to(temp, final_dir);
     report.info(std::format("extracted to {}", final_dir.string()));
+
     return info;
 }
 
@@ -631,29 +886,14 @@ void decompile_disc(const Options& options, Reporter& report) {
         );
     }
 
-    const std::string key = json_field(read_text(in / "buildinfo.json"), "version");
-    const GameVersion* version = nullptr;
-
-    // The version is found by the key that buildinfo.json recorded.
-    for (const GameVersion& v : options.known) {
-        // Match the recorded key against the table the caller passed in.
-        if (v.key == key) {
-            version = &v;
-        }
-    }
-
-    // A key not in the table: the extraction came from an unknown version.
-    if (version == nullptr) {
-        throw ExtractError(ErrorCode::DecompileFailed, std::format("buildinfo.json names {}", key));
-    }
-
-    const DiscLayout& layout = disc_layout(*version);
+    const GameVersion& version = recorded_version(in, options.known);
+    const DiscLayout& layout = disc_layout(version);
 
     // A version whose disc layout is not known cannot be unpacked yet.
     if (!layout.known) {
         throw ExtractError(
             ErrorCode::NotYet,
-            std::format("--decompile: the disc layout of {} is not known yet", version->key)
+            std::format("--decompile: the disc layout of {} is not known yet", version.key)
         );
     }
 
@@ -665,91 +905,16 @@ void decompile_disc(const Options& options, Reporter& report) {
     // errors below.
     try {
         const Disc disc(open_image(image), layout);
-        // What is written: the table of contents and every level's own files.
-        // Everything else (movies, music, speech, global lumps) stays in
-        // disc.iso and is indexed by its place there.
-        std::vector<DiscFile> written;
-        std::vector<DiscFile> indexed;
-
-        // Sort the disc's archive files into the ones written out and the ones that stay in
-        // disc.iso.
-        for (const DiscFile& f : disc.archive_files()) {
-            const bool level_file =
-                f.path.starts_with("levels/") && f.path.find('/', 10) == std::string::npos;
-            (f.path == "toc.bin" || level_file ? written : indexed).push_back(f);
-        }
-
-        std::uint64_t total = 0;
-
-        // The total is only the bytes to be written, for the progress and the space check.
-        for (const DiscFile& f : written) {
-            total += f.bytes;
-        }
-
-        make_dirs(out_root);
-        // Unpacked lumps are several times their packed size.
-        check_space(out_root, total * 4);
-        remove_dir(temp);
-        make_dirs(temp);
-
-        std::uint64_t done = 0;
-        std::string index = "# path\toffset in disc.iso\tbytes\n";
-
-        // The files to be written are copied out of the disc image, with progress against the
-        // total.
-        for (const DiscFile& f : written) {
-            copy_range(disc.iso(), f.offset, f.bytes, temp / f.path, [&](std::uint64_t n) {
-                done += n;
-                report.progress(Stage::Decompile, done, total, f.path);
-            });
-            index += std::format("{}\t{}\t{}\n", f.path, f.offset, f.bytes);
-        }
-
-        // The files that stay in disc.iso are only listed with their place there.
-        for (const DiscFile& f : indexed) {
-            index += std::format("{}\t{}\t{}\n", f.path, f.offset, f.bytes);
-        }
-
-        write_text(temp / "lumps.tsv", index);
-        report.info(
-            std::format(
-                "  {} files written, {} lumps indexed in lumps.tsv", written.size(), indexed.size()
-            )
-        );
-
-        // Each level's compressed lumps, unpacked.
-        std::size_t unpacked = 0;
-
-        // Unpack the compressed lumps of every level in the disc, one level at a time.
-        for (const u32 id : disc.level_ids()) {
-            const LevelFiles level = disc.level(id);
-            const fs::path dir = temp / std::format("levels/{:02}/unpacked", id);
-            auto unpack = [&](std::string_view name, const std::optional<std::vector<u8>>& lump) {
-                // Only lumps that are really compressed need unpacking; others are left as they
-                // are.
-                if (lump && is_wad(*lump)) {
-                    write_file(dir / std::format("{}.bin", name), wad_decompress(*lump));
-                    ++unpacked;
-                }
-            };
-            unpack("core_data", level.core_data);
-            unpack("gameplay_ntsc", level.gameplay_ntsc);
-            unpack("gameplay_pal", level.gameplay_pal);
-
-            // The HUD banks are a list: each one is named by its position.
-            for (std::size_t i = 0; i < level.hud_banks.size(); ++i) {
-                unpack(std::format("hud_bank_{}", i), level.hud_banks[i]);
-            }
-
-            report.progress(Stage::Decompile, total, total, std::format("levels/{:02}", id));
-        }
+        const DiscSplit split = split_files(disc);
+        const std::uint64_t total = write_files(disc, split, out_root, temp, report);
+        const std::size_t unpacked = unpack_levels(disc, temp, total, report);
 
         report.info(std::format("  {} lumps unpacked", unpacked));
         write_text(
             temp / "decompileinfo.json",
             std::format(
                 "{{\n  \"version\": {},\n  \"format\": 1,\n  \"levels\": {}\n}}\n",
-                json_string(version->key),
+                json_string(version.key),
                 disc.level_ids().size()
             )
         );
@@ -793,6 +958,7 @@ int run(const Options& options, Reporter& report) {
     }
 
     report.done();
+
     return 0;
 }
 

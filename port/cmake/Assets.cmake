@@ -173,6 +173,12 @@ if(extractor_sources)
     add_executable(openrac-extractor extract/main.cpp)
     target_link_libraries(openrac-extractor PRIVATE openrac_extract)
     openrac_warnings(openrac-extractor)
+    # The program's command line and exit statuses, pinned for the extractor's refactor.
+    find_package(Python3 COMPONENTS Interpreter QUIET)
+    if(Python3_FOUND)
+      add_test(NAME extract_cli COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_extractor_cli.py" "$<TARGET_FILE:openrac-extractor>")
+    endif()
   endif()
   openrac_add_module_tests(extract openrac_extract)
 endif()

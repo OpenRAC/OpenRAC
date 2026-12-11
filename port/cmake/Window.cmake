@@ -1165,7 +1165,16 @@ endif()
 target_link_libraries(viewer_test PRIVATE openrac_viewer_lib openrac_game_rac1_profile openrac_platform)
 openrac_warnings(viewer_test)
 add_test(NAME viewer COMMAND viewer_test "${CMAKE_CURRENT_BINARY_DIR}/viewer_test_level")
-set_tests_properties(viewer PROPERTIES SKIP_RETURN_CODE 77)
+set_tests_properties(viewer PROPERTIES SKIP_RETURN_CODE 77 FIXTURES_SETUP viewer_level)
+# The program itself, on the level the viewer test writes: the command lines it takes, its exit
+# statuses and a headless screenshot, pinned for the viewer's refactor.
+find_package(Python3 COMPONENTS Interpreter QUIET)
+if(Python3_FOUND)
+  add_test(NAME viewer_cli COMMAND "${Python3_EXECUTABLE}"
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_viewer_cli.py" "$<TARGET_FILE:openrac-viewer>"
+    "${CMAKE_CURRENT_BINARY_DIR}/viewer_test_level")
+  set_tests_properties(viewer_cli PROPERTIES SKIP_RETURN_CODE 77 FIXTURES_REQUIRED viewer_level)
+endif()
 
 # The tests that draw, again on an OpenGL ES 3.2 context (OPENRAC_GL_API=es: what Android draws
 # with, docs/port/ANDROID.md), through the system driver's ES support (Mesa's in CI): the loader's

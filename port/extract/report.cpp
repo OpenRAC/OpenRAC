@@ -113,7 +113,7 @@ void Reporter::progress(
 ) {
     // A person reads the info lines instead of progress.
     if (!m_json) {
-        return;  // a person reads the info lines
+        return;
     }
 
     const auto now = std::chrono::steady_clock::now();
@@ -223,6 +223,7 @@ std::string json_string(std::string_view text) {
     }
 
     out += '"';
+
     return out;
 }
 
