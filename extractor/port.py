@@ -42,7 +42,7 @@ from levelwrite import PANORAMA, STORED_W, LevelWriter, chunk_terrain, problem_s
 from level import CLANK_TEXTURE, SHIP_TEXTURE, Level
 from lighting import light_bank, light_shrub_instance, light_tie_instance
 from mesh import Mesh
-from moby_class import MobyClass, moby_classes
+from moby_class import BANGLE_CLASSES, MobyClass, moby_classes
 from mobys import moby_class_names, moby_instances
 from shrubs import billboard_mesh, shrub_billboard_fades, shrub_class_normals, shrub_classes, shrub_instances
 from sky import Sky, level_sky, panorama
@@ -99,7 +99,9 @@ FORMAT = 4
 # ties.tie_mesh): the dropship's hull, see-through before.
 # Going Commando 21: the flight's flagged ship parts follow the selected paint, including occupied
 # texture slots. 22: his other looks in the flights too, so he wears his armour there.
-GAME_FORMATS = {"rac2": 22, "rac3": 18}
+# Up Your Arsenal 19: the moby classes' other palettes (manifest "moby_palettes"; moby_class.
+# class_palettes): the multiplayer troopers in their team's colour, not all in palette 0's blue.
+GAME_FORMATS = {"rac2": 22, "rac3": 19}
 
 
 def levels_format(game: str) -> int:
@@ -180,6 +182,8 @@ class PortLevelWriter(LevelWriter):
         self.classes = {"tie": {}, "shrub": {}, "moby": {}}
         self.placements = {"format": levels_format(self.fmt.game), "ties": [], "shrubs": [], "mobys": []}
         self.sky = None
+        # The moby classes' other palettes (write_mobys): manifest "moby_palettes".
+        self.moby_palettes = []
 
     def write(self, lod: int) -> dict:
         level, fmt = self.level, self.fmt
@@ -317,6 +321,19 @@ class PortLevelWriter(LevelWriter):
             if class_id in names:
                 entry["name"] = names[class_id]
             self.classes["moby"][str(class_id)] = entry
+        # Up Your Arsenal's palettes (moby_class.class_palettes): each palette's textures beside the
+        # class's own, and the images to swap on the class's model and its bangles' for a moby that
+        # picks it (the port copies those models: scene/level.cpp, read_moby_palettes).
+        for class_id, moby in models.items():
+            parts = [class_id] + [BANGLE_CLASSES + class_id * 16 + b for b in range(16)
+                                  if BANGLE_CLASSES + class_id * 16 + b in models]
+            for palette, textures in sorted(moby.palettes.items()):
+                swaps = {}
+                for number, texture in sorted(textures.items()):
+                    name = f"moby_palette_{class_id}_{palette}_{number:04}"
+                    self.textures[name] = texture
+                    swaps[f"textures/moby_{number:04}.png"] = f"textures/{name}.png"
+                self.moby_palettes.append({"classes": parts, "palette": palette, "textures": swaps})
         self.placements["mobys"] = [
             {"index": p["index"], "class": p["class_id"], "matrix": p["matrix"], "rotation": list(p["rotation"]),
              "scale": p["scale"], "colour": p["fields"].get("colour"), "fields": finite(p["fields"])}
@@ -384,6 +401,8 @@ class PortLevelWriter(LevelWriter):
             manifest["ship_paints"] = {"texture": f"textures/{ship}.png", "paints": paints}
         if skins:
             manifest["clank_skins"] = {"texture": f"textures/{clank}.png", "skins": skins}
+        if self.moby_palettes:
+            manifest["moby_palettes"] = self.moby_palettes
         bake_inputs = write_bake_inputs(self.level, self.dir)
         write_bake_profile(self.level, self.dir)
         if bake_inputs:

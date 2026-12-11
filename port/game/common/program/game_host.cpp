@@ -1077,6 +1077,35 @@ void openrac_game_pad_after_mods(int port, uint8_t* report, int size) {
     });
 }
 
+void openrac_game_text_input(int on) {
+    c_boundary::call("openrac_game_text_input", [&] {
+#ifdef OPENRAC_FRONTEND
+        // Only the window has a keyboard.
+        if (g_window) {
+            frontend::set_typing(on != 0);
+        }
+#endif
+        (void)on;
+    });
+}
+
+int openrac_game_text_take(uint32_t* codes, int max) {
+    int taken = 0;
+
+    c_boundary::call("openrac_game_text_take", [&] {
+#ifdef OPENRAC_FRONTEND
+        // Only the window has a keyboard.
+        if (g_window && codes != nullptr && max > 0) {
+            taken = frontend::take_typed(codes, max);
+        }
+#endif
+        (void)codes;
+        (void)max;
+    });
+
+    return taken;
+}
+
 void openrac_game_set_motors(int port, int small_motor, int large_motor) {
     c_boundary::call("openrac_game_set_motors", [&] {
 #ifdef OPENRAC_FRONTEND

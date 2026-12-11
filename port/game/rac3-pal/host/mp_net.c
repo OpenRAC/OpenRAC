@@ -1322,6 +1322,17 @@ static void srv_ensure(void) {
     srv_end();
 }
 
+/* The lobby channel's name, as the game reads it: "CY", the picked city's place in the city list
+ * (its LocationID less 40, lobby_reply_locations) in eight hex digits, a space, then the channel's
+ * number at +0xB. The city lobby (L39_006BD408) finds its city by that number and a created game
+ * (L39_0069AEF0) takes its city from it; with a name the game does not know as a city's, the city
+ * lobby went straight back to ONLINE PLAY. The channel picker (L39_006DB948) reads the number. */
+static void lobby_channel_name(char* out, size_t size) {
+    const int k =
+        net_login.picked >= 0 && net_login.picked < lobby.regions_count ? net_login.picked : 0;
+    snprintf(out, size, "CY%08X %02X", (unsigned)k, 0u); /* the lobby shows channel 0 as "[1]" */
+}
+
 /* The city the game picked (LOBBY_CHANNEL_FILTER_SET_REQUEST's city bits): its game server from
  * now on. Another city's link is closed, unless this console is in a game there. */
 static void lobby_pick_city(const uint8_t* req, size_t size) {
@@ -2351,13 +2362,39 @@ static void lobby_request(int cls, int type, const uint8_t* req, size_t size) {
                 fprintf(stderr, "[info] rac3: online: lobby world filter %s\n", hex);
             }
             break;
-        case LOBBY_CHANNEL_LIST_REQUEST: /* one numbered channel ("%02X" at name + 0xB) */
+        case LOBBY_CHANNEL_LIST_REQUEST: { /* one numbered channel ("%02X" at name + 0xB) */
+            char name[32];
+            lobby_channel_name(name, sizeof name);
             put32(reply + 0x1C, M_WORLD_LOBBY);
             put16(reply + 0x20, (int16_t)(room.count + 1));
             put16(reply + 0x22, 256);
             put32(reply + 0x28, 1);
-            put_text(reply + 0x3C, "OpenRAC CH 01", 64);
+            put_text(reply + 0x3C, name, 64);
             break;
+        }
+        case LOBBY_CHANNEL_INFO_REQUEST: { /* the city lobby and a created game read the name */
+            char name[32];
+            lobby_channel_name(name, sizeof name);
+            put_text(reply + 0x1C, name, 64);
+            put32(reply + 0x5C, room.count + 1);
+            put32(reply + 0x60, 256);
+            break;
+        }
+        case LOBBY_CHANNEL_PLAYER_LIST_REQUEST: { /* the city lobby's PLAYERS: this player */
+            /* The server keeps no list of who is in a city's lobby, so the list is this player:
+             * +0x1C the account, +0x20 the name (the list's text), then the online state the
+             * lobby copies whole (+0x40 in the chat world, +0x44 the lobby's world, +0x48 no game,
+             * +0x4C the lobby's name). */
+            char name[32];
+            lobby_channel_name(name, sizeof name);
+            put32(reply + 0x1C, net_login.direct ? srv.session : net_login.account);
+            put_text(reply + 0x20, lobby.name, 32);
+            put32(reply + 0x40, 2);
+            put32(reply + 0x44, M_WORLD_LOBBY);
+            put32(reply + 0x48, -1);
+            put_text(reply + 0x4C, name, 64);
+            break;
+        }
         case LOBBY_CHANNEL_CREATE_REQUEST:
             put32(reply + 0x1C, M_WORLD_LOBBY);
             break;

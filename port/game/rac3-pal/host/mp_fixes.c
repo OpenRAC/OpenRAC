@@ -39,14 +39,20 @@
  * - A remote gadget event (a shot; the local ones come with no message) arrives with the net time
  *   it should run at, which on a relay is in the future or the past of this client's clock: it
  *   runs now.
+ * - Input lag: the console's own players' pads reach the game 5 ticks late (2 with three or four
+ *   players on the console); they reach it at once (game fix fix_mp_input_delay).
+ * - The camera's slow ease-in: a right-stick turn takes 15 ticks to reach full tilt's speed; its
+ *   steps are three times as large (game fix fix_mp_camera_ease).
  *
  * OPENRAC_RAC3_MP_STOCK=1 runs the game's own code with none of these; OPENRAC_RAC3_MP_FIXES_LOG=1
- * logs each fix the first times it acts. */
+ * logs each fix the first times it acts. The last two are also the player's game fixes
+ * (port/game/rac3/differences.json): on by default, and the launcher can turn each off. */
 #include <stdint.h>
 #include <stdio.h>
 
 #include "mp/game_protos.h"
 #include "mp_wide.h"
+#include "openrac/game_host.h"
 #include "openrac/guest.h"
 #include "openrac/host_env.h"
 #include "rac3_version.h"
@@ -122,6 +128,8 @@ enum fix_kind {
     FIX_GADGET_EVENT_TIME,
     FIX_GAME_TIME,
     FIX_HEAD_POINT,
+    FIX_INPUT_DELAY,
+    FIX_CAMERA_EASE,
     FIX_KINDS
 };
 
@@ -139,6 +147,8 @@ static const char* const FIX_NAMES[FIX_KINDS] = {
     "remote gadget event time",
     "net updated in a state that skips it",
     "camera head point from an empty camera matrix",
+    "a local player's input delay",
+    "the camera's slow ease-in",
 };
 
 static int fixes_on(void) {
@@ -474,6 +484,75 @@ static float fix_head_point(int map, int player, float (*game)(int)) {
     return result;
 }
 
+/* A game fix the player can turn off (port/game/rac3/differences.json), on only with the others. */
+static int game_fix_on(const unsigned char** flag, const char* key) {
+    if (*flag == NULL) {
+        *flag = openrac_game_fix(key);
+    }
+    return fixes_on() && **flag != 0;
+}
+
+/* ---- Input lag: a local player's pad delay ----
+ * The pad's reader (level 39's 0x005C34A8) keeps the last seven samples of the pad (a ring at
+ * pad +0x34C, its analog values +0x38C) and hands the game the one pad +0x568 ticks old: every
+ * button and both sticks. The local player's constructor (0x00661A40) sets that delay through
+ * 0x005C2FA8: 2 with three or four players on the console, else the word the map's start
+ * (0x0061C118) sets to 5 (0x001D5A50): 100 ms on PAL. A local gadget event (a shot) is stamped
+ * with the net time it runs at, now + the delay * 20 ms (0x00672DD8), so the other consoles run
+ * it when the shooter's own does; on the port a remote event runs as it arrives (above). The delay
+ * is set to none: the sample read is this tick's, the event's time now. */
+static int fix_pad_delay(int map, int pad, int delay, int (*game)(int, int)) {
+    static const unsigned char* fix;
+    if (delay > 0 && game_fix_on(&fix, "fix_mp_input_delay")) {
+        delay = 0;
+        fixed(FIX_INPUT_DELAY, map);
+    }
+    return game(pad, delay);
+}
+
+/* ---- The camera's slow ease-in ----
+ * The camera's steer by the right stick (level 39's 0x00595C18, a + 0x11A0 its body) moves the
+ * yaw rate (+0x44) toward the stick's target a step a tick and drops it at once when the stick
+ * goes back: at full tilt (|x| > 0.99) toward +0x48 (7.2 degrees a tick) by +0x50, below it toward
+ * +0x4C * x|x| by +0x54 * |x|, the pitch rate toward +0x68 * y|y| by +0x6C; the steps and tops
+ * both times the camera speed setting's scale. Full tilt reaches its speed in 15 ticks (0.3 s on
+ * PAL), the rest in about 11, the pitch in 20. The body's init (level 1's 0x00412E70) sets these
+ * once; around each steer the three steps are three times as large, put back after it. */
+#define CAMERA_YAW_STEP_FULL 0x50u /* a float: the yaw rate's step at full tilt */
+#define CAMERA_YAW_STEP 0x54u      /* a float: below full tilt, times |x| */
+#define CAMERA_PITCH_STEP 0x6Cu    /* a float: the pitch rate's step, times |y| */
+#define CAMERA_EASE 3.0f
+
+static int fix_camera_steer(
+    int map,
+    int body,
+    int pad,
+    int pos,
+    int target,
+    int up,
+    int mode,
+    float dt,
+    int (*game)(int, int, int, int, int, int, float)
+) {
+    static const unsigned char* fix;
+    const gaddr b = (gaddr)body;
+    if (b == 0 || !game_fix_on(&fix, "fix_mp_camera_ease")) {
+        return game(body, pad, pos, target, up, mode, dt);
+    }
+    const float yaw_full = GREF(float, b + CAMERA_YAW_STEP_FULL);
+    const float yaw = GREF(float, b + CAMERA_YAW_STEP);
+    const float pitch = GREF(float, b + CAMERA_PITCH_STEP);
+    GREF(float, b + CAMERA_YAW_STEP_FULL) = yaw_full * CAMERA_EASE;
+    GREF(float, b + CAMERA_YAW_STEP) = yaw * CAMERA_EASE;
+    GREF(float, b + CAMERA_PITCH_STEP) = pitch * CAMERA_EASE;
+    const int result = game(body, pad, pos, target, up, mode, dt);
+    GREF(float, b + CAMERA_YAW_STEP_FULL) = yaw_full;
+    GREF(float, b + CAMERA_YAW_STEP) = yaw;
+    GREF(float, b + CAMERA_PITCH_STEP) = pitch;
+    fixed(FIX_CAMERA_EASE, map);
+    return result;
+}
+
 #define MP_FIX(                                                                                    \
     m,                                                                                             \
     equip,                                                                                         \
@@ -494,7 +573,9 @@ static float fix_head_point(int map, int player, float (*game)(int)) {
     pad_update,                                                                                    \
     head_point,                                                                                    \
     end_results,                                                                                   \
-    profile_reset                                                                                  \
+    profile_reset,                                                                                 \
+    pad_delay,                                                                                     \
+    camera_steer                                                                                   \
 )                                                                                                  \
     int mp_func_L##m##_##equip(int a0) {                                                           \
         return fix_equip(m, a0, mp_func_L##m##_##equip##__game);                                   \
@@ -555,6 +636,14 @@ static float fix_head_point(int map, int player, float (*game)(int)) {
     int mp_func_L##m##_##end_results(int a0) {                                                     \
         return fix_end_results(                                                                    \
             a0, mp_func_L##m##_##end_results##__game, mp_func_L##m##_##profile_reset               \
+        );                                                                                         \
+    }                                                                                              \
+    int mp_func_L##m##_##pad_delay(int a0, int a1) {                                               \
+        return fix_pad_delay(m, a0, a1, mp_func_L##m##_##pad_delay##__game);                       \
+    }                                                                                              \
+    int mp_func_L##m##_##camera_steer(int a0, int a1, int a2, int a3, int a4, int a5, float a6) {  \
+        return fix_camera_steer(                                                                   \
+            m, a0, a1, a2, a3, a4, a5, a6, mp_func_L##m##_##camera_steer##__game                   \
         );                                                                                         \
     }
 

@@ -4618,6 +4618,50 @@ class FromAssembly(unittest.TestCase):
         self.assertEqual(self.last_report["assembly_signature_drops"], {})
         self.assertRegex(self.last_generated, r"int func_00100600\(int a0, int a1\) \{")
 
+    # The slot's address taken by a move from $sp: Up Your Arsenal's profile editor (level 39's
+    # 0x006B7DB0) saves its event, $a1, at 0($sp) and hands $sp on as the event's address; the
+    # hero's rotate (0x006331D0) keeps its angles, $f12 and up, so.
+    FRAME_MOVE = {
+        "func_00100600": (0x100600, """
+            addiu $29, $29, -32
+            sq $31, 16($29)
+            sw $5, 0($29)
+            jal func_00100700
+            daddu $4, $29, $0
+            lq $31, 16($29)
+            jr $31
+            addiu $29, $29, 32
+        """),
+        "func_00100700": FRAME_ADDRESS["func_00100700"],
+    }
+    FRAME_MOVE_FLOATS = {
+        "func_00100600": (0x100600, """
+            addiu $29, $29, -32
+            sq $31, 16($29)
+            swc1 $f12, 0($29)
+            swc1 $f13, 4($29)
+            jal func_00100700
+            or $4, $29, $0
+            lq $31, 16($29)
+            jr $31
+            addiu $29, $29, 32
+        """),
+        "func_00100700": FRAME_ADDRESS["func_00100700"],
+    }
+
+    def test_signature_check_counts_a_parameter_read_through_a_moved_stack_pointer(self):
+        check = dict(ASM_CONFIG["asm"], signature_check=True)
+        self.run_asm(self.FRAME_ADDRESS_C, self.FRAME_MOVE, symbols={"func_00100700": 0x100700},
+                     config=dict(ASM_CONFIG, asm=check))
+        self.assertEqual(self.last_report["assembly_signature_drops"], {})
+        self.assertRegex(self.last_generated, r"int func_00100600\(int a0, int a1\) \{")
+
+    def test_live_arguments_count_floats_read_through_a_moved_stack_pointer(self):
+        live = dict(ASM_CONFIG["asm"], signature_check=True, live_arguments=True)
+        self.run_asm(self.FRAME_ADDRESS_C, self.FRAME_MOVE_FLOATS, symbols={"func_00100700": 0x100700},
+                     config=dict(ASM_CONFIG, asm=live))
+        self.assertRegex(self.last_generated, r"int func_00100600\([^)]*float a\d, float a\d\) \{")
+
     def test_branches_and_delay_slots(self):
         # sum of n..1, the counter decremented in the delay slot after the test read it; a likely
         # branch whose delay slot runs only when it is taken.

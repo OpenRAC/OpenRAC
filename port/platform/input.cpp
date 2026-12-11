@@ -17,6 +17,9 @@
 namespace openrac::platform {
 namespace {
 
+// The most codes typed and not taken (set_typing()) kept: more are dropped.
+constexpr std::size_t kTypedMax = 64;
+
 // A button of the gamepad down, a stick or a trigger well out (a trigger only pressed in: some
 // rest below zero).
 bool held(SDL_Gamepad* g) {
@@ -429,7 +432,128 @@ void Input::key_down(const SDL_Event& event) {
         m_switch.key(static_cast<int>(event.key.scancode), event.key.timestamp);
     }
 
+    // Typing: the keys that edit the text rather than type a character, repeats too (a held
+    // Backspace keeps deleting). SDL's text input gives the characters.
+    if (m_typing && m_typed.size() < kTypedMax) {
+        switch (event.key.key) {
+            case SDLK_BACKSPACE:
+                m_typed.push_back(8);
+                break;
+            case SDLK_TAB:
+                m_typed.push_back(9);
+                break;
+            case SDLK_RETURN:
+            case SDLK_KP_ENTER:
+                m_typed.push_back(10);
+                break;
+            case SDLK_ESCAPE:
+                m_typed.push_back(27);
+                break;
+            default:
+                break;
+        }
+    }
+
     m_touch.hide();
+}
+
+void Input::text_input(const SDL_Event& event) {
+    // Not typing: text input SDL had on for another (the overlay's text fields) is not the game's.
+    if (!m_typing || event.text.text == nullptr) {
+        return;
+    }
+
+    // The text is UTF-8: each character's code point, a malformed byte skipped.
+    const auto* s = reinterpret_cast<const unsigned char*>(event.text.text);
+
+    while (*s != 0 && m_typed.size() < kTypedMax) {
+        const unsigned char lead = *s++;
+        int more = 0;
+        std::uint32_t code = 0;
+
+        // The lead byte says how many continuation bytes follow.
+        if (lead < 0x80) {
+            code = lead;
+        } else if ((lead & 0xE0) == 0xC0) {
+            code = lead & 0x1Fu;
+            more = 1;
+        } else if ((lead & 0xF0) == 0xE0) {
+            code = lead & 0x0Fu;
+            more = 2;
+        } else if ((lead & 0xF8) == 0xF0) {
+            code = lead & 0x07u;
+            more = 3;
+        } else {
+            continue;  // a stray continuation byte
+        }
+
+        bool whole = true;
+
+        // The continuation bytes, each 10xxxxxx.
+        for (int i = 0; i < more; ++i) {
+            if ((*s & 0xC0) != 0x80) {
+                whole = false;
+                break;
+            }
+
+            code = (code << 6) | (*s++ & 0x3Fu);
+        }
+
+        // A character cut short is dropped.
+        if (whole) {
+            m_typed.push_back(code);
+        }
+    }
+}
+
+void Input::set_typing(bool on) {
+    SDL_Window* window = SDL_GetKeyboardFocus();
+
+    // On: SDL's text input in the window with the keyboard (again, if something else turned it
+    // off since). With no window focused it waits for the next call.
+    if (on) {
+        if (window != nullptr && !SDL_TextInputActive(window) && SDL_StartTextInput(window)) {
+            m_started_text = true;
+        }
+
+        // From the frame typing starts, what the keys held press is held back.
+        if (!m_typing) {
+            m_typing = true;
+            m_typed.clear();
+        }
+
+        return;
+    }
+
+    // Already off.
+    if (!m_typing) {
+        return;
+    }
+
+    m_typing = false;
+    m_typed.clear();
+
+    // SDL's text input off again, if this turned it on.
+    if (m_started_text) {
+        if (window != nullptr) {
+            SDL_StopTextInput(window);
+        }
+
+        m_started_text = false;
+    }
+
+    // The Return or Escape that ended the typing is not also Start, nor a letter still held a
+    // button.
+    hold_back_held();
+}
+
+int Input::take_typed(std::uint32_t* out, int max) {
+    const int n = std::min(max, static_cast<int>(m_typed.size()));
+
+    std::copy_n(m_typed.begin(), n, out);
+    m_typed.erase(m_typed.begin(), m_typed.begin() + n);
+
+    return n;
 }
 
 void Input::gamepad_button_down(const SDL_Event& event) {
@@ -518,6 +642,10 @@ void Input::handle_event(const SDL_Event& event) {
         // Another device in use: the on-screen pad is put away until the screen is touched again.
         case SDL_EVENT_KEY_DOWN:
             key_down(event);
+            break;
+        // Typed text, while the game types (set_typing()).
+        case SDL_EVENT_TEXT_INPUT:
+            text_input(event);
             break;
         case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
             gamepad_button_down(event);
@@ -1342,7 +1470,8 @@ void Input::refresh_pads() {
         }
 
         // A mod that took the keyboard presses pad 0 only: as player 2 the keys keep the table.
-        if (keyboard_here && (m_keyboard_table || port != 0) && !m_capturing) {
+        // While the game types (set_typing()) the keys type, and press no button.
+        if (keyboard_here && (m_keyboard_table || port != 0) && !m_capturing && !m_typing) {
             apply_keys(m_bindings[static_cast<std::size_t>(port)], keys, pad);
         }
 

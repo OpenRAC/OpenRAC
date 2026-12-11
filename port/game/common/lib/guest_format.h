@@ -17,7 +17,8 @@ extern "C" {
 #endif
 
 /* Formats `format` with `args` into `out`: the conversions d i u x X o c s f e g % with flags,
- * width and precision (l and h are skipped: the game's int and long arrive as host ints). A %s
+ * width and precision, a width or precision of * taking the next argument, an int (l and h are
+ * skipped: the game's int and long arrive as host ints). A %s
  * argument is a game address. At most `size` - 1 characters are written and `out` is terminated;
  * returns the count written. */
 int openrac_guest_vformat(char* out, size_t size, const char* format, va_list args);

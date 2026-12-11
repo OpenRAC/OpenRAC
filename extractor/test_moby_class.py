@@ -2,14 +2,16 @@
 
 from dataclasses import replace
 import struct
+from types import SimpleNamespace
 import unittest
 
-from formats import FormatError
+from formats import FormatError, Texture
 import games
 from gltf import Gltf
 from mesh import Mesh
 from level import CLANK_TEXTURE, SCENE_TEXTURES, SHIP_TEXTURE, scene_classes
-from moby_class import BANGLE_CLASSES, UNTEXTURED, bangle_classes, bangles, moby_class, moby_classes
+from moby_class import (BANGLE_CLASSES, HEADER_SIZE, UNTEXTURED, bangle_classes, bangles, class_palettes,
+                        moby_class, moby_classes)
 from glb_check import attribute, read_glb
 
 
@@ -196,6 +198,20 @@ class LaterGameTests(unittest.TestCase):
         whole = moby_class(bytes(data), REMAP, "moby_42", fmt=fmt)
         self.assertEqual(parts[BANGLE_CLASSES + 42 * 16 + 1].mesh.positions[:4], whole.mesh.positions[:4])
         self.assertIsNone(parts[BANGLE_CLASSES + 42 * 16 + 1].metal)
+
+    def test_palettes_are_textures_of_their_own(self):
+        # Up Your Arsenal: header byte 0xb counts the textures (high nibble) and their palettes
+        # (low); the CLUTs sit before the texture table (+0x20), each texture's own first.
+        own, red = bytes(range(256)) * 4, bytes((0x80, 0, 0, 0x80)) * 256
+        data = bytearray(HEADER_SIZE + 16 + 2 * 1024 + 16)
+        data[0xb] = 0x12
+        struct.pack_into("<i", data, 0x20, HEADER_SIZE + 16 + 2 * 1024)
+        data[HEADER_SIZE + 16:HEADER_SIZE + 16 + 1024] = own
+        data[HEADER_SIZE + 16 + 1024:HEADER_SIZE + 16 + 2048] = red
+        level = SimpleNamespace(textures={("moby", 5): Texture(2, 2, bytes(4), own)})
+        self.assertEqual(class_palettes(level, bytes(data), REMAP), {1: {5: Texture(2, 2, bytes(4), red)}})
+        data[0xb] = 0x11  # One palette: nothing else to draw it with.
+        self.assertEqual(class_palettes(level, bytes(data), REMAP), {})
 
 
 class BoundTextureTests(unittest.TestCase):

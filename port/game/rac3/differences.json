@@ -25,6 +25,28 @@
       "refs": ["port/game/rac3-pal/host/wide_view.c"]
     },
     {
+      "id": "mp-input-delay",
+      "kind": "fix",
+      "group": "gameplay",
+      "name": "Multiplayer input lag",
+      "discs": ["pal", "ntsc"],
+      "original": "In a multiplayer match the pads of the console's own players reach the game late: 5 ticks with one or two players on the console (100 ms on PAL, 83 ms on NTSC-U), 2 with three or four. The pad's reader keeps its last seven samples and hands the game the one that many ticks old, and a local shot's event is stamped that much later for the other consoles.",
+      "port": "The console's own players' pads reach the game with no delay, as in the single-player levels, and their shots' events are stamped now (a remote event runs as it arrives on the port in any case). Off, the delay comes back.",
+      "setting": {"key": "fix_mp_input_delay", "default": true},
+      "refs": ["port/game/rac3-pal/host/mp_fixes.c"]
+    },
+    {
+      "id": "mp-camera-ease",
+      "kind": "fix",
+      "group": "gameplay",
+      "name": "Multiplayer camera",
+      "discs": ["pal", "ntsc"],
+      "original": "The multiplayer camera eases into a turn by a small step a tick: 15 ticks (0.3 s on PAL) to full tilt's speed, about 11 below full tilt, 20 to look up or down at full speed. It stops at once.",
+      "port": "The camera takes steps three times as large, so a turn reaches the stick's speed in 5, 4 and 7 ticks; the speeds themselves and the stop are the game's. Off, the game's ease-in.",
+      "setting": {"key": "fix_mp_camera_ease", "default": true},
+      "refs": ["port/game/rac3-pal/host/mp_fixes.c"]
+    },
+    {
       "id": "wide-picture",
       "kind": "port",
       "name": "Wider pictures",

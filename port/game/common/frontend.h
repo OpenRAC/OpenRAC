@@ -368,6 +368,12 @@ bool pad(int port, std::uint16_t* buttons, std::uint8_t analog[4]);
 // The game's motor commands for a port's pad (openrac_game_set_motors), for the input to play.
 void set_motors(int port, bool small, std::uint8_t large);
 
+// The game types (openrac_game_text_input): the keyboard types rather than presses the pad
+// (platform::Input::set_typing).
+void set_typing(bool on);
+// Takes up to `max` codes typed (openrac_game_text_take, platform::Input::take_typed).
+int take_typed(std::uint32_t* codes, int max);
+
 // A mod's motor values for a port's pad (openrac_api.set_motors), played with the game's: each
 // motor the stronger. `owner` is the mod; drop_mod_motors forgets its values (null: every mod's).
 void set_mod_motors(const void* owner, int port, bool small_motor, std::uint8_t large_motor);

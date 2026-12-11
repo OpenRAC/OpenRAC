@@ -58,6 +58,9 @@ FIXED = [
     ("00670D90", "net", "rac3EndResultsMap", "wrap",
      "the match's end (the results block, the winner): slots 8 and up in a wide room"),
     ("005778C8", "", "", "ref", "a local player's profile reset (func_L01_003F1F60)"),
+    ("005C2FA8", "gameplay", "rac3PadInputDelayMap", "wrap",
+     "a local player's pad input delay (its constructor sets it)"),
+    ("00595C18", "gameplay", "rac3CameraSteerMap", "wrap", "the camera's steer by the right stick"),
 ]
 
 BEGIN = "# --- the stock-bug fixes' rows: written by mp/fixes.py, do not edit by hand ---"

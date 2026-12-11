@@ -42,7 +42,7 @@ as lumps (`lumps/`), `sectors.tsv` (the map the game reads its sectors by), the 
 I5BOOTN.ELF's records unpacked (`programs/*.records`, which LoadExecPS2 copies in: `host/exec.c`),
 `buildinfo.json`, and the image, which only the level tools read;
 *Build the game* runs `tools/build_port.py rac3-pal --disc {disc}`; *Get the levels ready* reads
-the levels into `assets/port/rac3/pal` (`levels-17.json`), and *Play* runs
+the levels into `assets/port/rac3/pal` (`levels-19.json`), and *Play* runs
 `openrac-rac3-pal --data {data} --window --levels {root}/assets/port/rac3/pal` after a warning that
 the port is early. The game draws a level's world from them ([Drawing the levels](#drawing-the-levels)).
 
@@ -153,7 +153,11 @@ The menus' level is the multiplayer program's own copy of the front end's routin
 (the catalogue's frontbin rows at level 39's places, frontbin's font print `func_0038E7E8` at
 `0x00592238`) is wrapped in `host/ui2d.c` (list cursor `0x0024CAD0`), its KickVif0Chain and WAD decompressor are the
 boot program's host C (`host/mp.c`), and the window draws its picture as the 2D path alone
-(`profile.cpp` `level_is_menus`). The menus run and take the pad: the network notice, LOCAL PLAY's
+(`profile.cpp` `level_is_menus`). The few mobys the menus draw (the profile editor's skin
+preview, `func_L39_006B7EB0`: the skin and the gun in its hand) go through level 39's MobyProc,
+which is the maps' (`host/mp_maps.c`, `mp/libraries.tsv`): drawn natively with the camera the menu
+set. Run as the game's, it built VU1 packets the port does not draw, and the preview's box stayed
+empty. The menus run and take the pad: the network notice, LOCAL PLAY's
 CREATE GAME page and its options, and EXIT MULTIPLAYER, which starts `SCES_524.56` again through
 its boot screens to the main menu (`menus.py`'s `multiplayer` route).
 
@@ -217,8 +221,13 @@ light left lit, a remote sniper shot stopped by a thin wall the shooter's client
 Metropolis's base flag, and the net clock's stalls (turrets waiting on a remote state, a late
 player dropped, the local player stalled on a silent host, a remote shot run at the sender's
 time). The Horizon Private Server project fixed the same bugs for the console; we read its work
-for reference only (CREDITS.md). `OPENRAC_RAC3_MP_STOCK=1` runs the stock code,
-`OPENRAC_RAC3_MP_FIXES_LOG=1` logs each fix as it acts.
+for reference only (CREDITS.md). Two more are the player's game fixes (`differences.json`, on by
+default): `fix_mp_input_delay` (the console's own players' pads read 5 ticks late, 2 with three or
+four players on the console: the pad's reader keeps seven samples and the player's constructor
+sets the delay; in Bakisi Isles a right-stick turn started 7 ticks after the press, 2 with the
+fix, the scripted-press path's own) and `fix_mp_camera_ease` (the right-stick turn's steps three
+times as large: 5 ticks to full tilt's speed, 15 before). `OPENRAC_RAC3_MP_STOCK=1` runs the
+stock code, `OPENRAC_RAC3_MP_FIXES_LOG=1` logs each fix as it acts.
 
 ### Online play
 
@@ -385,7 +394,7 @@ vertical blank callback (`func_0013D208`).
 | `headers/vu0.h` | the vector-library helpers of the decompilation's `include/vu0.h` (asm Clang refuses) in C, read in its place (hostgen.json `headers`) |
 | `host/trig.c`, `host/vu0.c` | VU0 cos/sin (the host's for now) and sceVu0UnitMatrix |
 | `host/ui2d.c` | the 2D layer's routines, wrapped as Going Commando's (rac2/host/ui2d.c): boxes, glyph quads, turned sprites, ring segments, the font's glyphs (drawn from its distance field) and the menus' Widget3D sprites become window records; the levels' copies of them too (below) |
-| `host/mp_ui.c` | the native multiplayer screens over level 39's lobby ([MULTIPLAYER_UI.md](../../../docs/port/MULTIPLAYER_UI.md)): the game lists, the staging room's players and the scoreboard (the port's room's), and the player's own dialog, drawn with the game's own print, colours, highlight bar and sounds; a game list's choice made through the game's own cursor and Cross |
+| `host/mp_ui.c` | the native multiplayer screens over level 39's lobby ([MULTIPLAYER_UI.md](../../../docs/port/MULTIPLAYER_UI.md)): the game lists, the staging room's players and the scoreboard (the port's room's), and the player's own dialog, drawn with the game's own print, colours, highlight bar and sounds; a game list's choice made through the game's own cursor and Cross; and the player's keyboard typing into the game's on-screen keyboard (the USB keyboard's keys it reads, `D_L39_0024D158`) |
 | `host/mp_room.c` | the online room, the port's own (up to 24 players): members from the server's party, each player's name, clan, team, skin and READY, the host's START, the countdown and the results; the host's room writes the settings object the map reads, and answers level 39's slot update and slot searches ([rac3-mp-wide-rooms.md](../../../docs/handoff/notes/rac3-mp-wide-rooms.md) section 9) |
 | `host/hud.c` | the level HUD's sprites as records, and its slots out at the picture's sides with "HUD: Edges" (Going Commando's rac2/host/hud.c) |
 | `host/chain_census.c` | `OPENRAC_RAC3_CHAINS` (a rough census: it reads image data inside DIRECT as VIF codes) |
@@ -671,7 +680,14 @@ stars and galaxy (below). (18) marks the tie materials the game blends opaque wh
 alpha (ALPHA_1 0x20, Cs; glTF extras `"opaque"`, `extractor/ties.py`), which the window draws solid
 where a picture below full alpha would make a material part-transparent: the Galactic Rangers'
 dropship on Veldin is three ties (6759, 6760 and 6762, moved with it by the game and drawn with the
-mobys) whose hull pictures are at alpha 0x0B to 0x1E, and it was see-through.
+mobys) whose hull pictures are at alpha 0x0B to 0x1E, and it was see-through. (19) adds the moby
+classes' other palettes (manifest `"moby_palettes"`, `extractor/moby_class.py` `class_palettes`):
+a class's header byte 0xB counts its textures and the palettes of each, and a moby with +0x7E bit 7
+set is drawn with palette (+0x7E >> 4) & 7, which MobyProc uploads over the textures' CLUTs. The
+multiplayer troopers (class 4255 and its part 4254) pick their team's each frame: 0 blue, 1 red,
+2 grey (unclaimed). The window draws such a moby with a copy of its class's model wearing that
+palette's pictures (`scene/level.cpp` `read_moby_palettes`, `profile.cpp` `moby_palette`); the
+export had palette 0 alone, and every trooper was blue.
 
 ## The loading screen
 
