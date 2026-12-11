@@ -2483,6 +2483,31 @@ public:
         }
     }
 
+    // Since 1.43: whether the port offers items of the pause menu's Specials page
+    // (ui_specials_item()).
+    bool has_specials_items() const {
+        return has_ui() && m_api->api_minor >= 43
+               && m_api->size >= offsetof(openrac_api, ui_specials_item) + sizeof(void*);
+    }
+
+    // Since 1.43: adds an item named `label` at the bottom of the Specials page of the pause menu in
+    // a level, opening `page`. Throws openrac::Error when refused. Only during load.
+    void ui_specials_item(const char* label, const UiPage& page) {
+        if (!has_specials_items()) {
+            throw Error("ui_specials_item: requires interface 1.43");
+        }
+
+        // Refused once load is over, with no label or another mod's page, and past the most.
+        if (const int result = m_api->ui_specials_item(m_handle, label, page.id());
+            result != OPENRAC_HOOK_OK) {
+            throw Error(
+                result == OPENRAC_HOOK_TOO_LATE
+                    ? "ui_specials_item: refused (only during load)"
+                    : "ui_specials_item: refused (no label, not the mod's page, or too many)"
+            );
+        }
+    }
+
     // Since 1.9: whether the port offers the level's scenes (scene_playing(), play_scene()).
     bool has_scenes() const {
         return has_world() && m_api->size >= offsetof(openrac_api, play_scene) + sizeof(void*);

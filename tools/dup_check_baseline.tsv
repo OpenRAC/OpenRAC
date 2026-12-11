@@ -256,7 +256,7 @@ port/game/common/mod_scripts.cpp	port/game/common/mod_scripts.cpp	9c98abb875a495
 port/game/common/mod_scripts.cpp	port/game/common/mods.cpp	c84bd7f55cb1f54eed9ef91c
 port/game/common/mod_scripts.h	sdk/include/openrac/openrac_mod.h	3b206efd71c92616c40ab2b5
 port/game/common/mod_ui.cpp	port/game/common/mod_ui.cpp	199a6588a1ee2b437aa48fd9
-port/game/common/mod_ui.cpp	port/game/common/mod_ui.cpp	4cf2b0ecd228dcd57d4a87e0
+port/game/common/mod_ui.cpp	port/game/common/mod_ui.cpp	98dd3af7751af4c5eca6316f	the front end's pages and the game's own menus each step the cursor with Up and Down, for their own page and cue
 port/game/common/program/game_host.cpp	port/game/common/program/game_host.cpp	4dbd08c287cfdd3280e5f9d9
 port/game/rac1-jp/hand/game_fastfunc.c	port/game/rac1-jp/hand/game_fastfunc.c	7c99e01e873e81cddd7b105f
 port/game/rac1-jp/hand/game_fastfunc.c	port/game/rac1-jp/hand/overlays_shared_fastfunc_001FEF78.c	fe65b3980ce0a8aea759069a
@@ -1422,7 +1422,6 @@ port/game/rac2/host/enemy_copies.c	port/game/rac2/host/enemy_copies.c	fa2f09c158
 port/game/rac2/host/font.c	port/game/rac2/host/font.c	34f9d0fdb65902efe22ab402
 port/game/rac2/host/handasm.c	port/game/rac2/host/handasm.c	1c5e8e24c60fcf712d948808
 port/game/rac2/host/handasm.c	port/game/rac2/host/handasm.c	3903bcdee11936cd8ed3c8ac
-port/game/rac2/host/mod_pages.c	port/game/rac2/host/mod_pages.c	1e89d9f89e6e5e36530619d9
 port/game/rac2/host/picture.c	port/game/rac3-pal/host/movie.c	1e18daa9de7862f7911de45c
 port/game/rac2/host/picture.c	port/game/rac3-pal/host/movie.c	32ce96c811cbd682f2cb6b85
 port/game/rac2/host/picture.c	port/game/rac3-pal/host/picture.c	235d008e118b6e3fb85ef79e
