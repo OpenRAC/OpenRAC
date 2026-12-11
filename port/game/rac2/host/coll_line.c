@@ -34,12 +34,15 @@ int func_002761F8(int from, int to, int mode, int moby, int x) {
     if (!(cells > CELLS_HELD)) {
         return func_002761F8__game(from, to, mode, moby, x);
     }
+
     GFRAME(cut, 16);
     float* end = (float*)G(cut);
     const float s = CELLS_HELD / cells;
+
     end[0] = a[0] + d[0] * s;
     end[1] = a[1] + d[1] * s;
     end[2] = a[2] + d[2] * s;
     end[3] = b[3];
+
     return func_002761F8__game(from, (int)cut, mode, moby, x);
 }

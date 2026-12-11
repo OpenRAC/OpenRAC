@@ -57,6 +57,7 @@ static gaddr hand_moby(void) {
 static void run_list(void (*run)(void)) {
     float taller;
     const float wider = wide_wider_for(&g_fix_liquids, "fix_wide_liquids", &taller);
+
     wide_run_list(run, wider, taller);
 }
 
@@ -68,13 +69,17 @@ uint32_t rac2_draw_list;
 static void run_callbacks(uint32_t list, gaddr count_at, gaddr functions, gaddr arguments) {
     const gaddr outer = rac2_draw_owner;
     const uint32_t outer_list = rac2_draw_list;
+
     rac2_draw_list = list;
     const gaddr hero = hero_moby(), hand = hand_moby();
     const rac2_strip_anchor none = {0, 0};
+
     for (int index = 0; index < GREF(int, count_at); ++index) {
         const gaddr argument = GREF(gaddr, arguments + (gaddr)index * 4u);
+
         rac2_draw_owner = argument;
         const rac2_strip_anchor anchor = rac2_strip_anchor_of(argument, hero, hand);
+
         /* The sent list is one tick behind the native mobys (measured: frontend quad generations). */
         if (anchor.moby != 0) {
             put_attachment_marker(anchor);
@@ -88,6 +93,7 @@ static void run_callbacks(uint32_t list, gaddr count_at, gaddr functions, gaddr 
             put_attachment_marker(none);
         }
     }
+
     rac2_draw_owner = outer;
     rac2_draw_list = outer_list;
 }
@@ -172,6 +178,7 @@ void func_003136D0(gaddr moby) {
     if (g_effects++ == 0) {
         g_effect_wider = wide_wider_for(&g_fix_orbs, "fix_wide_nanotech_orbs", &g_effect_taller);
     }
+
     func_003136D0__hooked(moby);
     g_effects--;
 }
@@ -184,6 +191,7 @@ void func_L04_003C3BA0(gaddr moby) {
     if (g_effects++ == 0) {
         g_effect_wider = wide_wider_for(&g_fix_effects, "fix_wide_moby_effects", &g_effect_taller);
     }
+
     func_L04_003C3BA0__game(moby);
     g_effects--;
 }

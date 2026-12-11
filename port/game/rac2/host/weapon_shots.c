@@ -167,6 +167,7 @@ int rac2_shot_kind(int oclass) {
             return k;
         }
     }
+
     return -1;
 }
 
@@ -175,11 +176,13 @@ int rac2_shot_kind(int oclass) {
 static void rotate_about(float v[3], const float axis[3], float angle) {
     const float c = cosf(angle), s = sinf(angle);
     const float d = axis[0] * v[0] + axis[1] * v[1] + axis[2] * v[2];
+
     const float x[3] = {
         axis[1] * v[2] - axis[2] * v[1],
         axis[2] * v[0] - axis[0] * v[2],
         axis[0] * v[1] - axis[1] * v[0],
     };
+
     for (int i = 0; i < 3; ++i) {
         v[i] = v[i] * c + x[i] * s + axis[i] * d * (1.0f - c);
     }
@@ -188,14 +191,17 @@ static void rotate_about(float v[3], const float axis[3], float angle) {
 void rac2_shot_turn(float v[3], const float forward[3], float yaw, float pitch) {
     static const float up[3] = {0.0f, 0.0f, 1.0f};
     float f[3] = {forward[0], forward[1], forward[2]};
+
     rotate_about(v, up, yaw);
     rotate_about(f, up, yaw);
     /* Across the turned forward, level: forward x up. A shot straight up or down has none. */
     float across[3] = {f[1], -f[0], 0.0f};
     const float length = sqrtf(across[0] * across[0] + across[1] * across[1]);
+
     if (pitch == 0.0f || length < 1e-6f) {
         return;
     }
+
     across[0] /= length;
     across[1] /= length;
     /* About forward x up, a positive angle lifts forward toward up. */
@@ -218,6 +224,7 @@ static float length3(const float v[3]) {
 
 static int in_level(void) {
     const int level = openrac_game_loaded_overlay();
+
     return level >= 0 && level < RAC2_LEVELS;
 }
 
@@ -225,26 +232,34 @@ static int table(gaddr* base, gaddr* end) {
     if (!in_level()) {
         return 0;
     }
+
     *base = GREF(gaddr, MOBY_BASE);
     *end = GREF(gaddr, MOBY_END);
+
     return *base != 0 && *end > *base && (*end - *base) % MOBY_SIZE == 0;
 }
 
 static int32_t slot_of(gaddr moby) {
     gaddr base, end;
+
     if (!table(&base, &end) || !rac2_moby_slot(moby)) {
         return -1;
     }
+
     const uint32_t slot = (moby - base) / MOBY_SIZE;
+
     return slot < SLOTS ? (int32_t)slot : -1;
 }
 
 static gaddr moby_at(int32_t slot) {
     gaddr base, end;
+
     if (slot < 0 || !table(&base, &end)) {
         return 0;
     }
+
     const gaddr m = base + (gaddr)slot * MOBY_SIZE;
+
     return m < end && rac2_moby_live(m) ? m : 0;
 }
 
@@ -256,11 +271,13 @@ static int alive(gaddr moby, int16_t oclass) {
 /* The moby in the hero's hand, when it is a slot of the table. */
 static gaddr hand(void) {
     const gaddr m = in_level() ? GREF(gaddr, HERO_ITEM_MOBY) : 0;
+
     return rac2_moby_slot(m) ? m : 0;
 }
 
 static int32_t hand_item(void) {
     const int32_t item = GREF(int32_t, HERO_ITEM_ID);
+
     return item >= 0 && item < ITEMS ? item : -1;
 }
 
@@ -342,6 +359,7 @@ static void looks_reset(void) {
         look_item[i] = -1;
         look_class[i] = -1;
     }
+
     memset(particle_tagged, 0, sizeof particle_tagged);
     looks_ready = 1;
 }
@@ -351,25 +369,32 @@ static int32_t look_of(gaddr moby) {
     if (moby == 0) {
         return -1;
     }
+
     if (moby == hand()) {
         return hand_item();
     }
+
     const int32_t slot = slot_of(moby);
+
     if (slot < 0 || !looks_ready || look_item[slot] < 0
         || look_class[slot] != GREF(int16_t, moby + MOBY_OCLASS)) {
         return -1;
     }
+
     return look_item[slot];
 }
 
 static void give_look(gaddr moby, int32_t item) {
     const int32_t slot = slot_of(moby);
+
     if (slot < 0 || item < 0 || openrac_game_moby_look == NULL) {
         return;
     }
+
     if (!looks_ready) {
         looks_reset();
     }
+
     if (openrac_game_moby_look(moby, item)) {
         look_item[slot] = (int8_t)item;
         look_class[slot] = GREF(int16_t, moby + MOBY_OCLASS);
@@ -380,8 +405,10 @@ static void note_call(const Call* c) {
     if (own_spawn || c->moby == 0) {
         return;
     }
+
     last_call[c->kind] = *c;
     have_last_call[c->kind] = 1;
+
     if (call_count < CALLS_MAX) {
         calls[call_count++] = *c;
     }
@@ -405,6 +432,7 @@ static gaddr trail_rings(int kind) {
     if (kind == RAC2_SHOT_MINIROCKET) {
         return MINIROCKET_TRAILS;
     }
+
     return kind == RAC2_SHOT_RYNO ? RYNO_TRAILS : 0;
 }
 
@@ -414,12 +442,16 @@ static void trail_own(gaddr m, int kind) {
     const gaddr rings = trail_rings(kind);
     const int32_t slot = slot_of(m);
     const gaddr pvars = slot >= 0 ? rac2_moby_pvars(m, 1) : 0;
+
     if (rings == 0 || slot < 0 || pvars == 0) {
         return;
     }
+
     const int b = kind == RAC2_SHOT_RYNO;
+
     if (trail_block[b] == 0) {
         trail_block[b] = openrac_guest_static(SLOTS * TRAIL_SIZE + TRAIL_SIZE);
+
         if (trail_block[b] == 0) {
             return;
         }
@@ -428,14 +460,19 @@ static void trail_own(gaddr m, int kind) {
     const gaddr first = trail_block[b] + ((rings - trail_block[b]) & (TRAIL_SIZE - 1u));
     const gaddr ring = first + (gaddr)slot * TRAIL_SIZE;
     const gaddr made = rings + (gaddr)GREF(int32_t, pvars + TRAIL_INDEX) * TRAIL_SIZE;
+
     if (!rac2_memory_at(made, TRAIL_SIZE)) {
         return;
     }
+
     float point[4];
+
     memcpy(point, G(made), 16);
+
     for (int i = 0; i < 4; ++i) {
         memcpy(G(ring + (gaddr)i * 16u), point, 16);
     }
+
     GREF(int32_t, pvars + TRAIL_INDEX) = (int32_t)((ring - rings) / TRAIL_SIZE);
 }
 
@@ -443,19 +480,26 @@ static void trail_own(gaddr m, int kind) {
 static void trail_moved(gaddr m, int kind, const float by[3]) {
     const gaddr rings = trail_rings(kind);
     const gaddr pvars = rac2_moby_slot(m) ? rac2_moby_pvars(m, 1) : 0;
+
     if (rings == 0 || pvars == 0) {
         return;
     }
+
     const gaddr ring = rings + (gaddr)GREF(int32_t, pvars + TRAIL_INDEX) * TRAIL_SIZE;
+
     if (!rac2_memory_at(ring, TRAIL_SIZE)) {
         return;
     }
+
     for (int i = 0; i < 4; ++i) {
         float p[3];
+
         read3(p, ring + (gaddr)i * 16u);
+
         for (int k = 0; k < 3; ++k) {
             p[k] += by[k];
         }
+
         write3(ring + (gaddr)i * 16u, p);
     }
 }
@@ -466,25 +510,33 @@ gaddr func_L00_003AB9C0(
     gaddr owner, gaddr pos, gaddr target, gaddr arg, float scale, float lo, float hi, float unused
 ) {
     const gaddr m = func_L00_003AB9C0__game(owner, pos, target, arg, scale, lo, hi, unused);
+
     trail_own(m, RAC2_SHOT_MINIROCKET);
+
     if (m != 0 && !own_spawn) {
         Call c = {RAC2_SHOT_MINIROCKET, m, owner, target, {0}, {0}, {scale, lo, hi, unused}, 0};
+
         copy4(c.v0, pos);
         copy4(c.v1, arg);
         note_call(&c);
     }
+
     return m;
 }
 
 gaddr func_L00_00409E48(gaddr owner, gaddr pos, gaddr target, gaddr color, float height) {
     const gaddr m = func_L00_00409E48__game(owner, pos, target, color, height);
+
     trail_own(m, RAC2_SHOT_RYNO);
+
     if (m != 0 && !own_spawn) {
         Call c = {RAC2_SHOT_RYNO, m, owner, target, {0}, {0}, {height, 0, 0, 0}, 0};
+
         copy4(c.v0, pos);
         copy4(c.v1, color);
         note_call(&c);
     }
+
     return m;
 }
 
@@ -505,10 +557,12 @@ gaddr func_L00_003AA4C8(gaddr pos, gaddr velocity, gaddr unused, gaddr target) {
 #endif
     if (m != 0 && !own_spawn) {
         Call c = {RAC2_SHOT_SEEKER, m, 0, target, {0}, {0}, {0}, mode};
+
         copy4(c.v0, pos);
         copy4(c.v1, velocity);
         note_call(&c);
     }
+
     return m;
 }
 
@@ -516,113 +570,143 @@ gaddr func_L00_003A98E8(
     gaddr pos, gaddr velocity, gaddr owner, float speed, float life, float scale, int mode
 ) {
     const gaddr m = func_L00_003A98E8__game(pos, velocity, owner, speed, life, scale, mode);
+
     if (m != 0 && !own_spawn) {
         Call c = {RAC2_SHOT_HOVERBOMB, m, owner, 0, {0}, {0}, {speed, life, scale, 0}, mode};
+
         copy4(c.v0, pos);
         copy4(c.v1, velocity);
         note_call(&c);
     }
+
     return m;
 }
 
 gaddr func_L00_0038D530(gaddr pos, gaddr velocity) {
     const gaddr m = func_L00_0038D530__game(pos, velocity);
+
     if (m != 0 && !own_spawn) {
         Call c = {RAC2_SHOT_BOMB, m, 0, 0, {0}, {0}, {0}, 0};
+
         copy4(c.v0, pos);
         copy4(c.v1, velocity);
         note_call(&c);
     }
+
     return m;
 }
 
 gaddr func_L00_003EED10(int owner, gaddr pos, gaddr direction) {
     const gaddr m = func_L00_003EED10__game(owner, pos, direction);
+
     if (m != 0 && !own_spawn) {
         Call c = {RAC2_SHOT_GRAVITY_BOMB, m, (gaddr)owner, 0, {0}, {0}, {0}, 0};
+
         copy4(c.v0, pos);
         copy4(c.v1, direction);
         note_call(&c);
     }
+
     return m;
 }
 
 int func_L00_003FE2D0(int owner, int pos, int velocity) {
     const int m = func_L00_003FE2D0__game(owner, pos, velocity);
+
     if (m != 0 && !own_spawn) {
         Call c = {RAC2_SHOT_BOUNCER, (gaddr)m, (gaddr)owner, 0, {0}, {0}, {0}, 0};
+
         copy4(c.v0, (gaddr)pos);
         copy4(c.v1, (gaddr)velocity);
         note_call(&c);
     }
+
     return m;
 }
 
 gaddr func_L00_00398810(gaddr pos, gaddr direction) {
     const gaddr m = func_L00_00398810__game(pos, direction);
+
     if (m != 0 && !own_spawn) {
         Call c = {RAC2_SHOT_DECOY, m, 0, 0, {0}, {0}, {0}, 0};
+
         copy4(c.v0, pos);
         copy4(c.v1, direction);
         note_call(&c);
     }
+
     return m;
 }
 
 gaddr func_L00_00387CA8(gaddr pos, gaddr velocity) {
     const gaddr m = func_L00_00387CA8__game(pos, velocity);
+
     if (m != 0 && !own_spawn) {
         Call c = {RAC2_SHOT_MINITURRET, m, 0, 0, {0}, {0}, {0}, 0};
+
         copy4(c.v0, pos);
         copy4(c.v1, velocity);
         note_call(&c);
     }
+
     return m;
 }
 
 /* CreateMoby: what a moby's update makes takes that moby's look (its blast, its debris). */
 gaddr func_0029EFD0(int oclass) {
     const gaddr m = func_0029EFD0__game(oclass);
+
     if (m != 0) {
         rac2_copy_slot_taken(m);
     }
+
     /* A new moby in a slot: the look of the one before is not its own. */
     if (m != 0 && looks_ready) {
         const int32_t slot = slot_of(m);
+
         if (slot >= 0) {
             look_item[slot] = -1;
         }
     }
+
     if (m != 0 && updating != 0) {
         updating_made = 1;
+
         if (openrac_game_moby_look != NULL) {
             give_look(m, look_of(updating));
         }
     }
+
     return m;
 }
 
 /* part_alloc: so does a particle (its trail, sparks and smoke, those that outlive it too). */
 gaddr func_002B9030(int tag) {
     const gaddr record = func_002B9030__game(tag);
+
     if (record == 0 || openrac_game_particle_look == NULL) {
         return record;
     }
+
     const gaddr base = GREF(gaddr, PARTICLE_BASE);
     const uint32_t index = (record - base) / PARTICLE_SIZE;
     const int indexed = record >= base && index < PARTICLES;
     const int32_t item = updating != 0 ? look_of(updating) : -1;
+
     if (item >= 0) {
         openrac_game_particle_look(record, item);
+
         if (indexed) {
             particle_tagged[index / 8] |= (uint8_t)(1u << (index % 8));
         }
     } else if (!indexed || (particle_tagged[index / 8] & (1u << (index % 8))) != 0) {
         openrac_game_particle_look(record, -1);
+
         if (indexed) {
             particle_tagged[index / 8] &= (uint8_t)~(1u << (index % 8));
         }
     }
+
     return record;
 }
 
@@ -645,50 +729,64 @@ static Status* status_of(gaddr moby) {
             return &statuses[i];
         }
     }
+
     return NULL;
 }
 
 int rac2_moby_status(int32_t slot, uint32_t status, int32_t ticks) {
     const gaddr m = moby_at(slot);
+
     if (m == 0 || m == GREF(gaddr, RAC2_g_pHeroMoby) || status > OPENRAC_MOBY_STATUS_SLOW_THIRD) {
         return 0;
     }
+
     Status* s = status_of(m);
+
     if (status == OPENRAC_MOBY_STATUS_NONE || ticks <= 0) {
         if (s != NULL) {
             s->status = OPENRAC_MOBY_STATUS_NONE;
             s->moby = 0;
         }
+
         return 1;
     }
+
     if (s == NULL) {
         for (int i = 0; i < OPENRAC_MOBY_STATUS_MAX && s == NULL; ++i) {
             if (statuses[i].status == OPENRAC_MOBY_STATUS_NONE) {
                 s = &statuses[i];
             }
         }
+
         if (s == NULL) {
             return 0;
         }
+
         s->impact = -1;
     }
+
     s->moby = m;
     s->oclass = GREF(int16_t, m + MOBY_OCLASS);
     s->status = (uint8_t)status;
     s->ticks = ticks;
+
     return 1;
 }
 
 /* The hit the impact queue holds for `moby`: its entry and damage, -1 for none. */
 static int32_t pending_impact(gaddr moby) {
     const uint8_t index = GREF(uint8_t, moby + MOBY_IMPACT);
+
     if (index >= IMPACT_ENTRIES) {
         return -1;
     }
+
     const gaddr entry = IMPACT_QUEUE + (gaddr)index * IMPACT_SIZE;
+
     if (GREF(gaddr, entry + IMPACT_OWNER) != moby) {
         return -1;
     }
+
     return (int32_t)((uint32_t)index << 16 | (GREF(uint32_t, entry + IMPACT_DAMAGE) >> 16));
 }
 
@@ -696,19 +794,24 @@ static int32_t pending_impact(gaddr moby) {
  * one tick in two or three, or for a hit. */
 static int status_runs(gaddr moby) {
     Status* s = status_of(moby);
+
     if (s == NULL) {
         return 1;
     }
+
     if (s->oclass != GREF(int16_t, moby + MOBY_OCLASS) || --s->ticks < 0) {
         s->status = OPENRAC_MOBY_STATUS_NONE;
         s->moby = 0;
         return 1;
     }
+
     const int32_t impact = pending_impact(moby);
+
     if (impact >= 0 && impact != s->impact) {
         s->impact = impact;
         return 1;
     }
+
     switch (s->status) {
         case OPENRAC_MOBY_STATUS_SLOW_HALF:
             return loop_ticks % 2u == 0;
@@ -725,6 +828,7 @@ static int any_status(void) {
             return 1;
         }
     }
+
     return 0;
 }
 
@@ -734,6 +838,7 @@ static Shot* shot_of(gaddr moby) {
             return &shots[i];
         }
     }
+
     return NULL;
 }
 
@@ -741,17 +846,21 @@ static Shot* shot_of(gaddr moby) {
 static void shot_died(Shot* s, int made) {
     s->ended = 1;
     const int kind = s->kind;
+
     s->reason = made ? OPENRAC_SHOT_END_IMPACT : OPENRAC_SHOT_END_GONE;
+
     /* No slot of the table now (a load moved it): gone, where it was last told. */
     if (!rac2_moby_slot(s->moby)) {
         return;
     }
+
     read3(s->last, s->moby + MOBY_POS);
     /* Its slot taken by a moby of another class: its words are the new one's, never read as the
      * shot's. A dead one's pvars word may be anything (a float, 0x4C58xxxx, on a new game started
      * from Yeedil): its timer is read only from pvars in memory. */
     const int same = GREF(int16_t, s->moby + MOBY_OCLASS) == s->oclass;
     const gaddr pvars = same ? rac2_moby_pvars(s->moby, 1) : 0;
+
     if (made
         || ((kind == RAC2_SHOT_MINIROCKET || kind == RAC2_SHOT_RYNO) && same
             && GREF(uint8_t, s->moby + MOBY_HIT) != 0)) {
@@ -769,11 +878,13 @@ static void shot_died(Shot* s, int made) {
  * gate, the statuses and the moby that runs now. */
 void func_L00_0032CF60(void) {
     gaddr last = 0;
+
     /* The copies' squads lists hold only live copies (enemy_copies.h); the death trace's look. */
     rac2_copy_groups_tidy();
     rac2_death_trace_tick();
     GREF(int32_t, LOOP_TARGETS) = 0;
     GREF(gaddr, LOOP_HEAD) = 0;
+
     for (gaddr scan = GREF(gaddr, LOOP_TABLE); GREF(uint8_t, scan + MOBY_STATE) != 0xFF;
          scan += MOBY_SIZE) {
         if ((GREF(uint8_t, scan + MOBY_STATE) & 0x80) == 0
@@ -783,52 +894,69 @@ void func_L00_0032CF60(void) {
             } else {
                 GREF(gaddr, LOOP_HEAD) = scan;
             }
+
             last = scan;
         }
     }
+
     if (last != 0) {
         GREF(gaddr, last + MOBY_NEXT) = 0;
     }
+
     ++loop_ticks;
     const int statused = any_status();
     const int tracking = shot_count > 0;
+
     for (gaddr object = GREF(gaddr, LOOP_HEAD); object != 0;
          object = GREF(gaddr, object + MOBY_NEXT)) {
         if (GREF(int8_t, object + MOBY_STATE) < 0) {
             continue;
         }
+
         if (statused && !status_runs(object)) {
             continue;
         }
+
         int32_t slot = -1;
+
         if (openrac_game_moby_update != NULL) {
             slot = slot_of(object);
+
             if (slot >= 0 && openrac_game_moby_update(slot, 0) != 0) {
                 continue;
             }
         }
+
         if ((GREF(uint16_t, object + MOBY_FLAGS) & FLAG_NO_ANIMATION) == 0) {
             func_002A05A8(object);
         }
+
         updating = object;
         updating_made = 0;
         const gaddr update = GREF(gaddr, object + MOBY_UPDATE);
+
         if (update != 0) {
             openrac_guest_call_a0(update, object);
         }
+
         updating = 0;
+
         if (GREF(int8_t, object + MOBY_STATE) < 0) {
             rac2_copy_gone(object);
         }
+
         if (tracking && GREF(int8_t, object + MOBY_STATE) < 0) {
             Shot* s = shot_of(object);
+
             if (s != NULL) {
                 shot_died(s, updating_made);
             }
         }
+
         if ((GREF(uint16_t, object + MOBY_FLAGS) & FLAG_KEEP_MATRIX) == 0) {
             func_002A0F48(object);
         }
+
         if (slot >= 0) {
             openrac_game_moby_update(slot, 1);
         }
@@ -840,9 +968,11 @@ void func_L00_0032CF60(void) {
 /* Room for the vectors a spawn reads (two quadwords), in game memory. */
 static gaddr scratch(void) {
     static gaddr room;
+
     if (room == 0) {
         room = openrac_guest_static(0x40);
     }
+
     return room;
 }
 
@@ -850,10 +980,13 @@ static int may_make(void) {
     if (made_this_tick >= PER_TICK_MAX) {
         return 0;
     }
+
     if (pool_free < 0) {
         int32_t pool[5];
+
         pool_free = rac2_pool_status(pool) > 0 ? pool[2] : 0;
     }
+
     return pool_free > POOL_RESERVE;
 }
 
@@ -861,10 +994,12 @@ static int may_make(void) {
 static gaddr spawn(const Call* c) {
     const gaddr room = scratch();
     const gaddr a0 = room, a1 = room + 0x10u;
+
     memcpy(G(a0), c->v0, 16);
     memcpy(G(a1), c->v1, 16);
     own_spawn = 1;
     gaddr m = 0;
+
     switch (c->kind) {
         case RAC2_SHOT_MINIROCKET:
             m = func_L00_003AB9C0__game(
@@ -898,31 +1033,41 @@ static gaddr spawn(const Call* c) {
         default:
             break;
     }
+
     own_spawn = 0;
     trail_own(m, c->kind);
+
     if (m != 0) {
         ++made_this_tick;
+
         if (pool_free > 0) {
             --pool_free;
         }
     }
+
     return m;
 }
 
 /* Turns a new shot's matrix rows and its pvars' direction (+0x30) by yaw and pitch. */
 static void turn_matrix(gaddr m, float yaw, float pitch) {
     float forward[3];
+
     read3(forward, m + MOBY_FORWARD);
     static const unsigned rows[3] = {MOBY_FORWARD, MOBY_RIGHT, MOBY_UP};
+
     for (int r = 0; r < 3; ++r) {
         float v[3];
+
         read3(v, m + rows[r]);
         rac2_shot_turn(v, forward, yaw, pitch);
         write3(m + rows[r], v);
     }
+
     const gaddr pvars = rac2_moby_pvars(m, 1);
+
     if (pvars != 0) {
         float v[3];
+
         read3(v, pvars + 0x30u);
         rac2_shot_turn(v, forward, yaw, pitch);
         write3(pvars + 0x30u, v);
@@ -933,17 +1078,21 @@ static void turn_matrix(gaddr m, float yaw, float pitch) {
  * length: the rockets', which their spawn aims itself. */
 static void aim_matrix(gaddr m, const float velocity[3]) {
     const float speed = length3(velocity);
+
     if (speed < 1e-6f) {
         return;
     }
+
     const float f[3] = {velocity[0] / speed, velocity[1] / speed, velocity[2] / speed};
     float r[3] = {f[1], -f[0], 0.0f};
     float rl = sqrtf(r[0] * r[0] + r[1] * r[1]);
+
     if (rl < 1e-6f) {
         r[0] = 1.0f;
         r[1] = 0.0f;
         rl = 1.0f;
     }
+
     r[0] /= rl;
     r[1] /= rl;
     const float u[3] =
@@ -952,6 +1101,7 @@ static void aim_matrix(gaddr m, const float velocity[3]) {
     write3(m + MOBY_RIGHT, r);
     write3(m + MOBY_UP, u);
     const gaddr pvars = rac2_moby_pvars(m, 1);
+
     if (pvars != 0) {
         write3(pvars + 0x30u, f);
         GREF(float, pvars + 0x18u) = speed;
@@ -966,30 +1116,38 @@ static Shot* track(gaddr m, int kind, int32_t item, uint32_t flags, gaddr owner,
     if (shot_count >= SHOTS_MAX) {
         /* Drop the ended ones first; past that the oldest is no longer followed. */
         int k = 0;
+
         for (int i = 0; i < shot_count; ++i) {
             if (!shots[i].ended) {
                 shots[k++] = shots[i];
             }
         }
+
         shot_count = k;
+
         if (shot_count >= SHOTS_MAX) {
             memmove(&shots[0], &shots[1], sizeof shots[0] * (SHOTS_MAX - 1));
             --shot_count;
         }
     }
+
     Shot* s = &shots[shot_count++];
+
     memset(s, 0, sizeof *s);
     s->moby = m;
     s->oclass = GREF(int16_t, m + MOBY_OCLASS);
     s->kind = (int8_t)kind;
     s->item = item;
     s->serial = next_serial++;
+
     if (next_serial == 0) {
         next_serial = 1;
     }
+
     s->flags = flags;
     s->owner = owner;
     s->target = target;
+
     return s;
 }
 
@@ -997,20 +1155,27 @@ int32_t rac2_shot_refire(uint32_t serial, float yaw, float pitch) {
     if (firing == NULL || firing_shot == NULL || firing_shot->serial != serial || !may_make()) {
         return -1;
     }
+
     Call c = *firing;
+
     if (KINDS[c.kind].takes_velocity) {
         rac2_shot_turn(c.v1, c.v1, yaw, pitch);
     }
+
     const gaddr m = spawn(&c);
+
     if (m == 0) {
         return -1;
     }
+
     if (!KINDS[c.kind].takes_velocity) {
         turn_matrix(m, yaw, pitch);
     }
+
     GREF(gaddr, m + MOBY_OWNER) = firing_shot->owner;
     track(m, c.kind, firing_shot->item, OPENRAC_WEAPON_SHOT_REFIRED, firing_shot->owner, c.target);
     give_look(m, firing_shot->item);
+
     return slot_of(m);
 }
 
@@ -1029,31 +1194,41 @@ static void ryno_lock(gaddr m, gaddr pvars, gaddr target, const float velocity[3
      * pvars word may hold a float: moby_checks.h); else the rocket's own height. */
     const gaddr info = rac2_target_record(target);
     const float height = info != 0 ? GREF(float, info + 0x10u) : GREF(float, pvars + 0x14u);
+
     float pos[3], up[3], offset[3], at[3];
     read3(pos, target + MOBY_POS);
     read3(up, target + MOBY_UP);
     read3(offset, pvars + 0x40u);
     float last[3];
+
     for (int i = 0; i < 3; ++i) {
         last[i] = pos[i] + up[i] * height;
         at[i] = last[i] + offset[i];
     }
+
     float from[3];
+
     read3(from, m + MOBY_POS);
     float speed = length3(velocity);
+
     if (speed < 1e-6f) {
         speed = GREF(float, pvars + 0x18u);
     }
+
     const float way[3] = {at[0] - from[0], at[1] - from[1], at[2] - from[2]};
     const float d = length3(way);
+
     if (d > 1e-4f && speed > 1e-6f) {
         const float v[3] = {way[0] / d * speed, way[1] / d * speed, way[2] / d * speed};
+
         aim_matrix(m, v);
     }
+
     write3(pvars + 0x00u, last);
     GREF(float, pvars + 0x14u) = height;
     GREF(float, pvars + 0x1Cu) = 0.0f;
     GREF(uint8_t, pvars + 0x26u) = 1;
+
     if (GREF(int16_t, pvars + 0x24u) > RYNO_HOMING_LIFE) {
         GREF(int16_t, pvars + 0x24u) = RYNO_HOMING_LIFE;
     }
@@ -1061,20 +1236,26 @@ static void ryno_lock(gaddr m, gaddr pvars, gaddr target, const float velocity[3
 
 int32_t rac2_shot_spawn_live(const openrac_game_spawn_live* in) {
     const int kind = rac2_shot_kind(in->oclass);
+
     if (kind < 0 || !rac2_in_play()) {
         return -1;
     }
+
     const gaddr gun = in->owner >= 0 ? moby_at(in->owner) : hand();
+
     if (gun == 0 || !may_make()) {
         return -1;
     }
+
     const gaddr target = in->target >= 0 ? moby_at(in->target) : 0;
     Call c;
+
     if (have_last_call[kind]) {
         c = last_call[kind];
     } else {
         memset(&c, 0, sizeof c);
         c.kind = kind;
+
         /* The two rockets' guns call with these (weapon_spawn_muzzle_effect, UpdateLockOnWeapon). */
         if (kind == RAC2_SHOT_MINIROCKET || kind == RAC2_SHOT_RYNO) {
             c.f[0] = 0.5f;
@@ -1085,33 +1266,42 @@ int32_t rac2_shot_spawn_live(const openrac_game_spawn_live* in) {
             c.i = 5;
         } else if (kind == RAC2_SHOT_HOVERBOMB) {
             const gaddr record = rac2_weapon_record(KINDS[kind].item);
+
             c.f[1] = record != 0 ? GREF(float, record + 0x70u) : 1.0f;
             c.f[2] = 1.0f;
         }
     }
+
     c.moby = 0;
     c.owner = gun;
     c.target = target;
     float w = GREF(float, gun + MOBY_POS + 12u);
+
     memcpy(c.v0, in->position, 12);
     c.v0[3] = w;
+
     if (KINDS[kind].takes_velocity) {
         memcpy(c.v1, in->velocity, 12);
         c.v1[3] = 0.0f;
     }
+
     if (kind == RAC2_SHOT_HOVERBOMB) {
         c.f[0] = length3(in->velocity);
     }
+
     const gaddr m = spawn(&c);
+
     if (m == 0) {
         return -1;
     }
+
     if (!KINDS[kind].takes_velocity) {
         aim_matrix(m, in->velocity);
         /* The rockets' spawn tests a line from the gun to the place and, blocked, puts the rocket at
          * the hero to go off there: a rocket made away from the gun (a split, a burst) is where the
          * mod asked, and goes off only when asked. */
         float was[3];
+
         read3(was, m + MOBY_POS);
         write3(m + MOBY_POS, in->position);
         const float by[3] =
@@ -1122,18 +1312,23 @@ int32_t rac2_shot_spawn_live(const openrac_game_spawn_live* in) {
          * update steers only after one (homing_l00_shot_update_3, from its sixth tick): a rocket the
          * mod gives a target is one that homes on it. */
         const gaddr pvars = rac2_moby_pvars(m, 1);
+
         if (target != 0 && pvars != 0 && KINDS[kind].target >= 0
             && GREF(gaddr, pvars + (gaddr)KINDS[kind].target) == 0) {
             GREF(gaddr, pvars + (gaddr)KINDS[kind].target) = target;
         }
+
         if (kind == RAC2_SHOT_RYNO && target != 0 && pvars != 0) {
             ryno_lock(m, pvars, target, in->velocity);
         }
     }
+
     GREF(gaddr, m + MOBY_OWNER) = gun;
     const int32_t item = in->item >= 0 && in->item < ITEMS ? in->item : hand_item();
+
     track(m, kind, item, OPENRAC_WEAPON_SHOT_LIVE, gun, target);
     give_look(m, item);
+
     return slot_of(m);
 }
 
@@ -1141,7 +1336,9 @@ gaddr rac2_weapon_record(int32_t item) {
     if (!in_level() || item < 0 || item >= ITEMS) {
         return 0;
     }
+
     const uint8_t record = GREF(uint8_t, ITEM_RECORDS + (gaddr)item);
+
     return WEAPON_TABLE + (gaddr)record * WEAPON_RECORD_SIZE;
 }
 
@@ -1156,9 +1353,11 @@ void rac2_post_hit(
     const float velocity[3]
 ) {
     static gaddr request;
+
     if (!in_level() || !rac2_moby_live(victim)) {
         return;
     }
+
     if (request == 0) {
         request = openrac_guest_static(0x40);
     }
@@ -1167,15 +1366,19 @@ void rac2_post_hit(
      * shots pass theirs: the hit's own motion, else from where it came to the victim. A place there
      * threw the victim hundreds of units away. */
     float dir[3] = {velocity[0], velocity[1], velocity[2]};
+
     if (dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2] < 1e-6f) {
         for (int i = 0; i < 3; ++i) {
             dir[i] = GREF(float, victim + MOBY_POS + 4u * (gaddr)i) - position[i];
         }
     }
+
     const float len = sqrtf(dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2]);
+
     for (int i = 0; i < 3; ++i) {
         dir[i] = len > 1e-3f ? dir[i] / len : 0.0f;
     }
+
     memset(G(request), 0, 0x40);
     write3(request, dir);
     GREF(gaddr, request + 0x10u) = attacker;
@@ -1191,7 +1394,9 @@ static void tell_end(Shot* s) {
     if (openrac_game_shot_ended == NULL) {
         return;
     }
+
     openrac_game_shot_end e;
+
     memset(&e, 0, sizeof e);
     e.item = s->item;
     e.slot = slot_of(s->moby);
@@ -1207,6 +1412,7 @@ static void tell_end(Shot* s) {
 
 static void tell_fire(const Shot* s, const Call* c, const float direction[3], float speed) {
     openrac_game_weapon_shot shot;
+
     memset(&shot, 0, sizeof shot);
     shot.item = s->item;
     shot.slot = slot_of(s->moby);
@@ -1220,6 +1426,7 @@ static void tell_fire(const Shot* s, const Call* c, const float direction[3], fl
     shot.speed = speed;
     /* A refire adds to the table, which may move it: the callback reads a copy. */
     const Shot told = *s;
+
     firing = c;
     firing_shot = &told;
     openrac_game_weapon_fired(&shot);
@@ -1230,18 +1437,24 @@ static void tell_fire(const Shot* s, const Call* c, const float direction[3], fl
 /* A shot's direction (a unit vector) and speed (units a tick), as its spawn left it. */
 static void heading(const Call* c, gaddr m, float direction[3], float* speed) {
     float v[3];
+
     if (KINDS[c->kind].takes_velocity) {
         memcpy(v, c->v1, sizeof v);
     } else {
         read3(v, m + MOBY_FORWARD);
     }
+
     const float length = length3(v);
+
     for (int i = 0; i < 3; ++i) {
         direction[i] = length > 1e-6f ? v[i] / length : 0.0f;
     }
+
     *speed = KINDS[c->kind].takes_velocity ? length : 0.0f;
+
     if (!KINDS[c->kind].takes_velocity) {
         const gaddr pvars = rac2_moby_pvars(m, 1);
+
         *speed = pvars != 0 ? GREF(float, pvars + 0x18u) : 0.0f;
     }
 }
@@ -1252,8 +1465,10 @@ static void level_left(void) {
             shots[i].ended = 1;
             shots[i].reason = OPENRAC_SHOT_END_LEVEL;
         }
+
         tell_end(&shots[i]);
     }
+
     shot_count = 0;
     call_count = 0;
     memset(have_last_call, 0, sizeof have_last_call);
@@ -1264,15 +1479,19 @@ static void level_left(void) {
 
 void rac2_shots_frame(void) {
     const uint32_t loads = rac2_program_loads();
+
     if (loads != shots_loads || !in_level()) {
         shots_loads = loads;
         level_left();
+
         if (!in_level()) {
             return;
         }
     }
+
     made_this_tick = 0;
     pool_free = -1;
+
     /* Only in play: in a scene, a menu or a program's load (g_nGameState 6, a new game's from a
      * level among them) the table is the game's to rewrite and a shot's slot may hold anything. The
      * shots wait for play; the spawns noted meanwhile are not the hero's shots. */
@@ -1282,56 +1501,75 @@ void rac2_shots_frame(void) {
     }
     /* The ends first: a shot can end in the tick it was made. Then any shot dead by other hands. */
     int k = 0;
+
     for (int i = 0; i < shot_count; ++i) {
         Shot* s = &shots[i];
+
         if (!s->ended && !alive(s->moby, s->oclass)) {
             shot_died(s, 0);
         }
+
         if (s->ended) {
             tell_end(s);
             continue;
         }
+
         shots[k++] = *s;
     }
+
     shot_count = k;
     /* The spawns of the tick: the hero's are told, and followed. */
     const gaddr gun = hand();
     const int32_t item = hand_item();
     int told_item = 0;
     const int count = call_count;
+
     call_count = 0;
+
     for (int i = 0; i < count; ++i) {
         const Call* c = &calls[i];
         const gaddr m = c->moby;
+
         if (gun == 0 || !alive(m, KINDS[c->kind].oclass)) {
             continue;
         }
+
         const gaddr owner = GREF(gaddr, m + MOBY_OWNER);
+
         if (owner != gun && c->owner != gun) {
             continue;
         }
+
         Shot* s = track(m, c->kind, item >= 0 ? item : KINDS[c->kind].item, 0, gun, c->target);
+
         if (s->target == 0 && KINDS[c->kind].target >= 0) {
             const gaddr pvars = rac2_moby_pvars(m, 1);
             const gaddr t = pvars != 0 ? GREF(gaddr, pvars + (gaddr)KINDS[c->kind].target) : 0;
+
             s->target = rac2_moby_slot(t) ? t : 0;
         }
+
         if (openrac_game_moby_look != NULL && look_of(m) < 0) {
             give_look(m, s->item);
         }
+
         told_item = 1;
+
         if (openrac_game_weapon_fired != NULL) {
             float direction[3], speed;
             heading(c, m, direction, &speed);
             tell_fire(s, c, direction, speed);
         }
     }
+
     /* A weapon with no shot of its own: its rounds spent this tick. */
     if (item >= 0) {
         const int32_t ammo = GREF(int32_t, AMMO + (gaddr)item * 4u);
+
         if (item == ammo_item && ammo < ammo_last && !told_item
             && openrac_game_weapon_fired != NULL) {
             openrac_game_weapon_shot shot;
+
             memset(&shot, 0, sizeof shot);
             shot.item = item;
             shot.slot = -1;
@@ -1339,12 +1577,15 @@ void rac2_shots_frame(void) {
             shot.owner = slot_of(gun);
             shot.target = -1;
             shot.flags = OPENRAC_WEAPON_SHOT_ROUNDS;
+
             if (gun != 0) {
                 read3(shot.position, gun + MOBY_POS);
                 read3(shot.direction, HERO + 0x760u);
             }
+
             openrac_game_weapon_fired(&shot);
         }
+
         ammo_item = item;
         ammo_last = ammo;
     } else {

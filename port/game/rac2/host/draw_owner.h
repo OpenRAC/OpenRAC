@@ -38,6 +38,7 @@ static inline gaddr rac2_effect_attachment(gaddr owner) {
     }
 
     uint16_t class_id;
+
     /* Non-moby callback arguments need not be aligned for a 16-bit load. */
     memcpy(&class_id, G(owner + 0xAAu), sizeof(class_id));
 
@@ -48,6 +49,7 @@ static inline gaddr rac2_effect_attachment(gaddr owner) {
 
     /* Intact and floating balls draw a body; fly-in particles do not (seen in game code: func_003136D0). */
     const uint8_t state = GREF(uint8_t, owner + 0x20u);
+
     if (state != 1 && state != 2) {
         return 0;
     }
@@ -75,22 +77,28 @@ typedef struct rac2_strip_anchor {
  * beams started off the gun. Others (trails and beams in the world) stay where the tick has them. */
 static inline rac2_strip_anchor rac2_strip_anchor_of(gaddr owner, gaddr hero, gaddr hand) {
     rac2_strip_anchor anchor = {rac2_effect_attachment(owner), 0};
+
     if (anchor.moby != 0 || owner == 0 || owner > 0x01FFFF00u) {
         return anchor;
     }
+
     if (owner == hero || owner == hand) {
         anchor.moby = owner;
         anchor.position_only = 1;
         return anchor;
     }
+
     uint16_t class_id;
+
     memcpy(&class_id, G(owner + 0xAAu), sizeof(class_id));
+
     /* A live moby of the shield's classes (state +0x20 under 0x80). */
     if ((class_id == RAC2_SHIELD_CHARGER_CLASS || class_id == RAC2_TESLA_BARRIER_CLASS)
         && GREF(uint8_t, owner + 0x20u) < 0x80u) {
         anchor.moby = owner;
         anchor.position_only = 1;
     }
+
     return anchor;
 }
 

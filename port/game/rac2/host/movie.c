@@ -75,9 +75,11 @@ static void movie_overlay(const uint8_t* rgba, int width, int height) {
     if (width > 512 || height > 512) {
         return;
     }
+
     for (int y = 0; y < height; ++y) {
         memcpy(pixels + (size_t)y * 512 * 4, rgba + (size_t)y * width * 4, (size_t)width * 4);
     }
+
     openrac_game_load_picture(&picture, pixels);
 
     movie_strips();
@@ -98,5 +100,6 @@ int func_0034EF58(int first, int second, int pool, int state, int channel, int v
 
     openrac_game_forget_picture(FMV_FRAME_TBP >> 8);
     FMV_GS_BASE = 0;
+
     return result;
 }

@@ -85,6 +85,7 @@ static void draw_markers(float x0, float x1, float y0, float y1, float scale) {
     const int map = GREF(int32_t, MAP_INDEX);
     const int* table;
     uint32_t colour;
+
     if (map == TABORA) {
         table = k_crystals;
         colour = CRYSTAL_COLOUR;
@@ -94,56 +95,98 @@ static void draw_markers(float x0, float x1, float y0, float y1, float scale) {
     } else {
         return;
     }
+
     g_alpha = (unsigned char)(g_rising ? g_alpha + PULSE_UP : g_alpha - PULSE_DOWN);
+
     if (g_alpha < 0x60 || g_alpha > 0xF0) {
         g_rising ^= 1;
+
         if (g_alpha > 0xF0) {
             g_alpha = 0xF0;
         }
+
         if (g_alpha < 0x30) {
             g_alpha = 0x30;
         }
     }
+
     GFRAME(uv, 8);
     const gaddr last = GREF(gaddr, OPENRAC_DATA(MOBY_LAST));
+
     for (int i = 0; table[i] != 0 && i < 10; i++) {
         for (gaddr m = GREF(gaddr, OPENRAC_DATA(MOBY_FIRST)); m < last; m += MOBY_SIZE) {
             const uint8_t state = GREF(uint8_t, m + MOBY_STATE);
-            if (m == 0 || GREF(int16_t, m + MOBY_CLASS) != table[i] || state == 0xFE || state == 0xFD) {
+
+            if (m == 0 || GREF(int16_t, m + MOBY_CLASS) != table[i] || state == 0xFE
+                || state == 0xFD) {
                 continue;
             }
+
             const float mx = GREF(float, m + MOBY_X);
             const float my = GREF(float, m + MOBY_Y);
+
             if (func_00297218(mx, my, uv, uv + 4u, map) == 0) {
                 func_00297FE8(mx, my, uv, uv + 4u, map);
             }
+
             const float u = x0 + GREF(float, uv) * (x1 - x0);
             const float v = y0 + GREF(float, uv + 4u) * (y1 - y0);
+
             if (map == TABORA) {
                 const int px = (int)u >> 4;
                 const uint32_t pulse = (uint32_t)g_alpha << 23;
                 int y = ((int)v >> 4) - 8;
+
                 for (int j = 0; j < 3; j++, y++) {
-                    line(px - SPREAD - j + SHADOW, y + SHADOW, px + SPREAD + j + SHADOW, y + SHADOW,
-                         pulse | 0x80000000u);
+                    line(
+                        px - SPREAD - j + SHADOW,
+                        y + SHADOW,
+                        px + SPREAD + j + SHADOW,
+                        y + SHADOW,
+                        pulse | 0x80000000u
+                    );
                 }
+
                 for (int j = 0; j < 5; j++, y++) {
-                    line(px - SPREAD + j + SHADOW, y + SHADOW, px + SPREAD - j + SHADOW, y + SHADOW,
-                         pulse | 0x80000000u);
+                    line(
+                        px - SPREAD + j + SHADOW,
+                        y + SHADOW,
+                        px + SPREAD - j + SHADOW,
+                        y + SHADOW,
+                        pulse | 0x80000000u
+                    );
                 }
+
                 y = ((int)v >> 4) - 8;
+
                 for (int j = 0; j < 3; j++, y++) {
                     line(px - SPREAD - j, y, px + SPREAD + j, y, colour | pulse);
                 }
+
                 for (int j = 0; j < 5; j++, y++) {
                     line(px - SPREAD + j, y, px + SPREAD - j, y, colour | pulse);
                 }
             } else {
                 const float size = scale * 128.0f;
-                func_0028F078(func_0028E588(MOONSTONE_ICON, 0), (int)u, (int)v, (int)(size + 24.0f),
-                              (int)(size + 24.0f), g_alpha, 0x80000000u);
-                func_0028F078(func_0028E588(MOONSTONE_ICON, 0), (int)u, (int)v, (int)size, (int)size,
-                              g_alpha, colour);
+
+                func_0028F078(
+                    func_0028E588(MOONSTONE_ICON, 0),
+                    (int)u,
+                    (int)v,
+                    (int)(size + 24.0f),
+                    (int)(size + 24.0f),
+                    g_alpha,
+                    0x80000000u
+                );
+                func_0028F078(
+                    func_0028E588(MOONSTONE_ICON, 0),
+                    (int)u,
+                    (int)v,
+                    (int)size,
+                    (int)size,
+                    g_alpha,
+                    colour
+                );
             }
         }
     }
@@ -152,11 +195,14 @@ static void draw_markers(float x0, float x1, float y0, float y1, float scale) {
 /* The map's state and its selected map, or 0 when none is shown. */
 static gaddr shown_map(int* selected) {
     const gaddr state = OPENRAC_DATA(MAP_STATE);
+
     *selected = GREF(int32_t, state + MAP_SELECTED);
+
     if (GREF(int32_t, OPENRAC_DATA(MAP_HIDDEN)) != 0 || GREF(int32_t, state + MAP_ENABLED) == 0
         || *selected < 0 || *selected >= MAPS) {
         return 0;
     }
+
     return state;
 }
 
@@ -168,9 +214,11 @@ static void note_map(int set_clip) {
     int selected;
     const float w = (float)GREF(int32_t, SCREEN);
     const float h = (float)GREF(int32_t, SCREEN + 4u);
+
     if (shown_map(&selected) == 0 || w <= 0.0f || h <= 0.0f) {
         return;
     }
+
     g_map_box[0] = set_clip ? (float)GREF(int32_t, OPENRAC_DATA(MAP_SCISSOR_A)) / w : 0.0f;
     g_map_box[1] = set_clip ? (float)GREF(int32_t, OPENRAC_DATA(MAP_SCISSOR_B)) / h : 0.0f;
     g_map_box[2] = set_clip ? (float)(GREF(int32_t, OPENRAC_DATA(MAP_SCISSOR_C)) + 1) / w : 1.0f;
@@ -181,6 +229,7 @@ static void note_map(int set_clip) {
 void openrac_rac2_screen_size(float* width, float* height) {
     const int32_t w = GREF(int32_t, SCREEN);
     const int32_t h = GREF(int32_t, SCREEN + 4u);
+
     if (w > 0 && h > 0 && w <= 1024 && h <= 1024) {
         *width = (float)w;
         *height = (float)h;
@@ -189,10 +238,13 @@ void openrac_rac2_screen_size(float* width, float* height) {
 
 int openrac_rac2_take_map(float box[4]) {
     const int drawn = g_map_drawn;
+
     for (int i = 0; i < 4; ++i) {
         box[i] = g_map_box[i];
     }
+
     g_map_drawn = 0;
+
     return drawn;
 }
 
@@ -201,25 +253,31 @@ int openrac_rac2_take_map(float box[4]) {
  * (func_00295D00) clamps it to the map's edges. */
 static int32_t panned(int32_t pan, float pixels, float zoom) {
     const double moved = (double)pan - (double)pixels * 16.0 * 32768.0 / (double)zoom;
+
     return (int32_t)(moved < 0.0 ? 0.0 : moved > 268435456.0 ? 268435456.0 : moved);
 }
 
 void openrac_rac2_map_move(float dx, float dy, float notches) {
     int selected;
     const gaddr state = shown_map(&selected);
+
     if (state == 0) {
         return;
     }
+
     const gaddr at = 4u * (unsigned)selected;
     float zoom = GREF(float, state + MAP_ZOOM + at);
+
     if (!(zoom > 0.0f)) {
         return;
     }
+
     if (notches != 0.0f) {
         zoom *= powf(1.15f, notches);
         zoom = zoom < 0.65f ? 0.65f : zoom > 4.0f ? 4.0f : zoom;
         GREF(float, state + MAP_ZOOM + at) = zoom;
     }
+
     GREF(int32_t, state + MAP_OFFSET_X + at) =
         panned(GREF(int32_t, state + MAP_OFFSET_X + at), dx * (float)GREF(int32_t, SCREEN), zoom);
     GREF(int32_t, state + MAP_OFFSET_Y + at) = panned(
@@ -231,12 +289,15 @@ void openrac_rac2_map_move(float dx, float dy, float notches) {
 void func_00295F60(int paging, int set_clip) {
     func_00295F60__game(paging, set_clip);
     note_map(set_clip);
+
     if (!MARKERS || GREF(int32_t, OPENRAC_DATA(MAP_HIDDEN)) != 0
         || GREF(uint8_t, ITEM_OWNED + ITEM_MAPPER) == 0) {
         return;
     }
+
     const gaddr state = OPENRAC_DATA(MAP_STATE);
     const int selected = GREF(int32_t, state + MAP_SELECTED);
+
     if (GREF(int32_t, state + MAP_ENABLED) == 0 || selected < 0 || selected >= MAPS
         || GREF(int32_t, MAP_INDEX) != selected) {
         return;
@@ -251,15 +312,23 @@ void func_00295F60(int paging, int set_clip) {
     const int rx0 = 0x1000 - pan_x;
     const int ry0 = 0x800 - pan_y;
     const float scale = ((zoom * 4.0f + 10.0f) * 0.75f) / 13.0f;
+
     if (paging) {
         func_0027C540(0);
     }
+
     if (set_clip) {
-        func_002FC620(GREF(int32_t, OPENRAC_DATA(MAP_SCISSOR_A)), GREF(int32_t, OPENRAC_DATA(MAP_SCISSOR_C)),
-                      GREF(int32_t, OPENRAC_DATA(MAP_SCISSOR_B)), GREF(int32_t, OPENRAC_DATA(MAP_SCISSOR_D)));
+        func_002FC620(
+            GREF(int32_t, OPENRAC_DATA(MAP_SCISSOR_A)),
+            GREF(int32_t, OPENRAC_DATA(MAP_SCISSOR_C)),
+            GREF(int32_t, OPENRAC_DATA(MAP_SCISSOR_B)),
+            GREF(int32_t, OPENRAC_DATA(MAP_SCISSOR_D))
+        );
     }
+
     draw_markers((float)rx0, (float)(rx0 + extent), (float)ry0, (float)(ry0 + extent), scale);
     func_002FC620(0, GREF(int32_t, SCREEN) - 1, 0, GREF(int32_t, SCREEN + 4u) - 1);
+
     if (paging) {
         func_0027C660();
     }

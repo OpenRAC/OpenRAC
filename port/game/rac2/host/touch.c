@@ -55,22 +55,29 @@ static const char* play_context(int level) {
         || level == LEVEL_WUPASH) {
         return "ship";
     }
+
     if (GREF(uint32_t, RAC2_g_pHeroMoby) == 0) {
         return "cutscene";
     }
+
     const int state = GREF(int32_t, RAC2_g_heroState);
+
     if (GREF(uint8_t, HERO_VEHICLE_MODE) == 2) {
         return "giant_clank";
     }
+
     if (swimming(state)) {
         return "swim";
     }
+
     if (grinding(state)) {
         return "grind";
     }
+
     if (GREF(int32_t, RAC2_g_health) <= 0) {
         return "default"; /* dying: no strafe button, so its toggle lets go */
     }
+
     return "foot";
 }
 
@@ -80,15 +87,19 @@ static const char* play_context(int level) {
 static const char* prompt(void) {
     const int owner = GREF(int32_t, PROMPT_OWNER);
     const int text = GREF(int32_t, PROMPT_TEXT);
+
     if (owner == 0 || owner == 5 || owner == 6 || text <= 0 || GREF(int32_t, PROMPT_TIMER) <= 0) {
         return NULL;
     }
+
     if (owner == 1) {
         return "buy";
     }
+
     if (owner == 2 || owner == 7 || text == 0x2793) {
         return "board";
     }
+
     return "use";
 }
 
@@ -98,10 +109,12 @@ static int state_arg(void) {
 
 int rac2_touch(const char** context, const char* hints[OPENRAC_TOUCH_HINTS_MAX]) {
     const int level = openrac_game_loaded_overlay();
+
     if (level < 0 || level >= LEVELS) {
         *context = "front_end";
         return 0;
     }
+
     switch (GREF(int32_t, OPENRAC_DATA(RAC2_g_nGameState))) {
         case 0:
             *context = play_context(level);
@@ -117,6 +130,7 @@ int rac2_touch(const char** context, const char* hints[OPENRAC_TOUCH_HINTS_MAX])
             } else {
                 *context = state_arg() == ARG_LOOK ? "look_around" : "dialog";
             }
+
             return 0;
         case 5:
             *context = "vendor";

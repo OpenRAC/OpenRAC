@@ -49,10 +49,12 @@ void func_00285030(int tw, int th, int tbp, int mode) {
             PANEL_BASE | (((unsigned)tbp >> 13) & 0xFFFFu), 1 << tw, 1 << th
         );
         s_panel_open = 1;
+
         /* OPENRAC_UI_LOG: each panel that opens (mode 0 gfx_setup_screen_copy_draw_state, 1 the
          * cutscene object's target gfx_setup_offscreen_target), the first few of each mode. */
         if (openrac_env_string("OPENRAC_UI_LOG") != NULL) {
             static int logged[2];
+
             if (mode >= 0 && mode < 2 && logged[mode]++ < 8) {
                 fprintf(
                     stderr,
@@ -65,6 +67,7 @@ void func_00285030(int tw, int th, int tbp, int mode) {
             }
         }
     }
+
     func_00285030__game(tw, th, tbp, mode);
 }
 
@@ -75,14 +78,18 @@ void func_00284EA8__game(void);
 void func_00284EA8(void) {
     if (s_panel_open) {
         s_panel_open = 0;
+
         if (openrac_env_string("OPENRAC_UI_LOG") != NULL) {
             static int logged;
+
             if (logged++ < 8) {
                 fprintf(stderr, "render_panel: closed by the draw-list header\n");
             }
         }
+
         rac2_anchor();
         openrac_frame_target_end();
     }
+
     func_00284EA8__game();
 }

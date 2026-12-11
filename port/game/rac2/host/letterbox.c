@@ -67,25 +67,32 @@ void func_0027D900__game(void);
 void func_0027D900(void) {
     const gaddr cursor = RAC2_LIST_CURSOR;
     const gaddr before = GREF(gaddr, cursor);
+
     func_0027D900__game();
     const gaddr after = GREF(gaddr, cursor);
+
     /* With cutscenes in 16:9 (cutscene_wide.c) the bars still slide, but their packet is taken
      * back: the frame's zoom cuts their rows off. */
     if (openrac_game_cutscene_widescreen() && after == before + BARS_PACKET) {
         GREF(gaddr, cursor) = before;
         return;
     }
+
     const char* list = openrac_env_string("OPENRAC_UI_SKIP");
+
     if (!openrac_frame_native()
         || (list != NULL && strstr(list, RAC2_NAME(func_0027D900)) != NULL)) {
         return;
     }
+
     const gaddr anchor = openrac_frame_ram_cursor(before);
+
     if (anchor == UINT32_MAX || after != before + BARS_PACKET || before < REGISTER_PACKET) {
         return; /* no bars this frame, or not the packet read from the C */
     }
     /* The TEST write RenderFrame makes right before it. */
     const gaddr test = before - REGISTER_PACKET;
+
     if (GREF(uint32_t, test) != 0x10000002u || GREF(uint32_t, test + 12u) != 0x50000002u
         || GREF(uint32_t, test + 16u) != 0x8001u || GREF(uint32_t, test + 24u) != 0x0Eu
         || GREF(uint64_t, test + 32u) != TEST_NO_COLOUR_DEPTH
@@ -94,21 +101,26 @@ void func_0027D900(void) {
          * follows an ALPHA write, not this TEST: its state is not proved here. */
         if (openrac_env_string("OPENRAC_UI_LOG") != NULL) {
             static int kept;
+
             if (kept++ < 2) {
                 fprintf(stderr, "letterbox: bars kept (no TEST 0x33001 before them)\n");
             }
         }
+
         return;
     }
+
     if (GREF(uint32_t, before) != 0x10000007u || GREF(uint32_t, before + 12u) != 0x50000007u
         || GREF(uint64_t, before + 32u) != BAR_PRIM || GREF(uint64_t, before + 40u) != BAR_RGBAQ) {
         return;
     }
+
     const uint64_t v0 = vertex(before, 0), v1 = vertex(before, 1), v2 = vertex(before, 2),
                    v3 = vertex(before, 3), v4 = vertex(before, 4), v5 = vertex(before, 5),
                    v6 = vertex(before, 6), v7 = vertex(before, 7);
     const int bar = vy(v1) - vy(v0); /* the bars' height, 12.4 */
     const int height = vy(v6) - vy(v0);
+
     if (bar <= 0 || height <= 0 || (bar & 15) != 0 || (height & 15) != 0 || bar * 2 > height
         || vx(v2) <= vx(v0) || vx(v1) != vx(v0) || vx(v3) != vx(v2) || vx(v4) != vx(v2)
         || vx(v5) != vx(v2) || vx(v6) != vx(v0) || vx(v7) != vx(v0) || vy(v2) != vy(v0)
@@ -116,13 +128,17 @@ void func_0027D900(void) {
         || vz(v0) != (int)BAR_Z || vz(v7) != (int)BAR_Z) {
         return;
     }
+
     const float scale = (float)RECORDER_ROWS / (float)(height >> 4);
     const float h = (float)(bar >> 4) * scale;
     const float top[4] = {0.0f, 0.0f, (float)RECORDER_COLUMNS, h};
+
     const float bottom[4] =
         {0.0f, (float)RECORDER_ROWS - h, (float)RECORDER_COLUMNS, (float)RECORDER_ROWS};
     const unsigned writes = OPENRAC_WRITE_RED | OPENRAC_WRITE_GREEN | OPENRAC_WRITE_BLUE;
+
     openrac_frame_anchor(anchor);
+
     if (!openrac_frame_fill_depth(
             top,
             BAR_RGBAQ,
@@ -134,6 +150,7 @@ void func_0027D900(void) {
         )) {
         return;
     }
+
     openrac_frame_fill_depth(
         bottom,
         BAR_RGBAQ,
@@ -144,8 +161,10 @@ void func_0027D900(void) {
         writes
     );
     GREF(gaddr, cursor) = before;
+
     if (openrac_env_string("OPENRAC_UI_LOG") != NULL) {
         static int logged;
+
         if (logged++ < 4) {
             fprintf(stderr, "letterbox: bars %d of %d rows native\n", bar >> 4, height >> 4);
         }

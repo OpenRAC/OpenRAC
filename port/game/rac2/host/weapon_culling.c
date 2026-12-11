@@ -179,11 +179,13 @@ static int weapon_known(int32_t item) {
     if (item == ITEM_SHIELD_CHARGER || item == ITEM_TESLA_CLAW) {
         return 1;
     }
+
     for (unsigned i = 0; i < sizeof pickers / sizeof pickers[0]; ++i) {
         if (pickers[i].item == item) {
             return 1;
         }
     }
+
     return 0;
 }
 
@@ -191,27 +193,35 @@ int rac2_weapon_ignore_culling(int32_t item, int enabled) {
     if (item < 0 || item >= 64 || !weapon_known(item)) {
         return 0;
     }
+
     const uint64_t bit = 1ull << item;
+
     held = enabled ? held | bit : held & ~bit;
+
     return 1;
 }
 
 /* The picker row of the moby `m`'s update, or null. */
 static const Picker* picker_row(gaddr m) {
     const int16_t oclass = GREF(int16_t, m + MOBY_OCLASS);
+
     for (unsigned i = 0; i < sizeof pickers / sizeof pickers[0]; ++i) {
         if (pickers[i].oclass != oclass) {
             continue;
         }
+
         if (oclass == CLASS_PLASMA_STORM_SHOT) {
             const gaddr pvars = rac2_moby_pvars(m, 1);
             const int32_t gun = pvars != 0 ? GREF(int32_t, pvars + SHOT_GUN_CLASS) : 0;
+
             if (gun != CLASS_PLASMA_COIL && gun != CLASS_PLASMA_STORM) {
                 return NULL;
             }
         }
+
         return &pickers[i];
     }
+
     return NULL;
 }
 
@@ -220,10 +230,13 @@ static const Picker* picker_row(gaddr m) {
  * loop). 0 for another. */
 static gaddr picker_of(gaddr origin) {
     const gaddr running = rac2_moby_updating();
+
     if (running != 0) {
         return rac2_moby_slot(running) ? running : 0;
     }
+
     const gaddr hand = GREF(gaddr, HAND_MOBY);
+
     return rac2_moby_slot(hand) && origin == hand + MOBY_POS ? hand : 0;
 }
 
@@ -234,17 +247,22 @@ static uint64_t trace_held;
 
 static void read_trace(void) {
     const char* v = openrac_env_string("OPENRAC_PICK_TRACE");
+
     trace_on = v != NULL && v[0] != '\0' && !(v[0] == '0' && v[1] == '\0');
+
     for (const char* c = v; trace_on && *c != '\0';) {
         char* next;
         const long item = strtol(c, &next, 10);
+
         if (next == c) {
             ++c;
             continue;
         }
+
         if (item >= 0 && item < 64 && weapon_known((int32_t)item)) {
             trace_held |= 1ull << item;
         }
+
         c = next;
     }
 }
@@ -258,6 +276,7 @@ static uint64_t widened(void) {
     if (trace_on < 0) {
         read_trace();
     }
+
     return held | trace_held;
 }
 
@@ -271,17 +290,23 @@ static int holds(int item) {
  * record its pvars' first word names when that is inside those pvars or a record of RAM. */
 static gaddr target_record(gaddr m) {
     const gaddr record = rac2_target_record(m);
+
     if (record != 0) {
         return record;
     }
+
     uint32_t bytes = 0;
     const gaddr pvars = rac2_copy_pvars(m, &bytes);
+
     if (pvars == 0 || (GREF(uint16_t, m + MOBY_MODE) & MODE_RECORD) == 0) {
         return 0;
     }
+
     const gaddr r = func_002AB1F0(m);
+
     const int inside =
         r >= pvars && bytes >= RECORD_BYTES && r - pvars <= bytes - RECORD_BYTES && (r & 3u) == 0;
+
     return inside || rac2_ram_at(r, RECORD_BYTES) ? r : 0;
 }
 
@@ -292,12 +317,15 @@ static gaddr target_record(gaddr m) {
  * that memory itself (moby_checks.h). */
 static int aim_point(gaddr m, float to[3]) {
     const gaddr record = target_record(m);
+
     if (record == 0 || !(GREF(float, record) > 0.0f)) {
         return 0;
     }
+
     to[0] = GREF(float, m + MOBY_POS);
     to[1] = GREF(float, m + MOBY_POS + 4u);
     to[2] = GREF(float, m + MOBY_POS + 8u) + GREF(float, record + RECORD_HEIGHT);
+
     return isfinite(to[0]) && isfinite(to[1]) && isfinite(to[2]);
 }
 
@@ -305,15 +333,19 @@ static int aim_point(gaddr m, float to[3]) {
  * target `m` passed over). A moby on the line does not block it. */
 static int walled(const float from[3], const float to[3], gaddr m) {
     GFRAME(line, 32);
+
     for (unsigned c = 0; c < 3; ++c) {
         GREF(float, line + 4u * c) = from[c];
         GREF(float, line + 16u + 4u * c) = to[c];
     }
+
     GREF(float, line + 12u) = 0.0f;
     GREF(float, line + 28u) = 0.0f;
+
     if (func_002761F8(line, line + 16u, LINE_FLAGS, m, 0) == 0) {
         return 0;
     }
+
     return GREF(gaddr, COLL_RESULT + COLL_HIT_MOBY) == 0;
 }
 
@@ -328,14 +360,19 @@ static int undrawn_enemy(gaddr m, gaddr self) {
     if (m == self || !rac2_moby_slot(m)) {
         return 0;
     }
+
     const uint8_t state = GREF(uint8_t, m + MOBY_STATE);
+
     if (state == 0 || state >= 0x80 || GREF(uint8_t, m + MOBY_DRAWN) != 0) {
         return 0;
     }
+
     if ((GREF(uint16_t, m + MOBY_MODE) & MODE_HIDDEN) != 0 || GREF(uint8_t, m + MOBY_ALPHA) < 8) {
         return 0;
     }
+
     const gaddr info = GREF(gaddr, m + MOBY_INFO);
+
     return rac2_ram_at(info, INFO_KIND + 2u) && GREF(int16_t, info + INFO_KIND) == KIND_ENEMY
            && (rac2_moby_pvars(m, 0) != 0 || rac2_copy_pvars(m, NULL) != 0);
 }
@@ -360,6 +397,7 @@ static int marked(const Marks* k, gaddr m) {
             return 1;
         }
     }
+
     return 0;
 }
 
@@ -367,6 +405,7 @@ static void unmark(Marks* k) {
     for (uint32_t i = 0; i < k->n; ++i) {
         GREF(uint8_t, k->base + (gaddr)k->slot[i] * MOBY_SIZE + MOBY_DRAWN) = 0;
     }
+
     k->n = 0;
 }
 
@@ -375,26 +414,35 @@ static void mark_in_sight(Marks* k, const float from[3], float reach, gaddr self
     k->n = 0;
     k->base = GREF(gaddr, MOBY_BASE);
     const gaddr end = GREF(gaddr, MOBY_END);
+
     if (!rac2_moby_slot(k->base) || end > openrac_guest_ram_size || !isfinite(from[0])
         || !isfinite(from[1]) || !isfinite(from[2])) {
         return;
     }
+
     const float reach2 = reach * reach;
+
     for (gaddr m = k->base; m < end && m - k->base < SLOTS * MOBY_SIZE; m += MOBY_SIZE) {
         if (GREF(uint8_t, m + MOBY_STATE) == 0xFF) {
             break;
         }
+
         if (!undrawn_enemy(m, self)) {
             continue;
         }
+
         float to[3];
+
         if (!aim_point(m, to)) {
             continue;
         }
+
         const float d[3] = {to[0] - from[0], to[1] - from[1], to[2] - from[2]};
+
         if (d[0] * d[0] + d[1] * d[1] + d[2] * d[2] > reach2 || walled(from, to, m)) {
             continue;
         }
+
         mark(k, m);
     }
 }
@@ -404,6 +452,7 @@ static float distance_to(const float from[3], gaddr m) {
         {GREF(float, m + MOBY_POS) - from[0],
          GREF(float, m + MOBY_POS + 4u) - from[1],
          GREF(float, m + MOBY_POS + 8u) - from[2]};
+
     return sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
 }
 
@@ -435,6 +484,7 @@ gaddr func_002AF580(
 ) {
     const gaddr picker = widened() != 0 && rac2_in_play() ? picker_of(origin) : 0;
     const Picker* row = picker != 0 ? picker_row(picker) : NULL;
+
     if (row == NULL || !holds(row->item) || origin == 0 || range <= 0.0f) {
         return func_002AF580__game(
             origin,
@@ -452,11 +502,14 @@ gaddr func_002AF580(
             types
         );
     }
+
     if (row->open) {
         angle = ALL_AROUND;
         vertical = ALL_AROUND;
     }
+
     const float from[3] = {GREF(float, origin), GREF(float, origin + 4u), GREF(float, origin + 8u)};
+
     /* SelectBestTargetInCone measures to the raised point: a little over the range. */
     mark_in_sight(&pick_marks, from, range + 2.0f, picker);
     const gaddr best = func_002AF580__game(
@@ -474,12 +527,15 @@ gaddr func_002AF580(
         allow_special,
         types
     );
+
     if (tracing() && pick_marks.n != 0) {
         const int n = count != 0 ? GREF(int32_t, count) : 0;
         int off = 0;
+
         for (int i = 0; out != 0 && i < n && i < capacity; ++i) {
             off += marked(&pick_marks, GREF(gaddr, out + 4u * (gaddr)i));
         }
+
         if (off != 0 || (best != 0 && marked(&pick_marks, best))) {
             fprintf(
                 stderr,
@@ -497,7 +553,9 @@ gaddr func_002AF580(
             );
         }
     }
+
     unmark(&pick_marks);
+
     return best;
 }
 
@@ -505,14 +563,18 @@ gaddr func_002AF580(
  * with the enemies not drawn near the hero and in his sight marked drawn around it. */
 void func_L00_003C3D90(gaddr self) {
     const int16_t oclass = self != 0 ? GREF(int16_t, self + MOBY_OCLASS) : 0;
+
     if (!holds(ITEM_SHIELD_CHARGER)
         || (oclass != CLASS_SHIELD_CHARGER && oclass != CLASS_TESLA_BARRIER)) {
         func_L00_003C3D90__game(self);
         return;
     }
+
     float from[3];
+
     hero_middle(from);
     mark_in_sight(&barrier_marks, from, BARRIER_REACH, self);
+
     if (barrier_marks.n == 0) {
         func_L00_003C3D90__game(self);
         return;
@@ -520,12 +582,16 @@ void func_L00_003C3D90(gaddr self) {
     /* The barrier's arcs: its four targets (its pvars +0x20), to see which it took. */
     const gaddr pvars = rac2_moby_pvars(self, 1);
     gaddr before[4] = {0, 0, 0, 0};
+
     for (unsigned i = 0; pvars != 0 && i < 4; ++i) {
         before[i] = GREF(gaddr, pvars + 0x20u + 4u * i);
     }
+
     func_L00_003C3D90__game(self);
+
     for (unsigned i = 0; tracing() && pvars != 0 && i < 4; ++i) {
         const gaddr t = GREF(gaddr, pvars + 0x20u + 4u * i);
+
         if (t != 0 && t != before[i] && rac2_moby_slot(t) && marked(&barrier_marks, t)) {
             fprintf(
                 stderr,
@@ -539,6 +605,7 @@ void func_L00_003C3D90(gaddr self) {
             );
         }
     }
+
     unmark(&barrier_marks);
 }
 
@@ -548,28 +615,37 @@ void func_L00_00392530(gaddr actor) {
     const gaddr pvars =
         holds(ITEM_TESLA_CLAW) && rac2_moby_slot(actor) ? rac2_moby_pvars(actor, 1) : 0;
     float from[3];
+
     hero_middle(from);
+
     if (pvars == 0 || !isfinite(from[0]) || !isfinite(from[1]) || !isfinite(from[2])) {
         func_L00_00392530__game(actor);
         return;
     }
+
     claw_marks.n = 0;
     claw_marks.base = GREF(gaddr, MOBY_BASE);
     const gaddr held_targets[2] =
         {GREF(gaddr, pvars + CLAW_TARGET), GREF(gaddr, pvars + CLAW_SECONDARY)};
+
     for (unsigned i = 0; i < 2; ++i) {
         const gaddr t = held_targets[i];
         float to[3];
+
         if (!undrawn_enemy(t, actor) || !aim_point(t, to) || walled(from, to, t)) {
             continue;
         }
+
         mark(&claw_marks, t);
     }
+
     func_L00_00392530__game(actor);
+
     if (tracing() && claw_marks.n != 0) {
         /* Once for each target it keeps off screen. */
         static gaddr last;
         const gaddr kept = GREF(gaddr, pvars + CLAW_TARGET);
+
         if (kept != 0 && kept != last && marked(&claw_marks, kept)) {
             fprintf(
                 stderr,
@@ -582,5 +658,6 @@ void func_L00_00392530(gaddr actor) {
             last = kept;
         }
     }
+
     unmark(&claw_marks);
 }

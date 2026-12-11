@@ -91,6 +91,7 @@ int func_0027FAA8(int x, int y, int style, gaddr text, int length) {
         x, y, (uint32_t)style, text, length, func_0027F178(text, length), OPENRAC_DATA(FONT_LARGE)
     );
     func_0027F2A8(x, y, style, (int)text, length, func_0027C878(1), (int)OPENRAC_DATA(FONT_LARGE));
+
     return x;
 }
 
@@ -100,6 +101,7 @@ int func_0027FB40(int x, int y, int style, gaddr text, int length) {
         x, y, (uint32_t)style, text, length, func_0027F198(text, length), OPENRAC_DATA(FONT_SMALL)
     );
     func_0027F2A8(x, y, style, (int)text, length, func_0027C878(2), (int)OPENRAC_DATA(FONT_SMALL));
+
     return x;
 }
 
@@ -108,12 +110,15 @@ int func_0027FB40(int x, int y, int style, gaddr text, int length) {
  * a line of the full height, so it stays one of its list's rows. */
 void rac2_print_fit(int x, int y, uint32_t colour, gaddr text, int max_width) {
     const int width = func_0027F198(text, -1);
+
     if (width <= max_width || width <= 0) {
         func_0027FB40(x, y, (int)colour, text, -1);
         return;
     }
+
     const float scale = (float)max_width / (float)width;
     const float left = (float)x - 0.5f * (float)max_width;
+
     record_print((int)left, y, colour, text, -1, max_width, OPENRAC_DATA(FONT_SMALL));
     func_0027F640(
         left,
@@ -139,12 +144,15 @@ gaddr func_00288FB8(int id);
 
 static int board_top_line(int y, gaddr text) {
     static const unsigned char* fix;
+
     if (!fix) {
         fix = openrac_game_fix("fix_electrolyzer_text");
     }
+
     if (!*fix || y >= BOARD_TOP || BOARD_HINT < 0) {
         return 0;
     }
+
     return text == func_00288FB8(BOARD_HINT) || text == func_00288FB8(BOARD_MISS);
 }
 
@@ -152,11 +160,13 @@ int func_0027FBD8(int x, int y, int style, gaddr text, int length) {
     if (board_top_line(y, text)) {
         y += BOARD_DROP;
     }
+
     x -= func_0027F1B8(text, length) >> 1;
     record_print(
         x, y, (uint32_t)style, text, length, func_0027F1B8(text, length), OPENRAC_DATA(FONT_THIRD)
     );
     func_0027F2A8(x, y, style, (int)text, length, func_0027C878(3), (int)OPENRAC_DATA(FONT_THIRD));
+
     return x;
 }
 
@@ -182,12 +192,14 @@ void func_00280270(int x, int y, gaddr text, int length) {
 
 static float f32_at(gaddr a) {
     float v;
+
     memcpy(&v, G(a), sizeof v);
     return v;
 }
 
 static int32_t s32_at(gaddr a) {
     int32_t v;
+
     memcpy(&v, G(a), sizeof v);
     return v;
 }
@@ -198,6 +210,7 @@ static int g_text_count = 0;
 
 int openrac_rac2_take_gui_texts(openrac_rac2_gui_text* out) {
     const int n = g_text_count;
+
     memcpy(out, g_texts, sizeof(g_texts[0]) * (size_t)n);
     g_text_count = 0;
     return n;
@@ -207,21 +220,27 @@ int openrac_rac2_take_gui_texts(openrac_rac2_gui_text* out) {
  * u, v, offset, advance) is on row 96 at one of key_prompts.h's cells; -1 for none. */
 static int icon_cell(gaddr text, int length, gaddr table) {
     static const int cell_u[10] = {0, 24, 48, 72, 96, 120, 144, 168, 208, 232};
+
     if (text == 0 || table == 0) {
         return -1;
     }
+
     const uint8_t* q = (const uint8_t*)G(text);
+
     for (int i = 0; q[i] != 0 && i < 256 && (length < 0 || i < length); ++i) {
         if (q[i] >= 0x20) {
             continue;
         }
+
         const uint8_t* g = (const uint8_t*)G(table + (gaddr)q[i] * 4u);
+
         for (int c = 0; c < 10 && g[1] == 96; ++c) {
             if (g[0] == cell_u[c]) {
                 return c;
             }
         }
     }
+
     return -1;
 }
 
@@ -231,6 +250,7 @@ static void record_text(
 ) {
     if (g_text_count < OPENRAC_RAC2_GUI_TEXTS_MAX) {
         openrac_rac2_gui_text* t = &g_texts[g_text_count++];
+
         t->element = o;
         t->colour = colour;
         t->x0 = x;
@@ -247,6 +267,7 @@ static void record_print(
     int x, int y, uint32_t colour, gaddr text, int length, int width, gaddr table
 ) {
     const int cell = icon_cell(text, length, table);
+
     record_text(cell >= 0 ? 0u : 1u, (float)x, (float)y, width, 1.0f, colour, cell);
 }
 
@@ -258,13 +279,16 @@ static void record_print(
  * width, the texture of +56 and the word at +52. */
 void func_00336A78(gaddr o) {
     const gaddr scale_at = (gaddr)s32_at(o + 16);
+
     if (f32_at(scale_at) == 0.0f || s32_at(o + 64) == 0) {
         return;
     }
+
     const int width = func_00336A40(o);
     const gaddr p0 = (gaddr)s32_at(o);
     const gaddr p1 = (gaddr)s32_at(o + 4);
     float x = f32_at(p0);
+
     switch (s32_at(o + 68)) {
         case 1:
             x = x - (float)(width >> 1);
@@ -275,7 +299,9 @@ void func_00336A78(gaddr o) {
         default:
             break;
     }
+
     const int colour = s32_at((gaddr)s32_at(o + 12));
+
     const unsigned long long tex0 = func_0027C878(s32_at(o + 56));
     record_text(
         o,

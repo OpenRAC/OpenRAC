@@ -22,8 +22,11 @@ static inline int rac2_bolts_compact(char* out, size_t size, int32_t bolts) {
     if (bolts <= RAC2_BOLTS_STOCK_MAX || size < RAC2_BOLTS_COMPACT_SIZE) {
         return 0;
     }
+
     const int32_t tenths = bolts / 100000;
+
     snprintf(out, size, "%d.%dM", (int)(tenths / 10), (int)(tenths % 10));
+
     return 1;
 }
 
@@ -34,6 +37,7 @@ static inline float rac2_bolts_scale(int digits) {
     if (digits >= 9) {
         return 0.64f;
     }
+
     return digits == 8 ? 0.8f : 1.0f;
 }
 

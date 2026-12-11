@@ -45,8 +45,8 @@
 #define STATE_TURN_SPEED 0x14u
 #define STATE_SIZE 0x30u
 
-static gaddr s_state;    /* the stick state the last read was for */
-static openrac_rac2_follow_mouse_fn s_follow_mouse; /* the mouse's turn (follow_mouse.h) */
+static gaddr s_state;                                 /* the stick state the last read was for */
+static openrac_rac2_follow_mouse_fn s_follow_mouse;   /* the mouse's turn (follow_mouse.h) */
 static openrac_rac2_aligned_mouse_fn s_aligned_mouse; /* the same for the first-person view */
 
 /* The first-person camera (func_L00_004266E8): the camera table (each entry's +0x1C points at the
@@ -68,16 +68,20 @@ int openrac_rac2_follow_axis(float up[3]) {
     if (openrac_game_loaded_overlay() < 0) {
         return 0;
     }
+
     const gaddr block = CAMERA_BLOCK;
+
     for (int i = 0; i < 3; ++i) {
         up[i] = GREF(float, block + 0x20u + 4u * (unsigned)i);
     }
+
     return 1;
 }
 
 float openrac_rac2_follow_tilt_range(void) {
     return openrac_game_loaded_overlay() < 0 ? 0.0f : GREF(float, TILT_RANGE);
 }
+
 static unsigned s_reads; /* how many reads so far: the frontend sees whether one ran this tick */
 
 /* The stick read (a mod's rac2.camera.follow.read_stick runs within, as func_L00_00424F98__hooked),
@@ -86,11 +90,13 @@ void func_L00_00424F98(gaddr camera, gaddr x, gaddr y) {
     func_L00_00424F98__hooked(camera, x, y);
     s_state = GREF(gaddr, camera + 0x70u) + 0x1C0u;
     ++s_reads;
+
     /* Sensitivity above 100%: scale the stick's turn, as in rac1. */
     if (openrac_game_camera_speed != 1.0f && (GREF(int32_t, s_state + STATE_FLAGS) & 1) == 0
         && GREF(float, ANALOG_X) != 0.0f) {
         GREF(float, x) *= openrac_game_camera_speed;
     }
+
     /* The mouse turns the camera itself, before the camera turns by the stick. */
     if (s_follow_mouse != NULL) {
         s_follow_mouse(camera, x, y);
@@ -102,62 +108,86 @@ void func_L00_00424F98(gaddr camera, gaddr x, gaddr y) {
 void func_L00_004266E8(gaddr camera) {
     int turn_locked = 0;
     int tilt_locked = 0;
+
     if (s_aligned_mouse != NULL) {
         const gaddr entry =
             GREF(gaddr, CAMERA_TABLE) + (gaddr)(GREF(int16_t, camera + 0x84u) * 0x20);
         const gaddr params = GREF(gaddr, entry + 0x1Cu);
+
         turn_locked = GREF(int16_t, params + 0x26u) != 0;
         tilt_locked =
             turn_locked || (GREF(int16_t, CAMERA_PHASE) != 0 && GREF(int32_t, HERO_AIM_MODE) == 2);
     }
+
     func_L00_004266E8__game(camera);
     const gaddr moby = GREF(gaddr, RAC2_g_pHeroMoby);
+
     if (s_aligned_mouse == NULL || moby == 0) {
         return;
     }
+
     float up[3];
     float length = 0.0f;
+
     for (int i = 0; i < 3; ++i) {
         up[i] = GREF(float, moby + 0xE0u + 4u * (unsigned)i);
         length += up[i] * up[i];
     }
+
     if (!(length > 1e-6f)) {
         return;
     }
+
     length = sqrtf(length);
+
     for (int i = 0; i < 3; ++i) {
         up[i] /= length;
     }
+
     s_aligned_mouse(camera, GREF(gaddr, camera + 0x70u), up, turn_locked, tilt_locked);
 }
 
 /* The pad's analog x for a report byte (func_002B88F0), then as the camera reads it. */
 static float stick_turn(uint8_t x) {
     const int d = x < 0x7F ? 0x7F - x : x - 0x7F;
+
     if (d < 0x30) {
         return 0.0f;
     }
+
     float f = (float)(d - 0x30) / (float)0x4C;
+
     f = f > 1.0f ? 1.0f : f;
+
     if (x < 0x7F) {
         f = -f;
     }
+
     f *= openrac_game_camera_speed;
+
     return GREF(int32_t, CAM_LEFT_RIGHT) == 0 ? -f : f;
 }
 
-static int camera_turn(uint8_t right_x, float ticks, float* radians, float axis[3], unsigned* reads) {
+static int camera_turn(
+    uint8_t right_x, float ticks, float* radians, float axis[3], unsigned* reads
+) {
     *reads = s_reads;
     *radians = 0.0f;
+
     if (openrac_game_loaded_overlay() < 0 || s_state == 0 || openrac_guest_ram_size < STATE_SIZE
-        || s_state > openrac_guest_ram_size - STATE_SIZE || (GREF(int32_t, s_state + STATE_FLAGS) & 1) != 0) {
+        || s_state > openrac_guest_ram_size - STATE_SIZE
+        || (GREF(int32_t, s_state + STATE_FLAGS) & 1) != 0) {
         return 0;
     }
+
     const float target = stick_turn(right_x);
+
     if (target == 0.0f) {
         return 0;
     }
+
     const gaddr block = CAMERA_BLOCK;
+
     for (int i = 0; i < 3; ++i) {
         axis[i] = GREF(float, block + 0x20u + 4u * (unsigned)i);
     }
@@ -168,18 +198,24 @@ static int camera_turn(uint8_t right_x, float ticks, float* radians, float axis[
     float r = GREF(float, s_state + STATE_VALUE);
     float v = GREF(float, s_state + STATE_SPEED);
     float turned = 0.0f;
+
     for (float left = ticks; left > 0.0f; left -= 1.0f) {
         const float diff = target - r;
+
         v = v + (stiffness * diff - damping * v);
+
         if (fabsf(diff) < v) {
             v = fabsf(diff);
         } else if (v < -fabsf(diff)) {
             v = -fabsf(diff);
         }
+
         r += v;
         turned += speed * r * (left < 1.0f ? left : 1.0f);
     }
+
     *radians = turned;
+
     return isfinite(turned) ? 1 : 0;
 }
 

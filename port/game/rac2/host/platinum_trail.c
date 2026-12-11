@@ -44,6 +44,7 @@
 /* Returns `channel` x `scale` / 1000, at most 0xFF. */
 static uint32_t scaled(uint32_t channel, uint32_t scale) {
     const uint32_t value = (channel * scale + 500u) / 1000u;
+
     return value > 0xFFu ? 0xFFu : value;
 }
 
@@ -54,6 +55,7 @@ static uint32_t platinum_word(uint32_t abgr) {
     const uint32_t green = (abgr >> 8) & 0xFFu;
     const uint32_t blue = (abgr >> 16) & 0xFFu;
     const uint32_t grey = (299u * red + 587u * green + 114u * blue + 500u) / 1000u;
+
     return (abgr & 0xFF000000u) | scaled(grey, PLATINUM_BLUE) << 16
            | scaled(grey, PLATINUM_GREEN) << 8 | scaled(grey, PLATINUM_RED);
 }
@@ -69,12 +71,15 @@ static uint32_t obsidian_word(uint32_t abgr, uint32_t rgb) {
     uint32_t glow_red = OBSIDIAN_RED;
     uint32_t glow_green = OBSIDIAN_GREEN;
     uint32_t glow_blue = OBSIDIAN_BLUE;
+
     if (rgb != OBSIDIAN_DEFAULT_RGB) {
         glow_red = ((rgb >> 16) & 0xFFu) * 1000u / 0xFFu;
         glow_green = ((rgb >> 8) & 0xFFu) * 1000u / 0xFFu;
         glow_blue = (rgb & 0xFFu) * 1000u / 0xFFu;
     }
+
     const uint32_t lit = scaled(grey, OBSIDIAN_GAIN);
+
     return (abgr & 0xFF000000u) | scaled(lit, glow_blue) << 16 | scaled(lit, glow_green) << 8
            | scaled(lit, glow_red);
 }
@@ -92,6 +97,7 @@ void func_00302848(gaddr object, int quiet) {
 
     uint32_t game[TRAIL_COLOUR_WORDS];
     uint32_t drawn[TRAIL_COLOUR_WORDS];
+
     memcpy(game, G(TRAIL_COLOURS), sizeof game);
 
     /* Each of the four colours, in obsidian's glow or in platinum. */

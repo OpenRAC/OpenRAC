@@ -18,6 +18,7 @@
 
 static void register_callback(gaddr count_at, gaddr fns, gaddr args, gaddr fn, gaddr arg) {
     const int count = GREF(int, count_at);
+
     if (count < 64) {
         GREF(gaddr, fns + (gaddr)count * 4u) = fn;
         GREF(gaddr, args + (gaddr)count * 4u) = arg;
@@ -27,5 +28,11 @@ static void register_callback(gaddr count_at, gaddr fns, gaddr args, gaddr fn, g
 
 /* The fourth list: count D_001B1614, pairs in D_001BA440 / D_001BA540 (its runner func_0027CF58). */
 void func_L08_002F2C48(gaddr fn, gaddr arg) {
-    register_callback(OPENRAC_DATA(RAC2_ADDR(0x001B1614u)), OPENRAC_DATA(RAC2_ADDR(0x001BA440u)), OPENRAC_DATA(RAC2_ADDR(0x001BA540u)), fn, arg);
+    register_callback(
+        OPENRAC_DATA(RAC2_ADDR(0x001B1614u)),
+        OPENRAC_DATA(RAC2_ADDR(0x001BA440u)),
+        OPENRAC_DATA(RAC2_ADDR(0x001BA540u)),
+        fn,
+        arg
+    );
 }

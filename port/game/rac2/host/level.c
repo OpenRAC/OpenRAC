@@ -42,6 +42,7 @@ uint32_t rac2_program_loads(void) {
  * level's function (the overlay the runtime looks in). */
 gaddr func_00131CB8(void) {
     static int relocation_set;
+
     if (!relocation_set) {
         relocation_set = 1;
         openrac_guest_set_relocation(
@@ -49,10 +50,13 @@ gaddr func_00131CB8(void) {
         );
         openrac_guest_set_level_range(RELOCATE_LOW, RELOCATE_HIGH);
     }
+
     const gaddr entry = func_00131CB8__game();
+
     /* A new program: the last one's mobys are gone (play.c's loads). */
     ++program_loads;
     const int level = GREF(int, PLAYER_PROGRESS);
+
     if (entry == TITLE_LOOP || level < 0 || level >= LEVELS) {
         /* Back to the title: the port runs the executable's C, so its own program is what has to be
          * in memory, as on rac1 (openrac_guest_restore_executable). The copy on the disc Quit Game
@@ -68,6 +72,7 @@ gaddr func_00131CB8(void) {
          * catalogue's and the export's numbers are the 30 its archive says. */
         loaded_level = level == MUSEUM ? MUSEUM_PROGRAM : level;
     }
+
     return entry;
 }
 

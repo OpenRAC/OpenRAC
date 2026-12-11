@@ -56,6 +56,7 @@ static gaddr line_buffer(void) {
         line = openrac_guest_static(LINE_BYTES);
         memset(G(line), 0, LINE_BYTES);
     }
+
     return line;
 }
 
@@ -64,17 +65,21 @@ int rac2_page_rows_window(int rows, int cursor, int* top) {
         *top = 0;
         return rows < 0 ? 0 : rows;
     }
+
     if (cursor < *top) {
         *top = cursor;
     } else if (cursor >= *top + RAC2_PAGE_SHOWN) {
         *top = cursor - RAC2_PAGE_SHOWN + 1;
     }
+
     if (*top > rows - RAC2_PAGE_SHOWN) {
         *top = rows - RAC2_PAGE_SHOWN;
     }
+
     if (*top < 0) {
         *top = 0;
     }
+
     return RAC2_PAGE_SHOWN;
 }
 
@@ -84,21 +89,26 @@ static int row_y(int slot, int shown) {
         /* About the middle of the Camera page's four rows, as its 16:9 row was the fourth. */
         return CAMERA_TOP + CAMERA_STEP * (CAMERA_ROWS - shown) / 2 + CAMERA_STEP * slot;
     }
+
     return SPREAD_TOP + (SPREAD_BOTTOM - SPREAD_TOP) * slot / (shown - 1);
 }
 
 void rac2_page_row_draw(int slot, int shown, unsigned long long colour, const char* text) {
     const gaddr at = line_buffer();
+
     snprintf((char*)G(at), LINE_BYTES, "%s", text);
     rac2_print_fit(PAGE_MIDDLE, row_y(slot, shown), (uint32_t)colour, at, LINE_WIDTH);
 }
 
 void rac2_page_marks_draw(int top, int shown, int rows) {
     const gaddr at = line_buffer();
+
     snprintf((char*)G(at), LINE_BYTES, "v");
+
     if (top > 0) {
         /* The font has no arrow up ("^" is Triangle's icon): the "v" upside down. */
         const float half = 0.5f * (float)func_0027F198(at, -1);
+
         func_0027F640(
             (float)MARK_X + half,
             (float)row_y(0, shown) + 16.0f,
@@ -110,6 +120,7 @@ void rac2_page_marks_draw(int top, int shown, int rows) {
             OPENRAC_DATA(FONT_MEDIUM)
         );
     }
+
     if (top + shown < rows) {
         func_0027FB40(MARK_X, row_y(shown - 1, shown), (int)RAC2_PAGE_ROW_TEXT, at, -1);
     }
@@ -121,38 +132,50 @@ void rac2_page_text_draw(const char* text, unsigned long long colour) {
     int count = 0;
     const gaddr at = line_buffer();
     const char* from = text;
+
     while (*from != 0 && count < 4) {
         while (*from == ' ') {
             ++from;
         }
+
         size_t take = strlen(from);
+
         if (take >= LINE_BYTES) {
             take = LINE_BYTES - 1;
         }
+
         /* The longest run of whole words that fits, else as much as the buffer holds. */
         for (;;) {
             memcpy(G(at), from, take);
             ((char*)G(at))[take] = 0;
+
             if (func_0027F198(at, -1) <= LINE_WIDTH) {
                 break;
             }
+
             size_t space = take;
+
             while (space > 0 && from[space] != ' ') {
                 --space;
             }
+
             if (space == 0) {
                 break; /* one word wider than the panel: rac2_print_fit draws it smaller */
             }
+
             take = space;
         }
+
         memcpy(lines[count], from, take);
         lines[count][take] = 0;
         ++count;
         from += take;
     }
+
     for (int i = 0; i < count; ++i) {
         snprintf((char*)G(at), LINE_BYTES, "%s", lines[i]);
         const int y = TEXT_MIDDLE - TEXT_STEP * (count - 1) / 2 + TEXT_STEP * i;
+
         rac2_print_fit(PAGE_MIDDLE, y, (uint32_t)colour, at, LINE_WIDTH);
     }
 }

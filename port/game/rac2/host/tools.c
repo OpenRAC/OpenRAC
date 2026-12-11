@@ -80,6 +80,7 @@ const char* const rac2_level_names[RAC2_LEVELS] = {
 
 static int in_level(void) {
     const int level = openrac_game_loaded_overlay();
+
     return level >= 0 && level < LEVELS;
 }
 
@@ -108,17 +109,21 @@ void rac2_start_level(int level, int new_game) {
     if (level < 0 || level >= LEVELS || rac2_level_names[level] == NULL) {
         return;
     }
+
     if (level == 30) {
         level =
             21; /* The museum: 30 is its archive's number, 21 the game's and its disc table's. */
     }
+
     if (!in_level()) {
         if (new_game) {
             func_00298E08();
         }
+
         held_level = level;
         GREF(int32_t, RAC2_g_nLevelExitDestination) = level;
     }
+
     GREF(int32_t, RAC2_g_playerProgress) = level;
     func_00288CB0(level, 0);
 }
@@ -127,10 +132,12 @@ static void hold_destination(void) {
     if (held_level < 0) {
         return;
     }
+
     if (in_level()) {
         held_level = -1;
         return;
     }
+
     GREF(int32_t, RAC2_g_nLevelExitDestination) = held_level;
 }
 
@@ -141,17 +148,21 @@ static void hold_destination(void) {
 
 static void direct_start(void) {
     static int done;
+
     if (done) {
         return;
     }
+
     if (openrac_game_start_level < 0
         || (!openrac_game_direct_start && openrac_env_string("OPENRAC_DIRECT") == NULL)) {
         done = 1;
         return;
     }
+
     if (GREF(int32_t, RAC2_g_frameCounter) < LOOP_TICKS) {
         return;
     }
+
     done = 1;
     rac2_start_level(openrac_game_start_level, 1);
 }
@@ -181,14 +192,19 @@ static int game_mode(uint32_t* mode);
 /* The list's length in bytes when its runs come to MAP_RUNS, else 0. */
 static uint32_t map_list_length(gaddr list) {
     uint32_t total = 0;
+
     for (uint32_t at = 0; at + 2 <= MAP_LIST_MAX && list + at + 2 <= 0x02000000u; at += 2) {
         const uint8_t* pair = G(list + at);
+
         total += pair[0];
+
         if (total == MAP_RUNS) {
             return at + 2;
         }
+
         total += pair[1];
     }
+
     return 0;
 }
 
@@ -198,23 +214,32 @@ static void map_watch(unsigned frame) {
     static int list_level = -1;
     static uint32_t length;
     static uint8_t copy[MAP_LIST_MAX];
+
     if (mode < 0) {
         const char* value = openrac_env_string("OPENRAC_MAP_WATCH");
+
         mode = value != NULL && *value != '\0';
     }
+
     if (mode == 0) {
         return;
     }
+
     const int level = GREF(int32_t, MAP_INDEX);
     const gaddr state = openrac_relocate_data(MAP_STATE);
+
     if (GREF(int32_t, state + 0x10) == 0) {
         return;
     }
+
     const gaddr now = GREF(uint32_t, state + 0x14);
+
     if (now < 0x00100000u || now >= 0x02000000u) {
         return;
     }
+
     const uint32_t now_length = map_list_length(now);
+
     if (now_length != 0) {
         if (now != list || now_length != length || level != list_level
             || memcmp(copy, G(now), now_length) != 0) {
@@ -222,16 +247,25 @@ static void map_watch(unsigned frame) {
             length = now_length;
             list_level = level;
             memcpy(copy, G(now), now_length);
-            fprintf(stderr, "[map watch] frame %u: level %d's map list at %08x, %u bytes\n", frame,
-                    level, list, length);
+            fprintf(
+                stderr,
+                "[map watch] frame %u: level %d's map list at %08x, %u bytes\n",
+                frame,
+                level,
+                list,
+                length
+            );
         }
+
         return;
     }
+
     if (list == 0) {
         return;
     }
     /* Damaged: what changed in the copy the last good frame had. */
     uint32_t first = length, changed = 0;
+
     if (now == list) {
         for (uint32_t i = 0; i < length; ++i) {
             if (((const uint8_t*)G(now))[i] != copy[i]) {
@@ -240,24 +274,42 @@ static void map_watch(unsigned frame) {
             }
         }
     }
+
     uint32_t mode_now = 0;
     const int known = game_mode(&mode_now);
-    fprintf(stderr,
-            "[map watch] frame %u: level %d's map list at %08x no longer comes to %x (list was "
-            "%08x, level %d, %u bytes); %u bytes changed from +%x; game mode %d\n",
-            frame, level, now, MAP_RUNS, list, list_level, length, changed, first,
-            known ? (int)mode_now : -1);
+
+    fprintf(
+        stderr,
+        "[map watch] frame %u: level %d's map list at %08x no longer comes to %x (list was "
+        "%08x, level %d, %u bytes); %u bytes changed from +%x; game mode %d\n",
+        frame,
+        level,
+        now,
+        MAP_RUNS,
+        list,
+        list_level,
+        length,
+        changed,
+        first,
+        known ? (int)mode_now : -1
+    );
+
     if (changed != 0) {
         const uint32_t from = first & ~0xFu;
         const uint32_t to = from + 32u < length ? from + 32u : length;
+
         fprintf(stderr, "[map watch] +%x was:", from);
+
         for (uint32_t i = from; i < to; ++i) {
             fprintf(stderr, " %02x", copy[i]);
         }
+
         fprintf(stderr, "\n[map watch] +%x now:", from);
+
         for (uint32_t i = from; i < to; ++i) {
             fprintf(stderr, " %02x", ((const uint8_t*)G(now))[i]);
         }
+
         fprintf(stderr, "\n");
     }
     /* Once: the next good list is watched again. */
@@ -275,9 +327,11 @@ static void on_frame(unsigned frame) {
     direct_start();
     /* The developer mode's Planets page (options.c): the level chosen there. */
     const int planet = rac2_planets_take();
+
     if (planet >= 0) {
         rac2_start_level(planet, 1);
     }
+
     hold_destination();
     flight_skip();
     rac2_play_frame();
@@ -291,7 +345,9 @@ static int game_mode(uint32_t* mode) {
     if (!in_level()) {
         return 0;
     }
+
     *mode = (uint32_t)game_state();
+
     return 1;
 }
 
@@ -304,10 +360,13 @@ static int game_mode(uint32_t* mode) {
 
 static int flight_bound(void) {
     const uint32_t lump = GREF(uint32_t, OPENRAC_DATA(RAC2_g_memoryArenaTable) + ARENA_HEADER);
+
     if (lump == 0) {
         return 0;
     }
+
     const uint32_t sky = GREF(uint32_t, OPENRAC_DATA(RAC2_g_pSkyData));
+
     return sky == lump + GREF(uint32_t, lump + LUMP_DATA) + GREF(uint32_t, lump + LUMP_SKY);
 }
 
@@ -321,6 +380,7 @@ static int flight(void) {
         || (game_state() != STATE_LOADING && !flight_bound())) {
         return -1;
     }
+
     return GREF(int16_t, RAC2_g_loadingSceneVariant);
 }
 
@@ -328,7 +388,9 @@ static int hero_position(float xyz[3]) {
     if (!in_level()) {
         return 0;
     }
+
     memcpy(xyz, G(RAC2_g_heroPos), 12);
+
     return 1;
 }
 
@@ -336,9 +398,11 @@ static int hero(float position[3], float rotation[3], int32_t* state) {
     if (!in_level()) {
         return 0;
     }
+
     memcpy(position, G(RAC2_g_heroPos), 12);
     memcpy(rotation, G(RAC2_g_heroOrientVec), 12);
     *state = GREF(int32_t, RAC2_g_heroState);
+
     return 1;
 }
 
@@ -358,12 +422,15 @@ static int skip_buttons(void) {
     if (in_level() && game_state() == STATE_SCENE) {
         return 0x0F00;
     }
+
     if (in_level() && game_state() == STATE_CREDITS) {
         return 0x0200;
     }
+
     if (exit_scene() == EXIT_SCENE_TAKE_OFF) {
         return 0x4000;
     }
+
     return 0;
 }
 
@@ -407,19 +474,26 @@ static void flight_skip(void) {
         flight_skipping = 0;
         return;
     }
+
     const int32_t stage = GREF(int32_t, RAC2_g_levelStagingState);
+
     if (!flight_skipping || stage < ARCHIVES_READ) {
         return;
     }
+
     const int approach = GREF(int32_t, FLIGHT_LAP) == FLIGHT_APPROACH;
+
     if (!approach && GREF(int32_t, FLIGHT_PHASE) < PHASE_LAST_LAP) {
         GREF(int32_t, FLIGHT_PHASE) = PHASE_LAST_LAP;
     }
+
     if (approach && stage < BANKS_LOADING) {
         return;
     }
+
     const int32_t last = GREF(int16_t, FLIGHT_LAST) - (approach ? 2 : 0);
     const int32_t tick = GREF(int32_t, FLIGHT_TICK);
+
     if (tick >= FLIGHT_FIRST_TICKS && tick < last) {
         GREF(int32_t, FLIGHT_TICK) = last;
     }
@@ -446,50 +520,62 @@ static void skip(void) {
 static int give_item(int id) {
     const gaddr record = ITEM(id);
     int changed = 0;
+
     if (GREF(uint8_t, RAC2_g_inventoryOwned + (unsigned)id) == 0) {
         GREF(uint8_t, RAC2_g_inventoryOwned + (unsigned)id) = 1;
         GREF(uint8_t, RAC2_g_inventoryNewFlag + (unsigned)id) = 1;
         changed = 1;
+
         if (id == ITEM_HELI_PACK) {
             GREF(int16_t, HERO_WITHOUT_CLANK) = 0;
         }
     }
+
     if (ITEM_AMMO_PRICE(record) != 0) {
         GREF(int32_t, RAC2_g_weaponAmmo + 4u * (unsigned)id) = ITEM_AMMO_FULL(record);
     }
+
     if (ITEM_WEAPON(record) != 0) {
         for (unsigned i = 0; i < 32; ++i) {
             const uint8_t slot = GREF(uint8_t, RAC2_g_inventoryOrder + i);
+
             if ((slot & 0x3F) == id) {
                 break;
             }
+
             if (slot == 0xFF) {
                 GREF(uint8_t, RAC2_g_inventoryOrder + i) = (uint8_t)(id | 0x40);
                 break;
             }
         }
+
         for (unsigned i = 0; ITEM_KIND(record) == 0 && ITEM_CLASS(record) != 0 && i < RING_SLOTS;
              ++i) {
             const gaddr slot = RAC2_g_equippedItemSlots + 4u * i;
+
             if (GREF(int32_t, slot) == 0 || GREF(int32_t, slot) == id) {
                 GREF(int32_t, slot) = id;
                 break;
             }
         }
     }
+
     return changed;
 }
 
 static int give_kind(int weapons, int gadgets) {
     int changed = 0;
+
     for (int id = 1; id < ITEMS; ++id) {
         const gaddr record = ITEM(id);
         const int weapon = ITEM_WEAPON(record) != 0;
         const int gadget = !weapon && ITEM_KIND(record) > 0;
+
         if ((weapon && weapons) || (gadget && gadgets)) {
             changed += give_item(id);
         }
     }
+
     return changed;
 }
 
@@ -497,21 +583,27 @@ static int give(const char* what) {
     if (strcmp(what, "all") == 0) {
         return give_kind(1, 1);
     }
+
     if (strcmp(what, "weapons") == 0) {
         return give_kind(1, 0);
     }
+
     if (strcmp(what, "gadgets") == 0) {
         return give_kind(0, 1);
     }
+
     if (strncmp(what, "bolts:", 6) == 0) {
         GREF(int32_t, RAC2_g_boltCount) = atoi(what + 6);
         return 1;
     }
+
     char* end = NULL;
     const long id = strtol(what, &end, 0);
+
     if (end == what || *end != '\0' || id <= 0 || id >= ITEMS) {
         return -1;
     }
+
     return give_item((int)id);
 }
 
@@ -519,13 +611,16 @@ static int give(const char* what) {
 static void heal(void) {
     static int32_t full;
     const int32_t health = GREF(int32_t, RAC2_g_health);
+
     if (!in_level()) {
         full = 0;
         return;
     }
+
     if (health > full) {
         full = health;
     }
+
     if (health > 0 && health < full) {
         GREF(int32_t, RAC2_g_health) = full;
     }
@@ -535,7 +630,9 @@ static int teleport(const float xyz[3]) {
     if (!in_level()) {
         return 0;
     }
+
     memcpy(G(RAC2_g_heroPos), xyz, 12);
+
     return 1;
 }
 
@@ -554,13 +651,16 @@ static int teleport(const float xyz[3]) {
 
 static int end_scene(void) {
     const int mode = exit_scene();
+
     if (mode == 0 || mode == 3) {
         const int32_t tick = GREF(int32_t, FLIGHT_TICK);
+
         if (tick >= SCENE_FIRST_TICKS && GREF(float, SCENE_FADE) == 0.0f
             && tick < GREF(int16_t, FLIGHT_LAST) - SCENE_LAST_TICKS) {
             GREF(int16_t, SCENE_SKIP) = 1;
         }
     }
+
     return in_level() && game_state() == STATE_SCENE;
 }
 
@@ -575,23 +675,29 @@ static int state_json(char* out, int size) {
         (int)GREF(int32_t, RAC2_g_playerProgress)
     );
     int first = 1;
+
     for (int id = 1; id < ITEMS && at < size - 16; ++id) {
         if (GREF(uint8_t, RAC2_g_inventoryOwned + (unsigned)id) != 0) {
             at += snprintf(out + at, (size_t)(size - at), "%s%d", first ? "" : ",", id);
             first = 0;
         }
     }
+
     at += snprintf(out + at, (size_t)(size - at), "],\"ammo\":{");
     first = 1;
+
     for (int id = 1; id < ITEMS && at < size - 24; ++id) {
         const int ammo = GREF(int32_t, RAC2_g_weaponAmmo + 4u * (unsigned)id);
+
         if (ammo != 0) {
             at +=
                 snprintf(out + at, (size_t)(size - at), "%s\"%d\":%d", first ? "" : ",", id, ammo);
             first = 0;
         }
     }
+
     at += snprintf(out + at, (size_t)(size - at), "}");
+
     return at;
 }
 

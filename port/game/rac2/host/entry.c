@@ -26,8 +26,7 @@ void rac2_install_camera_latch(void); /* camera_latch.c */
  * FindAddress until two searches meet, to record where the kernel's table of
  * system calls is. The port has no kernel memory (FindAddress finds nothing),
  * so the scan would never end; there is nothing for it to find. */
-void func_0011F718(void) {
-}
+void func_0011F718(void) {}
 
 /* The Deci2 console set-up of _InitSys (libkernl, rac1-decomp's func_001195A0):
  * it creates a semaphore and starts a thread that serves the debugger's TTY
@@ -65,8 +64,9 @@ int func_00131AE8(void) {
 
     rac2_install_tools();
     rac2_install_camera_latch();
-    func_0011F828(); /* _InitSys */
+    func_0011F828();  /* _InitSys */
     func_0011AEA0(0); /* FlushCache(0) */
     memcpy(&argc, G(RAC2_ADDR(0x00146B40u)), sizeof argc);
+
     return func_00131D98((int)argc, RAC2_ADDR(0x00146B44u));
 }

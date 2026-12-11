@@ -27,10 +27,13 @@
 
 void func_00307CE8(gaddr self) {
     static const unsigned char* fix;
+
     func_00307CE8__game(self);
+
     if (!fix) {
         fix = openrac_game_fix("fix_pal_megaturret");
     }
+
     /* As the game's own state 2 does at 6.5: the targeting animation, then the state. */
     if (*fix && GREF(uint8_t, self + MOBY_STATE) == UNFOLDING && func_0029FEF0(self) >= 1.0f) {
         func_002A7FF8(self, 2, 0, 0, 0);

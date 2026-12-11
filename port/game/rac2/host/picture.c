@@ -75,6 +75,7 @@ static uint8_t* picture_pixels(void) {
     if (picture == 0) {
         picture = openrac_guest_static(PICTURE_WIDTH * PICTURE_HEIGHT * 4);
     }
+
     return (uint8_t*)G(picture);
 }
 
@@ -84,39 +85,50 @@ static void make_backdrop(int lines) {
     if (backdrop == 0) {
         backdrop = openrac_guest_static(BACKDROP_WIDTH * BACKDROP_HEIGHT * 4);
     }
+
     const uint8_t* from = picture_pixels();
     uint8_t* to = (uint8_t*)G(backdrop);
     const int rows = (lines + BACKDROP_SHRINK - 1) / BACKDROP_SHRINK;
+
     static int sums[BACKDROP_HEIGHT][BACKDROP_WIDTH][3];
+
     for (int y = 0; y < rows; ++y) {
         for (int x = 0; x < BACKDROP_WIDTH; ++x) {
             int r = 0, g = 0, b = 0, n = 0;
+
             for (int py = y * BACKDROP_SHRINK; py < (y + 1) * BACKDROP_SHRINK && py < lines; ++py) {
                 const uint8_t* p =
                     from + ((size_t)py * PICTURE_WIDTH + (size_t)x * BACKDROP_SHRINK) * 4;
+
                 for (int px = 0; px < BACKDROP_SHRINK; ++px, p += 4, ++n) {
                     r += p[0];
                     g += p[1];
                     b += p[2];
                 }
             }
+
             sums[y][x][0] = r / n;
             sums[y][x][1] = g / n;
             sums[y][x][2] = b / n;
         }
     }
+
     static int pass[BACKDROP_HEIGHT][BACKDROP_WIDTH][3];
+
     for (int round = 0; round < 3; ++round) {
         for (int y = 0; y < rows; ++y) {
             for (int x = 0; x < BACKDROP_WIDTH; ++x) {
                 const int l = x > 0 ? x - 1 : x, r = x + 1 < BACKDROP_WIDTH ? x + 1 : x;
+
                 for (int c = 0; c < 3; ++c) {
                     pass[y][x][c] = (sums[y][l][c] + sums[y][x][c] * 2 + sums[y][r][c]) / 4;
                 }
             }
         }
+
         for (int y = 0; y < rows; ++y) {
             const int u = y > 0 ? y - 1 : y, d = y + 1 < rows ? y + 1 : y;
+
             for (int x = 0; x < BACKDROP_WIDTH; ++x) {
                 for (int c = 0; c < 3; ++c) {
                     sums[y][x][c] = (pass[u][x][c] + pass[y][x][c] * 2 + pass[d][x][c]) / 4;
@@ -124,15 +136,19 @@ static void make_backdrop(int lines) {
             }
         }
     }
+
     for (int y = 0; y < rows; ++y) {
         for (int x = 0; x < BACKDROP_WIDTH; ++x) {
             uint8_t* p = to + ((size_t)y * BACKDROP_WIDTH + (size_t)x) * 4;
+
             for (int c = 0; c < 3; ++c) {
                 p[c] = (uint8_t)(sums[y][x][c] * BACKDROP_LIGHT / 256);
             }
+
             p[3] = 0x80;
         }
     }
+
     backdrop_lines = rows;
 }
 
@@ -157,6 +173,7 @@ static void make_sides(void) {
     static uint8_t left[SIDE_COLUMNS * BACKDROP_HEIGHT * 4];
     static uint8_t right[SIDE_COLUMNS * BACKDROP_HEIGHT * 4];
     const uint8_t* from = (const uint8_t*)G(backdrop);
+
     for (int y = 0; y < backdrop_lines; ++y) {
         for (int x = 0; x < SIDE_COLUMNS; ++x) {
             /* t: 0 at the seam, 1 at the window's side. */
@@ -165,23 +182,28 @@ static void make_sides(void) {
             const int i0 = (int)tx, i1 = i0 + 1;
             const float f = tx - (float)i0;
             const int light = (int)((float)SIDE_LIT + ((float)SIDE_DIM - (float)SIDE_LIT) * t);
+
             for (int side = 0; side < 2; ++side) {
                 const int a = side == 0 ? i0 : BACKDROP_WIDTH - 1 - i0;
                 const int b = side == 0 ? i1 : BACKDROP_WIDTH - 1 - i1;
+
                 uint8_t* to =
                     (side == 0 ? left : right)
                     + ((size_t)y * SIDE_COLUMNS + (size_t)(side == 0 ? SIDE_COLUMNS - 1 - x : x))
                           * 4;
+
                 for (int c = 0; c < 3; ++c) {
                     const float v =
                         (float)from[((size_t)y * BACKDROP_WIDTH + (size_t)a) * 4 + c] * (1.0f - f)
                         + (float)from[((size_t)y * BACKDROP_WIDTH + (size_t)b) * 4 + c] * f;
                     to[c] = (uint8_t)(v * (float)light / (float)SIDE_LIT);
                 }
+
                 to[3] = 0x80;
             }
         }
     }
+
     openrac_frame_picture_set(PORT_SIDE_LEFT, left, SIDE_COLUMNS, backdrop_lines);
     openrac_frame_picture_set(PORT_SIDE_RIGHT, right, SIDE_COLUMNS, backdrop_lines);
 }
@@ -193,6 +215,7 @@ static void draw_sides_native(float wider) {
     const float top = (float)RAC2_K(PICTURE_TOP, 0, func_002FC990), bottom = PICTURE_HEIGHT - top;
     const float left[4] = {0.0f, top, band, bottom};
     const float right[4] = {(float)PICTURE_WIDTH - band, top, (float)PICTURE_WIDTH, bottom};
+
     rac2_anchor();
     openrac_frame_picture(
         PORT_SIDE_LEFT, left, 0x80808080u, OPENRAC_BLEND_OPAQUE | OPENRAC_PICTURE_WHOLE
@@ -206,6 +229,7 @@ static void draw_sides_native(float wider) {
 static void draw_picture_native(void) {
     const float top = (float)RAC2_K(PICTURE_TOP, 0, func_002FC990);
     const float rect[4] = {0.0f, top, (float)PICTURE_WIDTH, PICTURE_HEIGHT - top};
+
     rac2_anchor();
     openrac_frame_picture(PORT_PICTURE, rect, 0x80808080u, OPENRAC_BLEND_OPAQUE);
 }
@@ -223,6 +247,7 @@ long long func_002FCB00(int data, int destination, int width, int height) {
          * fade): it goes to the texture pool once and is drawn from the next frame on. A picture
          * new every frame would never be drawn (func_002FC990 only sends a new one). */
         const size_t bytes = (size_t)width * (size_t)height * 4;
+
         const int same = !picture_of_frame && picture_lines == height
                          && memcmp(picture_pixels(), G((gaddr)data), bytes) == 0;
         memcpy(picture_pixels(), G((gaddr)data), bytes);
@@ -231,12 +256,15 @@ long long func_002FCB00(int data, int destination, int width, int height) {
         picture_in_frame = 1;
         picture_of_frame = 0;
     }
+
     const openrac_game_image image =
         {destination >> 8, width >> 6, 0, 0, 0, width, height, (gaddr)data};
     openrac_game_load_image(&image);
+
     if (picture_in_frame && openrac_guest_overlay() >= 0) {
         draw_now();
     }
+
     return 0;
 }
 
@@ -244,9 +272,11 @@ long long func_002FCB00(int data, int destination, int width, int height) {
 void func_002FC8D0(gaddr a0, int a1, int a2) {
     (void)a0;
     (void)a2;
+
     if (openrac_guest_overlay() < 0) {
         return;
     }
+
     const openrac_game_image image =
         {a1 >> 8,
          PICTURE_WIDTH_UNITS,
@@ -270,6 +300,7 @@ static void draw_side(
 ) {
     const uint64_t rows = (uint64_t)backdrop_lines << 4;
     const uint64_t dim = 0x80383838u, lit = 0x80808080u;
+
     func_002FC560(REG_RGBAQ, dim);
     func_002FC560(REG_UV, far | 8ull << 16);
     func_002FC560(REG_XYZ2, outer | top << 16);
@@ -292,6 +323,7 @@ static void draw_sides(float wider, uint64_t top, uint64_t bottom) {
     /* The picture's sides in the whole window, in 16ths of the chip's pixels. */
     const uint64_t band = (uint64_t)((float)(PICTURE_WIDTH << 3) * (1.0f - 1.0f / wider));
     const uint64_t texels = (uint64_t)BACKDROP_WIDTH << 4;
+
     const uint64_t tex0 =
         (uint64_t)(BACKDROP_BLOCK) | (uint64_t)(BACKDROP_WIDTH / 64) << 14 | 6ull << 26
         | 6ull << 30; /* modulated (TFX 0): the vertex colours darken it outwards */
@@ -310,14 +342,17 @@ void func_002FC990(int a0, int a1, int a2) {
     (void)a0;
     (void)a1;
     (void)a2;
+
     if (picture_lines == 0) {
         return;
     }
+
     if (picture_new) {
         picture_new = 0;
         const openrac_game_image image =
             {PICTURE_BLOCK, PICTURE_WIDTH_UNITS, 0, 0, 0, PICTURE_WIDTH, picture_lines, picture};
         openrac_game_load_image(&image);
+
         /* A frame read back already covers the whole window (the marker). */
         if (!picture_of_frame) {
             openrac_frame_picture_set(PORT_PICTURE, picture_pixels(), PICTURE_WIDTH, picture_lines);
@@ -334,6 +369,7 @@ void func_002FC990(int a0, int a1, int a2) {
                  backdrop};
             openrac_game_load_image(&under);
         }
+
         /* It reaches the texture pool after this frame's list: drawn now, the frame shows the pool's
          * missing-texture checkers for a tick, at the client's first picture. */
         if (picture_of_frame && openrac_frame_native()) {
@@ -342,29 +378,37 @@ void func_002FC990(int a0, int a1, int a2) {
         } else if (picture_of_frame) {
             func_002FC560(REG_NOP, FRAME_MARKER);
         }
+
         return;
     }
+
     if (openrac_frame_native()) {
         if (picture_of_frame) {
             rac2_anchor();
             openrac_frame_last_frame();
             return;
         }
+
         const float wider = openrac_game_picture_wider();
+
         if (backdrop_lines > 0 && wider > 1.001f) {
             draw_sides_native(wider);
         }
+
         draw_picture_native();
         return;
     }
+
     const uint64_t tex0 = (uint64_t)(PICTURE_BLOCK) | (uint64_t)PICTURE_WIDTH_UNITS << 14
                           | 9ull << 26 | 9ull << 30 | 1ull << 35;
     const uint64_t left = 0x7000, top = 0x7300, right = left + (PICTURE_WIDTH << 4),
                    bottom = top + (416 << 4);
     const float wider = openrac_game_picture_wider();
+
     if (!picture_of_frame && backdrop_lines > 0 && wider > 1.001f) {
         draw_sides(wider, top, bottom);
     }
+
     func_002FC560(REG_TEX0_1, tex0);
     func_002FC560(REG_TEX1_1, 0x60);
     func_002FC560(REG_PRIM, 0x116);
@@ -373,6 +417,7 @@ void func_002FC990(int a0, int a1, int a2) {
     func_002FC560(REG_XYZ2, left | top << 16);
     func_002FC560(REG_UV, (uint64_t)(PICTURE_WIDTH << 4) | (uint64_t)(picture_lines << 4) << 16);
     func_002FC560(REG_XYZ2, right | bottom << 16);
+
     if (picture_of_frame) {
         func_002FC560(REG_NOP, FRAME_MARKER);
     }
@@ -389,9 +434,11 @@ void func_002FC990(int a0, int a1, int a2) {
  * fade from black). */
 static void draw_now(void) {
     picture_in_frame = 0;
+
     if (picture_new) {
         func_002FC990(0, 0, 0); /* to the texture pool */
     }
+
     if (openrac_frame_native()) {
         /* The world's place in the list with nothing drawn: what is recorded after it goes over the
          * picture shown last. The native quad has no depth test to set. */
@@ -401,6 +448,7 @@ static void draw_now(void) {
         func_002FC560(REG_NOP, WORLD_MARKER);
         func_002FC560(REG_TEST_1, 0x30000); /* ZTE on, ZTST ALWAYS */
     }
+
     func_002FC990(0, 0, 0);
 }
 
@@ -410,6 +458,7 @@ void func_0027B858__game(void);
 void func_0027B858(void) {
     openrac_rac2_ui_quads_frame();
     func_0027B858__game();
+
     if (picture_in_frame) {
         picture_in_frame = 0;
         func_002FC990(0, 0, 0);

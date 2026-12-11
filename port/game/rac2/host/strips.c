@@ -101,13 +101,16 @@ static void saw(gaddr before) {
 
 void func_002FC560(unsigned int reg, unsigned long long value) {
     const gaddr before = cursor();
+
     func_002FC560__game(reg, value);
     saw(before);
     s.end = cursor();
+
     switch (reg) {
         case kTex0:
             s.tex0 = value;
             s.pixels = s.clut = 0;
+
             if (openrac_effect_texture(
                     value,
                     GREF(int, OPENRAC_DATA(TEXTURE_UPLOADS)),
@@ -118,6 +121,7 @@ void func_002FC560(unsigned int reg, unsigned long long value) {
                 == 0) {
                 s.pixels = s.clut = 0;
             }
+
             s.known |= kKnownTex0;
             break;
         case kTex1:
@@ -147,10 +151,12 @@ void func_002FC560(unsigned int reg, unsigned long long value) {
 /* font_queue_vu_state: the view's matrices and its fog line go into VU1 memory. */
 void func_00280328(void) {
     const gaddr before = cursor();
+
     func_00280328__game();
     saw(before);
     s.end = cursor();
     const gaddr view = OPENRAC_DATA(VIEW_CONTEXT);
+
     s.fog[0] = GREF(float, view + VIEW_FOG_SLOPE);
     s.fog[1] = GREF(float, view + VIEW_FOG_OFFSET);
     s.fog[2] = GREF(float, view + VIEW_FOG_FAR);
@@ -196,9 +202,11 @@ static const uint8_t kCombines[4] = {
 static int blend_terms(uint64_t v, openrac_material* m) {
     const unsigned a = (unsigned)(v & 3u), b = (unsigned)((v >> 2) & 3u);
     const unsigned c = (unsigned)((v >> 4) & 3u), d = (unsigned)((v >> 6) & 3u);
+
     if (a == 3 || b == 3 || c == 3 || d == 3) {
         return 0;
     }
+
     m->source_k = (int8_t)((a == 0) - (b == 0));
     m->dest_k = (int8_t)((a == 1) - (b == 1));
     m->source_m = d == 0;
@@ -207,6 +215,7 @@ static int blend_terms(uint64_t v, openrac_material* m) {
                 : c == 1 ? OPENRAC_MATERIAL_WEIGHT_DEST_ALPHA
                          : OPENRAC_MATERIAL_WEIGHT_CONSTANT;
     m->constant = c == 2 ? (uint8_t)(v >> 32) : 0;
+
     return 1;
 }
 
@@ -217,18 +226,24 @@ static int blend_terms(uint64_t v, openrac_material* m) {
  * water stay hidden). */
 static int material_of_state(openrac_material* m) {
     memset(m, 0, sizeof *m);
+
     if (!blend_terms(s.alpha, m)) {
         return 0;
     }
+
     const uint64_t test = s.test;
     const int ate = (int)(test & 1u);
+
     if (((test >> 14) & 1u) != 0) {
         return 0; /* the destination alpha test has no native form */
     }
+
     const unsigned wms = (unsigned)(s.clamp & 3u), wmt = (unsigned)((s.clamp >> 2) & 3u);
+
     if (wms > 1 || wmt > 1) {
         return 0;
     }
+
     m->alpha_test = ate ? kAlphaTests[(test >> 1) & 7u] : OPENRAC_MATERIAL_TEST_ALWAYS;
     m->alpha_reference = ate ? (uint8_t)(test >> 4) : 0;
     m->alpha_fail = ate ? kAlphaFails[(test >> 12) & 3u] : OPENRAC_MATERIAL_FAIL_NOTHING;
@@ -238,6 +253,7 @@ static int material_of_state(openrac_material* m) {
     m->writes = OPENRAC_MATERIAL_WRITE_COLOUR;
     const unsigned mmin = (unsigned)((s.tex1 >> 6) & 7u);
     const unsigned mxl = (unsigned)((s.tex1 >> 2) & 7u);
+
     m->flags = OPENRAC_MATERIAL_BLEND;
     m->flags |= ((s.tex0 >> 34) & 1u) != 0 ? OPENRAC_MATERIAL_TEXTURE_ALPHA : 0u;
     m->flags |= ((s.tex1 >> 5) & 1u) != 0 ? OPENRAC_MATERIAL_LINEAR_MAG : 0u;
@@ -247,12 +263,15 @@ static int material_of_state(openrac_material* m) {
     m->flags |= wmt == 0 ? OPENRAC_MATERIAL_REPEAT_T : 0u;
 
     const int never = m->alpha_test == OPENRAC_MATERIAL_TEST_NEVER;
+
     const int fails_keep_colour =
         m->alpha_fail == OPENRAC_MATERIAL_FAIL_COLOUR || m->alpha_fail == OPENRAC_MATERIAL_FAIL_RGB;
     const int writes_z = !(ate && never && fails_keep_colour);
+
     if (writes_z && !s.z_masked) {
         m->flags |= OPENRAC_MATERIAL_DEPTH_WRITE;
     }
+
     return 1;
 }
 
@@ -263,10 +282,12 @@ static int image_of_state(openrac_game_ui_image* image) {
     const unsigned log2_width = (unsigned)((tex0 >> 26) & 0xFu);
     const unsigned log2_height = (unsigned)((tex0 >> 30) & 0xFu);
     const unsigned clut_psm = (unsigned)((tex0 >> 51) & 0xFu);
+
     if (s.pixels == 0 || s.clut == 0 || (psm != 0x13 && psm != 0x14) || clut_psm != 0
         || log2_width > 10 || log2_height > 10) {
         return 0;
     }
+
     memset(image, 0, sizeof *image);
     image->pixels = s.pixels;
     image->palette = s.clut;
@@ -274,6 +295,7 @@ static int image_of_state(openrac_game_ui_image* image) {
     image->height = (uint16_t)(1u << log2_height);
     image->bits = psm == 0x14 ? 4 : 8;
     image->swizzled = psm == 0x14 ? 0 : 1;
+
     return 1;
 }
 
@@ -294,21 +316,27 @@ static unsigned s_native, s_why[kWhyCount];
 
 static void trace(int why) {
     static int on = -1;
+
     if (on < 0) {
         on = openrac_env_string("OPENRAC_STRIP_TRACE") != NULL;
     }
+
     if (!on) {
         return;
     }
+
     if (why < 0) {
         ++s_native;
     } else {
         ++s_why[why];
     }
+
     unsigned total = s_native;
+
     for (int i = 0; i < kWhyCount; ++i) {
         total += s_why[i];
     }
+
     if (total % 500 == 0) {
         fprintf(
             stderr,
@@ -329,10 +357,12 @@ static void trace(int why) {
 /* part_draw_glint_effect: the strip's vertices, drawn with the state the callback set. */
 void func_00281810(int count, int positions, int colours, gaddr uvs, int flag) {
     const gaddr before = cursor();
+
     saw(before);
     openrac_material material;
     openrac_game_ui_image image;
     int why = kWhyList;
+
     if (LIST_BEFORE_MOBYS(rac2_draw_list)) {
         why = s.known != kKnownAll ? kWhyState
               : !s.fog_known       ? kWhyFog
@@ -342,8 +372,10 @@ void func_00281810(int count, int positions, int colours, gaddr uvs, int flag) {
               : !image_of_state(&image)       ? kWhyImage
                                               : -1;
     }
+
     if (why < 0) {
         openrac_frame_strip_desc desc;
+
         memset(&desc, 0, sizeof desc);
         desc.count = (uint32_t)count;
         desc.position = (const float*)G((gaddr)positions);
@@ -357,12 +389,15 @@ void func_00281810(int count, int positions, int colours, gaddr uvs, int flag) {
         memcpy(desc.fog, s.fog, sizeof desc.fog);
         desc.fog_colour = s.fog_colour;
         rac2_anchor();
+
         if (openrac_frame_strip(&desc) != 0) {
             trace(-1);
             return; /* nothing was appended to the list: the capture's end stays */
         }
+
         why = kWhyRefused;
     }
+
     trace(why);
     func_00281810__game(count, positions, colours, uvs, flag);
     s.end = cursor();

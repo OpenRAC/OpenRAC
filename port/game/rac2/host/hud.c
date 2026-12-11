@@ -47,6 +47,7 @@ static gaddr mod_text;
 /* The GS colour (0xAABBGGRR): the colour as it comes, the opacity's 0 to 255 to the GS's 0 to 128. */
 static unsigned long long gs_colour(uint32_t rgba) {
     const uint32_t alpha = (((rgba >> 24) & 0xFFu) * 128u + 127u) / 255u;
+
     return (unsigned long long)(((rgba << 8) >> 8) | (alpha << 24));
 }
 
@@ -54,6 +55,7 @@ static void draw_line(
     const openrac_game_hud_text* line, gaddr text, float dx, float dy, uint32_t rgba
 ) {
     const int small = (line->flags & 1u) != 0;
+
     const float width =
         (float)(small ? func_0027F198(text, -1) : func_0027F178(text, -1)) * line->scale;
     func_0027F640(
@@ -71,27 +73,35 @@ static void draw_line(
 static void draw_mod_texts(void) {
     openrac_game_hud_text lines[MOD_LINES];
     int n = openrac_game_hud_texts(lines, MOD_LINES);
+
     n = n < MOD_LINES ? n : MOD_LINES;
+
     if (n <= 0) {
         return;
     }
+
     if (mod_text == 0) {
         mod_text = openrac_guest_static(MOD_LINES * MOD_LINE_BYTES);
     }
+
     for (int i = 0; i < n; i++) {
         /* The printable characters only: the font has no others. */
         char* out = (char*)G(mod_text + (gaddr)i * MOD_LINE_BYTES);
         int k = 0;
+
         for (const char* c = lines[i].text; *c != '\0' && k < MOD_LINE_BYTES - 1; ++c) {
             if (*c >= 32 && *c <= 126) {
                 out[k++] = *c;
             }
         }
+
         out[k] = '\0';
         const gaddr text = mod_text + (gaddr)i * MOD_LINE_BYTES;
+
         if ((lines[i].flags & 2u) != 0) {
             draw_line(&lines[i], text, 1.0f, 1.0f, lines[i].rgba & 0xFF000000u);
         }
+
         draw_line(&lines[i], text, 0.0f, 0.0f, lines[i].rgba);
     }
 }
@@ -120,12 +130,15 @@ static int widgets_side;
 
 void func_0034E4F8(gaddr object) {
     const int side = openrac_game_hud_side();
+
     widgets_side = side;
     side_marker(side);
     func_0034E4F8__game(object);
+
     if (side != 0) {
         hud_side(0, 0);
     }
+
     widgets_side = 0;
     /* After the widgets, whose textures the fonts' would replace. */
     draw_mod_texts();
@@ -137,9 +150,11 @@ void func_0034E4F8(gaddr object) {
  */
 void func_0034AD10(gaddr panel) {
     const int side = widgets_side;
+
     if (side != 0) {
         hud_side(0, 0);
     }
+
     func_0034AD10__game(panel);
     side_marker(side);
 }
@@ -218,9 +233,11 @@ static inline void openrac_tabora_hud_end(const int* side) {
 
 int func_L08_0041D808(void) {
     const int side __attribute__((cleanup(openrac_tabora_hud_end))) = openrac_game_hud_side();
+
     if (side != 0) {
         hud_side(side, OPENRAC_HUD_SPLIT(TABORA_BARS_MEET));
     }
+
     return func_L08_0041D808__game();
 }
 

@@ -22,6 +22,7 @@
  * that reached them is replaced, so nothing should call them. A call is said once and answered 0. */
 static void unreachable(const char* what, int command) {
     static int said;
+
     if (!said) {
         fprintf(
             stderr,
@@ -39,6 +40,7 @@ int func_00132DF0(int command_arg, int bytes, int data_arg, int callback, long l
     (void)callback;
     (void)callback_data;
     unreachable("snd_SendIOPCommandNoWait", command_arg);
+
     return 0;
 }
 
@@ -54,6 +56,7 @@ int func_00132C48(int command_arg, int bytes, int data_arg) {
  * reverb (0x00133710) goes to the native reverb. */
 void func_00132978(int a, int b) {
     const int32_t args[2] = {a, b};
+
     openrac_snd_request(NULL, args, 2, 0, 0);
 }
 
@@ -66,16 +69,19 @@ static int answer_reverb(const int32_t* a) {
 
 void func_00133710(int core, int type, int depth, int delay, int feedback) {
     const int32_t args[5] = {core, type, depth, delay, feedback};
+
     openrac_snd_request(answer_reverb, args, 5, 0, 0);
 }
 
 void func_001328C0(int value, gaddr settings) {
     const int32_t args[2] = {value, (int32_t)settings};
+
     openrac_snd_request(NULL, args, 2, 0, 0);
 }
 
 void func_001329B0(int a, int b, int c) {
     const int32_t args[3] = {a, b, c};
+
     openrac_snd_request(NULL, args, 3, 0, 0);
 }
 
@@ -97,6 +103,7 @@ int func_00133850(int a, int b, int c, int d, int e, int f) {
     (void)d;
     (void)e;
     (void)f;
+
     return openrac_snd_request_sync(NULL, NULL);
 }
 
@@ -121,6 +128,7 @@ int func_00131DE8(int options) {
  * (func_00293A60, stages 3 and 5). */
 void func_00132498(int sector, int offset, int callback, long long argument) {
     const unsigned int handle = openrac_lib_snd_BankLoadByLoc(sector, offset);
+
     if (callback != 0) {
         GFN(void (*)(int, long long), (gaddr)callback)((int)handle, argument);
     }

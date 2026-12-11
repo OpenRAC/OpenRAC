@@ -19,7 +19,9 @@ static inline int rac2_bolt_limit_formed(uint32_t hi, uint32_t lo) {
     if ((hi & RAC2_OPCODE_MASK) != RAC2_LUI_V1 || (lo & RAC2_OPCODE_MASK) != RAC2_ADDIU_S3_V1) {
         return 0;
     }
+
     const uint32_t low = (uint32_t)(int32_t)(int16_t)(lo & RAC2_IMMEDIATE_MASK);
+
     return (int)(((hi & RAC2_IMMEDIATE_MASK) << 16) + low);
 }
 

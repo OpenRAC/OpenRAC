@@ -80,8 +80,10 @@ static int on = -1;
 int rac2_death_trace_on(void) {
     if (on < 0) {
         const char* v = openrac_env_string("OPENRAC_RAC2_DEATH_TRACE");
+
         on = v != NULL && v[0] != '\0' && !(v[0] == '0' && v[1] == '\0');
     }
+
     return on;
 }
 
@@ -94,8 +96,10 @@ static gaddr record_of(gaddr m) {
     if ((GREF(uint16_t, m + MOBY_MODE) & MODE_RECORD) == 0) {
         return 0;
     }
+
     const gaddr pvars = rac2_moby_pvars(m, 1);
     const gaddr record = pvars != 0 ? GREF(gaddr, pvars) : 0;
+
     return rac2_memory_at(record, 0x18u) ? record : 0;
 }
 
@@ -123,9 +127,11 @@ static int interesting_state(uint8_t s) {
 static void rider_claws(gaddr m, gaddr out[2]) {
     out[0] = out[1] = 0;
     const gaddr pvars = rac2_moby_pvars(m, 1);
+
     if (pvars == 0 || !rac2_memory_at(pvars + RIDER_CLAWS, 8u)) {
         return;
     }
+
     out[0] = GREF(gaddr, pvars + RIDER_CLAWS);
     out[1] = GREF(gaddr, pvars + RIDER_CLAWS + 4u);
 }
@@ -139,9 +145,11 @@ static void look_at(uint32_t slot, gaddr m) {
     const uint8_t state = GREF(uint8_t, m + MOBY_STATE);
     const int16_t oclass = GREF(int16_t, m + MOBY_OCLASS);
     const int live = state < 0x80u;
+
     if (!was->seen && !(live && watched(oclass))) {
         return;
     }
+
     /* Its slot freed, or given out to another class: one line, then forgotten. */
     if (was->seen && (oclass != was->oclass || (!live && was->state < 0x80u))) {
         fprintf(
@@ -157,17 +165,21 @@ static void look_at(uint32_t slot, gaddr m) {
             rac2_copy_is(m) ? " copy" : ""
         );
         memset(was, 0, sizeof *was);
+
         if (!(live && watched(oclass))) {
             return;
         }
     }
+
     const uint8_t hidden = (uint8_t)(GREF(uint16_t, m + MOBY_MODE) & MODE_HIDDEN);
     const gaddr record = record_of(m);
     const uint8_t path = record != 0 ? GREF(uint8_t, record + RECORD_PATH) : 0xFFu;
     gaddr claw[2] = {0, 0};
+
     if (oclass == CLASS_RIDER) {
         rider_claws(m, claw);
     }
+
     if (!was->seen) {
         fprintf(
             stderr,
@@ -194,6 +206,7 @@ static void look_at(uint32_t slot, gaddr m) {
                 state
             );
         }
+
         if (hidden != was->hidden) {
             fprintf(
                 stderr,
@@ -206,6 +219,7 @@ static void look_at(uint32_t slot, gaddr m) {
                 state
             );
         }
+
         if (path != was->path) {
             fprintf(
                 stderr,
@@ -219,6 +233,7 @@ static void look_at(uint32_t slot, gaddr m) {
                 record != 0 ? (double)GREF(float, record) : 0.0
             );
         }
+
         if (claw[0] != was->claw[0] || claw[1] != was->claw[1]) {
             fprintf(
                 stderr,
@@ -233,10 +248,12 @@ static void look_at(uint32_t slot, gaddr m) {
             );
         }
     }
+
     /* A claw whose rider is gone or is no rider: drawn and hit with nothing to move or delete it. */
     if (oclass == CLASS_CLAW && live && !was->orphan_told) {
         const gaddr rider = GREF(gaddr, m + MOBY_PARENT);
         const int16_t rider_class = class_at(rider);
+
         if (rider != 0
             && (rider_class != CLASS_RIDER || GREF(uint8_t, rider + MOBY_STATE) >= 0x80u)) {
             fprintf(
@@ -253,6 +270,7 @@ static void look_at(uint32_t slot, gaddr m) {
             was->orphan_told = 1;
         }
     }
+
     was->seen = 1;
     was->oclass = oclass;
     was->state = state;
@@ -264,12 +282,15 @@ static void look_at(uint32_t slot, gaddr m) {
 
 static void hero_sinking(void) {
     const gaddr hero = HERO;
+
     if (!rac2_ram_at(hero, HERO_STATE + 4u)) {
         return;
     }
+
     const int32_t count = GREF(int32_t, hero + HERO_SINK_COUNT);
     const int starts = count != 0 && sink_last == 0;
     const int stops = count == 0 && sink_last != 0;
+
     if (starts || stops || (count != 0 && count % SINK_EVERY == 0)) {
         fprintf(
             stderr,
@@ -285,6 +306,7 @@ static void hero_sinking(void) {
             (unsigned)GREF(gaddr, COLL_RESULT + COLL_HIT_MOBY)
         );
     }
+
     sink_last = count;
 }
 
@@ -292,23 +314,29 @@ void rac2_death_trace_tick(void) {
     if (!rac2_death_trace_on()) {
         return;
     }
+
     ++ticks;
     const gaddr base = GREF(gaddr, MOBY_BASE);
     const gaddr end = GREF(gaddr, MOBY_END);
+
     if (looks_load != rac2_program_loads() || looks_base != base) {
         memset(looks, 0, sizeof looks);
         looks_load = rac2_program_loads();
         looks_base = base;
     }
+
     if (!rac2_moby_slot(base) || end > openrac_guest_ram_size) {
         return;
     }
+
     for (gaddr m = base; m < end && (m - base) / MOBY_SIZE < SLOTS; m += MOBY_SIZE) {
         if (GREF(uint8_t, m + MOBY_STATE) == 0xFFu) {
             break;
         }
+
         look_at((m - base) / MOBY_SIZE, m);
     }
+
     if (rac2_in_play()) {
         hero_sinking();
     }
@@ -318,12 +346,16 @@ void rac2_death_trace_death(gaddr moby, int flags, int arg) {
     if (!rac2_death_trace_on() || !rac2_moby_slot(moby)) {
         return;
     }
+
     const int16_t oclass = GREF(int16_t, moby + MOBY_OCLASS);
+
     if (!watched(oclass)) {
         return;
     }
+
     const gaddr record = record_of(moby);
     const gaddr by = rac2_moby_updating();
+
     fprintf(
         stderr,
         "[death] t=%u death %08x class %d state %u hidden %02x path %u health %.1f weapon %u "

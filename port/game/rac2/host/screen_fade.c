@@ -51,6 +51,7 @@
 /* OPENRAC_UI_SKIP naming a function keeps its packets, for comparing in one build. */
 static int skipped(const char* name) {
     const char* list = openrac_env_string("OPENRAC_UI_SKIP");
+
     return list != NULL && strstr(list, name) != NULL;
 }
 
@@ -86,8 +87,10 @@ static int register_packet(gaddr at, uint64_t* value, uint32_t* reg) {
         || GREF(uint32_t, at + 24u) != 0x0Eu) {
         return 0;
     }
+
     *value = GREF(uint64_t, at + 32u);
     *reg = GREF(uint32_t, at + 40u);
+
     return 1;
 }
 
@@ -104,24 +107,30 @@ static int clear_packets_state(gaddr at) {
     const gaddr clear_tag = env_tag - CALL_PACKET;
     uint64_t value;
     uint32_t id;
+
     if (at < 3u * 16u + REGISTER_PACKET || !register_packet(reg, &value, &id) || id != 0x3Du
         || GREF(uint32_t, env_tag) != 0x3000000Bu || GREF(uint32_t, env_tag + 12u) != 0x5000000Bu
         || GREF(uint32_t, clear_tag) != 0x30000013u
         || GREF(uint32_t, clear_tag + 12u) != 0x50000013u) {
         return 0;
     }
+
     const gaddr clear = GREF(gaddr, clear_tag + 4u);
     const gaddr env = GREF(gaddr, env_tag + 4u);
+
     /* ALPHA_1 (0x42) = source over: the second quadword of the packet. */
     if (GREF(uint64_t, clear + 16u) != ALPHA_SOURCE_OVER || GREF(uint64_t, clear + 24u) != 0x42u) {
         return 0;
     }
+
     /* FRAME_1 with FBMSK 0 (qword 1), ZBUF_1 24-bit and written (qword 3). */
     if (GREF(uint64_t, env + 24u) != 0x4Cu || (GREF(uint64_t, env + 16u) >> 32) != 0u
         || GREF(uint64_t, env + 56u) != 0x4Eu) {
         return 0;
     }
+
     const uint64_t zbuf = GREF(uint64_t, env + 48u);
+
     return ((zbuf >> 24) & 0xFu) == 1u && (zbuf >> 32) == 0u;
 }
 
@@ -129,15 +138,19 @@ static void log_kept(const char* why, int r, int g, int b, int a) {
     if (openrac_env_string("OPENRAC_UI_LOG") == NULL) {
         return;
     }
+
     static uint32_t seen[16];
     static int count;
+
     const uint32_t key =
         ((uint32_t)r << 24) ^ ((uint32_t)g << 16) ^ ((uint32_t)b << 8) ^ (uint32_t)a;
+
     for (int i = 0; i < count; ++i) {
         if (seen[i] == key) {
             return;
         }
     }
+
     if (count < 16) {
         seen[count++] = key;
         fprintf(stderr, "screen_fade: tint %d %d %d %d kept (%s)\n", r, g, b, a, why);
@@ -150,26 +163,35 @@ void func_0027DDC0(int r, int g, int b, int a) {
     const gaddr cursor = RAC2_LIST_CURSOR;
     const gaddr before = GREF(gaddr, cursor);
     const gaddr paged = s_paged_end;
+
     func_0027DDC0__game(r, g, b, a);
+
     if (!openrac_frame_native() || skipped(RAC2_NAME(func_0027DDC0))) {
         return;
     }
+
     const gaddr after = GREF(gaddr, cursor);
     const gaddr anchor = openrac_frame_ram_cursor(before);
+
     if (anchor == UINT32_MAX || after != before + REGISTER_PACKET + CALL_PACKET) {
         return;
     }
+
     uint64_t value;
     uint32_t reg;
+
     if (!register_packet(before, &value, &reg) || reg != RGBAQ_REGISTER) {
         return;
     }
+
     const gaddr call = before + REGISTER_PACKET;
+
     if (GREF(uint32_t, call) != CALL_TAG || GREF(uint32_t, call + 12u) != CALL_VIF) {
         return;
     }
     /* The packet the call names is the one proved: TEST (depth ALWAYS) and PRIM (blended sprite). */
     const gaddr packet = GREF(gaddr, call + 4u);
+
     if (GREF(uint64_t, packet + 16u) != PACKET_TEST || GREF(uint64_t, packet + 24u) != REG_TEST_1
         || GREF(uint64_t, packet + 32u) != PACKET_PRIM
         || GREF(uint64_t, packet + 40u) != REG_PRIM) {
@@ -179,6 +201,7 @@ void func_0027DDC0(int r, int g, int b, int a) {
      * depth is read by nothing after it), or the clear packets right before the RGBAQ write,
      * which put ALPHA_1 = 0x44 and the frame's draw environment back (clear_packets_state). */
     int depth_write = 0;
+
     if (paged != UINT32_MAX && before == paged + REGISTER_PACKET) {
         if (!register_packet(paged, &value, &reg) || reg != ALPHA_REGISTER
             || value != ALPHA_SOURCE_OVER) {
@@ -190,15 +213,20 @@ void func_0027DDC0(int r, int g, int b, int a) {
         log_kept("no proved blend", r, g, b, a);
         return;
     }
+
     /* The colour is the four values the game packed, each a byte. */
     if (((unsigned)r | (unsigned)g | (unsigned)b | (unsigned)a) > 0xFFu) {
         return;
     }
+
     const uint32_t rgba = (uint32_t)r | (uint32_t)g << 8 | (uint32_t)b << 16 | (uint32_t)a << 24;
+
     openrac_frame_anchor(anchor);
+
     if (depth_write) {
         /* The sprites' own depth, 0 written over the whole picture whatever was there. */
         const float all[4] = {0.0f, 0.0f, 512.0f, 448.0f};
+
         if (!openrac_frame_fill_depth(
                 all,
                 rgba,
@@ -213,16 +241,20 @@ void func_0027DDC0(int r, int g, int b, int a) {
     } else {
         openrac_frame_fill(NULL, rgba, OPENRAC_BLEND_MIX | OPENRAC_PICTURE_WHOLE);
     }
+
     GREF(gaddr, cursor) = before;
+
     if (openrac_env_string("OPENRAC_UI_LOG") != NULL) {
         static uint32_t seen[16];
         static int count;
         const uint32_t key = (rgba & 0xFFFFFF00u) + (uint32_t)(a >> 4);
+
         for (int i = 0; i < count; ++i) {
             if (seen[i] == key) {
                 return;
             }
         }
+
         if (count < 16) {
             seen[count++] = key;
             fprintf(stderr, "screen_fade: tint %d %d %d %d native\n", r, g, b, a);
@@ -245,9 +277,11 @@ static void fade_sync(void) {
 /* A whole-picture black fill with this alpha (0x80 opaque) at the list's cursor. */
 static void fade_fill(int alpha) {
     const gaddr anchor = openrac_frame_ram_cursor(GREF(gaddr, RAC2_LIST_CURSOR));
+
     if (anchor == UINT32_MAX) {
         return;
     }
+
     openrac_frame_anchor(anchor);
     openrac_frame_fill(NULL, (uint32_t)alpha << 24, OPENRAC_BLEND_MIX | OPENRAC_PICTURE_WHOLE);
 }
@@ -266,14 +300,17 @@ void func_0027D330(int frames) {
         func_0027D330__game(frames);
         return;
     }
+
     fade_sync();
     func_002FC1D8();
+
     for (int n = frames - 1; n >= 0; --n) {
         fade_fill((frames - n) * 0x80 / frames);
         fade_sync();
         func_002FC280();
         func_002FC220();
     }
+
     fade_sync();
     func_002FC1D8();
     func_00284EA8();

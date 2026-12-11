@@ -32,6 +32,7 @@
  * build writes as its own (rac2_names.tsv). */
 static gaddr level0_copy(void) {
     const char* name = RAC2_NAME(func_L00_00321878);
+
     return (gaddr)strtoul(name + sizeof("func_L00_") - 1, NULL, 16);
 }
 
@@ -55,6 +56,7 @@ int game_openrac_rac2_bolt_pickup_limit(void) {
     /* The copy read last time: its pair is where it was. */
     if (copy == place) {
         const int limit = formed_at(copy + offset);
+
         if (limit != 0) {
             return limit;
         }
@@ -62,6 +64,7 @@ int game_openrac_rac2_bolt_pickup_limit(void) {
 
     for (uint32_t at = 0; at + PAIR <= COPY_SIZE; at += WORD) {
         const int limit = formed_at(copy + at);
+
         /* The copy's one lui and addiu pair on those registers. */
         if (limit != 0) {
             place = copy;
@@ -69,5 +72,6 @@ int game_openrac_rac2_bolt_pickup_limit(void) {
             return limit;
         }
     }
+
     return PLACEHOLDER_LIMIT;
 }

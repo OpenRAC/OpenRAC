@@ -22,19 +22,24 @@ namespace kbm2 {
 // Cutscene.
 inline kbm::Context context_of(const char* touch) {
     const std::string_view c = touch != nullptr ? touch : "";
+
     if (c == "foot" || c == "grind" || c == "swim" || c == "giant_clank" || c == "default"
         || c == "ship" || c == "look_around") {
         return kbm::Context::Play;
     }
+
     if (c == "front_end" || c == "menu" || c == "map" || c == "minigame") {
         return kbm::Context::Menu;
     }
+
     if (c == "vendor") {
         return kbm::Context::Vendor;
     }
+
     if (c == "dialog") {
         return kbm::Context::Dialog;
     }
+
     return kbm::Context::Cutscene;
 }
 
@@ -54,6 +59,7 @@ inline bool is_ship(const char* touch) {
 inline std::uint16_t ship_swap(std::uint16_t b) {
     const bool square = (b & kbm::kSquare) != 0;
     const bool circle = (b & kbm::kCircle) != 0;
+
     b = static_cast<std::uint16_t>(b & ~(kbm::kSquare | kbm::kCircle));
     return static_cast<std::uint16_t>(
         b | (square ? kbm::kCircle : 0) | (circle ? kbm::kSquare : 0)
@@ -64,9 +70,11 @@ inline std::uint16_t ship_swap(std::uint16_t b) {
 // and Circle.
 inline std::array<kbm::Action, 8> prompt_actions(const char* touch) {
     auto a = kbm::prompt_actions(context_of(touch), -1);
+
     if (is_ship(touch)) {
         std::swap(a[1], a[3]);
     }
+
     return a;
 }
 

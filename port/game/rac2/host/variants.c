@@ -22,6 +22,7 @@ void func_L16_0042FB10(float a, float b) {
         if (a != 0.0f) {
             GREF(float, q + 0x1C) = a;
         }
+
         if (b != 0.0f) {
             GREF(float, q + 0x20) = b;
         }

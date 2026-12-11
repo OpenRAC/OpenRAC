@@ -88,12 +88,15 @@ static int pool_in_ram(gaddr a, uint32_t bytes) {
 
 static Measure* measure_of(gaddr start, int32_t placed, int32_t spare) {
     const int n = g_measured < MEASURES ? g_measured : MEASURES;
+
     for (int i = 0; i < n; ++i) {
         Measure* m = &g_measures[i];
+
         if (m->start == start && m->placed == placed && m->spare == spare) {
             return m;
         }
     }
+
     return NULL;
 }
 
@@ -102,7 +105,9 @@ static int room_of(const Measure* m) {
     if (m->ceiling == 0 || m->ceiling < m->end + CEILING_GAP) {
         return 0;
     }
+
     const uint32_t room = (m->ceiling - CEILING_GAP - m->end) / SLOT_HEAP;
+
     return room > RAC2_POOL_EXTRA_MAX ? RAC2_POOL_EXTRA_MAX : (int)room;
 }
 
@@ -112,20 +117,26 @@ static gaddr ceiling_over(gaddr end) {
     const gaddr base = GREF(gaddr, TABLE_BASE);
     const gaddr top = GREF(gaddr, TABLE_END);
     gaddr lowest = 0;
+
     if (base == 0 || top <= base || (top - base) % SLOT_SIZE != 0
         || !pool_in_ram(base, top - base)) {
         return 0;
     }
+
     for (gaddr m = base; m < top; m += SLOT_SIZE) {
         const uint8_t state = GREF(uint8_t, m + SLOT_STATE);
+
         if (state == 0xFF) {
             break;
         }
+
         const gaddr c = GREF(gaddr, m + SLOT_CLASS);
+
         if (state < 0x80 && c >= end && pool_in_ram(c, 0x10) && (lowest == 0 || c < lowest)) {
             lowest = c;
         }
     }
+
     return lowest;
 }
 
@@ -133,9 +144,11 @@ int rac2_pool_raise(int extra) {
     if (extra > RAC2_POOL_EXTRA_MAX) {
         extra = RAC2_POOL_EXTRA_MAX;
     }
+
     if (extra > g_requested) {
         g_requested = extra;
     }
+
     return extra > 0 ? extra : 0;
 }
 
@@ -144,8 +157,10 @@ static int wanted(void) {
     if (g_requested > 0) {
         return g_requested;
     }
+
     const char* env = openrac_env_string("OPENRAC_MOBY_EXTRA");
     const int n = env != NULL ? atoi(env) : 0;
+
     return n > RAC2_POOL_EXTRA_MAX ? RAC2_POOL_EXTRA_MAX : (n > 0 ? n : 0);
 }
 
@@ -157,17 +172,21 @@ void rac2_pool_loading(void) {
     g_kept_at = 0;
     g_measuring = 0;
     const gaddr ctx = LOAD_CONTEXT;
+
     if (!pool_in_ram(ctx, CONTEXT_HEAP + 4u)) {
         return;
     }
+
     g_header = GREF(gaddr, ctx + CONTEXT_FILE);
     g_start = GREF(gaddr, ctx + CONTEXT_HEAP);
+
     /* A raise to come: the memory it may lay the level over is kept, to put back if it crosses the
      * ceiling. */
     if (wanted() > 0 && pool_in_ram(g_start, 0x100)) {
         if (g_kept == NULL) {
             g_kept = malloc(openrac_guest_ram_size);
         }
+
         if (g_kept != NULL) {
             memcpy(g_kept, G(g_start), openrac_guest_ram_size - g_start);
             g_kept_at = g_start;
@@ -177,24 +196,30 @@ void rac2_pool_loading(void) {
 
 int rac2_pool_loaded(gaddr heap_end) {
     g_header = 0;
+
     if (g_placed < 0 || !pool_in_ram(heap_end, 0)) {
         return 0;
     }
     /* The level as it is without the raise, kept for its loads to come. */
     const gaddr end = heap_end - (gaddr)g_applied * SLOT_HEAP;
     Measure* m = measure_of(g_start, g_placed, g_spare);
+
     if (m == NULL) {
         m = &g_measures[g_measured++ % MEASURES];
     }
+
     *m = (Measure){g_start, g_placed, g_spare, end, ceiling_over(end)};
+
     /* The first load measured the level: again with the raise, where there is room for one. */
     if (g_measuring) {
         g_measuring = 0;
         return room_of(m) > 0 && g_kept_at == g_start;
     }
+
     if (g_applied <= room_of(m)) {
         return 0;
     }
+
     if (m->ceiling == 0 || g_kept_at != g_start) {
         fprintf(
             stderr,
@@ -203,6 +228,7 @@ int rac2_pool_loaded(gaddr heap_end) {
         );
         return 0;
     }
+
     fprintf(
         stderr,
         "[info] moby pool: %d extra slots would reach the data above the level at 0x%08x; %d fit, "
@@ -211,6 +237,7 @@ int rac2_pool_loaded(gaddr heap_end) {
         (unsigned)m->ceiling,
         room_of(m)
     );
+
     return 1;
 }
 
@@ -225,36 +252,46 @@ void rac2_wad_decompressed(gaddr to) {
     if (g_header == 0 || to != g_header) {
         return;
     }
+
     g_header = 0;
     const int extra = wanted();
+
     if (extra <= 0 || !pool_in_ram(to, 0x100)) {
         return;
     }
+
     const int32_t off = GREF(int32_t, to + HEADER_MOBYS);
+
     if (off <= 0 || !pool_in_ram(to + (uint32_t)off, 16)) {
         return;
     }
+
     const gaddr section = to + (uint32_t)off;
     const int32_t placed = GREF(int32_t, section);
     const int32_t spare = GREF(int32_t, section + MOBYS_SPARE);
+
     if (placed < 0 || spare < 0 || placed + spare >= 0x7FFF) {
         return;
     }
+
     g_placed = placed;
     g_spare = spare;
     int add = extra;
     /* A level measured before: what fits below its ceiling. Its first load, with the memory kept
      * to lay it out again: none, to measure it. */
     const Measure* m = measure_of(g_start, placed, spare);
+
     if (m != NULL && add > room_of(m)) {
         add = room_of(m);
     } else if (m == NULL && g_kept_at == g_start && g_start != 0) {
         g_measuring = 1;
         return;
     }
+
     if (placed + spare + add > 0x7FFF) {
         add = 0x7FFF - placed - spare;
     }
+
     GREF(int32_t, section + MOBYS_SPARE) = spare + add;
     g_applied = add;
     fprintf(
@@ -269,36 +306,45 @@ int rac2_pool_status(int32_t out[5]) {
     const gaddr base = GREF(gaddr, TABLE_BASE);
     const gaddr dynamic = GREF(gaddr, TABLE_DYNAMIC);
     const gaddr end = GREF(gaddr, TABLE_END);
+
     for (int i = 0; i < 5; ++i) {
         out[i] = 0;
     }
+
     if (base == 0) {
         return 0;
     }
+
     if (end <= base || dynamic < base || dynamic > end || (end - base) % SLOT_SIZE != 0
         || !pool_in_ram(base, end - base)) {
         return -1;
     }
+
     int live = 0;
     int freed = 0;
     gaddr m = dynamic;
+
     for (; m < end; m += SLOT_SIZE) {
         const uint8_t state = GREF(uint8_t, m + SLOT_STATE);
+
         if (state == 0xFF) {
             /* From the first never used on, every slot is free. */
             freed += (int)((end - m) / SLOT_SIZE);
             break;
         }
+
         if (state == 0xFE) {
             ++freed;
         } else if (state < 0x80) {
             ++live;
         }
     }
+
     out[0] = (int32_t)((end - dynamic) / SLOT_SIZE);
     out[1] = live;
     out[2] = freed;
     out[3] = g_applied;
     out[4] = g_requested;
+
     return 1;
 }

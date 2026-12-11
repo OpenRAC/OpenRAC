@@ -115,10 +115,10 @@ float s_follow_dx = 0.0f;
 float s_follow_dy = 0.0f;
 std::uint32_t s_follow_tick = kNoTick;
 constexpr std::uint32_t kFollowSeenTicks = 2;
-bool s_follows = false;   // the mouse turns the follow camera itself now
-bool s_gyro_on = false;   // the gyro aimed at the last tick: the frames between follow it too
+bool s_follows = false;       // the mouse turns the follow camera itself now
+bool s_gyro_on = false;       // the gyro aimed at the last tick: the frames between follow it too
 bool s_mouse_counts = false;  // the mouse counted at the last tick (cursor captured in play)
-bool s_pad_look = false;  // the pad's right stick has the camera
+bool s_pad_look = false;      // the pad's right stick has the camera
 kbm::OrbitTilt s_tilt;
 kbm::OrbitLocks s_follow_locks;  // what the game locked at the camera's last turn
 kbm::Vec3 s_follow_up = kbm::kWorldUp;
@@ -168,6 +168,7 @@ void take_texts() {
     for (int i = 0; i < n; ++i) {
         const openrac_rac2_gui_text& d = drawn[static_cast<std::size_t>(i)];
         kbm::MenuText& m = s_texts[static_cast<std::size_t>(i)];
+
         m = kbm::MenuText{d.element, d.colour, d.x0, d.y0, d.x1, d.y1, d.cell};
     }
 }
@@ -176,8 +177,10 @@ void take_texts() {
 void take_spots() {
     std::array<openrac_rac2_prompt_spot, OPENRAC_RAC2_PROMPT_SPOTS_MAX> drawn{};
     const int n = openrac_rac2_take_prompt_spots(drawn.data());
+
     for (int i = 0; i < n; ++i) {
         const openrac_rac2_prompt_spot& d = drawn[static_cast<std::size_t>(i)];
+
         const auto at = [](float v) {
             return static_cast<std::int32_t>(std::lround(v));
         };
@@ -185,6 +188,7 @@ void take_spots() {
             d.cell, kbm::Rect{at(d.x0), at(d.y0), at(d.x1 - d.x0), at(d.y1 - d.y0)}
         };
     }
+
     s_spot_count = n;
 }
 
@@ -192,18 +196,22 @@ void take_spots() {
 void take_sprites() {
     static std::array<openrac_rac2_ui_quad, OPENRAC_RAC2_UI_QUADS_MAX> drawn{};
     const int n = openrac_rac2_take_ui_quads(drawn.data());
+
     s_sprite_count = 0;
     s_strip_count = 0;
+
     for (int i = 0; i < n; ++i) {
         const openrac_rac2_ui_quad& d = drawn[static_cast<std::size_t>(i)];
         // A textured 40-pixel quad low on the screen: an icon of a vendor's strip.
         const float w = d.x1 - d.x0;
         const float h = d.y1 - d.y0;
+
         if (d.element == 0 && d.tex0 != 0 && w > 30.0f && w < 50.0f && h > 30.0f && h < 50.0f
             && d.y0 >= 300.0f && s_strip_count < static_cast<int>(s_strip.size())) {
             s_strip[static_cast<std::size_t>(s_strip_count++)] =
                 kbm::StripIcon{d.x0, d.y0, d.x1, d.y1};
         }
+
         if (d.element != 0) {
             s_sprites[static_cast<std::size_t>(s_sprite_count++)] =
                 kbm::GuiSprite{d.element, d.x0, d.y0, d.frame};
@@ -224,6 +232,7 @@ float s_map_drag_y = 0.0f;
 // Takes where the map was drawn since the last tick (every tick, so an old one never counts).
 void take_map() {
     std::array<float, 4> box{};
+
     if (openrac_rac2_take_map(box.data()) != 0) {
         s_map_box = box;
         s_map_age = 0;
@@ -235,8 +244,10 @@ void take_map() {
 bool map_mouse(const Tick& t, bool click) {
     const float x = t.in->pointer_x;
     const float y = t.in->pointer_y;
+
     s_map_over = s_map_age <= kTextsKeptTicks && x >= s_map_box[0] && x < s_map_box[2]
                  && y >= s_map_box[1] && y < s_map_box[3];
+
     if (s_map_age > kTextsKeptTicks
         || !kbm::mouse_bind(s_set.binds, t, Action::MenuConfirm, false)) {
         s_map_drag = false;
@@ -251,19 +262,24 @@ bool map_mouse(const Tick& t, bool click) {
         s_map_drag_x = x;
         s_map_drag_y = y;
     }
+
     if (s_map_over && t.in->wheel_y != 0.0f) {
         openrac_rac2_map_move(0.0f, 0.0f, t.in->wheel_y);
     }
+
     return click && s_map_over;
 }
 
 // How many of the texts shown are a list's (an element or a plain print, not an icon's line).
 int list_texts() {
     int n = 0;
+
     for (int i = 0; i < s_text_count; ++i) {
         const kbm::MenuText& m = s_texts[static_cast<std::size_t>(i)];
+
         n += m.shown() && m.element != 0 ? 1 : 0;
     }
+
     return n;
 }
 
@@ -276,6 +292,7 @@ kbm::TextNav nav_at(float px, float py) {
 bool on_text(const Tick& t) {
     float sw = kbm::kScreenWidth;
     float sh = kbm::kScreenHeight;
+
     openrac_rac2_screen_size(&sw, &sh);
     return nav_at(t.in->pointer_x * sw, t.in->pointer_y * sh).hit >= 0;
 }
@@ -292,6 +309,7 @@ bool menu_mouse(const Tick& t, bool click) {
             if (s_click_left > 0 || s_click_confirm) {
                 s_pulses.push(s_click_left > 0 ? s_click_step : kbm::kCross);
             }
+
             s_click_pending = s_click_left-- > 0;
             s_click_wait = kClickStepTicks;
         }
@@ -301,11 +319,13 @@ bool menu_mouse(const Tick& t, bool click) {
     // slot: the next press.
     take_sprites();
     std::uint16_t seek_press = 0;
+
     if (s_grid.active()) {
         seek_press = s_grid.update(s_sprites.data(), s_sprite_count, s_pulses.idle());
     } else if (s_ring_seek.active()) {
         seek_press = s_ring_seek.update(s_sprites.data(), s_sprite_count, s_pulses.idle());
     }
+
     if (seek_press != 0) {
         s_pulses.push(seek_press);
     }
@@ -316,6 +336,7 @@ bool menu_mouse(const Tick& t, bool click) {
         s_map_drag = false;
         return false;
     }
+
     if (map_mouse(t, click)) {
         return true;
     }
@@ -323,17 +344,20 @@ bool menu_mouse(const Tick& t, bool click) {
     // The game's screen (512 x 416 on the NTSC disc; the size it keeps, should a disc differ).
     float sw = kbm::kScreenWidth;
     float sh = kbm::kScreenHeight;
+
     openrac_rac2_screen_size(&sw, &sh);
     const float px = t.in->pointer_x * sw;
     const float py = t.in->pointer_y * sh;
     const kbm::TextNav nav = nav_at(px, py);
     // Moved: the pointer's place changed (the motion delta is only kept while captured).
     const bool moved = std::abs(px - s_last_px) >= 0.5f || std::abs(py - s_last_py) >= 0.5f;
+
     s_last_px = px;
     s_last_py = py;
 
     // A click on a button icon in a text, or the rest of its line: that button.
     const std::uint16_t icon = kbm::prompt_button_at(s_spots.data(), s_spot_count, px, py);
+
     if (click && icon != 0) {
         s_pulses.push(icon);
         return true;
@@ -343,6 +367,7 @@ bool menu_mouse(const Tick& t, bool click) {
     // item's panel buys it (Cross); the rest of its screen takes no click.
     if (t.where == Context::Vendor) {
         const int steps = kbm::gc_strip_steps(s_strip.data(), s_strip_count, px, py);
+
         if (click && steps != kbm::kGcNoIcon && steps != 0 && !s_click_pending) {
             s_click_pending = true;
             s_click_step = steps > 0 ? kbm::kRight : kbm::kLeft;
@@ -352,6 +377,7 @@ bool menu_mouse(const Tick& t, bool click) {
         } else if (click && kbm::gc_vendor_panel(px, py) && s_pulses.idle() && !s_click_pending) {
             s_pulses.push(kbm::kCross);
         }
+
         return click;
     }
 
@@ -393,15 +419,18 @@ bool menu_mouse(const Tick& t, bool click) {
     // A button held from a grid's cell let go: on a slot of the Quick Select ring, the cell's
     // weapon goes there (dragged); on the cell it was pressed on, the cell is confirmed.
     const bool held = kbm::mouse_bind(s_set.binds, t, Action::MenuConfirm, false);
+
     if (s_dragging && !held) {
         s_dragging = false;
         const int slot = kbm::RingSeek::slot_at(s_sprites.data(), s_sprite_count, px, py);
+
         if (slot >= 0) {
             s_ring_seek.seek(slot);
         } else if (std::abs(px - s_drag_x) < kbm::kGridCellReach
                    && std::abs(py - s_drag_y) < kbm::kGridCellReach && s_grid.confirm()) {
             s_pulses.push(kbm::kCross);
         }
+
         return false;
     }
 
@@ -410,18 +439,22 @@ bool menu_mouse(const Tick& t, bool click) {
     // go on it. Once the frame is known, the pointer moved onto a cell takes it there.
     if (nav.hit < 0 && click) {
         const int slot = kbm::RingSeek::slot_at(s_sprites.data(), s_sprite_count, px, py);
+
         if (slot >= 0) {
             s_ring_seek.seek(slot);
             return true;
         }
+
         if (s_grid.seek(s_sprites.data(), s_sprite_count, px, py, false)) {
             s_dragging = true;
             s_drag_x = px;
             s_drag_y = py;
             return true;
         }
+
         return false;
     }
+
     if (nav.hit < 0 && moved && s_grid.known() && !s_dragging && !s_ring_seek.active()) {
         s_grid.seek(s_sprites.data(), s_sprite_count, px, py, false);
     }
@@ -608,6 +641,7 @@ void draw_aim(const openrac_overlay* o) {
         const float dy = sy * static_cast<float>(i);
         const float w = kPictureWidth - 2.0f * dx;
         const float h = kPictureHeight - 2.0f * dy - 2.0f * sy;
+
         o->rect(o->context, dx, dy, w, sy, alpha);
         o->rect(o->context, dx, kPictureHeight - dy - sy, w, sy, alpha);
         o->rect(o->context, dx, dy + sy, sx, h, alpha);
@@ -618,18 +652,23 @@ void draw_aim(const openrac_overlay* o) {
 // The tick's pad from the keyboard and mouse.
 void step(const openrac_input* in, std::uint16_t pad_buttons, bool pad_look) {
     Tick t;
+
     t.in = in;
     const char* hints[OPENRAC_TOUCH_HINTS_MAX] = {};
+
     if (openrac_game_touch == nullptr || openrac_game_touch(&t.touch, hints) < 0) {
         t.touch = nullptr;
     }
+
     t.where = kbm2::context_of(t.touch);
     const bool play = t.where == Context::Play;
+
     kbm::where_mouse_counts(t);
     s_capture.update(*s_mod, s_set.capture, play, in);
 
     const Context before = s_latch.last;
     kbm::ActionSet held = s_latch.filter(t.where, kbm::actions_held(s_set.binds, t));
+
     if (before != t.where) {
         s_pulses.clear();
         s_click_pending = false;
@@ -650,6 +689,7 @@ void step(const openrac_input* in, std::uint16_t pad_buttons, bool pad_look) {
     const kbm::ActionSet cancels = kbm::bit(Action::MenuBack) | kbm::bit(Action::Pause)
                                    | kbm::bit(Action::MenuUp) | kbm::bit(Action::MenuDown)
                                    | kbm::bit(Action::MenuLeft) | kbm::bit(Action::MenuRight);
+
     if ((held & cancels) != 0) {
         s_click_pending = false;
         s_grid.reset();
@@ -667,6 +707,7 @@ void step(const openrac_input* in, std::uint16_t pad_buttons, bool pad_look) {
         // In a dialog a click no item takes presses nothing: Cross could answer yes. Nor in a
         // menu's list: a click beside the items does not confirm the selected one.
         const bool taken = menu_mouse(t, click);
+
         const bool beside = click
                             && (t.where == Context::Dialog
                                 || (t.where == Context::Menu && s_set.menu_mouse
@@ -689,18 +730,23 @@ void step(const openrac_input* in, std::uint16_t pad_buttons, bool pad_look) {
     kbm::Virtual v;
     // A dialog: Escape goes back (Triangle), never Cross, which could answer yes.
     const bool dialog_escape = t.where == Context::Dialog && (held & kbm::bit(Action::Pause)) != 0;
+
     v.held = kbm::buttons_for(t.where, dialog_escape ? held & ~kbm::bit(Action::Pause) : held, -1);
+
     if (dialog_escape) {
         v.held = static_cast<std::uint16_t>(v.held | kbm::kTriangle);
     }
+
     if (kbm2::is_ship(t.touch)) {
         v.held = kbm2::ship_swap(v.held);
     }
+
     // The title's "Press Start": confirming presses Start as well (not in its menus).
     if (kbm2::confirm_presses_start(t.touch, list_texts())
         && (held & (kbm::bit(Action::MenuConfirm) | kbm::bit(Action::Jump))) != 0) {
         v.held = static_cast<std::uint16_t>(v.held | kbm::kStart);
     }
+
     if (!play) {
         s_dirs.step(s_set.binds, t, held, !s_map_over, s_pulses, v);
     } else {
@@ -709,9 +755,11 @@ void step(const openrac_input* in, std::uint16_t pad_buttons, bool pad_look) {
 
     // The Quick Select: Triangle held while its bind is, the mouse pointing the left stick.
     const bool ring = play && (held & kbm::bit(Action::QuickSelect)) != 0;
+
     if (ring && !s_ring_open) {
         s_ring.reset();
     }
+
     s_ring_open = ring;
     kbm::left_stick(t, held, ring, s_set, s_ring, s_keys, v);
     weapons(t);
@@ -807,6 +855,7 @@ void step(const openrac_input* in, std::uint16_t pad_buttons, bool pad_look) {
     // The gyro aims (core.hpp): "only while aiming" is a strafe, L2 or R2 held, or first person.
     const bool aiming = aligned || ((v.held | pad_buttons) & (kbm::kL2 | kbm::kR2)) != 0;
     const kbm::GyroLook gyro = ring ? kbm::GyroLook{} : kbm::gyro_look(t, s_set, aiming);
+
     s_gyro_on = gyro.on;
     s_mouse_counts = t.play;
     // The mouse counts with the cursor captured in play; the gyro wherever it aims.
@@ -836,6 +885,7 @@ void step(const openrac_input* in, std::uint16_t pad_buttons, bool pad_look) {
     s_pad_look = pad_look;
     s_aims = looks && aligned;
     s_follows = looks && follow && !aligned;
+
     if (s_aims) {
         s_aim_dx += dx;
         s_aim_dy += dy;
@@ -852,6 +902,7 @@ void step(const openrac_input* in, std::uint16_t pad_buttons, bool pad_look) {
         s_aim_dx = 0.0f;
         s_aim_dy = 0.0f;
         s_tilt.held = s_tilt.held && (t.play || gyro.on) && !pad_look;
+
         if (looks) {
             s_look.step(dx, dy, false, s_set.look);
             v.right_x = s_look.x;
@@ -874,11 +925,13 @@ void step(const openrac_input* in, std::uint16_t pad_buttons, bool pad_look) {
 
 kbm::Vec3 read_vec(std::uint32_t a) {
     const openrac::Memory m = s_mod->memory();
+
     return {m.read<float>(a), m.read<float>(a + 4u), m.read<float>(a + 8u)};
 }
 
 void write_vec(std::uint32_t a, kbm::Vec3 v) {
     openrac::Memory m = s_mod->memory();
+
     m.write<float>(a, v.x);
     m.write<float>(a + 4u, v.y);
     m.write<float>(a + 8u, v.z);
@@ -895,6 +948,7 @@ void follow_mouse(std::uint32_t camera, std::uint32_t turn, std::uint32_t tilt) 
     s_follow_tick = s_tick;
     const float dx = s_follow_dx;
     const float dy = s_follow_dy;
+
     s_follow_dx = 0.0f;
     s_follow_dy = 0.0f;
     openrac::Memory m = s_mod->memory();
@@ -906,9 +960,11 @@ void follow_mouse(std::uint32_t camera, std::uint32_t turn, std::uint32_t tilt) 
         s_reset_ticks = 0;
         return;
     }
+
     s_follow_up = kbm::unit_or({up[0], up[1], up[2]}, kbm::kWorldUp);
     const std::int32_t locks = m.read<std::int32_t>(data + kFollowLocks);
     const float range = openrac_rac2_follow_tilt_range();
+
     s_follow_locks.turn = (locks & 1) != 0;
     s_follow_locks.tilt = (locks & 2) != 0 || !(range > 0.1f && range < 1.5f);
     s_follow_range = s_follow_locks.tilt ? 0.0f : range;
@@ -941,6 +997,7 @@ void follow_mouse(std::uint32_t camera, std::uint32_t turn, std::uint32_t tilt) 
     // The held tilt is the game's target: the stick state at it, at rest, and the value it tilts by.
     if (s_tilt.held) {
         const float w = kbm::follow_target_of(s_tilt.elevation, range);
+
         m.write<float>(data + kFollowTiltTarget, w);
         m.write<float>(data + kFollowTiltSpeed, 0.0f);
         m.write<float>(tilt, kbm::follow_stick_for(w, false));
@@ -957,30 +1014,38 @@ void aligned_mouse(
     s_aligned_tick = s_tick;
     const float dx = s_aim_dx;
     const float dy = s_aim_dy;
+
     s_aim_dx = 0.0f;
     s_aim_dy = 0.0f;
     s_aligned_up = kbm::unit_or({up[0], up[1], up[2]}, kbm::kWorldUp);
     s_aligned_locks.turn = turn_locked != 0;
     s_aligned_locks.tilt = tilt_locked != 0;
+
     if (!s_aims || (dx == 0.0f && dy == 0.0f) || camera < 0x00100000u || camera >= kRamBytes - 0x40u
         || state < 0x00100000u || state >= kRamBytes - 0x20u) {
         return;
     }
+
     openrac::Memory m = s_mod->memory();
     const kbm::Vec3 u = s_aligned_up;
     kbm::Vec3 view = kbm::unit_or(read_vec(camera), {1.0f, 0.0f, 0.0f});
+
     if (dx != 0.0f && !s_aligned_locks.turn) {
         const float yaw = kbm::DirectLook::yaw(dx, dy, s_set.look);
+
         view = kbm::rotate(view, u, yaw);
         s_tick_yaw += yaw;
     }
+
     const float tilt = m.read<float>(state + kAlignedTilt);
+
     if (dy != 0.0f && !s_aligned_locks.tilt && std::isfinite(tilt)) {
         // Looking down lowers the view: a turn about its side (view x up) looks up.
         const float now = kbm::clamp(
             tilt - kbm::DirectLook::pitch(dx, dy, s_set.look), -kAlignedTiltLimit, kAlignedTiltLimit
         );
         const kbm::Vec3 side = kbm::unit_or(kbm::cross(view, u), {0.0f, -1.0f, 0.0f});
+
         view = kbm::rotate(view, side, now - tilt);
         m.write<float>(state + kAlignedTilt, now);
     }
@@ -991,6 +1056,7 @@ void aligned_mouse(
     // with it, each tick the mouse turned the view.
     view = kbm::unit_or(view, {1.0f, 0.0f, 0.0f});
     const kbm::Vec3 side = kbm::unit_or(kbm::cross(u, view), {0.0f, 1.0f, 0.0f});
+
     write_vec(camera, view);
     write_vec(camera + 0x10u, side);
     write_vec(camera + 0x20u, kbm::cross(view, side));
@@ -1001,13 +1067,16 @@ void aligned_mouse(
 // camera on (else the frames are the interpolated camera).
 bool picture_turn(float dx, float dy, openrac::frontend::MouseTurn* out) {
     const float tick_yaw = s_tick_yaw;
+
     s_tick_yaw = 0.0f;
 
     if (s_mod == nullptr || !s_set.low_latency || (!s_follows && !s_aims) || s_pad_look
         || s_reset_ticks > 0) {
         return false;
     }
+
     kbm::add_pending_gyro(s_gyro_on, s_mouse_counts, s_set, dx, dy);
+
     if (s_aims) {
         kbm::direct_turn(
             dx, dy, s_set.look, s_aligned_up, s_aligned_locks, kAlignedTiltLimit, true, out
@@ -1015,9 +1084,12 @@ bool picture_turn(float dx, float dy, openrac::frontend::MouseTurn* out) {
         out->tick_yaw = tick_yaw;
         return true;
     }
+
     const float limit = s_follow_range > 0.0f ? kbm::follow_max_elevation(s_follow_range) : 0.0f;
+
     kbm::direct_turn(dx, dy, s_set.look, s_follow_up, s_follow_locks, limit, false, out);
     out->tick_yaw = tick_yaw;
+
     return true;
 }
 
@@ -1039,8 +1111,10 @@ void read_settings(openrac::Mod& mod) {
     s_vignette = mod.setting<bool>("aim_vignette");
     s_aim_toggle = mod.setting<bool>("aim_toggle");
     const auto sensitivity = static_cast<float>(mod.setting<double>("aim_sensitivity"));
+
     s_aim_sensitivity = sensitivity > 0.0f ? sensitivity : 1.0f;
     const std::string strafe = mod.setting<std::string>("strafe_fire");
+
     s_strafe_fire = strafe == "always" ? 2 : strafe == "firing" ? 1 : 0;
     s_strafe_ticks = static_cast<int>(std::lround(kStrafeAfterFiring * ticks_per_second(mod)));
 }
@@ -1108,6 +1182,7 @@ openrac::UiItem switch_of(const char* label, bool on) {
 // A setting's steps, the value now chosen.
 openrac::UiItem choice_of_steps(const char* label, const controls::Steps& steps, float value) {
     controls::StepChoices c = controls::step_choices(steps, value);
+
     return openrac::UiItem::choice_of(label, std::move(c.labels), c.chosen);
 }
 
@@ -1115,8 +1190,10 @@ openrac::UiItem choice_of_steps(const char* label, const controls::Steps& steps,
 // none of them.
 openrac::UiContent main_content() {
     openrac::UiContent c;
+
     c.title = "Keyboard and mouse";
     const std::uint32_t device = s_set.prompt_device < 0 ? 0u : s_set.prompt_device == 1 ? 1u : 2u;
+
     c.items.push_back(
         openrac::UiItem::choice_of("Device", {"Auto", "Keyboard and mouse", "Gamepad"}, device)
     );
@@ -1152,12 +1229,14 @@ openrac::UiContent main_content() {
     c.items.push_back(openrac::UiItem::button("Aim and combat"));
     c.items.push_back(openrac::UiItem::button("Change keys"));
     c.items.push_back(openrac::UiItem::button("Reset to defaults"));
+
     return c;
 }
 
 // The Aim and combat page as the settings are now.
 openrac::UiContent combat_content() {
     openrac::UiContent c;
+
     c.title = "Aim and combat";
     c.items.push_back(
         openrac::UiItem::choice_of("Aim", {"Hold", "Toggle"}, s_aim_toggle ? 1u : 0u)
@@ -1173,6 +1252,7 @@ openrac::UiContent combat_content() {
             static_cast<std::uint32_t>(s_strafe_fire)
         )
     );
+
     return c;
 }
 
@@ -1180,11 +1260,13 @@ openrac::UiContent combat_content() {
 openrac::UiContent group_content(int group) {
     const controls::KeyPage& page = controls::kKeyPages[static_cast<std::size_t>(group)];
     openrac::UiContent c;
+
     c.title = page.title;
 
     for (std::size_t row = 0; row < page.count; ++row) {
         const Action a = page.actions[row];
         const bool taking = s_capture_page == group && s_capture_row == static_cast<int>(row);
+
         c.items.push_back(
             openrac::UiItem::button(
                 std::string(controls::action_name(a)) + ": "
@@ -1216,6 +1298,7 @@ void apply_preset(int p) {
 
     for (int a = 0; a < kbm::kActionCount; ++a) {
         const auto action = static_cast<Action>(a);
+
         s_mod->set_setting(
             kbm::kActions[static_cast<std::size_t>(a)].key,
             std::string(controls::preset_text(preset, action))
@@ -1401,6 +1484,7 @@ void combat_event(const openrac::UiPage& page, const openrac::UiEvent& e) {
 void keys_event(const openrac::UiPage& page, const openrac::UiEvent& e) {
     if (e.is(OPENRAC_UI_SHOW)) {
         openrac::UiContent c;
+
         c.title = "Change keys";
 
         for (const controls::KeyPage& k : controls::kKeyPages) {
@@ -1437,6 +1521,7 @@ void capture_step(const openrac::UiPage& page, int group) {
     }
 
     const int row = s_capture_row;
+
     const Action a =
         controls::kKeyPages[static_cast<std::size_t>(group)].actions[static_cast<std::size_t>(row)];
     kbm::Bindings binds = s_set.binds;
@@ -1499,6 +1584,7 @@ void add_controls_page(openrac::Mod& mod) {
 
         for (std::size_t g = 0; g < s_page_group.size(); ++g) {
             const int group = static_cast<int>(g);
+
             s_page_group[g] = mod.ui_page(
                 [group](const openrac::UiPage& page, const openrac::UiEvent& e) {
                     group_event(group, page, e);
@@ -1519,19 +1605,24 @@ void load(openrac::Mod& mod) {
     if (mod.game() != "rac2") {
         throw openrac::Error("this is Going Commando's keyboard and mouse");
     }
+
     if (!mod.has_input()) {
         throw openrac::Error("needs OpenRAC with mod interface 1.3 (the keyboard and mouse)");
     }
+
     s_mod = &mod;
     s_disc = nullptr;
+
     for (const Disc& d : kDiscs) {
         if (mod.version() == d.version) {
             s_disc = &d;
         }
     }
+
     if (s_disc == nullptr) {
         throw openrac::Error("no addresses for the " + std::string(mod.version()) + " disc");
     }
+
     read_settings(mod);
     s_pad = kbm::Virtual{};
     s_keys = kbm::KeyStick{};
@@ -1613,9 +1704,11 @@ void query(openrac_mod_info* info) {
 
 int load(const openrac_api* api, openrac_mod* mod) {
     const int result = openrac::detail::load_built_in(api, mod, "keyboard-mouse", ::load);
+
     if (result == 0) {
         mods::set_builtin_overlay_activity(mod, aim_overlay_active);
     }
+
     return result;
 }
 

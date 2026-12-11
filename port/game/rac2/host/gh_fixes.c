@@ -24,11 +24,14 @@ void func_L08_0041EBF8(gaddr moby) {
         func_L08_0041EBF8__game(moby);
         return;
     }
+
     if (!reverse_fix) {
         reverse_fix = openrac_game_fix("fix_mining_reverse");
     }
+
     rac2_mining_thrust phase = {moby + 0xC0u, 0, 0.0f};
     rac2_mining_thrust* previous = mining_thrust;
+
     mining_thrust = *reverse_fix ? &phase : NULL;
     func_L08_0041EBF8__game(moby);
     mining_thrust = previous;
@@ -48,22 +51,28 @@ void func_00282F20(gaddr destination, gaddr source, float scale) {
 
 void func_0033ED88(gaddr object) {
     static const unsigned char* counter_fix;
+
     if (greatest_hits()) {
         func_0033ED88__game(object);
         return;
     }
+
     if (!counter_fix) {
         counter_fix = openrac_game_fix("fix_planet_platinum_count");
     }
+
     if (!*counter_fix) {
         func_0033ED88__game(object);
         return;
     }
+
     const int planet = GREF(int, OPENRAC_DATA(RAC2_ADDR(0x001C4FA0u)) + 0x230u);
+
     /* GH shows this row for the selectable planets 1..20, not special maps. */
     if (planet < 1 || planet > 20) {
         return;
     }
+
     const gaddr widget = object + PLANET_INFO_COUNT_WIDGET;
     const gaddr buffer = object + PLANET_INFO_COUNT_BUFFER;
     const gaddr text = GREF(gaddr, widget + PLANET_INFO_TEXT_POINTER);

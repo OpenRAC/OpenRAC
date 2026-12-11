@@ -8,13 +8,14 @@
 #include <stdint.h>
 #include <string.h>
 
-#include "openrac/guest.h"
 #include "openrac/game_host.h"
 #include "openrac/game_lib.h"
+#include "openrac/guest.h"
 #include "rac2.h"
 
 static uint32_t reg(gaddr at) {
     uint32_t v;
+
     memcpy(&v, G(at), sizeof v);
     return v;
 }
@@ -34,15 +35,18 @@ void func_00127220(gaddr channel, gaddr tag) {
     if ((tag >> 28) == 7u) {
         tag = (tag & 0x0FFFFFFFu) | 0x80000000u; /* libdma's scratchpad form, as the shared one */
     }
+
     if (reg(channel + 0x30u) != 0xFFFFFFFFu) {
         set_reg(channel + 0x30u, tag);
     }
+
     set_reg(channel + 0x20u, 0);
     set_reg(channel, (reg(channel) & ~0xCu) | 0x105u);
 
     openrac_game_dma_send(channel, tag);
 
     const uint32_t done = (reg(channel) & ~0x100u & 0x0000FFFFu) | 0x70000000u;
+
     set_reg(channel, done);
     openrac_game_run_dmac_handlers((int)((channel >> 12) & 0xF) - 8);
 }

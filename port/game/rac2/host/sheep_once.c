@@ -44,6 +44,7 @@ static int already_turned(gaddr self) {
      * port's, and a pvars word may hold a float. */
     const gaddr vars = rac2_moby_pvars(self, 1);
     const gaddr link = vars != 0 ? GREF(gaddr, vars) : 0;
+
     return rac2_memory_at(link, LINK_MODE + 1u) && GREF(uint8_t, link + LINK_MODE) == LINK_TURNED;
 #endif
 }

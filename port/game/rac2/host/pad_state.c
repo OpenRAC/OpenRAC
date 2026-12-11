@@ -76,12 +76,14 @@ void func_002B85F8(gaddr pad) {
             GREF(uint8_t, pad + PAD_PROFILE + n) = 0xFF;
             GREF(uint8_t, pad + PAD_ACT + n) = n == 0 ? 3 : 0xFF;
         }
+
         GREF(int32_t, pad + PAD_PRESSURES) = 0x79;
         GREF(int32_t, pad + PAD_PROFILE_STATE) = 1;
         func_002B8888(pad); /* ClearPadInput */
     } else {
         GFRAME(report, 0x40);
         const uint8_t act = GREF(uint8_t, pad + PAD_ACT);
+
         openrac_pad_report(port, (uint8_t*)G(report));
         openrac_game_set_motors(
             port,
@@ -90,6 +92,7 @@ void func_002B85F8(gaddr pad) {
         );
         func_002B88F0(pad, report, OPENRAC_PAD_REPORT); /* pad_decode_reading */
     }
+
     GREF(uint8_t, pad + PAD_MOTOR_SMALL) = 0;
     GREF(uint8_t, pad + PAD_MOTOR_LARGE) = 0;
     GREF(int32_t, PAD0_IDLE) = GREF(int32_t, PAD0 + PAD_DEVICE_STATE) == 0;

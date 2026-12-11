@@ -133,10 +133,13 @@ namespace {
 template <typename T>
 T at(std::span<const std::uint8_t> ram, std::uint32_t address) {
     T value{};
+
     address = openrac_guest_ram_address_for_size(address, static_cast<std::uint32_t>(ram.size()));
+
     if (address + sizeof(T) <= ram.size()) {
         std::memcpy(&value, ram.data() + address, sizeof(T));
     }
+
     return value;
 }
 
@@ -174,6 +177,7 @@ constexpr std::int32_t kWrenchPacks = 6;
 
 std::int32_t wrench_class(std::int32_t pack) {
     const std::int32_t form = pack >= 0 && pack < kWrenchPacks ? pack % kWrenchForms : 0;
+
     return form > 0 ? kWrenchFormClasses + form : -1;
 }
 
@@ -203,19 +207,24 @@ void add_drawn_parts(
     std::vector<host::LiveMoby>& mobys
 ) {
     const auto word = at<std::int16_t>(ram, live.address + kMobyBangles);
+
     if (word == 0 || live.class_id <= 0 || live.model_class >= 0) {
         mobys.push_back(live);
         return;
     }
+
     unsigned mask = static_cast<std::uint16_t>(word) & 0x7FFFu;
+
     if (word < 0) {
         mask = std::max(mask, 1u);
     } else {
         mobys.push_back(live);
     }
+
     for (int bangle = 0; bangle < kBangles; ++bangle) {
         if ((mask & (1u << bangle)) != 0) {
             host::LiveMoby part = live;
+
             part.model_class = kBangleClasses + live.class_id * 16 + bangle;
             part.model_only = true;
             mobys.push_back(part);
@@ -225,12 +234,14 @@ void add_drawn_parts(
 
 std::int32_t hero_class(std::span<const std::uint8_t> ram, const Release& r) {
     std::int32_t look = at<std::int32_t>(ram, r.armour);
+
     for (const auto& [flag, pack] : r.look_flags) {
         if (at<std::uint8_t>(ram, flag) != 0) {
             look = pack;
             break;
         }
     }
+
     return look > 0 && look <= 8 ? kHeroLookClasses + look : -1;
 }
 
@@ -247,17 +258,20 @@ std::optional<host::LiveMoby> position_anchor(
     }
 
     host::LiveMoby anchor;
+
     anchor.address = address;
     anchor.class_id = class_id;
     anchor.model_only = true;
     // The callback uses world position and camera axes (seen in game code: func_003146C0).
     anchor.matrix = renderer::translation(position);
+
     return anchor;
 }
 
 // Reads a complete record's sphere in world units (seen in game code: func_002A4E68).
 std::array<float, 4> moby_sphere(std::span<const std::uint8_t> ram, std::uint32_t address) {
     std::array<float, 4> sphere;
+
     std::memcpy(sphere.data(), ram.data() + address, sizeof(sphere));
 
     // Invalid bounds must remain unknown rather than entering the renderer's visibility tests.
@@ -282,32 +296,41 @@ std::optional<host::LiveMoby> read_live_moby(
     if (m == 0 || m + 0x100 > ram.size()) {
         return std::nullopt;
     }
+
     const renderer::Vec3 pos = vec3(ram, m + 0x10);
     const std::int16_t class_id = at<std::int16_t>(ram, m + kMobyClass);
+
     // Callback-only nanotech has no mesh axes or scale (measured: Siberius floating orb).
     if (class_id == kNanotechClass) {
         return position_anchor(m, class_id, pos);
     }
+
     // The shield's moby (tesla_barrier_update, func_L00_003C3D90) is placed on the hero each tick
     // and drawn by its callback alone: when its axes were never built, its position still anchors
     // the shield's strips (host/draw_owner.h's rac2_strip_anchor_of).
     const bool shield = class_id == kShieldChargerClass || class_id == kTeslaBarrierClass;
 
     const float scale = at<float>(ram, m + 0x2C);
+
     if (!std::isfinite(pos[0]) || !std::isfinite(scale) || scale <= 0.0f || scale > 1000.0f) {
         return shield ? position_anchor(m, class_id, pos) : std::nullopt;
     }
+
     host::LiveMoby live;
+
     live.address = m;
     live.class_id = class_id;
+
     if (live.class_id == 0) {
         live.model_class = hero_class(ram, r);
     } else if (live.class_id == kWrenchClass) {
         live.model_class = wrench_class(at<std::int32_t>(ram, r.wrench_form));
     } else if (live.class_id == kShipClass) {
         const auto body = at<std::int32_t>(ram, r.ship_body);
+
         live.model_class = body > 0 && body < kShipBodies ? kShipBodyClasses + body : -1;
     }
+
     live.occlusion = at<std::uint16_t>(ram, m + 0x36);
     live.world_sphere = moby_sphere(ram, m);
     const renderer::Vec3 r0 = vec3(ram, m + 0xC0), r1 = vec3(ram, m + 0xD0),
@@ -316,10 +339,12 @@ std::optional<host::LiveMoby> read_live_moby(
         return std::isfinite(r[0]) && std::isfinite(r[1]) && std::isfinite(r[2])
                && r[0] * r[0] + r[1] * r[1] + r[2] * r[2] > 1.0e-6f;
     };
+
     if (!usable(r0) || !usable(r1) || !usable(r2)) {
         // Not built since it was made: nothing to place it by, but the shield's position.
         return shield ? position_anchor(m, class_id, pos) : std::nullopt;
     }
+
     live.matrix =
         {r0[0] * scale,
          r0[1] * scale,
@@ -337,6 +362,7 @@ std::optional<host::LiveMoby> read_live_moby(
          pos[1],
          pos[2],
          1};
+
     return live;
 }
 
@@ -344,6 +370,7 @@ host::GameState read_game_state(
     std::span<const std::uint8_t> ram, const Addresses& a, const Release& r
 ) {
     host::GameState s;
+
     s.camera_position = vec3(ram, a.camera_rows - kEyeBeforeRows);
     s.forward = vec3(ram, a.camera_rows);
     s.left = vec3(ram, a.camera_rows + 0x10);
@@ -355,9 +382,11 @@ host::GameState read_game_state(
     // puts 960 back (Oozla's at 0x386C98 and 0x386DB0), so it is read each tick.
     host::GameState::MobyView moby_view;
     const std::uint32_t view = a.camera_rows - kViewBeforeRows;
+
     for (int i = 0; i < 3; ++i) {
         moby_view.depth_axis[static_cast<std::size_t>(i)] = at<float>(ram, view + 0x08 + 0x10 * i);
     }
+
     moby_view.near_plane = at<float>(ram, a.view_context + 0xA0);
     moby_view.draw_cap = at<std::int32_t>(ram, a.moby_end + kMobyCapPastEnd);
     s.moby_view = moby_view;
@@ -366,56 +395,69 @@ host::GameState read_game_state(
     // (func_00279FF0 writes these offsets) and the level's background colour.
     const float tx = at<float>(ram, a.view_context + 0xB0);
     const float ty = at<float>(ram, a.view_context + 0xB4);
+
     if (tx > 0.05f && tx < 10.0f && ty > 0.05f && ty < 10.0f) {
         s.tan_half_fov_x = tx;
         s.tan_half_fov_y = ty;
     }
+
     const float fx = at<float>(ram, a.view_context + 0xC0) * 32.0f;
     const float fy = at<float>(ram, a.view_context + 0xD4) * 32.0f;
+
     if (fx > 16.0f && fx < 4096.0f && fy > 16.0f && fy < 4096.0f) {
         s.focal_x = fx;
         s.focal_y = fy;
     }
+
     for (int c = 0; c < 3; ++c) {
         s.fog_colour[c] =
             static_cast<float>(at<std::uint32_t>(ram, a.view_context + 0x230 + 4 * c) & 0xFF)
             / 255.0f;
     }
+
     s.fog_near = at<float>(ram, a.view_context + 0x218);
     s.fog_far = at<float>(ram, a.view_context + 0x21C);
     s.fog_near_f = at<float>(ram, a.view_context + 0x228);
     s.fog_far_f = at<float>(ram, a.view_context + 0x22C);
     std::array<float, 3> background{};
+
     for (int c = 0; c < 3; ++c) {
         background[c] =
             static_cast<float>(at<std::uint32_t>(ram, a.view_context + 0x23C + 4 * c) & 0xFF)
             / 255.0f;
     }
+
     s.background_colour = background;
 
     // The table starts at the word before moby_first (the mobys the level places); moby_first is
     // where the spawned ones begin, as in Ratchet & Clank.
     const auto ram_size = static_cast<std::uint32_t>(ram.size());
     auto first = openrac_guest_ram_address_for_size(at<std::uint32_t>(ram, a.moby_first), ram_size);
+
     const auto end =
         openrac_guest_ram_address_for_size(at<std::uint32_t>(ram, a.moby_end), ram_size);
     const auto start =
         openrac_guest_ram_address_for_size(at<std::uint32_t>(ram, a.moby_first - 4), ram_size);
+
     if (start != 0 && start < first && (first - start) % 0x100 == 0) {
         first = start;
     }
+
     if (first == 0 || end <= first || end > ram.size() || (end - first) % 0x100 != 0) {
         return s;
     }
+
     for (std::uint32_t m = first; m < end; m += 0x100) {
         // A state with its sign bit set is no moby any more (deleted, or the end of the used part).
         if (at<std::uint8_t>(ram, m + 0x20) >= 0x80) {
             continue;
         }
+
         if (const auto live = read_live_moby(ram, m, r)) {
             add_drawn_parts(ram, *live, s.mobys);
         }
     }
+
     return s;
 }
 
@@ -450,6 +492,7 @@ public:
 
         constexpr int kShipEquipmentHolder = 0xFBF;
         constexpr std::uint32_t kPrivateVars = 0x68;
+
         // The flight controller keeps the hull in its first part slot. Paired
         // slots hold the mirrored wings and equipment selected for this ship.
         constexpr std::array<std::uint32_t, 14> kPartOffsets{
@@ -468,23 +511,27 @@ public:
             0x274,
             0x278
         };
+
         for (const auto& moby : state.mobys) {
             if (moby.class_id != kShipEquipmentHolder) {
                 continue;
             }
 
             const auto vars = at<std::uint32_t>(ram, moby.address + kPrivateVars);
+
             if (vars == 0 || vars > ram.size() || ram.size() - vars < kPartOffsets.back() + 4) {
                 continue;
             }
 
             for (std::size_t i = 0; i < parts.size(); ++i) {
                 const auto part = at<std::uint32_t>(ram, vars + kPartOffsets[i]);
+
                 if (part == 0 || part > ram.size() || ram.size() - part < kPrivateVars + 4) {
                     continue;
                 }
 
                 const auto part_vars = at<std::uint32_t>(ram, part + kPrivateVars);
+
                 if (part_vars != 0 && at<std::uint32_t>(ram, part_vars) == moby.address) {
                     parts[i] = part;
                 }
@@ -493,8 +540,10 @@ public:
             if (parts.front() != 0) {
                 return parts;
             }
+
             parts = {};
         }
+
         return parts;
     }
 
@@ -502,6 +551,7 @@ public:
         if (level != kOozlaLevel) {
             return {};
         }
+
         return {
             .enabled = true,
             .speed = .134f,
@@ -518,6 +568,7 @@ public:
         if (level != kOozlaLevel) {
             return std::nullopt;
         }
+
         // Ray travel for a source at azimuth -77.6° and elevation 75.6°.
         return renderer::Vec3{-.0534025f, .2428885f, -.9685832f};
     }
@@ -562,6 +613,7 @@ public:
     // over the bike.
     bool frame_copy_texture(std::uint64_t tex0) const override {
         const std::uint64_t shape = tex0 & ~std::uint64_t{0x3FFF};  // all but TBP0
+
         return shape == 0x620210000ull || shape == 0x598204000ull;
     }
 
@@ -575,6 +627,7 @@ public:
     // level's load by 0x001A7AF2, the Ship Shack's preview by the one shown) and keeps its number.
     int texture_variant(std::span<const std::uint8_t> ram) const override {
         const auto paint = at<std::int32_t>(ram, release_.ship_paint);
+
         return paint >= 0 && paint < kShipPaints ? paint : -1;
     }
 
@@ -597,7 +650,9 @@ public:
         }
 
         std::uint32_t owner = 0;
+
         std::memcpy(&owner, record.data() + 0x24, sizeof(owner));
+
         // A complete moby must fit in the game's 32 MiB RAM, including its 0x100-byte record.
         if (owner > 0x01FFFF00u) {
             return 0;
@@ -614,13 +669,17 @@ public:
         if (record.size() < 0x28) {
             return {0, 0};
         }
+
         std::array<std::uint32_t, 2> owners{};
+
         std::memcpy(&owners[0], record.data() + 0x24, sizeof(std::uint32_t));
         std::memcpy(&owners[1], record.data() + 0x20, sizeof(std::uint32_t));
+
         // A complete moby must fit in the game's 32 MiB RAM, including its 0x100-byte record.
         for (std::uint32_t& owner : owners) {
             owner = owner <= 0x01FFFF00u ? owner : 0;
         }
+
         return owners;
     }
 
@@ -694,6 +753,7 @@ public:
     // Leviathans) keep the game's draw distance at every Draw distance.
     bool keeps_game_draw_distance(int class_id) const override {
         static const host::DrawDistanceList list{host::kRac2DrawDistanceList};
+
         return list.has(class_id);
     }
 
@@ -732,9 +792,11 @@ const GameProfile& game_profile(std::string_view game) {
     if (game == "rac2-pal") {
         return game::rac2::kPalProfile;
     }
+
     if (game == "rac2-ntsc2") {
         return game::rac2::kNtsc2Profile;
     }
+
     return game::rac2::kNtscProfile;
 }
 

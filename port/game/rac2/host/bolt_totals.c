@@ -38,11 +38,14 @@ static int text_digits(gaddr text) {
     if (!text) {
         return 0;
     }
+
     const char* s = (const char*)G(text);
     int digits = 0;
+
     while (s[digits] >= '0' && s[digits] <= '9') {
         digits++;
     }
+
     return s[digits] == '\0' ? digits : 0;
 }
 
@@ -50,16 +53,19 @@ void func_0034DB98(gaddr panel) {
     const gaddr label = panel + PANEL_TEXT;
     const int digits = text_digits(GREF(uint32_t, label + LABEL_TEXT));
     const float f = rac2_bolts_scale(digits);
+
     if (f == 1.0f) {
         func_0034DB98__game(panel);
         return;
     }
+
     float* position = (float*)G(GREF(uint32_t, label + LABEL_POSITION));
     float* scale = (float*)G(GREF(uint32_t, label + LABEL_SCALE));
     int32_t* bolts = (int32_t*)G(OPENRAC_DATA(PLAYER_BOLTS));
     const float y = position[1];
     const float size = *scale;
     const int32_t saved = *bolts;
+
     position[1] = y + 0.5f * TEXT_HEIGHT * size * (1.0f - f);
     *scale = size * f;
     *bolts = 0;
@@ -73,17 +79,23 @@ void func_0034DB98(gaddr panel) {
     const float xoffset = apostrophe ? -34.0f : -29.0f;
     const float yoffset = apostrophe ? 21.0f : 10.0f;
     static gaddr mark;
+
     if (!mark) {
         mark = openrac_guest_static(4);
     }
+
     char* mark_text = (char*)G(mark);
+
     mark_text[0] = apostrophe ? '\'' : '.';
     mark_text[1] = '\0';
     const uint32_t colour = GREF(uint32_t, GREF(uint32_t, label + LABEL_COLOUR));
+
     const unsigned long long tex0 = func_0027C878((int)GREF(int64_t, label + LABEL_STYLE));
     const gaddr glyphs = GREF(uint32_t, label + LABEL_GLYPHS);
+
     for (float step = 3.0f; step < (float)digits; step += 3.0f) {
         const float from_right = 32.0f + xoffset - (float)(int)(step * 11.6f);
+
         func_0027F640(
             position[0] + from_right * f,
             position[1] + (yoffset - 10.0f) * f,
@@ -95,6 +107,7 @@ void func_0034DB98(gaddr panel) {
             glyphs
         );
     }
+
     position[1] = y;
     *scale = size;
 }

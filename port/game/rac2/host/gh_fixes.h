@@ -11,6 +11,7 @@
  * Maktar's counter, as in func_US2_002B1C90. These are counts, not asset data. */
 static inline unsigned rac2_planet_bolt_total(unsigned planet) {
     static const uint8_t totals[] = {0, 2, 2, 2, 2, 1, 3, 2, 3, 2, 1, 2, 3, 3, 1, 1, 1, 2, 2, 3, 2};
+
     return planet < sizeof(totals) ? totals[planet] : 0;
 }
 
@@ -51,6 +52,7 @@ static inline float rac2_mining_thrust_scale(
 
     const uint32_t pending = phase->pending;
     const float acceleration = phase->acceleration;
+
     phase->pending = 0;
 
     if (source == phase->forward && destination != source) {

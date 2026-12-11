@@ -26,5 +26,6 @@ void rac2_cutscene_widescreen_frame(void) {
         openrac_game_scene_crop(0);
         return;
     }
+
     openrac_game_scene_crop(GREF(int, BARS_WANTED) != 0);
 }

@@ -1088,7 +1088,6 @@ port/game/rac1/host/strips.c	port/game/rac3-pal/host/textures.c	4bab03559cb24bab
 port/game/rac1/host/strips.c	port/game/rac3-pal/host/textures.c	69ec483cef3d71e26777fc8a
 port/game/rac1/host/ui2d.c	port/game/rac1/host/ui2d.c	82422120fd012aaba6a32a27
 port/game/rac1/host/ui2d.c	port/game/rac1/host/ui2d.c	de6febef25ea351a8acd69ae
-port/game/rac1/host/ui2d.c	port/game/rac2/host/ui2d.c	026ef30ca7d57d30b7d5b9ea
 port/game/rac1/host/ui2d.c	port/game/rac2/host/ui2d.c	3f37afe784b3bfb87cf78e31
 port/game/rac1/host/ui2d.c	port/game/rac2/host/ui2d.c	92ed5a01bda4759bf101be72
 port/game/rac1/host/variants.c	port/game/rac1/host/variants.c	c1b6536a24fa5c769ee5973c

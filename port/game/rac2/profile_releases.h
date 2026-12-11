@@ -5,5 +5,5 @@
 // port/tools/hostgen/release_carry.py from v1.01's (kNtsc) with that release's map.
 #pragma once
 
-#include "game/rac2/profile_rac2-pal.h"
 #include "game/rac2/profile_rac2-ntsc2.h"
+#include "game/rac2/profile_rac2-pal.h"

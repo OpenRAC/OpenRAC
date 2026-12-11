@@ -45,33 +45,43 @@ static int board_shown(void) {
     if (GREF(int, HERO_CAMERA) != CAMERA_BOARD) {
         return 0;
     }
+
     const gaddr base = GREF(gaddr, OPENRAC_DATA(RAC2_g_mobyTableBase));
     const gaddr end = GREF(gaddr, OPENRAC_DATA(RAC2_g_mobyTableEnd));
+
     if (!rac2_moby_slot(base) || end <= base) {
         return 0;
     }
+
     for (gaddr m = base; m < end; m += 0x100u) {
         const uint8_t state = GREF(uint8_t, m + 0x20u);
+
         if (GREF(int16_t, m + 0xAAu) == CONTROLLER_CLASS && state >= 6 && state <= 10
             && state != 9) {
             return 1;
         }
     }
+
     return 0;
 }
 
 void rac2_wide_board_sides(void) {
     static const unsigned char* fix;
+
     if (!fix) {
         fix = openrac_game_fix("fix_wide_electrolyzer");
     }
+
     const float wider = openrac_game_picture_wider();
+
     if (!*fix || wider <= 1.0f || !board_shown()) {
         return;
     }
+
     openrac_frame_snapshot(BOARD_FRAME);
     /* The 4:3 middle over the whole window: the frame enlarged `wider` times about its centre. */
     const float half_w = 0.5f * SCREEN_WIDTH * wider, half_h = 0.5f * SCREEN_HEIGHT * wider;
+
     const float enlarged[4] = {
         0.5f * SCREEN_WIDTH - half_w,
         0.5f * SCREEN_HEIGHT - half_h,
@@ -83,17 +93,21 @@ void rac2_wide_board_sides(void) {
     );
     /* Blurred as the main menu's backdrop: three soft passes, then a last one that darkens it. */
     openrac_screen_effect blur = {0};
+
     blur.kind = OPENRAC_SCREEN_SOFTEN;
     blur.strength = 0x80u;
     blur.blur = 2;
+
     for (int pass = 0; pass < SIDE_PASSES; pass++) {
         const uint32_t light = pass == SIDE_PASSES - 1 ? SIDE_LIGHT : 0x80u;
+
         blur.tint = light | light << 8 | light << 16 | 0x80u << 24;
         openrac_frame_screen_effect(&blur);
     }
     /* The middle back as it was drawn: the frame again, pixel for pixel, cut to the picture. */
     const float side = 0.5f * SCREEN_WIDTH * (1.0f - 1.0f / wider);
     const float middle[4] = {side, 0.0f, SCREEN_WIDTH - side, SCREEN_HEIGHT};
+
     openrac_frame_scissor(middle);
     openrac_frame_picture(
         BOARD_FRAME, NULL, 0x80808080u, OPENRAC_BLEND_OPAQUE | OPENRAC_PICTURE_WHOLE

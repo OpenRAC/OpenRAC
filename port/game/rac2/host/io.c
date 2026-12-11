@@ -4,8 +4,8 @@
  * in the decompilation, as the library declares it; the mode is its only
  * optional argument. The shared replacement answers it.
  */
-#include "openrac/guest.h"
 #include "openrac/game_lib.h"
+#include "openrac/guest.h"
 #include "rac2.h"
 
 int func_0011E0D8(gaddr path, int flags, ...) {

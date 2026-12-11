@@ -83,10 +83,13 @@ static int marks_until_look;
 
 static int file_is_there(const char* path) {
     FILE* f = fopen(path, "rb");
+
     if (f == NULL) {
         return 0;
     }
+
     fclose(f);
+
     return 1;
 }
 
@@ -95,17 +98,23 @@ static void look_for_marks(void) {
     if (marks_until_look-- > 0) {
         return;
     }
+
     marks_until_look = FRAMES_BETWEEN_LOOKS;
     const openrac_game_play* play = openrac_game_play_host;
     const char* cards = openrac_game_card_dir != NULL ? openrac_game_card_dir : "memcard";
+
     for (int s = 0; s < SLOTS; ++s) {
         marks_known[s] = 0;
+
         if (play == NULL || play->save_folder == NULL || play->save_file == NULL) {
             continue;
         }
+
         char file[64];
         char mark[1100];
+
         snprintf(file, sizeof file, play->save_file, s);
+
         if (snprintf(mark, sizeof mark, "%s/%s/%s.mods", cards, play->save_folder, file)
             < (int)sizeof mark) {
             marks_known[s] = file_is_there(mark);
@@ -116,6 +125,7 @@ static void look_for_marks(void) {
 /* Whether the game drew the slots' summaries this frame, as save_slot_list_draw decides. */
 static int slots_shown(void) {
     const gaddr card = OPENRAC_DATA(CARD_STATE);
+
     return GREF(int32_t, OPENRAC_DATA(SAVE_MENU_SCREEN)) != 10
            && GREF(int32_t, card + CARD_MODE) < 3 && GREF(int32_t, card + CARD_SELECTED) < 0
            && GREF(int32_t, OPENRAC_DATA(PAUSE_STATE) + PAUSE_OPEN_FRAMES) > 10
@@ -140,12 +150,15 @@ static gaddr compact_guest;
 static void list_capped_scores(void) {
     capped_count = 0;
     capped_next = 0;
+
     if (!slots_shown()) {
         return;
     }
+
     for (int s = 0; s < SLOTS; ++s) {
         const gaddr row = OPENRAC_DATA(CARD_ROWS) + CARD_ROW_BYTES * (gaddr)s;
         const int32_t score = GREF(int32_t, row + SCORE_ROW_SCORE);
+
         if (GREF(int32_t, row) != CARD_ROW_EMPTY && score >= RAC2_BOLTS_STOCK_MAX) {
             capped_scores[capped_count++] = score;
         }
@@ -158,13 +171,17 @@ gaddr rac2_save_score_text(gaddr text) {
     if (capped_next >= capped_count || strcmp((const char*)G(text), SCORE_CAP_TEXT) != 0) {
         return text;
     }
+
     if (!rac2_bolts_compact(compact_text, sizeof compact_text, capped_scores[capped_next++])) {
         return text;
     }
+
     if (compact_guest == 0) {
         compact_guest = openrac_guest_static(sizeof compact_text);
     }
+
     memcpy(G(compact_guest), compact_text, sizeof compact_text);
+
     return compact_guest;
 }
 
@@ -172,26 +189,35 @@ gaddr rac2_save_score_text(gaddr text) {
 int func_002DDA10(gaddr menu) {
     list_capped_scores();
     const int drawn = func_002DDA10__game(menu);
+
     capped_count = 0;
+
     if (menu == 0 || !slots_shown()) {
         return drawn;
     }
+
     look_for_marks();
+
     if (badge_text == 0) {
         badge_text = openrac_guest_static(sizeof kBadge);
         memcpy(G(badge_text), kBadge, sizeof kBadge);
     }
+
     const int line = GREF(int32_t, OPENRAC_DATA(LINE_HEIGHT));
     const int gap = GREF(int32_t, OPENRAC_DATA(SLOT_GAP));
     const int top = GREF(int32_t, OPENRAC_DATA(LINE_TOP));
     const float width = (float)func_0027F198(badge_text, -1) * BADGE_SCALE;
+
     const float x =
         (float)(GREF(int32_t, menu + MENU_X) + GREF(int32_t, menu + MENU_WIDTH) + BADGE_PAST_MENU)
         - width;
     int y = GREF(int32_t, menu + MENU_Y);
+
     func_0027C540(0);
+
     for (int s = 0; s < SLOTS; ++s) {
         const gaddr row = OPENRAC_DATA(CARD_ROWS) + CARD_ROW_BYTES * (gaddr)s;
+
         if (marks_known[s] && GREF(int32_t, row) != CARD_ROW_EMPTY) {
             func_0027F640(
                 x,
@@ -204,8 +230,11 @@ int func_002DDA10(gaddr menu) {
                 OPENRAC_DATA(FONT_SMALL)
             );
         }
+
         y += line * 3 + gap;
     }
+
     func_0027C660();
+
     return drawn;
 }

@@ -55,19 +55,24 @@ inline constexpr float kTextMarginY = 5.0f;
 inline int selected_text(const MenuText* t, const int* list, int count, bool* scrolls) {
     for (int a = 0; a < count; ++a) {
         int same = 0;
+
         for (int b = 0; b < count; ++b) {
             same += t[list[b]].colour == t[list[a]].colour ? 1 : 0;
         }
+
         // Its colour is its own: the selected one if the rest share theirs.
         if (same == 1) {
             const std::uint32_t rest = t[list[a == 0 ? 1 : 0]].colour;
             bool shared = true;
+
             for (int b = 0; b < count; ++b) {
                 shared = shared && (b == a || t[list[b]].colour == rest);
             }
+
             if (shared) {
                 return list[a];
             }
+
             break;
         }
     }
@@ -76,15 +81,18 @@ inline int selected_text(const MenuText* t, const int* list, int count, bool* sc
     if (count % 2 == 1) {
         bool mirrored = true;
         bool one = true;
+
         for (int i = 0; i < count; ++i) {
             mirrored = mirrored && t[list[i]].colour == t[list[count - 1 - i]].colour;
             one = one && t[list[i]].colour == t[list[0]].colour;
         }
+
         if (mirrored && !one) {
             *scrolls = true;
             return list[count / 2];
         }
     }
+
     return -1;
 }
 
@@ -146,12 +154,15 @@ inline TextNav text_nav(const MenuText* t, int n, float px, float py) {
     // The selected one known and not the hit one: steps toward it.
     if (nav.selected >= 0 && nav.selected != nav.hit) {
         const MenuText& s = t[nav.selected];
+
         nav.step = vertical ? (h.cy() < s.cy() ? kUp : kDown) : (h.cx() < s.cx() ? kLeft : kRight);
         int at_hit = 0, at_selected = 0;
+
         for (int i = 0; i < count; ++i) {
             at_hit = list[i] == nav.hit ? i : at_hit;
             at_selected = list[i] == nav.selected ? i : at_selected;
         }
+
         nav.steps = std::abs(at_hit - at_selected);
     }
 
@@ -194,6 +205,7 @@ public:
             m_confirm = true;
             return false;
         }
+
         return m_arrived;
     }
 
@@ -201,14 +213,17 @@ public:
     // grid's cell, which the frame then goes to.
     bool seek(const GuiSprite* s, int n, float px, float py, bool confirm) {
         float tx = 0.0f, ty = 0.0f;
+
         if (!cell_at(s, n, px, py, &tx, &ty)) {
             return false;
         }
+
         // Already on its way there: nothing new.
         if (m_active && std::abs(tx - m_tx) < 1.0f && std::abs(ty - m_ty) < 1.0f) {
             m_confirm = m_confirm || confirm;
             return true;
         }
+
         m_active = true;
         m_arrived = false;
         m_tx = tx;
@@ -218,6 +233,7 @@ public:
         m_blocked = 0;
         m_probe = 0;
         m_wait = 0;
+
         return true;
     }
 
@@ -231,6 +247,7 @@ public:
         // A step out: wait for the frame to move and settle.
         if (m_wait > 0) {
             --m_wait;
+
             if (!settled(s, n)) {
                 return 0;
             }
@@ -241,6 +258,7 @@ public:
         }
 
         float hx = 0.0f, hy = 0.0f;
+
         // The frame not known: a probe step shows it.
         if (m_cursor == 0 || !once(s, n, m_cursor, &hx, &hy)) {
             m_cursor = 0;
@@ -248,6 +266,7 @@ public:
         }
 
         const float dx = m_tx - hx, dy = m_ty - hy;
+
         // There: confirm if clicked.
         if (std::abs(dx) <= kGridThere && std::abs(dy) <= kGridThere) {
             m_active = false;
@@ -257,10 +276,12 @@ public:
 
         const bool across = std::abs(dx) >= std::abs(dy);
         int axis = across ? 1 : 2;
+
         // That way does not move it: the other, while it has a way to go.
         if ((m_blocked & axis) != 0) {
             axis = axis == 1 ? 2 : 1;
             const float other = axis == 1 ? dx : dy;
+
             if ((m_blocked & axis) != 0 || std::abs(other) <= kGridThere) {
                 m_active = false;
                 return 0;
@@ -275,6 +296,7 @@ public:
         const std::uint16_t step =
             axis == 1 ? (dx > 0.0f ? kRight : kLeft) : (dy > 0.0f ? kDown : kUp);
         start(s, n, axis);
+
         return step;
     }
 
@@ -283,31 +305,38 @@ private:
     static bool cell_at(const GuiSprite* s, int n, float px, float py, float* tx, float* ty) {
         float best = kGridCellReach * kGridCellReach;
         bool found = false;
+
         for (int i = 0; i < n; ++i) {
             const float d = (s[i].x - px) * (s[i].x - px) + (s[i].y - py) * (s[i].y - py);
+
             if (std::abs(s[i].x - px) > kGridCellReach || std::abs(s[i].y - py) > kGridCellReach
                 || d >= best || count(s, n, s[i].element) < 3) {
                 continue;
             }
+
             best = d;
             *tx = s[i].x;
             *ty = s[i].y;
             found = true;
         }
+
         return found;
     }
 
     static int count(const GuiSprite* s, int n, std::uint32_t element) {
         int c = 0;
+
         for (int i = 0; i < n; ++i) {
             c += s[i].element == element ? 1 : 0;
         }
+
         return c;
     }
 
     // An element drawn exactly once, and where.
     static bool once(const GuiSprite* s, int n, std::uint32_t element, float* x, float* y) {
         int c = 0;
+
         for (int i = 0; i < n; ++i) {
             if (s[i].element == element) {
                 *x = s[i].x;
@@ -315,17 +344,20 @@ private:
                 ++c;
             }
         }
+
         return c == 1;
     }
 
     // A step pressed: where every element drawn once was.
     void start(const GuiSprite* s, int n, int axis) {
         m_before_count = 0;
+
         for (int i = 0; i < n && m_before_count < kBeforeMax; ++i) {
             if (count(s, n, s[i].element) == 1) {
                 m_before[static_cast<std::size_t>(m_before_count++)] = s[i];
             }
         }
+
         m_axis = axis;
         m_wait = kGridWaitTicks;
         m_moved = false;
@@ -339,37 +371,47 @@ private:
         // The frame not known yet: the element drawn once that moved a cell along the step.
         if (m_cursor == 0) {
             learn(s, n);
+
             if (m_cursor == 0) {
                 if (m_wait == 0) {
                     m_blocked |= m_axis;
                 }
+
                 return m_wait == 0;
             }
         }
 
         float x = 0.0f, y = 0.0f;
+
         if (!once(s, n, m_cursor, &x, &y)) {
             return m_wait == 0;
         }
+
         const bool still = std::abs(x - m_last_x) < 0.5f && std::abs(y - m_last_y) < 0.5f;
+
         m_last_x = x;
         m_last_y = y;
+
         if (!m_moved) {
             for (int i = 0; i < m_before_count; ++i) {
                 const GuiSprite& b = m_before[static_cast<std::size_t>(i)];
+
                 m_moved = m_moved
                           || (b.element == m_cursor
                               && (std::abs(b.x - x) >= 2.0f || std::abs(b.y - y) >= 2.0f));
             }
         }
+
         if (m_moved && still) {
             m_wait = 0;
             return true;
         }
+
         // No move in time: that way is blocked (an edge).
         if (m_wait == 0 && !m_moved) {
             m_blocked |= m_axis;
         }
+
         return m_wait == 0;
     }
 
@@ -379,16 +421,21 @@ private:
         for (int i = 0; i < m_before_count; ++i) {
             const GuiSprite& b = m_before[static_cast<std::size_t>(i)];
             float x = 0.0f, y = 0.0f;
+
             if (!once(s, n, b.element, &x, &y)) {
                 continue;
             }
+
             const float along = m_axis == 1 ? std::abs(x - b.x) : std::abs(y - b.y);
             const float off = m_axis == 1 ? std::abs(y - b.y) : std::abs(x - b.x);
+
             if (along < 4.0f || off >= along) {
                 continue;
             }
+
             // It sits on a cell now (within the frame's reach of one).
             float cx = 0.0f, cy = 0.0f;
+
             if (cell_at(s, n, x, y, &cx, &cy) && std::abs(cx - x) <= kGridThere
                 && std::abs(cy - y) <= kGridThere) {
                 m_cursor = b.element;
@@ -403,8 +450,10 @@ private:
     // Where the frame likely is: the one element drawn once that sits on a cell.
     static void guess(const GuiSprite* s, int n, float* x, float* y) {
         int found = 0;
+
         for (int i = 0; i < n; ++i) {
             float cx = 0.0f, cy = 0.0f;
+
             if (count(s, n, s[i].element) == 1 && cell_at(s, n, s[i].x, s[i].y, &cx, &cy)
                 && std::abs(cx - s[i].x) <= kGridThere && std::abs(cy - s[i].y) <= kGridThere) {
                 *x = s[i].x;
@@ -412,6 +461,7 @@ private:
                 ++found;
             }
         }
+
         if (found != 1) {
             *x = 256.0f;
             *y = 208.0f;
@@ -421,20 +471,25 @@ private:
     // The frame not known: steps toward the cell, then away, across and down, until one shows it.
     std::uint16_t probe(const GuiSprite* s, int n) {
         static constexpr int kProbes = 4;
+
         if (m_probe >= kProbes) {
             m_active = false;
             return 0;
         }
+
         const int p = m_probe++;
         const bool across = p < 2;
         const bool toward = (p % 2) == 0;
         // From the frame's likely place (the one element drawn once on a cell), else the middle.
         float fx = 256.0f, fy = 208.0f;
+
         guess(s, n, &fx, &fy);
         const float d = across ? m_tx - fx : m_ty - fy;
         const bool positive = (d >= 0.0f) == toward;
         const std::uint16_t step = across ? (positive ? kRight : kLeft) : (positive ? kDown : kUp);
+
         start(s, n, across ? 1 : 2);
+
         return step;
     }
 
@@ -478,17 +533,22 @@ public:
     // The ring's slot at (px, py), -1 for none (no ring drawn, or off its slots).
     static int slot_at(const GuiSprite* s, int n, float px, float py) {
         float cx = 0.0f, cy = 0.0f;
+
         if (!middle(s, n, &cx, &cy)) {
             return -1;
         }
+
         const float dx = px - cx, dy = py - cy;
         const float d = std::sqrt(dx * dx + dy * dy);
+
         if (d < kRingInner || d > kRingOuter) {
             return -1;
         }
+
         // Clockwise from the top, in eighths; the slots count from the top right one.
         const float turn = std::atan2(dx, -dy) / (2.0f * 3.14159265f);
         const int k = static_cast<int>(std::lround(turn * kRingSlots)) - 1;
+
         return ((k % kRingSlots) + kRingSlots) % kRingSlots;
     }
 
@@ -510,14 +570,17 @@ public:
         // A press out: wait for the highlight's frame to change.
         if (m_wait > 0) {
             --m_wait;
+
             if (!moved(s, n) && m_wait > 0) {
                 return 0;
             }
+
             // Nothing moved in time: give up.
             if (m_wait == 0 && !moved(s, n)) {
                 m_active = false;
                 return 0;
             }
+
             m_wait = 0;
         }
 
@@ -531,12 +594,14 @@ public:
             m_pause = kRingPickTicks;
             return kCross;
         }
+
         if (m_pause > 0) {
             --m_pause;
             return 0;
         }
 
         int at = -1;
+
         // Not known: R1 shows it.
         if (m_cursor == 0 || (at = slot_of(s, n, m_cursor)) < 0) {
             m_cursor = 0;
@@ -547,11 +612,14 @@ public:
             m_active = false;
             return kCross;
         }
+
         if (++m_steps > kRingSlots) {
             m_active = false;
             return 0;
         }
+
         const int ahead = ((m_target - at) % kRingSlots + kRingSlots) % kRingSlots;
+
         return press(s, n, ahead <= kRingSlots / 2 ? kR1 : kL1);
     }
 
@@ -560,15 +628,18 @@ private:
     static bool middle(const GuiSprite* s, int n, float* cx, float* cy) {
         for (int i = 0; i < n; ++i) {
             int at = 0;
+
             for (int j = 0; j < n; ++j) {
                 at += s[j].x == s[i].x && s[j].y == s[i].y ? 1 : 0;
             }
+
             if (at >= kRingPieces) {
                 *cx = s[i].x;
                 *cy = s[i].y;
                 return true;
             }
         }
+
         return false;
     }
 
@@ -578,27 +649,34 @@ private:
             if (s[i].element == element) {
                 const float f = s[i].frame;
                 const int k = static_cast<int>(std::lround(f));
+
                 return std::abs(f - static_cast<float>(k)) < 0.01f && k >= 0 && k < kRingSlots ? k
                                                                                                : -1;
             }
         }
+
         return -1;
     }
 
     // A press: the frames of the elements at the middle before it.
     std::uint16_t press(const GuiSprite* s, int n, std::uint16_t button) {
         float cx = 0.0f, cy = 0.0f;
+
         m_before_count = 0;
+
         if (!middle(s, n, &cx, &cy)) {
             m_active = false;
             return 0;
         }
+
         for (int i = 0; i < n && m_before_count < kBeforeMax; ++i) {
             if (s[i].x == cx && s[i].y == cy) {
                 m_before[static_cast<std::size_t>(m_before_count++)] = s[i];
             }
         }
+
         m_wait = kGridWaitTicks;
+
         return button;
     }
 
@@ -606,16 +684,20 @@ private:
     bool moved(const GuiSprite* s, int n) {
         for (int i = 0; i < m_before_count; ++i) {
             const GuiSprite& b = m_before[static_cast<std::size_t>(i)];
+
             if (m_cursor != 0 && b.element != m_cursor) {
                 continue;
             }
+
             const int was = slot_of(m_before.data(), m_before_count, b.element);
             const int now = slot_of(s, n, b.element);
+
             if (was >= 0 && now >= 0 && now != was) {
                 m_cursor = b.element;
                 return true;
             }
         }
+
         return false;
     }
 
@@ -650,20 +732,25 @@ struct StripIcon {
 inline int gc_strip_steps(const StripIcon* icons, int count, float px, float py) {
     int hit = -1;
     int middle = -1;
+
     for (int i = 0; i < count; ++i) {
         const StripIcon& c = icons[i];
+
         if (px >= c.x0 && px < c.x1 && py >= c.y0 && py < c.y1) {
             hit = i;
         }
+
         if (middle < 0
             || std::abs(c.cx() - kScreenWidth * 0.5f)
                    < std::abs(icons[middle].cx() - kScreenWidth * 0.5f)) {
             middle = i;
         }
     }
+
     if (hit < 0) {
         return kGcNoIcon;
     }
+
     return static_cast<int>(std::lround((icons[hit].cx() - icons[middle].cx()) / kGcStripStep));
 }
 

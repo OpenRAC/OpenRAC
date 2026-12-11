@@ -60,20 +60,25 @@ static int sound_put;
 void func_002E48E8(void) {
     if (!sound_put) {
         sound_put = 1;
+
         for (unsigned i = 0; i < SOUND_WORDS; ++i) {
             const int value = openrac_game_option(sound_keys[i], -1);
+
             /* None remembered (-1), or a volume past the loudest in a hand-edited file: the game's
              * own value stays. */
             if (value >= 0 && (i == SOUND_PLAYBACK || value <= LOUDEST)) {
                 GREF(int, SOUND_WORD(i)) = value;
             }
         }
+
         const int language = openrac_game_option("game_language_index", -1);
+
         if (language >= 0 && language < LANGUAGES) {
             GREF(uint8_t, LANGUAGE) = (uint8_t)language;
             rac2_remember_console_language(language);
         }
     }
+
     func_002E48E8__game();
 }
 
@@ -96,7 +101,9 @@ void func_002E48E8(void) {
  * its row to the next value, Left to the one before.
  * A level's pause menu shows the same rows from a Video item of its own in Options (below).
  */
-#define TEXT_WIDESCREEN RAC2_K(TEXT_WIDESCREEN, 0x31E4, func_0033C738) /* "16:9 (widescreen)": the Options item, the page's title */
+/* "16:9 (widescreen)": the Options item, the page's title. The host table
+ * check reads this RAC2_K on one line (measured). */
+#define TEXT_WIDESCREEN RAC2_K(TEXT_WIDESCREEN, 0x31E4, func_0033C738)
 #define TEXT_PLANETS 0x7F01    /* no text of the disc: the developer mode's Planets (below) */
 #define TEXT_VIDEO 0x7F02      /* no text of the disc: the pause Options list's Video row (below) */
 #define TEXT_VIDEO_HELP 0x7F03 /* no text of the disc: that row's description */
@@ -125,6 +132,7 @@ static gaddr page_buffers(void) {
         page_text = openrac_guest_static(5 * TEXT_BYTES);
         memset(G(page_text), 0, 5 * TEXT_BYTES);
     }
+
     return page_text;
 }
 
@@ -145,34 +153,46 @@ gaddr func_00288FB8(int id) {
      * mod_pages.c's texts, as their labels are. */
     id = video_text(id);
     const uint32_t label = rac2_mod_pages_text(id);
+
     if (label != 0) {
         return (gaddr)label;
     }
+
     if (id == TEXT_VIDEO_HELP) {
         const gaddr help = page_buffers() + 3 * TEXT_BYTES;
+
         snprintf((char*)G(help), TEXT_BYTES, "Display, picture and frame rate settings.");
         return help;
     }
+
     if (id == controls_text && controls_text >= 0) {
         const gaddr name = page_buffers() + 4 * TEXT_BYTES;
+
         openrac_game_option_word("Controller", (char*)G(name), TEXT_BYTES);
         return name;
     }
+
     if (id == TEXT_PLANETS) {
         const gaddr name = page_buffers() + 2 * TEXT_BYTES;
+
         snprintf((char*)G(name), TEXT_BYTES, "Planets");
         return name;
     }
+
     if (id == TEXT_VIDEO) {
         const gaddr name = page_buffers();
+
         openrac_game_option_word("Video", (char*)G(name), TEXT_BYTES);
         return name;
     }
+
     if (id == TEXT_WIDESCREEN && openrac_game_loaded_overlay() == OPENRAC_OVERLAY_EXE) {
         const gaddr name = page_buffers();
+
         openrac_game_option_word("Video", (char*)G(name), TEXT_BYTES);
         return name;
     }
+
     /* The port's slots for a mod's own texts (rac2.text.by_id): a mod writes its text into one and
      * returns its address from its replacement. */
     if (id >= TEXT_MOD_SLOT && id < TEXT_MOD_SLOT + TEXT_MOD_SLOTS) {
@@ -180,8 +200,10 @@ gaddr func_00288FB8(int id) {
             mod_slots = openrac_guest_static(TEXT_MOD_SLOTS * TEXT_BYTES);
             memset(G(mod_slots), 0, TEXT_MOD_SLOTS * TEXT_BYTES);
         }
+
         return mod_slots + (gaddr)(id - TEXT_MOD_SLOT) * TEXT_BYTES;
     }
+
     /* The mods' hook point, rac2.text.by_id: the game's text with none. */
     return func_00288FB8__hooked(id);
 }
@@ -190,22 +212,29 @@ gaddr func_00288FB8(int id) {
  * `can_step` Cross and Right step its row to the next value, Left to the one before. */
 static void video_rows_update(unsigned pressed, int can_step) {
     const int rows = openrac_game_option_rows();
+
     if (rows <= 0) {
         return;
     }
+
     const int was = page_cursor;
+
     if (pressed & MENU_UP) {
         page_cursor = page_cursor > 0 ? page_cursor - 1 : rows - 1;
     } else if (pressed & MENU_DOWN) {
         page_cursor = page_cursor < rows - 1 ? page_cursor + 1 : 0;
     }
+
     if (page_cursor >= rows) {
         page_cursor = rows - 1;
     }
+
     if (page_cursor != was) {
         func_002E5E58(SOUND_MOVE, 0, 0);
     }
+
     const int by = (pressed & (MENU_CROSS | MENU_RIGHT)) ? 1 : (pressed & MENU_LEFT) ? -1 : 0;
+
     if (by != 0 && can_step) {
         openrac_game_option_step(page_cursor, by);
         func_002E5E58(SOUND_CHOOSE, 0, 0);
@@ -215,21 +244,26 @@ static void video_rows_update(unsigned pressed, int can_step) {
 /* The Video rows, the window of them that holds the cursor. */
 static void video_rows_draw(void) {
     const int rows = openrac_game_option_rows();
+
     if (page_cursor >= rows) {
         page_cursor = rows > 0 ? rows - 1 : 0;
     }
+
     const int shown = rac2_page_rows_window(rows, page_cursor, &page_top);
     char label[TEXT_BYTES];
     char value[TEXT_BYTES];
     char line[2 * TEXT_BYTES + 2];
+
     for (int slot = 0; slot < shown; ++slot) {
         const int row = page_top + slot;
+
         openrac_game_option_row_text(row, label, value, TEXT_BYTES);
         snprintf(line, sizeof line, value[0] != 0 ? "%s: %s" : "%s", label, value);
         rac2_page_row_draw(
             slot, shown, row == page_cursor ? RAC2_PAGE_ROW_CHOSEN : RAC2_PAGE_ROW_OTHER, line
         );
     }
+
     rac2_page_marks_draw(page_top, shown, rows);
 }
 
@@ -268,6 +302,7 @@ static int planets_level = -1;
 
 static int developer(void) {
     const char* value = openrac_env_string("OPENRAC_DEVELOPER");
+
     return value != NULL && value[0] != 0 && !(value[0] == '0' && value[1] == 0);
 }
 
@@ -275,19 +310,23 @@ static int developer(void) {
 static int planets_count(void) {
     const openrac_front_end* fe = openrac_game_front_end;
     int count = 0;
+
     for (int i = 0; fe != NULL && i < fe->levels; ++i) {
         count += fe->level_names[i] != NULL;
     }
+
     return count;
 }
 
 static int planets_nth(int n) {
     const openrac_front_end* fe = openrac_game_front_end;
+
     for (int i = 0; fe != NULL && i < fe->levels; ++i) {
         if (fe->level_names[i] != NULL && n-- == 0) {
             return i;
         }
     }
+
     return -1;
 }
 
@@ -302,19 +341,24 @@ static void planets_build(void) {
     if (planets_items != 0) {
         return;
     }
+
     unsigned count = 0;
+
     while (count < MAX_ITEMS
            && GREF(int32_t, OPTIONS_ITEMS + ITEM_BYTES * count + ITEM_TEXT) != 0) {
         ++count;
     }
+
     if (count == 0 || GREF(int32_t, OPTIONS_ITEMS + ITEM_ACTION) != ACTION_PAGE) {
         return;
     }
+
     planets_page = openrac_guest_static(PAGE_BYTES);
     memcpy(G(planets_page), G(GREF(gaddr, OPTIONS_ITEMS + ITEM_ARGUMENT)), PAGE_BYTES);
     planets_items = openrac_guest_static(ITEM_BYTES * (count + 2));
     memcpy(G(planets_items), G(OPTIONS_ITEMS), ITEM_BYTES * (count + 1));
     const gaddr item = planets_items + ITEM_BYTES * count;
+
     memcpy(G(item), G(item - ITEM_BYTES), ITEM_BYTES); /* the last item's scale */
     GREF(int32_t, item + ITEM_TEXT) = TEXT_PLANETS;
     GREF(int32_t, item + ITEM_ACTION) = ACTION_PAGE;
@@ -329,31 +373,39 @@ int func_002D58A0(void) {
         && GREF(int32_t, OPTIONS_ITEMS + ITEM_TEXT) == TEXT_WIDESCREEN) {
         GREF(float, OPTIONS_ITEMS) = 1.0f;
     }
+
     const int result = func_002D58A0__game();
     const gaddr gui = GREF(gaddr, GUI);
+
     /* The title's page only: a level's pause menu has its own copy of the enter. */
     if (gui != 0 && developer() && openrac_game_loaded_overlay() == OPENRAC_OVERLAY_EXE) {
         planets_build();
+
         if (planets_items != 0) {
             func_00342380(gui + OPTIONS_LIST_OFFSET, planets_items);
         }
     }
+
     return result;
 }
 
 /* The level a Cross on the page chose, once (tools.c starts it at the next frame), or -1. */
 int rac2_planets_take(void) {
     const int level = planets_level;
+
     planets_level = -1;
     return level;
 }
 
 static void planets_update(unsigned pressed, int can_choose) {
     const int rows = planets_count();
+
     if (rows <= 0) {
         return;
     }
+
     const int was = planets_cursor;
+
     if (pressed & MENU_UP) {
         planets_cursor = planets_cursor > 0 ? planets_cursor - 1 : rows - 1;
     } else if (pressed & MENU_DOWN) {
@@ -363,9 +415,11 @@ static void planets_update(unsigned pressed, int can_choose) {
     } else if (pressed & MENU_RIGHT) {
         planets_cursor = planets_cursor + PAGE_ROWS < rows ? planets_cursor + PAGE_ROWS : rows - 1;
     }
+
     if (planets_cursor != was) {
         func_002E5E58(SOUND_MOVE, 0, 0);
     }
+
     if ((pressed & MENU_CROSS) != 0 && can_choose && planets_level < 0) {
         planets_level = planets_nth(planets_cursor);
         func_002E5E58(SOUND_CHOOSE, 0, 0);
@@ -377,32 +431,39 @@ static void planets_draw(void) {
     const int rows = fe != NULL ? planets_count() : 0;
     const int shown = rac2_page_rows_window(rows, planets_cursor, &planets_top);
     char line[TEXT_BYTES];
+
     for (int slot = 0; slot < shown; ++slot) {
         const int row = planets_top + slot;
         const int level = planets_nth(row);
+
         snprintf(line, sizeof line, "%d  %s", level, fe->level_names[level]);
         rac2_page_row_draw(
             slot, shown, row == planets_cursor ? RAC2_PAGE_ROW_CHOSEN : RAC2_PAGE_ROW_OTHER, line
         );
     }
+
     rac2_page_marks_draw(planets_top, shown, rows);
 }
 
 int func_0033C2D8(gaddr object, int buttons) {
     const unsigned pressed = (unsigned)buttons;
+
     /* A mod's page (mod_pages.c): the panel's move only, the pad is the port's. */
     if (rac2_mod_pages_tick()) {
         func_0033C2D8__game(object, 0);
         return 0;
     }
+
     if (planets_shown()) {
         planets_update(pressed, GREF(int, object + CAMERA_CURSOR) == 0);
         func_0033C2D8__game(object, (int)(pressed & ~MENU_CROSS));
         return (int)((pressed >> 6) & 1u);
     }
+
     video_rows_update(pressed, GREF(int, object + CAMERA_CURSOR) == 0);
     /* The panel's move, without the 16:9 byte's Cross. */
     func_0033C2D8__game(object, (int)(pressed & ~MENU_CROSS));
+
     return (int)((pressed >> 6) & 1u);
 }
 
@@ -418,6 +479,7 @@ static void title_hints(gaddr object, int mod_page) {
     if (mod_page == (hints_cleared == object)) {
         return;
     }
+
     hints_cleared = mod_page ? object : 0;
     func_0033B050(
         object + 8,
@@ -432,15 +494,19 @@ void func_0033C378(gaddr object) {
     /* The page's title prints the name the text lookup gave it when the page opened, which is in
      * page_buffers(): the Planets page is a copy of this one, so the name is put there each frame. */
     const gaddr name = page_buffers();
+
     title_hints(object, rac2_mod_pages_tick());
+
     if (rac2_mod_pages_draw((char*)G(name), TEXT_BYTES)) {
         return;
     }
+
     if (planets_shown()) {
         snprintf((char*)G(name), TEXT_BYTES, "Planets");
         planets_draw();
         return;
     }
+
     openrac_game_option_word("Video", (char*)G(name), TEXT_BYTES);
     video_rows_draw();
 }
@@ -502,23 +568,29 @@ static int video_row(void) {
 
 static int row_kind(int row, int* index) {
     const int mods = mods_shown();
+
     if (row < MOD_ROWS_AT) {
         *index = row;
         return ROW_GAME;
     }
+
     if (row < MOD_ROWS_AT + mods) {
         *index = row - MOD_ROWS_AT;
         return ROW_MOD;
     }
+
     if (row < video_row()) {
         *index = row - mods;
         return ROW_GAME;
     }
+
     if (row == video_row()) {
         *index = 0;
         return ROW_VIDEO;
     }
+
     *index = row - extra_rows();
+
     return ROW_GAME;
 }
 
@@ -544,10 +616,14 @@ static float list_tighter(void) {
 #define PAUSE_LIST_CURSORS RAC2_K(PAUSE_LIST_CURSORS, 0x1B8u, func_00341610)
 /* The description's text id of the row the game's cursor is on, its eight rows and the row past them. */
 static const int options_help[9] = /* PAUSE_OPTIONS_ROWS + 1 of them read */
-    {RAC2_K(HELP_0, 0x2DA6, D_002652B0), RAC2_K(HELP_1, 0x2DA7, D_002652B0),
-     RAC2_K(HELP_2, 0x2DA8, D_002652B0), RAC2_K(HELP_3, 0x2D6C, D_002652B0),
-     RAC2_K(HELP_4, 0x2DAA, D_002652B0), RAC2_K(HELP_5, 0x2DAB, D_002652B0),
-     RAC2_K(HELP_6, 0x2DAC, D_002652B0), RAC2_K(HELP_7, 0x2DAE, D_002652B0),
+    {RAC2_K(HELP_0, 0x2DA6, D_002652B0),
+     RAC2_K(HELP_1, 0x2DA7, D_002652B0),
+     RAC2_K(HELP_2, 0x2DA8, D_002652B0),
+     RAC2_K(HELP_3, 0x2D6C, D_002652B0),
+     RAC2_K(HELP_4, 0x2DAA, D_002652B0),
+     RAC2_K(HELP_5, 0x2DAB, D_002652B0),
+     RAC2_K(HELP_6, 0x2DAC, D_002652B0),
+     RAC2_K(HELP_7, 0x2DAE, D_002652B0),
      RAC2_K(HELP_8, 0x2E1C, D_002652B0)};
 /* That table, for the rows past it (the game reads its next words for them). */
 #define HELP_TABLE OPENRAC_DATA(RAC2_ADDR(0x002652B0u))
@@ -564,20 +640,27 @@ static int video_shown(void) {
 
 static int video_text(int id) {
     const gaddr gui = GREF(gaddr, GUI);
+
     if (gui == 0 || video_items == 0) {
         return id;
     }
+
     const gaddr list = gui + PAUSE_LIST_OFFSET;
     const int extra = extra_rows();
+
     if (GREF(int, list + PAUSE_LIST_WHICH) != PAUSE_OPTIONS_LIST
         || GREF(int, list + PAUSE_LIST_COUNT) != PAUSE_OPTIONS_ROWS + extra) {
         return id;
     }
+
     const int row = GREF(int, list + PAUSE_LIST_CURSORS + 4u * PAUSE_OPTIONS_LIST);
+
     if (row < 0 || row >= PAUSE_OPTIONS_ROWS + extra || id != help_id(row)) {
         return id;
     }
+
     int index = 0;
+
     switch (row_kind(row, &index)) {
         case ROW_VIDEO:
             return TEXT_VIDEO_HELP;
@@ -597,6 +680,7 @@ static int mod_page_shown(void) {
             return i;
         }
     }
+
     return -1;
 }
 
@@ -606,33 +690,42 @@ static gaddr video_items_of(gaddr items) {
         || GREF(int32_t, items + ITEM_BYTES * VIDEO_ROW_AFTER + ITEM_ACTION) != ACTION_PAGE) {
         return items;
     }
+
     if (video_items == 0) {
         mod_rows = rac2_mod_pause_items();
         video_page = openrac_guest_static(PAGE_BYTES);
         video_items = openrac_guest_static(ITEM_BYTES * (PAUSE_OPTIONS_ROWS + 1 + extra_rows()));
+
         for (int i = 0; i < mod_rows; ++i) {
             mod_pages[i] = openrac_guest_static(PAGE_BYTES);
             rac2_mod_pause_page(i, mod_pages[i]);
         }
     }
+
     controls_text = GREF(int32_t, items + ITEM_BYTES * CONTROLS_ROW + ITEM_TEXT);
     const gaddr camera = items + ITEM_BYTES * VIDEO_ROW_AFTER;
     const gaddr camera_page = GREF(gaddr, camera + ITEM_ARGUMENT);
+
     memcpy(G(video_page), G(camera_page), PAGE_BYTES);
     /* Every row, and the zero item that ends the table. */
     const int rows = PAUSE_OPTIONS_ROWS + extra_rows();
+
     for (int r = 0; r <= rows; ++r) {
         const gaddr row = video_items + ITEM_BYTES * (gaddr)r;
         int index = 0;
         const int kind = r == rows ? ROW_GAME : row_kind(r, &index);
+
         if (r == rows) {
             index = PAUSE_OPTIONS_ROWS;
         }
+
         if (kind == ROW_GAME) {
             memcpy(G(row), G(items + ITEM_BYTES * (gaddr)index), ITEM_BYTES);
             continue;
         }
+
         memcpy(G(row), G(camera), ITEM_BYTES);
+
         if (kind == ROW_VIDEO) {
             GREF(int32_t, row + ITEM_TEXT) = TEXT_VIDEO;
             GREF(gaddr, row + ITEM_ARGUMENT) = video_page;
@@ -646,10 +739,12 @@ static gaddr video_items_of(gaddr items) {
          * its row's icon. */
         const gaddr label = (gaddr)rac2_mod_pages_text(rac2_mod_pause_label_text(index));
         const int width = label != 0 ? func_0027F178(label, -1) : 0;
+
         if (width > LIST_LABEL_WIDTH) {
             GREF(float, row) = GREF(float, camera) * (float)LIST_LABEL_WIDTH / (float)width;
         }
     }
+
     return video_items;
 }
 
@@ -660,34 +755,45 @@ void func_00341540(gaddr list, int main_items, int options_items, int third_item
 void func_00341610(gaddr list, int which) {
     const gaddr steps[3] = {LIST_CURSOR_STEP, LIST_ROW_STEP, LIST_ICON_STEP};
     const int video = which == PAUSE_OPTIONS_LIST && video_items != 0;
+
     for (int i = 0; i < 3; ++i) {
         if (list_steps[i] == 0.0f) {
             list_steps[i] = GREF(float, steps[i]);
         }
+
         GREF(float, steps[i]) = video ? list_steps[i] * list_tighter() : list_steps[i];
     }
+
     if (video) {
         GREF(float, LIST_ROW_STEP) = (float)list_rows_step();
     }
+
     func_00341610__game(list, which);
+
     if (!video) {
         return;
     }
+
     const unsigned extra = (unsigned)extra_rows();
+
     if (video_icons == 0) {
         video_icons = openrac_guest_static(4u * (PAUSE_OPTIONS_ROWS + extra));
     }
+
     const gaddr icons = GREF(gaddr, list + PAUSE_LIST_ICONS);
+
     /* The Video row's icon: the title list's first (list_icons draws it from that list's sheet);
      * the mods' rows' (settings pages): the Controls row's, or a keyboard (list_icons). */
     for (int r = 0; r < PAUSE_OPTIONS_ROWS + (int)extra; ++r) {
         int index = 0;
         const int kind = row_kind(r, &index);
+
         GREF(int32_t, video_icons + 4u * (gaddr)r) = kind == ROW_VIDEO ? GREF(int32_t, TITLE_ICONS)
                                                      : kind == ROW_MOD
                                                          ? GREF(int32_t, icons + 4u * CONTROLS_ROW)
                                                          : GREF(int32_t, icons + 4u * (gaddr)index);
     }
+
     GREF(gaddr, list + PAUSE_LIST_ICONS) = video_icons;
     GREF(int, list + PAUSE_LIST_COUNT) = PAUSE_OPTIONS_ROWS + (int)extra;
 }
@@ -729,6 +835,7 @@ static void panel_sprite(gaddr sprite, float first_row, float below) {
     const gaddr scale = GREF(gaddr, sprite + SPRITE_SCALE);
     const float y = GREF(float, position + 4u);
     const float height = GREF(float, scale + 4u);
+
     GREF(float, position + 4u) = y + (1.0f - list_tighter()) * (first_row - y) + below;
     GREF(float, scale + 4u) = height * list_tighter();
     func_00336320(sprite);
@@ -744,6 +851,7 @@ static void keyboard_icon(float x, float y, float size, int chosen) {
     const float w = 0.84f * size, h = 0.6f * size, t = 0.1f * size;
     const float x0 = x + 0.5f * (size - w), y0 = y + 0.5f * (size - h);
     const float x1 = x0 + w, y1 = y0 + h, r = 0.6f * t;
+
     /* The outline, its corners cut, no part over another. */
     rac2_ui_box(x0 + r, y0, x1 - r, y0 + t, colour);
     rac2_ui_box(x0 + r, y1 - t, x1 - r, y1, colour);
@@ -758,15 +866,20 @@ static void keyboard_icon(float x, float y, float size, int chosen) {
     const float kx0 = x0 + t + pad, kx1 = x1 - t - pad, ky0 = y0 + t + pad, ky1 = y1 - t - pad;
     const float key_h = (ky1 - ky0 - 2.0f * gap) / 3.0f;
     const float key_w = (kx1 - kx0 - 4.0f * gap) / 5.0f;
+
     for (int row = 0; row < 3; ++row) {
         const float top = ky0 + (key_h + gap) * (float)row;
+
         if (row < 2) {
             for (int k = 0; k < 5; ++k) {
                 const float left = kx0 + (key_w + gap) * (float)k;
+
                 rac2_ui_box(left, top, left + key_w, top + key_h, colour);
             }
+
             continue;
         }
+
         rac2_ui_box(kx0, top, kx0 + key_w, top + key_h, colour);
         rac2_ui_box(kx0 + key_w + gap, top, kx1 - key_w - gap, top + key_h, colour);
         rac2_ui_box(kx1 - key_w, top, kx1, top + key_h, colour);
@@ -788,11 +901,14 @@ static void list_icons(gaddr list) {
     const float width = GREF(float, size);
     const float height = GREF(float, size + 4u);
     const float tighter = list_tighter();
+
     GREF(float, size) = width * tighter;
     GREF(float, size + 4u) = height * tighter;
+
     for (int i = 0; i < rows; ++i) {
         const float row_y = y + GREF(float, LIST_ICON_STEP) * (float)i;
         int index = 0;
+
         if (row_kind(i, &index) == ROW_MOD && rac2_mod_pause_is_keyboard(index)) {
             keyboard_icon(
                 x + 0.5f * width * (1.0f - tighter),
@@ -802,6 +918,7 @@ static void list_icons(gaddr list) {
             );
             continue;
         }
+
         func_00335E38(
             icon,
             x + 0.5f * width * (1.0f - tighter),
@@ -817,6 +934,7 @@ static void list_icons(gaddr list) {
         GREF(unsigned int, func_00335E20(icon)) = i == chosen ? 0x70FFFEEDu : 0x60F0F0B0u;
         func_00336828(icon);
     }
+
     GREF(float, size) = width;
     GREF(float, size + 4u) = height;
 }
@@ -827,14 +945,17 @@ void func_00341C20(gaddr list) {
         func_00341C20__game(list);
         return;
     }
+
     if (GREF(int, list + LIST_ON) == 0) {
         return;
     }
+
     static const unsigned sprites[PANEL_SPRITE_ROWS] = {
         0u, RAC2_K(LIST_SPRITE_1, 0x4Cu, func_00341C20), RAC2_K(LIST_SPRITE_2, 0xE4u, func_00341C20)
     };
     const gaddr origin = GREF(gaddr, list + LIST_ORIGIN);
     const float step = GREF(float, LIST_ICON_STEP);
+
     const float first_row =
         GREF(float, origin + 4u) + GREF(float, LIST_ICON_FIRST) + LIST_ICON_HALF;
     const int split = (int)(first_row + step * (PAUSE_OPTIONS_ROWS - 1.5f));
@@ -843,28 +964,38 @@ void func_00341C20(gaddr list) {
     /* Above the first row the art is the page's header, which meets the title bar: it keeps its
      * size and place. The squeeze is about the first row, so both parts meet there. */
     const int header = (int)first_row;
+
     panel_clip(0, header - 1);
+
     for (int i = 0; i < PANEL_SPRITE_ROWS; ++i) {
         func_00336320(list + sprites[i]);
     }
+
     panel_clip(header, split - 1);
+
     for (int i = 0; i < PANEL_SPRITE_ROWS; ++i) {
         panel_sprite(list + sprites[i], first_row, 0.0f);
     }
+
     const int extra = extra_rows();
+
     for (int k = 1; k <= extra; ++k) {
         const int from = split + (int)(step * (float)(k - 1));
+
         panel_clip(from, k == extra ? GS_LAST_LINE : split + (int)(step * (float)k) - 1);
+
         for (int i = 0; i < PANEL_SPRITE_ROWS; ++i) {
             panel_sprite(list + sprites[i], first_row, step * (float)k);
         }
     }
+
     panel_clip(0, GS_LAST_LINE);
 
     /* The page's name sits in the header, which is not squeezed. */
     func_00336A78(list + LIST_TITLE_TEXT);
     const gaddr cursor_scale = GREF(gaddr, list + LIST_CURSOR + SPRITE_SCALE);
     const float cursor_height = GREF(float, cursor_scale + 4u);
+
     GREF(float, cursor_scale + 4u) = cursor_height * list_tighter();
     func_00341A48(list);
     GREF(float, cursor_scale + 4u) = cursor_height;
@@ -890,33 +1021,41 @@ void func_00341C20(gaddr list) {
 
 int func_0033C590(gaddr object, int buttons) {
     unsigned pressed = (unsigned)buttons;
+
     /* A mod's page (mod_pages.c): the panel's move only, the pad is the port's. */
     if (mod_page_shown() >= 0) {
         func_0033C590__game(object, 0);
         return 0;
     }
+
     if (video_shown()) {
         video_rows_update(pressed, 1);
         /* The panel's move only: the camera's cursor and options stay. */
         pressed &= ~(MENU_UP | MENU_DOWN | MENU_CROSS);
     }
+
     const int row = GREF(int, object + CAMERA_CURSOR);
+
     func_0033C590__game(object, (int)pressed);
+
     /* Past the third row: round to the other end, as the game's cursor does at its fourth. */
     if (GREF(int, object + CAMERA_CURSOR) == CAMERA_HIDDEN_ROW) {
         GREF(int, object + CAMERA_CURSOR) = row == 0 ? CAMERA_HIDDEN_ROW - 1 : 0;
     }
+
     return (int)(((unsigned)buttons >> 6) & 1u);
 }
 
 /* One of the camera's lines, as func_0033C738 prints it ("name: value", the menus' second font). */
 static void camera_line(gaddr object, int row, gaddr name, gaddr value) {
     const gaddr line = page_buffers() + TEXT_BYTES;
+
     if (value != 0) {
         snprintf((char*)G(line), TEXT_BYTES, "%s: %s", (const char*)G(name), (const char*)G(value));
     } else {
         snprintf((char*)G(line), TEXT_BYTES, "%s", (const char*)G(name));
     }
+
     func_0027FB40(
         GREF(int, CAMERA_LINES + 8u * (unsigned)row),
         GREF(int, CAMERA_LINES + 8u * (unsigned)row + 4u),
@@ -936,9 +1075,11 @@ static int titled_as; /* 1 Video, 2 a mod's page; the Camera page's own title ot
 
 static void camera_title(gaddr object) {
     const int as = mod_page_shown() >= 0 ? 2 : video_shown() ? 1 : 0;
+
     if (as == (titled_object == object ? titled_as : 0)) {
         return;
     }
+
     titled_object = as != 0 ? object : 0;
     titled_as = as;
     func_0033B050(
@@ -952,23 +1093,29 @@ static void camera_title(gaddr object) {
 
 void func_0033C738(gaddr object) {
     camera_title(object);
+
     if (mod_page_shown() >= 0) {
         func_0033AF48(object + 8);
         rac2_mod_pages_draw((char*)G(rac2_mod_pause_title()), 48u);
         return;
     }
+
     if (video_shown()) {
         func_0033AF48(object + 8);
         video_rows_draw();
         return;
     }
+
     func_0033AF48(object + 8);
     const int up_down = GREF(int, CAMERA_ON_OFF + (GREF(int, CAMERA_UP_DOWN) != 0 ? 4u : 0u));
+
     camera_line(object, 0, (gaddr)func_00288FB8(TEXT_UP_DOWN), (gaddr)func_00288FB8(up_down));
     const int left_right = GREF(int, CAMERA_ON_OFF + (GREF(int, CAMERA_LEFT_RIGHT) != 0 ? 4u : 0u));
+
     camera_line(object, 1, (gaddr)func_00288FB8(TEXT_LEFT_RIGHT), (gaddr)func_00288FB8(left_right));
     const unsigned mode = (unsigned)GREF(int, CAMERA_SPEED);
     const int speed = GREF(int, CAMERA_SPEEDS + 4u * (mode < CAMERA_SPEED_COUNT ? mode : 0u));
+
     camera_line(object, 2, (gaddr)func_00288FB8(TEXT_SPEED), (gaddr)func_00288FB8(speed));
 }
 
@@ -977,14 +1124,19 @@ void func_0033C738(gaddr object) {
 int func_0029B168(gaddr save, int slot, gaddr blocks) {
     const uint8_t language = GREF(uint8_t, LANGUAGE);
     int sound[SOUND_WORDS];
+
     for (unsigned i = 0; i < SOUND_WORDS; ++i) {
         sound[i] = GREF(int, SOUND_WORD(i));
     }
+
     const int errors = func_0029B168__game(save, slot, blocks);
+
     GREF(uint8_t, LANGUAGE) = language;
+
     for (unsigned i = 0; i < SOUND_WORDS; ++i) {
         GREF(int, SOUND_WORD(i)) = sound[i];
     }
+
     return errors;
 }
 
@@ -992,10 +1144,12 @@ int func_0029B168(gaddr save, int slot, gaddr blocks) {
  * player left them, for the next run, once they have the remembered values. */
 void rac2_options_frame(void) {
     GREF(uint8_t, WIDESCREEN) = 0;
+
     if (sound_put) {
         for (unsigned i = 0; i < SOUND_WORDS; ++i) {
             openrac_game_set_option(sound_keys[i], GREF(int, SOUND_WORD(i)));
         }
+
         openrac_game_set_option("game_language_index", GREF(uint8_t, LANGUAGE));
         rac2_remember_console_language(GREF(uint8_t, LANGUAGE));
     }
