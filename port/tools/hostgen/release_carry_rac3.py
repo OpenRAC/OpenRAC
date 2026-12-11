@@ -468,6 +468,22 @@ def main(argv: list[str] | None = None) -> int:
                 re.sub(r"\s*\b\w+$", "", p.strip()) or p.strip() for p in params.split(",")]
             signatures[new] = f"{ret} ({', '.join(t.replace('gaddr', 'unsigned int') for t in types) or 'void'})"
     put("hostgen.json", json.dumps(out, indent=2) + "\n")
+    # tables/level_values.tsv (hostgen.json "data_copies"): PAL's hand rows under NTSC-U's names. The
+    # address is the decomp C's own name for the value, the same in both releases' C.
+    values = PRIMARY / "tables/level_values.tsv"
+    if values.is_file():
+        rows = []
+        for line in values.read_text(encoding="utf-8").splitlines():
+            if not line or line.startswith("#"):
+                rows.append(line)
+                continue
+            name, address = line.split("\t")[:2]
+            new, _status = names.function(name)
+            if absent(new, names):
+                report["hostgen_left_out"].setdefault("level_values", []).append(name)
+                continue
+            rows.append(f"{new}\t{address}")
+        put("tables/level_values.tsv", "\n".join(rows) + "\n")
 
     # checks/result_allow.tsv: PAL's rows (caller, callee, why) in NTSC-U's names.
     if primary.get("result_allow"):

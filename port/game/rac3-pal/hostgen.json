@@ -44,9 +44,6 @@
     "func_0013B330",
     "func_00381250"
   ],
-  "host_functions": [
-    "openrac_rac3_bolt_pickup_limit"
-  ],
   "groups": [
     {
       "path": "src/frontbin",
@@ -74,6 +71,7 @@
   ],
   "call_copies": "tables/call_copies.tsv",
   "call_copies_same_shape": true,
+  "data_copies": "tables/level_values.tsv",
   "place_kinds_as_levels": [
     "frontbin"
   ],
