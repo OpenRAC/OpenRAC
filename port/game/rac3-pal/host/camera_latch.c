@@ -30,10 +30,12 @@
  */
 #include <math.h>
 #include <stdint.h>
+#include <string.h>
 
 #include "game_protos.h"
 #include "openrac/game_host.h"
 #include "openrac/guest.h"
+#include "openrac/ps2float.h"
 #include "rac3_version.h"
 
 /* A global of Veldin's program, in the program loaded now. */
@@ -60,6 +62,24 @@
 static gaddr s_state;     /* the stick state the last read was for */
 static unsigned s_player; /* the camera's player (the moby's +0x94) */
 static unsigned s_reads;  /* how many reads so far: the frontend sees whether one ran this tick */
+
+/* abs.s and neg.s: the sign bit cleared or flipped, the rest of the pattern kept (the EE's values
+ * travel as bit patterns: openrac/ps2float.h). */
+static float ps2_abs(float x) {
+    uint32_t bits;
+    memcpy(&bits, &x, sizeof bits);
+    bits &= 0x7FFFFFFFu;
+    memcpy(&x, &bits, sizeof x);
+    return x;
+}
+
+static float ps2_neg(float x) {
+    uint32_t bits;
+    memcpy(&bits, &x, sizeof bits);
+    bits ^= 0x80000000u;
+    memcpy(&x, &bits, sizeof x);
+    return x;
+}
 
 static int locked(gaddr state) {
     return (GREF(uint32_t, state + STATE_FLAGS) & 1u) != 0;
@@ -119,21 +139,30 @@ static int camera_turn(
     for (int i = 0; i < 3; ++i) {
         axis[i] = GREF(float, entry + 0x20u + 4u * (unsigned)i);
     }
-    /* 0x00382BC8, a tick at a time, the last one in part. */
+    /* 0x00382BC8, a tick at a time, the last one in part, in the EE's arithmetic as the game's
+     * spring computes it (hostgen.json "ps2_float"); the parts of a tick and their sum are the
+     * picture's own. */
     const float speed = GREF(float, s_state + STATE_TURN_SPEED);
     float r = GREF(float, s_state + STATE_VALUE);
     float v = GREF(float, s_state + STATE_SPEED);
     float turned = 0.0f;
     for (float left = ticks; left > 0.0f; left -= 1.0f) {
-        const float diff = target - r;
-        v = v + (SPRING_STIFFNESS * diff - SPRING_DAMPING * v);
-        if (fabsf(diff) < v) {
-            v = fabsf(diff);
-        } else if (v < -fabsf(diff)) {
-            v = -fabsf(diff);
+        const float diff = openrac_ps2_sub(target, r);
+        const float most = ps2_abs(diff);
+        v = openrac_ps2_add(
+            v,
+            openrac_ps2_sub(
+                openrac_ps2_mul(SPRING_STIFFNESS, diff), openrac_ps2_mul(SPRING_DAMPING, v)
+            )
+        );
+        /* Kept within the distance left, either way. */
+        if (openrac_ps2_lt(most, v)) {
+            v = most;
+        } else if (openrac_ps2_lt(v, ps2_neg(most))) {
+            v = ps2_neg(most);
         }
-        r += v;
-        turned += speed * r * (left < 1.0f ? left : 1.0f);
+        r = openrac_ps2_add(r, v);
+        turned += openrac_ps2_mul(speed, r) * (left < 1.0f ? left : 1.0f);
     }
     *radians = turned;
     return isfinite(turned) ? 1 : 0;

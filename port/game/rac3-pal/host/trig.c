@@ -264,15 +264,22 @@ static void ring_routine(
 /* The program's entry 0xF10 (14 pairs): sqrt(1 - |x|) times the polynomial 1.5707288 - 0.2121144 |x|
  * + 0.0742610 x^2 - 0.0187293 |x|^3, taken from 1.57 (0x3FC8F5C3), with x's sign. That is an arc
  * sine, with 1.57 for pi/2. Its LOI immediates: 0x3FC90DA4, 0xBE593484, 0x3D981627, 0xBC996E30;
- * VU0's SQRT takes the root of the value's magnitude. */
+ * VU0's SQRT takes the root of the value's magnitude. The sums and products are the unit's
+ * (openrac/ps2float.h): a square past the largest float stays the largest float there, where the
+ * host's infinity less infinity made a NaN of an |x| near it (a divide by a zero length). */
 static float arc_sine(float x) {
     const float ax = fabsf(x);
-    const float root = sqrtf(fabsf(1.0f - ax));
-    const float x2 = x * x;
-    const float cube = ax * -0x1.32dc6p-6f;
-    const float p = (0x1.921b48p+0f + ax * -0x1.b26908p-3f) + x2 * 0x1.302c4ep-4f;
-    const float poly = p + x2 * cube;
-    return x < 0.0f ? -0x1.91eb86p+0f + poly * root : 0x1.91eb86p+0f - poly * root;
+    const float root = openrac_ps2_sqrt(openrac_ps2_sub(1.0f, ax));
+    const float x2 = openrac_ps2_mul(x, x);
+    const float cube = openrac_ps2_mul(ax, -0x1.32dc6p-6f);
+    const float p = openrac_ps2_add(
+        openrac_ps2_add(0x1.921b48p+0f, openrac_ps2_mul(ax, -0x1.b26908p-3f)),
+        openrac_ps2_mul(x2, 0x1.302c4ep-4f)
+    );
+    const float poly = openrac_ps2_add(p, openrac_ps2_mul(x2, cube));
+    const float turn = openrac_ps2_mul(poly, root);
+    return x < 0.0f ? openrac_ps2_add(-0x1.91eb86p+0f, turn)
+                    : openrac_ps2_sub(0x1.91eb86p+0f, turn);
 }
 
 /* func_003D2160: the rows of the turn by `angle` about `a`, as the routine sums them. Where a turn

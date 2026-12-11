@@ -35,6 +35,7 @@
  * server named in OPENRAC_SERVER (its UDP offer has no FEATURE_SERVERS) is played on directly, as
  * before the hub, without accounts. OPENRAC_RAC3_NET_LOG=1 logs every lobby message and room
  * packet. */
+#include <math.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -44,6 +45,9 @@
 #ifdef _WIN32
 #include <winsock2.h>
 #include <ws2tcpip.h>
+
+/* after winsock2.h, which must come first */
+#include <windows.h>
 #ifdef _MSC_VER
 #pragma comment(lib, "ws2_32.lib")
 #endif
@@ -54,11 +58,11 @@ typedef SOCKET net_socket;
 #include <errno.h>
 #include <fcntl.h>
 #include <netdb.h>
-#include <unistd.h>
-
 #include <netinet/in.h>
 #include <netinet/tcp.h>
+#include <sys/select.h>
 #include <sys/socket.h>
+#include <unistd.h>
 typedef int net_socket;
 #define NET_INVALID (-1)
 #define net_close close
@@ -197,11 +201,25 @@ enum {
 #define FEATURE_UI 32      /* the UDP offer's bit: the server answers PACKET_UI */
 int rac3_mp_ui_describe(const char* json, size_t size); /* mp_ui.c */
 void rac3_mp_ui_notice(const char* text);               /* mp_ui.c */
+int rac3_mp_ui_news(int n, char* out, size_t size);     /* mp_ui.c */
 #define FEATURE_SERVERS 64 /* the UDP offer's bit: a hub (log in, the game servers' list) */
 #define HUB_DEFAULT_HOST "hub.openrac.dev"
 #define HUB_DEFAULT_PORT "7177"
 /* A game server that did not take the connection is tried again after this long. */
 #define SERVER_RETRY_MS 10000
+/* The lobby's requests the server never answers: it drops a request over its rate without a word,
+ * and one that went away answers nothing, so the game would wait at "Loading" for ever. After
+ * these, the game gets the answer it would get from a refusal (lobby_give_up): the list it last
+ * had, a game not found, a create or login that failed, the cities known. The game server's list
+ * is asked for at most every LIST_MIN_MS. The hub's list is waited for CITIES_WATCH_MS after the
+ * watch begins (its servers come one by one). */
+#define LIST_MIN_MS 2000
+#define LIST_GIVE_UP_MS 4000
+#define PARTY_GIVE_UP_MS 8000
+#define LOGIN_GIVE_UP_MS 15000
+#define CITIES_WATCH_MS 2000
+#define CITIES_GIVE_UP_MS 5000
+#define NEWS_WAIT_MS 2000     /* the announcements wait this long for the server's lobby text */
 #define LADDER_VALUES 100     /* a ladder row's values (LOBBY_LADDER_STATS_WRITE_REQUEST's Stats) */
 #define CAREER_BYTES 256      /* the career stats (LOBBY_CAREER_STATS_UPLOAD_REQUEST's Stats) */
 #define LADDER_PAGE_MAX 32    /* the hub's longest ladder page */
@@ -368,6 +386,10 @@ typedef struct {
     int paced;         /* frames go out within the hub's request budget (HUB_REQUEST_BURST) */
     int tokens;        /* frames that may go now */
     int64_t tokens_ms; /* when the last token was added */
+    size_t head;       /* bytes at the front of out: the rest of frames that went out in part */
+    int ui_answered;   /* the server answered UI_GET (its lobby screens, or none) */
+    int64_t heard_ms;  /* when the server last sent anything, while the game kept pumping */
+    int64_t pumped_ms; /* when the game last read the link */
 } net_link;
 
 /* The hub takes 10 frames at once from a player, then 2 a second, and drops what is over
@@ -377,23 +399,46 @@ typedef struct {
 #define HUB_REQUEST_BURST 8
 #define HUB_REQUEST_MS 550 /* one more frame may go every this many ms */
 
+/* The longest a connect may take for one of a name's addresses: the game's thread waits for it, so
+ * an address that never answers (a firewall dropping the connect) stalls the menus this long at
+ * most, not the system's minutes (the rac1/rac2 multiplayer mod's kConnectMs). */
+#define CONNECT_WAIT_MS 3000
+
+/* A game server that has sent nothing for this long, while the game kept reading it and asked for
+ * the time every KEEP_ALIVE_MS, is gone (a machine that died closes nothing): the link is closed
+ * as if the server had closed it. The server drops a client silent for 30 s; this side notices a
+ * little sooner (the mod's kServerSilentMs, longer here for the server's answer pace). A gap in
+ * the game's reads (a map loading) is not silence. */
+#define SERVER_SILENT_MS 20000
+#define PUMP_GAP_MS 1000
+
 /* The game server (the lobby's games, the rooms) and the hub (the login, the city list). */
 static net_link srv = {.fd = NET_INVALID}, hub = {.fd = NET_INVALID, .paced = 1};
 
 /* The link the frame being written goes to: the game server's, unless hub_begin began it. */
 static net_link* tx = &srv;
 
-/* The host's clock in milliseconds, for PACKET_TIME and the room's clock. */
+/* The host's clock in milliseconds, for PACKET_TIME, the room's clock and the waits: a steady
+ * one, which the system's time being set (NTP, the user) never moves, as the rac1/rac2 multiplayer
+ * mod's steady_clock (the wall clock moved the room's clock and every wait with it). */
 static int64_t host_ms(void) {
+#ifdef _WIN32
+    return (int64_t)GetTickCount64();
+#else
     struct timespec now;
-    timespec_get(&now, TIME_UTC);
+    clock_gettime(CLOCK_MONOTONIC, &now);
     return (int64_t)now.tv_sec * 1000 + now.tv_nsec / 1000000;
+#endif
 }
 
-/* The server's clock less the host's, from the last PACKET_TIME answer (half its round trip
- * added): every console of a room reads the same room clock from it. */
+/* The server's clock less the host's, from the PACKET_TIME answers (half the round trip added),
+ * smoothed: every console of a room reads the same room clock from it. Each answer after the first
+ * moves the offset by 1/CLOCK_SMOOTHING of its difference (the mod's 0.05). */
+#define CLOCK_SMOOTHING 20
+#define CLOCK_STEP_BACK_MS 1000 /* a smaller step back of the room's clock is held (dme_get_time) */
 static struct {
     int64_t offset;
+    double smoothed; /* the offset before it is rounded to the millisecond */
     int known;
 } server_clock;
 
@@ -444,10 +489,21 @@ static void link_close(net_link* l) {
     l->fd = NET_INVALID;
     l->state = -1;
     l->out_len = 0;
+    l->head = 0;
     l->features = 0;
     if (l == &srv) {
         server_clock.known = 0; /* the next game server's clock is its own */
     }
+}
+
+/* The game server's link as srv_pump last saw it: 0 closed, 1 open, 2 open and greeted. One that
+ * closes without srv_close is lost (srv_lost). */
+static int srv_up;
+
+/* Closes the game server's link on purpose (another city, another account, logged out). */
+static void srv_close(void) {
+    link_close(&srv);
+    srv_up = 0;
 }
 
 static void link_flush(net_link* l);
@@ -469,7 +525,20 @@ static void srv_end(void) {
     link_flush(l);
 }
 
-/* Sends what L has queued: all of it, or on a paced link the whole frames its budget allows. */
+/* Whether the last socket call failed only because it would have had to wait (or was
+ * interrupted): it is tried again later. */
+static int net_would_block(void) {
+#ifdef _WIN32
+    return WSAGetLastError() == WSAEWOULDBLOCK;
+#else
+    return errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR;
+#endif
+}
+
+/* Sends what L has queued: all of it, or on a paced link the whole frames its budget allows. What
+ * the socket does not take now (its buffer full: a slow link) stays queued for the next call, so
+ * the game's thread never waits on a server that has stopped reading; its frames already counted
+ * against the budget are `head`. */
 static void link_flush(net_link* l) {
     if (l->fd == NET_INVALID || l->out_len == 0) {
         return;
@@ -488,7 +557,7 @@ static void link_flush(net_link* l) {
         if (l->tokens == HUB_REQUEST_BURST) {
             l->tokens_ms = now;
         }
-        end = 0;
+        end = l->head;
         while (l->tokens > 0 && l->out_len - end >= 4) {
             const uint8_t* p = l->out + end;
             end += 4 + ((size_t)p[0] << 24 | (size_t)p[1] << 16 | (size_t)p[2] << 8 | p[3]);
@@ -502,11 +571,10 @@ static void link_flush(net_link* l) {
     while (sent < end) {
         const long n = (long)send(l->fd, (const char*)l->out + sent, (int)(end - sent), 0);
         if (n <= 0) {
-#ifndef _WIN32
-            if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
-                continue;
+            /* A full socket buffer: the rest goes at the next flush. */
+            if (n < 0 && net_would_block()) {
+                break;
             }
-#endif
             fprintf(
                 stderr, "[warning] rac3: online: the %s went away\n", l == &hub ? "hub" : "server"
             );
@@ -518,8 +586,19 @@ static void link_flush(net_link* l) {
     if (l->fd == NET_INVALID) {
         return;
     }
-    memmove(l->out, l->out + end, l->out_len - end);
-    l->out_len -= end;
+    memmove(l->out, l->out + sent, l->out_len - sent);
+    l->out_len -= sent;
+    l->head = end - sent;
+    /* Half the queue still waiting: the server has stopped reading. It is gone, as if it had
+     * closed (and the queue never fills past the frames written before the next flush). */
+    if (l->out_len > LINK_OUT / 2) {
+        fprintf(
+            stderr,
+            "[warning] rac3: online: the %s stopped taking data\n",
+            l == &hub ? "hub" : "server"
+        );
+        link_close(l);
+    }
 }
 
 /* Room for a frame of N bytes more in the send buffer. */
@@ -569,11 +648,43 @@ static int link_open(net_link* l, const char* host, const char* port, const char
         l->state = -1;
         return 0;
     }
-    /* Each address the name gives, IPv6 and IPv4 alike, until one takes the connection. */
+    /* Each address the name gives, IPv6 and IPv4 alike, until one takes the connection, each within
+     * CONNECT_WAIT_MS: the socket is non-blocking from the start, and the connect is done when it
+     * turns writable with no error. */
     net_socket fd = NET_INVALID;
     for (const struct addrinfo* at = found; at != NULL && fd == NET_INVALID; at = at->ai_next) {
         fd = socket(at->ai_family, at->ai_socktype, at->ai_protocol);
-        if (fd != NET_INVALID && connect(fd, at->ai_addr, (int)at->ai_addrlen) != 0) {
+        if (fd == NET_INVALID) {
+            continue;
+        }
+#ifdef _WIN32
+        u_long nonblocking = 1;
+        ioctlsocket(fd, FIONBIO, &nonblocking);
+#else
+        fcntl(fd, F_SETFL, fcntl(fd, F_GETFL, 0) | O_NONBLOCK);
+#endif
+        if (connect(fd, at->ai_addr, (int)at->ai_addrlen) == 0) {
+            break;
+        }
+#ifdef _WIN32
+        const int pending = WSAGetLastError() == WSAEWOULDBLOCK;
+#else
+        const int pending = errno == EINPROGRESS;
+#endif
+        /* Windows reports a refused connect in the exception set, never as writable: without it
+         * every refused address would wait the whole CONNECT_WAIT_MS. */
+        fd_set writable, failed;
+        FD_ZERO(&writable);
+        FD_SET(fd, &writable);
+        FD_ZERO(&failed);
+        FD_SET(fd, &failed);
+        struct timeval timeout = {CONNECT_WAIT_MS / 1000, (CONNECT_WAIT_MS % 1000) * 1000};
+        int error = -1;
+        socklen_t error_size = sizeof error;
+        if (!pending || select((int)fd + 1, NULL, &writable, &failed, &timeout) < 1
+            || !FD_ISSET(fd, &writable)
+            || getsockopt(fd, SOL_SOCKET, SO_ERROR, (char*)&error, &error_size) != 0
+            || error != 0) {
             net_close(fd);
             fd = NET_INVALID;
         }
@@ -586,13 +697,10 @@ static int link_open(net_link* l, const char* host, const char* port, const char
     }
     const int one = 1;
     setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, (const char*)&one, sizeof one);
-#ifdef _WIN32
-    u_long nonblocking = 1;
-    ioctlsocket(fd, FIONBIO, &nonblocking);
-#else
-    fcntl(fd, F_SETFL, fcntl(fd, F_GETFL, 0) | O_NONBLOCK);
-#endif
     l->fd = fd;
+    l->head = 0;
+    l->ui_answered = 0;
+    l->heard_ms = l->pumped_ms = host_ms();
     l->in_len = 0;
     l->out_len = 0;
     l->features = 0;
@@ -841,6 +949,13 @@ static struct {
     int watching;       /* SERVERS_WATCH sent on this hub link: the list stays current */
     int64_t watched_ms; /* when */
     int own_valid;
+    /* When each waiting request went (lobby_give_up), and when the game server was last asked for
+     * its list (LIST_MIN_MS). */
+    int64_t login_ms, list_ms, create_ms, join_ms, locations_ms, listed_ms;
+    int no_cities_told;     /* the player was told that the hub lists no game server */
+    uint8_t news_req[0x2C]; /* LOBBY_NEWS_REQUEST (or ALL_NEWS), waiting for the server's text */
+    int news_type, news_waiting;
+    int64_t news_ms;
 } lobby;
 
 /* ---- What the city list shows: the game server's name and its region ---- */
@@ -1171,6 +1286,17 @@ static int hub_logged_in(void) {
  * the hub: hello, then the hub's session token (ACCOUNT_TOKEN), which it checks with the hub. The
  * lobby's requests that need the game server call this first. */
 static void srv_ensure(void) {
+    /* A game server named directly (no hub), whose link went (srv_lost): greeted again under the
+     * login's name, so the lobby is not left without a server until the player logs in again. */
+    if (net_login.direct) {
+        const int64_t now = host_ms();
+        if (srv.fd == NET_INVALID && net_login.name[0] != 0
+            && (net_login.tried_ms == 0 || now - net_login.tried_ms >= SERVER_RETRY_MS)) {
+            net_login.tried_ms = now;
+            srv_open(net_login.name);
+        }
+        return;
+    }
     if (!hub_logged_in() || srv.fd != NET_INVALID || lobby.regions_count == 0) {
         return;
     }
@@ -1215,8 +1341,9 @@ static void lobby_pick_city(const uint8_t* req, size_t size) {
     }
     net_login.picked = k;
     if (srv.fd != NET_INVALID && net_login.region != k && !room.in) {
-        link_close(&srv);
+        srv_close();
         lobby.games_count = 0;
+        lobby.listed_ms = 0;
         net_login.tried_ms = 0;
     }
     srv_ensure();
@@ -1238,7 +1365,7 @@ static void hub_logout(void) {
     net_login.token[0] = 0;
     stats_forget();
     if (!net_login.direct && !room.in) {
-        link_close(&srv);
+        srv_close();
         net_login.region = -1;
         net_login.tried_ms = 0;
     }
@@ -1501,6 +1628,14 @@ static void lobby_reply_locations(void) {
         put32(reply + 0x5C, M_NO_RESULT);
         put32(reply + 0x60, 1);
         lobby_push(r->reply_cls, r->reply_type, reply, r->size);
+        /* An empty city list says nothing on its own: the player is told why, once until a game
+         * server is listed again. */
+        if (!lobby.no_cities_told && !net_login.direct) {
+            lobby.no_cities_told = 1;
+            rac3_mp_ui_notice("No OpenRAC game server is online right now. Try again later.");
+        }
+    } else {
+        lobby.no_cities_told = 0;
     }
     lobby.locations_waiting = 0;
 }
@@ -1599,6 +1734,71 @@ static void lobby_reply_join(int32_t status, int32_t world) {
     lobby_connect_info(reply + 0x20, world);
     lobby_push(r->reply_cls, r->reply_type, reply, r->size);
     lobby.join_waiting = 0;
+}
+
+/* LOBBY_GAME_CREATE_REQUEST refused: the game's own "cannot create" (a DME error). */
+static void lobby_reply_create_failed(void) {
+    const lobby_reply* r = lobby_reply_of(1, 0xF4);
+    uint8_t reply[0x20];
+    lobby_start(reply, r, lobby.create_req, -987);
+    lobby_push(r->reply_cls, r->reply_type, reply, r->size);
+    lobby.create_waiting = 0;
+}
+
+/* LOBBY_NEWS_ENTRY (0x40C bytes: +0x1C the announcement's id, +0x20 its text, 1000 bytes, +0x408
+ * EndOfList), one a text of the server's description: its message of the day, then its
+ * announcements; none (NoResult) without a description or text. A text starting with
+ * "{RATCHET3_LOBBY_SETTINGS}" is the game's lobby settings, which it reads and does not show. */
+static void lobby_reply_news(void) {
+    const lobby_reply* r = lobby_reply_of(1, lobby.news_type);
+    uint8_t reply[0x40C];
+    char texts[1 + 8][1000];
+    int count = 0;
+    for (int n = 0; count < 9 && rac3_mp_ui_news(n, texts[count], sizeof texts[0]); n++) {
+        count += texts[count][0] != 0;
+    }
+    for (int i = 0; i < count; i++) {
+        lobby_start(reply, r, lobby.news_req, M_SUCCESS);
+        put32(reply + 0x1C, i + 1);
+        put_text(reply + 0x20, texts[i], 1000);
+        put32(reply + 0x408, i == count - 1);
+        lobby_push(r->reply_cls, r->reply_type, reply, r->size);
+    }
+    if (count == 0) {
+        lobby_start(reply, r, lobby.news_req, M_NO_RESULT);
+        lobby_push(r->reply_cls, r->reply_type, reply, r->size);
+    }
+    lobby.news_waiting = 0;
+}
+
+/* Answers the lobby's requests that waited too long for the server, or, with `server_gone`, every
+ * one that waited for the game server, whose link went: the list last known, a game not found, a
+ * create that failed, and (a game server named directly being the login's link) a failed login. */
+static void lobby_give_up(int server_gone) {
+    const int64_t now = host_ms();
+    if (lobby.list_waiting && (server_gone || now - lobby.list_ms >= LIST_GIVE_UP_MS)) {
+        lobby_reply_list();
+    }
+    if (lobby.join_waiting && (server_gone || now - lobby.join_ms >= PARTY_GIVE_UP_MS)) {
+        lobby_reply_join(M_GAME_NOT_FOUND, get32(lobby.join_req + 0x28));
+    }
+    if (lobby.create_waiting && (server_gone || now - lobby.create_ms >= PARTY_GIVE_UP_MS)) {
+        lobby_reply_create_failed();
+    }
+    if (lobby.news_waiting && (server_gone || now - lobby.news_ms >= NEWS_WAIT_MS)) {
+        lobby_reply_news();
+    }
+    if (lobby.login_waiting
+        && ((server_gone && net_login.direct) || now - lobby.login_ms >= LOGIN_GIVE_UP_MS)) {
+        lobby_reply_login(M_LOGIN_FAILED);
+    }
+    /* The cities: the hub's watch that listed none (an empty list is the game's own "none"), or a
+     * game server's PACKET_REGIONS that never came back. */
+    const int64_t cities_wait = lobby.watching ? CITIES_WATCH_MS : CITIES_GIVE_UP_MS;
+    if (lobby.locations_waiting
+        && ((server_gone && net_login.direct) || now - lobby.locations_ms >= cities_wait)) {
+        lobby_reply_locations();
+    }
 }
 
 /* ---- The game's stats, kept by the hub ---- */
@@ -2051,9 +2251,11 @@ static void lobby_request(int cls, int type, const uint8_t* req, size_t size) {
                 lobby_reply_login(M_SUCCESS);
             } else if (!net_login.direct && hub.state == 1 && (hub.features & FEATURE_SERVERS)) {
                 lobby.login_waiting = 1; /* another account, or a retry: the hub's link is up */
+                lobby.login_ms = host_ms();
                 hub_send_login();
             } else if (net_login.direct ? srv_open(lobby.name) : hub_open(lobby.name)) {
                 lobby.login_waiting = 1;
+                lobby.login_ms = host_ms();
             } else {
                 lobby_reply_login(M_LOGIN_FAILED);
             }
@@ -2093,10 +2295,20 @@ static void lobby_request(int cls, int type, const uint8_t* req, size_t size) {
                 put_text(reply + 0x1C, "Online play on an OpenRAC server.", 256);
             }
             break;
-        case LOBBY_NEWS_REQUEST: /* none */
+        case LOBBY_NEWS_REQUEST: /* the server's message of the day and announcements */
         case LOBBY_ALL_NEWS_REQUEST:
-            put32(reply + M_STATUS, M_NO_RESULT);
-            break;
+            memcpy(lobby.news_req, req, sizeof lobby.news_req);
+            lobby.news_type = type;
+            /* The game server's description (its lobby text) may still be on the way: the answer
+             * waits for it a little (lobby_give_up), as the lobby's own requests wait. */
+            if (srv.fd != NET_INVALID && !srv.ui_answered
+                && (srv.state != 1 || (srv.features & FEATURE_UI))) {
+                lobby.news_waiting = 1;
+                lobby.news_ms = host_ms();
+                return;
+            }
+            lobby_reply_news();
+            return;
         case LOBBY_CITY_LIST_REQUEST: { /* the hub's regions, the game's city list */
             memcpy(lobby.locations_req, req, sizeof lobby.locations_req);
             /* The hub's list; a game server named directly that lists regions (one from before
@@ -2106,8 +2318,9 @@ static void lobby_request(int cls, int type, const uint8_t* req, size_t size) {
             /* The hub's list is kept current (SERVERS_WATCH): answered at once, unless the watch
              * has only just begun and its servers are still on the way. */
             if (from == &hub && lobby.watching) {
-                if (lobby.regions_count == 0 && host_ms() - lobby.watched_ms < 2000) {
+                if (lobby.regions_count == 0 && host_ms() - lobby.watched_ms < CITIES_WATCH_MS) {
                     lobby.locations_waiting = 1;
+                    lobby.locations_ms = host_ms();
                     return;
                 }
                 lobby_reply_locations();
@@ -2118,6 +2331,7 @@ static void lobby_request(int cls, int type, const uint8_t* req, size_t size) {
                 break;
             }
             lobby.locations_waiting = 1;
+            lobby.locations_ms = host_ms();
             if (from == &hub) {
                 hub_begin(PACKET_REGIONS, -1);
             } else {
@@ -2156,7 +2370,16 @@ static void lobby_request(int cls, int type, const uint8_t* req, size_t size) {
                 }
                 return;
             }
+            /* Asked again soon after the last list: answered from it. The server takes a party
+             * request a second after a short burst, LIST, ADVERT, CREATE and JOIN alike, and
+             * drops the rest unanswered (and counts them against the connection); the rac1/rac2
+             * multiplayer mod asks every kListMs (3 s) for the same reason. */
+            if (lobby.listed_ms != 0 && host_ms() - lobby.listed_ms < LIST_MIN_MS) {
+                lobby_reply_list();
+                return;
+            }
             lobby.list_waiting = 1;
+            lobby.list_ms = lobby.listed_ms = host_ms();
             srv_begin(PACKET_PARTY, PARTY_LIST);
             srv_text(NET_FAMILY);
             srv_u8(LIST_ADVERTS);
@@ -2172,6 +2395,7 @@ static void lobby_request(int cls, int type, const uint8_t* req, size_t size) {
                 break;
             }
             lobby.create_waiting = 1;
+            lobby.create_ms = host_ms();
             rac3_mp_wide_set_slots(lobby.own.max_players);
             srv_begin(PACKET_PARTY, PARTY_CREATE);
             srv_text(lobby.own.name);
@@ -2192,6 +2416,7 @@ static void lobby_request(int cls, int type, const uint8_t* req, size_t size) {
                 return;
             }
             lobby.join_waiting = 1;
+            lobby.join_ms = host_ms();
             rac3_mp_wide_set_slots(g->ad.max_players);
             srv_begin(PACKET_PARTY, PARTY_JOIN);
             srv_text(g->code);
@@ -2713,7 +2938,25 @@ static void obj_receive(int kind, int32_t from, reader* r) {
 
 /* ================================ The server's packets ================================ */
 
+/* The party gone (the server's PARTY_END or KICKED, or its link lost): the room is left, its
+ * members are gone for the game (the room's callbacks), and the room is the game's 8 again. */
+static void party_gone(void) {
+    rac3_mp_wide_set_slots(8);
+    room.in = 0;
+    room.count = 0;
+    dme_report_members();
+    rac3_room_members_changed();
+}
+
 static void on_info(reader* r) {
+    /* A party nobody waits for: the answer to a CREATE or JOIN the game was told had failed
+     * (lobby_give_up). The game does not know of it, so the console leaves it at once. */
+    if (!lobby.create_waiting && !lobby.join_waiting) {
+        fprintf(stderr, "[warning] rac3: online: a party answer came too late; leaving it\n");
+        srv_begin(PACKET_PARTY, PARTY_LEAVE);
+        srv_end();
+        return;
+    }
     char code[8];
     rd_text(r, code, sizeof code);
     const int32_t host = rd_i32(r);
@@ -2810,10 +3053,7 @@ static void on_party(reader* r) {
         case PARTY_END:
         case PARTY_KICKED:
             fprintf(stderr, "[info] rac3: online: the party is gone\n");
-            rac3_mp_wide_set_slots(8);
-            room.in = 0;
-            room.count = 0;
-            dme_report_members();
+            party_gone();
             break;
         case PARTY_HOST_CHANGED:
             room.host = rd_i32(r);
@@ -2982,11 +3222,7 @@ static void on_frame(int id, reader* r) {
                 lobby_reply_join(M_GAME_NOT_FOUND, get32(lobby.join_req + 0x28));
             }
             if (lobby.create_waiting) {
-                const lobby_reply* rr = lobby_reply_of(1, 0xF4);
-                uint8_t reply[0x20];
-                lobby_start(reply, rr, lobby.create_req, -987);
-                lobby_push(rr->reply_cls, rr->reply_type, reply, rr->size);
-                lobby.create_waiting = 0;
+                lobby_reply_create_failed();
             }
             if (lobby.list_waiting) {
                 lobby.games_count = 0;
@@ -3059,6 +3295,10 @@ static void on_frame(int id, reader* r) {
                 if (r->n > 0 && rac3_mp_ui_describe((const char*)r->p, r->n)) {
                     fprintf(stderr, "[info] rac3: online: lobby screens, revision %d\n", revision);
                 }
+                srv.ui_answered = 1;
+                if (lobby.news_waiting) {
+                    lobby_reply_news();
+                }
             } else if (opcode == UI_NOTICE) {
                 char text[257];
                 rd_text(r, text, sizeof text);
@@ -3071,7 +3311,16 @@ static void on_frame(int id, reader* r) {
             const int64_t sent = (int64_t)rd_i32(r) << 32 | (uint32_t)rd_i32(r);
             const int64_t server = (int64_t)rd_i32(r) << 32 | (uint32_t)rd_i32(r);
             const int64_t now = host_ms();
-            server_clock.offset = server + (now - sent) / 2 - now;
+            const int64_t sample = server + (now - sent) / 2 - now;
+            /* The first answer sets the offset; each later one moves it a step (CLOCK_SMOOTHING),
+             * so one slow round trip does not jolt the room's clock (the rac1/rac2 multiplayer
+             * mod's kOffsetSmoothing). */
+            server_clock.smoothed =
+                server_clock.known
+                    ? server_clock.smoothed
+                          + ((double)sample - server_clock.smoothed) / CLOCK_SMOOTHING
+                    : (double)sample;
+            server_clock.offset = (int64_t)floor(server_clock.smoothed + 0.5);
             server_clock.known = 1;
             break;
         }
@@ -3101,6 +3350,12 @@ static int link_pump(net_link* l, void (*on)(int, reader*)) {
     if (l->fd == NET_INVALID) {
         return 0;
     }
+    const int64_t now = host_ms();
+    /* A gap in the game's reads (a map loading) is not the server's silence. */
+    if (now - l->pumped_ms > PUMP_GAP_MS) {
+        l->heard_ms = now;
+    }
+    l->pumped_ms = now;
     for (;;) {
         if (l->in_len == LINK_IN) {
             break;
@@ -3108,9 +3363,12 @@ static int link_pump(net_link* l, void (*on)(int, reader*)) {
         const long n = (long)recv(l->fd, (char*)l->in + l->in_len, (int)(LINK_IN - l->in_len), 0);
         if (n > 0) {
             l->in_len += (size_t)n;
+            l->heard_ms = now;
             continue;
         }
-        if (n == 0) {
+        /* Closed, or failed for another reason than having nothing yet (reset, unreachable): a
+         * link that only fails would otherwise look connected for ever. */
+        if (n == 0 || !net_would_block()) {
             fprintf(
                 stderr,
                 "[warning] rac3: online: the %s closed the connection\n",
@@ -3119,6 +3377,15 @@ static int link_pump(net_link* l, void (*on)(int, reader*)) {
             link_close(l);
         }
         break;
+    }
+    /* A game server that answers nothing, not even the clock asked every KEEP_ALIVE_MS, is gone. */
+    if (l == &srv && l->state == 1 && now - l->heard_ms > SERVER_SILENT_MS) {
+        fprintf(
+            stderr,
+            "[warning] rac3: online: the server has sent nothing for %d s\n",
+            SERVER_SILENT_MS / 1000
+        );
+        link_close(l);
     }
     size_t at = 0;
     while (l->in_len - at >= 4) {
@@ -3142,9 +3409,49 @@ static int link_pump(net_link* l, void (*on)(int, reader*)) {
     return l->fd != NET_INVALID;
 }
 
+/* The game server's link went without srv_close (it closed, failed, stopped taking data or went
+ * silent): the party ends as on PARTY_END, every lobby request waiting for it is answered, the
+ * games it listed are forgotten (the next request connects again, after SERVER_RETRY_MS), and the
+ * player is told, as the game's own lobby would show a lost connection. */
+static void srv_lost(int greeted) {
+    static int told_unanswered;
+    const int was_in = room.in;
+    fprintf(
+        stderr,
+        "[warning] rac3: online: lost the game server%s\n",
+        !greeted ? " before it answered"
+        : was_in ? " and its party"
+                 : ""
+    );
+    party_gone();
+    lobby.games_count = 0;
+    lobby.listed_ms = 0;
+    net_login.region = -1;
+    lobby_give_up(1);
+    if (greeted) {
+        told_unanswered = 0;
+        rac3_mp_ui_notice(
+            was_in ? "The connection to the OpenRAC server was lost. The game has ended."
+                   : "The connection to the OpenRAC server was lost."
+        );
+    } else if (!told_unanswered) {
+        /* Once until a server answers: the next request tries again every SERVER_RETRY_MS. */
+        told_unanswered = 1;
+        rac3_mp_ui_notice("The OpenRAC server took the connection but did not answer.");
+    }
+}
+
 static void srv_pump(void) {
-    if (srv.fd != NET_INVALID && !link_pump(&srv, on_frame)) {
-        room.in = 0;
+    if (srv.fd != NET_INVALID) {
+        link_pump(&srv, on_frame);
+        if (srv_up < 2) {
+            srv_up = srv.state == 1 ? 2 : 1;
+        }
+    }
+    if (srv_up != 0 && srv.fd == NET_INVALID) {
+        const int greeted = srv_up == 2;
+        srv_up = 0;
+        srv_lost(greeted);
     }
 }
 
@@ -3214,7 +3521,7 @@ static void on_hub_frame(int id, reader* r) {
             if (net_login.account != account) {
                 stats_forget();
                 if (srv.fd != NET_INVALID && !room.in) {
-                    link_close(&srv);
+                    srv_close();
                     net_login.region = -1;
                 }
             }
@@ -3292,6 +3599,7 @@ static void hub_pump(void) {
 static void net_pump(void) {
     hub_pump();
     srv_pump();
+    lobby_give_up(0);
     if (dme.join_due && dme.conn != 0) {
         /* dme_join_session's answer: joined (status 0), then the others. The host callback is for a
          * change of host only (it raises net + 0x169, and the staging room leaves on it). */
@@ -3634,8 +3942,15 @@ static void vblank_count(void) {
  * +0x174. DME's own (0x0014C6B0) is synchronised by its server; here it is the OpenRAC server's
  * clock, the same on every console of the room. */
 int mp_func_0014B008(int out) {
+    static int64_t last;
     if (out != 0) {
-        const int64_t ms = host_ms() + (server_clock.known ? server_clock.offset : 0);
+        int64_t ms = host_ms() + (server_clock.known ? server_clock.offset : 0);
+        /* The room's clock never steps back a little (the offset's small corrections); a large
+         * step is another server's clock and is taken as it is. */
+        if (ms < last && last - ms < CLOCK_STEP_BACK_MS) {
+            ms = last;
+        }
+        last = ms;
         GREF(int32_t, (gaddr)out) = (int32_t)(ms & 0x7FFFFFFF);
     }
     return 0;

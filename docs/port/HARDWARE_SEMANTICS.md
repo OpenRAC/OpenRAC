@@ -85,7 +85,9 @@ The port's own C calls the same functions. A name there whose function is still 
 call-site variant of it, `NAME_N`) has its translation's FPU and VU0 arithmetic computed the same way
 (asmc.py `ps2_float_named`): Going Commando names its vector and matrix leaves (0x282890 to
 0x2839D0), whose last places otherwise moved the hero's position and rotation off retail's within
-a few hundred ticks. That is for functions whose result the game cuts to an
+a few hundred ticks. Up Your Arsenal names the same library in every program that carries it, its
+animation steps, collision, springs and the multiplayer camera's chain (the table in
+[rac3-pal's README](../../port/game/rac3-pal/README.md#the-ees-floats)). That is for functions whose result the game cuts to an
 integer or compares, or that a value goes through every tick, where one last place decides; the test is `ps2float` (ctest) and
 `test_ps2_float_computes_as_the_ee_does`.
 

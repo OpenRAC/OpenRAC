@@ -2918,6 +2918,34 @@ class Places(unittest.TestCase):
             self.assertNotIn("OPENRAC_LDATA(0, 0x001B15DCu)", text)
 
     @unittest.skipUnless(have_compiler(), "needs Clang on a POSIX host")
+    def test_a_value_each_copy_forms_as_an_address_is_read_from_the_copy(self):
+        # rac3's bolts_drop (func_L01_0044D360) takes its small-drop limit as the address of
+        # D_L01_00000258 (lui v1, 0; addiu t0, v1, 600 in Veldin, 360 in Florana): below the
+        # relocated range, so only a data_copies row makes it the running copy's.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            src = root / "game"
+            (src / "src" / "levels" / "shared").mkdir(parents=True)
+            (src / "src" / "levels" / "shared" / "L01_0044D360.c").write_text(
+                "extern unsigned char D_L01_00000258[];\n"
+                "int func_L01_0044D360(void) { return (int)D_L01_00000258; }\n")
+            (src / "functions.tsv").write_text(
+                "func_L01_0044D360\tshared\t8\tfingerprint\t2\t01:0044D360,02:0041A0E8\n")
+            (root / "data_copies.tsv").write_text("# limit\nfunc_L01_0044D360\t00000258\n")
+            (root / "names.json").write_text(json.dumps({"values": {"D_L01_00000258": "0x00000258"}}))
+            (root / "hostgen.json").write_text(json.dumps({
+                "sources": ["src"], "includes": [], "places": "functions.tsv",
+                "symbols": [str(root / "names.json")], "relocate": [0x1A7C80, 0x500000],
+                "data_copies": "data_copies.tsv",
+            }))
+            out = root / "gen"
+            self.assertEqual(hostgen.main(["--game", str(root / "hostgen.json"),
+                                           "--source", str(src), "--out", str(out),
+                                           "--jobs", "1", "--quiet"]), 0)
+            text = (out / "levels" / "shared" / "L01_0044D360.c").read_text()
+            self.assertIn("openrac_data_in_copy(1, 0x0044D360u, 8u, openrac_self_, 0x00000258u)", text)
+
+    @unittest.skipUnless(have_compiler(), "needs Clang on a POSIX host")
     def test_another_levels_derived_name_is_that_levels_address(self):
         # Going Commando's fade_set_level (func_L00_0037E670) stores the Shield Charger's strength
         # as ref_L02_00385E18_00, the address level 2's build derived (0x001B3DB0). Read as level

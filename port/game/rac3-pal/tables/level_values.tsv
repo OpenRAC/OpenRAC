@@ -1,0 +1,5 @@
+# Values each level's copy of a function builds as an address (hostgen.json "data_copies"): the
+# running copy's own, not the decomp's one level's. Hand-written; release_carry_rac3.py carries it
+# to rac3-ntsc under NTSC-U's names. function<TAB>address the decomp C names
+# bolts_drop's small-drop limit (lui v1, 0; addiu t0, v1, LIMIT): 600 Veldin, 360 Florana, 60 Phoenix.
+func_L01_0044D360	00000258

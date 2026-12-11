@@ -61,15 +61,17 @@ static __inline__ void vec_copy(void* d, void* s) {
 
 #define qzero(d) (*(vu0_q*)(d) = 0)
 
+/* abs.s: x with its sign bit clear, as the translated assembly's abs.s (openrac_ee_fabs): -0 is +0,
+ * and a value the host reads as a NaN keeps its exponent and loses its sign. */
 static __inline__ float fabs_asm(float x) {
-    return x < 0.0f ? -x : x;
+    return __builtin_fabsf(x);
 }
 
 /* sqrt.s: the root of |x|. The console's FPU has no NaN; a negative operand gives the root of its
  * magnitude (the turn helper func_L01_00448890 takes the root of a negative distance when it turns
  * the other way, and the host's NaN reached Veldin's collision rays). */
 static __inline__ float sqrt_asm(float x) {
-    return __builtin_sqrtf(x < 0.0f ? -x : x);
+    return __builtin_sqrtf(__builtin_fabsf(x));
 }
 
 static __inline__ float fmax_asm(float a, float b) {
@@ -95,13 +97,22 @@ static __inline__ int plzcw_asm(int x) {
     return n;
 }
 
-/* cvt.w.s and cvt.s.w on a value that stays in the FPU: the integer is carried in a float's bits. */
+/* cvt.w.s and cvt.s.w on a value that stays in the FPU: the integer is carried in a float's bits.
+ * cvt.w.s truncates and saturates by the sign, as the translated assembly's (openrac_ee_cvtws): the
+ * EE has no NaN, so a float with exponent 255 (a NaN or an infinity to the host) is a number past
+ * 2^31, 0x7FFFFFFF when positive and 0x80000000 when negative. The cast saturates the finite
+ * values out of range. */
 static __inline__ float cvtws_asm(float x) {
     union {
         float f;
         int i;
     } u;
 
+    u.f = x;
+    if ((u.i & 0x7F800000) == 0x7F800000) {
+        u.i = u.i < 0 ? -2147483647 - 1 : 2147483647;
+        return u.f;
+    }
     u.i = (int)x;
     return u.f;
 }
@@ -141,12 +152,31 @@ static __inline__ vu0_q vu0_psraw(vu0_q a, int sa) {
 #define pextlh_asm(a, b) vu0_pextlh((vu0_q)(a), (vu0_q)(b))
 #define psraw_asm(a, sa) vu0_psraw((vu0_q)(a), (sa))
 
+/* One product of VU0's multiplier: a factor with exponent 0 is zero and makes the product a zero
+ * (the sign of the two) whatever the other factor is, since an exponent of 255 is an ordinary number
+ * to the unit; the host's 0 times infinity or NaN is a NaN (Ratchet & Clank's vu_times, the
+ * Oltanis camera, rac1-pal/hand/game_fastfunc.c). */
+static __inline__ float vu0_times(float a, float b) {
+    union {
+        float f;
+        unsigned int u;
+    } x, y, p;
+
+    x.f = a;
+    y.f = b;
+    if ((x.u & 0x7F800000u) == 0 || (y.u & 0x7F800000u) == 0) {
+        p.u = (x.u ^ y.u) & 0x80000000u;
+        return p.f;
+    }
+    return a * b;
+}
+
 /* The four rows of a 4x4 matrix, each scaled by `scale` (vmulx.xyzw). */
 static __inline__ void mat_scale(void* dst, void* src, float scale) {
     float *d = (float*)dst, *s = (float*)src;
     int k;
     for (k = 0; k < 16; k++) {
-        d[k] = s[k] * scale;
+        d[k] = vu0_times(s[k], scale);
     }
 }
 

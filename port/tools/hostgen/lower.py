@@ -2740,9 +2740,11 @@ class Unit:
                 home, canon, size = copies
                 self.fn.uses_self = True
                 addr = f"openrac_data_in_copy({home}, {hexaddr(canon)}, {size}u, openrac_self_, {addr})"
-            elif level is not None and low <= address < high and (self.fn.code, address) in getattr(self.program, "data_copies", ()):
+            elif level is not None and (self.fn.code, address) in getattr(self.program, "data_copies", ()):
                 # A global that does not pair between levels (data_copies.tsv): what the running
-                # copy forms itself (guest.h).
+                # copy forms itself (guest.h). A row below the relocated range too: a value each
+                # level's copy builds as an address (rac3's bolts_drop limit, D_L01_00000258, is
+                # `lui v1, 0; addiu t0, v1, LIMIT`: 600 in Veldin, 360 in Florana).
                 home, canon = self._copy_named_in(symbol, level)
                 size = getattr(self.program, "sizes", {}).get(self.fn.code) or 0x400
                 self.fn.uses_self = True
