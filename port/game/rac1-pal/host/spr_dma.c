@@ -15,6 +15,8 @@
 
 #include "rac1.h"
 
+/* The registers of DMA channel 9, toSPR: control, memory address, quadword count and scratchpad
+ * address (documented). */
 #define D9_CHCR 0x1000D400u
 #define D9_MADR 0x1000D410u
 #define D9_QWC 0x1000D420u
@@ -23,14 +25,20 @@
 /* A normal-mode toSPR transfer of `qwc` quadwords from main memory `madr` to scratchpad offset
  * `sadr` (its low 14 bits), done at once. */
 static void spr_from_memory(uint32_t madr, uint32_t sadr, uint32_t qwc) {
+    /* The channel takes quadword-aligned addresses: MADR's in the 32 MiB of RAM, SADR's in the
+     * 16 KiB scratchpad; a quadword is 16 bytes (documented). */
     uint32_t from = madr & 0x01FFFFF0u;
     uint32_t to = sadr & 0x3FF0u;
     uint32_t bytes = qwc * 16u;
 
+    /* The copy stops at the scratchpad's end, so it never writes past it. */
     if (to + bytes > GUEST_SCRATCHPAD_SIZE) {
         bytes = GUEST_SCRATCHPAD_SIZE - to;
     }
+
     memmove(G(GUEST_SCRATCHPAD + to), G(from), bytes);
+    /* The registers as a finished transfer leaves them: the addresses moved on, QWC 0 and
+     * CHCR's STR bit (0x100) clear (documented). */
     GREF(volatile uint32_t, D9_MADR) = madr + qwc * 16u;
     GREF(volatile uint32_t, D9_SADR) = sadr + qwc * 16u;
     GREF(volatile uint32_t, D9_QWC) = 0;
@@ -51,6 +59,7 @@ unsigned int func_0020C738(unsigned int madr, unsigned int sadr) {
     GREF(volatile uint32_t, D9_MADR) = madr;
     GREF(volatile uint32_t, D9_CHCR) = 0x100u;
     spr_from_memory(madr, sadr, 0x200u);
+
     return sadr ^ 0x2000u;
 }
 

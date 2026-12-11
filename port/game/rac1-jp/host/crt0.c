@@ -27,15 +27,22 @@
 #define CRT0_BSS_START 0x00154200u /* D_00154200 */
 #define CRT0_BSS_END 0x0015ED28u   /* D_0015ED28 */
 
+/* _start: clears .bss, then runs _InitSys, FlushCache, main and Exit, as crt0 does (see above). */
 void func_0012D868(void) {
     gaddr p = CRT0_BSS_START;
+
+    /* Clears .bss one 16-byte quadword at a time; the loop ends at the test below. */
     for (;;) {
         memset(G(p), 0, 16);
+
+        /* The test comes after the store, so the quadword at the end is cleared too. */
         if (!(p < CRT0_BSS_END)) {
             break;
         }
+
         p += 16;
     }
+
     func_0011DBA8();  /* _InitSys */
     func_00118D80(0); /* FlushCache(0) */
     func_0012DB18();  /* main(GREF(int, 0x0015EB40), 0x0015EB44): the port's main takes none */
