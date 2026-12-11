@@ -6,6 +6,7 @@
 // alone when the game reloads them, and refused when the tabs are not ones it knows. Key labels (key_labels.h) too.
 // The tests at the end are characterisation tests: their hashes pin the pictures paint() makes
 // today, copied from a run before a refactor, so a change of one texel fails.
+// The other expected values come from the made-up fonts each test builds and the key names.
 
 #include <algorithm>
 #include <cmath>
@@ -23,23 +24,34 @@
 #include "openrac/keys.h"
 #include "renderer/textures/sharp_cells.h"
 
-#define CHECK(c)                                                                                   \
-    do {                                                                                           \
-        if (!(c)) {                                                                                \
-            std::fprintf(stderr, "%s:%d: CHECK(%s)\n", __FILE__, __LINE__, #c);                    \
-            std::exit(1);                                                                          \
-        }                                                                                          \
-    } while (0)
+namespace {
+
+// Prints the failed check's place and text and ends the test when `ok` is false.
+void check_or_stop(bool ok, const char* file, int line, const char* text) {
+    // The first failed check ends the run: the checks after it build on what it checked.
+    if (!ok) {
+        std::fprintf(stderr, "%s:%d: CHECK(%s)\n", file, line, text);
+        std::exit(1);
+    }
+}
+
+}  // namespace
+
+// This file's own check: unlike the one of tests/check.h, the first failure ends the test.
+#define CHECK(c) check_or_stop(static_cast<bool>(c), __FILE__, __LINE__, #c)
 
 namespace kp = openrac::key_prompts;
 
 namespace {
 
+// A made-up game memory: its size, the word that holds the font bank's address, the font table and
+// the bank itself.
 constexpr std::uint32_t kRam = 0x100000;
 constexpr std::uint32_t kBankWord = 0x100;
 constexpr std::uint32_t kTable = 0x200;
 constexpr std::uint32_t kBank = 0x10000;
 
+// Writes the 16-bit value `v` at byte `a` of the game memory `m`.
 void put16(std::vector<std::uint8_t>& m, std::uint32_t a, std::uint16_t v) {
     std::memcpy(m.data() + a, &v, 2);
 }
@@ -65,13 +77,13 @@ std::vector<std::uint8_t> game_memory(int fonts, int used, bool tabs = true) {
 
         // The shoulder tabs, when asked.
         if (tabs) {
-            draw_tabs(m.data() + kBank + f * kp::kFontBytes);
+            draw_tabs(m.data() + kBank + static_cast<std::size_t>(f) * kp::kFontBytes);
         }
     }
 
     // Each palette entry: grey i, entry 0 clear.
     for (std::uint32_t i = 0; i < 256; ++i) {
-        std::uint8_t* e = m.data() + kBank + clut * 16u + i * 4u;
+        std::uint8_t* e = m.data() + kBank + std::size_t{clut} * 16u + std::size_t{i} * 4u;
 
         e[0] = e[1] = e[2] = static_cast<std::uint8_t>(i);
         e[3] = i == 0 ? 0 : 0x80;
@@ -80,6 +92,7 @@ std::vector<std::uint8_t> game_memory(int fonts, int used, bool tabs = true) {
     return m;
 }
 
+// Checks the menu and icon names of keys, and the layout's names for letter keys.
 void labels() {
     using openrac::keys::icon_label;
     using openrac::keys::menu_label;
@@ -150,6 +163,7 @@ void test_layout_signs_and_mixed_movement_keys() {
     CHECK(move_label({"KeyW", "KeyA", "KeyS", "ArrowRight"}) == "MOVE");
 }
 
+// Checks that the fonts, their bank and their palette are found, and refused when missing.
 void find() {
     std::vector<std::uint8_t> m = game_memory(3, 64);
     kp::Fonts f;
@@ -157,7 +171,7 @@ void find() {
     CHECK(kp::find_fonts(m.data(), kRam, kBankWord, kTable, f));
     CHECK(f.count == 3);
     CHECK(f.font[0] == m.data() + kBank);
-    CHECK(f.palette == m.data() + kBank + 3 * kp::kFontBytes);
+    CHECK(f.palette == m.data() + kBank + std::size_t{3} * kp::kFontBytes);
 
     // The title's menus: no third font.
     std::vector<std::uint8_t> two = game_memory(2, 64);
@@ -181,6 +195,7 @@ void find() {
     CHECK(!kp::find_fonts(nullptr, kRam, kBankWord, kTable, f));
 }
 
+// Checks that painted tabs change the fonts, and that empty labels put back the game's bytes.
 void paint_and_restore() {
     std::vector<std::uint8_t> m = game_memory(3, 64);
     const std::vector<std::uint8_t> before = m;
@@ -208,9 +223,7 @@ void paint_and_restore() {
                 const bool cell = v >= 96 && v < 112 && (u / 24 == 0 || u / 24 == 3) && u < 192;
 
                 // A texel outside the two cells keeps its byte.
-                if (!cell) {
-                    CHECK(m[a] == before[a]);
-                }
+                CHECK(cell || m[a] == before[a]);
             }
         }
     }
@@ -243,6 +256,7 @@ void paint_and_restore() {
     CHECK(m == before);
 }
 
+// Checks that fonts the game loads again are painted again and put back as loaded.
 void game_reloads() {
     std::vector<std::uint8_t> m = game_memory(3, 64);
     kp::Fonts f;
@@ -274,6 +288,7 @@ void game_reloads() {
     CHECK(m == painted);
 }
 
+// Checks that fonts whose tabs are not the game's are left unpainted.
 void no_tabs() {
     // Fonts whose shoulder tabs are not the game's: nothing is painted.
     std::vector<std::uint8_t> m = game_memory(3, 64, false);
@@ -297,6 +312,7 @@ std::uint8_t at(const std::vector<std::uint8_t>& m, std::uint32_t u, std::uint32
     return m[kBank + (96 + v) * 256 + u];
 }
 
+// Checks that a label with nothing to draw leaves a blank tab with no white of its letters.
 void blank_keys_and_mice() {
     std::vector<std::uint8_t> m = game_memory(3, 64);
     kp::Fonts f;
@@ -381,6 +397,36 @@ std::vector<std::uint8_t> cell_at(const std::vector<std::uint8_t>& m, std::uint3
     return cell;
 }
 
+// Paints each character of `label` (the key `name`'s) alone on the key `at`, whose cell starts at
+// texel `u`, and checks that each one draws.
+void check_each_letter_has_a_glyph(
+    kp::Cell at, std::uint32_t u, const std::string& name, const std::string& label
+) {
+    // Each character of the label alone.
+    for (const char c : label) {
+        // The line break is not a glyph.
+        if (c == '\n') {
+            continue;
+        }
+
+        std::vector<std::uint8_t> m = game_memory(3, 64);
+        kp::Fonts f;
+
+        CHECK(kp::find_fonts(m.data(), kRam, kBankWord, kTable, f));
+        kp::Labels one{};
+
+        one[at] = std::string(1, c);
+        CHECK(kp::paint(f, one));
+
+        // A character with no glyph is named.
+        if (whites(m, u) == 0) {
+            std::fprintf(stderr, "no glyph for '%c' (%s)\n", c, name.c_str());
+        }
+
+        CHECK(whites(m, u) > 0);
+    }
+}
+
 // Every key and mouse button a bind can name shows on a key, a tab (L1, lines of at most 5) and a
 // narrow key (Cross, lines of at most 4): each of its letters and signs has a glyph, and no two keys
 // look alike unless they read the same (left and right Shift).
@@ -404,30 +450,7 @@ void every_key_on(kp::Cell at, std::size_t most) {
                                        : split <= most && label.size() - split - 1 <= most
         );
 
-        // Each character of the label alone.
-        for (char c : label) {
-            // The line break is not a glyph.
-            if (c == '\n') {
-                continue;
-            }
-
-            std::vector<std::uint8_t> m = game_memory(3, 64);
-            kp::Fonts f;
-
-            CHECK(kp::find_fonts(m.data(), kRam, kBankWord, kTable, f));
-            kp::Labels one{};
-
-            one[at] = std::string(1, c);
-            CHECK(kp::paint(f, one));
-
-            // A character with no glyph is named.
-            if (whites(m, u) == 0) {
-                std::fprintf(stderr, "no glyph for '%c' (%s)\n", c, name.c_str());
-            }
-
-            CHECK(whites(m, u) > 0);
-        }
-
+        check_each_letter_has_a_glyph(at, u, name, label);
         std::vector<std::uint8_t> m = game_memory(3, 64);
         kp::Fonts f;
 
@@ -449,11 +472,13 @@ void every_key_on(kp::Cell at, std::size_t most) {
     }
 }
 
+// Checks that every key name fits and draws on a shoulder tab and on a face button.
 void every_key() {
     every_key_on(kp::L1, 5);
     every_key_on(kp::kCross, 4);
 }
 
+// Checks that a key on a round icon ends sooner and leaves the game's texels after it.
 void narrow_keys() {
     // Where the game's icon is round (the face buttons, the sticks) the key ends four texels sooner
     // than a tab, and the texels after it stay the game's: the text after the icon keeps its gap.
@@ -498,7 +523,7 @@ void narrow_keys() {
 
 // Font 0 as the renderer converts it: each texel its palette entry's colour (CSM1 order).
 std::vector<std::uint8_t> converted(const std::vector<std::uint8_t>& m) {
-    std::vector<std::uint8_t> out(kp::kFontBytes * 4);
+    std::vector<std::uint8_t> out(std::size_t{kp::kFontBytes} * 4);
     const std::uint32_t clut = kBank + 3 * kp::kFontBytes;
 
     // Each texel of font 0, its entry's colour in CSM1 order.
@@ -506,12 +531,63 @@ std::vector<std::uint8_t> converted(const std::vector<std::uint8_t>& m) {
         const std::uint32_t t = m[kBank + i];
         const std::uint32_t e = (t & ~0x18u) | ((t & 8u) << 1) | ((t & 0x10u) >> 1);
 
-        std::memcpy(&out[i * 4], &m[clut + e * 4], 4);
+        std::memcpy(&out[std::size_t{i} * 4], &m[clut + e * 4], 4);
     }
 
     return out;
 }
 
+// The RGBA bytes of pixel (`x`, `y`) of the sharp picture `big`.
+const std::uint8_t* sharp_pixel(const openrac::renderer::sharp_cells::Picture& big, int x, int y) {
+    return &big.pixels[static_cast<std::size_t>(y * big.width + x) * 4];
+}
+
+// Outside the cells, the texture scaled up: a texel's middle keeps its colour and opacity.
+void check_outside_the_cells_is_scaled_up(
+    const openrac::renderer::sharp_cells::Picture& big, const std::vector<std::uint8_t>& painted
+) {
+    // Rows outside the cells, every ninth.
+    for (int y = 0; y < 128; y += 9) {
+        // Every seventh texel across.
+        for (int x = 0; x < 256; x += 7) {
+            // The cells' row is checked by check_the_w_key_is_sharp.
+            if (y >= 96 && y < 112) {
+                continue;
+            }
+
+            const std::uint8_t* want = &painted[static_cast<std::size_t>(y * 256 + x) * 4];
+            const std::uint8_t* got = sharp_pixel(big, x * 6 + 3, y * 6 + 3);
+
+            // Each channel, near the texel's colour.
+            for (int k = 0; k < 4; ++k) {
+                CHECK(std::abs(int(got[k]) - int(want[k])) <= (int(want[k]) + 64) / 4);
+            }
+        }
+    }
+}
+
+// In the W's key: white strokes and the grey edge, sharp (pixels between the two), and the
+// opacity is the texture's.
+void check_the_w_key_is_sharp(const openrac::renderer::sharp_cells::Picture& big) {
+    int white = 0;
+    int between = 0;
+
+    // Each sharp row of the W's key.
+    for (int y = 96 * 6; y < 112 * 6; ++y) {
+        // Each sharp pixel across the key.
+        for (int x = 0; x < 24 * 6; ++x) {
+            const std::uint8_t* q = sharp_pixel(big, x, y);
+
+            white += q[0] >= 249 ? 1 : 0;
+            between += q[0] > 140 && q[0] < 240 ? 1 : 0;
+        }
+    }
+
+    CHECK(white > 200);
+    CHECK(between > 0);
+}
+
+// Checks the sharp pictures made of the painted cells against the game's own fonts.
 void sharp_pictures() {
     namespace sharp = openrac::renderer::sharp_cells;
     std::vector<std::uint8_t> m = game_memory(3, 64);
@@ -536,47 +612,8 @@ void sharp_pictures() {
     CHECK(sharp::picture(256, 128, painted.data(), big));
     CHECK(big.width == 256 * 6 && big.height == 128 * 6);
     CHECK(big.pixels.size() == static_cast<std::size_t>(big.width * big.height * 4));
-    // Outside the cells, the texture scaled up: a texel's middle keeps its colour and opacity.
-    const auto pixel = [&](int x, int y) {
-        return &big.pixels[static_cast<std::size_t>((y * big.width + x) * 4)];
-    };
-
-    // Rows outside the cells, every ninth.
-    for (int y = 0; y < 128; y += 9) {
-        // Every seventh texel across.
-        for (int x = 0; x < 256; x += 7) {
-            // The cells' row is checked below.
-            if (y >= 96 && y < 112) {
-                continue;
-            }
-
-            const std::uint8_t* want = &painted[static_cast<std::size_t>((y * 256 + x) * 4)];
-            const std::uint8_t* got = pixel(x * 6 + 3, y * 6 + 3);
-
-            // Each channel, near the texel's colour.
-            for (int k = 0; k < 4; ++k) {
-                CHECK(std::abs(int(got[k]) - int(want[k])) <= (int(want[k]) + 64) / 4);
-            }
-        }
-    }
-
-    // In the W's key: white strokes and the grey edge, sharp (pixels between the two), and the
-    // opacity is the texture's.
-    int white = 0, between = 0;
-
-    // Each sharp row of the W's key.
-    for (int y = 96 * 6; y < 112 * 6; ++y) {
-        // Each sharp pixel across the key.
-        for (int x = 0; x < 24 * 6; ++x) {
-            const std::uint8_t* q = pixel(x, y);
-
-            white += q[0] >= 249 ? 1 : 0;
-            between += q[0] > 140 && q[0] < 240 ? 1 : 0;
-        }
-    }
-
-    CHECK(white > 200);
-    CHECK(between > 0);
+    check_outside_the_cells_is_scaled_up(big, painted);
+    check_the_w_key_is_sharp(big);
     // The page as the game made it (a texture pack finds its font by it), with both keys' cells.
     std::vector<std::uint8_t> unpainted;
     std::vector<sharp::Found> keys;
@@ -586,7 +623,7 @@ void sharp_pictures() {
     // A texel of a cell not as painted (another mod's, a game reload): not ours.
     std::vector<std::uint8_t> other = painted;
 
-    other[(100 * 256 + 10) * 4] ^= 1;
+    other[std::size_t{100 * 256 + 10} * 4] ^= 1;
     CHECK(!sharp::picture(256, 128, other.data(), big));
     // Another size: not ours.
     CHECK(!sharp::picture(128, 256, painted.data(), big));
@@ -621,26 +658,71 @@ std::uint64_t pack_hash(const openrac::renderer::sharp_cells::Picture& p) {
     return h;
 }
 
+// The scale of the glyph atlas over the font's texels.
+constexpr int kScale = kp::kGlyphAtlasScale;
+
+// Returns the cell of `keys` found at texel `x`; the test stops when there is none.
+const openrac::renderer::sharp_cells::Found& key_at(
+    const std::vector<openrac::renderer::sharp_cells::Found>& keys, int x
+) {
+    // The painted cell found at x.
+    for (const openrac::renderer::sharp_cells::Found& k : keys) {
+        // The cell at x is the one.
+        if (k.x == x) {
+            return k;
+        }
+    }
+
+    CHECK(false);
+
+    return keys[0];
+}
+
+// The dump shows the atlas with the keys drawn in: the same size and glyphs, opaque keys.
+void check_shown_atlas(
+    const openrac::renderer::sharp_cells::Found& w,
+    const openrac::renderer::sharp_cells::Picture& atlas
+) {
+    const auto alpha = [&](int x, int y) {
+        return atlas.pixels[(static_cast<std::size_t>(y * atlas.width + x) * 4) + 3];
+    };
+    CHECK(w.shown != nullptr && w.shown.get() != &atlas);
+    CHECK(w.shown->width == atlas.width && w.shown->height == atlas.height);
+    const auto shown_alpha = [&](int x, int y) {
+        return w.shown->pixels[(static_cast<std::size_t>(y * atlas.width + x) * 4) + 3];
+    };
+    CHECK(
+        shown_alpha(12 * kScale, 80 * kScale) == 0x80
+        && shown_alpha(36 * kScale, 80 * kScale) == 0x80
+    );
+
+    // Each atlas row above the keys' pictures.
+    for (int y = 0; y < 72 * kScale; ++y) {
+        // Each atlas pixel across.
+        for (int x = 0; x < atlas.width; ++x) {
+            CHECK(shown_alpha(x, y) == alpha(x, y));
+        }
+    }
+}
+
 // The glyph atlas: one picture for every key, the same in every game (its name in a pack is its
 // hash, docs/port/TEXTURE_PACKS.md), and each painted key names its parts of it.
-void glyph_atlas() {
-    namespace sharp = openrac::renderer::sharp_cells;
+void test_glyph_atlas_squares() {
     const auto atlas = kp::glyph_atlas();
-    constexpr int s = kp::kGlyphAtlasScale;
 
-    CHECK(atlas != nullptr && atlas->width == 168 * s && atlas->height == 88 * s);
+    CHECK(atlas != nullptr && atlas->width == 168 * kScale && atlas->height == 88 * kScale);
     CHECK(pack_hash(*atlas) == 0x727338c69845d62eull);
     const auto alpha = [&](int x, int y) {
-        return atlas->pixels[static_cast<std::size_t>((y * atlas->width + x) * 4 + 3)];
+        return atlas->pixels[(static_cast<std::size_t>(y * atlas->width + x) * 4) + 3];
     };
     // Each square holds its glyph; the keys' own pictures are clear.
     const auto ink = [&](int col, int row) {
         int n = 0;
 
         // Each atlas row of the square.
-        for (int y = row * 12 * s; y < (row + 1) * 12 * s; ++y) {
+        for (int y = row * 12 * kScale; y < (row + 1) * 12 * kScale; ++y) {
             // Each atlas pixel across the square.
-            for (int x = col * 12 * s; x < (col + 1) * 12 * s; ++x) {
+            for (int x = col * 12 * kScale; x < (col + 1) * 12 * kScale; ++x) {
                 n += alpha(x, y) == 0x80 ? 1 : 0;
             }
         }
@@ -657,12 +739,18 @@ void glyph_atlas() {
     CHECK(ink(10, 2) == 0 && ink(9, 5) == 0);
 
     // Each atlas row of the keys' pictures.
-    for (int y = 72 * s; y < 88 * s; ++y) {
+    for (int y = 72 * kScale; y < 88 * kScale; ++y) {
         // Each atlas pixel across them.
-        for (int x = 0; x < 48 * s; ++x) {
+        for (int x = 0; x < 48 * kScale; ++x) {
             CHECK(alpha(x, y) == 0);
         }
     }
+}
+
+// Checks the parts of the atlas each painted key names.
+void glyph_atlas() {
+    namespace sharp = openrac::renderer::sharp_cells;
+    const auto atlas = kp::glyph_atlas();
 
     std::vector<std::uint8_t> m = game_memory(3, 64);
     kp::Fonts f;
@@ -683,56 +771,33 @@ void glyph_atlas() {
 
     CHECK(sharp::unpainted(256, 128, painted.data(), unpainted, keys));
     CHECK(keys.size() == 4);
-    const auto key_at = [&](int x) -> const sharp::Found& {
-        // The painted cell found at x.
-        for (const sharp::Found& k : keys) {
-            // The cell at x is the one.
-            if (k.x == x) {
-                return k;
-            }
-        }
-
-        CHECK(false);
-        return keys[0];
-    };
     // Cross, a narrow key: its picture, then the W from its square, its box where the key's is.
-    const sharp::Found& w = key_at(0);
+    const sharp::Found& w = key_at(keys, 0);
 
     CHECK(w.atlas == atlas && w.glyphs.size() == 2);
     CHECK(w.blank.size() == w.sharp.size() && w.blank != w.sharp);
-    CHECK(w.glyphs[0].ax == 24 * s && w.glyphs[0].ay == 72 * s && w.glyphs[0].w == 24.0f);
-    CHECK(w.glyphs[1].ax == 9 * 12 * s && w.glyphs[1].ay == 12 * s);
+    CHECK(w.glyphs[0].ax == 24 * kScale && w.glyphs[0].ay == 72 * kScale && w.glyphs[0].w == 24.0f);
+    CHECK(w.glyphs[1].ax == 9 * 12 * kScale && w.glyphs[1].ay == 12 * kScale);
     CHECK(w.glyphs[1].x == 6.0f && w.glyphs[1].y == 3.0f && w.glyphs[1].w == 12.0f);
     // L1, a tab: SPACE in small letters, drawn from the large ones.
-    const sharp::Found& space = key_at(96);
+    const sharp::Found& space = key_at(keys, 96);
 
     CHECK(space.glyphs.size() == 6 && space.glyphs[0].ax == 0);
-    CHECK(space.glyphs[1].ax == 5 * 12 * s && space.glyphs[1].ay == 12 * s);
+    CHECK(space.glyphs[1].ax == 5 * 12 * kScale && space.glyphs[1].ay == 12 * kScale);
     CHECK(space.glyphs[1].h < 12.0f);
     // R2: the mouse with its left button lit; R1: the mouse and the wheel's way up.
-    const sharp::Found& click = key_at(168);
+    const sharp::Found& click = key_at(keys, 168);
 
-    CHECK(click.glyphs.size() == 2 && click.glyphs[1].ax == 12 * s && click.glyphs[1].ay == 60 * s);
-    const sharp::Found& wheel = key_at(144);
+    CHECK(
+        click.glyphs.size() == 2 && click.glyphs[1].ax == 12 * kScale
+        && click.glyphs[1].ay == 60 * kScale
+    );
+    const sharp::Found& wheel = key_at(keys, 144);
 
-    CHECK(wheel.glyphs.size() == 3 && wheel.glyphs[2].ax == 5 * 12 * s);
+    CHECK(wheel.glyphs.size() == 3 && wheel.glyphs[2].ax == 5 * 12 * kScale);
     // The key's own picture replaces the game's key when a pack draws one; the glyphs do not.
     CHECK(w.glyphs[0].replaces && !w.glyphs[1].replaces);
-    // The dump shows the atlas with the keys drawn in: the same size and glyphs, opaque keys.
-    CHECK(w.shown != nullptr && w.shown != atlas);
-    CHECK(w.shown->width == atlas->width && w.shown->height == atlas->height);
-    const auto shown_alpha = [&](int x, int y) {
-        return w.shown->pixels[static_cast<std::size_t>((y * atlas->width + x) * 4 + 3)];
-    };
-    CHECK(shown_alpha(12 * s, 80 * s) == 0x80 && shown_alpha(36 * s, 80 * s) == 0x80);
-
-    // Each atlas row above the keys' pictures.
-    for (int y = 0; y < 72 * s; ++y) {
-        // Each atlas pixel across.
-        for (int x = 0; x < atlas->width; ++x) {
-            CHECK(shown_alpha(x, y) == alpha(x, y));
-        }
-    }
+    check_shown_atlas(w, *atlas);
 
     p.update(f, kp::Labels{});
 }
@@ -741,7 +806,7 @@ void glyph_atlas() {
 // the game's fonts have) never leaves a hole in a key.
 void edge_is_opaque() {
     std::vector<std::uint8_t> m = game_memory(3, 64);
-    std::uint8_t* palette = m.data() + kBank + 3 * kp::kFontBytes;
+    std::uint8_t* palette = m.data() + kBank + std::size_t{3} * kp::kFontBytes;
 
     // Entry 128 is the middle grey: clear, and in the L1 tab's top row, outside the face.
     palette[128 * 4 + 3] = 0;
@@ -749,7 +814,9 @@ void edge_is_opaque() {
     const std::uint32_t l1 = 96 * 256 + 96;
 
     font[l1 + 4] = 128;
-    std::vector<std::uint8_t> before(font + 96 * 256, font + 112 * 256);
+    std::vector<std::uint8_t> before(
+        font + std::ptrdiff_t{96} * 256, font + std::ptrdiff_t{112} * 256
+    );
     kp::Fonts f;
 
     CHECK(kp::find_fonts(m.data(), kRam, kBankWord, kTable, f));
@@ -766,16 +833,18 @@ void edge_is_opaque() {
     for (int y = 0; y < 16; ++y) {
         // Each texel across the cell.
         for (int x = 0; x < 24; ++x) {
-            const std::size_t at = static_cast<std::size_t>(y * 256 + 96 + x);
+            const std::size_t at =
+                (static_cast<std::size_t>(y) * 256) + 96 + static_cast<std::size_t>(x);
 
             // Only where the game's tab was opaque: its clear texels may stay clear.
             if (opaque(before[at])) {
-                CHECK(opaque(font[96 * 256 + at]));
+                CHECK(opaque(font[(std::size_t{96} * 256) + at]));
             }
         }
     }
 }
 
+// Checks that labels too long for a key, or with unknown letters, still paint.
 void long_labels() {
     // A label longer than a key holds, or with letters the font has not: drawn as far as it fits.
     std::vector<std::uint8_t> m = game_memory(3, 64);
@@ -792,7 +861,7 @@ void long_labels() {
 // A font laid out as the game's: each capital and digit a hollow box, capitals rows 3 to 12 of
 // their 16 x 16 cells, and Q with a tail down to row 14.
 void draw_letters(std::uint8_t* font) {
-    std::memset(font, 0, 80 * 256);
+    std::memset(font, 0, std::size_t{80} * 256);
     const auto box = [&](int u, int v, int bottom) {
         // Each row of the box.
         for (int y = 3; y <= bottom; ++y) {
@@ -816,6 +885,53 @@ void draw_letters(std::uint8_t* font) {
     }
 }
 
+// Returns the first and last rows of font 1's cell at texel `u` with a white texel; (16, -1) when
+// none has one.
+std::pair<int, int> white_rows(const kp::Fonts& f, std::uint32_t u) {
+    int top = 16;
+    int bottom = -1;
+    // The tabs' letters are entry 250, the brightest: the keys' white (key_prompts_fonts.h).
+    constexpr std::uint8_t kWhite = 250;
+
+    // Each row of the cell.
+    for (int y = 0; y < 16; ++y) {
+        // Each texel across the cell.
+        for (int x = 0; x < 24; ++x) {
+            // A white texel widens the rows.
+            if (f.font[1][(96 + y) * 256 + u + x] == kWhite) {
+                top = std::min(top, y);
+                bottom = std::max(bottom, y);
+            }
+        }
+    }
+
+    return std::pair{top, bottom};
+}
+
+// Returns whether the atlas square at column `col`, row `row` has a pixel whose opacity differs
+// between `shown` and `atlas`.
+bool square_differs(
+    const openrac::renderer::sharp_cells::Picture& shown,
+    const openrac::renderer::sharp_cells::Picture& atlas,
+    int col,
+    int row
+) {
+    // Each atlas row of the square.
+    for (int y = row * 12 * kScale; y < (row + 1) * 12 * kScale; ++y) {
+        // Each atlas pixel across the square.
+        for (int x = col * 12 * kScale; x < (col + 1) * 12 * kScale; ++x) {
+            const std::size_t at = (static_cast<std::size_t>(y * atlas.width + x) * 4) + 3;
+
+            // One changed pixel is enough.
+            if (shown.pixels[at] != atlas.pixels[at]) {
+                return true;
+            }
+        }
+    }
+
+    return false;
+}
+
 // With a font of the game's layout, capitals and digits come from it: as tall as the 5 x 7
 // letters (rows 5 to 11), a tail below them kept on the face, and the dump's atlas shows them.
 void game_letters() {
@@ -833,27 +949,8 @@ void game_letters() {
     l[kp::L2] = "Minus";
     CHECK(kp::paint(f, l));
     // The rows E made white in the second font's L1 cell, and Q's in R1.
-    const auto white_rows = [&](std::uint32_t u) {
-        int top = 16, bottom = -1;
-        // The tabs' letters are entry 250, the brightest: the keys' white (key_prompts_fonts.h).
-        constexpr std::uint8_t white = 250;
-
-        // Each row of the cell.
-        for (int y = 0; y < 16; ++y) {
-            // Each texel across the cell.
-            for (int x = 0; x < 24; ++x) {
-                // A white texel widens the rows.
-                if (f.font[1][(96 + y) * 256 + u + x] == white) {
-                    top = std::min(top, y);
-                    bottom = std::max(bottom, y);
-                }
-            }
-        }
-
-        return std::pair{top, bottom};
-    };
-    CHECK(white_rows(96) == std::pair(5, 11));
-    const auto [q_top, q_bottom] = white_rows(144);
+    CHECK(white_rows(f, 96) == std::pair(5, 11));
+    const auto [q_top, q_bottom] = white_rows(f, 144);
     CHECK(q_top == 5 && q_bottom > 11 && q_bottom < 14);
     // The keys' parts: E's square laid over a box as large as the letters' scale makes it.
     const std::vector<std::uint8_t> painted = converted(m);
@@ -884,25 +981,79 @@ void game_letters() {
     const auto atlas = kp::glyph_atlas();
     const auto& shown = *keys.front().shown;
 
-    const auto differs = [&](int col, int row) {
-        constexpr int s = kp::kGlyphAtlasScale;
+    CHECK(square_differs(shown, *atlas, 4, 0) && square_differs(shown, *atlas, 0, 3));
+}
 
-        // Each atlas row of the square.
-        for (int y = row * 12 * s; y < (row + 1) * 12 * s; ++y) {
-            // Each atlas pixel across the square.
-            for (int x = col * 12 * s; x < (col + 1) * 12 * s; ++x) {
-                const std::size_t at = static_cast<std::size_t>((y * atlas->width + x) * 4 + 3);
+// Returns the keys glyphs_centred() paints: the letters, the digits, then signs, mice, long names.
+std::vector<std::string> centred_keys() {
+    std::vector<std::string> out;
 
-                // One changed pixel is enough.
-                if (shown.pixels[at] != atlas->pixels[at]) {
-                    return true;
-                }
+    // The letter keys.
+    for (char c = 'A'; c <= 'Z'; ++c) {
+        out.push_back(std::string("Key") + c);
+    }
+
+    // The digit keys.
+    for (char c = '0'; c <= '9'; ++c) {
+        out.push_back(std::string("Digit") + c);
+    }
+
+    // Signs, mice and long names.
+    for (const char* k :
+         {"Minus",
+          "Equal",
+          "BracketLeft",
+          "Slash",
+          "Period",
+          "Enter",
+          "ShiftLeft",
+          "Backspace",
+          "ArrowUp",
+          "ArrowLeft",
+          "Mouse",
+          "MouseLeft",
+          "WheelUp",
+          "MouseBack",
+          "Space",
+          "Tab",
+          "Escape",
+          "End"}) {
+        out.emplace_back(k);
+    }
+
+    return out;
+}
+
+// The box around a cell's white pixels in a sharp picture, in sharp pixels from the cell's corner.
+struct WhiteBox {
+    int left = 144;   // The first column with white; 144 when none has.
+    int right = -1;   // One past the last column with white.
+    int top = 96;     // The first row with white; 96 when none has.
+    int bottom = -1;  // One past the last row with white.
+};
+
+// Returns the box around the letters' white in the icons' row cell at texel `u` of `big`.
+WhiteBox white_box(const openrac::renderer::sharp_cells::Picture& big, int u) {
+    WhiteBox box;
+
+    // Each sharp row of the cell.
+    for (int y = 0; y < 96; ++y) {
+        // Each sharp pixel across the cell.
+        for (int x = 0; x < 144; ++x) {
+            const std::uint8_t* px =
+                &big.pixels[static_cast<std::size_t>((96 * 6 + y) * big.width + u * 6 + x) * 4];
+
+            // The letters' white, not the face's grey nor their grey edge.
+            if (px[3] >= 0x80 && std::min({px[0], px[1], px[2]}) > 160) {
+                box.left = std::min(box.left, x);
+                box.right = std::max(box.right, x + 1);
+                box.top = std::min(box.top, y);
+                box.bottom = std::max(box.bottom, y + 1);
             }
         }
+    }
 
-        return false;
-    };
-    CHECK(differs(4, 0) && differs(0, 3));
+    return box;
 }
 
 // Every key's glyphs alone on a tab and on a narrow key, in the sharp picture: the white centred on
@@ -910,47 +1061,12 @@ void game_letters() {
 void glyphs_centred() {
     namespace sharp = openrac::renderer::sharp_cells;
 
-    const std::vector<std::string> keys = [] {
-        std::vector<std::string> out;
-
-        // The letter keys.
-        for (char c = 'A'; c <= 'Z'; ++c) {
-            out.push_back(std::string("Key") + c);
-        }
-
-        // The digit keys.
-        for (char c = '0'; c <= '9'; ++c) {
-            out.push_back(std::string("Digit") + c);
-        }
-
-        // Signs, mice and long names.
-        for (const char* k :
-             {"Minus",
-              "Equal",
-              "BracketLeft",
-              "Slash",
-              "Period",
-              "Enter",
-              "ShiftLeft",
-              "Backspace",
-              "ArrowUp",
-              "ArrowLeft",
-              "Mouse",
-              "MouseLeft",
-              "WheelUp",
-              "MouseBack",
-              "Space",
-              "Tab",
-              "Escape",
-              "End"}) {
-            out.emplace_back(k);
-        }
-
-        return out;
-    }();
+    const std::vector<std::string> keys = centred_keys();
     // The faces' middles across in sharp pixels: a tab's texels 4 to 22, a narrow key's 4 to 18.
-    constexpr int kTabMiddle = (4 + 23) * 3, kNarrowMiddle = (4 + 19) * 3;
-    int cap_top = -1, cap_bottom = -1;
+    constexpr int kTabMiddle = (4 + 23) * 3;
+    constexpr int kNarrowMiddle = (4 + 19) * 3;
+    int cap_top = -1;
+    int cap_bottom = -1;
 
     // Each key on a tab and on a narrow key.
     for (const std::string& key : keys) {
@@ -971,36 +1087,18 @@ void glyphs_centred() {
 
         // The tab, then the narrow key.
         for (const auto [u, middle] : {std::pair{96, kTabMiddle}, std::pair{0, kNarrowMiddle}}) {
-            int left = 144, right = -1, top = 96, bottom = -1;
+            const WhiteBox box = white_box(big, u);
 
-            // Each sharp row of the cell.
-            for (int y = 0; y < 96; ++y) {
-                // Each sharp pixel across the cell.
-                for (int x = 0; x < 144; ++x) {
-                    const std::uint8_t* px = &big.pixels[static_cast<std::size_t>(
-                        ((96 * 6 + y) * big.width + u * 6 + x) * 4
-                    )];
-
-                    // The letters' white, not the face's grey nor their grey edge.
-                    if (px[3] >= 0x80 && std::min({px[0], px[1], px[2]}) > 160) {
-                        left = std::min(left, x);
-                        right = std::max(right, x + 1);
-                        top = std::min(top, y);
-                        bottom = std::max(bottom, y + 1);
-                    }
-                }
-            }
-
-            CHECK(right > left);
-            CHECK(std::abs(left + right - 2 * middle) <= 2);
+            CHECK(box.right > box.left);
+            CHECK(std::abs(box.left + box.right - 2 * middle) <= 2);
 
             // Capitals and digits (Q's tail aside): one top and one foot.
             if ((key.size() == 4 && key != "KeyQ") || key.starts_with("Digit")) {
-                cap_top = cap_top < 0 ? top : cap_top;
-                cap_bottom = cap_bottom < 0 ? bottom : cap_bottom;
-                CHECK(top == cap_top && bottom == cap_bottom);
+                cap_top = cap_top < 0 ? box.top : cap_top;
+                cap_bottom = cap_bottom < 0 ? box.bottom : cap_bottom;
+                CHECK(box.top == cap_top && box.bottom == cap_bottom);
                 // Their middle on the game's tab text's middle row (8.5).
-                CHECK(std::abs(top + bottom - 2 * 51) <= 1);
+                CHECK(std::abs(box.top + box.bottom - 2 * 51) <= 1);
             }
         }
     }
@@ -1012,6 +1110,7 @@ void glyphs_centred() {
 
 // A running FNV-1a over bytes, 64 bits (the offset basis and prime of FNV-1a 64).
 struct Fnv {
+    // The hash so far, starting at FNV-1a 64's offset basis.
     std::uint64_t h = 1469598103934665603ull;
 
     // Mixes the bytes [p, p + n) in.
@@ -1050,7 +1149,7 @@ struct Painted {
 
 // Font `i` of `m` as the renderer converts it: each texel its palette entry's colour (CSM1 order).
 std::vector<std::uint8_t> converted_font(const std::vector<std::uint8_t>& m, std::uint32_t i) {
-    std::vector<std::uint8_t> out(kp::kFontBytes * 4);
+    std::vector<std::uint8_t> out(std::size_t{kp::kFontBytes} * 4);
     const std::uint32_t clut = kBank + 3 * kp::kFontBytes;
 
     // Each texel's entry with bits 3 and 4 swapped (CSM1), then its 4 bytes.
@@ -1062,6 +1161,66 @@ std::vector<std::uint8_t> converted_font(const std::vector<std::uint8_t>& m, std
     }
 
     return out;
+}
+
+// Mixes each of `cells` into the hashes: its place and sharp picture into `sharp_h`, its blank
+// picture into `blank_h`, and its glyph parts into `glyphs_h`.
+void hash_cells(
+    const std::vector<openrac::renderer::sharp_cells::Found>& cells,
+    Fnv& sharp_h,
+    Fnv& blank_h,
+    Fnv& glyphs_h
+) {
+    // Each cell's pictures and glyph parts.
+    for (const openrac::renderer::sharp_cells::Found& c : cells) {
+        sharp_h.value(c.x);
+        sharp_h.value(c.scale);
+        sharp_h.vec(c.sharp);
+        blank_h.vec(c.blank);
+        glyphs_h.value(c.glyphs.size());
+
+        // Each part: its square in the atlas and its place in the cell.
+        for (const openrac::renderer::sharp_cells::Glyph& g : c.glyphs) {
+            glyphs_h.value(std::array{g.ax, g.ay, g.aw, g.ah});
+            glyphs_h.value(std::array{g.x, g.y, g.w, g.h});
+            glyphs_h.value(g.replaces);
+        }
+    }
+}
+
+// Mixes the game font `gf` the atlas takes glyphs from into `font_h`: its size, its texels and
+// each glyph.
+void hash_glyph_font(const openrac::renderer::sharp_cells::GlyphFont& gf, Fnv& font_h) {
+    font_h.value(gf.width);
+    font_h.value(gf.height);
+    font_h.vec(gf.rgba);
+
+    // Each glyph's cell, square and copies.
+    for (const openrac::renderer::sharp_cells::FontGlyph& g : gf.glyphs) {
+        font_h.value(std::array{g.fx, g.fy, g.fw, g.fh, g.ax, g.ay, g.aw, g.ah});
+        font_h.value(std::array{g.first, g.second});
+        font_h.value(g.mirror);
+    }
+}
+
+// Mixes the first font's dump of the atlas into `shown_h`, and its game font, when it has one,
+// into `font_h`, kept in `out.font`.
+void hash_first_font(
+    const std::vector<openrac::renderer::sharp_cells::Found>& cells,
+    Fnv& shown_h,
+    Fnv& font_h,
+    Painted& out
+) {
+    CHECK(!cells.empty() && cells[0].shown != nullptr);
+    shown_h.value(cells[0].shown->width);
+    shown_h.value(cells[0].shown->height);
+    shown_h.vec(cells[0].shown->pixels);
+
+    // No game font: its hash stays 0.
+    if (cells[0].font != nullptr) {
+        hash_glyph_font(*cells[0].font, font_h);
+        out.font = font_h.h;
+    }
 }
 
 // Paints `l` over `fonts` fonts made here (font 1 with the game's letters when `letters`), and
@@ -1084,7 +1243,11 @@ Painted painted_case(int fonts, int used, bool letters, const kp::Labels& l) {
 
     rows.bytes(m.data() + kBank, static_cast<std::size_t>(fonts) * kp::kFontBytes);
     out.rows = rows.h;
-    Fnv sharp_h, blank_h, glyphs_h, shown_h, font_h;
+    Fnv sharp_h;
+    Fnv blank_h;
+    Fnv glyphs_h;
+    Fnv shown_h;
+    Fnv font_h;
 
     // Each font's page: its painted cells, ordered by place.
     for (int i = 0; i < fonts; ++i) {
@@ -1100,46 +1263,11 @@ Painted painted_case(int fonts, int used, bool letters, const kp::Labels& l) {
             return a.x < b.x;
         });
 
-        // Each cell's pictures and glyph parts.
-        for (const sharp::Found& c : cells) {
-            sharp_h.value(c.x);
-            sharp_h.value(c.scale);
-            sharp_h.vec(c.sharp);
-            blank_h.vec(c.blank);
-            glyphs_h.value(c.glyphs.size());
-
-            // Each part: its square in the atlas and its place in the cell.
-            for (const sharp::Glyph& g : c.glyphs) {
-                glyphs_h.value(std::array{g.ax, g.ay, g.aw, g.ah});
-                glyphs_h.value(std::array{g.x, g.y, g.w, g.h});
-                glyphs_h.value(g.replaces);
-            }
-        }
+        hash_cells(cells, sharp_h, blank_h, glyphs_h);
 
         // The first font's dump of the atlas and its game font.
         if (i == 0) {
-            CHECK(!cells.empty() && cells[0].shown != nullptr);
-            shown_h.value(cells[0].shown->width);
-            shown_h.value(cells[0].shown->height);
-            shown_h.vec(cells[0].shown->pixels);
-
-            // No game font: its hash stays 0.
-            if (cells[0].font != nullptr) {
-                const sharp::GlyphFont& gf = *cells[0].font;
-
-                font_h.value(gf.width);
-                font_h.value(gf.height);
-                font_h.vec(gf.rgba);
-
-                // Each glyph's cell, square and copies.
-                for (const sharp::FontGlyph& g : gf.glyphs) {
-                    font_h.value(std::array{g.fx, g.fy, g.fw, g.fh, g.ax, g.ay, g.aw, g.ah});
-                    font_h.value(std::array{g.first, g.second});
-                    font_h.value(g.mirror);
-                }
-
-                out.font = font_h.h;
-            }
+            hash_first_font(cells, shown_h, font_h, out);
         }
     }
 
@@ -1284,6 +1412,7 @@ int main() {
     every_key();
     narrow_keys();
     sharp_pictures();
+    test_glyph_atlas_squares();
     glyph_atlas();
     edge_is_opaque();
     game_letters();

@@ -19,6 +19,7 @@
 #include "check.h"
 
 // The scratchpad copies' stop, replaced so the test sees it instead of the program ending.
+// NOLINTNEXTLINE(readability-identifier-naming): the name ee_ops.h calls, which this redirects.
 #define openrac_ee_dma_register test_dma_stop
 
 // Records a stop of the scratchpad copies: `function` and `at` name the access, `address` the DMA
@@ -38,12 +39,24 @@ struct DmaStop {
     std::uint32_t address = 0;  // the register it named
 };
 
-DmaStop g_stop;
+// The stops recorded so far, owned by main. test_dma_stop stands in for a C stop with no user
+// pointer, so it reaches them through this one pointer; only the test's one thread touches it.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): test_dma_stop's state.
+DmaStop* g_stop = nullptr;
 
 // The function's own words for the two scratchpad DMA channels: fromSPR (8) and toSPR (9).
 struct Channels {
-    std::uint32_t chcr8 = 0, madr8 = 0, qwc8 = 0, tadr8 = 0, sadr8 = 0;
-    std::uint32_t chcr9 = 0, madr9 = 0, qwc9 = 0, tadr9 = 0, sadr9 = 0;
+    // Each channel's CHCR, MADR, QWC, TADR and SADR registers, channel 8 then channel 9.
+    std::uint32_t chcr8 = 0;
+    std::uint32_t madr8 = 0;
+    std::uint32_t qwc8 = 0;
+    std::uint32_t tadr8 = 0;
+    std::uint32_t sadr8 = 0;
+    std::uint32_t chcr9 = 0;
+    std::uint32_t madr9 = 0;
+    std::uint32_t qwc9 = 0;
+    std::uint32_t tadr9 = 0;
+    std::uint32_t sadr9 = 0;
 };
 
 // The CHCR bit that starts a transfer (STR) (documented).
@@ -109,7 +122,8 @@ const openrac_ee_q kSatT = words(1, 0xFFFF'FFFFu, 0xFFFF'FFFDu, 0x7FFF'FFFFu);
 // The word lanes wrap (paddw, psubw), compare signed (pcgtw, pceqw, pmaxw, pminw) and take the
 // absolute value of rt with the most negative word held at the largest (pabsw).
 void test_word_lanes_wrap_and_compare() {
-    const openrac_ee_q s = kWordS, t = kWordT;
+    const openrac_ee_q s = kWordS;
+    const openrac_ee_q t = kWordT;
 
     CHECK(same(
         openrac_ee_mmi(OPENRAC_MMI_PADDW, s, t, 0),
@@ -138,7 +152,8 @@ void test_word_lanes_wrap_and_compare() {
 // The saturating word forms clamp to the unsigned (padduw, psubuw) or signed (paddsw, psubsw)
 // range of a word.
 void test_word_lanes_saturate() {
-    const openrac_ee_q s = kSatS, t = kSatT;
+    const openrac_ee_q s = kSatS;
+    const openrac_ee_q t = kSatT;
 
     CHECK(same(
         openrac_ee_mmi(OPENRAC_MMI_PADDUW, s, t, 0),
@@ -167,7 +182,8 @@ const openrac_ee_q kHalfT =
 // The halfword lanes wrap, compare signed, saturate to the unsigned or signed range of a halfword,
 // and take the absolute value of rt with -32768 held at 32767.
 void test_halfword_lanes() {
-    const openrac_ee_q s = kHalfS, t = kHalfT;
+    const openrac_ee_q s = kHalfS;
+    const openrac_ee_q t = kHalfT;
 
     CHECK(same(
         openrac_ee_mmi(OPENRAC_MMI_PADDH, s, t, 0),
@@ -251,7 +267,8 @@ const openrac_ee_q kMoveT = words(0x6000'0000u, 0x6111'1111u, 0x6222'2222u, 0x63
 // The word moves interleave (pextlw, pextuw), pack (ppacw), copy doublewords (pcpyld, pcpyud) and
 // reorder rt's words (pexew, pexcw, prot3w); the bitwise operations work on all 128 bits.
 void test_word_moves_and_bitwise() {
-    const openrac_ee_q s = kMoveS, t = kMoveT;
+    const openrac_ee_q s = kMoveS;
+    const openrac_ee_q t = kMoveT;
 
     CHECK(same(
         openrac_ee_mmi(OPENRAC_MMI_PEXTLW, s, t, 0),
@@ -302,7 +319,8 @@ const openrac_ee_q kHalfMoveT =
 // The halfword moves interleave, pack, copy and reorder halfwords as the instructions define;
 // padsbh subtracts in the low four lanes and adds in the high four.
 void test_halfword_moves() {
-    const openrac_ee_q s = kHalfMoveS, t = kHalfMoveT;
+    const openrac_ee_q s = kHalfMoveS;
+    const openrac_ee_q t = kHalfMoveT;
 
     CHECK(same(
         openrac_ee_mmi(OPENRAC_MMI_PEXTLH, s, t, 0),
@@ -454,7 +472,8 @@ void test_word_multiplies() {
     // HI:LO before the accumulating forms: 5 in pair 0, 0xFFFFFFFF in pair 1.
     const openrac_ee_q lo_start = openrac_ee_qof(5, 0xFFFF'FFFFu);
     const openrac_ee_q hi_start = openrac_ee_qof(0, 0);
-    openrac_ee_q lo = openrac_ee_qof(0x1111u, 0x2222u), hi = openrac_ee_qof(0x3333u, 0x4444u);
+    openrac_ee_q lo = openrac_ee_qof(0x1111u, 0x2222u);
+    openrac_ee_q hi = openrac_ee_qof(0x3333u, 0x4444u);
 
     CHECK(same(
         openrac_ee_pmul(OPENRAC_PMUL_PMULTW, s, t, &lo, &hi),
@@ -499,7 +518,8 @@ const openrac_ee_q kMulT = halves({10, 10, 10, 10, 10, 10, 10, 3});
 // pmaddh and pmsubh add or take the eight products to LO 0, 1, HI 0, 1, LO 2, 3, HI 2, 3; rd is
 // LO 0, HI 0, LO 2, HI 2.
 void test_halfword_multiply_adds() {
-    openrac_ee_q lo = words(100, 200, 300, 400), hi = words(1000, 2000, 3000, 4000);
+    openrac_ee_q lo = words(100, 200, 300, 400);
+    openrac_ee_q hi = words(1000, 2000, 3000, 4000);
 
     CHECK(same(
         openrac_ee_pmul(OPENRAC_PMUL_PMADDH, kMulS, kMulT, &lo, &hi), words(110, 1030, 350, 3070)
@@ -517,7 +537,8 @@ void test_halfword_multiply_adds() {
 // phmadh sums each pair of products and phmsbh takes the lower from the higher, into LO 0, HI 0,
 // LO 2, HI 2 and rd. The odd words (the higher product, inverted for phmsbh) are today's result.
 void test_horizontal_multiply_adds() {
-    openrac_ee_q lo = words(9, 9, 9, 9), hi = words(9, 9, 9, 9);
+    openrac_ee_q lo = words(9, 9, 9, 9);
+    openrac_ee_q hi = words(9, 9, 9, 9);
 
     CHECK(
         same(openrac_ee_pmul(OPENRAC_PMUL_PHMADH, kMulS, kMulT, &lo, &hi), words(30, 70, 110, 67))
@@ -540,7 +561,8 @@ void test_word_divides() {
     const openrac_ee_q s = words(7, 0, 0xFFFF'FFF9u, 0);
     const openrac_ee_q t = words(2, 0, 0, 0);
     constexpr std::uint64_t kMinusSeven = 0xFFFF'FFFF'FFFF'FFF9ull;
-    openrac_ee_q lo = openrac_ee_qof(0, 0), hi = openrac_ee_qof(0, 0);
+    openrac_ee_q lo = openrac_ee_qof(0, 0);
+    openrac_ee_q hi = openrac_ee_qof(0, 0);
 
     CHECK(same(openrac_ee_pmul(OPENRAC_PMUL_PDIVW, s, t, &lo, &hi), openrac_ee_qof(0, 0)));
     CHECK(same(lo, openrac_ee_qof(3, 1)) && same(hi, openrac_ee_qof(1, kMinusSeven)));
@@ -556,7 +578,8 @@ void test_word_divides() {
 // Both are today's results (the manual leaves them undefined).
 void test_divide_by_halfword() {
     const openrac_ee_q s = words(7, 0xFFFF'FFF9u, 0x8000'0000u, 9);
-    openrac_ee_q lo = openrac_ee_qof(0, 0), hi = openrac_ee_qof(0, 0);
+    openrac_ee_q lo = openrac_ee_qof(0, 0);
+    openrac_ee_q hi = openrac_ee_qof(0, 0);
 
     CHECK(same(
         openrac_ee_pmul(OPENRAC_PMUL_PDIVBW, s, words(2, 0, 0, 0), &lo, &hi), openrac_ee_qof(0, 0)
@@ -577,7 +600,8 @@ void test_divide_by_halfword() {
 
 // An operation number outside the list gives zero and leaves LO and HI (today's result).
 void test_unknown_pmul_changes_nothing() {
-    openrac_ee_q lo = openrac_ee_qof(1, 2), hi = openrac_ee_qof(3, 4);
+    openrac_ee_q lo = openrac_ee_qof(1, 2);
+    openrac_ee_q hi = openrac_ee_qof(3, 4);
 
     CHECK(
         same(openrac_ee_pmul(OPENRAC_PMUL_PDIVBW + 1, kMulS, kMulT, &lo, &hi), openrac_ee_qof(0, 0))
@@ -587,9 +611,14 @@ void test_unknown_pmul_changes_nothing() {
 
 // ---- Scratchpad copies ----
 
+// Returns the bytes at game address `address`, as G gives them.
+std::uint8_t* guest_bytes(gaddr address) {
+    return openrac_guest_base + address;
+}
+
 // Fills the `count` bytes at game address `address` with `first`, `first + 1`, and so on.
 void fill(gaddr address, unsigned count, std::uint8_t first) {
-    auto* p = static_cast<std::uint8_t*>(G(address));
+    std::uint8_t* const p = guest_bytes(address);
 
     // Each byte one more than the last, so a copy's order shows.
     for (unsigned i = 0; i < count; i++) {
@@ -605,33 +634,39 @@ bool same_bytes(gaddr a, gaddr b, unsigned count) {
 // A CHCR without STR copies nothing; one with STR in a mode other than normal stops at the
 // channel's CHCR and leaves the words as they were.
 void test_copy_starts_only_on_a_normal_transfer() {
-    std::uint32_t chcr = 0x1u, madr = 0x0010'0000u, qwc = 1, sadr = 0;
+    std::uint32_t chcr = 0x1u;
+    std::uint32_t madr = 0x0010'0000u;
+    std::uint32_t qwc = 1;
+    std::uint32_t sadr = 0;
 
     fill(0x0010'0000u, 16, 0x10);
     std::memset(G(GUEST_SCRATCHPAD), 0, 16);
     openrac_spr_copy(1, &chcr, &madr, &qwc, &sadr, "f", 0x10);
     CHECK(chcr == 0x1u && madr == 0x0010'0000u && qwc == 1 && sadr == 0);
-    CHECK(static_cast<std::uint8_t*>(G(GUEST_SCRATCHPAD))[0] == 0);
+    CHECK(guest_bytes(GUEST_SCRATCHPAD)[0] == 0);
 
     // Chain mode (bit 2) on toSPR, then interleave (bit 3) on fromSPR.
-    const int before = g_stop.count;
+    const int before = g_stop->count;
 
     chcr = kStr | 0x4u;
     openrac_spr_copy(1, &chcr, &madr, &qwc, &sadr, "chain", 0x20);
-    CHECK(g_stop.count == before + 1 && g_stop.address == kToSpr && g_stop.at == 0x20);
-    CHECK(std::strcmp(g_stop.function, "chain") == 0);
+    CHECK(g_stop->count == before + 1 && g_stop->address == kToSpr && g_stop->at == 0x20);
+    CHECK(std::strcmp(g_stop->function, "chain") == 0);
     chcr = kStr | 0x8u;
     openrac_spr_copy(0, &chcr, &madr, &qwc, &sadr, "interleave", 0x30);
-    CHECK(g_stop.count == before + 2 && g_stop.address == kFromSpr && g_stop.at == 0x30);
+    CHECK(g_stop->count == before + 2 && g_stop->address == kFromSpr && g_stop->at == 0x30);
     CHECK(chcr == (kStr | 0x8u) && madr == 0x0010'0000u && qwc == 1 && sadr == 0);
-    CHECK(static_cast<std::uint8_t*>(G(GUEST_SCRATCHPAD))[0] == 0);
+    CHECK(guest_bytes(GUEST_SCRATCHPAD)[0] == 0);
 }
 
 // toSPR copies QWC's low 16 bits of quadwords from main memory (an uncached mirror drops to RAM,
 // the low four bits of MADR are dropped) to the scratchpad, whose address wraps round its 16 KB;
 // the words end as a finished transfer leaves them. The wrap is today's behaviour.
 void test_to_scratchpad_copies_and_wraps() {
-    std::uint32_t chcr = kStr | 0x1u, madr = 0x2010'0008u, qwc = 0x1'0002u, sadr = 0x3FF0u;
+    std::uint32_t chcr = kStr | 0x1u;
+    std::uint32_t madr = 0x2010'0008u;
+    std::uint32_t qwc = 0x1'0002u;
+    std::uint32_t sadr = 0x3FF0u;
 
     fill(0x0010'0000u, 32, 0x40);
     openrac_spr_copy(1, &chcr, &madr, &qwc, &sadr, "to", 0);
@@ -648,8 +683,11 @@ void test_from_scratchpad_reaches_every_region() {
     fill(GUEST_SCRATCHPAD + 0x200u, 16, 0x90);
 
     // One transfer of one quadword to each kind of main memory.
-    for (gaddr target : targets) {
-        std::uint32_t chcr = kStr, madr = target, qwc = 1, sadr = 0x200u;
+    for (const gaddr target : targets) {
+        std::uint32_t chcr = kStr;
+        std::uint32_t madr = target;
+        std::uint32_t qwc = 1;
+        std::uint32_t sadr = 0x200u;
 
         std::memset(G(target), 0, 16);
         openrac_spr_copy(0, &chcr, &madr, &qwc, &sadr, "from", 0);
@@ -729,10 +767,10 @@ void test_register_words() {
     CHECK(word_of(c, kFromSpr + 0x80u) == &c.sadr8 && word_of(c, kToSpr + 0x80u) == &c.sadr9);
 
     // 0x40 is a register the copies do not keep.
-    const int before = g_stop.count;
+    const int before = g_stop->count;
 
     CHECK(word_of(c, kToSpr + 0x40u) == nullptr);
-    CHECK(g_stop.count == before + 1 && g_stop.address == kToSpr + 0x40u && g_stop.at == 0x40);
+    CHECK(g_stop->count == before + 1 && g_stop->address == kToSpr + 0x40u && g_stop->at == 0x40);
 }
 
 // openrac_spr_sw stores the word and starts the copy on a CHCR store, on the channel bit 10 picks;
@@ -772,24 +810,27 @@ void test_register_stores_and_loads() {
 // reads 0.
 void test_unkept_register_stores_and_loads() {
     Channels c;
-    const int before = g_stop.count;
+    const int before = g_stop->count;
 
     store(c, kFromSpr + 0x50u, 0xFFFF'FFFFu);
     CHECK(load(c, kFromSpr + 0x50u) == 0);
-    CHECK(g_stop.count == before + 2 && g_stop.address == kFromSpr + 0x50u);
-    CHECK(std::strcmp(g_stop.function, "lw") == 0 && g_stop.at == 0x60);
+    CHECK(g_stop->count == before + 2 && g_stop->address == kFromSpr + 0x50u);
+    CHECK(std::strcmp(g_stop->function, "lw") == 0 && g_stop->at == 0x60);
 }
 
 }  // namespace
 
 void test_dma_stop(const char* function, std::uint32_t at, std::uint32_t address) {
-    g_stop.count++;
-    g_stop.function = function;
-    g_stop.at = at;
-    g_stop.address = address;
+    g_stop->count++;
+    g_stop->function = function;
+    g_stop->at = at;
+    g_stop->address = address;
 }
 
 int main() {
+    DmaStop stops;
+
+    g_stop = &stops;
     openrac::runtime::Memory::create();
     test_word_lanes_wrap_and_compare();
     test_word_lanes_saturate();

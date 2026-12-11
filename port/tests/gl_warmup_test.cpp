@@ -6,6 +6,8 @@
 // touching the game's target or leaving its state changed; the states' file is saved. The cache
 // folder is the test's own. Skipped (exit 77) where no OpenGL context can be made, or on the
 // Vulkan backend, which makes its pipelines ahead on its own.
+//
+// The expected counts are the blend states each step draws.
 
 #include <chrono>
 #include <cstdint>
@@ -29,6 +31,7 @@ namespace {
 using namespace openrac::gl;
 namespace gl_warmup = openrac::renderer::gl_warmup;
 
+// The GL enums for the current program and the draw framebuffer (documented: the OpenGL 4.1 spec).
 constexpr GLenum kCurrentProgram = 0x8B8D;
 constexpr GLenum kDrawFramebufferBinding = 0x8CA6;
 
@@ -46,6 +49,7 @@ void main() {
 }
 )";
 
+// Sets the environment variable `name` to `value` for this process.
 void set_variable(const char* name, const std::string& value) {
 #if defined(_WIN32)
     _putenv_s(name, value.c_str());
@@ -69,6 +73,64 @@ void draw_states(
     glDisable(GL_BLEND);
 }
 
+// The program and frame the tests draw with.
+using openrac::renderer::FrameBuffer;
+using openrac::renderer::Shader;
+
+// Two states drawn: two noted; drawn again: none more.
+void test_two_states_are_noted_once(const Shader& shader, const FrameBuffer& frame) {
+    draw_states(shader, frame);
+    CHECK(gl_warmup::counts().noted == 2);
+    draw_states(shader, frame);
+    CHECK(gl_warmup::counts().noted == 2);
+}
+
+// Model the driver returning the same program name for different shader sources.
+void test_a_new_source_under_the_same_program_is_noted(
+    const Shader& shader, const FrameBuffer& frame
+) {
+    const auto new_key = openrac::renderer::program_cache::key(kVertex, "replacement fragment");
+
+    gl_warmup::note_program(shader.id(), new_key);
+    draw_states(shader, frame);
+    CHECK(gl_warmup::counts().noted == 4);
+}
+
+// The warm-up draws both, and leaves the frame and the bound state as they were.
+void test_the_warm_up_leaves_the_frame_and_state(const Shader& shader, const FrameBuffer& frame) {
+    const std::vector<std::uint8_t> before = frame.read_rgba();
+
+    glBindFramebuffer(GL_FRAMEBUFFER, frame.id());
+    shader.use();
+    gl_warmup::warm();
+    CHECK(gl_warmup::counts().warmed == 2);
+    GLint program = 0;
+    GLint framebuffer = 0;
+
+    glGetIntegerv(kCurrentProgram, &program);
+    glGetIntegerv(kDrawFramebufferBinding, &framebuffer);
+    CHECK(static_cast<GLuint>(program) == shader.id());
+    CHECK(static_cast<GLuint>(framebuffer) == frame.id());
+    CHECK(frame.read_rgba() == before);
+}
+
+// A warm-up draw is not noted as a state of its own.
+void test_a_warm_up_draw_is_not_noted(const Shader& shader, const FrameBuffer& frame) {
+    draw_states(shader, frame);
+    CHECK(gl_warmup::counts().noted == 4);
+}
+
+// Joining the optional writer makes the saved-file check independent of scheduler timing.
+void test_the_states_file_is_saved() {
+    const std::filesystem::path states = openrac::cache_folder() / "gl_states";
+
+    gl_warmup::finish_cache_save();
+    std::error_code saved_error;
+
+    CHECK(std::filesystem::exists(states, saved_error));
+    CHECK(!std::filesystem::is_empty(states, saved_error));
+}
+
 }  // namespace
 
 int main() {
@@ -83,6 +145,8 @@ int main() {
 
     openrac::test::GlContext context;
     std::string why;
+
+    // With no OpenGL context, or on Vulkan, there is nothing to warm up here.
     if (!context.open(why) || is_vulkan()) {
         std::printf("SKIP: no OpenGL context: %s\n", why.c_str());
         return openrac::test::kSkip;
@@ -91,53 +155,28 @@ int main() {
     gl_warmup::install(openrac::platform::Window::gl_loader());
     openrac::renderer::Shader shader;
     std::string error;
+
     CHECK(shader.build("warm-up test", kVertex, kFragment, error));
     openrac::renderer::FrameBuffer frame;
+
     CHECK(frame.create(8, 8, error));
     GLuint vao = 0;
+
     glGenVertexArrays(1, &vao);
     glBindVertexArray(vao);
 
-    // Two states drawn: two noted; drawn again: none more.
-    draw_states(shader, frame);
-    CHECK(gl_warmup::counts().noted == 2);
-    draw_states(shader, frame);
-    CHECK(gl_warmup::counts().noted == 2);
-
-    // Model the driver returning the same program name for different shader sources.
-    const auto new_key = openrac::renderer::program_cache::key(kVertex, "replacement fragment");
-    gl_warmup::note_program(shader.id(), new_key);
-    draw_states(shader, frame);
-    CHECK(gl_warmup::counts().noted == 4);
-
-    // The warm-up draws both, and leaves the frame and the bound state as they were.
-    const std::vector<std::uint8_t> before = frame.read_rgba();
-    glBindFramebuffer(GL_FRAMEBUFFER, frame.id());
-    shader.use();
-    gl_warmup::warm();
-    CHECK(gl_warmup::counts().warmed == 2);
-    GLint program = 0, framebuffer = 0;
-    glGetIntegerv(kCurrentProgram, &program);
-    glGetIntegerv(kDrawFramebufferBinding, &framebuffer);
-    CHECK(static_cast<GLuint>(program) == shader.id());
-    CHECK(static_cast<GLuint>(framebuffer) == frame.id());
-    CHECK(frame.read_rgba() == before);
-
-    // A warm-up draw is not noted as a state of its own.
-    draw_states(shader, frame);
-    CHECK(gl_warmup::counts().noted == 4);
-
-    // Joining the optional writer makes the saved-file check independent of scheduler timing.
-    const std::filesystem::path states = openrac::cache_folder() / "gl_states";
-    gl_warmup::finish_cache_save();
-    std::error_code saved_error;
-    CHECK(std::filesystem::exists(states, saved_error));
-    CHECK(!std::filesystem::is_empty(states, saved_error));
+    test_two_states_are_noted_once(shader, frame);
+    test_a_new_source_under_the_same_program_is_noted(shader, frame);
+    test_the_warm_up_leaves_the_frame_and_state(shader, frame);
+    test_a_warm_up_draw_is_not_noted(shader, frame);
+    test_the_states_file_is_saved();
 
     glDeleteVertexArrays(1, &vao);
     frame.release();
     shader.release();
     std::error_code ec;
+
     std::filesystem::remove_all(folder, ec);
+
     return openrac::test::result();
 }
