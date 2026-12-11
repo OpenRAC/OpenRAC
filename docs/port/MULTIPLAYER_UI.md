@@ -126,6 +126,24 @@ A screen opened by an `open:` action, or a server's `NOTICE`, is drawn modally o
 on a panel of its own (a field and a one-pixel edge in the game's colours). It takes every event; Back closes it, and the game's screen under it never sees the press.
 A notice is its text, wrapped, over an OK button.
 
+## Online edge cases (rac3, `host/mp_net.c`)
+
+The OpenRAC server answers some of the game's requests differently from Sony's, or not at all;
+each case ends in an answer the game already handles, never a wait without end:
+
+| Case | What the player sees |
+|---|---|
+| A party request over the server's rate (5, then 1 a second, `LIST`, `ADVERT`, `CREATE`, `JOIN` alike) is dropped without an answer | the game list is asked for at most every 2 s (answered from the last list between); a list unanswered after 4 s is the last one known; a join or create unanswered after 8 s is refused (game not found, cannot create), and a party that answers after that is left at once |
+| The hub lists no game server | an empty city list after 2 s, and a notice saying no server is online (once, until one is listed) |
+| The hub or a server never answers a login | the game's login failure after 15 s |
+| The game server's link closes, resets, stops reading (half the send queue waiting) or sends nothing for 20 s while the game keeps reading it (the clock is asked every 2 s) | the party ends as on the server's `END` (the game sees its players leave), every waiting request is answered, the games listed are forgotten, and a notice says the connection was lost; the next request connects again after 10 s (a server named directly too) |
+| A server address that never answers a connect | at most 3 s an address, then the game's own failure |
+| Server notices in UTF-8 | Latin-1 letters print as their plain letters, other characters as `?` (the game's font has no glyph for them) |
+
+The room's clock (DME's time, the server's clock) moves by a twentieth of each `TIME` answer's
+difference after the first, and never steps back by less than a second, as the rac1/rac2
+multiplayer mod's clock does; the host's own clock under it is a steady one.
+
 ## Trying descriptions and long lists
 
 `OPENRAC_RAC3_MP_UI=FILE` makes the lobby use a description file in place of the vanilla one until a

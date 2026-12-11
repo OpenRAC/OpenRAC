@@ -1142,10 +1142,39 @@ int rac3_mp_ui_max_players(int fallback) {
     return g_ui != NULL ? openrac_mp_ui_max_players(g_ui, fallback) : fallback;
 }
 
+/* The ASCII letter of each of U+00C0 to U+00FF (the Latin-1 letters), for the game's font. */
+static const char LATIN1_LETTERS[] = "AAAAAAACEEEEIIIIDNOOOOOxOUUUUYTsaaaaaaaceeeeiiiidnooooo/ouuuuyty";
+
+/* `text` (a server's, UTF-8) in what the game's font prints: ASCII and the button tokens (0x10 to
+ * 0x1F) as they are, a Latin-1 letter as its plain one (an accent the font has no glyph for would
+ * print as two wrong ones), anything else as '?', a control character as a space. */
+static void printable_text(const char* text, char* out, size_t size) {
+    size_t n = 0;
+    const unsigned char* p = (const unsigned char*)text;
+    while (*p != 0 && n + 1 < size) {
+        const unsigned c = *p++;
+        if (c < 0x80) {
+            out[n++] = (c >= 0x10 && c != 0x7F) ? (char)c : ' ';
+            continue;
+        }
+        /* A sequence's lead byte: the character it starts. Its continuation bytes go with it. */
+        if (c < 0xC0) {
+            continue;
+        }
+        out[n++] = c == 0xC3 && (*p & 0xC0) == 0x80 ? LATIN1_LETTERS[*p & 0x3F] : '?';
+        while ((*p & 0xC0) == 0x80) {
+            p++;
+        }
+    }
+    out[n] = 0;
+}
+
 /* A server's notice (the online layer hands it on): shown in a modal notice over the lobby. */
 void rac3_mp_ui_notice(const char* text) {
     /* Without the context there are no native screens to show it on; the log has it. */
     if (make_ui()) {
-        openrac_mp_ui_notice(g_ui, text);
+        char printable[512];
+        printable_text(text, printable, sizeof printable);
+        openrac_mp_ui_notice(g_ui, printable);
     }
 }
