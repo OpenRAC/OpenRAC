@@ -20,10 +20,12 @@ static const openrac_vu0_sine_program program = {
     .order = OPENRAC_VU0_SINE_HALVES,
 };
 
+/* Returns the cosine of `angle` (radians) as the game's VU0 routine computes it. */
 float func_00453928(float angle) {
     return openrac_vu0_cosine(&program, angle);
 }
 
+/* Returns the sine of `angle` (radians) as the game's VU0 routine computes it. */
 float func_00453940(float angle) {
     return openrac_vu0_sine(&program, angle);
 }
