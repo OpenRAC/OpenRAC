@@ -45,6 +45,8 @@
 #ifdef _WIN32
 #include <winsock2.h>
 #include <ws2tcpip.h>
+
+/* after winsock2.h, which must come first */
 #include <windows.h>
 #ifdef _MSC_VER
 #pragma comment(lib, "ws2_32.lib")
@@ -56,12 +58,11 @@ typedef SOCKET net_socket;
 #include <errno.h>
 #include <fcntl.h>
 #include <netdb.h>
-#include <unistd.h>
-
 #include <netinet/in.h>
 #include <netinet/tcp.h>
 #include <sys/select.h>
 #include <sys/socket.h>
+#include <unistd.h>
 typedef int net_socket;
 #define NET_INVALID (-1)
 #define net_close close
@@ -218,7 +219,7 @@ int rac3_mp_ui_news(int n, char* out, size_t size);     /* mp_ui.c */
 #define LOGIN_GIVE_UP_MS 15000
 #define CITIES_WATCH_MS 2000
 #define CITIES_GIVE_UP_MS 5000
-#define NEWS_WAIT_MS 2000 /* the announcements wait this long for the server's lobby text */
+#define NEWS_WAIT_MS 2000     /* the announcements wait this long for the server's lobby text */
 #define LADDER_VALUES 100     /* a ladder row's values (LOBBY_LADDER_STATS_WRITE_REQUEST's Stats) */
 #define CAREER_BYTES 256      /* the career stats (LOBBY_CAREER_STATS_UPLOAD_REQUEST's Stats) */
 #define LADDER_PAGE_MAX 32    /* the hub's longest ladder page */
@@ -951,7 +952,7 @@ static struct {
     /* When each waiting request went (lobby_give_up), and when the game server was last asked for
      * its list (LIST_MIN_MS). */
     int64_t login_ms, list_ms, create_ms, join_ms, locations_ms, listed_ms;
-    int no_cities_told; /* the player was told that the hub lists no game server */
+    int no_cities_told;     /* the player was told that the hub lists no game server */
     uint8_t news_req[0x2C]; /* LOBBY_NEWS_REQUEST (or ALL_NEWS), waiting for the server's text */
     int news_type, news_waiting;
     int64_t news_ms;
@@ -3315,9 +3316,10 @@ static void on_frame(int id, reader* r) {
              * so one slow round trip does not jolt the room's clock (the rac1/rac2 multiplayer
              * mod's kOffsetSmoothing). */
             server_clock.smoothed =
-                server_clock.known ? server_clock.smoothed
-                                         + ((double)sample - server_clock.smoothed) / CLOCK_SMOOTHING
-                                   : (double)sample;
+                server_clock.known
+                    ? server_clock.smoothed
+                          + ((double)sample - server_clock.smoothed) / CLOCK_SMOOTHING
+                    : (double)sample;
             server_clock.offset = (int64_t)floor(server_clock.smoothed + 0.5);
             server_clock.known = 1;
             break;
@@ -3417,7 +3419,9 @@ static void srv_lost(int greeted) {
     fprintf(
         stderr,
         "[warning] rac3: online: lost the game server%s\n",
-        !greeted ? " before it answered" : was_in ? " and its party" : ""
+        !greeted ? " before it answered"
+        : was_in ? " and its party"
+                 : ""
     );
     party_gone();
     lobby.games_count = 0;

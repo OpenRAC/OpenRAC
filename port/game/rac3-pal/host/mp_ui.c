@@ -1143,7 +1143,8 @@ int rac3_mp_ui_max_players(int fallback) {
 }
 
 /* The ASCII letter of each of U+00C0 to U+00FF (the Latin-1 letters), for the game's font. */
-static const char LATIN1_LETTERS[] = "AAAAAAACEEEEIIIIDNOOOOOxOUUUUYTsaaaaaaaceeeeiiiidnooooo/ouuuuyty";
+static const char LATIN1_LETTERS[] =
+    "AAAAAAACEEEEIIIIDNOOOOOxOUUUUYTsaaaaaaaceeeeiiiidnooooo/ouuuuyty";
 
 /* `text` (a server's, UTF-8) in what the game's font prints: ASCII and the button tokens (0x10 to
  * 0x1F) as they are, a Latin-1 letter as its plain one (an accent the font has no glyph for would

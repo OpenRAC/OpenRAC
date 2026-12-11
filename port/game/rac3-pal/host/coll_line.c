@@ -69,8 +69,8 @@ static void skip_unbounded_mobys(void) {
     const int32_t count = GREF(int32_t, LINE_HIT + LINE_COUNT);
 
     /* No table (a level still loading), one outside the RAM, or a count that stops the query. */
-    if (first == 0 || end <= first || end > openrac_guest_ram_size
-        || (end - first) % MOBY_SIZE != 0 || count < 0) {
+    if (first == 0 || end <= first || end > openrac_guest_ram_size || (end - first) % MOBY_SIZE != 0
+        || count < 0) {
         return;
     }
     for (gaddr m = first; m < end; m += MOBY_SIZE) {

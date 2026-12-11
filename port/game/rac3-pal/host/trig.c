@@ -278,7 +278,8 @@ static float arc_sine(float x) {
     );
     const float poly = openrac_ps2_add(p, openrac_ps2_mul(x2, cube));
     const float turn = openrac_ps2_mul(poly, root);
-    return x < 0.0f ? openrac_ps2_add(-0x1.91eb86p+0f, turn) : openrac_ps2_sub(0x1.91eb86p+0f, turn);
+    return x < 0.0f ? openrac_ps2_add(-0x1.91eb86p+0f, turn)
+                    : openrac_ps2_sub(0x1.91eb86p+0f, turn);
 }
 
 /* func_003D2160: the rows of the turn by `angle` about `a`, as the routine sums them. Where a turn
