@@ -76,6 +76,7 @@ void put_variable(const char* name, const char* value) {
 
 // Checks that a flag read by `truth` is on for exactly the cases that say so.
 void check_truth(Truth truth, std::initializer_list<FlagCase> cases) {
+    // Every case is read on its own, so the failure line names the one that differs.
     for (const FlagCase& one : cases) {
         CHECK(env::reads_as_on(truth, one.value) == one.on);
     }
@@ -101,7 +102,14 @@ void test_the_values_are_read_once_at_the_first_read() {
     CHECK(env::integer(Var::DumpTexture, -1) == 0x1A);
     CHECK(env::number(Var::ScriptBudgetMs, kNumberFallback) == 2.5);
     CHECK(env::value(Var::GlApi) == "vulkan");
-    CHECK(std::strcmp(env::value(Var::GlApi)->data(), "vulkan") == 0);  // ends in a NUL, for C
+    const std::optional<std::string_view> gl_api = env::value(Var::GlApi);
+
+    // A value that is missing has failed the check above and has no end to read.
+    if (gl_api) {
+        // NOLINTNEXTLINE(bugprone-suspicious-stringview-data-usage): checks the NUL C reads
+        CHECK(std::strcmp(gl_api->data(), "vulkan") == 0);  // ends in a NUL, for C
+    }
+
     CHECK(!env::flag(Var::TraceMissing));
     CHECK(!env::value(Var::TraceMissing).has_value());
     CHECK(env::integer(Var::ShotFrom, kIntegerFallback) == kIntegerFallback);
@@ -120,6 +128,7 @@ void test_the_values_are_read_once_at_the_first_read() {
 // Tests that a variable the port does not own is read again at each call.
 void test_a_system_variable_is_read_at_each_call() {
     constexpr const char* kName = "OPENRAC_ENV_TEST_SYSTEM_VARIABLE";
+
     put_variable(kName, nullptr);
     CHECK(!env::system_variable(kName).has_value());
     put_variable(kName, "first");
@@ -206,6 +215,8 @@ void test_a_decimal_integer_reads_as_strtoll() {
         {"abc", 0},
         {"99999999999999999999", std::numeric_limits<std::int64_t>::max()},
     };
+
+    // Each text reads as its expected integer, the fallback when it is not one.
     for (const NumberCase<std::int64_t>& one : cases) {
         CHECK(env::read_integer(one.value, kDecimal, kIntegerFallback) == one.expected);
     }
@@ -224,6 +235,8 @@ void test_a_hex_integer_reads_as_strtoul_did() {
         {"g", 0},
         {"-0", 0},
     };
+
+    // Each text reads as its expected integer in hexadecimal, the fallback when it is not one.
     for (const NumberCase<std::int64_t>& one : cases) {
         CHECK(env::read_integer(one.value, kHexadecimal, kIntegerFallback) == one.expected);
     }
@@ -244,6 +257,8 @@ void test_a_number_reads_as_strtod() {
         {"1e-3", 1e-3},
         {"abc", 0.0},
     };
+
+    // Each text reads as its expected number, the fallback when it is not one.
     for (const NumberCase<double>& one : cases) {
         CHECK(env::read_number(one.value, kNumberFallback) == one.expected);
     }
@@ -274,6 +289,7 @@ void test_the_moved_variables_keep_their_readings() {
 // Keeps Vulkan rendering threaded by default while retaining an explicit synchronous reference.
 void test_render_worker_is_on_unless_disabled() {
     const env::Variable& row = env::variable(Var::RenderThread);
+
     CHECK(row.kind == Kind::Flag);
     CHECK(row.truth == Truth::UnlessZero);
     CHECK(row.when_unset == "on (Vulkan)");
@@ -289,12 +305,14 @@ bool is_variable_name(std::string_view name) {
         return false;
     }
 
+    // Every character after the prefix is checked too; the prefix passes on its own.
     for (const char c : name) {
         // Upper snake case: capitals, digits and underscores only.
         if (!(c >= 'A' && c <= 'Z') && !(c >= '0' && c <= '9') && c != '_') {
             return false;
         }
     }
+
     return true;
 }
 
@@ -302,6 +320,8 @@ bool is_variable_name(std::string_view name) {
 void test_the_table_is_in_order_and_complete() {
     std::string_view previous;
     std::size_t place = 0;
+
+    // Each row sits at its enumerator's place, after the row before, with a name and filled fields.
     for (const env::Variable& row : env::all()) {
         CHECK(static_cast<std::size_t>(row.var) == place);
         CHECK(&env::variable(row.var) == &row);
@@ -315,6 +335,7 @@ void test_the_table_is_in_order_and_complete() {
         previous = row.name;
         ++place;
     }
+
     CHECK(place == static_cast<std::size_t>(Var::Write) + 1);
 
     // find takes the whole name, exactly.
@@ -334,6 +355,7 @@ std::filesystem::path debugging_page() {
 // variables" headings; the build's own (### Build-time) are not the program's and are left out.
 std::set<std::string> documented_variables(const std::filesystem::path& page) {
     std::ifstream file(page);
+
     CHECK(file.is_open());
     constexpr std::string_view kRowStart = "| `OPENRAC_";
 
@@ -343,6 +365,8 @@ std::set<std::string> documented_variables(const std::filesystem::path& page) {
     std::set<std::string> names;
     bool in_variables = false;
     std::string line;
+
+    // Reads the page line by line to its end.
     while (std::getline(file, line)) {
         // A heading of the page's own sections starts or ends the variables' part.
         if (line.starts_with("## ")) {
@@ -358,8 +382,10 @@ std::set<std::string> documented_variables(const std::filesystem::path& page) {
         }
 
         const std::size_t end = line.find('`', kNameStart);
+
         names.insert(line.substr(kNameStart, end - kNameStart));
     }
+
     return names;
 }
 
@@ -368,6 +394,7 @@ std::vector<std::string> lacking(
     const std::set<std::string>& names, const std::set<std::string>& others
 ) {
     std::vector<std::string> missing;
+
     std::ranges::set_difference(names, others, std::back_inserter(missing));
     return missing;
 }
@@ -376,16 +403,23 @@ std::vector<std::string> lacking(
 void test_debugging_md_documents_the_table() {
     const std::set<std::string> documented = documented_variables(debugging_page());
     std::set<std::string> in_table;
+
+    // Collects every name the table holds.
     for (const env::Variable& row : env::all()) {
         in_table.emplace(row.name);
     }
 
     // Each difference is named, so that the failure says which row to write or remove.
     const std::vector<std::string> undocumented = lacking(in_table, documented);
+
+    // Names each table row the page lacks.
     for (const std::string& name : undocumented) {
         std::fprintf(stderr, "env: DEBUGGING.md has no row for %s\n", name.c_str());
     }
+
     const std::vector<std::string> unknown = lacking(documented, in_table);
+
+    // Names each documented variable the table lacks.
     for (const std::string& name : unknown) {
         std::fprintf(
             stderr, "env: DEBUGGING.md documents %s, which the table lacks\n", name.c_str()
@@ -398,6 +432,7 @@ void test_debugging_md_documents_the_table() {
 
 // Runs the tests in the order they are written; false when one threw.
 bool run_tests() {
+    // A test that throws is reported as a failure, not let out of main.
     try {
         test_the_values_are_read_once_at_the_first_read();
         test_a_system_variable_is_read_at_each_call();

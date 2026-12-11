@@ -116,10 +116,10 @@ int32_t fake_moby_uid(int32_t slot) {
 
 // The triangle record control.cpp reads collision_triangles' output as.
 struct Triangle {
-    float corners[3][3];
-    float normal[3];
-    uint32_t type;
-    int32_t moby;
+    float corners[3][3];  // The three corners, x, y and z each.
+    float normal[3];      // The surface's normal.
+    uint32_t type;        // The surface bits.
+    int32_t moby;         // The moby the triangle belongs to, or -1 for the level's own.
 };
 
 // A wall, a floor at z 5 under the origin (normal pointing down, surface bits 0x25) and a floor
@@ -241,16 +241,19 @@ const char* const kCommands = R"(not json
 // What the program wrote and saw while the commands ran.
 struct Transcript {
     std::vector<std::string> lines;  // The answers, without their tag.
-    bool quiet_before_request = false;
-    bool requested_before = true;
-    bool requested_after = false;
-    std::uint16_t step_buttons = 0;
-    std::uint8_t step_analog[4] = {};
-    std::uint16_t skip_buttons = 0;
-    std::uint16_t plain_buttons = 0;
-    bool quitting_before_quit = true;
-    bool quitting_after_quit = false;
-    std::string shot_asked;
+
+    bool quiet_before_request = false;  // True when a tick before the request wrote nothing.
+    bool requested_before = true;       // What requested() said before the request.
+    bool requested_after = false;       // What requested() said after it.
+
+    std::uint16_t step_buttons = 0;    // The buttons the two-tick step pressed.
+    std::uint8_t step_analog[4] = {};  // The sticks the two-tick step pressed.
+    std::uint16_t skip_buttons = 0;    // The buttons the wait for a scene's end pressed.
+    std::uint16_t plain_buttons = 0;   // The buttons the wait for a scene pressed.
+
+    bool quitting_before_quit = true;  // What quitting() said before the quit was read.
+    bool quitting_after_quit = false;  // What quitting() said after it.
+    std::string shot_asked;            // The shot take_shot() gave before any command.
 };
 
 // The answers status() gives at tick `tick` with the hero in level 2, no scene playing.
@@ -372,6 +375,7 @@ Transcript run_commands() {
     return t;
 }
 
+// Returns the transcript of one run of the commands, made on the first call.
 const Transcript& transcript() {
     static const Transcript t = run_commands();
 
