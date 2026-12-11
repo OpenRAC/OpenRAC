@@ -2,6 +2,8 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Synthetic RAC1 equipment slots test body-first ownership, detached objects and bounded reads.
+// The offsets are the ones game/rac1/host/hero_attachments.c reads; the expected values are the
+// addresses the test writes there.
 #include <array>
 #include <cstdint>
 #include <cstring>
@@ -31,6 +33,7 @@ struct Fixture {
 // Body-first ordering and deduplication are independent of the renderer's submission order.
 void test_body_and_attached_equipment() {
     Fixture fixture;
+
     fixture.pointer(0x100 + 0x2080, 0x3000);
     fixture.pointer(0x100 + 0x1070 + 0x20, 0x3100);
     fixture.pointer(0x100 + 0x1070 + 0x24, 0x3200);
@@ -48,6 +51,7 @@ void test_body_and_attached_equipment() {
 // Detached equipment and invalid pointers cannot become part of the hero-only caster list.
 void test_detached_and_invalid_equipment() {
     Fixture fixture;
+
     fixture.pointer(0x100 + 0x2080, 0x3000);
     fixture.pointer(0x100 + 0x1070 + 0x20, 0x3100);
     fixture.ram[0x100 + 0x1070 + 0x3A] = 1;
@@ -67,6 +71,7 @@ void test_detached_and_invalid_equipment() {
 // Switching the controlled body replaces the anchor even while Ratchet's old moby remains alive.
 void test_controlled_body_switch() {
     Fixture fixture;
+
     fixture.pointer(0x100 + 0x2080, 0x3000);
     CHECK(fixture.read() == 1);
     CHECK(fixture.addresses[0] == 0x3000);
