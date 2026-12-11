@@ -141,6 +141,7 @@ std::vector<DeveloperMenu> g_developer_menus;
 std::vector<UiPageCallback> g_ui_pages;
 std::vector<UiMainItem> g_ui_main;
 std::vector<UiPauseItem> g_ui_pause;
+std::vector<UiPauseItem> g_ui_specials;
 int g_ui_shown = -1;
 bool g_ui_question = false;
 bool g_ui_main_menu = false;
@@ -1066,6 +1067,7 @@ void fill_api(const Host& host) {
     g_api.ui_cursor = api_ui_cursor;
     g_api.ui_sound = api_ui_sound;
     g_api.ui_pause_item = api_ui_pause_item;
+    g_api.ui_specials_item = api_ui_specials_item;
     g_api.mod_count = api_mod_count;
     g_api.mod_entry = api_mod_entry;
     g_api.mod_setting = api_mod_setting;
@@ -1295,6 +1297,9 @@ void undo(openrac_mod* mod) {
     // Its main-menu and pause items, then its pages (the last made: no other mod's id moves).
     std::erase_if(g_ui_main, [&](const UiMainItem& m) { return mod_page(mod, m.page) != nullptr; });
     std::erase_if(g_ui_pause, [&](const UiPauseItem& m) {
+        return mod_page(mod, m.page) != nullptr;
+    });
+    std::erase_if(g_ui_specials, [&](const UiPauseItem& m) {
         return mod_page(mod, m.page) != nullptr;
     });
     std::erase_if(g_ui_pages, [&](const UiPageCallback& c) { return c.mod == mod; });
@@ -1996,6 +2001,18 @@ const UiPauseItem* ui_pause_item(int index) {
     return &g_ui_pause[static_cast<std::size_t>(index)];
 }
 
+int ui_specials_item_count() {
+    return static_cast<int>(g_ui_specials.size());
+}
+
+const UiPauseItem* ui_specials_item(int index) {
+    // An index past the items names none.
+    if (index < 0 || index >= ui_specials_item_count()) {
+        return nullptr;
+    }
+    return &g_ui_specials[static_cast<std::size_t>(index)];
+}
+
 void ui_set_shown(int page, bool question_open) {
     g_ui_shown = page >= 0 && page < ui_page_count() ? page : -1;
     g_ui_question = g_ui_shown >= 0 && question_open;
@@ -2178,6 +2195,7 @@ void reset() {
     g_ui_pages.clear();
     g_ui_main.clear();
     g_ui_pause.clear();
+    g_ui_specials.clear();
     g_ui_shown = -1;
     g_ui_question = false;
     g_ui_main_menu = false;

@@ -93,6 +93,46 @@ void rac2_page_row_draw(int slot, int shown, unsigned long long colour, const ch
     rac2_print_fit(PAGE_MIDDLE, row_y(slot, shown), (uint32_t)colour, at, LINE_WIDTH);
 }
 
+/* `text` from `left`, `room` across at most (smaller when wider), at the row's top `y`. */
+static void print_left(float left, int y, unsigned long long colour, const char* text, int room) {
+    const gaddr at = line_buffer();
+    snprintf((char*)G(at), LINE_BYTES, "%s", text);
+    const int width = func_0027F198(at, -1);
+    const float scale = width > room && width > 0 ? (float)room / (float)width : 1.0f;
+    func_0027F640(
+        left,
+        (float)y + 8.0f * (1.0f - scale),
+        colour,
+        at,
+        -1,
+        scale,
+        func_0027C878(2),
+        OPENRAC_DATA(FONT_MEDIUM)
+    );
+}
+
+/* The gap kept between a list row's two texts. */
+#define PAIR_GAP 12
+
+void rac2_page_pair_draw(
+    int slot, int shown, unsigned long long colour, const char* left, const char* right
+) {
+    const gaddr at = line_buffer();
+    const int y = row_y(slot, shown);
+    const float from = (float)(PAGE_MIDDLE - LINE_WIDTH / 2);
+    /* The value keeps its width (up to half the room); the label has the rest. */
+    snprintf((char*)G(at), LINE_BYTES, "%s", right);
+    int right_width = right[0] != 0 ? func_0027F198(at, -1) : 0;
+    if (right_width > LINE_WIDTH / 2) {
+        right_width = LINE_WIDTH / 2;
+    }
+    const int left_room = LINE_WIDTH - right_width - (right_width > 0 ? PAIR_GAP : 0);
+    print_left(from, y, colour, left, left_room);
+    if (right_width > 0) {
+        print_left(from + (float)(LINE_WIDTH - right_width), y, colour, right, right_width);
+    }
+}
+
 void rac2_page_marks_draw(int top, int shown, int rows) {
     const gaddr at = line_buffer();
     snprintf((char*)G(at), LINE_BYTES, "v");

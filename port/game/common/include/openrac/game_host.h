@@ -355,7 +355,8 @@ extern const openrac_game_tools* openrac_game_tools_host;
  * openrac_front_end) shows no page of a mod's. */
 typedef struct openrac_mod_pages_host {
     /* The item whose page is on the screen now, its switch over: a main-menu item's index (0 to
-     * openrac_mod_pages_items(0) - 1), OPENRAC_MOD_PAGES_PAUSE plus a pause item's index, or -1. */
+     * openrac_mod_pages_items(0) - 1), OPENRAC_MOD_PAGES_PAUSE plus a pause item's index,
+     * OPENRAC_MOD_PAGES_SPECIALS plus a Specials item's index, or -1. */
     int (*shown)(void);
     /* Whether the title's main menu itself is on the screen, settled. */
     int (*main_menu)(void);
@@ -368,13 +369,15 @@ typedef struct openrac_mod_pages_host {
 } openrac_mod_pages_host;
 
 #define OPENRAC_MOD_PAGES_PAUSE 0x100
+#define OPENRAC_MOD_PAGES_SPECIALS 0x200
 
 extern const openrac_mod_pages_host* openrac_game_mod_pages;
 
-/* The mods' items: of the title's main menu (`pause` 0) or of the pause menu (1). Their count, and
- * item `index`'s label in the game's letters (at most `size` bytes with the end), and for a
- * main-menu item the game's item it goes after (0 New Game, 1 Load Game, 2 Options). `pause` 2
- * gives a pause item's page title instead of its label (the label when the page has none). */
+/* The mods' items: of the title's main menu (`pause` 0), of the pause menu's Options page (1) or of
+ * its Specials page (3). Their count, and item `index`'s label in the game's letters (at most
+ * `size` bytes with the end), and for a main-menu item the game's item it goes after (0 New Game,
+ * 1 Load Game, 2 Options). `pause` 2 (4 for Specials) gives the item's page title instead of its
+ * label (the label when the page has none). */
 int openrac_mod_pages_items(int pause);
 int openrac_mod_pages_label(int pause, int index, char* out, int size);
 int openrac_mod_pages_after(int index);
@@ -392,7 +395,7 @@ int openrac_moby_platinum(gaddr moby);
 int openrac_moby_obsidian(gaddr moby, uint32_t* rgb);
 
 #define OPENRAC_MOD_PAGES_TEXT 64
-#define OPENRAC_MOD_PAGES_ROWS 12
+#define OPENRAC_MOD_PAGES_ROWS 256 /* OPENRAC_UI_LIST_ITEMS_MAX */
 #define OPENRAC_MOD_PAGES_FOOTER 3
 
 /* What the page on the screen shows, in the game's letters: its title, its rows (a label, a
@@ -413,6 +416,7 @@ typedef struct openrac_mod_pages_view {
     int rows;
     int cursor;
     openrac_mod_pages_row row[OPENRAC_MOD_PAGES_ROWS];
+    int list; /* 1 for a page made with OPENRAC_UI_LIST: a label on the left, a value on the right */
     int footer_lines;
     char footer[OPENRAC_MOD_PAGES_FOOTER][OPENRAC_MOD_PAGES_TEXT];
     int asking;

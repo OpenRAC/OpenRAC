@@ -1721,6 +1721,9 @@ void update(const openrac_front_end& fe) {
  */
 namespace hosted {
 
+// The rows a list's Left and Right step: a screen of Going Commando's (RAC2_PAGE_SHOWN).
+constexpr int kListScreen = 7;
+
 struct State {
     int item = -1;    // the host's item on the screen (its shown()), -1 none
     int first = -1;   // that item's page
@@ -1733,6 +1736,10 @@ struct State {
 State h;
 
 int item_page(int item) {
+    if (item >= OPENRAC_MOD_PAGES_SPECIALS) {
+        const mods::UiPauseItem* p = mods::ui_specials_item(item - OPENRAC_MOD_PAGES_SPECIALS);
+        return p != nullptr ? p->page : -1;
+    }
     if (item >= OPENRAC_MOD_PAGES_PAUSE) {
         const mods::UiPauseItem* p = mods::ui_pause_item(item - OPENRAC_MOD_PAGES_PAUSE);
         return p != nullptr ? p->page : -1;
@@ -1834,6 +1841,32 @@ void input(const openrac_mod_pages_host& host) {
     const int page = shown_page();
     const mods::UiPage* p = mods::ui_page(page);
     if (p == nullptr) {
+        return;
+    }
+    // A list (OPENRAC_UI_LIST): Up and Down a row, around the ends; Left and Right a screen of
+    // rows, stopping at the ends; nothing else but Triangle.
+    if ((p->flags & OPENRAC_UI_LIST) != 0) {
+        const int n = static_cast<int>(p->items.size());
+        int to = p->cursor;
+        if (n > 0 && (pressed & (kUp | kDown)) != 0) {
+            to = ((p->cursor + ((pressed & kUp) != 0 ? -1 : 1)) % n + n) % n;
+        } else if (n > 0 && (pressed & (kLeft | kRight)) != 0) {
+            to = std::clamp(
+                p->cursor + ((pressed & kLeft) != 0 ? -kListScreen : kListScreen), 0, n - 1
+            );
+        }
+        if (to != p->cursor) {
+            mods::ui_set_cursor(page, to);
+            cue(host, OPENRAC_UI_SOUND_CURSOR);
+        }
+        if ((pressed & kTriangle) != 0) {
+            if ((p->flags & OPENRAC_UI_OWN_BACK) != 0) {
+                tell(OPENRAC_UI_BACK);
+            } else {
+                cue(host, OPENRAC_UI_SOUND_PAGE);
+                go_back(host);
+            }
+        }
         return;
     }
     if ((pressed & (kUp | kDown)) != 0 && !p->items.empty()) {
@@ -2081,7 +2114,9 @@ namespace mods = openrac::mods;
 const openrac_mod_pages_host* openrac_game_mod_pages = nullptr;
 
 int openrac_mod_pages_items(int pause) {
-    return pause != 0 ? mods::ui_pause_item_count() : mods::ui_main_item_count();
+    return pause == 3   ? mods::ui_specials_item_count()
+           : pause != 0 ? mods::ui_pause_item_count()
+                        : mods::ui_main_item_count();
 }
 
 int openrac_mod_pages_label(int pause, int index, char* out, int size) {
@@ -2091,14 +2126,16 @@ int openrac_mod_pages_label(int pause, int index, char* out, int size) {
     out[0] = 0;
     std::string label;
     if (pause != 0) {
-        const mods::UiPauseItem* p = mods::ui_pause_item(index);
+        const bool specials = pause == 3 || pause == 4;
+        const mods::UiPauseItem* p =
+            specials ? mods::ui_specials_item(index) : mods::ui_pause_item(index);
         if (p == nullptr) {
             return 0;
         }
         label = p->label;
-        // 2: its page's title, for a description longer than a short label.
+        // 2 (4): its page's title, for a description longer than a short label.
         if (const mods::UiPage* page = mods::ui_page(p->page);
-            pause == 2 && page != nullptr && !page->title.empty()) {
+            (pause == 2 || pause == 4) && page != nullptr && !page->title.empty()) {
             label = page->title;
         }
     } else {
@@ -2134,6 +2171,7 @@ int openrac_mod_pages_view_of(openrac_mod_pages_view* out) {
     }
     std::memset(out, 0, sizeof *out);
     put(out->title, sizeof out->title, p->title);
+    out->list = (p->flags & OPENRAC_UI_LIST) != 0 ? 1 : 0;
     const int rows = std::min<int>(static_cast<int>(p->items.size()), OPENRAC_MOD_PAGES_ROWS);
     out->rows = rows;
     out->cursor = p->cursor;
