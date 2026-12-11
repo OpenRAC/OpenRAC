@@ -352,10 +352,50 @@ std::int32_t hero_class(std::span<const std::uint8_t> ram, const ClassTables& ta
 // (extractor/moby_class.py, class_palettes; format 19).
 constexpr std::uint32_t kMobyPalette = 0x7E;
 
-int moby_palette(std::span<const std::uint8_t> ram, std::uint32_t m) {
+// Returns the palette moby `m` is drawn with: 0 for the class's own textures.
+[[nodiscard]] int moby_palette(std::span<const std::uint8_t> ram, std::uint32_t m) {
     const unsigned byte = at<std::uint8_t>(ram, m + kMobyPalette);
 
     return (byte & 0x80u) != 0 ? static_cast<int>((byte >> 4) & 7u) : 0;
+}
+
+// Returns a moby's matrix: its rotation rows at +0xC0 times `scale`, and its position `pos`;
+// none when a row has no length yet.
+std::optional<renderer::Mat4> placed_matrix(
+    std::span<const std::uint8_t> ram, std::uint32_t m, const renderer::Vec3& pos, float scale
+) {
+    const renderer::Vec3 r0 = vec3(ram, m + 0xC0);
+    const renderer::Vec3 r1 = vec3(ram, m + 0xD0);
+    const renderer::Vec3 r2 = vec3(ram, m + 0xE0);
+
+    const auto usable = [](const renderer::Vec3& r) {
+        return std::isfinite(r[0]) && std::isfinite(r[1]) && std::isfinite(r[2])
+               && r[0] * r[0] + r[1] * r[1] + r[2] * r[2] > 1.0e-6f;
+    };
+
+    // A rotation row of zero length is a moby not built yet.
+    if (!usable(r0) || !usable(r1) || !usable(r2)) {
+        return std::nullopt;  // Not built since it was made: nothing to place it by.
+    }
+
+    return renderer::Mat4{
+        r0[0] * scale,
+        r0[1] * scale,
+        r0[2] * scale,
+        0,
+        r1[0] * scale,
+        r1[1] * scale,
+        r1[2] * scale,
+        0,
+        r2[0] * scale,
+        r2[1] * scale,
+        r2[2] * scale,
+        0,
+        pos[0],
+        pos[1],
+        pos[2],
+        1
+    };
 }
 
 // Returns a moby's placement from its complete record, none when it has none yet.
@@ -391,35 +431,15 @@ std::optional<host::LiveMoby> read_live_moby(
 
     live.occlusion = at<std::uint16_t>(ram, m + 0x36);
     live.world_sphere = moby_sphere(ram, m);
-    const renderer::Vec3 r0 = vec3(ram, m + 0xC0), r1 = vec3(ram, m + 0xD0),
-                         r2 = vec3(ram, m + 0xE0);
-    const auto usable = [](const renderer::Vec3& r) {
-        return std::isfinite(r[0]) && std::isfinite(r[1]) && std::isfinite(r[2])
-               && r[0] * r[0] + r[1] * r[1] + r[2] * r[2] > 1.0e-6f;
-    };
+
+    const auto matrix = placed_matrix(ram, m, pos, scale);
 
     // A rotation row of zero length is a moby not built yet.
-    if (!usable(r0) || !usable(r1) || !usable(r2)) {
-        return std::nullopt;  // Not built since it was made: nothing to place it by.
+    if (!matrix) {
+        return std::nullopt;
     }
 
-    live.matrix =
-        {r0[0] * scale,
-         r0[1] * scale,
-         r0[2] * scale,
-         0,
-         r1[0] * scale,
-         r1[1] * scale,
-         r1[2] * scale,
-         0,
-         r2[0] * scale,
-         r2[1] * scale,
-         r2[2] * scale,
-         0,
-         pos[0],
-         pos[1],
-         pos[2],
-         1};
+    live.matrix = *matrix;
 
     return live;
 }
@@ -476,12 +496,9 @@ float colour_byte(std::span<const std::uint8_t> ram, std::uint32_t address) {
     return static_cast<float>(at<std::uint32_t>(ram, address) & 0xFF) / 255.0f;
 }
 
-// Reads the camera, the view, the fog and the live mobys of the program at `a`.
-host::GameState read_game_state(
-    std::span<const std::uint8_t> ram, const Addresses& a, const ClassTables& tables
-) {
-    host::GameState s;
-
+// Reads the camera's position and axes, and what MobyProc tests each moby's distance against,
+// into `s`.
+void read_camera(std::span<const std::uint8_t> ram, const Addresses& a, host::GameState& s) {
     s.camera_position = vec3(ram, a.camera_rows - kEyeBeforeRows);
     s.forward = vec3(ram, a.camera_rows);
     s.left = vec3(ram, a.camera_rows + 0x10);
@@ -503,7 +520,10 @@ host::GameState read_game_state(
         moby_view.draw_cap = at<std::int32_t>(ram, a.moby_cap);
         s.moby_view = moby_view;
     }
+}
 
+// Reads the field of view and the focal lengths into `s`, each only when it is in a sane range.
+void read_lens(std::span<const std::uint8_t> ram, const Addresses& a, host::GameState& s) {
     const float tx = at<float>(ram, a.view_context + kTanX);
     const float ty = at<float>(ram, a.view_context + kTanY);
 
@@ -522,7 +542,10 @@ host::GameState read_game_state(
         s.focal_x = fx;
         s.focal_y = fy;
     }
+}
 
+// Reads the fog's colour and distances and the background colour into `s`.
+void read_fog(std::span<const std::uint8_t> ram, const Addresses& a, host::GameState& s) {
     // The fog colour's three channels, one word each.
     for (std::uint32_t c = 0; c < 3; ++c) {
         s.fog_colour[c] = colour_byte(ram, a.view_context + kFogColour + 4 * c);
@@ -540,7 +563,16 @@ host::GameState read_game_state(
     }
 
     s.background_colour = background;
+}
 
+// Appends the drawn parts of each live moby of the program's moby table to `mobys`; nothing when
+// the table is empty, out of memory or not whole records.
+void read_moby_table(
+    std::span<const std::uint8_t> ram,
+    const Addresses& a,
+    const ClassTables& tables,
+    std::vector<host::LiveMoby>& mobys
+) {
     // The table starts at the word before moby_first (the mobys the level places); moby_first is
     // where the spawned ones begin, as in Going Commando.
     const auto ram_size = static_cast<std::uint32_t>(ram.size());
@@ -558,7 +590,7 @@ host::GameState read_game_state(
 
     // A table that is empty, out of memory or not whole records has no mobys to read.
     if (first == 0 || end <= first || end > ram.size() || (end - first) % 0x100 != 0) {
-        return s;
+        return;
     }
 
     // Each 0x100-byte record of the table.
@@ -570,9 +602,21 @@ host::GameState read_game_state(
 
         // A record not built yet is left out.
         if (const auto live = read_live_moby(ram, m, tables)) {
-            add_drawn_parts(ram, *live, s.mobys);
+            add_drawn_parts(ram, *live, mobys);
         }
     }
+}
+
+// Reads the camera, the view, the fog and the live mobys of the program at `a`.
+host::GameState read_game_state(
+    std::span<const std::uint8_t> ram, const Addresses& a, const ClassTables& tables
+) {
+    host::GameState s;
+
+    read_camera(ram, a, s);
+    read_lens(ram, a, s);
+    read_fog(ram, a, s);
+    read_moby_table(ram, a, tables, s.mobys);
 
     return s;
 }
@@ -596,13 +640,15 @@ constexpr std::int32_t kShipPaints = 32;
 class Profile final : public host::GameProfile {
 public:
     // Builds the profile over `release`'s addresses, kept by reference.
-    explicit constexpr Profile(const Release& release) : release_(release) {}
+    explicit constexpr Profile(const Release& release) : m_release(release) {}
 
-    host::GameState read_state(std::span<const std::uint8_t> ram, int level) const override {
+    [[nodiscard]] host::GameState read_state(
+        std::span<const std::uint8_t> ram, int level
+    ) const override {
         return read_game_state(ram, addresses(level), class_tables());
     }
 
-    std::optional<host::LiveMoby> read_moby(
+    [[nodiscard]] std::optional<host::LiveMoby> read_moby(
         std::span<const std::uint8_t> ram, std::uint32_t moby
     ) const override {
         return read_live_moby(ram, moby, class_tables());
@@ -626,26 +672,26 @@ public:
         return host::moby_proc_distance_fade(moby, state);
     }
 
-    bool sends_display_list() const override { return true; }
+    [[nodiscard]] bool sends_display_list() const override { return true; }
 
     // The pause menu's Skins page draws its armour preview (MobyProc on a list of its own, four
     // mobys at 0x00583000) over its panels, as Going Commando's Ship Shack draws its ship: the 2D
     // before the first such moby goes under it. Without the split the kept frame and the panels
     // were drawn over the preview and its box stayed empty.
-    bool own_mobys_split_the_2d() const override { return true; }
+    [[nodiscard]] bool own_mobys_split_the_2d() const override { return true; }
 
     // A moby the game draws with a camera of its own into a buffer narrower than the picture goes
     // into that texture, as Going Commando's cockpit screen draws Fizzwidget: Starship Phoenix's
     // opening has Sasha on the comm link, drawn into a buffer with a camera of its own. Placed in
     // the world she stood in front of the ship's exterior and in the hangar.
-    bool own_mobys_into_narrow_buffers() const override { return true; }
+    [[nodiscard]] bool own_mobys_into_narrow_buffers() const override { return true; }
 
     // GetEffectTex's frame copies (Veldin's 0x00404040 and the other levels' copies): handles -1
     // and -2 give the frame shrunk into a 256 x 256 PSMCT16 buffer (TEX0 0x6_2021_0000 over its
     // block), -3 and -4 into a 64 x 64 one (0x5_9820_4000), both with TCC and no CLUT. Galactic
     // Rangers' dropship (class 6877, its draw callback 0x003C8D60) draws its thrusters' heat haze
     // with the first. The frontend also requires that no image was sent to the block.
-    bool frame_copy_texture(std::uint64_t tex0) const override {
+    [[nodiscard]] bool frame_copy_texture(std::uint64_t tex0) const override {
         const std::uint64_t shape = tex0 & ~std::uint64_t{0x3FFF};  // all but TBP0
 
         return shape == 0x620210000ull || shape == 0x598204000ull;
@@ -653,23 +699,23 @@ public:
 
     // The levels are extracted for the port (extractor/extract.py port: --levels), and drawn natively
     // from them (host/render.c). The boot program's title and menus draw no world: a picture.
-    bool has_levels() const override { return true; }
+    [[nodiscard]] bool has_levels() const override { return true; }
 
-    bool has_title_world() const override { return false; }
+    [[nodiscard]] bool has_title_world() const override { return false; }
 
     // The loading screen (the boot program in mode 6, 0x003C3BB8) draws the ship's scene's mobys of
     // the boot program's table through MobyProc's draw side (host/render.c): their classes are the
     // scene pack's, exported as level 97 (extractor/level.py load_wad_loading).
-    int loading_world() const override { return 97; }
+    [[nodiscard]] int loading_world() const override { return 97; }
 
     // Level 39 is the multiplayer menus (the multiplayer executable's, host/mp.c): its picture is
     // the 2D path alone, as the title's.
-    bool level_is_menus(int number) const override { return number == 39; }
+    [[nodiscard]] bool level_is_menus(int number) const override { return number == 39; }
 
     // The front end's menus are 2D alone (the picture behind them is a 2D record, picture.c): no
     // world camera, so its ticks get the frames between ticks by this, the 2D the tick recorded
     // drawn again at the player's frame rate, as Going Commando's menus get them for their camera.
-    bool frames_between_without_camera() const override { return true; }
+    [[nodiscard]] bool frames_between_without_camera() const override { return true; }
 
     // The buffer the frame is drawn in: block 0x1E00 (FBP 0xF0, the front end's register packet at
     // 0x00142120), past the 512-line display buffer, as PAL Going Commando's. Not where the
@@ -677,36 +723,38 @@ public:
     // square and copied into the picture's middle, and what spans the whole window in a picture
     // wider than 4:3 (the clears, the menu's darkening, the background's sides) stopped at its
     // edges.
-    std::uint32_t draw_buffer_block() const override { return release_.draw_buffer_block; }
+    [[nodiscard]] std::uint32_t draw_buffer_block() const override {
+        return m_release.draw_buffer_block;
+    }
 
     // Going Commando's: the frames at +0x40, the sequences at +0x42, the keys at +0x58 and the
     // pose layer link at +0x50 (structs/moby.h; MobyProc reads them there).
-    std::uint32_t moby_anim_fields() const override { return 0x40; }
+    [[nodiscard]] std::uint32_t moby_anim_fields() const override { return 0x40; }
 
     // Going Commando's pose layers: the joint records sit at +0x10 (moby_anim_layer_new
     // func_L01_00439CB8, moby_pose_build func_L01_0043E8D0), not keys; a layer blending from a
     // snapshot points its record slot at the snapshot.
-    bool moby_layer_records() const override { return true; }
+    [[nodiscard]] bool moby_layer_records() const override { return true; }
 
     // The glow word MobyProc copies to its job: +0x78 (boot 0x003CCD38, lw a2 0x78($fp)), as Going
     // Commando's; the bangles' word is +0x7C there too (0x003CBEDC).
-    std::uint32_t moby_glow_word() const override { return 0x78; }
+    [[nodiscard]] std::uint32_t moby_glow_word() const override { return 0x78; }
 
     // The update function at +0x64, the pvars at +0x68 and the rotation (angles x, y, z) at
     // +0xF0, as Going Commando's (host/play.c; rac3-decomp's structs/moby.h: update, pvar and
     // rotation), where Ratchet & Clank's are +0x74, +0x78 and +0x40.
-    std::uint32_t moby_update() const override { return 0x64; }
+    [[nodiscard]] std::uint32_t moby_update() const override { return 0x64; }
 
-    std::uint32_t moby_pvars() const override { return 0x68; }
+    [[nodiscard]] std::uint32_t moby_pvars() const override { return 0x68; }
 
-    std::uint32_t moby_rotation() const override { return 0xF0; }
+    [[nodiscard]] std::uint32_t moby_rotation() const override { return 0xF0; }
 
     // The hero's record, D_001A4BE0 (the hero code's base: his position at +0x80, 0x001A4C60),
     // whose short at +0x36E counts the updates off the ground (D_001A4F4E, hero_air_frames; read
     // as lh 0x36E in the levels' hero code).
-    std::uint32_t hero_state() const override { return 0x001A4BE0u; }
+    [[nodiscard]] std::uint32_t hero_state() const override { return 0x001A4BE0u; }
 
-    std::uint32_t hero_air_frames() const override { return 0x36E; }
+    [[nodiscard]] std::uint32_t hero_air_frames() const override { return 0x36E; }
 
     // The mobys' shadows are Going Commando's (game/rac2/profile.cpp): shadow volumes that MobyProc
     // queues for the mobys with mode 0x400 and a slab across their up axis (+0x70 the offset, +0x74
@@ -715,25 +763,25 @@ public:
     // from the loaded level's copy of Going Commando's 0x1B1B90: Veldin's 0x001E0070 (MobyProc
     // 0x00441C8C; slot 0 aimed by 0x0043AB98, Going Commando's func_0029FFB8), the multiplayer
     // maps' 0x002935A0 (level 39's MobyProc, 0x005B26DC).
-    std::uint32_t shadow_directions() const override {
+    [[nodiscard]] std::uint32_t shadow_directions() const override {
         const int program = openrac_guest_overlay();
 
         // The multiplayer maps read level 39's copy, relocated to the map loaded.
         if (program >= kFirstMultiplayer && program < static_cast<int>(std::size(kPal.levels))) {
             return openrac_relocate_level_data(
-                kFirstMultiplayer, release_.multiplayer_shadow_directions
+                kFirstMultiplayer, m_release.multiplayer_shadow_directions
             );
         }
 
         // The single-player levels read Veldin's copy, relocated to the level loaded.
         if (program >= 1 && program < kFirstMultiplayer) {
-            return openrac_relocate_level_data(1, release_.veldin_shadow_directions);
+            return openrac_relocate_level_data(1, m_release.veldin_shadow_directions);
         }
 
-        return release_.veldin_shadow_directions;  // no level: the window reads none
+        return m_release.veldin_shadow_directions;  // no level: the window reads none
     }
 
-    bool shadow_slab_on_up_axis() const override { return true; }
+    [[nodiscard]] bool shadow_slab_on_up_axis() const override { return true; }
 
     // The light bank MobyProc sends to the scratchpad (toSPR, 0x50 quadwords: 16 directional sets,
     // then 8 point lights), Going Commando's D_001C2740 (21c7d4f03): filled from the gameplay file
@@ -741,20 +789,20 @@ public:
     // (boot MobyProc 0x003CB8F8, Veldin's 0x00441CD8, level 39's 0x005B272C), which the boot
     // program's address does not relocate to: the loaded program's, by its level, as
     // shadow_directions.
-    std::uint32_t light_bank() const override {
+    [[nodiscard]] std::uint32_t light_bank() const override {
         const int program = openrac_guest_overlay();
 
         // The multiplayer maps read level 39's copy, relocated to the map loaded.
         if (program >= kFirstMultiplayer && program < static_cast<int>(std::size(kPal.levels))) {
-            return openrac_relocate_level_data(kFirstMultiplayer, release_.multiplayer_light_bank);
+            return openrac_relocate_level_data(kFirstMultiplayer, m_release.multiplayer_light_bank);
         }
 
         // The single-player levels read Veldin's copy, relocated to the level loaded.
         if (program >= 1 && program < kFirstMultiplayer) {
-            return openrac_relocate_level_data(1, release_.veldin_light_bank);
+            return openrac_relocate_level_data(1, m_release.veldin_light_bank);
         }
 
-        return release_.boot_light_bank;  // the boot program and frontbin
+        return m_release.boot_light_bank;  // the boot program and frontbin
     }
 
     // The occlusion mask MobyProc tests each moby's word (+0x36) against: a level program's is
@@ -763,13 +811,13 @@ public:
     // outside a cell. The loading screen between planets is the boot program's (mode 6, its
     // MobyProc at 0x003CB8F8): culled by the levels' copy, unloaded and zero there, every part of
     // the ship (word 0x7F80, "always") was left out, and only its engines' effects were drawn.
-    std::uint32_t occlusion_mask() const override {
+    [[nodiscard]] std::uint32_t occlusion_mask() const override {
         const int program = openrac_guest_overlay();
 
         // The multiplayer maps test against level 39's mask, relocated to the map loaded.
         if (multiplayer()) {
             // A map's: level 39's mask (MobyProc's group masks, 0x0025F580), relocated.
-            return openrac_relocate_level_data(kFirstMultiplayer, release_.multiplayer_occlusion);
+            return openrac_relocate_level_data(kFirstMultiplayer, m_release.multiplayer_occlusion);
         }
 
         // A single-player level's mask is the front end's own relocated copy, so none is named
@@ -778,14 +826,14 @@ public:
             return 0;  // a level's, the front end's relocated
         }
 
-        return release_.boot_occlusion;  // the boot program and frontbin
+        return m_release.boot_occlusion;  // the boot program and frontbin
     }
 
     // The loaded level's class tables (read_live_moby): Veldin's, relocated as shadow_directions.
     // The class numbers sit at the same distance past the slots' data in every level's copy. The
     // multiplayer maps keep theirs elsewhere (level 40's 0x0026DD80): not read, their mobys are
     // drawn by their numbers.
-    ClassTables class_tables() const {
+    [[nodiscard]] ClassTables class_tables() const {
         const int program = openrac_guest_overlay();
 
         // Only the single-player levels' class tables are read; the boot program and the maps have
@@ -794,42 +842,44 @@ public:
             return {};
         }
 
-        const std::uint32_t data = openrac_relocate_level_data(1, release_.veldin_class_data);
+        const std::uint32_t data = openrac_relocate_level_data(1, m_release.veldin_class_data);
 
-        return {data, data + (release_.veldin_class_numbers - release_.veldin_class_data)};
+        return {data, data + (m_release.veldin_class_numbers - m_release.veldin_class_data)};
     }
 
     // MobyProc lights each moby by the bank's point lights in reach as a third light, and the
     // terrain pass adds them (Veldin's 0x004B27B8 stands where Going Commando's
     // PatchTfragVertexLighting, func_002F0468, does): Going Commando's 968b9d4b0 and 4b309652b.
-    bool mobys_take_point_lights() const override { return true; }
+    [[nodiscard]] bool mobys_take_point_lights() const override { return true; }
 
-    bool terrain_takes_point_lights() const override { return true; }
+    [[nodiscard]] bool terrain_takes_point_lights() const override { return true; }
 
     // The paint job on his ship, the one texture_slot_load loaded (Going Commando's 9d978896b):
     // the scene binds that variant of the ship's picture.
-    int texture_variant(std::span<const std::uint8_t> ram) const override {
+    [[nodiscard]] int texture_variant(std::span<const std::uint8_t> ram) const override {
         const auto paint = at<std::int32_t>(ram, kShipPaint);
 
         return paint >= 0 && paint < kShipPaints ? paint : -1;
     }
 
     // The gameplay subjects enhanced lighting gives its rim (Going Commando's 3741a2d76).
-    bool gameplay_essential(int class_id) const override { return essential_moby(class_id); }
+    [[nodiscard]] bool gameplay_essential(int class_id) const override {
+        return essential_moby(class_id);
+    }
 
-    bool every_moby_casts_shadow() const override { return true; }
+    [[nodiscard]] bool every_moby_casts_shadow() const override { return true; }
 
     // A level's game mode (host/tools.c): 2 a level's scene, as Going Commando numbers them and
     // hero_camera_allowed refuses the hero camera in; 4 the overlay modes (the pause menus and the
     // quick-select pause, overlay_update), over the world as it was paused.
-    std::optional<std::uint32_t> cutscene_mode() const override { return 2; }
+    [[nodiscard]] std::optional<std::uint32_t> cutscene_mode() const override { return 2; }
 
-    std::optional<std::uint32_t> pause_mode() const override { return 4; }
+    [[nodiscard]] std::optional<std::uint32_t> pause_mode() const override { return 4; }
 
     // A frame between ticks moves each effect quad and particle that carries an id (PartProc's
     // pool slot, host/render.c) part way from its last tick's place, with the mobys' fraction, as
     // Going Commando's.
-    bool interpolates_effect_quads() const override { return true; }
+    [[nodiscard]] bool interpolates_effect_quads() const override { return true; }
 
     // The ties' and shrubs' words, named in Veldin's program and relocated to the loaded level's
     // copy (scenery_matrices_level): the ties' matrices gp + 0x462C and records gp + 0x4624 (the
@@ -844,16 +894,18 @@ public:
     // The multiplayer maps keep theirs in level 39's copy of the same code (the tie pass
     // func_L39_005F62A0 reads the ties' matrices at 0x0024C9EC; paired with Veldin's instruction by
     // instruction), relocated to the map loaded.
-    std::array<std::uint32_t, 4> scenery_matrices() const override {
-        return multiplayer() ? release_.multiplayer_scenery_matrices : release_.scenery_matrices;
+    [[nodiscard]] std::array<std::uint32_t, 4> scenery_matrices() const override {
+        return multiplayer() ? m_release.multiplayer_scenery_matrices : m_release.scenery_matrices;
     }
 
-    int scenery_matrices_level() const override { return multiplayer() ? kFirstMultiplayer : 1; }
+    [[nodiscard]] int scenery_matrices_level() const override {
+        return multiplayer() ? kFirstMultiplayer : 1;
+    }
 
-    std::uint32_t tie_cap_after_records() const override { return 0x40; }
+    [[nodiscard]] std::uint32_t tie_cap_after_records() const override { return 0x40; }
 
     // The pad's read (boot 0x003A31C8): |byte - 0x7F| from 0x30, over 76, as Going Commando's.
-    std::array<int, 2> stick_dead_zone() const override { return {0x30, 0x4C}; }
+    [[nodiscard]] std::array<int, 2> stick_dead_zone() const override { return {0x30, 0x4C}; }
 
 private:
     // A multiplayer map (40 and up) is loaded: level 39's copies of the engine, relocated.
@@ -866,15 +918,15 @@ private:
 
     // Returns the addresses of program `level`, or the boot program's for frontbin and a level with
     // none.
-    const Addresses& addresses(int level) const {
-        return level >= 0 && static_cast<std::size_t>(level) < std::size(release_.levels)
-                       && release_.levels[level].camera_rows != 0
-                   ? release_.levels[level]
-                   : release_.boot;  // the boot program, and frontbin (kFrontbinOverlay)
+    [[nodiscard]] const Addresses& addresses(int level) const {
+        return level >= 0 && static_cast<std::size_t>(level) < std::size(m_release.levels)
+                       && m_release.levels[level].camera_rows != 0
+                   ? m_release.levels[level]
+                   : m_release.boot;  // the boot program, and frontbin (kFrontbinOverlay)
     }
 
     // The release's addresses, a constant that outlives the profile.
-    const Release& release_;
+    const Release& m_release;
 };
 
 static_assert(kFrontbinOverlay >= static_cast<int>(std::size(kPal.levels)));
