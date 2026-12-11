@@ -76,10 +76,10 @@ struct Stream {
     // A call written whose list is not written yet: its number in the file, the list pointer
     // then, where the walk found the tag there (kEnd: not yet), and the lists written since.
     struct Pending {
-        std::uint32_t index = 0;
-        std::uint32_t place = 0;
-        std::uint32_t offset = 0;
-        int lists = 0;
+        std::uint32_t index = 0;   // The call's number among the file's "ORLQ" records.
+        std::uint32_t place = 0;   // The list pointer at the call, as a DMA tag address.
+        std::uint32_t offset = 0;  // Where the walk found the tag there; kEnd until it does.
+        int lists = 0;             // The lists written since the call.
     };
 
     std::vector<Pending> pending;  // The calls waiting for their list.
@@ -105,6 +105,7 @@ Stream* stream() {
             return static_cast<Stream*>(nullptr);
         }
 
+        // The file's 8-byte magic (list_stream.h).
         std::fwrite("ORLSTRM1", 1, 8, owned.file.get());
         return &owned;
     }();
@@ -124,6 +125,7 @@ void put_u32(std::array<std::uint8_t, kHeadBytes>& out, std::size_t at, std::uin
 void put(Stream* s, const char* kind, std::span<const std::uint8_t> data) {
     std::array<std::uint8_t, kHeadBytes> head{};
 
+    // The head's four words: the kind, the tick, the level and the size, at bytes 0, 4, 8 and 12.
     std::memcpy(head.data(), kind, 4);
     put_u32(head, 4, s->tick);
     put_u32(head, 8, static_cast<std::uint32_t>(s->level));
@@ -303,6 +305,7 @@ void write_call(
         put_word(out, v);
     }
 
+    // `ranges` holds pairs of address and size.
     put_word(out, static_cast<std::uint32_t>(ranges.size() / 2));
     std::size_t at = 0;
 

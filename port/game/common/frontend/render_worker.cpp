@@ -32,9 +32,11 @@ std::string report_failure(
     crash::breadcrumb(crash::BreadcrumbThread::Render, "render job failed", frame);
     std::string diagnostic;
 
+    // Formatting can throw (out of memory); the fallback message then stands in for the diagnostic.
     try {
         std::string_view source = submitted_at.file_name();
 
+        // The log names the source file alone, not its folder.
         if (const auto separator = source.find_last_of("/\\");
             separator != std::string_view::npos) {
             source.remove_prefix(separator + 1);
@@ -75,6 +77,7 @@ std::fenv_t capture_environment() {
 RenderWorker::RenderWorker() : m_environment(capture_environment()), m_thread([this] { run(); }) {}
 
 RenderWorker::~RenderWorker() {
+    // Wait for the last job, then tell the worker to stop; the notify comes after the lock goes.
     {
         std::unique_lock lock(m_mutex);
         m_changed.wait(lock, [this] { return !m_busy; });
@@ -126,6 +129,7 @@ bool RenderWorker::finish(std::string& error) {
     std::unique_lock lock(m_mutex);
 
     m_changed.wait(lock, [this] { return !m_busy; });
+    // No failure clears the caller's message.
     error = m_failure ? failure_message(*m_failure) : "";
 
     return !m_failure;

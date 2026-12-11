@@ -17,6 +17,9 @@
 
 namespace openrac::frontend {
 
+// The bytes the game handed over, by RAM address, as they were when handed over.
+//
+// Copyable; owns its copies. Game thread only.
 class GameImageSources {
 public:
     // Keeps `size` bytes at game address `address` of `ram` (game memory, its addresses as
@@ -31,22 +34,25 @@ public:
     // again.
     std::uint64_t generation() const { return m_generation; }
 
+    // The bytes kept in all.
     std::size_t bytes() const { return m_bytes; }
 
+    // Lets everything kept go.
     void clear();
 
     // Past this, keeping more lets the earliest go first (a game keeps a few hundred KB).
     static constexpr std::size_t kMaxBytes = std::size_t{64} << 20;
 
 private:
+    // One run of bytes handed over.
     struct Kept {
-        std::vector<std::uint8_t> bytes;
-        std::uint64_t order = 0;
+        std::vector<std::uint8_t> bytes;  // The bytes as they were when kept.
+        std::uint64_t order = 0;          // The generation it was kept at; lower is earlier.
     };
 
     std::map<std::uint32_t, Kept> m_kept;  // by RAM address
-    std::size_t m_bytes = 0;
-    std::uint64_t m_generation = 0;
+    std::size_t m_bytes = 0;               // The bytes of every run kept, added up.
+    std::uint64_t m_generation = 0;        // Counts each keep and clear.
 };
 
 // The process's kept sources: what openrac_game_image_keep fills and the 2D layer's image cache

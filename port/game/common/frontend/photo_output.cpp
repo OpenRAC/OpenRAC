@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
+// What photo mode's Enter saves (photo_output.h): the arithmetic of the photo's and the frame's
+// sizes, and the bars a shape cuts off.
 
 #include "game/common/frontend/photo_output.h"
 
@@ -83,6 +86,7 @@ Plan plan(int size, int shape, int box_width, int box_height, const Limits& limi
 
     // Past the device's limits, the frame and the photo shrink together.
     const double longest = std::max(frame_width, frame_height);
+    // A limit of 0 is no limit.
     const double fit_side = limits.largest_side > 0 ? limits.largest_side / longest : 1.0;
 
     const double fit_pixels = limits.most_pixels > 0.0

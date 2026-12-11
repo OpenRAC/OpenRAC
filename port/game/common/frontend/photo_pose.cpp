@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
+// Photo mode's poses (photo_pose.h): the hero's sequences read from his class in game memory, a
+// frame of one evaluated to joint matrices, and the blend between poses. Game thread only, but for
+// hero_pose_count.
 
 #include "game/common/frontend/photo_pose.h"
 
@@ -16,9 +20,12 @@
 namespace openrac::frontend {
 namespace {
 
+// One joint's matrix, as the kept scene holds it.
 using Columns = scene::LevelScene::JointColumns;
 
 constexpr float kBlendSeconds = 0.35f;  // a change of pose
+
+// The address bits of a pointer in game memory; the top three pick a view of it (assumed).
 constexpr std::uint32_t kAddress = 0x1FFFFFFFu;
 
 // The pose drawn last, the game's own under it, and the blend between two.
@@ -32,15 +39,20 @@ struct PoseState {
     float t = 1.0f;                // 0 to 1: the blend, done at 1
 };
 
+// The pose drawn last and its blend. Game thread only.
 PoseState g_pose;
+
+// Atomic; written by pose_hero, read from any thread.
 std::atomic<int> g_count{0};  // hero_pose_count
 
+// The game's memory as bytes, its addresses as offsets.
 std::span<const std::uint8_t> ram() {
     const runtime::Memory& m = runtime::Memory::get();
 
     return {m.base(), m.ram_size()};
 }
 
+// The `T` at `at` in `bytes`, or a zero `T` when it is not all inside.
 template <typename T>
 T read(std::span<const std::uint8_t> bytes, std::uint32_t at) {
     T v{};
@@ -69,6 +81,8 @@ std::optional<std::size_t> hero_of(const Kept& kept) {
 // The hero's class's sequence `sequence`: its address and its frame count.
 std::optional<std::pair<std::uint32_t, int>> sequence_of(std::uint32_t hero, int sequence) {
     const auto bytes = ram();
+    // The class is at moby +0x24 (seen in game code: MobyAnimEval, scene/moby_pose.h); its sequence
+    // count is the byte at +0x0C, its sequence table at +0x48 (assumed).
     const std::uint32_t cls = read<std::uint32_t>(bytes, hero + 0x24) & kAddress;
 
     // No class, or past its sequences.
@@ -79,7 +93,7 @@ std::optional<std::pair<std::uint32_t, int>> sequence_of(std::uint32_t hero, int
     const std::uint32_t entry =
         read<std::uint32_t>(bytes, cls + 0x48 + 4u * static_cast<std::uint32_t>(sequence))
         & kAddress;
-    const int count = read<std::uint8_t>(bytes, entry + 0x10);
+    const int count = read<std::uint8_t>(bytes, entry + 0x10);  // frame count (assumed)
 
     // An empty sequence.
     if (entry == 0 || count < 1) {
@@ -105,6 +119,7 @@ std::vector<Columns> posed(std::uint32_t hero, const PoseChoice& choice) {
     const int i = std::min(static_cast<int>(at), count - 1);
     const int next = std::min(i + 1, count - 1);
 
+    // The class's joint count, the byte at +0x08 (seen in game code: MobyAnimEval).
     const std::size_t joints =
         read<std::uint8_t>(bytes, (read<std::uint32_t>(bytes, hero + 0x24) & kAddress) + 0x08);
     scene::AnimKeys keys;
@@ -136,6 +151,7 @@ std::vector<Columns> posed(std::uint32_t hero, const PoseChoice& choice) {
             c[4 * k + 3] = 0.0f;
         }
 
+        // The translation, 1024 to a mesh unit (assumed).
         c[12] = f[3][0] / 1024.0f;
         c[13] = f[3][1] / 1024.0f;
         c[14] = f[3][2] / 1024.0f;
@@ -158,6 +174,7 @@ int readable_poses(std::uint32_t hero, std::uint32_t cls) {
 
     checked = cls;
     count = 0;
+    // No class has no sequences.
     const auto seq = cls == 0 ? std::nullopt : sequence_of(hero, 0);
 
     // No first sequence.
@@ -176,6 +193,7 @@ int readable_poses(std::uint32_t hero, std::uint32_t cls) {
     return count;
 }
 
+// Whether `a` and `b` ask for the same pose (none being the game's own).
 bool same(const std::optional<PoseChoice>& a, const std::optional<PoseChoice>& b) {
     return a.has_value() == b.has_value()
            && (!a || (a->sequence == b->sequence && a->frame == b->frame));
@@ -212,6 +230,7 @@ void pose_hero(Kept& kept, std::optional<PoseChoice> choice, float seconds) {
     }
 
     const std::uint32_t hero = kept.addresses[*i];
+    // The hero's class, at moby +0x24 (seen in game code: MobyAnimEval).
     const std::uint32_t cls = read<std::uint32_t>(ram(), hero + 0x24) & kAddress;
 
     g_count.store(readable_poses(hero, cls), std::memory_order_relaxed);
@@ -247,6 +266,7 @@ void pose_hero(Kept& kept, std::optional<PoseChoice> choice, float seconds) {
     }
 
     g_pose.t = std::min(1.0f, g_pose.t + std::max(seconds, 0.0f) / kBlendSeconds);
+    // A pose asked for, or the game's own to go back to.
     std::vector<Columns> target = choice ? posed(hero, *choice) : g_pose.game;
 
     // Unreadable: the game's own.
@@ -254,6 +274,7 @@ void pose_hero(Kept& kept, std::optional<PoseChoice> choice, float seconds) {
         target = g_pose.game;
     }
 
+    // Smoothstep: no jump where the blend starts or stops.
     const float t = g_pose.t * g_pose.t * (3.0f - 2.0f * g_pose.t);
     std::vector<Columns> pose = target;
 

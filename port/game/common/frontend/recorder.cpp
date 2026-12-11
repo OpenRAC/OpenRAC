@@ -23,19 +23,25 @@
 namespace openrac::frontend::recorder {
 namespace {
 
+// Decodes a game image for the recording; set by the window (set_image_resolver), read on the
+// game's thread.
 ImageResolver g_resolver;
 
+// Returns the blend the low byte of `blend` names, or Mix for a value past the last blend.
 renderer::BlendMode blend_mode(int blend) {
     const int mode = blend & 0xFF;
 
+    // A value the renderer has no blend for draws as Mix.
     return mode >= 0 && mode <= static_cast<int>(renderer::BlendMode::Multiply)
                ? static_cast<renderer::BlendMode>(mode)
                : renderer::BlendMode::Mix;
 }
 
+// Gives the command `rect` (x0, y0, x1, y1), or the whole screen when `rect` is null.
 void set_rect(renderer::FrameCommand& c, const float* rect) {
     c.whole = rect == nullptr;
 
+    // A rectangle is copied; none leaves the command whole.
     if (rect != nullptr) {
         std::copy(rect, rect + 4, c.rect.begin());
     }
@@ -45,7 +51,9 @@ void set_rect(renderer::FrameCommand& c, const float* rect) {
 std::uint32_t keep_image(const renderer::UiImage& found) {
     auto& images = g->recorder.open().images;
 
+    // An image already kept is found by its hash and pixels, and its index reused.
     for (std::size_t i = 0; i < images.size(); ++i) {
+        // This image is the one kept at `i`.
         if (images[i].hash == found.hash && images[i].image == found.image) {
             return static_cast<std::uint32_t>(i);
         }
@@ -56,6 +64,8 @@ std::uint32_t keep_image(const renderer::UiImage& found) {
     return static_cast<std::uint32_t>(images.size() - 1);
 }
 
+// Returns true when the recorder draws the game's 2D natively: a window is open and
+// OPENRAC_UI_REPLAY is off.
 bool native() {
     // OPENRAC_UI_REPLAY draws the game's own packets instead, for comparing.
     static const bool on = !env::flag(env::Var::UiReplay);
@@ -81,12 +91,14 @@ renderer::UiImage resolve_image(
 }
 
 void begin() {
+    // With no window open there is no recording to add to.
     if (g) {
         g->recorder.close();
     }
 }
 
 void end() {
+    // With no window open there is no recording to add to.
     if (g) {
         g->recorder.close();
     }
@@ -100,12 +112,14 @@ void list_begin(gaddr root) {
 }
 
 void anchor(gaddr list_cursor) {
+    // With no window open there is no recording to add to.
     if (g) {
         g->recorder.set_anchor(list_cursor);
     }
 }
 
 void world(unsigned layers) {
+    // With no window open there is no recording to add to.
     if (g) {
         renderer::FrameCommand c;
 
@@ -116,6 +130,7 @@ void world(unsigned layers) {
 }
 
 void world_mobys() {
+    // With no window open there is no recording to add to.
     if (g) {
         renderer::FrameCommand c;
 
@@ -125,6 +140,7 @@ void world_mobys() {
 }
 
 bool mobys(std::span<const std::uint8_t> ram, gaddr list, int count) {
+    // No window, or a count the command's 16 bits cannot hold.
     if (!g || count <= 0 || count > 0xFFFF) {
         return false;
     }
@@ -133,6 +149,7 @@ bool mobys(std::span<const std::uint8_t> ram, gaddr list, int count) {
     renderer::FrameCommand c;
 
     c.op = renderer::FrameOp::Mobys;
+    // The count in bits 32-47, the list's address in the low 32.
     c.value = (static_cast<std::uint64_t>(count) & 0xFFFFu) << 32 | list;
     g->recorder.push(c);
 
@@ -140,6 +157,7 @@ bool mobys(std::span<const std::uint8_t> ram, gaddr list, int count) {
 }
 
 bool ui_item(std::span<const std::uint8_t> ram, const openrac_game_ui_item& item) {
+    // The game's own packets draw it instead (OPENRAC_UI_REPLAY), or no window is open.
     if (!native()) {
         return false;
     }
@@ -152,19 +170,24 @@ bool ui_item(std::span<const std::uint8_t> ram, const openrac_game_ui_item& item
     std::memcpy(out.v, item.v, sizeof(out.v));
     std::memcpy(out.rgba, item.rgba, sizeof(out.rgba));
     std::memcpy(out.clip, item.clip, sizeof(out.clip));
+    // An item that names no screen is on the console's 512 by 448 (assumed).
     out.screen_width = item.screen_width > 0.0f ? item.screen_width : 512.0f;
     out.screen_height = item.screen_height > 0.0f ? item.screen_height : 448.0f;
     out.flags = item.flags;
     out.side = item.side;
+    // A place means something only for an item placed beside the picture.
     out.place = item.side != 0.0f ? item.place : 0u;
 
+    // A textured item needs its image decoded; a flat one has none.
     if ((item.flags & OPENRAC_UI_FLAT) == 0) {
+        // No resolver: the item is left to the game's own packets.
         if (!g_resolver) {
             return false;
         }
 
         const renderer::UiImage found = g_resolver(ram, item.image);
 
+        // An image that cannot be decoded leaves the item to the game.
         if (!found.image) {
             return false;
         }
@@ -185,6 +208,7 @@ bool ui_item(std::span<const std::uint8_t> ram, const openrac_game_ui_item& item
 }
 
 bool ui_quad(const openrac_game_ui_rect& quad) {
+    // The game's own packets draw it instead (OPENRAC_UI_REPLAY), or no window is open.
     if (!native()) {
         return false;
     }
@@ -202,6 +226,7 @@ bool ui_quad(const openrac_game_ui_rect& quad) {
 }
 
 void effect_quad(std::uint32_t marker) {
+    // Marker 0 names no effect; with no window there is no recording.
     if (g && marker != 0) {
         renderer::FrameCommand c;
 
@@ -212,6 +237,8 @@ void effect_quad(std::uint32_t marker) {
 }
 
 bool strip(std::span<const std::uint8_t> ram, const openrac_frame_strip_desc& d) {
+    // A strip needs a native recording, a resolver, its arrays, and from 3 vertices (one triangle)
+    // to the most the contract allows.
     if (!native() || !g_resolver || d.count < 3 || d.count > OPENRAC_STRIP_MOST_VERTICES
         || d.position == nullptr || d.st == nullptr || d.rgba == nullptr) {
         return false;
@@ -221,6 +248,7 @@ bool strip(std::span<const std::uint8_t> ram, const openrac_frame_strip_desc& d)
     const bool fogged = (d.flags & OPENRAC_STRIP_FOG) != 0;
 
     // The untextured shader has no fog line.
+    // A flag the contract does not name is refused.
     if ((d.flags
          & ~(OPENRAC_STRIP_LIQUID | OPENRAC_STRIP_FOG | OPENRAC_STRIP_CHAIN_DEPTH
              | OPENRAC_STRIP_GAME_CUT))
@@ -231,6 +259,7 @@ bool strip(std::span<const std::uint8_t> ram, const openrac_frame_strip_desc& d)
 
     const std::optional<renderer::EffectState> state = effect_state(d.material);
 
+    // A material the native effects cannot draw stays with the game.
     if (!state) {
         return false;
     }
@@ -244,11 +273,14 @@ bool strip(std::span<const std::uint8_t> ram, const openrac_frame_strip_desc& d)
     out.chain_depth = (d.flags & OPENRAC_STRIP_CHAIN_DEPTH) != 0;
     out.game_cut = (d.flags & OPENRAC_STRIP_GAME_CUT) != 0;
     std::copy(d.fog, d.fog + 4, out.fog.begin());
+    // The fog colour is its low three bytes, red, green, blue.
     out.fog_colour = d.fog_colour & 0xFFFFFFu;
 
+    // A textured strip needs its image decoded.
     if (!untextured) {
         const renderer::UiImage found = g_resolver(ram, d.image);
 
+        // An image that cannot be decoded leaves the strip to the game.
         if (!found.image) {
             return false;
         }
@@ -261,6 +293,7 @@ bool strip(std::span<const std::uint8_t> ram, const openrac_frame_strip_desc& d)
     out.first = static_cast<std::uint32_t>(recording.strip_vertices.size());
     out.count = d.count;
 
+    // Each vertex: its position's three floats, its texture's two, and its colour.
     for (std::uint32_t k = 0; k < d.count; ++k) {
         recording.strip_vertices.push_back(
             {d.position[3 * k],
@@ -287,6 +320,7 @@ bool drawing() {
 }
 
 void fill(const float* rect, std::uint32_t rgba, int blend) {
+    // With no window open there is no recording to add to.
     if (!g) {
         return;
     }
@@ -326,14 +360,15 @@ bool fill_depth(
 
     // Only the tests the contract names; another value is refused, never guessed.
     switch (depth_test) {
-        case OPENRAC_DEPTH_ALWAYS:
+        case OPENRAC_DEPTH_ALWAYS:  // the default, Always
             break;
-        case OPENRAC_DEPTH_GEQUAL:
+        case OPENRAC_DEPTH_GEQUAL:  // nearer or level with the buffer
             compare = renderer::DepthCompare::GreaterEqual;
             break;
-        case OPENRAC_DEPTH_GREATER:
+        case OPENRAC_DEPTH_GREATER:  // nearer than the buffer
             compare = renderer::DepthCompare::Greater;
             break;
+        // Any other value is not a test the contract names.
         default:
             return false;
     }
@@ -370,6 +405,7 @@ bool fill_depth(
 }
 
 void clear(std::uint32_t rgba, int what) {
+    // No window, or a clear of nothing.
     if (!g || (what & (OPENRAC_CLEAR_COLOUR | OPENRAC_CLEAR_DEPTH)) == 0) {
         return;
     }
@@ -378,12 +414,14 @@ void clear(std::uint32_t rgba, int what) {
 
     c.op = renderer::FrameOp::Clear;
     c.rgba = rgba;
+    // The two clear bits, colour and depth.
     c.clear = static_cast<std::uint8_t>(what & 3);
     c.wide = true;
     g->recorder.push(c);
 }
 
 void picture(std::uint32_t id, const float* rect, std::uint32_t rgba, int blend) {
+    // With no window open there is no recording to add to.
     if (!g) {
         return;
     }
@@ -413,12 +451,14 @@ void picture_image(
     std::uint32_t rgba,
     int blend
 ) {
+    // No window, or nothing to decode the image with.
     if (!g || !g_resolver) {
         return;
     }
 
     const renderer::UiImage found = g_resolver(ram, image);
 
+    // An image that cannot be decoded draws nothing.
     if (!found.image) {
         return;
     }
@@ -436,6 +476,7 @@ void picture_image(
 }
 
 void picture_set(std::uint32_t id, const std::uint8_t* rgba, int width, int height) {
+    // No window, no pixels, or an empty picture.
     if (!g || rgba == nullptr || width <= 0 || height <= 0) {
         return;
     }
@@ -444,8 +485,10 @@ void picture_set(std::uint32_t id, const std::uint8_t* rgba, int width, int heig
 
     std::memcpy(pixels->pixels.data(), rgba, pixels->pixels.size());
     // The content names it, so that the pool's texture follows the pixels.
+    // FNV-1a over the pixels, from its 64-bit offset basis mixed with the id (documented: FNV).
     std::uint64_t hash = 1469598103934665603ull ^ (static_cast<std::uint64_t>(id) << 32);
 
+    // Each byte through FNV-1a's xor and multiply by its 64-bit prime.
     for (const std::uint8_t b : pixels->pixels) {
         hash = (hash ^ b) * 1099511628211ull;
     }
@@ -454,6 +497,7 @@ void picture_set(std::uint32_t id, const std::uint8_t* rgba, int width, int heig
 }
 
 void snapshot(std::uint32_t id) {
+    // With no window open there is no recording to add to.
     if (g) {
         renderer::FrameCommand c;
 
@@ -465,11 +509,13 @@ void snapshot(std::uint32_t id) {
 }
 
 void target_begin(std::uint32_t id, int width, int height) {
+    // Ids below kRecordedTargets are the renderer's own targets; with no window, no recording.
     if (g && id >= renderer::kRecordedTargets) {
         renderer::FrameCommand c;
 
         c.op = renderer::FrameOp::TargetBegin;
         c.index = id;
+        // The command holds each side in 16 bits.
         c.width = static_cast<std::uint16_t>(std::clamp(width, 1, 0xFFFF));
         c.height = static_cast<std::uint16_t>(std::clamp(height, 1, 0xFFFF));
         g->recorder.push(c);
@@ -477,6 +523,7 @@ void target_begin(std::uint32_t id, int width, int height) {
 }
 
 void target_end() {
+    // With no window open there is no recording to add to.
     if (g) {
         renderer::FrameCommand c;
 
@@ -486,6 +533,7 @@ void target_end() {
 }
 
 void placement(renderer::FrameOp op, std::uint32_t index, std::uint64_t value) {
+    // With no window open there is no recording to add to.
     if (g) {
         renderer::FrameCommand c;
 
@@ -497,12 +545,14 @@ void placement(renderer::FrameOp op, std::uint32_t index, std::uint64_t value) {
 }
 
 void screen(float width, float height) {
+    // With no window open there is no recording to add to.
     if (g) {
         g->recorder.set_screen(width, height);
     }
 }
 
 void view_begin(int view, const openrac_frame_viewport& rect) {
+    // No window, a view the contract does not have, or an empty or reversed rectangle.
     if (!g || view < 0 || view >= OPENRAC_FRAME_VIEWS || !(rect.x1 > rect.x0)
         || !(rect.y1 > rect.y0)) {
         return;
@@ -512,6 +562,7 @@ void view_begin(int view, const openrac_frame_viewport& rect) {
 }
 
 void view_camera(std::span<const std::uint8_t> ram) {
+    // No window, no view open, or no profile to read the game's camera with.
     if (!g || !g->recorder.view_open() || g->render.profile == nullptr) {
         return;
     }
@@ -530,6 +581,7 @@ void view_camera(std::span<const std::uint8_t> ram) {
     // The state MobyProc tests this view's mobys from (pose_mobys): the first, as the camera.
     const auto& views = g->recorder.open().views;
 
+    // Only the view's first camera is kept, and only for a view the frame has room for.
     if (!views.empty() && views.back().view < renderer::kFrameViews
         && !g->view_states[views.back().view]) {
         g->view_states[views.back().view] = state;
@@ -537,18 +589,21 @@ void view_camera(std::span<const std::uint8_t> ram) {
 }
 
 void view_layers(unsigned layers) {
+    // With no window open there is no recording to add to.
     if (g) {
         g->recorder.view_layers(layers);
     }
 }
 
 void view_end() {
+    // With no window open there is no recording to add to.
     if (g) {
         g->recorder.view_end();
     }
 }
 
 void scissor(const float* rect) {
+    // With no window open there is no recording to add to.
     if (g) {
         renderer::FrameCommand c;
 
@@ -567,9 +622,11 @@ void screen_effect(const openrac_screen_effect& effect) {
 
     renderer::ScreenEffect e;
 
+    // The guard above leaves only the two kinds.
     e.kind = effect.kind == OPENRAC_SCREEN_GLOW ? renderer::ScreenEffectKind::Glow
                                                 : renderer::ScreenEffectKind::Soften;
     e.tint = effect.tint;
+    // Bounded: a threshold of a byte, a strength up to 0x100 (one), a blur of up to 2 steps.
     e.threshold = std::min(effect.threshold, 0xFFu);
     e.strength = std::min(effect.strength, 0x100u);
     e.blur = static_cast<std::uint8_t>(std::min(effect.blur, 2u));

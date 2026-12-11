@@ -57,9 +57,9 @@ private:
     std::function<void()> m_job;               // The queued job owns its snapshot.
     stats::FrameContext* m_profile = nullptr;  // The producer keeps it alive until completion.
     std::int64_t m_frame = -1;                 // Frame of the queued job, guarded by m_mutex.
-    std::source_location m_submitted_at;
-    bool m_busy = false;                   // Includes queued and executing work.
-    bool m_stopping = false;               // Set only after the final job completes.
+    std::source_location m_submitted_at;  // Where the queued job was submitted, guarded by m_mutex.
+    bool m_busy = false;                  // Includes queued and executing work.
+    bool m_stopping = false;              // Set only after the final job completes.
     std::optional<std::string> m_failure;  // A worker failure, reported by finish/submit.
     const std::fenv_t
         m_environment;       // Producer's rounding and denormal mode, fixed before thread startup.

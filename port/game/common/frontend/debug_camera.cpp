@@ -28,18 +28,22 @@ std::optional<scene::Vec3> g_game_eye;  // The game's own camera, last drawn (g_
 
 // The turn from `a` to `b` the short way round, in radians.
 float turn_between(float a, float b) {
+    // A full turn, 2 pi radians.
     return std::remainder(b - a, 6.2831853f);
 }
 
 // Soft at both ends (smootherstep).
 float smoother(float t) {
+    // Ken Perlin's smootherstep, 6t^5 - 15t^4 + 10t^3, in Horner form.
     return t * t * t * (t * (t * 6.0f - 15.0f) + 10.0f);
 }
 
+// Returns `a` less `b`, axis by axis.
 scene::Vec3 minus(const scene::Vec3& a, const scene::Vec3& b) {
     return {a[0] - b[0], a[1] - b[1], a[2] - b[2]};
 }
 
+// Returns the length of `v`.
 float length(const scene::Vec3& v) {
     return std::sqrt(renderer::dot(v, v));
 }
@@ -127,8 +131,10 @@ void DebugCamera::apply(renderer::FrameInput& input, const CameraDebugFrame& fra
     }
 
     const auto& settings = frame.settings;
+    // A frame's time is held to a tenth of a second, so a stall does not throw the camera far.
     const float seconds = std::clamp(frame.seconds, 0.0f, .1f);
 
+    // Turning the freecam on stops a glide back; turning it off with Glide chosen starts one.
     if (settings.enabled) {
         m_glide.cancel();
     } else if (m_active && settings.return_mode == CameraReturn::Glide) {
@@ -152,15 +158,19 @@ void DebugCamera::apply(renderer::FrameInput& input, const CameraDebugFrame& fra
         input.culling_camera = input.camera;
     }
 
+    // The freecam or photo mode replaces the drawn camera.
     if (settings.enabled) {
+        // The first frame of free flight starts where the game's camera is, looking where it looks.
         if (!m_active) {
             m_fly.position = input.camera.position;
             const auto& view = input.camera.view;
 
+            // Elements 2, 6 and 10 (column-major) are the view's third row: the camera's back axis.
             m_fly.yaw = std::atan2(-view[6], -view[2]);
             m_fly.pitch = std::asin(std::clamp(-view[10], -1.0f, 1.0f));
         }
 
+        // A placement for this level, not yet applied, moves the camera there once.
         if (frame.placement && frame.placement->level == level
             && frame.placement->serial != m_placement_serial) {
             const auto& pose = *frame.placement;
@@ -198,6 +208,7 @@ void DebugCamera::apply(renderer::FrameInput& input, const CameraDebugFrame& fra
         {.elapsed = frame.since_off, .pivot = frame.pivot, .walls = frame.walls.get()}
     );
 
+    // While the camera glides back, the PVS history of the game's camera is not kept.
     if (m_glide.active()) {
         input.keep_pvs_history = false;
     }

@@ -20,8 +20,8 @@ namespace openrac::frontend {
 
 // An image decoded to RGBA8, rows top first.
 struct UiPixels {
-    int width = 0;
-    int height = 0;
+    int width = 0;                   // Width in texels; 0 for no image.
+    int height = 0;                  // Height in texels.
     std::vector<std::uint8_t> rgba;  // 4 bytes a texel, alpha in the game's units
 };
 
@@ -61,19 +61,22 @@ public:
     // `kKeepTicks` ticks is let go.
     void next_tick();
 
+    // How many ticks content stays kept after it was last drawn (assumed: ten seconds at 60 ticks).
     static constexpr std::uint32_t kKeepTicks = 600;
 
 private:
+    // One decoded content, shared with the frames that draw it.
     struct Kept {
-        std::shared_ptr<const renderer::Rgba8Image> image;
-        std::shared_ptr<const renderer::UiIndexed> indexed;
-        std::uint32_t last_tick = 0;
+        std::shared_ptr<const renderer::Rgba8Image> image;   // The decoded RGBA8 pixels.
+        std::shared_ptr<const renderer::UiIndexed> indexed;  // Indices and palette, when kept.
+        std::uint32_t last_tick = 0;                         // The tick it was last asked for.
     };
 
+    // The decoded images, by the hash of their content.
     std::unordered_map<std::uint64_t, Kept> m_by_hash;
     std::unordered_map<std::uint64_t, std::uint64_t> m_this_tick;  // description key -> hash
-    std::uint32_t m_tick = 0;
-    bool m_keep_indexed = false;
+    std::uint32_t m_tick = 0;                                      // Ticks since the cache began.
+    bool m_keep_indexed = false;  // True while a PCSX2-format texture pack is loaded.
 };
 
 }  // namespace openrac::frontend

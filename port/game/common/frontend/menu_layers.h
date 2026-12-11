@@ -29,8 +29,8 @@ enum class OwnCameraLayer {
 struct FrameZoom {
     static constexpr int kNone = -2;   // no camera counts
     static constexpr int kWorld = -1;  // the world's camera
-    float tan = 0.0f;
-    int camera = kNone;  // kWorld, kNone or an index into the own cameras' tangents
+    float tan = 0.0f;                  // the narrowest horizontal tangent, 0 while no camera counts
+    int camera = kNone;                // kWorld, kNone or an index into the own cameras' tangents
 };
 
 // The frame's zoom from the world's camera (when `world_counts`: it ran, and is not a level's under
@@ -40,12 +40,16 @@ struct FrameZoom {
 ) {
     FrameZoom zoom;
 
+    // A world camera that ran, outside a menu, is the first to count.
     if (world_counts) {
         zoom.tan = world_tan;
         zoom.camera = FrameZoom::kWorld;
     }
 
+    // The narrowest tangent wins; the first own camera counts when the world's did not.
     for (std::size_t i = 0; i < own_tans.size(); ++i) {
+        // An own camera narrower than the narrowest so far, or the first that counts, takes the
+        // zoom.
         if (zoom.tan == 0.0f || own_tans[i] < zoom.tan) {
             zoom.tan = own_tans[i];
             zoom.camera = static_cast<int>(i);
@@ -61,10 +65,14 @@ struct FrameZoom {
 [[nodiscard]] inline OwnCameraLayer own_camera_layer(
     float tan, const FrameZoom& zoom, bool focal_known, bool world_under_menu
 ) {
+    // A camera wider than the frame's, by more than rounding (1.0e-3), drew into a texture; that
+    // needs the focal lengths.
     if (tan > zoom.tan + 1.0e-3f && focal_known) {
         return OwnCameraLayer::Texture;
     }
 
+    // A menu's own cameras go over the world under it; otherwise they are the frame's, in the
+    // world.
     return world_under_menu ? OwnCameraLayer::Screen : OwnCameraLayer::World;
 }
 
@@ -75,6 +83,7 @@ struct FrameZoom {
 [[nodiscard]] inline std::size_t bytes_before_world(
     std::size_t before_world, bool world_under_menu
 ) {
+    // Under a menu all of the 2D path goes over the world, so none is drawn before it.
     return world_under_menu ? 0 : before_world;
 }
 

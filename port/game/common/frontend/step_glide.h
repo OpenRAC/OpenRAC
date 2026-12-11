@@ -25,6 +25,7 @@ enum class Ease {
 // The share of the way from the last tick's picture to the new one, `since` seconds into a glide
 // of `seconds`: 0 at its start, 1 at its end and after.
 inline float alpha(double since, double seconds, Ease ease) {
+    // A glide of no length is over at once.
     const double t = seconds > 0.0 ? std::clamp(since / seconds, 0.0, 1.0) : 1.0;
     // Smooth: a soft start and a soft end (smootherstep); Even: straight.
     const double eased = ease == Ease::Smooth ? t * t * t * (t * (t * 6.0 - 15.0) + 10.0) : t;

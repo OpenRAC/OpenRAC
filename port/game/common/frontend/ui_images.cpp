@@ -22,13 +22,16 @@ constexpr std::uint32_t stored_entry(std::uint32_t index) {
 
 // FNV-1a over `bytes`, continuing from `hash`.
 std::uint64_t fnv(std::uint64_t hash, std::span<const std::uint8_t> bytes) {
+    // Each byte goes into the hash in turn.
     for (const std::uint8_t b : bytes) {
-        hash = (hash ^ b) * 0x100000001B3ull;
+        hash = (hash ^ b) * 0x100000001B3ull;  // the 64-bit FNV prime
     }
 
     return hash;
 }
 
+// Whether `image` describes a shape this decodes: 4, 8 or 32 bits, at most 4096 texels a side
+// (a bound on what memory a bad description can ask for), with a palette below 32 bits.
 bool readable(const openrac_game_ui_image& image) {
     const bool bits = image.bits == 4 || image.bits == 8 || image.bits == 32;
 
@@ -43,6 +46,7 @@ std::span<const std::uint8_t> bytes_at(
     const std::uint32_t at =
         openrac_guest_ram_address_for_size(address, static_cast<std::uint32_t>(ram.size()));
 
+    // An empty read, or one that runs past the end of memory, has no bytes.
     if (size == 0 || at >= ram.size() || ram.size() - at < size) {
         return {};
     }
@@ -53,18 +57,22 @@ std::span<const std::uint8_t> bytes_at(
 }  // namespace
 
 std::size_t ui_image_pixel_bytes(const openrac_game_ui_image& image) {
+    // A description this cannot hold has no pixels to read.
     if (!readable(image)) {
         return 0;
     }
 
+    // Bits to bytes, rounded up to a whole byte.
     return (std::size_t{image.width} * image.height * image.bits + 7) / 8;
 }
 
 std::size_t ui_image_palette_bytes(const openrac_game_ui_image& image) {
+    // A 32-bit image has no palette, and a description this cannot hold has none either.
     if (!readable(image) || image.bits == 32) {
         return 0;
     }
 
+    // A 4-bit image has 16 colours, an 8-bit one 256, 4 bytes each.
     return image.bits == 4 ? 16u * 4u : 256u * 4u;
 }
 
@@ -75,6 +83,7 @@ UiPixels decode_ui_image(
 ) {
     UiPixels out;
 
+    // Too few bytes for what the description names: no image.
     if (pixels.size() < ui_image_pixel_bytes(image) || pixels.empty()
         || palette.size() < ui_image_palette_bytes(image)) {
         return out;
@@ -86,9 +95,11 @@ UiPixels decode_ui_image(
 
     out.rgba.resize(count * 4);
 
+    // Each texel becomes 4 bytes of RGBA.
     for (std::size_t i = 0; i < count; ++i) {
         std::uint8_t* texel = out.rgba.data() + i * 4;
 
+        // A 32-bit texel is already RGBA.
         if (image.bits == 32) {
             std::memcpy(texel, pixels.data() + i * 4, 4);
             continue;
@@ -96,9 +107,11 @@ UiPixels decode_ui_image(
 
         std::uint32_t index = 0;
 
+        // An 8-bit texel is a whole byte; a 4-bit one is half a byte, the low half first.
         if (image.bits == 8) {
             index = pixels[i];
 
+            // The 256-colour palette is in the game's stored order unless the description says not.
             if (image.swizzled != 0) {
                 index = stored_entry(index);
             }
@@ -119,6 +132,7 @@ std::uint64_t ui_image_hash(
     std::span<const std::uint8_t> pixels,
     std::span<const std::uint8_t> palette
 ) {
+    // The description's shape as bytes: width and height in two bytes each, the bits, the order.
     const std::uint8_t shape[6] = {
         static_cast<std::uint8_t>(image.width),
         static_cast<std::uint8_t>(image.width >> 8),
@@ -127,7 +141,7 @@ std::uint64_t ui_image_hash(
         image.bits,
         image.swizzled,
     };
-    std::uint64_t hash = fnv(0xCBF29CE484222325ull, shape);
+    std::uint64_t hash = fnv(0xCBF29CE484222325ull, shape);  // the 64-bit FNV offset basis
 
     hash = fnv(hash, pixels);
 
@@ -139,6 +153,7 @@ renderer::UiImage UiImageCache::find(
 ) {
     const std::size_t pixel_bytes = ui_image_pixel_bytes(image);
 
+    // A description this cannot hold draws nothing.
     if (pixel_bytes == 0) {
         return {};
     }
@@ -156,12 +171,14 @@ renderer::UiImage UiImageCache::find(
     // pictures go through) is read again.
     const auto edges = read(image.pixels, pixel_bytes);
 
+    // The pixels are not in memory nor handed over: nothing to draw.
     if (edges.empty()) {
         return {};
     }
 
     const std::size_t sample = std::min<std::size_t>(16, edges.size());
 
+    // The key mixes the addresses and the shape, each at its own shift, then the edge bytes.
     std::uint64_t key = (std::uint64_t{image.pixels} << 32 | image.palette)
                         ^ (std::uint64_t{image.width} << 48) ^ (std::uint64_t{image.height} << 16)
                         ^ (std::uint64_t{image.bits} << 8) ^ image.swizzled;
@@ -169,24 +186,29 @@ renderer::UiImage UiImageCache::find(
     key = fnv(key, edges.last(sample));
     std::uint64_t hash = 0;
 
+    // An address read earlier this tick reuses its hash; else the content is read and hashed.
     if (const auto seen = m_this_tick.find(key); seen != m_this_tick.end()) {
         hash = seen->second;
     } else {
         const auto pixels = read(image.pixels, pixel_bytes);
         const std::size_t palette_bytes = ui_image_palette_bytes(image);
 
+        // A 32-bit image reads no palette.
         const auto palette = palette_bytes != 0 ? read(image.palette, palette_bytes)
                                                 : std::span<const std::uint8_t>{};
 
+        // Pixels or palette not all there: nothing to draw.
         if (pixels.empty() || palette.size() != palette_bytes) {
             return {};
         }
 
         hash = ui_image_hash(image, pixels, palette);
 
+        // Content seen before is already decoded.
         if (!m_by_hash.contains(hash)) {
             UiPixels decoded = decode_ui_image(image, pixels, palette);
 
+            // A shape the decoder does not read draws nothing.
             if (decoded.rgba.empty()) {
                 return {};
             }
@@ -199,11 +221,13 @@ renderer::UiImage UiImageCache::find(
             // For a PCSX2-format pack's names: the indices and the palette in index order.
             std::shared_ptr<renderer::UiIndexed> indexed;
 
+            // Only a 256-colour image keeps its indices, and only while such a pack is loaded.
             if (m_keep_indexed && image.bits == 8 && palette.size() == 256u * 4u) {
                 indexed = std::make_shared<renderer::UiIndexed>();
                 indexed->indices.assign(pixels.begin(), pixels.end());
-                indexed->palette.resize(256);
+                indexed->palette.resize(256);  // one entry a colour
 
+                // The palette is copied in index order, undoing the stored order.
                 for (std::uint32_t i = 0; i < 256; ++i) {
                     const std::uint32_t at = image.swizzled != 0 ? stored_entry(i) : i;
 

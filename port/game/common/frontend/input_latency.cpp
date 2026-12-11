@@ -25,6 +25,7 @@
 namespace openrac::frontend::input_latency {
 namespace {
 
+// The clock every time of the probe is read on.
 using Clock = std::chrono::steady_clock;
 
 // One press being measured, shared by the pressing thread and the window thread.
@@ -36,24 +37,31 @@ struct Press {
     bool open = false;                  // being measured
 };
 
+// The probe: the virtual gamepad, the press being measured and the thread that presses.
+//
+// `press` and `stop` are guarded by `mutex`. The destructor stops the pressing thread, and
+// `presser`'s own destructor then joins it.
 struct Probe {
-    std::mutex mutex;
-    std::condition_variable wake;
-    Press press;
-    SDL_Joystick* joystick = nullptr;
-    SDL_GamepadButton button = SDL_GAMEPAD_BUTTON_LEFT_STICK;
-    bool stop = false;  // set when the probe goes; the pressing thread then returns
-    JoiningThread presser;
+    std::mutex mutex;                  // Guards `press` and `stop`.
+    std::condition_variable wake;      // Wakes the pressing thread to stop.
+    Press press;                       // The press being measured.
+    SDL_Joystick* joystick = nullptr;  // The virtual gamepad, open for the run.
+    SDL_GamepadButton button = SDL_GAMEPAD_BUTTON_LEFT_STICK;  // The button pressed; L3 by default.
+    bool stop = false;      // set when the probe goes; the pressing thread then returns
+    JoiningThread presser;  // The pressing thread, joined when the probe goes.
 
+    // Tells the pressing thread to return; `presser` then joins it.
     ~Probe() {
         {
             const std::scoped_lock lock(mutex);
             stop = true;
         }
+        // Notified after the lock is released, so the woken thread can take it at once.
         wake.notify_all();
     }
 };
 
+// Returns the milliseconds from `from` to `to`.
 double ms_since(Clock::time_point from, Clock::time_point to) {
     return std::chrono::duration<double, std::milli>(to - from).count();
 }
@@ -61,6 +69,7 @@ double ms_since(Clock::time_point from, Clock::time_point to) {
 // The pressing thread: waits for the virtual pad to be taken (a couple of seconds), then presses
 // for 120 ms at a random 250-650 ms after each release, so presses fall at every phase of a tick.
 void press_loop(Probe& probe) {
+    // A fixed seed, so two runs press at the same gaps; the gaps are 250 to 650 ms.
     std::mt19937 random(12345);
     std::uniform_int_distribution<int> gap(250, 650);
     std::unique_lock lock(probe.mutex);
@@ -70,10 +79,12 @@ void press_loop(Probe& probe) {
         return probe.wake.wait_for(lock, time, [&] { return probe.stop; });
     };
 
+    // Three seconds for the window to take the virtual pad; the probe may go before that.
     if (stopped(std::chrono::seconds(3))) {
         return;
     }
 
+    // One press per pass, after a random gap; it ends when the probe goes during a gap.
     while (!stopped(std::chrono::milliseconds(gap(random)))) {
         // An unfinished press (a load that read no pad) is reported and dropped.
         if (probe.press.open) {
@@ -84,12 +95,14 @@ void press_loop(Probe& probe) {
             );
         }
 
+        // The button is held 120 ms, longer than a tick, so the game's pad read sees it.
         probe.press = Press{Clock::now(), false, std::nullopt, 0, true};
         SDL_SetJoystickVirtualButton(probe.joystick, probe.button, true);
         const bool done = stopped(std::chrono::milliseconds(120));
 
         SDL_SetJoystickVirtualButton(probe.joystick, probe.button, false);
 
+        // The probe went while the button was held.
         if (done) {
             return;
         }
@@ -101,6 +114,7 @@ Probe* probe() {
     static Probe* const made = []() -> Probe* {
         const std::optional<std::string_view> value = env::value(env::Var::InputLatency);
 
+        // The variable unset, empty or 0 turns the probe off.
         if (!value || value->empty() || *value == "0") {
             return nullptr;
         }
@@ -112,11 +126,13 @@ Probe* probe() {
             const SDL_GamepadButton named =
                 SDL_GetGamepadButtonFromString(std::string(*value).c_str());
 
+            // A name SDL does not know keeps L3.
             if (named != SDL_GAMEPAD_BUTTON_INVALID) {
                 p.button = named;
             }
         }
 
+        // A virtual gamepad with every axis and button SDL has, so it reads as a real one.
         SDL_VirtualJoystickDesc desc;
         SDL_INIT_INTERFACE(&desc);
         desc.type = SDL_JOYSTICK_TYPE_GAMEPAD;
@@ -126,6 +142,7 @@ Probe* probe() {
         const SDL_JoystickID id = SDL_AttachVirtualJoystick(&desc);
         p.joystick = id != 0 ? SDL_OpenJoystick(id) : nullptr;
 
+        // SDL could not make or open the virtual gamepad.
         if (p.joystick == nullptr) {
             log::warn("OPENRAC_INPUT_LATENCY: no virtual gamepad ({})", SDL_GetError());
             return nullptr;
@@ -146,6 +163,7 @@ Probe* probe() {
 void sampled(std::uint16_t buttons) {
     Probe* p = probe();
 
+    // The probe is off.
     if (p == nullptr) {
         return;
     }
@@ -153,6 +171,7 @@ void sampled(std::uint16_t buttons) {
     const auto now = Clock::now();
     const std::scoped_lock lock(p->mutex);
 
+    // Only the first sample of an open press counts; 0xFFFF (active low) is no button down.
     if (!p->press.open || p->press.sampled || buttons == 0xFFFF) {
         return;
     }
@@ -164,6 +183,7 @@ void sampled(std::uint16_t buttons) {
 void pad_read(std::uint16_t buttons, std::uint64_t index) {
     Probe* p = probe();
 
+    // The probe is off.
     if (p == nullptr) {
         return;
     }
@@ -171,6 +191,7 @@ void pad_read(std::uint16_t buttons, std::uint64_t index) {
     const auto now = Clock::now();
     const std::scoped_lock lock(p->mutex);
 
+    // Only the first pad read of an open press counts; 0xFFFF (active low) is no button down.
     if (!p->press.open || p->press.read || buttons == 0xFFFF) {
         return;
     }
@@ -186,12 +207,14 @@ void pad_read(std::uint16_t buttons, std::uint64_t index) {
 void shown(std::uint64_t tick, Clock::time_point now) {
     Probe* p = probe();
 
+    // The probe is off.
     if (p == nullptr) {
         return;
     }
 
     const std::scoped_lock lock(p->mutex);
 
+    // Only frames of the tick that read the press, or later ones, count.
     if (!p->press.open || !p->press.read || tick < *p->press.read) {
         return;
     }
@@ -204,6 +227,7 @@ void shown(std::uint64_t tick, Clock::time_point now) {
         p->press.shown
     );
 
+    // The press is done at the second such frame (the console shows a tick's frame at the next).
     if (p->press.shown >= 2) {
         p->press.open = false;
     }

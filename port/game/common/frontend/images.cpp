@@ -36,6 +36,7 @@ void upload_image(
     std::uint32_t height,
     std::span<const std::uint8_t> pixels
 ) {
+    // No frontend runs (a test, or before the window opens), so there is nothing to send to.
     if (!g) {
         return;
     }
@@ -66,12 +67,15 @@ void upload_image(
                && old.height == height;
     });
 
+    // A frame being drawn holds the pool; the image waits for the render to finish.
     if (render_pending()) {
         g->pending_images.push_back(image);
     } else if (g->render.renderer) {
+        // With no frame in flight, the image goes to the pool at once.
         run_graphics([&] { g->render.renderer->textures().upload(image); });
     }
 
+    // Some games draw the image again after the next display list; the profile keeps it for then.
     if (g->render.profile->images_outlast_list()) {
         g->images_after_list.push_back(image);
     }
@@ -92,6 +96,7 @@ void upload_picture(
         return;
     }
 
+    // With no renderer yet there is no pool; the picture is lost until the game sends it again.
     if (g->render.renderer) {
         run_graphics([&] {
             g->render.renderer->textures().set_picture(
@@ -102,10 +107,12 @@ void upload_picture(
 }
 
 void forget_picture(std::uint32_t base) {
+    // The pool's pictures are read by the render thread: forgotten with no frame being drawn.
     if (!g || !finish_render()) {
         return;
     }
 
+    // With no renderer there is no picture to forget.
     if (g->render.renderer) {
         run_graphics([=] { g->render.renderer->textures().forget_picture(base); });
     }
@@ -131,12 +138,14 @@ void keep_world(const renderer::FrameBuffer& source, std::vector<std::uint8_t>* 
         renderer::FrameSnapshot& snap = renderer::g_frame_snapshot;
         snap.answered.clear();
 
+        // The snapshot's texture is made the first time a frame is kept.
         if (snap.texture == 0) {
             glGenTextures(1, &snap.texture);
         }
         glBindTexture(GL_TEXTURE_2D, snap.texture);
         glBindFramebuffer(GL_READ_FRAMEBUFFER, source.resolved());
 
+        // A frame of a new size needs the texture made again at that size.
         if (snap.width != source.width() || snap.height != source.height()) {
             snap.width = source.width();
             snap.height = source.height();
@@ -157,6 +166,7 @@ void keep_world(const renderer::FrameBuffer& source, std::vector<std::uint8_t>* 
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
         glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
 
+        // The caller wants the pixels too, for the chip's copy.
         if (rgba != nullptr) {
             *rgba = source.read_rgba();
         }
@@ -175,6 +185,7 @@ void snapshot_world(std::uint32_t id) {
 
     const renderer::FrameBuffer* source = world_source();
 
+    // No frame has been drawn with a world in it yet.
     if (source == nullptr) {
         return;
     }
@@ -204,6 +215,7 @@ bool store_image(
     int fy = 0;
     const renderer::FrameBuffer* source = world_source();
 
+    // Only 32-bit reads inside the draw buffer are answered; psm 0 is PSMCT32 (assumed).
     if (source == nullptr || psm != 0 || !renderer::frame_pixel(base, width_units, x, y, fx, fy)) {
         return false;
     }
@@ -215,6 +227,7 @@ bool store_image(
     constexpr int kChipWidth = 512;
     const int lines = renderer::g_draw_buffer_lines;
 
+    // A window frame's first read keeps the frame and makes the chip's copy; later strips reuse it.
     if (read_at != g->index) {
         std::vector<std::uint8_t> full;
 
@@ -226,9 +239,11 @@ bool store_image(
 
         chip.assign(static_cast<std::size_t>(kChipWidth) * lines * 4, 0);
 
+        // Each chip pixel (4 bytes, RGBA) takes the frame pixel at its centre: (2 * cy + 1) / 2.
         for (int cy = 0; cy < lines; ++cy) {
             const int sy = std::min(fh - 1, (2 * cy + 1) * fh / (2 * lines));
 
+            // The same along the row.
             for (int cx = 0; cx < kChipWidth; ++cx) {
                 const int sx = std::min(fw - 1, (2 * cx + 1) * fw / (2 * kChipWidth));
                 const std::uint8_t* p = full.data() + (static_cast<std::size_t>(sy) * fw + sx) * 4;
@@ -238,7 +253,7 @@ bool store_image(
                 q[0] = p[0];
                 q[1] = p[1];
                 q[2] = p[2];
-                q[3] = 0x80;
+                q[3] = 0x80;  // the GS's full alpha (assumed)
             }
         }
 
@@ -249,10 +264,13 @@ bool store_image(
         }
     }
 
+    // Each pixel asked for comes from the chip's copy, at the place frame_pixel maps it to.
     for (int r = 0; r < height; ++r) {
+        // The row's pixels, 4 bytes (RGBA) each.
         for (int c = 0; c < width; ++c) {
             std::uint8_t* q = out.data() + (static_cast<std::size_t>(r) * width + c) * 4;
 
+            // A pixel outside the draw buffer reads as zero.
             if (renderer::frame_pixel(base, width_units, x + c, y + r, fx, fy)) {
                 std::memcpy(
                     q, chip.data() + (static_cast<std::size_t>(fy) * kChipWidth + fx) * 4, 4

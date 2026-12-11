@@ -40,6 +40,7 @@ void refresh_frame_snapshot(const renderer::FrameBuffer& world) {
     using namespace gl;
     renderer::FrameSnapshot& snap = renderer::g_frame_snapshot;
 
+    // A snapshot the menu never made, or one of another size, cannot take this world.
     if (snap.texture == 0 || snap.width != world.width() || snap.height != world.height()) {
         return;
     }
@@ -62,6 +63,7 @@ void draw_target_mobys(SceneRenderState& owner, const Kept& scene, const MobyTar
     for (const Kept::TargetMoby& moby : scene.target_mobys) {
         // Other markers draw different ranges of the captured menu objects.
         if (!moby.on_screen && moby.address >= first && moby.address < first + count * 0x100u) {
+            // A vendor preview item is drawn below with its own adjusted camera, not in this batch.
             if (moby.preview_item_class < 0) {
                 instances.push_back(moby.instance);
             }
@@ -90,6 +92,7 @@ void draw_target_mobys(SceneRenderState& owner, const Kept& scene, const MobyTar
     const float tan_y = half / camera->focal_y;
 
     // Match the world camera's near/far range in the offscreen panel.
+    // 0.05 and 2000 are the near and far planes, in the world's units.
     const renderer::Mat4 projection =
         renderer::perspective_reversed(2.0f * std::atan(tan_y), tan_x / tan_y, 0.05f, 2000.0f);
     renderer::Mat4 offset = renderer::identity();
@@ -109,7 +112,10 @@ void draw_target_mobys(SceneRenderState& owner, const Kept& scene, const MobyTar
     };
     owner.scene.draw_mobys(instances, panel, state);
 
+    // Vendor preview items get their own projection and turn, one at a time.
     for (const Kept::TargetMoby& moby : scene.target_mobys) {
+        // Only off-screen preview items inside this marker's range of 256-byte records (0x100) are
+        // drawn here.
         if (moby.on_screen || moby.preview_item_class < 0 || moby.address < first
             || moby.address >= first + count * 0x100u) {
             continue;
@@ -151,7 +157,10 @@ void draw_screen_mobys(
     std::vector<scene::Instance> instances;
     const host::GameState* camera = nullptr;
 
+    // The on-screen menu mobys in this marker's range of 256-byte records (0x100) are drawn
+    // together.
     for (const Kept::TargetMoby& moby : scene.target_mobys) {
+        // Each on-screen moby in the range is drawn, with the camera of the last one.
         if (moby.on_screen && moby.address >= first && moby.address < first + count * 0x100u) {
             instances.push_back(moby.instance);
             camera = &moby.camera;
@@ -163,6 +172,7 @@ void draw_screen_mobys(
         return;
     }
 
+    // The first menu moby drawn on the screen clears the world's depth so it is not hidden by it.
     if (clear_depth) {
         gl::glDepthMask(gl::GL_TRUE);
         gl::glClearDepth(0.0);
@@ -170,6 +180,7 @@ void draw_screen_mobys(
     }
 
     // The frame's projection (scene_frame.cpp's set_camera), from the menu's camera.
+    // A camera without a vertical tangent falls back to a 4:3 picture.
     const float aspect = camera->tan_half_fov_y > 0.0f
                              ? camera->tan_half_fov_x / camera->tan_half_fov_y
                              : 4.0f / 3.0f;
@@ -196,6 +207,7 @@ void set_packets(SceneFrame& frame) {
     input.gtao_settings = graphics.gtao_settings;
     // Honor the user's GTAO setting alongside probe GI and modern shadows.
     // Mesh shaders apply AO to indirect lighting before direct light is added.
+    // 0x1F is the world layers (kWorldLayers): a tick that drew none has no world to shade.
     input.gtao = enhanced && graphics.gtao && has_camera && (scene.draws & 0x1Fu) != 0;
     input.frame = scene.frame;
     input.tick_rate = program::tick_rate();
@@ -204,12 +216,15 @@ void set_packets(SceneFrame& frame) {
     input.water_hands = scene.water_hands;
     input.water_impulses = scene.water_impulses;
 
+    // The first hero shadow anchor is where the water feels the hero.
     for (const auto& instance : scene.live) {
+        // Instances without the anchor are not the hero.
         if (instance.hero_shadow_anchor) {
             const renderer::Vec3 point{
                 instance.matrix[12], instance.matrix[13], instance.matrix[14]
             };
 
+            // A point that is not finite (a moby not placed yet) is left out.
             if (std::all_of(point.begin(), point.end(), [](float value) {
                     return std::isfinite(value);
                 })) {
@@ -235,7 +250,9 @@ void set_packets(SceneFrame& frame) {
     // prev_sky_shells): taken whole, a shell that turns each tick (the loading screen's stars and
     // galaxy) stood still between ticks and stepped at each.
     if (frame.output.alpha < 1.0f) {
+        // Each shell drawn on both ticks turns part way; a new shell is drawn as this tick has it.
         for (std::size_t i = 0; i < input.sky_shells.size(); ++i) {
+            // Bit i of each mask says shell i is drawn on that tick.
             if ((scene.sky_shell_mask & scene.prev_sky_shell_mask & (1u << i)) != 0) {
                 input.sky_shells[i] = blend_turning(
                     scene.prev_sky_shells[i], scene.sky_shells[i], frame.output.alpha
@@ -258,6 +275,8 @@ void set_target_mobys(SceneFrame& frame) {
     SceneRenderState& owner = frame.owner;
     const Kept& scene = frame.scene;
 
+    // The renderer calls this on the render path for each HUD marker of a target texture; it reads
+    // `scene`, which outlives the frame.
     frame.input.target_mobys = [&owner, &scene](
                                    std::uint64_t marker,
                                    unsigned framebuffer,
@@ -296,6 +315,7 @@ void retain_background(SceneFrame& frame) {
     // snapshot (the menu closing): other ticks without a world (a new game's captions between its
     // scenes) are drawn on black, as they come.
     constexpr std::size_t kSnapshotBytes = 0x40000;
+    // 3 ticks is how soon after a drawn world a tick without one still counts as right after it.
     const bool after_world = owner.last_world_tick != 0 && scene.frame - owner.last_world_tick <= 3;
 
     // A level's tick without a world goes over the picture shown last (frontend/tick_picture.h):
@@ -308,11 +328,14 @@ void retain_background(SceneFrame& frame) {
     }
 
     // A newly opened page may omit the snapshot transfer for its first few ticks.
+    // 0x0F is the level's own layers (kLevelLayers): a tick that drew none of them drew no level.
     if (first && has_camera && (scene.draws & 0x0Fu) == 0 && scene.before_world < kSnapshotBytes
         && (after_world || owner.last_tick_menu) && owner.last_world.width() == width
         && owner.last_world.height() == height) {
         owner.hold_last_world = true;
     } else if (first) {
+        // Another first frame lets go of the held world; later frames of a tick keep what the first
+        // chose.
         owner.hold_last_world = false;
     }
 
@@ -333,12 +356,15 @@ void retain_background(SceneFrame& frame) {
     if (first && has_camera && (scene.draws & kLevelLayers) != 0 && width > 0 && height > 0) {
         const bool temporal = frame.temporal;
 
+        // The renderer calls this on the render path before the HUD's 2D, once a frame; `owner` and
+        // `scene` outlive it.
         input.before_hud = [&owner, &scene, temporal](const renderer::RenderTarget& target) {
             // Size changes invalidate the retained world attachment.
             if (owner.last_world.width() != target.width
                 || owner.last_world.height() != target.height) {
                 std::string error;
 
+                // A target that cannot be made leaves no snapshot; the frame still draws.
                 if (!owner.last_world.create_colour(target.width, target.height, error)) {
                     log::warn("world snapshot unavailable: {}", error);
                     return;

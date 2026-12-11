@@ -18,9 +18,9 @@ struct MouseTurn {
     // Radians about `up` the ticks since the last call turned the camera by the mouse's motion:
     // so a new tick's step that is only the mouse's is shown as it is, not eased.
     float tick_yaw = 0.0f;
-    float up[3] = {0.0f, 0.0f, 1.0f};
-    float pitch_limit = 0.0f;   // the view's elevation stays within +-this
-    bool first_person = false;  // turns about the eye; else about the hero
+    float up[3] = {0.0f, 0.0f, 1.0f};  // the axis yaw turns about
+    float pitch_limit = 0.0f;          // the view's elevation stays within +-this
+    bool first_person = false;         // turns about the eye; else about the hero
 };
 
 // Set by whatever turns the camera with the mouse: true, with the turn for (dx, dy) pixels of

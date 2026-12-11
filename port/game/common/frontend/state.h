@@ -84,26 +84,37 @@ struct Kept {
     int level = -3;                // the level the mobys belong to: another one starts over
     bool gameplay_camera = false;  // The level was in normal play when this camera was captured.
     bool cutscene = false;         // Captured game state, never queried by the render worker.
+    // The game's state this tick and the last.
     host::GameState state, prev_state;
+    // Whether each of them was read.
     bool has_state = false, has_prev_state = false;
+    // The mobys drawn this tick, as instances.
     std::vector<scene::Instance> live;
     std::vector<std::uint32_t> addresses;  // each live moby's address, for its last matrix
     // Split screen drawn in one capture: the views that draw each live instance (bit n: view n,
     // frontend/view_mobys.h); empty when every view draws every one.
     std::vector<std::uint8_t> live_views;
+    // Each moby's matrix the last tick, by address.
     std::unordered_map<std::uint32_t, renderer::Mat4> prev_matrices;
     // Each moby's move the tick before the last (from two ticks ago to prev_matrices), where both
     // ticks had it, and the eye's (prev_state's from the one before): a frame between ticks moves
     // a thing that moves farther than a step in a tick but keeps its pace (geometry.h same_moby).
     std::unordered_map<std::uint32_t, renderer::Vec3> prev_paces;
     std::optional<renderer::Vec3> camera_pace;
+    // Each moby's world bounding sphere the last tick, by address.
     std::unordered_map<std::uint32_t, std::array<float, 4>> prev_spheres;
+    // The skinning matrices of this tick's poses.
     std::vector<scene::LevelScene::JointColumns> palette;
+    // The authored shadow proxies this tick and the last.
     std::vector<renderer::ShadowCapsule> shadows, prev_shadows;
+    // The moby that owns those proxies, this tick and the last.
     std::uint32_t shadow_moby = 0, prev_shadow_moby = 0;
+    // The shadow's direction and heights, this tick and the last.
     scene::MobyShadowState shadow_state, prev_shadow_state;
     std::vector<renderer::ShadowSet> shadow_sets, prev_shadow_sets;  // every_moby_casts_shadow
+    // Whether the hero is in the air, when the game profile can tell.
     std::optional<bool> hero_airborne;
+    // Where each of the hero's two hands meets the water this tick, if it does.
     std::array<std::optional<renderer::Vec3>, 2> water_hands{};
     // ShrubProc's choice for the last tick that ran the world (LevelScene::set_shrub_draws).
     std::vector<scene::ShrubDraw> shrubs;
@@ -119,11 +130,15 @@ struct Kept {
     std::unordered_map<std::uint64_t, std::pair<int, int>> prev_poses;
     std::vector<int> joints;            // each live moby's joints in `palette` (0 without a pose)
     std::vector<std::uint8_t> packets;  // the 2D path
+    // How many bytes of `packets` come before the world.
     std::size_t before_world = 0;
+    // The effect strips' vertices, the strips, the water's impulses and the effect quads of this
+    // tick.
     std::vector<renderer::EffectVertex> strip_vertices;
     std::vector<renderer::EffectStrip> strips;
     std::vector<renderer::WaterImpulse> water_impulses;
     std::vector<renderer::EffectQuad> effects;
+    // The textures the effect quads upload.
     std::vector<renderer::ImageUpload> effect_uploads;
     // The images the tick's native quads sample (EffectQuad::image), decoded when they were drawn.
     std::vector<renderer::UiImage> effect_images;
@@ -132,12 +147,14 @@ struct Kept {
     // quad from them (scene_hud.cpp). The tick the effects were kept on (Kept::frame).
     std::unordered_map<std::uint32_t, std::array<std::array<float, 4>, 4>> prev_effect_corners;
     std::uint64_t effects_frame = ~0ull;
+    // The sky shells drawn this tick, eight slots with a bit each in sky_shell_mask.
     std::array<renderer::Mat4, 8> sky_shells{};
     unsigned sky_shell_mask = 0;
     // The tick before's shells, where it was the one before (keep_effects): a frame between ticks
     // turns each from there (scene_hud.cpp).
     std::array<renderer::Mat4, 8> prev_sky_shells{};
     unsigned prev_sky_shell_mask = 0;
+    // The 2D layer's quads drawn natively this tick.
     std::vector<renderer::UiQuad> ui_quads;
     // The frame recorder's commands the tick's 2D path draws, and where (capture_2d_path,
     // docs/port/FRAME_RECORDER.md): FrameInput::recording, splices, splices_before_world.
@@ -156,10 +173,15 @@ struct Kept {
     // menu's, drawn on the screen over a world drawn under it (world_under_menu) at its marker
     // (renderer::FrameInput::screen_mobys).
     struct TargetMoby {
+        // The moby's game address.
         std::uint32_t address = 0;
+        // The moby as drawn.
         scene::Instance instance;
+        // The game's state with the moby's own camera.
         host::GameState camera;
+        // A menu's moby drawn on the screen, not into a texture.
         bool on_screen = false;
+        // The vendor preview item it shows, -1 for none.
         int preview_item_class = -1;
     };
 
@@ -167,7 +189,9 @@ struct Kept {
     // The variant of the level's swapped texture the game has loaded (GameProfile::texture_variant;
     // -1 keeps the one bound).
     int texture_variant = -1;
+    // The world layers drawn this tick: bit n for renderer::Bucket n (kWorldLayers).
     std::uint32_t draws = 0;
+    // The tick's camera has a forward axis.
     bool has_camera = false;
     // The world was drawn under a menu (State::world_under_menu): the menu's picture of the frame
     // is this tick's world.
@@ -180,8 +204,9 @@ struct Kept {
     float prev_scene_crop = 0.0f;
     // What the mods' overlays are drawn over (mods::overlay_phase, an OPENRAC_OVERLAY_* bit), read
     // on the game's thread when the tick was captured: not asked again when the frame is shown, as
-    // a queued frame of play can be shown just after the game opened a menu.
+    // a queued frame of play can be shown right after the game opened a menu.
     std::uint32_t overlay_phase = 0;
+    // The window frame this tick was kept at (State::index).
     std::uint64_t frame = 0;
 };
 
@@ -196,6 +221,7 @@ struct TickMobys {
     scene::MobyShadowState shadow_state;                   // Captured shadow direction and scale.
     std::vector<renderer::ShadowSet> shadow_sets;          // Every other caster's proxies.
     std::vector<Kept::TargetMoby> target_mobys;            // Mobys drawn in private camera spaces.
+    // Where each of the hero's two hands meets the water, if it does.
     std::array<std::optional<renderer::Vec3>, 2> water_hands{};
     // Each point-lit moby's third light: colour (w 0), then its world direction (w 0); an
     // instance's moby_light.x carries 256 x (its record + 1) (mesh.vert).
@@ -211,45 +237,73 @@ struct TickMobys {
 
 // The picture's DMA lists copied from guest RAM and scratchpad in execution order.
 struct TickDisplayList {
+    // The list's first tag, in game memory, 16-byte aligned.
     std::uint32_t root = 0;
+    // The data its tags send, in order.
     std::vector<std::uint8_t> vif;
+    // Each tag's game address, and where its data starts in `vif`.
     std::vector<std::uint32_t> tag_addresses;
     std::vector<std::size_t> tag_offsets;
+    // Where in `vif` each run of data starts and its game address, for the coverage report.
     std::vector<std::pair<std::size_t, std::uint32_t>> origins;
 };
 
 // Mobys drawn by a list with its own camera, possibly into a narrow texture target.
 struct MarkedMobys {
+    // The first moby's game address, from the moby marker.
     std::uint32_t first = 0;
+    // How many mobys the marker covers.
     std::uint32_t count = 0;
+    // Drawn while the frame was a buffer narrower than the picture (under 512 pixels).
     bool narrow = false;
 };
 
+// A display list decoded into what the renderer draws: the 2D path, effects and their markers,
+// uploads, and the frame recorder's commands it matched. A value; frame() makes it on the game's
+// thread.
 struct DecodedDisplayList {
+    // An effect quad's marker in the 2D path, with the GS state it was drawn in.
     struct QuadMark {
+        // The quad's generation (bits 20 and up) and its index (bits 0-19).
         std::uint32_t marker;
+        // The TEST and ZBUF registers then.
         std::uint64_t test, zbuf;
+        // Whether a ZBUF write was seen before the marker.
         bool zbuf_seen;
     };
 
+    // The 2D path's GIF packets.
     std::vector<std::uint8_t> packets;
+    // The effect strips' vertices and the strips.
     std::vector<renderer::EffectVertex> strip_vertices;
     std::vector<renderer::EffectStrip> strips;
+    // The images the list uploads, and the images its native quads sample.
     std::vector<renderer::ImageUpload> uploads;
     std::vector<renderer::UiImage> images;
+    // Each effect quad's marker, in the order drawn.
     std::vector<QuadMark> quad_marks;
+    // Each group of mobys drawn with a camera of its own.
     std::vector<MarkedMobys> texture_mobys;
+    // Each recorded command's tag (renderer::place_commands), or renderer::kDropped.
     std::vector<std::size_t> placements;
+    // Where the world starts in `packets`; SIZE_MAX for none.
     std::size_t before_world = SIZE_MAX;
+    // The first render into a texture in `packets`; SIZE_MAX for none.
     std::size_t first_offscreen = SIZE_MAX;
+    // The world's marker in `packets`; SIZE_MAX for none.
     std::size_t world_marker = SIZE_MAX;
+    // The first moby marker in `packets`; SIZE_MAX for none.
     std::size_t moby_marker = SIZE_MAX;
+    // The frame recorder's commands that built this list, its splices and its split-screen views.
     renderer::FrameRecording recording;
     std::vector<renderer::FrameSplice> splices;
     std::vector<renderer::FrameView> views;
+    // The recorder's serial and revision at the decode: a later decode is needed when they change.
     std::uint64_t recorder_serial = 0;
     std::uint64_t recorder_revision = 0;
+    // The generation of the 2D layer's quads the list names, if it names one.
     std::optional<std::uint32_t> quad_generation;
+    // The recorder matched a recording to this list.
     bool matched_recording = false;
 };
 
@@ -258,7 +312,9 @@ struct DecodedDisplayList {
 struct PreparedTick {
     host::GameState state;           // Owned camera, visibility and game-object values.
     std::optional<TickMobys> mobys;  // Owned instances and poses for that camera.
+    // The game's display list for that tick, as copied.
     TickDisplayList display_list;
+    // That list decoded ahead of the tick, when it was.
     std::optional<DecodedDisplayList> decoded;
     int level = -1;      // Pins the interpretation to the loaded level's immutable models.
     double seconds = 0;  // CPU capture wall time, measured before the graphics handoff.
@@ -266,8 +322,11 @@ struct PreparedTick {
 
 // Presentation metadata produced with a snapshot and consumed on the window thread after finish().
 struct FramePresentation {
+    // When a swap began and when it returned.
     struct SwapTimes {
+        // When the swap call began.
         std::chrono::steady_clock::time_point started;
+        // When it returned.
         std::chrono::steady_clock::time_point finished;
     };
 
@@ -289,15 +348,18 @@ struct FramePresentation {
     // Window-thread ImGui output recorded at queue time, drawn above the finished picture.
     std::shared_ptr<const ImDrawData> debug_draw_data;
     std::optional<SwapTimes> worker_swap;  // Completed by the worker when it owns presentation.
+    // The frame's profiling marks, handed from the window thread to the worker.
     stats::FrameContext profile;
     CameraDebugFrame
         camera_debug;  // Window-thread inputs fixed before handing the scene to the worker.
+    // The object picker's snapshot: the mobys, their palette, the level and the world layers drawn.
     std::vector<scene::Instance> picker_live;
     std::vector<renderer::Mat4> picker_palette;
     int picker_level = -1;
     unsigned picker_layers = 0;
     bool freecam = false;   // Set by the renderer when it applies freecam to this frame.
     int camera_level = -1;  // Level that supplied the rendered camera.
+    // The level's default sun and fill directions, for the debug readouts.
     std::array<std::optional<renderer::Vec3>, 2> default_light_directions;
     std::uint64_t tick = 0;  // Submitted window-frame number, including interpolation metadata.
 
@@ -315,6 +377,7 @@ struct FramePresentation {
     Box box{};              // Picture rectangle in the window.
 
     bool first = false;  // First displayed frame for this game tick.
+    // The frame drew with enhanced graphics.
     bool enhanced_graphics = false;
     bool dump_draws = false;    // Draw diagnostics captured before graphics ownership transfers.
     bool measure_cost = false;  // Enables the deliberately blocking frame-cost diagnostic.
@@ -326,63 +389,85 @@ struct FramePresentation {
 
 // The scene the render worker records. The frontend pins its resources across each handoff.
 struct SceneRenderState {
+    // The game's id, as the command line named it.
     std::string game;
+    // The game's profile; it outlives the frontend.
     const host::GameProfile* profile = nullptr;
+    // The world renderer, made per level.
     std::unique_ptr<renderer::Renderer> renderer;
+    // Temporal reconstruction, made when first wanted.
     std::unique_ptr<enhanced::Fsr3> temporal;
+    // The enhanced bloom, tone mapping preview, heat haze and photo depth blur passes.
     enhanced::Bloom bloom;
     enhanced::AgxPreview agx;
     renderer::Haze haze;
     renderer::PhotoDof photo_dof;
+    // The frame the world is drawn into.
     renderer::FrameBuffer frame;
     // The last frame the game drew its world in, for menus and background readbacks.
     renderer::FrameBuffer last_world;
     // The mod's additional views and the OpenGL framebuffers around their output textures.
     std::array<renderer::FrameBuffer, 4> views;
+    // Each view's output texture and the framebuffer around it.
     std::vector<std::pair<unsigned, unsigned>> view_targets;
 
     // Split screen (frontend/split_views.cpp): each local player's view's world as last drawn, the
     // recorded layout and whether it holds one. Forgotten at the first tick with no view's world
     // or when the next view's layout no longer fits the retained pictures.
     struct SplitView {
+        // The view's world as last drawn.
         renderer::FrameBuffer picture;
         renderer::FrameView layout;  // Source rectangle and screen size of the retained picture.
+        // `picture` holds a drawn view.
         bool held = false;
     };
 
     std::array<SplitView, renderer::kFrameViews> split_views;
     // Post-pass resources belong to the renderer/context; their sources are individual view pictures.
     renderer::ScreenEffects split_screen_effects;
+    // The level's data, its scene and the debug camera.
     scene::LevelData level;
     scene::LevelScene scene;
     DebugCamera debug_camera;
     // Fall back to the last usable world camera when a tick supplies a bad one.
     std::optional<renderer::Camera> good_camera;
+    // Frames in a row the guard refused, and runs logged this session.
     std::uint64_t refused_camera_frames = 0;
     int refused_camera_logs = 0;
+    // The tick whose world was last kept in `last_world`, 0 for none.
     std::uint64_t last_world_tick = 0;
+    // The last tick drew a page menu's read-back picture.
     bool last_tick_menu = false;
+    // Frames are drawn over `last_world` while a page menu's picture is not there yet.
     bool hold_last_world = false;
+    // This tick's picture stands as the last one (TickPicture::Repeat).
     bool repeat_frame = false;
+    // This tick's 2D is drawn over the last picture (TickPicture::Overdraw).
     bool overdraw = false;
 
+    // Returns whether enhanced graphics can draw: the GPU allows it and the level has probe data.
     [[nodiscard]] bool enhanced_graphics_available() const;
 };
 
 // Window, input and tick capture live on the producer thread.
 struct State {
+    // The colours scripts give mobys.
     ScriptedMobyColours scripted_moby_colours;
     // Far mobys the game leaves asleep, posed in the picture only (Active distance: Match), and
     // the level their clocks belong to.
     SleepingMobys sleeping_mobys;
+    // The level `sleeping_mobys` was posed for.
     int sleeping_level = -100;
+    // The folder the levels are read from.
     std::filesystem::path levels;
+    // SDL, the window and the player's input.
     std::unique_ptr<platform::Platform> sdl;
     std::unique_ptr<platform::Window> window;
     platform::Input input;
     controls::Store controls;     // the player's controls files, applied to `input`
     bool capture_wanted = false;  // a mod's asking (capture_mouse)
     bool keyboard_taken = false;  // a mod took the keyboard (take_keyboard)
+    // The scene the render worker records.
     SceneRenderState render;
     // The renderer owns the HUD, which consumes uploads on skipped ticks.
     renderer::DirectRenderer* hud = nullptr;
@@ -397,7 +482,9 @@ struct State {
     std::vector<std::pair<std::filesystem::path, scene::PropRig>> prop_rigs;
     // The level's mobys drawn as another model (the editor's skins.json beside its placements).
     scene::MobySkins moby_skins;
+    // The special items' pickup clips, by item.
     std::map<int, scene::SpecialClip> special_pickup_clips;
+    // The Infobot's presentation model in `level`, -1 when none was loaded, and its poses.
     int infobot_pickup_model = -1;
     std::vector<std::vector<renderer::Mat4>> infobot_pickup_poses;
     // The meshes that could not be read this level, so that they are not tried every tick.
@@ -406,8 +493,10 @@ struct State {
     unsigned prop_generation = 0;
     // Whether `level` is uploaded into `scene` and models can be added to both.
     bool prop_scene_ready = false;
+    // The debug overlay's object picker.
     scene::ObjectPicker picker;
     int loaded = -2;  // the level whose geometry is uploaded; -2 none
+    // The next window frame's number.
     std::uint64_t index = 0;
     // Every image the game sent outside the display list, oldest first, the latest per
     // rectangle: given again to each renderer made (use_level makes a new one per level).
@@ -438,12 +527,16 @@ struct State {
     std::vector<renderer::UiImage> effect_images;
     // The sky shells the game drew since the last frame, with their matrices (sky_shell).
     std::array<renderer::Mat4, 8> sky_shells{};
+    // Bit n is set when shell n was drawn.
     unsigned sky_shell_mask = 0;
 
     // The live particles the game drew since the last frame (particle): record, texture source.
     struct Particle {
+        // The particle's record, as the game holds it.
         std::array<std::uint8_t, 0x40> record;
+        // The game addresses of its texture's pixels and palette.
         std::uint32_t pixels, clut;
+        // Its texture's side, as a power of two.
         int log2_side;
         std::uint32_t id;              // its slot and type (particle), 0 when not known
         std::uint32_t attachment = 0;  // Position anchor, including particles with no slot history.
@@ -454,32 +547,41 @@ struct State {
     // The particle textures decoded so far (particle_texture): pixels and palette hash -> pool key,
     // for the renderer that holds them.
     std::unordered_map<std::uint64_t, std::uint32_t> particle_textures;
+    // The renderer those textures were made for; a new one starts them again.
     const void* particle_textures_for = nullptr;
     // The effect textures decoded so far (effect_textures), as particle_textures: pixels and CLUT
     // hash -> pool key. Each effect quad the game drew since the last frame whose texture has a
     // source in game memory: its index in `effects` and that hash (effect_quad).
     std::unordered_map<std::uint64_t, std::uint32_t> effect_textures;
+    // The renderer those textures were made for.
     const void* effect_textures_for = nullptr;
     // Effect textures whose PCSX2 picture is still being read in the background: their ids in
     // effect_textures, and pcsx2_pack::ready_version() when last checked. They are converted
     // again once the picture is ready.
     std::vector<std::uint64_t> effect_textures_pending;
     std::size_t effect_textures_to_check = 0;  // of those, still to make again (a few a frame)
+    // The PCSX2 pictures' version when last checked.
     std::uint64_t effect_textures_pcsx2_version = 0;
 
+    // An effect quad and the hashes of its texture's source.
     struct EffectTextureId {
+        // The quad's index in `effects`.
         std::size_t effect;
         std::uint64_t pixels, clut;  // the hashes of each
     };
 
+    // Each effect quad whose texture has a source in game memory.
     std::vector<EffectTextureId> effect_texture_ids;
 
     // This frame's sources hashed so far: pixels, CLUT, width << 16 | height -> their hashes, and
     // the uploads (EffectQuad::uploads) of the last quad that copied them, which later quads of the
     // same source share (effect_quad).
     struct EffectHashed {
+        // The source's pixels, CLUT and size.
         std::array<std::uint32_t, 3> source;
+        // Their hashes.
         std::uint64_t pixels, clut;
+        // The upload index of the last quad that copied them.
         int uploads;
     };
 
@@ -556,8 +658,10 @@ extern std::unique_ptr<State> g;
 // scene belongs to and the game's tick length; the last swap that waited (a refresh) and the
 // display's refresh interval; what drawing a frame costs before its swap.
 struct Pacing {
+    // When the kept tick came, and the game's tick length (50 ticks a second at start).
     std::chrono::steady_clock::time_point tick{};
     std::chrono::duration<double> period{0.02};
+    // The last swap that waited for a refresh; the clock's epoch for none.
     std::chrono::steady_clock::time_point last_swap{};
     double interval = 0.0;  // seconds; 0 when the display does not say
     // The display's refresh rate is to be read again: at start, and whenever the window says its
@@ -589,10 +693,15 @@ extern Pacing pacing;
 // loading and its arrival scene, and those are no control.
 constexpr int kControlHold = 30;
 
+// Where a scripted run is: see g_route.
 struct Route {
+    // The level frame() last read, -1 outside a level.
     int level = -1;
+    // The game mode frame() last read.
     int mode = -1;
+    // Ticks in a row of a level's play mode (0).
     int streak = 0;
+    // The window frame the player got control at, -1 before.
     std::int64_t control = -1;
     // The window frame at which what plays now became skippable (-1 while nothing can be skipped):
     // OPENRAC_PRESS's s entries count from it, so a skip falls on the same tick of a scene in every
@@ -631,13 +740,18 @@ const Shots& shots();
 // Whether a development switch keeps one frame a tick whatever the settings say (frontend.cpp).
 bool one_frame_a_tick();
 
+// Swaps the window's buffers for `frame`, with no debug overlay over it.
 void swap_rendered_frame(std::int64_t frame);
+// Runs `job` on the render thread when there is one, else here, and waits for it. Throws when the
+// render thread fails.
 void run_vulkan_graphics(
     std::function<void()> job,
     std::int64_t frame = -1,
     std::source_location submitted_at = std::source_location::current()
 );
 #if defined(OPENRAC_IOS)
+// Finishes the GPU's work before iOS sends the app to the background; a failure marks rendering
+// failed.
 void drain_graphics_for_background();
 #endif
 
@@ -689,6 +803,8 @@ void apply_mouse_capture();
 // 0 for a game without one (frontend/world.cpp).
 gaddr light_bank_address();
 gaddr light_bank_in_ram();
+// Where the game keeps its occlusion data, in the executable's terms and as relocated; 0 for a game
+// without it (frontend/world.cpp).
 gaddr occlusion_address();
 gaddr occlusion_in_ram();
 

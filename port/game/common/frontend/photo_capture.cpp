@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
+// Photo mode's sized photos (photo_capture.h): the render worker reads one and hands it, under a
+// lock, to the window thread.
 
 #include "game/common/frontend/photo_capture.h"
 
@@ -14,8 +17,13 @@
 namespace openrac::frontend {
 namespace {
 
+// Guards g_capture: the render worker fills it, the window thread takes it.
 std::mutex g_mutex;
+
+// The photo taken and not yet taken away. Guarded by g_mutex.
 std::optional<PhotoCapture> g_capture;
+
+// Render worker only, with the context current.
 renderer::FrameBuffer g_copy;  // the frame resolved to RGBA8, where the look is drawn
 
 }  // namespace
@@ -35,7 +43,7 @@ void capture_photo(const renderer::FrameBuffer& frame, const PhotoShot& shot) {
 
     frame.blit_to(g_copy.id(), width, height);
     renderer::ui::photo_look::apply_to(g_copy.id(), width, height, 0, 0, width, height, shot.look);
-    std::vector<std::uint8_t> pixels(static_cast<std::size_t>(width) * height * 4);
+    std::vector<std::uint8_t> pixels(static_cast<std::size_t>(width) * height * 4);  // RGBA
 
     renderer::read_colour(g_copy.id(), width, height, pixels);
     // The photo: its size from the frame's middle (never more than the frame), OpenGL's rows
@@ -62,7 +70,7 @@ void capture_photo(const renderer::FrameBuffer& frame, const PhotoShot& shot) {
     }
 
     // Opaque, as the window's photos are.
-    for (std::size_t i = 3; i < capture.rgba.size(); i += 4) {
+    for (std::size_t i = 3; i < capture.rgba.size(); i += 4) {  // byte 3 of each pixel: alpha
         capture.rgba[i] = 0xFF;
     }
 

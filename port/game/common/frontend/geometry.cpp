@@ -115,10 +115,12 @@ void frame_size(int box_width, int box_height, int render_scale, int& width, int
 }
 
 bool kept_pace(const renderer::Vec3& step, float limit_squared, const renderer::Vec3* pace) {
+    // A short move is the same thing moving, whatever the pace.
     if (step[0] * step[0] + step[1] * step[1] + step[2] * step[2] <= limit_squared) {
         return true;
     }
 
+    // With no earlier move to compare, a long one is a jump.
     if (pace == nullptr) {
         return false;
     }
@@ -176,6 +178,7 @@ void follow_moby(const renderer::Mat4& now, const renderer::Mat4& drawn, float p
 
     // Degenerate axes can still supply the parent's translation.
     if (!(std::fabs(det) > kMinimumEffectDeterminant)) {
+        // Axes that cannot be inverted: the point moves by the change of translation only.
         for (std::size_t k = 0; k < 3; ++k) {
             point[k] += drawn[12 + k] - now[12 + k];
         }
@@ -241,6 +244,7 @@ renderer::Mat4 blend_turning(const renderer::Mat4& from, const renderer::Mat4& t
         lb += to[i] * to[i];
     }
 
+    // The X axis turned too far, or one of the axes has no length.
     if (!(la > 0.0f && lb > 0.0f && dot >= kSameTurnCosine * std::sqrt(la * lb))) {
         return to;  // turned too far in a tick: another one, or a cut
     }
@@ -316,6 +320,7 @@ bool usable_camera(const CameraPose& pose) {
 
     // An eye out past every level: what a float of garbage reads as.
     for (const float c : pose.position) {
+        // Any coordinate of the eye past the bound rejects the camera.
         if (std::fabs(c) > kFarthestEye) {
             return false;
         }
@@ -357,6 +362,7 @@ bool usable_view(const renderer::Mat4& view, const renderer::Mat4& projection) {
         return false;
     }
 
+    // Entries 0 and 5 are the projection's focal scales along x and y.
     return projection[0] > 0.0f && projection[5] > 0.0f;
 }
 
@@ -372,6 +378,7 @@ std::array<float, 4> moby_sphere_envelope(
     // inverse stretch. The convex blend of the two local poses stays within
     // the larger origin sphere, even while the model itself turns or scales.
     const auto local_radius = [](const std::array<float, 4>& sphere, const renderer::Mat4& matrix) {
+        // A bad radius, a non-finite number, or a matrix with a projective row bounds nothing.
         if (!(sphere[3] > 0)
             || !std::all_of(sphere.begin(), sphere.end(), [](float x) { return std::isfinite(x); })
             || !std::all_of(matrix.begin(), matrix.end(), [](float x) { return std::isfinite(x); })
@@ -390,12 +397,14 @@ std::array<float, 4> moby_sphere_envelope(
         const auto bc = cross(b, c), ca = cross(c, a), ab = cross(a, b);
         const double determinant = a[0] * bc[0] + a[1] * bc[1] + a[2] * bc[2];
 
+        // Axes with no volume cannot be inverted.
         if (determinant == 0) {
             return -1.0;
         }
 
         double inverse_squared = 0, offset_squared = 0;
 
+        // The inverse's squared row lengths, and the sphere centre's offset from the origin.
         for (unsigned k = 0; k < 3; ++k) {
             inverse_squared += bc[k] * bc[k] + ca[k] * ca[k] + ab[k] * ab[k];
             const double offset = double(sphere[k]) - matrix[12 + k];
@@ -408,6 +417,7 @@ std::array<float, 4> moby_sphere_envelope(
     };
     const double r0 = local_radius(from_sphere, from), r1 = local_radius(to_sphere, to);
 
+    // Either endpoint unbounded, or a drawn matrix that is not affine: no bound.
     if (r0 < 0 || r1 < 0 || drawn[3] != 0 || drawn[7] != 0 || drawn[11] != 0 || drawn[15] != 1
         || !std::all_of(drawn.begin(), drawn.end(), [](float x) { return std::isfinite(x); })) {
         return {};
@@ -415,7 +425,9 @@ std::array<float, 4> moby_sphere_envelope(
 
     double stretch_squared = 0;
 
+    // The drawn axes' Frobenius norm, squared: how far they can stretch a point.
     for (unsigned column = 0; column < 3; ++column) {
+        // The three rows of this column.
         for (unsigned row = 0; row < 3; ++row) {
             stretch_squared += double(drawn[4 * column + row]) * drawn[4 * column + row];
         }
@@ -423,6 +435,7 @@ std::array<float, 4> moby_sphere_envelope(
 
     const float radius = static_cast<float>(std::max(r0, r1) * std::sqrt(stretch_squared));
 
+    // A radius of 0 or one that overflowed is no bound.
     if (!(radius > 0) || !std::isfinite(radius)) {
         return {};
     }

@@ -25,9 +25,11 @@ namespace openrac::frontend {
 
 namespace {
 
+// The little-endian number of `bytes` bytes (at most 4) at `p`.
 std::uint32_t le(const std::uint8_t* p, int bytes) {
     std::uint32_t v = 0;
 
+    // From the last byte, the most significant, down to the first.
     for (int i = bytes - 1; i >= 0; --i) {
         v = v << 8 | p[i];
     }
@@ -43,6 +45,7 @@ bool decode_wav(
     int& channels,
     std::uint32_t& rate
 ) {
+    // A RIFF header: "RIFF", the size, "WAVE" (12 bytes; documented: the RIFF WAVE format).
     if (b.size() < 12 || std::memcmp(b.data(), "RIFF", 4) != 0
         || std::memcmp(b.data() + 8, "WAVE", 4) != 0) {
         return false;
@@ -52,28 +55,34 @@ bool decode_wav(
 
     channels = 0;
 
+    // Each chunk is an id and a size (8 bytes) and its body; it ends at the data chunk or the end.
     for (std::size_t at = 12; at + 8 <= b.size();) {
         const std::uint8_t* chunk = b.data() + at;
         const std::size_t size = le(chunk + 4, 4);
         const std::size_t body = at + 8;
 
+        // A chunk that says it runs past the file's end: not a file this reads.
         if (size > b.size() - body) {
             return false;
         }
 
+        // The format chunk: the format tag at 0, channels at 2, rate at 4, bits at 14 of its body.
         if (std::memcmp(chunk, "fmt ", 4) == 0 && size >= 16) {
             format = le(chunk + 8, 2);
             channels = static_cast<int>(le(chunk + 10, 2));
             rate = le(chunk + 12, 4);
             bits = le(chunk + 22, 2);
 
+            // The extensible form keeps the real format tag at 24 of its body.
             if (format == 0xFFFE && size >= 26) {
                 format = le(chunk + 32, 2);
             }
         } else if (std::memcmp(chunk, "data", 4) == 0) {
+            // The samples, in the format the format chunk before them gave.
             const bool pcm = format == 1 && (bits == 8 || bits == 16 || bits == 24 || bits == 32);
             const bool flt = format == 3 && bits == 32;
 
+            // A format, channel count or rate this does not read.
             if ((!pcm && !flt) || channels < 1 || channels > 2 || rate == 0) {
                 return false;
             }
@@ -83,20 +92,24 @@ bool decode_wav(
 
             out.resize(count);
 
+            // Each sample, `width` bytes, to a float of -1 to 1 and then to 16 bits.
             for (std::size_t i = 0; i < count; ++i) {
                 const std::uint8_t* s = chunk + 8 + i * width;
                 float v = 0.0f;
 
+                // Float samples are read as they are; 8-bit ones are unsigned about 128.
                 if (flt) {
                     std::memcpy(&v, s, 4);
                 } else if (bits == 8) {
                     v = (static_cast<float>(s[0]) - 128.0f) / 128.0f;
                 } else {
+                    // Signed samples shifted to the top of 32 bits, then scaled by 2^31 to -1..1.
                     const auto raw =
                         static_cast<std::int32_t>(le(s, static_cast<int>(width)) << (32 - bits));
                     v = static_cast<float>(raw) / 2147483648.0f;
                 }
 
+                // Held to -1..1, then scaled to 16 bits.
                 v = v > 1.0f ? 1.0f : (v < -1.0f ? -1.0f : v);
                 out[i] = static_cast<std::int16_t>(v * 32767.0f);
             }
@@ -104,6 +117,7 @@ bool decode_wav(
             return !out.empty();
         }
 
+        // A chunk of odd size is followed by a pad byte (documented: the RIFF format).
         at = body + size + (size & 1);
     }
 
@@ -116,6 +130,7 @@ int mod_sound_load(const std::filesystem::path& file) {
     std::ifstream in(file, std::ios::binary);
     const std::vector<std::uint8_t> bytes{std::istreambuf_iterator<char>(in), {}};
 
+    // A file that cannot be read whole has no sound.
     if (!in.good() && !in.eof()) {
         return -1;
     }
@@ -124,6 +139,7 @@ int mod_sound_load(const std::filesystem::path& file) {
     int channels = 0;
     std::uint32_t rate = 0;
 
+    // An .ogg goes through stb_vorbis; anything else is read as a WAV.
     if (file.extension() == ".ogg") {
         short* decoded = nullptr;
         int r = 0;
@@ -134,6 +150,7 @@ int mod_sound_load(const std::filesystem::path& file) {
         // stb_vorbis's buffer, malloc'd: given back as it goes.
         const std::unique_ptr<short, decltype(&std::free)> owned(decoded, &std::free);
 
+        // Nothing decoded, or a channel count the engine does not mix.
         if (frames <= 0 || decoded == nullptr || channels < 1 || channels > 2) {
             return -1;
         }
@@ -150,6 +167,7 @@ int mod_sound_load(const std::filesystem::path& file) {
 }
 
 std::uint32_t mod_sound_play(int sound, float volume, float pitch, bool loop) {
+    // The C contract's loop flag is an int.
     return openrac_sound_mod_play(sound, volume, pitch, loop ? 1 : 0);
 }
 

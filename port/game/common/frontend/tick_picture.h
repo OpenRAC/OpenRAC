@@ -48,11 +48,13 @@ struct TickFacts {
 // Decides each tick's start from it and the ticks before. A value, used by the game's thread.
 class TickPictures {
 public:
+    // Returns how the tick `tick` starts, and records it as the tick before the next call.
     [[nodiscard]] TickPicture choose(const TickFacts& tick) {
         const bool world = (tick.draws & kWorldLayers) != 0;
         const bool menu_list = tick.before_world >= kMenuSnapshotBytes;
         const bool menu_gap = !world && menu_list;
 
+        // A tick with no world under a page menu's list adds to the run; any other ends it.
         m_menu_gap_ticks = menu_gap ? m_menu_gap_ticks + 1 : 0;
         // A world with no 2D list after it is a list the game has not finished: the first tick of
         // the vendor's fly-in and of a scene (no list at all), the first world tick after a fade's
@@ -80,10 +82,13 @@ public:
         m_last_world = world;
         TickPicture picture = TickPicture::Draw;
 
+        // With a picture to keep, a page menu's first few world-less ticks and an unfinished list
+        // repeat it.
         if (tick.has_picture
             && ((menu_gap && m_menu_gap_ticks <= kMostMenuGapTicks) || unfinished)) {
             picture = TickPicture::Repeat;
         } else if (tick.has_picture && over) {
+            // A level tick with no world over a world's picture draws its 2D over that picture.
             picture = TickPicture::Overdraw;
         }
 

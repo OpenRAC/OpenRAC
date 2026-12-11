@@ -31,6 +31,7 @@ std::unordered_set<std::uint32_t> effect_attachment_addresses(const Kept& scene)
 
     // Callback ownership does not attach world-space trails or beams.
     for (const auto& quad : scene.effects) {
+        // A quad with an anchor names it; 0 means none.
         if (quad.attachment != 0) {
             wanted.insert(quad.attachment);
         }
@@ -38,6 +39,7 @@ std::unordered_set<std::uint32_t> effect_attachment_addresses(const Kept& scene)
 
     // Delayed strips need rebasing even when the display is exactly on a simulation tick.
     for (const auto& strip : scene.strips) {
+        // A strip whose last tick had a parent needs that parent's move.
         if (strip.previous_parent != 0) {
             wanted.insert(strip.previous_parent);
         }
@@ -68,6 +70,7 @@ EffectParents effect_parents(const SceneFrame& frame) {
     for (std::size_t n = 0; n < scene.live.size() && n < scene.addresses.size(); ++n) {
         const std::uint32_t address = scene.addresses[n];
 
+        // Only mobys an effect is attached to are wanted.
         if (!wanted.contains(address)) {
             continue;
         }
@@ -77,6 +80,8 @@ EffectParents effect_parents(const SceneFrame& frame) {
 
         const renderer::Vec3* pace = moby_pace(scene, address);
 
+        // A parent that was not drawn last tick, or jumped (a reused slot or a teleport), has
+        // nothing to blend from.
         if (previous == scene.prev_matrices.end() || !same_moby(previous->second, current, pace)) {
             continue;
         }
@@ -93,10 +98,12 @@ EffectParents effect_parents(const SceneFrame& frame) {
 
     // Callback-only objects still have captured transforms even when no mesh was selected.
     for (const std::uint32_t address : wanted) {
+        // A parent found among the drawn mobys is already resolved.
         if (parents.contains(address)) {
             continue;
         }
 
+        // An anchor not drawn as a mesh still has its matrices in the captured moby lists.
         if (const auto parent = captured_effect_parent(
                 scene.prev_state.mobys, scene.state.mobys, address, frame.output.alpha
             )) {
@@ -124,6 +131,7 @@ void set_attached_strips(SceneFrame& frame, const EffectParents& parents) {
     for (const auto& strip : scene.strips) {
         const auto parent = parents.find(strip.previous_parent);
 
+        // A strip whose parent did not resolve stays where the tick put it.
         if (parent == parents.end()) {
             continue;
         }
@@ -136,6 +144,7 @@ void set_attached_strips(SceneFrame& frame, const EffectParents& parents) {
             continue;
         }
 
+        // Each vertex of the strip moves with its parent.
         for (auto& vertex : std::span(frame.strip_vertices).subspan(first, count)) {
             float point[3] = {vertex.x, vertex.y, vertex.z};
 
@@ -151,7 +160,7 @@ void set_attached_strips(SceneFrame& frame, const EffectParents& parents) {
 
 // The moves of the mobys that carry their effect quads (EffectQuad::parent), by address: this
 // tick's matrix and the one this frame draws the moby with, part way from the last tick's
-// (blend_matrix). Only an owner that is not drawn itself but has a drawn moby at its very place,
+// (blend_matrix). Only an owner that is not drawn itself but has a drawn moby at its own place,
 // its body: level 5's ship, 0x018C7400 in the challenge, whose flame func_L05_004186D8 places by
 // its rotation +0xC0 and position +0x10, while its body is drawn as other mobys at its place
 // (classes 4305 to 4325). Its quads move as that body does. Others' quads stay where the tick has
@@ -161,6 +170,7 @@ void set_attached_strips(SceneFrame& frame, const EffectParents& parents) {
 CallbackParents owner_moves(const Kept& scene, float alpha) {
     CallbackParents moves;
 
+    // At the tick itself, or with no tick before, every quad is already where it is drawn.
     if (alpha >= 1.0f || !scene.has_prev_state) {
         return moves;
     }
@@ -168,13 +178,17 @@ CallbackParents owner_moves(const Kept& scene, float alpha) {
     std::unordered_set<std::uint32_t> drawn_here(scene.addresses.begin(), scene.addresses.end());
     std::unordered_set<std::uint32_t> owners;
 
+    // An owner is a quad's callback moby that is not drawn itself.
     for (const renderer::EffectQuad& q : scene.effects) {
+        // A quad whose owner is drawn itself moves with it already, so that owner needs no body.
         if (q.parent != 0 && !drawn_here.contains(q.parent)) {
             owners.insert(q.parent);
         }
     }
 
+    // Each owner looks for its body among the drawn mobys.
     for (const host::LiveMoby& m : scene.state.mobys) {
+        // Only owners of a quad are wanted.
         if (!owners.contains(m.address)) {
             continue;
         }
@@ -187,6 +201,8 @@ CallbackParents owner_moves(const Kept& scene, float alpha) {
                         dz = now[14] - m.matrix[14];
             const auto last = scene.prev_matrices.find(scene.addresses[n]);
 
+            // A drawn moby within a thousandth of a unit of the owner (squared distance under 1e-6)
+            // is its body, if it was drawn last tick.
             if (dx * dx + dy * dy + dz * dz < 1e-6f && last != scene.prev_matrices.end()) {
                 moves.emplace(
                     m.address,
@@ -212,6 +228,7 @@ bool follow_callback_parent(renderer::EffectQuad& quad, const CallbackParents& p
         return false;
     }
 
+    // Each corner moves as the body moves from this tick to the drawn frame.
     for (auto& corner : quad.corner) {
         follow_moby(parent->second.first, parent->second.second, corner);
     }
@@ -248,6 +265,8 @@ void set_effect_quads(SceneFrame& frame, const EffectParents& attachments) {
 
     frame.effects = scene.effects;
 
+    // Each quad follows its anchor, else its callback body, else its own slot's corners from last
+    // tick.
     for (auto& quad : frame.effects) {
         const auto attachment = attachments.find(quad.attachment);
 
