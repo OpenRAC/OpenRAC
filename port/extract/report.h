@@ -58,7 +58,7 @@ std::string_view error_text(ErrorCode code);
 class ExtractError : public std::runtime_error {
 public:
     // Makes the failure `code`; `detail` may be empty.
-    ExtractError(ErrorCode code, std::string detail = {});
+    explicit ExtractError(ErrorCode code, std::string detail = {});
 
     // Returns the failure's number.
     ErrorCode code() const { return m_code; }
