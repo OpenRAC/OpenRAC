@@ -119,6 +119,8 @@ class Function:
     vu0_asm: tuple = ()
     # the unit's static helpers it calls whose inline assembly runs VU0 instructions (vu0_helpers)
     vu0_via: tuple = ()
+    # whether its body makes a zero-argument indirect call through a function pointer (has_zero_indirect_call)
+    zero_indirect: bool = False
 
 
 # The primary's C under the release's name for a place (release.py: FUN_<place>, F<hash>_FUN_<place>).
@@ -193,6 +195,12 @@ class Program:
     expanded_ram_top_addresses: set = field(default_factory=set)  # 32 MiB top marks moved up in expanded RAM
     code_names: list = field(default_factory=lambda: [re.compile(p) for p in DEFAULT_CODE_NAMES])
     data_names: list = field(default_factory=lambda: [re.compile(p) for p in DEFAULT_DATA_NAMES])
+    # C functions with a zero-arg indirect call whose retail jalr/jr preserves incoming $a0-$a3 / $f12-$f15:
+    # symbol -> (tuple of preserved int arg indices 0..3, tuple of preserved float arg indices 0..3).
+    jalr_preserved_args: dict[str, tuple[tuple[int, ...], tuple[int, ...]]] = field(default_factory=dict)
+    # The ones of those whose retail bytes are indexed for only some of their code places: lower.py also asks
+    # the C AST (no earlier call, not in a loop) before it forwards for the places without bytes.
+    jalr_partial_copies: set = field(default_factory=set)
 
     def set_names(self, code: list[str] | None, data: list[str] | None) -> None:
         if code:
@@ -789,6 +797,46 @@ def params_from_declarations(program: Program) -> list[str]:
     return changed
 
 
+def params_for_zero_indirect(program: Program, only: set | None = None) -> list[str]:
+    """hostgen.json "params_for_zero_indirect": a definition that calls through a computed address
+    with no arguments (Function.zero_indirect) and names fewer parameters than its callers'
+    declarations pass takes theirs too, as params_from_declarations gives them. On the EE the
+    caller's registers reach the callee untouched; the host's C dropped them at the definition and
+    again at the call. rac4's func_L01_00584068(void), whose callers declare (s32), calls the
+    challenge's handler, which reads the challenge ID from $a0: without it New Game in Boot Camp
+    went to the station hub. ONLY: the functions to change (all, when None)."""
+    changed = []
+    for f in program.functions.values():
+        if (not f.zero_indirect or f.unit is None or f.asm or f.static or (only is not None and f.symbol not in only)
+                or f.symbol in program.host or f.symbol in program.wrap
+                or f.symbol in getattr(program, "host_called", ())
+                or not f.sig.prototyped or f.sig.variadic):
+            continue
+        n = len(f.sig.params)
+
+        def kind(t):
+            c = canon(t, program.typedefs)
+            return None if c is None else ("f" if c in ("float", "double", "long double") else "i")
+        own = [kind(t) for t in f.sig.params]
+        best = None
+        for d in f.declared:
+            if not d.prototyped or d.variadic or len(d.params) <= n:
+                continue
+            if [kind(t) for t in d.params[:n]] != own:
+                continue
+            if any(kind(t) is None for t in d.params[n:]):
+                continue
+            if best is None or len(d.params) > len(best.params):
+                best = d
+        if best is None:
+            continue
+        extra = tuple(best.params[n:])
+        f.extra = tuple(f.extra) + extra
+        f.sig = Signature(f.sig.ret, f.sig.params + extra, False, True)
+        changed.append(f"{f.symbol}: {len(extra)} parameter(s)")
+    return changed
+
+
 def widen_forwarded(program: Program) -> list[str]:
     """A parameter that a definition only passes on unchanged (forwarded_params) to callees whose parameter there is
     64-bit takes 64 bits itself: on the EE the register reaches the callee with all its bits, whatever type the C
@@ -904,6 +952,27 @@ def direct_calls(decl: dict, by_id: dict) -> tuple:
                 out.append(symbol_of(d))
         stack.extend(reversed(n.get("inner", ())))
     return tuple(out)
+
+
+def has_zero_indirect_call(decl: dict) -> bool:
+    """Whether a definition's body contains a zero-argument call through a function pointer
+    (not a direct call to a named function): candidates for preserving incoming $a0-$a3/$f12-$f15
+    across jalr (asmc.jalr_preserved_arguments, lower.Unit._call_by_kind)."""
+    body = next((c for c in decl.get("inner", ()) if c.get("kind") == "CompoundStmt"), None)
+    if body is None:
+        return False
+    stack = [body]
+    while stack:
+        n = stack.pop()
+        if n.get("kind") == "CallExpr" and len(n.get("inner", ())) == 1:
+            callee = n["inner"][0]
+            while callee.get("kind") in ("ImplicitCastExpr", "ParenExpr", "CStyleCastExpr") and callee.get("inner"):
+                callee = callee["inner"][0]
+            ref = callee.get("referencedDecl") or {}
+            if not (callee.get("kind") == "DeclRefExpr" and ref.get("kind") == "FunctionDecl"):
+                return True
+        stack.extend(n.get("inner", ()))
+    return False
 
 
 def initializer_functions(decl: dict) -> list[str]:
@@ -1351,7 +1420,8 @@ def index_unit(program: Program, unit: str, ast: dict) -> list[str]:
                                               calls=direct_calls(decl, by_id),
                                               derived=derived_uses(decl, statics),
                                               vu0_asm=vu0_assembly(decl, statics),
-                                              vu0_via=vu0_helpers(decl, statics))
+                                              vu0_via=vu0_helpers(decl, statics),
+                                              zero_indirect=has_zero_indirect_call(decl))
         else:
             f = program.functions.get(sym)
             if f is None:
@@ -1623,7 +1693,7 @@ def merge(into: Program, part: Program) -> list[str]:
             into.functions[sym] = Function(sym, f.sig, f.unit, asm=have.asm, declared=declared, tail=f.tail,
                                            forwards=f.forwards, returns=f.returns, arg_area=f.arg_area,
                                            calls=f.calls, derived=f.derived, vu0_asm=f.vu0_asm,
-                                           vu0_via=f.vu0_via)
+                                           vu0_via=f.vu0_via, zero_indirect=f.zero_indirect)
         else:
             have.declared.extend(f.declared)
             if have.unit is None and have.declared:

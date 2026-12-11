@@ -195,5 +195,8 @@
     "func_00448F98",
     "func_004FB4E0",
     "func_00449350"
+  ],
+  "params_for_zero_indirect": [
+    "func_L01_00584068"
   ]
 }

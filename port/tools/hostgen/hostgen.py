@@ -49,7 +49,7 @@ import variant_check  # noqa: E402
 import ctype  # noqa: E402
 import prep  # noqa: E402
 from lower import LEVEL_SHORT_MISS, Unit, UnitReport  # noqa: E402
-from program import Function, Program, Signature, callers_of_unprototyped, users_of_unresolved_derived, users_of_vu0_assembly, vu0_moves, _vu0_op, canon, cname, index_unit, prototype, inherit_results, uninherit_void_results, unbacked_results, merge, read_call_copies, read_level_twins, read_places, read_split_places, read_symbols, read_catalogue, params_from_declarations, widen_forwarded, widen_returns  # noqa: E402
+from program import Function, Program, Signature, callers_of_unprototyped, users_of_unresolved_derived, users_of_vu0_assembly, vu0_moves, _vu0_op, canon, cname, index_unit, prototype, inherit_results, uninherit_void_results, unbacked_results, merge, read_call_copies, read_level_twins, read_places, read_split_places, read_symbols, read_catalogue, params_from_declarations, params_for_zero_indirect, widen_forwarded, widen_returns  # noqa: E402
 import program as program_module  # noqa: E402  (its NAME_PREFIX)
 
 HERE = Path(__file__).resolve().parent
@@ -875,6 +875,7 @@ def write_report(out: Path, reports: list[UnitReport], program: Program, extra: 
         "functions_without_c_asm": sum(1 for f in no_c if f.asm),
         "functions_without_c_other_spelling": sum(1 for f in no_c if program.canonical(f.symbol) != f.symbol),
         "arguments_passed_through": sum(f.passthrough for f in fns),
+        "zero_indirect_forwarded": {f.name: f.zero_indirect_forwarded for f in fns if f.zero_indirect_forwarded},
         "arguments_filled_with_zero": {f.name: f.zero_args for f in fns if f.zero_args},
         "computed_gotos": {f.name: f.computed_gotos for f in fns if getattr(f, "computed_gotos", None)},
         "call_site_mismatches": {f.name: sorted(set(f.mismatches)) for f in fns if f.mismatches},
@@ -1839,6 +1840,13 @@ def settle_signatures(program: Program, cfg: dict, source: Path, host_sigs: dict
         wanted = cfg["params_from_declarations"]
         program.params_only = set(wanted) if isinstance(wanted, list) else None
         program.params_added = params_from_declarations(program)
+    # hostgen.json "params_for_zero_indirect" (true, or a list of functions): a definition that calls through a
+    # computed address with no arguments and names fewer parameters than its callers pass takes theirs as well, so
+    # lower.py can hand them on to the callee (program.py params_for_zero_indirect).
+    wanted = cfg.get("params_for_zero_indirect")
+    if wanted:
+        only = set(wanted) if isinstance(wanted, list) else None
+        program.zero_indirect_params = params_for_zero_indirect(program, only)
     program.widened = widen_forwarded(program)
     program.index_places()
     # A 32-bit result that is a "returns_64" function's result, returned as it is, is 64-bit itself (program.py
@@ -1911,6 +1919,7 @@ def write_outputs(out: Path, args: argparse.Namespace, cfg: dict, program: Progr
     extra["results_inherited"] = sorted(inherited)
     extra["params_widened"] = sorted(getattr(program, "widened", []))
     extra["params_from_declarations"] = sorted(getattr(program, "params_added", []))
+    extra["zero_indirect_params"] = sorted(getattr(program, "zero_indirect_params", []))
     extra["results_widened"] = sorted(getattr(program, "results_widened", []))
     extra["unprototyped_callers"] = sorted(getattr(program, "unprototyped_callers", []))
     extra["unresolved_derived"] = dict(sorted(getattr(program, "unresolved_derived", {}).items()))
@@ -2318,8 +2327,9 @@ def main(argv: list[str] | None = None, vu0_refused: frozenset[str] | None = Non
         keep["prep"] = prep_state(root)
     problems += merge_units(program, indexed)
     host_sigs = {sym: sig for sym, (_name, sig) in host_rows.items()}
-    if cfg.get("params_from_declarations"):
-        # What the port's own C calls keeps the signature it calls it by (params_from_declarations leaves it).
+    if cfg.get("params_from_declarations") or cfg.get("params_for_zero_indirect"):
+        # What the port's own C calls keeps the signature it calls it by (params_from_declarations and
+        # params_for_zero_indirect leave it).
         program.host_called = set(re.findall(r"\b(?:func|FUN)_\w+", port_host_text(args, cfg)))
     problems += settle_signatures(program, cfg, source, host_sigs)
     warn_of_unresolved_derived(derived_table, source, cfg, args, program)
