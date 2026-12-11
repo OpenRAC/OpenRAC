@@ -6,6 +6,7 @@
 // rotation[2] the yaw in radians, a yaw of 0 facing +x.
 #pragma once
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <optional>
@@ -140,7 +141,41 @@ inline double field(const Value& v, double fallback, double lo, double hi) {
     }
 
     // Held to lo..hi, so no value from the file can run a moby away.
-    return n < lo ? lo : n > hi ? hi : n;
+    return std::clamp(n, lo, hi);
+}
+
+// Each preset's default speed: degrees a second for turns, units a second for moves.
+inline double default_speed(Preset preset) {
+    // The turning presets in degrees, the moving ones in units.
+    switch (preset) {
+        case Preset::Spin:
+            return 90;
+        case Preset::Orbit:
+            return 45;
+        case Preset::FaceHero:
+            return 180;
+        case Preset::Wander:
+            return 3;
+        case Preset::Bob:
+        case Preset::Patrol:
+        case Preset::Follow:
+            return 4;
+    }
+
+    return 4;
+}
+
+// Reads the class, place, turn and scale of a moby the mod makes of class `oclass` into `b`.
+inline void read_made(const Value& v, int oclass, Behaviour& b) {
+    b.oclass = oclass;
+
+    // The three axes, each held to a range the game's maps fit in.
+    for (int i = 0; i < 3; ++i) {
+        b.position[i] = static_cast<float>(field(v["position"][i], 0, -1e6, 1e6));
+        b.rotation[i] = static_cast<float>(field(v["rotation"][i], 0, -10, 10));
+    }
+
+    b.scale = static_cast<float>(field(v["scale"], 0, 0, 1000));
 }
 
 // One entry of behaviours.json' "mobys", or nothing (no spawn id, a preset this mod does not
@@ -165,25 +200,13 @@ inline std::optional<Behaviour> behaviour_of(const Value& v) {
 
     // Only a moby the mod makes takes its class, place, turn and scale from the file.
     if (made) {
-        b.oclass = oclass;
-
-        // The three axes, each held to a range the game's maps fit in.
-        for (int i = 0; i < 3; ++i) {
-            b.position[i] = static_cast<float>(field(v["position"][i], 0, -1e6, 1e6));
-            b.rotation[i] = static_cast<float>(field(v["rotation"][i], 0, -10, 10));
-        }
-
-        b.scale = static_cast<float>(field(v["scale"], 0, 0, 1000));
+        read_made(v, oclass, b);
     }
 
     const bool turns =
         *preset == Preset::Spin || *preset == Preset::Orbit || *preset == Preset::FaceHero;
-    // Each preset's default speed: degrees a second for turns, units a second for moves.
-    const double speed = *preset == Preset::Spin       ? 90
-                         : *preset == Preset::Orbit    ? 45
-                         : *preset == Preset::FaceHero ? 180
-                         : *preset == Preset::Wander   ? 3
-                                                       : 4;
+    const double speed = default_speed(*preset);
+
     b.speed = field(v["speed"], speed, turns ? -3600 : 0, turns ? 3600 : 200);
     b.height = field(v["height"], 1, -100, 100);
     b.period = field(v["period"], 2, 0.05, 600);
@@ -247,6 +270,126 @@ inline int sequence_for(const Behaviour& b, bool moved) {
     return moved && b.walk_sequence >= 0 ? b.walk_sequence : b.sequence;
 }
 
+// The patrol step: out along the way it faced and back.
+inline void step_patrol(const Behaviour& b, State& s, double t) {
+    const V3& p0 = s.start_position;
+    const double yaw0 = s.start_rotation.z;
+
+    // Out along the way it faced, then back, facing the way it goes.
+    // A patrol with no speed or no length stands still.
+    if (b.speed <= 0 || b.distance <= 0) {
+        return;
+    }
+
+    const double leg = b.distance / b.speed;
+    const double phase = std::fmod(t, 2.0 * leg);
+    const bool out = phase < leg;
+    const double along = (out ? phase : 2.0 * leg - phase) * b.speed;
+
+    s.position.x = static_cast<float>(p0.x + std::cos(yaw0) * along);
+    s.position.y = static_cast<float>(p0.y + std::sin(yaw0) * along);
+    // Facing the way it walks, which turns round at each end.
+    s.rotation.z = static_cast<float>(out ? wrap(yaw0) : wrap(yaw0 + kPi));
+}
+
+// The orbit step: round a centre beside where it started.
+inline void step_orbit(const Behaviour& b, State& s, double t) {
+    const V3& p0 = s.start_position;
+    const double yaw0 = s.start_rotation.z;
+
+    // Round a centre beside it, starting where it stands and facing the way it goes (to its
+    // left for a positive speed, to its right for a negative one).
+    // The centre is to its left for a positive speed, to its right for a negative one.
+    const double side = b.speed >= 0 ? kPi / 2 : -kPi / 2;
+    const double from = yaw0 - side;  // the angle of it seen from the centre
+    const double cx = p0.x - b.radius * std::cos(from);
+    const double cy = p0.y - b.radius * std::sin(from);
+    const double a = from + radians(b.speed) * t;
+
+    s.position.x = static_cast<float>(cx + b.radius * std::cos(a));
+    s.position.y = static_cast<float>(cy + b.radius * std::sin(a));
+    s.rotation.z = static_cast<float>(wrap(a + side));
+}
+
+// The face-hero step: turns towards `hero` at the preset's speed.
+inline void step_face_hero(const Behaviour& b, State& s, double dt, const V3* hero) {
+    // With no hero there is nothing to face.
+    if (hero != nullptr) {
+        const double to = std::atan2(hero->y - s.position.y, hero->x - s.position.x);
+
+        s.rotation.z = static_cast<float>(turn(s.rotation.z, to, radians(std::fabs(b.speed)) * dt));
+    }
+}
+
+// The follow step: turns to `hero` and walks up to `distance` short of it.
+inline void step_follow(const Behaviour& b, State& s, double dt, const V3* hero) {
+    // With no hero there is nothing to follow.
+    if (hero == nullptr) {
+        return;
+    }
+
+    const double dx = hero->x - s.position.x;
+    const double dy = hero->y - s.position.y;
+    const double far = std::sqrt(dx * dx + dy * dy);
+
+    // Already on the hero, or the hero out of range: stand still.
+    if (far < 1e-4 || (b.range > 0 && far > b.range)) {
+        return;
+    }
+
+    s.rotation.z = static_cast<float>(turn(s.rotation.z, std::atan2(dy, dx), radians(360.0) * dt));
+    // It stops `distance` short of the hero.
+    const double go = std::fmin(b.speed * dt, far - b.distance);
+
+    // Only move when it is still farther than `distance`.
+    if (go > 0) {
+        s.position.x = static_cast<float>(s.position.x + dx / far * go);
+        s.position.y = static_cast<float>(s.position.y + dy / far * go);
+    }
+}
+
+// The wander step: walks to a place near its start, stands, picks the next.
+inline void step_wander(const Behaviour& b, State& s, double t, double dt) {
+    const V3& p0 = s.start_position;
+
+    // Walks to a place within `radius` of where it started, stands there `pause` seconds,
+    // then picks the next.
+    // Standing at a place until the pause runs out.
+    if (s.wait > 0) {
+        s.wait -= dt;
+        return;
+    }
+
+    const double dx = s.target.x - s.position.x;
+    const double dy = s.target.y - s.position.y;
+    const double far = std::sqrt(dx * dx + dy * dy);
+
+    // At the target, or unable to move: pick the next place, evenly over the circle's area.
+    if (far < 0.05 || b.speed <= 0) {
+        // The angle's dice come first, then the distance's.
+        const double a = 2.0 * kPi * dice(s);
+        const double r = b.radius * std::sqrt(dice(s));
+
+        s.target =
+            {static_cast<float>(p0.x + r * std::cos(a)),
+             static_cast<float>(p0.y + r * std::sin(a)),
+             p0.z};
+
+        // It pauses only on arriving, not at the start.
+        if (far < 0.05 && t > 0) {
+            s.wait = b.pause;
+        }
+
+        return;
+    }
+
+    s.rotation.z = static_cast<float>(turn(s.rotation.z, std::atan2(dy, dx), radians(360.0) * dt));
+    const double go = std::fmin(b.speed * dt, far);
+
+    s.position.x = static_cast<float>(s.position.x + dx / far * go);
+    s.position.y = static_cast<float>(s.position.y + dy / far * go);
+}
+
 // Moves `s` to time `t` (seconds since the behaviour began; `dt` since the last step). `hero`:
 // where the hero is, or null for none.
 inline void step(const Behaviour& b, State& s, double t, double dt, const V3* hero) {
@@ -261,110 +404,21 @@ inline void step(const Behaviour& b, State& s, double t, double dt, const V3* he
         case Preset::Bob:
             s.position.z = static_cast<float>(p0.z + b.height * std::sin(2.0 * kPi * t / b.period));
             break;
-        case Preset::Patrol: {
-            // Out along the way it faced, then back, facing the way it goes.
-            // A patrol with no speed or no length stands still.
-            if (b.speed <= 0 || b.distance <= 0) {
-                break;
-            }
-
-            const double leg = b.distance / b.speed;
-            const double phase = std::fmod(t, 2.0 * leg);
-            const bool out = phase < leg;
-            const double along = (out ? phase : 2.0 * leg - phase) * b.speed;
-            s.position.x = static_cast<float>(p0.x + std::cos(yaw0) * along);
-            s.position.y = static_cast<float>(p0.y + std::sin(yaw0) * along);
-            // Facing the way it walks, which turns round at each end.
-            s.rotation.z = static_cast<float>(out ? wrap(yaw0) : wrap(yaw0 + kPi));
+        case Preset::Patrol:
+            step_patrol(b, s, t);
             break;
-        }
-        case Preset::Orbit: {
-            // Round a centre beside it, starting where it stands and facing the way it goes (to its
-            // left for a positive speed, to its right for a negative one).
-            // The centre is to its left for a positive speed, to its right for a negative one.
-            const double side = b.speed >= 0 ? kPi / 2 : -kPi / 2;
-            const double from = yaw0 - side;  // the angle of it seen from the centre
-            const double cx = p0.x - b.radius * std::cos(from);
-            const double cy = p0.y - b.radius * std::sin(from);
-            const double a = from + radians(b.speed) * t;
-            s.position.x = static_cast<float>(cx + b.radius * std::cos(a));
-            s.position.y = static_cast<float>(cy + b.radius * std::sin(a));
-            s.rotation.z = static_cast<float>(wrap(a + side));
+        case Preset::Orbit:
+            step_orbit(b, s, t);
             break;
-        }
         case Preset::FaceHero:
-            // With no hero there is nothing to face.
-            if (hero != nullptr) {
-                const double to = std::atan2(hero->y - s.position.y, hero->x - s.position.x);
-
-                s.rotation.z =
-                    static_cast<float>(turn(s.rotation.z, to, radians(std::fabs(b.speed)) * dt));
-            }
-
+            step_face_hero(b, s, dt, hero);
             break;
-        case Preset::Follow: {
-            // With no hero there is nothing to follow.
-            if (hero == nullptr) {
-                break;
-            }
-
-            const double dx = hero->x - s.position.x, dy = hero->y - s.position.y;
-            const double far = std::sqrt(dx * dx + dy * dy);
-
-            // Already on the hero, or the hero out of range: stand still.
-            if (far < 1e-4 || (b.range > 0 && far > b.range)) {
-                break;
-            }
-
-            s.rotation.z =
-                static_cast<float>(turn(s.rotation.z, std::atan2(dy, dx), radians(360.0) * dt));
-            // It stops `distance` short of the hero.
-            const double go = std::fmin(b.speed * dt, far - b.distance);
-
-            // Only move when it is still farther than `distance`.
-            if (go > 0) {
-                s.position.x = static_cast<float>(s.position.x + dx / far * go);
-                s.position.y = static_cast<float>(s.position.y + dy / far * go);
-            }
-
+        case Preset::Follow:
+            step_follow(b, s, dt, hero);
             break;
-        }
-        case Preset::Wander: {
-            // Walks to a place within `radius` of where it started, stands there `pause` seconds,
-            // then picks the next.
-            // Standing at a place until the pause runs out.
-            if (s.wait > 0) {
-                s.wait -= dt;
-                break;
-            }
-
-            const double dx = s.target.x - s.position.x, dy = s.target.y - s.position.y;
-            const double far = std::sqrt(dx * dx + dy * dy);
-
-            // At the target, or unable to move: pick the next place, evenly over the circle's area.
-            if (far < 0.05 || b.speed <= 0) {
-                const double a = 2.0 * kPi * dice(s), r = b.radius * std::sqrt(dice(s));
-
-                s.target =
-                    {static_cast<float>(p0.x + r * std::cos(a)),
-                     static_cast<float>(p0.y + r * std::sin(a)),
-                     p0.z};
-
-                // It pauses only on arriving, not at the start.
-                if (far < 0.05 && t > 0) {
-                    s.wait = b.pause;
-                }
-
-                break;
-            }
-
-            s.rotation.z =
-                static_cast<float>(turn(s.rotation.z, std::atan2(dy, dx), radians(360.0) * dt));
-            const double go = std::fmin(b.speed * dt, far);
-            s.position.x = static_cast<float>(s.position.x + dx / far * go);
-            s.position.y = static_cast<float>(s.position.y + dy / far * go);
+        case Preset::Wander:
+            step_wander(b, s, t, dt);
             break;
-        }
     }
 }
 

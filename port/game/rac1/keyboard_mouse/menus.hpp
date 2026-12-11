@@ -4,8 +4,8 @@
 // Ratchet & Clank's own menus under the mouse, apart from the game so they are tested alone: the
 // map screen and the vendor's monitors. The parts every game shares are in
 // game/common/keyboard_mouse/kbm.hpp.
-#ifndef KBM_RAC1_MENUS_HPP
-#define KBM_RAC1_MENUS_HPP
+
+#pragma once
 
 #include <algorithm>
 #include <array>
@@ -61,7 +61,9 @@ struct FracRect {
     float x0, y0, x1, y1;
 
     // Whether the point (x, y), in the same fractions, is inside or on the edge.
-    bool contains(float x, float y) const { return x >= x0 && x <= x1 && y >= y0 && y <= y1; }
+    [[nodiscard]] bool contains(float x, float y) const {
+        return x >= x0 && x <= x1 && y >= y0 && y <= y1;
+    }
 };
 
 // The left monitor (Buy) and the right one (Exit).
@@ -175,5 +177,3 @@ inline std::uint16_t vendor_step(int cursor, int target, int count) {
 }
 
 }  // namespace kbm
-
-#endif  // KBM_RAC1_MENUS_HPP

@@ -127,22 +127,8 @@ bool sign(u32 x) {
     return (x & kSign) != 0;
 }
 
-// Replays the per-instance part for one instance: its bounding sphere, its draw and fade
-// distances, and whether its class has a billboard.
-Verdict judge(
-    const u32 sphere[4], u32 draw_distance, u32 fade_distance, bool has_billboard, const View& v
-) {
-    Verdict out;
-    // pminw with the cap on the float's bits, dsll32 into vf4.y; 0 skips the instance.
-    const s32 d = std::min(static_cast<s32>(draw_distance), v.cap);
-
-    // A draw distance of 0 leaves the instance out.
-    if (d == 0) {
-        out.skipped = true;
-        return out;
-    }
-
-    const u32 r = sphere[3];
+// Returns the centre of `sphere` in view space: vmula / vmadda / vmadd, lane by lane.
+std::array<u32, 3> view_space(const u32 sphere[4], const View& v) {
     std::array<u32, 3> rel{};
 
     // The sphere's centre from the eye, lane by lane.
@@ -160,6 +146,75 @@ Verdict judge(
                 mul(v.rows[2][j], rel[2]));
     }
 
+    return view;
+}
+
+// Finishes `out` for an instance inside the guard band: the mesh's fade from `far_fade`, and for
+// a class with a billboard the cross-fade by `fade_distance` from `v0` (vf5 as a 64-bit word: x
+// the float bits of vf20.x z, y ftoi12(max(0, z))).
+Verdict fade(Verdict out, s32 far_fade, u64 v0, u32 fade_distance, bool has_billboard) {
+    // The mesh's fade with no billboard: far_fade, the high word of vf3 (dsra32).
+    s64 mesh = far_fade;
+
+    // Only a class with a billboard record cross-fades between mesh and billboard.
+    if (has_billboard) {
+        // The cross-fade, on 64-bit words: v0 = vf5 (x the float bits of vf20.x z, y
+        // ftoi12(max(0, z))), at = F << 44. Below F the mesh alone; from F + 8 the billboard alone.
+        const u64 f = static_cast<u64>(fade_distance & 0xFF) << 44;
+        s64 billboard = 0x8000;
+
+        // With a fade distance of 0 the billboard stays whole, so it is drawn alone.
+        if ((fade_distance & 0xFF) != 0) {
+            const u64 into = v0 - f;
+
+            mesh = static_cast<s64>((u64{0x8000} << 32) + f - v0) >> 32;
+
+            // Nearer than F the mesh alone is drawn, at its cross-fade.
+            if (static_cast<s64>(into) < 0) {
+                out.mesh_fade = static_cast<s32>(std::min<s64>(static_cast<s32>(mesh), 0x8000));
+                return out;
+            }
+
+            billboard = std::min<s32>(static_cast<s32>(static_cast<s64>(into) >> 32), 0x8000);
+        }
+
+        const u32 alpha = static_cast<u32>(billboard) >> 8;
+
+        out.billboard = true;
+
+        // A whole billboard replaces the mesh.
+        if (alpha == 0x80) {
+            // The billboard alone, fading at half the mesh's rate towards the draw distance.
+            out.mesh = false;
+            out.billboard_alpha = static_cast<u32>(std::min<s32>(far_fade >> 1, 0x8000)) >> 8;
+            return out;
+        }
+
+        out.billboard_alpha = alpha;
+    }
+
+    out.mesh_fade = std::min<s32>(static_cast<s32>(mesh), 0x8000);
+
+    return out;
+}
+
+// Replays the per-instance part for one instance: its bounding sphere, its draw and fade
+// distances, and whether its class has a billboard.
+Verdict judge(
+    const u32 sphere[4], u32 draw_distance, u32 fade_distance, bool has_billboard, const View& v
+) {
+    Verdict out;
+    // pminw with the cap on the float's bits, dsll32 into vf4.y; 0 skips the instance.
+    const s32 d = std::min(static_cast<s32>(draw_distance), v.cap);
+
+    // A draw distance of 0 leaves the instance out.
+    if (d == 0) {
+        out.skipped = true;
+        return out;
+    }
+
+    const u32 r = sphere[3];
+    const std::array<u32, 3> view = view_space(sphere, v);
     const u32 z = view[2];
     const u32 near_r = add(0, r);  // vf3.x = vf0.x + r
     const u32 far_r = sub(0, r);   // vf3.y = vf0.y - r
@@ -200,50 +255,10 @@ Verdict judge(
         return out;
     }
 
-    // The mesh's fade with no billboard: far_fade, the high word of vf3 (dsra32).
-    s64 mesh = far_fade;
+    // vf5 as one 64-bit word, for the cross-fade.
+    const u64 v0 = (static_cast<u64>(static_cast<u32>(ftoi(nearest, 12))) << 32) | scaled[0];
 
-    // Only a class with a billboard record cross-fades between mesh and billboard.
-    if (has_billboard) {
-        // The cross-fade, on 64-bit words: v0 = vf5 (x the float bits of vf20.x z, y
-        // ftoi12(max(0, z))), at = F << 44. Below F the mesh alone; from F + 8 the billboard alone.
-        const u64 v0 = (static_cast<u64>(static_cast<u32>(ftoi(nearest, 12))) << 32) | scaled[0];
-        const u64 f = static_cast<u64>(fade_distance & 0xFF) << 44;
-        s64 billboard = 0x8000;
-
-        // With a fade distance of 0 the billboard stays whole, so it is drawn alone.
-        if ((fade_distance & 0xFF) != 0) {
-            const u64 into = v0 - f;
-
-            mesh = static_cast<s64>((u64{0x8000} << 32) + f - v0) >> 32;
-
-            // Nearer than F the mesh alone is drawn, at its cross-fade.
-            if (static_cast<s64>(into) < 0) {
-                out.mesh_fade = static_cast<s32>(std::min<s64>(static_cast<s32>(mesh), 0x8000));
-                return out;
-            }
-
-            billboard = std::min<s32>(static_cast<s32>(static_cast<s64>(into) >> 32), 0x8000);
-        }
-
-        const u32 alpha = static_cast<u32>(billboard) >> 8;
-
-        out.billboard = true;
-
-        // A whole billboard replaces the mesh.
-        if (alpha == 0x80) {
-            // The billboard alone, fading at half the mesh's rate towards the draw distance.
-            out.mesh = false;
-            out.billboard_alpha = static_cast<u32>(std::min<s32>(far_fade >> 1, 0x8000)) >> 8;
-            return out;
-        }
-
-        out.billboard_alpha = alpha;
-    }
-
-    out.mesh_fade = std::min<s32>(static_cast<s32>(mesh), 0x8000);
-
-    return out;
+    return fade(out, far_fade, v0, fade_distance, has_billboard);
 }
 
 // The billboard sprite of instance `matrices` (its 0x40-byte block) from the class's record
@@ -272,7 +287,8 @@ renderer::Mat4 billboard_matrix(
     const u32 length2 =
         add(add(mul(rel[0], rel[0]), mul(rel[1], rel[1])), mul(kOne, mul(rel[2], rel[2])));
     const u32 q = rsqrt(kOne, length2);
-    const float dx = to_float(mul(rel[0], q)), dy = to_float(mul(rel[1], q));
+    const float dx = to_float(mul(rel[0], q));
+    const float dy = to_float(mul(rel[1], q));
     const float w = to_float(width) / 1024.0f;
     const float h = to_float(height) / 1024.0f;
     const float o = to_float(offset) / 1024.0f;
@@ -297,6 +313,121 @@ std::uint32_t shrub_class_table(bool ntsc, int level) {
     return ntsc ? kNtscBootClasses : kPalBootClasses;
 }
 
+namespace {
+
+// One ShrubProc replay: what it reads and what it has filled so far. The counts are the places
+// the instances the game counts have taken in its lists.
+struct Replay {
+    std::span<const std::uint8_t> ram;  // The console's main memory.
+    const View& v;                      // The view the instances are judged against.
+    std::uint32_t matrices = 0;         // The instances' 0x40-byte matrix blocks.
+    std::vector<host::ShrubDraw>& out;  // What each instance draws, by its index.
+    int billboards = 0;                 // Places taken in the billboard list.
+    int fading = 0;                     // Places taken in the fading list.
+    int clipped = 0;                    // Places taken in the clipped list.
+};
+
+// Puts the instance numbered `index`, judged `verdict`, into the lists that have room, as
+// ShrubProc does; `record` is its class's billboard record and `opaque` counts the class's places
+// in the opaque list.
+void place(
+    Replay& r, const Verdict& verdict, std::uint16_t index, std::uint32_t record, int& opaque
+) {
+    // Wholly outside the 4:3 view's sides the game culls it; the port's wider pictures
+    // draw it as the game would there, and it takes no place in the game's lists.
+    const bool counted = !verdict.off_sides;
+    auto& draw = r.out[index];
+
+    // Across the guard band the mesh is drawn whole while the clipped list has room.
+    if (verdict.clipped) {
+        // Only an instance the game counts takes a place in its list.
+        if (!counted || r.clipped < kClippedSlots) {
+            r.clipped += counted ? 1 : 0;
+            draw.mesh = 0x80;
+        }
+
+        return;
+    }
+
+    // A billboard goes to its list while the list has room.
+    if (verdict.billboard) {
+        // A full billboard list leaves the instance out, mesh and all.
+        if (counted && r.billboards == kBillboardSlots) {
+            return;
+        }
+
+        r.billboards += counted ? 1 : 0;
+        draw.billboard = static_cast<std::uint8_t>(verdict.billboard_alpha);
+        draw.billboard_matrix = billboard_matrix(r.ram, r.matrices + 0x40u * index, record, r.v);
+    }
+
+    // A billboard alone draws no mesh.
+    if (!verdict.mesh) {
+        return;
+    }
+
+    // A whole mesh goes to the opaque list, a fading one to the fading list.
+    if (verdict.mesh_fade == 0x8000) {
+        // Only a counted instance takes a place; a full list leaves it out.
+        if (!counted || opaque < kOpaqueSlots) {
+            opaque += counted ? 1 : 0;
+            draw.mesh = 0x80;
+        }
+    } else if (!counted || r.fading < kFadingSlots) {
+        r.fading += counted ? 1 : 0;
+        draw.mesh = static_cast<std::uint8_t>(static_cast<u32>(verdict.mesh_fade) >> 8);
+    }
+}
+
+// Replays one instance at `inst` of a class whose billboard record is `record`; `opaque` counts
+// the class's places in the opaque list.
+void replay_instance(Replay& r, std::uint32_t inst, std::uint32_t record, int& opaque) {
+    u32 sphere[4];
+
+    // The bounding sphere, centre and radius, as float bits.
+    for (int i = 0; i < 4; ++i) {
+        sphere[i] = at<u32>(r.ram, inst + 4 * static_cast<std::uint32_t>(i));
+    }
+
+    const auto index = at<std::uint16_t>(r.ram, inst + 0x18);
+
+    // An index past the instance count has no entry to fill.
+    if (index >= r.out.size()) {
+        return;
+    }
+
+    const Verdict verdict = judge(
+        sphere, at<u32>(r.ram, inst + 0x10), at<std::uint8_t>(r.ram, inst + 0x17), record != 0, r.v
+    );
+
+    // A skipped or culled instance is not drawn.
+    if (verdict.skipped || verdict.culled) {
+        return;
+    }
+
+    place(r, verdict, index, record, opaque);
+}
+
+// Replays the class whose record is at `cls`, each of its instances in order.
+void replay_class(Replay& r, std::uint32_t cls) {
+    // Mode bit 0 leaves the class out.
+    if ((at<std::uint16_t>(r.ram, cls + 0x14) & 1) != 0) {
+        return;
+    }
+
+    const std::uint16_t instances = at<std::uint16_t>(r.ram, cls + 0x16);
+    const auto first = at<std::uint32_t>(r.ram, cls + 0x18);
+    const auto record = at<std::uint32_t>(r.ram, cls + 0x1C);
+    int opaque = 0;
+
+    // Each instance of the class, 0x20 bytes apart.
+    for (std::uint32_t n = 0; n < instances; ++n) {
+        replay_instance(r, first + 0x20 * n, record, opaque);
+    }
+}
+
+}  // namespace
+
 std::vector<host::ShrubDraw> shrub_proc(
     std::span<const std::uint8_t> ram, const GameAddresses& a, std::uint32_t class_table
 ) {
@@ -318,97 +449,12 @@ std::vector<host::ShrubDraw> shrub_proc(
     }
 
     out.resize(static_cast<std::size_t>(count));
-    int billboards = 0, fading = 0, clipped = 0;
+
+    Replay r{ram, v, matrices, out};
 
     // Each class in the table, in the order ShrubProc walks them.
     for (s32 c = 0; c < classes; ++c) {
-        const auto cls = at<std::uint32_t>(ram, class_table + 4 * static_cast<std::uint32_t>(c));
-
-        // Mode bit 0 leaves the class out.
-        if ((at<std::uint16_t>(ram, cls + 0x14) & 1) != 0) {
-            continue;
-        }
-
-        const std::uint16_t instances = at<std::uint16_t>(ram, cls + 0x16);
-        const auto first = at<std::uint32_t>(ram, cls + 0x18);
-        const auto record = at<std::uint32_t>(ram, cls + 0x1C);
-        int opaque = 0;
-
-        // Each instance of the class, 0x20 bytes apart.
-        for (std::uint32_t n = 0; n < instances; ++n) {
-            const std::uint32_t inst = first + 0x20 * n;
-            u32 sphere[4];
-
-            // The bounding sphere, centre and radius, as float bits.
-            for (int i = 0; i < 4; ++i) {
-                sphere[i] = at<u32>(ram, inst + 4 * static_cast<std::uint32_t>(i));
-            }
-
-            const auto index = at<std::uint16_t>(ram, inst + 0x18);
-
-            // An index past the instance count has no entry to fill.
-            if (index >= out.size()) {
-                continue;
-            }
-
-            const Verdict verdict = judge(
-                sphere,
-                at<u32>(ram, inst + 0x10),
-                at<std::uint8_t>(ram, inst + 0x17),
-                record != 0,
-                v
-            );
-
-            // A skipped or culled instance is not drawn.
-            if (verdict.skipped || verdict.culled) {
-                continue;
-            }
-
-            // Wholly outside the 4:3 view's sides the game culls it; the port's wider pictures
-            // draw it as the game would there, and it takes no place in the game's lists.
-            const bool counted = !verdict.off_sides;
-            auto& draw = out[index];
-
-            // Across the guard band the mesh is drawn whole while the clipped list has room.
-            if (verdict.clipped) {
-                // Only an instance the game counts takes a place in its list.
-                if (!counted || clipped < kClippedSlots) {
-                    clipped += counted ? 1 : 0;
-                    draw.mesh = 0x80;
-                }
-
-                continue;
-            }
-
-            // A billboard goes to its list while the list has room.
-            if (verdict.billboard) {
-                // A full billboard list leaves the instance out, mesh and all.
-                if (counted && billboards == kBillboardSlots) {
-                    continue;
-                }
-
-                billboards += counted ? 1 : 0;
-                draw.billboard = static_cast<std::uint8_t>(verdict.billboard_alpha);
-                draw.billboard_matrix = billboard_matrix(ram, matrices + 0x40u * index, record, v);
-            }
-
-            // A billboard alone draws no mesh.
-            if (!verdict.mesh) {
-                continue;
-            }
-
-            // A whole mesh goes to the opaque list, a fading one to the fading list.
-            if (verdict.mesh_fade == 0x8000) {
-                // Only a counted instance takes a place; a full list leaves it out.
-                if (!counted || opaque < kOpaqueSlots) {
-                    opaque += counted ? 1 : 0;
-                    draw.mesh = 0x80;
-                }
-            } else if (!counted || fading < kFadingSlots) {
-                fading += counted ? 1 : 0;
-                draw.mesh = static_cast<std::uint8_t>(static_cast<u32>(verdict.mesh_fade) >> 8);
-            }
-        }
+        replay_class(r, at<std::uint32_t>(ram, class_table + 4 * static_cast<std::uint32_t>(c)));
     }
 
     return out;

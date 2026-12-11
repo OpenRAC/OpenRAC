@@ -1,6 +1,7 @@
 # Copies tools/dup_check.py accepts (docs/CODING_CONVENTIONS.md, 22.6): file, file,
 # hash of the repeated tokens, and optionally a tab and why the copy stays.
 port/assets/disc/boot.cpp	port/platform/controls_file.cpp	eab9dbbb7cd7deeef79776f7
+port/assets/disc/checksum.cpp	port/game/rac1/editor_runtime/json.hpp	ce2c63aeb0e2d2c3eef50d03	a hex digit's value in two unrelated parsers; the editor runtime builds against the mod SDK alone, not port/assets
 port/assets/disc/checksum.cpp	port/game/rac1/gameplay_lighting.h	66646bacc234bf6d7b8231ee
 port/assets/disc/checksum.cpp	port/game/rac1/gameplay_lighting.h	84034356f01e6094bb49536b
 port/assets/disc/checksum.cpp	port/media/mpeg2.cpp	2a84d14976d77414e7d9d9f6
@@ -1017,23 +1018,23 @@ port/game/rac1-pal1/host/water.c	port/game/rac3-pal/host/picture.c	b92139a4cf4be
 port/game/rac1-pal1/host/water.c	port/game/rac3-pal/host/ui2d.c	b92139a4cf4be4776c7c1d33
 port/game/rac1/editor_runtime/cutscenes.cpp	port/game/rac1/editor_runtime/timeline.hpp	dcfb3f8a8d1fe7c34892fa04
 port/game/rac1/editor_runtime/editor_runtime.cpp	port/game/rac1/keyboard_mouse/keyboard_mouse.cpp	59453304e180cc1dcf4de61f
-port/game/rac1/editor_runtime/timeline.hpp	port/game/rac1/editor_runtime/timeline.hpp	392a89d6bb63b6ea696007d6
-port/game/rac1/editor_runtime/timeline.hpp	port/game/rac1/editor_runtime/timeline.hpp	bd37f559036304deb18ea984
+port/game/rac1/editor_runtime/timeline.hpp	port/game/rac1/editor_runtime/timeline.hpp	78d08891b3e28691cdd8d720	fade_at, air_at and stretch_at walk the same events, each easing its own value type
+port/game/rac1/editor_runtime/timeline.hpp	port/game/rac1/editor_runtime/timeline.hpp	94ba55e027720b1deff67ad2	fade_at, air_at and stretch_at walk the same events, each easing its own value type
+port/game/rac1/editor_runtime/timeline.hpp	port/game/rac1/editor_runtime/timeline.hpp	c59d55dc9b396d82c99e8aaf	fade_at, air_at and stretch_at walk the same events, each easing its own value type
 port/game/rac1/game_state.cpp	port/game/rac1/game_state.cpp	49b1d40ed181c20b15e68c0a
 port/game/rac1/game_state.cpp	port/game/rac1/game_state.cpp	9bc1a4f4aad9b131f84bcb16
 port/game/rac1/game_state.cpp	port/game/rac1/game_state.cpp	b7709ef3d92408ba4f7abf9b
 port/game/rac1/game_state.cpp	port/game/rac1/shrub_proc.cpp	f8a31fb388f01902a1cd109e
-port/game/rac1/game_state.cpp	port/game/rac2/profile.cpp	249a4fe0cf1737b9501a8c38
+port/game/rac1/game_state.cpp	port/game/rac2/profile.cpp	10b6b5ee3de8fa9ab91ee480	each game's profile reads its own moby records; one shared reader is P3-02's
 port/game/rac1/game_state.cpp	port/game/rac2/profile.cpp	5a8c7951c36e8de862c708fb
-port/game/rac1/game_state.cpp	port/game/rac2/profile.cpp	5aa12c458c0261363573340d
-port/game/rac1/game_state.cpp	port/game/rac2/profile.cpp	90b8551b38d4cd84a8c07d52
-port/game/rac1/game_state.cpp	port/game/rac2/profile.cpp	b37b74f65b1436368873fa97
+port/game/rac1/game_state.cpp	port/game/rac2/profile.cpp	634c1049009c0ac04bdf3bba	each game's profile reads its own moby records; one shared reader is P3-02's
+port/game/rac1/game_state.cpp	port/game/rac2/profile.cpp	c4e257a358109700321da2ae	each game's profile reads its own moby records; one shared reader is P3-02's
 port/game/rac1/game_state.cpp	port/game/rac2/profile.cpp	c8716cf14c18125c883f4199
-port/game/rac1/game_state.cpp	port/game/rac3-pal/profile.cpp	249a4fe0cf1737b9501a8c38
+port/game/rac1/game_state.cpp	port/game/rac2/profile.cpp	e621ea47922d8eefc83c5c6e	each game's profile reads its own moby records; one shared reader is P3-02's
+port/game/rac1/game_state.cpp	port/game/rac3-pal/profile.cpp	10b6b5ee3de8fa9ab91ee480	each game's profile reads its own moby records; one shared reader is P3-02's
+port/game/rac1/game_state.cpp	port/game/rac3-pal/profile.cpp	634c1049009c0ac04bdf3bba	each game's profile reads its own moby records; one shared reader is P3-02's
 port/game/rac1/game_state.cpp	port/game/rac3-pal/profile.cpp	7ceed84099fcb2039968500f
-port/game/rac1/game_state.cpp	port/game/rac3-pal/profile.cpp	90b8551b38d4cd84a8c07d52
 port/game/rac1/game_state.cpp	port/game/rac3-pal/profile.cpp	97fe803cd757054f4737c957
-port/game/rac1/game_state.cpp	port/game/rac3-pal/profile.cpp	b37b74f65b1436368873fa97
 port/game/rac1/game_state.cpp	port/game/rac3-pal/profile.cpp	f7f2db487fa7f337bd192a6e
 port/game/rac1/game_state.cpp	port/renderer/textures/texture.cpp	9bc1a4f4aad9b131f84bcb16
 port/game/rac1/game_state.cpp	port/renderer/textures/texture.cpp	b7709ef3d92408ba4f7abf9b
@@ -1088,7 +1089,6 @@ port/game/rac1/host/strips.c	port/game/rac3-pal/host/textures.c	4bab03559cb24bab
 port/game/rac1/host/strips.c	port/game/rac3-pal/host/textures.c	69ec483cef3d71e26777fc8a
 port/game/rac1/host/ui2d.c	port/game/rac1/host/ui2d.c	82422120fd012aaba6a32a27
 port/game/rac1/host/ui2d.c	port/game/rac1/host/ui2d.c	de6febef25ea351a8acd69ae
-port/game/rac1/host/ui2d.c	port/game/rac2/host/ui2d.c	026ef30ca7d57d30b7d5b9ea
 port/game/rac1/host/ui2d.c	port/game/rac2/host/ui2d.c	3f37afe784b3bfb87cf78e31
 port/game/rac1/host/ui2d.c	port/game/rac2/host/ui2d.c	92ed5a01bda4759bf101be72
 port/game/rac1/host/variants.c	port/game/rac1/host/variants.c	c1b6536a24fa5c769ee5973c
@@ -1097,9 +1097,7 @@ port/game/rac1/host/water_surfaces.c	port/game/rac3-pal/host/ui2d.c	b92139a4cf4b
 port/game/rac1/host/world.c	port/game/rac2/host/play.c	179df857650c281c949fcad4
 port/game/rac1/host/world.c	port/game/rac3-pal/host/play.c	179df857650c281c949fcad4
 port/game/rac1/keyboard_mouse/discs.h	port/game/rac1/keyboard_mouse/discs.h	ec2b85c33a8b4688649bb659
-port/game/rac1/keyboard_mouse/keyboard_mouse.cpp	port/game/rac2/keyboard_mouse/keyboard_mouse.cpp	71e4bca24bc2fe01b008a898
 port/game/rac1/keyboard_mouse/keyboard_mouse.cpp	port/game/rac2/keyboard_mouse/keyboard_mouse.cpp	b5c692d5809258c7d0affbb0	was here before the gate (#1108); its module's conventions pass removes it or gives its reason
-port/game/rac1/keyboard_mouse/keyboard_mouse.cpp	port/game/rac2/keyboard_mouse/keyboard_mouse.cpp	c297f794adafc8dd611411ee
 port/game/rac1/shrub_proc.cpp	port/game/rac2/profile.cpp	f8a31fb388f01902a1cd109e
 port/game/rac1/shrub_proc.cpp	port/game/rac3-pal/profile.cpp	36e5b7e6872b2ba5d728ade2
 port/game/rac2-ntsc/hand/core_misc.c	port/game/rac2-ntsc2/hand/core_misc.c	b79c1244cebb58995a0af4d9

@@ -77,7 +77,8 @@ inline V3 lerp(V3 a, V3 b, float u) {
 
 // Catmull-Rom through p1 (u 0) and p2 (u 1).
 inline V3 catmull(V3 p0, V3 p1, V3 p2, V3 p3, float u) {
-    const float u2 = u * u, u3 = u2 * u;
+    const float u2 = u * u;
+    const float u3 = u2 * u;
 
     return (p1 * 2.0f + (p2 - p0) * u + (p0 * 2.0f - p1 * 5.0f + p2 * 4.0f - p3) * u2
             + (p1 * 3.0f - p0 - p2 * 3.0f + p3) * u3)
@@ -132,16 +133,20 @@ inline V3 direction(V3 rotation) {
 
 // `v` turned by `yaw` radians about z.
 inline V3 turn_z(V3 v, float yaw) {
-    const float c = std::cos(yaw), s = std::sin(yaw);
+    const float c = std::cos(yaw);
+    const float s = std::sin(yaw);
 
     return {v.x * c - v.y * s, v.x * s + v.y * c, v.z};
 }
 
 // Euler [x, y, z] (z the yaw, applied last) as a quaternion (x, y, z, w).
 inline void quaternion(V3 r, float out[4]) {
-    const float cx = std::cos(r.x / 2), sx = std::sin(r.x / 2);
-    const float cy = std::cos(r.y / 2), sy = std::sin(r.y / 2);
-    const float cz = std::cos(r.z / 2), sz = std::sin(r.z / 2);
+    const float cx = std::cos(r.x / 2);
+    const float sx = std::sin(r.x / 2);
+    const float cy = std::cos(r.y / 2);
+    const float sy = std::sin(r.y / 2);
+    const float cz = std::cos(r.z / 2);
+    const float sz = std::sin(r.z / 2);
 
     out[0] = sx * cy * cz - cx * sy * sz;
     out[1] = cx * sy * cz + sx * cy * sz;
@@ -168,6 +173,23 @@ inline std::vector<std::size_t> by_time(const std::vector<Value>& keys) {
 
 // ---- Actors ----
 
+// The place between key `i` and the next of `places`, `u` of the way: a "smooth" key (`smooth`)
+// curves through its neighbours; any other moves in a straight line.
+inline V3 track_place(const std::vector<V3>& places, std::size_t i, float u, bool smooth) {
+    // A "smooth" key curves through its neighbours; any other moves in a straight line.
+    if (smooth) {
+        return catmull(
+            places[i ? i - 1 : i],
+            places[i],
+            places[i + 1],
+            places[std::min(i + 2, places.size() - 1)],
+            u
+        );
+    }
+
+    return lerp(places[i], places[i + 1], u);
+}
+
 // The track's place, rotation and scale at tick t. Each key gives what it has, the rest carries
 // from the key before; what no key gives keeps the value passed in. Before the first key it is
 // the first, after the last the last; a "cut" key jumps.
@@ -181,54 +203,51 @@ inline void track_at(const Value& track, int t, V3& pos, V3& rot, float& scale) 
 
     const std::vector<std::size_t> order = by_time(all);
     const std::size_t n = order.size();
-    std::vector<V3> P(n), R(n);
-    std::vector<float> S(n);
-    std::vector<int> T(n);
+    std::vector<V3> places(n);
+    std::vector<V3> turns(n);
+    std::vector<float> scales(n);
+    std::vector<int> ticks(n);
 
     // Each key's values in time order, missing ones carried from the key before.
     for (std::size_t i = 0; i < n; ++i) {
         const Value& k = all[order[i]];
 
-        P[i] = vec(k["position"], i ? P[i - 1] : pos);
-        R[i] = vec(k["rotation"], i ? R[i - 1] : rot);
-        S[i] = static_cast<float>(k["scale"].number(i ? S[i - 1] : scale));
-        T[i] = k["t"].tick();
+        places[i] = vec(k["position"], i ? places[i - 1] : pos);
+        turns[i] = vec(k["rotation"], i ? turns[i - 1] : rot);
+        scales[i] = static_cast<float>(k["scale"].number(i ? scales[i - 1] : scale));
+        ticks[i] = k["t"].tick();
     }
 
     // At or before the first key: its values.
-    if (t <= T[0]) {
-        pos = P[0], rot = R[0], scale = S[0];
+    if (t <= ticks[0]) {
+        pos = places[0], rot = turns[0], scale = scales[0];
         return;
     }
 
     std::size_t i = 0;
 
     // The last key at or before t; the next one is what it moves towards.
-    while (i + 1 < n && T[i + 1] <= t) {
+    while (i + 1 < n && ticks[i + 1] <= t) {
         ++i;
     }
 
     // After the last key, or up to a cut, the values hold.
     if (i + 1 >= n || all[order[i + 1]]["cut"].boolean()) {
-        pos = P[i], rot = R[i], scale = S[i];
+        pos = places[i], rot = turns[i], scale = scales[i];
         return;
     }
 
-    const float u =
-        T[i + 1] > T[i] ? static_cast<float>(t - T[i]) / static_cast<float>(T[i + 1] - T[i]) : 1.0f;
+    const float u = ticks[i + 1] > ticks[i] ? static_cast<float>(t - ticks[i])
+                                                  / static_cast<float>(ticks[i + 1] - ticks[i])
+                                            : 1.0f;
 
-    // A "smooth" key curves through its neighbours; any other moves in a straight line.
-    if (all[order[i]]["ease"].string_or("linear") == "smooth") {
-        pos = catmull(P[i ? i - 1 : i], P[i], P[i + 1], P[std::min(i + 2, n - 1)], u);
-    } else {
-        pos = lerp(P[i], P[i + 1], u);
-    }
+    pos = track_place(places, i, u, all[order[i]]["ease"].string_or("linear") == "smooth");
 
     rot =
-        {angle_lerp(R[i].x, R[i + 1].x, u),
-         angle_lerp(R[i].y, R[i + 1].y, u),
-         angle_lerp(R[i].z, R[i + 1].z, u)};
-    scale = S[i] + (S[i + 1] - S[i]) * u;
+        {angle_lerp(turns[i].x, turns[i + 1].x, u),
+         angle_lerp(turns[i].y, turns[i + 1].y, u),
+         angle_lerp(turns[i].z, turns[i + 1].z, u)};
+    scale = scales[i] + (scales[i + 1] - scales[i]) * u;
 }
 
 // Walks `path` from its start tick at its speed (units a second, 8 if not given): the place along
@@ -248,7 +267,8 @@ inline bool path_at(const Value& path, int t, V3& pos, V3& rot) {
 
     // Each stretch takes its share of the distance walked, in order.
     for (std::size_t i = 0; i + 1 < pts.size(); ++i) {
-        const V3 a = vec(pts[i]), b = vec(pts[i + 1]);
+        const V3 a = vec(pts[i]);
+        const V3 b = vec(pts[i + 1]);
         const float len = length(b - a);
 
         // A stretch of no length has no direction: the yaw stays the last one's.
@@ -289,7 +309,8 @@ inline bool visible_at(const Value& keys, int t) {
 
 // The anims entry that plays at t: the latest one started at or before it, -1 before any.
 inline int anim_at(const Value& anims, int t) {
-    int found = -1, at = -1;
+    int found = -1;
+    int at = -1;
     const auto& list = anims.items();
 
     // The same rule as visible_at: the latest start at or before t.
@@ -357,7 +378,10 @@ inline CamKey camera_key(
         c.forward = has_rot ? direction(rot) : fallback;
     }
 
-    c.roll = static_cast<float>(k["roll"].number(has_rot ? rot.x : (before ? before->roll : 0.0f)));
+    // A key with no rotation keeps the roll of the key before, or none for the first.
+    const float roll_before = before ? before->roll : 0.0f;
+
+    c.roll = static_cast<float>(k["roll"].number(has_rot ? rot.x : roll_before));
     c.cut = k["cut"].boolean();
     c.ease = k["ease"].string_or("smooth");
     c.in = vec(k["in"]);
@@ -396,7 +420,8 @@ inline bool camera_pose(const std::vector<CamKey>& keys, int t, CameraPose& out)
         return true;
     }
 
-    const CamKey &a = keys[i], &b = keys[i + 1];
+    const CamKey& a = keys[i];
+    const CamKey& b = keys[i + 1];
     const float u = b.t > a.t ? static_cast<float>(t - a.t) / static_cast<float>(b.t - a.t) : 1.0f;
     // Neighbours for the smooth curve, not across a cut.
     const CamKey& before = (i > 0 && !a.cut) ? keys[i - 1] : a;
@@ -437,7 +462,8 @@ inline V3 shake_at(const Value& shakes, int t) {
 
     // Each shake adds its own wobble while it lasts.
     for (const Value& s : shakes.items()) {
-        const int st = s["t"].tick(), len = std::max(1, s["length"].tick(30));
+        const int st = s["t"].tick();
+        const int len = std::max(1, s["length"].tick(30));
 
         // A shake adds nothing before its start or after its length.
         if (t < st || t >= st + len) {
@@ -471,8 +497,10 @@ inline CameraAxes camera_axes(V3 forward, float roll) {
 
     // A roll turns the left and up axes about the forward one.
     if (roll != 0) {
-        const float c = std::cos(roll), s = std::sin(roll);
-        const V3 l2 = a.left * c + a.up * s, u2 = a.up * c - a.left * s;
+        const float c = std::cos(roll);
+        const float s = std::sin(roll);
+        const V3 l2 = a.left * c + a.up * s;
+        const V3 u2 = a.up * c - a.left * s;
 
         a.left = l2, a.up = u2;
     }
@@ -515,23 +543,13 @@ inline std::string ascii(const std::string& utf8) {
     return out;
 }
 
-// A subtitle as rows of up to `width` letters, broken at spaces (a longer word broken where it
-// must), at most `rows`; the last row ends in "..." when words were left out.
-inline std::vector<std::string> wrap(
-    const std::string& text, std::size_t width = 40, std::size_t rows = 3
-) {
-    std::vector<std::string> out;
-
-    // No room for a letter or no rows: nothing to show.
-    if (width == 0 || rows == 0) {
-        return out;
-    }
-
+// Returns the words of `text`, split at white space.
+inline std::vector<std::string> words_of(const std::string& text) {
     std::vector<std::string> words;
     std::string w;
 
     // Words are split at white space.
-    for (char c : text) {
+    for (const char c : text) {
         // White space ends the word being read.
         if (c == ' ' || c == '\t' || c == '\n' || c == '\r') {
             // Two spaces in a row make no empty word.
@@ -548,6 +566,22 @@ inline std::vector<std::string> wrap(
         words.push_back(w);
     }
 
+    return words;
+}
+
+// A subtitle as rows of up to `width` letters, broken at spaces (a longer word broken where it
+// must), at most `rows`; the last row ends in "..." when words were left out.
+inline std::vector<std::string> wrap(
+    const std::string& text, std::size_t width = 40, std::size_t rows = 3
+) {
+    std::vector<std::string> out;
+
+    // No room for a letter or no rows: nothing to show.
+    if (width == 0 || rows == 0) {
+        return out;
+    }
+
+    const std::vector<std::string> words = words_of(text);
     bool cut = false;
 
     // Each word goes on the last row when it fits, else on new rows.
@@ -667,7 +701,7 @@ inline Rgba fade_at(const Value& events, int t) {
     const auto& list = events.items();
 
     // Events in time order, each easing from the colour the one before left.
-    for (std::size_t i : by_time(list)) {
+    for (const std::size_t i : by_time(list)) {
         const Value& e = list[i];
 
         // Only fade events change the colour.
@@ -721,17 +755,88 @@ struct Air {
     float back[3] = {0, 0, 0};
 };
 
+// Returns `v` as a number held to 0..1, or `fallback` when it is not one.
+inline float air_unit(const Value& v, float fallback) {
+    return std::clamp(static_cast<float>(v.number(fallback)), 0.0f, 1.0f);
+}
+
+// Sets the fog of `to` from the key's fog object `fog`; fog new to the scene (none in `now`)
+// starts at the key's colour and distances.
+inline void air_fog(Air& now, Air& to, const Value& fog) {
+    // Fog new to the scene starts at the key's colour and distances, not at black.
+    if (!now.fog) {  // fog new to the scene starts from none, at the new key's colour
+        // The three colour parts.
+        for (int k = 0; k < 3; ++k) {
+            now.fog_colour[k] = air_unit(fog["colour"][k], 0);
+        }
+
+        now.fog_near = static_cast<float>(fog["near"].number(0));
+        now.fog_far = static_cast<float>(fog["far"].number(100));
+    }
+
+    to.fog = true;
+
+    // The three colour parts of the target.
+    for (int k = 0; k < 3; ++k) {
+        to.fog_colour[k] = air_unit(fog["colour"][k], 0);
+    }
+
+    to.fog_near = std::max(0.0f, static_cast<float>(fog["near"].number(0)));
+    // Far is kept past near, so the fog has some depth.
+    to.fog_far = std::max(to.fog_near + 0.01f, static_cast<float>(fog["far"].number(100)));
+    to.fog_thickness = air_unit(fog["thickness"], 1);
+}
+
+// Sets the background of `to` from the key's colour `back`; a background new to the scene (none
+// in `now`) starts at the key's colour.
+inline void air_background(Air& now, Air& to, const Value& back) {
+    // A background new to the scene starts at the key's colour.
+    if (!now.background) {
+        // The three colour parts.
+        for (int k = 0; k < 3; ++k) {
+            now.back[k] = air_unit(back[k], 0);
+        }
+    }
+
+    to.background = true;
+
+    // The three colour parts of the target.
+    for (int k = 0; k < 3; ++k) {
+        to.back[k] = air_unit(back[k], 0);
+    }
+}
+
+// Returns the air `u` of the way from `now` to `to`.
+inline Air air_mix(const Air& now, const Air& to, float u) {
+    const auto mix = [u](float a, float b) {
+        return a + (b - a) * u;
+    };
+    Air out = to;
+
+    out.weight = mix(now.weight, to.weight);
+
+    // The three colour parts of the fog and of the background.
+    for (int k = 0; k < 3; ++k) {
+        out.fog_colour[k] = mix(now.fog_colour[k], to.fog_colour[k]);
+        out.back[k] = mix(now.back[k], to.back[k]);
+    }
+
+    out.fog_near = mix(now.fog_near, to.fog_near);
+    out.fog_far = mix(now.fog_far, to.fog_far);
+    out.fog_thickness = mix(now.fog_thickness, to.fog_thickness);
+    out.fog = now.fog || to.fog;
+    out.background = now.background || to.background;
+
+    return out;
+}
+
 // Returns the air at t: each "air" event up to t eases from the air the one before left.
 inline Air air_at(const Value& events, int t) {
     Air now;
     const auto& list = events.items();
 
-    const auto unit = [](const Value& v, float fallback) {
-        return std::clamp(static_cast<float>(v.number(fallback)), 0.0f, 1.0f);
-    };
-
     // Events in time order, each easing from the air the one before left.
-    for (std::size_t i : by_time(list)) {
+    for (const std::size_t i : by_time(list)) {
         const Value& e = list[i];
 
         // Only air events change the air.
@@ -754,48 +859,14 @@ inline Air air_at(const Value& events, int t) {
 
         // A fog object sets the fog; with none, a background-only key clears it.
         if (fog.is_object()) {
-            // Fog new to the scene starts at the key's colour and distances, not at black.
-            if (!now.fog) {  // fog new to the scene starts from none, at the new key's colour
-                // The three colour parts.
-                for (int k = 0; k < 3; ++k) {
-                    now.fog_colour[k] = unit(fog["colour"][k], 0);
-                }
-
-                now.fog_near = static_cast<float>(fog["near"].number(0));
-                now.fog_far = static_cast<float>(fog["far"].number(100));
-            }
-
-            to.fog = true;
-
-            // The three colour parts of the target.
-            for (int k = 0; k < 3; ++k) {
-                to.fog_colour[k] = unit(fog["colour"][k], 0);
-            }
-
-            to.fog_near = std::max(0.0f, static_cast<float>(fog["near"].number(0)));
-            // Far is kept past near, so the fog has some depth.
-            to.fog_far = std::max(to.fog_near + 0.01f, static_cast<float>(fog["far"].number(100)));
-            to.fog_thickness = unit(fog["thickness"], 1);
+            air_fog(now, to, fog);
         } else if (to.weight > 0) {
             to.fog_thickness = 0;  // a key with only a background clears the scene's fog
         }
 
         // A background colour fades in like the fog.
         if (back.is_array()) {
-            // A background new to the scene starts at the key's colour.
-            if (!now.background) {
-                // The three colour parts.
-                for (int k = 0; k < 3; ++k) {
-                    now.back[k] = unit(back[k], 0);
-                }
-            }
-
-            to.background = true;
-
-            // The three colour parts of the target.
-            for (int k = 0; k < 3; ++k) {
-                to.back[k] = unit(back[k], 0);
-            }
+            air_background(now, to, back);
         }
 
         const int len = std::max(0, e["length"].tick(30));
@@ -803,25 +874,7 @@ inline Air air_at(const Value& events, int t) {
         // A key of no length jumps.
         const float u =
             len > 0 ? std::min(1.0f, static_cast<float>(t - t0) / static_cast<float>(len)) : 1.0f;
-        const auto mix = [u](float a, float b) {
-            return a + (b - a) * u;
-        };
-        Air out = to;
-
-        out.weight = mix(now.weight, to.weight);
-
-        // The three colour parts of the fog and of the background.
-        for (int k = 0; k < 3; ++k) {
-            out.fog_colour[k] = mix(now.fog_colour[k], to.fog_colour[k]);
-            out.back[k] = mix(now.back[k], to.back[k]);
-        }
-
-        out.fog_near = mix(now.fog_near, to.fog_near);
-        out.fog_far = mix(now.fog_far, to.fog_far);
-        out.fog_thickness = mix(now.fog_thickness, to.fog_thickness);
-        out.fog = now.fog || to.fog;
-        out.background = now.background || to.background;
-        now = out;
+        now = air_mix(now, to, u);
     }
 
     return now;
@@ -834,7 +887,7 @@ inline float stretch_at(const Value& events, int t) {
     const auto& list = events.items();
 
     // Events in time order, each easing from the speed the one before left.
-    for (std::size_t i : by_time(list)) {
+    for (const std::size_t i : by_time(list)) {
         const Value& e = list[i];
 
         // Only slow events change the speed.
@@ -877,7 +930,8 @@ inline std::uint32_t pack_rgba(Rgba c) {
 inline bool inside(const Value& trigger, V3 at) {
     // A box when the trigger has one.
     if (trigger["box"].is_object()) {
-        const V3 a = vec(trigger["box"]["min"]), b = vec(trigger["box"]["max"]);
+        const V3 a = vec(trigger["box"]["min"]);
+        const V3 b = vec(trigger["box"]["max"]);
         const V3 lo{std::min(a.x, b.x), std::min(a.y, b.y), std::min(a.z, b.z)};
         const V3 hi{std::max(a.x, b.x), std::max(a.y, b.y), std::max(a.z, b.z)};
 
@@ -911,7 +965,7 @@ inline float fov_at(const Value& keys, int t) {
     std::vector<char> cuts;
 
     // The keys in time order; only those with a finite fov count.
-    for (std::size_t i : by_time(all)) {
+    for (const std::size_t i : by_time(all)) {
         const Value& k = all[i];
 
         // A key that moves the camera but leaves the fov alone.
@@ -962,7 +1016,8 @@ inline float fov_at(const Value& keys, int t) {
 // The yaw from `from` towards `to` (0 along +x, as a rotation's z); `fallback` when they are on one
 // upright line.
 inline float yaw_to(V3 from, V3 to, float fallback) {
-    const float dx = to.x - from.x, dy = to.y - from.y;
+    const float dx = to.x - from.x;
+    const float dy = to.y - from.y;
 
     return dx * dx + dy * dy > 1e-8f ? std::atan2(dy, dx) : fallback;
 }
@@ -1091,7 +1146,9 @@ struct LayerFrames {
     std::vector<float> values;  // ticks * joints * 4
 
     // Returns the ticks the frames hold.
-    std::size_t ticks() const { return joints == 0 ? 0 : values.size() / (joints * 4); }
+    [[nodiscard]] std::size_t ticks() const {
+        return joints == 0 ? 0 : values.size() / (joints * 4);
+    }
 };
 
 // From a file's bytes: false (and nothing) when it is empty, not whole ticks, or has a value that
@@ -1114,7 +1171,7 @@ inline bool layer_frames(const std::string& bytes, std::size_t joints, LayerFram
 
         const std::uint32_t u = std::uint32_t(b[0]) | std::uint32_t(b[1]) << 8
                                 | std::uint32_t(b[2]) << 16 | std::uint32_t(b[3]) << 24;
-        float f;
+        float f = 0.0f;
 
         static_assert(sizeof(f) == sizeof(u));
         std::memcpy(&f, &u, sizeof(f));
@@ -1145,7 +1202,10 @@ inline void layer_rotation(const LayerFrames& f, std::size_t j, int t, float w, 
         std::clamp<long long>(t, 0, static_cast<long long>(f.ticks()) - 1)
     );
     const float* q = &f.values[(tick * f.joints + j) * 4];
-    float x = q[0], y = q[1], z = q[2], qw = q[3];
+    float x = q[0];
+    float y = q[1];
+    float z = q[2];
+    float qw = q[3];
 
     // q and -q are the same turn; the one with w >= 0 blends the short way from the identity.
     if (qw < 0) {
@@ -1155,7 +1215,7 @@ inline void layer_rotation(const LayerFrames& f, std::size_t j, int t, float w, 
     w = std::clamp(w, 0.0f, 1.0f);
     // From the identity: a straight blend, then made whole again (close to a slerp for the turns a
     // face or a hand makes).
-    float r[4] = {x * w, y * w, z * w, 1 + (qw - 1) * w};
+    const float r[4] = {x * w, y * w, z * w, 1 + (qw - 1) * w};
     const float l = std::sqrt(r[0] * r[0] + r[1] * r[1] + r[2] * r[2] + r[3] * r[3]);
 
     // A blend that lands on zero length has no turn to give.
@@ -1178,10 +1238,18 @@ constexpr int kMusicTicks = 30;
 
 // Returns the game's music gain at t for `mode`, `k` of the way in, as the comment above says.
 inline float music_gain(const std::string& mode, int t, float k) {
-    const float low = mode == "stop" ? 0.0f : mode == "keep" ? 1.0f : kMusicDucked;
+    float low = kMusicDucked;
+
+    // "stop" takes the music to nothing; "keep" leaves it as it is; anything else ducks it.
+    if (mode == "stop") {
+        low = 0.0f;
+    } else if (mode == "keep") {
+        low = 1.0f;
+    }
 
     const float in =
         std::clamp(static_cast<float>(t) / kMusicTicks, 0.0f, 1.0f) * std::clamp(k, 0.0f, 1.0f);
+
     return 1.0f + (low - 1.0f) * in;
 }
 
@@ -1221,7 +1289,8 @@ inline int walk_state(const Value& path, int t) {
 // above the walk's while walking, the slowest once arrived (standing); -1 for none.
 inline int gait_at(const Value& gaits, int state, double speed) {
     int seq = -1;
-    double best = -1, slowest = 1e30;
+    double best = -1;
+    double slowest = 1e30;
     int slow_seq = -1;
 
     // Each gait: the slowest, and the fastest not above the walk's speed.
@@ -1250,8 +1319,13 @@ inline int gait_at(const Value& gaits, int state, double speed) {
         return slow_seq;
     }
 
-    // Walking with no gait slow enough falls back to the slowest; before the start, none.
-    return state == 1 ? (seq >= 0 ? seq : slow_seq) : -1;
+    // Before the start, none.
+    if (state != 1) {
+        return -1;
+    }
+
+    // Walking with no gait slow enough falls back to the slowest.
+    return seq >= 0 ? seq : slow_seq;
 }
 
 // A turn of `degrees` about `axis` (any length; none gives no turn) as a unit quaternion (x, y, z,
@@ -1266,7 +1340,8 @@ inline void axis_angle(V3 axis, float degrees, float out[4]) {
     }
 
     // Half the angle, in radians (degrees * pi / 360); dividing by `l` makes the axis unit.
-    const float h = degrees * kPi / 360.0f, s = std::sin(h) / l;
+    const float h = degrees * kPi / 360.0f;
+    const float s = std::sin(h) / l;
 
     out[0] = axis.x * s, out[1] = axis.y * s, out[2] = axis.z * s, out[3] = std::cos(h);
 }
@@ -1471,8 +1546,8 @@ inline bool base64_decode(const std::string& in, std::string& out) {
     int bits = 0;
 
     // Each character gives 6 bits; a byte is out once 8 have gathered.
-    for (char c : in) {
-        int v;
+    for (const char c : in) {
+        int v = 0;
 
         // The 64 letters of the standard alphabet, in its order.
         if (c >= 'A' && c <= 'Z') {
@@ -1517,7 +1592,8 @@ constexpr int kBitmapMaxWidth = 2048, kBitmapMaxHeight = 256;
 // a size out of range or bits that do not fill it.
 inline bool bitmap_runs(const Value& bitmap, std::vector<BitmapRun>& out) {
     out.clear();
-    const int w = bitmap["width"].integer(), h = bitmap["height"].integer();
+    const int w = bitmap["width"].integer();
+    const int h = bitmap["height"].integer();
 
     // A size outside 1 to the limits is refused.
     if (w <= 0 || h <= 0 || w > kBitmapMaxWidth || h > kBitmapMaxHeight) {
@@ -1583,7 +1659,8 @@ inline JointFrame joint_frame(const float f[12]) {
 
 // `v` turned `radians` about the unit `axis`.
 inline V3 rotate(V3 v, V3 axis, float radians) {
-    const float c = std::cos(radians), s = std::sin(radians);
+    const float c = std::cos(radians);
+    const float s = std::sin(radians);
 
     return v * c + cross(axis, v) * s + axis * (dot(axis, v) * (1 - c));
 }
@@ -1591,7 +1668,9 @@ inline V3 rotate(V3 v, V3 axis, float radians) {
 // A turn in the level's axes (unit quaternion x, y, z, w) as the same turn in a joint's own axes:
 // a joint offset turns a joint in its own frame.
 inline void to_joint(const JointFrame& f, const float q[4], float out[4]) {
-    const V3 ax = normal(f.x, {1, 0, 0}), ay = normal(f.y, {0, 1, 0}), az = normal(f.z, {0, 0, 1});
+    const V3 ax = normal(f.x, {1, 0, 0});
+    const V3 ay = normal(f.y, {0, 1, 0});
+    const V3 az = normal(f.z, {0, 0, 1});
     const V3 v{q[0], q[1], q[2]};
 
     out[0] = dot(v, ax), out[1] = dot(v, ay), out[2] = dot(v, az), out[3] = q[3];
@@ -1645,7 +1724,10 @@ inline Axes3 transpose(const Axes3& m) {
 
 // Returns the turn of the unit quaternion `q` as its three axes.
 inline Axes3 quat_axes(const float q[4]) {
-    const float x = q[0], y = q[1], z = q[2], w = q[3];
+    const float x = q[0];
+    const float y = q[1];
+    const float z = q[2];
+    const float w = q[3];
 
     return {
         {1 - 2 * (y * y + z * z), 2 * (x * y + z * w), 2 * (x * z - y * w)},
@@ -1665,7 +1747,8 @@ inline std::array<JointFrame, 3> leg_unturned(
     const std::array<std::array<float, 4>, 3>& turns,
     float lowered
 ) {
-    std::array<Axes3, 3> w, a;
+    std::array<Axes3, 3> w;
+    std::array<Axes3, 3> a;
 
     // Each joint's drawn axes at length 1.
     for (std::size_t i = 0; i < 3; ++i) {
@@ -1723,9 +1806,13 @@ inline LegTurns leg_ik(
     V3 target
 ) {
     LegTurns out;
-    const V3 h = hip.at, k = knee.at, a = ankle.at;
-    const V3 upper = k - h, lower = a - k;
-    const float l1 = length(upper), l2 = length(lower);
+    const V3 h = hip.at;
+    const V3 k = knee.at;
+    const V3 a = ankle.at;
+    const V3 upper = k - h;
+    const V3 lower = a - k;
+    const float l1 = length(upper);
+    const float l2 = length(lower);
 
     // A bone of no length cannot bend.
     if (!(l1 > 1e-5f) || !(l2 > 1e-5f)) {
@@ -1744,7 +1831,8 @@ inline LegTurns leg_ik(
 
     axis_radians(bend, knee_turn, qk);
     const V3 ankle_after = k + rotate(lower, bend, knee_turn);
-    const V3 from = normal(ankle_after - h, {0, 0, -1}), to = normal(target - h, from);
+    const V3 from = normal(ankle_after - h, {0, 0, -1});
+    const V3 to = normal(target - h, from);
     const V3 swing_axis = cross(from, to);
     const float swing = std::atan2(length(swing_axis), dot(from, to));
     float qh[4] = {0, 0, 0, 1};
@@ -1791,6 +1879,18 @@ inline std::size_t pose_frames(const std::string& bytes, std::size_t joints) {
                : bytes.size() / (joints * kPoseRecord);
 }
 
+// Part `i` of a turn (x, y, z, w) whose four parts have length `n`, made unit; a turn of no length
+// (or NaN) is the identity.
+inline float unit_part(float part, float n, int i) {
+    // Only a turn longer than this has a direction to keep; the test is written so NaN fails it.
+    if (!(n > 1e-6f)) {
+        // The identity is (0, 0, 0, 1).
+        return i == 3 ? 1.0f : 0.0f;
+    }
+
+    return part / n;
+}
+
 // Returns joint `j` of `frame`, its turn made unit (the identity for a turn of no length).
 inline PoseKey pose_record(
     const std::string& bytes, std::size_t joints, std::size_t frame, std::size_t j
@@ -1798,7 +1898,9 @@ inline PoseKey pose_record(
     const auto* b =
         reinterpret_cast<const unsigned char*>(bytes.data()) + (frame * joints + j) * kPoseRecord;
     const auto s16 = [&](int i) {
-        return static_cast<float>(static_cast<std::int16_t>(b[2 * i] | b[2 * i + 1] << 8));
+        const std::size_t at = 2 * static_cast<std::size_t>(i);
+
+        return static_cast<float>(static_cast<std::int16_t>(b[at] | b[at + 1] << 8));
     };
     PoseKey k;
     float n = 0;
@@ -1812,7 +1914,7 @@ inline PoseKey pose_record(
 
     // Made unit; a turn of no length is the identity.
     for (int i = 0; i < 4; ++i) {
-        k.q[i] = n > 1e-6f ? k.q[i] / n : (i == 3 ? 1.0f : 0.0f);
+        k.q[i] = unit_part(k.q[i], n, i);
     }
 
     k.t = V3{s16(4), s16(5), s16(6)} * (1.0f / 1024.0f);
@@ -1854,7 +1956,7 @@ inline PoseKey pose_at(const std::string& bytes, std::size_t joints, std::size_t
 
     // Made unit again; a sum of no length is the identity.
     for (int i = 0; i < 4; ++i) {
-        a.q[i] = n > 1e-6f ? a.q[i] / n : (i == 3 ? 1.0f : 0.0f);
+        a.q[i] = unit_part(a.q[i], n, i);
     }
 
     a.t = lerp(a.t, b.t, 0.5f);

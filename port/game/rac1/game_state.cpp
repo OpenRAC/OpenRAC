@@ -119,23 +119,110 @@ std::optional<renderer::Vec3> nanotech_centre(
 
 // Column-major rotations about X, Y and Z.
 renderer::Mat4 rotation_x(float a) {
-    const float c = std::cos(a), s = std::sin(a);
+    const float c = std::cos(a);
+    const float s = std::sin(a);
 
     return {1, 0, 0, 0, 0, c, s, 0, 0, -s, c, 0, 0, 0, 0, 1};
 }
 
 // The rotation by `a` radians about Y.
 renderer::Mat4 rotation_y(float a) {
-    const float c = std::cos(a), s = std::sin(a);
+    const float c = std::cos(a);
+    const float s = std::sin(a);
 
     return {c, 0, -s, 0, 0, 1, 0, 0, s, 0, c, 0, 0, 0, 0, 1};
 }
 
 // The rotation by `a` radians about Z.
 renderer::Mat4 rotation_z(float a) {
-    const float c = std::cos(a), s = std::sin(a);
+    const float c = std::cos(a);
+    const float s = std::sin(a);
 
     return {c, s, 0, 0, -s, c, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+}
+
+// Returns the world-space sphere the animation code keeps at the start of the moby record at
+// `m`, in game units; nothing when it has no radius or a value is not finite.
+std::optional<std::array<float, 4>> world_sphere(
+    std::span<const std::uint8_t> ram, std::uint32_t m
+) {
+    // The animation code maintains this world-space sphere in packed units.
+    std::array<float, 4> sphere;
+
+    std::memcpy(sphere.data(), ram.data() + m, sizeof(sphere));
+
+    // Only a sphere with a radius and finite values is kept; otherwise world_sphere stays unset.
+    if (sphere[3] > 0
+        && std::all_of(sphere.begin(), sphere.end(), [](float x) { return std::isfinite(x); })) {
+        std::array<float, 4> out{};
+
+        // The packed units are 1024 to one game unit (assumed).
+        for (std::size_t i = 0; i < sphere.size(); ++i) {
+            out[i] = sphere[i] / 1024.0f;
+        }
+
+        return out;
+    }
+
+    return std::nullopt;
+}
+
+// Returns the matrix MobyProc draws the moby at `m` with, at `pos` with the Euler angles `rot`
+// and the scale `scale`.
+renderer::Mat4 moby_matrix(
+    std::span<const std::uint8_t> ram,
+    std::uint32_t m,
+    const renderer::Vec3& pos,
+    const renderer::Vec3& rot,
+    float scale
+) {
+    // The rotation rows at +0xC0 (each the image of a model axis), as MobyProc draws it:
+    // MobyBuildMatrix (func_L00_00251E30) makes them from the Euler angles at +0x40 every
+    // update, unless the moby keeps rows of its own (mode 0x100, or an item placed after its
+    // update: the wrench in Ratchet's hand), and negates row 1 with mode 0x8000. The class
+    // mesh is in unscaled units and the moby's scale already includes the class's.
+    const renderer::Vec3 r0 = vec3(ram, m + 0xC0);
+    const renderer::Vec3 r1 = vec3(ram, m + 0xD0);
+    const renderer::Vec3 r2 = vec3(ram, m + 0xE0);
+
+    const auto usable = [](const renderer::Vec3& r) {
+        return std::isfinite(r[0]) && std::isfinite(r[1]) && std::isfinite(r[2])
+               && r[0] * r[0] + r[1] * r[1] + r[2] * r[2] > 1.0e-6f;
+    };
+
+    // The game's own rows, scaled, place the moby exactly where MobyProc draws it.
+    if (usable(r0) && usable(r1) && usable(r2)) {
+        return {
+            r0[0] * scale,
+            r0[1] * scale,
+            r0[2] * scale,
+            0,
+            r1[0] * scale,
+            r1[1] * scale,
+            r1[2] * scale,
+            0,
+            r2[0] * scale,
+            r2[1] * scale,
+            r2[2] * scale,
+            0,
+            pos[0],
+            pos[1],
+            pos[2],
+            1
+        };
+    }
+
+    // No rows yet (a moby not built since it was made): X first, then Y, then Z, as the
+    // game's Euler matrices.
+    return renderer::multiply(
+        renderer::translation(pos),
+        renderer::multiply(
+            rotation_z(rot[2]),
+            renderer::multiply(
+                rotation_y(rot[1]), renderer::multiply(rotation_x(rot[0]), renderer::scale(scale))
+            )
+        )
+    );
 }
 
 }  // namespace
@@ -160,65 +247,13 @@ std::optional<host::LiveMoby> read_live_moby(std::span<const std::uint8_t> ram, 
     live.address = m;
     live.class_id = at<std::int16_t>(ram, m + 0xA6);
     live.occlusion = at<std::uint16_t>(ram, m + 0x36);
-    // The animation code maintains this world-space sphere in packed units.
-    std::array<float, 4> sphere;
 
-    std::memcpy(sphere.data(), ram.data() + m, sizeof(sphere));
-
-    // Only a sphere with a radius and finite values is kept; otherwise world_sphere stays unset.
-    if (sphere[3] > 0
-        && std::all_of(sphere.begin(), sphere.end(), [](float x) { return std::isfinite(x); })) {
-        // The packed units are 1024 to one game unit (assumed).
-        for (std::size_t i = 0; i < sphere.size(); ++i) {
-            live.world_sphere[i] = sphere[i] / 1024.0f;
-        }
+    // A sphere the animation code has not set up leaves world_sphere unset.
+    if (const auto sphere = world_sphere(ram, m)) {
+        live.world_sphere = *sphere;
     }
 
-    // The rotation rows at +0xC0 (each the image of a model axis), as MobyProc draws it:
-    // MobyBuildMatrix (func_L00_00251E30) makes them from the Euler angles at +0x40 every
-    // update, unless the moby keeps rows of its own (mode 0x100, or an item placed after its
-    // update: the wrench in Ratchet's hand), and negates row 1 with mode 0x8000. The class
-    // mesh is in unscaled units and the moby's scale already includes the class's.
-    const renderer::Vec3 r0 = vec3(ram, m + 0xC0), r1 = vec3(ram, m + 0xD0),
-                         r2 = vec3(ram, m + 0xE0);
-    const auto usable = [](const renderer::Vec3& r) {
-        return std::isfinite(r[0]) && std::isfinite(r[1]) && std::isfinite(r[2])
-               && r[0] * r[0] + r[1] * r[1] + r[2] * r[2] > 1.0e-6f;
-    };
-
-    // The game's own rows, scaled, place the moby exactly where MobyProc draws it.
-    if (usable(r0) && usable(r1) && usable(r2)) {
-        live.matrix =
-            {r0[0] * scale,
-             r0[1] * scale,
-             r0[2] * scale,
-             0,
-             r1[0] * scale,
-             r1[1] * scale,
-             r1[2] * scale,
-             0,
-             r2[0] * scale,
-             r2[1] * scale,
-             r2[2] * scale,
-             0,
-             pos[0],
-             pos[1],
-             pos[2],
-             1};
-        return live;
-    }
-
-    // No rows yet (a moby not built since it was made): X first, then Y, then Z, as the
-    // game's Euler matrices.
-    live.matrix = renderer::multiply(
-        renderer::translation(pos),
-        renderer::multiply(
-            rotation_z(rot[2]),
-            renderer::multiply(
-                rotation_y(rot[1]), renderer::multiply(rotation_x(rot[0]), renderer::scale(scale))
-            )
-        )
-    );
+    live.matrix = moby_matrix(ram, m, pos, rot, scale);
 
     return live;
 }
@@ -229,14 +264,10 @@ std::optional<std::uint8_t> moby_distance_fade(
     return host::moby_proc_distance_fade(moby, state);
 }
 
-host::GameState read_game_state(std::span<const std::uint8_t> ram, const GameAddresses& a) {
-    host::GameState s;
+namespace {
 
-    // Only a table that knows the sky's frame counter (level 5's) gives one.
-    if (a.sky_tick_address != 0 && a.sky_tick_address + sizeof(std::uint32_t) <= ram.size()) {
-        s.sky_tick = at<std::uint32_t>(ram, a.sky_tick_address);
-    }
-
+// Reads the eye and, when the default follow camera has one, the focus it follows into `s`.
+void read_camera(std::span<const std::uint8_t> ram, const GameAddresses& a, host::GameState& s) {
     s.camera_position = vec3(ram, a.camera_position);
     // Camera block +0x180 is the active UpdateCam pointer; the eye is at +0x140.
     // The default follow record (id +0x86 == 0) owns FollowCamState at +0x70,
@@ -261,7 +292,10 @@ host::GameState read_game_state(std::span<const std::uint8_t> ram, const GameAdd
             }
         }
     }
+}
 
+// Reads the camera's axes, the moby view, the field of view and the focal lengths into `s`.
+void read_view(std::span<const std::uint8_t> ram, const GameAddresses& a, host::GameState& s) {
     s.forward = vec3(ram, a.camera_rows);
     // What MobyProc loads (game/common/moby_proc.h): the view matrix at the camera block (the eye's
     // +0x140 back), whose third column the depth takes, the near plane at the view context's
@@ -299,7 +333,10 @@ host::GameState read_game_state(std::span<const std::uint8_t> ram, const GameAdd
         s.focal_x = fx;
         s.focal_y = fy;
     }
+}
 
+// Reads the fog and the level's background colour into `s`.
+void read_fog(std::span<const std::uint8_t> ram, const GameAddresses& a, host::GameState& s) {
     // UpdateFog (func_001F2930): the colour as three words at +0x230, then near and far depth
     // at +0x218 and +0x21C, near and far F at +0x228 and +0x22C.
     for (int c = 0; c < 3; ++c) {
@@ -326,7 +363,10 @@ host::GameState read_game_state(std::span<const std::uint8_t> ram, const GameAdd
     }
 
     s.background_colour = background;
+}
 
+// Reads the live mobys and the nanotech glows of the moby table into `s`.
+void read_mobys(std::span<const std::uint8_t> ram, const GameAddresses& a, host::GameState& s) {
     // The table starts at the word before moby_first (the mobys the level places, the hero first);
     // moby_first itself is where the spawned ones begin.
     auto first = openrac_guest_ram_address_for_size(
@@ -346,7 +386,7 @@ host::GameState read_game_state(std::span<const std::uint8_t> ram, const GameAdd
 
     // A table outside memory or not made of whole records is not one to walk: no mobys then.
     if (first == 0 || end <= first || end > ram.size() || (end - first) % 0x100 != 0) {
-        return s;
+        return;
     }
 
     // One record of 0x100 bytes a moby, from the table's start to its end pointer.
@@ -372,6 +412,22 @@ host::GameState read_game_state(std::span<const std::uint8_t> ram, const GameAdd
             s.mobys.push_back(*live);
         }
     }
+}
+
+}  // namespace
+
+host::GameState read_game_state(std::span<const std::uint8_t> ram, const GameAddresses& a) {
+    host::GameState s;
+
+    // Only a table that knows the sky's frame counter (level 5's) gives one.
+    if (a.sky_tick_address != 0 && a.sky_tick_address + sizeof(std::uint32_t) <= ram.size()) {
+        s.sky_tick = at<std::uint32_t>(ram, a.sky_tick_address);
+    }
+
+    read_camera(ram, a, s);
+    read_view(ram, a, s);
+    read_fog(ram, a, s);
+    read_mobys(ram, a, s);
 
     return s;
 }

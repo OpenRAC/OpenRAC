@@ -4,6 +4,7 @@
 // A small JSON reader for .cutscene files: enough for what the editor writes, no dependencies.
 #pragma once
 
+#include <algorithm>
 #include <charconv>
 #include <cmath>
 #include <cstdint>
@@ -53,33 +54,33 @@ public:
     };
 
     // Returns what the value holds.
-    Kind kind() const { return m_kind; }
+    [[nodiscard]] Kind kind() const { return m_kind; }
 
     // True for null, which is also what a missing key or index reads as.
-    bool is_null() const { return m_kind == Kind::Null; }
+    [[nodiscard]] bool is_null() const { return m_kind == Kind::Null; }
 
     // True for a number.
-    bool is_number() const { return m_kind == Kind::Number; }
+    [[nodiscard]] bool is_number() const { return m_kind == Kind::Number; }
 
     // True for a string.
-    bool is_string() const { return m_kind == Kind::String; }
+    [[nodiscard]] bool is_string() const { return m_kind == Kind::String; }
 
     // True for an array.
-    bool is_array() const { return m_kind == Kind::Array; }
+    [[nodiscard]] bool is_array() const { return m_kind == Kind::Array; }
 
     // True for an object.
-    bool is_object() const { return m_kind == Kind::Object; }
+    [[nodiscard]] bool is_object() const { return m_kind == Kind::Object; }
 
     // True for true or false.
-    bool is_bool() const { return m_kind == Kind::Bool; }
+    [[nodiscard]] bool is_bool() const { return m_kind == Kind::Bool; }
 
     // Returns the number, or `fallback` when the value is not one.
-    double number(double fallback = 0.0) const {
+    [[nodiscard]] double number(double fallback = 0.0) const {
         return m_kind == Kind::Number ? m_number : fallback;
     }
 
     // The number towards zero, held to int's range (a non-number, or NaN, is the fallback).
-    int integer(int fallback = 0) const {
+    [[nodiscard]] int integer(int fallback = 0) const {
         // A value that is not a number, or is NaN, has no integer to give.
         if (m_kind != Kind::Number || std::isnan(m_number)) {
             return fallback;
@@ -103,28 +104,30 @@ public:
     static constexpr int kMaxTick = 1 << 24;
 
     // Returns integer() held to kMaxTick either way, so tick sums stay inside int.
-    int tick(int fallback = 0) const {
+    [[nodiscard]] int tick(int fallback = 0) const {
         const int v = integer(fallback);
 
-        return v > kMaxTick ? kMaxTick : v < -kMaxTick ? -kMaxTick : v;
+        return std::clamp(v, -kMaxTick, kMaxTick);
     }
 
     // Returns the bool, or `fallback` when the value is not one.
-    bool boolean(bool fallback = false) const { return m_kind == Kind::Bool ? m_bool : fallback; }
+    [[nodiscard]] bool boolean(bool fallback = false) const {
+        return m_kind == Kind::Bool ? m_bool : fallback;
+    }
 
     // Returns the string; empty when the value is not a string.
-    const std::string& string() const { return m_string; }
+    [[nodiscard]] const std::string& string() const { return m_string; }
 
     // Returns the string, or `fallback` when the value is not one.
-    std::string string_or(const std::string& fallback) const {
+    [[nodiscard]] std::string string_or(const std::string& fallback) const {
         return m_kind == Kind::String ? m_string : fallback;
     }
 
     // Returns an array's items; empty for any other kind.
-    const std::vector<Value>& items() const { return m_items; }
+    [[nodiscard]] const std::vector<Value>& items() const { return m_items; }
 
     // Returns an array's item count; 0 for any other kind.
-    std::size_t size() const { return m_items.size(); }
+    [[nodiscard]] std::size_t size() const { return m_items.size(); }
 
     // Returns item `i`, or null past the end.
     const Value& operator[](std::size_t i) const {
@@ -137,10 +140,10 @@ public:
     }
 
     // Returns an object's members; empty for any other kind.
-    const std::map<std::string, Value>& members() const { return m_members; }
+    [[nodiscard]] const std::map<std::string, Value>& members() const { return m_members; }
 
     // True when an object has the member `key`.
-    bool has(const std::string& key) const { return m_members.count(key) != 0; }
+    [[nodiscard]] bool has(const std::string& key) const { return m_members.count(key) != 0; }
 
     // Returns the member `key`, or null when it is missing.
     const Value& operator[](const std::string& key) const {
@@ -152,8 +155,8 @@ public:
     const Value& operator[](const char* key) const { return (*this)[std::string(key)]; }
 
     // Returns the one null value that missing items and members refer to.
-    static const Value& null() {
-        static const Value v;
+    const static Value& null() {
+        const static Value v;
 
         return v;
     }
@@ -161,7 +164,7 @@ public:
     // Reads `text`; on a mistake returns null and sets `error`.
     static Value parse(std::string_view text, std::string& error) {
         Reader r{text, 0, error};
-        Value v = r.value(0);
+        const Value v = r.value(0);
 
         r.space();
 
@@ -241,6 +244,26 @@ private:
             }
         }
 
+        // Returns the value of the hex digit `c`, or -1 when it is not one.
+        static int hex_digit(char c) {
+            // A decimal digit.
+            if (c >= '0' && c <= '9') {
+                return c - '0';
+            }
+
+            // A lower-case letter digit.
+            if (c >= 'a' && c <= 'f') {
+                return c - 'a' + 10;
+            }
+
+            // An upper-case letter digit.
+            if (c >= 'A' && c <= 'F') {
+                return c - 'A' + 10;
+            }
+
+            return -1;
+        }
+
         // Reads the four hex digits of a `\u` escape. A bad digit fails and gives U+FFFD, the
         // replacement character.
         std::uint32_t hex4() {
@@ -250,10 +273,7 @@ private:
             for (int i = 0; i < 4; ++i, ++pos) {
                 const char c = pos < text.size() ? text[pos] : '\0';
 
-                const int d = c >= '0' && c <= '9'   ? c - '0'
-                              : c >= 'a' && c <= 'f' ? c - 'a' + 10
-                              : c >= 'A' && c <= 'F' ? c - 'A' + 10
-                                                     : -1;
+                const int d = hex_digit(c);
 
                 // Anything but a hex digit ends the escape as a mistake.
                 if (d < 0) {
@@ -265,6 +285,60 @@ private:
             }
 
             return cp;
+        }
+
+        // Appends what the escaped byte `c` (the one after a backslash) stands for to `out`.
+        void escape(char c, std::string& out) {
+            // The escapes JSON names; any other escaped byte (`"`, `\\`, `/`) is itself.
+            switch (c) {
+                case 'n':
+                    out += '\n';
+                    break;
+                case 't':
+                    out += '\t';
+                    break;
+                case 'r':
+                    out += '\r';
+                    break;
+                case 'b':
+                    out += '\b';
+                    break;
+                case 'f':
+                    out += '\f';
+                    break;
+                case 'u':
+                    unicode_escape(out);
+                    break;
+                default:
+                    out += c;
+                    break;
+            }
+        }
+
+        // Reads the digits of a `\u` escape (and of a second one that completes a surrogate pair)
+        // and appends their code point to `out`; half a pair becomes U+FFFD.
+        void unicode_escape(std::string& out) {
+            std::uint32_t cp = hex4();
+
+            // A high surrogate followed by another `\u` may be half of a pair.
+            if (cp >= 0xD800 && cp < 0xDC00 && pos + 1 < text.size() && text[pos] == '\\'
+                && text[pos + 1] == 'u') {
+                pos += 2;
+                const std::uint32_t low = hex4();
+
+                // A low surrogate completes the pair into one code point above 0xFFFF.
+                if (low >= 0xDC00 && low < 0xE000) {
+                    cp = 0x10000 + ((cp - 0xD800) << 10) + (low - 0xDC00);
+                } else {
+                    // Not the second half: the first is lost, the second kept.
+                    utf8(out, 0xFFFD);
+                    cp = low >= 0xD800 && low < 0xE000 ? 0xFFFD : low;
+                }
+            } else if (cp >= 0xD800 && cp < 0xE000) {
+                cp = 0xFFFD;  // half of a pair
+            }
+
+            utf8(out, cp);
         }
 
         // Reads a string from its opening quote to its closing one, escapes decoded. A string with
@@ -290,52 +364,7 @@ private:
                 }
 
                 c = text[pos++];
-
-                // The escapes JSON names; any other escaped byte (`"`, `\\`, `/`) is itself.
-                switch (c) {
-                    case 'n':
-                        out += '\n';
-                        break;
-                    case 't':
-                        out += '\t';
-                        break;
-                    case 'r':
-                        out += '\r';
-                        break;
-                    case 'b':
-                        out += '\b';
-                        break;
-                    case 'f':
-                        out += '\f';
-                        break;
-                    case 'u': {
-                        std::uint32_t cp = hex4();
-
-                        // A high surrogate followed by another `\u` may be half of a pair.
-                        if (cp >= 0xD800 && cp < 0xDC00 && pos + 1 < text.size()
-                            && text[pos] == '\\' && text[pos + 1] == 'u') {
-                            pos += 2;
-                            const std::uint32_t low = hex4();
-
-                            // A low surrogate completes the pair into one code point above 0xFFFF.
-                            if (low >= 0xDC00 && low < 0xE000) {
-                                cp = 0x10000 + ((cp - 0xD800) << 10) + (low - 0xDC00);
-                            } else {
-                                // Not the second half: the first is lost, the second kept.
-                                utf8(out, 0xFFFD);
-                                cp = low >= 0xD800 && low < 0xE000 ? 0xFFFD : low;
-                            }
-                        } else if (cp >= 0xD800 && cp < 0xE000) {
-                            cp = 0xFFFD;  // half of a pair
-                        }
-
-                        utf8(out, cp);
-                        break;
-                    }
-                    default:
-                        out += c;
-                        break;
-                }
+                escape(c, out);
             }
 
             // Running out of text before the closing quote is a mistake.
@@ -346,6 +375,172 @@ private:
             }
 
             return out;
+        }
+
+        // Reads an object, from its opening brace, into `v`; a mistake inside sets `error`.
+        void object(Value& v, int depth) {
+            ++pos;
+            v.m_kind = Kind::Object;
+
+            // An empty object.
+            if (take('}')) {
+                return;
+            }
+
+            // Members follow until no comma separates them.
+            do {
+                space();
+
+                // A member starts with its quoted key.
+                if (pos >= text.size() || text[pos] != '"') {
+                    fail("a key");
+                    return;
+                }
+
+                const std::string key = str();
+
+                // A colon separates the key from its value.
+                if (!take(':')) {
+                    fail("':'");
+                    return;
+                }
+
+                v.m_members[key] = value(depth + 1);
+
+                // A mistake inside the member's value ends the object here.
+                if (!error.empty()) {
+                    return;
+                }
+            } while (take(','));
+
+            // The members end with the closing brace.
+            if (!take('}')) {
+                fail("'}'");
+            }
+        }
+
+        // Reads an array, from its opening bracket, into `v`; a mistake inside sets `error`.
+        void array(Value& v, int depth) {
+            ++pos;
+            v.m_kind = Kind::Array;
+
+            // An empty array.
+            if (take(']')) {
+                return;
+            }
+
+            // Items follow until no comma separates them.
+            do {
+                v.m_items.push_back(value(depth + 1));
+
+                // A mistake inside an item ends the array here.
+                if (!error.empty()) {
+                    return;
+                }
+            } while (take(','));
+
+            // The items end with the closing bracket.
+            if (!take(']')) {
+                fail("']'");
+            }
+        }
+
+        // Takes a run of decimal digits; true when there was at least one.
+        bool digits() {
+            const std::size_t from = pos;
+
+            // Stops at the first byte that is not a digit.
+            while (pos < text.size() && text[pos] >= '0' && text[pos] <= '9') {
+                ++pos;
+            }
+
+            return pos > from;
+        }
+
+        // Reads the text of a number from `begin` (sign, integer part, fraction, exponent) and sets
+        // `int_start` to its integer part. False, with the mistake set, when it is not a number.
+        bool number_syntax(std::size_t begin, std::size_t& int_start) {
+            // A number may start with a minus sign, never a plus.
+            if (pos < text.size() && text[pos] == '-') {
+                ++pos;
+            }
+
+            int_start = pos;
+
+            // The integer part needs a digit, and a leading zero only stands alone.
+            if (!digits() || (text[int_start] == '0' && pos - int_start > 1)) {
+                pos = begin;
+                fail("a value");
+                return false;
+            }
+
+            // A fraction is a dot and at least one digit.
+            if (pos < text.size() && text[pos] == '.') {
+                ++pos;
+
+                // A dot with no digit after it is not a number.
+                if (!digits()) {
+                    fail("digits after '.'");
+                    return false;
+                }
+            }
+
+            // An exponent is `e` or `E`, an optional sign, and at least one digit.
+            if (pos < text.size() && (text[pos] == 'e' || text[pos] == 'E')) {
+                ++pos;
+
+                // The exponent's sign is optional.
+                if (pos < text.size() && (text[pos] == '+' || text[pos] == '-')) {
+                    ++pos;
+                }
+
+                // An exponent with no digit is not a number.
+                if (!digits()) {
+                    fail("digits after 'e'");
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        // Reads a number into `v`; a text that is not a number as JSON has it sets `error`.
+        void number(Value& v) {
+            // A number as JSON has it (no "+", "nan", hex or leading zeros), read the same in
+            // every locale.
+            const std::size_t begin = pos;
+
+            std::size_t int_start = 0;
+
+            // The text must be a number as JSON writes one before it is converted.
+            if (!number_syntax(begin, int_start)) {
+                return;
+            }
+
+            double d = 0;
+
+            const auto [end, ec] = to_double(text.data() + begin, text.data() + pos, d);
+
+            // Out of range is not a mistake in JSON: the value becomes zero or infinity.
+            if (ec == std::errc::result_out_of_range) {
+                // Past what a double holds: a tiny one is zero, a huge one infinite.
+                const std::string_view num = text.substr(begin, pos - begin);
+                const std::size_t e = num.find_first_of("eE");
+
+                // A negative exponent means the number is too small; without one, too big.
+                const bool tiny =
+                    e != std::string_view::npos ? num[e + 1] == '-' : text[int_start] == '0';
+                // A huge one keeps the number's sign.
+                const double huge = num[0] == '-' ? -HUGE_VAL : HUGE_VAL;
+
+                d = tiny ? 0.0 : huge;
+            } else if (ec != std::errc() || end != text.data() + pos) {
+                fail("a value");
+                return;
+            }
+
+            v.m_kind = Kind::Number;
+            v.m_number = d;
         }
 
         // Reads one value at nesting depth `depth`. On a mistake it sets `error` and returns what
@@ -371,67 +566,9 @@ private:
 
             // The first byte decides the kind: object, array, string, literal or number.
             if (c == '{') {
-                ++pos;
-                v.m_kind = Kind::Object;
-
-                // An empty object.
-                if (take('}')) {
-                    return v;
-                }
-
-                // Members follow until no comma separates them.
-                do {
-                    space();
-
-                    // A member starts with its quoted key.
-                    if (pos >= text.size() || text[pos] != '"') {
-                        fail("a key");
-                        return v;
-                    }
-
-                    std::string key = str();
-
-                    // A colon separates the key from its value.
-                    if (!take(':')) {
-                        fail("':'");
-                        return v;
-                    }
-
-                    v.m_members[key] = value(depth + 1);
-
-                    // A mistake inside the member's value ends the object here.
-                    if (!error.empty()) {
-                        return v;
-                    }
-                } while (take(','));
-
-                // The members end with the closing brace.
-                if (!take('}')) {
-                    fail("'}'");
-                }
+                object(v, depth);
             } else if (c == '[') {
-                ++pos;
-                v.m_kind = Kind::Array;
-
-                // An empty array.
-                if (take(']')) {
-                    return v;
-                }
-
-                // Items follow until no comma separates them.
-                do {
-                    v.m_items.push_back(value(depth + 1));
-
-                    // A mistake inside an item ends the array here.
-                    if (!error.empty()) {
-                        return v;
-                    }
-                } while (take(','));
-
-                // The items end with the closing bracket.
-                if (!take(']')) {
-                    fail("']'");
-                }
+                array(v, depth);
             } else if (c == '"') {
                 v.m_kind = Kind::String;
                 v.m_string = str();
@@ -445,84 +582,7 @@ private:
             } else if (text.substr(pos, 4) == "null") {
                 pos += 4;
             } else {
-                // A number as JSON has it (no "+", "nan", hex or leading zeros), read the same in
-                // every locale.
-                const std::size_t begin = pos;
-
-                // Takes a run of decimal digits; true when there was at least one.
-                auto digits = [&] {
-                    const std::size_t from = pos;
-
-                    // Stops at the first byte that is not a digit.
-                    while (pos < text.size() && text[pos] >= '0' && text[pos] <= '9') {
-                        ++pos;
-                    }
-
-                    return pos > from;
-                };
-
-                // A number may start with a minus sign, never a plus.
-                if (pos < text.size() && text[pos] == '-') {
-                    ++pos;
-                }
-
-                const std::size_t int_start = pos;
-
-                // The integer part needs a digit, and a leading zero only stands alone.
-                if (!digits() || (text[int_start] == '0' && pos - int_start > 1)) {
-                    pos = begin;
-                    fail("a value");
-                    return v;
-                }
-
-                // A fraction is a dot and at least one digit.
-                if (pos < text.size() && text[pos] == '.') {
-                    ++pos;
-
-                    // A dot with no digit after it is not a number.
-                    if (!digits()) {
-                        fail("digits after '.'");
-                        return v;
-                    }
-                }
-
-                // An exponent is `e` or `E`, an optional sign, and at least one digit.
-                if (pos < text.size() && (text[pos] == 'e' || text[pos] == 'E')) {
-                    ++pos;
-
-                    // The exponent's sign is optional.
-                    if (pos < text.size() && (text[pos] == '+' || text[pos] == '-')) {
-                        ++pos;
-                    }
-
-                    // An exponent with no digit is not a number.
-                    if (!digits()) {
-                        fail("digits after 'e'");
-                        return v;
-                    }
-                }
-
-                double d = 0;
-
-                const auto [end, ec] = to_double(text.data() + begin, text.data() + pos, d);
-
-                // Out of range is not a mistake in JSON: the value becomes zero or infinity.
-                if (ec == std::errc::result_out_of_range) {
-                    // Past what a double holds: a tiny one is zero, a huge one infinite.
-                    const std::string_view num = text.substr(begin, pos - begin);
-                    const std::size_t e = num.find_first_of("eE");
-
-                    // A negative exponent means the number is too small; without one, too big.
-                    const bool tiny =
-                        e != std::string_view::npos ? num[e + 1] == '-' : text[int_start] == '0';
-                    d = tiny ? 0.0 : (num[0] == '-' ? -HUGE_VAL : HUGE_VAL);
-                } else if (ec != std::errc() || end != text.data() + pos) {
-                    fail("a value");
-                    return v;
-                }
-
-                v.m_kind = Kind::Number;
-                v.m_number = d;
+                number(v);
             }
 
             return v;

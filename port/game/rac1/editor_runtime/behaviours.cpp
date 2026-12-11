@@ -29,11 +29,13 @@ using namespace behaviour;
 
 // The port's mod interface and this mod's handle, set once at load; only the game thread reads
 // them.
+// NOLINTBEGIN(cppcoreguidelines-avoid-non-const-global-variables): the behaviours' free functions carry no state pointer (11.4)
 const openrac_api* g_api = nullptr;
 openrac_mod* g_mod = nullptr;
+// NOLINTEND(cppcoreguidelines-avoid-non-const-global-variables)
 
 // True when the port's openrac_api is new enough to have `f` and fills it in.
-#define API_HAS(f)                                                                                 \
+#define OPENRAC_API_HAS(f)                                                                         \
     (g_api->size >= offsetof(openrac_api, f) + sizeof(g_api->f) && g_api->f != nullptr)
 
 // Writes `text` to the port's log at `level`, under this mod's name.
@@ -71,7 +73,10 @@ struct Level {
 };
 
 // The level now; only the game thread's frame hook touches it.
+// NOLINTBEGIN(cppcoreguidelines-avoid-non-const-global-variables): the behaviours' free functions carry no state pointer (11.4)
 Level g_level;
+
+// NOLINTEND(cppcoreguidelines-avoid-non-const-global-variables)
 
 // Returns the pack folder this mod was loaded from, or empty when the port gives none.
 std::string pack_folder() {
@@ -100,7 +105,7 @@ std::vector<Behaviour> read_level(int level) {
         return out;
     }
 
-    std::ifstream in(file, std::ios::binary);
+    const std::ifstream in(file, std::ios::binary);
     std::stringstream text;
 
     text << in.rdbuf();
@@ -140,7 +145,10 @@ std::vector<Behaviour> read_level(int level) {
 }
 
 // The level's mobys, filled each tick; 4096 is more than any level has (assumed).
+// NOLINTBEGIN(cppcoreguidelines-avoid-non-const-global-variables): the behaviours' free functions carry no state pointer (11.4)
 std::vector<openrac_moby> g_list(4096);
+
+// NOLINTEND(cppcoreguidelines-avoid-non-const-global-variables)
 
 // The level's mobys now, and each placed one's slot by its spawn id.
 int list_mobys(std::map<int, int>& by_uid) {
@@ -162,7 +170,7 @@ int list_mobys(std::map<int, int>& by_uid) {
         }
 
         // Ports without moby_uid give the key as the spawn id.
-        const int id = API_HAS(moby_uid) ? g_api->moby_uid(g_list[i].slot) : g_list[i].key;
+        const int id = OPENRAC_API_HAS(moby_uid) ? g_api->moby_uid(g_list[i].slot) : g_list[i].key;
 
         // A moby made at run time has no spawn id.
         if (id >= 0) {
@@ -220,7 +228,8 @@ bool make(Run& r) {
     std::memcpy(made.rotation, r.def.rotation, sizeof(made.rotation));
     made.scale = r.def.scale;
     made.anim_speed = 1;
-    const int slot = API_HAS(moby_spawn) ? g_api->moby_spawn(g_mod, r.def.oclass, &made) : -1;
+    const int slot =
+        OPENRAC_API_HAS(moby_spawn) ? g_api->moby_spawn(g_mod, r.def.oclass, &made) : -1;
 
     // The class is not loaded on this level, or the port has no room for another moby.
     if (slot < 0) {
@@ -237,6 +246,81 @@ bool make(Run& r) {
     );
 
     return true;
+}
+
+// Drives R, a moby the mod makes, one tick: made on its first tick, then posed from its entry in
+// this tick's list of `count` mobys.
+void tick_made(Run& r, int count, const V3* hero_ptr) {
+    // Made on its first tick; one that cannot be made is not tried again this load.
+    if (!r.driven && !make(r)) {
+        r.gone = true;
+        return;
+    }
+
+    // Its moby as the game has it now (its animation's frame), or a fresh one just made.
+    openrac_moby m{};
+
+    m.size = sizeof(m);
+    m.slot = r.slot;
+
+    // Its entry in this tick's list, when the game has it there.
+    for (int i = 0; i < count; ++i) {
+        // The same slot is the same moby.
+        if (g_list[static_cast<std::size_t>(i)].slot == r.slot) {
+            m = g_list[static_cast<std::size_t>(i)];
+        }
+    }
+
+    pose_run(r, m, hero_ptr);
+}
+
+// Drives R, a placed moby, one tick: the port is asked to drive it the first time it is seen,
+// and it is let go when it leaves the list or its slot changes. `by_uid`: the list's slots by
+// spawn id.
+void tick_placed(Run& r, const std::map<int, int>& by_uid, const V3* hero_ptr) {
+    const auto it = by_uid.find(r.def.spawn_id);
+
+    // The placed moby is not in this tick's list.
+    if (it == by_uid.end()) {
+        // Not there (yet, or no more): a driven one that went is let go.
+        if (r.driven) {
+            r.gone = true;
+        }
+
+        return;
+    }
+
+    const openrac_moby& m = g_list[static_cast<std::size_t>(it->second)];
+
+    // First time the moby is seen this load: ask the port to drive it.
+    if (!r.driven) {
+        const int got = g_api->moby_drive(g_mod, m.slot, 1);
+
+        // The port refused: the moby is not posed this load.
+        if (got != OPENRAC_HOOK_OK) {
+            // Another mod has it, which a player may want to know.
+            if (got == OPENRAC_HOOK_TAKEN) {
+                log(OPENRAC_LOG_WARN,
+                    std::format(
+                        "moby {}: another mod drives it, so it keeps that one", r.def.spawn_id
+                    ));
+            }
+
+            r.gone = true;
+            return;
+        }
+
+        r.driven = true;
+        r.slot = m.slot;
+        r.state =
+            start(v3(m.position), v3(m.rotation), static_cast<std::uint32_t>(r.def.spawn_id) + 1u);
+        // Its slot changed, so it is a different moby now: let go.
+    } else if (m.slot != r.slot) {
+        r.gone = true;
+        return;
+    }
+
+    pose_run(r, m, hero_ptr);
 }
 
 // Drives every moby of the level one tick: makes the new ones, takes over the placed ones and
@@ -260,74 +344,11 @@ void tick() {
 
         // A moby the mod makes rather than one the level placed.
         if (r.def.oclass >= 0) {
-            // Made on its first tick; one that cannot be made is not tried again this load.
-            if (!r.driven && !make(r)) {
-                r.gone = true;
-                continue;
-            }
-
-            // Its moby as the game has it now (its animation's frame), or a fresh one just made.
-            openrac_moby m{};
-
-            m.size = sizeof(m);
-            m.slot = r.slot;
-
-            // Its entry in this tick's list, when the game has it there.
-            for (int i = 0; i < count; ++i) {
-                // The same slot is the same moby.
-                if (g_list[static_cast<std::size_t>(i)].slot == r.slot) {
-                    m = g_list[static_cast<std::size_t>(i)];
-                }
-            }
-
-            pose_run(r, m, hero_ptr);
+            tick_made(r, count, hero_ptr);
             continue;
         }
 
-        const auto it = by_uid.find(r.def.spawn_id);
-
-        // The placed moby is not in this tick's list.
-        if (it == by_uid.end()) {
-            // Not there (yet, or no more): a driven one that went is let go.
-            if (r.driven) {
-                r.gone = true;
-            }
-
-            continue;
-        }
-
-        const openrac_moby& m = g_list[static_cast<std::size_t>(it->second)];
-
-        // First time the moby is seen this load: ask the port to drive it.
-        if (!r.driven) {
-            const int got = g_api->moby_drive(g_mod, m.slot, 1);
-
-            // The port refused: the moby is not posed this load.
-            if (got != OPENRAC_HOOK_OK) {
-                // Another mod has it, which a player may want to know.
-                if (got == OPENRAC_HOOK_TAKEN) {
-                    log(OPENRAC_LOG_WARN,
-                        std::format(
-                            "moby {}: another mod drives it, so it keeps that one", r.def.spawn_id
-                        ));
-                }
-
-                r.gone = true;
-                continue;
-            }
-
-            r.driven = true;
-            r.slot = m.slot;
-            r.state = start(
-                v3(m.position), v3(m.rotation), static_cast<std::uint32_t>(r.def.spawn_id) + 1u
-            );
-            // Its slot changed, so it is a different moby now: let go.
-        } else if (m.slot != r.slot) {
-            r.gone = true;
-            continue;
-        }
-
-        pose_run(r, m, hero_ptr);
+        tick_placed(r, by_uid, hero_ptr);
     }
 }
 
@@ -380,8 +401,8 @@ void load(openrac::Mod& mod) {
     g_mod = mod.handle();
 
     // pack_folder came with interface 1.35 (openrac_mod.h); moby_drive and moby_pose are older.
-    if (g_api->api_minor < 35 || !API_HAS(pack_folder) || !API_HAS(moby_drive)
-        || !API_HAS(moby_pose)) {
+    if (g_api->api_minor < 35 || !OPENRAC_API_HAS(pack_folder) || !OPENRAC_API_HAS(moby_drive)
+        || !OPENRAC_API_HAS(moby_pose)) {
         throw openrac::Error("behaviour presets need a newer OpenRAC (one with pack_folder)");
     }
 

@@ -8,6 +8,7 @@
 #include <array>
 #include <bit>
 #include <cstdint>
+#include <optional>
 
 #include "enhanced/renderer/reflection_material.h"
 #include "scene/level.h"
@@ -134,6 +135,54 @@ void append_pane(
     model.primitives.push_back(primitive);
 }
 
+// Gathers into `pane` the hull's vertices the `ribs` offsets pick from the index run at `start`,
+// and returns the FNV-1a signature of their positions; nothing when one is out of range or not
+// wholly on the canopy joint of `layout`.
+template <std::size_t Rows, std::size_t Columns>
+std::optional<std::uint64_t> gather_anchors(
+    const scene::LevelData& level,
+    const ShipLayout& layout,
+    const std::array<std::array<int, Columns>, Rows>& ribs,
+    std::uint32_t start,
+    std::array<std::array<scene::Vertex, Columns>, Rows>& pane
+) {
+    // Fold FP32 words in row order with the 64-bit FNV offset and prime.
+    std::uint64_t signature = 14695981039346656037ull;
+    constexpr std::uint64_t kFnvPrime = 1099511628211ull;
+
+    // Each rib's anchors, in row order, as the signature folds them.
+    for (std::size_t r = 0; r < pane.size(); ++r) {
+        // The anchors along one rib.
+        for (std::size_t c = 0; c < Columns; ++c) {
+            const auto index = level.indices[start + unsigned(ribs[r][c])];
+
+            // An index past the vertices means a damaged export: no pane.
+            if (index >= level.vertices.size()) {
+                return std::nullopt;
+            }
+
+            const auto& anchor = level.vertices[index];
+
+            // All anchors must belong entirely to the moving canopy joint.
+            if (anchor.joints[0] != layout.joint || anchor.weights[0] != 1.f) {
+                return std::nullopt;
+            }
+
+            // The anchor's three coordinates go into the signature.
+            for (const float coordinate : anchor.position) {
+                // Treat signed zero equally across exporters and host transforms.
+                const auto bits = coordinate == 0 ? 0u : std::bit_cast<std::uint32_t>(coordinate);
+
+                signature = (signature ^ bits) * kFnvPrime;
+            }
+
+            pane[r][c] = anchor;
+        }
+    }
+
+    return signature;
+}
+
 // Fits a pane only when the selected offsets still describe the reviewed frame.
 template <std::size_t Rows, std::size_t Columns>
 void fit_pane(
@@ -166,42 +215,10 @@ void fit_pane(
     }
 
     std::array<std::array<scene::Vertex, Columns>, Rows> pane;
-    // Fold FP32 words in row order with the 64-bit FNV offset and prime.
-    std::uint64_t signature = 14695981039346656037ull;
-    constexpr std::uint64_t kFnvPrime = 1099511628211ull;
-
-    // Each rib's anchors, in row order, as the signature folds them.
-    for (std::size_t r = 0; r < pane.size(); ++r) {
-        // The anchors along one rib.
-        for (std::size_t c = 0; c < Columns; ++c) {
-            const auto index = level.indices[start + unsigned(ribs[r][c])];
-
-            // An index past the vertices means a damaged export: no pane.
-            if (index >= level.vertices.size()) {
-                return;
-            }
-
-            const auto& anchor = level.vertices[index];
-
-            // All anchors must belong entirely to the moving canopy joint.
-            if (anchor.joints[0] != layout.joint || anchor.weights[0] != 1.f) {
-                return;
-            }
-
-            // The anchor's three coordinates go into the signature.
-            for (const float coordinate : anchor.position) {
-                // Treat signed zero equally across exporters and host transforms.
-                const auto bits = coordinate == 0 ? 0u : std::bit_cast<std::uint32_t>(coordinate);
-
-                signature = (signature ^ bits) * kFnvPrime;
-            }
-
-            pane[r][c] = anchor;
-        }
-    }
+    const auto signature = gather_anchors(level, layout, ribs, start, pane);
 
     // Matching counts and skin weights alone do not establish the frame geometry.
-    if (signature != layout.signature) {
+    if (!signature || *signature != layout.signature) {
         return;
     }
 
