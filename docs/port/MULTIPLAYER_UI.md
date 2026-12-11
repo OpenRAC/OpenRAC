@@ -105,6 +105,15 @@ game's screen; others are extra native screens opened by `open:` or shown on a h
 columns, eight rows a page as the game shows, no extras). With no server description it is used,
 so a player sees the original screens.
 
+**A server's description goes over the vanilla one** (`openrac_mp_ui_describe_over`): the screens
+it names are the server's, and every screen it leaves out stays the vanilla's. The OpenRAC server's
+built-in `ui/rac3.json` names only `game_list`; when a server's description replaced the whole, the
+staging room went back to the game's own eight rows under the port's room, without the READY status
+line, the player's dialog or the room's scoreboard. A server that wants one of the binding's screens
+gone describes it its own way. A second server's description replaces the first's whole (the
+vanilla one comes back under it). The staging screen opens only in a port's room (its rows are the
+room's); a scoreboard the server describes itself opens room or not.
+
 **Wire** (Server, `:common` enums): packet `UI` (id 10), feature bit 32. Opcodes: `GET` (client:
 family) -> `DESCRIPTION` (server: revision int, JSON bytes), `ACTION` (client: key string, value
 int) -> `NOTICE` (server: text string, shown as a dialog) or a new `DESCRIPTION`. The server reads

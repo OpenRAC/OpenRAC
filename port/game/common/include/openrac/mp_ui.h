@@ -111,6 +111,11 @@ void openrac_mp_ui_destroy(openrac_mp_ui* ui);
 /* Sets the description from `size` bytes of JSON (schema 1). Returns 1, or 0 when it is refused
  * (logged), keeping the one before. The first call is the binding's vanilla description. */
 int openrac_mp_ui_describe(openrac_mp_ui* ui, const char* json, size_t size);
+/* Sets the description from `size` bytes of JSON as openrac_mp_ui_describe does, keeping each
+ * screen of the one in force that the new one does not describe: a server's description that
+ * names some screens over the binding's own, whose other screens stay. Returns 1, or 0 when it is
+ * refused (logged), keeping the one before. */
+int openrac_mp_ui_describe_over(openrac_mp_ui* ui, const char* json, size_t size);
 /* The players a room holds by the description, or `fallback` when it says nothing. */
 int openrac_mp_ui_max_players(openrac_mp_ui* ui, int fallback);
 

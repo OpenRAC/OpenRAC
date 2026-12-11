@@ -144,6 +144,42 @@ extern "C" int openrac_mp_ui_describe(openrac_mp_ui* ui, const char* json, size_
     });
 }
 
+extern "C" int openrac_mp_ui_describe_over(openrac_mp_ui* ui, const char* json, size_t size) {
+    return call("mp_ui", 0, [&] {
+        openrac::Result<mpui::Description> description =
+            mpui::parse_description(std::string_view(json, size));
+
+        // A refused description leaves the one in force, as openrac_mp_ui_describe does.
+        if (!description) {
+            openrac::log::warn("multiplayer screens: {}", description.error().message);
+            return 0;
+        }
+
+        mpui::Description over = std::move(description.value());
+        std::size_t kept = 0;
+
+        // The screens the new one leaves out stay the binding's own, after the server's.
+        for (const mpui::ScreenSpec& screen : ui->description.screens) {
+            // A screen the new one describes is the new one's.
+            if (over.screen(screen.id) == nullptr) {
+                over.screens.push_back(screen);
+                ++kept;
+            }
+        }
+
+        ui->description = std::move(over);
+        ui->view.reset();
+        openrac::log::info(
+            "multiplayer screens: description {} revision {}, {} screens ({} kept)",
+            ui->description.name,
+            ui->description.revision,
+            ui->description.screens.size(),
+            kept
+        );
+        return 1;
+    });
+}
+
 extern "C" int openrac_mp_ui_max_players(openrac_mp_ui* ui, int fallback) {
     return ui->description.max_players > 0 ? ui->description.max_players : fallback;
 }
