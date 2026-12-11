@@ -1,5 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
+// The scrolling shadow window (scene/shadow_scroll.h) and the shadow atlas layout
+// (scene/shadow_atlas.h): a scroll redraws each newly exposed texel once, in the cell its world
+// coordinate wraps to; small moves keep the cache, scene and sun changes refresh it; the regions'
+// matrices land where the culling expects. The expected values follow from the wrap arithmetic and
+// the atlas's halving per quality step.
 #include <array>
 #include <cmath>
 #include <vector>
@@ -17,11 +23,14 @@ void check_regions(std::array<std::int64_t, 2> old, std::array<std::int64_t, 2> 
     const auto regions = shadow_scroll_regions(old, next, size, full);
     std::array<int, size * size> visits{};
 
+    // Each region stays inside the image, and maps each logical texel to its wrapped cell.
     for (const auto& r : regions) {
         CHECK(r.physical[0] >= 0 && r.physical[0] + r.physical[2] <= size);
         CHECK(r.physical[1] >= 0 && r.physical[1] + r.physical[3] <= size);
 
+        // Every texel of the region, row by row.
         for (int y = 0; y < r.logical[3]; ++y) {
+            // Each texel of the row.
             for (int x = 0; x < r.logical[2]; ++x) {
                 const int lx = r.logical[0] + x, ly = r.logical[1] + y;
 
@@ -32,7 +41,9 @@ void check_regions(std::array<std::int64_t, 2> old, std::array<std::int64_t, 2> 
         }
     }
 
+    // A texel is visited once when the move exposed it, and never when the old window held it.
     for (int y = 0; y < size; ++y) {
+        // Each texel of the row.
         for (int x = 0; x < size; ++x) {
             const auto wx = next[0] + x, wy = next[1] + y;
 
@@ -60,6 +71,7 @@ void test_invalidation() {
     update = grid.update(requested, {1, 0, -1}, low, high, 16, 2, true);
     CHECK(update.full);
 
+    // The regions of a full refresh all have finite placements.
     for (const auto& r : update.regions) {
         const auto matrix = shadow_scroll_matrix(update, r, 16);
 
@@ -92,6 +104,7 @@ void test_subtexel_jitter() {
     );
     const double texel = 2 / (512 * scale);
 
+    // Twelve moves that cross the half-texel mark back and forth, by 0.49 and 0.51 of a texel.
     for (unsigned n = 0; n < 12; ++n) {
         requested[12] = static_cast<float>(-(n % 2 ? .51 : .49) * texel);
         update = grid.update(requested, {0, 0, -1}, {-5, -5, -5}, {5, 5, 5}, 512, 1, false);
@@ -115,9 +128,11 @@ void test_projection() {
     requested[13] = .75f;
     const auto update = grid.update(requested, {0, 0, -1}, {-5, -5, -5}, {5, 5, 5}, 16, 1, false);
 
+    // Each region's centre, placed back in the world from the window's axes.
     for (const auto& region : update.regions) {
         Vec3 world{};
 
+        // The window's two axes, each scaled back from texels to world units.
         for (unsigned k = 0; k < 2; ++k) {
             const float scale = std::sqrt(
                 update.matrix[k] * update.matrix[k] + update.matrix[4 + k] * update.matrix[4 + k]
@@ -127,6 +142,7 @@ void test_projection() {
                                 + static_cast<float>(region.logical[k])
                                 + static_cast<float>(region.logical[2 + k]) * .5f;
 
+            // The world point gathers this axis's part along each world axis.
             for (unsigned axis = 0; axis < 3; ++axis) {
                 world[axis] += update.matrix[axis * 4 + k] * coord * 2 / (16 * scale * scale);
             }
@@ -138,6 +154,7 @@ void test_projection() {
         const auto clipped =
             transform_point(shadow_region_clip(raster, region.physical, 16), world);
 
+        // Both screen axes of the region's centre.
         for (unsigned k = 0; k < 2; ++k) {
             const float expected = (2.f * static_cast<float>(region.physical[k])
                                     + static_cast<float>(region.physical[2 + k]))
@@ -150,8 +167,11 @@ void test_projection() {
 }
 }  // namespace
 
+// Runs the region check over a grid of moves, the atlas layout checks, then the tests.
 int main() {
+    // Every move of up to ten texels each way, both with and without a full refresh.
     for (int y = -10; y <= 10; ++y) {
+        // Each horizontal move at this vertical one.
         for (int x = -10; x <= 10; ++x) {
             check_regions({-3, 6}, {x, y}, false);
             check_regions({-3, 6}, {x, y}, true);
@@ -164,8 +184,11 @@ int main() {
 
     CHECK(high.size == 3072 && medium.size == 1536 && low.size == 768);
 
+    // Each of the five rectangles at each quality.
     for (unsigned i = 0; i < high.rects.size(); ++i) {
+        // Each of x, y, width and height.
         for (unsigned j = 0; j < 4; ++j) {
+            // The hero's rectangle (4) has its own size, so only its position halves per quality.
             if (i < 4 || j < 2) {
                 CHECK(high.rects[i][j] == medium.rects[i][j] * 2);
                 CHECK(medium.rects[i][j] == low.rects[i][j] * 2);
@@ -179,6 +202,7 @@ int main() {
         CHECK(medium.rects[i][1] + medium.rects[i][3] <= medium.size);
     }
 
+    // The hero map has its own resolution: 512, 512 and 256 texels.
     CHECK(high.rects[4][2] == 512 && high.rects[4][3] == 512);
     CHECK(medium.rects[4][2] == 512 && medium.rects[4][3] == 512);
     CHECK(low.rects[4][2] == 256 && low.rects[4][3] == 256);

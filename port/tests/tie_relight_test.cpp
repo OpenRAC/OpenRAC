@@ -27,10 +27,12 @@ TieRelightClass two_slots() {
 
 constexpr std::uint32_t kGrey = 0x80404040u;  // 0.5 a channel, alpha 0x80
 
+// Returns the identity matrix, so the tie is drawn where its data puts it.
 openrac::renderer::Mat4 identity() {
     return {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
 }
 
+// Checks that light A along -z adds 128 a channel to every vertex its normals face.
 void directional() {
     // A white light A along -z (shining down on the +z normals), B dark: + 128 a channel.
     const float set[16] = {1, 1, 1, 0, 0, 0, -1, 0, 0, 0, 0, 0, 0, 0, 1, 0};
@@ -44,6 +46,8 @@ void directional() {
     CHECK(out[2] == 0x80C0C0C0u);
 }
 
+// Checks that a point light adds by distance and facing, clamps at 255, and adds nothing out of
+// reach.
 void point_light() {
     // No directional light; a red light 1 unit above slot 1 with reach 4, the sphere reaching it.
     const float set[16] = {};

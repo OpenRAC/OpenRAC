@@ -20,11 +20,14 @@ namespace {
 
 using openrac::frontend::SleepingMobys;
 
+// The test's memory: the animation fields at 0x50 (Ratchet & Clank's), one class, one sequence of
+// four frames, and four mobys, each at its own address in a 64 KiB block.
 constexpr std::uint32_t kFields = 0x50;
 constexpr std::uint32_t kClass = 0x1000;
 constexpr std::uint32_t kSeq = 0x2000;
 constexpr std::uint32_t kFrames[4] = {0x3000, 0x3100, 0x3200, 0x3300};
 constexpr std::uint32_t kAsleep = 0x4000, kAwake = 0x4100, kGrouped = 0x4200, kGroupDrawn = 0x4300;
+// The camera's eye, at the origin.
 const std::array<float, 3> kEye{0.0f, 0.0f, 0.0f};
 
 // The test's frames: each a rate (+0) and one pose, a turn (+4); the gap between two is the turn.
@@ -38,11 +41,13 @@ std::optional<openrac::scene::KeyGap> fake_gap(
     return openrac::scene::KeyGap{std::fabs(ta - tb), 0.0f};
 }
 
+// Writes `value` into `ram` at `at`, in the host's byte order as the game keeps it.
 template <typename T>
 void put(std::vector<std::uint8_t>& ram, std::uint32_t at, T value) {
     std::memcpy(ram.data() + at, &value, sizeof value);
 }
 
+// Returns the value of type `T` in `ram` at `at`.
 template <typename T>
 T get(const std::vector<std::uint8_t>& ram, std::uint32_t at) {
     T value{};
@@ -53,6 +58,8 @@ T get(const std::vector<std::uint8_t>& ram, std::uint32_t at) {
 
 // A moby of the class at `x` (game units), range 10, not drawn, in no group, on frame 0 of seq 0.
 void place(std::vector<std::uint8_t>& ram, std::uint32_t m, float x) {
+    // The record's fields as the header gives them: +0x10 x, +0x21 group (0xFF none), +0x24 class,
+    // +0x30 range, +0x31 drawn, +0x34 mode.
     put<float>(ram, m + 0x10, x);
     ram[m + 0x21] = 0xFF;
     put<std::uint32_t>(ram, m + 0x24, kClass);
@@ -66,9 +73,11 @@ void place(std::vector<std::uint8_t>& ram, std::uint32_t m, float x) {
     put<std::uint32_t>(ram, m + kFields + 0x1C, kFrames[1]);
 }
 
+// Returns the test's level: the class, its looping sequence, and the four mobys placed apart.
 std::vector<std::uint8_t> level() {
     std::vector<std::uint8_t> ram(0x10000, 0);
 
+    // The class's sequence count (+0x0C) and sequences (+0x48); the sequence's frame count (+0x10).
     ram[kClass + 0x0C] = 1;
     put<std::uint32_t>(ram, kClass + 0x48, kSeq);
     ram[kSeq + 0x10] = 4;
@@ -76,6 +85,7 @@ std::vector<std::uint8_t> level() {
     // A loop: turns 0, 1, 2, 1, and back to 0.
     constexpr float kTurns[4] = {0.0f, 1.0f, 2.0f, 1.0f};
 
+    // Each frame starts with its rate, then its turn (the pose fake_gap reads).
     for (std::uint32_t i = 0; i < 4; ++i) {
         put<std::uint32_t>(ram, kSeq + 0x1C + 4 * i, kFrames[i]);
         put<float>(ram, kFrames[i], 0.25f);
@@ -101,6 +111,7 @@ void run_awake(std::vector<std::uint8_t>& ram) {
 
 }  // namespace
 
+// Checks each case in a block of its own, each on a fresh level.
 int main() {
     const std::vector<std::uint32_t> mobys{kAsleep, kAwake, kGrouped, kGroupDrawn};
 

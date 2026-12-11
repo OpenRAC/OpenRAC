@@ -38,8 +38,10 @@ namespace vkgl = openrac::vkgl;
 namespace detail = openrac::vkgl::detail;
 namespace wgl = openrac::renderer::world::gl;
 
+// The 64-bit FNV-1a offset basis and prime (documented: the FNV reference).
 constexpr std::uint64_t kFnvOffset = 0xCBF29CE484222325ull;
 constexpr std::uint64_t kFnvPrime = 0x100000001B3ull;
+// GL enums the pins pass by number, at their values from the GL specification (documented).
 constexpr GLenum kGlUnpackAlignment = 0x0CF5;
 constexpr GLenum kGlPackAlignment = 0x0D05;
 constexpr GLenum kGlNearest = 0x2600;
@@ -495,8 +497,8 @@ max texture true unknown 0 error 0000
 
 // A texture and a framebuffer that draws into it, deleted at the end of a check.
 struct Target {
-    GLuint texture = 0;
-    GLuint framebuffer = 0;
+    GLuint texture = 0;      // The colour texture drawn into.
+    GLuint framebuffer = 0;  // The framebuffer that draws into it.
 
     Target(GLenum internal, int width, int height, GLenum format, GLenum type, const void* data) {
         glGenTextures(1, &texture);

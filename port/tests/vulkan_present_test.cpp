@@ -42,19 +42,24 @@ namespace {
 using namespace openrac::gl;
 namespace render_opt = openrac::renderer::render_opt;
 
+// Stands in for vkAcquireNextImageKHR with a failure no new swapchain can mend.
 VKAPI_ATTR VkResult VKAPI_CALL
 fail_acquire(VkDevice, VkSwapchainKHR, std::uint64_t, VkSemaphore, VkFence, std::uint32_t*) {
     return VK_ERROR_OUT_OF_DEVICE_MEMORY;
 }
+
+// Stands in for vkAcquireNextImageKHR with a lost surface, which a new swapchain mends.
 
 VKAPI_ATTR VkResult VKAPI_CALL
 lose_surface(VkDevice, VkSwapchainKHR, std::uint64_t, VkSemaphore, VkFence, std::uint32_t*) {
     return VK_ERROR_SURFACE_LOST_KHR;
 }
 
+// Runs `work` on another thread while this one pumps the window's events, until it ends.
 void work_on_worker(std::function<void()> work) {
     auto submitted = std::async(std::launch::async, std::move(work));
 
+    // The window needs its events pumped while the worker waits on the surface.
     while (submitted.wait_for(std::chrono::milliseconds(10)) == std::future_status::timeout) {
         openrac::platform::pump_events();
     }
@@ -62,6 +67,7 @@ void work_on_worker(std::function<void()> work) {
     submitted.get();
 }
 
+// Swaps `window` at its drawable size from another thread, as the game's render thread does.
 void swap_on_worker(openrac::platform::Window& window) {
     int width = 0, height = 0;
 
@@ -70,11 +76,13 @@ void swap_on_worker(openrac::platform::Window& window) {
     work_on_worker([&] { window.swap(width, height); });
 }
 
+// Checks that a lost surface is renewed and the next swap still copies to the screen.
 void test_surface_renewal(openrac::platform::Window& window) {
     const auto acquire = vkAcquireNextImageKHR;
 
     vkAcquireNextImageKHR = lose_surface;
 
+    // Put the real acquire back before the failure goes on, so later tests see a working driver.
     try {
         swap_on_worker(window);
     } catch (...) {
@@ -97,6 +105,7 @@ void test_fatal_acquire() {
     const auto before = openrac::vkgl::submission_counters().submits;
     bool rejected = false;
 
+    // The acquire failure has to reach the caller as a recording failure naming the acquire.
     try {
         openrac::vkgl::present();
     } catch (const openrac::vkgl::RecordingFailure& failure) {
@@ -126,8 +135,8 @@ constexpr int kBoxTop = 39;
 
 // A picture: a framebuffer object with an RGBA8 texture.
 struct Picture {
-    GLuint texture = 0;
-    GLuint framebuffer = 0;
+    GLuint texture = 0;      // The colour texture.
+    GLuint framebuffer = 0;  // The framebuffer that draws into it.
 };
 
 // Makes the picture and paints it four flat colours, a quarter each, red at the bottom left.
@@ -329,6 +338,7 @@ void test_temporal_read_after_deferred_copy(const Picture& picture) {
         CHECK(copied);
         const auto pixels = copy.read_rgba();
 
+        // The first recording sets the picture the second has to match.
         if (!repeated) {
             reference = pixels;
         } else {
@@ -343,6 +353,7 @@ int main(int argc, char** argv) {
     const bool swapchain = argc == 2 && std::string_view{argv[1]} == "--swapchain";
     const char* driver = std::getenv("SDL_VIDEO_DRIVER");
 
+    // The swapchain run needs a real display; an offscreen driver has no surface to acquire from.
     if (swapchain
         && (!openrac::platform::Platform::display_available()
             || (driver && std::string_view{driver} == "offscreen"))) {
@@ -367,6 +378,7 @@ int main(int argc, char** argv) {
     render_opt::set(render_opt::Opt::PresentSingleCopy, true);
     const Picture picture = make_picture();
 
+    // With a real swapchain, the present paths are checked against it and the run ends there.
     if (swapchain) {
         // Exercise both submission paths against images acquired from a real surface.
         for (bool tight : {true, false}) {
@@ -377,6 +389,7 @@ int main(int argc, char** argv) {
             glClearColor(0.25f, 0.5f, 0.75f, 1.0f);
             glClear(GL_COLOR_BUFFER_BIT);
 
+            // The tight sync path swaps from a worker; the other from this thread.
             if (tight) {
                 swap_on_worker(context.window());
             } else {

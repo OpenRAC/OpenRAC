@@ -21,6 +21,7 @@ using openrac::frontend::kEveryView;
 // distance. Tested from the first view's camera alone, the second view lost its own player.
 void test_a_moby_only_one_camera_reaches() {
     const auto drawn = fade_in_views(0b11, [](std::uint32_t view) -> std::optional<std::uint8_t> {
+        // Only the second view's camera passes the distance test.
         if (view == 1) {
             return std::uint8_t{0x80};
         }

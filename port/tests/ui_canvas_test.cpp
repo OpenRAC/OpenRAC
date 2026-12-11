@@ -15,9 +15,11 @@ using openrac::renderer::ui::kGlyphCellHeight;
 using openrac::renderer::ui::kGlyphCellWidth;
 using openrac::renderer::ui::rgba;
 
+// The two colours the tests paint with: an opaque black and an opaque white.
 constexpr std::uint32_t kBlack = rgba(0, 0, 0);
 constexpr std::uint32_t kWhite = rgba(255, 255, 255);
 
+// Checks that a fill clips to the picture and leaves what it does not cover.
 void fills_inside_the_picture_only() {
     Canvas c(8, 4, kBlack);
 
@@ -30,6 +32,7 @@ void fills_inside_the_picture_only() {
     CHECK(c.pixel(8, 0) == 0 && c.pixel(-1, 0) == 0);  // outside there is no pixel
 }
 
+// Checks that a fill blends into the picture by its alpha.
 void blends_by_alpha() {
     Canvas c(2, 1, kBlack);
 
@@ -55,6 +58,7 @@ void draws_the_font() {
     CHECK(c.pixel(5, 0) == kBlack);
 }
 
+// Checks that text scales by its size, breaks at a newline and leaves a missing glyph blank.
 void scales_and_breaks_lines() {
     Canvas c(40, 40, kBlack);
 
@@ -67,7 +71,9 @@ void scales_and_breaks_lines() {
 
     CHECK(d.draw_text(0, 0, "~~", kWhite) == 2 * kGlyphCellWidth);
 
+    // Every pixel of the blank cells stays black.
     for (int y = 0; y < d.height(); ++y) {
+        // One row of the canvas, left to right.
         for (int x = 0; x < d.width(); ++x) {
             CHECK(d.pixel(x, y) == kBlack);
         }

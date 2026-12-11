@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
 //
-// The shaders as OpenGL ES 3.2 reads them (renderer/gl/shader.h, es_source): the translation itself,
-// without a context, and then every program whose sources stand alone (the direct renderer's, the
-// effect renderer's, the viewer's mesh and sky) built on whatever context the test gets: OpenGL
-// 4.1, or ES 3.2 under OPENRAC_GL_API=es (renderer_shader_es). The world's programs are built by
-// world_gl_smoke. Then a multisampled frame resolved and read back, as the frontend draws one (with
-// GL_EXT_multisampled_render_to_texture on an ES driver that has it, renderer/gl/framebuffer.h).
-// Skipped (exit 77) where no context can be made.
+// The shaders as OpenGL ES 3.2 reads them (renderer/gl/shader.h, es_source): the translation
+// itself, without a context, and then every program whose sources stand alone (the direct
+// renderer's, the effect renderer's, the viewer's mesh and sky) built on whatever context the test
+// gets: OpenGL 4.1, or ES 3.2 under OPENRAC_GL_API=es (renderer_shader_es). The world's programs
+// are built by world_gl_smoke. Then a multisampled frame resolved and read back, as the frontend
+// draws one (with GL_EXT_multisampled_render_to_texture on an ES driver that has it,
+// renderer/gl/framebuffer.h). Skipped (exit 77) where no context can be made. The expected texts
+// follow the translation's rules; the SPIR-V opcodes are the specification's.
 
 #include <algorithm>
 #include <array>
@@ -40,10 +41,13 @@ namespace {
 using openrac::renderer::es_source;
 using openrac::renderer::Shader;
 
+// Returns whether `text` holds `part`.
 bool contains(const std::string& text, const char* part) {
     return text.find(part) != std::string::npos;
 }
 
+// Checks that a GLSL 4.10 source becomes ES 3.2, with or without the noperspective and clip
+// distance extensions, and that other sources are left alone.
 void translation() {
     const std::string source =
         "#version 410 core\nnoperspective out vec4 v;\nvoid main() { gl_ClipDistance[0] = 1.0; }\n";
@@ -74,11 +78,13 @@ void translation() {
     CHECK(es_source(other, false, false) == other);
 }
 
+// Builds the program `name` from `vertex` and `fragment` and checks that it links.
 void build(const char* name, const char* vertex, const char* fragment) {
     Shader shader;
     std::string error;
     const bool ok = shader.build(name, vertex, fragment, error);
 
+    // Print the compiler's text, so a failure shows why.
     if (!ok) {
         std::fprintf(stderr, "%s\n", error.c_str());
     }
@@ -94,12 +100,14 @@ void multisampled() {
     std::string error;
     const bool made = frame.create(16, 8, error, 4);
 
+    // Print the error, so a failure shows why.
     if (!made) {
         std::fprintf(stderr, "%s\n", error.c_str());
     }
 
     CHECK(made);
 
+    // A frame that was not made has nothing to read back.
     if (!made) {
         return;
     }
@@ -127,6 +135,8 @@ void multisampled() {
 
 }  // namespace
 
+// Checks the constant pass and the bytecode of fixed programs, then builds every standalone program
+// on the test's context.
 int main() {
     translation();
     const auto fixed = openrac::renderer::shader_constants(
@@ -148,6 +158,7 @@ int main() {
 
         CHECK(openrac::vkgl::compile_program(vertex, fragment, reference, error, compute));
         const auto specialise = [&](std::string source) {
+            // An empty stage stays empty; others get the definitions after their version line.
             if (!source.empty()) {
                 source.insert(source.find('\n') + 1, definitions);
             }
@@ -165,9 +176,11 @@ int main() {
         const auto branches = [](const auto& code) {
             unsigned count = 0;
 
+            // Each instruction after the five header words packs its word count above its opcode.
             for (std::size_t at = 5; at < code.size();) {
                 const auto words = code[at] >> 16;
 
+                // A zero or overlong count ends the walk rather than reading past the code.
                 if (!words || words > code.size() - at) {
                     break;
                 }
@@ -188,6 +201,7 @@ int main() {
         );
         CHECK(branches(b) < branches(a));
 
+        // Each fixed control is a constant now, no longer a uniform.
         for (const auto& control : controls) {
             CHECK(
                 std::none_of(
@@ -198,6 +212,7 @@ int main() {
             );
         }
 
+        // Print the compiler's text, so a failure shows why.
         if (!error.empty()) {
             std::fprintf(stderr, "%s\n", error.c_str());
         }
@@ -275,13 +290,16 @@ sample_result[0]=vec4(light,valid?confidence:0.);})";
     const auto calls = [](const std::vector<std::uint32_t>& code) {
         std::unordered_map<unsigned, std::string> names;
 
+        // First pass: the names of the functions, from OpName (opcode 5).
         for (std::size_t at = 5; at < code.size();) {
             const auto count = code[at] >> 16, op = code[at] & 65535u;
 
+            // A zero or overlong count ends the walk rather than reading past the code.
             if (!count || at + count > code.size()) {
                 break;
             }
 
+            // OpName carries an id and then its name as a string.
             if (op == 5 && count > 2) {
                 names[code[at + 1]] = reinterpret_cast<const char*>(&code[at + 2]);
             }
@@ -292,13 +310,16 @@ sample_result[0]=vec4(light,valid?confidence:0.);})";
         std::array<unsigned, 3> result{};
         unsigned function = 0, merge = 0;
 
+        // Second pass: the helper calls inside the grid sampler and the depth helper.
         for (std::size_t at = 5; at < code.size();) {
             const auto count = code[at] >> 16, op = code[at] & 65535u;
 
+            // A zero or overlong count ends the walk rather than reading past the code.
             if (!count || at + count > code.size()) {
                 break;
             }
 
+            // OpFunction (54) starts a function; its result id is the third word.
             if (op == 54) {
                 function = code[at + 2];
                 merge = 0;
@@ -307,22 +328,28 @@ sample_result[0]=vec4(light,valid?confidence:0.);})";
             // Depth helpers execute per corner even though their calls are in a separate function.
             const bool depth_sample = names[function].starts_with("probe_depth_sample(");
 
+            // Only calls inside the grid sampler and the depth helper count.
             if (names[function].starts_with("sample_probe_grid(") || depth_sample) {
+                // OpLoopMerge (246) opens a loop; its merge block closes it.
                 if (op == 246) {
                     merge = code[at + 1];
                 }
 
+                // OpLabel (248) of the merge block is where the loop ends.
                 if (op == 248 && code[at + 1] == merge) {
                     merge = 0;
                 }
 
+                // OpFunctionCall (57): its callee id is the fourth word.
                 if (op == 57) {
                     const auto& target = names[code[at + 3]];
 
+                    // A map helper call inside a loop is the cost the receiver setup moves out.
                     if (merge && target.starts_with("probe_map_uv(")) {
                         ++result[0];
                     }
 
+                    // An octahedral call counts as inside a loop or helper, or else outside.
                     if (target.starts_with("probe_oct(")) {
                         ++result[depth_sample || merge ? 1 : 2];
                     }
@@ -365,6 +392,7 @@ sample_result[0]=vec4(light,valid?confidence:0.);})";
     CHECK(original_calls[0] == 1 && prepared_calls[0] == 0);
     CHECK(prepared_calls[1] == 1 && prepared_calls[2] == 1);
 
+    // Print the compiler's text, so a failure shows why.
     if (!probe_error.empty()) {
         std::fprintf(stderr, "%s\n", probe_error.c_str());
     }
@@ -373,11 +401,13 @@ sample_result[0]=vec4(light,valid?confidence:0.);})";
     openrac::test::GlContext context;
     std::string why;
 
+    // Without a context nothing can be built, so the test is skipped unless it already failed.
     if (!context.open(why)) {
         std::printf("SKIP: no OpenGL context: %s\n", why.c_str());
         return openrac::test::failures() == 0 ? openrac::test::kSkip : openrac::test::result();
     }
 #ifdef OPENRAC_VULKAN
+    // On Vulkan, FP16 arithmetic runs exactly when the device and the setting allow it.
     if (openrac::gl::is_vulkan()) {
         openrac::vkgl::NativeDevice device;
 
@@ -435,6 +465,7 @@ sample_result[0]=vec4(light,valid?confidence:0.);})";
 
     build("mesh", viewer_src::mesh_vert, mesh_fragment.c_str());
 
+    // The shadow programs are only there where enhanced rendering can run.
     if (openrac::gl::enhanced_rendering_available()) {
         build("shadow depth", viewer_src::shadow_depth_vert, viewer_src::hero_shadow_frag);
         std::string shadow_vertex(viewer_src::shadow_depth_vert),

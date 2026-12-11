@@ -53,6 +53,7 @@ CompiledProgram chunking_program() {
     // Fixed xorshift32 seed and 13/17/5 shifts make the fixture repeatable and hard to compress.
     std::uint32_t state = 0x9e3779b9;
 
+    // Each word of the fragment comes from the next step of the generator.
     for (auto& word : program.fragment) {
         state ^= state << 13;
         state ^= state >> 17;
@@ -240,6 +241,7 @@ void test_archive() {
     corrupt.back() ^= 1;
     CHECK(!package.load(corrupt, "test compiler", error));
 
+    // An archive cut short anywhere, from empty to one byte short, is rejected.
     for (std::size_t cut : {std::size_t{0}, std::size_t{7}, bytes.size() - 1}) {
         CHECK(!package.load(std::span(bytes).first(cut), "test compiler", error));
     }
@@ -300,7 +302,9 @@ int run_tests() {
 }
 }  // namespace
 
+// Runs the tests; an exception from any of them fails the program with its message.
 int main() {
+    // A throw from the compiler or an allocation becomes a failed test, not a crash.
     try {
         return run_tests();
     } catch (const std::exception& error) {

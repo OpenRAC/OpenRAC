@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
 //
-// What mods draw over the game, on the CPU (renderer/ui/overlay_list.h): rectangles, text that keeps
-// its shape on a wide picture, a mod's bad numbers left out, a point of the level found on the
-// 512 x 448 picture with the renderer's own reversed-depth camera, and the mods' pictures (1.41):
-// placed, turned and kept in shape, in runs of their own.
+// What mods draw over the game, on the CPU (renderer/ui/overlay_list.h): rectangles, text that
+// keeps its shape on a wide picture, a mod's bad numbers left out, a point of the level found on
+// the 512 x 448 picture with the renderer's own reversed-depth camera, and the mods' pictures:
+// placed, turned and kept in shape, in runs of their own. The expected places are worked out by
+// hand from the 512 x 448 picture and the font's 5 x 7 cells.
 
 #include <algorithm>
 #include <cmath>
@@ -22,10 +23,12 @@ namespace {
 using namespace openrac::renderer;
 using namespace openrac::renderer::ui;
 
+// Returns whether `a` is within `within` of `b`.
 bool near(float a, float b, float within = 0.01f) {
     return std::fabs(a - b) <= within;
 }
 
+// Checks that a rectangle is two triangles over its corners, in its colour.
 void a_rectangle_is_two_triangles_of_its_colour() {
     OverlayList list;
 
@@ -41,6 +44,7 @@ void a_rectangle_is_two_triangles_of_its_colour() {
     );
     float right = 0, bottom = 0;
 
+    // The far edges of the rectangle are the largest coordinates.
     for (const OverlayVertex& v : list.vertices()) {
         right = std::max(right, v.x);
         bottom = std::max(bottom, v.y);
@@ -49,6 +53,7 @@ void a_rectangle_is_two_triangles_of_its_colour() {
     CHECK(right == 40.0f && bottom == 60.0f);
 }
 
+// Checks that a shape with a bad number or size is left out, and a bad aspect falls back.
 void bad_numbers_are_left_out() {
     const float nan = std::numeric_limits<float>::quiet_NaN();
     OverlayList list;
@@ -64,11 +69,13 @@ void bad_numbers_are_left_out() {
     CHECK(!list.vertices().empty());
 }
 
+// Checks that the list stops taking vertices at its limit.
 void the_list_has_an_end() {
     OverlayList list;
 
     list.begin(1.0f);
 
+    // One more rectangle than the list can hold, as a mod drawing without end would.
     for (std::size_t i = 0; i < kOverlayVerticesMax; ++i) {
         list.rect(0, 0, 1, 1, 0xFFFFFFFFu);
     }
@@ -76,6 +83,7 @@ void the_list_has_an_end() {
     CHECK(list.vertices().size() <= kOverlayVerticesMax);
 }
 
+// Checks that rectangles and text with the same blend share one batch.
 void a_run_of_rectangles_and_text_is_one_batch() {
     OverlayList list;
 
@@ -88,6 +96,7 @@ void a_run_of_rectangles_and_text_is_one_batch() {
     CHECK(list.batches()[0].count == list.vertices().size());
 }
 
+// Checks that each change of blend starts a batch, and only known blends are taken.
 void rectangles_and_text_are_blended_as_set() {
     OverlayList list;
 
@@ -108,6 +117,7 @@ void rectangles_and_text_are_blended_as_set() {
     CHECK(!overlay_blend_known(3) && !overlay_blend_known(0xFFFFFFFFu));
 }
 
+// Checks that an unknown blend is refused, the last one stays, and a new frame is alpha again.
 void a_blend_this_build_lacks_is_refused_and_keeps_the_last() {
     OverlayList list;
 
@@ -125,12 +135,15 @@ void a_blend_this_build_lacks_is_refused_and_keeps_the_last() {
 
 // The bounds of what was drawn.
 struct Box {
+    // The edges, started past any picture so the first vertex sets each of them.
     float left = 1e9f, top = 1e9f, right = -1e9f, bottom = -1e9f;
 };
 
+// Returns the bounds of every vertex in `list`.
 Box box_of(const OverlayList& list) {
     Box b;
 
+    // Each vertex can push out any edge.
     for (const OverlayVertex& v : list.vertices()) {
         b.left = std::min(b.left, v.x);
         b.top = std::min(b.top, v.y);
@@ -141,6 +154,7 @@ Box box_of(const OverlayList& list) {
     return b;
 }
 
+// Checks that text lights the font's cells and keeps its shape as shown on a wide picture.
 void text_lights_the_font_and_keeps_its_shape() {
     // 'H' fills its 5 x 7 pixels: at height 8 a pixel is 1 down.
     OverlayList square;
@@ -165,6 +179,7 @@ void text_lights_the_font_and_keeps_its_shape() {
     CHECK(near(wide.text_width(8, "HH"), 6));
 }
 
+// Checks that a character the font lacks takes one blank cell.
 void a_character_the_font_lacks_is_one_blank_cell() {
     OverlayList list;
 
@@ -183,6 +198,7 @@ Mat4 view_along_x() {
     return {0, 0, -1, 0, -1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1};
 }
 
+// Checks that a point of the level lands on the picture where the camera sees it.
 void a_point_is_found_on_the_picture() {
     const Mat4 view = view_along_x();
     const Mat4 projection = perspective_reversed(1.2f, 4.0f / 3.0f, 0.1f, 1000.0f);
@@ -206,7 +222,9 @@ void a_point_is_found_on_the_picture() {
 
 // The corner of the image with texture place (u, v).
 const OverlayVertex* corner(const OverlayList& list, std::size_t first, float u, float v) {
+    // The image is six vertices from `first`.
     for (std::size_t i = first; i < first + 6; ++i) {
+        // Its texture place picks the corner.
         if (list.vertices()[i].u == u && list.vertices()[i].v == v) {
             return &list.vertices()[i];
         }
@@ -215,6 +233,7 @@ const OverlayVertex* corner(const OverlayList& list, std::size_t first, float u,
     return nullptr;
 }
 
+// Checks that a picture is placed by its centre and size, square as shown, in its colour.
 void a_picture_is_placed_with_its_texture_corners() {
     OverlayList list;
 
@@ -233,6 +252,7 @@ void a_picture_is_placed_with_its_texture_corners() {
     CHECK(top_left->rgba[0] == 0x80 && top_left->rgba[3] == 0xC0);
 }
 
+// Checks that a picture turns counter-clockwise as shown, and keeps its length along the turn.
 void a_picture_turns_counter_clockwise_as_shown() {
     OverlayList list;
 
@@ -255,6 +275,7 @@ void a_picture_turns_counter_clockwise_as_shown() {
     CHECK(top_left != nullptr && near(top_left->y - top_right->y, 40));
 }
 
+// Checks that a quad takes its corners and texture places as given.
 void a_quad_takes_its_corners_and_places_as_given() {
     OverlayList list;
 
@@ -268,6 +289,7 @@ void a_quad_takes_its_corners_and_places_as_given() {
     CHECK(v != nullptr && v->x == 100.0f && v->y == 50.0f);
 }
 
+// Checks that pictures break runs of batches, and a picture with a bad number or image is left out.
 void pictures_break_runs_and_bad_ones_are_left_out() {
     const float nan = std::numeric_limits<float>::quiet_NaN();
     OverlayList list;
@@ -294,6 +316,7 @@ void pictures_break_runs_and_bad_ones_are_left_out() {
     CHECK(list.vertices().size() == before);
 }
 
+// Checks that the fade is 1 up to its near distance, 0 from its far one, and half at the middle.
 void fade_falls_between_its_distances() {
     CHECK(overlay_fade(5, 10, 20) == 1.0f);
     CHECK(overlay_fade(10, 10, 20) == 1.0f);

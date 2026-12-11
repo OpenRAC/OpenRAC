@@ -37,6 +37,7 @@ int main(int argc, char**) {
     using namespace openrac;
     profiling::thread_name("Tracy test");
 
+    // With an argument, a Tracy viewer has to connect first, so its timeline sees every span.
     if (argc > 1 && !profiling::wait_for_connection(std::chrono::seconds(15))) {
         return 1;
     }
@@ -44,6 +45,7 @@ int main(int argc, char**) {
     test::GlContext context;
     std::string error;
 
+    // The test needs a Vulkan context; without one it is skipped, not failed.
     if (!context.open(error) || !gl::is_vulkan()) {
         return test::kSkip;
     }
@@ -79,6 +81,7 @@ int main(int argc, char**) {
     {
         const stats::Scope outer("Tracy readback span", stats::kGpu);
 
+        // Each frame draws, reads back and presents, so the timestamp queries are reused.
         for (unsigned i = 0; i < kFrames; ++i) {
             {
                 const stats::Scope gpu("Tracy draw", stats::kGpu);

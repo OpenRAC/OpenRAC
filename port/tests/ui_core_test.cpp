@@ -17,8 +17,11 @@ namespace {
 
 // The recorder stand-in keeps exactly what the core handed across its C boundary.
 std::vector<openrac_game_ui_item> g_items;
+// What the recorder stand-in returns for each item: 1 takes it, 0 leaves it to the caller.
 int g_record_result = 1;
+// True when the last scissor the core handed across was null (the whole target).
 bool g_full_scissor = false;
+// The last clip rectangle the core handed across, as x0, y0, x1 and y1.
 std::array<float, 4> g_scissor{};
 // The P2 coordinate contract must be stamped before a non-null scissor reaches the recorder.
 std::array<float, 2> g_screen{};
@@ -171,6 +174,7 @@ void test_scissor_screen() {
 
 }  // namespace
 
+// The recorder's C entry points the core calls, standing in for the frontend's.
 extern "C" {
 
 // Screen dimensions are recorder state, not a rewrite of the following clip rectangle.
@@ -188,7 +192,9 @@ int openrac_frame_ui_item(const openrac_game_ui_item* item) {
 void openrac_frame_scissor(const float* rect) {
     g_full_scissor = rect == nullptr;
 
+    // A null scissor leaves the last rectangle as it was.
     if (rect != nullptr) {
+        // The rectangle is four floats.
         for (std::size_t i = 0; i < g_scissor.size(); ++i) {
             g_scissor[i] = rect[i];
         }

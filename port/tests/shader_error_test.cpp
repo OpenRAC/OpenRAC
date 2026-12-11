@@ -2,6 +2,8 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Package misses render embedded diagnostics, without compiling GLSL even in developer builds.
+// The target is 32 by 32 texels; the expected colours are the ones the test's own shaders and
+// clears write.
 #include <array>
 #include <cstdint>
 #include <cstdio>
@@ -24,23 +26,28 @@ using namespace openrac;
 using namespace openrac::gl;
 
 namespace {
+// Checks that the texel at (`x`, `y`) of a 32 by 32 RGBA `pixels` readback is `expected`.
 // Readback is top row first; samples below use GL's lower-left coordinates.
 void pixel(
     const std::vector<std::uint8_t>& pixels, int x, int y, std::array<std::uint8_t, 4> expected
 ) {
     CHECK(pixels.size() == std::size_t{32} * 32 * 4);
 
+    // A readback of the wrong size has no texel to compare; the CHECK above already failed.
     if (pixels.size() != std::size_t{32} * 32 * 4) {
         return;
     }
 
     const std::size_t offset = ((std::size_t{31} - y) * 32 + x) * 4;
 
+    // Each of the four channels is compared on its own.
     for (int c = 0; c < 4; ++c) {
         CHECK(pixels[offset + c] == expected[c]);
     }
 }
 
+// Checks that a fallback vertex stage declares no resources, so a stale sampler on the target is
+// never read.
 void test_removed_fragment_resources(
     const renderer::FrameBuffer& target, const std::string& fragment
 ) {
@@ -53,6 +60,7 @@ void test_removed_fragment_resources(
     CHECK(fallback.default_binding == -1);
     CHECK(fallback.blocks.empty() && fallback.storage.empty());
 
+    // No sampler the fallback keeps may hold a binding the stale texture could reach.
     for (const auto& uniform : fallback.uniforms) {
         CHECK(!uniform.sampler || uniform.binding < 0);
     }
@@ -73,6 +81,7 @@ void test_removed_fragment_resources(
     glBindTexture(GL_TEXTURE_2D, 0);
 }
 
+// Checks that the surface prepass draws only depth and leaves the target's colour as it was.
 void test_depth_prepass(const renderer::FrameBuffer& target) {
     const auto colour = target.read_rgba();
 
@@ -84,6 +93,7 @@ void test_depth_prepass(const renderer::FrameBuffer& target) {
     });
     CHECK(result.has_value());
 
+    // A failed prepass has no picture to compare; its error is printed for the log.
     if (!result) {
         std::fprintf(stderr, "%s\n", result.error().message.c_str());
         return;
@@ -243,6 +253,7 @@ int run_tests(int argc) {
     context.require_packaged_shaders();
     std::string error;
 
+    // Without a Vulkan context there is nothing to render; ctest counts the run as skipped.
     if (!context.open(error) || !gl::is_vulkan()) {
         std::printf("SKIP: Vulkan context unavailable: %s\n", error.c_str());
         return test::kSkip;
@@ -257,6 +268,7 @@ int run_tests(int argc) {
     renderer::Shader fullscreen;
     const bool linked = fullscreen.build("missing graphics", unknown, unknown, error);
 
+    // With an argument (shader_error_strict) a package miss fails the link instead of falling back.
     if (argc > 1) {
         CHECK(!linked);
         CHECK(error.find("missing packaged Vulkan shader") != std::string::npos);
@@ -266,6 +278,7 @@ int run_tests(int argc) {
 
     CHECK(linked);
 
+    // A link that failed has no program to draw with; its error is printed for the log.
     if (!linked) {
         std::fprintf(stderr, "%s\n", error.c_str());
         return test::result();
@@ -281,6 +294,7 @@ int run_tests(int argc) {
 }  // namespace
 
 int main(int argc, char**) {
+    // An exception from the context or the renderer fails the run with its message.
     try {
         return run_tests(argc);
     } catch (const std::exception& error) {

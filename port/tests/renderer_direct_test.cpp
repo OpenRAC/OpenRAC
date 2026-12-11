@@ -5,6 +5,9 @@
 // driver, Mesa's llvmpipe in CI): a few GIF packets drawn into a 512 x 448
 // framebuffer through the Renderer, then pixels read back. Skipped (exit 77)
 // where no OpenGL 4.1 context can be made.
+//
+// The expected colours are the GS's blend and test rules worked out by hand for each packet, within
+// a step of 3 for the GPU's rounding.
 
 #include <cstdint>
 #include <cstdio>
@@ -31,12 +34,16 @@ using openrac::test::prim;
 using openrac::test::rgbaq;
 using openrac::test::xyz2;
 
+// The console's picture size in pixels, the framebuffer's.
 constexpr int kWidth = 512;
 constexpr int kHeight = 448;
 
+// The framebuffer's pixels as read back.
 struct Pixels {
+    // Four bytes a pixel, red first, rows from the top.
     std::vector<std::uint8_t> rgba;
 
+    // Returns the pixel at (x, y) as blue, green and red bytes, red lowest.
     std::uint32_t at(int x, int y) const {
         const auto i = static_cast<std::size_t>((y * kWidth + x) * 4);
 
@@ -44,6 +51,7 @@ struct Pixels {
     }
 };
 
+// Returns whether `got` is within 3 of (r, g, b), and prints the difference when it is not.
 bool close(
     std::uint32_t got, std::uint32_t r, std::uint32_t g, std::uint32_t b, int where_x, int where_y
 ) {
@@ -53,6 +61,7 @@ bool close(
     const bool ok =
         near(got & 0xFF, r) && near((got >> 8) & 0xFF, g) && near((got >> 16) & 0xFF, b);
 
+    // Print both colours, so a failure shows what was drawn.
     if (!ok) {
         std::fprintf(
             stderr,
@@ -69,6 +78,8 @@ bool close(
     return ok;
 }
 
+// Returns the GIF packets of the scene the checks read: sprites, textures, depth, scissor, alpha
+// test, a Gouraud triangle and a panel drawn after a rejected draw.
 std::vector<std::uint8_t> packets() {
     GifBuilder p;
     const std::uint64_t sprite = prim(gs::PrimKind::Sprite, false, false, false);
@@ -102,6 +113,7 @@ std::vector<std::uint8_t> packets() {
     // 3. A 4 x 4 32-bit texture sent by IMAGE transfer, drawn 40 x 40 with UV.
     std::vector<std::uint8_t> texels;
 
+    // Sixteen texels of a red ramp against a green one.
     for (int i = 0; i < 16; ++i) {
         texels.insert(
             texels.end(),
@@ -124,6 +136,7 @@ std::vector<std::uint8_t> packets() {
     // 4. An 8-bit texture with a 256-entry CLUT in CSM1 order.
     std::vector<std::uint8_t> clut(256 * 4);
 
+    // Each palette index sits where the CSM1 order puts it.
     for (std::uint32_t i = 0; i < 256; ++i) {
         const std::uint32_t at = csm1_position(i) * 4;
 
@@ -257,6 +270,7 @@ std::vector<std::uint8_t> packets() {
     return p.bytes;
 }
 
+// Declared here for skipped_tick_uploads, which ends with it.
 void test_pass_breadcrumbs(Renderer& renderer, const FrameInput& input, FrameBuffer& frame);
 
 // A skipped tick retains a one-shot texture, but none of that tick's sprite geometry.
@@ -273,6 +287,7 @@ void skipped_tick_uploads() {
     GifBuilder skipped;
     std::vector<std::uint8_t> green;
 
+    // Sixteen green texels for the 4 x 4 texture.
     for (int i = 0; i < 16; ++i) {
         green.insert(green.end(), {0, 255, 0, 128});
     }
@@ -318,6 +333,7 @@ void skipped_tick_uploads() {
     input.before_hud = [](const auto&) {
         using namespace openrac::gl;
 
+        // Only a backend with the call can drop the depth.
         if (glInvalidateFramebuffer != nullptr) {
             constexpr GLenum discarded[] = {GL_DEPTH_ATTACHMENT, GL_STENCIL_ATTACHMENT};
 
@@ -338,6 +354,7 @@ void test_pass_breadcrumbs(Renderer& renderer, const FrameInput& input, FrameBuf
     using namespace openrac::crash;
     const auto baseline = frame.read_rgba();
 
+    // Once on the main thread's trail and once on the render thread's.
     for (const auto thread : {BreadcrumbThread::Main, BreadcrumbThread::Render}) {
         const std::int64_t frame_id = thread == BreadcrumbThread::Main ? 9001 : 9002;
         bool clear = false, hud = false, correct_thread = true;
@@ -346,7 +363,9 @@ void test_pass_breadcrumbs(Renderer& renderer, const FrameInput& input, FrameBuf
             Breadcrumbs::Snapshot entries{};
             const auto count = breadcrumbs().snapshot(entries);
 
+            // The trail holds earlier frames too; only this frame's markers count.
             for (std::size_t i = 0; i < count; ++i) {
+                // This frame's marker.
                 if (entries[i].value == frame_id) {
                     correct_thread &= entries[i].thread == thread;
                     clear |= std::string_view(entries[i].message) == "frame clear";
@@ -366,10 +385,13 @@ void test_pass_breadcrumbs(Renderer& renderer, const FrameInput& input, FrameBuf
 
 }  // namespace
 
+// Opens a GL context, runs the skipped tick check, then draws the scene and checks its pixels,
+// the repeat, the window's edge at four times the size, and widescreen tiles.
 int main() {
     openrac::test::GlContext context;
     std::string why;
 
+    // Without a context nothing can be drawn, so the test is skipped.
     if (!context.open(why)) {
         std::printf("SKIP: no OpenGL 4.1 core context: %s\n", why.c_str());
         return openrac::test::kSkip;
@@ -383,6 +405,7 @@ int main() {
     CHECK(renderer.add_game_renderers(error));
     CHECK(renderer.init(error));
 
+    // A renderer that did not start cannot draw the scene.
     if (!error.empty()) {
         std::fprintf(stderr, "%s\n", error.c_str());
         return 1;
@@ -390,6 +413,7 @@ int main() {
 
     FrameBuffer frame;
 
+    // Without a framebuffer there is nothing to read back.
     if (!frame.create(kWidth, kHeight, error)) {
         std::fprintf(stderr, "%s\n", error.c_str());
         return 1;
@@ -464,6 +488,7 @@ int main() {
             return static_cast<std::uint32_t>(rgba[i] | (rgba[i + 1] << 8) | (rgba[i + 2] << 16));
         };
 
+        // The last four columns of the window.
         for (int x = kWidth * kScale - 4; x < kWidth * kScale; ++x) {
             CHECK(close(at(x, 150 * kScale), 0, 0, 0, x, 150 * kScale));
             CHECK(close(at(x, 350 * kScale), 0, 0xFF, 0, x, 350 * kScale));
@@ -478,6 +503,7 @@ int main() {
     // A full-screen effect made of textured tiles must cover widescreen sides.
     // Unmarked HUD textures retain the original picture's width.
     for (float picture : {1.0f, 5.0f / 6.0f, 0.75f, 0.5f}) {
+        // Tiles marked as covering the whole window, and tiles left unmarked.
         for (bool whole : {false, true}) {
             FrameBuffer wide;
             constexpr int width = 768;
@@ -497,7 +523,9 @@ int main() {
                  {0x7F, (GifInterpreter::kWholeMarker << 48) | (whole ? 1u : 0u)}}
             );
 
+            // Tiles of 32 pixels over the whole picture.
             for (int y = 0; y < kHeight; y += 32) {
+                // Each tile of the row.
                 for (int x = 0; x < kWidth; x += 32) {
                     tiles.ad(
                         {{gs::kPrim, prim(gs::PrimKind::Sprite, false, true, false, true)},

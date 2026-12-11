@@ -35,9 +35,12 @@ using namespace openrac::gl;
 using namespace openrac::renderer;
 namespace fs = std::filesystem;
 
+// The folder of the test's KTX2 pictures, set by the build.
 const fs::path kData = PACK_PICTURES_DATA;
+// The side of the target and of the pictures, in pixels.
 constexpr int kSide = 8;
 
+// A full-screen triangle whose texture coordinates run 0 to 1 over the target.
 constexpr auto kVertex = R"(#version 410 core
 out vec2 v_uv;
 void main() {
@@ -47,6 +50,7 @@ void main() {
 }
 )";
 
+// Samples the texture at the mip level `lod`.
 constexpr auto kFragment = R"(#version 410 core
 uniform sampler2D image;
 uniform float lod;
@@ -57,16 +61,21 @@ void main() {
 }
 )";
 
+// Returns the bytes of `file`.
 std::vector<std::uint8_t> read(const fs::path& file) {
     std::ifstream in(file, std::ios::binary);
 
     return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
 }
 
+// A pixel's red, green, blue and alpha, 0 to 255.
 using Rgba = std::array<int, 4>;
 
+// Returns whether every channel of `a` and `b` agrees within `tolerance`.
 bool near(const Rgba& a, const Rgba& b, int tolerance) {
+    // Each of red, green, blue and alpha.
     for (int c = 0; c < 4; ++c) {
+        // One channel off by more than the tolerance is enough to differ.
         if (std::abs(a[c] - b[c]) > tolerance) {
             return false;
         }
@@ -101,6 +110,7 @@ bool draws_quadrants(const Shader& shader, unsigned texture, float lod) {
                     && near(at(7, 0), {0, 255, 0, 255}, kTolerance)
                     && near(at(0, 7), {0, 0, 255, 255}, kTolerance) && at(7, 7)[3] <= kTolerance;
 
+    // Print the corners on a failure, so the log shows what the GPU drew.
     if (!ok) {
         std::printf(
             "level %.0f: %d,%d,%d,%d %d,%d,%d,%d %d,%d,%d,%d %d,%d,%d,%d\n",
@@ -143,6 +153,7 @@ bool draws_colour(const Shader& shader, unsigned texture, float lod, const Rgba&
     constexpr int kTolerance = 8;
     const Rgba seen{pixels[0], pixels[1], pixels[2], pixels[3]};
 
+    // Print the pixel on a failure, so the log shows what the GPU drew.
     if (!near(seen, colour, kTolerance)) {
         std::printf(
             "level %.0f: %d,%d,%d,%d\n",
@@ -169,11 +180,13 @@ CompressedImage solid_chain(
     blocks.width = kSide;
     blocks.height = kSide;
 
+    // Each level halves the side, down to 1x1.
     for (std::size_t level = 0; level < colours.size(); ++level) {
         const int side = std::max(kSide >> level, 1);
         const std::size_t count = static_cast<std::size_t>((side + 3) / 4) * ((side + 3) / 4);
         std::vector<std::uint8_t> bytes;
 
+        // One BC block covers 4x4 pixels, so a level smaller than that is still one block.
         for (std::size_t n = 0; n < count; ++n) {
             // BC3's alpha half: both end values `alpha`, every index 0.
             if (format == BlockFormat::Bc3) {
@@ -250,6 +263,7 @@ int main(int argc, char** argv) {
     test::GlContext context;
     std::string why;
 
+    // The test needs an OpenGL context; without one it is skipped, not failed.
     if (!context.open(why, kSide * 8, kSide * 8)) {
         std::printf("SKIP: no OpenGL context: %s\n", why.c_str());
         return test::kSkip;
@@ -282,6 +296,7 @@ int main(int argc, char** argv) {
 
     CHECK(shader.build("texture blocks", kVertex, kFragment, error));
 
+    // Print the shader's build log, so a failed build says why.
     if (!error.empty()) {
         std::fprintf(stderr, "%s\n", error.c_str());
     }
@@ -304,6 +319,7 @@ int main(int argc, char** argv) {
         pack_pictures::decode_ktx2(read(kData / "quadrants-uastc-mips.ktx2"), format, why);
     CHECK(mips && (mips->blocks != nullptr) == blocks);
 
+    // The other checks need the mip chain; without it there is nothing more to draw.
     if (!mips) {
         return test::result();
     }
@@ -343,6 +359,7 @@ int main(int argc, char** argv) {
         pack_pictures::decode_ktx2(read(kData / "quadrants-uastc.ktx2"), format, why);
     CHECK(single && (single->blocks != nullptr) == blocks);
 
+    // A single-level picture takes no blocks for the world, but a 2D layer's texture does.
     if (single) {
         const TextureHandle lone = pool.add(single->image, AlphaScale::Full, "lone", true);
 
@@ -374,7 +391,9 @@ int main(int argc, char** argv) {
 
     CHECK(movie_gl != 0 && !draws_quadrants(shader, movie_gl, 0.0f));
 
+    // Paint the movie's next frame as the four quarters: red, green, blue and see-through.
     for (int y = 0; y < kSide; ++y) {
+        // One row of the picture, left to right.
         for (int x = 0; x < kSide; ++x) {
             const std::size_t i = (static_cast<std::size_t>(y) * kSide + x) * 4;
             const bool right = x >= kSide / 2;

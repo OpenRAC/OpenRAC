@@ -57,9 +57,9 @@ std::string number(double value) {
 
 // One named value of a draw, and the value a default draw has.
 struct Field {
-    const char* name;
-    long long value;
-    long long base;
+    const char* name;  // The field's name in the output.
+    long long value;   // The draw's value.
+    long long base;    // The value a default draw has.
 };
 
 // Returns the fields that differ from their defaults, as " name=value".

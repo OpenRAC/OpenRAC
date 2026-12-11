@@ -19,8 +19,10 @@ using openrac::platform::RumbleShaper;
 using openrac::platform::RumbleStyle;
 using openrac::platform::RumbleTuning;
 
+// One frame at 60 frames a second, in seconds.
 constexpr float kFrame = 1.0f / 60.0f;
 
+// Returns whether `a` and `b` agree within `within`.
 bool near(float a, float b, float within = 0.01f) {
     return std::fabs(a - b) <= within;
 }
@@ -29,6 +31,7 @@ bool near(float a, float b, float within = 0.01f) {
 RumbleOutput run(RumbleShaper& shaper, MotorCommand command, int frames, const RumbleTuning& t) {
     RumbleOutput out;
 
+    // One step a frame, as the game sends its command each frame.
     for (int i = 0; i < frames; ++i) {
         out = shaper.step(command, kFrame, t);
     }
@@ -36,6 +39,7 @@ RumbleOutput run(RumbleShaper& shaper, MotorCommand command, int frames, const R
     return out;
 }
 
+// Checks that the classic style plays the motor values as they are, scaled and clamped by strength.
 void classic_plays_the_values_as_they_are() {
     RumbleTuning t;
 
@@ -58,6 +62,7 @@ void classic_plays_the_values_as_they_are() {
     CHECK(out.low == 1.0f);
 }
 
+// Checks that the enhanced style kicks a motor from rest harder than asked.
 void enhanced_kicks_a_motor_from_rest() {
     const RumbleTuning t;
     RumbleShaper s;
@@ -72,6 +77,7 @@ void enhanced_kicks_a_motor_from_rest() {
     CHECK(near(held.low, 100.0f / 255.0f, 0.02f));
 }
 
+// Checks that the enhanced style coasts a motor down after release and then stops.
 void enhanced_coasts_down_and_stops() {
     const RumbleTuning t;
     RumbleShaper s;
@@ -89,6 +95,7 @@ void enhanced_coasts_down_and_stops() {
     CHECK(!s.moving());
 }
 
+// Checks that the enhanced style mixes the small motor in at a DualShock 2 level.
 void enhanced_mixes_the_motors() {
     const RumbleTuning t;
     RumbleShaper s;
@@ -106,6 +113,7 @@ void enhanced_mixes_the_motors() {
     CHECK(out.left_trigger == 0.0f && out.right_trigger == 0.0f);
 }
 
+// Checks that the triggers follow the motors and a strength of 0 silences everything.
 void triggers_and_strength() {
     RumbleTuning t;
 
@@ -120,6 +128,7 @@ void triggers_and_strength() {
     CHECK(out.silent());
 }
 
+// Checks that a long frame steps the coast-down a short way, not to rest.
 void a_long_frame_is_one_short_step() {
     const RumbleTuning t;
     RumbleShaper s;
@@ -131,6 +140,7 @@ void a_long_frame_is_one_short_step() {
     CHECK(out.low > 0.1f);
 }
 
+// Checks that an output is sent only when it changes enough, and the motor words it becomes.
 void outputs_are_sent_when_they_change() {
     RumbleOutput a;
     RumbleOutput b;
@@ -148,6 +158,7 @@ void outputs_are_sent_when_they_change() {
     CHECK(openrac::platform::rumble_word(2.0f) == 0xFFFF);
 }
 
+// Checks that the rumble keys of a controls file read, refuse bad values and write back.
 void settings_keys() {
     PadTuning tuning;
 

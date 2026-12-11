@@ -20,6 +20,7 @@ void test_recipe(const openrac::renderer::ShaderRecipe& recipe, std::string& err
     const auto misses = vkgl::submission_counters().shader_package_misses;
     bool ok;
 
+    // A native compute recipe, a raw program and a renderer shader each take their own linker.
     if (recipe.native) {
         vkgl::NativeComputeShader shader;
 
@@ -31,16 +32,19 @@ void test_recipe(const openrac::renderer::ShaderRecipe& recipe, std::string& err
     } else {
         renderer::Shader shader;
 
+        // A recipe with no compute stage is a graphics program.
         ok = recipe.compute.empty()
                  ? shader.build(recipe.name, recipe.vertex, recipe.fragment, error)
                  : shader.build_compute(recipe.name, recipe.compute, error);
         shader.release();
     }
 
+    // Name the recipe that failed, so the log says which one to look at.
     if (!ok) {
         std::fprintf(stderr, "%s: %s\n", recipe.name.c_str(), error.c_str());
     }
 
+    // A package miss means the recipe compiled at run time instead of from the package.
     if (vkgl::submission_counters().shader_package_misses != misses) {
         std::fprintf(stderr, "Package miss during %s\n", recipe.name.c_str());
     }
@@ -54,6 +58,7 @@ int run_tests() {
     test::GlContext context;
     std::string error;
 
+    // The test needs a Vulkan context; without one it is skipped, not failed.
     if (!context.open(error) || !gl::is_vulkan()) {
         std::printf("SKIP: Vulkan context unavailable: %s\n", error.c_str());
         return test::kSkip;
@@ -65,6 +70,7 @@ int run_tests() {
     renderer::renderer_shader_recipes(recipes, enhanced);
     renderer::scene_shader_recipes(recipes, enhanced);
 
+    // The enhanced recipes are only packaged where the enhanced renderer runs.
     if (enhanced) {
         renderer::enhanced_shader_recipes(recipes);
     }
@@ -73,6 +79,7 @@ int run_tests() {
     const auto before = vkgl::submission_counters().shader_compiles;
     const auto misses_before = vkgl::submission_counters().shader_package_misses;
 
+    // Every production recipe has to link from the package.
     for (const auto& recipe : recipes.entries) {
         // Atlas shaders stay packaged on devices whose runtime selects separate shadow maps.
         if (recipe.vertex.find("GL_ARB_shader_viewport_layer_array") != std::string::npos
@@ -92,6 +99,7 @@ int run_tests() {
 }  // namespace
 
 int main() {
+    // An exception from the linker fails the test with its message instead of aborting the run.
     try {
         return run_tests();
     } catch (const std::exception& error) {

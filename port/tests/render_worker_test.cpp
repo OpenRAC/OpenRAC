@@ -109,13 +109,17 @@ void test_worker_failure_stops_submission() {
     CHECK(!worker.submit({}, error));
 }
 
+// Checks that a job that throws with no message, or throws a non-standard value, still names the
+// failure, and that no job is taken after it.
 void test_worker_failure_without_a_message() {
+    // A standard exception with an empty message, then a thrown int.
     for (const bool standard_exception : {true, false}) {
         RenderWorker worker;
         std::string error;
 
         CHECK(worker.submit(
             [standard_exception] {
+                // The job's kind of failure is picked by the loop.
                 if (standard_exception) {
                     throw std::runtime_error("");
                 }
@@ -175,6 +179,7 @@ void test_breadcrumb_handoff() {
     int queued = -1, started = -1, finished = -1;
     bool worker_pass = false;
 
+    // The breadcrumbs this submission left, oldest first.
     for (std::size_t i = 0; i < count; ++i) {
         const auto& entry = entries[i];
 
@@ -187,6 +192,7 @@ void test_breadcrumb_handoff() {
 
         worker_pass |= message == "test worker pass" && entry.thread == BreadcrumbThread::Render;
 
+        // Each handoff marker is left on its own thread.
         if (message == "render job queued") {
             queued = static_cast<int>(i);
             CHECK(entry.thread == BreadcrumbThread::Main);
@@ -206,6 +212,7 @@ void test_breadcrumb_handoff() {
     const auto failed_count = breadcrumbs().snapshot(entries);
     bool failed = false;
 
+    // The failed job leaves its marker on the render trail.
     for (std::size_t i = 0; i < failed_count; ++i) {
         failed |= entries[i].value == 778 && entries[i].thread == BreadcrumbThread::Render
                   && std::string_view(entries[i].message) == "render job failed";

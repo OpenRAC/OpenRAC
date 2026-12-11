@@ -50,6 +50,7 @@ constexpr std::string_view kFirstColour = "vec4(0.25, 0.5, 0.75, 1.0)";
 constexpr std::string_view kOtherColour = "vec4(0.75, 0.5, 0.25, 1.0)";
 // The colour of the program the pipeline-library tests build, which no other run builds.
 constexpr std::string_view kLinkedColour = "vec4(0.5, 0.25, 0.75, 0.5)";
+// The colour of the program the level-load runs and the exact-variant test without libraries build.
 constexpr std::string_view kDeferredColour = "vec4(0.25, 0.75, 0.5, 0.5)";
 
 // What one run did: the pipelines the worker had made by the first draw, and those the drawing
@@ -58,9 +59,9 @@ struct RunCounts {
     std::uint64_t made_ahead = 0;     // wait_for_pipeline_prewarm's count once its jobs are done.
     std::uint64_t made_by_draws = 0;  // pipelines_created over the draws.
     std::uint64_t linked = 0;         // pipelines_linked over the draws (vk-pipeline-library).
-    std::uint64_t made_during_draws = 0;
-    std::vector<std::uint8_t> pixels;  // The picture the draws left.
-    bool ran = false;                  // The context opened on Vulkan.
+    std::uint64_t made_during_draws = 0;  // The worker's count made while the draws ran.
+    std::vector<std::uint8_t> pixels;     // The picture the draws left.
+    bool ran = false;                     // The context opened on Vulkan.
 };
 
 // Sets the environment variable `name` to `value` for this process, before anything reads it:
@@ -148,6 +149,7 @@ RunCounts run(std::string_view colour, bool finish_level_load = false, bool vari
     glUniform1i(shader.uniform("feature"), 1);
     counts.made_ahead = vkgl::wait_for_pipeline_prewarm();
 
+    // A finished level load builds the queued pipelines before the first draw.
     if (finish_level_load) {
         vkgl::finish_pipelines();
     }
@@ -188,7 +190,8 @@ bool test_a_run_s_pipelines_are_made_ahead_in_the_next() {
     return true;
 }
 
-// Tests that mode shaders prewarm only observed variants, including with pipeline libraries enabled.
+// Tests that mode shaders prewarm only observed variants, including with pipeline libraries
+// enabled.
 void test_only_exact_variants_are_prewarmed() {
     using openrac::renderer::render_opt::Opt;
     openrac::renderer::render_opt::set(Opt::PipelinePrewarm, true);

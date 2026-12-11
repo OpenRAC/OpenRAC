@@ -24,6 +24,7 @@ namespace {
 using namespace openrac;
 using namespace openrac::gl;
 
+// The window's size in pixels, a small 16:9 frame.
 constexpr int kWidth = 320;
 constexpr int kHeight = 180;
 
@@ -44,6 +45,7 @@ int brightness(float x, float y) {
     return rgba[0] + rgba[1] + rgba[2];
 }
 
+// Clears the window's own framebuffer to black.
 void clear() {
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
     glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
@@ -61,11 +63,12 @@ void test_draw_after_sample_change(platform::TouchPad& touch, float x, float y, 
 
     CHECK(created);
 
-    // Present the previous target before replacing it, as when leaving the title screen.
+    // A target that could not be made leaves nothing to draw into.
     if (!created) {
         return;
     }
 
+    // Present the previous target before replacing it, as when leaving the title screen.
     glBindFramebuffer(GL_FRAMEBUFFER, frame.id());
     glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
     glClear(GL_COLOR_BUFFER_BIT);
@@ -75,11 +78,12 @@ void test_draw_after_sample_change(platform::TouchPad& touch, float x, float y, 
 
     CHECK(replaced);
 
-    // A transition frame clears colour and leaves its unused depth contents undefined.
+    // Without the replacement target there is nothing to draw into.
     if (!replaced) {
         return;
     }
 
+    // A transition frame clears colour and leaves its unused depth contents undefined.
     glBindFramebuffer(GL_FRAMEBUFFER, frame.id());
     glClear(GL_COLOR_BUFFER_BIT);
     clear();
@@ -121,10 +125,13 @@ int logo_brightness(const platform::TouchControl& menu) {
 
 }  // namespace
 
+// Opens a GL context, then draws the pad untouched, touched and held, frame after frame, after a
+// sample change, and with an action icon and the menu logo.
 int main() {
     test::GlContext context;
     std::string why;
 
+    // Without a context the drawing cannot be checked, so the test is skipped.
     if (!context.open(why, kWidth, kHeight)) {
         std::printf("SKIP: no OpenGL context: %s\n", why.c_str());
         return test::kSkip;
@@ -133,7 +140,9 @@ int main() {
     platform::TouchPad touch;
     const platform::TouchControl* cross = nullptr;
 
+    // Find the cross button among the pad's controls.
     for (const platform::TouchControl& c : touch.controls()) {
+        // The cross is a button that presses Cross.
         if (c.kind == platform::TouchControl::Kind::Button && c.button == platform::Button::Cross) {
             cross = &c;
         }
@@ -141,6 +150,7 @@ int main() {
 
     CHECK(cross != nullptr);
 
+    // The rest of the test reads the cross's position.
     if (cross == nullptr) {
         return test::result();
     }
@@ -168,7 +178,7 @@ int main() {
     CHECK(glGetError() == GL_NO_ERROR);
 
     // Frame after frame, as the game draws it: the picture blitted into the window, the pad over
-    // it, shown. The pad looks the same in each (on Vulkan it flickered on a phone).
+    // it, shown. The pad looks the same in each.
     GLuint picture = 0;
     GLuint framebuffer = 0;
 
@@ -181,6 +191,7 @@ int main() {
     glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, picture, 0);
 
+    // Four frames in a row, each blitted, drawn over and swapped.
     for (int frame = 0; frame < 4; ++frame) {
         glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
         glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
@@ -223,11 +234,14 @@ int main() {
     const platform::TouchControl* go = nullptr;
     const platform::TouchControl* menu = nullptr;
 
+    // Find the action's button and the menu button.
     for (const platform::TouchControl& c : arc.controls()) {
+        // The action's button carries its id.
         if (c.action == "go") {
             go = &c;
         }
 
+        // The menu button is the only control of its kind.
         if (c.kind == platform::TouchControl::Kind::Menu) {
             menu = &c;
         }

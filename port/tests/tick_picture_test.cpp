@@ -51,6 +51,7 @@ void test_vendor_opening_keeps_the_picture() {
         pictures.choose(level_tick(kAllLayers, kPlayBytes, kPlayBeforeWorld)) == TickPicture::Draw
     );
 
+    // The four fade ticks the vendor opening plays before its world comes back.
     for (int tick = 0; tick < 4; ++tick) {
         CHECK(pictures.choose(level_tick(0, kFadeBytes, kFadeBytes)) == TickPicture::Overdraw);
     }
@@ -85,6 +86,7 @@ void test_menu_gap_stands_a_few_ticks() {
         pictures.choose(level_tick(kAllLayers, kPlayBytes, kPlayBeforeWorld)) == TickPicture::Draw
     );
 
+    // The page menu stands for the last picture for as many ticks as the gap allows.
     for (int tick = 0; tick < kMostMenuGapTicks; ++tick) {
         CHECK(
             pictures.choose(level_tick(0, kMenuSnapshotBytes + 1, kMenuSnapshotBytes + 1))
@@ -98,7 +100,7 @@ void test_menu_gap_stands_a_few_ticks() {
     );
 }
 
-// The boot program, a tick without a camera, and the very first picture start from a cleared frame.
+// The boot program, a tick without a camera, and the first picture start from a cleared frame.
 void test_outside_a_level_ticks_are_drawn() {
     TickPictures pictures;
     TickFacts boot = level_tick(0, kFadeBytes, kFadeBytes);
@@ -160,6 +162,7 @@ void test_story_card_after_a_page_menu_is_drawn() {
 
     menu.level = 4;
 
+    // The page menu stands for the last picture for as many ticks as the gap allows.
     for (int tick = 0; tick < kMostMenuGapTicks; ++tick) {
         CHECK(pictures.choose(menu) == TickPicture::Repeat);
     }

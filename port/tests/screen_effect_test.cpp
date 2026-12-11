@@ -2,8 +2,8 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Exercises screen_effect.cpp's pass scheduling with fake GL, shader and framebuffer allocations.
-// Expected sizes are successive halves; no bound sampler may name the output attachment, even
-// when its branch in the shared shader is unused. No GPU or game data is needed; pixels are untested.
+// Expected sizes are successive halves; no bound sampler may name the output attachment, even when
+// its branch in the shared shader is unused. No GPU or game data is needed; pixels are untested.
 
 #include <algorithm>
 #include <array>
@@ -222,6 +222,7 @@ namespace openrac::renderer {
 // Fake resources keep the pass scheduler independent of a real GL context and shader compiler.
 FrameBuffer::~FrameBuffer() = default;
 
+// Stands in for a colour target: hands out fake names and records the size it was made at.
 bool FrameBuffer::create_colour(int width, int height, std::string&) {
     release();
     m_framebuffer = g_context->next++;
@@ -234,6 +235,7 @@ bool FrameBuffer::create_colour(int width, int height, std::string&) {
     return true;
 }
 
+// Forgets the fake target's attachment and names.
 void FrameBuffer::release() {
     g_context->colours.erase(m_framebuffer);
     m_framebuffer = 0;
@@ -244,6 +246,7 @@ void FrameBuffer::release() {
 
 Shader::~Shader() = default;
 
+// Counts the build and hands out a fake program name, unless the context asks for a failure.
 bool Shader::build(std::string_view, std::string_view, std::string_view, std::string& error) {
     ++g_context->builds;
 
@@ -258,12 +261,14 @@ bool Shader::build(std::string_view, std::string_view, std::string_view, std::st
     return true;
 }
 
+// Forgets the fake program.
 void Shader::release() {
     m_program = 0;
 }
 
 void Shader::use() const {}
 
+// Returns location 0 for every uniform; the fake GL ignores uniforms.
 int Shader::uniform(const char*) const {
     return 0;
 }

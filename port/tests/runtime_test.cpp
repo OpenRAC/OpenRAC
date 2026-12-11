@@ -18,10 +18,16 @@
 #include "openrac/guest.h"
 #include "openrac/memory.h"
 
+// The C half of the test (tests/guest_c.c), built as game code is.
 extern "C" {
+// Returns the frame address of a local whose address the C side takes; `sp_inside` gets the
+// stack pointer inside.
 gaddr test_frame_address(gaddr* sp_inside);
+// Returns the guest address of the C side's string literal "ratchet".
 gaddr test_string(void);
+// Registers the C side's `add` at 0x00100000 in the executable.
 void test_register(void);
+// Calls the game function at `fn` with `a` and `b` through the guest contract.
 int test_call(gaddr fn, int a, int b);
 }
 
@@ -30,6 +36,8 @@ namespace {
 using openrac::runtime::ElfImage;
 using openrac::runtime::Memory;
 
+// Checks the guest memory map: RAM, its uncached aliases, the scratchpad, the port's areas and
+// the registers.
 void memory_map() {
     Memory& m = Memory::get();
 
@@ -50,6 +58,7 @@ void memory_map() {
     GREF(std::uint32_t, 0x00137C80) = 0x12345678u;
     CHECK(*reinterpret_cast<std::uint32_t*>(m.base() + 0x00137C80) == 0x12345678u);
 
+    // Uncached aliases exist only where the platform could map them.
     if (m.has_aliases()) {
         // The same RAM through its uncached addresses.
         CHECK(GREF(std::uint32_t, 0x20137C80) == 0x12345678u);
@@ -63,6 +72,7 @@ void memory_map() {
     CHECK(m.contains(G(0x70000010), &back) && back == 0x70000010);
 }
 
+// Checks that a game stack frame is aligned and given back, and a string is one copy per text.
 void frames_and_strings() {
     const gaddr before = openrac_guest_sp;
     gaddr inside = 0;
@@ -82,6 +92,7 @@ void frames_and_strings() {
     CHECK(openrac_guest_string("ratchet", 8) == s);  // one copy per text
 }
 
+// Checks that a new guest string moves the allocation generation on, and a repeated one does not.
 void guest_allocation_generation() {
     const std::uint64_t before = openrac_guest_allocation_generation();
     static constexpr char text[] = "snapshot-generation-test";
@@ -94,6 +105,7 @@ void guest_allocation_generation() {
     CHECK(openrac_guest_allocation_generation() == before + 2);
 }
 
+// Checks that a snapshot restore brings back memory and keeps allocations made after it.
 void snapshots_keep_new_guest_allocations() {
     Memory& memory = Memory::get();
     const gaddr old_static = openrac_guest_static(16);
@@ -126,6 +138,7 @@ void snapshots_keep_new_guest_allocations() {
     CHECK(std::strcmp(static_cast<const char*>(G(old_string)), old_text) == 0);
     CHECK(std::strcmp(static_cast<const char*>(G(new_string)), new_text) == 0);
 
+    // Every byte of the allocation made after the snapshot keeps its fill.
     for (unsigned i = 0; i < 24; ++i) {
         CHECK(static_cast<const std::uint8_t*>(G(new_static))[i] == 0x5Au);
     }
@@ -133,6 +146,7 @@ void snapshots_keep_new_guest_allocations() {
     CHECK(openrac_guest_static(8) > new_static);
 }
 
+// Checks that a cold snapshot load rebinds a generated static site to its saved address and bytes.
 void cold_snapshot_rebinds_generated_static_sites() {
     constexpr std::uint64_t site = 0xA1B2C3D4E5F60718ull;
     int fresh = 0;
@@ -168,15 +182,18 @@ void cold_snapshot_rebinds_generated_static_sites() {
 
     CHECK(rebound == address && fresh == 0);
 
+    // Every byte of the rebound site keeps what was written before the snapshot.
     for (unsigned i = 0; i < 32; ++i) {
         CHECK(static_cast<const std::uint8_t*>(G(rebound))[i] == 0x4Cu);
     }
 }
 
+// A level's function at the executable's address, told apart by the 100 it adds.
 int level_add(int a, int b) {
     return a + b + 100;
 }
 
+// Checks that functions are called and named by address, and a loaded level's own function wins.
 void functions() {
     test_register();
     CHECK(test_call(0x00100000u, 2, 3) == 5);
@@ -195,19 +212,23 @@ void functions() {
     CHECK(openrac_guest_function_name(0x00200000u) == nullptr);
 }
 
+// The object and the float the last copied call received.
 gaddr copied_call_object;
 float copied_call_float;
 
+// One level's prototype: floats and integers mixed, the object last in integer register 5.
 void copied_mixed(gaddr, int, float, int, int, float random, float, int, gaddr object) {
     copied_call_object = object;
     copied_call_float = random;
 }
 
+// The other level's prototype: six integers, the object last; writes a byte into it.
 void copied_six(int, int, int, int, int, gaddr object) {
     copied_call_object = object;
     GREF(std::uint8_t, object + 0x68u) = 7;
 }
 
+// Calls copied_mixed from the integer and float registers, as the guest's thunk does.
 std::uint64_t copied_mixed_thunk(const std::uint64_t* i, const float* f, float*) {
     copied_mixed(
         static_cast<gaddr>(i[0]),
@@ -224,6 +245,7 @@ std::uint64_t copied_mixed_thunk(const std::uint64_t* i, const float* f, float*)
     return 0;
 }
 
+// Calls copied_six from the integer registers, as the guest's thunk does.
 std::uint64_t copied_six_thunk(const std::uint64_t* i, const float*, float*) {
     copied_six(
         static_cast<int>(i[0]),
@@ -323,10 +345,12 @@ void folded_address() {
     openrac_guest_set_overlay(OPENRAC_OVERLAY_EXE);
 }
 
+// A stand-in for the font measurer, registered at its three copies' addresses.
 int folded_measure(int a) {
     return a;
 }
 
+// A stand-in for the font printer.
 int font_printer(int a) {
     return a;
 }
@@ -380,6 +404,7 @@ void relocation_with_folded_copies() {
     openrac_guest_set_relocation(0, 0, 0, exe.data(), 0, 0);
 }
 
+// A stand-in for a moby class's update, registered past game memory.
 int stand_in_update(int a) {
     return a;
 }
@@ -396,20 +421,23 @@ void port_function_past_ram() {
     CHECK(openrac_guest_function(0x0FF00000u) == fn);
 }
 
+// A stand-in for the function that ends before the relocated global.
 int block_head(int a) {
     return a;
 }
 
+// A stand-in for the function that starts after it.
 int block_tail(int a) {
     return a;
 }
 
+// A stand-in for the function after that one.
 int block_next(int a) {
     return a;
 }
 
-// An executable global no code names and no pair is near (rac1: the pause screens, reached through a
-// pointer): between two pairs that moved alike, it moved with them; between two that moved apart,
+// An executable global no code names and no pair is near (rac1: the pause screens, reached through
+// a pointer): between two pairs that moved alike, it moved with them; between two that moved apart,
 // it is kept as before, since nothing says where it went.
 void relocation_between_pairs() {
     const auto words = [](gaddr at, std::initializer_list<std::uint32_t> w) {
@@ -455,6 +483,7 @@ void relocation_between_pairs() {
     openrac_guest_set_relocation(0, 0, 0, exe.data(), 0, 0);
 }
 
+// A stand-in for the title's card menu function.
 int card_prompt(int a) {
     return a;
 }
@@ -487,19 +516,22 @@ void level_data_in_the_executable() {
     openrac_guest_clear_level_programs();
 }
 
+// A stand-in for the particle loop whose end pointer is relocated.
 int particle_loop(int a) {
     return a;
 }
 
+// A stand-in for the debris spawner, whose slots come after the particle records.
 int debris_spawn(int a) {
     return a;
 }
 
 // A loop's end pointer (base + the block's size) is the next block's address in the executable, but
-// a level can put other data between the two (Going Commando: the particle records' end, 0x00232760,
-// is the debris slots in the executable and the fade list in Oozla, whose debris slots come 0xA00
-// later). The function that names the next block by its own lui and low half decides where it went,
-// though the loop comes first (openrac_guest_set_level_range: Going Commando's rules).
+// a level can put other data between the two (Going Commando: the particle records' end,
+// 0x00232760, is the debris slots in the executable and the fade list in Oozla, whose debris slots
+// come 0xA00 later). The function that names the next block by its own lui and low half decides
+// where it went, though the loop comes first (openrac_guest_set_level_range: Going Commando's
+// rules).
 void relocation_end_pointer_gives_way() {
     const auto words = [](gaddr at, std::initializer_list<std::uint32_t> w) {
         std::memcpy(G(at), w.begin(), w.size() * 4);
@@ -540,14 +572,17 @@ void relocation_end_pointer_gives_way() {
     openrac_guest_set_relocation(0, 0, 0, exe.data(), 0, 0);
 }
 
+// A stand-in for the frame draw, which calls a sky.
 int frame_draw(int a) {
     return a;
 }
 
+// A stand-in for the title's sky, which the executable's frame draw calls.
 int title_sky(int a) {
     return a;
 }
 
+// A stand-in for a level's sky, which the level's copy of the frame draw calls.
 int level_sky(int a) {
     return a;
 }
@@ -590,12 +625,15 @@ void level_call_follows_the_copy() {
     openrac_guest_set_relocation(0, 0, 0, exe.data(), 0, 0);
 }
 
+// Writes `v` little-endian at `at` of `f`.
 void put32(std::vector<std::uint8_t>& f, std::size_t at, std::uint32_t v) {
+    // One byte at a time, low byte first.
     for (int i = 0; i < 4; i++) {
         f[at + i] = static_cast<std::uint8_t>(v >> (8 * i));
     }
 }
 
+// Writes the 16-bit `v` little-endian at `at` of `f`.
 void put16(std::vector<std::uint8_t>& f, std::size_t at, std::uint16_t v) {
     f[at] = static_cast<std::uint8_t>(v);
     f[at + 1] = static_cast<std::uint8_t>(v >> 8);
@@ -629,6 +667,7 @@ std::vector<std::uint8_t> tiny_elf() {
     put32(f, ph + 20, 16);       // memory size
     put32(f, ph + 24, 6);
 
+    // The segment's 8 data bytes are 0xA0 to 0xA7, so the load shows where each went.
     for (int i = 0; i < 8; i++) {
         f[0x60 + i] = static_cast<std::uint8_t>(0xA0 + i);
     }
@@ -636,6 +675,7 @@ std::vector<std::uint8_t> tiny_elf() {
     return f;
 }
 
+// Checks that the ELF reader and loader take a MIPS program, zero its .bss and refuse a bad one.
 void elf() {
     std::vector<std::uint8_t> f = tiny_elf();
     ElfImage image;
@@ -673,6 +713,7 @@ void elf() {
     CHECK(!openrac::runtime::load_elf(outside, image, &reason));
 }
 
+// Set by ask_caller after its call; volatile so the store stays after the call.
 volatile bool g_asked = false;
 
 // A function of its own, so its caller is a frame above it; the store after the call keeps the
@@ -682,6 +723,7 @@ volatile bool g_asked = false;
     g_asked = true;
 }
 
+// Checks that the reach report is replaced whole, and a failed write leaves what was there.
 void reach_report_updates() {
     namespace fs = std::filesystem;
 
@@ -693,6 +735,7 @@ void reach_report_updates() {
 
     CHECK(created);
 
+    // The checks below need the folder.
     if (!created) {
         return;
     }
@@ -725,6 +768,7 @@ void reach_report_updates() {
     fs::remove_all(dir);
 }
 
+// Checks that the host names a function's caller, and a short or deep request overruns nothing.
 void host_stack() {
     char text[160] = "";
 
@@ -772,10 +816,12 @@ static void ee_float_mode() {
     std::fesetenv(&saved);
 }
 
+// A stand-in for the function that uses $gp as a work register.
 int gp_scratch(int a) {
     return a;
 }
 
+// A stand-in for the function that names the table by its address, gp - 0x10.
 int gp_table(int a) {
     return a;
 }

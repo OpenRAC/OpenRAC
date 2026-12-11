@@ -1,5 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
+// The shadow casters' draw lists (scene/shadow_draws.h): which primitives join one depth range,
+// which keep their material for alpha testing, and how solid ranges are cut into bounded chunks of
+// at most 128 triangles. The meshes are made up; the expected ranges follow from the header's
+// rules.
 #include <array>
 #include <limits>
 #include <vector>
@@ -29,6 +34,7 @@ void test_opaque_ranges() {
 
     CHECK(solid.size() == 3);
 
+    // The ranges are only read when there are as many as expected.
     if (solid.size() == 3) {
         check_range(solid[0], 0, 9, -1, true);
         check_range(solid[1], 15, 3, -1, true);
@@ -39,6 +45,7 @@ void test_opaque_ranges() {
 
     CHECK(alpha.size() == 2);
 
+    // The ranges are only read when there are as many as expected.
     if (alpha.size() == 2) {
         check_range(alpha[0], 0, 9, -1, false);
         check_range(alpha[1], 15, 6, -1, false);
@@ -61,6 +68,7 @@ void test_material_coverage() {
         prepare_shadow_draws(primitives, materials, std::vector<bool>(7, true), true);
     CHECK(ranges.size() == 4);
 
+    // The ranges are only read when there are as many as expected.
     if (ranges.size() == 4) {
         check_range(ranges[0], 0, 3, -1, true);
         check_range(ranges[1], 3, 3, 1, false);
@@ -68,13 +76,15 @@ void test_material_coverage() {
         check_range(ranges[3], 18, 3, -1, true);
     }
 
-    // A new upload's material changes must produce fresh classification, even for the same geometry.
+    // A new upload's material changes must produce fresh classification, even for the same
+    // geometry.
     materials[1].cutout = false;
     materials[2].colour[3] = 1;
     const auto rebuilt =
         prepare_shadow_draws(primitives, materials, std::vector<bool>(7, true), true);
     CHECK(rebuilt.size() == 2);
 
+    // The ranges are only read when there are as many as expected.
     if (rebuilt.size() == 2) {
         check_range(rebuilt[0], 0, 9, -1, true);
         check_range(rebuilt[1], 18, 3, -1, true);
@@ -93,6 +103,7 @@ void test_shadow_geometry() {
     vertices[3].position[2] = std::numeric_limits<float>::quiet_NaN();
     std::vector<std::uint32_t> indices;
 
+    // 129 whole triangles: one more than a chunk holds, so the solid range splits at 384 indices.
     for (unsigned i = 0; i < 129; ++i) {
         indices.insert(indices.end(), {0, 1, 2});
     }
@@ -111,6 +122,7 @@ void test_shadow_geometry() {
 
     CHECK(geometry.size() == 8);
 
+    // The chunks are only read when there are as many as expected.
     if (geometry.size() != 8) {
         return;
     }

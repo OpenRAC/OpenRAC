@@ -78,8 +78,8 @@ VkImage read_native_image(Fixture& fixture) {
     return result.image;
 }
 
-// Read-only providers borrow the same native identity across repeated graph imports without changing the known
-// source pixels.
+// Read-only providers borrow the same native identity across repeated graph imports without
+// changing the known source pixels.
 void test_native_reads(Fixture& fixture) {
     const auto reference = read_native_image(fixture);
 
@@ -112,7 +112,7 @@ void test_transactional_imports(Fixture& fixture) {
     CHECK(vkgl::submission_counters().barriers == before.barriers);
 }
 
-// Undefined history cannot be sampled just because its texture name is valid, proving graph
+// Undefined history cannot be sampled only because its texture name is valid, proving graph
 // validation is active.
 void test_unwritten_input() {
     unsigned texture = 0;
@@ -348,7 +348,8 @@ void test_frame_capture(test::GlContext& context) {
     }
 }
 
-// The environment request survives empty presentations, completes one renderer frame, then stays dormant.
+// The environment request survives empty presentations, completes one renderer frame, then stays
+// dormant.
 void test_environment_capture(test::GlContext& context) {
     CHECK(!vkgl::capture_frame_graph());
     context.window().swap();

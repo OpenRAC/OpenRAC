@@ -66,6 +66,7 @@ double directional_sample(const Image& image, const Kernel& point, int channel, 
 
     // Each tap uses the source wrapping rules, independent of the output cache.
     for (int j = -1; j <= 2; ++j) {
+        // A row of four taps, from one texel left of the point to two right.
         for (int i = -1; i <= 2; ++i) {
             const double dx = i - point.fx, dy = j - point.fy;
 
@@ -129,6 +130,7 @@ Adjustment adjustment(const Image& image, int x, int y) {
 
     // Two radii detect the low-amplitude bands covered by the fixture.
     for (const auto& direction : kDirections) {
+        // Each radius compares the texels on both sides of the centre.
         for (const int radius : {2, 4}) {
             const auto a = image.rgb(x / 2 - direction[0] * radius, y / 2 - direction[1] * radius);
             const auto b = image.rgb(x / 2 + direction[0] * radius, y / 2 + direction[1] * radius);
@@ -175,10 +177,12 @@ std::vector<unsigned char> edge_reference(const Image& image) {
 
     // Cache quantisation happens before debanding, matching the two independent oracle stages.
     for (int y = 0; y < extent; ++y) {
+        // Each output texel is reconstructed from the kernel at its point.
         for (int x = 0; x < extent; ++x) {
             const auto point = kernel(image, x, y);
             const auto offset = (static_cast<std::size_t>(y) * extent + x) * 4;
 
+            // Colour channels only; alpha is set opaque below.
             for (int channel = 0; channel < 3; ++channel) {
                 result[offset + channel] = reconstructed_channel(image, point, channel);
             }
@@ -189,15 +193,18 @@ std::vector<unsigned char> edge_reference(const Image& image) {
 
     // Each correction reads the original source rather than neighbouring output texels.
     for (int y = 0; y < extent; ++y) {
+        // Each output texel of the row gets its own correction.
         for (int x = 0; x < extent; ++x) {
             const auto delta = adjustment(image, x, y);
 
+            // A texel with no band around it keeps its reconstruction.
             if (delta.total <= 0) {
                 continue;
             }
 
             const auto offset = (static_cast<std::size_t>(y) * extent + x) * 4;
 
+            // Each colour channel moves halfway toward the bands' weighted average.
             for (int channel = 0; channel < 3; ++channel) {
                 auto& value = result[offset + channel];
 

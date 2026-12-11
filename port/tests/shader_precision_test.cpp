@@ -1,5 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
+// The shader precision rewrite (renderer/gl/shader_precision.h): a GLSL source with the mp_ types
+// compiles to SPIR-V with and without FP16 arithmetic, the two programs keep the same uniforms
+// and blocks, and a half-float texture alone adds no FP16 arithmetic. The counts are measured on
+// the sample shaders below, which use mp_ types three times or more.
 #include <iostream>
 #include <string>
 
@@ -9,9 +14,11 @@
 #include "tests/check.h"
 
 using namespace openrac;
+// A vertex shader that draws nothing, only there so the program links.
 constexpr const char* vertex = R"glsl(#version 410 core
 void main() { gl_Position = vec4(0,0,0,1); }
 )glsl";
+// A fragment shader whose mixing uses the mp_ types, beside plain uniforms and a block.
 constexpr const char* fragment = R"glsl(#version 410 core
 uniform vec4 colour;
 uniform float weight;
@@ -25,6 +32,7 @@ void main() {
 }
 )glsl";
 
+// Runs the checks in order: the rewrite, both compiles, then the reflection of the two programs.
 int main() {
     const auto version_only =
         renderer::shader_precision_source("#version 410 core // mp_float", true);
@@ -41,6 +49,7 @@ int main() {
     CHECK(renderer::shader_precision_source(fp16, true) == fp16);
     CHECK(vkgl::compile_program(vertex, fp32, full, error));
 
+    // Print the compiler's text, so a failure shows why.
     if (!error.empty()) {
         std::cerr << error;
     }
@@ -48,6 +57,7 @@ int main() {
     error.clear();
     CHECK(vkgl::compile_program(vertex, fp16, half, error));
 
+    // Print the compiler's text, so a failure shows why.
     if (!error.empty()) {
         std::cerr << error;
     }
@@ -62,6 +72,7 @@ int main() {
     CHECK(full.default_binding == half.default_binding);
     CHECK(full.uniforms.size() == half.uniforms.size());
 
+    // Both programs list the same uniforms at the same offsets.
     for (std::size_t i = 0; i < full.uniforms.size() && i < half.uniforms.size(); ++i) {
         CHECK(full.uniforms[i].name == half.uniforms[i].name);
         CHECK(full.uniforms[i].gl_type == half.uniforms[i].gl_type);
@@ -70,6 +81,7 @@ int main() {
 
     CHECK(full.blocks.size() == half.blocks.size());
 
+    // A program with no blocks has no size to compare.
     if (!full.blocks.empty() && !half.blocks.empty()) {
         CHECK(full.blocks[0].size == half.blocks[0].size);
     }

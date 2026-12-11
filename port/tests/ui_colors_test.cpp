@@ -11,6 +11,7 @@ namespace {
 
 using namespace openrac::ui_colors;
 
+// Checks that the launcher's colour string sets the colours it names and leaves the rest alone.
 void reads_the_launchers_colours() {
     const Colors own;
 
@@ -37,10 +38,12 @@ void reads_the_launchers_colours() {
     CHECK(rac3.bar_label == rgba(0x2a, 0x20, 0x00) && rac3.bar_ink == rgba(0x1c, 0x15, 0x00));
 }
 
+// Checks that mix blends between two colours, stops at the far end, and fade scales the alpha.
 void mixes_and_fades() {
     const Color black = rgba(0, 0, 0);
     const Color white = rgba(255, 255, 255);
 
+    // 255 halfway is 127.5, rounded up to 128; a weight past 1 stops at the far colour.
     CHECK(mix(black, white, 0.0f) == black);
     CHECK(mix(black, white, 1.0f) == white);
     CHECK(mix(black, white, 0.5f) == rgba(128, 128, 128));

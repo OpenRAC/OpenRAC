@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
 //
-// Exercises complete shadow depth phases with exact float-bit readback and synthetic cache contents.
+// Exercises complete shadow depth phases with exact float-bit readback and synthetic cache
+// contents.
 #include <algorithm>
 #include <array>
 #include <bit>
@@ -34,6 +35,7 @@ constexpr auto kVertex = R"(#version 410 core
 void main(){vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2);gl_Position=vec4(p*2.-1.,0.,1.);}
 
 )";
+// The fragment shader reads one depth texel and writes its four bytes as the colour.
 constexpr auto kFragment = R"(#version 410 core
 
 uniform sampler2D tex_T0;
@@ -52,7 +54,9 @@ struct Fixture {
     renderer::Shader sample;                     // Packs sampled depth without colour tolerance.
     unsigned combined = 0;                       // Storage texture written by native composition.
     unsigned vao = 0;                            // Empty full-screen triangle vertex array.
+    // Creates the depth targets, the output, the readback shader and the storage texture.
     Fixture();
+    // Releases every target, the shader, the texture and the vertex array.
     ~Fixture();
     Fixture(const Fixture&) = delete;
     Fixture& operator=(const Fixture&) = delete;
@@ -110,7 +114,8 @@ std::vector<std::uint8_t> Fixture::read(unsigned texture) {
     return output.read_rgba();
 }
 
-// Starts each clear with deterministic attachment state, without changing the graph's allocation names.
+// Starts each clear with deterministic attachment state, without changing the graph's allocation
+// names.
 void begin_depth(unsigned target) {
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, 0);
@@ -164,7 +169,8 @@ void check_composed(const std::vector<std::uint8_t>& pixels, unsigned frame) {
 
 // ---- Prepared shadow phases ----
 
-// A hit skips the writer; all other frames either initialise every pixel or preserve a dirty strip's neighbours.
+// A hit skips the writer; all other frames either initialise every pixel or preserve a dirty
+// strip's neighbours.
 void update_cache(Fixture& fixture, unsigned frame) {
     // The third frame is a warm cache hit with no writer or clear.
     if (frame == 2) {
@@ -303,7 +309,8 @@ std::array<std::vector<std::uint8_t>, 5> capture_chain() {
 
     // The final frame replaces the allocation rather than only clearing its previous contents.
     for (unsigned frame = 0; frame < frames.size(); ++frame) {
-        // Replacing the image invalidates all old contents even though the cascade size stays fixed.
+        // Replacing the image invalidates all old contents even though the cascade size stays
+        // fixed.
         if (frame == 4) {
             fixture.recreate_cache();
         }
@@ -314,7 +321,8 @@ std::array<std::vector<std::uint8_t>, 5> capture_chain() {
     return frames;
 }
 
-// Repeated graphs retain identical bits through fresh, partial, hit, refresh and recreated cache frames.
+// Repeated graphs retain identical bits through fresh, partial, hit, refresh and recreated cache
+// frames.
 void test_complete_chain() {
     const auto reference = capture_chain();
     const auto graph = capture_chain();
@@ -369,7 +377,9 @@ void test_separate_partial_passes() {
     CHECK(after.attachment_load_bytes == before.attachment_load_bytes);
     const auto pixels = fixture.read(fixture.atlas.depth_texture());
 
+    // Every row of the atlas.
     for (int y = 0; y < kSize; ++y) {
+        // The first part wrote the left four, the clear kept two, the second part the rest.
         for (int x = 0; x < kSize; ++x) {
             const float depth = x < 4 ? .5f : x < 6 ? .25f : .75f;
 
@@ -383,7 +393,8 @@ void test_separate_partial_passes() {
 }
 }  // namespace
 
-// Uses a tiny Vulkan context; every expected value comes from binary-exact synthetic depth arithmetic.
+// Uses a tiny Vulkan context; every expected value comes from binary-exact synthetic depth
+// arithmetic.
 int main() {
     // Context and recording errors are reported within this test executable.
     try {

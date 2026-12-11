@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
 //
-// Tests the Vulkan backend's SPIR-V cache (renderer/vulkan/cache/spirv_cache_file.h, R-12): a program
-// taken from the cache is the program glslang makes, word for word and field for field; the
+// Tests the Vulkan backend's SPIR-V cache (renderer/vulkan/cache/spirv_cache_file.h, R-12): a
+// program taken from the cache is the program glslang makes, word for word and field for field; the
 // cache's file reads back its entries; and a file cut short, with a byte changed, made by another
-// compiler, or an entry whose key matches but whose text does not, gives nothing, so the program
-// is compiled afresh. It needs no GPU: the programs are compiled with no context open, which
-// keeps no cache, and the cache is tested on its own.
+// compiler, or an entry whose key matches but whose text does not, gives nothing, so the program is
+// compiled afresh. It needs no GPU: the programs are compiled with no context open, which keeps no
+// cache, and the cache is tested on its own.
 //
 // The shaders are small ones in the forms the port's renderers write: loose uniforms, a sampler,
 // a uniform block, defines spliced in as the level renderer splices its variants, a compute stage.
@@ -164,6 +164,7 @@ void test_a_program_from_the_cache_is_the_program_compiled() {
     CHECK(!compute.compute.empty() && !compute.storage.empty());
     CHECK(compute.storage.size() == 2);
 
+    // Only the block the shader marks readonly reads back as read-only.
     for (const auto& block : compute.storage) {
         CHECK(block.read_only == (block.name == "Steps"));
     }

@@ -1,4 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 the OpenRAC contributors
+//
+// The sun's shadow (scene/sun_shadow.h, renderer/effects/shadows.h): the cascades and caster hulls
+// on the CPU, the shadow filters on the GPU, and a block over a plane drawn through the renderer,
+// whose shadow, culling, batching and static cache are checked against their reference paths. The
+// expected values come from the fixture's geometry and lights: the shadow floor of 0.1, the cascade
+// ends and the light levels of the fixture's probes.
+
 #include <cmath>
 #include <cstring>
 #include <numbers>
@@ -25,6 +33,8 @@
 using namespace openrac;
 using namespace openrac::gl;
 
+// Returns a camera `height` above the origin, looking straight down with a 90-degree reversed-Z
+// view.
 renderer::Camera camera(float height) {
     renderer::Camera result;
 
@@ -35,6 +45,7 @@ renderer::Camera camera(float height) {
     return result;
 }
 
+// Checks the sun's cascades on the CPU: their ranges, their fit, their snapping and their casters.
 void cpu() {
     const auto c = camera(12);
     const auto cascades = scene::sun_cascades(c, {1, 0, -1}, {-100, -100, -10}, {100, 100, 200});
@@ -62,6 +73,7 @@ void cpu() {
     CHECK(cascades.ends[0] < 12);  // reserve the first cascade for nearby receivers
     float start = cascades.near_distance;
 
+    // Each of the four cascades starts where the one before it ends.
     for (unsigned i = 0; i < 4; ++i) {
         CHECK(cascades.ends[i] > start);
         const auto& volume = cascades.casters[i];
@@ -81,6 +93,7 @@ void cpu() {
             for (unsigned j = 0; j < volume.plane_count; ++j) {
                 const auto& plane = volume.planes[j];
 
+                // A caster slid far up and down the sun's path stays inside every plane.
                 for (float travel : {-10000.f, 0.f, 10000.f}) {
                     auto caster = p;
 
@@ -102,6 +115,7 @@ void cpu() {
     moved.view = renderer::look_along(moved.position, {0, 0, -1}, {0, 1, 0});
     const auto snapped = scene::sun_cascades(moved, {1, 0, -1}, {-100, -100, -10}, {100, 100, 200});
 
+    // A camera moved by less than a texel keeps every cascade's offset, so the shadows do not swim.
     for (unsigned i = 0; i < 4; ++i) {
         CHECK(std::abs(cascades.matrices[i][12] - snapped.matrices[i][12]) < 1e-6f);
         CHECK(std::abs(cascades.matrices[i][13] - snapped.matrices[i][13]) < 1e-6f);
@@ -114,6 +128,7 @@ void cpu() {
     CHECK(upstream[2] > near[2]);  // reverse Z, including off-camera casters
     bool rejected = false;
 
+    // A sun with no direction has no cascades and has to be refused.
     try {
         scene::sun_cascades(c, {0, 0, 0}, {}, {}, 256);
     } catch (const std::exception&) {
@@ -123,16 +138,20 @@ void cpu() {
     CHECK(rejected);
 }
 
+// Returns the sRGB byte `c` as a linear value from 0 to 1.
 float linear(std::uint8_t c) {
     float v = c / 255.f;
 
     return v <= .04045f ? v / 12.92f : std::pow((v + .055f) / 1.055f, 2.4f);
 }
 
+// Checks that each cascade's caster hull keeps every receiver's casters and trims its square.
 void caster_hulls() {
     bool trims_square = false;
 
+    // Narrow, square and wide screens.
     for (float aspect : {.6f, 1.f, 2.4f}) {
+        // A slanted sun, one straight down, and one near the horizon.
         for (const renderer::Vec3 direction :
              {renderer::Vec3{1, 0, -1}, renderer::Vec3{0, 0, -1}, renderer::Vec3{1, .2f, .1f}}) {
             auto c = camera(12);
@@ -143,6 +162,7 @@ void caster_hulls() {
             const auto cascades =
                 scene::sun_cascades(c, direction, {-500, -500, -100}, {500, 500, 300});
 
+            // Each cascade's hull against its own receivers.
             for (unsigned i = 0; i < scene::kSunCascades; ++i) {
                 const auto& volume = cascades.casters[i];
 
@@ -164,6 +184,7 @@ void caster_hulls() {
                                      - (i > 1 ? cascades.ends[i - 2] : cascades.near_distance))
                       : previous;
 
+                // The eight corners of the cascade's slice of the view frustum.
                 for (unsigned corner = 0; corner < 8; ++corner) {
                     const float d = corner & 4 ? cascades.ends[i] : start;
 
@@ -174,20 +195,25 @@ void caster_hulls() {
                     };
                     renderer::Vec3 world = c.position;
 
+                    // The corner from view space into the world: the view's rotation, transposed.
                     for (unsigned k = 0; k < 3; ++k) {
+                        // One term of the world coordinate per view axis.
                         for (unsigned j = 0; j < 3; ++j) {
                             world[k] += c.view[k * 4 + j] * eye[j];
                         }
                     }
 
+                    // The corner moved up the sun and out past each plane by the filter's reach.
                     for (unsigned shift = 0; shift < volume.plane_count; ++shift) {
                         auto p = world;
 
+                        // Each world axis of the moved point.
                         for (unsigned k = 0; k < 3; ++k) {
                             p[k] += direction[k] * 5000
                                     - volume.planes[shift][k] * (3.8f * texel + .05f);
                         }
 
+                        // The moved point still has to be inside every plane of the hull.
                         for (unsigned j = 0; j < volume.plane_count; ++j) {
                             const auto& plane = volume.planes[j];
 
@@ -202,15 +228,18 @@ void caster_hulls() {
                 // Some map space must be rejected, rather than silently
                 // falling back to the original enclosing square everywhere.
                 for (float x : {-.9f, 0.f, .9f}) {
+                    // The map point (x, y) back in the world, through the matrix.
                     for (float y : {-.9f, 0.f, .9f}) {
                         renderer::Vec3 p;
 
+                        // Each world axis of the point.
                         for (unsigned k = 0; k < 3; ++k) {
                             p[k] = radius * radius
                                    * ((x - matrix[12]) * matrix[k * 4]
                                       + (y - matrix[13]) * matrix[k * 4 + 1]);
                         }
 
+                        // One plane outside of which the point lies is enough to show a trim.
                         for (unsigned j = 0; j < volume.plane_count; ++j) {
                             const auto& plane = volume.planes[j];
 
@@ -227,6 +256,8 @@ void caster_hulls() {
     CHECK(trims_square);
 }
 
+// Checks on the GPU that the shadow filter compares below a texel: a smooth ramp, and no
+// self-shadow on a slope.
 void filter_gpu() {
     renderer::FrameBuffer frame;
     renderer::Shader shader;
@@ -277,11 +308,13 @@ void main() {
     openrac::test::graph_draw(glDrawArrays, GL_TRIANGLES, 0, 3);
     const auto rgba = frame.read_rgba();
 
+    // The two texels' depths blend into a ramp across the 64 pixels.
     for (unsigned i = 0; i < 64; ++i) {
         const float expected = (i + .5f) / 64;
 
         CHECK(std::abs(rgba[i * 4] / 255.f - expected) < .006f);
 
+        // The ramp only rises, pixel after pixel.
         if (i) {
             CHECK(rgba[i * 4] > rgba[(i - 1) * 4]);
         }
@@ -296,6 +329,7 @@ void main() {
     openrac::test::graph_draw(glDrawArrays, GL_TRIANGLES, 0, 3);
     const auto plane = frame.read_rgba();
 
+    // Every pixel of the sloped receiver is fully lit.
     for (unsigned i = 0; i < 64; ++i) {
         CHECK(plane[i * 4] >= 254);
     }
@@ -351,6 +385,7 @@ void main() {
     // The receiver's depth at each texel centre, as drawing it into the cascade stores it.
     std::vector<float> depths(std::size_t(kMap) * 4);
 
+    // One texel at a time across the map.
     for (int i = 0; i < kMap; ++i) {
         const float x = ((i + 0.5f) / kMap * 2.0f - 1.0f) * kRadius;
 
@@ -382,6 +417,7 @@ void main() {
     const auto rgba = frame.read_rgba();
     int shadowed = 0;
 
+    // A sample darker than 250 of 255 is a receiver shadowing itself.
     for (int i = 0; i < kSamples; ++i) {
         shadowed += rgba[std::size_t(i) * 4] < 250 ? 1 : 0;
     }
@@ -442,6 +478,7 @@ void main() {
 }
 )";
 
+    // Vulkan's shadow filter reads with gather, so the shader has to take that path.
     if (gl::is_vulkan()) {
         fragment.insert(fragment.find('\n') + 1, "#define OPENRAC_SHADOW_GATHER 1\n");
     }
@@ -462,21 +499,26 @@ void main() {
     shader.use();
     glUniform1i(shader.uniform("sun_shadow_map0"), 7);
 
+    // Map sizes from one texel to a full cascade.
     for (const auto extent :
          {std::array{1, 1},
           std::array{2, 1},
           std::array{7, 5},
           std::array{32, 16},
           std::array{1024, 1024}}) {
+        // A flat receiver, gentle slopes and a steep one.
         for (const auto slope :
              {std::array{0.f, 0.f},
               std::array{.4f, 0.f},
               std::array{-.3f, .2f},
               std::array{2.f, -2.f}}) {
+            // Kind 0 samples anywhere, 1 near texel centres, 2 a receiver on the slope's plane.
             for (int kind = 0; kind < 3; ++kind) {
                 std::vector<float> depths(std::size_t(extent[0] * extent[1]) * 4);
 
+                // Fill the map one texel at a time.
                 for (int y = 0; y < extent[1]; ++y) {
+                    // One row of the map, left to right.
                     for (int x = 0; x < extent[0]; ++x) {
                         float value = kind == 2
                                           ? .2f + slope[0] * (float(x) + .5f) / float(extent[0])
@@ -502,17 +544,20 @@ void main() {
                 glUniform1i(shader.uniform("test_kind"), kind);
                 glUniform2f(shader.uniform("test_slope"), slope[0], slope[1]);
 
+                // Both kernels: the box and the tent.
                 for (int tent = 0; tent < 2; ++tent) {
                     glUniform1i(shader.uniform("tent_kernel"), tent);
                     openrac::test::graph_draw(glDrawArrays, GL_TRIANGLES, 0, 3);
                     const auto pixels = frame.read_rgba();
                     unsigned mismatches = 0;
 
+                    // A flagged pixel, or filters more than a step apart, mismatch.
                     for (std::size_t i = 0; i < pixels.size(); i += 4) {
                         mismatches +=
                             pixels[i + 2] != 0 || std::abs(int(pixels[i]) - int(pixels[i + 1])) > 1;
                     }
 
+                    // Print the case that mismatched, so the log says which one.
                     if (mismatches) {
                         std::printf(
                             "filter mismatch: %dx%d slope %.2f,%.2f kind %d tent %d: %u\n",
@@ -538,6 +583,7 @@ void main() {
     glActiveTexture(GL_TEXTURE0);
 }
 
+// Checks the sun shadow on the GPU: a block above a lit plane, drawn through the real renderer.
 void gpu() {
     scene::LevelData level;
 
@@ -556,6 +602,7 @@ void gpu() {
          {3, 3, 8},
          {-3, 3, 8}};
 
+    // Each corner of the plane and the block, lit white with no light slot.
     for (auto p : points) {
         scene::Vertex v{};
 
@@ -564,6 +611,7 @@ void gpu() {
         v.light_slot = -1;
         v.weights[0] = 1;
 
+        // Every colour channel of the vertex at full.
         for (auto& n : v.colour) {
             n = 1;
         }
@@ -600,6 +648,7 @@ void gpu() {
     put_pvs(4, 0);
     put_pvs(6, 70);
 
+    // Every z layer of the grid points at the same cell list.
     for (unsigned z = 0; z < 70; ++z) {
         put_pvs(8 + z * 2, 38);
     }
@@ -618,6 +667,7 @@ void gpu() {
     lighting::use_scene_lighting(scene);
     std::string error;
 
+    // Without the level on the GPU nothing below can draw.
     if (!scene.upload(level, renderer.textures(), error)) {
         std::fprintf(stderr, "scene upload: %s\n", error.c_str());
         CHECK(false);
@@ -630,10 +680,12 @@ void gpu() {
     grid.spacing = {1024, 1024, 1024};
     auto probes = lighting::ProbeVolume::allocate(grid);
 
+    // Every probe of the grid is valid.
     for (auto& p : probes.probes) {
         p.valid = true;
     }
 
+    // Every probe gets the same dim, flat irradiance.
     for (auto& e : probes.irradiance) {
         e.fill(.2f * std::numbers::pi_v<float>);
     }
@@ -681,7 +733,9 @@ void gpu() {
     auto solid_reference = [](bool off) {
         stats::probe("OPENRAC_SHADOW_SOLID_OFF", "Opaque shadow shader reference");
 
+        // Find the probe by its variable and set it.
         for (auto* probe : stats::probes()) {
+            // Only the solid shadow's probe is switched.
             if (std::strcmp(probe->variable, "OPENRAC_SHADOW_SOLID_OFF") == 0) {
                 probe->on = off;
                 return;
@@ -692,7 +746,9 @@ void gpu() {
     };
     solid_reference(false);
     auto receiver_reference = [](bool off) {
+        // Find the probe by its variable and set it.
         for (auto* probe : stats::probes()) {
+            // Only the receiver culling's probe is switched.
             if (std::strcmp(probe->variable, "OPENRAC_SUN_RECEIVER_CULL_OFF") == 0) {
                 probe->on = off;
                 return;
@@ -729,6 +785,7 @@ void gpu() {
         renderer.render(input, rt);
         std::uint64_t solid_draws = 0;
 
+        // Add up the solid draws of every cascade.
         for (const auto& counts : scene.sun_culling()) {
             solid_draws += counts.solid_draws;
         }
@@ -738,6 +795,7 @@ void gpu() {
         renderer.render(input, rt);
         CHECK(target.read_rgba() == shadow);
 
+        // With the solid shader's reference on, no cascade draws a solid caster.
         for (const auto& counts : scene.sun_culling()) {
             CHECK(counts.solid_draws == 0);
         }
@@ -775,7 +833,9 @@ void gpu() {
     const auto splits =
         scene::sun_cascades(camera(12), {1, 0, -1}, {-300, -300, 0}, {300, 300, 8}).ends;
 
+    // Each of the first three splits, from either side of it.
     for (unsigned cascade = 0; cascade < 3; ++cascade) {
+        // A hundredth before the split, then a hundredth after it.
         for (float delta : {-.01f, .01f}) {
             const float height = splits[cascade] + delta;
 
@@ -791,6 +851,7 @@ void gpu() {
 
     float previous = 0;
 
+    // Heights past the last cascade's end: the shadow fades, never darkening on the way.
     for (float height : {240.f, 248.f, 255.f, 260.f}) {
         input.camera = camera(height);
         renderer.render(input, rt);
@@ -833,13 +894,16 @@ void gpu() {
 
     CHECK(linear(offscreen[(middle * size + middle) * 4]) < .06f);
 
+    // Only Vulkan culls casters by the receivers' footprints.
     if (gl::is_vulkan()) {
         // These copies include space inside the square maps but outside the
         // receiver footprints. Prove actual work is removed without changing
         // either CPU-reference or GPU-driven shadow pixels.
         std::vector<scene::Instance> field{caster};
 
+        // A grid of copies of the caster across the square maps.
         for (int x = -120; x <= 120; x += 30) {
+            // One column of the grid.
             for (int y = -120; y <= 120; y += 30) {
                 auto copy = caster;
 
@@ -868,7 +932,9 @@ void gpu() {
     // caster, reject distant copies, compact survivors per cascade, and keep
     // the resulting shadow image identical to the aggregate-group reference.
     auto culling_reference = [](bool off) {
+        // Find the probe by its variable and set it.
         for (auto* probe : stats::probes()) {
+            // Only the instance culling's probe is switched.
             if (std::strcmp(probe->variable, "OPENRAC_SUN_INSTANCE_CULL_OFF") == 0) {
                 probe->on = off;
                 return;
@@ -879,6 +945,7 @@ void gpu() {
     };
     std::vector<scene::Instance> spread{caster};
 
+    // Twenty copies far from the camera, mirrored or shrunk in turn.
     for (int i = 0; i < 20; ++i) {
         auto distant = caster;
 
@@ -900,6 +967,7 @@ void gpu() {
     CHECK(target.read_rgba() == group_reference);
     CHECK(renderer.last_stats().triangles < reference_triangles);
 
+    // Each cascade rejects the distant copies and submits the rest in compacted groups.
     for (const auto& counts : scene.sun_culling()) {
         CHECK(counts.rejected >= 20);
         CHECK(counts.compacted_groups >= 1);
@@ -929,6 +997,7 @@ void gpu() {
     scene.set_instances(scene::Layer::Ties, spread);
     renderer.render(input, rt);
 
+    // With every copy moved far away, no cascade has a group left to draw.
     for (const auto& counts : scene.sun_culling()) {
         CHECK(counts.compacted_groups == 0);
     }
@@ -950,6 +1019,7 @@ void gpu() {
     CHECK(target.read_rgba() == posed_reference);
     CHECK(linear(posed_reference[(middle * size + middle) * 4]) < .06f);
 
+    // The posed caster has no bounds to cull by, so every cascade counts it unbounded.
     for (const auto& counts : scene.sun_culling()) {
         CHECK(counts.unbounded >= 1);
     }
@@ -974,6 +1044,7 @@ void gpu() {
     CHECK(renderer.last_stats().triangles < sphere_triangles);
     CHECK(linear(sphere_reference[(middle * size + middle) * 4]) < .06f);
 
+    // The world sphere bounds the posed caster, so each cascade culls by it.
     for (const auto& counts : scene.sun_culling()) {
         CHECK(counts.rejected >= 1);
         CHECK(counts.unbounded == 0);
@@ -1022,14 +1093,17 @@ void gpu() {
         level.materials[0].image = -1;
         level.models[1].primitives[0].material = 0;
 
+        // The block's four vertices take this mode's vertex alpha.
         for (unsigned i = 4; i < 8; ++i) {
             level.vertices[i].colour[3] = mode == 0 ? 0.25f : mode == 3 ? 0.5f : 1.0f;
         }
 
+        // Mode 4: only one vertex of the block is see-through.
         if (mode == 4) {
             level.vertices[4].colour[3] = 0.25f;
         }
 
+        // Mode 6: one see-through vertex, and the block split into two primitives.
         if (mode == 6) {
             level.vertices[5].colour[3] = 0.25f;
             level.models[1].primitives = {{6, 3, 0}, {9, 3, 0}};
@@ -1039,6 +1113,7 @@ void gpu() {
 
         placement.tint[3] = mode == 1 ? 0.25f : mode == 5 ? 0.5f : 1.0f;
 
+        // Mode 2: the block takes a texture that is half clear and half opaque.
         if (mode == 2) {
             level.materials[1] = scene::Material{};
             level.materials[1].cutout = true;
@@ -1065,11 +1140,13 @@ void gpu() {
         renderer.render(input, rt);
         CHECK(target.read_rgba() == alpha_reference);
 
+        // The cutout mode has to shadow part of the floor and leave part lit.
         if (mode == 2) {
-            // Keep the receiver opaque: the cutout must actually produce both
+            // Keep the receiver opaque: the cutout must produce both
             // shadowed and unshadowed floor, rather than an empty comparison.
             unsigned minimum = 255, maximum = 0;
 
+            // The darkest and brightest red over the whole picture.
             for (std::size_t i = 0; i < alpha_reference.size(); i += 4) {
                 minimum = std::min(minimum, unsigned(alpha_reference[i]));
                 maximum = std::max(maximum, unsigned(alpha_reference[i]));
@@ -1080,17 +1157,21 @@ void gpu() {
 
         std::uint64_t alpha_draws = 0;
 
+        // Add up the alpha-tested draws of every cascade.
         for (const auto& counts : scene.sun_culling()) {
             alpha_draws += counts.alpha_draws;
         }
 
+        // Mode 3's half alpha need not take the alpha path; every other mode does.
         if (mode != 3) {
             CHECK(alpha_draws > 0);
         }
 
+        // The split block's opaque primitive still draws as a solid caster.
         if (mode == 6) {
             std::uint64_t solid_draws = 0;
 
+            // Add up the solid draws of every cascade.
             for (const auto& counts : scene.sun_culling()) {
                 solid_draws += counts.solid_draws;
             }
@@ -1098,6 +1179,7 @@ void gpu() {
             CHECK(solid_draws > 0);
         }
 
+        // On Vulkan, the GPU-driven draws have to match the CPU reference too.
         if (gl::is_vulkan()) {
             test::gpu_draw_reference(false);
             CHECK(test::gpu_draw_active());
@@ -1107,6 +1189,7 @@ void gpu() {
         }
     }
 
+    // The batching, atlas and static cache checks below need the Vulkan backend.
     if (gl::is_vulkan()) {
 #if defined(OPENRAC_VULKAN)
         scene.release();
@@ -1116,6 +1199,7 @@ void gpu() {
         level.materials[1].cutout = true;
         level.materials[1].image = 0;
 
+        // The block is opaque again; the cutout comes from the second material.
         for (unsigned i = 4; i < 8; ++i) {
             level.vertices[i].colour[3] = 1;
         }
@@ -1148,7 +1232,9 @@ void gpu() {
         const auto reference = [](bool off) {
             stats::probe("OPENRAC_SHADOW_BATCH_OFF", "Shadow model-order reference");
 
+            // Set every copy of the batching probe.
             for (auto* probe : stats::probes()) {
+                // Only the batching reference's probe is switched.
                 if (std::strcmp(probe->variable, "OPENRAC_SHADOW_BATCH_OFF") == 0) {
                     probe->on = off;
                 }
@@ -1158,7 +1244,9 @@ void gpu() {
         const auto set_probe = [](const char* name, bool on) {
             stats::probe(name, "Shadow submission test reference");
 
+            // Set every copy of the probe `name`.
             for (auto* probe : stats::probes()) {
+                // Only the probe asked for is switched.
                 if (std::strcmp(probe->variable, name) == 0) {
                     probe->on = on;
                 }
@@ -1192,6 +1280,7 @@ void gpu() {
 
         CHECK(renderer.last_stats().triangles == triangles);
 
+        // The atlas draws all cascades at once only where the device has layered viewports.
         if (vkgl::indexed_viewports_supported(5)) {
             CHECK(scene.shadow_atlas_active());
             CHECK(atlas_calls < batched_calls);
@@ -1278,7 +1367,7 @@ void gpu() {
             static_cast<unsigned long long>(colour_batch_calls)
         );
         // Empty animated scenery is submitted by both depth and colour passes.
-        // It must not evict static depth; actually removing casters still must.
+        // It must not evict static depth; removing casters still must.
         renderer.add(std::make_unique<scene::LayerRenderer>(scene, scene::Layer::Animated), error);
         renderer::render_opt::set(renderer::render_opt::Opt::ShadowStaticCache, true);
         stats::set_enabled(stats::Client::Overlay, true);
@@ -1297,8 +1386,11 @@ void gpu() {
             const auto* frame = stats::history(0);
             CHECK(frame != nullptr);
 
+            // A frame missing from the history is a failure, reported below.
             if (frame) {
+                // Find the rerender count among the frame's gauges.
                 for (const auto& [name, value] : frame->gauges) {
+                    // Only the static cache's rerender count is wanted.
                     if (name == "shadow_static_rerenders") {
                         return value;
                     }
@@ -1435,6 +1527,7 @@ int main(int argc, char** argv) {
     const bool fresh_programs = argc == 3 && std::string_view(argv[2]) == "--fresh-programs";
     const bool reference_only = argc > 1 && std::string_view(argv[1]) == "--gpu-reference";
 
+    // Any argument has to be one of the usage's; a wrong one is a mistake, not a skip.
     if (argc > 1
         && ((!reference_only && std::string_view(argv[1]) != "--gpu")
             || (argc != 2 && !fresh_programs))) {
@@ -1453,10 +1546,12 @@ int main(int argc, char** argv) {
     // The GPU checks count each cascade's draws every frame: none is kept from the last.
     renderer::render_opt::set(renderer::render_opt::Opt::ShadowFarAlternate, false);
 
+    // The GPU checks run only when asked for, since they need a context.
     if (argc > 1) {
         test::GlContext context;
         std::string why;
 
+        // Without a context the GPU checks are skipped, not failed.
         if (!context.open(why)) {
             std::printf("SKIP: %s\n", why.c_str());
             return test::kSkip;
@@ -1464,6 +1559,7 @@ int main(int argc, char** argv) {
 
         // Identical immutable objects may survive fresh scene links; uniforms still start empty.
 #if defined(OPENRAC_VULKAN)
+        // Only Vulkan keeps native programs to reuse.
         if (gl::is_vulkan()) {
             vkgl::test_reuse_programs(!fresh_programs);
         }
@@ -1471,6 +1567,7 @@ int main(int argc, char** argv) {
         // Raw kernels compare both filters directly and do not read the production override.
         test::RenderTestTiming timing("sun shadows");
 
+        // The raw filter kernels have no reference mode, so a reference run leaves them out.
         if (!reference_only) {
             filter_gpu();
             far_cascade_self_shadow_gpu();

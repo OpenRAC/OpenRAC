@@ -3,6 +3,7 @@
 //
 // A shortcut's keys as the controls file writes them (platform/shortcut_keys.h): read, written
 // back, and matched against key presses with their modifiers.
+// The key names are the controls file's own and SDL's older names.
 #include <string>
 #include <vector>
 
@@ -16,6 +17,7 @@ using openrac::platform::shortcut_hit;
 using openrac::platform::shortcut_text;
 using openrac::platform::ShortcutKey;
 
+// Returns a key press of `key` with the modifiers `mod` held.
 SDL_KeyboardEvent press(SDL_Scancode key, SDL_Keymod mod = SDL_KMOD_NONE) {
     SDL_KeyboardEvent e{};
 
@@ -26,6 +28,7 @@ SDL_KeyboardEvent press(SDL_Scancode key, SDL_Keymod mod = SDL_KMOD_NONE) {
     return e;
 }
 
+// Checks that a shortcut text reads into keys and writes back the same, and drops unknown names.
 void test_read_and_write() {
     const std::vector<ShortcutKey> keys = parse_shortcut("F11,Alt+Enter");
 
@@ -44,6 +47,7 @@ void test_read_and_write() {
     CHECK(old.size() == 1 && old[0].key == SDL_SCANCODE_RETURN && old[0].ctrl);
 }
 
+// Checks that a shortcut matches a press only with exactly its own modifiers held.
 void test_hit() {
     const std::vector<ShortcutKey> record = parse_shortcut("Ctrl+F3");
     const std::vector<ShortcutKey> stats = parse_shortcut("F3");
@@ -55,6 +59,7 @@ void test_hit() {
     CHECK(!shortcut_hit({}, press(SDL_SCANCODE_F3)));
 }
 
+// Checks that a shortcut's menu label joins its keys with "or", and an empty one reads "None".
 void test_label() {
     CHECK(openrac::platform::shortcut_label({}) == "None");
     CHECK(openrac::platform::shortcut_label(parse_shortcut("Ctrl+F3,F12")) == "Ctrl+F3 or F12");

@@ -22,6 +22,7 @@ template <std::size_t N, typename Order>
 std::vector<std::uint8_t> grey_palette(Order stored) {
     std::vector<std::uint8_t> palette(N * 4);
 
+    // Entry i goes to the slot the stored order puts it in.
     for (std::uint32_t i = 0; i < N; ++i) {
         const std::uint32_t at = stored(i);
 
@@ -101,6 +102,7 @@ void test_cache_by_content() {
     image.height = 8;
     image.bits = 8;
 
+    // Palette entry i at 0x200 is red i at alpha 0x80, so each index decodes to its own colour.
     for (int i = 0; i < 256; ++i) {
         ram[0x200 + i * 4] = static_cast<std::uint8_t>(i);
         ram[0x200 + i * 4 + 3] = 0x80;
@@ -149,6 +151,7 @@ void test_kept_sources() {
     image.bits = 8;
     image.swizzled = 1;
 
+    // Palette entry i at 0x200 is red i at alpha 0x80, so each index decodes to its own colour.
     for (std::uint32_t i = 0; i < 256; ++i) {
         ram[0x200 + i * 4] = static_cast<std::uint8_t>(i);
         ram[0x200 + i * 4 + 3] = 0x80;

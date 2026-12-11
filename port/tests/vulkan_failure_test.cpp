@@ -57,8 +57,10 @@ unsigned g_allocations = 0;
 unsigned g_waits = 0;
 unsigned g_layouts = 0;
 unsigned g_fault_queries = 0;
+// The driver's own vkAllocateDescriptorSets, which the injected one calls after its one failure.
 PFN_vkAllocateDescriptorSets g_allocate = nullptr;
 
+// Stands in for vkGetDeviceFaultInfoEXT: checks the query it is given and reports one invalid read.
 VKAPI_ATTR VkResult VKAPI_CALL
 query_device_fault(VkDevice device, VkDeviceFaultCountsEXT* counts, VkDeviceFaultInfoEXT* info) {
     ++g_fault_queries;
@@ -77,10 +79,12 @@ query_device_fault(VkDevice device, VkDeviceFaultCountsEXT* counts, VkDeviceFaul
     return VK_INCOMPLETE;
 }
 
+// Checks that a lost device queries its fault once when supported, and never when not.
 void test_device_fault_query() {
-    // NVIDIA only permits querying checkpoints on an actually lost device.
+    // NVIDIA only permits querying checkpoints on a lost device.
     std::unique_ptr<detail::GpuBreadcrumbs> checkpoints;
 
+    // Set NVIDIA's checkpoints aside, since the device here is not lost.
     if (detail::g->gpu_breadcrumbs && detail::g->gpu_breadcrumbs->nvidia) {
         checkpoints = std::move(detail::g->gpu_breadcrumbs);
     }
@@ -99,6 +103,7 @@ void test_device_fault_query() {
     CHECK(!detail::check(VK_ERROR_DEVICE_LOST, "injected repeated device loss"));
     CHECK(g_fault_queries == 1);
 
+    // Give back the checkpoints set aside above.
     if (checkpoints) {
         detail::g->gpu_breadcrumbs = std::move(checkpoints);
     }
@@ -236,7 +241,8 @@ void test_shader_layout_failure_stops_linking() {
     CHECK(g_layouts == 0);
 }
 
-// A depth-only surviving allocation must not conceal an explicitly attached but missing colour image.
+// A depth-only surviving allocation must not conceal an explicitly attached but missing colour
+// image.
 void test_framebuffer_rejects_unallocated_attachment() {
     std::array<GLuint, 2> textures{};
 
@@ -261,6 +267,7 @@ void test_framebuffer_rejects_unallocated_attachment() {
 void test_upload_size_overflow_is_rejected() {
     bool rejected = false;
 
+    // A ring of the largest size has to throw rather than wrap its arithmetic.
     try {
         (void)detail::ring(std::numeric_limits<VkDeviceSize>::max());
     } catch (const std::length_error&) {
@@ -270,7 +277,8 @@ void test_upload_size_overflow_is_rejected() {
     CHECK(rejected);
 }
 
-// Loading/menu backgrounds copied into MSAA targets must populate every sample without Vulkan blits.
+// Loading/menu backgrounds copied into MSAA targets must populate every sample without Vulkan
+// blits.
 void test_single_sample_colour_expands_into_msaa() {
     // A device without multisampling has no single-to-multisample transition to exercise.
     if (openrac::renderer::FrameBuffer::max_samples() == 1) {
@@ -349,7 +357,8 @@ void test_rejects_oversized_dispatch() {
     auto& maximum = detail::g->properties.limits.maxComputeWorkGroupCount[0];
     const auto original = maximum;
 
-    // Some drivers allow UINT32_MAX groups; use a smaller cached limit to avoid a wrapping test input.
+    // Some drivers allow UINT32_MAX groups; use a smaller cached limit to avoid a wrapping test
+    // input.
     maximum = 1;
     openrac::renderer::world::gl::glDispatchCompute(2, 1, 1);
     maximum = original;
@@ -370,6 +379,7 @@ void test_descriptor_failure_is_not_retried() {
     const FunctionOverride injected(vkAllocateDescriptorSets, fail_descriptor_allocation);
     bool rejected = false;
 
+    // The injected allocation failure has to end the dispatch with its own message.
     try {
         openrac::test::graph_dispatch(openrac::renderer::world::gl::glDispatchCompute, 1, 1, 1);
     } catch (const std::runtime_error& failure) {
@@ -391,6 +401,7 @@ void test_failed_submit_never_waits() {
     const FunctionOverride wait(vkWaitForFences, count_waits);
     bool rejected = false;
 
+    // The failed submit has to surface as a recording failure, not a wait.
     try {
         detail::flush_and_wait();
     } catch (const vkgl::RecordingFailure& failure) {
@@ -460,9 +471,11 @@ void test_failed_graph_retains_images() {
     target.release();
 }
 
+// Checks that each pass of a graph leaves a begin and an end breadcrumb with its name.
 void test_gpu_breadcrumbs() {
     auto* state = detail::g->gpu_breadcrumbs.get();
 
+    // Breadcrumbs exist only where the device supports them; there is nothing to check without.
     if (!state) {
         return;
     }
@@ -476,6 +489,7 @@ void test_gpu_breadcrumbs() {
     CHECK(state->next == before + 2);
     detail::flush_and_wait();
 
+    // The two breadcrumbs the pass wrote: its begin, then its end.
     for (std::uint32_t id = before + 1; id <= before + 2; ++id) {
         const auto slot = id % state->markers.size();
         const auto& marker = state->markers[slot];
@@ -484,6 +498,7 @@ void test_gpu_breadcrumbs() {
         CHECK(std::string_view(marker.pass.data()) == "breadcrumb test pass");
         CHECK(marker.end == (id == before + 2));
 
+        // A mapped buffer holds the id the GPU wrote, where the device gives one.
         if (state->mapped) {
             CHECK(state->mapped[slot] == id);
         }
@@ -530,6 +545,7 @@ int run_tests() {
 }  // namespace
 
 int main() {
+    // An exception from the context fails the test with its message instead of aborting the run.
     try {
         return run_tests();
     } catch (const std::exception& failure) {

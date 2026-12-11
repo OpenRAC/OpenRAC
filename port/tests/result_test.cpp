@@ -77,12 +77,14 @@ void test_the_wrong_side_throws() {
     bool value_threw = false;
     bool error_threw = false;
 
+    // Reading the value of a failed Result throws, as std::expected's does.
     try {
         static_cast<void>(failed.value());
     } catch (const std::bad_variant_access&) {
         value_threw = true;
     }
 
+    // Reading the error of a counted Result throws.
     try {
         static_cast<void>(counted.error());
     } catch (const std::bad_variant_access&) {
@@ -159,12 +161,14 @@ void test_a_void_result_throws_on_the_wrong_side() {
     bool value_threw = false;
     bool error_threw = false;
 
+    // Reading the value of a failed Result<void> throws.
     try {
         failed.value();
     } catch (const std::bad_variant_access&) {
         value_threw = true;
     }
 
+    // Reading the error of a passed Result<void> throws.
     try {
         static_cast<void>(passed.error());
     } catch (const std::bad_variant_access&) {
@@ -189,6 +193,7 @@ void test_a_void_result_copies_and_moves_its_error() {
 
 // Runs the tests in the order they are written; false when one threw.
 bool run_tests() {
+    // A test that throws past its own checks fails the run instead of ending it.
     try {
         test_a_value_reads_back_through_every_accessor();
         test_an_error_holds_its_message();

@@ -1,4 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 the OpenRAC contributors
+//
+// The settings file (game/common/settings.h): each key loads, survives a save and a load, and keeps
+// its default when its value is unreadable or out of range. The expected values are the defaults
+// and ranges settings.h gives, or the values the test writes.
+
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -17,7 +23,8 @@
 #include "tests/check.h"
 
 namespace {
-// Temporal presets round-trip by stable file keys, and malformed values retain the enhanced default.
+// Temporal presets round-trip by stable file keys, and malformed values retain the enhanced
+// default.
 void test_temporal_settings(const std::filesystem::path& file) {
     using namespace openrac;
 
@@ -74,6 +81,7 @@ void test_draw_distance(const std::filesystem::path& file) {
     }
 }
 
+// Checks that lily_momentum round-trips from 0 to 1 and a bad value keeps the default.
 void test_lily_momentum(const std::filesystem::path& file) {
     using namespace openrac;
 
@@ -156,6 +164,7 @@ void test_hdr_settings(const std::filesystem::path& file) {
     CHECK(settings::get().menu_size == 100);
 }
 
+// Checks that resetting the enhanced options puts them back and keeps volume, scale and frame cap.
 void test_reset_enhanced() {
     using namespace openrac;
     settings::Settings s;
@@ -275,6 +284,7 @@ void test_effects_detail_default(const std::filesystem::path& file) {
     CHECK(settings::get().early_lighting_quality == renderer::EarlyLightingQuality::High);
 }
 
+// Checks that the AgX preview's keys round-trip and a bad value keeps its default.
 void test_agx_preview(const std::filesystem::path& file) {
     using namespace openrac;
     CHECK(settings::Settings{}.agx_preview);
@@ -321,6 +331,7 @@ void test_agx_preview(const std::filesystem::path& file) {
     CHECK(settings::get().agx_brightness == 0.f);
 }
 
+// Checks that the motion blur tuning round-trips and values out of range fall back to defaults.
 void test_motion_blur_tuning(const std::filesystem::path& file) {
     using namespace openrac;
     std::ofstream(
@@ -386,6 +397,7 @@ void test_volumetric_quality(const std::filesystem::path& file) {
     CHECK(settings::get().volumetric_quality == renderer::VolumetricQuality::Off);
 }
 
+// Checks that every shadow filter and quality round-trips and a bad quality keeps the default.
 void test_shadow_quality(const std::filesystem::path& file) {
     using namespace openrac;
     // Low-power GPUs (Android, Apple Silicon) start at Medium.
@@ -423,6 +435,7 @@ void test_shadow_quality(const std::filesystem::path& file) {
     CHECK(settings::get().shadow_quality == settings::Settings{}.shadow_quality);
 }
 
+// Checks that the sun and fill light keys round-trip and bad values fall back to defaults.
 void test_sunlight_settings(const std::filesystem::path& file) {
     namespace settings = openrac::settings;
 
@@ -477,6 +490,7 @@ void test_sunlight_settings(const std::filesystem::path& file) {
     CHECK(!settings::get().fill_light.shadow_distance);
 }
 
+// Checks that the light profile carries the level's lights and the player's fill light overrides.
 void test_directional_light_profile_copy() {
     using namespace openrac;
     scene::LevelData level;
@@ -569,6 +583,7 @@ void test_frame_counter_modes(const std::filesystem::path& file) {
     }
 }
 
+// Checks that GPU breadcrumbs are on by default and their off value round-trips.
 void test_gpu_breadcrumbs_setting(const std::filesystem::path& file) {
     namespace settings = openrac::settings;
 
@@ -1098,8 +1113,8 @@ void test_window_and_picture_keys_round_trip(const std::filesystem::path& file) 
     CHECK(got.effects_detail == want.effects_detail);
 }
 
-// The effects' tuning (nanotech light, occlusion, bloom, AgX, motion blur) comes back from a save as
-// it was set; the numbers are halves, quarters and eighths, which print and read exactly.
+// The effects' tuning (nanotech light, occlusion, bloom, AgX, motion blur) comes back from a save
+// as it was set; the numbers are halves, quarters and eighths, which print and read exactly.
 void test_effects_tuning_round_trips(const std::filesystem::path& file) {
     using namespace openrac;
     settings::Settings want;

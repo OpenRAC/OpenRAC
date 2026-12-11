@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
 //
-// HDR output's encode pass (renderer/vulkan/presentation/hdr_output.cpp, shaders/hdr_encode.comp) against its
-// CPU arithmetic (common/hdr.h). A swapchain cannot be read back and the test machine has no HDR
-// screen, so vkgl::test_hdr_encode runs the pass on the default framebuffer into a stand-in of the
-// screen's image, HDR10 and scRGB, and the test compares every pixel, turned the right way up,
-// with hdr::encode of the bytes the window reads back.
+// HDR output's encode pass (renderer/vulkan/presentation/hdr_output.cpp, shaders/hdr_encode.comp)
+// against its CPU arithmetic (common/hdr.h). A swapchain cannot be read back and the test machine
+// has no HDR screen, so vkgl::test_hdr_encode runs the pass on the default framebuffer into a
+// stand-in of the screen's image, HDR10 and scRGB, and the test compares every pixel, turned the
+// right way up, with hdr::encode of the bytes the window reads back.
 //
 // Skipped (77) where Vulkan cannot open.
 
@@ -32,11 +32,11 @@ namespace {
 using namespace openrac::gl;
 namespace hdr = openrac::hdr;
 
-int g_width = 64;  // the drawable's, once the window is open
-int g_height = 48;
+int g_width = 64;   // the drawable's, once the window is open
+int g_height = 48;  // likewise
 
-// Paints the window: four quarters of different colours and a grey ramp along the bottom rows, so
-// that both the orientation and the curve show.
+// Paints the window: four quarters of different colours and a colour ramp along the bottom rows,
+// so that both the orientation and the curve show.
 void paint_window() {
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
     glViewport(0, 0, g_width, g_height);
@@ -48,12 +48,14 @@ void paint_window() {
         {1.0f, 1.0f, 1.0f},
     }};
 
+    // One quarter each: bottom left, bottom right, top left, top right.
     for (int n = 0; n < 4; ++n) {
         glScissor((n % 2) * g_width / 2, (n / 2) * g_height / 2, g_width / 2, g_height / 2);
         glClearColor(kQuarters[n][0], kQuarters[n][1], kQuarters[n][2], 1.0f);
         glClear(GL_COLOR_BUFFER_BIT);
     }
 
+    // A ramp along the bottom four rows, one column at a time.
     for (int x = 0; x < g_width; ++x) {
         const float v = static_cast<float>(x) / (g_width - 1);
 
@@ -65,15 +67,18 @@ void paint_window() {
     glDisable(GL_SCISSOR_TEST);
 }
 
+// Returns the IEEE half float `h` as a float.
 float half_to_float(std::uint16_t h) {
     const int exponent = (h >> 10) & 0x1F;
     const int mantissa = h & 0x3FF;
     const float sign = (h & 0x8000) != 0 ? -1.0f : 1.0f;
 
+    // An exponent of 0 is a subnormal: no implied leading 1.
     if (exponent == 0) {
         return sign * std::ldexp(static_cast<float>(mantissa), -24);
     }
 
+    // The largest exponent is infinity; the pictures here hold no NaN.
     if (exponent == 31) {
         return sign * INFINITY;
     }
@@ -85,10 +90,12 @@ float half_to_float(std::uint16_t h) {
 bool within_a_step(
     const std::vector<std::uint8_t>& a, const std::vector<std::uint8_t>& b, hdr::Output output
 ) {
+    // scRGB has no rounding to allow for, so it has to match exactly.
     if (output != hdr::Output::Hdr10) {
         return a == b;
     }
 
+    // Each HDR10 pixel is one 32-bit word of three 10-bit channels.
     for (std::size_t i = 0; i + 4 <= a.size(); i += 4) {
         std::uint32_t pa = 0;
         std::uint32_t pb = 0;
@@ -96,10 +103,12 @@ bool within_a_step(
         std::memcpy(&pa, &a[i], 4);
         std::memcpy(&pb, &b[i], 4);
 
+        // The red, green and blue channels, 10 bits each from the bottom.
         for (int shift = 0; shift < 30; shift += 10) {
             const int ca = static_cast<int>((pa >> shift) & 0x3FF);
             const int cb = static_cast<int>((pb >> shift) & 0x3FF);
 
+            // More than one step apart is a real difference, not rounding.
             if (std::abs(ca - cb) > 1) {
                 return false;
             }
@@ -136,6 +145,7 @@ void test_encode(
     );
     CHECK(blitted.size() == screen.size());
 
+    // Only a read-back of the right size can be compared.
     if (blitted.size() == screen.size()) {
         CHECK(within_a_step(screen, blitted, output));
     }
@@ -144,13 +154,16 @@ void test_encode(
 
     CHECK(screen.size() == static_cast<std::size_t>(g_width * g_height) * texel);
 
+    // The pixel checks below would read past a screen of the wrong size.
     if (screen.size() != static_cast<std::size_t>(g_width * g_height) * texel) {
         return;
     }
 
     int bad = 0;
 
+    // Every pixel of the screen against the CPU's encoding of the same input.
     for (int y = 0; y < g_height; ++y) {
+        // One row of the screen, left to right.
         for (int x = 0; x < g_width; ++x) {
             // The screen's row 0 is its top, the window's its bottom.
             const float* in =
@@ -158,10 +171,12 @@ void test_encode(
             const hdr::Rgb want = hdr::encode({in[0], in[1], in[2]}, output, levels);
             const std::uint8_t* got = &screen[(static_cast<std::size_t>(y) * g_width + x) * texel];
 
+            // Red, green and blue; alpha is not encoded.
             for (int c = 0; c < 3; ++c) {
                 float value = 0.0f;
                 float tolerance = 0.0f;
 
+                // HDR10 packs 10-bit channels into a word; scRGB stores a half float a channel.
                 if (output == hdr::Output::Hdr10) {
                     std::uint32_t word = 0;
 
@@ -176,6 +191,7 @@ void test_encode(
                     tolerance = std::max(2e-3f * want[c], 1e-4f);
                 }
 
+                // Only the first eight bad channels are printed, to keep the log short.
                 if (std::fabs(value - want[c]) > tolerance && bad++ < 8) {
                     std::fprintf(
                         stderr,
@@ -196,13 +212,14 @@ void test_encode(
 }
 
 // A screen of another size than the window: the pass scales as the blit does; every pixel is
-// inside PQ's range and the top left quarter (the window's top left, white) is paper white.
+// inside PQ's range and the top right quarter (the window's top right, white) is paper white.
 void test_scaled() {
     std::vector<std::uint8_t> screen;
     const hdr::Levels levels{203.0f, 1000.0f, {}};
 
     CHECK(openrac::vkgl::test_hdr_encode(hdr::Output::Hdr10, levels, 96, 80, screen));
 
+    // The pixel read below would be out of range in a screen of the wrong size.
     if (screen.size() != 96u * 80u * 4u) {
         CHECK(false);
         return;
@@ -228,6 +245,7 @@ void fill(
     shader.use();
     glUniform4f(shader.uniform("colour"), colour[0], colour[1], colour[2], colour[3]);
 
+    // An additive draw sums into what the frame holds; otherwise it replaces it.
     if (add) {
         glEnable(GL_BLEND);
         glBlendFuncSeparate(GL_ONE, GL_ONE, GL_ONE, GL_ONE);
@@ -250,8 +268,11 @@ std::array<float, 4> first_pixel(const openrac::renderer::FrameBuffer& target) {
     return {pixels[0], pixels[1], pixels[2], pixels[3]};
 }
 
+// Returns whether `got` and `want` agree to 2e-3 in every channel, printing both when not.
 bool near4(const std::array<float, 4>& got, const std::array<float, 4>& want) {
+    // Each of red, green, blue and alpha.
     for (int c = 0; c < 4; ++c) {
+        // One channel off is a failure; print both pixels so the log shows it.
         if (std::fabs(got[c] - want[c]) > 2e-3f) {
             std::fprintf(
                 stderr,
@@ -425,6 +446,7 @@ void test_look() {
     }};
     glEnable(GL_SCISSOR_TEST);
 
+    // Eight columns side by side, one colour of kColumns each.
     for (int n = 0; n < 8; ++n) {
         glScissor(n * g_width / 8, 0, g_width / 8, g_height);
         fill(frame, shader, kColumns[n], false);
@@ -446,6 +468,7 @@ void test_look() {
         {0.0f, 1.0f, 1.0f, 1.0f},
     };
 
+    // Every look through both outputs.
     for (const hdr::Look& look : looks) {
         test_encode(picture, hdr::Output::Hdr10, {203.0f, 1000.0f, look}, frame.id());
         test_encode(picture, hdr::Output::ScRgb, {203.0f, 2000.0f, look}, frame.id());
@@ -475,6 +498,7 @@ int main() {
     glReadPixels(0, 0, g_width, g_height, GL_RGBA, GL_UNSIGNED_BYTE, bytes.data());
     std::vector<float> window(bytes.size());
 
+    // The window's bytes as the floats the pass reads.
     for (std::size_t i = 0; i < bytes.size(); ++i) {
         window[i] = bytes[i] / 255.0f;
     }

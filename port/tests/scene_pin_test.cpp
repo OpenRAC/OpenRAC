@@ -61,6 +61,7 @@ namespace fs = std::filesystem;
 namespace scene = openrac::scene;
 namespace renderer = openrac::renderer;
 
+// FNV-1a's 64-bit offset basis and prime, which the hashes of the pins use.
 constexpr std::uint64_t kFnvOffset = 0xCBF29CE484222325ull;
 constexpr std::uint64_t kFnvPrime = 0x100000001B3ull;
 
@@ -182,7 +183,8 @@ public:
         return m_accessor_count++;
     }
 
-    // Adds an accessor of 16-bit unsigned `values` as `count` elements of `type`; returns its index.
+    // Adds an accessor of 16-bit unsigned `values` as `count` elements of `type`; returns its
+    // index.
     int shorts(std::span<const std::uint16_t> values, int count, const char* type) {
         const int view = add_view(values.data(), values.size_bytes());
 
@@ -222,6 +224,7 @@ public:
     }
 
 private:
+    // Appends `bytes` from `data` to the buffer as a new view; returns its index.
     int add_view(const void* data, std::size_t bytes) {
         const auto* first = static_cast<const std::uint8_t*>(data);
 
@@ -236,10 +239,15 @@ private:
         return m_view_count++;
     }
 
+    // The binary buffer's bytes.
     std::vector<std::uint8_t> m_buffer;
+    // The views' JSON, comma separated.
     std::string m_views;
+    // The accessors' JSON, comma separated.
     std::string m_accessors;
+    // The views made so far.
     int m_view_count = 0;
+    // The accessors made so far.
     int m_accessor_count = 0;
 };
 
@@ -257,6 +265,7 @@ void add_square(Gltf& gltf, std::span<const float> colours) {
     gltf.indices(indices);
 }
 
+// Opaque white for each of the square's four vertices.
 constexpr std::array<float, 16> kWhite{1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1};
 
 // A level's manifest and empty placements, its terrain the file `terrain`.
@@ -333,6 +342,8 @@ std::string lights_text(const scene::LevelData& level) {
     return text;
 }
 
+// Pins the atmosphere and directional light files as read, a mod's profile in place of the
+// level's, and none.
 void test_atmosphere_and_lights() {
     const fs::path dir = fresh_folder("lights");
     const fs::path mod = fresh_folder("lights_mod");
@@ -669,6 +680,7 @@ void write_material_level(const fs::path& dir) {
     write_manifest(dir, 4, "terrain.gltf");
 }
 
+// Pins a level's models, materials and pictures, and the format errors that fail a level.
 void test_level_materials() {
     const fs::path dir = fresh_folder("materials");
     std::string text;
@@ -897,6 +909,7 @@ std::array<std::uint32_t, 256> write_indexed_png(const fs::path& path) {
     return palette;
 }
 
+// Pins the level's own texture pack and the PCSX2 pack, as read ahead for the level.
 void test_level_packs() {
     const fs::path dir = fresh_folder("packs");
     const fs::path own = fresh_folder("packs_own");
@@ -1337,6 +1350,7 @@ std::string load_errors(
     return text;
 }
 
+// Pins a level's classes, placements, mod streams and emission edits, with and without mods.
 void test_level_placements() {
     const fs::path root = fresh_folder("placements");
     const fs::path dir = root / "level_03";
@@ -1572,6 +1586,7 @@ void write_skinned(const fs::path& path) {
     );
 }
 
+// Pins a skinned model and its preview clip, with and without the level's geometry.
 void test_skinned_preview() {
     const fs::path dir = fresh_folder("skinned");
     scene::LevelData level;
@@ -1669,6 +1684,7 @@ void test_skinned_preview() {
 
 // ---- load_camera_walls ----
 
+// Pins the camera walls read from a collision file, and segments tested against them.
 void test_camera_walls() {
     const fs::path dir = fresh_folder("walls");
 
@@ -1761,6 +1777,7 @@ std::string winding(std::span<const scene::Vertex> vertices, std::vector<std::ui
     return text + "\n";
 }
 
+// Pins how the winding repair turns faces by their authored normals, and the cases it leaves.
 void test_mesh_winding() {
     // A tetrahedron's corners.
     const std::vector<scene::Vertex> tetra{
@@ -1843,6 +1860,7 @@ void test_mesh_winding() {
 
 // ---- moby_shadows, moby_shadow_state and the pose they read (evaluate_moby) ----
 
+// Where the test's RAM holds the moby, its class, skeleton, rest pose and two animation keys.
 constexpr std::uint32_t kMoby = 0x100;
 constexpr std::uint32_t kClass = 0x1000;
 constexpr std::uint32_t kSkeleton = 0x1100;
@@ -1850,8 +1868,10 @@ constexpr std::uint32_t kRest = 0x1200;
 constexpr std::uint32_t kKey = 0x2000;
 constexpr std::uint32_t kTurnedKey = 0x2100;
 constexpr std::uint32_t kFields = 0x40;  // Going Commando's animation fields
+// The largest 16-bit fixed-point value, which stands for 1 in a key's quaternion.
 constexpr std::int16_t kOne = 0x7FFF;
 
+// Writes `value` at `at` in `memory`, byte for byte.
 template <typename T>
 void put(std::vector<std::uint8_t>& memory, std::uint32_t at, T value) {
     std::memcpy(memory.data() + at, &value, sizeof value);
@@ -1951,6 +1971,7 @@ std::string pose_text(const std::vector<openrac::assets::rac1::JointMatrix>& pos
     return text + "\n";
 }
 
+// Pins a moby's shadow proxies from its posed joints, and the records it leaves out.
 void test_moby_shadows() {
     scene::set_moby_anim_fields(kFields);
     std::vector<std::uint8_t> ram = shadow_moby();
@@ -2074,6 +2095,8 @@ std::string slab_text(const scene::MobyShadowState& s) {
     );
 }
 
+// Pins Ratchet & Clank's shadow slab: its fade with depth, its mode bits, directions and heights,
+// and the records it rejects.
 void test_moby_shadow_state() {
     constexpr std::uint32_t kAt = 0x1000;
     constexpr std::uint32_t kDirections = 0x2000;
@@ -2212,6 +2235,7 @@ std::string preview_text(const openrac::Result<scene::PreviewMesh>& result) {
     return text + std::format("  posed {}\n", text_hash(vertices));
 }
 
+// Pins the studio's preview mesh of terrain, mobys, and flat and skinned instances.
 void test_preview_mesh() {
     const fs::path dir = fresh_folder("preview");
     std::string error;
@@ -2375,6 +2399,7 @@ void test_preview_mesh() {
 
 // ---- write_png_later ----
 
+// Pins the screenshot writer: the files it saves in the background and their bytes.
 void test_write_png_later() {
     const fs::path dir = fresh_folder("png");
     std::mutex lock;
@@ -2454,6 +2479,7 @@ void test_write_png_later() {
 
 // ---- vendor_preview.h ----
 
+// Pins the vendor display adjustments of each reward and display.
 void test_vendor_preview() {
     namespace vendor = scene::vendor_preview;
     std::string text;
@@ -2500,6 +2526,7 @@ void test_vendor_preview() {
 
 }  // namespace
 
+// Runs the pins in order, with stdout unbuffered so a crash keeps what was printed.
 int main() {
     std::setvbuf(stdout, nullptr, _IONBF, 0);
     test_atmosphere_and_lights();

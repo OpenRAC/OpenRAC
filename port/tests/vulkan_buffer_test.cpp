@@ -2,8 +2,8 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Pins what the Vulkan backend does with a GL buffer that a renderer fills once and draws for
-// many frames (renderer/vulkan/resources/vkgl_resources.cpp, resolve; vkgl_gl.cpp, the buffer functions),
-// for the change that moves such buffers into device memory and frees their CPU copy
+// many frames (renderer/vulkan/resources/vkgl_resources.cpp, resolve; vkgl_gl.cpp, the buffer
+// functions), for the change that moves such buffers into device memory and frees their CPU copy
 // (docs/port/RENDER_PERF.md, "R-05"). Its pixel checks passed before that change and pass after.
 //
 // One buffer of kBufferBytes, filled with glBufferData(GL_STATIC_DRAW), holds a tint at offset 0,
@@ -78,6 +78,7 @@ constexpr const char* kVertexShader = "#version 410 core\n"
                                       "    shade = colour;\n"
                                       "    gl_Position = vec4(position, 0.0, 1.0);\n"
                                       "}\n";
+// The fragment shaders: the vertices' colour, or the block's tint alone.
 constexpr const char* kVertexColour = "#version 410 core\n"
                                       "in vec4 shade;\n"
                                       "layout(location = 0) out vec4 result;\n"
@@ -134,8 +135,11 @@ std::array<std::uint8_t, 4> pixel_of(const std::array<float, 4>& colour) {
 
 // The GL objects every check draws with, made on an open context.
 struct Scene {
+    // The vertex array that reads both buffers.
     GLuint vao = 0;
+    // The buffer of the tint, the positions and the colours.
     GLuint vertices = 0;
+    // The buffer of the 32-bit and 8-bit indices.
     GLuint indices = 0;
     openrac::renderer::Shader coloured;  // Colour from the vertices.
     openrac::renderer::Shader tinted;    // Colour from the uniform block.
@@ -430,6 +434,7 @@ bool build_shaders(Scene& scene, std::string& error) {
 
 }  // namespace
 
+// Opens a Vulkan context and runs every check under each setting, with and without direct fills.
 int main() {
     namespace vkgl = openrac::vkgl;
     openrac::test::GlContext context;
@@ -454,6 +459,7 @@ int main() {
     for (bool direct : {false, true}) {
         render_opt::set(render_opt::Opt::VkBufferDirectFill, direct);
 
+        // Each setting of the static buffers, under this fill mode.
         for (const Setting& setting : kSettings) {
             std::printf("setting: %s\n", setting.name);
             render_opt::set(render_opt::Opt::StaticBuffersDeviceLocal, setting.device_local);

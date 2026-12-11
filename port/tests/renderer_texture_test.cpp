@@ -4,6 +4,8 @@
 // Texture conversion and the texture pool, on synthetic textures: every
 // format to RGBA8, CLUT order, TEXA alpha, the chip's layout for textures
 // uploaded in another format, and the pool's identities and cache. No GL.
+// The expected texels follow from the GS formats' documented layouts and the conversion's rules,
+// worked out by hand; the PCSX2 file names carry hashes computed apart from the code under test.
 
 #include <algorithm>
 #include <array>
@@ -35,8 +37,11 @@ namespace {
 
 using namespace openrac::renderer;
 
+// The TEXA the conversions read: alpha 0x10 for TA0 and 0x70 for TA1, no AEM.
 constexpr gs::Texa kTexa{0x10, false, 0x70};
 
+// Checks that a PCSX2 pack's DDS replaces an indexed texture by its hashes, in the pool, in the
+// background and as cropped parts of an atlas.
 void pcsx2_texture_pack() {
     namespace fs = std::filesystem;
     const auto root = fs::temp_directory_path() / u8"openrac_pcsx2_texture_test_\u4e2d\u6587";
@@ -71,10 +76,12 @@ void pcsx2_texture_pack() {
     std::array<std::uint8_t, 512> indices{};
     std::array<std::uint32_t, 256> palette{};
 
+    // An 8-bit pattern that differs in every block.
     for (std::size_t i = 0; i < indices.size(); ++i) {
         indices[i] = static_cast<std::uint8_t>(i * 13 + (i / 32) * 29);
     }
 
+    // The palette's entries differ, so each hashes apart.
     for (std::size_t i = 0; i < palette.size(); ++i) {
         palette[i] = 0x80200000 + static_cast<std::uint32_t>(i);
     }
@@ -142,6 +149,7 @@ void pcsx2_texture_pack() {
     // and ready_version() changes when it is there.
     {
         const auto wait_ready = [](std::uint64_t seen) {
+            // Wait up to five seconds for the background reader to finish.
             for (int i = 0; i < 500 && pcsx2_pack::ready_version() == seen; ++i) {
                 std::this_thread::sleep_for(std::chrono::milliseconds(10));
             }
@@ -204,7 +212,9 @@ void pcsx2_texture_pack() {
     tex0.th = 4;
     std::array<std::uint8_t, 33 * 16> extended{};
 
+    // The 33 x 16 region the cropped name covers, one column past the texture.
     for (std::size_t y = 0; y < 16; ++y) {
+        // Each texel of the row.
         for (std::size_t x = 0; x < 33; ++x) {
             extended[y * 33 + x] = static_cast<std::uint8_t>(x * 13 + y * 29);
         }
@@ -241,6 +251,7 @@ void pcsx2_texture_pack() {
     tex0.cbp = 0x180;
     std::vector<std::uint8_t> base(32 * 16), neighbour(16 * 16);
 
+    // The texture's 32 columns, then the extra column from the neighbouring upload.
     for (std::size_t y = 0; y < 16; ++y) {
         std::copy_n(extended.data() + y * 33, 32, base.data() + y * 32);
         neighbour[y * 16] = extended[y * 33 + 32];
@@ -248,9 +259,11 @@ void pcsx2_texture_pack() {
 
     std::vector<std::uint8_t> clut(1024);
 
+    // Each palette entry where the CSM1 order puts it.
     for (std::size_t i = 0; i < palette.size(); ++i) {
         const auto offset = csm1_position(static_cast<std::uint32_t>(i)) * 4;
 
+        // The entry's four bytes, lowest first.
         for (int byte = 0; byte < 4; ++byte) {
             clut[offset + byte] = static_cast<std::uint8_t>(palette[i] >> (byte * 8));
         }
@@ -288,6 +301,7 @@ std::vector<std::uint8_t> dds_header(int width, int height, const char* fourcc, 
     std::vector<std::uint8_t> dds(128);
 
     const auto put = [&](std::size_t at, std::uint32_t value) {
+        // The value's four bytes, lowest first.
         for (int b = 0; b < 4; ++b) {
             dds[at + b] = static_cast<std::uint8_t>(value >> (8 * b));
         }
@@ -332,10 +346,12 @@ void pcsx2_dds_blocks() {
     std::array<std::uint8_t, 512> indices{};
     std::array<std::uint32_t, 256> palette{};
 
+    // An 8-bit pattern that differs in every block, as in pcsx2_texture_pack.
     for (std::size_t i = 0; i < indices.size(); ++i) {
         indices[i] = static_cast<std::uint8_t>(i * 13 + (i / 32) * 29);
     }
 
+    // The palette's entries differ, so each hashes apart.
     for (std::size_t i = 0; i < palette.size(); ++i) {
         palette[i] = 0x80200000 + static_cast<std::uint32_t>(i);
     }
@@ -344,6 +360,7 @@ void pcsx2_dds_blocks() {
     const auto chain = [](std::uint8_t alpha) {
         std::vector<std::uint8_t> data;
 
+        // Four blocks for 8 x 8, then one each for 4 x 4, 2 x 2 and 1 x 1.
         for (int n = 0; n < 7; ++n) {
             const auto block = red_dxt5(alpha);
 
@@ -413,6 +430,7 @@ void pcsx2_dds_blocks() {
     // DXT3: four-bit alpha 8 doubles to 15 (255), the same as the decoded texels' doubling.
     std::vector<std::uint8_t> dxt3;
 
+    // Seven blocks, as for DXT5.
     for (int n = 0; n < 7; ++n) {
         const std::array<std::uint8_t, 16> block{
             0x88, 0x88, 0x88, 0x88, 0x88, 0x88, 0x88, 0x88, 0x00, 0xf8, 0x00, 0xf8, 0, 0, 0, 0
@@ -441,6 +459,7 @@ void pcsx2_dds_blocks() {
     pcsx2_pack::take_blocks(true);
     std::vector<std::uint8_t> dxt1;
 
+    // Seven blocks, as for DXT5.
     for (int n = 0; n < 7; ++n) {
         const std::array<std::uint8_t, 8> block{0x00, 0x00, 0x00, 0xf8, 0xff, 0, 0, 0};
 
@@ -554,6 +573,7 @@ void pcsx2_other_formats() {
         // TA1 for a set alpha bit, else TA0; AEM clears it for a texel that is all zero.
         std::uint8_t alpha = (c & 0x8000) != 0 ? 0x7f : 0x40;
 
+        // AEM makes an all-zero texel see-through.
         if (c == 0) {
             alpha = 0;
         }
@@ -662,6 +682,7 @@ void pcsx2_other_formats() {
     fs::remove_all(folder);
 }
 
+// Checks that each direct colour format converts to RGBA8 with TEXA's alpha and the GS scale.
 void direct_colour() {
     // PSMCT32: R, G, B, A bytes.
     const std::vector<std::uint8_t> ct32 = {1, 2, 3, 0x80, 4, 5, 6, 0x40};
@@ -707,6 +728,7 @@ void direct_colour() {
 std::vector<std::uint8_t> clut256() {
     std::vector<std::uint8_t> image(256 * 4);
 
+    // Each entry's index as red and its complement as green.
     for (std::uint32_t i = 0; i < 256; ++i) {
         const std::uint32_t at = csm1_position(i) * 4;
 
@@ -719,6 +741,7 @@ std::vector<std::uint8_t> clut256() {
     return image;
 }
 
+// Checks that a CLUT is read in CSM1 order, whole and from inside a wider upload, in each format.
 void palettes() {
     CHECK(csm1_position(0x08) == 0x10);
     CHECK(csm1_position(0x10) == 0x08);
@@ -728,6 +751,7 @@ void palettes() {
 
     const std::vector<std::uint32_t> palette = clut_csm1(clut256(), gs::kPsmct32, 16, 256, kTexa);
 
+    // Every entry is the colour clut256 stored for its index.
     for (std::uint32_t i = 0; i < 256; ++i) {
         CHECK(palette[i] == rgba(i, 255 - i, 7, 0x80));
     }
@@ -735,6 +759,7 @@ void palettes() {
     // 16 entries: an 8 x 2 image in order, here inside a wider upload.
     std::vector<std::uint8_t> wide(16 * 2 * 4);
 
+    // Each entry's place in the 8 x 2 image.
     for (std::uint32_t i = 0; i < 16; ++i) {
         const std::uint32_t at = ((i / 8) * 16 + i % 8) * 4;
 
@@ -753,6 +778,7 @@ void palettes() {
     CHECK(p16[1] == rgba(0, 0xF8, 0, 0x10));
 }
 
+// Checks that 8-bit and 4-bit indices pick their palette entries, and 4-bit ones nibble by nibble.
 void indexed() {
     const auto palette = clut_csm1(clut256(), gs::kPsmct32, 16, 256, kTexa);
     const std::vector<std::uint8_t> t8 = {0, 1, 0x08, 0x10, 0xFF, 0x80};
@@ -765,6 +791,7 @@ void indexed() {
     // PSMT4: the left texel in the low nibble.
     std::vector<std::uint32_t> p16(16);
 
+    // Sixteen entries told apart by red.
     for (std::uint32_t i = 0; i < 16; ++i) {
         p16[i] = rgba(i, 0, 0, 0x80);
     }
@@ -782,6 +809,8 @@ void indexed() {
     CHECK(image_bytes(gs::kPsmct24, 2, 2) == 12);
 }
 
+// Checks the chip's layout: every format fills a page once, and a texture uploaded in another
+// format reads back the same.
 void layout() {
     using swizzle::nibble_address;
     // Facts of the chip's layout (the GS's public documentation):
@@ -806,10 +835,12 @@ void layout() {
 
     // Every format fills a page exactly once.
     struct Page {
+        // The pixel format and its page's size in pixels.
         std::uint8_t psm;
         int width, height;
     };
 
+    // Each format with its page's size.
     for (const Page& page :
          {Page{gs::kPsmct32, 64, 32},
           Page{gs::kPsmct16, 64, 64},
@@ -819,7 +850,9 @@ void layout() {
         const int bits = gs::bits_per_pixel(page.psm) / 4;
         bool inside = true;
 
+        // Every pixel of the page.
         for (int y = 0; y < page.height; ++y) {
+            // Each pixel of the row.
             for (int x = 0; x < page.width; ++x) {
                 const std::uint64_t a = nibble_address(page.psm, x, y, 0, 2);
 
@@ -838,6 +871,7 @@ void layout() {
     const int h = 64;
     std::vector<std::uint8_t> texture(static_cast<std::size_t>(w * h));
 
+    // An 8-bit pattern that differs from row to row.
     for (std::size_t i = 0; i < texture.size(); ++i) {
         texture[i] = static_cast<std::uint8_t>((i * 7 + i / 128) & 0xFF);
     }
@@ -852,6 +886,7 @@ void layout() {
     // The same for 4-bit through 16-bit.
     std::vector<std::uint8_t> t4(128 * 128 / 2);
 
+    // A 4-bit pattern that differs in every byte.
     for (std::size_t i = 0; i < t4.size(); ++i) {
         t4[i] = static_cast<std::uint8_t>(i * 13);
     }
@@ -870,10 +905,11 @@ void layout() {
     CHECK(t8h[0] == 0xAB);
     CHECK(t8h[5] == 0xCD);
     // PSMZ24 is three bytes a pixel in its raster and the low three of a 32-bit slot, as PSMCT24:
-    // a 32-bit rectangle read as one is exactly its raster (8 x 16 is 384 bytes; the last pixel
-    // once wrote a byte past it), and back again leaves the slots' top bytes empty.
+    // a 32-bit rectangle read as one is exactly its raster (8 x 16 is 384 bytes, and the last pixel
+    // writes no byte past it), and back again leaves the slots' top bytes empty.
     std::vector<std::uint8_t> z32(8 * 16 * 4);
 
+    // Each pixel's three depth bytes vary, and its top byte is empty.
     for (std::size_t i = 0; i < z32.size(); ++i) {
         z32[i] = static_cast<std::uint8_t>(i % 4 == 3 ? 0 : i * 5 + 1);
     }
@@ -883,7 +919,9 @@ void layout() {
     CHECK(z24.size() == 8 * 16 * 3);
     bool packed = true;
 
+    // Every pixel of the rectangle.
     for (std::size_t p = 0; p < 8 * 16; ++p) {
+        // Its three depth bytes.
         for (std::size_t b = 0; b < 3; ++b) {
             packed = packed && z24[p * 3 + b] == z32[p * 4 + b];
         }
@@ -893,6 +931,7 @@ void layout() {
     CHECK(reinterpret(z24, gs::kPsmz24, 8, 16, 1, gs::kPsmz32, 8, 16, 1) == z32);
 }
 
+// Returns an upload of `w` x `h` pixels in `psm` at block `dbp`, its buffer as wide as it needs.
 ImageUpload upload(
     std::uint32_t dbp,
     std::uint8_t psm,
@@ -912,6 +951,8 @@ ImageUpload upload(
     return u;
 }
 
+// Returns the TEX0 of a `tw` x `th` (log 2) texture in `psm` at block `tbp`, its colour
+// component on, with a 32-bit palette at `cbp`.
 gs::Tex0 tex0(
     std::uint32_t tbp, std::uint8_t psm, std::uint32_t tw, std::uint32_t th, std::uint32_t cbp = 0
 ) {
@@ -929,6 +970,8 @@ gs::Tex0 tex0(
     return t;
 }
 
+// Checks the pool's identities: one handle per texture and format, re-converted on a new upload,
+// dropped after a while unless it is an asset.
 void pool() {
     TexturePool textures;
 
@@ -941,6 +984,7 @@ void pool() {
     // A 32-bit texture sent as itself.
     std::vector<std::uint8_t> pixels(4 * 4 * 4);
 
+    // Each byte its own index.
     for (std::size_t i = 0; i < pixels.size(); ++i) {
         pixels[i] = static_cast<std::uint8_t>(i);
     }
@@ -985,6 +1029,7 @@ void pool() {
     // The same 8-bit texture sent as 32-bit pixels (the swizzled case).
     std::vector<std::uint8_t> t8(128 * 64);
 
+    // Each byte its index modulo a prime, so the pattern does not repeat with the rows.
     for (std::size_t i = 0; i < t8.size(); ++i) {
         t8[i] = static_cast<std::uint8_t>(i % 251);
     }
@@ -1035,6 +1080,7 @@ void pool() {
     // Conversions nobody uses are dropped after a while; assets stay.
     const std::size_t before = textures.size();
 
+    // Enough frames for an unused conversion to be dropped.
     for (std::uint32_t i = 0; i <= TexturePool::kKeepFrames; ++i) {
         textures.end_frame();
     }
@@ -1055,7 +1101,9 @@ void glyph_fields() {
     auto page = [](int glyph_x, int glyph_y) {
         std::vector<std::uint8_t> pixels(256 * 128 * 4);
 
+        // A 6 x 12 glyph at (glyph_x, glyph_y).
         for (int y = glyph_y; y < glyph_y + 12; ++y) {
+            // Each texel of the row.
             for (int x = glyph_x; x < glyph_x + 6; ++x) {
                 pixels[static_cast<std::size_t>((y * 256 + x) * 4 + 3)] = 0x80;
             }
@@ -1072,6 +1120,7 @@ void glyph_fields() {
 
     CHECK(digits_field != digits);
 
+    // Enough frames for the unused page to be dropped while its field is kept.
     for (std::uint32_t i = 0; i <= TexturePool::kKeepFrames; ++i) {
         // The field is drawn (and kept) while the page itself goes unused, so that the page's
         // handle is the one given again.
@@ -1106,6 +1155,7 @@ void resting_fields() {
         return textures.add(image, AlphaScale::Gs, std::format("font {}", glyph_x));
     };
     auto drop_all = [&textures] {
+        // Enough frames for every unused field to be dropped.
         for (std::uint32_t i = 0; i <= TexturePool::kKeepFrames; ++i) {
             textures.end_frame();
         }
@@ -1125,6 +1175,7 @@ void resting_fields() {
     // More pages than rest: the first one's field is made again.
     drop_all();
 
+    // One more page than the pool keeps fields at rest for.
     for (int x = 4; x < 4 + static_cast<int>(TexturePool::kRestingFields); ++x) {
         textures.distance_field(font(x));
         drop_all();
@@ -1136,13 +1187,13 @@ void resting_fields() {
     CHECK(textures.fields_made() == before + 1);
 }
 
-// Sizes no texture the chip samples can have: an empty image, not an allocation. In 0.8.0 a
-// garbage TEX0 (an unknown format, 32768 x 16384 texels) reached convert(), whose blank image for
-// an unknown format computed w * h * 4 in int: -2^31, which operator new was asked for as
-// 2^64 - 2^31 bytes (std::bad_alloc after 22 minutes on Kerwan, crash report 2026-10-19).
+// Sizes no texture the chip samples can have: an empty image, not an allocation. A garbage TEX0
+// (an unknown format, 32768 x 16384 texels) reaching convert() would make its blank image's
+// w * h * 4 in int -2^31, which operator new would be asked for as 2^64 - 2^31 bytes.
 void absurd_sizes() {
     const std::vector<std::uint8_t> none;
 
+    // Every format, and one the chip does not have.
     for (const int psm_value :
          {int{gs::kPsmct32}, int{gs::kPsmct16}, int{gs::kPsmt8}, int{gs::kPsmt4}, 0x3F}) {
         const auto psm = static_cast<std::uint8_t>(psm_value);
@@ -1186,7 +1237,9 @@ void long_session() {
     auto page = [](std::uint32_t n) {
         std::vector<std::uint8_t> pixels(32 * 16 * 4);
 
+        // Each of the 16 bits draws a glyph when it is set.
         for (int bit = 0; bit < 16; ++bit) {
+            // A clear bit draws nothing.
             if ((n >> bit & 1u) == 0) {
                 continue;
             }
@@ -1194,7 +1247,9 @@ void long_session() {
             const int gx = (bit % 8) * 4;
             const int gy = (bit / 8) * 8;
 
+            // The glyph's 2 x 5 stroke inside its 4 x 8 cell.
             for (int y = gy + 1; y < gy + 6; ++y) {
+                // Each texel of the row.
                 for (int x = gx + 1; x < gx + 3; ++x) {
                     pixels[static_cast<std::size_t>((y * 32 + x) * 4 + 3)] = 0x80;
                 }
@@ -1221,6 +1276,7 @@ void long_session() {
     constexpr std::uint32_t kFrames = 2000;  // about 33 seconds at 60 a second
     std::size_t most = 0;
 
+    // Two thousand frames, each with new glyphs.
     for (std::uint32_t frame = 1; frame <= kFrames; ++frame) {
         textures.upload(upload(0x600, gs::kPsmct32, 32, 16, page(frame)));
         const TextureHandle text = textures.resolve(glyphs, texa);
@@ -1271,7 +1327,9 @@ void inside_and_loaded() {
     // page, lines 32 to 63.
     ImageUpload big{0x200, 1, gs::kPsmct32, 0, 0, 64, 64, std::vector<std::uint8_t>(64 * 64 * 4)};
 
+    // Each line's red is its number, so the second page starts at red 32.
     for (int y = 0; y < 64; ++y) {
+        // Each pixel of the line.
         for (int x = 0; x < 64; ++x) {
             big.data[static_cast<std::size_t>((y * 64 + x) * 4)] = static_cast<std::uint8_t>(y);
             big.data[static_cast<std::size_t>((y * 64 + x) * 4 + 3)] = 0x80;
@@ -1283,6 +1341,7 @@ void inside_and_loaded() {
 
     CHECK(inner != textures.placeholder());
 
+    // The texels are only there when the texture was found.
     if (inner != textures.placeholder()) {
         CHECK(textures.image(inner).texel(0, 0) == rgba(32, 0, 0, 0x80));
         CHECK(textures.image(inner).texel(5, 31) == rgba(63, 0, 0, 0x80));
@@ -1296,6 +1355,7 @@ void inside_and_loaded() {
     auto clut = [](std::uint8_t red) {
         ImageUpload c{0x300, 1, gs::kPsmct32, 0, 0, 16, 16, std::vector<std::uint8_t>(16 * 16 * 4)};
 
+        // All 256 entries of one red.
         for (std::size_t i = 0; i < 256; ++i) {
             c.data[i * 4] = red;
             c.data[i * 4 + 3] = 0x80;
@@ -1319,7 +1379,9 @@ void inside_and_loaded() {
     // upload at 0x340, pixels 8 to 15 of its first two rows.
     ImageUpload sheet{0x340, 1, gs::kPsmct32, 0, 0, 64, 32, std::vector<std::uint8_t>(64 * 32 * 4)};
 
+    // Each pixel's green is its column, so the CLUT's entries read 8 to 15.
     for (int y = 0; y < 32; ++y) {
+        // Each pixel of the row.
         for (int x = 0; x < 64; ++x) {
             sheet.data[static_cast<std::size_t>((y * 64 + x) * 4 + 1)] =
                 static_cast<std::uint8_t>(x);
@@ -1335,6 +1397,7 @@ void inside_and_loaded() {
     CHECK(textures.image(four).texel(1, 0) == rgba(0, 9, 0, 0x80));
 }
 
+// Checks that uploads the pool caches convert the same as uploads converted each time.
 void cached_uploads() {
     TexturePool reference, cached;
     const gs::Texa texa{0, false, 0x80};
@@ -1398,25 +1461,33 @@ void cached_uploads() {
     // Every shape/addressing field participates in reuse, not just bytes.
     auto shape = a;
 
+    // Six fields, each changed alone.
     for (unsigned field = 0; field < 6; ++field) {
         shape = a;
 
+        // The field this round changes.
         switch (field) {
+            // The buffer width.
             case 0:
                 shape.dbw = 2;
                 break;
+            // The pixel format.
             case 1:
                 shape.dpsm = gs::kPsmct16;
                 break;
+            // The left edge.
             case 2:
                 shape.x = 1;
                 break;
+            // The top edge.
             case 3:
                 shape.y = 1;
                 break;
+            // The width.
             case 4:
                 shape.width = 32;
                 break;
+            // The height.
             case 5:
                 shape.height = 16;
                 break;
@@ -1433,7 +1504,8 @@ bool save_dump_marker(const std::filesystem::path& file, const Rgba8Image&) {
     return std::ofstream(file).put('x').good();
 }
 
-// Checks a draw's export after an invisible draw of identical pixels populated the conversion cache.
+// Checks a draw's export after an invisible draw of identical pixels populated the conversion
+// cache.
 bool empty_alpha_upload_is_dumped(const gs::Tex0& sample, const gs::Alpha* blend) {
     namespace fs = std::filesystem;
     const fs::path root = fs::temp_directory_path() / "openrac_empty_alpha_dump_test";
@@ -1491,7 +1563,8 @@ void test_empty_alpha_draw_modes() {
     CHECK(empty_alpha_upload_is_dumped(sample, &source_over));
 }
 
-// Keeps a settled empty-alpha live upload filtered, while allowing a later visible draw to export it.
+// Keeps a settled empty-alpha live upload filtered, while allowing a later visible draw to export
+// it.
 void test_settled_empty_alpha_upload() {
     namespace fs = std::filesystem;
     const fs::path root = fs::temp_directory_path() / "openrac_settled_empty_alpha_dump_test";
@@ -1529,6 +1602,7 @@ void test_settled_empty_alpha_upload() {
     CHECK(!error);
 }
 
+// Checks that the particle pass's cache decodes each pair once a pass, and anew after RAM changes.
 void particle_pass_cache() {
     // A pass sees immutable RAM. Equal pixels with different palettes and
     // equal palettes with different pixels must resolve independently.
@@ -1542,6 +1616,7 @@ void particle_pass_cache() {
     const auto decode = [&](std::uint32_t pixels, std::uint32_t palette) {
         ++calls;
 
+        // Null and out-of-range addresses have nothing to decode.
         if (!pixels || !palette || pixels + 1024 > memory.size()
             || palette + 1024 > memory.size()) {
             return 0u;
@@ -1556,21 +1631,25 @@ void particle_pass_cache() {
     };
     std::uint32_t previous = 0;
 
+    // Three passes, with RAM changed between them.
     for (unsigned pass = 0; pass < 3; ++pass) {
         openrac::game::ParticleTextureCache cache;
         const unsigned before = calls;
         std::vector<std::uint32_t> actual;
 
+        // Each pair of the pass, in order.
         for (const auto& [pixels, palette] : pairs) {
             actual.push_back(cache.resolve(pixels, palette, decode));
         }
 
         CHECK(calls - before == 5);
 
+        // A cached pair gives what decoding it again gives.
         for (std::size_t i = 0; i < actual.size(); ++i) {
             CHECK(actual[i] == decode(pairs[i].first, pairs[i].second));
         }
 
+        // After the first pass RAM has changed, so the first pair's result is new.
         if (pass) {
             CHECK(actual[0] != previous);
         }
@@ -1589,6 +1668,7 @@ void thin_glyph_marks() {
 
     font.set_texel(3, 3, rgba(0x80, 0x80, 0x80, 0x80));  // a dot
 
+    // A vertical stroke one texel wide.
     for (int y = 6; y < 14; ++y) {
         font.set_texel(10, y, rgba(0x80, 0x80, 0x80, 0x80));  // a one-texel stroke
     }

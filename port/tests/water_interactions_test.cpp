@@ -1,5 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
+//
+// Water pushed by projectiles: which moby classes the rac1 profile counts as water projectiles, the
+// sweeps frontend/water_interactions.h makes from them, and the coarse contact test of
+// enhanced/renderer/water_impulse_contact.h. The class ids are the profile's own table, from
+// extractor/moby_classes.tsv; the positions and sizes are picked on either side of a contact.
 #include <limits>
 
 #include "enhanced/renderer/water_impulse_contact.h"
@@ -7,14 +12,18 @@
 #include "tests/check.h"
 using namespace openrac;
 
+// Runs the checks for both rac1 regions, then the contact test on a small made-up coast.
 int main() {
+    // PAL and NTSC share these classes, so both give the same answers.
     for (const auto region : {"rac1-pal", "rac1-ntsc"}) {
         const auto& profile = host::game_profile(region);
 
+        // A thrown bomb, the homing shot and others the profile lists.
         for (int projectile : {121, 305, 153, 172, 41}) {
             CHECK(profile.water_projectile(projectile));
         }
 
+        // No class, and classes the profile leaves out.
         for (int other : {0, 695, 168, 192, 226}) {
             CHECK(!profile.water_projectile(other));
         }
@@ -36,6 +45,7 @@ int main() {
         frontend::water_projectile_impulses(profile, std::array{old}, std::array{old}, impulses);
         CHECK(impulses.empty());
 
+        // A jump too far, or a position that is not a number, makes no sweep.
         for (const auto value : {100.f, std::numeric_limits<float>::quiet_NaN()}) {
             current.matrix[14] = value;
             frontend::water_projectile_impulses(
@@ -65,6 +75,7 @@ int main() {
         CHECK(impulses.size() == renderer::kWaterImpulseLimit);
     }
 
+    // One body of 4 by 4 cells at the origin; the coast's first value is a cell's height plus 512.
     std::array<std::array<float, 4>, 5> bodies{};
 
     bodies[1][3] = bodies[2][3] = 4;

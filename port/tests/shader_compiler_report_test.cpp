@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
 //
-// Build summaries count unique executable variants independently of recipe requests and stage markers.
+// Build summaries count unique executable variants independently of recipe requests and stage
+// markers.
 #include <cstdio>
 #include <exception>
 
@@ -46,6 +47,7 @@ int run_tests() {
 }  // namespace
 
 int main() {
+    // An exception from the report fails the test with its message instead of aborting the run.
     try {
         return run_tests();
     } catch (const std::exception& error) {

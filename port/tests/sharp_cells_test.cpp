@@ -4,6 +4,7 @@
 // The 2D layer's sharper cells (renderer/textures/sharp_cells.h) of several owners: the built-ins'
 // and each mod's pages kept apart, the matching pages of one scale drawn together, the first on
 // top, and one owner's change leaving the others'.
+// The textures and pictures are made up; each expected red is a grey or texel value set below.
 #include <cstdint>
 #include <cstdio>
 #include <memory>
@@ -16,6 +17,7 @@ namespace sharp = openrac::renderer::sharp_cells;
 
 namespace {
 
+// The test texture's size in texels.
 constexpr int kWidth = 8;
 constexpr int kHeight = 4;
 
@@ -23,7 +25,9 @@ constexpr int kHeight = 4;
 std::vector<std::uint8_t> texture() {
     std::vector<std::uint8_t> t(kWidth * kHeight * 4);
 
+    // Every row of the texture.
     for (int y = 0; y < kHeight; ++y) {
+        // Every texel of the row.
         for (int x = 0; x < kWidth; ++x) {
             std::uint8_t* p = &t[static_cast<std::size_t>((y * kWidth + x) * 4)];
 
@@ -43,7 +47,9 @@ sharp::Page page(int x, int y, int scale, std::uint8_t grey) {
     sharp::Cell c{x, y, 2, 2, {}, {}, {}, {}, {}};
     const std::vector<std::uint8_t> t = texture();
 
+    // The cell's two rows.
     for (int dy = 0; dy < 2; ++dy) {
+        // The cell's two texels in the row.
         for (int dx = 0; dx < 2; ++dx) {
             const std::uint8_t* p = &t[static_cast<std::size_t>(((y + dy) * kWidth + x + dx) * 4)];
 
@@ -61,6 +67,8 @@ int red(const sharp::Picture& p, int x, int y) {
     return p.pixels[static_cast<std::size_t>((y * p.width + x) * 4)];
 }
 
+// Checks that the built-ins' and each mod's pages are kept apart, and one owner's change leaves the
+// others'.
 void owners_are_kept_apart() {
     const std::vector<std::uint8_t> t = texture();
     int first = 0, second = 0;
@@ -99,6 +107,7 @@ void owners_are_kept_apart() {
     CHECK(!sharp::picture(kWidth, kHeight, t.data(), big));
 }
 
+// Checks that the first owner to set its pages is on top, and a changed texel drops only its page.
 void the_first_is_drawn_on_top() {
     const std::vector<std::uint8_t> t = texture();
     int first = 0, second = 0;
@@ -184,7 +193,9 @@ void glyphs_from_an_atlas() {
     // A pack's picture of it, twice as big.
     std::vector<std::uint8_t> packed(8 * 4 * 4, 0);
 
+    // The pack's picture's top left 4 x 4 is the red square, twice its 2 x 2 size.
     for (int y = 0; y < 4; ++y) {
+        // Each texel of the row.
         for (int x = 0; x < 4; ++x) {
             std::uint8_t* t = &packed[static_cast<std::size_t>((y * 8 + x) * 4)];
 
@@ -201,6 +212,7 @@ void glyphs_from_an_atlas() {
     c.glyphs = {{2, 0, 2, 2, 0.0f, 0.0f, 4.0f, 4.0f}, {0, 0, 2, 2, 1.0f, 1.0f, 2.0f, 2.0f}};
     std::vector<std::uint8_t> cell(8 * 8 * 4, 0);
 
+    // The cell starts grey and half opaque everywhere.
     for (std::size_t i = 0; i < cell.size(); i += 4) {
         cell[i] = cell[i + 1] = cell[i + 2] = 60;
         cell[i + 3] = 0x80;
@@ -211,7 +223,9 @@ void glyphs_from_an_atlas() {
         return &cell[static_cast<std::size_t>((y * 8 + x) * 4)];
     };
 
+    // Every pixel of the cell: the red square's glyph lands in the middle, the rest stays grey.
     for (int y = 0; y < 8; ++y) {
+        // Each pixel of the row.
         for (int x = 0; x < 8; ++x) {
             const bool red = x >= 2 && x < 6 && y >= 2 && y < 6;
 
@@ -249,6 +263,7 @@ void a_pack_key_replaces_the_game_key() {
     c.glyphs = {{0, 0, 2, 2, 0.0f, 0.0f, 2.0f, 2.0f, true}};
     std::vector<std::uint8_t> cell(4 * 4 * 4, 0);
 
+    // The cell starts as the game's key, grey and half opaque.
     for (std::size_t i = 0; i < cell.size(); i += 4) {
         cell[i] = cell[i + 1] = cell[i + 2] = 60;
         cell[i + 3] = 0x80;
@@ -268,8 +283,8 @@ void a_pack_key_replaces_the_game_key() {
     CHECK(kept == game);
 }
 
-// A pack's glyph atlas: a square it leaves clear takes the glyph from the pack's picture of the game
-// font, else from the dump's atlas; a plate it leaves clear stays clear; what it draws stays.
+// A pack's glyph atlas: a square it leaves clear takes the glyph from the pack's picture of the
+// game font, else from the dump's atlas; a plate it leaves clear stays clear; what it draws stays.
 void a_pack_atlas_fills_what_it_leaves_out() {
     // An atlas of two 12 x 12 squares: a letter (from font cell 0) and a sign, then a plate.
     const auto atlas = std::make_shared<sharp::Picture>(
@@ -278,6 +293,7 @@ void a_pack_atlas_fills_what_it_leaves_out() {
     auto shown = std::make_shared<sharp::Picture>(*atlas);
 
     // The dump's atlas: every square grey.
+    // Each pixel's colour bytes, three before its alpha.
     for (std::size_t i = 3; i < shown->pixels.size(); i += 4) {
         shown->pixels[i - 3] = shown->pixels[i - 2] = shown->pixels[i - 1] = 90;
         shown->pixels[i] = 128;
@@ -311,6 +327,7 @@ void a_pack_atlas_fills_what_it_leaves_out() {
     // The pack's atlas draws only the sign: the letter comes from the dump, the plate stays clear.
     sharp::Picture packed{36, 12, std::vector<std::uint8_t>(36 * 12 * 4, 0)};
 
+    // A vertical line in the middle of the sign's square.
     for (int y = 2; y < 10; ++y) {
         packed.pixels[static_cast<std::size_t>((y * 36 + 18) * 4)] = 255;
         packed.pixels[static_cast<std::size_t>((y * 36 + 18) * 4 + 3)] = 128;
@@ -326,7 +343,9 @@ void a_pack_atlas_fills_what_it_leaves_out() {
     // square is drawn from it, large enough for its texels, white with a grey edge after it.
     sharp::Picture hd{64, 32, std::vector<std::uint8_t>(64 * 32 * 4, 0)};
 
+    // Every row of the pack's font.
     for (int y = 0; y < 32; ++y) {
+        // The left half of the glyph's 32 pixels.
         for (int x = 0; x < 16; ++x) {
             hd.pixels[static_cast<std::size_t>((y * 64 + x) * 4 + 3)] = 128;
         }

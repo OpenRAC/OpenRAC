@@ -18,10 +18,14 @@ namespace {
 
 using namespace openrac::platform;
 
+// Returns the first of `touch`'s controls of `kind`, and of `button` when it is a button; the
+// first control, with a message, when there is none.
 const TouchControl& control(
     const TouchPad& touch, TouchControl::Kind kind, Button button = Button::Cross
 ) {
+    // Each control in its order; the first that matches is the one.
     for (const TouchControl& c : touch.controls()) {
+        // A button must also be the button asked for; other kinds match by kind alone.
         if (c.kind == kind && (kind != TouchControl::Kind::Button || c.button == button)) {
             return c;
         }
@@ -32,6 +36,7 @@ const TouchControl& control(
     return touch.controls()[0];
 }
 
+// Returns the pad `touch` makes of the fingers it holds.
 Pad read(const TouchPad& touch) {
     Pad pad;
 
@@ -39,8 +44,11 @@ Pad read(const TouchPad& touch) {
     return pad;
 }
 
+// Returns the control that plays the action `id`, or null when none does.
 const TouchControl* action(const TouchPad& touch, std::string_view id) {
+    // Each control in its order; the first that matches is the one.
     for (const TouchControl& c : touch.controls()) {
+        // This control plays the action asked for.
         if (c.action == id) {
             return &c;
         }
@@ -49,6 +57,7 @@ const TouchControl* action(const TouchPad& touch, std::string_view id) {
     return nullptr;
 }
 
+// Returns an action `id`, drawn with the icon of the same name, that presses `press` at `size`.
 TouchAction act(std::string id, std::uint16_t press, TouchSize size = TouchSize::Medium) {
     TouchAction a;
 
@@ -60,6 +69,7 @@ TouchAction act(std::string id, std::uint16_t press, TouchSize size = TouchSize:
     return a;
 }
 
+// Returns the pad's bit of button `b`.
 constexpr auto bit = [](Button b) {
     return static_cast<std::uint16_t>(b);
 };
@@ -279,6 +289,7 @@ void steer_and_dpad() {
     // The d-pad: no stick, four arms where it was.
     bool stick = false;
 
+    // Any left stick among the controls means the stick is still there.
     for (const TouchControl& c : touch.controls()) {
         stick = stick || c.kind == TouchControl::Kind::LeftStick;
     }
@@ -905,7 +916,9 @@ int main() {
     CHECK(pressed.buttons == Pad{}.buttons);
     CHECK(pressed.left_x == Pad{}.left_x && pressed.left_y == Pad{}.left_y);
 
+    // Every menu control of the editing screen.
     for (std::size_t i = 0; i < menu.controls().size(); ++i) {
+        // Only the menu controls are held while editing.
         if (menu.controls()[i].kind == TouchControl::Kind::Menu) {
             CHECK(menu.held(i));
         }
@@ -927,6 +940,7 @@ int main() {
 
     camera.set_aspect(2.0f);
 
+    // No control the pad shows is the R3 button.
     for (const TouchControl& c : camera.controls()) {
         CHECK(c.kind != TouchControl::Kind::Button || c.button != Button::R3);
     }
@@ -939,6 +953,7 @@ int main() {
     CHECK(read(camera).right_x == kStickCentre);
     camera.finger_move(1, 0.6f + 0.06f, 0.4f);  // right, 0.12 heights: all the way
 
+    // 60 frames of 16 ms: the finger held for a second.
     for (int frame = 1; frame <= 60; ++frame) {
         camera.idle(1016 + 16 * static_cast<std::uint64_t>(frame));  // held there a second
     }
@@ -997,9 +1012,10 @@ int main() {
     CHECK(pad.right_y > kStickCentre);
     camera.release_all();
 
-    // No control covers another's, up to the pad's own size and on any screen's shape; the shoulders sit
-    // below the top edge, where the game draws its health and bolts.
+    // No control covers another's, up to the pad's own size and on any screen's shape; the
+    // shoulders sit below the top edge, where the game draws its health and bolts.
     for (const float aspect : {4.0f / 3.0f, 16.0f / 9.0f, 2.0f, 2.4f}) {
+        // Every size the player may pick.
         for (const float scale : {TouchPad::kMinScale, TouchPad::kDefaultScale, 1.0f}) {
             TouchPad shape;
 
@@ -1008,11 +1024,14 @@ int main() {
             shape.set_menu_button(true);
             const auto all = shape.controls();
 
+            // Each pair of controls once.
             for (std::size_t i = 0; i < all.size(); ++i) {
+                // Each control after the first of the pair.
                 for (std::size_t j = i + 1; j < all.size(); ++j) {
                     const TouchControl& a = all[i];
                     const TouchControl& b = all[j];
 
+                    // A group's own controls are laid out together and may touch.
                     if (a.group == b.group) {
                         continue;  // a group's own controls are laid out together
                     }

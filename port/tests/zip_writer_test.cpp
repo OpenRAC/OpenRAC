@@ -5,6 +5,7 @@
 // read back field by field, a deflated entry kept and one that deflating would grow stored.
 // test_an_empty_file_is_stored_without_deflating is a characterisation test written before
 // archive() is split: it pins today's behaviour.
+// The offsets and signatures read back are the zip format's own (documented: PKWARE's APPNOTE).
 
 #include <cstdint>
 #include <span>
@@ -19,18 +20,22 @@ namespace {
 
 namespace zip = openrac::zip_writer;
 
+// Returns the bytes of `text`.
 std::vector<std::uint8_t> bytes(std::string_view text) {
     return {text.begin(), text.end()};
 }
 
+// Returns the little-endian 16-bit field at `at` of `b`.
 std::uint32_t read16(const std::vector<std::uint8_t>& b, std::size_t at) {
     return static_cast<std::uint32_t>(b[at] | b[at + 1] << 8);
 }
 
+// Returns the little-endian 32-bit field at `at` of `b`.
 std::uint32_t read32(const std::vector<std::uint8_t>& b, std::size_t at) {
     return read16(b, at) | read16(b, at + 2) << 16;
 }
 
+// Checks that the CRC-32 is zlib's: the standard check value, and 0 for no bytes.
 void crc() {
     CHECK(zip::crc32(bytes("123456789")) == 0xCBF43926u);
     CHECK(zip::crc32({}) == 0u);
@@ -46,6 +51,7 @@ std::vector<std::uint8_t> grow(std::span<const std::uint8_t> data) {
     return std::vector<std::uint8_t>(data.size() + 5, 0);
 }
 
+// Checks that stored entries read back field by field, with the directory and end record.
 void stored() {
     const std::vector<zip::Entry> entries =
         {{"a.md", bytes("report")}, {"b/c.jsonl", bytes("{}\n")}};
@@ -82,6 +88,7 @@ void stored() {
     );
 }
 
+// Checks that a deflated entry is kept, and one that deflating would grow is stored.
 void deflated() {
     const std::vector<zip::Entry> entries = {{"x", std::vector<std::uint8_t>(100, 'x')}};
     const std::vector<std::uint8_t> b = zip::archive(entries, halve);

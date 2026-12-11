@@ -18,10 +18,12 @@ using openrac::renderer::EffectVertex;
 // x, y and z as they are, w always 1: the planes sit at +-1.
 constexpr std::array<float, 16> kClip = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
 
+// Returns a vertex at (`x`, `y`, `z`) with no texture coordinates and the colour `rgba`.
 EffectVertex at(float x, float y, float z, std::uint32_t rgba = 0x80808080) {
     return {x, y, z, 0, 0, rgba};
 }
 
+// Returns what clip_strip_triangle makes of `triangle` against the planes at +-1.
 std::vector<EffectVertex> cut(const std::array<EffectVertex, 3>& triangle) {
     std::vector<EffectVertex> out;
 
@@ -50,6 +52,7 @@ int main() {
         CHECK(out.size() == 6);
         bool inside = true;
 
+        // Every vertex of the fan has to sit on or inside x = w.
         for (const EffectVertex& v : out) {
             inside = inside && v.x <= 1.0001f;
         }
@@ -59,6 +62,7 @@ int main() {
         // cut to 191 (0xBF).
         bool half = false;
 
+        // One vertex of the fan has to carry the halfway colour.
         for (const EffectVertex& v : out) {
             half = half
                    || (v.x > 0.999f && v.y == 0.0f && (v.rgba & 0xFF) == 0x40
@@ -73,6 +77,7 @@ int main() {
         CHECK(out.size() == 6);
         bool near = true;
 
+        // Every vertex of the fan has to sit on or inside the near plane.
         for (const EffectVertex& v : out) {
             near = near && v.z >= -1.0001f;
         }

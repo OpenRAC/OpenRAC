@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
 //
-// Texture packs (renderer/textures/texture_pack.h): names by hash, replacement at any size, the dump,
-// animated replacements (frame by tick, the folder and GIF loaders) and the dump's cycle groups.
+// Texture packs (renderer/textures/texture_pack.h): names by hash, replacement at any size, the
+// dump, animated replacements (frame by tick, the folder and GIF loaders) and the dump's cycle
+// groups. The pictures and hashes are made up in the test; the frames, ticks and reads expected
+// follow from the pack's documented rules.
 #include <cstdint>
 #include <filesystem>
 #include <format>
@@ -29,6 +31,7 @@ std::map<std::string, Rgba8Image>& disk() {
     return files;
 }
 
+// Reads `file` from the fake disk by its name; nothing when it is not there.
 std::optional<Rgba8Image> load(const fs::path& file) {
     const auto found = disk().find(file.filename().string());
 
@@ -46,9 +49,11 @@ bool save(const fs::path& file, const Rgba8Image& image) {
     return true;
 }
 
+// Returns a `w` x `h` picture, opaque, all of red `red`.
 Rgba8Image solid(int w, int h, std::uint8_t red) {
     Rgba8Image image(w, h);
 
+    // Each pixel's red and alpha bytes.
     for (std::size_t i = 0; i < image.pixels.size(); i += 4) {
         image.pixels[i] = red;
         image.pixels[i + 3] = 255;
@@ -64,6 +69,7 @@ std::map<std::string, Rgba8Image>& frames_on_disk() {
     return files;
 }
 
+// Reads `file` from the frames on the fake disk by its whole path; nothing when it is not there.
 std::optional<Rgba8Image> load_frame(const fs::path& file) {
     const auto found = frames_on_disk().find(file.string());
 
@@ -75,6 +81,7 @@ std::optional<Rgba8Image> load_frame(const fs::path& file) {
 std::optional<texture_pack::Animation> load_gif(const fs::path&) {
     texture_pack::Animation gif;
 
+    // Three frames of 50 ms each, red 1, 2 and 3.
     for (const std::uint8_t red : {std::uint8_t{1}, std::uint8_t{2}, std::uint8_t{3}}) {
         gif.frames.push_back(solid(4, 4, red));
         gif.durations_us.push_back(50000);
@@ -98,6 +105,7 @@ texture_pack::Animation ticks(std::size_t count, texture_pack::AnimationMode mod
 void write_frames(const fs::path& folder, int count, int side) {
     fs::create_directories(folder);
 
+    // Frames are numbered from 1, as a pack's folder has them.
     for (int i = 1; i <= count; ++i) {
         const fs::path file = folder / std::format("{:04}.png", i);
 
@@ -112,6 +120,7 @@ void check_frame_at() {
     const auto loop = ticks(3, AnimationMode::Loop);
     std::vector<std::size_t> seen;
 
+    // Seven ticks of a loop of three.
     for (std::uint64_t t = 0; t < 7; ++t) {
         seen.push_back(texture_pack::frame_at(loop, t));
     }
@@ -122,6 +131,7 @@ void check_frame_at() {
 
     seen.clear();
 
+    // Nine ticks of a pingpong of four.
     for (std::uint64_t t = 0; t < 9; ++t) {
         seen.push_back(texture_pack::frame_at(ping, t));
     }
@@ -247,6 +257,7 @@ void check_cycles(const fs::path& root) {
     std::optional<std::vector<std::uint64_t>> cycle;
     std::uint64_t frame = 0;
 
+    // The first slot shows a cycle of three, starting after two repeats.
     for (const std::uint64_t hash : {7, 7, 5, 5, 9, 7, 5, 9, 7}) {
         // A slot showing 7, 5, 9 and over again; reported once, when seen twice.
         if (auto found = watch.see(1, hash, frame += 3)) {
@@ -259,7 +270,9 @@ void check_cycles(const fs::path& root) {
     // A pingpong lists its middle frame twice.
     std::optional<std::vector<std::uint64_t>> ping;
 
+    // The second slot shows a pingpong of three.
     for (const std::uint64_t hash : {1, 2, 3, 2, 1, 2, 3, 2, 1}) {
+        // The cycle is reported once it is seen twice.
         if (auto found = watch.see(2, hash, frame += 3)) {
             ping = found;
         }
@@ -269,11 +282,13 @@ void check_cycles(const fs::path& root) {
     // Changes too far apart, or new textures every time (a fade), are no cycle.
     bool any = false;
 
+    // The third slot changes too slowly to be a cycle.
     for (const std::uint64_t hash : {1, 2, 1, 2, 1}) {
         frame += texture_pack::CycleWatch::kMaxFrameGap + 1;
         any = any || watch.see(3, hash, frame).has_value();
     }
 
+    // The fourth slot shows a new texture each time.
     for (std::uint64_t hash = 100; hash < 200; ++hash) {
         any = any || watch.see(4, hash, frame += 3).has_value();
     }
@@ -283,6 +298,7 @@ void check_cycles(const fs::path& root) {
         any = any || watch.see(5, hash, ++frame).has_value();
     }
 
+    // The sixth slot holds two textures in the same tick, eight ticks running.
     for (int tick = 0; tick < 8; ++tick) {
         frame += 3;
         any = any || watch.see(6, 1, frame).has_value() || watch.see(6, 2, frame).has_value();
@@ -339,6 +355,7 @@ void check_live(const fs::path& root) {
 
     // A cycle's frames come back (made again after being dropped): only its new ones count.
     for (int round = 0; round < 20; ++round) {
+        // Twenty rounds of a cycle of 32 textures.
         for (std::uint64_t hash = 1; hash <= 32; ++hash) {
             any = any || watch.see(2, hash, tick += 2).live;
         }
@@ -382,12 +399,14 @@ void check_live(const fs::path& root) {
 // Fake KTX2 and SVG readers: a KTX2 is red 100, with one level of blocks in the format asked, an
 // SVG red 50 at the size asked; a file whose name holds "bad" cannot be read.
 std::optional<texture_pack::Picture> load_ktx2(const fs::path& file, BlockFormat blocks) {
+    // A name with "bad" in it stands for a file that cannot be read.
     if (file.string().find("bad") != std::string::npos) {
         return std::nullopt;
     }
 
     texture_pack::Picture picture{solid(4, 4, 100), nullptr};
 
+    // Blocks are only made when the caller asked for a block format.
     if (blocks != BlockFormat::None) {
         auto compressed = std::make_shared<CompressedImage>();
 
@@ -401,6 +420,7 @@ std::optional<texture_pack::Picture> load_ktx2(const fs::path& file, BlockFormat
     return picture;
 }
 
+// Returns an SVG drawn at `width` x `height`, red 50; nothing when the name holds "bad".
 std::optional<Rgba8Image> load_svg(const fs::path& file, int width, int height) {
     return file.string().find("bad") != std::string::npos
                ? std::nullopt
@@ -481,6 +501,7 @@ int& reads() {
     return count;
 }
 
+// Reads `file` as load does, and counts the read.
 std::optional<Rgba8Image> counted_load(const fs::path& file) {
     ++reads();
     return load(file);
@@ -495,6 +516,7 @@ void check_kept_pictures(const fs::path& root) {
 
     disk().clear();
 
+    // Both textures get a replacement picture in the pack, 16 texels square.
     for (const auto& texture : {hud, wall}) {
         const std::string name = texture_pack::file_name(texture_pack::image_hash(texture));
 
@@ -505,6 +527,7 @@ void check_kept_pictures(const fs::path& root) {
     texture_pack::configure(root, {}, {counted_load, save});
     reads() = 0;
 
+    // The HUD's texture met three times while playing.
     for (int i = 0; i < 3; ++i) {
         auto image = hud;
 
@@ -514,6 +537,7 @@ void check_kept_pictures(const fs::path& root) {
 
     CHECK(reads() == 1);
 
+    // The wall's texture loaded with the level twice.
     for (int i = 0; i < 2; ++i) {
         auto image = wall;
 
@@ -620,7 +644,8 @@ void check_kept_pictures(const fs::path& root) {
 
 namespace {
 
-// Stops changing RGB beneath zero alpha from filling a dump, without dropping faint or RGB-only pictures.
+// Stops changing RGB beneath zero alpha from filling a dump, without dropping faint or RGB-only
+// pictures.
 void test_empty_alpha_dump(const fs::path& root) {
     disk().clear();
     texture_pack::configure({}, root / "blank", {load, save});
@@ -653,7 +678,8 @@ void test_empty_alpha_dump(const fs::path& root) {
     CHECK(disk().size() == 2 && disk().contains("Interface/" + rgb));
 }
 
-// An opaque picture with alpha 0 (rac1's legal screen) is dumped with alpha 128, under its own hash.
+// An opaque picture with alpha 0 (rac1's legal screen) is dumped with alpha 128, under its own
+// hash.
 void test_opaque_dump(const fs::path& root) {
     disk().clear();
     texture_pack::configure({}, root / "opaque", {load, save});
@@ -669,6 +695,7 @@ void test_opaque_dump(const fs::path& root) {
     CHECK(dumped != disk().end());
     CHECK(dumped->second.pixels[0] == 90);
 
+    // Every pixel of the dump.
     for (std::size_t a = 3; a < dumped->second.pixels.size(); a += 4) {
         CHECK(dumped->second.pixels[a] == 0x80);
     }

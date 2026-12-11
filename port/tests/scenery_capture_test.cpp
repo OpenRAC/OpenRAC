@@ -23,6 +23,7 @@ extern "C" gaddr openrac_relocate_data(gaddr address) {
 constexpr int kLevel = 7;
 constexpr std::uint32_t kLevelShift = 0x20;
 
+// Returns `address` moved by kLevelShift when it is named by the level's program `from`.
 extern "C" gaddr openrac_relocate_level_data(int from, gaddr address) {
     return from == kLevel ? address + kLevelShift : address;
 }
@@ -155,6 +156,7 @@ void test_terrain_capture_and_distance_units() {
 void test_level_words_and_tie_cap_offset() {
     Fixture fixture;
 
+    // Each word moves to the level's copy, and its old place is cleared.
     for (const std::uint32_t word : kWords) {
         std::uint32_t value;
 

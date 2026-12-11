@@ -30,10 +30,12 @@ using openrac::test::prim;
 using openrac::test::rgbaq;
 using openrac::test::xyz2;
 
+// Returns whether `a` and `b` agree to within float rounding (1e-4).
 bool near(float a, float b) {
     return std::fabs(a - b) < 1e-4f;
 }
 
+// Checks that one sprite becomes two triangles in one draw, at its corners and depth.
 void sprite() {
     TexturePool textures;
     GifInterpreter gif(textures);
@@ -144,6 +146,7 @@ void whole_target_marker() {
     CHECK(gif.vertices().size() == 18);
     CHECK(gif.draws().size() == 3);
 
+    // The draws are read only when all three are there.
     if (gif.draws().size() == 3) {
         CHECK(!gif.draws()[0].state.whole);
         CHECK(gif.draws()[1].state.whole);
@@ -164,6 +167,8 @@ void whole_target_marker() {
     CHECK(gif.draws().size() == 1 && !gif.draws()[0].state.whole);
 }
 
+// Checks that strips, fans, lines and points become triangles, and that XYZ3 and PRIM drop or
+// move vertices as the chip does.
 void strips_and_kicks() {
     TexturePool textures;
     GifInterpreter gif(textures);
@@ -247,6 +252,7 @@ void strips_and_kicks() {
     CHECK(gif.vertices().size() == 12);
 }
 
+// Checks that PACKED and REGLIST tags draw as A+D does, also across split transfers.
 void packed_and_reglist() {
     TexturePool textures;
     GifInterpreter gif(textures);
@@ -319,6 +325,7 @@ void packed_and_reglist() {
     CHECK(!gif.error().empty());
 }
 
+// Checks that draws of one state merge, and that blending, scissor and context start new ones.
 void draw_groups() {
     TexturePool textures;
     GifInterpreter gif(textures);
@@ -577,9 +584,9 @@ void fill_over_the_world() {
 
 // The NTSC games draw into a 416-line buffer (XYOFFSET 2048 - 208), stretched onto the 448-line
 // picture. Its scissor of lines 0 to 415 is the picture's 0 to 447: the scale rounded first (448 /
-// 416 as a float, times 416) came to just under 448 and cut the last line, where the cutscene bars
-// left a line of the world showing under them. The renderer runs in the EE's rounding mode, toward
-// zero, where that product falls short.
+// 416 as a float, times 416) came to a little under 448 and cut the last line, where the cutscene
+// bars left a line of the world showing under them. The renderer runs in the EE's rounding mode,
+// toward zero, where that product falls short.
 void scissor_of_a_shorter_buffer() {
     const int rounding = std::fegetround();
 
@@ -661,6 +668,8 @@ void test_empty_alpha_draw_export() {
     CHECK(!error);
 }
 
+// Checks that a texture the game generates is drawn but not dumped, while an ordinary upload of
+// the same bytes is.
 void test_generated_texture_export() {
     namespace fs = std::filesystem;
     const fs::path root = fs::temp_directory_path() / "openrac_gif_generated_texture_dump_test";
@@ -706,6 +715,7 @@ void test_generated_texture_export() {
     CHECK(!error);
 }
 
+// Checks that an uploaded texture is sampled by a sprite, also when sent inside a VIF stream.
 void textures_and_vif() {
     TexturePool textures;
     GifInterpreter gif(textures);
@@ -802,6 +812,7 @@ void movie_picture_strips() {
     CHECK(gif.gif(b.bytes));
     CHECK(gif.draws().size() == 1);
 
+    // The draw's state is only read when there is one.
     if (!gif.draws().empty()) {
         const DirectState& s = gif.draws().back().state;
 
@@ -848,6 +859,7 @@ void offscreen_then_upload() {
     CHECK(gif.gif(b.bytes));
     CHECK(!gif.draws().empty());
 
+    // The draw's state is only read when there is one.
     if (!gif.draws().empty()) {
         const DirectState& s = gif.draws().back().state;
 
@@ -883,6 +895,7 @@ void frame_named_without_draw() {
     CHECK(gif.gif(b.bytes));
     CHECK(!gif.draws().empty());
 
+    // The draw's state is only read when there is one.
     if (!gif.draws().empty()) {
         const DirectState& s = gif.draws().back().state;
 
@@ -920,6 +933,7 @@ void upload_over_offscreen() {
     );
     CHECK(gif.gif(b.bytes));
 
+    // The draw's state is only read when there is one.
     if (!gif.draws().empty()) {
         CHECK(gif.draws().back().state.source == 0);
     }
@@ -954,6 +968,7 @@ void texture_under_draw_buffer() {
     CHECK(gif.gif(b.bytes));
     CHECK(!gif.draws().empty());
 
+    // The draw's state is only read when there is one.
     if (!gif.draws().empty()) {
         const DirectState& s = gif.draws().back().state;
 
@@ -987,6 +1002,7 @@ void frame_copy_of_the_picture() {
         float lo = 2.0f;
         float hi = -2.0f;
 
+        // The lowest and highest s the sprite samples.
         for (const DirectVertex& v : gif.vertices()) {
             lo = std::min(lo, v.s);
             hi = std::max(hi, v.s);
@@ -1039,10 +1055,10 @@ void frame_copy_strips() {
     CHECK(
         (openrac::test::tex0(0x1200, 1, gs::kPsmct16, 6, 6, true) & ~0x3FFFull) == 0x598204000ull
     );
-    // The TEX0 Veldin's dropship sends for its copy strips (a hidden run on 2026-11-24): the whole
-    // 64 bits, its shape the first. Its low half alone (0x20213240, what the port drew while the
-    // decomp's C took GetEffectTex as 32-bit) has neither TH nor TCC and is not a frame copy, so
-    // the copy strips stayed squares: frame_copy never set, no mask pairs, no haze patches.
+    // The TEX0 Veldin's dropship sends for its copy strips (measured): the whole 64 bits, its shape
+    // the first. Its low half alone (0x20213240, what GetEffectTex gives when read as 32-bit) has
+    // neither TH nor TCC and is not a frame copy, so the copy strips would stay squares:
+    // frame_copy never set, no mask pairs, no haze patches.
     CHECK((0x620213240ull & ~0x3FFFull) == 0x620210000ull);
     CHECK((0x20213240ull & ~0x3FFFull) != 0x620210000ull);
 
@@ -1123,6 +1139,7 @@ void frame_copy_haze_patches() {
     CHECK(strips.size() == 3);
     CHECK(strips[0].first == 0 && strips[1].alpha == 0x6A && strips[2].frame_copy);
 
+    // The patch is only read when there is one.
     if (haze.size() == 1) {
         const auto& p = haze[0];
 
@@ -1206,6 +1223,8 @@ void blend_weights() {
     CHECK(before_mobys_writes_z(solid));  // a solid strip, as the liquids' pass drew it before
 }
 
+// Checks that effect strips and quads count as opaque only when their alpha, test and texture say
+// so.
 void opaque_effects() {
     const std::array<EffectVertex, 3> vertices{
         {{.rgba = 0x80808080}, {.rgba = 0x80808080}, {.rgba = 0x80808080}}
@@ -1240,6 +1259,7 @@ void opaque_effects() {
 
     EffectQuad quad{};
 
+    // Every corner opaque grey.
     for (auto& colour : quad.rgba) {
         colour = 0x80808080;
     }
@@ -1314,6 +1334,7 @@ void recorded_frame_without_packets() {
     flat.flags = kUiItemFlat | kUiItemShaded;
     const float xs[4] = {0, 512, 0, 512}, ys[4] = {0, 0, 448, 448};
 
+    // The item's four corners: the whole 512 x 448 screen.
     for (int i = 0; i < 4; ++i) {
         flat.x[i] = xs[i];
         flat.y[i] = ys[i];
@@ -1337,6 +1358,7 @@ void recorded_frame_without_packets() {
     gif.finish_commands();
     CHECK(gif.draws().size() == 3);
 
+    // The draws are read only when all three are there.
     if (gif.draws().size() == 3) {
         const DirectState& f = gif.draws()[0].state;
 
@@ -1390,6 +1412,7 @@ void recorded_screen_effect() {
     gif.finish_commands();
     CHECK(gif.draws().size() == 3);
 
+    // The draws are read only when all three are there.
     if (gif.draws().size() == 3) {
         const DirectDraw& d = gif.draws()[1];
 
@@ -1415,6 +1438,7 @@ void flat_item_to_the_edges() {
         quad.flags = flags;
         const float xs[4] = {x0, x1, x0, x1}, ys[4] = {y0, y0, y1, y1};
 
+        // The item's four corners.
         for (int i = 0; i < 4; ++i) {
             quad.x[i] = xs[i];
             quad.y[i] = ys[i];
@@ -1460,6 +1484,7 @@ void item_after_context_two() {
     std::vector<std::uint8_t> stream(12, 0);
     const std::uint32_t code = 0x50000000u | static_cast<std::uint32_t>(b.bytes.size() / 16);
 
+    // The DIRECT code's four bytes, least significant first, after the three NOPs.
     for (int i = 0; i < 4; ++i) {
         stream.push_back(static_cast<std::uint8_t>(code >> (8 * i)));
     }
@@ -1471,6 +1496,7 @@ void item_after_context_two() {
     flat.flags = kUiItemFlat;
     const float xs[4] = {0, 512, 0, 512}, ys[4] = {0, 0, 448, 448};
 
+    // The item's four corners: the whole 512 x 448 screen.
     for (int i = 0; i < 4; ++i) {
         flat.x[i] = xs[i];
         flat.y[i] = ys[i];
@@ -1489,6 +1515,7 @@ void item_after_context_two() {
     gif.finish_commands();
     CHECK(gif.draws().size() == 2);
 
+    // The draws are read only when both are there.
     if (gif.draws().size() == 2) {
         CHECK(gif.draws()[0].state.target == 0x2000);
         CHECK(gif.draws()[1].state.target == 0);
@@ -1505,6 +1532,7 @@ void recorded_splices_in_a_stream() {
         std::vector<std::uint8_t> v(12, 0);
         const std::uint32_t code = 0x50000000u | static_cast<std::uint32_t>(b.bytes.size() / 16);
 
+        // The DIRECT code's four bytes, least significant first, after the three NOPs.
         for (int i = 0; i < 4; ++i) {
             v.push_back(static_cast<std::uint8_t>(code >> (8 * i)));
         }
@@ -1540,6 +1568,7 @@ void recorded_splices_in_a_stream() {
     gif.finish_commands();
     CHECK(gif.draws().size() == 4);
 
+    // The draws are read only when all four are there.
     if (gif.draws().size() == 4) {
         CHECK(!gif.draws()[0].state.blend.enabled);
         CHECK(gif.draws()[1].state.blend == Blend::of(BlendMode::Add));
@@ -1558,6 +1587,7 @@ void recorded_panel_takes_the_streams() {
         std::vector<std::uint8_t> v(12, 0);
         const std::uint32_t code = 0x50000000u | static_cast<std::uint32_t>(b.bytes.size() / 16);
 
+        // The DIRECT code's four bytes, least significant first, after the three NOPs.
         for (int i = 0; i < 4; ++i) {
             v.push_back(static_cast<std::uint8_t>(code >> (8 * i)));
         }
@@ -1609,6 +1639,7 @@ void recorded_panel_takes_the_streams() {
     gif.finish_commands();
     CHECK(gif.draws().size() == 2);
 
+    // The draws are read only when both are there.
     if (gif.draws().size() == 2) {
         CHECK(gif.draws()[0].state.target == kRecordedTargets);
         CHECK(gif.draws()[1].state.source == kRecordedTargets);
@@ -1648,6 +1679,7 @@ void recorded_native_hud_placement() {
          placed_item({8.0f, 0.0f, 24.0f, 10.0f}, 0, 0.0f)};
     std::vector<FrameSplice> splices;
 
+    // Each item becomes a command of its own, spliced into the stream.
     for (std::uint32_t i = 0; i < r.ui_items.size(); ++i) {
         FrameCommand command;
 
@@ -1664,6 +1696,7 @@ void recorded_native_hud_placement() {
 
     CHECK(gif.vertices().size() == kVerticesPerItem * r.ui_items.size());
 
+    // The vertices are only read when all the items' are there.
     if (gif.vertices().size() != kVerticesPerItem * r.ui_items.size()) {
         return;  // A failed size check must not turn the diagnostic into an out-of-bounds read.
     }
@@ -1703,6 +1736,7 @@ void text_frame_corners_are_round() {
         );
     };
 
+    // The frame's shape, then one step out of place.
     for (const bool frame : {true, false}) {
         TexturePool textures;
         GifInterpreter gif(textures);
@@ -1718,12 +1752,14 @@ void text_frame_corners_are_round() {
         strip(b, top + (frame ? 4 : 5), bottom - 4, right + 3, right + 4);
         CHECK(gif.gif(b.bytes));
 
+        // The frame's shape becomes the fan; any other stays seven rectangles.
         if (frame) {
             // 4 corners of 8 steps and their closing step: 36 triangles around the middle.
             CHECK(gif.vertices().size() == 36 * 3);
             float least = 1.0f;
             float most = -1.0f;
 
+            // The fan's leftmost and rightmost x.
             for (const DirectVertex& v : gif.vertices()) {
                 least = std::min(least, v.x);
                 most = std::max(most, v.x);
@@ -1733,15 +1769,16 @@ void text_frame_corners_are_round() {
             CHECK(near(least, 96.0f / 256.0f - 1.0f));
             CHECK(near(most, 304.0f / 256.0f - 1.0f));
         } else {
+            // One step out of place: the seven rectangles stay, two triangles each.
             CHECK(gif.vertices().size() == 7 * 6);
         }
     }
 }
 
-// A depth rectangle (openrac_frame_fill_depth, the letterbox bars) after a residual draw at the same
-// 24-bit depth takes that draw's depth exactly, tests greater-or-equal and writes it, as the bars'
-// packet did; one at the 2D frames' lower depth lies behind it. A plain fill still neither tests nor
-// writes depth.
+// A depth rectangle (openrac_frame_fill_depth, the letterbox bars) after a residual draw at the
+// same 24-bit depth takes that draw's depth exactly, tests greater-or-equal and writes it, as the
+// bars' packet did; one at the 2D frames' lower depth lies behind it. A plain fill still neither
+// tests nor writes depth.
 void recorded_depth_fill_takes_the_residual_depth() {
     constexpr std::uint32_t kBar = 0xFFFFF3;    // draw_letterbox_bars' vertices
     constexpr std::uint32_t kFrame = 0xFFFFF0;  // DrawRectOverlay's vertices
@@ -1922,7 +1959,8 @@ void test_empty_recorded_scissors() {
     }
 }
 
-// Prepared view effects execute only in the view pass; an unscoped effect still reaches the main pass.
+// Prepared view effects execute only in the view pass; an unscoped effect still reaches the main
+// pass.
 void test_prepared_view_effect_is_not_replayed_on_composite() {
     FrameRecorder recorder;
 

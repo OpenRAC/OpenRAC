@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
 //
-// Atomic metadata publication: replacement, exclusive staging and failure retention in owned temporary paths.
+// Atomic metadata publication: replacement, exclusive staging and failure retention in owned
+// temporary paths.
 #include <cstdio>
 #include <exception>
 #include <filesystem>
@@ -29,13 +30,15 @@ std::string read(const std::filesystem::path& path) {
     return {std::istreambuf_iterator<char>(file), {}};
 }
 
-// Two publishers own separate staging files and can replace an existing target without partial writes.
+// Two publishers own separate staging files and can replace an existing target without partial
+// writes.
 void test_publication_and_failure_retention() {
     auto fixture = openrac::StagedFile::create(
         std::filesystem::temp_directory_path() / std::filesystem::path(u8"openrac-staged-\u6c34")
     );
     CHECK(fixture);
 
+    // With no fixture folder there is nothing to stage into; the CHECK above already failed.
     if (!fixture) {
         return;
     }
@@ -46,6 +49,7 @@ void test_publication_and_failure_retention() {
 
     CHECK(first && second);
 
+    // Without both staging files the publication cannot be checked; the CHECK above already failed.
     if (!first || !second) {
         return;
     }
@@ -65,6 +69,7 @@ void test_publication_and_failure_retention() {
 
 // No existing folder or user asset is removed; each fixture owns an exclusively reserved directory.
 int main() {
+    // A filesystem error throws; it is reported as a failed run instead of an abort.
     try {
         test_publication_and_failure_retention();
         return openrac::test::result();

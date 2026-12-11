@@ -22,12 +22,16 @@ using openrac::renderer::perspective_reversed;
 using openrac::renderer::transform_point;
 using openrac::renderer::Vec3;
 
+// Returns whether `a` and `b` agree to within float rounding of the matrix math (1e-4).
 bool near(float a, float b) {
     return std::fabs(a - b) < 1e-4f;
 }
 
+// Returns whether every element of `a` is near the same element of `b`.
 bool near(const Mat4& a, const Mat4& b) {
+    // A matrix is near only when all sixteen elements are.
     for (std::size_t i = 0; i < a.size(); ++i) {
+        // One element out of tolerance is enough to tell them apart.
         if (!near(a[i], b[i])) {
             return false;
         }
@@ -36,10 +40,12 @@ bool near(const Mat4& a, const Mat4& b) {
     return true;
 }
 
+// Returns whether every component of `a` is near the same component of `b`.
 bool near(const Vec3& a, const Vec3& b) {
     return near(a[0], b[0]) && near(a[1], b[1]) && near(a[2], b[2]);
 }
 
+// The camera the eyes start from: at (10, 20, 5), looking along +Y.
 const Mat4 kCamera = look_along({10, 20, 5}, {0, 1, 0}, {0, 0, 1});  // the game's axes: Z up
 
 // The identity pose is the camera itself.

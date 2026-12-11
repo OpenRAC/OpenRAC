@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
 //
-// The VAG streams of the game's sound engine (port/game/common/lib/sound_engine.cpp) on a disc
-// made here (one file and its sector map, as the extractor writes them): the time a stream has left, from the frame it starts on, which RAC1's music
-// crossfade measures its fade against (games/rac1/decomp/src/game/music.c, music_Update). And what the
-// game reads back while the output mixes ahead of its device: the sound as it is heard.
+// The VAG streams of the game's sound engine (port/game/common/lib/sound_engine.cpp) on a disc made
+// here (one file and its sector map, as the extractor writes them): the time a stream has left,
+// from the frame it starts on, which RAC1's music crossfade measures its fade against
+// (games/rac1/decomp/src/game/music.c, music_Update). And what the game reads back while the output
+// mixes ahead of its device: the sound as it is heard.
 
 #include <algorithm>
 #include <chrono>
@@ -24,6 +25,8 @@
 #include "openrac/sound_engine.h"
 #include "tests/check.h"
 
+// The host's C the engine reads: the disc's file list, the mods folder and its generation, set
+// by the test as it goes.
 extern "C" const char* openrac_game_disc_files;
 extern "C" const char* openrac_game_mods_dir;
 extern "C" unsigned openrac_game_mods_generation;
@@ -33,11 +36,14 @@ unsigned openrac_game_mods_generation = 0;
 
 namespace {
 
+// The streams' sample rate in Hz, and their length in ms (28 samples a frame).
 constexpr std::uint32_t kRate = 48000;
 constexpr std::uint32_t kFrames = 2000;  // 16-byte ADPCM frames: 56,000 samples, 1,166 ms
 constexpr std::int32_t kWholeMs = static_cast<std::int32_t>(kFrames * 28ull * 1000 / kRate);
 
+// Writes `x` big-endian at `at` of `v`, as VAG headers keep their fields.
 void put_be32(std::vector<std::uint8_t>& v, std::size_t at, std::uint32_t x) {
+    // The four bytes, most significant first.
     for (int i = 0; i < 4; ++i) {
         v[at + i] = static_cast<std::uint8_t>(x >> (24 - 8 * i));
     }
@@ -60,10 +66,12 @@ void put_vag(std::vector<std::uint8_t>& disc, std::uint32_t sector, std::uint32_
 // The output's frames not heard yet (openrac_sound_set_unheard).
 std::size_t g_unheard = 0;
 
+// Stands in for the output's unheard count: returns the frames the test set in g_unheard.
 std::size_t test_unheard(void*) {
     return g_unheard;
 }
 
+// Mixes `ms` milliseconds of stereo output, as the device would ask for it.
 void render_ms(int ms) {
     std::vector<std::int16_t> out(static_cast<std::size_t>(kRate / 1000 * ms) * 2);
 
@@ -160,6 +168,7 @@ void send_reverb(std::int32_t type, std::int32_t depth) {
 
 }  // namespace
 
+// Checks the streams on one disc made in a temporary folder, case by case in blocks of their own.
 int main() {
     std::vector<std::uint8_t> disc;
 
@@ -190,6 +199,7 @@ int main() {
         std::FILE* f = std::fopen(path.string().c_str(), "wb");
         CHECK(f != nullptr);
 
+        // Without the disc file there is nothing to stream; the CHECK above already failed.
         if (f == nullptr) {
             return openrac::test::result();
         }
@@ -211,6 +221,7 @@ int main() {
 
     CHECK(first == kWholeMs);
 
+    // The stream reads on its own thread: wait up to 5 s for its buffer to fill.
     for (int i = 0; i < 500 && !openrac_stream_buffered(h); ++i) {
         std::this_thread::sleep_for(std::chrono::milliseconds(10));
     }
@@ -253,8 +264,8 @@ int main() {
     CHECK(openrac_sound_play(bank, 0, 0x400, -1, 0, 0) != 0);
     CHECK(!openrac_stream_live(broken));
 
-    // A pack's WAV file in place of a stream, from a mods folder: found by the stream's first sector,
-    // whatever the sector's number is.
+    // A pack's WAV file in place of a stream, from a mods folder: found by the stream's first
+    // sector, whatever the sector's number is.
     {
         const std::uint32_t loud_sector = 300;
         put_vag(disc, loud_sector, kFrames);
@@ -263,6 +274,7 @@ int main() {
 
         // Loud frames: shift 0, filter 0, the nibbles alternating.
         for (std::size_t f = 0; f < kFrames; ++f) {
+            // Each frame's 14 data bytes; bytes 0 and 1 stay shift, filter and flags 0.
             for (std::size_t i = 2; i < 16; ++i) {
                 disc[body + f * 16 + i] = 0x4c;
             }
@@ -274,6 +286,7 @@ int main() {
         std::FILE* again = std::fopen((disc_folder / "later.bin").string().c_str(), "wb");
         CHECK(again != nullptr);
 
+        // Without the second file the test goes on; the CHECK above already failed.
         if (again != nullptr) {
             std::fwrite(later.data(), 1, later.size(), again);
             std::fclose(again);
@@ -300,6 +313,7 @@ int main() {
             openrac_sound_render(out.data(), out.size() / 2);
             int most = 0;
 
+            // The loudest sample of the block.
             for (const std::int16_t sample : out) {
                 most = std::max(most, std::abs(static_cast<int>(sample)));
             }
@@ -320,6 +334,7 @@ int main() {
         std::string wav = "RIFF    WAVEfmt ";
         {
             const auto put32 = [&](std::uint32_t x) {
+                // The four bytes, least significant first, as WAV keeps them.
                 for (int i = 0; i < 4; ++i) {
                     wav.push_back(static_cast<char>(x >> (8 * i)));
                 }
@@ -338,6 +353,7 @@ int main() {
             wav += "data";
             put32(48000 * 4);
 
+            // One second of a constant stereo pair: left 8000, right -16000.
             for (int i = 0; i < 48000; ++i) {
                 put16(static_cast<std::uint16_t>(8000));
                 put16(static_cast<std::uint16_t>(-16000));
@@ -383,6 +399,7 @@ int main() {
         const std::uint32_t threaded = openrac_stream_play(loud_sector, 0x400, 1, 0, 0x20);
         CHECK(openrac_stream_remaining_ms(threaded) == 1000);
 
+        // The stream reads on its own thread: wait up to 5 s for its buffer to fill.
         for (int i = 0; i < 500 && !openrac_stream_buffered(threaded); ++i) {
             std::this_thread::sleep_for(std::chrono::milliseconds(10));
         }
@@ -407,6 +424,7 @@ int main() {
         const std::uint32_t long_read = openrac_stream_play(loud_sector, 0x400, 1, 0, 0x20);
         CHECK(openrac_stream_remaining_ms(long_read) == 1000);
 
+        // The stream reads on its own thread: wait up to 5 s for its buffer to fill.
         for (int i = 0; i < 500 && !openrac_stream_buffered(long_read); ++i) {
             std::this_thread::sleep_for(std::chrono::milliseconds(10));
         }

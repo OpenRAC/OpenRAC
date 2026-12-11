@@ -49,6 +49,7 @@ namespace {
 using namespace openrac::renderer;
 namespace fs = std::filesystem;
 
+// The 64-bit FNV-1a offset basis and prime the pins hash with.
 constexpr std::uint64_t kFnvOffset = 0xCBF29CE484222325ull;
 constexpr std::uint64_t kFnvPrime = 0x100000001B3ull;
 
@@ -212,10 +213,13 @@ std::string log_lines(
 
 // A storage format with its name.
 struct Format {
+    // The GS's PSM code.
     std::uint8_t psm;
+    // The format's short name, for the messages.
     const char* name;
 };
 
+// Every storage format the GS has, colour, palette indices and depth.
 constexpr std::array kFormats{
     Format{gs::kPsmct32, "ct32"},
     Format{gs::kPsmct24, "ct24"},
@@ -899,6 +903,7 @@ std::uint64_t palette_hash(std::span<const std::uint32_t> palette) {
 
 // The PCSX2 pack's folder of pictures, made by test_pcsx2_pack.
 struct Pcsx2Pack {
+    // The folder the pack's pictures are written into.
     fs::path folder;
     std::vector<std::uint8_t> t8;         // 16 x 16 indices at 0x1000
     std::vector<std::uint8_t> clut8;      // its CLUT at 0x1100

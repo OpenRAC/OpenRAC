@@ -58,8 +58,10 @@ namespace world = openrac::renderer::world;
 namespace ui = openrac::renderer::ui;
 using openrac::renderer::Vec3;
 
+// FNV-1a's 64-bit offset basis and prime, which the hashes of the pins use.
 constexpr std::uint64_t kFnvOffset = 0xCBF29CE484222325ull;
 constexpr std::uint64_t kFnvPrime = 0x100000001B3ull;
+// GL's numbers for the enums the checks compare with, from the OpenGL headers.
 constexpr GLenum kGlFramebufferComplete = 0x8CD5;
 constexpr GLenum kGlRgba8 = 0x8058;
 constexpr GLenum kGlRgba = 0x1908;
@@ -93,10 +95,12 @@ std::string bytes_hash(std::span<const std::uint8_t> bytes) {
 // A xorshift sequence, for inputs that cover many cases without a table of them.
 class Noise {
 public:
+    // Starts the sequence at `seed`, made odd so it never sticks at zero.
     explicit Noise(std::uint32_t seed) : m_x((seed * 0x9E3779B1u) | 1u) {}
 
     // Returns the next value, 0 to 1.
     float unit() {
+        // The xorshift32 step with Marsaglia's 13, 17 and 5 shifts.
         m_x ^= m_x << 13;
         m_x ^= m_x >> 17;
         m_x ^= m_x << 5;
@@ -108,6 +112,7 @@ public:
     float range(float low, float high) { return low + (high - low) * unit(); }
 
 private:
+    // The state of the sequence.
     std::uint32_t m_x;
 };
 
@@ -249,6 +254,8 @@ void test_tie_records() {
 )");
 }
 
+// The resource states the graph tests declare: compute writes and reads, sampling, colour output,
+// and buffer writes and reads.
 constexpr graph::State kWrite{
     graph::Stage::ComputeShader, graph::Access::Write, graph::Layout::General
 };
@@ -512,6 +519,7 @@ void test_logo_and_canvas() {
 
     // A few heights, the mark alone and the whole.
     for (const int height : {2, 16, 60, 121}) {
+        // Each height without and with the name.
         for (const bool with_name : {false, true}) {
             const auto mask = ui::logo::draw(height, with_name);
 
@@ -701,6 +709,7 @@ void main() {
     gl_Position = vec4(corner, 0.0, 1.0);
 }
 )";
+// The fragment stage: the uniform tint everywhere.
 constexpr const char* kFragment = R"(#version 410 core
 uniform vec4 tint;
 out vec4 colour;
@@ -908,6 +917,8 @@ void set_variable(const char* name, const std::string& value) {
 
 }  // namespace
 
+// Runs the pins that need no GPU, then opens OpenGL with a program cache of the test's own and runs
+// the rest; stdout is unbuffered so a crash keeps what was printed.
 int main() {
     std::setvbuf(stdout, nullptr, _IONBF, 0);
     test_tfrag_modes();

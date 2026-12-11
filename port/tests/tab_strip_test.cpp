@@ -14,10 +14,12 @@ namespace {
 
 using namespace openrac::frontend::debug_overlay;
 
+// Returns whether `a` and `b` agree to a thousandth of a pixel.
 bool near(float a, float b) {
     return std::abs(a - b) < 0.001f;
 }
 
+// Checks that a row with room to spare gives each tab its label and the most padding.
 void fits_with_wide_padding() {
     const std::array<float, 3> text{40.0f, 60.0f, 50.0f};
     // Plenty of room: each tab is its label plus the most padding, left to right.
@@ -28,6 +30,7 @@ void fits_with_wide_padding() {
     CHECK(near(s.total, 68.0f + 88.0f + 78.0f + 12.0f));
 }
 
+// Checks that padding shrinks toward its least before the row overflows.
 void padding_shrinks_before_overflow() {
     const std::array<float, 3> text{40.0f, 60.0f, 50.0f};
     // 150 of labels, 12 of gaps: 60 left is 20 a tab, between the least and the most.
@@ -37,6 +40,7 @@ void padding_shrinks_before_overflow() {
     CHECK(near(s.total, 222.0f));
 }
 
+// Checks that a filled row gives every tab an equal cell when the labels fit.
 void fill_prefers_equal_cells() {
     const std::array<float, 3> text{40.0f, 60.0f, 50.0f};
     const TabStrip s = lay_out_tabs(text, 300.0f, 0.0f, 14.0f, 1e9f, true);
@@ -49,6 +53,7 @@ void fill_prefers_equal_cells() {
     CHECK(near(t.total, 210.0f));
 }
 
+// Checks that labels shrink when even the least padding does not fit.
 void labels_shrink_when_nothing_fits() {
     const std::array<float, 4> text{50.0f, 50.0f, 50.0f, 50.0f};
     // 200 of labels and 40 of least padding in 150: the labels shrink to 110 / 200 of their size.
@@ -67,6 +72,7 @@ void labels_shrink_when_nothing_fits() {
     CHECK(near(lay_out_tabs(text, 400.0f, 0.0f, 10.0f, 1e9f, true).text_scale, 1.0f));
 }
 
+// Checks that a scrolled row centres the chosen tab, never past either end.
 void centred_scroll_keeps_the_tab_in_view() {
     const std::array<float, 5> text{50.0f, 50.0f, 50.0f, 50.0f, 50.0f};
     // Five 100-wide tabs, 500 in all, in a room of 200.
