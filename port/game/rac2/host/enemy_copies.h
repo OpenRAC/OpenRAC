@@ -42,6 +42,7 @@ typedef struct rac2_copy_class {
     const char* what;
 } rac2_copy_class;
 
+/* The classes the port never copies, and how many there are. */
 extern const rac2_copy_class rac2_copy_never[];
 extern const unsigned rac2_copy_never_count;
 
@@ -76,7 +77,7 @@ int rac2_copy_is(gaddr moby);
 /* CreateMoby gave out the slot `moby`: a dead copy's index is taken off the groups' lists. */
 void rac2_copy_slot_taken(gaddr moby);
 
-/* The moby at `moby` has just left the live states (+0x20 at 0x80 or over: its own death, or a
+/* The moby at `moby` has left the live states (+0x20 at 0x80 or over: its own death, or a
  * mod's kill): a copy's index is taken off its group's list at once, so no squad counts or writes
  * to it. */
 void rac2_copy_gone(gaddr moby);

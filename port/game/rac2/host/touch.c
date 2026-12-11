@@ -20,6 +20,7 @@
 #include "openrac/host_env.h"
 #include "rac2.h"
 
+/* The levels, by the game's own numbers: 0 to 30 (level.c's LEVELS). */
 #define LEVELS 31
 /* Feltzin System, Hrugis Cloud, Gorn, Wupash: the space combat levels. */
 #define LEVEL_FELTZIN 5
@@ -42,38 +43,48 @@
 #define ARG_LOOK 6
 #define ARG_QUICK 7
 
+/* Returns 1 when the hero's state `state` is one of the swimming states (assumed). */
 static int swimming(int state) {
     return state >= 0x33 && state <= 0x37;
 }
 
+/* Returns 1 when the hero's state `state` is one of the grinding states (assumed). */
 static int grinding(int state) {
     return (state >= 0x28 && state <= 0x2B) || state == 0x42;
 }
 
+/* Returns the on-screen pad's context in play on level `level`: the ship, Giant Clank, swimming,
+ * grinding or on foot. */
 static const char* play_context(int level) {
+    /* The space combat levels are flown in the ship throughout. */
     if (level == LEVEL_FELTZIN || level == LEVEL_HRUGIS || level == LEVEL_GORN
         || level == LEVEL_WUPASH) {
         return "ship";
     }
 
+    /* No hero moby means a scene is playing in the level (assumed). */
     if (GREF(uint32_t, RAC2_g_pHeroMoby) == 0) {
         return "cutscene";
     }
 
     const int state = GREF(int32_t, RAC2_g_heroState);
 
+    /* Giant Clank has his own set of buttons. */
     if (GREF(uint8_t, HERO_VEHICLE_MODE) == 2) {
         return "giant_clank";
     }
 
+    /* Swimming and grinding each have their own set. */
     if (swimming(state)) {
         return "swim";
     }
 
+    /* A grind rail's set. */
     if (grinding(state)) {
         return "grind";
     }
 
+    /* With no health the hero is dying, and the toggle has to let go. */
     if (GREF(int32_t, RAC2_g_health) <= 0) {
         return "default"; /* dying: no strafe button, so its toggle lets go */
     }
@@ -88,14 +99,17 @@ static const char* prompt(void) {
     const int owner = GREF(int32_t, PROMPT_OWNER);
     const int text = GREF(int32_t, PROMPT_TEXT);
 
+    /* No prompt is up, or it is a help popup or a hidden one, which takes no button. */
     if (owner == 0 || owner == 5 || owner == 6 || text <= 0 || GREF(int32_t, PROMPT_TIMER) <= 0) {
         return NULL;
     }
 
+    /* A vendor or the Ship Shack. */
     if (owner == 1) {
         return "buy";
     }
 
+    /* The ship, or the "Return to ship" text (0x2793). */
     if (owner == 2 || owner == 7 || text == 0x2793) {
         return "board";
     }
@@ -103,28 +117,37 @@ static const char* prompt(void) {
     return "use";
 }
 
+/* Returns the argument of the game state that is pending (g_gameStatePendingArgA). */
 static int state_arg(void) {
     return GREF(int32_t, STATE_ARG);
 }
 
+/* Fills the on-screen pad's context and hints for this frame (openrac_game_touch) and returns how
+ * many hints. */
 int rac2_touch(const char** context, const char* hints[OPENRAC_TOUCH_HINTS_MAX]) {
     const int level = openrac_game_loaded_overlay();
 
+    /* Outside a level's program the title and its menus run. */
     if (level < 0 || level >= LEVELS) {
         *context = "front_end";
         return 0;
     }
 
+    /* The game state picks the context (g_nGameState). */
     switch (GREF(int32_t, OPENRAC_DATA(RAC2_g_nGameState))) {
-        case 0:
+        case 0: /* play */
             *context = play_context(level);
+            /* Only the on-foot set has the prompts' button. */
             hints[0] =
                 (*context)[0] == 'f' ? prompt() : NULL; /* "foot": the sets with the prompts */
             return hints[0] != NULL ? 1 : 0;
-        case 3:
+        case 3: /* the pause menu */
+            /* Under the pause menu the Galactic Map has its own context. */
             *context = state_arg() == ARG_MAP ? "map" : "menu";
             return 0;
-        case 4:
+        case 4: /* a dialog, quick select or the free camera */
+
+            /* Quick select keeps play's context; the free camera and a dialog have their own. */
             if (state_arg() == ARG_QUICK) {
                 *context = play_context(level);
             } else {
@@ -132,12 +155,13 @@ int rac2_touch(const char** context, const char* hints[OPENRAC_TOUCH_HINTS_MAX])
             }
 
             return 0;
-        case 5:
+        case 5: /* a vendor */
             *context = "vendor";
             return 0;
-        case 7:
+        case 7: /* a minigame over the level */
             *context = "minigame";
             return 0;
+        /* Anything else is a movie, a scene or a load. */
         default:
             *context = "cutscene";
             return 0;

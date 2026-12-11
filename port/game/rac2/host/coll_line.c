@@ -20,10 +20,13 @@
 /* The entries from 0x70003800 to the scratchpad's end, with a margin for the cells each axis's ends
  * add. */
 #define CELLS_HELD 248.0f
+/* A world cell's edge in units. */
 #define CELL 4.0f
 
+/* Runs the game's CollLine on the line from the guest vector at `from` to the one at `to`. */
 int func_002761F8__game(int from, int to, int mode, int moby, int x);
 
+/* Runs CollLine, with a line longer than the scratchpad's cells cut to the length they hold. */
 int func_002761F8(int from, int to, int mode, int moby, int x) {
     const float* a = (const float*)G((gaddr)from);
     const float* b = (const float*)G((gaddr)to);

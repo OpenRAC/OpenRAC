@@ -146,3 +146,65 @@ game values. Source hashes and edit counts in `play_queries.json` are checked at
 build time; the decompilation remains untouched. See the
 [API contract](../../../sdk/docs/gameplay-queries.md) for ownership, contexts and
 fallback behavior. Mod settings, activation and seed state belong to the mod.
+
+## Interface
+
+- `host/rac2.h`: what every file of the host C shares: the disc's names (`rac2_version.h`), the
+  address macros and the game's memory.
+- `host/*.h`: each feature's C for the other host files and its test (`bolt_totals.h`,
+  `enemy_copies.h`, `weapon_shots.h`, `moby_pool.h`, `save_format.h`, ...), one subject each.
+- `host/follow_mouse.h`, `host/gui_texts.h`, `host/ui_quads.h`: what the host C hands the built-in
+  keyboard and mouse (the follow camera, the menus' texts, the 2D quads).
+- `keyboard_mouse/keyboard_mouse.h`: the built-in keyboard and mouse, as the port loads it;
+  `menus.hpp` and `places.hpp` are its logic apart from the game, for its test.
+- `profile.cpp`, `profile_releases.h`: the game's profile (`game/common/profile.h`) for the three
+  discs: what the window reads of the game's memory.
+- `script_binding.c`: the mods' script binding, generated from `sdk/bindings/rac2.json`.
+
+## Depends on
+
+The C contracts of `runtime/include/openrac/` and `game/common/include/openrac/`, the library
+replacements of `game/common/lib/`, and the generated C of each disc (hostgen's `gen/`). The
+C++ files use `game/common` (the profile, the keyboard and mouse core, key prompts), `scene` and
+`platform`. No third-party library of its own.
+
+## State and threads
+
+The host C's state is file-global (`static`) and touched only on the game's thread, as the game's
+own C runs. The keyboard and mouse runs from the mod hooks (assumed: the game's thread, as the
+hooks are called from the game's C). The profile is a constant the host calls from the window's
+thread only (`game/common/profile.h`).
+
+## Errors
+
+The host C answers the game's calls as the PS2 libraries would and has no failure of its own to
+report; a value from the game's memory it cannot use is passed over (`host/moby_checks.h`).
+Its developer traces (the `OPENRAC_*` switches below) print to stderr.
+
+## Configuration
+
+The game fixes of `differences.json` (the launcher's game fixes), and the `OPENRAC_*` variables
+read through `openrac/host_env.h`: `OPENRAC_DEVELOPER`, `OPENRAC_DIRECT`, `OPENRAC_MAP_WATCH`,
+`OPENRAC_MOBY_EXTRA`, `OPENRAC_PICK_TRACE`, `OPENRAC_PLAY_TRACE`, `OPENRAC_PLAY_TRACE_SAVE`,
+`OPENRAC_RAC2_DEATH_TRACE`, `OPENRAC_STRIP_TRACE`, `OPENRAC_UI_LOG` and `OPENRAC_UI_SKIP`; see
+[DEBUGGING.md](../../../docs/port/DEBUGGING.md).
+
+## Tests
+
+- `rac2_bolt_limit`, `rac2_bolt_totals`: the bolt pickup limit and the totals past 9,999,999.
+- `rac2_gh_fixes`: the optional Greatest Hits corrections.
+- `rac2_effect_attachment`, `rac2_hero_attachments`: render anchors and the hero shadow rig.
+- `rac2_enemy_copies`, `rac2_weapon_shots`, `rac2_weapon_culling`: the mods' enemy copies, weapon
+  shots and target picks.
+- `rac2_options_language`, `rac2_save`: the options' language rows and the save reads.
+- `rac2_moby_view`: the profile's view of the mobys.
+- `keyboard_mouse_rac2`: the built-in keyboard and mouse.
+- `snd_client`: the native sound client's answers, with rac2's commands.
+
+## Further reading
+
+[RAC2_NOTES.md](../../../docs/port/RAC2_NOTES.md),
+[RAC2_WIDE_SCENES.md](../../../docs/port/RAC2_WIDE_SCENES.md),
+[KEYBOARD_MOUSE.md](../../../docs/port/KEYBOARD_MOUSE.md), and each disc's README
+([rac2-ntsc](../rac2-ntsc/README.md), [rac2-ntsc2](../rac2-ntsc2/README.md),
+[rac2-pal](../rac2-pal/README.md)).

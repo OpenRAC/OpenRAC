@@ -29,9 +29,12 @@
 #define MUSEUM 21
 #define MUSEUM_PROGRAM 30
 
+/* Copies the next program in and returns its entry (the game's own ParseBin). */
 gaddr func_00131CB8__game(void);
 
+/* The program in memory now: a level's number, or OPENRAC_OVERLAY_EXE for the executable's. */
 static int loaded_level = OPENRAC_OVERLAY_EXE;
+/* The programs loaded since the start (rac2_program_loads). */
 static uint32_t program_loads;
 
 uint32_t rac2_program_loads(void) {
@@ -43,6 +46,7 @@ uint32_t rac2_program_loads(void) {
 gaddr func_00131CB8(void) {
     static int relocation_set;
 
+    /* The level range and the executable's copy are the same for every program: set them once. */
     if (!relocation_set) {
         relocation_set = 1;
         openrac_guest_set_relocation(
@@ -57,6 +61,7 @@ gaddr func_00131CB8(void) {
     ++program_loads;
     const int level = GREF(int, PLAYER_PROGRESS);
 
+    /* The title's loop, or a level number past the table, means the executable's program runs. */
     if (entry == TITLE_LOOP || level < 0 || level >= LEVELS) {
         /* Back to the title: the port runs the executable's C, so its own program is what has to be
          * in memory, as on rac1 (openrac_guest_restore_executable). The copy on the disc Quit Game
@@ -83,5 +88,6 @@ int openrac_game_loaded_overlay(void) {
 
 /* A warm save-state restores the level and the runtime's overlay together. */
 void openrac_game_restore_overlay(int overlay) {
+    /* A number outside the levels means the executable's own program was in memory. */
     loaded_level = overlay >= 0 && overlay < LEVELS ? overlay : OPENRAC_OVERLAY_EXE;
 }

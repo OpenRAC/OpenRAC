@@ -12,6 +12,8 @@
 #include "draw_owner.h"
 #include "game_protos.h"
 
+/* Draws the cockpit glass (the game's) with quad ids from the ship moby `a0`, so the glass moves
+ * with the hull. */
 void func_002ECB70(gaddr a0) {
     const uint32_t outer = rac2_effect_quad_id;
 

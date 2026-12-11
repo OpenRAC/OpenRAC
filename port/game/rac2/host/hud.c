@@ -21,6 +21,8 @@
 #include "openrac/guest.h"
 #include "rac2.h"
 
+/* The game's font routines: its texture lookup, the two fonts' text widths and the glyph
+ * builder. */
 unsigned long long func_0027C878(int index);
 int func_0027F178(gaddr text, int length);
 int func_0027F198(gaddr text, int length);
@@ -42,6 +44,7 @@ void func_0027F640(
 #define MOD_LINES 16
 #define MOD_LINE_BYTES 64
 
+/* The guest buffer the mods' lines are copied into for the game's font, made on first use. */
 static gaddr mod_text;
 
 /* The GS colour (0xAABBGGRR): the colour as it comes, the opacity's 0 to 255 to the GS's 0 to 128. */
@@ -51,9 +54,12 @@ static unsigned long long gs_colour(uint32_t rgba) {
     return (unsigned long long)(((rgba << 8) >> 8) | (alpha << 24));
 }
 
+/* Draws the mod line `line` with guest text `text`, moved by (`dx`, `dy`) on the game's screen,
+ * in colour `rgba`. */
 static void draw_line(
     const openrac_game_hud_text* line, gaddr text, float dx, float dy, uint32_t rgba
 ) {
+    /* Flag bit 0 picks the small font. */
     const int small = (line->flags & 1u) != 0;
 
     const float width =
@@ -70,26 +76,33 @@ static void draw_line(
     );
 }
 
+/* Draws the mods' lines of text this frame, each with its shadow when it asks for one. */
 static void draw_mod_texts(void) {
     openrac_game_hud_text lines[MOD_LINES];
     int n = openrac_game_hud_texts(lines, MOD_LINES);
 
+    /* No more lines are drawn than the buffer has room for. */
     n = n < MOD_LINES ? n : MOD_LINES;
 
+    /* A frame with no mod lines draws nothing. */
     if (n <= 0) {
         return;
     }
 
+    /* The buffer is made on the first frame with a line. */
     if (mod_text == 0) {
         mod_text = openrac_guest_static(MOD_LINES * MOD_LINE_BYTES);
     }
 
+    /* Each line is copied into its own part of the buffer and drawn. */
     for (int i = 0; i < n; i++) {
         /* The printable characters only: the font has no others. */
         char* out = (char*)G(mod_text + (gaddr)i * MOD_LINE_BYTES);
         int k = 0;
 
+        /* The copy stops at the text's end or the buffer line's room. */
         for (const char* c = lines[i].text; *c != '\0' && k < MOD_LINE_BYTES - 1; ++c) {
+            /* Characters the font has no glyph for are dropped. */
             if (*c >= 32 && *c <= 126) {
                 out[k++] = *c;
             }
@@ -98,6 +111,7 @@ static void draw_mod_texts(void) {
         out[k] = '\0';
         const gaddr text = mod_text + (gaddr)i * MOD_LINE_BYTES;
 
+        /* Flag bit 1 asks for a black shadow one pixel down and right, in the line's opacity. */
         if ((lines[i].flags & 2u) != 0) {
             draw_line(&lines[i], text, 1.0f, 1.0f, lines[i].rgba & 0xFF000000u);
         }
@@ -106,10 +120,12 @@ static void draw_mod_texts(void) {
     }
 }
 
+/* Runs the game's HUD slot update, for openrac_hud_edges. */
 static void draw_hud(void) {
     func_0028E458__game();
 }
 
+/* Runs the HUD slots' update with the slots moved for "HUD: Edges". */
 void func_0028E458(void) {
     openrac_hud_edges(OPENRAC_DATA(RAC2_ADDR(0x00255330u)), draw_hud);
 }
@@ -120,14 +136,19 @@ static void hud_side(int side, unsigned how) {
     openrac_frame_hud_side(side, how);
 }
 
+/* Starts sending what follows out to `side`, when there is one. */
 static void side_marker(int side) {
+    /* Side 0 means the HUD stays where the game puts it. */
     if (side != 0) {
         hud_side(side, 0);
     }
 }
 
+/* The side the widgets' draw is sending to, 0 outside it; the game thread only touches it. */
 static int widgets_side;
 
+/* Draws the HUD's widget tree `object` with what lies off the middle sent to its side, then the
+ * mods' lines. */
 void func_0034E4F8(gaddr object) {
     const int side = openrac_game_hud_side();
 
@@ -135,6 +156,7 @@ void func_0034E4F8(gaddr object) {
     side_marker(side);
     func_0034E4F8__game(object);
 
+    /* The sides are ended only when one was started. */
     if (side != 0) {
         hud_side(0, 0);
     }
@@ -151,6 +173,7 @@ void func_0034E4F8(gaddr object) {
 void func_0034AD10(gaddr panel) {
     const int side = widgets_side;
 
+    /* The widgets' side is ended for the panel and started again after it. */
     if (side != 0) {
         hud_side(0, 0);
     }
@@ -195,11 +218,13 @@ SHIP_HUD(func_L23_0041DA48)
  * func_L04_00411298 is s32) where the assembly's is void. The cleanup restores the plain HUD after
  * the call, whichever it is. */
 static inline void openrac_race_hud_end(const int* side) {
+    /* The sides are ended only when one was started. */
     if (*side != 0) {
         hud_side(0, 0);
     }
 }
 
+/* Defines the race HUD callback `name`, with what crosses the middle stretched out to the sides. */
 #define RACE_HUD(name)                                                                             \
     __typeof__(name##__game()) name(void) {                                                        \
         const int side __attribute__((cleanup(openrac_race_hud_end))) = openrac_game_hud_side();   \
@@ -225,15 +250,19 @@ __typeof__(func_L04_00411298__game()) func_L04_00411298(void) {
  * as one block and the rest right, each out to its edge, whole (stretched, or each piece by the middle, the bars grew or came apart). */
 #define TABORA_BARS_MEET 283
 
+/* Ends Tabora's split, when one was started, as `side` leaves scope. */
 static inline void openrac_tabora_hud_end(const int* side) {
+    /* The sides are ended only when one was started. */
     if (*side != 0) {
         hud_side(0, 0);
     }
 }
 
+/* Draws Tabora's Mining Vehicle HUD, split at the bars' meeting point out to the two sides. */
 int func_L08_0041D808(void) {
     const int side __attribute__((cleanup(openrac_tabora_hud_end))) = openrac_game_hud_side();
 
+    /* Only with "HUD: Edges" on do the bars split out to the sides. */
     if (side != 0) {
         hud_side(side, OPENRAC_HUD_SPLIT(TABORA_BARS_MEET));
     }

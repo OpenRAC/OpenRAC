@@ -40,6 +40,7 @@ void func_0011DDD8(int unused, gaddr record) {
     (void)unused;
     const gaddr fn = GREF(gaddr, record);
 
+    /* A record with no function is skipped, as the routine does. */
     if (fn != 0) {
         GFN(int (*)(int), fn)(GREF(int, record + 4u));
     }
@@ -64,7 +65,9 @@ static uint8_t clamp_byte(int16_t v) {
     return (uint8_t)(v < 0 ? 0 : v > 255 ? 255 : v);
 }
 
+/* Writes the clamped bytes of the sum of the planes at `a` and `b` to `out`. */
 void func_0012B0D8(gaddr out, gaddr a, gaddr b) {
+    /* Every halfword of the 24 rows of 16. */
     for (int i = 0; i < 24 * 16; ++i) {
         const int16_t sum =
             (int16_t)(GREF(int16_t, a + 2u * (gaddr)i) + GREF(int16_t, b + 2u * (gaddr)i));
@@ -72,7 +75,9 @@ void func_0012B0D8(gaddr out, gaddr a, gaddr b) {
     }
 }
 
+/* Writes the clamped bytes of the plane at `a` to `out`. */
 void func_0012B138(gaddr out, gaddr a) {
+    /* Every halfword of the 24 rows of 16. */
     for (int i = 0; i < 24 * 16; ++i) {
         GREF(uint8_t, out + (gaddr)i) = clamp_byte(GREF(int16_t, a + 2u * (gaddr)i));
     }
@@ -137,6 +142,8 @@ void func_00129148(gaddr out, gaddr v, float s) {
  * time, to scratchpad address 0 (retail's toSPR transfer, channel 9) and back out (fromSPR, channel
  * 8), each over before the next starts, as the routine waits for it. */
 void func_0029CFB0(gaddr dst, gaddr src, int count) {
+    /* The copy runs in chunks of at most 1024 quadwords, the scratchpad's 16 KB, until none are
+     * left. */
     while (count > 0) {
         const int n = count < 0x400 ? count : 0x400;
         const size_t bytes = (size_t)n * 16u;
@@ -156,6 +163,7 @@ void func_L00_002EE058(gaddr out, gaddr a, gaddr b) {
     const float* y = quad(b);
     float r[4];
 
+    /* Each of the four fields on its own. */
     for (int i = 0; i < 4; ++i) {
         r[i] = x[i] > y[i] ? x[i] : y[i];
     }
@@ -163,11 +171,13 @@ void func_L00_002EE058(gaddr out, gaddr a, gaddr b) {
     memcpy(quad(out), r, sizeof r);
 }
 
+/* out = min(a, b) in all four fields (vmini). */
 void func_L00_002EE078(gaddr out, gaddr a, gaddr b) {
     const float* x = quad(a);
     const float* y = quad(b);
     float r[4];
 
+    /* Each of the four fields on its own. */
     for (int i = 0; i < 4; ++i) {
         r[i] = x[i] < y[i] ? x[i] : y[i];
     }
@@ -201,11 +211,14 @@ void func_L01_003042AC(gaddr out, gaddr a, gaddr clut, gaddr b, gaddr unused, in
     (void)unused;
     float colours[256][4];
 
+    /* The palette's 256 entries, in the order the GS stores them. */
     for (int i = 0; i < 256; ++i) {
         const int group = i & ~31, k = i & 31;
+        /* In each 32 entries, 8..15 and 16..23 swap places (CSM1). */
         const int from = group + (k >= 8 && k < 16 ? k + 8 : k >= 16 && k < 24 ? k - 8 : k);
         const uint8_t* c = (const uint8_t*)G(clut + 4u * (gaddr)from);
 
+        /* R, G, B and A widened to floats. */
         for (int lane = 0; lane < 4; ++lane) {
             colours[i][lane] = (float)c[lane];
         }
@@ -213,11 +226,13 @@ void func_L01_003042AC(gaddr out, gaddr a, gaddr clut, gaddr b, gaddr unused, in
 
     const float keep = 1.0f - f;
 
+    /* One blended texel for each of the `count` indices. */
     for (int i = 0; i < count; ++i) {
         const float* x = colours[GREF(uint8_t, a + (gaddr)i)];
         const float* y = colours[GREF(uint8_t, b + (gaddr)i)];
         uint8_t* o = (uint8_t*)G(out + 4u * (gaddr)i);
 
+        /* R, G, B and A blended on their own. */
         for (int lane = 0; lane < 4; ++lane) {
             /* Two products, then their sum (vmulw, vmulx, vadd): no fused multiply-add. */
             volatile float p = x[lane] * keep;
@@ -246,6 +261,7 @@ unsigned int func_0026F7A0(void) {
 void func_00129178(gaddr m) {
     float* r = (float*)G(m);
 
+    /* The diagonal of a 4 by 4 matrix is every fifth float. */
     for (int i = 0; i < 16; ++i) {
         r[i] = (i % 5 == 0) ? 1.0f : 0.0f;
     }
@@ -262,6 +278,8 @@ static float vu_flush(float x) {
     return openrac_ee_vu_flush(x);
 }
 
+/* Runs the sine kernel on the vector unit's registers as described above; `a3` picks the
+ * cosine's sign. Returns 0. */
 int func_001291A0(int a0, int a1, int a2, int a3) {
     (void)a0;
     (void)a1;
@@ -271,6 +289,7 @@ int func_001291A0(int a0, int a1, int a2, int a3) {
     float (*vf)[4] = vu->vf;
     const float* k = quad(RAC2_ADDR(0x00137EA0u));
 
+    /* vf5 takes the four coefficients. */
     for (int i = 0; i < 4; ++i) {
         vf[5][i] = k[i];
     }
@@ -279,20 +298,24 @@ int func_001291A0(int a0, int a1, int a2, int a3) {
     vf[4][0] = vu_flush(0.0f + vf[6][0]);     /* vaddx.x vf4, vf0, vf6 */
     vf[6][0] = vu_flush(vf[6][0] * vf[6][0]); /* x^2 */
 
+    /* vf4's y, z and w cleared. */
     for (int i = 1; i < 4; ++i) {
         vf[4][i] = vu_flush(vf[4][i] * 0.0f); /* vmulx.yzw vf4, vf4, vf0 */
     }
 
     float t[4];
 
+    /* The coefficients times x, rounded as the unit would. */
     for (int i = 0; i < 4; ++i) {
         t[i] = vf[5][i] * vf[6][3]; /* coefficients times x */
     }
 
+    /* The products flushed into vf8. */
     for (int i = 0; i < 4; ++i) {
         vf[8][i] = vu_flush(t[i]);
     }
 
+    /* vf5's x, y and z cleared. */
     for (int i = 0; i < 3; ++i) {
         vf[5][i] = vu_flush(0.0f - 0.0f); /* vsub vf5, vf0, vf0 */
     }
@@ -304,15 +327,19 @@ int func_001291A0(int a0, int a1, int a2, int a3) {
         t[i] = vf[8][i] * vf[6][0];
     }
 
+    /* The products flushed back into vf8. */
     for (int i = 0; i < 4; ++i) {
         vf[8][i] = vu_flush(t[i]);
     }
 
+    /* Three steps down from the highest term, each adding one finished term to the sum. */
     for (int n = 3; n >= 1; --n) {
+        /* The terms not yet finished take one more x^2. */
         for (int i = 0; i < n; ++i) {
             t[i] = vf[8][i] * vf[6][0];
         }
 
+        /* The products flushed back into vf8. */
         for (int i = 0; i < n; ++i) {
             vf[8][i] = vu_flush(t[i]);
         }
@@ -329,6 +356,7 @@ int func_001291A0(int a0, int a1, int a2, int a3) {
     vf[7][3] = vu_flush(1.0f - vf[7][0]);
     vu->q = openrac_ee_sqrt(vf[7][3]);
     vf[7][0] = vu_flush(0.0f + vu->q);
+    /* A zero `a3` gives the plus sign. */
     vf[4][0] = vu_flush(a3 != 0 ? vf[5][0] - vf[7][0] : vf[5][0] + vf[7][0]);
 
     return 0;

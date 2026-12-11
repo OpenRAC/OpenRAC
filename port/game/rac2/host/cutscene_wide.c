@@ -3,7 +3,7 @@
 
 /*
  * Going Commando: its cutscenes with no letterbox bars in a wide picture, when the player asks for
- * it (the cutscene_widescreen setting, T-150). Design: docs/port/RAC2_WIDE_SCENES.md.
+ * it (the cutscene_widescreen setting). Design: docs/port/RAC2_WIDE_SCENES.md.
  *
  * The game only reads here. Its bar flag (0x1B15A8) is on while a cutscene or a camera that wants
  * bars runs; DrawLetterboxBars (letterbox.c) slides the bars by it. While it is on, the frame

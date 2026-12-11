@@ -71,6 +71,7 @@ static inline gaddr rac2_moby_pvars(gaddr m, int port) {
  * +0x34's 0x20), read only from pvars in RAM and taken only when it is a record of RAM itself (its
  * health at +0, its target height at +0x10); else 0. */
 static inline gaddr rac2_target_record(gaddr m) {
+    /* Without the 0x20 flag or with pvars outside RAM the moby has no record to read. */
     if ((GREF(uint16_t, m + 0x34u) & 0x20u) == 0 || rac2_moby_pvars(m, 0) == 0) {
         return 0;
     }

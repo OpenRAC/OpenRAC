@@ -85,16 +85,19 @@
 #include "rac2.h"
 #include "weapon_shots.h"
 
+/* The moby table's first slot and its end, and the size of one slot (assumed). */
 #define MOBY_BASE OPENRAC_DATA(RAC2_g_mobyTableBase)
 #define MOBY_END OPENRAC_DATA(RAC2_g_mobyTableEnd)
 #define MOBY_SIZE 0x100u
 /* The moby in the hero's hand: his item slot 0's, +0x1220 of his record (g_heroPos is its +0x80). */
 #define HAND_MOBY (RAC2_g_heroPos - 0x80u + 0x1220u)
+/* The most slots a mark set holds; a scan stops past this many slots. */
 #define SLOTS 4096u
 /* CollLine's result (D_001BAF80): +0x18 the moby it hit, 0 for the level. */
 #define COLL_RESULT OPENRAC_DATA(RAC2_ADDR(0x001BAF80u))
 #define COLL_HIT_MOBY 0x18u
 
+/* The moby record's fields this file reads, and those of the records they point to (assumed). */
 enum {
     MOBY_POS = 0x10,
     MOBY_MODE = 0x34, /* 0x20: its pvars' first word is its target record (func_002AB1F0) */
@@ -116,6 +119,7 @@ enum {
     LINE_FLAGS = 18 /* SelectBestTargetInCone's line of sight */
 };
 
+/* The weapons' item numbers and the moby classes whose updates pick for them (assumed). */
 enum {
     ITEM_SEEKER_GUN = 24,
     ITEM_PLASMA_COIL = 28,
@@ -160,6 +164,7 @@ typedef struct {
     uint8_t open;
 } Picker;
 
+/* The weapons whose pick runs inside SelectBestTargetInCone, by the class that picks. */
 static const Picker pickers[] = {
     {CLASS_ZODIAC, ITEM_ZODIAC, 0},
     {CLASS_PLASMA_COIL_SHOT, ITEM_PLASMA_COIL, 0},
@@ -175,12 +180,16 @@ static const Picker pickers[] = {
 /* The weapons a mod asked for, one bit an item. */
 static uint64_t held;
 
+/* Returns whether `item` is a weapon this file can widen. */
 static int weapon_known(int32_t item) {
+    /* The Shield Charger and Tesla Claw test the flag in their own update, not through a pick. */
     if (item == ITEM_SHIELD_CHARGER || item == ITEM_TESLA_CLAW) {
         return 1;
     }
 
+    /* Every other widened weapon picks through one of the pickers. */
     for (unsigned i = 0; i < sizeof pickers / sizeof pickers[0]; ++i) {
+        /* A picker row with this item means the weapon picks through SelectBestTargetInCone. */
         if (pickers[i].item == item) {
             return 1;
         }
@@ -190,6 +199,7 @@ static int weapon_known(int32_t item) {
 }
 
 int rac2_weapon_ignore_culling(int32_t item, int enabled) {
+    /* An item outside the 64 bits of the mask, or not one this file widens, is refused. */
     if (item < 0 || item >= 64 || !weapon_known(item)) {
         return 0;
     }
@@ -205,15 +215,19 @@ int rac2_weapon_ignore_culling(int32_t item, int enabled) {
 static const Picker* picker_row(gaddr m) {
     const int16_t oclass = GREF(int16_t, m + MOBY_OCLASS);
 
+    /* The row whose class matches the moby running the pick. */
     for (unsigned i = 0; i < sizeof pickers / sizeof pickers[0]; ++i) {
+        /* Another class's row, so keep looking. */
         if (pickers[i].oclass != oclass) {
             continue;
         }
 
+        /* The Plasma Storm shot is shared: only a shot of the Plasma Coil or its Mega counts. */
         if (oclass == CLASS_PLASMA_STORM_SHOT) {
             const gaddr pvars = rac2_moby_pvars(m, 1);
             const int32_t gun = pvars != 0 ? GREF(int32_t, pvars + SHOT_GUN_CLASS) : 0;
 
+            /* A shot of another gun is not a weapon a mod can widen. */
             if (gun != CLASS_PLASMA_COIL && gun != CLASS_PLASMA_STORM) {
                 return NULL;
             }
@@ -231,6 +245,7 @@ static const Picker* picker_row(gaddr m) {
 static gaddr picker_of(gaddr origin) {
     const gaddr running = rac2_moby_updating();
 
+    /* A moby the loop runs now is the picker, when it is a slot of the table. */
     if (running != 0) {
         return rac2_moby_slot(running) ? running : 0;
     }
@@ -245,20 +260,24 @@ static gaddr picker_of(gaddr origin) {
 static int trace_on = -1;
 static uint64_t trace_held;
 
+/* Reads OPENRAC_PICK_TRACE once: whether to log, and the items it widens for a run. */
 static void read_trace(void) {
     const char* v = openrac_env_string("OPENRAC_PICK_TRACE");
 
     trace_on = v != NULL && v[0] != '\0' && !(v[0] == '0' && v[1] == '\0');
 
+    /* The value is a list of item numbers split by any other character. */
     for (const char* c = v; trace_on && *c != '\0';) {
         char* next;
         const long item = strtol(c, &next, 10);
 
+        /* No digits here: skip one character. */
         if (next == c) {
             ++c;
             continue;
         }
 
+        /* Only items this file can widen are taken from the list. */
         if (item >= 0 && item < 64 && weapon_known((int32_t)item)) {
             trace_held |= 1ull << item;
         }
@@ -267,12 +286,14 @@ static void read_trace(void) {
     }
 }
 
+/* Returns whether the trace logs widened picks. */
 static int tracing(void) {
     return trace_on > 0;
 }
 
 /* The weapons widened: the mods' and the trace's. */
 static uint64_t widened(void) {
+    /* The trace's variable is read on the first call only. */
     if (trace_on < 0) {
         read_trace();
     }
@@ -291,6 +312,7 @@ static int holds(int item) {
 static gaddr target_record(gaddr m) {
     const gaddr record = rac2_target_record(m);
 
+    /* A record the game's own checks accept is taken as it is. */
     if (record != 0) {
         return record;
     }
@@ -298,6 +320,7 @@ static gaddr target_record(gaddr m) {
     uint32_t bytes = 0;
     const gaddr pvars = rac2_copy_pvars(m, &bytes);
 
+    /* Not an NG++ copy, or a moby without a target record, has none. */
     if (pvars == 0 || (GREF(uint16_t, m + MOBY_MODE) & MODE_RECORD) == 0) {
         return 0;
     }
@@ -318,6 +341,7 @@ static gaddr target_record(gaddr m) {
 static int aim_point(gaddr m, float to[3]) {
     const gaddr record = target_record(m);
 
+    /* No record, or no health left, means the moby is no target. */
     if (record == 0 || !(GREF(float, record) > 0.0f)) {
         return 0;
     }
@@ -334,6 +358,7 @@ static int aim_point(gaddr m, float to[3]) {
 static int walled(const float from[3], const float to[3], gaddr m) {
     GFRAME(line, 32);
 
+    /* The line's two points, each a padded vector of four floats. */
     for (unsigned c = 0; c < 3; ++c) {
         GREF(float, line + 4u * c) = from[c];
         GREF(float, line + 16u + 4u * c) = to[c];
@@ -342,6 +367,7 @@ static int walled(const float from[3], const float to[3], gaddr m) {
     GREF(float, line + 12u) = 0.0f;
     GREF(float, line + 28u) = 0.0f;
 
+    /* Nothing hit on the line: the target is in sight. */
     if (func_002761F8(line, line + 16u, LINE_FLAGS, m, 0) == 0) {
         return 0;
     }
@@ -357,16 +383,19 @@ static int walled(const float from[3], const float to[3], gaddr m) {
  * see), its class a record of RAM of an enemy kind, its pvars in RAM or a copy's own
  * (rac2_copy_pvars), not `self`. */
 static int undrawn_enemy(gaddr m, gaddr self) {
+    /* The picker itself, or a word outside the table, is never marked. */
     if (m == self || !rac2_moby_slot(m)) {
         return 0;
     }
 
     const uint8_t state = GREF(uint8_t, m + MOBY_STATE);
 
+    /* Not started, dying, dead or free, or already drawn: nothing to mark. */
     if (state == 0 || state >= 0x80 || GREF(uint8_t, m + MOBY_DRAWN) != 0) {
         return 0;
     }
 
+    /* One the renderer would not draw is not one the game's pick could see. */
     if ((GREF(uint16_t, m + MOBY_MODE) & MODE_HIDDEN) != 0 || GREF(uint8_t, m + MOBY_ALPHA) < 8) {
         return 0;
     }
@@ -384,15 +413,20 @@ typedef struct {
     uint16_t slot[SLOTS];
 } Marks;
 
+/* Marks `m` drawn and keeps its slot, to give its flag back after the call. */
 static void mark(Marks* k, gaddr m) {
+    /* Past SLOTS marks the rest stay unmarked. */
     if (k->n < SLOTS) {
         GREF(uint8_t, m + MOBY_DRAWN) = 1;
         k->slot[k->n++] = (uint16_t)((m - k->base) / MOBY_SIZE);
     }
 }
 
+/* Returns whether `m` was marked in this set. */
 static int marked(const Marks* k, gaddr m) {
+    /* The marks are few, so a plain scan of them is enough. */
     for (uint32_t i = 0; i < k->n; ++i) {
+        /* A mark is kept as a slot index from the table's base. */
         if (k->base + (gaddr)k->slot[i] * MOBY_SIZE == m) {
             return 1;
         }
@@ -401,7 +435,9 @@ static int marked(const Marks* k, gaddr m) {
     return 0;
 }
 
+/* Gives back the flags of every moby the set marked. */
 static void unmark(Marks* k) {
+    /* Every slot marked for this call gets its flag cleared. */
     for (uint32_t i = 0; i < k->n; ++i) {
         GREF(uint8_t, k->base + (gaddr)k->slot[i] * MOBY_SIZE + MOBY_DRAWN) = 0;
     }
@@ -415,6 +451,7 @@ static void mark_in_sight(Marks* k, const float from[3], float reach, gaddr self
     k->base = GREF(gaddr, MOBY_BASE);
     const gaddr end = GREF(gaddr, MOBY_END);
 
+    /* A table outside RAM or a broken origin marks nothing. */
     if (!rac2_moby_slot(k->base) || end > openrac_guest_ram_size || !isfinite(from[0])
         || !isfinite(from[1]) || !isfinite(from[2])) {
         return;
@@ -422,23 +459,28 @@ static void mark_in_sight(Marks* k, const float from[3], float reach, gaddr self
 
     const float reach2 = reach * reach;
 
+    /* Only the first SLOTS slots of the table are looked over. */
     for (gaddr m = k->base; m < end && m - k->base < SLOTS * MOBY_SIZE; m += MOBY_SIZE) {
+        /* 0xFF marks the table's first never used slot: no moby lies past it (assumed). */
         if (GREF(uint8_t, m + MOBY_STATE) == 0xFF) {
             break;
         }
 
+        /* Only enemies not drawn are marked. */
         if (!undrawn_enemy(m, self)) {
             continue;
         }
 
         float to[3];
 
+        /* A moby with no target record or health is no target. */
         if (!aim_point(m, to)) {
             continue;
         }
 
         const float d[3] = {to[0] - from[0], to[1] - from[1], to[2] - from[2]};
 
+        /* Out of reach, or behind a wall, the game's pick would not take it either. */
         if (d[0] * d[0] + d[1] * d[1] + d[2] * d[2] > reach2 || walled(from, to, m)) {
             continue;
         }
@@ -447,6 +489,7 @@ static void mark_in_sight(Marks* k, const float from[3], float reach, gaddr self
     }
 }
 
+/* Returns the distance from `from` to the moby `m`'s position, for the trace. */
 static float distance_to(const float from[3], gaddr m) {
     const float d[3] =
         {GREF(float, m + MOBY_POS) - from[0],
@@ -456,6 +499,7 @@ static float distance_to(const float from[3], gaddr m) {
     return sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
 }
 
+/* Writes the hero's middle (his position raised by HERO_MIDDLE), where his lines of sight start. */
 static void hero_middle(float at[3]) {
     at[0] = GREF(float, OPENRAC_DATA(RAC2_g_heroPos));
     at[1] = GREF(float, OPENRAC_DATA(RAC2_g_heroPos) + 4u);
@@ -485,6 +529,7 @@ gaddr func_002AF580(
     const gaddr picker = widened() != 0 && rac2_in_play() ? picker_of(origin) : 0;
     const Picker* row = picker != 0 ? picker_row(picker) : NULL;
 
+    /* Not a widened weapon's pick, or one with no origin or range: the game's pick as it is. */
     if (row == NULL || !holds(row->item) || origin == 0 || range <= 0.0f) {
         return func_002AF580__game(
             origin,
@@ -503,6 +548,7 @@ gaddr func_002AF580(
         );
     }
 
+    /* The drones' cone opens all around, so they take the nearest enemy in range. */
     if (row->open) {
         angle = ALL_AROUND;
         vertical = ALL_AROUND;
@@ -528,14 +574,17 @@ gaddr func_002AF580(
         types
     );
 
+    /* The trace logs a pick only when it took an enemy that was not drawn. */
     if (tracing() && pick_marks.n != 0) {
         const int n = count != 0 ? GREF(int32_t, count) : 0;
         int off = 0;
 
+        /* Count the listed targets that were marked for this pick. */
         for (int i = 0; out != 0 && i < n && i < capacity; ++i) {
             off += marked(&pick_marks, GREF(gaddr, out + 4u * (gaddr)i));
         }
 
+        /* Only a pick that took a marked enemy is logged. */
         if (off != 0 || (best != 0 && marked(&pick_marks, best))) {
             fprintf(
                 stderr,
@@ -564,6 +613,7 @@ gaddr func_002AF580(
 void func_L00_003C3D90(gaddr self) {
     const int16_t oclass = self != 0 ? GREF(int16_t, self + MOBY_OCLASS) : 0;
 
+    /* Not widened, or another moby's update: the game's update as it is. */
     if (!holds(ITEM_SHIELD_CHARGER)
         || (oclass != CLASS_SHIELD_CHARGER && oclass != CLASS_TESLA_BARRIER)) {
         func_L00_003C3D90__game(self);
@@ -575,6 +625,7 @@ void func_L00_003C3D90(gaddr self) {
     hero_middle(from);
     mark_in_sight(&barrier_marks, from, BARRIER_REACH, self);
 
+    /* Nothing marked: the game's update as it is. */
     if (barrier_marks.n == 0) {
         func_L00_003C3D90__game(self);
         return;
@@ -583,15 +634,18 @@ void func_L00_003C3D90(gaddr self) {
     const gaddr pvars = rac2_moby_pvars(self, 1);
     gaddr before[4] = {0, 0, 0, 0};
 
+    /* Keep the four arc targets before the update, to see which ones it set. */
     for (unsigned i = 0; pvars != 0 && i < 4; ++i) {
         before[i] = GREF(gaddr, pvars + 0x20u + 4u * i);
     }
 
     func_L00_003C3D90__game(self);
 
+    /* The trace logs each arc the update set to a marked enemy. */
     for (unsigned i = 0; tracing() && pvars != 0 && i < 4; ++i) {
         const gaddr t = GREF(gaddr, pvars + 0x20u + 4u * i);
 
+        /* Only a new target that was marked counts as one off screen. */
         if (t != 0 && t != before[i] && rac2_moby_slot(t) && marked(&barrier_marks, t)) {
             fprintf(
                 stderr,
@@ -618,6 +672,7 @@ void func_L00_00392530(gaddr actor) {
 
     hero_middle(from);
 
+    /* Not widened, or a hero position that is not finite: the game's update as it is. */
     if (pvars == 0 || !isfinite(from[0]) || !isfinite(from[1]) || !isfinite(from[2])) {
         func_L00_00392530__game(actor);
         return;
@@ -628,10 +683,12 @@ void func_L00_00392530(gaddr actor) {
     const gaddr held_targets[2] =
         {GREF(gaddr, pvars + CLAW_TARGET), GREF(gaddr, pvars + CLAW_SECONDARY)};
 
+    /* Each held target in the hero's sight and not drawn is marked. */
     for (unsigned i = 0; i < 2; ++i) {
         const gaddr t = held_targets[i];
         float to[3];
 
+        /* A target that is drawn, has no record or is behind a wall stays as the game has it. */
         if (!undrawn_enemy(t, actor) || !aim_point(t, to) || walled(from, to, t)) {
             continue;
         }
@@ -641,11 +698,13 @@ void func_L00_00392530(gaddr actor) {
 
     func_L00_00392530__game(actor);
 
+    /* The trace logs a held target kept off screen. */
     if (tracing() && claw_marks.n != 0) {
         /* Once for each target it keeps off screen. */
         static gaddr last;
         const gaddr kept = GREF(gaddr, pvars + CLAW_TARGET);
 
+        /* Log each kept target once, not on every tick. */
         if (kept != 0 && kept != last && marked(&claw_marks, kept)) {
             fprintf(
                 stderr,

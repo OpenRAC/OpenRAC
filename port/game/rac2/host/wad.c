@@ -14,6 +14,8 @@
 #include "moby_pool.h"
 #include "rac2.h"
 
+/* Unpacks the WAD at `source` to `destination` and returns the bytes written; traps on a bad
+ * header. */
 int func_0029D4D0(int source, int destination) {
     const int made = openrac_wad_routine(source, destination, "Going Commando");
 

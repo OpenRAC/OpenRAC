@@ -26,7 +26,7 @@
 #include "rac2.h"
 
 #define TRAIL_COLOURS RAC2_ADDR(0x001AE900u) /* the puff's, the sparkle's, the streak's two */
-#define TRAIL_COLOUR_WORDS 4
+#define TRAIL_COLOUR_WORDS 4                 /* the words at TRAIL_COLOURS */
 
 /* mesh.frag's kPlatinumTint times kPlatinumColourGain (1.35), in thousandths. */
 #define PLATINUM_RED 1161u   /* 0.86 */
@@ -72,6 +72,7 @@ static uint32_t obsidian_word(uint32_t abgr, uint32_t rgb) {
     uint32_t glow_green = OBSIDIAN_GREEN;
     uint32_t glow_blue = OBSIDIAN_BLUE;
 
+    /* A mod's own rgb replaces the default violet, its 0xFF channels made 1000. */
     if (rgb != OBSIDIAN_DEFAULT_RGB) {
         glow_red = ((rgb >> 16) & 0xFFu) * 1000u / 0xFFu;
         glow_green = ((rgb >> 8) & 0xFFu) * 1000u / 0xFFu;

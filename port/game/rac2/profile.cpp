@@ -33,6 +33,7 @@
 namespace openrac::game::rac2 {
 namespace {
 
+// The level number of Oozla, whose clouds and sun get defaults below (assumed).
 constexpr int kOozlaLevel = 1;
 
 // Each program's copy of the engine's globals. Every value was read from the instructions of that
@@ -54,6 +55,8 @@ struct Addresses {
     std::uint32_t moby_end;
 };
 
+// Where the eye and the camera block sit before camera_rows, and the draw-distance cap past
+// moby_end (seen in game code: func_00279D18, func_002A4E68).
 constexpr std::uint32_t kEyeBeforeRows = 0x230;
 constexpr std::uint32_t kViewBeforeRows = 0x370;
 constexpr std::uint32_t kMobyCapPastEnd = 0x10;
@@ -61,15 +64,25 @@ constexpr std::uint32_t kMobyCapPastEnd = 0x10;
 // One disc's addresses: the engine's globals by program, and the executable's words the profile
 // reads (each named where the profile reads it, below).
 struct Release {
+    // The boot program's globals.
     Addresses boot;
+    // Each level's program's globals, by level number; zeros for no level.
     Addresses levels[31];
+    // The word with the last loaded armour's pack (kHeroLookClasses).
     std::uint32_t armour;
+    // The four flags that load another pack, each with the pack it loads.
     std::array<std::pair<std::uint32_t, std::int32_t>, 4> look_flags;
+    // The word with the wrench's loaded pack (kWrenchClass).
     std::uint32_t wrench_form;
+    // The word with the ship's hull number (kShipClass).
     std::uint32_t ship_body;
+    // The word with the ship's paint job number (kShipPaints).
     std::uint32_t ship_paint;
+    // The words with the ties' and shrubs' matrices and records (scenery_matrices).
     std::array<std::uint32_t, 4> scenery_matrices;
+    // The hero's shadow's four directions (shadow_directions).
     std::uint32_t shadow_directions;
+    // The hero's record (hero_state).
     std::uint32_t hero_state;
 };
 
@@ -130,12 +143,15 @@ constexpr Release kNtsc{
 namespace openrac::game::rac2 {
 namespace {
 
+// Reads a `T` at the guest address `address`, mapped into `ram`'s size; zero when it runs past
+// the end.
 template <typename T>
 T at(std::span<const std::uint8_t> ram, std::uint32_t address) {
     T value{};
 
     address = openrac_guest_ram_address_for_size(address, static_cast<std::uint32_t>(ram.size()));
 
+    // An address past the end of RAM reads as zero.
     if (address + sizeof(T) <= ram.size()) {
         std::memcpy(&value, ram.data() + address, sizeof(T));
     }
@@ -143,6 +159,7 @@ T at(std::span<const std::uint8_t> ram, std::uint32_t address) {
     return value;
 }
 
+// Reads the three floats at `address` as a vector.
 renderer::Vec3 vec3(std::span<const std::uint8_t> ram, std::uint32_t address) {
     return {at<float>(ram, address), at<float>(ram, address + 4), at<float>(ram, address + 8)};
 }
@@ -175,7 +192,10 @@ constexpr std::int32_t kWrenchFormClasses = 6020;
 constexpr std::int32_t kWrenchForms = 3;
 constexpr std::int32_t kWrenchPacks = 6;
 
+// Returns the export class of the wrench pack `pack`: forms 1 and 2 have classes of their own, form
+// 0 and an unknown pack -1.
 std::int32_t wrench_class(std::int32_t pack) {
+    // Challenge mode's packs 3 to 5 are forms 0 to 2 again.
     const std::int32_t form = pack >= 0 && pack < kWrenchPacks ? pack % kWrenchForms : 0;
 
     return form > 0 ? kWrenchFormClasses + form : -1;
@@ -208,6 +228,7 @@ void add_drawn_parts(
 ) {
     const auto word = at<std::int16_t>(ram, live.address + kMobyBangles);
 
+    // No bangle bits, no class, or a model swapped in for the class: the moby is drawn whole, once.
     if (word == 0 || live.class_id <= 0 || live.model_class >= 0) {
         mobys.push_back(live);
         return;
@@ -215,13 +236,16 @@ void add_drawn_parts(
 
     unsigned mask = static_cast<std::uint16_t>(word) & 0x7FFFu;
 
+    // Bit 15 set: the bangles alone, bangle 0 when no bit is; clear: the class's mesh as well.
     if (word < 0) {
         mask = std::max(mask, 1u);
     } else {
         mobys.push_back(live);
     }
 
+    // One more moby for each bangle bit set, drawn from that bangle's own class.
     for (int bangle = 0; bangle < kBangles; ++bangle) {
+        // A set bit draws its bangle, exported as the moby's class times 16 plus the bit.
         if ((mask & (1u << bangle)) != 0) {
             host::LiveMoby part = live;
 
@@ -232,16 +256,21 @@ void add_drawn_parts(
     }
 }
 
+// Returns the export class of Ratchet's look: the armour's pack, or the pack of the first look flag
+// set; -1 for the class's own mesh.
 std::int32_t hero_class(std::span<const std::uint8_t> ram, const Release& r) {
     std::int32_t look = at<std::int32_t>(ram, r.armour);
 
+    // A set look flag loads another pack than the armour's (seen in game code: func_00292078).
     for (const auto& [flag, pack] : r.look_flags) {
+        // A nonzero byte is a flag that is on.
         if (at<std::uint8_t>(ram, flag) != 0) {
             look = pack;
             break;
         }
     }
 
+    // Packs 1 to 8 are exported as classes of their own; any other keeps the class's mesh.
     return look > 0 && look <= 8 ? kHeroLookClasses + look : -1;
 }
 
@@ -293,6 +322,7 @@ std::array<float, 4> moby_sphere(std::span<const std::uint8_t> ram, std::uint32_
 std::optional<host::LiveMoby> read_live_moby(
     std::span<const std::uint8_t> ram, std::uint32_t m, const Release& r
 ) {
+    // No record, or one running past the end of RAM: no moby.
     if (m == 0 || m + 0x100 > ram.size()) {
         return std::nullopt;
     }
@@ -312,6 +342,7 @@ std::optional<host::LiveMoby> read_live_moby(
 
     const float scale = at<float>(ram, m + 0x2C);
 
+    // No finite position, or a scale out of reason: nothing to place but the shield's anchor.
     if (!std::isfinite(pos[0]) || !std::isfinite(scale) || scale <= 0.0f || scale > 1000.0f) {
         return shield ? position_anchor(m, class_id, pos) : std::nullopt;
     }
@@ -321,6 +352,7 @@ std::optional<host::LiveMoby> read_live_moby(
     live.address = m;
     live.class_id = class_id;
 
+    // Ratchet (class 0), the wrench and the ship take the model the game loaded over their class.
     if (live.class_id == 0) {
         live.model_class = hero_class(ram, r);
     } else if (live.class_id == kWrenchClass) {
@@ -328,6 +360,7 @@ std::optional<host::LiveMoby> read_live_moby(
     } else if (live.class_id == kShipClass) {
         const auto body = at<std::int32_t>(ram, r.ship_body);
 
+        // Hull 0 is the class's own mesh; the other hulls have classes of their own.
         live.model_class = body > 0 && body < kShipBodies ? kShipBodyClasses + body : -1;
     }
 
@@ -340,6 +373,7 @@ std::optional<host::LiveMoby> read_live_moby(
                && r[0] * r[0] + r[1] * r[1] + r[2] * r[2] > 1.0e-6f;
     };
 
+    // Rotation rows not finite, or of no length: the moby's axes were never built.
     if (!usable(r0) || !usable(r1) || !usable(r2)) {
         // Not built since it was made: nothing to place it by, but the shield's position.
         return shield ? position_anchor(m, class_id, pos) : std::nullopt;
@@ -366,6 +400,8 @@ std::optional<host::LiveMoby> read_live_moby(
     return live;
 }
 
+// Reads the camera, the view, the fog and the live mobys from `ram`, by the program's addresses `a`
+// and the disc's table `r`.
 host::GameState read_game_state(
     std::span<const std::uint8_t> ram, const Addresses& a, const Release& r
 ) {
@@ -383,6 +419,7 @@ host::GameState read_game_state(
     host::GameState::MobyView moby_view;
     const std::uint32_t view = a.camera_rows - kViewBeforeRows;
 
+    // The view matrix's third column: the third float of each of its three rows.
     for (int i = 0; i < 3; ++i) {
         moby_view.depth_axis[static_cast<std::size_t>(i)] = at<float>(ram, view + 0x08 + 0x10 * i);
     }
@@ -396,6 +433,7 @@ host::GameState read_game_state(
     const float tx = at<float>(ram, a.view_context + 0xB0);
     const float ty = at<float>(ram, a.view_context + 0xB4);
 
+    // Tangents outside 0.05 to 10 mean the view context is not set up; keep the defaults (assumed).
     if (tx > 0.05f && tx < 10.0f && ty > 0.05f && ty < 10.0f) {
         s.tan_half_fov_x = tx;
         s.tan_half_fov_y = ty;
@@ -404,11 +442,13 @@ host::GameState read_game_state(
     const float fx = at<float>(ram, a.view_context + 0xC0) * 32.0f;
     const float fy = at<float>(ram, a.view_context + 0xD4) * 32.0f;
 
+    // Focal lengths outside 16 to 4096 mean the same; keep the defaults (assumed).
     if (fx > 16.0f && fx < 4096.0f && fy > 16.0f && fy < 4096.0f) {
         s.focal_x = fx;
         s.focal_y = fy;
     }
 
+    // The fog colour: the low byte of each of three words, red, green and blue.
     for (int c = 0; c < 3; ++c) {
         s.fog_colour[c] =
             static_cast<float>(at<std::uint32_t>(ram, a.view_context + 0x230 + 4 * c) & 0xFF)
@@ -421,6 +461,7 @@ host::GameState read_game_state(
     s.fog_far_f = at<float>(ram, a.view_context + 0x22C);
     std::array<float, 3> background{};
 
+    // The background colour, read the same way from the next three words.
     for (int c = 0; c < 3; ++c) {
         background[c] =
             static_cast<float>(at<std::uint32_t>(ram, a.view_context + 0x23C + 4 * c) & 0xFF)
@@ -439,20 +480,24 @@ host::GameState read_game_state(
     const auto start =
         openrac_guest_ram_address_for_size(at<std::uint32_t>(ram, a.moby_first - 4), ram_size);
 
+    // A level's placed mobys begin whole records before moby_first: the table starts there.
     if (start != 0 && start < first && (first - start) % 0x100 == 0) {
         first = start;
     }
 
+    // No table, or one that is not whole records inside RAM: no mobys this tick.
     if (first == 0 || end <= first || end > ram.size() || (end - first) % 0x100 != 0) {
         return s;
     }
 
+    // Every 0x100-byte moby record from the table's start to its end.
     for (std::uint32_t m = first; m < end; m += 0x100) {
         // A state with its sign bit set is no moby any more (deleted, or the end of the used part).
         if (at<std::uint8_t>(ram, m + 0x20) >= 0x80) {
             continue;
         }
 
+        // A record that reads as a moby adds each part the game draws of it.
         if (const auto live = read_live_moby(ram, m, r)) {
             add_drawn_parts(ram, *live, s.mobys);
         }
@@ -475,6 +520,7 @@ constexpr std::array kEssentialMobys{
     3291,  // a crate's ammo pickup, flying to the hero (0xCDB)
 };
 
+// Whether `class_id` is one of kEssentialMobys.
 bool essential_moby(int class_id) {
     return std::find(kEssentialMobys.begin(), kEssentialMobys.end(), class_id)
            != kEssentialMobys.end();
@@ -483,6 +529,7 @@ bool essential_moby(int class_id) {
 // The game's profile: its memory read by program, and the display list it sends.
 class Profile final : public host::GameProfile {
 public:
+    // Makes the profile of the disc whose table is `release`, which outlives it.
     explicit constexpr Profile(const Release& release) : release_(release) {}
 
     std::array<std::uint32_t, 14> space_shadow_parts(
@@ -490,6 +537,7 @@ public:
     ) const override {
         std::array<std::uint32_t, 14> parts{};
 
+        // The flight controller's class (assumed), and its pvars pointer (+0x68, as moby_pvars).
         constexpr int kShipEquipmentHolder = 0xFBF;
         constexpr std::uint32_t kPrivateVars = 0x68;
 
@@ -512,31 +560,38 @@ public:
             0x278
         };
 
+        // Look for the flight controller among the live mobys.
         for (const auto& moby : state.mobys) {
+            // Only the flight controller holds the part slots.
             if (moby.class_id != kShipEquipmentHolder) {
                 continue;
             }
 
             const auto vars = at<std::uint32_t>(ram, moby.address + kPrivateVars);
 
+            // No pvars, or pvars too near RAM's end for every slot: not a usable controller.
             if (vars == 0 || vars > ram.size() || ram.size() - vars < kPartOffsets.back() + 4) {
                 continue;
             }
 
+            // Keep each slot's part when the part's pvars point back at this controller.
             for (std::size_t i = 0; i < parts.size(); ++i) {
                 const auto part = at<std::uint32_t>(ram, vars + kPartOffsets[i]);
 
+                // An empty slot, or a part whose record runs past RAM: skip it.
                 if (part == 0 || part > ram.size() || ram.size() - part < kPrivateVars + 4) {
                     continue;
                 }
 
                 const auto part_vars = at<std::uint32_t>(ram, part + kPrivateVars);
 
+                // A part whose pvars' first word names this controller belongs to it (assumed).
                 if (part_vars != 0 && at<std::uint32_t>(ram, part_vars) == moby.address) {
                     parts[i] = part;
                 }
             }
 
+            // The hull found: this controller is the one; else try the next.
             if (parts.front() != 0) {
                 return parts;
             }
@@ -548,6 +603,7 @@ public:
     }
 
     renderer::CloudShadowSettings cloud_shadow_defaults(int level) const override {
+        // Only Oozla has cloud shadow defaults.
         if (level != kOozlaLevel) {
             return {};
         }
@@ -565,6 +621,7 @@ public:
     }
 
     std::optional<renderer::Vec3> sunlight_direction_default(int level) const override {
+        // Only Oozla has a sunlight default.
         if (level != kOozlaLevel) {
             return std::nullopt;
         }
@@ -588,6 +645,7 @@ public:
     void add_moby(
         std::span<const std::uint8_t> ram, std::uint32_t moby, std::vector<host::LiveMoby>& mobys
     ) const override {
+        // A record that reads as a moby adds each part the game draws of it.
         if (const auto live = read_live_moby(ram, moby, release_)) {
             add_drawn_parts(ram, *live, mobys);
         }
@@ -666,6 +724,7 @@ public:
     std::array<std::uint32_t, 2> particle_owners(
         std::span<const std::uint8_t> record
     ) const override {
+        // Too short to hold both owner words: no owners.
         if (record.size() < 0x28) {
             return {0, 0};
         }
@@ -760,13 +819,14 @@ public:
     // Game state 2 is a level's scene (host/tools.c STATE_SCENE, which skip_cutscenes ends).
     std::optional<std::uint32_t> cutscene_mode() const override { return 2; }
 
-    // Game state 4 while the weapon wheel is open (func_00286738's modal mode 7, T-49).
+    // Game state 4 while the weapon wheel is open (func_00286738's modal mode 7).
     std::optional<std::uint32_t> quick_select_mode() const override { return 4; }
 
     // The pad's read (func_002B88F0): |byte - 0x7F| from 0x30, over 0x4C, as Ratchet & Clank's.
     std::array<int, 2> stick_dead_zone() const override { return {0x30, 0x4C}; }
 
 private:
+    // Returns `level`'s program addresses, or the boot's for no level or a level with no table.
     const Addresses& addresses(int level) const {
         return level >= 0 && static_cast<std::size_t>(level) < std::size(release_.levels)
                        && release_.levels[level].camera_rows != 0
@@ -774,6 +834,7 @@ private:
                    : release_.boot;
     }
 
+    // The disc's table, a constant for the program's life.
     const Release& release_;
 };
 
@@ -793,6 +854,7 @@ const GameProfile& game_profile(std::string_view game) {
         return game::rac2::kPalProfile;
     }
 
+    // USA v2.00 (Greatest Hits) has its own table.
     if (game == "rac2-ntsc2") {
         return game::rac2::kNtsc2Profile;
     }

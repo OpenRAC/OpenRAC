@@ -42,30 +42,34 @@ using kbm::Context;
 // clockwise) and Item_Equip (rac2.item.equip), which puts an item in the hero's hand as the Quick
 // Select does, by this disc's name for it.
 struct Disc {
-    const char* version;
-    std::uint32_t font_bank;
-    std::uint32_t font_table;
-    std::uint32_t hero;
-    std::uint32_t quick_select;
-    const char* equip;
+    const char* version;         // The host's version name.
+    std::uint32_t font_bank;     // The effect bank's word.
+    std::uint32_t font_table;    // The effect texture table.
+    std::uint32_t hero;          // The hero's block.
+    std::uint32_t quick_select;  // g_equippedItemSlots.
+    const char* equip;           // Item_Equip's name on this disc.
 };
 
+// Each disc's row, by the host's version name: USA v1.01, PAL, USA v2.00.
 constexpr std::array<Disc, 3> kDiscs = {{
     {"ntsc", 0x001B1604u, 0x001B9740u, 0x00189E20u, 0x001A73B8u, "func_002AD860"},
     {"pal", 0x001B1604u, 0x001B9740u, 0x00189EA0u, 0x001A7438u, "func_002AE3C0"},
     {"ntsc2", 0x001B1584u, 0x001B96C0u, 0x00189E20u, 0x001A73B8u, "func_002AE6C8"},
 }};
 
+// The console's main RAM, 32 MiB (documented).
 constexpr std::uint32_t kRamBytes = 32u << 20;
+// A tick number that stands for none yet.
 constexpr std::uint32_t kNoTick = 0xFFFFFFFFu;
 
+// The mod's handle and the running disc's row, set at load.
 openrac::Mod* s_mod = nullptr;
 const Disc* s_disc = nullptr;
 
 // The settings, read at load and again when they change.
 kbm::Settings s_set;
 float s_last_px = -1.0f;  // the pointer's last place in a menu, game pixels
-float s_last_py = -1.0f;
+float s_last_py = -1.0f;  // The pointer's last place in a menu, down.
 
 // What the keys and the mouse hold now.
 kbm::Virtual s_pad;
@@ -75,10 +79,10 @@ kbm::RingPointer s_ring;
 kbm::Latch s_latch;
 kbm::Pulser s_pulses;
 kbm::MenuDirections s_dirs;
-bool s_ring_open = false;
-std::uint32_t s_tick = kNoTick;
-kbm::Capture s_capture;
-openrac::key_prompts::Painter s_painter;
+bool s_ring_open = false;                 // The Quick Select ring was open at the last tick.
+std::uint32_t s_tick = kNoTick;           // The tick now, kNoTick before the first.
+kbm::Capture s_capture;                   // Holds the cursor in the window while in play.
+openrac::key_prompts::Painter s_painter;  // Draws the keys' icons over the fonts' button icons.
 
 // The menus' texts the game drew last (gui_texts.h), kept while no frame drew any for a few ticks;
 // a clicked text the selection is on its way to, and the ticks it may still take; whether the
@@ -87,10 +91,10 @@ std::array<kbm::MenuText, OPENRAC_RAC2_GUI_TEXTS_MAX> s_texts{};
 int s_text_count = 0;
 int s_texts_age = 0;
 constexpr int kTextsKeptTicks = 3;
-bool s_click_pending = false;  // a clicked list item the selection is on its way to
-std::uint16_t s_click_step = 0;
-int s_click_left = 0;  // steps still to press, then Cross
-int s_click_wait = 0;
+bool s_click_pending = false;       // a clicked list item the selection is on its way to
+std::uint16_t s_click_step = 0;     // The d-pad step each press makes.
+int s_click_left = 0;               // steps still to press, then Cross
+int s_click_wait = 0;               // Ticks to the next press.
 bool s_click_confirm = true;        // Cross after the steps (not for a vendor's icon)
 int s_hover_target = -1;            // the text the mouse last sent the selection to
 constexpr int kClickStepTicks = 4;  // ticks between them, for the menu to follow
@@ -99,12 +103,14 @@ kbm::GridSeek s_grid;       // a grid's selection frame on its way to a clicked 
 kbm::RingSeek s_ring_seek;  // the Quick Select ring's highlight on its way to a clicked slot
 bool s_map_over = false;    // the pointer over the pause menu's map: the wheel zooms it, not steps
 bool s_dragging = false;    // the button held since a press on a grid's cell, there
-float s_drag_x = 0.0f;
-float s_drag_y = 0.0f;
+float s_drag_x = 0.0f;      // The drag's last place across.
+float s_drag_y = 0.0f;      // The drag's last place down.
+// The GUI sprites the last whole frame drew, and how many.
 std::array<kbm::GuiSprite, kbm::kGridSpritesMax> s_sprites{};
 int s_sprite_count = 0;
 std::array<kbm::StripIcon, 16> s_strip{};  // a vendor's strip of item icons
-int s_strip_count = 0;
+int s_strip_count = 0;                     // How many of s_strip are in use.
+// The button icons the last whole frame drew, and how many.
 std::array<kbm::PromptSpot, OPENRAC_RAC2_PROMPT_SPOTS_MAX> s_spots{};
 int s_spot_count = 0;
 
@@ -114,15 +120,16 @@ int s_spot_count = 0;
 float s_follow_dx = 0.0f;
 float s_follow_dy = 0.0f;
 std::uint32_t s_follow_tick = kNoTick;
+// A camera hook seen within this many ticks is still running.
 constexpr std::uint32_t kFollowSeenTicks = 2;
 bool s_follows = false;       // the mouse turns the follow camera itself now
 bool s_gyro_on = false;       // the gyro aimed at the last tick: the frames between follow it too
 bool s_mouse_counts = false;  // the mouse counted at the last tick (cursor captured in play)
 bool s_pad_look = false;      // the pad's right stick has the camera
-kbm::OrbitTilt s_tilt;
-kbm::OrbitLocks s_follow_locks;  // what the game locked at the camera's last turn
-kbm::Vec3 s_follow_up = kbm::kWorldUp;
-float s_follow_range = 0.0f;  // the game's tilt range, 0 for no tilt
+kbm::OrbitTilt s_tilt;        // The tilt the mouse holds.
+kbm::OrbitLocks s_follow_locks;         // what the game locked at the camera's last turn
+kbm::Vec3 s_follow_up = kbm::kWorldUp;  // Ratchet's up at the camera's last turn.
+float s_follow_range = 0.0f;            // the game's tilt range, 0 for no tilt
 // The mouse's turn the ticks since the last frame made (frontend/mouse_turn.h's tick_yaw).
 float s_tick_yaw = 0.0f;
 // The first-person camera (L1's view, the first-person mode) turned by the mouse itself
@@ -148,7 +155,7 @@ constexpr std::uint32_t kFollowLocks = 0x1D0u;
 
 // A tick's input and where the game is, with the on-screen pad's context.
 struct Tick : kbm::TickInput {
-    const char* touch = nullptr;
+    const char* touch = nullptr;  // The on-screen pad's context name, null for none.
 };
 
 // Takes the menus' texts drawn since the last tick.
@@ -178,6 +185,7 @@ void take_spots() {
     std::array<openrac_rac2_prompt_spot, OPENRAC_RAC2_PROMPT_SPOTS_MAX> drawn{};
     const int n = openrac_rac2_take_prompt_spots(drawn.data());
 
+    // Each icon as a rectangle in whole pixels, for the key prompts.
     for (int i = 0; i < n; ++i) {
         const openrac_rac2_prompt_spot& d = drawn[static_cast<std::size_t>(i)];
 
@@ -200,18 +208,21 @@ void take_sprites() {
     s_sprite_count = 0;
     s_strip_count = 0;
 
+    // Sort the frame's quads into a vendor's strip icons and the grids' sprites.
     for (int i = 0; i < n; ++i) {
         const openrac_rac2_ui_quad& d = drawn[static_cast<std::size_t>(i)];
         // A textured 40-pixel quad low on the screen: an icon of a vendor's strip.
         const float w = d.x1 - d.x0;
         const float h = d.y1 - d.y0;
 
+        // The size and place of a strip icon; the rest of the strip is cut at its array's size.
         if (d.element == 0 && d.tex0 != 0 && w > 30.0f && w < 50.0f && h > 30.0f && h < 50.0f
             && d.y0 >= 300.0f && s_strip_count < static_cast<int>(s_strip.size())) {
             s_strip[static_cast<std::size_t>(s_strip_count++)] =
                 kbm::StripIcon{d.x0, d.y0, d.x1, d.y1};
         }
 
+        // A quad with an element is a GUI sprite the grids and the ring follow.
         if (d.element != 0) {
             s_sprites[static_cast<std::size_t>(s_sprite_count++)] =
                 kbm::GuiSprite{d.element, d.x0, d.y0, d.frame};
@@ -233,6 +244,7 @@ float s_map_drag_y = 0.0f;
 void take_map() {
     std::array<float, 4> box{};
 
+    // A map drawn this tick replaces the box; else the old one ages out.
     if (openrac_rac2_take_map(box.data()) != 0) {
         s_map_box = box;
         s_map_age = 0;
@@ -241,6 +253,7 @@ void take_map() {
     }
 }
 
+// Takes the mouse on the map (see take_map's comment): true when it took the click.
 bool map_mouse(const Tick& t, bool click) {
     const float x = t.in->pointer_x;
     const float y = t.in->pointer_y;
@@ -248,6 +261,7 @@ bool map_mouse(const Tick& t, bool click) {
     s_map_over = s_map_age <= kTextsKeptTicks && x >= s_map_box[0] && x < s_map_box[2]
                  && y >= s_map_box[1] && y < s_map_box[3];
 
+    // No map lately, or the button up: no drag; a click on the map starts one.
     if (s_map_age > kTextsKeptTicks
         || !kbm::mouse_bind(s_set.binds, t, Action::MenuConfirm, false)) {
         s_map_drag = false;
@@ -257,12 +271,14 @@ bool map_mouse(const Tick& t, bool click) {
         s_map_drag_y = y;
     }
 
+    // The map follows the pointer while dragged, by the motion since the last tick.
     if (s_map_drag && (x != s_map_drag_x || y != s_map_drag_y)) {
         openrac_rac2_map_move(x - s_map_drag_x, y - s_map_drag_y, 0.0f);
         s_map_drag_x = x;
         s_map_drag_y = y;
     }
 
+    // The wheel over the map zooms it, as the zoom stick does.
     if (s_map_over && t.in->wheel_y != 0.0f) {
         openrac_rac2_map_move(0.0f, 0.0f, t.in->wheel_y);
     }
@@ -274,6 +290,7 @@ bool map_mouse(const Tick& t, bool click) {
 int list_texts() {
     int n = 0;
 
+    // Count the shown texts that belong to a list; an icon's line has no element.
     for (int i = 0; i < s_text_count; ++i) {
         const kbm::MenuText& m = s_texts[static_cast<std::size_t>(i)];
 
@@ -303,9 +320,11 @@ bool on_text(const Tick& t) {
 bool menu_mouse(const Tick& t, bool click) {
     // A clicked item the selection is on its way to: its steps, a few ticks apart, then Cross.
     if (s_click_pending) {
+        // Wait between steps, so the menu follows each press.
         if (s_click_wait > 0) {
             --s_click_wait;
         } else if (s_pulses.idle()) {
+            // Steps left press the d-pad; then Cross confirms if the click asked for it.
             if (s_click_left > 0 || s_click_confirm) {
                 s_pulses.push(s_click_left > 0 ? s_click_step : kbm::kCross);
             }
@@ -320,12 +339,14 @@ bool menu_mouse(const Tick& t, bool click) {
     take_sprites();
     std::uint16_t seek_press = 0;
 
+    // Only one seek runs at a time: the grid's frame first, then the ring's highlight.
     if (s_grid.active()) {
         seek_press = s_grid.update(s_sprites.data(), s_sprite_count, s_pulses.idle());
     } else if (s_ring_seek.active()) {
         seek_press = s_ring_seek.update(s_sprites.data(), s_sprite_count, s_pulses.idle());
     }
 
+    // A seek that wants a press this tick gets a whole one.
     if (seek_press != 0) {
         s_pulses.push(seek_press);
     }
@@ -337,6 +358,7 @@ bool menu_mouse(const Tick& t, bool click) {
         return false;
     }
 
+    // A click or wheel on the map belongs to it, not to the menu.
     if (map_mouse(t, click)) {
         return true;
     }
@@ -358,6 +380,7 @@ bool menu_mouse(const Tick& t, bool click) {
     // A click on a button icon in a text, or the rest of its line: that button.
     const std::uint16_t icon = kbm::prompt_button_at(s_spots.data(), s_spot_count, px, py);
 
+    // The click is that icon's button.
     if (click && icon != 0) {
         s_pulses.push(icon);
         return true;
@@ -368,6 +391,7 @@ bool menu_mouse(const Tick& t, bool click) {
     if (t.where == Context::Vendor) {
         const int steps = kbm::gc_strip_steps(s_strip.data(), s_strip_count, px, py);
 
+        // A click on another icon steps the strip there; it buys nothing (no Cross after).
         if (click && steps != kbm::kGcNoIcon && steps != 0 && !s_click_pending) {
             s_click_pending = true;
             s_click_step = steps > 0 ? kbm::kRight : kbm::kLeft;
@@ -395,6 +419,7 @@ bool menu_mouse(const Tick& t, bool click) {
 
     // Over an item not selected: a click goes there and confirms; the mouse moved there steps.
     if (nav.hit >= 0 && nav.selected >= 0 && nav.hit != nav.selected) {
+        // A click: walk there and confirm.
         if (click) {
             s_click_pending = true;
             s_click_step = nav.step;
@@ -420,10 +445,12 @@ bool menu_mouse(const Tick& t, bool click) {
     // weapon goes there (dragged); on the cell it was pressed on, the cell is confirmed.
     const bool held = kbm::mouse_bind(s_set.binds, t, Action::MenuConfirm, false);
 
+    // The button let go after a press on a grid's cell.
     if (s_dragging && !held) {
         s_dragging = false;
         const int slot = kbm::RingSeek::slot_at(s_sprites.data(), s_sprite_count, px, py);
 
+        // Let go on a ring slot: the dragged weapon goes there.
         if (slot >= 0) {
             s_ring_seek.seek(slot);
         } else if (std::abs(px - s_drag_x) < kbm::kGridCellReach
@@ -440,11 +467,13 @@ bool menu_mouse(const Tick& t, bool click) {
     if (nav.hit < 0 && click) {
         const int slot = kbm::RingSeek::slot_at(s_sprites.data(), s_sprite_count, px, py);
 
+        // On a ring slot: the highlight goes there and the weapon is put in it.
         if (slot >= 0) {
             s_ring_seek.seek(slot);
             return true;
         }
 
+        // On a grid's cell: its frame goes there, and a drag may start.
         if (s_grid.seek(s_sprites.data(), s_sprite_count, px, py, false)) {
             s_dragging = true;
             s_drag_x = px;
@@ -455,6 +484,7 @@ bool menu_mouse(const Tick& t, bool click) {
         return false;
     }
 
+    // The pointer moved onto a cell with the frame known: the frame follows it.
     if (nav.hit < 0 && moved && s_grid.known() && !s_dragging && !s_ring_seek.active()) {
         s_grid.seek(s_sprites.data(), s_sprite_count, px, py, false);
     }
@@ -483,6 +513,7 @@ std::array<std::int32_t, kbm::kQuickSelectSlots> quick_select_slots() {
     const openrac::Memory m = s_mod->memory();
     std::array<std::int32_t, kbm::kQuickSelectSlots> slots{};
 
+    // Each slot is a 32-bit item id, one after another from the slots' address.
     for (std::size_t i = 0; i < slots.size(); ++i) {
         slots[i] = m.read<std::int32_t>(s_disc->quick_select + static_cast<std::uint32_t>(4 * i));
     }
@@ -494,6 +525,7 @@ std::array<std::int32_t, kbm::kQuickSelectSlots> quick_select_slots() {
 // hero's hand as the Quick Select does (Item_Equip; he takes it out on his next update). Only on
 // foot, and not while the Quick Select is open (it picks the slot itself).
 void weapons(const Tick& t) {
+    // No Item_Equip on this disc, the Quick Select open, or not on foot: the keys take nothing.
     if (s_equip == nullptr || s_ring_open || t.touch == nullptr
         || std::string_view(t.touch) != "foot") {
         return;
@@ -504,6 +536,7 @@ void weapons(const Tick& t) {
 
     // The item before the one in hand, for Last weapon.
     if (held != s_seen_item) {
+        // An empty hand is no weapon to go back to.
         if (s_seen_item != 0) {
             s_previous_item = s_seen_item;
         }
@@ -519,22 +552,27 @@ void weapons(const Tick& t) {
 
     std::int32_t item = 0;
 
+    // The first number key pressed this tick names its slot's item.
     for (int n = 0; n < kbm::kQuickSelectSlots && item == 0; ++n) {
         const auto a = static_cast<Action>(static_cast<int>(Action::Weapon1) + n);
 
+        // Weapon1 to Weapon8 follow each other, one per slot.
         if (kbm::pressed_now(s_set.binds, t, a)) {
             item = slots[static_cast<std::size_t>(n)];
         }
     }
 
+    // The wheel or the weapon keys: one slot on, one back, or neither.
     const int step = kbm::pressed_now(s_set.binds, t, Action::WeaponNext)   ? 1
                      : kbm::pressed_now(s_set.binds, t, Action::WeaponPrev) ? -1
                                                                             : 0;
 
+    // No number key: the wheel takes the next item round from the one in hand.
     if (item == 0 && step != 0) {
         item = kbm::cycle_item(slots, current, step);
     }
 
+    // Neither: Last weapon takes the item held before this one.
     if (item == 0 && kbm::pressed_now(s_set.binds, t, Action::WeaponLast)) {
         item = s_previous_item;
     }
@@ -600,6 +638,7 @@ kbm::Vec3 level_part(kbm::Vec3 v, kbm::Vec3 up) {
 void swing_behind(std::array<kbm::Vec3, 2>& offsets, kbm::Vec3 up, bool turn_locked) {
     const float yaw = s_mod->memory().read<float>(s_disc->hero + kHeroYaw);
 
+    // The game locks the turn, or his facing is no number: the swing stops.
     if (turn_locked || !std::isfinite(yaw)) {
         s_reset_ticks = 0;
         return;
@@ -610,6 +649,7 @@ void swing_behind(std::array<kbm::Vec3, 2>& offsets, kbm::Vec3 up, bool turn_loc
     const float angle = std::atan2(kbm::dot(kbm::cross(now, behind), up), kbm::dot(now, behind));
     const float share = angle / static_cast<float>(s_reset_ticks);
 
+    // Turn the wanted eye and the eased one alike, so they stay together.
     for (kbm::Vec3& o : offsets) {
         o = kbm::rotate(o, up, share);
     }
@@ -617,6 +657,7 @@ void swing_behind(std::array<kbm::Vec3, 2>& offsets, kbm::Vec3 up, bool turn_loc
     --s_reset_ticks;
 }
 
+// Whether the aim's vignette is on and its look is partly in.
 bool aim_overlay_active() {
     return s_vignette && s_aim_blend > 0.0f;
 }
@@ -625,6 +666,7 @@ bool aim_overlay_active() {
 // the picture's edges darkened in bands, deeper as the look comes in (aim_vignette). The crosshair is
 // the game's own, in first person.
 void draw_aim(const openrac_overlay* o) {
+    // No overlay, or the vignette off or faded out: nothing to draw.
     if (o == nullptr || !aim_overlay_active()) {
         return;
     }
@@ -634,6 +676,7 @@ void draw_aim(const openrac_overlay* o) {
     const float sx = kPictureWidth * kVignetteReach / static_cast<float>(kVignetteBands);
     const float sy = kPictureHeight * kVignetteReach / static_cast<float>(kVignetteBands);
 
+    // Each band, from the edge inward, a little lighter than the one outside it.
     for (int i = 0; i < kVignetteBands; ++i) {
         const float out = 1.0f - static_cast<float>(i) / static_cast<float>(kVignetteBands);
         const auto alpha = static_cast<std::uint32_t>(kVignetteAlpha * eased * out * out);
@@ -656,6 +699,7 @@ void step(const openrac_input* in, std::uint16_t pad_buttons, bool pad_look) {
     t.in = in;
     const char* hints[OPENRAC_TOUCH_HINTS_MAX] = {};
 
+    // No touch hook, or no context from it: where the game is stays unknown.
     if (openrac_game_touch == nullptr || openrac_game_touch(&t.touch, hints) < 0) {
         t.touch = nullptr;
     }
@@ -669,6 +713,7 @@ void step(const openrac_input* in, std::uint16_t pad_buttons, bool pad_look) {
     const Context before = s_latch.last;
     kbm::ActionSet held = s_latch.filter(t.where, kbm::actions_held(s_set.binds, t));
 
+    // A new context drops every press and seek still queued from the last one.
     if (before != t.where) {
         s_pulses.clear();
         s_click_pending = false;
@@ -690,6 +735,7 @@ void step(const openrac_input* in, std::uint16_t pad_buttons, bool pad_look) {
                                    | kbm::bit(Action::MenuUp) | kbm::bit(Action::MenuDown)
                                    | kbm::bit(Action::MenuLeft) | kbm::bit(Action::MenuRight);
 
+    // Going back, a pause, or a key's step stops any click, seek or drag on its way.
     if ((held & cancels) != 0) {
         s_click_pending = false;
         s_grid.reset();
@@ -702,6 +748,7 @@ void step(const openrac_input* in, std::uint16_t pad_buttons, bool pad_look) {
         s_pulses.clear();
     }
 
+    // Out of play the mouse points at menus; in play any menu seek is dropped.
     if (!play) {
         const bool click = t.pointer && kbm::mouse_bind(s_set.binds, t, Action::MenuConfirm, true);
         // In a dialog a click no item takes presses nothing: Cross could answer yes. Nor in a
@@ -733,10 +780,12 @@ void step(const openrac_input* in, std::uint16_t pad_buttons, bool pad_look) {
 
     v.held = kbm::buttons_for(t.where, dialog_escape ? held & ~kbm::bit(Action::Pause) : held, -1);
 
+    // Escape in a dialog is Triangle, which goes back.
     if (dialog_escape) {
         v.held = static_cast<std::uint16_t>(v.held | kbm::kTriangle);
     }
 
+    // The ship swaps Square and Circle, so the fire key keeps firing.
     if (kbm2::is_ship(t.touch)) {
         v.held = kbm2::ship_swap(v.held);
     }
@@ -747,6 +796,7 @@ void step(const openrac_input* in, std::uint16_t pad_buttons, bool pad_look) {
         v.held = static_cast<std::uint16_t>(v.held | kbm::kStart);
     }
 
+    // Out of play the menu directions step by pulses; in play none are left queued.
     if (!play) {
         s_dirs.step(s_set.binds, t, held, !s_map_over, s_pulses, v);
     } else {
@@ -756,6 +806,7 @@ void step(const openrac_input* in, std::uint16_t pad_buttons, bool pad_look) {
     // The Quick Select: Triangle held while its bind is, the mouse pointing the left stick.
     const bool ring = play && (held & kbm::bit(Action::QuickSelect)) != 0;
 
+    // The ring opens with its pointer at the middle.
     if (ring && !s_ring_open) {
         s_ring.reset();
     }
@@ -771,6 +822,7 @@ void step(const openrac_input* in, std::uint16_t pad_buttons, bool pad_look) {
     const bool aim_here = t.touch != nullptr && std::string_view(t.touch) == "foot" && !ring;
     const bool aim_held = (held & kbm::bit(Action::Aim)) != 0;
 
+    // Without aim_toggle, or off foot, no toggle stays on; else a press of Aim flips it.
     if (!s_aim_toggle || !aim_here) {
         s_aim_on = false;
     } else if (kbm::pressed_now(s_set.binds, t, Action::Aim)) {
@@ -779,17 +831,20 @@ void step(const openrac_input* in, std::uint16_t pad_buttons, bool pad_look) {
 
     s_aiming = aim_here && (s_aim_toggle ? s_aim_on : aim_held);
 
+    // Aim's own button on foot: L1 follows the aim state, not the held key alone.
     if (aim_here) {
         // buttons_for pressed L1 for a held Aim: on foot the aim's own button is set here instead.
         if (aim_held && (held & kbm::bit(Action::FirstPerson)) == 0) {
             v.held = static_cast<std::uint16_t>(v.held & ~kbm::kL1);
         }
 
+        // Aiming holds L1, the first-person view.
         if (s_aiming) {
             v.held = static_cast<std::uint16_t>(v.held | kbm::kL1);
         }
     }
 
+    // The first-person view turns with the left stick, so the movement keys leave it alone.
     if (s_aiming) {
         v.left_x = 0.0f;
         v.left_y = 0.0f;
@@ -806,6 +861,7 @@ void step(const openrac_input* in, std::uint16_t pad_buttons, bool pad_look) {
         s_dodge_x = on(Action::MoveRight) - on(Action::MoveLeft);
         s_dodge_y = on(Action::MoveBack) - on(Action::MoveForward);
 
+        // No movement key held: the flip goes back.
         if (s_dodge_x == 0.0f && s_dodge_y == 0.0f) {
             s_dodge_y = 1.0f;
         }
@@ -813,13 +869,16 @@ void step(const openrac_input* in, std::uint16_t pad_buttons, bool pad_look) {
         s_dodge_tick = 0;
     }
 
+    // Leaving the foot ends a flip under way.
     if (s_dodge_tick >= 0 && !aim_here) {
         s_dodge_tick = -1;
     }
 
+    // A flip under way holds the strafe and its way for kDodgeTicks ticks.
     if (s_dodge_tick >= 0) {
         v.held = static_cast<std::uint16_t>(v.held | kbm::kL2);
 
+        // Jump goes in a tick after the strafe, as a pad's flip does.
         if (s_dodge_tick >= kDodgeJumpFrom && s_dodge_tick <= kDodgeJumpTo) {
             v.held = static_cast<std::uint16_t>(v.held | kbm::kCross);
         }
@@ -827,6 +886,7 @@ void step(const openrac_input* in, std::uint16_t pad_buttons, bool pad_look) {
         v.left_x = s_dodge_x;
         v.left_y = s_dodge_y;
 
+        // The flip's ticks are over.
         if (++s_dodge_tick >= kDodgeTicks) {
             s_dodge_tick = -1;
         }
@@ -838,6 +898,7 @@ void step(const openrac_input* in, std::uint16_t pad_buttons, bool pad_look) {
     const bool strafes_here =
         t.touch != nullptr && std::string_view(t.touch) == "foot" && !ring && !s_aiming;
 
+    // Fire held refills the strafe's time; off foot it ends; else it runs down.
     if (strafes_here && (held & kbm::bit(Action::Fire)) != 0) {
         s_strafe_left = s_strafe_ticks;
     } else if (!strafes_here) {
@@ -846,6 +907,7 @@ void step(const openrac_input* in, std::uint16_t pad_buttons, bool pad_look) {
         --s_strafe_left;
     }
 
+    // strafe_fire 2 strafes always on foot, 1 while the time after firing lasts.
     if (strafes_here && (s_strafe_fire == 2 || (s_strafe_fire == 1 && s_strafe_left > 0))) {
         v.held = static_cast<std::uint16_t>(v.held | kbm::kL2);
     }
@@ -876,6 +938,7 @@ void step(const openrac_input* in, std::uint16_t pad_buttons, bool pad_look) {
         s_tilt.held = false;
     }
 
+    // Out of play, off the follow camera, the pad's stick or a sideways turn stops the reset.
     if (!play || !follow || pad_look || dx != 0.0f) {
         s_reset_ticks = 0;
     }
@@ -886,6 +949,7 @@ void step(const openrac_input* in, std::uint16_t pad_buttons, bool pad_look) {
     s_aims = looks && aligned;
     s_follows = looks && follow && !aligned;
 
+    // One camera takes the mouse's motion: first person, the follow camera, or the right stick.
     if (s_aims) {
         s_aim_dx += dx;
         s_aim_dy += dy;
@@ -903,6 +967,7 @@ void step(const openrac_input* in, std::uint16_t pad_buttons, bool pad_look) {
         s_aim_dy = 0.0f;
         s_tilt.held = s_tilt.held && (t.play || gyro.on) && !pad_look;
 
+        // Any other camera gets the mouse as the right stick; out of play the stick rests.
         if (looks) {
             s_look.step(dx, dy, false, s_set.look);
             v.right_x = s_look.x;
@@ -923,12 +988,14 @@ void step(const openrac_input* in, std::uint16_t pad_buttons, bool pad_look) {
     );
 }
 
+// Reads the three floats at guest address `a` as a vector.
 kbm::Vec3 read_vec(std::uint32_t a) {
     const openrac::Memory m = s_mod->memory();
 
     return {m.read<float>(a), m.read<float>(a + 4u), m.read<float>(a + 8u)};
 }
 
+// Writes `v` as three floats at guest address `a`.
 void write_vec(std::uint32_t a, kbm::Vec3 v) {
     openrac::Memory m = s_mod->memory();
 
@@ -937,7 +1004,7 @@ void write_vec(std::uint32_t a, kbm::Vec3 v) {
     m.write<float>(a + 8u, v.z);
 }
 
-// The follow camera, just before it turns by the stick (follow_mouse.h): the eye it wants and the
+// The follow camera, before it turns by the stick (follow_mouse.h): the eye it wants and the
 // one it eases towards turned and tilted alike by the mouse's motion (kbm::turn_orbit), so the
 // view turns at once; the tilt held through the game's own target (the stick state and the value
 // it tilts by, after the game's invert option). The camera's locks stop the mouse as they stop
@@ -955,6 +1022,7 @@ void follow_mouse(std::uint32_t camera, std::uint32_t turn, std::uint32_t tilt) 
     const std::uint32_t data = m.read<std::uint32_t>(camera + 0x70u);
     float up[3] = {0.0f, 0.0f, 1.0f};
 
+    // Camera data outside RAM, or no follow axis this tick: no turn, and no tilt or reset held.
     if (data < 0x00100000u || data >= kRamBytes - 0x200u || openrac_rac2_follow_axis(up) == 0) {
         s_tilt.held = false;
         s_reset_ticks = 0;
@@ -973,6 +1041,7 @@ void follow_mouse(std::uint32_t camera, std::uint32_t turn, std::uint32_t tilt) 
         {read_vec(data + kFollowWanted), read_vec(data + kFollowEye)};
     bool moved = false;
 
+    // The reset swings the camera behind Ratchet; else the mouse turns it.
     if (s_reset_ticks > 0) {
         swing_behind(offsets, s_follow_up, s_follow_locks.turn);
         moved = true;
@@ -983,6 +1052,7 @@ void follow_mouse(std::uint32_t camera, std::uint32_t turn, std::uint32_t tilt) 
         s_tick_yaw += s_follow_locks.turn ? 0.0f : kbm::DirectLook::yaw(dx, dy, s_set.look);
     }
 
+    // Write the turned offsets back only when they changed.
     if (moved) {
         write_vec(data + kFollowWanted, offsets[0]);
         write_vec(data + kFollowEye, offsets[1]);
@@ -1004,7 +1074,7 @@ void follow_mouse(std::uint32_t camera, std::uint32_t turn, std::uint32_t tilt) 
     }
 }
 
-// The first-person camera, just after it turned by the stick (follow_mouse.h): its view turned by
+// The first-person camera, after it turned by the stick (follow_mouse.h): its view turned by
 // the mouse's motion about the hero's up and tilted about its side, within the game's tilt limit,
 // its tilt kept with it; then its side and up rows built again from the view, as the game does.
 // The game's locks stop the mouse as they stop the stick.
@@ -1021,6 +1091,7 @@ void aligned_mouse(
     s_aligned_locks.turn = turn_locked != 0;
     s_aligned_locks.tilt = tilt_locked != 0;
 
+    // Not aiming, no motion, or the camera or state outside RAM: the game's view stands.
     if (!s_aims || (dx == 0.0f && dy == 0.0f) || camera < 0x00100000u || camera >= kRamBytes - 0x40u
         || state < 0x00100000u || state >= kRamBytes - 0x20u) {
         return;
@@ -1030,6 +1101,7 @@ void aligned_mouse(
     const kbm::Vec3 u = s_aligned_up;
     kbm::Vec3 view = kbm::unit_or(read_vec(camera), {1.0f, 0.0f, 0.0f});
 
+    // A sideways motion turns the view about the hero's up, unless the game locks the turn.
     if (dx != 0.0f && !s_aligned_locks.turn) {
         const float yaw = kbm::DirectLook::yaw(dx, dy, s_set.look);
 
@@ -1039,6 +1111,7 @@ void aligned_mouse(
 
     const float tilt = m.read<float>(state + kAlignedTilt);
 
+    // An up or down motion tilts the view, unless the game locks the tilt.
     if (dy != 0.0f && !s_aligned_locks.tilt && std::isfinite(tilt)) {
         // Looking down lowers the view: a turn about its side (view x up) looks up.
         const float now = kbm::clamp(
@@ -1070,6 +1143,7 @@ bool picture_turn(float dx, float dy, openrac::frontend::MouseTurn* out) {
 
     s_tick_yaw = 0.0f;
 
+    // No mod, Low-latency mouse camera off, no camera the mouse turns, the pad's stick, or a reset.
     if (s_mod == nullptr || !s_set.low_latency || (!s_follows && !s_aims) || s_pad_look
         || s_reset_ticks > 0) {
         return false;
@@ -1077,6 +1151,7 @@ bool picture_turn(float dx, float dy, openrac::frontend::MouseTurn* out) {
 
     kbm::add_pending_gyro(s_gyro_on, s_mouse_counts, s_set, dx, dy);
 
+    // The first-person camera turns about the hero's up, within the game's tilt limit.
     if (s_aims) {
         kbm::direct_turn(
             dx, dy, s_set.look, s_aligned_up, s_aligned_locks, kAlignedTiltLimit, true, out
@@ -1093,6 +1168,8 @@ bool picture_turn(float dx, float dy, openrac::frontend::MouseTurn* out) {
     return true;
 }
 
+// Takes the host's pad read for `port`: fills the `size` bytes of `report` from this tick's keys
+// and mouse.
 void on_pad(int port, std::uint8_t* report, int size) {
     kbm::on_pad(
         *s_mod, port, report, size, s_tick, s_pad, [](const openrac_input* in, kbm::PadState pad) {
@@ -1106,15 +1183,18 @@ float ticks_per_second(const openrac::Mod& mod) {
     return mod.version() == "pal" ? 50.0f : 60.0f;
 }
 
+// Reads the settings into the mod's state, at load and when they change.
 void read_settings(openrac::Mod& mod) {
     s_set = kbm::read_settings(mod, ticks_per_second(mod));
     s_vignette = mod.setting<bool>("aim_vignette");
     s_aim_toggle = mod.setting<bool>("aim_toggle");
     const auto sensitivity = static_cast<float>(mod.setting<double>("aim_sensitivity"));
 
+    // An aim sensitivity of zero or less falls back to the full one.
     s_aim_sensitivity = sensitivity > 0.0f ? sensitivity : 1.0f;
     const std::string strafe = mod.setting<std::string>("strafe_fire");
 
+    // strafe_fire's text: "always" is 2, "firing" 1, anything else off.
     s_strafe_fire = strafe == "always" ? 2 : strafe == "firing" ? 1 : 0;
     s_strafe_ticks = static_cast<int>(std::lround(kStrafeAfterFiring * ticks_per_second(mod)));
 }
@@ -1129,6 +1209,7 @@ void read_settings(openrac::Mod& mod) {
 // the one it had). Each change is the setting's, saved as the launcher's are, and read again at once.
 namespace controls = kbm::controls;
 
+// The pause menu's pages: the main one, the keys', the Aim and combat one, one per group of keys.
 openrac::UiPage s_page_main;
 openrac::UiPage s_page_keys;
 openrac::UiPage s_page_combat;
@@ -1141,6 +1222,7 @@ bool s_capture_armed = false;
 // The preset a question waits on, -1 for none.
 int s_pending_preset = -1;
 
+// What a question on the page asks: reset everything, or take a preset.
 constexpr std::uint32_t kAskReset = 1u;
 constexpr std::uint32_t kAskPreset = 2u;
 
@@ -1167,6 +1249,7 @@ enum CombatRow : int {
 
 // The text of a setting presets name besides the keys (controls::kPresetSettings), as it is now.
 std::string_view preset_setting_now(std::string_view key) {
+    // strafe_fire is the one setting a preset names besides the keys.
     if (key == "strafe_fire") {
         return s_strafe_fire == 2 ? "always" : s_strafe_fire == 1 ? "firing" : "off";
     }
@@ -1192,6 +1275,7 @@ openrac::UiContent main_content() {
     openrac::UiContent c;
 
     c.title = "Keyboard and mouse";
+    // The Device row: Auto for no device set, then keyboard and mouse, then gamepad.
     const std::uint32_t device = s_set.prompt_device < 0 ? 0u : s_set.prompt_device == 1 ? 1u : 2u;
 
     c.items.push_back(
@@ -1213,10 +1297,12 @@ openrac::UiContent main_content() {
     std::vector<std::string> presets;
     const int preset = controls::preset_matching(s_set.binds, preset_setting_now);
 
+    // Keys that match no preset show Custom, chosen, ahead of the presets.
     if (preset < 0) {
         presets.emplace_back("Custom");
     }
 
+    // Every preset in its order, after Custom when it shows.
     for (const controls::Preset& p : controls::kPresets) {
         presets.emplace_back(p.name);
     }
@@ -1263,6 +1349,7 @@ openrac::UiContent group_content(int group) {
 
     c.title = page.title;
 
+    // One row per action of the group, its keys or the prompt while it takes one.
     for (std::size_t row = 0; row < page.count; ++row) {
         const Action a = page.actions[row];
         const bool taking = s_capture_page == group && s_capture_row == static_cast<int>(row);
@@ -1280,6 +1367,7 @@ openrac::UiContent group_content(int group) {
 
 // Puts `content` on `page`, which the port refuses only for a page that is not the mod's.
 void show(const openrac::UiPage& page, const openrac::UiContent& content) {
+    // A page that is not the mod's throws; the menu then stays as it was and the port logs it.
     try {
         page.set(content);
     } catch (const openrac::Error& e) {
@@ -1296,6 +1384,7 @@ void write_binds(Action a, const kbm::Binds& binds) {
 void apply_preset(int p) {
     const controls::Preset& preset = controls::kPresets[static_cast<std::size_t>(p)];
 
+    // Every action's keys as the preset has them.
     for (int a = 0; a < kbm::kActionCount; ++a) {
         const auto action = static_cast<Action>(a);
 
@@ -1305,6 +1394,7 @@ void apply_preset(int p) {
         );
     }
 
+    // The other settings a preset names, such as strafe_fire.
     for (const controls::PresetValue& s : controls::kPresetSettings) {
         s_mod->set_setting(s.key, std::string(controls::preset_setting(preset, s.key)));
     }
@@ -1314,9 +1404,11 @@ void apply_preset(int p) {
 void reset_all() {
     apply_preset(0);
 
+    // Every setting the page shows, by the type its default's text has.
     for (const controls::PresetValue& v : controls::kPageDefaults) {
         const std::string_view value = v.value;
 
+        // A true or false text is a switch; a number with a point is a float; the rest is text.
         if (value == "true" || value == "false") {
             s_mod->set_setting(v.key, value == "true");
         } else if (value.find('.') != std::string_view::npos) {
@@ -1337,12 +1429,15 @@ void end_capture() {
 // The page's events: a choice stepped is its setting's new value at once; Change keys
 // opens the keys' page; the reset and a preset over the player's own keys ask first.
 void main_event(const openrac::UiPage& page, const openrac::UiEvent& e) {
+    // The page opening: fill it as the settings are now.
     if (e.is(OPENRAC_UI_SHOW)) {
         show(page, main_content());
         return;
     }
 
+    // A button row opens its page, or asks before the reset.
     if (e.is(OPENRAC_UI_CHOOSE)) {
+        // Aim and combat and Change keys open their pages; Reset asks first.
         if (e.item() == kRowCombat) {
             s_page_combat.open();
         } else if (e.item() == kRowKeys) {
@@ -1354,7 +1449,9 @@ void main_event(const openrac::UiPage& page, const openrac::UiEvent& e) {
         return;
     }
 
+    // The answer to a question: yes (1) does what it asked, then the page shows the result.
     if (e.is(OPENRAC_UI_ANSWER)) {
+        // Yes to the reset, or to the preset waiting on it.
         if (e.value() == 1 && e.tag() == kAskReset) {
             reset_all();
         } else if (e.value() == 1 && e.tag() == kAskPreset && s_pending_preset >= 0) {
@@ -1367,14 +1464,16 @@ void main_event(const openrac::UiPage& page, const openrac::UiEvent& e) {
         return;
     }
 
+    // Only a choice stepped changes a setting from here on.
     if (!e.is(OPENRAC_UI_CHANGE)) {
         return;
     }
 
     const int v = e.value();
 
+    // Each row's choice sets its setting.
     switch (e.item()) {
-        case kRowDevice:
+        case kRowDevice:  // Auto, keyboard or gamepad; the mouse works beside all but the gamepad
             s_mod->set_setting(
                 "prompt_device",
                 std::string(
@@ -1385,36 +1484,38 @@ void main_event(const openrac::UiPage& page, const openrac::UiEvent& e) {
             );
             s_mod->set_setting("mouse_with_gamepad", v != 2);
             break;
-        case kRowSensitivity:
+        case kRowSensitivity:  // One of the sensitivity steps
             s_mod->set_setting(
                 "mouse_sensitivity",
                 controls::step_value(controls::kSensitivitySteps, s_set.look.sensitivity, v)
             );
             break;
-        case kRowSensitivityY:
+        case kRowSensitivityY:  // One of the sensitivity steps, up and down
             s_mod->set_setting(
                 "mouse_sensitivity_y",
                 controls::step_value(controls::kSensitivitySteps, s_set.look.sensitivity_y, v)
             );
             break;
-        case kRowInvert:
+        case kRowInvert:  // Off or on
             s_mod->set_setting("invert_y", v == 1);
             break;
-        case kRowTilt:
+        case kRowTilt:  // Stays or levels out
             s_mod->set_setting("camera_tilt", std::string(v == 0 ? "hold" : "return"));
             break;
-        case kRowIcons:
+        case kRowIcons:  // Off or on
             s_mod->set_setting("key_prompts", v == 1);
             break;
-        case kRowPreset: {
+        case kRowPreset: {  // A preset by its place, after Custom when Custom shows
             // From the player's own keys (Custom, the first choice) a preset asks first.
             const bool custom = controls::preset_matching(s_set.binds, preset_setting_now) < 0;
             const int p = custom ? v - 1 : v;
 
+            // Custom itself chosen: no preset to take.
             if (p < 0) {
                 break;
             }
 
+            // The player's own keys would be lost: ask first, and take the preset on yes.
             if (custom) {
                 s_pending_preset = p;
                 page.confirm(
@@ -1428,7 +1529,7 @@ void main_event(const openrac::UiPage& page, const openrac::UiEvent& e) {
             apply_preset(p);
             break;
         }
-        default:
+        default:  // A button row: handled above
             break;
     }
 
@@ -1438,31 +1539,34 @@ void main_event(const openrac::UiPage& page, const openrac::UiEvent& e) {
 
 // The Aim and combat page's events: a choice stepped is its setting's new value at once.
 void combat_event(const openrac::UiPage& page, const openrac::UiEvent& e) {
+    // The page opening: fill it as the settings are now.
     if (e.is(OPENRAC_UI_SHOW)) {
         show(page, combat_content());
         return;
     }
 
+    // Only a choice stepped changes a setting from here on.
     if (!e.is(OPENRAC_UI_CHANGE)) {
         return;
     }
 
     const int v = e.value();
 
+    // Each row's choice sets its setting.
     switch (e.item()) {
-        case kRowAimToggle:
+        case kRowAimToggle:  // Hold or toggle
             s_mod->set_setting("aim_toggle", v == 1);
             break;
-        case kRowAimSensitivity:
+        case kRowAimSensitivity:  // One of the aim sensitivity steps
             s_mod->set_setting(
                 "aim_sensitivity",
                 controls::step_value(controls::kAimSensitivitySteps, s_aim_sensitivity, v)
             );
             break;
-        case kRowVignette:
+        case kRowVignette:  // Off or on
             s_mod->set_setting("aim_vignette", v == 1);
             break;
-        case kRowStrafe:
+        case kRowStrafe:  // Off, while firing, or always
             s_mod->set_setting(
                 "strafe_fire",
                 std::string(
@@ -1472,7 +1576,7 @@ void combat_event(const openrac::UiPage& page, const openrac::UiEvent& e) {
                 )
             );
             break;
-        default:
+        default:  // No other row
             break;
     }
 
@@ -1482,11 +1586,13 @@ void combat_event(const openrac::UiPage& page, const openrac::UiEvent& e) {
 
 // The keys' page: a row for each page of keys.
 void keys_event(const openrac::UiPage& page, const openrac::UiEvent& e) {
+    // The page opening: one row per group of keys; a row chosen opens that group's page.
     if (e.is(OPENRAC_UI_SHOW)) {
         openrac::UiContent c;
 
         c.title = "Change keys";
 
+        // Each group's title as a button.
         for (const controls::KeyPage& k : controls::kKeyPages) {
             c.items.push_back(openrac::UiItem::button(k.title));
         }
@@ -1503,11 +1609,13 @@ void keys_event(const openrac::UiPage& page, const openrac::UiEvent& e) {
 void capture_step(const openrac::UiPage& page, int group) {
     const openrac_input& in = *s_mod->api().input();
 
+    // Wait for every key and button to be up, so the press that chose the row is not taken.
     if (!s_capture_armed) {
         s_capture_armed = !controls::any_held(in);
         return;
     }
 
+    // Escape keeps the key the action had.
     if (controls::escape_pressed(in)) {
         end_capture();
         show(page, group_content(group));
@@ -1516,6 +1624,7 @@ void capture_step(const openrac::UiPage& page, int group) {
 
     const int bind = controls::pressed_bind(in);
 
+    // Nothing pressed yet: keep waiting.
     if (bind == OPENRAC_BIND_NONE) {
         return;
     }
@@ -1526,6 +1635,7 @@ void capture_step(const openrac::UiPage& page, int group) {
         controls::kKeyPages[static_cast<std::size_t>(group)].actions[static_cast<std::size_t>(row)];
     kbm::Bindings binds = s_set.binds;
 
+    // Write every action whose keys changed, the one taking it from others included.
     for (const Action changed : controls::give(binds, a, bind)) {
         write_binds(changed, binds.of(changed));
     }
@@ -1542,13 +1652,16 @@ void capture_step(const openrac::UiPage& page, int group) {
 void group_event(int group, const openrac::UiPage& page, const openrac::UiEvent& e) {
     const bool taking = s_capture_page == group;
 
+    // Opening or closing the page stops taking a key; opening fills it.
     if (e.is(OPENRAC_UI_SHOW) || e.is(OPENRAC_UI_HIDE)) {
         end_capture();
 
+        // Opening: fill it.
         if (e.is(OPENRAC_UI_SHOW)) {
             show(page, group_content(group));
         }
     } else if (e.is(OPENRAC_UI_BACK)) {
+        // While a key is being taken, Triangle keeps the old key; else it goes back.
         if (taking) {
             end_capture();
             show(page, group_content(group));
@@ -1567,10 +1680,12 @@ void group_event(int group, const openrac::UiPage& page, const openrac::UiEvent&
 
 // The pages, and the pause menu's row that opens them, where the port has them.
 void add_controls_page(openrac::Mod& mod) {
+    // A port without pause menu rows or settings writes has no page for it.
     if (!mod.has_pause_items() || !mod.has_settings_set()) {
         return;
     }
 
+    // A port that refuses a page leaves the menu without one, and the port logs why.
     try {
         s_page_main = mod.ui_page([](const openrac::UiPage& page, const openrac::UiEvent& e) {
             main_event(page, e);
@@ -1582,6 +1697,7 @@ void add_controls_page(openrac::Mod& mod) {
             keys_event(page, e);
         });
 
+        // One page for each group of keys, each handling its own Back.
         for (std::size_t g = 0; g < s_page_group.size(); ++g) {
             const int group = static_cast<int>(g);
 
@@ -1601,11 +1717,15 @@ void add_controls_page(openrac::Mod& mod) {
     }
 }
 
+// Loads the mod on Going Commando: finds the disc's row, resets the state and hooks the cameras,
+// the pad, the overlay and the pause menu. Throws on another game, an old port or an unknown disc.
 void load(openrac::Mod& mod) {
+    // This build is for Going Commando alone.
     if (mod.game() != "rac2") {
         throw openrac::Error("this is Going Commando's keyboard and mouse");
     }
 
+    // The keyboard and mouse need the port's input interface.
     if (!mod.has_input()) {
         throw openrac::Error("needs OpenRAC with mod interface 1.3 (the keyboard and mouse)");
     }
@@ -1613,12 +1733,15 @@ void load(openrac::Mod& mod) {
     s_mod = &mod;
     s_disc = nullptr;
 
+    // Find this disc's row by its version name.
     for (const Disc& d : kDiscs) {
+        // The row for this disc.
         if (mod.version() == d.version) {
             s_disc = &d;
         }
     }
 
+    // An unknown disc has no addresses to read.
     if (s_disc == nullptr) {
         throw openrac::Error("no addresses for the " + std::string(mod.version()) + " disc");
     }
@@ -1666,6 +1789,7 @@ void load(openrac::Mod& mod) {
     s_previous_item = 0;
     s_equip = mod.function<std::int32_t (*)(std::int32_t)>(s_disc->equip);
 
+    // No Item_Equip on this disc: everything else still works.
     if (s_equip == nullptr) {
         mod.warn(
             std::string("no ") + s_disc->equip + " on this disc: the weapon keys take nothing"
@@ -1705,6 +1829,7 @@ void query(openrac_mod_info* info) {
 int load(const openrac_api* api, openrac_mod* mod) {
     const int result = openrac::detail::load_built_in(api, mod, "keyboard-mouse", ::load);
 
+    // Loaded: the overlay's activity follows the aim's vignette.
     if (result == 0) {
         mods::set_builtin_overlay_activity(mod, aim_overlay_active);
     }

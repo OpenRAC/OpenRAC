@@ -34,6 +34,8 @@
 #include "openrac/host_env.h"
 #include "rac2.h"
 
+/* The recorder's screen, and the sizes of the TEST register packet and the bars' packet and the
+ * values they carry (seen in game code: func_0027D900). */
 enum {
     REGISTER_PACKET = 48u,
     BARS_PACKET = 0x80u,
@@ -46,24 +48,31 @@ enum {
     RECORDER_COLUMNS = 512
 };
 
+/* Returns vertex `i` of the bars' packet at `at`, its XYZ2 data after the 64-byte header. */
 static uint64_t vertex(gaddr at, int i) {
     return GREF(uint64_t, at + 64u + (gaddr)i * 8u);
 }
 
+/* Returns a vertex's x, 12.4 fixed point. */
 static int vx(uint64_t v) {
     return (int)(v & 0xFFFFu);
 }
 
+/* Returns a vertex's y, 12.4 fixed point. */
 static int vy(uint64_t v) {
     return (int)((v >> 16) & 0xFFFFu);
 }
 
+/* Returns a vertex's 24-bit z. */
 static int vz(uint64_t v) {
     return (int)((v >> 32) & 0xFFFFFFu);
 }
 
+/* Runs the game's DrawLetterboxBars, which writes the bars' packet to the display list. */
 void func_0027D900__game(void);
 
+/* Draws the letterbox bars as the frame recorder's fills when the packet is the one described
+ * above, else as the game's packet. */
 void func_0027D900(void) {
     const gaddr cursor = RAC2_LIST_CURSOR;
     const gaddr before = GREF(gaddr, cursor);
@@ -80,6 +89,7 @@ void func_0027D900(void) {
 
     const char* list = openrac_env_string("OPENRAC_UI_SKIP");
 
+    /* With no native frame, or the bars named in OPENRAC_UI_SKIP, the game's packet stays. */
     if (!openrac_frame_native()
         || (list != NULL && strstr(list, RAC2_NAME(func_0027D900)) != NULL)) {
         return;
@@ -87,12 +97,15 @@ void func_0027D900(void) {
 
     const gaddr anchor = openrac_frame_ram_cursor(before);
 
+    /* The bars are taken back only when the game wrote exactly their packet after a TEST packet. */
     if (anchor == UINT32_MAX || after != before + BARS_PACKET || before < REGISTER_PACKET) {
         return; /* no bars this frame, or not the packet read from the C */
     }
     /* The TEST write RenderFrame makes right before it. */
     const gaddr test = before - REGISTER_PACKET;
 
+    /* Only a list ending in the TEST packet RenderFrame writes has the state the fills
+     * reproduce. */
     if (GREF(uint32_t, test) != 0x10000002u || GREF(uint32_t, test + 12u) != 0x50000002u
         || GREF(uint32_t, test + 16u) != 0x8001u || GREF(uint32_t, test + 24u) != 0x0Eu
         || GREF(uint64_t, test + 32u) != TEST_NO_COLOUR_DEPTH
@@ -102,6 +115,7 @@ void func_0027D900(void) {
         if (openrac_env_string("OPENRAC_UI_LOG") != NULL) {
             static int kept;
 
+            /* The note is printed twice at most, to keep the log short. */
             if (kept++ < 2) {
                 fprintf(stderr, "letterbox: bars kept (no TEST 0x33001 before them)\n");
             }
@@ -110,6 +124,7 @@ void func_0027D900(void) {
         return;
     }
 
+    /* The bars' packet must have its GIF tags, PRIM and RGBAQ as read from the C. */
     if (GREF(uint32_t, before) != 0x10000007u || GREF(uint32_t, before + 12u) != 0x50000007u
         || GREF(uint64_t, before + 32u) != BAR_PRIM || GREF(uint64_t, before + 40u) != BAR_RGBAQ) {
         return;
@@ -121,6 +136,7 @@ void func_0027D900(void) {
     const int bar = vy(v1) - vy(v0); /* the bars' height, 12.4 */
     const int height = vy(v6) - vy(v0);
 
+    /* The eight vertices must make the two whole-width bars described above, in whole pixels. */
     if (bar <= 0 || height <= 0 || (bar & 15) != 0 || (height & 15) != 0 || bar * 2 > height
         || vx(v2) <= vx(v0) || vx(v1) != vx(v0) || vx(v3) != vx(v2) || vx(v4) != vx(v2)
         || vx(v5) != vx(v2) || vx(v6) != vx(v0) || vx(v7) != vx(v0) || vy(v2) != vy(v0)
@@ -139,6 +155,7 @@ void func_0027D900(void) {
 
     openrac_frame_anchor(anchor);
 
+    /* A fill the recorder cannot take leaves the game's packet in the list. */
     if (!openrac_frame_fill_depth(
             top,
             BAR_RGBAQ,
@@ -162,9 +179,11 @@ void func_0027D900(void) {
     );
     GREF(gaddr, cursor) = before;
 
+    /* OPENRAC_UI_LOG asks for a note that the bars went native. */
     if (openrac_env_string("OPENRAC_UI_LOG") != NULL) {
         static int logged;
 
+        /* The note is printed four times at most, to keep the log short. */
         if (logged++ < 4) {
             fprintf(stderr, "letterbox: bars %d of %d rows native\n", bar >> 4, height >> 4);
         }

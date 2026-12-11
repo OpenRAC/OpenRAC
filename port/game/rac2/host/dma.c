@@ -1,4 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
+ * Copyright (c) 2026 the OpenRAC contributors
+ *
  * Going Commando's DMA hand-offs.
  *
  * The native renderer consumes a chain when it is sent, so every send here
@@ -13,6 +15,7 @@
 #include "openrac/guest.h"
 #include "rac2.h"
 
+/* Returns the 32-bit register at guest address `at`. */
 static uint32_t reg(gaddr at) {
     uint32_t v;
 
@@ -20,6 +23,7 @@ static uint32_t reg(gaddr at) {
     return v;
 }
 
+/* Writes `v` to the 32-bit register at guest address `at`. */
 static void set_reg(gaddr at, uint32_t v) {
     memcpy(G(at), &v, sizeof v);
 }
@@ -32,10 +36,12 @@ static void set_reg(gaddr at, uint32_t v) {
  * (0x001AD520, waited on by 0x002FC3C0); another value retires one stage and
  * restarts the channel, which a chain already drawn cannot do. */
 void func_00127220(gaddr channel, gaddr tag) {
+    /* A tag in the scratchpad's 0x7... segment moves to its 0x8... alias. */
     if ((tag >> 28) == 7u) {
         tag = (tag & 0x0FFFFFFFu) | 0x80000000u; /* libdma's scratchpad form, as the shared one */
     }
 
+    /* An all-ones TADR (0x30) is left as it is; any other takes the chain's start. */
     if (reg(channel + 0x30u) != 0xFFFFFFFFu) {
         set_reg(channel + 0x30u, tag);
     }

@@ -2,9 +2,9 @@
 /* Copyright (c) 2026 the OpenRAC contributors */
 /*
  * The 2D quads and GUI sprite elements Going Commando drew in its last whole frame, apart from
- * text, and the button icons in its text (ui2d.c records them as they go out): each quad's box in the game's screen (512 x 416), a
- * sprite element's centre (a box of no size), texture and colour. The keyboard and mouse follows a
- * grid's selection frame by the sprites (rac2 keyboard_mouse).
+ * text, and the button icons in its text (ui2d.c records them as they go out): each quad's box in
+ * the game's screen (512 x 416), a sprite element's centre (a box of no size), texture and colour.
+ * The keyboard and mouse follows a grid's selection frame by the sprites (rac2 keyboard_mouse).
  */
 #ifndef OPENRAC_RAC2_UI_QUADS_H
 #define OPENRAC_RAC2_UI_QUADS_H
@@ -15,23 +15,26 @@
 extern "C" {
 #endif
 
+/* The most quads and sprite elements kept for one frame; later ones are dropped. */
 #define OPENRAC_RAC2_UI_QUADS_MAX 256
 
+/* One quad or GUI sprite element of the last whole frame, as the keyboard and mouse reads it. */
 typedef struct openrac_rac2_ui_quad {
-    float x0, y0, x1, y1;
-    uint64_t tex0;    /* the texture (TEX0; a sprite's shape), 0 for a flat colour */
-    uint32_t colour;  /* ABGR, alpha 0x80 full */
-    uint32_t element; /* a GUI sprite element (its guest address), 0 for a quad */
-    float frame;      /* a sprite element's shape frame (the Quick Select ring's slot) */
+    float x0, y0, x1, y1; /* The box in the game's screen pixels (512 x 416). */
+    uint64_t tex0;        /* the texture (TEX0; a sprite's shape), 0 for a flat colour */
+    uint32_t colour;      /* ABGR, alpha 0x80 full */
+    uint32_t element;     /* a GUI sprite element (its guest address), 0 for a quad */
+    float frame;          /* a sprite element's shape frame (the Quick Select ring's slot) */
 } openrac_rac2_ui_quad;
 
+/* The most button icon spots kept for one frame; later ones are dropped. */
 #define OPENRAC_RAC2_PROMPT_SPOTS_MAX 32
 
 /* A button icon drawn in a text, with the rest of its line after it up to the next icon: where a
  * click presses that button. */
 typedef struct openrac_rac2_prompt_spot {
-    int cell; /* the icon's cell along the font's row 96 (key_prompts.h) */
-    float x0, y0, x1, y1;
+    int cell;             /* the icon's cell along the font's row 96 (key_prompts.h) */
+    float x0, y0, x1, y1; /* The icon and its line after it, in the game's screen pixels. */
 } openrac_rac2_prompt_spot;
 
 /* The last whole frame's button icon spots into out (at most OPENRAC_RAC2_PROMPT_SPOTS_MAX). */

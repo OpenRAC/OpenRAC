@@ -1,4 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
+ * Copyright (c) 2026 the OpenRAC contributors
+ *
  * Going Commando's movie player entry, PlayFmvMovie (0x0034EF58, matched C in
  * the decompilation): (first sector, size, an EE buffer pool, the player's
  * state block, the audio channel, the volume). It starts the IPU decoder and its threads
@@ -44,8 +46,11 @@
 #define FMV_GS_BASE GREF(int, OPENRAC_DATA(RAC2_ADDR(0x001B23C8u)))
 #define FMV_FRAME_TBP GREF(int, OPENRAC_DATA(RAC2_ADDR(0x001A72DCu)))
 
+/* Builds the blank's list at `packet` (the game's): the picture's sprites, then what is over it. */
 void func_002B6480(gaddr packet, int mode);
+/* Builds the list's strips (the game's BuildAspectBlitStrips): full height or the letterbox. */
 void func_00284088(int use_given, int full_height);
+/* Sends the list at `tag` on DMA `channel` (the game's). */
 void func_00127220(gaddr channel, gaddr tag);
 
 /* A blank of the movie: the picture to where the decoder's chain puts it, then the list the
@@ -57,6 +62,7 @@ static int s_strips_given;
 /* The list's strips for the window as it is now: full height in a window wider than 4:3, which
  * stretches the movie to its width (frontend::picture_aspect), else as the game was asked. */
 static void movie_strips(void) {
+    /* A window wider than 4:3 stretches the movie itself, so the strips take the full height. */
     if (openrac_game_picture_wider() > 1.0f) {
         func_00284088(1, 1);
     } else {
@@ -64,6 +70,8 @@ static void movie_strips(void) {
     }
 }
 
+/* Hands the native player's frame (`width` by `height` RGBA) to the GS and sends the blank's
+ * list. */
 static void movie_overlay(const uint8_t* rgba, int width, int height) {
     const gaddr list = (gaddr)(FMV_GS_BASE + 0x1C81C0);
     /* The list's sprites read the top left 512 x 512 of a 1024 x 1024 texture (TEX0's TW and
@@ -72,10 +80,12 @@ static void movie_overlay(const uint8_t* rgba, int width, int height) {
     static uint8_t pixels[512 * 512 * 4];
     const openrac_game_image picture = {FMV_FRAME_TBP >> 8, 8, 0, 0, 0, 512, 512, 0};
 
+    /* A frame bigger than the 512 x 512 the sprites read would not fit, so it is not shown. */
     if (width > 512 || height > 512) {
         return;
     }
 
+    /* Copy row by row, as the frame is narrower than the texture's 512 texels. */
     for (int y = 0; y < height; ++y) {
         memcpy(pixels + (size_t)y * 512 * 4, rgba + (size_t)y * width * 4, (size_t)width * 4);
     }
@@ -87,6 +97,8 @@ static void movie_overlay(const uint8_t* rgba, int width, int height) {
     func_00127220(0x10009000u, list & 0x0FFFFFFFu);
 }
 
+/* Plays the movie PlayFmvMovie is given (sector `first`, `second` bytes) in the native player, over
+ * `pool`. `volume` is what the strips are built from. Returns 1 when skipped, 0 at the end. */
 int func_0034EF58(int first, int second, int pool, int state, int channel, int volume) {
     (void)state;
     /* As the console does: the base is the given pool while the movie plays, and 0 after.

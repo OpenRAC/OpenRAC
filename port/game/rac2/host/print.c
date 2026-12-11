@@ -1,4 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
+ * Copyright (c) 2026 the OpenRAC contributors
+ *
  * Going Commando's formatted prints, answered by the port.
  *
  * newlib's printf (0x00115D48) and sprintf (0x00115DA8) and the kernel

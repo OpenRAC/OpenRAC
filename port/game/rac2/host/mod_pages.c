@@ -35,17 +35,24 @@
 /* g_menuScreenBlock: + 0x14 the page shown, + 0x18 the next. */
 #define MENU_SCREEN OPENRAC_DATA(RAC2_ADDR(0x001F2840u))
 #define GUI OPENRAC_DATA(RAC2_ADDR(0x001A8CFCu)) /* g_guiInstance: the front end's block */
+/* The main menu's items and the Options page's items (D_00261540, D_00261590), and the offset of
+ * the main menu's list in the front end's block (seen in game code: func_002D5748). */
 #define MAIN_ITEMS OPENRAC_DATA(RAC2_ADDR(0x00261540u))
 #define OPTIONS_ITEMS OPENRAC_DATA(RAC2_ADDR(0x00261590u))
 #define MAIN_LIST_OFFSET RAC2_K(MAIN_LIST_OFFSET, 0x3E430u, func_002D5748)
+/* An item's size and its fields: text id, action, argument (seen in game code: func_002D5748). */
 #define ITEM_BYTES 20u
 #define ITEM_TEXT 4u
 #define ITEM_ACTION 8u
 #define ITEM_ARGUMENT 12u
+/* The action that opens the page its argument names (seen in game code: func_002D5B58). */
 #define ACTION_PAGE 3
 #define PAGE_BYTES 0x130u /* a page's description: 14 boxes, then parent, kind and objects */
+/* The offset of a page's parent, the page going back shows (assumed). */
 #define PAGE_PARENT 0xE0u
+/* The main menu's own items: New Game, Load and Options. */
 #define GAME_ITEMS 3u
+/* The most items the main menu's list gets, the mods' included. */
 #define MAX_ITEMS (GAME_ITEMS + OPENRAC_UI_MAIN_ITEMS_MAX)
 /* The texts' ids: past the disc's and below options.c's (0x7F01 on): the main menu's labels, the
  * pause menu's labels and their descriptions, a pause page's title. */
@@ -53,6 +60,7 @@
 #define TEXT_PAUSE (TEXT_FIRST + OPENRAC_UI_MAIN_ITEMS_MAX)
 #define TEXT_PAUSE_HELP (TEXT_PAUSE + OPENRAC_UI_PAUSE_ITEMS_MAX)
 #define TEXT_PAUSE_TITLE (TEXT_PAUSE_HELP + OPENRAC_UI_PAUSE_ITEMS_MAX)
+/* The room for one label or description in guest memory, terminator included. */
 #define LABEL_BYTES 48u
 
 /* func_002E5E58's sounds, as the menus' pages play them: the cursor, a choice, a refusal. */
@@ -65,17 +73,19 @@
 #define PAGE_MIDDLE 0x100
 #define FOOTER_MIDDLE 321
 #define FOOTER_STEP 18
+/* The room for one hint line and one printed line in guest memory, terminator included. */
 #define HINT_BYTES 48u
 #define LINE_BYTES 160u
 
 static gaddr main_items; /* the game's items and the mods', ended by a zero item */
-static gaddr pages[OPENRAC_UI_MAIN_ITEMS_MAX];
-static gaddr pause_pages[OPENRAC_UI_PAUSE_ITEMS_MAX];
+static gaddr pages[OPENRAC_UI_MAIN_ITEMS_MAX];        /* Each mod item's page copy, 0 for none. */
+static gaddr pause_pages[OPENRAC_UI_PAUSE_ITEMS_MAX]; /* Each pause item's page, 0 for none. */
 static gaddr labels;      /* each mod item's label, LABEL_BYTES apiece */
 static gaddr pause_texts; /* the pause items' labels, their descriptions, a page's title */
 static gaddr line;        /* a line being printed */
-static int mod_items;
+static int mod_items;     /* The mods' main menu items in the list, 0 when none were added. */
 
+/* Returns whether the title is up: the main program loaded, its front end's block there. */
 static int title_up(void) {
     return openrac_game_loaded_overlay() == OPENRAC_OVERLAY_EXE && GREF(gaddr, GUI) != 0;
 }
@@ -87,7 +97,9 @@ static int pause_up(void) {
     return overlay != OPENRAC_OVERLAY_EXE && overlay >= 0 && GREF(gaddr, GUI) != 0;
 }
 
+/* Returns the guest buffer for pause text `id` (TEXT_PAUSE on), made on first use. */
 static gaddr pause_text(int id) {
+    /* The buffers are taken once and kept for the rest of the run. */
     if (pause_texts == 0) {
         pause_texts = openrac_guest_static(LABEL_BYTES * (2 * OPENRAC_UI_PAUSE_ITEMS_MAX + 1));
         memset(G(pause_texts), 0, LABEL_BYTES * (2 * OPENRAC_UI_PAUSE_ITEMS_MAX + 1));
@@ -118,6 +130,7 @@ int rac2_mod_pause_is_keyboard(int index) {
 }
 
 void rac2_mod_pause_page(int index, gaddr page) {
+    /* An index past the pause items has no slot to keep its page in. */
     if (index >= 0 && index < OPENRAC_UI_PAUSE_ITEMS_MAX) {
         pause_pages[index] = page;
     }
@@ -130,22 +143,26 @@ uint32_t rac2_mod_pause_title(void) {
 /* The game's items with the mods' after the ones they name, once (the mods' items are made at
  * their load, before the title). */
 static void build(void) {
+    /* The list is built once; later entries reuse it. */
     if (main_items != 0) {
         return;
     }
 
     mod_items = openrac_mod_pages_items(0);
 
+    /* Items past the room the port keeps are left out. */
     if (mod_items > OPENRAC_UI_MAIN_ITEMS_MAX) {
         mod_items = OPENRAC_UI_MAIN_ITEMS_MAX;
     }
 
+    /* With no mod items the game's own list stays. */
     if (mod_items <= 0) {
         return;
     }
 
     unsigned count = 0;
 
+    /* Counts the game's items up to the first with no text, which ends the list. */
     while (count < GAME_ITEMS && GREF(int32_t, MAIN_ITEMS + ITEM_BYTES * count + ITEM_TEXT) != 0) {
         ++count;
     }
@@ -153,6 +170,7 @@ static void build(void) {
     const gaddr options = GREF(gaddr, OPTIONS_ITEMS + ITEM_ARGUMENT); /* the 16:9 page */
     const gaddr options_page = GREF(gaddr, MAIN_ITEMS + ITEM_BYTES * (count - 1) + ITEM_ARGUMENT);
 
+    /* Items other than the three expected, or no 16:9 page to copy, add no mod items. */
     if (count != GAME_ITEMS || GREF(int32_t, OPTIONS_ITEMS + ITEM_ACTION) != ACTION_PAGE
         || GREF(int32_t, MAIN_ITEMS + ITEM_BYTES * 2 + ITEM_ACTION) != ACTION_PAGE || options == 0
         || options_page == 0) {
@@ -167,11 +185,14 @@ static void build(void) {
     memset(G(main_items), 0, ITEM_BYTES * (MAX_ITEMS + 1));
     unsigned at = 0;
 
+    /* Each game item goes in, then the mods' items that name it. */
     for (unsigned game = 0; game < GAME_ITEMS; ++game) {
         memcpy(G(main_items + ITEM_BYTES * at), G(MAIN_ITEMS + ITEM_BYTES * game), ITEM_BYTES);
         ++at;
 
+        /* Mod items go after the game item they name, in their own order. */
         for (int i = 0; i < mod_items; ++i) {
+            /* An item that names another game item is added after that one. */
             if (openrac_mod_pages_after(i) != (int)game) {
                 continue;
             }
@@ -195,9 +216,11 @@ static void build(void) {
 int func_002D5748(void) {
     const int result = func_002D5748__game();
 
+    /* The pause menu has a list of its own; only the title's gets the mods' items. */
     if (title_up()) {
         build();
 
+        /* A failed build leaves the game's own list. */
         if (main_items != 0) {
             func_00341EB0(GREF(gaddr, GUI) + MAIN_LIST_OFFSET, main_items);
         }
@@ -207,11 +230,14 @@ int func_002D5748(void) {
 }
 
 uint32_t rac2_mod_pages_text(int id) {
+    /* A pause item's label or description, made from the mod's label. */
     if (id >= TEXT_PAUSE && id < TEXT_PAUSE_HELP + rac2_mod_pause_items()) {
+        /* Labels and descriptions are two runs of ids; each gives the same item index. */
         const int index = id < TEXT_PAUSE_HELP ? id - TEXT_PAUSE : id - TEXT_PAUSE_HELP;
         const gaddr text = pause_text(id);
         const int help = id >= TEXT_PAUSE_HELP;
 
+        /* A label the mod no longer has gives no text, and the game shows its own. */
         if (!openrac_mod_pages_label(help ? 2 : 1, index, (char*)G(text), (int)LABEL_BYTES)) {
             return 0;
         }
@@ -228,12 +254,14 @@ uint32_t rac2_mod_pages_text(int id) {
         return text;
     }
 
+    /* Ids outside the mods' main menu labels are not this file's texts. */
     if (labels == 0 || id < TEXT_FIRST || id >= TEXT_FIRST + mod_items) {
         return 0;
     }
 
     const gaddr label = labels + LABEL_BYTES * (gaddr)(id - TEXT_FIRST);
 
+    /* A label the mod no longer has gives no text. */
     if (!openrac_mod_pages_label(0, id - TEXT_FIRST, (char*)G(label), (int)LABEL_BYTES)) {
         return 0;
     }
@@ -246,9 +274,13 @@ static int page_is(gaddr page, unsigned at) {
     return page != 0 && GREF(gaddr, MENU_SCREEN + at) == page;
 }
 
+/* Returns which mod page is shown (game_host.h's numbering), -1 for none. */
 static int shown(void) {
+    /* In a level only the pause pages can be shown. */
     if (pause_up()) {
+        /* Finds the pause page the menu shows. */
         for (int i = 0; i < OPENRAC_UI_PAUSE_ITEMS_MAX; ++i) {
+            /* The menu's shown page (+0x14) is this item's. */
             if (page_is(pause_pages[i], 0x14u)) {
                 return OPENRAC_MOD_PAGES_PAUSE + i;
             }
@@ -257,11 +289,14 @@ static int shown(void) {
         return -1;
     }
 
+    /* Outside the title and the pause menu no mod page can be shown. */
     if (!title_up()) {
         return -1;
     }
 
+    /* Finds the main menu page the menu shows. */
     for (int i = 0; i < mod_items; ++i) {
+        /* The menu's shown page (+0x14) is this item's. */
         if (page_is(pages[i], 0x14u)) {
             return i;
         }
@@ -272,8 +307,11 @@ static int shown(void) {
 
 /* A mod's page drawn now: shown, or the next (as it flies in). */
 static int drawn(void) {
+    /* In a level only the pause pages can be drawn. */
     if (pause_up()) {
+        /* Finds the pause page shown or coming in. */
         for (int i = 0; i < OPENRAC_UI_PAUSE_ITEMS_MAX; ++i) {
+            /* The shown page (+0x14) or the next one (+0x18) is this item's. */
             if (page_is(pause_pages[i], 0x14u) || page_is(pause_pages[i], 0x18u)) {
                 return OPENRAC_MOD_PAGES_PAUSE + i;
             }
@@ -282,11 +320,14 @@ static int drawn(void) {
         return -1;
     }
 
+    /* Outside the title and the pause menu no mod page can be drawn. */
     if (!title_up()) {
         return -1;
     }
 
+    /* Finds the main menu page shown or coming in. */
     for (int i = 0; i < mod_items; ++i) {
+        /* The shown page (+0x14) or the next one (+0x18) is this item's. */
         if (page_is(pages[i], 0x14u) || page_is(pages[i], 0x18u)) {
             return i;
         }
@@ -295,37 +336,47 @@ static int drawn(void) {
     return -1;
 }
 
+/* Returns whether the title's main menu is shown and staying, with mod items in it. */
 static int main_menu(void) {
+    /* Without the title or mod items there is no main menu of the port's to report. */
     if (!title_up() || mod_items <= 0) {
         return 0;
     }
 
     const gaddr options_page = GREF(gaddr, MAIN_ITEMS + ITEM_BYTES * 2 + ITEM_ARGUMENT);
+    /* The main menu is the Options page's parent; no Options page gives none. */
     const gaddr main = options_page != 0 ? GREF(gaddr, options_page + PAGE_PARENT) : 0;
     const gaddr next = GREF(gaddr, MENU_SCREEN + 0x18u);
 
     return main != 0 && page_is(main, 0x14u) && (next == 0 || next == main);
 }
 
+/* Makes mod item `index`'s page the one shown next. */
 static void open_main(int index) {
+    /* An index with no page opens nothing. */
     if (index >= 0 && index < mod_items && pages[index] != 0) {
         GREF(gaddr, MENU_SCREEN + 0x18u) = pages[index];
     }
 }
 
+/* Makes the shown mod page's parent the page shown next. */
 static void go_back(void) {
     const int item = shown();
 
+    /* A pause item's page, else a main menu item's, else none. */
     const gaddr page = item >= OPENRAC_MOD_PAGES_PAUSE ? pause_pages[item - OPENRAC_MOD_PAGES_PAUSE]
                        : item >= 0                     ? pages[item]
                                                        : 0;
 
+    /* With no mod page shown there is nothing to go back from. */
     if (page != 0) {
         GREF(gaddr, MENU_SCREEN + 0x18u) = GREF(gaddr, page + PAGE_PARENT);
     }
 }
 
+/* Plays the menus' sound for the port's cue: a move, a refusal, or a choice for any other. */
 static void sound(int cue) {
+    /* A cursor or page move sounds as a move, a refusal as one, the rest as a choice. */
     func_002E5E58(
         cue == OPENRAC_UI_SOUND_CURSOR || cue == OPENRAC_UI_SOUND_PAGE ? SOUND_MOVE
         : cue == OPENRAC_UI_SOUND_DENIED                               ? SOUND_DENIED
@@ -335,6 +386,7 @@ static void sound(int cue) {
     );
 }
 
+/* The game's side of the mod pages, handed to the port. */
 static const openrac_mod_pages_host host = {
     .shown = shown,
     .main_menu = main_menu,
@@ -358,6 +410,7 @@ int rac2_mod_pages_tick(void) {
 static gaddr hints;
 
 uint32_t rac2_mod_pages_hint(int which) {
+    /* The buffers are taken once and kept for the rest of the run. */
     if (hints == 0) {
         hints = openrac_guest_static(2u * HINT_BYTES);
         memset(G(hints), 0, 2u * HINT_BYTES);
@@ -366,10 +419,12 @@ uint32_t rac2_mod_pages_hint(int which) {
     return hints + (gaddr)(which != 0) * HINT_BYTES;
 }
 
+/* Sets hint line `which` (0 the first, else the second) to `text`, cut to fit. */
 static void hint(int which, const char* text) {
     snprintf((char*)G(rac2_mod_pages_hint(which)), HINT_BYTES, "%s", text);
 }
 
+/* Prints `text` centred on `x` at `y` in the menus' medium font, cut to the line buffer. */
 static void print(int x, int y, unsigned long long colour, const char* text) {
     snprintf((char*)G(line), LINE_BYTES, "%s", text);
     func_0027FB40(x, y, (int)colour, line, -1);
@@ -379,6 +434,7 @@ static void print(int x, int y, unsigned long long colour, const char* text) {
  * the game's Camera page draws its own (page_rows.c), the hints or the page's footer, or the
  * question. 1 when it is. */
 int rac2_mod_pages_draw(char* title, unsigned title_bytes) {
+    /* With no mod page drawn the game draws its own page. */
     if (drawn() < 0) {
         return 0;
     }
@@ -393,6 +449,7 @@ int rac2_mod_pages_draw(char* title, unsigned title_bytes) {
         top = 0;
     }
 
+    /* The port has no view of the page yet. */
     if (!openrac_mod_pages_view_of(&view)) {
         /* Flying in before the port has made it the page shown: the title only. */
         hint(0, "");
@@ -402,6 +459,7 @@ int rac2_mod_pages_draw(char* title, unsigned title_bytes) {
 
     snprintf(title, title_bytes, "%s", view.title);
 
+    /* A question takes the place of the rows, answered with Cross or Triangle. */
     if (view.asking) {
         rac2_page_text_draw(view.question, RAC2_PAGE_ROW_CHOSEN);
         hint(0, "\x10 Yes");
@@ -412,16 +470,19 @@ int rac2_mod_pages_draw(char* title, unsigned title_bytes) {
     const int shown = rac2_page_rows_window(view.rows, view.cursor, &top);
     char text[LINE_BYTES];
 
+    /* Draws the rows in the window, each in the colour of its state. */
     for (int slot = 0; slot < shown; ++slot) {
         const int at = top + slot;
         const openrac_mod_pages_row* row = &view.row[at];
 
+        /* A row with a value shows it after its label; a row without shows the label alone. */
         if (row->value[0] != 0) {
             snprintf(text, sizeof text, "%s: %s", row->label, row->value);
         } else {
             snprintf(text, sizeof text, "%s", row->label);
         }
 
+        /* Disabled rows are dim and text rows plain, before the cursor's row is lit. */
         const unsigned long long colour =
             (row->flags & OPENRAC_MOD_PAGES_ROW_DISABLED) ? RAC2_PAGE_ROW_DIM
             : (row->flags & OPENRAC_MOD_PAGES_ROW_TEXT)   ? RAC2_PAGE_ROW_TEXT
@@ -438,6 +499,7 @@ int rac2_mod_pages_draw(char* title, unsigned title_bytes) {
         hint(0, "");
         hint(1, "");
 
+        /* The footer's lines, centred on the hint box's middle line. */
         for (int i = 0; i < view.footer_lines; ++i) {
             print(
                 PAGE_MIDDLE,
@@ -450,9 +512,11 @@ int rac2_mod_pages_draw(char* title, unsigned title_bytes) {
         return 1;
     }
 
+    /* A cursor off the rows reads the first row for the hint. */
     const int cursor = view.cursor >= 0 && view.cursor < view.rows ? view.cursor : 0;
     const int choice = view.rows > 0 && (view.row[cursor].flags & OPENRAC_MOD_PAGES_ROW_CHOICE);
 
+    /* Cross toggles a choice row and selects any other. */
     hint(0, choice ? "\x10 Toggle" : "\x10 Select");
     hint(1, "\x12 Back");
 

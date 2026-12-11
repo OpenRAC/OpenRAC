@@ -6,12 +6,13 @@
  * each tick as four grey world quads 0.5 units in front of the camera, so on the console they
  * cover the whole picture. A frame between ticks moves the camera part way to the next tick, and
  * quads without ids stayed at the last tick's place: the mist showed as a smaller rectangle with
- * hard edges, smaller the faster the ship flew (T-72). Ids move them with the camera, as the
+ * hard edges, smaller the faster the ship flew. Ids move them with the camera, as the
  * cockpit glass's (ship_glass.c).
  */
 #include "draw_owner.h"
 #include "game_protos.h"
 
+/* Draws Gorn's mist for the moby at `a0` as the game does, with its four quads given ids. */
 void func_L15_00438518(gaddr a0) {
     const uint32_t outer = rac2_effect_quad_id;
 

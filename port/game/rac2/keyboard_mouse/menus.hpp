@@ -22,21 +22,28 @@ namespace kbm {
 // in (texts of its height one above the other, centred alike, or side by side on its line) and the
 // list's selected item, drawn in a colour of its own while the rest share one.
 
+// The most texts a menu's list is read with; texts past it are left out.
 inline constexpr int kTextListMax = 128;
 
+// A text the game drew this frame, seen as a menu item: its element, colour, box and icon.
 struct MenuText {
     std::uint32_t element = 0;  // the game's text element, 0 for a plain print (in no list)
     std::uint32_t colour = 0;   // ABGR, alpha 0x80 full
+    // Its box on the screen: left, top, right, bottom.
     float x0 = 0.0f, y0 = 0.0f, x1 = 0.0f, y1 = 0.0f;
     int cell = -1;  // its first button icon's cell (key_prompts.h), -1 none
 
+    // Whether it is drawn: not fully transparent, and with a box of some size.
     bool shown() const { return (colour >> 24) != 0 && x1 > x0 && y1 > y0; }
 
+    // Returns the centre of its box across.
     float cx() const { return (x0 + x1) * 0.5f; }
 
+    // Returns the centre of its box down.
     float cy() const { return (y0 + y1) * 0.5f; }
 };
 
+// What the pointer is on in a menu of texts, and the d-pad steps that take the selection there.
 struct TextNav {
     int hit = -1;            // the text under the pointer
     int selected = -1;       // its list's selected text, -1 unknown
@@ -53,9 +60,11 @@ inline constexpr float kTextMarginY = 5.0f;
 // share one; else, in a list that scrolls round its middle (an odd count, the colours alike from
 // both ends, not all one: the ends faded), the middle one (`scrolls` set). -1 when neither.
 inline int selected_text(const MenuText* t, const int* list, int count, bool* scrolls) {
+    // Look for the one text whose colour no other text in the list shares.
     for (int a = 0; a < count; ++a) {
         int same = 0;
 
+        // Count the texts that share this one's colour, itself included.
         for (int b = 0; b < count; ++b) {
             same += t[list[b]].colour == t[list[a]].colour ? 1 : 0;
         }
@@ -65,14 +74,17 @@ inline int selected_text(const MenuText* t, const int* list, int count, bool* sc
             const std::uint32_t rest = t[list[a == 0 ? 1 : 0]].colour;
             bool shared = true;
 
+            // Every other text must share one colour for this one to stand out.
             for (int b = 0; b < count; ++b) {
                 shared = shared && (b == a || t[list[b]].colour == rest);
             }
 
+            // The rest agree on one colour: this lone one is the selected item.
             if (shared) {
                 return list[a];
             }
 
+            // A lone colour among mixed ones tells nothing; try the faded ends next.
             break;
         }
     }
@@ -82,11 +94,13 @@ inline int selected_text(const MenuText* t, const int* list, int count, bool* sc
         bool mirrored = true;
         bool one = true;
 
+        // Compare each text's colour with its mirror's from the other end, and with the first's.
         for (int i = 0; i < count; ++i) {
             mirrored = mirrored && t[list[i]].colour == t[list[count - 1 - i]].colour;
             one = one && t[list[i]].colour == t[list[0]].colour;
         }
 
+        // Alike from both ends but not all one: the ends fade, so the middle one is selected.
         if (mirrored && !one) {
             *scrolls = true;
             return list[count / 2];
@@ -96,11 +110,14 @@ inline int selected_text(const MenuText* t, const int* list, int count, bool* sc
     return -1;
 }
 
+// Finds the text under the pointer at (`px`, `py`) among the `n` texts `t`, the list it is in, and
+// the d-pad steps from that list's selected text to it.
 inline TextNav text_nav(const MenuText* t, int n, float px, float py) {
     TextNav nav;
 
     // The first shown text the pointer is on.
     for (int i = 0; i < n && nav.hit < 0; ++i) {
+        // The pointer counts as on a text within a margin round its box.
         if (t[i].shown() && px >= t[i].x0 - kTextMarginX && px <= t[i].x1 + kTextMarginX
             && py >= t[i].y0 - kTextMarginY && py <= t[i].y1 + kTextMarginY) {
             nav.hit = i;
@@ -126,15 +143,18 @@ inline TextNav text_nav(const MenuText* t, int n, float px, float py) {
             continue;
         }
 
+        // Texts centred alike, within 4 pixels, stand one above the other in one column.
         if (std::abs(t[i].cx() - h.cx()) <= 4.0f && in_column < kTextListMax) {
             column[in_column++] = i;
         }
 
+        // Texts whose tops line up, within 3 pixels, stand side by side on one line.
         if (std::abs(t[i].y0 - h.y0) <= 3.0f && in_row < kTextListMax) {
             row[in_row++] = i;
         }
     }
 
+    // A list runs down when its column holds at least as many texts as its line.
     const bool vertical = in_column >= in_row;
     int* list = vertical ? column : row;
     const int count = vertical ? in_column : in_row;
@@ -155,9 +175,11 @@ inline TextNav text_nav(const MenuText* t, int n, float px, float py) {
     if (nav.selected >= 0 && nav.selected != nav.hit) {
         const MenuText& s = t[nav.selected];
 
+        // The step goes from the selected text toward the hit one: up when the hit one is higher.
         nav.step = vertical ? (h.cy() < s.cy() ? kUp : kDown) : (h.cx() < s.cx() ? kLeft : kRight);
         int at_hit = 0, at_selected = 0;
 
+        // Find both texts' places in the list; the distance between them is the number of steps.
         for (int i = 0; i < count; ++i) {
             at_hit = list[i] == nav.hit ? i : at_hit;
             at_selected = list[i] == nav.selected ? i : at_selected;
@@ -176,12 +198,14 @@ inline TextNav text_nav(const MenuText* t, int n, float px, float py) {
 // known up front: the first step pressed shows it (the element drawn once that moved by a cell).
 // A click on a cell steps the frame there, a step at a time, watching it move, then confirms.
 
+// A GUI sprite the game drew this frame, as the grids and the Quick Select ring see it.
 struct GuiSprite {
     std::uint32_t element = 0;  // the sprite element (its guest address)
     float x = 0.0f, y = 0.0f;   // its centre, game pixels
     float frame = 0.0f;         // its shape's frame (+0x38: a ring's highlight's slot)
 };
 
+// The most GUI sprites kept from one frame for the grids and the ring.
 inline constexpr int kGridSpritesMax = 256;
 // How near a cell's centre a click must be, and how near the frame counts as there (pixels).
 inline constexpr float kGridCellReach = 30.0f;
@@ -190,17 +214,23 @@ inline constexpr float kGridThere = 6.0f;
 inline constexpr int kGridWaitTicks = 14;
 inline constexpr int kGridMaxSteps = 40;
 
+// Takes a grid's selection frame to a clicked cell: presses the d-pad a step at a time, watches the
+// frame move, and confirms there when the click asked for it.
 class GridSeek {
 public:
+    // Forgets the seek and the frame's element.
     void reset() { *this = GridSeek{}; }
 
+    // Whether a seek is under way.
     bool active() const { return m_active; }
 
+    // Whether the selection frame's element is known.
     bool known() const { return m_cursor != 0; }
 
     // The button let go on the cell it went to: true when the frame is there already, for the
     // caller to confirm now; on its way, it confirms when there.
     bool confirm() {
+        // Still on its way: confirm on arrival instead of now.
         if (m_active) {
             m_confirm = true;
             return false;
@@ -214,6 +244,7 @@ public:
     bool seek(const GuiSprite* s, int n, float px, float py, bool confirm) {
         float tx = 0.0f, ty = 0.0f;
 
+        // Off every grid cell: nothing to seek.
         if (!cell_at(s, n, px, py, &tx, &ty)) {
             return false;
         }
@@ -240,6 +271,7 @@ public:
     // A tick with the last frame's sprites: the pad button to press now (0 none). `idle`: the
     // last press is over.
     std::uint16_t update(const GuiSprite* s, int n, bool idle) {
+        // No seek under way: no button to press.
         if (!m_active) {
             return 0;
         }
@@ -248,11 +280,13 @@ public:
         if (m_wait > 0) {
             --m_wait;
 
+            // The step's move not seen and settled yet: press nothing more.
             if (!settled(s, n)) {
                 return 0;
             }
         }
 
+        // The last press is still held; the next waits for its release.
         if (!idle) {
             return 0;
         }
@@ -282,12 +316,14 @@ public:
             axis = axis == 1 ? 2 : 1;
             const float other = axis == 1 ? dx : dy;
 
+            // Both ways blocked, or no way left to go on the other axis: give up.
             if ((m_blocked & axis) != 0 || std::abs(other) <= kGridThere) {
                 m_active = false;
                 return 0;
             }
         }
 
+        // Too many steps for one click: the frame is not following, so stop.
         if (++m_steps > kGridMaxSteps) {
             m_active = false;
             return 0;
@@ -306,9 +342,11 @@ private:
         float best = kGridCellReach * kGridCellReach;
         bool found = false;
 
+        // Pick the nearest cell sprite within reach of the point.
         for (int i = 0; i < n; ++i) {
             const float d = (s[i].x - px) * (s[i].x - px) + (s[i].y - py) * (s[i].y - py);
 
+            // Skip sprites out of reach, no nearer, or drawn under three times (no cell).
             if (std::abs(s[i].x - px) > kGridCellReach || std::abs(s[i].y - py) > kGridCellReach
                 || d >= best || count(s, n, s[i].element) < 3) {
                 continue;
@@ -323,9 +361,11 @@ private:
         return found;
     }
 
+    // Returns how many sprites in `s` use `element`.
     static int count(const GuiSprite* s, int n, std::uint32_t element) {
         int c = 0;
 
+        // A cell's element is drawn once per cell, so the count tells cells from the frame.
         for (int i = 0; i < n; ++i) {
             c += s[i].element == element ? 1 : 0;
         }
@@ -337,7 +377,9 @@ private:
     static bool once(const GuiSprite* s, int n, std::uint32_t element, float* x, float* y) {
         int c = 0;
 
+        // The frame is drawn once, so an element seen more than once is not it.
         for (int i = 0; i < n; ++i) {
+            // Keep this sprite's place; the count says whether it was the only one.
             if (s[i].element == element) {
                 *x = s[i].x;
                 *y = s[i].y;
@@ -352,7 +394,9 @@ private:
     void start(const GuiSprite* s, int n, int axis) {
         m_before_count = 0;
 
+        // Remember every element drawn once: the frame is one of them.
         for (int i = 0; i < n && m_before_count < kBeforeMax; ++i) {
+            // Drawn once: a candidate for the frame.
             if (count(s, n, s[i].element) == 1) {
                 m_before[static_cast<std::size_t>(m_before_count++)] = s[i];
             }
@@ -372,7 +416,9 @@ private:
         if (m_cursor == 0) {
             learn(s, n);
 
+            // No frame found this tick: keep waiting until the wait runs out.
             if (m_cursor == 0) {
+                // The wait ran out with nothing found: that way does not move the frame.
                 if (m_wait == 0) {
                     m_blocked |= m_axis;
                 }
@@ -383,6 +429,7 @@ private:
 
         float x = 0.0f, y = 0.0f;
 
+        // The frame not drawn once this tick: wait until the time runs out.
         if (!once(s, n, m_cursor, &x, &y)) {
             return m_wait == 0;
         }
@@ -392,7 +439,9 @@ private:
         m_last_x = x;
         m_last_y = y;
 
+        // Watch for the frame's first move away from its place before the step.
         if (!m_moved) {
+            // Compare the frame with its place before the step.
             for (int i = 0; i < m_before_count; ++i) {
                 const GuiSprite& b = m_before[static_cast<std::size_t>(i)];
 
@@ -402,6 +451,7 @@ private:
             }
         }
 
+        // It moved and has stopped: the step is done.
         if (m_moved && still) {
             m_wait = 0;
             return true;
@@ -418,10 +468,12 @@ private:
     // The element drawn once, before and now, that moved along the step's axis (either way: a
     // grid wraps round at its edges) onto a grid's cell.
     void learn(const GuiSprite* s, int n) {
+        // Look among the elements drawn once for one that moved a cell along the step.
         for (int i = 0; i < m_before_count; ++i) {
             const GuiSprite& b = m_before[static_cast<std::size_t>(i)];
             float x = 0.0f, y = 0.0f;
 
+            // No longer drawn once: not the frame.
             if (!once(s, n, b.element, &x, &y)) {
                 continue;
             }
@@ -429,6 +481,7 @@ private:
             const float along = m_axis == 1 ? std::abs(x - b.x) : std::abs(y - b.y);
             const float off = m_axis == 1 ? std::abs(y - b.y) : std::abs(x - b.x);
 
+            // A move under 4 pixels, or more across than along, is not the frame following.
             if (along < 4.0f || off >= along) {
                 continue;
             }
@@ -436,6 +489,7 @@ private:
             // It sits on a cell now (within the frame's reach of one).
             float cx = 0.0f, cy = 0.0f;
 
+            // The frame stops on a cell, so the mover must now sit on one.
             if (cell_at(s, n, x, y, &cx, &cy) && std::abs(cx - x) <= kGridThere
                 && std::abs(cy - y) <= kGridThere) {
                 m_cursor = b.element;
@@ -451,9 +505,11 @@ private:
     static void guess(const GuiSprite* s, int n, float* x, float* y) {
         int found = 0;
 
+        // Count the elements drawn once that sit on a cell.
         for (int i = 0; i < n; ++i) {
             float cx = 0.0f, cy = 0.0f;
 
+            // Drawn once and on a cell: the frame, if it is the only one.
             if (count(s, n, s[i].element) == 1 && cell_at(s, n, s[i].x, s[i].y, &cx, &cy)
                 && std::abs(cx - s[i].x) <= kGridThere && std::abs(cy - s[i].y) <= kGridThere) {
                 *x = s[i].x;
@@ -462,6 +518,7 @@ private:
             }
         }
 
+        // None or several: start from the middle of the 512 by 416 screen (assumed).
         if (found != 1) {
             *x = 256.0f;
             *y = 208.0f;
@@ -470,8 +527,10 @@ private:
 
     // The frame not known: steps toward the cell, then away, across and down, until one shows it.
     std::uint16_t probe(const GuiSprite* s, int n) {
+        // The probe steps: toward the cell and away, across and then down.
         static constexpr int kProbes = 4;
 
+        // Every probe step tried and no frame shown: give up.
         if (m_probe >= kProbes) {
             m_active = false;
             return 0;
@@ -493,21 +552,22 @@ private:
         return step;
     }
 
+    // The most elements drawn once kept from before a step.
     static constexpr int kBeforeMax = 64;
-    bool m_active = false;
-    bool m_confirm = false;
-    bool m_arrived = false;  // the last seek ended on its cell, not yet confirmed
-    float m_tx = 0.0f, m_ty = 0.0f;
-    std::uint32_t m_cursor = 0;
-    int m_steps = 0;
-    int m_blocked = 0;  // 1 across, 2 down: steps that way moved nothing
-    int m_probe = 0;
-    int m_wait = 0;
-    int m_axis = 0;
-    bool m_moved = false;
-    float m_last_x = -1.0f, m_last_y = -1.0f;
-    std::array<GuiSprite, kBeforeMax> m_before{};
-    int m_before_count = 0;
+    bool m_active = false;                     // A seek is under way.
+    bool m_confirm = false;                    // Press Cross once there.
+    bool m_arrived = false;                    // the last seek ended on its cell, not yet confirmed
+    float m_tx = 0.0f, m_ty = 0.0f;            // The cell's centre it goes to.
+    std::uint32_t m_cursor = 0;                // The frame's element, 0 not known yet.
+    int m_steps = 0;                           // Steps pressed for this seek.
+    int m_blocked = 0;                         // 1 across, 2 down: steps that way moved nothing
+    int m_probe = 0;                           // Probe steps tried.
+    int m_wait = 0;                            // Ticks left to wait for a step's move.
+    int m_axis = 0;                            // The last step's axis: 1 across, 2 down.
+    bool m_moved = false;                      // The frame has moved since the step.
+    float m_last_x = -1.0f, m_last_y = -1.0f;  // The frame's place last tick.
+    std::array<GuiSprite, kBeforeMax> m_before{};  // The elements drawn once before the step.
+    int m_before_count = 0;                        // How many of m_before are in use.
 };
 
 // ---- Going Commando's Quick Select ring ----
@@ -519,21 +579,27 @@ private:
 // (the element at the middle whose frame moved). A click on a slot (or the grid's weapon dragged
 // onto it) does all of that.
 
+// The Quick Select ring's slots (measured).
 inline constexpr int kRingSlots = 8;
-inline constexpr int kRingPieces = 8;       // sprites drawn at one place that make a ring
-inline constexpr float kRingInner = 45.0f;  // a slot's distance from the middle (pixels)
-inline constexpr float kRingOuter = 115.0f;
+inline constexpr int kRingPieces = 8;        // sprites drawn at one place that make a ring
+inline constexpr float kRingInner = 45.0f;   // a slot's distance from the middle (pixels)
+inline constexpr float kRingOuter = 115.0f;  // The farthest a slot is from the middle (pixels).
 
+// Takes the Quick Select ring's highlight to a clicked slot: picks the weapon up with Cross,
+// presses R1 or L1 a slot at a time, then Cross puts the weapon there.
 class RingSeek {
 public:
+    // Forgets the seek and the highlight's element.
     void reset() { *this = RingSeek{}; }
 
+    // Whether a seek is under way.
     bool active() const { return m_active; }
 
     // The ring's slot at (px, py), -1 for none (no ring drawn, or off its slots).
     static int slot_at(const GuiSprite* s, int n, float px, float py) {
         float cx = 0.0f, cy = 0.0f;
 
+        // No ring drawn: no slot.
         if (!middle(s, n, &cx, &cy)) {
             return -1;
         }
@@ -541,6 +607,7 @@ public:
         const float dx = px - cx, dy = py - cy;
         const float d = std::sqrt(dx * dx + dy * dy);
 
+        // Too near the middle or past the ring: off its slots.
         if (d < kRingInner || d > kRingOuter) {
             return -1;
         }
@@ -563,6 +630,7 @@ public:
 
     // A tick with the last frame's sprites: the pad button to press now (0 none).
     std::uint16_t update(const GuiSprite* s, int n, bool idle) {
+        // No seek under way: no button to press.
         if (!m_active) {
             return 0;
         }
@@ -571,6 +639,7 @@ public:
         if (m_wait > 0) {
             --m_wait;
 
+            // The highlight not moved yet and time left: keep waiting.
             if (!moved(s, n) && m_wait > 0) {
                 return 0;
             }
@@ -584,6 +653,7 @@ public:
             m_wait = 0;
         }
 
+        // The last press is still held; the next waits for its release.
         if (!idle) {
             return 0;
         }
@@ -595,6 +665,7 @@ public:
             return kCross;
         }
 
+        // Give the pick-up its moment before the first R1.
         if (m_pause > 0) {
             --m_pause;
             return 0;
@@ -608,16 +679,19 @@ public:
             return press(s, n, kR1);
         }
 
+        // The highlight is on the slot: Cross puts the weapon there.
         if (at == m_target) {
             m_active = false;
             return kCross;
         }
 
+        // More presses than slots: the highlight is not following, so stop.
         if (++m_steps > kRingSlots) {
             m_active = false;
             return 0;
         }
 
+        // The shorter way round: R1 when the slot is half the ring ahead or less, else L1.
         const int ahead = ((m_target - at) % kRingSlots + kRingSlots) % kRingSlots;
 
         return press(s, n, ahead <= kRingSlots / 2 ? kR1 : kL1);
@@ -626,13 +700,16 @@ public:
 private:
     // The ring's middle: a place where kRingPieces elements or more are drawn.
     static bool middle(const GuiSprite* s, int n, float* cx, float* cy) {
+        // Find a place where a whole ring's pieces are drawn.
         for (int i = 0; i < n; ++i) {
             int at = 0;
 
+            // Count the sprites drawn at the same place as this one.
             for (int j = 0; j < n; ++j) {
                 at += s[j].x == s[i].x && s[j].y == s[i].y ? 1 : 0;
             }
 
+            // Enough pieces at one place: the ring's middle.
             if (at >= kRingPieces) {
                 *cx = s[i].x;
                 *cy = s[i].y;
@@ -645,7 +722,9 @@ private:
 
     // An element's slot by its frame (a whole number, 0 to 7), -1 when not drawn or not one.
     static int slot_of(const GuiSprite* s, int n, std::uint32_t element) {
+        // The element's first sprite carries the slot in its frame.
         for (int i = 0; i < n; ++i) {
+            // Its frame is a slot only when it is a whole number in range.
             if (s[i].element == element) {
                 const float f = s[i].frame;
                 const int k = static_cast<int>(std::lround(f));
@@ -664,12 +743,15 @@ private:
 
         m_before_count = 0;
 
+        // No ring on screen: nothing to press for.
         if (!middle(s, n, &cx, &cy)) {
             m_active = false;
             return 0;
         }
 
+        // Remember the sprites at the middle, the highlight among them.
         for (int i = 0; i < n && m_before_count < kBeforeMax; ++i) {
+            // At the middle: part of the ring.
             if (s[i].x == cx && s[i].y == cy) {
                 m_before[static_cast<std::size_t>(m_before_count++)] = s[i];
             }
@@ -682,9 +764,11 @@ private:
 
     // The highlight's frame changed since the press (and, not known yet, which element it is).
     bool moved(const GuiSprite* s, int n) {
+        // Look for the element whose frame changed slot since the press.
         for (int i = 0; i < m_before_count; ++i) {
             const GuiSprite& b = m_before[static_cast<std::size_t>(i)];
 
+            // The highlight known: only its own element counts.
             if (m_cursor != 0 && b.element != m_cursor) {
                 continue;
             }
@@ -692,6 +776,7 @@ private:
             const int was = slot_of(m_before.data(), m_before_count, b.element);
             const int now = slot_of(s, n, b.element);
 
+            // A slot before and a different one now: this is the highlight, and it moved.
             if (was >= 0 && now >= 0 && now != was) {
                 m_cursor = b.element;
                 return true;
@@ -701,17 +786,19 @@ private:
         return false;
     }
 
+    // The most sprites at the middle kept from before a press.
     static constexpr int kBeforeMax = 32;
+    // Ticks to wait after the pick-up before the first R1 (assumed).
     static constexpr int kRingPickTicks = 8;
-    bool m_active = false;
-    bool m_picked = false;
-    int m_pause = 0;
-    int m_target = 0;
-    std::uint32_t m_cursor = 0;
-    int m_wait = 0;
-    int m_steps = 0;
-    std::array<GuiSprite, kBeforeMax> m_before{};
-    int m_before_count = 0;
+    bool m_active = false;                         // A seek is under way.
+    bool m_picked = false;                         // The weapon is picked up.
+    int m_pause = 0;                               // Ticks left of the pick-up's wait.
+    int m_target = 0;                              // The slot it goes to.
+    std::uint32_t m_cursor = 0;                    // The highlight's element, 0 not known yet.
+    int m_wait = 0;                                // Ticks left to wait for a press's move.
+    int m_steps = 0;                               // Presses for this seek.
+    std::array<GuiSprite, kBeforeMax> m_before{};  // The sprites at the middle before the press.
+    int m_before_count = 0;                        // How many of m_before are in use.
 };
 
 // ---- Going Commando's vendor ----
@@ -719,11 +806,13 @@ private:
 // Its strip of item icons (40 pixels, 56 apart, plain quads) keeps the selected one in the middle
 // of the screen and slides under it. Above the strip the panel shows the item: Cross buys it.
 inline constexpr float kGcStripStep = 56.0f;
-inline constexpr int kGcNoIcon = 1000;
+inline constexpr int kGcNoIcon = 1000;  // What gc_strip_steps returns for no icon.
 
+// An icon of the vendor's strip, as its box on the screen.
 struct StripIcon {
-    float x0 = 0.0f, y0 = 0.0f, x1 = 0.0f, y1 = 0.0f;
+    float x0 = 0.0f, y0 = 0.0f, x1 = 0.0f, y1 = 0.0f;  // Its box: left, top, right, bottom.
 
+    // Returns the centre of its box across.
     float cx() const { return (x0 + x1) * 0.5f; }
 };
 
@@ -733,13 +822,16 @@ inline int gc_strip_steps(const StripIcon* icons, int count, float px, float py)
     int hit = -1;
     int middle = -1;
 
+    // Find the icon under the pointer and the one nearest the screen's middle.
     for (int i = 0; i < count; ++i) {
         const StripIcon& c = icons[i];
 
+        // The pointer is on this icon.
         if (px >= c.x0 && px < c.x1 && py >= c.y0 && py < c.y1) {
             hit = i;
         }
 
+        // Nearer the middle than the best so far: the selected icon.
         if (middle < 0
             || std::abs(c.cx() - kScreenWidth * 0.5f)
                    < std::abs(icons[middle].cx() - kScreenWidth * 0.5f)) {
@@ -747,6 +839,7 @@ inline int gc_strip_steps(const StripIcon* icons, int count, float px, float py)
         }
     }
 
+    // No icon under the pointer: nothing to step to.
     if (hit < 0) {
         return kGcNoIcon;
     }

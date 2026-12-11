@@ -2,7 +2,7 @@
 /* Copyright (c) 2026 the OpenRAC contributors */
 
 /*
- * The bolt pickup limit of the loaded level (T-118), for moby_spawn_bolt_pickups.
+ * The bolt pickup limit of the loaded level, for moby_spawn_bolt_pickups.
  *
  * moby_spawn_bolt_pickups (func_002ADB78, and each level's copy func_L00_00321878) scales a small
  * drop by how fast the level is played against a limit in bolts a minute. Each level's copy forms
@@ -44,6 +44,7 @@ static int formed_at(gaddr at) {
 /* The limit the loaded level's copy forms, read from its code in memory as the PS2 runs it; the
  * executable's placeholder where no level has the copy. */
 int game_openrac_rac2_bolt_pickup_limit(void) {
+    /* The copy the pair was found in last time, and the pair's offset in it. */
     static gaddr place;
     static uint32_t offset;
     const gaddr copy = OPENRAC_LCODE(0, level0_copy());
@@ -57,11 +58,13 @@ int game_openrac_rac2_bolt_pickup_limit(void) {
     if (copy == place) {
         const int limit = formed_at(copy + offset);
 
+        /* The level code there may have been replaced since; then the copy is searched again. */
         if (limit != 0) {
             return limit;
         }
     }
 
+    /* Each word of the copy is tried as the pair's first, until the pair fits no more. */
     for (uint32_t at = 0; at + PAIR <= COPY_SIZE; at += WORD) {
         const int limit = formed_at(copy + at);
 
