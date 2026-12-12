@@ -8,6 +8,7 @@
 #include <stdint.h>
 #include <string.h>
 
+#include "openrac/frame.h"
 #include "openrac/game_lib.h"
 #include "openrac/guest.h"
 
@@ -64,6 +65,21 @@ int func_00139DA0(gaddr channel, gaddr chain) {
 
     /* Only a send on channel 1 (VIF1, registers at 0x10009000) has a VIF0 wait paired with it. */
     if (channel == 0x10009000u) {
+        /* Deadlocked double-buffers its display list (0x00221E18[0..1]; BeginDisplayList flips
+         * to the other buffer for the next frame). Close the just-sent list's recording into
+         * m_kept and retire any stale recording owned by the next buffer so residual-only frames
+         * (such as the loading screen after the main menu) never replay the previous mode's
+         * picture commands. */
+        const gaddr sent = openrac_guest_ram_address(chain);
+        const gaddr buf0 = openrac_guest_ram_address(GREF(gaddr, 0x00221E18u));
+        const gaddr buf1 = openrac_guest_ram_address(GREF(gaddr, 0x00221E1Cu));
+
+        if (sent == buf0 && buf1 != 0 && buf1 != buf0) {
+            openrac_frame_list_begin(buf1);
+        } else if (sent == buf1 && buf0 != 0 && buf0 != buf1) {
+            openrac_frame_list_begin(buf0);
+        }
+
         retire_vif0_wait();
     }
 
