@@ -363,9 +363,11 @@ A missing file or `false` disables the fill by default. This runtime setting can
 an existing export without rebaking.
 In Enhanced Developer Settings, **Fill light** can use the level default or override it for the
 session. **Custom shadow cascade allocation** lets the main light use one to four cascades and
-the fill use zero to three, up to four in total. With both lights on, the default is two main
-cascades and one fill cascade. Zero fill cascades leaves the fill unshadowed. On ship levels,
-the local fill shadow needs a spare slot.
+the fill use zero to three, up to four in total. Set `"shadow_cascades": {"main": 4, "fill": 0}`
+in `directional-lighting.json` to give a level its own allocation. With both lights on and no
+authored allocation, the default is two main cascades and one fill cascade. Zero fill cascades
+leaves the fill unshadowed. On ship levels, the local fill shadow needs a spare slot. Set
+`"ship_shadows": false` for a fill-lit level that uses the regular character shadow path.
 The renderer initializes both lights from the level's first authored set.
 Optional `main` and `fill` objects set level defaults for `colour` (linear RGB, 0 through 1),
 `intensity` (0 through 64) and `direction` (world-space ray travel). Use **Copy directional lights

@@ -328,6 +328,9 @@ std::string atmosphere_text(const scene::LevelData& level) {
 // The directional light defaults a level loaded with, as text.
 std::string lights_text(const scene::LevelData& level) {
     std::string text = std::format("fill_light {}", level.fill_light);
+    if (const auto& cascades = level.directional_shadow_cascades) {
+        text += std::format(" cascades {}+{}", cascades->main, cascades->fill);
+    }
 
     // Main, then fill.
     for (const auto& light : level.directional_lights) {
@@ -363,8 +366,8 @@ constexpr std::string_view kAtmosphereAndLightsPin =
     "true none\n"
     "mod true quality -1 enabled true skybox false haze 3.0000 distance 750.0000 depth 0.0000 "
     "density 0.0000 base 0.0000 falloff 0.1000 sun 0.1500 jitter 1.0000 anisotropy 0.3000\n"
-    "true fill_light true | colour 1.0000 0.5000 0.0000 direction 0.4472 0.0000 -0.8944 shadow "
-    "64.0000 intensity 2.0000 | colour - direction - shadow - intensity 1.0000\n"
+    "true fill_light true cascades 4+0 | colour 1.0000 0.5000 0.0000 direction 0.4472 0.0000 "
+    "-0.8944 shadow 64.0000 intensity 2.0000 | colour - direction - shadow - intensity 1.0000\n"
     "true fill_light false | colour - direction - shadow - intensity 1.0000 | colour 0.0000 "
     "0.0000 1.0000 direction - shadow - intensity 1.0000\n"
     "true fill_light true | colour - direction - shadow 16.0000 intensity 64.0000 | colour - "
@@ -412,10 +415,10 @@ constexpr const char* kFullAtmosphere =
     R"("depth_falloff":1,"height_density":0.5,"base_height":-10,"height_falloff":0.2,)"
     R"("sun_strength":0.3,"jitter_size":0.5,"anisotropy":-0.8})";
 
-// A lighting file whose main light sets every value.
+// A lighting file with every main-light value and an authored cascade allocation.
 constexpr const char* kFullMainLight =
     R"({"version":1,"fill_light":true,"main":{"colour":[1,0.5,0],"direction":[0.5,0,-1],)"
-    R"("intensity":2,"shadow_distance":64}})";
+    R"("intensity":2,"shadow_distance":64},"shadow_cascades":{"main":4,"fill":0}})";
 
 // A lighting file with the main light's and the fill's limits.
 constexpr const char* kBothLightLimits =
@@ -482,7 +485,8 @@ std::string lights_texts(const fs::path& dir) {
     // Each lighting file, then none.
     for (const char* file : {
              kFullMainLight,
-             R"({"version":1,"fill_light":false,"main":null,"fill":{"colour":[0,0,1]}})",
+             R"({"version":1,"fill_light":false,"main":null,"fill":{"colour":[0,0,1]},)"
+             R"("shadow_cascades":{"main":4,"fill":1}})",
              kBothLightLimits,
              R"({"version":1})",
              R"({"version":2,"fill_light":true})",

@@ -107,7 +107,7 @@ unsigned nearest_span_cell(const SpatialWatershed& field, const SpatialSpan& spa
 
     // Each cell of the span.
     for (auto i : span.cells) {
-        const float d = std::abs(field.cells[i].position[2] - target);
+        const float d = std::abs(span.height(field.cells[i].position) - target);
 
         // Keep the nearest.
         if (d < closest) {
@@ -127,7 +127,7 @@ void assign_floor_cells(
     for (const auto& span : field.spans) {
         // Each floor of the span.
         for (auto source : span.sources) {
-            const float target = std::min(span.top, floors[source].position[2] + 1.25f);
+            const float target = std::min(span.top, span.height(floors[source].position) + 1.25f);
             const unsigned cell = nearest_span_cell(field, span, target);
 
             // Spans without cells are skipped.
@@ -551,7 +551,8 @@ private:
             );
 
             // The candidate must stay inside its span.
-            if (candidate[2] <= span.bottom || candidate[2] >= span.top) {
+            const float height = span.height(candidate);
+            if (height <= span.bottom || height >= span.top) {
                 continue;
             }
 
@@ -622,23 +623,69 @@ private:
 
 }  // namespace
 
-// NOLINTNEXTLINE(readability-function-size): nine inputs, a public API the baker, tools and tests call
+std::vector<EnvironmentFloorSample> spherical_terrain_floors(
+    const BakeScene& render, Float3 centre
+) {
+    BakeScene terrain;
+    float radius = 0;
+    for (const auto& triangle : render.triangles) {
+        if (!triangle.terrain_prelighting) {
+            continue;
+        }
+        BakeTriangle support{};
+        support.vertices = triangle.vertices;
+        terrain.triangles.push_back(support);
+        for (auto vertex : triangle.vertices) {
+            const auto delta = add(vertex, mul(centre, -1));
+            radius = std::max(radius, std::sqrt(dot(delta, delta)));
+        }
+    }
+    if (terrain.triangles.empty() || !std::isfinite(radius) || radius <= 0) {
+        return {};
+    }
+
+    // Sample six cube faces to avoid the pole singularity of latitude bands.
+    const Scene scene(terrain);
+    const unsigned width = static_cast<unsigned>(std::clamp(std::ceil(radius), 2.f, 96.f));
+    const float outside = radius + 1;
+    std::vector<EnvironmentFloorSample> floors;
+    for (unsigned face = 0; face < 6; ++face) {
+        const unsigned axis = face / 2;
+        for (unsigned y = 0; y < width; ++y) {
+            for (unsigned x = 0; x < width; ++x) {
+                Float3 direction{};
+                direction[axis] = face % 2 ? -1.f : 1.f;
+                direction[(axis + 1) % 3] = 2 * (float(x) + .5f) / float(width) - 1;
+                direction[(axis + 2) % 3] = 2 * (float(y) + .5f) / float(width) - 1;
+                const auto up = unit(direction);
+                const auto hit = scene.trace(add(centre, mul(up, outside)), mul(up, -1), 0, radius);
+                if (hit.hit.geomID == RTC_INVALID_GEOMETRY_ID) {
+                    continue;
+                }
+                auto& floor = floors.emplace_back();
+                floor.position = add(centre, mul(up, outside - hit.ray.tfar));
+                floor.anchor = true;
+            }
+        }
+    }
+    scene.check_error();
+    return floors;
+}
+
+// NOLINTNEXTLINE(readability-function-size): public API shared by the baker, tools and tests.
 SpatialPlacement build_spatial_placement(
     const BakeScene& geometry,
     std::span<const EnvironmentFloorSample> floors,
     const BakeSettings& settings,
-    Float3 spacing,
-    unsigned maximum_probes,
-    unsigned maximum_grids,
-    const EnvironmentBakeSettings& environment,
+    const SpatialPlacementSettings& placement,
     const BakeExecution& execution,
     const std::function<void(const SpatialPlacement&)>& on_gi_failure
 ) {
     SpatialPlacement result;
+    const auto& [watershed, gi_request, reflection_box_distance] = placement;
 
-    result.air_height =
-        settings.traversal.player_height * SpatialWatershedSettings{}.air_height_scale;
-    result.field = build_spatial_watershed(geometry, floors, settings, {}, execution);
+    result.air_height = settings.traversal.player_height * watershed.air_height_scale;
+    result.field = build_spatial_watershed(geometry, floors, settings, watershed, execution);
 
     // Report tiled link storage.
     if (result.field.uses_tiled_links()) {
@@ -650,26 +697,31 @@ SpatialPlacement build_spatial_placement(
         result.field.cells.size(),
         result.field.basins.size()
     );
+    if (!gi_request && !reflection_box_distance) {
+        return result;
+    }
     const SpatialVolumeFitData fit_data(result.field);
-    const auto gi = gi_fit_settings(spacing, maximum_probes, maximum_grids);
-
-    result.gi = fit_spatial_volumes(fit_data, gi, execution);
-
-    // GI fails when uncovered, over budget or over the grid limit.
-    if (result.gi.uncovered || result.gi.over_budget || result.gi.volumes.size() > maximum_grids) {
-        reject_gi(result, gi, maximum_grids, on_gi_failure);
+    if (gi_request) {
+        const auto& [spacing, maximum_probes, maximum_grids] = *gi_request;
+        const auto gi = gi_fit_settings(spacing, maximum_probes, maximum_grids);
+        result.gi = fit_spatial_volumes(fit_data, gi, execution);
+        if (result.gi.uncovered || result.gi.over_budget
+            || result.gi.volumes.size() > maximum_grids) {
+            reject_gi(result, gi, maximum_grids, on_gi_failure);
+        }
     }
 
-    SpatialVolumeFitSettings reflection;
-
-    reflection.maximum_extent = 2 * environment.box_distance;
-    reflection.maximum_parts = 64;
-    result.reflection = fit_spatial_volumes(fit_data, reflection, execution);
-    const auto tops = spatial_reflection_coverage_tops(
-        geometry, result.field, settings.traversal.player_height * 12, settings.ray_bias
-    );
-    extend_spatial_reflection_coverage(fit_data, result.reflection, tops, execution);
-    check_reflection_fit(result);
+    if (reflection_box_distance) {
+        SpatialVolumeFitSettings reflection;
+        reflection.maximum_extent = 2 * *reflection_box_distance;
+        reflection.maximum_parts = 64;
+        result.reflection = fit_spatial_volumes(fit_data, reflection, execution);
+        const auto tops = spatial_reflection_coverage_tops(
+            geometry, result.field, settings.traversal.player_height * 12, settings.ray_bias
+        );
+        extend_spatial_reflection_coverage(fit_data, result.reflection, tops, execution);
+        check_reflection_fit(result);
+    }
 
     return result;
 }

@@ -316,6 +316,7 @@ bool face_the_hero() {
     }
 
     place_review_camera(s.level, eye, forward);
+    s.review_placement->follow_local_gravity = true;
 
     return true;
 }
@@ -431,13 +432,13 @@ CameraDebugFrame camera_debug_frame() {
 
     result.settings = tools;
 
-    // A review view of another level is dropped once the level has changed.
-    if (s.review_placement && s.review_placement->level != s.level) {
+    result.reset = std::exchange(s.camera_reset, false);
+    // Reset and level travel end the review and its lighting override.
+    if (s.review_placement && (result.reset || s.review_placement->level != s.level)) {
         s.review_placement.reset();
     }
 
     result.placement = s.review_placement;
-    result.reset = std::exchange(s.camera_reset, false);
     const auto now = SDL_GetTicksNS();
 
     glide_back(result, now);
@@ -474,6 +475,7 @@ void camera_tools_controls() {
     auto& tools = s.camera_tools;
 
     freecam_mode_rows();
+    ImGui::Checkbox("Follow local gravity on spherical worlds", &tools.follow_local_gravity);
 
     // The fly speed runs from 1 to 200 game units a second.
     ImGui::SliderFloat("Fly speed", &tools.speed, 1, 200, "%.0f units/s");
@@ -495,6 +497,7 @@ void camera_tools_controls() {
         "W/S follow the view, A/D strafe, E up, Q down, Shift faster, Ctrl slower. Hold Alt or "
         "right-click to look (cursor hidden). F5 pauses the game; freecam still moves."
     );
+    ImGui::TextWrapped("On a spherical world, W/A/S/D move around it and E/Q change altitude.");
     ImGui::TextWrapped(
         "Gamepad: left stick moves, right stick looks, R2 up, L2 down, R1 faster, L1 slower. "
         "L3+R3 turns freecam off (and on, in developer mode)."
