@@ -1173,6 +1173,7 @@ void forget_level(std::uint64_t tick) {
     g->world_camera.reset();
     g->world_shrubs.reset();
     g->moby_cameras.clear();
+    g->world_hidden.clear();
     g->view_states = {};
     g->effects.clear();
     g->effect_uploads.clear();
