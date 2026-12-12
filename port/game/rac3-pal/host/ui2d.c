@@ -1221,6 +1221,57 @@ void func_0038B200(int r, int g, int b, int a) {
     }
 }
 
+/*
+ * The screen warps (rac3-decomp's screen_warp_draw, func_L01_0036DB78, and its copies): a texture
+ * in four quarters of the screen into the frame's alpha, then the frame drawn again over the whole
+ * screen through that alpha, offset and tinted, the flash that comes with the Shock Blaster's charge
+ * (func_L01_0036DB20 calls it with texture 66), the Shock Cannon's shot (func_L01_00389810), the
+ * Nitro Eruptor's blast (func_L01_0038CE18), the RY3NO's (func_L01_00382578) and level 20's
+ * (func_L20_003D7220, the same steps). Every quad is drawn in the game's 2D pixels, a quarter or
+ * the whole of its screen, which the window keeps at its shape in the picture's middle: on a
+ * wider window the warp and its flash stopped at the 4:3 sides. Drawn inside openrac_frame_wide,
+ * its quads cover the whole window, as the darkening's fill and the flashes' (blended_box) do.
+ */
+static void warp_begin(void) {
+    anchor_at(rac3_ui2d_level().cursor);
+    openrac_frame_wide(1);
+}
+
+static void warp_end(void) {
+    anchor_at(rac3_ui2d_level().cursor);
+    openrac_frame_wide(0);
+}
+
+void func_L01_0036DB78(gaddr buf, int tex, int alpha, float a, float b, float c, float d) {
+    warp_begin();
+    func_L01_0036DB78__game(buf, tex, alpha, a, b, c, d);
+    warp_end();
+}
+
+void func_L01_00389810(gaddr position, int tex, int alpha, float a, float b, float c, float d) {
+    warp_begin();
+    func_L01_00389810__game(position, tex, alpha, a, b, c, d);
+    warp_end();
+}
+
+void func_L01_0038CE18(gaddr position, int tex, int alpha, float a, float b, float c, float d) {
+    warp_begin();
+    func_L01_0038CE18__game(position, tex, alpha, a, b, c, d);
+    warp_end();
+}
+
+void func_L01_00382578(int a0, int a1, int alpha) {
+    warp_begin();
+    func_L01_00382578__game(a0, a1, alpha);
+    warp_end();
+}
+
+void func_L20_003D7220(gaddr position, int tex, int alpha, float a, float b, float c, float d) {
+    warp_begin();
+    func_L20_003D7220__game(position, tex, alpha, a, b, c, d);
+    warp_end();
+}
+
 /* Set while the weapon upgrade's frame routine runs (func_L01_004CA8C8, below). */
 static int g_upgrade_frame;
 
