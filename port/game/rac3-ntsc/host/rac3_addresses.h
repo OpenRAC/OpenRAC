@@ -320,6 +320,10 @@
 #define RAC3_LADDR_1_0x001D64F4u 0x001D64F4u
 /* the same instruction of the same code: func_L01_003424B0 (NTSC-U func_L01_00341C10) +0x8, 46 of 46 places agree */
 #define RAC3_LADDR_1_0x001D6694u 0x001D6694u
+/* not paired (rac3_level_pairs.py) */
+#define RAC3_LADDR_1_0x001DB8E8u 0u
+/* not paired (rac3_level_pairs.py) */
+#define RAC3_LADDR_1_0x001DB8ECu 0u
 /* between the same code's 0x001DBCA0 and 0x001DBCBC, both moved by +0x40 (NTSC-U 0x001DBCE0, 0x001DBCFC) */
 #define RAC3_LADDR_1_0x001DBCA4u 0x001DBCE4u
 /* the glow builder's lbu of the blur byte: PAL func_L01_004DDE98 reads 0x001DBCC8, NTSC-U func_L01_004DA1B8 (the same code) reads 0x001DBD08 at the same two places; the glow block moved by +0x40 */
@@ -370,6 +374,8 @@
 #define RAC3_LADDR_1_0x001E1068u 0x001E10E8u
 /* the same instruction of the same code: func_L01_003F8820 (NTSC-U func_L01_003F6678) +0x3C, 8 of 8 places agree */
 #define RAC3_LADDR_1_0x001E1074u 0x001E10F4u
+/* not paired (rac3_level_pairs.py) */
+#define RAC3_LADDR_1_0x001E1298u 0u
 /* not paired (rac3_level_pairs.py) */
 #define RAC3_LADDR_1_0x001E12C0u 0u
 /* the same instruction of the same code: func_L01_00305D30 (NTSC-U func_L01_00305AD0) +0x68, 18 of 18 places agree */

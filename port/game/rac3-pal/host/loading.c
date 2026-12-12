@@ -187,63 +187,129 @@ static gaddr level_formed(gaddr veldin_place) {
     return 0;
 }
 
-/* The levels' copy of the flight's lap picker (0x003BE0F0's, Veldin's 0x004D8360) and its marks of
- * the laps played (0x001DA290's, Veldin's 0x001E12C0), one byte a lap; the trip's row's value
- * (0x0016C580 + 0x2E): 5 the ship's flight. */
-#define LEVEL_LAPS_PLAYED RAC3_LADDR(1, 0x001E12C0u)
+/* The ship's scene's lap of the ship heading into the galaxy, the third of its four. */
+#define GALAXY_LAP 2
+
+/* Where a copy of the flight's lap picker keeps its laps: how many (0x001D8CF8), the one its check
+ * for "all played" leaves out (0x001D8CFC), the marks of the laps played, one byte a lap
+ * (0x001DA290; its reset, 0x003BE0C0, clears ten), and what each lap's pick returns (0x001DA268). */
+typedef struct LapPicker {
+    const char* name;
+    gaddr count;
+    gaddr excluded;
+    gaddr played;
+    gaddr values;
+} LapPicker;
+
+#define LAP_MARKS 10
+
+/* Picks a lap with `pick`, the game's picker, never the galaxy's. The picker marks each lap it
+ * picks, takes only unmarked ones, and clears every mark once all but the left-out one are marked.
+ * Marking the galaxy's lap first is not enough: the port reads a level's files in about three laps,
+ * so the marks fill within a flight or two, the picker clears them, the galaxy's with them, and then
+ * picks it as often as any other (the galaxy came back on nearly every trip). So the clearing is
+ * done here first, as the picker would do it, and the galaxy's lap is marked after it: the picker
+ * then always finds an unmarked lap other than the galaxy's and never clears. With four laps that
+ * leaves at least two to pick from, so the picker's wish for a lap other than the one playing is
+ * always met. A deviation from the game, which picks among all four on every flight. */
+static int pick_without_galaxy(const LapPicker* p, int (*pick)(void)) {
+    if (p->count == 0 || p->excluded == 0 || p->played == 0 || p->values == 0) {
+        return pick(); /* a release whose copy is not paired (NTSC-U's levels) */
+    }
+    const int count = GREF(int32_t, p->count);
+    const int excluded = GREF(int32_t, p->excluded);
+    if (count <= GALAXY_LAP || count > LAP_MARKS
+        || p->played + LAP_MARKS > openrac_guest_ram_size) {
+        return pick();
+    }
+    int open = 0;
+    for (int i = 0; i < count; i++) {
+        if (i != excluded && i != GALAXY_LAP && GREF(uint8_t, p->played + (gaddr)i) == 0) {
+            open++;
+        }
+    }
+    if (open == 0) {
+        for (int i = 0; i < LAP_MARKS; i++) {
+            GREF(uint8_t, p->played + (gaddr)i) = 0;
+        }
+    }
+    uint8_t before[LAP_MARKS];
+    GREF(uint8_t, p->played + GALAXY_LAP) = 1;
+    for (int i = 0; i < LAP_MARKS; i++) {
+        before[i] = GREF(uint8_t, p->played + (gaddr)i);
+    }
+    const int value = pick();
+    int picked = -1;
+    for (int i = 0; i < count; i++) {
+        if (before[i] == 0 && GREF(uint8_t, p->played + (gaddr)i) != 0) {
+            picked = i;
+        }
+    }
+    fprintf(
+        stderr,
+        "[info] rac3: flight lap %d picked (%s, value %d, %d laps, %d left out, %s)\n",
+        picked,
+        p->name,
+        value,
+        count,
+        excluded,
+        open == 0 ? "marks cleared first" : "marks kept"
+    );
+    return value;
+}
+
+/* The levels' copy of the picker (0x003BDD38's, Veldin's 0x004D8360), with its own laps, at
+ * Veldin's places; the trip's row's value (0x0016C580 + 0x2E) is 5 for the ship's flight. */
 #define LOADING_VALUE (RAC3_ADDR(0x0016C580u) + 0x2Eu)
 #define LOADING_SHIP 5
-/* The ship's scene's lap of the ship heading into the galaxy. */
-#define GALAXY_LAP 2
 
 int func_L01_004D8360__game(void);
 
-/* A planet's own flight picks its laps among the ship's scene's four (0 to 3) as the boot program's
- * flight does (every level's program lists the same four). Lap 2, the ship heading into the
- * galaxy, is left to a New Game's flight (front_end_lap): marked played before each pick, so the
- * picker takes another (it resets the marks only once all but the approach are played, which the
- * port's quick reading never reaches). A deviation from the game, which picks among all four. */
+/* A planet's own flight never plays the galaxy's lap. */
 int func_L01_004D8360(void) {
-    if (LEVEL_LAPS_PLAYED != 0 && GREF(int16_t, LOADING_VALUE) == LOADING_SHIP) {
-        const gaddr played = OPENRAC_LDATA(1, LEVEL_LAPS_PLAYED);
-        if (played != 0 && played + GALAXY_LAP < openrac_guest_ram_size) {
-            GREF(uint8_t, played + GALAXY_LAP) = 1;
-        }
+    if (GREF(int16_t, LOADING_VALUE) != LOADING_SHIP) {
+        return func_L01_004D8360__game();
     }
-    return func_L01_004D8360__game();
+    const LapPicker level = {
+        "the level's",
+        RAC3_LADDR(1, 0x001DB8E8u) != 0 ? OPENRAC_LDATA(1, RAC3_LADDR(1, 0x001DB8E8u)) : 0,
+        RAC3_LADDR(1, 0x001DB8ECu) != 0 ? OPENRAC_LDATA(1, RAC3_LADDR(1, 0x001DB8ECu)) : 0,
+        RAC3_LADDR(1, 0x001E12C0u) != 0 ? OPENRAC_LDATA(1, RAC3_LADDR(1, 0x001E12C0u)) : 0,
+        RAC3_LADDR(1, 0x001E1298u) != 0 ? OPENRAC_LDATA(1, RAC3_LADDR(1, 0x001E1298u)) : 0,
+    };
+    return pick_without_galaxy(&level, func_L01_004D8360__game);
 }
 
 /* The level a menu of the front end asks for: 1 for a New Game, else the save's planet. */
 #define FRONT_END_LEVEL_NEXT RAC3_ADDR(0x001D9D04u)
 #define NEW_GAME_LEVEL 1
-/* How often the flight from the front end picks again while the galaxy's lap comes up; each pick
- * marks its lap played, so the next is another, and the picker's own reset bounds the rest. */
-#define GALAXY_PICKS 4
 
 int func_003BE0F0__game(void);
 int func_003BDD38__frontbin__game(void);
 
-/* The flight leaving the front end picks its laps with the boot program's picker (0x003BE0F0) or
- * frontbin's (0x003BDD38), among the same four. A New Game's flight keeps lap 2, the ship heading
- * into the galaxy, its way into Veldin; a save's picks again when lap 2 comes up, as a planet's own
- * flight leaves it out. A deviation from the game, which picks among all four on every flight. */
-static int front_end_lap(int (*pick)(void)) {
-    int lap = pick();
+/* The flight leaving the front end picks with the boot program's picker (0x003BE0F0) or frontbin's
+ * (0x003BDD38), both on the boot program's laps. A New Game's flight keeps the game's pick, the
+ * galaxy's lap among them, its way into Veldin; a loaded save's never plays it. */
+static int front_end_lap(int (*pick)(void), const char* name) {
     if (GREF(int32_t, FRONT_END_LEVEL_NEXT) == NEW_GAME_LEVEL) {
-        return lap;
+        return pick();
     }
-    for (int i = 0; lap == GALAXY_LAP && i < GALAXY_PICKS; i++) {
-        lap = pick();
-    }
-    return lap;
+    const LapPicker boot = {
+        name,
+        RAC3_ADDR(0x001D8CF8u),
+        RAC3_ADDR(0x001D8CFCu),
+        RAC3_ADDR(0x001DA290u),
+        RAC3_ADDR(0x001DA268u),
+    };
+    return pick_without_galaxy(&boot, pick);
 }
 
 int func_003BE0F0(void) {
-    return front_end_lap(func_003BE0F0__game);
+    return front_end_lap(func_003BE0F0__game, "the boot program's");
 }
 
 int func_003BDD38__frontbin(void) {
-    return front_end_lap(func_003BDD38__frontbin__game);
+    return front_end_lap(func_003BDD38__frontbin__game, "frontbin's");
 }
 
 /* The flight's state (render.c: the planet's picture), 0 outside a flight. */
