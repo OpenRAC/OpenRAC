@@ -330,6 +330,7 @@ EXPORTS
   mp_func_L39_00591240
   mp_func_L39_005912A0
   mp_func_L39_00592238
+  mp_func_L39_0059A660
   mp_func_L39_0059CB38
   mp_func_L39_0059CD28
   mp_func_L39_0059CFD0
@@ -358,6 +359,8 @@ EXPORTS
   mp_func_L39_0067CED8
   mp_func_L39_00686138
   mp_func_L39_00699838
+  mp_func_L39_006AE3D8
+  mp_func_L39_006B6C48
   mp_func_L39_006C30A0
   mp_func_L39_006C45C8
   mp_func_L39_006C46F0
@@ -408,6 +411,7 @@ EXPORTS
   mp_func_L40_00495760
   mp_func_L40_00496A58
   mp_func_L40_00496EE8
+  mp_func_L40_004BD510
   mp_func_L40_004BF1D0
   mp_func_L40_004BF318
   mp_func_L40_004C03C0
@@ -476,6 +480,7 @@ EXPORTS
   mp_func_L41_00497878
   mp_func_L41_00498B70
   mp_func_L41_00499000
+  mp_func_L41_004BF628
   mp_func_L41_004C12E8
   mp_func_L41_004C1430
   mp_func_L41_004C24D8
@@ -544,6 +549,7 @@ EXPORTS
   mp_func_L42_0048D150
   mp_func_L42_0048E448
   mp_func_L42_0048E8D8
+  mp_func_L42_004B4F00
   mp_func_L42_004B6BC0
   mp_func_L42_004B6D08
   mp_func_L42_004B7DB0
@@ -612,6 +618,7 @@ EXPORTS
   mp_func_L43_0048A820
   mp_func_L43_0048BB18
   mp_func_L43_0048BFA8
+  mp_func_L43_004B2698
   mp_func_L43_004B4358
   mp_func_L43_004B44A0
   mp_func_L43_004B5548
@@ -680,6 +687,7 @@ EXPORTS
   mp_func_L44_00489C38
   mp_func_L44_0048AF30
   mp_func_L44_0048B3C0
+  mp_func_L44_004B19E8
   mp_func_L44_004B36A8
   mp_func_L44_004B37F0
   mp_func_L44_004B4898
@@ -748,6 +756,7 @@ EXPORTS
   mp_func_L45_004874D0
   mp_func_L45_004887C8
   mp_func_L45_00488C58
+  mp_func_L45_004AF280
   mp_func_L45_004B0F40
   mp_func_L45_004B1088
   mp_func_L45_004B2130
@@ -816,6 +825,7 @@ EXPORTS
   mp_func_L46_004874C8
   mp_func_L46_004887C0
   mp_func_L46_00488C50
+  mp_func_L46_004AF278
   mp_func_L46_004B0F38
   mp_func_L46_004B1080
   mp_func_L46_004B2128
@@ -884,6 +894,7 @@ EXPORTS
   mp_func_L47_00489D48
   mp_func_L47_0048B040
   mp_func_L47_0048B4D0
+  mp_func_L47_004B1AF8
   mp_func_L47_004B37B8
   mp_func_L47_004B3900
   mp_func_L47_004B49A8
@@ -952,6 +963,7 @@ EXPORTS
   mp_func_L48_00489048
   mp_func_L48_0048A340
   mp_func_L48_0048A7D0
+  mp_func_L48_004B0DF8
   mp_func_L48_004B2AB8
   mp_func_L48_004B2C00
   mp_func_L48_004B3CA8
@@ -1020,6 +1032,7 @@ EXPORTS
   mp_func_L49_004889C8
   mp_func_L49_00489CC0
   mp_func_L49_0048A150
+  mp_func_L49_004B0778
   mp_func_L49_004B2438
   mp_func_L49_004B2580
   mp_func_L49_004B3628
@@ -1088,6 +1101,7 @@ EXPORTS
   mp_func_L50_004A6760
   mp_func_L50_004A7A58
   mp_func_L50_004A7EE8
+  mp_func_L50_004CE510
   mp_func_L50_004D01D0
   mp_func_L50_004D0318
   mp_func_L50_004D13C0
@@ -1156,6 +1170,7 @@ EXPORTS
   mp_func_L51_004A8878
   mp_func_L51_004A9B70
   mp_func_L51_004AA000
+  mp_func_L51_004D0628
   mp_func_L51_004D22E8
   mp_func_L51_004D2430
   mp_func_L51_004D34D8
@@ -1224,6 +1239,7 @@ EXPORTS
   mp_func_L52_0049E150
   mp_func_L52_0049F448
   mp_func_L52_0049F8D8
+  mp_func_L52_004C5F00
   mp_func_L52_004C7BC0
   mp_func_L52_004C7D08
   mp_func_L52_004C8DB0
@@ -1292,6 +1308,7 @@ EXPORTS
   mp_func_L53_0049B820
   mp_func_L53_0049CB18
   mp_func_L53_0049CFA8
+  mp_func_L53_004C3698
   mp_func_L53_004C5358
   mp_func_L53_004C54A0
   mp_func_L53_004C6548
