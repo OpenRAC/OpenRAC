@@ -17,12 +17,15 @@ namespace {
 // Resolves a callback-only object and aligns geometry produced on different ticks.
 void test_meshless_anchor_aligns_body_and_outline() {
     openrac::host::LiveMoby moby;
+
     moby.address = 1;
     moby.class_id = 1;
     const std::array previous{moby};
+
     moby.matrix[12] = 2;
     const std::array current{moby};
     const auto anchor = openrac::frontend::captured_effect_parent(previous, current, 1, 0.25f);
+
     CHECK(anchor.has_value());
 
     // Keep a missing result from being dereferenced after the failed check.
@@ -32,9 +35,11 @@ void test_meshless_anchor_aligns_body_and_outline() {
 
     float body[3] = {0.5f, 0, 0};
     float outline[3] = {2.5f, 0, 0};
+
     openrac::frontend::follow_moby(anchor->previous, anchor->drawn, body);
     openrac::frontend::follow_moby(anchor->current, anchor->drawn, outline);
     const float expected = 2.0f * 0.25f + 0.5f;
+
     CHECK(std::fabs(body[0] - expected) < 0.0001f);
     CHECK(std::fabs(outline[0] - expected) < 0.0001f);
 }
@@ -42,8 +47,10 @@ void test_meshless_anchor_aligns_body_and_outline() {
 // Rejects missing captures and addresses absent from the captured moby lists.
 void test_missing_anchors_have_no_transform() {
     openrac::host::LiveMoby moby;
+
     moby.address = 1;
     const std::array captured{moby};
+
     CHECK(!openrac::frontend::captured_effect_parent({}, captured, 1, 0.5f));
     CHECK(!openrac::frontend::captured_effect_parent(captured, {}, 1, 0.5f));
     CHECK(!openrac::frontend::captured_effect_parent(captured, captured, 0, 0.5f));
@@ -52,11 +59,14 @@ void test_missing_anchors_have_no_transform() {
 // Rejects slot reuse and teleports rather than moving old geometry with an unrelated anchor.
 void test_discontinuous_anchors_are_not_interpolated() {
     openrac::host::LiveMoby moby;
+
     moby.address = 1;
     moby.class_id = 1;
     const std::array previous{moby};
+
     moby.class_id = 2;
     std::array current{moby};
+
     CHECK(!openrac::frontend::captured_effect_parent(previous, current, 1, 0.5f));
     current[0].class_id = 1;
     current[0].matrix[12] = 100;
@@ -68,6 +78,7 @@ void test_discontinuous_anchors_are_not_interpolated() {
 void test_position_only_strips_keep_their_offset() {
     // A quarter turn about z and two units along x between the strip's tick and the frame drawn.
     openrac::renderer::Mat4 turned = openrac::renderer::identity();
+
     turned[0] = 0;
     turned[1] = 1;
     turned[4] = -1;
@@ -75,21 +86,24 @@ void test_position_only_strips_keep_their_offset() {
     turned[12] = 2;
     const openrac::frontend::EffectParent parent{openrac::renderer::identity(), turned, turned};
     float shield[3] = {1, 0, 0};
+
     openrac::frontend::follow_strip_parent(shield, parent, true);
     CHECK(std::fabs(shield[0] - 3.0f) < 0.0001f && std::fabs(shield[1]) < 0.0001f);
     float orb[3] = {1, 0, 0};
+
     openrac::frontend::follow_strip_parent(orb, parent, false);
     CHECK(std::fabs(orb[0] - 2.0f) < 0.0001f && std::fabs(orb[1] - 1.0f) < 0.0001f);
 }
 
 // Places a newborn sprite with its displayed anchor without requiring previous particle corners.
 void test_newborn_sprites_follow_the_anchor_position() {
-    openrac::frontend::EffectParent parent{
+    const openrac::frontend::EffectParent parent{
         openrac::renderer::identity(),
         openrac::renderer::translation({2, 0, 0}),
         openrac::renderer::translation({0.5f, 0, 0})
     };
     openrac::renderer::EffectQuad sprite{};
+
     sprite.rigid = true;
     sprite.corner[0][0] = 2.25f;
     sprite.corner[3][0] = 2.75f;
@@ -111,6 +125,7 @@ void test_attached_sprites_do_not_rotate_with_the_anchor() {
     parent.drawn[5] = 0;
     parent.drawn[12] = 2;
     openrac::renderer::EffectQuad sprite{};
+
     sprite.rigid = true;
     sprite.corner[0][0] = 1;
     sprite.corner[3][0] = 3;
@@ -131,6 +146,7 @@ void test_attached_mesh_quads_follow_rotation() {
     parent.drawn[4] = -1;
     parent.drawn[5] = 0;
     openrac::renderer::EffectQuad quad{};
+
     quad.corner[0][0] = 1;
     openrac::frontend::follow_effect_parent(quad, parent);
     CHECK(quad.corner[0][0] == 0);
@@ -143,6 +159,7 @@ void test_quad_history_preserves_rigid_sprite_shape() {
         {{-1, -1, 0, 1}, {1, -1, 0, 1}, {-1, 1, 0, 1}, {1, 1, 0, 1}}
     };
     openrac::renderer::EffectQuad current{};
+
     current.rigid = true;
     current.corner[0][0] = 3;
     current.corner[0][1] = -1;
@@ -152,6 +169,7 @@ void test_quad_history_preserves_rigid_sprite_shape() {
     // The current sprite's centre moves from X=0 to X=2 while its current angle remains unchanged.
     for (const float alpha : {0.0f, 0.25f, 0.5f, 1.0f}) {
         auto quad = current;
+
         openrac::frontend::blend_effect_quad(quad, previous, alpha);
         CHECK(quad.corner[0][0] == 1 + 2 * alpha);
         CHECK(quad.corner[3][0] == -1 + 2 * alpha);
@@ -166,6 +184,7 @@ void test_quad_history_blends_shaped_effects() {
         {{0, 0, 0, 1}, {1, 0, 0, 1}, {0, 1, 0, 1}, {1, 1, 0, 1}}
     };
     openrac::renderer::EffectQuad quad{};
+
     quad.corner[0][0] = 2;
     quad.corner[0][1] = 1;
     quad.corner[0][3] = 2;
@@ -183,6 +202,7 @@ void test_quad_history_blends_shaped_effects() {
 void test_quad_history_rejects_reused_slots() {
     const std::array<std::array<float, 4>, 4> previous{};
     openrac::renderer::EffectQuad quad{};
+
     quad.corner[0][0] = 4;
     quad.corner[3][0] = 4;
     openrac::frontend::blend_effect_quad(quad, previous, 0.0f);
@@ -204,5 +224,6 @@ int main() {
     test_quad_history_preserves_rigid_sprite_shape();
     test_quad_history_blends_shaped_effects();
     test_quad_history_rejects_reused_slots();
+
     return openrac::test::result();
 }

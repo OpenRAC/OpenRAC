@@ -42,6 +42,9 @@ struct LiveMoby {
     int class_id = 0;           // Its class, as the game numbers them.
     int model_class = -1;       // The class drawn for it, when not its own and the level has it.
     bool model_only = false;    // Drawn as model_class or not at all, never as its own class.
+    // The palette of its class it is drawn with (Up Your Arsenal's +0x7E): 0 the class's own
+    // textures; another, the level's copy of the model with that palette's (LevelData::palette_models).
+    int palette = 0;
     // 0x7f80 names bit 1023, always set in a frame's occlusion mask, so an unread moby is visible
     // (assumed).
     std::uint16_t occlusion = 0x7f80;     // Its occlusion word, as the game keeps it.

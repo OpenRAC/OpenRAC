@@ -433,6 +433,9 @@ def main(argv: list[str] | None = None) -> int:
     own_rows = {k: out[k] for k in ("asm", "from_assembly") if k in out}
     own_rows = leave_out_absent(own_rows, names, report["hostgen_left_out"])
     out.update(own_rows)
+    # An interface (asmext.py) is the PAL disc's program, written with that disc: NTSC-U has none,
+    # and a build without its disc that names one stops.
+    out.get("asm", {}).pop("interface", None)
     # NTSC-U's own functions of the executable and frontbin, which no PAL function is the twin of
     # (the Options page's PROGRESSIVE SCAN and LANGUAGE actions, 0x003B6430 and 0x003B64D8, which
     # its items table points at): roots, translated from the disc's instructions. An inventory row
@@ -468,6 +471,22 @@ def main(argv: list[str] | None = None) -> int:
                 re.sub(r"\s*\b\w+$", "", p.strip()) or p.strip() for p in params.split(",")]
             signatures[new] = f"{ret} ({', '.join(t.replace('gaddr', 'unsigned int') for t in types) or 'void'})"
     put("hostgen.json", json.dumps(out, indent=2) + "\n")
+    # tables/level_values.tsv (hostgen.json "data_copies"): PAL's hand rows under NTSC-U's names. The
+    # address is the decomp C's own name for the value, the same in both releases' C.
+    values = PRIMARY / "tables/level_values.tsv"
+    if values.is_file():
+        rows = []
+        for line in values.read_text(encoding="utf-8").splitlines():
+            if not line or line.startswith("#"):
+                rows.append(line)
+                continue
+            name, address = line.split("\t")[:2]
+            new, _status = names.function(name)
+            if absent(new, names):
+                report["hostgen_left_out"].setdefault("level_values", []).append(name)
+                continue
+            rows.append(f"{new}\t{address}")
+        put("tables/level_values.tsv", "\n".join(rows) + "\n")
 
     # checks/result_allow.tsv: PAL's rows (caller, callee, why) in NTSC-U's names.
     if primary.get("result_allow"):
@@ -682,7 +701,8 @@ def main(argv: list[str] | None = None) -> int:
                 for key in ("level_copies", "inner_extents"):
                     if key in mp_cfg:
                         mp_cfg[key]["levels"] = sorted({*mp_cfg[key]["levels"], us_level})
-                for key in ("roots", "inner_entries"):
+                # ps2_float too: the map's copies of the functions computed with the EE's floats.
+                for key in ("roots", "inner_entries", "ps2_float"):
                     own = [mp.own_map(n, us_level) for n in pal_mp.get(key, [])
                            if n.startswith(f"func_L{pal_level}_")]
                     mp_cfg[key] = [*mp_cfg.get(key, []), *[n for n in own if n]]
@@ -695,6 +715,7 @@ def main(argv: list[str] | None = None) -> int:
         # The 24-player widening (mp/wide.json) is PAL's: its sites are PAL's instructions, and NTSC-U's
         # rooms stay at 8 players, so the carry leaves the sites out rather than name a file it lacks.
         mp_cfg.get("asm", {}).pop("wide", None)
+        mp_cfg.get("asm", {}).pop("interface", None)
         mp_out = {"about": "Written by port/tools/hostgen/release_carry_rac3.py from port/game/rac3-pal/mp/hostgen.json "
                            "and release/mp_pairs.json; do not edit by hand."}
         mp_out.update(merge(mp_cfg, hand.get("mp_hostgen", {})))

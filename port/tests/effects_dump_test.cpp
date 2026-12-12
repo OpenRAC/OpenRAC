@@ -38,16 +38,8 @@ struct Frame {
     FrameInput input;                    // Views the three above.
 };
 
-// Builds the made-up frame, the hero at the origin.
-Frame made_up_frame() {
-    Frame f;
-
-    f.vertices = {
-        {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0x80FF0000u},
-        {1.0f, 2.0f, 2.0f, 0.0f, 0.0f, 0x40000000u},
-        {10.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0x10203040u},
-    };
-
+// Returns the made-up frame's strips: one near, one far, and one that runs past the vertices.
+std::vector<EffectStrip> made_up_strips() {
     // A strip through the origin, with fog and its GS state.
     EffectStrip near{};
 
@@ -70,8 +62,12 @@ Frame made_up_frame() {
 
     past.first = 1;
     past.count = 10;
-    f.strips = {near, far, past};
 
+    return {near, far, past};
+}
+
+// Returns the made-up frame's quads: one near with homogeneous corners, and one far.
+std::vector<EffectQuad> made_up_quads() {
     // A quad whose corners are homogeneous (w 2), with one corner of w 0 at the origin.
     EffectQuad quad{};
 
@@ -100,7 +96,21 @@ Frame made_up_frame() {
         corner[3] = 1.0f;
     }
 
-    f.quads = {quad, distant};
+    return {quad, distant};
+}
+
+// Builds the made-up frame, the hero at the origin.
+Frame made_up_frame() {
+    Frame f;
+
+    f.vertices = {
+        {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0x80FF0000u},
+        {1.0f, 2.0f, 2.0f, 0.0f, 0.0f, 0x40000000u},
+        {10.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0x10203040u},
+    };
+
+    f.strips = made_up_strips();
+    f.quads = made_up_quads();
     f.input.camera.position = {1.0f, 2.0f, 3.0f};
     f.input.strip_vertices = f.vertices;
     f.input.strips = f.strips;

@@ -8,6 +8,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <exception>
 #include <filesystem>
 #include <fstream>
 #include <regex>
@@ -19,6 +20,7 @@
 #include "openrac/game_host.h"
 #include "settings.h"
 
+// Stops the test at the first failed condition, printing its line and text.
 #define CHECK(c)                                                                                   \
     do {                                                                                           \
         if (!(c)) {                                                                                \
@@ -32,14 +34,16 @@ using namespace openrac;
 
 namespace {
 
+// Returns the whole text of the file at `path`, or an empty string when it cannot be read.
 std::string read(const fs::path& path) {
-    std::ifstream in(path);
+    const std::ifstream in(path);
     std::stringstream text;
 
     text << in.rdbuf();
     return text.str();
 }
 
+// Replaces the file at `path` with `text`.
 void write(const fs::path& path, const std::string& text) {
     std::ofstream(path, std::ios::trunc) << text;
 }
@@ -74,12 +78,8 @@ void test_reset_restores_the_defaults() {
     }
 }
 
-}  // namespace
-
-int main() {
-    test_an_index_outside_the_table();
-    test_reset_restores_the_defaults();
-    // The table: rac1's wide-screen fixes, all on by default (on is the port's fix).
+// rac1's wide-screen fixes are each in the table and on by default (on is the port's fix).
+void test_the_wide_screen_fixes_are_in_the_table() {
     CHECK(fixes::count() >= 5);
 
     // Each of rac1's wide-screen fixes is in the table and on by default.
@@ -98,9 +98,10 @@ int main() {
     }
 
     CHECK(fixes::find("fix_not_a_fix") < 0);
+}
 
-    // Every key the shared rac1 host C asks for is one of the table's (a typing mistake would read
-    // as always on).
+// Returns every fix key the shared rac1 host C asks for, through the call or the helper.
+std::set<std::string> keys_the_host_asks_for() {
     std::set<std::string> asked;
     const std::regex call(R"re(openrac_game_fix\("([a-z0-9_]+)"\))re");
     const std::regex helper(R"re(wider_for\([^,]+,\s*"([a-z0-9_]+)"\s*[,)])re");
@@ -125,6 +126,14 @@ int main() {
         }
     }
 
+    return asked;
+}
+
+// Every key the shared rac1 host C asks for is one of the table's (a typing mistake would read
+// as always on). False, after printing the key, when one is not.
+[[nodiscard]] bool test_the_host_asks_only_for_table_fixes() {
+    const std::set<std::string> asked = keys_the_host_asks_for();
+
     CHECK(asked.count("fix_wide_moby_effects") == 1);
     CHECK(asked.count("fix_wide_liquids") == 1);
     CHECK(asked.count("fix_wide_nanotech_orbs") == 1);
@@ -141,19 +150,16 @@ int main() {
                 "the host C asks for %s, which differences.json does not have\n",
                 key.c_str()
             );
-            return 1;
+            return false;
         }
     }
 
-    const fs::path dir = fs::temp_directory_path() / "openrac_game_fixes_test";
+    return true;
+}
 
-    fs::remove_all(dir);
-    fs::create_directories(dir);
-    const fs::path file = dir / "rac1-pal.ini";
-    const unsigned char* liquids = openrac_game_fix("fix_wide_liquids");
-
-    CHECK(liquids != nullptr);
-
+// With no settings file the defaults hold, the flag the code reads says so, and a save writes
+// every fix with its value. `liquids` is the C flag of fix_wide_liquids.
+void test_the_defaults_are_read_and_saved(const fs::path& file, const unsigned char* liquids) {
     // No file: the defaults, and the flag the code reads says so.
     settings::load(file);
     CHECK(fixes::on(fixes::find("fix_wide_liquids")));
@@ -165,7 +171,12 @@ int main() {
 
     CHECK(saved.find("fix_wide_moby_effects = 1") != std::string::npos);
     CHECK(saved.find("fix_wide_liquids = 1") != std::string::npos);
+}
 
+// The settings file switches a fix off and keeps it off, through the flag the code reads; a
+// value or key the port does not know changes nothing. `liquids` is the C flag of
+// fix_wide_liquids.
+void test_the_file_switches_a_fix_off(const fs::path& file, const unsigned char* liquids) {
     // Switched off in the file (as the launcher writes it): the console's behaviour, through the
     // same pointer; the other fixes keep their defaults; an unknown fix key is ignored.
     write(file, "aspect = 16:9\nfix_wide_liquids = 0\nfix_from_elsewhere = 0\n");
@@ -186,7 +197,29 @@ int main() {
     CHECK(read(file).find("fix_wide_nanotech_orbs = 0") != std::string::npos);
     settings::load(file);
     CHECK(!fixes::on(fixes::find("fix_wide_nanotech_orbs")));
+}
 
+// Runs the tests in order; the first failed check stops the program with 1.
+int run() {
+    test_an_index_outside_the_table();
+    test_reset_restores_the_defaults();
+    test_the_wide_screen_fixes_are_in_the_table();
+
+    // A key the table does not have fails the test at once, as the check did before.
+    if (!test_the_host_asks_only_for_table_fixes()) {
+        return 1;
+    }
+
+    const fs::path dir = fs::temp_directory_path() / "openrac_game_fixes_test";
+
+    fs::remove_all(dir);
+    fs::create_directories(dir);
+    const fs::path file = dir / "rac1-pal.ini";
+    const unsigned char* liquids = openrac_game_fix("fix_wide_liquids");
+
+    CHECK(liquids != nullptr);
+    test_the_defaults_are_read_and_saved(file, liquids);
+    test_the_file_switches_a_fix_off(file, liquids);
     // A key the table does not have reads as the port's behaviour.
     CHECK(*openrac_game_fix("fix_not_a_fix") == 1);
 
@@ -194,4 +227,17 @@ int main() {
     std::puts("game fixes: ok");
 
     return 0;
+}
+
+}  // namespace
+
+// Runs the tests; an exception from the file system or the settings fails the test.
+int main() {
+    // A thrown error stops the test with a message instead of leaving main.
+    try {
+        return run();
+    } catch (const std::exception& failure) {
+        std::fprintf(stderr, "game fixes test exception: %s\n", failure.what());
+        return 1;
+    }
 }

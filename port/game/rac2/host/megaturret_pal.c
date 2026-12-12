@@ -21,16 +21,24 @@
 
 #if RAC2_K(MEGATURRET_PAL, 0, func_00307CE8)
 
+/* A moby's state byte and the turret's two states it moves between (seen in game code:
+ * func_00307CE8). */
 #define MOBY_STATE 0x20u
 #define UNFOLDING 2
 #define TARGETING 3
 
+/* Runs the Mega Turret's update on PAL: the game's, then the move to targeting once the turret
+ * unfolds past 1.0. */
 void func_00307CE8(gaddr self) {
-    static const unsigned char* fix;
+    static const unsigned char* fix; /* The fix's switch, looked up on the first call. */
+
     func_00307CE8__game(self);
+
+    /* The fix's switch is looked up once; the byte it points at follows the setting. */
     if (!fix) {
         fix = openrac_game_fix("fix_pal_megaturret");
     }
+
     /* As the game's own state 2 does at 6.5: the targeting animation, then the state. */
     if (*fix && GREF(uint8_t, self + MOBY_STATE) == UNFOLDING && func_0029FEF0(self) >= 1.0f) {
         func_002A7FF8(self, 2, 0, 0, 0);

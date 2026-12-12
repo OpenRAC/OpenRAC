@@ -3,7 +3,8 @@
 //
 // The pad's buttons as the player's device has them (game/common/button_labels.h, mod interface
 // 1.31): the game's icons on a PlayStation pad, letters on the others, the bound keys on the
-// keyboard and mouse, and the overlay's text with its button tokens.
+// keyboard and mouse, and the overlay's text with its button tokens. The expected labels are the
+// names each pad maker prints on its buttons and the font's tokens of openrac_mod.h.
 
 #include <cstring>
 #include <string>
@@ -16,6 +17,7 @@ namespace bl = openrac::button_labels;
 
 namespace {
 
+// Returns the key names a mod could paint: keys on Cross, Square and Circle, and both sticks.
 bl::KeyNames vendor_keys() {
     bl::KeyNames k;
 
@@ -28,6 +30,7 @@ bl::KeyNames vendor_keys() {
     return k;
 }
 
+// Checks that a PlayStation pad, or none, gets the font's icons and the shoulders' names.
 void playstation() {
     const bl::Device d;  // no pad connected, or a PlayStation one
     int kind = 0;
@@ -45,6 +48,7 @@ void playstation() {
     CHECK(bl::overlay_text(OPENRAC_UI_L1 "/" OPENRAC_UI_R1, d, {}) == "L1/R1");
 }
 
+// Checks that a lettered pad gets its maker's letters, by the place of each button.
 void letters() {
     bl::Device d;
 
@@ -63,6 +67,7 @@ void letters() {
     CHECK(bl::label(OPENRAC_PAD_SQUARE, d, {}, kind) == "Y");
 }
 
+// Checks that the keyboard gets the bound key's name, and the game's icon where no key is bound.
 void keys() {
     bl::Device d;
 
@@ -81,6 +86,7 @@ void keys() {
     CHECK(bl::overlay_text(OPENRAC_UI_SQUARE " Buy all", d, vendor_keys()) == "[F] Buy all");
 }
 
+// Checks that no button, two buttons or a value past the pad's give no label.
 void not_a_button() {
     const bl::Device d;
     int kind = 0;
@@ -91,6 +97,7 @@ void not_a_button() {
     CHECK(bl::label(0x10000u, d, {}, kind).empty() && kind == OPENRAC_HOOK_UNKNOWN);
 }
 
+// Checks the C form: the stored device and key names, a label cut to its buffer, and bad buffers.
 void into() {
     bl::set_device({true, bl::Pad::PlayStation});
     bl::set_key_names(vendor_keys());

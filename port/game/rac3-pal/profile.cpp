@@ -307,6 +307,23 @@ std::int32_t hero_class(std::span<const std::uint8_t> ram, const ClassTables& ta
     return look > 0 && look < kHeroLooks ? kHeroLookClasses + look : -1;
 }
 
+// The palette a moby is drawn with. A class's textures can have several CLUTs (class header byte
+// 0xB: its textures in the high nibble, the palettes of each in the low), stored before its
+// texture table (+0x20). Byte +0x7E with bit 7 set picks palette (+0x7E >> 4) & 7, which MobyProc
+// (multiplayer map 40's copy: the read at 0x0047F670) lists for 0x004784E8 to upload over the
+// textures' CLUTs before the moby is drawn. The multiplayer troopers (class 4255, and the part at
+// its +0x270, class 4254) set it to their team every frame (0x0040BDB0): pvar +0x2F0 when it is
+// 0 (blue) or 1 (red), else the neutral palette 2 (grey; the word at gp-0xD7C). 0 for the class's
+// own textures, palette 0, which the export draws them with; the others are the export's
+// (extractor/moby_class.py, class_palettes; format 19).
+constexpr std::uint32_t kMobyPalette = 0x7E;
+
+int moby_palette(std::span<const std::uint8_t> ram, std::uint32_t m) {
+    const unsigned byte = at<std::uint8_t>(ram, m + kMobyPalette);
+
+    return (byte & 0x80u) != 0 ? static_cast<int>((byte >> 4) & 7u) : 0;
+}
+
 // Returns a moby's placement from its complete record, none when it has none yet.
 std::optional<host::LiveMoby> read_live_moby(
     std::span<const std::uint8_t> ram, std::uint32_t m, const ClassTables& tables
@@ -326,6 +343,8 @@ std::optional<host::LiveMoby> read_live_moby(
         live.model_class = hero_class(ram, tables);
     } else {
         live.model_class = drawn_class(ram, m, live.class_id, tables);
+        // Ratchet's byte is his own (his packs' textures, not his class's palettes).
+        live.palette = moby_palette(ram, m);
     }
     live.occlusion = at<std::uint16_t>(ram, m + 0x36);
     live.world_sphere = moby_sphere(ram, m);

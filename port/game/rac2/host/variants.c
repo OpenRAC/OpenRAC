@@ -16,12 +16,18 @@
 void func_L16_0042FB10(float a, float b) {
     const gaddr rec = GREF(gaddr, OPENRAC_LDATA(0, RAC2_LADDR(00, 0x001B8E10u)));
 
+    /* Only when the record's half-word at +0x86 is 0 are the floats stored (seen in game code:
+     * func_L00_00424BB8). */
     if (GREF(int16_t, rec + 0x86) == 0) {
         const gaddr q = GREF(gaddr, rec + 0x70) + 0x20;
 
+        /* A zero leaves the field as it is, as the folded function does (seen in game code:
+         * func_L00_00424BB8). */
         if (a != 0.0f) {
             GREF(float, q + 0x1C) = a;
         }
+
+        /* The same for the second float. */
         if (b != 0.0f) {
             GREF(float, q + 0x20) = b;
         }

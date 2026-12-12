@@ -87,6 +87,18 @@ int main(void) {
     CHECK(format(out, sizeof out, "%s%c%s", GUEST_SCRATCHPAD + 0x10, '\n', 0x100) == 23);
     CHECK(strcmp(out, "Progress is saving.\nYes") == 0);
 
+    /* A star's width or precision comes from the next argument: Up Your Arsenal's online game name
+     * ("%.*s's"); a negative precision counts as none, a negative width pads on the right. */
+    memcpy(memory + 0x140, "Tester", sizeof "Tester");
+    CHECK(format(out, sizeof out, "%.*s's", 4, 0x140) == 6);
+    CHECK(strcmp(out, "Test's") == 0);
+    CHECK(format(out, sizeof out, "%.*s's", 15, 0x140) == 8);
+    CHECK(strcmp(out, "Tester's") == 0);
+    CHECK(format(out, sizeof out, "[%.*s]", -1, 0x140) == 8);
+    CHECK(strcmp(out, "[Tester]") == 0);
+    CHECK(format(out, sizeof out, "[%*d|%*d]", 4, 7, -3, 5) == 10);
+    CHECK(strcmp(out, "[   7|5  ]") == 0);
+
     /* The output is cut to the buffer and terminated. */
     CHECK(format(out, 5, "%s%s", 0x100, 0x100) == 4);
     CHECK(strcmp(out, "YesY") == 0);

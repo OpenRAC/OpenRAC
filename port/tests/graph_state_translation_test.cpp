@@ -2,6 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // Checks compiled build, scratch and ray-query dependencies without requiring a Vulkan device.
+// The expected values are the Vulkan stage and access bits each graph state stands for.
 #include <bit>
 #include <cstdio>
 #include <exception>
@@ -21,6 +22,8 @@ void check_dependency(
     const auto barrier = native::graph_buffer_barrier(
         transition, std::bit_cast<VkBuffer>(desc.key.identity), 0, desc.kind
     );
+
+    // Geometry is written by the host and read by shaders; the structure by its build and queries.
     if (geometry) {
         CHECK(barrier.srcAccessMask == VK_ACCESS_HOST_WRITE_BIT);
         CHECK(barrier.dstAccessMask == VK_ACCESS_SHADER_READ_BIT);
@@ -34,6 +37,7 @@ void check_dependency(
 void test_build_to_query_dependencies() {
     constexpr std::uint64_t kBytes = 64;
     graph::Graph builder;
+
     const auto geometry = builder.import_buffer(
         "geometry",
         {{1, 0}, kBytes, {graph::Stage::Host, graph::Access::Write, graph::Layout::Buffer}, true}
@@ -65,16 +69,21 @@ void test_build_to_query_dependencies() {
            {graph::Stage::ComputeShader, graph::Access::Read, graph::Layout::Buffer}}}}
     );
     const auto plan = builder.compile();
+
     CHECK(plan);
     CHECK(plan->passes[0].barriers.size() == 1);
     CHECK(plan->passes[1].barriers.size() == 1);
+
+    // Every barrier the plan holds is checked against the kind of buffer it guards.
     for (const auto& pass : plan->passes) {
+        // One pass may hold barriers for the geometry and for the structure.
         for (const auto& transition : pass.barriers) {
             const auto& desc =
                 std::get<graph::BufferDesc>(plan->resources[transition.resource].description);
             check_dependency(transition, desc, transition.resource == geometry->index);
         }
     }
+
     const graph::State sampled{
         graph::Stage::ComputeShader, graph::Access::Read, graph::Layout::Buffer
     };
@@ -93,6 +102,7 @@ void test_scratch_and_alias_roles() {
             | VK_ACCESS_ACCELERATION_STRUCTURE_WRITE_BIT_KHR)
     );
     graph::Graph builder;
+
     graph::BufferDesc desc{
         {1, 0},
         1,
@@ -105,33 +115,37 @@ void test_scratch_and_alias_roles() {
     CHECK(!builder.import_buffer("conflicting data alias", desc));
 }
 
+// A read of an imported buffer waits only for the earlier stages that may have written it.
 void test_buffer_read_waits_for_writers() {
-    constexpr auto writers =
+    constexpr auto kWriters =
         graph::Stage::Host | graph::Stage::Transfer | graph::Stage::ComputeShader;
-    constexpr auto prior = writers | graph::Stage::VertexInput | graph::Stage::DrawIndirect;
-    constexpr auto layout = graph::Layout::Buffer;
+    constexpr auto kPrior = kWriters | graph::Stage::VertexInput | graph::Stage::DrawIndirect;
+    constexpr auto kLayout = graph::Layout::Buffer;
     graph::Graph builder;
+
     const auto buffer =
         builder
             .import_buffer(
-                "owned buffer", {{1, 0}, 64, {prior, graph::Access::ReadWrite, layout}, true}
+                "owned buffer", {{1, 0}, 64, {kPrior, graph::Access::ReadWrite, kLayout}, true}
             )
             .value();
     builder.add_pass(
         {"read owned buffer",
          {},
-         {{buffer, {0, 64}, {graph::Stage::VertexShader, graph::Access::Read, layout}}}}
+         {{buffer, {0, 64}, {graph::Stage::VertexShader, graph::Access::Read, kLayout}}}}
     );
     const auto plan = builder.compile().value();
     auto barrier = plan.passes.front().barriers.at(0);
-    CHECK(native::graph_buffer_source_stages(barrier) == native::stages_of(writers));
+
+    CHECK(native::graph_buffer_source_stages(barrier) == native::stages_of(kWriters));
     const auto handle = std::bit_cast<VkBuffer>(std::uint64_t{1});
+
     CHECK(
         native::graph_buffer_barrier(barrier, handle).srcAccessMask
         == (VK_ACCESS_HOST_WRITE_BIT | VK_ACCESS_TRANSFER_WRITE_BIT | VK_ACCESS_SHADER_WRITE_BIT)
     );
-    barrier.after = {graph::Stage::ComputeShader, graph::Access::Write, layout};
-    CHECK(native::graph_buffer_source_stages(barrier) == native::stages_of(prior));
+    barrier.after = {graph::Stage::ComputeShader, graph::Access::Write, kLayout};
+    CHECK(native::graph_buffer_source_stages(barrier) == native::stages_of(kPrior));
     CHECK(
         native::graph_buffer_barrier(barrier, handle).srcAccessMask
         & VK_ACCESS_INDIRECT_COMMAND_READ_BIT
@@ -143,6 +157,7 @@ void test_buffer_read_waits_for_writers() {
 }  // namespace
 
 int main() {
+    // A `value()` or `at()` that finds nothing throws; the test prints it and fails.
     try {
         test_build_to_query_dependencies();
         test_scratch_and_alias_roles();
