@@ -42,7 +42,7 @@ as lumps (`lumps/`), `sectors.tsv` (the map the game reads its sectors by), the 
 I5BOOTN.ELF's records unpacked (`programs/*.records`, which LoadExecPS2 copies in: `host/exec.c`),
 `buildinfo.json`, and the image, which only the level tools read;
 *Build the game* runs `tools/build_port.py rac3-pal --disc {disc}`; *Get the levels ready* reads
-the levels into `assets/port/rac3/pal` (`levels-19.json`), and *Play* runs
+the levels into `assets/port/rac3/pal` (`levels-20.json`), and *Play* runs
 `openrac-rac3-pal --data {data} --window --levels {root}/assets/port/rac3/pal` after a warning that
 the port is early. The game draws a level's world from them ([Drawing the levels](#drawing-the-levels)).
 
@@ -687,7 +687,12 @@ set is drawn with palette (+0x7E >> 4) & 7, which MobyProc uploads over the text
 multiplayer troopers (class 4255 and its part 4254) pick their team's each frame: 0 blue, 1 red,
 2 grey (unclaimed). The window draws such a moby with a copy of its class's model wearing that
 palette's pictures (`scene/level.cpp` `read_moby_palettes`, `profile.cpp` `moby_palette`); the
-export had palette 0 alone, and every trooper was blue.
+export had palette 0 alone, and every trooper was blue. (20) adds the bangles of the classes he
+holds (`level.items`, from the item banks), as the level classes' (9): a gun draws parts by its
+level through its bangle word (+0x7C), which `profile.cpp` `add_drawn_parts` draws as classes
+100000 + class * 16 + bangle. The Shock Blaster (class 6243) sets it to 2 at V2 and 3 at V3 and V4
+(`shock_blaster_update`, Veldin's `func_L01_0036B670`), and the export had no such classes for the
+held guns, so from V2 its front prongs were missing; twelve other guns' classes have bangles too.
 
 ## The loading screen
 

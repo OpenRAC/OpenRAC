@@ -561,7 +561,13 @@ def moby_classes(level) -> dict[int, MobyClass | None]:
                                                        [ITEM_TEXTURES + number] * 16, WRENCH_FORM_CLASSES + number,
                                                        fmt, mesh_file)
     for class_id, (blob, place) in level.items.items():
-        result[class_id] = lenient(level, blob, [ITEM_TEXTURES + place] * 16, class_id, fmt)
+        remap = [ITEM_TEXTURES + place] * 16
+        result[class_id] = lenient(level, blob, remap, class_id, fmt)
+        # Its bangles, as a level class's: Up Your Arsenal's guns add parts by their level (the
+        # Shock Blaster's, 6243, sets its bangle word to 2 at V2 and 3 at V3 and V4:
+        # shock_blaster_update, Veldin's func_L01_0036B670), which the port draws by that word.
+        if fmt.moby_bangles:
+            result.update(bangle_classes(blob, remap, class_id, fmt, level.problems))
     # The classes Up Your Arsenal's scenes load while they play (level.scene_classes): Clank in a
     # scene is class 10, the gun the Ranger hands over on Veldin 7322; not in the level's table.
     for class_id, (blob, remap) in level.scene_classes.items():

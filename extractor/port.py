@@ -101,7 +101,9 @@ FORMAT = 4
 # texture slots. 22: his other looks in the flights too, so he wears his armour there.
 # Up Your Arsenal 19: the moby classes' other palettes (manifest "moby_palettes"; moby_class.
 # class_palettes): the multiplayer troopers in their team's colour, not all in palette 0's blue.
-GAME_FORMATS = {"rac2": 22, "rac3": 19}
+# 20: the bangles of the classes he holds (level.items, from the item banks), as the level classes'
+# (9): the parts a gun adds by its level, such as the Shock Blaster's from V2.
+GAME_FORMATS = {"rac2": 22, "rac3": 20}
 
 
 def levels_format(game: str) -> int:
