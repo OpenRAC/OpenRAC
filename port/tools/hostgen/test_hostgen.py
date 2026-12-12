@@ -2593,6 +2593,48 @@ class Places(unittest.TestCase):
             read_call_copies(path, program)
         self.assertIsNone(call_copy(program, "func_L01_004CDC38", "func_0011A264"))
 
+    def test_a_translated_copys_call_keeps_the_float_its_callee_returns(self):
+        # Up Your Arsenal's func_L01_00516220, the levels' copies of a front-end function in
+        # assembly, returns the float its copy's own call returns (call_copies.tsv): read as an
+        # integer, as no read of $f0 follows the jal, the caller returned the $f0 it had before.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            src = root / "game"
+            for d in ("include", "src", "asm"):
+                (src / d).mkdir(parents=True)
+            (src / "include" / "common.h").write_text(COMMON_H)
+            (src / "src" / "a.c").write_text(
+                '#include "common.h"\n'
+                "float func_L01_00410000(void) { return 2.0f; }\n"
+                "float func_L08_00420000(void) { return 3.0f; }\n"
+                'INCLUDE_ASM("asm", func_L01_00400000);\n')
+            (src / "asm" / "func_L01_00400000.s").write_text(assembler.assemble("func_L01_00400000", 0x00400000, """
+                addiu $29, $29, -16
+                sd $31, 0($29)
+                jal func_L01_00410000
+                nop
+                ld $31, 0($29)
+                jr $31
+                addiu $29, $29, 16
+            """, {"func_L01_00410000": 0x00410000}))
+            (src / "functions.tsv").write_text(
+                "func_L01_00400000\tshared\t28\tfp\t2\t01:00400000,08:003E0000\n"
+                "func_L01_00410000\tlevel\t8\tfp2\t1\t01:00410000\n"
+                "func_L08_00420000\tlevel\t8\tfp3\t1\t08:00420000\n")
+            (root / "calls.tsv").write_text(
+                "func_L01_00400000\tfunc_L01_00410000\t1\t00400000\t28\t00410000\t00000000\t2\n"
+                "func_L01_00400000\tfunc_L08_00420000\t8\t003E0000\t28\t00420000\t00000000\t2\n")
+            (root / "hostgen.json").write_text(json.dumps({
+                "sources": ["src"], "includes": ["include", "src"], "places": "functions.tsv",
+                "relocate": [0x15F000, 0x500000], "call_copies": "calls.tsv", **ASM_CONFIG}))
+            out = root / "gen"
+            self.assertEqual(hostgen.main(["--game", str(root / "hostgen.json"), "--source", str(src),
+                                           "--out", str(out), "--jobs", "1", "--quiet"]), 0)
+            text = "\n".join(p.read_text() for p in out.glob("*.c"))
+        call = "openrac_call_in_copy(1, 0x00400000u, 28u, openrac_self_, 0x00410000u)"
+        self.assertRegex(text, re.escape(call) + r"[^;]*&fr_, 1\); f0 = fr_; \}")
+        self.assertRegex(text, r"f0 = GFN\(float \(\*\)\([^;]*" + re.escape(call))
+
     def test_an_executable_function_the_levels_carry_keeps_its_address(self):
         import re
         from program import Program
