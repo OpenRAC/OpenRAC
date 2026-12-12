@@ -20,11 +20,16 @@ struct Kernel {
 
 // Computes the original scalar kernel without reading any production shader state.
 Kernel kernel(const Image& image, int x, int y) {
-    const double px = (x + .5) * .5 - .5, py = (y + .5) * .5 - .5;
-    const int bx = static_cast<int>(std::floor(px)), by = static_cast<int>(std::floor(py));
-    const double l00 = image.luminance(bx, by), l10 = image.luminance(bx + 1, by);
-    const double l01 = image.luminance(bx, by + 1), l11 = image.luminance(bx + 1, by + 1);
-    const double gx = l10 - l00 + l11 - l01, gy = l01 - l00 + l11 - l10;
+    const double px = (x + .5) * .5 - .5;
+    const double py = (y + .5) * .5 - .5;
+    const int bx = static_cast<int>(std::floor(px));
+    const int by = static_cast<int>(std::floor(py));
+    const double l00 = image.luminance(bx, by);
+    const double l10 = image.luminance(bx + 1, by);
+    const double l01 = image.luminance(bx, by + 1);
+    const double l11 = image.luminance(bx + 1, by + 1);
+    const double gx = l10 - l00 + l11 - l01;
+    const double gy = l01 - l00 + l11 - l10;
     const double magnitude = std::hypot(gx, gy);
 
     const double energy =
@@ -61,14 +66,17 @@ double sinc_weight(double radius) {
 
 // Integrates the 4x4 neighbourhood in the same scalar accumulation order as the original oracle.
 double directional_sample(const Image& image, const Kernel& point, int channel, double fallback) {
-    const double nx = point.gx / point.magnitude, ny = point.gy / point.magnitude;
-    double sum = 0, total = 0;
+    const double nx = point.gx / point.magnitude;
+    const double ny = point.gy / point.magnitude;
+    double sum = 0;
+    double total = 0;
 
     // Each tap uses the source wrapping rules, independent of the output cache.
     for (int j = -1; j <= 2; ++j) {
         // A row of four taps, from one texel left of the point to two right.
         for (int i = -1; i <= 2; ++i) {
-            const double dx = i - point.fx, dy = j - point.fy;
+            const double dx = i - point.fx;
+            const double dy = j - point.fy;
 
             const double radius = std::hypot(
                 (-dx * ny + dy * nx) / std::lerp(1.0, 1.5, point.coherence),
@@ -220,9 +228,12 @@ std::vector<unsigned char> edge_reference(const Image& image) {
 }
 
 double reference(const Image& image, double u, double v, int channel) {
-    const double x = u * image.size - .5, y = v * image.size - .5;
-    const int ix = static_cast<int>(std::floor(x)), iy = static_cast<int>(std::floor(y));
-    const double fx = x - ix, fy = y - iy;
+    const double x = u * image.size - .5;
+    const double y = v * image.size - .5;
+    const int ix = static_cast<int>(std::floor(x));
+    const int iy = static_cast<int>(std::floor(y));
+    const double fx = x - ix;
+    const double fy = y - iy;
 
     return (1 - fy)
                * ((1 - fx) * image.texel(ix, iy, channel) + fx * image.texel(ix + 1, iy, channel))

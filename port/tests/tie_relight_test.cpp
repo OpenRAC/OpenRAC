@@ -33,7 +33,7 @@ openrac::renderer::Mat4 identity() {
 }
 
 // Checks that light A along -z adds 128 a channel to every vertex its normals face.
-void directional() {
+void test_directional() {
     // A white light A along -z (shining down on the +z normals), B dark: + 128 a channel.
     const float set[16] = {1, 1, 1, 0, 0, 0, -1, 0, 0, 0, 0, 0, 0, 0, 1, 0};
     std::vector<std::uint32_t> out;
@@ -48,7 +48,7 @@ void directional() {
 
 // Checks that a point light adds by distance and facing, clamps at 255, and adds nothing out of
 // reach.
-void point_light() {
+void test_point_light() {
     // No directional light; a red light 1 unit above slot 1 with reach 4, the sphere reaching it.
     const float set[16] = {};
     const std::uint32_t slots[2] = {kGrey, kGrey};
@@ -107,7 +107,7 @@ void point_light() {
 }  // namespace
 
 int main() {
-    directional();
-    point_light();
+    test_directional();
+    test_point_light();
     return openrac::test::result();
 }

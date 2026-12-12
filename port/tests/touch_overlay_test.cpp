@@ -56,10 +56,10 @@ void clear() {
 void test_draw_after_sample_change(platform::TouchPad& touch, float x, float y, int expected) {
     renderer::FrameBuffer frame;
     std::string error;
-    constexpr int samples = 4;
+    constexpr int kSamples = 4;
 
     glActiveTexture(GL_TEXTURE0);
-    const bool created = frame.create(kWidth, kHeight, error, samples);
+    const bool created = frame.create(kWidth, kHeight, error, kSamples);
 
     CHECK(created);
 
@@ -103,41 +103,28 @@ void test_draw_after_sample_change(platform::TouchPad& touch, float x, float y, 
 // Reads the brightest neutral ink inside the menu button, away from its rim.
 int logo_brightness(const platform::TouchControl& menu) {
     // The logo spans the centre of the button. The slate and highlights here stay below half white.
-    constexpr float sample_radius = 0.6f;
-    const int half = static_cast<int>(menu.radius * kHeight * sample_radius);
+    constexpr float kSampleRadius = 0.6f;
+    const int half = static_cast<int>(menu.radius * kHeight * kSampleRadius);
     const int side = half * 2 + 1;
     const int x = static_cast<int>(menu.x * kWidth) - half;
     const int y = static_cast<int>((1.0f - menu.y) * kHeight) - half;
-    constexpr std::size_t rgba_channels = 4;
-    std::vector<std::uint8_t> pixels(static_cast<std::size_t>(side * side) * rgba_channels);
+    constexpr std::size_t kRgbaChannels = 4;
+    std::vector<std::uint8_t> pixels(static_cast<std::size_t>(side * side) * kRgbaChannels);
 
     glReadPixels(x, y, side, side, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
 
     int brightest = 0;
 
     // Taking the weakest colour channel keeps coloured controls from counting as white ink.
-    for (std::size_t i = 0; i < pixels.size(); i += rgba_channels) {
+    for (std::size_t i = 0; i < pixels.size(); i += kRgbaChannels) {
         brightest = std::max<int>(brightest, std::min({pixels[i], pixels[i + 1], pixels[i + 2]}));
     }
 
     return brightest;
 }
 
-}  // namespace
-
-// Opens a GL context, then draws the pad untouched, touched and held, frame after frame, after a
-// sample change, and with an action icon and the menu logo.
-int main() {
-    test::GlContext context;
-    std::string why;
-
-    // Without a context the drawing cannot be checked, so the test is skipped.
-    if (!context.open(why, kWidth, kHeight)) {
-        std::printf("SKIP: no OpenGL context: %s\n", why.c_str());
-        return test::kSkip;
-    }
-
-    platform::TouchPad touch;
+// Returns the pad's cross button, or nullptr when it has none.
+const platform::TouchControl* find_cross(const platform::TouchPad& touch) {
     const platform::TouchControl* cross = nullptr;
 
     // Find the cross button among the pad's controls.
@@ -148,35 +135,43 @@ int main() {
         }
     }
 
-    CHECK(cross != nullptr);
+    return cross;
+}
 
-    // The rest of the test reads the cross's position.
-    if (cross == nullptr) {
-        return test::result();
-    }
-
-    // The ring's edge, where every button draws whatever its symbol.
-    const float edge_x = cross->x + cross->radius * 0.92f * kHeight / kWidth;
+// Checks that nothing is drawn before a touch, a touch shows the pad, and a held button is drawn
+// brighter at `edge_x` on the row of `cross`; returns the held brightness.
+int test_touched_and_held(
+    platform::TouchPad& touch, const platform::TouchControl& cross, float edge_x
+) {
+    const float y = cross.y;
 
     clear();
     renderer::ui::touch_overlay::draw(touch, kWidth, kHeight);
-    CHECK(brightness(edge_x, cross->y) == 0);  // not touched yet: nothing drawn
+    CHECK(brightness(edge_x, y) == 0);  // not touched yet: nothing drawn
 
     touch.finger_down(1, 0.5f, 0.5f);  // touched away from every control: shown, nothing held
     clear();
     renderer::ui::touch_overlay::draw(touch, kWidth, kHeight);
-    const int released = brightness(edge_x, cross->y);
+    const int released = brightness(edge_x, y);
 
     CHECK(released > 0);
 
-    touch.finger_down(2, cross->x, cross->y);
+    touch.finger_down(2, cross.x, cross.y);
     clear();
     renderer::ui::touch_overlay::draw(touch, kWidth, kHeight);
-    const int held = brightness(edge_x, cross->y);
+    const int held = brightness(edge_x, y);
 
     CHECK(held > released);
     CHECK(glGetError() == GL_NO_ERROR);
 
+    return held;
+}
+
+// Checks that the pad looks the same, `held` bright at (`edge_x`, `y`), in each of four frames
+// drawn as the game draws them.
+void test_frame_after_frame(
+    test::GlContext& context, platform::TouchPad& touch, float edge_x, float y, int held
+) {
     // Frame after frame, as the game draws it: the picture blitted into the window, the pad over
     // it, shown. The pad looks the same in each.
     GLuint picture = 0;
@@ -203,16 +198,17 @@ int main() {
         );
         glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
         renderer::ui::touch_overlay::draw(touch, kWidth, kHeight);
-        CHECK(brightness(edge_x, cross->y) == held);
+        CHECK(brightness(edge_x, y) == held);
         context.window().swap();
     }
 
     glDeleteFramebuffers(1, &framebuffer);
     glDeleteTextures(1, &picture);
     CHECK(glGetError() == GL_NO_ERROR);
+}
 
-    test_draw_after_sample_change(touch, edge_x, cross->y, held);
-
+// Checks that an action button draws its icon in the accent, and the menu button its logo.
+void test_action_icon_and_logo() {
     // An action button draws its icon: the SVG's #ff8000 in the accent (here pure red).
     CHECK(
         renderer::ui::touch_icons::add(
@@ -260,9 +256,9 @@ int main() {
         clear();
         renderer::ui::touch_overlay::draw(arc, kWidth, kHeight);
         // On black, the menu's white logo reaches at least half intensity without a press.
-        constexpr int half_white = 128;
+        constexpr int kHalfWhite = 128;
 
-        CHECK(logo_brightness(*menu) >= half_white);
+        CHECK(logo_brightness(*menu) >= kHalfWhite);
         unsigned char rgba[4] = {};
 
         glReadPixels(
@@ -271,7 +267,39 @@ int main() {
         CHECK(rgba[0] > 60 && rgba[0] > rgba[1] * 2 && rgba[0] > rgba[2] * 2);
         CHECK(glGetError() == GL_NO_ERROR);
     }
+}
 
+}  // namespace
+
+// Opens a GL context, then draws the pad untouched, touched and held, frame after frame, after a
+// sample change, and with an action icon and the menu logo.
+int main() {
+    test::GlContext context;
+    std::string why;
+
+    // Without a context the drawing cannot be checked, so the test is skipped.
+    if (!context.open(why, kWidth, kHeight)) {
+        std::printf("SKIP: no OpenGL context: %s\n", why.c_str());
+        return test::kSkip;
+    }
+
+    platform::TouchPad touch;
+    const platform::TouchControl* cross = find_cross(touch);
+
+    CHECK(cross != nullptr);
+
+    // The rest of the test reads the cross's position.
+    if (cross == nullptr) {
+        return test::result();
+    }
+
+    // The ring's edge, where every button draws whatever its symbol.
+    const float edge_x = cross->x + cross->radius * 0.92f * kHeight / kWidth;
+    const int held = test_touched_and_held(touch, *cross, edge_x);
+
+    test_frame_after_frame(context, touch, edge_x, cross->y, held);
+    test_draw_after_sample_change(touch, edge_x, cross->y, held);
+    test_action_icon_and_logo();
     renderer::ui::touch_overlay::release();
 
     return test::result();

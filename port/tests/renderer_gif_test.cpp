@@ -36,7 +36,7 @@ bool near(float a, float b) {
 }
 
 // Checks that one sprite becomes two triangles in one draw, at its corners and depth.
-void sprite() {
+void test_sprite() {
     TexturePool textures;
     GifInterpreter gif(textures);
     GifBuilder b;
@@ -92,7 +92,7 @@ void test_unclipped_markers_keep_the_place_but_not_the_cut() {
     CHECK(gif.gif(b.bytes));
 
     // Three squares of two triangles (six vertices) each, one draw each.
-    CHECK(gif.vertices().size() == 3 * 6);
+    CHECK(gif.vertices().size() == std::size_t{3} * 6);
     CHECK(gif.draws().size() == 3);
 
     // The draws are read only when all three are there.
@@ -122,7 +122,7 @@ void test_a_new_frame_starts_outside_the_unclipped_markers() {
 
 // Between kWholeMarker's two markers the draws are the whole target's (a picture's backdrop); the
 // draw after the closing one is the picture's again, and the marker draws nothing itself.
-void whole_target_marker() {
+void test_whole_target_marker() {
     TexturePool textures;
     GifInterpreter gif(textures);
     GifBuilder b;
@@ -167,11 +167,8 @@ void whole_target_marker() {
     CHECK(gif.draws().size() == 1 && !gif.draws()[0].state.whole);
 }
 
-// Checks that strips, fans, lines and points become triangles, and that XYZ3 and PRIM drop or
-// move vertices as the chip does.
-void strips_and_kicks() {
-    TexturePool textures;
-    GifInterpreter gif(textures);
+// Checks that strips become triangles, and that XYZ3 moves a strip along without drawing.
+void check_strips(GifInterpreter& gif) {
     GifBuilder b;
 
     // A Gouraud strip of four vertices: two triangles.
@@ -209,7 +206,11 @@ void strips_and_kicks() {
     CHECK(gif.vertices().size() == 3);
     CHECK(gif.vertices()[0].rgba[0] == 9);
     gif.clear();
+}
 
+// Checks that a fan becomes triangles around its first vertex, that PRIM drops the queued
+// vertices, and that lines and points become quads.
+void check_fans_and_kicks(GifInterpreter& gif) {
     // A fan of five vertices: three triangles around the first.
     GifBuilder d;
 
@@ -252,10 +253,18 @@ void strips_and_kicks() {
     CHECK(gif.vertices().size() == 12);
 }
 
-// Checks that PACKED and REGLIST tags draw as A+D does, also across split transfers.
-void packed_and_reglist() {
+// Checks that strips, fans, lines and points become triangles, and that XYZ3 and PRIM drop or
+// move vertices as the chip does.
+void test_strips_and_kicks() {
     TexturePool textures;
     GifInterpreter gif(textures);
+
+    check_strips(gif);
+    check_fans_and_kicks(gif);
+}
+
+// Checks that a PACKED tag with PRE draws its sprite with the tag's colours.
+void check_packed(GifInterpreter& gif) {
     GifBuilder b;
     // PACKED with PRE: PRIM from the tag; RGBAQ, then XYZ2 twice per loop.
     const std::uint64_t regs = gs::kPackedRgbaq | (gs::kPackedXyz2 << 4);
@@ -288,18 +297,25 @@ void packed_and_reglist() {
         && gif.vertices()[0].rgba[2] == 0x33
     );
     gif.clear();
+}
 
+// Checks that a REGLIST tag draws its sprite.
+void check_reglist(GifInterpreter& gif) {
     // REGLIST: 64-bit register values, padded to a quadword.
     GifBuilder r;
 
     r.tag(1, true, gs::GifTag::kReglist, 3, gs::kPrim | (gs::kXyz2 << 4) | (gs::kXyz2 << 8));
-    std::uint64_t words[4] =
+    const std::uint64_t words[4] =
         {prim(gs::PrimKind::Sprite, false, false, false), xyz2(0, 0, 0), xyz2(4, 4, 0), 0};
     r.qword(words[0], words[1]);
     r.qword(words[2], words[3]);
     CHECK(gif.gif(r.bytes));
     CHECK(gif.vertices().size() == 6);
+}
 
+// Checks that a register payload split across transfers draws once, and that a transfer ending
+// inside the tag is malformed.
+void check_split_transfers(GifInterpreter& gif) {
     // A register payload can span raw GIF transfers. Nothing is drawn until
     // the rest arrives, and then the sprite is emitted exactly once.
     gif.clear();
@@ -325,8 +341,18 @@ void packed_and_reglist() {
     CHECK(!gif.error().empty());
 }
 
+// Checks that PACKED and REGLIST tags draw as A+D does, also across split transfers.
+void test_packed_and_reglist() {
+    TexturePool textures;
+    GifInterpreter gif(textures);
+
+    check_packed(gif);
+    check_reglist(gif);
+    check_split_transfers(gif);
+}
+
 // Checks that draws of one state merge, and that blending, scissor and context start new ones.
-void draw_groups() {
+void test_draw_groups() {
     TexturePool textures;
     GifInterpreter gif(textures);
     GifBuilder b;
@@ -363,29 +389,32 @@ void draw_groups() {
     CHECK(!gif.draws()[3].state.blend.enabled);
 }
 
-// The chip fills a pixel only when its sample point, its integer coordinates, is inside the
-// primitive and the scissor; a primitive between two samples draws nothing. Drawn bigger than the
-// chip's picture, GL would fill the window pixels there: the HUD's air meter slid off the screen's
-// right edge (from 511.5, the game's half-pixel offset) left a line in the last column.
-void no_sample_no_pixel() {
-    TexturePool textures;
-    const std::uint64_t sprite = prim(gs::PrimKind::Sprite, false, false, false);
+// Returns how many vertices the A+D writes `writes` draw, on a picture of `picture` of the
+// target, `wide` when the HUD is at the target's sides; `textures` is shared between the draws.
+std::size_t vertices(
+    TexturePool& textures,
+    std::initializer_list<GifBuilder::Write> writes,
+    float picture = 1.0f,
+    bool wide = false
+) {
+    GifInterpreter gif(textures);
 
-    auto vertices = [&](std::initializer_list<GifBuilder::Write> writes,
-                        float picture = 1.0f,
-                        bool wide = false) {
-        GifInterpreter gif(textures);
+    gif.set_picture(picture, wide);
+    GifBuilder b;
 
-        gif.set_picture(picture, wide);
-        GifBuilder b;
+    b.ad(writes, true);
+    CHECK(gif.gif(b.bytes));
 
-        b.ad(writes, true);
-        CHECK(gif.gif(b.bytes));
-        return gif.vertices().size();
-    };
+    return gif.vertices().size();
+}
+
+// Checks that a sprite or a strip `sprite` past the last column draws nothing, and half a pixel
+// further in draws that column.
+void check_the_last_column(TexturePool& textures, std::uint64_t sprite) {
     // Past the last column (511): sample 512 on is out of the scissor.
     CHECK(
         vertices(
+            textures,
             {{gs::kPrim, sprite},
              {gs::kXyz2, xyz2(511.5, 100, 0)},
              {gs::kXyz2, xyz2(553.5, 292, 0)}}
@@ -395,6 +424,7 @@ void no_sample_no_pixel() {
     // Half a pixel further in it covers column 511.
     CHECK(
         vertices(
+            textures,
             {{gs::kPrim, sprite},
              {gs::kXyz2, xyz2(510.5, 100, 0)},
              {gs::kXyz2, xyz2(552.5, 292, 0)}}
@@ -406,6 +436,7 @@ void no_sample_no_pixel() {
 
     CHECK(
         vertices(
+            textures,
             {{gs::kPrim, strip},
              {gs::kXyz2, xyz2(511.5, 100, 0)},
              {gs::kXyz2, xyz2(553.5, 100, 0)},
@@ -416,6 +447,7 @@ void no_sample_no_pixel() {
     );
     CHECK(
         vertices(
+            textures,
             {{gs::kPrim, strip},
              {gs::kXyz2, xyz2(510.5, 100, 0)},
              {gs::kXyz2, xyz2(552.5, 100, 0)},
@@ -424,9 +456,15 @@ void no_sample_no_pixel() {
         )
         == 6
     );
+}
+
+// Checks that a sprite `sprite` between two samples, of no width, below the last line or
+// outside a smaller scissor draws nothing.
+void check_thin_and_outside(TexturePool& textures, std::uint64_t sprite) {
     // Thinner than a pixel between two rows: nothing; one sixteenth over a row: that row.
     CHECK(
         vertices(
+            textures,
             {{gs::kPrim, sprite},
              {gs::kXyz2, xyz2(10, 100.0625, 0)},
              {gs::kXyz2, xyz2(50, 100.9375, 0)}}
@@ -435,18 +473,23 @@ void no_sample_no_pixel() {
     );
     CHECK(
         vertices(
+            textures,
             {{gs::kPrim, sprite}, {gs::kXyz2, xyz2(10, 100, 0)}, {gs::kXyz2, xyz2(50, 100.0625, 0)}}
         )
         == 6
     );
     // Nothing of no width; the right edge is out (x0 <= x < x1).
     CHECK(
-        vertices({{gs::kPrim, sprite}, {gs::kXyz2, xyz2(10, 10, 0)}, {gs::kXyz2, xyz2(10, 50, 0)}})
+        vertices(
+            textures,
+            {{gs::kPrim, sprite}, {gs::kXyz2, xyz2(10, 10, 0)}, {gs::kXyz2, xyz2(10, 50, 0)}}
+        )
         == 0
     );
     // Below the last line (447).
     CHECK(
         vertices(
+            textures,
             {{gs::kPrim, sprite}, {gs::kXyz2, xyz2(10, 447.5, 0)}, {gs::kXyz2, xyz2(50, 480, 0)}}
         )
         == 0
@@ -454,6 +497,7 @@ void no_sample_no_pixel() {
     // Outside a smaller scissor, by its own columns (300..319).
     CHECK(
         vertices(
+            textures,
             {{gs::kScissor1, openrac::test::scissor(300, 319, 300, 319)},
              {gs::kPrim, sprite},
              {gs::kXyz2, xyz2(319.5, 300, 0)},
@@ -463,6 +507,7 @@ void no_sample_no_pixel() {
     );
     CHECK(
         vertices(
+            textures,
             {{gs::kScissor1, openrac::test::scissor(300, 319, 300, 319)},
              {gs::kPrim, sprite},
              {gs::kXyz2, xyz2(318.5, 300, 0)},
@@ -470,10 +515,16 @@ void no_sample_no_pixel() {
         )
         == 6
     );
+}
+
+// Checks the last columns of a 16:9 target with and without the HUD at its sides, for a sprite
+// `sprite`.
+void check_the_hud_at_the_sides(TexturePool& textures, std::uint64_t sprite) {
     // A 16:9 target with the HUD at its sides (picture 0.75 of it): the screen is 85 whole pixels
     // wider on each side (as far as the HUD is moved out), so 596 is its last column there.
     CHECK(
         vertices(
+            textures,
             {{gs::kPrim, sprite},
              {gs::kXyz2, xyz2(596.5, 100, 0)},
              {gs::kXyz2, xyz2(638.5, 292, 0)}},
@@ -484,6 +535,7 @@ void no_sample_no_pixel() {
     );
     CHECK(
         vertices(
+            textures,
             {{gs::kPrim, sprite},
              {gs::kXyz2, xyz2(595.5, 100, 0)},
              {gs::kXyz2, xyz2(637.5, 292, 0)}},
@@ -494,6 +546,7 @@ void no_sample_no_pixel() {
     );
     CHECK(
         vertices(
+            textures,
             {{gs::kPrim, sprite},
              {gs::kXyz2, xyz2(-85.5, 100, 0)},
              {gs::kXyz2, xyz2(-84.5, 292, 0)}},
@@ -504,6 +557,7 @@ void no_sample_no_pixel() {
     );
     CHECK(
         vertices(
+            textures,
             {{gs::kPrim, sprite},
              {gs::kXyz2, xyz2(-86.5, 100, 0)},
              {gs::kXyz2, xyz2(-85.5, 292, 0)}},
@@ -515,6 +569,7 @@ void no_sample_no_pixel() {
     // Without the HUD at the sides the picture's own columns are all there is.
     CHECK(
         vertices(
+            textures,
             {{gs::kPrim, sprite},
              {gs::kXyz2, xyz2(595.5, 100, 0)},
              {gs::kXyz2, xyz2(637.5, 292, 0)}},
@@ -525,10 +580,23 @@ void no_sample_no_pixel() {
     );
 }
 
+// The chip fills a pixel only when its sample point, its integer coordinates, is inside the
+// primitive and the scissor; a primitive between two samples draws nothing. Drawn bigger than the
+// chip's picture, GL would fill the window pixels there: the HUD's air meter slid off the screen's
+// right edge (from 511.5, the game's half-pixel offset) left a line in the last column.
+void test_no_sample_no_pixel() {
+    TexturePool textures;
+    const std::uint64_t sprite = prim(gs::PrimKind::Sprite, false, false, false);
+
+    check_the_last_column(textures, sprite);
+    check_thin_and_outside(textures, sprite);
+    check_the_hud_at_the_sides(textures, sprite);
+}
+
 // A plain fill over the screen's last column or line goes on to its edge: the game's fills run
 // from -0.5 to 511.5, and drawn there they left the right and bottom half pixel unfilled (a line
 // of the old picture along them under a fade). Edges inside the screen stay where they are.
-void fill_to_the_edges() {
+void test_fill_to_the_edges() {
     TexturePool textures;
 
     auto corners = [&](double x0, double y0, double x1, double y1) {
@@ -556,7 +624,7 @@ void fill_to_the_edges() {
 // out there, Maktar's arena showed the world unfaded for a tick on each side of its scene's load.
 // Over the last picture shown (a tick with no world of its own) nothing clears the frame, so the
 // game's clear is drawn, blended or not: the loading slides between planets clear so each tick.
-void fill_over_the_world() {
+void test_fill_over_the_world() {
     TexturePool textures;
 
     auto vertices = [&](bool over_world, bool blended = true, bool over_last_picture = false) {
@@ -587,15 +655,15 @@ void fill_over_the_world() {
 // 416 as a float, times 416) came to a little under 448 and cut the last line, where the cutscene
 // bars left a line of the world showing under them. The renderer runs in the EE's rounding mode,
 // toward zero, where that product falls short.
-void scissor_of_a_shorter_buffer() {
+void test_scissor_of_a_shorter_buffer() {
     const int rounding = std::fegetround();
 
     CHECK(std::fesetround(FE_TOWARDZERO) == 0);
     TexturePool textures;
     GifInterpreter gif(textures);
     GifBuilder b;
-    const std::uint64_t ofy = (2048 - 208) * 16;
-    const std::uint64_t ofx = (2048 - 256) * 16;
+    const std::uint64_t ofy = std::uint64_t{2048 - 208} * 16;
+    const std::uint64_t ofx = std::uint64_t{2048 - 256} * 16;
 
     b
         .ad({{gs::kXyoffset1, ofx | (ofy << 32)},
@@ -680,17 +748,17 @@ void test_generated_texture_export() {
     texture_pack::configure({}, root, {.save = save_dump_marker});
     TexturePool textures;
     GifInterpreter gif(textures);
-    constexpr std::uint32_t block = 0x800;
-    std::vector<std::uint8_t> pixels(4 * 4 * 4);
+    constexpr std::uint32_t kBlock = 0x800;
+    std::vector<std::uint8_t> pixels(std::size_t{4} * 4 * 4);
 
     pixels[0] = 255;
 
     // Like the interpolated effect, the draw samples RGB24 and uses a fixed blend weight.
     const auto draw = [&](std::uint64_t transfer_flags) {
         GifBuilder packet;
-        packet.image(block, 1, gs::kPsmct32, 4, 4, pixels, transfer_flags);
+        packet.image(kBlock, 1, gs::kPsmct32, 4, 4, pixels, transfer_flags);
         packet.ad(
-            {{gs::kTex0_1, openrac::test::tex0(block, 1, gs::kPsmct24, 2, 2, true)},
+            {{gs::kTex0_1, openrac::test::tex0(kBlock, 1, gs::kPsmct24, 2, 2, true)},
              {gs::kAlpha1, 0x2000000064},
              {gs::kPrim, prim(gs::PrimKind::Sprite, false, true, true, true)},
              {gs::kXyz2, xyz2(0, 0, 0)},
@@ -716,11 +784,11 @@ void test_generated_texture_export() {
 }
 
 // Checks that an uploaded texture is sampled by a sprite, also when sent inside a VIF stream.
-void textures_and_vif() {
+void test_textures_and_vif() {
     TexturePool textures;
     GifInterpreter gif(textures);
     GifBuilder b;
-    std::vector<std::uint8_t> pixels(4 * 4 * 4, 0x40);
+    const std::vector<std::uint8_t> pixels(std::size_t{4} * 4 * 4, 0x40);
 
     b.image(0x800, 1, gs::kPsmct32, 4, 4, pixels);
     b.ad(
@@ -765,11 +833,11 @@ void textures_and_vif() {
 // pixels along its edges would blend in the texture's other side (the multiplayer loading screen's
 // frame, four quarters meeting at the middle, had a line down each seam). One that repeats it
 // keeps the repeat, each way on its own.
-void repeat_shown_once_is_clamped() {
+void test_repeat_shown_once_is_clamped() {
     TexturePool textures;
     GifInterpreter gif(textures);
     GifBuilder b;
-    std::vector<std::uint8_t> pixels(4 * 4 * 4, 0x40);
+    const std::vector<std::uint8_t> pixels(std::size_t{4} * 4 * 4, 0x40);
 
     b.image(0x800, 1, gs::kPsmct32, 4, 4, pixels);
     b.ad(
@@ -793,12 +861,12 @@ void repeat_shown_once_is_clamped() {
 // A movie's picture (TexturePool::set_picture) under Going Commando's strips: their TEX0 is
 // 1024 x 1024 at the picture's block, as wide a buffer, over the 512 x 512 picture. A strip draws
 // the picture's texture (not nothing), its coordinates over the picture's size.
-void movie_picture_strips() {
+void test_movie_picture_strips() {
     TexturePool textures;
     GifInterpreter gif(textures);
     GifBuilder b;
     constexpr std::uint32_t kBlock = 0x2000;
-    std::vector<std::uint8_t> pixels(512 * 512 * 4, 0x40);
+    std::vector<std::uint8_t> pixels(std::size_t{512} * 512 * 4, 0x40);
 
     textures.set_picture(kBlock, 8, 512, 512, pixels);
     b.ad(
@@ -829,7 +897,7 @@ void movie_picture_strips() {
 
 // A block the game drew into off-screen, then uploaded a texture to (its 2D pages reuse that
 // memory): a draw of the texture reads the upload, not the old target.
-void offscreen_then_upload() {
+void test_offscreen_then_upload() {
     TexturePool textures;
     GifInterpreter gif(textures);
     GifBuilder b;
@@ -845,7 +913,7 @@ void offscreen_then_upload() {
          {gs::kXyz2, xyz2(16, 16, 0)},
          {gs::kFrame1, frame}}
     );
-    std::vector<std::uint8_t> texels(4 * 4 * 4, 0x40);
+    const std::vector<std::uint8_t> texels(std::size_t{4} * 4 * 4, 0x40);
 
     b.image(kBlock, 1, gs::kPsmct32, 4, 4, texels);
     b.ad(
@@ -874,12 +942,12 @@ void offscreen_then_upload() {
 // The game names a block in FRAME (its register sets name a panel's target whether or not that
 // panel is drawn) where a texture of its already is: with nothing drawn there, the block is still
 // that texture.
-void frame_named_without_draw() {
+void test_frame_named_without_draw() {
     TexturePool textures;
     GifInterpreter gif(textures);
     GifBuilder b;
     constexpr std::uint32_t kBlock = 0x2000;
-    std::vector<std::uint8_t> texels(4 * 4 * 4, 0x40);
+    const std::vector<std::uint8_t> texels(std::size_t{4} * 4 * 4, 0x40);
 
     b.image(kBlock, 1, gs::kPsmct32, 4, 4, texels);
     b.ad(
@@ -905,7 +973,7 @@ void frame_named_without_draw() {
 }
 
 // An upload that starts below an off-screen target and runs over it: what was drawn there is gone.
-void upload_over_offscreen() {
+void test_upload_over_offscreen() {
     TexturePool textures;
     GifInterpreter gif(textures);
     GifBuilder b;
@@ -920,7 +988,7 @@ void upload_over_offscreen() {
          {gs::kXyz2, xyz2(16, 16, 0)},
          {gs::kFrame1, std::uint64_t{8} << 16}}
     );
-    std::vector<std::uint8_t> texels(256 * 128 * 4, 0x40);
+    const std::vector<std::uint8_t> texels(std::size_t{256} * 128 * 4, 0x40);
 
     b.image(kBase, 4, gs::kPsmct32, 256, 128, texels);
     b.ad(
@@ -946,14 +1014,14 @@ void upload_over_offscreen() {
 }
 
 // A texture in the pages under the 448-line draw buffer (line 448 on) is a texture, not the frame.
-void texture_under_draw_buffer() {
+void test_texture_under_draw_buffer() {
     TexturePool textures;
     GifInterpreter gif(textures);
     GifBuilder b;
 
     set_draw_buffer_block(0x1000, 448);
     const std::uint32_t block = 0x1000 + 14 * 8 * 32;  // page row 14: line 448
-    std::vector<std::uint8_t> texels(4 * 4 * 4, 0x40);
+    const std::vector<std::uint8_t> texels(std::size_t{4} * 4 * 4, 0x40);
 
     b.ad({{gs::kFrame1, std::uint64_t{0x1000 / 32} | (std::uint64_t{8} << 16)}});
     b.image(block, 1, gs::kPsmct32, 4, 4, texels);
@@ -980,7 +1048,7 @@ void texture_under_draw_buffer() {
 // The frame drawn into an off-screen target (Going Commando's frame copy, which the Aranos Prison
 // energy fields refract): on a target wider than the game's picture, the copy is of the picture,
 // the target's middle, where the world draws the game's view; on a 4:3 target, the whole frame.
-void frame_copy_of_the_picture() {
+void test_frame_copy_of_the_picture() {
     TexturePool textures;
 
     auto span = [&](float picture) {
@@ -1023,7 +1091,7 @@ void frame_copy_of_the_picture() {
 // each point's place in the picture, sits in the top-left quarter of a target of
 // kOffscreenPixels, its first row on top. Sampled with the copy's own coordinates, the haze drew
 // black squares with an upside-down corner of the picture in them.
-void offscreen_target_coordinates() {
+void test_offscreen_target_coordinates() {
     const std::uint64_t copy = openrac::test::tex0(0x3300, 4, gs::kPsmct16, 8, 8, true);
 
     const auto at = [&](float s, float t, float want_s, float want_t) {
@@ -1046,7 +1114,7 @@ void offscreen_target_coordinates() {
 // window draws it from a native snapshot of its own target, first row at the bottom, the game's
 // picture in the middle of a wider target; never from the chip's frame copy, which on the
 // recorder's frames held no world: the haze drew black boxes.
-void frame_copy_strips() {
+void test_frame_copy_strips() {
     // The game's two frame-copy shapes (rac3-pal profile.cpp, frame_copy_texture): 256 x 256 and
     // 64 x 64 PSMCT16, TCC, no CLUT, over any block.
     CHECK(
@@ -1099,7 +1167,7 @@ void frame_copy_strips() {
 // Each mask and frame-copy pair of the heat haze becomes one round patch of the native haze (its
 // centre, half the square's side, the mask's alpha as its strength); the pair is left out of the
 // strips. A frame-copy strip with no mask over the same corners stays, and so do the others.
-void frame_copy_haze_patches() {
+void test_frame_copy_haze_patches() {
     const auto square = [](std::vector<EffectVertex>& v, float x, float z, std::uint32_t alpha) {
         const auto first = static_cast<std::uint32_t>(v.size());
         // A square of side 2 around (x, 0, z), as a strip.
@@ -1149,37 +1217,9 @@ void frame_copy_haze_patches() {
     }
 }
 
-// Weights the GS takes above 1 (As, FIX up to 0xFF) go to the shader, and the strips' TEST keeps
-// a layer that writes no Z (Oltanis's ice) out of the liquids.
-void blend_weights() {
-    using openrac::test::alpha_reg;
-    const auto blend = [](std::uint64_t bits) {
-        return translate_blend(gs::Alpha::decode(bits));
-    };
-    const GlBlend add_as = blend(alpha_reg(0, 2, 0, 1));  // Cs * As + Cd
-
-    CHECK(add_as.source_scale == SourceScale::Alpha && add_as.src == 1u && add_as.dst == 1u);
-    const GlBlend add_fix = blend(alpha_reg(0, 2, 2, 1, 0xC0));  // Cs * FIX + Cd, FIX 1.5
-
-    CHECK(add_fix.source_scale == SourceScale::Fix && add_fix.fix == 1.5f && add_fix.exact);
-    const GlBlend sub_fix = blend(alpha_reg(2, 0, 2, 1, 0xA0));  // Cd - Cs * FIX
-
-    CHECK(sub_fix.source_scale == SourceScale::Fix && sub_fix.equation == 0x800Bu);
-    // FIX at or below 1 keeps GL's constant. (Cs - Cd) As + Cd: Cs As from the shader, cut as the
-    // chip cuts it (a menu panel's 45 at As 0x60 over black is 33, not 34).
-    CHECK(blend(alpha_reg(0, 2, 2, 1, 0x80)).source_scale == SourceScale::None);
-    const GlBlend over = blend(alpha_reg(0, 1, 0, 1));
-
-    CHECK(over.source_scale == SourceScale::Over && over.src == 1u && over.dst == 0x0303u);
-    CHECK(!blend(alpha_reg(0, 1, 2, 1, 0xC0)).exact);  // (Cs - Cd) FIX + Cd beyond 1
-    // Cd (As + 1), Maktar's arena curtain (0x49): As written as the colour, DST_COLOR + ONE.
-    const GlBlend brighten = blend(alpha_reg(1, 2, 0, 1));
-
-    CHECK(brighten.source_scale == SourceScale::WeightAlpha && brighten.src == 0x0306u);
-    CHECK(brighten.dst == 1u && brighten.equation == 0x8006u && brighten.exact);
-    CHECK(blend(alpha_reg(1, 2, 2, 1, 0x40)).source_scale == SourceScale::WeightFix);
-    CHECK(!blend(alpha_reg(1, 2, 2, 1, 0xC0)).exact);  // Cd (FIX + 1) beyond 2
-
+// Checks that the strips' TEST keeps a layer that writes no Z out of the liquids, and which
+// strips drawn before the world's mobys write Z.
+void check_liquid_strips() {
     CHECK(liquid_strip(0x8000000064ull, 0));         // no TEST seen: a sea, as before
     CHECK(liquid_strip(0x8000000064ull, 0x5360B));   // Z written where As >= 0x60
     CHECK(!liquid_strip(0x8000000064ull, 0x513F1));  // NEVER, FB_ONLY: no Z
@@ -1223,9 +1263,43 @@ void blend_weights() {
     CHECK(before_mobys_writes_z(solid));  // a solid strip, as the liquids' pass drew it before
 }
 
+// Weights the GS takes above 1 (As, FIX up to 0xFF) go to the shader, and the strips' TEST keeps
+// a layer that writes no Z (Oltanis's ice) out of the liquids.
+void test_blend_weights() {
+    using openrac::test::alpha_reg;
+    const auto blend = [](std::uint64_t bits) {
+        return translate_blend(gs::Alpha::decode(bits));
+    };
+    const GlBlend add_as = blend(alpha_reg(0, 2, 0, 1));  // Cs * As + Cd
+
+    CHECK(add_as.source_scale == SourceScale::Alpha && add_as.src == 1u && add_as.dst == 1u);
+    const GlBlend add_fix = blend(alpha_reg(0, 2, 2, 1, 0xC0));  // Cs * FIX + Cd, FIX 1.5
+
+    CHECK(add_fix.source_scale == SourceScale::Fix && add_fix.fix == 1.5f && add_fix.exact);
+    const GlBlend sub_fix = blend(alpha_reg(2, 0, 2, 1, 0xA0));  // Cd - Cs * FIX
+
+    CHECK(sub_fix.source_scale == SourceScale::Fix && sub_fix.equation == 0x800Bu);
+    // FIX at or below 1 keeps GL's constant. (Cs - Cd) As + Cd: Cs As from the shader, cut as the
+    // chip cuts it (a menu panel's 45 at As 0x60 over black is 33, not 34).
+    CHECK(blend(alpha_reg(0, 2, 2, 1, 0x80)).source_scale == SourceScale::None);
+    const GlBlend over = blend(alpha_reg(0, 1, 0, 1));
+
+    CHECK(over.source_scale == SourceScale::Over && over.src == 1u && over.dst == 0x0303u);
+    CHECK(!blend(alpha_reg(0, 1, 2, 1, 0xC0)).exact);  // (Cs - Cd) FIX + Cd beyond 1
+    // Cd (As + 1), Maktar's arena curtain (0x49): As written as the colour, DST_COLOR + ONE.
+    const GlBlend brighten = blend(alpha_reg(1, 2, 0, 1));
+
+    CHECK(brighten.source_scale == SourceScale::WeightAlpha && brighten.src == 0x0306u);
+    CHECK(brighten.dst == 1u && brighten.equation == 0x8006u && brighten.exact);
+    CHECK(blend(alpha_reg(1, 2, 2, 1, 0x40)).source_scale == SourceScale::WeightFix);
+    CHECK(!blend(alpha_reg(1, 2, 2, 1, 0xC0)).exact);  // Cd (FIX + 1) beyond 2
+
+    check_liquid_strips();
+}
+
 // Checks that effect strips and quads count as opaque only when their alpha, test and texture say
 // so.
-void opaque_effects() {
+void test_opaque_effects() {
     const std::array<EffectVertex, 3> vertices{
         {{.rgba = 0x80808080}, {.rgba = 0x80808080}, {.rgba = 0x80808080}}
     };
@@ -1276,10 +1350,8 @@ void opaque_effects() {
     CHECK(!opaque_effect_quad(quad));
 }
 
-}  // namespace
-
 // The frame recorder's blends (draw_state.h BlendMode) are the GS blends the games use, to GL.
-void native_blends() {
+void test_native_blends() {
     using openrac::test::alpha_reg;
     const auto same = [](const GlBlend& a, const GlBlend& b) {
         return a.src == b.src && a.dst == b.dst && a.equation == b.equation
@@ -1317,7 +1389,7 @@ void native_blends() {
 
 // A recorded frame with no packets: its commands become draws in call order, with native state
 // (a fill and a flat item of the same state would share one draw).
-void recorded_frame_without_packets() {
+void test_recorded_frame_without_packets() {
     TexturePool textures;
     GifInterpreter gif(textures);
     FrameRecording r;
@@ -1332,7 +1404,8 @@ void recorded_frame_without_packets() {
     UiItem flat;
 
     flat.flags = kUiItemFlat | kUiItemShaded;
-    const float xs[4] = {0, 512, 0, 512}, ys[4] = {0, 0, 448, 448};
+    const float xs[4] = {0, 512, 0, 512};
+    const float ys[4] = {0, 0, 448, 448};
 
     // The item's four corners: the whole 512 x 448 screen.
     for (int i = 0; i < 4; ++i) {
@@ -1380,7 +1453,7 @@ void recorded_frame_without_packets() {
 
 // A recorded screen effect is a draw of no vertices of its own, with the game's values, between
 // the draws before and after it; what is drawn after it starts a draw of its own.
-void recorded_screen_effect() {
+void test_recorded_screen_effect() {
     TexturePool textures;
     GifInterpreter gif(textures);
     FrameRecording r;
@@ -1428,7 +1501,7 @@ void recorded_screen_effect() {
 // packet's fill does: the pause menu's darkening runs from -0.5 to 511.5 and -0.5 to 447.5, and
 // drawn there it left a line of the undarkened world along the right and bottom. Edges inside the
 // screen stay where they are, and so does a textured item.
-void flat_item_to_the_edges() {
+void test_flat_item_to_the_edges() {
     TexturePool textures;
 
     auto corners = [&](float x0, float y0, float x1, float y1, std::uint32_t flags) {
@@ -1436,7 +1509,8 @@ void flat_item_to_the_edges() {
         FrameRecording r;
         UiItem quad;
         quad.flags = flags;
-        const float xs[4] = {x0, x1, x0, x1}, ys[4] = {y0, y0, y1, y1};
+        const float xs[4] = {x0, x1, x0, x1};
+        const float ys[4] = {y0, y0, y1, y1};
 
         // The item's four corners.
         for (int i = 0; i < 4; ++i) {
@@ -1468,7 +1542,7 @@ void flat_item_to_the_edges() {
 
 // A 2D item after a packet that drew in context 2 into an off-screen buffer (Up Your Arsenal's
 // frame copy) goes where context 1 draws: the frame, not that buffer.
-void item_after_context_two() {
+void test_item_after_context_two() {
     TexturePool textures;
     GifInterpreter gif(textures);
     GifBuilder b;
@@ -1494,7 +1568,8 @@ void item_after_context_two() {
     UiItem flat;
 
     flat.flags = kUiItemFlat;
-    const float xs[4] = {0, 512, 0, 512}, ys[4] = {0, 0, 448, 448};
+    const float xs[4] = {0, 512, 0, 512};
+    const float ys[4] = {0, 0, 448, 448};
 
     // The item's four corners: the whole 512 x 448 screen.
     for (int i = 0; i < 4; ++i) {
@@ -1522,24 +1597,27 @@ void item_after_context_two() {
     }
 }
 
+// Returns the VIF stream of three NOPs and a DIRECT code that carries the GIF packets of `b`.
+std::vector<std::uint8_t> direct(const GifBuilder& b) {
+    std::vector<std::uint8_t> v(12, 0);
+    const std::uint32_t code = 0x50000000u | static_cast<std::uint32_t>(b.bytes.size() / 16);
+
+    // The DIRECT code's four bytes, least significant first, after the three NOPs.
+    for (int i = 0; i < 4; ++i) {
+        v.push_back(static_cast<std::uint8_t>(code >> (8 * i)));
+    }
+
+    v.insert(v.end(), b.bytes.begin(), b.bytes.end());
+
+    return v;
+}
+
 // Recorded commands spliced into a stream: before the DIRECT at their offset, after what came
 // before it; those past the stream's end at finish_commands.
-void recorded_splices_in_a_stream() {
+void test_recorded_splices_in_a_stream() {
     TexturePool textures;
     GifInterpreter gif(textures);
 
-    const auto direct = [](const GifBuilder& b) {
-        std::vector<std::uint8_t> v(12, 0);
-        const std::uint32_t code = 0x50000000u | static_cast<std::uint32_t>(b.bytes.size() / 16);
-
-        // The DIRECT code's four bytes, least significant first, after the three NOPs.
-        for (int i = 0; i < 4; ++i) {
-            v.push_back(static_cast<std::uint8_t>(code >> (8 * i)));
-        }
-
-        v.insert(v.end(), b.bytes.begin(), b.bytes.end());
-        return v;
-    };
     GifBuilder one;
 
     one.ad(
@@ -1579,22 +1657,10 @@ void recorded_splices_in_a_stream() {
 
 // A recorded panel takes the game's own packets between its begin and end (the draw environment
 // they name is only a GS block), and a texture at that block samples the panel afterwards.
-void recorded_panel_takes_the_streams() {
+void test_recorded_panel_takes_the_streams() {
     TexturePool textures;
     GifInterpreter gif(textures);
 
-    const auto direct = [](const GifBuilder& b) {
-        std::vector<std::uint8_t> v(12, 0);
-        const std::uint32_t code = 0x50000000u | static_cast<std::uint32_t>(b.bytes.size() / 16);
-
-        // The DIRECT code's four bytes, least significant first, after the three NOPs.
-        for (int i = 0; i < 4; ++i) {
-            v.push_back(static_cast<std::uint8_t>(code >> (8 * i)));
-        }
-
-        v.insert(v.end(), b.bytes.begin(), b.bytes.end());
-        return v;
-    };
     constexpr std::uint32_t kBlock = 0x2000;
     GifBuilder inside;
 
@@ -1647,8 +1713,6 @@ void recorded_panel_takes_the_streams() {
     }
 }
 
-namespace {
-
 // A synthetic flat HUD element needs neither an image nor a graphics packet to be recorded.
 UiItem placed_item(const std::array<float, 4>& rect, std::uint32_t place, float side) {
     UiItem item;
@@ -1665,7 +1729,7 @@ UiItem placed_item(const std::array<float, 4>& rect, std::uint32_t place, float 
 }
 
 // Overlapping HUD parts move together, while centred and unplaced items keep their positions.
-void recorded_native_hud_placement() {
+void test_recorded_native_hud_placement() {
     TexturePool textures;
     GifInterpreter gif(textures);
     FrameRecording r;
@@ -1718,12 +1782,29 @@ void recorded_native_hud_placement() {
     CHECK(near(gif.vertices()[0].x, shifted));
 }
 
-}  // namespace
+// Checks that the text frame drawn by `gif` became one fan around the middle, from the bars'
+// outer edges.
+void check_the_fan(const GifInterpreter& gif) {
+    // 4 corners of 8 steps and their closing step: 36 triangles around the middle.
+    CHECK(gif.vertices().size() == std::size_t{36} * 3);
+    float least = 1.0f;
+    float most = -1.0f;
+
+    // The fan's leftmost and rightmost x.
+    for (const DirectVertex& v : gif.vertices()) {
+        least = std::min(least, v.x);
+        most = std::max(most, v.x);
+    }
+
+    // From the bars' outer edges: 96 to 304 of 512 pixels.
+    CHECK(near(least, 96.0f / 256.0f - 1.0f));
+    CHECK(near(most, 304.0f / 256.0f - 1.0f));
+}
 
 // The seven flat rectangles of a bevelled text frame (rac1's DrawUIFrame) are drawn as one
 // rectangle with round corners: a fan of triangles around the middle, none of them overlapping.
 // Seven rectangles in another shape stay as they are.
-void text_frame_corners_are_round() {
+void test_text_frame_corners_are_round() {
     const auto strip = [](GifBuilder& b, double top, double bottom, double left, double right) {
         const std::uint64_t kind = prim(gs::PrimKind::TriangleStrip, false, false, true);
         b.ad(
@@ -1741,7 +1822,10 @@ void text_frame_corners_are_round() {
         TexturePool textures;
         GifInterpreter gif(textures);
         GifBuilder b;
-        const double top = 100, bottom = 140, left = 100, right = 300;
+        const double top = 100;
+        const double bottom = 140;
+        const double left = 100;
+        const double right = 300;
 
         strip(b, top, bottom, left, right);
         strip(b, top + 1, bottom - 1, left - 2, left);
@@ -1754,32 +1838,38 @@ void text_frame_corners_are_round() {
 
         // The frame's shape becomes the fan; any other stays seven rectangles.
         if (frame) {
-            // 4 corners of 8 steps and their closing step: 36 triangles around the middle.
-            CHECK(gif.vertices().size() == 36 * 3);
-            float least = 1.0f;
-            float most = -1.0f;
-
-            // The fan's leftmost and rightmost x.
-            for (const DirectVertex& v : gif.vertices()) {
-                least = std::min(least, v.x);
-                most = std::max(most, v.x);
-            }
-
-            // From the bars' outer edges: 96 to 304 of 512 pixels.
-            CHECK(near(least, 96.0f / 256.0f - 1.0f));
-            CHECK(near(most, 304.0f / 256.0f - 1.0f));
-        } else {
-            // One step out of place: the seven rectangles stay, two triangles each.
-            CHECK(gif.vertices().size() == 7 * 6);
+            check_the_fan(gif);
+            continue;
         }
+
+        // One step out of place: the seven rectangles stay, two triangles each.
+        CHECK(gif.vertices().size() == std::size_t{7} * 6);
     }
+}
+
+// Checks the residual sprite at depth `bar`, the two depth rectangles and the plain fill drawn
+// by `gif`: their depth and state.
+void check_the_depth_draws(const GifInterpreter& gif, std::uint32_t bar) {
+    const float residual = gif.vertices()[0].z;
+
+    CHECK(residual == static_cast<float>(static_cast<double>(bar) / 16777215.0 * 2.0 - 1.0));
+    CHECK(gif.vertices()[6].z == residual && gif.vertices()[11].z == residual);
+    CHECK(gif.vertices()[12].z < residual);
+    const DirectState& bars = gif.draws()[1].state;
+
+    CHECK(bars.depth.enabled && bars.depth.compare == DepthCompare::GreaterEqual);
+    CHECK(bars.depth_write && bars.colour_writes == kWriteColour);
+    CHECK(!bars.blend.enabled && !bars.textured && gif.draws()[1].count == 12);
+    const DirectState& fill = gif.draws()[2].state;
+
+    CHECK(!fill.depth.enabled && !fill.depth_write);
 }
 
 // A depth rectangle (openrac_frame_fill_depth, the letterbox bars) after a residual draw at the
 // same 24-bit depth takes that draw's depth exactly, tests greater-or-equal and writes it, as the
 // bars' packet did; one at the 2D frames' lower depth lies behind it. A plain fill still neither
 // tests nor writes depth.
-void recorded_depth_fill_takes_the_residual_depth() {
+void test_recorded_depth_fill_takes_the_residual_depth() {
     constexpr std::uint32_t kBar = 0xFFFFF3;    // draw_letterbox_bars' vertices
     constexpr std::uint32_t kFrame = 0xFFFFF0;  // DrawRectOverlay's vertices
     constexpr int kDepth24 = 24;
@@ -1829,19 +1919,7 @@ void recorded_depth_fill_takes_the_residual_depth() {
 
     // Their depth and state, when all of them are there.
     if (gif.draws().size() == 3 && gif.vertices().size() == 24) {
-        const float residual = gif.vertices()[0].z;
-
-        CHECK(residual == static_cast<float>(static_cast<double>(kBar) / 16777215.0 * 2.0 - 1.0));
-        CHECK(gif.vertices()[6].z == residual && gif.vertices()[11].z == residual);
-        CHECK(gif.vertices()[12].z < residual);
-        const DirectState& bars = gif.draws()[1].state;
-
-        CHECK(bars.depth.enabled && bars.depth.compare == DepthCompare::GreaterEqual);
-        CHECK(bars.depth_write && bars.colour_writes == kWriteColour);
-        CHECK(!bars.blend.enabled && !bars.textured && gif.draws()[1].count == 12);
-        const DirectState& fill = gif.draws()[2].state;
-
-        CHECK(!fill.depth.enabled && !fill.depth_write);
+        check_the_depth_draws(gif, kBar);
     }
 }
 
@@ -1919,6 +1997,33 @@ void test_recorded_screen_scissor() {
     }
 }
 
+// Checks that `gif` keeps the scissor `clip` empty for a fill, without dropping the draw.
+void check_empty_scissor(GifInterpreter& gif, const std::array<float, 4>& clip) {
+    gif.clear();
+    FrameRecording recording;
+    FrameCommand scissor;
+
+    scissor.op = FrameOp::Scissor;
+    scissor.whole = false;
+    scissor.rect = clip;
+    FrameCommand fill;
+
+    fill.op = FrameOp::Fill;
+    recording.commands = {scissor, fill};
+    const std::vector<FrameSplice> splices{{0, 0}, {0, 1}};
+
+    gif.set_commands(&recording, splices, 0);
+    gif.finish_commands();
+    CHECK(gif.draws().size() == 1);
+
+    // Empty inclusive bounds become a zero-sized GPU scissor, without dropping the draw record.
+    if (gif.draws().size() == 1) {
+        const PixelRect& bounds = gif.draws()[0].state.scissor;
+
+        CHECK(bounds.x1 < bounds.x0 || bounds.y1 < bounds.y0);
+    }
+}
+
 // Keeps off-target, inverted and non-finite scissors empty instead of drawing an edge pixel.
 void test_empty_recorded_scissors() {
     TexturePool textures;
@@ -1933,29 +2038,7 @@ void test_empty_recorded_scissors() {
 
     // Each malformed input is isolated from the preceding frame's scissor.
     for (const auto& clip : clips) {
-        gif.clear();
-        FrameRecording recording;
-        FrameCommand scissor;
-
-        scissor.op = FrameOp::Scissor;
-        scissor.whole = false;
-        scissor.rect = clip;
-        FrameCommand fill;
-
-        fill.op = FrameOp::Fill;
-        recording.commands = {scissor, fill};
-        const std::vector<FrameSplice> splices{{0, 0}, {0, 1}};
-
-        gif.set_commands(&recording, splices, 0);
-        gif.finish_commands();
-        CHECK(gif.draws().size() == 1);
-
-        // Empty inclusive bounds become a zero-sized GPU scissor, without dropping the draw record.
-        if (gif.draws().size() == 1) {
-            const PixelRect& bounds = gif.draws()[0].state.scissor;
-
-            CHECK(bounds.x1 < bounds.x0 || bounds.y1 < bounds.y0);
-        }
+        check_empty_scissor(gif, clip);
     }
 }
 
@@ -1979,6 +2062,8 @@ void test_prepared_view_effect_is_not_replayed_on_composite() {
     FrameRecording recording = recorder.open();
     std::vector<FrameSplice> splices;
 
+    splices.reserve(recording.commands.size());
+
     // This native-only submission reaches every command, without any graphics packets.
     for (std::uint32_t n = 0; n < recording.commands.size(); ++n) {
         splices.push_back({0, n});
@@ -2000,47 +2085,49 @@ void test_prepared_view_effect_is_not_replayed_on_composite() {
     }
 }
 
+}  // namespace
+
 int main() {
-    blend_weights();
-    item_after_context_two();
-    recorded_screen_effect();
-    opaque_effects();
-    sprite();
-    whole_target_marker();
+    test_blend_weights();
+    test_item_after_context_two();
+    test_recorded_screen_effect();
+    test_opaque_effects();
+    test_sprite();
+    test_whole_target_marker();
     test_unclipped_markers_keep_the_place_but_not_the_cut();
     test_a_new_frame_starts_outside_the_unclipped_markers();
-    strips_and_kicks();
-    packed_and_reglist();
-    draw_groups();
-    no_sample_no_pixel();
-    fill_to_the_edges();
-    fill_over_the_world();
-    scissor_of_a_shorter_buffer();
-    textures_and_vif();
-    repeat_shown_once_is_clamped();
-    movie_picture_strips();
+    test_strips_and_kicks();
+    test_packed_and_reglist();
+    test_draw_groups();
+    test_no_sample_no_pixel();
+    test_fill_to_the_edges();
+    test_fill_over_the_world();
+    test_scissor_of_a_shorter_buffer();
+    test_textures_and_vif();
+    test_repeat_shown_once_is_clamped();
+    test_movie_picture_strips();
     test_empty_alpha_draw_export();
     test_generated_texture_export();
-    offscreen_then_upload();
-    frame_named_without_draw();
-    upload_over_offscreen();
-    texture_under_draw_buffer();
-    frame_copy_of_the_picture();
-    offscreen_target_coordinates();
-    frame_copy_strips();
-    frame_copy_haze_patches();
-    native_blends();
-    recorded_frame_without_packets();
-    flat_item_to_the_edges();
-    recorded_splices_in_a_stream();
-    recorded_panel_takes_the_streams();
-    recorded_native_hud_placement();
-    recorded_depth_fill_takes_the_residual_depth();
-    text_frame_corners_are_round();
+    test_offscreen_then_upload();
+    test_frame_named_without_draw();
+    test_upload_over_offscreen();
+    test_texture_under_draw_buffer();
+    test_frame_copy_of_the_picture();
+    test_offscreen_target_coordinates();
+    test_frame_copy_strips();
+    test_frame_copy_haze_patches();
+    test_native_blends();
+    test_recorded_frame_without_packets();
+    test_flat_item_to_the_edges();
+    test_recorded_splices_in_a_stream();
+    test_recorded_panel_takes_the_streams();
+    test_recorded_native_hud_placement();
+    test_recorded_depth_fill_takes_the_residual_depth();
+    test_text_frame_corners_are_round();
     test_recorded_panel_scissor();
     test_recorded_screen_scissor();
     test_empty_recorded_scissors();
-    recorded_native_hud_placement();
+    test_recorded_native_hud_placement();
     test_prepared_view_effect_is_not_replayed_on_composite();
 
     return openrac::test::result();

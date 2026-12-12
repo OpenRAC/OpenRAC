@@ -6,6 +6,7 @@
 
 #include <cmath>
 #include <cstdio>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -70,40 +71,13 @@ TouchAction act(std::string id, std::uint16_t press, TouchSize size = TouchSize:
 }
 
 // Returns the pad's bit of button `b`.
-constexpr auto bit = [](Button b) {
+constexpr std::uint16_t bit(Button b) {
     return static_cast<std::uint16_t>(b);
-};
+}
 
-// The Arc style: the game's actions as buttons, in the corner first, changing with its context.
-void arc_style() {
-    TouchPad touch;
-
-    touch.set_aspect(2.0f);
-    std::vector<TouchAction> foot = {
-        act("jump", bit(Button::Cross), TouchSize::Large),
-        act("fire", bit(Button::Circle)),
-        act("dash", bit(Button::R1), TouchSize::Small),
-    };
-    foot[2].then = bit(Button::Cross);
-    TouchAction swing = act("swing", bit(Button::Circle));
-
-    swing.when = "swing_target";
-    swing.side = TouchSide::Hint;
-    foot.push_back(swing);
-    touch.set_actions(foot);
-    CHECK(action(touch, "jump") == nullptr);  // the Classic style shows the DualShock's buttons
-    touch.set_style(TouchStyle::Arc);
-    const TouchControl* jump = action(touch, "jump");
-    const TouchControl* fire = action(touch, "fire");
-
-    CHECK(jump != nullptr && fire != nullptr && action(touch, "swing") == nullptr);
-    // The first and largest in the corner, at the lower right.
-    CHECK(jump->x > fire->x && jump->radius > fire->radius && jump->y > 0.6f);
-    CHECK(read(touch).buttons == Pad{}.buttons);
-    touch.finger_down(1, jump->x, jump->y);
-    CHECK(read(touch).held(Button::Cross) && !read(touch).held(Button::Circle));
-    touch.finger_up(1);
-
+// Checks that a combination presses its first button at once and the second a moment later,
+// also for a tap quicker than the delay.
+void check_arc_combination(TouchPad& touch) {
     // A combination: its first button at once, the second a moment later, both while held.
     const TouchControl* dash = action(touch, "dash");
 
@@ -127,13 +101,18 @@ void arc_style() {
     CHECK(read(touch).held(Button::R1) && read(touch).held(Button::Cross));
     touch.idle(2000 + TouchPad::kThenDelayMs + TouchPad::kThenHoldMs);
     CHECK(!read(touch).held(Button::R1) && !read(touch).held(Button::Cross));
+}
 
+// Checks that a hint brings its button up, and that a change of context waits for a held button
+// and keeps a thumb on the stick, with `foot` the on-foot actions.
+void check_arc_context_changes(TouchPad& touch, const std::vector<TouchAction>& foot) {
     // A hint brings its button up; with no finger on a button the change is at once.
     touch.set_actions(foot, {"swing_target"});
     CHECK(!touch.actions_waiting() && action(touch, "swing") != nullptr);
 
     // Another context while a finger holds a button: the old set stays until it lifts.
-    jump = action(touch, "jump");
+    const TouchControl* jump = action(touch, "jump");
+
     touch.finger_down(3, jump->x, jump->y);
     touch.set_actions({act("boost", bit(Button::Cross), TouchSize::Large)});
     CHECK(touch.actions_waiting() && action(touch, "jump") != nullptr);
@@ -145,7 +124,7 @@ void arc_style() {
     );
 
     // A thumb on the stick keeps it through a change, where it is.
-    TouchControl stick = touch.controls()[0];
+    const TouchControl stick = touch.controls()[0];
 
     CHECK(stick.kind == TouchControl::Kind::LeftStick);
     touch.finger_down(4, stick.x, stick.y);
@@ -153,7 +132,11 @@ void arc_style() {
     touch.set_actions(foot);
     CHECK(action(touch, "jump") != nullptr && read(touch).left_x == 0xFF);
     touch.finger_up(4);
+}
 
+// Checks that a toggle holds its button between taps, lets go when its set goes, and that the
+// places beside the stick are given in order; leaves `look` and `strafe` shown.
+void check_arc_toggle_and_places(TouchPad& touch) {
     // A toggle: a tap holds it, another lets go.
     TouchAction look = act("look", bit(Button::L1), TouchSize::Small);
 
@@ -190,6 +173,41 @@ void arc_style() {
     touch.set_actions({look, strafe});
     CHECK(action(touch, "strafe")->group == TouchGroup::Left0);
     CHECK(action(touch, "look")->group == TouchGroup::Left1);
+}
+
+// The Arc style: the game's actions as buttons, in the corner first, changing with its context.
+void test_arc_style() {
+    TouchPad touch;
+
+    touch.set_aspect(2.0f);
+    std::vector<TouchAction> foot = {
+        act("jump", bit(Button::Cross), TouchSize::Large),
+        act("fire", bit(Button::Circle)),
+        act("dash", bit(Button::R1), TouchSize::Small),
+    };
+    foot[2].then = bit(Button::Cross);
+    TouchAction swing = act("swing", bit(Button::Circle));
+
+    swing.when = "swing_target";
+    swing.side = TouchSide::Hint;
+    foot.push_back(swing);
+    touch.set_actions(foot);
+    CHECK(action(touch, "jump") == nullptr);  // the Classic style shows the DualShock's buttons
+    touch.set_style(TouchStyle::Arc);
+    const TouchControl* jump = action(touch, "jump");
+    const TouchControl* fire = action(touch, "fire");
+
+    CHECK(jump != nullptr && fire != nullptr && action(touch, "swing") == nullptr);
+    // The first and largest in the corner, at the lower right.
+    CHECK(jump->x > fire->x && jump->radius > fire->radius && jump->y > 0.6f);
+    CHECK(read(touch).buttons == Pad{}.buttons);
+    touch.finger_down(1, jump->x, jump->y);
+    CHECK(read(touch).held(Button::Cross) && !read(touch).held(Button::Circle));
+    touch.finger_up(1);
+
+    check_arc_combination(touch);
+    check_arc_context_changes(touch, foot);
+    check_arc_toggle_and_places(touch);
 
     // Back to the Classic style: the DualShock's buttons again.
     touch.set_style(TouchStyle::Classic);
@@ -197,7 +215,7 @@ void arc_style() {
 }
 
 // The sets, as the game's files and mods write them.
-void action_sets() {
+void test_action_sets() {
     TouchActionSets sets;
     std::string error;
 
@@ -261,7 +279,7 @@ void action_sets() {
 
 // A finger held on a "stick" action pushes the left stick the way it slides, and keeps the action
 // held off its button; a menu's context shows the d-pad in the stick's place.
-void steer_and_dpad() {
+void test_steer_and_dpad() {
     TouchPad touch;
 
     touch.set_aspect(2.0f);
@@ -308,7 +326,7 @@ void steer_and_dpad() {
 }
 
 // A "press triangle" prompt's button stands in for quick select while its hint is up.
-void stand_in() {
+void test_stand_in() {
     TouchPad touch;
 
     touch.set_aspect(2.0f);
@@ -327,7 +345,9 @@ void stand_in() {
     const TouchControl* q = action(touch, "quick");
 
     CHECK(q != nullptr && action(touch, "enter") == nullptr);
-    const float x = q->x, y = q->y, r = q->radius;
+    const float x = q->x;
+    const float y = q->y;
+    const float r = q->radius;
 
     touch.set_actions(foot, {"board"});
     const TouchControl* e = action(touch, "enter");
@@ -346,7 +366,7 @@ void stand_in() {
 }
 
 // An action with its own arc place keeps it whatever comes before it; the rest fill the free ones.
-void own_place() {
+void test_own_place() {
     TouchPad touch;
 
     touch.set_aspect(2.0f);
@@ -516,6 +536,8 @@ void test_the_arc_places_run_out() {
     touch.set_style(TouchStyle::Arc);
     std::vector<TouchAction> actions;
 
+    actions.reserve(9);
+
     // Nine arc actions, one more than the arc has places for.
     for (int i = 0; i < 9; ++i) {
         actions.push_back(act("a" + std::to_string(i), bit(Button::Cross)));
@@ -591,7 +613,7 @@ void test_arc_buttons_from_unusual_actions() {
     TouchAction then = act("then", 0);
 
     then.then = bit(Button::Square);
-    TouchAction none = act("none", 0);
+    const TouchAction none = act("none", 0);
     TouchAction stand_in = act("in", bit(Button::Triangle));
 
     stand_in.when = "w";
@@ -742,6 +764,8 @@ void test_a_steering_finger_without_its_action_pushes_nothing() {
     touch.set_style(TouchStyle::Arc);
     std::vector<TouchAction> actions;
 
+    actions.reserve(8);
+
     // Seven arc actions, so the steering one is the eighth.
     for (int i = 0; i < 7; ++i) {
         actions.push_back(act("a" + std::to_string(i), bit(Button::Cross)));
@@ -791,9 +815,9 @@ void test_a_steering_finger_without_its_action_pushes_nothing() {
     CHECK(pad.left_x == Pad{}.left_x && pad.left_y == Pad{}.left_y);
 }
 
-}  // namespace
-
-int main() {
+// Checks that fingers press the buttons and push the stick, and that the pad shows while
+// used.
+void test_fingers_press_buttons_and_push_the_stick() {
     TouchPad touch;
 
     touch.set_aspect(16.0f / 9.0f);
@@ -849,7 +873,11 @@ int main() {
     CHECK(read(touch).buttons == Pad{}.buttons);
     touch.hide();
     CHECK(!touch.visible());
+}
 
+// Checks that a thumb in the lower left brings the stick to it, and the controls keep inside
+// the safe area.
+void test_the_stick_comes_to_the_thumb() {
     // A thumb in the lower left, away from the stick, brings the stick to it; lifted, it goes home.
     TouchPad floating;
 
@@ -877,7 +905,10 @@ int main() {
     CHECK(std::abs((circle_x - circle.x) * 2.0f - 0.1f) < 1e-5f);
     floating.set_aspect(2.4f);
     CHECK(std::abs((1.0f - circle.x) * 2.4f - (1.0f - circle_x) * 2.0f - 0.1f) < 1e-5f);
+}
 
+// Checks that the pad hides when left alone, and that a tap or a held finger keeps it.
+void test_the_pad_hides_when_left_alone() {
     // Left alone, the pad goes away; a tap that lifts within the frame still counts as a touch.
     TouchPad idle;
 
@@ -896,7 +927,11 @@ int main() {
     idle.idle(90000);
     idle.idle(200000);
     CHECK(idle.visible());
+}
 
+// Checks that the options button presses nothing of the game's and sits clear of Select and
+// Start.
+void test_the_options_button() {
     // The options button: nothing until the window has a drawer to open, then a press of its own,
     // none of the game's buttons, and no stick brought under it.
     TouchPad menu;
@@ -919,9 +954,11 @@ int main() {
     // Every menu control of the editing screen.
     for (std::size_t i = 0; i < menu.controls().size(); ++i) {
         // Only the menu controls are held while editing.
-        if (menu.controls()[i].kind == TouchControl::Kind::Menu) {
-            CHECK(menu.held(i));
+        if (menu.controls()[i].kind != TouchControl::Kind::Menu) {
+            continue;
         }
+
+        CHECK(menu.held(i));
     }
 
     // Clear of Select and Start beside it.
@@ -932,14 +969,13 @@ int main() {
         (start.x - options.x) * menu.aspect() - start.radius * start.stretch - options.radius;
     CHECK(gap > 0.05f * menu.scale());
     CHECK(select.x < options.x && options.x < start.x);
+}
 
+// Checks that a finger on the right turns `camera` as a held stick does, at the player's speed.
+void check_the_camera_finger(TouchPad& camera) {
     // No right stick drawn: a finger on the right of the screen, off the buttons, holds an
     // invisible one centred where it landed. Pushed, the camera turns for as long as it is held
     // there, as a stick held over does; it stops when the finger lifts.
-    TouchPad camera;
-
-    camera.set_aspect(2.0f);
-
     // No control the pad shows is the R3 button.
     for (const TouchControl& c : camera.controls()) {
         CHECK(c.kind != TouchControl::Kind::Button || c.button != Button::R3);
@@ -958,7 +994,8 @@ int main() {
         camera.idle(1016 + 16 * static_cast<std::uint64_t>(frame));  // held there a second
     }
 
-    pad = read(camera);
+    Pad pad = read(camera);
+
     CHECK(pad.right_x == 0xFF);
     CHECK(pad.right_y >= 0x7E && pad.right_y <= 0x82);
     CHECK(pad.buttons == Pad{}.buttons);
@@ -987,6 +1024,11 @@ int main() {
     camera.finger_move(4, 0.6f + 0.4f, 0.4f);
     CHECK(read(camera).camera_speed == 1.0f);
     camera.finger_up(4);
+}
+
+// Checks that a finger on a button of `camera` turns nothing, and the stick and the camera work
+// at once.
+void check_the_camera_beside_buttons(TouchPad& camera) {
     // A finger that lands on a button presses it and does not turn the camera, even dragged.
     const TouchControl& triangle = control(camera, TouchControl::Kind::Button, Button::Triangle);
 
@@ -994,7 +1036,8 @@ int main() {
     camera.idle(2000);
     camera.finger_move(2, triangle.x - 0.01f, triangle.y);
     camera.idle(2016);
-    pad = read(camera);
+    Pad pad = read(camera);
+
     CHECK(pad.held(Button::Triangle));
     CHECK(pad.right_x == kStickCentre);
     camera.finger_up(2);
@@ -1010,49 +1053,81 @@ int main() {
     pad = read(camera);
     CHECK(pad.left_y == 0x00);
     CHECK(pad.right_y > kStickCentre);
-    camera.release_all();
+}
 
+// Checks the invisible right stick a finger on the right of the screen holds.
+void test_a_finger_on_the_right_turns_the_camera() {
+    TouchPad camera;
+
+    camera.set_aspect(2.0f);
+    check_the_camera_finger(camera);
+    check_the_camera_beside_buttons(camera);
+    camera.release_all();
+}
+
+// Returns whether controls `a` and `b` of a pad of `aspect` do not overlap: round ones by their
+// centres' distance, stretched ones by their extents on either axis.
+bool apart(const TouchControl& a, const TouchControl& b, float aspect) {
+    const float dx = std::abs(a.x - b.x) * aspect;
+    const float dy = std::abs(a.y - b.y);
+    const bool round = a.stretch == 1.0f && b.stretch == 1.0f;
+
+    // Two round controls are apart by their centres' distance.
+    if (round) {
+        return std::hypot(dx, dy) >= a.radius + b.radius;
+    }
+
+    return dx >= a.radius * a.stretch + b.radius * b.stretch || dy >= a.radius + b.radius;
+}
+
+// Checks that control `i` of `all`, on a pad of `aspect`, covers none of the controls after it
+// outside its own group.
+void check_apart_from_later(std::span<const TouchControl> all, std::size_t i, float aspect) {
+    // Each control after the first of the pair.
+    for (std::size_t j = i + 1; j < all.size(); ++j) {
+        // A group's own controls are laid out together and may touch.
+        if (all[i].group == all[j].group) {
+            continue;
+        }
+
+        CHECK(apart(all[i], all[j], aspect));
+    }
+}
+
+// Checks that no control of a pad of `aspect` and `scale` covers another's, and that the shoulders
+// sit below the top edge.
+void check_the_shape(float aspect, float scale) {
+    TouchPad shape;
+
+    shape.set_aspect(aspect);
+    shape.set_scale(scale);
+    shape.set_menu_button(true);
+    const auto all = shape.controls();
+
+    // Each pair of controls once.
+    for (std::size_t i = 0; i < all.size(); ++i) {
+        check_apart_from_later(all, i, aspect);
+    }
+
+    const TouchControl& l1 = control(shape, TouchControl::Kind::Button, Button::L1);
+
+    CHECK(l1.y - l1.radius > 0.08f * scale);
+}
+
+// Checks that no control covers another's, up to the pad's own size and on any screen's shape.
+void test_no_control_covers_another() {
     // No control covers another's, up to the pad's own size and on any screen's shape; the
     // shoulders sit below the top edge, where the game draws its health and bolts.
     for (const float aspect : {4.0f / 3.0f, 16.0f / 9.0f, 2.0f, 2.4f}) {
         // Every size the player may pick.
         for (const float scale : {TouchPad::kMinScale, TouchPad::kDefaultScale, 1.0f}) {
-            TouchPad shape;
-
-            shape.set_aspect(aspect);
-            shape.set_scale(scale);
-            shape.set_menu_button(true);
-            const auto all = shape.controls();
-
-            // Each pair of controls once.
-            for (std::size_t i = 0; i < all.size(); ++i) {
-                // Each control after the first of the pair.
-                for (std::size_t j = i + 1; j < all.size(); ++j) {
-                    const TouchControl& a = all[i];
-                    const TouchControl& b = all[j];
-
-                    // A group's own controls are laid out together and may touch.
-                    if (a.group == b.group) {
-                        continue;  // a group's own controls are laid out together
-                    }
-
-                    const float dx = std::abs(a.x - b.x) * aspect;
-                    const float dy = std::abs(a.y - b.y);
-                    const bool round = a.stretch == 1.0f && b.stretch == 1.0f;
-
-                    const bool apart = round ? std::hypot(dx, dy) >= a.radius + b.radius
-                                             : dx >= a.radius * a.stretch + b.radius * b.stretch
-                                                   || dy >= a.radius + b.radius;
-                    CHECK(apart);
-                }
-            }
-
-            const TouchControl& l1 = control(shape, TouchControl::Kind::Button, Button::L1);
-
-            CHECK(l1.y - l1.radius > 0.08f * scale);
+            check_the_shape(aspect, scale);
         }
     }
+}
 
+// Checks that smaller controls sit nearer the edges and the size stays within its range.
+void test_the_controls_size() {
     // Smaller controls sit nearer the edges; the default is smaller than the pad's own.
     TouchPad sized;
 
@@ -1069,12 +1144,11 @@ int main() {
     CHECK(sized.scale() == TouchPad::kMaxScale);
     sized.set_scale(0.0f);
     CHECK(sized.scale() == TouchPad::kMinScale);
+}
 
-    // Editing: a finger drags the group it lands on, the game gets nothing, and the layout is a
-    // line of text that brings it back.
-    TouchPad edit;
-
-    edit.set_aspect(2.0f);
+// Checks that while editing a finger drags and sizes the group it lands on, and the game gets
+// nothing; leaves editing with the d-pad moved and sized.
+void check_editing_drags_and_sizes(TouchPad& edit) {
     const TouchControl& up = control(edit, TouchControl::Kind::Button, Button::Up);
     const TouchControl& down = control(edit, TouchControl::Kind::Button, Button::Down);
     const float up_x = up.x;
@@ -1119,9 +1193,11 @@ int main() {
     edit.finger_up(1);
     edit.set_editing(false);
     CHECK(edit.selected() == TouchGroup::Count);
-    const std::string text = edit.layout();
+}
 
-    CHECK(text.starts_with("dpad 0.2000 0.0500"));
+// Checks that the layout `text` of the edited pad brings back the group's place and size (`up`
+// as edited) on another pad, that bad items are left out, and that a reset goes home to `home_x`.
+void check_the_layout_comes_back(const std::string& text, const TouchControl& up, float home_x) {
     TouchPad again;
 
     again.set_aspect(2.0f);
@@ -1135,8 +1211,28 @@ int main() {
     CHECK(again.layout() == "stick 0.0100 -0.0200, face 0.0000 0.0000 1.60");
     again.reset_layout();
     CHECK(again.layout().empty());
-    CHECK(std::abs(up_again.x - up_x) < 1e-5f);
+    CHECK(std::abs(up_again.x - home_x) < 1e-5f);
+}
 
+// Checks that editing moves a group, and that the layout is a line of text that brings it back.
+void test_editing_and_the_layout() {
+    // Editing: a finger drags the group it lands on, the game gets nothing, and the layout is a
+    // line of text that brings it back.
+    TouchPad edit;
+
+    edit.set_aspect(2.0f);
+    const TouchControl& up = control(edit, TouchControl::Kind::Button, Button::Up);
+    const float up_x = up.x;
+
+    check_editing_drags_and_sizes(edit);
+    const std::string text = edit.layout();
+
+    CHECK(text.starts_with("dpad 0.2000 0.0500"));
+    check_the_layout_comes_back(text, up, up_x);
+}
+
+// Checks that a dragged group snaps to another's line or its own place, and shows the line.
+void test_snapping() {
     // Snapping: a dragged group near another's line, or its own place, lands on it, and the line
     // is there to show; a little further it goes where the finger takes it.
     TouchPad snapping;
@@ -1158,12 +1254,25 @@ int main() {
     CHECK(std::abs(dpad.x - (dpad_x - 0.04f)) < 1e-5f && snapping.guide_x() < 0.0f);
     snapping.finger_up(1);
     CHECK(snapping.guide_x() < 0.0f && snapping.guide_y() < 0.0f);
+}
 
-    arc_style();
-    action_sets();
-    steer_and_dpad();
-    stand_in();
-    own_place();
+}  // namespace
+
+int main() {
+    test_fingers_press_buttons_and_push_the_stick();
+    test_the_stick_comes_to_the_thumb();
+    test_the_pad_hides_when_left_alone();
+    test_the_options_button();
+    test_a_finger_on_the_right_turns_the_camera();
+    test_no_control_covers_another();
+    test_the_controls_size();
+    test_editing_and_the_layout();
+    test_snapping();
+    test_arc_style();
+    test_action_sets();
+    test_steer_and_dpad();
+    test_stand_in();
+    test_own_place();
     test_an_action_needs_an_id_an_icon_and_a_press();
     test_an_action_reads_its_size_and_side();
     test_an_action_reads_its_place_and_stand_in();

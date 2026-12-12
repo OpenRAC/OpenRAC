@@ -335,6 +335,21 @@ void test_complete_chain() {
     }
 }
 
+// Returns the depth column `x` of the atlas holds after the two partial passes.
+float partial_pass_depth(int x) {
+    // The first part cleared the left four columns to 0.5.
+    if (x < 4) {
+        return .5f;
+    }
+
+    // The next two kept the first clear's 0.25.
+    if (x < 6) {
+        return .25f;
+    }
+
+    return .75f;
+}
+
 // Two partial phases on one atlas, as a frame that keeps far cascades draws them: each is a render
 // pass of its own that covers only its rectangle, so nothing is loaded and the rest is kept.
 void test_separate_partial_passes() {
@@ -381,7 +396,7 @@ void test_separate_partial_passes() {
     for (int y = 0; y < kSize; ++y) {
         // The first part wrote the left four, the clear kept two, the second part the rest.
         for (int x = 0; x < kSize; ++x) {
-            const float depth = x < 4 ? .5f : x < 6 ? .25f : .75f;
+            const float depth = partial_pass_depth(x);
 
             check_bits(
                 pixels,

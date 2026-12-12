@@ -40,7 +40,7 @@ RumbleOutput run(RumbleShaper& shaper, MotorCommand command, int frames, const R
 }
 
 // Checks that the classic style plays the motor values as they are, scaled and clamped by strength.
-void classic_plays_the_values_as_they_are() {
+void test_classic_plays_the_values_as_they_are() {
     RumbleTuning t;
 
     t.style = RumbleStyle::Classic;
@@ -63,7 +63,7 @@ void classic_plays_the_values_as_they_are() {
 }
 
 // Checks that the enhanced style kicks a motor from rest harder than asked.
-void enhanced_kicks_a_motor_from_rest() {
+void test_enhanced_kicks_a_motor_from_rest() {
     const RumbleTuning t;
     RumbleShaper s;
     // A one-frame pulse of a weak large motor is played harder than asked, so it is felt.
@@ -78,7 +78,7 @@ void enhanced_kicks_a_motor_from_rest() {
 }
 
 // Checks that the enhanced style coasts a motor down after release and then stops.
-void enhanced_coasts_down_and_stops() {
+void test_enhanced_coasts_down_and_stops() {
     const RumbleTuning t;
     RumbleShaper s;
 
@@ -96,7 +96,7 @@ void enhanced_coasts_down_and_stops() {
 }
 
 // Checks that the enhanced style mixes the small motor in at a DualShock 2 level.
-void enhanced_mixes_the_motors() {
+void test_enhanced_mixes_the_motors() {
     const RumbleTuning t;
     RumbleShaper s;
     // The small motor at a DualShock 2's small motor's level, not the pad's full buzz.
@@ -114,7 +114,7 @@ void enhanced_mixes_the_motors() {
 }
 
 // Checks that the triggers follow the motors and a strength of 0 silences everything.
-void triggers_and_strength() {
+void test_triggers_and_strength() {
     RumbleTuning t;
 
     t.triggers = true;
@@ -129,7 +129,7 @@ void triggers_and_strength() {
 }
 
 // Checks that a long frame steps the coast-down a short way, not to rest.
-void a_long_frame_is_one_short_step() {
+void test_a_long_frame_is_one_short_step() {
     const RumbleTuning t;
     RumbleShaper s;
 
@@ -141,7 +141,7 @@ void a_long_frame_is_one_short_step() {
 }
 
 // Checks that an output is sent only when it changes enough, and the motor words it becomes.
-void outputs_are_sent_when_they_change() {
+void test_outputs_are_sent_when_they_change() {
     RumbleOutput a;
     RumbleOutput b;
 
@@ -159,7 +159,7 @@ void outputs_are_sent_when_they_change() {
 }
 
 // Checks that the rumble keys of a controls file read, refuse bad values and write back.
-void settings_keys() {
+void test_settings_keys() {
     PadTuning tuning;
 
     CHECK(openrac::platform::read_tuning("pad_rumble", "150", tuning));
@@ -207,14 +207,14 @@ void test_classic_triggers_buzz_with_the_small_motor() {
 }  // namespace
 
 int main() {
-    classic_plays_the_values_as_they_are();
-    enhanced_kicks_a_motor_from_rest();
-    enhanced_coasts_down_and_stops();
-    enhanced_mixes_the_motors();
-    triggers_and_strength();
-    a_long_frame_is_one_short_step();
-    outputs_are_sent_when_they_change();
-    settings_keys();
+    test_classic_plays_the_values_as_they_are();
+    test_enhanced_kicks_a_motor_from_rest();
+    test_enhanced_coasts_down_and_stops();
+    test_enhanced_mixes_the_motors();
+    test_triggers_and_strength();
+    test_a_long_frame_is_one_short_step();
+    test_outputs_are_sent_when_they_change();
+    test_settings_keys();
     test_classic_triggers_buzz_with_the_small_motor();
 
     return openrac::test::result();

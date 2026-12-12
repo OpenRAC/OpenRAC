@@ -20,7 +20,7 @@ bool near(float a, float b) {
 }
 
 // Checks that a row with room to spare gives each tab its label and the most padding.
-void fits_with_wide_padding() {
+void test_fits_with_wide_padding() {
     const std::array<float, 3> text{40.0f, 60.0f, 50.0f};
     // Plenty of room: each tab is its label plus the most padding, left to right.
     const TabStrip s = lay_out_tabs(text, 1000.0f, 6.0f, 16.0f, 28.0f, false);
@@ -31,7 +31,7 @@ void fits_with_wide_padding() {
 }
 
 // Checks that padding shrinks toward its least before the row overflows.
-void padding_shrinks_before_overflow() {
+void test_padding_shrinks_before_overflow() {
     const std::array<float, 3> text{40.0f, 60.0f, 50.0f};
     // 150 of labels, 12 of gaps: 60 left is 20 a tab, between the least and the most.
     const TabStrip s = lay_out_tabs(text, 222.0f, 6.0f, 16.0f, 28.0f, false);
@@ -41,7 +41,7 @@ void padding_shrinks_before_overflow() {
 }
 
 // Checks that a filled row gives every tab an equal cell when the labels fit.
-void fill_prefers_equal_cells() {
+void test_fill_prefers_equal_cells() {
     const std::array<float, 3> text{40.0f, 60.0f, 50.0f};
     const TabStrip s = lay_out_tabs(text, 300.0f, 0.0f, 14.0f, 1e9f, true);
 
@@ -54,7 +54,7 @@ void fill_prefers_equal_cells() {
 }
 
 // Checks that labels shrink when even the least padding does not fit.
-void labels_shrink_when_nothing_fits() {
+void test_labels_shrink_when_nothing_fits() {
     const std::array<float, 4> text{50.0f, 50.0f, 50.0f, 50.0f};
     // 200 of labels and 40 of least padding in 150: the labels shrink to 110 / 200 of their size.
     const TabStrip s = lay_out_tabs(text, 150.0f, 0.0f, 10.0f, 1e9f, true);
@@ -73,7 +73,7 @@ void labels_shrink_when_nothing_fits() {
 }
 
 // Checks that a scrolled row centres the chosen tab, never past either end.
-void centred_scroll_keeps_the_tab_in_view() {
+void test_centred_scroll_keeps_the_tab_in_view() {
     const std::array<float, 5> text{50.0f, 50.0f, 50.0f, 50.0f, 50.0f};
     // Five 100-wide tabs, 500 in all, in a room of 200.
     const TabStrip s = lay_out_tabs(text, 500.0f, 0.0f, 50.0f, 50.0f, false);
@@ -91,11 +91,11 @@ void centred_scroll_keeps_the_tab_in_view() {
 }  // namespace
 
 int main() {
-    fits_with_wide_padding();
-    padding_shrinks_before_overflow();
-    fill_prefers_equal_cells();
-    labels_shrink_when_nothing_fits();
-    centred_scroll_keeps_the_tab_in_view();
+    test_fits_with_wide_padding();
+    test_padding_shrinks_before_overflow();
+    test_fill_prefers_equal_cells();
+    test_labels_shrink_when_nothing_fits();
+    test_centred_scroll_keeps_the_tab_in_view();
     lay_out_tabs({}, 100.0f, 0.0f, 1.0f, 1.0f, true);
 
     return openrac::test::result();

@@ -34,7 +34,8 @@ constexpr int kFrames = 3;
 
 // One way to open the device: which of the three extensions Config allows.
 struct Allowed {
-    const char* name;  // For the messages.
+    // For the messages.
+    const char* name;
     // True when Config allows VK_KHR_present_id.
     bool present_id;
     // True when Config allows VK_KHR_present_wait.

@@ -28,6 +28,7 @@
 #include <vector>
 #include <volk.h>
 
+#include "common/result.h"
 #include "platform/pump.h"
 #include "renderer/gl/framebuffer.h"
 #include "renderer/gl/gl.h"
@@ -42,6 +43,8 @@ namespace {
 using namespace openrac::gl;
 namespace render_opt = openrac::renderer::render_opt;
 
+// NOLINTBEGIN(readability-function-size): the parameters are vkAcquireNextImageKHR's.
+
 // Stands in for vkAcquireNextImageKHR with a failure no new swapchain can mend.
 VKAPI_ATTR VkResult VKAPI_CALL
 fail_acquire(VkDevice, VkSwapchainKHR, std::uint64_t, VkSemaphore, VkFence, std::uint32_t*) {
@@ -49,11 +52,12 @@ fail_acquire(VkDevice, VkSwapchainKHR, std::uint64_t, VkSemaphore, VkFence, std:
 }
 
 // Stands in for vkAcquireNextImageKHR with a lost surface, which a new swapchain mends.
-
 VKAPI_ATTR VkResult VKAPI_CALL
 lose_surface(VkDevice, VkSwapchainKHR, std::uint64_t, VkSemaphore, VkFence, std::uint32_t*) {
     return VK_ERROR_SURFACE_LOST_KHR;
 }
+
+// NOLINTEND(readability-function-size)
 
 // Runs `work` on another thread while this one pumps the window's events, until it ends.
 void work_on_worker(std::function<void()> work) {
@@ -69,7 +73,8 @@ void work_on_worker(std::function<void()> work) {
 
 // Swaps `window` at its drawable size from another thread, as the game's render thread does.
 void swap_on_worker(openrac::platform::Window& window) {
-    int width = 0, height = 0;
+    int width = 0;
+    int height = 0;
 
     window.drawable_size(width, height);
     CHECK(width > 0 && height > 0);
@@ -296,6 +301,29 @@ void test_a_frame_copies_less(openrac::test::GlContext& context, const Picture& 
     CHECK(on <= off);
 }
 
+// Copies the window into `copy` through a temporal blit that reads it as a shader would; an
+// error when the blit could not be recorded.
+openrac::Result<void> read_deferred_window(const openrac::renderer::FrameBuffer& copy) {
+    // The synchronous callback reads the physical default image only after its pending copy is
+    // complete.
+    return openrac::vkgl::temporal_blit(
+        "read deferred window", 0, copy.id(), openrac::vkgl::TemporalConsumer::Shader, [&] {
+            glBlitFramebuffer(
+                0,
+                0,
+                kWindowWidth,
+                kWindowHeight,
+                0,
+                0,
+                kWindowWidth,
+                kWindowHeight,
+                GL_COLOR_BUFFER_BIT,
+                GL_NEAREST
+            );
+        }
+    );
+}
+
 // A postprocess reading deferred window colour must materialize it before a preserved graph import.
 void test_temporal_read_after_deferred_copy(const Picture& picture) {
     namespace vkgl = openrac::vkgl;
@@ -306,7 +334,7 @@ void test_temporal_read_after_deferred_copy(const Picture& picture) {
     std::vector<std::uint8_t> reference;
 
     // Each recording queues complete window composition, then explicitly reads that colour.
-    for (bool repeated : {false, true}) {
+    for (const bool repeated : {false, true}) {
         const auto queued = vkgl::temporal_blit(
             "deferred temporal presentation",
             picture.framebuffer,
@@ -317,34 +345,47 @@ void test_temporal_read_after_deferred_copy(const Picture& picture) {
         CHECK(queued);
         glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
         glBindFramebuffer(GL_DRAW_FRAMEBUFFER, copy.id());
-        // The synchronous callback reads the physical default image only after its pending copy is
-        // complete.
-        const auto copied = vkgl::temporal_blit(
-            "read deferred window", 0, copy.id(), vkgl::TemporalConsumer::Shader, [&] {
-                glBlitFramebuffer(
-                    0,
-                    0,
-                    kWindowWidth,
-                    kWindowHeight,
-                    0,
-                    0,
-                    kWindowWidth,
-                    kWindowHeight,
-                    GL_COLOR_BUFFER_BIT,
-                    GL_NEAREST
-                );
-            }
-        );
-        CHECK(copied);
+        CHECK(read_deferred_window(copy));
         const auto pixels = copy.read_rgba();
 
         // The first recording sets the picture the second has to match.
         if (!repeated) {
             reference = pixels;
-        } else {
-            CHECK(reference == pixels);
+            continue;
         }
+
+        CHECK(reference == pixels);
     }
+}
+
+// Checks both submission paths against a real surface, then a lost surface and a fatal acquire;
+// returns the test's result, which ends the run.
+int test_swapchain(openrac::test::GlContext& context) {
+    // Exercise both submission paths against images acquired from a real surface.
+    for (const bool tight : {true, false}) {
+        render_opt::set(render_opt::Opt::VkTightSync, tight);
+        const auto before = openrac::vkgl::submission_counters().fullscreen_copies;
+
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        glClearColor(0.25f, 0.5f, 0.75f, 1.0f);
+        glClear(GL_COLOR_BUFFER_BIT);
+
+        // The tight sync path swaps from a worker; the other from this thread.
+        if (tight) {
+            swap_on_worker(context.window());
+        } else {
+            context.window().swap();
+        }
+
+        CHECK(openrac::vkgl::submission_counters().fullscreen_copies > before);
+    }
+
+    test_surface_renewal(context.window());
+    CHECK(openrac::vkgl::submission_counters().validation_errors == 0);
+    test_fatal_acquire();
+    work_on_worker([&] { context.window().close_vulkan(); });
+
+    return openrac::test::result();
 }
 
 }  // namespace
@@ -380,30 +421,7 @@ int main(int argc, char** argv) {
 
     // With a real swapchain, the present paths are checked against it and the run ends there.
     if (swapchain) {
-        // Exercise both submission paths against images acquired from a real surface.
-        for (bool tight : {true, false}) {
-            render_opt::set(render_opt::Opt::VkTightSync, tight);
-            const auto before = openrac::vkgl::submission_counters().fullscreen_copies;
-
-            glBindFramebuffer(GL_FRAMEBUFFER, 0);
-            glClearColor(0.25f, 0.5f, 0.75f, 1.0f);
-            glClear(GL_COLOR_BUFFER_BIT);
-
-            // The tight sync path swaps from a worker; the other from this thread.
-            if (tight) {
-                swap_on_worker(context.window());
-            } else {
-                context.window().swap();
-            }
-
-            CHECK(openrac::vkgl::submission_counters().fullscreen_copies > before);
-        }
-
-        test_surface_renewal(context.window());
-        CHECK(openrac::vkgl::submission_counters().validation_errors == 0);
-        test_fatal_acquire();
-        work_on_worker([&] { context.window().close_vulkan(); });
-        return openrac::test::result();
+        return test_swapchain(context);
     }
 
     // Stand-in screen images exercise graph transfer boundaries without a visible swapchain.

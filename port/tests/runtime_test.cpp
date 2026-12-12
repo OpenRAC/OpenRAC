@@ -33,13 +33,16 @@ int test_call(gaddr fn, int a, int b);
 
 namespace {
 
+// NOLINTBEGIN(bugprone-casting-through-void, cppcoreguidelines-pro-type-cstyle-cast): GREF and
+// G, guest.h's C macros, cast through void*.
+
 using openrac::runtime::ElfImage;
 using openrac::runtime::Memory;
 
 // Checks the guest memory map: RAM, its uncached aliases, the scratchpad, the port's areas and
 // the registers.
-void memory_map() {
-    Memory& m = Memory::get();
+void test_memory_map() {
+    const Memory& m = Memory::get();
 
     CHECK(openrac_guest_base == m.base());
     CHECK(m.ram_size() == GUEST_RAM_SIZE);
@@ -73,7 +76,7 @@ void memory_map() {
 }
 
 // Checks that a game stack frame is aligned and given back, and a string is one copy per text.
-void frames_and_strings() {
+void test_frames_and_strings() {
     const gaddr before = openrac_guest_sp;
     gaddr inside = 0;
     const gaddr frame = test_frame_address(&inside);
@@ -93,20 +96,20 @@ void frames_and_strings() {
 }
 
 // Checks that a new guest string moves the allocation generation on, and a repeated one does not.
-void guest_allocation_generation() {
+void test_guest_allocation_generation() {
     const std::uint64_t before = openrac_guest_allocation_generation();
-    static constexpr char text[] = "snapshot-generation-test";
-    const gaddr string = openrac_guest_string(text, sizeof(text));
+    static constexpr char kText[] = "snapshot-generation-test";
+    const gaddr string = openrac_guest_string(kText, sizeof(kText));
 
     CHECK(openrac_guest_allocation_generation() == before + 1);
-    CHECK(openrac_guest_string(text, sizeof(text)) == string);
+    CHECK(openrac_guest_string(kText, sizeof(kText)) == string);
     CHECK(openrac_guest_allocation_generation() == before + 1);
     CHECK(openrac_guest_static(16) >= GUEST_STATICS);
     CHECK(openrac_guest_allocation_generation() == before + 2);
 }
 
 // Checks that a snapshot restore brings back memory and keeps allocations made after it.
-void snapshots_keep_new_guest_allocations() {
+void test_snapshots_keep_new_guest_allocations() {
     Memory& memory = Memory::get();
     const gaddr old_static = openrac_guest_static(16);
 
@@ -117,14 +120,14 @@ void snapshots_keep_new_guest_allocations() {
 
     openrac_guest_get_allocation_state(&allocations);
 
-    constexpr gaddr ram_word = 0x00123450u;
+    constexpr gaddr kRamWord = 0x00123450u;
 
-    GREF(std::uint32_t, ram_word) = 0xAABBCCDDu;
+    GREF(std::uint32_t, kRamWord) = 0xAABBCCDDu;
     std::vector<std::uint8_t> snapshot(Memory::snapshot_size());
 
     CHECK(memory.save_snapshot(snapshot));
 
-    GREF(std::uint32_t, ram_word) = 0xDEADBEEFu;
+    GREF(std::uint32_t, kRamWord) = 0xDEADBEEFu;
     *static_cast<std::uint32_t*>(G(old_static)) = 0x0BADF00Du;
     const gaddr new_static = openrac_guest_static(24);
 
@@ -133,7 +136,7 @@ void snapshots_keep_new_guest_allocations() {
     const gaddr new_string = openrac_guest_string(new_text, sizeof(new_text));
 
     CHECK(memory.restore_snapshot(snapshot, allocations));
-    CHECK(GREF(std::uint32_t, ram_word) == 0xAABBCCDDu);
+    CHECK(GREF(std::uint32_t, kRamWord) == 0xAABBCCDDu);
     CHECK(*static_cast<std::uint32_t*>(G(old_static)) == 0x12345678u);
     CHECK(std::strcmp(static_cast<const char*>(G(old_string)), old_text) == 0);
     CHECK(std::strcmp(static_cast<const char*>(G(new_string)), new_text) == 0);
@@ -147,10 +150,10 @@ void snapshots_keep_new_guest_allocations() {
 }
 
 // Checks that a cold snapshot load rebinds a generated static site to its saved address and bytes.
-void cold_snapshot_rebinds_generated_static_sites() {
-    constexpr std::uint64_t site = 0xA1B2C3D4E5F60718ull;
+void test_cold_snapshot_rebinds_generated_static_sites() {
+    constexpr std::uint64_t kSite = 0xA1B2C3D4E5F60718ull;
     int fresh = 0;
-    const gaddr address = openrac_guest_static_site(32, site, &fresh);
+    const gaddr address = openrac_guest_static_site(32, kSite, &fresh);
 
     CHECK(address != 0 && fresh == 1);
     std::memset(G(address), 0x4C, 32);
@@ -178,7 +181,7 @@ void cold_snapshot_rebinds_generated_static_sites() {
     CHECK(openrac_guest_cache_generation() != old_generation);
     CHECK(Memory::get().restore_snapshot(memory, allocations));
 
-    const gaddr rebound = openrac_guest_static_site(32, site, &fresh);
+    const gaddr rebound = openrac_guest_static_site(32, kSite, &fresh);
 
     CHECK(rebound == address && fresh == 0);
 
@@ -194,7 +197,7 @@ int level_add(int a, int b) {
 }
 
 // Checks that functions are called and named by address, and a loaded level's own function wins.
-void functions() {
+void test_functions() {
     test_register();
     CHECK(test_call(0x00100000u, 2, 3) == 5);
     CHECK(std::strcmp(openrac_guest_function_name(0x00100000u), "add") == 0);
@@ -213,18 +216,24 @@ void functions() {
 }
 
 // The object and the float the last copied call received.
-gaddr copied_call_object;
-float copied_call_float;
+// NOLINTBEGIN(cppcoreguidelines-avoid-non-const-global-variables): the guest calls copied_mixed
+// and copied_six through function pointers, so what they receive is kept here.
+gaddr g_copied_call_object;
+float g_copied_call_float;
+
+// NOLINTEND(cppcoreguidelines-avoid-non-const-global-variables)
 
 // One level's prototype: floats and integers mixed, the object last in integer register 5.
+// NOLINTNEXTLINE(readability-function-size): the parameters are the level's prototype.
 void copied_mixed(gaddr, int, float, int, int, float random, float, int, gaddr object) {
-    copied_call_object = object;
-    copied_call_float = random;
+    g_copied_call_object = object;
+    g_copied_call_float = random;
 }
 
 // The other level's prototype: six integers, the object last; writes a byte into it.
+// NOLINTNEXTLINE(readability-function-size): the parameters are the level's prototype.
 void copied_six(int, int, int, int, int, gaddr object) {
-    copied_call_object = object;
+    g_copied_call_object = object;
     GREF(std::uint8_t, object + 0x68u) = 7;
 }
 
@@ -261,14 +270,15 @@ std::uint64_t copied_six_thunk(const std::uint64_t* i, const float*, float*) {
 
 // A shared call may reach a mixed prototype in one level and six integers in another.
 // Both must receive the object from integer register 5, irrespective of float positions.
-void copied_calls_keep_register_banks() {
-    constexpr gaddr object = 0x00A01000u, target = 0x00C01000u;
+void test_copied_calls_keep_register_banks() {
+    constexpr gaddr kObject = 0x00A01000u;
+    constexpr gaddr kTarget = 0x00C01000u;
 
     const openrac_fn_entry home[] = {
-        {target, reinterpret_cast<openrac_host_fn>(copied_mixed), "copied_mixed"}
+        {kTarget, reinterpret_cast<openrac_host_fn>(copied_mixed), "copied_mixed"}
     };
     const openrac_fn_entry museum[] = {
-        {target, reinterpret_cast<openrac_host_fn>(copied_six), "copied_six"}
+        {kTarget, reinterpret_cast<openrac_host_fn>(copied_six), "copied_six"}
     };
     const openrac_thunk_entry thunks[] =
         {{reinterpret_cast<openrac_host_fn>(copied_mixed), copied_mixed_thunk},
@@ -276,23 +286,23 @@ void copied_calls_keep_register_banks() {
     openrac_guest_register(13, home, 1);
     openrac_guest_register(30, museum, 1);
     openrac_guest_register_thunks(thunks, 2);
-    const std::uint64_t integers[8] = {object + 16u, 5, 95, 3, 2, object, 0, 0};
+    const std::uint64_t integers[8] = {kObject + 16u, 5, 95, 3, 2, kObject, 0, 0};
     const float floats[8] = {1.0f, -0.067f, 1.0f};
-    float result;
+    float result = 0.0f;
 
     openrac_guest_set_overlay(13);
-    CHECK(openrac_guest_call_regs(target, integers, floats, &result, 0) == 0);
-    CHECK(copied_call_object == object && copied_call_float == floats[1]);
-    copied_call_object = 0;
+    CHECK(openrac_guest_call_regs(kTarget, integers, floats, &result, 0) == 0);
+    CHECK(g_copied_call_object == kObject && g_copied_call_float == floats[1]);
+    g_copied_call_object = 0;
     openrac_guest_set_overlay(30);
-    CHECK(openrac_guest_call_regs(target, integers, floats, &result, 0) == 0);
-    CHECK(copied_call_object == object && GREF(std::uint8_t, object + 0x68u) == 7);
+    CHECK(openrac_guest_call_regs(kTarget, integers, floats, &result, 0) == 0);
+    CHECK(g_copied_call_object == kObject && GREF(std::uint8_t, kObject + 0x68u) == 7);
     openrac_guest_set_overlay(OPENRAC_OVERLAY_EXE);
 }
 
 // A copy of a function that calls another through a pointer the compiler turned into a jal: the
 // address it takes is the one the copy at self calls at the same instruction.
-void code_in_copy_jal() {
+void test_code_in_copy_jal() {
     const auto jal = [](gaddr target) {
         return 0x0C000000u | ((target & 0x0FFFFFFFu) >> 2);
     };
@@ -319,7 +329,7 @@ void code_in_copy_jal() {
 
 // The address of a folded wrapper a function takes: the place its own code forms (rac1's Umbris sea
 // classes each register their own wrapper of the liquid grid's draw, one name in the catalogue).
-void folded_address() {
+void test_folded_address() {
     const auto jal = [](gaddr target) {
         return 0x0C000000u | ((target & 0x0FFFFFFFu) >> 2);
     };
@@ -360,7 +370,7 @@ int font_printer(int a) {
 // each on a table of its own: the copies disagree on it, so none of them decides where it went;
 // the function with a single copy (the printer of the regular font) does, whatever order the
 // copies were registered or are kept in.
-void relocation_with_folded_copies() {
+void test_relocation_with_folded_copies() {
     const auto words = [](gaddr at, std::initializer_list<std::uint32_t> w) {
         std::memcpy(G(at), w.begin(), w.size() * 4);
     };
@@ -411,7 +421,7 @@ int stand_in_update(int a) {
 
 // A function the port registers at a code address past game memory (rac1's imported moby
 // classes' updates): a call through it finds it and reads no code there.
-void port_function_past_ram() {
+void test_port_function_past_ram() {
     static const openrac_fn_entry fns[] = {
         {0x0FF00000u, reinterpret_cast<openrac_host_fn>(stand_in_update), "stand_in"},
     };
@@ -439,7 +449,7 @@ int block_next(int a) {
 // An executable global no code names and no pair is near (rac1: the pause screens, reached through
 // a pointer): between two pairs that moved alike, it moved with them; between two that moved apart,
 // it is kept as before, since nothing says where it went.
-void relocation_between_pairs() {
+void test_relocation_between_pairs() {
     const auto words = [](gaddr at, std::initializer_list<std::uint32_t> w) {
         std::memcpy(G(at), w.begin(), w.size() * 4);
     };
@@ -490,7 +500,7 @@ int card_prompt(int a) {
 
 // A level function the executable also carries (rac1 PAL v1 and NTSC-J: the title's card menu runs
 // level 0's code at its boot place). With no level loaded, its level data is the executable's.
-void level_data_in_the_executable() {
+void test_level_data_in_the_executable() {
     // Level 0's program: the prompt at 0x1E0000 forms 0x1B9E70, its menu.
     const std::uint32_t level0[] = {0x3C04001Cu, 0x24849E70u, 0x03E00008u, 0};
     // The executable's copy at 0x12F000 forms 0x1D5D70, the executable's menu.
@@ -532,7 +542,7 @@ int debris_spawn(int a) {
 // come 0xA00 later). The function that names the next block by its own lui and low half decides
 // where it went, though the loop comes first (openrac_guest_set_level_range: Going Commando's
 // rules).
-void relocation_end_pointer_gives_way() {
+void test_relocation_end_pointer_gives_way() {
     const auto words = [](gaddr at, std::initializer_list<std::uint32_t> w) {
         std::memcpy(G(at), w.begin(), w.size() * 4);
     };
@@ -590,7 +600,7 @@ int level_sky(int a) {
 // A level's copy of a function can call its own routine where the executable's calls another (rac1:
 // the frame draw calls the title's sky in the executable, each level's sky in that level's copy).
 // openrac_level_call finds it from the copy's own call.
-void level_call_follows_the_copy() {
+void test_level_call_follows_the_copy() {
     // Executable: the draw at 0x10A000 calls the title's sky at 0x10A100.
     std::vector<std::uint8_t> exe(0x200, 0);
     const std::uint32_t draw[] = {0x0C042840u, 0, 0x03E00008u, 0};
@@ -676,8 +686,8 @@ std::vector<std::uint8_t> tiny_elf() {
 }
 
 // Checks that the ELF reader and loader take a MIPS program, zero its .bss and refuse a bad one.
-void elf() {
-    std::vector<std::uint8_t> f = tiny_elf();
+void test_elf() {
+    const std::vector<std::uint8_t> f = tiny_elf();
     ElfImage image;
     std::string reason;
 
@@ -714,6 +724,7 @@ void elf() {
 }
 
 // Set by ask_caller after its call; volatile so the store stays after the call.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): ask_caller sets it.
 volatile bool g_asked = false;
 
 // A function of its own, so its caller is a frame above it; the store after the call keeps the
@@ -724,7 +735,7 @@ volatile bool g_asked = false;
 }
 
 // Checks that the reach report is replaced whole, and a failed write leaves what was there.
-void reach_report_updates() {
+void test_reach_report_updates() {
     namespace fs = std::filesystem;
 
     const fs::path dir =
@@ -769,7 +780,7 @@ void reach_report_updates() {
 }
 
 // Checks that the host names a function's caller, and a short or deep request overruns nothing.
-void host_stack() {
+void test_host_stack() {
     char text[160] = "";
 
     ask_caller(text, sizeof(text));
@@ -789,25 +800,26 @@ void host_stack() {
     CHECK(std::strcmp(small, "?") == 0);
 }
 
-}  // namespace
-
 // The game thread's floating point (docs/port/HARDWARE_SEMANTICS.md, item 1): toward zero, so
 // the animation code's 12582912.0 takes the fraction off 1.5 as the EE does, and no denormals.
-static void ee_float_mode() {
+void test_ee_float_mode() {
     std::fenv_t saved;
 
     std::fegetenv(&saved);
     openrac_ee_float_mode(0, 0);
-    volatile float magic = 12582912.0f, x = 1.5f, one = 1.0f, three = 3.0f;
+    const volatile float magic = 12582912.0f;
+    const volatile float x = 1.5f;
+    const volatile float one = 1.0f;
+    const volatile float three = 3.0f;
     const float whole = (x + magic) - magic;
 
     CHECK(whole == 1.0f);  // 2.0 rounded to nearest: the animation ran backwards
     const float third = one / three;
-    std::uint32_t bits;
+    std::uint32_t bits = 0;
 
     std::memcpy(&bits, &third, 4);
-    CHECK(bits == 0x3EAAAAAAu);    // 0x3EAAAAAB to nearest
-    volatile float tiny = 1e-39f;  // a denormal: zero to the EE
+    CHECK(bits == 0x3EAAAAAAu);          // 0x3EAAAAAB to nearest
+    const volatile float tiny = 1e-39f;  // a denormal: zero to the EE
     const float product = tiny * one;
     const float sum = tiny + tiny;
 
@@ -815,6 +827,10 @@ static void ee_float_mode() {
     CHECK(sum == 0.0f);
     std::fesetenv(&saved);
 }
+
+// NOLINTEND(bugprone-casting-through-void, cppcoreguidelines-pro-type-cstyle-cast)
+
+}  // namespace
 
 // A stand-in for the function that uses $gp as a work register.
 int gp_scratch(int a) {
@@ -828,7 +844,7 @@ int gp_table(int a) {
 
 // Once a function writes $gp (rac2's func_00274D90 uses it as a work register), an access through
 // it is no global: it must not pair gp - 0x10 with itself before the table's real pair.
-void relocation_gp_as_work_register() {
+void test_relocation_gp_as_work_register() {
     const auto words = [](gaddr at, std::initializer_list<std::uint32_t> w) {
         std::memcpy(G(at), w.begin(), w.size() * 4);
     };
@@ -872,26 +888,26 @@ void relocation_gp_as_work_register() {
 
 int main() {
     Memory::create();
-    ee_float_mode();
-    memory_map();
-    frames_and_strings();
-    guest_allocation_generation();
-    snapshots_keep_new_guest_allocations();
-    cold_snapshot_rebinds_generated_static_sites();
-    functions();
-    copied_calls_keep_register_banks();
-    code_in_copy_jal();
-    folded_address();
-    relocation_with_folded_copies();
-    port_function_past_ram();
-    relocation_between_pairs();
-    relocation_gp_as_work_register();
-    level_data_in_the_executable();
-    elf();
-    reach_report_updates();
-    host_stack();
-    level_call_follows_the_copy();
-    relocation_end_pointer_gives_way();  // last: it turns on Going Commando's pairing rules
+    test_ee_float_mode();
+    test_memory_map();
+    test_frames_and_strings();
+    test_guest_allocation_generation();
+    test_snapshots_keep_new_guest_allocations();
+    test_cold_snapshot_rebinds_generated_static_sites();
+    test_functions();
+    test_copied_calls_keep_register_banks();
+    test_code_in_copy_jal();
+    test_folded_address();
+    test_relocation_with_folded_copies();
+    test_port_function_past_ram();
+    test_relocation_between_pairs();
+    test_relocation_gp_as_work_register();
+    test_level_data_in_the_executable();
+    test_elf();
+    test_reach_report_updates();
+    test_host_stack();
+    test_level_call_follows_the_copy();
+    test_relocation_end_pointer_gives_way();  // last: it turns on Going Commando's pairing rules
 
     return openrac::test::result();
 }

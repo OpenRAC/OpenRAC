@@ -5,6 +5,8 @@
 // rectangles clipped to it and blended by their alpha, and text in its 5 by 7 font at a size, which
 // lights the glyph's pixels and nothing else. The expected pixels are the font's own rows.
 
+#include <cstddef>
+
 #include "check.h"
 #include "renderer/ui/canvas.h"
 
@@ -20,10 +22,10 @@ constexpr std::uint32_t kBlack = rgba(0, 0, 0);
 constexpr std::uint32_t kWhite = rgba(255, 255, 255);
 
 // Checks that a fill clips to the picture and leaves what it does not cover.
-void fills_inside_the_picture_only() {
+void test_fills_inside_the_picture_only() {
     Canvas c(8, 4, kBlack);
 
-    CHECK(c.pixels().size() == 8u * 4u * 4u);
+    CHECK(c.pixels().size() == std::size_t{8} * 4u * 4u);
     c.fill(6, 2, 10, 10, kWhite);  // runs off the right and the bottom
     CHECK(c.pixel(6, 2) == kWhite && c.pixel(7, 3) == kWhite);
     CHECK(c.pixel(5, 2) == kBlack && c.pixel(6, 1) == kBlack);
@@ -33,7 +35,7 @@ void fills_inside_the_picture_only() {
 }
 
 // Checks that a fill blends into the picture by its alpha.
-void blends_by_alpha() {
+void test_blends_by_alpha() {
     Canvas c(2, 1, kBlack);
 
     c.fill(0, 0, 1, 1, rgba(255, 255, 255, 0));  // no alpha: nothing
@@ -45,7 +47,7 @@ void blends_by_alpha() {
 }
 
 // The lit pixels of "I" at size 1: " ### ", then "  #  " five times, then " ### ".
-void draws_the_font() {
+void test_draws_the_font() {
     Canvas c(20, 10, kBlack);
     const int after = c.draw_text(0, 0, "Ii", kWhite);
 
@@ -59,7 +61,7 @@ void draws_the_font() {
 }
 
 // Checks that text scales by its size, breaks at a newline and leaves a missing glyph blank.
-void scales_and_breaks_lines() {
+void test_scales_and_breaks_lines() {
     Canvas c(40, 40, kBlack);
 
     c.draw_text(0, 0, "_\n_", kWhite, 2);
@@ -71,22 +73,19 @@ void scales_and_breaks_lines() {
 
     CHECK(d.draw_text(0, 0, "~~", kWhite) == 2 * kGlyphCellWidth);
 
-    // Every pixel of the blank cells stays black.
-    for (int y = 0; y < d.height(); ++y) {
-        // One row of the canvas, left to right.
-        for (int x = 0; x < d.width(); ++x) {
-            CHECK(d.pixel(x, y) == kBlack);
-        }
+    // Every pixel of the blank cells stays black, row by row.
+    for (int i = 0; i < d.width() * d.height(); ++i) {
+        CHECK(d.pixel(i % d.width(), i / d.width()) == kBlack);
     }
 }
 
 }  // namespace
 
 int main() {
-    fills_inside_the_picture_only();
-    blends_by_alpha();
-    draws_the_font();
-    scales_and_breaks_lines();
+    test_fills_inside_the_picture_only();
+    test_blends_by_alpha();
+    test_draws_the_font();
+    test_scales_and_breaks_lines();
 
     return openrac::test::result();
 }

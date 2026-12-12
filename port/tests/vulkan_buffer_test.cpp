@@ -41,7 +41,7 @@ using namespace openrac::gl;
 using openrac::renderer::world::gl::GL_UNIFORM_BUFFER;
 
 // The size of both buffers: past the 64 KiB from which a static buffer is kept in device memory.
-constexpr std::size_t kBufferBytes = 128 * 1024;
+constexpr std::size_t kBufferBytes = std::size_t{128} * 1024;
 
 // Where the vertex buffer holds its parts: the tint (a uniform block's one vec4), the triangle's
 // three vec2 positions and its three vec4 colours.
@@ -133,6 +133,12 @@ std::array<std::uint8_t, 4> pixel_of(const std::array<float, 4>& colour) {
     return pixel;
 }
 
+// Returns `offset` into the bound buffer in the pointer GL takes for it.
+const void* buffer_offset(std::size_t offset) {
+    // NOLINTNEXTLINE(performance-no-int-to-ptr): GL passes a bound buffer's offset as a pointer.
+    return reinterpret_cast<const void*>(offset);
+}
+
 // The GL objects every check draws with, made on an open context.
 struct Scene {
     // The vertex array that reads both buffers.
@@ -156,13 +162,9 @@ void make_buffers(Scene& scene) {
     glBindBuffer(GL_ARRAY_BUFFER, scene.vertices);
     glBufferData(GL_ARRAY_BUFFER, kBufferBytes, vertices.data(), GL_STATIC_DRAW);
     glEnableVertexAttribArray(0);
-    glVertexAttribPointer(
-        0, 2, GL_FLOAT, GL_FALSE, 0, reinterpret_cast<const void*>(kPositionOffset)
-    );
+    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, buffer_offset(kPositionOffset));
     glEnableVertexAttribArray(1);
-    glVertexAttribPointer(
-        1, 4, GL_FLOAT, GL_FALSE, 0, reinterpret_cast<const void*>(kColourOffset)
-    );
+    glVertexAttribPointer(1, 4, GL_FLOAT, GL_FALSE, 0, buffer_offset(kColourOffset));
     glGenBuffers(1, &scene.indices);
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, scene.indices);
     glBufferData(GL_ELEMENT_ARRAY_BUFFER, kBufferBytes, indices.data(), GL_STATIC_DRAW);
@@ -186,11 +188,7 @@ std::array<std::uint8_t, 4> draw_frame(
     // The 8-bit indices sit at their own offset; the 32-bit ones at the buffer's start.
     if (index_type == GL_UNSIGNED_BYTE) {
         openrac::test::graph_draw(
-            glDrawElements,
-            GL_TRIANGLES,
-            3,
-            GL_UNSIGNED_BYTE,
-            reinterpret_cast<const void*>(kByteIndexOffset)
+            glDrawElements, GL_TRIANGLES, 3, GL_UNSIGNED_BYTE, buffer_offset(kByteIndexOffset)
         );
     } else {
         openrac::test::graph_draw(glDrawElements, GL_TRIANGLES, 3, GL_UNSIGNED_INT, nullptr);
@@ -456,7 +454,7 @@ int main() {
     namespace render_opt = openrac::renderer::render_opt;
 
     // Every check under each setting, so that each path is drawn and compared with GL's result.
-    for (bool direct : {false, true}) {
+    for (const bool direct : {false, true}) {
         render_opt::set(render_opt::Opt::VkBufferDirectFill, direct);
 
         // Each setting of the static buffers, under this fill mode.

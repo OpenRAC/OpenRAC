@@ -37,9 +37,9 @@ namespace {
 using test::texture_reference::edge_reference;
 using test::texture_reference::reference;
 // The two filters' names for the messages, in TextureFilter's order.
-constexpr const char* names[] = {"normal", "edge-aware"};
+constexpr const char* kNames[] = {"normal", "edge-aware"};
 // A full-screen triangle with its texture coordinates.
-constexpr const char* vertex = R"(#version 410 core
+constexpr const char* kVertex = R"(#version 410 core
 out vec2 uv;
 void main() {
  vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2);
@@ -180,6 +180,17 @@ int sampled_error(
     return maximum;
 }
 
+// Checks that every texel of the RGBA `pixels` is the opaque grey `grey`.
+void check_grey(const std::vector<std::uint8_t>& pixels, std::size_t grey) {
+    // Every texel holds the source's own grey.
+    for (std::size_t p = 0; p + 3 < pixels.size(); p += 4) {
+        CHECK(pixels[p] == grey);
+        CHECK(pixels[p + 1] == grey);
+        CHECK(pixels[p + 2] == grey);
+        CHECK(pixels[p + 3] == 255);
+    }
+}
+
 // Owns production filtering resources while the caller's graphics context remains open.
 class FilterFixture {
 public:
@@ -199,7 +210,7 @@ public:
     // Creates the checkerboard source, production shader and output target.
     bool create() {
         // Without the production shader nothing can be filtered; the caller prints the error.
-        if (!m_shader.build("live texture filtering", vertex, fragment(), m_error)) {
+        if (!m_shader.build("live texture filtering", kVertex, fragment(), m_error)) {
             return false;
         }
 
@@ -246,7 +257,7 @@ public:
                 out, {m_pixels, 8}, {m_edge_pixels, 16}, m == 1 && enhanced_rendering_available()
             );
 
-            std::printf("reference %s maximum_error %d/255\n", names[m], maximum);
+            std::printf("reference %s maximum_error %d/255\n", kNames[m], maximum);
             CHECK(maximum <= 2);
         }
     }
@@ -283,13 +294,7 @@ public:
 
             CHECK(!pixels.empty());
 
-            // Every texel holds the source's own grey.
-            for (std::size_t p = 0; p + 3 < pixels.size(); p += 4) {
-                CHECK(pixels[p] == 64 * i);
-                CHECK(pixels[p + 1] == 64 * i);
-                CHECK(pixels[p + 2] == 64 * i);
-                CHECK(pixels[p + 3] == 255);
-            }
+            check_grey(pixels, 64 * i);
         }
 
         glDeleteFramebuffers(1, &framebuffer);
@@ -494,7 +499,8 @@ private:
             fs = renderer::shaders::direct_frag;
             fs.insert(fs.find('\n') + 1, "#define OPENRAC_UPSCALED_TEXTURE_COLOURS 1\n");
             // direct.frag takes F itself, not mesh.frag's F and w.
-            const std::string fog_out = "out vec2 v_fog_w;", fog_set = "v_fog_w=vec2(0,1);";
+            const std::string fog_out = "out vec2 v_fog_w;";
+            const std::string fog_set = "v_fog_w=vec2(0,1);";
 
             vs.replace(vs.find(fog_out), fog_out.size(), "out float v_fog;out float v_colour_w;");
             vs.replace(vs.find(fog_set), fog_set.size(), "v_fog=0;v_colour_w=1;");
@@ -571,7 +577,8 @@ private:
         const std::vector<unsigned char>& output, const std::vector<unsigned char>& ramp, int n
     ) {
         const auto expected = edge_reference({ramp, n, false, false});
-        int maximum = 0, alpha_error = 0;
+        int maximum = 0;
+        int alpha_error = 0;
 
         // Each texel of the 64 x 64 output, against the reference flipped to GL's rows.
         for (int y = 0; y < 64; ++y) {

@@ -36,7 +36,7 @@ std::uint32_t read32(const std::vector<std::uint8_t>& b, std::size_t at) {
 }
 
 // Checks that the CRC-32 is zlib's: the standard check value, and 0 for no bytes.
-void crc() {
+void test_crc() {
     CHECK(zip::crc32(bytes("123456789")) == 0xCBF43926u);
     CHECK(zip::crc32({}) == 0u);
 }
@@ -52,7 +52,7 @@ std::vector<std::uint8_t> grow(std::span<const std::uint8_t> data) {
 }
 
 // Checks that stored entries read back field by field, with the directory and end record.
-void stored() {
+void test_stored() {
     const std::vector<zip::Entry> entries =
         {{"a.md", bytes("report")}, {"b/c.jsonl", bytes("{}\n")}};
     const std::vector<std::uint8_t> b = zip::archive(entries, nullptr);
@@ -89,7 +89,7 @@ void stored() {
 }
 
 // Checks that a deflated entry is kept, and one that deflating would grow is stored.
-void deflated() {
+void test_deflated() {
     const std::vector<zip::Entry> entries = {{"x", std::vector<std::uint8_t>(100, 'x')}};
     const std::vector<std::uint8_t> b = zip::archive(entries, halve);
 
@@ -103,6 +103,7 @@ void deflated() {
 }
 
 // How many times `counted` ran.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): Deflate is a function pointer
 int g_deflate_calls = 0;
 
 // A compressor that counts its calls and halves its input.
@@ -126,9 +127,9 @@ void test_an_empty_file_is_stored_without_deflating() {
 }  // namespace
 
 int main() {
-    crc();
-    stored();
-    deflated();
+    test_crc();
+    test_stored();
+    test_deflated();
     test_an_empty_file_is_stored_without_deflating();
 
     return openrac::test::result();

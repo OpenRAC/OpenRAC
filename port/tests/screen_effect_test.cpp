@@ -50,6 +50,7 @@ struct Context {
 };
 
 // The fake GL callbacks borrow the current test's context until that test returns.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): GL callbacks have no context.
 Context* g_context = nullptr;
 
 // Allocates distinct names so framebuffer feedback cannot be hidden by accidental aliasing.
@@ -85,6 +86,7 @@ void bind_framebuffer(unsigned binding, unsigned framebuffer) {
 }
 
 // Counts copies without pretending to validate pixels or framebuffer resolve behavior.
+// NOLINTNEXTLINE(readability-function-size): glCopyTexSubImage2D's own eight parameters.
 void copy_texture(unsigned, int, int, int, int, int, int width, int height) {
     ++g_context->copies;
     g_context->sources.push_back({g_context->read_framebuffer, width, height, g_context->unit});
@@ -192,6 +194,8 @@ void test_independent_view_targets() {
 namespace openrac::gl {
 
 // Only screen_effect.cpp's entry points are supplied; any added GL dependency must be explicit.
+// The loader's function pointers are writable by design, so the stand-ins are too.
+// NOLINTBEGIN(cppcoreguidelines-avoid-non-const-global-variables)
 PFN_glGenVertexArrays glGenVertexArrays = generate;
 PFN_glGenTextures glGenTextures = generate;
 PFN_glDeleteVertexArrays glDeleteVertexArrays = ignore<int, const unsigned*>;
@@ -214,6 +218,7 @@ PFN_glDepthMask glDepthMask = ignore<unsigned char>;
 PFN_glColorMask glColorMask = ignore<unsigned char, unsigned char, unsigned char, unsigned char>;
 PFN_glBindSampler glBindSampler = ignore<unsigned, unsigned>;
 PFN_glBindVertexArray glBindVertexArray = ignore<unsigned>;
+// NOLINTEND(cppcoreguidelines-avoid-non-const-global-variables)
 
 }  // namespace openrac::gl
 
@@ -290,12 +295,15 @@ void raster_pass(
     for (const unsigned texture : g_context->textures) {
         CHECK(texture == 0 || texture != output);
 
-        // Every bound input is declared to the raster graph, once per unique texture.
-        if (texture != 0) {
-            CHECK(std::any_of(inputs.textures.begin(), inputs.textures.end(), [texture](auto read) {
-                return read.name == texture;
-            }));
+        // An empty unit samples nothing, so it needs no declaration.
+        if (texture == 0) {
+            continue;
         }
+
+        // Every bound input is declared to the raster graph, once per unique texture.
+        CHECK(std::any_of(inputs.textures.begin(), inputs.textures.end(), [texture](auto read) {
+            return read.name == texture;
+        }));
     }
 
     ++g_context->passes;

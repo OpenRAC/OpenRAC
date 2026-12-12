@@ -52,6 +52,9 @@ private:
     Function m_original;  // The driver function to restore before teardown.
 };
 
+// NOLINTBEGIN(cppcoreguidelines-avoid-non-const-global-variables): the driver calls the injected
+// functions through plain function pointers, so their counters and the real entry point are here.
+
 // Injection counters are accessed only by the test thread during synchronous Vulkan calls.
 unsigned g_allocations = 0;
 unsigned g_waits = 0;
@@ -59,6 +62,8 @@ unsigned g_layouts = 0;
 unsigned g_fault_queries = 0;
 // The driver's own vkAllocateDescriptorSets, which the injected one calls after its one failure.
 PFN_vkAllocateDescriptorSets g_allocate = nullptr;
+
+// NOLINTEND(cppcoreguidelines-avoid-non-const-global-variables)
 
 // Stands in for vkGetDeviceFaultInfoEXT: checks the query it is given and reports one invalid read.
 VKAPI_ATTR VkResult VKAPI_CALL
@@ -69,9 +74,9 @@ query_device_fault(VkDevice device, VkDeviceFaultCountsEXT* counts, VkDeviceFaul
     CHECK(counts->vendorInfoCount > 0);
     CHECK(counts->vendorBinarySize == 0);
     CHECK(info->pVendorBinaryData == nullptr);
-    constexpr char description[] = "Injected GPU fault";
+    constexpr char kDescription[] = "Injected GPU fault";
 
-    std::ranges::copy(description, info->description);
+    std::ranges::copy(kDescription, info->description);
     info->pAddressInfos[0] = {VK_DEVICE_FAULT_ADDRESS_TYPE_READ_INVALID_EXT, 0x1000, 16};
     counts->addressInfoCount = 1;
     counts->vendorInfoCount = 0;
@@ -499,9 +504,7 @@ void test_gpu_breadcrumbs() {
         CHECK(marker.end == (id == before + 2));
 
         // A mapped buffer holds the id the GPU wrote, where the device gives one.
-        if (state->mapped) {
-            CHECK(state->mapped[slot] == id);
-        }
+        CHECK(!state->mapped || state->mapped[slot] == id);
     }
 }
 

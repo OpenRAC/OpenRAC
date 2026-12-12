@@ -32,8 +32,12 @@ namespace {
 using namespace openrac::gl;
 namespace hdr = openrac::hdr;
 
+// NOLINTBEGIN(cppcoreguidelines-avoid-non-const-global-variables): main sets the size once, from
+// the drawable the window got, and every check reads it.
 int g_width = 64;   // the drawable's, once the window is open
 int g_height = 48;  // likewise
+
+// NOLINTEND(cppcoreguidelines-avoid-non-const-global-variables)
 
 // Paints the window: four quarters of different colours and a colour ramp along the bottom rows,
 // so that both the orientation and the curve show.
@@ -118,6 +122,73 @@ bool within_a_step(
     return true;
 }
 
+// A channel as the screen holds it, and how far it may be from the CPU's value.
+struct Channel {
+    float value = 0.0f;      // The channel, 0 to 1 for HDR10 and in scRGB's units for scRGB.
+    float tolerance = 0.0f;  // The largest difference from the CPU's value that still passes.
+};
+
+// Returns channel `c` of the screen pixel at `got`, stored in `output`'s format, with its tolerance
+// against the CPU's value `want`.
+Channel screen_channel(const std::uint8_t* got, int c, hdr::Output output, float want) {
+    // HDR10 packs 10-bit channels into a word; scRGB stores a half float a channel.
+    if (output == hdr::Output::Hdr10) {
+        std::uint32_t word = 0;
+
+        std::memcpy(&word, got, 4);
+        return {static_cast<float>((word >> (10 * c)) & 0x3FF) / 1023.0f, 1.5f / 1023.0f};
+    }
+
+    std::uint16_t h = 0;
+
+    std::memcpy(&h, got + (2 * static_cast<std::size_t>(c)), 2);
+
+    return {half_to_float(h), std::max(2e-3f * want, 1e-4f)};
+}
+
+// Returns how many channels of `screen` differ from the CPU's encoding of `picture` for `output`
+// at `levels`, printing the first eight. `screen` holds every pixel of the window.
+int bad_channels(
+    const std::vector<float>& picture,
+    const std::vector<std::uint8_t>& screen,
+    hdr::Output output,
+    const hdr::Levels& levels
+) {
+    const std::size_t texel = output == hdr::Output::Hdr10 ? 4 : 8;
+    int bad = 0;
+
+    // Every pixel of the screen against the CPU's encoding of the same input, row by row.
+    for (int i = 0; i < g_width * g_height; ++i) {
+        const int x = i % g_width;
+        const int y = i / g_width;
+        // The screen's row 0 is its top, the window's its bottom.
+        const float* in = &picture[(static_cast<std::size_t>(g_height - 1 - y) * g_width + x) * 4];
+        const hdr::Rgb want = hdr::encode({in[0], in[1], in[2]}, output, levels);
+        const std::uint8_t* got = &screen[(static_cast<std::size_t>(y) * g_width + x) * texel];
+
+        // Red, green and blue; alpha is not encoded.
+        for (int c = 0; c < 3; ++c) {
+            const Channel channel = screen_channel(got, c, output, want[c]);
+
+            // Only the first eight bad channels are printed, to keep the log short.
+            if (std::fabs(channel.value - want[c]) > channel.tolerance && bad++ < 8) {
+                std::fprintf(
+                    stderr,
+                    "%s pixel %d,%d channel %d: %f, want %f\n",
+                    hdr::name(output),
+                    x,
+                    y,
+                    c,
+                    channel.value,
+                    want[c]
+                );
+            }
+        }
+    }
+
+    return bad;
+}
+
 // The pass's pixels against the CPU's, for `output` at `levels`: a 10-bit step for HDR10 (the
 // GPU's pow and the rounding), a half float's precision for scRGB. `picture` is the pass's input
 // as RGBA floats, row 0 at the bottom: the window's, or framebuffer `source`'s.
@@ -159,56 +230,7 @@ void test_encode(
         return;
     }
 
-    int bad = 0;
-
-    // Every pixel of the screen against the CPU's encoding of the same input.
-    for (int y = 0; y < g_height; ++y) {
-        // One row of the screen, left to right.
-        for (int x = 0; x < g_width; ++x) {
-            // The screen's row 0 is its top, the window's its bottom.
-            const float* in =
-                &picture[(static_cast<std::size_t>(g_height - 1 - y) * g_width + x) * 4];
-            const hdr::Rgb want = hdr::encode({in[0], in[1], in[2]}, output, levels);
-            const std::uint8_t* got = &screen[(static_cast<std::size_t>(y) * g_width + x) * texel];
-
-            // Red, green and blue; alpha is not encoded.
-            for (int c = 0; c < 3; ++c) {
-                float value = 0.0f;
-                float tolerance = 0.0f;
-
-                // HDR10 packs 10-bit channels into a word; scRGB stores a half float a channel.
-                if (output == hdr::Output::Hdr10) {
-                    std::uint32_t word = 0;
-
-                    std::memcpy(&word, got, 4);
-                    value = static_cast<float>((word >> (10 * c)) & 0x3FF) / 1023.0f;
-                    tolerance = 1.5f / 1023.0f;
-                } else {
-                    std::uint16_t h = 0;
-
-                    std::memcpy(&h, got + 2 * c, 2);
-                    value = half_to_float(h);
-                    tolerance = std::max(2e-3f * want[c], 1e-4f);
-                }
-
-                // Only the first eight bad channels are printed, to keep the log short.
-                if (std::fabs(value - want[c]) > tolerance && bad++ < 8) {
-                    std::fprintf(
-                        stderr,
-                        "%s pixel %d,%d channel %d: %f, want %f\n",
-                        hdr::name(output),
-                        x,
-                        y,
-                        c,
-                        value,
-                        want[c]
-                    );
-                }
-            }
-        }
-    }
-
-    CHECK(bad == 0);
+    CHECK(bad_channels(picture, screen, output, levels) == 0);
 }
 
 // A screen of another size than the window: the pass scales as the blit does; every pixel is
@@ -220,14 +242,14 @@ void test_scaled() {
     CHECK(openrac::vkgl::test_hdr_encode(hdr::Output::Hdr10, levels, 96, 80, screen));
 
     // The pixel read below would be out of range in a screen of the wrong size.
-    if (screen.size() != 96u * 80u * 4u) {
+    if (screen.size() != std::size_t{96} * 80 * 4) {
         CHECK(false);
         return;
     }
 
     std::uint32_t word = 0;
 
-    std::memcpy(&word, &screen[(10 * 96 + 70) * 4], 4);
+    std::memcpy(&word, &screen[static_cast<std::size_t>(10 * 96 + 70) * 4], 4);
     const float red = static_cast<float>(word & 0x3FF) / 1023.0f;
 
     CHECK(std::fabs(hdr::pq_decode(red) - 203.0f) < 2.0f);
@@ -293,75 +315,29 @@ bool near4(const std::array<float, 4>& got, const std::array<float, 4>& want) {
     return true;
 }
 
-// The HDR frame (vkgl.h, hdr_frame): in half floats with clamp_colour_writes, a draw's own colour
-// is clamped to 0..1 as an 8-bit frame clamps it, and only blending's sums go above 1. Without the
-// clamp a float target keeps what it is given; an 8-bit one stops at 1.
-void test_float_frame() {
+// The vertex shader of every fixture here: one triangle that covers the target.
+constexpr const char* kTriangleVertex =
+    "#version 410 core\n"
+    "void main() {\n"
+    "    vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2);\n"
+    "    gl_Position = vec4(p * 2.0 - 1.0, 0, 1);\n"
+    "}\n";
+
+// Builds `shader`, named `name`, from the covering triangle and `fragment`.
+void build_fixture(openrac::renderer::Shader& shader, const char* name, const char* fragment) {
     std::string error;
-    openrac::renderer::Shader shader;
 
-    CHECK(shader.build(
-        "hdr frame fixture",
-        "#version 410 core\n"
-        "void main() {\n"
-        "    vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2);\n"
-        "    gl_Position = vec4(p * 2.0 - 1.0, 0, 1);\n"
-        "}\n",
-        "#version 410 core\n"
-        "uniform vec4 colour;\n"
-        "layout(location = 0) out vec4 result;\n"
-        "void main() {\n"
-        "    if (colour.a < 0.0) {\n"
-        "        discard;\n"
-        "    }\n"
-        "    result = colour;\n"
-        "}\n",
-        error
-    ));
-    // A shader whose one output has no location: clamped too.
-    openrac::renderer::Shader lone;
+    CHECK(shader.build(name, kTriangleVertex, fragment, error));
+}
 
-    CHECK(lone.build(
-        "hdr frame fixture without a location",
-        "#version 410 core\n"
-        "void main() {\n"
-        "    vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2);\n"
-        "    gl_Position = vec4(p * 2.0 - 1.0, 0, 1);\n"
-        "}\n",
-        "#version 410 core\n"
-        "uniform vec4 colour;\n"
-        "out vec4 result;\n"
-        "void main() { result = colour; }\n",
-        error
-    ));
-    // A shader that keeps light above white (mesh.frag): only its alpha and the RGB below 0 are
-    // clamped, and it sees OPENRAC_FLOAT_FRAME only in the float frame.
-    openrac::renderer::Shader above;
-
-    CHECK(above.build(
-        "hdr frame fixture keeping light above white",
-        "#version 410 core\n"
-        "void main() {\n"
-        "    vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2);\n"
-        "    gl_Position = vec4(p * 2.0 - 1.0, 0, 1);\n"
-        "}\n",
-        "#version 410 core\n"
-        "#define OPENRAC_LIGHT_ABOVE_WHITE 1\n"
-        "uniform vec4 colour;\n"
-        "layout(location = 0) out vec4 result;\n"
-        "void main() {\n"
-        "    result = colour;\n"
-        "#ifndef OPENRAC_FLOAT_FRAME\n"
-        "    result.g = 0.125;\n"
-        "#endif\n"
-        "}\n",
-        error
-    ));
-    unsigned vao = 0;
-
-    glGenVertexArrays(1, &vao);
-    glBindVertexArray(vao);
-
+// Checks that the float frame with clamp_colour_writes clamps a draw's own colour, from `shader`,
+// `lone` (no output location) and `above` (light above white), and lets adds go past white.
+void test_the_float_frame_clamps(
+    const openrac::renderer::Shader& shader,
+    const openrac::renderer::Shader& lone,
+    const openrac::renderer::Shader& above
+) {
+    std::string error;
     openrac::renderer::FrameBuffer frame;
 
     CHECK(frame.create(4, 4, error, 1, false, true) && frame.float_colour());
@@ -382,6 +358,14 @@ void test_float_frame() {
     const std::vector<std::uint8_t> bytes = frame.read_rgba();
 
     CHECK(bytes.size() == 64 && bytes[0] == 255 && bytes[1] == 255 && bytes[2] == 128);
+}
+
+// Checks that a float target without the clamp keeps what `shader` draws, and an 8-bit target
+// draws `above` as it always did and stops the adds at 1.
+void test_other_targets_take_what_they_are_given(
+    const openrac::renderer::Shader& shader, const openrac::renderer::Shader& above
+) {
+    std::string error;
 
     // A float target without the clamp: what it is given.
     openrac::renderer::FrameBuffer plain;
@@ -405,35 +389,71 @@ void test_float_frame() {
     const std::vector<std::uint8_t> sdr_bytes = sdr.read_rgba();
 
     CHECK(sdr_bytes.size() == 64 && sdr_bytes[0] == 255 && sdr_bytes[2] == 128);
-    glDeleteVertexArrays(1, &vao);
 }
 
-// Light above white with the look's sliders: a float picture of colours added up past white
-// (fire-like reds, a cyan, grey, a dim pixel) through the pass, against the CPU's to_light.
-void test_look() {
-    std::string error;
+// The HDR frame (vkgl.h, hdr_frame): in half floats with clamp_colour_writes, a draw's own colour
+// is clamped to 0..1 as an 8-bit frame clamps it, and only blending's sums go above 1. Without the
+// clamp a float target keeps what it is given; an 8-bit one stops at 1.
+void test_float_frame() {
     openrac::renderer::Shader shader;
 
-    CHECK(shader.build(
-        "hdr look fixture",
-        "#version 410 core\n"
-        "void main() {\n"
-        "    vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2);\n"
-        "    gl_Position = vec4(p * 2.0 - 1.0, 0, 1);\n"
-        "}\n",
+    build_fixture(
+        shader,
+        "hdr frame fixture",
         "#version 410 core\n"
         "uniform vec4 colour;\n"
         "layout(location = 0) out vec4 result;\n"
-        "void main() { result = colour; }\n",
-        error
-    ));
+        "void main() {\n"
+        "    if (colour.a < 0.0) {\n"
+        "        discard;\n"
+        "    }\n"
+        "    result = colour;\n"
+        "}\n"
+    );
+    // A shader whose one output has no location: clamped too.
+    openrac::renderer::Shader lone;
+
+    build_fixture(
+        lone,
+        "hdr frame fixture without a location",
+        "#version 410 core\n"
+        "uniform vec4 colour;\n"
+        "out vec4 result;\n"
+        "void main() { result = colour; }\n"
+    );
+    // A shader that keeps light above white (mesh.frag): only its alpha and the RGB below 0 are
+    // clamped, and it sees OPENRAC_FLOAT_FRAME only in the float frame.
+    openrac::renderer::Shader above;
+
+    build_fixture(
+        above,
+        "hdr frame fixture keeping light above white",
+        "#version 410 core\n"
+        "#define OPENRAC_LIGHT_ABOVE_WHITE 1\n"
+        "uniform vec4 colour;\n"
+        "layout(location = 0) out vec4 result;\n"
+        "void main() {\n"
+        "    result = colour;\n"
+        "#ifndef OPENRAC_FLOAT_FRAME\n"
+        "    result.g = 0.125;\n"
+        "#endif\n"
+        "}\n"
+    );
     unsigned vao = 0;
 
     glGenVertexArrays(1, &vao);
     glBindVertexArray(vao);
-    openrac::renderer::FrameBuffer frame;
 
-    CHECK(frame.create(g_width, g_height, error, 1, false, true) && frame.float_colour());
+    test_the_float_frame_clamps(shader, lone, above);
+    test_other_targets_take_what_they_are_given(shader, above);
+    glDeleteVertexArrays(1, &vao);
+}
+
+// Draws eight columns of colours added up past white into `frame` with `shader`, and returns the
+// frame as RGBA floats, row 0 at the bottom.
+std::vector<float> draw_columns(
+    const openrac::renderer::FrameBuffer& frame, const openrac::renderer::Shader& shader
+) {
     constexpr std::array<std::array<float, 4>, 8> kColumns = {{
         {3.0f, 1.35f, 0.3f, 1.0f},
         {2.0f, 0.9f, 0.2f, 1.0f},
@@ -458,6 +478,33 @@ void test_look() {
     glBindFramebuffer(GL_READ_FRAMEBUFFER, frame.id());
     glReadPixels(0, 0, g_width, g_height, GL_RGBA, GL_FLOAT, picture.data());
     glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+
+    return picture;
+}
+
+// Light above white with the look's sliders: a float picture of colours added up past white
+// (fire-like reds, a cyan, grey, a dim pixel) through the pass, against the CPU's to_light.
+void test_look() {
+    std::string error;
+    openrac::renderer::Shader shader;
+
+    build_fixture(
+        shader,
+        "hdr look fixture",
+        "#version 410 core\n"
+        "uniform vec4 colour;\n"
+        "layout(location = 0) out vec4 result;\n"
+        "void main() { result = colour; }\n"
+    );
+    unsigned vao = 0;
+
+    glGenVertexArrays(1, &vao);
+    glBindVertexArray(vao);
+    openrac::renderer::FrameBuffer frame;
+
+    CHECK(frame.create(g_width, g_height, error, 1, false, true) && frame.float_colour());
+    const std::vector<float> picture = draw_columns(frame, shader);
+
     CHECK(picture[0] > 2.9f);  // above white, as drawn
 
     const hdr::Look looks[] = {

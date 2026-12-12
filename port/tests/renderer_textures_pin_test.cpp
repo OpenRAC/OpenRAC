@@ -31,6 +31,8 @@
 #include <utility>
 #include <vector>
 
+// xxHash's own switch for its header-only build.
+// NOLINTNEXTLINE(readability-identifier-naming): xxHash's macro keeps its spelling.
 #define XXH_INLINE_ALL
 #include <xxhash.h>
 
@@ -161,6 +163,17 @@ void pin(const char* name, const std::string& got, std::string_view expected) {
     }
 }
 
+// Returns `kept` with each occurrence of `root` replaced by "<tmp>".
+std::string without_root(std::string kept, const std::string& root) {
+    // The temporary folder differs from run to run.
+    for (std::size_t from = kept.find(root); !root.empty() && from != std::string::npos;
+         from = kept.find(root)) {
+        kept.replace(from, root.size(), "<tmp>");
+    }
+
+    return kept;
+}
+
 // Returns the log's recent lines that contain one of `keys`, from where the key starts, each
 // occurrence of `root` replaced by "<tmp>"; the lines counted before `skip` are left out.
 std::string log_lines(
@@ -183,16 +196,7 @@ std::string log_lines(
 
                 // A line with the key is kept from it on.
                 if (at != std::string_view::npos) {
-                    std::string kept(line.substr(at));
-
-                    // The temporary folder differs from run to run.
-                    for (std::size_t from = kept.find(f.root);
-                         !f.root.empty() && from != std::string::npos;
-                         from = kept.find(f.root)) {
-                        kept.replace(from, f.root.size(), "<tmp>");
-                    }
-
-                    f.lines.push_back(kept);
+                    f.lines.push_back(without_root(std::string(line.substr(at)), f.root));
                     break;
                 }
             }
@@ -320,10 +324,57 @@ std::optional<Rgba8Image> fake_picture(const fs::path& file) {
 
 // ---- texture.cpp ----
 
+// Returns the hash of convert() of `data` as `psm` in two sizes, for two TEXAs, both alpha scales
+// and the palettes `full` and `short_palette`.
+std::uint64_t convert_hash(
+    const std::vector<std::uint8_t>& data,
+    std::uint8_t psm,
+    std::span<const std::uint32_t> full,
+    std::span<const std::uint32_t> short_palette
+) {
+    std::uint64_t h = kFnvOffset;
+
+    // Two TEXAs, the second with AEM.
+    for (const gs::Texa texa : {gs::Texa{0x10, false, 0x70}, gs::Texa{0x33, true, 0x7F}}) {
+        // Both alpha scales.
+        for (const AlphaScale scale : {AlphaScale::Gs, AlphaScale::Full}) {
+            // A whole palette and a short one.
+            for (const auto pal : {full, short_palette}) {
+                const Rgba8Image odd = convert(data, psm, 5, 3, pal, texa, scale);
+                const Rgba8Image even = convert(data, psm, 16, 8, pal, texa, scale);
+
+                h = mix(mix(mix_int(h, odd.width), odd.pixels), even.pixels);
+            }
+        }
+    }
+
+    return h;
+}
+
+// Returns the hash of clut_csm1() of `colours` as `cpsm`, for 16 and 256 entries and images 8
+// and 16 wide.
+std::uint64_t clut_hash(const std::vector<std::uint8_t>& colours, std::uint8_t cpsm) {
+    std::uint64_t h = kFnvOffset;
+
+    // 16 and 256 entries.
+    for (const int entries : {16, 256}) {
+        // A CLUT image 8 and 16 wide.
+        for (const int width : {8, 16}) {
+            const auto out = clut_csm1(colours, cpsm, width, entries, {0x22, true, 0x66});
+
+            h =
+                mix(h,
+                    std::span(reinterpret_cast<const std::uint8_t*>(out.data()), out.size() * 4));
+        }
+    }
+
+    return h;
+}
+
 // convert() of every format, size, TEXA, alpha scale and palette length, and clut_csm1().
 void test_convert() {
-    const auto data = noise(32 * 32 * 4, 1);
-    const auto colours = noise(256 * 4, 2);
+    const auto data = noise(std::size_t{32} * 32 * 4, 1);
+    const auto colours = noise(std::size_t{256} * 4, 2);
     std::vector<std::uint32_t> palette(256);
 
     std::memcpy(palette.data(), colours.data(), colours.size());
@@ -333,23 +384,7 @@ void test_convert() {
 
     // Each format, its images of every variant hashed together.
     for (const Format& f : kFormats) {
-        std::uint64_t h = kFnvOffset;
-
-        // Two TEXAs, the second with AEM.
-        for (const gs::Texa texa : {gs::Texa{0x10, false, 0x70}, gs::Texa{0x33, true, 0x7F}}) {
-            // Both alpha scales.
-            for (const AlphaScale scale : {AlphaScale::Gs, AlphaScale::Full}) {
-                // A whole palette and a short one.
-                for (const auto pal : {full, short_palette}) {
-                    const Rgba8Image odd = convert(data, f.psm, 5, 3, pal, texa, scale);
-                    const Rgba8Image even = convert(data, f.psm, 16, 8, pal, texa, scale);
-
-                    h = mix(mix(mix_int(h, odd.width), odd.pixels), even.pixels);
-                }
-            }
-        }
-
-        text += std::format("{} {}\n", f.name, hex(h));
+        text += std::format("{} {}\n", f.name, hex(convert_hash(data, f.psm, full, short_palette)));
     }
 
     text += std::format(
@@ -362,21 +397,7 @@ void test_convert() {
 
     // clut_csm1 in every CLUT format, size and image width.
     for (const std::uint8_t cpsm : {gs::kPsmct32, gs::kPsmct16, gs::kPsmct16s}) {
-        std::uint64_t h = kFnvOffset;
-
-        // 16 and 256 entries.
-        for (const int entries : {16, 256}) {
-            // A CLUT image 8 and 16 wide.
-            for (const int width : {8, 16}) {
-                const auto out = clut_csm1(colours, cpsm, width, entries, {0x22, true, 0x66});
-
-                h = mix(
-                    h, std::span(reinterpret_cast<const std::uint8_t*>(out.data()), out.size() * 4)
-                );
-            }
-        }
-
-        text += std::format("clut {:#x} {}\n", cpsm, hex(h));
+        text += std::format("clut {:#x} {}\n", cpsm, hex(clut_hash(colours, cpsm)));
     }
 
     pin("convert",
@@ -438,67 +459,85 @@ void test_reinterpret() {
 
 // ---- texture_pool.cpp ----
 
-// The pool's conversions: every format, CLUTs whole, inside a larger transfer, in CSM2 and missing,
-// textures inside an upload, placed transfers, other formats and sizes.
-void test_pool_conversions() {
-    TexturePool pool;
+// Uploads the textures and CLUTs the pool's conversions read: every format, a CLUT inside a larger
+// transfer, placed transfers, other formats and sizes.
+void upload_the_conversions(TexturePool& pool) {
+    pool.upload(upload(0x400, gs::kPsmct32, {64, 32}, noise(std::size_t{64} * 32 * 4, 10)));
+    pool.upload(upload(0x800, gs::kPsmct32, {16, 16}, noise(std::size_t{16} * 16 * 4, 11)));
+    pool.upload(upload(0x840, gs::kPsmct16, {8, 2}, noise(std::size_t{8} * 2 * 2, 12)));
+    pool.upload(upload(0x900, gs::kPsmct32, {64, 32}, noise(std::size_t{64} * 32 * 4, 13)));
+    pool.upload(upload(0xA00, gs::kPsmct16, {16, 16}, noise(std::size_t{16} * 16 * 2, 14)));
+    pool.upload(upload(0xA40, gs::kPsmct24, {16, 16}, noise(std::size_t{16} * 16 * 3, 15)));
+    pool.upload(upload(0xB00, gs::kPsmt4, {32, 16}, noise(std::size_t{32} * 16 / 2, 16)));
+    pool.upload(
+        upload(0xC00, gs::kPsmct32, {16, 8}, noise(std::size_t{16} * 8 * 4, 17), {1, 8, 4})
+    );
+    pool.upload(upload(0xD00, gs::kPsmt8, {16, 8}, noise(std::size_t{16} * 8, 18), {2, 0, 0}));
+}
 
-    pool.upload(upload(0x400, gs::kPsmct32, {64, 32}, noise(64 * 32 * 4, 10)));
-    pool.upload(upload(0x800, gs::kPsmct32, {16, 16}, noise(16 * 16 * 4, 11)));
-    pool.upload(upload(0x840, gs::kPsmct16, {8, 2}, noise(8 * 2 * 2, 12)));
-    pool.upload(upload(0x900, gs::kPsmct32, {64, 32}, noise(64 * 32 * 4, 13)));
-    pool.upload(upload(0xA00, gs::kPsmct16, {16, 16}, noise(16 * 16 * 2, 14)));
-    pool.upload(upload(0xA40, gs::kPsmct24, {16, 16}, noise(16 * 16 * 3, 15)));
-    pool.upload(upload(0xB00, gs::kPsmt4, {32, 16}, noise(32 * 16 / 2, 16)));
-    pool.upload(upload(0xC00, gs::kPsmct32, {16, 8}, noise(16 * 8 * 4, 17), {1, 8, 4}));
-    pool.upload(upload(0xD00, gs::kPsmt8, {16, 8}, noise(16 * 8, 18), {2, 0, 0}));
+// A texture the pool resolves, by name.
+struct PoolCase {
+    const char* name;  // For the messages.
+    gs::Tex0 tex0;     // The texture's TEX0.
+    gs::Texa texa;     // The TEXA it is read with.
+};
 
-    struct Case {
-        const char* name;
-        gs::Tex0 tex0;
-        gs::Texa texa;
-    };
+// Returns `t` with its buffer width `tbw` and its CLUT's format `cpsm` and storage mode `csm`.
+gs::Tex0 with_clut(gs::Tex0 t, std::uint32_t tbw, std::uint8_t cpsm, bool csm) {
+    t.tbw = tbw;
+    t.cpsm = cpsm;
+    t.csm = csm;
+    return t;
+}
 
-    auto with = [](gs::Tex0 t, std::uint32_t tbw, std::uint8_t cpsm, bool csm) {
-        t.tbw = tbw;
-        t.cpsm = cpsm;
-        t.csm = csm;
-        return t;
-    };
-    const gs::Texa texa{0x10, false, 0x70};
-    const gs::Texa aem{0x10, true, 0x70};
-
-    const std::vector<Case> cases{
+// Returns the textures the pool's conversions resolve, read with `texa` or with AEM `aem`.
+std::vector<PoolCase> pool_cases(const gs::Texa& texa, const gs::Texa& aem) {
+    return {
         {"ct32", tex0(0x400, gs::kPsmct32, 6, 5), texa},
         {"ct32 inside", tex0(0x404, gs::kPsmct32, 3, 3), texa},
-        {"t8", with(tex0(0x400, gs::kPsmt8, 6, 5, 0x800), 2, gs::kPsmct32, false), texa},
-        {"t8 csm2", with(tex0(0x400, gs::kPsmt8, 6, 5, 0x800), 2, gs::kPsmct32, true), texa},
+        {"t8", with_clut(tex0(0x400, gs::kPsmt8, 6, 5, 0x800), 2, gs::kPsmct32, false), texa},
+        {"t8 csm2", with_clut(tex0(0x400, gs::kPsmt8, 6, 5, 0x800), 2, gs::kPsmct32, true), texa},
         {"t8h", tex0(0x400, gs::kPsmt8h, 6, 5, 0x800), texa},
-        {"t4", with(tex0(0x400, gs::kPsmt4, 6, 5, 0x840), 2, gs::kPsmct16, false), aem},
-        {"t4hl", with(tex0(0x400, gs::kPsmt4hl, 6, 5, 0x840), 1, gs::kPsmct16, false), texa},
-        {"t4hh", with(tex0(0x400, gs::kPsmt4hh, 6, 5, 0x840), 1, gs::kPsmct16, false), texa},
+        {"t4", with_clut(tex0(0x400, gs::kPsmt4, 6, 5, 0x840), 2, gs::kPsmct16, false), aem},
+        {"t4hl", with_clut(tex0(0x400, gs::kPsmt4hl, 6, 5, 0x840), 1, gs::kPsmct16, false), texa},
+        {"t4hh", with_clut(tex0(0x400, gs::kPsmt4hh, 6, 5, 0x840), 1, gs::kPsmct16, false), texa},
         {"t8 clut inside",
-         with(tex0(0x400, gs::kPsmt8, 5, 5, 0x904), 2, gs::kPsmct32, false),
+         with_clut(tex0(0x400, gs::kPsmt8, 5, 5, 0x904), 2, gs::kPsmct32, false),
          texa},
         {"t4 clut inside",
-         with(tex0(0x400, gs::kPsmt4, 5, 5, 0x902), 2, gs::kPsmct16, false),
+         with_clut(tex0(0x400, gs::kPsmt4, 5, 5, 0x902), 2, gs::kPsmct16, false),
          texa},
-        {"t8 no clut", with(tex0(0x400, gs::kPsmt8, 5, 5, 0x3000), 2, gs::kPsmct32, false), texa},
+        {"t8 no clut",
+         with_clut(tex0(0x400, gs::kPsmt8, 5, 5, 0x3000), 2, gs::kPsmct32, false),
+         texa},
         {"ct16 aem", tex0(0xA00, gs::kPsmct16, 4, 4), aem},
         {"ct16s", tex0(0xA00, gs::kPsmct16s, 4, 4), texa},
         {"ct24", tex0(0xA40, gs::kPsmct24, 4, 4), aem},
         {"t4 same", tex0(0xB00, gs::kPsmt4, 5, 4, 0x840), texa},
         {"t4 wider", tex0(0xB00, gs::kPsmt4, 6, 4, 0x840), texa},
-        {"t8 taller", with(tex0(0xD00, gs::kPsmt8, 4, 4, 0x800), 2, gs::kPsmct32, false), texa},
+        {"t8 taller",
+         with_clut(tex0(0xD00, gs::kPsmt8, 4, 4, 0x800), 2, gs::kPsmct32, false),
+         texa},
         {"ct32 placed", tex0(0xC00, gs::kPsmct32, 4, 4), texa},
         {"z32", tex0(0x400, gs::kPsmz32, 4, 4), texa},
         {"too big", tex0(0x400, gs::kPsmct32, 11, 4), texa},
         {"nothing", tex0(0x2000, gs::kPsmct32, 4, 4), texa},
     };
+}
+
+// The pool's conversions: every format, CLUTs whole, inside a larger transfer, in CSM2 and missing,
+// textures inside an upload, placed transfers, other formats and sizes.
+void test_pool_conversions() {
+    TexturePool pool;
+
+    upload_the_conversions(pool);
+    const gs::Texa texa{0x10, false, 0x70};
+    const gs::Texa aem{0x10, true, 0x70};
+    const std::vector<PoolCase> cases = pool_cases(texa, aem);
     std::string text;
 
     // Each case's texture.
-    for (const Case& c : cases) {
+    for (const PoolCase& c : cases) {
         text += std::format("{}: {}", c.name, described(pool, pool.resolve(c.tex0, c.texa)));
     }
 
@@ -510,7 +549,7 @@ void test_pool_conversions() {
         first == pool.resolve(cases[0].tex0, aem) ? "same" : "new"
     );
     pool.load_clut(tex0(0, gs::kPsmt8, 0, 0, 0x800));
-    pool.upload(upload(0x800, gs::kPsmct32, {16, 16}, noise(16 * 16 * 4, 19)));
+    pool.upload(upload(0x800, gs::kPsmct32, {16, 16}, noise(std::size_t{16} * 16 * 4, 19)));
     text += std::format("loaded clut: {}", described(pool, pool.resolve(cases[2].tex0, texa)));
     pin("pool conversions",
         text,
@@ -618,7 +657,7 @@ void test_retirement() {
     TexturePool pool;
 
     pool.upload(upload(0x400, gs::kPsmct32, {16, 16}, glyph_page(16, 16, 0x80).pixels));
-    pool.upload(upload(0x500, gs::kPsmct32, {16, 16}, noise(16 * 16 * 4, 51)));
+    pool.upload(upload(0x500, gs::kPsmct32, {16, 16}, noise(std::size_t{16} * 16 * 4, 51)));
     const gs::Tex0 a = tex0(0x400, gs::kPsmct32, 4, 4);
     const gs::Tex0 b = tex0(0x500, gs::kPsmct32, 4, 4);
     const TextureHandle ha = pool.resolve(a, {});
@@ -669,10 +708,10 @@ sharp_cells::Cell cell_of(
         }
     }
 
-    const auto sharp_size = static_cast<std::size_t>(w * scale * h * scale * 3);
+    const auto sharp_size = static_cast<std::size_t>(w) * scale * h * scale * 3;
 
     c.sharp = noise(sharp_size, seed);
-    c.game = noise(static_cast<std::size_t>(w * h * 4), seed + 1);
+    c.game = noise(static_cast<std::size_t>(w) * h * 4, seed + 1);
     c.blank = noise(sharp_size, seed + 2);
 
     return c;
@@ -687,7 +726,7 @@ std::shared_ptr<const sharp_cells::Picture> sharp_picture(
 
     picture->width = width;
     picture->height = height;
-    picture->pixels = noise(static_cast<std::size_t>(width * height * 4), seed);
+    picture->pixels = noise(static_cast<std::size_t>(width) * height * 4, seed);
 
     // The top left quarter is clear, unless the picture is whole.
     for (int y = 0; y < (whole ? 0 : height / 2); ++y) {
@@ -722,7 +761,7 @@ std::vector<sharp_cells::Page> builtin_pages(const std::vector<std::uint8_t>& te
 
     font->width = 16;
     font->height = 16;
-    font->rgba = noise(16 * 16 * 4, 72);
+    font->rgba = noise(std::size_t{16} * 16 * 4, 72);
     font->glyphs = {
         {0, 0, 5, 6, 0, 0, 8, 8, false, 0, 1},
         {6, 2, 4, 5, 24, 8, 8, 8, true, 1, 2},
@@ -739,37 +778,12 @@ std::vector<sharp_cells::Page> builtin_pages(const std::vector<std::uint8_t>& te
     return {a, c, d};
 }
 
-// picture(), unpainted(), draw_glyphs() and packed_atlas() over two owners' pages.
-void test_sharp_cells() {
-    const auto texture = noise(16 * 8 * 4, 59);
-    const auto pages = builtin_pages(texture);
-    sharp_cells::Page mod;
-
-    mod.width = 16;
-    mod.height = 8;
-    mod.scale = 2;
-    mod.cells = {cell_of(texture, {0, 5, 3, 2}, 2, 90)};
-    const int owner = 0;
-
-    sharp_cells::set(pages);
-    sharp_cells::set(&owner, {mod});
+// Returns the lines of each cell of `cells`, of its glyphs drawn from `atlas` over noise, and of a
+// draw without an atlas.
+std::string cell_lines(
+    const std::vector<sharp_cells::Found>& cells, const sharp_cells::Picture& atlas
+) {
     std::string text;
-    sharp_cells::Picture picture;
-
-    const bool made = sharp_cells::picture(16, 8, texture.data(), picture);
-
-    text += std::format(
-        "picture {} {}x{} {}\n", made, picture.width, picture.height, hex(fnv(picture.pixels))
-    );
-    const auto other = noise(16 * 8 * 4, 58);
-
-    text += std::format("other {}\n", sharp_cells::picture(16, 8, other.data(), picture));
-    std::vector<std::uint8_t> game;
-    std::vector<sharp_cells::Found> cells;
-
-    const bool found = sharp_cells::unpainted(16, 8, texture.data(), game, cells);
-
-    text += std::format("unpainted {} {} {}\n", found, cells.size(), hex(fnv(game)));
 
     // Each cell found.
     for (const sharp_cells::Found& c : cells) {
@@ -785,11 +799,9 @@ void test_sharp_cells() {
         );
     }
 
-    const auto& atlas = *pages[0].atlas;
-
     // Each cell's glyphs drawn over noise twice its size.
     for (const sharp_cells::Found& c : cells) {
-        auto rgba = noise(static_cast<std::size_t>(c.w * 2 * c.h * 2 * 4), 95);
+        auto rgba = noise(static_cast<std::size_t>(c.w) * 2 * c.h * 2 * 4, 95);
 
         sharp_cells::draw_glyphs(
             c, atlas.width, atlas.height, atlas.pixels.data(), c.w * 2, c.h * 2, rgba.data()
@@ -801,6 +813,14 @@ void test_sharp_cells() {
 
     sharp_cells::draw_glyphs(cells[0], 0, 16, atlas.pixels.data(), 4, 4, unchanged.data());
     text += std::format("no atlas {}\n", hex(fnv(unchanged)));
+
+    return text;
+}
+
+// Returns the lines of the packed atlas of `cells` from a pack atlas and font, each alone, and
+// neither.
+std::string packed_lines(const std::vector<sharp_cells::Found>& cells) {
+    std::string text;
     const auto packed = sharp_picture(64, 32, 97);
     const auto font = sharp_picture(32, 32, 98, true);
 
@@ -820,6 +840,43 @@ void test_sharp_cells() {
             std::format("packed {} {}x{} {}\n", drawn, out.width, out.height, hex(fnv(out.pixels)));
     }
 
+    return text;
+}
+
+// picture(), unpainted(), draw_glyphs() and packed_atlas() over two owners' pages.
+void test_sharp_cells() {
+    const auto texture = noise(std::size_t{16} * 8 * 4, 59);
+    const auto pages = builtin_pages(texture);
+    sharp_cells::Page mod;
+
+    mod.width = 16;
+    mod.height = 8;
+    mod.scale = 2;
+    mod.cells = {cell_of(texture, {0, 5, 3, 2}, 2, 90)};
+    const int owner = 0;
+
+    sharp_cells::set(pages);
+    sharp_cells::set(&owner, {mod});
+    std::string text;
+    sharp_cells::Picture picture;
+
+    const bool made = sharp_cells::picture(16, 8, texture.data(), picture);
+
+    text += std::format(
+        "picture {} {}x{} {}\n", made, picture.width, picture.height, hex(fnv(picture.pixels))
+    );
+    const auto other = noise(std::size_t{16} * 8 * 4, 58);
+
+    text += std::format("other {}\n", sharp_cells::picture(16, 8, other.data(), picture));
+    std::vector<std::uint8_t> game;
+    std::vector<sharp_cells::Found> cells;
+
+    const bool found = sharp_cells::unpainted(16, 8, texture.data(), game, cells);
+
+    text += std::format("unpainted {} {} {}\n", found, cells.size(), hex(fnv(game)));
+
+    text += cell_lines(cells, *pages[0].atlas);
+    text += packed_lines(cells);
     sharp_cells::set({});
     sharp_cells::set(&owner, {});
     text += std::format("cleared {}\n", sharp_cells::picture(16, 8, texture.data(), picture));
@@ -846,6 +903,44 @@ void test_sharp_cells() {
 
 // ---- pcsx2_pack.cpp and pcsx2_dds.cpp ----
 
+// A block of a raster: its place, its size in texels, a texel's bits and the swizzle's units.
+struct RasterBlock {
+    int bx;                   // The block's left texel.
+    int by;                   // The block's top texel.
+    std::array<int, 2> size;  // The block's width and height.
+    int bits;                 // A texel's bits: 4, 8 or 32.
+    std::uint32_t units;      // The swizzle's units, 2 for the indexed formats.
+};
+
+// Returns the bytes of block `b` of `raster` (`width` texels wide, of `psm`) as memory holds them.
+std::array<std::uint8_t, 256> block_memory(
+    std::span<const std::uint8_t> raster, std::uint8_t psm, int width, const RasterBlock& b
+) {
+    std::array<std::uint8_t, 256> memory{};
+
+    // Each texel of the block at its place in memory.
+    for (int y = 0; y < b.size[1]; ++y) {
+        // Across the block's row.
+        for (int x = 0; x < b.size[0]; ++x) {
+            const auto nibble = swizzle::nibble_address(psm, x, y, 0, b.units);
+            const auto n = static_cast<std::size_t>(b.by + y) * width + b.bx + x;
+
+            // Four bits, a byte or four bytes a texel.
+            if (b.bits == 4) {
+                const std::uint8_t index = (n & 1) != 0 ? raster[n / 2] >> 4 : raster[n / 2] & 15;
+
+                memory[nibble / 2] |= static_cast<std::uint8_t>(index << ((nibble & 1) * 4));
+            } else if (b.bits == 8) {
+                memory[nibble / 2] = raster[n];
+            } else {
+                std::memcpy(&memory[nibble / 2], &raster[n * 4], 4);
+            }
+        }
+    }
+
+    return memory;
+}
+
 // PCSX2's hash of whole GS blocks of `raster` (`width` x `rows` texels of `psm`), worked out here
 // through the chip's layout: each block's bytes as memory holds them, blocks in raster order.
 std::uint64_t pcsx2_block_hash(
@@ -854,10 +949,18 @@ std::uint64_t pcsx2_block_hash(
     const bool four = psm == gs::kPsmt4;
     const bool eight = psm == gs::kPsmt8;
 
-    const std::array<int, 2> block = four    ? std::array{32, 16}
-                                     : eight ? std::array{16, 16}
-                                             : std::array{8, 8};
-    const int bits = four ? 4 : eight ? 8 : 32;
+    std::array<int, 2> block{8, 8};
+    int bits = 32;
+
+    // PSMT4 and PSMT8 have bigger blocks and fewer bits a texel than the colour formats.
+    if (four) {
+        block = {32, 16};
+        bits = 4;
+    } else if (eight) {
+        block = {16, 16};
+        bits = 8;
+    }
+
     const std::uint32_t units = four || eight ? 2 : 1;
     std::vector<std::uint8_t> bytes;
 
@@ -865,29 +968,7 @@ std::uint64_t pcsx2_block_hash(
     for (int by = 0; by < rows; by += block[1]) {
         // Across the row of blocks.
         for (int bx = 0; bx < width; bx += block[0]) {
-            std::array<std::uint8_t, 256> memory{};
-
-            // Each texel of the block at its place in memory.
-            for (int y = 0; y < block[1]; ++y) {
-                // Across the block's row.
-                for (int x = 0; x < block[0]; ++x) {
-                    const auto nibble = swizzle::nibble_address(psm, x, y, 0, units);
-                    const auto n = static_cast<std::size_t>((by + y) * width + bx + x);
-
-                    // Four bits, a byte or four bytes a texel.
-                    if (bits == 4) {
-                        const std::uint8_t index =
-                            (n & 1) != 0 ? raster[n / 2] >> 4 : raster[n / 2] & 15;
-
-                        memory[nibble / 2] |=
-                            static_cast<std::uint8_t>(index << ((nibble & 1) * 4));
-                    } else if (bits == 8) {
-                        memory[nibble / 2] = raster[n];
-                    } else {
-                        std::memcpy(&memory[nibble / 2], &raster[n * 4], 4);
-                    }
-                }
-            }
+            const auto memory = block_memory(raster, psm, width, {bx, by, block, bits, units});
 
             bytes.insert(bytes.end(), memory.begin(), memory.end());
         }
@@ -928,27 +1009,9 @@ std::vector<std::uint32_t> colours_of(std::span<const std::uint8_t> clut, int en
     return clut_csm1(clut, gs::kPsmct32, entries == 256 ? 16 : 8, entries, {});
 }
 
-// Makes the pack: whole-block names of 8, 4 and 32-bit textures, a region's, two crops of an 8-bit
-// texture past its size, the CPU calls' 8-bit picture, and names the pack does not use.
-Pcsx2Pack make_pcsx2_pack() {
-    Pcsx2Pack p;
-
-    p.folder = fs::temp_directory_path() / "openrac_textures_pin_pcsx2";
-    fs::remove_all(p.folder);
-    p.t8 = noise(16 * 16, 100);
-    p.clut8 = noise(16 * 16 * 4, 101);
-    p.t4 = noise(32 * 16 / 2, 102);
-    p.clut4 = noise(8 * 2 * 4, 103);
-    p.ct32 = noise(16 * 8 * 4, 104);
-    p.region = noise(16 * 16 * 4, 105);
-    p.cropped = noise(16 * 16, 106);
-    p.border = noise(16 * 16, 107);
-    p.clut_crop = noise(16 * 16 * 4, 108);
-    p.indexed = noise(32 * 16, 109);
-    const auto colours = noise(256 * 4, 110);
-
-    p.palette.resize(256);
-    std::memcpy(p.palette.data(), colours.data(), colours.size());
+// Writes the pack's pictures named by whole blocks of the 8, 4 and 32-bit textures of `p`, and by
+// the region's rows.
+void write_block_pictures(const Pcsx2Pack& p) {
     const fs::path& f = p.folder;
 
     picture_file(
@@ -990,7 +1053,9 @@ Pcsx2Pack make_pcsx2_pack() {
     // Columns 4 to 11 of every row of the region's texture.
     for (int y = 0; y < 16; ++y) {
         rows.insert(
-            rows.end(), p.region.begin() + (y * 16 + 4) * 4, p.region.begin() + (y * 16 + 12) * 4
+            rows.end(),
+            p.region.begin() + (std::ptrdiff_t{y} * 16 + 4) * 4,
+            p.region.begin() + (std::ptrdiff_t{y} * 16 + 12) * 4
         );
     }
 
@@ -1000,15 +1065,21 @@ Pcsx2Pack make_pcsx2_pack() {
         20,
         115
     );
+}
+
+// Writes the pack's two crops of the 8-bit texture of `p`, one past its size.
+void write_crop_pictures(const Pcsx2Pack& p) {
+    const fs::path& f = p.folder;
+
     // The crops' indices: the texture's own on the left, the next block's on the right.
-    std::vector<std::uint8_t> extended(24 * 16);
+    std::vector<std::uint8_t> extended(std::size_t{24} * 16);
 
     // Each texel of the 24 x 16 extent.
     for (int y = 0; y < 16; ++y) {
         // Across the row.
         for (int x = 0; x < 24; ++x) {
-            extended[static_cast<std::size_t>(y * 24 + x)] =
-                x < 16 ? p.cropped[static_cast<std::size_t>(y * 16 + x)]
+            extended[static_cast<std::size_t>(y) * 24 + x] =
+                x < 16 ? p.cropped[static_cast<std::size_t>(y) * 16 + x]
                        : p.border[static_cast<std::size_t>(y * 16 + x - 16)];
         }
     }
@@ -1025,7 +1096,9 @@ Pcsx2Pack make_pcsx2_pack() {
         // The crop's rows of indices.
         for (int y = top; y < bottom; ++y) {
             XXH3_64bits_update(
-                &state, extended.data() + y * 24 + left, static_cast<std::size_t>(right - left)
+                &state,
+                extended.data() + std::ptrdiff_t{y} * 24 + left,
+                static_cast<std::size_t>(right - left)
             );
         }
 
@@ -1043,7 +1116,33 @@ Pcsx2Pack make_pcsx2_pack() {
             static_cast<std::uint32_t>(seed)
         );
     }
+}
 
+// Makes the pack: whole-block names of 8, 4 and 32-bit textures, a region's, two crops of an 8-bit
+// texture past its size, the CPU calls' 8-bit picture, and names the pack does not use.
+Pcsx2Pack make_pcsx2_pack() {
+    Pcsx2Pack p;
+
+    p.folder = fs::temp_directory_path() / "openrac_textures_pin_pcsx2";
+    fs::remove_all(p.folder);
+    p.t8 = noise(std::size_t{16} * 16, 100);
+    p.clut8 = noise(std::size_t{16} * 16 * 4, 101);
+    p.t4 = noise(std::size_t{32} * 16 / 2, 102);
+    p.clut4 = noise(std::size_t{8} * 2 * 4, 103);
+    p.ct32 = noise(std::size_t{16} * 8 * 4, 104);
+    p.region = noise(std::size_t{16} * 16 * 4, 105);
+    p.cropped = noise(std::size_t{16} * 16, 106);
+    p.border = noise(std::size_t{16} * 16, 107);
+    p.clut_crop = noise(std::size_t{16} * 16 * 4, 108);
+    p.indexed = noise(std::size_t{32} * 16, 109);
+    const auto colours = noise(std::size_t{256} * 4, 110);
+
+    p.palette.resize(256);
+    std::memcpy(p.palette.data(), colours.data(), colours.size());
+    const fs::path& f = p.folder;
+
+    write_block_pictures(p);
+    write_crop_pictures(p);
     picture_file(
         f
             / std::format(
@@ -1066,17 +1165,10 @@ Pcsx2Pack make_pcsx2_pack() {
     return p;
 }
 
-// The PCSX2 pack through the pool and its CPU calls, its cache, and the DDS alpha doubling.
-void test_pcsx2_pack() {
-    const Pcsx2Pack p = make_pcsx2_pack();
-    std::size_t lines = 0;
-
-    log_lines({"PCSX2"}, p.folder.string(), lines);
-    pcsx2_pack::take_blocks(false);
-    pcsx2_pack::set_loading(false, false);
-    pcsx2_pack::configure(p.folder, fake_picture);
-    std::string text = std::format("enabled {}\n", pcsx2_pack::enabled());
-    TexturePool pool;
+// Uploads the textures of `p` to `pool` and returns the lines of the pack's replacements of them:
+// whole blocks, a region, a crop.
+std::string pool_lines(const Pcsx2Pack& p, TexturePool& pool) {
+    std::string text;
 
     pool.upload(upload(0x1000, gs::kPsmt8, {16, 16}, p.t8, {2, 0, 0}));
     pool.upload(upload(0x1100, gs::kPsmct32, {16, 16}, p.clut8));
@@ -1109,6 +1201,14 @@ void test_pcsx2_pack() {
         pcsx2_pack::may_have_crops(cropped),
         pcsx2_pack::crop_extent(cropped, colours_of(p.clut_crop, 256))[0]
     );
+
+    return text;
+}
+
+// Returns the lines of the pack's CPU calls on the 8-bit picture of `p`, its UI image in `pool`
+// and its cache.
+std::string indexed_lines(const Pcsx2Pack& p, TexturePool& pool) {
+    std::string text;
     Rgba8Image image = convert(p.indexed, gs::kPsmt8, 32, 16, p.palette, {}, AlphaScale::Gs);
 
     text += std::format(
@@ -1143,13 +1243,22 @@ void test_pcsx2_pack() {
         stats.read,
         stats.queued
     );
+
+    return text;
+}
+
+// Returns the line of the pack read in the background for the 8-bit picture of `p`: pending until
+// the readers have it, then found.
+std::string background_lines(const Pcsx2Pack& p) {
+    std::string text;
+
     // In the background: pending until the readers have it, then found.
     pcsx2_pack::set_loading(true, false);
     pcsx2_pack::configure(p.folder, fake_picture);
     const std::uint64_t version = pcsx2_pack::ready_version();
     bool pending = false;
 
-    image = convert(p.indexed, gs::kPsmt8, 32, 16, p.palette, {}, AlphaScale::Gs);
+    Rgba8Image image = convert(p.indexed, gs::kPsmt8, 32, 16, p.palette, {}, AlphaScale::Gs);
 
     const bool at_once =
         pcsx2_pack::replace_indexed8(image, p.indexed, p.palette, AlphaScale::Gs, false, &pending);
@@ -1167,6 +1276,25 @@ void test_pcsx2_pack() {
     text += std::format(
         "background {} then {} {} pending {}\n", at_once, later, image_text(image), pending
     );
+
+    return text;
+}
+
+// The PCSX2 pack through the pool and its CPU calls, its cache, and the DDS alpha doubling.
+void test_pcsx2_pack() {
+    const Pcsx2Pack p = make_pcsx2_pack();
+    std::size_t lines = 0;
+
+    log_lines({"PCSX2"}, p.folder.string(), lines);
+    pcsx2_pack::take_blocks(false);
+    pcsx2_pack::set_loading(false, false);
+    pcsx2_pack::configure(p.folder, fake_picture);
+    std::string text = std::format("enabled {}\n", pcsx2_pack::enabled());
+    TexturePool pool;
+
+    text += pool_lines(p, pool);
+    text += indexed_lines(p, pool);
+    text += background_lines(p);
     pcsx2_pack::set_loading(true, false);
     pcsx2_pack::configure({}, nullptr);
     text += std::format("cleared {}\n", pcsx2_pack::enabled());
@@ -1337,22 +1465,11 @@ std::string replaced_text(const char* name, Rgba8Image image, const texture_pack
     );
 }
 
-// The pack's textures: stills of every kind, an animation folder, a GIF, unreadable files, a
-// level's texture, one read in the background, one read ahead with its level and one guessed.
-void test_texture_pack() {
-    const fs::path root = fs::temp_directory_path() / "openrac_textures_pin_pack";
-    const fs::path pack = root / "pack";
-    const fs::path dump = root / "dump";
-
-    fs::remove_all(root);
-    dump_root() = dump;
-    std::vector<Rgba8Image> game;
-
-    // Ten game textures of 8 x 8.
-    for (std::uint32_t i = 0; i < 10; ++i) {
-        game.push_back(noise_image(8, 8, 150 + i));
-    }
-
+// Writes the pack's pictures for the game textures `game` into `pack`: stills of every kind, an
+// animation folder, a GIF, unreadable files, a level's texture; and the play list `play_list`.
+void write_pack(
+    const fs::path& pack, const fs::path& play_list, const std::vector<Rgba8Image>& game
+) {
     const auto name = [&](int i) {
         return std::format("{:016x}", texture_pack::image_hash(game[static_cast<std::size_t>(i)]));
     };
@@ -1372,19 +1489,76 @@ void test_texture_pack() {
     picture_file(pack / (name(8) + ".png"), 2, 2, 169);
     picture_file(pack / name(9) / "0001.png", 8, 8, 170);
     picture_file(pack / name(9) / "0002.png", 4, 4, 171);
-    const fs::path play_list = root / "play.txt";
-
     write_file(play_list, name(8) + "\nnot a hash\n");
-    texture_pack::Io io;
+}
 
-    io.load = fake_picture;
-    io.save = fake_save;
-    io.load_gif = fake_gif;
-    texture_pack::configure(pack, dump, io, level_name);
-    texture_pack::set_play_list(play_list);
-    std::string text = std::format(
-        "pictures {} dumping {}\n", texture_pack::has_pictures(), texture_pack::dumping()
-    );
+// The lines test_texture_pack() pins.
+constexpr const char* kTexturePackLines =
+    "pictures true dumping true\n"
+    "still: true 16x16 29d26550c8ea0939 frames 0 blocks false count 1\n"
+    "still again: true 16x16 29d26550c8ea0939 frames 0 blocks false count 2\n"
+    "folder: true 8x8 d1089aecf150f3c2 frames 3 blocks false count 3\n"
+    "gif: true 12x12 ec4fd60617adb1cd frames 3 blocks false count 4\n"
+    "svg then png: true 4x4 176642f52ad4a66f frames 0 blocks false count 5\n"
+    "unreadable: false 8x8 bc0cc16e6ff4c7fb frames 0 blocks false count 5\n"
+    "level 1: true 8x8 89a17bad1818ec12 frames 0 blocks false count 6\n"
+    "level 3: true 8x8 89a17bad1818ec12 frames 0 blocks false count 7\n"
+    "later: false 8x8 6f9fa274a41b79f5 frames 0 blocks false count 7\n"
+    "kept true\n"
+    "later again: true 6x6 a4fe3254534b997f frames 0 blocks false count 8\n"
+    "read with level: true 10x10 180d3d20d3961c52 frames 0 blocks false count 9\n"
+    "guessed true\n"
+    "mixed sizes: false 8x8 2c29a9ce140220dc frames 0 blocks false count 9\n"
+    "empty alpha: false 4x4 b9b23f3a46fd0825 frames 0 blocks false count 9\n"
+    "opaque: false 4x4 25f738f069e45f86 frames 0 blocks false count 9\n"
+    "shown: false 4x4 905869ead999e76c frames 0 blocks false count 9\n"
+    "no dump: false 4x4 1dea354ab3d90be6 frames 0 blocks false count 9\n"
+    "  saved Interface/98f568fbc30b192c.png 4x4 0c37179a7bbffd58\n"
+    "  saved Interface/a2f52ecd1a823bd6.png 4x4 0b9b234d41d409a9\n"
+    "  saved Interface/b713e5485ffd666a.png 8x8 9e0f113c232ed2ec\n"
+    "  saved Planets/Level 2/ef4f41ca4877d008.png 8x8 22de4272774e640a\n"
+    "  saved Planets/Veldin/0b9214800e3c9d05.png 8x8 bc0cc16e6ff4c7fb\n"
+    "  saved Planets/Veldin/922160eaba3f48a2.png 8x8 91e6b3062cfc4894\n"
+    "  saved Planets/Veldin/a2ffbaf649f4a900.png 8x8 f5684d76297af39e\n"
+    "  saved Shared/2ae993a988a11c22.png 8x8 6736d67dc971af80\n"
+    "  saved Shared/94f414e7e8bc722f.png 8x8 6f9fa274a41b79f5\n"
+    "  saved Shared/bac5d20bcd2bb400.png 8x8 f3b199896b1186e6\n"
+    "  saved Shared/e000f69598ef35fa.png 8x8 2c29a9ce140220dc\n"
+    "  saved Animated/0000000000000005/0000000000000005.png 2x2 0a5256ba4b1244b0\n"
+    "  saved Animated/000000000000004d/fff2b8a19f3c71d7.png 2x2 0e100ab939519215\n"
+    "# The frames of one texture the game cycles, in the order it shows them.\n"
+    "0000000000000005.png\n"
+    "0000000000000009.png\n"
+    "0000000000000005.png\n"
+    "hidden: false 8x8 9e0f113c232ed2ec frames 0 blocks false count 9\n"
+    "shown versions 2\n";
+
+// Returns what the pack dumps after an undump, a cycling texture and an animation, and the
+// animation's order file in `dump`.
+std::string dumped_lines(const fs::path& dump) {
+    std::string text;
+    const std::array undone{texture_pack::image_hash(noise_image(4, 4, 180))};
+
+    texture_pack::undump(undone);
+    texture_pack::dump_picture(noise_image(2, 2, 184), {.cycle = 77});
+    const std::array order{std::uint64_t{5}, std::uint64_t{9}, std::uint64_t{5}};
+    const Rgba8Image frame = noise_image(2, 2, 185);
+    const std::array<const Rgba8Image*, 3> frames{&frame, nullptr, &frame};
+
+    texture_pack::dump_animated(order, frames);
+    texture_pack::dump_animated(order, frames);
+    text += saved_text();
+    std::ifstream list(dump / "Animated" / "0000000000000005" / "order.txt");
+
+    text += std::string(std::istreambuf_iterator<char>(list), {});
+
+    return text;
+}
+
+// Returns how the pack replaces each of the game textures `game` and a few made ones, and what it
+// dumps.
+std::string replaced_lines(const std::vector<Rgba8Image>& game) {
+    std::string text;
 
     text += replaced_text("still", game[0], {.interface = true});
     text += replaced_text("still again", game[0], {.interface = true});
@@ -1406,7 +1580,7 @@ void test_texture_pack() {
     texture_pack::finish_preload();
     text += std::format("guessed {}\n", texture_pack::is_kept(texture_pack::image_hash(game[8])));
     text += replaced_text("mixed sizes", game[9], {});
-    Rgba8Image clear(4, 4);
+    const Rgba8Image clear(4, 4);
 
     text += replaced_text("empty alpha", clear, {.interface = true, .skip_empty_alpha = true});
     text += replaced_text("opaque", noise_image(4, 4, 180), {.interface = true, .opaque = true});
@@ -1415,20 +1589,44 @@ void test_texture_pack() {
     text += replaced_text("shown", noise_image(4, 4, 181), {.interface = true, .dumped = &shown});
     text += replaced_text("no dump", noise_image(4, 4, 183), {.dump = false});
     text += saved_text();
-    const std::array undone{texture_pack::image_hash(noise_image(4, 4, 180))};
 
-    texture_pack::undump(undone);
-    texture_pack::dump_picture(noise_image(2, 2, 184), {.cycle = 77});
-    const std::array order{std::uint64_t{5}, std::uint64_t{9}, std::uint64_t{5}};
-    const Rgba8Image frame = noise_image(2, 2, 185);
-    const std::array<const Rgba8Image*, 3> frames{&frame, nullptr, &frame};
+    return text;
+}
 
-    texture_pack::dump_animated(order, frames);
-    texture_pack::dump_animated(order, frames);
-    text += saved_text();
-    std::ifstream list(dump / "Animated" / "0000000000000005" / "order.txt");
+// The pack's textures: stills of every kind, an animation folder, a GIF, unreadable files, a
+// level's texture, one read in the background, one read ahead with its level and one guessed.
+void test_texture_pack() {
+    const fs::path root = fs::temp_directory_path() / "openrac_textures_pin_pack";
+    const fs::path pack = root / "pack";
+    const fs::path dump = root / "dump";
 
-    text += std::string(std::istreambuf_iterator<char>(list), {});
+    fs::remove_all(root);
+    dump_root() = dump;
+    std::vector<Rgba8Image> game;
+
+    game.reserve(10);
+
+    // Ten game textures of 8 x 8.
+    for (std::uint32_t i = 0; i < 10; ++i) {
+        game.push_back(noise_image(8, 8, 150 + i));
+    }
+
+    const fs::path play_list = root / "play.txt";
+
+    write_pack(pack, play_list, game);
+    texture_pack::Io io;
+
+    io.load = fake_picture;
+    io.save = fake_save;
+    io.load_gif = fake_gif;
+    texture_pack::configure(pack, dump, io, level_name);
+    texture_pack::set_play_list(play_list);
+    std::string text = std::format(
+        "pictures {} dumping {}\n", texture_pack::has_pictures(), texture_pack::dumping()
+    );
+
+    text += replaced_lines(game);
+    text += dumped_lines(dump);
     const std::uint64_t version = texture_pack::shown_version();
 
     texture_pack::set_shown(false);
@@ -1438,46 +1636,7 @@ void test_texture_pack() {
     text += std::format("shown versions {}\n", texture_pack::shown_version() - version);
     texture_pack::configure({}, {}, {});
     fs::remove_all(root);
-    pin("texture pack",
-        text,
-        "pictures true dumping true\n"
-        "still: true 16x16 29d26550c8ea0939 frames 0 blocks false count 1\n"
-        "still again: true 16x16 29d26550c8ea0939 frames 0 blocks false count 2\n"
-        "folder: true 8x8 d1089aecf150f3c2 frames 3 blocks false count 3\n"
-        "gif: true 12x12 ec4fd60617adb1cd frames 3 blocks false count 4\n"
-        "svg then png: true 4x4 176642f52ad4a66f frames 0 blocks false count 5\n"
-        "unreadable: false 8x8 bc0cc16e6ff4c7fb frames 0 blocks false count 5\n"
-        "level 1: true 8x8 89a17bad1818ec12 frames 0 blocks false count 6\n"
-        "level 3: true 8x8 89a17bad1818ec12 frames 0 blocks false count 7\n"
-        "later: false 8x8 6f9fa274a41b79f5 frames 0 blocks false count 7\n"
-        "kept true\n"
-        "later again: true 6x6 a4fe3254534b997f frames 0 blocks false count 8\n"
-        "read with level: true 10x10 180d3d20d3961c52 frames 0 blocks false count 9\n"
-        "guessed true\n"
-        "mixed sizes: false 8x8 2c29a9ce140220dc frames 0 blocks false count 9\n"
-        "empty alpha: false 4x4 b9b23f3a46fd0825 frames 0 blocks false count 9\n"
-        "opaque: false 4x4 25f738f069e45f86 frames 0 blocks false count 9\n"
-        "shown: false 4x4 905869ead999e76c frames 0 blocks false count 9\n"
-        "no dump: false 4x4 1dea354ab3d90be6 frames 0 blocks false count 9\n"
-        "  saved Interface/98f568fbc30b192c.png 4x4 0c37179a7bbffd58\n"
-        "  saved Interface/a2f52ecd1a823bd6.png 4x4 0b9b234d41d409a9\n"
-        "  saved Interface/b713e5485ffd666a.png 8x8 9e0f113c232ed2ec\n"
-        "  saved Planets/Level 2/ef4f41ca4877d008.png 8x8 22de4272774e640a\n"
-        "  saved Planets/Veldin/0b9214800e3c9d05.png 8x8 bc0cc16e6ff4c7fb\n"
-        "  saved Planets/Veldin/922160eaba3f48a2.png 8x8 91e6b3062cfc4894\n"
-        "  saved Planets/Veldin/a2ffbaf649f4a900.png 8x8 f5684d76297af39e\n"
-        "  saved Shared/2ae993a988a11c22.png 8x8 6736d67dc971af80\n"
-        "  saved Shared/94f414e7e8bc722f.png 8x8 6f9fa274a41b79f5\n"
-        "  saved Shared/bac5d20bcd2bb400.png 8x8 f3b199896b1186e6\n"
-        "  saved Shared/e000f69598ef35fa.png 8x8 2c29a9ce140220dc\n"
-        "  saved Animated/0000000000000005/0000000000000005.png 2x2 0a5256ba4b1244b0\n"
-        "  saved Animated/000000000000004d/fff2b8a19f3c71d7.png 2x2 0e100ab939519215\n"
-        "# The frames of one texture the game cycles, in the order it shows them.\n"
-        "0000000000000005.png\n"
-        "0000000000000009.png\n"
-        "0000000000000005.png\n"
-        "hidden: false 8x8 9e0f113c232ed2ec frames 0 blocks false count 9\n"
-        "shown versions 2\n");
+    pin("texture pack", text, kTexturePackLines);
 }
 
 // load_folder(): frames with their settings, and each way a folder is refused.
@@ -1537,8 +1696,8 @@ void test_load_folder() {
         "empty: it has no numbered frames (0001.png, 0002.png...)\n");
 }
 
-// frame_at() in each mode over two seconds of ticks, and the watches' sequences.
-void test_frames_and_watches() {
+// Returns each animation mode's frames, every third tick of two seconds.
+std::string animation_lines() {
     std::string text;
     texture_pack::Animation animation;
 
@@ -1561,6 +1720,12 @@ void test_frames_and_watches() {
         text += "\n";
     }
 
+    return text;
+}
+
+// Returns the cycles a watch finds in a slot that cycles three textures every four ticks.
+std::string cycle_lines() {
+    std::string text;
     texture_pack::CycleWatch cycles;
 
     // A slot that cycles three textures every four ticks, with a stutter and a same-tick change.
@@ -1584,6 +1749,14 @@ void test_frames_and_watches() {
         }
     }
 
+    return text;
+}
+
+// frame_at() in each mode over two seconds of ticks, and the watches' sequences.
+void test_frames_and_watches() {
+    std::string text = animation_lines();
+
+    text += cycle_lines();
     texture_pack::LiveWatch live;
     std::size_t undumped = 0;
     std::uint64_t became = 0;
@@ -1618,17 +1791,31 @@ void test_frames_and_watches() {
         "live at 64 undump 64 again true after pause false\n");
 }
 
-// The pool with a texture pack: a painted texture replaced in the background with its cells
-// drawn over the pack's picture, the 2D layer's image of it, and a place that changes every tick.
-void test_pool_with_pack() {
-    const fs::path root = fs::temp_directory_path() / "openrac_textures_pin_pool_pack";
-    const fs::path pack = root / "pack";
-    const fs::path dump = root / "dump";
+// Returns how many pictures `pool` dumped of a place that shows a new picture every tick, and
+// what it dumps once the place is past.
+std::string changing_lines(TexturePool& pool) {
+    std::string text;
+    const gs::Tex0 changing = tex0(0x780, gs::kPsmct32, 2, 2);
 
-    fs::remove_all(root);
-    dump_root() = dump;
-    const auto texture = noise(16 * 8 * 4, 59);
+    // A new picture at one place every tick, until it is live and past.
+    for (std::uint32_t tick = 1; tick <= 70; ++tick) {
+        pool.set_tick(tick);
+        pool.upload(upload(0x780, gs::kPsmct32, {4, 4}, noise(64, 300 + tick)));
+        pool.resolve(changing, {});
+    }
 
+    text += std::format("dumped while changing: {}\n", saved().size());
+    saved().clear();
+    pool.set_tick(90);
+    pool.resolve(changing, {});
+    text += saved_text();
+
+    return text;
+}
+
+// Sets the sharp cells of `texture` and writes the pack's pictures, into `pack`, for the game's
+// painted texture and the cells' atlas.
+void write_painted_pack(const fs::path& pack, const std::vector<std::uint8_t>& texture) {
     sharp_cells::set(builtin_pages(texture));
     std::vector<std::uint8_t> game_texels;
     std::vector<sharp_cells::Found> cells;
@@ -1642,6 +1829,20 @@ void test_pool_with_pack() {
     atlas.pixels = builtin_pages(texture)[0].atlas->pixels;
     picture_file(pack / std::format("{:016x}.png", texture_pack::image_hash(game)), 32, 16, 200);
     picture_file(pack / std::format("{:016x}.png", texture_pack::image_hash(atlas)), 64, 32, 201);
+}
+
+// The pool with a texture pack: a painted texture replaced in the background with its cells
+// drawn over the pack's picture, the 2D layer's image of it, and a place that changes every tick.
+void test_pool_with_pack() {
+    const fs::path root = fs::temp_directory_path() / "openrac_textures_pin_pool_pack";
+    const fs::path pack = root / "pack";
+    const fs::path dump = root / "dump";
+
+    fs::remove_all(root);
+    dump_root() = dump;
+    const auto texture = noise(std::size_t{16} * 8 * 4, 59);
+
+    write_painted_pack(pack, texture);
     texture_pack::Io io;
 
     io.load = fake_picture;
@@ -1671,20 +1872,7 @@ void test_pool_with_pack() {
     pool.upload(generated);
     text += "generated: " + described(pool, pool.resolve(tex0(0x740, gs::kPsmct32, 2, 2), {}));
     text += saved_text();
-    const gs::Tex0 changing = tex0(0x780, gs::kPsmct32, 2, 2);
-
-    // A new picture at one place every tick, until it is live and past.
-    for (std::uint32_t tick = 1; tick <= 70; ++tick) {
-        pool.set_tick(tick);
-        pool.upload(upload(0x780, gs::kPsmct32, {4, 4}, noise(64, 300 + tick)));
-        pool.resolve(changing, {});
-    }
-
-    text += std::format("dumped while changing: {}\n", saved().size());
-    saved().clear();
-    pool.set_tick(90);
-    pool.resolve(changing, {});
-    text += saved_text();
+    text += changing_lines(pool);
     text += log_lines({"textures:"}, root.string(), lines);
     sharp_cells::set({});
     texture_pack::configure({}, {}, {});
@@ -1742,9 +1930,8 @@ std::vector<std::uint8_t> ktx2(
     return out;
 }
 
-// decode_ktx2() of the test pictures and of made headers each way it refuses one; rasterize_svg().
-void test_pack_pictures() {
-    const fs::path data = PACK_PICTURES_DATA;
+// Returns each test picture in `data` decoded as texels and in BC7 and ASTC blocks.
+std::string ktx2_file_lines(const fs::path& data) {
     std::string text;
 
     // Each test picture, in blocks and as texels.
@@ -1769,6 +1956,12 @@ void test_pack_pictures() {
         }
     }
 
+    return text;
+}
+
+// Returns how each made KTX2 file decodes, or why it is refused.
+std::string made_ktx2_lines() {
+    std::string text;
     constexpr std::uint32_t kRgba8 = 37;
     auto plain = ktx2({2, 2, 0, 1}, kRgba8, 0, 104, 16);
     const auto texels = noise(16, 210);
@@ -1793,6 +1986,14 @@ void test_pack_pictures() {
 
         text += std::format("{}: {}\n", label, picture ? image_text(picture->image) : why);
     }
+
+    return text;
+}
+
+// Returns each SVG drawn, or why it is refused: a square at two sizes, one with another top
+// alpha, and the refused ones.
+std::string svg_lines() {
+    std::string text;
 
     // SVGs: a square drawn at two sizes, one with another top alpha, and the refused ones.
     for (const auto& [svg, width, height] : {
@@ -1830,6 +2031,16 @@ void test_pack_pictures() {
         text += std::format("svg {}x{}: {}\n", width, height, image ? image_text(*image) : why);
     }
 
+    return text;
+}
+
+// decode_ktx2() of the test pictures and of made headers each way it refuses one; rasterize_svg().
+void test_pack_pictures() {
+    const fs::path data = PACK_PICTURES_DATA;
+    std::string text = ktx2_file_lines(data);
+
+    text += made_ktx2_lines();
+    text += svg_lines();
     pin("pack pictures",
         text,
         "quadrants-rgba8-zstd.ktx2 0: 8x8 b4181ceea9259565 -\n"
@@ -1861,6 +2072,7 @@ void test_pack_pictures() {
 
 }  // namespace
 
+// NOLINTNEXTLINE(bugprone-exception-escape): a test; an exception ends it, and ctest counts a failure
 int main() {
     test_convert();
     test_reinterpret();

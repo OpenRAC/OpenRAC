@@ -15,16 +15,23 @@
 
 namespace {
 
-// The recorder stand-in keeps exactly what the core handed across its C boundary.
-std::vector<openrac_game_ui_item> g_items;
-// What the recorder stand-in returns for each item: 1 takes it, 0 leaves it to the caller.
-int g_record_result = 1;
-// True when the last scissor the core handed across was null (the whole target).
-bool g_full_scissor = false;
-// The last clip rectangle the core handed across, as x0, y0, x1 and y1.
-std::array<float, 4> g_scissor{};
-// The P2 coordinate contract must be stamped before a non-null scissor reaches the recorder.
-std::array<float, 2> g_screen{};
+// What the recorder stand-in saw of the core's calls across its C boundary.
+struct Recorder {
+    // The items, exactly as the core handed them across.
+    std::vector<openrac_game_ui_item> items;
+    // What the stand-in returns for each item: 1 takes it, 0 leaves it to the caller.
+    int record_result = 1;
+    // True when the last scissor the core handed across was null (the whole target).
+    bool full_scissor = false;
+    // The last clip rectangle the core handed across, as x0, y0, x1 and y1.
+    std::array<float, 4> scissor{};
+    // The P2 coordinate contract must be stamped before a non-null scissor reaches the recorder.
+    std::array<float, 2> screen{};
+};
+
+// The recorder the C entry points below write and the tests read; only the test's thread uses it.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): C callbacks have no context.
+Recorder g_recorder;
 
 // Documented fallback screen dimensions do not depend on an installed game adapter.
 constexpr float kDefaultWidth = 512.0f;
@@ -75,8 +82,8 @@ void test_invalid_adapter_screen() {
     const openrac_ui_quad quad = flat_quad();
 
     CHECK(openrac_ui_draw_quad(&quad) == 1);
-    CHECK(std::isfinite(g_items.back().screen_width));
-    CHECK(std::isfinite(g_items.back().screen_height));
+    CHECK(std::isfinite(g_recorder.items.back().screen_width));
+    CHECK(std::isfinite(g_recorder.items.back().screen_height));
     openrac_ui_set_adapter(nullptr);
 }
 
@@ -93,7 +100,7 @@ void test_quad_flags_and_screen() {
     quad.image.height = 1;
     quad.rgba[0] = 0x80402010u;
     CHECK(openrac_ui_draw_quad(&quad) == 1);
-    const openrac_game_ui_item& item = g_items.back();
+    const openrac_game_ui_item& item = g_recorder.items.back();
 
     CHECK(item.flags == quad.flags);
     CHECK(item.image.pixels == quad.image.pixels);
@@ -108,7 +115,7 @@ void test_rect_without_image_is_flat() {
     const std::uint32_t colours[4] = {1, 1, 1, 1};
 
     CHECK(openrac_ui_draw_rect(nullptr, rect, nullptr, colours, OPENRAC_UI_REPEAT) == 1);
-    const openrac_game_ui_item& item = g_items.back();
+    const openrac_game_ui_item& item = g_recorder.items.back();
 
     CHECK((item.flags & OPENRAC_UI_FLAT) != 0);
     CHECK((item.flags & OPENRAC_UI_REPEAT) != 0);
@@ -122,24 +129,24 @@ void test_nested_placement() {
 
     openrac_ui_place_begin(24);  // A synthetic HUD side shift in adapter pixels.
     CHECK(openrac_ui_draw_quad(&quad) == 1);
-    const std::uint32_t outer = g_items.back().place;
+    const std::uint32_t outer = g_recorder.items.back().place;
 
     CHECK(outer != 0);
-    CHECK(g_items.back().side == 24.0f);
+    CHECK(g_recorder.items.back().side == 24.0f);
     openrac_ui_place_begin(48);  // The nested shift must not replace its outer placement.
     CHECK(openrac_ui_draw_quad(&quad) == 1);
-    CHECK(g_items.back().place == outer);
-    CHECK(g_items.back().side == 24.0f);
+    CHECK(g_recorder.items.back().place == outer);
+    CHECK(g_recorder.items.back().side == 24.0f);
     openrac_ui_place_end();
     CHECK(openrac_ui_draw_quad(&quad) == 1);
-    CHECK(g_items.back().place == outer);
+    CHECK(g_recorder.items.back().place == outer);
     openrac_ui_place_end();
     CHECK(openrac_ui_draw_quad(&quad) == 1);
-    CHECK(g_items.back().place == 0 && g_items.back().side == 0.0f);
+    CHECK(g_recorder.items.back().place == 0 && g_recorder.items.back().side == 0.0f);
     openrac_ui_place_end();  // An unmatched end cannot create a negative nesting depth.
     openrac_ui_place_begin(24);
     CHECK(openrac_ui_draw_quad(&quad) == 1);
-    CHECK(g_items.back().place != 0 && g_items.back().place != outer);
+    CHECK(g_recorder.items.back().place != 0 && g_recorder.items.back().place != outer);
     openrac_ui_place_end();
 }
 
@@ -147,15 +154,15 @@ void test_nested_placement() {
 void test_recorder_failure_is_returned() {
     const openrac_ui_quad quad = flat_quad();
 
-    g_record_result = 0;
+    g_recorder.record_result = 0;
     CHECK(openrac_ui_draw_quad(&quad) == 0);
-    g_record_result = 1;
+    g_recorder.record_result = 1;
 }
 
 // Removing a scissor forwards a full-target request rather than a stale rectangle.
 void test_full_scissor() {
     openrac_ui_scissor(nullptr);
-    CHECK(g_full_scissor);
+    CHECK(g_recorder.full_scissor);
 }
 
 // A scissor uses the guarded adapter dimensions and keeps its unscaled coordinates.
@@ -166,9 +173,9 @@ void test_scissor_screen() {
     const float rect[]{1.0f, 1.0f, 2.0f, 2.0f};  // Synthetic exclusive clip bounds.
 
     openrac_ui_scissor(rect);
-    CHECK(g_screen[0] == kDefaultWidth && g_screen[1] == kDefaultHeight);
-    CHECK(!g_full_scissor);
-    CHECK(g_scissor[0] == rect[0] && g_scissor[2] == rect[2]);
+    CHECK(g_recorder.screen[0] == kDefaultWidth && g_recorder.screen[1] == kDefaultHeight);
+    CHECK(!g_recorder.full_scissor);
+    CHECK(g_recorder.scissor[0] == rect[0] && g_recorder.scissor[2] == rect[2]);
     openrac_ui_set_adapter(nullptr);
 }
 
@@ -179,24 +186,24 @@ extern "C" {
 
 // Screen dimensions are recorder state, not a rewrite of the following clip rectangle.
 void openrac_frame_screen(float width, float height) {
-    g_screen = {width, height};
+    g_recorder.screen = {width, height};
 }
 
 // Capture the C contract without starting a renderer, window or game.
 int openrac_frame_ui_item(const openrac_game_ui_item* item) {
-    g_items.push_back(*item);
-    return g_record_result;
+    g_recorder.items.push_back(*item);
+    return g_recorder.record_result;
 }
 
 // A null scissor is distinct from any zero-sized clipping rectangle.
 void openrac_frame_scissor(const float* rect) {
-    g_full_scissor = rect == nullptr;
+    g_recorder.full_scissor = rect == nullptr;
 
     // A null scissor leaves the last rectangle as it was.
     if (rect != nullptr) {
         // The rectangle is four floats.
-        for (std::size_t i = 0; i < g_scissor.size(); ++i) {
-            g_scissor[i] = rect[i];
+        for (std::size_t i = 0; i < g_recorder.scissor.size(); ++i) {
+            g_recorder.scissor[i] = rect[i];
         }
     }
 }

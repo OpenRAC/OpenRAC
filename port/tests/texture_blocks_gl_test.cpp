@@ -97,7 +97,7 @@ bool draws_quadrants(const Shader& shader, unsigned texture, float lod) {
     glClearColor(0.5f, 0.5f, 0.5f, 0.5f);
     glClear(GL_COLOR_BUFFER_BIT);
     openrac::test::graph_draw(glDrawArrays, GL_TRIANGLES, 0, 3);
-    std::array<std::uint8_t, kSide * kSide * 4> pixels{};
+    std::array<std::uint8_t, static_cast<std::size_t>(kSide) * kSide * 4> pixels{};
 
     glReadPixels(0, 0, kSide, kSide, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
     const auto at = [&](int x, int y) {
@@ -147,7 +147,7 @@ bool draws_colour(const Shader& shader, unsigned texture, float lod, const Rgba&
     glClearColor(0.5f, 0.5f, 0.5f, 0.5f);
     glClear(GL_COLOR_BUFFER_BIT);
     openrac::test::graph_draw(glDrawArrays, GL_TRIANGLES, 0, 3);
-    std::array<std::uint8_t, kSide * kSide * 4> pixels{};
+    std::array<std::uint8_t, static_cast<std::size_t>(kSide) * kSide * 4> pixels{};
 
     glReadPixels(0, 0, kSide, kSide, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
     constexpr int kTolerance = 8;
@@ -213,7 +213,7 @@ CompressedImage solid_chain(
 // A PCSX2 pack's DDS blocks drawn in place of a small original (set_drawn_blocks): BC1 and BC3
 // where the GPU takes S3TC, each level the file's own; else decoded, with the chain made from the
 // first level.
-void drawn_blocks(const Shader& shader) {
+void test_drawn_blocks(const Shader& shader) {
     const bool s3tc = TexturePool::takes_blocks(BlockFormat::Bc1);
 
     std::printf("S3TC blocks: %s\n", s3tc ? "yes" : "no (RGBA8)");
@@ -257,80 +257,32 @@ void drawn_blocks(const Shader& shader) {
     pool.release_gl();
 }
 
-}  // namespace
-
-int main(int argc, char** argv) {
-    test::GlContext context;
-    std::string why;
-
-    // The test needs an OpenGL context; without one it is skipped, not failed.
-    if (!context.open(why, kSide * 8, kSide * 8)) {
-        std::printf("SKIP: no OpenGL context: %s\n", why.c_str());
-        return test::kSkip;
+// Returns the name the log gives `format`.
+const char* format_name(BlockFormat format) {
+    // BC7 and ASTC 4x4 are the formats a GPU keeps a pack's pictures in.
+    if (format == BlockFormat::Bc7) {
+        return "BC7";
     }
 
-    const BlockFormat format = TexturePool::gpu_block_format();
-    const bool blocks = format != BlockFormat::None;
-
-    std::printf(
-        "blocks: %s\n",
-        format == BlockFormat::Bc7       ? "BC7"
-        : format == BlockFormat::Astc4x4 ? "ASTC 4x4"
-                                         : "none (RGBA8)"
-    );
-
-    // An argument names the format the context must offer (bc7, astc, none), so that a CI driver
-    // that loses one is noticed; without one, whatever the context has is tried.
-    if (argc > 1) {
-        const std::string wanted = argv[1];
-
-        CHECK(
-            (wanted == "bc7" && format == BlockFormat::Bc7)
-            || (wanted == "astc" && format == BlockFormat::Astc4x4)
-            || (wanted == "none" && format == BlockFormat::None)
-        );
+    // ASTC 4x4 is the other one.
+    if (format == BlockFormat::Astc4x4) {
+        return "ASTC 4x4";
     }
 
-    std::string error;
-    Shader shader;
+    return "none (RGBA8)";
+}
 
-    CHECK(shader.build("texture blocks", kVertex, kFragment, error));
+// Checks that a mip chain's blocks are kept for a world texture and a 2D layer's, and every level
+// of the world's draws the file's own quarters.
+void test_mip_chain(
+    const Shader& shader, TexturePool& pool, const pack_pictures::Picture& mips, TextureHandle world
+) {
+    const bool blocks = TexturePool::gpu_block_format() != BlockFormat::None;
 
-    // Print the shader's build log, so a failed build says why.
-    if (!error.empty()) {
-        std::fprintf(stderr, "%s\n", error.c_str());
-    }
+    pool.set_blocks(world, mips.blocks);
+    const TextureHandle flat = pool.add(mips.image, AlphaScale::Gs, "flat");
 
-    FrameBuffer target;
-
-    CHECK(target.create_colour(kSide, kSide, error));
-    glBindFramebuffer(GL_FRAMEBUFFER, target.id());
-    glViewport(0, 0, kSide, kSide);
-    glDisable(GL_BLEND);
-    glDisable(GL_DEPTH_TEST);
-    unsigned vao = 0;
-
-    glGenVertexArrays(1, &vao);
-    glBindVertexArray(vao);
-
-    // A chain made by basisu -mipmap (8x8 down to 1x1), as a world texture (a mip chain) and as
-    // a 2D layer's (one level).
-    const auto mips =
-        pack_pictures::decode_ktx2(read(kData / "quadrants-uastc-mips.ktx2"), format, why);
-    CHECK(mips && (mips->blocks != nullptr) == blocks);
-
-    // The other checks need the mip chain; without it there is nothing more to draw.
-    if (!mips) {
-        return test::result();
-    }
-
-    TexturePool pool;
-    const TextureHandle world = pool.add(mips->image, AlphaScale::Full, "world", true);
-
-    pool.set_blocks(world, mips->blocks);
-    const TextureHandle flat = pool.add(mips->image, AlphaScale::Gs, "flat");
-
-    pool.set_blocks(flat, mips->blocks);
+    pool.set_blocks(flat, mips.blocks);
     const std::array handles{world, flat};
     const PreparedTextures made = pool.prepare(handles);
 
@@ -347,13 +299,25 @@ int main(int argc, char** argv) {
     CHECK(draws_quadrants(shader, pool.gl_texture(flat), 0.0f));
 
     // The image stays for what the CPU reads.
-    CHECK(pool.image(world).width == kSide && pool.image(world).pixels.size() == 8u * 8 * 4);
+    CHECK(
+        pool.image(world).width == kSide
+        && pool.image(world).pixels.size() == std::size_t{8} * 8 * 4
+    );
+}
+
+// Checks that blocks of another size, or a world texture whose file has one level, are refused,
+// and that a 2D layer's texture takes a one-level file's blocks.
+void test_refused_blocks(
+    const Shader& shader, TexturePool& pool, const pack_pictures::Picture& mips, BlockFormat format
+) {
+    const bool blocks = TexturePool::gpu_block_format() != BlockFormat::None;
+    std::string why;
 
     // Refused, RGBA8 instead: blocks of another size than the texture, and a world texture
     // whose file has one level (the GPU cannot make a chain from blocks).
     const TextureHandle other = pool.add(Rgba8Image(4, 4), AlphaScale::Full, "other", true);
 
-    pool.set_blocks(other, mips->blocks);
+    pool.set_blocks(other, mips.blocks);
     CHECK(pool.gl_texture(other) != 0 && !pool.has_blocks(other));
     const auto single =
         pack_pictures::decode_ktx2(read(kData / "quadrants-uastc.ktx2"), format, why);
@@ -374,7 +338,10 @@ int main(int argc, char** argv) {
             draws_quadrants(shader, pool.gl_texture(hud), 0.0f) && pool.has_blocks(hud) == blocks
         );
     }
+}
 
+// Checks a movie's picture over two frames, through the pool's one texture for it.
+void test_movie_picture(const Shader& shader, TexturePool& pool) {
     // A movie's picture (set_picture) keeps its one GL texture: the next frame's texels go into it.
     std::vector<std::uint8_t> picture(static_cast<std::size_t>(kSide) * kSide * 4, 0);
 
@@ -411,8 +378,95 @@ int main(int argc, char** argv) {
     CHECK(pool.gl_texture(movie) == movie_gl);
     CHECK(draws_quadrants(shader, movie_gl, 0.0f));
     pool.forget_picture(0x700);
+}
 
-    drawn_blocks(shader);
+// Checks that the context offers the format the first argument names, if there is one.
+void test_the_format_asked_for(int argc, char** argv, BlockFormat format) {
+    // An argument names the format the context must offer (bc7, astc, none), so that a CI driver
+    // that loses one is noticed; without one, whatever the context has is tried.
+    if (argc > 1) {
+        const std::string wanted = argv[1];
+
+        CHECK(
+            (wanted == "bc7" && format == BlockFormat::Bc7)
+            || (wanted == "astc" && format == BlockFormat::Astc4x4)
+            || (wanted == "none" && format == BlockFormat::None)
+        );
+    }
+}
+
+// Builds the test's shader into `shader`, printing the build log when there is one.
+void build_shader(Shader& shader) {
+    std::string error;
+
+    CHECK(shader.build("texture blocks", kVertex, kFragment, error));
+
+    // Print the shader's build log, so a failed build says why.
+    if (!error.empty()) {
+        std::fprintf(stderr, "%s\n", error.c_str());
+    }
+}
+
+// Makes `target` the 8x8 picture the draws go into, with blending and depth off; returns the
+// vertex array the draws use, for the caller to delete.
+unsigned draw_into(FrameBuffer& target) {
+    std::string error;
+
+    CHECK(target.create_colour(kSide, kSide, error));
+    glBindFramebuffer(GL_FRAMEBUFFER, target.id());
+    glViewport(0, 0, kSide, kSide);
+    glDisable(GL_BLEND);
+    glDisable(GL_DEPTH_TEST);
+    unsigned vao = 0;
+
+    glGenVertexArrays(1, &vao);
+    glBindVertexArray(vao);
+
+    return vao;
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+    test::GlContext context;
+    std::string why;
+
+    // The test needs an OpenGL context; without one it is skipped, not failed.
+    if (!context.open(why, kSide * 8, kSide * 8)) {
+        std::printf("SKIP: no OpenGL context: %s\n", why.c_str());
+        return test::kSkip;
+    }
+
+    const BlockFormat format = TexturePool::gpu_block_format();
+    const bool blocks = format != BlockFormat::None;
+
+    std::printf("blocks: %s\n", format_name(format));
+
+    test_the_format_asked_for(argc, argv, format);
+    Shader shader;
+
+    build_shader(shader);
+    FrameBuffer target;
+    const unsigned vao = draw_into(target);
+
+    // A chain made by basisu -mipmap (8x8 down to 1x1), as a world texture (a mip chain) and as
+    // a 2D layer's (one level).
+    const auto mips =
+        pack_pictures::decode_ktx2(read(kData / "quadrants-uastc-mips.ktx2"), format, why);
+    CHECK(mips && (mips->blocks != nullptr) == blocks);
+
+    // The other checks need the mip chain; without it there is nothing more to draw.
+    if (!mips) {
+        return test::result();
+    }
+
+    TexturePool pool;
+    const TextureHandle world = pool.add(mips->image, AlphaScale::Full, "world", true);
+
+    test_mip_chain(shader, pool, *mips, world);
+    test_refused_blocks(shader, pool, *mips, format);
+    test_movie_picture(shader, pool);
+    test_drawn_blocks(shader);
 
     // After the context's textures are let go, the blocks are uploaded again.
     pool.release_gl();

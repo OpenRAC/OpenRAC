@@ -72,8 +72,10 @@ void test_stage_block_sharing() {
     auto second = first;
 
     second.vertex.push_back(0);
-    const auto a = encode_program(first), b = encode_program(second);
-    const auto ka = shader_key("test", {"vertex a"}), kb = shader_key("test", {"vertex b"});
+    const auto a = encode_program(first);
+    const auto b = encode_program(second);
+    const auto ka = shader_key("test", {"vertex a"});
+    const auto kb = shader_key("test", {"vertex b"});
     const ShaderPackageEntry entries[] = {{ka, a}, {kb, b}};
     const auto bytes = encode_shader_package("chunks", entries);
     const auto fingerprint_size = archive_word(bytes, sizeof(std::uint64_t));
@@ -102,7 +104,9 @@ void test_stage_block_validation() {
     const ShaderPackageEntry entry{key, value};
     const auto bytes = encode_shader_package("chunks", {&entry, 1});
     // Four header words surround the fingerprint; each index starts with three key words.
-    constexpr std::size_t kHeaderWords = 4, kSizeWord = 3, kPartsWord = 4;
+    constexpr std::size_t kHeaderWords = 4;
+    constexpr std::size_t kSizeWord = 3;
+    constexpr std::size_t kPartsWord = 4;
 
     const auto index =
         kHeaderWords * sizeof(std::uint64_t) + archive_word(bytes, sizeof(std::uint64_t));
@@ -153,7 +157,8 @@ void test_opaque_entries() {
 std::size_t instruction_count(std::span<const std::uint32_t> code, std::uint32_t opcode) {
     // SPIR-V starts with five header words; each instruction packs its length above its opcode.
     constexpr std::size_t kHeaderWords = 5;
-    constexpr std::uint32_t kOpcodeMask = 0xffff, kWordCountShift = 16;
+    constexpr std::uint32_t kOpcodeMask = 0xffff;
+    constexpr std::uint32_t kWordCountShift = 16;
     std::size_t count = 0;
 
     // Compiler output is already validated, so each instruction has a nonzero bounded length.
@@ -168,7 +173,8 @@ std::size_t instruction_count(std::span<const std::uint32_t> code, std::uint32_t
 // without them (desktop) keep the calls.
 void test_performance_optimization() {
     // SPIR-V's OpFunctionCall and OpSpecConstant instruction numbers.
-    constexpr std::uint32_t kFunctionCall = 57, kSpecConstant = 50;
+    constexpr std::uint32_t kFunctionCall = 57;
+    constexpr std::uint32_t kSpecConstant = 50;
     constexpr bool kOptimized = OPENRAC_SHADER_OPTIMIZE != 0;
 
     const std::string vertex = "#version 410 core\nlayout(location=0) in vec3 position; "
@@ -242,7 +248,7 @@ void test_archive() {
     CHECK(!package.load(corrupt, "test compiler", error));
 
     // An archive cut short anywhere, from empty to one byte short, is rejected.
-    for (std::size_t cut : {std::size_t{0}, std::size_t{7}, bytes.size() - 1}) {
+    for (const std::size_t cut : {std::size_t{0}, std::size_t{7}, bytes.size() - 1}) {
         CHECK(!package.load(std::span(bytes).first(cut), "test compiler", error));
     }
 

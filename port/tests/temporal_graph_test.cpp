@@ -163,6 +163,41 @@ void test_provider_failure(Fixture& fixture) {
     );
 }
 
+// Draws the full-screen triangle of the bound program; the raster pass's callback.
+void draw_triangle() {
+    glDrawArrays(GL_TRIANGLES, 0, 3);
+}
+
+// Records two writes of one shader with different uniform values, then a temporal decision that
+// reads both and sets `called`; runs inside the caller's temporal chain.
+void record_uniform_writes(Fixture& fixture, renderer::Shader& shader, unsigned vao, bool& called) {
+    glBindVertexArray(vao);
+    glViewport(0, 0, 2, 2);
+    glDisable(GL_DEPTH_TEST);
+    glDisable(GL_BLEND);
+    glDisable(GL_SCISSOR_TEST);
+    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    shader.use();
+
+    // Two writes use the same program and different values before either draw executes.
+    for (unsigned n = 0; n < 2; ++n) {
+        const unsigned target = n == 0 ? fixture.input.id() : fixture.output.id();
+
+        glBindFramebuffer(GL_FRAMEBUFFER, target);
+        glUniform1f(shader.uniform("value"), n == 0 ? .25f : .75f);
+        CHECK(vkgl::temporal_raster("uniform snapshot", {target}, {}, draw_triangle));
+    }
+
+    const std::array<vkgl::NativeImageUse, 2> reads{
+        {{fixture.input.colour_texture()}, {fixture.output.colour_texture()}}
+    };
+    CHECK(vkgl::temporal_compute("synchronous temporal decision", reads, [&](auto, auto) {
+        called = true;
+        return true;
+    }));
+    CHECK(called);
+}
+
 // Reusing one shader must retain each pass's uniform values across collection and the SDK decision.
 void test_temporal_chain_uniforms(Fixture& fixture) {
     renderer::Shader shader;
@@ -181,37 +216,48 @@ uniform float value;out vec4 colour;void main(){colour=vec4(value,0,0,1);})",
     glGenVertexArrays(1, &vao);
     bool called = false;
 
-    const auto result = vkgl::temporal_chain([&] {
-        glBindVertexArray(vao);
-        glViewport(0, 0, 2, 2);
-        glDisable(GL_DEPTH_TEST);
-        glDisable(GL_BLEND);
-        glDisable(GL_SCISSOR_TEST);
-        glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
-        shader.use();
-
-        // Two writes use the same program and different values before either draw executes.
-        for (unsigned n = 0; n < 2; ++n) {
-            const unsigned target = n == 0 ? fixture.input.id() : fixture.output.id();
-            glBindFramebuffer(GL_FRAMEBUFFER, target);
-            glUniform1f(shader.uniform("value"), n == 0 ? .25f : .75f);
-            CHECK(vkgl::temporal_raster("uniform snapshot", {target}, {}, [] {
-                glDrawArrays(GL_TRIANGLES, 0, 3);
-            }));
-        }
-        const std::array<vkgl::NativeImageUse, 2> reads{
-            {{fixture.input.colour_texture()}, {fixture.output.colour_texture()}}
-        };
-        CHECK(vkgl::temporal_compute("synchronous temporal decision", reads, [&](auto, auto) {
-            called = true;
-            return true;
-        }));
-        CHECK(called);
-    });
+    const auto result =
+        vkgl::temporal_chain([&] { record_uniform_writes(fixture, shader, vao, called); });
     CHECK(result && called);
     CHECK(fixture.input.read_rgba()[0] == 64);
     CHECK(fixture.output.read_rgba()[0] == 191);
     glDeleteVertexArrays(1, &vao);
+}
+
+// Rejects the dispatch, or throws as a failing provider when `throwing`.
+bool reject_dispatch(bool throwing) {
+    // Provider exceptions are recording failures, not partial history commits.
+    if (throwing) {
+        throw std::runtime_error("synthetic provider failure");
+    }
+
+    return false;
+}
+
+// Copies the input whole to the output, as the fallback blit's callback.
+void blit_whole() {
+    glBlitFramebuffer(0, 0, 2, 2, 0, 0, 2, 2, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+}
+
+// Records a rejected (or, when `throwing`, failed) dispatch, then the complete fallback copy;
+// runs inside the caller's temporal chain.
+void record_fallback(Fixture& fixture, bool throwing) {
+    CHECK(!vkgl::temporal_compute(
+        "reject temporal dispatch", fixture.uses, [throwing](auto, auto) -> bool {
+            return reject_dispatch(throwing);
+        }
+    ));
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, fixture.input.id());
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, fixture.output.id());
+    CHECK(
+        vkgl::temporal_blit(
+            "complete temporal fallback",
+            fixture.input.id(),
+            fixture.output.id(),
+            vkgl::TemporalConsumer::Attachment,
+            blit_whole
+        )
+    );
 }
 
 // SDK rejection still allows a complete fallback copy within the same temporal recording scope.
@@ -219,31 +265,9 @@ void test_temporal_chain_fallback(Fixture& fixture) {
     const auto source = fixture.input.read_rgba();
 
     // Both rejection and an SDK exception retain the same complete-world fallback.
-    for (bool throwing : {false, true}) {
-        const auto result = vkgl::temporal_chain([&] {
-            CHECK(!vkgl::temporal_compute(
-                "reject temporal dispatch", fixture.uses, [throwing](auto, auto) -> bool {
-                    // Provider exceptions are recording failures, not partial history commits.
-                    if (throwing) {
-                        throw std::runtime_error("synthetic provider failure");
-                    }
-                    return false;
-                }
-            ));
-            glBindFramebuffer(GL_READ_FRAMEBUFFER, fixture.input.id());
-            glBindFramebuffer(GL_DRAW_FRAMEBUFFER, fixture.output.id());
-            CHECK(
-                vkgl::temporal_blit(
-                    "complete temporal fallback",
-                    fixture.input.id(),
-                    fixture.output.id(),
-                    vkgl::TemporalConsumer::Attachment,
-                    [] {
-                        glBlitFramebuffer(0, 0, 2, 2, 0, 0, 2, 2, GL_COLOR_BUFFER_BIT, GL_NEAREST);
-                    }
-                )
-            );
-        });
+    for (const bool throwing : {false, true}) {
+        const auto result = vkgl::temporal_chain([&] { record_fallback(fixture, throwing); });
+
         CHECK(result);
         CHECK(fixture.output.read_rgba() == source);
     }
@@ -290,10 +314,46 @@ void test_failed_capture(test::GlContext& context) {
     CHECK(!vkgl::frame_graph_description());
 }
 
+// Arms one capture and checks that a second request and an early description are refused.
+void arm_capture() {
+    CHECK(vkgl::capture_frame_graph());
+    CHECK(!vkgl::capture_frame_graph());
+    CHECK(!vkgl::frame_graph_description());
+}
+
+// Checks the captured frame's `pixels` and `barriers` against the warmed `reference` and
+// `reference_barriers`, then the description of its nested work.
+void check_captured_frame(
+    const std::vector<std::uint8_t>& reference,
+    const std::vector<std::uint8_t>& pixels,
+    std::uint64_t reference_barriers,
+    std::uint64_t barriers
+) {
+    CHECK(reference == pixels);
+    CHECK(reference_barriers == barriers);
+    const auto description = vkgl::frame_graph_description();
+
+    // Surface collection failures directly rather than hiding them behind image equality.
+    if (!description) {
+        std::fprintf(stderr, "%s\n", description.error().message.c_str());
+    }
+
+    CHECK(description);
+
+    // The dump must include nested work and its enclosing callback completion.
+    if (description) {
+        CHECK(description->find("capture producer") != std::string::npos);
+        CHECK(description->find("capture nested copy") != std::string::npos);
+        CHECK(description->find("capture parent (callback completion)") != std::string::npos);
+        CHECK(description->find("dependency") != std::string::npos);
+    }
+}
+
 // Capturing declarations must not change image bytes, native barrier counts or nested recording
 // order.
 void test_frame_capture(test::GlContext& context) {
-    renderer::FrameBuffer source, output;
+    renderer::FrameBuffer source;
+    renderer::FrameBuffer output;
     std::string error;
 
     CHECK(source.create(2, 2, error));
@@ -303,13 +363,11 @@ void test_frame_capture(test::GlContext& context) {
 
     // Warmup normalizes native image entry layouts before the measured reference and captured
     // frames.
-    for (int iteration : {0, 1, 2}) {
+    for (const int iteration : {0, 1, 2}) {
         // Only the final iteration captures; the warm reference retains identical native entry
         // states.
         if (iteration == 2) {
-            CHECK(vkgl::capture_frame_graph());
-            CHECK(!vkgl::capture_frame_graph());
-            CHECK(!vkgl::frame_graph_description());
+            arm_capture();
         }
 
         const auto before = vkgl::submission_counters();
@@ -324,26 +382,7 @@ void test_frame_capture(test::GlContext& context) {
             reference = pixels;
             reference_barriers = barriers;
         } else if (iteration == 2) {
-            CHECK(reference == pixels);
-            CHECK(reference_barriers == barriers);
-            const auto description = vkgl::frame_graph_description();
-
-            // Surface collection failures directly rather than hiding them behind image equality.
-            if (!description) {
-                std::fprintf(stderr, "%s\n", description.error().message.c_str());
-            }
-
-            CHECK(description);
-
-            // The dump must include nested work and its enclosing callback completion.
-            if (description) {
-                CHECK(description->find("capture producer") != std::string::npos);
-                CHECK(description->find("capture nested copy") != std::string::npos);
-                CHECK(
-                    description->find("capture parent (callback completion)") != std::string::npos
-                );
-                CHECK(description->find("dependency") != std::string::npos);
-            }
+            check_captured_frame(reference, pixels, reference_barriers, barriers);
         }
     }
 }
@@ -355,7 +394,8 @@ void test_environment_capture(test::GlContext& context) {
     context.window().swap();
     CHECK(!vkgl::frame_graph_description());
     CHECK(!vkgl::capture_frame_graph());
-    renderer::FrameBuffer source, output;
+    renderer::FrameBuffer source;
+    renderer::FrameBuffer output;
     std::string error;
 
     CHECK(source.create(2, 2, error));
@@ -379,6 +419,13 @@ void test_environment_capture(test::GlContext& context) {
         CHECK(*description == *vkgl::frame_graph_description());
     }
 }
+
+// Runs the companion invocation's environment capture check; returns the run's result.
+int run_environment_capture(test::GlContext& context) {
+    test_environment_capture(context);
+    CHECK(vkgl::submission_counters().validation_errors == 0);
+    return test::result();
+}
 }  // namespace
 
 // Runs without game data or a visible window; unavailable native graphics is the only skip
@@ -396,9 +443,7 @@ int main(int argc, char**) {
 
         // The companion invocation checks environment activation in a fresh context.
         if (argc > 1) {
-            test_environment_capture(context);
-            CHECK(vkgl::submission_counters().validation_errors == 0);
-            return test::result();
+            return run_environment_capture(context);
         }
 
         Fixture fixture;

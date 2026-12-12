@@ -12,7 +12,7 @@ namespace {
 using namespace openrac::ui_colors;
 
 // Checks that the launcher's colour string sets the colours it names and leaves the rest alone.
-void reads_the_launchers_colours() {
+void test_reads_the_launchers_colours() {
     const Colors own;
 
     CHECK(own.panel == rgba(0x24, 0x22, 0x1e));
@@ -39,7 +39,7 @@ void reads_the_launchers_colours() {
 }
 
 // Checks that mix blends between two colours, stops at the far end, and fade scales the alpha.
-void mixes_and_fades() {
+void test_mixes_and_fades() {
     const Color black = rgba(0, 0, 0);
     const Color white = rgba(255, 255, 255);
 
@@ -95,8 +95,8 @@ void test_fade_clamps_and_rounds() {
 }  // namespace
 
 int main() {
-    reads_the_launchers_colours();
-    mixes_and_fades();
+    test_reads_the_launchers_colours();
+    test_mixes_and_fades();
     test_the_last_pair_for_a_name_wins();
     test_a_colour_is_hex_pairs_only();
     test_mix_clamps_and_rounds();

@@ -6,11 +6,13 @@
 // and ranges settings.h gives, or the values the test writes.
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <limits>
 #include <sstream>
 #include <string>
 #include <utility>
@@ -284,6 +286,23 @@ void test_effects_detail_default(const std::filesystem::path& file) {
     CHECK(settings::get().early_lighting_quality == renderer::EarlyLightingQuality::High);
 }
 
+// Checks that the loaded AgX exposure of 1.5 and `brightness` survive two saves and loads of
+// `file` in a row.
+void check_agx_round_trips(const std::filesystem::path& file, float brightness) {
+    using namespace openrac;
+
+    // Two saves in a row keep the value.
+    for (int n = 0; n < 2; ++n) {
+        const auto& s = settings::get();
+
+        CHECK(s.agx_exposure == 1.5f);
+        CHECK(s.agx_brightness == brightness);
+        CHECK(std::abs(s.adjusted_agx_exposure() - (1.5f + brightness * 1.6f - .8f)) < 1e-6f);
+        settings::save();
+        settings::load(file);
+    }
+}
+
 // Checks that the AgX preview's keys round-trip and a bad value keeps its default.
 void test_agx_preview(const std::filesystem::path& file) {
     using namespace openrac;
@@ -292,21 +311,12 @@ void test_agx_preview(const std::filesystem::path& file) {
     CHECK(settings::Settings{}.agx_brightness == .5f);
 
     // The brightness's ends and middle survive a save and a load.
-    for (float brightness : {0.f, .5f, 1.f}) {
+    for (const float brightness : {0.f, .5f, 1.f}) {
         std::ofstream(file) << "agx_preview = 1\nagx_exposure = 1.5\nagx_brightness = "
                             << brightness << "\n";
         settings::load(file);
 
-        // Two saves in a row keep the value.
-        for (int n = 0; n < 2; ++n) {
-            const auto& s = settings::get();
-
-            CHECK(s.agx_exposure == 1.5f);
-            CHECK(s.agx_brightness == brightness);
-            CHECK(std::abs(s.adjusted_agx_exposure() - (1.5f + brightness * 1.6f - .8f)) < 1e-6f);
-            settings::save();
-            settings::load(file);
-        }
+        check_agx_round_trips(file, brightness);
     }
 
     // Each value outside 0 to 1 keeps the default.
@@ -435,6 +445,13 @@ void test_shadow_quality(const std::filesystem::path& file) {
     CHECK(settings::get().shadow_quality == settings::Settings{}.shadow_quality);
 }
 
+// What the direction checks read when a light has no direction: NaNs, which fail every one.
+constexpr std::array<float, 3> kNoDirection = {
+    std::numeric_limits<float>::quiet_NaN(),
+    std::numeric_limits<float>::quiet_NaN(),
+    std::numeric_limits<float>::quiet_NaN(),
+};
+
 // Checks that the sun and fill light keys round-trip and bad values fall back to defaults.
 void test_sunlight_settings(const std::filesystem::path& file) {
     namespace settings = openrac::settings;
@@ -451,9 +468,12 @@ void test_sunlight_settings(const std::filesystem::path& file) {
     auto direction = settings::get().sun_light.travel_direction();
 
     CHECK(direction.has_value());
-    CHECK(std::abs((*direction)[0]) < 1e-6f);
-    CHECK(std::abs((*direction)[1] + 1.f) < 1e-6f);
-    CHECK(std::abs((*direction)[2]) < 1e-6f);
+    // An empty direction has failed above; NaNs then fail the checks of its parts too.
+    const std::array<float, 3> sun = direction.value_or(kNoDirection);
+
+    CHECK(std::abs(sun[0]) < 1e-6f);
+    CHECK(std::abs(sun[1] + 1.f) < 1e-6f);
+    CHECK(std::abs(sun[2]) < 1e-6f);
     settings::get().sun_light.elevation = 90;
     settings::save();
     settings::load(file);
@@ -470,9 +490,9 @@ void test_sunlight_settings(const std::filesystem::path& file) {
     const auto fill_direction = fill.travel_direction();
 
     CHECK(fill_direction.has_value());
-    CHECK(std::abs((*fill_direction)[2] - 1.f) < 1e-6f);
+    CHECK(std::abs(fill_direction.value_or(kNoDirection)[2] - 1.f) < 1e-6f);
     direction = settings::get().sun_light.travel_direction();
-    CHECK(std::abs((*direction)[2] + 1.f) < 1e-6f);
+    CHECK(std::abs(direction.value_or(kNoDirection)[2] + 1.f) < 1e-6f);
     settings::get().sun_light.direction_override = false;
     CHECK(!settings::get().sun_light.travel_direction());
     std::ofstream(file) << "sun_direction_override = bad\nsun_azimuth = nan\nsun_elevation = 91\n"
@@ -821,41 +841,8 @@ std::vector<std::string> keys_of(const std::string& text) {
     return keys;
 }
 
-// The keys write_picture writes, in its order (settings.cpp, write_picture and
-// write_directional_light).
-std::vector<std::string> picture_keys() {
-    std::vector<std::string> keys = {
-        "aspect",
-        "aspect_custom",
-        "hud",
-        "gameplay_fov",
-        "render_scale",
-        "msaa",
-        "enhanced_rendering",
-        "enhanced_graphics",
-        "volumetric_quality",
-        "shadow_quality",
-        "shadow_filter",
-        "enhanced_shadows",
-        "texture_pack",
-        "own_texture_pack",
-        "pcsx2_pack_background",
-        "pcsx2_pack_precache",
-        "probe_spheres",
-        "medial_axis_debug",
-        "ceiling_area_lights",
-        "environment_probe_debug",
-        "probe_gi_multiplier",
-        "nanotech_light",
-        "nanotech_light_red",
-        "nanotech_light_green",
-        "nanotech_light_blue",
-        "nanotech_light_brightness",
-        "nanotech_light_range",
-        "probe_normal_bias",
-        "probe_view_bias",
-    };
-
+// Appends the keys write_directional_light writes for the sun, then for the fill, to `keys`.
+void add_light_keys(std::vector<std::string>& keys) {
     // The sun's nine keys, then the fill's.
     for (const char* light : {"sun", "fill"}) {
         // Each key of write_directional_light, behind the light's name.
@@ -872,7 +859,10 @@ std::vector<std::string> picture_keys() {
             keys.push_back(std::string(light) + "_" + part);
         }
     }
+}
 
+// Appends the keys write_picture writes after the lights' to `keys`.
+void add_effect_keys(std::vector<std::string>& keys) {
     keys.insert(
         keys.end(),
         {"gtao",
@@ -916,6 +906,45 @@ std::vector<std::string> picture_keys() {
          "hdr_sdr_chroma",
          "hdr_blowout"}
     );
+}
+
+// The keys write_picture writes, in its order (settings.cpp, write_picture and
+// write_directional_light).
+std::vector<std::string> picture_keys() {
+    std::vector<std::string> keys = {
+        "aspect",
+        "aspect_custom",
+        "hud",
+        "gameplay_fov",
+        "render_scale",
+        "msaa",
+        "enhanced_rendering",
+        "enhanced_graphics",
+        "volumetric_quality",
+        "shadow_quality",
+        "shadow_filter",
+        "enhanced_shadows",
+        "texture_pack",
+        "own_texture_pack",
+        "pcsx2_pack_background",
+        "pcsx2_pack_precache",
+        "probe_spheres",
+        "medial_axis_debug",
+        "ceiling_area_lights",
+        "environment_probe_debug",
+        "probe_gi_multiplier",
+        "nanotech_light",
+        "nanotech_light_red",
+        "nanotech_light_green",
+        "nanotech_light_blue",
+        "nanotech_light_brightness",
+        "nanotech_light_range",
+        "probe_normal_bias",
+        "probe_view_bias",
+    };
+
+    add_light_keys(keys);
+    add_effect_keys(keys);
 
     return keys;
 }
@@ -1209,7 +1238,7 @@ void test_frame_rates_round_trip(const std::filesystem::path& file) {
     using settings::FrameRate;
 
     // The three named rates, by their word.
-    for (FrameRate rate : {FrameRate::Original, FrameRate::Display, FrameRate::Unlimited}) {
+    for (const FrameRate rate : {FrameRate::Original, FrameRate::Display, FrameRate::Unlimited}) {
         settings::Settings want;
 
         want.frame_rate = rate;
@@ -1217,7 +1246,7 @@ void test_frame_rates_round_trip(const std::filesystem::path& file) {
     }
 
     // A cap at the file's least and most (kFrameCapMin, kFrameCapMax).
-    for (int cap : {settings::kFrameCapMin, settings::kFrameCapMax}) {
+    for (const int cap : {settings::kFrameCapMin, settings::kFrameCapMax}) {
         settings::Settings want;
 
         want.frame_rate = FrameRate::Capped;
@@ -1523,21 +1552,9 @@ void test_low_end_gpu_ends() {
     CHECK(!low_end_gpu("Mali-G310"));
 }
 
-}  // namespace
-
-int main() {
+// Checks the occlusion and lighting debug defaults, and that the two debug switches round-trip.
+void test_the_lighting_debug_defaults(const std::filesystem::path& file) {
     using namespace openrac;
-    const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
-
-    const auto folder =
-        std::filesystem::temp_directory_path() / ("openrac-settings-" + std::to_string(stamp));
-
-    // A folder that cannot be made leaves nothing to test in.
-    if (!std::filesystem::create_directory(folder)) {
-        return 1;
-    }
-
-    const auto file = folder / "settings.ini";
 
     settings::load(file);
     CHECK(settings::get().gtao);
@@ -1551,49 +1568,13 @@ int main() {
     CHECK(settings::get().ceiling_area_lights);
     CHECK(settings::get().medial_axis_debug);
     CHECK(settings::get().temporal_quality == settings::Settings{}.temporal_quality);
-    test_temporal_settings(file);
-    test_lily_momentum(file);
-    test_hdr_settings(file);
-    test_reset_enhanced();
-    test_enhanced_presets();
-    test_effects_detail_default(file);
-    test_agx_preview(file);
-    test_motion_blur_tuning(file);
-    test_shadow_quality(file);
-    test_volumetric_quality(file);
-    test_sunlight_settings(file);
-    test_directional_light_profile_copy();
-    test_frame_counter_modes(file);
-    test_gpu_breadcrumbs_setting(file);
-    test_game_options_load_from_the_file(file);
-    test_game_options_are_saved_when_they_change(file);
-    test_bindings_survive_a_save(file);
-    test_first_start_display(file);
-    test_low_end_gpu();
-    test_first_start_graphics(file);
-    test_menu_bar_key(file);
-    test_draw_distance(file);
-    test_a_default_save_writes_its_keys_in_order(file);
-    test_a_default_save_writes_the_default_words(file);
-    test_picture_lines_are_the_picture_keys_and_the_distances(file);
-    test_the_summary_of_the_defaults(file);
-    test_window_and_picture_keys_round_trip(file);
-    test_effects_tuning_round_trips(file);
-    test_the_other_keys_round_trip(file);
-    test_frame_rates_round_trip(file);
-    test_lines_are_trimmed_and_comments_skipped(file);
-    test_numbers_out_of_range_keep_the_default(file);
-    test_pairs_need_their_separator_and_range(file);
-    test_listed_counts(file);
-    test_frame_rate_words_and_caps(file);
-    test_an_old_file_takes_vsync_from_its_frame_rate(file);
-    test_old_values_are_migrated(file);
-    test_dropped_keys_are_left_out_of_a_save(file);
-    test_words_and_names(file);
-    test_directional_light_keys_and_ends(file);
-    test_the_output_gain(file);
-    test_the_header_helpers();
-    test_low_end_gpu_ends();
+}
+
+// Checks, from a file without keys, the texture filter and anisotropy defaults, their round trips
+// and the filter words that are no longer offered.
+void test_texture_filter_and_anisotropy(const std::filesystem::path& file) {
+    using namespace openrac;
+
     // The tests above leave their own values; the checks below start from a file without keys.
     std::filesystem::remove(file);
     settings::load(file);
@@ -1607,7 +1588,7 @@ int main() {
     CHECK(settings::get().anisotropy == 0);
 
     // Each anisotropy count reads, applies to both modes and survives a save.
-    for (int samples : settings::kAnisotropies) {
+    for (const int samples : settings::kAnisotropies) {
         std::ofstream(file) << "anisotropy = " << samples << "\n";
         settings::load(file);
         CHECK(settings::get().anisotropy_samples(true) == samples);
@@ -1645,6 +1626,13 @@ int main() {
     std::ofstream(file) << "texture_filter = unknown\n";
     settings::load(file);
     CHECK(settings::get().texture_filter == renderer::TextureFilter::EdgeAware);
+}
+
+// Checks the enhanced rendering defaults, an old file's missing keys, and that a legacy probe
+// preference is dropped from the save.
+void test_enhanced_defaults_and_old_files(const std::filesystem::path& file) {
+    using namespace openrac;
+
     // Enhanced rendering is off until the player turns it on (the launcher's Mods entry).
     CHECK(!settings::get().enhanced_rendering);
     CHECK(settings::get().enhanced_graphics);
@@ -1673,6 +1661,13 @@ int main() {
     const std::string migrated{std::istreambuf_iterator<char>(std::ifstream(file).rdbuf()), {}};
 
     CHECK(migrated.find("probe_lighting =") == std::string::npos);
+}
+
+// Checks that the enhanced and probe settings round-trip, and their bad values keep the defaults.
+void test_probe_settings_round_trip(const std::filesystem::path& file) {
+    using namespace openrac;
+    auto& options = settings::get();
+
     options.gtao_settings.strength = .7f;
     options.enhanced_rendering = true;
     options.enhanced_graphics = false;
@@ -1705,13 +1700,20 @@ int main() {
     settings::save();
     settings::load(file);
     CHECK(options.enhanced_shadows);
+}
+
+// Checks that bad probe multipliers and biases keep their defaults, and their ends round-trip.
+void test_probe_values_and_their_ends(const std::filesystem::path& file) {
+    using namespace openrac;
+    auto& options = settings::get();
+
     std::ofstream(file) << "probe_gi_multiplier = nan\nprobe_gi_multiplier = 6\n"
                            "probe_gi_multiplier = -1\n";
     settings::load(file);
     CHECK(options.probe_gi_multiplier == 1.0f);
 
     // The multiplier's ends survive a save and a load.
-    for (float multiplier : {0.0f, 5.0f}) {
+    for (const float multiplier : {0.0f, 5.0f}) {
         options.probe_gi_multiplier = multiplier;
         settings::save();
         settings::load(file);
@@ -1725,7 +1727,7 @@ int main() {
     CHECK(options.probe_normal_bias == 0.5f && options.probe_view_bias == 0.5f);
 
     // The biases' ends survive a save and a load.
-    for (float bias : {0.0f, 2.0f}) {
+    for (const float bias : {0.0f, 2.0f}) {
         options.probe_normal_bias = bias;
         options.probe_view_bias = 2.0f - bias;
         settings::save();
@@ -1733,6 +1735,13 @@ int main() {
         CHECK(options.probe_normal_bias == bias);
         CHECK(options.probe_view_bias == 2.0f - bias);
     }
+}
+
+// Checks that each occlusion quality and the depth hierarchy switch round-trip, and the quality
+// words read.
+void test_occlusion_quality_round_trips(const std::filesystem::path& file) {
+    using namespace openrac;
+    auto& options = settings::get();
 
     // Each occlusion quality survives a save and a load.
     for (auto quality :
@@ -1746,7 +1755,7 @@ int main() {
     }
 
     // The depth hierarchy remains independently switchable and survives a save/load cycle.
-    for (bool enabled : {false, true}) {
+    for (const bool enabled : {false, true}) {
         options.gtao_settings.hi_z = enabled;
         settings::save();
         settings::load(file);
@@ -1759,6 +1768,13 @@ int main() {
     std::ofstream(file) << "gtao_quality = unknown\n";
     settings::load(file);
     CHECK(options.gtao_settings.quality == renderer::GtaoQuality::Performance);
+}
+
+// Checks the on-screen pad's size, camera speed and layout keys, and the drawer's steps.
+void test_touch_pad_settings(const std::filesystem::path& file) {
+    using namespace openrac;
+    auto& options = settings::get();
+
     // The on-screen pad: its size and camera speed within the drawer's lists' ends, and where
     // the player moved its controls, kept as written (touch_pad.cpp reads it).
     CHECK(options.touch_scale == 75 && options.touch_camera == 100 && options.touch_layout.empty());
@@ -1782,6 +1798,84 @@ int main() {
     CHECK(settings::step_listed(settings::kTouchScales, 150, 1) == 150);
     CHECK(settings::step_listed(settings::kTouchScales, 50, -1) == 50);
     CHECK(settings::step_listed(settings::kTouchCameraSpeeds, 300, 1) == 300);
+}
+
+// Runs the tests of each setting's keys, in order, on `file`.
+void test_each_setting(const std::filesystem::path& file) {
+    test_temporal_settings(file);
+    test_lily_momentum(file);
+    test_hdr_settings(file);
+    test_reset_enhanced();
+    test_enhanced_presets();
+    test_effects_detail_default(file);
+    test_agx_preview(file);
+    test_motion_blur_tuning(file);
+    test_shadow_quality(file);
+    test_volumetric_quality(file);
+    test_sunlight_settings(file);
+    test_directional_light_profile_copy();
+    test_frame_counter_modes(file);
+    test_gpu_breadcrumbs_setting(file);
+}
+
+// Runs the tests of the file's own rules and the game's options, in order, on `file`.
+void test_the_file_and_its_rules(const std::filesystem::path& file) {
+    test_game_options_load_from_the_file(file);
+    test_game_options_are_saved_when_they_change(file);
+    test_bindings_survive_a_save(file);
+    test_first_start_display(file);
+    test_low_end_gpu();
+    test_first_start_graphics(file);
+    test_menu_bar_key(file);
+    test_draw_distance(file);
+    test_a_default_save_writes_its_keys_in_order(file);
+    test_a_default_save_writes_the_default_words(file);
+    test_picture_lines_are_the_picture_keys_and_the_distances(file);
+    test_the_summary_of_the_defaults(file);
+    test_window_and_picture_keys_round_trip(file);
+    test_effects_tuning_round_trips(file);
+    test_the_other_keys_round_trip(file);
+    test_frame_rates_round_trip(file);
+    test_lines_are_trimmed_and_comments_skipped(file);
+    test_numbers_out_of_range_keep_the_default(file);
+    test_pairs_need_their_separator_and_range(file);
+    test_listed_counts(file);
+    test_frame_rate_words_and_caps(file);
+    test_an_old_file_takes_vsync_from_its_frame_rate(file);
+    test_old_values_are_migrated(file);
+    test_dropped_keys_are_left_out_of_a_save(file);
+    test_words_and_names(file);
+    test_directional_light_keys_and_ends(file);
+    test_the_output_gain(file);
+    test_the_header_helpers();
+    test_low_end_gpu_ends();
+}
+
+}  // namespace
+
+int main() {
+    using namespace openrac;
+    const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
+
+    const auto folder =
+        std::filesystem::temp_directory_path() / ("openrac-settings-" + std::to_string(stamp));
+
+    // A folder that cannot be made leaves nothing to test in.
+    if (!std::filesystem::create_directory(folder)) {
+        return 1;
+    }
+
+    const auto file = folder / "settings.ini";
+
+    test_the_lighting_debug_defaults(file);
+    test_each_setting(file);
+    test_the_file_and_its_rules(file);
+    test_texture_filter_and_anisotropy(file);
+    test_enhanced_defaults_and_old_files(file);
+    test_probe_settings_round_trip(file);
+    test_probe_values_and_their_ends(file);
+    test_occlusion_quality_round_trips(file);
+    test_touch_pad_settings(file);
     // Only this test's file and newly created empty folder are removed.
     std::filesystem::remove(file);
     std::filesystem::remove(folder);

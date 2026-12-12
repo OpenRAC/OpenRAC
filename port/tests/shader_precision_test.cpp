@@ -14,12 +14,15 @@
 #include "tests/check.h"
 
 using namespace openrac;
+
+namespace {
+
 // A vertex shader that draws nothing, only there so the program links.
-constexpr const char* vertex = R"glsl(#version 410 core
+constexpr const char* kVertex = R"glsl(#version 410 core
 void main() { gl_Position = vec4(0,0,0,1); }
 )glsl";
 // A fragment shader whose mixing uses the mp_ types, beside plain uniforms and a block.
-constexpr const char* fragment = R"glsl(#version 410 core
+constexpr const char* kFragment = R"glsl(#version 410 core
 uniform vec4 colour;
 uniform float weight;
 layout(std140) uniform Lighting { vec4 light; };
@@ -32,22 +35,30 @@ void main() {
 }
 )glsl";
 
-// Runs the checks in order: the rewrite, both compiles, then the reflection of the two programs.
-int main() {
+// Checks that the rewrite declares the precision, enables FP16 only when asked, and leaves a
+// rewritten source as it is.
+void test_precision_sources() {
     const auto version_only =
         renderer::shader_precision_source("#version 410 core // mp_float", true);
     CHECK(version_only.starts_with("#version 450 core\n#define OPENRAC_PRECISION_DECLARED"));
-    vkgl::CompiledProgram full, half;
-    std::string error;
-    const auto fp32 = renderer::shader_precision_source(fragment, false);
-    const auto fp16 = renderer::shader_precision_source(fragment, true);
+    const auto fp32 = renderer::shader_precision_source(kFragment, false);
+    const auto fp16 = renderer::shader_precision_source(kFragment, true);
 
     CHECK(
         fp32.find("#extension GL_EXT_shader_explicit_arithmetic_types_float16") == std::string::npos
     );
     CHECK(fp16.find("#define OPENRAC_USE_FP16 1") != std::string::npos);
     CHECK(renderer::shader_precision_source(fp16, true) == fp16);
-    CHECK(vkgl::compile_program(vertex, fp32, full, error));
+}
+
+// Compiles kFragment with 32-bit arithmetic into `full` and with FP16 into `half`, and checks that
+// both compile.
+void compile_both(vkgl::CompiledProgram& full, vkgl::CompiledProgram& half) {
+    std::string error;
+    const auto fp32 = renderer::shader_precision_source(kFragment, false);
+    const auto fp16 = renderer::shader_precision_source(kFragment, true);
+
+    CHECK(vkgl::compile_program(kVertex, fp32, full, error));
 
     // Print the compiler's text, so a failure shows why.
     if (!error.empty()) {
@@ -55,19 +66,16 @@ int main() {
     }
 
     error.clear();
-    CHECK(vkgl::compile_program(vertex, fp16, half, error));
+    CHECK(vkgl::compile_program(kVertex, fp16, half, error));
 
     // Print the compiler's text, so a failure shows why.
     if (!error.empty()) {
         std::cerr << error;
     }
+}
 
-    const auto a = vkgl::spirv_precision(full.fragment), b = vkgl::spirv_precision(half.fragment);
-
-    CHECK(a.fp16 == 0 && a.fp32 > 0);
-    CHECK(b.fp16 >= 3);
-    CHECK(!a.storage16 && !b.storage16);
-    CHECK(!a.float64 && !b.float64);
+// Checks that `full` and `half` keep the same default block, uniforms and blocks.
+void check_same_reflection(const vkgl::CompiledProgram& full, const vkgl::CompiledProgram& half) {
     CHECK(full.default_size == half.default_size);
     CHECK(full.default_binding == half.default_binding);
     CHECK(full.uniforms.size() == half.uniforms.size());
@@ -85,13 +93,35 @@ int main() {
     if (!full.blocks.empty() && !half.blocks.empty()) {
         CHECK(full.blocks[0].size == half.blocks[0].size);
     }
+}
 
+// Checks that the FP16 program does its arithmetic in FP16 and the other in FP32, with the same
+// reflection, and prints the counts.
+void test_fp16_arithmetic() {
+    vkgl::CompiledProgram full;
+    vkgl::CompiledProgram half;
+
+    compile_both(full, half);
+    const auto a = vkgl::spirv_precision(full.fragment);
+    const auto b = vkgl::spirv_precision(half.fragment);
+
+    CHECK(a.fp16 == 0 && a.fp32 > 0);
+    CHECK(b.fp16 >= 3);
+    CHECK(!a.storage16 && !b.storage16);
+    CHECK(!a.float64 && !b.float64);
+    check_same_reflection(full, half);
+    std::cout << "FP16 arithmetic instructions: " << b.fp16 << "; FP32 fallback: " << a.fp32
+              << '\n';
+}
+
+// Checks that sampling a half-float texture alone adds no FP16 arithmetic.
+void test_half_float_texture() {
     vkgl::CompiledProgram storage;
+    std::string error;
 
-    error.clear();
     CHECK(
         vkgl::compile_program(
-            vertex,
+            kVertex,
             R"glsl(#version 410 core
 uniform sampler2D half_float_texture;
 layout(location=0) out vec4 result;
@@ -102,8 +132,15 @@ void main() { result = texture(half_float_texture, vec2(0.5)) * 0.5; }
         )
     );
     CHECK(vkgl::spirv_precision(storage.fragment).fp16 == 0);
-    std::cout << "FP16 arithmetic instructions: " << b.fp16 << "; FP32 fallback: " << a.fp32
-              << '\n';
+}
+
+}  // namespace
+
+// Runs the checks in order: the rewrite, both compiles and their reflection, then the texture.
+int main() {
+    test_precision_sources();
+    test_fp16_arithmetic();
+    test_half_float_texture();
 
     return test::result();
 }

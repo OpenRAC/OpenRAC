@@ -18,7 +18,7 @@ namespace {
 void test_recipe(const openrac::renderer::ShaderRecipe& recipe, std::string& error) {
     using namespace openrac;
     const auto misses = vkgl::submission_counters().shader_package_misses;
-    bool ok;
+    bool ok = false;
 
     // A native compute recipe, a raw program and a renderer shader each take their own linker.
     if (recipe.native) {

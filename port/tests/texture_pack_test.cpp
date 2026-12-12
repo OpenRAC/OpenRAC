@@ -115,10 +115,12 @@ void write_frames(const fs::path& folder, int count, int side) {
 }
 
 // Frame selection by tick in the three modes.
-void check_frame_at() {
+void test_frame_at() {
     using texture_pack::AnimationMode;
     const auto loop = ticks(3, AnimationMode::Loop);
     std::vector<std::size_t> seen;
+
+    seen.reserve(7);
 
     // Seven ticks of a loop of three.
     for (std::uint64_t t = 0; t < 7; ++t) {
@@ -155,7 +157,7 @@ void check_frame_at() {
 }
 
 // The folder loader: numbered frames in order, animation.json and its defaults, a size mismatch.
-void check_folders(const fs::path& root) {
+void test_folders(const fs::path& root) {
     const texture_pack::Io io{load_frame, save, load_gif};
     std::string why;
 
@@ -166,7 +168,7 @@ void check_folders(const fs::path& root) {
     CHECK(plain && plain->frames.size() == 3 && plain->frames[2].pixels[0] == 3);
     CHECK(plain && plain->mode == texture_pack::AnimationMode::Loop);
     CHECK(plain && plain->durations_us[0] == 100000);  // kDefaultFps
-    CHECK(plain && plain->bytes() == 3 * 4 * 4 * 4);
+    CHECK(plain && plain->bytes() == std::size_t{3} * 4 * 4 * 4);
 
     write_frames(root / "set", 2, 4);
     std::ofstream(root / "set" / "animation.json") << R"({"fps": 20, "mode": "pingpong"})";
@@ -207,7 +209,7 @@ void check_folders(const fs::path& root) {
 }
 
 // A pack with a folder animation, a GIF and a mismatched folder, through replace().
-void check_animated_pack(const fs::path& root) {
+void test_animated_pack(const fs::path& root) {
     const texture_pack::Io io{load_frame, save, load_gif};
     const auto first = solid(2, 2, 40);
     const auto second = solid(2, 2, 41);
@@ -251,19 +253,32 @@ void check_animated_pack(const fs::path& root) {
     CHECK(texture_pack::replace(image) && image.width == 16 && image.pixels[0] == 1);
 }
 
+// Keeps `found` in `cycle` when the watch reported one, and checks that it is the first report.
+void note_first_cycle(
+    const std::optional<std::vector<std::uint64_t>>& found,
+    std::optional<std::vector<std::uint64_t>>& cycle
+) {
+    // Nothing reported for this frame.
+    if (!found) {
+        return;
+    }
+
+    CHECK(!cycle);
+    cycle = found;
+}
+
 // The dump's cycle groups: a slot that repeats a sequence twice, and one that does not.
-void check_cycles(const fs::path& root) {
+void test_cycles() {
     texture_pack::CycleWatch watch;
     std::optional<std::vector<std::uint64_t>> cycle;
     std::uint64_t frame = 0;
 
     // The first slot shows a cycle of three, starting after two repeats.
     for (const std::uint64_t hash : {7, 7, 5, 5, 9, 7, 5, 9, 7}) {
+        frame += 3;
+
         // A slot showing 7, 5, 9 and over again; reported once, when seen twice.
-        if (auto found = watch.see(1, hash, frame += 3)) {
-            CHECK(!cycle);
-            cycle = found;
-        }
+        note_first_cycle(watch.see(1, hash, frame), cycle);
     }
 
     CHECK(cycle && (*cycle == std::vector<std::uint64_t>{5, 9, 7}));
@@ -272,8 +287,10 @@ void check_cycles(const fs::path& root) {
 
     // The second slot shows a pingpong of three.
     for (const std::uint64_t hash : {1, 2, 3, 2, 1, 2, 3, 2, 1}) {
+        frame += 3;
+
         // The cycle is reported once it is seen twice.
-        if (auto found = watch.see(2, hash, frame += 3)) {
+        if (auto found = watch.see(2, hash, frame)) {
             ping = found;
         }
     }
@@ -305,7 +322,10 @@ void check_cycles(const fs::path& root) {
     }
 
     CHECK(!any);
+}
 
+// Checks that a cycle is dumped under Animated/<first>/, each frame once, with order.txt in full.
+void test_dump_animated(const fs::path& root) {
     // Written under Animated/<first>/, each frame once, order.txt in full.
     disk().clear();
     texture_pack::configure({}, root / "dump", {load, save, nullptr});
@@ -323,7 +343,7 @@ void check_cycles(const fs::path& root) {
     const fs::path list =
         root / "dump" / "Animated" / texture_pack::file_name(order[0]).substr(0, 16) / "order.txt";
     std::ifstream in(list);
-    std::string text{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+    const std::string text{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
 
     CHECK(text.find(texture_pack::file_name(order[1])) != std::string::npos);
     texture_pack::dump_animated(order, images);
@@ -331,7 +351,7 @@ void check_cycles(const fs::path& root) {
 }
 
 // Textures made anew each tick are found live and not dumped; a cycle and slow changes are not.
-void check_live(const fs::path& root) {
+void test_live() {
     using texture_pack::LiveWatch;
     LiveWatch watch;
     std::uint64_t tick = 100;
@@ -349,7 +369,8 @@ void check_live(const fs::path& root) {
     seen = watch.see(1, 1001, tick += 2);
     CHECK(seen.live && seen.undump.empty());
     // After a pause the place is watched afresh.
-    CHECK(!watch.see(1, 1002, tick += LiveWatch::kMaxGap + 1).live);
+    tick += LiveWatch::kMaxGap + 1;
+    CHECK(!watch.see(1, 1002, tick).live);
 
     bool any = false;
 
@@ -372,7 +393,11 @@ void check_live(const fs::path& root) {
     }
 
     CHECK(!any);
+}
 
+// Checks that a texture is not dumped with `dump` false, and that undump() takes back what this
+// run wrote.
+void test_live_undump(const fs::path& root) {
     // Not dumped with `dump` false; undump() takes back what this run wrote.
     disk().clear();
     texture_pack::configure({}, root / "live", {load, save, nullptr});
@@ -393,8 +418,6 @@ void check_live(const fs::path& root) {
     texture_pack::dump_picture(image, {.interface = true});
     CHECK(disk().size() == 1 && disk().contains("Interface/" + texture_pack::file_name(hash)));
 }
-
-}  // namespace
 
 // Fake KTX2 and SVG readers: a KTX2 is red 100, with one level of blocks in the format asked, an
 // SVG red 50 at the size asked; a file whose name holds "bad" cannot be read.
@@ -427,9 +450,26 @@ std::optional<Rgba8Image> load_svg(const fs::path& file, int width, int height) 
                : std::optional(solid(width * 4, height * 4, 50));
 }
 
+// Checks that a KTX2's blocks, in the format the GPU was found to read, come with `texture`'s
+// replacement, and none by default.
+void check_ktx2_blocks(const Rgba8Image& texture) {
+    // Its blocks, in the format the GPU was found to read, come with it; none by default.
+    texture_pack::Replacement found;
+    auto image = texture;
+
+    CHECK(texture_pack::replace(image, {}, &found) && found.blocks == nullptr);
+    texture_pack::set_block_format(BlockFormat::Bc7);
+    image = texture;
+    CHECK(
+        texture_pack::replace(image, {}, &found) && found.blocks != nullptr
+        && found.blocks->format == BlockFormat::Bc7 && found.blocks->bytes() == 16
+    );
+    texture_pack::set_block_format(BlockFormat::None);
+}
+
 // One texture with several pictures: the SVG wins, then the KTX2, then the PNG; one that cannot be
 // read gives way to the next, and a pack of PNGs alone is read as before.
-void check_still_kinds(const fs::path& root) {
+void test_still_kinds(const fs::path& root) {
     fs::remove_all(root);
     fs::create_directories(root / "good");
     fs::create_directories(root / "bad");
@@ -455,18 +495,7 @@ void check_still_kinds(const fs::path& root) {
     fs::remove(root / "good" / (hash + ".svg"));
     texture_pack::configure(root, {}, io);
     CHECK(replaced(100, 4));  // the KTX2
-    // Its blocks, in the format the GPU was found to read, come with it; none by default.
-    texture_pack::Replacement found;
-    auto image = texture;
-
-    CHECK(texture_pack::replace(image, {}, &found) && found.blocks == nullptr);
-    texture_pack::set_block_format(BlockFormat::Bc7);
-    image = texture;
-    CHECK(
-        texture_pack::replace(image, {}, &found) && found.blocks != nullptr
-        && found.blocks->format == BlockFormat::Bc7 && found.blocks->bytes() == 16
-    );
-    texture_pack::set_block_format(BlockFormat::None);
+    check_ktx2_blocks(texture);
 
     // An SVG and a KTX2 that cannot be read, in another folder: the PNG is used, every time.
     fs::remove(root / "good" / (hash + ".ktx2"));
@@ -481,7 +510,8 @@ void check_still_kinds(const fs::path& root) {
     CHECK(replaced(200, 8));
     fs::remove(root / "good" / (hash + ".png"));
     texture_pack::configure(root, {}, {load, save});
-    image = texture;
+    auto image = texture;
+
     CHECK(!texture_pack::replace(image) && image.width == 2);
 
     // Upper-case or other extensions are not pictures of a pack.
@@ -507,13 +537,11 @@ std::optional<Rgba8Image> counted_load(const fs::path& file) {
     return load(file);
 }
 
-// A picture met again while playing is read once; a level's texture is read each time it loads.
-void check_kept_pictures(const fs::path& root) {
-    fs::remove_all(root);
-    fs::create_directories(root);
-    const auto hud = solid(2, 2, 40);
-    const auto wall = solid(2, 2, 41);
-
+// Checks that `hud`'s picture met again while playing is read once, `wall`'s each time its level
+// loads, and a new pack reads its files again.
+void check_read_once_while_playing(
+    const fs::path& root, const Rgba8Image& hud, const Rgba8Image& wall
+) {
     disk().clear();
 
     // Both textures get a replacement picture in the pack, 16 texels square.
@@ -550,7 +578,11 @@ void check_kept_pictures(const fs::path& root) {
     auto image = hud;
 
     CHECK(texture_pack::replace(image, {.interface = true}) && reads() == 4);
+}
 
+// Checks reading ahead: at a level's load the HUD's picture, not a dump's Planets/ folder; and a
+// level's pictures read together, what it did not ask for freed.
+void check_read_ahead(const fs::path& root, const Rgba8Image& hud, const Rgba8Image& wall) {
     // Read ahead while a level loads: the HUD's picture, not a dump's Planets/ folder; its first
     // showing then reads nothing.
     fs::create_directories(root / "Planets" / "Oozla");
@@ -563,7 +595,8 @@ void check_kept_pictures(const fs::path& root) {
     texture_pack::preload();
     texture_pack::finish_preload();
     CHECK(reads() == 1);
-    image = hud;
+    auto image = hud;
+
     CHECK(texture_pack::replace(image, {.interface = true}) && image.width == 16 && reads() == 1);
     image = wall;
     CHECK(texture_pack::replace(image, {.level = 1}) && reads() == 2);
@@ -585,7 +618,10 @@ void check_kept_pictures(const fs::path& root) {
     texture_pack::drop_level_pictures();
     image = hud;
     CHECK(texture_pack::replace(image, {.interface = true}) && reads() == 3);
+}
 
+// Checks the play list: a run learns the HUD's picture, and the next reads ahead only that one.
+void check_play_list(const fs::path& root, const Rgba8Image& hud, const Rgba8Image& wall) {
     // The play list: a run learns the HUD's picture; the next reads ahead only that one, even
     // with a level's picture lying beside it outside Planets/.
     const fs::path list = root / "list" / "play.txt";
@@ -596,7 +632,8 @@ void check_kept_pictures(const fs::path& root) {
     );
     texture_pack::configure(root, {}, {counted_load, save});
     texture_pack::set_play_list(list);
-    image = hud;
+    auto image = hud;
+
     CHECK(texture_pack::replace(image, {.interface = true}));
     CHECK(fs::exists(list));
     texture_pack::configure(root, {}, {counted_load, save});
@@ -607,14 +644,18 @@ void check_kept_pictures(const fs::path& root) {
     CHECK(reads() == 1);
     image = hud;
     CHECK(texture_pack::replace(image, {.interface = true}) && reads() == 1);
+}
 
+// Checks reading later: the first ask keeps the original while the picture is read in the
+// background, and a PNG read before the block format is known is kept after it is set.
+void check_read_later(const fs::path& root, const Rgba8Image& hud) {
     // Later: the first ask keeps the original and reads the picture in the background; once kept,
     // the next ask gets it without reading.
     texture_pack::configure(root, {}, {counted_load, save});
     reads() = 0;
     const std::uint64_t version = texture_pack::kept_version();
+    auto image = hud;
 
-    image = hud;
     CHECK(!texture_pack::replace(image, {.interface = true, .later = true}) && image.width == 2);
     texture_pack::finish_preload();
     // (The reader then goes on with the pack's other pictures.)
@@ -639,10 +680,21 @@ void check_kept_pictures(const fs::path& root) {
     CHECK(texture_pack::replace(image, {.interface = true, .later = true}) && image.width == 16);
     CHECK(reads() == 0);
     texture_pack::set_block_format(BlockFormat::None);
-    fs::remove_all(root);
 }
 
-namespace {
+// A picture met again while playing is read once; a level's texture is read each time it loads.
+void test_kept_pictures(const fs::path& root) {
+    fs::remove_all(root);
+    fs::create_directories(root);
+    const auto hud = solid(2, 2, 40);
+    const auto wall = solid(2, 2, 41);
+
+    check_read_once_while_playing(root, hud, wall);
+    check_read_ahead(root, hud, wall);
+    check_play_list(root, hud, wall);
+    check_read_later(root, hud);
+    fs::remove_all(root);
+}
 
 // Stops changing RGB beneath zero alpha from filling a dump, without dropping faint or RGB-only
 // pictures.
@@ -748,10 +800,8 @@ void test_blank_animation_frames(const fs::path& root) {
     CHECK(text.find(name) != std::string::npos);
 }
 
-}  // namespace
-
-// Runs synthetic texture-pack lookup, export, animation and cache regressions.
-int main() {
+// Checks that the hash takes the size and every texel, and the name is 16 hex digits.
+void test_hash_and_name() {
     const auto small = solid(2, 2, 10);
 
     // The hash takes the size and every texel; the name is 16 hex digits.
@@ -761,11 +811,15 @@ int main() {
     const std::string name = texture_pack::file_name(texture_pack::image_hash(small));
 
     CHECK(name.size() == 20 && name.ends_with(".png"));
+}
+
+// Checks that a pack in `pack` replaces a texture at its size, keeps it when its file cannot be
+// read, and that the dump writes each texture once into its origin's folder.
+void test_replace_and_dump(const fs::path& pack) {
+    const auto small = solid(2, 2, 10);
+    const std::string name = texture_pack::file_name(texture_pack::image_hash(small));
 
     // A pack folder with that name (and a file that is not one) replaces the texture at its size.
-    const fs::path pack = fs::temp_directory_path() / "openrac_texture_pack_test";
-
-    fs::remove_all(pack);
     fs::create_directories(pack / "sub");
     std::ofstream(pack / "sub" / name) << "png";
     std::ofstream(pack / "notes.txt") << "not a texture";
@@ -793,7 +847,11 @@ int main() {
     CHECK(disk().size() == 1 && disk().contains("Interface/" + name));
     disk().clear();
     CHECK(!texture_pack::replace(image, {.interface = true}) && disk().empty());
+}
 
+// Checks that a level's texture is dumped under its planet, and moves to Shared/ when another
+// planet has it, also in a later run.
+void test_dump_folders(const fs::path& pack) {
     // A level's texture goes under its planet, and moves to Shared/ when another planet has it.
     const auto planet = [](int level) {
         return level == 1 ? std::string("Oozla") : std::string("Bad/Name:");
@@ -828,19 +886,38 @@ int main() {
     CHECK(!texture_pack::replace(later, {.level = 1}) && disk().empty());
     CHECK(!texture_pack::replace(later, {.level = 5}) && disk().empty());
     CHECK(fs::exists(pack / "dump2" / "Shared" / later_name));
+}
+
+// Checks that with no pack and no dump nothing happens.
+void test_no_pack_and_no_dump() {
+    auto image = solid(2, 2, 10);
 
     // No pack and no dump: nothing happens.
     texture_pack::configure({}, {}, {load, save});
     CHECK(!texture_pack::replace(image));
     CHECK(!texture_pack::dumping());
+}
 
-    check_frame_at();
-    check_kept_pictures(pack / "kept");
-    check_still_kinds(pack / "kinds");
-    check_folders(pack / "folders");
-    check_animated_pack(pack);
-    check_cycles(pack);
-    check_live(pack);
+}  // namespace
+
+// Runs synthetic texture-pack lookup, export, animation and cache regressions.
+int main() {
+    const fs::path pack = fs::temp_directory_path() / "openrac_texture_pack_test";
+
+    test_hash_and_name();
+    fs::remove_all(pack);
+    test_replace_and_dump(pack);
+    test_dump_folders(pack);
+    test_no_pack_and_no_dump();
+    test_frame_at();
+    test_kept_pictures(pack / "kept");
+    test_still_kinds(pack / "kinds");
+    test_folders(pack / "folders");
+    test_animated_pack(pack);
+    test_cycles();
+    test_dump_animated(pack);
+    test_live();
+    test_live_undump(pack);
     test_empty_alpha_dump(pack / "empty-alpha");
     test_opaque_dump(pack / "opaque");
     test_transparent_pack_lookup(pack / "transparent-pack");

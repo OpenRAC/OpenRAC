@@ -49,19 +49,19 @@ bool near(const Vec3& a, const Vec3& b) {
 const Mat4 kCamera = look_along({10, 20, 5}, {0, 1, 0}, {0, 0, 1});  // the game's axes: Z up
 
 // The identity pose is the camera itself.
-void identity_is_the_camera() {
+void test_identity_is_the_camera() {
     CHECK(near(eye_view(kCamera, {0, 0, 0}, {0, 0, 0, 1}), kCamera));
 }
 
 // An eye moved right by 0.5 sees the camera's own position 0.5 to its left.
-void a_moved_eye() {
+void test_a_moved_eye() {
     const Mat4 eye = eye_view(kCamera, {0.5f, 0, 0}, {0, 0, 0, 1});
 
     CHECK(near(transform_point(eye, {10, 20, 5}), {-0.5f, 0, 0}));
 }
 
 // An eye turned 90 degrees left (about view Y) sees what was to the camera's left straight ahead.
-void a_turned_eye() {
+void test_a_turned_eye() {
     const float h = std::sqrt(0.5f);
     const Mat4 eye = eye_view(kCamera, {0, 0, 0}, {0, h, 0, h});
 
@@ -70,7 +70,7 @@ void a_turned_eye() {
 }
 
 // A frustum with equal angles is the centred projection; an off-centre one moves its middle.
-void an_off_centre_frustum() {
+void test_an_off_centre_frustum() {
     const float half = 0.6f;
     const float aspect = std::tan(0.8f) / std::tan(half);
 
@@ -82,7 +82,8 @@ void an_off_centre_frustum() {
     // A point straight ahead lands right of the middle (the frustum reaches further left), by
     // -(r + l) / (r - l) of the half-width.
     const Mat4 projected = multiply(p, Mat4{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, -1, 1});
-    const float l = std::tan(-0.9f), r = std::tan(0.7f);
+    const float l = std::tan(-0.9f);
+    const float r = std::tan(0.7f);
 
     CHECK(projected[12] / projected[15] > 0.0f);
     CHECK(near(projected[12] / projected[15], -(r + l) / (r - l)));
@@ -91,10 +92,10 @@ void an_off_centre_frustum() {
 }  // namespace
 
 int main() {
-    identity_is_the_camera();
-    a_moved_eye();
-    a_turned_eye();
-    an_off_centre_frustum();
+    test_identity_is_the_camera();
+    test_a_moved_eye();
+    test_a_turned_eye();
+    test_an_off_centre_frustum();
 
     return openrac::test::result();
 }

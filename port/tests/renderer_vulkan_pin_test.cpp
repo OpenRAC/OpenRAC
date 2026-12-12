@@ -16,6 +16,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <exception>
 #include <format>
 #include <initializer_list>
 #include <span>
@@ -306,11 +307,9 @@ std::string error_text() {
     return std::format("{:04x}", glGetError());
 }
 
-// Returns each GL internal format as Vulkan has it. A format that hangs on a device feature or
-// on the device's depth formats is printed as whether it matches what the device gives.
-void test_internal_formats() {
-    const detail::Context& context = *detail::g;
-    const bool bc = context.features.textureCompressionBC != 0;
+// Returns the lines of test_internal_formats for the formats every device makes the same, and
+// for the depth-only ones.
+std::string fixed_format_lines() {
     std::string text;
 
     const std::array<GLenum, 18> fixed = {
@@ -359,6 +358,16 @@ void test_internal_formats() {
         );
     }
 
+    return text;
+}
+
+// Returns the lines of test_internal_formats for the formats that follow the device: depth with
+// stencil and the block formats.
+std::string device_format_lines() {
+    const detail::Context& context = *detail::g;
+    const bool bc = context.features.textureCompressionBC != 0;
+    std::string text;
+
     // Depth with stencil: the context's formats.
     for (const GLenum internal : {GL_DEPTH24_STENCIL8, detail::kGlDepthStencil}) {
         const detail::Format f = detail::format_of(internal);
@@ -394,6 +403,14 @@ void test_internal_formats() {
             "{:04x} block {} {}\n", internal, (f.vk != VK_FORMAT_UNDEFINED) == bc, bc ? f.bytes : 0
         );
     }
+
+    return text;
+}
+
+// Returns each GL internal format as Vulkan has it. A format that hangs on a device feature or
+// on the device's depth formats is printed as whether it matches what the device gives.
+void test_internal_formats() {
+    std::string text = fixed_format_lines() + device_format_lines();
 
     const detail::Format unknown = detail::format_of(0x1234);
 
@@ -500,6 +517,8 @@ struct Target {
     GLuint texture = 0;      // The colour texture drawn into.
     GLuint framebuffer = 0;  // The framebuffer that draws into it.
 
+    // Makes the texture from glTexImage2D's arguments and the framebuffer around it.
+    // NOLINTNEXTLINE(readability-function-size): the parameters are glTexImage2D's.
     Target(GLenum internal, int width, int height, GLenum format, GLenum type, const void* data) {
         glGenTextures(1, &texture);
         glBindTexture(GL_TEXTURE_2D, texture);
@@ -537,11 +556,12 @@ std::string picture(int side) {
     return bytes_hash(read_rgba(0, 0, side, side));
 }
 
-// Uploads in each way tex_image_2d and tex_sub_image_2d take, read back through a framebuffer.
-void test_uploads() {
+// Returns the lines of test_uploads for tightly packed RGBA `rgba` and its sub images of `rgb`,
+// and for RGBA read at a row length of 10.
+std::string rgba_upload_lines(
+    const std::vector<std::uint8_t>& rgba, const std::vector<std::uint8_t>& rgb
+) {
     std::string text;
-    const std::vector<std::uint8_t> rgba = noise(std::size_t{10} * 8 * 4, 1);
-    const std::vector<std::uint8_t> rgb = noise(std::size_t{8} * 8 * 3, 2);
 
     // RGBA bytes, tightly packed.
     {
@@ -566,6 +586,13 @@ void test_uploads() {
         text += std::format("row length {} {}\n", picture(8), error_text());
     }
 
+    return text;
+}
+
+// Returns the lines of test_uploads for the RGB bytes `rgb` and for float pictures.
+std::string format_upload_lines(const std::vector<std::uint8_t>& rgb) {
+    std::string text;
+
     // RGB bytes at an unpack alignment of 1, given an alpha.
     {
         glPixelStorei(kGlUnpackAlignment, 1);
@@ -577,7 +604,7 @@ void test_uploads() {
 
     // Float RGBA into the packed float format, read as its raw words.
     {
-        std::vector<float> floats(4 * 4 * 4);
+        std::vector<float> floats(std::size_t{4} * 4 * 4);
 
         // A ramp of values, some past one.
         for (std::size_t n = 0; n < floats.size(); ++n) {
@@ -601,6 +628,13 @@ void test_uploads() {
         );
     }
 
+    return text;
+}
+
+// Returns the lines of test_uploads for the upload errors, with `rgba` as the pixels.
+std::string upload_error_lines(const std::vector<std::uint8_t>& rgba) {
+    std::string text;
+
     // The errors: no format, a negative size, a level past the chain.
     {
         const Target t(GL_RGBA8, 8, 8, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
@@ -622,6 +656,19 @@ void test_uploads() {
         text += std::format("level 40 {}\n", error_text());
     }
 
+    return text;
+}
+
+// Uploads in each way tex_image_2d and tex_sub_image_2d take, read back through a framebuffer.
+void test_uploads() {
+    std::string text;
+    const std::vector<std::uint8_t> rgba = noise(std::size_t{10} * 8 * 4, 1);
+    const std::vector<std::uint8_t> rgb = noise(std::size_t{8} * 8 * 3, 2);
+
+    text += rgba_upload_lines(rgba, rgb);
+    text += format_upload_lines(rgb);
+    text += upload_error_lines(rgba);
+
     pin("uploads", text, R"(rgba a1c7f245339db7e1 0000
 sub faf9518d5ddc09cd 0000
 sub outside faf9518d5ddc09cd 0000
@@ -637,6 +684,31 @@ level 1 0000
 level 2 wrong size 0000
 level 40 0501
 )");
+}
+
+// Returns the lines of test_compressed for the sub images of `blocks` the bound BPTC texture,
+// which has no pixels, refuses.
+std::string bptc_sub_lines(const std::vector<std::uint8_t>& blocks) {
+    std::string text;
+
+    glCompressedTexSubImage2D(
+        GL_TEXTURE_2D, 0, 4, 4, 4, 4, GL_COMPRESSED_RGBA_BPTC_UNORM, 16, blocks.data()
+    );
+    text += std::format("bptc sub {}\n", error_text());
+    glCompressedTexSubImage2D(
+        GL_TEXTURE_2D, 0, 2, 0, 4, 4, GL_COMPRESSED_RGBA_BPTC_UNORM, 16, blocks.data()
+    );
+    text += std::format("bptc sub off block {}\n", error_text());
+    glCompressedTexSubImage2D(
+        GL_TEXTURE_2D, 0, 4, 4, 4, 4, GL_COMPRESSED_RGBA_BPTC_UNORM, 15, blocks.data()
+    );
+    text += std::format("bptc sub bytes short {}\n", error_text());
+    glCompressedTexSubImage2D(
+        GL_TEXTURE_2D, 1, 0, 0, 4, 4, GL_COMPRESSED_RGBA_BPTC_UNORM, 16, blocks.data()
+    );
+    text += std::format("bptc sub level 1 {}\n", error_text());
+
+    return text;
 }
 
 // Block uploads: sizes, levels and the errors compressed_tex_image_2d and its sub image give.
@@ -666,22 +738,7 @@ void test_compressed() {
     call("not a block format", GL_RGBA8, 0, 8, 256);
     call("negative", GL_COMPRESSED_RGBA_S3TC_DXT1_EXT, 0, -4, 8);
     call("bptc no pixels", GL_COMPRESSED_RGBA_BPTC_UNORM, 0, 8, 64);
-    glCompressedTexSubImage2D(
-        GL_TEXTURE_2D, 0, 4, 4, 4, 4, GL_COMPRESSED_RGBA_BPTC_UNORM, 16, blocks.data()
-    );
-    text += std::format("bptc sub {}\n", error_text());
-    glCompressedTexSubImage2D(
-        GL_TEXTURE_2D, 0, 2, 0, 4, 4, GL_COMPRESSED_RGBA_BPTC_UNORM, 16, blocks.data()
-    );
-    text += std::format("bptc sub off block {}\n", error_text());
-    glCompressedTexSubImage2D(
-        GL_TEXTURE_2D, 0, 4, 4, 4, 4, GL_COMPRESSED_RGBA_BPTC_UNORM, 15, blocks.data()
-    );
-    text += std::format("bptc sub bytes short {}\n", error_text());
-    glCompressedTexSubImage2D(
-        GL_TEXTURE_2D, 1, 0, 0, 4, 4, GL_COMPRESSED_RGBA_BPTC_UNORM, 16, blocks.data()
-    );
-    text += std::format("bptc sub level 1 {}\n", error_text());
+    text += bptc_sub_lines(blocks);
     call("dxt1 again", GL_COMPRESSED_RGBA_S3TC_DXT1_EXT, 0, 4, 8);
     glCompressedTexSubImage2D(
         GL_TEXTURE_2D, 0, 0, 0, 4, 4, GL_COMPRESSED_RGBA_S3TC_DXT1_EXT, 8, blocks.data()
@@ -803,6 +860,40 @@ converted picture 2c75e124f9ec1165
 )");
 }
 
+// Returns the lines of test_blits for a multisampled frame of one colour: read directly, which is
+// refused, and resolved into `target`.
+std::string resolve_lines(const Target& target) {
+    std::string text;
+
+    // A multisampled frame of one colour, resolved.
+    GLuint renderbuffer = 0;
+    GLuint framebuffer = 0;
+
+    glGenRenderbuffers(1, &renderbuffer);
+    glBindRenderbuffer(GL_RENDERBUFFER, renderbuffer);
+    glRenderbufferStorageMultisample(GL_RENDERBUFFER, 4, GL_RGBA8, 16, 16);
+    glGenFramebuffers(1, &framebuffer);
+    glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
+    glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, renderbuffer);
+    glClearColor(0.5f, 0.25f, 1.0f, 1.0f);
+    glClear(kGlColourBit);
+    std::vector<std::uint8_t> pixels(64, 0xAB);
+
+    glReadPixels(0, 0, 2, 2, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
+    text += std::format("read multisampled {}\n", error_text());
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, framebuffer);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, target.framebuffer);
+    glBlitFramebuffer(0, 0, 16, 16, 0, 0, 16, 16, kGlColourBit, kGlNearest);
+    text += std::format("resolve {}\n", error_text());
+    glBindFramebuffer(GL_FRAMEBUFFER, target.framebuffer);
+    text += std::format("resolved {}\n", picture(16));
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    glDeleteFramebuffers(1, &framebuffer);
+    glDeleteRenderbuffers(1, &renderbuffer);
+
+    return text;
+}
+
 // Blits: scaled, mirrored, clipped, and a multisampled frame resolved.
 void test_blits() {
     std::string text;
@@ -836,31 +927,7 @@ void test_blits() {
     blit("clipped", {-4, -4, 12, 12, 0, 0, 16, 16});
     blit("part", {2, 1, 5, 7, 3, 3, 9, 15});
 
-    // A multisampled frame of one colour, resolved.
-    GLuint renderbuffer = 0;
-    GLuint framebuffer = 0;
-
-    glGenRenderbuffers(1, &renderbuffer);
-    glBindRenderbuffer(GL_RENDERBUFFER, renderbuffer);
-    glRenderbufferStorageMultisample(GL_RENDERBUFFER, 4, GL_RGBA8, 16, 16);
-    glGenFramebuffers(1, &framebuffer);
-    glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
-    glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, renderbuffer);
-    glClearColor(0.5f, 0.25f, 1.0f, 1.0f);
-    glClear(kGlColourBit);
-    std::vector<std::uint8_t> pixels(64, 0xAB);
-
-    glReadPixels(0, 0, 2, 2, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
-    text += std::format("read multisampled {}\n", error_text());
-    glBindFramebuffer(GL_READ_FRAMEBUFFER, framebuffer);
-    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, target.framebuffer);
-    glBlitFramebuffer(0, 0, 16, 16, 0, 0, 16, 16, kGlColourBit, kGlNearest);
-    text += std::format("resolve {}\n", error_text());
-    glBindFramebuffer(GL_FRAMEBUFFER, target.framebuffer);
-    text += std::format("resolved {}\n", picture(16));
-    glBindFramebuffer(GL_FRAMEBUFFER, 0);
-    glDeleteFramebuffers(1, &framebuffer);
-    glDeleteRenderbuffers(1, &renderbuffer);
+    text += resolve_lines(target);
     pin("blits", text, R"(targets 0502
 scaled c3a79f715a56b625 0000
 same size cdac7746633375c2 0000
@@ -874,10 +941,8 @@ resolved 750ecd82edc9ee65
 )");
 }
 
-}  // namespace
-
-int main() {
-    std::setvbuf(stdout, nullptr, _IONBF, 0);
+// Runs the pins in order; the CPU ones first, then those that need the Vulkan backend.
+int run_tests() {
     test_material_sources();
     test_vertex_formats();
     test_texel_sizes();
@@ -902,4 +967,21 @@ int main() {
     CHECK(vkgl::submission_counters().validation_errors == 0);
 
     return openrac::test::result();
+}
+
+}  // namespace
+
+int main() {
+    std::setvbuf(stdout, nullptr, _IONBF, 0);
+
+    // An exception from the backend fails the test with its message instead of aborting the run.
+    try {
+        return run_tests();
+    } catch (const std::exception& error) {
+        std::fprintf(stderr, "unexpected exception: %s\n", error.what());
+    } catch (...) {
+        std::fprintf(stderr, "unexpected exception\n");
+    }
+
+    return 1;
 }

@@ -96,21 +96,9 @@ void draw_states(const openrac::renderer::FrameBuffer& target) {
     }
 }
 
-// Runs one context: builds the program of colour `colour`, waits for the pre-warm, draws the
-// kStates states and closes. Not `ran` where Vulkan is not here.
-RunCounts run(std::string_view colour, bool finish_level_load = false, bool variant = false) {
-    RunCounts counts;
-    openrac::test::GlContext context;
-    std::string error;
-
-    // No Vulkan here: nothing to pre-warm.
-    if (!context.open(error) || !vkgl::active()) {
-        std::printf("SKIP: Vulkan unavailable: %s\n", error.c_str());
-        return counts;
-    }
-
-    openrac::renderer::Shader shader;
-
+// Returns the fragment shader of colour `colour`; with `variant`, a mode shader whose `feature`
+// uniform picks the colour or black.
+std::string fixture_fragment(std::string_view colour, bool variant) {
     std::string fragment = std::string(
                                "#version 410 core\n"
                                "layout(location = 0) out vec4 result;\n"
@@ -127,6 +115,26 @@ RunCounts run(std::string_view colour, bool finish_level_load = false, bool vari
         );
         fragment.replace(fragment.find("; }"), 0, " : vec4(0.0)");
     }
+
+    return fragment;
+}
+
+// Runs one context: builds the program of colour `colour`, waits for the pre-warm, draws the
+// kStates states and closes. Not `ran` where Vulkan is not here.
+RunCounts run(std::string_view colour, bool finish_level_load = false, bool variant = false) {
+    RunCounts counts;
+    openrac::test::GlContext context;
+    std::string error;
+
+    // No Vulkan here: nothing to pre-warm.
+    if (!context.open(error) || !vkgl::active()) {
+        std::printf("SKIP: Vulkan unavailable: %s\n", error.c_str());
+        return counts;
+    }
+
+    openrac::renderer::Shader shader;
+
+    const std::string fragment = fixture_fragment(colour, variant);
 
     CHECK(shader.build(
         "pre-warm fixture",
@@ -286,6 +294,23 @@ constexpr std::array<float, 6> kPacked = {-1.0f, -1.0f, 1.0f, -1.0f, -1.0f, 1.0f
 constexpr std::array<float, 12> kSpaced =
     {-1.0f, -1.0f, -1.0f, -1.0f, 3.0f, -1.0f, -1.0f, -1.0f, -1.0f, 3.0f, -1.0f, -1.0f};
 
+// Makes the two vertex arrays of the layouts into `vaos`, the packed one first, with their
+// vertex buffers in `buffers`; the caller deletes both.
+void make_layouts(std::array<unsigned, 2>& vaos, std::array<unsigned, 2>& buffers) {
+    glGenVertexArrays(2, vaos.data());
+    glGenBuffers(2, buffers.data());
+    glBindVertexArray(vaos[0]);
+    glBindBuffer(GL_ARRAY_BUFFER, buffers[0]);
+    glBufferData(GL_ARRAY_BUFFER, sizeof kPacked, kPacked.data(), GL_STATIC_DRAW);
+    glEnableVertexAttribArray(0);
+    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 2 * sizeof(float), nullptr);
+    glBindVertexArray(vaos[1]);
+    glBindBuffer(GL_ARRAY_BUFFER, buffers[1]);
+    glBufferData(GL_ARRAY_BUFFER, sizeof kSpaced, kSpaced.data(), GL_STATIC_DRAW);
+    glEnableVertexAttribArray(0);
+    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 4 * sizeof(float), nullptr);
+}
+
 // Draws the packed triangle, then the spaced one, each into a cleared picture, with one program;
 // returns the two pictures one after the other, and the pipelines the draws linked in `linked`.
 // Empty where Vulkan is not here.
@@ -316,18 +341,7 @@ std::vector<std::uint8_t> draw_layouts(std::uint64_t& linked) {
     std::array<unsigned, 2> vaos{};
     std::array<unsigned, 2> buffers{};
 
-    glGenVertexArrays(2, vaos.data());
-    glGenBuffers(2, buffers.data());
-    glBindVertexArray(vaos[0]);
-    glBindBuffer(GL_ARRAY_BUFFER, buffers[0]);
-    glBufferData(GL_ARRAY_BUFFER, sizeof kPacked, kPacked.data(), GL_STATIC_DRAW);
-    glEnableVertexAttribArray(0);
-    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 2 * sizeof(float), nullptr);
-    glBindVertexArray(vaos[1]);
-    glBindBuffer(GL_ARRAY_BUFFER, buffers[1]);
-    glBufferData(GL_ARRAY_BUFFER, sizeof kSpaced, kSpaced.data(), GL_STATIC_DRAW);
-    glEnableVertexAttribArray(0);
-    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 4 * sizeof(float), nullptr);
+    make_layouts(vaos, buffers);
     shader.use();
     const std::uint64_t linked_before = vkgl::submission_counters().pipelines_linked;
 

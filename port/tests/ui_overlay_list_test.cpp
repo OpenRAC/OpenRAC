@@ -29,7 +29,7 @@ bool near(float a, float b, float within = 0.01f) {
 }
 
 // Checks that a rectangle is two triangles over its corners, in its colour.
-void a_rectangle_is_two_triangles_of_its_colour() {
+void test_a_rectangle_is_two_triangles_of_its_colour() {
     OverlayList list;
 
     list.begin(4.0f / 3.0f);
@@ -42,7 +42,8 @@ void a_rectangle_is_two_triangles_of_its_colour() {
         first.rgba[0] == 0x11 && first.rgba[1] == 0x22 && first.rgba[2] == 0x33
         && first.rgba[3] == 0x44
     );
-    float right = 0, bottom = 0;
+    float right = 0;
+    float bottom = 0;
 
     // The far edges of the rectangle are the largest coordinates.
     for (const OverlayVertex& v : list.vertices()) {
@@ -54,7 +55,7 @@ void a_rectangle_is_two_triangles_of_its_colour() {
 }
 
 // Checks that a shape with a bad number or size is left out, and a bad aspect falls back.
-void bad_numbers_are_left_out() {
+void test_bad_numbers_are_left_out() {
     const float nan = std::numeric_limits<float>::quiet_NaN();
     OverlayList list;
 
@@ -70,7 +71,7 @@ void bad_numbers_are_left_out() {
 }
 
 // Checks that the list stops taking vertices at its limit.
-void the_list_has_an_end() {
+void test_the_list_has_an_end() {
     OverlayList list;
 
     list.begin(1.0f);
@@ -84,7 +85,7 @@ void the_list_has_an_end() {
 }
 
 // Checks that rectangles and text with the same blend share one batch.
-void a_run_of_rectangles_and_text_is_one_batch() {
+void test_a_run_of_rectangles_and_text_is_one_batch() {
     OverlayList list;
 
     list.begin(1.0f);
@@ -97,7 +98,7 @@ void a_run_of_rectangles_and_text_is_one_batch() {
 }
 
 // Checks that each change of blend starts a batch, and only known blends are taken.
-void rectangles_and_text_are_blended_as_set() {
+void test_rectangles_and_text_are_blended_as_set() {
     OverlayList list;
 
     list.begin(1.0f);
@@ -118,7 +119,7 @@ void rectangles_and_text_are_blended_as_set() {
 }
 
 // Checks that an unknown blend is refused, the last one stays, and a new frame is alpha again.
-void a_blend_this_build_lacks_is_refused_and_keeps_the_last() {
+void test_a_blend_this_build_lacks_is_refused_and_keeps_the_last() {
     OverlayList list;
 
     list.begin(1.0f);
@@ -155,7 +156,7 @@ Box box_of(const OverlayList& list) {
 }
 
 // Checks that text lights the font's cells and keeps its shape as shown on a wide picture.
-void text_lights_the_font_and_keeps_its_shape() {
+void test_text_lights_the_font_and_keeps_its_shape() {
     // 'H' fills its 5 x 7 pixels: at height 8 a pixel is 1 down.
     OverlayList square;
 
@@ -180,7 +181,7 @@ void text_lights_the_font_and_keeps_its_shape() {
 }
 
 // Checks that a character the font lacks takes one blank cell.
-void a_character_the_font_lacks_is_one_blank_cell() {
+void test_a_character_the_font_lacks_is_one_blank_cell() {
     OverlayList list;
 
     list.begin(kOverlayWidth / kOverlayHeight);
@@ -199,10 +200,11 @@ Mat4 view_along_x() {
 }
 
 // Checks that a point of the level lands on the picture where the camera sees it.
-void a_point_is_found_on_the_picture() {
+void test_a_point_is_found_on_the_picture() {
     const Mat4 view = view_along_x();
     const Mat4 projection = perspective_reversed(1.2f, 4.0f / 3.0f, 0.1f, 1000.0f);
-    float x = -1, y = -1;
+    float x = -1;
+    float y = -1;
 
     // Straight ahead: the middle.
     CHECK(overlay_project(view, projection, {10, 0, 0}, x, y));
@@ -234,7 +236,7 @@ const OverlayVertex* corner(const OverlayList& list, std::size_t first, float u,
 }
 
 // Checks that a picture is placed by its centre and size, square as shown, in its colour.
-void a_picture_is_placed_with_its_texture_corners() {
+void test_a_picture_is_placed_with_its_texture_corners() {
     OverlayList list;
 
     // On a 4:3 frame a unit across is 448/512 * 4/3 = 7/6 of one down.
@@ -253,7 +255,7 @@ void a_picture_is_placed_with_its_texture_corners() {
 }
 
 // Checks that a picture turns counter-clockwise as shown, and keeps its length along the turn.
-void a_picture_turns_counter_clockwise_as_shown() {
+void test_a_picture_turns_counter_clockwise_as_shown() {
     OverlayList list;
 
     list.begin(16.0f / 9.0f);
@@ -276,7 +278,7 @@ void a_picture_turns_counter_clockwise_as_shown() {
 }
 
 // Checks that a quad takes its corners and texture places as given.
-void a_quad_takes_its_corners_and_places_as_given() {
+void test_a_quad_takes_its_corners_and_places_as_given() {
     OverlayList list;
 
     list.begin(16.0f / 9.0f);
@@ -290,7 +292,7 @@ void a_quad_takes_its_corners_and_places_as_given() {
 }
 
 // Checks that pictures break runs of batches, and a picture with a bad number or image is left out.
-void pictures_break_runs_and_bad_ones_are_left_out() {
+void test_pictures_break_runs_and_bad_ones_are_left_out() {
     const float nan = std::numeric_limits<float>::quiet_NaN();
     OverlayList list;
 
@@ -317,7 +319,7 @@ void pictures_break_runs_and_bad_ones_are_left_out() {
 }
 
 // Checks that the fade is 1 up to its near distance, 0 from its far one, and half at the middle.
-void fade_falls_between_its_distances() {
+void test_fade_falls_between_its_distances() {
     CHECK(overlay_fade(5, 10, 20) == 1.0f);
     CHECK(overlay_fade(10, 10, 20) == 1.0f);
     CHECK(near(overlay_fade(15, 10, 20), 0.5f));
@@ -329,20 +331,20 @@ void fade_falls_between_its_distances() {
 }  // namespace
 
 int main() {
-    a_rectangle_is_two_triangles_of_its_colour();
-    bad_numbers_are_left_out();
-    the_list_has_an_end();
-    a_run_of_rectangles_and_text_is_one_batch();
-    rectangles_and_text_are_blended_as_set();
-    a_blend_this_build_lacks_is_refused_and_keeps_the_last();
-    text_lights_the_font_and_keeps_its_shape();
-    a_character_the_font_lacks_is_one_blank_cell();
-    a_point_is_found_on_the_picture();
-    fade_falls_between_its_distances();
-    a_picture_is_placed_with_its_texture_corners();
-    a_picture_turns_counter_clockwise_as_shown();
-    a_quad_takes_its_corners_and_places_as_given();
-    pictures_break_runs_and_bad_ones_are_left_out();
+    test_a_rectangle_is_two_triangles_of_its_colour();
+    test_bad_numbers_are_left_out();
+    test_the_list_has_an_end();
+    test_a_run_of_rectangles_and_text_is_one_batch();
+    test_rectangles_and_text_are_blended_as_set();
+    test_a_blend_this_build_lacks_is_refused_and_keeps_the_last();
+    test_text_lights_the_font_and_keeps_its_shape();
+    test_a_character_the_font_lacks_is_one_blank_cell();
+    test_a_point_is_found_on_the_picture();
+    test_fade_falls_between_its_distances();
+    test_a_picture_is_placed_with_its_texture_corners();
+    test_a_picture_turns_counter_clockwise_as_shown();
+    test_a_quad_takes_its_corners_and_places_as_given();
+    test_pictures_break_runs_and_bad_ones_are_left_out();
 
     return openrac::test::result();
 }

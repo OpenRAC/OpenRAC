@@ -143,7 +143,9 @@ void test_vertex_interface() {
     const std::string vertex = renderer::shaders::debug_lines_vert;
     const std::string fragment = renderer::shaders::debug_lines_frag;
 
-    vkgl::CompiledProgram original, fallback;
+    vkgl::CompiledProgram original;
+    vkgl::CompiledProgram fallback;
+
     CHECK(
         vkgl::decode_program(
             vkgl::builtin_shader_package().find(

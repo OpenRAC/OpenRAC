@@ -77,7 +77,7 @@ struct Fixture {
     }
 
     // Captures owned records using a selectable draw-distance multiplier.
-    openrac::frontend::CapturedScenery capture(float scale = 1.0f) const {
+    [[nodiscard]] openrac::frontend::CapturedScenery capture(float scale = 1.0f) const {
         return openrac::frontend::capture_scenery(ram, kWords, state, scale, kCounts);
     }
 };
@@ -102,7 +102,7 @@ void test_camera_independent_residency() {
 
 // Scaled and unlimited distance keep explicit game hiding while changing only the far limit.
 void test_draw_distance_and_persistent_hiding() {
-    Fixture fixture;
+    const Fixture fixture;
     const auto scaled = fixture.capture(4.0f);
     const auto unlimited = fixture.capture(0.0f);
 
@@ -158,7 +158,7 @@ void test_level_words_and_tie_cap_offset() {
 
     // Each word moves to the level's copy, and its old place is cleared.
     for (const std::uint32_t word : kWords) {
-        std::uint32_t value;
+        std::uint32_t value = 0;
 
         std::memcpy(&value, fixture.ram.data() + word, 4);
         fixture.put(word + kLevelShift, value);

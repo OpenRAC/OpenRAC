@@ -22,6 +22,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <exception>
 #include <filesystem>
 #include <format>
 #include <initializer_list>
@@ -915,11 +916,9 @@ void set_variable(const char* name, const std::string& value) {
 #endif
 }
 
-}  // namespace
-
 // Runs the pins that need no GPU, then opens OpenGL with a program cache of the test's own and runs
 // the rest; stdout is unbuffered so a crash keeps what was printed.
-int main() {
+int run_tests() {
     std::setvbuf(stdout, nullptr, _IONBF, 0);
     test_tfrag_modes();
     test_tie_records();
@@ -958,4 +957,20 @@ int main() {
     std::filesystem::remove_all(folder, removed);
 
     return openrac::test::result();
+}
+
+}  // namespace
+
+// Runs the tests; an exception from any of them fails the program with its message.
+int main() {
+    // A throw from a pin or an allocation becomes a failed test, not a crash.
+    try {
+        return run_tests();
+    } catch (const std::exception& failure) {
+        std::fprintf(stderr, "renderer_rest_pin: %s\n", failure.what());
+        return 1;
+    } catch (...) {
+        std::fputs("renderer_rest_pin: unknown exception\n", stderr);
+        return 1;
+    }
 }

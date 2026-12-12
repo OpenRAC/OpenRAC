@@ -17,9 +17,13 @@
 extern "C" int snd_test_rac2_movie_results(void);
 
 // The host globals the game library links against, empty: this fixture has no disc and no mods.
+// NOLINTBEGIN(cppcoreguidelines-avoid-non-const-global-variables): game_host.h declares them
+// writable for the host.
 const char* openrac_game_disc_files = nullptr;
 const char* openrac_game_mods_dir = nullptr;
 unsigned openrac_game_mods_generation = 0;
+
+// NOLINTEND(cppcoreguidelines-avoid-non-const-global-variables)
 
 // This fixture never uploads a bank; no emulated memory is needed for the unused bank-load entry.
 const std::uint8_t* openrac_iop_bytes(std::uint32_t, std::size_t* available) {
@@ -46,6 +50,7 @@ struct Event {
 };
 
 // What the engine and the callback were asked, in order.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): the C callbacks record here.
 std::vector<Event> g_events;
 
 // Plays the engine: records and returns the first argument, or 7 when there are none.
@@ -68,7 +73,7 @@ void begin() {
 }
 
 // Checks that the engine answers when asked, and the callback waits for the next pump.
-void callbacks_wait_one_pump() {
+void test_callbacks_wait_one_pump() {
     begin();
     std::int32_t args[] = {17};
 
@@ -82,7 +87,7 @@ void callbacks_wait_one_pump() {
 }
 
 // Checks that a second request pumps the callback of the first one before its own answer.
-void taking_a_request_pumps_the_previous_one() {
+void test_taking_a_request_pumps_the_previous_one() {
     begin();
     const std::int32_t first[] = {11};
     const std::int32_t second[] = {22};
@@ -96,7 +101,7 @@ void taking_a_request_pumps_the_previous_one() {
 }
 
 // Checks that a synchronous request runs the pending callbacks before it answers.
-void synchronous_requests_wait_for_callbacks() {
+void test_synchronous_requests_wait_for_callbacks() {
     begin();
     const std::int32_t args[] = {31};
 
@@ -108,7 +113,7 @@ void synchronous_requests_wait_for_callbacks() {
 }
 
 // Checks that an empty request still answers, and that a reset drops a pending callback.
-void empty_requests_and_reset() {
+void test_empty_requests_and_reset() {
     begin();
     openrac_snd_request(answer, nullptr, 0, 0, 0);
     CHECK((g_events == std::vector<Event>{{false, 7, 0}}));
@@ -141,10 +146,10 @@ int main() {
         kCallback, reinterpret_cast<openrac_host_fn>(callback), "snd_test_callback"
     };
     openrac_guest_register(OPENRAC_OVERLAY_EXE, &entry, 1);
-    callbacks_wait_one_pump();
-    taking_a_request_pumps_the_previous_one();
-    synchronous_requests_wait_for_callbacks();
-    empty_requests_and_reset();
+    test_callbacks_wait_one_pump();
+    test_taking_a_request_pumps_the_previous_one();
+    test_synchronous_requests_wait_for_callbacks();
+    test_empty_requests_and_reset();
     CHECK(snd_test_rac2_movie_results() == 0);
     openrac_snd_client_reset();
     openrac_guest_unregister_all();
