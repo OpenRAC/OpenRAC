@@ -18,6 +18,7 @@ namespace openrac::scene {
 struct HeroShadowProjection {
     renderer::Mat4 matrix = renderer::identity();  // World to the map's clip space.
     renderer::Vec3 direction{0, 0, -1};            // light travel direction
+    renderer::Vec3 receiver_up{0, 0, 1};           // Local up at the caster.
 };
 
 // Reports airborne after three consecutive game updates; landing clears it immediately.
@@ -27,10 +28,13 @@ struct HeroShadowProjection {
 std::optional<bool> hero_airborne(
     std::span<const std::uint8_t> ram, std::uint32_t hero, std::uint32_t air_frames = 0x30E
 );
-// Builds the separate map with eased progress from sunlight (0) to straight down (1).
+// Builds the separate map with eased progress from sunlight (0) to local down (1).
 // Nonfinite centres or progress throw; finite progress outside [0,1] is clamped.
 HeroShadowProjection hero_shadow_projection(
-    renderer::Vec3 centre, renderer::Vec3 main_direction, float airborne_blend
+    renderer::Vec3 centre,
+    renderer::Vec3 main_direction,
+    float airborne_blend,
+    const std::optional<renderer::Vec3>& gravity_centre = std::nullopt
 );
 
 // Returns the view for the ship's shadow map in space: centred on `centre`, wide enough for a

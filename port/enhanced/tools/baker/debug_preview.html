@@ -513,10 +513,17 @@ __PREVIEW_STYLE__
   const spatialViews=root.querySelector('[data-spatial-views]'),spatialViewRays=root.querySelector('[data-spatial-view-rays]');
   const visibilitySamples=(spatialData.visibility_splits??[]).flatMap((split,index)=>split.samples.map(sample=>({...sample,split:index})));
   let spatialJson='',pickedSpatialCell=-1,pickedSpatialPortal=-1,spatialPortalMarks=[],spatialViewMarks=[];
+  const spanHeight=(span,point)=>span.up
+    ? span.up.reduce((height,up,axis)=>height+up*point[axis],-(span.height_offset??0)) : point[2];
+  function spanPoint(span,height) {
+    if(!span.up)return [span.floor[0],span.floor[1],height];
+    const offset=height-spanHeight(span,span.floor);
+    return span.floor.map((point,axis)=>point+span.up[axis]*offset);
+  }
   const spatialMiddle=new Map();
   for(const [i,cell] of spatialData.cells.entries()) {
     const span=spatialData.spans[cell[3]],mid=(span.bottom+span.top)/2,old=spatialMiddle.get(cell[3]);
-    if(old===undefined || Math.abs(cell[2]-mid)<Math.abs(spatialData.cells[old][2]-mid))spatialMiddle.set(cell[3],i);
+    if(old===undefined || Math.abs(spanHeight(span,cell)-mid)<Math.abs(spanHeight(span,spatialData.cells[old])-mid))spatialMiddle.set(cell[3],i);
   }
   // One representative crossing per column pair in middle-band mode. Drawing
   // every vertical/diagonal graph edge would turn a doorway into a wire tangle.
@@ -1190,9 +1197,8 @@ __PREVIEW_STYLE__
       let index=0;
       for(const [id,[low,high]] of ranges){
         const span=spatialData.spans[id],basin=spatialData.cells[spatialMiddle.get(id)][4];
-        const [x,y]=span.floor;
-        writeOverlayVertex(data,index++,[x,y,span.bottom],basin,low,high);
-        writeOverlayVertex(data,index++,[x,y,span.top],basin,low,high);
+        writeOverlayVertex(data,index++,spanPoint(span,span.bottom),basin,low,high);
+        writeOverlayVertex(data,index++,spanPoint(span,span.top),basin,low,high);
       }
       spanStream=overlayRenderer.upload(data);
     }
@@ -1761,7 +1767,7 @@ __PREVIEW_STYLE__
         ctx.lineWidth=1;
         for(const id of visibleSpans){
           const span=spatialData.spans[id],middle=spatialData.cells[spatialMiddle.get(id)];
-          const a=project([span.floor[0],span.floor[1],span.bottom]),b=project([span.floor[0],span.floor[1],span.top]);
+          const a=project(spanPoint(span,span.bottom)),b=project(spanPoint(span,span.top));
           if(!a||!b)continue;
           ctx.strokeStyle=`hsl(${middle[4]*137.508%360} 78% 48%)`;
           ctx.globalAlpha=alpha.spatialWire;strokeDepthLine(a,b);

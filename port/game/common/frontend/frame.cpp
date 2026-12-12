@@ -2970,7 +2970,7 @@ TickMobys pose_mobys(
     const bool presenting_infobot =
         openrac_game_play_host && openrac_game_play_host->infobot_presentation
         && openrac_game_play_host->infobot_presentation(&infobot_presentation);
-    const auto ship_parts = g->render.level.fill_light
+    const auto ship_parts = g->render.level.ship_shadows
                                 ? g->render.profile->space_shadow_parts(ram, state)
                                 : std::array<std::uint32_t, 14>{};
     const auto hero_rig = read_hero_shadow_rig(

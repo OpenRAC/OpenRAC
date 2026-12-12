@@ -385,21 +385,36 @@ void place_spatial(
 ) {
     const auto& options = in.options;
 
-    result.floors = read_environment_floors(
-        options.output_directory,
-        options.level_directory,
-        options.settings.traversal,
-        environment.require_full_coverage
-    );
+    const auto& centre = in.exported.gravity_centre;
+    result.floors = centre ? bake_detail::spherical_terrain_floors(in.exported.scene, *centre)
+                           : read_environment_floors(
+                                 options.output_directory,
+                                 options.level_directory,
+                                 options.settings.traversal,
+                                 environment.require_full_coverage
+                             );
+    bake_detail::SpatialPlacementSettings placement;
+    placement.watershed.gravity_centre = centre;
+    if (centre) {
+        placement.watershed.horizontal_step = 3;
+    }
     const auto collision = support_collision(options.level_directory);
     const auto& policy = plan["island_policy"];
 
-    const auto step =
-        policy["enabled"].boolean() ? plan_vector<3>(policy["spacing"]) : in.sparse.spacing;
-    const auto save_spatial_debug = [&](const bake_detail::SpatialPlacement& placement) {
+    if (policy["enabled"].boolean()) {
+        placement.gi = bake_detail::SpatialGiFit{
+            plan_vector<3>(policy["spacing"]),
+            unsigned(policy["maximum_probes"].number(4096)),
+            unsigned(policy["maximum_regions"].number(1024)),
+        };
+    }
+    if (environment.uses_floor_placement()) {
+        placement.reflection_box_distance = environment.box_distance;
+    }
+    const auto save_spatial_debug = [&](const bake_detail::SpatialPlacement& fitted) {
         // A failed debug write is only a warning.
         try {
-            write_spatial_placement(options.output_directory, placement);
+            write_spatial_placement(options.output_directory, fitted);
         } catch (const std::exception& error) {
             log::warn("could not save layered watershed debug data: {}", error.what());
         }
@@ -408,10 +423,7 @@ void place_spatial(
         collision ? *collision : in.exported.scene,
         result.floors,
         options.settings,
-        step,
-        unsigned(policy["maximum_probes"].number(4096)),
-        unsigned(policy["maximum_regions"].number(1024)),
-        environment,
+        placement,
         in.execution,
         save_spatial_debug
     );
@@ -424,15 +436,19 @@ void place_spatial(
 // islands or the level's floor placement need them and the planning reports exist.
 void place_when_needed(const GridInputs& in, const json::Value& plan, BatchGridPlan& result) {
     const auto& options = in.options;
-    const bool anchored_islands = has_anchored_islands(plan, options);
-
     const auto environment =
         load_level_bake_profile(options.level_directory, options.level_overrides).environment;
 
-    // Floors are read when regions, islands or floor placement need them.
-    if ((!plan["regions"].items().empty() || anchored_islands || environment.uses_floor_placement())
-        && fs::exists(options.output_directory / "interior-inference.json")
-        && fs::exists(options.output_directory / "seed-plan.json")) {
+    // Radial floors come from the terrain; planar floors need the gameplay reports.
+    const bool spherical = in.exported.gravity_centre.has_value();
+    const bool islands = spherical ? plan["island_policy"]["enabled"].boolean()
+                                   : has_anchored_islands(plan, options);
+    const bool needs_floors =
+        islands || environment.uses_floor_placement() || !plan["regions"].items().empty();
+    if (needs_floors
+        && (spherical
+            || (fs::exists(options.output_directory / "interior-inference.json")
+                && fs::exists(options.output_directory / "seed-plan.json")))) {
         place_spatial(in, plan, environment, result);
     }
 }
@@ -666,7 +682,11 @@ BatchGridPlan plan_batch_grids(
     // Hints are appended later so they keep their explicit density and separate coverage report.
     const auto dense_jobs = std::span(jobs).subspan(1);
 
-    grow_dense_jobs(in, dense_jobs, floors, maximum_probes);
+    // Radial grids already cover their local shell. The planar receiver pass uses world Z.
+    const auto growth_floors = in.exported.gravity_centre
+                                   ? std::span<const EnvironmentFloorSample>{}
+                                   : std::span<const EnvironmentFloorSample>(floors);
+    grow_dense_jobs(in, dense_jobs, growth_floors, maximum_probes);
 
     // Island volumes must fit the region limit.
     if (island_fit) {

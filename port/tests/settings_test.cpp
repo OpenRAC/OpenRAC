@@ -518,16 +518,22 @@ void test_directional_light_profile_copy() {
     settings.reset_enhanced();
     CHECK(settings.fill_light_enabled(true));
     CHECK(!settings.fill_light_enabled(false));
-    CHECK((settings.shadow_cascades(false) == renderer::DirectionalShadowCascades{4, 0}));
-    CHECK((settings.shadow_cascades(true) == renderer::DirectionalShadowCascades{2, 1}));
+    CHECK((settings.shadow_cascades(nullptr) == renderer::DirectionalShadowCascades{4, 0}));
+    CHECK((settings.shadow_cascades(&level) == renderer::DirectionalShadowCascades{2, 1}));
+
+    level.directional_shadow_cascades = renderer::DirectionalShadowCascades{4, 0};
+    CHECK((settings.shadow_cascades(&level) == renderer::DirectionalShadowCascades{4, 0}));
+    CHECK(json::parse(settings.directional_lights_json(level), profile, error));
+    CHECK(profile["shadow_cascades"]["main"].number() == 4);
+    CHECK(profile["shadow_cascades"]["fill"].number() == 0);
 
     level.fill_light = false;
     level.directional_lights[1] = {};
     settings.fill_light_override = true;
     settings.shadow_cascade_override = renderer::DirectionalShadowCascades{1, 3};
-    CHECK((settings.shadow_cascades(false) == renderer::DirectionalShadowCascades{1, 3}));
+    CHECK((settings.shadow_cascades(&level) == renderer::DirectionalShadowCascades{1, 3}));
     settings.shadow_cascade_override = renderer::DirectionalShadowCascades{4, 3};
-    CHECK((settings.shadow_cascades(false) == renderer::DirectionalShadowCascades{4, 0}));
+    CHECK((settings.shadow_cascades(&level) == renderer::DirectionalShadowCascades{4, 0}));
     CHECK(json::parse(settings.directional_lights_json(level), profile, error));
     CHECK(profile["fill_light"].boolean());
     CHECK(profile["fill"]["colour"][0].number() == .25);

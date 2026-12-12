@@ -1,0 +1,39 @@
+{
+  "version": 1,
+  "presets": {
+    "jamming-array-red-emission": {
+      "emission": {
+        "use_base_texture": true,
+        "runtime_intensity": 1.0,
+        "bake_intensity": 40.0,
+        "bake_mode": "texture",
+        "vertex_colour": true
+      },
+      "surface": {
+        "diffuse_scale": 0
+      }
+    }
+  },
+  "overrides": [
+    {
+      "id": "jamming-array-terrain-0006-emission",
+      "match": {
+        "model": "terrain.glb",
+        "material_slot": 9,
+        "texture_path": "textures/terrain_0006.png",
+        "pass": "colour"
+      },
+      "preset": "jamming-array-red-emission"
+    },
+    {
+      "id": "jamming-array-tie-2743-emission",
+      "match": {
+        "model": "tie_2743.glb",
+        "material_slot": 0,
+        "texture_path": "textures/tie_0010.png",
+        "pass": "colour"
+      },
+      "preset": "jamming-array-red-emission"
+    }
+  ]
+}

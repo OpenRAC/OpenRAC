@@ -98,6 +98,8 @@ void LevelScene::bind_hero_shadow(const renderer::Shader& shader) const {
     bind_shadow_atlas(shader);
     glUniform1i(shader.uniform("hero_shadow_airborne"), m_hero_airborne ? 1 : 0);
     glUniform1f(shader.uniform("hero_shadow_air_blend"), m_hero_transition.value);
+    const auto& [x, y, z] = m_hero_shadow_up;
+    glUniform3f(shader.uniform("hero_shadow_up_offset"), x, y, z - 1.f);
     glUniform1i(shader.uniform("hero_shadow_map"), 6);
     glUniformMatrix4fv(shader.uniform("hero_shadow_matrix"), 1, GL_FALSE, m_hero_matrix.data());
 

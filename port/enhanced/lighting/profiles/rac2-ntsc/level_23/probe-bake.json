@@ -1,5 +1,5 @@
 {
   "version": 1,
-  "strategy": "scene",
+  "regions": {"interior_lighting": false},
   "light_set": 3
 }

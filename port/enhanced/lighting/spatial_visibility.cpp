@@ -100,8 +100,8 @@ std::vector<Representative> representatives(
              {std::pair{near_floor, 2.f}, std::pair{(span.bottom + span.top) * .5f, 1.f}}) {
             const auto best =
                 *std::min_element(cells.begin(), cells.end(), [&](unsigned a, unsigned b) {
-                    return std::abs(field.cells[a].position[2] - height)
-                           < std::abs(field.cells[b].position[2] - height);
+                    return std::abs(span.height(field.cells[a].position) - height)
+                           < std::abs(span.height(field.cells[b].position) - height);
                 });
 
             // A repeat is skipped.

@@ -1,4 +1,4 @@
 {
   "version": 1,
-  "strategy": "scene"
+  "regions": {"interior_lighting": false}
 }

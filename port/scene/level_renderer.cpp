@@ -1017,6 +1017,7 @@ void LevelScene::keep_level_lights(const LevelData& level) {
     m_materials = level.materials;
     m_light_sets = level.light_sets;
     m_fill_light_enabled = level.fill_light;
+    m_gravity_centre = level.gravity_centre;
     m_level_directional_lights = {};
 
     // When the level gives all 16 by 16 light sets, its directional lights are the first of them.
@@ -1718,6 +1719,7 @@ void LevelScene::release_shadow_lists() {
     m_hero_logged_airborne.reset();
     m_hero_transition = {};
     m_hero_centre.reset();
+    m_gravity_centre.reset();
     m_wetness_hero.reset();
 }
 
