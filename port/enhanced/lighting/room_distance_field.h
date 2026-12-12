@@ -25,7 +25,10 @@ struct RoomWallDistance {
 // floor planes or artificial analysis caps participate in the horizontal field.
 // If no section is closer than the search radius, return the radius with found = false.
 RoomWallDistance room_wall_distance(
-    const Scene& scene, Float3 position, float radius = RoomWallDistance{}.distance
+    const Scene& scene,
+    Float3 position,
+    float radius = RoomWallDistance{}.distance,
+    Float3 up = {0, 0, 1}
 );
 
 // One node of the room distance field.

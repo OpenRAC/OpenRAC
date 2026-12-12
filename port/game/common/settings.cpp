@@ -215,12 +215,15 @@ scene::DirectionalLightDefaults fill_light_defaults(const scene::LevelData& leve
     return defaults;
 }
 
-renderer::DirectionalShadowCascades Settings::shadow_cascades(bool level_fill) const {
+renderer::DirectionalShadowCascades Settings::shadow_cascades(const scene::LevelData* level) const {
+    const bool level_fill = level && level->fill_light;
     const bool fill_enabled = fill_light_enabled(level_fill);
 
-    // With a fill light, two sun cascades and one fill cascade; otherwise the renderer's own.
-    const auto defaults = level_fill || fill_enabled ? renderer::DirectionalShadowCascades{2, 1}
-                                                     : renderer::DirectionalShadowCascades{};
+    auto defaults = level_fill || fill_enabled ? renderer::DirectionalShadowCascades{2, 1}
+                                               : renderer::DirectionalShadowCascades{};
+    if (level && level->directional_shadow_cascades) {
+        defaults = *level->directional_shadow_cascades;
+    }
     auto cascades = shadow_cascade_override.value_or(defaults).bounded();
 
     // A fill light that is off casts no shadows, whatever the override says.
@@ -234,6 +237,15 @@ renderer::DirectionalShadowCascades Settings::shadow_cascades(bool level_fill) c
 std::string Settings::directional_lights_json(const scene::LevelData& level) const {
     const bool enabled = fill_light_enabled(level.fill_light);
     auto result = std::format("{{\n  \"version\": 1,\n  \"fill_light\": {},", enabled);
+    if (level.ship_shadows != enabled) {
+        result += std::format("\n  \"ship_shadows\": {},", level.ship_shadows);
+    }
+    if (shadow_cascade_override || level.directional_shadow_cascades) {
+        const auto cascades = shadow_cascades(&level);
+        result += std::format(
+            "\n  \"shadow_cascades\": {{\"main\": {}, \"fill\": {}}},", cascades.main, cascades.fill
+        );
+    }
 
     // Adds one light's object to the JSON; called right below, once per light.
     const auto append = [&](std::string_view name, const scene::DirectionalLightDefaults& light) {

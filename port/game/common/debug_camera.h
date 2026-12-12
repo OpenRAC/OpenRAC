@@ -35,6 +35,7 @@ enum class CameraReturn : std::uint8_t {
 struct CameraDebugSettings {
     bool enabled = false;                              // Fly independently of the game camera.
     CameraDebugMode mode = CameraDebugMode::FreeLook;  // Inspection is explicitly selected.
+    bool follow_local_gravity = true;
     int culling_target = 0;  // Main camera (0), or shadow cascade 1-4, nearest to farthest.
     float speed = 20;        // World units per second; Shift multiplies this by four.
     // How the view goes back to the game's camera.
@@ -65,6 +66,7 @@ struct CameraDebugPlacement {
     // Grows with each request; the camera moves only when it differs from the last one applied.
     std::uint64_t serial;
     std::optional<int> lighting = std::nullopt;  // Probe view override for this review session.
+    bool follow_local_gravity = false;
 };
 
 // Photo mode's camera (debug/photo_mode.cpp): the freecam held near the hero, with its own lens.
@@ -145,7 +147,12 @@ public:
     // Updates the displayed view and optional game culling camera; level travel resets free flight.
     // Turned off with Return: Glide, the view blends from the last freecam pose into each frame's
     // game camera; travel, a reset or turning it on again ends the glide.
-    void apply(renderer::FrameInput& input, const CameraDebugFrame& frame, int level);
+    void apply(
+        renderer::FrameInput& input,
+        const CameraDebugFrame& frame,
+        int level,
+        const std::optional<scene::Vec3>& gravity_centre = std::nullopt
+    );
 
     // The last applied view was the freecam's or part of a glide, not the game's own.
     [[nodiscard]] bool drawn() const { return m_active || m_glide.active(); }

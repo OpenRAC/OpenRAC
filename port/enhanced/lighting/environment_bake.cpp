@@ -387,7 +387,11 @@ void place_spatial_probes(
     // Build the placement when none was given.
     if (!spatial) {
         owned = build_spatial_placement(
-            collision, floors, settings, gi[0].grid.spacing, 4096, 1024, options, execution
+            collision,
+            floors,
+            settings,
+            {.reflection_box_distance = options.box_distance},
+            execution
         );
         spatial = &*owned;
     }

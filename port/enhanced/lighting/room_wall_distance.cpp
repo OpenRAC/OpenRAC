@@ -21,18 +21,25 @@ struct SectionPoint {
 struct Query {
     const Scene& scene;
     Float3 position;
+    Float3 up;
+    float height;
     RoomWallDistance result;
 };
 
 // Intersect a triangle with the query's horizontal plane, retaining barycentric coordinates
 // so alpha cutouts use the same material mask as ray traversal.
-unsigned section(const BakeTriangle& triangle, float height, std::array<SectionPoint, 3>& points) {
+unsigned section(
+    const BakeTriangle& triangle, Float3 up, float height, std::array<SectionPoint, 3>& points
+) {
     constexpr std::array<Float2, 3> kUv{Float2{0, 0}, Float2{1, 0}, Float2{0, 1}};
+    const std::array distances{
+        dot(triangle.vertices[0], up) - height,
+        dot(triangle.vertices[1], up) - height,
+        dot(triangle.vertices[2], up) - height,
+    };
 
     // A triangle lying in the plane has no section.
-    if (std::all_of(triangle.vertices.begin(), triangle.vertices.end(), [&](auto p) {
-            return std::abs(p[2] - height) < 1e-5f;
-        })) {
+    if (std::ranges::all_of(distances, [](float distance) { return std::abs(distance) < 1e-5f; })) {
         return 0;
     }
 
@@ -57,10 +64,11 @@ unsigned section(const BakeTriangle& triangle, float height, std::array<SectionP
 
     // Cut each edge at the height.
     for (unsigned i = 0; i < 3; ++i) {
+        const unsigned next = (i + 1) % 3;
         const auto a = triangle.vertices[i];
-        const auto b = triangle.vertices[(i + 1) % 3];
-        const float da = a[2] - height;
-        const float db = b[2] - height;
+        const auto b = triangle.vertices[next];
+        const float da = distances[i];
+        const float db = distances[next];
 
         // Corners on the plane are added.
         if (std::abs(da) < 1e-5f) {
@@ -73,8 +81,8 @@ unsigned section(const BakeTriangle& triangle, float height, std::array<SectionP
 
             append(
                 {add(a, mul(add(b, mul(a, -1)), t)),
-                 {kUv[i][0] + t * (kUv[(i + 1) % 3][0] - kUv[i][0]),
-                  kUv[i][1] + t * (kUv[(i + 1) % 3][1] - kUv[i][1])}}
+                 {kUv[i][0] + t * (kUv[next][0] - kUv[i][0]),
+                  kUv[i][1] + t * (kUv[next][1] - kUv[i][1])}}
             );
         }
     }
@@ -87,7 +95,7 @@ bool closest_section(RTCPointQueryFunctionArguments* args) {
     const auto& scene = query.scene;
     const auto& triangle = scene.input.triangles[scene.triangle_ids[args->geomID][args->primID]];
     std::array<SectionPoint, 3> points;
-    const unsigned count = section(triangle, query.position[2], points);
+    const unsigned count = section(triangle, query.up, query.height, points);
 
     // No section, no hit.
     if (!count) {
@@ -137,8 +145,8 @@ bool closest_section(RTCPointQueryFunctionArguments* args) {
 }
 }  // namespace
 
-RoomWallDistance room_wall_distance(const Scene& scene, Float3 position, float radius) {
-    Query query{scene, position, {radius}};
+RoomWallDistance room_wall_distance(const Scene& scene, Float3 position, float radius, Float3 up) {
+    Query query{scene, position, up, dot(position, up), {radius}};
 
     // A zero radius finds nothing.
     if (radius == 0) {

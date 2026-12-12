@@ -1198,9 +1198,20 @@ int main() {
     // Disconnected watershed islands retain their captures even within the spacing radius.
     CHECK(first.probes.size() == 2);
 
+    const bake_detail::SpatialGiFit gi{volume.grid.spacing, 4096, 1024};
     const auto spatial = bake_detail::build_spatial_placement(
-        scene, seeds, {}, volume.grid.spacing, 4096, 1024, options
+        scene, seeds, {}, {.gi = gi, .reflection_box_distance = options.box_distance}
     );
+    const auto reflections_only = bake_detail::build_spatial_placement(
+        scene, seeds, {}, {.reflection_box_distance = options.box_distance}
+    );
+    CHECK(reflections_only.gi.volumes.empty());
+    CHECK(reflections_only.reflection.volumes.size() == spatial.reflection.volumes.size());
+
+    const auto gi_only = bake_detail::build_spatial_placement(scene, seeds, {}, {.gi = gi});
+    CHECK(gi_only.gi.volumes.size() == spatial.gi.volumes.size());
+    CHECK(gi_only.reflection.volumes.empty());
+
     CHECK(first.probes.size() == spatial.field.basins.size());
     CHECK(first.influences.size() == spatial.reflection.volumes.size());
 

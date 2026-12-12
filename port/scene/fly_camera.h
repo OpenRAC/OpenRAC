@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
 //
-// A free fly camera in the game's axes: Z up, yaw about Z (0 looks along +X),
-// pitch up from the horizon.
+// A free fly camera with yaw around its up axis and pitch from the local horizon.
+// By default, up is +Z and zero yaw looks along +X.
 
 #pragma once
 
@@ -37,7 +37,7 @@ struct FlyControls {
 // edge to 1 at the rim, the direction kept.
 void stick_past_dead_zone(float& x, float& y, float dead_zone);
 
-// Z-up fly pose and lens, owned and advanced by the thread drawing the scene.
+// Fly pose and lens, owned and advanced by the thread drawing the scene.
 struct FlyCamera {
     Vec3 position{};        // The eye, in game units.
     float yaw = 0.0f;       // radians
@@ -56,9 +56,21 @@ struct FlyCamera {
 
     // Applies display-frame input over `seconds`, independently of game simulation ticks.
     void update(const FlyControls& controls, float seconds);
+    // Independent look, surface-parallel movement and radial rise/sink.
+    void update_on_sphere(const FlyControls& controls, float seconds, const Vec3& centre);
+
+    void use_world_up();
 
     // Stands back from a box so all of it is in view, looking down at it.
     void frame(const Vec3& low, const Vec3& high);
+
+private:
+    [[nodiscard]] Vec3 heading() const;
+    void aim(const Vec3& direction, const Vec3& up);
+    void look(const FlyControls& controls);
+
+    Vec3 m_up{0, 0, 1};
+    Vec3 m_yaw_zero{1, 0, 0};
 };
 
 }  // namespace openrac::scene

@@ -249,7 +249,9 @@ struct Settings {
     }
 
     // Returns the shadow cascades to draw; `level_fill` is whether the level has a fill light.
-    [[nodiscard]] renderer::DirectionalShadowCascades shadow_cascades(bool level_fill) const;
+    [[nodiscard]] renderer::DirectionalShadowCascades shadow_cascades(
+        const scene::LevelData* level
+    ) const;
     // Returns the sun and fill lights as drawn in `level`, as JSON a level profile can hold.
     [[nodiscard]] std::string directional_lights_json(const scene::LevelData& level) const;
     // Restore this window's preferences without changing general graphics/audio or startup

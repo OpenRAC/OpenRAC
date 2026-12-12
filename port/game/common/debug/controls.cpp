@@ -924,8 +924,9 @@ void cascade_controls(settings::Settings& graphics, const Shown& shown) {
 
     // Custom allocation starts from the cascades the current settings give.
     if (checkbox("Custom shadow cascade allocation", &custom_cascades)) {
-        cascade_override =
-            custom_cascades ? std::optional{graphics.shadow_cascades(level_fill)} : std::nullopt;
+        cascade_override = custom_cascades
+                               ? std::optional{graphics.shadow_cascades(shown.picker_level)}
+                               : std::nullopt;
     }
 
     // With custom allocation, the main and fill lights share the cascade slots.

@@ -6,6 +6,7 @@
 
 #pragma once
 #include <functional>
+#include <optional>
 
 #include "enhanced/lighting/room_layout.h"
 #include "enhanced/lighting/spatial_volume_fit.h"
@@ -21,16 +22,30 @@ struct SpatialPlacement {
     bool gi_rejected = false;  // True when the GI fit broke a limit.
 };
 
-// Builds the field over `floors` and fits GI grids at `spacing` within the probe and grid budgets,
-// and reflection boxes. Calls `on_gi_failure` before throwing when the GI fit fails.
+struct SpatialGiFit {
+    Float3 spacing;
+    unsigned maximum_probes;
+    unsigned maximum_grids;
+};
+
+struct SpatialPlacementSettings {
+    SpatialWatershedSettings watershed{};
+    std::optional<SpatialGiFit> gi = std::nullopt;
+    std::optional<float> reflection_box_distance = std::nullopt;
+};
+
+// Samples the outer terrain shell along radial columns, independent of world Z.
+std::vector<EnvironmentFloorSample> spherical_terrain_floors(
+    const BakeScene& render, Float3 centre
+);
+
+// Builds the field over `floors` and fits requested GI grids and automatic reflection boxes.
+// Calls `on_gi_failure` before throwing when the GI fit fails.
 SpatialPlacement build_spatial_placement(
     const BakeScene& geometry,
     std::span<const EnvironmentFloorSample> floors,
     const BakeSettings& settings,
-    Float3 spacing,
-    unsigned maximum_probes,
-    unsigned maximum_grids,
-    const EnvironmentBakeSettings& environment,
+    const SpatialPlacementSettings& placement,
     const BakeExecution& execution = {1},
     const std::function<void(const SpatialPlacement&)>& on_gi_failure = {}
 );

@@ -21,9 +21,11 @@ BAKER = Path(sys.argv.pop(1)).resolve() if __name__ == '__main__' and len(sys.ar
 
 
 def exported_room(root, *, wall_opening=False, extra_triangles=(), extra_colour=None,
-                  solid=False, depth_scale=1):
+                  solid=False, depth_scale=1, level=None):
     """A closed box, one lighting boundary and ordinary GLB vertex colours; no retail data."""
-    level, output = root/'level', root/'bake'
+    if level is None:
+        level = root/'level'
+    output = root/'bake'
     level.mkdir()
     output.mkdir()
     quads = [((-8,-8,0),(8,-8,0),(8,8,0),(-8,8,0)),

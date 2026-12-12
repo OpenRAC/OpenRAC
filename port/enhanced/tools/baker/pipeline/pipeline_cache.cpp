@@ -140,7 +140,7 @@ json::Value stamp(
     const auto emission = emission_texture_fingerprint(level, options.profiles);
 
     return parsed(
-        "{\"version\":5,\"pipeline\":1,\"planner\":5,\"environment_algorithm\":63,\"source\":"
+        "{\"version\":5,\"pipeline\":1,\"planner\":6,\"environment_algorithm\":63,\"source\":"
         + coordinator_string(std::to_string(source ? *source : probe_input_hash(level, overrides)))
         + (overrides.empty() ? "" : ",\"modded\":true") + ",\"manifest_sha256\":"
         + coordinator_string(bake_json::file_hash(level / "manifest.json"))

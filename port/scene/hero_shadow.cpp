@@ -13,16 +13,16 @@
 namespace openrac::scene {
 namespace {
 // Keeps invalid or upward authored lights from forming an unusable ground projection.
-renderer::Vec3 ground_shadow_direction(renderer::Vec3 direction) {
-    const bool finite =
-        std::all_of(direction.begin(), direction.end(), [](float x) { return std::isfinite(x); });
+renderer::Vec3 ground_shadow_direction(renderer::Vec3 direction, renderer::Vec3 up) {
+    using namespace renderer;
+    const float length_squared = dot(direction, direction);
 
     // Degenerate directions fall back to a downward map, as before interpolation was enabled.
-    if (!finite || renderer::dot(direction, direction) <= 1e-8f || direction[2] >= -1e-4f) {
-        return {0, 0, -1};
+    if (!std::isfinite(length_squared) || length_squared <= 1e-8f || dot(direction, up) >= -1e-4f) {
+        return {-up[0], -up[1], -up[2]};
     }
 
-    return renderer::normalize(direction);
+    return normalize(direction);
 }
 
 // The view of a local shadow map: where it looks from and how far it reaches.
@@ -119,7 +119,10 @@ std::optional<bool> hero_airborne(
 }
 
 HeroShadowProjection hero_shadow_projection(
-    renderer::Vec3 centre, renderer::Vec3 main_direction, float airborne_blend
+    renderer::Vec3 centre,
+    renderer::Vec3 main_direction,
+    float airborne_blend,
+    const std::optional<renderer::Vec3>& gravity_centre
 ) {
     using namespace renderer;
 
@@ -137,21 +140,28 @@ HeroShadowProjection hero_shadow_projection(
     }
 
     HeroShadowProjection result;
-
-    result.direction = ground_shadow_direction(main_direction);
-    // Keep a fixed horizontal up axis while tilting, avoiding a map-roll change near vertical.
-    const Vec3 horizontal_up{-result.direction[1], result.direction[0], 0};
-
-    const Vec3 up =
-        dot(horizontal_up, horizontal_up) > 1e-8f ? normalize(horizontal_up) : Vec3{0, 1, 0};
-    const float blend = std::clamp(airborne_blend, 0.0f, 1.0f);
-
-    // Shrink the light's direction as the blend nears 1, then add the straight-down part.
-    for (float& component : result.direction) {
-        component *= 1 - blend;
+    if (gravity_centre) {
+        const auto& planet = *gravity_centre;
+        const Vec3 radial{centre[0] - planet[0], centre[1] - planet[1], centre[2] - planet[2]};
+        const float length_squared = dot(radial, radial);
+        if (std::isfinite(length_squared) && length_squared > 1e-8f) {
+            result.receiver_up = normalize(radial);
+        }
     }
 
-    result.direction[2] -= blend;
+    result.direction = ground_shadow_direction(main_direction, result.receiver_up);
+    // Keep the map's up axis perpendicular to the plane of the transition.
+    const Vec3 horizontal_up = cross(result.receiver_up, result.direction);
+    const Vec3 reference = std::abs(result.direction[0]) > .95f ? Vec3{0, 1, 0} : Vec3{1, 0, 0};
+    const Vec3 up = dot(horizontal_up, horizontal_up) > 1e-8f
+                        ? normalize(horizontal_up)
+                        : normalize(cross(reference, result.direction));
+    const float blend = std::clamp(airborne_blend, 0.0f, 1.0f);
+
+    for (unsigned axis = 0; axis < 3; ++axis) {
+        result.direction[axis] =
+            result.direction[axis] * (1 - blend) - result.receiver_up[axis] * blend;
+    }
     result.direction = normalize(result.direction);
     result.matrix = local_shadow_projection({centre, result.direction, up, 4, 4, 72});
 

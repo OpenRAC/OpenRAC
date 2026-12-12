@@ -27,6 +27,7 @@
 #include <vector>
 
 #include "renderer/math.h"
+#include "renderer/settings/shadow_settings.h"
 #include "renderer/textures/pcsx2_pack.h"
 #include "renderer/textures/texture.h"
 #include "renderer/textures/texture_pack.h"
@@ -346,8 +347,11 @@ struct LevelData {
     Pvs pvs;
     // Whether directional-lighting.json turns the fill light on.
     bool fill_light = false;
+    bool ship_shadows = false;
     // The main and the fill light's settings from directional-lighting.json.
     std::array<DirectionalLightDefaults, 2> directional_lights;
+    std::optional<renderer::DirectionalShadowCascades> directional_shadow_cascades;
+    std::optional<Vec3> gravity_centre;  // Radial gravity's centre in world space.
     // The settings from atmosphere.json; null when the level has none.
     std::shared_ptr<const renderer::AtmosphereSettings> atmosphere;
     // The level's export folder.
