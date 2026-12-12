@@ -370,6 +370,8 @@
 #define RAC3_LADDR_1_0x001E1068u 0x001E10E8u
 /* the same instruction of the same code: func_L01_003F8820 (NTSC-U func_L01_003F6678) +0x3C, 8 of 8 places agree */
 #define RAC3_LADDR_1_0x001E1074u 0x001E10F4u
+/* not paired (rac3_level_pairs.py) */
+#define RAC3_LADDR_1_0x001E12C0u 0u
 /* the same instruction of the same code: func_L01_00305D30 (NTSC-U func_L01_00305AD0) +0x68, 18 of 18 places agree */
 #define RAC3_LADDR_1_0x001E2880u 0x001E2900u
 /* the same instruction of the same code: func_L01_003649E8 (NTSC-U func_L01_00363C60) +0x74, 13 of 13 places agree */

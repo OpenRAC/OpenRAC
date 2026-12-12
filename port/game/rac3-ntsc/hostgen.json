@@ -645,6 +645,7 @@
       "func_L01_0041E1B0": "void (int, int, int, int, int, int, unsigned int)",
       "func_L01_004752B8": "int (int)",
       "func_L01_004CE800": "void (unsigned int)",
+      "func_L01_004D4688": "int (void)",
       "func_L01_0041EE90": "int (int, int, int, int, int, int)",
       "func_L01_004C20A8": "int (int, int, int, int)",
       "func_L01_0036CBC0": "void (unsigned int, int, int, float, float, float, float)",

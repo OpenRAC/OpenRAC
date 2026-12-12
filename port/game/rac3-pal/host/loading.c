@@ -187,6 +187,32 @@ static gaddr level_formed(gaddr veldin_place) {
     return 0;
 }
 
+/* The levels' copy of the flight's lap picker (0x003BE0F0's, Veldin's 0x004D8360) and its marks of
+ * the laps played (0x001DA290's, Veldin's 0x001E12C0), one byte a lap; the trip's row's value
+ * (0x0016C580 + 0x2E): 5 the ship's flight. */
+#define LEVEL_LAPS_PLAYED RAC3_LADDR(1, 0x001E12C0u)
+#define LOADING_VALUE (RAC3_ADDR(0x0016C580u) + 0x2Eu)
+#define LOADING_SHIP 5
+/* The ship's scene's lap of the ship heading into the galaxy. */
+#define GALAXY_LAP 2
+
+int func_L01_004D8360__game(void);
+
+/* A planet's own flight picks its laps among the ship's scene's four (0 to 3) as the boot program's
+ * flight does (every level's program lists the same four). Lap 2, the ship heading into the
+ * galaxy, is left to the boot program's flight: marked played before each pick, so the picker
+ * takes another (it resets the marks only once all but the approach are played, which the port's
+ * quick reading never reaches). A deviation from the game, which picks among all four. */
+int func_L01_004D8360(void) {
+    if (LEVEL_LAPS_PLAYED != 0 && GREF(int16_t, LOADING_VALUE) == LOADING_SHIP) {
+        const gaddr played = OPENRAC_LDATA(1, LEVEL_LAPS_PLAYED);
+        if (played != 0 && played + GALAXY_LAP < openrac_guest_ram_size) {
+            GREF(uint8_t, played + GALAXY_LAP) = 1;
+        }
+    }
+    return func_L01_004D8360__game();
+}
+
 /* The flight's state (render.c: the planet's picture), 0 outside a flight. */
 gaddr rac3_loading_state(void) {
     if (rac3_level_flight() == 0) {
