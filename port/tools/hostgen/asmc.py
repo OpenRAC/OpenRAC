@@ -48,6 +48,7 @@ retail (tests/asmc_console.h).
 from __future__ import annotations
 
 import functools
+import json
 import os
 import sys
 import re
@@ -2625,6 +2626,13 @@ class Stage:
     params_from_code: list = field(default_factory=list)  # asm.params_from_code's additions
 
 
+def load_wide(a: dict, config_dir: Path) -> None:
+    """asm.wide named as a JSON file beside the configuration (Up Your Arsenal's multiplayer game:
+    "wide": "wide.json"), replaced by its table, for hostgen's load_config and asmdev.py alike."""
+    if isinstance(a.get("wide"), str):
+        a["wide"] = json.loads((config_dir / a["wide"]).read_text())
+
+
 def parse_wide(table: dict | None) -> dict | None:
     """asm.wide's table (Translator.wide), as hostgen's load_config read it from its file:
     {"address": fn, "bound": fn, "tables": [names], "sites": {program: {address: what}}}, where a
@@ -2693,7 +2701,9 @@ def retail_source(a: dict, program: Program, base: Path) -> "retail.Retail | Non
         if r.get("levels") is not None:
             keep = {int(n) for n in r["levels"]}
             found.levels = {n: parts for n, parts in found.levels.items() if n in keep}
-    if r.get("required"):
+    # With the port's interface (asmext.py) a build without the disc is the one the launcher
+    # carries: the part built from the player's disc fills what it calls through slots.
+    if r.get("required") and not (found is None and a.get("interface_path") and Path(a["interface_path"]).is_file()):
         retail_required(r, image if image is not None else exe, found, program)
     return found
 
@@ -2704,7 +2714,9 @@ def retail_required(r: dict, named: Path | None, found: "retail.Retail | None", 
     not build without it, as a stale derived table no longer builds into silent stubs (rac2's
     #418): with no disc, or another game's, nearly every function the game runs would be a stub
     that does nothing, and the program would stop at its first frame. A build with no disc on
-    purpose (CI) sets OPENRAC_HOSTGEN_NO_DISC=1 and gets the stubs."""
+    purpose (CI) sets OPENRAC_HOSTGEN_NO_DISC=1 and gets the stubs. A program with an interface
+    ("asm" "interface", asmext.py) needs no disc: it is built for its part, which the player's
+    computer builds from theirs (tools/asm_part.py)."""
     if os.environ.get("OPENRAC_HOSTGEN_NO_DISC") == "1":
         return
     entry = getattr(program, "entry_address", None)
@@ -3134,6 +3146,8 @@ def write_files(out: Path, cfg: dict, results: dict[str, Result], game: str,
             chunks[k % spread].append(asmext.trampoline(program.functions[sym], wrapped=sym in program.wrap))
         for chunk in chunks:
             chunk[:0] = lead
+        # The slots by name, and the function the part fills them through.
+        chunks[0].append(asmext.slots_text(stage.external))
     head = file_head(game)
     ps2_lead = PS2_LEAD
     if shadows:

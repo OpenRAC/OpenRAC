@@ -41,9 +41,9 @@ class Tools(unittest.TestCase):
             self.assertEqual(asm_part.tools(), (["/x/clang"], ["/x/lld", "-flavor", "gnu"]))
 
     def test_an_installers_zig_comes_after_a_named_one(self):
-        zig = self.dir / "zig.exe"
+        zig = asm_part.zig_program(self.dir)
         zig.write_bytes(b"")
-        with mock.patch.object(asm_part, "ZIG_PROGRAM", zig):
+        with mock.patch.object(asm_part, "ZIG_FOLDER", self.dir):
             with mock.patch.dict(os.environ, self.env, clear=True):
                 self.assertEqual(asm_part.tools(), ([str(zig), "clang"], [str(zig), "ld.lld"]))
             with mock.patch.dict(os.environ, {**self.env, "OPENRAC_PART_ZIG": "/host/zig"}, clear=True):
@@ -77,9 +77,12 @@ class Exports(unittest.TestCase):
         self.assertEqual(asm_part.exports_text(["__imp_openrac_vu0", "func_00115200"]),
                          "EXPORTS\n  func_00115200\n  openrac_vu0 DATA\n")
 
-    def test_a_part_on_windows_is_a_dll(self):
-        self.assertEqual(asm_part.part_name("rac2-ntsc"), "libopenrac-rac2-ntsc-part.so")
-        self.assertEqual(asm_part.part_name("rac2-ntsc", True), "libopenrac-rac2-ntsc-part.dll")
+    def test_a_part_is_named_as_the_game_looks_for_it_on_each_system(self):
+        # program/asm_part.cpp default_part: lib<program>-part, with the system's suffix.
+        self.assertEqual(asm_part.part_name("rac3-pal"), "libopenrac-rac3-pal-part.so")
+        self.assertEqual(asm_part.part_name("rac3-pal", "windows"), "libopenrac-rac3-pal-part.dll")
+        self.assertEqual(asm_part.part_name("rac3-pal", "linux"), "libopenrac-rac3-pal-part.so")
+        self.assertEqual(asm_part.part_name("rac3-pal", "macos"), "libopenrac-rac3-pal-part.dylib")
 
     def test_a_windows_part_links_nothing_but_the_program(self):
         with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, {"OPENRAC_PART_ZIG": "/z/zig"}), \
@@ -91,6 +94,65 @@ class Exports(unittest.TestCase):
         self.assertEqual(link[:2], ["/z/zig", "lld-link"])
         for flag in ("/dll", "/noentry", "/nodefaultlib"):
             self.assertIn(flag, link)
+
+
+class Programs(unittest.TestCase):
+    def test_a_game_with_no_interface_has_no_part(self):
+        self.assertEqual(asm_part.part_programs("rac1-pal"), [])
+
+    def test_a_part_of_several_programs_has_one_entry_that_calls_each(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            meta = {"programs": [{"entry": "openrac_asm_register_0"}, {"entry": "openrac_asm_register_1"}]}
+            [path] = asm_part.write_entry(meta, Path(tmp))
+            text = path.read_text()
+            self.assertIn("openrac_asm_register_1()", text)
+            self.assertIn("OPENRAC_PART_ENTRY int openrac_asm_register(void)", text)
+            self.assertEqual(asm_part.write_entry({"programs": [{"entry": "openrac_asm_register"}]}, Path(tmp)), [])
+
+    def test_a_windows_part_carries_its_own_stack_probe(self):
+        # The program, built for MSVC, has no ___chkstk_ms to lend it.
+        with tempfile.TemporaryDirectory() as tmp:
+            [path] = asm_part.write_entry({"system": "windows", "programs": [{"entry": "openrac_asm_register"}]},
+                                          Path(tmp))
+            self.assertIn(".globl ___chkstk_ms", path.read_text())
+            names = [p.name for p in asm_part.write_entry(
+                {"system": "linux", "programs": [{"entry": "a"}, {"entry": "b"}]}, Path(tmp))]
+            self.assertEqual(names, ["asm_part_entry.c"])
+
+    def test_linux_parts_are_for_the_machines_own_processor(self):
+        with mock.patch.object(asm_part.platform, "machine", return_value="x86_64"):
+            self.assertEqual(asm_part.linux_target(), "x86_64-linux-gnu")
+        with mock.patch.object(asm_part.platform, "machine", return_value="aarch64"):
+            self.assertEqual(asm_part.linux_target(), "aarch64-linux-gnu")
+
+
+class Links(unittest.TestCase):
+    def test_two_programs_exports_name_what_both_read_once(self):
+        main = asm_part.exports_text(["openrac_ee_memory", "func_00100000", "__imp_openrac_ee"])
+        mp = asm_part.exports_text(["openrac_ee_memory", "mp_func_00100000", "__imp_openrac_ee"])
+        self.assertEqual(asm_part.merged_exports([main, mp]),
+                         "EXPORTS\n  func_00100000\n  mp_func_00100000\n  openrac_ee DATA\n  openrac_ee_memory\n")
+
+    def test_a_macos_part_is_linked_by_zig_with_nothing_of_its_runtime(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, {"OPENRAC_PART_ZIG": "/z/zig"}), \
+                mock.patch.object(asm_part.subprocess, "run") as run:
+            asm_part.link_macos(["a.o"], Path(tmp) / "part.dylib.tmp", asm_part.MACOS_TARGET)
+        link = run.call_args.args[0]
+        self.assertEqual(link[:3], ["/z/zig", "build-lib", "-dynamic"])
+        for flag in ("-fno-compiler-rt", "-fno-ubsan-rt", "-fallow-shlib-undefined", "aarch64-macos-none"):
+            self.assertIn(flag, link)
+
+    def test_a_linux_part_finds_the_games_functions_when_it_is_loaded(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, {"OPENRAC_PART_ZIG": "/z/zig"}), \
+                mock.patch.object(asm_part, "compile_all", return_value=["a.o"]), \
+                mock.patch.object(asm_part.subprocess, "run") as run:
+            part = Path(tmp) / "libopenrac-rac3-pal-part.so"
+            (Path(tmp) / "libopenrac-rac3-pal-part.so.tmp").write_bytes(b"")
+            meta = {"system": "linux", "target": "x86_64-linux-gnu", "programs": [{"folder": "", "includes": []}]}
+            asm_part.compile_and_link("rac3-pal", {"": [Path("a.c")]}, part, Path(tmp), meta, None, 1, None)
+        link = run.call_args.args[0]
+        self.assertEqual(link[:3], ["/z/zig", "ld.lld", "-shared"])
+        self.assertNotIn("max-page-size=16384", link)
 
 
 if __name__ == "__main__":
