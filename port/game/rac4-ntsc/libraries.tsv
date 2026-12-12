@@ -157,3 +157,4 @@ func_0013C190	pad	rac4PadInfoPressMode	host	retail pressure capability query; na
 func_0013C210	pad	rac4PadEnterPressMode	host	libpad.a strict relocation-field identification; enable pressure bytes	int (int, int)
 func_0013C280	pad	rac4PadGetModVersion	host	libpad.a strict relocation-field identification; native API version	int (void)
 func_004EEEB0	mpeg	rac4PlayMovie	host	retail sector/byte-count entry, EE allocator, audio channel and display mode; native movie player and development skip option	int (int, int, int, int, int)
+func_004E7E58	render	rac4DrawPicture	wrap	full-screen 32-bit RGBA picture upload into the draw buffer (host/picture.c)	int (int, int, int, int)
