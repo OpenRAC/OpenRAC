@@ -29,9 +29,9 @@ SoundDef def_with_index(u16 index, f32 far = 24.0f) {
     return d;
 }
 
-// Checks the remap of level and class sound ids, the gadget blobs, and an index with no level data.
-void remap() {
-    constexpr std::size_t base = 0x10;
+// Returns a level's sound index with its block at `base`: four defs, a map of two ids, and the
+// ids of two classes.
+ByteWriter make_index(std::size_t base) {
     ByteWriter index;
 
     index.resize(0x100);
@@ -57,6 +57,14 @@ void remap() {
     index.put_at<u16>(base + 0x94, 221);
     index.put_at<u16>(base + 0xa0, 30);
 
+    return index;
+}
+
+// Checks the remap of level and class sound ids, the gadget blobs, and an index with no level data.
+void remap() {
+    constexpr std::size_t kBase = 0x10;
+    const ByteWriter index = make_index(kBase);
+
     ByteWriter core;
 
     core.resize(0x40);
@@ -68,7 +76,7 @@ void remap() {
     const SoundRemapClass classes[] = {{688, 0x40}, {71, 0}};
 
     LevelSounds s =
-        parse_level_sounds_rac1(ByteView(index.bytes()), base, classes, ByteView(core.bytes()));
+        parse_level_sounds_rac1(ByteView(index.bytes()), kBase, classes, ByteView(core.bytes()));
     CHECK(s.map.size() == 2 && s.map[0] == 21 && s.map[1] == 7);
     CHECK(s.level_defs.size() == 4);
     CHECK(s.level_defs[0].index == 21 && s.level_defs[1].index == 7);

@@ -58,17 +58,16 @@ std::vector<u8> concat(std::initializer_list<std::vector<u8>> parts) {
 
 // Checks the CLUT's CSM1 order and the alpha scale from the GS's 0..0x80 to 0..0xff.
 void clut_order_and_alpha() {
-    // Within each 32-entry group the stored blocks 0, 1, 2, 3 are linear 0, 2, 1, 3.
-    for (u32 g = 0; g < 8; ++g) {
-        const u32 b = g * 32;
+    // Within each 32-entry group the stored blocks 0, 1, 2, 3 are linear 0, 2, 1, 3. Each of the
+    // 8 groups, and each entry of the group's four blocks of 8.
+    for (u32 n = 0; n < 64; ++n) {
+        const u32 b = n / 8 * 32;
+        const u32 k = n % 8;
 
-        // Each entry of the group's four blocks of 8.
-        for (u32 k = 0; k < 8; ++k) {
-            CHECK(clut_index(b + k) == b + k);
-            CHECK(clut_index(b + 8 + k) == b + 16 + k);
-            CHECK(clut_index(b + 16 + k) == b + 8 + k);
-            CHECK(clut_index(b + 24 + k) == b + 24 + k);
-        }
+        CHECK(clut_index(b + k) == b + k);
+        CHECK(clut_index(b + 8 + k) == b + 16 + k);
+        CHECK(clut_index(b + 16 + k) == b + 8 + k);
+        CHECK(clut_index(b + 24 + k) == b + 24 + k);
     }
 
     // The order is its own inverse.
@@ -169,51 +168,8 @@ void particle_words_and_bank() {
     CHECK(throws([&] { decode_bank_texture(bank, 0, 1024, 4, 4); }));
 }
 
-// Checks the VIF code list: an UNPACK's fields, the data sizes of UNPACK shapes, the other
-// commands, and the lists refused.
-void vif_codes() {
-    // UNPACK V4_16 USN, FLG, address 0x12, NUM 5, the interrupt bit set.
-    const auto one = concat({words({0xed05'c012}), std::vector<u8>(40)});
-    const auto ps = vif::parse(one);
-
-    CHECK(ps.size() == 1);
-
-    // The fields are read only when the code was found.
-    if (ps.size() == 1) {
-        const vif::Code& p = ps[0];
-
-        CHECK(p.cmd == 0x6d && p.num == 5 && p.imm == 0xc012 && p.offset == 0);
-        CHECK(p.is_unpack());
-        CHECK(p.vn() == 3 && p.vl() == 1 && p.usn() && p.addr() == 0x12 && p.count() == 5);
-        CHECK(p.element_size() == 8 && p.data.size() == 40);
-    }
-
-    // V3_16 x 3 = 18 bytes padded to 20; V4_8 NUM 0 = 256 x 4 bytes; V4_32 x 1.
-    const auto sizes = concat(
-        {words({0x6903'8000}),
-         std::vector<u8>(20),
-         words({0x6e00'0000}),
-         std::vector<u8>(1024),
-         words({0x6c01'0000}),
-         std::vector<u8>(16)}
-    );
-    const auto s = vif::parse(sizes);
-
-    CHECK(s.size() == 3);
-
-    // The sizes are read only when all three codes were found.
-    if (s.size() == 3) {
-        CHECK(s[0].vn() == 2 && s[0].vl() == 1 && s[0].element_size() == 6 && !s[0].usn());
-        CHECK(s[0].data.size() == 20);
-        CHECK(
-            s[1].count() == 256 && s[1].element_size() == 4 && s[1].data.size() == 1024
-            && s[1].offset == 24
-        );
-        CHECK(
-            s[2].vn() == 3 && s[2].vl() == 0 && s[2].element_size() == 16 && s[2].data.size() == 16
-        );
-    }
-
+// Checks the codes other than UNPACK with the data each carries, a short STROW and a short tail.
+void other_vif_codes() {
     // STCYCL, STMOD, STROW, STMASK, MPG, DIRECT and MSCAL, with the data each carries.
     const auto others = concat(
         {words({0x0100'0102, 0x0500'0001}),
@@ -260,9 +216,58 @@ void vif_codes() {
     CHECK(vif::parse(std::vector<u8>(6)).size() == 1);
 }
 
+// Checks the VIF code list: an UNPACK's fields, the data sizes of UNPACK shapes, the other
+// commands, and the lists refused.
+void vif_codes() {
+    // UNPACK V4_16 USN, FLG, address 0x12, NUM 5, the interrupt bit set.
+    const auto one = concat({words({0xed05'c012}), std::vector<u8>(40)});
+    const auto ps = vif::parse(one);
+
+    CHECK(ps.size() == 1);
+
+    // The fields are read only when the code was found.
+    if (ps.size() == 1) {
+        const vif::Code& p = ps[0];
+
+        CHECK(p.cmd == 0x6d && p.num == 5 && p.imm == 0xc012 && p.offset == 0);
+        CHECK(p.is_unpack());
+        CHECK(p.vn() == 3 && p.vl() == 1 && p.usn() && p.addr() == 0x12 && p.count() == 5);
+        CHECK(p.element_size() == 8 && p.data.size() == 40);
+    }
+
+    // V3_16 x 3 = 18 bytes padded to 20; V4_8 NUM 0 = 256 x 4 bytes; V4_32 x 1.
+    const auto sizes = concat(
+        {words({0x6903'8000}),
+         std::vector<u8>(20),
+         words({0x6e00'0000}),
+         std::vector<u8>(1024),
+         words({0x6c01'0000}),
+         std::vector<u8>(16)}
+    );
+    const auto s = vif::parse(sizes);
+
+    CHECK(s.size() == 3);
+
+    // The sizes are read only when all three codes were found.
+    if (s.size() == 3) {
+        CHECK(s[0].vn() == 2 && s[0].vl() == 1 && s[0].element_size() == 6 && !s[0].usn());
+        CHECK(s[0].data.size() == 20);
+        CHECK(
+            s[1].count() == 256 && s[1].element_size() == 4 && s[1].data.size() == 1024
+            && s[1].offset == 24
+        );
+        CHECK(
+            s[2].vn() == 3 && s[2].vl() == 0 && s[2].element_size() == 16 && s[2].data.size() == 16
+        );
+    }
+
+    other_vif_codes();
+}
+
 }  // namespace
 
 // Runs each check and reports the failures to CTest.
+// NOLINTNEXTLINE(bugprone-exception-escape): a test; an exception ends it, and ctest counts a failure
 int main() {
     clut_order_and_alpha();
     indexed_decode();

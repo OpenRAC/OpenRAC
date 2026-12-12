@@ -21,35 +21,8 @@ using namespace openrac::media;
 
 namespace {
 
-// Checks the sequence header, the display order of the three pictures, their samples and the stats.
-void display_order_and_samples() {
-    Mpeg2Decoder d(openrac::test::synthetic_ipb_stream());
-    const auto seq = d.sequence();
-
-    CHECK(seq && seq->width == 32 && seq->height == 16);
-    CHECK(seq && seq->fps_num == 30 && seq->fps_den == 1 && seq->profile_level == 0x48);
-    CHECK(seq && seq->progressive && seq->chroma_format == 1);
-    std::vector<std::shared_ptr<const VideoFrame>> frames;
-
-    // The decoder gives frames in display order until the stream ends.
-    while (auto f = d.next_frame()) {
-        frames.push_back(std::move(f));
-    }
-
-    CHECK(frames.size() == 3);
-
-    // The samples are read only when all three frames came out.
-    if (frames.size() != 3) {
-        return;
-    }
-
-    CHECK(frames[0]->temporal_reference == 0 && frames[0]->type == PictureType::I);
-    CHECK(frames[1]->temporal_reference == 1 && frames[1]->type == PictureType::B);
-    CHECK(frames[2]->temporal_reference == 2 && frames[2]->type == PictureType::P);
-    const VideoFrame& i = *frames[0];
-    const VideoFrame& b = *frames[1];
-    const VideoFrame& p = *frames[2];
-
+// Checks the samples of the synthetic stream's pictures: `i`, `b` and `p` in display order.
+void check_samples(const VideoFrame& i, const VideoFrame& b, const VideoFrame& p) {
     // I: macroblock 0 block 0 has DC 128, so F0 = 1024 and, the sum being
     // even, F[7][7] = 1: 128 plus a fraction, 128.
     CHECK(i.y[0] == 128);
@@ -82,6 +55,38 @@ void display_order_and_samples() {
     CHECK(b.y[0] == 128);
     CHECK(b.y[8 * 32 + 8] == 133);
     CHECK(b.y[15 * 32 + 15] == 132 + 5);
+}
+
+// Checks the sequence header, the display order of the three pictures, their samples and the stats.
+void display_order_and_samples() {
+    Mpeg2Decoder d(openrac::test::synthetic_ipb_stream());
+    const auto seq = d.sequence();
+
+    CHECK(seq && seq->width == 32 && seq->height == 16);
+    CHECK(seq && seq->fps_num == 30 && seq->fps_den == 1 && seq->profile_level == 0x48);
+    CHECK(seq && seq->progressive && seq->chroma_format == 1);
+    std::vector<std::shared_ptr<const VideoFrame>> frames;
+
+    // The decoder gives frames in display order until the stream ends.
+    while (auto f = d.next_frame()) {
+        frames.push_back(std::move(f));
+    }
+
+    CHECK(frames.size() == 3);
+
+    // The samples are read only when all three frames came out.
+    if (frames.size() != 3) {
+        return;
+    }
+
+    CHECK(frames[0]->temporal_reference == 0 && frames[0]->type == PictureType::I);
+    CHECK(frames[1]->temporal_reference == 1 && frames[1]->type == PictureType::B);
+    CHECK(frames[2]->temporal_reference == 2 && frames[2]->type == PictureType::P);
+    const VideoFrame& i = *frames[0];
+    const VideoFrame& b = *frames[1];
+    const VideoFrame& p = *frames[2];
+
+    check_samples(i, b, p);
     CHECK(d.stats().pictures[0] == 1 && d.stats().pictures[1] == 1 && d.stats().pictures[2] == 1);
     CHECK(d.stats().frames_out == 3);
     CHECK(d.stats().macroblocks == 6 && d.stats().skipped_macroblocks == 0);

@@ -33,6 +33,7 @@ public:
     }
 
     // A GIF tag. `regs` holds the descriptors, first in the low nibble.
+    // NOLINTNEXTLINE(readability-function-size): one input per field of the GIF tag, used by many tests
     void tag(
         std::uint32_t nloop,
         bool eop,
@@ -69,6 +70,7 @@ public:
     }
 
     // A whole IMAGE transfer: BITBLTBUF, TRXPOS, TRXREG, TRXDIR, then the data.
+    // NOLINTNEXTLINE(readability-function-size): one input per field of the transfer, used by many tests
     void image(
         std::uint32_t dbp,
         std::uint32_t dbw,
@@ -95,6 +97,7 @@ public:
 // Register values, as the game composes them.
 //
 // Returns PRIM: the kind, Gouraud shading, texturing, blending, UV over ST, and the context.
+// NOLINTNEXTLINE(readability-function-size): one input per field of PRIM, used by many tests
 inline std::uint64_t prim(
     gs::PrimKind kind, bool iip, bool tme, bool abe, bool fst = false, bool ctxt = false
 ) {
@@ -126,6 +129,7 @@ inline std::uint64_t uv(double u, double v) {
 
 // Returns TEX0: the texture's base, width, format and size as powers of two, colour component,
 // and its palette's base and format.
+// NOLINTNEXTLINE(readability-function-size): one input per field of TEX0, used by many tests
 inline std::uint64_t tex0(
     std::uint32_t tbp,
     std::uint32_t tbw,

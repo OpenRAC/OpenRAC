@@ -9,6 +9,7 @@
 // data. The expected values are worked out by hand from the layouts in the
 // headers, unless a test says otherwise.
 
+#include <array>
 #include <cmath>
 #include <numbers>
 
@@ -132,6 +133,24 @@ void shadow_record(ByteWriter& w, u8 type, u8 last, const std::vector<u32>& word
     }
 }
 
+// Checks where a class keeps its shadow block, and that a class with none has none.
+void class_shadow_block() {
+    // A block of two quadwords before a skeleton at 0x60.
+    std::vector<u8> blob(0x60, 0);
+
+    blob[0xf] = 2;
+    blob[0x14] = 0x60;
+    ByteWriter one;
+
+    shadow_record(one, 0, 1, {1, 4, 0, 0, 0, 0, fb(2.0f)});
+    std::copy(one.bytes().begin(), one.bytes().end(), blob.begin() + 0x40);
+    const auto block = moby_class_shadow(blob);
+
+    CHECK(block && block->primitives.size() == 1);
+    blob[0xf] = 0;
+    CHECK(!moby_class_shadow(blob));
+}
+
 // Checks a capsule and a sphere record, the blocks refused, and where a class keeps its block.
 void shadow_blocks() {
     ByteWriter w;
@@ -183,20 +202,7 @@ void shadow_blocks() {
     size[2] = 0x20;
     CHECK(throws([&] { parse_shadow_block(size); }));
 
-    // A block of two quadwords before a skeleton at 0x60.
-    std::vector<u8> blob(0x60, 0);
-
-    blob[0xf] = 2;
-    blob[0x14] = 0x60;
-    ByteWriter one;
-
-    shadow_record(one, 0, 1, {1, 4, 0, 0, 0, 0, fb(2.0f)});
-    std::copy(one.bytes().begin(), one.bytes().end(), blob.begin() + 0x40);
-    const auto block = moby_class_shadow(blob);
-
-    CHECK(block && block->primitives.size() == 1);
-    blob[0xf] = 0;
-    CHECK(!moby_class_shadow(blob));
+    class_shadow_block();
 }
 
 // Returns a normal table of 256 angles round the circle, exact at the four quarter turns.
@@ -228,6 +234,27 @@ LightBank bank_with(const DirLightSet& set) {
     return b;
 }
 
+// A 3 x 3 matrix in double precision, by rows.
+using Mat3 = std::array<std::array<double, 3>, 3>;
+
+// Returns the product `a` times `b`.
+Mat3 product(const Mat3& a, const Mat3& b) {
+    Mat3 out{};
+
+    // Each row of the product.
+    for (std::size_t i = 0; i < 3; ++i) {
+        // Each column of the row.
+        for (std::size_t j = 0; j < 3; ++j) {
+            // The dot product of row i and column j.
+            for (std::size_t k = 0; k < 3; ++k) {
+                out[i][j] += a[i][k] * b[k][j];
+            }
+        }
+    }
+
+    return out;
+}
+
 // Checks the VU0 sine and cosine against the C library, and rotation rows against a product of
 // the three axis matrices in double precision.
 void sine_and_rotation() {
@@ -249,45 +276,20 @@ void sine_and_rotation() {
     const double y = -1.1;
     const double z = 2.7;
 
-    const double rx[3][3] =
-        {{1, 0, 0}, {0, std::cos(x), -std::sin(x)}, {0, std::sin(x), std::cos(x)}};
-    const double ry[3][3] =
-        {{std::cos(y), 0, std::sin(y)}, {0, 1, 0}, {-std::sin(y), 0, std::cos(y)}};
-    const double rz[3][3] =
-        {{std::cos(z), -std::sin(z), 0}, {std::sin(z), std::cos(z), 0}, {0, 0, 1}};
-    double ryx[3][3] = {};
-    double m[3][3] = {};
-
-    // Ry times Rx.
-    for (int i = 0; i < 3; ++i) {
-        // Each column of the row.
-        for (int j = 0; j < 3; ++j) {
-            // The dot product of row i and column j.
-            for (int k = 0; k < 3; ++k) {
-                ryx[i][j] += ry[i][k] * rx[k][j];
-            }
-        }
-    }
-
-    // Rz times that.
-    for (int i = 0; i < 3; ++i) {
-        // Each column of the row.
-        for (int j = 0; j < 3; ++j) {
-            // The dot product of row i and column j.
-            for (int k = 0; k < 3; ++k) {
-                m[i][j] += rz[i][k] * ryx[k][j];
-            }
-        }
-    }
+    const Mat3 rx{{{1, 0, 0}, {0, std::cos(x), -std::sin(x)}, {0, std::sin(x), std::cos(x)}}};
+    const Mat3 ry{{{std::cos(y), 0, std::sin(y)}, {0, 1, 0}, {-std::sin(y), 0, std::cos(y)}}};
+    const Mat3 rz{{{std::cos(z), -std::sin(z), 0}, {std::sin(z), std::cos(z), 0}, {0, 0, 1}}};
+    // Rz times (Ry times Rx).
+    const Mat3 m = product(rz, product(ry, rx));
 
     const Rows g = rotation_rows({static_cast<f32>(x), static_cast<f32>(y), static_cast<f32>(z)});
 
-    // The game's rows are the columns of the product.
-    for (std::size_t i = 0; i < 3; ++i) {
-        // Each element of the row.
-        for (std::size_t j = 0; j < 3; ++j) {
-            CHECK(std::abs(static_cast<double>(ps2::to_float(g[i][j])) - m[j][i]) < 3e-4);
-        }
+    // The game's rows are the columns of the product: each element, row by row.
+    for (std::size_t n = 0; n < 9; ++n) {
+        const std::size_t i = n / 3;
+        const std::size_t j = n % 3;
+
+        CHECK(std::abs(static_cast<double>(ps2::to_float(g[i][j])) - m[j][i]) < 3e-4);
     }
 
     // Flag 0x8000 mirrors the instance: its Y row is negated.
@@ -394,6 +396,7 @@ void test_a_set_past_the_bank_is_empty() {
 }  // namespace
 
 // Runs each check and reports the failures to CTest.
+// NOLINTNEXTLINE(bugprone-exception-escape): a test; an exception ends it, and ctest counts a failure
 int main() {
     collision_sections_and_fields();
     collision_rejects();

@@ -316,7 +316,7 @@ void one_light() {
     bank.sets[2] =
         {{1.0f, 0.5f, 0.25f, 0}, {0, 0, -1, 0}, {0.25f, 0.25f, 0.25f, -0.5f}, {1, 0, 0, 0}};
     // Up-facing, base colour (40, 48, 56), the alpha bit set.
-    TfragLight l{0, 0, 64, static_cast<u16>(0x8000 | 5 | 6 << 5 | 7 << 10), 2};
+    const TfragLight l{0, 0, 64, static_cast<u16>(0x8000 | 5 | 6 << 5 | 7 << 10), 2};
 
     CHECK((light_tfrag_vertex(bank, t, l) == std::array<u8, 4>{168, 112, 88, 128}));
     TfragLight facing = l;
@@ -354,11 +354,13 @@ void point_light() {
 // a run of today's code.
 
 // The VIF unpack commands the lists use: V4_32, V4_16, V3_16, V4_8, and V2_32, which no list has.
+// NOLINTBEGIN(readability-identifier-naming): the VIF formats keep their names (8.1)
 constexpr u8 kV4_32 = 0x6c;
 constexpr u8 kV4_16 = 0x6d;
 constexpr u8 kV3_16 = 0x69;
 constexpr u8 kV4_8 = 0x6e;
 constexpr u8 kV2_32 = 0x64;
+// NOLINTEND(readability-identifier-naming)
 // The IMM bit of an unpack that marks its data unsigned.
 constexpr u16 kUsn = 0x4000;
 

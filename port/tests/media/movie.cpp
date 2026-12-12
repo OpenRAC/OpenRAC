@@ -65,7 +65,7 @@ void resampling() {
     CHECK(resample_stereo(pcm, 48000, 48000) == pcm);
     const auto r = resample_stereo(pcm, 44100, 48000);
 
-    CHECK(r.size() == 2 * 480);
+    CHECK(r.size() == std::size_t{2} * 480);
     CHECK(r[0] == 0 && r[1] == 0);
     // Output sample 100 is at 91.875 in the source.
     CHECK(r[200] == 91 && r[201] == -91);
@@ -153,15 +153,15 @@ void playback() {
     CHECK(french.channels() == std::vector<std::uint8_t>({0, 2}));
     CHECK(french.audio_channel() == std::uint8_t{2} && french.audio_rate() == 48000);
     // 60 blocks of 28 samples, both sides 2.
-    CHECK(french.audio().size() == 2 * 60 * 28);
+    CHECK(french.audio().size() == std::size_t{2} * 60 * 28);
     CHECK(french.audio()[0] == 2 && french.audio()[1] == 2);
     CHECK(french.sequence().width == 32 && french.fps() == 30.0);
 
     // German is not in the file: channel 0, 44.1 kHz resampled to 48 kHz.
-    Movie fallback = Movie::open(file, 3);
+    const Movie fallback = Movie::open(file, 3);
 
     CHECK(fallback.audio_channel() == std::uint8_t{0} && fallback.audio_rate() == 44100);
-    CHECK(fallback.audio().size() == 2 * (30 * 28 * 48000 / 44100));
+    CHECK(fallback.audio().size() == std::size_t{2} * (30 * 28 * 48000 / 44100));
     CHECK(fallback.audio()[10] == 1);
 
     MoviePlayer player(std::move(french));
@@ -174,13 +174,15 @@ void playback() {
     CHECK(player.frame_at(1.0)->temporal_reference == 2);  // the last frame stays
     CHECK(player.video_finished());
 
-    std::vector<std::int16_t> buffer(2 * 1000, 7);
+    std::vector<std::int16_t> buffer(std::size_t{2} * 1000, 7);
 
     CHECK(player.read_audio(buffer) == 1000);
     CHECK(buffer[0] == 2 && buffer[1999] == 2);
     CHECK(player.audio_time() == 1000.0 / 48000.0);
     CHECK(player.read_audio(buffer) == 680);
-    CHECK(buffer[2 * 679] == 2 && buffer[2 * 680] == 0 && buffer[1999] == 0);
+    CHECK(
+        buffer[std::size_t{2} * 679] == 2 && buffer[std::size_t{2} * 680] == 0 && buffer[1999] == 0
+    );
     CHECK(player.audio_finished());
     CHECK(player.read_audio(buffer) == 0);
 }

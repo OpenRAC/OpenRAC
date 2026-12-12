@@ -12,6 +12,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <vector>
 
@@ -50,14 +51,14 @@ constexpr std::uint16_t kAdsr2 = 0x1fc0;
 
 // Checks that a sample decodes to frames in range, keeps its loop, and refuses bad data.
 void samples_decode_once() {
-    const auto adpcm = sine(28 * 20, 56.0, false);
+    const auto adpcm = sine(std::size_t{28} * 20, 56.0, false);
     const PcmData one = decode_sample(adpcm, 0);
 
-    CHECK(one && one->frames.size() == 28 * 20 && !one->looped);
+    CHECK(one && one->frames.size() == std::size_t{28} * 20 && !one->looped);
     CHECK(std::all_of(one->frames.begin(), one->frames.end(), [](float v) {
         return std::abs(v) <= 1.0f;
     }));
-    const PcmData loop = decode_sample(sine(28 * 4, 28.0, true), 0);
+    const PcmData loop = decode_sample(sine(std::size_t{28} * 4, 28.0, true), 0);
 
     CHECK(loop && loop->looped && loop->loop_start == 0);
     // Not a sample: a misaligned offset, or data that ends before its end frame.
@@ -144,7 +145,7 @@ void speeds() {
 
 // Checks a voice's length at each speed, its gain per side, a loop until key off, and no sample.
 void voices_play_at_speed() {
-    const PcmData s = decode_sample(sine(28 * 40, 56.0, false), 0);
+    const PcmData s = decode_sample(sine(std::size_t{28} * 40, 56.0, false), 0);
     Mixer m(4);
     Voice& v = m.voice(0);
 
@@ -177,7 +178,11 @@ void voices_play_at_speed() {
 
     CHECK(near(frames, 28 * 20, 1.0));
     // A loop goes on until its key off has released it.
-    v.key_on(decode_sample(sine(28 * 4, 28.0, true), 0), 1.0f, envelope_shape(kAdsr1, kAdsr2));
+    v.key_on(
+        decode_sample(sine(std::size_t{28} * 4, 28.0, true), 0),
+        1.0f,
+        envelope_shape(kAdsr1, kAdsr2)
+    );
 
     // A loop keeps the voice on for 5000 frames.
     for (int i = 0; i < 5000; ++i) {
@@ -207,7 +212,7 @@ void the_limiter() {
     l.process(quiet);
     CHECK(quiet[0] == 0.5f && quiet[1] == -0.5f && quiet[2] == 0.25f);
     // Over it, the sum is brought under, both sides alike, and recovers after.
-    std::vector<float> loud(2 * 4800);
+    std::vector<float> loud(std::size_t{2} * 4800);
 
     // Left at 3, right at 1.5, so the ratio of the sides can be checked after.
     for (std::size_t i = 0; i < loud.size(); i += 2) {
@@ -223,7 +228,7 @@ void the_limiter() {
     const Limiter::Taken taken = l.take();
 
     CHECK(taken.limited == 4800 && taken.lowest < 0.34f);
-    std::vector<float> after(2 * 48000, 0.5f);
+    std::vector<float> after(std::size_t{2} * 48000, 0.5f);
 
     l.process(after);
     CHECK(after.back() > 0.49f);

@@ -42,12 +42,8 @@ std::vector<std::int16_t> run_levels(Mpeg2Codes table) {
     return v;
 }
 
-}  // namespace
-
-// Checks the tables' code spaces, sizes and values, a few decodes, and an overlap refused.
-int main() {
-    const Mpeg2VlcTables& t = mpeg2_vlc_tables();
-
+// Checks the code spaces, sizes and values of tables `t`.
+void check_tables(const Mpeg2VlcTables& t) {
     // The macroblock-type, DC-size and motion codes are complete but for the
     // codes the standard leaves unused.
     CHECK(t.macroblock_type[0].kraft() == 0.75);
@@ -84,7 +80,10 @@ int main() {
     }
 
     CHECK(all);
+}
 
+// Checks a few decodes with tables `t`, and that a bad code consumes nothing.
+void check_decodes(const Mpeg2VlcTables& t) {
     // "0000 0101 10" is increment 17, then "011" is 2.
     const std::array<std::uint8_t, 2> d1 = {0b0000'0101, 0b1001'1000};
     BitReader r1(d1, 0);
@@ -104,19 +103,32 @@ int main() {
 
     CHECK(!t.macroblock_address.decode(r3));
     CHECK(r3.bit_pos() == 0);
+}
 
-    // Overlapping codes are refused.
+// Checks that a table of overlapping codes is refused.
+void check_overlap() {
     const VlcCode overlap[] = {{"1", 1}, {"10", 2}};
     bool threw = false;
 
     // Building the table is what refuses it.
     try {
-        VlcTable bad(overlap);
+        const VlcTable bad(overlap);
     } catch (const std::logic_error&) {
         threw = true;
     }
 
     CHECK(threw);
+}
+
+}  // namespace
+
+// Checks the tables' code spaces, sizes and values, a few decodes, and an overlap refused.
+int main() {
+    const Mpeg2VlcTables& t = mpeg2_vlc_tables();
+
+    check_tables(t);
+    check_decodes(t);
+    check_overlap();
 
     return openrac::test::result();
 }

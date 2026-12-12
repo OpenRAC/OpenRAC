@@ -10,6 +10,7 @@
 
 #include "assets/geometry/shrub.h"
 
+#include <array>
 #include <cmath>
 #include <cstring>
 
@@ -20,6 +21,15 @@ using namespace openrac::assets;
 using namespace openrac::assets::rac1;
 
 namespace {
+
+// Returns the bytes of `v`, padding included, to compare two records as memcmp does.
+template <typename T>
+std::array<u8, sizeof(T)> bytes_of(const T& v) {
+    std::array<u8, sizeof(T)> out{};
+
+    std::memcpy(out.data(), &v, sizeof(T));
+    return out;
+}
 
 // Returns whether `f` throws an AssetError.
 template <typename F>
@@ -215,6 +225,8 @@ void walker() {
 void stop_bits() {
     std::vector<Vert> base;
 
+    base.reserve(6);
+
     // Six vertices three slots apart.
     for (s16 i = 0; i < 6; ++i) {
         base.emplace_back(static_cast<s16>(6 + 3 * i), 0);
@@ -247,6 +259,8 @@ void stop_bits() {
 // Checks that a packet keeps the texture the one before it set, and needs one.
 void texture_state() {
     std::vector<Vert> verts;
+
+    verts.reserve(6);
 
     // Six vertices, the stop bit on the third.
     for (s16 i = 0; i < 6; ++i) {
@@ -310,7 +324,7 @@ void malformed() {
     std::vector<u8> bad = sample();
     const s32 fifty = 50;
 
-    std::memcpy(bad.data() + 4 * 4 + 12, &fifty, 4);
+    std::memcpy(bad.data() + std::size_t{4} * 4 + 12, &fifty, 4);
     CHECK(throws([&] { read_shrub_packet(bad, ShrubPacketEntry{}, texture); }));
 }
 
@@ -453,7 +467,7 @@ void instances() {
     CHECK((parse_shrub_class_list(gp) == std::vector<s32>{3}));
     const auto got = parse_shrub_instances(gp);
 
-    CHECK(got.size() == 1 && std::memcmp(&got[0], &inst, sizeof inst) == 0);
+    CHECK(got.size() == 1 && bytes_of(got[0]) == bytes_of(inst));
 }
 
 // The tests below pin today's behaviour of the shrub VIF replay and read_shrub_packet before a

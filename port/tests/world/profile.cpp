@@ -24,7 +24,7 @@ int main() {
     CHECK(ntsc && ntsc->frame_height == 416.0f && ntsc->frame_y_ratio == 0.775f);
 
     // The later games' world constants are not known, so they report none.
-    for (Game g : {Game::Rac2, Game::Rac3, Game::Rac4}) {
+    for (const Game g : {Game::Rac2, Game::Rac3, Game::Rac4}) {
         CHECK(!world_profile(g, Region::NtscU));
     }
 

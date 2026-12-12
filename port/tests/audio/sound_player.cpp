@@ -41,6 +41,56 @@ struct SoundSpec {
     std::vector<GrainSpec> grains;  // The script the sound runs.
 };
 
+// Appends grain `g` to `block`: 0x28 bytes, tones and the other types alike.
+void put_grain(ByteWriter& block, const GrainSpec& g) {
+    const std::size_t at = block.size();
+
+    block.put(g.type);
+    block.put(g.delay);
+
+    // A tone names the sample and its envelope; other grains store their parameters.
+    if (g.type == kTone) {
+        block.put<std::int8_t>(64);   // priority
+        block.put<std::int8_t>(127);  // volume
+        block.put<std::int8_t>(-60);  // a 48 kHz sample at note 60
+        block.put<std::int8_t>(0);
+        block.put<std::int16_t>(0);  // pan
+        block.put<std::int8_t>(0);
+        block.put<std::int8_t>(127);
+        block.put<std::int8_t>(2);
+        block.put<std::int8_t>(2);
+        block.put<std::uint16_t>(0x000f);  // fastest attack, full sustain
+        block.put<std::uint16_t>(0x1fc0);  // held sustain, fastest linear release
+        block.put<std::uint16_t>(0);
+        block.put<std::uint32_t>(0);  // the sample
+    } else {
+        // The grain's parameters, in order.
+        for (const std::int16_t p : g.params) {
+            block.put(p);
+        }
+    }
+
+    block.resize(at + 0x28);
+}
+
+// Returns the bank file around `block`: the file header, the block, then `sample`.
+std::vector<std::uint8_t> wrap_bank(
+    const ByteWriter& block, const std::vector<std::uint8_t>& sample
+) {
+    ByteWriter file;
+    const auto size = static_cast<std::uint32_t>(block.size());
+
+    // The file header: its fields, then the block's size and where the sample starts.
+    for (const std::uint32_t w : {3u, 2u, 0x18u, size, 0x18u + size, 16u}) {
+        file.put(w);
+    }
+
+    file.put_bytes(block.bytes());
+    file.put_bytes(sample);
+
+    return file.bytes();
+}
+
 // A bank file: one looping sample (a single ADPCM frame of loud samples)
 // and the sounds given; every tone plays it with a fast attack and release.
 std::vector<std::uint8_t> make_bank(const std::vector<SoundSpec>& sounds) {
@@ -86,49 +136,11 @@ std::vector<std::uint8_t> make_bank(const std::vector<SoundSpec>& sounds) {
     for (const SoundSpec& s : sounds) {
         // The sound's grains, in script order.
         for (const GrainSpec& g : s.grains) {
-            const std::size_t at = block.size();
-
-            block.put(g.type);
-            block.put(g.delay);
-
-            // A tone names the sample and its envelope; other grains store their parameters.
-            if (g.type == kTone) {
-                block.put<std::int8_t>(64);   // priority
-                block.put<std::int8_t>(127);  // volume
-                block.put<std::int8_t>(-60);  // a 48 kHz sample at note 60
-                block.put<std::int8_t>(0);
-                block.put<std::int16_t>(0);  // pan
-                block.put<std::int8_t>(0);
-                block.put<std::int8_t>(127);
-                block.put<std::int8_t>(2);
-                block.put<std::int8_t>(2);
-                block.put<std::uint16_t>(0x000f);  // fastest attack, full sustain
-                block.put<std::uint16_t>(0x1fc0);  // held sustain, fastest linear release
-                block.put<std::uint16_t>(0);
-                block.put<std::uint32_t>(0);  // the sample
-            } else {
-                // The grain's parameters, in order.
-                for (const std::int16_t p : g.params) {
-                    block.put(p);
-                }
-            }
-
-            block.resize(at + 0x28);
+            put_grain(block, g);
         }
     }
 
-    ByteWriter file;
-    const auto size = static_cast<std::uint32_t>(block.size());
-
-    // The file header: its fields, then the block's size and where the sample starts.
-    for (const std::uint32_t w : {3u, 2u, 0x18u, size, 0x18u + size, 16u}) {
-        file.put(w);
-    }
-
-    file.put_bytes(block.bytes());
-    file.put_bytes(sample);
-
-    return file.bytes();
+    return wrap_bank(block, sample);
 }
 
 // Returns how many of the mixer's voices are playing.

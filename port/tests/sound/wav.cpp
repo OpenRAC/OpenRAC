@@ -33,16 +33,22 @@ void tag(std::vector<u8>& v, const char* text) {
     v.insert(v.end(), text, text + 4);
 }
 
-// Returns a WAV file of `samples` with the given header fields, with an odd-sized chunk before
-// the format chunk when `extra`. The RIFF size is left 0.
-std::vector<u8> make_wav(
-    u16 channels,
-    u32 rate,
-    const std::vector<s16>& samples,
-    u16 bits = 16,
-    u16 format = 1,
-    bool extra = false
-) {
+// The header fields of a WAV file the tests write.
+struct WavFields {
+    u16 channels = 1;    // Channels in each frame.
+    u32 rate = 44100;    // Frames a second.
+    u16 bits = 16;       // Bits in each sample.
+    u16 format = 1;      // The format code; 1 is PCM.
+    bool extra = false;  // True for an odd-sized chunk before the format chunk.
+};
+
+// Returns a WAV file of `samples` with the header fields `f`. The RIFF size is left 0.
+std::vector<u8> make_wav(const WavFields& f, const std::vector<s16>& samples) {
+    const u16 channels = f.channels;
+    const u32 rate = f.rate;
+    const u16 bits = f.bits;
+    const u16 format = f.format;
+    const bool extra = f.extra;
     std::vector<u8> v;
 
     tag(v, "RIFF");
@@ -91,16 +97,16 @@ bool refused(const std::vector<u8>& file) {
 // Checks parsing, the format alone, a cut file, the refusals and the mono conversion.
 int main() {
     const std::vector<s16> samples{100, -200, 300, -400};
-    const WavAudio stereo = parse_wav(make_wav(2, 44100, samples));
+    const WavAudio stereo = parse_wav(make_wav({.channels = 2, .rate = 44100}, samples));
 
     CHECK(stereo.channels == 2);
     CHECK(stereo.sample_rate == 44100);
     CHECK(stereo.frames() == 2);
     CHECK(stereo.samples == samples);
-    CHECK(parse_wav(make_wav(1, 8000, samples, 16, 1, true)).frames() == 4);
+    CHECK(parse_wav(make_wav({.channels = 1, .rate = 8000, .extra = true}, samples)).frames() == 4);
 
     // The format from a file's start alone: the data may be somewhere past what was read.
-    const std::vector<u8> file = make_wav(1, 22050, samples);
+    const std::vector<u8> file = make_wav({.channels = 1, .rate = 22050}, samples);
     const WavFormat format = parse_wav_format(ByteView(file.data(), 44));
 
     CHECK(format.channels == 1);
@@ -116,12 +122,12 @@ int main() {
 
     CHECK(refused({}));
     CHECK(refused({'R', 'I', 'F', 'F', 0, 0, 0, 0, 'A', 'V', 'I', ' '}));
-    CHECK(refused(make_wav(1, 44100, samples, 8)));
-    CHECK(refused(make_wav(1, 44100, samples, 16, 3)));
-    CHECK(refused(make_wav(3, 44100, samples)));
-    CHECK(refused(make_wav(1, 100, samples)));
-    CHECK(!refused(make_wav(1, 1030, samples)));  // the disc's slowest effect
-    CHECK(refused(make_wav(1, 44100, {})));
+    CHECK(refused(make_wav({.channels = 1, .rate = 44100, .bits = 8}, samples)));
+    CHECK(refused(make_wav({.channels = 1, .rate = 44100, .format = 3}, samples)));
+    CHECK(refused(make_wav({.channels = 3, .rate = 44100}, samples)));
+    CHECK(refused(make_wav({.channels = 1, .rate = 100}, samples)));
+    CHECK(!refused(make_wav({.channels = 1, .rate = 1030}, samples)));  // the disc's slowest effect
+    CHECK(refused(make_wav({.channels = 1, .rate = 44100}, {})));
 
     // Mono: stereo's channels averaged, at the rate asked for.
     const std::vector<s16> mono = wav_to_mono(stereo, 44100);

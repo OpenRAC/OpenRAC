@@ -140,51 +140,71 @@ struct Random {
     }
 };
 
+// The errors of the transform against the reference, gathered over the blocks.
+struct Errors {
+    std::int64_t peak = 0;                      // The largest error of any pixel.
+    std::array<std::int64_t, 64> sum_error{};   // Each pixel's errors, summed.
+    std::array<std::int64_t, 64> sum_square{};  // Each pixel's squared errors, summed.
+};
+
+// Returns a block of 64 random samples in [-low, high] times `sign`.
+Samples random_block(Random& rng, std::int64_t low, std::int64_t high, std::int64_t sign) {
+    Samples f{};
+
+    // The standard draws the 64 samples in order.
+    for (double& v : f) {
+        v = static_cast<double>(rng.next(low, high) * sign);
+    }
+
+    return f;
+}
+
+// Runs block `f` through the forward transform, then both inverses, and adds their difference to
+// `errors`.
+void add_errors(const Table& t, const Samples& f, Errors& errors) {
+    const Samples coefficients = forward_dct(t, f);
+    Samples rounded{};
+    std::array<std::int32_t, 64> test{};
+
+    // Coefficients rounded and clipped to 12 bits, as the standard asks (documented).
+    for (int k = 0; k < 64; ++k) {
+        const auto c = std::clamp<std::int64_t>(std::llround(coefficients[k]), -2048, 2047);
+
+        rounded[k] = static_cast<double>(c);
+        test[k] = static_cast<std::int32_t>(c);
+    }
+
+    const Samples reference = reference_idct(t, rounded);
+
+    inverse_dct(test);
+
+    // Both outputs clipped to 9 bits before they are compared (documented).
+    for (int k = 0; k < 64; ++k) {
+        const auto ref = std::clamp<std::int64_t>(std::llround(reference[k]), -256, 255);
+        const std::int64_t e = std::clamp<std::int64_t>(test[k], -256, 255) - ref;
+
+        errors.peak = std::max(errors.peak, std::abs(e));
+        errors.sum_error[k] += e;
+        errors.sum_square[k] += e * e;
+    }
+}
+
 // Runs 10,000 random blocks in [-low, high] times `sign` through the transform and checks the
 // standard's error limits against the double precision reference.
 void run(std::int64_t low, std::int64_t high, std::int64_t sign) {
     Random rng;
     const Table t = table();
     constexpr int kBlocks = 10'000;
-    std::int64_t peak = 0;
-    std::array<std::int64_t, 64> sum_error{};
-    std::array<std::int64_t, 64> sum_square{};
+    Errors errors;
 
     // Each block: random samples, their rounded coefficients, then both inverses.
     for (int n = 0; n < kBlocks; ++n) {
-        Samples f{};
-
-        // The standard draws the 64 samples in order.
-        for (double& v : f) {
-            v = static_cast<double>(rng.next(low, high) * sign);
-        }
-
-        const Samples coefficients = forward_dct(t, f);
-        Samples rounded{};
-        std::array<std::int32_t, 64> test{};
-
-        // Coefficients rounded and clipped to 12 bits, as the standard asks (documented).
-        for (int k = 0; k < 64; ++k) {
-            const auto c = std::clamp<std::int64_t>(std::llround(coefficients[k]), -2048, 2047);
-
-            rounded[k] = static_cast<double>(c);
-            test[k] = static_cast<std::int32_t>(c);
-        }
-
-        const Samples reference = reference_idct(t, rounded);
-
-        inverse_dct(test);
-
-        // Both outputs clipped to 9 bits before they are compared (documented).
-        for (int k = 0; k < 64; ++k) {
-            const auto ref = std::clamp<std::int64_t>(std::llround(reference[k]), -256, 255);
-            const std::int64_t e = std::clamp<std::int64_t>(test[k], -256, 255) - ref;
-
-            peak = std::max(peak, std::abs(e));
-            sum_error[k] += e;
-            sum_square[k] += e * e;
-        }
+        add_errors(t, random_block(rng, low, high, sign), errors);
     }
+
+    const std::int64_t peak = errors.peak;
+    const std::array<std::int64_t, 64>& sum_error = errors.sum_error;
+    const std::array<std::int64_t, 64>& sum_square = errors.sum_square;
 
     double pmse = 0;
     double pme = 0;

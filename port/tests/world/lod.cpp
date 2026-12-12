@@ -50,11 +50,11 @@ TfragCull box(float x, float y, float z, float r) {
     int i = 0;
 
     // Every corner, one sign of each axis at a time.
-    for (float dx : {-r, r}) {
+    for (const float dx : {-r, r}) {
         // Both signs of y.
-        for (float dy : {-r, r}) {
+        for (const float dy : {-r, r}) {
             // Both signs of z.
-            for (float dz : {-r, r}) {
+            for (const float dz : {-r, r}) {
                 c.corners[static_cast<std::size_t>(i++)] = {x + dx, y + dy, z + dz};
             }
         }
@@ -140,8 +140,6 @@ void fog_line() {
     CHECK(r[0] == (2u | (127u << 8)));
 }
 
-}  // namespace
-
 // The level scene's clamp is the programs': F = max(min(F, near), far), so a near intensity under
 // the far one never fogs past the far intensity, and a far intensity of 255 fogs nothing (the
 // Electrolyzer puzzles use near 100, far 255).
@@ -149,8 +147,12 @@ void scene_fog() {
     const auto level = scene_fog_params(0.0f, 100.0f * kUnits, 255.0f, 102.0f);
 
     CHECK(level.has_value());
-    CHECK((*level)[2] == 102.0f && (*level)[3] == 255.0f);
-    CHECK(std::fabs((*level)[0] * 50.0f * kUnits + (*level)[1] - 178.5f) < 0.01f);
+
+    // The parameters are read only when there are some; the check above fails otherwise.
+    if (level) {
+        CHECK((*level)[2] == 102.0f && (*level)[3] == 255.0f);
+        CHECK(std::fabs((*level)[0] * 50.0f * kUnits + (*level)[1] - 178.5f) < 0.01f);
+    }
 
     CHECK(!scene_fog_params(0.0f, 100.0f * kUnits, 100.0f, 255.0f).has_value());
     CHECK(!scene_fog_params(0.0f, 100.0f * kUnits, 255.0f, 255.0f).has_value());
@@ -160,13 +162,19 @@ void scene_fog() {
     const auto inverted = scene_fog_params(0.0f, 100.0f * kUnits, 100.0f, 200.0f);
 
     CHECK(inverted.has_value());
-    CHECK((*inverted)[2] == 200.0f && (*inverted)[3] == 200.0f);
+
+    // The parameters are read only when there are some; the check above fails otherwise.
+    if (inverted) {
+        CHECK((*inverted)[2] == 200.0f && (*inverted)[3] == 200.0f);
+    }
 
     // Full fog everywhere stays on.
     const auto full = scene_fog_params(0.0f, 1.0f, 0.0f, 0.0f);
 
     CHECK(full.has_value() && (*full)[2] == 0.0f && (*full)[3] == 0.0f);
 }
+
+}  // namespace
 
 // Runs each check of the world renderers' CPU side.
 int main() {

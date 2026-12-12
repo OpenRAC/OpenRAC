@@ -109,12 +109,12 @@ void iso_images() {
     check_image(raw);
 
     // An image of zeros has no volume descriptor; 100 bytes is not even a sector.
-    for (const std::size_t size : {std::size_t{32 * 2048}, std::size_t{100}}) {
+    for (const std::size_t size : {std::size_t{32} * 2048, std::size_t{100}}) {
         bool threw = false;
 
         // Only an AssetError counts.
         try {
-            IsoImage bad(image_in_memory(std::vector<u8>(size, 0)));
+            const IsoImage bad(image_in_memory(std::vector<u8>(size, 0)));
         } catch (const AssetError&) {
             threw = true;
         }
@@ -181,6 +181,24 @@ std::string sha1_hex(std::string_view s) {
     return to_hex(sha1({reinterpret_cast<const u8*>(s.data()), s.size()}));
 }
 
+// Checks that SHA-1 fed `data` in pieces of several sizes gives the one-shot hash.
+void check_sha1_pieces(std::span<const u8> data) {
+    const auto whole = sha1(data);
+    const std::size_t len = data.size();
+
+    // Piece sizes smaller than, equal to and larger than a block.
+    for (const std::size_t split : {1, 3, 17, 63, 64, 65, 200}) {
+        Sha1 s;
+
+        // The last piece takes what is left.
+        for (std::size_t at = 0; at < len; at += split) {
+            s.update(data.subspan(at, std::min(split, len - at)));
+        }
+
+        CHECK(s.finish() == whole);
+    }
+}
+
 // Checks SHA-1 and SHA-256 on their standard vectors, and SHA-1 fed in pieces.
 void hashes() {
     // FIPS 180-2 appendix A and the NIST short-message vectors.
@@ -216,19 +234,7 @@ void hashes() {
 
     // Lengths on both sides of the 56- and 64-byte padding edges, and the whole buffer.
     for (const std::size_t len : {0, 1, 55, 56, 57, 63, 64, 65, 119, 120, 127, 128, 129, 1000}) {
-        const auto whole = sha1(std::span<const u8>(data).first(len));
-
-        // Piece sizes smaller than, equal to and larger than a block.
-        for (const std::size_t split : {1, 3, 17, 63, 64, 65, 200}) {
-            Sha1 s;
-
-            // The last piece takes what is left.
-            for (std::size_t at = 0; at < len; at += split) {
-                s.update(std::span<const u8>(data).subspan(at, std::min(split, len - at)));
-            }
-
-            CHECK(s.finish() == whole);
-        }
+        check_sha1_pieces(std::span<const u8>(data).first(len));
     }
 
     CHECK(parse_sha1("A9993E364706816ABA3E25717850C26C9CD0D89D") == sha1(bytes_of("abc")));
@@ -281,6 +287,7 @@ void test_a_huge_directory_throws() {
 }  // namespace
 
 // Runs the ISO 9660, SYSTEM.CNF, ELF and hash checks.
+// NOLINTNEXTLINE(bugprone-exception-escape): a test; an exception ends it, and ctest counts a failure
 int main() {
     iso_images();
     system_cnf_lines();

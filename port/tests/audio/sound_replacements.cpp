@@ -182,14 +182,8 @@ int loudest(SoundPlayer& player, std::size_t frames) {
     return static_cast<int>(std::lround(most * 32768.0f));
 }
 
-}  // namespace
-
-// Runs each check; the exit code is 1 when any of them failed.
-int main() {
-    // The keys: the same as the export's.
-    const std::vector<std::uint8_t> bank_file = make_bank({{kTone}, {kStop, 3}});
-    const assets::SoundBank bank = assets::parse_sound_bank(bank_file);
-
+// Checks the keys of a sound in `bank` and of a stream, and which bytes of a recording count.
+void check_keys(const assets::SoundBank& bank) {
     CHECK(sound_key(bank, 0) == kSoundKey);
     CHECK(stream_key(stream_sector()) == kStreamKey);
     std::vector<std::uint8_t> more = stream_sector();
@@ -217,12 +211,10 @@ int main() {
         later.back() = 1;
         CHECK(stream_key(longest) == stream_key(later));
     }
+}
 
-    const auto now = std::chrono::steady_clock::now().time_since_epoch().count();
-
-    const std::filesystem::path mods = std::filesystem::temp_directory_path()
-                                       / ("openrac_sound_replacements_" + std::to_string(now));
-
+// Checks which files in `mods` name a sound, and that a stream finds its own file and `bank` none.
+void check_folder(const std::filesystem::path& mods, const assets::SoundBank& bank) {
     // No folder, or one with nothing that names a sound: nothing changes.
     CHECK(SoundReplacements::read(mods).empty());
     std::filesystem::create_directories(mods / "audio");
@@ -244,7 +236,14 @@ int main() {
         CHECK(replacements.stream(other).empty());
         CHECK(replacements.bank(bank).empty());
     }
+}
 
+// Checks that a new sample for `bank` (read from `bank_file`) replaces the old one in the output.
+void check_new_sample(
+    const std::filesystem::path& mods,
+    const assets::SoundBank& bank,
+    const std::vector<std::uint8_t>& bank_file
+) {
     // A new sample in a real bank, played through to the output: the old sample is silence.
     write_wav(mods / "audio" / (hex(kSoundKey) + ".wav"));
     {
@@ -265,7 +264,11 @@ int main() {
         CHECK(loudest(player, 400) > 2000);
         player.stop_all();
     }
+}
 
+// Checks how a new sample follows the loops and one-shots of a script, and that a bad file is
+// ignored for `bank`.
+void check_loops(const std::filesystem::path& mods, const assets::SoundBank& bank) {
     // A looped sound's new sample loops; a one-shot's ends.
     {
         const assets::SoundBank looped =
@@ -291,7 +294,7 @@ int main() {
         CHECK(player.bank(handle)->grains[2].tone().volume == 0);
         const SoundHandle sound = player.play(handle, 0);
         CHECK(loudest(player, 400) > 2000);
-        loudest(player, 48000 * 3);
+        loudest(player, std::size_t{48000} * 3);
         CHECK(!player.playing(sound));
         CHECK(loudest(player, 400) == 0);
     }
@@ -314,8 +317,10 @@ int main() {
     // A file that is no sound leaves the sound its own, and the game goes on.
     write_text(mods / "audio" / (hex(kSoundKey) + ".wav"), "not a wav");
     CHECK(SoundReplacements::read(mods).bank(bank).empty());
+}
 
-    // Which tones a new sample reaches.
+// Checks which tones of a script a new sample reaches.
+void check_reach() {
     {
         std::vector<std::uint8_t> sample(16, 0);
         sample[1] = 1;
@@ -358,6 +363,27 @@ int main() {
         CHECK(stopping.grains[2].tone().volume == 100);
         CHECK(stopping.grains[3].tone().volume == 0);
     }
+}
+
+}  // namespace
+
+// Runs each check; the exit code is 1 when any of them failed.
+int main() {
+    // The keys: the same as the export's.
+    const std::vector<std::uint8_t> bank_file = make_bank({{kTone}, {kStop, 3}});
+    const assets::SoundBank bank = assets::parse_sound_bank(bank_file);
+
+    check_keys(bank);
+
+    const auto now = std::chrono::steady_clock::now().time_since_epoch().count();
+
+    const std::filesystem::path mods = std::filesystem::temp_directory_path()
+                                       / ("openrac_sound_replacements_" + std::to_string(now));
+
+    check_folder(mods, bank);
+    check_new_sample(mods, bank, bank_file);
+    check_loops(mods, bank);
+    check_reach();
 
     std::error_code ignored;
 

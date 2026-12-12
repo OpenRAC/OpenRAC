@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <cstdlib>
+#include <span>
 #include <vector>
 
 #include "tests/check.h"
@@ -47,19 +48,9 @@ std::vector<std::int16_t> render(int blocks) {
     return all;
 }
 
-}  // namespace
-
-// Checks each menu sound alone, mixed over loud input, held, and all pressed together.
-int main() {
+// Checks the Infobot cues: the built-in tones, and the disc cues that replace them.
+void check_infobot() {
     using ui_sounds::Sound;
-    const Sound all[] =
-        {Sound::Cursor,
-         Sound::Confirm,
-         Sound::Back,
-         Sound::Denied,
-         Sound::Open,
-         Sound::Close,
-         Sound::Page};
 
     // Portable Infobot motor/chirp cues remain audible, soft and finite.
     for (const Sound s : {Sound::InfobotOpen, Sound::InfobotClose}) {
@@ -92,6 +83,11 @@ int main() {
     CHECK(peak(closing) > 1000);
     CHECK(!ui_sounds::sounding());
     ui_sounds::set_infobot_audio({}, 0);
+}
+
+// Checks silence when nothing plays, then each of `all` alone from silence.
+void check_each(std::span<const ui_sounds::Sound> all) {
+    using ui_sounds::Sound;
 
     // Nothing plays: silence.
     ui_sounds::reset();
@@ -112,13 +108,18 @@ int main() {
         int first = 0;
 
         // The first 10 stereo frames.
-        for (std::size_t i = 0; i < 10 * 2; ++i) {
+        for (std::size_t i = 0; i < std::size_t{10} * 2; ++i) {
             first = std::max(first, std::abs(static_cast<int>(out[i])));
         }
 
         CHECK(first < p / 4);
         CHECK(!ui_sounds::sounding());  // over, its room too, within 0.7 s
     }
+}
+
+// Checks a sound mixed over loud input, a held cursor, and all of `all` pressed together.
+void check_mixing(std::span<const ui_sounds::Sound> all) {
+    using ui_sounds::Sound;
 
     // Mixed over the game's sound, saturating rather than wrapping.
     ui_sounds::reset();
@@ -170,6 +171,25 @@ int main() {
     CHECK(peak(storm) < 32767 * 3 / 4);
     render(70);
     CHECK(!ui_sounds::sounding());
+}
+
+}  // namespace
+
+// Checks each menu sound alone, mixed over loud input, held, and all pressed together.
+int main() {
+    using ui_sounds::Sound;
+    const Sound all[] =
+        {Sound::Cursor,
+         Sound::Confirm,
+         Sound::Back,
+         Sound::Denied,
+         Sound::Open,
+         Sound::Close,
+         Sound::Page};
+
+    check_infobot();
+    check_each(all);
+    check_mixing(all);
 
     return openrac::test::result();
 }

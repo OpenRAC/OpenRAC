@@ -97,7 +97,7 @@ public:
     }
 
     // Returns the original top-down RGBA8 bytes for every snapshot, in capture order.
-    auto read() const {
+    [[nodiscard]] auto read() const {
         const auto pixels = m_atlas.read_rgba();
 
         const auto bytes =

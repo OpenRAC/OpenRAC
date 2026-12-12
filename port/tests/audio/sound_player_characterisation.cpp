@@ -121,6 +121,24 @@ void put_grain(ByteWriter& block, const GrainSpec& g) {
     }
 }
 
+// Returns the bank file around `block`: the file header, the block, then `sample`.
+std::vector<std::uint8_t> wrap_bank(
+    const ByteWriter& block, const std::vector<std::uint8_t>& sample
+) {
+    ByteWriter file;
+    const auto size = static_cast<std::uint32_t>(block.size());
+
+    // The file header: the block and the sample chunk.
+    for (const std::uint32_t w : {3u, 2u, 0x18u, size, 0x18u + size, 16u}) {
+        file.put(w);
+    }
+
+    file.put_bytes(block.bytes());
+    file.put_bytes(sample);
+
+    return file.bytes();
+}
+
 // A bank file: one looping sample (a single ADPCM frame of loud samples) and the sounds given.
 std::vector<std::uint8_t> make_bank(const std::vector<SoundSpec>& sounds) {
     std::vector<std::uint8_t> sample(16, 0x77);
@@ -173,18 +191,7 @@ std::vector<std::uint8_t> make_bank(const std::vector<SoundSpec>& sounds) {
         }
     }
 
-    ByteWriter file;
-    const auto size = static_cast<std::uint32_t>(block.size());
-
-    // The file header: the block and the sample chunk.
-    for (const std::uint32_t w : {3u, 2u, 0x18u, size, 0x18u + size, 16u}) {
-        file.put(w);
-    }
-
-    file.put_bytes(block.bytes());
-    file.put_bytes(sample);
-
-    return file.bytes();
+    return wrap_bank(block, sample);
 }
 
 // A player with one bank loaded.
@@ -588,6 +595,8 @@ void test_tone_registers() {
     };
     std::vector<std::uint64_t> got;
 
+    got.reserve(scripts.size());
+
     // Each script alone in a fresh player.
     for (const auto& grains : scripts) {
         got.push_back(run_one(grains, 2, r));
@@ -688,6 +697,8 @@ void test_lfo_settings() {
     };
     std::vector<std::uint64_t> got;
 
+    got.reserve(scripts.size());
+
     // Each script alone in a fresh player.
     for (const auto& grains : scripts) {
         got.push_back(run_one(grains, 140));
@@ -732,6 +743,8 @@ void test_loop_grains() {
         {op(GrainType::LoopContinue), tone({.volume = 70})},
     };
     std::vector<std::uint64_t> got;
+
+    got.reserve(scripts.size());
 
     // Each script alone in a fresh player.
     for (const auto& grains : scripts) {
@@ -814,6 +827,8 @@ void test_pitch_bend_grains() {
     };
     std::vector<std::uint64_t> got;
 
+    got.reserve(scripts.size());
+
     // Each script alone in a fresh player.
     for (const auto& grains : scripts) {
         got.push_back(run_one(grains, 6));
@@ -854,6 +869,8 @@ void test_register_grains() {
          tone({.volume = -3})},
     };
     std::vector<std::uint64_t> got;
+
+    got.reserve(scripts.size());
 
     // Each script alone in a fresh player.
     for (const auto& grains : scripts) {
@@ -970,6 +987,8 @@ void test_voice_grains() {
         {tone(), op(GrainType::KeyOffVoices, {}, 2), tone({.volume = 50}, 2)},
     };
     std::vector<std::uint64_t> got;
+
+    got.reserve(scripts.size());
 
     // Each script alone in a fresh player.
     for (const auto& grains : scripts) {

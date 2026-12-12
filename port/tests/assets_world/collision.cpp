@@ -109,17 +109,9 @@ void check_packed_vertices() {
     CHECK((CollisionFace{{}, 0x7f}.sound_class() == 0));
 }
 
-// A block with the mesh at 0x40: root base 5 (z 5 empty, z 6), slab base 3 (y 3
-// empty, y 4), row base 10 (x 10 a quad and a triangle, x 11 empty, x 12 a
-// triangle), and a hero section at 0x180 with one group.
-std::vector<u8> synthetic_block() {
-    ByteWriter w;
-
-    w.resize(0x200);
-    const std::size_t m = 0x40;
-
-    w.put_at<s32>(0, 0x40);
-    w.put_at<s32>(4, 0x180);
+// Writes the mesh's tree at `m`: root base 5 (z 5 empty, z 6), slab base 3 (y 3 empty, y 4) and
+// row base 10 (x 10 leaf 0, x 11 empty, x 12 leaf 1).
+void put_block_tree(ByteWriter& w, std::size_t m) {
     w.put_at<s16>(m, 5);
     w.put_at<u16>(m + 2, 2);
     w.put_at<u16>(m + 4, 0);
@@ -133,6 +125,10 @@ std::vector<u8> synthetic_block() {
     w.put_at<u32>(m + 0x24, 0x40u << 8 | 2);
     w.put_at<u32>(m + 0x28, 0);
     w.put_at<u32>(m + 0x2c, 0x80u << 8 | 2);
+}
+
+// Writes the mesh's two leaves after its tree at `m`: x 10 a quad and a triangle, x 12 a triangle.
+void put_block_leaves(ByteWriter& w, std::size_t m) {
     const std::array<PackedCollisionVertex, 4> v{
         PackedCollisionVertex::pack(-16, -16, 0),
         PackedCollisionVertex::pack(16, -16, 0),
@@ -167,6 +163,10 @@ std::vector<u8> synthetic_block() {
     }
 
     w.put_at<std::array<u8, 4>>(l1 + 16, {2, 1, 0, 95});
+}
+
+// Writes the hero section at 0x180 with one group.
+void put_block_hero_section(ByteWriter& w) {
     // The hero section: 1 group, its data at +0x20: 3 vertices then 1 triangle.
     w.put_at<s32>(0x180, 1);
     w.put_at<std::array<u16, 4>>(0x190, {64, 128, 192, 32});
@@ -177,6 +177,22 @@ std::vector<u8> synthetic_block() {
     w.put_at<std::array<u16, 4>>(0x1a8, {128, 64, 64, 0});
     w.put_at<std::array<u16, 4>>(0x1b0, {64, 128, 64, 0});
     w.put_at<std::array<u8, 4>>(0x1b8, {0, 1, 2, 0});
+}
+
+// A block with the mesh at 0x40: root base 5 (z 5 empty, z 6), slab base 3 (y 3
+// empty, y 4), row base 10 (x 10 a quad and a triangle, x 11 empty, x 12 a
+// triangle), and a hero section at 0x180 with one group.
+std::vector<u8> synthetic_block() {
+    ByteWriter w;
+
+    w.resize(0x200);
+    const std::size_t m = 0x40;
+
+    w.put_at<s32>(0, 0x40);
+    w.put_at<s32>(4, 0x180);
+    put_block_tree(w, m);
+    put_block_leaves(w, m);
+    put_block_hero_section(w);
 
     return w.bytes();
 }
@@ -192,23 +208,8 @@ bool parses(const std::vector<u8>& bytes) {
     }
 }
 
-// Checks the synthetic block's tree, cells, faces, triangles and hero group, and bad blocks.
-void check_block() {
-    const std::vector<u8> b = synthetic_block();
-    const CollisionMesh c = read_collision(Game::Rac1, b);
-
-    CHECK((c.root_entries == std::vector<u16>{0, 4}));
-    CHECK(c.slabs.size() == 1 && c.slabs[0].offset == 0x10 && c.slabs[0].z == 6);
-    CHECK(c.rows.size() == 1 && c.rows[0].offset == 0x20 && c.rows[0].z == 6 && c.rows[0].y == 4);
-    CHECK(c.cells.size() == 2);
-    CHECK(c.cells[0].x == 10 && c.cells[0].y == 4 && c.cells[0].z == 6);
-    CHECK(c.cells[1].x == 12 && c.cells[1].y == 4 && c.cells[1].z == 6);
-    const CollisionCell& c0 = c.cells[0];
-
-    CHECK(c0.leaf_offset() == 0x40 && c0.leaf_qwords() == 2);
-    CHECK((c0.face_indices(0) == std::array<u32, 4>{0, 1, 2, 3}));
-    CHECK((c0.face_indices(1) == std::array<u32, 4>{3, 2, 0, 3}));
-    CHECK((c0.vertices[3] == P3{41.0f, 19.0f, 27.0f}));
+// Checks that the raw tree walk of block `b` agrees with its parsed cells `c`.
+void check_block_lookups(const CollisionMesh& c, const std::vector<u8>& b) {
     // The raw tree walk agrees with the parsed cells and misses outside and on
     // empty entries.
     const ByteView mesh = ByteView(b).sub(0x40, 0x140);
@@ -234,20 +235,10 @@ void check_block() {
     }
 
     CHECK(c.find_cell(12, 4, 6) == &c.cells[1]);
-    // The quad splits along v0-v2.
-    const auto t = collision_triangles(c);
+}
 
-    CHECK(t.size() == 4);
-    CHECK(t[0].part == 1 && t[1].part == 2 && t[2].part == 0 && t[3].part == 0);
-    CHECK(t[0].a == c0.vertices[0] && t[0].b == c0.vertices[1] && t[0].c == c0.vertices[2]);
-    CHECK(t[1].a == c0.vertices[0] && t[1].b == c0.vertices[2] && t[1].c == c0.vertices[3]);
-    CHECK(t[3].cell == 1 && t[3].face == 0 && t[3].type == 95);
-    CHECK((c.type_counts() == std::map<u8, std::size_t>{{8, 1}, {31, 1}, {95, 1}}));
-    // The hero group.
-    CHECK(c.hero_group_count == 1);
-    CHECK((c.hero_groups[0].sphere_world() == std::array<float, 4>{1.0f, 2.0f, 3.0f, 0.5f}));
-    CHECK((c.hero_groups[0].vertex_world(1) == P3{2.0f, 1.0f, 1.0f}));
-
+// Checks that corrupt copies of block `b` and other games' collision are refused.
+void check_block_refusals(const std::vector<u8>& b) {
     // Corrupt leaves are rejected: a wrong size byte, a face index past the
     // vertex count, more quads than faces, a non-zero hero pad.
     // Returns whether the block with byte `at` set to `value` is refused; called below.
@@ -271,6 +262,40 @@ void check_block() {
     }
 
     CHECK(refused);
+}
+
+// Checks the synthetic block's tree, cells, faces, triangles and hero group, and bad blocks.
+void check_block() {
+    const std::vector<u8> b = synthetic_block();
+    const CollisionMesh c = read_collision(Game::Rac1, b);
+
+    CHECK((c.root_entries == std::vector<u16>{0, 4}));
+    CHECK(c.slabs.size() == 1 && c.slabs[0].offset == 0x10 && c.slabs[0].z == 6);
+    CHECK(c.rows.size() == 1 && c.rows[0].offset == 0x20 && c.rows[0].z == 6 && c.rows[0].y == 4);
+    CHECK(c.cells.size() == 2);
+    CHECK(c.cells[0].x == 10 && c.cells[0].y == 4 && c.cells[0].z == 6);
+    CHECK(c.cells[1].x == 12 && c.cells[1].y == 4 && c.cells[1].z == 6);
+    const CollisionCell& c0 = c.cells[0];
+
+    CHECK(c0.leaf_offset() == 0x40 && c0.leaf_qwords() == 2);
+    CHECK((c0.face_indices(0) == std::array<u32, 4>{0, 1, 2, 3}));
+    CHECK((c0.face_indices(1) == std::array<u32, 4>{3, 2, 0, 3}));
+    CHECK((c0.vertices[3] == P3{41.0f, 19.0f, 27.0f}));
+    check_block_lookups(c, b);
+    // The quad splits along v0-v2.
+    const auto t = collision_triangles(c);
+
+    CHECK(t.size() == 4);
+    CHECK(t[0].part == 1 && t[1].part == 2 && t[2].part == 0 && t[3].part == 0);
+    CHECK(t[0].a == c0.vertices[0] && t[0].b == c0.vertices[1] && t[0].c == c0.vertices[2]);
+    CHECK(t[1].a == c0.vertices[0] && t[1].b == c0.vertices[2] && t[1].c == c0.vertices[3]);
+    CHECK(t[3].cell == 1 && t[3].face == 0 && t[3].type == 95);
+    CHECK((c.type_counts() == std::map<u8, std::size_t>{{8, 1}, {31, 1}, {95, 1}}));
+    // The hero group.
+    CHECK(c.hero_group_count == 1);
+    CHECK((c.hero_groups[0].sphere_world() == std::array<float, 4>{1.0f, 2.0f, 3.0f, 0.5f}));
+    CHECK((c.hero_groups[0].vertex_world(1) == P3{2.0f, 1.0f, 1.0f}));
+    check_block_refusals(b);
 }
 
 // A face for make_cell: its vertex indices (the fourth for a quad only) and its type.
@@ -358,6 +383,65 @@ bool close(const P3& a, const P3& b, float eps) {
 
 using namespace collision_flags;
 
+// Checks one-sided and two-sided floors and the exclusion flags under `model`.
+void check_line_flags(FloatModel model) {
+    // One-sided and two-sided.
+    const CollisionMesh plain = floor_mesh(10.0f, 0x1f);
+
+    CHECK(!collide_line(plain, {9, 9, 9}, {9, 9, 11}, kNone, model));
+    const auto up = collide_line(plain, {9, 9, 9}, {9, 9, 11}, kTwoSided, model);
+
+    CHECK(up && up->point == (P3{9, 9, 10}) && up->surface_id() == -1);
+    CHECK(!collide_sphere(plain, {9, 9, 9.6f}, 0.5f, kNone, model));
+    CHECK(collide_sphere(plain, {9, 9, 9.6f}, 0.5f, kTwoSided, model).has_value());
+
+    // Exclusion flags.
+    // Returns whether a line straight down at (9, 9) hits `mesh` under `flags`; called below.
+    auto down = [&](const CollisionMesh& mesh, u32 flags) {
+        return collide_line(mesh, {9, 9, 11}, {9, 9, 9}, flags, model).has_value();
+    };
+    const CollisionMesh typed = floor_mesh(10.0f, 0x4c);
+
+    CHECK(!down(typed, exclude_surface(0xc)));
+    CHECK(down(typed, exclude_surface(0xd)));
+    CHECK(down(typed, 0xd24));
+    CHECK(down(typed, kExcludeHighBit));
+    const CollisionMesh high = floor_mesh(10.0f, 0x80);
+
+    CHECK(!down(high, kExcludeHighBit));
+    CHECK(!down(high, 0x24));
+    CHECK(down(high, kNone));
+    CHECK(!collide_sphere(high, {9, 9, 10.3f}, 0.5f, 0x24, model));
+    CHECK(collide_sphere(high, {9, 9, 10.3f}, 0.5f, kNone, model).has_value());
+}
+
+// Checks how a quad splits into triangles, and that the edge tests are inclusive, under `model`.
+void check_line_quad_and_edges(FloatModel model) {
+    // A quad splits (v0, v1, v2) + (v0, v2, v3).
+    const CollisionMesh quad = make_mesh({make_cell(
+        {2, 2, 2}, {{8, 8, 10}, {8, 12, 10}, {12, 12, 10}, {12, 8, 10}}, {}, {{{0, 1, 2, 3}, 0x05}}
+    )});
+    const auto upper = collide_line(quad, {9, 11, 11}, {9, 11, 9}, kNone, model);
+
+    CHECK(upper && upper->triangle[2] == (P3{12, 12, 10}) && upper->triangle[1] == (P3{8, 12, 10}));
+    const auto lower = collide_line(quad, {11, 9, 11}, {11, 9, 9}, kNone, model);
+
+    CHECK(lower && lower->triangle[1] == (P3{12, 12, 10}) && lower->triangle[2] == (P3{12, 8, 10}));
+    CHECK(lower && lower->kind == 0x1005);
+
+    // The edge tests are inclusive: the hypotenuse, the edge x = 8, vertex v0.
+    const CollisionMesh one = floor_mesh(10.0f, 1);
+
+    // Each of the three points on an edge hits.
+    for (const auto& p : std::array<std::array<float, 2>, 3>{{{10, 10}, {8, 9}, {8, 8}}}) {
+        const auto hit = collide_line(one, {p[0], p[1], 11}, {p[0], p[1], 9}, kNone, model);
+
+        CHECK(hit && hit->point == (P3{p[0], p[1], 10}));
+    }
+
+    CHECK(!collide_line(one, {10, 10.001f, 11}, {10, 10.001f, 9}, kNone, model));
+}
+
 // Checks a line's hit on a floor, its misses, sidedness, exclusion flags, quads and edges.
 void check_line(FloatModel model) {
     const CollisionMesh m = floor_mesh(10.0f, 0x21);
@@ -388,63 +472,12 @@ void check_line(FloatModel model) {
     CHECK(!collide_line(m, {9, 9, 10}, {9, 9, 10}, kTwoSided, model));
     CHECK(!collision_line_cells({9, 9, 10}, {9, 9, 10.0002f}, model));
 
-    // One-sided and two-sided.
-    const CollisionMesh plain = floor_mesh(10.0f, 0x1f);
-
-    CHECK(!collide_line(plain, {9, 9, 9}, {9, 9, 11}, kNone, model));
-    const auto up = collide_line(plain, {9, 9, 9}, {9, 9, 11}, kTwoSided, model);
-
-    CHECK(up && up->point == (P3{9, 9, 10}) && up->surface_id() == -1);
-    CHECK(!collide_sphere(plain, {9, 9, 9.6f}, 0.5f, kNone, model));
-    CHECK(collide_sphere(plain, {9, 9, 9.6f}, 0.5f, kTwoSided, model).has_value());
-
-    // Exclusion flags.
-    // Returns whether a line straight down at (9, 9) hits `mesh` under `flags`; called below.
-    auto down = [&](const CollisionMesh& mesh, u32 flags) {
-        return collide_line(mesh, {9, 9, 11}, {9, 9, 9}, flags, model).has_value();
-    };
-    const CollisionMesh typed = floor_mesh(10.0f, 0x4c);
-
-    CHECK(!down(typed, exclude_surface(0xc)));
-    CHECK(down(typed, exclude_surface(0xd)));
-    CHECK(down(typed, 0xd24));
-    CHECK(down(typed, kExcludeHighBit));
-    const CollisionMesh high = floor_mesh(10.0f, 0x80);
-
-    CHECK(!down(high, kExcludeHighBit));
-    CHECK(!down(high, 0x24));
-    CHECK(down(high, kNone));
-    CHECK(!collide_sphere(high, {9, 9, 10.3f}, 0.5f, 0x24, model));
-    CHECK(collide_sphere(high, {9, 9, 10.3f}, 0.5f, kNone, model).has_value());
-
-    // A quad splits (v0, v1, v2) + (v0, v2, v3).
-    const CollisionMesh quad = make_mesh({make_cell(
-        {2, 2, 2}, {{8, 8, 10}, {8, 12, 10}, {12, 12, 10}, {12, 8, 10}}, {}, {{{0, 1, 2, 3}, 0x05}}
-    )});
-    const auto upper = collide_line(quad, {9, 11, 11}, {9, 11, 9}, kNone, model);
-
-    CHECK(upper && upper->triangle[2] == (P3{12, 12, 10}) && upper->triangle[1] == (P3{8, 12, 10}));
-    const auto lower = collide_line(quad, {11, 9, 11}, {11, 9, 9}, kNone, model);
-
-    CHECK(lower && lower->triangle[1] == (P3{12, 12, 10}) && lower->triangle[2] == (P3{12, 8, 10}));
-    CHECK(lower && lower->kind == 0x1005);
-
-    // The edge tests are inclusive: the hypotenuse, the edge x = 8, vertex v0.
-    const CollisionMesh one = floor_mesh(10.0f, 1);
-
-    // Each of the three points on an edge hits.
-    for (const auto& p : std::array<std::array<float, 2>, 3>{{{10, 10}, {8, 9}, {8, 8}}}) {
-        const auto hit = collide_line(one, {p[0], p[1], 11}, {p[0], p[1], 9}, kNone, model);
-
-        CHECK(hit && hit->point == (P3{p[0], p[1], 10}));
-    }
-
-    CHECK(!collide_line(one, {10, 10.001f, 11}, {10, 10.001f, 9}, kNone, model));
+    check_line_flags(model);
+    check_line_quad_and_edges(model);
 }
 
-// Checks the cells a line walks, which of two equal hits wins, where the walk stops, and its order.
-void check_line_walk() {
-    const FloatModel model = FloatModel::Console;
+// Checks which of two equal hits in two cells wins under `model`, and that a nearer one does.
+void check_line_walk_ties(FloatModel model) {
     // The slope z = 15.25 - x / 2 over x 8..16 stored in cells (2,2,2) type 1
     // and (3,2,2) type 2. The line finds it in (2,2,2) at x 13 (t 0.75); the
     // copy in (3,2,2), entered at t 0.5, is at the same t and not strictly
@@ -483,7 +516,10 @@ void check_line_walk() {
 
     h = collide_line(two_cells(raised), a, b, kNone, model);
     CHECK(h && h->kind == 0x1002 && h->best < 0.75f);
+}
 
+// Checks where the walk stops under `model`, and that faces outside a cell's stretch are culled.
+void check_line_walk_stops(FloatModel model) {
     // The walk stops once the next cell starts behind the hit: (2,2,2) has a
     // floor at z 10.75 hit at t 0.25; (3,2,2) a slope the line crosses earlier,
     // at t 1/6, never visited.
@@ -496,7 +532,8 @@ void check_line_walk() {
         {make_cell({2, 2, 2}, low, {{{0, 1, 2, 0}, 1}}),
          make_cell({3, 2, 2}, slope, {{{0, 1, 2, 0}, 2}})}
     );
-    h = collide_line(both, a2, b2, kTwoSided, model);
+    auto h = collide_line(both, a2, b2, kTwoSided, model);
+
     CHECK(h && h->kind == 0x1001 && h->best == 0.25f);
     const CollisionMesh only_slope = make_mesh({make_cell({3, 2, 2}, slope, {{{0, 1, 2, 0}, 2}})});
 
@@ -514,7 +551,10 @@ void check_line_walk() {
               make_mesh({make_cell({2, 2, 2}, flat, {{{0, 1, 2, 0}, 2}})}), a2, b2, kTwoSided, model
     )
               .has_value());
+}
 
+// Checks the order the walk enters cells in under `model`, and where it ends.
+void check_line_walk_order(FloatModel model) {
     // The walk order: ties go x, y, z.
     // Returns each cell the walk from `p` to `q` enters, with its t; called by the checks below.
     auto walk = [&](const P3& p, const P3& q) {
@@ -555,6 +595,75 @@ void check_line_walk() {
     CHECK(!collision_line_cells({1, 1, 1}, {-1, 1, 1}, model));
 }
 
+// Checks the cells a line walks, which of two equal hits wins, where the walk stops, and its order.
+void check_line_walk() {
+    const FloatModel model = FloatModel::Console;
+
+    check_line_walk_ties(model);
+    check_line_walk_stops(model);
+    check_line_walk_order(model);
+}
+
+// Checks that the nearer of two floors in one cell wins under `model`, and the cells a sphere
+// gathers.
+void check_two_floors(FloatModel model) {
+    // Two floors in one cell: the nearer wins.
+    const CollisionMesh two = make_mesh({make_cell(
+        {2, 2, 2},
+        {{8, 8, 10}, {8, 12, 10}, {12, 8, 10}, {8, 8, 10.25f}, {8, 12, 10.25f}, {12, 8, 10.25f}},
+        {{{0, 1, 2, 0}, 1}, {{3, 4, 5, 0}, 2}}
+    )});
+    const auto h = collide_sphere(two, {9, 9, 10.5f}, 1.0f, kNone, model);
+
+    CHECK(h && h->kind == 0x1002 && h->point == (P3{9, 9, 10.25f}));
+    CHECK(
+        (collision_sphere_cells({9, 9, 10.5f}, 1.0f, model)
+         == std::vector<std::array<s32, 3>>{{2, 2, 2}})
+    );
+    const auto corner = collision_sphere_cells({8, 8, 8}, 0.5f, model);
+
+    CHECK(corner && corner->size() == 8 && (*corner)[1] == (std::array<s32, 3>{2, 1, 1}));
+}
+
+// Checks capsules against a floor, a wall and a ceiling under `model`.
+void check_capsules(FloatModel model) {
+    const float k = std::bit_cast<float>(kCollisionBestShrinkBits);
+    const CollisionMesh m = floor_mesh(10.0f, 3);
+    // The capsule: a floor 0.3 below the base.
+    auto h = collide_capsule(m, {9, 9, 10.3f}, 1.5f, 0.5f, kNone, model);
+
+    CHECK(h && h->point == (P3{9, 9, 10}));
+    CHECK(
+        h && h->pushed_centre
+        && close(*h->pushed_centre, {9, 9, 10.0f + 0.5f / std::sqrt(k)}, 1e-5f)
+    );
+    // A wall x = 11 facing -x.
+    const CollisionMesh wall = make_mesh(
+        {make_cell({2, 2, 2}, {{11, 8, 8}, {11, 12, 8}, {11, 8, 12}}, {{{0, 1, 2, 0}, 4}})}
+    );
+    h = collide_capsule(wall, {10.6f, 9, 8.5f}, 2.0f, 0.5f, kNone, model);
+    CHECK(h && close(h->point, {11, 9, 8.5f}, 1e-5f));
+    CHECK(
+        h && h->pushed_centre
+        && close(*h->pushed_centre, {11.0f - 0.5f / std::sqrt(k), 9, 8.5f}, 1e-4f)
+    );
+    CHECK(!collide_capsule(wall, {11.4f, 9, 8.5f}, 2.0f, 0.5f, kNone, model));
+    // A ceiling only in cell (2,2,3): the gathering tests the base sphere only.
+    const CollisionMesh ceiling = make_mesh(
+        {make_cell({2, 2, 3}, {{8, 8, 12.5f}, {12, 8, 12.5f}, {8, 12, 12.5f}}, {{{0, 1, 2, 0}, 1}})}
+    );
+    const auto gathered = collision_capsule_cells({9, 9, 9}, 3.3f, 0.5f, model);
+
+    CHECK(
+        gathered
+        && std::find(gathered->begin(), gathered->end(), std::array<s32, 3>{2, 2, 3})
+               == gathered->end()
+    );
+    CHECK(!collide_capsule(ceiling, {9, 9, 9}, 3.3f, 0.5f, kNone, model));
+    h = collide_capsule(ceiling, {9, 9, 11.8f}, 0.5f, 0.5f, kNone, model);
+    CHECK(h && close(h->point, {9, 9, 12.5f}, 1e-5f));
+}
+
 // Checks spheres and capsules against floors, edges, walls and ceilings, and the cells they gather.
 void check_volumes(FloatModel model) {
     const float k = std::bit_cast<float>(kCollisionBestShrinkBits);
@@ -588,54 +697,8 @@ void check_volumes(FloatModel model) {
     CHECK(!collide_sphere(m, {9, 9, 10.5f}, 0.0f, kNone, model));
     CHECK(!collide_sphere(m, {0.5f, 9, 10.5f}, 1.0f, kNone, model));
 
-    // Two floors in one cell: the nearer wins.
-    const CollisionMesh two = make_mesh({make_cell(
-        {2, 2, 2},
-        {{8, 8, 10}, {8, 12, 10}, {12, 8, 10}, {8, 8, 10.25f}, {8, 12, 10.25f}, {12, 8, 10.25f}},
-        {{{0, 1, 2, 0}, 1}, {{3, 4, 5, 0}, 2}}
-    )});
-    h = collide_sphere(two, {9, 9, 10.5f}, 1.0f, kNone, model);
-    CHECK(h && h->kind == 0x1002 && h->point == (P3{9, 9, 10.25f}));
-    CHECK(
-        (collision_sphere_cells({9, 9, 10.5f}, 1.0f, model)
-         == std::vector<std::array<s32, 3>>{{2, 2, 2}})
-    );
-    const auto corner = collision_sphere_cells({8, 8, 8}, 0.5f, model);
-
-    CHECK(corner && corner->size() == 8 && (*corner)[1] == (std::array<s32, 3>{2, 1, 1}));
-
-    // The capsule: a floor 0.3 below the base.
-    h = collide_capsule(m, {9, 9, 10.3f}, 1.5f, 0.5f, kNone, model);
-    CHECK(h && h->point == (P3{9, 9, 10}));
-    CHECK(
-        h && h->pushed_centre
-        && close(*h->pushed_centre, {9, 9, 10.0f + 0.5f / std::sqrt(k)}, 1e-5f)
-    );
-    // A wall x = 11 facing -x.
-    const CollisionMesh wall = make_mesh(
-        {make_cell({2, 2, 2}, {{11, 8, 8}, {11, 12, 8}, {11, 8, 12}}, {{{0, 1, 2, 0}, 4}})}
-    );
-    h = collide_capsule(wall, {10.6f, 9, 8.5f}, 2.0f, 0.5f, kNone, model);
-    CHECK(h && close(h->point, {11, 9, 8.5f}, 1e-5f));
-    CHECK(
-        h && h->pushed_centre
-        && close(*h->pushed_centre, {11.0f - 0.5f / std::sqrt(k), 9, 8.5f}, 1e-4f)
-    );
-    CHECK(!collide_capsule(wall, {11.4f, 9, 8.5f}, 2.0f, 0.5f, kNone, model));
-    // A ceiling only in cell (2,2,3): the gathering tests the base sphere only.
-    const CollisionMesh ceiling = make_mesh(
-        {make_cell({2, 2, 3}, {{8, 8, 12.5f}, {12, 8, 12.5f}, {8, 12, 12.5f}}, {{{0, 1, 2, 0}, 1}})}
-    );
-    const auto gathered = collision_capsule_cells({9, 9, 9}, 3.3f, 0.5f, model);
-
-    CHECK(
-        gathered
-        && std::find(gathered->begin(), gathered->end(), std::array<s32, 3>{2, 2, 3})
-               == gathered->end()
-    );
-    CHECK(!collide_capsule(ceiling, {9, 9, 9}, 3.3f, 0.5f, kNone, model));
-    h = collide_capsule(ceiling, {9, 9, 11.8f}, 0.5f, 0.5f, kNone, model);
-    CHECK(h && close(h->point, {9, 9, 12.5f}, 1e-5f));
+    check_two_floors(model);
+    check_capsules(model);
 }
 
 // Checks that an expanded leaf walks all of its 300 faces, where a retail one walks the low byte.
@@ -942,13 +1005,14 @@ void test_the_line_walk_breaks_ties_toward_z(FloatModel model) {
 }  // namespace
 
 // Runs each group of checks, those of the queries under both float models.
+// NOLINTNEXTLINE(bugprone-exception-escape): a test; an exception ends it, and ctest counts a failure
 int main() {
     check_ps2_float();
     check_packed_vertices();
     check_block();
 
     // The console's float rules and the native ones.
-    for (FloatModel model : {FloatModel::Console, FloatModel::Native}) {
+    for (const FloatModel model : {FloatModel::Console, FloatModel::Native}) {
         check_line(model);
         check_extended_face_count(model);
         check_volumes(model);

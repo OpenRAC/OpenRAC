@@ -45,8 +45,8 @@ inline std::optional<std::uint64_t> baseline_executable_checksum(
         return std::nullopt;
     }
 
-    constexpr std::size_t kChunk =
-        64 * 1024;  // One bounded streaming buffer, not an executable copy.
+    // One bounded streaming buffer, not an executable copy.
+    constexpr std::size_t kChunk = std::size_t{64} * 1024;
     std::array<std::uint8_t, kChunk> bytes;
     auto hash = kBaselineHashSeed;
 

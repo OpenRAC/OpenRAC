@@ -100,7 +100,8 @@ inline void mpeg2_dc_luma(BitWriter& w, int diff) {
         ++size;
     }
 
-    static const char* const kCodes[] = {"100", "00", "01", "101", "110"};
+    static constexpr const char* kCodes[] = {"100", "00", "01", "101", "110"};
+
     w.code(kCodes[size]);
 
     // The difference follows its size; a negative one is stored less one (documented: MPEG-2

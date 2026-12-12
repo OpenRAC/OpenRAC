@@ -13,8 +13,10 @@
 
 using namespace openrac::assets;
 
-// Checks the version table, then writes values with ByteWriter and reads them back.
-int main() {
+namespace {
+
+// Checks the Ratchet & Clank and Going Commando rows: serials, regions, rates and boot lookups.
+void first_games() {
     CHECK(versions().size() == 11);
     const GameVersion* pal = find_version("rac1-pal");
 
@@ -58,7 +60,10 @@ int main() {
         CHECK(gc2->region == Region::NtscU && gc2->frame_rate == 60);
         CHECK(gc_pal->region == Region::Pal && gc_pal->frame_rate == 50);
     }
+}
 
+// Checks the Up Your Arsenal and Deadlocked rows, an unknown boot and the serial lookup.
+void later_games() {
     // Up Your Arsenal's PAL disc, rac3-decomp's own target, at 50 Hz.
     const GameVersion* uya_pal = find_version("rac3-pal");
 
@@ -91,13 +96,16 @@ int main() {
 
     CHECK(game_of_serial("SCES_524.56", game) && game == Game::Rac3);
     CHECK(!game_of_serial("SLUS_200.00", game));
+}
 
+// Writes values with ByteWriter and reads them back, and checks that a read past the end throws.
+void byte_reader() {
     ByteWriter w;
 
     w.put<u32>(0x11223344);
     w.put<s16>(-2);
     w.put_bytes(std::span<const u8>(reinterpret_cast<const u8*>("abc\0"), 4));
-    ByteView v(w.bytes());
+    const ByteView v(w.bytes());
 
     CHECK(v.u32_at(0) == 0x11223344);
     CHECK(v.s16_at(4) == -2);
@@ -112,6 +120,16 @@ int main() {
     }
 
     CHECK(threw);
+}
+
+}  // namespace
+
+// Checks the version table, then writes values with ByteWriter and reads them back.
+// NOLINTNEXTLINE(bugprone-exception-escape): a test; an exception ends it, and ctest counts a failure
+int main() {
+    first_games();
+    later_games();
+    byte_reader();
 
     return openrac::test::result();
 }

@@ -13,6 +13,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <memory>
 #include <random>
 #include <string>
 #include <vector>
@@ -45,22 +46,21 @@ std::string slurp(const fs::path& path) {
 
 // Runs the extractor with `options`, its report as JSON lines when `json`, and keeps its output.
 Run run_with(const Options& options, bool json) {
-    std::FILE* out = std::tmpfile();
+    const std::unique_ptr<std::FILE, int (*)(std::FILE*)> file(std::tmpfile(), &std::fclose);
+    std::FILE* out = file.get();
     Reporter report(json, out, out);
     const int status = run(options, report);
 
     std::fflush(out);
-    std::rewind(out);
+    std::fseek(out, 0, SEEK_SET);
     std::string text;
     char buffer[4096];
-    std::size_t n;
+    std::size_t n = 0;
 
     // Read the temporary file back until it ends.
     while ((n = std::fread(buffer, 1, sizeof buffer, out)) != 0) {
         text.append(buffer, n);
     }
-
-    std::fclose(out);
 
     return {status, text};
 }
@@ -82,11 +82,18 @@ public:
         fs::remove_all(m_dir, ec);
     }
 
+    Scratch(const Scratch&) = delete;
+    Scratch& operator=(const Scratch&) = delete;
+    Scratch(Scratch&&) = delete;
+    Scratch& operator=(Scratch&&) = delete;
+
     // Returns the folder.
-    const fs::path& dir() const { return m_dir; }
+    [[nodiscard]] const fs::path& dir() const { return m_dir; }
 
     // Writes `bytes` to the file `name` in the folder and returns its path.
-    fs::path write(const std::string& name, const std::vector<assets::u8>& bytes) const {
+    [[nodiscard]] fs::path write(
+        const std::string& name, const std::vector<assets::u8>& bytes
+    ) const {
         const fs::path p = m_dir / name;
         std::ofstream out(p, std::ios::binary);
 
@@ -130,7 +137,7 @@ void json_strings() {
 
 // Checks that an image without the .iso name, or one under the minimum size, is refused.
 void image_checks() {
-    Scratch s;
+    const Scratch s;
     const fs::path notiso = s.write("disc.bin", std::vector<assets::u8>(10));
 
     // A .bin file is not taken as an image.
@@ -152,23 +159,9 @@ void image_checks() {
     }
 }
 
-// Checks the extract step's files and report, then the decompile step's, on a synthetic rac1 disc.
-void extract_then_decompile() {
-    Scratch s;
-    const std::vector<assets::u8> elf = test::fake_elf("Ratchet & Clank");
-    const std::string sha = assets::disc::to_hex(assets::disc::sha1(elf));
-
-    const GameVersion known[] = {
-        fake_version("rac1-ntsc", "rac1/ntsc", Game::Rac1, "SCUS_971.99", sha)
-    };
-    Options o;
-
-    o.image = s.write("game.iso", test::rac1_disc("SCUS_971.99", elf));
-    o.game = "rac1";
-    o.proj = s.dir() / "proj";
-    o.minimum_size = 0;
-    o.known = known;
-
+// Runs the extract step on `o` and checks its report and the files it wrote: the boot
+// executable `elf`, whose SHA-1 is `sha`, and the build information.
+void check_extract(Options& o, const std::vector<assets::u8>& elf, const std::string& sha) {
     o.extract = true;
     const Run extracted = run_with(o, true);
 
@@ -195,7 +188,10 @@ void extract_then_decompile() {
     CHECK(info.find("\"version\": \"rac1/ntsc\"") != std::string::npos);
     CHECK(info.find("\"elf_sha1\": \"" + sha + "\"") != std::string::npos);
     CHECK(info.find("\"files\": 2") != std::string::npos);
+}
 
+// Runs the decompile step on `o`, after check_extract, and checks the files it wrote.
+void check_decompile(Options& o) {
     o.extract = false;
     o.decompile = true;
     const Run decompiled = run_with(o, false);
@@ -213,6 +209,27 @@ void extract_then_decompile() {
     CHECK(lumps.find("levels/01/scene/00_ntsc.bin\t") != std::string::npos);
     CHECK(fs::exists(out / "decompileinfo.json"));
     CHECK(!fs::exists(o.proj / "decompiler_out" / "_temp"));
+}
+
+// Checks the extract step's files and report, then the decompile step's, on a synthetic rac1 disc.
+void extract_then_decompile() {
+    const Scratch s;
+    const std::vector<assets::u8> elf = test::fake_elf("Ratchet & Clank");
+    const std::string sha = assets::disc::to_hex(assets::disc::sha1(elf));
+
+    const GameVersion known[] = {
+        fake_version("rac1-ntsc", "rac1/ntsc", Game::Rac1, "SCUS_971.99", sha)
+    };
+    Options o;
+
+    o.image = s.write("game.iso", test::rac1_disc("SCUS_971.99", elf));
+    o.game = "rac1";
+    o.proj = s.dir() / "proj";
+    o.minimum_size = 0;
+    o.known = known;
+
+    check_extract(o, elf, sha);
+    check_decompile(o);
 
     // Every step: the compile step does not exist yet.
     o.decompile = false;
@@ -224,7 +241,7 @@ void extract_then_decompile() {
 
 // Checks the error codes for another build, another game, a non-game disc and a non-ISO file.
 void refusals() {
-    Scratch s;
+    const Scratch s;
     const std::vector<assets::u8> elf = test::fake_elf("Ratchet & Clank");
     const std::string sha = assets::disc::to_hex(assets::disc::sha1(elf));
     Options o;
@@ -265,7 +282,7 @@ void refusals() {
     CHECK(r.status == 1 && last_error_code(r.output) == 4000);
 
     // Not an ISO 9660 image at all.
-    o.image = s.write("junk.iso", std::vector<assets::u8>(64 * 2048, 0x5a));
+    o.image = s.write("junk.iso", std::vector<assets::u8>(std::size_t{64} * 2048, 0x5a));
     r = run_with(o, false);
     CHECK(r.status == 1 && r.output.starts_with("error 4020:"));
 }
@@ -273,7 +290,7 @@ void refusals() {
 // Checks that a known disc whose layout the decompile step does not know is extracted, not
 // decompiled.
 void unknown_layout_does_not_decompile() {
-    Scratch s;
+    const Scratch s;
     const std::vector<assets::u8> elf = test::fake_elf("Going Commando");
     const std::string sha = assets::disc::to_hex(assets::disc::sha1(elf));
 
@@ -302,6 +319,7 @@ void unknown_layout_does_not_decompile() {
 }  // namespace
 
 // Runs each check of the extractor.
+// NOLINTNEXTLINE(bugprone-exception-escape): a test; an exception ends it, and ctest counts a failure
 int main() {
     json_strings();
     image_checks();

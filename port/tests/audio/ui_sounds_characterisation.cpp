@@ -93,7 +93,7 @@ Stats stats(const Samples& s) {
         }
 
         // The sample's sign.
-        const int now = s[i] > 0 ? 1 : s[i] < 0 ? -1 : 0;
+        const int now = (s[i] > 0 ? 1 : 0) - (s[i] < 0 ? 1 : 0);
 
         // A crossing is a left sample of the other sign from the last one off zero.
         if (i % 2 == 0 && now != 0) {

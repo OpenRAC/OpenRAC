@@ -201,6 +201,42 @@ void put(std::vector<u8>& b, std::size_t at, const T& v) {
     std::memcpy(b.data() + at, &v, sizeof(T));
 }
 
+// One shell to write.
+struct ShellSpec {
+    std::size_t at;                          // The shell's header offset.
+    s32 flags;                               // Its flags; non-zero is gouraud.
+    std::size_t data;                        // Its cluster's data offset.
+    std::array<u32, 3> attrs;                // Each vertex's ST or colour word.
+    std::array<std::array<u8, 4>, 2> faces;  // Its two triangles.
+};
+
+// Writes shell `s` into `b`: one cluster of the three vertices `verts` and two triangles.
+void put_sky_shell(std::vector<u8>& b, const ShellSpec& s, const std::array<SkyVertex, 3>& verts) {
+    put<s32>(b, s.at, 1);
+    put<s32>(b, s.at + 4, s.flags);
+    SkyClusterHeader ch;
+
+    ch.bsphere = {0, 0, 0, 100};
+    ch.data = static_cast<s32>(s.data);
+    ch.vertex_count = 3;
+    ch.tri_count = 2;
+    ch.st_offset = 0x18;
+    ch.tri_offset = 0x24;
+    ch.data_size = 0x30;
+    put(b, s.at + 0x10, ch);
+
+    // The vertices, then their attribute words.
+    for (std::size_t i = 0; i < 3; ++i) {
+        put(b, s.data + 8 * i, verts[i]);
+        put(b, s.data + 0x18 + 4 * i, s.attrs[i]);
+    }
+
+    // The triangles after the attributes.
+    for (std::size_t i = 0; i < 2; ++i) {
+        put(b, s.data + 0x24 + 4 * i, s.faces[i]);
+    }
+}
+
 // One 2x2 texture, a textured shell and a gouraud shell of one cluster each.
 std::vector<u8> sky_block(s32 textured_flags) {
     std::vector<u8> b(0x900, 0);
@@ -228,15 +264,6 @@ std::vector<u8> sky_block(s32 textured_flags) {
     const std::array<SkyVertex, 3> verts =
         {SkyVertex{100, 0, 0, 0x80}, SkyVertex{0, 100, 0, 0x40}, SkyVertex{0, 0, 100, 0}};
 
-    // One shell to write.
-    struct ShellSpec {
-        std::size_t at;                          // The shell's header offset.
-        s32 flags;                               // Its flags; non-zero is gouraud.
-        std::size_t data;                        // Its cluster's data offset.
-        std::array<u32, 3> attrs;                // Each vertex's ST or colour word.
-        std::array<std::array<u8, 4>, 2> faces;  // Its two triangles.
-    };
-
     const std::array<ShellSpec, 2> shells = {
         ShellSpec{
             0x100,
@@ -256,29 +283,7 @@ std::vector<u8> sky_block(s32 textured_flags) {
 
     // Each shell: one cluster of three vertices and two triangles.
     for (const ShellSpec& s : shells) {
-        put<s32>(b, s.at, 1);
-        put<s32>(b, s.at + 4, s.flags);
-        SkyClusterHeader ch;
-
-        ch.bsphere = {0, 0, 0, 100};
-        ch.data = static_cast<s32>(s.data);
-        ch.vertex_count = 3;
-        ch.tri_count = 2;
-        ch.st_offset = 0x18;
-        ch.tri_offset = 0x24;
-        ch.data_size = 0x30;
-        put(b, s.at + 0x10, ch);
-
-        // The vertices, then their attribute words.
-        for (std::size_t i = 0; i < 3; ++i) {
-            put(b, s.data + 8 * i, verts[i]);
-            put(b, s.data + 0x18 + 4 * i, s.attrs[i]);
-        }
-
-        // The triangles after the attributes.
-        for (std::size_t i = 0; i < 2; ++i) {
-            put(b, s.data + 0x24 + 4 * i, s.faces[i]);
-        }
+        put_sky_shell(b, s, verts);
     }
 
     return b;
@@ -505,6 +510,8 @@ void moby_index_stream() {
     );
     std::vector<std::array<s64, 4>> abc;
 
+    abc.reserve(t.size());
+
     // Each triangle as its corners and texture, to compare in one check.
     for (const MobyTriangle& tri : t) {
         abc.push_back({tri.a, tri.b, tri.c, tri.texture});
@@ -537,12 +544,15 @@ void test_a_broken_index_stream_is_refused() {
 
 // The VIF unpack commands of a moby list: V2_16 (ST), V4_8 (indices), V4_32 (ad-gifs), and
 // formats in their place that the reader refuses.
+// NOLINTBEGIN(readability-identifier-naming): the VIF formats keep their names (8.1)
 constexpr u8 kV2_16 = 0x65;
 constexpr u8 kV2_8 = 0x66;
 constexpr u8 kV3_32 = 0x68;
 constexpr u8 kV4_32 = 0x6c;
 constexpr u8 kV4_16 = 0x6d;
 constexpr u8 kV4_8 = 0x6e;
+
+// NOLINTEND(readability-identifier-naming)
 
 // Appends one VIF unpack of `num` elements, `data` padded to a word.
 void unpack(ByteWriter& w, u8 cmd, u8 num, std::span<const u8> data) {
@@ -556,7 +566,7 @@ std::vector<u8> zeros_for(u8 cmd, u8 num) {
     const u32 vn = (cmd >> 2) & 3;
     const u32 vl = cmd & 3;
 
-    return std::vector<u8>(((32u >> vl) * (vn + 1) / 8) * num);
+    return std::vector<u8>(std::size_t{(32u >> vl) * (vn + 1) / 8} * num);
 }
 
 // Appends an index unpack: the four header bytes (byte 2 the first secret index), then `stream`.
@@ -677,7 +687,7 @@ void vertex_table(ByteWriter& w, const VertexTableSpec& spec, MobyPacketEntry& e
 
     w.resize(at + 0x30);
     vertex_records(w, spec);
-    w.put_bytes(std::vector<u8>((tvc * 4 + 15) / 16 * 16, 0x80));
+    w.put_bytes(std::vector<u8>((std::size_t{tvc} * 4 + 15) / 16 * 16, 0x80));
     e.vertex_offset = static_cast<u32>(at);
     e.vertex_data_size = static_cast<u8>((w.size() - at) / 16);
     e.positions_qwc = static_cast<u8>((tvc * 6 + 15) / 16);
@@ -763,6 +773,8 @@ MobyBlob moby_blob(const std::vector<u8>& a_list, const std::vector<u8>& metal_l
 // The triangles of a packet as (a, b, c, texture).
 std::vector<std::array<s64, 4>> abc_of(const MobyPacket& p) {
     std::vector<std::array<s64, 4>> abc;
+
+    abc.reserve(p.triangles.size());
 
     // Keep each triangle's corners and texture.
     for (const MobyTriangle& tri : p.triangles) {

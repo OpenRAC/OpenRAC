@@ -159,32 +159,24 @@ void demux_synthetic_stream() {
     CHECK(throws([&] { demux_pss(ByteView(f.data(), 40)); }));
 }
 
-// Blocks of `interleave` bytes alternate L, R; each channel decodes as one
-// stream (the history carried across its blocks), exactly as its frames
-// decoded back to back.
-void audio_deinterleave_and_decode() {
-    auto frame = [](u8 seed) {
-        std::vector<u8> v = {0x14, 0};  // shift 4, filter 1: the history matters
+// Returns a 16-byte ADPCM frame whose sample bytes follow from `seed`.
+std::vector<u8> test_frame(u8 seed) {
+    std::vector<u8> v = {0x14, 0};  // shift 4, filter 1: the history matters
 
-        // The frame's 14 bytes of samples.
-        for (u8 k = 0; k < 14; ++k) {
-            v.push_back(static_cast<u8>(seed * 17 + k * 29));
-        }
-
-        return v;
-    };
-    std::vector<std::vector<u8>> left;
-    std::vector<std::vector<u8>> right;
-
-    // Six frames a side, each different.
-    for (u8 k = 0; k < 6; ++k) {
-        left.push_back(frame(k));
-        right.push_back(frame(static_cast<u8>(100 + k)));
+    // The frame's 14 bytes of samples.
+    for (u8 k = 0; k < 14; ++k) {
+        v.push_back(static_cast<u8>(seed * 17 + k * 29));
     }
 
+    return v;
+}
+
+// Returns the six frames of each side as a stream lays them out: three blocks of 0x20 bytes, two
+// frames each, left then right.
+std::vector<u8> interleave(
+    const std::vector<std::vector<u8>>& left, const std::vector<std::vector<u8>>& right
+) {
     std::vector<u8> body;
-    std::vector<u8> all_left;
-    std::vector<u8> all_right;
 
     // Three blocks of 0x20 bytes, two frames each, left then right.
     for (std::size_t b = 0; b < 3; ++b) {
@@ -195,11 +187,37 @@ void audio_deinterleave_and_decode() {
         }
     }
 
-    // Each side's frames back to back, for the reference decode.
-    for (std::size_t k = 0; k < 6; ++k) {
-        all_left.insert(all_left.end(), left[k].begin(), left[k].end());
-        all_right.insert(all_right.end(), right[k].begin(), right[k].end());
+    return body;
+}
+
+// Returns `frames` back to back, for the reference decode.
+std::vector<u8> join(const std::vector<std::vector<u8>>& frames) {
+    std::vector<u8> all;
+
+    // Each frame in order.
+    for (const std::vector<u8>& f : frames) {
+        all.insert(all.end(), f.begin(), f.end());
     }
+
+    return all;
+}
+
+// Blocks of `interleave` bytes alternate L, R; each channel decodes as one
+// stream (the history carried across its blocks), exactly as its frames
+// decoded back to back.
+void audio_deinterleave_and_decode() {
+    std::vector<std::vector<u8>> left;
+    std::vector<std::vector<u8>> right;
+
+    // Six frames a side, each different.
+    for (u8 k = 0; k < 6; ++k) {
+        left.push_back(test_frame(k));
+        right.push_back(test_frame(static_cast<u8>(100 + k)));
+    }
+
+    const std::vector<u8> body = interleave(left, right);
+    const std::vector<u8> all_left = join(left);
+    const std::vector<u8> all_right = join(right);
 
     const auto bytes = concat(audio_header(48000, 2, 0x20, static_cast<u32>(body.size())), body);
     const PssAudio a = PssAudio::parse(ByteView(bytes));
@@ -207,7 +225,7 @@ void audio_deinterleave_and_decode() {
     const std::vector<s16> ref_l = decode_adpcm(ByteView(all_left));
     const std::vector<s16> ref_r = decode_adpcm(ByteView(all_right));
 
-    CHECK(pcm.size() == 2 * 6 * kAdpcmFrameSamples);
+    CHECK(pcm.size() == std::size_t{2} * 6 * kAdpcmFrameSamples);
     bool same = ref_l.size() == 6 * kAdpcmFrameSamples;
 
     // The output interleaves the two sides sample by sample.
@@ -222,8 +240,11 @@ void audio_deinterleave_and_decode() {
     const auto mono = concat(audio_header(44100, 1, 0x10, 32), slice(all_left, 0, 32));
     const std::vector<s16> m = PssAudio::parse(ByteView(mono)).decode();
 
-    CHECK(m.size() == 2 * 56);
-    CHECK(m[0] == m[1] && m[2 * 30] == ref_l[30] && m[2 * 30 + 1] == ref_l[30]);
+    CHECK(m.size() == std::size_t{2} * 56);
+    CHECK(
+        m[0] == m[1] && m[std::size_t{2} * 30] == ref_l[30]
+        && m[std::size_t{2} * 30 + 1] == ref_l[30]
+    );
 }
 
 // Characterisation tests: they pin today's behaviour of the demuxer's packet reader for the
@@ -314,6 +335,7 @@ void test_nothing_is_read_past_the_end_code() {
 }  // namespace
 
 // Runs each check and reports the failures to CTest.
+// NOLINTNEXTLINE(bugprone-exception-escape): a throw fails the test through std::terminate.
 int main() {
     demux_synthetic_stream();
     audio_deinterleave_and_decode();

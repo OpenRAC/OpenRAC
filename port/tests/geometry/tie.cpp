@@ -9,6 +9,7 @@
 
 #include "assets/geometry/tie.h"
 
+#include <array>
 #include <cstring>
 
 #include "tests/check.h"
@@ -17,6 +18,15 @@ using namespace openrac::assets;
 using namespace openrac::assets::rac1;
 
 namespace {
+
+// Returns the bytes of `v`, padding included, to compare two records as memcmp does.
+template <typename T>
+std::array<u8, sizeof(T)> bytes_of(const T& v) {
+    std::array<u8, sizeof(T)> out{};
+
+    std::memcpy(out.data(), &v, sizeof(T));
+    return out;
+}
 
 // Returns whether `f` throws an AssetError.
 template <typename F>
@@ -79,6 +89,22 @@ std::vector<u8> class_blob(TiePacketHeader ph, const std::vector<u8>& data, std:
     return b;
 }
 
+// Appends the sample's four dinky and two fat vertices to `d`, padded to a quadword.
+void append_sample_vertices(std::vector<u8>& d) {
+    const std::array<u16, 4> dinky_slots = {29, 13, 32, 10};
+
+    // The four dinky vertices, each at its own slot.
+    for (std::size_t i = 0; i < 4; ++i) {
+        append(
+            d, TieDinkyVertex{static_cast<s16>(i), 100, 200, dinky_slots[i], 4096, -4096, 0x1000, 0}
+        );
+    }
+
+    append(d, TieFatVertex{1, 2, 3, 7, 10, 11, 12, 0, 0, 0, 0x1000, 0});
+    append(d, TieFatVertex{-1, -2, -3, 23, 20, 21, 22, 0, 0, 0, 0x1000, 26});
+    pad16(d);
+}
+
 // Ad-gif 0 at slot 0, strip A (3 vertices) at 6, ad-gif 1 at 16, strip B (4)
 // at 22. Slots A: 7, 10, 13; B: 23, 26, 29, 32. Four dinky vertices
 // (single-only, marker index 0) and two fat ones (single phase index 0,
@@ -100,18 +126,8 @@ std::pair<TiePacketHeader, std::vector<u8>> sample() {
     d.insert(d.end(), {3, 0, 6, 0, 4, 0, 22, 0});                 // strips
     pad16(d);
     const std::size_t vert_ofs = d.size() / 16;
-    const std::array<u16, 4> dinky_slots = {29, 13, 32, 10};
 
-    // The four dinky vertices, each at its own slot.
-    for (std::size_t i = 0; i < 4; ++i) {
-        append(
-            d, TieDinkyVertex{static_cast<s16>(i), 100, 200, dinky_slots[i], 4096, -4096, 0x1000, 0}
-        );
-    }
-
-    append(d, TieFatVertex{1, 2, 3, 7, 10, 11, 12, 0, 0, 0, 0x1000, 0});
-    append(d, TieFatVertex{-1, -2, -3, 23, 20, 21, 22, 0, 0, 0, 0x1000, 26});
-    pad16(d);
+    append_sample_vertices(d);
     const std::size_t vert_size = d.size() / 16 - vert_ofs;
     const std::size_t color_ofs = d.size() / 16;
     const std::array<u8, 12> colors = {5, 6, 7, 8, 9, 10, 11, 0xff, 12, 13, 14, 0xff};
@@ -213,6 +229,8 @@ void dinky_double_phase() {
     resolve_tie_vertices(pk);
     std::vector<u16> second;
 
+    second.reserve(pk.vertices.size());
+
     // Each vertex's second slot.
     for (const TieVertex& v : pk.vertices) {
         second.push_back(v.gs_slot_2);
@@ -280,7 +298,7 @@ void instances() {
     gameplay.insert(gameplay.end(), section.begin(), section.end());
     const auto got = parse_tie_instances(gameplay);
 
-    CHECK(got.size() == 1 && std::memcmp(&got[0], &inst, sizeof inst) == 0);
+    CHECK(got.size() == 1 && bytes_of(got[0]) == bytes_of(inst));
 }
 
 // The tests below pin today's behaviour of resolve_tie_vertices and the GS-packet walk before a

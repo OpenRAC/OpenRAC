@@ -257,6 +257,8 @@ void advance_and_wrap() {
     // 15 keys, rate override 0.125 (8 ticks a key): a cycle is 120 ticks.
     std::vector<MobyFrame> frames;
 
+    frames.reserve(15);
+
     // Fifteen identity keys.
     for (int i = 0; i < 15; ++i) {
         frames.push_back(make_frame({kQuatIdentity}, {}, {}, 0.125f));
@@ -268,7 +270,8 @@ void advance_and_wrap() {
     CHECK(s.speed == 1.0f);
     advance(s, c);
     CHECK(s.frame_a == 0 && s.frame_b == 1 && s.t == 0.0f && s.rate == 0.125f && s.flags == 1);
-    int wraps = 0;
+    // The ticks that set the wrap flag.
+    std::vector<int> wrap_ticks;
 
     // One cycle of 120 ticks after the first.
     for (int tick = 2; tick <= 121; ++tick) {
@@ -276,13 +279,17 @@ void advance_and_wrap() {
 
         // The wrap flag.
         if (s.flags & 2) {
-            ++wraps;
-            CHECK(tick == 1 + 14 * 8);  // when B steps past the last key
+            wrap_ticks.push_back(tick);
         }
     }
 
+    // Each wrap comes when B steps past the last key.
+    for (const int tick : wrap_ticks) {
+        CHECK(tick == 1 + 14 * 8);
+    }
+
     CHECK(s.frame_a == 0 && s.frame_b == 1 && s.t == 0.0f);
-    CHECK(wraps == 1);
+    CHECK(wrap_ticks.size() == 1);
     // Backwards from (0 -> 1, t = 0) steps to (14 -> 0).
     s.speed = -1;
     advance(s, c);
@@ -300,6 +307,8 @@ void advance_and_wrap() {
 // does not.
 void snap_window() {
     std::vector<MobyFrame> frames;
+
+    frames.reserve(3);
 
     // Three identity keys at rate 0.3.
     for (int i = 0; i < 3; ++i) {
@@ -360,37 +369,9 @@ void hard_cuts() {
     CHECK(!hard_cut(s, c, 5, 0));
 }
 
-// The keys as a live moby points at them (+0x68 / +0x6c): read with parse_frame from where they
-// lie, then evaluated as MobyAnimEval takes them; the same palette as from the state.
-void keys_from_memory() {
-    const MobyAnimClass c = two_joints();
-    ByteWriter w;
-
-    w.put_bytes(std::vector<u8>(0x30, 0xEE));  // whatever lies before
-
-    // The two frames, back to back as in memory.
-    for (const MobyFrame& f : c.sequences[0]->frames) {
-        w.put(f.header);
-        w.put_bytes(f.payload);
-    }
-
-    const std::vector<u8> memory = w.bytes();
-    const MobyFrame a = parse_frame(memory, 0x30);
-    const MobyFrame b = parse_frame(memory, 0x30 + 0x10 + c.sequences[0]->frames[0].payload.size());
-
-    CHECK(a.header.rate == 0.25f && b.trans.size() == 1 && b.scales.size() == 1);
-    AnimState s = AnimState::spawn(c);
-
-    s.frame_b = 1;
-    s.t = 0.5f;
-    CHECK((evaluate_keys(c, &a, &b, 0.5f, true) == evaluate(c, s)));
-    // t = 0: key A alone, B not read.
-    s.t = 0.0f;
-    CHECK((evaluate_keys(c, &a, nullptr, 0.0f, true) == evaluate(c, s)));
-    // A key it needs missing: identity.
-    CHECK(
-        (evaluate_keys(c, &a, nullptr, 0.5f, true) == std::vector<JointMatrix>(2, kIdentityJoint))
-    );
+// Checks that a layer of records over key `a` of class `c` moves only the joint it names, by its
+// weight.
+void check_record_layers(const MobyAnimClass& c, const MobyFrame& a) {
     // A layer of records (Going Commando's) moves only the joint it names, by its weight.
     PoseLayer layer;
 
@@ -415,6 +396,50 @@ void keys_from_memory() {
     CHECK((evaluate_keys(c, &a, nullptr, 0.0f, true, {}, none) == plain));
 }
 
+// The keys as a live moby points at them (+0x68 / +0x6c): read with parse_frame from where they
+// lie, then evaluated as MobyAnimEval takes them; the same palette as from the state.
+void keys_from_memory() {
+    const MobyAnimClass c = two_joints();
+    const auto& sequence = c.sequences[0];
+
+    CHECK(sequence.has_value());
+
+    // The rest reads the sequence's frames, which are there only with the sequence.
+    if (!sequence) {
+        return;
+    }
+
+    ByteWriter w;
+
+    w.put_bytes(std::vector<u8>(0x30, 0xEE));  // whatever lies before
+
+    // The two frames, back to back as in memory.
+    for (const MobyFrame& f : sequence->frames) {
+        w.put(f.header);
+        w.put_bytes(f.payload);
+    }
+
+    const std::vector<u8> memory = w.bytes();
+    const MobyFrame a = parse_frame(memory, 0x30);
+
+    const MobyFrame b = parse_frame(memory, 0x30 + 0x10 + sequence->frames[0].payload.size());
+
+    CHECK(a.header.rate == 0.25f && b.trans.size() == 1 && b.scales.size() == 1);
+    AnimState s = AnimState::spawn(c);
+
+    s.frame_b = 1;
+    s.t = 0.5f;
+    CHECK((evaluate_keys(c, &a, &b, 0.5f, true) == evaluate(c, s)));
+    // t = 0: key A alone, B not read.
+    s.t = 0.0f;
+    CHECK((evaluate_keys(c, &a, nullptr, 0.0f, true) == evaluate(c, s)));
+    // A key it needs missing: identity.
+    CHECK(
+        (evaluate_keys(c, &a, nullptr, 0.5f, true) == std::vector<JointMatrix>(2, kIdentityJoint))
+    );
+    check_record_layers(c, a);
+}
+
 // The tests below pin today's behaviour of post_scale_list, advance, evaluate_keys and
 // encode_snapshot before a refactor splits them; their expected values come from a run of today's
 // code.
@@ -429,6 +454,8 @@ void test_a_joint_b_lists_twice_is_linked_once() {
 // Three keys at rate 0.5; the sequence header says three frames, `frames` of them exist.
 MobyAnimClass three_keys(std::size_t frames) {
     std::vector<MobyFrame> f;
+
+    f.reserve(frames);
 
     // Every key has the same identity pose and rate.
     for (std::size_t i = 0; i < frames; ++i) {
@@ -527,7 +554,7 @@ void test_a_large_step_crosses_several_keys() {
 
 // A frame of quaternions `quats` with an inherited scale of 0.5 on z for joint 0 and a move of
 // joint 1 to z = 30000, plus records for joints -1 and 9, which are not joints.
-MobyFrame frame_with_records(std::vector<std::array<s16, 4>> quats, u8 scale_flags) {
+MobyFrame frame_with_records(const std::vector<std::array<s16, 4>>& quats, u8 scale_flags) {
     return make_frame(
         quats,
         {MobyScaleRecord{{0x1000, 0x1000, 0x0800}, 0, scale_flags},
@@ -718,7 +745,16 @@ MobyFrame snapshot_frame(const std::vector<u8>& bytes) {
 // Without key A, or without key B when t is not 0, there is no snapshot.
 void test_a_snapshot_needs_its_keys() {
     const MobyAnimClass c = two_joints();
-    const MobyFrame& a = c.sequences[0]->frames[1];
+    const auto& sequence = c.sequences[0];
+
+    CHECK(sequence.has_value());
+
+    // The rest reads the sequence's frames, which are there only with the sequence.
+    if (!sequence) {
+        return;
+    }
+
+    const MobyFrame& a = sequence->frames[1];
 
     CHECK(encode_snapshot(c, nullptr, &a, 0.0f, true).empty());
     CHECK(encode_snapshot(c, &a, nullptr, 0.5f, true).empty());
@@ -728,7 +764,16 @@ void test_a_snapshot_needs_its_keys() {
 // back, and its translation record; the size is whole quadwords.
 void test_a_one_key_snapshot_re_encodes_the_key() {
     const MobyAnimClass c = two_joints();
-    const MobyFrame& a = c.sequences[0]->frames[1];
+    const auto& sequence = c.sequences[0];
+
+    CHECK(sequence.has_value());
+
+    // The rest reads the sequence's frames, which are there only with the sequence.
+    if (!sequence) {
+        return;
+    }
+
+    const MobyFrame& a = sequence->frames[1];
     const auto bytes = encode_snapshot(c, &a, nullptr, 0.0f, true);
 
     CHECK(bytes.size() % 16 == 0 && bytes.size() >= 16);
@@ -747,8 +792,17 @@ void test_a_one_key_snapshot_re_encodes_the_key() {
 // quaternions plainly or by the normalised lerp, which flips to the shorter way round.
 void test_a_two_key_snapshot_interpolates() {
     const MobyAnimClass c = two_joints();
-    const MobyFrame& rest = c.sequences[0]->frames[0];
-    const MobyFrame& moved = c.sequences[0]->frames[1];
+    const auto& sequence = c.sequences[0];
+
+    CHECK(sequence.has_value());
+
+    // The rest reads the sequence's frames, which are there only with the sequence.
+    if (!sequence) {
+        return;
+    }
+
+    const MobyFrame& rest = sequence->frames[0];
+    const MobyFrame& moved = sequence->frames[1];
     const MobyFrame half = snapshot_frame(encode_snapshot(c, &rest, &moved, 0.5f, true));
 
     CHECK((half.scales == std::vector<MobyScaleRecord>{{{0x1000, 0x1000, 0x0e00}, 0, 0}}));

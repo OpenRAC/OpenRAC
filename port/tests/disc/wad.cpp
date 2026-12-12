@@ -265,6 +265,7 @@ void test_the_game_reads_far_matches_before_the_output() {
 }  // namespace
 
 // Runs the WAD checks.
+// NOLINTNEXTLINE(bugprone-exception-escape): a test; an exception ends it, and ctest counts a failure
 int main() {
     decoding();
     game_routine();

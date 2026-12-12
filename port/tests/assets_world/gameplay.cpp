@@ -10,6 +10,7 @@
 #include "assets/world/gameplay.h"
 
 #include <cstring>
+#include <optional>
 
 #include "assets/world/cameras.h"
 #include "tests/check.h"
@@ -68,11 +69,10 @@ void put_instance(ByteWriter& w, s32 class_id, s32 pvar, std::array<s32, 3> colo
     }
 }
 
-// Returns the invented level: settings, two classes, three instances, pvars, shared data, a camera.
-std::vector<u8> invented_level() {
-    GameplayBuilder g;
+// Writes the level settings section.
+void put_level_settings(GameplayBuilder& g) {
     // Level settings: a blue background, fog from 20 to 150, a ship at (100, 200, 30).
-    std::size_t s = g.begin(Section::LevelSettings);
+    const std::size_t s = g.begin(Section::LevelSettings);
 
     g.w().resize(s + 0x50);
 
@@ -87,9 +87,13 @@ std::vector<u8> invented_level() {
     g.w().put_at<f32>(s + 0x1c, 150.0f);
     g.w().put_at<f32>(s + 0x28, -40.0f);
     g.w().put_at<s32>(s + 0x3c, 2);
+}
 
+// Writes the two moby classes and the three instances.
+void put_mobys(GameplayBuilder& g) {
     // Two moby classes.
-    s = g.begin(Section::MobyClasses);
+    std::size_t s = g.begin(Section::MobyClasses);
+
     g.w().put<s32>(2);
     g.w().resize(s + 0x10);
     g.w().put<s32>(500);
@@ -102,32 +106,39 @@ std::vector<u8> invented_level() {
     put_instance(g.w(), 500, 0, {1, 2, 3}, 5.0f);
     put_instance(g.w(), 501, 1, {0x100, 0, 0}, 6.0f);
     put_instance(g.w(), 500, -1, {0, 0, 0}, 7.0f);
+}
 
+// Writes the pvar table, the pvar data and the pvar moby links.
+void put_pvars(GameplayBuilder& g) {
     // Two pvar blocks of 8 bytes: block 0's first word names instance 2,
     // block 1's second word takes a shared-data offset.
-    s = g.begin(Section::PvarTable);
+    g.begin(Section::PvarTable);
 
     // Two table entries: offset 0 size 8, offset 8 size 8.
     for (const s32 v : {0, 8, 8, 8}) {
         g.w().put(v);
     }
 
-    s = g.begin(Section::PvarData);
+    g.begin(Section::PvarData);
 
     // Block 0's two words, then block 1's.
     for (const s32 v : {2, 77, 1, 0}) {
         g.w().put(v);
     }
 
-    s = g.begin(Section::PvarMobyLinks);
+    g.begin(Section::PvarMobyLinks);
 
     // One moby link at block 0's word 0, then the -1 that ends the list.
     for (const s32 v : {0, 0, -1, 0}) {
         g.w().put(v);
     }
+}
 
+// Writes the shared data and the one camera.
+void put_shared_data_and_camera(GameplayBuilder& g) {
     // Shared data: 16 bytes, one record pointing block 1 field +4 at offset 8.
-    s = g.begin(Section::SharedData);
+    std::size_t s = g.begin(Section::SharedData);
+
     g.w().put<s32>(16);
     g.w().put<s32>(1);
     g.w().resize(s + 0x10);
@@ -147,6 +158,16 @@ std::vector<u8> invented_level() {
     }
 
     g.w().put<s32>(1);
+}
+
+// Returns the invented level: settings, two classes, three instances, pvars, shared data, a camera.
+std::vector<u8> invented_level() {
+    GameplayBuilder g;
+
+    put_level_settings(g);
+    put_mobys(g);
+    put_pvars(g);
+    put_shared_data_and_camera(g);
 
     return g.bytes();
 }
@@ -165,14 +186,16 @@ void sections() {
     }
 
     CHECK(ranges.back().end == bytes.size());
-    CHECK(file.section(Section::MobyClasses)->size() == 0x20);
+    const auto classes = file.section(Section::MobyClasses);
+
+    CHECK(classes && classes->size() == 0x20);
     CHECK(!file.section(Section::Cuboids));
     CHECK(gameplay_section_name(Section::PvarTable) != gameplay_section_name(Section::PvarData));
     bool refused = false;
 
     // Deadlocked's file is refused.
     try {
-        GameplayFile other(Game::Rac4, bytes);
+        const GameplayFile other(Game::Rac4, bytes);
     } catch (const AssetError&) {
         refused = true;
     }
@@ -217,7 +240,9 @@ void pvars() {
     const auto bytes = invented_level();
     const GameplayFile file(Game::Rac1, bytes);
 
-    CHECK((*read_pvar_block(file, 1) == std::vector<u8>{1, 0, 0, 0, 0, 0, 0, 0}));
+    const auto block = read_pvar_block(file, 1);
+
+    CHECK((block && *block == std::vector<u8>{1, 0, 0, 0, 0, 0, 0, 0}));
     CHECK(!read_pvar_block(file, -1));
     const PvarFixups fixups = read_pvar_fixups(file);
 
@@ -232,20 +257,25 @@ void pvars() {
 
     // Reads the word at `at` of a pvar block; called by the checks below.
     auto word = [](const std::vector<u8>& b, std::size_t at) {
-        s32 v;
+        s32 v = 0;
         std::memcpy(&v, b.data() + at, 4);
         return v;
     };
     // Everything created: instance 2 is runtime moby 2.
     const auto all = read_pvars(file);
 
-    CHECK(all.size() == 2 && word(*all[0], 0) == 2 && word(*all[0], 4) == 77);
-    CHECK(word(*all[1], 4) == 8);  // the shared-data offset
+    const auto& all0 = all[0];
+    const auto& all1 = all[1];
+
+    CHECK(all.size() == 2 && all0 && word(*all0, 0) == 2 && word(*all0, 4) == 77);
+    CHECK(all1 && word(*all1, 4) == 8);  // the shared-data offset
     // Instance 1 not created: instance 2 becomes runtime moby 1.
     const bool spawned[] = {true, false, true};
     const auto some = read_pvars(file, spawned);
 
-    CHECK(word(*some[0], 0) == 1);
+    const auto& some0 = some[0];
+
+    CHECK(some0 && word(*some0, 0) == 1);
 }
 
 // Checks the camera, its pvar block and a region tweak block.
@@ -257,9 +287,11 @@ void cameras() {
     CHECK(list.size() == 1);
     CHECK(list[0].record.class_id == 3 && list[0].record.position[2] == 3.0f);
     CHECK(list[0].record.rotation[2] == 1.5f);
-    CHECK(list[0].pvar && list[0].pvar->size() == 8);
+    const auto& pvar = list[0].pvar;
+
+    CHECK(pvar && pvar->size() == 8);
     // An 8-byte block is too short for any camera's header.
-    CHECK(!CameraHeader::read(*list[0].pvar));
+    CHECK(pvar && !CameraHeader::read(*pvar));
     // A region tweak block: priority 2, distance 9, mode 4.
     ByteWriter w;
 
@@ -272,21 +304,8 @@ void cameras() {
     CHECK(tweak && tweak->header.priority == 2 && tweak->distance == 9.0f && tweak->mode == 4);
 }
 
-// Going Commando's header, laid out as its levels are: 40 offsets, the light bank at 0x04, the
-// environment transitions at 0x84 running to the cameras' start at 0x08, the moby instances at
-// 0x4C (which no reader here places, so they read as absent).
-void going_commando() {
-    ByteWriter w;
-
-    w.resize(0xA0);
-    const std::size_t lights = 0xC0, transitions = 0x150;
-
-    w.resize(lights);
-    w.put<s32>(2);  // two light sets of 0x40 bytes
-    w.resize(transitions);
-    w.put<s32>(1);
-    w.resize(transitions + 0x10);
-
+// Writes one environment transition: its bounding circle, then its record of 0x80 bytes.
+void put_env_transition(ByteWriter& w) {
     // The circle's x, y, z and radius.
     for (const f32 v : {276.8f, 239.6f, 129.6f, 25.0f}) {
         w.put(v);  // the bounding circle
@@ -306,6 +325,25 @@ void going_commando() {
     w.put<s32>(-1);  // none: the loader's 0xb
     w.put<u32>(1);   // flags: cross-fade the hero's light
     w.resize(record + 0x80);
+}
+
+// Going Commando's header, laid out as its levels are: 40 offsets, the light bank at 0x04, the
+// environment transitions at 0x84 running to the cameras' start at 0x08, the moby instances at
+// 0x4C (which no reader here places, so they read as absent).
+void going_commando() {
+    ByteWriter w;
+
+    w.resize(0xA0);
+    const std::size_t lights = 0xC0;
+    const std::size_t transitions = 0x150;
+
+    w.resize(lights);
+    w.put<s32>(2);  // two light sets of 0x40 bytes
+    w.resize(transitions);
+    w.put<s32>(1);
+    w.resize(transitions + 0x10);
+
+    put_env_transition(w);
     const std::size_t cameras = w.size();
 
     w.put<s32>(0);
@@ -322,8 +360,11 @@ void going_commando() {
     CHECK(file.offset(Section::MobyInstances) == 0);
     CHECK(!file.section(Section::MobyInstances));
     // The transitions end where the (unplaced) cameras start.
-    CHECK(file.section(Section::EnvTransitions)->size() == cameras - transitions);
-    CHECK(file.section(Section::DirectionalLights)->size() == transitions - lights);
+    const auto env_transitions = file.section(Section::EnvTransitions);
+    const auto directional_lights = file.section(Section::DirectionalLights);
+
+    CHECK(env_transitions && env_transitions->size() == cameras - transitions);
+    CHECK(directional_lights && directional_lights->size() == transitions - lights);
     const auto read = read_env_transitions(file);
 
     CHECK(read.circles.size() == 1 && read.circles[0][3] == 25.0f);
@@ -397,7 +438,7 @@ void test_moby_instances_absent_or_malformed() {
 // and `bad_offset` are moby links; block 0's word 4 is a pointer.
 std::vector<u8> pvar_level(s32 bad_offset) {
     GameplayBuilder g;
-    std::size_t s = g.begin(Section::MobyInstances);
+    const std::size_t s = g.begin(Section::MobyInstances);
 
     g.w().put<s32>(2);
     g.w().resize(s + 0x10);
@@ -440,9 +481,12 @@ void test_pvar_blocks_out_of_range_stay_empty() {
     const bool first_only[] = {true};
 
     CHECK(read_pvars(GameplayFile(Game::Rac1, bytes), first_only).size() == 4);
+    // A copy of the first block, or none when there are no blocks.
+    const std::optional<std::vector<u8>> block0 = blocks.empty() ? std::nullopt : blocks[0];
+
     CHECK(
-        blocks.size() == 4 && blocks[0]
-        && (*blocks[0] == std::vector<u8>{0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff})
+        blocks.size() == 4 && block0
+        && (*block0 == std::vector<u8>{0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff})
     );
 }
 
@@ -469,7 +513,10 @@ void test_a_table_entry_past_the_file_gives_an_empty_block() {
     const std::vector<u8> bytes = g.bytes();
     const auto blocks = read_pvars(GameplayFile(Game::Rac1, bytes));
 
-    CHECK(blocks.size() == 1001 && blocks[0] && blocks[0]->size() == 4 && !blocks[1000]);
+    // A copy of the first block, or none when there are no blocks.
+    const std::optional<std::vector<u8>> block0 = blocks.empty() ? std::nullopt : blocks[0];
+
+    CHECK(blocks.size() == 1001 && block0 && block0->size() == 4 && !blocks[1000]);
 }
 
 }  // namespace

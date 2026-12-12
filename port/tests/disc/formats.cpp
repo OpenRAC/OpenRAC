@@ -148,9 +148,8 @@ u16 reference_crc(std::span<const u8> data) {
     return r;
 }
 
-// Checks the save CRC, sections and chunks, the incremental write, parsing, and the card's
-// folder name from SYSTEM.CNF.
-void saves() {
+// Checks the save CRC on standard values and on a long pattern, against the reference.
+void save_crc() {
     const std::string digits = "123456789";
     const std::span<const u8> msg(reinterpret_cast<const u8*>(digits.data()), digits.size());
 
@@ -170,7 +169,10 @@ void saves() {
     CHECK(save_crc16(v) == reference_crc(v));
     v.push_back(1);
     CHECK(save_crc16(v) == 0);
+}
 
+// Checks a section's encoding, its CRC and its decoding, and the size of a section's chunks.
+void save_sections() {
     Section s;
 
     s.chunks =
@@ -204,7 +206,11 @@ void saves() {
     const ChunkDesc descs[] = {{1, 37, 10}, {2, 4, 0}};
 
     CHECK(section_size(descs) == 8 + (40 + 8) + (4 + 8) + 8);
+}
 
+// Checks that an incremental write of level slot 3 changes only that slot's bytes on the card,
+// and that the card parses back.
+void save_incremental() {
     SaveFile file;
 
     file.global.chunks = {Chunk::make(0, {0, 0, 0, 0})};
@@ -250,7 +256,10 @@ void saves() {
 
     CHECK(parsed.levels[3].chunks[0].data == std::vector<u8>{0xaa});
     CHECK(parsed.levels[4].chunks[0].data == std::vector<u8>{4});
+}
 
+// Checks the card's folder name from SYSTEM.CNF and the save file's name.
+void save_names() {
     const std::string cnf = "BOOT2 = cdrom0:\\SCUS_971.99;1\r\nVER = 1.00\r\n";
 
     CHECK(
@@ -266,85 +275,119 @@ void saves() {
     CHECK(save_file_name(2) == "save2.bin");
 }
 
-// A decompressed scene chunk: `actors` actors of `frames` frames; camera eye.x
-// = the record's scene tick, the cut flag on `cuts`; one subtitle line.
-std::vector<u8> synth_chunk(
-    s16 end, std::size_t index, std::size_t actors, u8 frames, std::vector<s32> cuts, bool subtitle
-) {
-    const std::size_t n_camera = camera_records(end, index, SceneRegion::Ntsc);
-    ByteWriter d;
+// Checks the save CRC, sections and chunks, the incremental write, parsing, and the card's
+// folder name from SYSTEM.CNF.
+void saves() {
+    save_crc();
+    save_sections();
+    save_incremental();
+    save_names();
+}
 
-    d.resize(0x14 + 4 * actors);
-    d.pad_to(16);
-    const std::size_t camera_offset = d.size();
+// The shape of a synthetic scene chunk, for synth_chunk.
+struct ChunkSpec {
+    s16 end;                // The scene's end tick.
+    std::size_t index;      // The chunk's index in the scene.
+    std::size_t actors;     // How many actors the chunk has.
+    u8 frames;              // How many frames each actor has.
+    std::vector<s32> cuts;  // The scene ticks whose camera record has the cut flag.
+    bool subtitle;          // Whether the chunk has its one subtitle line.
+};
+
+// Appends `spec`'s camera records to `d`: one per tick of the chunk, eye.x the record's scene tick.
+void put_cameras(ByteWriter& d, const ChunkSpec& spec) {
+    const std::size_t n_camera = camera_records(spec.end, spec.index, SceneRegion::Ntsc);
 
     // One camera record per tick of this chunk.
     for (std::size_t r = 0; r < n_camera; ++r) {
-        const f32 tick = static_cast<f32>(index * 96 + r);
-        const bool cut = std::find(cuts.begin(), cuts.end(), static_cast<s32>(tick)) != cuts.end();
+        const f32 tick = static_cast<f32>(spec.index * 96 + r);
+
+        const bool cut = std::find(spec.cuts.begin(), spec.cuts.end(), static_cast<s32>(tick))
+                         != spec.cuts.end();
 
         d.put(CamRecord{{tick, 1, 2}, cut ? 1u : 0u, {0.1f, 0.2f, 0.3f}, 0.414f});
     }
+}
 
-    // Each actor: its offset in the table, its header, then its frames' words and positions.
-    for (std::size_t a = 0; a < actors; ++a) {
-        const std::size_t at = d.size();
+// Appends actor `a` of `spec` to `d`: its offset in the table, its header, then its frames' words
+// and positions.
+void put_actor(ByteWriter& d, const ChunkSpec& spec, std::size_t a) {
+    const std::size_t at = d.size();
 
-        d.put_at<u32>(0x14 + 4 * a, static_cast<u32>(at));
-        d.put<s32>(std::array<s32, 3>{0, 10, 530}[a % 3]);
-        d.put<s32>(0x10);
-        d.put<s32>(0);
-        d.put<s32>(0);
-        // The sequence header: a sphere, frame count, loop sound, trigger count.
-        d.resize(d.size() + 0x10);
-        d.put<u8>(frames);
-        d.put<u8>(0xff);
-        d.put<u8>(0xff);
-        d.put<u8>(0);
-        d.put<u32>(0);
-        d.put<f32>(0);
+    d.put_at<u32>(0x14 + 4 * a, static_cast<u32>(at));
+    d.put<s32>(std::array<s32, 3>{0, 10, 530}[a % 3]);
+    d.put<s32>(0x10);
+    d.put<s32>(0);
+    d.put<s32>(0);
+    // The sequence header: a sphere, frame count, loop sound, trigger count.
+    d.resize(d.size() + 0x10);
+    d.put<u8>(spec.frames);
+    d.put<u8>(0xff);
+    d.put<u8>(0xff);
+    d.put<u8>(0);
+    d.put<u32>(0);
+    d.put<f32>(0);
 
-        // One word per frame.
-        for (u8 f = 0; f < frames; ++f) {
-            d.put<u32>(0x100u + f);
-        }
-
-        d.put_at<s32>(at + 12, static_cast<s32>(d.size()));
-
-        // One position per frame, x the frame's scene tick times two.
-        for (u8 f = 0; f < frames; ++f) {
-            d.put(
-                std::array<f32, 4>{static_cast<f32>(index * 48 + f) * 2, static_cast<f32>(a), 0, 0}
-            );
-        }
+    // One word per frame.
+    for (u8 f = 0; f < spec.frames; ++f) {
+        d.put<u32>(0x100u + f);
     }
 
-    s32 subtitle_offset = 0;
+    d.put_at<s32>(at + 12, static_cast<s32>(d.size()));
 
-    // The subtitle sits no lower than its minimum offset.
-    if (subtitle) {
-        d.resize(std::max<std::size_t>(d.size(), kSubtitleMinOffset));
-        subtitle_offset = static_cast<s32>(d.size());
-
-        // The subtitle line's fields, written as the test's reader expects them.
-        for (const s16 v :
-             {s16{100}, s16{150}, s16{32}, s16{32}, s16{32}, s16{32}, s16{32}, s16{0}, s16{-1}}) {
-            d.put<s16>(v);
-        }
-
-        d.resize(d.size() + 14);
-        d.put_bytes({reinterpret_cast<const u8*>("Hello"), 6});
+    // One position per frame, x the frame's scene tick times two.
+    for (u8 f = 0; f < spec.frames; ++f) {
+        d.put(
+            std::array<f32, 4>{static_cast<f32>(spec.index * 48 + f) * 2, static_cast<f32>(a), 0, 0}
+        );
     }
+}
+
+// Appends the one subtitle line to `d`, no lower than its minimum offset, and returns its offset.
+s32 put_subtitle(ByteWriter& d) {
+    d.resize(std::max<std::size_t>(d.size(), kSubtitleMinOffset));
+    const auto subtitle_offset = static_cast<s32>(d.size());
+
+    // The subtitle line's fields, written as the test's reader expects them.
+    for (const s16 v :
+         {s16{100}, s16{150}, s16{32}, s16{32}, s16{32}, s16{32}, s16{32}, s16{0}, s16{-1}}) {
+        d.put<s16>(v);
+    }
+
+    d.resize(d.size() + 14);
+    d.put_bytes({reinterpret_cast<const u8*>("Hello"), 6});
+
+    return subtitle_offset;
+}
+
+// A decompressed scene chunk: `spec.actors` actors of `spec.frames` frames; camera eye.x
+// = the record's scene tick, the cut flag on `spec.cuts`; one subtitle line.
+std::vector<u8> synth_chunk(const ChunkSpec& spec) {
+    ByteWriter d;
+
+    d.resize(0x14 + 4 * spec.actors);
+    d.pad_to(16);
+    const std::size_t camera_offset = d.size();
+
+    put_cameras(d, spec);
+
+    // Each actor after the camera records.
+    for (std::size_t a = 0; a < spec.actors; ++a) {
+        put_actor(d, spec, a);
+    }
+
+    // The subtitle line only when the chunk has one; its offset stays 0 otherwise.
+    const s32 subtitle_offset = spec.subtitle ? put_subtitle(d) : 0;
 
     d.put_at(
         0,
         ChunkHeader{
-            end,
+            spec.end,
             0,
             subtitle_offset,
             -6,
             -1,
-            static_cast<u16>(actors),
+            static_cast<u16>(spec.actors),
             0,
             static_cast<s32>(camera_offset)
         }
@@ -353,11 +396,10 @@ std::vector<u8> synth_chunk(
     return std::move(d.bytes());
 }
 
-// Checks scene chunks, a whole scene's camera, the region table, and a scene loaded from a region
-// file of compressed chunks.
-void scenes() {
+// Checks one scene chunk's camera, actors and subtitle, and the last chunk of a scene.
+void scene_chunks() {
     const SceneChunk c =
-        parse_scene_chunk(synth_chunk(200, 1, 2, 49, {107}, true), 1, SceneRegion::Ntsc);
+        parse_scene_chunk(synth_chunk({200, 1, 2, 49, {107}, true}), 1, SceneRegion::Ntsc);
     CHECK(c.camera.size() == 97);
     CHECK(c.camera[0].eye[0] == 96.0f);
     CHECK(c.camera[11].is_cut() && !c.camera[10].is_cut());
@@ -370,18 +412,23 @@ void scenes() {
     CHECK(c.subtitles[0].covers(150) && !c.subtitles[0].covers(151));
     // The last chunk of a 200-tick scene: 200 - 2 * 96 = 8 ticks, 9 records.
     const SceneChunk last =
-        parse_scene_chunk(synth_chunk(200, 2, 1, 6, {}, false), 2, SceneRegion::Ntsc);
+        parse_scene_chunk(synth_chunk({200, 2, 1, 6, {}, false}), 2, SceneRegion::Ntsc);
     CHECK(last.camera.size() == 9 && last.subtitles.empty());
     CHECK(throws([] {
-        parse_scene_chunk(synth_chunk(200, 2, 1, 6, {}, false), 3, SceneRegion::Ntsc);
+        parse_scene_chunk(synth_chunk({200, 2, 1, 6, {}, false}), 3, SceneRegion::Ntsc);
     }));
+}
 
+// Checks a whole scene's chunks, camera and cuts, made of three chunks.
+void whole_scene() {
     std::vector<SceneChunk> chunks;
+
+    chunks.reserve(3);
 
     // The scene's three chunks, in order.
     for (std::size_t i = 0; i < 3; ++i) {
         chunks.push_back(
-            parse_scene_chunk(synth_chunk(200, i, 1, 49, {107}, false), i, SceneRegion::Ntsc)
+            parse_scene_chunk(synth_chunk({200, i, 1, 49, {107}, false}), i, SceneRegion::Ntsc)
         );
     }
 
@@ -400,18 +447,24 @@ void scenes() {
     CHECK(all);
     CHECK(s.cut_ticks() == std::vector<s32>{107});
     CHECK(throws([] { Scene::from_chunks(5, SceneRegion::Ntsc, {}); }));
+}
 
+// Checks the region table made from a list of sectors.
+void region_table() {
     const s32 sectors[] = {100, 103, 110, 111};
     const auto t = RegionTable::from_sectors(sectors);
 
     CHECK(t && t->chunks == (std::vector<ChunkRange>{{100, 3}, {103, 7}, {110, 1}}));
-    CHECK(t && t->file_bytes() == 12 * 0x800);
+    CHECK(t && t->file_bytes() == std::size_t{12} * 0x800);
     CHECK(t && t->chunk_in_file(1) == (std::pair<std::size_t, std::size_t>{3 * 0x800, 7 * 0x800}));
     CHECK(!RegionTable::from_sectors({}));
     const s32 backwards[] = {5, 4};
 
     CHECK(throws([&] { RegionTable::from_sectors(backwards); }));
+}
 
+// Checks a scene loaded from a region file of compressed chunks.
+void scene_from_region() {
     // A whole scene from a region file of WAD-compressed chunks.
     LevelHeader h{};
     std::vector<u8> region;
@@ -420,7 +473,7 @@ void scenes() {
     // Each chunk starts on a sector of its own, its sector in the list.
     for (std::size_t i = 0; i < 3; ++i) {
         list.push_back(static_cast<s32>(1000 + region.size() / 2048));
-        std::vector<u8> w = wad_compress(synth_chunk(200, i, 1, 4, {}, false));
+        std::vector<u8> w = wad_compress(synth_chunk({200, i, 1, 4, {}, false}));
 
         w.resize((w.size() + 2047) / 2048 * 2048);
         region.insert(region.end(), w.begin(), w.end());
@@ -434,9 +487,17 @@ void scenes() {
     CHECK(loaded.chunks.size() == 3 && loaded.actor_classes() == std::vector<s32>{0});
 }
 
-// Checks that the overlay's code is masked of its addresses, their references are found, and two
-// overlays linked 0x1000 apart relocate onto each other.
-void overlay_masking() {
+// Checks scene chunks, a whole scene's camera, the region table, and a scene loaded from a region
+// file of compressed chunks.
+void scenes() {
+    scene_chunks();
+    whole_scene();
+    region_table();
+    scene_from_region();
+}
+
+// Checks that the overlay's code is masked of its addresses and their references are found.
+void code_masking() {
     // lui v0,0x17; addiu s1,v0,0x42c0; move s2,v0; addiu s1,s2,0x42c0;
     // lui at,0x3f80; lw t0,8(a0); lw t1,-0x10(gp)
     const u32 w[] =
@@ -458,52 +519,62 @@ void overlay_masking() {
     CHECK(
         (address_refs(neg, kRac1NtscGp) == std::vector<std::pair<std::size_t, u32>>{{1, 0x1af000}})
     );
+}
 
-    // Seven sections; .text holds a function that jals another. The second
-    // overlay is the same code linked 0x1000 higher.
-    // Returns the overlay linked `shift` bytes higher; called for both overlays below.
-    auto build = [](u32 shift) {
-        ByteWriter o;
-        const u32 text = 0x300000 + shift;
-        // Appends a section of `words` loaded at `dest`; called for each of the seven.
-        auto section = [&](u32 dest, std::vector<u32> words) {
-            o.put<u32>(dest);
-            o.put<u32>(static_cast<u32>(words.size() * 4));
-            o.put<u32>(1);
-            o.put<u32>(0x200000);
+// Returns an overlay of seven sections, linked `shift` bytes higher than 0x300000; .text holds a
+// function that jals another.
+std::vector<u8> build_overlay(u32 shift) {
+    ByteWriter o;
+    const u32 text = 0x300000 + shift;
 
-            // The section's words follow its header.
-            for (const u32 v : words) {
-                o.put<u32>(v);
-            }
-        };
-        section(0x15ef00, {0});
-        section(0x160000, {0});
-        section(0x170000, {0});
-        section(0x180000, {42, text + 0x20, 0, 0xffffffff, 0, 0});
-        section(0x180100, {0xffffffff, 0, 0, 0, 0});
-        section(0x180200, {0});
-        const u32 jal = 0x0c000000 | ((text + 0x20) >> 2);
-        section(
-            text,
-            {0x27bdfff0,
-             jal,
-             0,
-             0x03e00008,
-             0,
-             0,
-             0,
-             0,
-             0x27bdffe0,
-             0x3c020017,
-             0x245142c0,
-             0x03e00008,
-             0}
-        );
-        return std::move(o.bytes());
+    // Appends a section of `words` loaded at `dest`; called for each of the seven.
+    auto section = [&](u32 dest, const std::vector<u32>& words) {
+        o.put<u32>(dest);
+        o.put<u32>(static_cast<u32>(words.size() * 4));
+        o.put<u32>(1);
+        o.put<u32>(0x200000);
+
+        // The section's words follow its header.
+        for (const u32 v : words) {
+            o.put<u32>(v);
+        }
     };
-    const LevelOverlay a = LevelOverlay::parse(build(0), kRac1NtscGp);
-    const LevelOverlay b = LevelOverlay::parse(build(0x1000), kRac1NtscGp);
+    section(0x15ef00, {0});
+    section(0x160000, {0});
+    section(0x170000, {0});
+    section(0x180000, {42, text + 0x20, 0, 0xffffffff, 0, 0});
+    section(0x180100, {0xffffffff, 0, 0, 0, 0});
+    section(0x180200, {0});
+    const u32 jal = 0x0c000000 | ((text + 0x20) >> 2);
+
+    section(
+        text,
+        {0x27bdfff0,
+         jal,
+         0,
+         0x03e00008,
+         0,
+         0,
+         0,
+         0,
+         0x27bdffe0,
+         0x3c020017,
+         0x245142c0,
+         0x03e00008,
+         0}
+    );
+
+    return std::move(o.bytes());
+}
+
+// Checks that the overlay's code is masked of its addresses, their references are found, and two
+// overlays linked 0x1000 apart relocate onto each other.
+void overlay_masking() {
+    code_masking();
+
+    // The second overlay is the same code linked 0x1000 higher.
+    const LevelOverlay a = LevelOverlay::parse(build_overlay(0), kRac1NtscGp);
+    const LevelOverlay b = LevelOverlay::parse(build_overlay(0x1000), kRac1NtscGp);
 
     CHECK(a.sections().size() == 7);
     CHECK(a.vtbl().size() == 1 && a.vtbl()[0].o_class == 42);
@@ -539,6 +610,8 @@ void core_index() {
     CHECK(core.moby_classes.size() == 2);
     std::vector<std::string> names;
 
+    names.reserve(core.blocks.size());
+
     // Each block as name, offset and size, to compare in one check.
     for (const CoreBlock& b : core.blocks) {
         names.push_back(std::format("{}@{:x}+{:x}", b.name, b.offset, b.size));
@@ -558,7 +631,8 @@ void core_index() {
 
     data[0x900] = 2;
     data[0x904] = 1;
-    const f32 low = 0, high = 255;
+    const f32 low = 0;
+    const f32 high = 255;
 
     std::memcpy(data.data() + 0x908, &low, 4);
     std::memcpy(data.data() + 0x90c, &high, 4);
@@ -570,7 +644,9 @@ void core_index() {
         grid && grid->height(1.5f, 0.2f) == 0.0f && grid->height(0, 0) == 255.0f
         && !grid->height(2, 0)
     );
-    CHECK(core.block(data, "sky") && core.block(data, "sky")->size() == 0x100);
+    const auto sky = core.block(data, "sky");
+
+    CHECK(sky && sky->size() == 0x100);
 }
 
 // Checks the transition lump's parts and the boot pictures' still.
@@ -581,15 +657,15 @@ void lumps() {
     t.resize(0x200);
     t.put_at<u32>(0, 0x80);   // GS image at 0x80
     t.put_at<u32>(4, 0x100);  // base
-    t.put_at<u32>(4 * 0x12, 0x00);
-    t.put_at<u32>(4 * 0x13, 0x20);
+    t.put_at<u32>(std::size_t{4} * 0x12, 0x00);
+    t.put_at<u32>(std::size_t{4} * 0x13, 0x20);
 
     // Header words 0x14 to 0x18: five parts, 0x10 bytes apart.
     for (u32 v = 0; v < 5; ++v) {
-        t.put_at<u32>(4 * (0x14 + v), 0x40 + 0x10 * v);
+        t.put_at<u32>(std::size_t{4} * (0x14 + v), 0x40 + 0x10 * v);
     }
 
-    t.put_at<u32>(4 * 0x19, 0x90);
+    t.put_at<u32>(std::size_t{4} * 0x19, 0x90);
     t.put_at<u32>(0x120, 2);  // two pictures
     t.put_at<u32>(0x124, 0x8);
     t.put_at<u32>(0x128, 0xc);
@@ -605,7 +681,7 @@ void lumps() {
     CHECK(throws([&] { (void)lump.picture(2); }));
 
     // Boot pictures: a header with one WAD-compressed NTSC still.
-    std::vector<u8> frame(std::size_t{kBootPictureWidth} * kBootPictureHeight * 4, 0x40);
+    const std::vector<u8> frame(std::size_t{kBootPictureWidth} * kBootPictureHeight * 4, 0x40);
     const std::vector<u8> packed = wad_compress(frame);
     ByteWriter irx;
 
@@ -857,6 +933,8 @@ void test_the_core_index_splits_every_kind_of_block() {
     const LevelCore core = parse_level_core(idx.bytes(), 0xa00);
     std::vector<std::string> names;
 
+    names.reserve(core.blocks.size());
+
     // Name each block with its offset and size, in hex.
     for (const CoreBlock& b : core.blocks) {
         names.push_back(std::format("{}@{:x}+{:x}", b.name, b.offset, b.size));
@@ -916,11 +994,11 @@ std::vector<u8> title_lump(s32 base, u32 gs, u32 scene, u32 logo) {
 
     t.put_at<u32>(0, gs);
     t.put_at<s32>(4, base);
-    t.put_at<s32>(4 * 4, 0x10);  // tfrags
-    t.put_at<s32>(4 * 5, 0x20);  // sky
-    t.put_at<u32>(4 * 0x1f, 0x40);
-    t.put_at<u32>(4 * 0x20, scene);
-    t.put_at<u32>(4 * 0x21, logo);
+    t.put_at<s32>(std::size_t{4} * 4, 0x10);  // tfrags
+    t.put_at<s32>(std::size_t{4} * 5, 0x20);  // sky
+    t.put_at<u32>(std::size_t{4} * 0x1f, 0x40);
+    t.put_at<u32>(std::size_t{4} * 0x20, scene);
+    t.put_at<u32>(std::size_t{4} * 0x21, logo);
 
     return std::move(t.bytes());
 }
@@ -937,6 +1015,8 @@ void test_a_title_world_splits_at_its_data_base() {
     CHECK(w.gameplay.size() == 0xc0 && w.gameplay[0] == lump[0x140]);
     CHECK(w.scene.size() == 0x20 && w.scene[0] == lump[0x110]);
     std::vector<std::string> names;
+
+    names.reserve(w.core.blocks.size());
 
     // Name each block with its offset and size, in hex.
     for (const CoreBlock& b : w.core.blocks) {
@@ -962,13 +1042,13 @@ void test_a_title_world_with_a_bad_base_throws() {
 // A negative camera or position track offset is refused.
 void test_a_scene_chunk_with_a_negative_offset_throws() {
     CHECK(throws([] {
-        std::vector<u8> c = synth_chunk(200, 1, 1, 4, {}, false);
+        std::vector<u8> c = synth_chunk({200, 1, 1, 4, {}, false});
 
         std::memset(c.data() + 0x10, 0xff, 4);
         parse_scene_chunk(std::move(c), 1, SceneRegion::Ntsc);
     }));
     CHECK(throws([] {
-        std::vector<u8> c = synth_chunk(200, 1, 1, 4, {}, false);
+        std::vector<u8> c = synth_chunk({200, 1, 1, 4, {}, false});
         const u32 actor = ByteView(c).u32_at(0x14);
 
         std::memset(c.data() + actor + 12, 0xff, 4);
@@ -978,7 +1058,7 @@ void test_a_scene_chunk_with_a_negative_offset_throws() {
 
 // A negative text offset leaves that language's subtitle empty; text with no NUL is refused.
 void test_subtitle_text_offsets() {
-    std::vector<u8> c = synth_chunk(200, 1, 1, 4, {}, true);
+    std::vector<u8> c = synth_chunk({200, 1, 1, 4, {}, true});
     const std::size_t base = ByteView(c).u32_at(4);
 
     std::memset(c.data() + base + 4, 0xff, 2);
@@ -993,6 +1073,7 @@ void test_subtitle_text_offsets() {
 }  // namespace
 
 // Runs the lump reader checks.
+// NOLINTNEXTLINE(bugprone-exception-escape): a test; an exception ends it, and ctest counts a failure
 int main() {
     messages();
     volumes();

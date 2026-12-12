@@ -124,14 +124,10 @@ inline int rings_for(std::uint64_t triangles) {
     return std::max(2, static_cast<int>(std::lround(rings)));
 }
 
-// Appends a unit sphere of `rings` rings to `level` as a model whose primitives each take an equal
-// band of rings, with the materials from `first_material` on. A skinned model (`joints` above 0)
-// weights each band to the joint of its height, so its palette bends it. Returns the model's index.
-inline std::uint32_t add_sphere(
-    scene::LevelData& level, int rings, int parts, int first_material, int joints
-) {
+// Appends the vertices of a unit sphere of `rings` rings to `level`. With `joints` above 0, each
+// ring is weighted to the joint of its height.
+inline void add_sphere_vertices(scene::LevelData& level, int rings, int joints) {
     const int segments = rings * 2;
-    const auto first_vertex = static_cast<std::uint32_t>(level.vertices.size());
 
     // The vertices, ring by ring from the south pole up, the seam's column twice for its UVs.
     for (int ring = 0; ring <= rings; ++ring) {
@@ -159,6 +155,18 @@ inline std::uint32_t add_sphere(
             level.vertices.push_back(vertex);
         }
     }
+}
+
+// Appends a unit sphere of `rings` rings to `level` as a model whose primitives each take an equal
+// band of rings, with the materials from `first_material` on. A skinned model (`joints` above 0)
+// weights each band to the joint of its height, so its palette bends it. Returns the model's index.
+inline std::uint32_t add_sphere(
+    scene::LevelData& level, int rings, int parts, int first_material, int joints
+) {
+    const int segments = rings * 2;
+    const auto first_vertex = static_cast<std::uint32_t>(level.vertices.size());
+
+    add_sphere_vertices(level, rings, joints);
 
     scene::Model model;
 
@@ -233,25 +241,19 @@ inline void add_image(scene::LevelData& level, int side, Random& random, bool ho
     level.translucent_images.push_back(holes);
 }
 
-// Returns the level the size `size` asks for: terrain, the static instances, the moby classes
-// (their instances are live, set each frame: moby_tick), the textures and a sun.
-inline scene::LevelData make_level(const SceneSize& size) {
-    scene::LevelData level;
-    Random random(size.seed);
-
-    level.level = 1;
-    level.dir = "synthetic";
-
+// Appends `size.textures` textures to `level`.
+inline void add_textures(scene::LevelData& level, const SceneSize& size, Random& random) {
     // The textures, side 32 to 256 by powers of two, so their mip chains are of mixed lengths.
     for (int n = 0; n < size.textures; ++n) {
         const int side = 32 << random.below(4);
 
         add_image(level, side, random, n % 10 == 3);
     }
+}
 
-    // The materials: the static meshes' first, then the moby classes', each on a texture of its own
-    // while there are textures, every tenth static one a cutout and every seventeenth blended.
-    const int moby_classes = std::max(1, (size.textures - size.materials) / size.moby_parts);
+// Appends the materials of `level`, `moby_classes` runs of `size.moby_parts` after the static
+// meshes' `size.materials`.
+inline void add_materials(scene::LevelData& level, const SceneSize& size, int moby_classes) {
     const int all_materials = size.materials + moby_classes * size.moby_parts;
 
     // Each material on its texture.
@@ -263,7 +265,10 @@ inline scene::LevelData make_level(const SceneSize& size) {
         material.blend = n < size.materials && n % 17 == 5;
         level.materials.push_back(material);
     }
+}
 
+// Appends the terrain of `level`.
+inline void add_terrain(scene::LevelData& level, const SceneSize& size) {
     // The terrain: one sphere flattened under the level, about a twentieth of the triangles.
     const std::uint32_t terrain = add_sphere(level, rings_for(size.triangles / 20), 2, 0, 0);
     scene::Instance ground;
@@ -277,7 +282,10 @@ inline scene::LevelData make_level(const SceneSize& size) {
         )
     );
     level.instances[static_cast<std::size_t>(scene::Layer::Terrain)].push_back(ground);
+}
 
+// Appends the static meshes and their instances to `level`.
+inline void add_static_instances(scene::LevelData& level, const SceneSize& size, Random& random) {
     // The static meshes, two materials each, from half to one and a half times the mean size.
     const int meshes = std::max(1, size.materials / 2);
 
@@ -323,7 +331,10 @@ inline scene::LevelData make_level(const SceneSize& size) {
 
         level.instances[static_cast<std::size_t>(layer)].push_back(instance);
     }
+}
 
+// Appends `moby_classes` moby classes to `level`.
+inline void add_moby_classes(scene::LevelData& level, const SceneSize& size, int moby_classes) {
     // The moby classes: skinned spheres of size.moby_parts bands, one class per run of materials.
     for (int n = 0; n < moby_classes; ++n) {
         const std::uint32_t model = add_sphere(
@@ -335,10 +346,13 @@ inline scene::LevelData make_level(const SceneSize& size) {
         );
         level.moby_classes[n] = {model, false};
     }
+}
 
+// Sets the sun, the background and the bounds of `level`.
+inline void add_sun(scene::LevelData& level) {
     // The sun: light set 0's colour A and its direction, down and to the side (the layout of
     // LevelData::light_sets: colour A, direction A, colour B, direction B per set).
-    level.light_sets.assign(16 * 16, 0.0f);
+    level.light_sets.assign(std::size_t{16} * 16, 0.0f);
     level.light_sets[0] = level.light_sets[1] = level.light_sets[2] = 0.8f;
     level.light_sets[4] = 0.4f;
     level.light_sets[5] = 0.3f;
@@ -347,6 +361,27 @@ inline scene::LevelData make_level(const SceneSize& size) {
     // The bounds of the walk (walk_over): the square the instances stand on, the far ones past it.
     level.bounds_min = {-kLevelSide * 0.5f, -kLevelSide * 0.5f, -30.0f};
     level.bounds_max = {kLevelSide * 0.5f, kLevelSide * 0.5f, 30.0f};
+}
+
+// Returns the level the size `size` asks for: terrain, the static instances, the moby classes
+// (their instances are live, set each frame: moby_tick), the textures and a sun.
+inline scene::LevelData make_level(const SceneSize& size) {
+    scene::LevelData level;
+    Random random(size.seed);
+
+    level.level = 1;
+    level.dir = "synthetic";
+    add_textures(level, size, random);
+
+    // The materials: the static meshes' first, then the moby classes', each on a texture of its own
+    // while there are textures, every tenth static one a cutout and every seventeenth blended.
+    const int moby_classes = std::max(1, (size.textures - size.materials) / size.moby_parts);
+
+    add_materials(level, size, moby_classes);
+    add_terrain(level, size);
+    add_static_instances(level, size, random);
+    add_moby_classes(level, size, moby_classes);
+    add_sun(level);
 
     return level;
 }
@@ -360,19 +395,26 @@ struct MobyFrame {
     std::vector<scene::LevelScene::JointColumns> palette;  // Every moby's joints, in order.
 };
 
-// Returns the mobys of `level` at `tick` (a fraction of a tick between two): each walks a circle of
-// its own and bends its joints, one in ten blended at half alpha. The same tick gives the same
-// state, so a frame's mobys depend on its tick alone.
-inline MobyFrame moby_tick(const scene::LevelData& level, const SceneSize& size, double tick) {
-    MobyFrame frame;
-    // The class models in key order: an extracted level's class ids are not 0..N-1.
+// Returns the class models of `level` in key order: an extracted level's class ids are not 0..N-1.
+inline std::vector<std::uint32_t> moby_class_models(const scene::LevelData& level) {
     std::vector<std::uint32_t> models;
+
+    models.reserve(level.moby_classes.size());
 
     // One model a class.
     for (const auto& [id, cls] : level.moby_classes) {
         models.push_back(cls.first);
     }
 
+    return models;
+}
+
+// Returns the mobys of `level` at `tick` (a fraction of a tick between two): each walks a circle of
+// its own and bends its joints, one in ten blended at half alpha. The same tick gives the same
+// state, so a frame's mobys depend on its tick alone.
+inline MobyFrame moby_tick(const scene::LevelData& level, const SceneSize& size, double tick) {
+    MobyFrame frame;
+    const std::vector<std::uint32_t> models = moby_class_models(level);
     const auto classes = static_cast<int>(models.size());
 
     // Nothing to place without a moby class.
@@ -590,7 +632,7 @@ struct Picture {
 
 // Returns picture `index` of a run with `between` pictures between two ticks.
 inline Picture picture(std::uint64_t index, int between) {
-    const auto per_tick = static_cast<std::uint64_t>(between + 1);
+    const std::uint64_t per_tick = static_cast<std::uint64_t>(between) + 1;
     const std::uint64_t step = index % per_tick;
     Picture out;
 
