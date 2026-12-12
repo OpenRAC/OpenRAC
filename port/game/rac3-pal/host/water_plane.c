@@ -366,6 +366,7 @@ static void point_at(const Plane* p, const Row* row, float x, float y, Point* ou
 static float view_opened(float* taller) {
     static const unsigned char* fix;
 
+    /* The fix's switch is looked up once. */
     if (!fix) {
         fix = openrac_game_fix("fix_wide_liquids");
     }

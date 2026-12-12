@@ -75,6 +75,7 @@ static void skip_unbounded_mobys(void) {
         return;
     }
 
+    /* Each moby of the table. */
     for (gaddr m = first; m < end; m += MOBY_SIZE) {
         /* Only a moby the query would test: one with collision. */
         if (GREF(uint32_t, m + MOBY_COLLISION) != 0 && unbounded(m)) {

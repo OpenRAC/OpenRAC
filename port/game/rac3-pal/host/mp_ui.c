@@ -1087,6 +1087,7 @@ static int room_start(int mgr, int* event) {
 static int screen_log_on(void) {
     static int on = -1;
 
+    /* Read once, on the first call. */
     if (on < 0) {
         const char* env = openrac_env_string("OPENRAC_RAC3_MP_SCREENS");
 
@@ -1096,9 +1097,11 @@ static int screen_log_on(void) {
     return on;
 }
 
+/* Writes the screen stack of `mgr` to stderr when it changed, while the log is on. */
 static void screen_log(int mgr) {
     static char last[160];
 
+    /* The log off: nothing to write. */
     if (!screen_log_on()) {
         return;
     }
@@ -1109,6 +1112,7 @@ static void screen_log(int mgr) {
     char line[160];
     int n = snprintf(line, sizeof line, "current %d popup %d ids", current, popup);
 
+    /* The id of each screen up to the top one, sixteen at most, while the line has room. */
     for (int32_t i = 0; i <= top && i < 16 && n < (int)sizeof line - 8; i++) {
         n += snprintf(
             line + n,
@@ -1118,9 +1122,11 @@ static void screen_log(int mgr) {
         );
     }
 
+    /* The current screen's focused widget, while the line has room. */
     if (current >= 0 && n < (int)sizeof line - 16) {
         const gaddr screen = GREF(gaddr, (gaddr)mgr + MGR_SCREENS + 4u * (gaddr)current);
 
+        /* A current screen that is set. */
         if (screen != 0) {
             snprintf(
                 line + n, sizeof line - (size_t)n, " focus %d", GREF(int32_t, screen + SCREEN_FOCUS)
@@ -1128,6 +1134,7 @@ static void screen_log(int mgr) {
         }
     }
 
+    /* Only a stack that changed is logged. */
     if (strcmp(line, last) != 0) {
         memcpy(last, line, sizeof last);
         fprintf(stderr, "[info] rac3: mp screens: %s\n", line);
@@ -1264,7 +1271,9 @@ static void keyboard_typing(int mgr) {
     const int up =
         top >= 0 && GREF(int32_t, (gaddr)mgr + MGR_IDS + 4u * (gaddr)top) == SCREEN_KEYBOARD;
 
+    /* The keyboard is not the top screen: typing ends. */
     if (!up) {
+        /* Typing was on: the host's text input is turned off. */
         if (typing) {
             typing = 0;
             openrac_game_text_input(0);
@@ -1283,10 +1292,12 @@ static void keyboard_typing(int mgr) {
     while (count < KEYBOARD_KEYS_MAX) {
         uint32_t code;
 
+        /* Nothing more typed this frame. */
         if (openrac_game_text_take(&code, 1) != 1) {
             break;
         }
 
+        /* Printable Latin-1, backspace, tab, return and escape: the keys the keyboard has. */
         if ((code >= 0x20u && code <= 0xFFu && code != 0x7Fu) || code == 8u || code == 9u
             || code == 10u || code == 0x1Bu) {
             codes[count++] = code;
@@ -1295,6 +1306,7 @@ static void keyboard_typing(int mgr) {
 
     GREF(int32_t, KEYBOARD_KEYS) = count;
 
+    /* Each key word, the unused ones cleared. */
     for (int i = 0; i < KEYBOARD_KEYS_MAX; i++) {
         GREF(uint32_t, KEYBOARD_KEYS + 4u + 4u * (gaddr)i) = i < count ? codes[i] : 0u;
     }
@@ -1400,6 +1412,7 @@ int mp_func_L39_005D69C0(int a0) {
  * list; with it, the staging room went back to the game's eight rows, without READY's status line
  * or the player's dialog). */
 int rac3_mp_ui_describe(const char* json, size_t size) {
+    /* No interface to describe into. */
     if (!make_ui()) {
         return 0;
     }
@@ -1407,6 +1420,7 @@ int rac3_mp_ui_describe(const char* json, size_t size) {
      * a scoreboard of its own is the server's description's alone. */
     openrac_mp_ui* alone = openrac_mp_ui_create();
 
+    /* A description that cannot be read is refused. */
     if (alone == NULL || !openrac_mp_ui_describe(alone, json, size)) {
         openrac_mp_ui_destroy(alone);
         return 0;
@@ -1425,6 +1439,7 @@ int rac3_mp_ui_describe(const char* json, size_t size) {
         g_vanilla = openrac_mp_ui_describe(g_ui, vanilla, length);
     }
 
+    /* A description the interface refuses over the vanilla one is refused. */
     if (!openrac_mp_ui_describe_over(g_ui, json, size)) {
         return 0;
     }
@@ -1452,9 +1467,11 @@ static void printable_text(const char* text, char* out, size_t size) {
     size_t n = 0;
     const unsigned char* p = (const unsigned char*)text;
 
+    /* Each byte of the text, while `out` has room. */
     while (*p != 0 && n + 1 < size) {
         const unsigned c = *p++;
 
+        /* ASCII: as it is, a control character a space. */
         if (c < 0x80) {
             out[n++] = (c >= 0x10 && c != 0x7F) ? (char)c : ' ';
             continue;
@@ -1467,6 +1484,7 @@ static void printable_text(const char* text, char* out, size_t size) {
 
         out[n++] = c == 0xC3 && (*p & 0xC0) == 0x80 ? LATIN1_LETTERS[*p & 0x3F] : '?';
 
+        /* The character's continuation bytes are passed over. */
         while ((*p & 0xC0) == 0x80) {
             p++;
         }
@@ -1480,6 +1498,7 @@ static void printable_text(const char* text, char* out, size_t size) {
 int rac3_mp_ui_news(int n, char* out, size_t size) {
     const char* text = g_ui != NULL && !g_vanilla ? openrac_mp_ui_text(g_ui, n) : NULL;
 
+    /* Past the last text, or the vanilla screens: no more texts. */
     if (text == NULL) {
         return 0;
     }

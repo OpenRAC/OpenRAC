@@ -128,6 +128,7 @@ static __inline__ float cvtws_asm(float x) {
 
     u.f = x;
 
+    /* Exponent 255, a number past 2^31 to the EE: saturated by its sign. */
     if ((u.i & 0x7F800000) == 0x7F800000) {
         u.i = u.i < 0 ? -2147483647 - 1 : 2147483647;
         return u.f;
@@ -196,6 +197,7 @@ static __inline__ float vu0_times(float a, float b) {
     x.f = a;
     y.f = b;
 
+    /* A factor with exponent 0: a zero with the sign of the two. */
     if ((x.u & 0x7F800000u) == 0 || (y.u & 0x7F800000u) == 0) {
         p.u = (x.u ^ y.u) & 0x80000000u;
         return p.f;

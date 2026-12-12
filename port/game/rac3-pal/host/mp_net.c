@@ -2027,10 +2027,12 @@ static void lobby_reply_news(void) {
     char texts[1 + 8][1000];
     int count = 0;
 
+    /* The lobby's texts, at most nine, the empty ones left out. */
     for (int n = 0; count < 9 && rac3_mp_ui_news(n, texts[count], sizeof texts[0]); n++) {
         count += texts[count][0] != 0;
     }
 
+    /* One entry a text, the last marked as the list's end. */
     for (int i = 0; i < count; i++) {
         lobby_start(reply, r, lobby.news_req, M_SUCCESS);
         put32(reply + 0x1C, i + 1);
@@ -2039,6 +2041,7 @@ static void lobby_reply_news(void) {
         lobby_push(r->reply_cls, r->reply_type, reply, r->size);
     }
 
+    /* No text at all: the game's NoResult. */
     if (count == 0) {
         lobby_start(reply, r, lobby.news_req, M_NO_RESULT);
         lobby_push(r->reply_cls, r->reply_type, reply, r->size);
@@ -2053,22 +2056,28 @@ static void lobby_reply_news(void) {
 static void lobby_give_up(int server_gone) {
     const int64_t now = host_ms();
 
+    /* A game list request waiting past LIST_GIVE_UP_MS: the list last known. */
     if (lobby.list_waiting && (server_gone || now - lobby.list_ms >= LIST_GIVE_UP_MS)) {
         lobby_reply_list();
     }
 
+    /* A join waiting past PARTY_GIVE_UP_MS: a game not found. */
     if (lobby.join_waiting && (server_gone || now - lobby.join_ms >= PARTY_GIVE_UP_MS)) {
         lobby_reply_join(M_GAME_NOT_FOUND, get32(lobby.join_req + 0x28));
     }
 
+    /* A create waiting past PARTY_GIVE_UP_MS: a create that failed. */
     if (lobby.create_waiting && (server_gone || now - lobby.create_ms >= PARTY_GIVE_UP_MS)) {
         lobby_reply_create_failed();
     }
 
+    /* A news request waiting past NEWS_WAIT_MS: the texts known so far. */
     if (lobby.news_waiting && (server_gone || now - lobby.news_ms >= NEWS_WAIT_MS)) {
         lobby_reply_news();
     }
 
+    /* A login waiting past LOGIN_GIVE_UP_MS, or a direct login whose server went: a failed login.
+     * */
     if (lobby.login_waiting
         && ((server_gone && net_login.direct) || now - lobby.login_ms >= LOGIN_GIVE_UP_MS)) {
         lobby_reply_login(M_LOGIN_FAILED);
@@ -2077,6 +2086,8 @@ static void lobby_give_up(int server_gone) {
      * game server's PACKET_REGIONS that never came back. */
     const int64_t cities_wait = lobby.watching ? CITIES_WATCH_MS : CITIES_GIVE_UP_MS;
 
+    /* A city list waiting past its wait, or a direct login's whose server went: the cities known.
+     * */
     if (lobby.locations_waiting
         && ((server_gone && net_login.direct) || now - lobby.locations_ms >= cities_wait)) {
         lobby_reply_locations();
@@ -4051,6 +4062,7 @@ static void on_frame(int id, reader* r) {
 
                 srv.ui_answered = 1;
 
+                /* A news request that waited for the description is answered now. */
                 if (lobby.news_waiting) {
                     lobby_reply_news();
                 }
@@ -4215,6 +4227,7 @@ static void srv_lost(int greeted) {
     net_login.region = -1;
     lobby_give_up(1);
 
+    /* A server that had greeted: told it was lost, once a loss. */
     if (greeted) {
         told_unanswered = 0;
         rac3_mp_ui_notice(
@@ -5370,6 +5383,7 @@ int mp_func_0018E628(int a0, int a1) {
 int mp_func_00195010(void) {
     const int r = mp_func_00195010__game();
 
+    /* Each of the eight records. */
     for (gaddr i = 0; i < 8; i++) {
         rac3_mp_profile_camera_defaults(NET_PROFILES + 0x1F0u * i);
     }

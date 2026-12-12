@@ -545,6 +545,7 @@ uint32_t rac3_mp_wide_address(uint32_t address, int table) {
 static gaddr sens_banks(void) {
     static gaddr ext;
 
+    /* Made on first use, cleared. */
     if (ext == 0) {
         ext = openrac_guest_static(SENS_BYTES);
         memset(G(ext), 0, SENS_BYTES);
@@ -565,6 +566,8 @@ static uint32_t sens_offset(uint32_t slot, uint32_t row) {
  * row * 0x20, summed before the base is added): a rowoff site. Slots 8-23 go to the port's banks,
  * the others are the game's sum. */
 uint32_t rac3_mp_wide_rowoff(uint32_t slot4, uint32_t row32) {
+    /* Slots 0-7 and past 23, a slot or row not on its boundary, and rows past the three tables are
+     * the game's own sum. */
     if (slot4 < WIDE_GAME * 4u || slot4 >= WIDE_MAX * 4u || (slot4 & 3u) != 0 || row32 > 2 * 0x20u
         || (row32 & 0x1Fu) != 0) {
         return slot4 + row32;
@@ -580,12 +583,14 @@ uint32_t rac3_mp_wide_rowoff(uint32_t slot4, uint32_t row32) {
 uint32_t rac3_mp_wide_rowptr(uint32_t ptr) {
     const uint32_t rel = ptr - SENS_TABLES;
 
+    /* Not a slot's first entry in the three tables: the game's own address. */
     if (rel >= 3 * 0x60u || (rel & 3u) != 0) {
         return ptr;
     }
 
     const uint32_t table = rel / 0x60u, slot = rel % 0x60u / 4u;
 
+    /* Slots 0-7, and any past 23, stay in the game's own tables. */
     if (slot < WIDE_GAME || slot >= WIDE_MAX) {
         return ptr;
     }

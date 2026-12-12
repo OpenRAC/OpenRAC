@@ -1456,35 +1456,41 @@ static void warp_begin(void) {
     openrac_frame_wide(1);
 }
 
+/* Ends a warp's drawing: back to the screen's 2D pixels. */
 static void warp_end(void) {
     anchor_at(rac3_ui2d_level().cursor);
     openrac_frame_wide(0);
 }
 
+/* Wraps screen_warp_draw, the Shock Blaster's flash, drawn over the whole window. */
 void func_L01_0036DB78(gaddr buf, int tex, int alpha, float a, float b, float c, float d) {
     warp_begin();
     func_L01_0036DB78__game(buf, tex, alpha, a, b, c, d);
     warp_end();
 }
 
+/* Wraps the Shock Cannon's shot's warp, drawn over the whole window. */
 void func_L01_00389810(gaddr position, int tex, int alpha, float a, float b, float c, float d) {
     warp_begin();
     func_L01_00389810__game(position, tex, alpha, a, b, c, d);
     warp_end();
 }
 
+/* Wraps the Nitro Eruptor's blast's warp, drawn over the whole window. */
 void func_L01_0038CE18(gaddr position, int tex, int alpha, float a, float b, float c, float d) {
     warp_begin();
     func_L01_0038CE18__game(position, tex, alpha, a, b, c, d);
     warp_end();
 }
 
+/* Wraps the RY3NO's warp, drawn over the whole window. */
 void func_L01_00382578(int a0, int a1, int alpha) {
     warp_begin();
     func_L01_00382578__game(a0, a1, alpha);
     warp_end();
 }
 
+/* Wraps level 20's copy of the warp, drawn over the whole window. */
 void func_L20_003D7220(gaddr position, int tex, int alpha, float a, float b, float c, float d) {
     warp_begin();
     func_L20_003D7220__game(position, tex, alpha, a, b, c, d);

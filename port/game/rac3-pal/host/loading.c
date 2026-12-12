@@ -257,6 +257,7 @@ typedef struct LapPicker {
  * leaves at least two to pick from, so the picker's wish for a lap other than the one playing is
  * always met. A deviation from the game, which picks among all four on every flight. */
 static int pick_without_galaxy(const LapPicker* p, int (*pick)(void)) {
+    /* A copy whose places are not known: the game's own pick. */
     if (p->count == 0 || p->excluded == 0 || p->played == 0 || p->values == 0) {
         return pick(); /* a release whose copy is not paired (NTSC-U's levels) */
     }
@@ -264,6 +265,8 @@ static int pick_without_galaxy(const LapPicker* p, int (*pick)(void)) {
     const int count = GREF(int32_t, p->count);
     const int excluded = GREF(int32_t, p->excluded);
 
+    /* A lap count the galaxy's lap is not in, or more than the marks, or marks outside the RAM: the
+     * game's own pick. */
     if (count <= GALAXY_LAP || count > LAP_MARKS
         || p->played + LAP_MARKS > openrac_guest_ram_size) {
         return pick();
@@ -271,13 +274,17 @@ static int pick_without_galaxy(const LapPicker* p, int (*pick)(void)) {
 
     int open = 0;
 
+    /* The unmarked laps the picker could take, not counting the left-out one and the galaxy's. */
     for (int i = 0; i < count; i++) {
+        /* A lap the picker could still take. */
         if (i != excluded && i != GALAXY_LAP && GREF(uint8_t, p->played + (gaddr)i) == 0) {
             open++;
         }
     }
 
+    /* None left: the marks are cleared first, as the picker would clear them. */
     if (open == 0) {
+        /* Every mark, as the picker's reset clears ten. */
         for (int i = 0; i < LAP_MARKS; i++) {
             GREF(uint8_t, p->played + (gaddr)i) = 0;
         }
@@ -287,6 +294,7 @@ static int pick_without_galaxy(const LapPicker* p, int (*pick)(void)) {
 
     GREF(uint8_t, p->played + GALAXY_LAP) = 1;
 
+    /* The marks as they were before the pick, to find the lap it marks. */
     for (int i = 0; i < LAP_MARKS; i++) {
         before[i] = GREF(uint8_t, p->played + (gaddr)i);
     }
@@ -294,7 +302,9 @@ static int pick_without_galaxy(const LapPicker* p, int (*pick)(void)) {
     const int value = pick();
     int picked = -1;
 
+    /* The lap whose mark the pick set is the one picked. */
     for (int i = 0; i < count; i++) {
+        /* A mark that was not there before. */
         if (before[i] == 0 && GREF(uint8_t, p->played + (gaddr)i) != 0) {
             picked = i;
         }
@@ -323,6 +333,7 @@ int func_L01_004D8360__game(void);
 
 /* A planet's own flight never plays the galaxy's lap. */
 int func_L01_004D8360(void) {
+    /* Not the ship's flight: the game's own pick. */
     if (GREF(int16_t, LOADING_VALUE) != LOADING_SHIP) {
         return func_L01_004D8360__game();
     }
@@ -349,6 +360,7 @@ int func_003BDD38__frontbin__game(void);
  * (0x003BDD38), both on the boot program's laps. A New Game's flight keeps the game's pick, the
  * galaxy's lap among them, its way into Veldin; a loaded save's never plays it. */
 static int front_end_lap(int (*pick)(void), const char* name) {
+    /* A New Game's flight keeps the game's pick, the galaxy's lap among them. */
     if (GREF(int32_t, FRONT_END_LEVEL_NEXT) == NEW_GAME_LEVEL) {
         return pick();
     }
@@ -364,10 +376,12 @@ static int front_end_lap(int (*pick)(void), const char* name) {
     return pick_without_galaxy(&boot, pick);
 }
 
+/* The boot program's picker, for the flight leaving the front end. */
 int func_003BE0F0(void) {
     return front_end_lap(func_003BE0F0__game, "the boot program's");
 }
 
+/* Frontbin's picker, for the flight leaving the front end. */
 int func_003BDD38__frontbin(void) {
     return front_end_lap(func_003BDD38__frontbin__game, "frontbin's");
 }
