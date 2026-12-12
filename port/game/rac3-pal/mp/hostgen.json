@@ -839,6 +839,7 @@
       "func_L39_00591BA0": "int (int)",
       "func_L39_00591F98": "int (int, int, float)",
       "func_L39_00689F00": "int (int, int, int, int, float, float, float, float, float)",
+      "func_L39_0068A4A8": "int (int, int, int, int, float, float, float, float)",
       "func_L39_00688340": "int (int, int, int)",
       "func_L39_0068B2F8": "int (int, int, int)",
       "func_L39_00682028": "int (int, int)",
