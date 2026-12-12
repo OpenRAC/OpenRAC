@@ -1240,6 +1240,17 @@ void savestate_restored(std::uint64_t tick) {
     pacing.first_pending = false;
 }
 
+void program_replaced(std::uint64_t tick) {
+    // No window yet: nothing kept from the old program's frames.
+    if (!g) {
+        return;
+    }
+
+    forget_render_work();
+    forget_level(tick);
+    forget_frame_pictures();
+}
+
 void water_explosion(const float* position, float radius, float strength) {
     // No level drawn, no position, or the frame's impulses are full.
     if (!g || g->loaded < 0 || !position

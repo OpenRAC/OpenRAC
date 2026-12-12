@@ -693,6 +693,18 @@ void set_motors(int port, bool small, std::uint8_t large) {
     }
 }
 
+void set_typing(bool on) {
+    // With no window open there is no keyboard to type with.
+    if (g) {
+        g->input.set_typing(on);
+    }
+}
+
+int take_typed(std::uint32_t* codes, int max) {
+    // With no window open nothing was typed.
+    return g ? g->input.take_typed(codes, max) : 0;
+}
+
 void set_mod_motors(const void* owner, int port, bool small_motor, std::uint8_t large_motor) {
     // With no window open there is no input to change.
     if (g) {

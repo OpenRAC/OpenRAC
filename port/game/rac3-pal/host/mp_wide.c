@@ -477,27 +477,58 @@ uint32_t rac3_mp_wide_address(uint32_t address, int table) {
     return wide_extension(table) + rel - native * stride;
 }
 
-/* The offset an address of a [row][slot] table of the game's has from the table's first entry:
- * the profile's three sensitivity tables (D_001A58D0, D_001A5930, D_001A5990: three rows of eight
- * words, 0x60 bytes each, one after the other). SLOT4 is the slot * 4 and ROW32 the row * 0x20,
- * which the game adds before it adds the table. A slot of 8 to 23 cannot be told from a slot of
- * a later row by the address alone, so the sum is formed here: slots 8 and up go to a region of
- * the port's, a row of 0x120 bytes (three tables 0x60 apart, 0x40 bytes of slots each), as an
- * offset from the first table. The others are the game's sum. */
-#define SENS_ROW 0x120u
-#define SENS_BYTES (3 * SENS_ROW)
+/* The profile's three sensitivity tables (D_001A58D0, D_001A5930, D_001A5990: [row][slot] tables
+ * of three rows of eight words, 0x60 bytes each, one after the other: 0x120 bytes). A slot of 8 to
+ * 23 cannot be told from a slot of a later row by the address alone, so the port steps in where the
+ * game forms one. Slots 8 and up live in two banks of the port's, each laid out as the game's
+ * 0x120 bytes (slots 8-15 in the first, 16-23 in the second): a table's row is 0x20 bytes on in
+ * its bank, as in the game's, so code that walks the rows from a slot's first entry stays in the
+ * slot's bank. */
+#define SENS_TABLES RAC3_MADDR(0x001A58D0u)
+#define SENS_BANK 0x120u
+#define SENS_BYTES (2 * SENS_BANK)
 
-uint32_t rac3_mp_wide_rowoff(uint32_t slot4, uint32_t row32) {
+static gaddr sens_banks(void) {
     static gaddr ext;
-    if (slot4 < WIDE_GAME * 4u || slot4 >= WIDE_MAX * 4u || row32 > 2 * 0x20u) {
-        return slot4 + row32;
-    }
     if (ext == 0) {
         ext = openrac_guest_static(SENS_BYTES);
         memset(G(ext), 0, SENS_BYTES);
     }
-    return (uint32_t)(ext + row32 / 0x20u * SENS_ROW + (slot4 - WIDE_GAME * 4u)
-                      - RAC3_MADDR(0x001A58D0u));
+    return ext;
+}
+
+/* Slot SLOT's word of row ROW in the port's banks, as an offset from the first table's base. */
+static uint32_t sens_offset(uint32_t slot, uint32_t row) {
+    const uint32_t extra = slot - WIDE_GAME;
+    return (uint32_t)(sens_banks() + extra / WIDE_GAME * SENS_BANK + row * 0x20u
+                      + extra % WIDE_GAME * 4u - SENS_TABLES);
+}
+
+/* The offset of an address the game forms as a table's base + SLOT4 + ROW32 (the slot * 4 and the
+ * row * 0x20, summed before the base is added): a rowoff site. Slots 8-23 go to the port's banks,
+ * the others are the game's sum. */
+uint32_t rac3_mp_wide_rowoff(uint32_t slot4, uint32_t row32) {
+    if (slot4 < WIDE_GAME * 4u || slot4 >= WIDE_MAX * 4u || (slot4 & 3u) != 0 || row32 > 2 * 0x20u
+        || (row32 & 0x1Fu) != 0) {
+        return slot4 + row32;
+    }
+    return sens_offset(slot4 / 4u, row32 / 0x20u);
+}
+
+/* A slot's first entry (row 0) of one of the three tables, which the game forms as the table's
+ * base + slot * 4 and then walks the rows from 0x20 at a time (level 39's 00661988, 00661A40 and
+ * 00666518, every map's copy): a rowptr site. Knowing the row is 0, the slot and the table follow
+ * from the address; slots 8-23 go to the port's banks. */
+uint32_t rac3_mp_wide_rowptr(uint32_t ptr) {
+    const uint32_t rel = ptr - SENS_TABLES;
+    if (rel >= 3 * 0x60u || (rel & 3u) != 0) {
+        return ptr;
+    }
+    const uint32_t table = rel / 0x60u, slot = rel % 0x60u / 4u;
+    if (slot < WIDE_GAME || slot >= WIDE_MAX) {
+        return ptr;
+    }
+    return SENS_TABLES + table * 0x60u + sens_offset(slot, 0);
 }
 
 /* A byte array of eight on a function's stack, indexed by slot (the damage a hero's attackers did,

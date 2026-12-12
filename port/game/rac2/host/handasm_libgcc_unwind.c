@@ -14,10 +14,12 @@
  * contains it. */
 #include "openrac/guest.h"
 
+/* Reports that the entry at `site` was reached. */
 static void reached(openrac_reach_site* site) {
     openrac_guest_reach(site);
 }
 
+/* Reports a reach of __sjthrow. */
 void func_00120528(void) {
     static openrac_reach_site site =
         {"func_00120528",
@@ -28,6 +30,7 @@ void func_00120528(void) {
     reached(&site);
 }
 
+/* Reports a reach of this landing point in __sjthrow. */
 void func_001205E0(void) {
     static openrac_reach_site site =
         {"func_001205E0",
@@ -38,6 +41,7 @@ void func_001205E0(void) {
     reached(&site);
 }
 
+/* Reports a reach of this landing point in __sjpopnthrow. */
 void func_00120748(void) {
     static openrac_reach_site site =
         {"func_00120748",
@@ -48,6 +52,7 @@ void func_00120748(void) {
     reached(&site);
 }
 
+/* Reports a reach of this landing point in __throw. */
 void func_00120FA4(void) {
     static openrac_reach_site site =
         {"func_00120FA4",
@@ -58,6 +63,7 @@ void func_00120FA4(void) {
     reached(&site);
 }
 
+/* Reports a reach of this landing point in __rethrow. */
 void func_0012118C(void) {
     static openrac_reach_site site =
         {"func_0012118C",
@@ -68,6 +74,7 @@ void func_0012118C(void) {
     reached(&site);
 }
 
+/* Reports a reach of func_0012FEC0's shared epilogue. */
 void func_00130004(void) {
     static openrac_reach_site site =
         {"func_00130004",

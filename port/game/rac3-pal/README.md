@@ -42,9 +42,46 @@ as lumps (`lumps/`), `sectors.tsv` (the map the game reads its sectors by), the 
 I5BOOTN.ELF's records unpacked (`programs/*.records`, which LoadExecPS2 copies in: `host/exec.c`),
 `buildinfo.json`, and the image, which only the level tools read;
 *Build the game* runs `tools/build_port.py rac3-pal --disc {disc}`; *Get the levels ready* reads
-the levels into `assets/port/rac3/pal` (`levels-17.json`), and *Play* runs
+the levels into `assets/port/rac3/pal` (`levels-20.json`), and *Play* runs
 `openrac-rac3-pal --data {data} --window --levels {root}/assets/port/rac3/pal` after a warning that
 the port is early. The game draws a level's world from them ([Drawing the levels](#drawing-the-levels)).
+
+### In an installed launcher
+
+An installer's copy (CI's `launcher.yml`, `tools/bundle_standalone.py`) carries both programs built
+without the disc, as Going Commando's once were: the functions the decompilation has only in
+assembly are called through slots (`asm_interface.json` and `mp/asm_interface.json`, hostgen's
+`asmext.py`). Once the game is set up from the disc, *Build the game from your disc*
+(`tools/asm_part.py build rac3-pal`) translates them from the player's disc with the copy's Python
+(`asmdev.py`, from the programs the build pickled) and compiles them with the Zig it carries
+(`tools/part-zig`: its Clang and lld) into one library for both programs,
+`<data>/asm-part/<tag>/libopenrac-rac3-pal-part.dll` (`.so` on Linux, `.dylib` on macOS). The tag
+names the kit and tools it was built from, so another launcher version builds its own; *Play*
+waits for it and passes it to the game (`--asm-part`). Nothing of the disc is in the installer.
+The part is compiled with the free headers in Zig's release and links no C library: its
+functions stay hidden, and it fills each program's slots by name through the one function the
+program exports for it (`<prefix>openrac_asm_fill`). On Windows a program exports only what its
+`asm_part_exports.def` names (a PE file holds at most 65,535 names: too few to export each slot
+of the multiplayer program and what its translations call). Android's APK does not carry Up Your
+Arsenal yet.
+
+After a sync that changes what the asm stage sees, or a change to hostgen.json's `"asm"`, write
+both interfaces again with the disc (each hostgen.json in turn, `mp/hostgen.json` with
+`mp/asm_interface.json`):
+
+```sh
+python3 port/tools/hostgen/hostgen.py --game port/game/rac3-pal/hostgen.json \
+    --source games/rac3/decomp --out <work> --retail-image <iso> \
+    --asm-interface-out port/game/rac3-pal/asm_interface.json
+```
+
+Each interface holds a fingerprint of the program it was written from and of the `"asm"`
+settings (`"program"`): a build without the disc stops when either is no longer that one, so CI
+says when they are stale. It also carries the parameters the asm stage gives a function with C
+(`"extra"`, read from the disc's code), so the build without the disc writes the same C.
+Then write the `asm_part_exports.def` files again from a Windows build without the disc:
+`tools/asm_part.py kit rac3-pal --build <build> --out <kit> --zig <zig>`, then
+`tools/asm_part.py exports rac3-pal --disc <iso> --kit <kit> --out <work>` (names only).
 
 `OPENRAC_RAC3_CHAINS=N` prints the VIF codes of the first N display lists and the front end's
 state words (mode, boot state, boot screen, the pad's held and pressed buttons) each frame.
@@ -153,7 +190,11 @@ The menus' level is the multiplayer program's own copy of the front end's routin
 (the catalogue's frontbin rows at level 39's places, frontbin's font print `func_0038E7E8` at
 `0x00592238`) is wrapped in `host/ui2d.c` (list cursor `0x0024CAD0`), its KickVif0Chain and WAD decompressor are the
 boot program's host C (`host/mp.c`), and the window draws its picture as the 2D path alone
-(`profile.cpp` `level_is_menus`). The menus run and take the pad: the network notice, LOCAL PLAY's
+(`profile.cpp` `level_is_menus`). The few mobys the menus draw (the profile editor's skin
+preview, `func_L39_006B7EB0`: the skin and the gun in its hand) go through level 39's MobyProc,
+which is the maps' (`host/mp_maps.c`, `mp/libraries.tsv`): drawn natively with the camera the menu
+set. Run as the game's, it built VU1 packets the port does not draw, and the preview's box stayed
+empty. The menus run and take the pad: the network notice, LOCAL PLAY's
 CREATE GAME page and its options, and EXIT MULTIPLAYER, which starts `SCES_524.56` again through
 its boot screens to the main menu (`menus.py`'s `multiplayer` route).
 
@@ -217,7 +258,15 @@ light left lit, a remote sniper shot stopped by a thin wall the shooter's client
 Metropolis's base flag, and the net clock's stalls (turrets waiting on a remote state, a late
 player dropped, the local player stalled on a silent host, a remote shot run at the sender's
 time). The Horizon Private Server project fixed the same bugs for the console; we read its work
-for reference only (CREDITS.md). `OPENRAC_RAC3_MP_STOCK=1` runs the stock code,
+for reference only (CREDITS.md). Three more are the player's game fixes (`differences.json`, on by
+default): `fix_mp_input_delay` (the console's own players' pads read 5 ticks late, 2 with three or
+four players on the console: the pad's reader keeps seven samples and the player's constructor
+sets the delay; in Bakisi Isles a right-stick turn started 7 ticks after the press, 2 with the
+fix, the scripted-press path's own), `fix_mp_camera_ease` (the right-stick turn's steps three
+times as large: 5 ticks to full tilt's speed, 15 before) and `fix_mp_camera_profile` (a new
+profile in lock-strafe with the camera's movements normal, not third person and inverted; a
+camera setting changed in a match's pause menu written into the player's profile, where the next
+match's setup copies it from). `OPENRAC_RAC3_MP_STOCK=1` runs the stock code,
 `OPENRAC_RAC3_MP_FIXES_LOG=1` logs each fix as it acts.
 
 ### Online play
@@ -366,7 +415,9 @@ vertical blank callback (`func_0013D208`).
   with the view tests opened as far as the picture is wider (the cull matrix at the camera block's
   +0x100, the clip constants at the view context's +0x2C0; game fix `fix_wide_liquids`); each list's
   count and tables are read from the loaded level's copy of its runner's instructions. MobyProc's
-  drawn test is opened the same way (`fix_wide_moby_effects`). Each callback's argument is the owner
+  drawn test is opened the same way (`fix_wide_moby_effects`), and the sphere test while the
+  nanotech cluster's update runs (`func_L01_00302118`, the orb on a nanotech crate, which registers
+  its draw only when in view: `fix_wide_nanotech_orbs`). Each callback's argument is the owner
   of the world quads it draws, and each quad has an id from its callback, owner and order, so a frame
   between ticks moves it. `port/game/rac3/differences.json` lists the fixes.
 
@@ -385,7 +436,7 @@ vertical blank callback (`func_0013D208`).
 | `headers/vu0.h` | the vector-library helpers of the decompilation's `include/vu0.h` (asm Clang refuses) in C, read in its place (hostgen.json `headers`) |
 | `host/trig.c`, `host/vu0.c` | VU0 cos/sin (the host's for now) and sceVu0UnitMatrix |
 | `host/ui2d.c` | the 2D layer's routines, wrapped as Going Commando's (rac2/host/ui2d.c): boxes, glyph quads, turned sprites, ring segments, the font's glyphs (drawn from its distance field) and the menus' Widget3D sprites become window records; the levels' copies of them too (below) |
-| `host/mp_ui.c` | the native multiplayer screens over level 39's lobby ([MULTIPLAYER_UI.md](../../../docs/port/MULTIPLAYER_UI.md)): the game lists, the staging room's players and the scoreboard (the port's room's), and the player's own dialog, drawn with the game's own print, colours, highlight bar and sounds; a game list's choice made through the game's own cursor and Cross |
+| `host/mp_ui.c` | the native multiplayer screens over level 39's lobby ([MULTIPLAYER_UI.md](../../../docs/port/MULTIPLAYER_UI.md)): the game lists, the staging room's players and the scoreboard (the port's room's), and the player's own dialog, drawn with the game's own print, colours, highlight bar and sounds; a game list's choice made through the game's own cursor and Cross; and the player's keyboard typing into the game's on-screen keyboard (the USB keyboard's keys it reads, `D_L39_0024D158`) |
 | `host/mp_room.c` | the online room, the port's own (up to 24 players): members from the server's party, each player's name, clan, team, skin and READY, the host's START, the countdown and the results; the host's room writes the settings object the map reads, and answers level 39's slot update and slot searches ([rac3-mp-wide-rooms.md](../../../docs/handoff/notes/rac3-mp-wide-rooms.md) section 9) |
 | `host/hud.c` | the level HUD's sprites as records, and its slots out at the picture's sides with "HUD: Edges" (Going Commando's rac2/host/hud.c) |
 | `host/chain_census.c` | `OPENRAC_RAC3_CHAINS` (a rough census: it reads image data inside DIRECT as VIF codes) |
@@ -671,7 +722,19 @@ stars and galaxy (below). (18) marks the tie materials the game blends opaque wh
 alpha (ALPHA_1 0x20, Cs; glTF extras `"opaque"`, `extractor/ties.py`), which the window draws solid
 where a picture below full alpha would make a material part-transparent: the Galactic Rangers'
 dropship on Veldin is three ties (6759, 6760 and 6762, moved with it by the game and drawn with the
-mobys) whose hull pictures are at alpha 0x0B to 0x1E, and it was see-through.
+mobys) whose hull pictures are at alpha 0x0B to 0x1E, and it was see-through. (19) adds the moby
+classes' other palettes (manifest `"moby_palettes"`, `extractor/moby_class.py` `class_palettes`):
+a class's header byte 0xB counts its textures and the palettes of each, and a moby with +0x7E bit 7
+set is drawn with palette (+0x7E >> 4) & 7, which MobyProc uploads over the textures' CLUTs. The
+multiplayer troopers (class 4255 and its part 4254) pick their team's each frame: 0 blue, 1 red,
+2 grey (unclaimed). The window draws such a moby with a copy of its class's model wearing that
+palette's pictures (`scene/level.cpp` `read_moby_palettes`, `profile.cpp` `moby_palette`); the
+export had palette 0 alone, and every trooper was blue. (20) adds the bangles of the classes he
+holds (`level.items`, from the item banks), as the level classes' (9): a gun draws parts by its
+level through its bangle word (+0x7C), which `profile.cpp` `add_drawn_parts` draws as classes
+100000 + class * 16 + bangle. The Shock Blaster (class 6243) sets it to 2 at V2 and 3 at V3 and V4
+(`shock_blaster_update`, Veldin's `func_L01_0036B670`), and the export had no such classes for the
+held guns, so from V2 its front prongs were missing; twelve other guns' classes have bangles too.
 
 ## The loading screen
 
@@ -794,6 +857,11 @@ routine (Veldin's `0x00408AAC` after its setup `0x00407588`):
   percent at +0x44 (`func_L02_00310368`), not the level's fog: the strip program's fog line (VU
   `0x3AC`..`0x3AF`) is uploaded with the water's for its strips and put back after them.
 
+In a picture wider than 4:3 the grid is laid over the view the window shows: the view block's
+tangents (`+0xB0`, `+0xB4`) are the game's 4:3 ones, so read as they are every row stopped at the 4:3
+sides and the water ended in two straight lines there. They are opened as the draw callback lists'
+view tests are (game fix `fix_wide_liquids`), by the picture's width and the Field of View.
+
 The program's mipmapped surface texture (TEX1 MMIN 5, MXL 6) gets a mip chain the window makes from the
 picture (`TexturePool::ensure_mipmaps`, asked for by the effect strip's TEX1: `Tex1::mipmapped`), so
 distant water does not shimmer; the reflection and the UI's and quads' effect textures keep one level.
@@ -898,6 +966,62 @@ it opens the game reads the frame buffer back to main memory in 64 x 64 tiles
 transfers (`func_L01_004C6030`, func_002FC990's) before darkening them and drawing the menu. The
 window keeps the frame it drew instead (whole, at its own resolution and shape) and a marker draws
 it where the transfers were (`host/picture.c`): nothing of the game's transfers is sent.
+
+## The EE's floats
+
+The console's floats have no infinity or NaN: an overflow is the largest float, an exponent of 255
+is an ordinary number, and a factor with exponent 0 makes a product zero
+([HARDWARE_SEMANTICS.md](../../../docs/port/HARDWARE_SEMANTICS.md) §1, §2, §5). Every rac3 program
+gets the generic part from hostgen, as rac1's and rac2's do: the matched C's `/` is `openrac_fdiv`,
+its `(int)` of a float `openrac_f2i`, and the translated assembly's `div.s`, `sqrt.s`, `rsqrt.s`,
+`cvt.w.s`, `vdiv`, `vsqrt` and `vftoi` are the EE's (asmc.py), in the boot program, frontbin, the
+levels and the multiplayer executable alike. The vector library's helpers the matched C calls
+(`headers/vu0.h`) do what the assembly's translation does: `sqrt_asm` the root of `|x|`,
+`fabs_asm` the sign bit cleared, `cvtws_asm` saturating by the sign (exponent 255 too), `mat_scale`
+VU0's zero-times rule. The VU0 programs' arc sine (`host/trig.c`) sums with the unit's floats.
+
+Where one last place or an infinity decides what the game does, `hostgen.json` `"ps2_float"`
+computes a function's whole arithmetic as the EE does (openrac/ps2float.h): this file's for the
+boot program, frontbin and the single-player levels, `mp/hostgen.json`'s for the multiplayer
+executable's level 39 and maps (each map's copy by its own name, from the catalogue's places);
+release_carry_rac3.py carries both to NTSC-U, its maps 54 and 55 included. The lists follow Going
+Commando's (rac2-ntsc/hostgen.json) and Ratchet & Clank's (rac1-pal's FastTweenColor):
+
+| Going Commando (USA v1.01) | Up Your Arsenal (PAL) | Why |
+|---|---|---|
+| the vector and matrix leaves 0x282890-0x2839D0 (rac2 #206: the hero's position and turn crept off retail's) | the same library: frontbin `0x0038CA08`-`0x0038D890` (the boot program's copy `0x3E0` on), Veldin's `0x0040DEF4`-`0x0040F1D0` and every level's copy; the float ones only (see below) | VU0 products and sums each tick; `0 x` an exponent-255 lane is 0 |
+| `math_fast_float_a`-`c`, `multiply_global_factor`, `math_mul_float_global_b`/`c`, `scale_by_frame_time` | frontbin `0x0038CA18`, `CA40`, `CA50`, `CA78`, `CA88`, `CAB0`, `CAC0` (and `CA08`); the levels' `func_L01_0040DF08`-`0040DFB0` | frame-time factors |
+| `vec_fast_helper_b` | `func_L01_0040E050` (timer_tick_seconds) | |
+| `math_fast_float_f` | `0x0038CDE8` | |
+| `FastVecScale`, `scale_vector_xyz_in_place`, `scale_vector`, `divide_vector_xyz`, `FastVecCross`, `FastVecLength`, `vec_length_xy`, `fast_vec_dist`, `vec_distance_xy` | `0x0038CE20`, `CE38`, `CE50`, `func_L01_0040E408`, `0x0038CE90`, `CEA8`, `CED8`, `CF00`, `CF38` | the same instructions |
+| `FastVecDot`, `lerp_vector` | `0x0038CE68` (an FPU dot product), `0x0038CDF8` (rac3's interpolation) | rac3's own forms |
+| `vec_fast_helper_c`/`d`, `vec_scale_to_length`, `vec_fast_normalize_helper`, `vec_fast_divide_helper`, `vec_fast_normalize` | `func_L01_0040E548`, `func_L01_0040E5D8`, `0x0038CF68`, `0x0038CFB8`, `func_L01_0040E6B8`, `func_L01_0040E790` | |
+| `matrix_mul_vec3`, `transform_vector`, `FastVectorFromPackedChars`, `FastVectorToPackedChars`, `vec_fast_helper_e` | `0x0038D000`, `D028`, `func_L01_0040E858`, `0x0038D058`, `D080` | |
+| `math_fast_angle_helper`, `mat_fast_helper_a` (atan2), `set_identity_rotation_rows`, `set_identity_matrix`, `set_scale_matrix`, `mat_fast_helper_b` | `0x0038D0C8` (asin), `D160` (atan2), `D278`, `D2A0`, `D2D0`, `D348` | |
+| `multiply_matrix3x3`, `multiply_matrix`, `multiply_quaternions`, `vec_fast_normalize3`, `build_axis_rotation_quaternion`, `mat_from_rotation` | `0x0038D5F0`, `D640`, `D688`, `D6C8`, `D750`, `func_L01_0040F128` | |
+| rac3's own leaves there | `0x0038CB30`, `CDB8` (vmax), `CDD0` (vmini), `D850`, `func_L01_0040DEF4`, `0040E388`, `0040E4C0`, `0040E570`, `0040E590`, `0040E728`, `0040E8B0`, `func_L02_003E6F38`, `func_L02_003E71A8`, `func_L14_003F9A10`, `func_L19_004044B0`, level 39's `func_L39_00590070` | the same library |
+| integer or memory leaves (`math_fast_float_d`, `FastDecTimer`, `vec_fast_helper_a`, the `mem_` helpers, `gfx_write_register_with_sync`, `FastCountChars`, `copy_matrix_*`, `matrix_from_basis_rows`, `mat_fast_helper_c`) | `0x0038CAD0`, `CB00`, `func_L01_0040E020`, `0x0038CB50`-`CD80`, `func_L39_00590A38`, `0x0038D570`-`D5B0`, `func_L01_0040EE50` | not listed: no float arithmetic |
+| `log2dim`, `math_trap_always`, `subtract_integer_with_clamp`, `is_vector_outside_clip`, `square_root`, `math_float_max`, `math_fast_float_e`, `vec_store_helper`, `vec_copy_helper_a`/`b`, `FastVecAdd`, `add_vectors`, `FastVecSub`, `multiply_vector_components` | none | rac3's C writes these inline (`plzcw_asm`, `sqrt_asm`, `fmax_asm`/`fmin_asm`, `vec_add_ab`, `vec_sub_ab`, `vec_copy`) |
+| `euler_rotation_basis`, `euler_to_matrix`, `quaternion_to_rotation_basis` | `0x0038D308`, `D328`, `D810`, `D830`, `D890` and the sine and cosine `D098`, `D0B0` | not listed: they start VU0 programs, which are host C (`host/trig.c`) |
+| `func_002A05A8`, the moby animation step (#206) | moby_anim_advance: frontbin `func_003C6FE0`, the boot program's `0x003C7398`, the levels' `func_L01_0043BAB8`, level 39's and the maps' | a 0x7F800000 frame duration is 2^128, `0 x` it 0 |
+| `func_L00_002D24E8`, the hero's animation step (#354) | hero_anim_update `func_L01_0050FF00`; the multiplayer hero's `func_L39_00622450` and the maps' | the same |
+| `func_002AB6D8`, mat_get_euler_angles (#206: the hero's tilt crept) | matrix_to_angles: frontbin `func_003C48A8`, the boot program's `0x003C4C60`, the levels' `func_L01_0044A948`, level 39's and the maps' | |
+| `func_002761F8`, CollLine (#212) | coll_line: `0x003D4068`, frontbin `0x003D3CB0`, the levels' `func_L01_003FA5F0`, level 39's and the maps' (their bound stays `host/coll_line.c`; the `__game` body is the EE's) | |
+| `func_00277258`, coll_test_point (#212) | coll_sphere_push `func_L01_003FB640` | |
+| `func_002702C8`, the spring (#241) | spring_step: frontbin `0x00382BC8`, the boot program's `0x00382FA8`, the levels' `func_L01_003F3520`; the multiplayer camera's own `func_L39_00578EA0` (its gain scaled by 60 / 30); the angle spring `0x00382C58` with it | |
+| `func_002EE000`, the ship's steering; `func_L05_00442880`, Feltzin's camera presets; `func_00283CE0`, IntToFloat | none | Going Commando's own ships; rac3's C converts inline |
+| Ratchet & Clank's FastTweenColor (`func_001FA8A8`) | colour_lerp: frontbin `0x0038DBD8` (the same instructions), `0x0038DFB8`, `func_L01_0040F550`, level 39's and the maps' | a colour cut to an integer |
+
+The multiplayer list also names the camera's chain at level 39 and in every map, for its NaN: the
+update `func_L39_00644D08`, the steer `func_L39_00595C18`, the head point `func_L39_00646B98`,
+the orbit blend `0x003834D0` and `0x00383C48` (level 39's `0x00579820`, `0x00579F98`), and the
+approaches `0x003C4138` and `0x003C41A0` (`0x005B7050`, `0x005B7340`). A divide by a zero length
+there gives the largest float, as on the console, and the products and differences after it stay
+finite instead of the host's infinity and NaN.
+
+A function whose matched C has VU0 inline assembly of its own is translated from its assembly when
+it is on the list (`vu0_assembly_from_retail`), with the same arithmetic. A name the port answers
+with host C is left off: its C is what runs.
 
 ## What is missing
 

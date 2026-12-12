@@ -1,4 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
+ * Copyright (c) 2026 the OpenRAC contributors
+ *
  * Going Commando's formatted prints, answered by the port.
  *
  * newlib's printf (0x00115D48) and sprintf (0x00115DA8) and the kernel
@@ -11,9 +13,9 @@
 #include <stdio.h>
 #include <string.h>
 
-#include "rac2.h"
 #include "game/common/lib/guest_format.h"
 #include "openrac/guest.h"
+#include "rac2.h"
 
 /* printf: to the log. */
 void func_00115D48(gaddr format, ...) {
@@ -36,6 +38,7 @@ int func_00115DA8(gaddr buffer, gaddr format, ...) {
     n = openrac_guest_vformat(out, sizeof(out), (const char*)G(format), args);
     va_end(args);
     memcpy(G(buffer), out, (size_t)n + 1);
+
     return n;
 }
 
@@ -60,6 +63,7 @@ int func_0011C820(gaddr format, ...) {
     n = openrac_guest_vformat(out, sizeof(out), (const char*)G(format), args);
     va_end(args);
     fprintf(stderr, "[game] %s", out);
+
     return n;
 }
 
