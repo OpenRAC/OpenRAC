@@ -23,6 +23,7 @@ extern "C" gaddr openrac_relocate_data(gaddr address) {
 constexpr int kLevel = 7;
 constexpr std::uint32_t kLevelShift = 0x20;
 
+// Returns `address` moved by kLevelShift when it is named by the level's program `from`.
 extern "C" gaddr openrac_relocate_level_data(int from, gaddr address) {
     return from == kLevel ? address + kLevelShift : address;
 }
@@ -64,6 +65,7 @@ struct Fixture {
             const std::array<float, 4> sphere{kDepths[i], 0, 0, 1};
             const std::size_t tie = kTieRecords + i * 0x20;
             const std::size_t shrub = kShrubRecords + i * 0x20;
+
             put(tie, sphere);
             put(shrub, sphere);
             ram[tie + 0x1C] = 6;  // Six 16-unit distance steps.
@@ -75,7 +77,7 @@ struct Fixture {
     }
 
     // Captures owned records using a selectable draw-distance multiplier.
-    openrac::frontend::CapturedScenery capture(float scale = 1.0f) const {
+    [[nodiscard]] openrac::frontend::CapturedScenery capture(float scale = 1.0f) const {
         return openrac::frontend::capture_scenery(ram, kWords, state, scale, kCounts);
     }
 };
@@ -84,22 +86,26 @@ struct Fixture {
 void test_camera_independent_residency() {
     Fixture fixture;
     const auto forward = fixture.capture();
+
     CHECK(forward.scenery.tie_hidden == std::vector<std::uint8_t>({0, 1, 1}));
     CHECK(forward.scenery.shrub_hidden == std::vector<std::uint8_t>({0, 1, 1}));
     auto& view = fixture.state.moby_view.emplace(openrac::host::GameState::MobyView{});
+
     view.depth_axis = {-1, 0, 0};
     view.near_plane = 100 * 1024;  // Must not affect caster residency.
     fixture.state.camera_position = {1, 0, 0};
     const auto backward = fixture.capture();
+
     CHECK(backward.scenery.tie_hidden == std::vector<std::uint8_t>({0, 1, 0}));
     CHECK(backward.scenery.shrub_hidden == std::vector<std::uint8_t>({0, 1, 0}));
 }
 
 // Scaled and unlimited distance keep explicit game hiding while changing only the far limit.
 void test_draw_distance_and_persistent_hiding() {
-    Fixture fixture;
+    const Fixture fixture;
     const auto scaled = fixture.capture(4.0f);
     const auto unlimited = fixture.capture(0.0f);
+
     CHECK(scaled.tie_cap == 96);
     CHECK(scaled.shrub_cap == 96.0f);
     CHECK(scaled.scenery.tie_hidden == std::vector<std::uint8_t>({0, 1, 0}));
@@ -112,8 +118,10 @@ void test_draw_distance_and_persistent_hiding() {
 void test_matrix_ownership_and_invalid_tables() {
     Fixture fixture;
     constexpr std::array<float, 4> kRow{2, 3, 4, 99};  // Fourth lane is not part of the affine row.
+
     fixture.put(0x400, kRow);
     const auto captured = fixture.capture();
+
     fixture.put(0x400, std::array<float, 4>{});
     CHECK(captured.scenery.matrices[0][0][0] == 2);
     CHECK(captured.scenery.matrices[0][0][1] == 3);
@@ -126,6 +134,7 @@ void test_matrix_ownership_and_invalid_tables() {
 void test_terrain_capture_and_distance_units() {
     Fixture fixture;
     constexpr std::uint32_t kTerrain = 0xB00;  // Synthetic aligned fragment table.
+
     fixture.put(kWords[2] - 0x44, kTerrain);
     fixture.put(kWords[2] - 0x40, std::uint32_t{2});
     fixture.put(kWords[2] - 0x14, 96.0f * 1024.0f);  // Same world-space cap as the other layers.
@@ -136,6 +145,7 @@ void test_terrain_capture_and_distance_units() {
     fixture.ram[kTerrain + 0x40 + 0x3A] = 0x56;
     fixture.ram[kTerrain + 0x40 + 0x3B] = 0x78;
     const auto captured = fixture.capture();
+
     CHECK(captured.scenery.terrain_occlusion == std::vector<std::uint16_t>({0x3412, 0x7856}));
     CHECK(captured.scenery.terrain_far == std::vector<std::uint8_t>({0, 1}));
     CHECK(fixture.capture(0.0f).scenery.terrain_far == std::vector<std::uint8_t>({0, 0}));
@@ -145,12 +155,16 @@ void test_terrain_capture_and_distance_units() {
 // the ties' cap at the offset the profile gives past the records' word.
 void test_level_words_and_tie_cap_offset() {
     Fixture fixture;
+
+    // Each word moves to the level's copy, and its old place is cleared.
     for (const std::uint32_t word : kWords) {
-        std::uint32_t value;
+        std::uint32_t value = 0;
+
         std::memcpy(&value, fixture.ram.data() + word, 4);
         fixture.put(word + kLevelShift, value);
         fixture.put(word, std::uint32_t{0});
     }
+
     fixture.put(kWords[2] + 0x48, std::uint32_t{0});
     fixture.put(kWords[2] + kLevelShift + 0x40, std::uint32_t{96});
     fixture.put(kWords[3] + kLevelShift + 0x10, 96.0f);
@@ -179,5 +193,6 @@ int main() {
     } catch (...) {
         CHECK(false);
     }
+
     return openrac::test::result();
 }

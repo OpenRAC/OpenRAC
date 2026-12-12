@@ -10,6 +10,7 @@
 // characterisation tests too, written before write_frame and begin_frame are split: they pin the
 // dump's line and begin_frame's resets as they are today.
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <chrono>
@@ -17,6 +18,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <fstream>
+#include <iterator>
 #include <optional>
 #include <semaphore>
 #include <string>
@@ -52,13 +55,14 @@ private:
     }
 
     // Returns whether `other` is this resource: only then may one free what the other allocated.
-    bool do_is_equal(const std::pmr::memory_resource& other) const noexcept override {
+    [[nodiscard]] bool do_is_equal(const std::pmr::memory_resource& other) const noexcept override {
         return this == &other;
     }
 };
 
 // The default memory resource of the whole test (main sets it), so the frames' storage counts here.
-CountingResource profiling_storage;
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): the process's pmr default.
+CountingResource g_profiling_storage;
 
 // The variables the port's modules declare through stats::probe, all 31: what probe accepted
 // while it called getenv, on when set to anything, is what each row of the table must keep.
@@ -114,15 +118,19 @@ void put_variable(const char* name, const char* value) {
 
 // Returns the listed probe of `variable`, or null when none is listed.
 stats::Probe* listed(const char* variable) {
-    // The list is in the order the probes were declared, one per variable.
-    for (stats::Probe* probe : stats::probes()) {
-        // The probe of that variable, by name, as the overlay and the tests' references find it.
-        if (std::strcmp(probe->variable, variable) == 0) {
-            return probe;
-        }
+    const std::vector<stats::Probe*>& probes = stats::probes();
+
+    // The probe of that variable, by name, as the overlay and the tests' references find it.
+    const auto found = std::ranges::find_if(probes, [variable](const stats::Probe* probe) {
+        return std::strcmp(probe->variable, variable) == 0;
+    });
+
+    // No probe of that variable is listed.
+    if (found == probes.end()) {
+        return nullptr;
     }
 
-    return nullptr;
+    return *found;
 }
 
 // Returns how many listed probes are of `variable`.
@@ -243,6 +251,45 @@ void test_frame_counter_measurements_have_their_own_client() {
     CHECK(!stats::enabled());
 }
 
+// Returns the value of `frame`'s gauge `name`; none when the frame or the gauge is missing.
+std::optional<double> gauge_value(const stats::Frame* frame, std::string_view name) {
+    // No frame has no gauges.
+    if (!frame) {
+        return std::nullopt;
+    }
+
+    // Look for the gauge by name.
+    for (const auto& [key, value] : frame->gauges) {
+        // Found: its value.
+        if (key == name) {
+            return value;
+        }
+    }
+
+    return std::nullopt;
+}
+
+// Checks that the worker's tick 101 and the window thread's tick 102 reached the history whole,
+// beginning tick 103 to close tick 102.
+void check_overlapping_history() {
+    const auto draws = static_cast<std::size_t>(stats::Counter::DrawCalls);
+    const auto* rendered = stats::history(0);
+
+    CHECK(rendered != nullptr && rendered->tick == 101 && rendered->counters[draws] == 5);
+    CHECK(rendered != nullptr && rendered->gpu_ms() == 2.5 && rendered->pending_gpu == 0);
+    CHECK(rendered != nullptr && rendered->sections.size() == 1);
+    CHECK(gauge_value(rendered, "view total") == 9);
+    CHECK(gauge_value(rendered, "previous tick") == 2);
+    stats::begin_frame(stats::FrameKind::Tick, 103);
+    const auto* tick = stats::history(0);
+
+    CHECK(tick != nullptr && tick->tick == 102 && tick->counters[draws] == 7);
+    CHECK(
+        tick != nullptr && tick->sections.size() == 1 && tick->sections.front().name == "next tick"
+    );
+    CHECK(gauge_value(tick, "view total") == 7);
+}
+
 // Tests that a frame the render worker records keeps its own counters, sections, gauges and GPU
 // time while the window thread begins and records the next tick, and that both reach the history
 // whole once the worker's frame is completed.
@@ -286,39 +333,7 @@ void test_overlapping_frame_recordings() {
         stats::collect_gpu_results();
         previous.complete();
     }
-    const auto draws = static_cast<std::size_t>(stats::Counter::DrawCalls);
-
-    // The value of the frame's gauge `name`; none when the frame or the gauge is missing.
-    const auto gauge_value = [](const stats::Frame* frame,
-                                std::string_view name) -> std::optional<double> {
-        // No frame has no gauges.
-        if (frame) {
-            // Look for the gauge by name.
-            for (const auto& [key, value] : frame->gauges) {
-                // Found: its value.
-                if (key == name) {
-                    return value;
-                }
-            }
-        }
-
-        return std::nullopt;
-    };
-    const auto* rendered = stats::history(0);
-
-    CHECK(rendered != nullptr && rendered->tick == 101 && rendered->counters[draws] == 5);
-    CHECK(rendered != nullptr && rendered->gpu_ms() == 2.5 && rendered->pending_gpu == 0);
-    CHECK(rendered != nullptr && rendered->sections.size() == 1);
-    CHECK(gauge_value(rendered, "view total") == 9);
-    CHECK(gauge_value(rendered, "previous tick") == 2);
-    stats::begin_frame(stats::FrameKind::Tick, 103);
-    const auto* tick = stats::history(0);
-
-    CHECK(tick != nullptr && tick->tick == 102 && tick->counters[draws] == 7);
-    CHECK(
-        tick != nullptr && tick->sections.size() == 1 && tick->sections.front().name == "next tick"
-    );
-    CHECK(gauge_value(tick, "view total") == 7);
+    check_overlapping_history();
     stats::set_enabled(stats::Client::Overlay, false);
 }
 
@@ -344,15 +359,29 @@ void test_recording_reuses_warmed_storage() {
         record(i);
     }
 
-    const auto warm_allocations = profiling_storage.allocations.load();
+    const auto warm_allocations = g_profiling_storage.allocations.load();
 
     // Go round the ring again: nothing more is allocated.
     for (std::uint64_t i = 0; i < stats::kHistory; ++i) {
         record(stats::kHistory + i);
     }
 
-    CHECK(profiling_storage.allocations == warm_allocations);
+    CHECK(g_profiling_storage.allocations == warm_allocations);
     stats::set_enabled(stats::Client::Overlay, false);
+}
+
+// Returns the file at `path` as text, and removes it.
+std::string take_file(const std::string& path) {
+    std::string text;
+    std::ifstream in(path);
+
+    CHECK(in.is_open());
+    text.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+    in.close();
+
+    std::remove(path.c_str());
+
+    return text;
 }
 
 // The frames dump (a capture's .jsonl): one line of JSON a frame, its names escaped.
@@ -368,25 +397,7 @@ void test_the_dump_writes_a_line_a_frame() {
     }
     stats::begin_frame(stats::FrameKind::Between, 7);
     stats::close_dump();
-    std::FILE* in = std::fopen(path.c_str(), "r");
-
-    CHECK(in != nullptr);
-    std::string text;
-
-    // Read it whole, when it opened.
-    if (in != nullptr) {
-        char buffer[4096];
-        std::size_t n = 0;
-
-        // Chunk by chunk to the end.
-        while ((n = std::fread(buffer, 1, sizeof buffer, in)) > 0) {
-            text.append(buffer, n);
-        }
-
-        std::fclose(in);
-    }
-
-    std::remove(path.c_str());
+    const std::string text = take_file(path);
     const std::string_view first = std::string_view(text).substr(0, text.find('\n') + 1);
 
     CHECK(first.starts_with("{\"frame\":"));
@@ -394,31 +405,6 @@ void test_the_dump_writes_a_line_a_frame() {
     CHECK(first.find("{\"name\":\"a\\\"b\",\"depth\":0,\"cpu_ms\":") != std::string_view::npos);
     CHECK(first.find("\"gauges\":{\"g\\\\x\":1.5}") != std::string_view::npos);
     CHECK(first.ends_with("}}\n"));
-}
-
-// Returns the file at `path` as text, and removes it.
-std::string take_file(const std::string& path) {
-    std::string text;
-    std::FILE* in = std::fopen(path.c_str(), "r");
-
-    CHECK(in != nullptr);
-
-    // Read it whole, when it opened.
-    if (in != nullptr) {
-        char buffer[4096];
-        std::size_t n = 0;
-
-        // Chunk by chunk to the end.
-        while ((n = std::fread(buffer, 1, sizeof buffer, in)) > 0) {
-            text.append(buffer, n);
-        }
-
-        std::fclose(in);
-    }
-
-    std::remove(path.c_str());
-
-    return text;
 }
 
 // Keeps the processor busy for at least `ms` of wall time.
@@ -493,7 +479,9 @@ void test_a_frame_begun_while_nothing_measures_drops_the_counts() {
 }
 
 // How many times poll_gpu ran, and the frame whose whole-frame GPU time it hands over.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): the hook has no context.
 int g_polls = 0;
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): the hook has no context.
 std::uint64_t g_waiting = stats::kNoFrame;
 
 // The renderer's poll: the waiting frame's GPU time comes back as 3 ms.
@@ -530,7 +518,7 @@ void test_begin_frame_polls_the_gpu_before_writing() {
 }  // namespace
 
 int main() {
-    std::pmr::set_default_resource(&profiling_storage);
+    std::pmr::set_default_resource(&g_profiling_storage);
     test_the_dump_writes_a_line_a_frame();
     test_frame_counter_measurements_have_their_own_client();
     test_overlapping_frame_recordings();
