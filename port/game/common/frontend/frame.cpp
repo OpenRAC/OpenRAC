@@ -473,9 +473,10 @@ struct ListCapture {
             append(tag_at + 8, 8);  // the two VIF codes in the tag
             const std::uint32_t after = tag_at + 16;
 
-            // A chain that goes on in the scratchpad is followed only by its REF, REFS and REFE
-            // tags.
-            if (tag.from_spr && tag.id != 0 && tag.id != 3 && tag.id != 4) {
+            // A chain that goes on in the scratchpad is not followed. Only NEXT and CALL take the
+            // next tag from ADDR; CNT, RET and END ignore it, the scratchpad bit too, and send
+            // their payload inline from RAM.
+            if (tag.from_spr && (tag.id == 2 || tag.id == 5)) {
                 break;  // a chain continuing in the scratchpad: not followed
             }
 
