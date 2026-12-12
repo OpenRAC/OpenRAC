@@ -282,8 +282,14 @@ int rac3_effect_strip_material(
     m.flags |= wms == 0 ? OPENRAC_MATERIAL_REPEAT_S : 0u;
     m.flags |= wmt == 0 ? OPENRAC_MATERIAL_REPEAT_T : 0u;
     /* The chain's rule for a strip drawn before the mobys (before_mobys_writes_z over what the
-     * registers set): not a layer whose alpha test never passes and keeps only the colour; a liquid
-     * (ALPHA (Cs - Cd) FIX + Cd, FIX over 0x60) or an alpha test that keeps some pixels writes it. */
+     * registers set): not one whose ZBUF_1 masks Z (ZMSK), nor a layer whose alpha test never
+     * passes and keeps only the colour; a liquid (ALPHA (Cs - Cd) FIX + Cd, FIX over 0x60), one
+     * whose own ZBUF_1 writes Z, or an alpha test that keeps some pixels writes it. Without the ZBUF
+     * cases a masked liquid wrote depth and a sea that set ZBUF to write it (as Going Commando's
+     * Oozla grid, rac2 #991) wrote none, so mobys under it drew over it. */
+    const int zbuf_set = (s->known & RAC3_EFFECT_ZBUF) != 0;
+    const int z_masked = zbuf_set && !s->depth_write;
+    const int z_written = zbuf_set && s->depth_write;
     const int layer_only = s->alpha_test == OPENRAC_MATERIAL_TEST_NEVER
                            && (s->alpha_fail == OPENRAC_MATERIAL_FAIL_COLOUR
                                || s->alpha_fail == OPENRAC_MATERIAL_FAIL_RGB);
@@ -291,7 +297,7 @@ int rac3_effect_strip_material(
                        && s->weight == OPENRAC_MATERIAL_WEIGHT_CONSTANT && s->constant > 0x60;
     const int kept_test = s->alpha_test != OPENRAC_MATERIAL_TEST_NEVER
                           && s->alpha_test != OPENRAC_MATERIAL_TEST_ALWAYS;
-    if (!layer_only && (liquid || kept_test)) {
+    if (!z_masked && !layer_only && (liquid || z_written || kept_test)) {
         m.flags |= OPENRAC_MATERIAL_DEPTH_WRITE;
     }
     *out = m;

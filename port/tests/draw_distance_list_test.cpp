@@ -3,6 +3,7 @@
 //
 // Each game's draw_distance.tsv reads without errors, and the reader skips comments and names the
 // rows it leaves out.
+// The expected values are rows of the games' lists, and the classes and errors of the text given.
 #include <string_view>
 
 #include "draw_distance_lists.h"
@@ -12,6 +13,7 @@
 namespace {
 using openrac::host::DrawDistanceList;
 
+// Each game's list reads with no errors and holds the classes named in it.
 void games_lists_read() {
     const DrawDistanceList rac1{openrac::host::kRac1DrawDistanceList};
 
@@ -27,6 +29,7 @@ void games_lists_read() {
     CHECK(rac2.has(4304));  // Grelbin's Y.E.T.I.
 }
 
+// Only the well-formed rows give classes, sorted and once each, and the others count as errors.
 void rows_that_do_not_fit_are_named() {
     const DrawDistanceList list{"# a comment\n"
                                 "\n"

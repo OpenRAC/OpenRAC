@@ -249,6 +249,10 @@ void openrac_game_crash(const char* reason);
  * console shares, skipped). */
 void openrac_game_warn(const char* message);
 
+/* A notable event of the game's host C, as one Info line of the port's log (and of the session's
+ * file a player sends): what the game did online, a party joined. */
+void openrac_game_note(const char* message);
+
 /* Called while Start is held with skip_cutscenes on, when a game installs it: skips what the game
  * lets the port skip besides its own cutscenes (rac1/pal: the flight between planets, boot.c). */
 extern void (*openrac_game_skip)(void);
@@ -1157,6 +1161,12 @@ void openrac_game_masked_picture(gaddr set, gaddr clear, gaddr mask, uint32_t by
  * from game memory again until the new program hands its own over. Game thread only. */
 void openrac_game_images_forget(void);
 
+/* Another program has replaced the game's memory: the window lets go of what it kept from the old
+ * program's frames (its level, the last frame it drew a world in, the pictures it kept), as after a
+ * savestate, so the new program's screens without a world of their own are drawn over black, not
+ * over the old program's last world. Game thread only. */
+void openrac_game_program_replaced(void);
+
 /* The marker of the quad just given to openrac_game_effect_quad, for the display list: the game
  * puts (OPENRAC_EFFECT_QUAD_MARKER << 48 | marker) in it with an A+D write to the NOP register
  * where the console's quad packet would have gone, and the window draws that quad with the TEST
@@ -1361,6 +1371,16 @@ int openrac_game_pad(int port, uint16_t* buttons, uint8_t analog[4]);
 /* The game's DualShock 2 motor values: small on (nonzero) or off, large speed 0..255. Sent by the
  * pad library replacements each time the game reads the pad; the window plays them. */
 void openrac_game_set_motors(int port, int small_motor, int large_motor);
+
+/* The game's own text entry is up (an on-screen keyboard): nonzero, the player's keyboard types
+ * into it (each frame it is up), and no longer presses the pad; zero, it is the pad's again. Off
+ * holds back the keys still held, so the Return that ended the typing is not also Start. */
+void openrac_game_text_input(int on);
+
+/* Takes up to `max` codes typed since the last call while text input is on: a character's
+ * Unicode code point, or 8 Backspace, 9 Tab, 10 Return and 27 Escape. Returns how many; 0
+ * without a window. */
+int openrac_game_text_take(uint32_t* codes, int max);
 
 /* The mods' pad callbacks (game/common/mods.h, docs/port/MODS.md): each report scePad2Read fills,
  * `size` bytes at `report`, before the game reads it. Null while no mod asked for one. */

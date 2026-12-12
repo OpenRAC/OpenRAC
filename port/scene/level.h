@@ -401,6 +401,10 @@ struct LevelData {
     std::vector<SpinAnimation> spins;
     // Moby classes: model and whether it is the stand-in box, for placing live mobys.
     std::map<int, std::pair<std::uint32_t, bool>> moby_classes;
+    // Up Your Arsenal's moby palettes (manifest "moby_palettes"): by a moby class's model and a
+    // palette number, the copy of the model wearing that palette's textures, for a live moby that
+    // picks it (host::LiveMoby::palette). Empty for an export without them (rac3 format < 19).
+    std::map<std::pair<std::uint32_t, int>, std::uint32_t> palette_models;
 
     // Each tie's and shrub's draw distance as the game's loader and renderer leave it (parallel to
     // instances; game units of camera depth): a tie's own, capped at 720 (TieProc; 0 is never

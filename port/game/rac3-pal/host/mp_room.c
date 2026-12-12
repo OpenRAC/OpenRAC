@@ -35,6 +35,7 @@
 #include <string.h>
 
 #include "mp/game_protos.h"
+#include "mp_log.h"
 #include "mp_protocol.h"
 #include "mp_wide.h"
 #include "openrac/game_host.h"
@@ -233,8 +234,7 @@ static void admit(int slot, int client) {
         }
     }
     if (net_log()) {
-        fprintf(
-            stderr,
+        rac3_mp_log(
             "[info] rac3: room: %s (client %d) in slot %d, team %d, skin %d\n",
             p->p.name,
             client,
@@ -359,7 +359,7 @@ void rac3_room_frame(void) {
     }
     if (!room.started_logged && gs() != 0 && GREF(int16_t, at(GS_STATE, 0)) >= STATE_STARTED) {
         room.started_logged = 1;
-        fprintf(stderr, "[info] rac3: room: the match starts with %d players\n", rac3_room_count());
+        rac3_mp_log("[info] rac3: room: the match starts with %d players\n", rac3_room_count());
         /* The next round in this room starts with a fresh vote. */
         for (int c = 0; c < RAC3_ROOM_MAX; c++) {
             room.players[c].p.ready = 0;
@@ -387,8 +387,7 @@ static void apply_slot(int client, int local, int team, int skin, int state) {
     if (state == STATE_READY || state == STATE_JOINED) {
         p->p.ready = state == STATE_READY;
         if (net_log()) {
-            fprintf(
-                stderr,
+            rac3_mp_log(
                 "[info] rac3: room: %s %s (slot %d)\n",
                 p->p.name,
                 p->p.ready ? "ready" : "not ready",
@@ -451,7 +450,7 @@ int rac3_room_toggle_ready(void) {
         return 0;
     }
     const int ready = !p->ready;
-    fprintf(stderr, "[info] rac3: room: READY %s\n", ready ? "on" : "off");
+    rac3_mp_log("[info] rac3: room: READY %s\n", ready ? "on" : "off");
     request_slot(0, p->team, p->skin, ready ? STATE_READY : STATE_JOINED);
     return 1;
 }
@@ -491,8 +490,7 @@ int rac3_room_start(void) {
     }
     const int ready = rac3_room_ready_count();
     const int count = rac3_room_count();
-    fprintf(
-        stderr,
+    rac3_mp_log(
         "[info] rac3: room: START with %d of %d ready: %s\n",
         ready,
         count,
@@ -511,8 +509,7 @@ int rac3_room_start(void) {
         }
     }
     if (GREF(int32_t, gs() + GS_PLAYERS) != count) {
-        fprintf(
-            stderr,
+        rac3_mp_log(
             "[warning] rac3: room: the settings count %d players, the room %d\n",
             GREF(int32_t, gs() + GS_PLAYERS),
             count

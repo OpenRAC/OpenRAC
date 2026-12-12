@@ -321,6 +321,18 @@ class GamesTests(TempDir):
         self.assertEqual([(g["id"], name) for g, name, _v in games.versions(self.dir)],
                          [("rac8", "pal"), ("rac8", "ntsc"), ("rac9", "ntsc")])
 
+    def test_shipped_lists_the_versions_a_system_carries(self):
+        eight, nine = json.loads(json.dumps(RAC8)), json.loads(json.dumps(RAC9))
+        eight["versions"]["ntsc"]["ship"] = ["windows", "linux"]
+        nine["versions"]["ntsc"]["ship"] = ["windows", "android"]
+        for game in (eight, nine):
+            self.write(f"games/{game['id']}/game.json", json.dumps(game))
+        self.assertEqual(games.shipped("windows", self.dir), ["rac8-ntsc", "rac9-ntsc"])
+        self.assertEqual(games.shipped("android", self.dir), ["rac9-ntsc"])
+        self.assertEqual(games.shipped(None, self.dir), ["rac8-ntsc", "rac9-ntsc"])
+        with self.assertRaises(ValueError):
+            games.shipped("ios", self.dir)
+
     def test_version_dir_takes_dir_or_the_default(self):
         self.assertEqual(games.version_dir(RAC8, "pal"), "games/rac8")
         self.assertEqual(games.version_dir(RAC8, "ntsc"), "games/rac8/ntsc")
