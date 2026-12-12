@@ -2174,12 +2174,29 @@ static void stats_forget(void) {
     stats.ladder_known = 0;
 }
 
+/* A member's id as the game knows it. Logged in at a hub, the game was told that its own id is the
+ * hub's account (lobby_reply_login), while the party names its members by their game server
+ * sessions: this console's member is the account, or its staging room would not find it, and the
+ * others' sessions are moved past the accounts' ids, so that none is taken for this console's.
+ * Played on a game server named directly, every id is a session's, the game's own too. */
+#define MEMBER_SESSION_IDS 0x40000000
+
+static int32_t member_game_id(const member* m) {
+    if (net_login.direct) {
+        return m->id;
+    }
+    if (m->id == srv.session) {
+        return net_login.account;
+    }
+    return MEMBER_SESSION_IDS | m->id;
+}
+
 static void lobby_reply_players(const uint8_t* req) {
     const lobby_reply* r = lobby_reply_of(1, 0x2F);
     uint8_t reply[0x148];
     for (int i = 0; i < room.count; i++) {
         lobby_start(reply, r, req, M_SUCCESS);
-        put32(reply + 0x1C, room.m[i].id);
+        put32(reply + 0x1C, member_game_id(&room.m[i]));
         put_text(reply + 0x20, room.m[i].name, 32);
         if (room.m[i].id == srv.session && stats.career_known) {
             memcpy(reply + 0x40, stats.career, CAREER_BYTES); /* Stats: this account's career */
