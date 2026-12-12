@@ -648,6 +648,7 @@
   ],
   "asm": {
     "enabled": true,
+    "interface": "asm_interface.json",
     "discover_entries": true,
     "discover_levels": [
       39,

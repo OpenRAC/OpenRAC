@@ -97,8 +97,18 @@ class Exports(unittest.TestCase):
 
 
 class Programs(unittest.TestCase):
+    def test_up_your_arsenals_part_holds_its_game_and_its_multiplayer_game(self):
+        programs = asm_part.part_programs("rac3-pal")
+        self.assertEqual([folder for folder, _ in programs], ["", "mp"])
+        self.assertEqual(programs[1][1], asm_part.ROOT / "port/game/rac3-pal/mp/hostgen.json")
+
     def test_a_game_with_no_interface_has_no_part(self):
         self.assertEqual(asm_part.part_programs("rac1-pal"), [])
+
+    def test_parts_names_the_games_that_need_a_kit(self):
+        with mock.patch("builtins.print") as printed:
+            self.assertEqual(asm_part.main(["parts", "rac1-pal", "rac2-pal", "rac3-pal"]), 0)
+        printed.assert_called_once_with("rac3-pal")
 
     def test_a_part_of_several_programs_has_one_entry_that_calls_each(self):
         with tempfile.TemporaryDirectory() as tmp:

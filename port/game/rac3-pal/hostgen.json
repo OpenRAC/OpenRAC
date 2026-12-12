@@ -195,6 +195,7 @@
   },
   "asm": {
     "enabled": true,
+    "interface": "asm_interface.json",
     "signatures": {
       "func_0038B500": "void (int, int, int, int, int, int, int, int, float, long long, long long)",
       "func_0038E7E8__frontbin": "void (float, float, float, float, int, int, int, int, int, unsigned long long, float, float)",
@@ -1218,7 +1219,29 @@
     "func_L30_003427F8",
     "func_L01_003E4428",
     "func_003D2D40__frontbin",
-    "func_L39_00521DE8"
+    "func_L39_00521DE8",
+    "func_0038CE20__frontbin",
+    "func_0038CE38__frontbin",
+    "func_0038CE50__frontbin",
+    "func_0038D198",
+    "func_0038D1B0",
+    "func_0038D1C8",
+    "func_0038D1D8",
+    "func_0038D200",
+    "func_0038D218",
+    "func_0038D230",
+    "func_0038D278__frontbin",
+    "func_0038D2A0__frontbin",
+    "func_0038D3E0",
+    "func_0038D408",
+    "func_0038D658",
+    "func_0038D680",
+    "func_0038D6B0",
+    "func_0038D9D0",
+    "func_L01_00367EE0",
+    "func_L01_0040E388",
+    "func_L01_0040E408",
+    "func_L02_003E71A8"
   ],
   "overlay_hook": true,
   "relocate": [
