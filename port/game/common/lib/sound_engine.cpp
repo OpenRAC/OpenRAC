@@ -1167,9 +1167,15 @@ uint32_t openrac_sound_command(uint32_t command, const void* data, uint32_t size
 
     // The commands the game batches; each reads its arguments as 32-bit words.
     switch (command) {
+        case OPENRAC_SND_SET_MASTER_VOLUME:  // group, volume
+            if (d != nullptr && size >= 8) {
+                openrac_sound_set_master_volume(word(d, 0), word(d, 1));
+            }
+
+            return 0;
         case OPENRAC_SND_PLAY_VOL_PAN_PMPB:  // bank, sound, volume, pan, pitch mod, pitch bend
-            // Six words, or the request is not whole and plays nothing.
-            if (size >= 24) {
+            // Six words, or the request is not whole (or there is none) and plays nothing.
+            if (d != nullptr && size >= 24) {
                 return openrac_sound_play(
                     static_cast<uint32_t>(word(d, 0)),
                     word(d, 1),
@@ -1181,9 +1187,12 @@ uint32_t openrac_sound_command(uint32_t command, const void* data, uint32_t size
             }
 
             return 0;
+        case OPENRAC_SND_STOP_ALL_SOUNDS:
+            openrac_sound_stop_all();
+            return 0;
         case OPENRAC_SND_SET_SOUND_PARAMS:  // handle, mask, volume, pan, pitch mod, pitch bend
-            // Six words, or the request is not whole and changes nothing.
-            if (size >= 24) {
+            // Six words, or the request is not whole (or there is none) and changes nothing.
+            if (d != nullptr && size >= 24) {
                 return openrac_sound_set_params(
                     static_cast<uint32_t>(word(d, 0)),
                     word(d, 1),
@@ -1199,7 +1208,7 @@ uint32_t openrac_sound_command(uint32_t command, const void* data, uint32_t size
         // only through the batch).
         case OPENRAC_SND_SET_REVERB_EX:  // core, type, depth, delay, feedback
             // Five words, or the request is not whole and sets nothing.
-            if (size >= 20) {
+            if (d != nullptr && size >= 20) {
                 openrac_sound_set_reverb(
                     word(d, 0), word(d, 1), word(d, 2), word(d, 3), word(d, 4)
                 );

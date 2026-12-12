@@ -731,6 +731,12 @@ void load_mods() {
     host.savestate_extra_size = openrac_game_snapshot_extra_size;
     host.savestate_extra_save = openrac_game_snapshot_extra_save;
     host.savestate_extra_load = openrac_game_snapshot_extra_load;
+#ifdef OPENRAC_FRONTEND
+    // The frames since the player first had control (-1 before then or with no window).
+    host.since_control = []() -> std::int64_t {
+        return program::g_window ? frontend::since_control() : -1;
+    };
+#endif
     // Before a cold savestate loads, the level programs are cleared and the saved one is set up.
     host.prepare_cold_savestate = [](int overlay) {
         openrac_game_clear_level_programs();
@@ -1254,6 +1260,7 @@ bool set_up_frontend() {
     // until the moby pool was full.
     scene::set_moby_anim_fields(host::game_profile(openrac_game.id).moby_anim_fields());
     scene::set_moby_layer_records(host::game_profile(openrac_game.id).moby_layer_records());
+    scene::set_moby_joint_cache(host::game_profile(openrac_game.id).moby_joint_cache());
     // The port's own region, which a mod's enemy copies keep their larger pvars in: their joint
     // modifiers and pose layers are read there, not at the RAM address its bits would mask to.
     scene::set_port_memory(GUEST_PORT, runtime::Memory::get().bytes(GUEST_PORT, GUEST_PORT_SIZE));

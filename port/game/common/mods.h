@@ -154,6 +154,9 @@ struct Host {
     int (*savestate_extra_save)(void* out, std::size_t size) = nullptr;
     int (*savestate_extra_load)(const void* in, std::size_t size) = nullptr;
     void (*prepare_cold_savestate)(int overlay) = nullptr;
+    // Window frames since the player got control, -1 before it or without a window (frontend.h,
+    // since_control): when a test save state may be restored (OPENRAC_SAVESTATE_LOAD).
+    std::int64_t (*since_control)(void) = nullptr;
     // The game's play (interface 1.8, game_host.h; null: none, and the play calls say so) and the
     // memory card's folder its saves are in (openrac_game_card_dir).
     const openrac_game_play* play = nullptr;
@@ -275,7 +278,21 @@ inline void frame() {
 
 // Called after the game's vertical-blank handlers. Snapshot APIs are valid only while these
 // callbacks run.
-void tick_boundary(std::uint32_t tick);
+// `boundary`: 0 after sceGsSyncV, 1 the blank a VIF1 send makes (game_host.cpp). Also where the
+// test save states of OPENRAC_SAVESTATE_SAVE / OPENRAC_SAVESTATE_LOAD are written and restored.
+void tick_boundary(std::uint32_t tick, std::uint32_t boundary = 0);
+
+// OPENRAC_SAVESTATE_HOTKEY_DIR=DIR (play-tests): a key (F8) asks for a test save state of the
+// running game, written at the next tick boundary to DIR/hotkey_f<FRAME>.state.
+bool hotkey_savestate_enabled();
+void request_hotkey_savestate();
+// The line to show once a requested state was written (or failed), once; empty otherwise.
+struct HotkeySavestateResult {
+    bool done = false;
+    bool ok = false;
+    std::string file{};
+};
+HotkeySavestateResult take_hotkey_savestate_result();
 
 // The mods' tabs in OpenRAC's menu (developer_menu).
 const std::vector<DeveloperMenu>& developer_menus();

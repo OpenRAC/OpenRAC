@@ -77,7 +77,13 @@ inline const std::array<Preset, 4> kPresets = {{
        {"move_right", "ArrowRight"},
        {"walk", "AltRight"},
        {"crouch", "ControlRight,KeyC"},
-       {"strafe", "ShiftRight"}}}},
+       {"strafe", "ShiftRight"},
+       // Deadlocked's D-pad (rac4 only; Ratchet and Going Commando have no such keys): the arrows
+       // are the movement here, so the D-pad moves to WASD. No action of kActions names them.
+       {"dpad_up", "KeyW"},
+       {"dpad_down", "KeyS"},
+       {"dpad_left", "KeyA"},
+       {"dpad_right", "KeyD"}}}},
     {"modern",
      "Modern",
      {{{"aim", "MouseRight"},

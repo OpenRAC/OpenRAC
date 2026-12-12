@@ -459,6 +459,37 @@ void scripted_pad(std::uint16_t& buttons, std::uint8_t analog[4]) {
     std::memcpy(analog, now.analog, sizeof now.analog);
 }
 
+void scripted_pad_after_mods(int port, std::uint8_t* report, int size) {
+    // The report's layout (pad_report.h): buttons (2 bytes), right x y, left x y, 12 pressures.
+    constexpr int kReport = 18;
+    constexpr unsigned kPressureBit[12] = {5, 7, 4, 6, 12, 13, 14, 15, 10, 11, 8, 9};
+
+    if (port != 0 || size < kReport) {
+        return;
+    }
+
+    std::uint16_t buttons = static_cast<std::uint16_t>(report[0] | (report[1] << 8));
+    std::uint8_t analog[4];
+    std::memcpy(analog, report + 2, sizeof analog);
+    const std::uint16_t was = buttons;
+    std::uint8_t was_analog[4];
+    std::memcpy(was_analog, analog, sizeof was_analog);
+    scripted_pad(buttons, analog);
+
+    if (buttons == was && std::memcmp(analog, was_analog, sizeof analog) == 0) {
+        return;
+    }
+
+    report[0] = static_cast<std::uint8_t>(buttons);
+    report[1] = static_cast<std::uint8_t>(buttons >> 8);
+    std::memcpy(report + 2, analog, sizeof analog);
+
+    // A button of the scripted pad is pressed hard, as a pad's pressed button reads.
+    for (int n = 0; n < 12; ++n) {
+        report[6 + n] = ((buttons >> kPressureBit[n]) & 1) != 0 ? 0 : 0xFF;
+    }
+}
+
 void scripted_view(const float forward[3]) {
     const float length = std::sqrt(forward[0] * forward[0] + forward[1] * forward[1]);
 

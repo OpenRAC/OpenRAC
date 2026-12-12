@@ -45,6 +45,36 @@ set(OPENRAC_HOSTGEN  "${CMAKE_CURRENT_LIST_DIR}/../tools/hostgen/hostgen.py")
 set(OPENRAC_PARITY   "${CMAKE_CURRENT_LIST_DIR}/../tools/versionmap/parity.py")
 set(OPENRAC_GAME_DIR "${CMAKE_CURRENT_LIST_DIR}/../game")
 set(OPENRAC_REPO_DIR "${CMAKE_CURRENT_LIST_DIR}/../..")
+set(OPENRAC_HOSTGEN_KEY "${CMAKE_CURRENT_LIST_DIR}/hostgen_configure_key.py")
+option(OPENRAC_HOSTGEN_ALWAYS_CHECK "Run hostgen on every build; it rewrites nothing when its inputs are unchanged" ON)
+
+# hostgen's listing of what it writes for `config`, into `listing_var` (status into `status_var`),
+# and the configure key (hostgen_configure_key.py): configuring follows the key, not hostgen.json.
+function(openrac_hostgen_configure_key config gen key listing_var status_var)
+  set_property(DIRECTORY "${PROJECT_SOURCE_DIR}" APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${key}")
+  execute_process(
+    COMMAND "${Python3_EXECUTABLE}" "${OPENRAC_HOSTGEN_KEY}" --python "${Python3_EXECUTABLE}"
+            --hostgen "${OPENRAC_HOSTGEN}" --game "${config}" --source "${game_source}" --out "${gen}"
+            --key "${key}"
+    OUTPUT_VARIABLE listing
+    RESULT_VARIABLE status)
+  set(${listing_var} "${listing}" PARENT_SCOPE)
+  set(${status_var} "${status}" PARENT_SCOPE)
+endfunction()
+
+# The build's rule for that key: before Ninja checks whether to configure again it brings the key
+# up to date, rewritten only when its text changes (a custom command's output is re-stat'ed), so
+# an edit of hostgen.json that leaves the listing and the keys CMake reads alone only runs hostgen.
+function(openrac_hostgen_configure_key_rule config gen key)
+  add_custom_command(
+    OUTPUT "${key}"
+    COMMAND "${Python3_EXECUTABLE}" "${OPENRAC_HOSTGEN_KEY}" --python "${Python3_EXECUTABLE}"
+            --hostgen "${OPENRAC_HOSTGEN}" --game "${config}" --source "${game_source}" --out "${gen}"
+            --key "${key}" --quiet
+    DEPENDS "${config}" "${OPENRAC_HOSTGEN_KEY}" ${ARGN}
+    COMMENT "hostgen: what configuring reads of ${config}"
+    VERBATIM)
+endfunction()
 
 # How the games' C is compiled: as the console's C expects (wrapping integers,
 # signed char, no type-based aliasing, no fused multiply-add).
@@ -194,13 +224,11 @@ function(openrac_add_game config)
   endif()
 
   # What hostgen will write, known now so the build can depend on it. The listing follows
-  # hostgen.json (its sources and skips), so a change there configures again.
-  set_property(DIRECTORY "${PROJECT_SOURCE_DIR}" APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${config}")
-  execute_process(
-    COMMAND "${Python3_EXECUTABLE}" "${OPENRAC_HOSTGEN}" --game "${config}"
-            --source "${game_source}" --out "${gen}" --list
-    OUTPUT_VARIABLE listing
-    RESULT_VARIABLE status)
+  # hostgen.json (its sources and skips), so a change there that changes the listing (or a key
+  # these files read) configures again: the build follows hostgen_configure_key.py's key, not
+  # hostgen.json, so an edit of a signature or a skip that writes the same files does not.
+  set(configure_key "${CMAKE_CURRENT_BINARY_DIR}/games/${id}/configure.key")
+  openrac_hostgen_configure_key("${config}" "${gen}" "${configure_key}" listing status)
   if(NOT status EQUAL 0)
     message(FATAL_ERROR "hostgen could not list the sources of ${id}")
   endif()
@@ -349,6 +377,20 @@ function(openrac_add_game config)
     set(OPENRAC_${ID}_ASM_PART ON)
   endif()
 
+  set(configure_keys "${configure_key}")
+  openrac_hostgen_configure_key_rule("${config}" "${gen}" "${configure_key}" ${inputs} ${tool} ${tables})
+  # hostgen runs on every build and judges itself whether what it reads changed (inputs.sha256:
+  # the files' contents, the level dumps and the disc by size and time), which Ninja's times
+  # cannot: a dump or a table copied in with its old time (robocopy keeps them) is not newer than
+  # the stamp, and a file the cmake lists miss (a dump of a level, a new table) is not followed at
+  # all. Unchanged, the check takes seconds and rewrites nothing, so nothing compiles again.
+  set(always "${gen}/hostgen.check")
+  if(OPENRAC_HOSTGEN_ALWAYS_CHECK)
+    add_custom_command(OUTPUT "${always}" COMMAND "${CMAKE_COMMAND}" -E true VERBATIM)
+    set_source_files_properties("${always}" PROPERTIES SYMBOLIC TRUE)
+  else()
+    set(always "")
+  endif()
   add_custom_command(
     OUTPUT "${gen}/hostgen.stamp"
     BYPRODUCTS ${outputs}
@@ -358,7 +400,7 @@ function(openrac_add_game config)
     COMMAND "${Python3_EXECUTABLE}" "${OPENRAC_HOSTGEN}" --game "${config}"
             --source "${game_source}" --out "${gen}" --quiet ${asm_args}
     COMMAND "${CMAKE_COMMAND}" -E touch "${gen}/hostgen.stamp"
-    DEPENDS ${inputs} ${tool} ${tables} ${hand_inputs} ${parity_inputs}
+    DEPENDS ${inputs} ${tool} ${tables} ${hand_inputs} ${parity_inputs} ${always}
     COMMENT "hostgen: ${id} from ${game_source}"
     JOB_POOL openrac_hostgen
     VERBATIM)
@@ -376,12 +418,8 @@ function(openrac_add_game config)
       get_filename_component(exe_dir "${exe_config}" DIRECTORY)
       get_filename_component(exe_name "${exe_dir}" NAME)
       set(exe_gen "${gen}/${exe_name}")
-      set_property(DIRECTORY "${PROJECT_SOURCE_DIR}" APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${exe_config}")
-      execute_process(
-        COMMAND "${Python3_EXECUTABLE}" "${OPENRAC_HOSTGEN}" --game "${exe_config}"
-                --source "${game_source}" --out "${exe_gen}" --list
-        OUTPUT_VARIABLE exe_listing
-        RESULT_VARIABLE status)
+      set(exe_key "${CMAKE_CURRENT_BINARY_DIR}/games/${id}/configure-${exe_name}.key")
+      openrac_hostgen_configure_key("${exe_config}" "${exe_gen}" "${exe_key}" exe_listing status)
       if(NOT status EQUAL 0)
         message(FATAL_ERROR "hostgen could not list the sources of ${id}'s ${exe_name}")
       endif()
@@ -399,20 +437,22 @@ function(openrac_add_game config)
       file(READ "${exe_config}" exe_json)
       openrac_port_headers(exe_headers "${exe_json}" "${exe_dir}")
       list(APPEND exe_tables ${exe_headers})
+      openrac_hostgen_configure_key_rule("${exe_config}" "${exe_gen}" "${exe_key}" ${inputs} ${tool} ${exe_tables})
+      list(APPEND configure_keys "${exe_key}")
       add_custom_command(
         OUTPUT "${exe_gen}/hostgen.stamp"
         BYPRODUCTS ${exe_outputs}
         COMMAND "${Python3_EXECUTABLE}" "${OPENRAC_HOSTGEN}" --game "${exe_config}"
                 --source "${game_source}" --out "${exe_gen}" --quiet ${asm_args}
         COMMAND "${CMAKE_COMMAND}" -E touch "${exe_gen}/hostgen.stamp"
-        DEPENDS ${inputs} ${tool} ${exe_tables} "${OPENRAC_GAME_DIR}/common/libraries.tsv"
+        DEPENDS ${inputs} ${tool} ${exe_tables} "${OPENRAC_GAME_DIR}/common/libraries.tsv" ${always}
         COMMENT "hostgen: ${id}'s ${exe_name} from ${game_source}"
         JOB_POOL openrac_hostgen
         VERBATIM)
       list(APPEND stamps "${exe_gen}/hostgen.stamp")
     endforeach()
   endif()
-  add_custom_target(openrac_${target_id}_hostgen DEPENDS ${stamps})
+  add_custom_target(openrac_${target_id}_hostgen DEPENDS ${stamps} ${configure_keys})
   # Every call through a known code address passes its arguments as the function there takes them,
   # by position (Windows x64) as well as by kind (tools/hostgen/abicheck.py), and the game's host C
   # declares the game functions it calls or replaces as game_protos.h has them.

@@ -32,6 +32,15 @@
 #include "frontend.h"
 #endif
 
+#if defined(_WIN32)
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#endif
 #if !defined(_WIN32)
 #include <csignal>
 #include <pthread.h>
@@ -240,6 +249,49 @@ void watch_blanks() {
                 pthread_kill(g_stuck.game_thread, SIGUSR2);
                 return;
             }
+        }
+    }).detach();
+#else
+    // Windows: no signal to the game's thread, so its stack is sampled from outside, a few times
+    // (module offsets; llvm-symbolizer with the PDB names them), and the run ends.
+    static HANDLE game_thread;
+    DuplicateHandle(GetCurrentProcess(), GetCurrentThread(), GetCurrentProcess(), &game_thread, 0,
+                    FALSE, DUPLICATE_SAME_ACCESS);
+    std::thread([] {
+        for (;;) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(500));
+            if (now_ms() - g_stuck.last_blank.load() <= g_stuck.seconds * 1000) {
+                continue;
+            }
+            const auto base = reinterpret_cast<std::uintptr_t>(GetModuleHandleW(nullptr));
+            std::fprintf(stderr, "[error] stuck: no vertical blank for %ld seconds; samples of the game's stack (module base %llx)\n",
+                         g_stuck.seconds, static_cast<unsigned long long>(base));
+            for (int sample = 0; sample < 6; ++sample) {
+                SuspendThread(game_thread);
+                CONTEXT context{};
+                context.ContextFlags = CONTEXT_FULL;
+                GetThreadContext(game_thread, &context);
+                std::fprintf(stderr, "[error] stuck sample %d:", sample);
+                for (int depth = 0; depth < 24 && context.Rip != 0; ++depth) {
+                    std::fprintf(stderr, " +%llx", static_cast<unsigned long long>(context.Rip - base));
+                    DWORD64 image = 0;
+                    PRUNTIME_FUNCTION entry = RtlLookupFunctionEntry(context.Rip, &image, nullptr);
+                    if (entry == nullptr) {
+                        context.Rip = *reinterpret_cast<DWORD64*>(context.Rsp);
+                        context.Rsp += 8;
+                        continue;
+                    }
+                    void* handler_data = nullptr;
+                    DWORD64 frame = 0;
+                    RtlVirtualUnwind(UNW_FLAG_NHANDLER, image, context.Rip, entry, &context,
+                                     &handler_data, &frame, nullptr);
+                }
+                std::fprintf(stderr, "\n");
+                ResumeThread(game_thread);
+                std::this_thread::sleep_for(std::chrono::milliseconds(37));
+            }
+            std::fflush(stderr);
+            std::_Exit(4);
         }
     }).detach();
 #endif

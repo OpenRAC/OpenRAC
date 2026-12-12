@@ -256,6 +256,15 @@ public:
     // mode has bit 0x10 (MobyProc's glow list).
     [[nodiscard]] virtual std::uint32_t moby_glow_word() const { return 0x90; }
 
+    // Returns the mode bit (+0x34) a moby drawn as a hologram has, 0 for a game without one:
+    // MobyProc gives it a pass of its own, which the frontend draws added at half its alpha byte.
+    virtual unsigned moby_hologram_mode() const { return 0; }
+
+    // Returns the mode bits (+0x34) that, with the hologram bit, make that pass a hologram; a
+    // moby with the hologram bit but not all of these is drawn as it is, whatever its alpha byte
+    // holds. 0: the hologram bit alone is a hologram.
+    virtual unsigned moby_hologram_with() const { return 0; }
+
     // Returns where a moby keeps its update function's address, its pvars' address and its
     // rotation (three floats). The debug overlay's moby inspector and the moby log read them.
     [[nodiscard]] virtual std::uint32_t moby_update() const { return 0x74; }
@@ -272,6 +281,11 @@ public:
 
     // Returns whether a moby's pose layers keep records (scene::set_moby_layer_records).
     [[nodiscard]] virtual bool moby_layer_records() const { return false; }
+
+    // Offset in a moby record of the pointer to its live pose-matrix cache (0x40 bytes per joint,
+    // paired with 3x4 inverse-bind skeleton matrices at class +0x14; Deadlocked keeps it at +0x58).
+    // 0 for games posed from keyframe tables (RaC1-3).
+    virtual std::uint32_t moby_joint_cache() const { return 0; }
 
     // Whether the frame shown is the display list the game sends each tick, rather than one of
     // two list buffers it alternates (shown_chain()).

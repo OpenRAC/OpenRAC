@@ -296,9 +296,13 @@ int openrac_game_vsync(void) {
     return c_boundary::call("openrac_game_vsync", 0, [&]() -> int { return end_game_tick(); });
 }
 
+// 1 while the blank a VIF1 send makes runs its boundary (openrac_game_dma_send), else 0: a test save
+// state is restored at the same kind of boundary it was saved at (mods.cpp, debug_savestates).
+static std::uint32_t g_boundary_kind = 0;
+
 void openrac_game_tick_boundary(void) {
     c_boundary::call("openrac_game_tick_boundary", [&] {
-        mods::tick_boundary(static_cast<std::uint32_t>(g_frame));
+        mods::tick_boundary(static_cast<std::uint32_t>(g_frame), g_boundary_kind);
     });
 }
 
@@ -316,7 +320,9 @@ void openrac_game_dma_send(gaddr channel, gaddr tag) {
                 openrac_game_vsync();
                 g_send_within_picture = false;
                 openrac_game_run_vsync_handlers();
+                g_boundary_kind = 1;
                 openrac_game_tick_boundary();
+                g_boundary_kind = 0;
             }
 
             // The frame's list. What goes to VIF0 (Going Commando's VU0 programs, which it sends in
@@ -583,9 +589,10 @@ void openrac_game_store_image(const openrac_game_image* image) {
             return;
         }
 
-        // The game reads back 4 bytes a pixel (RGBA).
-        const std::size_t bytes =
-            static_cast<std::size_t>(image->width) * static_cast<std::size_t>(image->height) * 4;
+        // The game reads back 4 bytes a pixel (RGBA), or 3 for a 24-bit frame (psm 1).
+        const std::size_t bytes = static_cast<std::size_t>(image->width)
+                                  * static_cast<std::size_t>(image->height)
+                                  * (image->psm == 1 ? 3 : 4);
         auto* out = guest_at<std::uint8_t>(image->pixels);
 #ifdef OPENRAC_FRONTEND
         // The window answers from its copy of the GS memory when it has the image.
@@ -604,7 +611,7 @@ void openrac_game_store_image(const openrac_game_image* image) {
         }
 #endif
         // Nothing to answer with: black, as an empty frame buffer reads.
-        if (image->psm == 0) {
+        if (image->psm == 0 || image->psm == 1) {
             std::memset(out, 0, bytes);
         }
     });
@@ -1069,6 +1076,11 @@ void openrac_game_pad_after_mods(int port, uint8_t* report, int size) {
             // What the skip pressed is pressed hard, as the pad library gives a pressed button;
             // what a menu took is let go.
             press_after_mods(report, size, before, skipped, buttons);
+
+            // Then a scripted pad (OPENRAC_RECORD, _REPLAY, _WALK) and the input trace
+            // (OPENRAC_TRACE_INPUT) see the report as the game will.
+            frontend::scripted_pad_after_mods(port, report, size);
+            frontend::trace_after_mods(port, report, size);
         }
 #endif
         (void)port;
