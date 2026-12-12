@@ -86,9 +86,11 @@ gaddr rac2_copy_pvars(gaddr moby, uint32_t* bytes) {
     if (copy_moby == 0 || moby != copy_moby || GREF(gaddr, moby + MOBY_PVARS) != copy_pvars) {
         return 0;
     }
+
     if (bytes != NULL) {
         *bytes = 0x400u;
     }
+
     return copy_pvars;
 }
 
@@ -101,15 +103,20 @@ static gaddr moby(uint32_t slot) {
  * faults, as the port's did. */
 gaddr func_002AB1F0(gaddr m) {
     CHECK(m >= BASE && m < END);
+
     if ((GREF(uint16_t, m + MOBY_MODE) & MODE_RECORD) == 0) {
         return 0;
     }
+
     const gaddr pvars = GREF(gaddr, m + MOBY_PVARS);
+
     /* The copy's pvars, in the port's memory (out of the test's): its record in RAM. */
     if (copy_moby != 0 && m == copy_moby && pvars == copy_pvars) {
         return RECORDS + ((m - BASE) / 0x100u) * 0x20u;
     }
+
     CHECK(pvars < openrac_guest_ram_size);
+
     return GREF(gaddr, pvars);
 }
 
@@ -120,26 +127,31 @@ int func_002761F8(gaddr a0, gaddr a1, int a2, gaddr a3, gaddr a4) {
     (void)a0, (void)a1, (void)a4;
     CHECK(a2 == LINE_FLAGS);
     ++lines;
+
     if (a3 == moby(WALLED)) {
         GREF(gaddr, COLL_RESULT + COLL_HIT_MOBY) = 0;
         return 1;
     }
+
     if (a3 == moby(BEHIND_MOBY)) {
         GREF(gaddr, COLL_RESULT + COLL_HIT_MOBY) = moby(3);
         return 1;
     }
+
     return 0;
 }
 
 /* The live mobys drawn, counted (the picker left out). */
 static int drawn_count(gaddr self) {
     int n = 0;
+
     for (gaddr m = BASE; GREF(uint8_t, m + MOBY_STATE) != 0xFF; m += MOBY_SIZE) {
         if (GREF(uint8_t, m + MOBY_STATE) < 0x80 && GREF(uint8_t, m + MOBY_DRAWN) != 0
             && m != self) {
             ++n;
         }
     }
+
     return n;
 }
 
@@ -150,6 +162,7 @@ static gaddr first_drawn(gaddr self) {
             return m;
         }
     }
+
     return 0;
 }
 
@@ -182,6 +195,7 @@ gaddr func_002AF580__game(
     seen_vertical = vertical;
     seen = drawn_count(now);
     GREF(int32_t, count) = 0;
+
     return first_drawn(now);
 }
 
@@ -203,6 +217,7 @@ static int claw_first_drawn, claw_second_drawn;
 
 void func_L00_00392530__game(gaddr a0) {
     const gaddr pvars = GREF(gaddr, a0 + MOBY_PVARS);
+
     claw_first_drawn = GREF(uint8_t, GREF(gaddr, pvars + CLAW_TARGET) + MOBY_DRAWN);
     claw_second_drawn = GREF(uint8_t, GREF(gaddr, pvars + CLAW_SECONDARY) + MOBY_DRAWN);
 }
@@ -213,8 +228,10 @@ static void put_class(uint32_t slot, int16_t oclass) {
 
 static void level(void) {
     memset(G(BASE), 0, SLOTS_IN * 0x100u + 0x100u);
+
     for (uint32_t s = 0; s < SLOTS_IN; ++s) {
         const gaddr m = moby(s);
+
         GREF(uint8_t, m + MOBY_STATE) = 1;
         GREF(gaddr, m + MOBY_PVARS) = PVARS + s * 0x100u;
         GREF(gaddr, PVARS + s * 0x100u) = RECORDS + s * 0x20u;
@@ -229,6 +246,7 @@ static void level(void) {
         GREF(float, RECORDS + s * 0x20u) = s == NO_HEALTH ? 0.0f : 10.0f;
         GREF(float, RECORDS + s * 0x20u + 0x10u) = 0.5f;
     }
+
     GREF(int16_t, INFOS + INFO_KIND) = KIND_ENEMY;
     GREF(int16_t, INFOS + 0x100u + INFO_KIND) = 3;
     GREF(gaddr, moby(NOT_ENEMY) + MOBY_INFO) = INFOS + 0x100u;
@@ -239,10 +257,12 @@ static void level(void) {
     GREF(gaddr, OPENRAC_DATA(RAC2_g_mobyTableEnd)) = END;
     GREF(int32_t, GAME_STATE) = STATE_PLAY;
     GREF(gaddr, HERO_MOBY) = moby(0);
+
     for (unsigned c = 0; c < 3; ++c) {
         GREF(float, pick_origin + 4u * c) = 0.0f;
         GREF(float, OPENRAC_DATA(RAC2_g_heroPos) + 4u * c) = 0.0f;
     }
+
     now = moby(PICKER);
 }
 
@@ -251,6 +271,7 @@ static void flags_kept(void) {
     for (uint32_t s = 0; s < SLOTS_IN; ++s) {
         CHECK(GREF(uint8_t, moby(s) + MOBY_DRAWN) == (s == 2 || s == 3));
     }
+
     CHECK(openrac_guest_sp == STACK);
 }
 
@@ -342,6 +363,7 @@ int main(void) {
         {CLASS_SEEKER, CLASS_SEEKER_MEGA, CLASS_MINITURRET, CLASS_MEGATURRET};
     const int32_t widened_item[] =
         {ITEM_SEEKER_GUN, ITEM_SEEKER_GUN, ITEM_MINITURRET, ITEM_MINITURRET};
+
     for (unsigned i = 0; i < 4; ++i) {
         put_class(PICKER, widened_only[i]);
         CHECK(rac2_weapon_ignore_culling(widened_item[i], 0) == 1);
@@ -354,6 +376,7 @@ int main(void) {
     /* The Shield Charger and the Tesla Barrier (item 45): their update sees the enemies near the
      * hero and in his sight; the update of another class the game's. */
     const gaddr barrier = moby(PICKER);
+
     put_class(PICKER, CLASS_TESLA_BARRIER);
     now = barrier;
     func_L00_003C3D90(barrier);
@@ -373,6 +396,7 @@ int main(void) {
     /* The Tesla Claw (item 18): its held targets off screen kept drawn for its update when in the
      * hero's sight, not behind a wall. */
     const gaddr claw = moby(PICKER);
+
     put_class(PICKER, 177);
     GREF(gaddr, PVARS + PICKER * 0x100u + CLAW_TARGET) = moby(4);
     GREF(gaddr, PVARS + PICKER * 0x100u + CLAW_SECONDARY) = moby(WALLED);
@@ -416,11 +440,13 @@ int main(void) {
      * (the stub checks what it is given). */
     const gaddr float_word = 0x4333AC8Fu;
     const gaddr bad_words[] = {float_word, GUEST_STATICS + 0x100u};
+
     for (unsigned i = 0; i < 2; ++i) {
         GREF(gaddr, moby(4) + MOBY_PVARS) = bad_words[i];
         CHECK(pick() == moby(0) && seen == WIDENED - 1);
         flags_kept();
     }
+
     GREF(gaddr, moby(4) + MOBY_PVARS) = PVARS + 4u * 0x100u;
     GREF(gaddr, PVARS + 4u * 0x100u) = float_word;
     CHECK(pick() == moby(0) && seen == WIDENED - 1);
@@ -447,11 +473,13 @@ int main(void) {
      * out (alpha under 8), or not started (state 0: its start-up would set its death path again, as
      * Siberius's cart riders do). */
     const uint16_t hidden_modes[] = {MODE_RECORD | 0x01u, MODE_RECORD | 0x80u, MODE_RECORD | 0x41u};
+
     for (unsigned i = 0; i < 3; ++i) {
         GREF(uint16_t, moby(4) + MOBY_MODE) = hidden_modes[i];
         CHECK(pick() == moby(0) && seen == WIDENED - 1);
         flags_kept();
     }
+
     GREF(uint16_t, moby(4) + MOBY_MODE) = MODE_RECORD;
     GREF(uint8_t, moby(4) + MOBY_ALPHA) = 7;
     CHECK(pick() == moby(0) && seen == WIDENED - 1);
@@ -482,9 +510,11 @@ int main(void) {
          ITEM_MINITURRET,
          ITEM_SHIELD_CHARGER,
          ITEM_TESLA_CLAW};
+
     for (unsigned i = 0; i < sizeof all / sizeof all[0]; ++i) {
         CHECK(rac2_weapon_ignore_culling(all[i], 0) == 1);
     }
+
     CHECK(held == 0);
     CHECK(pick() == moby(2) && seen == ON_SCREEN);
     flags_kept();
@@ -504,5 +534,6 @@ int main(void) {
 
     free(openrac_guest_base);
     puts("rac2_weapon_culling: ok");
+
     return 0;
 }

@@ -54,6 +54,7 @@ inline std::string_view focused_equivalence_test(renderer::render_opt::Opt opt) 
             return owner;
         }
     }
+
     return {};
 }
 

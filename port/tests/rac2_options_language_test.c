@@ -42,6 +42,7 @@ static int pal_boot_language(void) {
 int main(void) {
     const int indexes[] = {0, 2, 3, 4, 5};
     const int console_codes[] = {1, 2, 4, 3, 5};
+
     for (unsigned i = 0; i < sizeof(indexes) / sizeof(indexes[0]); ++i) {
         /* The saved game index restored at the first sound reset must survive PAL InitOnce. */
         openrac_game_language = 1;
@@ -52,13 +53,16 @@ int main(void) {
         /* A restart starts with the remembered console code, even without an index setting. */
         openrac_game_language = remembered_console;
         CHECK(pal_boot_language() == indexes[i]);
+
         /* Every other menu choice must also survive the title's next InitOnce. */
         for (unsigned j = 0; j < sizeof(indexes) / sizeof(indexes[0]); ++j) {
             rac2_remember_console_language(indexes[j]);
             CHECK(pal_boot_language() == indexes[j]);
         }
     }
+
     const int invalid[] = {-1, 1, 6, 255};
+
     for (unsigned i = 0; i < sizeof(invalid) / sizeof(invalid[0]); ++i) {
         openrac_game_language = 5;
         remembered_console = -1;
@@ -66,5 +70,6 @@ int main(void) {
         CHECK(openrac_game_language == 5);
         CHECK(remembered_console == -1);
     }
+
     return 0;
 }

@@ -21,10 +21,12 @@ const struct openrac_map_config* openrac_game_map;
 
 int main(void) {
     const char* names[25] = {0};
+
     names[0] = "First";
     names[19] = "Twentieth";
     names[24] = "Last";
     const openrac_front_end front_end = {.levels = 25, .level_names = names};
+
     CHECK(!openrac_game_has_level(0));
     openrac_game_front_end = &front_end;
     CHECK(openrac_game_has_level(0));
@@ -43,5 +45,6 @@ int main(void) {
     openrac_game_map = NULL;
     CHECK(strcmp(openrac_game_level_name(0), "First") == 0);
     CHECK(strcmp(openrac_game_level_name(25), "boot") == 0);
+
     return 0;
 }

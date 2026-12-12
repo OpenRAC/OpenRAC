@@ -33,6 +33,7 @@ void game_rac1_warn_moby_grid_full(void) {
 static int cell_has(unsigned x, unsigned y, uint16_t id) {
     int count = 0;
     const gaddr entries = rac1_expanded_grid_cell(x, y, &count);
+
     return count == 1 && GREF(uint16_t, entries) == id;
 }
 
@@ -46,6 +47,7 @@ int main(void) {
     CHECK(grid_add(base, 64, 64, 41));
     CHECK(grid_add(base, 64, 96, 42));
     const gaddr first = grid_cell_address(base, 64, 64, 0);
+
     CHECK(first != 0);
     CHECK(cell_has(64, 64, 41));
     CHECK(cell_has(64, 96, 42));
@@ -64,6 +66,7 @@ int main(void) {
 
     /* DeleteMoby's 0x807F7F7F takes a moby off the grid, as in retail. */
     const gaddr moby = 0x100000;
+
     GREF(float, moby) = 5.5f * 16384.0f;
     GREF(float, moby + 4u) = 6.5f * 16384.0f;
     GREF(float, moby + 0xCu) = 100.0f;
@@ -77,10 +80,13 @@ int main(void) {
     for (uint32_t i = 0; i < 65537; ++i) {
         const unsigned x = 64u + i % 8128u;
         const unsigned y = 64u + i / 8128u;
+
         CHECK(grid_add(base, x, y, (uint16_t)i));
     }
+
     CHECK(cell_has(64u + 65536u % 8128u, 64u + 65536u / 8128u, (uint16_t)65536u));
 
     free(openrac_guest_base);
+
     return 0;
 }

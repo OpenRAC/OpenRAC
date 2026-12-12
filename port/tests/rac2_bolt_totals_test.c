@@ -16,7 +16,9 @@
 
 static void expect(int32_t bolts, const char* text) {
     char out[RAC2_BOLTS_COMPACT_SIZE] = "";
+
     CHECK(rac2_bolts_compact(out, sizeof out, bolts) == 1);
+
     if (strcmp(out, text) != 0) {
         fprintf(stderr, "%d: got %s, want %s\n", (int)bolts, out, text);
         exit(1);
@@ -25,6 +27,7 @@ static void expect(int32_t bolts, const char* text) {
 
 int main(void) {
     char out[RAC2_BOLTS_COMPACT_SIZE] = "same";
+
     /* Everything the stock display holds is left alone. */
     CHECK(!rac2_bolts_compact(out, sizeof out, 0));
     CHECK(!rac2_bolts_compact(out, sizeof out, 123456));
@@ -38,11 +41,13 @@ int main(void) {
     expect(2147483647, "2147.4M");
     /* A buffer too small for the longest text is refused rather than overrun. */
     char small[4];
+
     CHECK(!rac2_bolts_compact(small, sizeof small, 12345678));
     /* The HUD's text shrinks from eight digits on. */
     CHECK(rac2_bolts_scale(7) == 1.0f);
     CHECK(rac2_bolts_scale(8) == 0.8f);
     CHECK(rac2_bolts_scale(9) == 0.64f);
     CHECK(rac2_bolts_scale(10) == 0.64f);
+
     return 0;
 }

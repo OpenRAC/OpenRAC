@@ -22,6 +22,7 @@ public:
     void put(std::uint32_t value, unsigned bits) {
         for (unsigned k = bits; k-- > 0;) {
             m_acc = static_cast<std::uint8_t>(m_acc << 1 | ((value >> k) & 1));
+
             if (++m_count == 8) {
                 m_bytes.push_back(m_acc);
                 m_acc = 0;

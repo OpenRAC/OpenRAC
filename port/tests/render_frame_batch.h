@@ -22,21 +22,26 @@ public:
     // Allocates one RGBA8 image without changing the source framebuffer's storage.
     [[nodiscard]] bool create(int width, int height, int count, std::string& error) {
         gl::GLint maximum = 0;
+
         gl::glGetIntegerv(gl::GL_MAX_TEXTURE_SIZE, &maximum);
+
         // Validate before multiplication or allocation, including malformed test requests.
         if (width <= 0 || height <= 0 || count <= 0 || width > maximum || height > maximum
             || count > maximum / height) {
             error = "invalid render snapshot atlas extent";
             return false;
         }
+
         // read() completes the preceding captures. Every slot is overwritten by
         // the next scenario, so identical extents can keep their GPU storage.
         if (m_atlas.id() && width == m_width && height == m_height && count == m_count) {
             return true;
         }
+
         if (!m_atlas.create(width, height * count, error)) {
             return false;
         }
+
         m_width = width;
         m_height = height;
         m_count = count;
@@ -47,6 +52,7 @@ public:
         gl::glColorMask(gl::GL_TRUE, gl::GL_TRUE, gl::GL_TRUE, gl::GL_TRUE);
         gl::glClear(gl::GL_COLOR_BUFFER_BIT);
         gl::glBindFramebuffer(gl::GL_DRAW_FRAMEBUFFER, 0);
+
         return true;
     }
 
@@ -60,10 +66,12 @@ public:
     // Records an unfiltered copy; read() waits for the pixels once per scenario.
     [[nodiscard]] bool capture(unsigned framebuffer, int index) {
         namespace gl = openrac::gl;
+
         // A bad slot cannot write outside this scenario's atlas or mutate render state.
         if (index < 0 || index >= m_count) {
             return false;
         }
+
         gl::glDisable(gl::GL_SCISSOR_TEST);
         gl::glColorMask(gl::GL_TRUE, gl::GL_TRUE, gl::GL_TRUE, gl::GL_TRUE);
         gl::glBindFramebuffer(gl::GL_READ_FRAMEBUFFER, framebuffer);
@@ -83,25 +91,30 @@ public:
         // Like FrameBuffer::blit_to, this ends the frame; the next draw establishes its state.
         gl::glBindFramebuffer(gl::GL_READ_FRAMEBUFFER, 0);
         gl::glBindFramebuffer(gl::GL_DRAW_FRAMEBUFFER, 0);
+
         return true;
     }
 
     // Returns the original top-down RGBA8 bytes for every snapshot, in capture order.
     auto read() const {
         const auto pixels = m_atlas.read_rgba();
+
         const auto bytes =
             static_cast<std::size_t>(m_width) * static_cast<std::size_t>(m_height) * 4;
         std::vector<std::vector<std::uint8_t>> frames;
+
         // A failed or incomplete readback cannot provide comparison frames.
         if (pixels.size() != bytes * static_cast<std::size_t>(m_count)) {
             return frames;
         }
+
         for (int index = 0; index < m_count; ++index) {
             const auto first =
                 pixels.begin()
                 + static_cast<std::ptrdiff_t>(static_cast<std::size_t>(index) * bytes);
             frames.emplace_back(first, first + static_cast<std::ptrdiff_t>(bytes));
         }
+
         return frames;
     }
 

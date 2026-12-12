@@ -3,30 +3,44 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include "../game/rac1/host/camera_script.h"
-#define CHECK(c) do { if (!(c)) { fprintf(stderr, "%d: %s\n", __LINE__, #c); exit(1); } } while (0)
 
-enum { DOOR = 0x1000, LIFT = 0x2000 };
+#include "../game/rac1/host/camera_script.h"
+#define CHECK(c)                                                                                   \
+    do {                                                                                           \
+        if (!(c)) {                                                                                \
+            fprintf(stderr, "%d: %s\n", __LINE__, #c);                                             \
+            exit(1);                                                                               \
+        }                                                                                          \
+    } while (0)
+
+enum {
+    DOOR = 0x1000,
+    LIFT = 0x2000
+};
 
 static int next(rac1_camera_note* n, int* id, int* started) {
     if (n->count == 0) {
         return 0;
     }
+
     *id = n->events[n->first].id;
     *started = n->events[n->first].started;
     n->first = (n->first + 1u) % RAC1_CAMERA_EVENTS;
     --n->count;
+
     return 1;
 }
 
 static void told(rac1_camera_note* n, int id, int started) {
     int a = -2, b = -2;
+
     CHECK(next(n, &a, &b));
     CHECK(a == id && b == started);
 }
 
 int main(void) {
     rac1_camera_note n;
+
     int a, b;
 
     /* This game's own: the game's C runs, once told, ended by its moby. */
@@ -91,9 +105,11 @@ int main(void) {
 
     /* A full queue keeps the newest. */
     memset(&n, 0, sizeof n);
+
     for (int i = 0; i < RAC1_CAMERA_EVENTS + 2; ++i) {
         rac1_camera_note_event(&n, i, 1);
     }
+
     CHECK(n.count == RAC1_CAMERA_EVENTS);
     told(&n, 2, 1);
 
@@ -101,5 +117,6 @@ int main(void) {
     CHECK(!rac1_camera_hold_state(0));
 
     puts("camera_script: ok");
+
     return 0;
 }

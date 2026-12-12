@@ -8,12 +8,12 @@
 #include "openrac/game_host.h"
 #include "openrac/game_lib.h"
 
-#define CHECK(condition) \
-    do { \
-        if (!(condition)) { \
-            fprintf(stderr, "DMA contract failed at line %d: %s\n", __LINE__, #condition); \
-            exit(1); \
-        } \
+#define CHECK(condition)                                                                           \
+    do {                                                                                           \
+        if (!(condition)) {                                                                        \
+            fprintf(stderr, "DMA contract failed at line %d: %s\n", __LINE__, #condition);         \
+            exit(1);                                                                               \
+        }                                                                                          \
     } while (0)
 
 #define FIRST_CHANNEL 0x10008000u
@@ -23,21 +23,23 @@ static int expected_channel_id, stage;
 
 /* Keep the production API and implementation, mapping its register addresses
  * to a small fixture instead of reserving the full guest address space. */
-static void *test_guest(gaddr address) {
+static void* test_guest(gaddr address) {
     CHECK(address >= FIRST_CHANNEL && address - FIRST_CHANNEL < sizeof registers);
     return registers + (address - FIRST_CHANNEL);
 }
+
 #undef G
 #define G(address) test_guest((gaddr)(address))
 #include "../game/common/lib/graph.c"
 
-static uint32_t word(const uint8_t *bank, gaddr address) {
+static uint32_t word(const uint8_t* bank, gaddr address) {
     uint32_t value;
+
     memcpy(&value, bank + address - FIRST_CHANNEL, sizeof value);
     return value;
 }
 
-static void set_word(uint8_t *bank, gaddr address, uint32_t value) {
+static void set_word(uint8_t* bank, gaddr address, uint32_t value) {
     memcpy(bank + address - FIRST_CHANNEL, &value, sizeof value);
 }
 
@@ -50,9 +52,11 @@ void openrac_game_dma_send(gaddr channel, gaddr tag) {
     set_word(registers, channel, word(registers, channel) ^ 0x40000000u);
     set_word(expected, channel, word(expected, channel) ^ 0x40000000u);
     uint32_t completed = word(expected, channel) & ~0x100u;
+
     if (channel == 0x10009000u) {
         completed = (completed & ~0x03FF0000u) | 0x02010000u;
     }
+
     set_word(expected, channel, completed);
     stage = 1;
 }
@@ -65,35 +69,52 @@ void openrac_game_run_dmac_handlers(int channel) {
 }
 
 /* Other graphics entry points share the source file but are not exercised. */
-int openrac_game_vsync(void) { CHECK(0); return 0; }
-void openrac_game_run_vsync_handlers(void) { CHECK(0); }
+int openrac_game_vsync(void) {
+    CHECK(0);
+    return 0;
+}
+
+void openrac_game_run_vsync_handlers(void) {
+    CHECK(0);
+}
 
 void openrac_game_tick_boundary(void) {
     CHECK(0);
 }
 
 void openrac_game_set_video_mode(int a, int b, int c) {
-    (void)a; (void)b; (void)c; CHECK(0);
+    (void)a;
+    (void)b;
+    (void)c;
+    CHECK(0);
 }
-void openrac_game_set_display(const openrac_game_display *display) {
-    (void)display; CHECK(0);
+
+void openrac_game_set_display(const openrac_game_display* display) {
+    (void)display;
+    CHECK(0);
 }
-void openrac_game_load_image(const openrac_game_image *image) {
-    (void)image; CHECK(0);
+
+void openrac_game_load_image(const openrac_game_image* image) {
+    (void)image;
+    CHECK(0);
 }
-void openrac_game_store_image(const openrac_game_image *image) {
-    (void)image; CHECK(0);
+
+void openrac_game_store_image(const openrac_game_image* image) {
+    (void)image;
+    CHECK(0);
 }
 
 int main(void) {
     static const gaddr channels[] = {0x10008000u, 0x10009000u, 0x1000A000u};
     static const gaddr tags[] = {0x00123450u, 0x70001230u, 0xA0123450u};
+
     for (unsigned i = 0; i < sizeof channels / sizeof channels[0]; ++i) {
         for (unsigned j = 0; j < sizeof tags / sizeof tags[0]; ++j) {
             for (int sentinel = 0; sentinel < 2; ++sentinel) {
                 const gaddr channel = channels[i];
                 const uint32_t initial_chcr = 0xA5FE0088u;
                 const uint32_t initial_tadr = sentinel ? UINT32_MAX : 0x00555550u;
+
                 memset(registers, 0xA5, sizeof registers);
                 set_word(registers, channel, initial_chcr);
                 set_word(registers, channel + 0x20u, 73);
@@ -133,11 +154,15 @@ int main(void) {
 
     for (unsigned i = 0; i < sizeof sizes / sizeof sizes[0]; ++i) {
         const gaddr transfer = FIRST_CHANNEL + 0x1000u;
+
         openrac_lib_sceGsSetDefLoadImage(transfer, 100, 2, sizes[i].psm, 0, 0, 128, 128);
         uint64_t image_tag;
+
         memcpy(&image_tag, registers + 0x1000u + 80u, sizeof image_tag);
         CHECK((image_tag & 0x7FFFu) == sizes[i].qwords);
     }
+
     puts("Native DMA submission and idle completion contracts passed");
+
     return 0;
 }

@@ -38,9 +38,11 @@ static void map_guest(void) {
     const size_t span = 0x400000;
 #ifdef _WIN32
     uint8_t* p = VirtualAlloc(NULL, span, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
+
     CHECK(p != NULL);
 #else
     uint8_t* p = mmap(NULL, span, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
+
     CHECK(p != MAP_FAILED);
 #endif
     openrac_guest_base = p;
@@ -180,8 +182,11 @@ static void an_update_stays_off_this_games_hero(void) {
     int32_t state;
     int32_t health;
     uint32_t flags;
+
     CHECK(rac1_hero_guard_read(at, &yaw, &state, &health, &flags) == 1);
-    CHECK(at[0] == 10.0f && yaw == 2.0f && state == 0x3D && health == 0 && flags == STAND_IN_KILLED);
+    CHECK(
+        at[0] == 10.0f && yaw == 2.0f && state == 0x3D && health == 0 && flags == STAND_IN_KILLED
+    );
 
     /* Nothing of it stays. */
     rac1_hero_guard_end(0);
@@ -196,6 +201,7 @@ static void an_update_stays_off_this_games_hero(void) {
 static void a_fed_sharkigator_stops_carrying(void) {
     const gaddr moby = 0x210000u;
     const gaddr pvars = 0x220000u;
+
     GREF(gaddr, moby + MOBY_PVARS) = pvars;
     GREF(int16_t, moby + MOBY_CLASS_ID) = UMBRIS_SHARKIGATOR;
     GREF(float, pvars + UMBRIS_SHARKIGATOR_BLEND) = 1.0f;
@@ -237,10 +243,12 @@ static void a_hold_in_this_game(void) {
 
     /* On his way, and spinning; the moved ground point and body centre with him. */
     const float wanted[3] = {20.0f, 0.0f, 0.0f};
+
     CHECK(rac1_hero_hold_at(wanted, 0.5f) == 1);
     const float x = GREF(float, HERO_POSITION);
     const float centre = GREF(float, HERO_BODY_CENTRE);
     const float yaw = GREF(float, HERO_ROTATION + 8u);
+
     rac1_hero_grab_tick();
     CHECK(GREF(float, HERO_POSITION) > x && GREF(float, HERO_POSITION) < 20.0f);
     CHECK(GREF(float, HERO_BODY_CENTRE) - centre == GREF(float, HERO_POSITION) - x);
@@ -312,6 +320,7 @@ static void a_fatal_grab_in_this_game(void) {
 
     /* Pinned to the holder, facing as it says; let go, the dead stay down. */
     const float mouth[3] = {10.5f, 0.0f, 0.0f};
+
     CHECK(rac1_hero_hold_at(mouth, 0.25f) == 1);
     rac1_hero_grab_tick();
     CHECK(GREF(float, HERO_ROTATION + 8u) == 0.25f);
@@ -328,5 +337,6 @@ int main(void) {
     the_games_own_end_of_a_hold();
     a_fatal_grab_in_this_game();
     puts("ok");
+
     return 0;
 }

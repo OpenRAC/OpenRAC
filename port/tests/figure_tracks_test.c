@@ -32,9 +32,11 @@ static void test_every_weapon_shows(void) {
         ITEM_RYNO,
         ITEM_DECOY_GLOVE,
     };
+
     for (size_t i = 0; i < sizeof spawned / sizeof spawned[0]; ++i) {
         CHECK(shot_shown(spawned[i]) == SHOT_SHOWN_SPAWN);
     }
+
     CHECK(shot_shown(ITEM_PYROCITOR) == SHOT_SHOWN_FLAME);
     CHECK(shot_shown(ITEM_TESLA_CLAW) == SHOT_SHOWN_BEAM);
     CHECK(shot_shown(ITEM_MORPH_O_RAY) == SHOT_SHOWN_BEAM);
@@ -49,36 +51,45 @@ static void test_every_weapon_shows(void) {
 
 static void test_track_out(void) {
     ShotTrackOut t;
+
     memset(&t, 0, sizeof t);
     CHECK(shot_track_out(&t, 0, 1, 6) == 0);
     CHECK(shot_track_out(&t, 1, 2, 6) == OPENRAC_GAME_SHOT_START);
     /* A MOVE each six ticks, so a held trigger costs ten shots a second, not sixty. */
     int moves = 0;
+
     for (uint32_t tick = 3; tick < 63; ++tick) {
         moves += shot_track_out(&t, 1, tick, 6) == OPENRAC_GAME_SHOT_MOVE;
     }
+
     CHECK(moves == 10);
     CHECK(shot_track_out(&t, 0, 63, 6) == OPENRAC_GAME_SHOT_STOP);
     CHECK(shot_track_out(&t, 0, 64, 6) == 0);
     CHECK(shot_track_out(&t, 1, 65, 6) == OPENRAC_GAME_SHOT_START);
 }
 
-static ShotTrack* begin(ShotTrack* tracks, int n, uint32_t owner, int id, uint32_t flags, uint32_t tick) {
+static ShotTrack* begin(
+    ShotTrack* tracks, int n, uint32_t owner, int id, uint32_t flags, uint32_t tick
+) {
     ShotTrack* t = shot_track_for(tracks, n, owner, id, flags, 7);
+
     CHECK(t != NULL);
     t->owner = owner;
     t->id = id;
     t->load = 7;
     t->seen = tick;
     t->stopped = (flags & OPENRAC_GAME_SHOT_STOP) != 0;
+
     return t;
 }
 
 static void test_a_track_survives_losses(void) {
     ShotTrack tracks[4];
+
     memset(tracks, 0, sizeof tracks);
     /* Its START lost: the first MOVE begins it. */
     ShotTrack* t = begin(tracks, 4, FIGURE_A, 0, OPENRAC_GAME_SHOT_MOVE, 10);
+
     CHECK(t == &tracks[0]);
     /* The same again: its own slot. */
     CHECK(shot_track_for(tracks, 4, FIGURE_A, 0, OPENRAC_GAME_SHOT_MOVE, 7) == t);
@@ -92,9 +103,11 @@ static void test_a_track_survives_losses(void) {
 
 static void test_a_late_move_does_not_bring_it_back(void) {
     ShotTrack tracks[2];
+
     memset(tracks, 0, sizeof tracks);
     begin(tracks, 2, FIGURE_A, 0, OPENRAC_GAME_SHOT_START, 10);
     ShotTrack* t = begin(tracks, 2, FIGURE_A, 0, OPENRAC_GAME_SHOT_STOP, 12);
+
     CHECK(t->stopped);
     CHECK(shot_track_for(tracks, 2, FIGURE_A, 0, OPENRAC_GAME_SHOT_MOVE, 7) == NULL);
     CHECK(shot_track_for(tracks, 2, FIGURE_A, 0, OPENRAC_GAME_SHOT_STOP, 7) == NULL);
@@ -107,6 +120,7 @@ static void test_a_late_move_does_not_bring_it_back(void) {
 
 static void test_a_stop_of_none_and_an_old_load(void) {
     ShotTrack tracks[2];
+
     memset(tracks, 0, sizeof tracks);
     /* A STOP of a track never shown makes none. */
     CHECK(shot_track_for(tracks, 2, FIGURE_A, 0, OPENRAC_GAME_SHOT_STOP, 7) == NULL);
@@ -117,6 +131,7 @@ static void test_a_stop_of_none_and_an_old_load(void) {
 
 static void test_full_takes_the_oldest(void) {
     ShotTrack tracks[2];
+
     memset(tracks, 0, sizeof tracks);
     begin(tracks, 2, FIGURE_A, 0, OPENRAC_GAME_SHOT_START, 20);
     begin(tracks, 2, FIGURE_B, 0, OPENRAC_GAME_SHOT_START, 10);
@@ -142,5 +157,6 @@ int main(void) {
     test_full_takes_the_oldest();
     test_nearest_figure_keeps_the_buffer();
     puts("figure_tracks ok");
+
     return 0;
 }

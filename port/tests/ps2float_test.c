@@ -23,24 +23,29 @@ static int failures;
 
 static float f(uint32_t bits) {
     float x;
+
     memcpy(&x, &bits, 4);
     return x;
 }
 
 static uint32_t u(float x) {
     uint32_t bits;
+
     memcpy(&bits, &x, 4);
     return bits;
 }
 
 /* A float of the console's: positive, exponent 1..254 (no zero or denormal, no host infinity). */
 static uint32_t state = 12345;
+
 static float some_float(int low_exponent, int high_exponent) {
     state = state * 1103515245u + 12345u;
     uint32_t mantissa = (state >> 4) & 0x7FFFFFu;
+
     state = state * 1103515245u + 12345u;
     uint32_t span = (uint32_t)(high_exponent - low_exponent + 1);
     int exponent = low_exponent + (int)((state >> 16) % span);
+
     return f((uint32_t)exponent << 23 | mantissa);
 }
 
@@ -50,7 +55,7 @@ static double next_up(float x) {
 }
 
 static void saturation(void) {
-    const float big = f(0x7F000000u);       /* 2^127 */
+    const float big = f(0x7F000000u); /* 2^127 */
     /* An overflow is +-0x7FFFFFFF, the largest value with exponent 255, not an infinity. */
     CHECK(u(openrac_ps2_mul(big, big)) == 0x7FFFFFFFu);
     CHECK(u(openrac_ps2_mul(big, -big)) == 0xFFFFFFFFu);
@@ -68,6 +73,7 @@ static void saturation(void) {
 
 static void cut_toward_zero(void) {
     int i;
+
     /* 1/3: the host's nearest is 0x3EAAAAAB, the EE cuts to 0x3EAAAAAA; -1/3 the same magnitude. */
     CHECK(u(openrac_ps2_div(1.0f, 3.0f)) == 0x3EAAAAAAu);
     CHECK(u(openrac_ps2_div(-1.0f, 3.0f)) == 0xBEAAAAAAu);
@@ -88,17 +94,19 @@ static void cut_toward_zero(void) {
     CHECK(openrac_ps2_ftoi(f(0x00400000u)) == 0);
     /* Every product and quotient of positive normal numbers lies at or below the exact value,
        less than one place under it (the multiplier's rare last-bit deviations are not modelled). */
+
     for (i = 0; i < 20000; i++) {
         const float a = some_float(64, 190), b = some_float(64, 190);
         const double p = (double)a * (double)b, q = (double)a / (double)b;
         const float mp = openrac_ps2_mul(a, b), mq = openrac_ps2_div(a, b);
+
         CHECK((double)mp <= p && p < next_up(mp));
         CHECK((double)mq <= q && q < next_up(mq));
     }
 }
 
 static void adder(void) {
-    const float small = f(0x33C00000u);     /* 1.5 * 2^-24 */
+    const float small = f(0x33C00000u); /* 1.5 * 2^-24 */
     /* The adder drops the smaller operand's bits more than one place below the larger one's last
        bit before it adds: 1 - 1.5 * 2^-24 is 1 - 2^-24 here, where the exact difference cut toward
        zero (the host rounding toward zero) is 1 - 2^-23. */
@@ -114,6 +122,7 @@ static void adder(void) {
 
 static void denormals_are_zero(void) {
     const float tiny = f(0x00000001u), negative_tiny = f(0x80400000u);
+
     CHECK(u(openrac_ps2_add(tiny, 1.0f)) == 0x3F800000u);
     CHECK(u(openrac_ps2_add(tiny, tiny)) == 0u);
     CHECK(u(openrac_ps2_mul(negative_tiny, 2.0f)) == 0x80000000u);
@@ -125,6 +134,7 @@ static void denormals_are_zero(void) {
 
 static void divide_and_roots(void) {
     int i;
+
     /* A divisor of zero (or a denormal): +-0x7FFFFFFF, the operands' signs XORed. */
     CHECK(u(openrac_ps2_div(1.0f, 0.0f)) == 0x7FFFFFFFu);
     CHECK(u(openrac_ps2_div(-1.0f, 0.0f)) == 0xFFFFFFFFu);
@@ -151,16 +161,18 @@ static void divide_and_roots(void) {
        1.0f / sqrtf(2.0f) is 0x3F3504F4, its nearest). */
     CHECK(u(openrac_ps2_sqrt(2.0f)) == 0x3FB504F3u);
     CHECK(u(openrac_ps2_rsqrt(1.0f, 2.0f)) == 0x3F3504F3u);
+
     for (i = 0; i < 20000; i++) {
         const float x = some_float(1, 254);
         const float r = openrac_ps2_sqrt(x);
+
         CHECK((double)r * (double)r <= (double)x && (double)x < next_up(r) * next_up(r));
         CHECK(u(openrac_ps2_rsqrt(1.0f, x)) == u(openrac_ps2_div(1.0f, r)));
     }
 }
 
 static void comparisons(void) {
-    const float q = openrac_ps2_div(1.0f, 0.0f);    /* 0x7FFFFFFF, a NaN to the host */
+    const float q = openrac_ps2_div(1.0f, 0.0f); /* 0x7FFFFFFF, a NaN to the host */
     CHECK(openrac_ps2_lt(1.0f, q));
     CHECK(openrac_ps2_gt(q, 1.0f));
     CHECK(openrac_ps2_ge(q, q));
@@ -183,9 +195,11 @@ int main(void) {
     denormals_are_zero();
     divide_and_roots();
     comparisons();
+
     if (failures != 0) {
         fprintf(stderr, "%d check(s) failed\n", failures);
         return 1;
     }
+
     return 0;
 }

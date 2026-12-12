@@ -95,14 +95,17 @@ static void reset(void) {
     object.next_key = 1;
     object.fraction = 0.25f;
     object.sound = object.voice = 255;
+
     for (i = 0; i < 2; ++i) {
         model.sequences[i] = sequences[i];
         sequences[i][0x10] = 4;
+
         for (j = 0; j < 4; ++j) {
             rates[i][j] = 1;
             ((float**)(sequences[i] + 0x1C))[j] = &rates[i][j];
         }
     }
+
     object.key_data = &rates[0][0];
     object.next_key_data = &rates[0][1];
 }
@@ -196,6 +199,7 @@ static void sounds(void) {
     int* events;
     unsigned char* voice;
     int mode;
+
     reset();
     object.event_count = 3;
     sequences[0][0x12] = 3;
@@ -228,11 +232,13 @@ static void sounds(void) {
     *(short*)(voice + 0x7E) = 9;
     run();
     CHECK(object.voice == 2 && stopped == 0 && played == 0);
+
     for (mode = 0; mode <= 6; ++mode) {
         reset();
         object.sound = 9;
         hero_anim_mode = mode;
         run();
+
         if (mode == 2 || mode == 6) {
             CHECK(played == 0 && object.voice == 255);
         } else {
@@ -246,5 +252,6 @@ int main(void) {
     transitions();
     sounds();
     puts("hero animation tests passed");
+
     return 0;
 }

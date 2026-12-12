@@ -128,6 +128,7 @@ uint32_t openrac_sound_load_bank(const void* data, size_t size) {
 
 int main(void) {
     uint8_t* packet = memory + 16;
+
     CHECK(func_0013B1D0(0) == 1);
     CHECK(func_0013BA98(0, 0) == 99);
     CHECK(func_0013B628(-1, 0, 0) == 0);
@@ -147,32 +148,39 @@ int main(void) {
     CHECK(func_0013BBD0(0, 0) == 0);
     CHECK(func_0013BA20(0, 0, 16) == 32 && packet[1] == 0x73);
     CHECK(memcmp(packet + 4, sample_sticks, 4) == 0);
+
     for (int i = 8; i < 32; i++) {
         CHECK(packet[i] == 0);
     }
+
     CHECK(func_0013C210(0, 0) == 1);
     /* Protocol pressure order: right, left, up, down, triangle, circle,
      * cross, square, L1, R1, L2, R2. Each pad bit is active low. */
     static const int pressure_bits[12] = {5, 7, 4, 6, 12, 13, 14, 15, 10, 11, 8, 9};
+
     for (int bit = 0; bit < 16; bit++) {
         sample_buttons = (uint16_t)(0xFFFFu ^ (1u << bit));
         CHECK(func_0013BA20(0, 0, 16) == 32 && packet[1] == 0x79);
         CHECK(packet[2] == (uint8_t)sample_buttons);
         CHECK(packet[3] == (uint8_t)(sample_buttons >> 8));
+
         for (int i = 0; i < 12; i++) {
             CHECK(packet[8 + i] == (pressure_bits[i] == bit ? 0xFF : 0));
         }
+
         CHECK(memory[15] == 0xA5 && memory[48] == 0xA5);
     }
     /* The motors: two, aligned by the game, sent through the window. */
     CHECK(func_0013BC30(0, 0, -1, 0) == 2);
     CHECK(func_0013BC30(0, 0, 2, 0) == 0);
     static const uint8_t align[6] = {0, 1, 0xFF, 0xFF, 0xFF, 0xFF};
+
     memcpy(memory, align, sizeof align);
     CHECK(func_0013C008(0, 0, 0) == 0); /* no table */
     memcpy(memory + 8, align, sizeof align);
     CHECK(func_0013C008(0, 0, 8) == 1);
     static const uint8_t act[6] = {1, 200, 0, 0, 0, 0};
+
     memcpy(memory + 8, act, sizeof act);
     CHECK(func_0013BF40(0, 0, 8) == 1);
     CHECK(motor_port == 0 && motor_small == 1 && motor_large == 200);
@@ -194,6 +202,7 @@ int main(void) {
     CHECK(func_00157F98() == 0 && callback_calls == 1 && callback_last_reply == 0x12345678);
     CHECK(callback_last_userdata == 0x1122334455667788LL && shared_flushes == 1);
     const int32_t volume[2] = {3, 725};
+
     memcpy(memory + 17, volume, sizeof volume);
     CHECK(func_00158C60(RAC4_SND_SET_MASTER_VOLUME, 4, 17, 0, 0) == 1 && volume_calls == 0);
     CHECK(func_00158C60(RAC4_SND_SET_MASTER_VOLUME, 8, 17, 0, 0) == 1 && volume_calls == 1);
@@ -227,15 +236,18 @@ int main(void) {
         /* The transfer wait and streamed-bank slot both need a callback, even
          * though the host has no Astrm implementation. */
         const uint32_t requests[] = {8u, 0xCu};
+
         for (unsigned int i = 0; i < sizeof requests / sizeof requests[0]; ++i) {
             astrm[1] = requests[i];
             memcpy(memory + 32, astrm, sizeof astrm);
             const int before = callback_calls;
+
             CHECK(func_00158C60(0x4C, 28, 32, 0x200, requests[i]) == 1);
             CHECK(callback_calls == before);
             CHECK(func_00157F98() == 0 && callback_calls == before + 1);
             CHECK(callback_last_reply == 0 && callback_last_userdata == requests[i]);
         }
+
         astrm[0] = 0x12345678u;
         memcpy(memory + 32, astrm, sizeof astrm);
         CHECK(func_00158C60(0x4C, 28, 32, 0, 0) == 0);
@@ -244,5 +256,6 @@ int main(void) {
     CHECK(func_00158A30(0, -1, 16) == 0 && sound_starts == 1);
     CHECK(func_00158A30(OPENRAC_SND_PLAY_VOL_PAN_PMPB, 8, 0) == 0 && sound_commands == 3);
     puts("RAC4 native input packets and sound transport contracts passed");
+
     return 0;
 }

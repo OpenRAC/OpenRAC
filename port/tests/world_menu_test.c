@@ -35,6 +35,7 @@ static void map_guest(void) {
     const size_t span = GUEST_SCRATCHPAD + GUEST_SCRATCHPAD_SIZE;
 #ifdef _WIN32
     uint8_t* p = VirtualAlloc(NULL, span, MEM_RESERVE, PAGE_NOACCESS);
+
     CHECK(p != NULL);
     CHECK(VirtualAlloc(p, RAM, MEM_COMMIT, PAGE_READWRITE) != NULL);
     CHECK(
@@ -43,6 +44,7 @@ static void map_guest(void) {
     );
 #else
     uint8_t* p = mmap(NULL, span, PROT_NONE, MAP_PRIVATE | MAP_ANON, -1, 0);
+
     CHECK(p != MAP_FAILED);
     CHECK(mprotect(p, RAM, PROT_READ | PROT_WRITE) == 0);
     CHECK(mprotect(p + GUEST_SCRATCHPAD, GUEST_SCRATCHPAD_SIZE, PROT_READ | PROT_WRITE) == 0);
@@ -77,8 +79,10 @@ void func_L00_00235FF8(int context) {
     if (context == GREF(int, CONTEXT)) {
         return;
     }
+
     const gaddr array = GREF(gaddr, MOBY_ARRAY);
     const gaddr end = GREF(gaddr, MOBY_PLACED_END);
+
     GREF(gaddr, MOBY_ARRAY) = GREF(gaddr, ALT_ARRAY);
     GREF(gaddr, MOBY_PLACED_END) = GREF(gaddr, ALT_PLACED_END);
     GREF(gaddr, ALT_ARRAY) = array;
@@ -105,12 +109,15 @@ int func_L00_0025A778(gaddr point, gaddr polygon, int count) {
 
 gaddr func_0020D348(int oclass) {
     const gaddr base = GREF(gaddr, MOBY_ARRAY);
+
     created_in = base;
     const gaddr m = base + 300u * MOBY_SIZE;
+
     memset(G(m), 0, MOBY_SIZE);
     GREF(int16_t, m + MOBY_OCLASS) = (int16_t)oclass;
     /* A class the level has (a bolt's) has its class header. */
     GREF(gaddr, m + MOBY_CLASS) = oclass == 13 ? 0x00300000u : 0u;
+
     return m;
 }
 
@@ -124,6 +131,7 @@ void func_0020D678__game(gaddr moby) {
 /* The menu's own update: what it does to the camera block (initialize_pause_menu's camera). */
 static void put_menu_camera(void) {
     const float menu[3] = {256.0f, 256.0f, 64.0f};
+
     memcpy(G(OPENRAC_DATA(CAMERA_POSITION)), menu, sizeof menu);
 }
 
@@ -133,6 +141,7 @@ void func_L00_00277A88__game(void) {
     if (GREF(int, CONTEXT) == 0) {
         GREF(uint32_t, COLL_STAMP) |= COLL_OFF;
     }
+
     put_menu_camera();
     func_L00_00235FF8(1);
 }
@@ -152,6 +161,7 @@ static int draw_list_seen = -1;
 void func_00213C78(void) {
     ++level_updates;
     draw_list_seen = GREF(int, OPENRAC_DATA(0x0015F564u));
+
     if ((int32_t)GREF(uint32_t, COLL_STAMP) < 0) {
         ++queries_off;
     } else {
@@ -282,6 +292,7 @@ int main(void) {
     GREF(gaddr, ALT_PLACED_END) = MENU_ARRAY + 4u * MOBY_SIZE;
     GREF(int, CONTEXT) = 0;
     const float level[3] = {132.3f, 112.4f, 34.6f};
+
     memcpy(G(OPENRAC_DATA(CAMERA_POSITION)), level, sizeof level);
     GREF(uint32_t, COLL_STAMP) = 1000u;
 
@@ -296,6 +307,7 @@ int main(void) {
 
     /* In play: the level's camera. */
     float at[3];
+
     CHECK(rac1_world_camera_position(at));
     CHECK(memcmp(at, level, sizeof at) == 0);
 
@@ -318,6 +330,7 @@ int main(void) {
         CHECK(memcmp(at, level, sizeof at) == 0);
         CHECK(GREF(uint32_t, COLL_STAMP) == ((1006u + 3u * (uint32_t)tick) | COLL_OFF));
     }
+
     CHECK(level_updates == 265 && queries_off == 0);
 
     /* The world was drawn under the menu each tick: the live picture behind it. */
@@ -341,6 +354,7 @@ int main(void) {
 
     /* A figure made under the menu is the level's, the menu's context left up. */
     const gaddr figure = rac1_world_create_moby(0);
+
     CHECK(figure == LEVEL_ARRAY + 300u * MOBY_SIZE);
     CHECK(created_in == LEVEL_ARRAY);
     CHECK(GREF(int, CONTEXT) == 1 && GREF(gaddr, MOBY_ARRAY) == MENU_ARRAY);
@@ -351,6 +365,7 @@ int main(void) {
     CHECK(GREF(uint8_t, figure + MOBY_STATE) == STATE_DELETED);
     CHECK(GREF(int, CONTEXT) == 1 && GREF(gaddr, MOBY_ARRAY) == MENU_ARRAY);
     openrac_game_moby_deletion d;
+
     CHECK(rac1_world_moby_deletion(300, &d));
     CHECK(d.by_mod == 1 && d.by == -1 && d.oclass == 0);
 
@@ -367,6 +382,7 @@ int main(void) {
      * game's spawners make theirs, not left at CreateMoby's 0 distances. */
     const int32_t bolt = rac1_world_moby_spawn(13);
     const gaddr made = LEVEL_ARRAY + 300u * MOBY_SIZE;
+
     CHECK(bolt >= 0);
     CHECK(GREF(uint8_t, made + MOBY_DIST) == 0xFFu && GREF(int16_t, made + MOBY_DRAW_DIST) == 0xFF);
     CHECK(
@@ -380,6 +396,7 @@ int main(void) {
      * and a hero at no health stays down whatever was asked of him. */
     GREF(int, CONTEXT) = 0;
     const float there[3] = {1.0f, 2.0f, 3.0f};
+
     GREF(int32_t, HERO_HEALTH) = 8;
     GREF(int32_t, HERO_STATE) = 0;
     rac1_world_stand_in(there, 0);
@@ -410,5 +427,6 @@ int main(void) {
     rac1_world_keep_running(0);
 
     printf("world_menu ok\n");
+
     return 0;
 }

@@ -23,6 +23,7 @@ void joint_evaluate(void* m, void* marks) {
     CHECK(m == moby && marks == joint_marks);
     CHECK(memcmp(joint_marks, expected_marks, sizeof(joint_marks)) == 0);
     ++evaluations;
+
     /* Distinct bytes in every matrix lane catch ordering, stride and partial
      * copy errors. This tests selection independently of the pose evaluator. */
     for (i = 0; i < 128; ++i) {
@@ -34,6 +35,7 @@ void joint_evaluate(void* m, void* marks) {
 
 static void setup(void) {
     int i;
+
     memset(joint_marks, 0xCC, sizeof(joint_marks));
     memset(expected_marks, 0xCC, sizeof(expected_marks));
     memset(expected_marks, 0, 128);
@@ -41,19 +43,23 @@ static void setup(void) {
     *(unsigned char**)(moby + 0x24) = model;
     *(unsigned char***)(model + 0x1C) = chains;
     chains[0] = NULL; /* the table's header is not a chain */
+
     for (i = 0; i < 4; ++i) {
         chains[i + 1] = chains_data[i];
     }
+
     evaluations = 0;
 }
 
 static void check_output(unsigned char* out, const int* terminals, int count) {
     int i, j;
+
     for (i = 0; i < count; ++i) {
         for (j = 0; j < 64; ++j) {
             CHECK(out[i * 64 + j] == (unsigned char)(terminals[i] * 13 + j));
         }
     }
+
     CHECK(evaluations == 1);
 }
 
@@ -61,6 +67,7 @@ int main(void) {
     unsigned char buffer[5 * 64 + 2];
     int ids[] = {2, 0, 2, 1, 3}, terminals[] = {7, 3, 7, 5, 0};
     int i;
+
     setup();
     *(unsigned short*)chains_data[0] = 2;
     chains_data[0][4] = 1;
@@ -79,9 +86,11 @@ int main(void) {
     expected_marks[4] = expected_marks[5] = 1;
     expected_marks[7] = 255;
     expected_marks[127] = 8;
+
     for (i = 0; i < 5; ++i) {
         expected_marks[128 + i] = (unsigned char)terminals[i];
     }
+
     memset(buffer, 0xA5, sizeof(buffer));
     func_002116A0(moby, 5, ids, buffer + 1);
     check_output(buffer + 1, terminals, 5);
@@ -111,5 +120,6 @@ int main(void) {
     func_002116A0(moby, 0, ids, buffer);
     check_output(buffer, terminals, 1);
     puts("joint matrix selection tests passed");
+
     return 0;
 }

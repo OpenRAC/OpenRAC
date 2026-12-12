@@ -23,6 +23,7 @@ public:
 
     void qword(std::uint64_t lo, std::uint64_t hi) {
         const std::size_t at = bytes.size();
+
         bytes.resize(at + 16);
         std::memcpy(bytes.data() + at, &lo, 8);
         std::memcpy(bytes.data() + at + 8, &hi, 8);
@@ -39,6 +40,7 @@ public:
         std::uint32_t prim = 0
     ) {
         std::uint64_t lo = nloop & 0x7FFFu;
+
         lo |= std::uint64_t{eop} << 15;
         lo |= std::uint64_t{pre} << 46;
         lo |= std::uint64_t{prim & 0x7FFu} << 47;
@@ -55,6 +57,7 @@ public:
 
     void ad(std::initializer_list<Write> writes, bool eop = false) {
         tag(static_cast<std::uint32_t>(writes.size()), eop, gs::GifTag::kPacked, 1, gs::kPackedAd);
+
         for (const Write& w : writes) {
             qword(w.value, w.reg);
         }
@@ -77,6 +80,7 @@ public:
             {gs::kTrxreg, std::uint64_t{w} | (std::uint64_t{h} << 32)},
             {gs::kTrxdir, 0}});
         std::vector<std::uint8_t> padded = data;
+
         padded.resize((data.size() + 15) / 16 * 16);
         tag(static_cast<std::uint32_t>(padded.size() / 16), false, gs::GifTag::kImage, 0, 0);
         bytes.insert(bytes.end(), padded.begin(), padded.end());
@@ -103,6 +107,7 @@ inline std::uint64_t rgbaq(
 inline std::uint64_t xyz2(double px, double py, std::uint32_t z) {
     const auto x = static_cast<std::uint64_t>((2048.0 - 256.0 + px) * 16.0);
     const auto y = static_cast<std::uint64_t>((2048.0 - 224.0 + py) * 16.0);
+
     return x | (y << 16) | (std::uint64_t{z} << 32);
 }
 

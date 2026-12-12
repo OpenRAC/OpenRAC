@@ -8,7 +8,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-
 #include <sys/stat.h>
 
 #if defined(_WIN32)
@@ -86,6 +85,7 @@ static void game_writes(const char* name, uint8_t value, int size) {
     name_is(name);
     openrac_lib_sceMcOpen(0, 0, NAME, 0x203);
     const int fd = result();
+
     CHECK(fd >= 0);
     memset(guest + BUFFER, value, (size_t)size);
     openrac_lib_sceMcWrite(fd, BUFFER, size);
@@ -102,25 +102,33 @@ static void game_deletes(const char* name) {
 
 static void write_file(const char* name, uint8_t first, uint8_t value, size_t size) {
     char path[700];
+
     snprintf(path, sizeof path, "%s/%s", folder_path, name);
     FILE* f = fopen(path, "wb");
+
     CHECK(f != NULL);
+
     for (size_t i = 0; i < size; i++) {
         fputc(i == 0 ? first : value, f);
     }
+
     fclose(f);
 }
 
 /* The first byte of the file and its length; -1 for none. */
 static long file_size(const char* path, int* first) {
     FILE* f = fopen(path, "rb");
+
     if (f == NULL) {
         return -1;
     }
+
     *first = fgetc(f);
     fseek(f, 0, SEEK_END);
     const long n = ftell(f);
+
     fclose(f);
+
     return n;
 }
 
@@ -129,22 +137,27 @@ static void find_backup(char* out, size_t size) {
     *out = '\0';
 #if defined(_WIN32)
     char query[600];
+
     struct _finddata_t found;
     snprintf(query, sizeof query, "%s/.backup_*", root);
     intptr_t h = _findfirst(query, &found);
+
     if (h != -1) {
         snprintf(out, size, "%s", found.name);
         _findclose(h);
     }
 #else
     DIR* d = opendir(root);
+
     struct dirent* ent;
+
     while (d != NULL && (ent = readdir(d)) != NULL) {
         if (strncmp(ent->d_name, ".backup_", 8) == 0) {
             snprintf(out, size, "%s", ent->d_name);
             break;
         }
     }
+
     if (d != NULL) {
         closedir(d);
     }
@@ -154,6 +167,7 @@ static void find_backup(char* out, size_t size) {
 /* The file `name` of the game's folder in the backup. */
 static long backed_up(const char* backup, const char* name, int* first) {
     char path[1200];
+
     snprintf(path, sizeof path, "%s/%s/GAME/%s", root, backup, name);
     return file_size(path, first);
 }
@@ -168,6 +182,7 @@ static long backed_up(const char* backup, const char* name, int* first) {
 static void clean(void) {
     static const char* const names[] = {"icon.sys", "save0.bin", "save1.bin", "save2.bin"};
     char backup[256], path[1200];
+
     for (size_t i = 0; i < sizeof names / sizeof names[0]; i++) {
         snprintf(path, sizeof path, "%s/%s", folder_path, names[i]);
         remove(path);
@@ -180,9 +195,11 @@ static void clean(void) {
             snprintf(path, sizeof path, "%s/%s/GAME/%s", root, backup, names[i]);
             remove(path);
         }
+
         snprintf(path, sizeof path, "%s/%s/GAME", root, backup);
         remove_dir(path);
         snprintf(path, sizeof path, "%s/%s", root, backup);
+
         if (remove_dir(path) != 0) {
             CHECK(!"a backup folder could not be removed");
             return;
@@ -217,6 +234,7 @@ int main(int argc, char** argv) {
     write_file("save0.bin", 'S', 0x11, SAVE_SIZE);
     game_writes("save0.bin", 0x33, BLANK_SIZE);
     char path[700];
+
     snprintf(path, sizeof path, "%s/save0.bin", folder_path);
     CHECK(file_size(path, &first) == SAVE_SIZE && first == 0x33);
     find_backup(backup, sizeof backup);
@@ -234,12 +252,15 @@ int main(int argc, char** argv) {
 
     /* One backup a run: the later loss went into the same folder. */
     char again[256];
+
     find_backup(again, sizeof again);
     CHECK(strcmp(again, backup) == 0);
 
     clean();
+
     if (failures != 0) {
         fprintf(stderr, "%d check(s) failed\n", failures);
     }
+
     return failures != 0;
 }

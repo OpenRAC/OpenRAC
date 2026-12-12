@@ -41,6 +41,7 @@ static void put(uint8_t* table, int record, int offset, uint32_t word) {
 /* Six spawn points in the manner of Hoven's 561 to 566. */
 static void hoven(uint8_t* table, uint32_t update_distance) {
     memset(table, 0, COUNT * RECORD);
+
     for (int i = 0; i < COUNT; ++i) {
         put(table, i, 0, RECORD);
         put(table, i, SPAWN_ID, 561u + (uint32_t)i);
@@ -57,6 +58,7 @@ static uint32_t digest(const uint8_t* table) {
 /* Each of `offset`'s changes in one record changes the digest. */
 static void changes(uint32_t base, int offset) {
     uint8_t table[COUNT * RECORD];
+
     hoven(table, 255);
     table[3 * RECORD + offset] ^= 1;
     CHECK(digest(table) != base);
@@ -68,6 +70,7 @@ int main(void) {
     hoven(ntsc, 64);
     CHECK(memcmp(pal, ntsc, sizeof pal) != 0);
     const uint32_t base = digest(pal);
+
     CHECK(base != 0);
     /* The measured difference is allowed. */
     CHECK(digest(ntsc) == base);
@@ -76,6 +79,7 @@ int main(void) {
 
     /* What each game keeps to itself does not count. */
     uint8_t own[COUNT * RECORD];
+
     hoven(own, 255);
     put(own, 2, DRAW_DISTANCE, 99);
     put(own, 2, PVAR_INDEX, 7);
@@ -93,6 +97,7 @@ int main(void) {
     /* A record more or fewer, and two the other way round. */
     CHECK(sim_digest_records(pal, COUNT - 1, COUNT * RECORD) != base);
     uint8_t swapped[COUNT * RECORD];
+
     hoven(swapped, 255);
     memcpy(swapped, pal + RECORD, RECORD);
     memcpy(swapped + RECORD, pal, RECORD);
@@ -103,9 +108,11 @@ int main(void) {
     CHECK(sim_digest_records(pal, COUNT + 1, COUNT * RECORD) == 0);
     CHECK(sim_digest_records(pal, COUNT, COUNT * RECORD - 1) == 0);
     uint8_t broken[COUNT * RECORD];
+
     hoven(broken, 255);
     put(broken, 1, 0, 3);
     CHECK(digest(broken) == 0);
     puts("sim_digest: all passed");
+
     return 0;
 }

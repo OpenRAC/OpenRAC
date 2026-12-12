@@ -47,11 +47,13 @@ std::vector<std::uint8_t> make_bank(
     const std::vector<GrainSpec>& grains, std::uint8_t last_flags = 1
 ) {
     std::vector<std::uint8_t> samples(32, 0);
+
     samples[1] = 1;
     samples[17] = last_flags;
     const std::uint32_t first_sound = 0x3c;
     const std::uint32_t first_grain = 0x48;
     ByteWriter block;
+
     block.put_bytes(std::vector<std::uint8_t>{'S', 'B', 'l', 'k'});
     block.put<std::uint32_t>(1);
     block.put_at<std::int16_t>(0x16, 1);
@@ -100,16 +102,20 @@ std::vector<std::uint8_t> make_bank(
 
     file.put_bytes(block.bytes());
     file.put_bytes(samples);
+
     return file.bytes();
 }
 
 std::vector<std::uint8_t> stream_sector() {
     std::vector<std::uint8_t> sector(2048, 0);
+
     const std::vector<std::uint8_t> head{'V', 'A', 'G', 'p', 0, 0,   0, 0x20, 0,    0,
                                          0,   0,   0,   0,   0, 160, 0, 0,    0xac, 0x44};
     std::copy(head.begin(), head.end(), sector.begin());
     const std::string name = "L01_Enemy";
+
     std::copy(name.begin(), name.end(), sector.begin() + 0x20);
+
     return sector;
 }
 
@@ -124,6 +130,7 @@ void write_text(const std::filesystem::path& path, const std::string& text) {
 // A mono file at 48 kHz: a square wave, something other than the bank's silence.
 void write_wav(const std::filesystem::path& path, std::size_t samples = 280) {
     std::string out = "RIFF    WAVEfmt ";
+
     const auto put32 = [&](std::uint32_t x) {
         for (int i = 0; i < 4; ++i) {
             out.push_back(static_cast<char>(x >> (8 * i)));
@@ -154,6 +161,7 @@ void write_wav(const std::filesystem::path& path, std::size_t samples = 280) {
 // How far the player's output goes from silence over `frames`.
 int loudest(SoundPlayer& player, std::size_t frames) {
     std::vector<float> out(frames * 2, 0.0f);
+
     player.render(out);
     float most = 0.0f;
 
@@ -171,9 +179,11 @@ int main() {
     // The keys: the same as the export's.
     const std::vector<std::uint8_t> bank_file = make_bank({{kTone}, {kStop, 3}});
     const assets::SoundBank bank = assets::parse_sound_bank(bank_file);
+
     CHECK(sound_key(bank, 0) == kSoundKey);
     CHECK(stream_key(stream_sector()) == kStreamKey);
     std::vector<std::uint8_t> more = stream_sector();
+
     more.push_back(0xff);
     CHECK(stream_key(more) == kStreamKey);
 
@@ -199,6 +209,7 @@ int main() {
     }
 
     const auto now = std::chrono::steady_clock::now().time_since_epoch().count();
+
     const std::filesystem::path mods = std::filesystem::temp_directory_path()
                                        / ("openrac_sound_replacements_" + std::to_string(now));
 
@@ -339,6 +350,8 @@ int main() {
     }
 
     std::error_code ignored;
+
     std::filesystem::remove_all(mods, ignored);
+
     return test::result();
 }

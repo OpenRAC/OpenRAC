@@ -22,9 +22,11 @@ constexpr std::size_t kBlock = ui_sounds::kRate / 100;
 
 int peak(const std::vector<std::int16_t>& samples) {
     int p = 0;
+
     for (const std::int16_t s : samples) {
         p = std::max(p, std::abs(static_cast<int>(s)));
     }
+
     return p;
 }
 
@@ -32,11 +34,13 @@ int peak(const std::vector<std::int16_t>& samples) {
 std::vector<std::int16_t> render(int blocks) {
     std::vector<std::int16_t> all;
     std::vector<std::int16_t> block(kBlock * 2);
+
     for (int i = 0; i < blocks; ++i) {
         std::fill(block.begin(), block.end(), 0);
         ui_sounds::mix(block);
         all.insert(all.end(), block.begin(), block.end());
     }
+
     return all;
 }
 
@@ -58,6 +62,7 @@ int main() {
         ui_sounds::reset();
         ui_sounds::play(s);
         const auto out = render(120);
+
         CHECK(peak(out) > 300 && peak(out) < 32767 / 4);
         CHECK(!ui_sounds::sounding());
     }
@@ -65,17 +70,20 @@ int main() {
     // Disc cues resample from their native rate and finish in either direction.
     // They replace the fallback tone and survive resetting playback between acquisitions.
     std::vector<std::int16_t> cue(22050, 0);
+
     std::fill(cue.begin() + 2205, cue.begin() + 6615, 2000);
     ui_sounds::set_infobot_audio(cue, 22050);
     ui_sounds::reset();
     ui_sounds::play(Sound::InfobotOpen);
     const auto opening = render(140);
+
     CHECK(peak(opening) > 1000);
     CHECK(peak(std::vector<std::int16_t>(opening.begin(), opening.begin() + 4800)) == 0);
     CHECK(!ui_sounds::sounding());
     ui_sounds::reset();
     ui_sounds::play(Sound::InfobotClose);
     const auto closing = render(140);
+
     CHECK(peak(std::vector<std::int16_t>(closing.begin(), closing.begin() + 48000)) == 0);
     CHECK(peak(closing) > 1000);
     CHECK(!ui_sounds::sounding());
@@ -92,13 +100,16 @@ int main() {
         CHECK(ui_sounds::sounding());
         const std::vector<std::int16_t> out = render(70);  // 0.7 s
         const int p = peak(out);
+
         CHECK(p > 300);        // heard
         CHECK(p < 32767 / 4);  // and soft: under -12 dB
         // A soft start: its first 0.2 ms is near silence (no click).
         int first = 0;
+
         for (std::size_t i = 0; i < 10 * 2; ++i) {
             first = std::max(first, std::abs(static_cast<int>(out[i])));
         }
+
         CHECK(first < p / 4);
         CHECK(!ui_sounds::sounding());  // over, its room too, within 0.7 s
     }
@@ -107,9 +118,11 @@ int main() {
     ui_sounds::reset();
     ui_sounds::play(Sound::Open);
     std::vector<std::int16_t> loud(kBlock * 2 * 10, 32000);
+
     for (std::size_t at = 0; at < loud.size(); at += kBlock * 2) {
         ui_sounds::mix(std::span<std::int16_t>(loud.data() + at, kBlock * 2));
     }
+
     CHECK(*std::min_element(loud.begin(), loud.end()) > 20000);
 
     // A held arrow: a cursor sound asked for every frame. The repeats are thinned and fade the one
@@ -117,25 +130,33 @@ int main() {
     ui_sounds::reset();
     ui_sounds::play(Sound::Cursor);
     const int one = peak(render(20));
+
     ui_sounds::reset();
     std::vector<std::int16_t> held;
+
     for (int frame = 0; frame < 120; ++frame) {
         ui_sounds::play(Sound::Cursor);
         const std::vector<std::int16_t> block = render(1);
+
         held.insert(held.end(), block.begin(), block.end());
     }
+
     CHECK(peak(held) <= one + one / 10);
 
     // Every sound pressed together, again and again: bounded, and over soon after.
     ui_sounds::reset();
     std::vector<std::int16_t> storm;
+
     for (int frame = 0; frame < 60; ++frame) {
         for (const Sound s : all) {
             ui_sounds::play(s);
         }
+
         const std::vector<std::int16_t> block = render(1);
+
         storm.insert(storm.end(), block.begin(), block.end());
     }
+
     CHECK(peak(storm) < 32767 * 3 / 4);
     render(70);
     CHECK(!ui_sounds::sounding());

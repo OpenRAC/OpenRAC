@@ -32,17 +32,21 @@ inline FixtureInputs prepare_inputs(
 ) {
     FixtureInputs inputs;
     const auto walk = render::walk_over(level);
+
     for (std::size_t scenario_index = 0; scenario_index < render::kScenarios.size();
          ++scenario_index) {
         const auto& scenario = render::kScenarios[scenario_index];
         const double ticks = static_cast<double>(frames) / (scenario.between + 1);
+
         for (std::uint64_t index = 0; index < frames; ++index) {
             const auto shown = render::picture(index, scenario.between);
             const double tick = static_cast<double>(shown.tick - 1) + shown.alpha;
             auto mobys = render::mobys_at(level, size, shown);
+
             if (scenario.churn) {
                 mobys = render::churned(std::move(mobys), shown.tick);
             }
+
             inputs[scenario_index].push_back(
                 {render::camera_at(
                      walk, scenario.camera, tick, ticks, static_cast<float>(width) / height
@@ -51,6 +55,7 @@ inline FixtureInputs prepare_inputs(
             );
         }
     }
+
     return inputs;
 }
 

@@ -24,11 +24,14 @@ using namespace openrac::renderer;
 int main() {
     openrac::test::GlContext context;
     std::string why;
+
     if (!context.open(why)) {
         std::printf("skipped: %s\n", why.c_str());
         return openrac::test::kSkip;
     }
+
     std::string missing;
+
     if (!world::gl::load(openrac::platform::Window::gl_loader(), missing)) {
         std::printf("skipped: world GL functions missing: %s\n", missing.c_str());
         return openrac::test::kSkip;
@@ -36,23 +39,28 @@ int main() {
 
     FrameBuffer target;
     std::string error;
+
     CHECK(target.create(64, 64, error));
     TexturePool pool;
     RenderState state{pool, {target.id(), 64, 64}, {}};
 
     auto shared = std::make_shared<world::WorldContext>();
+
     CHECK(shared->init(error));
     world::TfragRenderer tfrag(shared);
     world::TieRenderer tie(shared);
+
     if (!tfrag.init(state, error) || !tie.init(state, error)) {
         std::fprintf(stderr, "init: %s\n", error.c_str());
         CHECK(false);
         return openrac::test::result();
     }
+
     CHECK(tfrag.load(world::TfragDrawData{}, error));
     CHECK(tie.load(world::TieDrawData{}, error));
 
     const FrameInput input;
+
     tfrag.render(input, state);
     tie.render(input, state);
     CHECK(tfrag.modes().empty());
@@ -63,5 +71,6 @@ int main() {
     tfrag.release();
     tie.release();
     shared->release();
+
     return openrac::test::result();
 }

@@ -164,6 +164,7 @@ void rac1_world_moby_kill(gaddr moby) {
 /* memcard_Save's own test of the record: whether the game's save would reach the card. */
 static int game_would_save(void) {
     const int active = CARD_WORD(RAC1_CARD_ACTIVE);
+
     return active != -1 && GREF(int, RAC1_CARD_STATE + active * 0xC0 + CARD_NUMBER) >= 0;
 }
 
@@ -189,5 +190,6 @@ int main(void) {
     CHECK(!game_would_save());
     CHECK(CARD_WORD(RAC1_CARD_SAVING) == 0);
     puts("ok");
+
     return 0;
 }

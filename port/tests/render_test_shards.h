@@ -22,19 +22,24 @@ inline std::vector<std::size_t> balanced_test_shards(
     if (count == 0 || count > costs.size()) {
         return {};
     }
+
     std::vector<std::size_t> order(costs.size());
+
     std::iota(order.begin(), order.end(), 0);
     std::stable_sort(order.begin(), order.end(), [&](auto a, auto b) {
         return costs[a] > costs[b];
     });
     std::vector<std::size_t> loads(count, 0);
     std::vector<std::size_t> assigned(costs.size());
+
     // Sorting by cost prevents one expensive group from accumulating on a single shard.
     for (const auto index : order) {
         const auto least = std::min_element(loads.begin(), loads.end());
+
         assigned[index] = static_cast<std::size_t>(least - loads.begin());
         *least += costs[index];
     }
+
     return assigned;
 }
 

@@ -25,6 +25,7 @@ class GlContext {
 public:
     // Existing fixtures compile custom GLSL; package and error-shader checks opt out explicitly.
     void require_packaged_shaders() { m_compile_missing_shaders = false; }
+
     bool open(
         std::string& why,
         int width = 64,
@@ -35,16 +36,20 @@ public:
 #if !defined(__APPLE__)
         // The offscreen driver unless the caller chose one.
         const auto driver = env::system_variable("SDL_VIDEO_DRIVER");
+
         if (!visible && (!driver || driver->empty())) {
             platform::Platform::use_offscreen_video();
         }
 #endif
         m_sdl = std::make_unique<platform::Platform>(platform::kVideo);
+
         if (!m_sdl->ok()) {
             why = m_sdl->error();
             return false;
         }
+
         platform::WindowConfig config;
+
         config.title = "OpenRAC test";
         config.width = width;
         config.height = height;
@@ -54,17 +59,22 @@ public:
         config.vulkan_device_work = device_work;
         config.compile_missing_shaders = m_compile_missing_shaders;
         m_window = platform::Window::open(config, why);
+
         if (!m_window) {
             return false;
         }
+
         std::string missing;
+
         if (!gl::load(platform::Window::gl_loader(), missing)) {
             why = "OpenGL functions missing: " + missing;
             return false;
         }
+
         std::printf(
             "OpenGL %s on %s\n", m_window->gl_version().c_str(), m_window->gl_renderer().c_str()
         );
+
         return true;
     }
 

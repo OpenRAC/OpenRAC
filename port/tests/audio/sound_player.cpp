@@ -43,16 +43,20 @@ struct SoundSpec {
 // and the sounds given; every tone plays it with a fast attack and release.
 std::vector<std::uint8_t> make_bank(const std::vector<SoundSpec>& sounds) {
     std::vector<std::uint8_t> sample(16, 0x77);
+
     sample[0] = 0x00;  // shift 0, filter 0
     sample[1] = 0x07;  // loop start, loop end, repeat
 
     std::size_t grain_total = 0;
+
     for (const SoundSpec& s : sounds) {
         grain_total += s.grains.size();
     }
+
     const std::uint32_t first_sound = 0x3c;
     const auto first_grain = static_cast<std::uint32_t>(first_sound + 12 * sounds.size());
     ByteWriter block;
+
     block.put_bytes(std::vector<std::uint8_t>{'S', 'B', 'l', 'k'});
     block.put<std::uint32_t>(1);
     block.put_at<std::int16_t>(0x16, static_cast<std::int16_t>(sounds.size()));
@@ -62,6 +66,7 @@ std::vector<std::uint8_t> make_bank(const std::vector<SoundSpec>& sounds) {
     block.put_at<std::uint32_t>(0x20, first_grain);
     block.resize(first_sound);
     std::uint32_t grain_offset = 0;
+
     for (const SoundSpec& s : sounds) {
         block.put(s.volume);
         block.put(s.group);
@@ -72,11 +77,14 @@ std::vector<std::uint8_t> make_bank(const std::vector<SoundSpec>& sounds) {
         block.put(grain_offset);
         grain_offset += static_cast<std::uint32_t>(0x28 * s.grains.size());
     }
+
     for (const SoundSpec& s : sounds) {
         for (const GrainSpec& g : s.grains) {
             const std::size_t at = block.size();
+
             block.put(g.type);
             block.put(g.delay);
+
             if (g.type == kTone) {
                 block.put<std::int8_t>(64);   // priority
                 block.put<std::int8_t>(127);  // volume
@@ -96,16 +104,21 @@ std::vector<std::uint8_t> make_bank(const std::vector<SoundSpec>& sounds) {
                     block.put(p);
                 }
             }
+
             block.resize(at + 0x28);
         }
     }
+
     ByteWriter file;
     const auto size = static_cast<std::uint32_t>(block.size());
+
     for (const std::uint32_t w : {3u, 2u, 0x18u, size, 0x18u + size, 16u}) {
         file.put(w);
     }
+
     file.put_bytes(block.bytes());
     file.put_bytes(sample);
+
     return file.bytes();
 }
 
@@ -116,21 +129,27 @@ std::size_t active_voices(SoundPlayer& p) {
 // Renders `ticks` script ticks and returns the loudest sample, in 16-bit steps.
 int render_ticks(SoundPlayer& p, int ticks) {
     std::vector<float> out(static_cast<std::size_t>(2 * kFramesPerTick * ticks));
+
     p.render(out);
     float loudest = 0.0f;
+
     for (const float s : out) {
         loudest = std::max(loudest, std::abs(s));
     }
+
     return static_cast<int>(std::lround(loudest * 32768.0f));
 }
 
 void volume_and_pan() {
     // Ahead: equal on both sides; 90 degrees: all right; 270: all left.
     const auto ahead = make_volume(127, 0, 127, 0, 127, 0);
+
     CHECK(ahead[0] == ahead[1] && ahead[0] > 20000);
     const auto right = make_volume(127, 0, 127, 90, 127, 0);
+
     CHECK(right[0] == 0 && right[1] > 32000);
     const auto left = make_volume(127, 0, 127, 0, 127, 270);
+
     CHECK(left[1] == 0 && left[0] > 32000);
     CHECK((make_volume(127, 0, 0, 0, 127, 0) == std::array<std::int16_t, 2>{0, 0}));
     // Group volume is square law.
@@ -145,6 +164,7 @@ void tone_on_and_off() {
     const auto bytes = make_bank({{127, 0, 0, 0, {{kTone}}}});
     const BankHandle bank = p.load_bank(bytes);
     const SoundHandle s = p.play(bank, 0);
+
     CHECK(s != 0 && p.playing(s) && active_voices(p) == 1);
     CHECK(render_ticks(p, 4) > 1000);
     // The script is done (one grain) but its voice still plays.
@@ -159,13 +179,20 @@ void tone_on_and_off() {
 
 void registers_and_skips() {
     SoundPlayer p;
+
     // r0 = 5, then "skip the next grain unless r0 == cmp": the tone plays
     // when cmp is 5 and is skipped when it is 4.
     const auto bank = p.load_bank(make_bank({
-        {127, 0, 0, 0, {{kSetRegister, 0, {0, 5}}, {kTestRegister, 0, {0, 1, 5}}, {kTone}, {kStop}}
-        },
-        {127, 0, 0, 0, {{kSetRegister, 0, {0, 5}}, {kTestRegister, 0, {0, 1, 4}}, {kTone}, {kStop}}
-        },
+        {127,
+         0,
+         0,
+         0,
+         {{kSetRegister, 0, {0, 5}}, {kTestRegister, 0, {0, 1, 5}}, {kTone}, {kStop}}},
+        {127,
+         0,
+         0,
+         0,
+         {{kSetRegister, 0, {0, 5}}, {kTestRegister, 0, {0, 1, 4}}, {kTone}, {kStop}}},
     }));
     p.play(bank, 0);
     CHECK(active_voices(p) == 1);
@@ -177,9 +204,11 @@ void registers_and_skips() {
     SoundPlayer q;
     const auto b2 = q.load_bank(make_bank({{127, 0, 0, 0, {{kTone}, {kKeyOff, 10}}}}));
     const SoundHandle s = q.play(b2, 0);
+
     for (int i = 0; i < 9; ++i) {
         q.tick();
     }
+
     CHECK(q.mixer().voice(0).envelope().phase() != EnvelopePhase::Release);
     q.tick();
     CHECK(q.mixer().voice(0).envelope().phase() == EnvelopePhase::Release);
@@ -192,8 +221,10 @@ void stop_grain_releases_looping_tones() {
     // An explicitly timed Stop ends a looping tone even though the sample has no natural end.
     // Replaying the effect must not leave earlier instances sounding behind it.
     const auto bank = p.load_bank(make_bank({{127, 0, 0, 0, {{kTone}, {kStop, 24}}}}));
+
     for (int play = 0; play < 4; ++play) {
         const auto sound = p.play(bank, 0);
+
         CHECK(render_ticks(p, 12) > 1000);
         CHECK(p.playing(sound) && active_voices(p) == 1);
         render_ticks(p, 200);
@@ -206,25 +237,30 @@ void stop_grain_releases_looping_tones() {
 void instance_limits() {
     // Limit 1, the oldest gives way.
     SoundPlayer p;
+
     const auto bank = p.load_bank(make_bank({
         {127, 0, 1, 8 | 0x20, {{kTone}}},
         {127, 0, 1, 8, {{kTone}}},
     }));
     const SoundHandle first = p.play(bank, 0);
     const SoundHandle second = p.play(bank, 0);
+
     CHECK(first != 0 && second != 0);
     render_ticks(p, 200);
     CHECK(!p.playing(first) && p.playing(second));
     // Limit 1 with neither mode: the new one does not start.
     const SoundHandle a = p.play(bank, 1);
+
     CHECK(a != 0 && p.play(bank, 1) == 0);
 }
 
 void pausing_and_groups() {
     SoundPlayer p;
     const auto bank = p.load_bank(make_bank({{127, 3, 0, 0, {{kTone}}}}));
+
     p.play(bank, 0);
     const auto before = p.mixer().voice(0).gain();
+
     CHECK(before[0] != 0.0f);
     p.pause_groups(1u << 3);
     CHECK((p.mixer().voice(0).gain() == std::array<float, 2>{0.0f, 0.0f}));
@@ -245,6 +281,7 @@ void pausing_keeps_envelopes() {
     SoundPlayer reference;
     const auto bytes = make_bank({{127, 3, 0, 0, {{kTone}}}});
     const SoundHandle sound = p.play(p.load_bank(bytes), 0);
+
     reference.play(reference.load_bank(bytes), 0);
 
     // Pausing before the first frame must keep the attack at its start, even while the output
@@ -256,6 +293,7 @@ void pausing_keeps_envelopes() {
     p.continue_groups(1u << 3);
     std::vector<float> resumed(32);
     std::vector<float> expected(resumed.size());
+
     p.render(resumed);
     reference.render(expected);
     CHECK(resumed == expected);
@@ -265,6 +303,7 @@ void pausing_keeps_envelopes() {
     p.stop(sound);
     p.pause_groups(1u << 3);
     const float level = p.mixer().voice(0).envelope().level();
+
     CHECK(render_ticks(p, 4) == 0);
     CHECK(p.playing(sound) && active_voices(p) == 1);
     CHECK(p.mixer().voice(0).envelope().phase() == EnvelopePhase::Release);
@@ -284,5 +323,6 @@ int main() {
     instance_limits();
     pausing_and_groups();
     pausing_keeps_envelopes();
+
     return openrac::test::result();
 }

@@ -54,19 +54,25 @@ void hero_items_clear(void* p, int value, int count) {
 
 HeroItemMoby* hero_items_spawn(int id) {
     HeroItemMoby* m;
+
     CHECK(spawned < 32);
     spawn_ids[spawned] = id;
     m = &pool[spawned++];
+
     if (fail_mask & (1u << (spawned - 1))) {
         return NULL;
     }
+
     memset(m, 0x55, sizeof(*m));
     m->model = model;
+
     /* The last two special models do not inspect a class/joint field. */
     if (id == 1034 || id == 1035) {
         m->model = NULL;
     }
+
     m->flags = 0x100;
+
     return m;
 }
 
@@ -83,6 +89,7 @@ void* hero_items_back_part(int i) {
 
 static void reset(void) {
     int i;
+
     memset(hero_items_state, 0, sizeof(hero_items_state));
     memset(hero_items_options, 0, sizeof(hero_items_options));
     memset(hero_items_saved, 0, sizeof(hero_items_saved));
@@ -99,6 +106,7 @@ static void reset(void) {
     hero_items_clock = 1;
     spawned = requested = cleared = animated = back_parts = 0;
     fail_mask = 0;
+
     for (i = 0; i < 36; ++i) {
         hero_items_definitions[i].primary = 1000 + i;
         hero_items_definitions[i].secondary = 2000 + i;
@@ -122,29 +130,38 @@ static void defaults_and_guards(void) {
     CHECK(g->slots[0].flags == 0x80 && g->slots[0].item == 8 && g->selector == 88);
     CHECK(g->slots[3].primary == &pool[1] && g->slots[3].secondary == &pool[2]);
     CHECK(g->slots[3].status == 2 && g->slots[3].item == 2);
+
     for (i = 0; i < 3; ++i) {
         check_model(&pool[i], 1);
+
         for (j = 0; j < 0xB0; ++j) {
             CHECK(g->scratch[i][j] == (j == 0xA0 || j == 0xA1 ? 255 : 0));
         }
     }
+
     CHECK(cleared == 3 && g->pad1270[sizeof(g->pad1270) - 1] == 0x44 && g->pad1B00[0] == 0x66);
     func_L00_0020F118();
     CHECK(spawned == 3 && requested == 1); /* existing slots are untouched */
+
     for (i = 0; i < 3; ++i) {
         reset();
+
         if (i == 0) {
             g->slots[0].primary = &occupied;
         }
+
         if (i == 1) {
             g->slots[0].available = hero_items_clock;
         }
+
         if (i == 2) {
             g->state = 1;
         }
+
         func_L00_0020F118();
         CHECK(requested == 0 && cleared == 0 && spawned == 2);
     }
+
     reset();
     g->state = 0x24;
     model[6] = 0;
@@ -155,6 +172,7 @@ static void defaults_and_guards(void) {
 
 static void choices(void) {
     int i;
+
     reset();
     *(int*)(hero_items_saved + 0x45) = 6;
     func_L00_0020F118();
@@ -179,18 +197,23 @@ static void choices(void) {
     CHECK(requested_id == 1006 && spawn_ids[0] == 1007);
     CHECK(g->slots[0].primary == NULL && g->slots[1].primary == &pool[0]);
     CHECK(g->slots[1].flags == 0x20 && g->selector == 87);
+
     for (i = 0; i < 4; ++i) {
         reset();
         *(int*)(hero_items_options + 0xC) = 1;
+
         if (i >= 1) {
             *(int*)(hero_items_saved + 0x51) = 4;
         }
+
         if (i >= 2) {
             g->back_override = 3;
         }
+
         if (i == 3) {
             g->hidden = 1;
         }
+
         func_L00_0020F118();
         CHECK(spawn_ids[1] == (i == 1 ? 1004 : 1003));
         CHECK(back_parts == (i == 0 || i == 2 ? 2 : 0));
@@ -207,6 +230,7 @@ static void all_items(void) {
 
 static void optional_and_failure(void) {
     int i;
+
     reset();
     all_items();
     g->optional_override = 6;
@@ -216,17 +240,21 @@ static void optional_and_failure(void) {
     CHECK(spawn_ids[4] == 1009 && spawn_ids[5] == 2009);
     CHECK(spawn_ids[6] == 1033 && spawn_ids[7] == 1034 && spawn_ids[8] == 1035);
     CHECK(g->slots[4].item == 34 && g->slots[5].item == 35);
+
     for (i = 3; i < 9; ++i) {
         check_model(&pool[i], i < 7);
     }
+
     reset();
     all_items();
     fail_mask = ~0u;
     func_L00_0020F118();
     CHECK(spawned == 9 && spawn_ids[3] == 1005 && animated == 0 && back_parts == 0);
+
     for (i = 0; i < 6; ++i) {
         CHECK(g->slots[i].status == 0 && !g->slots[i].primary && !g->slots[i].secondary);
     }
+
     CHECK(g->selector == 0 && g->slots[4].item == 34 && g->slots[5].item == 35);
     fail_mask = 0;
     cleared = 0;
@@ -251,5 +279,6 @@ int main(void) {
     choices();
     optional_and_failure();
     puts("hero item creation tests passed");
+
     return 0;
 }

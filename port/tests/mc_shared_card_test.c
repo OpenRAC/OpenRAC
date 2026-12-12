@@ -10,7 +10,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-
 #include <sys/stat.h>
 
 #include "openrac/game_host.h"
@@ -78,16 +77,21 @@ static const char* at(const char* relative) {
     static char path[4][900];
     static int next;
     char* out = path[next++ & 3];
+
     snprintf(out, sizeof path[0], "%s/%s", root, relative);
+
     return out;
 }
 
 static void make_file(const char* relative, uint8_t seed, long size) {
     FILE* f = fopen(at(relative), "wb");
+
     CHECK(f != NULL);
+
     for (long i = 0; i < size; i++) {
         fputc((int)(uint8_t)(seed + i * 13), f);
     }
+
     fclose(f);
 }
 
@@ -101,25 +105,33 @@ static void fingerprint(const char* dir, char* out) {
 
 static void fingerprint_into(const char* dir, const char* name, void* data) {
     char* out = (char*)data;
+
     char path[1200], line[400];
+
     if (strcmp(name, ".") == 0 || strcmp(name, "..") == 0) {
         return;
     }
+
     snprintf(path, sizeof path, "%s/%s", dir, name);
+
     if (is_dir(path)) {
         snprintf(line, sizeof line, "[%s]", name);
         strcat(out, line);
         each_name(path, fingerprint_into, out);
         return;
     }
+
     FILE* f = fopen(path, "rb");
+
     CHECK(f != NULL);
     unsigned long sum = 0, length = 0;
     int c;
+
     while ((c = fgetc(f)) != EOF) {
         sum = sum * 31 + (unsigned long)c;
         length++;
     }
+
     fclose(f);
     snprintf(line, sizeof line, "%s:%lu:%lx;", name, length, sum);
     CHECK(strlen(out) + strlen(line) < 8000);
@@ -130,10 +142,13 @@ static void fingerprint_into(const char* dir, const char* name, void* data) {
 static void remove_tree_into(const char* dir, const char* name, void* data) {
     (void)data;
     char path[1200];
+
     if (strcmp(name, ".") == 0 || strcmp(name, "..") == 0) {
         return;
     }
+
     snprintf(path, sizeof path, "%s/%s", dir, name);
+
     if (is_dir(path)) {
         each_name(path, remove_tree_into, NULL);
         remove_dir(path);
@@ -146,10 +161,13 @@ static void remove_tree_into(const char* dir, const char* name, void* data) {
 static void listing_of(int port, const char* spec, char* out, size_t size) {
     CHECK(openrac_lib_sceMcGetDir(port, 0, name(spec), 0, 40, TABLE) == 0);
     const int n = result(MC_GET_DIR);
+
     CHECK(n >= 0);
     out[0] = '\0';
+
     for (int i = 0; i < n; i++) {
         const mc_entry* e = (const mc_entry*)G(TABLE + (gaddr)i * sizeof(mc_entry));
+
         CHECK(strlen(out) + strlen(e->name) + 2 < size);
         strcat(out, e->name);
         strcat(out, ";");
@@ -158,22 +176,27 @@ static void listing_of(int port, const char* spec, char* out, size_t size) {
 
 static int has(const char* list, const char* entry) {
     char wanted[80];
+
     snprintf(wanted, sizeof wanted, "%s;", entry);
+
     for (const char* p = list; (p = strstr(p, wanted)) != NULL; p++) {
         if (p == list || p[-1] == ';') {
             return 1;
         }
     }
+
     return 0;
 }
 
 static const mc_entry* entry_named(int count, const char* entry) {
     for (int i = 0; i < count; i++) {
         const mc_entry* e = (const mc_entry*)G(TABLE + (gaddr)i * sizeof(mc_entry));
+
         if (strcmp(e->name, entry) == 0) {
             return e;
         }
     }
+
     return NULL;
 }
 
@@ -185,13 +208,16 @@ static int open_file(const char* path, int mode) {
 /* Reads what Going Commando reads of a save and checks it is the file's, byte for byte. */
 static void read_like_rac2(const char* card_path_name, uint8_t seed) {
     const int fd = open_file(card_path_name, 1);
+
     CHECK(fd >= 0);
     memset(G(DATA), 0, RAC1_READ);
     CHECK(openrac_lib_sceMcRead(fd, DATA, RAC1_READ) == 0);
     CHECK(result(MC_READ) == RAC1_READ);
+
     for (int i = 0; i < RAC1_READ; i++) {
         CHECK(((uint8_t*)G(DATA))[i] == (uint8_t)(seed + i * 13));
     }
+
     CHECK(openrac_lib_sceMcClose(fd) == 0);
     CHECK(result(MC_CLOSE) == MC_OK);
 }
@@ -204,6 +230,7 @@ int main(void) {
     }
 #endif
     struct stat st;
+
     for (int n = 0;; n++) {
         snprintf(
             root,
@@ -213,10 +240,12 @@ int main(void) {
             (long)time(NULL),
             n
         );
+
         if (stat(root, &st) != 0) {
             break;
         }
     }
+
     CHECK(make_dir(root) == 0);
 
     /* The serial folders, as the launcher keeps them: Going Commando's own (NTSC-U) with its save
@@ -234,9 +263,11 @@ int main(void) {
         "backups/BISCPS-15037RATCHET",
         "SCUS_972.68.slot2",
     };
+
     for (size_t i = 0; i < sizeof folders / sizeof folders[0]; i++) {
         CHECK(make_dir(at(folders[i])) == 0);
     }
+
     make_file("SCUS_972.68/BASCUS-97268RATCHET/save0.bin", 1, 4000);
     make_file("SCUS_971.99/BASCUS-97199RATCHET/save0.bin", 7, 59912);
     make_file("SCUS_971.99/BASCUS-97199RATCHET/save1.bin", 9, 59912);
@@ -249,6 +280,7 @@ int main(void) {
     fingerprint(at("SCES_509.16"), before_pal);
 
     static char card[700];
+
     snprintf(card, sizeof card, "%s", at("SCUS_972.68"));
     openrac_game_card_dir = card;
     CHECK(openrac_lib_sceMcGetInfo(0, 0, 0, 0, 0) == 0);
@@ -257,6 +289,7 @@ int main(void) {
     /* The card's root: its own folder, then the other cards' save folders; nothing from a folder
      * that is no card's, and none of the cards' own folders. */
     char list_text[2048];
+
     listing_of(0, "/*", list_text, sizeof list_text);
     CHECK(strstr(list_text, "BASCUS-97268RATCHET;") < strstr(list_text, "BASCUS-97199RATCHET;"));
     CHECK(has(list_text, "BASCUS-97199RATCHET"));
@@ -267,6 +300,7 @@ int main(void) {
     CHECK(openrac_lib_sceMcGetDir(0, 0, name("/*"), 0, 40, TABLE) == 0);
     const int top_count = result(MC_GET_DIR);
     const mc_entry* rac1_top = entry_named(top_count, "BASCUS-97199RATCHET");
+
     CHECK(rac1_top != NULL && rac1_top->attributes == MC_ATTR_DIR);
     /* A folder asked for by name, from the root. */
     listing_of(0, "/BESCES-50916RATCHET", list_text, sizeof list_text);
@@ -278,6 +312,7 @@ int main(void) {
     CHECK(openrac_lib_sceMcGetDir(0, 0, name("/BASCUS-97199RATCHET/*"), 0, 40, TABLE) == 0);
     const int rac1_count = result(MC_GET_DIR);
     const mc_entry* save = entry_named(rac1_count, "save0.bin");
+
     CHECK(save != NULL && save->size == 59912 && save->attributes == MC_ATTR_FILE);
 
     /* Going Commando's reads, by the names it uses (no leading '/', from the root), each region. */
@@ -289,6 +324,7 @@ int main(void) {
     CHECK(open_file("BISCPS-15037RATCHET/save0.bin", 1) == MC_NOT_FOUND);
     /* The game's own saves are its own card's. */
     const int own = open_file("/BASCUS-97268RATCHET/save0.bin", 1);
+
     CHECK(own >= 0 && !file_foreign[own]);
     CHECK(openrac_lib_sceMcClose(own) == 0);
     CHECK(result(MC_CLOSE) == MC_OK);
@@ -316,6 +352,7 @@ int main(void) {
     CHECK(result(MC_MKDIR) == MC_FAILED);
     /* A file opened to read is not written either. */
     const int fd = open_file("BASCUS-97199RATCHET/save0.bin", 1);
+
     CHECK(fd >= 0);
     memset(G(DATA), 0xEE, 64);
     CHECK(openrac_lib_sceMcWrite(fd, DATA, 64) == 0);
@@ -350,9 +387,11 @@ int main(void) {
     listing_of(0, "/*", list_text, sizeof list_text);
     {
         int seen = 0;
+
         for (const char* p = list_text; (p = strstr(p, "BESCES-50916RATCHET;")) != NULL; p++) {
             seen++;
         }
+
         CHECK(seen == 1);
     }
 
@@ -360,5 +399,6 @@ int main(void) {
     remove_dir(root);
     CHECK(stat(root, &st) != 0);
     printf("shared card test passed\n");
+
     return 0;
 }

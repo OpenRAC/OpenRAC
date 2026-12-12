@@ -46,11 +46,13 @@ constexpr std::uint16_t kAdsr2 = 0x1fc0;
 void samples_decode_once() {
     const auto adpcm = sine(28 * 20, 56.0, false);
     const PcmData one = decode_sample(adpcm, 0);
+
     CHECK(one && one->frames.size() == 28 * 20 && !one->looped);
     CHECK(std::all_of(one->frames.begin(), one->frames.end(), [](float v) {
         return std::abs(v) <= 1.0f;
     }));
     const PcmData loop = decode_sample(sine(28 * 4, 28.0, true), 0);
+
     CHECK(loop && loop->looped && loop->loop_start == 0);
     // Not a sample: a misaligned offset, or data that ends before its end frame.
     CHECK(!decode_sample(adpcm, 3));
@@ -61,8 +63,10 @@ void envelopes_as_rates() {
     // A linear attack of shift 10, step 7 - 0: 7 * 2^1 = 14 steps of 32767 a frame, so full in
     // about 2340 frames.
     const EnvelopeShape linear = envelope_shape(static_cast<std::uint16_t>(10 << 10), kAdsr2);
+
     CHECK(!linear.attack.exponential);
     Envelope e;
+
     e.attack(linear);
     int frames = 0;
 
@@ -75,11 +79,13 @@ void envelopes_as_rates() {
     // Decay then holds at the sustain level of the low four bits: (15 + 1) << 11 is full.
     CHECK(e.phase() == EnvelopePhase::Sustain || e.phase() == EnvelopePhase::Decay);
     const EnvelopeShape half = envelope_shape(0x0007, kAdsr2);
+
     CHECK(near(half.sustain_level, (8 << 11) / 32767.0, 1e-6));
     // An exponential fall loses the same share every frame: the release of shift 16 (bits 16-20 of
     // the pair, here 0) halves at a steady rate.
     const EnvelopeShape fall = envelope_shape(kAdsr1, 0x1fc0 | 0x0020 | (12 << 0));
     Envelope r;
+
     r.attack(fall);
 
     for (int i = 0; i < 100 && r.phase() == EnvelopePhase::Attack; ++i) {
@@ -92,10 +98,13 @@ void envelopes_as_rates() {
 
     r.release();
     const float a = r.level();
+
     r.run();
     const float b = r.level();
+
     r.run();
     const float c = r.level();
+
     CHECK(fall.release.exponential && b < a && near(b / a, c / b, 1e-4));
 
     // The release ends the voice once it is silent.
@@ -114,6 +123,7 @@ void speeds() {
     // A PS1-style sample (non-negative centre note) is 44.1 kHz.
     CHECK(near(ps1_note_speed(60, 0, 60, 0), 44100.0 / 48000.0, 1e-9));
     openrac::assets::Tone tone;
+
     tone.center_note = -60;
     tone.bend_up = 2;
     tone.bend_down = 2;
@@ -125,6 +135,7 @@ void voices_play_at_speed() {
     const PcmData s = decode_sample(sine(28 * 40, 56.0, false), 0);
     Mixer m(4);
     Voice& v = m.voice(0);
+
     v.key_on(s, 1.0f, envelope_shape(kAdsr1, kAdsr2));
     v.set_gain({1.0f, 0.5f});
     int frames = 0;
@@ -132,6 +143,7 @@ void voices_play_at_speed() {
 
     while (v.active() && frames < 10000) {
         const std::array<float, 2> out = m.mix();
+
         loudest = {std::max(loudest[0], std::abs(out[0])), std::max(loudest[1], std::abs(out[1]))};
         ++frames;
     }
@@ -174,6 +186,7 @@ void the_limiter() {
     // Below the ceiling nothing changes.
     std::vector<float> quiet{0.5f, -0.5f, 0.25f, 0.0f};
     Limiter l;
+
     l.process(quiet);
     CHECK(quiet[0] == 0.5f && quiet[1] == -0.5f && quiet[2] == 0.25f);
     // Over it, the sum is brought under, both sides alike, and recovers after.
@@ -190,11 +203,14 @@ void the_limiter() {
     }));
     CHECK(near(loud[0] / loud[1], 2.0, 1e-4));
     const Limiter::Taken taken = l.take();
+
     CHECK(taken.limited == 4800 && taken.lowest < 0.34f);
     std::vector<float> after(2 * 48000, 0.5f);
+
     l.process(after);
     CHECK(after.back() > 0.49f);
     std::vector<std::int16_t> out(2);
+
     to_int16(std::vector<float>{1.0f, -1.5f}, out);
     CHECK(out[0] == 32767 && out[1] == -32768);
 }
@@ -207,5 +223,6 @@ int main() {
     speeds();
     voices_play_at_speed();
     the_limiter();
+
     return openrac::test::result();
 }

@@ -29,7 +29,9 @@ static void* test_guest(gaddr address) {
     if (address >= GUEST_SCRATCHPAD && address - GUEST_SCRATCHPAD < GUEST_SCRATCHPAD_SIZE) {
         return scratchpad + (address - GUEST_SCRATCHPAD);
     }
+
     CHECK(address < GUEST_RAM_SIZE);
+
     return memory + address;
 }
 
@@ -44,6 +46,7 @@ static int format(char* out, size_t size, const char* f, ...) {
     va_start(args, f);
     n = openrac_guest_vformat(out, size, f, args);
     va_end(args);
+
     return n;
 }
 
@@ -54,6 +57,7 @@ static int sprint(gaddr buffer, const char* f, ...) {
     va_start(args, f);
     n = openrac_guest_vsprintf(buffer, f, args);
     va_end(args);
+
     return n;
 }
 
@@ -97,5 +101,6 @@ int main(void) {
     CHECK(strcmp((const char*)memory + 0x200, "Yes 7") == 0);
     CHECK(memory[0x206] == 'x');
     free(memory);
+
     return 0;
 }

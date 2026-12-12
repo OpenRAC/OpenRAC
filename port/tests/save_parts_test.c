@@ -30,11 +30,13 @@ static void make_part(
 ) {
     memset(part, 0, size);
     uint32_t at = 8;
+
     for (uint32_t i = 0; i < count; i++) {
         put(part + at, blocks[i].id);
         put(part + at + 4, blocks[i].size);
         at += 8 + (((uint32_t)blocks[i].size + 3u) & ~3u);
     }
+
     put(part + at, -1);
     put(part, (int32_t)(size - 8));
     put(part + 4, (int32_t)openrac_rac1_save_checksum(part + 8, size - 8));
@@ -44,13 +46,17 @@ static void make_save(void) {
     put(save, (int32_t)OPENRAC_RAC1_SAVE_GAME_BYTES);
     put(save + 4, (int32_t)OPENRAC_RAC1_SAVE_LEVEL_BYTES);
     make_part(
-        save + 8, OPENRAC_RAC1_SAVE_GAME_BYTES, openrac_rac1_save_game_blocks,
+        save + 8,
+        OPENRAC_RAC1_SAVE_GAME_BYTES,
+        openrac_rac1_save_game_blocks,
         OPENRAC_RAC1_SAVE_GAME_BLOCKS
     );
+
     for (uint32_t i = 0; i < OPENRAC_RAC1_SAVE_LEVELS; i++) {
         make_part(
             save + 8 + OPENRAC_RAC1_SAVE_GAME_BYTES + i * OPENRAC_RAC1_SAVE_LEVEL_BYTES,
-            OPENRAC_RAC1_SAVE_LEVEL_BYTES, openrac_rac1_save_level_blocks,
+            OPENRAC_RAC1_SAVE_LEVEL_BYTES,
+            openrac_rac1_save_level_blocks,
             OPENRAC_RAC1_SAVE_LEVEL_BLOCKS
         );
     }
@@ -63,6 +69,7 @@ static int fault(void) {
 /* The part at `part` signed again after a change, as a save made on purpose would be. */
 static void resign(uint8_t* part) {
     int32_t size;
+
     memcpy(&size, part, sizeof size);
     put(part + 4, (int32_t)openrac_rac1_save_checksum(part + 8, (uint32_t)size));
 }
@@ -118,12 +125,15 @@ static void a_checksum_of_zero(void) {
     make_save();
     uint8_t* part = save + sizeof save - OPENRAC_RAC1_SAVE_LEVEL_BYTES;
     const uint32_t size = OPENRAC_RAC1_SAVE_LEVEL_BYTES - 8u;
+
     uint8_t* value = part + 8 + size - 8 - 4; /* block 4002's value, before the end mark */
     int found = 0;
+
     for (uint32_t v = 0; v < 0x10000u && !found; v++) {
         memcpy(value, &v, sizeof v);
         found = openrac_rac1_save_checksum(part + 8, size) == 0;
     }
+
     CHECK(found);
     put(part + 4, 0);
     CHECK(fault() == OPENRAC_RAC1_SAVE_CHECKSUM);
@@ -131,17 +141,23 @@ static void a_checksum_of_zero(void) {
 
 static void real_save(const char* path) {
     FILE* f = fopen(path, "rb");
+
     CHECK(f != NULL);
+
     if (f == NULL) {
         return;
     }
+
     static uint8_t bytes[0x10000];
     const size_t n = fread(bytes, 1, sizeof bytes, f);
+
     fclose(f);
     /* A slot never saved to is whole, with no level in it. */
     int32_t level;
+
     memcpy(&level, bytes + 24, sizeof level);
     const int wanted = level == -1 ? OPENRAC_RAC1_SAVE_RANGE : OPENRAC_RAC1_SAVE_OK;
+
     if (openrac_rac1_save_check(bytes, n) != wanted) {
         fprintf(stderr, "%s: answers %d\n", path, openrac_rac1_save_check(bytes, n));
         failures++;
@@ -151,8 +167,10 @@ static void real_save(const char* path) {
 int main(int argc, char** argv) {
     built_saves();
     a_checksum_of_zero();
+
     for (int i = 1; i < argc; i++) {
         real_save(argv[i]);
     }
+
     return failures != 0;
 }

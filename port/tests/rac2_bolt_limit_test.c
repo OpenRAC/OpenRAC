@@ -25,5 +25,6 @@ int main(void) {
     CHECK(rac2_bolt_limit_formed(0x3C030000u, 0x2463012Cu) == 0);
     CHECK(rac2_bolt_limit_formed(0, 0) == 0);
     puts("rac2_bolt_limit: ok");
+
     return 0;
 }

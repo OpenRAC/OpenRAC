@@ -14,10 +14,12 @@ inline void draw_tabs(std::uint8_t* font) {
         for (int y = 0; y < 16; ++y) {
             for (int x = 0; x < 24; ++x) {
                 std::uint8_t v = static_cast<std::uint8_t>(60 + 2 * x + 3 * y);
+
                 // Each tab's letter: a stroke at its own column and one row all four share.
                 if ((x == 6 + 3 * t && y >= 4 && y <= 11) || (y == 7 && x >= 5 && x <= 8)) {
                     v = 250;
                 }
+
                 font[(96 + y) * 256 + 96 + 24 * t + x] = v;
             }
         }

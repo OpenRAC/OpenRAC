@@ -45,18 +45,21 @@ inline void both_endian32(u8* b, u32 v) {
 inline std::vector<u8> dir_record(u32 lba, u32 size, bool dir, std::string_view name) {
     const std::size_t len = (33 + name.size() + 1) & ~std::size_t{1};  // even length
     std::vector<u8> r(len, 0);
+
     r[0] = static_cast<u8>(len);
     both_endian32(r.data() + 2, lba);
     both_endian32(r.data() + 10, size);
     r[25] = dir ? 2 : 0;
     r[32] = static_cast<u8>(name.size());
     std::memcpy(r.data() + 33, name.data(), name.size());
+
     return r;
 }
 
 template <typename T>
 inline void put32(std::vector<u8>& img, std::size_t at, T value) {
     const s32 v = static_cast<s32>(value);
+
     std::memcpy(img.data() + at, &v, 4);
 }
 
@@ -69,23 +72,29 @@ inline std::vector<u8> make_iso(
     std::string_view volume = "RATCHETANDCLANK"
 ) {
     std::vector<std::string> dirs;
+
     for (const IsoFile& f : files) {
         if (const auto slash = f.path.find('/'); slash != std::string::npos) {
             const std::string d = f.path.substr(0, slash);
+
             if (std::find(dirs.begin(), dirs.end(), d) == dirs.end()) {
                 dirs.push_back(d);
             }
         }
     }
+
     std::size_t next = 21 + dirs.size();
     std::vector<std::size_t> lba;
+
     for (const IsoFile& f : files) {
         lba.push_back(next);
         next += std::max<std::size_t>(1, (f.bytes.size() + kSs - 1) / kSs);
     }
+
     sectors = std::max(sectors, next);
     std::vector<u8> img(sectors * kSs, 0);
     u8* pvd = img.data() + 16 * kSs;
+
     pvd[0] = 1;
     std::memcpy(pvd + 1, "CD001", 5);
     pvd[6] = 1;
@@ -96,6 +105,7 @@ inline std::vector<u8> make_iso(
     pvd[128] = 0x00;
     pvd[129] = 0x08;
     const auto root = dir_record(20, kSs, true, std::string_view("\0", 1));
+
     std::memcpy(pvd + 156, root.data(), 34);
 
     auto write_dir = [&](std::size_t sector, std::size_t parent, const std::string& prefix) {
@@ -105,29 +115,37 @@ inline std::vector<u8> make_iso(
         };
         add(dir_record(static_cast<u32>(sector), kSs, true, std::string_view("\0", 1)));
         add(dir_record(static_cast<u32>(parent), kSs, true, std::string_view("\1", 1)));
+
         if (prefix.empty()) {
             for (std::size_t i = 0; i < dirs.size(); ++i) {
                 add(dir_record(static_cast<u32>(21 + i), kSs, true, dirs[i]));
             }
         }
+
         for (std::size_t i = 0; i < files.size(); ++i) {
             const std::string& p = files[i].path;
             const auto slash = p.find('/');
             const std::string dir = slash == std::string::npos ? "" : p.substr(0, slash);
+
             if (dir != prefix) {
                 continue;
             }
+
             const std::string name = (slash == std::string::npos ? p : p.substr(slash + 1)) + ";1";
+
             add(dir_record(
                 static_cast<u32>(lba[i]), static_cast<u32>(files[i].bytes.size()), false, name
             ));
         }
+
         std::memcpy(img.data() + sector * kSs, d.data(), d.size());
     };
     write_dir(20, 20, "");
+
     for (std::size_t i = 0; i < dirs.size(); ++i) {
         write_dir(21 + i, 20, dirs[i]);
     }
+
     for (std::size_t i = 0; i < files.size(); ++i) {
         std::copy(
             files[i].bytes.begin(),
@@ -135,6 +153,7 @@ inline std::vector<u8> make_iso(
             img.begin() + static_cast<std::ptrdiff_t>(lba[i] * kSs)
         );
     }
+
     return img;
 }
 
@@ -143,8 +162,10 @@ inline std::vector<u8> to_raw(const std::vector<u8>& img) {
     static constexpr u8 kSync[12] =
         {0, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0};
     std::vector<u8> out;
+
     for (std::size_t s = 0; s + kSs <= img.size(); s += kSs) {
         std::vector<u8> raw(2352, 0xaa);  // EDC/ECC stand-in: must never reach user data
+
         std::memcpy(raw.data(), kSync, 12);
         raw[12] = raw[13] = raw[14] = 0;
         raw[15] = 2;
@@ -152,6 +173,7 @@ inline std::vector<u8> to_raw(const std::vector<u8>& img) {
         std::memcpy(raw.data() + 24, img.data() + s, kSs);
         out.insert(out.end(), raw.begin(), raw.end());
     }
+
     return out;
 }
 
@@ -160,11 +182,15 @@ inline std::vector<u8> bytes_of(std::string_view s) {
 }
 
 inline std::vector<u8> fake_elf(std::string_view tag, std::size_t size = 5000) {
-    std::vector<u8> e = bytes_of("\x7f"
-                                 "ELF");
+    std::vector<u8> e = bytes_of(
+        "\x7f"
+        "ELF"
+    );
     const std::string t = std::format("..{}..", tag);
+
     e.insert(e.end(), t.begin(), t.end());
     e.resize(size, 0x11);
+
     return e;
 }
 
@@ -182,10 +208,13 @@ inline std::vector<u8> system_cnf(std::string_view serial, std::string_view vmod
 inline std::vector<u8> rac1_disc(std::string_view serial, const std::vector<u8>& elf) {
     std::vector<u8> img =
         make_iso(1600, {{"SYSTEM.CNF", system_cnf(serial)}, {serial.data(), elf}});
+
     for (std::size_t i = 1500 * kSs; i < img.size(); ++i) {
         img[i] = static_cast<u8>(std::rotr(static_cast<u32>(i - 1500 * kSs) * 2654435761u, 13));
     }
+
     const std::size_t toc = 1500 * kSs;
+
     std::fill(
         img.begin() + static_cast<std::ptrdiff_t>(toc),
         img.begin() + static_cast<std::ptrdiff_t>(toc + 0x2960),
@@ -204,6 +233,7 @@ inline std::vector<u8> rac1_disc(std::string_view serial, const std::vector<u8>&
     put32(img, toc + 0x28c8, 1510);  // level table slot 0
     put32(img, toc + 0x28cc, 5);
     const std::size_t h = 1510 * kSs;
+
     std::fill(
         img.begin() + static_cast<std::ptrdiff_t>(h),
         img.begin() + static_cast<std::ptrdiff_t>(h + 0x2434),
@@ -223,10 +253,13 @@ inline std::vector<u8> rac1_disc(std::string_view serial, const std::vector<u8>&
         {0x2b8, 1522},
         {0x2bc, 1523},  // scene 0 PAL
     };
+
     for (const auto& [o, v] : header) {
         put32(img, h + o, v);
     }
+
     const std::size_t d = 1516 * kSs;
+
     std::fill(
         img.begin() + static_cast<std::ptrdiff_t>(d),
         img.begin() + static_cast<std::ptrdiff_t>(d + 0x58),
@@ -236,6 +269,7 @@ inline std::vector<u8> rac1_disc(std::string_view serial, const std::vector<u8>&
     put32(img, d + 4, 0x20);
     put32(img, d + 0x50, 0x100);  // core_data
     put32(img, d + 0x54, 0x50);
+
     return img;
 }
 

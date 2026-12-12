@@ -34,6 +34,7 @@ static void put_variable(const char* name, const char* value) {
         CHECK(unsetenv(name) == 0);
         return;
     }
+
     CHECK(setenv(name, value, 1) == 0);
 #endif
 }
@@ -88,5 +89,6 @@ int main(void) {
         fprintf(stderr, "%d check(s) failed\n", failures);
         return 1;
     }
+
     return 0;
 }

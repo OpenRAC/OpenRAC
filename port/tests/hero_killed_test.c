@@ -74,7 +74,8 @@ int main(void) {
 #ifdef _WIN32
     openrac_guest_base = VirtualAlloc(NULL, 0x400000, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
 #else
-    openrac_guest_base = mmap(NULL, 0x400000, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
+    openrac_guest_base =
+        mmap(NULL, 0x400000, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
 #endif
     func_L00_00211908();
     CHECK(killed == 1 && noted == 0);
@@ -85,5 +86,6 @@ int main(void) {
     func_L00_00211908();
     CHECK(killed == 2 && noted == 1);
     puts("ok");
+
     return 0;
 }

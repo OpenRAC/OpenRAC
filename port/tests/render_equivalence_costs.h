@@ -53,10 +53,13 @@ inline constexpr std::array kEquivalenceMeasuredCosts{
 inline auto equivalence_entry_costs() {
     constexpr unsigned kNewEntryCost = 5600;  // Median milliseconds for unmeasured entries.
     std::array<unsigned, renderer::render_opt::kOptCount> costs;
+
     costs.fill(kNewEntryCost);
+
     for (const auto& [opt, milliseconds] : kEquivalenceMeasuredCosts) {
         costs[static_cast<std::size_t>(opt)] = milliseconds;
     }
+
     return costs;
 }
 

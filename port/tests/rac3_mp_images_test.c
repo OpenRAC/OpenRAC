@@ -71,6 +71,7 @@ static int g_sent[6];
 
 static int game_sent(int copy, int a0, int a1, int a2, int a3, int a4, int a5) {
     const int args[6] = {a0, a1, a2, a3, a4, a5};
+
     g_sent_by = copy;
     memcpy(g_sent, args, sizeof g_sent);
     return 0x40 + copy;
@@ -185,6 +186,7 @@ static void put_u16(gaddr at, uint16_t v) {
  * at `pixels` (64 x 32, its place 0x2A40), the palette's at `colours` (its place 0x3FC0). */
 static void hud_bank(gaddr tables, gaddr pixels, gaddr colours) {
     const gaddr entries = 0x00A00000u, images = 0x00A01000u, palettes = 0x00A02000u;
+
     put_u32(tables, entries);
     put_u32(tables + 4u, images);
     put_u32(tables + 8u, palettes);
@@ -216,6 +218,7 @@ static void check_sent(
 ) {
     const int keeps = g_keeps;
     const int r = send(0x00510000, 0x1A40, format, log2_w, log2_h, 1);
+
     CHECK(g_keeps == keeps + 1);
     CHECK(g_kept_data == 0x00510000u && g_kept_bytes == bytes);
     CHECK(g_sent_by == copy && r == 0x40 + copy);
@@ -231,13 +234,16 @@ static void multiplayer_send_image(void) {
     check_sent(mp_func_L39_0059D6B0, MENUS, 0x00, 4, 4, 16u * 16u * 4u);
     /* Every map's own copy runs its own body. */
     const int maps = (int)(sizeof kMapSends / sizeof kMapSends[0]);
+
     CHECK(maps >= 14);
+
     for (int i = 0; i < maps; ++i) {
         CHECK(kMapSends[i].map >= 40 && kMapSends[i].map <= 55);
         check_sent(kMapSends[i].send, kMapSends[i].map, 0x1B, 8, 8, 256u * 256u);
     }
     /* A format with no pixel size, or a size past the chip's, is sent but not kept. */
     const int keeps = g_keeps;
+
     CHECK(mp_func_00285660(0x00510000, 0x1A40, 0x30, 7, 6, 1) == 0x40 + CORE);
     CHECK(mp_func_L39_0059D6B0(0x00510000, 0x1A40, 0x13, 11, 6, 1) == 0x40 + MENUS);
     CHECK(g_keeps == keeps);
@@ -247,6 +253,7 @@ static void another_executable_forgets(void) {
     g_program = RAC3_EXEC_BOOT;
     hud_bank(0x001D9EA8u, 0x00B00000u, 0x00B10000u);
     openrac_game_ui_image image;
+
     /* The boot program names HUD texture 3 by its handle: the image its bank holds is kept. */
     CHECK(func_00396E18(3) == HUD_HANDLE);
     CHECK(rac3_texture_image(HUD_HANDLE, 0, &image));
@@ -255,6 +262,7 @@ static void another_executable_forgets(void) {
     /* The multiplayer executable starts over memory: the handle names nothing until it is named
      * again, and the images the boot program handed over are let go. */
     const int forgets = g_forgets;
+
     rac3_textures_forget();
     CHECK(g_forgets == forgets + 1);
     CHECK(!rac3_texture_image(HUD_HANDLE, 0, &image));
@@ -265,6 +273,7 @@ static void another_executable_forgets(void) {
 /* The multiplayer core's HUD bank, and level 39's, are read as the boot program's is. */
 static void multiplayer_hud_banks(void) {
     openrac_game_ui_image image;
+
     hud_bank(0x00244428u, 0x00C00000u, 0x00C10000u);
     CHECK(rac3_hud_image(0x00244428u, 3, &image));
     CHECK(image.pixels == 0x00C00000u && image.palette == 0x00C10000u && image.width == 64);
@@ -276,6 +285,7 @@ static void multiplayer_hud_banks(void) {
 static void screens(void) {
     float w = 0.0f, h = 0.0f, x = -1.0f, y = -1.0f;
     int ox = 0, oy = 0;
+
     rac3_ui_adapter_install();
     CHECK(g_adapter != NULL && g_adapter->screen != NULL);
 
@@ -327,5 +337,6 @@ int main(void) {
     screens();
     free(openrac_guest_base);
     printf("rac3_mp_images: ok\n");
+
     return 0;
 }

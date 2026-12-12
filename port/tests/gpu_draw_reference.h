@@ -11,6 +11,7 @@
 namespace openrac::test {
 inline void gpu_material_reference(bool legacy) {
     stats::probe("OPENRAC_GPU_MATERIALS_OFF", "Legacy material shader reference (reload shaders)");
+
     for (auto* probe : stats::probes()) {
         if (std::strcmp(probe->variable, "OPENRAC_GPU_MATERIALS_OFF") == 0) {
             probe->on = legacy;
@@ -20,6 +21,7 @@ inline void gpu_material_reference(bool legacy) {
 
 inline void gpu_draw_reference(bool cpu) {
     stats::probe("OPENRAC_GPU_DRIVEN_OFF", "CPU reference for GPU draw comparisons");
+
     for (auto* probe : stats::probes()) {
         if (std::strcmp(probe->variable, "OPENRAC_GPU_DRIVEN_OFF") == 0) {
             probe->on = cpu;

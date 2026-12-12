@@ -23,6 +23,7 @@ namespace {
 
 std::array<u8, 16> frame(u8 shift, u8 filter, u8 flags, const std::array<u8, 28>& nibbles) {
     std::array<u8, 16> f{};
+
     f[0] = static_cast<u8>(shift | filter << 4);
     f[1] = flags;
 
@@ -146,6 +147,7 @@ int main() {
         // A low tone with some of a high one on it, as loud as a sample gets.
         for (std::size_t i = 0; i < wave.size(); ++i) {
             const double t = static_cast<double>(i);
+
             wave[i] = static_cast<s16>(20000.0 * std::sin(t * 0.05) + 8000.0 * std::sin(t * 0.7));
         }
 
@@ -163,6 +165,7 @@ int main() {
         // Signal against noise over the samples that went in.
         for (std::size_t i = 0; i < wave.size(); ++i) {
             const double off = static_cast<double>(wave[i]) - static_cast<double>(decoded[i]);
+
             error += off * off;
             signal += static_cast<double>(wave[i]) * static_cast<double>(wave[i]);
         }
@@ -186,6 +189,7 @@ int main() {
             // A frame at a time, the history going on.
             for (std::size_t at = 0; at < loop.size(); at += kAdpcmFrameBytes) {
                 const auto pcm = decode_adpcm_frame(loop.data() + at, history);
+
                 pass.insert(pass.end(), pcm.begin(), pcm.end());
             }
         }

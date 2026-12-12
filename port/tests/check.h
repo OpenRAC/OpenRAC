@@ -12,6 +12,7 @@ namespace openrac::test {
 
 inline int& failures() {
     static int count = 0;
+
     return count;
 }
 
@@ -20,6 +21,7 @@ inline int result() {
         std::fprintf(stderr, "%d check(s) failed\n", failures());
         return 1;
     }
+
     return 0;
 }
 

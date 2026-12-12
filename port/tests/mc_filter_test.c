@@ -9,7 +9,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-
 #include <sys/stat.h>
 
 #if defined(_WIN32)
@@ -105,13 +104,17 @@ static void mc_close(int fd) {
 /* MEMCARD_UPDATE_SAVE: the game's own save: the two parts, in place. */
 static void game_saves(const char* name, uint8_t value, int record, int close_it) {
     int fd = mc_open(name, 2);
+
     CHECK(fd >= 0);
     mc_seek(fd, 8, 0);
     mc_write(fd, value, GAME_PART);
+
     if (record != 0) {
         mc_seek(fd, record * LEVEL_PART, 1);
     }
+
     mc_write(fd, value, LEVEL_PART);
+
     if (close_it) {
         mc_close(fd);
     }
@@ -120,6 +123,7 @@ static void game_saves(const char* name, uint8_t value, int record, int close_it
 /* MEMCARD_WRITE_FULL_SAVE: the pause menu's Save. */
 static void game_saves_whole(const char* name, uint8_t value) {
     int fd = mc_open(name, 2);
+
     CHECK(fd >= 0);
     memset(guest + BUFFER, value, SAVE_SIZE);
     guest[BUFFER] = 'S';
@@ -131,6 +135,7 @@ static void game_saves_whole(const char* name, uint8_t value) {
 /* MEMCARD_CREATE_SAVE_DIRECTORY's files, over what is there. */
 static void game_makes_folder(const char* name, uint8_t value) {
     int fd = mc_open(name, 0x203);
+
     CHECK(fd >= 0);
     mc_write(fd, value, 64);
     mc_close(fd);
@@ -145,29 +150,38 @@ static void game_deletes(const char* name) {
 
 static void write_file(const char* path, uint8_t value, size_t size) {
     FILE* f = fopen(path, "wb");
+
     CHECK(f != NULL);
+
     for (size_t i = 0; i < size; i++) {
         fputc(i == 0 ? 'S' : value, f);
     }
+
     fclose(f);
 }
 
 /* The bytes of a file; 0 for none, -1 for one not all `value` after its 'S'. */
 static long file_holds(const char* path, uint8_t value) {
     FILE* f = fopen(path, "rb");
+
     if (f == NULL) {
         return 0;
     }
+
     long n = 0;
     int c;
+
     while ((c = fgetc(f)) != EOF) {
         if (n > 0 && c != value) {
             n = -1;
             break;
         }
+
         n++;
     }
+
     fclose(f);
+
     return n;
 }
 
@@ -183,12 +197,14 @@ static void remove_all(const char* path) {
 static void clean(void) {
     char p[800];
     const char* files[] = {"", ".tmp", ".bak", ".mods"};
+
     for (int i = 0; i < 4; i++) {
         snprintf(p, sizeof p, "%s%s", coop_path, files[i]);
         remove_all(p);
         snprintf(p, sizeof p, "%s%s", save_path, files[i]);
         remove_all(p);
     }
+
     snprintf(p, sizeof p, "%s/icon.sys", folder_path);
     remove_all(p);
 }
@@ -244,6 +260,7 @@ static void a_save_of_the_games_lands_on_the_party_copy(void) {
     /* Only the parts the game wrote changed: the file stays whole under them. */
     FILE* f = fopen(coop_path, "rb");
     uint8_t back[SAVE_SIZE];
+
     CHECK(f != NULL && fread(back, 1, SAVE_SIZE, f) == SAVE_SIZE);
     fclose(f);
     CHECK(back[0] == 'S' && back[7] == 0x55 && back[8] == 0x66);
@@ -254,6 +271,7 @@ static void a_save_of_the_games_lands_on_the_party_copy(void) {
 
     /* The one before kept, a mark beside it, nothing left over. */
     char p[800];
+
     snprintf(p, sizeof p, "%s.bak", coop_path);
     CHECK(file_holds(p, 0x55) == SAVE_SIZE);
     snprintf(p, sizeof p, "%s.mods", coop_path);
@@ -303,6 +321,7 @@ static void a_write_cut_short_leaves_the_save_as_it_was(void) {
 
     /* A copy left by a crash is written over by the next save. */
     char temp[800];
+
     snprintf(temp, sizeof temp, "%s.tmp", coop_path);
     write_file(temp, 0x99, 10);
     CHECK(openrac_game_card_filter(2, "GAME-coop"));
@@ -311,6 +330,7 @@ static void a_write_cut_short_leaves_the_save_as_it_was(void) {
     CHECK(!exists(temp));
     FILE* f = fopen(coop_path, "rb");
     uint8_t back[64];
+
     CHECK(f != NULL && fread(back, 1, sizeof back, f) == sizeof back);
     fclose(f);
     CHECK(back[8] == 0x67);
@@ -333,20 +353,26 @@ static void a_save_the_game_would_not_load_never_replaces_one(void) {
  * card whichever way the filter turns the game's writes. */
 static void a_new_save_slot_is_never_made_on_the_players_card(void) {
     char other[700];
+
     snprintf(other, sizeof other, "%s/save1.bin", folder_path);
+
     for (int mode = 1; mode <= 2; mode++) {
         fresh();
         remove(other);
         CHECK(openrac_game_card_filter(mode, "GAME-coop"));
         int fd = mc_open("save1.bin", 0x203);
+
         CHECK(fd >= 0);
+
         if (fd >= 0) {
             mc_write(fd, 0x44, 64);
             mc_close(fd);
         }
+
         CHECK(!exists(other));
         openrac_game_card_filter(0, "");
     }
+
     remove(other);
 }
 
@@ -354,12 +380,14 @@ static void a_new_cards_folder_still_gets_made(void) {
     fresh();
     CHECK(openrac_game_card_filter(2, "GAME-coop"));
     char icon[800];
+
     snprintf(icon, sizeof icon, "%s/icon.sys", folder_path);
     game_makes_folder("icon.sys", 0x22);
     CHECK(exists(icon));
     /* Once there it stays as it was. */
     game_makes_folder("icon.sys", 0x33);
     FILE* f = fopen(icon, "rb");
+
     CHECK(f != NULL && fgetc(f) == 0x22);
     fclose(f);
     openrac_game_card_filter(0, "");
@@ -394,8 +422,10 @@ int main(int argc, char** argv) {
     refused();
 
     clean();
+
     if (failures != 0) {
         fprintf(stderr, "%d check(s) failed\n", failures);
     }
+
     return failures != 0;
 }

@@ -43,6 +43,7 @@ static void map_guest(void) {
     const size_t span = GUEST_SCRATCHPAD + GUEST_SCRATCHPAD_SIZE;
 #ifdef _WIN32
     uint8_t* p = VirtualAlloc(NULL, span, MEM_RESERVE, PAGE_NOACCESS);
+
     CHECK(p != NULL);
     CHECK(VirtualAlloc(p, RAM, MEM_COMMIT, PAGE_READWRITE) != NULL);
     CHECK(
@@ -51,6 +52,7 @@ static void map_guest(void) {
     );
 #else
     uint8_t* p = mmap(NULL, span, PROT_NONE, MAP_PRIVATE | MAP_ANON, -1, 0);
+
     CHECK(p != MAP_FAILED);
     CHECK(mprotect(p, RAM, PROT_READ | PROT_WRITE) == 0);
     CHECK(mprotect(p + GUEST_SCRATCHPAD, GUEST_SCRATCHPAD_SIZE, PROT_READ | PROT_WRITE) == 0);
@@ -128,6 +130,7 @@ static void check_map_spawn(void) {
     struct openrac_map_config map = {"Arena", 9, {20.0f, 30.0f, 4.0f}, 1.25f, 1};
     const gaddr first = HEADER + SECTION + 0x10;
     const gaddr hero = first + 0x78;
+
     header(HEADER, 2, 256);
     memset(G(first), 0, 2 * 0x78);
     GREF(int, first) = 0x78;
@@ -142,6 +145,7 @@ static void check_map_spawn(void) {
     CHECK(GREF(float, hero + 0x30) == 132.0f); /* another level is untouched */
     /* The level's sim digest, of the records as they came, for that level alone. */
     const uint32_t digest = rac1_sim_digest(8);
+
     CHECK(digest != 0 && rac1_sim_digest(map.level) == 0);
     GREF(int, 0x0015EE84u) = map.level;
     g_header = HEADER;
@@ -149,9 +153,11 @@ static void check_map_spawn(void) {
     /* Read before a map's spawn moves the hero's record. */
     CHECK(rac1_sim_digest(map.level) == digest && rac1_sim_digest(8) == 0);
     CHECK(GREF(float, first + 0x30) == 99.0f); /* other classes are untouched */
+
     for (unsigned axis = 0; axis < 3; ++axis) {
         CHECK(GREF(float, hero + 0x30 + axis * 4) == map.spawn[axis]);
     }
+
     CHECK(GREF(float, hero + 0x44) == map.heading);
     openrac_game_map = NULL;
     GREF(float, hero + 0x30) = 123.0f;
@@ -173,6 +179,7 @@ gaddr func_L00_002422D8__hooked(int a0) {
     header(HEADER, 1569, shipped);
     rac1_wad_decompressed(HEADER);
     seen = spare_of(HEADER);
+
     return 0x01234560u;
 }
 
@@ -185,25 +192,31 @@ enum {
 
 static gaddr run(int count) {
     memset(G(ARRAY), 0, (size_t)(count + 1) * 0x100u);
+
     for (int i = 0; i < count; ++i) {
         const gaddr m = ARRAY + (gaddr)i * 0x100u;
+
         GREF(signed char, m + 0x21) = -1;
         GREF(unsigned char, m + 0x22) = (unsigned char)(i % 3);
         GREF(unsigned char, m + 0x31) = 1;
         GREF(unsigned short, m + 0x34) = i % 10 == 9 ? 0 : 0x1000;
     }
+
     GREF(unsigned char, ARRAY + (gaddr)count * 0x100u + 0x20) = 0xFF;
     GREF(gaddr, 0x00160018u) = ARRAY;
     GREF(gaddr, NEXT_TABLE) = 0xA5A5A5A5u;
+
     return func_0020E6B8();
 }
 
 /* How many mobys the run list starting at `first` links. */
 static int run_length(gaddr first) {
     int n = 0;
+
     for (gaddr m = first; m != 0; m = GREF(gaddr, m + 0x28)) {
         ++n;
     }
+
     return n;
 }
 
@@ -217,9 +230,11 @@ static void check_pool_room(void) {
 
     GREF(gaddr, OPENRAC_DATA(RAC1_ADDR(0x0016001Cu))) = FIRST;
     GREF(gaddr, OPENRAC_DATA(RAC1_ADDR(0x00160020u))) = POOL_END;
+
     for (int i = 0; i < 4; i++) {
         GREF(uint8_t, FIRST + i * 0x100u + 0x20u) = 0x01; /* all in use */
     }
+
     CHECK(!rac1_moby_pool_room(1));
     GREF(uint8_t, FIRST + 0x100u + 0x20u) = 0xFE;
     CHECK(rac1_moby_pool_room(1) && !rac1_moby_pool_room(2));
@@ -258,6 +273,7 @@ int main(void) {
         func_L00_002422D8(0);
         CHECK(seen == (level == 5 || level == 6 || level == 15 ? 256 : 768));
     }
+
     GREF(int, 0x0015EE84u) = 9;
 
     /* Outside a loader run, the same header decompressed again stays as it is. */
@@ -275,6 +291,7 @@ int main(void) {
      * the run list links all 100, class slot by class slot. */
     GREF(gaddr, 0x70000700u) = 0xA5A5A5A5u; /* past retail's 224 class slots */
     gaddr first = run(100);
+
     CHECK(run_length(first) == 100 && first == ARRAY);
     CHECK(GREF(gaddr, 0x70000700u) == 0xA5A5A5A5u); /* the console's arena leaves it alone */
     CHECK(GREF(gaddr, 0x001C7C80u) == ARRAY && GREF(gaddr, 0x001C7C80u + 4) == ARRAY + 0x100);
@@ -287,9 +304,11 @@ int main(void) {
     CHECK(run_length(first) == 900);
     CHECK(GREF(gaddr, 0x001C7C80u + 510 * 4) != 0 && GREF(gaddr, 0x001C7C80u + 511 * 4) == 0);
     CHECK(GREF(gaddr, NEXT_TABLE) == 0xA5A5A5A5u);
+
     for (gaddr f = 0x70000C80u; f != 0x70000D00u; ++f) {
         CHECK(GREF(unsigned char, f) == 0);
     }
+
     CHECK(warnings == 1);
     run(900);
     CHECK(warnings == 1);
@@ -307,5 +326,6 @@ int main(void) {
     CHECK(GREF(gaddr, NEXT_TABLE) == ARRAY + 568 * 0x100 && GREF(gaddr, NEXT_TABLE + 4) == 0);
     CHECK(warnings == 1);
     puts("moby_pool: ok");
+
     return 0;
 }

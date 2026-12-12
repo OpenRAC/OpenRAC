@@ -26,12 +26,15 @@ static void put_u32(uint8_t* at, uint32_t v) {
 
 int main(void) {
     FILE* f = fopen(RAC2_SAVE_FIXTURE, "rb");
+
     CHECK(f != NULL);
     const size_t size = fread(save, 1, sizeof save, f);
+
     fclose(f);
     CHECK(size == RAC2_SAVE_SIZE);
 
     int32_t level = -2, bolts = -1, gold = -1, seconds = -1;
+
     CHECK(rac2_save_info(save, (uint32_t)size, &level, &bolts, &gold, &seconds));
     CHECK(level == 1);      /* Oozla */
     CHECK(bolts == 123456); /* OPENRAC_GIVE=bolts:123456 */
@@ -47,6 +50,7 @@ int main(void) {
     /* A byte of a level section changed: its checksum fails, so the save is refused whole, though
      * its head still reads. */
     uint8_t* last_level = save + 8 + RAC2_SAVE_GLOBAL_SIZE + 27 * RAC2_SAVE_LEVEL_SIZE;
+
     last_level[20] ^= 0x55;
     CHECK(!rac2_save_whole(save, (uint32_t)size));
     CHECK(rac2_save_info(save, (uint32_t)size, &level, &bolts, &gold, &seconds));
@@ -55,6 +59,7 @@ int main(void) {
 
     /* A checksum of 0 always fails, as the game's check has it. */
     const uint32_t crc = rac2_save_u32(save + 12);
+
     put_u32(save + 12, 0);
     CHECK(!rac2_save_whole(save, (uint32_t)size));
     CHECK(!rac2_save_info(save, (uint32_t)size, &level, &bolts, &gold, &seconds));
@@ -69,6 +74,7 @@ int main(void) {
      * chunk is the global section's first; the checksum is made again. */
     uint32_t bytes = 0;
     uint8_t* chunk = (uint8_t*)rac2_save_chunk(save + 8, RAC2_SAVE_GLOBAL_SIZE, 0, &bytes);
+
     CHECK(chunk != NULL && bytes == 4);
     put_u32(chunk, 0xFFFFFFFFu);
     put_u32(save + 12, rac2_save_crc16(save + 16, rac2_save_u32(save + 8)));
@@ -81,6 +87,7 @@ int main(void) {
     put_u32(save + 12, rac2_save_crc16(save + 16, rac2_save_u32(save + 8)));
     uint8_t* oozla = save + 8 + RAC2_SAVE_GLOBAL_SIZE + 1 * RAC2_SAVE_LEVEL_SIZE;
     uint8_t* found = (uint8_t*)rac2_save_chunk(oozla, RAC2_SAVE_LEVEL_SIZE, 3003, &bytes);
+
     CHECK(found != NULL && bytes == 4);
     found[0] = 1;
     found[2] = 1;
@@ -90,5 +97,6 @@ int main(void) {
     CHECK(gold == 2);
 
     puts("rac2_save: ok");
+
     return 0;
 }

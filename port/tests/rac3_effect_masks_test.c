@@ -115,6 +115,7 @@ int func_L01_00407E28(int a0, int a1);
  * pointer, which moves past it. */
 void func_L01_004C5B90__game(int reg, unsigned long long value) {
     const gaddr at = GREF(gaddr, LIST_POINTER);
+
     memset(G(at), 0, 48);
     memcpy(G(at + 32), &value, 8);
     GREF(uint32_t, at + 40) = (uint32_t)reg;
@@ -131,21 +132,27 @@ long long func_L01_00404040__game(int n) {
  * between. */
 static void draw_mask(int own_test) {
     uint8_t* r = G(RECORD);
+
     memset(r, 0, 0x90);
+
     for (int k = 0; k < 4; ++k) {
         float corner[4] = {(float)(k & 1), (float)(k >> 1), 0.0f, 1.0f};
+
         memcpy(r + 16 * k, corner, sizeof corner);
         GREF(uint32_t, RECORD + 0x40u + 4u * (gaddr)k) = 0x80808080u;
     }
+
     const unsigned long long tex0 = (unsigned long long)func_L01_00404040(MASK_TEXTURE);
     const unsigned long long tex1 = LINEAR, alpha = MASK_ALPHA, clamp = 0;
     memcpy(r + 0x70, &clamp, 8);
     memcpy(r + 0x78, &tex0, 8);
     memcpy(r + 0x80, &tex1, 8);
     memcpy(r + 0x88, &alpha, 8);
+
     if (own_test) {
         func_L01_004C5B90(TEST_1, s_test);
     }
+
     func_L01_00407E28((int)RECORD, 0);
 }
 
@@ -186,6 +193,7 @@ int mp_func_00285660__game(
     (void)log2_width;
     (void)log2_height;
     (void)now;
+
     return 0;
 }
 
@@ -236,8 +244,10 @@ int openrac_frame_strip(const openrac_frame_strip_desc* strip) {
     if (s_strip_refused) {
         return 0;
     }
+
     s_strip = *strip;
     ++s_strips;
+
     return 1;
 }
 
@@ -250,13 +260,16 @@ static void draw_strip(void) {
     func_L01_004C5B90(0x42, 0x8000000044ull);
     func_L01_004C5B90(0x47, 0x5360Bull);
     func_L01_00407588();
+
     for (int k = 0; k < 4; ++k) {
         const float pos[3] = {(float)k, 1.0f, 2.0f};
         const float st[2] = {0.25f * (float)k, 0.5f};
+
         memcpy(G(STRIP_POS + 12u * (gaddr)k), pos, sizeof pos);
         memcpy(G(STRIP_ST + 8u * (gaddr)k), st, sizeof st);
         GREF(uint32_t, STRIP_COL + 4u * (gaddr)k) = 0x80402010u;
     }
+
     func_L01_00408AAC(4, STRIP_POS, STRIP_COL, STRIP_ST, 1);
 }
 
@@ -268,23 +281,28 @@ static int s_flash_gap, s_flash_blend;
 
 static void draw_flash(void) {
     func_L01_004C5B90(0x42, s_flash_alpha);
+
     if (s_flash_gap) {
         GREF(gaddr, LIST_POINTER) += 16;
     }
+
     s_flash_blend = rac3_flat_box_blend();
 }
 
 void func_L01_00403440__game(int view) {
     (void)view;
     GREF(gaddr, LIST_POINTER) += 0x130;
+
     if (s_flash_alpha != 0) {
         draw_flash();
         return;
     }
+
     if (s_strip_scene) {
         draw_strip();
         return;
     }
+
     for (int i = 0; i < s_quads_per_frame; ++i) {
         draw_mask(i == 0);
 
@@ -315,6 +333,7 @@ void openrac_game_draw(unsigned layers) {
 
 const unsigned char* openrac_game_fix(const char* key) {
     static const unsigned char off = 0;
+
     (void)key;
     return &off;
 }
@@ -427,6 +446,7 @@ int main(void) {
     GREF(int32_t, EFFECT_COUNT) = 0x60;
     GREF(gaddr, EFFECT_COUNT + 4u) = TEXELS;
     const gaddr entry = EFFECTS + 16u * MASK_TEXTURE;
+
     GREF(uint16_t, entry + 8u) = 0x10;
     GREF(uint16_t, entry + 0xAu) = 0x50;
     GREF(uint8_t, entry + 0xCu) = 6;
@@ -437,6 +457,7 @@ int main(void) {
     frame(MASK_TEST, 1, NULL, NULL);
     CHECK(s_materials == 1 && s_quads == 0 && s_marked == 0);
     const openrac_material* m = &s_material.material;
+
     CHECK(
         m->alpha_test == OPENRAC_MATERIAL_TEST_NEVER
         && m->alpha_fail == OPENRAC_MATERIAL_FAIL_COLOUR
@@ -530,10 +551,12 @@ int main(void) {
         frame(MASK_TEST, 0, NULL, NULL);
         CHECK(s_flash_blend == flashes[i].blend);
     }
+
     s_flash_alpha = 0;
     CHECK(rac3_flat_box_blend() == -1);
 
     free(openrac_guest_base);
     puts("rac3_effect_masks: ok");
+
     return 0;
 }

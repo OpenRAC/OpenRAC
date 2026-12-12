@@ -38,6 +38,7 @@ std::vector<u8> make_wav(
     bool extra = false
 ) {
     std::vector<u8> v;
+
     tag(v, "RIFF");
     put32(v, 0);
     tag(v, "WAVE");
@@ -82,6 +83,7 @@ bool refused(const std::vector<u8>& file) {
 int main() {
     const std::vector<s16> samples{100, -200, 300, -400};
     const WavAudio stereo = parse_wav(make_wav(2, 44100, samples));
+
     CHECK(stereo.channels == 2);
     CHECK(stereo.sample_rate == 44100);
     CHECK(stereo.frames() == 2);
@@ -91,6 +93,7 @@ int main() {
     // The format from a file's start alone: the data may be somewhere past what was read.
     const std::vector<u8> file = make_wav(1, 22050, samples);
     const WavFormat format = parse_wav_format(ByteView(file.data(), 44));
+
     CHECK(format.channels == 1);
     CHECK(format.sample_rate == 22050);
     CHECK(format.data_offset == 44);
@@ -98,6 +101,7 @@ int main() {
 
     // A header that says more than the file has is cut to the file.
     std::vector<u8> cut = file;
+
     cut.resize(cut.size() - 4);
     CHECK(parse_wav(cut).frames() == 2);
 
@@ -112,12 +116,15 @@ int main() {
 
     // Mono: stereo's channels averaged, at the rate asked for.
     const std::vector<s16> mono = wav_to_mono(stereo, 44100);
+
     CHECK((mono == std::vector<s16>{-50, -50}));
     WavAudio ramp;
+
     ramp.channels = 1;
     ramp.sample_rate = 24000;
     ramp.samples = {0, 100, 200, 300};
     const std::vector<s16> doubled = wav_to_mono(ramp, 48000);
+
     CHECK(doubled.size() == 8);
     CHECK(doubled[0] == 0);
     CHECK(doubled[1] == 50);
@@ -125,5 +132,6 @@ int main() {
     CHECK(doubled[6] == 300);
     ramp.sample_rate = 96000;
     CHECK((wav_to_mono(ramp, 48000) == std::vector<s16>{0, 200}));
+
     return openrac::test::result();
 }

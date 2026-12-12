@@ -26,10 +26,13 @@ static void reset(void) {
 
 static void check_record(unsigned char* p, int type) {
     int j;
+
     CHECK(p[0] == (unsigned char)type);
+
     for (j = 1; j < 32; ++j) {
         CHECK(p[j] == 0);
     }
+
     for (j = 32; j < 64; ++j) {
         CHECK(p[j] == 0xA5);
     }
@@ -38,15 +41,19 @@ static void check_record(unsigned char* p, int type) {
 int main(void) {
     int i;
     unsigned char* p;
+
     reset();
+
     for (i = 0; i < 2048; ++i) {
         p = func_00218928(i + 256);
         CHECK(p == storage + i * 64);
         check_record(p, i + 256);
         CHECK(particle_next == i + 1 && particle_high == i && particle_count == i + 1);
     }
+
     CHECK(func_00218928(1) == NULL && func_00218930(2, 1) == NULL);
     CHECK(particle_count == 2048 && particle_next == 2048 && particle_high == 2047);
+
     for (i = 0; i < 256; ++i) {
         CHECK(particle_bits[i] == 255 && particle_bits[i + 256] == 0xCC);
     }
@@ -67,6 +74,7 @@ int main(void) {
     CHECK(func_00218930(8, -1) == storage + 34 * 64 && particle_next == 2047);
     CHECK(func_00218928(9) == storage + 2047 * 64 && particle_next == 2048);
     CHECK(func_00218928(10) == NULL && particle_count == 2048);
+
     for (i = 256; i < 512; ++i) {
         CHECK(particle_bits[i] == 0xCC);
     }
@@ -79,5 +87,6 @@ int main(void) {
     CHECK(func_00218928(4) == storage + 5 * 64 && particle_next == 2);
     CHECK(particle_bits[0] == 0x3B && particle_high == 10 && particle_count == 1);
     puts("particle allocation tests passed");
+
     return 0;
 }
