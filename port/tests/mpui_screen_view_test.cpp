@@ -26,7 +26,7 @@ constexpr std::uint32_t EDGE_COLOUR = 0x8066CCFFu;
 // A skin that records what it is asked to draw and play.
 class RecordingSkin final : public Skin {
 public:
-    float line_height() const override { return LINE; }
+    float line_height() const override { return line; }
 
     float text_width(std::string_view text, TextStyle /*style*/) const override {
         return CHAR_WIDTH * static_cast<float>(text.size());
@@ -68,6 +68,7 @@ public:
     std::vector<Rect> rects;         // Every rectangle drawn, in order.
     std::vector<std::uint32_t> rect_colours;  // The colour of every rectangle drawn, in order.
     int panels = 0;                  // Panels drawn.
+    float line = LINE;               // The line height it gives.
 };
 
 // A screen of one table of `players`, titled, `rows` rows a page (0: what fits).
@@ -111,6 +112,26 @@ void test_a_table_shows_the_rows_that_fit() {
     CHECK(placed.size() == 1);
     CHECK(placed[0].shown_rows == 10);
     CHECK(placed[0].rect.y == LINE * 1.5f);
+}
+
+// An area of exactly eight lines at a pitch floats cannot hold (rac3's staging rows, 0.412 / 9 of
+// 448) fits seven rows and a status line, not six and a gap.
+void test_whole_lines_fit_at_any_pitch() {
+    RecordingSkin skin;
+    skin.line = 0.412f / 9.0f * 448.0f;
+    Model model;
+    fill_players(model, 3);
+    ScreenSpec spec = player_screen(0);
+    spec.title.clear();
+    spec.columns = {Column{"name", "", 70}, Column{"ready", "", 30}};
+    Item status;
+    status.kind = ItemKind::TEXT;
+    status.key = "status";
+    status.label = " ";
+    spec.items.push_back(status);
+    const float top = (0.648f - 3.0f * 0.412f / 9.0f) * 448.0f - skin.line * 0.5f;
+    const ScreenView view(spec, Rect{50.0f, top, 406.0f, skin.line * 8.0f}, Mode::OVERLAY);
+    CHECK(view.layout(skin, model)[0].shown_rows == 7);
 }
 
 // The spec's rows win when fewer than fit.
@@ -432,6 +453,7 @@ int main() {
     test_a_choice_steps_around();
     test_the_binding_sets_values_and_texts();
     test_drawing_a_long_list();
+    test_whole_lines_fit_at_any_pitch();
     test_a_long_list_keeps_its_rows_clear_of_the_scroll_bar();
     test_long_cells_are_cut_to_their_column();
     test_a_notice_wraps_and_goes_back();

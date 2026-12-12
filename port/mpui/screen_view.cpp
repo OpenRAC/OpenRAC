@@ -42,6 +42,9 @@ constexpr float SCROLL_THUMB_INSET = 2.0f;
 // The space between a modal screen's panel edge and its items, in the picture's pixels.
 constexpr float MODAL_MARGIN = 8.0f;
 
+// What a division of heights may be short of a whole number of lines by.
+constexpr float ROUNDING = 0.001f;
+
 // A column's width is a percentage of its table's.
 constexpr float PERCENT = 100.0f;
 
@@ -362,7 +365,8 @@ std::vector<Placed> ScreenView::layout(const Skin& skin, const Model& model) con
     // The table takes the height the other items leave, less its heading line.
     const float headings = has_headings(m_spec) ? line : 0.0f;
     const float table_height = std::max(m_area.y + m_area.h - y - fixed - headings, line);
-    const auto fit_rows = static_cast<std::size_t>(table_height / line);
+    // A height of exactly n lines fits n rows, whatever the floats round it to.
+    const auto fit_rows = static_cast<std::size_t>(table_height / line + ROUNDING);
 
     // Each item goes under the one before it.
     for (std::size_t n = 0; n < m_spec.items.size(); ++n) {
@@ -684,15 +688,16 @@ void ScreenView::draw_table(Skin& skin, const Table* table, const Placed& placed
     std::vector<float> column_x;
     float x = rect.x;
 
-    // A list longer than its page keeps its right edge for the scroll bar: the columns and the
-    // cursor's bar end a column gap before it.
+    // A list longer than its page keeps its right edge for the scroll bar: the last column and the
+    // cursor's bar end a column gap before it. The columns stay where they are, under their
+    // headings, whether the list scrolls or not.
     const bool scrolls = count > placed.shown_rows;
     const float rows_w = scrolls ? rect.w - SCROLL_BAR_W - COLUMN_GAP : rect.w;
 
     // Each column starts where the one before it ends, by its share of the width.
     for (const Column& column : m_spec.columns) {
         column_x.push_back(x);
-        x += rows_w * static_cast<float>(column.width) / PERCENT;
+        x += rect.w * static_cast<float>(column.width) / PERCENT;
     }
 
     column_x.push_back(rect.x + rows_w);
