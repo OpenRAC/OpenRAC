@@ -200,9 +200,9 @@ int func_L01_004D8360__game(void);
 
 /* A planet's own flight picks its laps among the ship's scene's four (0 to 3) as the boot program's
  * flight does (every level's program lists the same four). Lap 2, the ship heading into the
- * galaxy, is left to the boot program's flight: marked played before each pick, so the picker
- * takes another (it resets the marks only once all but the approach are played, which the port's
- * quick reading never reaches). A deviation from the game, which picks among all four. */
+ * galaxy, is left to a New Game's flight (front_end_lap): marked played before each pick, so the
+ * picker takes another (it resets the marks only once all but the approach are played, which the
+ * port's quick reading never reaches). A deviation from the game, which picks among all four. */
 int func_L01_004D8360(void) {
     if (LEVEL_LAPS_PLAYED != 0 && GREF(int16_t, LOADING_VALUE) == LOADING_SHIP) {
         const gaddr played = OPENRAC_LDATA(1, LEVEL_LAPS_PLAYED);
@@ -211,6 +211,39 @@ int func_L01_004D8360(void) {
         }
     }
     return func_L01_004D8360__game();
+}
+
+/* The level a menu of the front end asks for: 1 for a New Game, else the save's planet. */
+#define FRONT_END_LEVEL_NEXT RAC3_ADDR(0x001D9D04u)
+#define NEW_GAME_LEVEL 1
+/* How often the flight from the front end picks again while the galaxy's lap comes up; each pick
+ * marks its lap played, so the next is another, and the picker's own reset bounds the rest. */
+#define GALAXY_PICKS 4
+
+int func_003BE0F0__game(void);
+int func_003BDD38__frontbin__game(void);
+
+/* The flight leaving the front end picks its laps with the boot program's picker (0x003BE0F0) or
+ * frontbin's (0x003BDD38), among the same four. A New Game's flight keeps lap 2, the ship heading
+ * into the galaxy, its way into Veldin; a save's picks again when lap 2 comes up, as a planet's own
+ * flight leaves it out. A deviation from the game, which picks among all four on every flight. */
+static int front_end_lap(int (*pick)(void)) {
+    int lap = pick();
+    if (GREF(int32_t, FRONT_END_LEVEL_NEXT) == NEW_GAME_LEVEL) {
+        return lap;
+    }
+    for (int i = 0; lap == GALAXY_LAP && i < GALAXY_PICKS; i++) {
+        lap = pick();
+    }
+    return lap;
+}
+
+int func_003BE0F0(void) {
+    return front_end_lap(func_003BE0F0__game);
+}
+
+int func_003BDD38__frontbin(void) {
+    return front_end_lap(func_003BDD38__frontbin__game);
 }
 
 /* The flight's state (render.c: the planet's picture), 0 outside a flight. */
