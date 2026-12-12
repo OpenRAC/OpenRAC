@@ -84,6 +84,10 @@ void moby_colour(std::uint32_t object, unsigned colour, int level);
 // objects, drawn with the menu's camera): they are drawn as that camera saw them.
 void mobys_drawn(std::span<const std::uint8_t> ram, std::uint32_t first, int count);
 
+// The world's moby pass found these mobys hidden (openrac_frame_world_hidden): this frame's world
+// leaves them out, whatever their mode at the frame's end.
+void world_hidden(std::span<const std::uint32_t> mobys);
+
 // The block of the buffer the game draws its frame in, when its profile names one (0 otherwise).
 std::uint32_t draw_buffer_block();
 

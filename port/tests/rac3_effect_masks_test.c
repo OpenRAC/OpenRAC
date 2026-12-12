@@ -8,7 +8,8 @@
  * the quad goes to openrac_game_material_effect_quad; with OPENRAC_UI_SKIP naming
  * rac3_effect_masks, through openrac_game_effect_quad and its marker, while the capture runs on.
  * The game's own routines (the __game bodies) are the test's: VU1_addGSregister's appends its
- * 48-byte packet, EffectTex0's hands out a handle. No disc data is used.
+ * 48-byte packet, EffectTex0's hands out a handle. The levels' MobyProc runs on a short moby list
+ * too: the world's pass reports the mobys their mode hides. No disc data is used.
  */
 #include <stdint.h>
 #include <stdio.h>
@@ -54,6 +55,13 @@
 #define STRIP_POS 0x00220000u
 #define STRIP_ST 0x00221000u
 #define STRIP_COL 0x00222000u
+
+/* The short moby list MobyProc runs on: where it sits, a record's size, and the record's state
+ * byte and mode bits. */
+#define MOBYS 0x00300000u
+#define MOBY_SIZE 0x100u
+#define MOBY_STATE 0x20u
+#define MOBY_MODE 0x34u
 
 /* The test's guest memory, 4 MiB. */
 uint8_t* openrac_guest_base;
@@ -122,6 +130,7 @@ void func_L01_004C5B90(int reg, unsigned long long value);
 void func_L01_00403440(int view);
 long long func_L01_00404040(int n);
 int func_L01_00407E28(int a0, int a1);
+int func_L01_00441B78(int a0, int a1, int a2, int a3);
 
 /* The game's VU1_addGSregister: its packet (CNT, DIRECT, GIF tag, the A+D pair) at the list
  * pointer, which moves past it. */
@@ -357,6 +366,22 @@ void openrac_frame_world(unsigned layers) {
 
 /* Draws the world's mobys: nothing here. */
 void openrac_frame_world_mobys(void) {}
+
+/* The mobys the world's moby pass reported hidden (the first 8), and how many such reports came. */
+#define HIDDEN_KEPT 8
+static gaddr s_hidden[HIDDEN_KEPT];
+static int s_hidden_count, s_hidden_reports;
+
+/* Keeps the world's hidden mobys and counts the report. */
+void openrac_frame_world_hidden(const gaddr* mobys, int count) {
+    ++s_hidden_reports;
+    s_hidden_count = count;
+
+    /* The first of them, as many as the test keeps. */
+    for (int i = 0; i < count && i < HIDDEN_KEPT; ++i) {
+        s_hidden[i] = mobys[i];
+    }
+}
 
 /* Draws a list of mobys: none drawn here. */
 int openrac_frame_mobys(gaddr list, int count) {
@@ -614,6 +639,27 @@ int main(void) {
 
     s_flash_alpha = 0;
     CHECK(rac3_flat_box_blend() == -1);
+
+    /* The world's moby pass (MobyProc over the whole list) reports the mobys its mode bits hide as
+     * it finds them, as Aquatos's hook leaves the Hacker Skidd holds (bit 0x01); a dead record and
+     * the list's end (state -1) are not mobys, and a list of the game's own reports nothing. */
+    const struct {
+        int8_t state;
+        uint16_t mode;
+    } list[] = {{0, 0x0001}, {0, 0x0000}, {-2, 0x0080}, {0, 0x0080}, {0, 0x0016}, {-1, 0x0001}};
+
+    /* Each record's state and mode. */
+    for (size_t i = 0; i < sizeof list / sizeof list[0]; ++i) {
+        GREF(int8_t, MOBYS + MOBY_SIZE * i + MOBY_STATE) = list[i].state;
+        GREF(uint16_t, MOBYS + MOBY_SIZE * i + MOBY_MODE) = list[i].mode;
+    }
+
+    s_hidden_reports = 0;
+    func_L01_00441B78((int)MOBYS, 0, -1, 0);
+    CHECK(s_hidden_reports == 1 && s_hidden_count == 2);
+    CHECK(s_hidden[0] == MOBYS && s_hidden[1] == MOBYS + 3u * MOBY_SIZE);
+    func_L01_00441B78((int)MOBYS, 0, 2, 0);
+    CHECK(s_hidden_reports == 1);
 
     free(openrac_guest_base);
     puts("rac3_effect_masks: ok");

@@ -1206,6 +1206,19 @@ void openrac_frame_world_mobys(void) {
     OPENRAC_RECORD("openrac_frame_world_mobys", world_mobys());
 }
 
+void openrac_frame_world_hidden(const gaddr* mobys, int count) {
+    c_boundary::call("openrac_frame_world_hidden", [&] {
+#ifdef OPENRAC_FRONTEND
+        // Only the window draws a world to leave them out of.
+        if (g_window && mobys != nullptr && count > 0) {
+            frontend::world_hidden(std::span<const gaddr>(mobys, static_cast<std::size_t>(count)));
+        }
+#endif
+        (void)mobys;
+        (void)count;
+    });
+}
+
 int openrac_frame_mobys(gaddr list, int count) {
     return c_boundary::call("openrac_frame_mobys", 0, [&]() -> int {
 #ifdef OPENRAC_FRONTEND

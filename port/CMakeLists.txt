@@ -678,7 +678,7 @@ openrac_add_c_test(rac3_mp_images NO_STRICT_ALIASING
   INCLUDES game/common/include runtime/include game/rac3-pal/host)
 # Up Your Arsenal's alpha-fail masks through the levels' host C (render.c, textures.c,
 # effect_state.c) on a synthetic level: native, or the older call when OPENRAC_UI_SKIP names
-# rac3_effect_masks.
+# rac3_effect_masks. Also the mobys MobyProc's world pass finds hidden.
 openrac_add_c_test(rac3_effect_masks NO_STRICT_ALIASING MATH
   SOURCES tests/rac3_effect_masks_test.c game/rac3-pal/host/render.c game/rac3-pal/host/textures.c
           game/rac3-pal/host/effect_state.c
