@@ -22,7 +22,10 @@ func_001385A0	graph	sceGsSetDefDispEnv	host	libgraph.a strict relocation-field c
 func_00138918	graph	sceGsPutDispEnv	host	NTSC function entry writes the five display-environment registers to GS privileged memory
 func_00138C88	graph	sceGsPutDrawEnv	host	NTSC function entry submits the drawing environment on GIF DMA channel 2
 func_00138D70	graph	sceGsSyncV	host	libgraph.a strict relocation-field comparison; native frame timing
+func_00138E08	graph	sceGsSetDefLoadImage	host	entry past 0xCDCDCDCD fill at 0x00138E04; libgraph.a same shape as rac3-pal 0x0012C9A0
+func_00138FF0	graph	sceGsSetDefStoreImage	host	entry past 0xCDCDCDCD fill at 0x00138FEC; libgraph.a same shape as rac3-pal 0x0012CB88
 func_00139130	graph	sceGsExecLoadImage	host	libgraph.a strict relocation-field comparison; upload pixels through native renderer
+func_001392B0	graph	sceGsExecStoreImage	host	entry past 0xCDCDCDCD fill at 0x001392AC; prevents retail DMA Ch.1 does not terminate loop
 func_00139940	graph	sceGsSyncVCallback	host	libgraph.a strict relocation-field comparison
 func_00139AE0	dma	sceDmaReset	host	libdma.a strict relocation-field comparison
 func_00139DA0	dma	rac4DmaSendNative	host	NTSC DMA hand-off; completes the VIF0/VIF1 title-frame pair synchronously	int (unsigned int, unsigned int)
@@ -140,6 +143,16 @@ func_001595B8	989snd	snd_StreamSafeCdCallback	host	installs stream-safe read cal
 func_00126B80	kernel	rac4EndOfHeap	host	retain explicit NTSC startup heap limit, 0x01F38000 + 0xC6500	void *(void)
 func_00127298	libc	rac4Sbrk	host	libkernl.a/glue.o binary identification; preserves retail break and errno	void *(int)
 func_00127168	fileio	sceWrite	host	libkernl.a/glue.o relocation-field sequence comparison, 124 bytes; console output to native log
+func_0013A160	mc	sceMcOpen	host	retail RPC 2; native card service
+func_0013A288	mc	sceMcMkdir	host	retail wrapper calls sceMcOpen(..., 0x40); native card directory creation
+func_0013A2C0	mc	sceMcClose	host	retail RPC 3; native card service
+func_0013A380	mc	sceMcSeek	host	retail RPC 4; native card service
+func_0013A510	mc	sceMcRead	host	retail RPC 5; native card service
+func_0013A628	mc	sceMcWrite	host	retail RPC 6; native card service
+func_0013AA40	mc	sceMcGetDir	host	retail RPC 13; native card service
+func_0013AC68	mc	sceMcDelete	host	retail RPC 15; native card service
+func_0013AB98	mc	sceMcFormat	host	retail RPC 16; native card service
+func_0013AD98	mc	sceMcUnformat	host	retail RPC 17; native card service
 func_0013B1D0	pad	rac4PadInit	host	old libpad startup; native controller ports	int (int)
 func_0013B460	pad	rac4PadEnd	host	close native controller ports	int (void)
 func_0013B628	pad	rac4PadPortOpen	host	libpad.a strict relocation-field identification; host port/slot binding	int (int, int, int)
