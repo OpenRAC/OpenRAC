@@ -651,21 +651,21 @@ std::vector<EnvironmentFloorSample> spherical_terrain_floors(
     std::vector<EnvironmentFloorSample> floors;
     for (unsigned face = 0; face < 6; ++face) {
         const unsigned axis = face / 2;
-        for (unsigned y = 0; y < width; ++y) {
-            for (unsigned x = 0; x < width; ++x) {
-                Float3 direction{};
-                direction[axis] = face % 2 ? -1.f : 1.f;
-                direction[(axis + 1) % 3] = 2 * (float(x) + .5f) / float(width) - 1;
-                direction[(axis + 2) % 3] = 2 * (float(y) + .5f) / float(width) - 1;
-                const auto up = unit(direction);
-                const auto hit = scene.trace(add(centre, mul(up, outside)), mul(up, -1), 0, radius);
-                if (hit.hit.geomID == RTC_INVALID_GEOMETRY_ID) {
-                    continue;
-                }
-                auto& floor = floors.emplace_back();
-                floor.position = add(centre, mul(up, outside - hit.ray.tfar));
-                floor.anchor = true;
+        for (unsigned sample = 0; sample < width * width; ++sample) {
+            const unsigned x = sample % width;
+            const unsigned y = sample / width;
+            Float3 direction{};
+            direction[axis] = face % 2 ? -1.f : 1.f;
+            direction[(axis + 1) % 3] = 2 * (float(x) + .5f) / float(width) - 1;
+            direction[(axis + 2) % 3] = 2 * (float(y) + .5f) / float(width) - 1;
+            const auto up = unit(direction);
+            const auto hit = scene.trace(add(centre, mul(up, outside)), mul(up, -1), 0, radius);
+            if (hit.hit.geomID == RTC_INVALID_GEOMETRY_ID) {
+                continue;
             }
+            auto& floor = floors.emplace_back();
+            floor.position = add(centre, mul(up, outside - hit.ray.tfar));
+            floor.anchor = true;
         }
     }
     scene.check_error();
