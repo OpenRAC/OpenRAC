@@ -197,6 +197,8 @@ func_003E0B10__frontbin	func_003DB5C0__frontbin
 func_003E0EC8	func_003E0D80
 func_003E7DD0	func_003E7C70
 func_003E8200	func_003E80A0
+func_L01_00302118	func_L01_00301F58
+func_L01_00302118__game	func_L01_00301F58__game
 func_L01_003E4580	func_L01_003E2790
 func_L01_003E92F8	func_L01_003E7478
 func_L01_003E92F8__game	func_L01_003E7478__game

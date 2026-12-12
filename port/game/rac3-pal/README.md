@@ -375,7 +375,9 @@ vertical blank callback (`func_0013D208`).
   with the view tests opened as far as the picture is wider (the cull matrix at the camera block's
   +0x100, the clip constants at the view context's +0x2C0; game fix `fix_wide_liquids`); each list's
   count and tables are read from the loaded level's copy of its runner's instructions. MobyProc's
-  drawn test is opened the same way (`fix_wide_moby_effects`). Each callback's argument is the owner
+  drawn test is opened the same way (`fix_wide_moby_effects`), and the sphere test while the
+  nanotech cluster's update runs (`func_L01_00302118`, the orb on a nanotech crate, which registers
+  its draw only when in view: `fix_wide_nanotech_orbs`). Each callback's argument is the owner
   of the world quads it draws, and each quad has an id from its callback, owner and order, so a frame
   between ticks moves it. `port/game/rac3/differences.json` lists the fixes.
 

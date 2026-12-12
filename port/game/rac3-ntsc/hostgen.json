@@ -649,7 +649,8 @@
       "func_L01_004C20A8": "int (int, int, int, int)",
       "func_L01_004C6C60": "void (void)",
       "func_L01_004130D8": "void (void)",
-      "func_L01_00403120": "int (void)"
+      "func_L01_00403120": "int (void)",
+      "func_L01_00301F58": "void (unsigned int)"
     },
     "discover_entries": true,
     "dirs": [],
