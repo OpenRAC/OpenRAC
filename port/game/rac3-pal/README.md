@@ -815,6 +815,11 @@ routine (Veldin's `0x00408AAC` after its setup `0x00407588`):
   percent at +0x44 (`func_L02_00310368`), not the level's fog: the strip program's fog line (VU
   `0x3AC`..`0x3AF`) is uploaded with the water's for its strips and put back after them.
 
+In a picture wider than 4:3 the grid is laid over the view the window shows: the view block's
+tangents (`+0xB0`, `+0xB4`) are the game's 4:3 ones, so read as they are every row stopped at the 4:3
+sides and the water ended in two straight lines there. They are opened as the draw callback lists'
+view tests are (game fix `fix_wide_liquids`), by the picture's width and the Field of View.
+
 The program's mipmapped surface texture (TEX1 MMIN 5, MXL 6) gets a mip chain the window makes from the
 picture (`TexturePool::ensure_mipmaps`, asked for by the effect strip's TEX1: `Tex1::mipmapped`), so
 distant water does not shimmer; the reflection and the UI's and quads' effect textures keep one level.

@@ -19,10 +19,10 @@
       "group": "widescreen",
       "name": "Scenery at the sides",
       "discs": ["pal", "ntsc"],
-      "original": "The draw callbacks cull what they send against the 4:3 view.",
-      "port": "Each draw callback list runs with the view tests opened as far as the picture is wider. Off, they run against the 4:3 view, and what they draw is missing near the sides.",
+      "original": "The draw callbacks cull what they send against the 4:3 view, and the open water (Florana's rivers and eleven more levels) lays its grid across the 4:3 view only.",
+      "port": "Each draw callback list runs with the view tests opened as far as the picture is wider, and the open water's grid spans the wider picture. Off, they run against the 4:3 view: what they draw is missing near the sides, and the water ends in straight lines at the 4:3 edges.",
       "setting": {"key": "fix_wide_liquids", "default": true},
-      "refs": ["port/game/rac3-pal/host/wide_view.c"]
+      "refs": ["port/game/rac3-pal/host/wide_view.c", "port/game/rac3-pal/host/water_plane.c"]
     },
     {
       "id": "mp-input-delay",
