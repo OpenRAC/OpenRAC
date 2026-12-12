@@ -102,8 +102,10 @@ FORMAT = 4
 # Up Your Arsenal 19: the moby classes' other palettes (manifest "moby_palettes"; moby_class.
 # class_palettes): the multiplayer troopers in their team's colour, not all in palette 0's blue.
 # 20: the bangles of the classes he holds (level.items, from the item banks), as the level classes'
-# (9): the parts a gun adds by its level, such as the Shock Blaster's from V2.
-GAME_FORMATS = {"rac2": 22, "rac3": 20}
+# (9): the parts a gun adds by its level, such as the Shock Blaster's from V2. 21: the loading
+# screen's chrome and glass maps (level 97's metal parts: his armour, Clank, the ship's trim and
+# canopy), grey before: the chrome map from its pack, the glass map from the first level's.
+GAME_FORMATS = {"rac2": 22, "rac3": 21}
 
 
 def levels_format(game: str) -> int:
