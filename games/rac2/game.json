@@ -20,6 +20,7 @@
     "ntsc": {
       "dir": "games/rac2/decomp",
       "region": "NTSC-U (North America)",
+      "ship": ["windows", "linux", "macos", "android"],
       "serial": "SCUS_972.68",
       "bytematch": "OpenRAC/rac2-decomp",
       "disc": {
@@ -86,6 +87,7 @@
     "pal": {
       "dir": "games/rac2/decomp",
       "region": "PAL (Europe)",
+      "ship": ["windows", "linux", "macos", "android"],
       "serial": "SCES_516.07",
       "bytematch": "OpenRAC/rac2-decomp",
       "bytematch_version": "SCES_516.07",
@@ -157,6 +159,7 @@
     "ntsc2": {
       "dir": "games/rac2/decomp",
       "region": "NTSC-U (North America)",
+      "ship": ["windows", "linux", "macos", "android"],
       "serial": "SCUS_972.68",
       "bytematch": "OpenRAC/rac2-decomp",
       "bytematch_version": "SCUS_972.68_v2",

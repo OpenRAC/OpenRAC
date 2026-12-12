@@ -20,6 +20,13 @@
  * the picture (game fix fix_wide_liquids), and each callback's argument is kept as the owner of the
  * world quads it draws (render.c: a moby's effects move with its body between ticks).
  *
+ * The sphere test is also opened, outside the lists, while the nanotech cluster's update runs (the
+ * orb on a nanotech crate, func_L01_00302118; Going Commando's func_003136D0, Ratchet & Clank's
+ * NanotechBallUpdate): each tick it tests its centre (draw distance 64) and only when in view
+ * registers its draw callback (the orb, halo and sheen) and spawns its eight glints. Against the 4:3
+ * tangent, crates between the 4:3 edge and the picture's lost their orb (game fix
+ * fix_wide_nanotech_orbs). Its state (homing in on the hero, the pickup) does not depend on the test.
+ *
  * Written with Veldin's copies, as render.c; the multiplayer maps' (levels 39 to 53) are not wrapped.
  */
 #include <stdint.h>
@@ -43,6 +50,13 @@ gaddr rac3_draw_callback;
 unsigned rac3_draw_ordinal;
 
 static const unsigned char* g_fix_liquids;
+static const unsigned char* g_fix_orbs; /* fix_wide_nanotech_orbs' switch */
+
+/* How many updates whose sphere test stands for what the player sees are running (the nanotech
+ * cluster's), and how much wider and taller the view is while they do. */
+static int g_effects;
+static float g_effect_wider = 1.0f;
+static float g_effect_taller = 1.0f;
 
 static void run_list(void (*run)(void)) {
     float taller;
@@ -151,11 +165,23 @@ void func_L01_00404B28(void) {
     run_list(run_fifth);
 }
 
-/* The sphere test: 1 in view, 0 across the guard band's edge, -1 culled; opened while a list runs. */
+/* The sphere test: 1 in view, 0 across the guard band's edge, -1 culled; opened while a list runs,
+ * and while an update below does. */
 static int game_sphere(gaddr sphere, float far) {
     return func_L01_0040F5F0__game((int)sphere, far);
 }
 
 int func_L01_0040F5F0(int sphere, float far) {
-    return wide_sphere(game_sphere, (gaddr)sphere, far, 0, 1.0f, 1.0f);
+    return wide_sphere(game_sphere, (gaddr)sphere, far, g_effects, g_effect_wider, g_effect_taller);
+}
+
+/* The nanotech cluster's update (every level's copy): its sphere test runs against the picture's
+ * sides, as Going Commando's (rac2/host/wide_view.c). */
+void func_L01_00302118(gaddr moby) {
+    /* The first of nested updates sets the widening; the ones inside it keep it. */
+    if (g_effects++ == 0) {
+        g_effect_wider = wide_wider_for(&g_fix_orbs, "fix_wide_nanotech_orbs", &g_effect_taller);
+    }
+    func_L01_00302118__game(moby);
+    g_effects--;
 }

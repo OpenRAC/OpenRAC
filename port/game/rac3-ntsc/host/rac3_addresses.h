@@ -370,6 +370,8 @@
 #define RAC3_LADDR_1_0x001E1068u 0x001E10E8u
 /* the same instruction of the same code: func_L01_003F8820 (NTSC-U func_L01_003F6678) +0x3C, 8 of 8 places agree */
 #define RAC3_LADDR_1_0x001E1074u 0x001E10F4u
+/* not paired (rac3_level_pairs.py) */
+#define RAC3_LADDR_1_0x001E12C0u 0u
 /* the same instruction of the same code: func_L01_00305D30 (NTSC-U func_L01_00305AD0) +0x68, 18 of 18 places agree */
 #define RAC3_LADDR_1_0x001E2880u 0x001E2900u
 /* the same instruction of the same code: func_L01_003649E8 (NTSC-U func_L01_00363C60) +0x74, 13 of 13 places agree */
@@ -440,6 +442,8 @@
 #define RAC3_LADDR_2_0x001E5E40u 0x001E5EC0u
 /* the same instruction of the same code: func_L02_0030FC68 (NTSC-U func_L02_0030F930) +0x1C, 3 of 3 places agree */
 #define RAC3_LADDR_2_0x0026EB80u 0x0026EC00u
+/* the camera settings: rac3-decomp's NTSC-U func_L39_005E87E0 (src/us/levels, the counterpart of func_L39_005EAD50) reads D_001A5990's a14, a44 and a74 where PAL's reads D_001A5810's */
+#define RAC3_LADDR_39_0x001A5810u 0x001A5990u
 /* the same instruction of the same code: func_L39_005EAE70 (NTSC-U func_L39_005E8900) +0x80, 1 of 1 places agree */
 #define RAC3_LADDR_39_0x002410F8u 0x00241278u
 /* between the same code's 0x00245BB0 and 0x00245BCC, both moved by +0x180 (NTSC-U 0x00245D30, 0x00245D4C) */
@@ -460,6 +464,10 @@
 #define RAC3_LADDR_39_0x0024C188u 0x0024C288u
 /* the same instruction of the same code: func_L01_004C97C8 (NTSC-U func_L01_004C5C08) +0x8, 6 of 6 places agree */
 #define RAC3_LADDR_39_0x0024C190u 0x0024C290u
+/* the pause menu's camera mode when its page opened: rac3-decomp's NTSC-U func_L39_005E70E8 (src/us/levels, the counterpart of func_L39_005E9658) sets D_L39_0024C980[pl] = D_L39_0024C990[pl] where PAL's sets D_L39_0024C880[pl] = D_L39_0024C890[pl] */
+#define RAC3_LADDR_39_0x0024C880u 0x0024C980u
+/* the pause menu's camera mode chosen: rac3-decomp's NTSC-U func_L39_005E87E0 and func_L39_005E70E8 (src/us/levels) read and set D_L39_0024C990 where PAL's func_L39_005EAD50 and func_L39_005E9658 use D_L39_0024C890 */
+#define RAC3_LADDR_39_0x0024C890u 0x0024C990u
 /* between the same code's 0x0024C890 and 0x0024C8D0, both moved by +0x100 (NTSC-U 0x0024C990, 0x0024C9D0) */
 #define RAC3_LADDR_39_0x0024C8A0u 0x0024C9A0u
 /* between the same code's 0x0024C890 and 0x0024C8D0, both moved by +0x100 (NTSC-U 0x0024C990, 0x0024C9D0) */

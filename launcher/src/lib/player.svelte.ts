@@ -26,7 +26,6 @@ import { choiceFor, pickVersion } from "./discChoice";
 import { onIOS } from "./ios";
 import { phaseLabel } from "./progress";
 import type { Job } from "./queue";
-import { RAC3_GATE, RAC3_NOTE } from "./rac3Gate";
 import { PLAY_ACTIONS } from "./reports";
 
 export type PlayerKind =
@@ -242,8 +241,9 @@ export function playerState(game: GameView, v: VersionView): PlayerState {
   const build = action(v, "port-build");
   const levels = action(v, "port-levels");
   const check = action(v, "port-levels-check");
-  /** Android: the game's code still in assembly, translated from the disc and compiled on the
-   *  device (tools/asm_part.py), as a desktop's Build the game does with the whole game. */
+  /** A copy that carries the game built without the disc (an installer's Up Your Arsenal): its code
+   *  still in assembly, translated from the disc and compiled on this machine (tools/asm_part.py),
+   *  as a checkout's Build the game does with the whole game. */
   const part = action(v, "port-part");
   /** The disc's files the game reads (tools/extractor.py writes them and their sector map): a
    *  set-up made before the game read them has only the image. */
@@ -502,19 +502,6 @@ export function playerState(game: GameView, v: VersionView): PlayerState {
       hint: "This game is not ready on this device yet. This is on purpose, not a bug, so there is no need to report it.",
       disabled: true,
       status: "Not ready",
-      tone: "warn",
-    };
-  }
-
-  if (play.blockers.includes(RAC3_GATE)) {
-    return {
-      ...base,
-      kind: "blocked",
-      label: "Play",
-      icon: "play",
-      hint: RAC3_NOTE,
-      disabled: true,
-      status: "In development",
       tone: "warn",
     };
   }

@@ -5854,22 +5854,132 @@ class StaleExports(unittest.TestCase):
         from types import SimpleNamespace
 
         program = SimpleNamespace(functions={"func_00100000": None, "func_00100010": None})
-        fits = "EXPORTS\n  func_00100010\n  openrac_asmx_func_00100000 DATA\n  openrac_vu0 DATA\n"
+        fits = "EXPORTS\n  func_00100010\n  openrac_asm_fill\n  openrac_vu0 DATA\n"
         self.assertEqual(asmext.stale_exports(fits, ["func_00100000"], program), [])
-        # A sync gave func_00100010 C and the part fills it no more; a level function went away.
-        stale = "EXPORTS\n  func_L09_003FB780\n  openrac_asmx_func_00100000 DATA\n" \
-                "  openrac_asmx_func_00100010 DATA\n"
+        # A sync gave func_00100010 C; a level function went away; a list from before the part
+        # filled the slots through openrac_asm_fill.
+        stale = "EXPORTS\n  func_L09_003FB780\n  openrac_asm_fill\n  openrac_asmx_func_00100000 DATA\n"
         self.assertEqual(asmext.stale_exports(stale, ["func_00100000"], program), [
-            "openrac_asmx_func_00100010: no such slot in the program",
+            "openrac_asmx_func_00100000: a slot, which the part now fills through openrac_asm_fill",
             "func_L09_003FB780: no such function in the program"])
         # A FUN_ name's C (game_FUN_...) that the program no longer has: the Windows link stops.
         gone = fits + "  game_FUN_L01_003EE580\n"
         self.assertEqual(asmext.stale_exports(gone, ["func_00100000"], program),
                          ["game_FUN_L01_003EE580: no such function in the program"])
-        # A function the part fills now that the list leaves out: the part's own link stops.
-        self.assertEqual(asmext.stale_exports(fits, ["func_00100000", "func_00100010"], program),
-                         ["openrac_asmx_func_00100010: the part fills it, the list leaves it out"])
+        # The list leaves out the function the part fills the slots through: the part's link stops.
+        self.assertEqual(asmext.stale_exports("EXPORTS\n  func_00100010\n", ["func_00100000"], program),
+                         ["openrac_asm_fill: the part fills the slots through it, the list leaves it out"])
 
+    def test_a_second_programs_names_have_its_prefix(self):
+        import asmext
+        import program as program_module
+        from types import SimpleNamespace
+
+        program_module.set_name_prefix("mp_")
+        try:
+            program = SimpleNamespace(functions={"func_00100000": None})
+            fits = "EXPORTS\n  mp_func_00100000\n  mp_openrac_asm_fill\n"
+            self.assertEqual(asmext.stale_exports(fits, ["func_00100010"], program), [])
+            self.assertEqual(asmext.stale_exports(fits + "  mp_func_00200000\n", ["func_00100010"], program),
+                             ["mp_func_00200000: no such function in the program"])
+        finally:
+            program_module.set_name_prefix("")
+
+
+class PartSlots(unittest.TestCase):
+    """The program fills its slots by name from the part, through one function (asmext.py)."""
+
+    def test_the_wide_table_is_read_from_beside_the_configuration(self):
+        # hostgen's load_config and asmdev.py, from a checkout or a kit.
+        import asmc
+        with tempfile.TemporaryDirectory() as tmp:
+            Path(tmp, "wide.json").write_text('{"tables": ["t"]}')
+            a = {"wide": "wide.json"}
+            asmc.load_wide(a, Path(tmp))
+            self.assertEqual(a["wide"], {"tables": ["t"]})
+            asmc.load_wide(a, Path(tmp))
+            self.assertEqual(a["wide"], {"tables": ["t"]})
+
+    def test_an_interface_is_written_one_function_a_line(self):
+        import asmext
+        data = {"format": asmext.FORMAT, "program": "ab", "statics": {},
+                "functions": {"func_2": {"asm": True, "sig": {"v": False}}, "func_1": {"asm": False}}}
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "asm_interface.json"
+            asmext.write(path, data)
+            self.assertEqual(asmext.read(path), data)
+            lines = path.read_text(encoding="utf-8").splitlines()
+            self.assertIn('  "func_1": {"asm":false},', lines)
+            self.assertIn('  "func_2": {"asm":true,"sig":{"v":false}}', lines)
+
+    def test_the_program_fills_a_slot_by_its_name(self):
+        import asmext
+        text = asmext.slots_text(["func_00100010", "func_00100000"])
+        # Sorted, as the binary search wants.
+        self.assertLess(text.index('{"func_00100000", &openrac_asmx_func_00100000}'),
+                        text.index('{"func_00100010", &openrac_asmx_func_00100010}'))
+        self.assertIn("int openrac_asm_fill(const char *name, void *fn) {", text)
+        self.assertIn("extern void *openrac_asmx_func_00100010;", text)
+
+    def test_the_part_gives_each_translation_under_the_name_it_is_defined_by(self):
+        import asmext
+        text = asmext.register_text([("func_00100000", "func_00100000"), ("func_00100010", "func_00100010__game")])
+        self.assertIn('{"func_00100010", (void *)func_00100010__game},', text)
+        self.assertIn("if (openrac_asm_fill(fills[k].name, fills[k].fn) != 0)", text)
+        self.assertIn("OPENRAC_PART_ENTRY int openrac_asm_register(void) {", text)
+        self.assertIn("return 2;", text)
+        # One program of several: its own entry, not exported, no runtime globals of its own.
+        one = asmext.register_text([("func_00100000", "func_00100000")], "openrac_asm_register_1")
+        self.assertIn("int openrac_asm_register_1(void) {", one)
+        self.assertNotIn("OPENRAC_PART_ENTRY", one)
+        self.assertNotIn("OPENRAC_PART_GLOBALS", one)
+        # The part's entry calls each, and stops at one that does not fit.
+        entry = asmext.part_entry_text(["openrac_asm_register_0", "openrac_asm_register_1"])
+        self.assertIn("if ((filled = openrac_asm_register_1()) < 0)", entry)
+        self.assertIn("OPENRAC_PART_GLOBALS(OPENRAC_PART_FIND)", entry)
+
+    def program(self, unit="src/a.c", text="int (int)"):
+        import ctype
+        from program import Function, Signature
+        from types import SimpleNamespace
+        sig = Signature.of(ctype.parse(text))
+        return SimpleNamespace(functions={"func_00100000": Function("func_00100000", sig, unit)}, statics={},
+                               index_places=lambda: None)
+
+    def test_an_interface_knows_the_program_and_settings_it_was_made_from(self):
+        import asmext
+        asm = {"enabled": True, "interface": "asm_interface.json", "retail": {"image": "a.iso", "required": True}}
+        program = self.program(None)
+        before = asmext.snapshot(program, asm)
+        program.functions["func_00100000"].unit = "<asm>"
+        data = asmext.interface(program, before)
+        self.assertFalse(asmext.stale(data, before))
+        # Where the disc and the interface are is not the translation's (a build without the disc).
+        elsewhere = {**asm, "interface_path": "/port/asm_interface.json", "retail": {"required": True}}
+        self.assertFalse(asmext.stale(data, asmext.snapshot(self.program(None), elsewhere)))
+        # Another program: the function has C now, or another signature.
+        self.assertTrue(asmext.stale(data, asmext.snapshot(self.program("src/a.c"), asm)))
+        self.assertTrue(asmext.stale(data, asmext.snapshot(self.program(None, "void (int)"), asm)))
+        # A signature given in "asm" changes the translation as the decompilation's would.
+        signed = {**asm, "signatures": {"func_00100000": "void (int)"}}
+        self.assertTrue(asmext.stale(data, asmext.snapshot(self.program(None), signed)))
+
+    def test_a_function_with_c_keeps_the_parameters_the_stage_gave_it(self):
+        # Up Your Arsenal's func_00117098: its C names two, its code hands a third on to its callee.
+        import asmext
+        import ctype
+        from program import Signature
+        program = self.program()
+        before = asmext.snapshot(program, {})
+        f = program.functions["func_00100000"]
+        f.extra = (ctype.Base("int"),)
+        f.sig = Signature.of(ctype.parse("int (int, int)"))
+        data = asmext.interface(program, before)
+        self.assertEqual(data["functions"]["func_00100000"]["extra"], [{"b": "int", "q": []}])
+        built = self.program()
+        self.assertEqual(asmext.apply(built, data), [])
+        self.assertEqual(built.functions["func_00100000"].extra, (ctype.Base("int"),))
+        self.assertEqual(built.functions["func_00100000"].sig, f.sig)
 
 
 class AssemblyGuard(unittest.TestCase):

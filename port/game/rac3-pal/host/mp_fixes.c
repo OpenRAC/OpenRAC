@@ -43,9 +43,13 @@
  *   players on the console); they reach it at once (game fix fix_mp_input_delay).
  * - The camera's slow ease-in: a right-stick turn takes 15 ticks to reach full tilt's speed; its
  *   steps are three times as large (game fix fix_mp_camera_ease).
+ * - The camera's settings: a new profile starts in third person with its up/down and left/right
+ *   movement inverted, and a change made in a match's pause menu lasted that match only. A new
+ *   profile starts in lock-strafe with both normal, and a change made in a match is kept in the
+ *   player's profile (game fix fix_mp_camera_profile).
  *
  * OPENRAC_RAC3_MP_STOCK=1 runs the game's own code with none of these; OPENRAC_RAC3_MP_FIXES_LOG=1
- * logs each fix the first times it acts. The last two are also the player's game fixes
+ * logs each fix the first times it acts. The last three are also the player's game fixes
  * (port/game/rac3/differences.json): on by default, and the launcher can turn each off. */
 #include <stdint.h>
 #include <stdio.h>
@@ -130,6 +134,7 @@ enum fix_kind {
     FIX_HEAD_POINT,
     FIX_INPUT_DELAY,
     FIX_CAMERA_EASE,
+    FIX_CAMERA_PROFILE,
     FIX_KINDS
 };
 
@@ -149,6 +154,7 @@ static const char* const FIX_NAMES[FIX_KINDS] = {
     "camera head point from an empty camera matrix",
     "a local player's input delay",
     "the camera's slow ease-in",
+    "a camera setting kept in the player's profile",
 };
 
 static int fixes_on(void) {
@@ -553,6 +559,172 @@ static int fix_camera_steer(
     return result;
 }
 
+/* ---- The camera's settings: a new profile's, and a match's kept in the profile ----
+ * A multiplayer profile (0x001FC6B0, eight of 0x1F0 bytes) holds the camera mode at +0x1C (0 third
+ * person, 1 lock-strafe, 2 first person) and, for each mode m, the left/right movement's byte at
+ * +4 + 8m, the up/down movement's at +5 + 8m and the rotation speed (0 to 100) at +8 + 8m. A
+ * profile given to a local player k (level 39's 0x0059A660, before each match) is copied into the
+ * camera settings (0x001A5810: words [mode][k] at +0x14 up/down, +0x44 left/right, +0x74 speed),
+ * where 1 is INVERTED in the pause menu and the profile editor alike; lock-strafe's and first
+ * person's left/right byte is stored the other way round (1 is normal there). The spawn takes the
+ * mode from the profile and the rest from the settings.
+ *
+ * The game's new profile (0x006B6C48) is in third person with every movement inverted but
+ * lock-strafe's and first person's left/right; the online profiles' reset (0x00195010, mp_net.c)
+ * the same in lock-strafe. Both are made lock-strafe with every movement normal, the speed the
+ * game's. A change in a match's pause menu lasted that match: the next one copied the profile
+ * again. The camera page's update (0x005E9B28, each frame it is open) writes a local player's
+ * settings that changed into the player's profile; its mode row only chooses, and the page's
+ * close commits the mode (0x005EAE70: the player's slot's mode when the page's choice,
+ * D_0024C890, is not the mode it opened on, D_0024C880: each map's copy, OPENRAC_LDATA), which
+ * goes into the profile then. A local player with no profile (a guest: the local setup, level
+ * 39's 0x006AE3D8, copies none) keeps the match's own. The profile reaches the memory card the
+ * next time the game saves the profiles (the profile editor's save). */
+#define PROFILES RAC3_MADDR(0x001FC6B0u)
+#define PROFILE_SIZE 0x1F0u
+#define PROFILE_COUNT 8
+#define PROFILE_MODE 0x1Cu  /* a byte: the camera mode */
+#define PROFILE_CAMERA 0x4u /* each mode's 8 bytes: left/right, up/down, -, the speed word */
+#define CAMERA_MODES 3      /* third person, lock-strafe, first person */
+#define CAMERA_LOCK_STRAFE 1
+#define CAMERA_SETTINGS RAC3_LADDR(39, 0x001A5810u)
+#define CAMERA_UP_DOWN 0x14u    /* words [mode][local player], 1 inverted */
+#define CAMERA_LEFT_RIGHT 0x44u /* words [mode][local player], 1 inverted */
+#define CAMERA_SPEED 0x74u      /* words [mode][local player] */
+/* Level 39's words [local player] of the camera page (the pause menu's), each map's own copy. */
+#define CAMERA_PAGE_MODE RAC3_LADDR(39, 0x0024C890u)
+#define CAMERA_PAGE_MODE_OPENED RAC3_LADDR(39, 0x0024C880u)
+#define LOCAL_PLAYERS 4
+
+/* Each local player's profile (-1: none), and whether the camera page's mode row has moved. */
+static int g_local_profile[LOCAL_PLAYERS] = {-1, -1, -1, -1};
+static int g_mode_chosen[LOCAL_PLAYERS];
+
+static int camera_profile_on(void) {
+    static const unsigned char* fix;
+    return PROFILES != 0 && CAMERA_SETTINGS != 0 && game_fix_on(&fix, "fix_mp_camera_profile");
+}
+
+static gaddr camera_setting(gaddr field, int mode, int local) {
+    return CAMERA_SETTINGS + field + 0x10u * (gaddr)mode + 4u * (gaddr)local;
+}
+
+/* A camera page word of local player `local` in the loaded map's copy of level 39's globals. */
+static int32_t camera_page_word(gaddr word, int local) {
+    return GREF(int32_t, OPENRAC_LDATA(39, word) + 4u * (gaddr)local);
+}
+
+/* The profile a new or reset record starts as: lock-strafe, every movement normal. */
+void rac3_mp_profile_camera_defaults(gaddr record) {
+    if (record == 0 || !camera_profile_on()) {
+        return;
+    }
+    GREF(uint8_t, record + PROFILE_MODE) = CAMERA_LOCK_STRAFE;
+    for (int m = 0; m < CAMERA_MODES; m++) {
+        const gaddr e = record + PROFILE_CAMERA + 8u * (gaddr)m;
+        GREF(uint8_t, e) = m != 0; /* left/right: normal is 1 outside third person */
+        GREF(uint8_t, e + 1u) = 0; /* up/down */
+    }
+}
+
+/* Local player `local`'s camera settings, every mode's, into the player's profile. */
+static void camera_to_profile(int map, int local) {
+    const int profile = g_local_profile[local];
+    if (profile < 0) {
+        return;
+    }
+    const gaddr record = PROFILES + PROFILE_SIZE * (gaddr)profile;
+    for (int m = 0; m < CAMERA_MODES; m++) {
+        const gaddr e = record + PROFILE_CAMERA + 8u * (gaddr)m;
+        const int left_right = GREF(int32_t, camera_setting(CAMERA_LEFT_RIGHT, m, local)) != 0;
+        GREF(uint8_t, e) = (uint8_t)(left_right ^ (m != 0));
+        GREF(uint8_t, e + 1u) = GREF(int32_t, camera_setting(CAMERA_UP_DOWN, m, local)) != 0;
+        GREF(int32_t, e + 4u) = GREF(int32_t, camera_setting(CAMERA_SPEED, m, local));
+    }
+    fixed(FIX_CAMERA_PROFILE, map);
+}
+
+static int fix_camera_page(int map, int page, int (*game)(int)) {
+    if (!camera_profile_on() || CAMERA_PAGE_MODE == 0) {
+        return game(page);
+    }
+    int32_t before[LOCAL_PLAYERS][3 * CAMERA_MODES], chosen[LOCAL_PLAYERS];
+    static const gaddr fields[3] = {CAMERA_UP_DOWN, CAMERA_LEFT_RIGHT, CAMERA_SPEED};
+    for (int k = 0; k < LOCAL_PLAYERS; k++) {
+        chosen[k] = camera_page_word(CAMERA_PAGE_MODE, k);
+        for (int f = 0; f < 3; f++) {
+            for (int m = 0; m < CAMERA_MODES; m++) {
+                before[k][f * CAMERA_MODES + m] = GREF(int32_t, camera_setting(fields[f], m, k));
+            }
+        }
+    }
+    const int result = game(page);
+    for (int k = 0; k < LOCAL_PLAYERS; k++) {
+        if (camera_page_word(CAMERA_PAGE_MODE, k) != chosen[k]) {
+            g_mode_chosen[k] = 1;
+        }
+        int changed = 0;
+        for (int f = 0; f < 3 && !changed; f++) {
+            for (int m = 0; m < CAMERA_MODES; m++) {
+                if (GREF(int32_t, camera_setting(fields[f], m, k))
+                    != before[k][f * CAMERA_MODES + m]) {
+                    changed = 1;
+                    break;
+                }
+            }
+        }
+        if (changed) {
+            camera_to_profile(map, k);
+        }
+    }
+    return result;
+}
+
+static int fix_camera_commit(int map, int (*game)(void)) {
+    const int result = game();
+    if (!camera_profile_on() || CAMERA_PAGE_MODE == 0 || CAMERA_PAGE_MODE_OPENED == 0) {
+        return result;
+    }
+    for (int k = 0; k < LOCAL_PLAYERS; k++) {
+        const int32_t mode = camera_page_word(CAMERA_PAGE_MODE, k);
+        const int32_t opened = camera_page_word(CAMERA_PAGE_MODE_OPENED, k);
+        if (!g_mode_chosen[k] || mode == opened || mode < 0 || mode >= CAMERA_MODES) {
+            continue;
+        }
+        g_mode_chosen[k] = 0;
+        if (g_local_profile[k] >= 0) {
+            const gaddr record = PROFILES + PROFILE_SIZE * (gaddr)g_local_profile[k];
+            GREF(uint8_t, record + PROFILE_MODE) = (uint8_t)mode;
+            fixed(FIX_CAMERA_PROFILE, map);
+        }
+    }
+    return result;
+}
+
+/* Level 39's: a new profile (the profile editor's new record), the profile given to a local
+ * player, and the local setup's update (each frame: it gives those with a profile theirs). */
+int mp_func_L39_006B6C48(int record) {
+    const int result = mp_func_L39_006B6C48__game(record);
+    rac3_mp_profile_camera_defaults((gaddr)record);
+    return result;
+}
+
+int mp_func_L39_0059A660(int profile, int local) {
+    const int result = mp_func_L39_0059A660__game(profile, local);
+    if (local >= 0 && local < LOCAL_PLAYERS) {
+        g_local_profile[local] = profile >= 0 && profile < PROFILE_COUNT ? profile : -1;
+        g_mode_chosen[local] = 0;
+    }
+    return result;
+}
+
+int mp_func_L39_006AE3D8(int screen) {
+    for (int k = 0; k < LOCAL_PLAYERS; k++) {
+        g_local_profile[k] = -1;
+    }
+    return mp_func_L39_006AE3D8__game(screen);
+}
+
 #define MP_FIX(                                                                                    \
     m,                                                                                             \
     equip,                                                                                         \
@@ -575,7 +747,9 @@ static int fix_camera_steer(
     end_results,                                                                                   \
     profile_reset,                                                                                 \
     pad_delay,                                                                                     \
-    camera_steer                                                                                   \
+    camera_steer,                                                                                  \
+    camera_page,                                                                                   \
+    camera_commit                                                                                  \
 )                                                                                                  \
     int mp_func_L##m##_##equip(int a0) {                                                           \
         return fix_equip(m, a0, mp_func_L##m##_##equip##__game);                                   \
@@ -645,6 +819,12 @@ static int fix_camera_steer(
         return fix_camera_steer(                                                                   \
             m, a0, a1, a2, a3, a4, a5, a6, mp_func_L##m##_##camera_steer##__game                   \
         );                                                                                         \
+    }                                                                                              \
+    int mp_func_L##m##_##camera_page(int a0) {                                                     \
+        return fix_camera_page(m, a0, mp_func_L##m##_##camera_page##__game);                       \
+    }                                                                                              \
+    int mp_func_L##m##_##camera_commit(void) {                                                     \
+        return fix_camera_commit(m, mp_func_L##m##_##camera_commit##__game);                       \
     }
 
 #include "mp_fixes.h"

@@ -14,6 +14,9 @@ inputs, and progress across all the games. Standard library only.
   python3 tools/openrac.py tables           refresh the generated tables (games, discs, checksums,
                                             progress, sources) in README.md, baserom/README.md,
                                             games/README.md and docs/SOURCES.md from game.json
+  python3 tools/openrac.py shipped [SYSTEM] the port's programs an installed launcher carries on
+                                            SYSTEM (windows, linux, macos, android; any when none
+                                            is named), from game.json's "ship", for CI's builds
 
 Discs are recognised by the boot file SYSTEM.CNF names, whatever the image
 is called, and checked against games/<game>/game.json: size and SHA-1, or
@@ -506,6 +509,11 @@ def main() -> None:
         progress(fetch="--fetch" in args)
     elif args[:1] == ["tables"]:
         tables()
+    elif args[:1] == ["shipped"] and len(args) <= 2:
+        try:
+            print(" ".join(games.shipped(args[1] if len(args) == 2 else None)))
+        except ValueError as e:
+            sys.exit(str(e))
     else:
         sys.exit(__doc__)
 

@@ -342,11 +342,18 @@ function(openrac_add_game config)
   # A game whose assembly a build without the disc calls through slots (hostgen.json "asm"
   # "interface", tools/hostgen/asmext.py): its program, for the part built from the disc later
   # (asmdev.py), and its symbols exported to that part.
+  # Each program of the game has its own (the executables below, in gen/<folder>); the program is
+  # built with slots when any of them has an interface.
   string(JSON asm_interface ERROR_VARIABLE no_interface GET "${json}" asm interface)
   set(OPENRAC_${ID}_ASM_PART OFF)
+  set(main_asm_args ${asm_args})
+  set(part_exports "")
   if(NOT no_interface AND NOT OPENRAC_${ID}_RETAIL_IMAGE)
-    list(APPEND asm_args --program-out "${gen}/program.pickle")
+    list(APPEND main_asm_args --program-out "${gen}/program.pickle")
     set(OPENRAC_${ID}_ASM_PART ON)
+    if(EXISTS "${config_dir}/asm_part_exports.def")
+      list(APPEND part_exports "${config_dir}/asm_part_exports.def")
+    endif()
   endif()
 
   add_custom_command(
@@ -356,7 +363,7 @@ function(openrac_add_game config)
     # why not (tools/versionmap/parity.py): a version that runs other code does not build.
     COMMAND "${Python3_EXECUTABLE}" "${OPENRAC_PARITY}" --program "${id}"
     COMMAND "${Python3_EXECUTABLE}" "${OPENRAC_HOSTGEN}" --game "${config}"
-            --source "${game_source}" --out "${gen}" --quiet ${asm_args}
+            --source "${game_source}" --out "${gen}" --quiet ${main_asm_args}
     COMMAND "${CMAKE_COMMAND}" -E touch "${gen}/hostgen.stamp"
     DEPENDS ${inputs} ${tool} ${tables} ${hand_inputs} ${parity_inputs}
     COMMENT "hostgen: ${id} from ${game_source}"
@@ -399,11 +406,21 @@ function(openrac_add_game config)
       file(READ "${exe_config}" exe_json)
       openrac_port_headers(exe_headers "${exe_json}" "${exe_dir}")
       list(APPEND exe_tables ${exe_headers})
+      # Its own interface: its own program for the part, in its own folder.
+      set(exe_asm_args ${asm_args})
+      string(JSON exe_interface ERROR_VARIABLE no_exe_interface GET "${exe_json}" asm interface)
+      if(NOT no_exe_interface AND NOT OPENRAC_${ID}_RETAIL_IMAGE)
+        list(APPEND exe_asm_args --program-out "${exe_gen}/program.pickle")
+        set(OPENRAC_${ID}_ASM_PART ON)
+        if(EXISTS "${exe_dir}/asm_part_exports.def")
+          list(APPEND part_exports "${exe_dir}/asm_part_exports.def")
+        endif()
+      endif()
       add_custom_command(
         OUTPUT "${exe_gen}/hostgen.stamp"
         BYPRODUCTS ${exe_outputs}
         COMMAND "${Python3_EXECUTABLE}" "${OPENRAC_HOSTGEN}" --game "${exe_config}"
-                --source "${game_source}" --out "${exe_gen}" --quiet ${asm_args}
+                --source "${game_source}" --out "${exe_gen}" --quiet ${exe_asm_args}
         COMMAND "${CMAKE_COMMAND}" -E touch "${exe_gen}/hostgen.stamp"
         DEPENDS ${inputs} ${tool} ${exe_tables} "${OPENRAC_GAME_DIR}/common/libraries.tsv"
         COMMENT "hostgen: ${id}'s ${exe_name} from ${game_source}"
@@ -411,6 +428,25 @@ function(openrac_add_game config)
         VERBATIM)
       list(APPEND stamps "${exe_gen}/hostgen.stamp")
     endforeach()
+  endif()
+  # The Windows program's exports for the part: one program's list as it is, several programs'
+  # (Up Your Arsenal's game and its multiplayer game) as one, each name once (what both read of
+  # the runtime; tools/asm_part.py merged_exports), written again when one changes.
+  list(LENGTH part_exports part_export_count)
+  if(part_export_count EQUAL 1)
+    set(part_exports_def "${part_exports}")
+  elseif(part_export_count GREATER 1)
+    set(part_exports_def "${CMAKE_BINARY_DIR}/generated/asm_part_exports_${target_id}.def")
+    set(rows "")
+    foreach(def IN LISTS part_exports)
+      set_property(DIRECTORY "${PROJECT_SOURCE_DIR}" APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${def}")
+      file(STRINGS "${def}" def_rows REGEX "^[ \t]+[^ \t]")
+      list(APPEND rows ${def_rows})
+    endforeach()
+    list(REMOVE_DUPLICATES rows)
+    list(SORT rows)
+    list(JOIN rows "\n" merged)
+    file(CONFIGURE OUTPUT "${part_exports_def}" CONTENT "EXPORTS\n${merged}\n" @ONLY)
   endif()
   add_custom_target(openrac_${target_id}_hostgen DEPENDS ${stamps})
   # Every call through a known code address passes its arguments as the function there takes them,
@@ -527,9 +563,9 @@ function(openrac_add_game config)
       # program/asm_part.cpp: this program looks for the part (a build with the disc has none).
       target_compile_definitions(${target} PRIVATE OPENRAC_ASM_PART_SLOTS=1)
       # On Windows a program exports only what it names: what the part reads of it
-      # (tools/asm_part.py exports).
-      if(WIN32 AND EXISTS "${config_dir}/asm_part_exports.def")
-        target_sources(${target} PRIVATE "${config_dir}/asm_part_exports.def")
+      # (tools/asm_part.py exports), each of its programs' list in one.
+      if(WIN32 AND part_exports)
+        target_sources(${target} PRIVATE "${part_exports_def}")
       endif()
     endif()
     target_link_libraries(${target} PRIVATE openrac_${target_id}_game openrac_runtime openrac_mods)

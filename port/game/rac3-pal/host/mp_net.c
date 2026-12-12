@@ -72,6 +72,7 @@ typedef int net_socket;
 #include "mp_protocol.h"
 #include "mp_room.h"
 #include "mp_wide.h"
+#include "openrac/game_lib.h"
 #include "openrac/guest.h"
 #include "openrac/host_env.h"
 #include "rac3_version.h"
@@ -202,6 +203,7 @@ enum {
 int rac3_mp_ui_describe(const char* json, size_t size); /* mp_ui.c */
 void rac3_mp_ui_notice(const char* text);               /* mp_ui.c */
 int rac3_mp_ui_news(int n, char* out, size_t size);     /* mp_ui.c */
+void rac3_mp_profile_camera_defaults(gaddr record);     /* mp_fixes.c */
 #define FEATURE_SERVERS 64 /* the UDP offer's bit: a hub (log in, the game servers' list) */
 #define HUB_DEFAULT_HOST "hub.openrac.dev"
 #define HUB_DEFAULT_PORT "7177"
@@ -436,6 +438,7 @@ static int64_t host_ms(void) {
  * moves the offset by 1/CLOCK_SMOOTHING of its difference (the mod's 0.05). */
 #define CLOCK_SMOOTHING 20
 #define CLOCK_STEP_BACK_MS 1000 /* a smaller step back of the room's clock is held (dme_get_time) */
+
 static struct {
     int64_t offset;
     double smoothed; /* the offset before it is rounded to the millisecond */
@@ -3793,27 +3796,40 @@ int mp_func_00137370(int a0, int a1, int a2) {
     return 0;
 }
 
+/* The interface's state as ezNetCtlGetStatus gives it (+0x30): 3 up, 5 down. Up from the start, as it
+ * always was here; ezNetCtlDownInterface puts it down and ezNetCtlUpInterface up again. */
+#define NETCTL_UP 3
+#define NETCTL_DOWN 5
+static int32_t netctl_state = NETCTL_UP;
+
+/* ezNetCtlUpInterface: up at once (the connection screen 0x0067D758, the only caller, then waits
+ * for 3). */
 int mp_func_00137490(int a0, int a1, int a2) {
     (void)a0;
     (void)a1;
     (void)a2;
+    netctl_state = NETCTL_UP;
     return 0;
 }
 
+/* ezNetCtlDownInterface: down at once. The disconnect (level 39's 0x00688108, Yes to "Disconnect"
+ * on the PROFILES page or a logout) waits for the status to read 5, or 30 s: with the status
+ * always 3, every disconnect took those 30 s. */
 int mp_func_00137520(int a0, int a1, int a2) {
     (void)a0;
     (void)a1;
     (void)a2;
+    netctl_state = NETCTL_DOWN;
     return 0;
 }
 
-/* ezNetCtlGetStatus(out, ...): the interface is up (+0x30 = 3, which the connection screen 0x0067D758
- * goes on with; 5 is down), no error (+0x28 = 0). */
+/* ezNetCtlGetStatus(out, ...): the interface's state (+0x30, NETCTL_UP or NETCTL_DOWN), no error
+ * (+0x28 = 0). */
 int mp_func_001375B0(int out, int a1, int a2) {
     (void)a1;
     (void)a2;
     memset(G(out), 0, 0x38);
-    GREF(int32_t, out + 0x30) = 3;
+    GREF(int32_t, out + 0x30) = netctl_state;
     return 0;
 }
 
@@ -4146,7 +4162,15 @@ int mp_func_0014B040(int status, int conn) {
  * programs read it each loop, add it to their frame clock (level 39's 0x00240200, which the match's
  * clock and time limit run on) and write 0 back. The port has no timer page, so it read 0 for ever and
  * a match's clock never ran (and its time limit never came). The count of the real time since the last
- * update goes into the register here, each net update, as a counter and no more. */
+ * feed goes into the register here, as a counter and no more.
+ *
+ * It is fed at the blank (mp_func_00139E08), after the tick's wait, where a console's count has the
+ * frame's wait in it when the loop's start reads it. A map's frame end reads the count again before
+ * its sceGsSyncV (map 50's 0x00454428): over one frame (11520 PAL, 9600 NTSC) and it takes the next
+ * frames without waiting for the blank, the catch-up of a frame that missed it. Fed at each net update
+ * instead, the count there held the whole last tick, its wait included, about one frame: the maps took
+ * that catch-up every few frames, without the port's tick that sceGsSyncV is, and a match played faster
+ * than real time. At the blank the frame end reads 0, as in a local match, where nothing feeds it. */
 #define T1_COUNT 0x10000800u
 
 static void timer1_feed(void) {
@@ -4173,9 +4197,15 @@ static void timer1_feed(void) {
     }
 }
 
+/* sceGsSyncV (the library's, game_lib.h): the port's tick, then timer 1's count of the time it took. */
+int mp_func_00139E08(int mode) {
+    const int field = openrac_lib_sceGsSyncV(mode);
+    timer1_feed();
+    return field;
+}
+
 /* dme_update: the server's packets, the session's callbacks and the room's messages. */
 int mp_func_0014B118(void) {
-    timer1_feed();
     vblank_count();
     if (dme.joined && rac3_mp_wide_slots() > 8) {
         /* The room's capacity (net + 0x134, which the room join request checks a join against):
@@ -4358,7 +4388,7 @@ static void net_profile_from_env(void) {
         *colon = 0;
         snprintf(password, sizeof password, "%s", colon + 1);
     }
-    memset(G(table), 0, 0x1F0);
+    /* The reset this follows cleared the record and gave it the game's defaults. */
     put_text((uint8_t*)G(table + 0x1D), name, 0x20);
     put_text((uint8_t*)G(table + 0x3D), password, 0x13);
     GREF(uint8_t, table + 0x50) = 1;
@@ -4389,9 +4419,13 @@ int mp_func_0018E628(int a0, int a1) {
 }
 
 /* The online profiles' reset to defaults (0x00195010), which the PROFILES screen runs every frame
- * while the memory card holds no multiplayer save: OPENRAC_RAC3_PROFILE's profile after it. */
+ * while the memory card holds no multiplayer save: each record's camera made the port's new
+ * profile's (host/mp_fixes.c), then OPENRAC_RAC3_PROFILE's profile. */
 int mp_func_00195010(void) {
     const int r = mp_func_00195010__game();
+    for (gaddr i = 0; i < 8; i++) {
+        rac3_mp_profile_camera_defaults(NET_PROFILES + 0x1F0u * i);
+    }
     net_profile_from_env();
     return r;
 }

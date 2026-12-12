@@ -68,10 +68,13 @@ void rac3_sound_reset(void); /* sound.c */
 
 /* LoadExecPS2("cdrom0:\I5BOOTN.ELF;1", ...) came back to func_0013ADA8: the multiplayer
  * program's records copied over memory (exec.c), the images the boot program handed over let go
- * with its memory (textures.c), its functions in place of the boot program's, and its crt0 run. */
+ * with its memory (textures.c), the window's last frame of the campaign with them (the loading
+ * screens between the menus and a map showed it), its functions in place of the boot program's,
+ * and its crt0 run. */
 void rac3_mp_run(void) {
     memset(G(0x00100000u), 0, 0x02000000u - 0x00100000u);
     rac3_textures_forget();
+    openrac_game_program_replaced();
     openrac_guest_unregister_all();
     openrac_game_kernel_reset();
     rac3_sound_reset();

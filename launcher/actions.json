@@ -3713,7 +3713,7 @@
           "disc",
           "python"
         ],
-        "artifact": "assets/port/rac3/ntsc/levels-19.json",
+        "artifact": "assets/port/rac3/ntsc/levels-20.json",
         "docs": "extractor/README.md",
         "todo": "Run it from the desktop app. From a shell on macOS (2026-10-20) the same command read every level of this disc (extractor/README.md, \"The later games\")."
       },
@@ -3750,7 +3750,7 @@
         ],
         "needs": [
           {
-            "path": "assets/port/rac3/ntsc/levels-19.json",
+            "path": "assets/port/rac3/ntsc/levels-20.json",
             "from": "the levels (Read the levels for packs)"
           }
         ],
@@ -3781,7 +3781,7 @@
         ],
         "needs": [
           {
-            "path": "assets/port/rac3/ntsc/levels-19.json",
+            "path": "assets/port/rac3/ntsc/levels-20.json",
             "from": "the levels (Read the levels for packs)"
           }
         ],
@@ -3834,7 +3834,7 @@
         ],
         "needs": [
           {
-            "path": "assets/port/rac3/ntsc/levels-19.json",
+            "path": "assets/port/rac3/ntsc/levels-20.json",
             "from": "the levels (Read the levels for packs)"
           }
         ],
@@ -3931,7 +3931,7 @@
         "artifact": "port/build/release/openrac-enhanced-baker.exe",
         "needs": [
           {
-            "path": "assets/port/rac3/ntsc/levels-19.json",
+            "path": "assets/port/rac3/ntsc/levels-20.json",
             "from": "the levels (Get the levels ready)"
           }
         ],
@@ -3997,7 +3997,7 @@
             "from": "the disc's files (Unpack the disc's files)"
           },
           {
-            "path": "assets/port/rac3/ntsc/levels-19.json",
+            "path": "assets/port/rac3/ntsc/levels-20.json",
             "from": "the levels (Get the levels ready)"
           }
         ]
@@ -4036,7 +4036,7 @@
             "from": "the disc's files (Unpack the disc's files)"
           },
           {
-            "path": "assets/port/rac3/ntsc/levels-19.json",
+            "path": "assets/port/rac3/ntsc/levels-20.json",
             "from": "the levels (Get the levels ready)"
           }
         ]
@@ -4097,7 +4097,7 @@
           "disc",
           "python"
         ],
-        "artifact": "assets/port/rac3/pal/levels-19.json",
+        "artifact": "assets/port/rac3/pal/levels-20.json",
         "docs": "extractor/README.md",
         "todo": "Run it from the desktop app. From a shell on macOS (2026-10-20) the same command read every level of this disc (extractor/README.md, \"The later games\")."
       },
@@ -4134,7 +4134,7 @@
         ],
         "needs": [
           {
-            "path": "assets/port/rac3/pal/levels-19.json",
+            "path": "assets/port/rac3/pal/levels-20.json",
             "from": "the levels (Get the levels ready)"
           }
         ],
@@ -4165,7 +4165,7 @@
         ],
         "needs": [
           {
-            "path": "assets/port/rac3/pal/levels-19.json",
+            "path": "assets/port/rac3/pal/levels-20.json",
             "from": "the levels (Get the levels ready)"
           }
         ],
@@ -4218,7 +4218,7 @@
         ],
         "needs": [
           {
-            "path": "assets/port/rac3/pal/levels-19.json",
+            "path": "assets/port/rac3/pal/levels-20.json",
             "from": "the levels (Get the levels ready)"
           }
         ],
@@ -4315,7 +4315,7 @@
         "artifact": "port/build/release/openrac-enhanced-baker.exe",
         "needs": [
           {
-            "path": "assets/port/rac3/pal/levels-19.json",
+            "path": "assets/port/rac3/pal/levels-20.json",
             "from": "the levels (Get the levels ready)"
           }
         ],
@@ -4357,7 +4357,7 @@
         "state": "unverified",
         "warning": "Up Your Arsenal is an early port: its levels load and play, but parts are still missing or drawn wrong (some 2D effects, a few HUD pieces), and mods do not load into it yet. Keep a copy of your memory card folder somewhere else.",
         "docs": "port/game/rac3-pal/README.md",
-        "todo": "Run it from the desktop app. From a shell on macOS, openrac-rac3-pal --data <set-up folder> --window boots to the main menu, which takes the pad (port/game/rac3-pal/README.md); --levels is where it reads the levels it draws, as for Going Commando.",
+        "todo": "Run it from the desktop app. From a shell on macOS, openrac-rac3-pal --data <set-up folder> --window boots to the main menu, which takes the pad (port/game/rac3-pal/README.md); --levels is where it reads the levels it draws, as for Going Commando. An installer's copy carries it built without the disc, and port-part (tools/bundle_standalone.py with_part) builds the rest from the player's disc first.",
         "program": "{artifact}",
         "args": [
           "--data",
@@ -4381,7 +4381,7 @@
             "from": "the disc's files (Unpack the disc's files)"
           },
           {
-            "path": "assets/port/rac3/pal/levels-19.json",
+            "path": "assets/port/rac3/pal/levels-20.json",
             "from": "the levels (Get the levels ready)"
           }
         ]
@@ -4420,7 +4420,7 @@
             "from": "the disc's files (Unpack the disc's files)"
           },
           {
-            "path": "assets/port/rac3/pal/levels-19.json",
+            "path": "assets/port/rac3/pal/levels-20.json",
             "from": "the levels (Get the levels ready)"
           }
         ]

@@ -26,9 +26,12 @@ translated from that disc's own programs (OPENRAC_<ID>_RETAIL_IMAGE,
 port/tools/hostgen/retail.py) instead of staying a stub that does nothing; the
 build folder keeps it too.
 
---clean deletes the build folder first and builds everything again (the
-launcher's "Rebuild the game", and what it runs after an update); the
---source and --disc choices the folder kept are kept.
+--clean deletes what the build folder holds first and builds everything
+again (the launcher's "Rebuild the game", and what it runs after an update);
+the --source and --disc choices the folder kept are kept. So are the
+dependencies CMake downloaded into it (_deps/*-src, and *-subbuild, its
+record of each download): it downloads again only one whose pin changed.
+Delete the folder itself to download them all again.
 
 --probe-baker also builds openrac-enhanced-baker, the offline baker of the
 enhanced rendering's probe lighting (port/enhanced/tools/baker), which the
@@ -364,21 +367,62 @@ def remove_tree(path: Path) -> None:
     (_deps/*-src/.git) stopped --clean with "Access is denied". Such a file is made writable and
     deleted again; one held for a moment (a virus scanner reading an object file just written)
     is tried again a few times."""
-    def writable_then_again(function, name, _error):
-        for attempt in range(5):
-            try:
-                os.chmod(name, stat.S_IWRITE)
-                function(name)
-                return
-            except PermissionError:
-                if attempt == 4:
-                    raise
-                time.sleep(0.5)
-
     if sys.version_info >= (3, 12):
-        shutil.rmtree(path, onexc=writable_then_again)
+        shutil.rmtree(path, onexc=_writable_then_again)
     else:
-        shutil.rmtree(path, onerror=writable_then_again)
+        shutil.rmtree(path, onerror=_writable_then_again)
+
+
+def _writable_then_again(function, name, _error) -> None:
+    for attempt in range(5):
+        try:
+            os.chmod(name, stat.S_IWRITE)
+            function(name)
+            return
+        except PermissionError:
+            if attempt == 4:
+                raise
+            time.sleep(0.5)
+
+
+def remove_entry(path: Path) -> None:
+    """Deletes the file or folder PATH, as remove_tree does."""
+    if path.is_dir() and not path.is_symlink():
+        remove_tree(path)
+        return
+    try:
+        path.unlink()
+    except PermissionError as e:
+        _writable_then_again(os.unlink, path, e)
+
+
+def clear_build(build: Path) -> None:
+    """Deletes everything in the build folder BUILD except the dependencies CMake downloaded into
+    it: each one's source (_deps/<name>-src) and CMake's record of its download
+    (_deps/<name>-subbuild). The next configure checks those against the pins
+    (port/cmake/Dependencies.cmake and the others) as any build does, and downloads again only a
+    dependency whose pin changed. Deleting them too made each rebuild fetch 2.4 GB again: about
+    twenty minutes before anything was built."""
+    for entry in build.iterdir():
+        if entry.name == "_deps" and entry.is_dir() and not entry.is_symlink():
+            for dependency in entry.iterdir():
+                if not downloaded_here(dependency):
+                    remove_entry(dependency)
+        else:
+            remove_entry(entry)
+
+
+def downloaded_here(dependency: Path) -> bool:
+    """Whether DEPENDENCY (_deps/<name>-src or <name>-subbuild) is a download clear_build keeps:
+    CMake's record of it (<name>-subbuild/CMakeCache.txt) was made in this very folder. CMake
+    stops at a record made elsewhere ("is different than the directory ... where CMakeCache.txt
+    was created"): after the checkout moved, the rebuild meant to set it right would fail."""
+    for suffix in ("-src", "-subbuild"):
+        if dependency.name.endswith(suffix) and dependency.is_dir() and not dependency.is_symlink():
+            record = dependency.with_name(dependency.name[:-len(suffix)] + "-subbuild")
+            made_in = read_cache(record).get("CMAKE_CACHEFILE_DIR")
+            return bool(made_in) and same_path(made_in, record)
+    return False
 
 
 def kept_choices(cache: dict[str, str]) -> dict[str, str]:
@@ -591,7 +635,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--tracy-system", action="store_true", help="enable Tracy system tracing (implies --tracy)")
     parser.add_argument("--tracy-sampling", action="store_true", help="enable Tracy sampling (implies system tracing)")
     parser.add_argument("--clean", action="store_true",
-                        help="delete the build folder first and build everything again (its --source and --disc kept)")
+                        help="delete what the build folder holds first and build everything again (its --source "
+                             "and --disc kept, and the dependencies it downloaded)")
     parser.add_argument("--no-install-deps", action="store_true",
                         help="report missing Windows build tools without installing them through WinGet")
     args = parser.parse_args(argv)
@@ -622,8 +667,9 @@ def main(argv: list[str] | None = None) -> int:
     kept: dict[str, str] = {}
     if args.clean and build.exists():
         kept = kept_choices(cache)
-        say(f"deleting {build.relative_to(ROOT).as_posix()} to build everything again")
-        remove_tree(build)
+        say(f"deleting what {build.relative_to(ROOT).as_posix()} holds to build everything again "
+            "(the dependencies it downloaded are kept)")
+        clear_build(build)
         cache = {}
     try:
         env, cmake, compilers = prepare(cache, install_deps=not args.no_install_deps)

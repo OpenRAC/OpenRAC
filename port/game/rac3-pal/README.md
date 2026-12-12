@@ -42,9 +42,46 @@ as lumps (`lumps/`), `sectors.tsv` (the map the game reads its sectors by), the 
 I5BOOTN.ELF's records unpacked (`programs/*.records`, which LoadExecPS2 copies in: `host/exec.c`),
 `buildinfo.json`, and the image, which only the level tools read;
 *Build the game* runs `tools/build_port.py rac3-pal --disc {disc}`; *Get the levels ready* reads
-the levels into `assets/port/rac3/pal` (`levels-19.json`), and *Play* runs
+the levels into `assets/port/rac3/pal` (`levels-20.json`), and *Play* runs
 `openrac-rac3-pal --data {data} --window --levels {root}/assets/port/rac3/pal` after a warning that
 the port is early. The game draws a level's world from them ([Drawing the levels](#drawing-the-levels)).
+
+### In an installed launcher
+
+An installer's copy (CI's `launcher.yml`, `tools/bundle_standalone.py`) carries both programs built
+without the disc, as Going Commando's once were: the functions the decompilation has only in
+assembly are called through slots (`asm_interface.json` and `mp/asm_interface.json`, hostgen's
+`asmext.py`). Once the game is set up from the disc, *Build the game from your disc*
+(`tools/asm_part.py build rac3-pal`) translates them from the player's disc with the copy's Python
+(`asmdev.py`, from the programs the build pickled) and compiles them with the Zig it carries
+(`tools/part-zig`: its Clang and lld) into one library for both programs,
+`<data>/asm-part/<tag>/libopenrac-rac3-pal-part.dll` (`.so` on Linux, `.dylib` on macOS). The tag
+names the kit and tools it was built from, so another launcher version builds its own; *Play*
+waits for it and passes it to the game (`--asm-part`). Nothing of the disc is in the installer.
+The part is compiled with the free headers in Zig's release and links no C library: its
+functions stay hidden, and it fills each program's slots by name through the one function the
+program exports for it (`<prefix>openrac_asm_fill`). On Windows a program exports only what its
+`asm_part_exports.def` names (a PE file holds at most 65,535 names: too few to export each slot
+of the multiplayer program and what its translations call). Android's APK does not carry Up Your
+Arsenal yet.
+
+After a sync that changes what the asm stage sees, or a change to hostgen.json's `"asm"`, write
+both interfaces again with the disc (each hostgen.json in turn, `mp/hostgen.json` with
+`mp/asm_interface.json`):
+
+```sh
+python3 port/tools/hostgen/hostgen.py --game port/game/rac3-pal/hostgen.json \
+    --source games/rac3/decomp --out <work> --retail-image <iso> \
+    --asm-interface-out port/game/rac3-pal/asm_interface.json
+```
+
+Each interface holds a fingerprint of the program it was written from and of the `"asm"`
+settings (`"program"`): a build without the disc stops when either is no longer that one, so CI
+says when they are stale. It also carries the parameters the asm stage gives a function with C
+(`"extra"`, read from the disc's code), so the build without the disc writes the same C.
+Then write the `asm_part_exports.def` files again from a Windows build without the disc:
+`tools/asm_part.py kit rac3-pal --build <build> --out <kit> --zig <zig>`, then
+`tools/asm_part.py exports rac3-pal --disc <iso> --kit <kit> --out <work>` (names only).
 
 `OPENRAC_RAC3_CHAINS=N` prints the VIF codes of the first N display lists and the front end's
 state words (mode, boot state, boot screen, the pad's held and pressed buttons) each frame.
@@ -221,13 +258,16 @@ light left lit, a remote sniper shot stopped by a thin wall the shooter's client
 Metropolis's base flag, and the net clock's stalls (turrets waiting on a remote state, a late
 player dropped, the local player stalled on a silent host, a remote shot run at the sender's
 time). The Horizon Private Server project fixed the same bugs for the console; we read its work
-for reference only (CREDITS.md). Two more are the player's game fixes (`differences.json`, on by
+for reference only (CREDITS.md). Three more are the player's game fixes (`differences.json`, on by
 default): `fix_mp_input_delay` (the console's own players' pads read 5 ticks late, 2 with three or
 four players on the console: the pad's reader keeps seven samples and the player's constructor
 sets the delay; in Bakisi Isles a right-stick turn started 7 ticks after the press, 2 with the
-fix, the scripted-press path's own) and `fix_mp_camera_ease` (the right-stick turn's steps three
-times as large: 5 ticks to full tilt's speed, 15 before). `OPENRAC_RAC3_MP_STOCK=1` runs the
-stock code, `OPENRAC_RAC3_MP_FIXES_LOG=1` logs each fix as it acts.
+fix, the scripted-press path's own), `fix_mp_camera_ease` (the right-stick turn's steps three
+times as large: 5 ticks to full tilt's speed, 15 before) and `fix_mp_camera_profile` (a new
+profile in lock-strafe with the camera's movements normal, not third person and inverted; a
+camera setting changed in a match's pause menu written into the player's profile, where the next
+match's setup copies it from). `OPENRAC_RAC3_MP_STOCK=1` runs the stock code,
+`OPENRAC_RAC3_MP_FIXES_LOG=1` logs each fix as it acts.
 
 ### Online play
 
@@ -375,7 +415,9 @@ vertical blank callback (`func_0013D208`).
   with the view tests opened as far as the picture is wider (the cull matrix at the camera block's
   +0x100, the clip constants at the view context's +0x2C0; game fix `fix_wide_liquids`); each list's
   count and tables are read from the loaded level's copy of its runner's instructions. MobyProc's
-  drawn test is opened the same way (`fix_wide_moby_effects`). Each callback's argument is the owner
+  drawn test is opened the same way (`fix_wide_moby_effects`), and the sphere test while the
+  nanotech cluster's update runs (`func_L01_00302118`, the orb on a nanotech crate, which registers
+  its draw only when in view: `fix_wide_nanotech_orbs`). Each callback's argument is the owner
   of the world quads it draws, and each quad has an id from its callback, owner and order, so a frame
   between ticks moves it. `port/game/rac3/differences.json` lists the fixes.
 
@@ -687,7 +729,12 @@ set is drawn with palette (+0x7E >> 4) & 7, which MobyProc uploads over the text
 multiplayer troopers (class 4255 and its part 4254) pick their team's each frame: 0 blue, 1 red,
 2 grey (unclaimed). The window draws such a moby with a copy of its class's model wearing that
 palette's pictures (`scene/level.cpp` `read_moby_palettes`, `profile.cpp` `moby_palette`); the
-export had palette 0 alone, and every trooper was blue.
+export had palette 0 alone, and every trooper was blue. (20) adds the bangles of the classes he
+holds (`level.items`, from the item banks), as the level classes' (9): a gun draws parts by its
+level through its bangle word (+0x7C), which `profile.cpp` `add_drawn_parts` draws as classes
+100000 + class * 16 + bangle. The Shock Blaster (class 6243) sets it to 2 at V2 and 3 at V3 and V4
+(`shock_blaster_update`, Veldin's `func_L01_0036B670`), and the export had no such classes for the
+held guns, so from V2 its front prongs were missing; twelve other guns' classes have bangles too.
 
 ## The loading screen
 
@@ -809,6 +856,11 @@ routine (Veldin's `0x00408AAC` after its setup `0x00407588`):
 - both are fogged by depth towards FOGCOL +0x3A..+0x3C, from +0x3D percent at +0x40 units to +0x3E
   percent at +0x44 (`func_L02_00310368`), not the level's fog: the strip program's fog line (VU
   `0x3AC`..`0x3AF`) is uploaded with the water's for its strips and put back after them.
+
+In a picture wider than 4:3 the grid is laid over the view the window shows: the view block's
+tangents (`+0xB0`, `+0xB4`) are the game's 4:3 ones, so read as they are every row stopped at the 4:3
+sides and the water ended in two straight lines there. They are opened as the draw callback lists'
+view tests are (game fix `fix_wide_liquids`), by the picture's width and the Field of View.
 
 The program's mipmapped surface texture (TEX1 MMIN 5, MXL 6) gets a mip chain the window makes from the
 picture (`TexturePool::ensure_mipmaps`, asked for by the effect strip's TEX1: `Tex1::mipmapped`), so
