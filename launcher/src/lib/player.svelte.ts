@@ -26,7 +26,6 @@ import { choiceFor, pickVersion } from "./discChoice";
 import { onIOS } from "./ios";
 import { phaseLabel } from "./progress";
 import type { Job } from "./queue";
-import { RAC3_GATE, RAC3_NOTE } from "./rac3Gate";
 import { PLAY_ACTIONS } from "./reports";
 
 export type PlayerKind =
@@ -503,19 +502,6 @@ export function playerState(game: GameView, v: VersionView): PlayerState {
       hint: "This game is not ready on this device yet. This is on purpose, not a bug, so there is no need to report it.",
       disabled: true,
       status: "Not ready",
-      tone: "warn",
-    };
-  }
-
-  if (play.blockers.includes(RAC3_GATE)) {
-    return {
-      ...base,
-      kind: "blocked",
-      label: "Play",
-      icon: "play",
-      hint: RAC3_NOTE,
-      disabled: true,
-      status: "In development",
       tone: "warn",
     };
   }
