@@ -611,6 +611,13 @@ resident-byte report includes that cost. Capacity changes require a new bake.
 Level loading hashes the source scene once for the sparse/dense asset set. Each
 asset still validates its version, level, bake settings and scene fingerprint.
 
+On R&C2 spherical worlds, the automatic baker reads the gravity centre from the
+retained gameplay data and samples the outer terrain shell for dense GI and
+automatic reflections. Enclosed areas beneath the shell need separate placement.
+Older exports that lack `bake-inputs/gameplay.bin` need to be re-exported for
+radial placement. The launcher upgrades unchanged legacy bake profiles for
+Dobbo Orbit, Damosel Orbit, and Jamming Array during lighting preparation.
+
 ## Controls
 
 Set `OPENRAC_PROBE_GI` to the sparse bake before launching. With valid probes,
