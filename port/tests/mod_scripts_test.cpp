@@ -33,6 +33,8 @@
 #include "openrac/script_binding.h"
 
 // mod_play.cpp asks the game for its play host (pickup_animation); there is no game here.
+//
+// The host the game would give; none here.
 extern "C" {
 const openrac_game_play* openrac_game_play_host = nullptr;
 }
@@ -43,12 +45,15 @@ using namespace openrac;
 namespace {
 
 // The hook points, as hooks.c writes them.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): a slot the loader writes
 void* g_slot_add = nullptr;
 
+// The game's own Test_Add: one more than `x`.
 int add_game(int x) {
     return x + 1;
 }
 
+// Calls Test_Add as the game would: through its slot when a hook is in it.
 int add(int x) {
     // A hook in the slot runs in the game's place.
     if (g_slot_add != nullptr) {
@@ -58,12 +63,16 @@ int add(int x) {
     return add_game(x);
 }
 
+// Test_Scale's slot.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): a slot the loader writes
 void* g_slot_scale = nullptr;
 
+// The game's own Test_Scale: `x` times `by`.
 float scale_game(float x, unsigned by) {
     return x * static_cast<float>(by);
 }
 
+// Calls Test_Scale as the game would: through its slot when a hook is in it.
 float scale(float x, unsigned by) {
     // A hook in the slot runs in the game's place.
     if (g_slot_scale != nullptr) {
@@ -73,6 +82,7 @@ float scale(float x, unsigned by) {
     return scale_game(x, by);
 }
 
+// The game's two hook points, as hooks.c lists them.
 const mods::HookPoint kHooks[] = {
     {"Test_Add", "func_00100000", "i32(i32)", &g_slot_add, reinterpret_cast<void*>(add_game)},
     {"Test_Scale",
@@ -82,21 +92,26 @@ const mods::HookPoint kHooks[] = {
      reinterpret_cast<void*>(scale_game)},
 };
 
+// The pad hook the loader installs; the test calls it as the game reads a pad.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): a slot the loader writes
 void (*g_pad_hook)(int, unsigned char*, int) = nullptr;
 
+// Writes `text` to `path`, making its folders.
 void write(const fs::path& path, const std::string& text) {
     fs::create_directories(path.parent_path());
     std::ofstream(path, std::ios::binary) << text;
 }
 
+// Returns the whole of the file at `path`; empty when there is none.
 std::string read(const fs::path& path) {
-    std::ifstream in(path, std::ios::binary);
+    const std::ifstream in(path, std::ios::binary);
     std::stringstream s;
 
     s << in.rdbuf();
     return s.str();
 }
 
+// Returns the native mod's library file name on this platform.
 const char* library_name() {
 #if defined(_WIN32)
     return "test.dll";
@@ -160,10 +175,12 @@ void install_native(const fs::path& plugins) {
     );
 }
 
+// Writes the mod list with the entries `mods_json`.
 void list(const fs::path& plugins, const std::string& mods_json) {
     write(plugins / "plugins.json", R"({"format": 1, "mods": [)" + mods_json + "]}");
 }
 
+// Returns the host the test game gives the loader: game "test", version "one", its hooks and binding.
 mods::Host host(const fs::path& plugins) {
     mods::Host h;
 
@@ -180,6 +197,7 @@ mods::Host host(const fs::path& plugins) {
     return h;
 }
 
+// Returns the state and reason the status file gives the mod `id`; "absent" when it has no entry.
 std::pair<std::string, std::string> status_of(const fs::path& plugins, const std::string& id) {
     json::Value v;
     std::string error;
@@ -200,13 +218,15 @@ std::pair<std::string, std::string> status_of(const fs::path& plugins, const std
     return {"absent", ""};
 }
 
+// Returns the binding's counter field, the word at 0x00100000 of game memory.
 std::int32_t counter() {
-    std::int32_t v;
+    std::int32_t v = 0;
 
     std::memcpy(&v, G(0x00100000u), 4);
     return v;
 }
 
+// Pins that a native mod alone makes no Luau state.
 void no_script_mod_no_state(const fs::path& plugins) {
     install_native(plugins);
     list(plugins, R"({"id": "test-a", "enabled": true, "settings": {"tag": 1}})");
@@ -216,6 +236,7 @@ void no_script_mod_no_state(const fs::path& plugins) {
     mods::reset();
 }
 
+// Pins what a script cannot reach (io, os, the loaders) and what it can.
 void the_sandbox(const fs::path& plugins) {
     install_script(
         plugins,
@@ -255,6 +276,7 @@ openrac.log("sandbox fine on", openrac.game, openrac.version, openrac.api)
 // default 2 ms of wall time is sometimes over by a script's first frame.
 constexpr double kBudgetMs = 1000.0;
 
+// Pins that a script past its time budget fails, at load and in a hook.
 void the_budget(const fs::path& plugins) {
     mods::scripts::set_budget_ms(20.0);
     // At load: the mod does not load.
@@ -287,6 +309,7 @@ end)
     mods::scripts::set_budget_ms(kBudgetMs);
 }
 
+// Pins that a hook's error is put on its mod and the game's original still runs.
 void an_error_is_the_mods(const fs::path& plugins) {
     install_script(plugins, "broken", {{"main.luau", R"(
 openrac.hook("Test_Add", function(original, x)
@@ -308,6 +331,7 @@ end)
     mods::reset();
 }
 
+// Pins that script and native hooks share one chain, in load order, both ways round.
 void one_chain_with_native_mods(const fs::path& plugins) {
     install_native(plugins);
     install_script(plugins, "double", {{"main.luau", R"(
@@ -343,6 +367,7 @@ openrac.hook("Test_Scale", function(original, x, by) return original(x + 1, by) 
     CHECK(g_slot_scale == nullptr && scale(1.5f, 2) == 3.0f);
 }
 
+// Pins before and after hooks, the pad's report and the binding's fields from a script.
 void before_after_pad_fields(const fs::path& plugins) {
     std::memset(G(0x00100000u), 0, 8);
     const float value = 2.5f;
@@ -370,7 +395,7 @@ end)
     mods::load(host(plugins));
     CHECK(add(4) == 5);
     CHECK(counter() == 4);
-    std::int32_t after;
+    std::int32_t after = 0;
 
     std::memcpy(&after, G(0x00100008u), 4);
     CHECK(after == 12);
@@ -385,14 +410,18 @@ end)
     mods::reset();
 }
 
-// A player's install, no checkout: ~/OpenRAC/active/<game>/data/plugins under a temporary folder,
-// the list named as the launcher names it, the program started elsewhere.
-// The keyboard and mouse (interface 1.2) from a script: binds by name, the mouse, the window, the
-// keyboard taken while the scripts first run, the cursor asked for.
+// The input state the host hands a script, filled in by the test.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): a C callback's state
 openrac_input g_input{};
+// The devices the scripts took, as bits.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): a C callback's state
 std::uint32_t g_taken = 0;
+// True once a script asked for the cursor.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): a C callback's state
 bool g_captured = false;
 
+// The keyboard and mouse (interface 1.2) from a script: binds by name, the mouse, the window, the
+// keyboard taken while the scripts first run, the cursor asked for.
 void keyboard_and_mouse(const fs::path& plugins) {
     install_script(plugins, "kbm", {{"main.luau", R"(
 openrac.take_input("keyboard")
@@ -447,6 +476,8 @@ end)
     mods::reset();
 }
 
+// A player's install, no checkout: ~/OpenRAC/active/<game>/data/plugins under a temporary folder,
+// the list named as the launcher names it, the program started elsewhere.
 void an_installed_launchers_layout(const fs::path& root) {
     const fs::path plugins = root / "home" / "OpenRAC" / "active" / "test" / "data" / "plugins";
     install_script(plugins, "plus", {{"main.luau", R"(
@@ -481,6 +512,7 @@ openrac.hook("test.add", function(original, x) return original(x) * 3 end)
     mods::reset();
 }
 
+// Pins that a script mod is refused when the game has no script binding.
 void refused_without_a_binding(const fs::path& plugins) {
     install_script(plugins, "plus", {{"main.luau", "openrac.log('hi')"}});
     list(plugins, R"({"id": "plus", "enabled": true})");
@@ -550,10 +582,12 @@ openrac.on_pad(function(port, report) buffer.writeu8(report, 1, heard) end)
     mods::reset();
 }
 
-// The pads' motors and the port's menu options (interface 1.37) from a script: the values handed
-// to the host, the refusals, and an option the mod greys out, given back with its unload.
+// The motor settings the host was handed, as "pad small large" each.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): a C callback's state
 std::vector<std::string> g_script_motors;
 
+// The pads' motors and the port's menu options (interface 1.37) from a script: the values handed
+// to the host, the refusals, and an option the mod greys out, given back with its unload.
 void a_script_drives_motors_and_menu_options(const fs::path& plugins) {
     install_script(plugins, "rumble", {{"main.luau", R"(
 assert(openrac.set_motors(0, true, 200) == true, "pad 1, both motors")
@@ -944,6 +978,7 @@ assert(label == "X" and kind == "letters", kind)
 
 }  // namespace
 
+// Makes game memory and a temporary plugins folder, then runs each case in turn.
 int main() {
     runtime::Memory::create();
     mods::scripts::set_budget_ms(kBudgetMs);

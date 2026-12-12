@@ -29,10 +29,12 @@ static const openrac_vu0_sine_program program = {
     .order = OPENRAC_VU0_SINE_EE,
 };
 
+/* Returns the cosine of `angle` (radians) as the VU0 program works it out. */
 float func_00283180(float angle) {
     return openrac_vu0_cosine(&program, angle);
 }
 
+/* Returns the sine of `angle` (radians) as the VU0 program works it out. */
 float func_00283198(float angle) {
     return openrac_vu0_sine(&program, angle);
 }

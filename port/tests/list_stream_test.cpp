@@ -227,6 +227,7 @@ void name_stream(const char* file) {
 
 }  // namespace
 
+// Writes the records in a second run of itself, then reads them back in order.
 int main(int argc, char** argv) {
     // The second run writes the file and ends.
     if (argc == 3 && argv[1] == kWriterArgument) {

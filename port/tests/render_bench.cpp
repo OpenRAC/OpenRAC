@@ -23,6 +23,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -70,13 +71,18 @@ struct HeapCount {
 
 // The counts of the thread that draws; operator new below, which has no other way to reach them,
 // adds to them (section 11.4's exception for a callback without a user pointer).
+// NOLINTBEGIN(readability-identifier-naming): section 8 names thread-local state tls_
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): operator new reaches it
 thread_local HeapCount tls_heap;
+// NOLINTEND(readability-identifier-naming)
 
 }  // namespace
 
 // The global allocation functions, replaced in this program only, counting while tls_heap says so.
 // The memory comes from the C library: the one place a test may allocate raw memory, since
 // counting the heap cannot use the heap it counts (check_conventions.py's ALLOCATION_EXCEPTIONS).
+// NOLINTBEGIN(cppcoreguidelines-no-malloc): the replaced allocation functions, as above
+// NOLINTBEGIN(cppcoreguidelines-owning-memory): the replaced allocation functions, as above
 void* operator new(std::size_t size) {
     // Counted only inside a frame's render call on this thread.
     if (tls_heap.counting) {
@@ -84,6 +90,7 @@ void* operator new(std::size_t size) {
         tls_heap.bytes += size;
     }
 
+    // NOLINTNEXTLINE(misc-const-correctness): it is returned as the void* operator new gives
     void* memory = std::malloc(size == 0 ? 1 : size);
 
     // The C library has no memory left: what operator new says then.
@@ -119,14 +126,17 @@ void operator delete[](void* memory, std::size_t /*size*/) noexcept {
     std::free(memory);
 }
 
+// NOLINTEND(cppcoreguidelines-owning-memory)
+// NOLINTEND(cppcoreguidelines-no-malloc)
+
 namespace {
 
 // ---- Options ----
 
 // What the command line asks for (the file comment lists the options).
 struct Options {
-    int width = 1920;  // The picture, in pixels.
-    int height = 1080;
+    int width = 1920;           // The picture, in pixels.
+    int height = 1080;          // Its height, in pixels.
     std::uint64_t frames = 60;  // Pictures measured.
     std::uint64_t warmup = 10;  // Pictures drawn first and not measured.
     bool enhanced = false;      // Sun shadows and GTAO.
@@ -135,12 +145,12 @@ struct Options {
     bool warm = false;       // The run drawn twice in one process; the second one printed.
     std::string opt_on;      // Explicitly enabled entries for default-off measurements.
     std::string opt_off;     // Registry entries switched off, as OPENRAC_RENDER_OPT_OFF says.
-    std::string scenario = "walk";
+    std::string scenario = "walk";             // The scene's scenario by name.
     std::optional<render::CameraPath> camera;  // Over the scenario's, when given.
     std::optional<int> between;                // Over the scenario's, when given.
     int samples = 1;                           // MSAA.
     std::optional<std::uint64_t> triangles;    // Over the scene's default.
-    std::uint64_t seed = 1;
+    std::uint64_t seed = 1;                    // The synthetic scene's random seed.
     fs::path level;  // An extracted level to draw in place of the synthetic one.
 };
 
@@ -180,6 +190,7 @@ std::optional<std::string_view> value_of(int argc, char** argv, int& n) {
     }
 
     ++n;
+
     return std::string_view(argv[n]);
 }
 
@@ -188,6 +199,7 @@ bool read_size(std::string_view value, Options& options, std::string& error) {
     constexpr std::uint64_t kLeast = 16;
     const std::size_t x = value.find('x');
     const auto width = read_count(value.substr(0, x), kLeast);
+
     const auto height =
         x == std::string_view::npos ? std::nullopt : read_count(value.substr(x + 1), kLeast);
 
@@ -199,6 +211,7 @@ bool read_size(std::string_view value, Options& options, std::string& error) {
 
     options.width = static_cast<int>(*width);
     options.height = static_cast<int>(*height);
+
     return true;
 }
 
@@ -226,7 +239,7 @@ bool read_number(
     } else if (name == "--msaa") {
         options.samples = static_cast<int>(*count);
     } else if (name == "--tris") {
-        options.triangles = *count;
+        options.triangles = count;
     } else {
         options.seed = *count;
     }
@@ -238,11 +251,18 @@ bool read_number(
 bool read_on_off(
     std::string_view name, std::string_view value, Options& options, std::string& error
 ) {
-    bool& target = name == "--enhanced"     ? options.enhanced
-                   : name == "--gpu-driven" ? options.gpu_driven
-                                            : options.materials;
+    bool* target = &options.materials;
+
+    // The switch the option names; the materials' when it is neither of the others.
+    if (name == "--enhanced") {
+        target = &options.enhanced;
+    } else if (name == "--gpu-driven") {
+        target = &options.gpu_driven;
+    }
+
     error = std::string(name) + " takes on or off";
-    return read_switch(value, target);
+
+    return read_switch(value, *target);
 }
 
 // Reads one of the options that take a word or a path into `options`. False, with `error`, for
@@ -271,6 +291,7 @@ bool read_word(
         return render::find_scenario(value) != nullptr;
     }
 
+    // --opt-on, the entries switched on for a default-off measurement.
     if (name == "--opt-on") {
         options.opt_on = std::string(value);
         return true;
@@ -283,6 +304,7 @@ bool read_word(
     }
 
     options.level = fs::path(value);
+
     return true;
 }
 
@@ -293,6 +315,7 @@ bool read_option(
     constexpr std::string_view kNumbers[] =
         {"--frames", "--warmup", "--between", "--msaa", "--tris", "--seed"};
     constexpr std::string_view kSwitches[] = {"--enhanced", "--gpu-driven", "--materials"};
+
     constexpr std::string_view kWords[] =
         {"--cache", "--camera", "--scenario", "--opt-off", "--opt-on", "--level"};
 
@@ -317,6 +340,7 @@ bool read_option(
     }
 
     error = "unknown option " + std::string(name);
+
     return false;
 }
 
@@ -363,6 +387,7 @@ public:
     // Makes the folder under the system's temporary folder, named after this process.
     CacheFolder() {
         std::error_code error;
+
         m_path = fs::temp_directory_path(error)
                  / ("openrac-render-bench-"
                     + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
@@ -375,6 +400,7 @@ public:
     // Removes the folder and the cache file in it.
     ~CacheFolder() {
         std::error_code error;
+
         fs::remove_all(m_path, error);
     }
 
@@ -416,7 +442,9 @@ std::string json_number(double value) {
     }
 
     char text[32];
+
     std::snprintf(text, sizeof text, "%.6g", value);
+
     return text;
 }
 
@@ -430,6 +458,7 @@ void print_frame(const openrac::stats::Frame& frame, std::uint64_t index, double
     // Each timed section, in the order it was opened.
     for (std::size_t n = 0; n < frame.sections.size(); ++n) {
         const auto& section = frame.sections[n];
+
         line += (n == 0 ? "" : ",") + std::string("{\"name\":") + json_string(section.name)
                 + ",\"depth\":" + std::to_string(section.depth) + ",\"cpu_ms\":"
                 + json_number(section.cpu_ms) + ",\"gpu_ms\":" + json_number(section.gpu_ms) + "}";
@@ -440,6 +469,7 @@ void print_frame(const openrac::stats::Frame& frame, std::uint64_t index, double
     // The frame's counters of common/stats.h (draw calls, triangles, uploads), by name.
     for (std::size_t n = 0; n < openrac::stats::kCounterCount; ++n) {
         const auto counter = static_cast<openrac::stats::Counter>(n);
+
         line += (n == 0 ? "" : ",") + json_string(openrac::stats::counter_name(counter)) + ":"
                 + std::to_string(frame.counters[n]);
     }
@@ -461,7 +491,7 @@ std::string counters_json(
 ) {
     // The counters in the order of SubmissionCounters (docs/port/RENDER_PERF.md, "The counters").
     // clang-format off: one counter per row.
-    const std::pair<const char*, std::uint64_t vkgl::SubmissionCounters::*> kCounters[] = {
+    constexpr std::pair<const char*, std::uint64_t vkgl::SubmissionCounters::*> kCounters[] = {
         {"vk_pipelines_created", &vkgl::SubmissionCounters::pipelines_created},
         {"vk_pipelines_created_after_warmup", &vkgl::SubmissionCounters::pipelines_created_after_warmup},
         {"vk_descriptor_sets_allocated", &vkgl::SubmissionCounters::descriptor_sets_allocated},
@@ -485,7 +515,7 @@ std::string counters_json(
     };
     // clang-format on
     // The kinds of command, in the order of vkgl::Command.
-    const char* const kKinds[] = {
+    constexpr const char* kKinds[] = {
         "vk_cmds_bind_pipeline",
         "vk_cmds_bind_descriptors",
         "vk_cmds_bind_buffers",
@@ -515,6 +545,7 @@ std::string counters_json(
 
     out += ",\"vk_cpu_mirror_bytes\":" + std::to_string(after.cpu_mirror_bytes);
     out += ",\"shader_compile_s\":" + json_number(after.shader_compile_s - before.shader_compile_s);
+
     return out + "}";
 }
 
@@ -527,7 +558,8 @@ double quantile(std::vector<double> values, double share) {
 
     std::sort(values.begin(), values.end());
     const auto rank =
-        static_cast<std::size_t>(share * static_cast<double>(values.size() - 1) + 0.5);
+        static_cast<std::size_t>(std::llround(share * static_cast<double>(values.size() - 1)));
+
     return values[std::min(rank, values.size() - 1)];
 }
 
@@ -543,9 +575,9 @@ struct Measured {
     double first_ms = 0.0;             // The first picture after the upload.
     std::vector<double> picture_ms;    // Each measured picture.
     std::uint64_t heap_allocs = 0;     // Inside the measured pictures' render calls.
-    std::uint64_t heap_bytes = 0;
-    std::uint64_t draw_calls = 0;  // The renderer's draw calls in the measured pictures.
-    std::uint64_t triangles = 0;   // And their triangles (Renderer::last_stats).
+    std::uint64_t heap_bytes = 0;      // And their bytes.
+    std::uint64_t draw_calls = 0;      // The renderer's draw calls in the measured pictures.
+    std::uint64_t triangles = 0;       // And their triangles (Renderer::last_stats).
 };
 
 // Returns the milliseconds since `start`.
@@ -554,22 +586,121 @@ double ms_since(std::chrono::steady_clock::time_point start) {
         .count();
 }
 
-// Draws one run of `options` on the scene of `level`: the upload, the warm-up and the measured
-// pictures, printing each measured one when its GPU times are back if `print`. False with `error`
-// when the scene cannot be made.
-bool run(
-    openrac::test::GlContext& context,
-    const openrac::scene::LevelData& level,
-    const render::SceneSize& size,
-    const Options& options,
-    bool print,
+// The inputs of one run: the context it draws in, the scene's level and size, the options, and
+// whether each measured picture is printed. The references outlive the run.
+struct RunTarget {
+    openrac::test::GlContext& context;       // The window and its Vulkan device.
+    const openrac::scene::LevelData& level;  // The scene's level.
+    const render::SceneSize& size;           // The synthetic scene's size.
+    const Options& options;                  // What the command line asked for.
+    bool print = false;                      // True to print each measured picture.
+};
+
+// What the pictures of one run share: the scenario's camera and pacing, and the times so far.
+struct RunPictures {
+    const render::Scenario& scenario;  // The scenario the options name.
+    render::CameraPath path;           // The camera's path over the walk.
+    int between = 0;                   // Pictures between two ticks.
+    render::Walk walk;                 // The walk over the level.
+    float aspect = 1.0f;               // The picture's width over its height.
+    std::uint64_t pictures = 0;        // The warm-up's and the measured pictures.
+    double ticks = 0.0;                // The ticks those pictures span.
+    render::SceneRenderer& scene;      // The scene on the GPU; owned by run().
+    std::vector<double> times;         // Each picture's time, by index.
+};
+
+// Adds picture `index` of `run` to `out`: the first picture's time, a measured picture's time and
+// allocations, and the counters when the last measured one is drawn.
+void count_picture(
+    const RunTarget& target,
+    const RunPictures& run,
+    std::uint64_t index,
+    const HeapCount& heap,
+    Measured& out
+) {
+    // The first picture after the upload: what a level's first frame costs.
+    if (index == 0) {
+        out.first_ms = run.times[index];
+    }
+
+    // A measured picture: its time and its allocations go into the summary.
+    if (index >= target.options.warmup && index < run.pictures) {
+        out.picture_ms.push_back(run.times[index]);
+        out.heap_allocs += heap.allocs;
+        out.heap_bytes += heap.bytes;
+        out.draw_calls += static_cast<std::uint64_t>(run.scene.renderer().last_stats().draw_calls);
+        out.triangles += static_cast<std::uint64_t>(run.scene.renderer().last_stats().triangles);
+    }
+
+    // The last measured picture is drawn: the counters stop here.
+    if (index + 1 == run.pictures) {
+        out.at_end = vkgl::submission_counters();
+    }
+}
+
+// Draws picture `index` of `run`, counting its heap, and adds it to `out`. False with `error` when
+// the scenario's level change cannot upload the level again.
+bool draw_picture(
+    const RunTarget& target,
+    RunPictures& run,
+    std::uint64_t index,
     Measured& out,
     std::string& error
 ) {
+    const Options& options = target.options;
+    const render::Picture shown = render::picture(index, run.between);
+
+    openrac::stats::begin_frame(
+        shown.between ? FrameKind::Between : FrameKind::Tick, shown.tick, shown.alpha
+    );
+
+    // The picture kLag back is closed now, with its GPU times: printed if it is measured.
+    if (target.print && index >= options.warmup + kLag) {
+        const std::uint64_t measured = index - kLag - options.warmup;
+        const openrac::stats::Frame& closed = *openrac::stats::history(kLag - 1);
+
+        print_frame(closed, measured, run.times[index - kLag]);
+    }
+
+    // Halfway, a level change: the level uploaded again.
+    if (run.scenario.reupload && index == options.warmup + options.frames / 2
+        && !run.scene.reupload(target.level, error)) {
+        return false;
+    }
+
+    // The warm-up has passed: what follows is measured.
+    if (index == options.warmup) {
+        out.at_warm = vkgl::submission_counters();
+    }
+
+    const double tick = static_cast<double>(shown.tick - 1) + shown.alpha;
+    const auto camera = render::camera_at(run.walk, run.path, tick, run.ticks, run.aspect);
+    const render::MobyFrame mobys = render::mobys_at(target.level, target.size, shown);
+    const auto start = std::chrono::steady_clock::now();
+
+    tls_heap = HeapCount{true, 0, 0};
+    run.scene.draw(camera, mobys, index);
+    const HeapCount heap = tls_heap;
+
+    tls_heap.counting = false;
+    target.context.window().swap();
+    run.times[index] = ms_since(start);
+    openrac::stats::gauge("bench_heap_allocs", static_cast<double>(heap.allocs));
+    openrac::stats::gauge("bench_heap_bytes", static_cast<double>(heap.bytes));
+    count_picture(target, run, index, heap, out);
+
+    return true;
+}
+
+// Draws one run of `target`: the upload, the warm-up and the measured pictures, printing each
+// measured one when its GPU times are back if `target.print`. False with `error` when the scene
+// cannot be made.
+bool run(const RunTarget& target, Measured& out, std::string& error) {
+    const Options& options = target.options;
     const render::Scenario& scenario = *render::find_scenario(options.scenario);
     const render::CameraPath path = options.camera.value_or(scenario.camera);
     const int between = options.between.value_or(scenario.between);
-    const render::Walk walk = render::walk_over(level);
+    const render::Walk walk = render::walk_over(target.level);
     const float aspect = static_cast<float>(options.width) / static_cast<float>(options.height);
     const std::uint64_t pictures = options.warmup + options.frames;
     const double ticks = static_cast<double>(pictures) / static_cast<double>(between + 1);
@@ -577,73 +708,36 @@ bool run(
     out.at_open = vkgl::submission_counters();
     const auto load_start = std::chrono::steady_clock::now();
     render::SceneRenderer scene;
-    render::DrawOptions draw{options.width, options.height, options.samples, options.enhanced};
+
+    const render::DrawOptions draw{
+        options.width, options.height, options.samples, options.enhanced
+    };
 
     // The scene on the GPU: meshes, textures, shaders, the renderers and the picture.
-    if (!scene.open(level, draw, error)) {
+    if (!scene.open(target.level, draw, error)) {
         return false;
     }
 
     out.load_ms = ms_since(load_start);
     out.at_load = vkgl::submission_counters();
     vkgl::begin_pipeline_warmup(static_cast<std::uint32_t>(options.warmup));
-    std::vector<double> times(pictures + kLag, 0.0);
+    RunPictures run{
+        scenario,
+        path,
+        between,
+        walk,
+        aspect,
+        pictures,
+        ticks,
+        scene,
+        std::vector<double>(pictures + kLag, 0.0)
+    };
 
     // Every picture, then kLag more so that the last measured one's GPU times are back.
     for (std::uint64_t index = 0; index < pictures + kLag; ++index) {
-        const render::Picture shown = render::picture(index, between);
-        openrac::stats::begin_frame(
-            shown.between ? FrameKind::Between : FrameKind::Tick, shown.tick, shown.alpha
-        );
-
-        // The picture kLag back is closed now, with its GPU times: printed if it is measured.
-        if (print && index >= options.warmup + kLag) {
-            const std::uint64_t measured = index - kLag - options.warmup;
-            const openrac::stats::Frame& closed = *openrac::stats::history(kLag - 1);
-            print_frame(closed, measured, times[index - kLag]);
-        }
-
-        // Halfway, a level change: the level uploaded again.
-        if (scenario.reupload && index == options.warmup + options.frames / 2
-            && !scene.reupload(level, error)) {
+        // A level that cannot be uploaded again ends the run.
+        if (!draw_picture(target, run, index, out, error)) {
             return false;
-        }
-
-        // The warm-up has passed: what follows is measured.
-        if (index == options.warmup) {
-            out.at_warm = vkgl::submission_counters();
-        }
-
-        const double tick = static_cast<double>(shown.tick - 1) + shown.alpha;
-        const auto camera = render::camera_at(walk, path, tick, ticks, aspect);
-        const render::MobyFrame mobys = render::mobys_at(level, size, shown);
-        const auto start = std::chrono::steady_clock::now();
-        tls_heap = HeapCount{true, 0, 0};
-        scene.draw(camera, mobys, index);
-        const HeapCount heap = tls_heap;
-        tls_heap.counting = false;
-        context.window().swap();
-        times[index] = ms_since(start);
-        openrac::stats::gauge("bench_heap_allocs", static_cast<double>(heap.allocs));
-        openrac::stats::gauge("bench_heap_bytes", static_cast<double>(heap.bytes));
-
-        // The first picture after the upload: what a level's first frame costs.
-        if (index == 0) {
-            out.first_ms = times[index];
-        }
-
-        // A measured picture: its time and its allocations go into the summary.
-        if (index >= options.warmup && index < pictures) {
-            out.picture_ms.push_back(times[index]);
-            out.heap_allocs += heap.allocs;
-            out.heap_bytes += heap.bytes;
-            out.draw_calls += static_cast<std::uint64_t>(scene.renderer().last_stats().draw_calls);
-            out.triangles += static_cast<std::uint64_t>(scene.renderer().last_stats().triangles);
-        }
-
-        // The last measured picture is drawn: the counters stop here.
-        if (index + 1 == pictures) {
-            out.at_end = vkgl::submission_counters();
         }
     }
 
@@ -653,6 +747,7 @@ bool run(
 // Prints the summary line of `measured`, a run of `options`.
 void print_summary(const Options& options, const Measured& measured) {
     const double frames = static_cast<double>(std::max<std::size_t>(measured.picture_ms.size(), 1));
+
     std::string line = "{\"summary\":{\"device\":" + json_string(vkgl::device_name())
                        + ",\"driver\":" + json_string(vkgl::driver_version()) + ",\"size\":\""
                        + std::to_string(options.width) + "x" + std::to_string(options.height)
@@ -723,8 +818,47 @@ std::optional<openrac::scene::LevelData> level_for(
     return level;
 }
 
+// Makes the scene `options` asks for and draws it in `context`: a warm run first if asked, then
+// the measured run, and prints the summary. Returns the program's exit status.
+int bench(const Options& options, openrac::test::GlContext& context) {
+    std::string error;
+    render::SceneSize size;
+
+    size.seed = options.seed;
+    size.triangles = options.triangles.value_or(size.triangles);
+    const std::optional<openrac::scene::LevelData> level = level_for(options, size, error);
+
+    // A level that cannot be read is a failure, not a skip.
+    if (!level) {
+        std::fprintf(stderr, "render_bench: %s\n", error.c_str());
+        return 1;
+    }
+
+    openrac::stats::set_enabled(openrac::stats::Client::Overlay, true);
+    Measured measured;
+
+    // A warm run draws everything once first, unprinted, with the pipelines it makes kept.
+    if (options.warm && !run(RunTarget{context, *level, size, options, false}, measured, error)) {
+        std::fprintf(stderr, "render_bench: %s\n", error.c_str());
+        return 1;
+    }
+
+    measured = Measured{};
+
+    // The measured run.
+    if (!run(RunTarget{context, *level, size, options, true}, measured, error)) {
+        std::fprintf(stderr, "render_bench: %s\n", error.c_str());
+        return 1;
+    }
+
+    print_summary(options, measured);
+
+    return measured.at_end.validation_errors == 0 ? 0 : 1;
+}
+
 }  // namespace
 
+// Reads the options, draws the scene and prints its frames and counters as JSON lines.
 int main(int argc, char** argv) {
     std::string error;
     const std::optional<Options> read = read_options(argc, argv, error);
@@ -737,6 +871,7 @@ int main(int argc, char** argv) {
 
     const Options& options = *read;
     const CacheFolder cache;
+
     // The benchmark measures the Vulkan renderer, with a pipeline cache of its own.
     set_variable("OPENRAC_GL_API", "vulkan");
     set_variable("OPENRAC_VULKAN_PIPELINE_CACHE", cache.file().string());
@@ -760,34 +895,5 @@ int main(int argc, char** argv) {
         return kBadOptions;
     }
 
-    render::SceneSize size;
-    size.seed = options.seed;
-    size.triangles = options.triangles.value_or(size.triangles);
-    const std::optional<openrac::scene::LevelData> level = level_for(options, size, error);
-
-    // A level that cannot be read is a failure, not a skip.
-    if (!level) {
-        std::fprintf(stderr, "render_bench: %s\n", error.c_str());
-        return 1;
-    }
-
-    openrac::stats::set_enabled(openrac::stats::Client::Overlay, true);
-    Measured measured;
-
-    // A warm run draws everything once first, unprinted, with the pipelines it makes kept.
-    if (options.warm && !run(context, *level, size, options, false, measured, error)) {
-        std::fprintf(stderr, "render_bench: %s\n", error.c_str());
-        return 1;
-    }
-
-    measured = Measured{};
-
-    // The measured run.
-    if (!run(context, *level, size, options, true, measured, error)) {
-        std::fprintf(stderr, "render_bench: %s\n", error.c_str());
-        return 1;
-    }
-
-    print_summary(options, measured);
-    return measured.at_end.validation_errors == 0 ? 0 : 1;
+    return bench(options, context);
 }

@@ -160,6 +160,14 @@ openrac_add_test(mod_play_queries INCLUDES "${CMAKE_CURRENT_SOURCE_DIR}/../sdk/i
 # The built-in editor runtime's sums (game/rac1/editor_runtime): cutscene timeline and behaviour presets.
 openrac_add_test(editor_runtime_timeline INCLUDES "${CMAKE_CURRENT_SOURCE_DIR}/game/rac1/editor_runtime")
 openrac_add_test(editor_runtime_presets INCLUDES "${CMAKE_CURRENT_SOURCE_DIR}/game/rac1/editor_runtime")
+# The built-in editor runtime's cutscene player and behaviours, loaded against a host table of the
+# test's own (pins their calls for the refactor).
+openrac_add_test(editor_runtime_cutscenes
+                 SOURCES tests/editor_runtime_cutscenes_test.cpp game/rac1/editor_runtime/cutscenes.cpp
+                         game/rac1/editor_runtime/behaviours.cpp
+                         game/rac1/editor_runtime/editor_runtime.cpp
+                 INCLUDES "${CMAKE_CURRENT_SOURCE_DIR}/game/rac1/editor_runtime"
+                          "${CMAKE_CURRENT_SOURCE_DIR}/../sdk/include")
 openrac_add_test(log LIBS openrac_common)
 if(WIN32 AND CMAKE_BUILD_TYPE MATCHES "^(Debug|RelWithDebInfo)$")
   openrac_add_test(crash_symbols LIBS openrac_common)
@@ -462,6 +470,12 @@ openrac_add_c_test(rac4_io
   SOURCES tests/rac4_io_test.c game/rac4-ntsc/host/pad.c game/rac4-ntsc/host/sound.c
           game/common/lib/pad.c
   INCLUDES runtime/include game/common/include)
+# Deadlocked's DMA sends, program break, startup and VU0 sine, pinned before their refactor.
+openrac_add_c_test(rac4_host NO_FP_CONTRACT MATH
+  SOURCES tests/rac4_host_test.c game/rac4-ntsc/host/dma.c game/rac4-ntsc/host/entry.c
+          game/rac4-ntsc/host/heap.c game/rac4-ntsc/host/trig.c game/common/lib/vu0_sine.c
+  INCLUDES . runtime/include game/common/include
+  LIBS openrac_ps2float)
 openrac_add_c_test(graph_dma INCLUDES runtime/include game/common/include)
 # Program-table selection at the real rac3 loader boundary, using synthetic records.
 openrac_add_test(rac3_program
@@ -654,6 +668,10 @@ openrac_add_c_test(rac2_save INCLUDES game/rac2/host
 # Up Your Arsenal's saves as the play calls read them, on a slot the game wrote.
 openrac_add_c_test(rac3_save INCLUDES game/rac3-pal/host
   DEFINITIONS "RAC3_SAVE_FIXTURE=\"${PROJECT_SOURCE_DIR}/../launcher/core/tests/fixtures/rac3/save-empty.bin\"")
+# Up Your Arsenal's online lines in the port's log: whole lines, warnings apart, the long ones in
+# pieces.
+openrac_add_c_test(rac3_mp_log SOURCES tests/rac3_mp_log_test.c game/rac3-pal/host/mp_log.c
+  INCLUDES game/common/include runtime/include game/rac3-pal/host)
 # Up Your Arsenal's multiplayer images as each copy of SendImage hands them over, let go with the
 # executable, and its 2D screen from the frame block a split-screen view does not move.
 openrac_add_c_test(rac3_mp_images NO_STRICT_ALIASING

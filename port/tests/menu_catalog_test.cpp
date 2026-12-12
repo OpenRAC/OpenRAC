@@ -7,6 +7,7 @@
 #include <array>
 #include <cstdint>
 #include <set>
+#include <span>
 #include <string>
 #include <string_view>
 
@@ -21,11 +22,12 @@ using namespace openrac::frontend::menu;
 // debug/menu_bar.cpp) and the touch screen's drawer (debug/drawer.cpp), each item by its old name
 // and the entry that does it now. Where the new menu does it another way, the line says how.
 struct Old {
-    std::uint8_t where;
-    const char* name;
-    Id now;
+    std::uint8_t where;  // The screens the old menu offered it on.
+    const char* name;    // The item's name in the old menu.
+    Id now;              // The entry that does it now.
 };
 
+// The old menus' items, the menu bar's first, then the drawer's.
 constexpr Old kOld[] = {
     // The menu bar: Game
     {kDesktop, "Full screen", Id::FullScreen},
@@ -175,56 +177,70 @@ void keeps_every_old_option() {
     }
 }
 
+// Where lists_each_entry_once_in_order is in its walk over the entries.
+struct OrderWalk {
+    std::set<std::string> sections_seen;  // The sections met so far, as "tab/section".
+    std::string section;                  // The section of the entry before.
+    int tab = 0;                          // The tab of the entry before.
+};
+
+// Checks entry `e`, the `i`th of the list: its Id is `i`, it has a name, help and screens, its tab
+// is not before the last one, and its section is new or the one before.
+void check_entry_in_order(const Entry& e, std::size_t i, OrderWalk& walk) {
+    CHECK(static_cast<std::size_t>(e.id) == i);
+    CHECK(&entry(e.id) == &e);
+    CHECK(e.label != nullptr && *e.label != '\0');
+    CHECK(e.help != nullptr && *e.help != '\0');
+    CHECK((e.where & kEverywhere) != 0 && (e.where & ~(kEverywhere | kGamePage)) == 0);
+    CHECK(static_cast<int>(e.tab) >= walk.tab);
+    walk.tab = static_cast<int>(e.tab);
+    const std::string here = std::string(tab_name(e.tab)) + "/" + e.section;
+
+    // A new section is one not seen before.
+    if (here != walk.section) {
+        CHECK(!walk.sections_seen.contains(here));
+        walk.sections_seen.insert(here);
+        walk.section = here;
+    }
+
+    // Every tab but Program names its section.
+    if (e.tab != Tab::Program) {
+        CHECK(*e.section != '\0');
+    }
+}
+
+// Checks that tab `t` has an entry on both kinds of screen.
+void check_tab_on_both_screens(std::span<const Entry> all, int t) {
+    // Both kinds of screen.
+    for (const std::uint8_t where : {kDesktop, kTouch}) {
+        bool any = false;
+
+        // Any entry of this tab on this screen.
+        for (const Entry& e : all) {
+            any = any || (static_cast<int>(e.tab) == t && offered(e, where));
+        }
+
+        CHECK(any);
+    }
+}
+
 // Each Id once, in order; a tab, a name and help each; a section's entries together, the tabs in
 // their order, so a menu drawing them in turn shows each section once.
 void lists_each_entry_once_in_order() {
     const auto all = entries();
 
     CHECK(all.size() == static_cast<std::size_t>(kIds));
-    std::set<std::string> sections_seen;
-    std::string section;
-    int tab = 0;
+    OrderWalk walk;
 
     // Each entry, in Id's order.
     for (std::size_t i = 0; i < all.size(); ++i) {
-        const Entry& e = all[i];
-
-        CHECK(static_cast<std::size_t>(e.id) == i);
-        CHECK(&entry(e.id) == &e);
-        CHECK(e.label != nullptr && *e.label != '\0');
-        CHECK(e.help != nullptr && *e.help != '\0');
-        CHECK((e.where & kEverywhere) != 0 && (e.where & ~(kEverywhere | kGamePage)) == 0);
-        CHECK(static_cast<int>(e.tab) >= tab);
-        tab = static_cast<int>(e.tab);
-        const std::string here = std::string(tab_name(e.tab)) + "/" + e.section;
-
-        // A new section is one not seen before.
-        if (here != section) {
-            CHECK(!sections_seen.contains(here));
-            sections_seen.insert(here);
-            section = here;
-        }
-
-        // Every tab but Program names its section.
-        if (e.tab != Tab::Program) {
-            CHECK(*e.section != '\0');
-        }
+        check_entry_in_order(all[i], i, walk);
     }
 
     // Every tab but Program has something on both kinds of screen, so neither menu has an empty
     // tab (Controls: the bindings; Developer: the overlay).
     for (int t = 0; t < static_cast<int>(Tab::Program); ++t) {
-        // Both kinds of screen.
-        for (const std::uint8_t where : {kDesktop, kTouch}) {
-            bool any = false;
-
-            // Any entry of this tab on this screen.
-            for (const Entry& e : all) {
-                any = any || (static_cast<int>(e.tab) == t && offered(e, where));
-            }
-
-            CHECK(any);
-        }
+        check_tab_on_both_screens(all, t);
     }
 }
 
@@ -237,6 +253,16 @@ void offers_hdr_look_everywhere() {
 
         CHECK(offered(e, kDesktop) && offered(e, kTouch));
         CHECK(e.kind == Kind::Slider && std::string_view(e.section) == "HDR");
+    }
+}
+
+// Adds entry `e` to `marked` when it is marked for the game's own pages, and checks that it is a
+// setting the pages can step.
+void mark_game_page_entry(const Entry& e, std::set<Id>& marked) {
+    // Only the entries marked for the game page.
+    if ((e.where & kGamePage) != 0) {
+        marked.insert(e.id);
+        CHECK(e.kind == Kind::Switch || e.kind == Kind::Choice || e.kind == Kind::Slider);
     }
 }
 
@@ -262,11 +288,7 @@ void keeps_game_pages_short() {
 
     // Each entry of the game's own Video pages.
     for (const Entry& e : entries()) {
-        // Only the entries marked for the game page.
-        if ((e.where & kGamePage) != 0) {
-            marked.insert(e.id);
-            CHECK(e.kind == Kind::Switch || e.kind == Kind::Choice || e.kind == Kind::Slider);
-        }
+        mark_game_page_entry(e, marked);
     }
 
     CHECK(marked == wanted);
@@ -305,7 +327,13 @@ void test_each_entry_keeps_its_screens() {
     CHECK(h == 0x67ee34f1u);
 }
 
-}  // namespace
+// Checks that `name` is lower case letters, digits and _ only.
+void check_name_characters(const std::string& name) {
+    // Each character of the name.
+    for (const char c : name) {
+        CHECK((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_');
+    }
+}
 
 // Each entry has its own name for the mods (menu_option_set), lower case words joined by _, found
 // again by it; the names mods already use stay.
@@ -319,11 +347,7 @@ void names_each_option_once() {
         CHECK(!name.empty() && !seen.contains(name));
         seen.insert(name);
 
-        // Each character of the name.
-        for (const char c : name) {
-            CHECK((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_');
-        }
-
+        check_name_characters(name);
         CHECK(option_named(name) == e.id);
     }
 
@@ -333,6 +357,9 @@ void names_each_option_once() {
     CHECK(!option_named("no_such_option"));
 }
 
+}  // namespace
+
+// Runs every check of the catalog.
 int main() {
     keeps_game_pages_short();
     keeps_every_old_option();

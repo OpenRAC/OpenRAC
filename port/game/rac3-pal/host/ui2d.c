@@ -521,8 +521,8 @@ void func_0038EBC8(
     float a1,
     float a2,
     float a3,
-    int a4,
-    int a5,
+    unsigned long long a4,
+    gaddr a5,
     int a6,
     int a7,
     int a8,
@@ -538,25 +538,25 @@ void func_0038EBC8(
 
 /* The shaded print: func_0038EBC8's with a colour for each glyph's corner (colours: four RGBAQ
  * doublewords, the corners in the strip's order), its glyphs through func_0038BC30, the same
- * packet. Its prototype is the assembly's: it saves and uses the registers as func_0038EBC8 does,
- * a4 aside, which it reads as a pointer (four words at +0, +8, +0x10, +0x18). */
+ * packet. Its prototype is its C's (rac3-decomp): the colours' address first ($a0), then
+ * func_0038EBC8's integer arguments, then its floats. */
 void func_0038F458(
-    float a0,
-    float a1,
-    float a2,
-    float a3,
-    int colours, /* the four colours' address */
-    int a5,
+    gaddr colours,
+    gaddr a5,
     int a6,
     int a7,
     int a8,
     unsigned long long a9,
+    float a0,
+    float a1,
+    float a2,
+    float a3,
     float a10,
     float a11
 ) {
     rac3_menu_log_text(a0, a1, (gaddr)a5, a6);
     const Print p = print_begin(kBoot.cursor, &kBootFonts);
-    func_0038F458__game(a0, a1, a2, a3, colours, a5, a6, a7, a8, a9, a10, a11);
+    func_0038F458__game(colours, a5, a6, a7, a8, a9, a0, a1, a2, a3, a10, a11);
     print_end(kBoot.cursor, p);
 }
 
@@ -703,20 +703,20 @@ static int glyph_shaded(
 }
 
 int func_0038BC30(
+    float x,
+    float y,
+    float fw,
+    float fh,
     int u,
     int v,
     int w,
     int h,
     gaddr colours,
     long long t1,
-    int flag,
-    float x,
-    float y,
-    float fw,
-    float fh
+    int flag
 ) {
     const int r = glyph_shaded(u, v, w, h, colours, t1, flag, x, y, fw, fh);
-    return r >= 0 ? r : func_0038BC30__game(u, v, w, h, colours, t1, flag, x, y, fw, fh);
+    return r >= 0 ? r : func_0038BC30__game(x, y, fw, fh, u, v, w, h, colours, t1, flag);
 }
 
 int func_L01_00406688(
@@ -784,6 +784,12 @@ static int glyph_shadowed(
 }
 
 int func_0038BE10(
+    float sx,
+    float sy,
+    float sw,
+    float sh,
+    float dx,
+    float dy,
     int x,
     int y,
     int w,
@@ -791,16 +797,10 @@ int func_0038BE10(
     long long t0,
     long long t1,
     long long t2,
-    int snap,
-    float sx,
-    float sy,
-    float sw,
-    float sh,
-    float dx,
-    float dy
+    int snap
 ) {
     const int r = glyph_shadowed(x, y, w, h, t0, t1, t2, snap, sx, sy, sw, sh, dx, dy);
-    return r >= 0 ? r : func_0038BE10__game(x, y, w, h, t0, t1, t2, snap, sx, sy, sw, sh, dx, dy);
+    return r >= 0 ? r : func_0038BE10__game(sx, sy, sw, sh, dx, dy, x, y, w, h, t0, t1, t2, snap);
 }
 
 int func_L01_00406868(
@@ -1221,6 +1221,57 @@ void func_0038B200(int r, int g, int b, int a) {
     }
 }
 
+/*
+ * The screen warps (rac3-decomp's screen_warp_draw, func_L01_0036DB78, and its copies): a texture
+ * in four quarters of the screen into the frame's alpha, then the frame drawn again over the whole
+ * screen through that alpha, offset and tinted, the flash that comes with the Shock Blaster's charge
+ * (func_L01_0036DB20 calls it with texture 66), the Shock Cannon's shot (func_L01_00389810), the
+ * Nitro Eruptor's blast (func_L01_0038CE18), the RY3NO's (func_L01_00382578) and level 20's
+ * (func_L20_003D7220, the same steps). Every quad is drawn in the game's 2D pixels, a quarter or
+ * the whole of its screen, which the window keeps at its shape in the picture's middle: on a
+ * wider window the warp and its flash stopped at the 4:3 sides. Drawn inside openrac_frame_wide,
+ * its quads cover the whole window, as the darkening's fill and the flashes' (blended_box) do.
+ */
+static void warp_begin(void) {
+    anchor_at(rac3_ui2d_level().cursor);
+    openrac_frame_wide(1);
+}
+
+static void warp_end(void) {
+    anchor_at(rac3_ui2d_level().cursor);
+    openrac_frame_wide(0);
+}
+
+void func_L01_0036DB78(gaddr buf, int tex, int alpha, float a, float b, float c, float d) {
+    warp_begin();
+    func_L01_0036DB78__game(buf, tex, alpha, a, b, c, d);
+    warp_end();
+}
+
+void func_L01_00389810(gaddr position, int tex, int alpha, float a, float b, float c, float d) {
+    warp_begin();
+    func_L01_00389810__game(position, tex, alpha, a, b, c, d);
+    warp_end();
+}
+
+void func_L01_0038CE18(gaddr position, int tex, int alpha, float a, float b, float c, float d) {
+    warp_begin();
+    func_L01_0038CE18__game(position, tex, alpha, a, b, c, d);
+    warp_end();
+}
+
+void func_L01_00382578(int a0, int a1, int alpha) {
+    warp_begin();
+    func_L01_00382578__game(a0, a1, alpha);
+    warp_end();
+}
+
+void func_L20_003D7220(gaddr position, int tex, int alpha, float a, float b, float c, float d) {
+    warp_begin();
+    func_L20_003D7220__game(position, tex, alpha, a, b, c, d);
+    warp_end();
+}
+
 /* Set while the weapon upgrade's frame routine runs (func_L01_004CA8C8, below). */
 static int g_upgrade_frame;
 
@@ -1630,11 +1681,11 @@ static int hud_sprite_turned(
     return send_quad(&q, u->cursor);
 }
 
-void func_00397680(int tex, gaddr colours, float x, float y, float w, float h, float ang) {
+void func_00397680(int tex, float x, float y, float w, float h, gaddr colours, float ang) {
     const float s = func_0038D490(ang), c = func_0038D478(ang);
     const unsigned long long tex0 = (unsigned long long)func_00396E18(tex);
     if (!hud_sprite_turned(&kBoot, tex, tex0, colours, x, y, w, h, s, c)) {
-        func_00397680__game(tex, colours, x, y, w, h, ang);
+        func_00397680__game(tex, x, y, w, h, colours, ang);
     }
 }
 
@@ -2276,23 +2327,29 @@ int func_0038B670__frontbin(
 }
 
 int func_0038B850__frontbin(
+    float x,
+    float y,
+    float fw,
+    float fh,
     int u,
     int v,
     int w,
     int h,
     gaddr colours,
     long long t1,
-    int flag,
-    float x,
-    float y,
-    float fw,
-    float fh
+    int flag
 ) {
     const int r = glyph_shaded(u, v, w, h, colours, t1, flag, x, y, fw, fh);
-    return r >= 0 ? r : func_0038B850__frontbin__game(u, v, w, h, colours, t1, flag, x, y, fw, fh);
+    return r >= 0 ? r : func_0038B850__frontbin__game(x, y, fw, fh, u, v, w, h, colours, t1, flag);
 }
 
 int func_0038BA30__frontbin(
+    float sx,
+    float sy,
+    float sw,
+    float sh,
+    float dx,
+    float dy,
     int x,
     int y,
     int w,
@@ -2300,18 +2357,12 @@ int func_0038BA30__frontbin(
     long long t0,
     long long t1,
     long long t2,
-    int snap,
-    float sx,
-    float sy,
-    float sw,
-    float sh,
-    float dx,
-    float dy
+    int snap
 ) {
     const int r = glyph_shadowed(x, y, w, h, t0, t1, t2, snap, sx, sy, sw, sh, dx, dy);
     return r >= 0 ? r
                   : func_0038BA30__frontbin__game(
-                        x, y, w, h, t0, t1, t2, snap, sx, sy, sw, sh, dx, dy
+                        sx, sy, sw, sh, dx, dy, x, y, w, h, t0, t1, t2, snap
                     );
 }
 
@@ -2354,8 +2405,8 @@ void func_0038E7E8__frontbin(
     float a1,
     float a2,
     float a3,
-    int a4,
-    int a5,
+    unsigned long long a4,
+    gaddr a5,
     int a6,
     int a7,
     int a8,
@@ -2371,34 +2422,34 @@ void func_0038E7E8__frontbin(
 }
 
 void func_0038F078__frontbin(
-    float a0,
-    float a1,
-    float a2,
-    float a3,
-    int colours,
-    int a5,
+    gaddr colours,
+    gaddr a5,
     int a6,
     int a7,
     int a8,
     unsigned long long a9,
+    float a0,
+    float a1,
+    float a2,
+    float a3,
     float a10,
     float a11
 ) {
     const gaddr cursor = kBoot.cursor;
     rac3_menu_log_text(a0, a1, (gaddr)a5, a6);
     const Print p = print_begin(cursor, &kBootFonts);
-    func_0038F078__frontbin__game(a0, a1, a2, a3, colours, a5, a6, a7, a8, a9, a10, a11);
+    func_0038F078__frontbin__game(colours, a5, a6, a7, a8, a9, a0, a1, a2, a3, a10, a11);
     print_end(cursor, p);
 }
 
 void func_003972A0__frontbin(
-    int tex, gaddr colours, float x, float y, float w, float h, float ang
+    int tex, float x, float y, float w, float h, gaddr colours, float ang
 ) {
     const Rac3Ui2d u = kBoot;
     const float s = func_0038D0B0__frontbin(ang), c = func_0038D098__frontbin(ang);
     const unsigned long long tex0 = (unsigned long long)func_00396A38__frontbin(tex);
     if (!hud_sprite_turned(&u, tex, tex0, colours, x, y, w, h, s, c)) {
-        func_003972A0__frontbin__game(tex, colours, x, y, w, h, ang);
+        func_003972A0__frontbin__game(tex, x, y, w, h, colours, ang);
     }
 }
 

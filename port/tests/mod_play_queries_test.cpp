@@ -12,14 +12,16 @@
 
 using openrac::mods::PlayQueries;
 
+// What the main function's answer function sees and does.
 struct State {
-    PlayQueries* rules;
-    int calls = 0;
-    bool nested = false;
-    bool fail = false;
-    int value = 1;
+    PlayQueries* rules;   // The table to ask again from inside an answer; owned by main.
+    int calls = 0;        // How many times the answer function ran.
+    bool nested = false;  // True to ask a nested query from inside the answer.
+    bool fail = false;    // True to throw from the answer.
+    int value = 1;        // The value the answer gives.
 };
 
+// Answers a query from its State: counts it, checks its arguments, and asks again or throws.
 void callback(void* user, openrac_play_query* query) {
     auto& state = *static_cast<State*>(user);
 
@@ -52,9 +54,9 @@ constexpr std::int32_t kAlternate = 200;
 
 // What one answer function saw, and what it answers.
 struct Seen {
-    int calls = 0;
-    openrac_play_query last{};
-    std::int32_t value = 0;
+    int calls = 0;              // How many times the answer function ran.
+    openrac_play_query last{};  // The last query it was handed.
+    std::int32_t value = 0;     // The value it answers.
 };
 
 // Records the query and answers the value set in its Seen.
@@ -171,6 +173,8 @@ void test_removing_one_mod_keeps_anothers() {
 
 }  // namespace
 
+// Pins the kinds a mod may answer, the yes-or-no and reward rules, a nested ask, a throwing answer
+// and removal on level 24, index 3 (any values), then runs the test_ functions.
 int main() {
     PlayQueries rules;
     auto* a = reinterpret_cast<openrac_mod*>(1);

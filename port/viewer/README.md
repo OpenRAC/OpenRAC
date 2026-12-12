@@ -22,28 +22,12 @@ sets the speed; hold the right mouse button to look. 1 to 5 show or hide sky,
 terrain, ties, shrubs and mobys; L toggles lighting; F11 borderless
 fullscreen; Escape quits. Options: `--size WxH`, `--camera X,Y,Z,YAW,PITCH`
 (game units, degrees), `--fullscreen`, `--borderless`, `--no-vsync`,
-`--no-lighting`.
+`--no-lighting`, `--texture-filter normal|edge-aware`, `--medial-axis`,
+`--reflection-probes`, `--state FILE` (rac1 PAL's main memory at one frame: its
+camera and live mobys). Without arguments it prints the usage.
 
 Headless check: `--screenshot out.png --frames N` draws N frames in a hidden
 window (SDL's offscreen driver when there is no display) and writes the last.
-
-## What is here
-
-The program and what only it and the game programs use; the level and its drawing are the scene
-module's ([scene/README.md](../scene/README.md)), which the game programs draw with too.
-
-| File | |
-|---|---|
-| `main.cpp` | the program: options, the window, the free camera's controls, the frame loop |
-| `camera.h` | compatibility names for the shared `scene/fly_camera.h` |
-| `third_party.c` | cgltf and stb, compiled once as C (`openrac_viewer_third_party`), for the scene |
-| `shaders/` | the level renderer's shaders, embedded into `openrac_scene_renderer` |
-
-The interface target `openrac_viewer_lib` links the scene and optional lighting, so tests that
-draw a level link it alone. The free camera also serves the in-game developer tools. The program
-and `viewer_test` also link `openrac_game_rac1_profile`, rac1's
-reads of a running game's memory ([game/rac1](../game/rac1/README.md#the-games-profile)), for
-`--state`'s memory picture.
 
 ## How it draws
 
@@ -76,3 +60,57 @@ can add just this metadata with `python extractor/occlusion.py DISC.iso LEVELS`.
 The command verifies the disc/export identities and leaves meshes, placements
 and GI bakes untouched. Other games and exports without PVS remain visible
 subject to the existing frustum/distance tests.
+
+## Interface
+
+A program, not a library: nothing outside it includes its files except `camera.h`, whose names
+`viewer_test` uses. The program and what only it and the game programs use; the level and its drawing are the scene
+module's ([scene/README.md](../scene/README.md)), which the game programs draw with too.
+
+| File | |
+|---|---|
+| `main.cpp` | the program: options, the window, the free camera's controls, the frame loop |
+| `camera.h` | compatibility names for the shared `scene/fly_camera.h` |
+| `third_party.c` | cgltf and stb, compiled once as C (`openrac_viewer_third_party`), for the scene |
+| `shaders/` | the level renderer's shaders, embedded into `openrac_scene_renderer` |
+
+The interface target `openrac_viewer_lib` links the scene and optional lighting, so tests that
+draw a level link it alone. The free camera also serves the in-game developer tools. The program
+and `viewer_test` also link `openrac_game_rac1_profile`, rac1's
+reads of a running game's memory ([game/rac1](../game/rac1/README.md#the-games-profile)), for
+`--state`'s memory picture.
+
+## Depends on
+
+The scene module and its renderer, through `openrac_viewer_lib`; `platform` for SDL, the window
+and the clock; `renderer` for the frame buffer and the GL loader; `enhanced` for the scene's
+lighting and the texture upscaler; rac1's profile (`game/rac1/game_state.h`) for `--state`.
+`third_party.c` compiles cgltf and stb (`port/cmake/Dependencies.cmake`).
+
+## State and threads
+
+One thread. `main` reads the options; `run` and the functions it calls own everything else on
+their stacks: the level, the window, the renderer, the scene, the camera and the frame buffer,
+released at the end of the run.
+
+## Errors
+
+Exit status 2 and the usage when the command line cannot be read; 1, with the reason in the log,
+when the level, SDL, the window, the GL functions, the upload, the renderer, the memory picture,
+the frame buffer or the screenshot fails; 0 otherwise.
+
+## Configuration
+
+Its options above. It reads no `OPENRAC_*` variable itself; the window and renderer read theirs,
+such as `OPENRAC_GL_API` ([DEBUGGING.md](../../docs/port/DEBUGGING.md)).
+
+## Tests
+
+- `viewer`, `viewer_es`, `viewer_vulkan`: `tests/viewer_test.cpp` writes a small level, loads it
+  and draws it on OpenGL, OpenGL ES and Vulkan.
+- `viewer_cli` (`tests/test_viewer_cli.py`): the program itself, on that level: the command lines
+  it accepts and refuses, its exit statuses, and a headless screenshot.
+
+## Further reading
+
+[ROADMAP.md](../../docs/port/ROADMAP.md) (P3), [scene/README.md](../scene/README.md).
