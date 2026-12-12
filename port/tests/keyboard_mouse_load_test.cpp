@@ -850,7 +850,8 @@ void test_follow_camera_tilts() {
     const kbm::LookTuning tuning{};
 
     // Mouse up: the eye goes down (the view looks up), and the game is asked to hold it there.
-    const float before = kbm::elevation(vec_at(kCameraState + OPENRAC_KBM_FOLLOW_ORBIT), kbm::kWorldUp);
+    const float before =
+        kbm::elevation(vec_at(kCameraState + OPENRAC_KBM_FOLLOW_ORBIT), kbm::kWorldUp);
 
     tick();
     g_host->input.mouse_dy = -40.0f;
@@ -858,7 +859,8 @@ void test_follow_camera_tilts() {
 
     CHECK(r.bytes[3] == 0x80);
     camera(kCamera);
-    const float after = kbm::elevation(vec_at(kCameraState + OPENRAC_KBM_FOLLOW_ORBIT), kbm::kWorldUp);
+    const float after =
+        kbm::elevation(vec_at(kCameraState + OPENRAC_KBM_FOLLOW_ORBIT), kbm::kWorldUp);
 
     CHECK(close_to(after, before + kbm::DirectLook::pitch(0.0f, -40.0f, tuning)) && after < before);
     const float w = at<float>(kCameraState + OPENRAC_KBM_FOLLOW_TILT);
@@ -874,7 +876,8 @@ void test_follow_camera_tilts() {
     g_host->input.mouse_dy = -40.0f;
     read_pad();
     camera(kCamera);
-    const float again = kbm::elevation(vec_at(kCameraState + OPENRAC_KBM_FOLLOW_ORBIT), kbm::kWorldUp);
+    const float again =
+        kbm::elevation(vec_at(kCameraState + OPENRAC_KBM_FOLLOW_ORBIT), kbm::kWorldUp);
 
     CHECK(again < after - 0.01f);
     CHECK(close_to(
@@ -888,7 +891,9 @@ void test_follow_camera_tilts() {
     CHECK(close_to(
         at<float>(d.pad_sticks + 4u), kbm::follow_stick_for(kbm::follow_target_of(again), true)
     ));
-    CHECK(close_to(kbm::elevation(vec_at(kCameraState + OPENRAC_KBM_FOLLOW_ORBIT), kbm::kWorldUp), again));
+    CHECK(close_to(
+        kbm::elevation(vec_at(kCameraState + OPENRAC_KBM_FOLLOW_ORBIT), kbm::kWorldUp), again
+    ));
     at<std::int32_t>(d.tilt_invert) = 0;
 }
 
@@ -959,7 +964,9 @@ void test_first_person_turn() {
         read_pad();
     }
 
-    CHECK(close_to(at<float>(kCameraState + OPENRAC_KBM_FIRST_PERSON_TILT), -kbm::kFirstPersonTiltLimit));
+    CHECK(close_to(
+        at<float>(kCameraState + OPENRAC_KBM_FIRST_PERSON_TILT), -kbm::kFirstPersonTiltLimit
+    ));
     CHECK(
         close_to(kbm::elevation(vec_at(kCamera), kbm::kWorldUp), kbm::kFirstPersonTiltLimit, 1e-3f)
     );
@@ -1507,7 +1514,10 @@ void test_pause_page_mouse() {
     point_pause_page(150.0f, 270.0f);
     g_host->input.mouse_held = g_host->input.mouse_pressed = OPENRAC_MOUSE_LEFT;
     r = read_pad();
-    CHECK(!r.held(kbm::kCross) && at<std::uint32_t>(kPausePage + OPENRAC_KBM_PAGE_PENDING) == kPauseList1);
+    CHECK(
+        !r.held(kbm::kCross)
+        && at<std::uint32_t>(kPausePage + OPENRAC_KBM_PAGE_PENDING) == kPauseList1
+    );
     at<std::uint32_t>(kPausePage + OPENRAC_KBM_PAGE_FOCUS) = kPauseList1;
     at<std::uint32_t>(kPausePage + OPENRAC_KBM_PAGE_PENDING) = 0;
     bool crossed = false;
