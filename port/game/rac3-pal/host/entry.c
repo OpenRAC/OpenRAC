@@ -45,6 +45,7 @@ void rac3_sound_reset(void);                /* sound.c */
 
 static uint32_t word_at(const uint8_t* p) {
     uint32_t v;
+
     memcpy(&v, p, sizeof v);
     return v;
 }
@@ -76,10 +77,12 @@ static void reload_boot_program(void) {
     rac3_program_forget_levels();
     openrac_game_register_functions();
     rac3_program_set_overlay(OPENRAC_OVERLAY_EXE);
+
     if (rac3_exec_load_program(RAC3_BOOT_FILE) == 0) {
         fprintf(stderr, "rac3: %s holds no game\n", RAC3_BOOT_FILE);
         exit(1);
     }
+
     rac3_exec_write_arguments(RAC3_ARGUMENTS);
 }
 
@@ -112,6 +115,7 @@ void func_00124ED8(unsigned int path, int argc, unsigned int argv) {
 int func_0013ADA8(void) {
     static gaddr stack;
     uint32_t argc;
+
     rac3_install_tools();
     rac3_install_play();
     rac3_install_camera_latch();
@@ -120,18 +124,23 @@ int func_0013ADA8(void) {
     rac3_hero_log_install();
     openrac_game_draw(0);
     stack = openrac_guest_sp;
+
     /* LoadExecPS2 comes back here, the stack of the program that called it dropped. */
     if (setjmp(*rac3_exec_jump()) != 0) {
         openrac_guest_sp = stack;
+
         if (rac3_exec_program() == RAC3_EXEC_MULTIPLAYER) {
             rac3_mp_run();
             return 0;
         }
+
         reload_boot_program();
     }
+
     func_00124B90();  /* _InitSys */
     func_0011F0A0(0); /* FlushCache(0) */
     memcpy(&argc, G(RAC3_ARGUMENTS), sizeof argc);
     func_0013B330((int)argc, RAC3_ARGUMENTS + 4u);
+
     return 0;
 }

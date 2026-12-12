@@ -21,6 +21,7 @@ typedef struct {
 
 static __inline__ void vec_sub_ab(void* d, void* a, void* b) {
     vu0_v4 *pa = (vu0_v4*)a, *pb = (vu0_v4*)b, r;
+
     r.x = pa->x - pb->x;
     r.y = pa->y - pb->y;
     r.z = pa->z - pb->z;
@@ -34,6 +35,7 @@ static __inline__ void vec_sub_ba(void* d, void* a, void* b) {
 
 static __inline__ void vec_add_ab(void* d, void* a, void* b) {
     vu0_v4 *pa = (vu0_v4*)a, *pb = (vu0_v4*)b, r;
+
     r.x = pa->x + pb->x;
     r.y = pa->y + pb->y;
     r.z = pa->z + pb->z;
@@ -48,6 +50,7 @@ static __inline__ void vec_add_ba(void* d, void* a, void* b) {
 /* vsub.xyz from $vf0 (zero): the result in a's register, so its w is a's. */
 static __inline__ void vec_neg(void* d, void* a) {
     vu0_v4 *pa = (vu0_v4*)a, r;
+
     r.x = 0.0f - pa->x;
     r.y = 0.0f - pa->y;
     r.z = 0.0f - pa->z;
@@ -91,9 +94,11 @@ static __inline__ int abs_asm(int x) {
 static __inline__ int plzcw_asm(int x) {
     unsigned int v = x < 0 ? ~(unsigned int)x : (unsigned int)x;
     int n = 0;
+
     while (n < 31 && !(v & (0x40000000u >> n))) {
         n++;
     }
+
     return n;
 }
 
@@ -109,11 +114,14 @@ static __inline__ float cvtws_asm(float x) {
     } u;
 
     u.f = x;
+
     if ((u.i & 0x7F800000) == 0x7F800000) {
         u.i = u.i < 0 ? -2147483647 - 1 : 2147483647;
         return u.f;
     }
+
     u.i = (int)x;
+
     return u.f;
 }
 
@@ -124,6 +132,7 @@ static __inline__ float cvtsw_asm(float x) {
     } u;
 
     u.f = x;
+
     return (float)u.i;
 }
 
@@ -131,10 +140,12 @@ static __inline__ float cvtsw_asm(float x) {
 static __inline__ vu0_q vu0_pextlh(vu0_q a, vu0_q b) {
     vu0_q r = 0;
     int k;
+
     for (k = 0; k < 4; k++) {
         r |= ((b >> (16 * k)) & 0xFFFF) << (32 * k);
         r |= ((a >> (16 * k)) & 0xFFFF) << (32 * k + 16);
     }
+
     return r;
 }
 
@@ -142,10 +153,13 @@ static __inline__ vu0_q vu0_pextlh(vu0_q a, vu0_q b) {
 static __inline__ vu0_q vu0_psraw(vu0_q a, int sa) {
     vu0_q r = 0;
     int k;
+
     for (k = 0; k < 4; k++) {
         int w = (int)(a >> (32 * k));
+
         r |= ((vu0_q)(unsigned int)(w >> sa)) << (32 * k);
     }
+
     return r;
 }
 
@@ -164,10 +178,12 @@ static __inline__ float vu0_times(float a, float b) {
 
     x.f = a;
     y.f = b;
+
     if ((x.u & 0x7F800000u) == 0 || (y.u & 0x7F800000u) == 0) {
         p.u = (x.u ^ y.u) & 0x80000000u;
         return p.f;
     }
+
     return a * b;
 }
 
@@ -175,6 +191,7 @@ static __inline__ float vu0_times(float a, float b) {
 static __inline__ void mat_scale(void* dst, void* src, float scale) {
     float *d = (float*)dst, *s = (float*)src;
     int k;
+
     for (k = 0; k < 16; k++) {
         d[k] = vu0_times(s[k], scale);
     }

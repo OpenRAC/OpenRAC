@@ -104,10 +104,13 @@ static struct {
 
 static int net_log(void) {
     static int on = -1;
+
     if (on < 0) {
         const char* v = openrac_env_string("OPENRAC_RAC3_NET_LOG");
+
         on = v != NULL && v[0] == '1';
     }
+
     return on;
 }
 
@@ -146,11 +149,14 @@ static void read_members(void) {
     int32_t session;
     int client;
     char name[33];
+
     for (int n = 0; rac3_mp_net_member(n, &session, &client, name, (int)sizeof name); n++) {
         if (client < 0 || client >= RAC3_ROOM_MAX) {
             continue;
         }
+
         player* p = &room.players[client];
+
         if (!p->p.present || p->p.session != session) {
             memset(p, 0, sizeof *p);
             p->p.present = 1;
@@ -161,6 +167,7 @@ static void read_members(void) {
         snprintf(p->p.name, sizeof p->p.name, "%s", name);
         here[client] = 1;
     }
+
     for (int c = 0; c < RAC3_ROOM_MAX; c++) {
         if (!here[c] && room.players[c].p.present) {
             memset(&room.players[c], 0, sizeof room.players[c]);
@@ -173,6 +180,7 @@ static void read_slots(void) {
     for (int s = 0; s < RAC3_ROOM_MAX; s++) {
         const gaddr client = s < room.width ? at(GS_CLIENT, s) : 0;
         const int c = client != 0 ? GREF(int16_t, client) : -1;
+
         room.slot_client[s] = c >= 0 && c < RAC3_ROOM_MAX ? c : -1;
     }
 }
@@ -183,6 +191,7 @@ static int slot_of(int client, int local) {
             return s;
         }
     }
+
     return -1;
 }
 
@@ -195,9 +204,11 @@ static void write_slot(int slot, const player* p, int with_state) {
     put_name(at(GS_CLAN, slot), p->p.clan, RAC3_ROOM_CLAN);
     GREF(int16_t, at(GS_TEAM, slot)) = p->p.team;
     GREF(int16_t, at(GS_SKIN, slot)) = p->p.skin;
+
     if (with_state) {
         const gaddr state = at(GS_STATE, slot);
         const int16_t now = GREF(int16_t, state);
+
         /* START and the map's states are the game's; a leave or a kick (1-5) too. */
         if (now == STATE_JOINED || now == STATE_READY) {
             GREF(int16_t, state) = p->p.ready ? STATE_READY : STATE_JOINED;
@@ -209,29 +220,35 @@ static void write_slot(int slot, const player* p, int with_state) {
  * first choices, and every joiner's READY is cleared (a new player sees a fresh vote). */
 static void admit(int slot, int client) {
     player* p = &room.players[client];
+
     p->admitted = 1;
     p->p.team = GREF(int16_t, at(GS_TEAM, slot));
     p->p.skin = GREF(int16_t, at(GS_SKIN, slot));
     memcpy(p->p.clan, G(at(GS_CLAN, slot)), RAC3_ROOM_CLAN - 1);
     p->p.clan[RAC3_ROOM_CLAN - 1] = 0;
     p->p.ready = 0;
+
     /* In a team mode the room balances: a new player joins the smaller of the two teams (the
      * admission gives everyone the joiner's own pick, the first team). */
     if (rac3_room_team_play()) {
         int members[2] = {0, 0};
+
         for (int c = 0; c < RAC3_ROOM_MAX; c++) {
             if (c != client && room.players[c].admitted && room.players[c].p.team >= 0
                 && room.players[c].p.team < 2) {
                 members[room.players[c].p.team]++;
             }
         }
+
         p->p.team = (int16_t)(members[1] < members[0] ? 1 : 0);
     }
+
     for (int c = 0; c < RAC3_ROOM_MAX; c++) {
         if (c != rac3_room_my_client()) {
             room.players[c].p.ready = 0;
         }
     }
+
     if (net_log()) {
         fprintf(
             stderr,
@@ -252,24 +269,31 @@ static int staging(void) {
 
 static void host_frame(void) {
     int admitted[RAC3_ROOM_MAX] = {0};
+
     for (int s = 0; s < room.width; s++) {
         const int c = room.slot_client[s];
+
         if (c < 0 || !room.players[c].p.present) {
             continue;
         }
+
         admitted[c] = 1;
+
         if (!room.players[c].admitted) {
             admit(s, c);
         }
     }
+
     for (int c = 0; c < RAC3_ROOM_MAX; c++) {
         room.players[c].admitted = admitted[c];
     }
+
     /* In the staging room every slot is as the room has it (a write that changes nothing sends
      * nothing: mp_net.c publishes the settings when their bytes change). */
     if (staging()) {
         for (int s = 0; s < room.width; s++) {
             const int c = room.slot_client[s];
+
             if (c >= 0 && room.players[c].admitted) {
                 write_slot(s, &room.players[c], 1);
             }
@@ -281,13 +305,17 @@ static void host_frame(void) {
 static int pack(uint8_t* out) {
     int n = 3;
     int count = 0;
+
     out[0] = STATE_VERSION;
     out[1] = (uint8_t)room.width;
+
     for (int c = 0; c < RAC3_ROOM_MAX; c++) {
         const player* p = &room.players[c];
+
         if (!p->p.present) {
             continue;
         }
+
         out[n++] = (uint8_t)c;
         out[n++] = p->p.ready;
         memcpy(out + n, &p->p.team, 2);
@@ -297,7 +325,9 @@ static int pack(uint8_t* out) {
         n += STATE_PLAYER_BYTES - 2;
         count++;
     }
+
     out[2] = (uint8_t)count;
+
     return n;
 }
 
@@ -305,12 +335,16 @@ static void unpack(const uint8_t* in, int length) {
     if (length < 3 || in[0] != STATE_VERSION) {
         return;
     }
+
     const int count = in[2];
     int n = 3;
+
     for (int k = 0; k < count && n + STATE_PLAYER_BYTES <= length; k++) {
         const int c = in[n];
+
         if (c < RAC3_ROOM_MAX && room.players[c].p.present) {
             rac3_room_player* p = &room.players[c].p;
+
             p->ready = in[n + 1];
             memcpy(&p->team, in + n + 2, 2);
             memcpy(&p->skin, in + n + 4, 2);
@@ -319,6 +353,7 @@ static void unpack(const uint8_t* in, int length) {
             p->clan[RAC3_ROOM_CLAN - 1] = 0;
             p->name[RAC3_ROOM_NAME - 1] = 0;
         }
+
         n += STATE_PLAYER_BYTES;
     }
 }
@@ -327,11 +362,13 @@ static void unpack(const uint8_t* in, int length) {
 static void host_send(void) {
     uint8_t bytes[STATE_BYTES];
     const int n = pack(bytes);
+
     /* Again every few seconds: a console that came in late, or missed one, catches up. */
     if (++room.since_sent < RESEND_FRAMES && !room.members_changed && n == room.sent_length
         && memcmp(bytes, room.sent, (size_t)n) == 0) {
         return;
     }
+
     room.since_sent = 0;
     room.members_changed = 0;
     rac3_mp_net_room_send(0, RELAY_ROOM_STATE, bytes, n);
@@ -348,18 +385,23 @@ void rac3_room_frame(void) {
         if (room.width != 0) {
             memset(&room, 0, sizeof room);
         }
+
         return;
     }
+
     room.width = rac3_mp_wide_slots();
     read_members();
     read_slots();
+
     if (rac3_room_is_host()) {
         host_frame();
         host_send();
     }
+
     if (!room.started_logged && gs() != 0 && GREF(int16_t, at(GS_STATE, 0)) >= STATE_STARTED) {
         room.started_logged = 1;
         fprintf(stderr, "[info] rac3: room: the match starts with %d players\n", rac3_room_count());
+
         /* The next round in this room starts with a fresh vote. */
         for (int c = 0; c < RAC3_ROOM_MAX; c++) {
             room.players[c].p.ready = 0;
@@ -377,15 +419,21 @@ static void apply_slot(int client, int local, int team, int skin, int state) {
     if (client < 0 || client >= RAC3_ROOM_MAX || !room.players[client].p.present) {
         return;
     }
+
     const int slot = slot_of(client, local);
+
     if (slot < 0) {
         return;
     }
+
     player* p = &room.players[client];
+
     p->p.team = (int16_t)team;
     p->p.skin = (int16_t)skin;
+
     if (state == STATE_READY || state == STATE_JOINED) {
         p->p.ready = state == STATE_READY;
+
         if (net_log()) {
             fprintf(
                 stderr,
@@ -398,6 +446,7 @@ static void apply_slot(int client, int local, int team, int skin, int state) {
     } else {
         GREF(int16_t, at(GS_STATE, slot)) = (int16_t)state;
     }
+
     write_slot(slot, p, 1);
 }
 
@@ -405,14 +454,17 @@ void rac3_room_receive(int kind, int32_t from, const uint8_t* bytes, int length)
     if (!rac3_room_active()) {
         return;
     }
+
     if (kind == RELAY_ROOM_STATE) {
         /* Only the host's state counts; the host's own room is the one it sends. */
         if (from == rac3_mp_net_host() && !rac3_room_is_host()) {
             read_members();
             unpack(bytes, length);
         }
+
         return;
     }
+
     if (kind == RELAY_ROOM_REQUEST && rac3_room_is_host() && length >= 8
         && bytes[0] == REQUEST_SLOT) {
         int16_t team, skin, state;
@@ -432,8 +484,10 @@ static void request_slot(int local, int team, int skin, int state) {
         apply_slot(rac3_room_my_client(), local, team, skin, state);
         return;
     }
+
     uint8_t bytes[8];
     const int16_t values[3] = {(int16_t)team, (int16_t)skin, (int16_t)state};
+
     bytes[0] = REQUEST_SLOT;
     bytes[1] = (uint8_t)local;
     memcpy(bytes + 2, values, sizeof values);
@@ -442,22 +496,28 @@ static void request_slot(int local, int team, int skin, int state) {
 
 static const rac3_room_player* me(void) {
     const int c = rac3_room_my_client();
+
     return c >= 0 && room.players[c].p.present ? &room.players[c].p : NULL;
 }
 
 int rac3_room_toggle_ready(void) {
     const rac3_room_player* p = me();
+
     if (p == NULL || !staging() || slot_of(rac3_room_my_client(), 0) < 0) {
         return 0;
     }
+
     const int ready = !p->ready;
+
     fprintf(stderr, "[info] rac3: room: READY %s\n", ready ? "on" : "off");
     request_slot(0, p->team, p->skin, ready ? STATE_READY : STATE_JOINED);
+
     return 1;
 }
 
 void rac3_room_set_team(int team) {
     const rac3_room_player* p = me();
+
     if (p != NULL && staging() && rac3_room_team_play()) {
         request_slot(0, team, p->skin, p->ready ? STATE_READY : STATE_JOINED);
     }
@@ -465,6 +525,7 @@ void rac3_room_set_team(int team) {
 
 void rac3_room_set_skin(int skin) {
     const rac3_room_player* p = me();
+
     if (p != NULL && staging()) {
         request_slot(0, p->team, skin, p->ready ? STATE_READY : STATE_JOINED);
     }
@@ -472,16 +533,20 @@ void rac3_room_set_skin(int skin) {
 
 int rac3_room_ready_count(void) {
     int ready = 0;
+
     for (int s = 0; s < room.width; s++) {
         const int c = room.slot_client[s];
+
         if (c < 0 || !room.players[c].p.present) {
             continue;
         }
+
         /* The host is counted ready, as the game's own START counts it (L39_006C30A0). */
         if (room.players[c].p.ready || room.players[c].p.session == rac3_mp_net_host()) {
             ready++;
         }
     }
+
     return ready;
 }
 
@@ -489,8 +554,10 @@ int rac3_room_start(void) {
     if (!rac3_room_is_host() || !staging()) {
         return 0;
     }
+
     const int ready = rac3_room_ready_count();
     const int count = rac3_room_count();
+
     fprintf(
         stderr,
         "[info] rac3: room: START with %d of %d ready: %s\n",
@@ -498,18 +565,22 @@ int rac3_room_start(void) {
         count,
         ready == count ? "starting" : "refused"
     );
+
     if (ready != count) {
         return 0;
     }
+
     /* What the map reads, for every slot: names, clans, teams, skins, every joiner ready. The game's
      * START (slot 0's state 7, the start time) follows in the same frame, and both go out in one
      * publish of the settings. */
     for (int s = 0; s < room.width; s++) {
         const int c = room.slot_client[s];
+
         if (c >= 0 && room.players[c].p.present) {
             write_slot(s, &room.players[c], 1);
         }
     }
+
     if (GREF(int32_t, gs() + GS_PLAYERS) != count) {
         fprintf(
             stderr,
@@ -519,6 +590,7 @@ int rac3_room_start(void) {
         );
         GREF(int32_t, gs() + GS_PLAYERS) = count;
     }
+
     return 1;
 }
 
@@ -528,13 +600,17 @@ int rac3_room_phase(void) {
     if (!rac3_room_active() || gs() == 0) {
         return RAC3_ROOM_NONE;
     }
+
     const int program = openrac_game_loaded_overlay();
+
     if (program != MENU_PROGRAM) {
         return RAC3_ROOM_MATCH;
     }
+
     if (room.result_count > 0 && GREF(int16_t, at(GS_STATE, 0)) >= STATE_STARTED) {
         return RAC3_ROOM_RESULTS;
     }
+
     return staging() ? RAC3_ROOM_STAGING : RAC3_ROOM_STARTING;
 }
 
@@ -544,9 +620,11 @@ int rac3_room_width(void) {
 
 int rac3_room_count(void) {
     int count = 0;
+
     for (int s = 0; s < room.width; s++) {
         count += room.slot_client[s] >= 0;
     }
+
     return count;
 }
 
@@ -558,7 +636,9 @@ int rac3_room_countdown(void) {
     if (rac3_room_phase() != RAC3_ROOM_STARTING) {
         return -1;
     }
+
     const int32_t left = GREF(int32_t, gs() + GS_MATCH_START) - GREF(int32_t, NET_CLOCK);
+
     return left <= 0 ? 0 : (left + 999) / 1000;
 }
 
@@ -581,12 +661,16 @@ const rac3_room_player* rac3_room_player_of(int client) {
 
 void rac3_room_capture_results(void) {
     room.result_count = 0;
+
     for (int s = 0; s < rac3_mp_wide_slots() && s < RAC3_ROOM_MAX; s++) {
         const gaddr name = rac3_mp_wide_results(0, s);
+
         if (GREF(uint8_t, name) == 0) {
             continue;
         }
+
         rac3_room_result* r = &room.results[room.result_count++];
+
         memcpy(r->name, G(name), RESULTS_NAME_BYTES);
         r->name[RESULTS_NAME_BYTES] = 0;
         r->team = GREF(int32_t, rac3_mp_wide_results(RESULTS_TEAMS, s));
@@ -610,15 +694,19 @@ const rac3_room_result* rac3_room_result_at(int n) {
 int rac3_room_my_row(int n) {
     const int me_client = rac3_room_my_client();
     int row = -1;
+
     for (int s = 0; s < room.width; s++) {
         if (room.slot_client[s] < 0) {
             continue;
         }
+
         row++;
+
         if (room.slot_client[s] == me_client && n-- == 0) {
             return row;
         }
     }
+
     return -1;
 }
 
@@ -628,6 +716,7 @@ int rac3_room_row_slot(int row) {
             return s;
         }
     }
+
     return -1;
 }
 
@@ -636,7 +725,9 @@ int mp_func_L39_006C4788(int screen, int n) {
     if (!rac3_room_active() || gs() == 0) {
         return mp_func_L39_006C4788__game(screen, n);
     }
+
     read_slots();
+
     return rac3_room_my_row(n);
 }
 
@@ -647,7 +738,9 @@ int mp_func_L39_006C46F0(int screen, int row) {
     if (!rac3_room_active() || gs() == 0) {
         return mp_func_L39_006C46F0__game(screen, row);
     }
+
     read_slots();
+
     return rac3_room_row_slot(row);
 }
 
@@ -657,18 +750,25 @@ int mp_func_L39_006C45C8(int screen, int row, int local_out) {
     if (!rac3_room_active() || gs() == 0) {
         return mp_func_L39_006C45C8__game(screen, row, local_out);
     }
+
     read_slots();
     const int slot = rac3_room_row_slot(row);
     const int me_client = rac3_room_my_client();
+
     GREF(int32_t, (gaddr)local_out) = -1;
+
     if (slot < 0 || room.slot_client[slot] != me_client) {
         return 0;
     }
+
     int local = 0;
+
     for (int s = 0; s < slot; s++) {
         local += room.slot_client[s] == me_client;
     }
+
     GREF(int32_t, (gaddr)local_out) = local;
+
     return 1;
 }
 
@@ -682,15 +782,19 @@ int mp_func_L39_006D4ED8(int screen, int local, int name, int skin, int team, in
     if (!rac3_room_active() || gs() == 0) {
         return mp_func_L39_006D4ED8__game(screen, local, name, skin, team, state, clan);
     }
+
     read_members();
     read_slots();
+
     if (slot_of(rac3_room_my_client(), local) < 0) {
         return mp_func_L39_006D4ED8__game(screen, local, name, skin, team, state, clan);
     }
+
     if (state == STATE_READY || state == STATE_JOINED || rac3_room_is_host()) {
         request_slot(local, team, skin, state);
     } else {
         rac3_mp_net_slot_update(local, team, skin, state, (gaddr)name, (gaddr)clan);
     }
+
     return 1;
 }

@@ -76,11 +76,13 @@ static Rac3Glow map_glow(void) {
 
 static inline int glow_copy(void) {
     const Rac3Glow g = map_glow();
+
     return rac3_screen_glow(&g);
 }
 
 static inline int glow_add(void) {
     const Rac3Glow g = map_glow();
+
     return rac3_screen_glow_end(&g);
 }
 
@@ -139,6 +141,7 @@ static inline int world_quad(int a0, int a1) {
         L39(MAP_TEXTURE_RECORDS),
         L39(MAP_LIST_POINTER)
     );
+
     return 0;
 }
 
@@ -155,6 +158,7 @@ static float s_screen_w = 0.0f, s_screen_h = 0.0f;
 
 static void read_scissor(float out[4]) {
     const gaddr context = L39(MAP_VIEW_CONTEXT);
+
     out[0] = (float)GREF(int32_t, context + 0x240u);
     out[1] = (float)GREF(int32_t, context + 0x248u);
     out[2] = (float)(GREF(int32_t, context + 0x244u) + 1);
@@ -165,8 +169,10 @@ static void read_scissor(float out[4]) {
  * screen is known before a first view. */
 static void view_layout_before(int layout) {
     openrac_frame_view_end();
+
     if (s_screen_w <= 0.0f && layout > 0) {
         float r[4];
+
         read_scissor(r);
         s_screen_w = r[2];
         s_screen_h = r[3];
@@ -176,7 +182,9 @@ static void view_layout_before(int layout) {
 /* After it: layout 0 is the whole screen, any other a view of it. */
 static void view_layout_after(int layout) {
     float r[4];
+
     read_scissor(r);
+
     if (layout <= 0) {
         s_screen_w = r[2];
         s_screen_h = r[3];
@@ -188,11 +196,14 @@ static void view_layout_after(int layout) {
      * buffer, then the header's buffer again with player 1's view, both HUDs, the black corners
      * and the divider. */
     openrac_game_picture_spans_sends();
+
     if (s_screen_w < 1.0f || s_screen_h < 1.0f || r[2] <= r[0] || r[3] <= r[1]) {
         return;
     }
+
     const int view = layout - (layout >= 6 ? 6 : layout >= 3 ? 3 : 1);
     const openrac_frame_viewport rect = {r[0], r[1], r[2], r[3]};
+
     openrac_frame_screen(s_screen_w, s_screen_h);
     openrac_frame_view_begin(view, &rect);
 }

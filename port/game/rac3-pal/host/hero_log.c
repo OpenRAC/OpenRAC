@@ -66,18 +66,21 @@ static char g_last[768];
 
 static uint32_t u32_at(gaddr at) {
     uint32_t v;
+
     memcpy(&v, G(at), sizeof v);
     return v;
 }
 
 static int16_t s16_at(gaddr at) {
     int16_t v;
+
     memcpy(&v, G(at), sizeof v);
     return v;
 }
 
 static float f32_at(gaddr at) {
     float v;
+
     memcpy(&v, G(at), sizeof v);
     return v;
 }
@@ -93,6 +96,7 @@ static char g_scene_last[160];
 static void log_scene(unsigned frame) {
     char line[160];
     char* at = line;
+
     char* const end = line + sizeof line;
     at += snprintf(
         at,
@@ -102,13 +106,17 @@ static void log_scene(unsigned frame) {
         (int)u32_at(SCENE_EXCLUDED),
         (int)u32_at(SCENE_PLAYING)
     );
+
     for (unsigned i = 0; i < 10u && at < end; ++i) {
         at += snprintf(at, (size_t)(end - at), i ? ",%d" : "%d", (int)u32_at(SCENE_TABLE + 4u * i));
     }
+
     at += snprintf(at, (size_t)(end - at), "\tused=");
+
     for (unsigned i = 0; i < 10u && at < end; ++i) {
         at += snprintf(at, (size_t)(end - at), "%d", (int)*(const uint8_t*)G(SCENE_USED + i));
     }
+
     if (strcmp(line, g_scene_last) != 0) {
         memcpy(g_scene_last, line, sizeof g_scene_last);
         fprintf(g_log, "%u\tscene\t%s\n", frame, line);
@@ -118,26 +126,32 @@ static void log_scene(unsigned frame) {
 
 static int moby_frame(unsigned frame) {
     const char* list = openrac_env_string("OPENRAC_RAC3_MOBYS");
+
     for (const char* at = list; at != NULL && *at != '\0';) {
         if ((unsigned)strtoul(at, NULL, 10) == frame) {
             return 1;
         }
+
         at = strchr(at, ',');
         at = at != NULL ? at + 1 : NULL;
     }
+
     return 0;
 }
 
 static void log_mobys(unsigned frame) {
     const float hx = f32_at(HERO + 0x80u), hy = f32_at(HERO + 0x84u), hz = f32_at(HERO + 0x88u);
     const gaddr first = u32_at(MOBY_FIRST), end = u32_at(MOBY_END);
+
     for (gaddr m = first; first != 0 && m <= end && m - first < 0x100u * 4096u; m += 0x100u) {
         const int8_t state = *(const int8_t*)G(m + 0x20u);
         const float x = f32_at(m + 0x10u), y = f32_at(m + 0x14u), z = f32_at(m + 0x18u);
         const float dx = x - hx, dy = y - hy, dz = z - hz;
+
         if (state < 0 || dx * dx + dy * dy + dz * dz > 250000.0f) {
             continue;
         }
+
         fprintf(
             g_log,
             "%u\tmoby %08x\tclass=%d\tstate=%d\tupdate=%08x\tpos=%.2f,%.2f,%.2f\n",
@@ -157,8 +171,10 @@ static void log_mobys(unsigned frame) {
  * puts the hero; checkpoint_reached picks one. Printed with the mobys. */
 static void log_spawns(unsigned frame) {
     const gaddr spawns = u32_at(OPENRAC_LDATA(1, (gaddr)RAC3_LADDR(1, 0x001E0100u)));
+
     for (unsigned i = 0; spawns != 0 && i < 24u; ++i) {
         const gaddr at = spawns + 0x80u * i + 0x30u;
+
         fprintf(
             g_log,
             "%u\tspawn %u\tpos=%.2f,%.2f,%.2f\n",
@@ -175,16 +191,21 @@ static void on_frame(unsigned frame) {
     if (g_previous != NULL) {
         g_previous(frame);
     }
+
     log_scene(frame);
     const int overlay = openrac_game_loaded_overlay();
+
     if (overlay <= 0 || overlay >= 100) {
         return;
     }
+
     const int level = (int)u32_at(LEVEL_CURRENT);
     uint32_t mode = 0;
+
     if (openrac_game_mode == NULL || !openrac_game_mode(&mode)) {
         mode = 0xFFFFFFFFu;
     }
+
     const int held = (int)u32_at(HELD_ITEM);
     const int gun = (int)u32_at(EQUIPPED_GUN);
     const unsigned area = *(const uint8_t*)G(HERO + 0x25F7u);
@@ -192,19 +213,24 @@ static void on_frame(unsigned frame) {
     const uint8_t* flags = (const uint8_t*)G(PROGRESS_FLAGS + 16u * (unsigned)(level & 0x3F));
     char owned[160];
     size_t used = 0;
+
     owned[0] = '\0';
+
     for (unsigned item = 1; item < 0x9Cu && used + 8 < sizeof owned; ++item) {
         if (*(const uint8_t*)G(ITEM_OWNED + item) != 0) {
             used += (size_t)snprintf(owned + used, sizeof owned - used, used ? ",%u" : "%u", item);
         }
     }
+
     char flag_hex[33];
+
     for (int i = 0; i < 16; ++i) {
         snprintf(flag_hex + 2 * i, 3, "%02x", flags[i]);
     }
     /* What changes every frame (the position, the frames in the state) is left out of the
      * comparison, so a line is written when something else changed. */
     char key[768];
+
     snprintf(
         key,
         sizeof key,
@@ -230,13 +256,16 @@ static void on_frame(unsigned frame) {
         owned,
         (int)*(const uint8_t*)G(LEDGE + 0x28u)
     );
+
     if (moby_frame(frame)) {
         log_mobys(frame);
         log_spawns(frame);
     }
+
     if (strcmp(key, g_last) == 0 && frame % 60u != 0u) {
         return;
     }
+
     memcpy(g_last, key, sizeof g_last);
     fprintf(
         g_log,
@@ -260,13 +289,17 @@ static void on_frame(unsigned frame) {
 
 void rac3_hero_log_install(void) {
     const char* path = openrac_env_string("OPENRAC_RAC3_HERO");
+
     if (path == NULL || *path == '\0') {
         return;
     }
+
     g_log = strcmp(path, "-") == 0 ? stderr : fopen(path, "w");
+
     if (g_log == NULL) {
         return;
     }
+
     g_previous = openrac_game_on_frame;
     openrac_game_on_frame = on_frame;
 }

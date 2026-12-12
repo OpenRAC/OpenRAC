@@ -100,6 +100,7 @@ static gaddr at_copy(const Copy* c, gaddr address) {
  * Any list pointer, the boot program's too. */
 static void anchor_at(gaddr pointer) {
     const gaddr at = GREF(gaddr, pointer);
+
     openrac_frame_anchor(at < 0x02000000u ? at : 0);
 }
 
@@ -158,9 +159,11 @@ int func_L39_005EDE28(void) {
 int rac3_sky_draw_shell(int shell, gaddr matrix) {
     openrac_game_world_view();
     float m[16];
+
     memcpy(m, G(matrix), sizeof(m));
     openrac_game_sky_shell(shell, m);
     openrac_game_draw(OPENRAC_DRAW_SKY);
+
     return 0;
 }
 
@@ -192,17 +195,22 @@ static void mark_drawn_mobys(const Copy* c, gaddr first, int count) {
     float eye[3], block[12], rows[12], tx, ty;
     memcpy(eye, G(at_copy(c, c->camera_rows - 0x20u)), sizeof(eye));
     memcpy(block, G(at_copy(c, c->camera_rows - 0x160u)), sizeof(block));
+
     for (int c = 0; c < 3; ++c) {
         rows[c] = block[c * 4 + 2];
         rows[4 + c] = -block[c * 4 + 0];
         rows[8 + c] = -block[c * 4 + 1];
     }
+
     const gaddr view_context = at_copy(c, c->view_context);
+
     memcpy(&tx, G(view_context + 0xB0), 4);
     memcpy(&ty, G(view_context + 0xB4), 4);
+
     if (!(tx > 0.05f && tx < 10.0f)) {
         tx = 0.63f;
     }
+
     if (!(ty > 0.05f && ty < 10.0f)) {
         ty = tx * 0.756f;
     }
@@ -210,48 +218,63 @@ static void mark_drawn_mobys(const Copy* c, gaddr first, int count) {
      * the player's Field of View open it, as Going Commando's: a moby at the sides of a picture wider
      * than 4:3 is drawn, and makes its effects, as on a wider console picture. */
     static const unsigned char* fix;
+
     if (!fix) {
         fix = openrac_game_fix("fix_wide_moby_effects");
     }
+
     const float opened = *fix ? openrac_game_view_opened() : 1.0f;
+
     tx *= *fix ? openrac_game_picture_wider() * opened : 1.0f;
     ty *= opened;
     const float kx = sqrtf(1.0f + tx * tx), ky = sqrtf(1.0f + ty * ty);
     const gaddr end = first + (gaddr)count * 0x100u;
     const int max_distance = GREF(int, at_copy(c, c->moby_max_distance));
     const uint8_t* groups = G(at_copy(c, c->moby_groups));
+
     if (first == 0 || first >= 0x02000000u) {
         return;
     }
+
     for (gaddr m = first; (count < 0 || m != end) && m - first < 0x100u * 4096u; m += 0x100) {
         uint8_t* b = G(m);
         const int8_t state = (int8_t)b[0x20];
+
         if (state == -1) {
             break;
         }
+
         if (state < 0) {
             continue;
         }
+
         int drawn = (b[0x36] & groups[b[0x37]]) != 0 && (*(uint16_t*)(b + 0x34) & 0x81) == 0
                     && b[0x23] >= 8;
+
         if (drawn) {
             float sphere[4];
+
             memcpy(sphere, b, sizeof(sphere));
             const float r = sphere[3] / 1024.0f;
+
             const float d[3] =
                 {sphere[0] / 1024.0f - eye[0],
                  sphere[1] / 1024.0f - eye[1],
                  sphere[2] / 1024.0f - eye[2]};
             int distance = *(int16_t*)(b + 0x32);
+
             if (distance > max_distance) {
                 distance = max_distance;
             }
+
             const float z = d[0] * rows[0] + d[1] * rows[1] + d[2] * rows[2];
             const float x = d[0] * rows[4] + d[1] * rows[5] + d[2] * rows[6];
             const float y = d[0] * rows[8] + d[1] * rows[9] + d[2] * rows[10];
+
             drawn = z <= (float)distance && z + r > 32.0f / 1024.0f && fabsf(x) - r * kx <= tx * z
                     && fabsf(y) - r * ky <= ty * z;
         }
+
         b[0x31] = (uint8_t)(drawn ? 1 : 0);
     }
 }
@@ -261,9 +284,11 @@ static void mark_drawn_mobys(const Copy* c, gaddr first, int count) {
 static void moby_proc(const Copy* c, gaddr list, int count) {
     mark_drawn_mobys(c, list, count);
     anchor(c);
+
     if (count < 0) {
         openrac_frame_world_mobys();
     }
+
     openrac_game_draw(OPENRAC_DRAW_MOBYS);
     openrac_frame_mobys(list, count);
 }
@@ -356,16 +381,21 @@ int func_003CA608__frontbin(int a0, int a1) {
 int rac3_part_proc(gaddr pool_word, gaddr highest_word, gaddr table) {
     const gaddr pool = GREF(gaddr, pool_word);
     const int highest = GREF(int, highest_word);
+
     if (pool == 0 || pool >= 0x01FE0000u) {
         return 0;
     }
+
     for (int i = 0; i <= highest && i < 2048; ++i) {
         const gaddr at = pool + (gaddr)i * 0x40;
         const uint8_t* r = G(at);
+
         if ((r[1] & 0x80) != 0) {
             continue;
         }
+
         uint64_t entry;
+
         memcpy(&entry, G(table + (gaddr)r[2] * 8), 8);
         openrac_game_particle(
             r,
@@ -375,6 +405,7 @@ int rac3_part_proc(gaddr pool_word, gaddr highest_word, gaddr table) {
             0x80000000u | ((at >> 6) & 0x7FFFFu) << 8 | r[0]
         );
     }
+
     return 0;
 }
 
@@ -411,6 +442,7 @@ void func_L01_004C5B90__game(int reg, unsigned long long value);
 void func_L01_004C5B90(int reg, unsigned long long value) {
     const gaddr list = at_copy(&kVeldin, kVeldin.list_pointer);
     const gaddr before = GREF(gaddr, list);
+
     func_L01_004C5B90__game(reg, value);
     rac3_effect_state_set(&s_effects, list, before, GREF(gaddr, list), reg, value);
 }
@@ -421,6 +453,7 @@ int rac3_flat_box_blend(void) {
     if (s_effects.list == 0) {
         return -1;
     }
+
     return rac3_effect_fill_blend(&s_effects, s_effects.list, GREF(gaddr, s_effects.list));
 }
 
@@ -430,6 +463,7 @@ void func_L01_00403440__game(int view);
 
 void func_L01_00403440(int view) {
     const gaddr list = at_copy(&kVeldin, kVeldin.list_pointer);
+
     rac3_effect_state_open(&s_effects, list, GREF(gaddr, list));
     func_L01_00403440__game(view);
     rac3_effect_state_close(&s_effects);
@@ -450,12 +484,14 @@ void func_L01_00407588__game(void);
 void func_L01_00407588(void) {
     const gaddr list = at_copy(&kVeldin, kVeldin.list_pointer);
     const gaddr before = GREF(gaddr, list);
+
     func_L01_00407588__game();
     rac3_effect_state_advance(&s_effects, list, before, GREF(gaddr, list));
 }
 
 static float context_float(gaddr offset) {
     float v;
+
     memcpy(&v, G(at_copy(&kVeldin, kVeldin.view_context) + offset), sizeof v);
     return v;
 }
@@ -466,9 +502,11 @@ static unsigned s_strip_count[4];
 
 static void strip_traced(int outcome) {
     static int on = -1;
+
     if (on < 0) {
         on = openrac_env_string("OPENRAC_RAC3_STRIP_TRACE") != NULL;
     }
+
     if (on && (++s_strip_count[outcome] & 0xFFu) == 0) {
         fprintf(
             stderr,
@@ -485,18 +523,24 @@ static int strip_native(int count, int positions, int colours, int uvs, gaddr li
     if (count < 3 || count > (int)OPENRAC_STRIP_MOST_VERTICES || !openrac_frame_native()) {
         return 0;
     }
+
     openrac_frame_strip_desc d;
+
     memset(&d, 0, sizeof d);
     uint64_t tex0 = 0;
+
     if (!rac3_effect_strip_material(&s_effects, list, GREF(gaddr, list), &d.material, &tex0)) {
         strip_traced(1);
         return 0;
     }
+
     if (!rac3_effect_image(tex0, &d.image)) {
         strip_traced(2);
         return 0;
     }
+
     const gaddr context = at_copy(&kVeldin, kVeldin.view_context);
+
     d.count = (uint32_t)count;
     d.position = (const float*)G((gaddr)positions);
     d.st = (const float*)G((gaddr)uvs);
@@ -513,16 +557,21 @@ static int strip_native(int count, int positions, int colours, int uvs, gaddr li
                    | (GREF(uint32_t, context + 0x258) & 0xFFu) << 16;
     anchor_at(list);
     const int taken = openrac_frame_strip(&d);
+
     strip_traced(taken ? 0 : 3);
+
     return taken;
 }
 
 void func_L01_00408AAC(int count, int positions, int colours, int uvs, int flag) {
     const gaddr list = at_copy(&kVeldin, kVeldin.list_pointer);
+
     if (strip_native(count, positions, colours, uvs, list)) {
         return;
     }
+
     const gaddr before = GREF(gaddr, list);
+
     func_L01_00408AAC__game(count, positions, colours, uvs, flag);
     rac3_effect_state_advance(&s_effects, list, before, GREF(gaddr, list));
 }
@@ -531,6 +580,7 @@ void func_L01_00408AAC(int count, int positions, int colours, int uvs, int flag)
  * on, to compare the two in one program (docs/port/DEBUGGING.md). */
 static int masks_skipped(void) {
     const char* list = openrac_env_string("OPENRAC_UI_SKIP");
+
     return list != NULL && strstr(list, "rac3_effect_masks") != NULL;
 }
 
@@ -540,17 +590,21 @@ static int masks_skipped(void) {
 static int draw_mask(const openrac_game_quad* q, gaddr list) {
     const rac3_quad_words words = {q->clamp, q->tex0, q->tex1, q->alpha};
     openrac_game_material_quad m;
+
     memset(&m, 0, sizeof(m));
+
     if (!rac3_effect_mask_material(&s_effects, list, GREF(gaddr, list), &words, &m.material)
         || !rac3_effect_image(q->tex0, &m.image) || masks_skipped()) {
         return 0;
     }
+
     memcpy(m.corner, q->corner, sizeof(m.corner));
     memcpy(m.rgba, q->rgba, sizeof(m.rgba));
     memcpy(m.st, q->st, sizeof(m.st));
     m.id = q->id;
     m.parent = q->parent;
     m.attachment = q->attachment;
+
     return openrac_game_material_effect_quad(&m);
 }
 
@@ -573,14 +627,18 @@ gaddr rac3_loading_state(void); /* loading.c */
  * paging records names its blocks. */
 static void flight_picture(openrac_game_quad* q) {
     const gaddr state = rac3_loading_state();
+
     if (state == 0 || q->tex0 == 0 || GREF(uint64_t, state + 8u) != q->tex0) {
         return;
     }
+
     const gaddr picture = GREF(gaddr, state);
     const uint32_t width = 1u << ((q->tex0 >> 26) & 0xFu), height = 1u << ((q->tex0 >> 30) & 0xFu);
+
     if (picture < 0x00100000u || picture + 0x420u + width * height > openrac_guest_ram_size) {
         return;
     }
+
     q->clut = picture + 0x20u;
     q->pixels = picture + 0x420u;
     q->source = 1;
@@ -589,19 +647,25 @@ static void flight_picture(openrac_game_quad* q) {
 void rac3_world_quad(gaddr record, gaddr matrix, gaddr uploads, gaddr records, gaddr list) {
     const uint8_t* r = G(record);
     openrac_game_quad q;
+
     memset(&q, 0, sizeof(q));
     memcpy(q.corner, r, sizeof(q.corner));
+
     if (matrix != 0) {
         float m[16];
+
         memcpy(m, G(matrix), sizeof(m));
+
         for (int k = 0; k < 4; ++k) {
             const float x = q.corner[k][0], y = q.corner[k][1], z = q.corner[k][2],
                         w = q.corner[k][3];
+
             for (int i = 0; i < 4; ++i) {
                 q.corner[k][i] = x * m[i] + y * m[4 + i] + z * m[8 + i] + w * m[12 + i];
             }
         }
     }
+
     memcpy(q.rgba, r + 0x40, sizeof(q.rgba));
     memcpy(q.st, r + 0x50, sizeof(q.st));
     memcpy(&q.clamp, r + 0x70, 8);
@@ -612,6 +676,7 @@ void rac3_world_quad(gaddr record, gaddr matrix, gaddr uploads, gaddr records, g
      * 8-bit images, as the quad's pixels are); only a texture that table does not name (the frame
      * buffer's, a picture) is looked for in the paging records by the blocks its TEX0 names. */
     openrac_game_ui_image image;
+
     if (rac3_effect_image(q.tex0, &image) && image.bits == 8) {
         q.pixels = image.pixels;
         q.clut = image.palette;
@@ -619,7 +684,9 @@ void rac3_world_quad(gaddr record, gaddr matrix, gaddr uploads, gaddr records, g
     } else {
         q.source = openrac_effect_texture(q.tex0, GREF(int, uploads), records, &q.pixels, &q.clut);
     }
+
     flight_picture(&q);
+
     /* A draw callback's quad: its owner (the callback's argument, a moby whose body the quad may sit
      * on: frontend scene_effects.cpp), and an id that is the same from one tick to the next while the
      * callback draws the same quads (its function, its argument and the quad's place in what it
@@ -628,9 +695,11 @@ void rac3_world_quad(gaddr record, gaddr matrix, gaddr uploads, gaddr records, g
         q.parent = rac3_draw_owner;
         uint32_t h = 2166136261u;
         const uint32_t words[3] = {rac3_draw_callback, rac3_draw_owner, rac3_draw_ordinal++};
+
         for (int i = 0; i < 3; ++i) {
             h = (h ^ words[i]) * 16777619u;
         }
+
         q.id = 0x40000000u | (h & 0x3FFFFFFFu);
     } else if (s_trail_record != 0) {
         /* A puff of the ship's trail: its record's place is the same from one tick to the next
@@ -638,14 +707,17 @@ void rac3_world_quad(gaddr record, gaddr matrix, gaddr uploads, gaddr records, g
          * kMaximumEffectStep). */
         q.id = 0x20000000u | ((s_trail_record >> 4) & 0x1FFFFFFFu);
     }
+
     if (!draw_mask(&q, list)) {
         openrac_game_effect_quad(&q);
         const uint32_t marker = openrac_game_effect_quad_marker();
+
         if (marker != 0) {
             anchor_at(list);
             openrac_frame_effect_quad(marker);
         }
     }
+
     rac3_effect_state_quad(&s_effects);
 }
 
@@ -657,6 +729,7 @@ int func_L01_00407E28(int a0, int a1) {
         VELDIN(TEXTURE_RECORDS),
         at_copy(&kVeldin, kVeldin.list_pointer)
     );
+
     return 0;
 }
 
@@ -692,6 +765,7 @@ void func_003D3158(int a0, int a1, int a2, int a3) {
 void func_003A7EF8(gaddr a0) {
     const gaddr outer = rac3_draw_owner, outer_callback = rac3_draw_callback;
     const unsigned outer_ordinal = rac3_draw_ordinal;
+
     rac3_draw_owner = a0;
     rac3_draw_callback = 0; /* no callback runner's function: the ids are the ship's alone */
     rac3_draw_ordinal = 0;
@@ -712,6 +786,7 @@ void func_003A7EF8(gaddr a0) {
 void func_003A6B90(gaddr a0) {
     const gaddr outer = rac3_draw_owner, outer_callback = rac3_draw_callback;
     const unsigned outer_ordinal = rac3_draw_ordinal;
+
     rac3_draw_owner = a0;
     rac3_draw_callback = 0; /* no callback runner's function: the ids are the ship's alone */
     rac3_draw_ordinal = 0;
@@ -726,6 +801,7 @@ void func_003A6B90(gaddr a0) {
 void func_L01_004AD768(gaddr a0) {
     const gaddr outer = rac3_draw_owner, outer_callback = rac3_draw_callback;
     const unsigned outer_ordinal = rac3_draw_ordinal;
+
     rac3_draw_owner = a0;
     rac3_draw_callback = 0;
     rac3_draw_ordinal = 0;
@@ -749,6 +825,7 @@ void func_L01_004AD768(gaddr a0) {
 void func_003D98C0(gaddr a0, int a1, int a2, int a3, float a4, float a5, float a6) {
     const gaddr outer = s_trail_record;
     const gaddr pool = GREF(gaddr, TRAIL_POOL);
+
     s_trail_record = rac3_draw_owner == 0 && pool != 0 && a0 >= pool
                              && a0 < pool + TRAIL_RECORDS * TRAIL_RECORD_SIZE
                          ? a0
@@ -764,6 +841,7 @@ void func_003D98C0(gaddr a0, int a1, int a2, int a3, float a4, float a5, float a
 void func_L01_004B04D8(gaddr a0) {
     const gaddr outer = rac3_draw_owner, outer_callback = rac3_draw_callback;
     const unsigned outer_ordinal = rac3_draw_ordinal;
+
     rac3_draw_owner = a0;
     rac3_draw_callback = 0;
     rac3_draw_ordinal = 0;

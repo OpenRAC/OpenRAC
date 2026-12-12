@@ -119,14 +119,18 @@ int rac3_level_mode(uint32_t* mode); /* tools.c */
 
 static int phase(int32_t* level) {
     int32_t ignored;
+
     if (level == NULL) {
         level = &ignored;
     }
+
     const int loaded = openrac_game_loaded_overlay();
     uint32_t mode = 0;
+
     if (loaded > 0 && loaded < LEVELS && rac3_level_names[loaded] != NULL
         && rac3_level_mode(&mode)) {
         *level = loaded;
+
         switch (mode) {
             case 0:
                 return GREF(gaddr, HERO_MOBY) != 0 ? OPENRAC_GAME_PHASE_PLAYING
@@ -139,18 +143,22 @@ static int phase(int32_t* level) {
                 return OPENRAC_GAME_PHASE_MENU;
         }
     }
+
     if (loaded < 0 || loaded >= LEVELS || rac3_level_names[loaded] == NULL) {
         /* The boot program or frontbin. */
         if (GREF(int32_t, FRONT_END_MODE) == FRONT_END_LOADING) {
             const int32_t next = GREF(int32_t, LEVEL_NEXT);
+
             *level = next > 0 && next < LEVELS && rac3_level_names[next] != NULL ? next : -1;
             return OPENRAC_GAME_PHASE_LOADING;
         }
+
         *level = -1;
         return OPENRAC_GAME_PHASE_FRONT_END;
     }
     /* A level without a known mode word (the multiplayer maps'). */
     *level = loaded;
+
     return GREF(gaddr, HERO_MOBY) != 0 ? OPENRAC_GAME_PHASE_PLAYING : OPENRAC_GAME_PHASE_LOADING;
 }
 
@@ -190,6 +198,7 @@ enum {
 /* A story level's program runs (the multiplayer maps have no table here yet). */
 static int in_level(void) {
     const int loaded = openrac_game_loaded_overlay();
+
     return loaded >= 1 && loaded <= 36 && rac3_level_names[loaded] != NULL;
 }
 
@@ -201,6 +210,7 @@ static int moby_table(gaddr* base, gaddr* dynamic, gaddr* end) {
     if (!in_level()) {
         return 0;
     }
+
     *base = GREF(gaddr, MOBY_BASE);
     *dynamic = GREF(gaddr, MOBY_DYNAMIC);
     *end = GREF(gaddr, MOBY_END);
@@ -210,19 +220,24 @@ static int moby_table(gaddr* base, gaddr* dynamic, gaddr* end) {
 
 static gaddr moby_at(int32_t slot) {
     gaddr base, dynamic, end;
+
     if (slot < 0 || !moby_table(&base, &dynamic, &end)) {
         return 0;
     }
+
     const gaddr m = base + (gaddr)slot * MOBY_SIZE;
+
     return m < end && GREF(uint8_t, m + MOBY_STATE) < 0x80 ? m : 0;
 }
 
 static int32_t slot_of(gaddr moby) {
     gaddr base, dynamic, end;
+
     if (moby == 0 || !moby_table(&base, &dynamic, &end) || moby < base || moby >= end
         || (moby - base) % MOBY_SIZE != 0) {
         return -1;
     }
+
     return (int32_t)((moby - base) / MOBY_SIZE);
 }
 
@@ -233,25 +248,32 @@ static int32_t moby_key(gaddr moby, gaddr dynamic) {
 
 static int mobys(openrac_game_moby_state* out, int max) {
     gaddr base, dynamic, end;
+
     if (!moby_table(&base, &dynamic, &end)) {
         return 0;
     }
+
     int n = 0;
+
     for (gaddr m = base; m < end; m += MOBY_SIZE) {
         if (GREF(uint8_t, m + MOBY_STATE) >= 0x80) {
             continue;
         }
+
         if (out != NULL && n < max) {
             openrac_game_moby_state* s = &out[n];
+
             s->slot = (int32_t)((m - base) / MOBY_SIZE);
             s->key = moby_key(m, dynamic);
             s->oclass = GREF(int16_t, m + MOBY_OCLASS);
             s->flags = GREF(uint16_t, m + MOBY_FLAGS);
             s->state = GREF(uint8_t, m + MOBY_STATE);
+
             for (unsigned i = 0; i < 3; ++i) {
                 s->position[i] = GREF(float, m + MOBY_POS + 4u * i);
                 s->rotation[i] = GREF(float, m + MOBY_ROT + 4u * i);
             }
+
             s->scale = GREF(float, m + MOBY_SCALE);
             s->seq = GREF(uint8_t, m + MOBY_TARGET_SEQ);
             s->frame = GREF(uint8_t, m + MOBY_FRAME);
@@ -259,21 +281,26 @@ static int mobys(openrac_game_moby_state* out, int max) {
             s->anim_time = GREF(float, m + MOBY_ANIM_TIME);
             s->anim_speed = GREF(float, m + MOBY_ANIM_SPEED);
         }
+
         ++n;
     }
+
     return n;
 }
 
 static int32_t moby_slot(int32_t key) {
     gaddr base, dynamic, end;
+
     if (key < 0 || !moby_table(&base, &dynamic, &end)) {
         return -1;
     }
+
     for (gaddr m = base; m < dynamic; m += MOBY_SIZE) {
         if (GREF(uint8_t, m + MOBY_STATE) < 0x80 && GREF(int16_t, m + MOBY_UID) == key) {
             return (int32_t)((m - base) / MOBY_SIZE);
         }
     }
+
     return -1;
 }
 
@@ -282,10 +309,12 @@ static void moby_pose(gaddr moby, const openrac_game_pose* pose) {
     if (slot_of(moby) < 0) {
         return;
     }
+
     for (unsigned i = 0; i < 3; ++i) {
         GREF(float, moby + MOBY_POS + 4u * i) = pose->position[i];
         GREF(float, moby + MOBY_ROT + 4u * i) = pose->rotation[i];
     }
+
     if (pose->scale > 0.0f) {
         GREF(float, moby + MOBY_SCALE) = pose->scale;
     }
@@ -311,11 +340,14 @@ static struct {
 
 static void follow_motion(void) {
     const gaddr moby = hero_moby();
+
     if (moby == 0) {
         motion.valid = 0;
         return;
     }
+
     const float* now = (const float*)G(moby + MOBY_POS);
+
     if (motion.valid && motion.loads == rac3_program_loads()) {
         for (unsigned i = 0; i < 3; ++i) {
             motion.velocity[i] = (now[i] - motion.last[i]) * (float)openrac_game.frame_rate;
@@ -323,6 +355,7 @@ static void follow_motion(void) {
     } else {
         memset(motion.velocity, 0, sizeof motion.velocity);
     }
+
     memcpy(motion.last, now, sizeof motion.last);
     motion.loads = rac3_program_loads();
     motion.valid = 1;
@@ -330,25 +363,32 @@ static void follow_motion(void) {
 
 static int hero_pose(openrac_game_pose* out) {
     const gaddr moby = hero_moby();
+
     if (moby == 0) {
         return 0;
     }
+
     out->level = openrac_game_loaded_overlay();
+
     for (unsigned i = 0; i < 3; ++i) {
         out->position[i] = GREF(float, moby + MOBY_POS + 4u * i);
         out->rotation[i] = GREF(float, moby + MOBY_ROT + 4u * i);
         out->velocity[i] = motion.valid ? motion.velocity[i] : 0.0f;
     }
+
     out->scale = GREF(float, moby + MOBY_SCALE);
     out->state = GREF(int32_t, HERO_STATE);
     out->health = GREF(int32_t, HERO_HEALTH);
     const int32_t held = GREF(int32_t, HELD_ITEM);
+
     out->item = held > 0 ? held : -1;
     /* A blend: the seq is 0xFF, the target the new one (Going Commando's). */
     const uint8_t seq = GREF(uint8_t, moby + MOBY_SEQ);
     const uint8_t target = GREF(uint8_t, moby + MOBY_TARGET_SEQ);
+
     out->seq = target;
     out->next_frame = GREF(uint8_t, moby + MOBY_NEXT_FRAME);
+
     if (seq != target) {
         out->frame = out->next_frame;
         out->anim_time = 0.0f;
@@ -358,7 +398,9 @@ static int hero_pose(openrac_game_pose* out) {
         out->anim_time = GREF(float, moby + MOBY_ANIM_TIME);
         out->flags = 0;
     }
+
     out->anim_speed = GREF(float, moby + MOBY_ANIM_SPEED);
+
     return 1;
 }
 
@@ -380,10 +422,13 @@ static int known_level(int level) {
 static int start(int level, const uint8_t* save, uint32_t size) {
     (void)size;
     int32_t ignored;
+
     if (save != NULL || phase(&ignored) != OPENRAC_GAME_PHASE_FRONT_END) {
         return 0;
     }
+
     const int to = level <= 0 ? 1 : level;
+
     return known_level(to) && rac3_start_level(to);
 }
 
@@ -392,6 +437,7 @@ static int travel(int level) {
     if (!in_level() || !known_level(level)) {
         return 0;
     }
+
     return rac3_start_level(level);
 }
 
@@ -422,6 +468,7 @@ static void (*g_previous_frame)(unsigned frame);
 static void play_frame(unsigned frame) {
     follow_motion();
     play_trace(frame);
+
     if (g_previous_frame != NULL) {
         g_previous_frame(frame);
     }
@@ -486,19 +533,26 @@ static void play_trace(unsigned frame) {
     static unsigned travel_after = 600u;
     static uint32_t last_loads = 0xFFFFFFFFu;
     static unsigned played;
+
     if (on < 0) {
         const char* v = openrac_env_string("OPENRAC_PLAY_TRACE");
+
         on = v != NULL && *v != '\0';
         const char* t = on ? strstr(v, "travel=") : NULL;
+
         travel_to = t != NULL ? atoi(t + 7) : -1;
         const char* at = t != NULL ? strchr(t, '@') : NULL;
+
         travel_after = at != NULL ? (unsigned)atoi(at + 1) : 600u;
     }
+
     if (!on) {
         return;
     }
+
     int32_t level = -1;
     const int p = phase(&level);
+
     if (p != last_phase || level != last_level || loads() != last_loads) {
         fprintf(stderr, "PTRACE %u phase %d level %d loads %u\n", frame, p, (int)level, loads());
         last_phase = p;
@@ -506,12 +560,16 @@ static void play_trace(unsigned frame) {
         last_loads = loads();
         played = 0;
     }
+
     if (p != OPENRAC_GAME_PHASE_PLAYING) {
         return;
     }
+
     ++played;
+
     if (played % 120u == 1u) {
         openrac_game_pose pose;
+
         if (hero_pose(&pose)) {
             fprintf(
                 stderr,
@@ -533,8 +591,10 @@ static void play_trace(unsigned frame) {
                 (double)pose.velocity[2]
             );
         }
+
         openrac_game_moby_state first;
         const int n = mobys(&first, 1);
+
         fprintf(
             stderr,
             "PTRACE %u mobys %d hero slot %d first slot %d key %d class %d at %.2f %.2f %.2f "
@@ -551,6 +611,7 @@ static void play_trace(unsigned frame) {
             (int)bolts(0)
         );
     }
+
     if (travel_to > 0 && played == travel_after) {
         fprintf(stderr, "PTRACE %u travel %d: %d\n", frame, travel_to, travel(travel_to));
         travel_to = -1;

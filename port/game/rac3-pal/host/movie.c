@@ -87,14 +87,17 @@ static MovieList boot_list(void) {
          func_003A9AF8,
          func_0038A8F8,
          func_0038A798};
+
     return m;
 }
 
 static MovieList frontbin_list(void) {
     MovieList m = boot_list();
+
     m.frame_start = fb_frame_start;
     m.subtitles = fb_subtitles;
     m.press_start = func_0038A3B8__frontbin;
+
     return m;
 }
 
@@ -118,6 +121,7 @@ static MovieList level_list(void) {
          level_frame_start,
          level_subtitles,
          level_press_start};
+
     return m;
 }
 
@@ -139,31 +143,39 @@ static int make_backdrop(const uint8_t* from, int lines) {
     static int sums[BACKDROP_HEIGHT][BACKDROP_WIDTH][3];
     static int pass[BACKDROP_HEIGHT][BACKDROP_WIDTH][3];
     const int rows = (lines + BACKDROP_SHRINK - 1) / BACKDROP_SHRINK;
+
     for (int y = 0; y < rows; ++y) {
         for (int x = 0; x < BACKDROP_WIDTH; ++x) {
             int c[3] = {0, 0, 0}, n = 0;
+
             for (int py = y * BACKDROP_SHRINK; py < (y + 1) * BACKDROP_SHRINK && py < lines; ++py) {
                 const uint8_t* p = from + ((size_t)py * 512u + (size_t)x * BACKDROP_SHRINK) * 4u;
+
                 for (int px = 0; px < BACKDROP_SHRINK; ++px, p += 4, ++n) {
                     c[0] += p[0], c[1] += p[1], c[2] += p[2];
                 }
             }
+
             for (int k = 0; k < 3; ++k) {
                 sums[y][x][k] = c[k] / n;
             }
         }
     }
+
     for (int round = 0; round < 3; ++round) {
         for (int y = 0; y < rows; ++y) {
             for (int x = 0; x < BACKDROP_WIDTH; ++x) {
                 const int l = x > 0 ? x - 1 : x, r = x + 1 < BACKDROP_WIDTH ? x + 1 : x;
+
                 for (int k = 0; k < 3; ++k) {
                     pass[y][x][k] = (sums[y][l][k] + sums[y][x][k] * 2 + sums[y][r][k]) / 4;
                 }
             }
         }
+
         for (int y = 0; y < rows; ++y) {
             const int u = y > 0 ? y - 1 : y, d = y + 1 < rows ? y + 1 : y;
+
             for (int x = 0; x < BACKDROP_WIDTH; ++x) {
                 for (int k = 0; k < 3; ++k) {
                     sums[y][x][k] = (pass[u][x][k] + pass[y][x][k] * 2 + pass[d][x][k]) / 4;
@@ -171,15 +183,19 @@ static int make_backdrop(const uint8_t* from, int lines) {
             }
         }
     }
+
     for (int y = 0; y < rows; ++y) {
         for (int x = 0; x < BACKDROP_WIDTH; ++x) {
             uint8_t* p = s_backdrop + ((size_t)y * BACKDROP_WIDTH + (size_t)x) * 4u;
+
             for (int k = 0; k < 3; ++k) {
                 p[k] = (uint8_t)(sums[y][x][k] * BACKDROP_LIGHT / 256);
             }
+
             p[3] = 0x80;
         }
     }
+
     return rows;
 }
 
@@ -188,13 +204,16 @@ static int make_backdrop(const uint8_t* from, int lines) {
  * a wider window its backdrop under it, across the whole window. */
 static void record_frame(gaddr cursor, const uint8_t* rgba, int width, int height) {
     openrac_frame_anchor(GREF(gaddr, cursor));
+
     if (width == 512 && openrac_game_picture_wider() > 1.001f) {
         const int rows = make_backdrop(rgba, height < 448 ? height : 448);
+
         openrac_frame_picture_set(MOVIE_BACKDROP, s_backdrop, BACKDROP_WIDTH, rows);
         openrac_frame_picture(
             MOVIE_BACKDROP, NULL, 0x80808080u, OPENRAC_BLEND_OPAQUE | OPENRAC_PICTURE_WHOLE
         );
     }
+
     openrac_frame_picture_set(MOVIE_PICTURE, rgba, width, height);
     openrac_frame_picture(MOVIE_PICTURE, NULL, 0x80808080u, OPENRAC_BLEND_OPAQUE);
 }
@@ -205,25 +224,33 @@ static uint32_t s_allocator;
 
 static void movie_overlay(const uint8_t* rgba, int width, int height) {
     const MovieList* m = &s_list;
+
     if (width <= 0 || height <= 0 || width > 512 || height > 448) {
         return;
     }
+
     const gaddr kept = GREF(gaddr, m->cursor);
     const gaddr list = GREF(gaddr, m->buffers + 4u * (uint32_t)GREF(int32_t, m->index));
+
     GREF(gaddr, m->cursor) = list;
+
     if (m->font_uploaded != 0) {
         GREF(uint32_t, GS_ALLOCATOR) = s_allocator;
         GREF(int32_t, m->font_uploaded) = GREF(int32_t, m->font_frame) + 1;
     }
+
     m->frame_start();
     record_frame(m->cursor, rgba, width, height);
     GREF(int32_t, m->blanks) += 1;
+
     if (GREF(int32_t, m->title_loop) != 0) {
         m->press_start();
     } else {
         m->subtitles();
     }
+
     const gaddr end = GREF(gaddr, m->cursor);
+
     GREF(uint32_t, end) = 0x70000000u; /* END */
     GREF(uint32_t, end + 4) = 0;
     GREF(uint64_t, end + 8) = 0;
@@ -241,6 +268,7 @@ int func_003AFC48(int a, int b, gaddr alloc, int channel, int flag) {
     (void)alloc;
     (void)flag;
     const MovieList m = boot_list();
+
     return play(&m, a, b, channel);
 }
 
@@ -250,6 +278,7 @@ int func_003AF890__frontbin(int a, int b, gaddr alloc, int channel, int flag) {
     (void)alloc;
     (void)flag;
     const MovieList m = frontbin_list();
+
     return play(&m, a, b, channel);
 }
 
@@ -261,5 +290,6 @@ int func_L01_004D28B0(int a, int b, gaddr alloc, int channel, int flag) {
     (void)alloc;
     (void)flag;
     const MovieList m = level_list();
+
     return play(&m, a, b, channel);
 }

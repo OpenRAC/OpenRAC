@@ -51,6 +51,7 @@ static void anchor_at(gaddr pointer) {
 /* A byte of the game's 0..255 from a word it keeps the value in. */
 static uint32_t byte_of(gaddr at) {
     const uint32_t v = GREF(uint32_t, at);
+
     return v > 0xFFu ? 0xFFu : v;
 }
 
@@ -58,6 +59,7 @@ int rac3_screen_glow(const Rac3Glow* glow) {
     GREF(int32_t, glow->word) = GLOW_ROOM;
     const gaddr tint = glow->word + TINT_OFFSET;
     openrac_screen_effect effect = {0};
+
     effect.kind = OPENRAC_SCREEN_GLOW;
     effect.tint = byte_of(tint) | byte_of(tint + 4u) << 8 | byte_of(tint + 8u) << 16
                   | byte_of(tint + 12u) << 24;
@@ -66,6 +68,7 @@ int rac3_screen_glow(const Rac3Glow* glow) {
     effect.blur = GREF(uint8_t, glow->twice) == 1 ? 1u : 0u;
     anchor_at(glow->list);
     openrac_frame_screen_effect(&effect);
+
     return 0;
 }
 
@@ -76,11 +79,13 @@ int rac3_screen_glow_end(const Rac3Glow* glow) {
 
 int rac3_screen_soften(gaddr list) {
     openrac_screen_effect effect = {0};
+
     effect.kind = OPENRAC_SCREEN_SOFTEN;
     effect.tint = FULL | FULL << 8 | FULL << 16 | FULL << 24;
     effect.strength = FULL;
     anchor_at(list);
     openrac_frame_screen_effect(&effect);
+
     return 0;
 }
 
@@ -94,16 +99,19 @@ static Rac3Glow levels_glow(void) {
         {OPENRAC_LDATA(1, kLevels.word),
          OPENRAC_LDATA(1, kLevels.twice),
          OPENRAC_LDATA(1, kLevels.list)};
+
     return g;
 }
 
 int func_L01_004DE670(void) {
     const Rac3Glow g = levels_glow();
+
     return rac3_screen_glow(&g);
 }
 
 int func_L01_004DE6F0(void) {
     const Rac3Glow g = levels_glow();
+
     return rac3_screen_glow_end(&g);
 }
 
@@ -162,17 +170,22 @@ int func_003D9260__frontbin(void) {
 
 long long rac3_frame_copy(int handle, gaddr cache, gaddr list) {
     const uint64_t kept = GREF(uint64_t, cache);
+
     /* A second ask in the same frame gets the copy already made. */
     if (kept != 0) {
         return (long long)kept;
     }
+
     const int large = handle == -1;
     const uint32_t at = (GREF(uint32_t, EFFECT_ALLOCATOR) + COPY_PAGE - 1u) & ~(COPY_PAGE - 1u);
+
     GREF(uint32_t, EFFECT_ALLOCATOR) = at + (large ? COPY_LARGE_BYTES : COPY_SMALL_BYTES);
     const uint64_t tex0 = (uint64_t)(at >> 8) | (large ? COPY_LARGE_TEX0 : COPY_SMALL_TEX0);
+
     GREF(uint64_t, cache) = tex0;
     anchor_at(list);
     openrac_frame_snapshot(rac3_frame_copy_picture(handle));
+
     return (long long)tex0;
 }
 

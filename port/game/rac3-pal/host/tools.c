@@ -155,6 +155,7 @@ static uint32_t level_mode_word(int level) {
 
 static int loaded_level(void) {
     const int level = openrac_game_loaded_overlay();
+
     return level >= 0 && level < RAC3_LEVELS && level_names[level] != NULL ? level : -1;
 }
 
@@ -173,10 +174,13 @@ int rac3_level_flight(void);
 
 int rac3_level_flight(void) {
     const int level = loaded_level();
+
     if (level < 1 || level > 36) {
         return -1;
     }
+
     const int32_t current = GREF(int32_t, LEVEL_CURRENT);
+
     return current >= 0 && current < RAC3_LEVELS && current != level ? 0 : -1;
 }
 
@@ -198,10 +202,13 @@ int rac3_level_mode(uint32_t* mode);
 int rac3_level_mode(uint32_t* mode) {
     const int level = loaded_level();
     const uint32_t word = level >= 0 ? level_mode_word(level) : 0;
+
     if (word == 0) {
         return 0;
     }
+
     *mode = GREF(uint32_t, word);
+
     return 1;
 }
 
@@ -209,9 +216,11 @@ static int hero_position(float xyz[3]) {
     if (loaded_level() < 0) {
         return 0;
     }
+
     for (int i = 0; i < 3; ++i) {
         xyz[i] = GREF(float, HERO_POSITION + 4u * (unsigned)i);
     }
+
     return 1;
 }
 
@@ -221,9 +230,11 @@ static int hero(float position[3], float rotation[3], int32_t* state) {
     if (loaded_level() < 0) {
         return 0;
     }
+
     memcpy(position, G(HERO_POSITION), 12);
     memcpy(rotation, G(HERO_ROTATION), 12);
     *state = GREF(int32_t, HERO_STATE);
+
     return 1;
 }
 
@@ -237,21 +248,27 @@ static int teleport(const float xyz[3]) {
     if (loaded_level() < 0) {
         return 0;
     }
+
     float move[4];
+
     for (int i = 0; i < 3; ++i) {
         move[i] = xyz[i] - GREF(float, HERO_POSITION + 4u * (unsigned)i);
     }
+
     move[3] = 0.0f;
     memcpy(G(HERO_POSITION), xyz, 12);
     const gaddr entry = CAMERA_ENTRY != 0 ? OPENRAC_LDATA(1, (gaddr)CAMERA_ENTRY) : 0;
     const gaddr camera = entry != 0 ? GREF(gaddr, entry + CAMERA_OBJECT) : 0;
+
     if (camera != 0 && HERO_CARRIED != 0 && GREF(int16_t, camera + CAMERA_MODE) == 0) {
         uint8_t carried[16];
+
         memcpy(carried, G(HERO_CARRIED), sizeof carried);
         memcpy(G(HERO_CARRIED), move, sizeof move);
         func_L01_003E4580((int)camera, (int)HERO_CARRIED);
         memcpy(G(HERO_CARRIED), carried, sizeof carried);
     }
+
     return 1;
 }
 
@@ -260,13 +277,16 @@ static int teleport(const float xyz[3]) {
 static void heal(void) {
     static int32_t full;
     const int32_t health = GREF(int32_t, HERO_HEALTH);
+
     if (loaded_level() < 0) {
         full = 0;
         return;
     }
+
     if (health > full) {
         full = health;
     }
+
     if (health > 0 && health < full) {
         GREF(int32_t, HERO_HEALTH) = full;
     }
@@ -282,14 +302,18 @@ static gaddr item_record(int id) {
  * of ammunition for one that takes any, as Going Commando's give does. */
 static int give_item(int id) {
     int changed = 0;
+
     if (GREF(uint8_t, ITEM_OWNED + (unsigned)id) == 0) {
         func_L01_00419188(id);
         changed = GREF(uint8_t, ITEM_OWNED + (unsigned)id) != 0;
     }
+
     const gaddr record = item_record(id);
+
     if (GREF(uint16_t, record + RECORD_AMMO_PRICE) != 0) {
         GREF(int32_t, ITEM_AMMO + 4u * (unsigned)id) = GREF(uint16_t, record + RECORD_AMMO_FULL);
     }
+
     return changed;
 }
 
@@ -302,9 +326,11 @@ static const int guns[] = {39,  119, 47, 127, 55,  135, 71, 87, 111, 63,
 
 static int give_guns(void) {
     int changed = 0;
+
     for (unsigned i = 0; i < sizeof guns / sizeof guns[0]; ++i) {
         changed += give_item(guns[i]);
     }
+
     return changed;
 }
 
@@ -313,17 +339,22 @@ static int give_guns(void) {
  * the upgrade's screen without playing to it. */
 static int give_experience(void) {
     int changed = 0;
+
     for (unsigned i = 0; i < sizeof guns / sizeof guns[0]; ++i) {
         const int id = guns[i];
+
         if (GREF(uint8_t, ITEM_OWNED + (unsigned)id) == 0) {
             continue;
         }
+
         const int32_t next = GREF(int32_t, item_record(id) + RECORD_NEXT_LEVEL);
+
         if (next > 0 && GREF(int32_t, ITEM_EXPERIENCE + 4u * (unsigned)id) < next << 5) {
             GREF(int32_t, ITEM_EXPERIENCE + 4u * (unsigned)id) = next << 5;
             ++changed;
         }
     }
+
     return changed;
 }
 
@@ -334,20 +365,26 @@ static int give(const char* what) {
     }
     /* The story levels, which have item_give and the item records (the mode word's levels). */
     const int level = loaded_level();
+
     if (level < 0 || level_mode_word(level) == 0 || level > 36) {
         return 0;
     }
+
     if (strcmp(what, "all") == 0 || strcmp(what, "weapons") == 0) {
         return give_guns();
     }
+
     if (strcmp(what, "xp") == 0) {
         return give_experience();
     }
+
     char* end = NULL;
     const long id = strtol(what, &end, 0);
+
     if (end == what || *end != '\0' || id <= 0 || id >= ITEMS) {
         return -1;
     }
+
     return give_item((int)id);
 }
 
@@ -367,16 +404,21 @@ static int state_json(char* out, int size) {
         (int)GREF(int32_t, LEVEL_CURRENT)
     );
     const int level = loaded_level();
+
     if (level < 0 && at < size) {
         at += snprintf(
             out + at, (size_t)(size - at), ",\"level_next\":%d", (int)GREF(int32_t, BOOT_LEVEL_NEXT)
         );
     }
+
     uint32_t mode = 0;
+
     if (rac3_level_mode(&mode) && at < size) {
         at += snprintf(out + at, (size_t)(size - at), ",\"level_mode\":%d", (int)mode);
     }
+
     float xyz[3];
+
     if (hero_position(xyz) && at < size) {
         at += snprintf(
             out + at,
@@ -387,6 +429,7 @@ static int state_json(char* out, int size) {
             (double)xyz[2]
         );
     }
+
     if (level >= 0 && at < size) {
         at += snprintf(
             out + at,
@@ -400,18 +443,23 @@ static int state_json(char* out, int size) {
             (int)GREF(int32_t, EQUIPPED_GUN)
         );
         int first = 1;
+
         for (int id = 1; id < ITEMS && at < size - 16; ++id) {
             if (GREF(uint8_t, ITEM_OWNED + (unsigned)id) != 0) {
                 at += snprintf(out + at, (size_t)(size - at), "%s%d", first ? "" : ",", id);
                 first = 0;
             }
         }
+
         if (at < size - 16) {
             at += snprintf(out + at, (size_t)(size - at), "],\"ammo\":{");
         }
+
         first = 1;
+
         for (int id = 1; id < ITEMS && at < size - 24; ++id) {
             const int ammo = GREF(int32_t, ITEM_AMMO + 4u * (unsigned)id);
+
             if (ammo != 0 && GREF(uint8_t, ITEM_OWNED + (unsigned)id) != 0) {
                 at += snprintf(
                     out + at, (size_t)(size - at), "%s\"%d\":%d", first ? "" : ",", id, ammo
@@ -419,10 +467,12 @@ static int state_json(char* out, int size) {
                 first = 0;
             }
         }
+
         if (at < size - 1) {
             at += snprintf(out + at, (size_t)(size - at), "}");
         }
     }
+
     return at < size ? at : size - 1;
 }
 
@@ -437,9 +487,11 @@ static int state_json(char* out, int size) {
 
 static int skip_buttons(void) {
     uint32_t mode = 0;
+
     if (!rac3_level_mode(&mode)) {
         return 0;
     }
+
     return mode == MODE_SCENE || mode == MODE_LANDING ? BUTTON_START : 0;
 }
 
@@ -480,9 +532,9 @@ static openrac_front_end front_end = {
 
 /* From crt0 (entry.c), not a constructor: the game is a static library, and nothing else names this
  * file, so a constructor here is dropped with it at the link. */
-void rac3_loading_skip(void);   /* host/loading.c */
+void rac3_loading_skip(void);    /* host/loading.c */
 void rac3_loading_install(void); /* host/loading.c */
-gaddr rac3_language_word(void); /* host/options.c */
+gaddr rac3_language_word(void);  /* host/options.c */
 int rac3_touch(const char** context, const char* hints[OPENRAC_TOUCH_HINTS_MAX]); /* host/touch.c */
 
 void rac3_install_tools(void) {

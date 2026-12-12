@@ -83,12 +83,14 @@ void rac3_mp_run(void) {
     mp_openrac_game_register_functions();
     rac3_program_set_overlay(OPENRAC_OVERLAY_EXE);
     const uint32_t entry = rac3_exec_load_program("I5BOOTN.ELF");
+
     if (entry != RAC3_MADDR(0x00192D18u)) {
         fprintf(
             stderr, "rac3: I5BOOTN.ELF's game starts at 0x%08x, not this disc's 0x00192d18\n", entry
         );
         exit(1);
     }
+
     rac3_exec_write_arguments(MP_ARGUMENTS);
     mp_func_00192D18();
 }
@@ -96,6 +98,7 @@ void rac3_mp_run(void) {
 /* crt0's user-mode steps (the port owns the thread, the stack and the heap). */
 int mp_func_00192D18(void) {
     uint32_t argc;
+
     mp_func_0012CFD0();  /* _InitSys */
     mp_func_001264E0(0); /* FlushCache(0) */
     memcpy(&argc, G(MP_ARGUMENTS), sizeof argc);
@@ -116,12 +119,16 @@ void mp_func_0012D318(unsigned int path, int argc, unsigned int argv) {
  * mp_maps.c, render.c's level 39 copies). */
 unsigned int mp_func_00192F68(void) {
     const int level = GREF(int32_t, MP_LEVEL);
+
     rac3_program_set_range(MP_GP, MP_PROGRAMS_LOW, MP_PROGRAMS_HIGH);
+
     if (level >= 39 && level <= MP_MAPS_LAST) {
         rac3_program_keep_level(level, MP_PROGRAM_BUFFER);
     }
+
     const unsigned int entry = mp_func_00192F68__game();
     int overlay = OPENRAC_OVERLAY_EXE;
+
     if (entry == MP_MENU_ENTRY) {
         overlay = 39;
     } else if (level >= MP_MAPS_FIRST && level <= MP_MAPS_LAST
@@ -134,8 +141,10 @@ unsigned int mp_func_00192F68(void) {
             entry
         );
     }
+
     rac3_program_set_overlay(overlay);
     fprintf(stderr, "[info] rac3: multiplayer: next program %d, entry 0x%08x\n", overlay, entry);
+
     return entry;
 }
 
@@ -338,6 +347,7 @@ int mp_func_00120048(unsigned int buffer, unsigned int format, ...) {
     va_start(args, format);
     n = openrac_guest_vsprintf(buffer, (const char*)G(format), args);
     va_end(args);
+
     return n;
 }
 

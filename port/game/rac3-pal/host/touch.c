@@ -42,15 +42,19 @@ static int grinding(int state) {
 
 static const char* play_context(void) {
     const int state = GREF(int32_t, HERO_STATE);
+
     if (swimming(state)) {
         return "swim";
     }
+
     if (grinding(state)) {
         return "grind";
     }
+
     if (GREF(int32_t, HERO_HEALTH) <= 0) {
         return "default"; /* dying: no strafe button, so its toggle lets go */
     }
+
     return "foot";
 }
 
@@ -58,10 +62,12 @@ int rac3_touch(const char** context, const char* hints[OPENRAC_TOUCH_HINTS_MAX])
     (void)hints;
     const int level = openrac_game_loaded_overlay();
     uint32_t mode = 0;
+
     if (level <= 0 || level >= STORY_LEVELS || !rac3_level_mode(&mode)) {
         *context = "front_end";
         return 0;
     }
+
     switch (mode) {
         case MODE_PLAY:
             *context = play_context();
@@ -79,5 +85,6 @@ int rac3_touch(const char** context, const char* hints[OPENRAC_TOUCH_HINTS_MAX])
             *context = "cutscene";
             break;
     }
+
     return 0;
 }

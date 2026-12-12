@@ -58,6 +58,7 @@ static int unbounded_point(const float* p) {
 /* The bounding sphere (+0x00 centre, +0x0C radius) is not finite. */
 static int unbounded(gaddr m) {
     const float* sphere = (const float*)G(m);
+
     return unbounded_point(sphere) || !isfinite(sphere[3]);
 }
 
@@ -73,6 +74,7 @@ static void skip_unbounded_mobys(void) {
         || count < 0) {
         return;
     }
+
     for (gaddr m = first; m < end; m += MOBY_SIZE) {
         /* Only a moby the query would test: one with collision. */
         if (GREF(uint32_t, m + MOBY_COLLISION) != 0 && unbounded(m)) {
@@ -89,6 +91,7 @@ int rac3_coll_line(rac3_coll_line_fn query, int from, int to, int flags, int mob
     if (unbounded_point(a) || unbounded_point(b)) {
         return 0;
     }
+
     const float d[3] = {b[0] - a[0], b[1] - a[1], b[2] - a[2]};
     const float cells = (fabsf(d[0]) + fabsf(d[1]) + fabsf(d[2])) / CELL;
 
@@ -96,13 +99,16 @@ int rac3_coll_line(rac3_coll_line_fn query, int from, int to, int flags, int mob
     if (!(cells > CELLS_HELD)) {
         return query(from, to, flags, moby, x);
     }
+
     GFRAME(cut, 16);
     float* end = (float*)G(cut);
     const float s = CELLS_HELD / cells;
+
     end[0] = a[0] + d[0] * s;
     end[1] = a[1] + d[1] * s;
     end[2] = a[2] + d[2] * s;
     end[3] = b[3];
+
     return query(from, (int)cut, flags, moby, x);
 }
 

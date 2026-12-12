@@ -19,6 +19,7 @@ void rac3_view_frame_sent(void);                  /* view.c */
 
 static uint32_t reg(gaddr at) {
     uint32_t v;
+
     memcpy(&v, G(at), sizeof v);
     return v;
 }
@@ -37,21 +38,26 @@ void func_0012D938(gaddr channel, gaddr tag) {
     if ((tag >> 28) == 7u) {
         tag = (tag & 0x0FFFFFFFu) | 0x80000000u; /* libdma's scratchpad form, as the shared one */
     }
+
     if (reg(channel + 0x30u) != 0xFFFFFFFFu) {
         set_reg(channel + 0x30u, tag);
     }
+
     set_reg(channel + 0x20u, 0);
     set_reg(channel, (reg(channel) & ~0xCu) | 0x105u);
 
     rac3_chain_census(channel, tag);
+
     if (channel == 0x10009000u && rac3_exec_program() == RAC3_EXEC_BOOT) {
         rac3_program_probe();
         rac3_picture_frame_sent();
         rac3_view_frame_sent();
     }
+
     openrac_game_dma_send(channel, tag);
 
     const uint32_t done = (reg(channel) & ~0x100u & 0x0000FFFFu) | 0x70000000u;
+
     set_reg(channel, done);
     openrac_game_run_dmac_handlers((int)((channel >> 12) & 0xF) - 8);
 }

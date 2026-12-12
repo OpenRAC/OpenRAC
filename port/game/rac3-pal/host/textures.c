@@ -35,12 +35,15 @@ int rac3_hud_image(gaddr tables, int n, openrac_game_ui_image* out) {
     if (tables == 0 || n < 0 || n > 0xFFFF) {
         return 0;
     }
+
     const gaddr entries = GREF(gaddr, tables);
     const gaddr images = GREF(gaddr, tables + 4u);
     const gaddr palettes = GREF(gaddr, tables + 8u);
+
     if (entries == 0 || images == 0 || palettes == 0) {
         return 0;
     }
+
     const gaddr entry = entries + 4u * (gaddr)n;
     const gaddr image = images + 8u * (gaddr)GREF(uint16_t, entry + 2u);
     const gaddr palette = palettes + 8u * (gaddr)GREF(uint16_t, entry);
@@ -48,9 +51,11 @@ int rac3_hud_image(gaddr tables, int n, openrac_game_ui_image* out) {
     const unsigned log2_height = GREF(uint8_t, image + 7u);
     const gaddr pixels = GREF(gaddr, image);
     const gaddr colours = GREF(gaddr, palette);
+
     if (pixels == 0 || colours == 0 || log2_width > 10 || log2_height > 10) {
         return 0;
     }
+
     out->pixels = pixels;
     out->palette = colours;
     out->width = (uint16_t)(1u << log2_width);
@@ -58,6 +63,7 @@ int rac3_hud_image(gaddr tables, int n, openrac_game_ui_image* out) {
     out->bits = 8;
     out->swizzled = 1;
     out->reserved[0] = out->reserved[1] = 0;
+
     return 1;
 }
 
@@ -97,11 +103,14 @@ static uint32_t bits_of(int format) {
 /* Keeps the image SendImage is about to send: (1 << log2_width) x (1 << log2_height) pixels. */
 static void keep_sent_image(int data, int format, int log2_width, int log2_height) {
     const uint32_t bits = bits_of(format);
+
     if (data == 0 || bits == 0 || log2_width < 0 || log2_width > 10 || log2_height < 0
         || log2_height > 10) {
         return;
     }
+
     const uint32_t pixels = (1u << log2_width) << log2_height;
+
     openrac_game_image_keep((gaddr)data, pixels * bits / 8u);
 }
 
@@ -203,9 +212,11 @@ static int s_next_handle;
 
 static void keep_handle(unsigned long long handle, const openrac_game_ui_image* image, int effect) {
     const unsigned long long key = handle & HANDLE_KEY_MASK;
+
     if (key == 0) {
         return;
     }
+
     for (int i = 0; i < KEPT_HANDLES; ++i) {
         if (s_handles[i].key == key) {
             s_handles[i].image = *image;
@@ -213,6 +224,7 @@ static void keep_handle(unsigned long long handle, const openrac_game_ui_image* 
             return;
         }
     }
+
     s_handles[s_next_handle].key = key;
     s_handles[s_next_handle].image = *image;
     s_handles[s_next_handle].effect = effect;
@@ -226,42 +238,55 @@ static int hud_image_of(unsigned long long handle, gaddr tables, openrac_game_ui
     if (tables == 0) {
         return 0;
     }
+
     const gaddr header = GREF(gaddr, tables - 8u);
     const gaddr images = GREF(gaddr, tables + 4u);
     const gaddr palettes = GREF(gaddr, tables + 8u);
+
     if (header == 0 || images == 0 || palettes == 0) {
         return 0;
     }
+
     const unsigned image_count = GREF(uint16_t, header + 0x44u);
     const unsigned palette_count = GREF(uint16_t, header + 0x24u);
     const unsigned tbp = (unsigned)(handle & 0x3FFFu);
     const unsigned cbp = (unsigned)((handle >> 37) & 0x3FFFu);
+
     const int cut = (handle >> 32) == 0; /* cut to its low word: no palette's place */
     gaddr image = 0;
+
     for (unsigned i = 0; i < image_count && i < 4096u; ++i) {
         const gaddr e = images + 8u * i;
+
         if (GREF(uint16_t, e + 4u) == tbp && tbp != 0) {
             image = e;
             break;
         }
     }
+
     gaddr palette = 0;
+
     for (unsigned i = 0; image != 0 && !cut && i < palette_count && i < 4096u; ++i) {
         const gaddr e = palettes + 8u * i;
+
         if (GREF(uint16_t, e + 4u) == cbp) {
             palette = e;
             break;
         }
     }
+
     if (image == 0 || palette == 0) {
         return 0;
     }
+
     const unsigned log2_width = GREF(uint8_t, image + 6u);
     const unsigned log2_height = GREF(uint8_t, image + 7u);
+
     if (GREF(gaddr, image) == 0 || GREF(gaddr, palette) == 0 || log2_width > 10
         || log2_height > 10) {
         return 0;
     }
+
     out->pixels = GREF(gaddr, image);
     out->palette = GREF(gaddr, palette);
     out->width = (uint16_t)(1u << log2_width);
@@ -269,11 +294,13 @@ static int hud_image_of(unsigned long long handle, gaddr tables, openrac_game_ui
     out->bits = 8;
     out->swizzled = 1;
     out->reserved[0] = out->reserved[1] = 0;
+
     return 1;
 }
 
 int rac3_texture_image(unsigned long long handle, gaddr hud_tables, openrac_game_ui_image* out) {
     const unsigned long long key = handle & HANDLE_KEY_MASK;
+
     if (key != 0) {
         for (int i = 0; i < KEPT_HANDLES; ++i) {
             if (s_handles[i].key == key) {
@@ -281,9 +308,11 @@ int rac3_texture_image(unsigned long long handle, gaddr hud_tables, openrac_game
                 return 1;
             }
         }
+
         if ((handle >> 32) == 0) {
             /* Cut to its low word: matched by that, when one image alone has it. */
             int found = -1;
+
             for (int i = 0; i < KEPT_HANDLES; ++i) {
                 if (s_handles[i].key != 0
                     && (s_handles[i].key & HANDLE_LOW_MASK) == (key & HANDLE_LOW_MASK)) {
@@ -291,46 +320,56 @@ int rac3_texture_image(unsigned long long handle, gaddr hud_tables, openrac_game
                         found = -2;
                         break;
                     }
+
                     found = i;
                 }
             }
+
             if (found >= 0) {
                 *out = s_handles[found].image;
                 return 1;
             }
         }
     }
+
     return hud_image_of(handle, hud_tables, out);
 }
 
 int rac3_effect_image(unsigned long long handle, openrac_game_ui_image* out) {
     const unsigned long long key = handle & HANDLE_KEY_MASK;
+
     for (int i = 0; key != 0 && i < KEPT_HANDLES; ++i) {
         if (s_handles[i].key == key) {
             if (!s_handles[i].effect) {
                 return 0;
             }
+
             *out = s_handles[i].image;
             return 1;
         }
     }
+
     return 0;
 }
 
 /* Effect texture n of the table at `table`, its count and base at `count` and `count + 4`. */
 static int effect_image(gaddr table, gaddr count, int n, openrac_game_ui_image* out) {
     const int32_t entries = GREF(int32_t, count);
+
     if (n < 0 || (entries > 0 && n >= entries) || n > 4095) {
         return 0;
     }
+
     const gaddr e = table + 16u * (gaddr)n;
     const gaddr base = GREF(gaddr, count + 4u);
     const unsigned log2_width = GREF(uint8_t, e + 0xCu);
     const unsigned log2_height = GREF(uint8_t, e + 0xDu);
     const int format = GREF(int16_t, e + 0xEu);
+
     if (base == 0 || log2_width > 10 || log2_height > 10 || (format != 0x13 && format != 0x14)) {
         return 0;
     }
+
     out->pixels = base + 64u * (gaddr)GREF(uint16_t, e + 8u);
     out->palette = base + 64u * (gaddr)GREF(uint16_t, e + 0xAu);
     out->width = (uint16_t)(1u << log2_width);
@@ -338,6 +377,7 @@ static int effect_image(gaddr table, gaddr count, int n, openrac_game_ui_image* 
     out->bits = format == 0x14 ? 4 : 8;
     out->swizzled = format == 0x14 ? 0 : 1;
     out->reserved[0] = out->reserved[1] = 0;
+
     return 1;
 }
 
@@ -346,12 +386,15 @@ static int picture_image(gaddr header, openrac_game_ui_image* out) {
     if (header == 0 || header >= 0x02000000u) {
         return 0;
     }
+
     const uint32_t width = GREF(uint32_t, header + 8u);
     const uint32_t height = GREF(uint32_t, header + 0xCu);
+
     if (width == 0 || height == 0 || width > 1024 || height > 1024 || (width & (width - 1)) != 0
         || (height & (height - 1)) != 0) {
         return 0;
     }
+
     out->pixels = header + 0x420u;
     out->palette = header + 0x20u;
     out->width = (uint16_t)width;
@@ -359,11 +402,13 @@ static int picture_image(gaddr header, openrac_game_ui_image* out) {
     out->bits = 8;
     out->swizzled = 1;
     out->reserved[0] = out->reserved[1] = 0;
+
     return 1;
 }
 
 static void keep_hud(unsigned long long handle, gaddr tables, int n) {
     openrac_game_ui_image image;
+
     if (rac3_hud_image(tables, n, &image)) {
         keep_handle(handle, &image, 0);
     }
@@ -373,6 +418,7 @@ static void keep_hud(unsigned long long handle, gaddr tables, int n) {
  * effect image kept for the same fields before is not what it names now (rac3_effect_image). */
 static void forget_effect(unsigned long long handle) {
     const unsigned long long key = handle & HANDLE_KEY_MASK;
+
     for (int i = 0; key != 0 && i < KEPT_HANDLES; ++i) {
         if (s_handles[i].key == key) {
             s_handles[i].effect = 0;
@@ -382,6 +428,7 @@ static void forget_effect(unsigned long long handle) {
 
 static void keep_effect(unsigned long long handle, gaddr table, gaddr count, int n) {
     openrac_game_ui_image image;
+
     if (effect_image(table, count, n, &image)) {
         keep_handle(handle, &image, 1);
     } else {
@@ -391,6 +438,7 @@ static void keep_effect(unsigned long long handle, gaddr table, gaddr count, int
 
 static void keep_picture(unsigned long long handle, gaddr header) {
     openrac_game_ui_image image;
+
     if (picture_image(header, &image)) {
         keep_handle(handle, &image, 0);
     }

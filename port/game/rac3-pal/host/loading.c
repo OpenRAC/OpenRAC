@@ -59,14 +59,18 @@
 /* The passes the files take to read: OPENRAC_RAC3_LOAD_SECONDS, else LOAD_SECONDS. */
 static int load_passes(void) {
     static int passes = -1;
+
     if (passes < 0) {
         double seconds = LOAD_SECONDS;
         const char* v = openrac_env_string("OPENRAC_RAC3_LOAD_SECONDS");
+
         if (v != NULL && *v != 0) {
             seconds = atof(v);
         }
+
         passes = seconds > 0.0 ? (int)(seconds * PASSES_PER_SECOND) : 0;
     }
+
     return passes;
 }
 
@@ -89,13 +93,17 @@ static int s_active;
  * the scene pack's parts (0x001D8CD4) and the flight's way (0x001D8CE8 to 0x001D8CEC). */
 static void flight_log(int loaded, int over) {
     static int on = -1;
+
     if (on < 0) {
         const char* v = openrac_env_string("OPENRAC_RAC3_FLIGHT_LOG");
+
         on = v != NULL && *v != 0 && *v != '0';
     }
+
     if (!on) {
         return;
     }
+
     fprintf(
         stderr,
         "flight pass %d loaded %d loader %d scene %d tick %d/%d approach %d parts %#x "
@@ -124,17 +132,23 @@ static void flight_log(int loaded, int over) {
 static int flight_pass(int loaded) {
     const int32_t state = GREF(int32_t, LOADER_STATE);
     const int hide = !loaded && state >= LOADER_READ;
+
     if (hide) {
         GREF(int32_t, LOADER_STATE) = LOADER_READ - 1;
     }
+
     const int over = func_003BCE00__game(loaded);
+
     if (hide && GREF(int32_t, LOADER_STATE) == LOADER_READ - 1) {
         GREF(int32_t, LOADER_STATE) = state;
     }
+
     flight_log(loaded, over);
+
     if (over) {
         s_active = 0;
     }
+
     return over;
 }
 
@@ -149,15 +163,19 @@ int func_003BCE00(int loaded) {
         s_passes = 0;
         s_skipping = 0;
     }
+
     s_was_loaded = loaded;
     s_active = 1;
     ++s_passes;
+
     if (s_skipping && loaded) {
         end_lap(FLIGHT_SCENE);
     }
+
     if (s_skipping || GREF(uint8_t, FLIGHT_STATE + FLIGHT_APPROACH) != 0) {
         return flight_pass(loaded);
     }
+
     return flight_pass(loaded && s_passes >= load_passes());
 }
 
@@ -167,23 +185,30 @@ static gaddr level_formed(gaddr veldin_place) {
     if (veldin_place == 0) {
         return 0; /* a release whose levels' copy is not paired (NTSC-U's rac3_addresses.h) */
     }
+
     const gaddr code = OPENRAC_LCODE(1, veldin_place);
+
     if (code == 0 || code + 64u > openrac_guest_ram_size) {
         return 0;
     }
+
     uint32_t hi = 0;
     unsigned reg = 32;
+
     for (unsigned i = 0; i < 12; ++i) {
         const uint32_t w = GREF(uint32_t, code + 4u * i);
         const unsigned op = w >> 26, rs = (w >> 21) & 31u, rt = (w >> 16) & 31u;
+
         if (op == 0x0Fu && reg == 32) { /* lui */
             hi = w << 16;
             reg = rt;
         } else if (op == 0x09u && reg != 32 && rs == reg) { /* addiu */
             const gaddr at = hi + (gaddr)(int32_t)(int16_t)(w & 0xFFFFu);
+
             return at >= 0x001D5680u && at < 0x00700000u ? at : 0;
         }
     }
+
     return 0;
 }
 
@@ -216,35 +241,46 @@ static int pick_without_galaxy(const LapPicker* p, int (*pick)(void)) {
     if (p->count == 0 || p->excluded == 0 || p->played == 0 || p->values == 0) {
         return pick(); /* a release whose copy is not paired (NTSC-U's levels) */
     }
+
     const int count = GREF(int32_t, p->count);
     const int excluded = GREF(int32_t, p->excluded);
+
     if (count <= GALAXY_LAP || count > LAP_MARKS
         || p->played + LAP_MARKS > openrac_guest_ram_size) {
         return pick();
     }
+
     int open = 0;
+
     for (int i = 0; i < count; i++) {
         if (i != excluded && i != GALAXY_LAP && GREF(uint8_t, p->played + (gaddr)i) == 0) {
             open++;
         }
     }
+
     if (open == 0) {
         for (int i = 0; i < LAP_MARKS; i++) {
             GREF(uint8_t, p->played + (gaddr)i) = 0;
         }
     }
+
     uint8_t before[LAP_MARKS];
+
     GREF(uint8_t, p->played + GALAXY_LAP) = 1;
+
     for (int i = 0; i < LAP_MARKS; i++) {
         before[i] = GREF(uint8_t, p->played + (gaddr)i);
     }
+
     const int value = pick();
     int picked = -1;
+
     for (int i = 0; i < count; i++) {
         if (before[i] == 0 && GREF(uint8_t, p->played + (gaddr)i) != 0) {
             picked = i;
         }
     }
+
     fprintf(
         stderr,
         "[info] rac3: flight lap %d picked (%s, value %d, %d laps, %d left out, %s)\n",
@@ -255,6 +291,7 @@ static int pick_without_galaxy(const LapPicker* p, int (*pick)(void)) {
         excluded,
         open == 0 ? "marks cleared first" : "marks kept"
     );
+
     return value;
 }
 
@@ -270,6 +307,7 @@ int func_L01_004D8360(void) {
     if (GREF(int16_t, LOADING_VALUE) != LOADING_SHIP) {
         return func_L01_004D8360__game();
     }
+
     const LapPicker level = {
         "the level's",
         RAC3_LADDR(1, 0x001DB8E8u) != 0 ? OPENRAC_LDATA(1, RAC3_LADDR(1, 0x001DB8E8u)) : 0,
@@ -277,6 +315,7 @@ int func_L01_004D8360(void) {
         RAC3_LADDR(1, 0x001E12C0u) != 0 ? OPENRAC_LDATA(1, RAC3_LADDR(1, 0x001E12C0u)) : 0,
         RAC3_LADDR(1, 0x001E1298u) != 0 ? OPENRAC_LDATA(1, RAC3_LADDR(1, 0x001E1298u)) : 0,
     };
+
     return pick_without_galaxy(&level, func_L01_004D8360__game);
 }
 
@@ -294,6 +333,7 @@ static int front_end_lap(int (*pick)(void), const char* name) {
     if (GREF(int32_t, FRONT_END_LEVEL_NEXT) == NEW_GAME_LEVEL) {
         return pick();
     }
+
     const LapPicker boot = {
         name,
         RAC3_ADDR(0x001D8CF8u),
@@ -301,6 +341,7 @@ static int front_end_lap(int (*pick)(void), const char* name) {
         RAC3_ADDR(0x001DA290u),
         RAC3_ADDR(0x001DA268u),
     };
+
     return pick_without_galaxy(&boot, pick);
 }
 
@@ -317,6 +358,7 @@ gaddr rac3_loading_state(void) {
     if (rac3_level_flight() == 0) {
         return level_formed(LEVEL_LAP_END);
     }
+
     return s_active ? FLIGHT_STATE : 0;
 }
 
@@ -341,14 +383,18 @@ static void loading_frame(unsigned frame) {
     if (s_previous_frame != NULL) {
         s_previous_frame(frame);
     }
+
     if (!s_level_skipping) {
         return;
     }
+
     if (rac3_level_flight() != 0) {
         s_level_skipping = 0;
         return;
     }
+
     const gaddr scene = level_formed(LEVEL_LAP);
+
     if (scene != 0 && GREF(int32_t, LOADER_STATE) >= LOADER_READ) {
         end_lap(scene);
     }

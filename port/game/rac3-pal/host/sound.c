@@ -31,6 +31,7 @@ int func_0013B818(void) {
  * reached them is replaced, so nothing should call them. A call is said once and answered 0. */
 static void unreachable(const char* what, int command) {
     static int said;
+
     if (!said) {
         fprintf(
             stderr,
@@ -55,6 +56,7 @@ int func_0013C578(int command, int bytes, int data, int callback, long long argu
     (void)callback;
     (void)argument;
     unreachable("snd_QueueCommandToRing", command);
+
     return 0;
 }
 
@@ -84,11 +86,14 @@ int func_0013CA30(int a, int b, int c, int d) {
     (void)b;
     (void)c;
     (void)d;
+
     if (streams_ready) {
         return 0;
     }
+
     (void)openrac_lib_snd_StreamSafeCdSync(0);
     streams_ready = openrac_snd_request_sync(answer_streams, NULL);
+
     return streams_ready;
 }
 
@@ -102,9 +107,11 @@ void rac3_sound_reset(void) {
 static int answer_still_playing(const int32_t* args) {
     const uint32_t handle = (uint32_t)args[0];
     const int live = openrac_stream_live(handle) || openrac_sound_playing(handle);
+
     if (openrac_env_string("OPENRAC_SOUND_LOG") != NULL) {
         fprintf(stderr, "[debug] sound still playing %#x -> %d\n", handle, live);
     }
+
     return live ? (int)handle : 0;
 }
 
@@ -112,6 +119,7 @@ static int answer_still_playing(const int32_t* args) {
  * handle while it plays and 0 once it has ended, at the next pump. */
 int func_0013C200(int handle, int callback, long long argument) {
     const int32_t args[1] = {handle};
+
     openrac_snd_request(answer_still_playing, args, 1, (gaddr)callback, argument);
     return 1;
 }
@@ -127,6 +135,7 @@ static int answer_time_left(const int32_t* args) {
  * ended at once and cut it off. */
 int func_0013CC70(int handle, int callback, long long argument) {
     const int32_t args[1] = {handle};
+
     openrac_snd_request(answer_time_left, args, 1, (gaddr)callback, argument);
     return 1;
 }
@@ -149,18 +158,21 @@ int func_0013CAE8(void) {
  * to the native reverb. */
 int func_0013BF68(int value, gaddr settings) {
     const int32_t args[2] = {value, (int32_t)settings};
+
     openrac_snd_request(NULL, args, 2, 0, 0);
     return 1;
 }
 
 int func_0013C028(int a, int b, int c) {
     const int32_t args[3] = {a, b, c};
+
     openrac_snd_request(NULL, args, 3, 0, 0);
     return 1;
 }
 
 int func_0013C068(int mode) {
     const int32_t args[1] = {mode};
+
     openrac_snd_request(NULL, args, 1, 0, 0);
     return 1;
 }
@@ -174,12 +186,14 @@ static int answer_reverb(const int32_t* a) {
 
 int func_0013CF80(int core, int type, int depth, int delay, int feedback) {
     const int32_t args[5] = {core, type, depth, delay, feedback};
+
     openrac_snd_request(answer_reverb, args, 5, 0, 0);
     return 1;
 }
 
 int func_0013C230(int a, int b, int c) {
     const int32_t args[3] = {a, b, c};
+
     openrac_snd_request(NULL, args, 3, 0, 0);
     return 1;
 }
@@ -193,6 +207,7 @@ int func_0013D080(int a, int b, int c, int d, int e, int f) {
     (void)d;
     (void)e;
     (void)f;
+
     return openrac_snd_request_sync(NULL, NULL);
 }
 
@@ -206,6 +221,7 @@ int func_0013D120(int a, int b, int c, int d, int e) {
     (void)c;
     (void)d;
     (void)e;
+
     return openrac_snd_request_sync(NULL, NULL);
 }
 
@@ -222,6 +238,7 @@ static int answer_stop(const int32_t* args) {
  * library as retail does): the sound ends when its request is sent. */
 int rac3_snd_stop_request(int handle) {
     const int32_t args[1] = {handle};
+
     openrac_snd_request(answer_stop, args, 1, 0, 0);
     return 1;
 }
@@ -232,9 +249,11 @@ int rac3_snd_stop_request(int handle) {
  * (func_003A1580) storing the handle where the menu's sounds find it. */
 void func_0013BAB8(int sector, int offset, int callback, long long argument) {
     const unsigned int handle = openrac_lib_snd_BankLoadByLoc(sector, offset);
+
     if (openrac_env_string("OPENRAC_SOUND_LOG") != NULL) {
         fprintf(stderr, "[debug] sound bank at sector %#x + %#x: %#x\n", sector, offset, handle);
     }
+
     if (callback != 0) {
         GFN(void (*)(int, long long), (gaddr)callback)((int)handle, argument);
     }

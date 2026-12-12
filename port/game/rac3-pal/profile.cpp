@@ -191,10 +191,13 @@ constexpr Release kPal{
 template <typename T>
 T at(std::span<const std::uint8_t> ram, std::uint32_t address) {
     T value{};
+
     address = openrac_guest_ram_address_for_size(address, static_cast<std::uint32_t>(ram.size()));
+
     if (address + sizeof(T) <= ram.size()) {
         std::memcpy(&value, ram.data() + address, sizeof(T));
     }
+
     return value;
 }
 
@@ -220,15 +223,19 @@ constexpr std::uint32_t kHeroSkin = 0x001427AB;
 // Reads a complete record's sphere in world units (MobyProc's lqc2 of +0x00, in 1/1024 units).
 std::array<float, 4> moby_sphere(std::span<const std::uint8_t> ram, std::uint32_t address) {
     std::array<float, 4> sphere;
+
     std::memcpy(sphere.data(), ram.data() + address, sizeof(sphere));
+
     if (!(sphere[3] > 0) || !std::all_of(sphere.begin(), sphere.end(), [](float value) {
             return std::isfinite(value);
         })) {
         return {};
     }
+
     for (float& component : sphere) {
         component /= 1024.0f;
     }
+
     return sphere;
 }
 
@@ -256,13 +263,17 @@ int drawn_class(
     if (tables.data == 0 || tables.numbers == 0) {
         return -1;
     }
+
     const std::uint32_t slot = at<std::uint8_t>(ram, m + kMobyClassSlot);
     const std::uint32_t data = at<std::uint32_t>(ram, m + kMobyClassData);
+
     if (slot >= kClassSlots || data == 0
         || at<std::uint32_t>(ram, tables.data + 4 * slot) != data) {
         return -1;
     }
+
     const int drawn = at<std::int16_t>(ram, tables.numbers + 2 * slot);
+
     return drawn > 0 && drawn != class_id ? drawn : -1;
 }
 
@@ -281,18 +292,24 @@ bool inferno_look(std::span<const std::uint8_t> ram, const ClassTables& tables) 
     if (tables.data == 0 || tables.numbers == 0) {
         return false;
     }
+
     const std::uint32_t slot =
         at<std::uint8_t>(ram, tables.data + kClassSlotsByClass + kInfernoClass);
+
     if (slot == 0 || slot >= kClassSlots
         || at<std::int16_t>(ram, tables.numbers + 2 * slot) != kInfernoClass) {
         return false;
     }
+
     const std::uint32_t hero = at<std::uint32_t>(ram, tables.data);
     const std::uint32_t inferno = at<std::uint32_t>(ram, tables.data + 4 * slot);
+
     if (hero == 0 || inferno == 0 || hero == inferno) {
         return false;
     }
+
     const std::uint32_t packets = at<std::uint32_t>(ram, inferno);
+
     return packets != 0 && at<std::uint32_t>(ram, hero) == packets;
 }
 
@@ -302,8 +319,10 @@ std::int32_t hero_class(std::span<const std::uint8_t> ram, const ClassTables& ta
     if (inferno_look(ram, tables)) {
         return kInfernoClass;
     }
+
     const std::int32_t skin = at<std::uint8_t>(ram, kHeroSkin);
     const std::int32_t look = skin != 0 ? skin : at<std::int32_t>(ram, kHeroArmour);
+
     return look > 0 && look < kHeroLooks ? kHeroLookClasses + look : -1;
 }
 
@@ -331,14 +350,19 @@ std::optional<host::LiveMoby> read_live_moby(
     if (m == 0 || m + 0x100 > ram.size()) {
         return std::nullopt;
     }
+
     const renderer::Vec3 pos = vec3(ram, m + 0x10);
     const float scale = at<float>(ram, m + 0x2C);
+
     if (!std::isfinite(pos[0]) || !std::isfinite(scale) || scale <= 0.0f || scale > 1000.0f) {
         return std::nullopt;
     }
+
     host::LiveMoby live;
+
     live.address = m;
     live.class_id = at<std::int16_t>(ram, m + kMobyClass);
+
     if (live.class_id == 0) {
         live.model_class = hero_class(ram, tables);
     } else {
@@ -346,6 +370,7 @@ std::optional<host::LiveMoby> read_live_moby(
         // Ratchet's byte is his own (his packs' textures, not his class's palettes).
         live.palette = moby_palette(ram, m);
     }
+
     live.occlusion = at<std::uint16_t>(ram, m + 0x36);
     live.world_sphere = moby_sphere(ram, m);
     const renderer::Vec3 r0 = vec3(ram, m + 0xC0), r1 = vec3(ram, m + 0xD0),
@@ -354,9 +379,11 @@ std::optional<host::LiveMoby> read_live_moby(
         return std::isfinite(r[0]) && std::isfinite(r[1]) && std::isfinite(r[2])
                && r[0] * r[0] + r[1] * r[1] + r[2] * r[2] > 1.0e-6f;
     };
+
     if (!usable(r0) || !usable(r1) || !usable(r2)) {
         return std::nullopt;  // Not built since it was made: nothing to place it by.
     }
+
     live.matrix =
         {r0[0] * scale,
          r0[1] * scale,
@@ -374,6 +401,7 @@ std::optional<host::LiveMoby> read_live_moby(
          pos[1],
          pos[2],
          1};
+
     return live;
 }
 
@@ -393,21 +421,26 @@ void add_drawn_parts(
     std::vector<host::LiveMoby>& mobys
 ) {
     const auto word = at<std::int16_t>(ram, live.address + kMobyBangles);
+
     if (word == 0 || live.class_id <= 0) {
         mobys.push_back(live);
         return;
     }
+
     // The bangles of the class it is drawn as (read_live_moby's drawn_class).
     const int owner = live.model_class > 0 ? live.model_class : live.class_id;
     unsigned mask = static_cast<std::uint16_t>(word) & 0x7FFFu;
+
     if (word < 0) {
         mask = std::max(mask, 1u);
     } else {
         mobys.push_back(live);
     }
+
     for (int bangle = 0; bangle < kBangles; ++bangle) {
         if ((mask & (1u << bangle)) != 0) {
             host::LiveMoby part = live;
+
             part.model_class = kBangleClasses + owner * 16 + bangle;
             part.model_only = true;
             mobys.push_back(part);
@@ -423,6 +456,7 @@ host::GameState read_game_state(
     std::span<const std::uint8_t> ram, const Addresses& a, const ClassTables& tables
 ) {
     host::GameState s;
+
     s.camera_position = vec3(ram, a.camera_rows - kEyeBeforeRows);
     s.forward = vec3(ram, a.camera_rows);
     s.left = vec3(ram, a.camera_rows + 0x10);
@@ -433,10 +467,12 @@ host::GameState read_game_state(
     if (a.moby_cap != 0) {
         host::GameState::MobyView moby_view;
         const std::uint32_t view = a.camera_rows - kViewBeforeRows;
+
         for (int i = 0; i < 3; ++i) {
             moby_view.depth_axis[static_cast<std::size_t>(i)] =
                 at<float>(ram, view + 0x08 + 0x10 * i);
         }
+
         moby_view.near_plane = at<float>(ram, a.view_context + kNearPlane);
         moby_view.draw_cap = at<std::int32_t>(ram, a.moby_cap);
         s.moby_view = moby_view;
@@ -444,52 +480,65 @@ host::GameState read_game_state(
 
     const float tx = at<float>(ram, a.view_context + kTanX);
     const float ty = at<float>(ram, a.view_context + kTanY);
+
     if (tx > 0.05f && tx < 10.0f && ty > 0.05f && ty < 10.0f) {
         s.tan_half_fov_x = tx;
         s.tan_half_fov_y = ty;
     }
+
     const float fx = at<float>(ram, a.view_context + kFocalX) * 32.0f;
     const float fy = at<float>(ram, a.view_context + kFocalY) * 32.0f;
+
     if (fx > 16.0f && fx < 4096.0f && fy > 16.0f && fy < 4096.0f) {
         s.focal_x = fx;
         s.focal_y = fy;
     }
+
     for (std::uint32_t c = 0; c < 3; ++c) {
         s.fog_colour[c] = colour_byte(ram, a.view_context + kFogColour + 4 * c);
     }
+
     s.fog_near = at<float>(ram, a.view_context + kFogNear);
     s.fog_far = at<float>(ram, a.view_context + kFogFar);
     s.fog_near_f = at<float>(ram, a.view_context + kFogNearF);
     s.fog_far_f = at<float>(ram, a.view_context + kFogFarF);
     std::array<float, 3> background{};
+
     for (std::uint32_t c = 0; c < 3; ++c) {
         background[c] = colour_byte(ram, a.view_context + kBackground + 4 * c);
     }
+
     s.background_colour = background;
 
     // The table starts at the word before moby_first (the mobys the level places); moby_first is
     // where the spawned ones begin, as in Going Commando.
     const auto ram_size = static_cast<std::uint32_t>(ram.size());
     auto first = openrac_guest_ram_address_for_size(at<std::uint32_t>(ram, a.moby_first), ram_size);
+
     const auto end =
         openrac_guest_ram_address_for_size(at<std::uint32_t>(ram, a.moby_end), ram_size);
     const auto start =
         openrac_guest_ram_address_for_size(at<std::uint32_t>(ram, a.moby_first - 4), ram_size);
+
     if (start != 0 && start < first && (first - start) % 0x100 == 0) {
         first = start;
     }
+
     if (first == 0 || end <= first || end > ram.size() || (end - first) % 0x100 != 0) {
         return s;
     }
+
     for (std::uint32_t m = first; m < end; m += 0x100) {
         // A state with its sign bit set is no moby any more (deleted, or the end of the used part).
         if (at<std::uint8_t>(ram, m + 0x20) >= 0x80) {
             continue;
         }
+
         if (const auto live = read_live_moby(ram, m, tables)) {
             add_drawn_parts(ram, *live, s.mobys);
         }
     }
+
     return s;
 }
 
@@ -561,6 +610,7 @@ public:
     // with the first. The frontend also requires that no image was sent to the block.
     bool frame_copy_texture(std::uint64_t tex0) const override {
         const std::uint64_t shape = tex0 & ~std::uint64_t{0x3FFF};  // all but TBP0
+
         return shape == 0x620210000ull || shape == 0x598204000ull;
     }
 
@@ -630,14 +680,17 @@ public:
     // maps' 0x002935A0 (level 39's MobyProc, 0x005B26DC).
     std::uint32_t shadow_directions() const override {
         const int program = openrac_guest_overlay();
+
         if (program >= kFirstMultiplayer && program < static_cast<int>(std::size(kPal.levels))) {
             return openrac_relocate_level_data(
                 kFirstMultiplayer, release_.multiplayer_shadow_directions
             );
         }
+
         if (program >= 1 && program < kFirstMultiplayer) {
             return openrac_relocate_level_data(1, release_.veldin_shadow_directions);
         }
+
         return release_.veldin_shadow_directions;  // no level: the window reads none
     }
 
@@ -651,12 +704,15 @@ public:
     // shadow_directions.
     std::uint32_t light_bank() const override {
         const int program = openrac_guest_overlay();
+
         if (program >= kFirstMultiplayer && program < static_cast<int>(std::size(kPal.levels))) {
             return openrac_relocate_level_data(kFirstMultiplayer, release_.multiplayer_light_bank);
         }
+
         if (program >= 1 && program < kFirstMultiplayer) {
             return openrac_relocate_level_data(1, release_.veldin_light_bank);
         }
+
         return release_.boot_light_bank;  // the boot program and frontbin
     }
 
@@ -668,13 +724,16 @@ public:
     // the ship (word 0x7F80, "always") was left out, and only its engines' effects were drawn.
     std::uint32_t occlusion_mask() const override {
         const int program = openrac_guest_overlay();
+
         if (multiplayer()) {
             // A map's: level 39's mask (MobyProc's group masks, 0x0025F580), relocated.
             return openrac_relocate_level_data(kFirstMultiplayer, release_.multiplayer_occlusion);
         }
+
         if (program >= 1 && program < static_cast<int>(std::size(kPal.levels))) {
             return 0;  // a level's, the front end's relocated
         }
+
         return release_.boot_occlusion;  // the boot program and frontbin
     }
 
@@ -684,10 +743,13 @@ public:
     // drawn by their numbers.
     ClassTables class_tables() const {
         const int program = openrac_guest_overlay();
+
         if (program < 1 || program >= kFirstMultiplayer) {
             return {};
         }
+
         const std::uint32_t data = openrac_relocate_level_data(1, release_.veldin_class_data);
+
         return {data, data + (release_.veldin_class_numbers - release_.veldin_class_data)};
     }
 
@@ -702,6 +764,7 @@ public:
     // the scene binds that variant of the ship's picture.
     int texture_variant(std::span<const std::uint8_t> ram) const override {
         const auto paint = at<std::int32_t>(ram, kShipPaint);
+
         return paint >= 0 && paint < kShipPaints ? paint : -1;
     }
 
@@ -750,6 +813,7 @@ private:
     // A multiplayer map (40 and up) is loaded: level 39's copies of the engine, relocated.
     static bool multiplayer() {
         const int program = openrac_guest_overlay();
+
         return program > kFirstMultiplayer && program < static_cast<int>(std::size(kPal.levels));
     }
 
@@ -862,6 +926,7 @@ const GameProfile& game_profile(std::string_view game) {
     if (game == "rac3-ntsc") {
         return game::rac3::kUsProfile;
     }
+
     return game::rac3::kPalProfile;
 }
 

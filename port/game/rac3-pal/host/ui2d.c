@@ -90,6 +90,7 @@ Rac3Ui2d rac3_ui2d_level(void) {
         OPENRAC_LDATA(1, RAC3_LADDR(1, 0x001DFD24u)),
         OPENRAC_LDATA(1, RAC3_LADDR(1, 0x001DFD0Cu)),
     };
+
     return u;
 }
 
@@ -125,6 +126,7 @@ static void origin(float* x, float* y) {
 void rac3_ui2d_hud_size(const Rac3Ui2d* u, int tex, int* tw, int* th) {
     const gaddr entry = GREF(gaddr, u->hud_entries) + 4u * (gaddr)tex;
     const gaddr image = GREF(gaddr, u->hud_images) + 8u * (gaddr)GREF(int16_t, entry + 2u);
+
     *tw = 1 << GREF(uint8_t, image + 6u);
     *th = 1 << GREF(uint8_t, image + 7u);
 }
@@ -137,16 +139,20 @@ static int glyph_corners(float x, float y, float w, float h, int snap, int out[4
     int x1 = (int)((x + w) * 16.0f) + SCREEN_OFX - 9;
     int y0 = (int)(y * 16.0f) + SCREEN_OFY - 8;
     int y1 = (int)((y + h) * 16.0f) + SCREEN_OFY - 9;
+
     if (x0 > 0x9000 || x1 < 0x7000 || y0 > 0x9000 || y1 < 0x7000) {
         return 0;
     }
+
     if (snap) {
         x0 = (x0 & 0xFFF0) + 8;
         x1 = (x1 & 0xFFF0) + 8;
         y0 = (y0 & 0xFFF0) + 8;
         y1 = (y1 & 0xFFF0) + 8;
     }
+
     out[0] = x0, out[1] = y0, out[2] = x1, out[3] = y1;
+
     return 1;
 }
 
@@ -170,6 +176,7 @@ static FontTables level_fonts(void) {
         OPENRAC_LDATA(1, RAC3_LADDR(1, 0x001D64F0u)),
         OPENRAC_LDATA(1, RAC3_LADDR(1, 0x001D64F4u)),
     };
+
     return f;
 }
 
@@ -189,6 +196,7 @@ static struct {
  * list's cursor (the word at `cursor`). Nothing is written into the list. */
 static void anchor_at(gaddr cursor) {
     const gaddr at = g_glyphs > 0 ? g_print.anchor : GREF(gaddr, cursor);
+
     openrac_frame_anchor(at < 0x02000000u ? at : 0);
 }
 
@@ -198,17 +206,21 @@ static void anchor_at(gaddr cursor) {
  * says. */
 static int send_flat(const openrac_game_ui_rect* q, gaddr cursor) {
     openrac_ui_quad quad;
+
     memset(&quad, 0, sizeof(quad));
     float ofx, ofy;
     origin(&ofx, &ofy);
+
     for (int i = 0; i < 4; ++i) {
         quad.x[i] = ((float)(int)q->x[i] - ofx) / 16.0f;
         quad.y[i] = ((float)(int)q->y[i] - ofy) / 16.0f;
         quad.rgba[i] = (q->flags & 4u) != 0 ? q->corners[i] : q->rgba;
     }
+
     quad.flags = OPENRAC_UI_FLAT | ((q->flags & 32u) != 0 ? OPENRAC_UI_SHADED : 0u);
     rac3_ui_adapter_install();
     anchor_at(cursor);
+
     return openrac_ui_draw_quad(&quad);
 }
 
@@ -225,13 +237,17 @@ static gaddr hud_tables_of(gaddr cursor) {
  * no image is known for the handle, or the window does not draw it. */
 static int send_textured(const openrac_game_ui_rect* q, gaddr cursor) {
     openrac_ui_quad quad;
+
     memset(&quad, 0, sizeof(quad));
+
     if (rac3_exec_program() == RAC3_EXEC_MULTIPLAYER
         || !rac3_texture_image(q->tex0, hud_tables_of(cursor), &quad.image)) {
         return 0;
     }
+
     float ofx, ofy;
     origin(&ofx, &ofy);
+
     for (int i = 0; i < 4; ++i) {
         quad.x[i] = ((float)(int)q->x[i] - ofx) / 16.0f;
         quad.y[i] = ((float)(int)q->y[i] - ofy) / 16.0f;
@@ -239,10 +255,12 @@ static int send_textured(const openrac_game_ui_rect* q, gaddr cursor) {
         quad.v[i] = (float)(int32_t)q->v[i] / 16.0f;
         quad.rgba[i] = (q->flags & 4u) != 0 ? q->corners[i] : q->rgba;
     }
+
     quad.flags = ((q->flags & 32u) != 0 ? OPENRAC_UI_SHADED : 0u)
                  | ((q->flags & 16u) != 0 && (q->clamp & 3u) == 0 ? OPENRAC_UI_REPEAT : 0u);
     rac3_ui_adapter_install();
     anchor_at(cursor);
+
     return openrac_ui_draw_quad(&quad);
 }
 
@@ -256,10 +274,13 @@ static int send_quad(const openrac_game_ui_rect* q, gaddr cursor) {
     if ((q->flags & 8u) != 0) {
         return send_flat(q, cursor);
     }
+
     if ((q->flags & 8u) == 0 && q->tex0 != 0 && send_textured(q, cursor)) {
         return 1;
     }
+
     anchor_at(cursor);
+
     return openrac_frame_ui_quad(q);
 }
 
@@ -271,15 +292,20 @@ static int glyph_page(unsigned long long tex0, openrac_game_ui_image* out) {
     if (rac3_exec_program() != RAC3_EXEC_MULTIPLAYER && rac3_texture_image(tex0, 0, out)) {
         return 1;
     }
+
     if (!g_print.fonts_known) {
         return 0;
     }
+
     const gaddr pages = GREF(gaddr, g_print.fonts.pages);
     const gaddr palettes = GREF(gaddr, g_print.fonts.palettes);
+
     if (pages == 0 || palettes == 0) {
         return 0;
     }
+
     const int font = rac3_ui_font_index();
+
     const int page = rac3_ui_font_page_of(
         font,
         (uint32_t)(tex0 & 0x3FFFu),
@@ -288,6 +314,7 @@ static int glyph_page(unsigned long long tex0, openrac_game_ui_image* out) {
         pages,
         palettes
     );
+
     return page >= 0 && rac3_ui_font_page(font, page, out);
 }
 
@@ -302,15 +329,19 @@ static unsigned long long font_tex0_kept(
     const gaddr pages = GREF(gaddr, fonts->pages);
     const gaddr palettes = GREF(gaddr, fonts->palettes);
     openrac_game_ui_image image;
+
     if (pages != 0 && palettes != 0) {
         const int font = rac3_ui_font_index();
+
         const int page = rac3_ui_font_page_of(
             font, (uint32_t)page_word, (uint32_t)palette_word, 0xFFFFFFFFu, pages, palettes
         );
+
         if (page >= 0 && rac3_ui_font_page(font, page, &image)) {
             rac3_texture_keep_font(handle, &image);
         }
     }
+
     return handle;
 }
 
@@ -328,6 +359,7 @@ unsigned long long func_00389D00__frontbin(int a, int b, int c, int d, int e) {
 
 unsigned long long func_L01_004047A8(int a, int b, int c, int d, int e) {
     const FontTables fonts = level_fonts();
+
     return font_tex0_kept(func_L01_004047A8__game(a, b, c, d, e), &fonts, a, b);
 }
 
@@ -340,11 +372,13 @@ unsigned long long func_L01_004047A8(int a, int b, int c, int d, int e) {
 static void record_scissor(gaddr cursor, int x0, int x1, int y0, int y1) {
     const int w = GREF(int16_t, rac3_ui_frame() + 0x150u) - 1;
     const int h = GREF(int16_t, rac3_ui_frame() + 0x152u) - 1;
+
     x0 = x0 < 0 ? 0 : x0;
     y0 = y0 < 0 ? 0 : y0;
     x1 = w < x1 ? w : x1;
     y1 = h < y1 ? h : y1;
     const float rect[4] = {(float)x0, (float)y0, (float)(x1 + 1), (float)(y1 + 1)};
+
     rac3_ui_adapter_install();
     anchor_at(cursor);
     openrac_ui_scissor(rect);
@@ -369,13 +403,17 @@ int func_L01_004C5C50(int x0, int x1, int y0, int y1) {
 static void note_glyph(int from_page) {
     static int log = -1;
     static unsigned pages = 0, older = 0;
+
     if (log < 0) {
         log = openrac_env_string("OPENRAC_UI_LOG") != NULL;
     }
+
     if (!log) {
         return;
     }
+
     from_page ? ++pages : ++older;
+
     if ((pages + older) % 2000 == 1) {
         fprintf(
             stderr, "ui2d: glyphs from their font page %u, as older records %u\n", pages, older
@@ -400,7 +438,9 @@ static int record_glyph_corners(
 ) {
     openrac_ui_glyph glyph;
     const int from_page = glyph_page(tex0, &glyph.page);
+
     note_glyph(from_page);
+
     if (from_page) {
         float ofx, ofy;
         origin(&ofx, &ofy);
@@ -412,33 +452,44 @@ static int record_glyph_corners(
         glyph.rect[1] = ((float)c[1] - ofy) / 16.0f;
         glyph.rect[2] = ((float)c[2] - ofx) / 16.0f;
         glyph.rect[3] = ((float)c[3] - ofy) / 16.0f;
+
         for (int i = 0; i < 4; ++i) {
             glyph.rgba[i] = corners != NULL ? corners[i] : rgba;
         }
+
         anchor_at(0);
+
         if (!openrac_ui_draw_glyph(&glyph)) {
             ++g_print.sent;
             return 0;
         }
+
         ++g_print.native;
         return 1;
     }
+
     openrac_game_ui_rect q;
+
     memset(&q, 0, sizeof(q));
     openrac_ui_rect(&q, c[0], c[1], c[2], c[3], u * 16, v * 16, (u + w) * 16, (v + h) * 16);
     q.rgba = rgba;
     q.tex0 = tex0;
     q.flags = 1u;
+
     if (corners != NULL) {
         memcpy(q.corners, corners, sizeof(q.corners));
         q.flags |= 4u;
     }
+
     anchor_at(0);
+
     if (!openrac_frame_ui_quad(&q)) {
         ++g_print.sent;
         return 0;
     }
+
     ++g_print.native;
+
     return 1;
 }
 
@@ -452,6 +503,7 @@ static int record_glyph(
  * register. Only for what has no recorder call yet (picture.c's frame copy, P6). */
 void rac3_ui2d_marker(gaddr cursor, uint64_t value) {
     const gaddr at = GREF(gaddr, cursor);
+
     GREF(uint32_t, at + 0) = 0x10000002u;
     GREF(uint32_t, at + 4) = 0;
     GREF(uint32_t, at + 8) = 0;
@@ -470,18 +522,24 @@ void rac3_ui2d_marker(gaddr cursor, uint64_t value) {
 static void drop_print_header(gaddr cursor, gaddr start) {
     const gaddr end = GREF(gaddr, cursor);
     gaddr h = start;
+
     while (h + 32 <= end) {
         const uint32_t tag = GREF(uint32_t, h), direct = GREF(uint32_t, h + 12);
         const uint32_t qwc = tag & 0xFFFFu;
+
         if ((tag & 0xFFFF0000u) == 0x10000000u && direct == (0x50000000u | qwc) && qwc % 6 == 1) {
             break;
         }
+
         h += 16;
     }
+
     if (h + 32 > end || end - (h + 32) > 256) {
         return; /* not the packet the print writes */
     }
+
     const uint32_t rest = end - (h + 32);
+
     memmove(G(h), G(h + 32), rest);
     GREF(gaddr, cursor) = h + rest;
 }
@@ -494,20 +552,25 @@ typedef struct Print {
 
 static Print print_begin(gaddr cursor, const FontTables* fonts) {
     const Print p = {GREF(gaddr, cursor)};
+
     g_print.anchor = p.start;
     g_print.fonts_known = fonts != NULL;
+
     if (fonts != NULL) {
         g_print.fonts = *fonts;
     }
+
     g_print.native = 0;
     g_print.sent = 0;
     ++g_glyphs;
     rac3_ui_adapter_install();
+
     return p;
 }
 
 static void print_end(gaddr cursor, Print p) {
     --g_glyphs;
+
     if (g_print.native > 0 && g_print.sent == 0) {
         drop_print_header(cursor, p.start);
     }
@@ -532,6 +595,7 @@ void func_0038EBC8(
 ) {
     rac3_menu_log_text(a0, a1, (gaddr)a5, a6); /* x, y, the text, its length (-1: to its end) */
     const Print p = print_begin(kBoot.cursor, &kBootFonts);
+
     func_0038EBC8__game(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11);
     print_end(kBoot.cursor, p);
 }
@@ -556,6 +620,7 @@ void func_0038F458(
 ) {
     rac3_menu_log_text(a0, a1, (gaddr)a5, a6);
     const Print p = print_begin(kBoot.cursor, &kBootFonts);
+
     func_0038F458__game(colours, a5, a6, a7, a8, a9, a0, a1, a2, a3, a10, a11);
     print_end(kBoot.cursor, p);
 }
@@ -576,9 +641,11 @@ void func_L01_00410208(
     float a11
 ) {
     const gaddr cursor = rac3_ui2d_level().cursor;
+
     rac3_menu_log_text(a0, a1, (gaddr)a5, a6);
     const FontTables fonts = level_fonts();
     const Print p = print_begin(cursor, &fonts);
+
     func_L01_00410208__game(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11);
     print_end(cursor, p);
 }
@@ -598,9 +665,11 @@ void func_L01_00410A98(
     float a11
 ) {
     const gaddr cursor = rac3_ui2d_level().cursor;
+
     rac3_menu_log_text(a0, a1, (gaddr)a5, a6);
     const FontTables fonts = level_fonts();
     const Print p = print_begin(cursor, &fonts);
+
     func_L01_00410A98__game(a0, a1, a2, a3, colours, a5, a6, a7, a8, a9, a10, a11);
     print_end(cursor, p);
 }
@@ -622,12 +691,15 @@ static int glyph(
     float fh
 ) {
     int c[4];
+
     if (g_glyphs <= 0) {
         return -1;
     }
+
     if (!glyph_corners(x, y, fw, fh, flag, c)) {
         return 0;
     }
+
     return record_glyph(c, u, v, w, h, (uint32_t)t0, (unsigned long long)t1) ? 1 : -1;
 }
 
@@ -645,6 +717,7 @@ int func_0038BA50(
     float fh
 ) {
     const int r = glyph(u, v, w, h, t0, t1, flag, x, y, fw, fh);
+
     return r >= 0 ? r : func_0038BA50__game(u, v, w, h, t0, t1, flag, x, y, fw, fh);
 }
 
@@ -662,6 +735,7 @@ int func_L01_004064A8(
     float fh
 ) {
     const int r = glyph(u, v, w, h, t0, t1, flag, x, y, fw, fh);
+
     return r >= 0 ? r : func_L01_004064A8__game(u, v, w, h, t0, t1, flag, x, y, fw, fh);
 }
 
@@ -681,9 +755,11 @@ static int glyph_shaded(
     float fh
 ) {
     int c[4];
+
     if (g_glyphs <= 0) {
         return -1;
     }
+
     const uint32_t corners[4] = {
         GREF(uint32_t, colours),
         GREF(uint32_t, colours + 8),
@@ -692,9 +768,11 @@ static int glyph_shaded(
     };
     const int same =
         corners[1] == corners[0] && corners[2] == corners[0] && corners[3] == corners[0];
+
     if (!glyph_corners(x, y, fw, fh, flag, c)) {
         return 0;
     }
+
     return record_glyph_corners(
                c, u, v, w, h, corners[0], (unsigned long long)t1, same ? NULL : corners
            )
@@ -716,6 +794,7 @@ int func_0038BC30(
     int flag
 ) {
     const int r = glyph_shaded(u, v, w, h, colours, t1, flag, x, y, fw, fh);
+
     return r >= 0 ? r : func_0038BC30__game(x, y, fw, fh, u, v, w, h, colours, t1, flag);
 }
 
@@ -733,6 +812,7 @@ int func_L01_00406688(
     float fh
 ) {
     const int r = glyph_shaded(u, v, w, h, colours, t1, flag, x, y, fw, fh);
+
     return r >= 0 ? r : func_L01_00406688__game(u, v, w, h, colours, t1, flag, x, y, fw, fh);
 }
 
@@ -755,6 +835,7 @@ static int glyph_shadowed(
     float dy
 ) {
     int c[4];
+
     if (g_glyphs <= 0) {
         return -1;
     }
@@ -763,23 +844,31 @@ static int glyph_shadowed(
     int x1 = (int)((sx + sw) * 16.0f) + SCREEN_OFX - 8;
     int y0 = (int)(sy * 16.0f) + SCREEN_OFY - 8;
     int y1 = (int)((sy + sh) * 16.0f) + SCREEN_OFY - 8;
+
     if (x0 > 0x9000 || x1 < 0x7000 || y0 > 0x9000 || y1 < 0x7000) {
         return 0;
     }
+
     const int ddx = (int)(dx * 16.0f), ddy = (int)(dy * 16.0f);
     int shadow[4] = {x0 + ddx, y0 + ddy, x1 + ddx, y1 + ddy};
+
     if (snap) {
         for (int i = 0; i < 4; ++i) {
             shadow[i] = (shadow[i] & 0xFFF0) + 8;
         }
+
         x0 = (x0 & 0xFFF0) + 8, x1 = (x1 & 0xFFF0) + 8;
         y0 = (y0 & 0xFFF0) + 8, y1 = (y1 & 0xFFF0) + 8;
     }
+
     c[0] = x0, c[1] = y0, c[2] = x1, c[3] = y1;
+
     if (!record_glyph(shadow, x, y, w, h, (uint32_t)t1, (unsigned long long)t2)) {
         return -1;
     }
+
     record_glyph(c, x, y, w, h, (uint32_t)t0, (unsigned long long)t2);
+
     return 1;
 }
 
@@ -800,6 +889,7 @@ int func_0038BE10(
     int snap
 ) {
     const int r = glyph_shadowed(x, y, w, h, t0, t1, t2, snap, sx, sy, sw, sh, dx, dy);
+
     return r >= 0 ? r : func_0038BE10__game(sx, sy, sw, sh, dx, dy, x, y, w, h, t0, t1, t2, snap);
 }
 
@@ -820,6 +910,7 @@ int func_L01_00406868(
     float dy
 ) {
     const int r = glyph_shadowed(x, y, w, h, t0, t1, t2, snap, sx, sy, sw, sh, dx, dy);
+
     return r >= 0 ? r
                   : func_L01_00406868__game(x, y, w, h, t0, t1, t2, snap, sx, sy, sw, sh, dx, dy);
 }
@@ -841,6 +932,7 @@ static int glyph_quad(
 ) {
     /* Inside a print, a glyph of the font's page (the button icons in a text): from the page. */
     openrac_ui_glyph glyph;
+
     if (g_glyphs > 0 && glyph_page((unsigned long long)a9, &glyph.page)) {
         float vx, vy;
         rac3_ui_view_corner(&vx, &vy);
@@ -852,13 +944,17 @@ static int glyph_quad(
         glyph.rect[1] = (float)y - 0.5f + vy;
         glyph.rect[2] = (float)(x + w) - 0.5f + vx;
         glyph.rect[3] = (float)(y + h) - 0.5f + vy;
+
         for (int i = 0; i < 4; ++i) {
             glyph.rgba[i] = (uint32_t)a8;
         }
+
         anchor_at(cursor);
         return openrac_ui_draw_glyph(&glyph);
     }
+
     openrac_game_ui_rect q;
+
     memset(&q, 0, sizeof(q));
     openrac_ui_rect(
         &q,
@@ -875,6 +971,7 @@ static int glyph_quad(
     q.rgba = (uint32_t)a8;
     q.tex0 = (unsigned long long)a9;
     q.flags = g_glyphs > 0 ? 1u : 0u;
+
     return send_quad(&q, cursor);
 }
 
@@ -920,17 +1017,21 @@ static int turned_glyph_quad(
     const int us[4] = {u << 4, (u + du) << 4, u << 4, (u + du) << 4};
     const int vs[4] = {v << 4, v << 4, (v + dv) << 4, (v + dv) << 4};
     openrac_game_ui_rect q;
+
     memset(&q, 0, sizeof(q));
+
     for (int i = 0; i < 4; ++i) {
         q.x[i] = (uint32_t)to_screen_x((int)px[i] << 4) & 0xFFFFu;
         q.y[i] = (uint32_t)to_screen_y((int)py[i] << 4) & 0xFFFFu;
         q.u[i] = (uint32_t)us[i];
         q.v[i] = (uint32_t)vs[i];
     }
+
     q.z = FAR_Z;
     q.rgba = (uint32_t)col;
     q.tex0 = (unsigned long long)tex;
     q.flags = g_glyphs > 0 ? 1u : 0u;
+
     return send_quad(&q, cursor);
 }
 
@@ -948,6 +1049,7 @@ void func_0038B500(
     long long tex
 ) {
     const float s = func_0038D490(ang), c = func_0038D478(ang);
+
     if (!turned_glyph_quad(kBoot.cursor, x, y, w, h, u, v, du, dv, s, c, col, tex)) {
         func_0038B500__game(x, y, w, h, u, v, du, dv, ang, col, tex);
     }
@@ -967,6 +1069,7 @@ void func_L01_00405CC8(
     long long tex
 ) {
     const float s = func_L01_0040E910(ang), c = func_L01_0040E8F8(ang);
+
     if (!turned_glyph_quad(rac3_ui2d_level().cursor, x, y, w, h, u, v, du, dv, s, c, col, tex)) {
         func_L01_00405CC8__game(x, y, w, h, u, v, du, dv, ang, col, tex);
     }
@@ -996,6 +1099,7 @@ static int rotated_sprite(
     const float vx = sy * s, vy = sy * c;
     const float hx = sx * c, hy = -sx * s;
     const float iu = 1.0f - ax, iv = 1.0f - ay;
+
     const float cx[4] =
         {(px + vx * iv) - hx * iu,
          (px + vx * iv) + hx * ax,
@@ -1010,16 +1114,20 @@ static int rotated_sprite(
     const int top = (uint8_t)fy ? h << 4 : 0x10, bottom = (uint8_t)fy ? 0x10 : h << 4;
     const int us[4] = {left, right, left, right}, vs[4] = {top, top, bottom, bottom};
     openrac_game_ui_rect q;
+
     memset(&q, 0, sizeof(q));
+
     for (int i = 0; i < 4; ++i) {
         q.x[i] = (uint32_t)to_screen_x((int)(cx[i] * 16.0f)) & 0xFFFFu;
         q.y[i] = (uint32_t)to_screen_y((int)(cy[i] * 16.0f)) & 0xFFFFu;
         q.u[i] = (uint32_t)us[i];
         q.v[i] = (uint32_t)vs[i];
     }
+
     q.z = (uint32_t)z;
     q.rgba = (uint32_t)rgba;
     q.tex0 = (unsigned long long)tex;
+
     return send_quad(&q, cursor);
 }
 
@@ -1040,6 +1148,7 @@ void func_0038C0B8(
     float ay
 ) {
     const float s = func_0038D490(ang), c = func_0038D478(ang);
+
     if (!rotated_sprite(kBoot.cursor, px, py, sx, sy, s, c, w, h, tex, z, rgba, fx, fy, ax, ay)) {
         func_0038C0B8__game(px, py, sx, sy, ang, w, h, tex, z, rgba, fx, fy, ax, ay);
     }
@@ -1062,6 +1171,7 @@ void func_L01_00406B10(
     float ay
 ) {
     const float s = func_L01_0040E910(ang), c = func_L01_0040E8F8(ang);
+
     if (!rotated_sprite(
             rac3_ui2d_level().cursor, px, py, sx, sy, s, c, w, h, tex, z, rgba, fx, fy, ax, ay
         )) {
@@ -1076,20 +1186,25 @@ static int ring_segment(
     gaddr cursor, gaddr xyz, gaddr uv, gaddr colours, long long tex0, int clamped
 ) {
     openrac_game_ui_rect q;
+
     memset(&q, 0, sizeof(q));
+
     for (int i = 0; i < 4; ++i) {
         const uint64_t w = GREF(uint64_t, xyz + 8u * (gaddr)i);
         const uint32_t t = GREF(uint32_t, uv + 4u * (gaddr)i);
+
         q.x[i] = (uint32_t)(w & 0xFFFFu);
         q.y[i] = (uint32_t)((w >> 16) & 0xFFFFu);
         q.u[i] = t & 0x3FFFu;
         q.v[i] = (t >> 16) & 0x3FFFu;
         q.corners[i] = GREF(uint32_t, colours + 4u * (gaddr)i);
     }
+
     q.z = (uint32_t)(GREF(uint64_t, xyz) >> 32);
     q.tex0 = (unsigned long long)tex0;
     q.flags = 4u | 16u;
     q.clamp = clamped ? 5u : 0u;
+
     return send_quad(&q, cursor);
 }
 
@@ -1111,15 +1226,20 @@ void func_L01_00406F70(gaddr xyz, gaddr uv, gaddr colours, long long tex0, int c
 static int shaded_box(gaddr cursor, gaddr xyz, gaddr colours) {
     static const int order[4] = {0, 2, 1, 3};
     openrac_game_ui_rect q;
+
     memset(&q, 0, sizeof(q));
+
     for (int i = 0; i < 4; ++i) {
         const uint64_t w = GREF(uint64_t, xyz + 8u * (gaddr)order[i]);
+
         q.x[i] = (uint32_t)(w & 0xFFFFu);
         q.y[i] = (uint32_t)((w >> 16) & 0xFFFFu);
         q.corners[i] = GREF(uint32_t, colours + 4u * (i < 2 ? 0u : 1u));
     }
+
     q.z = (uint32_t)(GREF(uint64_t, xyz) >> 32);
     q.flags = 4u | 8u | 32u;
+
     return send_quad(&q, cursor);
 }
 
@@ -1139,6 +1259,7 @@ void func_L01_00407080(gaddr xyz, gaddr colours) {
  * Going Commando's func_0027DE50. */
 static int flat_box(gaddr cursor, int y0, int y1, int x0, int x1, unsigned long long c) {
     openrac_game_ui_rect q;
+
     memset(&q, 0, sizeof(q));
     openrac_ui_rect(
         &q,
@@ -1154,6 +1275,7 @@ static int flat_box(gaddr cursor, int y0, int y1, int x0, int x1, unsigned long 
     q.z = FAR_Z;
     q.rgba = (uint32_t)c;
     q.flags = 8u;
+
     return send_quad(&q, cursor);
 }
 
@@ -1169,16 +1291,21 @@ void func_0038B310(int y0, int y1, int x0, int x1, unsigned long long c) {
  * console, not hidden under flat grey. False for any other box. */
 static int blended_box(gaddr cursor, int y0, int y1, int x0, int x1, unsigned long long c) {
     const int blend = rac3_flat_box_blend();
+
     if (blend < 0 || !openrac_frame_native()) {
         return 0;
     }
+
     const int w = GREF(int16_t, rac3_ui_frame() + 0x150u);
     const int h = GREF(int16_t, rac3_ui_frame() + 0x152u);
+
     if (x0 > 0 || y0 > 0 || x1 < w || y1 < h) {
         return 0;
     }
+
     anchor_at(cursor);
     openrac_frame_fill(NULL, (uint32_t)c, blend | OPENRAC_PICTURE_WHOLE);
+
     return 1;
 }
 
@@ -1186,6 +1313,7 @@ void func_L01_00405AD8(int y0, int y1, int x0, int x1, unsigned long long c) {
     if (blended_box(rac3_ui2d_level().cursor, y0, y1, x0, x1, c)) {
         return;
     }
+
     if (!flat_box(rac3_ui2d_level().cursor, y0, y1, x0, x1, c)) {
         func_L01_00405AD8__game(y0, y1, x0, x1, c);
     }
@@ -1205,13 +1333,16 @@ void func_L01_00405AD8(int y0, int y1, int x0, int x1, unsigned long long c) {
  * False when the window does not draw it (the caller runs the game's). */
 static int darken(gaddr cursor, gaddr packet, int r, int g, int b, int a) {
     (void)packet;
+
     if (!openrac_frame_native()) {
         return 0;
     }
+
     const uint32_t rgba = ((uint32_t)r & 0xFFu) | (((uint32_t)g & 0xFFu) << 8)
                           | (((uint32_t)b & 0xFFu) << 16) | (((uint32_t)a & 0xFFu) << 24);
     anchor_at(cursor);
     openrac_frame_fill(NULL, rgba, OPENRAC_BLEND_MIX | OPENRAC_PICTURE_WHOLE);
+
     return 1;
 }
 
@@ -1280,6 +1411,7 @@ void func_L01_004059C8(int r, int g, int b, int a) {
     if (g_upgrade_frame && a >= 0x80) {
         return;
     }
+
     if (!darken(rac3_ui2d_level().cursor, DARKEN_PACKET, r, g, b, a)) {
         func_L01_004059C8__game(r, g, b, a);
     }
@@ -1321,7 +1453,9 @@ static void fade_black(gaddr cursor, int alpha) {
     if (darken(cursor, FADE_PACKET, 0, 0, 0, alpha)) {
         return;
     }
+
     const gaddr at = GREF(gaddr, cursor);
+
     GREF(uint32_t, at) = FADE_TAG;
     GREF(uint32_t, at + 4u) = FADE_PACKET;
     GREF(uint32_t, at + 8u) = 0;
@@ -1338,16 +1472,19 @@ static int fade_alpha(int i) {
 
 void func_0038A618(int frames) {
     int i = frames - 1;
+
     func_003A96A8(1);
     func_0012C908(0);
     GREF(int32_t, FADE_COUNTER_BOOT) += 1;
     func_003A94C0();
+
     while (i >= 0) {
         func_00392698();
         func_00392730(1);
         func_003927B0();
         func_003A97F8(0x42, 0x8000000044ULL);
         const int alpha = fade_alpha(i);
+
         i--;
         func_003A97F8(1, (unsigned long long)alpha << 24);
         fade_black(kBoot.cursor, alpha);
@@ -1357,6 +1494,7 @@ void func_0038A618(int frames) {
         func_003A9588();
         func_003A9508();
     }
+
     func_003A96A8(1);
     func_0012C908(0);
     GREF(int32_t, FADE_COUNTER_BOOT) += 1;
@@ -1368,16 +1506,19 @@ void func_0038A618(int frames) {
 /* frontbin's copy (the same loop, its own helpers; the boot program's globals). */
 void func_0038A238__frontbin(int frames) {
     int i = frames - 1;
+
     func_003A92F0__frontbin(1);
     func_0012C908(0);
     GREF(int32_t, FADE_COUNTER_BOOT) += 1;
     func_003A9108__frontbin();
+
     while (i >= 0) {
         func_003922B8__frontbin();
         func_00392350__frontbin(1);
         func_003923D0__frontbin();
         func_003A9440__frontbin(0x42, 0x8000000044ULL);
         const int alpha = fade_alpha(i);
+
         i--;
         func_003A9440__frontbin(1, (unsigned long long)alpha << 24);
         fade_black(kBoot.cursor, alpha);
@@ -1387,6 +1528,7 @@ void func_0038A238__frontbin(int frames) {
         func_003A91D0__frontbin();
         func_003A9150__frontbin();
     }
+
     func_003A92F0__frontbin(1);
     func_0012C908(0);
     GREF(int32_t, FADE_COUNTER_BOOT) += 1;
@@ -1401,16 +1543,19 @@ void func_0038A238__frontbin(int frames) {
 
 int func_L01_00404D80(int frames) {
     int i = frames - 1;
+
     func_L01_004C59F8(1);
     func_0012C908(0);
     GREF(int32_t, FADE_COUNTER_LEVEL) += 1;
     func_L01_004C5810();
+
     while (i >= 0) {
         func_L01_004152F8();
         func_L01_00415390(1);
         func_L01_00415410();
         func_L01_004C5B90(0x42, 0x8000000044ULL);
         const int alpha = fade_alpha(i);
+
         i--;
         func_L01_004C5B90(1, (unsigned long long)alpha << 24);
         fade_black(rac3_ui2d_level().cursor, alpha);
@@ -1420,12 +1565,14 @@ int func_L01_00404D80(int frames) {
         func_L01_004C58D8();
         func_L01_004C5858();
     }
+
     func_L01_004C59F8(1);
     func_0012C908(0);
     GREF(int32_t, FADE_COUNTER_LEVEL) += 1;
     func_L01_004C5810();
     func_L01_004152F8();
     func_L01_00415390(1);
+
     return 0;
 }
 
@@ -1469,22 +1616,28 @@ void func_L01_00415728(void) {
 static void letterbox_bars(gaddr cursor, gaddr start, gaddr height) {
     const gaddr end = GREF(gaddr, cursor);
     const int n = GREF(int32_t, height);
+
     if (end - start != LETTERBOX_BYTES || n <= 0) {
         return; /* nothing sent (no bars, or the cutscene setting's off) */
     }
+
     const float ofx = (float)(rac3_ui2d_screen_x(0) + 8);
     const float ofy = (float)(rac3_ui2d_screen_y(0) + 8);
     const float left = ((float)GREF(int32_t, SCREEN_EDGES) - ofx) / 16.0f;
     const float top = ((float)GREF(int32_t, SCREEN_EDGES + 4u) - ofy) / 16.0f;
     const float right = ((float)GREF(int32_t, SCREEN_EDGES + 8u) - ofx) / 16.0f;
     const float bottom = ((float)GREF(int32_t, SCREEN_EDGES + 12u) - ofy) / 16.0f;
+
     const float bars[2][4] =
         {{left, top, right, top + (float)n}, {left, bottom - (float)n, right, bottom}};
     const uint32_t black[4] = {0x80000000u, 0x80000000u, 0x80000000u, 0x80000000u};
+
     GREF(gaddr, cursor) = start;
     rac3_ui_adapter_install();
+
     for (int i = 0; i < 2; ++i) {
         anchor_at(cursor);
+
         if (!openrac_ui_draw_rect(NULL, bars[i], NULL, black, OPENRAC_UI_FLAT)) {
             GREF(gaddr, cursor) = end; /* replaying: the game's packet is still there */
             return;
@@ -1494,6 +1647,7 @@ static void letterbox_bars(gaddr cursor, gaddr start, gaddr height) {
 
 void func_0038AD28(void) {
     const gaddr start = GREF(gaddr, kBoot.cursor);
+
     func_0038AD28__game();
     letterbox_bars(kBoot.cursor, start, RAC3_ADDR(0x001D9BE0u));
 }
@@ -1502,7 +1656,9 @@ int func_L01_004054F0(void) {
     const gaddr cursor = rac3_ui2d_level().cursor;
     const gaddr start = GREF(gaddr, cursor);
     const int result = func_L01_004054F0__game();
+
     letterbox_bars(cursor, start, OPENRAC_LDATA(1, RAC3_LADDR(1, 0x001DF960u)));
+
     return result;
 }
 
@@ -1528,6 +1684,7 @@ static int widget_corner(
     gaddr mesh_vertex, float tw, float th, float ofx, float ofy, openrac_ui_quad* quad, int i
 ) {
     const uint32_t xy = GREF(uint32_t, mesh_vertex + 0x10u);
+
     float s, t;
     memcpy(&s, G(mesh_vertex + 8u), 4);
     memcpy(&t, G(mesh_vertex + 0xCu), 4);
@@ -1536,48 +1693,62 @@ static int widget_corner(
     quad->u[i] = s * tw;
     quad->v[i] = t * th;
     quad->rgba[i] = GREF(uint32_t, mesh_vertex);
+
     return 1;
 }
 
 static void widget_sprite(gaddr cursor, gaddr start, gaddr mesh) {
     const gaddr end = GREF(gaddr, cursor);
+
     if (end == start || mesh == 0 || !openrac_frame_native()) {
         return; /* nothing drawn (no colour), or the game's packets are replayed */
     }
+
     const int vertices = GREF(int16_t, mesh + 0x0u);
     const int quads = GREF(int16_t, mesh + 0x2u);
     const int textures = GREF(int16_t, mesh + 0x6u);
     gaddr list = GREF(gaddr, mesh + 0x14u);
     const gaddr table = GREF(gaddr, mesh + 0x18u);
     const gaddr data = GREF(gaddr, mesh + 0x1Cu);
+
     if (list == 0 || vertices <= 0 || vertices > 256 || quads <= 0 || quads > 4096) {
         return;
     }
+
     if (textures == 0) {
         list += 4u;
     }
+
     const float ofx = (float)(rac3_ui2d_screen_x(0) + 8);
     const float ofy = (float)(rac3_ui2d_screen_y(0) + 8);
+
     GREF(gaddr, cursor) = start;
     rac3_ui_adapter_install();
     openrac_ui_quad quad;
+
     memset(&quad, 0, sizeof(quad));
     int texture = -1;
     float tw = 1.0f, th = 1.0f;
     static const int order[4] = {0, 1, 3, 2};
+
     for (int n = 0; n < quads; list += 4u) {
         const uint32_t w = GREF(uint32_t, list);
+
         if (textures != 0 && ((int32_t)w >> 8) == -1) {
             const int index = (int)(w & 0xFFu);
+
             texture = index < textures ? index : -1;
+
             if (texture >= 0) {
                 const gaddr e = table + 16u * (gaddr)texture;
                 const int log2_width = GREF(int16_t, e + 0xCu);
                 const int log2_height = GREF(int16_t, e + 0xEu);
+
                 if (log2_width < 0 || log2_width > 10 || log2_height < 0 || log2_height > 10) {
                     texture = -1;
                     continue;
                 }
+
                 quad.image.pixels = data + 16u * (gaddr)GREF(uint16_t, e + 8u);
                 quad.image.palette = data + 16u * (gaddr)GREF(uint16_t, e + 0xAu);
                 quad.image.width = (uint16_t)(1u << log2_width);
@@ -1587,16 +1758,22 @@ static void widget_sprite(gaddr cursor, gaddr start, gaddr mesh) {
                 tw = (float)quad.image.width;
                 th = (float)quad.image.height;
             }
+
             continue;
         }
+
         ++n;
+
         if (textures != 0 && texture < 0) {
             continue; /* no texture chosen yet: the game's placeholder, nothing of the mesh's */
         }
+
         for (int i = 0; i < 4; ++i) {
             const unsigned v = (w >> (8 * order[i])) & 0xFFu;
+
             widget_corner(WIDGET_VERTICES + 32u * v, tw, th, ofx, ofy, &quad, i);
         }
+
         quad.flags = OPENRAC_UI_SHADED | (textures == 0 ? OPENRAC_UI_FLAT : OPENRAC_UI_REPEAT);
         anchor_at(cursor);
         openrac_ui_draw_quad(&quad);
@@ -1606,6 +1783,7 @@ static void widget_sprite(gaddr cursor, gaddr start, gaddr mesh) {
 /* A Widget3D sprite: the game poses it, and its quads go to the window from the posed mesh. */
 void func_003AA780(gaddr a0, float a1, float a2, int a3, float a4, gaddr a5) {
     const gaddr start = GREF(gaddr, kBoot.cursor);
+
     func_003AA780__game(a0, a1, a2, a3, a4, a5);
     widget_sprite(kBoot.cursor, start, a0);
 }
@@ -1613,6 +1791,7 @@ void func_003AA780(gaddr a0, float a1, float a2, int a3, float a4, gaddr a5) {
 void func_L01_004CBC60(gaddr a0, float a1, float a2, int a3, float a4, gaddr a5) {
     const gaddr cursor = rac3_ui2d_level().cursor;
     const gaddr start = GREF(gaddr, cursor);
+
     func_L01_004CBC60__game(a0, a1, a2, a3, a4, a5);
     widget_sprite(cursor, start, a0);
 }
@@ -1645,12 +1824,15 @@ static int hud_sprite_turned(
     /* The image by the HUD bank's own tables (rac3_hud_image), as the game sent it (every program's
      * SendImage keeps it, textures.c): no TEX0. Its corners in the whole screen's pixels. */
     openrac_game_ui_image image;
+
     if (rac3_hud_image(u->hud_entries, tex, &image)) {
         float vx, vy;
         rac3_ui_view_corner(&vx, &vy);
         openrac_ui_quad quad;
+
         memset(&quad, 0, sizeof(quad));
         quad.image = image;
+
         for (int i = 0; i < 4; ++i) {
             quad.x[i] = (float)(int)px[i] - 0.5f + vx;
             quad.y[i] = (float)(int)py[i] - 0.5f + vy;
@@ -1658,15 +1840,20 @@ static int hud_sprite_turned(
             quad.v[i] = (float)(vs[i] >> 4);
             quad.rgba[i] = GREF(uint32_t, colours + 4u * (gaddr)i);
         }
+
         quad.flags = OPENRAC_UI_SHADED;
         rac3_ui_adapter_install();
         anchor_at(u->cursor);
+
         if (openrac_ui_draw_quad(&quad)) {
             return 1;
         }
     }
+
     openrac_game_ui_rect q;
+
     memset(&q, 0, sizeof(q));
+
     for (int i = 0; i < 4; ++i) {
         q.x[i] = (uint32_t)to_screen_x((int)px[i] << 4) & 0xFFFFu;
         q.y[i] = (uint32_t)to_screen_y((int)py[i] << 4) & 0xFFFFu;
@@ -1674,16 +1861,20 @@ static int hud_sprite_turned(
         q.v[i] = (uint32_t)vs[i];
         q.corners[i] = GREF(uint32_t, colours + 4u * (gaddr)i);
     }
+
     q.z = FAR_Z;
     q.rgba = q.corners[3];
     q.tex0 = tex0;
     q.flags = 4u | 32u; /* a colour a corner, shaded */
+
     return send_quad(&q, u->cursor);
 }
 
 void func_00397680(int tex, float x, float y, float w, float h, gaddr colours, float ang) {
     const float s = func_0038D490(ang), c = func_0038D478(ang);
+
     const unsigned long long tex0 = (unsigned long long)func_00396E18(tex);
+
     if (!hud_sprite_turned(&kBoot, tex, tex0, colours, x, y, w, h, s, c)) {
         func_00397680__game(tex, x, y, w, h, colours, ang);
     }
@@ -1692,7 +1883,9 @@ void func_00397680(int tex, float x, float y, float w, float h, gaddr colours, f
 void func_L01_00420AE8(int tex, gaddr colours, float x, float y, float w, float h, float ang) {
     const Rac3Ui2d u = rac3_ui2d_level();
     const float s = func_L01_0040E910(ang), c = func_L01_0040E8F8(ang);
+
     const unsigned long long tex0 = (unsigned long long)func_L01_00420080(tex);
+
     if (!hud_sprite_turned(&u, tex, tex0, colours, x, y, w, h, s, c)) {
         func_L01_00420AE8__game(tex, colours, x, y, w, h, ang);
     }
@@ -1724,22 +1917,27 @@ static int hud_quad_turned(
     const float py[4] = {(y + ay) - by, (y + ay) + by, (y - ay) - by, (y - ay) + by};
     const int us[4] = {tw << 4, tw << 4, 0, 0}, vs[4] = {0, th << 4, 0, th << 4};
     openrac_game_ui_rect q;
+
     memset(&q, 0, sizeof(q));
+
     for (int i = 0; i < 4; ++i) {
         q.x[i] = (uint32_t)to_screen_x((int)px[i]) & 0xFFFFu;
         q.y[i] = (uint32_t)to_screen_y((int)py[i]) & 0xFFFFu;
         q.u[i] = (uint32_t)us[i];
         q.v[i] = (uint32_t)vs[i];
     }
+
     q.z = z;
     q.rgba = 0x807F7F7Fu;
     q.tex0 = tex0;
+
     return send_quad(&q, cursor);
 }
 
 void func_00397A18(float x, float y, float w, float h, float ang, int tw, int th, long long tex0) {
     const float s = func_0038D490(ang), c = func_0038D478(ang);
     const uint32_t z = GREF(uint32_t, RAC3_ADDR(0x001D9E94u));
+
     if (!hud_quad_turned(kBoot.cursor, x, y, w, h, s, c, tw, th, (unsigned long long)tex0, z)) {
         func_00397A18__game(x, y, w, h, ang, tw, th, tex0);
     }
@@ -1756,9 +1954,11 @@ float func_L01_00421278(
     const Rac3Ui2d u = rac3_ui2d_level();
     const float s = func_L01_0040E910(ang), c = func_L01_0040E8F8(ang);
     const uint32_t z = GREF(uint32_t, u.hud_depth);
+
     if (!hud_quad_turned(u.cursor, x, y, w, h, s, c, tw, th, (unsigned long long)tex0, z)) {
         return func_L01_00421278__game(tw, th, tex0, x, y, w, h, ang);
     }
+
     return s;
 }
 
@@ -1800,6 +2000,7 @@ void mp_func_00281240(
 ) {
     rac3_menu_log_text(a0, a1, (gaddr)a5, a6);
     const Print p = print_begin(MP_CURSOR, &kMpCoreFonts);
+
     mp_func_00281240__game(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11);
     print_end(MP_CURSOR, p);
 }
@@ -1820,6 +2021,7 @@ void mp_func_L39_00592238(
 ) {
     rac3_menu_log_text(a0, a1, (gaddr)a5, a6);
     const Print p = print_begin(MP_MENUS_CURSOR, &kMpMenuFonts);
+
     mp_func_L39_00592238__game(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11);
     print_end(MP_MENUS_CURSOR, p);
 }
@@ -1857,6 +2059,7 @@ int mp_func_0027F980(
     float fh
 ) {
     const int r = glyph_shaded(u, v, w, h, colours, t1, flag, x, y, fw, fh);
+
     return r >= 0 ? r : mp_func_0027F980__game(u, v, w, h, colours, t1, flag, x, y, fw, fh);
 }
 
@@ -1874,6 +2077,7 @@ int mp_func_L39_0058BD90(
     float fh
 ) {
     const int r = glyph_shaded(u, v, w, h, colours, t1, flag, x, y, fw, fh);
+
     return r >= 0 ? r : mp_func_L39_0058BD90__game(u, v, w, h, colours, t1, flag, x, y, fw, fh);
 }
 
@@ -1893,6 +2097,7 @@ void mp_func_L39_00592AC8(
 ) {
     rac3_menu_log_text(a0, a1, (gaddr)a5, a6);
     const Print p = print_begin(MP_MENUS_CURSOR, &kMpMenuFonts);
+
     mp_func_L39_00592AC8__game(a0, a1, a2, a3, colours, a5, a6, a7, a8, a9, a10, a11);
     print_end(MP_MENUS_CURSOR, p);
 }
@@ -2042,7 +2247,9 @@ static const Rac3Ui2d kMpMenus =
 
 void mp_func_00284F80(int tex, gaddr colours, float x, float y, float w, float h, float ang) {
     const float s = mp_func_002804B0(ang), c = mp_func_00280498(ang);
+
     const unsigned long long tex0 = mp_func_00284D30(tex);
+
     if (!hud_sprite_turned(&kMpCore, tex, tex0, colours, x, y, w, h, s, c)) {
         mp_func_00284F80__game(tex, colours, x, y, w, h, ang);
     }
@@ -2050,7 +2257,9 @@ void mp_func_00284F80(int tex, gaddr colours, float x, float y, float w, float h
 
 void mp_func_L39_0059CFD0(int tex, gaddr colours, float x, float y, float w, float h, float ang) {
     const float s = mp_func_L39_00590A80(ang), c = mp_func_L39_00590A68(ang);
+
     const unsigned long long tex0 = mp_func_L39_0059C910(tex);
+
     if (!hud_sprite_turned(&kMpMenus, tex, tex0, colours, x, y, w, h, s, c)) {
         mp_func_L39_0059CFD0__game(tex, colours, x, y, w, h, ang);
     }
@@ -2064,6 +2273,7 @@ void mp_func_00285318(
 ) {
     const float s = mp_func_002804B0(ang), c = mp_func_00280498(ang);
     const uint32_t z = GREF(uint32_t, RAC3_MADDR(0x00244414u));
+
     if (!hud_quad_turned(MP_CURSOR, x, y, w, h, s, c, tw, th, (unsigned long long)tex0, z)) {
         mp_func_00285318__game(x, y, w, h, ang, tw, th, tex0);
     }
@@ -2086,6 +2296,7 @@ Rac3Ui2d rac3_ui2d_mp_level(void) {
         OPENRAC_LDATA(39, RAC3_LADDR(39, 0x0024BD04u)),
         OPENRAC_LDATA(39, RAC3_LADDR(39, 0x0024BCECu)),
     };
+
     return u;
 }
 
@@ -2296,6 +2507,7 @@ void func_0038B120__frontbin(
     long long tex
 ) {
     const float s = func_0038D0B0__frontbin(ang), c = func_0038D098__frontbin(ang);
+
     if (!turned_glyph_quad(kBoot.cursor, x, y, w, h, u, v, du, dv, s, c, col, tex)) {
         func_0038B120__frontbin__game(x, y, w, h, u, v, du, dv, ang, col, tex);
     }
@@ -2323,6 +2535,7 @@ int func_0038B670__frontbin(
     float fh
 ) {
     const int r = glyph(u, v, w, h, t0, t1, flag, x, y, fw, fh);
+
     return r >= 0 ? r : func_0038B670__frontbin__game(u, v, w, h, t0, t1, flag, x, y, fw, fh);
 }
 
@@ -2340,6 +2553,7 @@ int func_0038B850__frontbin(
     int flag
 ) {
     const int r = glyph_shaded(u, v, w, h, colours, t1, flag, x, y, fw, fh);
+
     return r >= 0 ? r : func_0038B850__frontbin__game(x, y, fw, fh, u, v, w, h, colours, t1, flag);
 }
 
@@ -2360,6 +2574,7 @@ int func_0038BA30__frontbin(
     int snap
 ) {
     const int r = glyph_shadowed(x, y, w, h, t0, t1, t2, snap, sx, sy, sw, sh, dx, dy);
+
     return r >= 0 ? r
                   : func_0038BA30__frontbin__game(
                         sx, sy, sw, sh, dx, dy, x, y, w, h, t0, t1, t2, snap
@@ -2383,6 +2598,7 @@ void func_0038BCD8__frontbin(
     float ay
 ) {
     const float s = func_0038D0B0__frontbin(ang), c = func_0038D098__frontbin(ang);
+
     if (!rotated_sprite(kBoot.cursor, px, py, sx, sy, s, c, w, h, tex, z, rgba, fx, fy, ax, ay)) {
         func_0038BCD8__frontbin__game(px, py, sx, sy, ang, w, h, tex, z, rgba, fx, fy, ax, ay);
     }
@@ -2415,8 +2631,10 @@ void func_0038E7E8__frontbin(
     float a11
 ) {
     const gaddr cursor = kBoot.cursor;
+
     rac3_menu_log_text(a0, a1, (gaddr)a5, a6);
     const Print p = print_begin(cursor, &kBootFonts);
+
     func_0038E7E8__frontbin__game(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11);
     print_end(cursor, p);
 }
@@ -2436,8 +2654,10 @@ void func_0038F078__frontbin(
     float a11
 ) {
     const gaddr cursor = kBoot.cursor;
+
     rac3_menu_log_text(a0, a1, (gaddr)a5, a6);
     const Print p = print_begin(cursor, &kBootFonts);
+
     func_0038F078__frontbin__game(colours, a5, a6, a7, a8, a9, a0, a1, a2, a3, a10, a11);
     print_end(cursor, p);
 }
@@ -2447,7 +2667,9 @@ void func_003972A0__frontbin(
 ) {
     const Rac3Ui2d u = kBoot;
     const float s = func_0038D0B0__frontbin(ang), c = func_0038D098__frontbin(ang);
+
     const unsigned long long tex0 = (unsigned long long)func_00396A38__frontbin(tex);
+
     if (!hud_sprite_turned(&u, tex, tex0, colours, x, y, w, h, s, c)) {
         func_003972A0__frontbin__game(tex, x, y, w, h, colours, ang);
     }
@@ -2459,6 +2681,7 @@ void func_003972A0__frontbin(
 void func_003AA3C8__frontbin(gaddr a0, float a1, float a2, int a3, float a4, gaddr a5) {
     const gaddr cursor = kBoot.cursor;
     const gaddr start = GREF(gaddr, cursor);
+
     func_003AA3C8__frontbin__game(a0, a1, a2, a3, a4, a5);
     widget_sprite(cursor, start, a0);
 }

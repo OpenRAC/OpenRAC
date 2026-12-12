@@ -74,7 +74,9 @@ static void hud_rect(
  * older record when the tables do not give it. False when the window does not draw it. */
 static int hud_send(const Rac3Ui2d* u, int tex, const openrac_game_ui_rect* q) {
     openrac_ui_quad quad;
+
     memset(&quad, 0, sizeof(quad));
+
     if (!rac3_hud_image(u->hud_entries, tex, &quad.image)) {
         return openrac_ui_record(q, u->cursor);
     }
@@ -83,6 +85,7 @@ static int hud_send(const Rac3Ui2d* u, int tex, const openrac_game_ui_rect* q) {
     rac3_ui_origin(&ox, &oy);
     const float ofx = (float)ox;
     const float ofy = (float)oy;
+
     for (int i = 0; i < 4; ++i) {
         quad.x[i] = ((float)(int)q->x[i] - ofx) / 16.0f;
         quad.y[i] = ((float)(int)q->y[i] - ofy) / 16.0f;
@@ -90,10 +93,13 @@ static int hud_send(const Rac3Ui2d* u, int tex, const openrac_game_ui_rect* q) {
         quad.v[i] = (float)q->v[i] / 16.0f;
         quad.rgba[i] = (q->flags & 4u) != 0 ? q->corners[i] : q->rgba;
     }
+
     quad.flags = (q->flags & 32u) != 0 ? OPENRAC_UI_SHADED : 0u;
     rac3_ui_adapter_install();
     const gaddr at = GREF(gaddr, u->cursor);
+
     openrac_frame_anchor(at < 0x02000000u ? at : 0);
+
     return openrac_ui_draw_quad(&quad) || openrac_ui_record(q, u->cursor);
 }
 
@@ -105,11 +111,14 @@ static unsigned long long hud_tex0(int tex) {
  * Commando's func_0028E868). */
 void func_L01_004202A8(int tex, int x, int y, int w, int h, int alpha) {
     const Rac3Ui2d u = rac3_ui2d_level();
+
     int tw, th;
     openrac_game_ui_rect q;
+
     rac3_ui2d_hud_size(&u, tex, &tw, &th);
     hud_common(&u, &q, hud_tex0(tex), alpha);
     hud_rect(&q, x * 16, y * 16, (x + w) * 16, (y + h) * 16, 0, 0, tw * 16, th * 16);
+
     if (!hud_send(&u, tex, &q)) {
         func_L01_004202A8__game(tex, x, y, w, h, alpha);
     }
@@ -120,8 +129,10 @@ void func_L01_004202A8(int tex, int x, int y, int w, int h, int alpha) {
 void func_L01_00420720(int tex, int x, int y, int w, int h, int alpha) {
     const Rac3Ui2d u = rac3_ui2d_level();
     openrac_game_ui_rect q;
+
     hud_common(&u, &q, hud_tex0(tex), alpha);
     hud_rect(&q, x * 16, y * 16, (x + w) * 16, (y + h) * 16, 0, 0, w * 16, h * 16);
+
     if (!hud_send(&u, tex, &q)) {
         func_L01_00420720__game(tex, x, y, w, h, alpha);
     }
@@ -130,12 +141,15 @@ void func_L01_00420720(int tex, int x, int y, int w, int h, int alpha) {
 /* A HUD texture at (x, y), w x h in 16ths of a pixel, in a colour (func_0028F078). */
 void func_L01_004208E0(int tex, int x, int y, int w, int h, int alpha, unsigned int colour) {
     const Rac3Ui2d u = rac3_ui2d_level();
+
     int tw, th;
     openrac_game_ui_rect q;
+
     rac3_ui2d_hud_size(&u, tex, &tw, &th);
     hud_common(&u, &q, hud_tex0(tex), alpha);
     q.rgba = ((uint32_t)alpha << 24) | (colour & 0xFFFFFFu);
     hud_rect(&q, x, y, x + w, y + h, 0, 0, tw * 16, th * 16);
+
     if (!hud_send(&u, tex, &q)) {
         func_L01_004208E0__game(tex, x, y, w, h, alpha, colour);
     }
@@ -145,15 +159,19 @@ void func_L01_004208E0(int tex, int x, int y, int w, int h, int alpha, unsigned 
  * between them: the HUD's gradient bars (func_0028EA58). */
 void func_L01_00420498(int tex, int x, int y, int w, int h, gaddr colours) {
     const Rac3Ui2d u = rac3_ui2d_level();
+
     int tw, th;
     openrac_game_ui_rect q;
+
     rac3_ui2d_hud_size(&u, tex, &tw, &th);
     hud_common(&u, &q, hud_tex0(tex), 0x80);
     q.flags = 4u | 32u;
     hud_rect(&q, x * 16, y * 16, (x + w) * 16, (y + h) * 16, 0, 0, tw * 16, th * 16);
+
     for (int i = 0; i < 4; ++i) {
         q.corners[i] = GREF(uint32_t, colours + 4u * (gaddr)i);
     }
+
     if (!hud_send(&u, tex, &q)) {
         func_L01_00420498__game(tex, x, y, w, h, colours);
     }
@@ -181,6 +199,7 @@ void func_L01_00420498(int tex, int x, int y, int w, int h, gaddr colours) {
 int func_L01_00478B10(int a0) {
     openrac_ui_place_begin(openrac_game_hud_side());
     const int result = func_L01_00478B10__game(a0);
+
     openrac_ui_place_end();
     return result;
 }

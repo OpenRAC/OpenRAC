@@ -300,11 +300,13 @@ static int wide_overlay = -1;   /* the program the per-program tables were last 
  * order, each WIDE_EXTRA entries long. */
 static uint32_t wide_object_offset(int table) {
     uint32_t off = 0;
+
     for (int t = 0; t < table; t++) {
         if (wide_table[t].where == IN_GS) {
             off += wide_table[t].stride * WIDE_EXTRA;
         }
     }
+
     return off;
 }
 
@@ -316,6 +318,7 @@ uint32_t rac3_mp_wide_object_size(void) {
  * leaves its own empty slots (0x001970F8). */
 void rac3_mp_wide_object_clear(gaddr data) {
     memset(G(data), 0, rac3_mp_wide_object_size());
+
     for (int i = 0; i < WIDE_EXTRA; i++) {
         GREF(int16_t, data + wide_object_offset(WIDE_GS_CLIENT) + 2u * (uint32_t)i) = -1;
         GREF(int32_t, data + wide_object_offset(WIDE_GS_ACCOUNT) + 4u * (uint32_t)i) = -1;
@@ -339,12 +342,15 @@ void rac3_mp_wide_set_slots(int slots) {
     if (!rac3_mp_wide_available() || slots < WIDE_GAME) {
         slots = WIDE_GAME;
     }
+
     if (slots > WIDE_MAX) {
         slots = WIDE_MAX;
     }
+
     if (slots != wide_slots) {
         fprintf(stderr, "[info] rac3: online: the room's tables hold %d players\n", slots);
     }
+
     wide_slots = slots;
 }
 
@@ -357,6 +363,7 @@ int rac3_mp_wide_bound(int game) {
     if (game == 24) { /* the effect pool's size: two descriptors a hero past the game's eight */
         return game + 4 * (wide_slots - WIDE_GAME);
     }
+
     return game + wide_slots - WIDE_GAME;
 }
 
@@ -384,6 +391,7 @@ static gaddr wide_extension(int table) {
         wide_ext[table] = openrac_guest_static(wide_extra(table) * wide_table[table].stride);
         memset(G(wide_ext[table]), 0, wide_extra(table) * wide_table[table].stride);
     }
+
     return wide_ext[table];
 }
 
@@ -395,10 +403,12 @@ static void wide_program_changed(int overlay) {
         const int program = wide_table[t].where == IN_PLAYERS || wide_table[t].where == IN_MODE
                             || wide_table[t].where == IN_PROG || wide_table[t].where == IN_REC;
         const int results = t >= WIDE_RESULT_NAME && overlay > PROGRAM_FIRST;
+
         if ((program || results) && wide_ext[t] != 0) {
             memset(G(wide_ext[t]), 0, wide_extra(t) * wide_table[t].stride);
         }
     }
+
     wide_overlay = overlay;
 }
 
@@ -406,17 +416,21 @@ static void wide_program_changed(int overlay) {
  * a program without the table). */
 static uint32_t wide_base(int table) {
     const uint32_t base = wide_table[table].base;
+
     switch (wide_table[table].where) {
         case IN_GS:
             return GREF(uint32_t, GS_POINTER) != 0 ? GREF(uint32_t, GS_POINTER) + base : 0;
         case IN_REC: {
             const int overlay = openrac_game_loaded_overlay();
+
             if (overlay < PROGRAM_FIRST || overlay > PROGRAM_LAST) {
                 return 0;
             }
+
             if (overlay != wide_overlay) {
                 wide_program_changed(overlay);
             }
+
             const uint32_t mode = wide_program[overlay - PROGRAM_FIRST].mode;
             const uint32_t record = mode != 0 ? GREF(uint32_t, mode + 0x20Cu) : 0;
             return record != 0 ? record + base : 0;
@@ -425,17 +439,22 @@ static uint32_t wide_base(int table) {
         case IN_PROG:
         case IN_PLAYERS: {
             const int overlay = openrac_game_loaded_overlay();
+
             if (overlay < PROGRAM_FIRST || overlay > PROGRAM_LAST) {
                 return 0;
             }
+
             if (overlay != wide_overlay) {
                 wide_program_changed(overlay);
             }
+
             const int where = wide_table[table].where;
             const int row = overlay - PROGRAM_FIRST;
+
             if (where == IN_PROG) {
                 return wide_program[row].prog[base];
             }
+
             const uint32_t at =
                 where == IN_MODE ? wide_program[row].mode : wide_program[row].players;
             return at != 0 ? at + base : 0;
@@ -451,29 +470,38 @@ uint32_t rac3_mp_wide_address(uint32_t address, int table) {
     if (table < 0 || table >= WIDE_TABLE_COUNT) {
         return address;
     }
+
     const uint32_t base = wide_base(table);
     const uint32_t stride = wide_table[table].stride;
+
     if (base == 0) {
         return address;
     }
+
     const uint32_t native = wide_native(table);
     const uint32_t rel = address - base;
+
     if (rel < native * stride || rel >= (native + wide_extra(table)) * stride) {
         return address;
     }
+
     if (wide_table[table].where == IN_GS) {
         if (wide_object == 0) {
             /* No OBJECT_GAME_SETTINGS_WIDE yet (a console that has the game's object but not the
              * port's): slots 8-23 go to a table of their own, never into the object's next field. */
             static gaddr spare;
+
             if (spare == 0) {
                 spare = openrac_guest_static(rac3_mp_wide_object_size());
                 rac3_mp_wide_object_clear(spare);
             }
+
             return spare + wide_object_offset(table) + rel - WIDE_GAME * stride;
         }
+
         return wide_object + wide_object_offset(table) + rel - WIDE_GAME * stride;
     }
+
     return wide_extension(table) + rel - native * stride;
 }
 
@@ -490,16 +518,19 @@ uint32_t rac3_mp_wide_address(uint32_t address, int table) {
 
 static gaddr sens_banks(void) {
     static gaddr ext;
+
     if (ext == 0) {
         ext = openrac_guest_static(SENS_BYTES);
         memset(G(ext), 0, SENS_BYTES);
     }
+
     return ext;
 }
 
 /* Slot SLOT's word of row ROW in the port's banks, as an offset from the first table's base. */
 static uint32_t sens_offset(uint32_t slot, uint32_t row) {
     const uint32_t extra = slot - WIDE_GAME;
+
     return (uint32_t)(sens_banks() + extra / WIDE_GAME * SENS_BANK + row * 0x20u
                       + extra % WIDE_GAME * 4u - SENS_TABLES);
 }
@@ -512,6 +543,7 @@ uint32_t rac3_mp_wide_rowoff(uint32_t slot4, uint32_t row32) {
         || (row32 & 0x1Fu) != 0) {
         return slot4 + row32;
     }
+
     return sens_offset(slot4 / 4u, row32 / 0x20u);
 }
 
@@ -521,13 +553,17 @@ uint32_t rac3_mp_wide_rowoff(uint32_t slot4, uint32_t row32) {
  * from the address; slots 8-23 go to the port's banks. */
 uint32_t rac3_mp_wide_rowptr(uint32_t ptr) {
     const uint32_t rel = ptr - SENS_TABLES;
+
     if (rel >= 3 * 0x60u || (rel & 3u) != 0) {
         return ptr;
     }
+
     const uint32_t table = rel / 0x60u, slot = rel % 0x60u / 4u;
+
     if (slot < WIDE_GAME || slot >= WIDE_MAX) {
         return ptr;
     }
+
     return SENS_TABLES + table * 0x60u + sens_offset(slot, 0);
 }
 
@@ -537,13 +573,16 @@ uint32_t rac3_mp_wide_rowptr(uint32_t ptr) {
  * which nothing reads back (the game sums the first eight). */
 uint32_t rac3_mp_wide_scratch(uint32_t ptr, uint32_t slot) {
     static gaddr scratch;
+
     if (slot < WIDE_GAME || slot >= WIDE_MAX) {
         return ptr;
     }
+
     if (scratch == 0) {
         scratch = openrac_guest_static(WIDE_MAX);
         memset(G(scratch), 0, WIDE_MAX);
     }
+
     return scratch + slot;
 }
 
@@ -562,11 +601,13 @@ gaddr rac3_mp_wide_settings(uint32_t offset, int slot) {
     for (int t = 0; t < WIDE_TABLE_COUNT; t++) {
         if (wide_table[t].where == IN_GS && wide_table[t].base == offset) {
             const uint32_t base = wide_base(t);
+
             return base == 0
                        ? 0
                        : rac3_mp_wide_address(base + wide_table[t].stride * (uint32_t)slot, t);
         }
     }
+
     return 0;
 }
 
@@ -580,6 +621,7 @@ gaddr rac3_mp_wide_results(uint32_t offset, int slot) {
             );
         }
     }
+
     return RESULTS + offset;
 }
 
@@ -591,20 +633,25 @@ int rac3_mp_wide_mode_copy(uint32_t offset, int first, int count, uint8_t* bytes
         if (wide_table[t].where == IN_MODE && wide_table[t].base == offset) {
             const uint32_t base = wide_base(t);
             const uint32_t stride = wide_table[t].stride;
+
             if (base == 0) {
                 return 0;
             }
+
             for (int i = 0; i < count; i++) {
                 const gaddr at = rac3_mp_wide_address(base + stride * (uint32_t)(first + i), t);
+
                 if (out) {
                     memcpy(bytes + stride * (uint32_t)i, G(at), stride);
                 } else {
                     memcpy(G(at), bytes + stride * (uint32_t)i, stride);
                 }
             }
+
             return (int)stride * count;
         }
     }
+
     return 0;
 }
 
@@ -650,6 +697,7 @@ static const struct {
 /* The players' slot `slot` struct (0: none). */
 static gaddr wide_player(int slot) {
     const uint32_t base = wide_base(WIDE_MAP_PLAYERS);
+
     return base == 0
                ? 0
                : GREF(gaddr, rac3_mp_wide_address(base + 4u * (uint32_t)slot, WIDE_MAP_PLAYERS));
@@ -661,18 +709,23 @@ int rac3_mp_wide_end_pack(uint8_t* out, int capacity) {
     if (wide_slots <= WIDE_GAME) {
         return 0;
     }
+
     const int count = wide_slots - WIDE_GAME;
     int n = 0;
+
     for (size_t a = 0; a < WIDE_END_ARRAYS; a++) {
         if (!wide_end_array[a].sent) {
             continue;
         }
+
         if (n + (int)wide_end_array[a].bytes * count > capacity
             || rac3_mp_wide_mode_copy(wide_end_array[a].mode, WIDE_GAME, count, out + n, 1) == 0) {
             return 0;
         }
+
         n += (int)wide_end_array[a].bytes * count;
     }
+
     return n;
 }
 
@@ -681,22 +734,28 @@ void rac3_mp_wide_end_unpack(const uint8_t* in, int length) {
     if (wide_slots <= WIDE_GAME) {
         return;
     }
+
     const int count = wide_slots - WIDE_GAME;
     int n = 0;
+
     fprintf(
         stderr,
         "[info] rac3: online: the end message's slots 8-%d came (%d bytes)\n",
         wide_slots - 1,
         length
     );
+
     for (size_t a = 0; a < WIDE_END_ARRAYS; a++) {
         if (!wide_end_array[a].sent) {
             continue;
         }
+
         if (n + (int)wide_end_array[a].bytes * count > length) {
             return;
         }
+
         uint8_t copy[WIDE_EXTRA * 4];
+
         memcpy(copy, in + n, (size_t)wide_end_array[a].bytes * (size_t)count);
         rac3_mp_wide_mode_copy(wide_end_array[a].mode, WIDE_GAME, count, copy, 0);
         n += (int)wide_end_array[a].bytes * count;
@@ -709,24 +768,32 @@ void rac3_mp_wide_end_unpack(const uint8_t* in, int length) {
 static int wide_winner(int teams) {
     const gaddr gs = GREF(gaddr, GS_POINTER);
     int best_index = -1, best1 = -1, best2 = -1, tie = 0;
+
     for (int t = 0; t < (teams ? 8 : wide_slots); t++) {
         int sum1 = 0, sum2 = 0, any = 0;
+
         for (int j = teams ? 0 : t; j < (teams ? wide_slots : t + 1); j++) {
             const gaddr client = rac3_mp_wide_settings(0x0E0u, j);
+
             if (client == 0 || GREF(int16_t, client) == -1) {
                 continue;
             }
+
             if (teams && GREF(int16_t, rac3_mp_wide_settings(0x0D0u, j)) != t) {
                 continue;
             }
+
             const gaddr score = rac3_mp_wide_results(RES_SCORE, j);
+
             sum1 += GREF(int16_t, score) - GREF(int16_t, rac3_mp_wide_results(RES_SUICIDES, j));
             sum2 += GREF(int16_t, score + 2u);
             any = 1;
         }
+
         if (!teams && !any) {
             continue;
         }
+
         if (best1 < sum1 || (sum1 == best1 && sum2 < best2)) {
             best1 = sum1;
             best2 = sum2;
@@ -736,43 +803,57 @@ static int wide_winner(int teams) {
             tie = 1;
         }
     }
+
     (void)gs;
+
     if (tie || best_index < 0) {
         return -1;
     }
+
     return teams ? best_index : GREF(int32_t, rac3_mp_wide_results(RES_TEAM, best_index));
 }
 
 void rac3_mp_wide_end_results(int reason, int (*profile_reset)(int)) {
     const gaddr gs = GREF(gaddr, GS_POINTER);
+
     if (wide_slots <= WIDE_GAME || gs == 0) {
         return;
     }
+
     fprintf(
         stderr,
         "[info] rac3: online: the match ends (reason %d): results for slots 8-%d\n",
         reason,
         wide_slots - 1
     );
+
     for (int i = WIDE_GAME; i < wide_slots; i++) {
         const gaddr name = rac3_mp_wide_results(0x000u, i);
         const gaddr from = rac3_mp_wide_settings(0x000u, i);
+
         memset(G(name), 0, 0x20);
+
         if (GREF(uint8_t, from) != 0) {
             memcpy(G(name), G(from), 15); /* the game's strcpy of a 16-byte name */
         }
+
         GREF(int32_t, rac3_mp_wide_results(RES_FLAG, i)) = 0;
         const gaddr player = wide_player(i);
+
         if (player != 0) {
             const int32_t team = GREF(int32_t, player + PLAYER_TEAM);
+
             if (GREF(uint8_t, player + PLAYER_LOCAL) != 0) {
                 GREF(int32_t, rac3_mp_wide_results(RES_FLAG, i)) = 1;
                 profile_reset(GREF(int32_t, player + PLAYER_PROFILE));
             }
+
             GREF(int32_t, rac3_mp_wide_results(RES_TEAM, i)) = team;
+
             if (team >= 0 && team < 8) {
                 const gaddr record = RESULTS + RES_TEAMS + RES_TEAM_BYTES * (gaddr)team;
                 const int32_t n = GREF(int32_t, record + RES_TEAM_COUNT);
+
                 /* The record lists eight members; a team of more lists the first eight. */
                 if (n >= 0 && n < 8) {
                     GREF(float, record + 0x20u + 4u * (gaddr)n) =
@@ -784,14 +865,17 @@ void rac3_mp_wide_end_results(int reason, int (*profile_reset)(int)) {
                 }
             }
         }
+
         for (size_t a = 0; a < WIDE_END_ARRAYS; a++) {
             uint8_t bytes[0x24];
+
             rac3_mp_wide_mode_copy(wide_end_array[a].mode, i, 1, bytes, 1);
             memcpy(
                 G(rac3_mp_wide_results(wide_end_array[a].result, i)), bytes, wide_end_array[a].bytes
             );
         }
     }
+
     /* Deathmatch (type 2) ends 1 and 5 name the winner from the scores: over every slot now. */
     if ((reason == 1 || reason == 5) && GREF(int32_t, RESULTS + RES_GAME_TYPE) == 2) {
         GREF(int32_t, RESULTS + RES_WINNER) = wide_winner(GREF(int8_t, gs + 0x19Du) != 0);

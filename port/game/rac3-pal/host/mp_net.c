@@ -347,6 +347,7 @@ static void put32(uint8_t* p, int32_t v) {
 
 static int32_t get32(const uint8_t* p) {
     int32_t v;
+
     memcpy(&v, p, 4);
     return v;
 }
@@ -362,10 +363,13 @@ static void put_text(uint8_t* p, const char* s, size_t size) {
 
 static int net_log(void) {
     static int on = -1;
+
     if (on < 0) {
         const char* v = openrac_env_string("OPENRAC_RAC3_NET_LOG");
+
         on = v != NULL && *v != 0 && *v != '0';
     }
+
     return on;
 }
 
@@ -449,6 +453,7 @@ static void srv_begin(int id, int opcode) {
     tx->frame = tx->out_len;
     tx->out_len += 4;
     tx->out[tx->out_len++] = (uint8_t)id;
+
     if (opcode >= 0) {
         tx->out[tx->out_len++] = (uint8_t)opcode;
     }
@@ -480,6 +485,7 @@ static void srv_bytes(const void* p, size_t n) {
 static void srv_text(const char* s) {
     const size_t n = strlen(s);
     const uint16_t len = n == 0 ? 0xFFFFu : (uint16_t)n;
+
     tx->out[tx->out_len++] = (uint8_t)(len >> 8);
     tx->out[tx->out_len++] = (uint8_t)len;
     srv_bytes(s, n);
@@ -489,11 +495,13 @@ static void link_close(net_link* l) {
     if (l->fd != NET_INVALID) {
         net_close(l->fd);
     }
+
     l->fd = NET_INVALID;
     l->state = -1;
     l->out_len = 0;
     l->head = 0;
     l->features = 0;
+
     if (l == &srv) {
         server_clock.known = 0; /* the next game server's clock is its own */
     }
@@ -514,17 +522,21 @@ static void link_flush(net_link* l);
 /* Ends the frame begun by srv_begin (its length first) and sends what is queued. */
 static void srv_end(void) {
     net_link* l = tx;
+
     tx = &srv;
     const uint32_t len = (uint32_t)(l->out_len - l->frame - 4);
     uint8_t* p = l->out + l->frame;
+
     p[0] = (uint8_t)(len >> 24);
     p[1] = (uint8_t)(len >> 16);
     p[2] = (uint8_t)(len >> 8);
     p[3] = (uint8_t)len;
+
     if (l->fd == NET_INVALID) {
         l->out_len = 0;
         return;
     }
+
     link_flush(l);
 }
 
@@ -546,52 +558,69 @@ static void link_flush(net_link* l) {
     if (l->fd == NET_INVALID || l->out_len == 0) {
         return;
     }
+
     size_t end = l->out_len;
+
     if (l->paced) {
         const int64_t now = host_ms();
+
         if (l->tokens_ms == 0) {
             l->tokens = HUB_REQUEST_BURST;
             l->tokens_ms = now;
         }
+
         while (l->tokens < HUB_REQUEST_BURST && now - l->tokens_ms >= HUB_REQUEST_MS) {
             l->tokens++;
             l->tokens_ms += HUB_REQUEST_MS;
         }
+
         if (l->tokens == HUB_REQUEST_BURST) {
             l->tokens_ms = now;
         }
+
         end = l->head;
+
         while (l->tokens > 0 && l->out_len - end >= 4) {
             const uint8_t* p = l->out + end;
+
             end += 4 + ((size_t)p[0] << 24 | (size_t)p[1] << 16 | (size_t)p[2] << 8 | p[3]);
             l->tokens--;
         }
+
         if (end == 0) {
             return;
         }
     }
+
     size_t sent = 0;
+
     while (sent < end) {
         const long n = (long)send(l->fd, (const char*)l->out + sent, (int)(end - sent), 0);
+
         if (n <= 0) {
             /* A full socket buffer: the rest goes at the next flush. */
             if (n < 0 && net_would_block()) {
                 break;
             }
+
             fprintf(
                 stderr, "[warning] rac3: online: the %s went away\n", l == &hub ? "hub" : "server"
             );
             link_close(l);
             break;
         }
+
         sent += (size_t)n;
     }
+
     if (l->fd == NET_INVALID) {
         return;
     }
+
     memmove(l->out, l->out + sent, l->out_len - sent);
     l->out_len -= sent;
     l->head = end - sent;
+
     /* Half the queue still waiting: the server has stopped reading. It is gone, as if it had
      * closed (and the queue never fills past the frames written before the next flush). */
     if (l->out_len > LINK_OUT / 2) {
@@ -617,8 +646,10 @@ static void net_split_address(
 ) {
     const char* close = text[0] == '[' ? strchr(text, ']') : NULL;
     const char* colon = strrchr(text, ':');
+
     if (close != NULL) {
         snprintf(host, host_size, "%.*s", (int)(close - text - 1), text + 1);
+
         if (close[1] == ':') {
             snprintf(port, port_size, "%s", close + 2);
         }
@@ -636,8 +667,10 @@ static int link_open(net_link* l, const char* host, const char* port, const char
     const char* what = l == &hub ? "hub" : "game server";
 #ifdef _WIN32
     static int started;
+
     if (!started) {
         WSADATA wsa;
+
         WSAStartup(MAKEWORD(2, 2), &wsa);
         started = 1;
     }
@@ -646,6 +679,7 @@ static int link_open(net_link* l, const char* host, const char* port, const char
     memset(&hints, 0, sizeof hints);
     hints.ai_family = AF_UNSPEC;
     hints.ai_socktype = SOCK_STREAM;
+
     if (getaddrinfo(host, port, &hints, &found) != 0 || found == NULL) {
         fprintf(stderr, "[warning] rac3: online: cannot resolve the %s %s:%s\n", what, host, port);
         l->state = -1;
@@ -655,13 +689,16 @@ static int link_open(net_link* l, const char* host, const char* port, const char
      * CONNECT_WAIT_MS: the socket is non-blocking from the start, and the connect is done when it
      * turns writable with no error. */
     net_socket fd = NET_INVALID;
+
     for (const struct addrinfo* at = found; at != NULL && fd == NET_INVALID; at = at->ai_next) {
         fd = socket(at->ai_family, at->ai_socktype, at->ai_protocol);
+
         if (fd == NET_INVALID) {
             continue;
         }
 #ifdef _WIN32
         u_long nonblocking = 1;
+
         ioctlsocket(fd, FIONBIO, &nonblocking);
 #else
         fcntl(fd, F_SETFL, fcntl(fd, F_GETFL, 0) | O_NONBLOCK);
@@ -684,6 +721,7 @@ static int link_open(net_link* l, const char* host, const char* port, const char
         struct timeval timeout = {CONNECT_WAIT_MS / 1000, (CONNECT_WAIT_MS % 1000) * 1000};
         int error = -1;
         socklen_t error_size = sizeof error;
+
         if (!pending || select((int)fd + 1, NULL, &writable, &failed, &timeout) < 1
             || !FD_ISSET(fd, &writable)
             || getsockopt(fd, SOL_SOCKET, SO_ERROR, (char*)&error, &error_size) != 0
@@ -692,13 +730,17 @@ static int link_open(net_link* l, const char* host, const char* port, const char
             fd = NET_INVALID;
         }
     }
+
     freeaddrinfo(found);
+
     if (fd == NET_INVALID) {
         fprintf(stderr, "[warning] rac3: online: no OpenRAC %s at %s:%s\n", what, host, port);
         l->state = -1;
         return 0;
     }
+
     const int one = 1;
+
     setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, (const char*)&one, sizeof one);
     l->fd = fd;
     l->head = 0;
@@ -723,6 +765,7 @@ static int link_open(net_link* l, const char* host, const char* port, const char
     srv_text(name);
     srv_u8(CLIENT_SLOTS | CLIENT_KEEPS_ALIVE);
     srv_end();
+
     return 1;
 }
 
@@ -731,6 +774,7 @@ void rac3_mp_net_ui_action(const char* key, int value) {
     if (srv.state != 1) {
         return;
     }
+
     srv_begin(PACKET_UI, UI_ACTION);
     srv_text(key);
     srv_i32(value);
@@ -756,15 +800,19 @@ static int hub_open(const char* name) {
     if (hub.fd != NET_INVALID) {
         return 1;
     }
+
     snprintf(net_login.host, sizeof net_login.host, "%s", HUB_DEFAULT_HOST);
     snprintf(net_login.port, sizeof net_login.port, "%s", HUB_DEFAULT_PORT);
     const char* env = openrac_env_string("OPENRAC_SERVER");
+
     if (env != NULL && *env != 0) {
         net_split_address(
             env, net_login.host, sizeof net_login.host, net_login.port, sizeof net_login.port
         );
     }
+
     net_login.direct = 0;
+
     return link_open(&hub, net_login.host, net_login.port, name);
 }
 
@@ -773,6 +821,7 @@ static int srv_open(const char* name) {
     if (srv.fd != NET_INVALID) {
         return 1;
     }
+
     return link_open(&srv, net_login.host, net_login.port, name);
 }
 
@@ -794,7 +843,9 @@ static int rd_u8(reader* r) {
     if (r->n < 1) {
         return 0;
     }
+
     r->n--;
+
     return *r->p++;
 }
 
@@ -803,25 +854,31 @@ static int32_t rd_i32(reader* r) {
         r->n = 0;
         return 0;
     }
+
     const int32_t v = (int32_t)((uint32_t)r->p[0] << 24 | (uint32_t)r->p[1] << 16
                                 | (uint32_t)r->p[2] << 8 | r->p[3]);
     r->p += 4;
     r->n -= 4;
+
     return v;
 }
 
 static int rd_u16(reader* r) {
     const int hi = rd_u8(r);
+
     return hi << 8 | rd_u8(r);
 }
 
 static void rd_text(reader* r, char* out, size_t size) {
     const int16_t len = (int16_t)rd_u16(r);
     size_t n = len < 1 ? 0 : (size_t)len;
+
     if (n > r->n) {
         n = r->n;
     }
+
     const size_t kept = n < size - 1 ? n : size - 1;
+
     memcpy(out, r->p, kept);
     out[kept] = 0;
     r->p += n;
@@ -857,6 +914,7 @@ static member* room_member(int32_t id) {
             return &room.m[i];
         }
     }
+
     return NULL;
 }
 
@@ -866,6 +924,7 @@ static member* room_member_at(int index) {
             return &room.m[i];
         }
     }
+
     return NULL;
 }
 
@@ -873,18 +932,22 @@ static member* room_member_at(int index) {
  * then the members as they joined, which PARTY_INFO lists and PARTY_JOINED appends). */
 static member* room_add(int32_t id, const char* name) {
     member* m = room_member(id);
+
     if (m != NULL || room.count == ROOM_MAX) {
         return m;
     }
+
     m = &room.m[room.count++];
     m->id = id;
     snprintf(m->name, sizeof m->name, "%s", name);
     m->index = room.next_index++;
+
     return m;
 }
 
 static int room_index_of(int32_t id) {
     const member* m = room_member(id);
+
     return m != NULL ? m->index : -1;
 }
 
@@ -1237,10 +1300,12 @@ static int net_same_text(const char* a, const char* b) {
     for (; *a != 0 && *b != 0; a++, b++) {
         const int x = *a >= 'a' && *a <= 'z' ? *a - 32 : *a;
         const int y = *b >= 'a' && *b <= 'z' ? *b - 32 : *b;
+
         if (x != y) {
             return 0;
         }
     }
+
     return *a == *b;
 }
 
@@ -1251,6 +1316,7 @@ static int net_region(const char* code) {
             return (int)i;
         }
     }
+
     return -1;
 }
 
@@ -1265,18 +1331,21 @@ static void net_city_text(int k, int max, char* out, size_t size) {
     const char* server = lobby.regions[k].server;
     const int length = (int)strlen(server);
     char text[NET_CITY_LONG_TEXT + 1];
+
     if (server[0] == 0) {
         snprintf(text, sizeof text, "%.*s", max, (int)strlen(region) <= max ? region : label);
     } else if (length + (int)strlen(region) + 3 <= max) {
         snprintf(text, sizeof text, "%s (%s)", server, region);
     } else {
         const int room = max - (int)strlen(label) - 3;
+
         if (room < 4) {
             snprintf(text, sizeof text, "%.*s", max, server);
         } else {
             snprintf(text, sizeof text, "%.*s (%s)", room, server, label);
         }
     }
+
     snprintf(out, size, "%s", text);
 }
 
@@ -1293,32 +1362,42 @@ static void srv_ensure(void) {
      * login's name, so the lobby is not left without a server until the player logs in again. */
     if (net_login.direct) {
         const int64_t now = host_ms();
+
         if (srv.fd == NET_INVALID && net_login.name[0] != 0
             && (net_login.tried_ms == 0 || now - net_login.tried_ms >= SERVER_RETRY_MS)) {
             net_login.tried_ms = now;
             srv_open(net_login.name);
         }
+
         return;
     }
+
     if (!hub_logged_in() || srv.fd != NET_INVALID || lobby.regions_count == 0) {
         return;
     }
+
     const int64_t now = host_ms();
+
     if (net_login.tried_ms != 0 && now - net_login.tried_ms < SERVER_RETRY_MS) {
         return;
     }
+
     net_login.tried_ms = now;
     const int k =
         net_login.picked >= 0 && net_login.picked < lobby.regions_count ? net_login.picked : 0;
     char port[16];
+
     snprintf(port, sizeof port, "%d", (int)lobby.regions[k].port);
     const char* host = lobby.regions[k].host[0] != 0 ? lobby.regions[k].host : net_login.host;
     char city[NET_CITY_LONG_TEXT + 1];
+
     net_city_text(k, NET_CITY_LONG_TEXT, city, sizeof city);
     fprintf(stderr, "[info] rac3: online: city %s\n", city);
+
     if (!link_open(&srv, host, port, net_login.name)) {
         return;
     }
+
     net_login.region = k;
     srv_begin(PACKET_ACCOUNT, ACCOUNT_TOKEN);
     srv_text(net_login.token);
@@ -1342,24 +1421,32 @@ static void lobby_pick_city(const uint8_t* req, size_t size) {
     if (size < 0x2C || !hub_logged_in() || get32(req + 0x28) != 1) {
         return;
     }
+
     const uint32_t bits = (uint32_t)get32(req + 0x1C);
+
     if (bits == 0 || bits == 0xFFFFFFFFu) {
         return;
     }
+
     int k = 0;
+
     while (!(bits >> k & 1u)) {
         k++;
     }
+
     if (k >= lobby.regions_count) {
         return;
     }
+
     net_login.picked = k;
+
     if (srv.fd != NET_INVALID && net_login.region != k && !room.in) {
         srv_close();
         lobby.games_count = 0;
         lobby.listed_ms = 0;
         net_login.tried_ms = 0;
     }
+
     srv_ensure();
 }
 
@@ -1371,18 +1458,22 @@ static void hub_logout(void) {
     if (net_login.token[0] == 0) {
         return;
     }
+
     if (hub.fd != NET_INVALID) {
         hub_begin(PACKET_ACCOUNT, ACCOUNT_LOGOUT);
         srv_text(net_login.token);
         srv_end();
     }
+
     net_login.token[0] = 0;
     stats_forget();
+
     if (!net_login.direct && !room.in) {
         srv_close();
         net_login.region = -1;
         net_login.tried_ms = 0;
     }
+
     fprintf(stderr, "[info] rac3: online: logged out\n");
 }
 
@@ -1391,11 +1482,13 @@ static void lobby_push(int cls, int type, const uint8_t* body, size_t size) {
         fprintf(stderr, "[warning] rac3: online: lobby reply %d/0x%02x dropped\n", cls, type);
         return;
     }
+
     lobby_queue[lobby_queued].len = (uint16_t)(size + 2);
     lobby_queue[lobby_queued].bytes[0] = (uint8_t)cls;
     lobby_queue[lobby_queued].bytes[1] = (uint8_t)type;
     memcpy(lobby_queue[lobby_queued].bytes + 2, body, size);
     lobby_queued++;
+
     if (net_log()) {
         fprintf(
             stderr,
@@ -1414,6 +1507,7 @@ static const lobby_reply* lobby_reply_of(int cls, int type) {
             return &lobby_replies[i];
         }
     }
+
     return NULL;
 }
 
@@ -1424,6 +1518,7 @@ static void lobby_start(uint8_t* reply, const lobby_reply* r, const uint8_t* req
     memcpy(reply, req, 21);
     reply[20] = 0;
     put32(reply + M_STATUS, status);
+
     if (r->list) {
         put32(reply + r->size - 4, 1);
     }
@@ -1448,9 +1543,11 @@ static int32_t net_host_max_players(int32_t game) {
     net_own_game_max_players = game;
     const char* e = openrac_env_string("OPENRAC_RAC3_MAX_PLAYERS");
     const int want = e != NULL ? atoi(e) : 0;
+
     if (want > 0 && rac3_mp_wide_available()) {
         return want > ROOM_MAX ? ROOM_MAX : want;
     }
+
     return game;
 }
 
@@ -1469,6 +1566,7 @@ static gaddr create_players; /* the page's players spinner, from its constructor
 
 int mp_func_L39_00699838(int screen) {
     const int r = mp_func_L39_00699838__game(screen);
+
     create_players = GREF(gaddr, (gaddr)screen + CREATE_WIDGETS + 4u * CREATE_PLAYERS_WIDGET);
     return r;
 }
@@ -1482,14 +1580,19 @@ static void create_page_sync(void) {
         || GREF(int32_t, create_players + 0x6Cu) != 2) {
         return; /* not built yet, or the page's memory is the level's no longer */
     }
+
     int most = 8;
+
     if (lobby.connected && rac3_mp_wide_available()) {
         const char* e = openrac_env_string("OPENRAC_RAC3_MAX_PLAYERS");
+
         most = e != NULL && atoi(e) > 0 ? atoi(e) : ROOM_MAX;
         most = most < 8 ? 8 : most > ROOM_MAX ? ROOM_MAX : most;
     }
+
     if (GREF(int32_t, create_players + SPINNER_MAX) != most) {
         GREF(int32_t, create_players + SPINNER_MAX) = most;
+
         if (GREF(int32_t, create_players + SPINNER_VALUE) > most) {
             GREF(int32_t, create_players + SPINNER_VALUE) = most;
         }
@@ -1550,14 +1653,17 @@ static void srv_advert(const game_advert* a) {
 
 static int advert_read(game_advert* a, reader* r, size_t n) {
     memset(a, 0, sizeof *a);
+
     if (n < 1 + 40 + 64 + 256 || r->n < n) {
         r->p += n < r->n ? n : r->n;
         r->n -= n < r->n ? n : r->n;
         return 0;
     }
+
     const uint8_t* p = r->p;
     const int version = p[0];
     int32_t w[10];
+
     memcpy(w, p + 1, sizeof w);
     a->min_players = w[0];
     a->max_players = w[1];
@@ -1574,6 +1680,7 @@ static int advert_read(game_advert* a, reader* r, size_t n) {
     memcpy(a->stats, p + 105, 256);
     r->p += n;
     r->n -= n;
+
     return version == ADVERT_VERSION;
 }
 
@@ -1581,6 +1688,7 @@ static void lobby_send_advert(void) {
     if (!room.in || srv.fd == NET_INVALID || !srv_room(400)) {
         return;
     }
+
     srv_begin(PACKET_PARTY, PARTY_ADVERT);
     srv_advert(&lobby.own);
     srv_end();
@@ -1590,15 +1698,19 @@ static void lobby_send_advert(void) {
 static int32_t lobby_world_of(const char* code) {
     static char codes[64][8];
     static int known;
+
     for (int i = 0; i < known; i++) {
         if (strcmp(codes[i], code) == 0) {
             return M_WORLD_LISTED + i;
         }
     }
+
     if (known == 64) {
         known = 0;
     }
+
     snprintf(codes[known], sizeof codes[known], "%s", code);
+
     return M_WORLD_LISTED + known++;
 }
 
@@ -1608,12 +1720,14 @@ static const listed_game* lobby_game(int32_t world) {
             return &lobby.games[i];
         }
     }
+
     return NULL;
 }
 
 static void lobby_reply_login(int32_t status) {
     const lobby_reply* r = lobby_reply_of(1, 0x07);
     uint8_t reply[0xC4];
+
     lobby_start(reply, r, lobby.login, status);
     put32(reply + 0x1C, net_login.direct ? srv.session : net_login.account);
     put32(reply + 0x24, M_WORLD_LOBBY);
@@ -1627,21 +1741,25 @@ static void lobby_reply_login(int32_t status) {
 static void lobby_reply_locations(void) {
     const lobby_reply* r = lobby_reply_of(1, 0x8C);
     uint8_t reply[0x64];
+
     for (int i = 0; i < lobby.regions_count; i++) {
         lobby_start(reply, r, lobby.locations_req, 0);
         put32(reply + 0x18, 40 + i); /* the city select keeps ids 40..99 only */
         char city[NET_CITY_TEXT + 1];
+
         net_city_text(i, NET_CITY_TEXT, city, sizeof city);
         put_text(reply + 0x1C, city, 64);
         put32(reply + 0x5C, M_SUCCESS);
         put32(reply + 0x60, i == lobby.regions_count - 1);
         lobby_push(r->reply_cls, r->reply_type, reply, r->size);
     }
+
     if (lobby.regions_count == 0) {
         lobby_start(reply, r, lobby.locations_req, 0);
         put32(reply + 0x5C, M_NO_RESULT);
         put32(reply + 0x60, 1);
         lobby_push(r->reply_cls, r->reply_type, reply, r->size);
+
         /* An empty city list says nothing on its own: the player is told why, once until a game
          * server is listed again. */
         if (!lobby.no_cities_told && !net_login.direct) {
@@ -1651,6 +1769,7 @@ static void lobby_reply_locations(void) {
     } else {
         lobby.no_cities_told = 0;
     }
+
     lobby.locations_waiting = 0;
 }
 
@@ -1661,8 +1780,10 @@ static void lobby_reply_list(void) {
     /* The request's PageSize (+0x18): the list drops records past it (L39_006D55E0). */
     const int page = lobby.list_req[0x18] | lobby.list_req[0x19] << 8;
     const int count = page > 0 && page < lobby.games_count ? page : lobby.games_count;
+
     for (int i = 0; i < count; i++) {
         const listed_game* g = &lobby.games[i];
+
         lobby_start(reply, r, lobby.list_req, M_SUCCESS);
         put32(reply + 0x1C, g->world);
         put16(reply + 0x20, (int16_t)g->players);
@@ -1679,6 +1800,7 @@ static void lobby_reply_list(void) {
         memcpy(reply + 0x4C, g->ad.name, 64);
         memcpy(reply + 0x8C, g->ad.stats, 256);
         put32(reply + 0x18C, i == count - 1);
+
         if (net_log()) {
             fprintf(
                 stderr,
@@ -1691,13 +1813,16 @@ static void lobby_reply_list(void) {
                 g->ad.rules
             );
         }
+
         lobby_push(r->reply_cls, r->reply_type, reply, r->size);
         shown++;
     }
+
     if (shown == 0) {
         lobby_start(reply, r, lobby.list_req, M_NO_RESULT);
         lobby_push(r->reply_cls, r->reply_type, reply, r->size);
     }
+
     lobby.list_waiting = 0;
 }
 
@@ -1707,6 +1832,7 @@ static void lobby_reply_game_info(const uint8_t* req, int32_t world) {
     const game_advert* a = NULL;
     int players = 1;
     int32_t max_players = 0;
+
     if (world == M_WORLD_OWN && lobby.own_valid) {
         a = &lobby.own;
         players = room.count > 0 ? room.count : 1;
@@ -1715,12 +1841,15 @@ static void lobby_reply_game_info(const uint8_t* req, int32_t world) {
         max_players = net_own_game_max_players;
     } else {
         const listed_game* g = lobby_game(world);
+
         if (g != NULL) {
             a = &g->ad;
             players = g->players;
         }
     }
+
     lobby_start(reply, r, req, a != NULL ? M_SUCCESS : M_GAME_NOT_FOUND);
+
     if (a != NULL) {
         put32(reply + 0x1C, GFN(int (*)(void), RAC3_MADDR(0x00183BDCu))());
         put32(reply + 0x20, a->min_players);
@@ -1737,12 +1866,14 @@ static void lobby_reply_game_info(const uint8_t* req, int32_t world) {
         put32(reply + 0x184, a->status);
         put32(reply + 0x188, a->host_type);
     }
+
     lobby_push(r->reply_cls, r->reply_type, reply, r->size);
 }
 
 static void lobby_reply_join(int32_t status, int32_t world) {
     const lobby_reply* r = lobby_reply_of(1, 0xF3);
     uint8_t reply[0xBC];
+
     lobby_start(reply, r, lobby.join_req, status);
     put32(reply + 0x1C, get32(lobby.join_req + 0x50));
     lobby_connect_info(reply + 0x20, world);
@@ -1754,6 +1885,7 @@ static void lobby_reply_join(int32_t status, int32_t world) {
 static void lobby_reply_create_failed(void) {
     const lobby_reply* r = lobby_reply_of(1, 0xF4);
     uint8_t reply[0x20];
+
     lobby_start(reply, r, lobby.create_req, -987);
     lobby_push(r->reply_cls, r->reply_type, reply, r->size);
     lobby.create_waiting = 0;
@@ -1766,11 +1898,14 @@ static void lobby_reply_create_failed(void) {
 static void lobby_reply_news(void) {
     const lobby_reply* r = lobby_reply_of(1, lobby.news_type);
     uint8_t reply[0x40C];
+
     char texts[1 + 8][1000];
     int count = 0;
+
     for (int n = 0; count < 9 && rac3_mp_ui_news(n, texts[count], sizeof texts[0]); n++) {
         count += texts[count][0] != 0;
     }
+
     for (int i = 0; i < count; i++) {
         lobby_start(reply, r, lobby.news_req, M_SUCCESS);
         put32(reply + 0x1C, i + 1);
@@ -1778,10 +1913,12 @@ static void lobby_reply_news(void) {
         put32(reply + 0x408, i == count - 1);
         lobby_push(r->reply_cls, r->reply_type, reply, r->size);
     }
+
     if (count == 0) {
         lobby_start(reply, r, lobby.news_req, M_NO_RESULT);
         lobby_push(r->reply_cls, r->reply_type, reply, r->size);
     }
+
     lobby.news_waiting = 0;
 }
 
@@ -1790,18 +1927,23 @@ static void lobby_reply_news(void) {
  * create that failed, and (a game server named directly being the login's link) a failed login. */
 static void lobby_give_up(int server_gone) {
     const int64_t now = host_ms();
+
     if (lobby.list_waiting && (server_gone || now - lobby.list_ms >= LIST_GIVE_UP_MS)) {
         lobby_reply_list();
     }
+
     if (lobby.join_waiting && (server_gone || now - lobby.join_ms >= PARTY_GIVE_UP_MS)) {
         lobby_reply_join(M_GAME_NOT_FOUND, get32(lobby.join_req + 0x28));
     }
+
     if (lobby.create_waiting && (server_gone || now - lobby.create_ms >= PARTY_GIVE_UP_MS)) {
         lobby_reply_create_failed();
     }
+
     if (lobby.news_waiting && (server_gone || now - lobby.news_ms >= NEWS_WAIT_MS)) {
         lobby_reply_news();
     }
+
     if (lobby.login_waiting
         && ((server_gone && net_login.direct) || now - lobby.login_ms >= LOGIN_GIVE_UP_MS)) {
         lobby_reply_login(M_LOGIN_FAILED);
@@ -1809,6 +1951,7 @@ static void lobby_give_up(int server_gone) {
     /* The cities: the hub's watch that listed none (an empty list is the game's own "none"), or a
      * game server's PACKET_REGIONS that never came back. */
     const int64_t cities_wait = lobby.watching ? CITIES_WATCH_MS : CITIES_GIVE_UP_MS;
+
     if (lobby.locations_waiting
         && ((server_gone && net_login.direct) || now - lobby.locations_ms >= cities_wait)) {
         lobby_reply_locations();
@@ -1851,19 +1994,24 @@ static void srv_i64(int32_t v) {
  * or a failure when R is NULL. */
 static void stats_reply(const stats_request* w, reader* r) {
     if (w->cls == 0) { /* the port's own read: this account's career bytes */
+
         if (r != NULL && w->op == STATS_CAREER_READ) {
             memset(stats.career, 0, sizeof stats.career);
             memcpy(stats.career, r->p, r->n < CAREER_BYTES ? r->n : CAREER_BYTES);
             stats.career_known = 1;
         }
+
         return;
     }
+
     const lobby_reply* lr = lobby_reply_of(w->cls, w->type);
     uint8_t reply[LOBBY_REPLY_MAX];
+
     switch (w->op) {
         case STATS_LADDER_WRITE:
         case STATS_CAREER_WRITE:
             lobby_start(reply, lr, w->req, r != NULL ? M_SUCCESS : M_SERVER_ERROR);
+
             if (r != NULL && w->op == STATS_CAREER_WRITE) {
                 memcpy(stats.career, w->req + 0x26, CAREER_BYTES);
                 stats.career_known = 1;
@@ -1871,20 +2019,25 @@ static void stats_reply(const stats_request* w, reader* r) {
                 memcpy(stats.ladder, w->req + 0x1C, sizeof stats.ladder);
                 stats.ladder_known = 1;
             }
+
             break;
         case STATS_LADDER_READ: { /* LOBBY_LADDER_STATS_READ_ANSWER: +0x1C the id, +0x20 Stats[100] */
             lobby_start(reply, lr, w->req, r != NULL ? M_SUCCESS : M_SERVER_ERROR);
             put32(reply + 0x1C, w->account);
+
             if (r != NULL) {
                 rd_i32(r); /* the ladder type */
                 const int count = rd_u8(r);
+
                 for (int k = 0; k < count; k++) {
                     const int32_t v = rd_i32(r);
+
                     if (k < LADDER_VALUES) {
                         put32(reply + 0x20 + 4 * k, v);
                     }
                 }
             }
+
             break;
         }
         case STATS_LADDER_POSITION: { /* LOBBY_LADDER_POSITION_ANSWER: +0x1C position, +0x20 total */
@@ -1906,13 +2059,16 @@ static void stats_reply(const stats_request* w, reader* r) {
                                    * sorted by, +0x24 AccountID, +0x28 AccountName, +0x1D4 EndOfList */
             const int index = get32(w->req + 0x18);
             int count = 0;
+
             if (r != NULL) {
                 rd_i32(r); /* the accounts on the ladder */
                 count = rd_u8(r);
             }
+
             for (int i = 0; i < count; i++) {
                 int32_t values[LADDER_VALUES] = {0};
                 char name[33];
+
                 lobby_start(reply, lr, w->req, M_SUCCESS);
                 put32(reply + 0x1C, rd_i32(r));
                 rd_i32(r);
@@ -1920,44 +2076,55 @@ static void stats_reply(const stats_request* w, reader* r) {
                 rd_text(r, name, sizeof name);
                 put_text(reply + 0x28, name, 32);
                 const int n = rd_u8(r);
+
                 for (int k = 0; k < n; k++) {
                     const int32_t v = rd_i32(r);
+
                     if (k < LADDER_VALUES) {
                         values[k] = v;
                     }
                 }
+
                 put32(reply + 0x20, index >= 0 && index < LADDER_VALUES ? values[index] : 0);
                 put32(reply + lr->size - 4, i == count - 1);
                 lobby_push(lr->reply_cls, lr->reply_type, reply, lr->size);
             }
+
             if (count > 0) {
                 return;
             }
+
             lobby_start(reply, lr, w->req, r != NULL ? M_NO_RESULT : M_SERVER_ERROR);
             break;
         }
         case STATS_CAREER_READ: /* LOBBY_ACCOUNT_INFO_ANSWER: +0x1C AccountName, +0x48 Stats */
             lobby_start(reply, lr, w->req, M_SUCCESS);
+
             if (w->account == net_login.account) {
                 put_text(reply + 0x1C, net_login.name, 32);
             }
+
             if (r != NULL) {
                 memcpy(reply + 0x48, r->p, r->n < CAREER_BYTES ? r->n : CAREER_BYTES);
+
                 if (w->account == net_login.account) {
                     memset(stats.career, 0, sizeof stats.career);
                     memcpy(stats.career, r->p, r->n < CAREER_BYTES ? r->n : CAREER_BYTES);
                     stats.career_known = 1;
                 }
             }
+
             break;
         default:
             return;
     }
+
     lobby_push(lr->reply_cls, lr->reply_type, reply, lr->size);
 }
 
 static void stats_drop(int i, reader* r) {
     const stats_request w = stats.wait[i];
+
     memmove(
         &stats.wait[i], &stats.wait[i + 1], sizeof stats.wait[0] * (size_t)(stats.count - i - 1)
     );
@@ -1968,15 +2135,19 @@ static void stats_drop(int i, reader* r) {
 /* Sends request W to the hub: the game family, then the opcode's fields. */
 static void stats_send(stats_request* w) {
     const uint8_t* q = w->req;
+
     hub_begin(PACKET_STATS, w->op);
     srv_text(NET_FAMILY);
+
     switch (w->op) {
         case STATS_LADDER_WRITE: /* LadderType, Stats[100] */
             srv_i32(get32(q + 0x18));
             srv_u8(LADDER_VALUES);
+
             for (int k = 0; k < LADDER_VALUES; k++) {
                 srv_i32(get32(q + 0x1C + 4 * k));
             }
+
             break;
         case STATS_LADDER_READ: /* AccountID, LadderType */
             srv_i64(w->account);
@@ -2010,8 +2181,10 @@ static void stats_send(stats_request* w) {
         default:
             break;
     }
+
     srv_end();
     w->sent = 1;
+
     if (net_log()) {
         fprintf(
             stderr,
@@ -2025,13 +2198,17 @@ static void stats_send(stats_request* w) {
 /* Sends what the hub's budget allows, and fails what it left unanswered too long. */
 static void stats_pump(void) {
     const int64_t now = host_ms();
+
     if (stats.budget_ms != 0) {
         stats.budget += (double)(now - stats.budget_ms) * STATS_PER_SECOND / 1000.0;
+
         if (stats.budget > STATS_BURST) {
             stats.budget = STATS_BURST;
         }
     }
+
     stats.budget_ms = now;
+
     for (int i = 0; i < stats.count;) {
         if (now - stats.wait[i].since_ms > STATS_GIVE_UP_MS) {
             fprintf(
@@ -2042,10 +2219,12 @@ static void stats_pump(void) {
             stats_drop(i, NULL);
             continue;
         }
+
         if (!stats.wait[i].sent && stats.budget >= 1.0 && hub.fd != NET_INVALID) {
             stats.budget -= 1.0;
             stats_send(&stats.wait[i]);
         }
+
         i++;
     }
 }
@@ -2055,7 +2234,9 @@ static void stats_ask(int op, int cls, int type, const uint8_t* req, size_t size
     if (stats.count == STATS_WAITS) {
         stats_drop(0, NULL);
     }
+
     stats_request* w = &stats.wait[stats.count++];
+
     memset(w, 0, sizeof *w);
     w->op = op;
     w->cls = cls;
@@ -2063,21 +2244,26 @@ static void stats_ask(int op, int cls, int type, const uint8_t* req, size_t size
     w->account = account;
     w->since_ms = host_ms();
     w->size = size < sizeof w->req ? size : sizeof w->req;
+
     if (req != NULL) {
         memcpy(w->req, req, w->size);
     }
+
     stats_pump();
 }
 
 /* The hub's answer of opcode OP: the oldest request it answers (an account's read: that account's). */
 static void stats_answer(int op, reader* r) {
     int32_t account = 0;
+
     const int by_account =
         op == STATS_LADDER_READ || op == STATS_LADDER_POSITION || op == STATS_CAREER_READ;
+
     if (by_account) {
         rd_i32(r);
         account = rd_i32(r);
     }
+
     for (int i = 0; i < stats.count; i++) {
         if (stats.wait[i].sent && stats.wait[i].op == op
             && (!by_account || stats.wait[i].account == account)) {
@@ -2109,40 +2295,49 @@ static int stats_request_from_game(int cls, int type, const uint8_t* req, size_t
     if (!hub_logged_in() || hub.fd == NET_INVALID) {
         return 0;
     }
+
     switch (cls << 8 | type) {
         case LOBBY_LADDER_STATS_WRITE_REQUEST:
             if (size < 0x1AC) {
                 return 0;
             }
+
             if (get32(req + 0x18) == 0 && stats.ladder_known
                 && memcmp(stats.ladder, req + 0x1C, sizeof stats.ladder) == 0) {
                 return 0; /* the hub has this row */
             }
+
             stats_ask(STATS_LADDER_WRITE, cls, type, req, size, net_login.account);
             return 1;
         case LOBBY_CAREER_STATS_UPLOAD_REQUEST:
             if (size < 0x126) {
                 return 0;
             }
+
             if (stats.career_known && memcmp(stats.career, req + 0x26, CAREER_BYTES) == 0) {
                 return 0;
             }
+
             stats_ask(STATS_CAREER_WRITE, cls, type, req, size, net_login.account);
             return 1;
         case LOBBY_LADDER_STATS_READ_REQUEST: {
             if (size < 0x20) {
                 return 0;
             }
+
             const int32_t account = get32(req + 0x18);
+
             if (account == net_login.account && stats.ladder_known && get32(req + 0x1C) == 0) {
                 const lobby_reply* lr = lobby_reply_of(cls, type);
                 uint8_t reply[0x1B0];
+
                 lobby_start(reply, lr, req, M_SUCCESS);
                 put32(reply + 0x1C, account);
                 memcpy(reply + 0x20, stats.ladder, sizeof stats.ladder);
                 lobby_push(lr->reply_cls, lr->reply_type, reply, lr->size);
                 return 1;
             }
+
             stats_ask(STATS_LADDER_READ, cls, type, req, size, account);
             return 1;
         }
@@ -2150,28 +2345,34 @@ static int stats_request_from_game(int cls, int type, const uint8_t* req, size_t
             if (size < 0x28) {
                 return 0;
             }
+
             stats_ask(STATS_LADDER_PAGE, cls, type, req, size, 0);
             return 1;
         case LOBBY_LADDER_POSITION_REQUEST:
             if (size < 0x24) {
                 return 0;
             }
+
             stats_ask(STATS_LADDER_POSITION, cls, type, req, size, get32(req + 0x18));
             return 1;
         case LOBBY_ACCOUNT_INFO_REQUEST: {
             if (size < 0x2C) {
                 return 0;
             }
+
             const int32_t account = get32(req + 0x28);
+
             if (account == net_login.account && stats.career_known) {
                 const lobby_reply* lr = lobby_reply_of(cls, type);
                 uint8_t reply[0x148];
+
                 lobby_start(reply, lr, req, M_SUCCESS);
                 put_text(reply + 0x1C, net_login.name, 32);
                 memcpy(reply + 0x48, stats.career, CAREER_BYTES);
                 lobby_push(lr->reply_cls, lr->reply_type, reply, lr->size);
                 return 1;
             }
+
             stats_ask(STATS_CAREER_READ, cls, type, req, size, account);
             return 1;
         }
@@ -2185,6 +2386,7 @@ static void stats_forget(void) {
     while (stats.count > 0) {
         stats_drop(0, NULL);
     }
+
     stats.career_known = 0;
     stats.ladder_known = 0;
 }
@@ -2192,16 +2394,20 @@ static void stats_forget(void) {
 static void lobby_reply_players(const uint8_t* req) {
     const lobby_reply* r = lobby_reply_of(1, 0x2F);
     uint8_t reply[0x148];
+
     for (int i = 0; i < room.count; i++) {
         lobby_start(reply, r, req, M_SUCCESS);
         put32(reply + 0x1C, room.m[i].id);
         put_text(reply + 0x20, room.m[i].name, 32);
+
         if (room.m[i].id == srv.session && stats.career_known) {
             memcpy(reply + 0x40, stats.career, CAREER_BYTES); /* Stats: this account's career */
         }
+
         put32(reply + 0x144, i == room.count - 1);
         lobby_push(r->reply_cls, r->reply_type, reply, r->size);
     }
+
     if (room.count == 0) {
         lobby_start(reply, r, req, M_NO_RESULT);
         lobby_push(r->reply_cls, r->reply_type, reply, r->size);
@@ -2212,21 +2418,27 @@ static void lobby_reply_players(const uint8_t* req) {
 static void lobby_request(int cls, int type, const uint8_t* req, size_t size) {
     const lobby_reply* r = lobby_reply_of(cls, type);
     uint8_t reply[LOBBY_REPLY_MAX];
+
     if (net_log()) {
         fprintf(
             stderr, "[info] rac3: online: lobby request %d/0x%02x, %zu bytes\n", cls, type, size
         );
     }
+
     if (cls == 1 && type == 0x00 && size >= 0x180) {
         /* LOBBY_GAME_REPORT: the host's game as it is now, listed with its party. */
         game_advert before = lobby.own;
+
         advert_from_report(&lobby.own, req);
         lobby.own_valid = 1;
+
         if (memcmp(&before, &lobby.own, sizeof before) != 0) {
             lobby_send_advert();
         }
+
         return;
     }
+
     if (cls == 1 && type == 0x49 && size >= 0x18 && get32(req + 0x14) == 2 && room.in
         && srv.fd != NET_INVALID) {
         /* LOBBY_PRESENCE_UPDATE (left the game world): the game is left, so is its party. */
@@ -2236,13 +2448,17 @@ static void lobby_request(int cls, int type, const uint8_t* req, size_t size) {
         room.count = 0;
         return;
     }
+
     if (r == NULL) {
         return; /* no reply: the reports, chat, user state, the DNAS post */
     }
+
     if (stats_request_from_game(cls, type, req, size)) {
         return;
     }
+
     lobby_start(reply, r, req, M_SUCCESS);
+
     switch (cls << 8 | type) {
         case LOBBY_SESSION_OPEN_REQUEST: /* the session key */
             put_text(reply + 0x1C, "OPENRACSESSION01", 17);
@@ -2254,13 +2470,16 @@ static void lobby_request(int cls, int type, const uint8_t* req, size_t size) {
             lobby.name[32] = 0;
             memcpy(password, req + 0x46, 32);
             password[32] = 0;
+
             if (lobby.name[0] == 0) {
                 snprintf(lobby.name, sizeof lobby.name, "Player");
             }
+
             const int same = strcmp(net_login.name, lobby.name) == 0
                              && strcmp(net_login.password, password) == 0;
             snprintf(net_login.name, sizeof net_login.name, "%s", lobby.name);
             snprintf(net_login.password, sizeof net_login.password, "%s", password);
+
             if (net_login.direct ? srv.state == 1 : same && hub_logged_in()) {
                 lobby_reply_login(M_SUCCESS);
             } else if (!net_login.direct && hub.state == 1 && (hub.features & FEATURE_SERVERS)) {
@@ -2273,6 +2492,7 @@ static void lobby_request(int cls, int type, const uint8_t* req, size_t size) {
             } else {
                 lobby_reply_login(M_LOGIN_FAILED);
             }
+
             return;
         }
         case LOBBY_SESSION_CLOSE_REQUEST: /* the game logs out */
@@ -2296,6 +2516,7 @@ static void lobby_request(int cls, int type, const uint8_t* req, size_t size) {
             memcpy(reply + 0x1C, req + 0x2C, 64);
             break;
         case LOBBY_LICENCE_TEXT_REQUEST: /* waits for a text (+0x1C), then its end (+0x11C) */
+
             /* What the player is connecting to: the city picked, else the first listed. */
             if (hub_logged_in() && lobby.regions_count > 0) {
                 const int k = net_login.picked >= 0 && net_login.picked < lobby.regions_count
@@ -2308,11 +2529,13 @@ static void lobby_request(int cls, int type, const uint8_t* req, size_t size) {
             } else {
                 put_text(reply + 0x1C, "Online play on an OpenRAC server.", 256);
             }
+
             break;
         case LOBBY_NEWS_REQUEST: /* the server's message of the day and announcements */
         case LOBBY_ALL_NEWS_REQUEST:
             memcpy(lobby.news_req, req, sizeof lobby.news_req);
             lobby.news_type = type;
+
             /* The game server's description (its lobby text) may still be on the way: the answer
              * waits for it a little (lobby_give_up), as the lobby's own requests wait. */
             if (srv.fd != NET_INVALID && !srv.ui_answered
@@ -2321,6 +2544,7 @@ static void lobby_request(int cls, int type, const uint8_t* req, size_t size) {
                 lobby.news_ms = host_ms();
                 return;
             }
+
             lobby_reply_news();
             return;
         case LOBBY_CITY_LIST_REQUEST: { /* the hub's regions, the game's city list */
@@ -2329,6 +2553,7 @@ static void lobby_request(int cls, int type, const uint8_t* req, size_t size) {
              * the hub) its own. A server that takes no PACKET_REGIONS closes on it: the game's
              * own cities then. */
             net_link* from = !net_login.direct ? &hub : &srv;
+
             /* The hub's list is kept current (SERVERS_WATCH): answered at once, unless the watch
              * has only just begun and its servers are still on the way. */
             if (from == &hub && lobby.watching) {
@@ -2337,33 +2562,42 @@ static void lobby_request(int cls, int type, const uint8_t* req, size_t size) {
                     lobby.locations_ms = host_ms();
                     return;
                 }
+
                 lobby_reply_locations();
                 return;
             }
+
             if (from->fd == NET_INVALID || !(from->features & FEATURE_REGIONS)) {
                 put32(reply + 0x5C, M_NO_RESULT);
                 break;
             }
+
             lobby.locations_waiting = 1;
             lobby.locations_ms = host_ms();
+
             if (from == &hub) {
                 hub_begin(PACKET_REGIONS, -1);
             } else {
                 srv_begin(PACKET_REGIONS, -1);
             }
+
             srv_text(NET_FAMILY);
             srv_end();
             return;
         }
         case LOBBY_CHANNEL_FILTER_SET_REQUEST: /* it carries the city chosen: its game server */
             lobby_pick_city(req, size);
+
             if (net_log()) {
                 char hex[3 * 0x30 + 1];
+
                 for (size_t k = 0; k < size && k < 0x30; k++) {
                     snprintf(hex + 3 * k, 4, "%02x ", req[k]);
                 }
+
                 fprintf(stderr, "[info] rac3: online: lobby world filter %s\n", hex);
             }
+
             break;
         case LOBBY_CHANNEL_LIST_REQUEST: { /* one numbered channel ("%02X" at name + 0xB) */
             char name[32];
@@ -2404,12 +2638,15 @@ static void lobby_request(int cls, int type, const uint8_t* req, size_t size) {
         case LOBBY_GAME_LIST_REQUEST: /* the server's parties of this game */
             memcpy(lobby.list_req, req, sizeof lobby.list_req);
             srv_ensure();
+
             if (srv.fd == NET_INVALID || lobby.list_waiting) {
                 if (!lobby.list_waiting) {
                     lobby_reply_list();
                 }
+
                 return;
             }
+
             /* Asked again soon after the last list: answered from it. The server takes a party
              * request a second after a short burst, LIST, ADVERT, CREATE and JOIN alike, and
              * drops the rest unanswered (and counts them against the connection); the rac1/rac2
@@ -2418,6 +2655,7 @@ static void lobby_request(int cls, int type, const uint8_t* req, size_t size) {
                 lobby_reply_list();
                 return;
             }
+
             lobby.list_waiting = 1;
             lobby.list_ms = lobby.listed_ms = host_ms();
             srv_begin(PACKET_PARTY, PARTY_LIST);
@@ -2430,10 +2668,12 @@ static void lobby_request(int cls, int type, const uint8_t* req, size_t size) {
             advert_from_create(&lobby.own, req);
             lobby.own_valid = 1;
             srv_ensure();
+
             if (srv.fd == NET_INVALID) {
                 put32(reply + M_STATUS, -987);
                 break;
             }
+
             lobby.create_waiting = 1;
             lobby.create_ms = host_ms();
             rac3_mp_wide_set_slots(lobby.own.max_players);
@@ -2445,16 +2685,20 @@ static void lobby_request(int cls, int type, const uint8_t* req, size_t size) {
         case LOBBY_GAME_JOIN_REQUEST: { /* own game at once, another's once the server took us in */
             const int32_t world = get32(req + 0x28);
             memcpy(lobby.join_req, req, sizeof lobby.join_req);
+
             if (world == M_WORLD_OWN && room.in) {
                 lobby_reply_join(M_SUCCESS, world);
                 return;
             }
+
             srv_ensure();
             const listed_game* g = lobby_game(world);
+
             if (g == NULL || srv.fd == NET_INVALID) {
                 lobby_reply_join(M_GAME_NOT_FOUND, world);
                 return;
             }
+
             lobby.join_waiting = 1;
             lobby.join_ms = host_ms();
             rac3_mp_wide_set_slots(g->ad.max_players);
@@ -2469,8 +2713,10 @@ static void lobby_request(int cls, int type, const uint8_t* req, size_t size) {
             if (r->list) {
                 put32(reply + M_STATUS, M_NO_RESULT);
             }
+
             break;
     }
+
     lobby_push(r->reply_cls, r->reply_type, reply, r->size);
 }
 
@@ -2510,7 +2756,9 @@ static void dme_conn_refresh(void) {
     if (dme.conn == 0) {
         return;
     }
+
     const member* host = room_member(room.host);
+
     GREF(int32_t, dme.conn + CONN_MY_INDEX) = room_index_of(srv.session);
     GREF(int32_t, dme.conn + CONN_HOST_INDEX) = host != NULL ? host->index : 0;
     GREF(int32_t, dme.conn + CONN_CLIENTS) = GAME_CLIENTS;
@@ -2521,6 +2769,7 @@ static void dme_callback(int32_t fn, int32_t w0, int32_t w4, int32_t w8) {
     if (fn == 0) {
         return;
     }
+
     GREF(int32_t, dme.args + 0) = w0;
     GREF(int32_t, dme.args + 4) = w4;
     GREF(int32_t, dme.args + 8) = w8;
@@ -2532,16 +2781,21 @@ static void dme_report_members(void) {
     if (!dme.joined) {
         return;
     }
+
     const int me = room_index_of(srv.session);
+
     for (int i = 0; i < GAME_CLIENTS; i++) {
         const int here = i != me && room_member_at(i) != NULL;
+
         if (here != dme.reported[i]) {
             dme.reported[i] = here;
+
             if (net_log()) {
                 fprintf(
                     stderr, "[info] rac3: online: room client %d %s\n", i, here ? "joined" : "left"
                 );
             }
+
             dme_callback(dme.cb_client, here ? 0 : 1, 0, i);
         }
     }
@@ -2551,21 +2805,30 @@ static void dme_deliver(void) {
     if (!dme.joined || dme.conn == 0) {
         return;
     }
+
     const int count = dme.inbox_count;
+
     dme.inbox_count = 0;
+
     for (int i = 0; i < count; i++) {
         const int src = room_index_of(dme.inbox[i].from);
+
         if (src < 0 || src >= GAME_CLIENTS) {
             continue;
         }
+
         memcpy(G(dme.buf), dme.inbox[i].data, dme.inbox[i].len);
+
         if (net_log() && dme.inbox[i].len >= 26 && dme.inbox[i].data[1] == 5) {
             fprintf(stderr, "[info] rac3: online: channel 5 from client %d:", src);
+
             for (int k = 0; k < 26; k++) {
                 fprintf(stderr, " %02x", dme.inbox[i].data[k]);
             }
+
             fprintf(stderr, "\n");
         }
+
         if (net_log() && dme.inbox[i].len > 8 && dme.inbox[i].data[0] == 2
             && dme.inbox[i].data[1] == 17) {
             fprintf(
@@ -2585,6 +2848,7 @@ static void dme_deliver(void) {
                 dme.inbox[i].data[11]
             );
         }
+
         GFN(int (*)(int, int, int, int, int), RAC3_MADDR(0x0014CE48u))(
             GREF(int32_t, dme.conn + CONN_DISPATCH),
             (int)dme.conn,
@@ -2603,13 +2867,17 @@ static void dme_deliver(void) {
  * the same name to the staging room (which sends the second one's "leave"). */
 static void clan_fix(gaddr data, int len) {
     const int channel = GREF(uint8_t, data + 1);
+
     if (net_log() && GREF(uint8_t, data) == 2 && channel == CHANNEL_ROOM_JOIN_REQUEST) {
         fprintf(stderr, "[info] rac3: online: join request %d bytes:", len);
+
         for (int k = 0; k < len; k++) {
             fprintf(stderr, " %02x", GREF(uint8_t, data + (gaddr)k));
         }
+
         fprintf(stderr, "\n");
     }
+
     if (GREF(uint8_t, data) != 2
         || (channel != CHANNEL_ROOM_JOIN_REQUEST && channel != CHANNEL_SLOT_UPDATE)) {
         return;
@@ -2618,6 +2886,7 @@ static void clan_fix(gaddr data, int len) {
      * (and by build): every "(null)" left in the message (the name's was replaced by name_fix) is
      * emptied, a clanless player has an empty tag. */
     const int name_at = channel == CHANNEL_ROOM_JOIN_REQUEST ? 2 + 0x30 : 2 + 0x07;
+
     for (int at = 2; at + 6 <= len; at++) {
         if (at != name_at && memcmp(G(data + (gaddr)at), "(null)", 6) == 0) {
             memset(G(data + (gaddr)at), 0, at + 7 <= len ? 7 : 6);
@@ -2628,13 +2897,16 @@ static void clan_fix(gaddr data, int len) {
 static void name_fix(gaddr data, int len) {
     const int channel = GREF(uint8_t, data + 1);
     const uint32_t at = channel == CHANNEL_ROOM_JOIN_REQUEST ? 2u + 0x30u : 2u + 0x07u;
+
     if (GREF(uint8_t, data) != 2
         || (channel != CHANNEL_ROOM_JOIN_REQUEST && channel != CHANNEL_SLOT_UPDATE)
         || (int)at + 16 > len || memcmp(G(data + at), "(null)", 7) != 0 || net_login.name[0] == 0) {
         return;
     }
+
     memset(G(data + at), 0, 16);
     snprintf((char*)G(data + at), 16, "%s", net_login.name);
+
     /* Its skin was never set either (stale bytes of the name): the first skin. */
     if (channel == CHANNEL_ROOM_JOIN_REQUEST) {
         GREF(uint16_t, data + 2u + 0x2Cu) = 0;
@@ -2651,21 +2923,29 @@ static int dme_relay(int dest, gaddr data, int len) {
     if (srv.fd == NET_INVALID || !room.in || len <= 0 || len > 0x5F0) {
         return 0;
     }
+
     int32_t target = 0;
+
     if (dest == -1) {
         dest = 0xFFFE;
     }
+
     dest &= 0xFFFF;
+
     if (dest == 0xFFFF) {
         return 0;
     }
+
     if (dest != 0xFFFE) {
         const member* m = room_member_at(dest);
+
         if (m == NULL) {
             return 0;
         }
+
         target = m->id;
     }
+
     /* A message to its own index comes straight back, as DME delivers it (the host's own
      * CHANNEL_SLOT_UPDATE after a map load: state 8 in slot 0 opens the start barrier). */
     if (target == srv.session) {
@@ -2675,13 +2955,17 @@ static int dme_relay(int dest, gaddr data, int len) {
             memcpy(dme.inbox[dme.inbox_count].data, G(data), (size_t)len);
             dme.inbox_count++;
         }
+
         return 0;
     }
+
     if (!srv_room((size_t)len + 8)) {
         return 0;
     }
+
     name_fix(data, len);
     clan_fix(data, len);
+
     /* The match's end (channel 5, command 0x82: the scores of the game's eight slots) is followed
      * by the others' in a wide room: they go first, so a console has them before the message. */
     if (len == 2 + END_MESSAGE_BYTES && GREF(uint8_t, data + 1) == CHANNEL_MATCH_STATE
@@ -2689,6 +2973,7 @@ static int dme_relay(int dest, gaddr data, int len) {
         && rac3_mp_wide_slots() > 8 && srv_room(0x100)) {
         uint8_t wide[0xC0];
         const int n = rac3_mp_wide_end_pack(wide, (int)sizeof wide);
+
         if (n > 0) {
             srv_begin(PACKET_RELAY, -1);
             srv_i32(target);
@@ -2699,11 +2984,13 @@ static int dme_relay(int dest, gaddr data, int len) {
             fprintf(stderr, "[info] rac3: online: the end message's slots 8+ sent (%d bytes)\n", n);
         }
     }
+
     srv_begin(PACKET_RELAY, -1);
     srv_i32(target);
     srv_u8(RELAY_ROOM_PACKET);
     srv_bytes(G(data), (size_t)len);
     srv_end();
+
     if (net_log()) {
         fprintf(
             stderr,
@@ -2713,14 +3000,18 @@ static int dme_relay(int dest, gaddr data, int len) {
             GREF(uint8_t, data + 1),
             len
         );
+
         if (GREF(uint8_t, data + 1) == 5 && len >= 26) {
             fprintf(stderr, "[info] rac3: online: channel 5 sent:");
+
             for (int k = 0; k < 26; k++) {
                 fprintf(stderr, " %02x", GREF(uint8_t, data + (gaddr)k));
             }
+
             fprintf(stderr, "\n");
         }
     }
+
     return 0;
 }
 
@@ -2760,6 +3051,7 @@ static void gs_wide_make(void) {
         gs_wide.data = openrac_guest_static(rac3_mp_wide_object_size());
         gs_wide.sent = calloc(1, rac3_mp_wide_object_size());
     }
+
     rac3_mp_wide_object_clear(gs_wide.data);
     memcpy(gs_wide.sent, G(gs_wide.data), rac3_mp_wide_object_size());
     rac3_mp_wide_object(gs_wide.data);
@@ -2775,6 +3067,7 @@ static int obj_find(int32_t id) {
             return i;
         }
     }
+
     return -1;
 }
 
@@ -2782,7 +3075,9 @@ static int obj_new(int32_t id, int32_t type, int32_t owner, int32_t creator) {
     if (obj_count == OBJ_MAX || type < 0 || type >= OBJ_TYPES || obj_type[type].size <= 0) {
         return -1;
     }
+
     const int i = obj_count++;
+
     objs[i].id = id;
     objs[i].type = type;
     objs[i].owner = owner;
@@ -2794,9 +3089,11 @@ static int obj_new(int32_t id, int32_t type, int32_t owner, int32_t creator) {
     GREF(int32_t, objs[i].record + 0x4) = owner;
     GREF(int32_t, objs[i].record + 0x8) = creator;
     GREF(int32_t, objs[i].record + 0x1C) = (int32_t)objs[i].data;
+
     if (type == gs_wide.type) {
         gs_wide_make();
     }
+
     return i;
 }
 
@@ -2805,14 +3102,18 @@ static void gs_log(const char* who);
 /* Sends object I to every other member (TARGET 0) or to one session. */
 static void obj_send(int i, int32_t target) {
     const int32_t size = obj_type[objs[i].type].size;
+
     if (srv.fd == NET_INVALID || !room.in || !srv_room((size_t)size + 32)) {
         return;
     }
+
     if (gs_wide_sends(i)) {
         const uint32_t wide = rac3_mp_wide_object_size();
+
         if (!srv_room((size_t)wide + (size_t)size + 64)) {
             return;
         }
+
         srv_begin(PACKET_RELAY, -1);
         srv_i32(target);
         srv_u8(RELAY_OBJECT_WIDE);
@@ -2821,6 +3122,7 @@ static void obj_send(int i, int32_t target) {
         srv_end();
         memcpy(gs_wide.sent, G(gs_wide.data), wide);
     }
+
     srv_begin(PACKET_RELAY, -1);
     srv_i32(target);
     srv_u8(RELAY_OBJECT);
@@ -2831,6 +3133,7 @@ static void obj_send(int i, int32_t target) {
     srv_bytes(G(objs[i].data), (size_t)size);
     srv_end();
     memcpy(objs[i].sent, G(objs[i].data), (size_t)size);
+
     if (net_log() && objs[i].type == gs_wide.type) {
         gs_log("sent");
     }
@@ -2840,6 +3143,7 @@ static void obj_send(int i, int32_t target) {
  * them in place: slot states, ready, start times). The port's update does the same, whole. */
 static void obj_send_changes(void) {
     const int me = room_index_of(srv.session);
+
     for (int i = 0; i < obj_count; i++) {
         /* A released object (owner -1, GameSettings after START) is everyone's: whoever
          * changes it sends it, as the host does its start time (+0x170) and slot states. */
@@ -2858,6 +3162,7 @@ static void obj_callback(int32_t fn, int32_t creator, int32_t id, int32_t field,
     if (fn == 0) {
         return;
     }
+
     if (with_field) {
         GFN(void (*)(int, int, int), (gaddr)fn)(creator, id, field);
     } else {
@@ -2868,6 +3173,7 @@ static void obj_callback(int32_t fn, int32_t creator, int32_t id, int32_t field,
 /* A member came in: it gets every object this console owns. */
 static void obj_send_all_to(int32_t session) {
     const int me = room_index_of(srv.session);
+
     for (int i = 0; i < obj_count; i++) {
         if (objs[i].owner == me) {
             obj_send(i, session);
@@ -2882,12 +3188,15 @@ static void gs_log(const char* who) {
     char line[512];
     size_t n = 0;
     const int slots = rac3_mp_wide_slots();
+
     for (int slot = 0; slot < slots && n + 16 < sizeof line; slot++) {
         const gaddr client = rac3_mp_wide_settings(0x0E0u, slot);
         const gaddr state = rac3_mp_wide_settings(0x0F0u, slot);
+
         if (client == 0 || GREF(int16_t, client) < 0) {
             continue;
         }
+
         n += (size_t)snprintf(
             line + n,
             sizeof line - n,
@@ -2898,7 +3207,9 @@ static void gs_log(const char* who) {
             (const char*)G(rac3_mp_wide_settings(0x080u, slot))
         );
     }
+
     line[n] = 0;
+
     if (strcmp(line, last) != 0) {
         snprintf(last, sizeof last, "%s", line);
         fprintf(stderr, "[info] rac3: online: settings (%s), slot client/state:%s\n", who, line);
@@ -2908,53 +3219,69 @@ static void gs_log(const char* who) {
 static void obj_receive(int kind, int32_t from, reader* r) {
     (void)from;
     const int32_t id = rd_i32(r);
+
     if (kind == RELAY_OBJECT_WIDE) {
         /* Before the settings object it belongs to, which may be new: kept for it. */
         const uint32_t wide = rac3_mp_wide_object_size();
+
         if (r->n >= wide) {
             if (gs_wide.data == 0) {
                 gs_wide_make();
             }
+
             memcpy(G(gs_wide.data), r->p, wide);
             memcpy(gs_wide.sent, r->p, wide);
             rac3_mp_wide_object(gs_wide.data);
         }
+
         return;
     }
+
     int i = obj_find(id);
+
     if (kind == RELAY_OBJECT_RELEASE) {
         if (i >= 0) {
             obj_callback(obj_type[objs[i].type].on_destroy, objs[i].creator, id, 0, 0);
             objs[i] = objs[--obj_count];
         }
+
         return;
     }
+
     const int32_t type = rd_i32(r);
     const int32_t owner = rd_i32(r);
     const int32_t creator = rd_i32(r);
     const int fresh = i < 0;
+
     if (fresh) {
         /* The wide half came first: a new settings object keeps it. */
         uint8_t* kept = NULL;
+
         if (type == gs_wide.type && gs_wide.data != 0) {
             kept = malloc(rac3_mp_wide_object_size());
+
             if (kept != NULL) {
                 memcpy(kept, G(gs_wide.data), rac3_mp_wide_object_size());
             }
         }
+
         i = obj_new(id, type, owner, creator);
+
         if (kept != NULL) {
             memcpy(G(gs_wide.data), kept, rac3_mp_wide_object_size());
             memcpy(gs_wide.sent, kept, rac3_mp_wide_object_size());
             free(kept);
         }
     }
+
     if (i < 0 || (int32_t)r->n < obj_type[objs[i].type].size) {
         return;
     }
+
     objs[i].owner = owner;
     GREF(int32_t, objs[i].record + 0x4) = owner;
     memcpy(G(objs[i].data), r->p, (size_t)obj_type[objs[i].type].size);
+
     if (net_log()) {
         fprintf(
             stderr,
@@ -2965,12 +3292,15 @@ static void obj_receive(int kind, int32_t from, reader* r) {
             fresh ? "came" : "changed"
         );
     }
+
     memcpy(objs[i].sent, r->p, (size_t)obj_type[objs[i].type].size);
+
     if (fresh) {
         obj_callback(obj_type[objs[i].type].on_create, creator, id, 0, 0);
     } else {
         obj_callback(obj_type[objs[i].type].on_update, creator, id, -1, 1);
     }
+
     if (net_log() && objs[i].type == gs_wide.type) {
         gs_log("received");
     }
@@ -2997,20 +3327,26 @@ static void on_info(reader* r) {
         srv_end();
         return;
     }
+
     char code[8];
+
     rd_text(r, code, sizeof code);
     const int32_t host = rd_i32(r);
     const int count = rd_u8(r);
+
     memset(&room, 0, sizeof room);
     room.in = 1;
     snprintf(room.code, sizeof room.code, "%s", code);
     room.host = host;
+
     for (int i = 0; i < count; i++) {
         char name[33];
         const int32_t id = rd_i32(r);
+
         rd_text(r, name, sizeof name);
         room_add(id, name);
     }
+
     memset(dme.reported, 0, sizeof dme.reported);
     rac3_room_members_changed();
     fprintf(
@@ -3020,29 +3356,37 @@ static void on_info(reader* r) {
         room.count,
         room.host
     );
+
     if (lobby.create_waiting) {
         /* LOBBY_GAME_CREATE_REQUEST's answer: this console's own world; its settings listed. */
         const lobby_reply* rr = lobby_reply_of(1, 0xF4);
         uint8_t reply[0x20];
+
         lobby_start(reply, rr, lobby.create_req, M_SUCCESS);
         put32(reply + 0x1C, M_WORLD_OWN);
         lobby_push(rr->reply_cls, rr->reply_type, reply, rr->size);
         lobby.create_waiting = 0;
         lobby_send_advert();
     }
+
     if (lobby.join_waiting) {
         lobby_reply_join(M_SUCCESS, get32(lobby.join_req + 0x28));
     }
+
     dme_conn_refresh();
 }
 
 static void on_list(reader* r) {
     const int count = rd_u8(r);
+
     lobby.games_count = 0;
+
     for (int i = 0; i < count && r->n > 0; i++) {
         listed_game g;
+
         memset(&g, 0, sizeof g);
         char description[64];
+
         rd_text(r, g.code, sizeof g.code);
         rd_text(r, g.host, sizeof g.host);
         g.players = rd_u8(r);
@@ -3050,13 +3394,16 @@ static void on_list(reader* r) {
         rd_text(r, description, sizeof description);
         const size_t n = (size_t)rd_u16(r);
         const int ok = advert_read(&g.ad, r, n);
+
         /* A party of this game whose host has not described its game yet is not shown. */
         if (!ok || lobby.games_count == 32) {
             continue;
         }
+
         g.world = lobby_world_of(g.code);
         lobby.games[lobby.games_count++] = g;
     }
+
     if (lobby.list_waiting) {
         lobby_reply_list();
     }
@@ -3064,6 +3411,7 @@ static void on_list(reader* r) {
 
 static void on_party(reader* r) {
     const int op = rd_u8(r);
+
     switch (op) {
         case PARTY_INFO:
             on_info(r);
@@ -3083,9 +3431,11 @@ static void on_party(reader* r) {
         case PARTY_LEFT: {
             const int32_t id = rd_i32(r);
             member* m = room_member(id);
+
             if (m != NULL) {
                 *m = room.m[--room.count];
             }
+
             rac3_room_members_changed();
             dme_report_members();
             break;
@@ -3099,22 +3449,28 @@ static void on_party(reader* r) {
             room.host = rd_i32(r);
             rac3_room_members_changed();
             dme_conn_refresh();
+
             if (dme.joined) {
                 const member* h = room_member(room.host);
+
                 dme_callback(dme.cb_host, 0, h != NULL ? h->index : 0, 0);
             }
+
             break;
         case PARTY_SLOTS: {
             /* Each member's stable slot: its DME client index on every console. */
             const int count = rd_u8(r);
+
             for (int i = 0; i < count; i++) {
                 const int32_t id = rd_i32(r);
                 const int slot = rd_u8(r);
                 member* m = room_member(id);
+
                 if (m != NULL && slot < ROOM_MAX) {
                     m->index = slot;
                 }
             }
+
             rac3_room_members_changed();
             dme_conn_refresh();
             dme_report_members();
@@ -3131,9 +3487,12 @@ static void on_party(reader* r) {
 /* The hub's regions: name, host (empty: the hub's own address), port, players. */
 static void on_regions(reader* r) {
     const int count = rd_u8(r);
+
     lobby.regions_count = 0;
+
     for (int i = 0; i < count && lobby.regions_count < 16; i++) {
         const int k = lobby.regions_count++;
+
         lobby.regions[k].id = -1;
         lobby.regions[k].server[0] = 0;
         rd_text(r, lobby.regions[k].name, sizeof lobby.regions[k].name);
@@ -3141,13 +3500,16 @@ static void on_regions(reader* r) {
         lobby.regions[k].port = rd_i32(r);
         lobby.regions[k].players = rd_i32(r);
     }
+
     /* Then each server's name, in the same order (a hub from before names stops at the list). */
     for (int i = 0; i < lobby.regions_count && r->n >= 2; i++) {
         rd_text(r, lobby.regions[i].server, sizeof lobby.regions[i].server);
     }
+
     if (net_log()) {
         fprintf(stderr, "[info] rac3: online: %d cities listed\n", lobby.regions_count);
     }
+
     if (lobby.locations_waiting) {
         lobby_reply_locations();
     }
@@ -3160,6 +3522,7 @@ static int servers_find(int32_t id) {
             return i;
         }
     }
+
     return -1;
 }
 
@@ -3169,21 +3532,26 @@ static void on_servers(reader* r) {
     const int opcode = rd_u8(r);
     const int32_t id = rd_i32(r);
     int k = servers_find(id);
+
     if (opcode == SERVERS_ADDED) {
         if (k < 0) {
             if (lobby.regions_count == 16) {
                 return;
             }
+
             k = lobby.regions_count++;
         }
+
         lobby.regions[k].id = id;
         rd_text(r, lobby.regions[k].name, sizeof lobby.regions[k].name);
         rd_text(r, lobby.regions[k].server, sizeof lobby.regions[k].server);
         rd_text(r, lobby.regions[k].host, sizeof lobby.regions[k].host);
         lobby.regions[k].port = rd_i32(r);
         lobby.regions[k].players = rd_i32(r);
+
         if (net_log()) {
             char city[NET_CITY_TEXT + 1];
+
             net_city_text(k, NET_CITY_TEXT, city, sizeof city);
             fprintf(stderr, "[info] rac3: online: city listed: %s\n", city);
         }
@@ -3196,11 +3564,13 @@ static void on_servers(reader* r) {
             sizeof lobby.regions[0] * (size_t)(lobby.regions_count - k - 1)
         );
         lobby.regions_count--;
+
         if (net_login.picked == k) {
             net_login.picked = -1;
         } else if (net_login.picked > k) {
             net_login.picked--;
         }
+
         if (net_login.region == k) {
             net_login.region = -1; /* its link closes by itself when the server goes */
         } else if (net_login.region > k) {
@@ -3209,6 +3579,7 @@ static void on_servers(reader* r) {
     } else {
         return;
     }
+
     if (lobby.locations_waiting && opcode == SERVERS_ADDED) {
         lobby_reply_locations();
     }
@@ -3220,16 +3591,20 @@ static void on_frame(int id, reader* r) {
             srv.session = rd_i32(r);
             srv.state = 1;
             fprintf(stderr, "[info] rac3: online: session %d\n", srv.session);
+
             if (lobby.login_waiting && net_login.direct) {
                 lobby_reply_login(M_SUCCESS);
             }
+
             break;
         case PACKET_ACCOUNT:
             /* The game server checked the hub's token with the hub: the account plays here. */
             if (rd_u8(r) == ACCOUNT_LOGGED_IN) {
                 char name[33];
+
                 rd_i32(r);
                 const int32_t account = rd_i32(r);
+
                 rd_text(r, name, sizeof name);
                 fprintf(
                     stderr,
@@ -3238,12 +3613,14 @@ static void on_frame(int id, reader* r) {
                     name
                 );
             }
+
             break;
         case PACKET_PARTY:
             on_party(r);
             break;
         case PACKET_ERROR: {
             const int reason = rd_u8(r);
+
             if (reason == ERROR_SESSION_INVALID || reason == ERROR_TRY_LATER) {
                 /* ACCOUNT_TOKEN's answer: the hub knows no such session, or the server cannot
                  * reach the hub. The game goes on under its hello's name, as a guest. */
@@ -3255,19 +3632,24 @@ static void on_frame(int id, reader* r) {
                 );
                 break;
             }
+
             fprintf(
                 stderr, "[warning] rac3: online: the server refused a request (reason %d)\n", reason
             );
+
             if (lobby.join_waiting) {
                 lobby_reply_join(M_GAME_NOT_FOUND, get32(lobby.join_req + 0x28));
             }
+
             if (lobby.create_waiting) {
                 lobby_reply_create_failed();
             }
+
             if (lobby.list_waiting) {
                 lobby.games_count = 0;
                 lobby_reply_list();
             }
+
             break;
         }
         case PACKET_UDP:
@@ -3276,12 +3658,14 @@ static void on_frame(int id, reader* r) {
             rd_i32(r);
             rd_i32(r);
             srv.features = rd_u8(r);
+
             /* A server that answers UI is asked for this disc's lobby screens. */
             if (srv.features & FEATURE_UI) {
                 srv_begin(PACKET_UI, UI_GET);
                 srv_text(NET_FAMILY);
                 srv_end();
             }
+
             break;
         case PACKET_REGIONS: /* from a game server from before the hub, named directly */
             on_regions(r);
@@ -3289,28 +3673,35 @@ static void on_frame(int id, reader* r) {
         case PACKET_RELAY: {
             const int32_t from = rd_i32(r);
             const int kind = rd_u8(r);
+
             if (kind == RELAY_OBJECT || kind == RELAY_OBJECT_RELEASE || kind == RELAY_OBJECT_WIDE) {
                 obj_receive(kind, from, r);
                 break;
             }
+
             if (kind == RELAY_ROOM_STATE || kind == RELAY_ROOM_REQUEST) {
                 rac3_room_receive(kind, from, r->p, (int)r->n);
                 break;
             }
+
             if (kind == RELAY_MATCH_END_WIDE) {
                 /* The room's width, then the arrays of slots 8 up; a console of another width
                  * (never in one room) ignores it. */
                 if (r->n >= 1 && r->p[0] == rac3_mp_wide_slots()) {
                     rac3_mp_wide_end_unpack(r->p + 1, (int)r->n - 1);
                 }
+
                 break;
             }
+
             if (kind != RELAY_ROOM_PACKET || r->n == 0 || r->n > sizeof dme.inbox[0].data) {
                 break;
             }
+
             if (dme.inbox_count == (int)(sizeof dme.inbox / sizeof dme.inbox[0])) {
                 break;
             }
+
             if (net_log()) {
                 fprintf(
                     stderr,
@@ -3321,6 +3712,7 @@ static void on_frame(int id, reader* r) {
                     r->n
                 );
             }
+
             dme.inbox[dme.inbox_count].from = from;
             dme.inbox[dme.inbox_count].len = (uint16_t)r->n;
             memcpy(dme.inbox[dme.inbox_count].data, r->p, r->n);
@@ -3329,22 +3721,28 @@ static void on_frame(int id, reader* r) {
         }
         case PACKET_UI: {
             const int opcode = rd_u8(r);
+
             if (opcode == UI_DESCRIPTION) {
                 const int32_t revision = rd_i32(r);
+
                 /* None keeps the game's own screens; a refused one keeps the screens in force. */
                 if (r->n > 0 && rac3_mp_ui_describe((const char*)r->p, r->n)) {
                     fprintf(stderr, "[info] rac3: online: lobby screens, revision %d\n", revision);
                 }
+
                 srv.ui_answered = 1;
+
                 if (lobby.news_waiting) {
                     lobby_reply_news();
                 }
             } else if (opcode == UI_NOTICE) {
                 char text[257];
+
                 rd_text(r, text, sizeof text);
                 fprintf(stderr, "[info] rac3: online: the server says: %s\n", text);
                 rac3_mp_ui_notice(text);
             }
+
             break;
         }
         case PACKET_TIME: {
@@ -3374,9 +3772,11 @@ static void on_frame(int id, reader* r) {
 static void link_keep_alive(net_link* l) {
     const int64_t ms = host_ms();
     const int64_t every = l == &hub ? HUB_KEEP_ALIVE_MS : KEEP_ALIVE_MS;
+
     if (l->state != 1 || ms - l->alive_ms < every || l->out_len + 32 >= LINK_OUT) {
         return;
     }
+
     l->alive_ms = ms;
     tx = l;
     srv_begin(PACKET_TIME, -1);
@@ -3390,22 +3790,29 @@ static int link_pump(net_link* l, void (*on)(int, reader*)) {
     if (l->fd == NET_INVALID) {
         return 0;
     }
+
     const int64_t now = host_ms();
+
     /* A gap in the game's reads (a map loading) is not the server's silence. */
     if (now - l->pumped_ms > PUMP_GAP_MS) {
         l->heard_ms = now;
     }
+
     l->pumped_ms = now;
+
     for (;;) {
         if (l->in_len == LINK_IN) {
             break;
         }
+
         const long n = (long)recv(l->fd, (char*)l->in + l->in_len, (int)(LINK_IN - l->in_len), 0);
+
         if (n > 0) {
             l->in_len += (size_t)n;
             l->heard_ms = now;
             continue;
         }
+
         /* Closed, or failed for another reason than having nothing yet (reset, unreachable): a
          * link that only fails would otherwise look connected for ever. */
         if (n == 0 || !net_would_block()) {
@@ -3416,8 +3823,10 @@ static int link_pump(net_link* l, void (*on)(int, reader*)) {
             );
             link_close(l);
         }
+
         break;
     }
+
     /* A game server that answers nothing, not even the clock asked every KEEP_ALIVE_MS, is gone. */
     if (l == &srv && l->state == 1 && now - l->heard_ms > SERVER_SILENT_MS) {
         fprintf(
@@ -3427,25 +3836,33 @@ static int link_pump(net_link* l, void (*on)(int, reader*)) {
         );
         link_close(l);
     }
+
     size_t at = 0;
+
     while (l->in_len - at >= 4) {
         const uint8_t* p = l->in + at;
         const size_t len = (size_t)p[0] << 24 | (size_t)p[1] << 16 | (size_t)p[2] << 8 | p[3];
+
         if (len == 0 || len > LINK_IN - 4) {
             at = l->in_len;
             break;
         }
+
         if (l->in_len - at - 4 < len) {
             break;
         }
+
         reader r = {p + 5, len - 1};
+
         on(p[4], &r);
         at += 4 + len;
     }
+
     memmove(l->in, l->in + at, l->in_len - at);
     l->in_len -= at;
     link_flush(l); /* a paced link's frames held over its budget */
     link_keep_alive(l);
+
     return l->fd != NET_INVALID;
 }
 
@@ -3456,6 +3873,7 @@ static int link_pump(net_link* l, void (*on)(int, reader*)) {
 static void srv_lost(int greeted) {
     static int told_unanswered;
     const int was_in = room.in;
+
     fprintf(
         stderr,
         "[warning] rac3: online: lost the game server%s\n",
@@ -3468,6 +3886,7 @@ static void srv_lost(int greeted) {
     lobby.listed_ms = 0;
     net_login.region = -1;
     lobby_give_up(1);
+
     if (greeted) {
         told_unanswered = 0;
         rac3_mp_ui_notice(
@@ -3484,12 +3903,15 @@ static void srv_lost(int greeted) {
 static void srv_pump(void) {
     if (srv.fd != NET_INVALID) {
         link_pump(&srv, on_frame);
+
         if (srv_up < 2) {
             srv_up = srv.state == 1 ? 2 : 1;
         }
     }
+
     if (srv_up != 0 && srv.fd == NET_INVALID) {
         const int greeted = srv_up == 2;
+
         srv_up = 0;
         srv_lost(greeted);
     }
@@ -3514,6 +3936,7 @@ static void hub_login_failed(int reason) {
             ? why[reason]
             : "refused"
     );
+
     if (lobby.login_waiting) {
         lobby_reply_login(status);
     }
@@ -3533,16 +3956,19 @@ static void on_hub_frame(int id, reader* r) {
             rd_i32(r);
             rd_i32(r);
             hub.features = rd_u8(r);
+
             if (!(hub.features & FEATURE_SERVERS)) {
                 net_login.direct = 1;
             } else if (lobby.login_waiting) {
                 hub_send_login();
             }
+
             break;
         case PACKET_ACCOUNT: {
             if (rd_u8(r) != ACCOUNT_LOGGED_IN) {
                 break;
             }
+
             char name[33];
             rd_i32(r); /* the account id's high word: ids stay small */
             const int32_t account = rd_i32(r);
@@ -3556,20 +3982,25 @@ static void on_hub_frame(int id, reader* r) {
                 account,
                 name
             );
+
             /* Another account than the game server's link proved: that link goes, and so do the
              * stats kept for the last one. */
             if (net_login.account != account) {
                 stats_forget();
+
                 if (srv.fd != NET_INVALID && !room.in) {
                     srv_close();
                     net_login.region = -1;
                 }
             }
+
             net_login.account = account;
             net_login.tried_ms = 0;
+
             if (lobby.login_waiting) {
                 lobby_reply_login(M_SUCCESS);
             }
+
             /* The list now, so that a game server is there before the game asks for the cities,
              * and every change after (SERVERS_ADDED, _CHANGED, _REMOVED). */
             if (!lobby.watching) {
@@ -3589,11 +4020,13 @@ static void on_hub_frame(int id, reader* r) {
             break;
         case PACKET_ERROR: {
             const int reason = rd_u8(r);
+
             if (lobby.login_waiting) {
                 hub_login_failed(reason);
             } else {
                 stats_refused(reason);
             }
+
             break;
         }
         case PACKET_REGIONS:
@@ -3611,14 +4044,18 @@ static void hub_pump(void) {
     if (hub.fd == NET_INVALID) {
         return;
     }
+
     if (!link_pump(&hub, on_hub_frame)) {
         stats_forget();
         lobby.watching = 0; /* a new hub link watches again */
+
         if (lobby.login_waiting) {
             lobby_reply_login(M_LOGIN_FAILED);
         }
     }
+
     stats_pump();
+
     if (net_login.direct && hub.fd != NET_INVALID) {
         /* Not a hub: the game server's own link to the same address takes the login (its hello's
          * answer gives the reply), and this one closes. */
@@ -3629,6 +4066,7 @@ static void hub_pump(void) {
             net_login.host,
             net_login.port
         );
+
         if (lobby.login_waiting && !srv_open(net_login.name)) {
             lobby_reply_login(M_LOGIN_FAILED);
         }
@@ -3640,6 +4078,7 @@ static void net_pump(void) {
     hub_pump();
     srv_pump();
     lobby_give_up(0);
+
     if (dme.join_due && dme.conn != 0) {
         /* dme_join_session's answer: joined (status 0), then the others. The host callback is for a
          * change of host only (it raises net + 0x169, and the staging room leaves on it). */
@@ -3691,12 +4130,15 @@ static void net_pump(void) {
 /* The server OPENRAC_SERVER names, without its port and brackets, for the page. */
 static void netcnf_server_host(char* out, size_t size) {
     const char* env = openrac_env_string("OPENRAC_SERVER");
+
     if (env == NULL || *env == 0) {
         snprintf(out, size, "%s", "game.openrac.dev");
         return;
     }
+
     const char* close = env[0] == '[' ? strchr(env, ']') : NULL;
     const char* colon = strrchr(env, ':');
+
     if (close != NULL) {
         snprintf(out, size, "%.*s", (int)(close - env - 1), env + 1);
     } else if (colon != NULL && strchr(env, ':') == colon) {
@@ -3730,6 +4172,7 @@ int mp_func_0012B610(
     (void)argument_size;
     (void)buffer;
     (void)buffer_size;
+
     return 0;
 }
 
@@ -3741,17 +4184,21 @@ int mp_func_00136ED0(int a0, int a1, int list) {
     (void)a1;
     memset(G(list), 0, 0x30 + NETCNF_SLOTS * NETCNF_SLOT);
     GREF(int32_t, list) = NETCNF_SLOTS;
+
     for (int n = 1; n < NETCNF_SLOTS; n++) {
         GREF(int32_t, (gaddr)list + 0x30u + NETCNF_SLOT * (gaddr)n) = -1;
     }
+
     const gaddr slot = (gaddr)list + 0x30u;
     char host[64];
     char row[0x40];
+
     netcnf_server_host(host, sizeof host);
     snprintf(row, sizeof row, "OpenRAC server (%s)", host);
     put_text((uint8_t*)G(slot + NETCNF_SLOT_NAME), "OpenRAC", 0x40);
     put_text((uint8_t*)G(slot + NETCNF_SLOT_ROW), row, sizeof row);
     put_text((uint8_t*)G(slot + NETCNF_SLOT_DESCRIPTION), "OpenRAC server", 0x31);
+
     return 1;
 }
 
@@ -3761,6 +4208,7 @@ int mp_func_00136ED0(int a0, int a1, int list) {
 void mp_func_L39_0067CED8(void) {
     char host[64];
     char text[NETCNF_MESSAGE_SIZE];
+
     netcnf_server_host(host, sizeof host);
     snprintf(
         text,
@@ -3769,12 +4217,14 @@ void mp_func_L39_0067CED8(void) {
         "launcher: Settings > General.",
         host
     );
+
     /* The page prints the message as a format. */
     for (char* c = text; *c != 0; c++) {
         if (*c == '%') {
             *c = ' ';
         }
     }
+
     put_text((uint8_t*)G(NETCNF_MESSAGE), text, sizeof text);
     GREF(int32_t, NETCNF_STATE) = NETCNF_MESSAGE_STATE;
     GREF(int32_t, NETCNF_ON_CROSS) = NETCNF_LIST_STATE;
@@ -3809,6 +4259,7 @@ int mp_func_00137490(int a0, int a1, int a2) {
     (void)a1;
     (void)a2;
     netctl_state = NETCTL_UP;
+
     return 0;
 }
 
@@ -3820,6 +4271,7 @@ int mp_func_00137520(int a0, int a1, int a2) {
     (void)a1;
     (void)a2;
     netctl_state = NETCTL_DOWN;
+
     return 0;
 }
 
@@ -3830,6 +4282,7 @@ int mp_func_001375B0(int out, int a1, int a2) {
     (void)a2;
     memset(G(out), 0, 0x38);
     GREF(int32_t, out + 0x30) = netctl_state;
+
     return 0;
 }
 
@@ -3858,19 +4311,24 @@ int mp_func_0015FAA8(void) {
 
 int mp_func_0015FB40(int sock, int ip, int port, int desc) {
     static gaddr dummy;
+
     (void)ip;
     (void)port;
+
     /* rt_msg_client's start opens its shared socket (kind 3); nothing reads or writes it. */
     if (dummy == 0) {
         dummy = openrac_guest_static(0x40);
     }
+
     GREF(int32_t, dummy + 0x0) = 1;
     GREF(int32_t, dummy + 0x4) = 1;
     GREF(int32_t, dummy + 0xC) = desc != 0 ? GREF(int32_t, desc) : 0;
     GREF(int32_t, sock) = (int32_t)dummy;
+
     if (net_log()) {
         fprintf(stderr, "[info] rac3: online: SCE-RT opened a socket (a placeholder)\n");
     }
+
     return 0;
 }
 
@@ -3887,9 +4345,11 @@ int mp_func_00161A18(int name, int ip) {
 
 int mp_func_0016A778(int params) {
     const int r = mp_func_0016A778__game(params);
+
     if (net_log()) {
         fprintf(stderr, "[info] rac3: online: rt_msg_client startup %d\n", r);
     }
+
     return r;
 }
 
@@ -3899,9 +4359,11 @@ int mp_func_0016A778(int params) {
 int mp_func_0017DFA8(int cls, int type, int size, int data) {
     if (size > 0 && size <= LOBBY_REPLY_MAX) {
         uint8_t req[LOBBY_REPLY_MAX];
+
         memcpy(req, G(data), (size_t)size);
         lobby_request(cls & 0xFF, type & 0xFF, req, (size_t)size);
     }
+
     return 0;
 }
 
@@ -3909,6 +4371,7 @@ int mp_func_0017DFA8(int cls, int type, int size, int data) {
  * at the next update, as the library's completion would call it. */
 int mp_func_0017DFE0(int params, int out, int ud) {
     const int32_t handle = 0x4F52;
+
     GREF(int32_t, NET_LOBBY_HANDLE) = handle;
     GREF(int32_t, out) = handle;
     GREF(int32_t, out + 4) = 0;
@@ -3916,11 +4379,13 @@ int mp_func_0017DFE0(int params, int out, int ud) {
     lobby.connect_cb = GREF(int32_t, params + 0xF4);
     lobby.connect_ud = ud;
     lobby.connect_due = 1;
+
     if (net_log()) {
         fprintf(
             stderr, "[info] rac3: online: lobby connect (world %d)\n", GREF(int32_t, params + 0x34)
         );
     }
+
     return 0;
 }
 
@@ -3934,25 +4399,33 @@ int mp_func_0017E140(void) {
  * the library's dispatcher (it calls the response's handler, which calls the game's callback). */
 static int medius_update(void) {
     static gaddr buf;
+
     create_page_sync();
     net_pump();
+
     if (lobby.connect_due) {
         lobby.connect_due = 0;
+
         if (lobby.connect_cb != 0) {
             GFN(void (*)(int, int),
                 (gaddr)lobby.connect_cb)(GREF(int32_t, NET_LOBBY_HANDLE), lobby.connect_ud);
         }
     }
+
     if (buf == 0) {
         buf = openrac_guest_static(LOBBY_REPLY_MAX + 16);
     }
+
     const int count = lobby_queued;
+
     lobby_queued = 0;
+
     for (int i = 0; i < count; i++) {
         memcpy(G(buf), lobby_queue[i].bytes, lobby_queue[i].len);
         GFN(int (*)(int, int, int, int, int, int),
             RAC3_MADDR(0x00152FB8u))(0, 0, 0, (int)buf, lobby_queue[i].len, 0);
     }
+
     return 0;
 }
 
@@ -3984,6 +4457,7 @@ int mp_func_L39_0067CEA0(void);
 static void vblank_count(void) {
     static int32_t written;
     const int32_t now = (int32_t)((int64_t)mp_func_L39_0067CEA0() * 60 / 1000);
+
     if (GREF(int32_t, NET_VBLANKS) == written) {
         written = now;
         GREF(int32_t, NET_VBLANKS) = now;
@@ -3996,16 +4470,20 @@ static void vblank_count(void) {
  * clock, the same on every console of the room. */
 int mp_func_0014B008(int out) {
     static int64_t last;
+
     if (out != 0) {
         int64_t ms = host_ms() + (server_clock.known ? server_clock.offset : 0);
+
         /* The room's clock never steps back a little (the offset's small corrections); a large
          * step is another server's clock and is taken as it is. */
         if (ms < last && last - ms < CLOCK_STEP_BACK_MS) {
             ms = last;
         }
+
         last = ms;
         GREF(int32_t, (gaddr)out) = (int32_t)(ms & 0x7FFFFFFF);
     }
+
     return 0;
 }
 
@@ -4017,12 +4495,16 @@ int mp_func_0014B008(int out) {
  * without this never happens. The chain is as long as the count (6), so the recursion is short. */
 int mp_func_0012E3E8(int ticks, int handler, int argument) {
     static int32_t next_id;
+
     (void)ticks;
     const int32_t id = ++next_id & 0x7FFFFFFF;
+
     if (handler == 0) {
         return id;
     }
+
     GFN(int (*)(int, int, int, int), (gaddr)handler)(id, 0, 0, argument);
+
     return id;
 }
 
@@ -4030,15 +4512,19 @@ int mp_func_0012E3E8(int ticks, int handler, int argument) {
  * or to a peer (0x0014C950): its internal messages and the net objects' too. To the room. */
 static int dme_send_one(int dest, int cls, int id, int len, int data) {
     static gaddr buf;
+
     if (len <= 0 || len > 0x5E0) {
         return 0;
     }
+
     if (buf == 0) {
         buf = openrac_guest_static(0x600);
     }
+
     GREF(uint8_t, buf) = (uint8_t)cls;
     GREF(uint8_t, buf + 1) = (uint8_t)id;
     memcpy(G(buf + 2), G(data), (size_t)len);
+
     return dme_relay(dest, buf, len + 2);
 }
 
@@ -4062,9 +4548,11 @@ int rac3_mp_net_member(int n, int32_t* session, int* client, char* name, int siz
     if (!room.in || n < 0 || n >= room.count) {
         return 0;
     }
+
     *session = room.m[n].id;
     *client = room.m[n].index;
     snprintf(name, (size_t)size, "%s", room.m[n].name);
+
     return 1;
 }
 
@@ -4073,6 +4561,7 @@ void rac3_mp_net_room_send(int32_t target, int kind, const uint8_t* bytes, int l
     if (srv.fd == NET_INVALID || !room.in || length < 0 || !srv_room((size_t)length + 16)) {
         return;
     }
+
     srv_begin(PACKET_RELAY, -1);
     srv_i32(target);
     srv_u8(kind);
@@ -4085,23 +4574,29 @@ void rac3_mp_net_room_send(int32_t target, int kind, const uint8_t* bytes, int l
 void rac3_mp_net_slot_update(int local, int team, int skin, int state, gaddr name, gaddr clan) {
     static gaddr buf;
     const member* host = room_member(room.host);
+
     if (host == NULL) {
         return;
     }
+
     if (buf == 0) {
         buf = openrac_guest_static(0x40);
     }
+
     memset(G(buf), 0, 0x40);
     GREF(int32_t, buf) = local;
     GREF(uint8_t, buf + 4) = (uint8_t)team;
     GREF(uint8_t, buf + 5) = (uint8_t)skin;
     GREF(uint8_t, buf + 6) = (uint8_t)state;
+
     if (name != 0) {
         memcpy(G(buf + 7), G(name), 15);
     }
+
     if (clan != 0) {
         memcpy(G(buf + 0x17), G(clan), 4);
     }
+
     dme_send_one(host->index, 2, CHANNEL_SLOT_UPDATE, 0x20, (int)buf);
 }
 
@@ -4122,11 +4617,13 @@ int mp_func_0014AD08(int kind, int conn, int dest, int id, int len, int data) {
 /* dme_connect_world(params, out): the room's connection, connected at once. */
 int mp_func_0014ADD0(int params, int out) {
     (void)params;
+
     if (dme.conn == 0) {
         dme.conn = openrac_guest_static(CONN_SIZE);
         dme.args = openrac_guest_static(0x20);
         dme.buf = openrac_guest_static(0x600);
     }
+
     memset(G(dme.conn), 0, CONN_SIZE);
     GREF(int32_t, dme.conn + CONN_STATE) = 1;
     GREF(int32_t, dme.conn + CONN_DISPATCH) = 1;
@@ -4143,6 +4640,7 @@ int mp_func_0014ADD0(int params, int out) {
         "[info] rac3: online: game room connection (party %s)\n",
         room.in ? room.code : "none"
     );
+
     return 0;
 }
 
@@ -4181,18 +4679,23 @@ static void timer1_feed(void) {
      * on this clock, which a console loading a map slowly would trip, and the menus' timing stays what
      * it was. */
     const gaddr gs = GREF(gaddr, RAC3_MADDR(0x00241640u));
+
     if (gs == 0 || GREF(int16_t, gs + 0xF0u) != 8) {
         start = 0;
         fed = 0;
         return;
     }
+
     if (start == 0) {
         start = now;
     }
+
     const int64_t due = (now - start) * 576 - fed;
+
     if (due > 0) {
         fed += due;
         const uint32_t sum = GREF(uint32_t, T1_COUNT) + (uint32_t)(due > 0xFFFF ? 0xFFFF : due);
+
         GREF(uint32_t, T1_COUNT) = sum > 0xFFFFu ? 0xFFFFu : sum;
     }
 }
@@ -4200,6 +4703,7 @@ static void timer1_feed(void) {
 /* sceGsSyncV (the library's, game_lib.h): the port's tick, then timer 1's count of the time it took. */
 int mp_func_00139E08(int mode) {
     const int field = openrac_lib_sceGsSyncV(mode);
+
     timer1_feed();
     return field;
 }
@@ -4207,18 +4711,23 @@ int mp_func_00139E08(int mode) {
 /* dme_update: the server's packets, the session's callbacks and the room's messages. */
 int mp_func_0014B118(void) {
     vblank_count();
+
     if (dme.joined && rac3_mp_wide_slots() > 8) {
         /* The room's capacity (net + 0x134, which the room join request checks a join against):
          * the CREATE page offers up to 8, so a wider room's host sets it from the room's size. */
         GREF(int32_t, NET_BLOCK + 0x134u) = rac3_mp_wide_slots();
     }
+
     net_pump();
     dme_deliver();
+
     /* The room's writes into the settings go out with this update's changes. */
     if (dme.joined) {
         rac3_room_frame();
     }
+
     obj_send_changes();
+
     return 0;
 }
 
@@ -4243,6 +4752,7 @@ int mp_func_0014B448(int params, int out) {
     dme.cb_client = GREF(int32_t, params + 0x28);
     dme.cb_host = GREF(int32_t, params + 0x30);
     dme.join_due = 1;
+
     return 0;
 }
 
@@ -4334,6 +4844,7 @@ int mp_func_00198248(int pack, int iop) {
     (void)iop;
     GFN(int (*)(void), RAC3_MADDR(0x001981D8u))();
     GREF(int32_t, NET_BLOCK + 0x120u) = 2;
+
     return 0;
 }
 
@@ -4349,6 +4860,7 @@ int mp_func_00192790(int client, int number, int mode, int a3, int a4, int a5) {
     (void)a4;
     (void)a5;
     GREF(int32_t, client + 0x24) = 1;
+
     return 0;
 }
 
@@ -4356,12 +4868,15 @@ int mp_func_00192790(int client, int number, int mode, int a3, int a4, int a5) {
  * which their waits and retries measure: the host's, from the first call. */
 int mp_func_L39_0067CEA0(void) {
     static int64_t start;
+
     struct timespec now;
     timespec_get(&now, TIME_UTC);
     const int64_t ms = (int64_t)now.tv_sec * 1000 + now.tv_nsec / 1000000;
+
     if (start == 0) {
         start = ms - 1;
     }
+
     return (int)(ms - start);
 }
 
@@ -4373,17 +4888,21 @@ int mp_func_L39_0067CEA0(void) {
 static void net_profile_from_env(void) {
     const char* env = openrac_env_string("OPENRAC_RAC3_PROFILE");
     const gaddr table = NET_PROFILES;
+
     if (env == NULL || *env == 0) {
         return;
     }
+
     for (int i = 0; i < 8; i++) {
         if (GREF(uint8_t, table + 0x1F0u * (gaddr)i + 0xECu) != 0) {
             return;
         }
     }
+
     char name[0x20], password[0x13] = "openrac";
     snprintf(name, sizeof name, "%s", env);
     char* colon = strchr(name, ':');
+
     if (colon != NULL) {
         *colon = 0;
         snprintf(password, sizeof password, "%s", colon + 1);
@@ -4394,6 +4913,7 @@ static void net_profile_from_env(void) {
     GREF(uint8_t, table + 0x50) = 1;
     GREF(uint8_t, table + 0xEC) = 1;
     static int told;
+
     if (!told) {
         told = 1;
         fprintf(stderr, "[info] rac3: online: profile %s from OPENRAC_RAC3_PROFILE\n", name);
@@ -4407,6 +4927,7 @@ int mp_func_L39_0067ABC8(void) {
     if (GREF(int32_t, DNAS_STATE) == 10 && GREF(uint8_t, NET_SERVER_IP) == 0) {
         net_write_addresses();
     }
+
     return mp_func_L39_0067ABC8__game();
 }
 
@@ -4423,10 +4944,13 @@ int mp_func_0018E628(int a0, int a1) {
  * profile's (host/mp_fixes.c), then OPENRAC_RAC3_PROFILE's profile. */
 int mp_func_00195010(void) {
     const int r = mp_func_00195010__game();
+
     for (gaddr i = 0; i < 8; i++) {
         rac3_mp_profile_camera_defaults(NET_PROFILES + 0x1F0u * i);
     }
+
     net_profile_from_env();
+
     return r;
 }
 
@@ -4436,14 +4960,17 @@ int mp_func_00195010(void) {
 int mp_func_L39_0068C0E0(int screen, int event) {
     static int done, shown;
     const char* env = openrac_env_string("OPENRAC_RAC3_PROFILE");
+
     /* The list's first frames check the memory card (and leave the list when it changed), so
      * LOGIN waits until it has been shown for two seconds. */
     shown = GREF(int32_t, PROFILES_SUBSTATE) == 3 ? shown + 1 : 0;
+
     if (!done && env != NULL && *env != 0 && event == 0 && shown > 100) {
         done = 1;
         event = 6;
         fprintf(stderr, "[info] rac3: online: LOGIN as OPENRAC_RAC3_PROFILE's profile\n");
     }
+
     return mp_func_L39_0068C0E0__game(screen, event);
 }
 
@@ -4475,6 +5002,7 @@ static struct {
 
 int mp_func_00198608(int size) {
     const uint32_t want = ((uint32_t)size + 15u) & ~15u;
+
     if (dme_heap.base == 0) {
         dme_heap.base = openrac_guest_static(NET_ROOM_HEAP);
         dme_heap.block[0].at = 0;
@@ -4482,10 +5010,12 @@ int mp_func_00198608(int size) {
         dme_heap.block[0].used = 0;
         dme_heap.count = 1;
     }
+
     for (int i = 0; i < dme_heap.count; i++) {
         if (dme_heap.block[i].used || dme_heap.block[i].size < want) {
             continue;
         }
+
         if (dme_heap.block[i].size > want && dme_heap.count < NET_ROOM_BLOCKS) {
             memmove(
                 &dme_heap.block[i + 2],
@@ -4498,10 +5028,13 @@ int mp_func_00198608(int size) {
             dme_heap.block[i].size = want;
             dme_heap.count++;
         }
+
         dme_heap.block[i].used = 1;
         return (int)(dme_heap.base + dme_heap.block[i].at);
     }
+
     fprintf(stderr, "[warning] rac3: online: DME's heap has no 0x%x bytes left\n", (unsigned)size);
+
     return 0;
 }
 
@@ -4510,7 +5043,9 @@ int mp_func_00198660(int pointer) {
         if (dme_heap.base + dme_heap.block[i].at != (gaddr)pointer) {
             continue;
         }
+
         dme_heap.block[i].used = 0;
+
         /* The free block takes in a free neighbour on either side. */
         if (i + 1 < dme_heap.count && !dme_heap.block[i + 1].used) {
             dme_heap.block[i].size += dme_heap.block[i + 1].size;
@@ -4521,6 +5056,7 @@ int mp_func_00198660(int pointer) {
             );
             dme_heap.count--;
         }
+
         if (i > 0 && !dme_heap.block[i - 1].used) {
             dme_heap.block[i - 1].size += dme_heap.block[i].size;
             memmove(
@@ -4530,8 +5066,10 @@ int mp_func_00198660(int pointer) {
             );
             dme_heap.count--;
         }
+
         break;
     }
+
     return 0;
 }
 
@@ -4540,12 +5078,15 @@ int mp_func_00198660(int pointer) {
 int mp_func_0016EE30(int type_out, int name, int size) {
     const int r = mp_func_0016EE30__game(type_out, name, size);
     const int32_t type = GREF(int32_t, type_out);
+
     if (r == 0 && type >= 0 && type < OBJ_TYPES) {
         obj_type[type].size = size;
+
         if (name != 0 && strcmp((const char*)G((gaddr)name), "tNW_GameSettings") == 0) {
             gs_wide.type = type;
         }
     }
+
     return r;
 }
 
@@ -4555,6 +5096,7 @@ int mp_func_0016EEB0(int type, int on_create, int on_update, int on_destroy) {
         obj_type[type].on_update = on_update;
         obj_type[type].on_destroy = on_destroy;
     }
+
     return mp_func_0016EEB0__game(type, on_create, on_update, on_destroy);
 }
 
@@ -4571,14 +5113,18 @@ int mp_func_0016EC18(int id_out, int a1, int a2, int a3, int a4, int a5, int a6,
     const int me = room_index_of(srv.session) < 0 ? 0 : room_index_of(srv.session);
     const int32_t id = (int32_t)((uint32_t)me << 16 | (uint32_t)obj_next++);
     const int i = obj_new(id, type, me, me);
+
     if (i < 0) {
         fprintf(stderr, "[warning] rac3: online: net object of type %d not created\n", type);
         return 1;
     }
+
     if (initial != 0) {
         memcpy(G(objs[i].data), G(initial), (size_t)obj_type[type].size);
     }
+
     GREF(int32_t, id_out) = id;
+
     if (net_log()) {
         fprintf(
             stderr,
@@ -4588,16 +5134,21 @@ int mp_func_0016EC18(int id_out, int a1, int a2, int a3, int a4, int a5, int a6,
             obj_type[type].size
         );
     }
+
     obj_send(i, 0);
+
     return 0;
 }
 
 int mp_func_0016ED00(int record_out, int id) {
     const int i = obj_find(id);
+
     if (i < 0) {
         return 1;
     }
+
     GREF(int32_t, record_out) = (int32_t)objs[i].record;
+
     return 0;
 }
 
@@ -4608,6 +5159,7 @@ int mp_func_0016ED68(int id) {
 
 int mp_func_0016EDD0(int id) {
     const int i = obj_find(id);
+
     if (i < 0) {
         return 1;
     }
@@ -4615,17 +5167,22 @@ int mp_func_0016EDD0(int id) {
     objs[i].owner = -1;
     GREF(int32_t, objs[i].record + 0x4) = -1;
     obj_send(i, 0);
+
     return 0;
 }
 
 /* nwobj_send(target, id): the whole object to one client index or to all (-1). */
 int mp_func_0016EF40(int target, int id) {
     const int i = obj_find(id);
+
     if (i < 0) {
         return 1;
     }
+
     const member* m = target >= 0 ? room_member_at(target) : NULL;
+
     obj_send(i, m != NULL ? m->id : 0);
+
     return 0;
 }
 
@@ -4634,11 +5191,14 @@ int mp_func_0016EF40(int target, int id) {
  * no timer 0, so the host's clock, from the first call. */
 unsigned long long mp_func_0012DCB0(void) {
     static int64_t start_ns;
+
     struct timespec now;
     timespec_get(&now, TIME_UTC);
     const int64_t ns = (int64_t)now.tv_sec * 1000000000 + now.tv_nsec;
+
     if (start_ns == 0) {
         start_ns = ns - 1000000;
     }
+
     return (unsigned long long)((ns - start_ns) / 1000) * 147456ull / 1000ull;
 }

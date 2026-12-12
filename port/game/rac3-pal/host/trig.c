@@ -55,6 +55,7 @@ float rac3_sin(float angle) {
 /* The biased exponent of a float: VU0 reads one of 0 as zero. */
 static unsigned exponent_of(float value) {
     uint32_t bits;
+
     memcpy(&bits, &value, sizeof bits);
     return bits >> 23 & 0xFFu;
 }
@@ -64,9 +65,11 @@ static unsigned exponent_of(float value) {
 static void times_rows(float rows[3][4], const float m[3][4]) {
     for (int i = 0; i < 3; ++i) {
         float out[4];
+
         for (int j = 0; j < 4; ++j) {
             out[j] = m[0][j] * rows[i][0] + m[1][j] * rows[i][1] + m[2][j] * rows[i][2];
         }
+
         memcpy(rows[i], out, sizeof out);
     }
 }
@@ -76,20 +79,26 @@ static void times_rows(float rows[3][4], const float m[3][4]) {
 void rac3_euler_rows(float rows[3][4], const float angles[3]) {
     static const float kIdentity[3][4] = {{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}};
     memcpy(rows, kIdentity, sizeof kIdentity);
+
     if (exponent_of(angles[0]) != 0) {
         const float c = rac3_cos(angles[0]), s = rac3_sin(angles[0]);
+
         rows[1][1] = c;
         rows[1][2] = s;
         rows[2][1] = 0.0f - s;
         rows[2][2] = c;
     }
+
     if (exponent_of(angles[1]) != 0) {
         const float c = rac3_cos(angles[1]), s = rac3_sin(angles[1]);
+
         const float turn[3][4] = {{c, 0, 0.0f - s, 0}, {0, 1, 0, 0}, {s, 0, c, 0}};
         times_rows(rows, turn);
     }
+
     if (exponent_of(angles[2]) != 0) {
         const float c = rac3_cos(angles[2]), s = rac3_sin(angles[2]);
+
         const float turn[3][4] = {{c, s, 0, 0}, {0.0f - s, c, 0, 0}, {0, 0, 1, 0}};
         times_rows(rows, turn);
     }
@@ -101,6 +110,7 @@ void rac3_quaternion_rows(float rows[3][4], const float q[4]) {
     const float x = q[0] * kSqrt2, y = q[1] * kSqrt2, z = q[2] * kSqrt2, w = q[3] * kSqrt2;
     const float xx = 2.0f * (q[0] * q[0]), yy = 2.0f * (q[1] * q[1]), zz = 2.0f * (q[2] * q[2]);
     const float yz = y * z, zx = z * x, xy = x * y;
+
     rows[0][0] = (1.0f - yy) - zz;
     rows[0][1] = xy - z * w;
     rows[0][2] = zx + y * w;
@@ -120,6 +130,7 @@ void rac3_turn_about_axis(float out[4], const float v[4], const float axis[3], f
         memcpy(out, v, 4 * sizeof *out);
         return;
     }
+
     const float length2 = (axis[0] * axis[0] + axis[1] * axis[1]) + axis[2] * axis[2];
     const float half = angle * 0.5f;
     /* VU0's rsqrt: the sine over the axis's length (an axis of length 0 gives a zero vector). */
@@ -133,9 +144,11 @@ void rac3_turn_about_axis(float out[4], const float v[4], const float axis[3], f
     const float r1[3] = {dx[1] - dw[2], (1.0f - dx[0]) - dz2, dw[0] + dy2};
     const float r2[3] = {dx[2] + dw[1], dy2 - dw[0], (1.0f - dx[0]) - dy1};
     float turned[4];
+
     for (int j = 0; j < 3; ++j) {
         turned[j] = (r0[j] * v[0] + r1[j] * v[1]) + r2[j] * v[2];
     }
+
     turned[3] = v[3];
     memcpy(out, turned, sizeof turned);
 }
@@ -146,11 +159,13 @@ void rac3_axis_angle_rows(float rows[3][3], const float axis[3], float angle) {
     const float s = rac3_sin(angle), c = rac3_cos(angle);
     const float t = 1.0f - c;
     const float as[3] = {axis[0] * s, axis[1] * s, axis[2] * s};
+
     for (int i = 0; i < 3; ++i) {
         for (int j = 0; j < 3; ++j) {
             rows[i][j] = axis[j] * axis[i] * t;
         }
     }
+
     rows[0][0] += c;
     rows[0][1] -= as[2];
     rows[0][2] += as[1];
@@ -192,6 +207,7 @@ static float sin_routine(float angle) {
 /* func_0038D6E8 and func_0038D708: the Euler angles at `angles`, three rows to `out`. */
 static void euler_routine(gaddr out, gaddr angles) {
     float a[4];
+
     float rows[3][4];
     load_quad(a, angles);
     rac3_euler_rows(rows, a);
@@ -202,10 +218,12 @@ static void euler_routine(gaddr out, gaddr angles) {
 static void quaternion_routine(gaddr q, gaddr out, int fourth_row) {
     static const float kW[4] = {0, 0, 0, 1};
     float in[4];
+
     float rows[3][4];
     load_quad(in, q);
     rac3_quaternion_rows(rows, in);
     store_rows(out, rows);
+
     if (fourth_row) {
         store_quad(out + 0x30u, kW);
     }
@@ -230,33 +248,43 @@ static void ring_routine(
     gaddr ring, gaddr offset_at, gaddr axis_at, gaddr start_at, gaddr count_out
 ) {
     const int32_t count = GREF(int32_t, ring + 4u);
+
     float centre[4], offset[4], axis[4], point[4];
     float rows[3][3];
     load_quad(centre, ring + 0x10u);
     load_quad(offset, offset_at);
     load_quad(axis, axis_at);
     load_quad(point, start_at);
+
     for (int j = 0; j < 3; ++j) {
         axis[j] = 0.0f - axis[j];
         point[j] *= centre[3];
     }
+
     const int32_t steps = count < 1 ? 1 : count;
+
     /* 6.28 (0x40C8F5C3) over the count, as the EE's div.s. */
     rac3_axis_angle_rows(rows, axis, openrac_ps2_div(0x1.91eb86p+2f, openrac_ps2_itof(steps)));
     gaddr to = 0x70000000u;
+
     for (int32_t k = 0; k < steps; ++k, to += 0x20u) {
         float turned[3];
+
         for (int j = 0; j < 3; ++j) {
             turned[j] = (rows[0][j] * point[0] + rows[1][j] * point[1]) + rows[2][j] * point[2];
         }
+
         memcpy(point, turned, sizeof turned);
         float pair[2][4] = {{0}, {0}};
+
         for (int j = 0; j < 3; ++j) {
             pair[0][j] = point[j] + centre[j];
             pair[1][j] = pair[0][j] + offset[j];
         }
+
         memcpy(G(to), pair, sizeof pair);
     }
+
     memmove(G(to), G(0x70000000u), 0x20u);
     GREF(int32_t, count_out) = steps + 1;
 }
@@ -272,12 +300,14 @@ static float arc_sine(float x) {
     const float root = openrac_ps2_sqrt(openrac_ps2_sub(1.0f, ax));
     const float x2 = openrac_ps2_mul(x, x);
     const float cube = openrac_ps2_mul(ax, -0x1.32dc6p-6f);
+
     const float p = openrac_ps2_add(
         openrac_ps2_add(0x1.921b48p+0f, openrac_ps2_mul(ax, -0x1.b26908p-3f)),
         openrac_ps2_mul(x2, 0x1.302c4ep-4f)
     );
     const float poly = openrac_ps2_add(p, openrac_ps2_mul(x2, cube));
     const float turn = openrac_ps2_mul(poly, root);
+
     return x < 0.0f ? openrac_ps2_add(-0x1.91eb86p+0f, turn)
                     : openrac_ps2_sub(0x1.91eb86p+0f, turn);
 }
@@ -290,12 +320,14 @@ static void arc_rows(float rows[3][3], const float a[3], float angle) {
     const float c = rac3_cos(angle), s = rac3_sin(angle);
     const float as[3] = {a[0] * s, a[1] * s, a[2] * s};
     const float f[3] = {1.0f - a[0] * c, 1.0f - a[1] * c, 1.0f - a[2] * c};
+
     /* cos on the diagonal and the sine's cross terms off it; each then gains f[j] a[i]. */
     const float turn[3][3] = {
         {c, 0.0f - as[2], as[1]},
         {as[2], c, 0.0f - as[0]},
         {0.0f - as[1], as[0], c},
     };
+
     for (int i = 0; i < 3; ++i) {
         for (int j = 0; j < 3; ++j) {
             rows[i][j] = turn[i][j] + f[j] * a[i];
@@ -317,14 +349,17 @@ static gaddr arc_points(
     for (int32_t k = 0; k < count; ++k, to += 0x20u) {
         float pair[2][4] = {{0}, {0}};
         float turned[3];
+
         for (int j = 0; j < 3; ++j) {
             pair[0][j] = v[j] + centre[j];
             pair[1][j] = pair[0][j] + offset[j];
             turned[j] = (rows[0][j] * v[0] + rows[1][j] * v[1]) + rows[2][j] * v[2];
         }
+
         memcpy(v, turned, 3 * sizeof *v);
         memcpy(G(to), pair, sizeof pair);
     }
+
     return to;
 }
 
@@ -334,13 +369,16 @@ static gaddr arc_ends(
     gaddr to, const float centre[4], const float r[3], const float offset[4], int sign
 ) {
     float quads[4][4] = {{0}, {0}, {0}, {0}};
+
     for (int j = 0; j < 3; ++j) {
         quads[0][j] = sign < 0 ? centre[j] - r[j] : centre[j] + r[j];
         quads[1][j] = quads[0][j] + offset[j];
         quads[2][j] = sign < 0 ? centre[j] + r[j] : centre[j] - r[j];
         quads[3][j] = quads[2][j] + offset[j];
     }
+
     memcpy(G(to), quads, sizeof quads);
+
     return to + 0x40u;
 }
 
@@ -358,6 +396,7 @@ static void arc_routine(
     gaddr arc, gaddr offset_at, gaddr axis_at, gaddr start_at, gaddr count_out
 ) {
     int32_t n_a = GREF(int32_t, arc + 4u), n_b = GREF(int32_t, arc + 8u);
+
     n_a = n_a < 0 ? 1 : n_a;
     n_b = n_b < 0 ? 1 : n_b;
     float a[4], b[4], offset[4], axis[4];
@@ -366,29 +405,37 @@ static void arc_routine(
     load_quad(offset, offset_at);
     load_quad(axis, axis_at);
     const float d[4] = {a[0] - b[0], a[1] - b[1], a[2] - b[2], a[3] - b[3]};
+
     /* vopmula and vopmsub: axis x d. */
     float n[3] =
         {axis[1] * d[2] - d[1] * axis[2],
          axis[2] * d[0] - d[2] * axis[0],
          axis[0] * d[1] - d[0] * axis[1]};
+
     for (int j = 0; j < 3; ++j) {
         axis[j] = 0.0f - axis[j];
     }
+
     const float length = sqrtf((n[0] * n[0] + n[1] * n[1]) + n[2] * n[2]);
     const float inverse = openrac_ps2_div(1.0f, length);
+
     float rows[3][3];
     float v[3];
     gaddr to = 0x70000000u;
     int32_t pairs = 0;
+
     if (!(d[3] - length < 0.0f)) {
         if (n_a != 0) {
             /* 6.28 (0x40C8F5C3) over the count, as the EE's div.s. */
             arc_rows(rows, axis, openrac_ps2_div(0x1.91eb86p+2f, openrac_ps2_itof(n_a)));
             float start[4];
+
             load_quad(start, start_at);
+
             for (int j = 0; j < 3; ++j) {
                 v[j] = start[j] * a[3];
             }
+
             to = arc_points(to, n_a, v, rows, a, offset);
             pairs += n_a;
         }
@@ -396,6 +443,7 @@ static void arc_routine(
         for (int j = 0; j < 3; ++j) {
             n[j] *= inverse;
         }
+
         const float phi = 0x1.91eb86p+0f - arc_sine(d[3] * inverse);
         const float rest = 0x1.91eb86p+1f - phi;
         const float sweep_a = rest + rest;
@@ -420,17 +468,22 @@ static void arc_routine(
                 pairs += 2;
                 continue;
             }
+
             const float step = openrac_ps2_div(sides[i].sweep, openrac_ps2_itof(sides[i].count));
+
             arc_rows(rows, axis, sides[i].start);
+
             for (int j = 0; j < 3; ++j) {
                 v[j] = (rows[2][j] * sides[i].r[2] + rows[1][j] * sides[i].r[1])
                        + rows[0][j] * sides[i].r[0];
             }
+
             arc_rows(rows, axis, step);
             to = arc_points(to, sides[i].count, v, rows, sides[i].centre, offset);
             pairs += sides[i].count;
         }
     }
+
     memmove(G(to), G(0x70000000u), 0x20u);
     GREF(int32_t, count_out) = pairs + 1;
 }
@@ -453,28 +506,36 @@ static void moby_routine(gaddr moby, int kept, const MobyCopy* copy) {
     if (GREF(int8_t, moby + 0x20u) < 0) {
         return;
     }
+
     const uint16_t flags = GREF(uint16_t, moby + 0x34u);
     const gaddr frames = GREF(uint32_t, moby + 0x24u) + 0x48u;
     const unsigned from = GREF(uint8_t, moby + 0x42u), to = GREF(uint8_t, moby + 0x43u);
     const float scale = GREF(float, moby + 0x2Cu);
     int mirror = flags & 0x8000u;
+
     float rows[3][4];
+
     if (!kept && (flags & 0x100u) != 0) {
         kept = 1;
         mirror = 0;
     }
+
     if (kept) {
         for (int i = 0; i < 3; ++i) {
             load_quad(rows[i], moby + 0xC0u + 16u * (unsigned)i);
         }
     } else {
         float angles[4];
+
         load_quad(angles, moby + 0xF0u);
         rac3_euler_rows(rows, angles);
     }
+
     float pose[4];
+
     if (from != to) {
         float next[4];
+
         load_quad(
             pose,
             from == 0xFFu ? copy->poses + 16u * GREF(uint8_t, moby + 0x40u)
@@ -482,6 +543,7 @@ static void moby_routine(gaddr moby, int kept, const MobyCopy* copy) {
         );
         load_quad(next, GREF(uint32_t, frames + 4u * to));
         const float t = GREF(float, moby + 0x44u);
+
         for (int j = 0; j < 4; ++j) {
             pose[j] = (next[j] * t + pose[j]) - pose[j] * t;
         }
@@ -492,48 +554,61 @@ static void moby_routine(gaddr moby, int kept, const MobyCopy* copy) {
     } else {
         load_quad(pose, moby + 0x80u);
     }
+
     if (mirror) {
         for (int j = 0; j < 3; ++j) {
             rows[1][j] = 0.0f - rows[1][j];
         }
     }
+
     store_rows(moby + 0xC0u, rows);
     float sphere[4], position[4];
+
     for (int j = 0; j < 4; ++j) {
         sphere[j] = pose[j] * scale;
     }
+
     load_quad(position, moby + 0x10u);
+
     for (int j = 0; j < 3; ++j) {
         position[j] *= 1024.0f;
     }
+
     const float offset[3] = {sphere[0], sphere[1], sphere[2]};
+
     for (int j = 0; j < 3; ++j) {
         sphere[j] = ((rows[0][j] * offset[0] + rows[1][j] * offset[1]) + rows[2][j] * offset[2])
                     + position[j];
     }
+
     store_quad(moby, sphere);
     GREF(uint16_t, moby + 0xACu) = (uint16_t)(GREF(uint16_t, moby + 0xACu) + 1u);
+
     if (GREF(uint32_t, moby + 0x98u) == 0) {
         return;
     }
     /* The cells the sphere covers, 16384 units each: the bytes of the low x, low y, high x, high y. */
     const int32_t radius = openrac_ps2_ftoi(sphere[3]);
     const int32_t x = openrac_ps2_ftoi(sphere[0]), y = openrac_ps2_ftoi(sphere[1]);
+
     const int32_t ends[4] =
         {(int32_t)((uint32_t)x - (uint32_t)radius) >> 14,
          (int32_t)((uint32_t)y - (uint32_t)radius) >> 14,
          (int32_t)((uint32_t)x + (uint32_t)radius) >> 14,
          (int32_t)((uint32_t)y + (uint32_t)radius) >> 14};
     uint32_t cells = 0;
+
     for (int k = 0; k < 4; ++k) {
         cells |= ((uint32_t)ends[k] & 0xFFu) << (8 * k);
     }
     /* The console compares the packed word with the old one sign-extended: one with its top bit set
      * never equals it. */
     const uint32_t old = GREF(uint32_t, moby + 0xA4u);
+
     if ((cells == old && (cells & 0x80000000u) == 0) || (cells & 0xC0C0u) != 0) {
         return;
     }
+
     copy->relink(moby, (int)cells);
 }
 
@@ -702,31 +777,37 @@ static void relink_levels(gaddr moby, int cells) {
 
 void func_003C7FF0(gaddr moby) {
     const MobyCopy copy = {RAC3_ADDR(0x002DA100u), relink_boot};
+
     moby_routine(moby, 0, &copy);
 }
 
 void func_003C8190(gaddr moby) {
     const MobyCopy copy = {RAC3_ADDR(0x002DA100u), relink_boot};
+
     moby_routine(moby, 1, &copy);
 }
 
 void func_003C7C38__frontbin(gaddr moby) {
     const MobyCopy copy = {RAC3_ADDR(0x002DA100u), relink_frontbin};
+
     moby_routine(moby, 0, &copy);
 }
 
 void func_003C7DD8__frontbin(gaddr moby) {
     const MobyCopy copy = {RAC3_ADDR(0x002DA100u), relink_frontbin};
+
     moby_routine(moby, 1, &copy);
 }
 
 void func_L01_0043C710(gaddr moby) {
     const MobyCopy copy = {VELDIN(RAC3_LADDR(1, 0x001FCB40u)), relink_levels};
+
     moby_routine(moby, 0, &copy);
 }
 
 void func_L01_0043C8B0(gaddr moby) {
     const MobyCopy copy = {VELDIN(RAC3_LADDR(1, 0x001FCB40u)), relink_levels};
+
     moby_routine(moby, 1, &copy);
 }
 
@@ -841,11 +922,13 @@ static void relink_menus(gaddr moby, int cells) {
 
 void mp_func_L39_005AD2B0(gaddr moby) {
     const MobyCopy copy = {MENUS(RAC3_LADDR(39, 0x00271500u)), relink_menus};
+
     moby_routine(moby, 0, &copy);
 }
 
 void mp_func_L39_005AD450(gaddr moby) {
     const MobyCopy copy = {MENUS(RAC3_LADDR(39, 0x00271500u)), relink_menus};
+
     moby_routine(moby, 1, &copy);
 }
 

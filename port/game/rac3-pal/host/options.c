@@ -89,6 +89,7 @@ static unsigned rows_written; /* frames on_frame counted since the Options rows 
 static gaddr cell(int column, int row) {
     const gaddr cells = GREF(gaddr, LIST + LIST_CELLS);
     const int columns = GREF(int32_t, LIST + LIST_COLUMNS);
+
     return cells + (gaddr)((columns * row + column) * (int)CELL_BYTES);
 }
 
@@ -99,6 +100,7 @@ static int list_row(void) {
 /* The list's rows, from the first, with their cells emptied and none skipped. */
 static void list_reset(int rows) {
     const int columns = GREF(int32_t, LIST + LIST_COLUMNS);
+
     memset(G(cell(0, 0)), 0, (size_t)(rows * columns) * CELL_BYTES);
     GREF(int32_t, LIST + LIST_ROWS) = rows;
     GREF(int32_t, LIST + LIST_TOP) = 0;
@@ -115,14 +117,17 @@ static void list_reset(int rows) {
  * known is printed without its accent. 0 for none. */
 static int accented(unsigned code, char* plain) {
     static const char vowels[] = "AEIOU";
+
     if (code >= 0x80 && code < 0xA8) {
         const unsigned vowel = (code - 0x80) / 8;
+
         const unsigned accent = (code - 0x80) % 4; /* acute, grave, circumflex, diaeresis */
         *plain = vowels[vowel];
         static const unsigned char numbers[5][4] =
             {{0x0C, 0, 0, 0x0E}, {0x11, 0, 0, 0}, {0x14, 0, 0, 0}, {0, 0, 0, 0}, {0, 0, 0, 0x1E}};
         return numbers[vowel][accent];
     }
+
     switch (code) {
         case 0xA8:
         case 0xA9:
@@ -145,17 +150,22 @@ static int accented(unsigned code, char* plain) {
  * in this game's font's code (above). The text is rewritten in place, within `room` bytes. */
 static void capitals(gaddr text, int room) {
     char in[CELL_TEXT];
+
     snprintf(in, sizeof in, "%s", (const char*)G(text));
     char* out = (char*)G(text);
     int at = 0;
+
     for (const char* c = in; *c != 0 && at < room - 1; ++c) {
         const unsigned code = (unsigned char)*c;
+
         if (code < 0x80) {
             out[at++] = code >= 'a' && code <= 'z' ? (char)(code - 'a' + 'A') : (char)code;
             continue;
         }
+
         char plain = '?';
         const int number = accented(code, &plain);
+
         if (number != 0 && at < room - 2) {
             out[at++] = (char)0x80;
             out[at++] = (char)number;
@@ -163,11 +173,13 @@ static void capitals(gaddr text, int room) {
             out[at++] = plain;
         }
     }
+
     out[at] = 0;
 }
 
 static int list_room(void) {
     const int columns = GREF(int32_t, LIST + LIST_COLUMNS);
+
     return columns > 0 ? (int)(LIST_CAPACITY / CELL_BYTES) / columns : 0;
 }
 
@@ -175,21 +187,26 @@ static int video_rows(void) {
     option_count = openrac_game_option_rows();
     const int rows = option_count + openrac_mod_pages_items(0);
     const int room = list_room();
+
     if (option_count > room) {
         option_count = room;
     }
+
     return rows < room ? rows : room;
 }
 
 static void video_show(int open) {
     if (open) {
         const int rows = video_rows();
+
         if (rows <= 0) {
             return;
         }
+
         if (!video_open) {
             game_rows = GREF(int32_t, LIST + LIST_ROWS);
         }
+
         video_count = rows;
         list_reset(rows);
         /* The 16:9 row's picture, shown at once (the game waits a few frames after the cursor
@@ -200,6 +217,7 @@ static void video_show(int open) {
         list_reset(game_rows);
         GREF(int32_t, PREVIEW_ROW) = -1; /* the preview again, the row's */
     }
+
     video_open = open;
 }
 
@@ -207,6 +225,7 @@ static void video_show(int open) {
 
 static void put_text(int column, int row, const char* text) {
     char* out = (char*)G(cell(column, row));
+
     strncpy(out, text, CELL_TEXT - 1u);
     out[CELL_TEXT - 1u] = 0;
 }
@@ -215,15 +234,19 @@ static void put_text(int column, int row, const char* text) {
  * window kept on the page's cursor. */
 static void mod_page_text(void) {
     static openrac_mod_pages_view v;
+
     if (!openrac_mod_pages_view_of(&v)) {
         return;
     }
+
     const int room = list_room();
     int row = 0;
     int cursor = 0;
     const int columns = GREF(int32_t, LIST + LIST_COLUMNS);
+
     memset(G(cell(0, 0)), 0, (size_t)(room * columns) * CELL_BYTES);
     put_text(0, row++, v.title);
+
     if (v.asking) {
         put_text(0, row, v.question);
         put_text(1, row++, "X / ^");
@@ -232,21 +255,26 @@ static void mod_page_text(void) {
         for (int i = 0; i < v.rows && row < room; ++i, ++row) {
             put_text(0, row, v.row[i].label);
             put_text(1, row, v.row[i].value);
+
             if (i == v.cursor) {
                 cursor = row;
             }
         }
+
         for (int i = 0; i < v.footer_lines && row < room; ++i) {
             put_text(0, row++, v.footer[i]);
         }
     }
+
     for (int r = 0; r < row; ++r) {
         capitals(cell(0, r), (int)CELL_TEXT);
         capitals(cell(1, r), (int)CELL_TEXT);
     }
+
     GREF(int32_t, LIST + LIST_ROWS) = row;
     const int shown = GREF(int32_t, LIST + LIST_SHOWN) > 0 ? GREF(int32_t, LIST + LIST_SHOWN) : 4;
     const int top = cursor < shown ? 0 : cursor - shown + 1;
+
     GREF(int32_t, LIST + LIST_TOP) = top;
     GREF(int32_t, LIST + LIST_CURSOR) = cursor - top;
 }
@@ -274,6 +302,7 @@ static void mod_go_back(void) {
     if (mod_item < 0) {
         return;
     }
+
     mod_item = -1;
     video_show(1);
 }
@@ -295,11 +324,13 @@ static const openrac_mod_pages_host mod_pages = {
  * 16:9 row named Video, its value none. */
 void func_003B63D0(void) {
     rows_written = 0;
+
     /* The page built again (the screen left another way than Triangle): the game's rows. */
     /* (A mod's page sets the rows itself; the frame hook lets it go when the page is gone.) */
     if (video_open && mod_item < 0 && GREF(int32_t, LIST + LIST_ROWS) != video_count) {
         video_open = 0;
     }
+
     if (!video_open) {
         func_003B63D0__game();
         openrac_game_option_word("Video", (char*)G(cell(0, ROW_VIDEO)), (int)CELL_TEXT);
@@ -307,11 +338,14 @@ void func_003B63D0(void) {
         GREF(char, cell(1, ROW_VIDEO)) = 0;
         return;
     }
+
     if (mod_item >= 0) {
         mod_page_text();
         return;
     }
+
     const int rows = GREF(int32_t, LIST + LIST_ROWS);
+
     for (int row = 0; row < rows; ++row) {
         if (row >= option_count) {
             openrac_mod_pages_label(0, row - option_count, (char*)G(cell(0, row)), (int)CELL_TEXT);
@@ -321,6 +355,7 @@ void func_003B63D0(void) {
                 row, (char*)G(cell(0, row)), (char*)G(cell(1, row)), (int)CELL_TEXT
             );
         }
+
         capitals(cell(0, row), (int)CELL_TEXT);
         capitals(cell(1, row), (int)CELL_TEXT);
     }
@@ -332,6 +367,7 @@ void func_003B6090(void) {
     if (video_open) {
         return;
     }
+
     func_003B6090__game();
 }
 
@@ -344,25 +380,31 @@ void func_003B5F78(int screen, int buttons) {
             video_show(1);
             return;
         }
+
         func_003B5F78__game(screen, buttons);
         return;
     }
+
     if (mod_item >= 0) {
         return; /* the port has the pad (mod_ui.cpp) */
     }
+
     if ((buttons & MENU_TRIANGLE) != 0) {
         func_003A5748(SOUND_CHOOSE, 0, 0);
         video_show(0);
         return;
     }
+
     if ((buttons & MENU_CROSS) != 0 && list_row() >= option_count) {
         func_003A5748(SOUND_CHOOSE, 0, 0);
         mod_page_open(list_row() - option_count);
         return;
     }
+
     const int by = (buttons & (MENU_CROSS | MENU_RIGHT)) != 0 ? 1
                    : (buttons & MENU_LEFT) != 0               ? -1
                                                               : 0;
+
     if (by != 0 && list_row() < option_count) {
         openrac_game_option_step(list_row(), by);
         func_003A5748(SOUND_CHOOSE, 0, 0);
@@ -378,6 +420,7 @@ void func_003B6588(void) {
  * 3 is German, the console's 4; its 4 Spanish, the console's 3), 0 for none. */
 static int console_language(int game) {
     static const int codes[6] = {0, 1, 2, 4, 3, 5};
+
     return game >= 0 && game < 6 ? codes[game] : 0;
 }
 
@@ -396,6 +439,7 @@ gaddr rac3_language_word(void) {
         language_word = openrac_guest_static(4);
         GREF(int32_t, language_word) = 1;
     }
+
     return language_word;
 }
 
@@ -404,17 +448,22 @@ gaddr rac3_language_word(void) {
 void func_003983C8(void) {
     func_003983C8__game();
     const int subtitles = openrac_game_option("game_subtitles", -1);
+
     if (subtitles == 0 || subtitles == 1) {
         GREF(uint8_t, OPTION_SUBTITLES) = (uint8_t)subtitles;
     }
+
     const int sound = openrac_game_option("game_playback", -1);
+
     if (sound >= 0) {
         GREF(int32_t, OPTION_SOUND) = sound;
     }
+
     /* The hook another part set (menu_log.c's) runs first, then this one. */
     if (openrac_game_on_frame != on_frame) {
         g_previous_on_frame = openrac_game_on_frame;
     }
+
     openrac_game_on_frame = on_frame;
     openrac_game_mod_pages = &mod_pages;
 }
@@ -424,20 +473,26 @@ static void on_frame(unsigned frame) {
     if (g_previous_on_frame != NULL) {
         g_previous_on_frame(frame);
     }
+
     GREF(uint8_t, OPTION_WIDESCREEN) = 0;
+
     /* The Options page gone while a mod's page showed (the screen left another way): the port lets
      * the pad go. */
     if (++rows_written > 2 && mod_item >= 0) {
         mod_item = -1;
         video_open = 0;
     }
+
     const int index = GREF(uint8_t, OPTION_LANGUAGE);
+
     GREF(int32_t, rac3_language_word()) = index >= 1 && index <= 5 ? index : 1;
     const int language = console_language(index);
+
     if (language > 0) {
         openrac_game_set_option("game_language", language);
         openrac_game_language = language;
     }
+
     openrac_game_set_option("game_subtitles", GREF(uint8_t, OPTION_SUBTITLES) != 0);
     openrac_game_set_option("game_playback", GREF(int32_t, OPTION_SOUND));
 }

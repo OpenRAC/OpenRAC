@@ -105,12 +105,15 @@ typedef struct {
 /* The record's callback, if it has one, then the reader, on `size` bytes at `report`. */
 static void pad_read(const pad_copy* copy, gaddr pad, gaddr report, int size) {
     const gaddr callback = (gaddr)W(pad, PAD_CALLBACK);
+
     if (callback != 0) {
         const uint64_t ints[8] = {pad, report, (uint64_t)size, (uint32_t)W(pad, PAD_CALLBACK_ARG)};
         const float floats[8] = {0};
         float result;
+
         (void)openrac_guest_call_regs(callback, ints, floats, &result, 0);
     }
+
     copy->read(pad, report, size);
 }
 
@@ -118,6 +121,7 @@ static void pad_read(const pad_copy* copy, gaddr pad, gaddr report, int size) {
 static void pads_start(const pad_copy* copy, void (*clear)(gaddr pad)) {
     for (unsigned i = 0; i < PAD_COUNT; i++) {
         const gaddr pad = copy->pads + i * PAD_SIZE;
+
         clear(pad);
         B(pad, PAD_SLOT) = (uint8_t)(i % 4);
         B(pad, PAD_PORT) = (uint8_t)(i >= 4);
@@ -126,6 +130,7 @@ static void pads_start(const pad_copy* copy, void (*clear)(gaddr pad)) {
         W(pad, PAD_CALLBACK) = 0;
         W(pad, PAD_CALLBACK_ARG) = 0;
     }
+
     GREF(gaddr, copy->active) = copy->pads;
     GREF(gaddr, copy->port1) = copy->pads + 4 * PAD_SIZE;
     GREF(gaddr, copy->port1_too) = copy->pads + 4 * PAD_SIZE;
@@ -141,16 +146,20 @@ static void pad_update(const pad_copy* copy, gaddr pad) {
     W(pad, PAD_PREV_HELD) = W(pad, PAD_LATCHED_HELD);
     W(pad, PAD_PREV_RAW_HELD) = W(pad, PAD_RAW_HELD);
     W(pad, PAD_RAW_HELD) = 0;
+
     if (B(pad, PAD_SLOT) != 0 || B(pad, PAD_PORT) >= 2) {
         W(pad, PAD_LIB_STATE) = LIB_NOT_OPENED;
     } else {
         /* Connection checks do not run report mods, which may consume per-read input state. */
         const int connected = openrac_game_pad(B(pad, PAD_PORT), &buttons, analog);
+
         W(pad, PAD_LIB_STATE) = connected ? LIB_STABLE : LIB_NONE;
     }
+
     if (W(pad, PAD_LIB_STATE) == LIB_NONE) {
         W(pad, PAD_STATE) = STATE_FIND;
     }
+
     if (active) {
         GREF(uint8_t, NOT_READY) = 0;
     }
@@ -159,6 +168,7 @@ static void pad_update(const pad_copy* copy, gaddr pad) {
         if (active) {
             GREF(uint8_t, NOT_READY) = 1;
         }
+
         if (W(pad, PAD_LIB_STATE) != LIB_STABLE) {
             pad_read(copy, pad, copy->none, REPORT_BYTES);
             B(pad, PAD_SEEN) = 0;
@@ -171,9 +181,11 @@ static void pad_update(const pad_copy* copy, gaddr pad) {
         W(pad, PAD_WANT_ID) = 0;
         B(pad, PAD_ALIGN + 0) = 0;
         B(pad, PAD_ALIGN + 1) = 1;
+
         for (unsigned n = 2; n < 6; n++) {
             B(pad, PAD_ALIGN + n) = 0xFF;
         }
+
         W(pad, PAD_STATE) = STATE_READY;
         return;
     }
@@ -181,16 +193,21 @@ static void pad_update(const pad_copy* copy, gaddr pad) {
     if (B(pad, PAD_SEEN) == 0) {
         B(pad, PAD_MULTITAP) = 0;
     }
+
     B(pad, PAD_SEEN) = 1;
+
     if (W(pad, PAD_LIB_STATE) != LIB_STABLE) {
         return;
     }
+
     uint8_t* report = (uint8_t*)G(pad + PAD_REPORT);
+
     memset(report, 0, REPORT_BYTES);
     report[1] = ID_PRESSURES;
     openrac_pad_report_from_state(B(pad, PAD_PORT), buttons, analog, report + 2);
     pad_read(copy, pad, pad + PAD_REPORT, REPORT_READ);
     W(pad, PAD_ID) = ID_PRESSURES;
+
     if (W(pad, PAD_WANT_ID) != 0 && W(pad, PAD_ID) != W(pad, PAD_WANT_ID)) {
         W(pad, PAD_WANT_ID) = 0;
         W(pad, PAD_STATE) = STATE_FIND;
@@ -199,14 +216,17 @@ static void pad_update(const pad_copy* copy, gaddr pad) {
     }
 
     int small = 0, large = 0;
+
     for (unsigned n = 0; n < 6; n++) {
         const uint8_t value = n < 2 ? B(pad, PAD_MOTOR_SMALL + n) : 0;
+
         if (B(pad, PAD_ALIGN + n) == 0) {
             small = value != 0;
         } else if (B(pad, PAD_ALIGN + n) == 1) {
             large = value;
         }
     }
+
     openrac_game_set_motors(B(pad, PAD_PORT), small, large);
     B(pad, PAD_MOTOR_SMALL) = 0;
     B(pad, PAD_MOTOR_LARGE) = 0;
@@ -333,6 +353,7 @@ static int opened(int port, int slot) {
 static int connected(int port, int slot) {
     uint16_t buttons;
     uint8_t analog[4];
+
     return opened(port, slot) && openrac_game_pad(port, &buttons, analog);
 }
 
@@ -344,9 +365,11 @@ int rac3_mp_pad_init(int mode) { /* scePadInit */
 
 int rac3_mp_pad_port_open(int port, int slot, int work) { /* scePadPortOpen */
     (void)work; /* DMA work storage belongs to the console's driver. */
+
     if (port < 0 || port >= 2 || slot != 0) {
         return 0;
     }
+
     pads[port].open = 1;
     pads[port].analog = 0;
     pads[port].pressure = 0;
@@ -355,34 +378,43 @@ int rac3_mp_pad_port_open(int port, int slot, int work) { /* scePadPortOpen */
 }
 
 int rac3_mp_pad_read(int port, int slot, int data) { /* scePadRead */
+
     if (data == 0 || !connected(port, slot)) {
         return 0;
     }
+
     unsigned char* out = G((gaddr)data);
     memset(out, 0, 32);
     out[1] = pads[port].analog ? (pads[port].pressure ? 0x79 : 0x73) : 0x41;
     openrac_pad_report(port, out + 2);
+
     if (port == 0) {
         /* Up Your Arsenal's staging screen: a READY the port takes (mp_ui.c). The word is active low. */
         uint16_t word;
         memcpy(&word, out + 2, sizeof word);
+
         if (rac3_pad_filter != NULL) {
             word = rac3_pad_filter(word);
         }
+
         memcpy(out + 2, &word, sizeof word);
     }
+
     if (!pads[port].analog) {
         memset(out + 4, 0, 16);
     } else if (!pads[port].pressure) {
         memset(out + 8, 0, 12);
     }
+
     return 32;
 }
 
 int rac3_mp_pad_get_state(int port, int slot) { /* scePadGetState */
+
     if (!opened(port, slot)) {
         return 99; /* same unopened-port result as the retail library */
     }
+
     return connected(port, slot) ? 6 : 0; /* stable / disconnected */
 }
 
@@ -391,9 +423,11 @@ int rac3_mp_pad_get_req_state(int port, int slot) { /* scePadGetReqState */
 }
 
 int rac3_mp_pad_info_act(int port, int slot, int actuator, int term) { /* scePadInfoAct */
+
     if (!connected(port, slot) || !pads[port].analog) {
         return 0;
     }
+
     if (actuator == -1) {
         return ACT_COUNT; /* how many motors */
     }
@@ -403,9 +437,11 @@ int rac3_mp_pad_info_act(int port, int slot, int actuator, int term) { /* scePad
 }
 
 int rac3_mp_pad_info_mode(int port, int slot, int info, int index) { /* scePadInfoMode */
+
     if (!connected(port, slot)) {
         return 0;
     }
+
     switch (info) {
         case 1: /* current id */
         case 2: /* current extended id */
@@ -421,22 +457,29 @@ int rac3_mp_pad_info_mode(int port, int slot, int info, int index) { /* scePadIn
 
 int rac3_mp_pad_set_main_mode(int port, int slot, int mode, int lock) { /* scePadSetMainMode */
     (void)lock;
+
     if (!connected(port, slot) || (mode != 0 && mode != 1)) {
         return 0;
     }
+
     pads[port].analog = (unsigned char)mode;
+
     if (!mode) {
         pads[port].pressure = 0;
     }
+
     return 1;
 }
 
 int rac3_mp_pad_set_act_direct(int port, int slot, int values) { /* scePadSetActDirect */
+
     if (values == 0 || !connected(port, slot)) {
         return 0;
     }
+
     const unsigned char* data = G((gaddr)values);
     int small = 0, large = 0;
+
     for (int i = 0; i < 6; i++) {
         if (pads[port].align[i] == ACT_SMALL) {
             small = data[i] != 0;
@@ -444,14 +487,17 @@ int rac3_mp_pad_set_act_direct(int port, int slot, int values) { /* scePadSetAct
             large = data[i];
         }
     }
+
     openrac_game_set_motors(port, small, large);
     return 1;
 }
 
 int rac3_mp_pad_set_act_align(int port, int slot, int alignment) { /* scePadSetActAlign */
+
     if (alignment == 0 || !connected(port, slot)) {
         return 0;
     }
+
     memcpy(pads[port].align, G((gaddr)alignment), sizeof pads[port].align);
     return 1;
 }
@@ -461,7 +507,9 @@ static int set_button_info(int port, int slot, int mask) {
     if (!connected(port, slot) || !pads[port].analog) {
         return 0;
     }
+
     pads[port].pressure = mask != 0;
+
     return 1;
 }
 

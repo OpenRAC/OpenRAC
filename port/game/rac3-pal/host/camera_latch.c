@@ -67,17 +67,21 @@ static unsigned s_reads;  /* how many reads so far: the frontend sees whether on
  * travel as bit patterns: openrac/ps2float.h). */
 static float ps2_abs(float x) {
     uint32_t bits;
+
     memcpy(&bits, &x, sizeof bits);
     bits &= 0x7FFFFFFFu;
     memcpy(&x, &bits, sizeof x);
+
     return x;
 }
 
 static float ps2_neg(float x) {
     uint32_t bits;
+
     memcpy(&bits, &x, sizeof bits);
     bits ^= 0x80000000u;
     memcpy(&x, &bits, sizeof x);
+
     return x;
 }
 
@@ -90,10 +94,12 @@ void func_L01_003E92F8(gaddr camera, gaddr x, gaddr y) {
     s_state = GREF(gaddr, camera + 0x70u) + 0x1E0u;
     s_player = GREF(uint32_t, camera + 0x94u);
     ++s_reads;
+
     /* Sensitivity above 100%: scale the stick's turn, as in rac1 and rac2 (not the turn the camera
      * keeps from its state's +0x1C while the stick is centred). */
     if (openrac_game_camera_speed != 1.0f && s_player < 8 && !locked(s_state)) {
         const gaddr pad = GREF(gaddr, CAMERA_PADS + s_player * CAMERA_ENTRY + 0x134u);
+
         if (pad != 0 && pad < openrac_guest_ram_size - 0x104u
             && GREF(float, pad + 0x100u) != 0.0f) {
             GREF(float, x) *= openrac_game_camera_speed;
@@ -104,19 +110,26 @@ void func_L01_003E92F8(gaddr camera, gaddr x, gaddr y) {
 /* The pad's analog x for a report byte (the pad code's, 0x003A31C8), then as the camera reads it. */
 static float stick_turn(uint8_t x) {
     const int d = x < 0x7F ? 0x7F - x : x - 0x7F;
+
     if (d < 0x30) {
         return 0.0f;
     }
+
     float f = (float)(d - 0x30) / (float)0x4C;
+
     f = f > 1.0f ? 1.0f : f;
+
     if (x < 0x7F) {
         f = -f;
     }
+
     f *= openrac_game_camera_speed;
     const unsigned setting = GREF(uint8_t, CAMERA_SETTING);
+
     if (setting >= 3) {
         return 0.0f;
     }
+
     /* The first player's word of the setting's row, whichever player's camera reads it. */
     return GREF(int32_t, CAMERA_INVERT_H + setting * 0x20u) == 0 ? -f : f;
 }
@@ -126,16 +139,21 @@ static int camera_turn(
 ) {
     *reads = s_reads;
     *radians = 0.0f;
+
     if (openrac_game_loaded_overlay() <= 0 || openrac_game_loaded_overlay() >= 39 || s_state == 0
         || s_player >= 8 || openrac_guest_ram_size < STATE_SIZE
         || s_state > openrac_guest_ram_size - STATE_SIZE || locked(s_state)) {
         return 0;
     }
+
     const float target = stick_turn(right_x);
+
     if (target == 0.0f) {
         return 0;
     }
+
     const gaddr entry = CAMERA_AXES + s_player * CAMERA_ENTRY;
+
     for (int i = 0; i < 3; ++i) {
         axis[i] = GREF(float, entry + 0x20u + 4u * (unsigned)i);
     }
@@ -146,25 +164,31 @@ static int camera_turn(
     float r = GREF(float, s_state + STATE_VALUE);
     float v = GREF(float, s_state + STATE_SPEED);
     float turned = 0.0f;
+
     for (float left = ticks; left > 0.0f; left -= 1.0f) {
         const float diff = openrac_ps2_sub(target, r);
         const float most = ps2_abs(diff);
+
         v = openrac_ps2_add(
             v,
             openrac_ps2_sub(
                 openrac_ps2_mul(SPRING_STIFFNESS, diff), openrac_ps2_mul(SPRING_DAMPING, v)
             )
         );
+
         /* Kept within the distance left, either way. */
         if (openrac_ps2_lt(most, v)) {
             v = most;
         } else if (openrac_ps2_lt(v, ps2_neg(most))) {
             v = ps2_neg(most);
         }
+
         r = openrac_ps2_add(r, v);
         turned += openrac_ps2_mul(speed, r) * (left < 1.0f ? left : 1.0f);
     }
+
     *radians = turned;
+
     return isfinite(turned) ? 1 : 0;
 }
 

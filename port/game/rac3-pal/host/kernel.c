@@ -30,11 +30,14 @@ int func_0011F860(void) {
 int func_0011F4F0(int increment) {
     const gaddr end = GREF(uint32_t, RAC3_ADDR(0x0013DBECu));
     const gaddr next = end + (uint32_t)increment;
+
     if (openrac_lib_EndOfHeap() < next) {
         GREF(int32_t, (gaddr)func_00118660()) = 12;
         return -1;
     }
+
     GREF(uint32_t, RAC3_ADDR(0x0013DBECu)) = next;
+
     return (int)end;
 }
 

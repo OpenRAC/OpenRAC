@@ -69,11 +69,14 @@ static uint8_t s_backdrop[BACKDROP_WIDTH * BACKDROP_HEIGHT * 4];
 
 static uint32_t picture_hash(const uint8_t* p, uint32_t bytes) {
     uint32_t h = 2166136261u;
+
     for (uint32_t k = 0; k < bytes; k += 4u * 61u) {
         uint32_t w;
+
         memcpy(&w, p + k, sizeof w);
         h = (h ^ w) * 16777619u;
     }
+
     return h;
 }
 
@@ -81,12 +84,15 @@ static uint32_t picture_hash(const uint8_t* p, uint32_t bytes) {
  * picture's size as powers of two (rounded up). */
 static uint64_t picture_tex0(uint32_t frame, int width, int height) {
     uint64_t tw = 0, th = 0;
+
     while ((1 << tw) < width) {
         tw++;
     }
+
     while ((1 << th) < height) {
         th++;
     }
+
     return (uint64_t)((frame >> 8) & 0x3FFFu) | ((uint64_t)((width >> 6) & 0x3F) << 14) | (tw << 26)
            | (th << 30) | (1ull << 34);
 }
@@ -98,33 +104,41 @@ static int make_backdrop(const uint8_t* from, int lines) {
     static int sums[BACKDROP_HEIGHT][BACKDROP_WIDTH][3];
     static int pass[BACKDROP_HEIGHT][BACKDROP_WIDTH][3];
     const int rows = (lines + BACKDROP_SHRINK - 1) / BACKDROP_SHRINK;
+
     for (int y = 0; y < rows; ++y) {
         for (int x = 0; x < BACKDROP_WIDTH; ++x) {
             int r = 0, g = 0, b = 0, n = 0;
+
             for (int py = y * BACKDROP_SHRINK; py < (y + 1) * BACKDROP_SHRINK && py < lines; ++py) {
                 const uint8_t* p = from + ((size_t)py * 512u + (size_t)x * BACKDROP_SHRINK) * 4u;
+
                 for (int px = 0; px < BACKDROP_SHRINK; ++px, p += 4, ++n) {
                     r += p[0];
                     g += p[1];
                     b += p[2];
                 }
             }
+
             sums[y][x][0] = r / n;
             sums[y][x][1] = g / n;
             sums[y][x][2] = b / n;
         }
     }
+
     for (int round = 0; round < 3; ++round) {
         for (int y = 0; y < rows; ++y) {
             for (int x = 0; x < BACKDROP_WIDTH; ++x) {
                 const int l = x > 0 ? x - 1 : x, r = x + 1 < BACKDROP_WIDTH ? x + 1 : x;
+
                 for (int c = 0; c < 3; ++c) {
                     pass[y][x][c] = (sums[y][l][c] + sums[y][x][c] * 2 + sums[y][r][c]) / 4;
                 }
             }
         }
+
         for (int y = 0; y < rows; ++y) {
             const int u = y > 0 ? y - 1 : y, d = y + 1 < rows ? y + 1 : y;
+
             for (int x = 0; x < BACKDROP_WIDTH; ++x) {
                 for (int c = 0; c < 3; ++c) {
                     sums[y][x][c] = (pass[u][x][c] + pass[y][x][c] * 2 + pass[d][x][c]) / 4;
@@ -132,15 +146,19 @@ static int make_backdrop(const uint8_t* from, int lines) {
             }
         }
     }
+
     for (int y = 0; y < rows; ++y) {
         for (int x = 0; x < BACKDROP_WIDTH; ++x) {
             uint8_t* p = s_backdrop + ((size_t)y * BACKDROP_WIDTH + (size_t)x) * 4u;
+
             for (int c = 0; c < 3; ++c) {
                 p[c] = (uint8_t)(sums[y][x][c] * BACKDROP_LIGHT / 256);
             }
+
             p[3] = 0x80;
         }
     }
+
     return rows;
 }
 
@@ -148,6 +166,7 @@ static int make_backdrop(const uint8_t* from, int lines) {
  * writes a record's. */
 static void put_marker(gaddr cursor, uint64_t value) {
     const gaddr at = GREF(gaddr, cursor);
+
     GREF(uint32_t, at + 0) = 0x10000002u;
     GREF(uint32_t, at + 4) = 0;
     GREF(uint32_t, at + 8) = 0;
@@ -164,6 +183,7 @@ static void put_marker(gaddr cursor, uint64_t value) {
  * picture's side, lit), 16ths of a texel, shaded between them. */
 static void draw_side(gaddr cursor, int outer, int seam, int far, int edge, int top, int bottom) {
     openrac_game_ui_rect q;
+
     memset(&q, 0, sizeof q);
     openrac_ui_rect(&q, outer, top, seam, bottom, far, 8, edge, (s_backdrop_rows << 4) - 8);
     q.tex0 = (uint64_t)BACKDROP_BLOCK | ((uint64_t)(BACKDROP_WIDTH / 64) << 14) | (6ull << 26)
@@ -182,6 +202,7 @@ static void draw_side(gaddr cursor, int outer, int seam, int far, int edge, int 
 static void draw_sides(gaddr cursor, float wider, int x0, int x1, int y0, int y1) {
     const int band = (int)((float)((x1 - x0) / 2) * (1.0f - 1.0f / wider));
     const int texels = BACKDROP_WIDTH << 4;
+
     put_marker(cursor, WHOLE_MARKER | 1u);
     draw_side(cursor, x0, x0 + band, 8 + 2 * 16, 8, y0, y1);
     draw_side(cursor, x1, x1 - band, texels - 8 - 2 * 16, texels - 8, y0, y1);
@@ -210,25 +231,32 @@ static int draw_picture(
     if (width <= 0 || height <= 0 || width > 1024 || height > 1024) {
         return 0;
     }
+
     const gaddr at = GREF(gaddr, cursor);
+
     openrac_frame_anchor(at < 0x02000000u ? at : 0);
     const float wider = openrac_game_picture_wider();
+
     if (wider > 1.001f && width == 512 && height <= BACKDROP_HEIGHT * BACKDROP_SHRINK) {
         const uint8_t* rgba = (const uint8_t*)G((gaddr)pixels & 0x01FFFFFFu);
         const uint32_t hash = picture_hash(rgba, (uint32_t)width * (uint32_t)height * 4u);
+
         if (s_backdrop_rows == 0 || s_backdrop_hash != hash) {
             s_backdrop_rows = make_backdrop(rgba, height);
             s_backdrop_hash = hash;
         }
+
         openrac_frame_picture_set(BACKDROP_PICTURE, s_backdrop, BACKDROP_WIDTH, s_backdrop_rows);
         openrac_frame_picture(
             BACKDROP_PICTURE, NULL, 0x80808080u, OPENRAC_BLEND_OPAQUE | OPENRAC_PICTURE_WHOLE
         );
     }
+
     const openrac_game_ui_image image =
         {(uint32_t)pixels & 0x01FFFFFFu, 0, (uint16_t)width, (uint16_t)height, 32, 0, {0, 0}};
     openrac_frame_picture_image(&image, NULL, 0x80808080u, OPENRAC_BLEND_OPAQUE);
     *tex0_out = picture_tex0((uint32_t)frame, width, height);
+
     return 1;
 }
 
@@ -239,6 +267,7 @@ static int draw_picture_rgba(
     if (width <= 0 || height <= 0 || width > 1024 || height > 1024) {
         return 0;
     }
+
     const uint64_t tex0 = picture_tex0((uint32_t)frame, width, height);
     const uint32_t ofx = GREF(uint32_t, FRONT_END_REGS + 0x50u) & 0xFFFFu;
     const uint32_t ofy = GREF(uint32_t, FRONT_END_REGS + 0x54u) & 0xFFFFu;
@@ -250,6 +279,7 @@ static int draw_picture_rgba(
     const int lines = (int)((0x8000u - ofy) >> 3);
     const int shown = width == 512 && height < lines && lines <= 512 ? lines : height;
     openrac_game_ui_rect q;
+
     memset(&q, 0, sizeof q);
     openrac_ui_rect(
         &q,
@@ -266,24 +296,31 @@ static int draw_picture_rgba(
     q.tex0 = (tex0 & ~0x3FFFull) | PICTURE_BLOCK;
     q.flags = 2u | 16u;       /* a sprite, clamped */
     q.clamp = 1u | (1u << 2); /* CLAMP_1: clamp both ways */
+
     if (!openrac_ui_send(&q, cursor)) {
         return 0;
     }
+
     const uint32_t bytes = (uint32_t)width * (uint32_t)height * 4u;
     const uint32_t hash = picture_hash(rgba, bytes);
     const int block = PICTURE_BLOCK;
+
     if (block != s_block || hash != s_hash) {
         const openrac_game_image image = {block, width >> 6, 0, 0, 0, width, height, 0};
+
         if (s_block >= 0 && s_block != block) {
             openrac_game_forget_picture(s_block);
         }
+
         openrac_game_load_picture(&image, rgba);
         s_block = block;
         s_hash = hash;
     }
+
     s_used = 1;
 
     const float wider = openrac_game_picture_wider();
+
     if (wider > 1.001f && width == 512 && height <= BACKDROP_HEIGHT * BACKDROP_SHRINK) {
         if (s_backdrop_rows == 0 || s_backdrop_hash != hash) {
             s_backdrop_rows = make_backdrop(rgba, height);
@@ -292,17 +329,22 @@ static int draw_picture_rgba(
                 {BACKDROP_BLOCK, 1, 0, 0, 0, BACKDROP_WIDTH, s_backdrop_rows, 0};
             openrac_game_load_picture(&under, s_backdrop);
         }
+
         draw_sides(cursor, wider, (int)q.x[0], (int)q.x[3], (int)q.y[0], (int)q.y[3]);
     }
+
     *tex0_out = tex0;
+
     return 1;
 }
 
 uint64_t func_003A9BE8(int pixels, int frame, int width, int height) {
     uint64_t tex0;
+
     if (!draw_picture(LIST_CURSOR, pixels, frame, width, height, &tex0)) {
         return (uint64_t)func_003A9BE8__game(pixels, frame, width, height);
     }
+
     return tex0;
 }
 
@@ -311,9 +353,11 @@ uint64_t func_003A9BE8(int pixels, int frame, int width, int height) {
  * (levels 13 and 14) among them, which drew as solid blue boxes from the game's transfers. */
 long long func_L01_004C61A0(int pixels, int frame, int width, int height) {
     uint64_t tex0;
+
     if (!draw_picture(rac3_ui2d_level().cursor, pixels, frame, width, height, &tex0)) {
         return func_L01_004C61A0__game(pixels, frame, width, height);
     }
+
     return (long long)tex0;
 }
 
@@ -321,9 +365,11 @@ long long func_L01_004C61A0(int pixels, int frame, int width, int height) {
  * after a level (Quit Game), on the boot program's list cursor, which frontbin shares. */
 long long func_003A9830__frontbin(int pixels, int frame, int width, int height) {
     uint64_t tex0;
+
     if (!draw_picture(LIST_CURSOR, pixels, frame, width, height, &tex0)) {
         return func_003A9830__frontbin__game(pixels, frame, width, height);
     }
+
     return (long long)tex0;
 }
 
@@ -331,6 +377,7 @@ long long func_003A9830__frontbin(int pixels, int frame, int width, int height) 
  * list at `cursor`, as the main menu's background is. */
 int rac3_picture_record(gaddr cursor, const uint8_t* rgba, int width, int height) {
     uint64_t tex0;
+
     return draw_picture_rgba(cursor, rgba, 0, width, height, &tex0);
 }
 
@@ -340,11 +387,13 @@ void rac3_picture_frame_sent(void) {
     if (s_block >= 0 && !s_used) {
         openrac_game_forget_picture(s_block);
         s_block = -1;
+
         if (s_backdrop_rows != 0) {
             openrac_game_forget_picture(BACKDROP_BLOCK);
             s_backdrop_rows = 0;
         }
     }
+
     s_used = 0;
 }
 
@@ -373,6 +422,7 @@ void func_L01_004C6030(int from, int frame, int bytes) {
     (void)frame;
     (void)bytes;
     const gaddr at = GREF(gaddr, rac3_ui2d_level().cursor);
+
     openrac_frame_anchor(at < 0x02000000u ? at : 0);
     openrac_frame_picture(
         PAUSE_PICTURE, NULL, 0x80808080u, OPENRAC_BLEND_OPAQUE | OPENRAC_PICTURE_WHOLE

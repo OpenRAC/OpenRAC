@@ -159,10 +159,13 @@ static const char* const FIX_NAMES[FIX_KINDS] = {
 
 static int fixes_on(void) {
     static int on = -1;
+
     if (on < 0) {
         const char* v = openrac_env_string("OPENRAC_RAC3_MP_STOCK");
+
         on = !(v != NULL && *v != 0 && *v != '0');
     }
+
     return on;
 }
 
@@ -170,10 +173,13 @@ static int fixes_on(void) {
 static void fixed(enum fix_kind kind, int map) {
     static int log = -1;
     static int count[FIX_KINDS];
+
     if (log < 0) {
         const char* v = openrac_env_string("OPENRAC_RAC3_MP_FIXES_LOG");
+
         log = v != NULL && *v != 0 && *v != '0';
     }
+
     if (log && count[kind] < 8) {
         count[kind]++;
         fprintf(stderr, "[info] rac3: map %d: stock bug fixed: %s\n", map, FIX_NAMES[kind]);
@@ -185,8 +191,10 @@ static float hit_points(gaddr player) {
     if (player == 0) {
         return 1.0f;
     }
+
     const gaddr net = GREF(gaddr, player + PLAYER_NET);
     const gaddr data = net != 0 ? GREF(gaddr, net + NET_PLAYER_DATA) : 0;
+
     return data != 0 ? GREF(float, data + NET_DATA_HIT_POINTS) : 1.0f;
 }
 
@@ -207,9 +215,12 @@ static int fix_equip(int map, int hero, int (*game)(int)) {
         g_missing_map = map;
         g_missing_count = 0;
     }
+
     g_equip_depth++;
     const int result = game(hero);
+
     g_equip_depth--;
+
     return result;
 }
 
@@ -219,20 +230,27 @@ static int fix_create_moby(
     if (g_equip_depth == 0 || !fixes_on()) {
         return game(oclass, vars_size);
     }
+
     for (int i = 0; i < g_missing_count; i++) {
         if (g_missing[i] == (int16_t)oclass) {
             return 0;
         }
     }
+
     const int moby = game(oclass, vars_size);
+
     if (moby == 0 || GREF(gaddr, (gaddr)moby + MOBY_CLASS) != 0) {
         return moby;
     }
+
     delete_moby(moby);
+
     if (g_missing_count < MISSING_CLASSES_MAX) {
         g_missing[g_missing_count++] = (int16_t)oclass;
     }
+
     fixed(FIX_GADGET_CLASS, map);
+
     return 0;
 }
 
@@ -244,6 +262,7 @@ static int g_hit_depth;
 static int fix_player_hit(int player, int source, int (*game)(int, int)) {
     g_hit_depth++;
     const int result = game(player, source);
+
     g_hit_depth--;
     return result;
 }
@@ -253,6 +272,7 @@ static int fix_who_hit_me(int map, int target, int source, int a2, int (*game)(i
         fixed(FIX_KILL_STEALING, map);
         return 0;
     }
+
     return game(target, source, a2);
 }
 
@@ -263,11 +283,15 @@ static gaddr g_dead_pad;
 
 static int fix_weapon_update(int player, int slot, int (*game)(int, int)) {
     const gaddr outer = g_dead_pad;
+
     if (fixes_on() && player != 0 && is_dead((gaddr)player)) {
         g_dead_pad = GREF(gaddr, (gaddr)player + PLAYER_PAD);
     }
+
     const int result = game(player, slot);
+
     g_dead_pad = outer;
+
     return result;
 }
 
@@ -276,6 +300,7 @@ static int fix_pad_pressed(int map, int pad, int (*game)(int)) {
         fixed(FIX_DEAD_SHOOTING, map);
         return 0;
     }
+
     return game(pad);
 }
 
@@ -283,17 +308,21 @@ static int fix_pad_pressed(int map, int pad, int (*game)(int)) {
  * Stock bugs, also worked around by the Horizon Private Server project; our own fixes. */
 static int fix_player_update(int map, int player, int (*game)(int)) {
     const gaddr p = (gaddr)player;
+
     if (fixes_on() && p != 0 && GREF(uint8_t, p + PLAYER_IS_LOCAL) != 0) {
         if (is_dead(p)) {
             if (GREF(int16_t, p + PLAYER_NO_INPUT) < DEAD_NO_INPUT) {
                 fixed(FIX_DEAD_JUMPING, map);
             }
+
             GREF(int16_t, p + PLAYER_NO_INPUT) = DEAD_NO_INPUT;
         }
+
         if (MAP_IS_METROPOLIS(map) && METROPOLIS_DEATH_HEIGHT != 0) {
             const float death = GREF(float, METROPOLIS_DEATH_HEIGHT);
             const float z = GREF(float, p + PLAYER_Z);
             const uint8_t in_base = GREF(uint8_t, p + PLAYER_IN_BASE);
+
             if (in_base != 0 && z > death) {
                 GREF(uint8_t, p + PLAYER_IN_BASE) = 0;
                 fixed(FIX_METROPOLIS_BASE, map);
@@ -303,6 +332,7 @@ static int fix_player_update(int map, int player, int (*game)(int)) {
             }
         }
     }
+
     return game(player);
 }
 
@@ -320,14 +350,17 @@ static int fix_flux_fire(
     int (*delete_light)(int)
 ) {
     const gaddr vars = moby != 0 ? GREF(gaddr, (gaddr)moby + MOBY_VARS) : 0;
+
     if (fixes_on() && vars != 0 && GREF(int32_t, vars + FLUX_LIGHT_TIMER) != 0) {
         const int32_t light = GREF(int32_t, vars + FLUX_LIGHT);
+
         if (light >= 0 && light < POINT_LIGHTS) {
             delete_light(light);
             GREF(int32_t, vars + FLUX_LIGHT) = -1;
             fixed(FIX_FLUX_LIGHT, map);
         }
     }
+
     return game(moby, a1, a2, a3, a4);
 }
 
@@ -342,14 +375,18 @@ static int fix_shot_collision(int moby, int from, int (*game)(int, int)) {
     const gaddr outer_moby = g_remote_shot_moby;
     const gaddr vars = moby != 0 ? GREF(gaddr, (gaddr)moby + MOBY_VARS) : 0;
     const gaddr shooter = vars != 0 ? GREF(gaddr, vars + SHOT_SHOOTER) : 0;
+
     if (fixes_on() && shooter != 0 && GREF(uint8_t, shooter + PLAYER_IS_LOCAL) == 0
         && GREF(gaddr, vars + SHOT_TARGET) != 0) {
         g_remote_shot_from = (gaddr)from;
         g_remote_shot_moby = GREF(gaddr, shooter + PLAYER_MOBY);
     }
+
     const int result = game(moby, from);
+
     g_remote_shot_from = outer_from;
     g_remote_shot_moby = outer_moby;
+
     return result;
 }
 
@@ -360,6 +397,7 @@ int rac3_mp_fix_coll_flags(int map, int from, int flags, int moby) {
         fixed(FIX_WALL_SNIPING, map);
         return COLL_THROUGH_WALLS;
     }
+
     return flags;
 }
 
@@ -370,22 +408,27 @@ static int fix_state_fresh(int map, int player, int (*game)(int)) {
     if (!fixes_on()) {
         return game(player);
     }
+
     if (!game(player)) {
         fixed(FIX_TURRET_DELAY, map);
     }
+
     return 1;
 }
 
 static int fix_net_apply(int map, int player, int (*game)(int)) {
     const gaddr net = player != 0 ? GREF(gaddr, (gaddr)player + PLAYER_NET) : 0;
     const gaddr data = net != 0 ? GREF(gaddr, net + NET_PLAYER_DATA) : 0;
+
     if (fixes_on() && data != 0) {
         const int32_t oldest = GREF(int32_t, NET_TIME) - LAG_OUT_TIME;
+
         if (GREF(int32_t, data + NET_DATA_RECEIVED) < oldest) {
             GREF(int32_t, data + NET_DATA_RECEIVED) = oldest;
             fixed(FIX_LAG_OUT, map);
         }
     }
+
     return game(player);
 }
 
@@ -393,18 +436,24 @@ static float fix_local_update(int map, int player, float (*game)(int)) {
     if (!fixes_on()) {
         return game(player);
     }
+
     const int32_t heard = GREF(int32_t, NET_HOST_HEARD);
     const int32_t oldest = GREF(int32_t, NET_TIME) - HOST_SILENT_TIME;
+
     const int silent =
         heard < oldest && GREF(int32_t, NET_NO_WAIT) == 0 && GREF(int32_t, NET_PLAYERS) >= 2;
+
     if (silent) {
         GREF(int32_t, NET_HOST_HEARD) = oldest;
     }
+
     const float result = game(player);
+
     if (silent && GREF(int32_t, NET_HOST_HEARD) == oldest) {
         GREF(int32_t, NET_HOST_HEARD) = heard;
         fixed(FIX_HOST_STALL, map);
     }
+
     return result;
 }
 
@@ -420,12 +469,14 @@ static float fix_gadget_event(
 ) {
     if (message != 0 && fixes_on()) {
         const int32_t now = GREF(int32_t, NET_TIME);
+
         if (time != now) {
             time = time > now ? now : now - 1;
             GREF(int32_t, (gaddr)message + GADGET_EVENT_TIME) = time;
             fixed(FIX_GADGET_EVENT_TIME, map);
         }
     }
+
     return game(player, type, time, gadget, kind, message);
 }
 
@@ -439,12 +490,15 @@ static int g_last_net_time;
 static int fix_pad_update(int map, int (*game)(void)) {
     if (fixes_on() && NET_UPDATE != 0 && GAME_STATE != 0) {
         const int32_t now = GREF(int32_t, NET_TIME);
+
         if (state_skips_net(GREF(int32_t, GAME_STATE)) && now == g_last_net_time) {
             GFN(int (*)(void), NET_UPDATE)();
             fixed(FIX_GAME_TIME, map);
         }
+
         g_last_net_time = GREF(int32_t, NET_TIME);
     }
+
     return game();
 }
 
@@ -455,6 +509,7 @@ static int fix_pad_update(int map, int (*game)(void)) {
  * the winner again over every slot. A room of 8 is the game's own. */
 static int fix_end_results(int reason, int (*game)(int), int (*profile_reset)(int)) {
     const int result = game(reason);
+
     rac3_mp_wide_end_results(reason, profile_reset);
     return result;
 }
@@ -476,17 +531,23 @@ static int fix_end_results(int reason, int (*game)(int), int (*profile_reset)(in
 
 static float fix_head_point(int map, int player, float (*game)(int)) {
     const gaddr p = (gaddr)player;
+
     if (!fixes_on() || p == 0 || GREF(gaddr, p + PLAYER_HEAD_MATRIX) != p + PLAYER_CAMERA_MATRIX) {
         return game(player);
     }
+
     const gaddr up = p + PLAYER_CAMERA_MATRIX + 0x20u;
+
     if (GREF(uint32_t, up) != 0 || GREF(uint32_t, up + 4u) != 0 || GREF(uint32_t, up + 8u) != 0) {
         return game(player);
     }
+
     GREF(gaddr, p + PLAYER_HEAD_MATRIX) = p + PLAYER_MOBY_MATRIX;
     const float result = game(player);
+
     GREF(gaddr, p + PLAYER_HEAD_MATRIX) = p + PLAYER_CAMERA_MATRIX;
     fixed(FIX_HEAD_POINT, map);
+
     return result;
 }
 
@@ -495,6 +556,7 @@ static int game_fix_on(const unsigned char** flag, const char* key) {
     if (*flag == NULL) {
         *flag = openrac_game_fix(key);
     }
+
     return fixes_on() && **flag != 0;
 }
 
@@ -509,10 +571,12 @@ static int game_fix_on(const unsigned char** flag, const char* key) {
  * is set to none: the sample read is this tick's, the event's time now. */
 static int fix_pad_delay(int map, int pad, int delay, int (*game)(int, int)) {
     static const unsigned char* fix;
+
     if (delay > 0 && game_fix_on(&fix, "fix_mp_input_delay")) {
         delay = 0;
         fixed(FIX_INPUT_DELAY, map);
     }
+
     return game(pad, delay);
 }
 
@@ -542,20 +606,25 @@ static int fix_camera_steer(
 ) {
     static const unsigned char* fix;
     const gaddr b = (gaddr)body;
+
     if (b == 0 || !game_fix_on(&fix, "fix_mp_camera_ease")) {
         return game(body, pad, pos, target, up, mode, dt);
     }
+
     const float yaw_full = GREF(float, b + CAMERA_YAW_STEP_FULL);
     const float yaw = GREF(float, b + CAMERA_YAW_STEP);
     const float pitch = GREF(float, b + CAMERA_PITCH_STEP);
+
     GREF(float, b + CAMERA_YAW_STEP_FULL) = yaw_full * CAMERA_EASE;
     GREF(float, b + CAMERA_YAW_STEP) = yaw * CAMERA_EASE;
     GREF(float, b + CAMERA_PITCH_STEP) = pitch * CAMERA_EASE;
     const int result = game(body, pad, pos, target, up, mode, dt);
+
     GREF(float, b + CAMERA_YAW_STEP_FULL) = yaw_full;
     GREF(float, b + CAMERA_YAW_STEP) = yaw;
     GREF(float, b + CAMERA_PITCH_STEP) = pitch;
     fixed(FIX_CAMERA_EASE, map);
+
     return result;
 }
 
@@ -602,6 +671,7 @@ static int g_mode_chosen[LOCAL_PLAYERS];
 
 static int camera_profile_on(void) {
     static const unsigned char* fix;
+
     return PROFILES != 0 && CAMERA_SETTINGS != 0 && game_fix_on(&fix, "fix_mp_camera_profile");
 }
 
@@ -619,9 +689,12 @@ void rac3_mp_profile_camera_defaults(gaddr record) {
     if (record == 0 || !camera_profile_on()) {
         return;
     }
+
     GREF(uint8_t, record + PROFILE_MODE) = CAMERA_LOCK_STRAFE;
+
     for (int m = 0; m < CAMERA_MODES; m++) {
         const gaddr e = record + PROFILE_CAMERA + 8u * (gaddr)m;
+
         GREF(uint8_t, e) = m != 0; /* left/right: normal is 1 outside third person */
         GREF(uint8_t, e + 1u) = 0; /* up/down */
     }
@@ -630,17 +703,22 @@ void rac3_mp_profile_camera_defaults(gaddr record) {
 /* Local player `local`'s camera settings, every mode's, into the player's profile. */
 static void camera_to_profile(int map, int local) {
     const int profile = g_local_profile[local];
+
     if (profile < 0) {
         return;
     }
+
     const gaddr record = PROFILES + PROFILE_SIZE * (gaddr)profile;
+
     for (int m = 0; m < CAMERA_MODES; m++) {
         const gaddr e = record + PROFILE_CAMERA + 8u * (gaddr)m;
         const int left_right = GREF(int32_t, camera_setting(CAMERA_LEFT_RIGHT, m, local)) != 0;
+
         GREF(uint8_t, e) = (uint8_t)(left_right ^ (m != 0));
         GREF(uint8_t, e + 1u) = GREF(int32_t, camera_setting(CAMERA_UP_DOWN, m, local)) != 0;
         GREF(int32_t, e + 4u) = GREF(int32_t, camera_setting(CAMERA_SPEED, m, local));
     }
+
     fixed(FIX_CAMERA_PROFILE, map);
 }
 
@@ -648,22 +726,29 @@ static int fix_camera_page(int map, int page, int (*game)(int)) {
     if (!camera_profile_on() || CAMERA_PAGE_MODE == 0) {
         return game(page);
     }
+
     int32_t before[LOCAL_PLAYERS][3 * CAMERA_MODES], chosen[LOCAL_PLAYERS];
     static const gaddr fields[3] = {CAMERA_UP_DOWN, CAMERA_LEFT_RIGHT, CAMERA_SPEED};
+
     for (int k = 0; k < LOCAL_PLAYERS; k++) {
         chosen[k] = camera_page_word(CAMERA_PAGE_MODE, k);
+
         for (int f = 0; f < 3; f++) {
             for (int m = 0; m < CAMERA_MODES; m++) {
                 before[k][f * CAMERA_MODES + m] = GREF(int32_t, camera_setting(fields[f], m, k));
             }
         }
     }
+
     const int result = game(page);
+
     for (int k = 0; k < LOCAL_PLAYERS; k++) {
         if (camera_page_word(CAMERA_PAGE_MODE, k) != chosen[k]) {
             g_mode_chosen[k] = 1;
         }
+
         int changed = 0;
+
         for (int f = 0; f < 3 && !changed; f++) {
             for (int m = 0; m < CAMERA_MODES; m++) {
                 if (GREF(int32_t, camera_setting(fields[f], m, k))
@@ -673,31 +758,40 @@ static int fix_camera_page(int map, int page, int (*game)(int)) {
                 }
             }
         }
+
         if (changed) {
             camera_to_profile(map, k);
         }
     }
+
     return result;
 }
 
 static int fix_camera_commit(int map, int (*game)(void)) {
     const int result = game();
+
     if (!camera_profile_on() || CAMERA_PAGE_MODE == 0 || CAMERA_PAGE_MODE_OPENED == 0) {
         return result;
     }
+
     for (int k = 0; k < LOCAL_PLAYERS; k++) {
         const int32_t mode = camera_page_word(CAMERA_PAGE_MODE, k);
         const int32_t opened = camera_page_word(CAMERA_PAGE_MODE_OPENED, k);
+
         if (!g_mode_chosen[k] || mode == opened || mode < 0 || mode >= CAMERA_MODES) {
             continue;
         }
+
         g_mode_chosen[k] = 0;
+
         if (g_local_profile[k] >= 0) {
             const gaddr record = PROFILES + PROFILE_SIZE * (gaddr)g_local_profile[k];
+
             GREF(uint8_t, record + PROFILE_MODE) = (uint8_t)mode;
             fixed(FIX_CAMERA_PROFILE, map);
         }
     }
+
     return result;
 }
 
@@ -705,16 +799,19 @@ static int fix_camera_commit(int map, int (*game)(void)) {
  * player, and the local setup's update (each frame: it gives those with a profile theirs). */
 int mp_func_L39_006B6C48(int record) {
     const int result = mp_func_L39_006B6C48__game(record);
+
     rac3_mp_profile_camera_defaults((gaddr)record);
     return result;
 }
 
 int mp_func_L39_0059A660(int profile, int local) {
     const int result = mp_func_L39_0059A660__game(profile, local);
+
     if (local >= 0 && local < LOCAL_PLAYERS) {
         g_local_profile[local] = profile >= 0 && profile < PROFILE_COUNT ? profile : -1;
         g_mode_chosen[local] = 0;
     }
+
     return result;
 }
 
@@ -722,6 +819,7 @@ int mp_func_L39_006AE3D8(int screen) {
     for (int k = 0; k < LOCAL_PLAYERS; k++) {
         g_local_profile[k] = -1;
     }
+
     return mp_func_L39_006AE3D8__game(screen);
 }
 

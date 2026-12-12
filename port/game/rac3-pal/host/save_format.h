@@ -41,6 +41,7 @@
 
 static inline uint32_t rac3_save_u32(const uint8_t* at) {
     uint32_t v;
+
     memcpy(&v, at, sizeof v);
     return v;
 }
@@ -51,13 +52,17 @@ static inline uint32_t rac3_save_crc16(const uint8_t* data, uint32_t size) {
     if (size > RAC3_SAVE_GLOBAL_SIZE) {
         return 0;
     }
+
     uint32_t crc = 0xEDB88320u;
+
     for (uint32_t i = 0; i < size; ++i) {
         crc ^= (uint32_t)data[i] << 8;
+
         for (int bit = 0; bit < 8; ++bit) {
             crc = (crc & 0x8000u) ? (crc << 1) ^ 0x1F45u : crc << 1;
         }
     }
+
     return crc & 0xFFFFu;
 }
 
@@ -66,21 +71,28 @@ static inline uint32_t rac3_save_crc16(const uint8_t* data, uint32_t size) {
 static inline int rac3_save_section_ok(const uint8_t* section, uint32_t size) {
     const uint32_t data = rac3_save_u32(section);
     const uint32_t crc = rac3_save_u32(section + 4);
+
     if (data + 8u != size || crc == 0 || rac3_save_crc16(section + 8, data) != crc) {
         return 0;
     }
+
     uint32_t at = 8;
+
     while (at + 8u <= size) {
         const int32_t id = (int32_t)rac3_save_u32(section + at);
         const uint32_t bytes = rac3_save_u32(section + at + 4);
+
         if (id == -1) {
             return bytes == 0 && at + 8u == size;
         }
+
         if (bytes > size - at - 8u) {
             return 0;
         }
+
         at += 8u + ((bytes + 3u) & ~3u);
     }
+
     return 0;
 }
 
@@ -90,18 +102,23 @@ static inline const uint8_t* rac3_save_chunk(
     const uint8_t* section, uint32_t size, int32_t id, uint32_t* bytes_out
 ) {
     uint32_t at = 8;
+
     while (at + 8u <= size) {
         const int32_t cid = (int32_t)rac3_save_u32(section + at);
         const uint32_t bytes = rac3_save_u32(section + at + 4);
+
         if (cid == -1 || bytes > size - at - 8u) {
             return NULL;
         }
+
         if (cid == id) {
             *bytes_out = bytes;
             return section + at + 8;
         }
+
         at += 8u + ((bytes + 3u) & ~3u);
     }
+
     return NULL;
 }
 
@@ -117,12 +134,15 @@ static inline int rac3_save_whole(const uint8_t* save, uint32_t size) {
     if (!rac3_save_head_ok(save, size)) {
         return 0;
     }
+
     for (uint32_t i = 0; i < RAC3_SAVE_LEVELS; ++i) {
         const uint8_t* section = save + 8u + RAC3_SAVE_GLOBAL_SIZE + i * RAC3_SAVE_LEVEL_SIZE;
+
         if (!rac3_save_section_ok(section, RAC3_SAVE_LEVEL_SIZE)) {
             return 0;
         }
     }
+
     return 1;
 }
 
@@ -134,24 +154,33 @@ static inline int rac3_save_info(
     if (!rac3_save_head_ok(save, size)) {
         return 0;
     }
+
     const uint8_t* global = save + 8;
     uint32_t bytes = 0;
+
     const uint8_t* at =
         rac3_save_chunk(global, RAC3_SAVE_GLOBAL_SIZE, RAC3_SAVE_CHUNK_LEVEL, &bytes);
+
     if (at == NULL || bytes != 4) {
         return 0;
     }
+
     *level = (int32_t)rac3_save_u32(at);
     at = rac3_save_chunk(global, RAC3_SAVE_GLOBAL_SIZE, RAC3_SAVE_CHUNK_PROGRESS, &bytes);
+
     if (at == NULL || bytes < 4) {
         return 0;
     }
+
     *bolts = (int32_t)rac3_save_u32(at);
     at = rac3_save_chunk(global, RAC3_SAVE_GLOBAL_SIZE, RAC3_SAVE_CHUNK_TIME, &bytes);
+
     if (at == NULL || bytes != 4) {
         return 0;
     }
+
     *seconds = (int32_t)(rac3_save_u32(at) / RAC3_SAVE_TICKS_A_SECOND);
+
     return *level > 0 && *level < RAC3_SAVE_LEVEL_LIMIT;
 }
 
