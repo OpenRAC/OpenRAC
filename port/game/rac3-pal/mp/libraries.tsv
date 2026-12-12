@@ -250,7 +250,7 @@ func_001370B8	net	rac3MpNetCnfProperties	wrap	ezNetCnfGetProperties (host/mp_net
 func_00137370	net	rac3MpNetCtlSetProperties	wrap	ezNetCtlSetProperties (host/mp_net.c)
 func_00137490	net	rac3MpNetCtlUp	wrap	ezNetCtlUpInterface (host/mp_net.c)
 func_00137520	net	rac3MpNetCtlDown	wrap	ezNetCtlDownInterface (host/mp_net.c)
-func_001375B0	net	rac3MpNetCtlStatus	wrap	ezNetCtlGetStatus: the interface is up (host/mp_net.c)
+func_001375B0	net	rac3MpNetCtlStatus	wrap	ezNetCtlGetStatus: the interface up, or down after ezNetCtlDownInterface until ezNetCtlUpInterface (host/mp_net.c)
 func_00137700	net	rac3MpNetCtlWait	wrap	ezNetCtlWaitEventTO (host/mp_net.c)
 func_0015FA00	net	rac3MpRtNetInit	wrap	SCE-RT's platform net_init (socket table 0x001D3970 +0x08): no libnet (host/mp_net.c)
 func_0015FA68	net	rac3MpRtNetShutdown	wrap	SCE-RT's platform net_shutdown (+0x0C) (host/mp_net.c)

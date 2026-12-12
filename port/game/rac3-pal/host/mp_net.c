@@ -3794,27 +3794,40 @@ int mp_func_00137370(int a0, int a1, int a2) {
     return 0;
 }
 
+/* The interface's state as ezNetCtlGetStatus gives it (+0x30): 3 up, 5 down. Up from the start, as it
+ * always was here; ezNetCtlDownInterface puts it down and ezNetCtlUpInterface up again. */
+#define NETCTL_UP 3
+#define NETCTL_DOWN 5
+static int32_t netctl_state = NETCTL_UP;
+
+/* ezNetCtlUpInterface: up at once (the connection screen 0x0067D758, the only caller, then waits
+ * for 3). */
 int mp_func_00137490(int a0, int a1, int a2) {
     (void)a0;
     (void)a1;
     (void)a2;
+    netctl_state = NETCTL_UP;
     return 0;
 }
 
+/* ezNetCtlDownInterface: down at once. The disconnect (level 39's 0x00688108, Yes to "Disconnect"
+ * on the PROFILES page or a logout) waits for the status to read 5, or 30 s: with the status
+ * always 3, every disconnect took those 30 s. */
 int mp_func_00137520(int a0, int a1, int a2) {
     (void)a0;
     (void)a1;
     (void)a2;
+    netctl_state = NETCTL_DOWN;
     return 0;
 }
 
-/* ezNetCtlGetStatus(out, ...): the interface is up (+0x30 = 3, which the connection screen 0x0067D758
- * goes on with; 5 is down), no error (+0x28 = 0). */
+/* ezNetCtlGetStatus(out, ...): the interface's state (+0x30, NETCTL_UP or NETCTL_DOWN), no error
+ * (+0x28 = 0). */
 int mp_func_001375B0(int out, int a1, int a2) {
     (void)a1;
     (void)a2;
     memset(G(out), 0, 0x38);
-    GREF(int32_t, out + 0x30) = 3;
+    GREF(int32_t, out + 0x30) = netctl_state;
     return 0;
 }
 
