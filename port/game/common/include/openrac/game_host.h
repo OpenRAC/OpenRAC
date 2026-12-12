@@ -249,6 +249,10 @@ void openrac_game_crash(const char* reason);
  * console shares, skipped). */
 void openrac_game_warn(const char* message);
 
+/* A notable event of the game's host C, as one Info line of the port's log (and of the session's
+ * file a player sends): what the game did online, a party joined. */
+void openrac_game_note(const char* message);
+
 /* Called while Start is held with skip_cutscenes on, when a game installs it: skips what the game
  * lets the port skip besides its own cutscenes (rac1/pal: the flight between planets, boot.c). */
 extern void (*openrac_game_skip)(void);
