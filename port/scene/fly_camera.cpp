@@ -30,14 +30,18 @@ Vec3 input_axes(const FlyControls& c) {
 }
 
 float speed_scale(const FlyControls& c) {
-    return c.slow ? kSlowFactor : (c.fast ? kFastFactor : 1.f);
+    if (c.slow) {
+        return kSlowFactor;
+    }
+    return c.fast ? kFastFactor : 1.f;
 }
 
 }  // namespace
 
 Vec3 FlyCamera::heading() const {
     const auto left = renderer::cross(m_up, m_yaw_zero);
-    const float c = std::cos(yaw), s = std::sin(yaw);
+    const float c = std::cos(yaw);
+    const float s = std::sin(yaw);
     return {
         m_yaw_zero[0] * c + left[0] * s,
         m_yaw_zero[1] * c + left[1] * s,
@@ -47,7 +51,8 @@ Vec3 FlyCamera::heading() const {
 
 Vec3 FlyCamera::forward() const {
     const auto horizontal = heading();
-    const float c = std::cos(pitch), s = std::sin(pitch);
+    const float c = std::cos(pitch);
+    const float s = std::sin(pitch);
     return {
         horizontal[0] * c + m_up[0] * s,
         horizontal[1] * c + m_up[1] * s,
@@ -148,9 +153,11 @@ void FlyCamera::update_on_sphere(const FlyControls& c, float seconds, const Vec3
             }
         );
         const float angle = travel / std::max(kMinimumRadius, radius);
-        const float sine = std::sin(angle), cosine = std::cos(angle);
+        const float sine = std::sin(angle);
+        const float cosine = std::cos(angle);
         const float along = renderer::dot(m_yaw_zero, tangent);
-        Vec3 new_up{}, new_reference{};
+        Vec3 new_up{};
+        Vec3 new_reference{};
         // Carry the heading frame along the same great-circle rotation as the eye.
         for (unsigned axis = 0; axis < 3; ++axis) {
             new_up[axis] = m_up[axis] * cosine + tangent[axis] * sine;
