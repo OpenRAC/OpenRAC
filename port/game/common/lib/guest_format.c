@@ -65,8 +65,33 @@ int openrac_guest_vformat(char* out, size_t size, const char* f, va_list args) {
 
         spec[k++] = *f++;
 
-        /* The flags, width and precision go into the host's spec unchanged, as far as it has room. */
-        while (*f != '\0' && strchr("-+ #0123456789.", *f) != NULL && k + 2 < sizeof(spec)) {
+        /* The flags, width and precision go into the host's spec unchanged, as far as it has room. A
+         * star takes its number from the next argument, an int, written into the spec in its place:
+         * Up Your Arsenal names an online game "%.*s's" from the profile's name, and without it the
+         * name was left out. */
+        while (*f != '\0' && strchr("-+ #0123456789.*", *f) != NULL && k + 2 < sizeof(spec)) {
+            if (*f == '*') {
+                const int value = va_arg(args, int);
+                size_t room;
+                int wrote;
+
+                f++;
+
+                /* A negative precision counts as none (C's rule); a negative width is the '-' flag
+                 * with that width, which writing the number gives. */
+                if (value < 0 && spec[k - 1] == '.') {
+                    k--;
+                    continue;
+                }
+
+                /* Two bytes stay free for the conversion letter and the terminating zero. */
+                room = sizeof(spec) - k - 2;
+                wrote = snprintf(spec + k, room + 1, "%d", value);
+                if (wrote > 0) {
+                    k += (size_t)wrote < room ? (size_t)wrote : room;
+                }
+                continue;
+            }
             spec[k++] = *f++;
         }
 

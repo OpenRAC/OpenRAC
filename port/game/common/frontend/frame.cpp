@@ -3227,6 +3227,16 @@ TickMobys pose_mobys(
 
         scene::Instance instance{cls->second.first, m.matrix, {1, 1, 1, 1}};
 
+        // A moby drawn in another palette of its class (Up Your Arsenal's +0x7E: the multiplayer
+        // troopers in their team's colour): the level's copy of the model wearing it, when it has one.
+        if (m.palette > 0 && !replaced && cls != g->render.level.moby_classes.end()) {
+            const auto copy = g->render.level.palette_models.find({instance.model, m.palette});
+
+            if (copy != g->render.level.palette_models.end()) {
+                instance.model = copy->second;
+            }
+        }
+
         const bool native_gold =
             replaced && replacement->height == 0
             && scene::vendor_preview::normal_weapon_class(replacement_class) != replacement_class

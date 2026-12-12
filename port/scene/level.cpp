@@ -3495,6 +3495,91 @@ void read_ship_paints(LevelLoad& load) {
     }
 }
 
+// Reads the moby classes' other palettes (Up Your Arsenal, manifest "moby_palettes"; extractor/
+// moby_class.py, class_palettes): the game uploads one of a class's palettes over its textures'
+// CLUTs for a moby that picks it (+0x7E), as the multiplayer troopers pick their team's. Each
+// listed class's model is copied with that palette's images in place of its own, sharing its
+// geometry and keeping its name (so the material rules and light catalogues still find it), for
+// LevelData::palette_models.
+void read_moby_palettes(LevelLoad& load) {
+    LevelData& out = load.out;
+
+    // One entry per class and palette.
+    for (const json::Value& entry : load.manifest["moby_palettes"].items()) {
+        const double palette = entry["palette"].number(-1);
+
+        // Palette 0 is the class's own textures; a malformed number has no copy.
+        if (!(palette >= 1 && palette < 16)) {
+            continue;
+        }
+
+        // The images to swap: each texture's, read as the models' materials read it, for its
+        // picture with this palette.
+        std::map<int, int> swaps;
+
+        for (const auto& [from, to] : entry["textures"].members()) {
+            const int own = to.is_string() ? image_index(load.dir / from, out) : -1;
+            const int other = own >= 0 ? image_index(load.dir / to.string(), out) : -1;
+
+            // A texture no face uses, or a palette's picture that cannot be read, is left alone.
+            if (own >= 0 && other >= 0) {
+                swaps[own] = other;
+            }
+        }
+
+        // Nothing to swap: the copy would be the class's own model.
+        if (swaps.empty()) {
+            continue;
+        }
+
+        // The class and its bangles, each the class's own model or a mod's in its place.
+        for (const json::Value& item : entry["classes"].items()) {
+            if (!loaded_class(load, item)) {
+                continue;
+            }
+
+            const ClassModel cls = load.mobys.at(static_cast<int>(item.number(-1)));
+            const auto key = std::make_pair(cls.model, static_cast<int>(palette));
+
+            // The stand-in box has no textures; a model copied before is shared.
+            if (cls.box || cls.model >= out.models.size() || out.palette_models.contains(key)) {
+                continue;
+            }
+
+            Model copy = out.models[cls.model];
+            bool swapped = false;
+
+            // Each draw whose material wears a swapped image takes an equal material with the
+            // palette's image.
+            for (Primitive& primitive : copy.primitives) {
+                Material material = out.materials[static_cast<std::size_t>(primitive.material)];
+                const auto swap = swaps.find(material.image);
+
+                if (swap == swaps.end()) {
+                    continue;
+                }
+
+                material.image = swap->second;
+                int found = find_material(out, material);
+
+                if (found < 0) {
+                    out.materials.push_back(material);
+                    found = static_cast<int>(out.materials.size() - 1);
+                }
+
+                primitive.material = found;
+                swapped = true;
+            }
+
+            // A model none of whose draws wears the textures (a mod's mesh) keeps its own.
+            if (swapped) {
+                out.models.push_back(std::move(copy));
+                out.palette_models[key] = static_cast<std::uint32_t>(out.models.size() - 1);
+            }
+        }
+    }
+}
+
 // Reads the level's sky, terrain, classes, placements and their edits, in that order. False, with
 // the error set, at the first that cannot be read.
 bool read_level_parts(LevelLoad& load) {
@@ -3511,6 +3596,9 @@ bool read_level_parts(LevelLoad& load) {
     for (const auto& [id, cls] : load.mobys) {
         load.out.moby_classes[id] = {cls.model, cls.box};
     }
+
+    // Their models in their other palettes.
+    read_moby_palettes(load);
 
     // The emission edits, the placements, the mod's spinning scenery, the instances, then the bake
     // surfaces and the materials' emission.

@@ -47,6 +47,14 @@
  * - Nothing is drawn while the camera is under the water or the corner ray does not reach the
  *   plane.
  *
+ * In a picture wider than 4:3 the grid is worked out from the view the window shows, not the
+ * game's: the view block's tangents (+0xB0 across, +0xB4 up) are the game's 4:3 ones, and the
+ * window opens the horizontal one by as much as the picture is wider (view.c) and both by the
+ * player's Field of View. Read as they are, the corner ray and the side plane were the 4:3 view's,
+ * so every row stopped at the 4:3 sides and the water ended in two straight lines there, with the
+ * world drawn on past them. They are opened as the draw callback lists' view tests are (wide_view.c,
+ * game fix fix_wide_liquids); the grid keeps its 65 points a row, a little further apart.
+ *
  * The program's mipmapped surface texture (TEX1 with MIPTBP1/2) is not passed on: its levels are
  * made by the window from the picture (TEX1 asks for them, the effect renderer builds the chain).
  */
@@ -299,6 +307,20 @@ static void point_at(const Plane* p, const Row* row, float x, float y, Point* ou
     }
 }
 
+/* How many times the window's view is wider than the game's (the picture wider than 4:3, and the
+ * player's Field of View), returned, and taller (the Field of View alone), in `taller`, as the draw
+ * callback lists' view tests are opened (wide_view.c) and MobyProc's (render.c); 1 and 1 with the
+ * game fix fix_wide_liquids off, the console's 4:3 grid. */
+static float view_opened(float* taller) {
+    static const unsigned char* fix;
+    if (!fix) {
+        fix = openrac_game_fix("fix_wide_liquids");
+    }
+    const float opened = *fix ? openrac_game_view_opened() : 1.0f;
+    *taller = opened;
+    return *fix ? openrac_game_picture_wider() * opened : 1.0f;
+}
+
 /* The callback's set-up: the first row's centre, the steps and the widening, as the console
  * works them out from the view (func_L02_00310838 up to its parameter block). 0 when the plane
  * is not in view. */
@@ -330,7 +352,10 @@ static int frame_grid(
         cur = eye.z - 0.5f;
     }
     cur += wave_reach;
-    const float tan_x = f32_at(context + 0xB0), tan_y = f32_at(context + 0xB4);
+    /* the view's half-angle tangents, opened to the view the window shows */
+    float taller;
+    const float wider = view_opened(&taller);
+    const float tan_x = f32_at(context + 0xB0) * wider, tan_y = f32_at(context + 0xB4) * taller;
 
     /* the roll in eighths (func_0038D160: the angle of (+0x188, +0x178), 0 upright) */
     const float roll = atan2f(axes[1].z, axes[2].z);

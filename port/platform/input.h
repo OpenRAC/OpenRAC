@@ -188,6 +188,20 @@ public:
     // indeed: a menu closed with its button, B or Esc does not also press them in the game.
     void hold_back_held();
 
+    // Typing into the game (a game's on-screen keyboard is up): while on, the keyboard's table
+    // presses no button (the gamepads still do), SDL's text input is on in the window that has
+    // the keyboard, and what is typed is queued for take_typed(). Off drops what was not taken
+    // and holds back the keys still held (hold_back_held()), so the Return that ended the typing
+    // is not also Start.
+    void set_typing(bool on);
+
+    // Whether typing is on.
+    [[nodiscard]] bool typing() const { return m_typing; }
+
+    // Takes up to `max` of the codes typed, oldest first: a character's Unicode code point, or
+    // 8 Backspace, 9 Tab, 10 Return and 27 Escape (repeats included). Returns how many.
+    int take_typed(std::uint32_t* out, int max);
+
     // Start+Select opens the port's menu (menu_chord.h): while on, every port's pair is taken from
     // the game. take_menu_chord() says whether a pair was pressed since it was last asked.
     void set_menu_chord(bool on);
@@ -299,6 +313,8 @@ private:
     // A key going down: noted for this frame and the device switch (not a repeat), and the
     // on-screen pad put away.
     void key_down(const SDL_Event& event);
+    // Text typed while typing is on (set_typing()): its characters queued as code points.
+    void text_input(const SDL_Event& event);
     // A gamepad's button going down: shown to the game for a few reads at least, the gamepad
     // maybe moved up the ports, and the on-screen pad put away.
     void gamepad_button_down(const SDL_Event& event);
@@ -433,7 +449,12 @@ private:
     std::array<MenuChord, kPadPorts> m_menu_chord{};   // each port's Start+Select
     KeyboardMouse m_km;                                // the keyboard and mouse for the mods
     bool m_keyboard_table = true;                      // the keyboard presses its player's pad
-    StickDeadZone m_dead_zone;                         // the game's own stick dead zone
+    // Typing (set_typing()): on, whether it was this that turned SDL's text input on, and the
+    // codes typed and not taken yet.
+    bool m_typing = false;
+    bool m_started_text = false;
+    std::vector<std::uint32_t> m_typed;
+    StickDeadZone m_dead_zone;  // the game's own stick dead zone
     // Gathered from the events between two update()s.
     std::array<std::uint8_t, kKeyCount> m_went_down{};
     // Keys held back from the mods' table (m_km) until let go, as m_key_latch holds them back from
