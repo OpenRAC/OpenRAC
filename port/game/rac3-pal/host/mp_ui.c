@@ -93,6 +93,7 @@
 #define SCREEN_FOCUS 0x290u
 #define WIDGET_MODE 0x4u
 #define WIDGET_RECT 0x50u
+#define WIDGET_FONT 0xC4u /* a text widget's font: 1 selects font 1, else font 0 (L39_00683CE8) */
 
 /* The screen ids the native screens sit on: the two game lists and the staging room. */
 #define SCREEN_GAME_LIST_A 0x0F
@@ -138,7 +139,7 @@
 #define STAGING_START_WIDGET 4 /* the host's START, the last widget above the rows */
 #define STAGING_LAST_WIDGET (0x57 + GS_SLOTS - 1)
 #define STAGING_LINES 8  /* the room's lines at the game's row pitch, to the panel's foot */
-#define STAGING_W 424.0f /* the names' left to the scroll bar's right, inside the panel */
+#define STAGING_W 406.0f /* the names' left to the scroll bar's right, inside the panel */
 
 /* The game's menu events (L39_00686138) and sounds (L39_00688340: 3 move, 4 select, 0x17 back;
  * 5 is played on refusals in the login screens, assumed to be the refusal). */
@@ -219,6 +220,7 @@ static int g_hidden;         /* 1 while a popup covers the screen: the native on
 static uint32_t g_frame;     /* frames drawn, for the focused colour's pulse */
 static int g_on_staging;     /* the lobby screen manager shows the staging room */
 static float g_line = 20.0f; /* the open screen's row pitch */
+static int g_font = -1;      /* the open screen's font (FontSelect), -1 the GUI elements' */
 static int g_text_pass;      /* 1 in the pass after the elements: text only, else the bar only */
 static int g_modal_layer;    /* 1 while the modal layer draws */
 
@@ -335,12 +337,17 @@ static int put_text(gaddr at, const char* text, size_t length) {
     return (int)length;
 }
 
+/* Selects the open screen's font: the one its game cells print in, else the GUI elements'. */
+static void select_font(void) {
+    mp_func_L39_00591BA0(g_font >= 0 ? g_font : GREF(int32_t, ELEMENT_FONT));
+}
+
 /* The skin's width of a text: the game's own measure (FontTextWidth) at the rows' scale. */
 static float skin_text_width(void* user, const char* text, size_t length, int style) {
     (void)user, (void)style;
     GFRAME(buffer, TEXT_BYTES);
     const int n = put_text(buffer, text, length);
-    mp_func_L39_00591BA0(GREF(int32_t, ELEMENT_FONT));
+    select_font();
     return (float)mp_func_L39_00591F98((int)buffer, n, text_scale());
 }
 
@@ -353,7 +360,7 @@ static void skin_text(void* user, float x, float y, const char* text, size_t len
     GFRAME(buffer, TEXT_BYTES);
     const int n = put_text(buffer, text, length);
     const float scale = text_scale();
-    mp_func_L39_00591BA0(GREF(int32_t, ELEMENT_FONT));
+    select_font();
     /* The print centres its text on x (measured: a left edge given came out half a width left). */
     x += (float)mp_func_L39_00591F98((int)buffer, n, scale) * 0.5f;
     (void)user;
@@ -397,13 +404,14 @@ static void skin_highlight(void* user, float x, float y, float w, float h) {
     );
 }
 
-/* The skin's filled rectangles (a modal screen's panel and its edges): through the shared native 2D
- * layer (openrac/ui.h) as colour alone, in the game's 2D pixels as the skin's positions are, placed
- * where level 39's list has got to. Drawn in the pass before the elements, so the game's bar and
- * the text go over the panel. */
+/* The skin's filled rectangles: through the shared native 2D layer (openrac/ui.h) as colour alone,
+ * in the game's 2D pixels as the skin's positions are, placed where level 39's list has got to. A
+ * modal screen's panel and its edges draw in the pass before the elements, so the game's bar and the
+ * text go over the panel; an overlay's (a table's scroll bar) in the pass after them, over the game
+ * screen's own panels, which would cover it. */
 static void skin_rect(void* user, float x, float y, float w, float h, uint32_t rgba) {
     (void)user;
-    if (g_text_pass) {
+    if (g_text_pass != !g_modal_layer) {
         return;
     }
     const float rect[4] = {x, y, x + w, y + h};
@@ -631,9 +639,8 @@ static void fill_scores(void) {
 /* The "players" table: the room's players in slot order (the staging room compacts its rows the
  * same way, L39_006C20B0), keyed by DME client. */
 static void fill_players(void) {
+    /* No limit given: the game's own PLAYER heading says joined/MAX. */
     openrac_mp_ui_table_begin(g_ui, "players");
-    /* The room's player limit, so the list shows joined/MAX. */
-    openrac_mp_ui_table_capacity(g_ui, rac3_room_width());
     /* The slots in order; an empty one has no row. */
     for (int slot = 0; slot < rac3_room_width(); slot++) {
         const int client = rac3_room_slot_client(slot);
@@ -711,6 +718,7 @@ static void widget_area(gaddr screen, int n, float out[4]) {
 static void open_for(int id, gaddr screen) {
     openrac_mp_ui_close(g_ui);
     g_bound = -1;
+    g_font = -1;
     const char* name = bound_screen(id);
     /* A screen with no native screen keeps the game's own. */
     if (name == NULL) {
@@ -738,6 +746,7 @@ static void open_for(int id, gaddr screen) {
          * rows, the room's count and the status line, and a longer room scrolls, its scroll bar
          * right of the ready ticks. */
         g_line = 0.412f / 9.0f * PICTURE_H;
+        g_font = GREF(int32_t, widget(screen, STAGING_NAME_WIDGET) + WIDGET_FONT) == 1;
         area[0] = 50.0f, area[2] = STAGING_W;
         area[1] = (0.648f - 3.0f * 0.412f / 9.0f) * PICTURE_H - g_line * 0.5f;
         area[3] = g_line * (float)STAGING_LINES;
