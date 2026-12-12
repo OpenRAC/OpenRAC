@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include <cstdint>
 #include <memory>
 #include <span>
 #include <string>
@@ -53,10 +54,11 @@ public:
 private:
     // One texture batch's mesh, texture, sampler and GS draws.
     struct Batch {
-        Mesh mesh;                  // the batch's triangles
-        std::uint32_t texture = 0;  // index into m_textures
-        SamplerState sampler;       // CLAMP_1 and TEX1
-        std::vector<GsDraw> draws;  // one or two, from the alpha-test split
+        Mesh mesh;                            // the batch's triangles
+        std::uint32_t texture = 0;            // index into m_textures
+        SamplerState sampler;                 // CLAMP_1 and TEX1
+        std::vector<GsDraw> draws;            // one or two, from the alpha-test split
+        std::vector<std::uint16_t> tfrags;    // sorted unique tfrag indices in this batch
     };
 
     Shader m_shader;                           // the tfrag program
