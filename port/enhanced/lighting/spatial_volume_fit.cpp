@@ -54,7 +54,9 @@ SpatialVolumeFitData::SpatialVolumeFitData(const SpatialWatershed& field) : m_fi
         // Each neighbour.
         for (auto j : neighbours(i)) {
             const auto p = field.cells[j].position;
-            const float d = std::hypot(p[0] - cell.position[0], p[1] - cell.position[1]);
+            const auto delta = add(p, mul(cell.position, -1));
+            const auto lateral = add(delta, mul(span.up, -dot(delta, span.up)));
+            const float d = std::hypot(lateral[0], lateral[1], lateral[2]);
 
             // Coincident cells are skipped.
             if (d > .001f) {
@@ -1051,16 +1053,18 @@ std::vector<float> spatial_reflection_coverage_tops(
 
     // Find each span's top.
     for (const auto& span : field.spans) {
-        auto start = span.floor;
-
-        start[2] += std::max(.05f, ray_bias * 2);
+        const float floor = span.height(span.floor);
+        const float start_height = floor + std::max(.05f, ray_bias * 2);
+        const auto start = span.point(start_height);
         // Search beyond the analysis cap to avoid treating tall rooms as sky.
-        const float far = std::max(outdoor_height, maximum_z - start[2] + 1);
-        const auto roof = scene.trace(start, {0, 0, 1}, ray_bias, far);
+        const float far = span.up == Float3{0, 0, 1}
+                              ? std::max(outdoor_height, maximum_z - start[2] + 1)
+                              : outdoor_height;
+        const auto roof = scene.trace(start, span.up, ray_bias, far);
 
         const float open_top = roof.hit.geomID != RTC_INVALID_GEOMETRY_ID
-                                   ? start[2] + roof.ray.tfar
-                                   : span.floor[2] + outdoor_height;
+                                   ? start_height + roof.ray.tfar
+                                   : floor + outdoor_height;
 
         tops.push_back(span.underwater ? span.top : open_top);
     }
@@ -1206,11 +1210,9 @@ private:
             const float band = (s.top - s.bottom) / std::max(1.f, std::ceil(s.top - s.bottom));
 
             // Dry cells near the top of their span are targets.
-            if (!s.underwater && c.position[2] >= s.top - band) {
-                auto p = c.position;
-
-                p[2] = std::max(p[2], span_tops[c.span]);
-                targets.push_back(p);
+            const float height = s.height(c.position);
+            if (!s.underwater && height >= s.top - band) {
+                targets.push_back(s.point(std::max(height, span_tops[c.span])));
             }
         }
 
