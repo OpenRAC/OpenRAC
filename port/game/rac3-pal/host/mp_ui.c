@@ -137,6 +137,8 @@
 #define STAGING_NAME_WIDGET 0x0F
 #define STAGING_START_WIDGET 4 /* the host's START, the last widget above the rows */
 #define STAGING_LAST_WIDGET (0x57 + GS_SLOTS - 1)
+#define STAGING_LINES 8  /* the room's lines at the game's row pitch, to the panel's foot */
+#define STAGING_W 424.0f /* the names' left to the scroll bar's right, inside the panel */
 
 /* The game's menu events (L39_00686138) and sounds (L39_00688340: 3 move, 4 select, 0x17 back;
  * 5 is played on refusals in the login screens, assumed to be the refusal). */
@@ -186,9 +188,10 @@ enum {
 #define MODAL_Y 112.0f
 #define MODAL_W 336.0f
 #define MODAL_H 224.0f
-/* FontPrint's flags word as the menus pass it, and its drop shadow's offset. */
+/* FontPrint's flags word as the menus pass it, and the drop shadow's offset: one pixel, as the
+ * staging room's column headings have it (two made small rows' text hard to read). */
 #define PRINT_FLAGS 0x80000000ull
-#define SHADOW_OFFSET 2.0f
+#define SHADOW_OFFSET 1.0f
 /* The font's height at scale 1 (assumed from the staging room's 20.5-pixel rows at the element
  * scale the lobby uses), and the share of a row the highlight bar covers (staging: 0.035 of
  * 0.0458). */
@@ -730,16 +733,14 @@ static void open_for(int id, gaddr screen) {
         area[3] = g_line * GS_SLOTS;
     } else if (id == SCREEN_STAGING) {
         /* The eight name rows of the staging room, 0.648 + (n - 3) * 0.412 / 9 of the picture's
-         * height, from the left of the names to the ready ticks (L39_006C1730). */
-        const float game_line = 0.412f / 9.0f * PICTURE_H;
-        /* The room shows up to twelve rows, a line for its count and the status line, in the
-         * height of the game's eight; a longer list scrolls. */
-        const int width = rac3_room_width();
-        const int rows = width > 12 ? 12 : (width < 2 ? 2 : width);
-        g_line = game_line * (float)GS_SLOTS / (float)(rows + 2);
-        area[0] = 50.0f, area[2] = 412.0f;
-        area[1] = (0.648f - 3.0f * 0.412f / 9.0f) * PICTURE_H - game_line * 0.5f;
-        area[3] = g_line * ((float)rows + 2.5f);
+         * height, from the left of the names to the ready ticks (L39_006C1730). The room's rows
+         * keep the game's pitch, a player a row: its eight lines down to the panel's foot hold six
+         * rows, the room's count and the status line, and a longer room scrolls, its scroll bar
+         * right of the ready ticks. */
+        g_line = 0.412f / 9.0f * PICTURE_H;
+        area[0] = 50.0f, area[2] = STAGING_W;
+        area[1] = (0.648f - 3.0f * 0.412f / 9.0f) * PICTURE_H - g_line * 0.5f;
+        area[3] = g_line * (float)STAGING_LINES;
     } else {
         const gaddr list = widget(screen, LIST_WIDGET);
         int32_t shown = GREF(int32_t, list + LIST_ROWS_SHOWN);
