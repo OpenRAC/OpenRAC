@@ -200,6 +200,10 @@ void openrac_game_warn(const char* message) {
     c_boundary::call("openrac_game_warn", [&] { log::warn("{}", message); });
 }
 
+void openrac_game_note(const char* message) {
+    c_boundary::call("openrac_game_note", [&] { log::info("{}", message); });
+}
+
 void openrac_game_moby_colour(gaddr object, unsigned colour) {
     c_boundary::call("openrac_game_moby_colour", [&] {
 #ifdef OPENRAC_FRONTEND

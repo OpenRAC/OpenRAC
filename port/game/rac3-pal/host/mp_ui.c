@@ -33,6 +33,7 @@
 #include <string.h>
 
 #include "mp/game_protos.h"
+#include "mp_log.h"
 #include "mp_room.h"
 #include "openrac/frame.h"
 #include "openrac/game_host.h"
@@ -490,7 +491,7 @@ static void describe_from_file(void) {
 
     /* A missing file is the developer's to fix; the game runs on with the game's screens. */
     if (file == NULL) {
-        fprintf(stderr, "[warning] rac3: lobby screens: cannot read %s\n", path);
+        rac3_mp_log("[warning] rac3: lobby screens: cannot read %s\n", path);
         return;
     }
 
@@ -1137,7 +1138,7 @@ static void screen_log(int mgr) {
     /* Only a stack that changed is logged. */
     if (strcmp(line, last) != 0) {
         memcpy(last, line, sizeof last);
-        fprintf(stderr, "[info] rac3: mp screens: %s\n", line);
+        rac3_mp_log("[info] rac3: mp screens: %s\n", line);
     }
 }
 
@@ -1147,7 +1148,7 @@ int mp_func_L39_00686138(int mgr, int pad) {
 
     /* Each event the game read goes to the screen log while it is on. */
     if (event != 0 && screen_log_on()) {
-        fprintf(stderr, "[info] rac3: mp screens: event %d\n", event);
+        rac3_mp_log("[info] rac3: mp screens: event %d\n", event);
     }
 
     /* The host's START, or Up to it, replaces the game's event. */
@@ -1247,8 +1248,7 @@ int mp_func_L39_006C30A0(int screen_object) {
     /* The count is logged only when it changes. */
     if (ready != last) {
         last = ready;
-        fprintf(
-            stderr,
+        rac3_mp_log(
             "[info] rac3: room: %d ready of %d players: START %s\n",
             ready,
             count,

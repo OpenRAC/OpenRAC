@@ -55,6 +55,7 @@
 #include <stdio.h>
 
 #include "mp/game_protos.h"
+#include "mp_log.h"
 #include "mp_wide.h"
 #include "openrac/game_host.h"
 #include "openrac/guest.h"
@@ -189,7 +190,7 @@ static void fixed(enum fix_kind kind, int map) {
      */
     if (log && count[kind] < 8) {
         count[kind]++;
-        fprintf(stderr, "[info] rac3: map %d: stock bug fixed: %s\n", map, FIX_NAMES[kind]);
+        rac3_mp_log("[info] rac3: map %d: stock bug fixed: %s\n", map, FIX_NAMES[kind]);
     }
 }
 

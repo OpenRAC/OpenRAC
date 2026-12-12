@@ -69,6 +69,7 @@ typedef int net_socket;
 #endif
 
 #include "mp/game_protos.h"
+#include "mp_log.h"
 #include "mp_protocol.h"
 #include "mp_room.h"
 #include "mp_wide.h"
@@ -632,9 +633,7 @@ static void link_flush(net_link* l) {
                 break;
             }
 
-            fprintf(
-                stderr, "[warning] rac3: online: the %s went away\n", l == &hub ? "hub" : "server"
-            );
+            rac3_mp_log("[warning] rac3: online: the %s went away\n", l == &hub ? "hub" : "server");
             link_close(l);
             break;
         }
@@ -654,10 +653,8 @@ static void link_flush(net_link* l) {
     /* Half the queue still waiting: the server has stopped reading. It is gone, as if it had
      * closed (and the queue never fills past the frames written before the next flush). */
     if (l->out_len > LINK_OUT / 2) {
-        fprintf(
-            stderr,
-            "[warning] rac3: online: the %s stopped taking data\n",
-            l == &hub ? "hub" : "server"
+        rac3_mp_log(
+            "[warning] rac3: online: the %s stopped taking data\n", l == &hub ? "hub" : "server"
         );
         link_close(l);
     }
@@ -715,7 +712,7 @@ static int link_open(net_link* l, const char* host, const char* port, const char
 
     /* A name that does not resolve leaves the link failed. */
     if (getaddrinfo(host, port, &hints, &found) != 0 || found == NULL) {
-        fprintf(stderr, "[warning] rac3: online: cannot resolve the %s %s:%s\n", what, host, port);
+        rac3_mp_log("[warning] rac3: online: cannot resolve the %s %s:%s\n", what, host, port);
         l->state = -1;
         return 0;
     }
@@ -774,7 +771,7 @@ static int link_open(net_link* l, const char* host, const char* port, const char
 
     /* No address took the connection. */
     if (fd == NET_INVALID) {
-        fprintf(stderr, "[warning] rac3: online: no OpenRAC %s at %s:%s\n", what, host, port);
+        rac3_mp_log("[warning] rac3: online: no OpenRAC %s at %s:%s\n", what, host, port);
         l->state = -1;
         return 0;
     }
@@ -791,13 +788,8 @@ static int link_open(net_link* l, const char* host, const char* port, const char
     l->features = 0;
     l->tokens_ms = 0; /* a new connection: a full budget */
     l->state = 2;
-    fprintf(
-        stderr,
-        "[info] rac3: online: connected to the OpenRAC %s at %s:%s as %s\n",
-        what,
-        host,
-        port,
-        name
+    rac3_mp_log(
+        "[info] rac3: online: connected to the OpenRAC %s at %s:%s as %s\n", what, host, port, name
     );
     tx = l;
     srv_begin(PACKET_HELLO, -1);
@@ -1465,7 +1457,7 @@ static void srv_ensure(void) {
     char city[NET_CITY_LONG_TEXT + 1];
 
     net_city_text(k, NET_CITY_LONG_TEXT, city, sizeof city);
-    fprintf(stderr, "[info] rac3: online: city %s\n", city);
+    rac3_mp_log("[info] rac3: online: city %s\n", city);
 
     /* A failed connection is left for the retry above. */
     if (!link_open(&srv, host, port, net_login.name)) {
@@ -1556,7 +1548,7 @@ static void hub_logout(void) {
         net_login.tried_ms = 0;
     }
 
-    fprintf(stderr, "[info] rac3: online: logged out\n");
+    rac3_mp_log("[info] rac3: online: logged out\n");
 }
 
 /* Queues a Medius reply of class `cls` and type `type` for the next MediusUpdate; a full queue
@@ -1564,7 +1556,7 @@ static void hub_logout(void) {
 static void lobby_push(int cls, int type, const uint8_t* body, size_t size) {
     /* A reply that does not fit the queue is dropped rather than overrun the buffers. */
     if (lobby_queued == LOBBY_QUEUE || size + 2 > LOBBY_REPLY_MAX) {
-        fprintf(stderr, "[warning] rac3: online: lobby reply %d/0x%02x dropped\n", cls, type);
+        rac3_mp_log("[warning] rac3: online: lobby reply %d/0x%02x dropped\n", cls, type);
         return;
     }
 
@@ -1576,8 +1568,7 @@ static void lobby_push(int cls, int type, const uint8_t* body, size_t size) {
 
     /* The log line is written only when OPENRAC_RAC3_NET_LOG asks for it. */
     if (net_log()) {
-        fprintf(
-            stderr,
+        rac3_mp_log(
             "[info] rac3: online: lobby reply %d/0x%02x, %zu bytes, status %d\n",
             cls,
             type,
@@ -1919,8 +1910,7 @@ static void lobby_reply_list(void) {
 
         /* Each record is logged only when OPENRAC_RAC3_NET_LOG asks for it. */
         if (net_log()) {
-            fprintf(
-                stderr,
+            rac3_mp_log(
                 "[info] rac3: online: game list %d/%d: world %d %.16s, %d players, rules %d\n",
                 i + 1,
                 count,
@@ -2346,11 +2336,8 @@ static void stats_send(stats_request* w) {
 
     /* The request is logged only when OPENRAC_RAC3_NET_LOG asks for it. */
     if (net_log()) {
-        fprintf(
-            stderr,
-            "[info] rac3: online: stats request %d to the hub (account %d)\n",
-            w->op,
-            w->account
+        rac3_mp_log(
+            "[info] rac3: online: stats request %d to the hub (account %d)\n", w->op, w->account
         );
     }
 }
@@ -2376,8 +2363,7 @@ static void stats_pump(void) {
         /* A request the hub left unanswered too long fails, so the game's reply does not wait
          * forever. */
         if (now - stats.wait[i].since_ms > STATS_GIVE_UP_MS) {
-            fprintf(
-                stderr,
+            rac3_mp_log(
                 "[warning] rac3: online: the hub did not answer stats request %d\n",
                 stats.wait[i].op
             );
@@ -2451,8 +2437,7 @@ static void stats_refused(int reason) {
     for (int i = 0; i < stats.count; i++) {
         /* A request still waiting for the budget was not refused. */
         if (stats.wait[i].sent) {
-            fprintf(
-                stderr,
+            rac3_mp_log(
                 "[warning] rac3: online: the hub refused stats request %d (reason %d)\n",
                 stats.wait[i].op,
                 reason
@@ -2578,6 +2563,28 @@ static void stats_forget(void) {
     stats.ladder_known = 0;
 }
 
+/* A member's id as the game knows it. Logged in at a hub, the game was told that its own id is the
+ * hub's account (lobby_reply_login), while the party names its members by their game server
+ * sessions: this console's member is the account, or its staging room would not find it, and the
+ * others' sessions are moved past the accounts' ids, so that none is taken for this console's.
+ * Played on a game server named directly, every id is a session's, the game's own too. */
+#define MEMBER_SESSION_IDS 0x40000000
+
+/* Returns member `m`'s id as the game knows it (above). */
+static int32_t member_game_id(const member* m) {
+    /* A game server named directly: the sessions are the game's ids. */
+    if (net_login.direct) {
+        return m->id;
+    }
+
+    /* This console's member: the hub's account. */
+    if (m->id == srv.session) {
+        return net_login.account;
+    }
+
+    return MEMBER_SESSION_IDS | m->id;
+}
+
 /* Answers the game's player list request `req` with one record per room member. */
 static void lobby_reply_players(const uint8_t* req) {
     const lobby_reply* r = lobby_reply_of(1, 0x2F);
@@ -2586,7 +2593,7 @@ static void lobby_reply_players(const uint8_t* req) {
     /* Each room member becomes one record, the last one marked EndOfList. */
     for (int i = 0; i < room.count; i++) {
         lobby_start(reply, r, req, M_SUCCESS);
-        put32(reply + 0x1C, room.m[i].id);
+        put32(reply + 0x1C, member_game_id(&room.m[i]));
         put_text(reply + 0x20, room.m[i].name, 32);
 
         /* Only this console's own career bytes are known here. */
@@ -2612,9 +2619,7 @@ static void lobby_request(int cls, int type, const uint8_t* req, size_t size) {
 
     /* The request is logged only when OPENRAC_RAC3_NET_LOG asks for it. */
     if (net_log()) {
-        fprintf(
-            stderr, "[info] rac3: online: lobby request %d/0x%02x, %zu bytes\n", cls, type, size
-        );
+        rac3_mp_log("[info] rac3: online: lobby request %d/0x%02x, %zu bytes\n", cls, type, size);
     }
 
     /* The host's game report changes its party's advert, so it is handled before the replies. */
@@ -2803,7 +2808,7 @@ static void lobby_request(int cls, int type, const uint8_t* req, size_t size) {
                     snprintf(hex + 3 * k, 4, "%02x ", req[k]);
                 }
 
-                fprintf(stderr, "[info] rac3: online: lobby world filter %s\n", hex);
+                rac3_mp_log("[info] rac3: online: lobby world filter %s\n", hex);
             }
 
             break;
@@ -3011,8 +3016,8 @@ static void dme_report_members(void) {
 
             /* The change is logged only when OPENRAC_RAC3_NET_LOG asks for it. */
             if (net_log()) {
-                fprintf(
-                    stderr, "[info] rac3: online: room client %d %s\n", i, here ? "joined" : "left"
+                rac3_mp_log(
+                    "[info] rac3: online: room client %d %s\n", i, here ? "joined" : "left"
                 );
             }
 
@@ -3046,22 +3051,21 @@ static void dme_deliver(void) {
 
         /* Channel 5 messages are logged only when OPENRAC_RAC3_NET_LOG asks for it. */
         if (net_log() && dme.inbox[i].len >= 26 && dme.inbox[i].data[1] == 5) {
-            fprintf(stderr, "[info] rac3: online: channel 5 from client %d:", src);
+            rac3_mp_log("[info] rac3: online: channel 5 from client %d:", src);
 
             /* The message's first 26 bytes are logged, as hex. */
             for (int k = 0; k < 26; k++) {
-                fprintf(stderr, " %02x", dme.inbox[i].data[k]);
+                rac3_mp_log(" %02x", dme.inbox[i].data[k]);
             }
 
-            fprintf(stderr, "\n");
+            rac3_mp_log("\n");
         }
 
         /* Slot updates (class 2, channel 17) are logged only when OPENRAC_RAC3_NET_LOG asks for
          * it. */
         if (net_log() && dme.inbox[i].len > 8 && dme.inbox[i].data[0] == 2
             && dme.inbox[i].data[1] == 17) {
-            fprintf(
-                stderr,
+            rac3_mp_log(
                 "[info] rac3: online: slot update from client %d: %02x %02x %02x %02x %02x %02x "
                 "%02x %02x %02x %02x\n",
                 src,
@@ -3099,14 +3103,14 @@ static void clan_fix(gaddr data, int len) {
 
     /* Room join requests are logged only when OPENRAC_RAC3_NET_LOG asks for it. */
     if (net_log() && GREF(uint8_t, data) == 2 && channel == CHANNEL_ROOM_JOIN_REQUEST) {
-        fprintf(stderr, "[info] rac3: online: join request %d bytes:", len);
+        rac3_mp_log("[info] rac3: online: join request %d bytes:", len);
 
         /* The whole message is logged, as hex. */
         for (int k = 0; k < len; k++) {
-            fprintf(stderr, " %02x", GREF(uint8_t, data + (gaddr)k));
+            rac3_mp_log(" %02x", GREF(uint8_t, data + (gaddr)k));
         }
 
-        fprintf(stderr, "\n");
+        rac3_mp_log("\n");
     }
 
     /* Only room join requests and slot updates carry the clan tag. */
@@ -3229,7 +3233,7 @@ static int dme_relay(int dest, gaddr data, int len) {
             srv_u8((uint8_t)rac3_mp_wide_slots());
             srv_bytes(wide, (size_t)n);
             srv_end();
-            fprintf(stderr, "[info] rac3: online: the end message's slots 8+ sent (%d bytes)\n", n);
+            rac3_mp_log("[info] rac3: online: the end message's slots 8+ sent (%d bytes)\n", n);
         }
     }
 
@@ -3241,8 +3245,7 @@ static int dme_relay(int dest, gaddr data, int len) {
 
     /* The packet is logged only when OPENRAC_RAC3_NET_LOG asks for it. */
     if (net_log()) {
-        fprintf(
-            stderr,
+        rac3_mp_log(
             "[info] rac3: online: room send to %d: class %d id %d, %d bytes\n",
             dest == 0xFFFE ? -1 : dest,
             GREF(uint8_t, data),
@@ -3252,14 +3255,14 @@ static int dme_relay(int dest, gaddr data, int len) {
 
         /* Channel 5 messages also have their first 26 bytes logged. */
         if (GREF(uint8_t, data + 1) == 5 && len >= 26) {
-            fprintf(stderr, "[info] rac3: online: channel 5 sent:");
+            rac3_mp_log("[info] rac3: online: channel 5 sent:");
 
             /* The message's first 26 bytes are logged, as hex. */
             for (int k = 0; k < 26; k++) {
-                fprintf(stderr, " %02x", GREF(uint8_t, data + (gaddr)k));
+                rac3_mp_log(" %02x", GREF(uint8_t, data + (gaddr)k));
             }
 
-            fprintf(stderr, "\n");
+            rac3_mp_log("\n");
         }
     }
 
@@ -3486,7 +3489,7 @@ static void gs_log(const char* who) {
     /* A line is written only when the slots changed since the last one. */
     if (strcmp(line, last) != 0) {
         snprintf(last, sizeof last, "%s", line);
-        fprintf(stderr, "[info] rac3: online: settings (%s), slot client/state:%s\n", who, line);
+        rac3_mp_log("[info] rac3: online: settings (%s), slot client/state:%s\n", who, line);
     }
 }
 
@@ -3570,8 +3573,7 @@ static void obj_receive(int kind, int32_t from, reader* r) {
 
     /* The object is logged only when OPENRAC_RAC3_NET_LOG asks for it. */
     if (net_log()) {
-        fprintf(
-            stderr,
+        rac3_mp_log(
             "[info] rac3: online: net object %08x (type %d, owner %d) %s\n",
             (unsigned)id,
             type,
@@ -3613,7 +3615,7 @@ static void on_info(reader* r) {
     /* A party nobody waits for: the answer to a CREATE or JOIN the game was told had failed
      * (lobby_give_up). The game does not know of it, so the console leaves it at once. */
     if (!lobby.create_waiting && !lobby.join_waiting) {
-        fprintf(stderr, "[warning] rac3: online: a party answer came too late; leaving it\n");
+        rac3_mp_log("[warning] rac3: online: a party answer came too late; leaving it\n");
         srv_begin(PACKET_PARTY, PARTY_LEAVE);
         srv_end();
         return;
@@ -3641,12 +3643,8 @@ static void on_info(reader* r) {
 
     memset(dme.reported, 0, sizeof dme.reported);
     rac3_room_members_changed();
-    fprintf(
-        stderr,
-        "[info] rac3: online: in party %s (%d members, host %d)\n",
-        room.code,
-        room.count,
-        room.host
+    rac3_mp_log(
+        "[info] rac3: online: in party %s (%d members, host %d)\n", room.code, room.count, room.host
     );
 
     /* A party made for the game's create request answers it with this console's own world. */
@@ -3721,7 +3719,7 @@ static void on_party(reader* r) {
             rd_text(r, name, sizeof name);
             room_add(id, name);
             rac3_room_members_changed();
-            fprintf(stderr, "[info] rac3: online: %s joined the party\n", name);
+            rac3_mp_log("[info] rac3: online: %s joined the party\n", name);
             obj_send_all_to(id);
             dme_conn_refresh();
             dme_report_members();
@@ -3742,7 +3740,7 @@ static void on_party(reader* r) {
         }
         case PARTY_END:
         case PARTY_KICKED:
-            fprintf(stderr, "[info] rac3: online: the party is gone\n");
+            rac3_mp_log("[info] rac3: online: the party is gone\n");
             party_gone();
             break;
         case PARTY_HOST_CHANGED:
@@ -3812,7 +3810,7 @@ static void on_regions(reader* r) {
 
     /* The count is logged only when OPENRAC_RAC3_NET_LOG asks for it. */
     if (net_log()) {
-        fprintf(stderr, "[info] rac3: online: %d cities listed\n", lobby.regions_count);
+        rac3_mp_log("[info] rac3: online: %d cities listed\n", lobby.regions_count);
     }
 
     /* A city list request waiting for the hub is answered now. */
@@ -3865,7 +3863,7 @@ static void on_servers(reader* r) {
             char city[NET_CITY_TEXT + 1];
 
             net_city_text(k, NET_CITY_TEXT, city, sizeof city);
-            fprintf(stderr, "[info] rac3: online: city listed: %s\n", city);
+            rac3_mp_log("[info] rac3: online: city listed: %s\n", city);
         }
     } else if (opcode == SERVERS_CHANGED && k >= 0) {
         lobby.regions[k].players = rd_i32(r);
@@ -3907,7 +3905,7 @@ static void on_frame(int id, reader* r) {
         case PACKET_HELLO:
             srv.session = rd_i32(r);
             srv.state = 1;
-            fprintf(stderr, "[info] rac3: online: session %d\n", srv.session);
+            rac3_mp_log("[info] rac3: online: session %d\n", srv.session);
 
             /* A server named directly answers the waiting login with its hello; a hub login waits
              * for the hub. */
@@ -3925,11 +3923,8 @@ static void on_frame(int id, reader* r) {
                 const int32_t account = rd_i32(r);
 
                 rd_text(r, name, sizeof name);
-                fprintf(
-                    stderr,
-                    "[info] rac3: online: the game server took account %d (%s)\n",
-                    account,
-                    name
+                rac3_mp_log(
+                    "[info] rac3: online: the game server took account %d (%s)\n", account, name
                 );
             }
 
@@ -3944,8 +3939,7 @@ static void on_frame(int id, reader* r) {
             if (reason == ERROR_SESSION_INVALID || reason == ERROR_TRY_LATER) {
                 /* ACCOUNT_TOKEN's answer: the hub knows no such session, or the server cannot
                  * reach the hub. The game goes on under its hello's name, as a guest. */
-                fprintf(
-                    stderr,
+                rac3_mp_log(
                     "[warning] rac3: online: the game server did not take the hub's login (%s); "
                     "playing as a guest\n",
                     reason == ERROR_SESSION_INVALID ? "session invalid" : "try later"
@@ -3953,8 +3947,8 @@ static void on_frame(int id, reader* r) {
                 break;
             }
 
-            fprintf(
-                stderr, "[warning] rac3: online: the server refused a request (reason %d)\n", reason
+            rac3_mp_log(
+                "[warning] rac3: online: the server refused a request (reason %d)\n", reason
             );
 
             /* A refused join fails the game's waiting join request. */
@@ -4032,8 +4026,7 @@ static void on_frame(int id, reader* r) {
 
             /* The packet is logged only when OPENRAC_RAC3_NET_LOG asks for it. */
             if (net_log()) {
-                fprintf(
-                    stderr,
+                rac3_mp_log(
                     "[info] rac3: online: room packet from session %d: class %d id %d, %zu bytes\n",
                     from,
                     r->p[0],
@@ -4057,7 +4050,7 @@ static void on_frame(int id, reader* r) {
 
                 /* None keeps the game's own screens; a refused one keeps the screens in force. */
                 if (r->n > 0 && rac3_mp_ui_describe((const char*)r->p, r->n)) {
-                    fprintf(stderr, "[info] rac3: online: lobby screens, revision %d\n", revision);
+                    rac3_mp_log("[info] rac3: online: lobby screens, revision %d\n", revision);
                 }
 
                 srv.ui_answered = 1;
@@ -4070,7 +4063,7 @@ static void on_frame(int id, reader* r) {
                 char text[257];
 
                 rd_text(r, text, sizeof text);
-                fprintf(stderr, "[info] rac3: online: the server says: %s\n", text);
+                rac3_mp_log("[info] rac3: online: the server says: %s\n", text);
                 rac3_mp_ui_notice(text);
             }
 
@@ -4152,8 +4145,7 @@ static int link_pump(net_link* l, void (*on)(int, reader*)) {
         /* Closed, or failed for another reason than having nothing yet (reset, unreachable): a
          * link that only fails would otherwise look connected for ever. */
         if (n == 0 || !net_would_block()) {
-            fprintf(
-                stderr,
+            rac3_mp_log(
                 "[warning] rac3: online: the %s closed the connection\n",
                 l == &hub ? "hub" : "server"
             );
@@ -4165,8 +4157,7 @@ static int link_pump(net_link* l, void (*on)(int, reader*)) {
 
     /* A game server that answers nothing, not even the clock asked every KEEP_ALIVE_MS, is gone. */
     if (l == &srv && l->state == 1 && now - l->heard_ms > SERVER_SILENT_MS) {
-        fprintf(
-            stderr,
+        rac3_mp_log(
             "[warning] rac3: online: the server has sent nothing for %d s\n",
             SERVER_SILENT_MS / 1000
         );
@@ -4214,8 +4205,7 @@ static void srv_lost(int greeted) {
     static int told_unanswered;
     const int was_in = room.in;
 
-    fprintf(
-        stderr,
+    rac3_mp_log(
         "[warning] rac3: online: lost the game server%s\n",
         !greeted ? " before it answered"
         : was_in ? " and its party"
@@ -4273,8 +4263,7 @@ static void hub_login_failed(int reason) {
                            : reason == ERROR_INVALID_ACCOUNT  ? M_ACCOUNT_NOT_FOUND
                            : reason == ERROR_TRY_LATER        ? M_SERVER_ERROR
                                                               : M_LOGIN_FAILED;
-    fprintf(
-        stderr,
+    rac3_mp_log(
         "[warning] rac3: online: the hub refused the login of %s: %s\n",
         net_login.name,
         reason >= 0 && reason < (int)(sizeof why / sizeof why[0]) && why[reason] != NULL
@@ -4326,8 +4315,7 @@ static void on_hub_frame(int id, reader* r) {
             rd_text(r, name, sizeof name);
             rd_text(r, net_login.token, sizeof net_login.token);
             const int created = rd_u8(r);
-            fprintf(
-                stderr,
+            rac3_mp_log(
                 "[info] rac3: online: %s account %d (%s) at the hub\n",
                 created ? "registered" : "logged in to",
                 account,
@@ -4421,8 +4409,7 @@ static void hub_pump(void) {
         /* Not a hub: the game server's own link to the same address takes the login (its hello's
          * answer gives the reply), and this one closes. */
         link_close(&hub);
-        fprintf(
-            stderr,
+        rac3_mp_log(
             "[info] rac3: online: %s:%s is a game server, not a hub\n",
             net_login.host,
             net_login.port
@@ -4449,8 +4436,7 @@ static void net_pump(void) {
         dme.join_due = 0;
         dme.joined = 1;
         dme_conn_refresh();
-        fprintf(
-            stderr,
+        rac3_mp_log(
             "[info] rac3: online: in the game room as client %d (host %d)\n",
             GREF(int32_t, dme.conn + CONN_MY_INDEX),
             GREF(int32_t, dme.conn + CONN_HOST_INDEX)
@@ -4704,7 +4690,7 @@ int mp_func_0015FB40(int sock, int ip, int port, int desc) {
 
     /* The placeholder is logged only when OPENRAC_RAC3_NET_LOG asks for it. */
     if (net_log()) {
-        fprintf(stderr, "[info] rac3: online: SCE-RT opened a socket (a placeholder)\n");
+        rac3_mp_log("[info] rac3: online: SCE-RT opened a socket (a placeholder)\n");
     }
 
     return 0;
@@ -4729,7 +4715,7 @@ int mp_func_0016A778(int params) {
 
     /* The result is logged only when OPENRAC_RAC3_NET_LOG asks for it. */
     if (net_log()) {
-        fprintf(stderr, "[info] rac3: online: rt_msg_client startup %d\n", r);
+        rac3_mp_log("[info] rac3: online: rt_msg_client startup %d\n", r);
     }
 
     return r;
@@ -4765,8 +4751,8 @@ int mp_func_0017DFE0(int params, int out, int ud) {
 
     /* The connect is logged only when OPENRAC_RAC3_NET_LOG asks for it. */
     if (net_log()) {
-        fprintf(
-            stderr, "[info] rac3: online: lobby connect (world %d)\n", GREF(int32_t, params + 0x34)
+        rac3_mp_log(
+            "[info] rac3: online: lobby connect (world %d)\n", GREF(int32_t, params + 0x34)
         );
     }
 
@@ -5047,10 +5033,8 @@ int mp_func_0014ADD0(int params, int out) {
     rac3_mp_wide_reset();
     memset(G(out), 0, 0xC);
     GREF(int32_t, out + 8) = (int32_t)dme.conn;
-    fprintf(
-        stderr,
-        "[info] rac3: online: game room connection (party %s)\n",
-        room.in ? room.code : "none"
+    rac3_mp_log(
+        "[info] rac3: online: game room connection (party %s)\n", room.in ? room.code : "none"
     );
 
     return 0;
@@ -5352,7 +5336,7 @@ static void net_profile_from_env(void) {
     /* The profile is logged once, though the reset runs every frame. */
     if (!told) {
         told = 1;
-        fprintf(stderr, "[info] rac3: online: profile %s from OPENRAC_RAC3_PROFILE\n", name);
+        rac3_mp_log("[info] rac3: online: profile %s from OPENRAC_RAC3_PROFILE\n", name);
     }
 }
 
@@ -5408,7 +5392,7 @@ int mp_func_L39_0068C0E0(int screen, int event) {
     if (!done && env != NULL && *env != 0 && event == 0 && shown > 100) {
         done = 1;
         event = 6;
-        fprintf(stderr, "[info] rac3: online: LOGIN as OPENRAC_RAC3_PROFILE's profile\n");
+        rac3_mp_log("[info] rac3: online: LOGIN as OPENRAC_RAC3_PROFILE's profile\n");
     }
 
     return mp_func_L39_0068C0E0__game(screen, event);
@@ -5479,7 +5463,7 @@ int mp_func_00198608(int size) {
         return (int)(dme_heap.base + dme_heap.block[i].at);
     }
 
-    fprintf(stderr, "[warning] rac3: online: DME's heap has no 0x%x bytes left\n", (unsigned)size);
+    rac3_mp_log("[warning] rac3: online: DME's heap has no 0x%x bytes left\n", (unsigned)size);
 
     return 0;
 }
@@ -5573,7 +5557,7 @@ int mp_func_0016EC18(int id_out, int a1, int a2, int a3, int a4, int a5, int a6,
 
     /* A full table, or an unknown type, fails the create. */
     if (i < 0) {
-        fprintf(stderr, "[warning] rac3: online: net object of type %d not created\n", type);
+        rac3_mp_log("[warning] rac3: online: net object of type %d not created\n", type);
         return 1;
     }
 
@@ -5586,8 +5570,7 @@ int mp_func_0016EC18(int id_out, int a1, int a2, int a3, int a4, int a5, int a6,
 
     /* The create is logged only when OPENRAC_RAC3_NET_LOG asks for it. */
     if (net_log()) {
-        fprintf(
-            stderr,
+        rac3_mp_log(
             "[info] rac3: online: net object %08x created (type %d, %d bytes)\n",
             (unsigned)id,
             type,
