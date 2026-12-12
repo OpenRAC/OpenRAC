@@ -52,7 +52,9 @@ enum {
 /* A moby of `oclass` to show a figure's shot with: its look, never run, colliding with nothing; 0
  * when the class cannot be had or the level has no room. */
 gaddr rac1_figure_track_moby(gaddr figure, int32_t oclass);
+/* Moves a track's moby to `position` (three floats) and builds its matrix there. */
 void rac1_figure_track_moby_place(gaddr moby, const float* position);
+/* Deletes a track's moby, when it is still a live moby of `oclass`. */
 void rac1_figure_track_moby_drop(gaddr moby, int32_t oclass);
 /* Whether the game can make a moby of `oclass` now, with nothing decoded for it. */
 int rac1_figure_class_ready(int32_t oclass);

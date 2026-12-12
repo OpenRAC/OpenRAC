@@ -160,6 +160,14 @@ openrac_add_test(mod_play_queries INCLUDES "${CMAKE_CURRENT_SOURCE_DIR}/../sdk/i
 # The built-in editor runtime's sums (game/rac1/editor_runtime): cutscene timeline and behaviour presets.
 openrac_add_test(editor_runtime_timeline INCLUDES "${CMAKE_CURRENT_SOURCE_DIR}/game/rac1/editor_runtime")
 openrac_add_test(editor_runtime_presets INCLUDES "${CMAKE_CURRENT_SOURCE_DIR}/game/rac1/editor_runtime")
+# The built-in editor runtime's cutscene player and behaviours, loaded against a host table of the
+# test's own (pins their calls for the refactor).
+openrac_add_test(editor_runtime_cutscenes
+                 SOURCES tests/editor_runtime_cutscenes_test.cpp game/rac1/editor_runtime/cutscenes.cpp
+                         game/rac1/editor_runtime/behaviours.cpp
+                         game/rac1/editor_runtime/editor_runtime.cpp
+                 INCLUDES "${CMAKE_CURRENT_SOURCE_DIR}/game/rac1/editor_runtime"
+                          "${CMAKE_CURRENT_SOURCE_DIR}/../sdk/include")
 openrac_add_test(log LIBS openrac_common)
 if(WIN32 AND CMAKE_BUILD_TYPE MATCHES "^(Debug|RelWithDebInfo)$")
   openrac_add_test(crash_symbols LIBS openrac_common)
