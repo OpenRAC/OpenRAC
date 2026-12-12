@@ -260,6 +260,10 @@ bool render_pending();
 // rebuilds the level renderers and replays the game's drawing commands.
 void savestate_restored(std::uint64_t tick);
 
+// Drops the frame, level and GPU state kept from the program another one has just replaced in
+// guest memory (openrac_game_program_replaced), as savestate_restored does; `tick` is the tick now.
+void program_replaced(std::uint64_t tick);
+
 // Frames between the game's ticks: the window draws at the display's rate, the camera and mobys
 // moved from the last tick's to the latest's by when each frame is shown (OPENRAC_UNCAPPED or
 // OPENRAC_NO_BLEND: one frame a tick). set_tick: when the tick about to be drawn was due, and the

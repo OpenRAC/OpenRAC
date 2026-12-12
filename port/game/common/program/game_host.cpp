@@ -1387,6 +1387,14 @@ void openrac_game_images_forget(void) {
     });
 }
 
+void openrac_game_program_replaced(void) {
+    c_boundary::call("openrac_game_program_replaced", [] {
+#ifdef OPENRAC_FRONTEND
+        frontend::program_replaced(static_cast<std::uint64_t>(g_frame));
+#endif
+    });
+}
+
 void openrac_frame_picture_set(uint32_t id, const uint8_t* rgba, int width, int height) {
     OPENRAC_RECORD("openrac_frame_picture_set", picture_set(id, rgba, width, height));
     (void)id;
