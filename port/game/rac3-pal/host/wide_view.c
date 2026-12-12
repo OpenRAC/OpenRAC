@@ -172,9 +172,7 @@ static int game_sphere(gaddr sphere, float far) {
 }
 
 int func_L01_0040F5F0(int sphere, float far) {
-    return wide_sphere(
-        game_sphere, (gaddr)sphere, far, g_effects, g_effect_wider, g_effect_taller
-    );
+    return wide_sphere(game_sphere, (gaddr)sphere, far, g_effects, g_effect_wider, g_effect_taller);
 }
 
 /* The nanotech cluster's update (every level's copy): its sphere test runs against the picture's
