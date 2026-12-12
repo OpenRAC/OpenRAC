@@ -139,7 +139,7 @@
 #define STAGING_START_WIDGET 4 /* the host's START, the last widget above the rows */
 #define STAGING_LAST_WIDGET (0x57 + GS_SLOTS - 1)
 #define STAGING_LINES 8  /* the room's lines at the game's row pitch, to the panel's foot */
-#define STAGING_W 406.0f /* the names' left to the scroll bar's right, inside the panel */
+#define STAGING_W 412.0f /* the names' left to the scroll bar's right: the rows' lines' end */
 
 /* The game's menu events (L39_00686138) and sounds (L39_00688340: 3 move, 4 select, 0x17 back;
  * 5 is played on refusals in the login screens, assumed to be the refusal). */
