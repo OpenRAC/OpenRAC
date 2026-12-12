@@ -3,8 +3,8 @@
  *
  * The games' printf conversions (game/common/lib/guest_format.c) on a small game memory: the
  * conversions the menus and message boxes use, and a %s argument that is no game address. Up Your
- * Arsenal's message box (func_L01_004CDF20) once reached sprintf with leftovers where a string
- * should be, and the 0xFFFFFFC0 it read took the host down. */
+ * Arsenal's message box (func_L01_004CDF20) can pass sprintf leftovers where a string should be,
+ * such as 0xFFFFFFC0 (seen in game code); that prints as "(null)". */
 #include <stdarg.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -23,13 +23,18 @@
 
 /* The game's memory: the console's 32 MiB, of which the test writes the first kilobyte. */
 static uint8_t* memory;
+/* The console's scratchpad, mapped at GUEST_SCRATCHPAD. */
 static uint8_t scratchpad[GUEST_SCRATCHPAD_SIZE];
 
+/* Returns the host pointer of the game address `address`, in the scratchpad or main memory. */
 static void* test_guest(gaddr address) {
+    /* The scratchpad sits apart from main memory. */
     if (address >= GUEST_SCRATCHPAD && address - GUEST_SCRATCHPAD < GUEST_SCRATCHPAD_SIZE) {
         return scratchpad + (address - GUEST_SCRATCHPAD);
     }
+
     CHECK(address < GUEST_RAM_SIZE);
+
     return memory + address;
 }
 
@@ -37,6 +42,7 @@ static void* test_guest(gaddr address) {
 #define G(address) test_guest((gaddr)(address))
 #include "../game/common/lib/guest_format.c"
 
+/* Formats `f` and its arguments into `out` as the game's printf would; returns the length. */
 static int format(char* out, size_t size, const char* f, ...) {
     va_list args;
     int n;
@@ -44,9 +50,11 @@ static int format(char* out, size_t size, const char* f, ...) {
     va_start(args, f);
     n = openrac_guest_vformat(out, size, f, args);
     va_end(args);
+
     return n;
 }
 
+/* Formats `f` and its arguments into the game's memory at `buffer`; returns the length. */
 static int sprint(gaddr buffer, const char* f, ...) {
     va_list args;
     int n;
@@ -54,9 +62,11 @@ static int sprint(gaddr buffer, const char* f, ...) {
     va_start(args, f);
     n = openrac_guest_vsprintf(buffer, f, args);
     va_end(args);
+
     return n;
 }
 
+/* Runs the conversion checks of the file comment. */
 int main(void) {
     char out[64];
 
@@ -74,7 +84,7 @@ int main(void) {
     CHECK(format(out, sizeof out, "%s", GUEST_RAM_UNCACHED + 0x100) == 3);
     CHECK(strcmp(out, "Yes") == 0);
 
-    /* No string: 0, and addresses that are no memory (the leftover that crashed). */
+    /* No string: 0, and addresses that are no memory (such leftovers). */
     CHECK(format(out, sizeof out, "<%s>", 0) == 8);
     CHECK(strcmp(out, "<(null)>") == 0);
     CHECK(format(out, sizeof out, "<%s>", (int)0xFFFFFFC0u) == 8);
@@ -109,5 +119,6 @@ int main(void) {
     CHECK(strcmp((const char*)memory + 0x200, "Yes 7") == 0);
     CHECK(memory[0x206] == 'x');
     free(memory);
+
     return 0;
 }

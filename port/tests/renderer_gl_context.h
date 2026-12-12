@@ -19,12 +19,17 @@
 
 namespace openrac::test {
 
+// The exit code CTest reads as a skipped test.
 inline constexpr int kSkip = 77;
 
+// The SDL platform and the hidden window a drawing test draws into, closed together.
 class GlContext {
 public:
     // Existing fixtures compile custom GLSL; package and error-shader checks opt out explicitly.
     void require_packaged_shaders() { m_compile_missing_shaders = false; }
+
+    // Opens the platform and a `width` by `height` window, then loads the GL functions. False with
+    // `why` set when any step fails. `device_work`, if given, runs the Vulkan device setup.
     bool open(
         std::string& why,
         int width = 64,
@@ -35,16 +40,22 @@ public:
 #if !defined(__APPLE__)
         // The offscreen driver unless the caller chose one.
         const auto driver = env::system_variable("SDL_VIDEO_DRIVER");
+
+        // A visible window needs a real driver.
         if (!visible && (!driver || driver->empty())) {
             platform::Platform::use_offscreen_video();
         }
 #endif
         m_sdl = std::make_unique<platform::Platform>(platform::kVideo);
+
+        // Without video there is no window to open.
         if (!m_sdl->ok()) {
             why = m_sdl->error();
             return false;
         }
+
         platform::WindowConfig config;
+
         config.title = "OpenRAC test";
         config.width = width;
         config.height = height;
@@ -54,26 +65,34 @@ public:
         config.vulkan_device_work = device_work;
         config.compile_missing_shaders = m_compile_missing_shaders;
         m_window = platform::Window::open(config, why);
+
+        // Window::open has set `why`.
         if (!m_window) {
             return false;
         }
+
         std::string missing;
+
+        // A context missing functions cannot run the drawing tests.
         if (!gl::load(platform::Window::gl_loader(), missing)) {
             why = "OpenGL functions missing: " + missing;
             return false;
         }
+
         std::printf(
             "OpenGL %s on %s\n", m_window->gl_version().c_str(), m_window->gl_renderer().c_str()
         );
+
         return true;
     }
 
+    // Returns the window; open must have succeeded.
     platform::Window& window() { return *m_window; }
 
 private:
-    bool m_compile_missing_shaders = true;
-    std::unique_ptr<platform::Platform> m_sdl;
-    std::unique_ptr<platform::Window> m_window;  // destroyed before m_sdl
+    bool m_compile_missing_shaders = true;       // Whether the window compiles absent shaders.
+    std::unique_ptr<platform::Platform> m_sdl;   // SDL with its video started.
+    std::unique_ptr<platform::Window> m_window;  // Destroyed before m_sdl.
 };
 
 }  // namespace openrac::test

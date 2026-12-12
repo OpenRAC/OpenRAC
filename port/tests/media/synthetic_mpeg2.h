@@ -18,6 +18,7 @@
 
 namespace openrac::test {
 
+// Writes a sequence header and its extension: `width` by `height`, 30 fps, progressive 4:2:0.
 inline void mpeg2_sequence(BitWriter& w, std::uint32_t width, std::uint32_t height) {
     w.start(0xb3);
     w.put(width, 12);
@@ -45,6 +46,7 @@ inline void mpeg2_sequence(BitWriter& w, std::uint32_t width, std::uint32_t heig
     w.put(0, 5);
 }
 
+// Writes a picture header and its coding extension; `type` is 1 for I, 2 for P, 3 for B.
 inline void mpeg2_picture(
     BitWriter& w, std::uint32_t temporal_reference, std::uint32_t type, std::uint32_t f_code
 ) {
@@ -52,20 +54,29 @@ inline void mpeg2_picture(
     w.put(temporal_reference, 10);
     w.put(type, 3);
     w.put(0xffff, 16);  // vbv delay
+
+    // P and B pictures carry the forward vector bit and f_code (documented: MPEG-2 video).
     if (type >= 2) {
         w.put(0, 1);
         w.put(7, 3);
     }
+
+    // B pictures also carry the backward ones (documented: MPEG-2 video).
     if (type == 3) {
         w.put(0, 1);
         w.put(7, 3);
     }
+
     w.put(0, 1);
     w.start(0xb5);
     w.put(8, 4);  // picture coding extension
+
+    // The four f_codes: forward and backward, each horizontal and vertical (documented: MPEG-2
+    // video).
     for (int k = 0; k < 4; ++k) {
         w.put(f_code, 4);
     }
+
     w.put(0, 2);  // intra_dc_precision 8 bits
     w.put(3, 2);  // frame picture
     w.put(0, 1);
@@ -83,11 +94,18 @@ inline void mpeg2_picture(
 // A luma DC differential (sizes up to 4).
 inline void mpeg2_dc_luma(BitWriter& w, int diff) {
     unsigned size = 0;
+
+    // The size is how many bits the difference's magnitude takes.
     for (unsigned a = static_cast<unsigned>(diff < 0 ? -diff : diff); a != 0; a >>= 1) {
         ++size;
     }
-    static const char* const kCodes[] = {"100", "00", "01", "101", "110"};
+
+    static constexpr const char* kCodes[] = {"100", "00", "01", "101", "110"};
+
     w.code(kCodes[size]);
+
+    // The difference follows its size; a negative one is stored less one (documented: MPEG-2
+    // video).
     if (size > 0) {
         w.put(static_cast<std::uint32_t>(diff > 0 ? diff : diff + (1 << size) - 1), size);
     }
@@ -96,18 +114,25 @@ inline void mpeg2_dc_luma(BitWriter& w, int diff) {
 // An intra macroblock whose blocks carry only DC (luma differentials d, chroma 0).
 inline void mpeg2_intra_macroblock(BitWriter& w, const int (&d)[4]) {
     w.code("1");  // macroblock_type intra (I picture)
+
+    // Each luma block: its DC, then the end of the block.
     for (const int v : d) {
         mpeg2_dc_luma(w, v);
         w.code("10");  // end of block
     }
+
+    // The two chroma blocks, each with a DC of 0.
     for (int k = 0; k < 2; ++k) {
         w.code("00");  // chroma size 0
         w.code("10");
     }
 }
 
+// Returns the stream: a sequence header, then the I, P and B pictures in coded order, then the end
+// code.
 inline std::vector<std::uint8_t> synthetic_ipb_stream() {
     BitWriter w;
+
     mpeg2_sequence(w, 32, 16);
     // I (temporal reference 0).
     mpeg2_picture(w, 0, 1, 15);
@@ -141,7 +166,8 @@ inline std::vector<std::uint8_t> synthetic_ipb_stream() {
     w.code("1");    // motion 0, 0
     w.code("1");
     w.code("1101");  // cbp 4 (block 3)
-    w.code("0100"
+    w.code(
+        "0100"
     );  // (0, 2): the first-coefficient "1s" rule does not apply to a code starting with 0
     w.put(0, 1);
     w.code("10");   // end of block
@@ -150,6 +176,7 @@ inline std::vector<std::uint8_t> synthetic_ipb_stream() {
     w.code("1");    // motion 0, 0
     w.code("1");
     w.start(0xb7);
+
     return w.bytes();
 }
 

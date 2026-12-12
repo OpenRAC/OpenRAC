@@ -6,7 +6,9 @@
 // contributors.
 //
 // Shrub instance lighting: the VU1 colour-address quirk, normals, light
-// sets, the clamp, rotation and mirroring, point lights, the average.
+// sets, the clamp, rotation and mirroring, point lights, the average. The
+// expected values are worked out by hand from the lights each test sets up,
+// unless a test says otherwise.
 
 #include "assets/geometry/shrub_lighting.h"
 
@@ -22,10 +24,12 @@ namespace {
 using Rgba = std::array<u8, 4>;
 using Kind = ShrubVu1Data::Kind;
 
+// Returns the bits of `x`, the form the game's records hold a float in.
 u32 fb(f32 x) {
     return ps2::bits(x);
 }
 
+// Checks where VU1 reads a vertex's colour from when its address runs past the palette.
 void vu1_quirk() {
     const u16 base = shrub_vu1_palette_base(0xee, 0);
 
@@ -56,6 +60,7 @@ void vu1_quirk() {
     CHECK(b.kind == Kind::Other && b.index == 0x3f7);
 }
 
+// Returns a class of scale 1 whose first normals are `normals` and the rest zero.
 ShrubClass class_with_normals(std::initializer_list<std::array<s16, 4>> normals) {
     ShrubClass c;
 
@@ -63,6 +68,7 @@ ShrubClass class_with_normals(std::initializer_list<std::array<s16, 4>> normals)
     c.normals.assign(kShrubNormals, {0, 0, 0, 0});
     std::size_t i = 0;
 
+    // The given normals from slot 0 on.
     for (const auto& n : normals) {
         c.normals[i++] = n;
     }
@@ -70,6 +76,7 @@ ShrubClass class_with_normals(std::initializer_list<std::array<s16, 4>> normals)
     return c;
 }
 
+// Returns an instance with matrix `m`, light set selector `select` and ambient `colour`.
 ShrubInstance shrub_instance(
     const std::array<std::array<f32, 4>, 4>& m, s32 select, std::array<s32, 3> colour
 ) {
@@ -83,6 +90,7 @@ ShrubInstance shrub_instance(
     return inst;
 }
 
+// An unrotated instance at (5, 6, 7).
 constexpr std::array<std::array<f32, 4>, 4> kAtFiveSixSeven = {{
     {1, 0, 0, 0},
     {0, 1, 0, 0},
@@ -90,6 +98,8 @@ constexpr std::array<std::array<f32, 4>, 4> kAtFiveSixSeven = {{
     {5, 6, 7, 0.01f},
 }};
 
+// Returns a bank whose set 2 has light A straight down, colour (1, 0.5, 0.25), and light B along
+// +X, colour 0.25 with back factor -0.5.
 LightBank sun_bank() {
     LightBank bank;
 
@@ -100,6 +110,7 @@ LightBank sun_bank() {
     return bank;
 }
 
+// Checks that normals are read as fractions of 32768, and that a zero normal gets ambient only.
 void normals_by_32768() {
     const ShrubClass c =
         class_with_normals({{0, 0, 16384, 0}, {0, 0, 32767, 0}, {0, 0, -32768, 0}});
@@ -111,6 +122,7 @@ void normals_by_32768() {
     CHECK((p[3] == Rgba{40, 48, 56, 0x80}));  // a zero normal: ambient only
 }
 
+// Checks the back factor of a light facing away from the normal.
 void back_factor() {
     const ShrubClass c = class_with_normals({{-32767, 0, 0, 0}, {32767, 0, 0, 0}});
 
@@ -120,6 +132,7 @@ void back_factor() {
     CHECK((p[1] == Rgba{40 + 15, 48 + 15, 56 + 15, 0x80}));
 }
 
+// Checks the clamp of a bright vertex and the packing of the ambient colour with its alpha.
 void clamp_and_alpha() {
     const ShrubClass c = class_with_normals({{0, 0, 32767, 0}});
 
@@ -132,6 +145,7 @@ void clamp_and_alpha() {
     CHECK(shrub_packed_ambient(shrub_instance(kAtFiveSixSeven, 2, {0x1ff, 0, 0})) == 0x8000'01ff);
 }
 
+// Checks the cross-fade of two light sets and a selector of no set.
 void blend() {
     const ShrubClass c = class_with_normals({{0, 0, 32767, 0}, {32767, 0, 0, 0}});
 
@@ -152,6 +166,7 @@ void blend() {
     );
 }
 
+// Checks that the normals turn with the instance's matrix, and that a mirrored matrix flips them.
 void rotation_and_mirror() {
     const ShrubClass c = class_with_normals({{32767, 0, 0, 0}});
 
@@ -173,6 +188,7 @@ void rotation_and_mirror() {
     );
 }
 
+// Checks the instance's centre and the point lights the selector picks, as light rows and colour.
 void point_lights() {
     ShrubClass c = class_with_normals({{0, 0, 32767, 0}});
 
@@ -200,6 +216,7 @@ void point_lights() {
     );
 }
 
+// Checks that the average colour sums every palette entry and divides, rounding down.
 void average() {
     ShrubPalette p{};
 
@@ -241,6 +258,7 @@ void test_point_lights_need_a_bank_and_take_the_given_centre() {
 
 }  // namespace
 
+// Runs each check and reports the failures to CTest.
 int main() {
     vu1_quirk();
     normals_by_32768();
