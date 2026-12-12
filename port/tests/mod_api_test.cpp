@@ -639,6 +639,7 @@ void test_moby_model_at_takes_an_override_off() {
 
 }  // namespace
 
+// Runs the tests in order; returns 1 when a check failed.
 int main() {
     test_developer_menu_refuses_late_mods_and_bad_arguments();
     test_developer_menu_titles_taken();

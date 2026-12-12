@@ -46,14 +46,19 @@ void main() {
 }
 )";
 
+// Returns the RGBA pixels `shader` draws into a 16 x 16 frame; none when no frame can be made.
 std::vector<std::uint8_t> draw(const Shader& shader) {
     openrac::renderer::FrameBuffer frame;
     std::string error;
+
+    // A frame that cannot be made gives no pixels, which the caller's size check reports.
     if (!frame.create(16, 16, error)) {
         std::fprintf(stderr, "%s\n", error.c_str());
         return {};
     }
+
     GLuint vao = 0;
+
     glGenVertexArrays(1, &vao);
     glBindVertexArray(vao);
     glBindFramebuffer(GL_FRAMEBUFFER, frame.id());
@@ -62,8 +67,10 @@ std::vector<std::uint8_t> draw(const Shader& shader) {
     glUniform4f(shader.uniform("tint"), 0.0f, 0.0f, 0.25f, 0.75f);
     openrac::test::graph_draw(glDrawArrays, GL_TRIANGLES, 0, 3);
     std::vector<std::uint8_t> pixels = frame.read_rgba();
+
     glDeleteVertexArrays(1, &vao);
     frame.release();
+
     return pixels;
 }
 
@@ -72,15 +79,21 @@ std::vector<std::uint8_t> build_and_draw(const char* fragment = kFragment) {
     Shader shader;
     std::string error;
     const bool ok = shader.build("cache test", kVertex, fragment, error);
+
+    // The compiler's log goes to stderr before the failed check.
     if (!ok) {
         std::fprintf(stderr, "%s\n", error.c_str());
     }
+
     CHECK(ok);
     std::vector<std::uint8_t> pixels = ok ? draw(shader) : std::vector<std::uint8_t>{};
+
     shader.release();
+
     return pixels;
 }
 
+// Points OPENRAC_GL_PROGRAM_CACHE at `folder`, the test's own cache.
 void set_cache_folder(const std::filesystem::path& folder) {
 #if defined(_WIN32)
     _putenv_s("OPENRAC_GL_PROGRAM_CACHE", folder.string().c_str());
@@ -89,30 +102,13 @@ void set_cache_folder(const std::filesystem::path& folder) {
 #endif
 }
 
-}  // namespace
-
-int main() {
-    // Before anything reads the environment (it is read once).
-    const std::filesystem::path folder =
-        std::filesystem::temp_directory_path()
-        / ("openrac_program_cache_test_"
-           + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
-    set_cache_folder(folder);
-
-    openrac::test::GlContext context;
-    std::string why;
-    if (!context.open(why)) {
-        std::printf("SKIP: no OpenGL context: %s\n", why.c_str());
-        return openrac::test::kSkip;
-    }
-    if (!program_cache::enabled()) {
-        std::printf("SKIP: this context keeps no program binaries\n");
-        return openrac::test::kSkip;
-    }
-
+// Checks that a program is compiled and kept, then loaded from memory and from its file, drawing
+// the same pixels each time; returns the compiled program's pixels.
+std::vector<std::uint8_t> test_a_binary_is_kept_and_loaded() {
     // Compiled, and kept.
     const std::vector<std::uint8_t> compiled = build_and_draw();
-    CHECK(compiled.size() == 16u * 16u * 4u);
+
+    CHECK(compiled.size() == std::size_t{16} * 16 * 4);
     CHECK(program_cache::counts().compiled == 1 && program_cache::counts().loaded == 0);
 
     // Built again in this run: from the binary in memory, drawing the same pixels.
@@ -124,23 +120,41 @@ int main() {
     CHECK(build_and_draw() == compiled);
     CHECK(program_cache::counts().loaded == 1 && program_cache::counts().compiled == 0);
 
+    return compiled;
+}
+
+// Checks that other sources are another program, compiled and drawing other pixels than
+// `compiled`.
+void test_other_sources_are_compiled(const std::vector<std::uint8_t>& compiled) {
     // Other sources are another program: compiled.
     std::string other(kFragment);
+
     other.replace(other.find("7.0"), 3, "5.0");
     const std::vector<std::uint8_t> different = build_and_draw(other.c_str());
+
     CHECK(different.size() == compiled.size() && different != compiled);
     CHECK(program_cache::counts().compiled == 1);
+}
 
+// Checks that a damaged file in `folder` is compiled again and the file kept over it is whole.
+void test_a_damaged_file_is_compiled_again(
+    const std::filesystem::path& folder, const std::vector<std::uint8_t>& compiled
+) {
     // A damaged file is not taken: compiled again, and the file kept over it is whole.
     int damaged = 0;
+
+    // The last byte of every cached file is changed.
     for (const auto& file : std::filesystem::recursive_directory_iterator(folder)) {
+        // Only files hold binaries; folders are passed over.
         if (file.is_regular_file()) {
             std::fstream f(file.path(), std::ios::in | std::ios::out | std::ios::binary);
+
             f.seekp(-1, std::ios::end);
             f.put('\x5A');
             ++damaged;
         }
     }
+
     CHECK(damaged == 2);
     program_cache::reset();
     CHECK(build_and_draw() == compiled);
@@ -149,8 +163,42 @@ int main() {
     CHECK(build_and_draw() == compiled);
     CHECK(program_cache::counts().loaded == 1);
     CHECK(glGetError() == GL_NO_ERROR);
+}
+
+}  // namespace
+
+// Runs the cache checks in order on an OpenGL context; skips without one or without binaries.
+int main() {
+    // Before anything reads the environment (it is read once).
+    const std::filesystem::path folder =
+        std::filesystem::temp_directory_path()
+        / ("openrac_program_cache_test_"
+           + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    set_cache_folder(folder);
+
+    openrac::test::GlContext context;
+    std::string why;
+
+    // A machine with no OpenGL skips the test.
+    if (!context.open(why)) {
+        std::printf("SKIP: no OpenGL context: %s\n", why.c_str());
+        return openrac::test::kSkip;
+    }
+
+    // A driver with no program binaries has nothing to cache, so the test skips.
+    if (!program_cache::enabled()) {
+        std::printf("SKIP: this context keeps no program binaries\n");
+        return openrac::test::kSkip;
+    }
+
+    const std::vector<std::uint8_t> compiled = test_a_binary_is_kept_and_loaded();
+
+    test_other_sources_are_compiled(compiled);
+    test_a_damaged_file_is_compiled_again(folder, compiled);
 
     std::error_code ignored;
+
     std::filesystem::remove_all(folder, ignored);
+
     return openrac::test::result();
 }

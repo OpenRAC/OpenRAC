@@ -17,6 +17,7 @@ namespace {
 
 using namespace openrac::frontend::debug_overlay;
 using openrac::materials::Properties;
+// A colour key's value: red, green and blue.
 using Colour = std::array<double, 3>;
 
 // Returns true when `properties` holds `key` with the number `value`.
@@ -174,6 +175,7 @@ void test_a_wet_fur_preset_takes_the_wetness_defaults() {
 
 // Every preset of the library gives a type, so none falls through with an empty set.
 void test_every_library_preset_names_a_type() {
+    // Each preset of the library is turned into keys on its own.
     for (const MaterialPreset& preset : kMaterialPresets) {
         const Properties p = preset_properties(preset);
 
