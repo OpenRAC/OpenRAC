@@ -1007,6 +1007,22 @@ static void screen_log(int mgr) {
     }
 }
 
+/* The separator lines of a screen (L39_0068A4A8: screen, group, count, colour, x, first y, pitch,
+ * width), from a pool of 15 a group. The staging room asks for one under each of its MaxPlayers
+ * rows (L39_006C20B0, at its own first line and pitch): eight in the game, but a wider room's 15
+ * ran past the panel's foot. Its panel holds eight lines, which the native rows keep. */
+#define STAGING_LINES_Y 0.48677778f
+#define STAGING_LINES_PITCH 0.045777798f
+
+int mp_func_L39_0068A4A8(
+    int screen, int group, int count, int colour, float x, float y, float pitch, float width
+) {
+    if (y == STAGING_LINES_Y && pitch == STAGING_LINES_PITCH && count > STAGING_LINES) {
+        count = STAGING_LINES;
+    }
+    return mp_func_L39_0068A4A8__game(screen, group, count, colour, x, y, pitch, width);
+}
+
 /* The menu event read (L39_00686138): the native screen's, while it has the cursor. */
 int mp_func_L39_00686138(int mgr, int pad) {
     int event = mp_func_L39_00686138__game(mgr, pad);
